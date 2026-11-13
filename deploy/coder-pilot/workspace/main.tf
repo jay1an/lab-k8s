@@ -62,6 +62,8 @@ variable "personal_homes" {
       home.namespace == "coder-u-${user_id}" &&
       can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", home.claim)) &&
       home.claim != "coder-template-preview-only" &&
+      # ADR-002 freezes the personal claim name: home-<uuid32>.
+      home.claim == "home-${replace(user_id, "-", "")}" &&
       home.uid >= 10000 && home.uid < 2147483647 && floor(home.uid) == home.uid &&
       contains(["basic", "gpu", "advanced"], home.tier) &&
       home.gpu_standard >= 0 && home.gpu_premium >= 0 &&
@@ -129,6 +131,12 @@ variable "scratch_storage_class" {
   description = "Storage class backed by the compute-node data SSD. Empty means scratch is not available yet."
   type        = string
   default     = ""
+}
+
+variable "scratch_supply_ready" {
+  description = "Set only after the scratch supply chain (provisioner, hard quota, reclaim) has been verified with W1. Until then a workspace cannot request scratch."
+  type        = bool
+  default     = false
 }
 
 variable "enable_vscode_web" {
@@ -393,12 +401,10 @@ locals {
   owner_label = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.id
   pool        = local.gpu_count == "0" ? "cpu" : var.gpu_pool
 
-  # UX mirror of the trusted budget. Admission is the actual enforcement point;
-  # this only turns a confusing build failure into a readable plan error.
-  entitlement_gpus = local.template_preview ? 64 : try(
-    local.gpu_count == "0" ? 0 : (var.gpu_pool == "gpu-premium" ? local.personal_home.gpu_premium : local.personal_home.gpu_standard),
-    -1,
-  )
+  # There is deliberately no tier-only GPU precheck here: a user whose base
+  # tier is basic can still be allowed by an approved grant. The trusted
+  # binding plus the effective allowance in admission decide that, and this
+  # form must not pre-empt it.
 
   labels = {
     app       = "coder-workspace"
@@ -415,7 +421,11 @@ locals {
     memory = "${trimsuffix(data.coder_parameter.memory.value, "Gi")}Gi"
   }, local.gpu_count == "0" ? {} : { "nvidia.com/gpu" = local.gpu_count })
 
-  pool_node_selector = var.pool_label_key == "" ? {} : { (var.pool_label_key) = local.pool }
+  # CPU-only workspaces run on the T4 workers too: they take CPU and memory
+  # from the same nodes and simply request no GPU. They must not carry a pool
+  # selector or a GPU taint toleration, otherwise the shared capacity would be
+  # unreachable. Only a GPU workspace pins its pool.
+  pool_node_selector = var.pool_label_key == "" || local.gpu_count == "0" ? {} : { (var.pool_label_key) = local.pool }
 
   pool_tolerations = var.gpu_pool_taint_key == "" || local.gpu_count == "0" ? [] : [{
     key      = var.gpu_pool_taint_key
@@ -461,16 +471,12 @@ resource "kubernetes_deployment_v1" "workspace" {
       error_message = "The Coder username cannot be used as a home directory."
     }
     precondition {
-      condition     = local.template_preview || local.scratch_gib == 0 || var.scratch_storage_class != ""
+      condition     = local.template_preview || local.scratch_gib == 0 || (var.scratch_storage_class != "" && var.scratch_supply_ready)
       error_message = "Local scratch is not available on this cluster yet. Set Local scratch (GiB) to 0."
     }
     precondition {
       condition     = local.template_preview || local.scratch_gib <= try(local.personal_home.scratch_max_gib, 0)
       error_message = "The requested scratch size exceeds the storage budget of this account."
-    }
-    precondition {
-      condition     = local.entitlement_gpus >= tonumber(local.gpu_count)
-      error_message = "This account is not entitled to that many GPUs in this pool. Request access first."
     }
   }
 

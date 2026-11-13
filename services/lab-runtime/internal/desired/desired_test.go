@@ -41,6 +41,15 @@ func TestValidateAcceptsWellFormedState(t *testing.T) {
 	if err := fullState().Validate(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	// A brand new account has no home yet: the namespace and the zero budget
+	// must still be projectable.
+	bootstrap := fullState()
+	bootstrap.Users[0].Home = Home{}
+	bootstrap.Users[0].Quota = Quota{}
+	bootstrap.Users[0].HomeReady = false
+	if err := bootstrap.Validate(); err != nil {
+		t.Fatalf("a user without a home must still validate: %v", err)
+	}
 }
 
 func TestValidateRejects(t *testing.T) {
@@ -49,8 +58,8 @@ func TestValidateRejects(t *testing.T) {
 		"unknown tier":        func(s *State) { s.Users[0].Tier = "root" },
 		"unknown status":      func(s *State) { s.Users[0].Status = "gone" },
 		"bad username":        func(s *State) { s.Users[0].Username = "../etc" },
-		"no home claim":       func(s *State) { s.Users[0].Home.Claim = "" },
 		"duplicate claim":     func(s *State) { s.Users = append(s.Users, s.Users[0]) },
+		"negative revision":   func(s *State) { s.Users[0].Revision = -1 },
 		"gpu split mismatch":  func(s *State) { s.Users[0].Quota.GPUStandard = 1 },
 		"negative cpu":        func(s *State) { s.Users[0].Quota.CPUMillicores = -1 },
 		"bad provisioner ns":  func(s *State) { s.Provisioner.Namespace = "Bad_NS" },

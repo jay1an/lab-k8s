@@ -55,11 +55,18 @@ type Coder struct {
 }
 
 // User is one account projected into its own namespace.
+//
+// Revision is the policy backend's monotonic version for this projection; the
+// controller never applies a snapshot older than the revision already on the
+// namespace. HomeReady is reported separately from namespace readiness: a new
+// account gets a safe namespace and zero compute quota before any home exists.
 type User struct {
 	UserID     string      `json:"user_id"`
 	Username   string      `json:"username"`
 	Status     string      `json:"status"`
 	Tier       string      `json:"tier"`
+	Revision   int64       `json:"revision"`
+	HomeReady  bool        `json:"home_ready"`
 	Quota      Quota       `json:"quota"`
 	Home       Home        `json:"home"`
 	Scratch    Scratch     `json:"scratch"`
@@ -68,13 +75,13 @@ type User struct {
 
 // Quota is the per-user budget in the units fixed by CONTRACT.md.
 type Quota struct {
-	CPUMillicores         int64 `json:"cpu_millicores"`
-	MemoryBytes           int64 `json:"memory_bytes"`
-	GPUTotal              int   `json:"gpu_total"`
-	GPUStandard           int   `json:"gpu_standard"`
-	GPUPremium            int   `json:"gpu_premium"`
-	Pods                  int   `json:"pods"`
-	EphemeralStorageBytes int64 `json:"ephemeral_storage_bytes"`
+	CPUMillicores int64 `json:"cpu_millicores"`
+	MemoryBytes   int64 `json:"memory_bytes"`
+	GPUTotal      int   `json:"gpu_total"`
+	GPUStandard   int   `json:"gpu_standard"`
+	GPUPremium    int   `json:"gpu_premium"`
+	Pods          int   `json:"pods"`
+	ScratchBytes  int64 `json:"scratch_bytes"`
 }
 
 // Home is the trusted W1 binding for the persistent home volume.
@@ -141,7 +148,7 @@ func (s *State) Validate() error {
 	seenNames := map[string]bool{}
 	seenClaims := map[string]bool{}
 	for i, u := range s.Users {
-		if err := u.validate(); err != nil {
+		if err := u.Validate(); err != nil {
 			return fmt.Errorf("users[%d]: %w", i, err)
 		}
 		if seenUsers[u.UserID] {
@@ -162,7 +169,8 @@ func (s *State) Validate() error {
 	return nil
 }
 
-func (u User) validate() error {
+// Validate checks one projected account.
+func (u User) Validate() error {
 	if !uuidPattern.MatchString(u.UserID) {
 		return fmt.Errorf("user id %q is not a canonical Coder user UUID", u.UserID)
 	}
@@ -180,18 +188,14 @@ func (u User) validate() error {
 		return fmt.Errorf("tier %q is not basic, gpu or advanced", u.Tier)
 	}
 	q := u.Quota
-	if q.CPUMillicores < 0 || q.MemoryBytes < 0 || q.GPUTotal < 0 || q.GPUStandard < 0 || q.GPUPremium < 0 || q.Pods < 0 || q.EphemeralStorageBytes < 0 {
+	if q.CPUMillicores < 0 || q.MemoryBytes < 0 || q.GPUTotal < 0 || q.GPUStandard < 0 || q.GPUPremium < 0 || q.Pods < 0 || q.ScratchBytes < 0 {
 		return fmt.Errorf("quota values must not be negative")
 	}
 	if q.GPUTotal != q.GPUStandard+q.GPUPremium {
 		return fmt.Errorf("gpu_total %d must equal gpu_standard+gpu_premium (%d+%d)", q.GPUTotal, q.GPUStandard, q.GPUPremium)
 	}
-	if u.Status == StatusActive && q.CPUMillicores == 0 && q.GPUTotal == 0 {
-		return fmt.Errorf("active user %q has no compute budget", u.Username)
-	}
-	if u.Home.Claim == "" && u.Status == StatusActive {
-		return fmt.Errorf("active user %q has no trusted home claim", u.Username)
-	}
+	// A missing home is a normal bootstrap state, not a validation error: the
+	// namespace and the zero quota exist first, the home is provisioned after.
 	if u.Home.Claim != "" {
 		if !claimPattern.MatchString(u.Home.Claim) || u.Home.Claim == "coder-template-preview-only" {
 			return fmt.Errorf("home claim %q is not an acceptable claim name", u.Home.Claim)
@@ -202,6 +206,9 @@ func (u User) validate() error {
 	}
 	if u.Scratch.MaxGiB < 0 {
 		return fmt.Errorf("scratch max_gib must not be negative")
+	}
+	if u.Revision < 0 {
+		return fmt.Errorf("revision must not be negative")
 	}
 	for _, w := range u.Workspaces {
 		if !uuidPattern.MatchString(w.ID) {
@@ -215,13 +222,15 @@ func (u User) validate() error {
 // without writing a second copy of the business state into Kubernetes.
 func (u User) Hash() string {
 	projected := struct {
-		UserID  string  `json:"user_id"`
-		Status  string  `json:"status"`
-		Tier    string  `json:"tier"`
-		Quota   Quota   `json:"quota"`
-		Home    Home    `json:"home"`
-		Scratch Scratch `json:"scratch"`
-	}{u.UserID, u.Status, u.Tier, u.Quota, u.Home, u.Scratch}
+		UserID    string  `json:"user_id"`
+		Status    string  `json:"status"`
+		Tier      string  `json:"tier"`
+		Revision  int64   `json:"revision"`
+		HomeReady bool    `json:"home_ready"`
+		Quota     Quota   `json:"quota"`
+		Home      Home    `json:"home"`
+		Scratch   Scratch `json:"scratch"`
+	}{u.UserID, u.Status, u.Tier, u.Revision, u.HomeReady, u.Quota, u.Home, u.Scratch}
 	raw, _ := json.Marshal(projected)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:8])

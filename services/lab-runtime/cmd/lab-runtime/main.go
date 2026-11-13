@@ -1,7 +1,7 @@
 // Command lab-runtime projects per-user namespaces, quotas and network policy
 // into Kubernetes and enforces the workspace admission contract.
 //
-// It runs as a single binary with two roles so a pilot can run either one:
+// Two roles, runnable together or separately:
 //
 //	lab-runtime --mode=all
 //	lab-runtime --mode=controller
@@ -10,7 +10,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,8 +25,8 @@ import (
 	"lab.example.org/lab-runtime/internal/admission"
 	"lab.example.org/lab-runtime/internal/controller"
 	"lab.example.org/lab-runtime/internal/decision"
-	"lab.example.org/lab-runtime/internal/desired"
 	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/policy"
 )
 
 func main() {
@@ -38,24 +37,25 @@ func main() {
 }
 
 type config struct {
-	mode          string
-	listen        string
-	tlsCert       string
-	tlsKey        string
-	stateFile     string
-	stateURL      string
-	stateToken    string
-	decisionURL   string
-	decisionToken string
-	reportURL     string
-	interval      time.Duration
-	timeout       time.Duration
+	mode       string
+	listen     string
+	tlsCert    string
+	tlsKey     string
+	interval   time.Duration
+	timeout    time.Duration
+	namespace  string
+	serviceAcc string
 
-	namespace            string
-	serviceAccount       string
 	provisionerNamespace string
 	provisionerSA        string
-	provisionerRole      string
+	coderNamespace       string
+	coderPort            int
+
+	policyURL     string
+	policySecret  string
+	policyService string
+	userFile      string
+	statusURL     string
 
 	allowHumanAdmins bool
 	debug            bool
@@ -78,66 +78,92 @@ func run() error {
 		return err
 	}
 
-	source, err := buildSource(cfg, client)
+	secret, err := loadSecret(cfg.policySecret)
 	if err != nil {
 		return err
 	}
-
-	var lastReconcile atomic.Int64
+	policyClient := policy.New(cfg.policyURL, secret, cfg.policyService)
+	policyClient.Prefix = envOr("LAB_POLICY_PREFIX", policy.DefaultPrefix)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
 
+	var lastReconcile atomic.Int64
+	ctrl := &controller.Controller{
+		Client:    client,
+		Policy:    policyClient,
+		Directory: controller.FileDirectory{Path: cfg.userFile},
+		Interval:  cfg.interval,
+		StatusURL: cfg.statusURL,
+		Logger:    logger,
+	}
+
 	switch cfg.mode {
-	case "controller":
-		if err := startController(ctx, cfg, logger, client, source, &lastReconcile); err != nil {
-			return err
+	case "controller", "all":
+		if cfg.userFile == "" {
+			return fmt.Errorf("--user-file is required for the controller: W2 v1.0 has no bulk user list")
 		}
-	case "admission":
-		handler, err := buildAdmission(cfg, client)
-		if err != nil {
-			return err
+		go func() {
+			for {
+				if _, err := ctrl.Reconcile(ctx); err != nil && !errors.Is(err, context.Canceled) {
+					logger.Error("reconcile failed", "error", err)
+				} else {
+					lastReconcile.Store(time.Now().Unix())
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(cfg.interval):
+				}
+			}
+		}()
+	}
+	switch cfg.mode {
+	case "admission", "all":
+		handler := &admission.Handler{
+			Client:                    client,
+			Decisions:                 decision.PolicyDecider{Reader: policyClient},
+			Timeout:                   cfg.timeout,
+			NamespaceTTL:              5 * time.Second,
+			Namespace:                 cfg.namespace,
+			ServiceAccount:            cfg.serviceAcc,
+			ProvisionerNamespace:      cfg.provisionerNamespace,
+			ProvisionerServiceAccount: cfg.provisionerSA,
+			AllowHumanAdmins:          cfg.allowHumanAdmins,
 		}
 		mux.Handle("/validate", handler)
 		mux.Handle("/stats", handler)
 		mux.Handle("/metrics", handler)
 		mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
-			probeCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			probe, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 			defer cancel()
-			if err := handler.Ready(probeCtx); err != nil {
+			if err := handler.Ready(probe); err != nil {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
-			_, _ = w.Write([]byte("ok"))
-		})
-	case "all":
-		if err := startController(ctx, cfg, logger, client, source, &lastReconcile); err != nil {
-			return err
-		}
-		handler, err := buildAdmission(cfg, client)
-		if err != nil {
-			return err
-		}
-		mux.Handle("/validate", handler)
-		mux.Handle("/stats", handler)
-		mux.Handle("/metrics", handler)
-		mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
-			probeCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			defer cancel()
-			if err := handler.Ready(probeCtx); err != nil {
-				http.Error(w, err.Error(), http.StatusServiceUnavailable)
-				return
-			}
-			if last := lastReconcile.Load(); last > 0 && time.Since(time.Unix(last, 0)) > 3*cfg.interval {
-				http.Error(w, "controller has not reconciled recently", http.StatusServiceUnavailable)
-				return
+			if cfg.mode == "all" {
+				if last := lastReconcile.Load(); last > 0 && time.Since(time.Unix(last, 0)) > 3*cfg.interval {
+					http.Error(w, "controller has not reconciled recently", http.StatusServiceUnavailable)
+					return
+				}
 			}
 			_, _ = w.Write([]byte("ok"))
 		})
 	default:
-		return fmt.Errorf("unknown mode %q", cfg.mode)
+		if cfg.mode != "controller" {
+			return fmt.Errorf("unknown mode %q", cfg.mode)
+		}
+		mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+			probe, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			defer cancel()
+			if err := ctrl.Ready(probe); err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write([]byte("ok"))
+		})
 	}
 
 	srv := &http.Server{
@@ -171,131 +197,23 @@ func run() error {
 	return srv.Shutdown(shutdownCtx)
 }
 
-func startController(ctx context.Context, cfg config, logger *slog.Logger, client *kube.Client, source desired.Source, lastReconcile *atomic.Int64) error {
-	ctrl := &controller.Controller{
-		Client:   client,
-		Source:   source,
-		Interval: cfg.interval,
-		Logger:   logger,
-	}
-	if cfg.reportURL != "" {
-		ctrl.Reporter = statusReporter(cfg.reportURL, cfg.decisionToken)
-	}
-	wrapped := &timestamping{Controller: ctrl, last: lastReconcile}
-	go func() {
-		if err := wrapped.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			logger.Error("controller stopped", "error", err)
-		}
-	}()
-	return nil
-}
-
-// timestamping records the last successful reconcile for readiness.
-type timestamping struct {
-	*controller.Controller
-	last *atomic.Int64
-}
-
-func (t *timestamping) Run(ctx context.Context) error {
-	// Reconcile through the embedded controller so a successful pass can be
-	// observed by the readiness probe.
-	ticker := time.NewTicker(t.Interval)
-	defer ticker.Stop()
-	for {
-		statuses, err := t.Reconcile(ctx)
-		if err != nil {
-			t.Logger.Error("reconcile failed", "error", err)
-		} else {
-			t.last.Store(time.Now().Unix())
-			t.Logger.Info("reconcile complete", "users", len(statuses))
-		}
-		if t.Reporter != nil && len(statuses) > 0 {
-			if err := t.Reporter(ctx, statuses); err != nil {
-				t.Logger.Warn("report status failed", "error", err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
-		}
-	}
-}
-
-func buildAdmission(cfg config, client *kube.Client) (*admission.Handler, error) {
-	provider, err := buildDecisionProvider(cfg)
+func loadSecret(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read policy secret: %w", err)
 	}
-	return &admission.Handler{
-		Client:                    client,
-		Decisions:                 provider,
-		Timeout:                   cfg.timeout,
-		NamespaceTTL:              10 * time.Second,
-		Namespace:                 cfg.namespace,
-		ServiceAccount:            cfg.serviceAccount,
-		ProvisionerNamespace:      cfg.provisionerNamespace,
-		ProvisionerServiceAccount: cfg.provisionerSA,
-		AllowHumanAdmins:          cfg.allowHumanAdmins,
-	}, nil
+	secret := []byte(strings.TrimSpace(string(raw)))
+	if len(secret) < 32 {
+		return nil, fmt.Errorf("policy secret must be at least 32 bytes")
+	}
+	return secret, nil
 }
 
-func buildDecisionProvider(cfg config) (decision.Provider, error) {
-	if cfg.decisionURL != "" {
-		return decision.HTTPProvider{
-			BaseURL: cfg.decisionURL,
-			Token:   cfg.decisionToken,
-			Client:  &http.Client{Timeout: cfg.timeout},
-		}, nil
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
 	}
-	if os.Getenv("LAB_RUNTIME_FIXTURE_ALLOW") == "1" {
-		// Local tests only: a fixed allow verdict, clearly labelled by Name().
-		return decision.StaticProvider{Verdict: decision.Decision{Allow: true, Reason: "fixture"}}, nil
-	}
-	return nil, fmt.Errorf("no decision backend: set --decision-url or LAB_RUNTIME_FIXTURE_ALLOW=1 for an isolated test")
-}
-
-func buildSource(cfg config, client *kube.Client) (desired.Source, error) {
-	switch {
-	case cfg.stateFile != "":
-		return desired.FileSource{Path: cfg.stateFile}, nil
-	case cfg.stateURL != "":
-		return desired.HTTPSource{URL: cfg.stateURL, Token: cfg.stateToken, Client: &http.Client{Timeout: 10 * time.Second}}, nil
-	}
-	_ = client
-	return nil, fmt.Errorf("no desired state source: set --state-file or --state-url")
-}
-
-func statusReporter(url, token string) func(ctx context.Context, statuses []controller.Status) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	return func(ctx context.Context, statuses []controller.Status) error {
-		body, err := json.Marshal(map[string]any{
-			"api_version": "lab.internal/v1",
-			"kind":        "NamespaceStatusReport",
-			"statuses":    statuses,
-			"reported_at": time.Now().UTC().Format(time.RFC3339),
-		})
-		if err != nil {
-			return err
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(url, "/")+"/internal/v1/runtime/namespaces", strings.NewReader(string(body)))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("status report rejected: %s", resp.Status)
-		}
-		return nil
-	}
+	return fallback
 }
 
 func parseFlags() config {
@@ -304,18 +222,17 @@ func parseFlags() config {
 	flag.StringVar(&cfg.listen, "listen", ":9443", "listen address")
 	flag.StringVar(&cfg.tlsCert, "tls-cert", "", "TLS certificate for the webhook")
 	flag.StringVar(&cfg.tlsKey, "tls-key", "", "TLS key for the webhook")
-	flag.StringVar(&cfg.stateFile, "state-file", "", "path to the desired state snapshot")
-	flag.StringVar(&cfg.stateURL, "state-url", "", "URL of the desired state snapshot")
-	flag.StringVar(&cfg.stateToken, "state-token", "", "bearer token for the snapshot endpoint")
-	flag.StringVar(&cfg.decisionURL, "decision-url", "", "base URL of the policy backend")
-	flag.StringVar(&cfg.decisionToken, "decision-token", "", "bearer token for the policy backend")
-	flag.StringVar(&cfg.reportURL, "report-url", "", "base URL to report namespace status")
 	flag.DurationVar(&cfg.interval, "interval", 30*time.Second, "reconcile interval")
 	flag.DurationVar(&cfg.timeout, "timeout", 4*time.Second, "admission decision timeout")
 	flag.StringVar(&cfg.namespace, "namespace", "lab-runtime-system", "webhook namespace")
-	flag.StringVar(&cfg.serviceAccount, "service-account", "lab-runtime", "webhook service account")
-	flag.StringVar(&cfg.provisionerNamespace, "provisioner-namespace", "lab-coder-pilot", "Coder provisioner namespace")
-	flag.StringVar(&cfg.provisionerSA, "provisioner-service-account", "coder", "Coder provisioner service account")
+	flag.StringVar(&cfg.serviceAcc, "service-account", "lab-runtime", "webhook service account")
+	flag.StringVar(&cfg.provisionerNamespace, "provisioner-namespace", envOr("LAB_PROVISIONER_NAMESPACE", "lab-coder-pilot"), "Coder provisioner namespace")
+	flag.StringVar(&cfg.provisionerSA, "provisioner-service-account", envOr("LAB_PROVISIONER_SERVICE_ACCOUNT", "coder"), "Coder provisioner service account")
+	flag.StringVar(&cfg.policyURL, "policy-url", envOr("LAB_POLICY_URL", ""), "policy service base URL")
+	flag.StringVar(&cfg.policySecret, "policy-secret-file", envOr("LAB_POLICY_SECRET_FILE", ""), "file holding the shared HMAC secret")
+	flag.StringVar(&cfg.policyService, "policy-service", envOr("LAB_POLICY_SERVICE", "lab-runtime"), "service identity sent to the policy service")
+	flag.StringVar(&cfg.userFile, "user-file", envOr("LAB_RUNTIME_USER_FILE", ""), "bootstrap list of Coder user UUIDs")
+	flag.StringVar(&cfg.statusURL, "namespace-status-url", "", "v1.1 NamespaceReady endpoint (disabled by default)")
 	flag.BoolVar(&cfg.allowHumanAdmins, "allow-human-admins", false, "allow cluster administrators to create workloads in workspace namespaces")
 	flag.BoolVar(&cfg.debug, "debug", false, "debug logging")
 	flag.Parse()

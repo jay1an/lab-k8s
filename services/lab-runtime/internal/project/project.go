@@ -58,6 +58,8 @@ const (
 	HomeClaimAnno    = "lab.example/home-claim"
 	ScratchClassAnno = "lab.example/scratch-storage-class"
 	WorkspaceIDsAnno = "lab.example/workspace-ids"
+	RevisionAnno     = "lab.example/revision"
+	HomeReadyAnno    = "lab.example/home-ready"
 	GeneratedAtAnno  = "lab.example/generated-at"
 )
 
@@ -80,6 +82,8 @@ func UserObjects(state *desired.State, user desired.User) []Object {
 	}
 	annotations := map[string]any{
 		GeneratedAtAnno: state.GeneratedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		RevisionAnno:    strconv.FormatInt(user.Revision, 10),
+		HomeReadyAnno:   strconv.FormatBool(user.HomeReady),
 	}
 	if user.Home.Claim != "" {
 		annotations[HomeClaimAnno] = user.Home.Claim
@@ -120,31 +124,24 @@ func quotaObject(user desired.User) Object {
 		hard["requests.memory"] = "0"
 		hard["limits.cpu"] = "0"
 		hard["limits.memory"] = "0"
-		if user.Quota.GPUTotal > 0 {
-			hard["requests.nvidia.com/gpu"] = "0"
-			hard["limits.nvidia.com/gpu"] = "0"
-		}
+		hard["requests.nvidia.com/gpu"] = "0"
+		hard["limits.nvidia.com/gpu"] = "0"
 	} else {
 		q := user.Quota
-		if q.CPUMillicores > 0 {
-			hard["requests.cpu"] = milliCPU(q.CPUMillicores)
-			hard["limits.cpu"] = milliCPU(q.CPUMillicores)
-		}
-		if q.MemoryBytes > 0 {
-			hard["requests.memory"] = bytesQuantity(q.MemoryBytes)
-			hard["limits.memory"] = bytesQuantity(q.MemoryBytes)
-		}
-		if q.GPUTotal > 0 {
-			// ResourceQuota cannot separate GPU models; the per-pool split is
-			// enforced by admission against W2 grants.
-			hard["requests.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
-			hard["limits.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
-		}
-		if q.Pods > 0 {
-			hard["pods"] = strconv.Itoa(q.Pods)
-		}
-		if q.EphemeralStorageBytes > 0 {
-			hard["requests.ephemeral-storage"] = bytesQuantity(q.EphemeralStorageBytes)
+		// Every dimension is written even when it is zero: omitting a zero
+		// would leave that resource unlimited, which is the opposite of a
+		// zero budget for a brand new account.
+		hard["requests.cpu"] = milliCPU(q.CPUMillicores)
+		hard["limits.cpu"] = milliCPU(q.CPUMillicores)
+		hard["requests.memory"] = bytesQuantity(q.MemoryBytes)
+		hard["limits.memory"] = bytesQuantity(q.MemoryBytes)
+		// ResourceQuota cannot separate GPU models; the per-pool split is
+		// enforced by admission against the trusted binding and grant.
+		hard["requests.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
+		hard["limits.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
+		hard["pods"] = strconv.Itoa(q.Pods)
+		if q.ScratchBytes > 0 {
+			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes)
 		}
 	}
 	return Object{
@@ -380,6 +377,13 @@ func ParseMemoryBytes(quantity string) (int64, error) {
 	return int64(value * float64(factor)), nil
 }
 
-func milliCPU(v int64) string { return strconv.FormatInt(v, 10) + "m" }
+func milliCPU(v int64) string {
+	if v == 0 {
+		// An explicit "0" reads better than "0m" in a quota that is meant to
+		// block the resource entirely.
+		return "0"
+	}
+	return strconv.FormatInt(v, 10) + "m"
+}
 
 func bytesQuantity(v int64) string { return strconv.FormatInt(v, 10) }
