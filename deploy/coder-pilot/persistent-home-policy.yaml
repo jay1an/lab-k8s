@@ -1,7 +1,96 @@
+# Persistent home is a prerequisite for every workspace, enforced natively so
+# the rule still holds when the admission webhook itself is down.
+#
+# Three policies because the object shapes differ:
+#   coder-workspace-persistent-home        - Deployment/ReplicaSet/StatefulSet
+#   coder-workspace-pod-home               - bare Pod
+#   coder-workspace-persistent-home-legacy - the shared pilot namespace, kept
+#                                            until the migration is finished
+#
+# The claim *identity* (which PVC belongs to which account) is checked by the
+# webhook against the trusted record; these policies only prove that a non-empty
+# home claim and a workspace binding label are present.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
   name: coder-workspace-persistent-home
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "statefulsets", "replicasets"]
+  validations:
+    - expression: >-
+        has(object.spec.template.spec.volumes) &&
+        object.spec.template.spec.volumes.exists(v,
+          v.name == 'home' && has(v.persistentVolumeClaim) &&
+          v.persistentVolumeClaim.claimName != '' &&
+          v.persistentVolumeClaim.claimName != 'coder-template-preview-only')
+      message: Coder workspaces require a persistent home PVC. Ask a lab administrator to provision your personal volume.
+      reason: Forbidden
+    - expression: >-
+        has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
+        'lab.example/workspace-id' in object.spec.template.metadata.labels &&
+        object.spec.template.metadata.labels['lab.example/workspace-id'].matches('^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$')
+      message: Workspace workload must carry the trusted workspace binding label.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: coder-workspace-persistent-home
+spec:
+  policyName: coder-workspace-persistent-home
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: coder-workspace-pod-home
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        has(object.spec.volumes) &&
+        object.spec.volumes.exists(v,
+          v.name == 'home' && has(v.persistentVolumeClaim) &&
+          v.persistentVolumeClaim.claimName != '' &&
+          v.persistentVolumeClaim.claimName != 'coder-template-preview-only')
+      message: Coder workspace pods require a persistent home PVC.
+      reason: Forbidden
+    - expression: >-
+        has(object.metadata.labels) && 'lab.example/workspace-id' in object.metadata.labels &&
+        object.metadata.labels['lab.example/workspace-id'].matches('^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$')
+      message: Workspace pod must carry the trusted workspace binding label.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: coder-workspace-pod-home
+spec:
+  policyName: coder-workspace-pod-home
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: coder-workspace-persistent-home-legacy
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -26,7 +115,7 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: coder-workspace-persistent-home
+  name: coder-workspace-persistent-home-legacy
 spec:
-  policyName: coder-workspace-persistent-home
+  policyName: coder-workspace-persistent-home-legacy
   validationActions: ["Deny"]

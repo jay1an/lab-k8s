@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "generated_at": "2026-11-13T13:00:00Z",
+  "provisioner": {
+    "namespace": "lab-coder-pilot",
+    "service_account": "coder",
+    "cluster_role": "lab-runtime-provisioner"
+  },
+  "coder": {
+    "namespace": "lab-coder-pilot",
+    "service_port": 18443,
+    "service_label": "coder"
+  },
+  "users": [
+    {
+      "user_id": "585608ca-cffb-4ccd-a426-cec3c4d5dd6e",
+      "username": "alice",
+      "status": "active",
+      "tier": "basic",
+      "quota": {
+        "cpu_millicores": 8000,
+        "memory_bytes": 34359738368,
+        "gpu_total": 0,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "pods": 2,
+        "ephemeral_storage_bytes": 0
+      },
+      "home": {
+        "claim": "home-alice",
+        "volume": "pv-home-alice",
+        "ready": true
+      },
+      "scratch": {
+        "storage_class": "scratch-local",
+        "max_gib": 200
+      },
+      "workspaces": [
+        {"id": "06363c30-4869-437a-bc36-b40b36500fe7", "state": "running"}
+      ]
+    },
+    {
+      "user_id": "ddaf20f7-d262-4bda-91d6-18b7e713b912",
+      "username": "bob",
+      "status": "active",
+      "tier": "gpu",
+      "quota": {
+        "cpu_millicores": 24000,
+        "memory_bytes": 103079215104,
+        "gpu_total": 2,
+        "gpu_standard": 2,
+        "gpu_premium": 0,
+        "pods": 4,
+        "ephemeral_storage_bytes": 0
+      },
+      "home": {
+        "claim": "home-bob",
+        "volume": "pv-home-bob",
+        "ready": true
+      },
+      "scratch": {
+        "storage_class": "scratch-local",
+        "max_gib": 200
+      },
+      "workspaces": []
+    }
+  ]
+}

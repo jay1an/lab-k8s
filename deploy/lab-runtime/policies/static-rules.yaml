@@ -1,0 +1,114 @@
+# Fixed security rules as native ValidatingAdmissionPolicy.
+#
+# These duplicate the cheapest rules of the webhook on purpose: they keep
+# protecting managed namespaces even if the webhook Service is unavailable or
+# its configuration is edited by mistake. Dynamic entitlement checks (tier,
+# grant, quota, PVC binding) stay in the webhook because they need the policy
+# backend.
+#
+# Kept deliberately small and mechanical so the CEL is easy to review; every
+# expression is mirrored by a Go test in services/lab-runtime.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: lab-runtime-static-pod
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: "!has(object.spec.nodeName) || object.spec.nodeName == ''"
+      message: Direct nodeName placement bypasses the scheduler and is forbidden.
+      reason: Forbidden
+    - expression: "!object.spec.hostNetwork && !object.spec.hostPID && !object.spec.hostIPC"
+      message: Host namespaces are forbidden for workspace pods.
+      reason: Forbidden
+    - expression: "object.spec.volumes.all(v, !has(v.hostPath))"
+      message: hostPath volumes are forbidden in workspace pods.
+      reason: Forbidden
+    - expression: "object.spec.containers.all(c, !has(c.ports) || c.ports.all(p, p.hostPort == 0))"
+      message: Host ports are forbidden in workspace pods.
+      reason: Forbidden
+    - expression: "object.spec.containers.all(c, has(c.securityContext) && (!has(c.securityContext.privileged) || !c.securityContext.privileged))"
+      message: Privileged containers are forbidden.
+      reason: Forbidden
+    - expression: "has(object.spec.nodeSelector) && 'lab.example/role' in object.spec.nodeSelector && object.spec.nodeSelector['lab.example/role'] == 'compute'"
+      message: Workspace pods must select a compute node (lab.example/role=compute).
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: lab-runtime-static-pod
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+spec:
+  policyName: lab-runtime-static-pod
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: lab-runtime-static-workload
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs"]
+  validations:
+    - expression: "!has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == ''"
+      message: Direct nodeName placement bypasses the scheduler and is forbidden.
+      reason: Forbidden
+    - expression: "!object.spec.template.spec.hostNetwork && !object.spec.template.spec.hostPID && !object.spec.template.spec.hostIPC"
+      message: Host namespaces are forbidden for workspace pods.
+      reason: Forbidden
+    - expression: "object.spec.template.spec.volumes.all(v, !has(v.hostPath))"
+      message: hostPath volumes are forbidden in workspace pods.
+      reason: Forbidden
+    - expression: "object.spec.template.spec.containers.all(c, !has(c.ports) || c.ports.all(p, p.hostPort == 0))"
+      message: Host ports are forbidden in workspace pods.
+      reason: Forbidden
+    - expression: "object.spec.template.spec.containers.all(c, has(c.securityContext) && (!has(c.securityContext.privileged) || !c.securityContext.privileged))"
+      message: Privileged containers are forbidden.
+      reason: Forbidden
+    - expression: "has(object.spec.template.spec.nodeSelector) && 'lab.example/role' in object.spec.template.spec.nodeSelector && object.spec.template.spec.nodeSelector['lab.example/role'] == 'compute'"
+      message: Workspace pods must select a compute node (lab.example/role=compute).
+      reason: Forbidden
+    - expression: "!has(object.spec.replicas) || object.spec.replicas <= 1"
+      message: A workspace runs exactly one pod; a higher replica count double-books the budget.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: lab-runtime-static-workload
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+spec:
+  policyName: lab-runtime-static-workload
+  validationActions: [Deny]

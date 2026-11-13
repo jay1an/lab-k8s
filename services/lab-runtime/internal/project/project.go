@@ -1,0 +1,385 @@
+// Package project renders the Kubernetes objects implied by the trusted
+// desired state.
+//
+// Rendering is pure: no API calls and no side effects, so the objects can be
+// diffed, reviewed and unit tested. The controller is the only component that
+// applies them.
+package project
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"lab.example.org/lab-runtime/internal/desired"
+	"lab.example.org/lab-runtime/internal/kube"
+)
+
+// FieldManager is the server-side apply owner used for every projected object.
+const FieldManager = "lab-runtime"
+
+// Object is one reconciled resource.
+type Object struct {
+	Resource  kube.Resource
+	Namespace string
+	Name      string
+	Body      map[string]any
+}
+
+var (
+	NamespaceResource   = kube.Resource{Version: "v1", Plural: "namespaces"}
+	QuotaResource       = kube.Core("resourcequotas")
+	LimitRangeResource  = kube.Core("limitranges")
+	ServiceAccountRes   = kube.Core("serviceaccounts")
+	RoleBindingResource = kube.GroupVersion("rbac.authorization.k8s.io", "v1", "rolebindings")
+	NetworkPolicyRes    = kube.GroupVersion("networking.k8s.io", "v1", "networkpolicies")
+	PodResource         = kube.Core("pods")
+	DeploymentResource  = kube.GroupVersion("apps", "v1", "deployments")
+	ReplicaSetResource  = kube.GroupVersion("apps", "v1", "replicasets")
+	StatefulSetResource = kube.GroupVersion("apps", "v1", "statefulsets")
+	JobResource         = kube.GroupVersion("batch", "v1", "jobs")
+	PVClaimResource     = kube.Core("persistentvolumeclaims")
+)
+
+// Labels applied to every user namespace. Admission trusts
+// ManagedByLabel+OwnerIDLabel together with the namespace-bound provisioner
+// RoleBinding; neither value is settable from a workspace template parameter.
+const (
+	ManagedByLabel   = "lab.example/managed-by"
+	ManagedByValue   = "lab-runtime"
+	OwnerIDLabel     = "lab.example/owner-id"
+	OwnerTierLabel   = "lab.example/owner-tier"
+	QuotaHashLabel   = "lab.example/quota-hash"
+	SuspendedLabel   = "lab.example/suspended"
+	RetiredLabel     = "lab.example/retired"
+	PartOfLabel      = "app.kubernetes.io/part-of"
+	PartOfValue      = "lab-coder"
+	WorkspaceIDLabel = "lab.example/workspace-id"
+	HomeClaimAnno    = "lab.example/home-claim"
+	ScratchClassAnno = "lab.example/scratch-storage-class"
+	WorkspaceIDsAnno = "lab.example/workspace-ids"
+	GeneratedAtAnno  = "lab.example/generated-at"
+)
+
+// UserObjects returns every object that belongs to one user, in apply order.
+func UserObjects(state *desired.State, user desired.User) []Object {
+	namespace := desired.Namespace(user.UserID)
+	labels := map[string]any{
+		PartOfLabel:                          PartOfValue,
+		ManagedByLabel:                       ManagedByValue,
+		OwnerIDLabel:                         user.UserID,
+		OwnerTierLabel:                       user.Tier,
+		QuotaHashLabel:                       user.Hash(),
+		"pod-security.kubernetes.io/enforce": "restricted",
+		"pod-security.kubernetes.io/enforce-version": "latest",
+		"pod-security.kubernetes.io/warn":            "restricted",
+		"pod-security.kubernetes.io/audit":           "restricted",
+	}
+	if user.Status == desired.StatusSuspended {
+		labels[SuspendedLabel] = "true"
+	}
+	annotations := map[string]any{
+		GeneratedAtAnno: state.GeneratedAt.UTC().Format("2006-01-02T15:04:05Z"),
+	}
+	if user.Home.Claim != "" {
+		annotations[HomeClaimAnno] = user.Home.Claim
+	}
+	if user.Scratch.StorageClass != "" {
+		annotations[ScratchClassAnno] = user.Scratch.StorageClass
+	}
+	if ids := user.ActiveWorkspaceIDs(); len(ids) > 0 {
+		annotations[WorkspaceIDsAnno] = strings.Join(ids, ",")
+	}
+
+	objects := []Object{{
+		Resource: NamespaceResource,
+		Name:     namespace,
+		Body: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "Namespace",
+			"metadata": map[string]any{
+				"name":        namespace,
+				"labels":      labels,
+				"annotations": annotations,
+			},
+		},
+	}}
+	objects = append(objects, quotaObject(user), limitRangeObject(), roleBindingObject(state, user))
+	objects = append(objects, networkPolicies(state, user)...)
+	return objects
+}
+
+func quotaObject(user desired.User) Object {
+	namespace := desired.Namespace(user.UserID)
+	hard := map[string]any{}
+	if user.Status == desired.StatusSuspended {
+		// A suspended account keeps its namespace and home claim but may not
+		// run new workloads.
+		hard["pods"] = "0"
+		hard["requests.cpu"] = "0"
+		hard["requests.memory"] = "0"
+		hard["limits.cpu"] = "0"
+		hard["limits.memory"] = "0"
+		if user.Quota.GPUTotal > 0 {
+			hard["requests.nvidia.com/gpu"] = "0"
+			hard["limits.nvidia.com/gpu"] = "0"
+		}
+	} else {
+		q := user.Quota
+		if q.CPUMillicores > 0 {
+			hard["requests.cpu"] = milliCPU(q.CPUMillicores)
+			hard["limits.cpu"] = milliCPU(q.CPUMillicores)
+		}
+		if q.MemoryBytes > 0 {
+			hard["requests.memory"] = bytesQuantity(q.MemoryBytes)
+			hard["limits.memory"] = bytesQuantity(q.MemoryBytes)
+		}
+		if q.GPUTotal > 0 {
+			// ResourceQuota cannot separate GPU models; the per-pool split is
+			// enforced by admission against W2 grants.
+			hard["requests.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
+			hard["limits.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
+		}
+		if q.Pods > 0 {
+			hard["pods"] = strconv.Itoa(q.Pods)
+		}
+		if q.EphemeralStorageBytes > 0 {
+			hard["requests.ephemeral-storage"] = bytesQuantity(q.EphemeralStorageBytes)
+		}
+	}
+	return Object{
+		Resource:  QuotaResource,
+		Namespace: namespace,
+		Name:      "lab-runtime-budget",
+		Body: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "ResourceQuota",
+			"metadata": map[string]any{
+				"name":      "lab-runtime-budget",
+				"namespace": namespace,
+				"labels":    map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue},
+			},
+			"spec": map[string]any{"hard": hard},
+		},
+	}
+}
+
+func limitRangeObject() Object {
+	return Object{
+		Resource: LimitRangeResource,
+		Name:     "lab-runtime-limits",
+		Body: map[string]any{
+			"apiVersion": "v1",
+			"kind":       "LimitRange",
+			"metadata": map[string]any{
+				"name":   "lab-runtime-limits",
+				"labels": map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue},
+			},
+			"spec": map[string]any{
+				"limits": []any{map[string]any{
+					"type": "Container",
+					"max": map[string]any{
+						"cpu":    "32",
+						"memory": "128Gi",
+					},
+					"min": map[string]any{
+						"cpu":    "100m",
+						"memory": "128Mi",
+					},
+					"defaultRequest": map[string]any{
+						"cpu":    "500m",
+						"memory": "1Gi",
+					},
+					"default": map[string]any{
+						"cpu":    "1",
+						"memory": "2Gi",
+					},
+				}},
+			},
+		},
+	}
+}
+
+func roleBindingObject(state *desired.State, user desired.User) Object {
+	namespace := desired.Namespace(user.UserID)
+	clusterRole := state.Provisioner.ClusterRole
+	if clusterRole == "" {
+		clusterRole = "lab-runtime-provisioner"
+	}
+	return Object{
+		Resource:  RoleBindingResource,
+		Namespace: namespace,
+		Name:      "lab-runtime-provisioner",
+		Body: map[string]any{
+			"apiVersion": "rbac.authorization.k8s.io/v1",
+			"kind":       "RoleBinding",
+			"metadata": map[string]any{
+				"name":      "lab-runtime-provisioner",
+				"namespace": namespace,
+				"labels":    map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue},
+			},
+			"roleRef": map[string]any{
+				"apiGroup": "rbac.authorization.k8s.io",
+				"kind":     "ClusterRole",
+				"name":     clusterRole,
+			},
+			"subjects": []any{map[string]any{
+				"kind":      "ServiceAccount",
+				"name":      state.Provisioner.ServiceAccount,
+				"namespace": state.Provisioner.Namespace,
+			}},
+		},
+	}
+}
+
+func networkPolicies(state *desired.State, user desired.User) []Object {
+	namespace := desired.Namespace(user.UserID)
+	labels := map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue}
+	deny := Object{
+		Resource:  NetworkPolicyRes,
+		Namespace: namespace,
+		Name:      "lab-runtime-default-deny",
+		Body: map[string]any{
+			"apiVersion": "networking.k8s.io/v1",
+			"kind":       "NetworkPolicy",
+			"metadata": map[string]any{
+				"name":      "lab-runtime-default-deny",
+				"namespace": namespace,
+				"labels":    labels,
+			},
+			"spec": map[string]any{
+				"podSelector": map[string]any{},
+				"policyTypes": []any{"Ingress", "Egress"},
+			},
+		},
+	}
+
+	workspaceSelector := map[string]any{"matchLabels": map[string]any{"app": "coder-workspace"}}
+	coderNamespace := state.Coder.Namespace
+	coderSelector := map[string]any{"matchLabels": map[string]any{"app": "coder"}}
+	if state.Coder.ServiceLabel != "" {
+		coderSelector = map[string]any{"matchLabels": map[string]any{"app": state.Coder.ServiceLabel}}
+	}
+	port := state.Coder.ServicePort
+
+	allowed := Object{
+		Resource:  NetworkPolicyRes,
+		Namespace: namespace,
+		Name:      "lab-runtime-workspace",
+		Body: map[string]any{
+			"apiVersion": "networking.k8s.io/v1",
+			"kind":       "NetworkPolicy",
+			"metadata": map[string]any{
+				"name":      "lab-runtime-workspace",
+				"namespace": namespace,
+				"labels":    labels,
+			},
+			"spec": map[string]any{
+				"podSelector": workspaceSelector,
+				"policyTypes": []any{"Ingress", "Egress"},
+				"ingress": []any{
+					map[string]any{
+						"from":  []any{map[string]any{"podSelector": map[string]any{"matchLabels": map[string]any{"app": "coder-workspace"}}}},
+						"ports": []any{map[string]any{"protocol": "TCP"}},
+					},
+					map[string]any{
+						"from": []any{map[string]any{
+							"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": coderNamespace}},
+							"podSelector":       coderSelector,
+						}},
+						"ports": []any{map[string]any{"protocol": "TCP"}},
+					},
+				},
+				"egress": []any{
+					map[string]any{
+						"to":    []any{map[string]any{"podSelector": map[string]any{"matchLabels": map[string]any{"app": "coder-workspace"}}}},
+						"ports": []any{map[string]any{"protocol": "TCP"}},
+					},
+					map[string]any{
+						"to": []any{map[string]any{
+							"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "kube-system"}},
+							"podSelector":       map[string]any{"matchLabels": map[string]any{"k8s-app": "kube-dns"}},
+						}},
+						"ports": []any{
+							map[string]any{"protocol": "UDP", "port": 53},
+							map[string]any{"protocol": "TCP", "port": 53},
+						},
+					},
+					map[string]any{
+						"to": []any{map[string]any{
+							"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": coderNamespace}},
+							"podSelector":       coderSelector,
+						}},
+						"ports": []any{map[string]any{"protocol": "TCP", "port": port}},
+					},
+				},
+			},
+		},
+	}
+	return []Object{deny, allowed}
+}
+
+// ParseMilliCPU converts a Kubernetes CPU quantity into millicores.
+func ParseMilliCPU(quantity string) (int64, error) {
+	if strings.HasSuffix(quantity, "m") {
+		return strconv.ParseInt(strings.TrimSuffix(quantity, "m"), 10, 64)
+	}
+	if quantity == "" {
+		return 0, fmt.Errorf("empty CPU quantity")
+	}
+	whole, frac, _ := strings.Cut(quantity, ".")
+	if whole == "" {
+		whole = "0"
+	}
+	base, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid CPU quantity %q", quantity)
+	}
+	milli := base * 1000
+	if frac != "" {
+		if len(frac) > 3 {
+			frac = frac[:3]
+		}
+		for len(frac) < 3 {
+			frac += "0"
+		}
+		part, err := strconv.ParseInt(frac, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("invalid CPU quantity %q", quantity)
+		}
+		milli += part
+	}
+	return milli, nil
+}
+
+// ParseMemoryBytes converts a Kubernetes memory quantity into bytes.
+func ParseMemoryBytes(quantity string) (int64, error) {
+	if quantity == "" {
+		return 0, fmt.Errorf("empty memory quantity")
+	}
+	suffixes := []struct {
+		suffix string
+		factor int64
+	}{
+		{"Ki", 1024}, {"Mi", 1024 * 1024}, {"Gi", 1024 * 1024 * 1024}, {"Ti", 1024 * 1024 * 1024 * 1024},
+		{"k", 1000}, {"M", 1000 * 1000}, {"G", 1000 * 1000 * 1000}, {"T", 1000 * 1000 * 1000 * 1000},
+	}
+	factor := int64(1)
+	number := quantity
+	for _, s := range suffixes {
+		if strings.HasSuffix(quantity, s.suffix) {
+			factor = s.factor
+			number = strings.TrimSuffix(quantity, s.suffix)
+			break
+		}
+	}
+	value, err := strconv.ParseFloat(number, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid memory quantity %q", quantity)
+	}
+	return int64(value * float64(factor)), nil
+}
+
+func milliCPU(v int64) string { return strconv.FormatInt(v, 10) + "m" }
+
+func bytesQuantity(v int64) string { return strconv.FormatInt(v, 10) }

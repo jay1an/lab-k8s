@@ -1,0 +1,659 @@
+package admission
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"lab.example.org/lab-runtime/internal/decision"
+	"lab.example.org/lab-runtime/internal/desired"
+	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/project"
+)
+
+const maxBodyBytes = 4 << 20
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// controllerAccounts are the only workload controllers allowed to create
+// objects in a workspace namespace.
+var controllerAccounts = map[string]string{
+	"deployment-controller":  "ReplicaSet",
+	"replicaset-controller":  "Pod",
+	"statefulset-controller": "Pod",
+	"job-controller":         "Pod",
+	"daemonset-controller":   "Pod",
+}
+
+// Handler is the validating admission webhook.
+type Handler struct {
+	Client       *kube.Client
+	Decisions    decision.Provider
+	Timeout      time.Duration
+	NamespaceTTL time.Duration
+	Logger       *slog.Logger
+	Now          func() time.Time
+
+	// Namespace and ServiceAccount identify the webhook itself.
+	Namespace      string
+	ServiceAccount string
+	// Provisioner is the Coder provisioning identity.
+	ProvisionerNamespace      string
+	ProvisionerServiceAccount string
+
+	// AllowHumanAdmins lets system:masters debug workloads, still validated.
+	AllowHumanAdmins bool
+
+	mu      sync.Mutex
+	cache   map[string]namespaceEntry
+	allowed int64
+	denied  map[string]int64
+	failed  int64
+}
+
+type namespaceEntry struct {
+	info    namespaceInfo
+	managed bool
+	expires time.Time
+}
+
+type namespaceInfo struct {
+	Owner        string
+	Tier         string
+	HomeClaim    string
+	ScratchClass string
+	Suspended    bool
+}
+
+// Stats is a snapshot of webhook counters.
+type Stats struct {
+	Allowed int64            `json:"allowed"`
+	Denied  map[string]int64 `json:"denied"`
+	Failed  int64            `json:"failed"`
+}
+
+// Metrics renders the admission counters in Prometheus text format so the
+// platform can alert on a fail-closed storm or an unavailable backend.
+func (h *Handler) Metrics() string {
+	stats := h.Stats()
+	var b strings.Builder
+	b.WriteString("# TYPE lab_runtime_admission_decisions_total counter\n")
+	fmt.Fprintf(&b, "lab_runtime_admission_decisions_total{decision=\"allow\"} %d\n", stats.Allowed)
+	codes := make([]string, 0, len(stats.Denied))
+	for code := range stats.Denied {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	for _, code := range codes {
+		fmt.Fprintf(&b, "lab_runtime_admission_decisions_total{decision=\"deny\",code=%q} %d\n", code, stats.Denied[code])
+	}
+	b.WriteString("# TYPE lab_runtime_admission_backend_failures_total counter\n")
+	fmt.Fprintf(&b, "lab_runtime_admission_backend_failures_total %d\n", stats.Failed)
+	return b.String()
+}
+
+func (h *Handler) Stats() Stats {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := Stats{Allowed: h.allowed, Failed: h.failed, Denied: map[string]int64{}}
+	for k, v := range h.denied {
+		out.Denied[k] = v
+	}
+	return out
+}
+
+// --- admission API types -------------------------------------------------
+
+type reviewRequest struct {
+	APIVersion string            `json:"apiVersion"`
+	Kind       string            `json:"kind"`
+	Request    *admissionRequest `json:"request"`
+}
+
+type admissionRequest struct {
+	UID         string               `json:"uid"`
+	Kind        groupVersionKind     `json:"kind"`
+	Resource    groupVersionResource `json:"resource"`
+	SubResource string               `json:"subResource"`
+	Name        string               `json:"name"`
+	Namespace   string               `json:"namespace"`
+	Operation   string               `json:"operation"`
+	UserInfo    userInfo             `json:"userInfo"`
+	Object      json.RawMessage      `json:"object"`
+	OldObject   json.RawMessage      `json:"oldObject"`
+	DryRun      *bool                `json:"dryRun"`
+}
+
+type groupVersionKind struct {
+	Group   string `json:"group"`
+	Version string `json:"version"`
+	Kind    string `json:"kind"`
+}
+
+type groupVersionResource struct {
+	Group    string `json:"group"`
+	Version  string `json:"version"`
+	Resource string `json:"resource"`
+}
+
+type userInfo struct {
+	Username string              `json:"username"`
+	UID      string              `json:"uid"`
+	Groups   []string            `json:"groups"`
+	Extra    map[string][]string `json:"extra"`
+}
+
+type reviewResponse struct {
+	APIVersion string            `json:"apiVersion"`
+	Kind       string            `json:"kind"`
+	Response   admissionResponse `json:"response"`
+}
+
+type admissionResponse struct {
+	UID              string            `json:"uid"`
+	Allowed          bool              `json:"allowed"`
+	Status           *status           `json:"status,omitempty"`
+	Warnings         []string          `json:"warnings,omitempty"`
+	AuditAnnotations map[string]string `json:"auditAnnotations,omitempty"`
+	PatchType        *string           `json:"patchType,omitempty"`
+}
+
+type status struct {
+	Code    int32  `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// --- HTTP ---------------------------------------------------------------
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/validate":
+	case "/healthz":
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+		return
+	case "/readyz":
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if _, err := h.Client.ServerVersion(ctx); err != nil {
+			http.Error(w, "kubernetes api unreachable", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+		return
+	case "/stats":
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(h.Stats())
+		return
+	case "/metrics":
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		_, _ = w.Write([]byte(h.Metrics()))
+		return
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
+	if err != nil {
+		http.Error(w, "read body", http.StatusBadRequest)
+		return
+	}
+	var review reviewRequest
+	if err := json.Unmarshal(body, &review); err != nil {
+		http.Error(w, "decode AdmissionReview", http.StatusBadRequest)
+		return
+	}
+	if review.APIVersion != "admission.k8s.io/v1" || review.Request == nil {
+		http.Error(w, "expected an admission.k8s.io/v1 AdmissionReview request", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	if h.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, h.Timeout)
+		defer cancel()
+	}
+	resp := h.Review(ctx, review.Request)
+	out := reviewResponse{APIVersion: "admission.k8s.io/v1", Kind: "AdmissionReview", Response: *resp}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(out); err != nil {
+		h.log().Error("write admission response", "error", err)
+	}
+}
+
+// --- decision logic -----------------------------------------------------
+
+// Review decides one admission request. It never mutates policy state.
+func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionResponse {
+	resp := &admissionResponse{UID: req.UID, Allowed: true}
+
+	if req.SubResource != "" {
+		return h.reviewSubResource(req, resp)
+	}
+	if !workloadKinds[req.Kind.Kind] {
+		// The webhook is scoped to workload kinds; anything else is not ours.
+		return resp
+	}
+	info, managed, err := h.namespaceInfo(ctx, req.Namespace)
+	if err != nil {
+		return h.deny(resp, decision.CodePolicyUnavailable, "cannot verify the workspace namespace: "+err.Error())
+	}
+	if !managed {
+		return resp
+	}
+	if info.Suspended {
+		return h.deny(resp, decision.CodeAccessDenied, "this account is suspended")
+	}
+	caller, warnings, err := h.classify(req.UserInfo)
+	if err != nil {
+		return h.deny(resp, decision.CodeAccessDenied, err.Error())
+	}
+	resp.Warnings = append(resp.Warnings, warnings...)
+
+	workload, err := parseObject(req)
+	if err != nil {
+		return h.deny(resp, decision.CodeSecurityRule, err.Error())
+	}
+	workload.Namespace = req.Namespace
+	if workload.Name == "" {
+		return h.deny(resp, decision.CodeSecurityRule, "workload must have a stable name; generateName-only creation is not reviewable")
+	}
+
+	workspaceID, err := h.verifyBinding(ctx, workload, info, caller)
+	if err != nil {
+		return h.deny(resp, decision.CodeAccessDenied, err.Error())
+	}
+
+	// Cheap, backend-independent security screening first.
+	if violations := StaticViolations(workload, decision.Constraints{}); len(violations) > 0 {
+		return h.denyViolations(resp, violations)
+	}
+
+	// Then the dynamic entitlement check. Failure to obtain a verdict is a
+	// denial: the managed path is fail-closed.
+	totals, _, err := workload.Totals()
+	if err != nil {
+		return h.deny(resp, decision.CodeSecurityRule, err.Error())
+	}
+	pool, gpuModel := requestedPool(workload.PodSpec.NodeSelector)
+	request := decision.Request{
+		UID:              req.UID,
+		Operation:        req.Operation,
+		Kind:             req.Kind.Kind,
+		Name:             workload.Name,
+		Pool:             pool,
+		CPU:              totals.RequestMilliCPU,
+		Memory:           totals.RequestMemory,
+		EphemeralStorage: 0,
+		GPU:              totals.GPUCount(),
+		GPUModel:         gpuModel,
+		Containers:       len(workload.PodSpec.Containers),
+		InitContainers:   len(workload.PodSpec.InitContainers),
+		PodLabels:        workload.PodLabels,
+	}
+	var verdict decision.Decision
+	if h.Decisions == nil {
+		return h.deny(resp, decision.CodePolicyUnavailable, "no policy backend is configured")
+	}
+	verdict, err = h.Decisions.Decide(ctx, decision.Subject{
+		UserID:      info.Owner,
+		Namespace:   req.Namespace,
+		WorkspaceID: workspaceID,
+	}, request)
+	if err != nil {
+		return h.deny(resp, decision.CodePolicyUnavailable, "policy backend unavailable: "+err.Error())
+	}
+	if !verdict.Allow {
+		code := verdict.Code
+		if code == "" {
+			code = decision.CodeAccessDenied
+		}
+		return h.deny(resp, code, verdict.Reason)
+	}
+
+	// Re-run the rules with the backend's constraints so claims, storage
+	// classes, GPU models and pod budgets are checked against real records.
+	if violations := StaticViolations(workload, verdict.Constraints); len(violations) > 0 {
+		return h.denyViolations(resp, violations)
+	}
+
+	resp.AuditAnnotations = map[string]string{
+		"lab.example/owner-id":     info.Owner,
+		"lab.example/workspace-id": workspaceID,
+		"lab.example/pool":         pool,
+	}
+	if verdict.DecisionID != "" {
+		resp.AuditAnnotations["lab.example/decision-id"] = verdict.DecisionID
+	}
+	h.mu.Lock()
+	h.allowed++
+	h.mu.Unlock()
+	return resp
+}
+
+func (h *Handler) reviewSubResource(req *admissionRequest, resp *admissionResponse) *admissionResponse {
+	switch req.SubResource {
+	case "binding":
+		// Only the scheduler may bind a pod to a node; every other caller is
+		// attempting to bypass scheduling.
+		if req.UserInfo.Username == "system:kube-scheduler" {
+			return resp
+		}
+		return h.deny(resp, decision.CodeSecurityRule, "pod binding is restricted to the scheduler")
+	case "ephemeralcontainers":
+		if _, _, err := h.classify(req.UserInfo); err == nil && h.AllowHumanAdmins {
+			if hasGroup(req.UserInfo.Groups, "system:masters") {
+				resp.Warnings = append(resp.Warnings, "ephemeral container injected by a human administrator")
+				return resp
+			}
+		}
+		return h.deny(resp, decision.CodeSecurityRule, "workspace pods do not accept debug containers")
+	case "scale":
+		// Scaling a workspace deployment would run two pods against one budget.
+		// Coder never uses the scale subresource, so deny it outright.
+		return h.deny(resp, decision.CodeSecurityRule, "workspace workloads may not be scaled through the scale subresource")
+	case "status", "eviction", "attach", "exec", "portforward", "log", "proxy":
+		return resp
+	}
+	return resp
+}
+
+func (h *Handler) verifyBinding(ctx context.Context, w *Workload, info namespaceInfo, caller string) (string, error) {
+	workspaceID := w.PodLabels[project.WorkspaceIDLabel]
+	if !uuidPattern.MatchString(workspaceID) {
+		return "", fmt.Errorf("workspace binding label %s is missing or not a canonical workspace UUID", project.WorkspaceIDLabel)
+	}
+	if owner := w.PodLabels[project.OwnerIDLabel]; owner != "" && owner != info.Owner {
+		return "", fmt.Errorf("workload claims owner %q but the namespace belongs to another account", owner)
+	}
+	// A shared provisioner ServiceAccount and a copyable label are not proof of
+	// identity on their own: the object must also sit in the owner's namespace
+	// and, for controller-created children, chain back to an admitted parent.
+	if err := h.verifyOwnerChain(ctx, w, info.Owner); err != nil {
+		return "", err
+	}
+	if caller == "controller" && len(w.OwnerRefs) == 0 {
+		return "", fmt.Errorf("controller %q created an object without an ownerReference", w.Kind)
+	}
+	return workspaceID, nil
+}
+
+func (h *Handler) verifyOwnerChain(ctx context.Context, w *Workload, owner string) error {
+	ref, ok := controllerRef(w.OwnerRefs)
+	if !ok {
+		if len(w.OwnerRefs) == 0 {
+			return nil
+		}
+		return fmt.Errorf("ownerReferences do not name a controller")
+	}
+	switch ref.Kind {
+	case "ReplicaSet":
+		parent, found, err := h.Client.GetObject(ctx, project.ReplicaSetResource, w.Namespace, ref.Name)
+		if err != nil {
+			return fmt.Errorf("resolve owner %s/%s: %w", ref.Kind, ref.Name, err)
+		}
+		if !found {
+			return fmt.Errorf("owner %s/%s not found", ref.Kind, ref.Name)
+		}
+		if err := checkLabel(parent, project.OwnerIDLabel, owner); err != nil {
+			return err
+		}
+		return h.verifyTemplateOwner(ctx, parent, w)
+	case "Deployment", "StatefulSet", "DaemonSet", "Job":
+		resource := map[string]kube.Resource{
+			"Deployment": project.DeploymentResource, "StatefulSet": project.StatefulSetResource,
+			"DaemonSet": kube.GroupVersion("apps", "v1", "daemonsets"), "Job": project.JobResource,
+		}[ref.Kind]
+		parent, found, err := h.Client.GetObject(ctx, resource, w.Namespace, ref.Name)
+		if err != nil {
+			return fmt.Errorf("resolve owner %s/%s: %w", ref.Kind, ref.Name, err)
+		}
+		if !found {
+			return fmt.Errorf("owner %s/%s not found", ref.Kind, ref.Name)
+		}
+		if err := checkLabel(parent, project.OwnerIDLabel, owner); err != nil {
+			return err
+		}
+		return h.verifyTemplateOwner(ctx, parent, w)
+	default:
+		return fmt.Errorf("workloads may not be owned by a %q", ref.Kind)
+	}
+}
+
+func (h *Handler) verifyTemplateOwner(_ context.Context, parent map[string]any, w *Workload) error {
+	meta := mapOf(parent, "metadata")
+	labels := stringMap(meta["labels"])
+	if owner := labels[project.OwnerIDLabel]; owner != "" && owner != w.PodLabels[project.OwnerIDLabel] {
+		return fmt.Errorf("parent owner %q does not match the pod owner", owner)
+	}
+	template := mapOf(mapOf(parent, "spec"), "template")
+	parentLabels := stringMap(mapOf(template, "metadata")["labels"])
+	if parentLabels[project.WorkspaceIDLabel] != w.PodLabels[project.WorkspaceIDLabel] {
+		return fmt.Errorf("parent workload is bound to a different workspace")
+	}
+	return nil
+}
+
+func (h *Handler) classify(info userInfo) (string, []string, error) {
+	username := info.Username
+	if strings.HasPrefix(username, "system:serviceaccount:") {
+		parts := strings.Split(strings.TrimPrefix(username, "system:serviceaccount:"), ":")
+		if len(parts) != 2 {
+			return "", nil, fmt.Errorf("unrecognised service account identity %q", username)
+		}
+		namespace, account := parts[0], parts[1]
+		switch {
+		case namespace == h.ProvisionerNamespace && account == h.ProvisionerServiceAccount:
+			return "provisioner", nil, nil
+		case namespace == h.Namespace && account == h.ServiceAccount:
+			return "runtime", nil, nil
+		case namespace == "kube-system" && controllerAccounts[account] != "":
+			return "controller", nil, nil
+		default:
+			return "", nil, fmt.Errorf("service account %s/%s may not create workloads in a workspace namespace", namespace, account)
+		}
+	}
+	if hasGroup(info.Groups, "system:masters") && h.AllowHumanAdmins {
+		return "admin", []string{"workload created by a cluster administrator outside the Coder provisioning path"}, nil
+	}
+	return "", nil, fmt.Errorf("only the Coder provisioner may create workloads in a workspace namespace")
+}
+
+func (h *Handler) namespaceInfo(ctx context.Context, namespace string) (namespaceInfo, bool, error) {
+	if namespace == "" {
+		return namespaceInfo{}, false, nil
+	}
+	now := h.now()
+	h.mu.Lock()
+	if entry, ok := h.cache[namespace]; ok && now.Before(entry.expires) {
+		h.mu.Unlock()
+		return entry.info, entry.managed, nil
+	}
+	h.mu.Unlock()
+
+	obj, found, err := h.Client.GetObject(ctx, project.NamespaceResource, "", namespace)
+	if err != nil {
+		return namespaceInfo{}, false, err
+	}
+	entry := namespaceEntry{expires: now.Add(h.ttl())}
+	if !found {
+		h.store(namespace, entry)
+		return namespaceInfo{}, false, nil
+	}
+	labels := stringMap(mapOf(obj, "metadata")["labels"])
+	entry.managed = labels[project.ManagedByLabel] == project.ManagedByValue
+	if entry.managed {
+		owner := labels[project.OwnerIDLabel]
+		switch {
+		case !uuidPattern.MatchString(owner):
+			return namespaceInfo{}, false, fmt.Errorf("namespace %q carries an invalid owner label", namespace)
+		case desired.Namespace(owner) != namespace:
+			return namespaceInfo{}, false, fmt.Errorf("namespace %q does not belong to owner %q", namespace, owner)
+		}
+		annotations := stringMap(mapOf(obj, "metadata")["annotations"])
+		entry.info = namespaceInfo{
+			Owner:        owner,
+			Tier:         labels[project.OwnerTierLabel],
+			HomeClaim:    annotations[project.HomeClaimAnno],
+			ScratchClass: annotations[project.ScratchClassAnno],
+			Suspended:    labels[project.SuspendedLabel] == "true",
+		}
+	}
+	h.store(namespace, entry)
+	return entry.info, entry.managed, nil
+}
+
+func (h *Handler) store(namespace string, entry namespaceEntry) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cache == nil {
+		h.cache = map[string]namespaceEntry{}
+	}
+	if len(h.cache) > 4096 {
+		h.cache = map[string]namespaceEntry{}
+	}
+	h.cache[namespace] = entry
+}
+
+func (h *Handler) denyViolations(resp *admissionResponse, violations []Violation) *admissionResponse {
+	sorted := SortedViolations(violations)
+	limit := len(sorted)
+	if limit > 3 {
+		limit = 3
+	}
+	messages := make([]string, 0, limit)
+	for _, v := range sorted[:limit] {
+		messages = append(messages, v.String())
+	}
+	h.mu.Lock()
+	if h.denied == nil {
+		h.denied = map[string]int64{}
+	}
+	h.denied[sorted[0].Rule]++
+	h.mu.Unlock()
+	resp.Allowed = false
+	resp.Status = &status{
+		Code:    http.StatusForbidden,
+		Reason:  "Forbidden",
+		Message: fmt.Sprintf("%s: %s", decision.CodeSecurityRule, strings.Join(messages, "; ")),
+	}
+	if resp.AuditAnnotations == nil {
+		resp.AuditAnnotations = map[string]string{}
+	}
+	resp.AuditAnnotations["lab.example/rule"] = sorted[0].Rule
+	return resp
+}
+
+func (h *Handler) deny(resp *admissionResponse, code, message string) *admissionResponse {
+	if message == "" {
+		message = "denied by lab runtime policy"
+	}
+	resp.Allowed = false
+	resp.Status = &status{
+		Code:    http.StatusForbidden,
+		Reason:  "Forbidden",
+		Message: fmt.Sprintf("%s: %s", code, message),
+	}
+	h.mu.Lock()
+	if h.denied == nil {
+		h.denied = map[string]int64{}
+	}
+	h.denied[code]++
+	if code == decision.CodePolicyUnavailable {
+		h.failed++
+	}
+	h.mu.Unlock()
+	return resp
+}
+
+func (h *Handler) ttl() time.Duration {
+	if h.NamespaceTTL > 0 {
+		return h.NamespaceTTL
+	}
+	return 10 * time.Second
+}
+
+func (h *Handler) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
+}
+
+func (h *Handler) log() *slog.Logger {
+	if h.Logger != nil {
+		return h.Logger
+	}
+	return slog.Default()
+}
+
+func parseObject(req *admissionRequest) (*Workload, error) {
+	if len(req.Object) == 0 {
+		return nil, errors.New("admission request has no object")
+	}
+	obj := map[string]any{}
+	if err := json.Unmarshal(req.Object, &obj); err != nil {
+		return nil, fmt.Errorf("decode object: %w", err)
+	}
+	return Parse(req.Kind.Kind, obj)
+}
+
+func controllerRef(refs []OwnerRef) (OwnerRef, bool) {
+	for _, ref := range refs {
+		if ref.Controller != nil && *ref.Controller {
+			return ref, true
+		}
+	}
+	if len(refs) > 0 {
+		return refs[0], true
+	}
+	return OwnerRef{}, false
+}
+
+func checkLabel(obj map[string]any, key, want string) error {
+	labels := stringMap(mapOf(obj, "metadata")["labels"])
+	if got := labels[key]; got != "" && got != want {
+		return fmt.Errorf("parent object label %s=%q does not match the namespace owner", key, got)
+	}
+	return nil
+}
+
+func hasGroup(groups []string, want string) bool {
+	for _, group := range groups {
+		if group == want {
+			return true
+		}
+	}
+	return false
+}
+
+// Ready reports whether the webhook can serve traffic.
+//
+// It deliberately does not call the policy backend: a readiness probe must not
+// create audit records or consume a decision. Backend failure surfaces as a
+// fail-closed denial on real requests, and the denial counters plus the
+// POLICY_UNAVAILABLE series are the alerting signal.
+func (h *Handler) Ready(ctx context.Context) error {
+	if h.Decisions == nil {
+		return errors.New("no policy backend configured")
+	}
+	if _, err := h.Client.ServerVersion(ctx); err != nil {
+		return fmt.Errorf("kubernetes api: %w", err)
+	}
+	return nil
+}

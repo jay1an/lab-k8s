@@ -1,0 +1,103 @@
+# Validating admission webhook for managed workspace namespaces.
+#
+# The namespaceSelector is the outer boundary: objects in kube-system,
+# lab-coder-pilot, lab-runtime-system or the legacy lab-coder-pilot-ws are
+# never sent to the webhook, so a webhook outage cannot block platform
+# services. Inside coder-u-* namespaces the webhook is fail-closed.
+#
+# caBundle is intentionally empty in the base. `certs/render.sh` produces the
+# deployable manifest with the real CA; applying it is a cluster-admin step
+# deferred to joint acceptance.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: lab-runtime-workspace
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+webhooks:
+  - name: workspaces.lab-runtime.lab.example
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: lab-runtime
+        namespace: lab-runtime-system
+        path: /validate
+        port: 443
+      caBundle: ""
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+        scope: Namespaced
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+        scope: Namespaced
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs"]
+        scope: Namespaced
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime
+  # A pod may only be bound to a node by the scheduler; everything else is a
+  # scheduling bypass.
+  - name: binding.lab-runtime.lab.example
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: lab-runtime
+        namespace: lab-runtime-system
+        path: /validate
+        port: 443
+      caBundle: ""
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods/binding"]
+        scope: Namespaced
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["deployments/scale", "statefulsets/scale", "replicasets/scale"]
+        scope: Namespaced
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime
+  # Debug containers added after the fact must not be a way around the
+  # container security baseline.
+  - name: ephemeral.lab-runtime.lab.example
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: lab-runtime
+        namespace: lab-runtime-system
+        path: /validate
+        port: 443
+      caBundle: ""
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods/ephemeralcontainers"]
+        scope: Namespaced
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime

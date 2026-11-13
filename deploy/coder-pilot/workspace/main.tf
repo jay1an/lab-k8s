@@ -11,6 +11,9 @@ terraform {
   }
 }
 
+# Namespace, PVC and POSIX identity all come from the trusted account mapping
+# below. Nothing in this template accepts a namespace, PVC name, UID or
+# approval flag from the workspace form: those are server-side records.
 provider "kubernetes" {}
 
 variable "compute_node" {
@@ -40,16 +43,33 @@ variable "workspace_image" {
 }
 
 variable "personal_homes" {
-  description = "Prebound personal home claims and POSIX IDs, keyed by immutable Coder user ID."
-  type        = map(object({ claim = string, uid = number }))
-  default     = {}
+  description = "Trusted per-account binding keyed by immutable Coder user ID: namespace, home claim, POSIX ID, tier and budgets. Rendered by the account/storage service, never by the workspace form."
+  type = map(object({
+    namespace       = string
+    claim           = string
+    uid             = number
+    tier            = string
+    gpu_standard    = number
+    gpu_premium     = number
+    scratch_class   = string
+    scratch_max_gib = number
+  }))
+  default = {}
   validation {
     condition = alltrue([
-      for user_id, home in var.personal_homes : can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", user_id)) &&
-      can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", home.claim)) && home.claim != "coder-template-preview-only" &&
-      home.uid >= 10000 && home.uid < 2147483647 && floor(home.uid) == home.uid
+      for user_id, home in var.personal_homes :
+      can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", user_id)) &&
+      home.namespace == "coder-u-${user_id}" &&
+      can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", home.claim)) &&
+      home.claim != "coder-template-preview-only" &&
+      home.uid >= 10000 && home.uid < 2147483647 && floor(home.uid) == home.uid &&
+      contains(["basic", "gpu", "advanced"], home.tier) &&
+      home.gpu_standard >= 0 && home.gpu_premium >= 0 &&
+      floor(home.gpu_standard) == home.gpu_standard && floor(home.gpu_premium) == home.gpu_premium &&
+      (home.scratch_class == "" || can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", home.scratch_class))) &&
+      home.scratch_max_gib >= 0 && floor(home.scratch_max_gib) == home.scratch_max_gib
     ]) && length(distinct([for home in var.personal_homes : home.claim])) == length(var.personal_homes) && length(distinct([for home in var.personal_homes : home.uid])) == length(var.personal_homes)
-    error_message = "Use unique PVCs and non-root POSIX IDs, keyed by Coder user UUID."
+    error_message = "Each account needs a unique coder-u-<uuid> namespace, a unique home claim and a unique non-root POSIX ID."
   }
 }
 
@@ -77,6 +97,38 @@ variable "available_gpu_count" {
     condition     = var.available_gpu_count >= 0 && var.available_gpu_count <= 64 && floor(var.available_gpu_count) == var.available_gpu_count && (var.available_gpu_count == 0) == (var.available_gpu_model == "none")
     error_message = "Set a whole GPU count and its verified model together."
   }
+}
+
+variable "gpu_pool" {
+  description = "Compute pool served by the selected GPU model: gpu-standard (T4 today) or gpu-premium (no hardware yet)."
+  type        = string
+  default     = "gpu-standard"
+  validation {
+    condition     = contains(["gpu-standard", "gpu-premium"], var.gpu_pool)
+    error_message = "Unsupported GPU pool."
+  }
+}
+
+variable "pool_label_key" {
+  description = "Node label used to pin the pool, for example lab.example/pool. Empty keeps the template working before the pool labels exist."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.pool_label_key == "" || can(regex("^[a-z0-9]([-a-z0-9.]*/)?[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", var.pool_label_key))
+    error_message = "Use a valid node label key, or leave it empty."
+  }
+}
+
+variable "gpu_pool_taint_key" {
+  description = "Taint key placed on GPU pool nodes, for example lab.example/pool. Empty means the cluster has not tainted the pool yet."
+  type        = string
+  default     = ""
+}
+
+variable "scratch_storage_class" {
+  description = "Storage class backed by the compute-node data SSD. Empty means scratch is not available yet."
+  type        = string
+  default     = ""
 }
 
 variable "enable_vscode_web" {
@@ -121,7 +173,7 @@ data "coder_parameter" "memory" {
 data "coder_parameter" "scratch_gib" {
   name         = "scratch_gib"
   display_name = "Local scratch (GiB)"
-  description  = "Temporary disk at /scratch. Enter 0 to skip it. Files are removed when the Pod stops."
+  description  = "Temporary disk at /scratch on the node data SSD. Enter 0 to skip it. Files are removed when the Pod stops."
   default      = "0"
   mutable      = false
   validation {
@@ -157,7 +209,7 @@ data "coder_parameter" "host" {
 data "coder_parameter" "gpu_count" {
   name         = "gpu_count"
   display_name = "GPU"
-  description  = "Select whole GPUs by model and count. Kubernetes assigns the physical cards on the compute node."
+  description  = "Select whole GPUs by model and count. The entitlement check runs in admission, not in this form."
   default      = var.gpu_model == "none" ? "0" : "1"
   mutable      = false
   order        = 5
@@ -328,20 +380,49 @@ locals {
   template_preview = data.coder_workspace_owner.current.login_type == null || data.coder_workspace_owner.current.login_type == ""
   home_claim       = local.template_preview ? "coder-template-preview-only" : try(local.personal_home.claim, null)
   posix_id         = local.template_preview ? 10000 : try(local.personal_home.uid, null)
-  scratch_mib      = tonumber(data.coder_parameter.scratch_gib.value) * 1024
+  scratch_gib      = tonumber(data.coder_parameter.scratch_gib.value)
+  scratch_mib      = local.scratch_gib * 1024
   gpu_count        = data.coder_parameter.gpu_count.value
   compute_nodes    = setunion([var.compute_node], var.alternate_compute_nodes)
   workspace_name   = "coder-${data.coder_workspace.current.id}"
-  namespace        = "lab-coder-pilot-ws"
-  owner_label      = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.id
+
+  # The workspace namespace is a server-side record. There is no fallback to a
+  # shared namespace: a missing binding fails the plan instead.
+  namespace = local.template_preview ? "coder-preview" : try(local.personal_home.namespace, "")
+
+  owner_label = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.id
+  pool        = local.gpu_count == "0" ? "cpu" : var.gpu_pool
+
+  # UX mirror of the trusted budget. Admission is the actual enforcement point;
+  # this only turns a confusing build failure into a readable plan error.
+  entitlement_gpus = local.template_preview ? 64 : try(
+    local.gpu_count == "0" ? 0 : (var.gpu_pool == "gpu-premium" ? local.personal_home.gpu_premium : local.personal_home.gpu_standard),
+    -1,
+  )
+
   labels = {
     app       = "coder-workspace"
     workspace = data.coder_workspace.current.id
   }
+  pod_labels = merge(local.labels, {
+    "lab.example/coder-owner"  = local.owner_label
+    "lab.example/owner-id"     = local.owner_label
+    "lab.example/workspace-id" = local.template_preview ? "template-preview" : data.coder_workspace.current.id
+  })
+
   compute = merge({
     cpu    = data.coder_parameter.cpu.value
     memory = "${trimsuffix(data.coder_parameter.memory.value, "Gi")}Gi"
   }, local.gpu_count == "0" ? {} : { "nvidia.com/gpu" = local.gpu_count })
+
+  pool_node_selector = var.pool_label_key == "" ? {} : { (var.pool_label_key) = local.pool }
+
+  pool_tolerations = var.gpu_pool_taint_key == "" || local.gpu_count == "0" ? [] : [{
+    key      = var.gpu_pool_taint_key
+    operator = "Equal"
+    value    = local.pool
+    effect   = "NoSchedule"
+  }]
 }
 
 resource "kubernetes_service_v1" "workspace" {
@@ -372,8 +453,24 @@ resource "kubernetes_deployment_v1" "workspace" {
       error_message = "Your account needs a persistent home volume. Ask a lab administrator to provision it before starting a workspace."
     }
     precondition {
-      condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9-]*$", local.username))
+      condition     = local.template_preview || local.namespace != ""
+      error_message = "Your account has no namespace binding yet. Ask a lab administrator to finish provisioning."
+    }
+    precondition {
+      condition     = local.template_preview || can(regex("^[A-Za-z0-9][A-Za-z0-9-]*$", local.username))
       error_message = "The Coder username cannot be used as a home directory."
+    }
+    precondition {
+      condition     = local.template_preview || local.scratch_gib == 0 || var.scratch_storage_class != ""
+      error_message = "Local scratch is not available on this cluster yet. Set Local scratch (GiB) to 0."
+    }
+    precondition {
+      condition     = local.template_preview || local.scratch_gib <= try(local.personal_home.scratch_max_gib, 0)
+      error_message = "The requested scratch size exceeds the storage budget of this account."
+    }
+    precondition {
+      condition     = local.entitlement_gpus >= tonumber(local.gpu_count)
+      error_message = "This account is not entitled to that many GPUs in this pool. Request access first."
     }
   }
 
@@ -392,7 +489,7 @@ resource "kubernetes_deployment_v1" "workspace" {
     }
     template {
       metadata {
-        labels = merge(local.labels, { "lab.example/coder-owner" = local.owner_label })
+        labels = local.pod_labels
       }
       spec {
         automount_service_account_token = false
@@ -400,7 +497,16 @@ resource "kubernetes_deployment_v1" "workspace" {
         node_selector = merge({
           "kubernetes.io/arch" = "amd64"
           "lab.example/role"   = "compute"
-        }, local.gpu_count == "0" ? {} : { "lab.example/gpu-model" = var.available_gpu_model })
+        }, local.gpu_count == "0" ? {} : { "lab.example/gpu-model" = var.available_gpu_model }, local.pool_node_selector)
+        dynamic "toleration" {
+          for_each = local.pool_tolerations
+          content {
+            key      = toleration.value.key
+            operator = toleration.value.operator
+            value    = toleration.value.value
+            effect   = toleration.value.effect
+          }
+        }
         affinity {
           node_affinity {
             required_during_scheduling_ignored_during_execution {
@@ -502,8 +608,8 @@ resource "kubernetes_deployment_v1" "workspace" {
             value = "compute,utility"
           }
           resources {
-            requests = merge(local.compute, { "ephemeral-storage" = format("%.0fMi", local.scratch_mib + 128) })
-            limits   = merge(local.compute, { "ephemeral-storage" = format("%.0fMi", local.scratch_mib + 2048) })
+            requests = merge(local.compute, { "ephemeral-storage" = "128Mi" })
+            limits   = merge(local.compute, { "ephemeral-storage" = "1Gi" })
           }
           volume_mount {
             name       = "home"
@@ -553,12 +659,27 @@ resource "kubernetes_deployment_v1" "workspace" {
             size_limit = "512Mi"
           }
         }
+        # Scratch is a data-SSD volume, never an emptyDir on the system disk.
+        # The claim is created with the pod and deleted with it.
         dynamic "volume" {
           for_each = local.scratch_mib > 0 ? [1] : []
           content {
             name = "scratch"
-            empty_dir {
-              size_limit = format("%.0fMi", local.scratch_mib)
+            ephemeral {
+              volume_claim_template {
+                metadata {
+                  labels = { "lab.example/managed-by" = "lab-runtime" }
+                }
+                spec {
+                  access_modes       = ["ReadWriteOnce"]
+                  storage_class_name = var.scratch_storage_class
+                  resources {
+                    requests = {
+                      storage = "${local.scratch_gib}Gi"
+                    }
+                  }
+                }
+              }
             }
           }
         }
