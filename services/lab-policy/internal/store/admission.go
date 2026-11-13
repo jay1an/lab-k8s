@@ -139,7 +139,8 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 
 	// Restart with an unchanged spec: the ledger already accounts for it, so
 	// reuse the committed reservation instead of churning the counters.
-	if liveRes != nil && liveRes.Spec == in.Spec && liveRes.Pool == poolID {
+	if liveRes != nil && liveRes.State == model.ReservationCommitted &&
+		liveRes.Spec == in.Spec && liveRes.Pool == poolID {
 		return liveRes, decision, tx.Commit(ctx)
 	}
 	if liveRes != nil {

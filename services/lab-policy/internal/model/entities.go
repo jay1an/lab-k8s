@@ -289,3 +289,6 @@ type StorageTaskReport struct {
 	ErrorMessage   string `json:"error_message,omitempty"`
 	Retryable      bool   `json:"retryable,omitempty"`
 }
+
+// ScratchBytesValue treats an unconfigured scratch budget as zero.
+func (b Budget) ScratchBytesValue() int64 { return limitOrZero(b.ScratchBytes) }

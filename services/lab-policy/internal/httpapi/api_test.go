@@ -347,3 +347,152 @@ func TestStorageTaskRoundTrip(t *testing.T) {
 		t.Fatalf("replay report = %d", code)
 	}
 }
+
+// W3 round trip over the real internal HTTP listener.
+func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := uuid.New()
+	if _, err := e.st.EnsureSubject(ctx, u, "alice", ""); err != nil {
+		t.Fatal(err)
+	}
+	readyHome(t, e.st, u)
+	if err := e.st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{
+		CoderUserID: u, Namespace: model.NamespaceFor(u), Ready: true, Applied: 6, Revision: 3,
+	}, e.now); err != nil {
+		t.Fatal(err)
+	}
+
+	// A W3-shaped admission question.
+	code, body := e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
+		"api_version": "lab.internal/v1", "kind": "AdmissionDecisionRequest",
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": uuid.NewString()},
+		"request": map[string]any{"uid": "x", "operation": "CREATE", "kind": "Deployment", "name": "ws",
+			"pool": "cpu", "cpu_millicores": 2000, "memory_bytes": 1 << 30,
+			"ephemeral_storage_bytes": 0, "gpu_count": 0, "containers": 1, "init_containers": 0},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("decide: %d %s", code, body)
+	}
+	var dec struct {
+		Allow       bool           `json:"allow"`
+		Constraints map[string]any `json:"constraints"`
+	}
+	_ = json.Unmarshal(body, &dec)
+	if !dec.Allow || dec.Constraints["max_cpu_millicores"] == nil {
+		t.Fatalf("decision = %s", body)
+	}
+
+	// A GPU request without a grant must be refused with APPROVAL_REQUIRED.
+	code, body = e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
+		"api_version": "lab.internal/v1", "kind": "AdmissionDecisionRequest",
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": uuid.NewString()},
+		"request": map[string]any{"uid": "y", "operation": "CREATE", "kind": "Deployment", "name": "ws",
+			"pool": "gpu-standard", "cpu_millicores": 2000, "memory_bytes": 1 << 30,
+			"ephemeral_storage_bytes": 0, "gpu_count": 1, "containers": 1, "init_containers": 0},
+	})
+	var denied struct {
+		Allow bool   `json:"allow"`
+		Code  string `json:"code"`
+	}
+	_ = json.Unmarshal(body, &denied)
+	if denied.Allow || denied.Code != "APPROVAL_REQUIRED" {
+		t.Fatalf("gpu decision = %s", body)
+	}
+
+	// The batch snapshot carries the zero GPU projection explicitly.
+	code, body = e.serviceDo(t, "GET", "/internal/v1/runtime/desired-state", runtimeToken, nil)
+	if code != http.StatusOK {
+		t.Fatalf("desired-state: %d %s", code, body)
+	}
+	var ds map[string]any
+	_ = json.Unmarshal(body, &ds)
+	users, _ := ds["users"].([]any)
+	if len(users) != 1 {
+		t.Fatalf("desired-state users = %v", ds["users"])
+	}
+	quota := users[0].(map[string]any)["quota"].(map[string]any)
+	if _, ok := quota["gpu_total"]; !ok {
+		t.Fatalf("gpu_total must be explicit even when zero: %v", quota)
+	}
+}
+
+func TestObservationsProduceDrift(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := uuid.New()
+	if _, err := e.st.EnsureSubject(ctx, u, "alice", ""); err != nil {
+		t.Fatal(err)
+	}
+	ws := uuid.New()
+	// A running Pod with no committed reservation is a bypass signal.
+	code, body := e.serviceDo(t, "POST", "/internal/v1/runtime/observations", runtimeToken, map[string]any{
+		"api_version": "lab.internal/v1", "kind": "ObservationReport",
+		"observations": []map[string]any{{
+			"workspace_id": ws, "coder_user_id": u, "namespace": model.NamespaceFor(u),
+			"kind": "pod", "name": "ws-1", "state": "running", "observed_at": e.now,
+			"cpu_millicores": 1000, "memory_bytes": 1 << 30,
+		}},
+	})
+	if code != http.StatusAccepted {
+		t.Fatalf("observations: %d %s", code, body)
+	}
+	var ack struct {
+		Drifts []struct {
+			Kind string `json:"kind"`
+		} `json:"drifts"`
+	}
+	_ = json.Unmarshal(body, &ack)
+	if len(ack.Drifts) != 1 || ack.Drifts[0].Kind != "object_without_ledger" {
+		t.Fatalf("drifts = %s", body)
+	}
+}
+
+func TestDifferentBuildsDoNotShareReservation(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := uuid.New()
+	if _, err := e.st.EnsureSubject(ctx, u, "alice", ""); err != nil {
+		t.Fatal(err)
+	}
+	readyHome(t, e.st, u)
+	if err := e.st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{
+		CoderUserID: u, Namespace: model.NamespaceFor(u), Ready: true, Applied: 1, Revision: 1,
+	}, e.now); err != nil {
+		t.Fatal(err)
+	}
+	tpl := uuid.New()
+	if err := e.st.MapTemplate(ctx, tpl, model.PoolCPU); err != nil {
+		t.Fatal(err)
+	}
+	ws := uuid.New()
+	admit := func(build uuid.UUID) string {
+		tv := uuid.New()
+		e.coder.builds[build] = coder.Build{ID: build, WorkspaceID: ws, TemplateVersionID: tv, Transition: "start"}
+		e.coder.ws[ws] = coder.Workspace{ID: ws, OwnerID: u, TemplateID: tpl, Name: "ws"}
+		e.coder.params[build] = []coder.Parameter{
+			{Name: "cpu", Value: "1"}, {Name: "memory", Value: "1"},
+			{Name: "gpu_count", Value: "0"}, {Name: "scratch_gib", Value: "0"},
+		}
+		code, body := e.serviceDo(t, "POST", "/internal/v1/workspaces/admit", provisionerToken, map[string]any{
+			"api_version": "lab.internal/v1", "kind": "WorkspaceAdmitRequest",
+			"coder_user_id": u, "workspace_id": ws, "template_id": tpl,
+			"template_version_id": tv, "build_id": build, "transition": "start",
+		})
+		if code != http.StatusOK {
+			t.Fatalf("admit: %d %s", code, body)
+		}
+		var out struct {
+			Reservation struct {
+				ID string `json:"id"`
+			} `json:"reservation"`
+		}
+		_ = json.Unmarshal(body, &out)
+		return out.Reservation.ID
+	}
+	first := admit(uuid.New())
+	second := admit(uuid.New())
+	if first == second {
+		t.Fatalf("two builds shared one reservation: %s", first)
+	}
+}

@@ -96,13 +96,13 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 		if err != nil {
 			return nil, err
 		}
-		if binding == nil {
-			dec.Code, dec.Reason = model.CodeAccessDenied, "this workspace has no trusted binding"
-			return dec, nil
-		}
-		if in.CPUMillicores > binding.Spec.CPUMillicores ||
+		// A first build has no binding yet: the template helper registers it
+		// after the resources exist. Objects created in that window are still
+		// capped by the user quota and the namespace ResourceQuota, so a
+		// missing binding is not by itself a bypass.
+		if binding != nil && (in.CPUMillicores > binding.Spec.CPUMillicores ||
 			in.MemoryBytes > binding.Spec.MemoryBytes ||
-			int64(in.GPUs) > int64(binding.Spec.GPUStandard+binding.Spec.GPUPremium) {
+			int64(in.GPUs) > int64(binding.Spec.GPUStandard+binding.Spec.GPUPremium)) {
 			dec.Code, dec.Reason = model.CodeAccessDenied, "the object exceeds the bound workspace spec"
 			return dec, nil
 		}
@@ -121,12 +121,8 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 		}
 	}
 	req := model.Spec{CPUMillicores: in.CPUMillicores, MemoryBytes: in.MemoryBytes, GPUStandard: in.GPUs}
-	need := acct.Usage.AddSpec(req).AddSpec(acct.Reserved.Spec())
-	if dim, over := need.Exceeds(effective.Limits); over {
-		dec.Code = model.CodeQuotaExceeded
-		dec.Reason = fmt.Sprintf("the request would exceed the %s quota", dim)
-		return dec, nil
-	}
+	// Qualification before quota, matching the admission engine: a tier that
+	// needs a grant should be told so, not shown a zero-GPU quota error.
 	if engine.TierAllows(sub.Tier, in.Pool) {
 		dec.Allow = true
 	} else if grantCovers(grants, in.SubjectID, in.Pool, in.WorkspaceID, req, now) {
@@ -134,6 +130,12 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	} else {
 		dec.Code = model.CodeApprovalRequired
 		dec.Reason = "this pool requires an approved grant for the current tier"
+		return dec, nil
+	}
+	need := acct.Usage.AddSpec(req).AddSpec(acct.Reserved.Spec())
+	if dim, over := need.Exceeds(effective.Limits); over {
+		dec.Code = model.CodeQuotaExceeded
+		dec.Reason = fmt.Sprintf("the request would exceed the %s quota", dim)
 		return dec, nil
 	}
 

@@ -19,11 +19,23 @@ type DesiredStateUser struct {
 	Tier           model.Tier          `json:"tier"`
 	Namespace      string              `json:"namespace"`
 	OwnerLabel     string              `json:"owner_label"`
-	Quota          model.Budget        `json:"quota"`
+	Quota          QuotaProjection     `json:"quota"`
 	Home           model.Home          `json:"home"`
 	Workspaces     []WorkspaceView     `json:"workspaces"`
 	Revision       int64               `json:"revision"`
 	NamespaceReady bool                `json:"namespace_ready"`
+}
+
+// QuotaProjection always carries every dimension. A zero is a real ceiling of
+// zero, never an omitted field that would read as unlimited.
+type QuotaProjection struct {
+	CPUMillicores    int64 `json:"cpu_millicores"`
+	MemoryBytes      int64 `json:"memory_bytes"`
+	GPUTotal         int64 `json:"gpu_total"`
+	GPUStandard      int64 `json:"gpu_standard"`
+	GPUPremium       int64 `json:"gpu_premium"`
+	Pods             int64 `json:"pods"`
+	EphemeralStorage int64 `json:"ephemeral_storage_bytes"`
 }
 
 // WorkspaceView is the minimal workspace projection.
@@ -45,7 +57,9 @@ type DesiredState struct {
 // when zero, so an omitted field can never become an unlimited ceiling.
 func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT s.coder_user_id, s.username, s.status, s.tier, b.*, l.revision,
+		SELECT s.coder_user_id, s.username, s.status, s.tier,
+		       b.cpu_millicores, b.memory_bytes, b.gpu_standard, b.gpu_premium,
+		       b.max_workspaces, b.scratch_bytes, b.home_bytes, l.revision,
 		       h.status, h.hard_limit_bytes, h.used_bytes, h.enforce, h.volume_name,
 		       COALESCE(ns.ready, false)
 		FROM subjects s
@@ -71,7 +85,12 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume, &u.NamespaceReady); err != nil {
 			return nil, err
 		}
-		u.Quota = hb
+		u.Quota = QuotaProjection{
+			CPUMillicores: hb.CPUMillicoresValue(), MemoryBytes: hb.MemoryBytesValue(),
+			GPUTotal: hb.GPUValue(), GPUStandard: intOrZero(hb.GPUStandard),
+			GPUPremium: intOrZero(hb.GPUPremium), Pods: intOrZero(hb.MaxWorkspaces),
+			EphemeralStorage: hb.ScratchBytesValue(),
+		}
 		u.Namespace = model.NamespaceFor(u.UserID)
 		u.OwnerLabel = model.OwnerLabel(u.UserID)
 		u.Home = model.Home{CoderUserID: u.UserID, Status: homeStatus, HardLimitBytes: homeLimit,
@@ -352,4 +371,11 @@ func (s *PG) RegisterBindingRevision(ctx context.Context, b model.WorkspaceBindi
 	b.SpecRevision = next
 	b.Namespace = want
 	return &b, nil
+}
+
+func intOrZero(v *int) int64 {
+	if v == nil {
+		return 0
+	}
+	return int64(*v)
 }
