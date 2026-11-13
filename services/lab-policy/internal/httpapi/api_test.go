@@ -66,11 +66,11 @@ func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.
 }
 
 type env struct {
-	public  *httptest.Server
+	public   *httptest.Server
 	internal *httptest.Server
-	st      *store.PG
-	coder   *fakeCoder
-	now     time.Time
+	st       *store.PG
+	coder    *fakeCoder
+	now      time.Time
 }
 
 func newEnv(t *testing.T) *env {
@@ -93,7 +93,7 @@ func newEnv(t *testing.T) *env {
 		builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}}
 	s := &httpapi.Server{
 		Store: st, Coder: fc,
-		Tokens: map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
+		Tokens:         map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
 		CSRFKey:        []byte("test-csrf-key-0123456789abcdef0123"),
 		AllowedOrigins: []string{"https://lab.example"},
 		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -318,7 +318,20 @@ func TestStorageTaskRoundTrip(t *testing.T) {
 		VALUES ($1,$2,$3,$4)`, uuid.New(), u, model.NamespaceFor(u), int64(10<<30)); err != nil {
 		t.Fatal(err)
 	}
+	// A task is not claimable before the namespace is projected.
 	code, body := e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken, map[string]any{})
+	if code != http.StatusOK {
+		t.Fatalf("claim before namespace: %d %s", code, body)
+	}
+	if !bytes.Contains(body, []byte(`"task":null`)) {
+		t.Fatalf("task claimed before NamespaceReady: %s", body)
+	}
+	if err := e.st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{
+		CoderUserID: u, Namespace: model.NamespaceFor(u), Ready: true, Applied: 4, Revision: 2,
+	}, e.now); err != nil {
+		t.Fatal(err)
+	}
+	code, body = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken, map[string]any{})
 	if code != http.StatusOK {
 		t.Fatalf("claim: %d %s", code, body)
 	}
@@ -382,13 +395,15 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 		"api_version": "lab.internal/v1", "kind": "WorkspaceAdmitRequest",
 		"coder_user_id": u, "workspace_id": wsID, "template_id": tpl,
 		"template_version_id": e.coder.builds[buildID].TemplateVersionID,
-		"build_id": buildID, "transition": "create",
+		"build_id":            buildID, "transition": "create",
 	})
 	if code != http.StatusOK {
 		t.Fatalf("admit: %d %s", code, body)
 	}
 	var admitted struct {
-		Reservation struct{ ID uuid.UUID `json:"id"` } `json:"reservation"`
+		Reservation struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"reservation"`
 	}
 	_ = json.Unmarshal(body, &admitted)
 	if _, err := e.st.CommitReservation(ctx, admitted.Reservation.ID, buildID, wsID, e.now); err != nil {
@@ -415,8 +430,8 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 		t.Fatalf("decide: %d %s", code, body)
 	}
 	var dec struct {
-		Allow       bool              `json:"allow"`
-		Constraints map[string]any    `json:"constraints"`
+		Allow       bool           `json:"allow"`
+		Constraints map[string]any `json:"constraints"`
 	}
 	_ = json.Unmarshal(body, &dec)
 	if !dec.Allow || dec.Constraints["max_cpu_millicores"] == nil {
@@ -529,7 +544,9 @@ func TestDifferentBuildsDoNotShareReservation(t *testing.T) {
 			t.Fatalf("admit: %d %s", code, body)
 		}
 		var out struct {
-			Reservation struct{ ID string `json:"id"` } `json:"reservation"`
+			Reservation struct {
+				ID string `json:"id"`
+			} `json:"reservation"`
 		}
 		_ = json.Unmarshal(body, &out)
 		return out.Reservation.ID

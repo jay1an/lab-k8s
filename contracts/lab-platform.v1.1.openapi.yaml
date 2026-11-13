@@ -12,14 +12,13 @@ info:
 
     ## 部署形态
 
-    对外路径统一挂载在 Coder 同源前缀 `/api/v2/lab/platform` 之下，与既有 `/api/v2/lab/cluster` 并列。
-    该前缀由 Coder 进程内的 policy bridge 提供，bridge 先执行 Coder 自身的 API key / 会话中间件，
-    再从服务端上下文取出 `coder_user_id`，随后把**签名后的主体信封**转发给 lab-policy 服务。
-    浏览器永远不能直接指定主体；请求体或普通请求头里的 user id、role、namespace、tier、approval
-    标记一律忽略，并在 bridge 处直接剔除。
+    对外路径由**独立的 Lab API 公共监听**提供，经同源网关挂载在 `/api/v2/lab/platform`。
+    Lab API 直接验证官方 Coder 会话（cookie `coder_session_token` 或 CLI 头 `Coder-Session-Token`），
+    调用 `/api/v2/users/me` 取得不可变 `coder_user_id`。不存在进程内 bridge，也没有共享签名信封。
 
-    内部接口（`/internal/v1/**`）只监听 loopback 或集群内 Service，**不经** Coder 网关暴露，使用
-    服务身份令牌 + HMAC 请求签名，不接受浏览器会话。
+    内部接口（`/internal/v1/**`）绑定独立监听，**绝不经**公共网关暴露，只接受
+    `Authorization: Bearer` 服务令牌，并按 `runtime|storage|provisioner` 角色限制端点；
+    不接受浏览器会话，也不使用 HMAC 或共享签名。
 
     ## 单位
 
@@ -981,7 +980,8 @@ components:
     ServiceToken:
       type: apiKey
       in: header
-      name: X-Lab-Service-Token
+      name: Authorization
+      deprecated: true
       description: |
         服务身份令牌。必须同时提供 `X-Lab-Timestamp`（RFC3339，±300 秒）、
         `X-Lab-Nonce`（128-bit 随机，服务端按 10 分钟去重）与

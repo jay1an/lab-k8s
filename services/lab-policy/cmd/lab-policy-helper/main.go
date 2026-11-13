@@ -64,7 +64,6 @@ func run() error {
 	var in struct {
 		OwnerID    string `json:"owner_id"`
 		TemplateID string `json:"template_id"`
-		VersionID  string `json:"template_version_id"`
 		Workspace  string `json:"workspace_name"`
 		Transition string `json:"transition"`
 	}
@@ -72,8 +71,8 @@ func run() error {
 	if err := dec.Decode(&in); err != nil {
 		return fmt.Errorf("read inputs: %w", err)
 	}
-	if in.OwnerID == "" || in.TemplateID == "" || in.VersionID == "" {
-		return fmt.Errorf("owner_id, template_id and template_version_id are required")
+	if in.OwnerID == "" || in.TemplateID == "" {
+		return fmt.Errorf("owner_id and template_id are required")
 	}
 	if in.Transition == "" {
 		in.Transition = "start"
@@ -82,7 +81,7 @@ func run() error {
 	body, err := json.Marshal(request{
 		APIVersion: "lab.internal/v1", Kind: "WorkspaceAdmitRequest",
 		CoderUserID: in.OwnerID, WorkspaceID: workspaceID, WorkspaceName: in.Workspace,
-		TemplateID: in.TemplateID, TemplateVersionID: in.VersionID, BuildID: buildID,
+		TemplateID: in.TemplateID, BuildID: buildID,
 		Transition: in.Transition,
 	})
 	if err != nil {
@@ -113,11 +112,14 @@ func run() error {
 	if err := json.Unmarshal(out, &r); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
-	// Terraform external data sources must print a JSON object.
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"allow":          r.Allow,
+	// external data sources require a JSON object whose values are all strings.
+	if !r.Allow {
+		return fmt.Errorf("admission refused this build (reservation %s)", r.Reservation.ID)
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{
+		"allow":          "true",
 		"reservation_id": r.Reservation.ID,
-		"spec_revision":  r.SpecRevision,
+		"spec_revision":  fmt.Sprintf("%d", r.SpecRevision),
 	})
 	return nil
 }

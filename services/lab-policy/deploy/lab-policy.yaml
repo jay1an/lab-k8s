@@ -17,7 +17,12 @@ type: Opaque
 stringData:
   # Replace before rollout. Never commit the real values.
   LAB_POLICY_DATABASE_URL: "postgres://labpolicy:REPLACE_ME@policy-postgres:5432/labpolicy?sslmode=require"
-  LAB_POLICY_BRIDGE_SECRET: "REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES"
+  LAB_POLICY_CODER_URL: "http://coder.lab-coder-official.svc:8080"
+  LAB_POLICY_CODER_TOKEN: "REPLACE_WITH_CODER_SERVICE_TOKEN"
+  LAB_POLICY_CSRF_KEY: "REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES"
+  # role:token, one entry per consumer; rotate together with the consumers.
+  LAB_POLICY_SERVICE_TOKENS: "runtime:REPLACE,RUNTIME,storage:REPLACE_STORAGE,provisioner:REPLACE_PROVISIONER"
+  LAB_POLICY_BOOTSTRAP_ADMIN: ""
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -52,8 +57,15 @@ spec:
             - name: http
               containerPort: 8099
           env:
-            - name: LAB_POLICY_LISTEN
+            - name: LAB_POLICY_PUBLIC_LISTEN
               value: "0.0.0.0:8099"
+            # The internal listener is only reachable inside the pod network;
+            # it must never be exposed by the gateway or a Service of type
+            # LoadBalancer.
+            - name: LAB_POLICY_INTERNAL_LISTEN
+              value: "127.0.0.1:8100"
+            - name: LAB_POLICY_ALLOWED_ORIGINS
+              value: "https://lab.example"
           envFrom:
             - secretRef:
                 name: lab-policy

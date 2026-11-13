@@ -316,7 +316,12 @@ func (s *PG) ExpireReservations(ctx context.Context, now time.Time, limit int) (
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id FROM reservations WHERE state='RESERVED' AND expires_at < $1 LIMIT $2`, now, limit)
+	rows, err := s.pool.Query(ctx, `SELECT r.id FROM reservations r
+		WHERE r.state='RESERVED' AND r.expires_at < $1
+		  AND NOT EXISTS (
+		    SELECT 1 FROM observations o WHERE o.workspace_id = r.workspace_id
+		      AND o.state IN ('running','pending') AND o.observed_at >= r.created_at)
+		LIMIT $2`, now, limit)
 	if err != nil {
 		return 0, err
 	}

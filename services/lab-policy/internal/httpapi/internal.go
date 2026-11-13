@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -219,8 +220,24 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 		writeErr(w, r, decision.Err)
 		return
 	}
+	// Persist the trusted binding before the template may create anything. A
+	// post-create binding alone would leave a window where Pods have no
+	// provenance, so a failure here denies the build.
+	binding := model.WorkspaceBinding{
+		WorkspaceID: body.WorkspaceID, WorkspaceName: ws.Name, CoderUserID: body.CoderUserID,
+		TemplateID: ws.TemplateID, TemplateVersionID: build.TemplateVersionID,
+		Namespace: model.NamespaceFor(body.CoderUserID), Pool: res.Pool, Spec: res.Spec,
+		ReservationID: res.ID, BuildID: &body.BuildID, RegisteredAt: s.now(),
+	}
+	saved, err := s.Store.RegisterBindingRevision(r.Context(), binding)
+	if err != nil {
+		_, _ = s.Store.ReleaseReservation(r.Context(), res.ID, model.ReleaseBuildFailed, s.now())
+		writeErr(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"allow": true, "reservation": res, "spec_revision": 1, "warnings": decision.Warnings,
+		"allow": true, "reservation": res, "spec_revision": saved.SpecRevision,
+		"warnings": decision.Warnings,
 	})
 }
 
@@ -354,13 +371,15 @@ func (s *Server) handleWorkspaceReleased(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	var body struct {
-		Reason model.ReleaseReason `json:"reason"`
+		Reason     model.ReleaseReason `json:"reason"`
+		ObservedAt *time.Time          `json:"observed_at"`
+		ObjectUID  string              `json:"object_uid"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if body.Reason == "" {
 		body.Reason = model.ReleaseReclaimed
 	}
-	res, err := s.Store.ReleaseWorkspace(r.Context(), ws, body.Reason, s.now())
+	res, err := s.Store.ReleaseWorkspace(r.Context(), ws, body.Reason, body.ObjectUID, s.now())
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeJSON(w, http.StatusOK, map[string]any{"released": false})

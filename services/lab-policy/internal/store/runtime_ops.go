@@ -12,6 +12,16 @@ import (
 )
 
 // DesiredStateUser is one user's projection in the batch snapshot.
+type HomeProjection struct {
+	Claim          string `json:"claim"`
+	Volume         string `json:"volume"`
+	Ready          bool   `json:"ready"`
+	Namespace      string `json:"namespace"`
+	HardLimitBytes *int64 `json:"hard_limit_bytes"`
+	UsedBytes      *int64 `json:"used_bytes"`
+	Enforce        string `json:"enforce"`
+}
+
 type DesiredStateUser struct {
 	UserID         uuid.UUID           `json:"user_id"`
 	Username       string              `json:"username"`
@@ -20,7 +30,7 @@ type DesiredStateUser struct {
 	Namespace      string              `json:"namespace"`
 	OwnerLabel     string              `json:"owner_label"`
 	Quota          QuotaProjection     `json:"quota"`
-	Home           model.Home          `json:"home"`
+	Home           HomeProjection      `json:"home"`
 	Workspaces     []WorkspaceView     `json:"workspaces"`
 	Revision       int64               `json:"revision"`
 	NamespaceReady bool                `json:"namespace_ready"`
@@ -29,22 +39,31 @@ type DesiredStateUser struct {
 // QuotaProjection always carries every dimension. A zero is a real ceiling of
 // zero, never an omitted field that would read as unlimited.
 type QuotaProjection struct {
-	CPUMillicores    int64 `json:"cpu_millicores"`
-	MemoryBytes      int64 `json:"memory_bytes"`
-	GPUTotal         int64 `json:"gpu_total"`
-	GPUStandard      int64 `json:"gpu_standard"`
-	GPUPremium       int64 `json:"gpu_premium"`
-	Pods             int64 `json:"pods"`
+	CPUMillicores int64 `json:"cpu_millicores"`
+	MemoryBytes   int64 `json:"memory_bytes"`
+	GPUTotal      int64 `json:"gpu_total"`
+	GPUStandard   int64 `json:"gpu_standard"`
+	GPUPremium    int64 `json:"gpu_premium"`
+	Pods          int64 `json:"pods"`
+	// EphemeralStorage is the system overhead a template needs to schedule at
+	// all (image layers, logs). It is not Scratch and must not be zero merely
+	// because the user asked for no scratch.
 	EphemeralStorage int64 `json:"ephemeral_storage_bytes"`
+	ScratchBytes     int64 `json:"scratch_bytes"`
 }
+
+// SystemEphemeralBytes is the floor for required node ephemeral storage.
+const SystemEphemeralBytes = int64(128) << 20
 
 // WorkspaceView is the minimal workspace projection.
 type WorkspaceView struct {
-	ID           uuid.UUID    `json:"id"`
-	State        string       `json:"state"`
-	SpecRevision int64        `json:"spec_revision"`
-	Pool         model.PoolID `json:"pool"`
-	Spec         model.Spec   `json:"spec"`
+	ID            uuid.UUID    `json:"id"`
+	State         string       `json:"state"`
+	SpecRevision  int64        `json:"spec_revision"`
+	Pool          model.PoolID `json:"pool"`
+	Spec          model.Spec   `json:"spec"`
+	BuildID       string       `json:"build_id,omitempty"`
+	ReservationID string       `json:"reservation_id"`
 }
 
 // DesiredState is the batch snapshot W3 projects.
@@ -93,8 +112,22 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		}
 		u.Namespace = model.NamespaceFor(u.UserID)
 		u.OwnerLabel = model.OwnerLabel(u.UserID)
-		u.Home = model.Home{CoderUserID: u.UserID, Status: homeStatus, HardLimitBytes: homeLimit,
-			UsedBytes: homeUsed, Enforce: enforce, VolumeName: volume}
+		u.Home = HomeProjection{Claim: model.HomeClaim(u.UserID), Volume: volume,
+			Ready:     homeStatus == model.HomeReady && homeLimit != nil && *homeLimit > 0,
+			Namespace: model.NamespaceFor(u.UserID), HardLimitBytes: homeLimit, UsedBytes: homeUsed,
+			Enforce: enforce}
+		if grants, err := s.GrantsForSubject(ctx, u.UserID); err == nil {
+			for _, g := range grants {
+				if g.StateAt(time.Now().UTC()) == model.GrantActive {
+					u.Quota.CPUMillicores += g.MaxSpec.CPUMillicores
+					u.Quota.MemoryBytes += g.MaxSpec.MemoryBytes
+					u.Quota.GPUStandard += int64(g.MaxSpec.GPUStandard)
+					u.Quota.GPUPremium += int64(g.MaxSpec.GPUPremium)
+					u.Quota.GPUTotal += int64(g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium)
+					u.Quota.ScratchBytes += g.MaxSpec.ScratchBytes
+				}
+			}
+		}
 		ws, err := s.workspaceViews(ctx, u.UserID)
 		if err != nil {
 			return nil, err
@@ -117,7 +150,8 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 func (s *PG) workspaceViews(ctx context.Context, id uuid.UUID) ([]WorkspaceView, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT DISTINCT ON (workspace_id) workspace_id, pool_id, cpu_millicores, memory_bytes,
-		       gpu_standard, gpu_premium, scratch_bytes, spec_revision
+		       gpu_standard, gpu_premium, scratch_bytes, spec_revision,
+		       COALESCE(build_id::text, ''), reservation_id
 		FROM workspace_bindings WHERE coder_user_id=$1
 		ORDER BY workspace_id, spec_revision DESC`, id)
 	if err != nil {
@@ -128,7 +162,8 @@ func (s *PG) workspaceViews(ctx context.Context, id uuid.UUID) ([]WorkspaceView,
 	for rows.Next() {
 		var w WorkspaceView
 		if err := rows.Scan(&w.ID, &w.Pool, &w.Spec.CPUMillicores, &w.Spec.MemoryBytes,
-			&w.Spec.GPUStandard, &w.Spec.GPUPremium, &w.Spec.ScratchBytes, &w.SpecRevision); err != nil {
+			&w.Spec.GPUStandard, &w.Spec.GPUPremium, &w.Spec.ScratchBytes, &w.SpecRevision,
+			&w.BuildID, &w.ReservationID); err != nil {
 			return nil, err
 		}
 		w.State = "unknown"
@@ -173,6 +208,18 @@ func (s *PG) RecordObservations(ctx context.Context, in []Observation) ([]Drift,
 			o.CPU, o.Memory, o.GPUStandard, o.GPUPremium, o.Source, o.ObservedAt); err != nil {
 			return nil, err
 		}
+		// A running Pod is the evidence that turns a reservation into usage.
+		// This replaces "assume the build row means the Pod runs".
+		if o.State == "running" && o.Kind == "pod" {
+			var resID uuid.UUID
+			err := s.pool.QueryRow(ctx, `SELECT id FROM reservations WHERE workspace_id=$1
+				AND state='RESERVED' ORDER BY created_at DESC LIMIT 1`, o.WorkspaceID).Scan(&resID)
+			if err == nil {
+				_, _ = s.CommitReservation(ctx, resID, uuid.Nil, o.WorkspaceID, o.ObservedAt)
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
+			}
+		}
 		// A committed reservation with no running Pod is a drift; a Pod with no
 		// committed reservation is worse, and is reported too.
 		var committed bool
@@ -202,12 +249,15 @@ func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Tim
 	defer tx.Rollback(ctx)
 	var t model.StorageTask
 	err = tx.QueryRow(ctx, `
-		SELECT task_id, coder_user_id, namespace, quota_bytes, attempt
-		FROM storage_tasks
-		WHERE status='PENDING' OR (status='LEASED' AND lease_until < $1)
-		ORDER BY created_at
-		LIMIT 1 FOR UPDATE SKIP LOCKED`, now).
-		Scan(&t.TaskID, &t.CoderUserID, &t.Namespace, &t.QuotaBytes, &t.Attempt)
+		SELECT t.task_id, t.coder_user_id, s.username, t.namespace, t.quota_bytes, t.attempt
+		FROM storage_tasks t
+		JOIN subjects s USING (coder_user_id)
+		JOIN namespace_status ns USING (coder_user_id)
+		WHERE (t.status='PENDING' OR (t.status='LEASED' AND t.lease_until < $1))
+		  AND ns.ready = true
+		ORDER BY t.created_at
+		LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, now).
+		Scan(&t.TaskID, &t.CoderUserID, &t.Username, &t.Namespace, &t.QuotaBytes, &t.Attempt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -245,11 +295,28 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		return nil, err
 	}
 	if status == "READY" || status == "FAILED" {
-		// Already final: return the current home without changing it.
+		// A retried identical report is idempotent; a different outcome for the
+		// same task is a conflict, not a silent overwrite.
+		var prev string
+		_ = tx.QueryRow(ctx, `SELECT status FROM storage_tasks WHERE task_id=$1`, taskID).Scan(&prev)
+		if prev != r.Status {
+			return nil, model.NewError(model.CodeConflict,
+				"the task already finished with a different outcome").
+				WithDetail("reason", "stale_or_conflicting_report")
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return nil, err
 		}
 		return s.GetHome(ctx, userID)
+	}
+	// Fencing: a report from a superseded attempt must not win.
+	var attempt int
+	if err := tx.QueryRow(ctx, `SELECT attempt FROM storage_tasks WHERE task_id=$1`, taskID).Scan(&attempt); err != nil {
+		return nil, err
+	}
+	if r.Attempt != 0 && r.Attempt != attempt {
+		return nil, model.NewError(model.CodeConflict, "the report comes from a stale attempt").
+			WithDetail("reason", "stale_attempt").WithDetail("current_attempt", attempt)
 	}
 	home, err := loadHomeTx(ctx, tx, userID)
 	if err != nil {
@@ -260,6 +327,30 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 			return nil, model.NewError(model.CodeValidationFailed,
 				"a READY report must carry an enforced hard limit").
 				WithDetail("reason", "unenforced_quota")
+		}
+		var quota int64
+		if err := tx.QueryRow(ctx, `SELECT quota_bytes FROM storage_tasks WHERE task_id=$1`, taskID).Scan(&quota); err != nil {
+			return nil, err
+		}
+		if *r.HardLimitBytes != quota {
+			return nil, model.NewError(model.CodeConflict,
+				"the reported capacity does not match the approved quota").
+				WithDetail("reason", "quota_mismatch")
+		}
+		if r.Claim != "" && r.Claim != model.HomeClaim(userID) {
+			return nil, model.NewError(model.CodeAccessDenied,
+				"the reported claim does not belong to this user").
+				WithDetail("reason", "claim_mismatch")
+		}
+		if r.NamespaceReady != nil && !*r.NamespaceReady {
+			return nil, model.NewError(model.CodeConflict,
+				"the namespace is not ready; refusing to mark home ready").
+				WithDetail("reason", "namespace_not_ready")
+		}
+		if r.ExportVerified != nil && !*r.ExportVerified {
+			return nil, model.NewError(model.CodeConflict,
+				"the export was not verified; refusing to mark home ready").
+				WithDetail("reason", "export_unverified")
 		}
 		home.Status = model.HomeReady
 		home.HardLimitBytes = r.HardLimitBytes
