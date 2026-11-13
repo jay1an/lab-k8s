@@ -1,0 +1,126 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+	"net/http"
+	"testing"
+)
+
+func prepareReviewUser(t *testing.T, e *env) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	ctx := context.Background()
+	if _, err := e.st.EnsureSubject(ctx, id, "review-user", ""); err != nil {
+		t.Fatal(err)
+	}
+	readyHome(t, e.st, id)
+	if err := e.st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{CoderUserID: id, Namespace: model.NamespaceFor(id), Ready: true, Applied: 6, Revision: 1}, e.now); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+func TestCoordinatorR2OfficialCookie(t *testing.T) {
+	e := newEnv(t)
+	id := uuid.New()
+	token := e.login(t, coder.User{ID: id, Username: "cookie-user", Status: "active"})
+	req, _ := http.NewRequest("GET", e.public.URL+"/api/v2/lab/platform/me", nil)
+	req.AddCookie(&http.Cookie{Name: "coder_session_token", Value: token})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("official Coder cookie returned %d, want 200", resp.StatusCode)
+	}
+}
+func TestCoordinatorR2UnknownWorkspaceDenied(t *testing.T) {
+	e := newEnv(t)
+	u := prepareReviewUser(t, e)
+	code, body := e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": uuid.NewString()},
+		"request": map[string]any{"uid": "review", "operation": "CREATE", "kind": "Deployment", "name": "review", "pool": "cpu", "cpu_millicores": 1000, "memory_bytes": 1 << 30, "gpu_count": 0}})
+	var d struct {
+		Allow bool `json:"allow"`
+	}
+	json.Unmarshal(body, &d)
+	if code == 200 && d.Allow {
+		t.Fatalf("unknown workspace was allowed without trusted binding: %s", body)
+	}
+}
+func TestCoordinatorR2BindingReplay(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := prepareReviewUser(t, e)
+	tpl := uuid.New()
+	ws := uuid.New()
+	bid := uuid.New()
+	tv := uuid.New()
+	if err := e.st.MapTemplate(ctx, tpl, model.PoolCPU); err != nil {
+		t.Fatal(err)
+	}
+	spec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30}
+	res, dec, err := e.st.Admit(ctx, store.AdmitInput{SubjectID: u, WorkspaceID: ws, WorkspaceName: "review", TemplateID: tpl, TemplateVersionID: tv, Transition: "create", Spec: spec, BuildIntentID: uuid.New(), Now: e.now})
+	if err != nil || !dec.Allow {
+		t.Fatalf("admit %v %+v", err, dec)
+	}
+	b := model.WorkspaceBinding{WorkspaceID: ws, CoderUserID: u, WorkspaceName: "review", TemplateID: tpl, TemplateVersionID: tv, Namespace: model.NamespaceFor(u), Pool: model.PoolCPU, Spec: spec, ReservationID: res.ID, BuildID: &bid, RegisteredAt: e.now}
+	if _, err := e.st.RegisterBindingRevision(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.RegisterBindingRevision(ctx, b); err != nil {
+		t.Fatalf("replaying same binding failed instead of idempotent success: %v", err)
+	}
+}
+func TestCoordinatorR2ExactQuotaDecision(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := prepareReviewUser(t, e)
+	tpl := uuid.New()
+	ws := uuid.New()
+	tv := uuid.New()
+	if err := e.st.MapTemplate(ctx, tpl, model.PoolCPU); err != nil {
+		t.Fatal(err)
+	}
+	acct, err := e.st.GetAccount(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := model.Spec{CPUMillicores: acct.Limits.CPUMillicoresValue(), MemoryBytes: acct.Limits.MemoryBytesValue()}
+	_, dec, err := e.st.Admit(ctx, store.AdmitInput{SubjectID: u, WorkspaceID: ws, WorkspaceName: "review", TemplateID: tpl, TemplateVersionID: tv, Transition: "create", Spec: spec, BuildIntentID: uuid.New(), Now: e.now})
+	if err != nil || !dec.Allow {
+		t.Fatalf("admit %v %+v", err, dec)
+	}
+	code, body := e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": ws},
+		"request": map[string]any{"uid": "review", "operation": "CREATE", "kind": "Deployment", "name": "review", "pool": "cpu", "cpu_millicores": spec.CPUMillicores, "memory_bytes": spec.MemoryBytes, "gpu_count": 0}})
+	var d struct {
+		Allow bool   `json:"allow"`
+		Code  string `json:"code"`
+	}
+	json.Unmarshal(body, &d)
+	if code != 200 || !d.Allow || d.Code != "" {
+		t.Fatalf("same admitted reservation counted twice or malformed decision: status=%d body=%s", code, body)
+	}
+}
+
+func TestCoordinatorR2OverQuotaDenied(t *testing.T) {
+	e := newEnv(t)
+	u := prepareReviewUser(t, e)
+	_, body := e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": uuid.NewString()},
+		"request": map[string]any{"uid": "review", "operation": "CREATE", "kind": "Deployment", "name": "review", "pool": "cpu", "cpu_millicores": 1000000, "memory_bytes": 1 << 30, "gpu_count": 0}})
+	var d struct {
+		Allow bool   `json:"allow"`
+		Code  string `json:"code"`
+	}
+	json.Unmarshal(body, &d)
+	if d.Allow {
+		t.Fatalf("over-quota request allowed and quota denial hidden: %s", body)
+	}
+}

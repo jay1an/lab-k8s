@@ -1,10 +1,12 @@
 # 统筹与网页共同验收清单
 
-最新架构以 `ADR-002-OFFICIAL-CODER.md` 为准：网页验收对象是独立 Lab Portal 与官方 Coder 连接入口，不要求向 Coder 源码注入页面或后端 hook。首轮额外问题见 `docs/reports/COORDINATOR-R1.md`，修复并通过跨模块验证后再进入联合验收。
+最新架构以 `ADR-002-OFFICIAL-CODER.md` 为准：网页验收对象是独立 Lab Portal 与官方 Coder 连接入口，不要求向 Coder 源码注入页面或后端 hook。本轮失败证据见 `docs/reports/COORDINATOR-R2.md`，开发协议见 `contracts/FREEZE-v1.1.md`；修复并通过跨模块验证后再进入现场联合验收。
 
 每项由统筹记录：候选版本、测试时间、合成账号、实际 URL/对象 ID、步骤、预期、观察结果、证据位置、结论（通过/失败/未执行/不适用）。不在文档保存密码或用户文件内容。
 
 ## 先完成技术验收
+
+本轮优先门槛：官方 Cookie 与 CSRF/Origin 共同通过；未知绑定和超额请求必须拒绝；真实绑定重试/更新幂等；模板在固定 provider 下可校验且 gate 先于资源创建；公开 DTO 与冻结 schema 一致；W1/W3 对真实新 W2 完成任务回报、资源兑现及重启后释放。各自 mock 接口的单测不能替代上述往返。Scratch 未供给时明确禁用，第 13 项记录为未执行。
 
 1. 匿名不能访问平台 API；普通用户不能读取他人申请、审批、改自身等级或配额；All-Pool Member 不具备管理员权限。
 2. 使用真实 Coder 身份创建工作区；篡改 owner、Namespace、PVC、pool、grant-id 与规格均无法获得额外权限。

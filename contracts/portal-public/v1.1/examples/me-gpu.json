@@ -1,0 +1,101 @@
+{
+  "subject": {
+    "coder_user_id": "11111111-1111-4111-8111-111111111111",
+    "username": "demo-gpu",
+    "display_name": "Demo gpu",
+    "tier": "gpu",
+    "is_admin": false,
+    "status": "active"
+  },
+  "usage": {
+    "limits": {
+      "cpu_millicores": 8000,
+      "memory_bytes": 34359738368,
+      "gpu_standard": 2,
+      "gpu_premium": 0,
+      "max_workspaces": 2,
+      "scratch_bytes": 0,
+      "home_bytes": 10737418240
+    },
+    "usage": {
+      "cpu_millicores": 0,
+      "memory_bytes": 0,
+      "gpu_standard": 0,
+      "gpu_premium": 0,
+      "workspaces": 0,
+      "scratch_bytes": 0,
+      "home_bytes": null
+    },
+    "reserved": {
+      "cpu_millicores": 0,
+      "memory_bytes": 0,
+      "gpu_standard": 0,
+      "gpu_premium": 0,
+      "workspaces": 0,
+      "scratch_bytes": 0,
+      "home_bytes": null
+    },
+    "effective": {
+      "cpu_millicores": 8000,
+      "memory_bytes": 34359738368,
+      "gpu_standard": 2,
+      "gpu_premium": 0,
+      "workspaces": 2,
+      "scratch_bytes": 0,
+      "home_bytes": null
+    },
+    "usage_source": "ledger",
+    "over_budget": false
+  },
+  "grants": [],
+  "home": {
+    "coder_user_id": "11111111-1111-4111-8111-111111111111",
+    "status": "READY",
+    "quota": {
+      "configured": true,
+      "hard_limit_bytes": 10737418240,
+      "used_bytes": null,
+      "enforce": "project_quota"
+    },
+    "updated_at": "2026-11-13T15:00:00Z"
+  },
+  "pools": [
+    {
+      "id": "cpu",
+      "display_name": "CPU Pool",
+      "open": true,
+      "requires_approval_for": [],
+      "gpu_model": "none",
+      "gpu_count_total": 0,
+      "gpu_count_allocated": 0,
+      "max_lease_seconds": 259200
+    },
+    {
+      "id": "gpu-standard",
+      "display_name": "Standard GPU Pool",
+      "open": true,
+      "requires_approval_for": [
+        "basic"
+      ],
+      "gpu_model": "Tesla T4",
+      "gpu_count_total": 4,
+      "gpu_count_allocated": null,
+      "max_lease_seconds": 86400
+    },
+    {
+      "id": "gpu-premium",
+      "display_name": "Premium GPU Pool",
+      "open": false,
+      "closed_reason": "No premium hardware is available in this pilot.",
+      "requires_approval_for": [
+        "basic",
+        "gpu"
+      ],
+      "gpu_model": "none",
+      "gpu_count_total": 0,
+      "gpu_count_allocated": 0,
+      "max_lease_seconds": 43200
+    }
+  ],
+  "csrf_token": "fixture-only-csrf-not-a-real-credential"
+}

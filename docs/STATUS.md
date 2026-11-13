@@ -1,8 +1,8 @@
 # Coder 项目状态
 
-W1/W2/W3 首轮交付已直接读取并导入 `integration/review-round1`，现有 W1/W2/W3 自动化与隔离数据库检查复跑通过，但跨模块命名、鉴权、开通和供给链不一致；额外复现了存储幂等错误及旧 bridge 的内部接口越权。结论是需要修订，尚未冻结接口或验收发布，详见 [统筹报告](reports/COORDINATOR-R1.md)。
+W1/W2/W3 第二轮成果已直接读取并导入 `integration/review-round2`。统筹复跑 W1 的 32+55 项测试、W2 的 Go/隔离 PostgreSQL 测试、W3 的 Go 测试与两方 vet 通过；补充真实 HTTP 探针则复现官方 Cookie 登录失败、未知 Workspace/超额准入被允许、绑定重试主键冲突。模板 helper 与跨模块协议也未接通，尚不能部署。详情见 [第二轮统筹报告](reports/COORDINATOR-R2.md)，首轮记录仍保留。
 
-用户提供新蓝图后，采用 [官方 Coder + 独立 Lab 服务](coordination/ADR-002-OFFICIAL-CODER.md)，停用源码 bridge 路线，保留原交付的可用模块。已准备 [第二轮任务](coordination/workers/ROUND2.md)，W4 改做独立 Portal，真实联调等待 v1.1 接口冻结。所有 [root 与集群写操作](coordination/PRIVILEGED-OPERATIONS.md) 继续留到用户与统筹联合验收。本轮未修改线上环境；以下为原交接的已上线状态与待办。
+技术路线仍为 [官方 Coder + 独立 Lab 服务](coordination/ADR-002-OFFICIAL-CODER.md)。已冻结 [本轮开发接口](../contracts/FREEZE-v1.1.md) 和仅供网页使用的公开 OpenAPI，准备 [第三轮任务](coordination/workers/ROUND3.md)：W1/W2/W3 定向修订，W4 可同步开发独立 Portal 的显式 fixture 预览。冻结开发目标不等于现有实现验收通过；真实网页联调要等待后端与跨服务测试通过。所有 [root 与集群写操作](coordination/PRIVILEGED-OPERATIONS.md) 继续留到用户与统筹联合验收。本轮未修改线上环境；以下为原交接的已上线状态与待办。
 
 更新于 2026-11-13。当前一台控制节点 `lab-control-01`，两台 T4 计算节点 `lab-t4-01`、`lab-t4-02`。控制面扩展规划见 [控制面和高可用](CONTROL-PLANE-PLAN.md)。
 
