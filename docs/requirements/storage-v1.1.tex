@@ -1,0 +1,474 @@
+% !TeX program = xelatex
+% !TeX encoding = UTF-8
+\documentclass[UTF8,a4paper,11pt,openany,fontset=fandol]{ctexrep}
+\usepackage[margin=23mm,headheight=14pt,footskip=14mm]{geometry}
+\usepackage{xcolor,booktabs,longtable,tabularx,array,enumitem,hyperref,fancyhdr,lastpage}
+\usepackage{listings,tcolorbox,tikz,graphicx,float}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{titlesec}
+\definecolor{navy}{HTML}{142A44}
+\definecolor{blue}{HTML}{2267AA}
+\definecolor{lightblue}{HTML}{EDF4FA}
+\definecolor{green}{HTML}{216D55}
+\definecolor{warn}{HTML}{9C6819}
+\definecolor{lightwarn}{HTML}{FBF4E7}
+\definecolor{rulegray}{HTML}{DAE3EA}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,pdftitle={Lab AI Infra Storage Architecture v1.1},pdfauthor={Lab Infra Architecture Draft}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\footnotesize\color{navy}Lab AI Infra / Storage Design方案}
+\fancyhead[R]{\footnotesize\color{navy}English UI Edition v1.1}
+\fancyfoot[C]{\footnotesize 第\thepage 页 / 共\pageref{LastPage}页}
+\renewcommand{\headrulewidth}{0.35pt}
+\setlength{\parindent}{2em}\setlength{\parskip}{3.5pt}
+\emergencystretch=2em
+\setlist[itemize]{leftmargin=2em,itemsep=2pt,topsep=4pt}
+\setlist[enumerate]{leftmargin=2.2em,itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\titleformat{\chapter}[display]{\sffamily\bfseries\color{navy}}{\small\color{blue}第\thechapter 章}{0.4em}{\Huge}
+\titleformat{\section}{\Large\sffamily\bfseries\color{navy}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\sffamily\bfseries\color{blue}}{\thesubsection}{0.7em}{}
+\lstdefinestyle{code}{basicstyle=\ttfamily\small,showstringspaces=false,breaklines=true,breakatwhitespace=false,frame=single,rulecolor=\color{rulegray},backgroundcolor=\color{lightblue!42},columns=fullflexible,keepspaces=true,tabsize=2,xleftmargin=2pt,xrightmargin=2pt,aboveskip=7pt,belowskip=7pt}
+\lstset{style=code}
+\newtcolorbox{keybox}[1][]{colback=lightblue,colframe=blue!55!white,boxrule=0.7pt,arc=1mm,left=2.5mm,right=2.5mm,top=1.5mm,bottom=1.5mm,#1}
+\newtcolorbox{riskbox}[1][]{colback=lightwarn,colframe=warn!65!white,boxrule=0.7pt,arc=1mm,left=2.5mm,right=2.5mm,top=1.5mm,bottom=1.5mm,#1}
+\newcommand{\code}[1]{\begingroup\urlstyle{tt}\nolinkurl{#1}\endgroup}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}\vspace*{27mm}
+{\color{blue}\rule{25mm}{2pt}}\\[8mm]
+{\sffamily\fontsize{31}{39}\selectfont\bfseries\color{navy}实验室算力平台\\[2mm]三层存储架构设计方案}\\[11mm]
+{\Large\sffamily NAS Persistent Home + Node Shared Cache + Ephemeral Scratch}\\[16mm]
+\begin{tcolorbox}[colback=lightblue,colframe=rulegray,boxrule=0.5pt,arc=2mm]
+\noindent\textbf{建设目标}\quad 让 Coder + Kubernetes 工作空间跨计算节点重建时保留用户重要数据，同时利用每台计算节点的 TB 级 SSD，避免重复从 NAS 读取模型和数据集。\par
+\noindent\textbf{硬件前提}\quad 计算节点 512 GB 系统 SSD + 若干 TB 数据 SSD；计算节点至交换机 10GbE；NAS 至交换机 25GbE；三台纯 CPU Control Plane，GPU Worker 独立参与资源池。\par
+\noindent\textbf{设计原则}\quad NAS 为权威副本；节点 SSD 公共缓存可复用可淘汰；Scratch 跟随 Pod 生命周期；重要数据不依赖任何一台计算节点。\par
+\end{tcolorbox}
+\vfill
+{\sffamily\color{navy}\large English UI Edition v1.1 \quad | \quad 2026 年 11 月 13 日}\\[4mm]
+{\small\color{gray}文档性质：技术方案与实施基线。配置片段用于隔离测试，不能不经安全审查直接投入生产。}
+\end{titlepage}
+\pagenumbering{Roman}\tableofcontents\clearpage\pagenumbering{arabic}
+
+\chapter{背景、范围与设计结论}
+\section{现状与核心矛盾}
+实验室的计算节点安装 512 GB 系统 SSD，另有若干 TB 数据 SSD；统一 NAS 通过 25GbE 接入交换机，各计算节点通过 10GbE 接入。Kubernetes 统一管理 CPU/GPU 资源，Coder Community 提供远程开发工作空间。用户希望工作环境在 Pod 停止、删除、跨节点重新创建后保持可用，教师希望充分利用各服务器的本地 SSD。
+
+这里并非简单的“持久与临时”二选一，而是三种不同生命周期：\textbf{用户数据持久层、节点可复用缓存层、Pod 级临时层}。强行把全部数据放在 NAS 会增加热点数据的重复网络 I/O；把全部数据放在本地 SSD 则导致节点绑定、迁移困难和数据风险。
+
+\section{正式架构决策}
+\begin{keybox}
+\textbf{决策 D-01}\quad NAS 是唯一的权威数据层，保存用户 Home、需长期保存的项目、公共数据源、模型权重、最终产物和重要 Checkpoint。\\
+\textbf{决策 D-02}\quad Worker 的大容量数据 SSD 划分为\emph{共享只读缓存}与\emph{Pod 级 Scratch}两个用途。缓存独立于 Pod 生命周期，Scratch 在 Pod 销毁后可清理。\\
+\textbf{决策 D-03}\quad 512 GB 系统 SSD 主要保存操作系统、containerd 镜像、Kubelet 和日志；不得因 Scratch 配置错误而被大型训练文件占满。\\
+\textbf{决策 D-04}\quad 用户 Home 由自研账户/存储管理组件维护，Coder 模板仅引用既有 PVC；删除 Workspace 不删除 Home。\\
+\textbf{决策 D-05}\quad 第一阶段不开启复杂缓存感知调度、不部署 Ceph、不做跨节点缓存强一致或 GPU 共享。\end{keybox}
+
+\section{明确不承诺的能力}
+\begin{itemize}
+\item NAS 上有数据并不意味着 NAS 自身高可用或已经备份；NAS 故障会影响所有依赖它的 Workspace。
+\item Pod 重建后恢复的是持久文件，不是 CPU 内存、GPU 显存、运行进程或未保存的交互状态。
+\item 模型缓存可以同时存在多个 Worker；该冗余是局部性优化的一部分，不保证全局单副本。
+\item PVC 申请 100 GiB 不天然代表 NFS 服务端会强制执行用户磁盘配额。
+\item 本地 SSD 并非无条件比 NAS 快；缓存要基于实际工作负载和监控数据决定是否启用。
+\end{itemize}
+
+\section{Storage Naming Contract（英文界面命名）}
+产品界面沿用权限文档中的 \textbf{Basic Member / GPU Member / All-Pool Member} 用户等级和 \textbf{CPU Pool / Standard GPU Pool / Premium GPU Pool / System Pool} 资源池名称。本存储模块对外使用以下英文名称；中文仅用于设计解释。
+\begin{longtable}{p{42mm}p{46mm}p{60mm}}
+\toprule
+\textbf{Display Name} & \textbf{Key / Path} & \textbf{Behavior}\\\midrule
+\endhead
+Persistent Home & \code{storage.home} & NAS 上的用户长期目录\\
+Shared Models & \code{/mnt/models} & NAS 模型源，只读\\
+Shared Datasets & \code{/mnt/datasets} & NAS 数据源，只读\\
+Node Shared Cache & \code{/cache} & 节点数据 SSD，可跨 Pod 复用\\
+Scratch Space & \code{/scratch} & 本地临时目录，Pod 销毁清理\\
+Home Quota & \code{home_quota_bytes} & NAS 侧实际强制的额度\\
+Scratch Quota & \code{scratch_max_gib} & SSD 侧实际强制的额度\\
+Cache Hit & \code{CACHE_HIT} & 本地已有完整版本\\
+Cache Miss & \code{CACHE_MISS} & 本地缺失，按需读取\\
+Storage Unavailable & \code{STORAGE_UNAVAILABLE} & 存储不可用或超时\\\bottomrule
+\end{longtable}
+\begin{keybox}
+\textbf{UI rule:} Web 表单与通知只展示英文名称。后台用稳定 Key 和资源路径表达含义；不要使用可变的中文显示名作为数据库授权字段、PVC 名称或缓存键。
+\end{keybox}
+
+\chapter{存储分层与物理拓扑}
+\section{物理链路和容量约束}
+\begin{table}[H]\centering
+\begin{tabularx}{\textwidth}{p{31mm}p{49mm}Y}\toprule
+\textbf{设备} & \textbf{硬件 / 网络} & \textbf{职责}\\\midrule
+NAS & 大容量阵列，25GbE & 用户持久目录、权威 models/datasets、重要 Checkpoint、快照/备份源\\
+GPU / CPU Worker & 512 GB 系统 SSD + TB 级数据 SSD，10GbE & 计算、局部缓存、Scratch、容器镜像及运行时\\
+CPU Control Plane & 三台独立 CPU 服务器 & API Server/etcd/调度、Coder 平台服务；不开放普通计算 Scratch\\\bottomrule\end{tabularx}
+\caption{硬件事实与规划用途}
+\end{table}
+10GbE 的标称单向带宽约为 1.25 GB/s，25GbE 约为 3.125 GB/s，实际应用吞吐一般更低。例如 4 台 Worker 同时高速读取 NAS 时，请求总速率可能超过 NAS 单端口可提供的吞吐。缓存的目标是减少\emph{重复读取}与\emph{高频细碎 I/O}，而非彻底禁止 NAS 访问。
+
+\section{逻辑架构图}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=7mm,>=Latex, every node/.style={font=\small},box/.style={draw=navy!50,rounded corners=2pt,align=center,minimum height=11mm,fill=lightblue}]
+\node[box,text width=123mm] (nas) {\textbf{NAS · 权威存储（25GbE）}\\用户 Home / models / datasets / checkpoints};
+\node[box,below=13mm of nas,xshift=-39mm,text width=48mm] (wa) {\textbf{Worker A · 10GbE}\\数据 SSD：共享 Cache + Scratch\\Coder / Training Pod};
+\node[box,below=13mm of nas,xshift=39mm,text width=48mm] (wb) {\textbf{Worker B · 10GbE}\\数据 SSD：共享 Cache + Scratch\\Coder / Training Pod};
+\draw[<->,thick,blue] ([xshift=-30mm]nas.south) -- (wa.north) node[midway,left,align=center,font=\scriptsize]{按需读取\\缓存加载};
+\draw[<->,thick,blue] ([xshift=30mm]nas.south) -- (wb.north) node[midway,right,align=center,font=\scriptsize]{按需读取\\缓存加载};
+\node[box,below=13mm of wa,xshift=39mm,text width=100mm] (ctrl) {\textbf{K8s + Coder 管理面}\\PVC 挂载 / Pod 调度 / 存储准入 / 生命周期事件};
+\draw[dashed,->,navy] (ctrl.north west) -- (wa.south);
+\draw[dashed,->,navy] (ctrl.north east) -- (wb.south);
+\end{tikzpicture}
+\caption{三层存储的控制面与数据面（逻辑示意，并非物理部署细节）}
+\end{figure}
+
+\section{容器内统一路径规范}
+\begin{longtable}{p{36mm}p{41mm}p{72mm}}\toprule
+\textbf{Pod 内路径} & \textbf{数据来源} & \textbf{语义}\\\midrule
+\endhead
+\code{/home/coder} & NAS 个人 PVC & 用户持久 Home；可随 Workspace 跨节点挂载\\
+\code{/mnt/models} & NAS 公共只读卷 & 权威模型；未缓存或临时访问时的直接读取路径\\
+\code{/mnt/datasets} & NAS 公共只读卷 & 权威数据集；允许按需读取\\
+\code{/cache/models} & 当前 Worker 数据 SSD & 节点公共模型缓存；只读、可淘汰\\
+\code{/cache/datasets} & 当前 Worker 数据 SSD & 节点公共数据缓存；只读、可淘汰\\
+\code{/scratch} & 当前 Worker 数据 SSD & Pod 独占临时工作目录；不承诺持久性\\\bottomrule
+\end{longtable}
+\begin{riskbox}
+\textbf{特殊注意：}“\code{/cache} 为节点本地目录”是平台要实现的挂载结果，\emph{不是}在 Pod 内创建一个相同路径就自动具有缓存能力。节点缓存访问要通过受控挂载或本地缓存接口实现，并验证权限边界。
+\end{riskbox}
+
+\chapter{NAS 持久层：Home、公共数据与备份}
+\section{用户 Home 的存放范围}
+Home 适合保存代码、配置、SSH 密钥、编辑器设置、环境描述和需要长期保留的个人文件。Conda 环境、大量 pip 包缓存、模型下载缓存、训练中间产物则按大小和 I/O 特征区分处理。\textbf{不应把所有隐藏目录都一律视为小型配置文件。}
+
+建议 NAS 物理目录采用稳定用户标识而非可更改的昵称：
+\begin{lstlisting}
+/exports/
+  homes/
+    uid-10001/
+    uid-10002/
+  shared/
+    models/
+      qwen-7b/rev-001/
+    datasets/
+      corpus-a/rev-002/
+  checkpoints/
+    uid-10001/
+  archive/
+\end{lstlisting}
+容器内部可统一挂载到 \code{/home/coder}；但容器的用户 UID/GID、\code{HOME} 环境变量与文件属主必须一致。若需要同一个用户在多个 Workspace 同时读写 Home，应检查应用程序对并发文件写入的兼容性，避免并发修改同一个 SQLite 数据库或 IDE 配置。
+
+\section{持久目录的权限边界}
+\begin{itemize}
+\item 每人单独的 NAS 目录、Namespace 和 PVC，后端保存\code{user_id -> home_claim} 映射；Workspace 创建者不能自行指定其他用户的 PVC。
+\item NAS 权限必须在\emph{服务端}落实；PVC 的 Namespace 边界不能取代 NFS 文件系统权限。
+\item 每位用户使用稳定且不冲突的 UNIX UID/GID；不要让所有用户的容器默认以同一个 \code{1000:1000} 访问彼此可见的 NFS 导出目录。
+\item 普通用户 Pod 不应具有特权容器、任意宿主机挂载及宿主机 Docker Socket 权限。
+\item 传统基于 AUTH\_SYS/UID 的 NFS 身份安全依赖受信任客户端；\code{root_squash} 是必要防线之一，但并不等于对恶意容器的完整身份验证。需要强化隔离时评估 NFSv4 Kerberos、独立导出或存储网关。
+\end{itemize}
+
+\section{Home 的 Kubernetes 生命周期}
+\textbf{生命周期所有权：}账户/存储管理服务负责预置 Home 对应 PV/PVC；Coder 仅在 Workspace 运行时挂载它。这样即使 Coder 执行模板销毁，也不会把个人数据作为模板资源一起删除。Coder 官方明确指出模板所管理的资源在 Workspace 删除时会被销毁，故不应由工作空间模板独占重要 Home 资源的创建权。\par
+\textbf{回收安全：}NAS Home 对应的 PV 建议采用 \code{Retain}；使用 NFS CSI 动态卷时，还应检查 CSI 的 \code{onDelete} 参数（不同于 Kubernetes PV 的 ReclaimPolicy），避免删 PVC 导致服务端目录误删。\par
+\textbf{容量安全：}PVC 标注容量不必然控制 NFS 物理配额。第一阶段可以先按用户限制目录规模、监控并人工调整；正式版结合 NAS 文件系统的用户/目录级配额，禁止单个 Home 填满整个共享空间。
+
+\section{Home PVC 参考配置}
+下面仅为采用 NFS CSI 的 StorageClass 示意。真实部署前须确认 NAS 的 NFS 导出、CSI 插件版本、服务端目录权限、PV 回收和 UID 映射。\textbf{StorageClass 可以用于账户服务预置 PVC，不应在每次 Workspace 启动时重新创建 Home。}
+\begin{lstlisting}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nas-home-retain
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: nas.lab.internal
+  share: /exports/homes
+  onDelete: retain
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+mountOptions:
+  - nfsvers=4.1
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: home-uid-10001
+  namespace: user-10001
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nas-home-retain
+  resources:
+    requests:
+      storage: 100Gi
+\end{lstlisting}
+\begin{riskbox}
+\textbf{不要误读示例：}100Gi 主要是 PVC 的声明容量；必须在 NAS 上另外验证真实目录配额。动态创建目录时，还要核对对应路径、权限、现有数据挂载和误删后的恢复行为；不能仅凭 \code{Retain} 判断数据已经具备备份。
+\end{riskbox}
+
+\section{公共数据的版本管理}
+公共 \code{models} 和 \code{datasets} 均由存储管理员发布：\emph{版本目录只读、名称指向明确版本、避免原地修改}。用户如需修改数据，应复制到个人项目或 Scratch；经审查后再发布新版本。采用清单文件 \code{manifest.json} 记录数据 ID、版本、大小、校验信息、发布时间与访问权限。
+
+\section{NAS 快照与独立备份}
+NAS 不等于备份：快照可以抵御部分误删或回滚需求，但不能替代异机、离线或异域备份。建议先保护用户 Home 与 Checkpoint；公共权威数据集可根据重建成本确定备份优先级。至少定期演练：单用户目录误删恢复、整机 NAS 中断后的挂载恢复、数据库与 NAS 账户映射的一致性恢复。
+
+\chapter{计算节点 SSD：共享缓存层}
+\section{缓存的本质与生命周期}
+\textbf{共享缓存是可重建数据的节点副本，并不绑定某一个 Workspace。}缓存目录在 Workspace Stop/Delete 后保留；用户跨节点时，若新节点存在对应版本则命中，否则从 NAS 重新取得。允许两个节点同时持有同一权重版本；此时减少未来 NAS 流量与提高局部读取性能的价值可能大于副本占用。
+
+\section{缓存管理器（Node Cache Manager）}
+建议未来以 DaemonSet 在每台 Worker 运行一个\emph{受信任的}缓存服务，其功能分为：
+\begin{enumerate}
+\item \textbf{定位：}读取公共资源清单，检查节点是否已缓存指定资源版本。
+\item \textbf{加载：}先下载到临时 staging 目录，校验完整性，再原子发布为可见缓存。并发请求同一资源只能由一个加载器执行。
+\item \textbf{引用：}在使用期间维持占用引用或租约，不能删除正在被 Pod 使用的数据。
+\item \textbf{淘汰：}磁盘不足时仅删除未被使用的缓存；按 LRU 或基于大小与重新加载代价的策略排序。
+\item \textbf{审计：}记录命中率、加载字节数、下载失败、缓存占用和淘汰事件。
+\end{enumerate}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[>=Latex, node distance=10mm and 11mm, every node/.style={font=\small}, box/.style={draw=blue!65,rounded corners,fill=lightblue,align=center,minimum width=27mm,minimum height=9mm}]
+\node[box] (req) {读取请求};\node[box,right=of req] (check) {本地检查};\node[box,right=of check] (hit) {命中可用};
+\node[box,below=of check] (stage) {从 NAS 拉取\\临时 staging};\node[box,right=of stage] (verify) {校验并发布};
+\draw[->,thick] (req) -- (check);\draw[->,thick] (check) -- node[above,font=\scriptsize]{命中} (hit);
+\draw[->,thick] (check) -- node[left,font=\scriptsize]{缺失} (stage);\draw[->,thick] (stage) -- (verify);
+\draw[->,thick] (verify.east) -- ++(8mm,0) |- (hit.south);
+\end{tikzpicture}
+\caption{节点缓存加载的最小闭环}
+\end{figure}
+
+\section{缓存身份与数据一致性}
+\begin{itemize}
+\item Key 不应仅为模型名字，至少包含 \code{resource-id + immutable-revision}；可辅以文件校验和或内容哈希。
+\item 缓存完成前不得被 Pod 当作完整数据读取；下载失败的临时文件必须可识别、可清理。
+\item 共享缓存原则上\textbf{只读}。不得让一个 Workspace 修改节点缓存而影响其他 Workspace 的模型与数据完整性。
+\item NAS 版本改变时产生新缓存 Key；不要就地覆盖正在使用的老缓存。
+\item 发生 SSD 损坏或节点脱离集群，缓存可丢弃并从 NAS 重新生成。
+\end{itemize}
+
+\section{第一阶段不必立即开发完整缓存系统}
+先采用\textbf{管理员预热 + 固定只读数据目录 + 资源清单}。例如把全组最常用的几个模型预先复制到特定 Worker 数据 SSD，验证命中后不再重复访问 NAS。\emph{不要}在所有机器预复制所有数据集；只有真实热点才应缓存。
+
+关于向用户容器暴露节点缓存，有两种实现等级：
+\begin{enumerate}
+\item \textbf{试点方案：}由可信 Coder 模板提供固定节点路径的只读挂载；仅放公共可读文件，模板不能由普通用户修改，使用 API 准入检查限制路径和访问模式。注意 Kubernetes Restricted Pod Security 标准不允许 \code{hostPath}；采用此方案意味着需要专门审查例外或额外约束，绝不能把“只读 hostPath”视为完整安全隔离。
+\item \textbf{增强方案：}通过受控的节点本地 CSI / 文件服务向 Pod 提供公共缓存，普通用户不直接拥有宿主机文件路径挂载权限。该方案实现更复杂，但安全与审计边界更清晰。
+\end{enumerate}
+\begin{riskbox}
+\textbf{安全红线：}不能让所有用户任意创建或指定 \code{hostPath}；不能挂载宿主机 \code{/}、\code{/var/run/docker.sock}、containerd Socket、Kubelet 目录。缓存管理 DaemonSet 的高权限仅限平台管理 Namespace 和受控 ServiceAccount。
+\end{riskbox}
+
+\chapter{计算节点 SSD：Scratch 临时层}
+\section{为什么不能直接依赖默认 emptyDir}
+Kubernetes 的 \code{emptyDir} 默认使用 Kubelet 所在的本地文件系统（通常是系统盘），而非自动寻找 Worker 上的 TB 级数据 SSD。如果把 200 GiB 的数据预处理文件直接放入默认 \code{emptyDir}，很可能挤占 512 GB 系统盘，使镜像拉取、日志和 Kubelet 运行受影响。\par
+因此，本方案要求\textbf{明确指向独立挂载的数据 SSD}。同时区分容器镜像和日志占用的系统 \code{ephemeral-storage}，与独立本地卷使用的空间计量，不能认为二者天然合并计算。
+
+\section{推荐实现：支持节点拓扑的本地卷供应器}
+对第一阶段试点，建议选用\textbf{OpenEBS Local PV Hostpath 或其他已验证的本地 CSI/Provisioner}，将卷的基础目录设置在 Worker 数据 SSD，例如 \code{/data/scratch-volumes}。结合 \code{WaitForFirstConsumer} 让卷随工作负载选定节点；Scratch 数据不要求跨节点迁移。
+
+使用\emph{Generic Ephemeral Volume} 时，Kubernetes 可随 Pod 自动创建 PVC 并在 Pod 删除时清理对应 Claim；具体目录清理取决于供应器和节点恢复状态，必须测试。不要在尚未启用实际文件系统配额时，假设 \code{requests.storage: 200Gi} 就是严格的 200 GiB 写入上限。
+
+\begin{lstlisting}
+# Requires a verified local StorageClass named scratch-local.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: scratch-demo
+  namespace: user-10001
+spec:
+  containers:
+    - name: worker
+      image: ubuntu:22.04
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - name: scratch
+          mountPath: /scratch
+  volumes:
+    - name: scratch
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            storageClassName: scratch-local
+            accessModes: ["ReadWriteOnce"]
+            resources:
+              requests:
+                storage: 200Gi
+\end{lstlisting}
+\begin{keybox}
+\textbf{容量与安全：}本地供应器必须启用并验证相应的文件系统项目配额或隔离逻辑，避免 Pod 写爆整块 SSD。高水位下禁止新卷，清理超时要告警。OpenEBS 文档列有 XFS/EXT4 配额能力及对应前置条件，但应以你们实际文件系统、版本和测试结果为准。
+\end{keybox}
+
+\section{Scratch 的数据约束}
+\begin{itemize}
+\item \code{/scratch} 允许创建临时文件、解压数据、生成特征和写临时 Checkpoint，但\textbf{不得作为唯一重要数据副本}。
+\item 若训练任务需要保存结果，应用必须显式将必要文件写入 NAS 的 \code{/home/coder/projects} 或 \code{/mnt/checkpoints}；Scratch 自身不负责异步自动回写。
+\item 若需先写本地再同步，应使用应用级原子/可恢复上传协议（临时名、校验、确认、再删除本地文件），避免节点宕机造成未提交 Checkpoint 丢失。
+\item 同一工作空间 Stop 后重新 Start，Scratch 可重新创建；不承诺跨重启保留目录内容。
+\end{itemize}
+
+\section{建议的 SSD 空间初始配比}
+以\emph{4 TB 数据 SSD}为例，可先按\emph{公共缓存 60\%、Scratch 30\%、安全余量 10\%}设置逻辑预算；这不是强制的磁盘分区比例，也不适合所有节点。真实比例由节点历史数据占用决定。\par
+\textbf{保护阈值示例：}SSD 使用率达到 85\% 开始驱逐未占用缓存，回落到 70\% 停止；Scratch 本身必须由容量配额和准入控制，不依赖缓存淘汰为它无限腾空间。禁止自动删除有运行引用的缓存或用户重要数据。
+
+\chapter{与 Coder、K8s 权限管理集成}
+\section{Workspace Mount Contract（挂载契约）}
+一个工作空间至少包含四种对象：用户 Home PVC、公共 NAS 只读挂载、可选节点缓存入口、Scratch 卷。Coder Community 使用固定模板创建 Pod；资源选择由之前的权限管理系统审核，通过后由受限的 Provisioner 创建工作负载。
+
+\begin{longtable}{p{33mm}p{43mm}p{73mm}}\toprule
+\textbf{对象} & \textbf{管理者} & \textbf{Coder Stop/Delete 行为}\\\midrule
+\endhead
+用户 Home PVC & 自研用户/存储管理服务 & 不删除、不改属主、不释放长期数据\\
+共享 NAS 目录 & 存储管理员 & 始终保留；应用只读挂载\\
+节点模型/数据缓存 & 节点缓存管理组件 & 保留供后续 Pod 复用，可按策略淘汰\\
+Scratch & 本地卷供应器 + Pod 生命周期 & 工作负载删除时请求清理；失败需补偿回收\\
+Pod 容器可写层 & K8s / containerd & 可以随 Pod 删除；重要配置不可只写这里\\\bottomrule
+\end{longtable}
+
+\section{账户、审批与卷映射}
+原有权限管理中，成员身份为 \code{basic/gpu/advanced}，资源池为 \code{cpu/gpu-standard/gpu-premium}。存储系统应增加\textbf{独立的存储额度}，不能假设高级 GPU 用户天然拥有无限 NAS。\par
+建议在自研数据库维护以下映射：
+\begin{lstlisting}
+user_id: uid-10001
+namespace: user-10001
+home_claim: home-uid-10001
+home_quota_bytes: 107374182400
+scratch_request_gib: 200
+scratch_max_gib: 500
+cache_access: public-readonly
+\end{lstlisting}
+此处仅为业务数据格式示意；存储配额最终还必须映射到 NAS 端容量控制和节点本地配额。审批也可以允许用户临时申请更大的 Scratch，但要限制使用时长和总量。
+
+\section{Kubernetes 准入与数据安全}
+\begin{itemize}
+\item 禁止用户自行把其他人的 PVC 名称放进 Workspace 模板；校验 Claim 与 Coder 用户/Namespace 的可信映射。
+\item 通过准入策略阻止普通用户修改 \code{hostPath}、\code{hostNetwork}、特权容器、宿主机目录以及任意 StorageClass。
+\item 强制公共 NAS 目录和缓存只读挂载；Scratch 只能使用批准的本地 StorageClass。
+\item 平台缓存服务与普通用户工作负载分属不同 Namespace、RBAC 和 Pod 安全策略。
+\item NFS 文件权限及 NAS 数据导出应在服务器侧进行最小授权，不以容器内 UI 展示作为隔离依据。
+\end{itemize}
+
+\chapter{生命周期与故障行为}
+\section{Workspace Storage Lifecycle（生命周期矩阵）}
+\small
+\begin{longtable}{p{30mm}p{34mm}p{38mm}p{36mm}}
+\toprule\textbf{事件} & \textbf{NAS Home} & \textbf{共享缓存} & \textbf{Scratch}\\\midrule\endhead
+首次创建 Workspace & 挂载既有个人 PVC & 命中则复用，缺失则按需加载 & 新建，位于当前节点数据 SSD\\
+停止 Workspace & 保留、卸载 & 保留，释放占用引用 & 允许删除/清理\\
+同节点重新启动 & 重新挂载 & 可直接复用同版本 & 新建，不保证旧数据\\
+跨节点启动 & 相同 Home 可挂载 & 新节点命中则复用；否则重载 & 在新节点重新创建\\
+删除 Workspace & 完整保留 & 不因删除而清空 & 删除/清理\\
+Worker 故障 & NAS 数据保留 & 故障节点缓存暂不可用 & 可能丢失\\
+Worker 退出集群 & 不因退出而删除 & 仍留物理 SSD；重新入群后需校验 & 回收前清理\\
+NAS 不可用 & Home I/O 阻塞或失败 & 完整缓存可继续用于部分只读场景 & 不受 NAS 直接影响，结果无法保证提交\\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{重要故障场景说明}
+\subsection{NAS 故障}
+Home 目录访问可能发生 I/O 阻塞，而不是优雅地变为只读。正在进行的训练如果需要从 NAS 流式读取数据或写 Checkpoint，可能失败；仅在本地缓存且不依赖 Home 的任务也许能暂时继续。应告警并阻止新工作空间启动，而不是假设有缓存就完全不受影响。
+\subsection{节点故障和节点独占研究}
+当 Worker 被研究人员临时移出集群，先停止用户 Workspace、确认 Scratch 没有未提交的成果，再按既定节点退出流程操作。节点重新入群前，校验数据 SSD 文件系统、缓存版本和目录权限；对研究人员获得 root 权限期间的节点缓存应考虑\textbf{清理重建}，不应直接信任其内容。
+\subsection{删除与误操作}
+删除 Workspace 必须仅删除该 Workspace 管理的计算资源和临时卷。误删 Home PVC 需有 PV \code{Retain} 与 NAS 快照/备份；切不可把前者当成后者替代品。
+
+\chapter{实施路线、接口与监控}
+\section{第一阶段：最小可用试点（建议）}
+\begin{enumerate}
+\item NAS 提供 NFSv4.1 导出，测试用户权限、并发、备份和错误恢复。
+\item 为测试用户预置 Home PVC，验证 Coder 删除 Workspace 之后 Home 仍存在。
+\item 计算节点数据 SSD 使用独立挂载点（如 \code{/data}）；系统盘和数据盘使用独立容量监控。
+\item 选择并测试本地卷供应器，确保 Pod 的 Scratch 真实位于数据 SSD、删除后可回收。
+\item 仅预热 1--2 个全组常用模型，提供受控只读缓存目录，验证复用减少 NAS 读取。
+\item 记录跨节点重新创建 Workspace 的读写与启动体验，不提前开发复杂调度器。
+\end{enumerate}
+
+\section{第二阶段：自动 Node Cache Manager}
+建议业务接口（\emph{设计草案，并非现有组件 API}）：
+\begin{lstlisting}
+POST /v1/cache/ensure
+{ "resource_id":"qwen-7b", "revision":"rev-001" }
+
+GET /v1/cache/status?resource_id=qwen-7b&revision=rev-001
+
+GET /v1/nodes/{node}/cache
+
+POST /v1/cache/reconcile
+\end{lstlisting}
+\textbf{确保接口不能接收任意文件 URL 或宿主机路径而立即执行下载/写盘；}资源 ID 必须映射到管理员审核过的清单。节点缓存管理器需支持去重下载、读锁/租约、校验、失败重试、低水位淘汰、断电后恢复扫描。
+
+\section{第三阶段：缓存感知调度（可选）}
+在资源申请系统维护 \code{resource-revision -> cached-nodes} 索引。调度必须先满足成员权限、CPU/RAM/GPU 空闲量和 Scratch 容量约束，再把缓存命中作为\textbf{软偏好}。不要因缓存命中让用户无限等待忙碌 GPU，也不要让普通用户通过更改 Pod Label 伪造缓存存在事实。
+
+\section{应监控的指标}
+\begin{longtable}{p{45mm}p{104mm}}\toprule
+\textbf{维度} & \textbf{至少监控的指标}\\\midrule\endhead
+NAS & 端口吞吐（收/发）、读写延迟、IOPS、剩余空间、NFS 错误、并发连接、快照和备份状态\\
+计算节点 SSD & 系统盘/数据盘占用、写入带宽、I/O 延迟、寿命指标、Scratch 剩余空间\\
+缓存 & 命中率、物理占用、加载流量、完整性校验失败、重复下载、被引用版本数、淘汰事件\\
+用户体验 & Workspace 创建耗时、Home 首次挂载耗时、缓存命中/缺失启动差异、NFS 小文件访问延迟\\
+安全与审计 & 跨用户 PVC 拒绝次数、异常 mount 请求、越权访问、卷误删除及恢复记录\\\bottomrule\end{longtable}
+
+\chapter{验收测试矩阵与成功标准}
+\section{必测场景}
+\small
+\begin{longtable}{p{12mm}p{51mm}p{83mm}}
+\toprule\textbf{ID} & \textbf{测试场景} & \textbf{预期结果}\\\midrule\endhead
+S01 & Coder 创建 Workspace & Home 挂载成功；读取本人代码与配置\\
+S02 & 停止和重新启动 Workspace & Home 文件保留；Scratch 可重建\\
+S03 & 删除 Workspace & 个人 Home PVC/服务端目录不被删除\\
+S04 & Worker A 转移至 Worker B & 相同 Home 可访问；缓存缺失时从 NAS 补载\\
+S05 & 两个 Workspace 读同一模型 & 命中同一节点缓存，不反复完整传输\\
+S06 & 公共模型被修改请求 & 普通用户写操作被拒绝\\
+S07 & Pod 使用 Scratch 大量写文件 & 文件确实落在数据 SSD；系统盘不被耗尽\\
+S08 & Scratch 超额写入 & 实际磁盘配额执行，且不拖垮同机其他 Pod\\
+S09 & 普通用户尝试挂载别人的 PVC & 被可信服务端/准入机制拒绝\\
+S10 & 普通用户申请任意 hostPath & 被准入控制拒绝\\
+S11 & NAS 临时不可达 & 检测出 I/O 错误或阻塞；平台告警，重要任务不被误判成功\\
+S12 & 缓存校验失败 & 不发布未完成数据；清理 staging 并重试/告警\\
+S13 & 缓存空间达到阈值 & 只淘汰未被引用且可重建的缓存\\
+S14 & Worker 退出、恢复 & 用户 Home 不丢；节点缓存验真；Scratch 清理\\
+S15 & 用户达到 Home 配额 & NAS 真正拒绝继续写入，而不仅仅是 PVC 数字变化\\
+S16 & 误删 NAS 用户数据并恢复 & 快照/备份可恢复，权限与属主正确\\
+S17 & 多用户并发读取 NAS & 测出真实吞吐/延迟和 NAS 出口争用\\
+S18 & 运行中 Checkpoint 提交 & 写入 NAS 后可校验、可跨节点恢复\\
+\bottomrule\end{longtable}
+\normalsize
+
+\section{建议性能基准}
+使用 \code{iperf3} 分别测 Worker 到 NAS 和 Worker 到 Worker；通过 \code{fio} 与代表性的真实数据读写工作负载分别测本地 SSD 与 NAS（避免在生产目录直接压测破坏数据）。对同一模型比对\emph{冷加载、同节点热加载、跨节点首次加载}的总读取字节、启动耗时与峰值带宽。\par
+不把“达到 10GbE 理论线速”作为全部应用必须满足的 KPI。更合理的目标是：关键模型反复启动时 NAS 传输量显著下降、重要数据不因工作空间生命周期丢失、SSD 不会因单用户写入而耗尽。
+
+\chapter{待决事项与最终设计摘要}
+\section{需要采购与环境信息确认的参数}
+\begin{enumerate}
+\item NAS 使用 NFSv4.1 还是其他协议；NAS 文件系统是否支持目录级配额、快照和备份。
+\item 每台 Worker 数据 SSD 的容量、文件系统（ext4/XFS）、是否已启用项目配额。
+\item 计算节点 10GbE 网卡与 NAS 25GbE 网卡的实际吞吐、NAS 阵列的随机 IOPS。
+\item 安全模型是否允许管理员批准的固定只读缓存 hostPath，还是必须一步到位使用本地 CSI/代理。
+\item 用户 Home 的容量配额、长期闲置数据回收策略，以及重要 Checkpoint 的保留周期。
+\end{enumerate}
+
+\section{架构原则总结}
+\begin{keybox}
+\textbf{一句话架构：} NAS 提供\emph{跨节点稳定的数据所有权}；Worker SSD 共享缓存提供\emph{可复用的数据局部性}；Worker SSD Scratch 提供\emph{与 Pod 生命周期绑定的高速临时空间}。Coder 只决定工作空间生命周期，Kubernetes 管理调度和挂载，独立存储组件保证持久、缓存、配额与回收的语义正确。\end{keybox}
+
+\section{参考资料（官方）}
+\begin{itemize}
+\item Kubernetes, \href{https://kubernetes.io/docs/concepts/storage/volumes/}{Volumes}，卷与本地卷生命周期。
+\item Kubernetes, \href{https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/}{Ephemeral Volumes}，Generic Ephemeral Volume 与 emptyDir。
+\item Kubernetes, \href{https://kubernetes.io/docs/concepts/storage/ephemeral-storage/}{Local ephemeral storage}，Kubelet 目录和本地临时资源计量。
+\item Kubernetes, \href{https://kubernetes.io/docs/concepts/storage/storage-classes/}{Storage Classes}，\code{WaitForFirstConsumer} 与拓扑相关卷绑定。
+\item NFS CSI Driver, \href{https://github.com/kubernetes-csi/csi-driver-nfs/blob/master/docs/driver-parameters.md}{Driver Parameters}，\code{onDelete}、权限与动态子目录。
+\item Coder, \href{https://coder.com/docs/admin/templates/extending-templates/resource-persistence/}{Resource persistence}，Workspace 模板资源的保留与销毁。
+\item OpenEBS, \href{https://openebs.io/docs/user-guides/local-storage-user-guide/local-pv-hostpath/hostpath-overview}{Local PV Hostpath}，本地供应器与拓扑限制。
+\item OpenEBS, \href{https://openebs.io/docs/main/user-guides/local-storage-user-guide/local-pv-hostpath/configuration/hostpath-storageclass-parameters}{StorageClass Parameters}，项目配额支持与前置条件。
+\end{itemize}
+\chapter*{跨平台编译与交付校验}
+\addcontentsline{toc}{chapter}{跨平台编译与交付校验}
+本文档使用 \code{ctexrep} + \code{fontset=fandol}；在安装完整 TeX Live / MacTeX 并使用 XeLaTeX 时，无需安装 Noto 或 DejaVu 系统字体。建议在 macOS 终端使用：
+\begin{lstlisting}
+xelatex -interaction=nonstopmode -halt-on-error file.tex
+xelatex -interaction=nonstopmode -halt-on-error file.tex
+\end{lstlisting}
+\noindent 上述 \code{file.tex} 是占位名称，实际替换为下载后的英文文件名。默认以 UTF-8 保存。所有中文解释属于文档正文，系统 UI 术语统一使用英文命名。
+
+\end{document}

@@ -1,0 +1,520 @@
+diff --git a/site/src/modules/dashboard/Navbar/NavbarView.tsx b/site/src/modules/dashboard/Navbar/NavbarView.tsx
+--- a/site/src/modules/dashboard/Navbar/NavbarView.tsx
++++ b/site/src/modules/dashboard/Navbar/NavbarView.tsx
+@@ -28 +27,0 @@
+-	canCreateChat: boolean;
+@@ -46 +44,0 @@
+-	canCreateChat,
+@@ -76 +74 @@
+-			<NavItems className="ml-4 hidden md:flex" canCreateChat={canCreateChat} />
++			<NavItems className="ml-4 hidden md:flex" />
+@@ -155,4 +153,3 @@
+-	canCreateChat: boolean;
+-};
+-
+-const NavItems: React.FC<NavItemsProps> = ({ className, canCreateChat }) => {
++};
++
++const NavItems: React.FC<NavItemsProps> = ({ className }) => {
+@@ -190,10 +186,0 @@
+-			{canCreateChat && (
+-				<NavLink
+-					className={({ isActive }) => {
+-						return cn(linkStyles.default, { [linkStyles.active]: isActive });
+-					}}
+-					to="/agents"
+-				>
+-					Agents
+-				</NavLink>
+-			)}
+diff --git a/site/src/modules/dashboard/Navbar/Navbar.tsx b/site/src/modules/dashboard/Navbar/Navbar.tsx
+--- a/site/src/modules/dashboard/Navbar/Navbar.tsx
++++ b/site/src/modules/dashboard/Navbar/Navbar.tsx
+@@ -64 +63,0 @@
+-	const canCreateChat = permissions.createChat;
+@@ -88 +86,0 @@
+-			canCreateChat={canCreateChat}
+diff --git a/site/src/modules/dashboard/Navbar/NavbarView.stories.tsx b/site/src/modules/dashboard/Navbar/NavbarView.stories.tsx
+--- a/site/src/modules/dashboard/Navbar/NavbarView.stories.tsx
++++ b/site/src/modules/dashboard/Navbar/NavbarView.stories.tsx
+@@ -59 +58,0 @@
+-		canCreateChat: true,
+@@ -307 +305,0 @@
+-		canCreateChat: false,
+@@ -315 +312,0 @@
+-		canCreateChat: true,
+diff --git a/site/src/modules/dashboard/Navbar/MobileMenu.tsx b/site/src/modules/dashboard/Navbar/MobileMenu.tsx
+--- a/site/src/modules/dashboard/Navbar/MobileMenu.tsx
++++ b/site/src/modules/dashboard/Navbar/MobileMenu.tsx
+@@ -90,3 +89,0 @@
+-				<DropdownMenuItem asChild className={itemStyles.default}>
+-					<Link to="/agents">Agents</Link>
+-				</DropdownMenuItem>
+diff --git a/site/src/pages/UserSettingsPage/AccountPage/AccountForm.tsx b/site/src/pages/UserSettingsPage/AccountPage/AccountForm.tsx
+--- a/site/src/pages/UserSettingsPage/AccountPage/AccountForm.tsx
++++ b/site/src/pages/UserSettingsPage/AccountPage/AccountForm.tsx
+@@ -68,0 +69,5 @@
++					description={
++						editable
++							? "Used in workspace URLs and Linux home paths. Choose it before creating your first workspace."
++							: "Ask a Coder administrator to change your username. It is used in workspace URLs and Linux home paths."
++					}
+diff --git a/site/src/modules/workspaces/WorkspaceUpdateDialogs.tsx b/site/src/modules/workspaces/WorkspaceUpdateDialogs.tsx
+--- a/site/src/modules/workspaces/WorkspaceUpdateDialogs.tsx
++++ b/site/src/modules/workspaces/WorkspaceUpdateDialogs.tsx
+@@ -124,2 +124,2 @@
+-			title="Update workspace?"
+-			confirmText="Update"
++			title="Apply the active template version?"
++			confirmText="Update workspace"
+@@ -129,3 +129,7 @@
+-						Updating your workspace will start the workspace on the latest
+-						template version. This can{" "}
+-						<strong>delete non-persistent data</strong>.
++						Coder will apply the active template version and start the
++						workspace. If it is running, Coder will restart it and disconnect
++						active sessions.
++					</p>
++					<p>
++						A persistent home keeps its files. Save anything you need from a
++						temporary home or <code>/scratch</code> before updating.
+diff --git a/site/src/modules/resources/AgentRow.tsx b/site/src/modules/resources/AgentRow.tsx
+--- a/site/src/modules/resources/AgentRow.tsx
++++ b/site/src/modules/resources/AgentRow.tsx
+@@ -77 +77 @@
+-import { useAgentLogs } from "./useAgentLogs";
++import { useAgentLogStream } from "./useAgentLogs";
+@@ -182 +182,5 @@
+-	const agentLogs = useAgentLogs({ agentId: agent.id, enabled: showLogs });
++	const {
++		logs: agentLogs,
++		status: logStatus,
++		retry: retryLogs,
++	} = useAgentLogStream({ agentId: agent.id, enabled: showLogs });
+@@ -351 +355 @@
+-	const shouldShowLogsTabs = hasStartupFeatures && hasAnyLogs;
++	const shouldShowLogsTabs = hasAnyLogs;
+@@ -584,8 +588,5 @@
+-							{/*
+-								Gate the spinner on `shouldExpandLogs` so it does not flash while
+-								CollapsibleContent is closing.
+-							*/}
+-							{shouldExpandLogs &&
+-								!(hasConnectivityIssues || shouldShowLogsTabs) && (
+-									<div className="h-[300px] flex items-center justify-center">
+-										<Spinner size="lg" loading className="block mx-auto" />
++							{showLogs &&
++								!hasConnectivityIssues &&
++								logStatus === "loading" && (
++									<div className="flex h-20 items-center justify-center">
++										<Spinner size="lg" loading label="Loading workspace logs" />
+@@ -593,0 +595,16 @@
++							{showLogs && logStatus === "ready" && !hasAnyLogs && (
++								<p
++									className="my-3 text-sm text-content-secondary"
++									role="status"
++								>
++									No startup logs have been recorded for this build.
++								</p>
++							)}
++							{showLogs && logStatus === "error" && (
++								<div className="my-3 flex items-center gap-3 text-sm">
++									<span role="status">Unable to load workspace logs.</span>
++									<Button size="sm" variant="outline" onClick={retryLogs}>
++										Retry
++									</Button>
++								</div>
++							)}
+diff --git a/site/src/modules/resources/useAgentLogs.ts b/site/src/modules/resources/useAgentLogs.ts
+--- a/site/src/modules/resources/useAgentLogs.ts
++++ b/site/src/modules/resources/useAgentLogs.ts
+@@ -10,0 +11,7 @@
++type LogStreamState = {
++	logs: readonly WorkspaceAgentLog[];
++	status: "loading" | "ready" | "error";
++};
++
++const loading: LogStreamState = { logs: [], status: "loading" };
++
+@@ -14,2 +21,10 @@
+-	const { agentId, enabled = true } = options;
+-	const [logs, setLogs] = useState<readonly WorkspaceAgentLog[]>([]);
++	const { logs, status } = useAgentLogStream(options);
++	useEffect(() => {
++		if (status === "error") {
++			toast.error(`Unable to watch "${options.agentId}" agent logs.`, {
++				description: "Please try refreshing the browser.",
++			});
++		}
++	}, [options.agentId, status]);
++	return logs;
++}
+@@ -17,11 +32,15 @@
+-	// Clean up the logs when the agent is not enabled, using a mid-render
+-	// sync to remove any risk of screen flickering. Clearing the logs helps
+-	// ensure that if the hook flips back to being enabled, we can receive a
+-	// fresh set of logs from the beginning with zero risk of duplicates.
+-	const [prevEnabled, setPrevEnabled] = useState(enabled);
+-	if (!enabled && prevEnabled) {
+-		setLogs([]);
+-		setPrevEnabled(false);
+-	}
+-	if (enabled && !prevEnabled) {
+-		setPrevEnabled(true);
++export function useAgentLogStream({
++	agentId,
++	enabled = true,
++}: UseAgentLogsOptions) {
++	const [stream, setStream] = useState(loading);
++	const [attempt, setAttempt] = useState(0);
++	const [previous, setPrevious] = useState({ agentId, enabled, attempt });
++
++	if (
++		previous.agentId !== agentId ||
++		previous.enabled !== enabled ||
++		previous.attempt !== attempt
++	) {
++		setPrevious({ agentId, enabled, attempt });
++		setStream(loading);
+@@ -35,3 +53,0 @@
+-		// Always fetch the logs from the beginning. We may want to optimize
+-		// this in the future, but it would add some complexity in the code
+-		// that might not be worth it.
+@@ -39,3 +55,20 @@
+-		socket.addEventListener("message", (e) => {
+-			if (e.parseError) {
+-				console.warn("Error parsing agent log: ", e.parseError);
++		let active = true;
++		let receivedSnapshot = false;
++
++		const fail = () => {
++			if (!active) {
++				return;
++			}
++			active = false;
++			window.clearTimeout(timeout);
++			setStream((stream) => ({ ...stream, status: "error" }));
++			socket.close();
++		};
++		const timeout = window.setTimeout(fail, 10_000);
++
++		socket.addEventListener("message", (event) => {
++			if (!active) {
++				return;
++			}
++			if (event.parseError || !Array.isArray(event.parsedMessage)) {
++				fail();
+@@ -45,2 +78,17 @@
+-			if (e.parsedMessage.length === 0) {
+-				return;
++			// The server sends a snapshot first, including an empty array
++			// for agents that have no recorded startup logs.
++			receivedSnapshot = true;
++			window.clearTimeout(timeout);
++			const entries = event.parsedMessage;
++			setStream(({ logs }) => ({
++				status: "ready",
++				logs: [...logs, ...entries].sort(
++					(a, b) =>
++						new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
++				),
++			}));
++		});
++		socket.addEventListener("error", fail);
++		socket.addEventListener("close", (event) => {
++			if (!receivedSnapshot || !event.wasClean) {
++				fail();
+@@ -48,18 +95,0 @@
+-
+-			setLogs((logs) => {
+-				const newLogs = [...logs, ...e.parsedMessage];
+-				newLogs.sort((l1, l2) => {
+-					const d1 = new Date(l1.created_at).getTime();
+-					const d2 = new Date(l2.created_at).getTime();
+-					return d1 - d2;
+-				});
+-				return newLogs;
+-			});
+-		});
+-
+-		socket.addEventListener("error", (error) => {
+-			console.error("Error in agent log socket: ", error);
+-			toast.error(`Unable to watch "${agentId}" agent logs.`, {
+-				description: "Please try refreshing the browser.",
+-			});
+-			socket.close();
+@@ -69 +99,6 @@
+-			socket.close();
++			const wasActive = active;
++			active = false;
++			window.clearTimeout(timeout);
++			if (wasActive) {
++				socket.close();
++			}
+@@ -71 +106 @@
+-	}, [agentId, enabled]);
++	}, [agentId, enabled, attempt]);
+@@ -73 +108 @@
+-	return logs;
++	return { ...stream, retry: () => setAttempt((attempt) => attempt + 1) };
+diff --git a/site/src/contexts/useProxyLatency.ts b/site/src/contexts/useProxyLatency.ts
+--- a/site/src/contexts/useProxyLatency.ts
++++ b/site/src/contexts/useProxyLatency.ts
+@@ -28 +28 @@
+-	report: ProxyLatencyReport;
++	report?: ProxyLatencyReport;
+@@ -35,6 +35,7 @@
+-	// Always return the new report. We have some saved latencies, but until we have a better
+-	// way to utilize them, we will ignore them for all practical purposes.
+-	return {
+-		...state,
+-		[action.proxyID]: action.report,
+-	};
++	const next = { ...state };
++	if (action.report) {
++		next[action.proxyID] = action.report;
++	} else {
++		delete next[action.proxyID];
++	}
++	return next;
+@@ -137 +138,3 @@
+-					proxy.path_app_url,
++					proxy.name === "primary"
++						? window.location.origin
++						: proxy.path_app_url,
+@@ -145,62 +148,49 @@
+-		// dispatchProxyLatenciesGuarded will assign the latency to the proxy
+-		// via the reducer. But it will only do so if the performance entry is
+-		// a resource entry that we care about.
+-		const dispatchProxyLatenciesGuarded = (entry: PerformanceEntry) => {
+-			if (entry.entryType !== "resource") {
+-				// We should never get these, but just in case.
+-				return;
+-			}
+-
+-			// The entry.name is the url of the request.
+-			const check = proxyChecks[entry.name];
+-			if (!check) {
+-				// This is not a proxy request, so ignore it.
+-				return;
+-			}
+-
+-			// These docs are super useful.
+-			// https://developer.mozilla.org/en-US/docs/Web/API/Performance_API/Resource_timing
+-			let latencyMS = 0;
+-			let accurate = false;
+-			let nextHopProtocol: string | undefined;
+-			if (
+-				"requestStart" in entry &&
+-				(entry as PerformanceResourceTiming).requestStart !== 0
+-			) {
+-				// This is the preferred logic to get the latency.
+-				const timingEntry = entry as PerformanceResourceTiming;
+-				latencyMS = timingEntry.responseStart - timingEntry.requestStart;
+-				accurate = true;
+-				nextHopProtocol = timingEntry.nextHopProtocol;
+-			} else {
+-				// This is the total duration of the request and will be off by a good margin.
+-				// This is a fallback if the better timing is not available.
+-				// We can remove this when we display the "accurate" bool on the UI
+-				console.warn(
+-					`Using fallback latency calculation for "${entry.name}". Latency will be incorrect and larger then actual.`,
+-				);
+-				latencyMS = entry.duration;
+-			}
+-			const update = {
+-				proxyID: check.id,
+-				cached: false,
+-				report: {
+-					latencyMS,
+-					accurate,
+-					at: new Date(),
+-					nextHopProtocol: nextHopProtocol,
+-				} as ProxyLatencyReport,
+-			};
+-			dispatchProxyLatencies(update);
+-			// Also save to local storage to persist the latency across page refreshes.
+-			updateStoredLatencies(update);
+-
+-			return;
+-		};
+-
+-		// Start a new performance observer to record of all the requests
+-		// to the proxies.
+-		const observer = new PerformanceObserver((list) => {
+-			// If we get entries via this callback, then dispatch the events to the latency reducer.
+-			for (const entry of list.getEntries()) {
+-				dispatchProxyLatenciesGuarded(entry);
++		const controller = new AbortController();
++		const axiosInstance = API.getAxiosInstance();
++		const proxyRequests = Object.entries(proxyChecks).map(
++			async ([url, proxy]) => {
++				const started = performance.now();
++				try {
++					await axiosInstance.get(url, {
++						signal: controller.signal,
++						withCredentials: false,
++						headers: { "X-LATENCY-CHECK": "true" },
++					});
++					if (controller.signal.aborted) {
++						return;
++					}
++					const timing = performance.getEntriesByName(url, "resource").at(-1) as
++						| PerformanceResourceTiming
++						| undefined;
++					const accurate = Boolean(
++						timing?.requestStart && timing.responseStart,
++					);
++					const update = {
++						proxyID: proxy.id,
++						cached: false,
++						report: {
++							latencyMS:
++								timing?.requestStart && timing.responseStart
++									? timing.responseStart - timing.requestStart
++									: performance.now() - started,
++							accurate,
++							at: new Date(),
++							nextHopProtocol: timing?.nextHopProtocol,
++						},
++					};
++					dispatchProxyLatencies(update);
++					updateStoredLatencies(update);
++				} catch {
++					if (!controller.signal.aborted) {
++						const unavailable = { proxyID: proxy.id, cached: false };
++						dispatchProxyLatencies(unavailable);
++						updateStoredLatencies(unavailable);
++					}
++				}
++			},
++		);
++
++		void Promise.all(proxyRequests).then(() => {
++			if (!controller.signal.aborted) {
++				garbageCollectStoredLatencies(proxies, maxStoredLatencies);
++				setLoaded(true);
+@@ -210,36 +200 @@
+-		// The resource requests include xmlhttp requests.
+-		observer.observe({ entryTypes: ["resource"] });
+-
+-		const axiosInstance = API.getAxiosInstance();
+-		const proxyRequests = Object.keys(proxyChecks).map((latencyURL) => {
+-			return axiosInstance.get(latencyURL, {
+-				withCredentials: false,
+-				// Must add a custom header to make the request not a "simple request".
+-				// We want to force a preflight request.
+-				// https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS#simple_requests
+-				headers: { "X-LATENCY-CHECK": "true" },
+-			});
+-		});
+-
+-		// When all the proxy requests finish
+-		void Promise.all(proxyRequests)
+-			// TODO: If there is an error on any request, we might want to store some indicator of that?
+-			.finally(() => {
+-				// takeRecords will return any entries that were not called via the callback yet.
+-				// We want to call this before we disconnect the observer to make sure we get all the
+-				// proxy requests recorded.
+-				for (const entry of observer.takeRecords()) {
+-					dispatchProxyLatenciesGuarded(entry);
+-				}
+-				// At this point, we can be confident that all the proxy requests have been recorded
+-				// via the performance observer. So we can disconnect the observer.
+-				observer.disconnect();
+-
+-				// Local storage cleanup
+-				garbageCollectStoredLatencies(proxies, maxStoredLatencies);
+-				setLoaded(true);
+-			});
+-
+-		return () => {
+-			observer.disconnect();
+-		};
++		return () => controller.abort();
+@@ -262 +217 @@
+-	const str = localStorage.getItem("workspace-proxy-latencies");
++	const str = localStorage.getItem("workspace-proxy-latencies-v2");
+@@ -278,5 +233,10 @@
+-	const reports = latencies[action.proxyID] || [];
+-
+-	reports.push(action.report);
+-	latencies[action.proxyID] = reports;
+-	localStorage.setItem("workspace-proxy-latencies", JSON.stringify(latencies));
++	if (action.report) {
++		const reports = latencies[action.proxyID] || [];
++		latencies[action.proxyID] = [...reports, action.report];
++	} else {
++		delete latencies[action.proxyID];
++	}
++	localStorage.setItem(
++		"workspace-proxy-latencies-v2",
++		JSON.stringify(latencies),
++	);
+@@ -300 +260 @@
+-	localStorage.setItem("workspace-proxy-latencies", JSON.stringify(cleaned));
++	localStorage.setItem("workspace-proxy-latencies-v2", JSON.stringify(cleaned));
+diff --git a/site/src/modules/dashboard/Navbar/ProxyMenu.tsx b/site/src/modules/dashboard/Navbar/ProxyMenu.tsx
+--- a/site/src/modules/dashboard/Navbar/ProxyMenu.tsx
++++ b/site/src/modules/dashboard/Navbar/ProxyMenu.tsx
+@@ -37 +37 @@
+-	const isLoadingLatencies = Object.keys(latencies).length === 0;
++	const isLoadingLatencies = !proxyContextValue.latenciesLoaded;
+diff --git a/site/src/modules/resources/useAgentLogs.test.ts b/site/src/modules/resources/useAgentLogs.test.ts
+--- a/site/src/modules/resources/useAgentLogs.test.ts
++++ b/site/src/modules/resources/useAgentLogs.test.ts
+@@ -13 +13 @@
+-import { useAgentLogs } from "./useAgentLogs";
++import { useAgentLogs, useAgentLogStream } from "./useAgentLogs";
+@@ -56,2 +56 @@
+-function mountHook(options: MountHookOptions): MountHookResult {
+-	const { initialAgentId, enabled = true } = options;
++function mockAgentSocket(): ServerResult {
+@@ -76,0 +76,6 @@
++	return serverResult;
++}
++
++function mountHook(options: MountHookOptions): MountHookResult {
++	const { initialAgentId, enabled = true } = options;
++	const serverResult = mockAgentSocket();
+@@ -197,0 +203,40 @@
++
++describe("useAgentLogStream", () => {
++	it("treats an empty snapshot as ready and receives later log entries", async () => {
++		const socket = mockAgentSocket();
++		const { result } = renderHook(() =>
++			useAgentLogStream({ agentId: MockWorkspaceAgent.id }),
++		);
++		expect(result.current.status).toBe("loading");
++		await act(async () => {
++			socket.current?.publishMessage(
++				new MessageEvent("message", { data: "[]" }),
++			);
++		});
++		expect(result.current.status).toBe("ready");
++		expect(result.current.logs).toEqual([]);
++
++		const entries = generateMockLogs(1);
++		await act(async () => {
++			socket.current?.publishMessage(
++				new MessageEvent("message", { data: JSON.stringify(entries) }),
++			);
++		});
++		expect(result.current.logs).toEqual(entries);
++	});
++
++	it("reports an interrupted connection and opens a new stream on retry", async () => {
++		const socket = mockAgentSocket();
++		const { result } = renderHook(() =>
++			useAgentLogStream({ agentId: MockWorkspaceAgent.id }),
++		);
++		const oldSocket = socket.current;
++		await act(async () => oldSocket?.publishError(new Event("error")));
++		expect(result.current.status).toBe("error");
++
++		await act(async () => result.current.retry());
++		expect(result.current.status).toBe("loading");
++		expect(socket.current).not.toBe(oldSocket);
++		expect(oldSocket?.isConnectionOpen).toBe(false);
++	});
++});

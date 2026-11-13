@@ -1,0 +1,339 @@
+diff --git a/coderd/userauth.go b/coderd/userauth.go
+--- a/coderd/userauth.go
++++ b/coderd/userauth.go
+@@ -566,0 +567,6 @@
++	identifier := strings.TrimSpace(req.Email)
++	lookup := database.GetUserByEmailOrUsernameParams{Username: identifier}
++	if strings.Contains(identifier, "@") {
++		lookup = database.GetUserByEmailOrUsernameParams{Email: identifier}
++	}
++
+@@ -568,3 +574 @@
+-	user, err := api.Database.GetUserByEmailOrUsername(dbauthz.AsSystemRestricted(ctx), database.GetUserByEmailOrUsernameParams{
+-		Email: req.Email,
+-	})
++	user, err := api.Database.GetUserByEmailOrUsername(dbauthz.AsSystemRestricted(ctx), lookup)
+@@ -572 +576 @@
+-		logger.Error(ctx, "unable to fetch user by email", slog.Error(err))
++		logger.Error(ctx, "unable to fetch user by login identifier", slog.Error(err))
+@@ -593 +597 @@
+-			Message: "Incorrect email or password.",
++			Message: "Incorrect username or password.",
+diff --git a/coderd/userauth_test.go b/coderd/userauth_test.go
+--- a/coderd/userauth_test.go
++++ b/coderd/userauth_test.go
+@@ -2849 +2849 @@
+-		require.Contains(t, apiErr.Message, "Incorrect email or password.")
++		require.Contains(t, apiErr.Message, "Incorrect username or password.")
+diff --git a/coderd/users.go b/coderd/users.go
+--- a/coderd/users.go
++++ b/coderd/users.go
+@@ -531,0 +532,16 @@
++	// Coder requires an internal email value for human accounts. A random
++	// address at a reserved, non-deliverable domain keeps it independent of renames.
++	if req.Email == "" && !req.ServiceAccount {
++		if req.UserLoginType != codersdk.LoginTypePassword {
++			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
++				Message: "An email address is required for external login.",
++				Validations: []codersdk.ValidationError{{
++					Field:  "email",
++					Detail: "Please enter an email address.",
++				}},
++			})
++			return
++		}
++		req.Email = uuid.NewString() + "@users.coder.invalid"
++	}
++
+@@ -634,0 +651,7 @@
++		})
++		return
++	}
++	if database.IsUniqueViolation(err, database.UniqueIndexUsersUsername, database.UniqueUsersUsernameLowerIndex,
++		database.UniqueIndexUsersEmail, database.UniqueUsersEmailLowerIndex) {
++		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
++			Message: "User already exists.",
+diff --git a/coderd/users_test.go b/coderd/users_test.go
+--- a/coderd/users_test.go
++++ b/coderd/users_test.go
+@@ -255 +255 @@
+-		require.Equal(t, "Incorrect email or password.", apiErr.Message)
++		require.Equal(t, "Incorrect username or password.", apiErr.Message)
+@@ -288 +288 @@
+-		require.Equal(t, "Incorrect email or password.", apiErr.Message)
++		require.Equal(t, "Incorrect username or password.", apiErr.Message)
+@@ -862,0 +863,50 @@
++	t.Run("PasswordAccountWithoutEmail", func(t *testing.T) {
++		t.Parallel()
++		client := coderdtest.New(t, nil)
++		firstUser := coderdtest.CreateFirstUser(t, client)
++		ctx := testutil.Context(t, testutil.WaitLong)
++
++		req := codersdk.CreateUserRequest{
++			Username:        "local-member",
++			Password:        "SomeSecurePassword!",
++			OrganizationIDs: []uuid.UUID{firstUser.OrganizationID},
++		}
++		user, err := client.CreateUser(ctx, req)
++		require.NoError(t, err)
++		require.True(t, strings.HasSuffix(user.Email, "@users.coder.invalid"))
++
++		anonymous := codersdk.New(client.URL)
++		login, err := anonymous.LoginWithPassword(ctx, codersdk.LoginWithPasswordRequest{
++			Email:    strings.ToUpper(req.Username),
++			Password: req.Password,
++		})
++		require.NoError(t, err)
++		anonymous.SetSessionToken(login.SessionToken)
++		me, err := anonymous.User(ctx, codersdk.Me)
++		require.NoError(t, err)
++		require.Equal(t, user.ID, me.ID)
++
++		req.Username = strings.ToUpper(req.Username)
++		_, err = client.CreateUser(ctx, req)
++		var apiErr *codersdk.Error
++		require.ErrorAs(t, err, &apiErr)
++		require.Equal(t, http.StatusConflict, apiErr.StatusCode())
++	})
++
++	t.Run("ExternalAccountRequiresEmail", func(t *testing.T) {
++		t.Parallel()
++		client := coderdtest.New(t, nil)
++		firstUser := coderdtest.CreateFirstUser(t, client)
++		ctx := testutil.Context(t, testutil.WaitLong)
++
++		_, err := client.CreateUser(ctx, codersdk.CreateUserRequest{
++			Username:        "external-member",
++			OrganizationIDs: []uuid.UUID{firstUser.OrganizationID},
++			UserLoginType:   codersdk.LoginTypeGithub,
++		})
++		var apiErr *codersdk.Error
++		require.ErrorAs(t, err, &apiErr)
++		require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
++		require.Equal(t, "email", apiErr.Validations[0].Field)
++	})
++
+diff --git a/codersdk/users.go b/codersdk/users.go
+--- a/codersdk/users.go
++++ b/codersdk/users.go
+@@ -168 +168,2 @@
+-	Email    string `json:"email" validate:"required_unless=ServiceAccount true,omitempty,email" format:"email"`
++	// Email is optional for local password accounts.
++	Email    string `json:"email" validate:"omitempty,email" format:"email"`
+@@ -391 +392 @@
+-// LoginWithPasswordRequest enables callers to authenticate with email and password.
++// LoginWithPasswordRequest enables callers to authenticate with a username or email and password.
+@@ -393 +394,2 @@
+-	Email    string `json:"email" validate:"required,email" format:"email"`
++	// Email is the legacy wire field for the username or email.
++	Email    string `json:"email" validate:"required"`
+diff --git a/site/src/api/typesGenerated.ts b/site/src/api/typesGenerated.ts
+--- a/site/src/api/typesGenerated.ts
++++ b/site/src/api/typesGenerated.ts
+@@ -4461,0 +4462 @@
++	/** Email is optional for local password accounts. */
+@@ -6335 +6336 @@
+- * LoginWithPasswordRequest enables callers to authenticate with email and password.
++ * LoginWithPasswordRequest enables callers to authenticate with a username or email and password.
+@@ -6337,0 +6339 @@
++	/** Email is the legacy wire field for the username or email. */
+diff --git a/site/src/pages/CreateUserPage/CreateUserForm.stories.tsx b/site/src/pages/CreateUserPage/CreateUserForm.stories.tsx
+--- a/site/src/pages/CreateUserPage/CreateUserForm.stories.tsx
++++ b/site/src/pages/CreateUserPage/CreateUserForm.stories.tsx
+@@ -77 +77 @@
+-export const KeepsEmailForExternalLogin: Story = {
++export const WithExternalLogin: Story = {
+@@ -83,2 +82,0 @@
+-		const email = canvas.getByLabelText(/email/i);
+-		await userEvent.type(email, "someone@coder.com");
+@@ -91 +88,0 @@
+-		await expect(email).toHaveValue("someone@coder.com");
+diff --git a/site/src/pages/CreateUserPage/CreateUserForm.tsx b/site/src/pages/CreateUserPage/CreateUserForm.tsx
+--- a/site/src/pages/CreateUserPage/CreateUserForm.tsx
++++ b/site/src/pages/CreateUserPage/CreateUserForm.tsx
+@@ -42 +42 @@
+-		description: "Use an email address and password to log in.",
++		description: "Use a username and password to log in.",
+@@ -64,2 +64,2 @@
+-		.when("service_account", {
+-			is: false,
++		.when("login_type", {
++			is: (type: string) => type === "oidc" || type === "github",
+@@ -367 +367 @@
+-							{!isServiceAccount && (
++							{!isServiceAccount && !isPasswordLogin && (
+diff --git a/site/src/pages/CreateUserPage/CreateUserPage.stories.tsx b/site/src/pages/CreateUserPage/CreateUserPage.stories.tsx
+--- a/site/src/pages/CreateUserPage/CreateUserPage.stories.tsx
++++ b/site/src/pages/CreateUserPage/CreateUserPage.stories.tsx
+@@ -144 +143,0 @@
+-		await user.type(canvas.getByLabelText(/email/i), "someone@coder.com");
+diff --git a/site/src/pages/CreateUserPage/CreateUserPage.tsx b/site/src/pages/CreateUserPage/CreateUserPage.tsx
+--- a/site/src/pages/CreateUserPage/CreateUserPage.tsx
++++ b/site/src/pages/CreateUserPage/CreateUserPage.tsx
+@@ -42 +42 @@
+-								email: user.email,
++								email: user.login_type === "password" ? "" : user.email,
+diff --git a/site/src/pages/LoginPage/LoginPage.test.tsx b/site/src/pages/LoginPage/LoginPage.test.tsx
+--- a/site/src/pages/LoginPage/LoginPage.test.tsx
++++ b/site/src/pages/LoginPage/LoginPage.test.tsx
+@@ -58 +58 @@
+-		const email = screen.getByLabelText(/Email/);
++		const username = screen.getByLabelText(/Username/);
+@@ -60 +60 @@
+-		await userEvent.type(email, "test@coder.com");
++		await userEvent.type(username, "test-user");
+@@ -71 +71 @@
+-	it("associates email validation errors with the email input", async () => {
++	it("associates username validation errors with the username input", async () => {
+@@ -76 +76 @@
+-		const emailInput = screen.getByLabelText(/Email/);
++		const usernameInput = screen.getByLabelText(/Username/);
+@@ -78,2 +78,2 @@
+-		expect(emailInput).not.toHaveAttribute("aria-invalid", "true");
+-		expect(emailInput).not.toHaveAttribute(
++		expect(usernameInput).not.toHaveAttribute("aria-invalid", "true");
++		expect(usernameInput).not.toHaveAttribute(
+@@ -81 +81 @@
+-			"signin-email-error",
++			"signin-username-error",
+@@ -93,5 +93,3 @@
+-		const emailError = await screen.findByText(
+-			"Please enter an email address.",
+-		);
+-		expect(emailInput).toHaveAttribute("aria-invalid", "true");
+-		expect(emailInput).toHaveAttribute(
++		const usernameError = await screen.findByText("Please enter a username.");
++		expect(usernameInput).toHaveAttribute("aria-invalid", "true");
++		expect(usernameInput).toHaveAttribute(
+@@ -99,8 +97,8 @@
+-			"signin-email-error",
+-		);
+-
+-		const emailErrorElement = document.getElementById("signin-email-error");
+-		expect(emailErrorElement).toBe(emailError);
+-		expect(emailErrorElement).toHaveTextContent(
+-			"Please enter an email address.",
+-		);
++			"signin-username-error",
++		);
++
++		const usernameErrorElement = document.getElementById(
++			"signin-username-error",
++		);
++		expect(usernameErrorElement).toBe(usernameError);
++		expect(usernameErrorElement).toHaveTextContent("Please enter a username.");
+@@ -159 +157,5 @@
+-			http.post("/api/v2/users/login", () => {
++			http.post("/api/v2/users/login", async ({ request }) => {
++				expect(await request.json()).toEqual({
++					email: "test-user",
++					password: "password",
++				});
+@@ -186 +188 @@
+-		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
++		await userEvent.type(screen.getByLabelText(/Username/), "test-user");
+@@ -238 +240 @@
+-		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
++		await userEvent.type(screen.getByLabelText(/Username/), "test-user");
+@@ -331 +333 @@
+-		await userEvent.type(screen.getByLabelText(/Email/), "test@coder.com");
++		await userEvent.type(screen.getByLabelText(/Username/), "test-user");
+diff --git a/site/src/pages/LoginPage/LoginPageView.stories.tsx b/site/src/pages/LoginPage/LoginPageView.stories.tsx
+--- a/site/src/pages/LoginPage/LoginPageView.stories.tsx
++++ b/site/src/pages/LoginPage/LoginPageView.stories.tsx
+@@ -51 +51 @@
+-			message: "Incorrect email or password.",
++			message: "Incorrect username or password.",
+@@ -60 +60 @@
+-			message: "Incorrect email or password.",
++			message: "Incorrect username or password.",
+@@ -90,13 +89,0 @@
+-
+-export const WithInvalidEmail: Story = {
+-	args: {
+-		authMethods: MockAuthMethodsPasswordOnly,
+-	},
+-	play: async ({ canvasElement }) => {
+-		const canvas = within(canvasElement);
+-		const user = userEvent.setup();
+-		const emailInput = await canvas.findByLabelText(/email/i);
+-		await user.type(emailInput, "not-an-email");
+-		await user.click(canvas.getByRole("button", { name: /sign in/i }));
+-	},
+-};
+diff --git a/site/src/pages/LoginPage/PasswordSignInForm.tsx b/site/src/pages/LoginPage/PasswordSignInForm.tsx
+--- a/site/src/pages/LoginPage/PasswordSignInForm.tsx
++++ b/site/src/pages/LoginPage/PasswordSignInForm.tsx
+@@ -23,4 +23 @@
+-		email: Yup.string()
+-			.trim()
+-			.email("Please enter a valid email address.")
+-			.required("Please enter an email address."),
++		username: Yup.string().trim().required("Please enter a username."),
+@@ -32 +29 @@
+-			email: "",
++			username: "",
+@@ -36 +33,2 @@
+-		onSubmit,
++		onSubmit: ({ username, password }) =>
++			onSubmit({ email: username, password }),
+@@ -40 +38 @@
+-	const emailField = getFieldHelpers("email");
++	const usernameField = getFieldHelpers("username");
+@@ -42 +40 @@
+-	const emailErrorId = "signin-email-error";
++	const usernameErrorId = "signin-username-error";
+@@ -48,2 +46,2 @@
+-				<Label htmlFor={emailField.id}>
+-					Email{" "}
++				<Label htmlFor={usernameField.id}>
++					Username{" "}
+@@ -53,3 +51,3 @@
+-					id={emailField.id}
+-					name={emailField.name}
+-					value={emailField.value}
++					id={usernameField.id}
++					name={usernameField.name}
++					value={usernameField.value}
+@@ -57 +55 @@
+-					onBlur={emailField.onBlur}
++					onBlur={usernameField.onBlur}
+@@ -59,4 +57,3 @@
+-					autoComplete="email"
+-					type="email"
+-					aria-invalid={Boolean(emailField.error)}
+-					aria-describedby={emailField.error ? emailErrorId : undefined}
++					autoComplete="username"
++					aria-invalid={Boolean(usernameField.error)}
++					aria-describedby={usernameField.error ? usernameErrorId : undefined}
+@@ -64 +61 @@
+-				{emailField.error && (
++				{usernameField.error && (
+@@ -66 +63 @@
+-						id={emailErrorId}
++						id={usernameErrorId}
+@@ -69 +66 @@
+-						{emailField.helperText}
++						{usernameField.helperText}
+@@ -113,2 +110,2 @@
+-						form.values.email
+-							? `/reset-password?email=${encodeURIComponent(form.values.email)}`
++						form.values.username.includes("@")
++							? `/reset-password?email=${encodeURIComponent(form.values.username)}`
+diff --git a/site/src/pages/LoginPage/SignInForm.stories.tsx b/site/src/pages/LoginPage/SignInForm.stories.tsx
+--- a/site/src/pages/LoginPage/SignInForm.stories.tsx
++++ b/site/src/pages/LoginPage/SignInForm.stories.tsx
+@@ -33 +33 @@
+-			message: "Email or password was invalid",
++			message: "Incorrect username or password.",
+@@ -48,10 +47,0 @@
+-		await user.click(canvas.getByRole("button", { name: /sign in/i }));
+-	},
+-};
+-
+-export const WithInvalidEmail: Story = {
+-	play: async ({ canvasElement }) => {
+-		const canvas = within(canvasElement);
+-		const user = userEvent.setup();
+-		const emailInput = await canvas.findByLabelText(/email/i);
+-		await user.type(emailInput, "not-an-email");

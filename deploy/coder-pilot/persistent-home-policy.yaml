@@ -1,0 +1,32 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: coder-workspace-persistent-home
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: lab-coder-pilot-ws
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  validations:
+    - expression: >-
+        has(object.spec.template.spec.volumes) &&
+        object.spec.template.spec.volumes.exists(v,
+          v.name == 'home' && has(v.persistentVolumeClaim) &&
+          v.persistentVolumeClaim.claimName != '' &&
+          v.persistentVolumeClaim.claimName != 'coder-template-preview-only')
+      message: Coder workspaces require a persistent home PVC. Ask a lab administrator to provision your personal volume.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: coder-workspace-persistent-home
+spec:
+  policyName: coder-workspace-persistent-home
+  validationActions: ["Deny"]

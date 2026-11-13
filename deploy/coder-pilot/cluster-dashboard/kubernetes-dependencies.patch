@@ -1,0 +1,53 @@
+diff --git a/go.mod b/go.mod
+--- a/go.mod
++++ b/go.mod
+@@ -567,0 +568,9 @@
++	gopkg.in/inf.v0 v0.9.1 // indirect
++	k8s.io/klog/v2 v2.140.0 // indirect
++	k8s.io/kube-openapi v0.0.0-20260317180543-43fb72c5454a // indirect
++	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
++	sigs.k8s.io/randfill v1.0.0 // indirect
++	sigs.k8s.io/structured-merge-diff/v6 v6.3.3 // indirect
++)
++
++require (
+@@ -692 +701,6 @@
+-	k8s.io/utils v0.0.0-20250820121507-0af2bda4dd1d // indirect
++	k8s.io/api v0.36.6
++	k8s.io/apimachinery v0.36.6
++	k8s.io/client-go v0.36.6
++	k8s.io/component-helpers v0.36.6
++	k8s.io/kubelet v0.36.6
++	k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2 // indirect
+diff --git a/go.sum b/go.sum
+--- a/go.sum
++++ b/go.sum
+@@ -1593,0 +1594,2 @@
++gopkg.in/inf.v0 v0.9.1 h1:73M5CoZyi3ZLMOyDlQh031Cx6N9NDJ2Vvfl76EDAgDc=
++gopkg.in/inf.v0 v0.9.1/go.mod h1:cWUDdTG/fYaXco+Dcufb5Vnc6Gp2YChqWtbxRZE0mXw=
+@@ -1612,0 +1615,2 @@
++k8s.io/api v0.36.6 h1:3rpdtvtevl++F7XJ9lnSsNje6+032Lc9bUQRoMWFyDk=
++k8s.io/api v0.36.6/go.mod h1:t4s02pfQlPzbaIaSgWPmKGuSa4xwHbZGf5plDrTOXvE=
+@@ -1614,0 +1619,12 @@
++k8s.io/apimachinery v0.36.6 h1:XYM5fEI+Vs6QZ8G+pcl95dXrLpNXVJ7Yhzfao/T+qK0=
++k8s.io/apimachinery v0.36.6/go.mod h1:NJ0t6ukzsf4Lq+njD6EcKVDZBx0CACk678v8lSfx880=
++k8s.io/client-go v0.36.6 h1:/nxcosTtar7svq4xjpzMPirzoShNK2+nSZ7AGDL6c3k=
++k8s.io/client-go v0.36.6/go.mod h1:7O6AVgJyMPiiWuWrz9sVoE2t/NXSXzbAZ6hjO8xpxV4=
++k8s.io/component-helpers v0.36.6 h1:/9puIftBWGam1BPYsDbXP4hUwhjYcrs0ign6e7a/8Ts=
++k8s.io/component-helpers v0.36.6/go.mod h1:rt1lKiydFxeNOB9dor9zRr+uXzTkXHHZaO5i5kiwJTY=
++k8s.io/klog/v2 v2.140.0 h1:Tf+J3AH7xnUzZyVVXhTgGhEKnFqye14aadWv7bzXdzc=
++k8s.io/klog/v2 v2.140.0/go.mod h1:o+/RWfJ6PwpnFn7OyAG3QnO47BFsymfEfrz6XyYSSp0=
++k8s.io/kube-openapi v0.0.0-20260317180543-43fb72c5454a h1:xCeOEAOoGYl2jnJoHkC3hkbPJgdATINPMAxaynU2Ovg=
++k8s.io/kube-openapi v0.0.0-20260317180543-43fb72c5454a/go.mod h1:uGBT7iTA6c6MvqUvSXIaYZo9ukscABYi2btjhvgKGZ0=
++k8s.io/kubelet v0.36.6 h1:ZHPXiVvIIW4hAVi8U9xm0pkGZjwXGvmDgjVt/cKA4Yo=
++k8s.io/kubelet v0.36.6/go.mod h1:auJafwpwbeDvS0lJbglfV9Ho19hNNtsRYwOa7NO03ys=
+@@ -1616,0 +1633,2 @@
++k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2 h1:AZYQSJemyQB5eRxqcPky+/7EdBj0xi3g0ZcxxJ7vbWU=
++k8s.io/utils v0.0.0-20260210185600-b8788abfbbc2/go.mod h1:xDxuJ0whA3d0I4mf/C4ppKHxXynQ+fxnkmQH0vTHnuk=
+@@ -1629,0 +1648,6 @@
++sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 h1:IpInykpT6ceI+QxKBbEflcR5EXP7sU1kvOlxwZh5txg=
++sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730/go.mod h1:mdzfpAEoE6DHQEN0uh9ZbOCuHbLK5wOm7dK4ctXE9Tg=
++sigs.k8s.io/randfill v1.0.0 h1:JfjMILfT8A6RbawdsK2JXGBR5AQVfd+9TbzrlneTyrU=
++sigs.k8s.io/randfill v1.0.0/go.mod h1:XeLlZ/jmk4i1HRopwe7/aU3H5n1zNUcX6TM94b3QxOY=
++sigs.k8s.io/structured-merge-diff/v6 v6.3.3 h1:u08YRbVUi59ri4YD6cg0UqNM4Dimn0sIl+wldcx5PYw=
++sigs.k8s.io/structured-merge-diff/v6 v6.3.3/go.mod h1:M3W8sfWvn2HhQDIbGWj3S099YozAsymCo/wrT5ohRUE=

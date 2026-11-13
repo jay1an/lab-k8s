@@ -1,0 +1,12 @@
+#!/bin/sh
+# sshd uses this image-owned shell for the synthetic dev account.
+export HOME=/home/dev USER=dev LOGNAME=dev LANG=C.UTF-8
+export PATH=/usr/local/bin:/usr/bin:/bin
+export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
+export NSS_WRAPPER_PASSWD=/run/lab-workspace/runtime/passwd
+export NSS_WRAPPER_GROUP=/run/lab-workspace/runtime/group
+
+if [ "$#" -eq 0 ]; then
+    exec /bin/bash -l
+fi
+exec /bin/bash "$@"

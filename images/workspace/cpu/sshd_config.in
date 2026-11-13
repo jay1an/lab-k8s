@@ -1,0 +1,38 @@
+# cpu-v1: generated into a private runtime directory; no distro Include files.
+Port {port}
+AddressFamily any
+PidFile "{runtime}/sshd.pid"
+HostKey "{runtime}/ssh_host_ed25519_key"
+HostKeyAlgorithms ssh-ed25519
+AllowUsers dev
+PermitRootLogin no
+PubkeyAuthentication yes
+PubkeyAcceptedAlgorithms ssh-ed25519
+AuthenticationMethods publickey
+AuthorizedKeysFile "{authorized_keys}"
+AuthorizedKeysCommand none
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+HostbasedAuthentication no
+UsePAM no
+StrictModes yes
+PermitUserEnvironment no
+PermitUserRC no
+X11Forwarding no
+AllowAgentForwarding no
+PermitTunnel no
+GatewayPorts no
+# VS Code's server listens on a dynamic loopback TCP port. Remote forwarding
+# and forwarding to arbitrary cluster destinations are not part of this contract.
+AllowTcpForwarding local
+PermitOpen localhost:* 127.0.0.1:* [::1]:*
+AllowStreamLocalForwarding no
+UseDNS no
+PrintMotd no
+PrintLastLog no
+LoginGraceTime 30
+MaxAuthTries 3
+MaxStartups 10:30:30
+LogLevel VERBOSE
+Subsystem sftp internal-sftp

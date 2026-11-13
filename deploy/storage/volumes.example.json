@@ -1,0 +1,206 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolume",
+      "metadata": {
+        "name": "lab-home-11111111111141118111111111111111",
+        "labels": {
+          "app.kubernetes.io/managed-by": "lab-storage-v1",
+          "resources.lab.internal/user-id": "11111111111141118111111111111111"
+        }
+      },
+      "spec": {
+        "capacity": {
+          "storage": "102400Mi"
+        },
+        "accessModes": [
+          "ReadWriteMany"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "",
+        "persistentVolumeReclaimPolicy": "Retain",
+        "claimRef": {
+          "namespace": "u-11111111111141118111111111111111",
+          "name": "home-11111111111141118111111111111111"
+        },
+        "mountOptions": [
+          "nfsvers=4.1",
+          "hard",
+          "sec=sys"
+        ],
+        "csi": {
+          "driver": "nfs.csi.k8s.io",
+          "volumeHandle": "nfs.example.org#/mnt/lab-data/lab-storage/users/11111111111141118111111111111111/home#u-11111111111141118111111111111111-home",
+          "readOnly": false,
+          "volumeAttributes": {
+            "server": "nfs.example.org",
+            "share": "/mnt/lab-data/lab-storage/users/11111111111141118111111111111111/home",
+            "mountPermissions": "0"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolumeClaim",
+      "metadata": {
+        "namespace": "u-11111111111141118111111111111111",
+        "name": "home-11111111111141118111111111111111",
+        "labels": {
+          "app.kubernetes.io/managed-by": "lab-storage-v1",
+          "resources.lab.internal/user-id": "11111111111141118111111111111111"
+        }
+      },
+      "spec": {
+        "accessModes": [
+          "ReadWriteMany"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "",
+        "volumeName": "lab-home-11111111111141118111111111111111",
+        "resources": {
+          "requests": {
+            "storage": "102400Mi"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolume",
+      "metadata": {
+        "name": "lab-datasets-11111111111141118111111111111111",
+        "labels": {
+          "app.kubernetes.io/managed-by": "lab-storage-v1",
+          "resources.lab.internal/user-id": "11111111111141118111111111111111"
+        }
+      },
+      "spec": {
+        "capacity": {
+          "storage": "204800Mi"
+        },
+        "accessModes": [
+          "ReadOnlyMany"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "",
+        "persistentVolumeReclaimPolicy": "Retain",
+        "claimRef": {
+          "namespace": "u-11111111111141118111111111111111",
+          "name": "datasets"
+        },
+        "mountOptions": [
+          "nfsvers=4.1",
+          "hard",
+          "sec=sys",
+          "ro"
+        ],
+        "csi": {
+          "driver": "nfs.csi.k8s.io",
+          "volumeHandle": "nfs.example.org#/mnt/lab-data/lab-storage/public/datasets#u-11111111111141118111111111111111-datasets",
+          "readOnly": true,
+          "volumeAttributes": {
+            "server": "nfs.example.org",
+            "share": "/mnt/lab-data/lab-storage/public/datasets",
+            "mountPermissions": "0"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolumeClaim",
+      "metadata": {
+        "namespace": "u-11111111111141118111111111111111",
+        "name": "datasets",
+        "labels": {
+          "app.kubernetes.io/managed-by": "lab-storage-v1",
+          "resources.lab.internal/user-id": "11111111111141118111111111111111"
+        }
+      },
+      "spec": {
+        "accessModes": [
+          "ReadOnlyMany"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "",
+        "volumeName": "lab-datasets-11111111111141118111111111111111",
+        "resources": {
+          "requests": {
+            "storage": "204800Mi"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolume",
+      "metadata": {
+        "name": "lab-models-11111111111141118111111111111111",
+        "labels": {
+          "app.kubernetes.io/managed-by": "lab-storage-v1",
+          "resources.lab.internal/user-id": "11111111111141118111111111111111"
+        }
+      },
+      "spec": {
+        "capacity": {
+          "storage": "204800Mi"
+        },
+        "accessModes": [
+          "ReadOnlyMany"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "",
+        "persistentVolumeReclaimPolicy": "Retain",
+        "claimRef": {
+          "namespace": "u-11111111111141118111111111111111",
+          "name": "models"
+        },
+        "mountOptions": [
+          "nfsvers=4.1",
+          "hard",
+          "sec=sys",
+          "ro"
+        ],
+        "csi": {
+          "driver": "nfs.csi.k8s.io",
+          "volumeHandle": "nfs.example.org#/mnt/lab-data/lab-storage/public/models#u-11111111111141118111111111111111-models",
+          "readOnly": true,
+          "volumeAttributes": {
+            "server": "nfs.example.org",
+            "share": "/mnt/lab-data/lab-storage/public/models",
+            "mountPermissions": "0"
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "PersistentVolumeClaim",
+      "metadata": {
+        "namespace": "u-11111111111141118111111111111111",
+        "name": "models",
+        "labels": {
+          "app.kubernetes.io/managed-by": "lab-storage-v1",
+          "resources.lab.internal/user-id": "11111111111141118111111111111111"
+        }
+      },
+      "spec": {
+        "accessModes": [
+          "ReadOnlyMany"
+        ],
+        "volumeMode": "Filesystem",
+        "storageClassName": "",
+        "volumeName": "lab-models-11111111111141118111111111111111",
+        "resources": {
+          "requests": {
+            "storage": "204800Mi"
+          }
+        }
+      }
+    }
+  ]
+}

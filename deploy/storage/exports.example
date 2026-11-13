@@ -1,0 +1,4 @@
+# Generated review material; no parent/users-root export.
+/mnt/lab-data/lab-storage/users/11111111111141118111111111111111/home 192.0.2.20/32(rw,sync,root_squash,subtree_check,sec=sys)
+/mnt/lab-data/lab-storage/public/datasets 192.0.2.20/32(ro,sync,root_squash,subtree_check,sec=sys,all_squash,anonuid=65534,anongid=65534)
+/mnt/lab-data/lab-storage/public/models 192.0.2.20/32(ro,sync,root_squash,subtree_check,sec=sys,all_squash,anonuid=65534,anongid=65534)

@@ -1,0 +1,584 @@
+terraform {
+  required_providers {
+    coder = {
+      source  = "coder/coder"
+      version = "2.20.0"
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "2.38.0"
+    }
+  }
+}
+
+provider "kubernetes" {}
+
+variable "compute_node" {
+  description = "Compute node checked for the workspace image and NFS CSI."
+  type        = string
+}
+
+variable "alternate_compute_nodes" {
+  description = "Additional nodes verified for this image and the same GPU model and count."
+  type        = set(string)
+  default     = []
+  validation {
+    condition = alltrue([
+      for node in var.alternate_compute_nodes : node != "auto" && can(regex("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", node))
+    ])
+    error_message = "Use valid Kubernetes hostnames for additional compute nodes."
+  }
+}
+
+variable "workspace_image" {
+  description = "Approved Linux amd64 workspace image, pinned by digest."
+  type        = string
+  validation {
+    condition     = can(regex("@sha256:[a-f0-9]{64}$", var.workspace_image))
+    error_message = "Specify a workspace image by digest."
+  }
+}
+
+variable "personal_homes" {
+  description = "Prebound personal home claims and POSIX IDs, keyed by immutable Coder user ID."
+  type        = map(object({ claim = string, uid = number }))
+  default     = {}
+  validation {
+    condition = alltrue([
+      for user_id, home in var.personal_homes : can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", user_id)) &&
+      can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", home.claim)) && home.claim != "coder-template-preview-only" &&
+      home.uid >= 10000 && home.uid < 2147483647 && floor(home.uid) == home.uid
+    ]) && length(distinct([for home in var.personal_homes : home.claim])) == length(var.personal_homes) && length(distinct([for home in var.personal_homes : home.uid])) == length(var.personal_homes)
+    error_message = "Use unique PVCs and non-root POSIX IDs, keyed by Coder user UUID."
+  }
+}
+
+variable "gpu_model" {
+  description = "Checked lab.example/gpu-model label for the default GPU selection. None defaults to CPU."
+  type        = string
+  default     = "none"
+  validation {
+    condition     = var.gpu_model == "none" || var.gpu_model == var.available_gpu_model
+    error_message = "The default GPU model must be available on the selected compute node."
+  }
+}
+
+variable "available_gpu_model" {
+  description = "Verified GPU model label on the compute node. Use none on CPU-only nodes."
+  type        = string
+  default     = "none"
+}
+
+variable "available_gpu_count" {
+  description = "Verified number of whole GPUs registered on the compute node."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.available_gpu_count >= 0 && var.available_gpu_count <= 64 && floor(var.available_gpu_count) == var.available_gpu_count && (var.available_gpu_count == 0) == (var.available_gpu_model == "none")
+    error_message = "Set a whole GPU count and its verified model together."
+  }
+}
+
+variable "enable_vscode_web" {
+  description = "Enable the owner-only browser editor on workspace images that ship code-server."
+  type        = bool
+  default     = false
+}
+
+variable "enable_jupyterlab" {
+  description = "Enable the owner-only browser notebook on workspace images that ship JupyterLab."
+  type        = bool
+  default     = false
+}
+
+data "coder_workspace" "current" {}
+data "coder_workspace_owner" "current" {}
+
+data "coder_parameter" "cpu" {
+  name         = "cpu"
+  display_name = "CPU (vCPU)"
+  description  = "Enter the CPU you need, for example 0.75, 6, or 500m."
+  default      = "0.5"
+  mutable      = false
+  validation {
+    regex = "^([1-9][0-9]*m|${local.positive_decimal})$"
+    error = "Enter a positive CPU quantity with up to three decimal places, or use millicores such as 500m."
+  }
+}
+
+data "coder_parameter" "memory" {
+  name         = "memory"
+  display_name = "Memory (GiB)"
+  description  = "Enter the memory you need in GiB, for example 2.5 or 16."
+  default      = "1"
+  mutable      = false
+  validation {
+    regex = "^(${local.positive_decimal})(Gi)?$"
+    error = "Enter a positive GiB quantity with up to three decimal places."
+  }
+}
+
+data "coder_parameter" "scratch_gib" {
+  name         = "scratch_gib"
+  display_name = "Local scratch (GiB)"
+  description  = "Temporary disk at /scratch. Enter 0 to skip it. Files are removed when the Pod stops."
+  default      = "0"
+  mutable      = false
+  validation {
+    regex = "^(0|[1-9][0-9]*)$"
+    error = "Enter a whole number of GiB, or 0 to skip scratch storage."
+  }
+}
+
+data "coder_parameter" "host" {
+  name         = "host"
+  display_name = "Host"
+  description  = "Choose a compute node or let Kubernetes find one with enough resources. Check Cluster for current allocations."
+  default      = "auto"
+  mutable      = false
+  order        = 4
+
+  option {
+    name        = "Automatic"
+    description = "Use any eligible node."
+    value       = "auto"
+  }
+
+  dynamic "option" {
+    for_each = local.compute_nodes
+    content {
+      name        = option.value
+      description = var.available_gpu_count == 0 ? "CPU workspace" : "${var.available_gpu_count} × ${var.available_gpu_model}"
+      value       = option.value
+    }
+  }
+}
+
+data "coder_parameter" "gpu_count" {
+  name         = "gpu_count"
+  display_name = "GPU"
+  description  = "Select whole GPUs by model and count. Kubernetes assigns the physical cards on the compute node."
+  default      = var.gpu_model == "none" ? "0" : "1"
+  mutable      = false
+  order        = 5
+
+  option {
+    name  = "No GPU"
+    value = "0"
+  }
+
+  dynamic "option" {
+    for_each = range(1, var.available_gpu_count + 1)
+    content {
+      name  = "${option.value} × ${var.available_gpu_model}"
+      value = tostring(option.value)
+    }
+  }
+}
+
+resource "coder_agent" "workspace" {
+  arch = "amd64"
+  os   = "linux"
+  dir  = local.home_path
+
+  metadata {
+    display_name = "CPU Usage"
+    key          = "0_cpu_usage"
+    script       = "coder stat cpu"
+    interval     = 10
+    timeout      = 5
+  }
+  metadata {
+    display_name = "Memory Usage"
+    key          = "1_memory_usage"
+    script       = "coder stat mem"
+    interval     = 10
+    timeout      = 5
+  }
+  metadata {
+    display_name = "Compute Node"
+    key          = "2_compute_node"
+    script       = "printf '%s\\n' \"$WORKSPACE_NODE_NAME\""
+    interval     = 60
+    timeout      = 3
+  }
+  metadata {
+    display_name = "Workspace Network Address"
+    key          = "4_workspace_address"
+    script       = "printf '%s\\n' \"$WORKSPACE_DNS_NAME\""
+    interval     = 60
+    timeout      = 3
+  }
+  dynamic "metadata" {
+    for_each = local.gpu_count == "0" ? [] : [1]
+    content {
+      display_name = "Allocated GPU Usage"
+      key          = "3_gpu_usage"
+      script       = <<-SCRIPT
+        #!/bin/sh
+        set -eu
+        nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits |
+          awk -F ', *' -v expected=${local.gpu_count} 'NF == 4 {
+            rows[NR] = sprintf("%s: %s%% GPU, %s / %s MiB VRAM", $1, $2, $3, $4)
+          } END {
+            if (NR != expected || length(rows) != expected) { print "GPU metrics unavailable"; exit }
+            for (i = 1; i <= NR; i++) printf "%s%s", i == 1 ? "" : " | ", rows[i]
+            printf "\n"
+          }'
+      SCRIPT
+      interval     = 10
+      timeout      = 5
+    }
+  }
+}
+
+resource "coder_script" "workspace_startup" {
+  agent_id     = coder_agent.workspace.id
+  display_name = "Workspace startup"
+  run_on_start = true
+  script       = <<-SCRIPT
+    #!/bin/sh
+    printf 'Workspace started. Home directory: %s\n' "$HOME"
+  SCRIPT
+}
+
+resource "coder_script" "vscode_web" {
+  count        = var.enable_vscode_web ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  display_name = "VS Code Web"
+  run_on_start = true
+  script       = <<-SCRIPT
+    #!/bin/sh
+    set -eu
+    editor=/opt/code-server/bin/code-server
+    test -x "$editor"
+    umask 077
+    mkdir -p /tmp/coder-code-server/data /tmp/coder-code-server/extensions
+    printf 'auth: none\n' > /tmp/coder-code-server/config.yaml
+    "$editor" --config /tmp/coder-code-server/config.yaml --bind-addr 127.0.0.1:13337 --auth none \
+      --disable-telemetry --disable-update-check --disable-file-cache \
+      --user-data-dir /tmp/coder-code-server/data \
+      --extensions-dir /tmp/coder-code-server/extensions "$HOME" \
+      >/tmp/coder-code-server.log 2>&1 &
+    printf 'VS Code Web started. Runtime log: /tmp/coder-code-server.log\n'
+  SCRIPT
+}
+
+resource "coder_script" "jupyterlab" {
+  count        = var.enable_jupyterlab ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  display_name = "JupyterLab"
+  run_on_start = true
+  script       = <<-SCRIPT
+    #!/bin/sh
+    set -eu
+    umask 077
+    export JUPYTER_RUNTIME_DIR=/tmp/jupyter-runtime
+    export JUPYTER_CONFIG_DIR=/tmp/jupyter-config
+    export IPYTHONDIR=/tmp/ipython
+    mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_CONFIG_DIR" "$IPYTHONDIR"
+    /opt/jupyterlab/bin/python -m jupyterlab --no-browser --ServerApp.ip=127.0.0.1 \
+      --ServerApp.port=18888 --ServerApp.port_retries=0 --ServerApp.root_dir="$HOME" \
+      --ServerApp.allow_remote_access=True --IdentityProvider.token= \
+      --LabApp.extension_manager=readonly >/tmp/jupyterlab.log 2>&1 &
+    printf 'JupyterLab runtime log is at /tmp/jupyterlab.log\n'
+  SCRIPT
+}
+
+resource "coder_app" "jupyterlab" {
+  count        = var.enable_jupyterlab ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  slug         = "jupyterlab"
+  display_name = "JupyterLab"
+  url          = "http://127.0.0.1:18888"
+  icon         = "/icon/jupyter.svg"
+  subdomain    = true
+  share        = "owner"
+
+  healthcheck {
+    url       = "http://127.0.0.1:18888/api/status"
+    interval  = 5
+    threshold = 12
+  }
+}
+
+resource "coder_app" "vscode_web" {
+  count        = var.enable_vscode_web ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  slug         = "code-server"
+  display_name = "VS Code Web"
+  url          = "http://127.0.0.1:13337/?folder=${local.home_path}"
+  icon         = "/icon/code.svg"
+  subdomain    = false
+  share        = "owner"
+
+  healthcheck {
+    url       = "http://127.0.0.1:13337/healthz"
+    interval  = 3
+    threshold = 10
+  }
+}
+
+locals {
+  positive_decimal = "[1-9][0-9]*([.][0-9]{1,3})?|0[.]([1-9][0-9]{0,2}|0[1-9][0-9]?|00[1-9])"
+  username         = data.coder_workspace_owner.current.name
+  home_path        = "/home/${local.username}"
+  personal_home    = lookup(var.personal_homes, data.coder_workspace_owner.current.id, null)
+  # Coder omits the owner login type during the synthetic template import plan.
+  template_preview = data.coder_workspace_owner.current.login_type == null || data.coder_workspace_owner.current.login_type == ""
+  home_claim       = local.template_preview ? "coder-template-preview-only" : try(local.personal_home.claim, null)
+  posix_id         = local.template_preview ? 10000 : try(local.personal_home.uid, null)
+  scratch_mib      = tonumber(data.coder_parameter.scratch_gib.value) * 1024
+  gpu_count        = data.coder_parameter.gpu_count.value
+  compute_nodes    = setunion([var.compute_node], var.alternate_compute_nodes)
+  workspace_name   = "coder-${data.coder_workspace.current.id}"
+  namespace        = "lab-coder-pilot-ws"
+  owner_label      = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.id
+  labels = {
+    app       = "coder-workspace"
+    workspace = data.coder_workspace.current.id
+  }
+  compute = merge({
+    cpu    = data.coder_parameter.cpu.value
+    memory = "${trimsuffix(data.coder_parameter.memory.value, "Gi")}Gi"
+  }, local.gpu_count == "0" ? {} : { "nvidia.com/gpu" = local.gpu_count })
+}
+
+resource "kubernetes_service_v1" "workspace" {
+  count = data.coder_workspace.current.start_count
+
+  metadata {
+    name      = local.workspace_name
+    namespace = local.namespace
+    labels    = local.labels
+  }
+  spec {
+    cluster_ip = "None"
+    selector   = local.labels
+    port {
+      name        = "rendezvous"
+      port        = 29500
+      target_port = "29500"
+    }
+  }
+}
+
+resource "kubernetes_deployment_v1" "workspace" {
+  count = data.coder_workspace.current.start_count
+
+  lifecycle {
+    precondition {
+      condition     = local.template_preview || local.personal_home != null
+      error_message = "Your account needs a persistent home volume. Ask a lab administrator to provision it before starting a workspace."
+    }
+    precondition {
+      condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9-]*$", local.username))
+      error_message = "The Coder username cannot be used as a home directory."
+    }
+  }
+
+  metadata {
+    name      = local.workspace_name
+    namespace = local.namespace
+    labels    = local.labels
+  }
+  spec {
+    replicas = 1
+    selector {
+      match_labels = local.labels
+    }
+    strategy {
+      type = "Recreate"
+    }
+    template {
+      metadata {
+        labels = merge(local.labels, { "lab.example/coder-owner" = local.owner_label })
+      }
+      spec {
+        automount_service_account_token = false
+        runtime_class_name              = local.gpu_count == "0" ? null : "nvidia"
+        node_selector = merge({
+          "kubernetes.io/arch" = "amd64"
+          "lab.example/role"   = "compute"
+        }, local.gpu_count == "0" ? {} : { "lab.example/gpu-model" = var.available_gpu_model })
+        affinity {
+          node_affinity {
+            required_during_scheduling_ignored_during_execution {
+              node_selector_term {
+                match_expressions {
+                  key      = "kubernetes.io/hostname"
+                  operator = "In"
+                  values   = data.coder_parameter.host.value == "auto" ? sort(tolist(local.compute_nodes)) : [data.coder_parameter.host.value]
+                }
+                match_expressions {
+                  key      = "node-role.kubernetes.io/control-plane"
+                  operator = "DoesNotExist"
+                }
+                match_expressions {
+                  key      = "node-role.kubernetes.io/master"
+                  operator = "DoesNotExist"
+                }
+              }
+            }
+          }
+        }
+        security_context {
+          run_as_non_root = true
+          run_as_user     = local.posix_id
+          run_as_group    = local.posix_id
+          fs_group        = local.posix_id
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+        container {
+          name              = "dev"
+          image             = var.workspace_image
+          image_pull_policy = "IfNotPresent"
+          working_dir       = local.home_path
+          command = ["/usr/bin/tini", "-g", "--", "/bin/sh", "-ec", <<-SCRIPT
+            cat /etc/ssl/certs/ca-certificates.crt /etc/coder-ca/ca.pem > /tmp/coder-ca-bundle.pem
+            uid="$(id -u)"
+            gid="$(id -g)"
+            awk -F: -v name="$USER" -v id="$uid" '$1 != name && $3 != id' /etc/passwd > /tmp/coder-passwd
+            awk -F: -v name="$USER" -v id="$gid" '$1 != name && $3 != id' /etc/group > /tmp/coder-group
+            printf '%s:x:%s:%s:Coder workspace:%s:/bin/bash\n' "$USER" "$uid" "$gid" "$HOME" >> /tmp/coder-passwd
+            printf '%s:x:%s:\n' "$USER" "$gid" >> /tmp/coder-group
+            export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
+            export NSS_WRAPPER_PASSWD=/tmp/coder-passwd NSS_WRAPPER_GROUP=/tmp/coder-group
+            ${coder_agent.workspace.init_script}
+          SCRIPT
+          ]
+          security_context {
+            run_as_non_root            = true
+            read_only_root_filesystem  = true
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
+            }
+          }
+          env {
+            name  = "CODER_AGENT_TOKEN"
+            value = coder_agent.workspace.token
+          }
+          env {
+            name  = "HOME"
+            value = local.home_path
+          }
+          env {
+            name  = "USER"
+            value = local.username
+          }
+          env {
+            name  = "LOGNAME"
+            value = local.username
+          }
+          env {
+            name = "WORKSPACE_NODE_NAME"
+            value_from {
+              field_ref {
+                field_path = "spec.nodeName"
+              }
+            }
+          }
+          env {
+            name  = "WORKSPACE_DNS_NAME"
+            value = "${local.workspace_name}.${local.namespace}.svc.cluster.local"
+          }
+          env {
+            name  = "SSL_CERT_FILE"
+            value = "/tmp/coder-ca-bundle.pem"
+          }
+          env {
+            name  = "CURL_CA_BUNDLE"
+            value = "/tmp/coder-ca-bundle.pem"
+          }
+          env {
+            name  = "SHELL"
+            value = "/bin/bash"
+          }
+          env {
+            name  = "NVIDIA_DRIVER_CAPABILITIES"
+            value = "compute,utility"
+          }
+          resources {
+            requests = merge(local.compute, { "ephemeral-storage" = format("%.0fMi", local.scratch_mib + 128) })
+            limits   = merge(local.compute, { "ephemeral-storage" = format("%.0fMi", local.scratch_mib + 2048) })
+          }
+          volume_mount {
+            name       = "home"
+            mount_path = local.home_path
+          }
+          dynamic "volume_mount" {
+            for_each = local.home_path == "/home/dev" ? [] : [1]
+            content {
+              name       = "home"
+              mount_path = "/home/dev"
+            }
+          }
+          dynamic "volume_mount" {
+            for_each = local.scratch_mib > 0 ? [1] : []
+            content {
+              name       = "scratch"
+              mount_path = "/scratch"
+            }
+          }
+          volume_mount {
+            name       = "tmp"
+            mount_path = "/tmp"
+          }
+          volume_mount {
+            name       = "coder-ca"
+            mount_path = "/etc/coder-ca"
+            read_only  = true
+          }
+          dynamic "volume_mount" {
+            for_each = toset(["datasets", "models"])
+            content {
+              name       = volume_mount.value
+              mount_path = "/${volume_mount.value}"
+              read_only  = true
+            }
+          }
+        }
+        volume {
+          name = "home"
+          persistent_volume_claim {
+            claim_name = local.home_claim
+          }
+        }
+        volume {
+          name = "tmp"
+          empty_dir {
+            size_limit = "512Mi"
+          }
+        }
+        dynamic "volume" {
+          for_each = local.scratch_mib > 0 ? [1] : []
+          content {
+            name = "scratch"
+            empty_dir {
+              size_limit = format("%.0fMi", local.scratch_mib)
+            }
+          }
+        }
+        volume {
+          name = "coder-ca"
+          config_map {
+            name = "coder-ca"
+          }
+        }
+        dynamic "volume" {
+          for_each = toset(["datasets", "models"])
+          content {
+            name = volume.value
+            persistent_volume_claim {
+              claim_name = volume.value
+              read_only  = true
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,758 @@
+% !TeX program = xelatex
+% !TeX encoding = UTF-8
+\documentclass[UTF8,a4paper,11pt,openany,fontset=fandol]{ctexrep}
+\usepackage[margin=23mm,headheight=14pt,footskip=14mm]{geometry}
+\usepackage{fontspec}
+\usepackage{xcolor,booktabs,longtable,tabularx,array,multirow}
+\usepackage{enumitem,hyperref,fancyhdr,lastpage,graphicx,float}
+\usepackage{listings,tcolorbox,tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage{titlesec}
+\definecolor{navy}{HTML}{162C46}
+\definecolor{blue}{HTML}{2267AA}
+\definecolor{cyanlight}{HTML}{EAF3FA}
+\definecolor{green}{HTML}{24755A}
+\definecolor{warn}{HTML}{A46B18}
+\definecolor{orangebg}{HTML}{FCF5E8}
+\definecolor{rulegray}{HTML}{DDE5ED}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,pdftitle={Lab AI Infra Access Control and Approval v1.3},pdfauthor={Architecture Working Draft}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{navy}Lab AI Infra / Access Control}
+\fancyhead[R]{\footnotesize\color{navy}English UI Edition v1.3}
+\fancyfoot[C]{\footnotesize 第\thepage 页 / 共\pageref{LastPage}页}
+\renewcommand{\headrulewidth}{0.35pt}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{3.5pt}
+\emergencystretch=2em
+\setlist[itemize]{leftmargin=2em,itemsep=2pt,topsep=4pt}
+\setlist[enumerate]{leftmargin=2.2em,itemsep=2pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.24}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\titleformat{\chapter}[display]{\sffamily\bfseries\color{navy}}{\small\color{blue}第\thechapter 章}{0.4em}{\Huge}
+\titleformat{\section}{\Large\sffamily\bfseries\color{navy}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\sffamily\bfseries\color{blue}}{\thesubsection}{0.7em}{}
+\lstdefinestyle{snippet}{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue}\bfseries,
+  commentstyle=\color{green},
+  stringstyle=\color{warn},
+  showstringspaces=false,
+  breaklines=true,breakatwhitespace=false,
+  frame=single,rulecolor=\color{rulegray},
+  backgroundcolor=\color{cyanlight!28},
+  columns=fullflexible,keepspaces=true,
+  xleftmargin=2pt,xrightmargin=2pt,
+  aboveskip=7pt,belowskip=7pt,
+  tabsize=2
+}
+\lstset{style=snippet}
+\newtcolorbox{keybox}[1][]{colback=cyanlight,colframe=blue!55!white,boxrule=0.7pt,arc=1mm,left=2.5mm,right=2.5mm,top=1.5mm,bottom=1.5mm,#1}
+\newtcolorbox{riskbox}[1][]{colback=orangebg,colframe=warn!65!white,boxrule=0.7pt,arc=1mm,left=2.5mm,right=2.5mm,top=1.5mm,bottom=1.5mm,#1}
+\newcommand{\code}[1]{\begingroup\urlstyle{tt}\nolinkurl{#1}\endgroup}
+\newcommand{\api}[1]{\begingroup\urlstyle{tt}\nolinkurl{#1}\endgroup}
+\newcommand{\src}[2]{\href{#2}{#1}}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{22mm}
+{\color{blue}\rule{23mm}{2pt}}\\[8mm]
+{\sffamily\fontsize{31}{39}\selectfont\bfseries\color{navy}实验室算力平台\\[2mm]Access Control \& Approval\\[2mm]开发手册}\\[13mm]
+{\Large\sffamily Coder Community + Kubernetes + 自研策略与审批服务}\\[16mm]
+\begin{tcolorbox}[colback=cyanlight,colframe=rulegray,boxrule=0.5pt,arc=2mm]
+\noindent\textbf{文档目标}\quad 给实验室内部多用户 CPU/GPU 资源池设计一套\textbf{能够真正阻止越权}的等级、配额、审批与限时授权体系。\par
+\noindent\textbf{部署前提}\quad 3 台 CPU 控制节点（高可用 K8s）+ 若干 CPU/GPU Worker + NAS；GPU 第一阶段\textbf{整卡独占}，不引入 HAMi/MIG/Time-Slicing。\par
+\noindent\textbf{产品边界}\quad 采用免费的 \textbf{Coder Community}；用户分组、审批、用户配额审计由自研系统与 Kubernetes 原生安全机制承担。
+\end{tcolorbox}
+\vfill
+{\sffamily\color{navy}\large English UI Edition v1.3 \quad | \quad 2026 年 11 月 13 日}\\[3mm]
+{\small\color{gray}适用范围：实验室小规模试点与后续多节点扩展；涉及安全控制的示例须在隔离测试集群验证后上线。}
+\end{titlepage}
+\pagenumbering{Roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+\chapter{目标、假设与设计结论}
+\section{问题与范围}
+用户希望拥有类似云平台的体验：同学使用 Coder Web 创建 Linux 工作空间，通过 SSH / VS Code 连接；资源由 Kubernetes 调度到实验室的 CPU 或 GPU Worker；代码和个人数据存于 NAS。重要设备需要被保护，权限较低的学生不能直接占用稀缺的 A100 等高性能卡。
+
+本手册聚焦于\textbf{资源授权}，而不是重造 Coder 的工作空间管理、SSH 或 IDE 连接功能。系统要回答四个独立问题：\emph{谁}能申请、\emph{哪一类}资源、\emph{最多多少}、\emph{可以占用多久}。
+
+\section{明确不做的事情}
+\begin{itemize}
+\item 不要求第一阶段实现 GPU 共享或显存按 GiB 切分；\code{nvidia.com/gpu: 1} 表示整卡资源请求。
+\item 不把申请权限与集群管理员权限绑定。获得 Premium GPU Pool 不意味着能修改 Node、RBAC、镜像仓库或其他用户 Pod。
+\item 不在三台 K8s Control Plane 上运行普通用户计算任务；控制节点属于 \code{system}，不是供学生申请的 CPU Pool。
+\item 不保证审批到期后训练程序自动无损迁移；自动终止属于单独的生命周期控制，并应支持提前通知和 Checkpoint。
+\item 不依赖 Coder Premium 的 Groups、Template RBAC、身份感知参数或原生工作空间预算功能。
+\end{itemize}
+
+\begin{keybox}
+\textbf{核心决策：}采用\textbf{成员身份（basic/gpu/advanced）+ 资源池（cpu/gpu-standard/gpu-premium）+ 配额（Quota）+ 临时授权（Grant）}四元策略。Coder 提供统一开发体验，资源授权由自研策略服务判定，并以 K8s 准入和 RBAC 作为最终防线。
+\end{keybox}
+
+\section{特别需要预先确认的条件}
+\begin{enumerate}
+\item \textbf{CPU Pool需要真实计算节点。}如果目前只有三台纯 CPU \emph{Master}、而没有 CPU Worker，那么不能把这些 Master 当成给学生随意使用的 CPU Pool。应增加 CPU Worker，或先留出明确的普通工作节点资源。
+\item K8s 的 \code{ResourceQuota} 以 Namespace 为范围，不能原生按 Coder 用户名进行全局限额。
+\item K8s 的标准 \code{nvidia.com/gpu} 计数不包含 GPU 型号；型号/池级别必须依赖节点标签与准入规则，不能只用 ResourceQuota。
+\item Coder Community 的用户通常能看到管理员发布的可用模板；\textbf{页面是否显示某项资源，不是权限的证明}。即使 CPU、标准 GPU、高性能 GPU 模板都可见，也必须由后端拒绝不符合条件的创建。
+\end{enumerate}
+
+\chapter{资源身份与计算池分类}
+\section{English UI Naming Contract（英文标签规范）}
+本手册保留中文技术说明，但\textbf{产品页面、操作按钮、角色名称、资源池名称、状态提示一律使用英文}。使用显示名称（Display Name）与机器标识（Stable ID）双字段设计；文档中过去的 A/B/C、X/Y/Z 不再作为产品名或授权值。
+
+\begin{longtable}{p{47mm}p{28mm}p{42mm}p{29mm}}
+\caption{角色与资源池的英文规范}\label{tab:rename}\\
+\toprule
+\textbf{Display Name} & \textbf{Type} & \textbf{Stable ID} & \textbf{Notes}\\\midrule
+Basic Member & User tier & \code{basic} & CPU access\\
+GPU Member & User tier & \code{gpu} & Standard GPU\\
+All-Pool Member & User tier & \code{advanced} & All compute pools\\
+Platform Admin & Admin role & \code{admin} & Separate role\\
+CPU Pool & Node pool & \code{cpu} & CPU Workers\\
+Standard GPU Pool & Node pool & \code{gpu-standard} & Regular GPU\\
+Premium GPU Pool & Node pool & \code{gpu-premium} & Scarce GPU\\
+System Pool & Node pool & \code{system} & Platform only\\\bottomrule
+\end{longtable}
+
+\begin{keybox}
+\textbf{Naming Rule:} \code{advanced} 是兼容早期数据库的内部标识，而页面显示为 \textbf{All-Pool Member}。它只表示可申请所有计算资源池，不代表超级用户权限、无限配额或审批权。不要把角色名作为用户可编辑 Pod Label 来授予权限。
+\end{keybox}
+
+\subsection{Portal UI Strings（前端文案契约）}
+下表字符串应在 Web Portal、Coder 模板显示参数与通知邮件中统一复用。不要直接把数据库状态码当作展示文案。
+\begin{longtable}{p{50mm}p{44mm}p{52mm}}
+\toprule
+\textbf{UI String} & \textbf{Internal Value} & \textbf{Meaning}\\\midrule
+\endhead
+Request Workspace & \code{create_workspace} & 创建普通工作空间\\
+Request Elevated Access & \code{request_grant} & 发起越级资源申请\\
+My Resource Requests & \code{my_requests} & 用户申请记录\\
+Direct Access & \code{DIRECT} & 可直接提交，仍检查额度\\
+Approval Required & \code{APPROVAL_REQUIRED} & 需授权后创建\\
+Pending Approval & \code{PENDING} & 等待管理员审批\\
+Approved & \code{APPROVED} & 申请获批\\
+Rejected & \code{REJECTED} & 申请被拒\\
+Expired & \code{EXPIRED} & 授权过期\\
+Revoked & \code{REVOKED} & 授权撤销\\
+Access Denied & \code{ACCESS_DENIED} & 权限不满足\\
+Quota Exceeded & \code{QUOTA_EXCEEDED} & 用户配额不足\\
+No Capacity Available & \code{NO_CAPACITY} & 物理资源暂不可用\\\bottomrule
+\end{longtable}
+
+\begin{keybox}
+\textbf{约束：}角色等级与管理员身份相互独立。\code{advanced} 表示拥有申请高性能计算池的默认资格，不等于 Kubernetes \code{cluster-admin}；\code{system} 池只承载控制平面和平台服务，不允许普通学生计算任务调度。
+\end{keybox}
+
+\section{User Tiers（用户等级）}
+\begin{longtable}{p{37mm}p{27mm}p{87mm}}
+\toprule
+\textbf{Display Name} & \textbf{Stable ID} & \textbf{Default Access}\\\midrule
+Basic Member & \code{basic} & 直接申请 CPU Pool；申请标准 GPU / Premium GPU Pool需要审批。\\
+GPU Member & \code{gpu} & 直接申请 CPU Pool和Standard GPU Pool；申请Premium GPU Pool需要审批。\\
+All-Pool Member & \code{advanced} & 可以直接申请全部三类计算池，仍受资源配额、使用时长及可用容量限制。\\
+Platform Admin & 独立授权 & 负责账户、节点、额度、审批和审计，不应默认拥有无限计算资源。\\\bottomrule
+\end{longtable}
+
+这里的等级是\textbf{资源使用资格}，不是用户的学术头衔、身份待遇或对其他用户的管理权。\textbf{“All-Pool Member”仅表示具备直接申请全部资源池的资格，不代表无限配额、免排队或 Kubernetes 管理权限。}管理员可根据实际需求升级、降级用户，也可不改变默认等级而签发临时资源授权。
+
+\section{Compute Pools（计算资源池）}
+\begin{longtable}{p{38mm}p{29mm}p{84mm}}
+\toprule
+\textbf{Display Name} & \textbf{Stable ID} & \textbf{Definition / Usage}\\\midrule
+CPU Pool & \code{cpu} & 专门供学生使用的普通 CPU Worker；代码编辑、数据预处理、轻量工具。\\
+Standard GPU Pool & \code{gpu-standard} & 常规深度学习节点，如 RTX 3090/4090（仅示例，实际按库存分类）。\\
+Premium GPU Pool & \code{gpu-premium} & 稀缺 GPU、大显存或特殊高速互联节点，如 A100；必须控制申请和占用时长。\\
+System Pool & \code{system} & 3 台 Control Plane 及被保留的平台服务节点；不纳入普通资源申请。\\\bottomrule
+\end{longtable}
+
+资源池是\textbf{运营与稀缺程度分类}，不是严格的 GPU 性能榜单。GPU 型号、显存和网络类型分别使用独立标签记录；节点未来可因资源调整而变更池归属，不改变用户的身份标识。
+
+\section{Access Matrix（默认权限矩阵）}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{p{35mm}YYY}
+\toprule
+\textbf{User Tier} & \textbf{CPU Pool} & \textbf{Standard GPU Pool} & \textbf{Premium GPU Pool}\\\midrule
+Basic Member & Direct & Approval Required & Approval Required\\
+GPU Member & Direct & Direct & Approval Required\\
+All-Pool Member & Direct & Direct & Direct (quota/lease)\\
+Platform Admin & \multicolumn{3}{c}{Administrative role, separate from compute tier}\\\bottomrule
+\end{tabularx}
+\end{center}
+\normalsize
+\noindent \textbf{Direct} = 不需要额外审批，但仍必须符合 ResourceQuota、租期与实际可用资源；\textbf{Approval Required} = 需要有效且范围匹配的 Grant。
+
+\section{示例默认配额（必须按真实资源总量调整）}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{p{27mm}rrccX}
+\toprule
+\textbf{User Tier} & \textbf{CPU Limit} & \textbf{RAM Limit} & \textbf{Standard GPU} & \textbf{Premium GPU} & \textbf{默认单次租期}\\\midrule
+Basic Member & 8 核 & 32 GiB & 0 & 0 & CPU 72 小时\\
+GPU Member & 24 核 & 96 GiB & 2 & 0 & 标准 GPU 24 小时\\
+All-Pool Member & 48 核 & 192 GiB & 4 & 1 & 高性能 GPU 12 小时\\\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent 数字仅为制度设计示例，非实际硬件建议。\textbf{配额限制同一用户所有正在运行工作负载的并发总量，而不是单个 Workspace 的数量。}例如 GPU Member同时持有两张标准 GPU 后，其默认并发额度已经用完。获得审批的临时额度应单独记录并在有效期结束后收回。
+
+\section{授权优先级与判定公式}
+每项资源申请（Request）至少包含：\code{subject_id, pool, gpu_count, cpu, ram, duration, workspace_id}。允许创建的必要条件是：
+\[
+\mathrm{Allow}(r)=\mathrm{Authenticated}(r)\land
+\mathrm{TierOrGrant}(r)\land\mathrm{QuotaOK}(r)
+\land\mathrm{PoolPolicyOK}(r)\land\mathrm{SecurityOK}(r).
+\]
+\textbf{授权规则：}先查询用户算力身份默认权限；若默认不允许则查找匹配的有效临时授权；然后检查单用户限额和资源池可用性。批准申请只代表\emph{获准尝试调度}；如果物理机没有空闲 GPU，Pod 仍可能进入 Pending。
+
+\chapter{系统架构与信任边界}
+\section{推荐的分层方案}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=7mm and 9mm, >=Latex,
+  bx/.style={draw=blue!60,rounded corners=2pt,fill=cyanlight,minimum height=9mm,text width=46mm,align=center,font=\small},
+  sx/.style={draw=rulegray,rounded corners=2pt,fill=white,minimum height=9mm,text width=46mm,align=center,font=\small},
+  arr/.style={->,line width=.65pt,color=navy}]
+\node[bx] (user) {实验室用户 / 管理员\\浏览器 / CLI / VS Code};
+\node[bx,below left=of user] (coder) {Coder Community\\登录、模板、Workspace、SSH};
+\node[bx,below right=of user] (portal) {自研权限/审批服务\\等级、授权、额度、审计};
+\node[sx,below=17mm of user] (k8s) {Kubernetes API\\RBAC + Admission + Quota};
+\node[sx,below left=of k8s] (workers) {CPU / 标准 GPU / 高性能 GPU Worker\\Pod、整卡 GPU、CPU/RAM};
+\node[sx,below right=of k8s] (state) {授权数据库与 NAS\\审计/Grant、用户数据};
+\draw[arr] (user) -- (coder);
+\draw[arr] (user) -- (portal);
+\draw[arr] (coder) -- node[left,font=\scriptsize,align=center]{Terraform\\Provisioner} (k8s);
+\draw[arr] (portal) -- node[right,font=\scriptsize,align=center]{准入策略\\读取授权} (k8s);
+\draw[arr] (k8s) -- (workers);
+\draw[arr] (portal) -- (state);
+\draw[arr,dashed] (workers) -- (state);
+\end{tikzpicture}
+\caption{逻辑架构：用户的开发体验由 Coder 提供，最终创建权限由 Kubernetes 强制约束。箭头表示控制/数据依赖，不代表所有训练流量经过控制节点。}
+\end{figure}
+
+\subsection{基础组件清单}
+\begin{itemize}
+\item \textbf{Coder Community}：Workspace 创建/停止、SSH、模板参数；只给管理员 Template Admin 权限。
+\item \textbf{Policy Service（自研）}：维护等级、审批和授权状态；提供策略查询及审批 API。
+\item \textbf{Quota/Grant Controller（自研）}：把政策落实为各用户 Namespace 配额，处理到期、取消、对账。
+\item \textbf{K8s Admission（自研/原生）}：验证资源池准入、Namespace 身份、容器安全基线、工作负载规格。严格资源池需\code{failurePolicy: Fail}。
+\item \textbf{K8s RBAC + Namespace + ResourceQuota + LimitRange}：实现最小权限与 CPU/RAM/GPU 数量强约束。
+\item \textbf{Node Labels/Taints + CNI + Device Plugin}：把工作负载放到正确节点，GPU 第一阶段采用整卡分配。
+\end{itemize}
+
+\section{最关键的信任边界}
+\begin{riskbox}
+\textbf{不能把「表单上的用户名 / Pod 上的 \code{approved=true} 标签」当作安全凭据。}Coder 的 Terraform Provisioner 在 Kubernetes API 面前往往只体现为一个 ServiceAccount；K8s 不会自动知道最终的 Coder 用户是谁。必须建立\textbf{Coder 身份 $\rightarrow$ 不可任意指定的用户 Namespace $\rightarrow$ 服务端 Grant}的映射，并严格限制模板编辑权限。
+\end{riskbox}
+
+建议以 \textbf{Coder 用户稳定 ID（UUID）}作为系统内部用户主键，用户名仅用于显示。Policy Service 使用只读权限查询 Coder 用户映射，维护自己的等级表；不信任用户自行提交的 \code{role} 或 \code{namespace} 参数。
+
+\section{强制准入的两种实施深度}
+\begin{description}[leftmargin=3.0cm,style=nextline]
+\item[小规模 MVP] Coder 固定管理员维护的模板、每人独立 Namespace、ResourceQuota、Pod 安全基线、针对资源池的准入规则；标准 GPU / Premium GPU Pool的临时准入由管理员先更新授权/配额，再创建 Workspace。满足试点，但不具备完整在线审批闭环。
+\item[正式版本] 加入独立审批门户、后端 Grant、Reservation、对账 Controller、针对 \code{Pod/Deployment/Job} 的准入策略、失败回滚与审计，管理员不再需要手改配额。
+\end{description}
+
+\chapter{资源与用户标签规范}
+\section{Node 标签：可读元数据与受保护的准入标签分开}
+角色在策略数据库中记录为 \code{basic|gpu|advanced}，不在普通用户可改的 Pod Label 中决定身份；节点池以 \code{cpu|gpu-standard|gpu-premium|system} 为取值。\par
+建议定义统一前缀：\code{lab.example.org}（部署时替换成实验室拥有的 DNS 域名）。普通的\code{lab.example.org/pool} 用于查询与展示；对于用于\textbf{安全隔离}的池标签，优先采用受 NodeRestriction 保护的命名空间并启用相应 Node authorizer / admission 配置。
+
+\begin{longtable}{p{53mm}p{28mm}p{63mm}}
+\toprule
+\textbf{标签} & \textbf{取值示例} & \textbf{用途}\\\midrule
+\code{lab.example.org/pool} & cpu / gpu-standard / gpu-premium / system & 方便人类与工具查看（非唯一安全凭据）\\
+\code{lab.example.org/gpu-model} & a100 / rtx4090 & 硬件型号事实信息\\
+\code{lab.example.org/site} & lab-a / lab-b & 实验室位置\\
+\code{lab.example.org/network} & 25gbe / 10gbe & 网络能力描述，须以实测为准\\
+\code{lab.example.org/lease-mode} & shared / reclaimable & 是否可临时回收整机用于系统实验\\\bottomrule
+\end{longtable}
+
+Kubernetes 的 NodeRestriction 保护标签形式示例：
+\begin{lstlisting}[language=bash]
+# Only cluster administrators set this label.
+kubectl label node gpu-a100 \
+  lab.example.org.node-restriction.kubernetes.io/pool=gpu-premium
+kubectl label node gpu-a100 lab.example.org/pool=gpu-premium
+kubectl label node gpu-a100 lab.example.org/gpu-model=a100
+\end{lstlisting}
+
+\noindent\textbf{注意：}需先确保集群启用了 Node authorizer 与 NodeRestriction。若环境未验证该保护机制，就应只允许受信控制器管理 Node 标签，并将安全准入设计依赖其他可信配置，不能假设标签天然防篡改。
+
+\section{标准 GPU / 高性能 GPU 节点 Taint 和 Pod 硬约束}
+\begin{lstlisting}[language=bash]
+kubectl taint nodes gpu-4090 lab.example.org/pool=gpu-standard:NoSchedule
+kubectl taint nodes gpu-a100 lab.example.org/pool=gpu-premium:NoSchedule
+\end{lstlisting}
+
+已授权的 Pod 必须同时携带 \code{nodeSelector} 或硬性 NodeAffinity，以及匹配的 \code{tolerations}。仅有 toleration 不能保证落到目标节点；\textbf{toleration 也不是授权凭据}，Pod 创建前仍需准入审核。
+
+\section{用户和工作空间元数据}
+成员资源身份存储在 Policy Service 数据库中，不推荐仅放在 Kubernetes Namespace label。示例：
+\begin{lstlisting}
+UserRecord {
+  coder_user_id: "uuid-1234",  // immutable identity
+  display_name: "student-01",
+  access_tier: "gpu",            // basic | gpu | advanced
+  namespace: "lab-u-uuid1234",
+  status: "active",
+  policy_version: 7
+}
+\end{lstlisting}
+
+用户 Namespace 可携带辅助标签，例如 \code{lab.example.org/owner-id} 与 \code{lab.example.org/managed-by=lab-policy}，但必须由管理员或受信 Controller 写入。禁止学生直接修改 Namespace 的 labels/annotations、Quota、RoleBinding 或准入规则。
+
+\chapter{Kubernetes 强制执行方案}
+\section{每用户 Namespace 与权限限制}
+示例每人一个 Namespace：\code{lab-u-<stable-id>}。同时将平台组件放在独立 Namespace，如 \code{coder-system}、\code{lab-policy-system}。不要将所有 GPU Member放入同一个 Namespace 后希望 ResourceQuota 自动区分每个人。
+
+\begin{lstlisting}[language=bash]
+# The namespace is created by the trusted controller.
+kubectl create namespace lab-u-demo01
+kubectl label namespace lab-u-demo01 \
+  lab.example.org/managed-by=lab-policy
+kubectl label namespace lab-u-demo01 \
+  pod-security.kubernetes.io/enforce=baseline
+\end{lstlisting}
+
+Workspace Pod 应关闭 Kubernetes API Token 自动挂载；禁止暴露宿主机 Docker Socket，且不得授予集群管理员权限。用户通过 Coder SSH 管理自己的开发环境，不需要持有 K8s 凭据。
+
+\section{CPU/GPU 总量配额：ResourceQuota}
+\begin{lstlisting}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: user-budget
+  namespace: lab-u-demo01
+spec:
+  hard:
+    requests.cpu: "24"
+    requests.memory: 96Gi
+    limits.cpu: "32"
+    limits.memory: 128Gi
+    requests.nvidia.com/gpu: "2"
+    pods: "8"
+\end{lstlisting}
+
+\noindent 该示例对应一位 GPU Member的\emph{总量上限}。GPU 限额应根据权限/活跃授权设置：Basic Member默认 GPU 配额为 \code{"0"}，获得标准 GPU 临时批准后由受信 Controller 调整；GPU Member默认 GPU 为 2；All-Pool Member另需独立判定标准 GPU / 高性能 GPU 上限。\textbf{这里的 GPU 数是所有型号的合计，不会自动区分Standard GPU Pool与Premium GPU Pool。}
+
+\section{单 Pod 默认值与边界：LimitRange}
+\begin{lstlisting}
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: workspace-limits
+  namespace: lab-u-demo01
+spec:
+  limits:
+  - type: Container
+    max:
+      cpu: "16"
+      memory: 64Gi
+    min:
+      cpu: "250m"
+      memory: 512Mi
+    defaultRequest:
+      cpu: "1"
+      memory: 2Gi
+    default:
+      cpu: "2"
+      memory: 4Gi
+\end{lstlisting}
+
+\noindent 这些值是初始示例。\code{LimitRange} 与 \code{ResourceQuota} 共同约束资源总量；临时批准标准 GPU / Premium GPU Pool时，通常\textbf{不应}无条件放大用户所有资源的默认额度。
+
+\section{工作空间 Pod 的调度片段}
+\begin{lstlisting}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: workspace-example
+  namespace: lab-u-demo01
+  labels:
+    app: coder-workspace
+spec:
+  automountServiceAccountToken: false
+  nodeSelector:
+    lab.example.org.node-restriction.kubernetes.io/pool: gpu-standard
+  tolerations:
+  - key: lab.example.org/pool
+    operator: Equal
+    value: gpu-standard
+    effect: NoSchedule
+  containers:
+  - name: dev
+    image: registry.lab.example/cuda-dev:stable
+    resources:
+      requests:
+        cpu: "4"
+        memory: 16Gi
+      limits:
+        cpu: "8"
+        memory: 32Gi
+        nvidia.com/gpu: 1
+\end{lstlisting}
+
+该片段仅演示调度与限额\textbf{字段}，不是可直接运行的完整 Coder 模板。正式模板还需要 Agent 初始化、NAS PVC、权限、环境变量与 Pod 生命周期设置。并且 GPU 资源限制在 Kubernetes 扩展资源语义下不可超卖。
+
+\section{为什么还要 Admission？}
+只有 Coder 表单 + NodeLabel + ResourceQuota 会留下漏洞：Basic Member若能尝试创建标准 GPU / 高性能 GPU 模板、或者模板允许自己选择任何目标池，\code{ResourceQuota} 只限制 GPU 总数，不能表达“此人禁止使用Premium GPU Pool”。因此需要最终检查 \textbf{用户 Namespace、池类别、有效授权、资源规格、Pod 安全配置}。
+
+\textbf{推荐划分：}
+\begin{enumerate}
+\item K8s 原生 \code{ValidatingAdmissionPolicy} 或 Pod Security Admission：保障固定规则（禁止 \code{nodeName} 绕过调度、禁止 privileged/hostPath 等）。
+\item 自研 \code{ValidatingAdmissionWebhook}：需要查外部 Grant/Policy 数据库的动态授权（例如Basic Member的标准 GPU 卡是否获得 24 小时批准）。
+\item 配额 Controller：将批准后的同时使用上限落实到 Kubernetes Namespace 并定期对账。
+\end{enumerate}
+
+\begin{riskbox}
+\textbf{安全底线：}Webhook 应对受管工作空间实行\code{failurePolicy: Fail}，但这也意味着 Webhook 宕机会阻断新的工作空间创建。必须在控制面设计高可用部署、超时、告警、紧急维修流程，并为系统 Namespace 排除不必要的匹配范围。
+\end{riskbox}
+
+\section{固定规则示例：禁止显式绑定 nodeName}
+以下是可用于试验的简单示意（只拦截带有 \code{managed-by} 标签的 Namespace；\emph{不是完整权限规则}）：
+\begin{lstlisting}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: lab-deny-nodename
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        lab.example.org/managed-by: lab-policy
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["pods"]
+  validations:
+  - expression: "!has(object.spec.nodeName)"
+    message: "Direct nodeName placement is forbidden"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: lab-deny-nodename-binding
+spec:
+  policyName: lab-deny-nodename
+  validationActions: [Deny]
+\end{lstlisting}
+
+还需要覆盖 Pod 模板创建路径以及\code{pods/binding} 等权限，特别是不能向普通用户授予绑定或修改节点调度约束的 K8s 权限。生产环境应审查工作负载类型：\code{Pod/Deployment/Job/StatefulSet}，并分别校验其 PodSpec 与模板字段。
+
+\section{临时授权的准入核验逻辑（伪代码）}
+\begin{lstlisting}
+def validate_pod(admission_request):
+    if not managed_namespace(admission_request.namespace):
+        return PASS_THROUGH
+    assert_trusted_api_caller(admission_request.userInfo)
+    pod = admission_request.object
+    namespace = get_namespace(pod.namespace)
+    subject = trusted_owner_binding(namespace)
+    assert_no_privileged_or_host_access(pod)
+    assert_no_node_name_bypass(pod)
+    pool = resolve_requested_pool(pod)
+    assert_strict_pool_selector(pod, pool)
+    assert_taint_toleration_matches(pod, pool)
+    req = extract_cpu_mem_gpu(pod)
+    assert_model_and_size_policy(pool, req)
+    policy = read_policy_snapshot(subject)
+    if not default_tier_allows(policy.tier, pool, req):
+        assert_active_grant(subject, pool, req,
+                            workspace_binding(pod))
+    return ALLOW  # quota and scheduling still apply
+\end{lstlisting}
+
+\noindent 注意两个工程细节：\textbf{(1)} 校验 \code{userInfo} 只确认 API 请求是来自哪个 Provisioner/Controller，不能直接映射到某个 Coder 学生；\textbf{(2)} 不能在 Validating Webhook 回调里直接“扣减一次授权”。准入可能重试、DryRun 或被其他控制器拒绝。额度预留必须在独立事务中处理，最终由资源控制器对账。
+
+\chapter{审批服务、数据库与接口}
+\section{自研服务模块}
+建议使用 Go 或其他熟悉的语言实现一个轻量服务，不需要重写 Coder 前端。最小模块如下：
+\begin{enumerate}
+\item \textbf{Identity Adapter}：连接用户身份认证，建立 Coder 稳定用户 ID 和实验室权限主体映射。
+\item \textbf{Policy Engine}：根据用户算力身份、资源类型、额度、临时授权判定请求。
+\item \textbf{Approval API}：申请、审批、拒绝、撤回、查询。
+\item \textbf{Grant Controller}：把批准记录转换成短期有效的、绑定特定资源的准入状态。
+\item \textbf{Quota Reconciler}：同步/校验 ResourceQuota，避免多个并发申请超额占用。
+\item \textbf{Audit Log}：保留操作人、原状态、修改后状态、审批依据和关联 Workspace/Pod。
+\end{enumerate}
+
+\section{数据库模式（建议）}
+\begin{longtable}{p{30mm}p{112mm}}
+\toprule
+\textbf{表名} & \textbf{关键字段及职责}\\\midrule
+\code{users} & \code{coder_user_id(PK), display_name, access_tier, status, created_at, updated_at}\\
+\code{resource_pools} & \code{pool_id, pool_tier, max_lease_hours, admission_policy, active}\\
+\code{user_budgets} & \code{coder_user_id, cpu_total, memory_total, gpu_standard, gpu_premium, max_workspaces}\\
+\code{requests} & \code{id, subject_id, pool, gpu_count, cpu, memory, duration, reason, status, idempotency_key}\\
+\code{grants} & \code{id, request_id, subject_id, pool, limit, valid_from, valid_until, workspace_id, status}\\
+\code{reservations} & \code{id, grant_id, workspace_id, requested_resources, state, expires_at}\\
+\code{audit_events} & \code{id, actor_id, action, target_id, old_state, new_state, ts, correlation_id}\\\bottomrule
+\end{longtable}
+
+\textbf{主键与并发：}在数据库中对请求和授权建立唯一约束，API 支持 \code{Idempotency-Key}。批准操作、资源预留和状态变更应有事务边界；创建 Pod 失败后必须释放预留。将\code{workspace_id} 与 Grant 绑定，以免一张批准单被重复用于多个工作空间。
+
+\section{最小 API 设计}
+\begin{longtable}{p{58mm}p{25mm}p{64mm}}
+\toprule
+\textbf{API} & \textbf{方法} & \textbf{说明}\\\midrule
+\api{/api/v1/me} & GET & 返回本人的等级、配额与活跃授权\\
+\api{/api/v1/pools} & GET & 返回资源池类别与可申请能力\\
+\api{/api/v1/requests} & POST & 提交越级申请；生成待审批记录\\
+\api{/api/v1/requests/{id}} & GET & 查询自己的申请状态\\
+\api{/api/v1/approvals/{id}/approve} & POST & 仅审批人可调用；生成限时授权\\
+\api{/api/v1/approvals/{id}/reject} & POST & 仅审批人可调用；记录拒绝理由\\
+\api{/api/v1/grants/{id}/revoke} & POST & 受权人员撤销授权\\
+\api{/api/v1/admin/audit} & GET & 管理员按用户、时间、节点审计\\\bottomrule
+\end{longtable}
+
+所有 API 服务端都要进行\textbf{身份验证与对象级授权}：Basic Member不能通过修改 URL 查询或批准别人的请求。审批操作应有审计记录，管理员不应能审批自己的高价值申请而不留痕；可根据团队规模配置第二审批人。
+
+\section{请求与授权状态机}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Latex,node distance=16mm and 12mm,
+  st/.style={draw=blue!65,rounded corners=2pt,fill=cyanlight,minimum width=23mm,minimum height=9mm,font=\small,align=center},
+  ar/.style={->,color=navy,thick}]
+\node[st] (pending) {PENDING\\待审批};
+\node[st,right=of pending] (approved) {APPROVED\\已批准};
+\node[st,right=of approved] (active) {ACTIVE\\已使用};
+\node[st,below=of pending] (rejected) {REJECTED\\拒绝};
+\node[st,below=of approved] (expired) {EXPIRED\\到期};
+\node[st,below=of active] (revoked) {REVOKED\\撤销};
+\draw[ar] (pending) -- (approved);
+\draw[ar] (pending) -- (rejected);
+\draw[ar] (approved) -- (active);
+\draw[ar] (approved) -- (expired);
+\draw[ar] (active) -- (expired);
+\draw[ar] (active) -- (revoked);
+\end{tikzpicture}
+\caption{审批/授权生命周期：有效期控制的是可创建和可继续占用资源的许可，是否强制终止运行任务由独立的回收策略负责。}
+\end{figure}
+
+\section{关键流程：Basic Member申请标准 GPU}
+\begin{enumerate}
+\item 学生在审批门户提交：\code{pool=gpu-standard, gpu=1, cpu=8, ram=32Gi, duration=12h}，填写用途。
+\item Policy Service 从已验证身份获取 \code{subject_id}，发现该Basic Member无默认Standard GPU Pool权限，记录 \code{PENDING}。
+\item 审批人批准后，后台生成与该用户、Standard GPU Pool、数量和期限绑定的 Grant；Grant 存于可信数据库。
+\item 用户通过受控的创建流程启动 Workspace；在创建资源前完成预留，并附加由受信 Provisioner/Controller 产生的 Workspace 关联信息。
+\item Admission 将 Namespace 对应的可信用户主体、\code{workspace_id}、池类别和 Grant 数据校验一致；ResourceQuota 核查总额；K8s 调度器选择标准 GPU 节点。
+\item 运行期间 Controller 定期对账；到期后不再允许新建/重建，是否终止当前 Workspace 按实验室制度执行。
+\end{enumerate}
+
+\begin{riskbox}
+\textbf{防重放建议：}一个 Grant 必须限定\emph{人、资源池、最大数量、期限、关联 Workspace/请求、可使用次数或并发数}。不能只在 Pod 中放一个可由用户复制的\code{grant-id}，就认为授权已经安全；必须查服务端记录并核实其绑定关系。
+\end{riskbox}
+
+\chapter{与 Coder Community 的集成}
+\section{免费版可以直接使用的能力}
+Coder Community 可以提供：用户账户、开发环境模板、动态参数表单、Workspace 生命周期、SSH/IDE、CLI/REST API 等。可用 Terraform Kubernetes Provider 创建 Pod 与 PVC。
+
+但截至本手册编写时，Coder 官方将\textbf{用户组与模板权限、Identity-aware Parameters、原生预算/配额、多实例高可用、外部 Provisioner}列为商业能力。因此本项目不要将自研核心策略建立在这些付费功能上。
+
+\section{模板策略：先让所有 Workspace 走受控模板}
+建议初期只维护\textbf{三套可审计的管理员模板}：\code{lab-cpu}、\code{lab-gpu-standard}、\code{lab-gpu-premium}。可以继续合并成单一模板，但在 Community 模式下不能指望按用户隐藏选项来执行权限。
+
+模板有如下约束：
+\begin{itemize}
+\item 不允许学生取得 Template Admin 权限；模板源码由管理员通过 Git 审查后发布。
+\item 不能把 Namespace、批准人、用户算力身份当成可编辑的 \code{coder_parameter}。
+\item 模板只允许选择有限的 CPU/RAM/GPU 档位；后端始终再次检查。
+\item 目标 Namespace 由可信的用户映射决定；不要让学生提交一个字符串来指定别人的 Namespace。
+\item Coder Provisioner 的 K8s 凭证必须最小化；不能直接授予 \code{cluster-admin}。
+\end{itemize}
+
+\section{Terraform 参数片段（可作为正式模板的起点）}
+\begin{lstlisting}
+data "coder_parameter" "cpu" {
+  name         = "cpu"
+  display_name = "CPU cores"
+  type         = "number"
+  default      = "4"
+  mutable      = true
+  validation {
+    min = 1
+    max = 16
+  }
+}
+
+data "coder_parameter" "gpu_count" {
+  name         = "gpu_count"
+  display_name = "Whole GPUs"
+  type         = "number"
+  default      = "1"
+  mutable      = false
+  validation {
+    min = 1
+    max = 2
+  }
+}
+\end{lstlisting}
+
+\noindent 这是\textbf{示意性片段}，需要与当前 Coder 版本的模板参数语法校验。\code{validation} 的数字上限仅限制输入表单，\textbf{并不实施用户算力身份权限}；具体用户最大允许数量仍由 Policy Service / Admission 决定。
+
+\section{两种集成路线的取舍}
+\begin{longtable}{p{24mm}p{60mm}p{61mm}}
+\toprule
+\textbf{路线} & \textbf{实现方式} & \textbf{适用阶段 / 风险}\\\midrule
+MVP：人工授权 & 固定模板 + Admission/Quota + 管理员对标准 GPU / 高性能 GPU 手工批准并更新 Grant 与额度 & 最少开发；必须保证被拒绝时不能绕过模板或直接提交 Pod。\\
+正式：审批门户 & 用户先到自研门户申请，后端审批、预留、调用受控 Coder API 创建或授权 Workspace，Admission 再二次校验 & 体验最好；需实现稳定身份映射、幂等、并发限制及失败回滚。\\\bottomrule
+\end{longtable}
+
+\begin{keybox}
+\textbf{建议：}保留 Coder 自身作为工作空间和 SSH 的前台，不重写它。将「高级资源的申请与审批」放在自研门户。若用户绕过门户直接在 Coder 选择标准 GPU / 高性能 GPU 模板，K8s 准入应拒绝，而不是静默接受。
+\end{keybox}
+
+\section{可信身份传递的实现要求}
+正式版本推荐建立一个\textbf{Provisioning Broker}（受信创建代理）和统一权限数据库：
+\begin{enumerate}
+\item Broker 以最小权限的服务凭据调用 Coder API 创建/管理 Workspace；用户不能读取 Broker 密钥。
+\item Broker 记录 Coder 用户稳定 ID、Workspace ID、Namespace 和批准单之间的不可变关联。
+\item Provisioner 创建资源所需的受信关联信息由服务器端生成，不能信任普通用户可修改的表单值。
+\item Admission 根据 Namespace 绑定关系及后台授权记录检查最终的 Pod/Job；不存在关联或身份不一致时拒绝。
+\item 如果对现有 Coder 版本无法可靠注入此关联，不要硬写一个可伪造的 Label；应先实现管理员人工审批和 Namespace / Quota 层限制，再调研具体 API/模板集成点。
+\end{enumerate}
+
+\section{Coder ServiceAccount 授权边界}
+默认尽量仅授予受管 Workspace Namespace 中创建/读取/更新/删除必要资源的权限。Provisioner 不应拥有创建 Namespace、修改 Node、修改 ResourceQuota/RoleBinding/Admission 的能力。
+
+为了让一个 Provisioner 能向多个用户 Namespace 创建资源，可由受信 Controller 在新建用户 Namespace 时创建有限的 RoleBinding，绑定 Coder Provisioner ServiceAccount。该 ServiceAccount 对\emph{所有学生 Namespace}仍具有一定写权限，因此必须通过服务端身份绑定和 Admission 防止跨用户越权。
+
+\chapter{权限安全、故障与审计}
+\section{威胁模型：必须阻断的绕过路径}
+\begin{longtable}{p{50mm}p{95mm}}
+\toprule
+\textbf{攻击/误操作} & \textbf{强制措施}\\\midrule
+Basic Member选择高性能 GPU 模板 & Admission 查真实主体/Grant；无权则拒绝，不能信任模板可见性\\
+修改 Pod Label 为 \code{tier=advanced} & 级别仅从可信数据库取，忽略用户提交的等级标签\\
+在 Pod 中添加Premium GPU Pool toleration & 只有 toleration 不够；Admission 校验权限与 NodeSelector\\
+直接指定 \code{nodeName} & 禁止显式指定 / 绑定，限制 bind 子资源权限\\
+跨 Namespace 读取 PVC/Secret & 默认无 K8s 用户凭证；NS 范围 RBAC；NAS ACL 与隔离\\
+容器内访问 Docker Socket & 禁止宿主 socket、privileged、hostPath；特殊系统实验独立机器\\
+复制/重放授权 ID & Grant 绑定主体、Workspace、时限、额度与状态\\
+两次并发申请绕过额度 & 数据库事务预留 + ResourceQuota + 周期性对账\\
+审批已撤销但旧 Pod 运行 & 定义撤销策略：禁止新建、通知、终止或人工介入\\
+管理员误删 Node 标签 & 节点清单 GitOps + 定期校验 + 维护窗口\\\bottomrule
+\end{longtable}
+
+\section{Policy/Admission 服务故障如何处理}
+\begin{itemize}
+\item \textbf{默认拒绝越权创建。}Webhook 超时/故障时对受管学生工作负载拒绝创建（fail closed），但不影响已经启动的 GPU 计算进程。
+\item Admission 服务至少部署多个副本，配合 readinessProbe、PodDisruptionBudget、CPU 节点调度亲和性；与 Coder 单副本可恢复性是不同层次。
+\item 数据库不可用时拒绝新的临时批准与资源升级；对普通 CPU 池允许路径是否可缓存需单独设计一致性和过期策略。
+\item 审批到期与节点回收不能只靠 Pod TTL：停止工作空间、PVC 保留和训练 Checkpoint 应由生命周期控制器协调。
+\item 对特权运维使用离线应急流程，所有临时豁免必须留痕并具有明确恢复步骤。
+\end{itemize}
+
+\section{网络与存储隔离}
+建议对学生 Namespace 使用 NetworkPolicy 默认拒绝入站，再按需放通：Coder Agent 到 Coder Server 的必要连通、DNS、镜像/包仓库、NAS 和同一分布式训练作业内部的通信。\textbf{不能在没有放行规则时直接启用默认拒绝所有出站}，否则工作空间无法连接 Coder。
+
+NAS 按用户目录配置服务端权限和必要的配额：获得物理机 root 独占权限的研究人员也不能通过 NAS 绕过其他用户文件 ACL。存储授权独立于 Kubernetes 的 Pod 授权。
+
+\section{审计字段与告警}
+至少记录\code{actor, subject, action, resource, decision, reason, request_id, workspace_id, grant_id, time, source_ip}，以及操作前后快照/政策版本。建议告警：多次越权失败、Premium GPU Pool长期占用、Grant 到期未归还、Quota 对账失败、Admission 高拒绝率、Node 标签漂移。
+
+\chapter{开发路线图与验收标准}
+\section{M0：基础资源建模（第 1 周）}
+\begin{itemize}
+\item 完成物理 Node 清单，确定 cpu/gpu-standard/gpu-premium/system 和允许的 GPU 型号；制定命名与标签规范。
+\item 建立独立 CPU Worker（或明确暂不开放 CPU Pool）；三台 Master 保持平台专用。
+\item 配置 Node Label、Taint，测试 GPU Device Plugin 正确显示整卡数量。
+\item 用\code{kubectl get nodes --show-labels}与\code{kubectl describe node}核对。
+\end{itemize}
+
+\section{M1：权限最小闭环（第 2--3 周）}
+\begin{itemize}
+\item Coder Community + 固定 CPU、标准 GPU、高性能 GPU 模板，由 Template Admin 管理。
+\item 每用户 Namespace、ResourceQuota、LimitRange、Pod Security Admission；用户 Pod 不具备 K8s 管理凭证。
+\item 部署最小 Admission 规则：拒绝不允许的池、NodeName 绕过与危险容器配置。
+\item 管理员人工批准高等级资源，明确在授权记录与配额未更新前不得创建。
+\end{itemize}
+
+\section{M2：审批 API 与限时 Grant（第 4--5 周）}
+\begin{itemize}
+\item 实现用户/资源池/配额数据库、Request/Grant/Reservation 状态机。
+\item 建立受控的创建路径、审批 UI/API、幂等和并发预留。
+\item Admission 联动 Grant 数据；控制器处理到期和失败回滚，并输出审计事件。
+\end{itemize}
+
+\section{M3：正式运维（后续）}
+\begin{itemize}
+\item 增加完整监控、定期审计、权限变更流程与数据库备份恢复演练。
+\item 引入 Project/课题组配额和资源池预算，允许临时整机独占申请。
+\item 再扩展训练 Job 授权；分布式训练 Pod 通过 Job/Operator 管理，不将其硬塞进 Coder Workspace 生命周期。
+\end{itemize}
+
+\section{验收矩阵（必须逐条测试）}
+\begin{longtable}{p{13mm}p{98mm}p{34mm}}
+\toprule
+\textbf{编号} & \textbf{测试场景} & \textbf{预期结果}\\\midrule
+T01 & Basic Member申请 CPU 池的 4 核 / 16 GiB & 成功（容量足够时）\\
+T02 & Basic Member未获批准创建标准 GPU Pod & K8s API 拒绝\\
+T03 & Basic Member未获批准创建高性能 GPU Pod & K8s API 拒绝\\
+T04 & GPU Member创建Standard GPU Pool的 1 张 GPU & 允许（额度内）\\
+T05 & GPU Member 未获审批时创建高性能 GPU Pod & K8s API 拒绝\\
+T06 & All-Pool Member创建Premium GPU Pool的 1 张 GPU & 允许（额度内）\\
+T07 & GPU Member同时请求超过 2 张 GPU & 拒绝超额请求\\
+T08 & Basic Member获批标准 GPU 1 卡 / 12 小时 & 仅授权范围内允许\\
+T09 & 复制别人的 Grant ID & 拒绝，身份不匹配\\
+T10 & 修改 \code{role=advanced} Label & 不改变权限\\
+T11 & 伪造Premium GPU Pool toleration/节点亲和性 & 未授权时拒绝\\
+T12 & 手动设置 \code{nodeName=gpu-a100} & 拒绝\\
+T13 & 启用 privileged / hostPath / docker.sock & 拒绝\\
+T14 & Basic Member访问另一成员的 Namespace / PVC & 无权限，NAS 另行验证\\
+T15 & 同一人并发创建 3 个 标准 GPU 工作空间 & 不超过授权总量\\
+T16 & Grant 到期后重启 Workspace & 按到期策略拒绝\\
+T17 & Admission 服务不可用 & 受管新创建 fail closed\\
+T18 & 单个 Master 故障 & 有仲裁时可继续准入\\
+T19 & Coder Pod 重启 & Workspace 数据保持，Coder 可恢复\\
+T20 & GPU Worker 临时退出集群 & 先停止/迁出任务，NAS 数据保留\\\bottomrule
+\end{longtable}
+
+\section{上线前完成定义（Definition of Done）}
+上线必须同时满足：所有 20 项测试通过；普通用户不能编辑 Coder 模板或取得 K8s 管理凭证；对标准 GPU / Premium GPU Pool的每次分配都能追溯到可信策略判定；共享存储与数据库完成备份验证；GPU 整卡独占无重复分配；关闭/重启工作空间后个人目录仍可访问。
+
+\chapter{需要进一步调研的工程问题}
+\begin{enumerate}
+\item \textbf{Coder 版本/API 集成：}核查最终安装版本中 Workspace 创建 REST API、模板属性和可用身份数据源；确定 Broker 如何保证\code{workspace_id}与用户不可伪造地绑定。
+\item \textbf{多 Provisioner 权限：}Community 不应假设 Premium 外部 Provisioner 能力可用；单一内置 Provisioner 的 K8s 凭证范围需要特别审计。
+\item \textbf{Quota 与预留的原子性：}K8s ResourceQuota 与外部数据库是两个系统，不能使用分布式事务的幻想保证原子操作；必须用幂等预留和对账补偿。
+\item \textbf{持续占用计费：}Workspace 停止但 PVC 保留；GPU 请求一般随 Pod 终止释放。长期训练建议进入独立 Job 管理。
+\item \textbf{节点数量不足：}若没有普通 CPU Worker，应先明确仅开放标准 GPU / 高性能 GPU 计算节点或调整硬件，而不是让 Master 承担普通计算池。
+\end{enumerate}
+
+\chapter*{参考资料与版本说明}
+\addcontentsline{toc}{chapter}{参考资料与版本说明}
+\begin{enumerate}[leftmargin=2.2em]
+\item \src{Coder Pricing / Community 与 Premium 能力对照}{https://coder.com/pricing}
+\item \src{Coder Groups and Roles}{https://coder.com/docs/admin/users/groups-roles}
+\item \src{Coder Identity-aware Parameters}{https://coder.com/docs/admin/templates/extending-templates/parameters/identity-aware-parameters}
+\item \src{Coder Kubernetes Template}{https://registry.coder.com/templates/kubernetes}
+\item \src{Kubernetes ResourceQuota}{https://kubernetes.io/docs/concepts/policy/resource-quotas/}
+\item \src{Kubernetes Assign Pods to Nodes}{https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/}
+\item \src{Kubernetes Taints and Tolerations}{https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/}
+\item \src{Kubernetes RBAC}{https://kubernetes.io/docs/reference/access-authn-authz/rbac/}
+\item \src{Kubernetes ValidatingAdmissionPolicy}{https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/}
+\item \src{Kubernetes Admission Webhooks}{https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/}
+\item \src{Kubernetes NetworkPolicy}{https://kubernetes.io/docs/concepts/services-networking/network-policies/}
+\end{enumerate}
+\vspace{5mm}
+\begin{keybox}
+\textbf{文档性质：}这是实施路线与示例配置，不是已在目标实验室机器上完成的部署记录。所有域名、IP、镜像、额度及版本均应在实际采购、安装和联调阶段复核。权限相关 YAML 示例必须通过 API Server 的\code{--dry-run=server}及真实拒绝测试后才能视为有效。
+\end{keybox}
+\chapter*{跨平台编译与交付校验}
+\addcontentsline{toc}{chapter}{跨平台编译与交付校验}
+本文档使用 \code{ctexrep} + \code{fontset=fandol}；在安装完整 TeX Live / MacTeX 并使用 XeLaTeX 时，无需安装 Noto 或 DejaVu 系统字体。建议在 macOS 终端使用：
+\begin{lstlisting}
+xelatex -interaction=nonstopmode -halt-on-error file.tex
+xelatex -interaction=nonstopmode -halt-on-error file.tex
+\end{lstlisting}
+\noindent 上述 \code{file.tex} 是占位名称，实际替换为下载后的英文文件名。默认以 UTF-8 保存。所有中文解释属于文档正文，系统 UI 术语统一使用英文命名。
+
+\end{document}
