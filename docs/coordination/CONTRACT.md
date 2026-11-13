@@ -1,6 +1,6 @@
-# 共同接口与行为约定 v0.1
+# 共同接口与行为约定 v0.2
 
-这是统筹给 worker 的初始约束。W2 负责产出机器可读 OpenAPI，W2/W3 证明可信身份链路后由统筹冻结 v1。接口变更需列出兼容与迁移影响。
+当前以 `ADR-002-OFFICIAL-CODER.md` 为最新路线：官方 Coder 成品、公开 API、可信模板和独立 Lab 服务。第一轮 OpenAPI 是候选，尚未统筹冻结；W2 按第二轮任务产出 v1.1，W1/W3 对接验证后由统筹冻结。现阶段仅 ADR 中 Namespace/owner/PVC 等共同规则已确定，不把某个 worker 单独实现的接口视为团队协议。
 
 用户已补充执行边界：所有 root、宿主机管理及集群管理写操作留到用户与统筹联合验收。worker 只做代码、清单、非提权测试和允许的只读查询；详见 `PRIVILEGED-OPERATIONS.md`。该约定收紧旧提示词中现场测试的授权范围。
 
@@ -37,11 +37,11 @@
 
 ## 对外接口草案
 
-建议同源前缀 `/api/v2/lab/platform`，与既有 `/api/v2/lab/cluster` 并存。W2 负责验证 Coder 认证接入并提出最终路由。
+建议保留公共前缀 `/api/v2/lab/platform`，由独立网关路由到 Lab API；不向官方 coderd 注入 router。内部服务路由独立、不得经浏览器代理或共享签名升级权限。W2 负责验证官方 Coder 会话接入、服务范围和最终路由。
 
 至少提供：当前用户的等级/额度/占用/授权，资源池能力，自己的申请列表与详情，提交/撤回申请，管理员批准/拒绝/撤销、用户等级与额度管理，Home 开通/重试与状态，管理员审计。
 
-创建 Workspace 是否由 Broker 代理或 Coder 服务端 hook 实现，由 W2/W3 用当前固定版本的代码证明后确定。决定必须写清原生 API、CLI、Start/Update 的覆盖，不能只保护新网页。
+创建 Workspace 通过公开 API Broker 或受控模板 helper 实现，由 W2/W3 用固定官方版本证明；不再引入 Coder 服务端源码 hook。决定必须写清原生 API、CLI、Start/Update 的覆盖、真实 owner/build/spec 绑定与失败补偿，不能只保护新网页。
 
 OpenAPI 必须给出分页、排序、鉴权、对象所有权、幂等、状态转换、错误响应和单位。统一业务错误至少包括 `ACCESS_DENIED`、`APPROVAL_REQUIRED`、`QUOTA_EXCEEDED`、`HOME_NOT_READY`、`GRANT_EXPIRED`、`STORAGE_UNAVAILABLE`、`NO_CAPACITY`。不把普通 Pending 误报为权限失败。
 
@@ -54,7 +54,7 @@ OpenAPI 必须给出分页、排序、鉴权、对象所有权、幂等、状态
 - W3 创建 Namespace 并报告 Ready 后，W1 在批准的 Namespace 内开通 PV/PVC 和后端目录/限额，报告可信绑定与 Ready；W2 记录状态后允许创建。
 - W1 是 POSIX/project 身份注册表、后端配额和存储开通执行的唯一负责人。故障时不开放不限额目录，不用放宽权限解决失败。
 - W4 仅消费最终 API，不复制策略判定，不从按钮、浏览器缓存或 UI Label 推导真实权限。
-- W2 的 Coder Go 接入和 W4 的网页接入各交付独立 overlay/patch 及应用顺序说明，统筹接入现有构建器，避免共同改原 `integrate.py`。
+- W2 交付独立 Coder API/认证适配与受控模板 helper；W4 交付 `web/lab-portal/` 独立网页。旧源码 overlay 只作历史评审/恢复资料，不接入新构建。官方 Coder 产物/Helm 候选由 W1 准备、统筹统一集成。
 
 ## 存储与网络
 

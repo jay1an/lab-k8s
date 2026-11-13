@@ -1,5 +1,7 @@
 # 四个 worker 的可复制提示词
 
+**当前请使用 [第二轮提示词](ROUND2.md)。** 第一轮 W1/W2/W3 已交付，用户新增蓝图后采用官方 Coder 成品和独立 Lab 服务。下列第一轮任务保留为历史，尤其 W4 的 Coder 源码网页 overlay 路线不再执行。
+
 每个文件都是一份独立任务提示词，已包含背景、必读文件、开发基线、负责范围与交付条件。将对应文件全文发给 worker 即可，不需要补充此前聊天。
 
 用户最新要求：root、宿主机管理和集群管理写操作留到用户与统筹联合验收。已经启动的 worker 应补读绝对路径 `/home/jay1an/coder/development/docs/coordination/PRIVILEGED-OPERATIONS.md`，原分支不会自动收到主分支更新。

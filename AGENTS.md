@@ -2,6 +2,7 @@
 
 ## 开始工作
 
+- 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：使用官方 Coder 成品，通过公开 API、可信模板与独立 Lab API/Portal 实现功能；新开发不改上游 Coder Go/React 源码，不依赖旧 policy-bridge。第二轮派工以 `docs/coordination/workers/ROUND2.md` 为准。
 - 本轮多人协作先读 `docs/coordination/PLAN.md`、`docs/coordination/CONTRACT.md` 和分配给自己的 worker 提示词。只改自己负责的目录；共用集成文件交由统筹修改。
 - 用户补充约束：root、宿主机管理与集群管理写操作留给用户和统筹联合验收时执行。worker 不运行 sudo/su、申请 root 凭据或变更现网；遇到这类步骤按 `docs/coordination/PRIVILEGED-OPERATIONS.md` 交付操作方案与待验收项。
 - 先阅读 `docs/STATUS.md`、`CONTRIBUTING.md` 及任务涉及的 Coder、存储或控制面手册。

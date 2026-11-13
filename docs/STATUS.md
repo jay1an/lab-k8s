@@ -1,6 +1,8 @@
 # Coder 项目状态
 
-本轮权限与三层存储开发：已准备开发基线、[统筹计划](coordination/PLAN.md)、[共同约定](coordination/CONTRACT.md)、[验收清单](coordination/ACCEPTANCE.md) 与四个 worker 提示词。用户已并行启动 W1/W2/W3，三个独立工作目录均已登记，W4 等接口冻结。用户要求 [root 与集群管理操作留到联合验收](coordination/PRIVILEGED-OPERATIONS.md)，worker 只交代码、清单与待执行步骤。新功能及线上状态以后续实际验收为准；以下为原交接的已上线状态与待办。
+W1/W2/W3 首轮交付已直接读取并导入 `integration/review-round1`，现有 W1/W2/W3 自动化与隔离数据库检查复跑通过，但跨模块命名、鉴权、开通和供给链不一致；额外复现了存储幂等错误及旧 bridge 的内部接口越权。结论是需要修订，尚未冻结接口或验收发布，详见 [统筹报告](reports/COORDINATOR-R1.md)。
+
+用户提供新蓝图后，采用 [官方 Coder + 独立 Lab 服务](coordination/ADR-002-OFFICIAL-CODER.md)，停用源码 bridge 路线，保留原交付的可用模块。已准备 [第二轮任务](coordination/workers/ROUND2.md)，W4 改做独立 Portal，真实联调等待 v1.1 接口冻结。所有 [root 与集群写操作](coordination/PRIVILEGED-OPERATIONS.md) 继续留到用户与统筹联合验收。本轮未修改线上环境；以下为原交接的已上线状态与待办。
 
 更新于 2026-11-13。当前一台控制节点 `lab-control-01`，两台 T4 计算节点 `lab-t4-01`、`lab-t4-02`。控制面扩展规划见 [控制面和高可用](CONTROL-PLANE-PLAN.md)。
 
