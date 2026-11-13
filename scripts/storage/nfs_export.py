@@ -217,7 +217,12 @@ def main():
     parser.add_argument("--config", required=True)
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
-    from lab_storage import config as platform_config
+    try:
+        from lab_storage import config as platform_config
+    except ImportError:
+        # Repository layout; deployed layout sets PYTHONPATH or ships both trees.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services" / "lab-storage"))
+        from lab_storage import config as platform_config
     c = platform_config.load(args.config)
     manager = ExportManager(args.exports_file, args.execute)
     registry_path = Path(c["stateDir"]) / "provisioning.json"
