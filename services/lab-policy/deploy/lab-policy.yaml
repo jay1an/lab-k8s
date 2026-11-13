@@ -1,0 +1,120 @@
+# Deployment manifest for the lab policy service. This file is a reviewable
+# template: it contains no credentials and no live image digest. It is NOT
+# applied by W2; deployment is part of joint acceptance.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-policy
+  labels:
+    lab.example/managed-by: worker-2
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: lab-policy
+  namespace: lab-policy
+type: Opaque
+stringData:
+  # Replace before rollout. Never commit the real values.
+  LAB_POLICY_DATABASE_URL: "postgres://labpolicy:REPLACE_ME@policy-postgres:5432/labpolicy?sslmode=require"
+  LAB_POLICY_BRIDGE_SECRET: "REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-policy
+  namespace: lab-policy
+  labels:
+    app.kubernetes.io/name: lab-policy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lab-policy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lab-policy
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10000
+        runAsGroup: 10000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: lab-policy
+          # Pin by digest after the release build; a tag alone is not accepted.
+          image: registry.lab.internal/lab-policy@sha256:REPLACE_ME
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8099
+          env:
+            - name: LAB_POLICY_LISTEN
+              value: "0.0.0.0:8099"
+          envFrom:
+            - secretRef:
+                name: lab-policy
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-policy
+  namespace: lab-policy
+spec:
+  selector:
+    app.kubernetes.io/name: lab-policy
+  ports:
+    - name: http
+      port: 8099
+      targetPort: http
+---
+# Only the Coder server may reach the policy service. The Coder pod runs in
+# lab-coder-pilot; adjust the namespace selector if the deployment moves.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-policy-ingress
+  namespace: lab-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: lab-policy
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: lab-coder-pilot
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: lab-runtime
+      ports:
+        - protocol: TCP
+          port: 8099
