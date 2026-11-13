@@ -2,6 +2,8 @@
 
 每个文件都是一份独立任务提示词，已包含背景、必读文件、开发基线、负责范围与交付条件。将对应文件全文发给 worker 即可，不需要补充此前聊天。
 
+用户最新要求：root、宿主机管理和集群管理写操作留到用户与统筹联合验收。已经启动的 worker 应补读绝对路径 `/home/jay1an/coder/development/docs/coordination/PRIVILEGED-OPERATIONS.md`，原分支不会自动收到主分支更新。
+
 - [W1：平台与存储](W1-platform-storage.md)
 - [W2：权限与审批后端](W2-policy-backend.md)
 - [W3：Kubernetes 执行与模板](W3-runtime-enforcement.md)

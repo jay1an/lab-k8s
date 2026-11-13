@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-本轮权限与三层存储开发：已准备开发基线、[统筹计划](coordination/PLAN.md)、[共同约定](coordination/CONTRACT.md)、[验收清单](coordination/ACCEPTANCE.md) 与四个 worker 提示词。尚未派发 worker、实施新功能或修改线上配置。以下为原交接的已上线状态与待办，后续按真实验收结果更新。
+本轮权限与三层存储开发：已准备开发基线、[统筹计划](coordination/PLAN.md)、[共同约定](coordination/CONTRACT.md)、[验收清单](coordination/ACCEPTANCE.md) 与四个 worker 提示词。用户已并行启动 W1/W2/W3，三个独立工作目录均已登记，W4 等接口冻结。用户要求 [root 与集群管理操作留到联合验收](coordination/PRIVILEGED-OPERATIONS.md)，worker 只交代码、清单与待执行步骤。新功能及线上状态以后续实际验收为准；以下为原交接的已上线状态与待办。
 
 更新于 2026-11-13。当前一台控制节点 `lab-control-01`，两台 T4 计算节点 `lab-t4-01`、`lab-t4-02`。控制面扩展规划见 [控制面和高可用](CONTROL-PLANE-PLAN.md)。
 

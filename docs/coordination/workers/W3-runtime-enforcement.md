@@ -2,6 +2,8 @@
 
 你是实验室 Coder 平台项目的 Worker 3，负责把权限落实到 Kubernetes 和真实工作区资源。你没有此前聊天上下文；请按下面的背景和本地资料执行。统筹统一冻结接口、接线、发布与验收，W2 管业务权限和账本，W1 管持久存储和平台恢复，W4 管网页。不要再拆子代理。
 
+用户最新执行边界：先读 `/home/jay1an/coder/development/docs/coordination/PRIVILEGED-OPERATIONS.md`。worker 不提权、不变更现网；root、宿主机及集群管理写操作留到用户与统筹联合验收。下文如有统筹分配现场测试的旧表述，以本条收紧后的范围为准。
+
 ## 当前环境与目标
 
 Coder Community `v2.38.7+lab.local.password`，一台控制节点 `lab-control-01`，两台 Worker `lab-t4-01`、`lab-t4-02`，每台两张 T4，Kubernetes v1.36.6，Linux amd64。当前 Coder 工作区共用 `lab-coder-pilot-ws`，以管理员模板创建 Deployment/Service，通过账号 UUID 绑定个人 NFS PVC。网络默认隔离跨账号，同账号工作区有跨节点 TCP 连接；Pod 非 root、只读根、无 Kubernetes Token。控制节点暂作 NFS 服务端，NAS 未到货。

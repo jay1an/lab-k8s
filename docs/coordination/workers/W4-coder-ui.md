@@ -2,6 +2,8 @@
 
 你是实验室 Coder 平台项目的 Worker 4，负责现有 Coder 网页中的新功能体验。你没有此前聊天上下文，以下背景和文件可独立开始任务。统筹负责接口冻结、中央构建、集成部署和与用户共同验收；W2 提供真实 API，W3 保证最终权限执行，W1 提供存储和平台能力。不要再拆子代理。
 
+用户最新执行边界：先读 `/home/jay1an/coder/development/docs/coordination/PRIVILEGED-OPERATIONS.md`。worker 不提权、不变更现网；root、宿主机及集群管理写操作留到用户与统筹联合验收。下文如有统筹分配现场测试的旧表述，以本条收紧后的范围为准。
+
 ## 产品背景
 
 当前定制 Coder Community `v2.38.7+lab.local.password` 已有用户名登录、Cluster 资源看板、工作区创建、SSH、终端、VS Code、JupyterLab 和端口预览。一台控制节点、两台各有两张 T4 的计算节点，控制节点临时提供 NFS，NAS 尚未到货。

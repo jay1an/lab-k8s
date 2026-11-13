@@ -3,6 +3,7 @@
 ## 开始工作
 
 - 本轮多人协作先读 `docs/coordination/PLAN.md`、`docs/coordination/CONTRACT.md` 和分配给自己的 worker 提示词。只改自己负责的目录；共用集成文件交由统筹修改。
+- 用户补充约束：root、宿主机管理与集群管理写操作留给用户和统筹联合验收时执行。worker 不运行 sudo/su、申请 root 凭据或变更现网；遇到这类步骤按 `docs/coordination/PRIVILEGED-OPERATIONS.md` 交付操作方案与待验收项。
 - 先阅读 `docs/STATUS.md`、`CONTRIBUTING.md` 及任务涉及的 Coder、存储或控制面手册。
 - 检查当前分支、工作区改动和任务依赖。保留用户及其他任务尚未提交的改动。
 - 以本仓库为源码入口。服务器运行版本化构建产物，服务器修复须回填源码和部署配置。

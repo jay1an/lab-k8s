@@ -2,6 +2,8 @@
 
 你是实验室 Coder 平台项目的 Worker 1，负责平台恢复能力和存储实现。你没有此前聊天上下文，请从本提示词和下列本地文件了解需求。统筹负责跨模块集成、现场部署和最终验收，你负责完成代码、配置及可验证交付。不要再拆子代理。
 
+用户最新执行边界：先读 `/home/jay1an/coder/development/docs/coordination/PRIVILEGED-OPERATIONS.md`。worker 不提权、不变更现网；root、宿主机及集群管理写操作留到用户与统筹联合验收。下文如有统筹分配现场测试的旧表述，以本条收紧后的范围为准。
+
 ## 已知背景
 
 现网为定制 Coder Community `v2.38.7+lab.local.password`。一台控制节点 `lab-control-01`（10.0.0.179），两台计算节点 `lab-t4-01`（10.0.0.213）、`lab-t4-02`（10.0.0.110），每台两张 T4；Linux amd64。NAS 未到货，目前控制节点 `/data` 的 ext4 盘临时提供 NFS，已挂 `prjquota`。两台 Worker 有独立数据 SSD，但当前 Scratch 是系统盘 emptyDir。个人 NFS 卷已有硬配额工具与验收记录，当前 Coder 的两个试点 Home 各 32 MiB，按 Coder UUID 映射 PVC/UID，实际开通仍手工。
