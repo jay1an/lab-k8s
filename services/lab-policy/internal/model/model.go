@@ -25,7 +25,7 @@ func (t Tier) Valid() bool {
 type PoolID string
 
 const (
-	PoolCPU        PoolID = "cpu"
+	PoolCPU         PoolID = "cpu"
 	PoolGPUStandard PoolID = "gpu-standard"
 	PoolGPUPremium  PoolID = "gpu-premium"
 	PoolSystem      PoolID = "system"
@@ -88,12 +88,12 @@ const (
 type ReleaseReason string
 
 const (
-	ReleaseBuildFailed    ReleaseReason = "build_failed"
+	ReleaseBuildFailed     ReleaseReason = "build_failed"
 	ReleaseClientCancelled ReleaseReason = "client_cancelled"
-	ReleaseTimedOut       ReleaseReason = "timed_out"
-	ReleaseSpecChanged    ReleaseReason = "spec_changed"
-	ReleaseReclaimed      ReleaseReason = "reclaimed"
-	ReleaseAdmin          ReleaseReason = "admin"
+	ReleaseTimedOut        ReleaseReason = "timed_out"
+	ReleaseSpecChanged     ReleaseReason = "spec_changed"
+	ReleaseReclaimed       ReleaseReason = "reclaimed"
+	ReleaseAdmin           ReleaseReason = "admin"
 )
 
 // Spec is a canonical compute request. CPU is integer millicores, memory and

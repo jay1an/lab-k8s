@@ -13,32 +13,32 @@ import (
 
 // DesiredStateUser is one user's projection in the batch snapshot.
 type DesiredStateUser struct {
-	UserID     uuid.UUID          `json:"user_id"`
-	Username   string             `json:"username"`
-	Status     model.AccountStatus `json:"status"`
-	Tier       model.Tier         `json:"tier"`
-	Namespace  string             `json:"namespace"`
-	OwnerLabel string             `json:"owner_label"`
-	Quota      model.Budget       `json:"quota"`
-	Home       model.Home         `json:"home"`
-	Workspaces []WorkspaceView    `json:"workspaces"`
-	Revision   int64              `json:"revision"`
-	NamespaceReady bool           `json:"namespace_ready"`
+	UserID         uuid.UUID           `json:"user_id"`
+	Username       string              `json:"username"`
+	Status         model.AccountStatus `json:"status"`
+	Tier           model.Tier          `json:"tier"`
+	Namespace      string              `json:"namespace"`
+	OwnerLabel     string              `json:"owner_label"`
+	Quota          model.Budget        `json:"quota"`
+	Home           model.Home          `json:"home"`
+	Workspaces     []WorkspaceView     `json:"workspaces"`
+	Revision       int64               `json:"revision"`
+	NamespaceReady bool                `json:"namespace_ready"`
 }
 
 // WorkspaceView is the minimal workspace projection.
 type WorkspaceView struct {
-	ID          uuid.UUID    `json:"id"`
-	State       string       `json:"state"`
-	SpecRevision int64       `json:"spec_revision"`
-	Pool        model.PoolID `json:"pool"`
-	Spec        model.Spec   `json:"spec"`
+	ID           uuid.UUID    `json:"id"`
+	State        string       `json:"state"`
+	SpecRevision int64        `json:"spec_revision"`
+	Pool         model.PoolID `json:"pool"`
+	Spec         model.Spec   `json:"spec"`
 }
 
 // DesiredState is the batch snapshot W3 projects.
 type DesiredState struct {
-	Revision int64               `json:"revision"`
-	Users    []DesiredStateUser  `json:"users"`
+	Revision int64              `json:"revision"`
+	Users    []DesiredStateUser `json:"users"`
 }
 
 // DesiredState builds the batch snapshot. Every quota field is present even
@@ -123,19 +123,19 @@ func (s *PG) workspaceViews(ctx context.Context, id uuid.UUID) ([]WorkspaceView,
 
 // Observation is one reported object.
 type Observation struct {
-	WorkspaceID  uuid.UUID `json:"workspace_id"`
-	CoderUserID  uuid.UUID `json:"coder_user_id"`
-	Namespace    string    `json:"namespace"`
-	Kind         string    `json:"kind"`
-	Name         string    `json:"name"`
-	ObjectUID    string    `json:"uid"`
-	State        string    `json:"state"`
-	CPU          int64     `json:"cpu_millicores"`
-	Memory       int64     `json:"memory_bytes"`
-	GPUStandard  int       `json:"gpu_standard"`
-	GPUPremium   int       `json:"gpu_premium"`
-	Source       string    `json:"source"`
-	ObservedAt   time.Time `json:"observed_at"`
+	WorkspaceID uuid.UUID `json:"workspace_id"`
+	CoderUserID uuid.UUID `json:"coder_user_id"`
+	Namespace   string    `json:"namespace"`
+	Kind        string    `json:"kind"`
+	Name        string    `json:"name"`
+	ObjectUID   string    `json:"uid"`
+	State       string    `json:"state"`
+	CPU         int64     `json:"cpu_millicores"`
+	Memory      int64     `json:"memory_bytes"`
+	GPUStandard int       `json:"gpu_standard"`
+	GPUPremium  int       `json:"gpu_premium"`
+	Source      string    `json:"source"`
+	ObservedAt  time.Time `json:"observed_at"`
 }
 
 // RecordObservations stores observations and returns the drifts found. It never
@@ -269,7 +269,7 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "home.provision.ready", ActorID: uuid.Nil, SubjectID: &userID, ResourceType: "home",
 		ResourceID: userID.String(), Decision: "info", Reason: r.Status,
-		NewState: map[string]any{"status": home.Status, "hard_limit_bytes": home.HardLimitBytes},
+		NewState:   map[string]any{"status": home.Status, "hard_limit_bytes": home.HardLimitBytes},
 		OccurredAt: now,
 	}); err != nil {
 		return nil, err
@@ -341,7 +341,7 @@ func (s *PG) RegisterBindingRevision(ctx context.Context, b model.WorkspaceBindi
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "binding.register", ActorID: uuid.Nil, SubjectID: &b.CoderUserID,
 		ResourceType: "workspace_binding", ResourceID: b.WorkspaceID.String(), Decision: "info",
-		NewState: map[string]any{"namespace": b.Namespace, "spec": b.Spec, "spec_revision": next},
+		NewState:    map[string]any{"namespace": b.Namespace, "spec": b.Spec, "spec_revision": next},
 		WorkspaceID: &b.WorkspaceID, OccurredAt: b.RegisteredAt,
 	}); err != nil {
 		return nil, err

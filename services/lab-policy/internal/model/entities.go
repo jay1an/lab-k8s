@@ -139,35 +139,35 @@ func (h Home) Configured() bool { return h.HardLimitBytes != nil && *h.HardLimit
 
 // Pool is the operator-facing classification of hardware.
 type Pool struct {
-	ID                 PoolID   `json:"id"`
-	DisplayName        string   `json:"display_name"`
-	Open               bool     `json:"open"`
-	ClosedReason       string   `json:"closed_reason,omitempty"`
-	TemplateIDs        []uuid.UUID `json:"-"`
-	RequiresApprovalFor []Tier  `json:"requires_approval_for"`
-	GPUModel           string   `json:"gpu_model"`
-	GPUCountTotal      *int     `json:"gpu_count_total"`
-	GPUCountAllocated  *int     `json:"gpu_count_allocated"`
-	MaxLeaseSeconds    int64    `json:"max_lease_seconds"`
+	ID                  PoolID      `json:"id"`
+	DisplayName         string      `json:"display_name"`
+	Open                bool        `json:"open"`
+	ClosedReason        string      `json:"closed_reason,omitempty"`
+	TemplateIDs         []uuid.UUID `json:"-"`
+	RequiresApprovalFor []Tier      `json:"requires_approval_for"`
+	GPUModel            string      `json:"gpu_model"`
+	GPUCountTotal       *int        `json:"gpu_count_total"`
+	GPUCountAllocated   *int        `json:"gpu_count_allocated"`
+	MaxLeaseSeconds     int64       `json:"max_lease_seconds"`
 }
 
 // WorkspaceBinding is the immutable link between a Coder workspace and the
 // policy records. It is the only trusted source for W3 admission.
 type WorkspaceBinding struct {
-	WorkspaceID       uuid.UUID `json:"workspace_id"`
-	WorkspaceName     string    `json:"workspace_name,omitempty"`
-	CoderUserID       uuid.UUID `json:"coder_user_id"`
-	TemplateID        uuid.UUID `json:"template_id"`
-	TemplateVersionID uuid.UUID `json:"template_version_id"`
-	Namespace         string    `json:"namespace"`
-	Pool              PoolID    `json:"pool,omitempty"`
-	Spec              Spec      `json:"spec"`
-	ReservationID     uuid.UUID `json:"reservation_id"`
+	WorkspaceID       uuid.UUID  `json:"workspace_id"`
+	WorkspaceName     string     `json:"workspace_name,omitempty"`
+	CoderUserID       uuid.UUID  `json:"coder_user_id"`
+	TemplateID        uuid.UUID  `json:"template_id"`
+	TemplateVersionID uuid.UUID  `json:"template_version_id"`
+	Namespace         string     `json:"namespace"`
+	Pool              PoolID     `json:"pool,omitempty"`
+	Spec              Spec       `json:"spec"`
+	ReservationID     uuid.UUID  `json:"reservation_id"`
 	BuildID           *uuid.UUID `json:"build_id,omitempty"`
-	RegisteredAt      time.Time `json:"registered_at"`
-	SpecRevision      int64     `json:"spec_revision"`
-	OwnerLabel        string    `json:"owner_label,omitempty"`
-	HomeClaim         string    `json:"home_claim,omitempty"`
+	RegisteredAt      time.Time  `json:"registered_at"`
+	SpecRevision      int64      `json:"spec_revision"`
+	OwnerLabel        string     `json:"owner_label,omitempty"`
+	HomeClaim         string     `json:"home_claim,omitempty"`
 }
 
 // AuditEvent is append only. ActorID is the nil UUID for system actions.
@@ -212,15 +212,15 @@ func HomeClaim(id uuid.UUID) string { return "home-" + strings.ReplaceAll(id.Str
 // PolicySnapshot is the read-only admission view served to W3. It has no side
 // effects; a positive snapshot is not a reservation.
 type PolicySnapshot struct {
-	Subject         Subject    `json:"subject"`
-	Limits          Budget     `json:"limits"`
-	Usage           Counters   `json:"usage"`
-	Reserved        Counters   `json:"reserved"`
-	EffectiveGrants []Grant    `json:"effective_grants"`
-	HomeReady       bool       `json:"home_ready"`
-	PoolsAllowed    []PoolID   `json:"pools_allowed"`
-	Revision        int64      `json:"revision"`
-	ObservedAt      time.Time  `json:"observed_at"`
+	Subject         Subject   `json:"subject"`
+	Limits          Budget    `json:"limits"`
+	Usage           Counters  `json:"usage"`
+	Reserved        Counters  `json:"reserved"`
+	EffectiveGrants []Grant   `json:"effective_grants"`
+	HomeReady       bool      `json:"home_ready"`
+	PoolsAllowed    []PoolID  `json:"pools_allowed"`
+	Revision        int64     `json:"revision"`
+	ObservedAt      time.Time `json:"observed_at"`
 }
 
 // NamespaceDesired is the projected Kubernetes quota for one user.

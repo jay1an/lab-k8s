@@ -66,11 +66,11 @@ func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.
 }
 
 type env struct {
-	public  *httptest.Server
+	public   *httptest.Server
 	internal *httptest.Server
-	st      *store.PG
-	coder   *fakeCoder
-	now     time.Time
+	st       *store.PG
+	coder    *fakeCoder
+	now      time.Time
 }
 
 func newEnv(t *testing.T) *env {

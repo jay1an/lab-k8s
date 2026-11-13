@@ -10,22 +10,22 @@ import (
 type Code string
 
 const (
-	CodeAccessDenied       Code = "ACCESS_DENIED"
-	CodeUnauthenticated    Code = "UNAUTHENTICATED"
-	CodeNotFound           Code = "NOT_FOUND"
-	CodeValidationFailed   Code = "VALIDATION_FAILED"
-	CodeConflict           Code = "CONFLICT"
+	CodeAccessDenied        Code = "ACCESS_DENIED"
+	CodeUnauthenticated     Code = "UNAUTHENTICATED"
+	CodeNotFound            Code = "NOT_FOUND"
+	CodeValidationFailed    Code = "VALIDATION_FAILED"
+	CodeConflict            Code = "CONFLICT"
 	CodeIdempotencyMismatch Code = "IDEMPOTENCY_MISMATCH"
-	CodeApprovalRequired   Code = "APPROVAL_REQUIRED"
-	CodeQuotaExceeded      Code = "QUOTA_EXCEEDED"
-	CodeHomeNotReady       Code = "HOME_NOT_READY"
-	CodeGrantExpired       Code = "GRANT_EXPIRED"
-	CodeGrantRevoked       Code = "GRANT_REVOKED"
-	CodeStorageUnavailable Code = "STORAGE_UNAVAILABLE"
-	CodeNoCapacity         Code = "NO_CAPACITY"
-	CodeRateLimited        Code = "RATE_LIMITED"
-	CodeUnavailable        Code = "UNAVAILABLE"
-	CodeInternal           Code = "INTERNAL"
+	CodeApprovalRequired    Code = "APPROVAL_REQUIRED"
+	CodeQuotaExceeded       Code = "QUOTA_EXCEEDED"
+	CodeHomeNotReady        Code = "HOME_NOT_READY"
+	CodeGrantExpired        Code = "GRANT_EXPIRED"
+	CodeGrantRevoked        Code = "GRANT_REVOKED"
+	CodeStorageUnavailable  Code = "STORAGE_UNAVAILABLE"
+	CodeNoCapacity          Code = "NO_CAPACITY"
+	CodeRateLimited         Code = "RATE_LIMITED"
+	CodeUnavailable         Code = "UNAVAILABLE"
+	CodeInternal            Code = "INTERNAL"
 )
 
 // HTTPStatus maps every code to the status the contract promises.

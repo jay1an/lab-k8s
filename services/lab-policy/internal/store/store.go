@@ -53,7 +53,7 @@ func Open(ctx context.Context, dsn string) (*PG, error) {
 	return s, nil
 }
 
-func (s *PG) Close() { s.pool.Close() }
+func (s *PG) Close()              { s.pool.Close() }
 func (s *PG) Pool() *pgxpool.Pool { return s.pool }
 
 // ListFilter is shared by list endpoints.

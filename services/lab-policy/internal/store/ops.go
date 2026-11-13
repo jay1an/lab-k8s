@@ -73,7 +73,7 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "request.create", ActorID: in.SubjectID, SubjectID: &in.SubjectID,
 		ResourceType: "access_request", ResourceID: id.String(), Decision: "info",
-		NewState: map[string]any{"pool": in.Pool, "spec": in.Spec, "status": "PENDING"},
+		NewState:   map[string]any{"pool": in.Pool, "spec": in.Spec, "status": "PENDING"},
 		OccurredAt: in.Now,
 	}); err != nil {
 		return nil, false, err
@@ -273,7 +273,7 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		ResourceID: r.ID.String(), Decision: "allow", Reason: in.Reason,
 		OldState: map[string]any{"status": "PENDING"},
 		NewState: map[string]any{"status": "APPROVED", "grant_id": g.ID, "valid_until": g.ValidUntil},
-		GrantID: &g.ID, OccurredAt: in.Now,
+		GrantID:  &g.ID, OccurredAt: in.Now,
 	}); err != nil {
 		return nil, nil, err
 	}

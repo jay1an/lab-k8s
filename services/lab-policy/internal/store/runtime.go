@@ -24,22 +24,22 @@ type DecisionResult struct {
 
 // Constraints is what W3 must project for this object.
 type Constraints struct {
-	VolumeClaims    []string       `json:"volume_claims"`
-	StorageClasses  []string       `json:"storage_classes"`
-	GPUModels       []string       `json:"gpu_models"`
-	Pools           []model.PoolID `json:"pools"`
-	MaxCPUMillicores int64         `json:"max_cpu_millicores"`
-	MaxMemoryBytes  int64          `json:"max_memory_bytes"`
-	MaxGPU          int            `json:"max_gpu"`
-	ScratchMaxBytes int64          `json:"scratch_max_bytes"`
+	VolumeClaims     []string       `json:"volume_claims"`
+	StorageClasses   []string       `json:"storage_classes"`
+	GPUModels        []string       `json:"gpu_models"`
+	Pools            []model.PoolID `json:"pools"`
+	MaxCPUMillicores int64          `json:"max_cpu_millicores"`
+	MaxMemoryBytes   int64          `json:"max_memory_bytes"`
+	MaxGPU           int            `json:"max_gpu"`
+	ScratchMaxBytes  int64          `json:"scratch_max_bytes"`
 }
 
 // DecideInput is one webhook question. It must never write.
 type DecideInput struct {
-	SubjectID   uuid.UUID
-	WorkspaceID uuid.UUID
-	Namespace   string
-	Pool        model.PoolID
+	SubjectID     uuid.UUID
+	WorkspaceID   uuid.UUID
+	Namespace     string
+	Pool          model.PoolID
 	CPUMillicores int64
 	MemoryBytes   int64
 	GPUs          int
@@ -138,8 +138,8 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	}
 
 	dec.Constraints = Constraints{
-		VolumeClaims: []string{model.HomeClaim(in.SubjectID), "datasets", "models"},
-		Pools:        []model.PoolID{in.Pool},
+		VolumeClaims:     []string{model.HomeClaim(in.SubjectID), "datasets", "models"},
+		Pools:            []model.PoolID{in.Pool},
 		MaxCPUMillicores: effective.Limits.CPUMillicoresValue(),
 		MaxMemoryBytes:   effective.Limits.MemoryBytesValue(),
 		MaxGPU:           int(effective.Limits.GPUValue()),

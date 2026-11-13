@@ -61,16 +61,16 @@ func RequiresApproval(t model.Tier, p model.PoolID) bool { return !TierAllows(t,
 // AdmissionInput is everything the decision needs. The store loads it inside
 // the same transaction that will write the reservation.
 type AdmissionInput struct {
-	Subject        model.Subject
-	Home           model.Home
-	Account        *Account
-	Grants         []model.Grant
-	Pools          map[model.PoolID]model.Pool
-	TemplatePool   model.PoolID
-	TemplateOK     bool
-	Spec           model.Spec
-	WorkspaceID    uuid.UUID
-	AddsWorkspace  bool
+	Subject       model.Subject
+	Home          model.Home
+	Account       *Account
+	Grants        []model.Grant
+	Pools         map[model.PoolID]model.Pool
+	TemplatePool  model.PoolID
+	TemplateOK    bool
+	Spec          model.Spec
+	WorkspaceID   uuid.UUID
+	AddsWorkspace bool
 	// GrantLive maps grant id to the number of live reservations and committed
 	// builds currently consuming it.
 	GrantLive map[uuid.UUID]int
@@ -257,5 +257,5 @@ func checkGrantConcurrency(grantID uuid.UUID, in AdmissionInput) *model.Error {
 
 func deny(e *model.Error) Decision { return Decision{Allow: false, Err: e} }
 
-func i(v int) *int          { return &v }
-func i64(v int64) *int64    { return &v }
+func i(v int) *int       { return &v }
+func i64(v int64) *int64 { return &v }

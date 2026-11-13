@@ -93,7 +93,7 @@ func (s *PG) RegisterBinding(ctx context.Context, in RegisterBindingInput) (*mod
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "binding.register", ActorID: uuid.Nil, SubjectID: &in.SubjectID,
 		ResourceType: "workspace_binding", ResourceID: b.WorkspaceID.String(), Decision: "info",
-		NewState: map[string]any{"namespace": b.Namespace, "spec": b.Spec, "pool": b.Pool},
+		NewState:    map[string]any{"namespace": b.Namespace, "spec": b.Spec, "pool": b.Pool},
 		WorkspaceID: &b.WorkspaceID, OccurredAt: in.Now,
 	}); err != nil {
 		return nil, err
@@ -191,7 +191,7 @@ func (s *PG) UpdateHome(ctx context.Context, h model.Home, actor uuid.UUID) (*mo
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: action, ActorID: actor, SubjectID: &h.CoderUserID, ResourceType: "home",
 		ResourceID: h.CoderUserID.String(), Decision: "info", Reason: h.LastErrorCode,
-		NewState: map[string]any{"status": h.Status, "hard_limit_bytes": h.HardLimitBytes},
+		NewState:   map[string]any{"status": h.Status, "hard_limit_bytes": h.HardLimitBytes},
 		OccurredAt: time.Now().UTC(),
 	}); err != nil {
 		return nil, err
@@ -280,10 +280,10 @@ func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, s
 
 // SubjectPatch is a partial administrator update.
 type SubjectPatch struct {
-	Tier     *model.Tier
-	Status   *model.AccountStatus
-	Budget   *model.Budget
-	Reason   string
+	Tier   *model.Tier
+	Status *model.AccountStatus
+	Budget *model.Budget
+	Reason string
 }
 
 // UpdateSubject applies an administrator change and audits the before/after.
@@ -424,12 +424,12 @@ func (s *PG) ListAudit(ctx context.Context, f AuditFilter) ([]model.AuditEvent, 
 
 // UsageEntry is one observation reported by W3/W1.
 type UsageEntry struct {
-	WorkspaceID  uuid.UUID
-	CoderUserID  uuid.UUID
-	Namespace    string
-	Spec         model.Spec
-	Source       string
-	ObservedAt   time.Time
+	WorkspaceID uuid.UUID
+	CoderUserID uuid.UUID
+	Namespace   string
+	Spec        model.Spec
+	Source      string
+	ObservedAt  time.Time
 }
 
 // Drift describes a mismatch between the ledger and observed objects.
@@ -617,7 +617,7 @@ func (s *PG) RequestHomeProvision(ctx context.Context, id, actor uuid.UUID, requ
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "home.provision.request", ActorID: actor, SubjectID: &id, ResourceType: "home",
 		ResourceID: id.String(), Decision: "info",
-		NewState: map[string]any{"status": "PROVISIONING", "hard_limit_bytes": *limit, "task_id": task},
+		NewState:   map[string]any{"status": "PROVISIONING", "hard_limit_bytes": *limit, "task_id": task},
 		OccurredAt: now,
 	}); err != nil {
 		return nil, err

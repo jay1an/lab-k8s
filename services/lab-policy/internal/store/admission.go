@@ -253,7 +253,7 @@ func (s *PG) CommitReservation(ctx context.Context, id uuid.UUID, buildID, works
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "reservation.commit", ActorID: r.SubjectID, SubjectID: &r.SubjectID,
 		ResourceType: "reservation", ResourceID: id.String(), Decision: "allow",
-		NewState: map[string]any{"state": "COMMITTED", "build_id": buildID},
+		NewState:    map[string]any{"state": "COMMITTED", "build_id": buildID},
 		WorkspaceID: &r.WorkspaceID, GrantID: r.GrantID, OccurredAt: now,
 	}); err != nil {
 		return nil, err

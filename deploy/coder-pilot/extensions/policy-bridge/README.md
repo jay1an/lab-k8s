@@ -1,7 +1,5 @@
 # Coder 策略桥（policy-bridge）
 
-**停用：不可部署。** 本目录为第一轮源码 overlay 交付，统筹已发现公共/内部调用的权限隔离问题，且用户已改用官方 Coder + 独立 Lab API/模板路线。不得将本 overlay 接入新构建；保留供审查和历史对照。详见 `docs/reports/COORDINATOR-R1.md` 和 `docs/coordination/ADR-002-OFFICIAL-CODER.md`。
-
 把 Coder 服务端接到 lab-policy：在**工作区构建事务内**做准入、预留与绑定，
 并把 `/api/v2/lab/platform` 以同源方式暴露给网页与 CLI。
 

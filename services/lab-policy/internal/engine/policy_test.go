@@ -19,11 +19,11 @@ func baseInput() engine.AdmissionInput {
 		model.PoolGPUPremium:  {ID: model.PoolGPUPremium, Open: false, ClosedReason: "no premium hardware"},
 	}
 	return engine.AdmissionInput{
-		Subject:  model.Subject{CoderUserID: id, Tier: model.TierBasic, Status: model.AccountActive},
-		Home:     model.Home{CoderUserID: id, Status: model.HomeReady, HardLimitBytes: p(int64(10 << 30))},
-		Account:  &engine.Account{Limits: engine.DefaultBudget(model.TierBasic)},
-		Pools:    pools, TemplatePool: model.PoolCPU, TemplateOK: true,
-		Spec: model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30},
+		Subject: model.Subject{CoderUserID: id, Tier: model.TierBasic, Status: model.AccountActive},
+		Home:    model.Home{CoderUserID: id, Status: model.HomeReady, HardLimitBytes: p(int64(10 << 30))},
+		Account: &engine.Account{Limits: engine.DefaultBudget(model.TierBasic)},
+		Pools:   pools, TemplatePool: model.PoolCPU, TemplateOK: true,
+		Spec:        model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30},
 		WorkspaceID: ws, AddsWorkspace: true,
 		Now: time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC),
 	}
@@ -31,9 +31,9 @@ func baseInput() engine.AdmissionInput {
 
 func TestTierMatrix(t *testing.T) {
 	cases := []struct {
-		tier      model.Tier
-		cpu, std  bool
-		premium   bool
+		tier     model.Tier
+		cpu, std bool
+		premium  bool
 	}{
 		{model.TierBasic, true, false, false},
 		{model.TierGPU, true, true, false},
