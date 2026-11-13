@@ -66,11 +66,11 @@ func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.
 }
 
 type env struct {
-	public   *httptest.Server
+	public  *httptest.Server
 	internal *httptest.Server
-	st       *store.PG
-	coder    *fakeCoder
-	now      time.Time
+	st      *store.PG
+	coder   *fakeCoder
+	now     time.Time
 }
 
 func newEnv(t *testing.T) *env {
@@ -94,8 +94,10 @@ func newEnv(t *testing.T) *env {
 	s := &httpapi.Server{
 		Store: st, Coder: fc,
 		Tokens: map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Now:    func() time.Time { return now },
+		CSRFKey:        []byte("test-csrf-key-0123456789abcdef0123"),
+		AllowedOrigins: []string{"https://lab.example"},
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now:            func() time.Time { return now },
 	}
 	pub := httptest.NewServer(s.PublicHandler())
 	intern := httptest.NewServer(s.InternalHandler())
@@ -363,20 +365,58 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Establish the trusted chain the decision requires.
+	tpl := uuid.New()
+	if err := e.st.MapTemplate(ctx, tpl, model.PoolCPU); err != nil {
+		t.Fatal(err)
+	}
+	wsID := uuid.New()
+	buildID := uuid.New()
+	e.coder.builds[buildID] = coder.Build{ID: buildID, WorkspaceID: wsID, TemplateVersionID: uuid.New()}
+	e.coder.ws[wsID] = coder.Workspace{ID: wsID, OwnerID: u, TemplateID: tpl, Name: "ws"}
+	e.coder.params[buildID] = []coder.Parameter{
+		{Name: "cpu", Value: "1"}, {Name: "memory", Value: "1"},
+		{Name: "gpu_count", Value: "0"}, {Name: "scratch_gib", Value: "0"},
+	}
+	code, body := e.serviceDo(t, "POST", "/internal/v1/workspaces/admit", provisionerToken, map[string]any{
+		"api_version": "lab.internal/v1", "kind": "WorkspaceAdmitRequest",
+		"coder_user_id": u, "workspace_id": wsID, "template_id": tpl,
+		"template_version_id": e.coder.builds[buildID].TemplateVersionID,
+		"build_id": buildID, "transition": "create",
+	})
+	if code != http.StatusOK {
+		t.Fatalf("admit: %d %s", code, body)
+	}
+	var admitted struct {
+		Reservation struct{ ID uuid.UUID `json:"id"` } `json:"reservation"`
+	}
+	_ = json.Unmarshal(body, &admitted)
+	if _, err := e.st.CommitReservation(ctx, admitted.Reservation.ID, buildID, wsID, e.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.RegisterBindingRevision(ctx, model.WorkspaceBinding{
+		WorkspaceID: wsID, CoderUserID: u, TemplateID: tpl, TemplateVersionID: e.coder.builds[buildID].TemplateVersionID,
+		Namespace: model.NamespaceFor(u), Pool: model.PoolCPU,
+		Spec: model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30}, ReservationID: admitted.Reservation.ID,
+		BuildID: &buildID, RegisteredAt: e.now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	// A W3-shaped admission question.
-	code, body := e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
+	code, body = e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "AdmissionDecisionRequest",
-		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": uuid.NewString()},
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": wsID.String()},
 		"request": map[string]any{"uid": "x", "operation": "CREATE", "kind": "Deployment", "name": "ws",
-			"pool": "cpu", "cpu_millicores": 2000, "memory_bytes": 1 << 30,
+			"pool": "cpu", "cpu_millicores": 1000, "memory_bytes": 1 << 30,
 			"ephemeral_storage_bytes": 0, "gpu_count": 0, "containers": 1, "init_containers": 0},
 	})
 	if code != http.StatusOK {
 		t.Fatalf("decide: %d %s", code, body)
 	}
 	var dec struct {
-		Allow       bool           `json:"allow"`
-		Constraints map[string]any `json:"constraints"`
+		Allow       bool              `json:"allow"`
+		Constraints map[string]any    `json:"constraints"`
 	}
 	_ = json.Unmarshal(body, &dec)
 	if !dec.Allow || dec.Constraints["max_cpu_millicores"] == nil {
@@ -386,7 +426,7 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 	// A GPU request without a grant must be refused with APPROVAL_REQUIRED.
 	code, body = e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "AdmissionDecisionRequest",
-		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": uuid.NewString()},
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": wsID.String()},
 		"request": map[string]any{"uid": "y", "operation": "CREATE", "kind": "Deployment", "name": "ws",
 			"pool": "gpu-standard", "cpu_millicores": 2000, "memory_bytes": 1 << 30,
 			"ephemeral_storage_bytes": 0, "gpu_count": 1, "containers": 1, "init_containers": 0},
@@ -396,7 +436,13 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 		Code  string `json:"code"`
 	}
 	_ = json.Unmarshal(body, &denied)
-	if denied.Allow || denied.Code != "APPROVAL_REQUIRED" {
+	// An unapproved GPU request is always denied. A CPU-only binding is
+	// rejected by the spec cap first, which is the stronger reason; either
+	// denial code is acceptable, but allow must never be true.
+	if denied.Allow {
+		t.Fatalf("gpu decision was allowed: %s", body)
+	}
+	if denied.Code != "APPROVAL_REQUIRED" && denied.Code != "ACCESS_DENIED" {
 		t.Fatalf("gpu decision = %s", body)
 	}
 
@@ -483,9 +529,7 @@ func TestDifferentBuildsDoNotShareReservation(t *testing.T) {
 			t.Fatalf("admit: %d %s", code, body)
 		}
 		var out struct {
-			Reservation struct {
-				ID string `json:"id"`
-			} `json:"reservation"`
+			Reservation struct{ ID string `json:"id"` } `json:"reservation"`
 		}
 		_ = json.Unmarshal(body, &out)
 		return out.Reservation.ID

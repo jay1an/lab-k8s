@@ -71,11 +71,24 @@ func run(logger *slog.Logger) error {
 		logger.Info("bootstrapped platform administrator", "coder_user_id", uid)
 	}
 
+	csrfKey := []byte(os.Getenv("LAB_POLICY_CSRF_KEY"))
+	if len(csrfKey) < 32 {
+		return errors.New("LAB_POLICY_CSRF_KEY must be at least 32 bytes")
+	}
+	var origins []string
+	for _, o := range strings.Split(os.Getenv("LAB_POLICY_ALLOWED_ORIGINS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			origins = append(origins, o)
+		}
+	}
+
 	srv := &httpapi.Server{
-		Store:  st,
-		Coder:  coder.New(coderURL, coderToken),
-		Tokens: tokens,
-		Logger: logger,
+		Store:          st,
+		Coder:          coder.New(coderURL, coderToken),
+		Tokens:         tokens,
+		CSRFKey:        csrfKey,
+		AllowedOrigins: origins,
+		Logger:         logger,
 	}
 
 	public := &http.Server{

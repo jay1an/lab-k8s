@@ -50,10 +50,16 @@ func (s *Server) handleAdminListRequests(w http.ResponseWriter, r *http.Request,
 		writeErr(w, r, err)
 		return
 	}
-	if items == nil {
-		items = []model.AccessRequest{}
+	views := make([]PublicRequest, 0, len(items))
+	for _, it := range items {
+		v := requestView(it)
+		if sub, err := s.Store.GetSubject(r.Context(), it.SubjectID); err == nil {
+			sv := subjectView(*sub)
+			v.Subject = &sv
+		}
+		views = append(views, v)
 	}
-	writeJSON(w, http.StatusOK, page(items, next))
+	writeJSON(w, http.StatusOK, page(views, next))
 }
 
 type approveBody struct {
@@ -94,7 +100,9 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"request": req, "grant": grant})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"request": requestView(*req), "grant": grantView(*grant, s.now()),
+	})
 }
 
 func (s *Server) handleReject(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -118,7 +126,7 @@ func (s *Server) handleReject(w http.ResponseWriter, r *http.Request, id *auth.I
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, req)
+	writeJSON(w, http.StatusOK, requestView(*req))
 }
 
 func (s *Server) handleAdminListGrants(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -143,10 +151,11 @@ func (s *Server) handleAdminListGrants(w http.ResponseWriter, r *http.Request, i
 		writeErr(w, r, err)
 		return
 	}
-	if items == nil {
-		items = []model.Grant{}
+	views := make([]PublicGrant, 0, len(items))
+	for _, g := range items {
+		views = append(views, grantView(g, s.now()))
 	}
-	writeJSON(w, http.StatusOK, page(items, next))
+	writeJSON(w, http.StatusOK, page(views, next))
 }
 
 func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -180,7 +189,7 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request, id *auth.I
 			Reason: "pending_reclaim requested", GrantID: &grantID, OccurredAt: s.now(),
 		})
 	}
-	writeJSON(w, http.StatusOK, grant)
+	writeJSON(w, http.StatusOK, grantView(*grant, s.now()))
 }
 
 func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -210,8 +219,9 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id
 			return
 		}
 		out = append(out, map[string]any{
-			"subject": row.Subject, "limits": row.Budget,
-			"usage": row.Account.Usage, "reserved": row.Account.Reserved, "home": home,
+			"subject": subjectView(row.Subject), "limits": budgetView(row.Budget),
+			"usage": usageView(row.Account.Usage), "reserved": usageView(row.Account.Reserved),
+			"home": homeView(*home),
 		})
 	}
 	writeJSON(w, http.StatusOK, page(out, next))
@@ -238,9 +248,15 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 		writeErr(w, r, err)
 		return
 	}
+	now := s.now()
+	gv := make([]PublicGrant, 0, len(grants))
+	for _, g := range grants {
+		gv = append(gv, grantView(g, now))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"subject": sub, "limits": acct.Limits, "usage": acct.Usage,
-		"reserved": acct.Reserved, "home": home, "grants": grants,
+		"subject": subjectView(*sub), "limits": budgetView(acct.Limits),
+		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
+		"home": homeView(*home), "grants": gv,
 	})
 }
 
@@ -308,7 +324,7 @@ func (s *Server) handleAdminGetHome(w http.ResponseWriter, r *http.Request, id *
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, home)
+	writeJSON(w, http.StatusOK, homeView(*home))
 }
 
 func (s *Server) handleAdminProvisionHome(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -329,7 +345,7 @@ func (s *Server) handleAdminProvisionHome(w http.ResponseWriter, r *http.Request
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, home)
+	writeJSON(w, http.StatusAccepted, homeView(*home))
 }
 
 func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request, id *auth.Identity) {

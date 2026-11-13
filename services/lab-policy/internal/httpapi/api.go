@@ -24,7 +24,7 @@ import (
 )
 
 // ContractVersion is the OpenAPI version this build implements.
-const ContractVersion = "1.0.0"
+const ContractVersion = "1.1.0"
 
 // Server wires the store and the envelope verifier to HTTP.
 type Server struct {
@@ -33,8 +33,12 @@ type Server struct {
 	Coder coder.Verifier
 	// Tokens maps a service token to its role (runtime, storage, provisioner).
 	Tokens map[string]string
-	Logger *slog.Logger
-	Now    func() time.Time
+	// CSRFKey signs the lab-only CSRF token bound to a verified session.
+	CSRFKey []byte
+	// AllowedOrigins is the same-origin allowlist for browser writes.
+	AllowedOrigins []string
+	Logger         *slog.Logger
+	Now            func() time.Time
 }
 
 type ctxKey int
@@ -47,9 +51,8 @@ func identity(ctx context.Context) *auth.Identity {
 }
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"service": "lab-policy", "contract_version": ContractVersion,
-		"policy_version": engine.PolicyVersion,
+	writeJSON(w, http.StatusOK, PublicMeta{
+		Service: "lab-policy", ContractVersion: ContractVersion, PolicyVersion: engine.PolicyVersion,
 	})
 }
 
@@ -92,18 +95,21 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Ident
 		writeErr(w, r, err)
 		return
 	}
-	over := false
-	if _, o := acct.OverBudget(); o {
-		over = true
+	now := s.now()
+	out := PublicMe{Subject: subjectView(*sub), Home: homeView(*home), CSRFToken: id.CSRF,
+		Grants: make([]PublicGrant, 0, len(grants)), Pools: make([]PublicPool, 0, len(pools))}
+	for _, g := range grants {
+		out.Grants = append(out.Grants, grantView(g, now))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"subject": *sub,
-		"usage": map[string]any{
-			"limits": acct.Limits, "usage": acct.Usage, "reserved": acct.Reserved,
-			"effective": acct.Effective(), "usage_source": "ledger", "over_budget": over,
-		},
-		"grants": grants, "home": home, "pools": pools,
-	})
+	for _, p := range pools {
+		out.Pools = append(out.Pools, poolView(p))
+	}
+	out.Usage = PublicUsageView{Limits: budgetView(acct.Limits), Usage: usageView(acct.Usage),
+		Reserved: usageView(acct.Reserved), Effective: effectiveView(acct), UsageSource: "ledger"}
+	if _, over := acct.OverBudget(); over {
+		out.Usage.OverBudget = true
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleMyUsage(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -112,14 +118,12 @@ func (s *Server) handleMyUsage(w http.ResponseWriter, r *http.Request, id *auth.
 		writeErr(w, r, err)
 		return
 	}
-	over := false
-	if _, o := acct.OverBudget(); o {
-		over = true
+	out := PublicUsageView{Limits: budgetView(acct.Limits), Usage: usageView(acct.Usage),
+		Reserved: usageView(acct.Reserved), Effective: effectiveView(acct), UsageSource: "ledger"}
+	if _, over := acct.OverBudget(); over {
+		out.OverBudget = true
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"limits": acct.Limits, "usage": acct.Usage, "reserved": acct.Reserved,
-		"effective": acct.Effective(), "usage_source": "ledger", "over_budget": over,
-	})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleMyGrants(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -128,7 +132,12 @@ func (s *Server) handleMyGrants(w http.ResponseWriter, r *http.Request, id *auth
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": grants})
+	now := s.now()
+	out := make([]PublicGrant, 0, len(grants))
+	for _, g := range grants {
+		out = append(out, grantView(g, now))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 func (s *Server) handleMyHome(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -137,7 +146,7 @@ func (s *Server) handleMyHome(w http.ResponseWriter, r *http.Request, id *auth.I
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, home)
+	writeJSON(w, http.StatusOK, homeView(*home))
 }
 
 func (s *Server) handlePools(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -146,10 +155,11 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request, id *auth.Id
 		writeErr(w, r, err)
 		return
 	}
-	if pools == nil {
-		pools = []model.Pool{}
+	out := make([]PublicPool, 0, len(pools))
+	for _, p := range pools {
+		out = append(out, poolView(p))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": pools})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -163,10 +173,11 @@ func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request, id *
 		writeErr(w, r, err)
 		return
 	}
-	if items == nil {
-		items = []model.AccessRequest{}
+	views := make([]PublicRequest, 0, len(items))
+	for _, it := range items {
+		views = append(views, requestView(it))
 	}
-	writeJSON(w, http.StatusOK, page(items, next))
+	writeJSON(w, http.StatusOK, page(views, next))
 }
 
 func (s *Server) handleGetRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -238,7 +249,7 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 	if !created {
 		w.Header().Set("Idempotency-Replayed", "true")
 	}
-	writeJSON(w, status, req)
+	writeJSON(w, status, requestView(*req))
 }
 
 func (s *Server) handleCancelRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -256,7 +267,7 @@ func (s *Server) handleCancelRequest(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, req)
+	writeJSON(w, http.StatusOK, requestView(*req))
 }
 
 func (s *Server) now() time.Time {

@@ -11,4 +11,6 @@ type Identity struct {
 	SubjectName string
 	IsAdmin     bool
 	Service     string
+	// CSRF is the lab-only token for cookie-authenticated writes.
+	CSRF string
 }

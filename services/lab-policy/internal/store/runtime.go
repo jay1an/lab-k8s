@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,111 +50,135 @@ type DecideInput struct {
 // therefore cost nothing.
 func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error) {
 	dec := &DecisionResult{DecisionID: uuid.New()}
-	sub, err := s.GetSubject(ctx, in.SubjectID)
-	if errors.Is(err, ErrNotFound) {
-		dec.Reason = "subject is not managed by the lab platform"
-		dec.Code = model.CodeAccessDenied
+	deny := func(code model.Code, reason string) (*DecisionResult, error) {
+		dec.Allow, dec.Code, dec.Reason = false, code, reason
 		return dec, nil
 	}
-	if err != nil {
-		return nil, err
+	sub, err := s.GetSubject(ctx, in.SubjectID)
+	if errors.Is(err, ErrNotFound) {
+		return deny(model.CodeAccessDenied, "subject is not managed by the lab platform")
 	}
-	acct, err := s.GetAccount(ctx, in.SubjectID)
-	if err != nil {
-		return nil, err
-	}
-	home, err := s.GetHome(ctx, in.SubjectID)
 	if err != nil {
 		return nil, err
 	}
 	if sub.Status != model.AccountActive {
-		dec.Code, dec.Reason = model.CodeAccessDenied, "the account is suspended"
-		return dec, nil
+		return deny(model.CodeAccessDenied, "the account is suspended")
 	}
 	if in.Namespace != "" && in.Namespace != model.NamespaceFor(in.SubjectID) {
-		dec.Code, dec.Reason = model.CodeAccessDenied, "the namespace does not belong to this user"
-		return dec, nil
+		return deny(model.CodeAccessDenied, "the namespace does not belong to this user")
 	}
 	ready, err := s.NamespaceReady(ctx, in.SubjectID)
 	if err != nil {
 		return nil, err
 	}
 	if !ready {
-		dec.Code, dec.Reason = model.CodeAccessDenied, "the user namespace is not projected yet"
-		return dec, nil
+		return deny(model.CodeAccessDenied, "the user namespace is not projected yet")
+	}
+
+	// A trusted binding is mandatory. Without it we cannot prove which
+	// workspace, owner or spec this object belongs to, so quota alone must not
+	// make the object admissible.
+	if in.WorkspaceID == uuid.Nil {
+		return deny(model.CodeAccessDenied, "the request does not identify a workspace")
+	}
+	binding, err := s.LatestBinding(ctx, in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if binding == nil {
+		return deny(model.CodeAccessDenied, "this workspace has no trusted binding")
+	}
+	if binding.CoderUserID != in.SubjectID {
+		return deny(model.CodeAccessDenied, "the binding belongs to another user")
+	}
+	if in.Namespace != "" && binding.Namespace != in.Namespace {
+		return deny(model.CodeAccessDenied, "the binding namespace does not match")
+	}
+	live, err := s.LiveReservationFor(ctx, in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if live == nil {
+		return deny(model.CodeAccessDenied, "this workspace has no live reservation")
+	}
+	if in.CPUMillicores > binding.Spec.CPUMillicores ||
+		in.MemoryBytes > binding.Spec.MemoryBytes ||
+		int64(in.GPUs) > int64(binding.Spec.GPUStandard+binding.Spec.GPUPremium) {
+		return deny(model.CodeAccessDenied, "the object exceeds the bound workspace spec")
+	}
+
+	home, err := s.GetHome(ctx, in.SubjectID)
+	if err != nil {
+		return nil, err
 	}
 	if home.Status != model.HomeReady || !home.Configured() {
-		dec.Code, dec.Reason = model.CodeHomeNotReady, "the personal home is not ready"
-		return dec, nil
+		return deny(model.CodeHomeNotReady, "the personal home is not ready")
 	}
 
-	// The workspace binding caps the spec; a Pod may not exceed it.
-	var binding *model.WorkspaceBinding
-	if in.WorkspaceID != uuid.Nil {
-		binding, err = s.LatestBinding(ctx, in.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		// A first build has no binding yet: the template helper registers it
-		// after the resources exist. Objects created in that window are still
-		// capped by the user quota and the namespace ResourceQuota, so a
-		// missing binding is not by itself a bypass.
-		if binding != nil && (in.CPUMillicores > binding.Spec.CPUMillicores ||
-			in.MemoryBytes > binding.Spec.MemoryBytes ||
-			int64(in.GPUs) > int64(binding.Spec.GPUStandard+binding.Spec.GPUPremium)) {
-			dec.Code, dec.Reason = model.CodeAccessDenied, "the object exceeds the bound workspace spec"
-			return dec, nil
-		}
+	acct, err := s.GetAccount(ctx, in.SubjectID)
+	if err != nil {
+		return nil, err
 	}
-
-	// Effective ceiling = budget + still-valid grants.
-	now := in.Now
 	grants, err := s.GrantsForSubject(ctx, in.SubjectID)
 	if err != nil {
 		return nil, err
 	}
 	effective := *acct
 	for _, g := range grants {
-		if g.StateAt(now) == model.GrantActive {
+		if g.StateAt(in.Now) == model.GrantActive {
 			effective = *effective.WithHeadroom(g.MaxSpec)
 		}
 	}
+
 	req := model.Spec{CPUMillicores: in.CPUMillicores, MemoryBytes: in.MemoryBytes, GPUStandard: in.GPUs}
-	// Qualification before quota, matching the admission engine: a tier that
-	// needs a grant should be told so, not shown a zero-GPU quota error.
-	if engine.TierAllows(sub.Tier, in.Pool) {
-		dec.Allow = true
-	} else if grantCovers(grants, in.SubjectID, in.Pool, in.WorkspaceID, req, now) {
-		dec.Allow = true
-	} else {
-		dec.Code = model.CodeApprovalRequired
-		dec.Reason = "this pool requires an approved grant for the current tier"
-		return dec, nil
-	}
-	need := acct.Usage.AddSpec(req).AddSpec(acct.Reserved.Spec())
-	if dim, over := need.Exceeds(effective.Limits); over {
-		dec.Code = model.CodeQuotaExceeded
-		dec.Reason = fmt.Sprintf("the request would exceed the %s quota", dim)
-		return dec, nil
+	// Qualification before quota: a tier that needs a grant should be told so.
+	if !engine.TierAllows(sub.Tier, in.Pool) &&
+		!grantCovers(grants, in.SubjectID, in.Pool, in.WorkspaceID, req, in.Now) {
+		return deny(model.CodeApprovalRequired, "this pool requires an approved grant for the current tier")
 	}
 
+	// Do not count the current workspace twice: its own live reservation is
+	// already inside reserved/used, so subtract it before adding this request.
+	need := acct.Usage.AddSpec(req).AddSpec(acct.Reserved.Spec())
+	need.CPUMillicores -= live.Spec.CPUMillicores
+	need.MemoryBytes -= live.Spec.MemoryBytes
+	need.GPUStandard -= int64(live.Spec.GPUStandard)
+	need.GPUPremium -= int64(live.Spec.GPUPremium)
+	if need.CPUMillicores < 0 {
+		need.CPUMillicores = 0
+	}
+	if need.MemoryBytes < 0 {
+		need.MemoryBytes = 0
+	}
+	if dim, over := need.Exceeds(effective.Limits); over {
+		return deny(model.CodeQuotaExceeded, "the request would exceed the "+dim+" quota")
+	}
+
+	dec.Allow = true
 	dec.Constraints = Constraints{
 		VolumeClaims:     []string{model.HomeClaim(in.SubjectID), "datasets", "models"},
 		Pools:            []model.PoolID{in.Pool},
 		MaxCPUMillicores: effective.Limits.CPUMillicoresValue(),
 		MaxMemoryBytes:   effective.Limits.MemoryBytesValue(),
 		MaxGPU:           int(effective.Limits.GPUValue()),
+		ScratchMaxBytes:  binding.Spec.ScratchBytes,
 	}
 	return dec, nil
 }
 
-func grantCovers(grants []model.Grant, subject uuid.UUID, pool model.PoolID, ws uuid.UUID, req model.Spec, now time.Time) bool {
-	for _, g := range grants {
-		if ok, _ := g.Covers(subject, pool, req, &ws, now); ok {
-			return true
-		}
+// LiveReservationFor returns a RESERVED or COMMITTED reservation for a
+// workspace, or nil.
+func (s *PG) LiveReservationFor(ctx context.Context, ws uuid.UUID) (*model.Reservation, error) {
+	var id uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT id FROM reservations WHERE workspace_id=$1
+		AND state IN ('RESERVED','COMMITTED') ORDER BY created_at DESC LIMIT 1`, ws).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
 	}
-	return false
+	if err != nil {
+		return nil, err
+	}
+	return s.GetReservation(ctx, id)
 }
 
 // NamespaceReady reports whether W3 projected this user namespace.
@@ -194,4 +217,15 @@ func (s *PG) LatestBinding(ctx context.Context, ws uuid.UUID) (*model.WorkspaceB
 		return nil, nil
 	}
 	return &b, err
+}
+
+// grantCovers reports whether any grant authorises this request for the
+// subject, pool and workspace. Uses are checked by the caller's state.
+func grantCovers(grants []model.Grant, subject uuid.UUID, pool model.PoolID, ws uuid.UUID, req model.Spec, now time.Time) bool {
+	for _, g := range grants {
+		if ok, _ := g.Covers(subject, pool, req, &ws, now); ok {
+			return true
+		}
+	}
+	return false
 }

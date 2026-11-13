@@ -323,6 +323,33 @@ func (s *PG) RegisterBindingRevision(ctx context.Context, b model.WorkspaceBindi
 	}
 	defer tx.Rollback(ctx)
 
+	// Replaying the same build must be idempotent, not append a revision.
+	if b.BuildID != nil {
+		var prev model.WorkspaceBinding
+		err := tx.QueryRow(ctx, `SELECT workspace_id, coder_user_id, template_id, template_version_id,
+			namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, scratch_bytes,
+			reservation_id, build_id, registered_at, spec_revision
+			FROM workspace_bindings WHERE workspace_id=$1 AND build_id=$2`, b.WorkspaceID, *b.BuildID).
+			Scan(&prev.WorkspaceID, &prev.CoderUserID, &prev.TemplateID, &prev.TemplateVersionID,
+				&prev.Namespace, &prev.Pool, &prev.Spec.CPUMillicores, &prev.Spec.MemoryBytes,
+				&prev.Spec.GPUStandard, &prev.Spec.GPUPremium, &prev.Spec.ScratchBytes,
+				&prev.ReservationID, &prev.BuildID, &prev.RegisteredAt, &prev.SpecRevision)
+		if err == nil {
+			if prev.Spec != b.Spec || prev.CoderUserID != b.CoderUserID {
+				return nil, model.NewError(model.CodeConflict,
+					"the same build was registered with a different owner or spec").
+					WithDetail("reason", "binding_replay_conflict")
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return nil, err
+			}
+			return &prev, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+	}
+
 	r, err := getReservationTx(ctx, tx, b.ReservationID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, model.NewError(model.CodeValidationFailed, "the reservation does not exist")

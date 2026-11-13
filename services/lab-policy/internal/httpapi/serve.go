@@ -2,6 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,8 +17,13 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
-// SessionTokenHeader is accepted alongside the Coder session cookie.
-const SessionTokenHeader = "Coder-Session-Token"
+// SessionTokenHeader is the explicit CLI header. Browsers use the official
+// cookie below, whose name is fixed by the Coder SDK.
+const (
+	SessionTokenHeader = "Coder-Session-Token"
+	SessionCookieName  = "coder_session_token"
+	CSRFHeader         = "X-Lab-CSRF"
+)
 
 // PublicHandler serves the user-facing platform API. It is the only handler a
 // gateway may expose.
@@ -76,10 +84,38 @@ func (s *Server) InternalHandler() http.Handler {
 // public authenticates a Coder session and resolves the Lab-side admin flag.
 func (s *Server) public(h func(http.ResponseWriter, *http.Request, *auth.Identity)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		token := sessionToken(r)
+		headerTok := strings.TrimSpace(r.Header.Get(SessionTokenHeader))
+		cookieTok := ""
+		if c, err := r.Cookie(SessionCookieName); err == nil {
+			cookieTok = c.Value
+		}
+		if headerTok != "" && cookieTok != "" && headerTok != cookieTok {
+			writeErr(w, r, model.NewError(model.CodeUnauthenticated,
+				"cookie and header carry different sessions"))
+			return
+		}
+		token := headerTok
+		fromCookie := false
+		if token == "" {
+			token = cookieTok
+			fromCookie = token != ""
+		}
 		if token == "" {
 			writeErr(w, r, model.NewError(model.CodeUnauthenticated, "a Coder session is required"))
 			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && !s.originAllowed(origin) {
+			writeErr(w, r, model.NewError(model.CodeAccessDenied, "the request origin is not allowed").
+				WithDetail("reason", "origin_not_allowed"))
+			return
+		}
+		if isUnsafe(r.Method) && fromCookie {
+			want := s.csrfToken(token)
+			if r.Header.Get(CSRFHeader) != want {
+				writeErr(w, r, model.NewError(model.CodeAccessDenied, "a valid CSRF token is required").
+					WithDetail("reason", "csrf_missing_or_invalid"))
+				return
+			}
 		}
 		user, err := s.Coder.ValidateSession(r.Context(), token)
 		if err != nil {
@@ -105,7 +141,8 @@ func (s *Server) public(h func(http.ResponseWriter, *http.Request, *auth.Identit
 			writeErr(w, r, err)
 			return
 		}
-		h(w, r, &auth.Identity{SubjectID: user.ID, SubjectName: user.Username, IsAdmin: isAdmin})
+		h(w, r, &auth.Identity{SubjectID: user.ID, SubjectName: user.Username, IsAdmin: isAdmin,
+			CSRF: s.csrfToken(token)})
 	}
 }
 
@@ -157,6 +194,35 @@ func bearerToken(r *http.Request) string {
 		return strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 	}
 	return ""
+}
+
+// csrfToken derives a lab-only token bound to the verified session. It is not
+// the session and cannot be replayed as one.
+func (s *Server) csrfToken(session string) string {
+	mac := hmac.New(sha256.New, s.CSRFKey)
+	mac.Write([]byte("lab-csrf\x00" + session))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) originAllowed(origin string) bool {
+	if len(s.AllowedOrigins) == 0 {
+		return true // not configured: leave enforcement to the gateway
+	}
+	for _, o := range s.AllowedOrigins {
+		if strings.EqualFold(strings.TrimRight(o, "/"), strings.TrimRight(origin, "/")) {
+			return true
+		}
+	}
+	return false
+}
+
+func isUnsafe(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
 }
 
 // subjectFor is used by internal handlers that need the caller subject id from
