@@ -1,0 +1,20 @@
+{
+  "api_version": "lab.internal/v1",
+  "kind": "WorkspaceAdmitRequest",
+  "coder_user_id": "11111111-1111-4111-8111-111111111111",
+  "workspace_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "workspace_name": "alice-dev",
+  "template_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  "template_version_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "build_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  "build_intent": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "transition": "start",
+  "pool": "cpu",
+  "spec": {
+    "cpu_millicores": 2000,
+    "memory_bytes": 4294967296,
+    "gpu_standard": 0,
+    "gpu_premium": 0,
+    "scratch_bytes": 0
+  }
+}

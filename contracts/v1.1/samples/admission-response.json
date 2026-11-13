@@ -1,0 +1,14 @@
+{
+  "allow": true,
+  "decision_id": "0b0d4e3c-5a6f-4c1e-9b2a-3f4d5e6a7b8c",
+  "constraints": {
+    "volume_claims": ["home-11111111111141118111111111111111", "datasets", "models"],
+    "storage_classes": [],
+    "gpu_models": [],
+    "pools": ["cpu"],
+    "max_cpu_millicores": 8000,
+    "max_memory_bytes": 34359738368,
+    "max_gpu": 0,
+    "scratch_max_bytes": 0
+  }
+}

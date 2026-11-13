@@ -1,0 +1,2553 @@
+openapi: 3.1.0
+info:
+  title: Lab Platform Policy API
+  version: 1.1.0
+  summary: 实验室 Coder 平台的等级、审批、授权、配额账本与 Home 状态接口
+  description: |
+    Worker 2（权限与审批后端）对外契约 v1.1 候选。经统筹冻结后，W3/W1/W4 以此为准。
+
+    v1.1 变化：取消对 Coder 源码的 hook；公共业务接口保持兼容；内部接口改为独立监听 + 服务角色 Bearer；
+    统一 Namespace `coder-u-<完整 UUID>`、owner 标签 `lab.example/owner-id`、Home claim `home-<uuid32>`；
+    新增 W3 批量 desired-state、Namespace 状态、无副作用 admission/decide、观测对账，以及 W1 存储任务领取与回报。
+
+    ## 部署形态
+
+    对外路径统一挂载在 Coder 同源前缀 `/api/v2/lab/platform` 之下，与既有 `/api/v2/lab/cluster` 并列。
+    该前缀由 Coder 进程内的 policy bridge 提供，bridge 先执行 Coder 自身的 API key / 会话中间件，
+    再从服务端上下文取出 `coder_user_id`，随后把**签名后的主体信封**转发给 lab-policy 服务。
+    浏览器永远不能直接指定主体；请求体或普通请求头里的 user id、role、namespace、tier、approval
+    标记一律忽略，并在 bridge 处直接剔除。
+
+    内部接口（`/internal/v1/**`）只监听 loopback 或集群内 Service，**不经** Coder 网关暴露，使用
+    服务身份令牌 + HMAC 请求签名，不接受浏览器会话。
+
+    ## 单位
+
+    | 量 | 字段 | 单位 |
+    | --- | --- | --- |
+    | CPU | `cpu_millicores` | 整数 millicores（1 vCPU = 1000） |
+    | 内存 | `memory_bytes` | 整数 bytes（1 GiB = 1073741824） |
+    | 存储 | `scratch_bytes` / `home_bytes` | 整数 bytes |
+    | GPU | `gpu_standard` / `gpu_premium` | 非负整数整卡 |
+    | 并发工作区 | `max_workspaces` | 非负整数 |
+    | 租期 | `duration_seconds` | 整数秒 |
+    | 时间 | `*_at` | RFC 3339 UTC |
+
+    网页负责把 millicores 显示为 vCPU、bytes 显示为 GiB、UTC 转用户时区。服务端不做显示单位转换。
+
+    ## 鉴权与对象级授权
+
+    - 用户端点：需要有效 Coder 会话（`CoderSessionToken` cookie）或 API key（`Coder-Session-Token` 头）。
+    - 用户只能读写自己的对象。访问他人对象返回 `404 NOT_FOUND`，不返回 `403`，避免泄露存在性。
+    - 管理员端点：需要 `Platform Admin` 权限，与计算等级 `advanced` **完全独立**。`advanced` 不是管理员。
+    - 管理员不能审批自己提交的申请（返回 `ACCESS_DENIED`，`reason: self_approval`）；如需该流程，必须由
+      第二名管理员批准，且审计记录双方主体。
+    - 管理员修改等级、额度、撤销授权、强制回收一律写审计；审计只追加，不可改不可删。
+
+    ## 幂等
+
+    所有 `POST` 接受可选 `Idempotency-Key` 头（建议 UUID）。
+    - 同 key + 同方法 + 同路径 + 同请求体 → 返回首次结果，并带 `Idempotency-Replayed: true`。
+    - 同 key 但请求体不同 → `409 IDEMPOTENCY_MISMATCH`，不执行任何写入。
+    - key 保留 24 小时。没有 key 时按普通请求处理，服务端仍用数据库唯一约束防重复副作用。
+
+    ## 分页与排序
+
+    列表端点使用游标分页：`?limit=1..200&cursor=<opaque>`，响应含 `next_cursor`（无更多数据时为 `null`）。
+    `order` 支持 `created_at`、`-created_at`（默认）、`updated_at`、`-updated_at`。游标不透明，客户端不得解析。
+
+    ## 错误
+
+    统一错误体见 `Error`。HTTP 状态映射：
+    `400 VALIDATION_FAILED`、`401 UNAUTHENTICATED`、`403 ACCESS_DENIED`、`404 NOT_FOUND`、
+    `409 CONFLICT|IDEMPOTENCY_MISMATCH|GRANT_EXPIRED|QUOTA_EXCEEDED`（业务冲突）、
+    `422 APPROVAL_REQUIRED|HOME_NOT_READY|NO_CAPACITY`、`429 RATE_LIMITED`、`503 UNAVAILABLE`、`500 INTERNAL`。
+
+    业务拒绝必须用下列稳定 `code`，不允许只返回 500 或笼统的“forbidden”：
+    `ACCESS_DENIED`、`APPROVAL_REQUIRED`、`QUOTA_EXCEEDED`、`HOME_NOT_READY`、`GRANT_EXPIRED`、
+    `GRANT_REVOKED`、`STORAGE_UNAVAILABLE`、`NO_CAPACITY`、`CONFLICT`、`NOT_FOUND`、
+    `VALIDATION_FAILED`、`IDEMPOTENCY_MISMATCH`、`UNAUTHENTICATED`、`RATE_LIMITED`、
+    `UNAVAILABLE`、`INTERNAL`。
+
+    **普通 Pending 不等于权限失败。** 已批准但物理资源不足返回 `NO_CAPACITY`；未获资格返回
+    `APPROVAL_REQUIRED`；额度不足返回 `QUOTA_EXCEEDED`；三者必须可区分。
+
+    ## 版本
+
+    当前 `1.0.0`。新增可选字段、新增枚举值属于向后兼容（客户端必须容忍未知枚举值）。删除字段、
+    改变单位或语义需要新前缀 `/api/v2/lab/platform` → `/api/v3/...`，并保留旧版本至少一个发布周期。
+    `GET /meta` 返回服务端契约版本与策略版本，供页面显示与排障。
+  contact:
+    name: Lab Platform / Worker 2
+  license:
+    name: Internal lab deployment
+tags:
+  - name: meta
+    description: 服务与契约版本
+  - name: me
+    description: 当前用户本人的等级、额度、占用与授权
+  - name: pools
+    description: 资源池能力
+  - name: requests
+    description: 用户提交、撤回与查询申请
+  - name: admin
+    description: 管理员审批、等级与额度、撤销、审计
+  - name: home
+    description: 个人 Home 开通与状态
+  - name: internal
+    description: 内部服务接口（不对外开放，服务身份 + HMAC 签名）
+servers:
+  - url: https://coder.lab.internal/api/v2/lab/platform
+    description: 经 Coder 同源网关暴露的对外接口
+  - url: http://127.0.0.1:8099/api/v2/lab/platform
+    description: lab-policy 本机监听（仅用于排障，默认不绑定公网地址）
+security:
+  - CoderSession: []
+paths:
+  /meta:
+    get:
+      tags: [meta]
+      operationId: getMeta
+      summary: 契约与策略版本
+      description: 匿名可读，只返回版本信息，不泄露用户或集群数据。
+      security: []
+      responses:
+        "200":
+          description: 版本信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Meta"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: 当前用户的等级、额度、占用、预留与 Home 状态
+      description: |
+        `usage` 是已兑现的占用，`reserved` 是已预留但未兑现的部分，`effective` 是 `limits - usage - reserved`。
+        真实用量尚无法取得时，对应字段返回 `null` 并置 `usage_source: "unknown"`，**不得填 0**。
+      responses:
+        "200":
+          description: 本人视图
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /me/usage:
+    get:
+      tags: [me]
+      operationId: getMyUsage
+      summary: 仅返回额度与占用明细
+      responses:
+        "200":
+          description: 额度与占用
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsageView"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /me/grants:
+    get:
+      tags: [me]
+      operationId: listMyGrants
+      summary: 当前用户的有效、未生效与已失效授权
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: state
+          in: query
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/GrantState"
+      responses:
+        "200":
+          description: 授权列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GrantList"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /me/home:
+    get:
+      tags: [home]
+      operationId: getMyHome
+      summary: 本人 Home 开通状态与有效限额
+      description: |
+        `status` 与 `quota` 分开表达。`status=READY` 且 `quota.configured=true` 才允许启动工作区。
+        未配置容量时返回 `quota.configured=false`，不返回 0 冒充“空盘”。
+      responses:
+        "200":
+          description: Home 状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Home"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /pools:
+    get:
+      tags: [pools]
+      operationId: listPools
+      summary: 资源池类别与当前可申请能力
+      description: |
+        `available` 只表达平台是否开放该池，不代表物理空闲。无硬件的 `gpu-premium` 必须
+        `open=false` 且给出 `closed_reason`，页面不得显示为可启动。
+      responses:
+        "200":
+          description: 资源池列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Pool"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /requests:
+    get:
+      tags: [requests]
+      operationId: listMyRequests
+      summary: 自己的申请列表
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: status
+          in: query
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/RequestStatus"
+        - name: pool
+          in: query
+          schema:
+            $ref: "#/components/schemas/PoolId"
+      responses:
+        "200":
+          description: 申请列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [requests]
+      operationId: createRequest
+      summary: 提交越级或限额申请
+      description: |
+        服务端从会话取 `subject_id`，忽略请求体里的任何用户标识。
+        同一用户对同一 (pool, spec) 存在 `PENDING` 申请时，重复提交返回该申请并带
+        `Idempotency-Replayed: true`，不产生第二条。
+        若用户默认资格已允许该池、且该规格在 `basic` 单工作区边界内，服务端直接返回
+        `422 APPROVAL_REQUIRED` 之外的 `409 CONFLICT`（`code=APPROVAL_NOT_REQUIRED`），
+        提示无需申请，避免审批噪音。
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRequest"
+      responses:
+        "201":
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+        "409":
+          description: 已存在等价的 PENDING 申请（返回该申请），或无需审批
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /requests/{request_id}:
+    get:
+      tags: [requests]
+      operationId: getRequest
+      summary: 查询自己的申请
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: 申请详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /requests/{request_id}/cancel:
+    post:
+      tags: [requests]
+      operationId: cancelRequest
+      summary: 撤回自己的待审批申请
+      description: 只有 `PENDING` 可撤回。已批准返回 `409 CONFLICT`；撤销已发出的 Grant 需管理员操作。
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: 已撤回
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/requests:
+    get:
+      tags: [admin]
+      operationId: adminListRequests
+      summary: 管理员查看申请队列
+      description: 按状态、池、主体过滤。默认只返回 `PENDING`，按提交时间升序。
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: status
+          in: query
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/RequestStatus"
+        - name: pool
+          in: query
+          schema:
+            $ref: "#/components/schemas/PoolId"
+        - name: subject_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [created_at, -created_at, updated_at, -updated_at]
+            default: created_at
+      responses:
+        "200":
+          description: 申请列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestList"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/requests/{request_id}/approve:
+    post:
+      tags: [admin]
+      operationId: approveRequest
+      summary: 批准申请并签发限时 Grant
+      description: |
+        批准在一个数据库事务内完成：校验申请人仍有资格、额度未被其他批准耗尽、
+        该请求仍是 `PENDING`；写入 `Grant`（绑定 subject/pool/规格/有效期/次数/并发范围），
+        把请求置为 `APPROVED`，写审计。并发重复批准只有一个成功，其余返回 `409 CONFLICT`。
+
+        `grant` 的 `valid_from` 可立即生效或排期；`valid_until` 必须晚于 `valid_from`。
+        批准**不等于**物理资源预留，`reservation` 由后续准入创建。
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveRequest"
+      responses:
+        "200":
+          description: 已批准，返回请求与签发的 Grant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalResult"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/requests/{request_id}/reject:
+    post:
+      tags: [admin]
+      operationId: rejectRequest
+      summary: 拒绝申请
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        "200":
+          description: 已拒绝
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRequest"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/grants:
+    get:
+      tags: [admin]
+      operationId: adminListGrants
+      summary: 管理员查看授权
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: subject_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: state
+          in: query
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/GrantState"
+      responses:
+        "200":
+          description: 授权列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GrantList"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/grants/{grant_id}/revoke:
+    post:
+      tags: [admin]
+      operationId: revokeGrant
+      summary: 撤销授权
+      description: |
+        撤销立即生效：新预留被拒绝（`GRANT_REVOKED`）。已在运行的工作负载不自动删除，
+        除非配置 `stop_running=true`，此时通过 Coder 生命周期停停（写 `pending_reclaim` 审计），
+        不删除 Home、PVC 或配额注册表。
+      parameters:
+        - $ref: "#/components/parameters/GrantId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                stop_running:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: 已撤销
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Grant"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/users:
+    get:
+      tags: [admin]
+      operationId: adminListUsers
+      summary: 管理员查看用户等级与额度
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: q
+          in: query
+          description: 按用户名或显示名模糊匹配
+          schema:
+            type: string
+            maxLength: 100
+        - name: tier
+          in: query
+          schema:
+            $ref: "#/components/schemas/Tier"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/AccountStatus"
+      responses:
+        "200":
+          description: 用户列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/users/{coder_user_id}:
+    get:
+      tags: [admin]
+      operationId: adminGetUser
+      summary: 管理员查看单个用户的等级、额度、占用与 Home
+      parameters:
+        - $ref: "#/components/parameters/CoderUserId"
+      responses:
+        "200":
+          description: 用户详情
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      tags: [admin]
+      operationId: adminUpdateUser
+      summary: 修改等级、额度或账号状态
+      description: |
+        部分更新：只提交需要改的字段。改等级只改默认资格，不追溯已签发的 Grant。
+        降级不会静默终止运行中的工作区；超出新额度的部分标记 `over_budget` 并在页面提示，
+        由管理员按制度决定是否收回。所有变更写审计。
+        `access_tier` 与管理员权限无关；本接口不能授予管理员权限。
+      parameters:
+        - $ref: "#/components/parameters/CoderUserId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUser"
+      responses:
+        "200":
+          description: 更新后的用户
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/users/{coder_user_id}/home:
+    get:
+      tags: [home, admin]
+      operationId: adminGetHome
+      summary: 管理员查看指定用户的 Home
+      parameters:
+        - $ref: "#/components/parameters/CoderUserId"
+      responses:
+        "200":
+          description: Home 状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Home"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      tags: [home, admin]
+      operationId: adminProvisionHome
+      summary: 为指定用户开通 Home（幂等任务）
+      description: |
+        提交一个幂等的存储开通任务；立即返回 `202` 与任务句柄，不等待存储就绪。
+        同一用户存在进行中的任务时返回该任务，不重复创建。服务端不接受任意主机路径、
+        命令或下载 URL；容量来自该用户的额度配置。
+      parameters:
+        - $ref: "#/components/parameters/CoderUserId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                requested_bytes:
+                  type: integer
+                  format: int64
+                  minimum: 0
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Home"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /admin/audit:
+    get:
+      tags: [admin]
+      operationId: adminListAudit
+      summary: 查询审计
+      description: 只追加日志。支持按操作人、主体、动作、对象与时间范围过滤。
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: actor_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: subject_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/AuditAction"
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: 审计列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditList"
+        default:
+          $ref: "#/components/responses/Error"
+
+  # ---------------------------------------------------------------------------
+  # Internal service-to-service API. Not reachable through the Coder gateway.
+  # ---------------------------------------------------------------------------
+  # ---------------------------------------------------------------------------
+  # Internal service API, v1.1. Served on a separate listener that is never
+  # routed through the public gateway. Every call carries a Bearer service token
+  # whose role is checked per endpoint.
+  # ---------------------------------------------------------------------------
+  /internal/v1/admission/decide:
+    post:
+      tags: [internal]
+      operationId: decideAdmission
+      summary: 无副作用的准入判定（W3 admission webhook）
+      description: |
+        纯读取判定：不扣额度、不改 Grant、不写预留。准入会被重试、DryRun 或被其他控制器
+        拒绝，因此任何写入都必须由 `workspaces/admit` 或观测回报完成。
+
+        `subject` 由 W3 从受管 Namespace 的 `lab.example/owner-id` 标签与服务端记录推导，
+        不接受工作负载自带字段。`allow=false` 时 `code` 必填；`allow=true` 时不得带 `code`。
+        超时、5xx 或解析失败一律按失败关闭处理。
+      security:
+        - ServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdmissionDecisionRequest"
+      responses:
+        "200":
+          description: 判定结果（含允许时 W3 需要投影的约束）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdmissionDecisionResponse"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/runtime/desired-state:
+    get:
+      tags: [internal]
+      operationId: getDesiredState
+      summary: 全量期望状态快照（W3 投影用）
+      description: |
+        批量返回所有受管用户的等级、配额投影、Home 状态与工作区。`revision` 单调递增，
+        W3 记录已应用 revision，旧快照不得回写。零额度必须显式投影为 0，不能省略字段
+        而变成不限额。
+      security:
+        - ServiceBearer: []
+      parameters:
+        - name: revision_after
+          in: query
+          description: 只返回比该 revision 更新时的快照；用于轮询
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 期望状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesiredState"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/runtime/namespaces:
+    post:
+      tags: [internal]
+      operationId: reportNamespaceStatus
+      summary: Namespace 投影状态回报（W3 推送）
+      description: |
+        `ready=true` 只表示该用户的投影对象已成功 server-side apply，不表示 Pod 已调度。
+        W2 用它决定是否可以接受工作区构建；`ready=false` 时受管创建失败关闭。
+      security:
+        - ServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NamespaceStatusReport"
+      responses:
+        "202":
+          description: 已接受
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportAck"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/runtime/observations:
+    post:
+      tags: [internal]
+      operationId: reportObservations
+      summary: 实际资源观测与漂移回报（W3/W1 推送）
+      description: |
+        上报真实对象与其规格。W2 只把它当作观测，**不据此扣额度**；账本变化只发生在
+        工作区被准入、兑现或释放时。用于区分「build 记录存在」与「Pod 真正运行」，
+        并驱动对账状态：创建失败、长时间 Pending、进程崩溃、停止未完成、节点失联。
+      security:
+        - ServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObservationReport"
+      responses:
+        "202":
+          description: 已接受，返回发现的漂移
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservationAck"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/workspaces/admit:
+    post:
+      tags: [internal]
+      operationId: admitWorkspace
+      summary: 受控模板 helper 的同步预检与预留
+      description: |
+        由管理员受控模板里的 lab-policy helper 在 Terraform apply 前调用。helper 使用
+        provisioner 角色的服务令牌（只读模板可见，绝不进入用户参数、日志或工作区）。
+
+        W2 用官方 Coder API 交叉核对：主体存在且 active、`workspace_id` 的 owner 与
+        `coder_user_id` 一致、workspace 的模板属于已登记白名单、当前 build 的模板版本与
+        `template_version_id` 一致。任一不一致拒绝。
+
+        幂等键 `build_intent` 必须由 helper 从 **build id** 派生（不是 workspace+transition），
+        同一次重试复用同一预留，不同次启动/更新各自独立。
+      security:
+        - ServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceAdmitRequest"
+      responses:
+        "200":
+          description: 准入通过并已预留（或复用同一 intent 的预留）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceAdmitResponse"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/workspaces/{workspace_id}/binding:
+    post:
+      tags: [internal]
+      operationId: registerWorkspaceBinding
+      summary: 登记可信 Workspace 绑定与规格版本
+      description: |
+        由 helper 在工作区资源创建后调用。绑定校验 owner、预留、build 与规格四者一致；
+        同一用户可以有多个 Workspace（namespace 不再唯一）。同一 Workspace 的新 build
+        可以更新规格版本，旧版本保留为历史，不再视为永久冲突。
+      security:
+        - ServiceBearer: []
+      parameters:
+        - name: workspace_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceBindingV11"
+      responses:
+        "201":
+          description: 已登记
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceBindingV11"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/workspaces/{workspace_id}/released:
+    post:
+      tags: [internal]
+      operationId: releaseWorkspace
+      summary: 停止或删除后释放计算占用
+      description: |
+        幂等。必须由观测确认 Pod 已消失后才调用，不能在提交 Stop 或创建 build 记录时
+        就承诺 GPU 空闲。保留 Home、PVC、绑定与配额注册表。
+      security:
+        - ServiceBearer: []
+      parameters:
+        - name: workspace_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  $ref: "#/components/schemas/ReleaseReason"
+                observed_at:
+                  type: string
+                  format: date-time
+      responses:
+        "200":
+          description: 释放结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [released]
+                properties:
+                  released:
+                    type: boolean
+                  reservation:
+                    $ref: "#/components/schemas/Reservation"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/storage/tasks/claim:
+    post:
+      tags: [internal]
+      operationId: claimStorageTask
+      summary: W1 领取 Home 开通任务
+      description: |
+        长轮询领取。任务只包含 `task_id`、`coder_user_id`、`username`、`quota_bytes` 与
+        `namespace`；服务端不接受任意主机路径、命令或下载 URL。同一任务重复领取返回同一
+        payload，执行器用 `task_id` 做幂等。
+      security:
+        - ServiceBearer: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                worker_id:
+                  type: string
+                wait_seconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 30
+                  default: 0
+      responses:
+        "200":
+          description: 任务或空
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageTask"
+        default:
+          $ref: "#/components/responses/Error"
+
+  /internal/v1/storage/tasks/{task_id}/report:
+    post:
+      tags: [internal]
+      operationId: reportStorageTask
+      summary: W1 回报 Home 开通结果
+      description: |
+        幂等回报。`status=READY` 必须带可信的 claim/volume/uid/gid/project_id、
+        硬限额与限额机制（只有声明没有强制不得 READY）。W2 校验归属后更新 Home，
+        写入审计并唤醒等待中的 `/me/home`。
+      security:
+        - ServiceBearer: []
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StorageTaskReport"
+      responses:
+        "200":
+          description: 已接受
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Home"
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    CoderSession:
+      type: apiKey
+      in: cookie
+      name: CoderSessionToken
+      description: Coder 登录会话。也接受 `Coder-Session-Token` 请求头，用于 CLI。
+    ServiceBearer:
+      type: http
+      scheme: bearer
+      description: |
+        Internal service token with a role claim (runtime, storage or provisioner).
+        Only accepted on the internal listener; the public listener rejects it.
+        The role is enforced per endpoint; a shared host or cluster does not
+        widen it.
+    ServiceToken:
+      type: apiKey
+      in: header
+      name: X-Lab-Service-Token
+      description: |
+        服务身份令牌。必须同时提供 `X-Lab-Timestamp`（RFC3339，±300 秒）、
+        `X-Lab-Nonce`（128-bit 随机，服务端按 10 分钟去重）与
+        `X-Lab-Signature`（`hex(HMAC-SHA256(key, method + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + sha256(body)))`）。
+        只接受来自 loopback 或受限 Service CIDR 的连接。
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        maxLength: 512
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    RequestId:
+      name: request_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    GrantId:
+      name: grant_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CoderUserId:
+      name: coder_user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Error:
+      description: 统一错误响应
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Meta:
+      type: object
+      required: [service, contract_version, policy_version]
+      properties:
+        service:
+          type: string
+          const: lab-policy
+        contract_version:
+          type: string
+          example: 1.0.0
+        policy_version:
+          type: string
+          description: 策略与默认额度的版本标识，变更时递增
+          example: 2026-11-13.1
+        build:
+          type: object
+          properties:
+            commit:
+              type: string
+            built_at:
+              type: string
+              format: date-time
+
+    Tier:
+      type: string
+      enum: [basic, gpu, advanced]
+      description: 计算资源资格等级。与管理员权限无关。
+
+    AccountStatus:
+      type: string
+      enum: [active, suspended]
+
+    PoolId:
+      type: string
+      enum: [cpu, gpu-standard, gpu-premium, system]
+
+    Pool:
+      type: object
+      required: [id, display_name, open, requires_approval_for, gpu_model, gpu_count_total]
+      properties:
+        id:
+          $ref: "#/components/schemas/PoolId"
+        display_name:
+          type: string
+        open:
+          type: boolean
+          description: 平台是否开放该池；`gpu-premium` 无硬件时必须为 false
+        closed_reason:
+          type: string
+        requires_approval_for:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tier"
+          description: 这些等级申请该池需要审批；其余等级直接申请
+        gpu_model:
+          type: string
+          description: 该池当前 GPU 型号；CPU 池为 `none`
+        gpu_count_total:
+          type: integer
+          minimum: 0
+          description: 池内整卡总数；未知时返回 `null`
+        gpu_count_allocated:
+          type: integer
+          minimum: 0
+          description: 已分配整卡；未知时返回 `null`
+        max_lease_seconds:
+          type: integer
+          minimum: 0
+
+    RequestStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED]
+
+    GrantState:
+      type: string
+      enum: [SCHEDULED, ACTIVE, EXPIRED, REVOKED, EXHAUSTED]
+
+    ReservationState:
+      type: string
+      enum: [RESERVED, COMMITTED, RELEASED, EXPIRED]
+
+    HomeStatus:
+      type: string
+      enum: [NOT_CONFIGURED, PROVISIONING, READY, FAILED, SUSPENDED]
+
+    ReleaseReason:
+      type: string
+      enum: [build_failed, client_cancelled, timed_out, spec_changed, reclaimed, admin]
+
+    AuditAction:
+      type: string
+      enum:
+        - request.create
+        - request.cancel
+        - request.approve
+        - request.reject
+        - grant.issue
+        - grant.revoke
+        - grant.expire
+        - reservation.create
+        - reservation.commit
+        - reservation.release
+        - reservation.expire
+        - user.tier.update
+        - user.budget.update
+        - user.status.update
+        - user.admin.grant
+        - user.admin.revoke
+        - home.provision.request
+        - home.provision.ready
+        - home.provision.fail
+        - home.retry
+        - binding.register
+        - binding.conflict
+        - admission.deny
+        - ledger.reconcile
+
+    ResourceSpec:
+      type: object
+      description: 规范化的资源规格
+      required: [cpu_millicores, memory_bytes, gpu_standard, gpu_premium]
+      properties:
+        cpu_millicores:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 整数 millicores；0.5 vCPU = 500
+        memory_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 1 GiB = 1073741824
+        gpu_standard:
+          type: integer
+          minimum: 0
+          maximum: 64
+        gpu_premium:
+          type: integer
+          minimum: 0
+          maximum: 64
+        scratch_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+
+    Budget:
+      type: object
+      description: 额度上限；未配置的项为 null，表示“未配置”而不是 0
+      properties:
+        cpu_millicores:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        gpu_standard:
+          type: integer
+        gpu_premium:
+          type: integer
+        max_workspaces:
+          type: integer
+        scratch_bytes:
+          type: integer
+          format: int64
+        home_bytes:
+          type: integer
+          format: int64
+
+    Usage:
+      type: object
+      description: 已占用（已兑现）或已预留的数量；未知量为 null
+      properties:
+        cpu_millicores:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        gpu_standard:
+          type: integer
+        gpu_premium:
+          type: integer
+        workspaces:
+          type: integer
+        scratch_bytes:
+          type: integer
+          format: int64
+        home_bytes:
+          type: integer
+          format: int64
+
+    UsageView:
+      type: object
+      required: [limits, usage, reserved, effective, usage_source]
+      properties:
+        limits:
+          $ref: "#/components/schemas/Budget"
+        usage:
+          $ref: "#/components/schemas/Usage"
+        reserved:
+          $ref: "#/components/schemas/Usage"
+        effective:
+          $ref: "#/components/schemas/Usage"
+          description: limits - usage - reserved，逐项计算；limits 未配置的项为 null
+        usage_source:
+          type: string
+          enum: [ledger, mixed, unknown]
+          description: ledger=全部来自账本；mixed=部分来自上报；unknown=真实用量不可得
+        over_budget:
+          type: boolean
+          description: 任一维度 usage+reserved 超过 limits
+        observed_at:
+          type: string
+          format: date-time
+
+    Subject:
+      type: object
+      required: [coder_user_id, username, tier, is_admin, status]
+      properties:
+        coder_user_id:
+          type: string
+          format: uuid
+          description: 不可变主键，来自 Coder 服务端
+        username:
+          type: string
+          description: 仅用于显示与 URL，不作为授权或存储所有权主键
+        display_name:
+          type: string
+        tier:
+          $ref: "#/components/schemas/Tier"
+        is_admin:
+          type: boolean
+          description: Platform Admin，独立于 tier
+        status:
+          $ref: "#/components/schemas/AccountStatus"
+
+    GrantSpec:
+      type: object
+      required: [pool, max_spec, max_uses, max_concurrent]
+      properties:
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        max_spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        max_uses:
+          type: integer
+          minimum: 1
+          description: 该 Grant 最多可兑现次数；与后端的 `uses_consumed` 比较
+        max_concurrent:
+          type: integer
+          minimum: 1
+          description: 同时生效的预留/占用上限
+
+    Grant:
+      type: object
+      required:
+        - id
+        - subject_id
+        - request_id
+        - spec
+        - state
+        - valid_from
+        - valid_until
+        - uses_consumed
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        subject_id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+        spec:
+          $ref: "#/components/schemas/GrantSpec"
+        state:
+          $ref: "#/components/schemas/GrantState"
+        valid_from:
+          type: string
+          format: date-time
+        valid_until:
+          type: string
+          format: date-time
+        uses_consumed:
+          type: integer
+          minimum: 0
+        workspace_id:
+          type: string
+          format: uuid
+          description: 若 Grant 限定单个工作区则填写；为 null 表示可用次数/并发范围内多工作区
+        revoked_at:
+          type: string
+          format: date-time
+        revoke_reason:
+          type: string
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    AccessRequest:
+      type: object
+      required:
+        - id
+        - subject_id
+        - status
+        - spec
+        - duration_seconds
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        subject_id:
+          type: string
+          format: uuid
+        subject:
+          $ref: "#/components/schemas/Subject"
+          description: 管理员视图填充；本人视图可省略
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        duration_seconds:
+          type: integer
+          minimum: 60
+          maximum: 2592000
+        reason:
+          type: string
+          maxLength: 2000
+        workspace_id:
+          type: string
+          format: uuid
+          description: 申请时可选绑定既有工作区
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        decision:
+          type: object
+          properties:
+            actor_id:
+              type: string
+              format: uuid
+            reason:
+              type: string
+            decided_at:
+              type: string
+              format: date-time
+        grant_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateRequest:
+      type: object
+      required: [pool, spec, duration_seconds, reason]
+      additionalProperties: false
+      properties:
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        duration_seconds:
+          type: integer
+          minimum: 60
+          maximum: 2592000
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+    ApproveRequest:
+      type: object
+      required: [valid_from, valid_until, reason]
+      properties:
+        valid_from:
+          type: string
+          format: date-time
+        valid_until:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    ApprovalResult:
+      type: object
+      required: [request, grant]
+      properties:
+        request:
+          $ref: "#/components/schemas/AccessRequest"
+        grant:
+          $ref: "#/components/schemas/Grant"
+
+    HomeQuota:
+      type: object
+      required: [configured]
+      properties:
+        configured:
+          type: boolean
+          description: false 表示容量未设置；此时不得启动工作区
+        hard_limit_bytes:
+          type: integer
+          format: int64
+        used_bytes:
+          type: integer
+          format: int64
+        enforce:
+          type: string
+          enum: [project_quota, filesystem_quota, unknown]
+          description: 真实硬限额机制；只有声明而无强制时不得标 ready
+
+    Home:
+      type: object
+      required: [coder_user_id, status, quota]
+      properties:
+        coder_user_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/HomeStatus"
+        quota:
+          $ref: "#/components/schemas/HomeQuota"
+        backend:
+          type: object
+          description: 存储后端信息；不返回任何主机路径以外的可执行参数
+          properties:
+            kind:
+              type: string
+              enum: [nfs, nas, local]
+            volume_name:
+              type: string
+            uid:
+              type: integer
+            gid:
+              type: integer
+            project_id:
+              type: integer
+            registered_at:
+              type: string
+              format: date-time
+        last_error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            at:
+              type: string
+              format: date-time
+            retryable:
+              type: boolean
+        provision_task_id:
+          type: string
+          format: uuid
+        updated_at:
+          type: string
+          format: date-time
+
+    WorkspaceBinding:
+      type: object
+      required:
+        - workspace_id
+        - coder_user_id
+        - template_id
+        - template_version_id
+        - namespace
+        - spec
+        - reservation_id
+      properties:
+        workspace_id:
+          type: string
+          format: uuid
+        workspace_name:
+          type: string
+        coder_user_id:
+          type: string
+          format: uuid
+        template_id:
+          type: string
+          format: uuid
+        template_version_id:
+          type: string
+          format: uuid
+        namespace:
+          type: string
+          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        reservation_id:
+          type: string
+          format: uuid
+        build_id:
+          type: string
+          format: uuid
+        registered_at:
+          type: string
+          format: date-time
+
+    Me:
+      type: object
+      required: [subject, usage, grants, home, pools]
+      properties:
+        subject:
+          $ref: "#/components/schemas/Subject"
+        usage:
+          $ref: "#/components/schemas/UsageView"
+        grants:
+          type: array
+          items:
+            $ref: "#/components/schemas/Grant"
+        home:
+          $ref: "#/components/schemas/Home"
+        pools:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pool"
+
+    RequestList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessRequest"
+        next_cursor:
+          type: [string, "null"]
+
+    GrantList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Grant"
+        next_cursor:
+          type: [string, "null"]
+
+    AuditList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+        next_cursor:
+          type: [string, "null"]
+
+    AuditEvent:
+      type: object
+      required: [id, action, actor_id, occurred_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          $ref: "#/components/schemas/AuditAction"
+        actor_id:
+          type: string
+          format: uuid
+          description: 操作人；系统动作为 nil UUID
+        subject_id:
+          type: string
+          format: uuid
+        resource_type:
+          type: string
+        resource_id:
+          type: string
+        decision:
+          type: string
+          enum: [allow, deny, info]
+        reason:
+          type: string
+        old_state:
+          type: object
+          additionalProperties: true
+        new_state:
+          type: object
+          additionalProperties: true
+        correlation_id:
+          type: string
+        source_ip:
+          type: string
+        workspace_id:
+          type: string
+          format: uuid
+        grant_id:
+          type: string
+          format: uuid
+        occurred_at:
+          type: string
+          format: date-time
+
+    AdminUser:
+      type: object
+      required: [subject, limits, usage, reserved, home]
+      properties:
+        subject:
+          $ref: "#/components/schemas/Subject"
+        limits:
+          $ref: "#/components/schemas/Budget"
+        usage:
+          $ref: "#/components/schemas/Usage"
+        reserved:
+          $ref: "#/components/schemas/Usage"
+        home:
+          $ref: "#/components/schemas/Home"
+        grants:
+          type: array
+          items:
+            $ref: "#/components/schemas/Grant"
+
+    UserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUser"
+        next_cursor:
+          type: [string, "null"]
+
+    UpdateUser:
+      type: object
+      additionalProperties: false
+      properties:
+        tier:
+          $ref: "#/components/schemas/Tier"
+        status:
+          $ref: "#/components/schemas/AccountStatus"
+        limits:
+          $ref: "#/components/schemas/Budget"
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    AdmissionRequest:
+      type: object
+      required:
+        - subject_id
+        - workspace_id
+        - transition
+        - template_id
+        - template_version_id
+        - spec
+        - build_intent_id
+      properties:
+        subject_id:
+          type: string
+          format: uuid
+          description: bridge 从 Coder 会话取得；与签名主体不一致则拒绝
+        workspace_id:
+          type: string
+          format: uuid
+        workspace_name:
+          type: string
+        transition:
+          type: string
+          enum: [create, start, update, restart]
+        template_id:
+          type: string
+          format: uuid
+        template_version_id:
+          type: string
+          format: uuid
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        duration_seconds:
+          type: integer
+          minimum: 60
+        build_intent_id:
+          type: string
+          format: uuid
+          description: 由 bridge 生成的一次构建意图 ID，用于幂等键
+        grant_id:
+          type: string
+          format: uuid
+          description: 可选；指定则由服务端核验绑定，不能替代资格判定
+        organization_id:
+          type: string
+          format: uuid
+
+    AdmissionDecision:
+      type: object
+      required: [decision, reservation]
+      properties:
+        decision:
+          type: string
+          enum: [allow]
+        reservation:
+          $ref: "#/components/schemas/Reservation"
+        warnings:
+          type: array
+          items:
+            type: string
+          description: 非阻断提示，例如“接近额度上限”“Grant 将在 1 小时内到期”
+
+    Reservation:
+      type: object
+      required:
+        - id
+        - subject_id
+        - workspace_id
+        - spec
+        - state
+        - created_at
+        - expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        subject_id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        grant_id:
+          type: string
+          format: uuid
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        state:
+          $ref: "#/components/schemas/ReservationState"
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        committed_at:
+          type: string
+          format: date-time
+        released_at:
+          type: string
+          format: date-time
+        release_reason:
+          $ref: "#/components/schemas/ReleaseReason"
+
+    CommitReservation:
+      type: object
+      required: [build_id, workspace_id]
+      properties:
+        build_id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+
+    UsageReportEntry:
+      type: object
+      required: [workspace_id, coder_user_id, namespace, spec, observed_at, source]
+      properties:
+        workspace_id:
+          type: string
+          format: uuid
+        coder_user_id:
+          type: string
+          format: uuid
+        namespace:
+          type: string
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        observed_at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [kubernetes, coder, storage]
+
+    UsageReport:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/UsageReportEntry"
+
+    UsageReportAck:
+      type: object
+      required: [accepted, rejected, drifts]
+      properties:
+        accepted:
+          type: integer
+        rejected:
+          type: integer
+        drifts:
+          type: array
+          items:
+            type: object
+            properties:
+              workspace_id:
+                type: string
+                format: uuid
+              kind:
+                type: string
+                enum: [ledger_without_object, object_without_ledger, spec_mismatch]
+              detail:
+                type: string
+
+    PolicySnapshot:
+      type: object
+      required: [subject, limits, usage, effective_grants, home_ready, revision]
+      properties:
+        subject:
+          $ref: "#/components/schemas/Subject"
+        limits:
+          $ref: "#/components/schemas/Budget"
+        usage:
+          $ref: "#/components/schemas/UsageView"
+        effective_grants:
+          type: array
+          items:
+            $ref: "#/components/schemas/Grant"
+        home_ready:
+          type: boolean
+        pools_allowed:
+          type: array
+          items:
+            $ref: "#/components/schemas/PoolId"
+        revision:
+          type: integer
+          format: int64
+          description: 单调递增的策略版本，用于 W3 缓存失效
+        observed_at:
+          type: string
+          format: date-time
+
+    NamespaceDesiredState:
+      type: object
+      required: [coder_user_id, namespace, revision, quota, labels]
+      properties:
+        coder_user_id:
+          type: string
+          format: uuid
+        namespace:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        quota:
+          type: object
+          properties:
+            cpu_millicores:
+              type: integer
+              format: int64
+            memory_bytes:
+              type: integer
+              format: int64
+            gpu_standard:
+              type: integer
+            gpu_premium:
+              type: integer
+            max_workspaces:
+              type: integer
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+          description: W3 投影到 Namespace 的标签（仅供展示与选择器；不作为授权依据）
+
+    ServiceRole:
+      type: string
+      enum: [runtime, storage, provisioner]
+      description: |
+        服务令牌的角色。`runtime` 只能调用 admission/decide、desired-state、namespaces、
+        observations 与 released；`storage` 只能领取/回报存储任务与上报存储观测；
+        `provisioner` 只能调用 workspaces/admit 与 binding。跨角色调用返回
+        `403 ACCESS_DENIED`，不因共享主机或同一集群而放宽。
+
+    QuotaProjection:
+      type: object
+      required: [cpu_millicores, memory_bytes, gpu_total, gpu_standard, gpu_premium, pods, ephemeral_storage_bytes]
+      description: |
+        投影到 Namespace 的硬上限。**所有字段必须显式出现**；0 表示禁止，不能省略
+        而退回不限额。`gpu_total == gpu_standard + gpu_premium`。
+      properties:
+        cpu_millicores:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        gpu_total:
+          type: integer
+        gpu_standard:
+          type: integer
+        gpu_premium:
+          type: integer
+        pods:
+          type: integer
+        ephemeral_storage_bytes:
+          type: integer
+          format: int64
+
+    HomeProjection:
+      type: object
+      required: [claim, ready]
+      properties:
+        claim:
+          type: string
+          description: "`home-<uuid32>`，由 W1 登记"
+        volume:
+          type: string
+        ready:
+          type: boolean
+        hard_limit_bytes:
+          type: integer
+          format: int64
+        used_bytes:
+          type: integer
+          format: int64
+        enforce:
+          type: string
+          enum: [project_quota, filesystem_quota, unknown]
+
+    ScratchProjection:
+      type: object
+      required: [enabled, storage_class, max_gib]
+      description: 供给链未验证前 `enabled=false`，不回退系统盘 emptyDir。
+      properties:
+        enabled:
+          type: boolean
+        storage_class:
+          type: string
+        max_gib:
+          type: integer
+
+    WorkspaceProjection:
+      type: object
+      required: [id, state, spec_revision]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [starting, running, stopping, stopped, failed, unknown]
+        spec_revision:
+          type: integer
+          format: int64
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        cpu_millicores:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        gpu_standard:
+          type: integer
+        gpu_premium:
+          type: integer
+
+    DesiredStateUser:
+      type: object
+      required: [user_id, username, status, tier, namespace, quota, home, scratch, workspaces, revision]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        status:
+          $ref: "#/components/schemas/AccountStatus"
+        tier:
+          $ref: "#/components/schemas/Tier"
+        namespace:
+          type: string
+          description: "`coder-u-<完整规范 UUID>`，不得截短"
+        owner_label:
+          type: string
+          description: "`lab.example/owner-id` 的值，等于 user_id"
+        quota:
+          $ref: "#/components/schemas/QuotaProjection"
+        home:
+          $ref: "#/components/schemas/HomeProjection"
+        scratch:
+          $ref: "#/components/schemas/ScratchProjection"
+        workspaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceProjection"
+        revision:
+          type: integer
+          format: int64
+
+    DesiredState:
+      type: object
+      required: [api_version, kind, version, generated_at, revision, provisioner, coder, users]
+      properties:
+        api_version:
+          type: string
+          const: lab.internal/v1
+        kind:
+          type: string
+          const: DesiredState
+        version:
+          type: integer
+          const: 1
+        generated_at:
+          type: string
+          format: date-time
+        revision:
+          type: integer
+          format: int64
+          description: 单调递增；W3 拒绝比已应用更旧的快照
+        provisioner:
+          type: object
+          required: [namespace, service_account]
+          properties:
+            namespace:
+              type: string
+            service_account:
+              type: string
+        coder:
+          type: object
+          required: [namespace, service_port]
+          properties:
+            namespace:
+              type: string
+            service_port:
+              type: integer
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/DesiredStateUser"
+
+    AdmissionSubject:
+      type: object
+      required: [user_id, namespace, workspace_id]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        namespace:
+          type: string
+        workspace_id:
+          type: string
+          format: uuid
+
+    AdmissionObject:
+      type: object
+      required: [uid, operation, kind, name, pool, cpu_millicores, memory_bytes, ephemeral_storage_bytes, gpu_count, containers, init_containers]
+      properties:
+        uid:
+          type: string
+        operation:
+          type: string
+          enum: [CREATE, UPDATE]
+        kind:
+          type: string
+        name:
+          type: string
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        cpu_millicores:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        ephemeral_storage_bytes:
+          type: integer
+          format: int64
+        gpu_count:
+          type: integer
+        gpu_model:
+          type: string
+        containers:
+          type: integer
+        init_containers:
+          type: integer
+        pod_labels:
+          type: object
+          additionalProperties:
+            type: string
+
+    AdmissionDecisionRequest:
+      type: object
+      required: [api_version, kind, subject, request]
+      properties:
+        api_version:
+          type: string
+          const: lab.internal/v1
+        kind:
+          type: string
+          const: AdmissionDecisionRequest
+        subject:
+          $ref: "#/components/schemas/AdmissionSubject"
+        request:
+          $ref: "#/components/schemas/AdmissionObject"
+
+    AdmissionConstraints:
+      type: object
+      properties:
+        volume_claims:
+          type: array
+          items:
+            type: string
+        storage_classes:
+          type: array
+          items:
+            type: string
+        gpu_models:
+          type: array
+          items:
+            type: string
+        pools:
+          type: array
+          items:
+            $ref: "#/components/schemas/PoolId"
+        max_cpu_millicores:
+          type: integer
+          format: int64
+        max_memory_bytes:
+          type: integer
+          format: int64
+        max_gpu:
+          type: integer
+        scratch_max_bytes:
+          type: integer
+          format: int64
+
+    AdmissionDecisionResponse:
+      type: object
+      required: [allow, decision_id, constraints]
+      properties:
+        allow:
+          type: boolean
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        reason:
+          type: string
+        decision_id:
+          type: string
+        constraints:
+          $ref: "#/components/schemas/AdmissionConstraints"
+
+    NamespaceStatus:
+      type: object
+      required: [user_id, namespace, ready, applied]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        namespace:
+          type: string
+        tier:
+          $ref: "#/components/schemas/Tier"
+        suspended:
+          type: boolean
+        ready:
+          type: boolean
+        applied:
+          type: integer
+          description: 已成功 apply 的对象数
+        revision:
+          type: integer
+          format: int64
+        message:
+          type: string
+
+    NamespaceStatusReport:
+      type: object
+      required: [api_version, kind, reported_at, statuses]
+      properties:
+        api_version:
+          type: string
+          const: lab.internal/v1
+        kind:
+          type: string
+          const: NamespaceStatusReport
+        reported_at:
+          type: string
+          format: date-time
+        statuses:
+          type: array
+          items:
+            $ref: "#/components/schemas/NamespaceStatus"
+
+    ReportAck:
+      type: object
+      required: [accepted, rejected]
+      properties:
+        accepted:
+          type: integer
+        rejected:
+          type: integer
+        revision:
+          type: integer
+          format: int64
+
+    Observation:
+      type: object
+      required: [workspace_id, coder_user_id, namespace, kind, state, observed_at]
+      properties:
+        workspace_id:
+          type: string
+          format: uuid
+        coder_user_id:
+          type: string
+          format: uuid
+        namespace:
+          type: string
+        kind:
+          type: string
+          enum: [pod, deployment, pvc, node]
+        name:
+          type: string
+        uid:
+          type: string
+          description: Kubernetes 对象 UID，用于识别重建
+        state:
+          type: string
+          enum: [pending, running, succeeded, failed, missing, unknown]
+        pending_since:
+          type: string
+          format: date-time
+        cpu_millicores:
+          type: integer
+          format: int64
+        memory_bytes:
+          type: integer
+          format: int64
+        gpu_standard:
+          type: integer
+        gpu_premium:
+          type: integer
+        observed_at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [kubernetes, coder, storage]
+
+    ObservationReport:
+      type: object
+      required: [api_version, kind, observations]
+      properties:
+        api_version:
+          type: string
+          const: lab.internal/v1
+        kind:
+          type: string
+          const: ObservationReport
+        observations:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: "#/components/schemas/Observation"
+
+    ObservationAck:
+      type: object
+      required: [accepted, drifts]
+      properties:
+        accepted:
+          type: integer
+        drifts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Drift"
+
+    Drift:
+      type: object
+      required: [workspace_id, kind]
+      properties:
+        workspace_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - build_without_pod
+            - pod_without_build
+            - ledger_without_object
+            - object_without_ledger
+            - spec_mismatch
+            - stop_not_completed
+            - node_unreachable
+        detail:
+          type: string
+
+    WorkspaceAdmitRequest:
+      type: object
+      required: [api_version, kind, coder_user_id, workspace_id, template_id, template_version_id, build_id, build_intent, spec]
+      properties:
+        api_version:
+          type: string
+          const: lab.internal/v1
+        kind:
+          type: string
+          const: WorkspaceAdmitRequest
+        coder_user_id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        workspace_name:
+          type: string
+        template_id:
+          type: string
+          format: uuid
+        template_version_id:
+          type: string
+          format: uuid
+        build_id:
+          type: string
+          format: uuid
+        build_intent:
+          type: string
+          description: 由 build_id 派生的稳定幂等键；不同次 build 不得复用
+        transition:
+          type: string
+          enum: [create, start, update, restart]
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        pool:
+          $ref: "#/components/schemas/PoolId"
+
+    WorkspaceAdmitResponse:
+      type: object
+      required: [allow, reservation, spec_revision]
+      properties:
+        allow:
+          type: boolean
+        reservation:
+          $ref: "#/components/schemas/Reservation"
+        spec_revision:
+          type: integer
+          format: int64
+        constraints:
+          $ref: "#/components/schemas/AdmissionConstraints"
+        warnings:
+          type: array
+          items:
+            type: string
+
+    WorkspaceBindingV11:
+      type: object
+      required: [coder_user_id, template_id, template_version_id, build_id, namespace, owner_label, spec, reservation_id]
+      properties:
+        coder_user_id:
+          type: string
+          format: uuid
+        template_id:
+          type: string
+          format: uuid
+        template_version_id:
+          type: string
+          format: uuid
+        build_id:
+          type: string
+          format: uuid
+        build_intent:
+          type: string
+        namespace:
+          type: string
+          description: 必须等于 `coder-u-<完整 UUID>`
+        owner_label:
+          type: string
+          description: 必须等于 `lab.example/owner-id=<完整 UUID>`
+        home_claim:
+          type: string
+          description: 必须等于 `home-<uuid32>`
+        spec:
+          $ref: "#/components/schemas/ResourceSpec"
+        spec_revision:
+          type: integer
+          format: int64
+        reservation_id:
+          type: string
+          format: uuid
+        pool:
+          $ref: "#/components/schemas/PoolId"
+        registered_at:
+          type: string
+          format: date-time
+
+    StorageTask:
+      type: object
+      required: [api_version, kind]
+      properties:
+        api_version:
+          type: string
+          const: lab.internal/v1
+        kind:
+          type: string
+          const: StorageTask
+        task:
+          type: object
+          properties:
+            task_id:
+              type: string
+              format: uuid
+            coder_user_id:
+              type: string
+              format: uuid
+            username:
+              type: string
+            namespace:
+              type: string
+            quota_bytes:
+              type: integer
+              format: int64
+            attempt:
+              type: integer
+            leased_until:
+              type: string
+              format: date-time
+
+    StorageTaskReport:
+      type: object
+      required: [api_version, kind, status]
+      properties:
+        api_version:
+          type: string
+          const: lab.internal/v1
+        kind:
+          type: string
+          const: StorageTaskReport
+        status:
+          type: string
+          enum: [READY, FAILED]
+        claim:
+          type: string
+        volume:
+          type: string
+        uid:
+          type: integer
+        gid:
+          type: integer
+        project_id:
+          type: integer
+        hard_limit_bytes:
+          type: integer
+          format: int64
+        enforce:
+          type: string
+          enum: [project_quota, filesystem_quota, unknown]
+        error_code:
+          type: string
+        error_message:
+          type: string
+        retryable:
+          type: boolean
+
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+        request_id:
+          type: string
+          description: 服务端生成的关联 ID，与审计/日志对齐
+        details:
+          type: object
+          additionalProperties: true
+          description: '结构化补充信息，例如 {"required": {...}, "available": {...}}'
+        retryable:
+          type: boolean
+
+    ErrorCode:
+      type: string
+      enum:
+        - ACCESS_DENIED
+        - UNAUTHENTICATED
+        - NOT_FOUND
+        - VALIDATION_FAILED
+        - CONFLICT
+        - IDEMPOTENCY_MISMATCH
+        - APPROVAL_REQUIRED
+        - QUOTA_EXCEEDED
+        - HOME_NOT_READY
+        - GRANT_EXPIRED
+        - GRANT_REVOKED
+        - STORAGE_UNAVAILABLE
+        - NO_CAPACITY
+        - RATE_LIMITED
+        - UNAVAILABLE
+        - INTERNAL
