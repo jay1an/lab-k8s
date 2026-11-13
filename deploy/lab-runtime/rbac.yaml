@@ -87,3 +87,39 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["get", "list", "watch"]
+---
+# Namespace-local objects: the leader lease and the controller's own state
+# (last applied revision + observed object UIDs). A Role keeps this out of the
+# cluster-wide grant.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab-runtime-state
+  namespace: lab-runtime-system
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab-runtime-state
+  namespace: lab-runtime-system
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lab-runtime-state
+subjects:
+  - kind: ServiceAccount
+    name: lab-runtime
+    namespace: lab-runtime-system

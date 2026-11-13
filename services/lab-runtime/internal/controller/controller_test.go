@@ -16,18 +16,18 @@ import (
 )
 
 const (
-	testUser      = "585608ca-cffb-4ccd-a426-cec3c4d5dd6e"
-	testWorkspace = "06363c30-4869-437a-bc36-b40b36500fe7"
-	testNamespace = "coder-u-585608ca-cffb-4ccd-a426-cec3c4d5dd6e"
+	testUser = "11111111-1111-4111-8111-111111111111"
+	testWS   = "22222222-2222-4222-8222-222222222222"
+	testNS   = "coder-u-11111111-1111-4111-8111-111111111111"
+	testUID  = "abcdef01-2345-6789-abcd-ef0123456789"
 )
 
-// fakeKube records applies and serves the handful of reads the controller does.
+// fakeKube records applies and serves pod listings.
 type fakeKube struct {
 	mu       sync.Mutex
 	applies  map[string]map[string]any
-	names    []string
 	pods     []map[string]any
-	requires []string
+	failList bool
 }
 
 func (f *fakeKube) server(t *testing.T) *httptest.Server {
@@ -35,24 +35,27 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.requires = append(f.requires, r.Method+" "+r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/pods":
+			if f.failList {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"message":"apiserver unavailable"}`))
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": f.pods})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/"):
 			name := strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/")
-			obj, ok := f.applies["Namespace/"+name]
+			obj, ok := f.applies["namespace/"+name]
 			if !ok {
 				http.NotFound(w, r)
 				return
 			}
 			_ = json.NewEncoder(w).Encode(obj)
 		case r.Method == http.MethodPatch:
-			var body map[string]any
+			body := map[string]any{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			key := r.URL.Path
-			f.applies[key] = body
+			f.applies[r.URL.Path] = body
 			_, _ = w.Write([]byte(`{}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/version":
 			_, _ = w.Write([]byte(`{"gitVersion":"v1.36.6"}`))
@@ -62,21 +65,19 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 	}))
 }
 
-func (f *fakeKube) object(path string) map[string]any {
+func (f *fakeKube) applied(path string) map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.applies[path]
 }
 
-// fakePolicy serves the v1.0 shapes the controller consumes.
+// fakePolicy implements the frozen v1.1 runtime surface.
 type fakePolicy struct {
-	mu           sync.Mutex
-	budget       policy.Budget
-	homeReady    bool
-	revision     int64
-	usage        []policy.UsageEntry
-	released     []string
-	reportCalled int
+	mu            sync.Mutex
+	state         policy.DesiredState
+	statusReports []policy.NamespaceStatus
+	observations  []policy.Observation
+	releases      []string
 }
 
 func (f *fakePolicy) server(t *testing.T) *httptest.Server {
@@ -86,40 +87,55 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 		defer f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case strings.HasPrefix(r.URL.Path, "/api/v2/lab/platform/internal/v1/namespace-desired-state/"):
-			_ = json.NewEncoder(w).Encode(policy.NamespaceDesired{
-				CoderUserID: testUser,
-				// W2 v1.0 still returns its own prefix; the controller must keep
-				// the frozen name and report the drift.
-				Namespace: "lab-ws-585608ca",
-				Revision:  f.revision,
-				Quota:     f.budget,
-			})
-		case strings.HasPrefix(r.URL.Path, "/api/v2/lab/platform/internal/v1/snapshot/"):
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"subject":       map[string]any{"coder_user_id": testUser, "username": "alice", "tier": "basic", "status": "active"},
-				"limits":        f.budget,
-				"home_ready":    f.homeReady,
-				"revision":      f.revision,
-				"pools_allowed": []string{"cpu"},
-			})
-		case strings.HasPrefix(r.URL.Path, "/api/v2/lab/platform/internal/v1/usage"):
+		case r.URL.Path == "/internal/v1/runtime/desired-state":
+			_ = json.NewEncoder(w).Encode(f.state)
+		case r.URL.Path == "/internal/v1/runtime/namespaces":
 			var body struct {
-				Entries []policy.UsageEntry `json:"entries"`
+				Statuses []policy.NamespaceStatus `json:"statuses"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			f.usage = append(f.usage, body.Entries...)
-			f.reportCalled++
+			f.statusReports = append(f.statusReports, body.Statuses...)
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"accepted":1,"rejected":0}`))
-		case strings.Contains(r.URL.Path, "/released"):
+		case r.URL.Path == "/internal/v1/runtime/observations":
+			var body struct {
+				Observations []policy.Observation `json:"observations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.observations = append(f.observations, body.Observations...)
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"accepted":1,"drifts":[]}`))
+		case strings.HasSuffix(r.URL.Path, "/released"):
 			parts := strings.Split(strings.TrimSuffix(r.URL.Path, "/released"), "/")
-			f.released = append(f.released, parts[len(parts)-1])
+			f.releases = append(f.releases, parts[len(parts)-1])
 			_, _ = w.Write([]byte(`{"released":true}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
+}
+
+func state(homeReady bool) policy.DesiredState {
+	s := policy.DesiredState{
+		APIVersion: "lab.internal/v1", Kind: "DesiredState", Version: 1,
+		GeneratedAt: time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC), Revision: 7,
+		Users: []policy.User{{
+			UserID: testUser, Username: "alice", Status: "active", Tier: "basic",
+			Namespace: testNS, OwnerLabel: testUser,
+			Quota:   policy.QuotaProjection{CPUMillicores: 0, MemoryBytes: 0, Pods: 0},
+			Home:    policy.HomeProjection{Ready: homeReady, Claim: policy.HomeClaimFor(testUser)},
+			Scratch: policy.ScratchProjection{Enabled: false},
+			Workspaces: []policy.WorkspaceProjection{
+				{ID: testWS, State: "running", SpecRevision: 1},
+			},
+			Revision: 3,
+		}},
+	}
+	s.Provisioner.Namespace = "lab-coder-official"
+	s.Provisioner.ServiceAccount = "coder"
+	s.Coder.Namespace = "lab-coder-official"
+	s.Coder.ServicePort = 18443
+	return s
 }
 
 func newController(t *testing.T, kubeAPI *fakeKube, policyAPI *fakePolicy) *Controller {
@@ -132,193 +148,182 @@ func newController(t *testing.T, kubeAPI *fakeKube, policyAPI *fakePolicy) *Cont
 	if err != nil {
 		t.Fatal(err)
 	}
-	policyClient := policy.New(policyServer.URL, []byte("0123456789012345678901234567890123456789"), "lab-runtime")
 	return &Controller{
-		Client:    client,
-		Policy:    policyClient,
-		Directory: staticDirectory{ids: []string{testUser}},
-		Now:       func() time.Time { return time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC) },
+		Client: client, Policy: policy.New(policyServer.URL, "runtime-test-token"),
+		Store: &MemoryStore{}, Now: func() time.Time { return time.Date(2026, 11, 14, 0, 30, 0, 0, time.UTC) },
 	}
 }
 
-type staticDirectory struct{ ids []string }
-
-func (s staticDirectory) Name() string { return "static" }
-func (s staticDirectory) Users(context.Context) ([]string, error) {
-	return s.ids, nil
-}
-
-func TestBootstrapNamespaceBeforeHome(t *testing.T) {
+func TestProjectsNamespaceBeforeHomeWithExplicitZeros(t *testing.T) {
 	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
-	policyAPI := &fakePolicy{homeReady: false, revision: 1} // no budget configured at all
+	policyAPI := &fakePolicy{state: state(false)}
 	ctrl := newController(t, kubeAPI, policyAPI)
 
 	statuses, err := ctrl.Reconcile(context.Background())
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
-	if len(statuses) != 1 || !statuses[0].Ready {
+	if len(statuses) != 1 || !statuses[0].Ready || statuses[0].Applied == 0 {
 		t.Fatalf("statuses = %+v", statuses)
 	}
-	if statuses[0].HomeReady {
-		t.Fatal("home must not be reported ready")
-	}
-	if statuses[0].Namespace != testNamespace {
-		t.Fatalf("namespace = %s", statuses[0].Namespace)
-	}
 
-	ns := kubeAPI.object("/api/v1/namespaces/" + testNamespace)
+	ns := kubeAPI.applied("/api/v1/namespaces/" + testNS)
 	if ns == nil {
-		t.Fatal("the namespace was not applied before any home existed")
+		t.Fatal("the namespace must be projected before any home exists")
 	}
 	annotations := ns["metadata"].(map[string]any)["annotations"].(map[string]any)
 	if annotations[project.HomeReadyAnno] != "false" {
 		t.Fatalf("home-ready annotation = %v", annotations[project.HomeReadyAnno])
 	}
 
-	quota := kubeAPI.object("/api/v1/namespaces/" + testNamespace + "/resourcequotas/lab-runtime-budget")
+	quota := kubeAPI.applied("/api/v1/namespaces/" + testNS + "/resourcequotas/lab-runtime-budget")
 	hard := quota["spec"].(map[string]any)["hard"].(map[string]any)
-	// A brand new account has no budget: every dimension must be an explicit 0.
 	for _, key := range []string{"pods", "requests.cpu", "limits.cpu", "requests.memory", "limits.memory", "requests.nvidia.com/gpu", "limits.nvidia.com/gpu"} {
 		if hard[key] != "0" {
-			t.Fatalf("%s = %v, want an explicit 0", key, hard[key])
+			t.Fatalf("%s = %v, want an explicit zero", key, hard[key])
 		}
 	}
-}
 
-func TestStaleSnapshotIsNotApplied(t *testing.T) {
-	kubeAPI := &fakeKube{applies: map[string]map[string]any{
-		"Namespace/" + testNamespace: {
-			"metadata": map[string]any{
-				"name":        testNamespace,
-				"annotations": map[string]any{project.RevisionAnno: "9"},
-			},
-		},
-	}}
-	policyAPI := &fakePolicy{revision: 4, homeReady: true}
-	ctrl := newController(t, kubeAPI, policyAPI)
-
-	statuses, err := ctrl.Reconcile(context.Background())
-	if err != nil {
-		t.Fatalf("reconcile: %v", err)
-	}
-	if !strings.Contains(statuses[0].Message, "stale snapshot") {
-		t.Fatalf("message = %q", statuses[0].Message)
-	}
-	if got := ctrl.Stats().StaleSkipped; got != 1 {
-		t.Fatalf("stale skips = %d", got)
-	}
-	if _, ok := kubeAPI.applies["/api/v1/namespaces/"+testNamespace+"/resourcequotas/lab-runtime-budget"]; ok {
-		t.Fatal("a stale snapshot must not overwrite the quota")
-	}
-}
-
-func TestRunningAndPendingPodsAreReported(t *testing.T) {
-	kubeAPI := &fakeKube{
-		applies: map[string]map[string]any{},
-		pods: []map[string]any{
-			{
-				"metadata": map[string]any{
-					"name": "ws-a", "namespace": testNamespace,
-					"labels": map[string]any{
-						project.WorkspaceIDLabel: testWorkspace,
-						project.OwnerIDLabel:     testUser,
-					},
-				},
-				"spec": map[string]any{"containers": []any{map[string]any{
-					"name": "dev",
-					"resources": map[string]any{
-						"requests": map[string]any{"cpu": "2", "memory": "4Gi"},
-						"limits":   map[string]any{"nvidia.com/gpu": "1"},
-					},
-				}}},
-				"status": map[string]any{"phase": "Running"},
-			},
-			{
-				"metadata": map[string]any{
-					"name": "ws-a-pending", "namespace": testNamespace,
-					"labels": map[string]any{
-						project.WorkspaceIDLabel: testWorkspace,
-						project.OwnerIDLabel:     testUser,
-					},
-				},
-				"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
-				"status": map[string]any{"phase": "Pending"},
-			},
-		},
-	}
-	policyAPI := &fakePolicy{revision: 2, homeReady: true}
-	ctrl := newController(t, kubeAPI, policyAPI)
-	if _, err := ctrl.Reconcile(context.Background()); err != nil {
-		t.Fatalf("reconcile: %v", err)
-	}
 	policyAPI.mu.Lock()
 	defer policyAPI.mu.Unlock()
-	if policyAPI.reportCalled == 0 {
-		t.Fatal("usage was not reported")
+	if len(policyAPI.statusReports) != 1 || !policyAPI.statusReports[0].Ready {
+		t.Fatalf("namespace status report = %+v", policyAPI.statusReports)
 	}
-	found := false
-	for _, entry := range policyAPI.usage {
-		if entry.Spec.CPUMillicores == 2000 && entry.Spec.MemoryBytes == 4<<30 && entry.Spec.GPUStandard == 1 {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("expected the running pod spec to be reported: %+v", policyAPI.usage)
-	}
-	if ctrl.Stats().Observed != 1 {
-		t.Fatalf("observed workspaces = %d", ctrl.Stats().Observed)
+	if policyAPI.statusReports[0].Namespace != testNS {
+		t.Fatalf("reported namespace = %s", policyAPI.statusReports[0].Namespace)
 	}
 }
 
-func TestDisappearedWorkspaceIsReleased(t *testing.T) {
-	kubeAPI := &fakeKube{
-		applies: map[string]map[string]any{},
-		pods: []map[string]any{{
-			"metadata": map[string]any{
-				"name": "ws-a", "namespace": testNamespace,
-				"labels": map[string]any{project.WorkspaceIDLabel: testWorkspace, project.OwnerIDLabel: testUser},
-			},
-			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
-			"status": map[string]any{"phase": "Running"},
-		}},
-	}
-	policyAPI := &fakePolicy{revision: 2, homeReady: true}
+func TestOlderSnapshotIsNotApplied(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
+	policyAPI := &fakePolicy{state: state(true)}
 	ctrl := newController(t, kubeAPI, policyAPI)
-
 	if _, err := ctrl.Reconcile(context.Background()); err != nil {
 		t.Fatalf("first reconcile: %v", err)
 	}
-	// The workspace stops: its pod disappears.
+
+	// A stale snapshot revision must be refused outright.
+	stale := state(true)
+	stale.Revision = 6
+	policyAPI.mu.Lock()
+	policyAPI.state = stale
+	policyAPI.mu.Unlock()
 	kubeAPI.mu.Lock()
-	kubeAPI.pods = nil
+	kubeAPI.applies = map[string]map[string]any{}
 	kubeAPI.mu.Unlock()
 
 	if _, err := ctrl.Reconcile(context.Background()); err != nil {
 		t.Fatalf("second reconcile: %v", err)
 	}
-	policyAPI.mu.Lock()
-	defer policyAPI.mu.Unlock()
-	if len(policyAPI.released) != 1 || policyAPI.released[0] != testWorkspace {
-		t.Fatalf("released = %v", policyAPI.released)
+	if kubeAPI.applied("/api/v1/namespaces/"+testNS) != nil {
+		t.Fatal("an older snapshot must not be applied")
+	}
+	if ctrl.Stats().StaleSkipped == 0 {
+		t.Fatal("the stale skip must be counted")
 	}
 }
 
-func TestNamespaceDriftIsReportedButFrozenNameKept(t *testing.T) {
-	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
-	policyAPI := &fakePolicy{revision: 1, homeReady: true}
+func TestObservationCarriesUIDAndMissingState(t *testing.T) {
+	withPod := state(true)
+	kubeAPI := &fakeKube{
+		applies: map[string]map[string]any{},
+		pods: []map[string]any{{
+			"metadata": map[string]any{
+				"name": "ws-a", "namespace": testNS, "uid": testUID,
+				"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+			},
+			"spec": map[string]any{"containers": []any{map[string]any{
+				"name":      "dev",
+				"resources": map[string]any{"requests": map[string]any{"cpu": "2", "memory": "4Gi"}},
+			}}},
+			"status": map[string]any{"phase": "Pending"},
+		}},
+	}
+	policyAPI := &fakePolicy{state: withPod}
 	ctrl := newController(t, kubeAPI, policyAPI)
-	statuses, err := ctrl.Reconcile(context.Background())
-	if err != nil {
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
-	if !strings.Contains(statuses[0].Message, "drift") {
-		t.Fatalf("message = %q", statuses[0].Message)
+
+	policyAPI.mu.Lock()
+	defer policyAPI.mu.Unlock()
+	if len(policyAPI.observations) != 1 {
+		t.Fatalf("observations = %+v", policyAPI.observations)
 	}
-	if kubeAPI.object("/api/v1/namespaces/"+testNamespace) == nil {
-		t.Fatal("the frozen coder-u-<uuid> namespace must still be created")
+	obs := policyAPI.observations[0]
+	if obs.State != "pending" || obs.UID != testUID || obs.CPU != 2000 || obs.WorkspaceID != testWS {
+		t.Fatalf("observation = %+v", obs)
 	}
-	if kubeAPI.object("/api/v1/namespaces/lab-ws-585608ca") != nil {
-		t.Fatal("the policy prefix must never be adopted")
+}
+
+func TestListFailureIsNotDisappearance(t *testing.T) {
+	policyAPI := &fakePolicy{state: state(true)}
+	kubeAPI := &fakeKube{
+		applies: map[string]map[string]any{},
+		pods: []map[string]any{{
+			"metadata": map[string]any{
+				"name": "ws-a", "namespace": testNS, "uid": testUID,
+				"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+			},
+			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
+			"status": map[string]any{"phase": "Running"},
+		}},
+	}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+
+	kubeAPI.mu.Lock()
+	kubeAPI.failList = true
+	kubeAPI.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err == nil {
+		t.Fatal("a LIST failure must surface as an error")
+	}
+	policyAPI.mu.Lock()
+	defer policyAPI.mu.Unlock()
+	if len(policyAPI.releases) != 0 {
+		t.Fatalf("a LIST failure released capacity: %v", policyAPI.releases)
+	}
+}
+
+func TestReleaseNeedsRepeatedMissesAfterARealObservation(t *testing.T) {
+	policyAPI := &fakePolicy{state: state(true)}
+	kubeAPI := &fakeKube{
+		applies: map[string]map[string]any{},
+		pods: []map[string]any{{
+			"metadata": map[string]any{
+				"name": "ws-a", "namespace": testNS, "uid": testUID,
+				"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+			},
+			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
+			"status": map[string]any{"phase": "Running"},
+		}},
+	}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+
+	// Pod disappears. One miss is not enough for a previously running object.
+	kubeAPI.mu.Lock()
+	kubeAPI.pods = nil
+	kubeAPI.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("second reconcile: %v", err)
+	}
+	policyAPI.mu.Lock()
+	if len(policyAPI.releases) != 0 {
+		t.Fatalf("released after a single miss: %v", policyAPI.releases)
+	}
+	policyAPI.mu.Unlock()
+
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("third reconcile: %v", err)
+	}
+	policyAPI.mu.Lock()
+	defer policyAPI.mu.Unlock()
+	if len(policyAPI.releases) != 1 || policyAPI.releases[0] != testWS {
+		t.Fatalf("releases = %v", policyAPI.releases)
 	}
 }

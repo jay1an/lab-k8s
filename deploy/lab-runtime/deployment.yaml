@@ -58,14 +58,11 @@ spec:
             - --listen=:9443
             - --tls-cert=/var/run/lab-runtime/tls.crt
             - --tls-key=/var/run/lab-runtime/tls.key
-            # W2 v1.0 wire contract: per-user desired state and the read-only
-            # snapshot, authenticated with the shared HMAC envelope.
-            - --policy-url=http://lab-policy.lab-coder-pilot.svc.cluster.local
-            - --policy-service=lab-runtime
-            - --policy-secret-file=/etc/lab-runtime/policy/secret
-            # W2 v1.0 has no bulk user list; the account directory is a
-            # ConfigMap until v1.1 ships one.
-            - --user-file=/etc/lab-runtime/users/users.json
+            # W2 v1.1: separate internal listener, runtime role bearer token.
+            - --policy-url=http://lab-policy.lab-coder-official.svc.cluster.local:8100
+            - --policy-token-file=/etc/lab-runtime/policy/token
+            - --provisioner-namespace=lab-coder-official
+            - --lease-name=lab-runtime
             - --interval=30s
             - --timeout=4s
             - --allow-human-admins=false
@@ -108,11 +105,8 @@ spec:
             - name: tls
               mountPath: /var/run/lab-runtime
               readOnly: true
-            - name: policy-secret
+            - name: policy-token
               mountPath: /etc/lab-runtime/policy
-              readOnly: true
-            - name: user-directory
-              mountPath: /etc/lab-runtime/users
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -120,15 +114,11 @@ spec:
         - name: tls
           secret:
             secretName: lab-runtime-webhook-tls
-        # Both are created at deploy time (joint acceptance): the HMAC secret
-        # must match W2's LAB_POLICY_BRIDGE_SECRET, the list holds the Coder
-        # user UUIDs to reconcile.
-        - name: policy-secret
+        # Created at deploy time (joint acceptance): the runtime role token from
+        # W2's LAB_POLICY_SERVICE_TOKENS. Never logged, never in Git.
+        - name: policy-token
           secret:
-            secretName: lab-runtime-policy
-        - name: user-directory
-          configMap:
-            name: lab-runtime-users
+            secretName: lab-runtime-policy-token
         - name: tmp
           emptyDir:
             sizeLimit: 32Mi

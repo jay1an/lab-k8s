@@ -6,6 +6,8 @@
 //	lab-runtime --mode=all
 //	lab-runtime --mode=controller
 //	lab-runtime --mode=admission
+//
+// The controller is a single writer: replicas elect a leader through a Lease.
 package main
 
 import (
@@ -18,7 +20,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"lab.example.org/lab-runtime/internal/controller"
 	"lab.example.org/lab-runtime/internal/decision"
 	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/leader"
 	"lab.example.org/lab-runtime/internal/policy"
 )
 
@@ -48,14 +50,13 @@ type config struct {
 
 	provisionerNamespace string
 	provisionerSA        string
-	coderNamespace       string
-	coderPort            int
 
-	policyURL     string
-	policySecret  string
-	policyService string
-	userFile      string
-	statusURL     string
+	policyURL   string
+	policyToken string
+
+	leaseName     string
+	leaseDuration time.Duration
+	identity      string
 
 	allowHumanAdmins bool
 	debug            bool
@@ -77,54 +78,55 @@ func run() error {
 	if err != nil {
 		return err
 	}
-
-	secret, err := loadSecret(cfg.policySecret)
+	token, err := loadToken(cfg.policyToken)
 	if err != nil {
 		return err
 	}
-	policyClient := policy.New(cfg.policyURL, secret, cfg.policyService)
-	policyClient.Prefix = envOr("LAB_POLICY_PREFIX", policy.DefaultPrefix)
+	policyClient := policy.New(cfg.policyURL, token)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
 
-	var lastReconcile atomic.Int64
 	ctrl := &controller.Controller{
 		Client:    client,
 		Policy:    policyClient,
-		Directory: controller.FileDirectory{Path: cfg.userFile},
+		Store:     controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
 		Interval:  cfg.interval,
-		StatusURL: cfg.statusURL,
+		Namespace: cfg.namespace,
 		Logger:    logger,
 	}
 
 	switch cfg.mode {
 	case "controller", "all":
-		if cfg.userFile == "" {
-			return fmt.Errorf("--user-file is required for the controller: W2 v1.0 has no bulk user list")
+		elector := &leader.Elector{
+			Client:        client,
+			Namespace:     cfg.namespace,
+			Name:          cfg.leaseName,
+			Identity:      cfg.identity,
+			LeaseDuration: cfg.leaseDuration,
+			RenewInterval: cfg.leaseDuration / 3,
+			Logger:        logger,
 		}
 		go func() {
-			for {
-				if _, err := ctrl.Reconcile(ctx); err != nil && !errors.Is(err, context.Canceled) {
-					logger.Error("reconcile failed", "error", err)
-				} else {
-					lastReconcile.Store(time.Now().Unix())
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(cfg.interval):
-				}
+			if err := elector.Run(ctx, ctrl.Run); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("controller stopped", "error", err)
 			}
 		}()
-	}
-	switch cfg.mode {
-	case "admission", "all":
+		mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+			probe, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			defer cancel()
+			if err := ctrl.Ready(probe); err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write([]byte("ok"))
+		})
+	case "admission":
 		handler := &admission.Handler{
 			Client:                    client,
-			Decisions:                 decision.PolicyDecider{Reader: policyClient},
+			Decisions:                 decision.StrictProvider{Inner: decision.HTTPProvider{BaseURL: cfg.policyURL, Token: token}},
 			Timeout:                   cfg.timeout,
 			NamespaceTTL:              5 * time.Second,
 			Namespace:                 cfg.namespace,
@@ -143,30 +145,13 @@ func run() error {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
-			if cfg.mode == "all" {
-				if last := lastReconcile.Load(); last > 0 && time.Since(time.Unix(last, 0)) > 3*cfg.interval {
-					http.Error(w, "controller has not reconciled recently", http.StatusServiceUnavailable)
-					return
-				}
-			}
 			_, _ = w.Write([]byte("ok"))
 		})
 	default:
-		if cfg.mode != "controller" {
-			return fmt.Errorf("unknown mode %q", cfg.mode)
-		}
-		mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
-			probe, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			defer cancel()
-			if err := ctrl.Ready(probe); err != nil {
-				http.Error(w, err.Error(), http.StatusServiceUnavailable)
-				return
-			}
-			_, _ = w.Write([]byte("ok"))
-		})
+		return fmt.Errorf("unknown mode %q", cfg.mode)
 	}
 
-	srv := &http.Server{
+	server := &http.Server{
 		Addr:              cfg.listen,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -178,10 +163,10 @@ func run() error {
 	go func() {
 		logger.Info("listening", "addr", cfg.listen, "mode", cfg.mode)
 		if cfg.tlsCert != "" && cfg.tlsKey != "" {
-			errCh <- srv.ListenAndServeTLS(cfg.tlsCert, cfg.tlsKey)
+			errCh <- server.ListenAndServeTLS(cfg.tlsCert, cfg.tlsKey)
 			return
 		}
-		errCh <- srv.ListenAndServe()
+		errCh <- server.ListenAndServe()
 	}()
 
 	select {
@@ -192,21 +177,23 @@ func run() error {
 		return nil
 	case <-ctx.Done():
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	return server.Shutdown(shutdown)
 }
 
-func loadSecret(path string) ([]byte, error) {
+// loadToken reads the runtime role bearer token. It is mounted from a Secret
+// and never logged.
+func loadToken(path string) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read policy secret: %w", err)
+		return "", fmt.Errorf("read policy token: %w", err)
 	}
-	secret := []byte(strings.TrimSpace(string(raw)))
-	if len(secret) < 32 {
-		return nil, fmt.Errorf("policy secret must be at least 32 bytes")
+	token := strings.TrimSpace(string(raw))
+	if len(token) < 16 {
+		return "", fmt.Errorf("policy token is too short")
 	}
-	return secret, nil
+	return token, nil
 }
 
 func envOr(key, fallback string) string {
@@ -224,20 +211,23 @@ func parseFlags() config {
 	flag.StringVar(&cfg.tlsKey, "tls-key", "", "TLS key for the webhook")
 	flag.DurationVar(&cfg.interval, "interval", 30*time.Second, "reconcile interval")
 	flag.DurationVar(&cfg.timeout, "timeout", 4*time.Second, "admission decision timeout")
-	flag.StringVar(&cfg.namespace, "namespace", "lab-runtime-system", "webhook namespace")
-	flag.StringVar(&cfg.serviceAcc, "service-account", "lab-runtime", "webhook service account")
-	flag.StringVar(&cfg.provisionerNamespace, "provisioner-namespace", envOr("LAB_PROVISIONER_NAMESPACE", "lab-coder-pilot"), "Coder provisioner namespace")
+	flag.StringVar(&cfg.namespace, "namespace", envOr("LAB_RUNTIME_NAMESPACE", "lab-runtime-system"), "controller namespace")
+	flag.StringVar(&cfg.serviceAcc, "service-account", envOr("LAB_RUNTIME_SERVICE_ACCOUNT", "lab-runtime"), "webhook service account")
+	flag.StringVar(&cfg.provisionerNamespace, "provisioner-namespace", envOr("LAB_PROVISIONER_NAMESPACE", "lab-coder-official"), "Coder provisioner namespace")
 	flag.StringVar(&cfg.provisionerSA, "provisioner-service-account", envOr("LAB_PROVISIONER_SERVICE_ACCOUNT", "coder"), "Coder provisioner service account")
-	flag.StringVar(&cfg.policyURL, "policy-url", envOr("LAB_POLICY_URL", ""), "policy service base URL")
-	flag.StringVar(&cfg.policySecret, "policy-secret-file", envOr("LAB_POLICY_SECRET_FILE", ""), "file holding the shared HMAC secret")
-	flag.StringVar(&cfg.policyService, "policy-service", envOr("LAB_POLICY_SERVICE", "lab-runtime"), "service identity sent to the policy service")
-	flag.StringVar(&cfg.userFile, "user-file", envOr("LAB_RUNTIME_USER_FILE", ""), "bootstrap list of Coder user UUIDs")
-	flag.StringVar(&cfg.statusURL, "namespace-status-url", "", "v1.1 NamespaceReady endpoint (disabled by default)")
+	flag.StringVar(&cfg.policyURL, "policy-url", envOr("LAB_POLICY_INTERNAL_URL", ""), "policy internal listener base URL")
+	flag.StringVar(&cfg.policyToken, "policy-token-file", envOr("LAB_POLICY_TOKEN_FILE", ""), "file holding the runtime role bearer token")
+	flag.StringVar(&cfg.leaseName, "lease-name", "lab-runtime", "leader election lease name")
+	flag.DurationVar(&cfg.leaseDuration, "lease-duration", 30*time.Second, "leader lease duration")
+	flag.StringVar(&cfg.identity, "identity", envOr("POD_NAME", ""), "leader identity")
 	flag.BoolVar(&cfg.allowHumanAdmins, "allow-human-admins", false, "allow cluster administrators to create workloads in workspace namespaces")
 	flag.BoolVar(&cfg.debug, "debug", false, "debug logging")
 	flag.Parse()
 	if cfg.interval <= 0 {
 		cfg.interval = 30 * time.Second
+	}
+	if cfg.leaseDuration <= 0 {
+		cfg.leaseDuration = 30 * time.Second
 	}
 	return cfg
 }

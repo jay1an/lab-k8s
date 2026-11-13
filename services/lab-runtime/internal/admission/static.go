@@ -154,7 +154,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 		case "emptyDir", "configMap", "secret", "downwardAPI", "projected":
 			// allowed
 		case "ephemeral":
-			checkEphemeralVolume(&out, field, name, body, classAllowlist, c.ScratchMaxBytes)
+			checkEphemeralVolume(&out, field, name, body, classAllowlist, c.ScratchMaxBytes, c.Strict)
 		case "hostPath":
 			add(RuleVolumeType, field, "hostPath volume %q is forbidden in workspace namespaces", name)
 		default:
@@ -303,13 +303,15 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 	if totals.RequestMemory > totals.LimitMemory && totals.LimitMemory > 0 {
 		add(RuleResources, "spec.containers[].resources", "memory requests exceed limits")
 	}
-	if c.MaxCPU > 0 && totals.RequestMilliCPU > c.MaxCPU {
+	if (c.Strict || c.MaxCPU > 0) && totals.RequestMilliCPU > c.MaxCPU {
 		add(RulePodBudget, "spec.containers[].resources.requests.cpu", "pod CPU %dm exceeds the authorised %dm", totals.RequestMilliCPU, c.MaxCPU)
 	}
-	if c.MaxMemory > 0 && totals.RequestMemory > c.MaxMemory {
+	if (c.Strict || c.MaxMemory > 0) && totals.RequestMemory > c.MaxMemory {
 		add(RulePodBudget, "spec.containers[].resources.requests.memory", "pod memory %d bytes exceeds the authorised %d bytes", totals.RequestMemory, c.MaxMemory)
 	}
-	if c.MaxGPU > 0 && gpu > c.MaxGPU {
+	// With a trusted backend decision a zero GPU ceiling is a real ceiling:
+	// CPU-only accounts may not request a card at all.
+	if (c.Strict || c.MaxGPU > 0) && gpu > c.MaxGPU {
 		add(RulePodBudget, "spec.containers[].resources.limits."+gpuResource, "requesting %d GPUs exceeds the authorised %d", gpu, c.MaxGPU)
 	}
 	if len(spec.Containers) == 0 {
@@ -334,7 +336,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 	return out
 }
 
-func checkEphemeralVolume(out *[]Violation, field, name string, body map[string]any, classes map[string]bool, maxBytes int64) {
+func checkEphemeralVolume(out *[]Violation, field, name string, body map[string]any, classes map[string]bool, maxBytes int64, strict bool) {
 	add := func(rule, f, format string, args ...any) {
 		*out = append(*out, Violation{Rule: rule, Field: f, Message: fmt.Sprintf(format, args...)})
 	}
@@ -360,7 +362,7 @@ func checkEphemeralVolume(out *[]Violation, field, name string, body map[string]
 				bytes, err := project.ParseMemoryBytes(raw)
 				if err != nil {
 					add(RuleStorageClass, field+".ephemeral.resources", "invalid storage request %q", raw)
-				} else if maxBytes > 0 && bytes > maxBytes {
+				} else if (maxBytes > 0 || strict) && bytes > maxBytes {
 					add(RulePodBudget, field+".ephemeral.resources", "scratch request %d exceeds the authorised %d bytes", bytes, maxBytes)
 				}
 			}

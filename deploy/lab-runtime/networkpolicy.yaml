@@ -40,11 +40,12 @@ spec:
       ports:
         - protocol: TCP
           port: 6443
-    # Policy backend (W2). Placeholder namespace/port.
+    # W2 internal listener only. The public listener is not reachable from
+    # here, and the internal one is never exposed through the gateway.
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: lab-coder-pilot
+              kubernetes.io/metadata.name: lab-coder-official
       ports:
         - protocol: TCP
-          port: 8080
+          port: 8100

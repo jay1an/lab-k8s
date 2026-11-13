@@ -1,15 +1,16 @@
 //go:build integration
 
-// These tests run against the real lab-policy service and a real PostgreSQL
-// database started by scripts/integration-r2.sh. They are not a cluster e2e:
-// Kubernetes is faked, but every HTTP request, HMAC signature, SQL transaction
-// and JSON field comes from W2's actual implementation.
+// Cross-module test against the real lab-policy service (same ref) over the
+// frozen v1.1 internal listener. Kubernetes is faked by the unit tests; here
+// everything is real PostgreSQL, real HTTP and the real role bearer auth.
 package policy_test
 
 import (
 	"context"
-	"encoding/json"
+	"io"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,208 +19,177 @@ import (
 )
 
 const (
-	alice = "585608ca-cffb-4ccd-a426-cec3c4d5dd6e"
-	// bob is seeded by scripts/integration-r2.sh with a READY home, standing in
-	// for W1's provisioning task which is a root-level executor.
-	bob  = "22222222-2222-4222-8222-222222222222"
-	wsID = "06363c30-4869-437a-bc36-b40b36500fe7"
-	tmpl = "11111111-1111-4111-8111-111111111111"
-	tmv  = "22222222-2222-4222-8222-222222222222"
+	userID    = "11111111-1111-4111-8111-111111111111"
+	workspace = "22222222-2222-4222-8222-222222222222"
+	namespace = "coder-u-11111111-1111-4111-8111-111111111111"
 )
 
 func newClient(t *testing.T) *policy.Client {
 	t.Helper()
-	base := os.Getenv("LAB_POLICY_URL")
-	secret := os.Getenv("LAB_POLICY_SECRET")
-	if base == "" || len(secret) < 32 {
-		t.Skip("LAB_POLICY_URL / LAB_POLICY_SECRET not set; run scripts/integration-r2.sh")
+	base := os.Getenv("LAB_POLICY_INTERNAL_URL")
+	token := os.Getenv("LAB_POLICY_RUNTIME_TOKEN")
+	if base == "" || token == "" {
+		t.Skip("LAB_POLICY_INTERNAL_URL / LAB_POLICY_RUNTIME_TOKEN not set; run scripts/integration-r3.sh")
 	}
-	client := policy.New(base, []byte(secret), "lab-runtime-test")
+	client := policy.New(base, token)
 	client.HTTP.Timeout = 10 * time.Second
 	return client
 }
 
-func TestUnsignedAndReplayedRequestsAreRejected(t *testing.T) {
-	client := newClient(t)
-
-	// A subject that does not exist yet is a 404, not an auth failure.
-	if _, err := client.Do(context.Background(), "GET", "/me", alice, nil, nil); err != nil {
-		t.Fatalf("ensure subject: %v", err)
-	}
-
-	// Replaying a nonce must fail: pin the nonce so the second call reuses it.
-	nonce := "fixed-nonce-for-replay"
-	client.Nonce = func() string { return nonce }
-	if _, err := client.Snapshot(context.Background(), alice); err != nil {
-		t.Fatalf("first call should work: %v", err)
-	}
-	if _, err := client.Snapshot(context.Background(), alice); err == nil {
-		t.Fatal("a replayed nonce must be rejected")
-	}
-	client.Nonce = nil
-
-	// A wrong shared secret must be rejected.
-	forged := policy.New(client.BaseURL, []byte("not-the-shared-secret-000000000000000000"), "lab-runtime-test")
-	if _, err := forged.Snapshot(context.Background(), alice); err == nil {
-		t.Fatal("a request signed with the wrong secret must be rejected")
-	}
-}
-
-func TestDefaultBudgetThenAdminUpdate(t *testing.T) {
-	client := newClient(t)
-
-	// 1. The first authenticated request materialises W2's default budget.
-	//    It is a configured basic budget, not "unlimited".
-	if _, err := client.Do(context.Background(), "GET", "/me", alice, nil, nil); err != nil {
-		t.Fatalf("ensure subject: %v", err)
-	}
-	desired, err := client.NamespaceDesired(context.Background(), alice)
-	if err != nil {
-		t.Fatalf("namespace desired: %v", err)
-	}
-	cpu, memory, _, _, workspaces, _ := desired.Quota.Value()
-	if cpu <= 0 || memory <= 0 || workspaces <= 0 {
-		t.Fatalf("expected W2's configured default budget, got %d %d %d", cpu, memory, workspaces)
-	}
-	firstRevision := desired.Revision
-
-	// 2. An administrator changes the budget.
-	admin := *client
-	admin.Admin = "1"
-	admin.Subject = "99999999-9999-4999-8999-999999999999"
-	body := map[string]any{
-		"reason": "w3 round-2 integration",
-		"tier":   "basic",
-		"limits": map[string]any{
-			"cpu_millicores": 4000, "memory_bytes": int64(16) << 30,
-			"gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 1,
-		},
-	}
-	if _, err := admin.SendJSON(context.Background(), "PATCH", "/admin/users/"+alice, body, nil); err != nil {
-		t.Fatalf("admin update: %v", err)
-	}
-
-	desired, err = client.NamespaceDesired(context.Background(), alice)
-	if err != nil {
-		t.Fatalf("namespace desired after update: %v", err)
-	}
-	cpu, memory, _, _, workspaces, _ = desired.Quota.Value()
-	if cpu != 4000 || memory != 16<<30 || workspaces != 1 {
-		t.Fatalf("budget = %d/%d/%d", cpu, memory, workspaces)
-	}
-	if desired.Revision < firstRevision {
-		t.Fatalf("revision went backwards: %d -> %d", firstRevision, desired.Revision)
-	}
-	if desired.Revision == firstRevision {
-		// Observed gap: W2 v1.0 only bumps ledger.revision on reservations, so
-		// a budget change keeps the same revision. W3's guard still catches
-		// replayed older snapshots, but v1.1 must bump the revision on every
-		// tier/budget/status change (reported as B01/B06 residual).
-		t.Logf("known contract gap: budget changed but revision stayed %d", firstRevision)
-	}
-
-	snapshot, err := client.Snapshot(context.Background(), alice)
-	if err != nil {
-		t.Fatalf("snapshot: %v", err)
-	}
-	if snapshot.HomeReady {
-		t.Fatal("home must not be ready before it is provisioned")
-	}
-	if snapshot.Subject.Tier != "basic" {
-		t.Fatalf("tier = %s", snapshot.Subject.Tier)
-	}
-}
-
-func TestAdmissionBindingAndReadOnlyDecision(t *testing.T) {
-	client := newClient(t)
-	// bob is seeded with a READY home: this is the "approved user can start"
-	// path. alice, created through /me, has no home yet.
-	if _, err := client.Snapshot(context.Background(), bob); err != nil {
-		t.Fatalf("bob must be seeded by the script: %v", err)
-	}
-
-	// The bridge-style admission reserves capacity for a build.
-	build := map[string]any{
-		"subject_id": bob, "workspace_id": wsID, "workspace_name": "ws-a",
-		"template_id": tmpl, "template_version_id": tmv, "transition": "create",
-		"build_intent_id": "33333333-3333-4333-8333-333333333333",
-		"spec":            map[string]any{"cpu_millicores": 4000, "memory_bytes": int64(16) << 30},
-	}
-	var admit struct {
-		Decision    string `json:"decision"`
-		Reservation struct {
-			ID string `json:"id"`
-		} `json:"reservation"`
-	}
-	if _, err := client.Do(context.Background(), "POST", "/internal/v1/admission/workspace-build", bob, mustJSON(t, build), &admit); err != nil {
-		t.Fatalf("admit: %v", err)
-	}
-	if admit.Decision != "allow" || admit.Reservation.ID == "" {
-		t.Fatalf("admit response = %+v", admit)
-	}
-
-	// B01 in the open: W2 v1.0 derives lab-ws-<8hex> and refuses the frozen
-	// coder-u-<full uuid> namespace. W3 must not adopt the wrong prefix, so the
-	// mismatch is asserted here instead of being papered over.
-	binding := map[string]any{
-		"workspace_id": wsID, "workspace_name": "ws-a", "coder_user_id": bob,
-		"template_id": tmpl, "template_version_id": tmv,
-		"namespace": "coder-u-" + bob, "pool": "cpu",
-		"spec":           map[string]any{"cpu_millicores": 4000, "memory_bytes": int64(16) << 30},
-		"reservation_id": admit.Reservation.ID,
-	}
-	_, err := client.Do(context.Background(), "POST", "/internal/v1/bindings", "", mustJSON(t, binding), nil)
-	if err == nil {
-		t.Fatal("W2 accepted a namespace that contradicts its own derivation; the B01 expectation changed")
-	}
-	if pErr, ok := err.(*policy.Error); !ok || pErr.Status != 403 {
-		t.Fatalf("expected 403 namespace_mismatch, got %v", err)
-	}
-
-	// Registering with W2's own prefix succeeds, but W3 still refuses the
-	// binding because it points at a namespace W3 never creates.
-	binding["namespace"] = "lab-ws-" + bob[:8]
-	if _, err := client.Do(context.Background(), "POST", "/internal/v1/bindings", "", mustJSON(t, binding), nil); err != nil {
-		t.Fatalf("register binding with W2 prefix: %v", err)
-	}
-	got, err := client.Binding(context.Background(), wsID)
-	if err != nil {
-		t.Fatalf("get binding: %v", err)
-	}
-	if got.Namespace != "lab-ws-"+bob[:8] {
-		t.Fatalf("binding = %+v", got)
-	}
-
-	// W3's read-only admission must accept the admitted spec and reject more.
-	decider := decision.PolicyDecider{Reader: client}
-	subject := decision.Subject{UserID: bob, Namespace: "coder-u-" + bob, WorkspaceID: wsID}
-	ok, err := decider.Decide(context.Background(), subject, decision.Request{Pool: "cpu", CPU: 4000, Memory: 16 << 30})
-	if err != nil {
-		t.Fatalf("decide: %v", err)
-	}
-	if ok.Allow {
-		t.Fatalf("a binding in another namespace must be rejected, got %+v", ok)
-	}
-	if ok.Code != decision.CodeAccessDenied {
-		t.Fatalf("code = %s", ok.Code)
-	}
-	// A different workspace id has no binding at all.
-	unbound, err := decider.Decide(context.Background(),
-		decision.Subject{UserID: bob, Namespace: "coder-u-" + bob, WorkspaceID: "44444444-4444-4444-8444-444444444444"},
-		decision.Request{Pool: "cpu", CPU: 4000, Memory: 16 << 30})
-	if err != nil {
-		t.Fatalf("decide unbound: %v", err)
-	}
-	if unbound.Allow || unbound.Code != decision.CodeAccessDenied {
-		t.Fatalf("an unbound workspace must be denied: %+v", unbound)
-	}
-}
-
-func mustJSON(t *testing.T, v any) []byte {
+func raw(t *testing.T, client *policy.Client, method, path, token string, body string) (int, []byte) {
 	t.Helper()
-	raw, err := json.Marshal(v)
+	req, err := http.NewRequest(method, client.BaseURL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return raw
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	payload, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, payload
+}
+
+func TestIntegrationAuthRoles(t *testing.T) {
+	client := newClient(t)
+
+	if code, _ := raw(t, client, "GET", "/internal/v1/runtime/desired-state", "not-a-token", ""); code != http.StatusUnauthorized {
+		t.Fatalf("bad token status = %d, want 401", code)
+	}
+	storage := os.Getenv("LAB_POLICY_STORAGE_TOKEN")
+	if storage == "" {
+		t.Skip("LAB_POLICY_STORAGE_TOKEN not set")
+	}
+	code, body := raw(t, client, "GET", "/internal/v1/runtime/desired-state", storage, "")
+	if code != http.StatusForbidden || !strings.Contains(string(body), "role_not_permitted") {
+		t.Fatalf("storage role on a runtime route = %d %s, want 403 role_not_permitted", code, body)
+	}
+}
+
+func TestIntegrationDesiredState(t *testing.T) {
+	client := newClient(t)
+	state, err := client.DesiredState(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("desired state: %v", err)
+	}
+	if err := state.Validate(); err != nil {
+		t.Fatalf("the real snapshot violates the frozen contract: %v", err)
+	}
+	if state.Provisioner.Namespace == "" || state.Coder.ServicePort == 0 {
+		t.Fatalf("provisioner/coder identity missing: %+v", state)
+	}
+	var found *policy.User
+	for i := range state.Users {
+		if state.Users[i].UserID == userID {
+			found = &state.Users[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("seeded user missing from desired state (%d users)", len(state.Users))
+	}
+	if found.Namespace != namespace {
+		t.Fatalf("namespace = %s, want %s", found.Namespace, namespace)
+	}
+	if found.Quota.GPUTotal != 0 {
+		t.Fatalf("gpu_total = %d, want an explicit 0", found.Quota.GPUTotal)
+	}
+	// The seeded home is NOT_CONFIGURED: the namespace must still be
+	// projectable, and a claim may only appear once W1 has provisioned it.
+	if found.Home.Ready {
+		t.Fatal("a NOT_CONFIGURED home must not report ready")
+	}
+	if found.Home.Claim != "" && found.Home.Claim != policy.HomeClaimFor(userID) {
+		t.Fatalf("home claim = %s, want the frozen home-<uuid32> or empty", found.Home.Claim)
+	}
+}
+
+func TestIntegrationNamespaceAndObservations(t *testing.T) {
+	client := newClient(t)
+
+	ack, err := client.ReportNamespaces(context.Background(), []policy.NamespaceStatus{{
+		UserID: userID, Namespace: namespace, Tier: "basic", Ready: true, Applied: 6, Revision: 1,
+	}})
+	if err != nil {
+		t.Fatalf("report namespaces: %v", err)
+	}
+	if ack.Accepted != 1 || ack.Rejected != 0 {
+		t.Fatalf("ack = %+v", ack)
+	}
+
+	obs := []policy.Observation{{
+		WorkspaceID: workspace, CoderUserID: userID, Namespace: namespace,
+		Kind: "pod", Name: "coder-ws-0", UID: "abcdef01-2345-6789-abcd-ef0123456789",
+		State: "running", CPU: 4000, Memory: 16 << 30,
+		ObservedAt: time.Now().UTC(), Source: "kubernetes",
+	}}
+	oack, err := client.ReportObservations(context.Background(), obs)
+	if err != nil {
+		t.Fatalf("report observations: %v", err)
+	}
+	if oack.Accepted != 1 {
+		t.Fatalf("observation ack = %+v", oack)
+	}
+}
+
+func TestIntegrationDecideIsReadOnlyAndDeniesUnknownWorkspace(t *testing.T) {
+	client := newClient(t)
+	provider := decision.HTTPProvider{BaseURL: client.BaseURL, Token: client.Token}
+	subject := decision.Subject{UserID: userID, Namespace: namespace, WorkspaceID: workspace}
+	request := decision.Request{
+		UID: "u1", Operation: "CREATE", Kind: "Pod", Name: "pod-0",
+		Pool: "cpu", CPU: 4000, Memory: 16 << 30, Containers: 1,
+	}
+
+	call := func() (bool, string) {
+		d, err := provider.Decide(context.Background(), subject, request)
+		if err != nil {
+			t.Fatalf("decide: %v", err)
+		}
+		return d.Allow, d.Code
+	}
+	allow, code := call()
+	if allow {
+		t.Fatalf("an unbound workspace must not be allowed (allow=%v code=%q)", allow, code)
+	}
+	if code == "" {
+		t.Fatal("a denial must carry a code")
+	}
+	// Repeating the check must be side-effect free: same verdict, no state.
+	if allow2, code2 := call(); allow2 != allow || code2 != code {
+		t.Fatalf("decide is not stable: %v/%s then %v/%s", allow, code, allow2, code2)
+	}
+}
+
+func TestIntegrationReleasedIsIdempotent(t *testing.T) {
+	client := newClient(t)
+	released, err := client.ReleaseWorkspace(context.Background(), workspace, "stopped")
+	if err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if released {
+		t.Fatal("an unbound workspace cannot report a release")
+	}
+}
+
+func TestIntegrationPublicListenerHasNoInternalRoutes(t *testing.T) {
+	base := os.Getenv("LAB_POLICY_PUBLIC_URL")
+	if base == "" {
+		t.Skip("LAB_POLICY_PUBLIC_URL not set")
+	}
+	req, _ := http.NewRequest("GET", base+"/internal/v1/runtime/desired-state", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("public listener: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("public listener exposed an internal route: %d", resp.StatusCode)
+	}
 }

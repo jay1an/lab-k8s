@@ -2,9 +2,6 @@ package policy
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,173 +11,168 @@ import (
 	"time"
 )
 
-// The canonical string is the contract with W2's internal/auth.Canonical. This
-// test rebuilds it by hand so a refactor cannot silently change the format.
-func TestCanonicalFormat(t *testing.T) {
-	body := []byte(`{"a":1}`)
-	sum := sha256.Sum256(body)
-	want := strings.Join([]string{
-		"POST",
-		"/api/v2/lab/platform/internal/v1/usage",
-		"2026-11-13T12:00:00Z",
-		"nonce-1",
-		"585608ca-cffb-4ccd-a426-cec3c4d5dd6e",
-		"lab-runtime",
-		"0",
-		hex.EncodeToString(sum[:]),
-	}, "\n")
-	if got := Canonical("post", "/api/v2/lab/platform/internal/v1/usage", "2026-11-13T12:00:00Z", "nonce-1", "585608ca-cffb-4ccd-a426-cec3c4d5dd6e", "lab-runtime", "0", body); got != want {
-		t.Fatalf("canonical string mismatch:\n got %q\nwant %q", got, want)
+const testUser = "11111111-1111-4111-8111-111111111111"
+
+func sampleState() DesiredState {
+	return DesiredState{
+		APIVersion: "lab.internal/v1", Kind: "DesiredState", Version: 1,
+		GeneratedAt: time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC), Revision: 7,
+		Users: []User{{
+			UserID: testUser, Username: "alice", Status: "active", Tier: "basic",
+			Namespace: "coder-u-" + testUser, OwnerLabel: testUser,
+			Quota:      QuotaProjection{CPUMillicores: 8000, MemoryBytes: 32 << 30, Pods: 2},
+			Home:       HomeProjection{Claim: HomeClaimFor(testUser), Ready: false},
+			Scratch:    ScratchProjection{Enabled: false},
+			Workspaces: []WorkspaceProjection{{ID: "22222222-2222-4222-8222-222222222222", State: "running", SpecRevision: 3}},
+			Revision:   4,
+		}},
 	}
 }
 
-// verify mirrors W2's server side so the test proves both ends agree.
-func verify(secret []byte, r *http.Request, body []byte) error {
-	canonical := Canonical(r.Method, r.URL.Path, r.Header.Get("X-Lab-Timestamp"), r.Header.Get("X-Lab-Nonce"),
-		r.Header.Get("X-Lab-Subject"), r.Header.Get("X-Lab-Service"), r.Header.Get("X-Lab-Admin"), body)
-	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(canonical))
-	want := hex.EncodeToString(mac.Sum(nil))
-	if !hmac.Equal([]byte(want), []byte(r.Header.Get("X-Lab-Signature"))) {
-		return errString("signature mismatch")
-	}
-	return nil
-}
-
-type errString string
-
-func (e errString) Error() string { return string(e) }
-
-func TestClientSignsRequestsThatW2WouldAccept(t *testing.T) {
-	secret := []byte("0123456789012345678901234567890123456789")
-	var seenPath, seenSubject string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		if err := verify(secret, r, body); err != nil {
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		}
-		seenPath = r.URL.Path
-		seenSubject = r.Header.Get("X-Lab-Subject")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"home_ready":true,"revision":7,"limits":{"cpu_millicores":8000}}`))
-	}))
-	defer server.Close()
-
-	client := New(server.URL, secret, "lab-runtime")
-	snapshot, err := client.Snapshot(context.Background(), "585608ca-cffb-4ccd-a426-cec3c4d5dd6e")
+func TestDesiredStateDecodesFrozenShape(t *testing.T) {
+	state := sampleState()
+	state.Provisioner.Namespace = "lab-coder-official"
+	state.Provisioner.ServiceAccount = "coder"
+	state.Coder.Namespace = "lab-coder-official"
+	state.Coder.ServicePort = 18443
+	raw, err := json.Marshal(state)
 	if err != nil {
-		t.Fatalf("snapshot: %v", err)
+		t.Fatal(err)
 	}
-	if !snapshot.HomeReady || snapshot.Revision != 7 {
-		t.Fatalf("snapshot = %+v", snapshot)
+	if !strings.Contains(string(raw), `"ephemeral_storage_bytes":0`) {
+		t.Fatalf("zero quota must be serialised explicitly: %s", raw)
 	}
-	if seenPath != "/api/v2/lab/platform/internal/v1/snapshot/585608ca-cffb-4ccd-a426-cec3c4d5dd6e" {
-		t.Fatalf("path = %s", seenPath)
+	decoded := DesiredState{}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
 	}
-	if seenSubject != "585608ca-cffb-4ccd-a426-cec3c4d5dd6e" {
-		t.Fatalf("subject = %s", seenSubject)
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if decoded.Users[0].Quota.GPUTotal != 0 || decoded.Users[0].Home.Ready {
+		t.Fatalf("decoded = %+v", decoded.Users[0])
 	}
 }
 
-func TestClientRejectsTamperedServerResponse(t *testing.T) {
-	secret := []byte("0123456789012345678901234567890123456789")
+func TestValidateRejectsContractViolations(t *testing.T) {
+	base := func() DesiredState {
+		s := sampleState()
+		s.Provisioner.Namespace = "lab-coder-official"
+		s.Provisioner.ServiceAccount = "coder"
+		s.Coder.Namespace = "lab-coder-official"
+		s.Coder.ServicePort = 18443
+		return s
+	}
+	cases := map[string]func(*DesiredState){
+		"wrong api version":   func(s *DesiredState) { s.APIVersion = "v0" },
+		"zero revision":       func(s *DesiredState) { s.Revision = 0 },
+		"no provisioner":      func(s *DesiredState) { s.Provisioner.ServiceAccount = "" },
+		"truncated namespace": func(s *DesiredState) { s.Users[0].Namespace = "coder-u-11111111" },
+		"negative cpu":        func(s *DesiredState) { s.Users[0].Quota.CPUMillicores = -1 },
+		"gpu split":           func(s *DesiredState) { s.Users[0].Quota.GPUStandard = 2 },
+		"ready without claim": func(s *DesiredState) { s.Users[0].Home.Ready = true; s.Users[0].Home.Claim = "" },
+		"foreign claim":       func(s *DesiredState) { s.Users[0].Home.Claim = "home-someone-else" },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			state := base()
+			mutate(&state)
+			if err := state.Validate(); err == nil {
+				t.Fatal("expected validation to fail")
+			}
+		})
+	}
+}
+
+func TestClientUsesBearerAndFrozenPaths(t *testing.T) {
+	var gotAuth, gotPath, gotQuery string
+	var report map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"code":"ACCESS_DENIED","message":"nope"}`))
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/internal/v1/runtime/desired-state":
+			_ = json.NewEncoder(w).Encode(sampleState())
+		case "/internal/v1/runtime/namespaces":
+			body, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(body, &report)
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"accepted":1,"rejected":0,"revision":7}`))
+		case "/internal/v1/runtime/observations":
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"accepted":1,"drifts":[]}`))
+		case "/internal/v1/workspaces/22222222-2222-4222-8222-222222222222/released":
+			_, _ = w.Write([]byte(`{"released":true}`))
+		default:
+			http.NotFound(w, r)
+		}
 	}))
 	defer server.Close()
-	client := New(server.URL, secret, "lab-runtime")
-	_, err := client.Snapshot(context.Background(), "585608ca-cffb-4ccd-a426-cec3c4d5dd6e")
-	var pErr *Error
-	if err == nil || !asError(err, &pErr) || pErr.Status != http.StatusForbidden {
-		t.Fatalf("expected a typed 403 error, got %v", err)
+
+	client := New(server.URL, "runtime-token")
+	state, err := client.DesiredState(context.Background(), 5)
+	if err != nil {
+		t.Fatalf("desired state: %v", err)
+	}
+	if gotAuth != "Bearer runtime-token" {
+		t.Fatalf("authorization = %q", gotAuth)
+	}
+	if gotPath != "/internal/v1/runtime/desired-state" || gotQuery != "revision_after=5" {
+		t.Fatalf("path=%q query=%q", gotPath, gotQuery)
+	}
+	if state.Revision != 7 {
+		t.Fatalf("revision = %d", state.Revision)
+	}
+
+	ack, err := client.ReportNamespaces(context.Background(), []NamespaceStatus{{UserID: testUser, Namespace: "coder-u-" + testUser, Ready: true, Applied: 6}})
+	if err != nil {
+		t.Fatalf("report namespaces: %v", err)
+	}
+	if ack.Accepted != 1 || ack.Revision != 7 {
+		t.Fatalf("ack = %+v", ack)
+	}
+	if report["kind"] != "NamespaceStatusReport" {
+		t.Fatalf("report body = %v", report)
+	}
+
+	if _, err := client.ReportObservations(context.Background(), []Observation{{
+		WorkspaceID: "22222222-2222-4222-8222-222222222222", CoderUserID: testUser,
+		Namespace: "coder-u-" + testUser, Kind: "pod", State: "running",
+		ObservedAt: time.Now().UTC(), Source: "kubernetes",
+	}}); err != nil {
+		t.Fatalf("observations: %v", err)
+	}
+
+	released, err := client.ReleaseWorkspace(context.Background(), "22222222-2222-4222-8222-222222222222", "stopped")
+	if err != nil || !released {
+		t.Fatalf("release: %v %v", released, err)
 	}
 }
 
-func asError(err error, target **Error) bool {
-	typed, ok := err.(*Error)
-	if ok {
-		*target = typed
-	}
-	return ok
-}
-
-func TestBudgetNilMeansZeroNotUnlimited(t *testing.T) {
-	budget := Budget{}
-	cpu, memory, gpuStandard, gpuPremium, workspaces, scratch := budget.Value()
-	if cpu != 0 || memory != 0 || gpuStandard != 0 || gpuPremium != 0 || workspaces != 0 || scratch != 0 {
-		t.Fatalf("nil budget must resolve to zero, got %d %d %d %d %d %d", cpu, memory, gpuStandard, gpuPremium, workspaces, scratch)
+func TestAuthorizationFailureIsATypedError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"code":"UNAUTHENTICATED","message":"token invalid"}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, "bad")
+	_, err := client.DesiredState(context.Background(), 0)
+	pErr, ok := err.(*Error)
+	if !ok || pErr.Status != http.StatusUnauthorized {
+		t.Fatalf("expected a typed 401, got %v", err)
 	}
 }
 
-func TestAllowanceAddsActiveGrantOnly(t *testing.T) {
-	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
-	cpu := int64(4000)
-	zero := 0
-	snapshot := PolicySnapshot{
-		Limits: Budget{CPUMillicores: &cpu, GPUStandard: &zero, GPUPremium: &zero},
-		EffectiveGrants: []Grant{
-			{Pool: "gpu-standard", MaxSpec: Spec{CPUMillicores: 8000, MemoryBytes: 32 << 30, GPUStandard: 1},
-				ValidFrom: now.Add(-time.Hour), ValidUntil: now.Add(time.Hour)},
-			{Pool: "gpu-standard", MaxSpec: Spec{CPUMillicores: 99999},
-				ValidFrom: now.Add(-2 * time.Hour), ValidUntil: now.Add(-time.Hour)}, // expired
-			{Pool: "gpu-premium", MaxSpec: Spec{CPUMillicores: 99999},
-				ValidFrom: now.Add(-time.Hour), ValidUntil: now.Add(time.Hour)}, // wrong pool
-		},
-	}
-	allowance := snapshot.Allowance("gpu-standard", now)
-	if allowance.CPUMillicores != 12000 || allowance.GPUStandard != 1 {
-		t.Fatalf("allowance = %+v", allowance)
-	}
-	revoked := now.Add(-time.Minute)
-	snapshot.EffectiveGrants[0].RevokedAt = &revoked
-	if got := snapshot.Allowance("gpu-standard", now); got.CPUMillicores != 4000 || got.GPUStandard != 0 {
-		t.Fatalf("a revoked grant must not raise the ceiling: %+v", got)
-	}
-}
-
-func TestSnapshotDecodesW2FieldNames(t *testing.T) {
-	raw := `{
-      "subject": {"coder_user_id": "585608ca-cffb-4ccd-a426-cec3c4d5dd6e", "username": "alice", "tier": "basic", "status": "active"},
-      "limits": {"cpu_millicores": 8000, "memory_bytes": 34359738368, "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 2, "scratch_bytes": 0, "home_bytes": 0},
-      "usage": {"cpu_millicores": 1000, "memory_bytes": 1073741824, "workspaces": 1},
-      "reserved": {"cpu_millicores": 0, "memory_bytes": 0},
-      "effective_grants": [{"id": "11111111-1111-4111-8111-111111111111", "pool": "gpu-standard", "max_spec": {"cpu_millicores": 8000, "memory_bytes": 34359738368, "gpu_standard": 1, "gpu_premium": 0},
-        "valid_from": "2026-11-13T00:00:00Z", "valid_until": "2026-11-14T00:00:00Z"}],
-      "home_ready": false,
-      "pools_allowed": ["cpu"],
-      "revision": 12,
-      "observed_at": "2026-11-13T12:00:00Z"
-    }`
-	snapshot := PolicySnapshot{}
-	if err := json.Unmarshal([]byte(raw), &snapshot); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if snapshot.Subject.Username != "alice" || snapshot.Revision != 12 || snapshot.HomeReady {
-		t.Fatalf("snapshot = %+v", snapshot)
-	}
-	if snapshot.Limits.MaxWorkspaces == nil || *snapshot.Limits.MaxWorkspaces != 2 {
-		t.Fatalf("max_workspaces = %v", snapshot.Limits.MaxWorkspaces)
-	}
-	if len(snapshot.EffectiveGrants) != 1 || snapshot.EffectiveGrants[0].MaxSpec.GPUStandard != 1 {
-		t.Fatalf("grants = %+v", snapshot.EffectiveGrants)
-	}
-}
-
-func TestNamespaceDesiredDecodesW2Shape(t *testing.T) {
-	raw := `{"coder_user_id":"585608ca-cffb-4ccd-a426-cec3c4d5dd6e","namespace":"lab-ws-585608ca","revision":3,
-      "quota":{"cpu_millicores":null,"memory_bytes":null,"gpu_standard":null,"gpu_premium":null,"max_workspaces":null,"scratch_bytes":null,"home_bytes":null},
-      "labels":{"lab.example/user-id":"585608ca-cffb-4ccd-a426-cec3c4d5dd6e"}}`
-	desired := NamespaceDesired{}
-	if err := json.Unmarshal([]byte(raw), &desired); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	cpu, _, _, _, workspaces, _ := desired.Quota.Value()
-	if cpu != 0 || workspaces != 0 {
-		t.Fatalf("null quota must decode as zero: %d %d", cpu, workspaces)
-	}
-	if desired.Namespace != "lab-ws-585608ca" {
-		t.Fatalf("namespace = %s", desired.Namespace)
+func TestNotModifiedIsDistinguishable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+	client := New(server.URL, "t")
+	_, err := client.DesiredState(context.Background(), 9)
+	if err != ErrNotModified {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -205,6 +205,49 @@ func (c *Client) ApplyObject(ctx context.Context, fieldManager string, r Resourc
 	return nil, lastErr
 }
 
+// CreateObject creates obj. A 409 means somebody else won the race.
+func (c *Client) CreateObject(ctx context.Context, r Resource, namespace string, obj map[string]any) (map[string]any, error) {
+	body, err := json.Marshal(obj)
+	if err != nil {
+		return nil, fmt.Errorf("encode object: %w", err)
+	}
+	path := pathFor(r, namespace, "")
+	status, data, err := c.do(ctx, http.MethodPost, path, "application/json", body)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return nil, statusError("POST", path, status, data)
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, fmt.Errorf("decode created object: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateObject replaces obj with optimistic concurrency: the caller must keep
+// metadata.resourceVersion from the last read.
+func (c *Client) UpdateObject(ctx context.Context, r Resource, namespace, name string, obj map[string]any) (map[string]any, error) {
+	body, err := json.Marshal(obj)
+	if err != nil {
+		return nil, fmt.Errorf("encode object: %w", err)
+	}
+	path := pathFor(r, namespace, name)
+	status, data, err := c.do(ctx, http.MethodPut, path, "application/json", body)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return nil, statusError("PUT", path, status, data)
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, fmt.Errorf("decode updated object: %w", err)
+	}
+	return out, nil
+}
+
 // GetObject returns the object and whether it exists.
 func (c *Client) GetObject(ctx context.Context, r Resource, namespace, name string) (map[string]any, bool, error) {
 	path := pathFor(r, namespace, name)

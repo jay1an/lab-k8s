@@ -1,19 +1,13 @@
-// Package policy is the W3 client for the W2 policy service.
+// Package policy is the W3 client for W2's frozen v1.1 internal API.
 //
-// The wire format is not invented here: request/response fields, the service
-// envelope and the HMAC canonical string are copied from the v1.0 contract that
-// W2 actually implements in services/lab-policy (see contracts/lab-platform.openapi.yaml,
-// internal/httpapi and internal/auth). v1.1 will replace the per-user
-// desired-state fetch with a bulk endpoint and add a read-only admission
-// decision; those two gaps are isolated in this package.
+// Contract: contracts/FREEZE-v1.1.md and contracts/lab-platform.v1.1.openapi.yaml.
+// The internal listener is separate from the public one and authenticates with a
+// role bearer token ("runtime"). There is no HMAC, no single-user snapshot and
+// no user-supplied account list: the runtime pulls one bulk desired state.
 package policy
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,305 +18,203 @@ import (
 	"time"
 )
 
-// DefaultPrefix is the router prefix W2 mounts today. The ADR wants internal
-// routes off the browser-facing gateway; until W2 moves them, the prefix stays
-// configurable so a deployment can point either way without code changes.
-const DefaultPrefix = "/api/v2/lab/platform"
+// APIVersion and Kind are the frozen envelope values.
+const (
+	APIVersion = "lab.internal/v1"
+	KindWant   = "DesiredState"
+)
 
-// Spec is W2's canonical compute request. Units are fixed by CONTRACT.md.
-type Spec struct {
-	CPUMillicores int64 `json:"cpu_millicores"`
-	MemoryBytes   int64 `json:"memory_bytes"`
-	GPUStandard   int   `json:"gpu_standard"`
-	GPUPremium    int   `json:"gpu_premium"`
-	ScratchBytes  int64 `json:"scratch_bytes,omitempty"`
+// QuotaProjection is the hard ceiling projected into one user namespace. Every
+// field is mandatory: 0 means "none of this resource", never "unlimited".
+type QuotaProjection struct {
+	CPUMillicores        int64 `json:"cpu_millicores"`
+	MemoryBytes          int64 `json:"memory_bytes"`
+	GPUTotal             int   `json:"gpu_total"`
+	GPUStandard          int   `json:"gpu_standard"`
+	GPUPremium           int   `json:"gpu_premium"`
+	Pods                 int   `json:"pods"`
+	EphemeralStorageByte int64 `json:"ephemeral_storage_bytes"`
 }
 
-// Fits reports whether s is within limit in every dimension.
-func (s Spec) Fits(limit Spec) bool {
-	return s.CPUMillicores <= limit.CPUMillicores &&
-		s.MemoryBytes <= limit.MemoryBytes &&
-		s.GPUStandard <= limit.GPUStandard &&
-		s.GPUPremium <= limit.GPUPremium &&
-		s.ScratchBytes <= limit.ScratchBytes
+// HomeProjection is the trusted home claim and its readiness.
+type HomeProjection struct {
+	Claim         string `json:"claim"`
+	Volume        string `json:"volume"`
+	Ready         bool   `json:"ready"`
+	HardLimitByte int64  `json:"hard_limit_bytes"`
+	UsedBytes     int64  `json:"used_bytes"`
+	Enforce       string `json:"enforce"`
 }
 
-// Add sums two specs.
-func (s Spec) Add(o Spec) Spec {
-	return Spec{
-		CPUMillicores: s.CPUMillicores + o.CPUMillicores,
-		MemoryBytes:   s.MemoryBytes + o.MemoryBytes,
-		GPUStandard:   s.GPUStandard + o.GPUStandard,
-		GPUPremium:    s.GPUPremium + o.GPUPremium,
-		ScratchBytes:  s.ScratchBytes + o.ScratchBytes,
-	}
+// ScratchProjection is disabled until the supply chain is verified.
+type ScratchProjection struct {
+	Enabled      bool   `json:"enabled"`
+	StorageClass string `json:"storage_class"`
+	MaxGiB       int    `json:"max_gib"`
 }
 
-// TotalGPUs is the whole-card count.
-func (s Spec) TotalGPUs() int { return s.GPUStandard + s.GPUPremium }
-
-// Budget is W2's per-user ceiling. Every field is a pointer because a nil value
-// means "not configured"; it must be projected as an explicit zero, never
-// omitted, or a new account would silently become unlimited.
-type Budget struct {
-	CPUMillicores *int64 `json:"cpu_millicores"`
-	MemoryBytes   *int64 `json:"memory_bytes"`
-	GPUStandard   *int   `json:"gpu_standard"`
-	GPUPremium    *int   `json:"gpu_premium"`
-	MaxWorkspaces *int   `json:"max_workspaces"`
-	ScratchBytes  *int64 `json:"scratch_bytes"`
-	HomeBytes     *int64 `json:"home_bytes"`
+// WorkspaceProjection is one workspace the backend knows about.
+type WorkspaceProjection struct {
+	ID            string `json:"id"`
+	State         string `json:"state"`
+	SpecRevision  int64  `json:"spec_revision"`
+	Pool          string `json:"pool"`
+	CPUMillicores int64  `json:"cpu_millicores"`
+	MemoryBytes   int64  `json:"memory_bytes"`
+	GPUStandard   int    `json:"gpu_standard"`
+	GPUPremium    int    `json:"gpu_premium"`
 }
 
-// Value resolves nil to zero.
-func (b Budget) Value() (cpu, memory int64, gpuStandard, gpuPremium, workspaces int, scratch int64) {
-	cpu = derefInt64(b.CPUMillicores)
-	memory = derefInt64(b.MemoryBytes)
-	gpuStandard = derefInt(b.GPUStandard)
-	gpuPremium = derefInt(b.GPUPremium)
-	workspaces = derefInt(b.MaxWorkspaces)
-	scratch = derefInt64(b.ScratchBytes)
-	return
+// User is one account in the bulk snapshot.
+type User struct {
+	UserID     string                `json:"user_id"`
+	Username   string                `json:"username"`
+	Status     string                `json:"status"`
+	Tier       string                `json:"tier"`
+	Namespace  string                `json:"namespace"`
+	OwnerLabel string                `json:"owner_label"`
+	Quota      QuotaProjection       `json:"quota"`
+	Home       HomeProjection        `json:"home"`
+	Scratch    ScratchProjection     `json:"scratch"`
+	Workspaces []WorkspaceProjection `json:"workspaces"`
+	Revision   int64                 `json:"revision"`
 }
 
-func derefInt64(p *int64) int64 {
-	if p == nil {
-		return 0
-	}
-	return *p
+// DesiredState is the whole snapshot.
+type DesiredState struct {
+	APIVersion  string    `json:"api_version"`
+	Kind        string    `json:"kind"`
+	Version     int       `json:"version"`
+	GeneratedAt time.Time `json:"generated_at"`
+	Revision    int64     `json:"revision"`
+	Provisioner struct {
+		Namespace      string `json:"namespace"`
+		ServiceAccount string `json:"service_account"`
+	} `json:"provisioner"`
+	Coder struct {
+		Namespace   string `json:"namespace"`
+		ServicePort int    `json:"service_port"`
+	} `json:"coder"`
+	Users []User `json:"users"`
 }
 
-func derefInt(p *int) int {
-	if p == nil {
-		return 0
-	}
-	return *p
+// NamespaceStatus is one row of the NamespaceReady report.
+type NamespaceStatus struct {
+	UserID    string `json:"user_id"`
+	Namespace string `json:"namespace"`
+	Tier      string `json:"tier,omitempty"`
+	Suspended bool   `json:"suspended,omitempty"`
+	Ready     bool   `json:"ready"`
+	Applied   int    `json:"applied"`
+	Revision  int64  `json:"revision,omitempty"`
+	Message   string `json:"message,omitempty"`
 }
 
-// Counters is accumulated usage or reservation.
-type Counters struct {
-	CPUMillicores int64 `json:"cpu_millicores"`
-	MemoryBytes   int64 `json:"memory_bytes"`
-	GPUStandard   int64 `json:"gpu_standard"`
-	GPUPremium    int64 `json:"gpu_premium"`
-	Workspaces    int64 `json:"workspaces"`
-	ScratchBytes  int64 `json:"scratch_bytes"`
-	HomeBytes     int64 `json:"home_bytes"`
+// ReportAck is the answer to a namespace report.
+type ReportAck struct {
+	Accepted int   `json:"accepted"`
+	Rejected int   `json:"rejected"`
+	Revision int64 `json:"revision"`
 }
 
-// Grant is a time-boxed allowance. Its state is derived from the clock, so an
-// expired grant can never be used even if a sweeper job missed it.
-type Grant struct {
-	ID            string     `json:"id"`
-	SubjectID     string     `json:"subject_id"`
-	Pool          string     `json:"pool"`
-	MaxSpec       Spec       `json:"max_spec"`
-	MaxUses       int        `json:"max_uses"`
-	MaxConcurrent int        `json:"max_concurrent"`
-	UsesConsumed  int        `json:"uses_consumed"`
-	WorkspaceID   *string    `json:"workspace_id,omitempty"`
-	ValidFrom     time.Time  `json:"valid_from"`
-	ValidUntil    time.Time  `json:"valid_until"`
-	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
-}
-
-// Active reports whether the grant may still raise the ceiling at now.
-func (g Grant) Active(now time.Time) bool {
-	if g.RevokedAt != nil {
-		return false
-	}
-	return !now.Before(g.ValidFrom) && now.Before(g.ValidUntil)
-}
-
-// PolicySnapshot is W2's read-only admission view. A positive snapshot is not a
-// reservation and never consumes quota.
-type PolicySnapshot struct {
-	Subject struct {
-		CoderUserID string `json:"coder_user_id"`
-		Username    string `json:"username"`
-		Tier        string `json:"tier"`
-		Status      string `json:"status"`
-	} `json:"subject"`
-	Limits          Budget    `json:"limits"`
-	Usage           Counters  `json:"usage"`
-	Reserved        Counters  `json:"reserved"`
-	EffectiveGrants []Grant   `json:"effective_grants"`
-	HomeReady       bool      `json:"home_ready"`
-	PoolsAllowed    []string  `json:"pools_allowed"`
-	Revision        int64     `json:"revision"`
-	ObservedAt      time.Time `json:"observed_at"`
-}
-
-// Allowance is the ceiling for a pool: the configured budget plus the largest
-// active grant that covers the pool. It mirrors W2's engine ("a grant raises the
-// ceiling by its own max spec, never to infinity"). W2 stays authoritative for
-// whether the grant is usable; this is only the admission ceiling.
-func (s PolicySnapshot) Allowance(pool string, now time.Time) Spec {
-	cpu, memory, gpuStandard, gpuPremium, _, scratch := s.Limits.Value()
-	limit := Spec{CPUMillicores: cpu, MemoryBytes: memory, GPUStandard: gpuStandard, GPUPremium: gpuPremium, ScratchBytes: scratch}
-	best := Spec{}
-	for _, grant := range s.EffectiveGrants {
-		if grant.Pool != pool || !grant.Active(now) {
-			continue
-		}
-		if grant.MaxSpec.CPUMillicores > best.CPUMillicores ||
-			(grant.MaxSpec.CPUMillicores == best.CPUMillicores && grant.MaxSpec.MemoryBytes > best.MemoryBytes) ||
-			(grant.MaxSpec.CPUMillicores == best.CPUMillicores && grant.MaxSpec.MemoryBytes == best.MemoryBytes &&
-				grant.MaxSpec.TotalGPUs() > best.TotalGPUs()) {
-			best = grant.MaxSpec
-		}
-	}
-	return limit.Add(best)
-}
-
-// WorkspaceBinding is W2's trusted workspace -> user -> namespace -> spec link.
-type WorkspaceBinding struct {
-	WorkspaceID       string    `json:"workspace_id"`
-	WorkspaceName     string    `json:"workspace_name,omitempty"`
-	CoderUserID       string    `json:"coder_user_id"`
-	TemplateID        string    `json:"template_id"`
-	TemplateVersionID string    `json:"template_version_id"`
-	Namespace         string    `json:"namespace"`
-	Pool              string    `json:"pool,omitempty"`
-	Spec              Spec      `json:"spec"`
-	ReservationID     string    `json:"reservation_id"`
-	BuildID           *string   `json:"build_id,omitempty"`
-	RegisteredAt      time.Time `json:"registered_at"`
-}
-
-// NamespaceDesired is W2's projected quota for one user.
-type NamespaceDesired struct {
-	CoderUserID string            `json:"coder_user_id"`
-	Namespace   string            `json:"namespace"`
-	Revision    int64             `json:"revision"`
-	Quota       Budget            `json:"quota"`
-	Labels      map[string]string `json:"labels"`
-}
-
-// UsageEntry is one observed running workload reported back to W2.
-type UsageEntry struct {
+// Observation is one real Kubernetes object, reported as evidence.
+type Observation struct {
 	WorkspaceID string    `json:"workspace_id"`
 	CoderUserID string    `json:"coder_user_id"`
 	Namespace   string    `json:"namespace"`
-	Spec        Spec      `json:"spec"`
-	Source      string    `json:"source"`
+	Kind        string    `json:"kind"`
+	Name        string    `json:"name,omitempty"`
+	UID         string    `json:"uid,omitempty"`
+	State       string    `json:"state"`
+	CPU         int64     `json:"cpu_millicores,omitempty"`
+	Memory      int64     `json:"memory_bytes,omitempty"`
+	GPUStandard int       `json:"gpu_standard,omitempty"`
+	GPUPremium  int       `json:"gpu_premium,omitempty"`
 	ObservedAt  time.Time `json:"observed_at"`
+	Source      string    `json:"source"`
 }
 
-// ReleaseReason is one of W2's enumerated reasons.
-type ReleaseReason string
+// ObservationAck returns the drifts W2 derived.
+type ObservationAck struct {
+	Accepted int     `json:"accepted"`
+	Drifts   []Drift `json:"drifts"`
+}
 
-const (
-	ReleaseBuildFailed ReleaseReason = "build_failed"
-	ReleaseReclaimed   ReleaseReason = "reclaimed"
-	ReleaseStopped     ReleaseReason = "stopped"
-	ReleaseSuperseded  ReleaseReason = "superseded"
-)
+// Drift is one ledger/object mismatch.
+type Drift struct {
+	WorkspaceID string `json:"workspace_id"`
+	Kind        string `json:"kind"`
+	Detail      string `json:"detail,omitempty"`
+}
 
-// Client talks to the policy service with W2's signed service envelope.
+// Client calls the internal listener with the runtime bearer token.
 type Client struct {
 	BaseURL string
-	Prefix  string
-	Secret  []byte
-	Service string
-	// Admin marks the envelope as a platform-admin action. Only trusted
-	// callers (the broker or a test harness) set it; browsers cannot.
-	Admin string
-	// Subject is the default subject for calls that act on behalf of a person
-	// (admin routes). Browsers never reach these routes.
-	Subject string
+	Token   string
 	HTTP    *http.Client
-	Now     func() time.Time
-	Nonce   func() string
 }
 
-// New builds a client.
-func New(baseURL string, secret []byte, service string) *Client {
+// New builds a runtime client.
+func New(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimSuffix(baseURL, "/"),
-		Prefix:  DefaultPrefix,
-		Secret:  secret,
-		Service: service,
-		HTTP:    &http.Client{Timeout: 10 * time.Second},
+		Token:   token,
+		HTTP:    &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
-// Canonical is the exact string W2 signs (internal/auth.Canonical). Both sides
-// must produce byte-identical output; the test pins a fixed vector.
-func Canonical(method, path, timestamp, nonce, subject, service, admin string, body []byte) string {
-	sum := sha256.Sum256(body)
-	return strings.Join([]string{
-		strings.ToUpper(method), path, timestamp, nonce, subject, service, admin, hex.EncodeToString(sum[:]),
-	}, "\n")
+// Error is a non-2xx response.
+type Error struct {
+	Status int
+	Body   string
 }
 
-// Sign returns the hex HMAC of the canonical request.
-func (c *Client) Sign(method, path, timestamp, nonce, subject, admin string, body []byte) string {
-	mac := hmac.New(sha256.New, c.Secret)
-	mac.Write([]byte(Canonical(method, path, timestamp, nonce, subject, c.Service, admin, body)))
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
-func (c *Client) prefix() string {
-	if c.Prefix == "" {
-		return DefaultPrefix
+func (e *Error) Error() string {
+	body := e.Body
+	if len(body) > 300 {
+		body = body[:300]
 	}
-	return strings.TrimSuffix(c.Prefix, "/")
+	return fmt.Sprintf("policy service returned %d: %s", e.Status, body)
 }
 
-func (c *Client) clock() time.Time {
-	if c.Now != nil {
-		return c.Now().UTC()
-	}
-	return time.Now().UTC()
-}
+// NotFound reports a 404.
+func (e *Error) NotFound() bool { return e.Status == http.StatusNotFound }
 
-// Do performs one signed request. subject is the user the call is about; the
-// service identity is this client. W2 rejects a body that does not match the
-// signature, so the body is signed verbatim.
-func (c *Client) Do(ctx context.Context, method, path, subject string, body []byte, out any) (int, error) {
+// ErrNotModified means the caller already has the newest revision.
+var ErrNotModified = fmt.Errorf("desired state is not newer than the applied revision")
+
+func (c *Client) do(ctx context.Context, method, path string, body []byte, out any) (int, error) {
 	u, err := url.Parse(c.BaseURL)
 	if err != nil {
-		return 0, fmt.Errorf("parse policy base url: %w", err)
+		return 0, fmt.Errorf("parse policy url: %w", err)
 	}
-	fullPath := c.prefix() + path
-	timestamp := c.clock().Format(time.RFC3339)
-	nonceValue := DefaultNonce()
-	if c.Nonce != nil {
-		nonceValue = c.Nonce()
+	full := strings.TrimSuffix(u.Path, "/") + path
+	if base, query, ok := strings.Cut(full, "?"); ok {
+		u.Path, u.RawQuery = base, query
+	} else {
+		u.Path = full
 	}
-	if subject == "" {
-		subject = c.Subject
+	var reader io.Reader
+	if body != nil {
+		reader = strings.NewReader(string(body))
 	}
-	admin := c.Admin
-	if admin == "" {
-		admin = "0"
-	}
-	signature := c.Sign(method, fullPath, timestamp, nonceValue, subject, admin, body)
-
-	u.Path = strings.TrimSuffix(u.Path, "/") + fullPath
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), strings.NewReader(string(body)))
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
 	if err != nil {
 		return 0, err
 	}
+	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Lab-Service", c.Service)
-	req.Header.Set("X-Lab-Admin", admin)
-	req.Header.Set("X-Lab-Timestamp", timestamp)
-	req.Header.Set("X-Lab-Nonce", nonceValue)
-	req.Header.Set("X-Lab-Signature", signature)
-	if subject != "" {
-		req.Header.Set("X-Lab-Subject", subject)
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("call policy %s %s: %w", method, fullPath, err)
+		return 0, fmt.Errorf("call policy %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return resp.StatusCode, fmt.Errorf("read policy response: %w", err)
 	}
@@ -337,114 +229,149 @@ func (c *Client) Do(ctx context.Context, method, path, subject string, body []by
 	return resp.StatusCode, nil
 }
 
-// Error is a non-2xx policy response.
-type Error struct {
-	Status int
-	Body   string
-}
-
-func (e *Error) Error() string {
-	body := e.Body
-	if len(body) > 300 {
-		body = body[:300]
+// DesiredState fetches the bulk snapshot.
+func (c *Client) DesiredState(ctx context.Context, revisionAfter int64) (DesiredState, error) {
+	path := "/internal/v1/runtime/desired-state"
+	if revisionAfter > 0 {
+		path += "?revision_after=" + strconv.FormatInt(revisionAfter, 10)
 	}
-	return fmt.Sprintf("policy service returned %d: %s", e.Status, body)
-}
-
-// NotFound reports a 404, which callers treat as "no record yet".
-func (e *Error) NotFound() bool { return e.Status == http.StatusNotFound }
-
-// NamespaceDesired fetches the projected quota for one user.
-//
-// This is the v1.0 single-user endpoint. A bulk endpoint is part of the v1.1
-// proposal; until it exists the controller needs a user directory.
-func (c *Client) NamespaceDesired(ctx context.Context, userID string) (NamespaceDesired, error) {
-	out := NamespaceDesired{}
-	path := "/internal/v1/namespace-desired-state/" + url.PathEscape(userID)
-	_, err := c.Do(ctx, http.MethodGet, path, userID, nil, &out)
-	return out, err
-}
-
-// Snapshot fetches the read-only admission view.
-func (c *Client) Snapshot(ctx context.Context, userID string) (PolicySnapshot, error) {
-	out := PolicySnapshot{}
-	path := "/internal/v1/snapshot/" + url.PathEscape(userID)
-	_, err := c.Do(ctx, http.MethodGet, path, userID, nil, &out)
-	return out, err
-}
-
-// Binding fetches the trusted workspace binding.
-func (c *Client) Binding(ctx context.Context, workspaceID string) (WorkspaceBinding, error) {
-	out := WorkspaceBinding{}
-	path := "/internal/v1/bindings/" + url.PathEscape(workspaceID)
-	_, err := c.Do(ctx, http.MethodGet, path, "", nil, &out)
-	return out, err
-}
-
-// PostJSON posts an arbitrary body to an internal route. It exists for the
-// endpoints W2 has not implemented yet, so the caller controls whether it is
-// enabled at all.
-func (c *Client) PostJSON(ctx context.Context, path string, body any, out any) (int, error) {
-	return c.SendJSON(ctx, http.MethodPost, path, body, out)
-}
-
-// SendJSON sends a body with an explicit method and the caller's service
-// envelope (admin flag included).
-func (c *Client) SendJSON(ctx context.Context, method, path string, body any, out any) (int, error) {
-	raw, err := json.Marshal(body)
+	state := DesiredState{}
+	status, err := c.do(ctx, http.MethodGet, path, nil, &state)
 	if err != nil {
-		return 0, err
+		if status == http.StatusNotModified {
+			return state, ErrNotModified
+		}
+		return state, err
 	}
-	return c.Do(ctx, method, path, "", raw, out)
+	return state, nil
 }
 
-// ReportUsage reports observed workloads. W2 answers 202 with accepted count.
-func (c *Client) ReportUsage(ctx context.Context, entries []UsageEntry) (ReportResult, error) {
-	out := ReportResult{}
-	body, err := json.Marshal(map[string]any{"entries": entries})
+// ReportNamespaces reports NamespaceReady. W2 answers 202.
+func (c *Client) ReportNamespaces(ctx context.Context, statuses []NamespaceStatus) (ReportAck, error) {
+	ack := ReportAck{}
+	body, err := json.Marshal(map[string]any{
+		"api_version": APIVersion,
+		"kind":        "NamespaceStatusReport",
+		"reported_at": time.Now().UTC(),
+		"statuses":    statuses,
+	})
 	if err != nil {
-		return out, err
+		return ack, err
 	}
-	_, err = c.Do(ctx, http.MethodPost, "/internal/v1/usage", "", body, &out)
-	return out, err
+	_, err = c.do(ctx, http.MethodPost, "/internal/v1/runtime/namespaces", body, &ack)
+	return ack, err
 }
 
-// ReportResult is W2's usage acknowledgement.
-type ReportResult struct {
-	Accepted int          `json:"accepted"`
-	Rejected int          `json:"rejected"`
-	Drifts   []UsageDrift `json:"drifts"`
+// ReportObservations uploads real object evidence. W2 never bills from it.
+func (c *Client) ReportObservations(ctx context.Context, observations []Observation) (ObservationAck, error) {
+	ack := ObservationAck{}
+	body, err := json.Marshal(map[string]any{
+		"api_version":  APIVersion,
+		"kind":         "ObservationReport",
+		"observations": observations,
+	})
+	if err != nil {
+		return ack, err
+	}
+	_, err = c.do(ctx, http.MethodPost, "/internal/v1/runtime/observations", body, &ack)
+	return ack, err
 }
 
-// UsageDrift is one ledger/object mismatch reported by W2.
-type UsageDrift struct {
-	WorkspaceID string `json:"workspace_id"`
-	Kind        string `json:"kind"`
-	Detail      string `json:"detail"`
-}
-
-// ReleaseWorkspace tells W2 that a workspace no longer consumes capacity.
-func (c *Client) ReleaseWorkspace(ctx context.Context, workspaceID string, reason ReleaseReason) (bool, error) {
+// ReleaseWorkspace reports that a workspace genuinely disappeared.
+func (c *Client) ReleaseWorkspace(ctx context.Context, workspaceID string, reason string) (bool, error) {
 	if reason == "" {
-		reason = ReleaseStopped
+		reason = "reclaimed"
 	}
-	body, err := json.Marshal(map[string]string{"reason": string(reason)})
+	body, err := json.Marshal(map[string]string{"reason": reason})
 	if err != nil {
 		return false, err
 	}
 	out := struct {
 		Released bool `json:"released"`
 	}{}
-	_, err = c.Do(ctx, http.MethodPost, "/internal/v1/workspaces/"+url.PathEscape(workspaceID)+"/released", "", body, &out)
+	_, err = c.do(ctx, http.MethodPost,
+		"/internal/v1/workspaces/"+url.PathEscape(workspaceID)+"/released", body, &out)
 	return out.Released, err
 }
 
-// DefaultNonce is a collision-resistant nonce source. W2 rejects replays, so
-// each call must differ.
-func DefaultNonce() string {
-	var buf [12]byte
-	if _, err := rand.Read(buf[:]); err == nil {
-		return hex.EncodeToString(buf[:])
+// Ready probes the internal listener with the cheapest signed request.
+func (c *Client) Ready(ctx context.Context) error {
+	_, err := c.DesiredState(ctx, 0)
+	return err
+}
+
+// Validate checks the envelope before anything is projected. A snapshot that
+// does not match the frozen shape is a hard error, not a partial update.
+func (s DesiredState) Validate() error {
+	if s.APIVersion != APIVersion || s.Kind != KindWant {
+		return fmt.Errorf("unexpected desired state envelope %s/%s", s.APIVersion, s.Kind)
 	}
-	return strconv.FormatInt(time.Now().UnixNano(), 36)
+	if s.Version != 1 {
+		return fmt.Errorf("unsupported desired state version %d", s.Version)
+	}
+	if s.Revision <= 0 {
+		return fmt.Errorf("desired state revision must be positive, got %d", s.Revision)
+	}
+	if s.Provisioner.Namespace == "" || s.Provisioner.ServiceAccount == "" {
+		return fmt.Errorf("desired state must name the provisioner identity")
+	}
+	if s.Coder.Namespace == "" || s.Coder.ServicePort <= 0 {
+		return fmt.Errorf("desired state must name the coder service")
+	}
+	seen := map[string]bool{}
+	for i, user := range s.Users {
+		if err := user.Validate(); err != nil {
+			return fmt.Errorf("users[%d]: %w", i, err)
+		}
+		if seen[user.UserID] {
+			return fmt.Errorf("duplicate user %s", user.UserID)
+		}
+		seen[user.UserID] = true
+	}
+	return nil
+}
+
+// Validate checks one projected user.
+func (u User) Validate() error {
+	if u.UserID == "" || u.Namespace == "" {
+		return fmt.Errorf("user id and namespace are required")
+	}
+	if expected := NamespaceFor(u.UserID); u.Namespace != expected {
+		return fmt.Errorf("namespace %q does not match the frozen derivation %q", u.Namespace, expected)
+	}
+	q := u.Quota
+	for name, value := range map[string]int64{
+		"cpu_millicores": q.CPUMillicores, "memory_bytes": q.MemoryBytes,
+		"ephemeral_storage_bytes": q.EphemeralStorageByte,
+	} {
+		if value < 0 {
+			return fmt.Errorf("%s must not be negative", name)
+		}
+	}
+	if q.GPUTotal < 0 || q.GPUStandard < 0 || q.GPUPremium < 0 || q.Pods < 0 {
+		return fmt.Errorf("quota counters must not be negative")
+	}
+	if q.GPUTotal != q.GPUStandard+q.GPUPremium {
+		return fmt.Errorf("gpu_total %d != gpu_standard+gpu_premium", q.GPUTotal)
+	}
+	if u.Home.Ready && u.Home.Claim == "" {
+		return fmt.Errorf("a ready home must carry a claim")
+	}
+	if u.Home.Claim != "" && u.Home.Claim != HomeClaimFor(u.UserID) {
+		return fmt.Errorf("home claim %q does not match the frozen rule", u.Home.Claim)
+	}
+	for _, ws := range u.Workspaces {
+		if ws.ID == "" {
+			return fmt.Errorf("workspace entries need an id")
+		}
+	}
+	return nil
+}
+
+// NamespaceFor is the frozen namespace derivation.
+func NamespaceFor(userID string) string { return "coder-u-" + userID }
+
+// HomeClaimFor is the frozen claim derivation: home-<uuid32>.
+func HomeClaimFor(userID string) string {
+	return "home-" + strings.ReplaceAll(userID, "-", "")
 }

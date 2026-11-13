@@ -414,6 +414,9 @@ locals {
     "lab.example/coder-owner"  = local.owner_label
     "lab.example/owner-id"     = local.owner_label
     "lab.example/workspace-id" = local.template_preview ? "template-preview" : data.coder_workspace.current.id
+    # The runtime observer selects pods by this label. Without it the observer
+    # cannot see workspace pods at all and the ledger never commits.
+    "lab.example/managed-by" = "lab-runtime"
   })
 
   compute = merge({

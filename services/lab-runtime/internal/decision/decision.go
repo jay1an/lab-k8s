@@ -1,10 +1,9 @@
-// Package decision is the client for the W2 policy/entitlement backend.
+// Package decision is the client for W2's frozen v1.1 read-only admission
+// endpoint (`POST /internal/v1/admission/decide`, role bearer "runtime").
 //
-// The OpenAPI and internal contract are not frozen yet. This package defines
-// the minimum request/response shape the webhook needs and keeps it behind an
-// interface, so the transport can be replaced without touching admission
-// logic. Everything here is read-only: admission never reserves, deducts or
-// mutates policy state.
+// Admission never reserves, deducts or mutates policy state: the same
+// workspace is checked once per Deployment, once per ReplicaSet and once per
+// Pod, and none of those checks may consume quota.
 package decision
 
 import (
@@ -69,6 +68,10 @@ type Constraints struct {
 	MaxMemory       int64    `json:"max_memory_bytes,omitempty"`
 	MaxGPU          int      `json:"max_gpu,omitempty"`
 	ScratchMaxBytes int64    `json:"scratch_max_bytes,omitempty"`
+	// Strict marks constraints that came from the trusted backend, where a
+	// zero is a real ceiling (no GPU, no scratch) rather than "unset". The
+	// webhook sets it; JSON never carries it.
+	Strict bool `json:"-"`
 }
 
 // Decision is the backend verdict.
@@ -136,6 +139,18 @@ func (p HTTPProvider) Decide(ctx context.Context, subject Subject, request Reque
 	if err != nil {
 		return Decision{}, fmt.Errorf("policy backend: read body: %w", err)
 	}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnprocessableEntity {
+		// A denial is a decision, not a transport failure: keep the code so the
+		// webhook can report ACCESS_DENIED / APPROVAL_REQUIRED / ... verbatim.
+		var failure struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(raw, &failure); err != nil || failure.Code == "" {
+			return Decision{}, fmt.Errorf("policy backend: %s", resp.Status)
+		}
+		return Decision{Allow: false, Code: failure.Code, Reason: failure.Message}, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		return Decision{}, fmt.Errorf("policy backend: %s", resp.Status)
 	}
@@ -150,6 +165,71 @@ func (p HTTPProvider) Decide(ctx context.Context, subject Subject, request Reque
 		return Decision{}, fmt.Errorf("policy backend: deny decision without a code")
 	}
 	return dec, nil
+}
+
+// StrictProvider enforces the "allow means usable" rule on top of any provider.
+//
+// A v1.1 allow must carry a decision id and a complete constraint set. If it
+// does not, the object is refused: an allow without bounds would let a pod
+// bypass quota, PVC ownership or the GPU ceiling.
+type StrictProvider struct {
+	Inner Provider
+}
+
+func (s StrictProvider) Name() string { return "strict(" + s.Inner.Name() + ")" }
+
+func (s StrictProvider) Decide(ctx context.Context, subject Subject, request Request) (Decision, error) {
+	verdict, err := s.Inner.Decide(ctx, subject, request)
+	if err != nil {
+		return Decision{}, err
+	}
+	if !verdict.Allow {
+		if verdict.Code == "" {
+			return Decision{}, fmt.Errorf("policy backend returned a denial without a code")
+		}
+		return verdict, nil
+	}
+	if verdict.DecisionID == "" {
+		return Decision{
+			Allow:  false,
+			Code:   CodePolicyUnavailable,
+			Reason: "the admission decision has no decision id",
+		}, nil
+	}
+	c := verdict.Constraints
+	if len(c.VolumeClaims) == 0 || len(c.Pools) == 0 || c.MaxCPU <= 0 || c.MaxMemory <= 0 {
+		return Decision{
+			Allow:  false,
+			Code:   CodePolicyUnavailable,
+			Reason: "the admission decision is missing binding constraints",
+		}, nil
+	}
+	if request.Pool != "" && !containsString(c.Pools, request.Pool) {
+		return Decision{
+			Allow:  false,
+			Code:   CodeAccessDenied,
+			Reason: "the admitted pool does not match the requested pool",
+		}, nil
+	}
+	if c.MaxGPU < request.GPU {
+		return Decision{
+			Allow:  false,
+			Code:   CodeQuotaExceeded,
+			Reason: "the requested GPU count exceeds the admitted ceiling",
+		}, nil
+	}
+	c.Strict = true
+	verdict.Constraints = c
+	return verdict, nil
+}
+
+func containsString(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
 }
 
 // StaticProvider returns one fixed verdict. It is only for local tests and

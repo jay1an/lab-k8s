@@ -1,9 +1,9 @@
-// Package controller projects the trusted per-user state into Kubernetes and
-// reports the observed reality back to the policy service.
+// Package controller projects W2's bulk desired state into Kubernetes, reports
+// NamespaceReady, and feeds real object observations back to the policy service.
 //
-// Ordering matters: a brand new account gets its namespace, control objects and
-// an explicitly zero compute quota first, and only then a home. NamespaceReady
-// and HomeReady are separate flags.
+// The write path is single-writer: main() wraps Run in a lease elector, and the
+// per-namespace revision annotation is a second guard against an older snapshot
+// being applied after a newer one.
 package controller
 
 import (
@@ -12,8 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,111 +23,143 @@ import (
 	"lab.example.org/lab-runtime/internal/project"
 )
 
-// Directory supplies the accounts the controller reconciles.
-//
-// W2's v1.0 contract has no bulk desired-state endpoint, so the account list is
-// a bootstrap file until v1.1 adds one. Every field that decides access (tier,
-// budget, revision, home readiness) is fetched per user from the policy service.
-type Directory interface {
-	Users(ctx context.Context) ([]string, error)
-	Name() string
+// StateStore persists the last applied revision and the UIDs already observed,
+// so a restarted controller does not release a workspace it simply forgot.
+type StateStore interface {
+	Load(ctx context.Context) (State, error)
+	Save(ctx context.Context, state State) error
 }
 
-// FileDirectory reads a JSON array or newline separated list of UUIDs.
-type FileDirectory struct {
-	Path string
+// State is the durable controller memory.
+type State struct {
+	Revision int64               `json:"revision"`
+	Observed map[string]Observed `json:"observed"`
 }
 
-func (f FileDirectory) Name() string { return "file:" + f.Path }
-
-func (f FileDirectory) Users(context.Context) ([]string, error) {
-	raw, err := os.ReadFile(f.Path)
-	if err != nil {
-		return nil, fmt.Errorf("read user directory: %w", err)
-	}
-	ids := parseIDs(raw)
-	if len(ids) == 0 {
-		return nil, fmt.Errorf("user directory %s contains no user ids", f.Path)
-	}
-	return ids, nil
+// Observed is the last evidence for one workspace.
+type Observed struct {
+	UID      string    `json:"uid,omitempty"`
+	LastSeen time.Time `json:"last_seen,omitempty"`
+	Misses   int       `json:"misses,omitempty"`
 }
 
-func parseIDs(raw []byte) []string {
-	var list []string
-	if err := json.Unmarshal(raw, &list); err == nil {
-		return dedupe(list)
-	}
-	var object struct {
-		Users []string `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &object); err == nil && len(object.Users) > 0 {
-		return dedupe(object.Users)
-	}
-	return dedupe(strings.Fields(string(raw)))
-}
-
-func dedupe(in []string) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(in))
-	for _, item := range in {
-		item = strings.TrimSpace(item)
-		if item == "" || seen[item] {
-			continue
-		}
-		seen[item] = true
-		out = append(out, item)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// Controller projects state and reports observations.
-type Controller struct {
+// ConfigMapStore keeps the state in a ConfigMap in the controller's namespace.
+type ConfigMapStore struct {
 	Client    *kube.Client
-	Policy    *policy.Client
-	Directory Directory
-	Logger    *slog.Logger
-	Now       func() time.Time
-	Interval  time.Duration
+	Namespace string
+	Name      string
+}
 
-	// StatusURL enables the v1.1 NamespaceReady report. Empty by default: W2's
-	// v1.0 contract has no such route, so readiness is recorded on the
-	// namespace annotation and exposed through metrics instead.
-	StatusURL string
+var ConfigMapResource = kube.Core("configmaps")
+
+func (s ConfigMapStore) Load(ctx context.Context) (State, error) {
+	obj, found, err := s.Client.GetObject(ctx, ConfigMapResource, s.Namespace, s.Name)
+	if err != nil {
+		return State{}, err
+	}
+	if !found {
+		return State{Observed: map[string]Observed{}}, nil
+	}
+	raw := ""
+	if data, ok := obj["data"].(map[string]any); ok {
+		raw, _ = data["state.json"].(string)
+	}
+	if raw == "" {
+		return State{Observed: map[string]Observed{}}, nil
+	}
+	state := State{}
+	if err := json.Unmarshal([]byte(raw), &state); err != nil {
+		return State{}, fmt.Errorf("decode controller state: %w", err)
+	}
+	if state.Observed == nil {
+		state.Observed = map[string]Observed{}
+	}
+	return state, nil
+}
+
+func (s ConfigMapStore) Save(ctx context.Context, state State) error {
+	if state.Observed == nil {
+		state.Observed = map[string]Observed{}
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	obj := map[string]any{
+		"apiVersion": "v1",
+		"kind":       "ConfigMap",
+		"metadata": map[string]any{
+			"name":      s.Name,
+			"namespace": s.Namespace,
+			"labels":    map[string]any{"app.kubernetes.io/name": "lab-runtime"},
+		},
+		"data": map[string]any{"state.json": string(raw)},
+	}
+	_, err = s.Client.ApplyObject(ctx, project.FieldManager, ConfigMapResource, s.Namespace, s.Name, obj)
+	return err
+}
+
+// MemoryStore is used by tests and single-shot runs.
+type MemoryStore struct {
+	mu    sync.Mutex
+	state State
+}
+
+func (m *MemoryStore) Load(context.Context) (State, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.Observed == nil {
+		m.state.Observed = map[string]Observed{}
+	}
+	return m.state, nil
+}
+
+func (m *MemoryStore) Save(_ context.Context, state State) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.state = state
+	return nil
+}
+
+// Controller is the projection loop.
+type Controller struct {
+	Client   *kube.Client
+	Policy   *policy.Client
+	Store    StateStore
+	Logger   *slog.Logger
+	Now      func() time.Time
+	Interval time.Duration
+	// ReleaseAfterMisses is how many consecutive successful listings without a
+	// pod are required before a previously observed workspace is released.
+	ReleaseAfterMisses int
+	// Namespace is this controller's own namespace, used for the state object.
+	Namespace string
 
 	mu       sync.Mutex
-	observed map[string]observedWorkspace
 	stats    Stats
+	applied  int64
+	observed map[string]Observed
 }
 
-type observedWorkspace struct {
-	WorkspaceID string
-	Namespace   string
-	UserID      string
-	LastSeen    time.Time
-}
-
-// Stats is a snapshot of controller counters.
+// Stats is a snapshot of counters.
 type Stats struct {
 	Reconciles   int64 `json:"reconciles"`
 	Applied      int64 `json:"applied"`
 	StaleSkipped int64 `json:"stale_skipped"`
-	Namespaces   int   `json:"namespaces"`
-	Observed     int   `json:"observed_workspaces"`
-	Reported     int64 `json:"usage_entries_reported"`
-	Released     int64 `json:"released"`
+	Users        int   `json:"users"`
+	Observations int64 `json:"observations"`
+	Releases     int64 `json:"releases"`
 	Errors       int64 `json:"errors"`
+	LastRevision int64 `json:"last_revision"`
 }
 
 func (c *Controller) Stats() Stats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := c.stats
-	out.Observed = len(c.observed)
-	return out
+	return c.stats
 }
 
-// Run reconciles once and then on an interval.
+// Run reconciles once and then on an interval until ctx is cancelled.
 func (c *Controller) Run(ctx context.Context) error {
 	if c.Interval <= 0 {
 		c.Interval = 30 * time.Second
@@ -137,8 +167,11 @@ func (c *Controller) Run(ctx context.Context) error {
 	ticker := time.NewTicker(c.Interval)
 	defer ticker.Stop()
 	for {
-		if _, err := c.Reconcile(ctx); err != nil {
+		if _, err := c.Reconcile(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			c.logger().Error("reconcile failed", "error", err)
+			c.mu.Lock()
+			c.stats.Errors++
+			c.mu.Unlock()
 		}
 		select {
 		case <-ctx.Done():
@@ -148,147 +181,120 @@ func (c *Controller) Run(ctx context.Context) error {
 	}
 }
 
-// Reconcile performs one full pass: project every account, then report what is
-// actually running.
-func (c *Controller) Reconcile(ctx context.Context) ([]Status, error) {
-	if c.Policy == nil {
-		return nil, errors.New("no policy client configured")
+// Reconcile performs one pass.
+func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, error) {
+	if c.Policy == nil || c.Client == nil {
+		return nil, errors.New("controller is not configured")
 	}
-	if c.Directory == nil {
-		return nil, errors.New("no user directory configured")
-	}
-	users, err := c.Directory.Users(ctx)
+	state, err := c.Policy.DesiredState(ctx, 0)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fetch desired state: %w", err)
 	}
-	statuses := make([]Status, 0, len(users))
+	if err := state.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid desired state: %w", err)
+	}
+
+	prev, err := c.loadState(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load controller state: %w", err)
+	}
+	if state.Revision < prev.Revision {
+		c.mu.Lock()
+		c.stats.StaleSkipped++
+		c.mu.Unlock()
+		c.logger().Warn("refusing an older snapshot",
+			"snapshot_revision", state.Revision, "applied_revision", prev.Revision)
+		return nil, nil
+	}
+
+	statuses := make([]policy.NamespaceStatus, 0, len(state.Users))
 	var errs []error
-	for _, userID := range users {
-		status, err := c.reconcileUser(ctx, userID)
+	for _, user := range state.Users {
+		status, err := c.reconcileUser(ctx, state, user)
 		if err != nil {
 			status.Message = err.Error()
-			errs = append(errs, fmt.Errorf("user %s: %w", userID, err))
+			errs = append(errs, fmt.Errorf("user %s: %w", user.UserID, err))
 		}
 		statuses = append(statuses, status)
 	}
-	if err := c.reportObserved(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("report usage: %w", err))
+
+	if len(statuses) > 0 {
+		ack, err := c.Policy.ReportNamespaces(ctx, statuses)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("report namespace status: %w", err))
+		} else if ack.Rejected > 0 {
+			c.logger().Warn("policy rejected namespace status rows", "rejected", ack.Rejected)
+		}
 	}
+
+	next := State{Revision: state.Revision, Observed: prev.Observed}
+	if err := c.observe(ctx, state, &next); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Store.Save(ctx, next); err != nil {
+		errs = append(errs, fmt.Errorf("save controller state: %w", err))
+	}
+
 	c.mu.Lock()
 	c.stats.Reconciles++
-	c.stats.Namespaces = len(statuses)
-	if len(errs) > 0 {
-		c.stats.Errors++
-	}
+	c.stats.Users = len(state.Users)
+	c.stats.LastRevision = state.Revision
 	c.mu.Unlock()
 	return statuses, errors.Join(errs...)
 }
 
-func (c *Controller) reconcileUser(ctx context.Context, userID string) (Status, error) {
-	namespace := desired.Namespace(userID)
-	status := Status{UserID: userID, Namespace: namespace}
-
-	projected, err := c.Policy.NamespaceDesired(ctx, userID)
-	if err != nil {
-		var pErr *policy.Error
-		if errors.As(err, &pErr) && pErr.NotFound() {
-			// Unknown account: nothing to project and nothing to delete.
-			status.Message = "policy has no record for this account"
-			return status, nil
-		}
-		return status, fmt.Errorf("fetch desired state: %w", err)
+func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredState, user policy.User) (policy.NamespaceStatus, error) {
+	status := policy.NamespaceStatus{
+		UserID:    user.UserID,
+		Namespace: user.Namespace,
+		Tier:      user.Tier,
+		Suspended: user.Status == "suspended",
+		Revision:  user.Revision,
 	}
-	if projected.Namespace != "" && projected.Namespace != namespace {
-		// B01 drift: the ADR freezes coder-u-<full uuid>. Keep the frozen name
-		// and report the mismatch instead of adopting another prefix.
-		c.logger().Warn("policy namespace differs from the frozen naming rule",
-			"user", userID, "policy", projected.Namespace, "used", namespace)
-		status.Message = "namespace naming drift: policy returned " + projected.Namespace
-	}
-
-	snapshot, err := c.Policy.Snapshot(ctx, userID)
-	if err != nil {
-		return status, fmt.Errorf("fetch snapshot: %w", err)
-	}
-
-	user := desired.User{
-		UserID:    userID,
-		Username:  snapshot.Subject.Username,
-		Status:    snapshot.Subject.Status,
-		Tier:      snapshot.Subject.Tier,
-		Revision:  projected.Revision,
-		HomeReady: snapshot.HomeReady,
-		Quota:     quotaFromBudget(projected.Quota),
-		Home:      desired.Home{Claim: homeClaim(userID), Ready: snapshot.HomeReady},
-	}
-	if user.Status == "" {
-		user.Status = desired.StatusActive
-	}
-	if user.Tier == "" {
-		user.Tier = desired.TierBasic
-	}
-	if err := user.Validate(); err != nil {
-		return status, err
-	}
-
-	stale, current, err := c.staleRevision(ctx, namespace, projected.Revision)
+	stale, current, err := c.staleRevision(ctx, user.Namespace, user.Revision)
 	if err != nil {
 		return status, err
 	}
 	if stale {
+		status.Ready = true
 		c.mu.Lock()
 		c.stats.StaleSkipped++
 		c.mu.Unlock()
-		status.Ready = true
-		status.HomeReady = user.HomeReady
-		status.Revision = current
-		status.Message = fmt.Sprintf("stale snapshot: revision %d < applied %d", projected.Revision, current)
 		return status, nil
 	}
+	_ = current
 
-	state := &desired.State{
+	projected := desiredUser(user)
+	ds := &desired.State{
 		Version:     1,
 		GeneratedAt: c.now(),
 		Provisioner: desired.Provisioner{
-			Namespace:      envOr("LAB_PROVISIONER_NAMESPACE", "lab-coder-pilot"),
-			ServiceAccount: envOr("LAB_PROVISIONER_SERVICE_ACCOUNT", "coder"),
+			Namespace:      state.Provisioner.Namespace,
+			ServiceAccount: state.Provisioner.ServiceAccount,
 			ClusterRole:    "lab-runtime-provisioner",
 		},
-		Coder: desired.Coder{
-			Namespace:   envOr("LAB_CODER_NAMESPACE", "lab-coder-pilot"),
-			ServicePort: envInt("LAB_CODER_PORT", 18443),
-		},
+		Coder: desired.Coder{Namespace: state.Coder.Namespace, ServicePort: state.Coder.ServicePort},
 	}
-	for _, obj := range project.UserObjects(state, user) {
+	for _, obj := range project.UserObjects(ds, projected) {
 		if _, err := c.Client.ApplyObject(ctx, project.FieldManager, obj.Resource, obj.Namespace, obj.Name, obj.Body); err != nil {
 			return status, fmt.Errorf("apply %s/%s: %w", obj.Resource.Plural, obj.Name, err)
 		}
 		status.Applied++
 	}
-	if _, err := c.Client.PatchObject(ctx, project.ServiceAccountRes, namespace, "default", map[string]any{
+	if _, err := c.Client.PatchObject(ctx, project.ServiceAccountRes, user.Namespace, "default", map[string]any{
 		"automountServiceAccountToken": false,
 	}); err != nil {
 		return status, fmt.Errorf("disable default service account token: %w", err)
 	}
 	status.Ready = true
-	status.HomeReady = user.HomeReady
-	status.Revision = projected.Revision
-	status.Tier = user.Tier
-
 	c.mu.Lock()
 	c.stats.Applied += int64(status.Applied)
 	c.mu.Unlock()
-
-	if c.StatusURL != "" {
-		if err := c.reportNamespaceStatus(ctx, status); err != nil {
-			c.logger().Warn("namespace status report failed", "user", userID, "error", err)
-		}
-	}
 	return status, nil
 }
 
-// staleRevision refuses a snapshot older than the revision already recorded on
-// the namespace, so a restarted or lagging replica cannot roll quota backwards.
+// staleRevision refuses a per-user snapshot older than what the namespace
+// already records.
 func (c *Controller) staleRevision(ctx context.Context, namespace string, revision int64) (bool, int64, error) {
 	obj, found, err := c.Client.GetObject(ctx, project.NamespaceResource, "", namespace)
 	if err != nil {
@@ -308,215 +314,202 @@ func (c *Controller) staleRevision(ctx context.Context, namespace string, revisi
 	return revision < current, current, nil
 }
 
-// reportObserved sends the live pod set to the policy service and releases the
-// capacity of workspaces that disappeared while we were watching.
-func (c *Controller) reportObserved(ctx context.Context) error {
-	pods, err := c.Client.ListObjects(ctx, project.PodResource, "", project.ManagedByLabel+"="+project.ManagedByValue)
-	if err != nil {
-		return fmt.Errorf("list managed pods: %w", err)
+// observe lists real objects and reports them. A failed LIST is never treated
+// as "the object disappeared".
+func (c *Controller) observe(ctx context.Context, state policy.DesiredState, next *State) error {
+	namespaces := map[string]policy.User{}
+	for _, user := range state.Users {
+		namespaces[user.Namespace] = user
 	}
 	now := c.now()
+	pods, err := c.Client.ListObjects(ctx, project.PodResource, "", "")
+	if err != nil {
+		// Network/permission failure: keep the previous state and report
+		// nothing, so nothing is released on a transient error.
+		return fmt.Errorf("list pods: %w", err)
+	}
 	live := map[string]bool{}
-	entries := make([]policy.UsageEntry, 0, len(pods))
+	observations := make([]policy.Observation, 0, len(pods))
 	for _, pod := range pods {
 		meta := nestedMap(pod, "metadata")
 		namespace, _ := meta["namespace"].(string)
+		user, managed := namespaces[namespace]
+		if !managed {
+			continue
+		}
 		labels := nestedMap(meta, "labels")
 		workspaceID, _ := labels[project.WorkspaceIDLabel].(string)
 		if workspaceID == "" {
 			continue
 		}
-		owner, _ := labels[project.OwnerIDLabel].(string)
-		if owner == "" {
-			owner, _ = strings.CutPrefix(namespace, "coder-u-")
-		}
-		if owner == "" {
+		uid, _ := meta["uid"].(string)
+		stateName := podState(pod)
+		if stateName == "succeeded" || stateName == "failed" {
+			// Finished pods are still evidence, but they do not hold capacity.
+			observations = append(observations, observationFor(user, namespace, workspaceID, name(meta), uid, stateName, pod, now))
 			continue
 		}
-		phase, _ := nestedMap(pod, "status")["phase"].(string)
-		if phase == "Succeeded" || phase == "Failed" {
-			continue
-		}
-		// Pending, Running and Terminating pods all hold their quota until the
-		// object is gone, so all of them are reported.
 		live[workspaceID] = true
-		c.mu.Lock()
-		if c.observed == nil {
-			c.observed = map[string]observedWorkspace{}
-		}
-		c.observed[workspaceID] = observedWorkspace{WorkspaceID: workspaceID, Namespace: namespace, UserID: owner, LastSeen: now}
-		c.mu.Unlock()
-		entries = append(entries, policy.UsageEntry{
-			WorkspaceID: workspaceID,
-			CoderUserID: owner,
-			Namespace:   namespace,
-			Spec:        podSpecOf(pod),
-			Source:      "lab-runtime-observer",
-			ObservedAt:  now,
-		})
-	}
-	if len(entries) > 0 {
-		if _, err := c.Policy.ReportUsage(ctx, entries); err != nil {
-			return err
-		}
-		c.mu.Lock()
-		c.stats.Reported += int64(len(entries))
-		c.mu.Unlock()
+		next.Observed[workspaceID] = Observed{UID: uid, LastSeen: now, Misses: 0}
+		observations = append(observations, observationFor(user, namespace, workspaceID, name(meta), uid, stateName, pod, now))
 	}
 
-	c.mu.Lock()
-	gone := make([]observedWorkspace, 0)
-	for id, seen := range c.observed {
-		if !live[id] {
-			gone = append(gone, seen)
-			delete(c.observed, id)
-		}
-	}
-	c.mu.Unlock()
-	for _, ws := range gone {
-		if _, err := c.Policy.ReleaseWorkspace(ctx, ws.WorkspaceID, policy.ReleaseStopped); err != nil {
-			return fmt.Errorf("release workspace %s: %w", ws.WorkspaceID, err)
-		}
-		c.mu.Lock()
-		c.stats.Released++
-		c.mu.Unlock()
-	}
-	return nil
-}
-
-// Status is the per-account reconciliation result.
-type Status struct {
-	UserID    string `json:"user_id"`
-	Namespace string `json:"namespace"`
-	Tier      string `json:"tier"`
-	Revision  int64  `json:"revision"`
-	HomeReady bool   `json:"home_ready"`
-	Ready     bool   `json:"ready"`
-	Applied   int    `json:"applied"`
-	Message   string `json:"message,omitempty"`
-}
-
-// Ready reports whether the controller can reconcile at all.
-func (c *Controller) Ready(ctx context.Context) error {
-	if c.Policy == nil {
-		return errors.New("policy client not configured")
-	}
-	if c.Directory == nil {
-		return errors.New("no user directory configured")
-	}
-	if _, err := c.Directory.Users(ctx); err != nil {
-		return fmt.Errorf("user directory: %w", err)
-	}
-	if _, err := c.Client.ServerVersion(ctx); err != nil {
-		return fmt.Errorf("kubernetes api: %w", err)
-	}
-	return nil
-}
-
-// Namespaces lists managed namespaces.
-func (c *Controller) Namespaces(ctx context.Context) ([]string, error) {
-	items, err := c.Client.ListObjects(ctx, project.NamespaceResource, "", project.ManagedByLabel+"="+project.ManagedByValue)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		if name, ok := nestedMap(item, "metadata")["name"].(string); ok {
-			out = append(out, name)
-		}
-	}
-	sort.Strings(out)
-	return out, nil
-}
-
-func (c *Controller) reportNamespaceStatus(ctx context.Context, status Status) error {
-	body := map[string]any{
-		"namespace":  status.Namespace,
-		"ready":      status.Ready,
-		"home_ready": status.HomeReady,
-		"revision":   status.Revision,
-		"applied":    status.Applied,
-	}
-	_, err := c.Policy.PostJSON(ctx, "/internal/v1/namespaces/"+status.Namespace+"/status", body, nil)
-	return err
-}
-
-func (c *Controller) now() time.Time {
-	if c.Now != nil {
-		return c.Now().UTC()
-	}
-	return time.Now().UTC()
-}
-
-func (c *Controller) logger() *slog.Logger {
-	if c.Logger != nil {
-		return c.Logger
-	}
-	return slog.Default()
-}
-
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func envInt(key string, fallback int) int {
-	if raw := os.Getenv(key); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			return parsed
-		}
-	}
-	return fallback
-}
-
-// homeClaim follows the frozen PVC rule: home-<uuid32>.
-func homeClaim(userID string) string {
-	return "home-" + strings.ReplaceAll(userID, "-", "")
-}
-
-func quotaFromBudget(b policy.Budget) desired.Quota {
-	cpu, memory, gpuStandard, gpuPremium, workspaces, scratch := b.Value()
-	return desired.Quota{
-		CPUMillicores: cpu,
-		MemoryBytes:   memory,
-		GPUTotal:      gpuStandard + gpuPremium,
-		GPUStandard:   gpuStandard,
-		GPUPremium:    gpuPremium,
-		Pods:          workspaces,
-		ScratchBytes:  scratch,
-	}
-}
-
-// podSpecOf sums the effective requests of a running workload.
-func podSpecOf(pod map[string]any) policy.Spec {
-	spec := nestedMap(pod, "spec")
-	sum := func(items []any) policy.Spec {
-		out := policy.Spec{}
-		for _, item := range items {
-			container, ok := item.(map[string]any)
-			if !ok {
+	// Workspaces the backend knows about but which have no pod right now.
+	misses := map[string]int{}
+	for _, user := range state.Users {
+		for _, ws := range user.Workspaces {
+			if live[ws.ID] {
 				continue
 			}
-			resources := nestedMap(container, "resources")
-			requests := nestedMap(resources, "requests")
-			limits := nestedMap(resources, "limits")
-			cpu, _ := project.ParseMilliCPU(stringOf(requests["cpu"]))
-			memory, _ := project.ParseMemoryBytes(stringOf(requests["memory"]))
-			out.CPUMillicores += cpu
-			out.MemoryBytes += memory
-			out.GPUStandard += intOf(limits["nvidia.com/gpu"])
+			prev := next.Observed[ws.ID]
+			misses[ws.ID] = prev.Misses + 1
+			next.Observed[ws.ID] = Observed{UID: prev.UID, LastSeen: prev.LastSeen, Misses: misses[ws.ID]}
+			observations = append(observations, policy.Observation{
+				WorkspaceID: ws.ID,
+				CoderUserID: user.UserID,
+				Namespace:   user.Namespace,
+				Kind:        "pod",
+				State:       "missing",
+				ObservedAt:  now,
+				Source:      "kubernetes",
+			})
 		}
-		return out
 	}
-	app := sum(asSlice(spec["containers"]))
-	initSpec := sum(asSlice(spec["initContainers"]))
-	return policy.Spec{
-		CPUMillicores: maxInt64(app.CPUMillicores, initSpec.CPUMillicores),
-		MemoryBytes:   maxInt64(app.MemoryBytes, initSpec.MemoryBytes),
-		GPUStandard:   maxInt(app.GPUStandard, initSpec.GPUStandard),
+
+	if len(observations) > 0 {
+		const batch = 500
+		for start := 0; start < len(observations); start += batch {
+			end := start + batch
+			if end > len(observations) {
+				end = len(observations)
+			}
+			if _, err := c.Policy.ReportObservations(ctx, observations[start:end]); err != nil {
+				return fmt.Errorf("report observations: %w", err)
+			}
+		}
+		c.mu.Lock()
+		c.stats.Observations += int64(len(observations))
+		c.mu.Unlock()
 	}
+
+	// Release only with enough evidence: a previously observed UID, several
+	// consecutive successful listings without it, and the object still absent.
+	threshold := c.ReleaseAfterMisses
+	if threshold <= 0 {
+		threshold = 2
+	}
+	for wsID, seen := range next.Observed {
+		if seen.Misses < threshold || seen.UID == "" {
+			continue
+		}
+		released, err := c.Policy.ReleaseWorkspace(ctx, wsID, "stopped")
+		if err != nil {
+			return fmt.Errorf("release workspace %s: %w", wsID, err)
+		}
+		if released {
+			c.mu.Lock()
+			c.stats.Releases++
+			c.mu.Unlock()
+		}
+		delete(next.Observed, wsID)
+	}
+	return nil
+}
+
+func podState(pod map[string]any) string {
+	meta := nestedMap(pod, "metadata")
+	if meta["deletionTimestamp"] != nil {
+		return "running" // terminating pods still hold capacity
+	}
+	phase, _ := nestedMap(pod, "status")["phase"].(string)
+	switch phase {
+	case "Running":
+		return "running"
+	case "Pending":
+		return "pending"
+	case "Succeeded":
+		return "succeeded"
+	case "Failed":
+		return "failed"
+	case "":
+		return "unknown"
+	default:
+		return "unknown"
+	}
+}
+
+func observationFor(user policy.User, namespace, workspaceID, objectName, uid, state string, pod map[string]any, now time.Time) policy.Observation {
+	return policy.Observation{
+		WorkspaceID: workspaceID,
+		CoderUserID: user.UserID,
+		Namespace:   namespace,
+		Kind:        "pod",
+		Name:        objectName,
+		UID:         uid,
+		State:       state,
+		CPU:         podCPU(pod),
+		Memory:      podMemory(pod),
+		GPUStandard: podGPU(pod),
+		ObservedAt:  now,
+		Source:      "kubernetes",
+	}
+}
+
+func (c *Controller) loadState(ctx context.Context) (State, error) {
+	if c.Store == nil {
+		return State{Observed: map[string]Observed{}}, nil
+	}
+	state, err := c.Store.Load(ctx)
+	if state.Observed == nil {
+		state.Observed = map[string]Observed{}
+	}
+	return state, err
+}
+
+func name(meta map[string]any) string {
+	value, _ := meta["name"].(string)
+	return value
+}
+
+func podCPU(pod map[string]any) int64 {
+	return sumContainers(pod, func(requests map[string]any) int64 {
+		value, _ := project.ParseMilliCPU(stringOf(requests["cpu"]))
+		return value
+	})
+}
+
+func podMemory(pod map[string]any) int64 {
+	return sumContainers(pod, func(requests map[string]any) int64 {
+		value, _ := project.ParseMemoryBytes(stringOf(requests["memory"]))
+		return value
+	})
+}
+
+func podGPU(pod map[string]any) int {
+	spec := nestedMap(pod, "spec")
+	total := 0
+	for _, item := range asSlice(spec["containers"]) {
+		container, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		limits := nestedMap(nestedMap(container, "resources"), "limits")
+		total += intOf(limits["nvidia.com/gpu"])
+	}
+	return total
+}
+
+func sumContainers(pod map[string]any, value func(map[string]any) int64) int64 {
+	spec := nestedMap(pod, "spec")
+	var total int64
+	for _, item := range asSlice(spec["containers"]) {
+		container, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		total += value(nestedMap(nestedMap(container, "resources"), "requests"))
+	}
+	return total
 }
 
 func asSlice(v any) []any {
@@ -543,23 +536,63 @@ func intOf(v any) int {
 	return 0
 }
 
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
 func nestedMap(obj map[string]any, key string) map[string]any {
 	if v, ok := obj[key].(map[string]any); ok {
 		return v
 	}
 	return map[string]any{}
 }
+
+func (c *Controller) now() time.Time {
+	if c.Now != nil {
+		return c.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (c *Controller) logger() *slog.Logger {
+	if c.Logger != nil {
+		return c.Logger
+	}
+	return slog.Default()
+}
+
+// Ready reports whether a first reconcile could run.
+func (c *Controller) Ready(ctx context.Context) error {
+	if c.Client == nil || c.Policy == nil {
+		return errors.New("controller is not configured")
+	}
+	if _, err := c.Client.ServerVersion(ctx); err != nil {
+		return fmt.Errorf("kubernetes api: %w", err)
+	}
+	if _, err := c.Policy.DesiredState(ctx, 0); err != nil {
+		return fmt.Errorf("policy service: %w", err)
+	}
+	return nil
+}
+
+// desiredUser maps the frozen projection onto the renderer's input.
+func desiredUser(user policy.User) desired.User {
+	q := user.Quota
+	return desired.User{
+		UserID:    user.UserID,
+		Username:  user.Username,
+		Status:    user.Status,
+		Tier:      user.Tier,
+		Revision:  user.Revision,
+		HomeReady: user.Home.Ready,
+		Quota: desired.Quota{
+			CPUMillicores: q.CPUMillicores,
+			MemoryBytes:   q.MemoryBytes,
+			GPUTotal:      q.GPUTotal,
+			GPUStandard:   q.GPUStandard,
+			GPUPremium:    q.GPUPremium,
+			Pods:          q.Pods,
+			ScratchBytes:  q.EphemeralStorageByte,
+		},
+		Home:    desired.Home{Claim: user.Home.Claim, Volume: user.Home.Volume, Ready: user.Home.Ready},
+		Scratch: desired.Scratch{StorageClass: user.Scratch.StorageClass, MaxGiB: user.Scratch.MaxGiB},
+	}
+}
+
+var _ = strings.TrimSpace
