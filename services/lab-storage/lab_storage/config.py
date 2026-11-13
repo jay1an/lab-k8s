@@ -52,6 +52,8 @@ def _endpoint(value):
     loopback = parsed.hostname in ("127.0.0.1", "::1", "localhost")
     if parsed.scheme != "https" and not loopback:
         raise ValueError("plain HTTP is only accepted on loopback for tests")
+    if "/api/v2/lab/platform" in value:
+        raise ValueError("runner endpoint must be the internal listener, not the public /api/v2/lab/platform prefix")
     return value.rstrip("/")
 
 

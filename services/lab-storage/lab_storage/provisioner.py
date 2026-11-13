@@ -133,6 +133,7 @@ class Provisioner:
             try:
                 self._prepare(document)
                 user["state"] = "PREPARED"
+                user["enforce"] = "project-quota"
                 registry.save(document)
                 binding = self._apply(document, user)
                 user["binding"] = {**binding, "verifiedAt": now()}

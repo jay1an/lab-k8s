@@ -46,6 +46,15 @@ def id32(coder_user_id):
     return uuid.UUID(coder_user_id).hex
 
 
+def namespace_for(coder_user_id):
+    """ADR-002: coder-u-<full canonical UUID>."""
+    return "coder-u-" + canonical_uuid(coder_user_id)
+
+
+def claim_for(coder_user_id):
+    return "home-" + id32(coder_user_id)
+
+
 def task_id(value):
     if not isinstance(value, str) or not TASK_ID.fullmatch(value):
         raise RequestError("task_id must be 8-64 characters of [A-Za-z0-9_-]")
@@ -58,7 +67,12 @@ def username(value):
     Coder usernames are matched case-insensitively at login but stored as typed,
     so an existing account may legitimately be ``Alice`` or ``a.b``. The storage
     side must not reject an otherwise valid account over display casing.
+
+    ``None`` means the task carried no username (older W2 task shape); the
+    executor then reports no mount_path instead of inventing a display name.
     """
+    if value is None:
+        return None
     if not isinstance(value, str) or not USERNAME.fullmatch(value):
         raise RequestError("username must be a display name of at most 63 characters")
     return value
@@ -129,13 +143,15 @@ def result_document(user, task):
             "project_id": user["project_id"],
             "quota_mib": user["quota_mib"],
             "inode_limit": user["inodeLimit"],
-            "mount_path": "/home/" + task["username"],
+            "mount_path": ("/home/" + task["username"]) if task.get("username") else None,
             "namespace": binding.get("namespace"),
             "claim": binding.get("claim"),
             "volume": binding.get("volume"),
             "reclaim_policy": "Retain",
         },
         "export": user.get("export") or {},
+        "hard_limit_bytes": user["quota_mib"] * MIB,
+        "enforce": user.get("enforce", "project-quota"),
         "error": task.get("error"),
         "attempts": task.get("attempts", 0),
         "updated_at": task.get("updatedAt"),

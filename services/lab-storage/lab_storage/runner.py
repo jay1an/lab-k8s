@@ -1,33 +1,31 @@
-"""Task runner: pull provisioning work from the Lab API, execute locally, report.
+"""Storage task runner for the frozen W2 v1.1 internal contract.
 
-The Lab API (W2) never receives the executor's Unix socket or root credentials.
-It only hands out signed/authenticated tasks over HTTPS; this runner runs on the
-storage node, invokes the same executor used for local administration, and posts
-a trusted result back. Reporting is retried from a durable outbox so a network
-blip cannot lose a completed binding.
+Flow (contracts/FREEZE-v1.1.md, W2 ref `coordination-round3-v1`):
 
-Contract (candidate, for W2 alignment):
+    POST {internal}/internal/v1/storage/tasks/claim
+      {"worker_id": "...", "wait_seconds": 0}
+      -> {"api_version":"lab.internal/v1","kind":"StorageTask","task": null|{...}}
 
-    POST {endpoint}/internal/v1/storage/tasks/lease
-    {"runner_id": "...", "lease_seconds": 60, "limit": 1}
-      -> {"tasks": [{"task_id": "...", "coder_user_id": "<uuid>",
-                     "display_username": "Alice", "quota_bytes": 107374182400,
-                     "action": "provision"}]}
+    POST {internal}/internal/v1/storage/tasks/{task_id}/report
+      flat StorageTaskReport: status/claim/volume/uid/gid/project_id/
+      hard_limit_bytes/enforce plus namespace/home/export evidence.
 
-    POST {endpoint}/internal/v1/storage/tasks/{task_id}/result
-    {"task_id": "...", "coder_user_id": "...", "state": "READY",
-     "namespace_ready": true, "home_ready": true,
-     "binding": {"uid":10000,"gid":10000,"project_id":100000,
-                 "namespace":"coder-u-...","claim":"home-...",
-                 "volume":"lab-home-...","quota_mib":102400},
-     "export": {"state": "READY"}, "error": null}
+The endpoint is the **internal listener** and must not contain the public
+`/api/v2/lab/platform` prefix. The public listener rejects service roles.
 
-Both calls use ``Authorization: Bearer <runner token>``. The token file is
-root-owned 0600 and is not the inbound executor token.
+Lease fencing is persisted locally per task (attempt + leased_until): a claim
+with an older attempt is ignored, and a result from an older attempt is never
+reported over a newer one. A successful provisioning whose report fails is kept
+in an atomic on-disk outbox, so a retry re-reports the same binding instead of
+allocating a second identity or volume.
+
+Internal calls bypass inherited `http_proxy`/`https_proxy`: the platform
+endpoint is reached directly, and the process environment is never modified.
 """
 import json
 import os
 from pathlib import Path
+import secrets
 import ssl
 import stat
 import time
@@ -35,7 +33,7 @@ import urllib.error
 import urllib.request
 
 from . import model
-from .kube import Conflict
+from .kube import Conflict, KubeError
 from .provisioner import ProvisioningError
 
 
@@ -43,18 +41,96 @@ class RunnerError(RuntimeError):
     pass
 
 
-def _token(path):
+def _private(path, mode=0o600):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     st = os.fstat(fd)
     try:
-        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_mode & 0o077 or st.st_size > 4096:
-            raise RunnerError("runner token file must be a private regular file")
-        value = os.read(fd, 4097).strip()
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != mode:
+            raise RunnerError("expected a private regular file: " + str(path))
+        return os.read(fd, 1 << 20)
     finally:
         os.close(fd)
-    if len(value) < 32:
-        raise RunnerError("runner token must contain at least 32 bytes")
-    return value.decode()
+
+
+def _atomic_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.parent / ("." + path.name + "-" + secrets.token_hex(8))
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(value, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+class TaskState:
+    """Per-task lease/attempt record; the fencing source of truth on this host."""
+
+    def __init__(self, directory):
+        self.directory = Path(directory)
+
+    def _path(self, task_id):
+        return self.directory / (task_id + ".json")
+
+    def load(self, task_id):
+        try:
+            raw = _private(self._path(task_id))
+        except FileNotFoundError:
+            return None
+        document = json.loads(raw)
+        if not isinstance(document, dict) or document.get("task_id") != task_id:
+            raise RunnerError("task state is corrupt")
+        return document
+
+    def save(self, document):
+        _atomic_json(self._path(document["task_id"]), document)
+
+
+class Outbox:
+    """Atomic, bounded queue of results whose report has not been accepted yet."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def load(self):
+        try:
+            document = json.loads(_private(self.path))
+        except FileNotFoundError:
+            return {}
+        if not isinstance(document, dict) or document.get("version") != 1 or not isinstance(document.get("results"), dict):
+            raise RunnerError("outbox is corrupt")
+        return document["results"]
+
+    def save(self, results):
+        _atomic_json(self.path, {"version": 1, "results": results})
+
+    def put(self, payload):
+        results = self.load()
+        current = results.get(payload["task_id"])
+        if current is not None and current.get("attempt", 0) > payload.get("attempt", 0):
+            return
+        results[payload["task_id"]] = payload
+        self.save(results)
+
+    def drop(self, task_id, attempt):
+        results = self.load()
+        current = results.get(task_id)
+        if current is not None and current.get("attempt", 0) <= attempt:
+            results.pop(task_id, None)
+            self.save(results)
 
 
 class Runner:
@@ -62,13 +138,22 @@ class Runner:
         self.config = config
         self.service = service
         self.sleep = sleep
-        self.token = _token(config["runner"]["tokenFile"])
+        self.token = _private(config["runner"]["tokenFile"]).strip().decode()
+        if len(self.token) < 24:
+            raise RunnerError("runner token must contain at least 24 bytes")
+        self.worker_id = config["runner"]["runnerId"]
+        self.state = TaskState(Path(config["stateDir"]) / "tasks")
+        self.outbox = Outbox(Path(config["stateDir"]) / "runner-outbox.json")
+        self.last_response = None
         self.context = None
         if config["runner"]["caFile"]:
             self.context = ssl.create_default_context(cafile=config["runner"]["caFile"])
-        self.opener = opener or (lambda request, timeout: urllib.request.urlopen(
-            request, timeout=timeout, context=self.context))
-        self.outbox = Path(config["stateDir"]) / "runner-outbox.jsonl"
+        # Empty ProxyHandler: never use http_proxy/https_proxy for the internal
+        # listener, and never rewrite the process environment.
+        handlers = [urllib.request.ProxyHandler({})]
+        if self.context is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=self.context))
+        self.opener = opener or urllib.request.build_opener(*handlers).open
 
     # ---- transport -------------------------------------------------------
     def _call(self, method, path, payload=None):
@@ -78,112 +163,176 @@ class Runner:
             "Authorization": "Bearer " + self.token,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "X-Lab-Service": "lab-storage",
         })
         try:
-            with self.opener(request, 30) as response:
+            with self.opener(request, timeout=30) as response:
                 body = response.read(1 << 20)
-                if response.status >= 300:
-                    raise RunnerError("Lab API returned %s" % response.status)
+                status = response.status
         except urllib.error.HTTPError as error:
             raise RunnerError("Lab API returned %s" % error.code) from None
         except (urllib.error.URLError, OSError, ssl.SSLError) as error:
             raise RunnerError("Lab API is unreachable: %s" % type(error).__name__) from None
+        if status >= 300:
+            raise RunnerError("Lab API returned %s" % status)
         try:
             return json.loads(body or b"{}")
         except ValueError:
             raise RunnerError("Lab API returned non-JSON") from None
 
-    def lease(self):
-        document = self._call("POST", "/internal/v1/storage/tasks/lease", {
-            "runner_id": self.config["runner"]["runnerId"],
-            "lease_seconds": self.config["runner"]["leaseSeconds"],
-            "limit": 1,
-        })
-        tasks = document.get("tasks", [])
-        if not isinstance(tasks, list) or len(tasks) > 8:
-            raise RunnerError("lease response has an unexpected shape")
-        return tasks
-
-    def report(self, result):
+    # ---- contract validation --------------------------------------------
+    def validate_task(self, task):
+        if not isinstance(task, dict):
+            raise RunnerError("claim response task is not an object")
+        required = {"task_id", "coder_user_id", "namespace", "quota_bytes", "attempt"}
+        missing = required - set(task)
+        if missing:
+            raise RunnerError("task is missing " + ",".join(sorted(missing)))
+        task_id = str(task["task_id"])
+        user_id = model.canonical_uuid(task["coder_user_id"])
+        namespace = task["namespace"]
+        if namespace != model.namespace_for(user_id):
+            raise RunnerError("task namespace does not match the server derivation")
         try:
-            self._call("POST", "/internal/v1/storage/tasks/%s/result" % result["task_id"], result)
+            quota_mib = model.quota_mib_from_bytes(task["quota_bytes"])
+        except model.RequestError as error:
+            raise RunnerError(str(error)) from None
+        attempt = task["attempt"]
+        if type(attempt) is not int or attempt < 1:
+            raise RunnerError("task attempt is invalid")
+        return {
+            "task_id": task_id,
+            "coder_user_id": user_id,
+            "namespace": namespace,
+            "quota_bytes": task["quota_bytes"],
+            "quota_mib": quota_mib,
+            "username": model.username(task.get("username")),
+            "attempt": attempt,
+            "leased_until": task.get("leased_until"),
+        }
+
+    def claim(self):
+        response = self._call("POST", "/internal/v1/storage/tasks/claim", {
+            "worker_id": self.worker_id,
+            "wait_seconds": min(self.config["runner"]["pollSeconds"], 30),
+        })
+        if not isinstance(response, dict) or "task" not in response:
+            raise RunnerError("claim response has an unexpected shape")
+        if response.get("kind") not in (None, "StorageTask"):
+            raise RunnerError("claim response kind is not StorageTask")
+        return response["task"]
+
+    # ---- reporting -------------------------------------------------------
+    def payload(self, task, result):
+        ready = result["state"] == "READY"
+        document = {
+            "status": "READY" if ready else "FAILED",
+            "task_id": task["task_id"],
+            "coder_user_id": task["coder_user_id"],
+            "attempt": task["attempt"],
+            "worker_id": self.worker_id,
+            "namespace": task["namespace"],
+            "namespace_ready": bool(result.get("namespace_ready")),
+            "home_ready": bool(result.get("home_ready")),
+            "export_state": (result.get("export") or {}).get("state"),
+            "export_verified": (result.get("export") or {}).get("state") in ("READY", "STATIC", "LEGACY"),
+            "retryable": not ready,
+        }
+        if ready:
+            home = result["home"]
+            document.update({
+                "claim": home["claim"],
+                "volume": home["volume"],
+                "uid": home["uid"],
+                "gid": home["gid"],
+                "project_id": home["project_id"],
+                "hard_limit_bytes": result["hard_limit_bytes"],
+                "enforce": result["enforce"],
+            })
+        elif result.get("error"):
+            document.update({"error_code": result["error"].get("code", "STORAGE_UNAVAILABLE"),
+                             "error_message": result["error"].get("message", "")[:300]})
+        return document
+
+    def report(self, payload):
+        level = self.state.load(payload["task_id"])
+        if level is not None and payload.get("attempt", 0) < level.get("attempt", 0):
+            return False  # a newer lease took over; never overwrite it
+        try:
+            self.last_response = self._call(
+                "POST", "/internal/v1/storage/tasks/%s/report" % payload["task_id"], payload)
+            level = level or {"task_id": payload["task_id"]}
+            level.update({"attempt": payload["attempt"], "state": payload["status"],
+                          "leased_until": payload.get("leased_until")})
+            self.state.save(level)
+            self.outbox.drop(payload["task_id"], payload["attempt"])
             return True
         except RunnerError:
-            self._queue(result)
+            self.outbox.put(payload)
             return False
 
-    def _queue(self, result):
-        self.outbox.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.outbox, "a") as stream:
-            stream.write(json.dumps(result, sort_keys=True) + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-
     def flush_outbox(self):
-        try:
-            lines = self.outbox.read_text().splitlines()
-        except FileNotFoundError:
-            return 0
-        remaining = []
-        for line in lines:
-            result = json.loads(line)
+        results = self.outbox.load()
+        for payload in list(results.values()):
             try:
-                self._call("POST", "/internal/v1/storage/tasks/%s/result" % result["task_id"], result)
+                self.report(payload)
             except RunnerError:
-                remaining.append(line)
-        self.outbox.write_text(("\n".join(remaining) + "\n") if remaining else "")
-        return len(remaining)
+                continue
+        return len(self.outbox.load())
 
-    # ---- task handling ---------------------------------------------------
-    def handle(self, task):
-        """Trusted task -> executor call -> result document. Never raises for a task failure."""
-        task_id = model.task_id(task.get("task_id"))
-        coder_user_id = model.canonical_uuid(task.get("coder_user_id"))
-        if task.get("action", "provision") != "provision":
-            raise RunnerError("unsupported task action")
-        body = {
-            "task_id": task_id,
-            "coder_user_id": coder_user_id,
-            "username": model.username(task.get("display_username")),
-            "quota_mib": model.quota_mib_from_bytes(task.get("quota_bytes")),
-        }
+    # ---- execution -------------------------------------------------------
+    def _fail(self, task, code, message):
+        return {"task_id": task["task_id"], "coder_user_id": task["coder_user_id"],
+                "state": "FAILED", "namespace_ready": False, "home_ready": False,
+                "export": None, "error": {"code": code, "message": message[:300]}}
+
+    def handle(self, raw):
+        task = self.validate_task(raw)
+        level = self.state.load(task["task_id"])
+        if level is not None and task["attempt"] < level.get("attempt", 0):
+            return False  # stale claim, ignore silently
         try:
-            result = self.service.provision(body)
-        except (Conflict, ProvisioningError, model.RequestError) as error:
-            return {
-                "task_id": task_id, "coder_user_id": coder_user_id, "state": "FAILED",
-                "namespace_ready": False, "home_ready": False, "binding": None,
-                "export": None,
-                "error": {"code": "STORAGE_UNAVAILABLE", "message": str(error)[:300]},
-            }
-        return {
-            "task_id": task_id, "coder_user_id": coder_user_id, "state": result["state"],
-            "namespace_ready": result["namespace_ready"], "home_ready": result["home_ready"],
-            "binding": {
-                "uid": result["home"]["uid"], "gid": result["home"]["gid"],
-                "project_id": result["home"]["project_id"], "quota_mib": result["home"]["quota_mib"],
-                "namespace": result["home"]["namespace"], "claim": result["home"]["claim"],
-                "volume": result["home"]["volume"],
-            },
-            "export": result.get("export") or {},
-            "error": None if result["state"] == "READY" else {
-                "code": "STORAGE_UNAVAILABLE", "message": result.get("error") or "provisioning failed"},
-        }
+            owner = self.service.kube.namespace_owner(task["namespace"])
+        except KubeError:
+            owner = None
+        if owner != task["coder_user_id"]:
+            # Do not burn a business attempt on a not-yet-ready namespace: leave
+            # the lease to expire and report nothing.
+            return False
+        try:
+            result = self.service.provision({
+                "task_id": task["task_id"],
+                "coder_user_id": task["coder_user_id"],
+                "username": task["username"],
+                "quota_mib": task["quota_mib"],
+            })
+        except Conflict as error:
+            result = self._fail(task, "BINDING_CONFLICT", str(error))
+        except model.RequestError as error:
+            result = self._fail(task, "INVALID_REQUEST", str(error))
+        except ProvisioningError as error:
+            result = self._fail(task, "STORAGE_UNAVAILABLE", str(error))
+        payload = self.payload(task, result)
+        if task.get("leased_until"):
+            payload["leased_until"] = task["leased_until"]
+        level = {"task_id": task["task_id"], "attempt": task["attempt"],
+                 "state": payload["status"], "leased_until": task.get("leased_until")}
+        self.state.save(level)
+        self.report(payload)
+        return True
 
     def run_once(self):
         self.flush_outbox()
-        tasks = self.lease()
-        for task in tasks:
-            self.report(self.handle(task))
-        return len(tasks)
+        raw = self.claim()
+        if raw is None:
+            return 0
+        return 1 if self.handle(raw) else 0
 
     def serve(self, once=False):
-        backoff = self.config["runner"]["pollSeconds"]
+        backoff = max(self.config["runner"]["pollSeconds"], 2)
         while True:
             try:
                 processed = self.run_once()
-                backoff = self.config["runner"]["pollSeconds"]
+                backoff = max(self.config["runner"]["pollSeconds"], 2)
                 if once:
                     return 0
                 if not processed:
@@ -196,5 +345,4 @@ class Runner:
 
 
 def serve(config, service, once=False):
-    runner = Runner(config, service)
-    return runner.serve(once=once)
+    return Runner(config, service).serve(once=once)

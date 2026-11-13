@@ -134,9 +134,12 @@ request-size limits.
   the executor stores MiB because the kernel quota is MiB-granular.
 - **Display names** may contain uppercase, dots and underscores; username is
   never used to derive a path, claim or identity.
-- **Task flow**: `lab_storagectl runner` leases tasks from the Lab API, executes
-  the same `Provisioner` and reports results with a durable outbox. The API
-  never receives the Unix socket or root credentials.
+- **Task flow (v1.1)**: `lab_storagectl runner` calls the internal listener
+  `POST /internal/v1/storage/tasks/claim` (`{worker_id,wait_seconds}`) and
+  reports flat results to `/internal/v1/storage/tasks/{id}/report`. The endpoint
+  must not contain the public `/api/v2/lab/platform` prefix. Lease attempts are
+  persisted per task; stale results are never reported. The API never receives
+  the Unix socket or root credentials.
   Schemas: `schema/storage-task.v1.json`, `schema/storage-result.v1.json`.
   Deployment: `deploy/storage/lab-storage-executor.service`,
   `deploy/storage/lab-storage-runner.service`,

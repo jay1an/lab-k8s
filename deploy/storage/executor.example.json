@@ -33,7 +33,7 @@
     "exportsFile": "/etc/exports.d/lab-storage.exports"
   },
   "runner": {
-    "endpoint": "https://lab-api.lab.internal/api/v2/lab/platform",
+    "endpoint": "https://lab-api.lab.internal:8443",
     "tokenFile": "/etc/lab-storage/runner-token",
     "runnerId": "lab-storage-01",
     "pollSeconds": 5,
