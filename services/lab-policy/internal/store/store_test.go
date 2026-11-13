@@ -425,3 +425,115 @@ func admitFull(t *testing.T, st *store.PG, subject, ws, tpl uuid.UUID, s model.S
 	}
 	return res, d
 }
+
+func TestStopReleasesCapacityAndRestartReacquires(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	cpuTpl, _, _ := seedPools(t, st)
+	id := uuid.New()
+	_, _ = st.EnsureSubject(ctx, id, "member", "")
+	readyHome(t, st, id)
+	ws := uuid.New()
+	res, d := admitFull(t, st, id, ws, cpuTpl, spec(1000, 1<<30), uuid.New(), "create")
+	if !d.Allow {
+		t.Fatal(d.Err)
+	}
+	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	acct, _ := st.GetAccount(ctx, id)
+	if acct.Usage.CPUMillicores != 1000 || acct.Usage.Workspaces != 1 {
+		t.Fatalf("after commit: %+v", acct.Usage)
+	}
+
+	released, err := st.ReleaseWorkspace(ctx, ws, model.ReleaseReclaimed, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("release workspace: %v", err)
+	}
+	if released.State != model.ReservationReleased {
+		t.Fatalf("state = %s", released.State)
+	}
+	acct, _ = st.GetAccount(ctx, id)
+	if acct.Usage.CPUMillicores != 0 || acct.Usage.Workspaces != 0 || acct.Usage.MemoryBytes != 0 {
+		t.Fatalf("capacity not returned: %+v", acct.Usage)
+	}
+
+	// A second stop is a no-op, not an accounting error.
+	if _, err := st.ReleaseWorkspace(ctx, ws, model.ReleaseReclaimed, time.Now().UTC()); err == nil {
+		t.Fatal("second release should report no live reservation")
+	}
+
+	// Starting again re-acquires exactly one workspace slot.
+	res2, d := admitFull(t, st, id, ws, cpuTpl, spec(1000, 1<<30), uuid.New(), "start")
+	if !d.Allow {
+		t.Fatalf("restart: %v", d.Err)
+	}
+	if _, err := st.CommitReservation(ctx, res2.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	acct, _ = st.GetAccount(ctx, id)
+	if acct.Usage.CPUMillicores != 1000 || acct.Usage.Workspaces != 1 {
+		t.Fatalf("restart accounting wrong: %+v", acct.Usage)
+	}
+}
+
+func TestRestartDoesNotDoubleCount(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	cpuTpl, _, _ := seedPools(t, st)
+	id := uuid.New()
+	_, _ = st.EnsureSubject(ctx, id, "member", "")
+	readyHome(t, st, id)
+	ws := uuid.New()
+	res, d := admitFull(t, st, id, ws, cpuTpl, spec(2000, 2<<30), uuid.New(), "create")
+	if !d.Allow {
+		t.Fatal(d.Err)
+	}
+	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	// Restart with the same spec and a new build intent.
+	res2, d := admitFull(t, st, id, ws, cpuTpl, spec(2000, 2<<30), uuid.New(), "start")
+	if !d.Allow {
+		t.Fatalf("restart: %v", d.Err)
+	}
+	if res2.ID != res.ID {
+		t.Fatalf("restart should reuse the committed reservation, got %v want %v", res2.ID, res.ID)
+	}
+	acct, _ := st.GetAccount(ctx, id)
+	if acct.Usage.CPUMillicores != 2000 || acct.Usage.Workspaces != 1 {
+		t.Fatalf("restart double counted: %+v", acct.Usage)
+	}
+}
+
+func TestSpecChangeReplacesTheReservation(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	cpuTpl, _, _ := seedPools(t, st)
+	id := uuid.New()
+	_, _ = st.EnsureSubject(ctx, id, "member", "")
+	readyHome(t, st, id)
+	ws := uuid.New()
+	res, d := admitFull(t, st, id, ws, cpuTpl, spec(1000, 1<<30), uuid.New(), "create")
+	if !d.Allow {
+		t.Fatal(d.Err)
+	}
+	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	res2, d := admitFull(t, st, id, ws, cpuTpl, spec(4000, 4<<30), uuid.New(), "update")
+	if !d.Allow {
+		t.Fatalf("update: %v", d.Err)
+	}
+	if _, err := st.CommitReservation(ctx, res2.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	acct, _ := st.GetAccount(ctx, id)
+	if acct.Usage.CPUMillicores != 4000 || acct.Usage.Workspaces != 1 {
+		t.Fatalf("update should replace, not add: %+v", acct.Usage)
+	}
+	// The old reservation must no longer hold capacity.
+	if old, err := st.GetReservation(ctx, res.ID); err != nil || old.State != model.ReservationReleased {
+		t.Fatalf("old reservation state = %v %v", old, err)
+	}
+}

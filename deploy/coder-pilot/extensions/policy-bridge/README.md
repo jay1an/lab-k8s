@@ -75,11 +75,19 @@ sh deploy/coder-pilot/cluster-dashboard/build.sh "$CODER_SOURCE_ARCHIVE" "$NEW_B
 | 参数无法解析 | `400`，不猜规格 |
 | Complete 失败 | 不阻断构建；预留由 600s 清扫回收，账本与真实对象由对账发现 |
 
-## 已知未接线（见 `docs/reports/W2.md`）
+## 已覆盖的生命周期
 
-- stop/delete 的**用量释放**尚未接到 lab-policy：停止工作区后账本仍计占用，
-  需补一条内部释放接口调用（按 `workspace_id` 释放最后一次 start 的 spec）。
-- Complete 只提交预留，未登记 `workspace_bindings`（需要 namespace/spec；
-  W3 完成每用户 Namespace 后一并接入）。
+| 构建 | 行为 |
+| --- | --- |
+| create / start / update | 准入 → 预留；成功后 commit + 登记 binding |
+| restart（规格不变） | 复用已 commit 的预留，不重复计账 |
+| update（规格变化） | 同事务释放旧预留、按新规格预留，工作区块只计一次 |
+| stop / delete | commit 后调用 `workspaces/{id}/released`，归还占用；保留 Home/PVC/binding |
+| 构建失败 | 调用 release 释放预留；崩溃由 600s 清扫兜底 |
+
+## 已知限制（见 `docs/reports/W2.md`）
+
+- binding 按冻结的 `lab-ws-<8hex>` 登记，当前模板仍用共享 Namespace；
+  W3 落地每用户 Namespace 后才会与真实 Pod 对齐（暂无人消费）。
 - 未在本机编译整个 Coder：离线 Node 是 Mac arm64，Linux amd64 的 Node 24.14.0 未安装。
   overlay 的锚点与幂等性已用真实归档验证，完整构建标记为「待联合验收」。

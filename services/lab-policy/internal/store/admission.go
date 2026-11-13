@@ -75,10 +75,33 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		return nil, engine.Decision{}, err
 	}
 
+	// A workspace can already hold committed capacity. Restarting or updating
+	// it must not count the same workspace twice: release the live reservation
+	// inside this transaction, evaluate against the freed capacity, and only
+	// persist the change if the new build is admitted.
+	liveRes, err := latestCommittedTx(ctx, tx, in.WorkspaceID)
+	if err != nil {
+		return nil, engine.Decision{}, err
+	}
+	effAcct := acct
+	addsWorkspace := true
+	if liveRes != nil {
+		shadow := *acct
+		if err := shadow.ReleaseUsage(liveRes.Spec, liveRes.AddsWorkspace); err != nil {
+			return nil, engine.Decision{}, err
+		}
+		effAcct = &shadow
+		// The new reservation takes over the workspace slot: the old one is
+		// released including its slot, the new one claims it again. This keeps
+		// the count at one while the workspace exists and lets a later stop
+		// release it.
+		addsWorkspace = liveRes.AddsWorkspace
+	}
+
 	in2 := engine.AdmissionInput{
-		Subject: subject, Home: *home, Account: acct, Grants: grants, Pools: pools,
+		Subject: subject, Home: *home, Account: effAcct, Grants: grants, Pools: pools,
 		TemplatePool: poolID, TemplateOK: ok, Spec: in.Spec, WorkspaceID: in.WorkspaceID,
-		AddsWorkspace: in.Transition == "create", GrantLive: live, Now: in.Now,
+		AddsWorkspace: addsWorkspace, GrantLive: live, Now: in.Now,
 	}
 	decision := engine.Evaluate(in2)
 	if !decision.Allow {
@@ -97,6 +120,18 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		return nil, decision, nil
 	}
 
+	// Restart with an unchanged spec: the ledger already accounts for it, so
+	// reuse the committed reservation instead of churning the counters.
+	if liveRes != nil && liveRes.Spec == in.Spec && liveRes.Pool == poolID {
+		return liveRes, decision, tx.Commit(ctx)
+	}
+	if liveRes != nil {
+		if _, err := tx.Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=$2,
+			release_reason='spec_changed' WHERE id=$1`, liveRes.ID, in.Now); err != nil {
+			return nil, engine.Decision{}, err
+		}
+	}
+
 	// Idempotent: the same build intent returns the reservation it already made.
 	var existingID uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT id FROM reservations WHERE build_intent_id=$1`, in.BuildIntentID).Scan(&existingID)
@@ -111,7 +146,7 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		return nil, engine.Decision{}, err
 	}
 
-	effective := acct
+	effective := effAcct
 	if decision.Effective != nil {
 		effective = decision.Effective
 	}
@@ -120,7 +155,7 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 	}
 	r := &model.Reservation{
 		ID: uuid.New(), SubjectID: in.SubjectID, WorkspaceID: in.WorkspaceID, GrantID: decision.GrantID,
-		Pool: poolID, Spec: in.Spec, State: model.ReservationReserved, AddsWorkspace: in2.AddsWorkspace,
+		Pool: poolID, Spec: in.Spec, State: model.ReservationReserved, AddsWorkspace: addsWorkspace,
 		BuildIntentID: in.BuildIntentID, CreatedAt: in.Now, ExpiresAt: in.Now.Add(10 * time.Minute),
 	}
 	if _, err := tx.Exec(ctx, `

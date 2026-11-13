@@ -312,10 +312,20 @@ type admissionDecision struct {
 	} `json:"reservation"`
 }
 
-// Complete promotes the reservation and records the trusted binding.
+// Complete finalises one build. A stop or delete returns the committed
+// capacity; a start or update promotes the reservation and records the
+// trusted binding. It runs after the build transaction commits.
 func (g *Gate) Complete(ctx context.Context, ws database.Workspace, build database.WorkspaceBuild,
 	intentID uuid.UUID, params []database.WorkspaceBuildParameter) {
 	if g == nil {
+		return
+	}
+	if build.Transition == database.WorkspaceTransitionStop ||
+		build.Transition == database.WorkspaceTransitionDelete {
+		_, _, _ = g.call(ctx, http.MethodPost,
+			"/api/v2/lab/platform/internal/v1/workspaces/"+ws.ID.String()+"/released",
+			ws.OwnerID.String(), map[string]any{"reason": "reclaimed"})
+		g.reservations.Delete(intentID)
 		return
 	}
 	v, ok := g.reservations.Load(intentID)
@@ -332,14 +342,26 @@ func (g *Gate) Complete(ctx context.Context, ws database.Workspace, build databa
 	}
 	status, _, err := g.call(ctx, http.MethodPost,
 		"/api/v2/lab/platform/internal/v1/reservations/"+resID.String()+"/commit",
-		ws.OwnerID.String(), map[string]any{
-			"build_id": build.ID, "workspace_id": ws.ID,
-			// The service validates the spec against the binding it recorded.
-			"spec": spec,
-		})
-	if err == nil && status == http.StatusOK {
-		g.reservations.Delete(intentID)
+		ws.OwnerID.String(), map[string]any{"build_id": build.ID, "workspace_id": ws.ID})
+	if err != nil || status != http.StatusOK {
+		return
 	}
+	g.reservations.Delete(intentID)
+	g.registerBinding(ctx, ws, build, spec, resID)
+}
+
+// registerBinding records the immutable workspace link. It is best effort: a
+// failure is reported by reconciliation, not by breaking a started workspace.
+func (g *Gate) registerBinding(ctx context.Context, ws database.Workspace,
+	build database.WorkspaceBuild, spec Spec, reservationID uuid.UUID) {
+	body := map[string]any{
+		"workspace_id": ws.ID, "workspace_name": ws.Name, "coder_user_id": ws.OwnerID,
+		"template_id": ws.TemplateID, "template_version_id": build.TemplateVersionID,
+		"namespace": NamespaceFor(ws.OwnerID), "pool": PoolFor(spec), "spec": spec,
+		"reservation_id": reservationID, "build_id": build.ID,
+	}
+	_, _, _ = g.call(ctx, http.MethodPost, "/api/v2/lab/platform/internal/v1/bindings",
+		ws.OwnerID.String(), body)
 }
 
 // Abandon releases a reservation after a failed build.

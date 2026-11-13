@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -113,6 +114,32 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request, id *auth.
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleWorkspaceReleased(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	ws, err := uuid.Parse(r.PathValue("workspace_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid workspace id"))
+		return
+	}
+	var body struct {
+		Reason model.ReleaseReason `json:"reason"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.Reason == "" {
+		body.Reason = model.ReleaseReclaimed
+	}
+	res, err := s.Store.ReleaseWorkspace(r.Context(), ws, body.Reason, s.now())
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			// Stopping a workspace the policy never admitted is not an error.
+			writeJSON(w, http.StatusOK, map[string]any{"released": false})
+			return
+		}
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"released": true, "reservation": res})
 }
 
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request, id *auth.Identity) {

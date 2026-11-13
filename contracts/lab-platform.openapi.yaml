@@ -769,6 +769,51 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  /internal/v1/workspaces/{workspace_id}/released:
+    post:
+      tags: [internal]
+      operationId: releaseWorkspace
+      summary: 工作区停止或删除后释放计算占用
+      description: |
+        由 policy bridge 在 stop / delete 构建成功后调用。服务端按 `workspace_id` 找到
+        当前 `COMMITTED` 的预留，把规格从“占用”移出并标记 `RELEASED`，写审计。
+
+        幂等：同一个工作区重复调用返回 `released=false`，不报错也不重复扣减。
+        **不删除** Home、PVC、workspace_binding 或配额注册表。
+      security:
+        - ServiceToken: []
+      parameters:
+        - name: workspace_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  $ref: "#/components/schemas/ReleaseReason"
+      responses:
+        "200":
+          description: 释放结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [released]
+                properties:
+                  released:
+                    type: boolean
+                  reservation:
+                    $ref: "#/components/schemas/Reservation"
+        default:
+          $ref: "#/components/responses/Error"
+
   /internal/v1/usage:
     post:
       tags: [internal]

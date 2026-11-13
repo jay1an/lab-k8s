@@ -74,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/admission/workspace-build", s.internal(s.handleAdmit))
 	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/reservations/{reservation_id}/commit", s.internal(s.handleCommit))
 	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/reservations/{reservation_id}/release", s.internal(s.handleRelease))
+	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/workspaces/{workspace_id}/released", s.internal(s.handleWorkspaceReleased))
 	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/usage", s.internal(s.handleUsage))
 	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/bindings", s.internal(s.handleRegisterBinding))
 	mux.HandleFunc("GET /api/v2/lab/platform/internal/v1/bindings/{workspace_id}", s.internal(s.handleGetBinding))

@@ -146,7 +146,10 @@ else                                               → ACTIVE
 
 - `RESERVED` 计入“预留”，不重复计入“占用”。
 - `COMMITTED` 计入“占用”，不再计入“预留”（互斥转移，同一事务内完成，防止双扣）。
-- `RELEASED` 是终止态。`COMMITTED` 不能调用 `release`（返回 `409`），停止工作区走占用释放路径。
+- `RELEASED` 是终止态。`COMMITTED` 不能调用 `reservations/{id}/release`（返回 `409`），
+  停止工作区走 `workspaces/{id}/released`：按工作区找到当前 `COMMITTED` 预留，把规格移出占用。
+- 同一工作区的重启若规格不变，准入直接复用已 `COMMITTED` 的预留，不重复计账；
+  更新规格则在同一事务内释放旧预留、按新规格重新预留，工作区块始终只计一次。
 - 超时清扫：`RESERVED` 且 `created_at + 600s < now` → `EXPIRED`，同时写审计 `reservation.expire`。
 
 ### 3.4 Home

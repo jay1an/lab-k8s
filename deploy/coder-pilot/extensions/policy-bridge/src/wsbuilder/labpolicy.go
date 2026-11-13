@@ -66,11 +66,6 @@ func (b *Builder) completePolicy(build *database.WorkspaceBuild) {
 	if defaultPolicyGate == nil || build == nil {
 		return
 	}
-	switch b.trans {
-	case database.WorkspaceTransitionStart, database.WorkspaceTransitionUpdate:
-	default:
-		return
-	}
 	names, values, err := b.getParameters()
 	if err != nil {
 		return
