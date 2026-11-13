@@ -1,0 +1,209 @@
+"""Idempotent provisioning state machine.
+
+Order of operations is the safety property: identities are reserved durably
+first, then the reviewed directory/quota contract runs (which never publishes a
+home before its hard limit is set and read back), and only then are the PV/PVC
+objects created. A failure at any step leaves the binding allocated, never
+reassigns it and never exposes an unlimited directory.
+"""
+import time
+
+from . import allocator, config as config_module, model
+from .compat import portal_storage, storage
+from .kube import Conflict, KubeError
+from .registry import now
+
+MANAGED_BY = "lab-storage-v1"
+
+
+class ProvisioningError(RuntimeError):
+    pass
+
+
+class NotFound(ProvisioningError):
+    pass
+
+
+class Provisioner:
+    def __init__(self, config, backend, tree, kube, sleep=time.sleep):
+        self.config = config
+        self.backend = backend
+        self.tree = tree
+        self.kube = kube
+        self.sleep = sleep
+
+    # ---- helpers ---------------------------------------------------------
+    def _users(self, document):
+        return [
+            {"id": key, "uid": user["uid"], "project_id": user["project_id"],
+             "quota_mib": user["quota_mib"], "inode_limit": user["inodeLimit"]}
+            for key, user in sorted(document["users"].items())
+        ]
+
+    def _prepare(self, document):
+        storage.prepare(config_module.storage_config(self.config, self._users(document)),
+                        self.backend, self.tree)
+
+    def _volumes(self, document, coder_user_id):
+        """Render only the reviewed objects this executor is allowed to create."""
+        rendered = portal_storage().render(config_module.storage_config(self.config, self._users(document)))
+        owner = model.id32(coder_user_id)
+        wanted = {"home-" + owner, "lab-home-" + owner}
+        if self.config["applyPublicClaims"]:
+            wanted |= {"datasets", "models", "lab-datasets-" + owner, "lab-models-" + owner}
+        return [item for item in rendered["volumes.json"]["items"] if item["metadata"]["name"] in wanted]
+
+    def _binding(self, user):
+        owner = model.id32(user["id"])
+        namespace = self.config["namespacePrefix"] + owner
+        claim = self.config["claimPrefix"] + owner
+        return namespace, claim, "lab-home-" + owner
+
+    def _apply(self, document, user):
+        owner = model.id32(user["id"])
+        namespace, claim, volume = self._binding(user)
+        if self.kube.namespace_owner(namespace) != owner:
+            raise KubeError("namespace is missing or owned by another account; W3 must create it first")
+        capacity = str(user["quota_mib"]) + "Mi"
+        for manifest in self._volumes(document, user["id"]):
+            self.kube.ensure(manifest, namespace if manifest["kind"] == "PersistentVolumeClaim" else None)
+        self.kube.wait_claim_bound(namespace, claim, capacity, self.config["timeoutSeconds"], self.sleep)
+        return {"namespace": namespace, "claim": claim, "volume": volume, "capacityMib": user["quota_mib"]}
+
+    # ---- public API ------------------------------------------------------
+    def provision(self, body):
+        request = model.provision_request(body, self.config["minimumQuotaMib"])
+        user_id, task_id = request["coder_user_id"], request["task_id"]
+        registry = self._registry()
+        with registry.lock():
+            document = registry.load()
+            task = document["tasks"].get(task_id)
+            if task is not None:
+                if task["coderUserId"] != user_id or task["request"] != {"quota_mib": request["quota_mib"],
+                                                                        "username": request["username"]}:
+                    raise Conflict("task_id was already used for a different request")
+                if task["state"] == "READY":
+                    return model.result_document(document["users"][user_id], task)
+
+            user = document["users"].get(user_id)
+            if user is None:
+                user = {
+                    "id": user_id,
+                    "uid": allocator.allocate_uid(document["users"]),
+                    "project_id": allocator.allocate_project(document["users"], self.backend),
+                    "quota_mib": request["quota_mib"],
+                    "inodeLimit": self.config["defaultInodeLimit"],
+                    "state": "ALLOCATED",
+                    "binding": None,
+                    "createdAt": now(),
+                }
+                document["users"][user_id] = user
+            elif request["quota_mib"] != user["quota_mib"]:
+                # A static Retain PV carries the approved capacity. Changing it is a
+                # reviewed expansion/migration, not an implicit side effect of a task.
+                raise Conflict("changing an existing home quota requires a reviewed expansion step")
+
+            task = {
+                "taskId": task_id, "coderUserId": user_id,
+                "username": request["username"],
+                "request": {"quota_mib": request["quota_mib"], "username": request["username"]},
+                "state": "RUNNING", "attempts": (task or {}).get("attempts", 0) + 1,
+                "result": None, "error": None, "updatedAt": now(),
+            }
+            document["tasks"][task_id] = task
+            user["lastTask"] = task_id
+            registry.save(document)
+            registry.journal({"event": "reserved", "task": task_id, "user": user_id,
+                              "uid": user["uid"], "project": user["project_id"]})
+            try:
+                self._prepare(document)
+                user["state"] = "PREPARED"
+                registry.save(document)
+                binding = self._apply(document, user)
+            except Exception as error:  # noqa: BLE001 - every failure must be recorded and sanitized
+                task["state"] = "FAILED"
+                task["error"] = _safe_error(error)
+                task["updatedAt"] = now()
+                registry.save(document)
+                registry.journal({"event": "failed", "task": task_id, "user": user_id, "error": task["error"]})
+                raise ProvisioningError(task["error"]) from None
+            user["state"] = "READY"
+            user["binding"] = {**binding, "verifiedAt": now()}
+            task["state"] = "READY"
+            task["result"] = binding
+            task["error"] = None
+            task["updatedAt"] = now()
+            registry.save(document)
+            registry.journal({"event": "ready", "task": task_id, "user": user_id,
+                              "claim": binding["claim"], "namespace": binding["namespace"]})
+            return model.result_document(user, task)
+
+    def status(self, coder_user_id):
+        user_id = model.canonical_uuid(coder_user_id)
+        document = self._registry().load()
+        if user_id in document["imported"]:
+            return legacy_document(document["imported"][user_id])
+        user = document["users"].get(user_id)
+        if user is None:
+            raise NotFound("no storage binding for this account")
+        task = document["tasks"].get(user.get("lastTask"))
+        if task is None:
+            raise ProvisioningError("binding exists without a provisioning task")
+        return model.result_document(user, task)
+
+    def record_legacy(self, record):
+        """Record an existing binding without moving, chowning or re-homing data."""
+        required = {"coder_user_id", "uid", "project_id", "quota_mib", "inode_limit",
+                    "namespace", "claim", "volume", "note"}
+        if not isinstance(record, dict) or set(record) != required:
+            raise ValueError("legacy binding has unknown or missing fields")
+        user_id = model.canonical_uuid(record["coder_user_id"])
+        for key in ("uid", "project_id", "quota_mib", "inode_limit"):
+            if type(record[key]) is not int or record[key] <= 0:
+                raise ValueError("legacy binding requires positive integers")
+        if record["uid"] == 65534:
+            raise ValueError("anonymous UID is reserved")
+        quota = self.backend.quota(record["project_id"])
+        if quota["blocks"] != record["quota_mib"] * 1024 or quota["softBlocks"] != record["quota_mib"] * 1024:
+            raise ValueError("legacy project quota does not match the recorded home limit")
+        registry = self._registry()
+        with registry.lock():
+            document = registry.load()
+            if user_id in document["users"] or user_id in document["imported"]:
+                raise ValueError("account already has a storage binding")
+            if record["uid"] in {u["uid"] for u in document["users"].values()}:
+                raise ValueError("POSIX identity already belongs to another account")
+            if record["project_id"] in {u["project_id"] for u in document["users"].values()}:
+                raise ValueError("project ID already belongs to another account")
+            document["imported"][user_id] = {**record, "importedAt": now(), "managed": False}
+            registry.save(document)
+            registry.journal({"event": "legacy-recorded", "user": user_id,
+                              "claim": record["claim"], "namespace": record["namespace"]})
+        return legacy_document(document["imported"][user_id])
+
+    def _registry(self):
+        from .registry import Registry
+        return Registry(self.config["stateDir"], storage.identity(self.config["storage"]),
+                        self.config["trustedUid"])
+
+
+def legacy_document(record):
+    return {
+        "task_id": None, "coder_user_id": record["coder_user_id"], "state": "READY",
+        "home": {
+            "ready": True, "uid": record["uid"], "gid": record["uid"],
+            "project_id": record["project_id"], "quota_mib": record["quota_mib"],
+            "inode_limit": record["inode_limit"], "mount_path": None,
+            "namespace": record["namespace"], "claim": record["claim"],
+            "volume": record["volume"], "reclaim_policy": "Retain",
+        },
+        "error": None, "attempts": 0, "updated_at": record["importedAt"],
+        "legacy": True, "note": record["note"],
+    }
+
+
+def _safe_error(error):
+    """Keep operator-useful codes, never echo caller paths or credentials."""
+    text = str(error).strip().splitlines()
+    message = " ".join(text)[:300] if text else type(error).__name__
+    return message

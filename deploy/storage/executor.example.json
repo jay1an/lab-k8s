@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "storage": {
+    "version": 1,
+    "purpose": "production",
+    "mountpoint": "/data",
+    "filesystem_uuid": "885c6f80-ad07-4926-a066-46a997e380d8",
+    "storage_root": "/data/lab-storage-platform",
+    "nfs_server": "10.0.0.179",
+    "allowed_networks": [
+      "10.0.0.213/32",
+      "10.0.0.110/32"
+    ],
+    "public_capacity_mib": 204800
+  },
+  "stateDir": "/var/lib/lab-storage",
+  "kubectl": "/usr/local/bin/kubectl",
+  "kubeconfig": "/etc/lab-storage/kubeconfig",
+  "helper": "/opt/lab-storage/releases/current/quota-helper",
+  "device": "/dev/sda1",
+  "socket": "/run/lab-storage/executor.sock",
+  "tokenFile": "/etc/lab-storage/token",
+  "allowedPeerUids": [
+    0
+  ],
+  "namespacePrefix": "u-",
+  "claimPrefix": "home-",
+  "defaultInodeLimit": 1000000,
+  "minimumQuotaMib": 1024,
+  "timeoutSeconds": 120,
+  "trustedUid": 0,
+  "applyPublicClaims": true
+}
