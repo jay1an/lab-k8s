@@ -1,0 +1,78 @@
+// DTO aliases derived from the frozen public contract. The generated schema is
+// the single source of truth; this file only gives the application readable
+// names, so a contract change fails `npm run build` instead of silently
+// drifting from the backend.
+import type { components } from './schema'
+
+type Schemas = components['schemas']
+
+export type Meta = Schemas['Meta']
+export type Tier = Schemas['Tier']
+export type AccountStatus = Schemas['AccountStatus']
+export type PoolId = Schemas['PoolId']
+export type Pool = Schemas['Pool']
+export type RequestStatus = Schemas['RequestStatus']
+export type GrantState = Schemas['GrantState']
+export type HomeStatus = Schemas['HomeStatus']
+export type AuditAction = Schemas['AuditAction']
+export type ResourceSpec = Schemas['ResourceSpec']
+export type Budget = Schemas['Budget']
+export type Usage = Schemas['Usage']
+export type UsageView = Schemas['UsageView']
+export type Subject = Schemas['Subject']
+export type GrantSpec = Schemas['GrantSpec']
+export type Grant = Schemas['Grant']
+export type AccessRequest = Schemas['AccessRequest']
+export type CreateRequest = Schemas['CreateRequest']
+export type ApproveRequest = Schemas['ApproveRequest']
+export type ApprovalResult = Schemas['ApprovalResult']
+export type HomeQuota = Schemas['HomeQuota']
+export type Home = Schemas['Home']
+export type Me = Schemas['Me']
+export type RequestList = Schemas['RequestList']
+export type GrantList = Schemas['GrantList']
+export type AuditEvent = Schemas['AuditEvent']
+export type AuditList = Schemas['AuditList']
+export type AdminUser = Schemas['AdminUser']
+export type UserList = Schemas['UserList']
+export type UpdateUser = Schemas['UpdateUser']
+export type ApiErrorBody = Schemas['Error']
+export type ErrorCode = Schemas['ErrorCode']
+
+export interface PoolList {
+  items: Pool[]
+}
+
+export interface ListParams {
+  limit?: number
+  cursor?: string | null
+}
+
+export interface RequestListParams extends ListParams {
+  status?: RequestStatus[]
+  pool?: PoolId
+}
+
+export interface GrantListParams extends ListParams {
+  state?: GrantState[]
+  subject_id?: string
+}
+
+export interface AdminRequestListParams extends RequestListParams {
+  subject_id?: string
+  order?: 'created_at' | '-created_at' | 'updated_at' | '-updated_at'
+}
+
+export interface UserListParams extends ListParams {
+  q?: string
+  tier?: Tier
+  status?: AccountStatus
+}
+
+export interface AuditListParams extends ListParams {
+  actor_id?: string
+  subject_id?: string
+  action?: AuditAction[]
+  from?: string
+  to?: string
+}

@@ -1,0 +1,366 @@
+// Typed adapter for the frozen public contract
+// (contracts/portal-public.v1.1.openapi.yaml). It never reads or stores the
+// Coder session cookie: the browser sends it, the server validates it, and the
+// Lab CSRF token returned by GET /me is kept in memory only.
+import type {
+  AccessRequest,
+  AdminRequestListParams,
+  AdminUser,
+  ApprovalResult,
+  ApproveRequest,
+  AuditList,
+  AuditListParams,
+  CreateRequest,
+  ErrorCode,
+  Grant,
+  GrantList,
+  GrantListParams,
+  Home,
+  Me,
+  Meta,
+  Pool,
+  PoolList,
+  RequestList,
+  RequestListParams,
+  ResourceSpec,
+  UpdateUser,
+  UsageView,
+  UserList,
+  UserListParams,
+} from './types'
+
+export const API_VERSION = '1.1'
+export const DEFAULT_API_BASE = '/api/v2/lab/platform'
+
+export type ApiMode = 'live' | 'fixture'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: ErrorCode | 'NETWORK'
+  readonly requestId?: string
+  readonly details?: Record<string, unknown>
+  readonly retryable: boolean
+  /** Parsed JSON body, kept for 409 replay responses and structured details. */
+  readonly body: unknown
+
+  constructor(options: {
+    status: number
+    code: ErrorCode | 'NETWORK'
+    message: string
+    requestId?: string
+    details?: Record<string, unknown>
+    retryable?: boolean
+    body?: unknown
+  }) {
+    super(options.message)
+    this.name = 'ApiError'
+    this.status = options.status
+    this.code = options.code
+    this.requestId = options.requestId
+    this.details = options.details
+    this.retryable = options.retryable ?? (options.status === 0 || options.status >= 500)
+    this.body = options.body
+  }
+}
+
+export interface PortalApi {
+  readonly mode: ApiMode
+  /** Live implementations bind the Lab CSRF token from GET /me. */
+  setCsrfToken?(token: string | null): void
+  getMeta(): Promise<Meta>
+  getMe(): Promise<Me>
+  getMyUsage(): Promise<UsageView>
+  listMyGrants(params?: GrantListParams): Promise<GrantList>
+  getMyHome(): Promise<Home>
+  listPools(): Promise<PoolList>
+  listMyRequests(params?: RequestListParams): Promise<RequestList>
+  createRequest(body: CreateRequest, idempotencyKey: string): Promise<AccessRequest>
+  getRequest(id: string): Promise<AccessRequest>
+  cancelRequest(id: string, reason: string, idempotencyKey: string): Promise<AccessRequest>
+  adminListRequests(params?: AdminRequestListParams): Promise<RequestList>
+  approveRequest(id: string, body: ApproveRequest, idempotencyKey: string): Promise<ApprovalResult>
+  rejectRequest(id: string, reason: string, idempotencyKey: string): Promise<AccessRequest>
+  adminListGrants(params?: GrantListParams): Promise<GrantList>
+  revokeGrant(id: string, reason: string, stopRunning: boolean, idempotencyKey: string): Promise<Grant>
+  adminListUsers(params?: UserListParams): Promise<UserList>
+  adminGetUser(coderUserId: string): Promise<AdminUser>
+  adminUpdateUser(coderUserId: string, body: UpdateUser, idempotencyKey: string): Promise<AdminUser>
+  adminGetHome(coderUserId: string): Promise<Home>
+  adminProvisionHome(coderUserId: string, requestedBytes: number | null, idempotencyKey: string): Promise<Home>
+  adminListAudit(params?: AuditListParams): Promise<AuditList>
+}
+
+type QueryValue = string | number | boolean | null | undefined | Array<string | number>
+
+function buildUrl(base: string, path: string, query?: Record<string, QueryValue>): string {
+  const url = new URL(base.replace(/\/$/, '') + path, window.location.origin)
+  if (query) {
+    for (const [key, raw] of Object.entries(query)) {
+      if (raw === undefined || raw === null) continue
+      const values = Array.isArray(raw) ? raw : [raw]
+      for (const value of values) {
+        if (value === '') continue
+        url.searchParams.append(key, String(value))
+      }
+    }
+  }
+  return url.pathname + url.search
+}
+
+export class LiveApi implements PortalApi {
+  readonly mode = 'live' as const
+  private csrfToken: string | null = null
+  private readonly base: string
+
+  constructor(base: string = DEFAULT_API_BASE) {
+    this.base = base
+  }
+
+  /** Called by the session bootstrap with the token from GET /me. */
+  setCsrfToken(token: string | null): void {
+    this.csrfToken = token
+  }
+
+  private async request<T>(
+    method: 'GET' | 'POST' | 'PATCH',
+    path: string,
+    options: {
+      query?: Record<string, QueryValue>
+      body?: unknown
+      idempotencyKey?: string
+      csrf?: boolean
+    } = {},
+  ): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+    if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
+    if (options.csrf) {
+      if (!this.csrfToken) {
+        // Without a CSRF token the server must reject the write. Failing here
+        // avoids sending a request that looks authorised but is not.
+        throw new ApiError({
+          status: 401,
+          code: 'UNAUTHENTICATED',
+          message: 'Session is not initialised; reload the page to continue.',
+          retryable: false,
+        })
+      }
+      headers['X-Lab-CSRF'] = this.csrfToken
+    }
+
+    let response: Response
+    try {
+      response = await fetch(buildUrl(this.base, path, options.query), {
+        method,
+        credentials: 'include',
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      })
+    } catch {
+      throw new ApiError({
+        status: 0,
+        code: 'NETWORK',
+        message: 'The Lab API could not be reached. Check your connection and try again.',
+        retryable: true,
+      })
+    }
+
+    if (response.status === 204) return undefined as T
+
+    const text = await response.text()
+    let payload: unknown = null
+    if (text) {
+      try {
+        payload = JSON.parse(text)
+      } catch {
+        payload = null
+      }
+    }
+
+    if (response.ok && payload === null && text.trim() !== '') {
+      // A gateway or static server answered instead of the Lab API. Never
+      // interpret that as a successful empty payload.
+      throw new ApiError({
+        status: response.status || 502,
+        code: 'UNAVAILABLE',
+        message: 'The Lab API returned a non-JSON response. The portal route may not be proxied yet.',
+        retryable: true,
+      })
+    }
+
+    if (!response.ok && payload === null) {
+      // Contract errors are JSON. A non-JSON body means the request did not
+      // reach the Lab API (static server, gateway mismatch, HTML error page).
+      throw new ApiError({
+        status: response.status || 502,
+        code: 'UNAVAILABLE',
+        message: `The Lab API route is unavailable (HTTP ${response.status} without a JSON error body).`,
+        retryable: true,
+      })
+    }
+
+    if (!response.ok) {
+      const body = (payload ?? {}) as {
+        code?: ErrorCode
+        message?: string
+        request_id?: string
+        details?: Record<string, unknown>
+        retryable?: boolean
+      }
+      throw new ApiError({
+        status: response.status,
+        code: body.code ?? (response.status >= 500 ? 'UNAVAILABLE' : 'INTERNAL'),
+        message: body.message ?? `Request failed with HTTP ${response.status}.`,
+        requestId: body.request_id,
+        details: body.details,
+        retryable: body.retryable,
+        body: payload,
+      })
+    }
+
+    return payload as T
+  }
+
+  getMeta(): Promise<Meta> {
+    return this.request<Meta>('GET', '/meta')
+  }
+
+  getMe(): Promise<Me> {
+    return this.request<Me>('GET', '/me')
+  }
+
+  getMyUsage(): Promise<UsageView> {
+    return this.request<UsageView>('GET', '/me/usage')
+  }
+
+  listMyGrants(params: GrantListParams = {}): Promise<GrantList> {
+    return this.request<GrantList>('GET', '/me/grants', { query: queryFromParams(params) })
+  }
+
+  getMyHome(): Promise<Home> {
+    return this.request<Home>('GET', '/me/home')
+  }
+
+  listPools(): Promise<PoolList> {
+    return this.request<PoolList>('GET', '/pools')
+  }
+
+  listMyRequests(params: RequestListParams = {}): Promise<RequestList> {
+    return this.request<RequestList>('GET', '/requests', { query: queryFromParams(params) })
+  }
+
+  createRequest(body: CreateRequest, idempotencyKey: string): Promise<AccessRequest> {
+    return this.request<AccessRequest>('POST', '/requests', {
+      body,
+      idempotencyKey,
+      csrf: true,
+    })
+  }
+
+  getRequest(id: string): Promise<AccessRequest> {
+    return this.request<AccessRequest>('GET', `/requests/${encodeURIComponent(id)}`)
+  }
+
+  cancelRequest(id: string, reason: string, idempotencyKey: string): Promise<AccessRequest> {
+    return this.request<AccessRequest>('POST', `/requests/${encodeURIComponent(id)}/cancel`, {
+      body: reason ? { reason } : {},
+      idempotencyKey,
+      csrf: true,
+    })
+  }
+
+  adminListRequests(params: AdminRequestListParams = {}): Promise<RequestList> {
+    return this.request<RequestList>('GET', '/admin/requests', { query: queryFromParams(params) })
+  }
+
+  approveRequest(id: string, body: ApproveRequest, idempotencyKey: string): Promise<ApprovalResult> {
+    return this.request<ApprovalResult>('POST', `/admin/requests/${encodeURIComponent(id)}/approve`, {
+      body,
+      idempotencyKey,
+      csrf: true,
+    })
+  }
+
+  rejectRequest(id: string, reason: string, idempotencyKey: string): Promise<AccessRequest> {
+    return this.request<AccessRequest>('POST', `/admin/requests/${encodeURIComponent(id)}/reject`, {
+      body: { reason },
+      idempotencyKey,
+      csrf: true,
+    })
+  }
+
+  adminListGrants(params: GrantListParams = {}): Promise<GrantList> {
+    return this.request<GrantList>('GET', '/admin/grants', { query: queryFromParams(params) })
+  }
+
+  revokeGrant(id: string, reason: string, stopRunning: boolean, idempotencyKey: string): Promise<Grant> {
+    return this.request<Grant>('POST', `/admin/grants/${encodeURIComponent(id)}/revoke`, {
+      body: { reason, stop_running: stopRunning },
+      idempotencyKey,
+      csrf: true,
+    })
+  }
+
+  adminListUsers(params: UserListParams = {}): Promise<UserList> {
+    return this.request<UserList>('GET', '/admin/users', { query: queryFromParams(params) })
+  }
+
+  adminGetUser(coderUserId: string): Promise<AdminUser> {
+    return this.request<AdminUser>('GET', `/admin/users/${encodeURIComponent(coderUserId)}`)
+  }
+
+  adminUpdateUser(coderUserId: string, body: UpdateUser, idempotencyKey: string): Promise<AdminUser> {
+    return this.request<AdminUser>('PATCH', `/admin/users/${encodeURIComponent(coderUserId)}`, {
+      body,
+      idempotencyKey,
+      csrf: true,
+    })
+  }
+
+  adminGetHome(coderUserId: string): Promise<Home> {
+    return this.request<Home>('GET', `/admin/users/${encodeURIComponent(coderUserId)}/home`)
+  }
+
+  adminProvisionHome(coderUserId: string, requestedBytes: number | null, idempotencyKey: string): Promise<Home> {
+    return this.request<Home>('POST', `/admin/users/${encodeURIComponent(coderUserId)}/home`, {
+      body: requestedBytes === null ? {} : { requested_bytes: requestedBytes },
+      idempotencyKey,
+      csrf: true,
+    })
+  }
+
+  adminListAudit(params: AuditListParams = {}): Promise<AuditList> {
+    return this.request<AuditList>('GET', '/admin/audit', { query: queryFromParams(params) })
+  }
+}
+
+function queryFromParams(params: object): Record<string, QueryValue> {
+  return params as Record<string, QueryValue>
+}
+
+/** Runs `fn` and takes a fresh CSRF token when the session expired. */
+export function isSessionExpired(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 401
+}
+
+export function isPermissionDenied(error: unknown): error is ApiError {
+  return error instanceof ApiError && (error.status === 403 || error.code === 'ACCESS_DENIED')
+}
+
+export function describePoolRequirement(pool: Pool, tier: string): 'direct' | 'approval' | 'closed' {
+  if (!pool.open) return 'closed'
+  return pool.requires_approval_for.includes(tier as never) ? 'approval' : 'direct'
+}
+
+/** Formats a spec for compact display, used by lists and modals. */
+export function formatSpec(spec: ResourceSpec | undefined): string {
+  if (!spec) return '—'
+  const parts = [`${(spec.cpu_millicores / 1000).toFixed(spec.cpu_millicores % 1000 === 0 ? 0 : 1)} vCPU`]
+  parts.push(`${(spec.memory_bytes / 1024 ** 3).toFixed(1)} GiB RAM`)
+  if (spec.gpu_standard > 0) parts.push(`${spec.gpu_standard}× Standard GPU`)
+  if (spec.gpu_premium > 0) parts.push(`${spec.gpu_premium}× Premium GPU`)
+  if (spec.scratch_bytes && spec.scratch_bytes > 0) {
+    parts.push(`${(spec.scratch_bytes / 1024 ** 3).toFixed(1)} GiB scratch`)
+  }
+  return parts.join(' · ')
+}
