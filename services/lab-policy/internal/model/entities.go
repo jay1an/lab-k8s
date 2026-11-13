@@ -165,6 +165,9 @@ type WorkspaceBinding struct {
 	ReservationID     uuid.UUID `json:"reservation_id"`
 	BuildID           *uuid.UUID `json:"build_id,omitempty"`
 	RegisteredAt      time.Time `json:"registered_at"`
+	SpecRevision      int64     `json:"spec_revision"`
+	OwnerLabel        string    `json:"owner_label,omitempty"`
+	HomeClaim         string    `json:"home_claim,omitempty"`
 }
 
 // AuditEvent is append only. ActorID is the nil UUID for system actions.
@@ -196,13 +199,15 @@ type Subject struct {
 	Status      AccountStatus `json:"status"`
 }
 
-// NamespaceFor derives the per-user Kubernetes namespace. It is a pure function
-// so Terraform and the policy service cannot drift: the template computes
-// "lab-ws-" + first 8 hex chars of the user UUID with dashes removed.
-func NamespaceFor(id uuid.UUID) string {
-	s := strings.ReplaceAll(id.String(), "-", "")
-	return "lab-ws-" + s[:8]
-}
+// NamespaceFor derives the per-user Kubernetes namespace. ADR-002 fixes it as
+// "coder-u-" plus the full canonical UUID; it is never truncated.
+func NamespaceFor(id uuid.UUID) string { return "coder-u-" + id.String() }
+
+// OwnerLabel is the value of lab.example/owner-id for a user.
+func OwnerLabel(id uuid.UUID) string { return id.String() }
+
+// HomeClaim is the personal PVC name: home-<uuid32>.
+func HomeClaim(id uuid.UUID) string { return "home-" + strings.ReplaceAll(id.String(), "-", "") }
 
 // PolicySnapshot is the read-only admission view served to W3. It has no side
 // effects; a positive snapshot is not a reservation.
@@ -225,4 +230,62 @@ type NamespaceDesired struct {
 	Revision    int64             `json:"revision"`
 	Quota       Budget            `json:"quota"`
 	Labels      map[string]string `json:"labels"`
+}
+
+// SpecRevision is the version of a workspace spec. A new build may raise it.
+type NamespaceStatusRow struct {
+	CoderUserID uuid.UUID `json:"user_id"`
+	Namespace   string    `json:"namespace"`
+	Tier        Tier      `json:"tier,omitempty"`
+	Suspended   bool      `json:"suspended"`
+	Ready       bool      `json:"ready"`
+	Applied     int       `json:"applied"`
+	Revision    int64     `json:"revision"`
+	Message     string    `json:"message,omitempty"`
+}
+
+// Accessors that treat an unconfigured budget as zero, never as unlimited.
+func (b Budget) CPUMillicoresValue() int64 { return limitOrZero(b.CPUMillicores) }
+func (b Budget) MemoryBytesValue() int64   { return limitOrZero(b.MemoryBytes) }
+func (b Budget) GPUValue() int64 {
+	return int64PtrOrZero(b.GPUStandard) + int64PtrOrZero(b.GPUPremium)
+}
+
+func limitOrZero(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+func int64PtrOrZero(v *int) int64 {
+	if v == nil {
+		return 0
+	}
+	return int64(*v)
+}
+
+// StorageTask is one home provisioning job handed to W1.
+type StorageTask struct {
+	TaskID      uuid.UUID  `json:"task_id"`
+	CoderUserID uuid.UUID  `json:"coder_user_id"`
+	Namespace   string     `json:"namespace"`
+	QuotaBytes  int64      `json:"quota_bytes"`
+	Attempt     int        `json:"attempt"`
+	LeasedUntil *time.Time `json:"leased_until,omitempty"`
+}
+
+// StorageTaskReport is W1's idempotent result.
+type StorageTaskReport struct {
+	Status         string `json:"status"`
+	Claim          string `json:"claim,omitempty"`
+	Volume         string `json:"volume,omitempty"`
+	UID            *int   `json:"uid,omitempty"`
+	GID            *int   `json:"gid,omitempty"`
+	ProjectID      *int   `json:"project_id,omitempty"`
+	HardLimitBytes *int64 `json:"hard_limit_bytes,omitempty"`
+	Enforce        string `json:"enforce,omitempty"`
+	ErrorCode      string `json:"error_code,omitempty"`
+	ErrorMessage   string `json:"error_message,omitempty"`
+	Retryable      bool   `json:"retryable,omitempty"`
 }

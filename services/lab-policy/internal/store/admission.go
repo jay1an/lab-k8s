@@ -75,11 +75,24 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		return nil, engine.Decision{}, err
 	}
 
+	// Idempotent replay of the same build intent returns its reservation before
+	// any replacement logic runs.
+	var existingIntentID uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM reservations WHERE build_intent_id=$1`, in.BuildIntentID).Scan(&existingIntentID); err == nil {
+		r, err := getReservationTx(ctx, tx, existingIntentID)
+		if err != nil {
+			return nil, engine.Decision{}, err
+		}
+		return r, engine.Decision{Allow: true, GrantID: r.GrantID, Effective: acct}, tx.Commit(ctx)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, engine.Decision{}, err
+	}
+
 	// A workspace can already hold committed capacity. Restarting or updating
 	// it must not count the same workspace twice: release the live reservation
 	// inside this transaction, evaluate against the freed capacity, and only
 	// persist the change if the new build is admitted.
-	liveRes, err := latestCommittedTx(ctx, tx, in.WorkspaceID)
+	liveRes, err := latestLiveTx(ctx, tx, in.WorkspaceID)
 	if err != nil {
 		return nil, engine.Decision{}, err
 	}
@@ -87,7 +100,11 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 	addsWorkspace := true
 	if liveRes != nil {
 		shadow := *acct
-		if err := shadow.ReleaseUsage(liveRes.Spec, liveRes.AddsWorkspace); err != nil {
+		if liveRes.State == model.ReservationCommitted {
+			if err := shadow.ReleaseUsage(liveRes.Spec, liveRes.AddsWorkspace); err != nil {
+				return nil, engine.Decision{}, err
+			}
+		} else if err := shadow.Release(liveRes.Spec, liveRes.AddsWorkspace); err != nil {
 			return nil, engine.Decision{}, err
 		}
 		effAcct = &shadow

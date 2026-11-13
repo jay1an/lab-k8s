@@ -9,16 +9,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/engine"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
@@ -29,10 +28,13 @@ const ContractVersion = "1.0.0"
 
 // Server wires the store and the envelope verifier to HTTP.
 type Server struct {
-	Store    *store.PG
-	Verifier *auth.Verifier
-	Logger   *slog.Logger
-	Now      func() time.Time
+	Store *store.PG
+	// Coder validates user sessions and reads builds through the official API.
+	Coder coder.Verifier
+	// Tokens maps a service token to its role (runtime, storage, provisioner).
+	Tokens map[string]string
+	Logger *slog.Logger
+	Now    func() time.Time
 }
 
 type ctxKey int
@@ -42,97 +44,6 @@ const identityKey ctxKey = 1
 func identity(ctx context.Context) *auth.Identity {
 	id, _ := ctx.Value(identityKey).(*auth.Identity)
 	return id
-}
-
-// Handler builds the full router.
-func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /api/v2/lab/platform/meta", s.handleMeta)
-	mux.HandleFunc("GET /api/v2/lab/platform/me", s.public(s.handleMe))
-	mux.HandleFunc("GET /api/v2/lab/platform/me/usage", s.public(s.handleMyUsage))
-	mux.HandleFunc("GET /api/v2/lab/platform/me/grants", s.public(s.handleMyGrants))
-	mux.HandleFunc("GET /api/v2/lab/platform/me/home", s.public(s.handleMyHome))
-	mux.HandleFunc("GET /api/v2/lab/platform/pools", s.public(s.handlePools))
-	mux.HandleFunc("GET /api/v2/lab/platform/requests", s.public(s.handleListRequests))
-	mux.HandleFunc("POST /api/v2/lab/platform/requests", s.public(s.handleCreateRequest))
-	mux.HandleFunc("GET /api/v2/lab/platform/requests/{request_id}", s.public(s.handleGetRequest))
-	mux.HandleFunc("POST /api/v2/lab/platform/requests/{request_id}/cancel", s.public(s.handleCancelRequest))
-
-	mux.HandleFunc("GET /api/v2/lab/platform/admin/requests", s.public(s.handleAdminListRequests))
-	mux.HandleFunc("POST /api/v2/lab/platform/admin/requests/{request_id}/approve", s.public(s.handleApprove))
-	mux.HandleFunc("POST /api/v2/lab/platform/admin/requests/{request_id}/reject", s.public(s.handleReject))
-	mux.HandleFunc("GET /api/v2/lab/platform/admin/grants", s.public(s.handleAdminListGrants))
-	mux.HandleFunc("POST /api/v2/lab/platform/admin/grants/{grant_id}/revoke", s.public(s.handleRevoke))
-	mux.HandleFunc("GET /api/v2/lab/platform/admin/users", s.public(s.handleAdminListUsers))
-	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminGetUser))
-	mux.HandleFunc("PATCH /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminUpdateUser))
-	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}/home", s.public(s.handleAdminGetHome))
-	mux.HandleFunc("POST /api/v2/lab/platform/admin/users/{coder_user_id}/home", s.public(s.handleAdminProvisionHome))
-	mux.HandleFunc("GET /api/v2/lab/platform/admin/audit", s.public(s.handleAdminAudit))
-
-	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/admission/workspace-build", s.internal(s.handleAdmit))
-	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/reservations/{reservation_id}/commit", s.internal(s.handleCommit))
-	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/reservations/{reservation_id}/release", s.internal(s.handleRelease))
-	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/workspaces/{workspace_id}/released", s.internal(s.handleWorkspaceReleased))
-	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/usage", s.internal(s.handleUsage))
-	mux.HandleFunc("POST /api/v2/lab/platform/internal/v1/bindings", s.internal(s.handleRegisterBinding))
-	mux.HandleFunc("GET /api/v2/lab/platform/internal/v1/bindings/{workspace_id}", s.internal(s.handleGetBinding))
-	mux.HandleFunc("GET /api/v2/lab/platform/internal/v1/snapshot/{coder_user_id}", s.internal(s.handleSnapshot))
-	mux.HandleFunc("GET /api/v2/lab/platform/internal/v1/namespace-desired-state/{coder_user_id}", s.internal(s.handleNamespaceDesired))
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-
-	return s.recoverer(s.requestID(mux))
-}
-
-// public verifies a signed user envelope. Internal callers must not use it.
-func (s *Server) public(h func(http.ResponseWriter, *http.Request, *auth.Identity)) http.HandlerFunc {
-	return s.guard(h, false)
-}
-
-// internal verifies a signed service envelope.
-func (s *Server) internal(h func(http.ResponseWriter, *http.Request, *auth.Identity)) http.HandlerFunc {
-	return s.guard(h, true)
-}
-
-func (s *Server) guard(h func(http.ResponseWriter, *http.Request, *auth.Identity), internal bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
-		if err != nil {
-			writeErr(w, r, model.NewError(model.CodeValidationFailed, "cannot read body"))
-			return
-		}
-		_ = r.Body.Close()
-		subject := r.Header.Get("X-Lab-Subject")
-		service := r.Header.Get("X-Lab-Service")
-		admin := r.Header.Get("X-Lab-Admin")
-		if internal && service == "" {
-			writeErr(w, r, model.NewError(model.CodeUnauthenticated, "service identity required"))
-			return
-		}
-		if !internal && subject == "" {
-			writeErr(w, r, model.NewError(model.CodeUnauthenticated, "no verified subject"))
-			return
-		}
-		if subject == "" && internal {
-			subject = r.Header.Get("X-Lab-Impersonated-Subject")
-		}
-		id, verr := s.Verifier.Verify(r.Method, r.URL.Path, r.Header.Get("X-Lab-Timestamp"),
-			r.Header.Get("X-Lab-Nonce"), subject, service, admin, r.Header.Get("X-Lab-Signature"), body)
-		if verr != nil {
-			s.Logger.Warn("rejected unsigned request", "path", r.URL.Path, "err", verr)
-			writeErr(w, r, model.NewError(model.CodeUnauthenticated, "request signature is not valid"))
-			return
-		}
-		id.SubjectName = r.Header.Get("X-Lab-Subject-Name")
-		ctx := context.WithValue(r.Context(), identityKey, id)
-		r = r.WithContext(ctx)
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
-		h(w, r, id)
-	}
 }
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +71,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Ident
 	if !ok {
 		return
 	}
+	sub.IsAdmin = id.IsAdmin
 	acct, err := s.Store.GetAccount(r.Context(), id.SubjectID)
 	if err != nil {
 		writeErr(w, r, err)

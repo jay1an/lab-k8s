@@ -11,14 +11,15 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
-// latestCommittedTx returns the live committed reservation for a workspace, if
-// any. A workspace can only hold one at a time; older ones are released when a
-// build replaces the spec.
-func latestCommittedTx(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID) (*model.Reservation, error) {
+// latestLiveTx returns the newest reservation that still holds capacity for a
+// workspace, whether it is only reserved or already committed. A workspace can
+// hold one at a time; a superseded attempt is released when a new build takes
+// over.
+func latestLiveTx(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID) (*model.Reservation, error) {
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT id FROM reservations
-		WHERE workspace_id=$1 AND state='COMMITTED'
-		ORDER BY committed_at DESC NULLS LAST LIMIT 1 FOR UPDATE`, workspaceID).Scan(&id)
+		WHERE workspace_id=$1 AND state IN ('RESERVED','COMMITTED')
+		ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, workspaceID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -38,11 +39,11 @@ func (s *PG) ReleaseWorkspace(ctx context.Context, workspaceID uuid.UUID, reason
 	}
 	defer tx.Rollback(ctx)
 
-	r, err := latestCommittedTx(ctx, tx, workspaceID)
+	r, err := latestLiveTx(ctx, tx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	if r == nil {
+	if r == nil || r.State != model.ReservationCommitted {
 		return nil, ErrNotFound
 	}
 	acct, err := loadAccountTx(ctx, tx, r.SubjectID)

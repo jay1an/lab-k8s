@@ -1,4 +1,5 @@
-// Command lab-policy serves the lab platform policy API.
+// Command lab-policy serves the public platform API and the internal service
+// API on separate listeners.
 package main
 
 import (
@@ -8,10 +9,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
-	"lab.internal/lab-policy/internal/auth"
+	"github.com/google/uuid"
+
+	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/httpapi"
 	"lab.internal/lab-policy/internal/store"
 )
@@ -29,13 +33,22 @@ func run(logger *slog.Logger) error {
 	if dsn == "" {
 		return errors.New("LAB_POLICY_DATABASE_URL is required")
 	}
-	secret := os.Getenv("LAB_POLICY_BRIDGE_SECRET")
-	if len(secret) < 32 {
-		return errors.New("LAB_POLICY_BRIDGE_SECRET must be at least 32 bytes")
+	coderURL := os.Getenv("LAB_POLICY_CODER_URL")
+	if coderURL == "" {
+		return errors.New("LAB_POLICY_CODER_URL is required")
 	}
-	addr := os.Getenv("LAB_POLICY_LISTEN")
-	if addr == "" {
-		addr = "127.0.0.1:8099"
+	coderToken := os.Getenv("LAB_POLICY_CODER_TOKEN")
+	if coderToken == "" {
+		return errors.New("LAB_POLICY_CODER_TOKEN is required")
+	}
+	tokens, err := parseTokens(os.Getenv("LAB_POLICY_SERVICE_TOKENS"))
+	if err != nil {
+		return err
+	}
+	publicAddr := envOr("LAB_POLICY_PUBLIC_LISTEN", "127.0.0.1:8099")
+	internalAddr := envOr("LAB_POLICY_INTERNAL_LISTEN", "127.0.0.1:8100")
+	if publicAddr == internalAddr {
+		return errors.New("public and internal listeners must differ")
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -47,19 +60,41 @@ func run(logger *slog.Logger) error {
 	}
 	defer st.Close()
 
-	srv := &http.Server{
-		Addr: addr,
-		Handler: (&httpapi.Server{
-			Store: st, Verifier: auth.NewVerifier([]byte(secret), 5*time.Minute), Logger: logger,
-		}).Handler(),
+	if id := strings.TrimSpace(os.Getenv("LAB_POLICY_BOOTSTRAP_ADMIN")); id != "" {
+		uid, err := uuid.Parse(id)
+		if err != nil {
+			return errors.New("LAB_POLICY_BOOTSTRAP_ADMIN must be a UUID")
+		}
+		if err := st.BootstrapAdmin(ctx, uid, "bootstrap-admin"); err != nil {
+			return err
+		}
+		logger.Info("bootstrapped platform administrator", "coder_user_id", uid)
+	}
+
+	srv := &httpapi.Server{
+		Store:  st,
+		Coder:  coder.New(coderURL, coderToken),
+		Tokens: tokens,
+		Logger: logger,
+	}
+
+	public := &http.Server{
+		Addr:              publicAddr,
+		Handler:           srv.PublicHandler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	internal := &http.Server{
+		Addr:              internalAddr,
+		Handler:           srv.InternalHandler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 
-	// Reservation sweeper: the compensation path for a bridge crash between
-	// reserve and commit. It never touches committed usage.
 	go func() {
 		t := time.NewTicker(60 * time.Second)
 		defer t.Stop()
@@ -78,10 +113,14 @@ func run(logger *slog.Logger) error {
 		}
 	}()
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
-		logger.Info("listening", "addr", addr)
-		errCh <- srv.ListenAndServe()
+		logger.Info("public listener", "addr", publicAddr)
+		errCh <- public.ListenAndServe()
+	}()
+	go func() {
+		logger.Info("internal listener", "addr", internalAddr)
+		errCh <- internal.ListenAndServe()
 	}()
 	select {
 	case err := <-errCh:
@@ -89,6 +128,39 @@ func run(logger *slog.Logger) error {
 	case <-ctx.Done():
 		shutdownCtx, c := context.WithTimeout(context.Background(), 10*time.Second)
 		defer c()
-		return srv.Shutdown(shutdownCtx)
+		_ = internal.Shutdown(shutdownCtx)
+		return public.Shutdown(shutdownCtx)
 	}
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+// parseTokens reads "runtime:<token>,storage:<token>,provisioner:<token>".
+func parseTokens(raw string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		role, token, ok := strings.Cut(part, ":")
+		if !ok || token == "" || len(token) < 24 {
+			return nil, errors.New("LAB_POLICY_SERVICE_TOKENS entries must be role:<token >=24 chars")
+		}
+		switch role {
+		case "runtime", "storage", "provisioner":
+		default:
+			return nil, errors.New("unknown service role " + role)
+		}
+		out[token] = role
+	}
+	if len(out) == 0 {
+		return nil, errors.New("LAB_POLICY_SERVICE_TOKENS is required")
+	}
+	return out, nil
 }
