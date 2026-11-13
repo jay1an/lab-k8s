@@ -115,3 +115,33 @@ Covers: idempotent retry, identity non-reuse after failure, no unlimited home on
 quota failure, namespace ownership, conflicting existing objects, rejected
 caller-supplied paths/IDs, legacy-binding import guard, socket/token auth and
 request-size limits.
+
+
+## Round 2 changes (ADR-002)
+
+- **Names**: namespace `coder-u-<full canonical UUID>`, owner label
+  `lab.example/owner-id=<full UUID>`, claim `home-<uuid32>`,
+  volume `lab-home-<uuid32>`. The executor and the admin renderer share these
+  constants; there are no prefix knobs to drift.
+- **Namespace vs Home**: `namespace_ready` only means the W3 namespace exists
+  with the expected owner label. `home_ready` requires directory + quota read
+  back + a verified export + a Bound Retain claim.
+- **NFS export**: when `nfsExport.enabled` is true the executor writes only its
+  own fragment in `/etc/exports.d`, reloads with `exportfs -ra` and verifies
+  `exportfs -v` before reporting HomeReady. `STATIC` means the pilot's existing
+  export was verified out of band.
+- **Quotas** arrive as `quota_bytes` from the Lab API and must be MiB-aligned;
+  the executor stores MiB because the kernel quota is MiB-granular.
+- **Display names** may contain uppercase, dots and underscores; username is
+  never used to derive a path, claim or identity.
+- **Task flow**: `lab_storagectl runner` leases tasks from the Lab API, executes
+  the same `Provisioner` and reports results with a durable outbox. The API
+  never receives the Unix socket or root credentials.
+  Schemas: `schema/storage-task.v1.json`, `schema/storage-result.v1.json`.
+  Deployment: `deploy/storage/lab-storage-executor.service`,
+  `deploy/storage/lab-storage-runner.service`,
+  `deploy/storage/executor-rbac.yaml`.
+- **PV/PVC idempotency** is compared against real API objects: server-added
+  `claimRef.uid`/`resourceVersion` are ignored, quantities are compared in
+  bytes (`1Gi` == `1024Mi`), access modes as sets, and a bound `claimRef.uid`
+  must still match the live claim.

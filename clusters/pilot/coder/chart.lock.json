@@ -1,0 +1,24 @@
+{
+  "chart": {
+    "name": "coder",
+    "repository": "https://helm.coder.com/v2",
+    "version": "2.38.7",
+    "appVersion": "2.38.7",
+    "tarball": "https://helm.coder.com/v2/coder_helm_2.38.7.tgz",
+    "tarballSha256": "b435592e649945438ee661cb1cf0c4d910cbca39c7d43c2d82c587f8f3dbfb94"
+  },
+  "image": {
+    "repository": "ghcr.io/coder/coder",
+    "tag": "v2.38.7",
+    "indexDigest": "sha256:58a163a10ce05c0c254f2cb6fb2fe8f94d6021a8ff5a611e288ff5078141fb80",
+    "amd64Digest": "sha256:16d20b8bdda73cda5eb5f00d3992dc1a18f797f41422099761a798756dfdcc74"
+  },
+  "verifiedAt": "2026-11-13T23:45:00+08:00",
+  "verifiedBy": "W1 round 2 (network read-only: helm index + GHCR manifest list)",
+  "notes": [
+    "helm index.yaml reports chart 2.38.7 with appVersion 2.38.7; the listed tarball digest matches the downloaded file.",
+    "The image index lists linux/amd64 as sha256:16d20b8b...; the post-renderer pins that platform manifest, not the multi-arch index.",
+    "No Kubernetes, PostgreSQL or Terraform provider upgrade is implied: the chart only renders coderd with the pinned image.",
+    "The image must be present in the node cache or pulled once by integration before rollout."
+  ]
+}

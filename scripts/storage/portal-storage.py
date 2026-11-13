@@ -13,6 +13,8 @@ import subprocess
 import uuid
 
 from storage import MANAGER, LinuxQuota, absolute, config, prepare, run, strict_json
+
+OWNER_LABEL = "lab.example/owner-id"
 from workspace_plan import workspace_objects, validate_names
 
 
@@ -113,10 +115,11 @@ def render(c, datasets_claim="datasets", models_claim="models"):
 
     def volume(u, kind, share, capacity, ro):
         key = uuid.UUID(u["id"]).hex
-        namespace = "u-" + key
+        # ADR-002: full canonical UUID in the namespace, uuid32 in claim names.
+        namespace = "coder-u-" + str(uuid.UUID(u["id"]))
         name = public_claims[kind] if ro else "home-" + key
         pvname = "lab-" + kind + "-" + key
-        labels = {"app.kubernetes.io/managed-by": MANAGER, "resources.lab.internal/user-id": key}
+        labels = {"app.kubernetes.io/managed-by": MANAGER, OWNER_LABEL: u["id"]}
         access = ["ReadOnlyMany" if ro else "ReadWriteMany"]
         pv = {"apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": pvname, "labels": labels}, "spec": {
             "capacity": {"storage": str(capacity) + "Mi"}, "accessModes": access, "volumeMode": "Filesystem",

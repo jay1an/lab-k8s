@@ -2,9 +2,13 @@
 
 Order of operations is the safety property: identities are reserved durably
 first, then the reviewed directory/quota contract runs (which never publishes a
-home before its hard limit is set and read back), and only then are the PV/PVC
-objects created. A failure at any step leaves the binding allocated, never
-reassigns it and never exposes an unlimited directory.
+home before its hard limit is set and read back), then the dedicated NFS export
+is written and verified, and only then are the PV/PVC objects created. A failure
+at any step leaves the binding allocated, never reassigns it and never reports
+HomeReady for a directory that is not actually exported.
+
+NamespaceReady and HomeReady are separate facts: the namespace is created by W3
+and only verified here; HomeReady is this task's success state.
 """
 import time
 
@@ -25,12 +29,13 @@ class NotFound(ProvisioningError):
 
 
 class Provisioner:
-    def __init__(self, config, backend, tree, kube, sleep=time.sleep):
+    def __init__(self, config, backend, tree, kube, sleep=time.sleep, exporter=None):
         self.config = config
         self.backend = backend
         self.tree = tree
         self.kube = kube
         self.sleep = sleep
+        self.exporter = exporter
 
     # ---- helpers ---------------------------------------------------------
     def _users(self, document):
@@ -55,20 +60,29 @@ class Provisioner:
 
     def _binding(self, user):
         owner = model.id32(user["id"])
-        namespace = self.config["namespacePrefix"] + owner
-        claim = self.config["claimPrefix"] + owner
-        return namespace, claim, "lab-home-" + owner
+        # ADR-002: namespace carries the full canonical UUID, claim carries uuid32.
+        return "coder-u-" + user["id"], "home-" + owner, "lab-home-" + owner
 
     def _apply(self, document, user):
-        owner = model.id32(user["id"])
         namespace, claim, volume = self._binding(user)
-        if self.kube.namespace_owner(namespace) != owner:
+        if self.kube.namespace_owner(namespace) != user["id"]:
             raise KubeError("namespace is missing or owned by another account; W3 must create it first")
-        capacity = str(user["quota_mib"]) + "Mi"
         for manifest in self._volumes(document, user["id"]):
             self.kube.ensure(manifest, namespace if manifest["kind"] == "PersistentVolumeClaim" else None)
-        self.kube.wait_claim_bound(namespace, claim, capacity, self.config["timeoutSeconds"], self.sleep)
+        self.kube.wait_claim_bound(namespace, claim, str(user["quota_mib"]) + "Mi",
+                                   self.config["timeoutSeconds"], self.sleep, volume=volume)
         return {"namespace": namespace, "claim": claim, "volume": volume, "capacityMib": user["quota_mib"]}
+
+    def _export(self, user):
+        """HomeReady requires a verified, dedicated export fragment, not just Bound PVC."""
+        if not self.config["nfsExport"]["enabled"]:
+            return {"state": "STATIC",
+                    "note": "pilot exports are static and verified separately"}
+        if self.exporter is None:
+            raise ProvisioningError("dynamic export is enabled but no export manager is configured")
+        entry = {"path": self.config["storage"]["storage_root"] + "/users/" + model.id32(user["id"]) + "/home",
+                 "clients": list(self.config["storage"]["allowed_networks"]), "readOnly": False}
+        return self.exporter.ensure([entry])
 
     # ---- public API ------------------------------------------------------
     def provision(self, body):
@@ -95,6 +109,7 @@ class Provisioner:
                     "inodeLimit": self.config["defaultInodeLimit"],
                     "state": "ALLOCATED",
                     "binding": None,
+                    "export": None,
                     "createdAt": now(),
                 }
                 document["users"][user_id] = user
@@ -120,6 +135,9 @@ class Provisioner:
                 user["state"] = "PREPARED"
                 registry.save(document)
                 binding = self._apply(document, user)
+                user["binding"] = {**binding, "verifiedAt": now()}
+                user["export"] = self._export(user)
+                registry.save(document)
             except Exception as error:  # noqa: BLE001 - every failure must be recorded and sanitized
                 task["state"] = "FAILED"
                 task["error"] = _safe_error(error)
@@ -128,14 +146,14 @@ class Provisioner:
                 registry.journal({"event": "failed", "task": task_id, "user": user_id, "error": task["error"]})
                 raise ProvisioningError(task["error"]) from None
             user["state"] = "READY"
-            user["binding"] = {**binding, "verifiedAt": now()}
             task["state"] = "READY"
             task["result"] = binding
             task["error"] = None
             task["updatedAt"] = now()
             registry.save(document)
             registry.journal({"event": "ready", "task": task_id, "user": user_id,
-                              "claim": binding["claim"], "namespace": binding["namespace"]})
+                              "claim": binding["claim"], "namespace": binding["namespace"],
+                              "export": (user.get("export") or {}).get("state")})
             return model.result_document(user, task)
 
     def status(self, coder_user_id):
@@ -190,6 +208,7 @@ class Provisioner:
 def legacy_document(record):
     return {
         "task_id": None, "coder_user_id": record["coder_user_id"], "state": "READY",
+        "namespace_ready": True, "home_ready": True,
         "home": {
             "ready": True, "uid": record["uid"], "gid": record["uid"],
             "project_id": record["project_id"], "quota_mib": record["quota_mib"],
@@ -197,6 +216,7 @@ def legacy_document(record):
             "namespace": record["namespace"], "claim": record["claim"],
             "volume": record["volume"], "reclaim_policy": "Retain",
         },
+        "export": {"state": "LEGACY", "note": "pre-existing pilot export, verified separately"},
         "error": None, "attempts": 0, "updated_at": record["importedAt"],
         "legacy": True, "note": record["note"],
     }

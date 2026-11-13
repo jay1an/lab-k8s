@@ -1,0 +1,32 @@
+[Unit]
+Description=Lab storage task runner (pulls Home tasks from the Lab API)
+After=network-online.target lab-storage-executor.service
+Wants=network-online.target
+Requires=lab-storage-executor.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/opt/lab-storage/current/lab-storagectl --config /etc/lab-storage/executor.json runner
+Restart=on-failure
+RestartSec=10
+StateDirectory=lab-storage
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/data /etc/exports.d /run/lab-storage /var/lib/lab-storage
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_SYS_ADMIN CAP_SETUID CAP_SETGID
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

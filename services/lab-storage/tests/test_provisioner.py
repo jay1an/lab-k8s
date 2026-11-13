@@ -24,11 +24,11 @@ class Base(unittest.TestCase):
         self.backend, self.kube, self.tree = FakeQuota(), FakeKube(), LocalTree()
         self.service = provisioner.Provisioner(self.config, self.backend, self.tree, self.kube, sleep=lambda _: None)
         self.owner = model.id32(USER)
-        self.namespace = "u-" + self.owner
+        self.namespace = "coder-u-" + USER
         self.home = Path(self.config["storage"]["storage_root"]) / "users" / self.owner / "home"
 
     def register_namespace(self, user=USER):
-        self.kube.namespaces["u-" + model.id32(user)] = model.id32(user)
+        self.kube.namespaces["coder-u-" + user] = user
 
 
 class ProvisionTests(Base):
@@ -93,7 +93,7 @@ class ProvisionTests(Base):
             self.service.provision(request())
         self.assertIn("namespace", str(caught.exception))
         self.assertEqual(self.kube.creates, [])
-        self.kube.namespaces[self.namespace] = model.id32(USER2)
+        self.kube.namespaces[self.namespace] = USER2
         with self.assertRaises(provisioner.ProvisioningError):
             self.service.provision(request(task="task-0002"))
         self.assertEqual(self.kube.creates, [])
@@ -130,7 +130,7 @@ class ProvisionTests(Base):
         with self.assertRaises(provisioner.ProvisioningError):
             self.service.provision(request())
         self.kube.fail_create = set()
-        self.kube.namespaces["u-" + model.id32(USER2)] = model.id32(USER2)
+        self.kube.namespaces["coder-u-" + USER2] = USER2
         second = self.service.provision(request(user=USER2, task="task-0002"))
         self.assertEqual(second["home"]["uid"], 10001)
         self.assertEqual(second["home"]["project_id"], 100001)
@@ -149,11 +149,16 @@ class ModelTests(unittest.TestCase):
         for field, value in (("coder_user_id", "585608CACFFB4CCDA426CEC3C4D5DD6E"),
                              ("coder_user_id", "00000000-0000-0000-0000-000000000000"),
                              ("task_id", "short"), ("task_id", "bad/../id"),
-                             ("username", "Jay1an"), ("username", "../root")):
+                             ("username", "../root"), ("username", "")):
             body = request()
             body[field] = value
             with self.subTest(field=field, value=value), self.assertRaises(model.RequestError):
                 model.provision_request(body, 1)
+
+    def test_display_name_casing_is_accepted(self):
+        for name in ("Jay1an", "Alice.Smith", "bob_2", "A"):
+            with self.subTest(name=name):
+                self.assertEqual(model.provision_request(request(username=name), 1)["username"], name)
 
     def test_quota_bounds(self):
         for value in (0, -1, 1048577, True):

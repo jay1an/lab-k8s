@@ -43,19 +43,27 @@ Retain PV. `PGDATA` is `/var/lib/postgresql/18/docker` to match the pinned
 
 ## Cutover outline (performed by the coordinator)
 
-1. Quiesce writes: stop new workspace builds, then stop Coder
-   (`kubectl -n lab-coder-pilot scale deploy/coder --replicas=0`). Keep the old
-   PostgreSQL pod and its `emptyDir` untouched.
-2. Take a fresh `pg_dump --format=custom` from the live pod and verify it with
-   `db-verify.py --dump`.
-3. Start this StatefulSet; restore the dump into the empty database with
-   `pg_restore --no-owner --no-acl`, then compare row counts for `users`,
-   `workspaces`, `workspace_builds`, `templates`, `template_versions`, `files`,
-   `api_keys` and `organization_members` against the old pod.
-4. Point Coder's `CODER_PG_CONNECTION_URL` secret at the new Service, restart
-   Coder and verify login, templates and workspace Start/Stop.
-5. Keep the old pod and `emptyDir` until a full acceptance pass; only then
-   delete the old Deployment.
+The order matters. The current pilot injects the Coder binary, Terraform and
+the provider mirror into an `emptyDir`; scaling it down and letting the Pod be
+replaced **destroys those files**. Therefore the rebuildable runtime comes
+first, and the old Pod is never used as the recovery source for its own runtime.
+
+1. Build and import the official runtime image from
+   `deploy/platform/runtime` (pinned digest), and confirm it starts as UID 1000
+   with `coder version` and `terraform version`. Do not touch the pilot yet.
+2. Create the candidate PostgreSQL (`deploy/platform/postgres`), restore the
+   latest logical dump into it, and run `db-verify.py --execute` to compare row
+   counts for users, workspaces, workspace_builds, templates, template_versions
+   and files.
+3. Deploy the **official Coder candidate** from Helm
+   (`clusters/pilot/coder`) into `lab-coder-official`, pointing at the candidate
+   database. Verify login, templates and workspace Start/Stop there.
+4. Only after steps 1–3 pass, plan the switch of the real entry: gateway
+   upstream, DNS and the `CODER_ACCESS_URL`. The running pilot keeps serving
+   until the candidate is proven.
+5. Take a fresh dump immediately before the switch and keep it with the
+   candidate database. Do not delete the old Deployment, its `emptyDir` or the
+   old Secret until the acceptance window closes.
 
 ## Rollback
 

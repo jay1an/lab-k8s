@@ -84,3 +84,15 @@ to `.trash/<stamp>-<workspace>` instead of deleting it.
 3. Write until the limit: `EDQUOT` must be the failure, not `ENOSPC`.
 4. Delete the Pod, run `reclaim`, confirm the directory moved to trash and the
    registry marks `RECLAIMED`; the system disk usage must not change.
+
+
+## Capability gate (round 2)
+
+`deploy/storage/scratch/capabilities.json` records the verified supply state.
+Today `scratchEnabled` is **false**: no dynamic provisioner with project quota
+exists, `lab-t4-01` has no `prjquota` on `/data`, and `lab-t4-02` is unverified.
+
+`scripts/storage/scratch-capability.py --capabilities ... --require` exits
+non-zero while disabled. The W3 template and the Lab API must reject a Scratch
+request greater than 0 in that state; the static `scratch.py` allocator is an
+operator tool, not a provisioner, and must not be presented as `scratch-local`.

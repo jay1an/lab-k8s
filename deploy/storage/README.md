@@ -96,3 +96,19 @@ write 后保留两个 checkpoint，清理仅限其独占创建的填充文件；
 普通回滚不取消 quota、不移除 project/+P、不清零限额、不删除 registry/home/PVC，也不自动关闭文件系统特性。账号禁用/SSH 撤销/工作区停止属于访问控制，不能通过删除个人目录实现。备份必须包含永久绑定注册表、身份/限额、数据与 project 元数据；普通 tar/rsync -a 不等于已经保留 project ID。恢复到新文件系统须制定单独的离线 project/所有权恢复和越限演练，本工具拒绝递归“认领”未知数据。
 
 依据：[Linux quota UAPI](https://github.com/torvalds/linux/blob/v6.8/include/uapi/linux/quota.h)、[quota state/enforcement](https://github.com/torvalds/linux/blob/v6.8/fs/quota/quota.c)、[ext4](https://docs.kernel.org/admin-guide/ext4.html)、[exports](https://man7.org/linux/man-pages/man5/exports.5.html)、[CSI NFS v4.13.5 parameters](https://github.com/kubernetes-csi/csi-driver-nfs/blob/v4.13.5/docs/driver-parameters.md)。
+
+
+## Candidate executor deployment (round 2, joint acceptance)
+
+The executor runs as root on the storage node because the quota helper and the
+`0700` homes require it. The Lab API never mounts its socket.
+
+| File | Purpose |
+| --- | --- |
+| `executor.example.json` | Validated config example (storage, export, runner) |
+| `lab-storage-executor.service` | Unix-socket service, hardened systemd unit |
+| `lab-storage-runner.service` | Task runner that leases work from the Lab API |
+| `executor-rbac.yaml` | Dedicated ServiceAccount with PV/PVC create+get only |
+
+Install order, exact commands and rollback are in `docs/reports/W1-R2.md`
+(section "Privileged steps"). Nothing here is installed by the worker.

@@ -30,7 +30,7 @@ class ApiTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.config = config_module.validate(platform_config(self.root))
         self.kube = FakeKube()
-        self.kube.namespaces["u-" + model.id32(USER)] = model.id32(USER)
+        self.kube.namespaces["coder-u-" + USER] = USER
         self.service = provisioner.Provisioner(self.config, FakeQuota(), LocalTree(), self.kube, sleep=lambda _: None)
         self.token = "t" * 48
         self.token_path = self.root / "token"

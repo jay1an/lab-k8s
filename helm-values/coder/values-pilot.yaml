@@ -1,0 +1,84 @@
+# Candidate values for the official Coder Helm chart.
+#
+# Chart: coder 2.38.7 (appVersion 2.38.7) from https://helm.coder.com/v2
+# Chart tarball sha256 and image digests are recorded in
+# clusters/pilot/coder/chart.lock.json and enforced by render.sh.
+#
+# This file is review material. It is rendered and dry-run only by the worker;
+# applying it is a joint-acceptance step.
+coder:
+  image:
+    # Pinned by tag here and re-pinned to the linux/amd64 digest by the
+    # post-renderer; the tag alone is not an immutable artifact.
+    repo: ghcr.io/coder/coder
+    tag: v2.38.7
+    pullPolicy: IfNotPresent
+
+  replicaCount: 1
+
+  # The external PostgreSQL from deploy/platform/postgres supplies the URL.
+  envUseClusterAccessURL: false
+  env:
+    - name: CODER_ACCESS_URL
+      value: https://coder.lab.internal
+    - name: CODER_PG_CONNECTION_URL
+      valueFrom:
+        secretKeyRef:
+          name: coder-postgres
+          key: url
+    - name: CODER_WILDCARD_ACCESS_URL
+      value: "*.apps.coder.lab.internal"
+    - name: CODER_TELEMETRY_ENABLE
+      value: "false"
+    - name: CODER_BLOCK_DIRECT
+      value: "true"
+    - name: CODER_DERP_SERVER_STUN_ADDRESSES
+      value: disable
+
+  # TLS is terminated by the existing gateway; coderd serves plain HTTP on the
+  # cluster Service. Do not enable coder.tls here without moving the certificate
+  # into this namespace and updating the gateway upstream.
+  tls:
+    secretNames: []
+
+  service:
+    enable: true
+    type: ClusterIP
+
+  ingress:
+    enable: false
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    seccompProfile:
+      type: RuntimeDefault
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "4"
+      memory: 4Gi
+
+  # Candidate runs on the control node like the current pilot; the control-plane
+  # taint is tolerated explicitly rather than removed.
+  nodeSelector:
+    kubernetes.io/hostname: lab-control-01
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+  serviceAccount:
+    create: true
+    name: coder
+    # The chart's default workspace permissions are cluster-wide. W3 must decide
+    # between this and per-namespace RoleBindings for coder-u-* namespaces; see
+    # clusters/pilot/coder/README.md. It is left explicit so the decision is visible.
+    workspacePerms: true
+    enableDeployments: true

@@ -2,20 +2,24 @@
 import json
 import os
 from pathlib import Path
+import re
 import stat
+from urllib.parse import urlparse
 
 from . import model
 from .compat import storage
 
 FIELDS = {
     "version", "storage", "stateDir", "kubectl", "kubeconfig", "helper", "device", "socket", "tokenFile",
-    "allowedPeerUids", "namespacePrefix", "claimPrefix", "defaultInodeLimit",
-    "minimumQuotaMib", "timeoutSeconds", "trustedUid", "applyPublicClaims",
+    "allowedPeerUids", "defaultInodeLimit", "minimumQuotaMib", "timeoutSeconds", "trustedUid",
+    "applyPublicClaims", "nfsExport", "runner",
 }
 STORAGE_FIELDS = {
     "version", "purpose", "mountpoint", "filesystem_uuid", "storage_root",
     "nfs_server", "allowed_networks", "public_capacity_mib",
 }
+EXPORT_FIELDS = {"enabled", "exportsFile"}
+RUNNER_FIELDS = {"endpoint", "tokenFile", "runnerId", "pollSeconds", "leaseSeconds", "caFile"}
 
 
 def _path(value, label):
@@ -23,13 +27,32 @@ def _path(value, label):
     return value
 
 
+def _file_path(value, label):
+    """Absolute path that may contain dots (certificates, exports fragments)."""
+    if (not isinstance(value, str) or len(value) > 400
+            or not re.fullmatch(r"/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+", value)):
+        raise ValueError(label + " must be a canonical absolute path")
+    return value
+
+
 def _socket_path(value):
     """Unix sockets allow dots and are length-limited by sockaddr_un."""
-    import re
     if (not isinstance(value, str) or len(value.encode()) > 100
             or not re.fullmatch(r"/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+", value)):
         raise ValueError("socket must be a short canonical absolute path")
     return value
+
+
+def _endpoint(value):
+    if not isinstance(value, str) or len(value) > 300:
+        raise ValueError("runner endpoint must be an absolute URL")
+    parsed = urlparse(value)
+    if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.query or parsed.fragment:
+        raise ValueError("runner endpoint must be an absolute https URL without query")
+    loopback = parsed.hostname in ("127.0.0.1", "::1", "localhost")
+    if parsed.scheme != "https" and not loopback:
+        raise ValueError("plain HTTP is only accepted on loopback for tests")
+    return value.rstrip("/")
 
 
 def load(path):
@@ -66,23 +89,45 @@ def validate(value):
         raise ValueError("device must name a block device under /dev")
     if result["stateDir"] == "/":
         raise ValueError("stateDir must be a dedicated directory")
-    if result["stateDir"] in (store["storage_root"], store["mountpoint"]):
-        raise ValueError("executor state must live outside tenant storage")
+
+    export = value["nfsExport"]
+    if not isinstance(export, dict) or set(export) != EXPORT_FIELDS or type(export["enabled"]) is not bool:
+        raise ValueError("nfsExport must contain enabled and exportsFile")
+    result["nfsExport"] = {"enabled": export["enabled"],
+                           "exportsFile": _file_path(export["exportsFile"], "exportsFile")}
+
+    runner = value["runner"]
+    if not isinstance(runner, dict) or set(runner) != RUNNER_FIELDS:
+        raise ValueError("runner section has unknown or missing fields")
+    ca = runner["caFile"]
+    result["runner"] = {
+        "endpoint": _endpoint(runner["endpoint"]),
+        "tokenFile": _path(runner["tokenFile"], "runner.tokenFile"),
+        "runnerId": runner["runnerId"],
+        "pollSeconds": _bounded(runner["pollSeconds"], 2, 300, "runner.pollSeconds"),
+        "leaseSeconds": _bounded(runner["leaseSeconds"], 10, 600, "runner.leaseSeconds"),
+        "caFile": None if ca is None else _file_path(ca, "runner.caFile"),
+    }
+    if not isinstance(runner["runnerId"], str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{2,62}", runner["runnerId"]):
+        raise ValueError("runnerId must be a lowercase DNS label")
+
     uids = value["allowedPeerUids"]
     if not isinstance(uids, list) or not uids or len(uids) > 16 or any(type(u) is not int or u < 0 for u in uids):
         raise ValueError("allowedPeerUids must be a short list of uids")
     result["allowedPeerUids"] = sorted(set(uids))
-    for key in ("namespacePrefix", "claimPrefix"):
-        if not model.USERNAME.fullmatch(value[key] or ""):
-            raise ValueError(key + " must be a lowercase DNS label")
     for key, low, high in (("defaultInodeLimit", 128, 2147483647), ("minimumQuotaMib", 1, 1048576),
                            ("timeoutSeconds", 10, 3600), ("trustedUid", 0, 2147483647)):
-        if type(value[key]) is not int or not low <= value[key] <= high:
-            raise ValueError(key + " is outside the accepted range")
+        result[key] = _bounded(value[key], low, high, key)
     if type(value["applyPublicClaims"]) is not bool:
         raise ValueError("applyPublicClaims must be boolean")
     result["storage"] = store
     return result
+
+
+def _bounded(value, low, high, label):
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(label + " is outside the accepted range")
+    return value
 
 
 def storage_config(c, users):

@@ -43,12 +43,13 @@ class WorkspacePlanTests(unittest.TestCase):
             namespace, = read("namespaces.json")["items"]
             meta = namespace["metadata"]
             owner = config["users"][0]["id"].replace("-", "")
-            self.assertEqual(meta["name"], "u-" + owner)
-            self.assertEqual(meta["labels"][OWNER], owner)
+            self.assertEqual(meta["name"], "coder-u-11111111-1111-4111-8111-111111111111")
+            self.assertEqual(meta["labels"][OWNER], "11111111-1111-4111-8111-111111111111")
             self.assertEqual(meta["labels"]["pod-security.kubernetes.io/enforce"], "restricted")
             self.assertEqual(set(meta["annotations"].values()), {"false"})
             tenant = read("tenant-prerequisites.json")["items"]
-            self.assertEqual({item["metadata"]["namespace"] for item in tenant}, {"u-" + owner})
+            self.assertEqual({item["metadata"]["namespace"] for item in tenant},
+                             {"coder-u-11111111-1111-4111-8111-111111111111"})
             deny, quota, controller, observer = tenant
             self.assertEqual(deny["spec"], {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]})
             self.assertEqual(quota["spec"]["hard"], {"pods": "1", "requests.cpu": "2000m",
@@ -61,7 +62,7 @@ class WorkspacePlanTests(unittest.TestCase):
                 self.assertEqual(pv["spec"]["persistentVolumeReclaimPolicy"], "Retain")
                 self.assertEqual(pv["spec"]["claimRef"], {"namespace": pvc["metadata"]["namespace"],
                     "name": pvc["metadata"]["name"]})
-                self.assertEqual(pv["metadata"]["labels"][OWNER], owner)
+                self.assertEqual(pv["metadata"]["labels"][OWNER], config["users"][0]["id"])
                 self.assertEqual(pvc["spec"]["volumeName"], pv["metadata"]["name"])
             self.assertEqual([item["metadata"]["name"] for item in volumes[1::2]],
                 ["home-" + owner, "public-datasets", "public-models"])

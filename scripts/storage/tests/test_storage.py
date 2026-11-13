@@ -112,8 +112,8 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(pv["spec"]["persistentVolumeReclaimPolicy"], "Retain")
             self.assertEqual(pv["spec"]["claimRef"], {"namespace": pvc["metadata"]["namespace"], "name": pvc["metadata"]["name"]})
             self.assertEqual(pvc["spec"]["volumeName"], pv["metadata"]["name"])
-            self.assertEqual(pvc["metadata"]["namespace"], "u-11111111111141118111111111111111")
-            self.assertEqual(pv["metadata"]["labels"]["resources.lab.internal/user-id"], "11111111111141118111111111111111")
+            self.assertEqual(pvc["metadata"]["namespace"], "coder-u-11111111-1111-4111-8111-111111111111")
+            self.assertEqual(pv["metadata"]["labels"]["lab.example/owner-id"], "11111111-1111-4111-8111-111111111111")
             self.assertNotIn("ownerReferences", pvc["metadata"])
             attrs = pv["spec"]["csi"]["volumeAttributes"]
             self.assertEqual(set(attrs), {"server", "share", "mountPermissions"})

@@ -102,10 +102,15 @@ class FakeKube(kube.Kubectl):
             raise kube.KubeError("user namespace does not exist yet")
         return self.namespaces[namespace]
 
-    def wait_claim_bound(self, namespace, claim, capacity, timeout, sleep=None):
+    def wait_claim_bound(self, namespace, claim, capacity, timeout, sleep=None, volume=None):
         current = self.get("persistentvolumeclaim", claim, namespace)
         if current is None or current.get("status", {}).get("phase") != "Bound":
             raise kube.KubeError("claim did not become Bound before the timeout")
+        if volume is not None and current.get("spec", {}).get("volumeName") != volume:
+            raise kube.KubeError("claim is bound to another volume")
+        if kube.quantity_bytes(capacity) != kube.quantity_bytes(
+                current.get("status", {}).get("capacity", {}).get("storage")):
+            raise kube.KubeError("claim has a different capacity")
         return current
 
 
@@ -126,9 +131,11 @@ def platform_config(tmp, **overrides):
         "stateDir": str(state), "kubectl": "/usr/bin/kubectl", "kubeconfig": str(tmp / "kubeconfig"),
         "helper": str(tmp / "quota-helper"), "device": "/dev/sda1",
         "socket": str(run / "executor.sock"), "tokenFile": str(run / "token"),
-        "allowedPeerUids": [os.getuid()], "namespacePrefix": "u-", "claimPrefix": "home-",
-        "defaultInodeLimit": 1024, "minimumQuotaMib": 32, "timeoutSeconds": 30,
-        "trustedUid": os.getuid(), "applyPublicClaims": False,
+        "allowedPeerUids": [os.getuid()], "defaultInodeLimit": 1024, "minimumQuotaMib": 32,
+        "timeoutSeconds": 30, "trustedUid": os.getuid(), "applyPublicClaims": False,
+        "nfsExport": {"enabled": False, "exportsFile": str(tmp / "exports.d" / "lab-storage.exports")},
+        "runner": {"endpoint": "http://127.0.0.1:9", "tokenFile": str(run / "runner-token"),
+                   "runnerId": "lab-storage-test", "pollSeconds": 2, "leaseSeconds": 30, "caFile": None},
     }
     value.update(overrides)
     return value

@@ -4,7 +4,8 @@ import uuid
 
 from storage import integer
 
-OWNER = "resources.lab.internal/user-id"
+OWNER = "lab.example/owner-id"
+RUNTIME_LABEL = "lab.example/managed-by"
 CONTROLLER_ROLE = "lab-workspace-controller"
 OBSERVER_ROLE = "lab-portal-observer-personal"
 
@@ -19,7 +20,7 @@ def validate_names(config, portal_namespace, datasets, models):
     owners = [uuid.UUID(user["id"]).hex for user in config["users"]]
     if not all(dns_label(value) for value in (portal_namespace, datasets, models)):
         raise ValueError("workspace plan requires valid DNS labels")
-    if portal_namespace in {"u-" + owner for owner in owners}:
+    if portal_namespace in {"coder-u-" + user["id"] for user in config["users"]}:
         raise ValueError("portal service accounts must be outside the user namespace")
     claims = {"home-" + owner for owner in owners}
     if datasets == models or datasets in claims or models in claims:
@@ -64,8 +65,8 @@ def workspace_objects(config, accounts, portal_namespace):
     namespaces, tenant = [], []
     for binding, quota in account_settings(accounts, config["users"]):
         owner = uuid.UUID(binding["id"]).hex
-        namespace = "u-" + owner
-        labels = {OWNER: owner}
+        namespace = "coder-u-" + str(uuid.UUID(binding["id"]))
+        labels = {OWNER: binding["id"], RUNTIME_LABEL: "lab-runtime"}
         namespaces.append({
             "apiVersion": "v1", "kind": "Namespace",
             "metadata": {

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lab.example/schema/storage-task.v1.json",
+  "title": "Lab storage provisioning task (candidate v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "coder_user_id", "display_username", "quota_bytes", "action"],
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$",
+      "description": "Idempotency key chosen and persisted by W2; retries reuse it."
+    },
+    "coder_user_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Immutable Coder account UUID. The only storage ownership key."
+    },
+    "display_username": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
+      "description": "Display only. Never used to derive a path, claim or POSIX identity; casing must not reject a valid account."
+    },
+    "quota_bytes": {
+      "type": "integer",
+      "minimum": 1048576,
+      "multipleOf": 1048576,
+      "description": "Approved Home quota in bytes. Must be MiB-aligned because the kernel quota is MiB-granular."
+    },
+    "action": {
+      "const": "provision",
+      "description": "Only provisioning exists in v1; resize/reclaim are separate reviewed operations."
+    },
+    "lease_expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Optional lease deadline echoed by W2. The runner treats an expired lease as retryable."
+    }
+  }
+}

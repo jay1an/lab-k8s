@@ -104,6 +104,8 @@ class CacheTests(unittest.TestCase):
                          ["lab-t4-01"])
         self.assertEqual(pvc["spec"]["volumeName"], pv["metadata"]["name"])
         self.assertEqual(pvc["metadata"]["namespace"], "u-abc")
+        self.assertEqual(pv["metadata"]["labels"]["lab.example/managed-by"], "lab-storage")
+        self.assertEqual(pv["metadata"]["labels"]["lab.example/cache-revision"], "rev-001")
 
     def test_symlink_in_source_is_refused(self):
         (self.source / "link").symlink_to(self.source / "config.json")

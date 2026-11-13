@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lab.example/schema/storage-result.v1.json",
+  "title": "Lab storage provisioning result (candidate v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task_id", "coder_user_id", "state", "namespace_ready", "home_ready", "binding", "export", "error"],
+  "properties": {
+    "task_id": {"type": "string"},
+    "coder_user_id": {"type": "string", "format": "uuid"},
+    "state": {"enum": ["READY", "FAILED"]},
+    "namespace_ready": {
+      "type": "boolean",
+      "description": "True only after the W3 namespace exists with lab.example/owner-id equal to coder_user_id."
+    },
+    "home_ready": {
+      "type": "boolean",
+      "description": "True only after directory, quota read-back, verified export and a Bound Retain claim."
+    },
+    "binding": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["uid", "gid", "project_id", "quota_mib", "namespace", "claim", "volume"],
+          "properties": {
+            "uid": {"type": "integer", "minimum": 10000},
+            "gid": {"type": "integer", "minimum": 10000},
+            "project_id": {"type": "integer", "minimum": 100000},
+            "quota_mib": {"type": "integer", "minimum": 1},
+            "namespace": {"type": "string", "pattern": "^coder-u-[0-9a-f-]{36}$"},
+            "claim": {"type": "string", "pattern": "^home-[0-9a-f]{32}$"},
+            "volume": {"type": "string", "pattern": "^lab-home-[0-9a-f]{32}$"}
+          }
+        }
+      ]
+    },
+    "export": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "description": "NFS export verification state; STATIC means the pilot's pre-existing export was verified out of band.",
+          "properties": {"state": {"enum": ["READY", "STATIC", "LEGACY", "MISMATCH"]}},
+          "required": ["state"]
+        }
+      ]
+    },
+    "error": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {"enum": ["INVALID_REQUEST", "BINDING_CONFLICT", "HOME_NOT_READY", "STORAGE_UNAVAILABLE"]},
+            "message": {"type": "string", "maxLength": 300}
+          }
+        }
+      ]
+    }
+  }
+}

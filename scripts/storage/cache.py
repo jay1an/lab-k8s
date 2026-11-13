@@ -254,7 +254,8 @@ def render(args):
         raise ValueError("only published revisions can be rendered")
     path = version_path(args.root, args.resource, args.revision)
     name = "cache-" + args.resource + "-" + args.revision
-    labels = {"app.kubernetes.io/managed-by": MANAGER, "resources.lab.internal/cache-version": args.revision}
+    labels = {"app.kubernetes.io/managed-by": MANAGER, "lab.example/managed-by": "lab-storage",
+              "lab.example/cache-revision": args.revision}
     capacity = str(entry["bytes"] + 1048576)
     pv = {
         "apiVersion": "v1", "kind": "PersistentVolume",

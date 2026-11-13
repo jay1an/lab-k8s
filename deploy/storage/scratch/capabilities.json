@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "scratchEnabled": false,
+  "reason": "no dynamic local provisioner with verified project quota is installed; the static allocator is operator-run, not a provisioner",
+  "provider": "none",
+  "checkedAt": "2026-11-13T23:40:00Z",
+  "nodes": {
+    "lab-t4-01": {
+      "dataDevice": "/dev/sdb1",
+      "mountpoint": "/data",
+      "projectQuota": false,
+      "evidence": "findmnt: ext4 rw,relatime (no prjquota); size 1.7T"
+    },
+    "lab-t4-02": {
+      "dataDevice": "unknown",
+      "mountpoint": "/data",
+      "projectQuota": "unknown",
+      "evidence": "worker ssh with jay1an key was refused in this session; telemetry reports ~916 GiB data filesystem; device and quota flags not verified"
+    }
+  },
+  "requirements": [
+    "dynamic provisioner or CSI that creates a volume per Pod on the data SSD",
+    "project quota accounting and enforcement verified on every worker data filesystem",
+    "WaitForFirstConsumer topology so the volume lands on the scheduled node",
+    "reclaim after Pod deletion and orphan reconciliation for missed deletions",
+    "real EDQUOT write test from a Restricted Pod before the candidate enables Scratch > 0"
+  ]
+}

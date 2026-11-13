@@ -9,8 +9,9 @@ import os
 from pathlib import Path
 import sys
 
-from . import api, config as config_module, kube, model, provisioner
+from . import api, config as config_module, kube, model, provisioner, runner
 from .compat import storage
+import nfs_export
 
 
 def _context(path):
@@ -20,7 +21,10 @@ def _context(path):
     backend = storage.LinuxQuota(c["helper"], c["device"])
     tree = storage.Tree(c["trustedUid"])
     client = kube.Kubectl(c["kubectl"], c["kubeconfig"])
-    return c, provisioner.Provisioner(c, backend, tree, client)
+    exporter = None
+    if c["nfsExport"]["enabled"]:
+        exporter = nfs_export.ExportManager(c["nfsExport"]["exportsFile"], execute=True)
+    return c, provisioner.Provisioner(c, backend, tree, client, exporter=exporter)
 
 
 def _print(document):
@@ -32,6 +36,8 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, required=True)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("serve", help="run the Unix-socket provisioning service")
+    runner_command = commands.add_parser("runner", help="pull tasks from the Lab API queue and report results")
+    runner_command.add_argument("--once", action="store_true", help="process one lease and exit")
     commands.add_parser("verify", help="read-only host/storage preflight")
     provision = commands.add_parser("provision", help="run one idempotent provisioning task")
     provision.add_argument("--task-id", required=True)
@@ -58,6 +64,8 @@ def main(argv=None):
     if args.command == "serve":
         api.serve(service, c["socket"], c["tokenFile"], c["allowedPeerUids"])
         return 0
+    if args.command == "runner":
+        return runner.serve(c, service, once=args.once)
     if args.command == "provision":
         _print(service.provision({"task_id": args.task_id, "coder_user_id": args.user_id,
                                   "username": args.username, "quota_mib": args.quota_mib}))

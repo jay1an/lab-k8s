@@ -10,7 +10,7 @@ import re
 import uuid
 
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,63}")
-USERNAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62})")
+USERNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62})")
 REQUEST_FIELDS = {"task_id", "coder_user_id", "username", "quota_mib"}
 MAX_BODY = 4096
 QUOTA_CEILING_MIB = 1048576  # first-phase ceiling: 1 TiB per home
@@ -53,9 +53,14 @@ def task_id(value):
 
 
 def username(value):
-    """Display only. Never used to build a path, claim or identity."""
+    """Display only. Never used to build a path, claim or identity.
+
+    Coder usernames are matched case-insensitively at login but stored as typed,
+    so an existing account may legitimately be ``Alice`` or ``a.b``. The storage
+    side must not reject an otherwise valid account over display casing.
+    """
     if not isinstance(value, str) or not USERNAME.fullmatch(value):
-        raise RequestError("username must be a lowercase DNS label")
+        raise RequestError("username must be a display name of at most 63 characters")
     return value
 
 
@@ -98,6 +103,16 @@ def address(value, label):
         raise RequestError(label + " must be a canonical IPv4 address") from None
 
 
+MIB = 1024 * 1024
+
+
+def quota_mib_from_bytes(value):
+    """Internal allocation granularity is MiB; reject byte counts that are not."""
+    if type(value) is not int or value <= 0 or value % MIB:
+        raise RequestError("quota_bytes must be a positive multiple of 1048576")
+    return value // MIB
+
+
 def result_document(user, task):
     """Stable response shared by the API and CLI; no caller-supplied paths leak."""
     binding = user.get("binding") or {}
@@ -105,6 +120,8 @@ def result_document(user, task):
         "task_id": task["taskId"],
         "coder_user_id": task["coderUserId"],
         "state": task["state"],
+        "namespace_ready": True,
+        "home_ready": task["state"] == "READY",
         "home": {
             "ready": task["state"] == "READY",
             "uid": user["uid"],
@@ -118,6 +135,7 @@ def result_document(user, task):
             "volume": binding.get("volume"),
             "reclaim_policy": "Retain",
         },
+        "export": user.get("export") or {},
         "error": task.get("error"),
         "attempts": task.get("attempts", 0),
         "updated_at": task.get("updatedAt"),

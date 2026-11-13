@@ -23,11 +23,21 @@
   "allowedPeerUids": [
     0
   ],
-  "namespacePrefix": "u-",
-  "claimPrefix": "home-",
   "defaultInodeLimit": 1000000,
   "minimumQuotaMib": 1024,
   "timeoutSeconds": 120,
   "trustedUid": 0,
-  "applyPublicClaims": true
+  "applyPublicClaims": true,
+  "nfsExport": {
+    "enabled": true,
+    "exportsFile": "/etc/exports.d/lab-storage.exports"
+  },
+  "runner": {
+    "endpoint": "https://lab-api.lab.internal/api/v2/lab/platform",
+    "tokenFile": "/etc/lab-storage/runner-token",
+    "runnerId": "lab-storage-01",
+    "pollSeconds": 5,
+    "leaseSeconds": 60,
+    "caFile": "/etc/lab-storage/lab-ca.crt"
+  }
 }

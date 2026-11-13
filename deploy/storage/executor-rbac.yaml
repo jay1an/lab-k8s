@@ -1,0 +1,44 @@
+# Minimal RBAC for the storage executor and runner.
+#
+# The executor creates PVs (cluster-scoped) and PVCs (in the user namespace W3
+# already created). It never deletes or updates them, and it never reads Secrets
+# or Pods. Deletion, resizing and reclaim stay with the storage administrator.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-storage-executor
+  namespace: lab-storage-system
+  labels:
+    app.kubernetes.io/managed-by: lab-storage
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lab-storage-executor
+  labels:
+    app.kubernetes.io/managed-by: lab-storage
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "create"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lab-storage-executor
+  labels:
+    app.kubernetes.io/managed-by: lab-storage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: lab-storage-executor
+subjects:
+  - kind: ServiceAccount
+    name: lab-storage-executor
+    namespace: lab-storage-system
