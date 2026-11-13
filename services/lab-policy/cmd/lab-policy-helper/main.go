@@ -24,7 +24,7 @@ type request struct {
 	WorkspaceID       string `json:"workspace_id"`
 	WorkspaceName     string `json:"workspace_name,omitempty"`
 	TemplateID        string `json:"template_id"`
-	TemplateVersionID string `json:"template_version_id"`
+	TemplateVersionID string `json:"template_version_id,omitempty"`
 	BuildID           string `json:"build_id"`
 	BuildIntent       string `json:"build_intent,omitempty"`
 	Transition        string `json:"transition"`
