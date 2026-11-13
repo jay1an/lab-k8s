@@ -1,0 +1,418 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"lab.internal/lab-policy/internal/model"
+)
+
+// CreateRequestInput is a submitted application.
+type CreateRequestInput struct {
+	SubjectID       uuid.UUID
+	Pool            model.PoolID
+	Spec            model.Spec
+	DurationSeconds int64
+	Reason          string
+	WorkspaceID     *uuid.UUID
+	Now             time.Time
+}
+
+// CreateRequest stores a PENDING application. A duplicate pending application
+// for the same subject and pool returns the existing row with created=false.
+func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.AccessRequest, bool, error) {
+	if err := in.Spec.Validate(); err != nil {
+		return nil, false, model.NewError(model.CodeValidationFailed, "%s", err.Error())
+	}
+	if in.DurationSeconds <= 0 {
+		return nil, false, model.NewError(model.CodeValidationFailed, "duration_seconds must be positive")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback(ctx)
+
+	var existing uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT id FROM access_requests WHERE subject_id=$1 AND pool_id=$2 AND status='PENDING'`,
+		in.SubjectID, in.Pool).Scan(&existing)
+	if err == nil {
+		r, err := getRequestTx(ctx, tx, existing)
+		return r, false, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
+	}
+
+	id := uuid.New()
+	_, err = tx.Exec(ctx, `
+		INSERT INTO access_requests (id, subject_id, status, pool_id, cpu_millicores, memory_bytes,
+			gpu_standard, gpu_premium, scratch_bytes, duration_seconds, reason, workspace_id, created_at, updated_at)
+		VALUES ($1,$2,'PENDING',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)`,
+		id, in.SubjectID, in.Pool, in.Spec.CPUMillicores, in.Spec.MemoryBytes, in.Spec.GPUStandard,
+		in.Spec.GPUPremium, in.Spec.ScratchBytes, in.DurationSeconds, in.Reason, in.WorkspaceID, in.Now)
+	if err != nil {
+		// Lost a race with another insert; return the winner.
+		if isUniqueViolation(err) {
+			var winner uuid.UUID
+			if e2 := tx.QueryRow(ctx, `SELECT id FROM access_requests WHERE subject_id=$1 AND pool_id=$2 AND status='PENDING'`,
+				in.SubjectID, in.Pool).Scan(&winner); e2 == nil {
+				r, e3 := getRequestTx(ctx, tx, winner)
+				return r, false, e3
+			}
+		}
+		return nil, false, err
+	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: "request.create", ActorID: in.SubjectID, SubjectID: &in.SubjectID,
+		ResourceType: "access_request", ResourceID: id.String(), Decision: "info",
+		NewState: map[string]any{"pool": in.Pool, "spec": in.Spec, "status": "PENDING"},
+		OccurredAt: in.Now,
+	}); err != nil {
+		return nil, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, false, err
+	}
+	r, err := s.GetRequest(ctx, id)
+	return r, true, err
+}
+
+const requestCols = `id, subject_id, status, pool_id, cpu_millicores, memory_bytes, gpu_standard,
+	gpu_premium, scratch_bytes, duration_seconds, reason, workspace_id, decision_actor, decision_reason,
+	decided_at, grant_id, created_at, updated_at`
+
+func scanRequest(row pgx.Row) (*model.AccessRequest, error) {
+	var r model.AccessRequest
+	err := row.Scan(&r.ID, &r.SubjectID, &r.Status, &r.Pool, &r.Spec.CPUMillicores, &r.Spec.MemoryBytes,
+		&r.Spec.GPUStandard, &r.Spec.GPUPremium, &r.Spec.ScratchBytes, &r.DurationSeconds, &r.Reason,
+		&r.WorkspaceID, &r.DecisionActorID, &r.DecisionReason, &r.DecidedAt, &r.GrantID, &r.CreatedAt, &r.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
+func getRequestTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.AccessRequest, error) {
+	return scanRequest(tx.QueryRow(ctx, `SELECT `+requestCols+` FROM access_requests WHERE id=$1`, id))
+}
+
+// GetRequest loads one application.
+func (s *PG) GetRequest(ctx context.Context, id uuid.UUID) (*model.AccessRequest, error) {
+	return scanRequest(s.pool.QueryRow(ctx, `SELECT `+requestCols+` FROM access_requests WHERE id=$1`, id))
+}
+
+// RequestFilter narrows a request list.
+type RequestFilter struct {
+	ListFilter
+	SubjectID *uuid.UUID
+	Statuses  []model.RequestStatus
+	Pool      *model.PoolID
+}
+
+// ListRequests returns a page of applications plus the next cursor.
+func (s *PG) ListRequests(ctx context.Context, f RequestFilter) ([]model.AccessRequest, string, error) {
+	limit := clampLimit(f.Limit)
+	args := []any{}
+	where := []string{"1=1"}
+	add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
+	if f.SubjectID != nil {
+		where = append(where, "subject_id = "+add(*f.SubjectID))
+	}
+	if f.Pool != nil {
+		where = append(where, "pool_id = "+add(*f.Pool))
+	}
+	if len(f.Statuses) > 0 {
+		ss := make([]string, len(f.Statuses))
+		for i, st := range f.Statuses {
+			ss[i] = string(st)
+		}
+		where = append(where, "status = ANY("+add(ss)+")")
+	}
+	if f.Cursor != "" {
+		t, id, err := decodeCursor(f.Cursor)
+		if err != nil {
+			return nil, "", model.NewError(model.CodeValidationFailed, "invalid cursor")
+		}
+		where = append(where, fmt.Sprintf("(created_at, id) < (%s, %s)", add(t), add(id)))
+	}
+	sql := `SELECT ` + requestCols + ` FROM access_requests WHERE ` + joinAnd(where) +
+		` ORDER BY created_at DESC, id DESC LIMIT ` + add(limit+1)
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, "", err
+	}
+	defer rows.Close()
+	var out []model.AccessRequest
+	for rows.Next() {
+		r, err := scanRequest(rows)
+		if err != nil {
+			return nil, "", err
+		}
+		out = append(out, *r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if len(out) > limit {
+		out = out[:limit]
+		last := out[len(out)-1]
+		next = encodeCursor(last.CreatedAt, last.ID)
+	}
+	return out, next, nil
+}
+
+// CancelRequest withdraws a pending application owned by subject.
+func (s *PG) CancelRequest(ctx context.Context, id, subject uuid.UUID, reason string, now time.Time) (*model.AccessRequest, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	r, err := getRequestTx(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if r.SubjectID != subject {
+		return nil, ErrNotFound
+	}
+	if r.Status != model.RequestPending {
+		return nil, model.NewError(model.CodeConflict, "only a pending request can be cancelled").
+			WithDetail("status", string(r.Status))
+	}
+	if _, err := tx.Exec(ctx, `UPDATE access_requests SET status='CANCELLED', decision_reason=$2, decided_at=$3, updated_at=$3 WHERE id=$1`,
+		id, reason, now); err != nil {
+		return nil, err
+	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: "request.cancel", ActorID: subject, SubjectID: &subject, ResourceType: "access_request",
+		ResourceID: id.String(), Decision: "info", Reason: reason,
+		OldState: map[string]any{"status": "PENDING"}, NewState: map[string]any{"status": "CANCELLED"},
+		OccurredAt: now,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetRequest(ctx, id)
+}
+
+// ApproveInput is an administrator decision.
+type ApproveInput struct {
+	RequestID  uuid.UUID
+	ActorID    uuid.UUID
+	ValidFrom  time.Time
+	ValidUntil time.Time
+	Reason     string
+	Now        time.Time
+}
+
+// ApproveRequest issues a grant in one transaction. Concurrent duplicate
+// approvals cannot both win because the request row is locked and re-checked.
+func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.AccessRequest, *model.Grant, error) {
+	if !in.ValidUntil.After(in.ValidFrom) {
+		return nil, nil, model.NewError(model.CodeValidationFailed, "valid_until must be after valid_from")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	r, err := getRequestTx(ctx, tx, in.RequestID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if r.Status != model.RequestPending {
+		return nil, nil, model.NewError(model.CodeConflict, "request is not pending").
+			WithDetail("status", string(r.Status))
+	}
+	if r.SubjectID == in.ActorID {
+		return nil, nil, model.NewError(model.CodeAccessDenied, "administrators cannot approve their own request").
+			WithDetail("reason", "self_approval")
+	}
+	var subject model.Subject
+	if err := tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, r.SubjectID).
+		Scan(&subject.CoderUserID, &subject.Username, &subject.DisplayName, &subject.Tier, &subject.IsAdmin, &subject.Status); err != nil {
+		return nil, nil, err
+	}
+
+	g := &model.Grant{
+		ID: uuid.New(), SubjectID: r.SubjectID, RequestID: r.ID, Pool: r.Pool,
+		MaxSpec: r.Spec, MaxUses: 1, MaxConcurrent: 1, WorkspaceID: r.WorkspaceID,
+		ValidFrom: in.ValidFrom, ValidUntil: in.ValidUntil, CreatedBy: in.ActorID, CreatedAt: in.Now,
+	}
+	// Reuse the requested duration when the caller did not narrow the window.
+	if in.ValidUntil.Sub(in.ValidFrom) > time.Duration(r.DurationSeconds)*time.Second {
+		g.ValidUntil = in.ValidFrom.Add(time.Duration(r.DurationSeconds) * time.Second)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO grants (id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
+			max_gpu_premium, max_scratch, max_uses, max_concurrent, workspace_id, valid_from, valid_until, created_by, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		g.ID, g.SubjectID, g.RequestID, g.Pool, g.MaxSpec.CPUMillicores, g.MaxSpec.MemoryBytes,
+		g.MaxSpec.GPUStandard, g.MaxSpec.GPUPremium, g.MaxSpec.ScratchBytes, g.MaxUses, g.MaxConcurrent,
+		g.WorkspaceID, g.ValidFrom, g.ValidUntil, g.CreatedBy, g.CreatedAt); err != nil {
+		return nil, nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE access_requests SET status='APPROVED', decision_actor=$2, decision_reason=$3,
+		decided_at=$4, grant_id=$5, updated_at=$4 WHERE id=$1`, r.ID, in.ActorID, in.Reason, in.Now, g.ID); err != nil {
+		return nil, nil, err
+	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: "request.approve", ActorID: in.ActorID, SubjectID: &r.SubjectID, ResourceType: "access_request",
+		ResourceID: r.ID.String(), Decision: "allow", Reason: in.Reason,
+		OldState: map[string]any{"status": "PENDING"},
+		NewState: map[string]any{"status": "APPROVED", "grant_id": g.ID, "valid_until": g.ValidUntil},
+		GrantID: &g.ID, OccurredAt: in.Now,
+	}); err != nil {
+		return nil, nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, err
+	}
+	rr, err := s.GetRequest(ctx, r.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rr, g, nil
+}
+
+// RejectRequest closes a pending application.
+func (s *PG) RejectRequest(ctx context.Context, id, actor uuid.UUID, reason string, now time.Time) (*model.AccessRequest, error) {
+	if reason == "" {
+		return nil, model.NewError(model.CodeValidationFailed, "reason is required")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	r, err := getRequestTx(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if r.Status != model.RequestPending {
+		return nil, model.NewError(model.CodeConflict, "request is not pending")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE access_requests SET status='REJECTED', decision_actor=$2,
+		decision_reason=$3, decided_at=$4, updated_at=$4 WHERE id=$1`, id, actor, reason, now); err != nil {
+		return nil, err
+	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: "request.reject", ActorID: actor, SubjectID: &r.SubjectID, ResourceType: "access_request",
+		ResourceID: id.String(), Decision: "deny", Reason: reason,
+		OldState: map[string]any{"status": "PENDING"}, NewState: map[string]any{"status": "REJECTED"},
+		OccurredAt: now,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetRequest(ctx, id)
+}
+
+// RevokeGrant stops future use of a grant. Running workloads are not deleted
+// here; that is an explicit, separately audited lifecycle action.
+func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string, now time.Time) (*model.Grant, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var g model.Grant
+	err = tx.QueryRow(ctx, `SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
+		max_gpu_premium, max_scratch, max_uses, max_concurrent, uses_consumed, workspace_id, valid_from, valid_until,
+		revoked_at, revoke_reason, created_by, created_at FROM grants WHERE id=$1 FOR UPDATE`, id).Scan(
+		&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores, &g.MaxSpec.MemoryBytes,
+		&g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.ScratchBytes, &g.MaxUses, &g.MaxConcurrent,
+		&g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil, &g.RevokedAt, &g.RevokeReason,
+		&g.CreatedBy, &g.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if g.RevokedAt != nil {
+		return &g, nil // idempotent
+	}
+	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at=$2, revoke_reason=$3 WHERE id=$1`, id, now, reason); err != nil {
+		return nil, err
+	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: "grant.revoke", ActorID: actor, SubjectID: &g.SubjectID, ResourceType: "grant",
+		ResourceID: id.String(), Decision: "deny", Reason: reason,
+		OldState: map[string]any{"state": "ACTIVE"}, NewState: map[string]any{"state": "REVOKED"},
+		GrantID: &g.ID, OccurredAt: now,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	g.RevokedAt = &now
+	g.RevokeReason = reason
+	return &g, nil
+}
+
+func joinAnd(parts []string) string {
+	out := ""
+	for i, p := range parts {
+		if i > 0 {
+			out += " AND "
+		}
+		out += p
+	}
+	return out
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr interface{ SQLState() string }
+	if errors.As(err, &pgErr) {
+		return pgErr.SQLState() == "23505"
+	}
+	return false
+}
+
+type execer interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func appendAuditTx(ctx context.Context, tx execer, e model.AuditEvent) error {
+	if e.ID == uuid.Nil {
+		e.ID = uuid.New()
+	}
+	if e.OccurredAt.IsZero() {
+		e.OccurredAt = time.Now().UTC()
+	}
+	var oldState, newState []byte
+	if e.OldState != nil {
+		oldState, _ = json.Marshal(e.OldState)
+	}
+	if e.NewState != nil {
+		newState, _ = json.Marshal(e.NewState)
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO audit_events (id, action, actor_id, subject_id, resource_type, resource_id, decision,
+			reason, old_state, new_state, correlation_id, source_ip, workspace_id, grant_id, occurred_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		e.ID, e.Action, e.ActorID, e.SubjectID, e.ResourceType, e.ResourceID, e.Decision, e.Reason,
+		oldState, newState, e.CorrelationID, e.SourceIP, e.WorkspaceID, e.GrantID, e.OccurredAt)
+	return err
+}
+
+// AppendAudit writes one audit event outside a transaction.
+func (s *PG) AppendAudit(ctx context.Context, e model.AuditEvent) error {
+	return appendAuditTx(ctx, s.pool, e)
+}

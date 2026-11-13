@@ -1,0 +1,385 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+
+	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+)
+
+func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request, id *auth.Identity) bool {
+	if !id.IsAdmin {
+		writeErr(w, r, model.NewError(model.CodeAccessDenied, "platform administrator permission required").
+			WithDetail("reason", "not_admin"))
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleAdminListRequests(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	f := store.RequestFilter{}
+	f.Limit, f.Cursor = limitCursor(r)
+	if v := r.URL.Query().Get("subject_id"); v != "" {
+		sid, err := uuid.Parse(v)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid subject_id"))
+			return
+		}
+		f.SubjectID = &sid
+	}
+	if v := r.URL.Query().Get("pool"); v != "" {
+		p := model.PoolID(v)
+		f.Pool = &p
+	}
+	for _, v := range r.URL.Query()["status"] {
+		f.Statuses = append(f.Statuses, model.RequestStatus(v))
+	}
+	if len(f.Statuses) == 0 {
+		f.Statuses = []model.RequestStatus{model.RequestPending}
+	}
+	items, next, err := s.Store.ListRequests(r.Context(), f)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.AccessRequest{}
+	}
+	writeJSON(w, http.StatusOK, page(items, next))
+}
+
+type approveBody struct {
+	ValidFrom  string `json:"valid_from"`
+	ValidUntil string `json:"valid_until"`
+	Reason     string `json:"reason"`
+}
+
+func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	reqID, err := uuid.Parse(r.PathValue("request_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request id"))
+		return
+	}
+	var body approveBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	from, err1 := time.Parse(time.RFC3339, body.ValidFrom)
+	until, err2 := time.Parse(time.RFC3339, body.ValidUntil)
+	if err1 != nil || err2 != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "valid_from and valid_until must be RFC3339"))
+		return
+	}
+	if body.Reason == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+		return
+	}
+	req, grant, err := s.Store.ApproveRequest(r.Context(), store.ApproveInput{
+		RequestID: reqID, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,
+		Reason: body.Reason, Now: s.now(),
+	})
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"request": req, "grant": grant})
+}
+
+func (s *Server) handleReject(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	reqID, err := uuid.Parse(r.PathValue("request_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request id"))
+		return
+	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Reason == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+		return
+	}
+	req, err := s.Store.RejectRequest(r.Context(), reqID, id.SubjectID, body.Reason, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (s *Server) handleAdminListGrants(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	f := store.GrantFilter{}
+	f.Limit, f.Cursor = limitCursor(r)
+	if v := r.URL.Query().Get("subject_id"); v != "" {
+		sid, err := uuid.Parse(v)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid subject_id"))
+			return
+		}
+		f.SubjectID = &sid
+	}
+	for _, v := range r.URL.Query()["state"] {
+		f.States = append(f.States, model.GrantState(v))
+	}
+	items, next, err := s.Store.ListGrants(r.Context(), f)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.Grant{}
+	}
+	writeJSON(w, http.StatusOK, page(items, next))
+}
+
+func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	grantID, err := uuid.Parse(r.PathValue("grant_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid grant id"))
+		return
+	}
+	var body struct {
+		Reason      string `json:"reason"`
+		StopRunning bool   `json:"stop_running"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Reason == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+		return
+	}
+	grant, err := s.Store.RevokeGrant(r.Context(), grantID, id.SubjectID, body.Reason, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	// Stopping running workloads is a Coder lifecycle action performed by the
+	// bridge, not a database edit here; record the intent when requested.
+	if body.StopRunning {
+		_ = s.Store.AppendAudit(r.Context(), model.AuditEvent{
+			Action: "grant.revoke", ActorID: id.SubjectID, SubjectID: &grant.SubjectID,
+			ResourceType: "grant", ResourceID: grantID.String(), Decision: "info",
+			Reason: "pending_reclaim requested", GrantID: &grantID, OccurredAt: s.now(),
+		})
+	}
+	writeJSON(w, http.StatusOK, grant)
+}
+
+func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	f := store.SubjectFilter{Query: r.URL.Query().Get("q")}
+	f.Limit, f.Cursor = limitCursor(r)
+	if v := r.URL.Query().Get("tier"); v != "" {
+		t := model.Tier(v)
+		f.Tier = &t
+	}
+	if v := r.URL.Query().Get("status"); v != "" {
+		st := model.AccountStatus(v)
+		f.Status = &st
+	}
+	rows, next, err := s.Store.ListSubjects(r.Context(), f)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		home, err := s.Store.GetHome(r.Context(), row.Subject.CoderUserID)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		out = append(out, map[string]any{
+			"subject": row.Subject, "limits": row.Budget,
+			"usage": row.Account.Usage, "reserved": row.Account.Reserved, "home": home,
+		})
+	}
+	writeJSON(w, http.StatusOK, page(out, next))
+}
+
+func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.UUID) {
+	sub, err := s.Store.GetSubject(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	acct, err := s.Store.GetAccount(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	home, err := s.Store.GetHome(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	grants, err := s.Store.GrantsForSubject(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"subject": sub, "limits": acct.Limits, "usage": acct.Usage,
+		"reserved": acct.Reserved, "home": home, "grants": grants,
+	})
+}
+
+func (s *Server) handleAdminGetUser(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	uid, err := uuid.Parse(r.PathValue("coder_user_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid user id"))
+		return
+	}
+	s.adminUserView(w, r, uid)
+}
+
+type updateUserBody struct {
+	Tier   *model.Tier          `json:"tier"`
+	Status *model.AccountStatus `json:"status"`
+	Limits *model.Budget        `json:"limits"`
+	Reason string               `json:"reason"`
+}
+
+func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	uid, err := uuid.Parse(r.PathValue("coder_user_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid user id"))
+		return
+	}
+	var body updateUserBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if body.Reason == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+		return
+	}
+	if body.Tier != nil && !body.Tier.Valid() {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid tier"))
+		return
+	}
+	if _, _, err := s.Store.UpdateSubject(r.Context(), uid, id.SubjectID, store.SubjectPatch{
+		Tier: body.Tier, Status: body.Status, Budget: body.Limits, Reason: body.Reason,
+	}, s.now()); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	s.adminUserView(w, r, uid)
+}
+
+func (s *Server) handleAdminGetHome(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	uid, err := uuid.Parse(r.PathValue("coder_user_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid user id"))
+		return
+	}
+	home, err := s.Store.GetHome(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, home)
+}
+
+func (s *Server) handleAdminProvisionHome(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	uid, err := uuid.Parse(r.PathValue("coder_user_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid user id"))
+		return
+	}
+	var body struct {
+		RequestedBytes *int64 `json:"requested_bytes"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	home, err := s.Store.RequestHomeProvision(r.Context(), uid, id.SubjectID, body.RequestedBytes, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, home)
+}
+
+func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	f := store.AuditFilter{}
+	f.Limit, f.Cursor = limitCursor(r)
+	if v := r.URL.Query().Get("actor_id"); v != "" {
+		a, err := uuid.Parse(v)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid actor_id"))
+			return
+		}
+		f.ActorID = &a
+	}
+	if v := r.URL.Query().Get("subject_id"); v != "" {
+		a, err := uuid.Parse(v)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid subject_id"))
+			return
+		}
+		f.SubjectID = &a
+	}
+	for _, v := range r.URL.Query()["action"] {
+		f.Actions = append(f.Actions, v)
+	}
+	if v := r.URL.Query().Get("from"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid from"))
+			return
+		}
+		f.From = &t
+	}
+	if v := r.URL.Query().Get("to"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid to"))
+			return
+		}
+		f.To = &t
+	}
+	items, next, err := s.Store.ListAudit(r.Context(), f)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.AuditEvent{}
+	}
+	writeJSON(w, http.StatusOK, page(items, next))
+}
