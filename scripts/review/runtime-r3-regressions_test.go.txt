@@ -1,0 +1,50 @@
+package controller
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/policy"
+)
+
+func TestCoordinatorR3UnconfirmedReleaseKeepsUID(t *testing.T) {
+	k := &fakeKube{applies: map[string]map[string]any{}}
+	ks := k.server(t)
+	defer ks.Close()
+	var releaseBody map[string]any
+	ps := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/released") {
+			_ = json.NewDecoder(r.Body).Decode(&releaseBody)
+			_, _ = w.Write([]byte(`{"released":false}`))
+			return
+		}
+		w.WriteHeader(202)
+		_, _ = w.Write([]byte(`{"accepted":1,"drifts":[]}`))
+	}))
+	defer ps.Close()
+	client, err := kube.New(ks.URL, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Controller{Client: client, Policy: policy.New(ps.URL, "review-runtime-token"), Now: func() time.Time { return time.Now().UTC() }}
+	next := State{Observed: map[string]Observed{testWS: {UID: testUID, Misses: 1}}}
+	if err := c.observe(context.Background(), state(true), &next); err != nil {
+		t.Fatal(err)
+	}
+	if releaseBody == nil {
+		t.Fatal("release was not attempted")
+	}
+	if next.Observed[testWS].UID != testUID {
+		t.Errorf("released=false discarded UID; future reconciliation cannot retry: %+v", next.Observed)
+	}
+	if releaseBody["object_uid"] != testUID {
+		t.Errorf("release omitted object UID fencing: %+v", releaseBody)
+	}
+}

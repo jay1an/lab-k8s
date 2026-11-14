@@ -7,3 +7,11 @@
 `TestCoordinatorR2ExactQuotaDecision` 当时通过，但未注册可信 binding，且 R2 Allow 字段错误掩盖了拒绝原因，因此不是可靠的额度正确性证明。W2 将它转为正式回归时，必须先通过 admit+binding，核验非空约束和账本，补重复准入不会再扣同一预留的断言；不能原封不动保留其成功条件。
 
 这些探针只覆盖已经发现的问题，不是完整验收套件。R3 应将修复后的正式回归写回服务测试，并验证冻结公共 DTO、CSRF、生命周期与真实跨服务流程。
+
+## R3 增补证据
+
+`policy-r3-regressions_test.go.txt` 用于 Lab Policy 的 httpapi_test 包，`runtime-r3-regressions_test.go.txt` 用于 Runtime 的 controller 包。临时复制为测试文件后，分别运行 TestCoordinatorR3；仍只连接隔离测试 PostgreSQL。原文件保存统筹执行时的状态，不自动编译进正常套件。
+
+策略源码含一个公开响应导出辅助测试，需设置 COORDINATOR_R3_EXPORT 到自己的 target JSON 路径；它不是失败回归，转正式测试时不要保留对该环境变量的强依赖。其余七项失败与一个合法 CPU 成功覆盖见 COORDINATOR-R3.md。Runtime 探针复现 false 释放确认丢失 UID 与未带对象 fencing。
+
+W1 负责把 Home 队列/回执探针转为自己的新 storage 测试；W2 负责策略/账本证据链；W3 负责 Runtime 回归。不要只把探针改成断言当前错误行为，也不要复制全部源码造成共用 helper 重名。语义以 contracts/R4-EVIDENCE.md 为准。

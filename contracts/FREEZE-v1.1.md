@@ -2,6 +2,8 @@
 
 此文件与 `portal-public.v1.1.openapi.yaml` 是本轮唯一开发约定，优先于 R1、各 worker 自己的草案和旧 HMAC 实现。代码缺陷清单在 `docs/reports/COORDINATOR-R2.md`。冻结的是接口目标，现有代码仍需修订并验证。
 
+R3 复验后的当前补充为 `R4-EVIDENCE.md`、`runtime-evidence.v1.1.schema.json` 和 `storage-wire.v1.1.schema.json`，明确本文件原已要求的实例/租约 fencing 字段与文件归属。公开 Portal v1.1 保持不变；新派工以 ROUND4 为准，实际验收见 COORDINATOR-R3。
+
 ## 公共网页接口
 
 - 独立 Lab API 公共监听，经同源网关提供 `/api/v2/lab/platform`；网页挂 `/lab/`，Coder 原生页面和连接保持官方实现。

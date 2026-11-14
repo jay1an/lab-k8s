@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lab:storage-wire:1.1",
+  "title": "Round-four storage wire target (not an implementation acceptance)",
+  "$defs": {
+    "Task": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "coder_user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^coder-u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lease_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "worker_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "quota_bytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "multipleOf": 1048576
+        },
+        "leased_until": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "task_id",
+        "coder_user_id",
+        "namespace",
+        "attempt",
+        "lease_id",
+        "worker_id",
+        "username",
+        "quota_bytes",
+        "leased_until"
+      ],
+      "additionalProperties": false
+    },
+    "Report": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "coder_user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^coder-u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lease_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "worker_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "enum": [
+            "READY",
+            "FAILED"
+          ]
+        },
+        "leased_until": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "claim": {
+          "type": "string",
+          "pattern": "^home-[0-9a-f]{32}$"
+        },
+        "volume": {
+          "type": "string",
+          "pattern": "^lab-home-[0-9a-f]{32}$"
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "project_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hard_limit_bytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "multipleOf": 1048576
+        },
+        "enforce": {
+          "enum": [
+            "project-quota",
+            "filesystem-quota",
+            "project_quota",
+            "filesystem_quota"
+          ]
+        },
+        "namespace_ready": {
+          "type": "boolean"
+        },
+        "home_ready": {
+          "type": "boolean"
+        },
+        "export_verified": {
+          "type": "boolean"
+        },
+        "export_state": {
+          "enum": [
+            "READY",
+            "STATIC",
+            "FAILED",
+            "UNKNOWN"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "error_message": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task_id",
+        "coder_user_id",
+        "namespace",
+        "attempt",
+        "lease_id",
+        "worker_id",
+        "status"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "READY"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "required": [
+              "claim",
+              "volume",
+              "uid",
+              "gid",
+              "project_id",
+              "hard_limit_bytes",
+              "enforce",
+              "namespace_ready",
+              "home_ready",
+              "export_verified",
+              "export_state"
+            ],
+            "properties": {
+              "namespace_ready": {
+                "const": true
+              },
+              "home_ready": {
+                "const": true
+              },
+              "export_verified": {
+                "const": true
+              },
+              "export_state": {
+                "enum": [
+                  "READY",
+                  "STATIC"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,10 +1,12 @@
 # Coder 项目状态
 
-W1/W2/W3 第二轮成果已直接读取并导入 `integration/review-round2`。统筹复跑 W1 的 32+55 项测试、W2 的 Go/隔离 PostgreSQL 测试、W3 的 Go 测试与两方 vet 通过；补充真实 HTTP 探针则复现官方 Cookie 登录失败、未知 Workspace/超额准入被允许、绑定重试主键冲突。模板 helper 与跨模块协议也未接通，尚不能部署。详情见 [第二轮统筹报告](reports/COORDINATOR-R2.md)，首轮记录仍保留。
+W1–W4 第三轮成果已直接读取并导入 `integration/review-round3`。统筹复跑存储 37+55 项、W2 Go/真实 PostgreSQL/helper、W3 Go/vet 与基础 HTTP 集成、网页 20 项与构建，均通过。上轮官方 Cookie、未知绑定、绑定重试和超额拒绝四项回归关闭；合法 CPU 授权通过，18 份真实公开返回的完整 JSON Schema 校验通过。Portal 现可[预览界面](coordination/PORTAL-PREVIEW.md)，成功操作仍为合成数据。
 
-技术路线仍为 [官方 Coder + 独立 Lab 服务](coordination/ADR-002-OFFICIAL-CODER.md)。已冻结 [本轮开发接口](../contracts/FREEZE-v1.1.md) 和仅供网页使用的公开 OpenAPI，准备 [第三轮任务](coordination/workers/ROUND3.md)：W1/W2/W3 定向修订，W4 可同步开发独立 Portal 的显式 fixture 预览。冻结开发目标不等于现有实现验收通过；真实网页联调要等待后端与跨服务测试通过。所有 [root 与集群写操作](coordination/PRIVILEGED-OPERATIONS.md) 继续留到用户与统筹联合验收。本轮未修改线上环境；以下为原交接的已上线状态与待办。
+新增流程验收仍失败：Home 请求未入队、Ready 回报证据不足也接受、对象观察缺身份/版本校验、未知状态仍超时退账、已获批 GPU 实例资格误判、Pending 停止不能释放、旧 UID 可退新占用、Runtime false 确认丢失重试。示例 gate start=false 已由统筹修正，主模板尚未接 gate，不能部署。详见 [第三轮统筹报告](reports/COORDINATOR-R3.md)。
 
-更新于 2026-11-13。当前一台控制节点 `lab-control-01`，两台 T4 计算节点 `lab-t4-01`、`lab-t4-02`。控制面扩展规划见 [控制面和高可用](CONTROL-PLANE-PLAN.md)。
+技术路线仍为 [官方 Coder + 独立 Lab 服务](coordination/ADR-002-OFFICIAL-CODER.md)，公开 Portal v1.1 不变。[第四轮任务](coordination/workers/ROUND4.md) 调整职责：W1 修存储两端，W2 聚焦账本，W3 接真实模板/证据，W4 改文案并联调；[证据字段与归属](../contracts/R4-EVIDENCE.md) 已固定。所有 [root 与集群写操作](coordination/PRIVILEGED-OPERATIONS.md) 留到用户与统筹联合验收。本轮未修改线上环境；以下为原交接的已上线状态与待办。
+
+更新于 2026-11-14（新加坡）。现网基线仍为一台控制节点 `lab-control-01`，两台 T4 计算节点 `lab-t4-01`、`lab-t4-02`。控制面扩展规划见 [控制面和高可用](CONTROL-PLANE-PLAN.md)。
 
 ## 已上线
 

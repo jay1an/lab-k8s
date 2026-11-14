@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：使用官方 Coder 成品，通过公开 API、可信模板与独立 Lab API/Portal 实现功能；新开发不改上游 Coder Go/React 源码，不依赖旧 policy-bridge。当前派工以 `docs/coordination/workers/ROUND3.md` 为准，基线为 `coordination-round3-v1`，接口以 `contracts/FREEZE-v1.1.md` 为准。旧 PLAN/提示词保留作历史，不覆盖本轮任务。
+- 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：使用官方 Coder 成品，通过公开 API、可信模板与独立 Lab API/Portal 实现功能；新开发不改上游 Coder Go/React 源码，不依赖旧 policy-bridge。当前派工以 `docs/coordination/workers/ROUND4.md` 为准，基线为 `coordination-round4-v1`，接口以 `contracts/FREEZE-v1.1.md` 和 `contracts/R4-EVIDENCE.md` 为准。公开 Portal v1.1 不变。W1 本轮接管拆出的后台存储文件，W2 专注账本；旧 PLAN/提示词不覆盖本轮归属。
 - 本轮多人协作先读 `docs/coordination/PLAN.md`、`docs/coordination/CONTRACT.md` 和分配给自己的 worker 提示词。只改自己负责的目录；共用集成文件交由统筹修改。
 - 用户补充约束：root、宿主机管理与集群管理写操作留给用户和统筹联合验收时执行。worker 不运行 sudo/su、申请 root 凭据或变更现网；遇到这类步骤按 `docs/coordination/PRIVILEGED-OPERATIONS.md` 交付操作方案与待验收项。
 - 先阅读 `docs/STATUS.md`、`CONTRIBUTING.md` 及任务涉及的 Coder、存储或控制面手册。
@@ -24,4 +24,4 @@
 - 集群级存储、证书、RBAC、数据库和网关统一集成。部署前生成可审阅的清单、镜像版本及回滚办法，按用户已授权的范围执行。
 - 拉取镜像前盘点现有 OCI 资产和目标节点缓存，按 digest 与架构复用，仅补齐缺项。
 - 完成后更新 `docs/STATUS.md`，记录实现、实际验证和未解决事项。
-- 本轮 worker 将状态和验证先写入自己的 `docs/reports/W<n>-R3.md`，统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更由统筹统一执行。
+- 本轮 worker 将状态和验证先写入自己的 `docs/reports/W<n>-R4.md`，统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更由统筹统一执行。

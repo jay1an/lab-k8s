@@ -1,6 +1,6 @@
 # 实验室 Coder 工作区
 
-最新路线：官方 Coder Community 成品 + 独立 Lab API/Policy/Runtime/Storage/Portal，见 [架构决策](docs/coordination/ADR-002-OFFICIAL-CODER.md)。三名 worker 的第二轮成果已导入 `integration/review-round2`，已有测试通过，但补充验收发现权限与接线问题，尚不能部署；见 [第二轮统筹报告](docs/reports/COORDINATOR-R2.md)。下一步按 [冻结接口](contracts/FREEZE-v1.1.md) 和 [第三轮提示词](docs/coordination/workers/ROUND3.md) 修订，W4 可同步开始独立网页预览。
+最新路线：官方 Coder Community 成品 + 独立 Lab API/Policy/Runtime/Storage/Portal，见 [架构决策](docs/coordination/ADR-002-OFFICIAL-CODER.md)。四名 worker 的第三轮成果已导入 `integration/review-round3`，上轮关键回归关闭，Portal 可供[界面预览](docs/coordination/PORTAL-PREVIEW.md)；存储队列、模板与账本仍未通过全流程，尚不能部署，见 [第三轮统筹报告](docs/reports/COORDINATOR-R3.md)。当前修订使用 [第四轮任务](docs/coordination/workers/ROUND4.md)，公开 Portal v1.1 保持不变。
 
 本轮开发安排见 [统筹计划](docs/coordination/PLAN.md)、[共同接口与行为约定](docs/coordination/CONTRACT.md)，以及 [worker 提示词](docs/coordination/workers/README.md)。原始交接快照保留在相邻的 `snapshot-2026-11-13/`，本目录是从其定制源码建立的开发副本。
 

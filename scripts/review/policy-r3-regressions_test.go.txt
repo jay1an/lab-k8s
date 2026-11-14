@@ -1,0 +1,300 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+)
+
+func reviewR3User(t *testing.T, e *env) uuid.UUID {
+	t.Helper()
+	u := uuid.New()
+	ctx := context.Background()
+	if _, err := e.st.EnsureSubject(ctx, u, "review-r3", ""); err != nil {
+		t.Fatal(err)
+	}
+	readyHome(t, e.st, u)
+	if err := e.st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{CoderUserID: u, Namespace: model.NamespaceFor(u), Ready: true, Revision: 1}, e.now); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func reviewR3Admit(t *testing.T, e *env, u uuid.UUID) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	tpl, ws, build, tv := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := e.st.MapTemplate(context.Background(), tpl, model.PoolCPU); err != nil {
+		t.Fatal(err)
+	}
+	e.coder.ws[ws] = coder.Workspace{ID: ws, OwnerID: u, TemplateID: tpl, Name: "review-r3"}
+	e.coder.builds[build] = coder.Build{ID: build, WorkspaceID: ws, TemplateVersionID: tv, Transition: "start"}
+	e.coder.params[build] = []coder.Parameter{{Name: "cpu", Value: "1"}, {Name: "memory", Value: "1"}, {Name: "gpu_count", Value: "0"}, {Name: "scratch_gib", Value: "0"}}
+	code, body := e.serviceDo(t, "POST", "/internal/v1/workspaces/admit", provisionerToken, map[string]any{"coder_user_id": u, "workspace_id": ws, "build_id": build, "transition": "start"})
+	if code != 200 {
+		t.Fatalf("admit %d %s", code, body)
+	}
+	var out struct {
+		Reservation struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"reservation"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	return ws, out.Reservation.ID
+}
+
+func TestCoordinatorR3PublicContractExport(t *testing.T) {
+	e := newEnv(t)
+	u, admin := uuid.New(), uuid.New()
+	userSession := e.login(t, coder.User{ID: u, Username: "review-member", Status: "active"})
+	adminSession := e.login(t, coder.User{ID: admin, Username: "review-admin", Status: "active"})
+	ctx := context.Background()
+	if err := e.st.BootstrapAdmin(ctx, admin, "review-admin"); err != nil {
+		t.Fatal(err)
+	}
+	type sample struct {
+		Method string          `json:"method"`
+		Path   string          `json:"path"`
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
+	}
+	var samples []sample
+	call := func(method, path, schemaPath, session string, body any) json.RawMessage {
+		code, out := e.userDo(t, method, "/api/v2/lab/platform"+path, session, body)
+		samples = append(samples, sample{method, schemaPath, code, out})
+		return out
+	}
+	for _, p := range []string{"/meta", "/me", "/me/usage", "/me/grants", "/me/home", "/pools", "/requests"} {
+		call("GET", p, p, userSession, nil)
+	}
+	reqBody := map[string]any{"pool": "gpu-standard", "spec": map[string]any{"cpu_millicores": 1000, "memory_bytes": 1 << 30, "gpu_standard": 1}, "duration_seconds": 3600, "reason": "coordinator contract test"}
+	raw := call("POST", "/requests", "/requests", userSession, reqBody)
+	var request struct {
+		ID uuid.UUID `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &request); err != nil || request.ID == uuid.Nil {
+		t.Fatalf("create request %v %s", err, raw)
+	}
+	id := request.ID.String()
+	call("GET", "/requests/"+id, "/requests/{request_id}", userSession, nil)
+	call("GET", "/admin/requests", "/admin/requests", adminSession, nil)
+	call("POST", "/admin/requests/"+id+"/approve", "/admin/requests/{request_id}/approve", adminSession, map[string]any{"valid_from": e.now.Format(time.RFC3339), "valid_until": e.now.Add(2 * time.Hour).Format(time.RFC3339), "reason": "approved for contract probe"})
+	call("GET", "/requests/"+id, "/requests/{request_id}", userSession, nil)
+	call("GET", "/me/grants", "/me/grants", userSession, nil)
+	call("GET", "/admin/grants", "/admin/grants", adminSession, nil)
+	call("GET", "/admin/users", "/admin/users", adminSession, nil)
+	call("GET", "/admin/users/"+u.String(), "/admin/users/{coder_user_id}", adminSession, nil)
+	call("GET", "/admin/users/"+u.String()+"/home", "/admin/users/{coder_user_id}/home", adminSession, nil)
+	call("GET", "/admin/audit", "/admin/audit", adminSession, nil)
+	path := os.Getenv("COORDINATOR_R3_EXPORT")
+	if path == "" {
+		t.Fatal("COORDINATOR_R3_EXPORT required")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.MarshalIndent(samples, "", "  ")
+	if err := os.WriteFile(path, out, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCoordinatorR3HomeRequestQueuesTask(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u, admin := uuid.New(), uuid.New()
+	if _, err := e.st.EnsureSubject(ctx, u, "home-request", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.BootstrapAdmin(ctx, admin, "review-admin"); err != nil {
+		t.Fatal(err)
+	}
+	session := e.login(t, coder.User{ID: admin, Username: "review-admin", Status: "active"})
+	code, body := e.userDo(t, "POST", "/api/v2/lab/platform/admin/users/"+u.String()+"/home", session, map[string]any{"requested_bytes": int64(32 << 20)})
+	if code < 200 || code >= 300 {
+		t.Fatalf("home request %d %s", code, body)
+	}
+	var count int
+	if err := e.st.Pool().QueryRow(ctx, "SELECT count(*) FROM storage_tasks WHERE coder_user_id=$1", u).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("home request returned %d but enqueued %d tasks, want 1; body=%s", code, count, body)
+	}
+}
+
+func TestCoordinatorR3IncompleteStorageProofDenied(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := reviewR3User(t, e)
+	task := uuid.New()
+	_, err := e.st.Pool().Exec(ctx, `INSERT INTO storage_tasks(task_id,coder_user_id,namespace,quota_bytes,status,attempt,lease_until) VALUES($1,$2,$3,$4,'LEASED',2,$5)`, task, u, model.NamespaceFor(u), int64(32<<20), e.now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := e.serviceDo(t, "POST", "/internal/v1/storage/tasks/"+task.String()+"/report", storageToken, map[string]any{"status": "READY", "hard_limit_bytes": int64(32 << 20), "enforce": "arbitrary-positive-string"})
+	if code < 400 {
+		t.Fatalf("READY without attempt/claim/identity/export/ready evidence accepted: %d %s", code, body)
+	}
+}
+
+func TestCoordinatorR3ForeignObservationCannotCommit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := reviewR3User(t, e)
+	ws, res := reviewR3Admit(t, e, u)
+	code, body := e.serviceDo(t, "POST", "/internal/v1/runtime/observations", runtimeToken, map[string]any{"observations": []store.Observation{{WorkspaceID: ws, CoderUserID: uuid.New(), Namespace: "unrelated", Kind: "pod", Name: "old-pod", ObjectUID: "old-unbound-uid", State: "running", ObservedAt: e.now.Add(time.Second)}}})
+	current, err := e.st.GetReservation(ctx, res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.State == model.ReservationCommitted {
+		t.Fatalf("foreign/unbound observation committed latest reservation: HTTP %d %s", code, body)
+	}
+}
+
+func TestCoordinatorR3UnknownStateDoesNotExpire(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := reviewR3User(t, e)
+	_, res := reviewR3Admit(t, e, u)
+	_, err := e.st.ExpireReservations(ctx, e.now.Add(11*time.Minute), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := e.st.GetReservation(ctx, res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.State == model.ReservationExpired {
+		t.Fatal("reservation refunded on timer without authoritative evidence of failed build or absent objects")
+	}
+}
+
+func TestCoordinatorR3ExactCPURequestAllowed(t *testing.T) {
+	e := newEnv(t)
+	u := reviewR3User(t, e)
+	ws, _ := reviewR3Admit(t, e, u)
+	code, body := e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{"subject": map[string]any{"user_id": u, "workspace_id": ws, "namespace": model.NamespaceFor(u)}, "request": map[string]any{"pool": "cpu", "cpu_millicores": 1000, "memory_bytes": int64(1 << 30), "gpu_count": 0}})
+	var d struct {
+		Allow bool `json:"allow"`
+	}
+	_ = json.Unmarshal(body, &d)
+	if code != 200 || !d.Allow {
+		t.Fatalf("legitimate reserved CPU workspace rejected: %d %s", code, body)
+	}
+}
+
+func TestCoordinatorR3CurrentApprovedGPUStillAllowedAfterCommit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := reviewR3User(t, e)
+	admin := uuid.New()
+	if err := e.st.BootstrapAdmin(ctx, admin, "review-admin"); err != nil {
+		t.Fatal(err)
+	}
+	spec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1}
+	request, _, err := e.st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard, Spec: spec, DurationSeconds: 3600, Reason: "review GPU", Now: e.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, grant, err := e.st.ApproveRequest(ctx, store.ApproveInput{RequestID: request.ID, ActorID: admin, ValidFrom: e.now, ValidUntil: e.now.Add(time.Hour), Reason: "review GPU grant", Now: e.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, ws, build, tv := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := e.st.MapTemplate(ctx, tpl, model.PoolGPUStandard); err != nil {
+		t.Fatal(err)
+	}
+	e.coder.ws[ws] = coder.Workspace{ID: ws, OwnerID: u, TemplateID: tpl, Name: "review-gpu"}
+	e.coder.builds[build] = coder.Build{ID: build, WorkspaceID: ws, TemplateVersionID: tv, Transition: "start"}
+	e.coder.params[build] = []coder.Parameter{{Name: "cpu", Value: "1"}, {Name: "memory", Value: "1"}, {Name: "gpu_count", Value: "1"}, {Name: "scratch_gib", Value: "0"}}
+	code, body := e.serviceDo(t, "POST", "/internal/v1/workspaces/admit", provisionerToken, map[string]any{"coder_user_id": u, "workspace_id": ws, "build_id": build, "transition": "start"})
+	if code != 200 {
+		t.Fatalf("GPU admit %d %s", code, body)
+	}
+	var out struct {
+		Reservation struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"reservation"`
+	}
+	_ = json.Unmarshal(body, &out)
+	if _, err := e.st.CommitReservation(ctx, out.Reservation.ID, build, ws, e.now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var consumed int
+	if err := e.st.Pool().QueryRow(ctx, "SELECT uses_consumed FROM grants WHERE id=$1", grant.ID).Scan(&consumed); err != nil {
+		t.Fatal(err)
+	}
+	if consumed != 1 {
+		t.Fatalf("uses=%d", consumed)
+	}
+	code, body = e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{"subject": map[string]any{"user_id": u, "workspace_id": ws, "namespace": model.NamespaceFor(u)}, "request": map[string]any{"pool": "gpu-standard", "cpu_millicores": 1000, "memory_bytes": int64(1 << 30), "gpu_count": 1}})
+	var decision struct {
+		Allow bool `json:"allow"`
+	}
+	_ = json.Unmarshal(body, &decision)
+	if code != 200 || !decision.Allow {
+		t.Fatalf("same approved instance rejected after its grant use was consumed: %d %s", code, body)
+	}
+}
+
+func TestCoordinatorR3PendingStopReleasesReservation(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := reviewR3User(t, e)
+	ws, res := reviewR3Admit(t, e, u)
+	for _, obs := range []store.Observation{
+		{WorkspaceID: ws, CoderUserID: u, Namespace: model.NamespaceFor(u), Kind: "pod", Name: "pending-pod", ObjectUID: "pending-uid", State: "pending", ObservedAt: e.now.Add(time.Second)},
+		{WorkspaceID: ws, CoderUserID: u, Namespace: model.NamespaceFor(u), Kind: "pod", State: "missing", ObservedAt: e.now.Add(2 * time.Second)},
+	} {
+		if _, err := e.st.RecordObservations(ctx, []store.Observation{obs}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _ = e.serviceDo(t, "POST", "/internal/v1/workspaces/"+ws.String()+"/released", runtimeToken, map[string]any{"reason": "stopped"})
+	if _, err := e.st.ExpireReservations(ctx, e.now.Add(11*time.Minute), 100); err != nil {
+		t.Fatal(err)
+	}
+	current, err := e.st.GetReservation(ctx, res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.State == model.ReservationReserved {
+		t.Fatal("Pending -> stop -> missing leaves reservation held forever; historical pending row blocks sweep")
+	}
+}
+
+func TestCoordinatorR3WrongObjectCannotReleaseCurrentInstance(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := reviewR3User(t, e)
+	ws, res := reviewR3Admit(t, e, u)
+	if _, err := e.st.CommitReservation(ctx, res, uuid.Nil, ws, e.now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.st.RecordObservations(ctx, []store.Observation{
+		{WorkspaceID: ws, CoderUserID: u, Namespace: model.NamespaceFor(u), Kind: "pod", Name: "current-pod", ObjectUID: "current-uid", State: "running", ObservedAt: e.now.Add(2 * time.Second)},
+		{WorkspaceID: ws, CoderUserID: u, Namespace: model.NamespaceFor(u), Kind: "pod", Name: "old-pod", ObjectUID: "old-uid", State: "missing", ObservedAt: e.now.Add(3 * time.Second)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := e.serviceDo(t, "POST", "/internal/v1/workspaces/"+ws.String()+"/released", runtimeToken, map[string]any{"reason": "stopped"})
+	current, err := e.st.GetReservation(ctx, res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.State == model.ReservationReleased {
+		t.Fatalf("missing old UID refunded current still-running UID: %d %s", code, body)
+	}
+}

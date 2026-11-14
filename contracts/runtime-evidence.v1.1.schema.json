@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lab:runtime-evidence:1.1",
+  "title": "Round-four runtime evidence target (not an implementation acceptance)",
+  "$defs": {
+    "Identity": {
+      "type": "object",
+      "properties": {
+        "workspace_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "coder_user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^coder-u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "build_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reservation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "spec_revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "workspace_id",
+        "coder_user_id",
+        "namespace",
+        "build_id",
+        "reservation_id",
+        "spec_revision"
+      ]
+    },
+    "Observation": {
+      "type": "object",
+      "properties": {
+        "workspace_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "coder_user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^coder-u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "build_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reservation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "spec_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "const": "pod"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "running",
+            "succeeded",
+            "failed",
+            "missing",
+            "unknown"
+          ]
+        },
+        "cpu_millicores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "memory_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gpu_standard": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gpu_premium": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source": {
+          "const": "kubernetes"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "scan_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "list_complete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "coder_user_id",
+        "namespace",
+        "build_id",
+        "reservation_id",
+        "spec_revision",
+        "kind",
+        "name",
+        "uid",
+        "state",
+        "source",
+        "observed_at",
+        "scan_id",
+        "list_complete"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "missing"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "list_complete": {
+                "const": true
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "ReleasedRequest": {
+      "type": "object",
+      "properties": {
+        "workspace_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "coder_user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^coder-u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "build_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reservation_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "spec_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "object_uid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "enum": [
+            "stopped",
+            "deleted",
+            "build_failed",
+            "reclaimed",
+            "client_cancelled",
+            "admin"
+          ]
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "scan_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "workspace_id",
+        "coder_user_id",
+        "namespace",
+        "build_id",
+        "reservation_id",
+        "spec_revision",
+        "object_uid",
+        "reason",
+        "observed_at",
+        "scan_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
