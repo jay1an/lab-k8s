@@ -1,0 +1,42 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestCoordinatorR5FNullAndMissingNumbersDoNotBecomeZero(t *testing.T) {
+	for _, scenario := range []string{"null_capacity_cpu", "empty_allocated", "null_gpu_count"} {
+		t.Run(scenario, func(t *testing.T) {
+			raw, err := os.ReadFile("../../../../contracts/portal-resources-access/v1.2/examples/resources-mixed-synthetic.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var obj map[string]any
+			if err := json.Unmarshal(raw, &obj); err != nil {
+				t.Fatal(err)
+			}
+			sum := obj["summary"].(map[string]any)
+			switch scenario {
+			case "null_capacity_cpu":
+				sum["capacity"].(map[string]any)["cpu_millis"] = nil
+			case "empty_allocated":
+				sum["allocated"] = map[string]any{}
+			case "null_gpu_count":
+				sum["allocated"].(map[string]any)["gpu_cards"] = nil
+			}
+			raw, _ = json.Marshal(obj)
+			if checkSnapshotPresence(raw) != nil {
+				return
+			}
+			var decoded resourceSnapshot
+			if decodeStrict(raw, &decoded) != nil {
+				return
+			}
+			if (&Server{}).validateSnapshot(&decoded) == nil {
+				t.Fatalf("%s was accepted; malformed numeric fields must not become known zero", scenario)
+			}
+		})
+	}
+}

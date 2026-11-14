@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+最新修订复验：四方 R5F 已合成，产品点 `f68492e`；原 **24 个统筹场景全部通过**，Go/独立 PG test/vet、Portal 42 项与构建通过。但实际 Lab Resources→Policy→LiveApi 健康资源仍503，纳核CPU非整毫核、cursor错误映射与数字null/缺失仍需修，详见 [R5F 统筹报告](reports/COORDINATOR-R5F.md)。工作区/连接读取、跨用户404、停止后ready=0的本机真实组件链路已通过，上游Kube/Coder仍模拟。当前[共同链路任务](coordination/workers/ROUND5-JOINT.md)从 `coordination-round5-joint-review-v1` 补 W1/W2，W4验收共同版并把“Agent 已连接”改为“连接服务在线”；W3暂不返工。4185仍为演示，真实终端/IDE、集群与root操作未验收/执行。以下保留此前验收记录。
+
 第五轮 W1–W4 已交付并合到 `integration/review-round5`，产品合成点 `1fd6b8a`；**统筹验收未通过**，见 [R5 报告](reports/COORDINATOR-R5.md)。模块 Go/真实测试 PG、前端 35 项测试与构建通过，但新增 24 个验收场景均未满足，涉及资源统计/过期数据、生产接线/DTO、原生连接凭据与状态、页面缓存/分页/重试。继续原四个 worker，使用[修订提示词](coordination/workers/ROUND5-FIXES.md)，基线 `coordination-round5-review-v1`，统筹只指导和验收。4185 是可看布局的中文**演示**，不是真实资源或连接成功证据；原 4182 本次探测未响应。未执行 root、宿主机、集群或现网数据库写入。
 
 第四轮 W1–W4 已交付并合到 `integration/review-round4`，统筹接线/加固提交 `f7d75e7`，定位标签 `coordination-round4-integrated-v1`。存储 37+55 项、策略服务真实 PostgreSQL/helper 测试、Runtime 测试/vet、网页 24 项/构建通过；对合成后的真实 API 另跑 **9 项网页接口测试**，主模板 **5 项 Terraform mock provider 计划检查**通过。

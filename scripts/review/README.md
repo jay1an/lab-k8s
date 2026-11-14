@@ -31,3 +31,13 @@ R2/R3 的 `.txt` 是历史证据，接口签名已演进，不保证直接复制
 探针涵盖常见纳核 CPU、sidecar/init 与 resize requests、既有采集器的大小写、过期/部分/非法数据、公共 DTO 必填/数值、应用子域接线、凭据重定向、原生应用健康与规范 URL、页面过期/401/停止后的旧数据、分页与重试。规范子域测试要求遵从上游 `subdomain_name`，不表示已证实所有手工四段别名都会 404；具体原生 URL 仍须现场验收。
 
 修订任务见 `docs/coordination/workers/ROUND5-FIXES.md`。worker 可将场景转为正式回归；重构辅助函数或新增受控域名配置后按新接口适配测试，但不能削弱断言、把错误行为改成预期或只为了通过而给生产装测试 provider。
+
+## R5F 共同链路
+
+四方修订合成点 `f68492e` 已通过上面原24项，但它们不足以证明实际 producer/consumer 兼容。新增 `python3 scripts/review/r5-cross-service.py` 编译并启动**实际 Resources/Policy 二进制、生产 reader 与实际 LiveApi**，只将最上游 Kubernetes/Coder 用 localhost HTTP 模拟。使用既有用户态 PG 55432 的随机新库，结束清理自身数据库/进程；不需要 root 或集群，也不改变其他预览。它使用本机现有 Go/Node/PG 工具路径，修改复用时保留“只连接指定回环测试库”的边界。
+
+当前该脚本退出1：健康资源503（W1全局GPU fresh缺时间）、非法cursor503应400、`123456789n` 未按124m读取；workspace/connection、跨owner404、匿名401、停止后无ready和部分来源降级通过。日志/JSON在忽略的 `target/review-round5/cross-service/`。修复后需要所有应成功/拒绝的场景一致，不能仅观察脚本有一行200。实际 LiveApi 在正常和部分故障两种状态均执行。
+
+`policy-r5f-boundaries_test.go.txt` 是另三项结构边界：null数字、空allocated对象、null卡数不得在Go DTO里成为已知0。临时复制到 `services/lab-policy/internal/httpapi/coordinator_r5f_boundary_test.go`，运行 `go test -run TestCoordinatorR5F -v ./internal/httpapi` 后删除本次临时文件；它不依赖 PG。当前三项失败，旧24项仍全过。
+
+临时插入探针会改变模块文件列表，**不能与同一模块的普通test/vet/typecheck同时运行**。修订与现场限制见 `docs/coordination/workers/ROUND5-JOINT.md` 和 `docs/reports/COORDINATOR-R5F.md`。

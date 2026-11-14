@@ -1,6 +1,17 @@
 # Worker 提示词
 
-**当前派工为 [第五轮验收后修订](ROUND5-FIXES.md)，基线 `coordination-round5-review-v1`。** 四方初稿已合成，统筹已读报告并实测，结论为[未通过](../../reports/COORDINATOR-R5.md)。沿用原四个 worker、不新增；统筹只指导、审查与验收。4185 是中文演示，真实新 API/连接尚未通过；4182 本次探测未响应。
+**当前派工：[共同链路补修](ROUND5-JOINT.md)，基线 `coordination-round5-joint-review-v1`。** 四方修订已完成，原24项全过；实际服务联调仍有已复现的资源接缝，见 [R5F报告](../../reports/COORDINATOR-R5F.md)。继续现有 worker，不新开：
+
+| Worker | 当前任务 |
+| --- | --- |
+| W1 | [来源时间聚合与 CPU 量值](R5J-W1-resource-wire.md) |
+| W2 | [错误/数字边界与真实 W1 联调](R5J-W2-real-integration.md) |
+| W4 | [共同 LiveApi 与连接服务术语](R5J-W4-live-acceptance.md) |
+| W3 | 本机修订通过，暂不返工；原生连接待现场 |
+
+下面为历史派工，不重发旧任务。
+
+**上一阶段派工为 [第五轮验收后修订](ROUND5-FIXES.md)，基线 `coordination-round5-review-v1`。** 四方初稿当时未通过，现已关闭原24场景；4185仍为中文演示。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |

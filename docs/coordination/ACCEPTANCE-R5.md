@@ -1,5 +1,7 @@
 # 第五轮统筹验收清单
 
+最新状态：原24项已经关闭，实际共同链路仍有少量接缝，详见 `docs/reports/COORDINATOR-R5F.md`。当前补修基线 `coordination-round5-joint-review-v1`，按 ROUND5-JOINT 执行。以下项目只有全部证据满足才勾选，旧失败记录不代表修订后仍未关闭。
+
 四方初稿已合成并完成第一轮统筹复验，结论为**未通过**，具体通过项/24 个失败场景见 `docs/reports/COORDINATOR-R5.md`。修订以 `coordination-round5-review-v1` 开始；统筹负责指导、审查和复验，实现由原 W1–W4 完成。4185 中文演示可看布局，不能当真实数据或 IDE 连接通过；4182 本次探测未响应。
 
 ## 收件与共同集成
