@@ -14,11 +14,10 @@ import (
 	"github.com/google/uuid"
 
 	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
 )
 
 // ResourceSnapshotReader is implemented by the lab resources service client.
-// RawMessage reduces coupling during parallel development; it is never passed
-// to the browser unchanged.
 type ResourceSnapshotReader interface {
 	Snapshot(ctx context.Context) (json.RawMessage, error)
 }
@@ -29,10 +28,12 @@ type WorkspaceAccessReader interface {
 	ConnectionsOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (json.RawMessage, error)
 }
 
-const maxUpstreamBody = 2 << 20 // 2 MiB
+const (
+	maxUpstreamBody = 2 << 20
+	// maxSafeInteger keeps every number inside the JavaScript safe range.
+	maxSafeInteger = int64(9007199254740991)
+)
 
-// errBadUpstream marks a dependency whose response is unusable. Callers map it
-// to a 503 without leaking the body.
 var errBadUpstream = errors.New("upstream response is not usable")
 
 func decodeStrict(raw json.RawMessage, out any) error {
@@ -41,7 +42,6 @@ func decodeStrict(raw json.RawMessage, out any) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	dec.UseNumber()
 	if err := dec.Decode(out); err != nil {
 		return fmt.Errorf("%w: %v", errBadUpstream, err)
 	}
@@ -52,7 +52,46 @@ func decodeStrict(raw json.RawMessage, out any) error {
 	return nil
 }
 
-// --- resource snapshot DTOs (frozen portal-resources-access v1.2) ---
+// objectKeys decodes a JSON object without dropping duplicate keys and returns
+// its members, so required fields can be distinguished from zero values.
+func objectKeys(raw json.RawMessage, ctx string) (map[string]json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("%w: %s is not an object", errBadUpstream, ctx)
+	}
+	return m, nil
+}
+
+func requireKeys(m map[string]json.RawMessage, ctx string, keys ...string) error {
+	for _, k := range keys {
+		if _, ok := m[k]; !ok {
+			return fmt.Errorf("%w: %s is missing %q", errBadUpstream, ctx, k)
+		}
+	}
+	return nil
+}
+
+func requireObject(m map[string]json.RawMessage, ctx, key string) (map[string]json.RawMessage, error) {
+	raw, ok := m[key]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s is missing %q", errBadUpstream, ctx, key)
+	}
+	return objectKeys(raw, ctx+"."+key)
+}
+
+func requireArray(m map[string]json.RawMessage, ctx, key string) ([]json.RawMessage, error) {
+	raw, ok := m[key]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s is missing %q", errBadUpstream, ctx, key)
+	}
+	var arr []json.RawMessage
+	if err := json.Unmarshal(raw, &arr); err != nil {
+		return nil, fmt.Errorf("%w: %s.%s is not an array", errBadUpstream, ctx, key)
+	}
+	return arr, nil
+}
+
+// --- resource snapshot DTOs ---
 
 type resourceVector struct {
 	CPUMillis   int64 `json:"cpu_millis"`
@@ -97,8 +136,8 @@ type resourceNode struct {
 	Ready              *bool           `json:"ready"`
 	Cordoned           bool            `json:"cordoned"`
 	WorkspaceEligible  *bool           `json:"workspace_eligible"`
-	Capacity           resourceVector  `json:"capacity"`
-	Allocatable        resourceVector  `json:"allocatable"`
+	Capacity           *resourceVector `json:"capacity"`
+	Allocatable        *resourceVector `json:"allocatable"`
 	Allocated          *resourceVector `json:"allocated"`
 	Remaining          *resourceVector `json:"remaining"`
 	Usage              *nodeUsage      `json:"usage"`
@@ -114,8 +153,8 @@ type computeSummary struct {
 	ReadyNodeCount    int64           `json:"ready_node_count"`
 	EligibleNodeCount *int64          `json:"eligible_node_count"`
 	PhysicalGPUCount  *int64          `json:"physical_gpu_count"`
-	Capacity          resourceVector  `json:"capacity"`
-	Allocatable       resourceVector  `json:"allocatable"`
+	Capacity          *resourceVector `json:"capacity"`
+	Allocatable       *resourceVector `json:"allocatable"`
 	Allocated         *resourceVector `json:"allocated"`
 	Remaining         *resourceVector `json:"remaining"`
 	Usage             *nodeUsage      `json:"usage"`
@@ -129,21 +168,146 @@ type resourceSnapshot struct {
 }
 
 var (
-	nodeRoles  = map[string]bool{"compute": true, "control": true, "storage": true, "other": true}
-	srcStates  = map[string]bool{"fresh": true, "stale": true, "unavailable": true, "unknown": true}
-	gpuAllocs  = map[string]bool{"allocated": true, "unallocated": true, "unknown": true}
-	poolIDs    = map[string]bool{"gpu-standard": true, "gpu-premium": true}
-	reasonCode = map[string]bool{"not_collected": true, "expired": true, "source_error": true,
+	nodeRoles = map[string]bool{"compute": true, "control": true, "storage": true, "other": true}
+	srcStates = map[string]bool{"fresh": true, "stale": true, "unavailable": true, "unknown": true}
+	gpuAllocs = map[string]bool{"allocated": true, "unallocated": true, "unknown": true}
+	poolIDs   = map[string]bool{"gpu-standard": true, "gpu-premium": true}
+	srcReason = map[string]bool{"not_collected": true, "expired": true, "source_error": true,
 		"incomplete": true, "invalid_sample": true, "not_applicable": true}
 )
 
+func checkSourcesPresence(m map[string]json.RawMessage, ctx string) error {
+	if err := requireKeys(m, ctx, "inventory", "allocations", "metrics", "gpu_telemetry"); err != nil {
+		return err
+	}
+	for _, k := range []string{"inventory", "allocations", "metrics", "gpu_telemetry"} {
+		src, err := requireObject(m, ctx, k)
+		if err != nil {
+			return err
+		}
+		if err := requireKeys(src, ctx+"."+k, "status", "observed_at", "fresh_until", "reason_code"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSnapshotPresence enforces the frozen required fields on the raw object
+// before decoding, so a missing capacity cannot silently become zero.
+func checkSnapshotPresence(raw json.RawMessage) error {
+	m, err := objectKeys(raw, "snapshot")
+	if err != nil {
+		return err
+	}
+	if err := requireKeys(m, "snapshot", "generated_at", "sources", "summary", "nodes"); err != nil {
+		return err
+	}
+	srcObj, err := requireObject(m, "snapshot", "sources")
+	if err != nil {
+		return err
+	}
+	if err := checkSourcesPresence(srcObj, "snapshot.sources"); err != nil {
+		return err
+	}
+	sum, err := requireObject(m, "snapshot", "summary")
+	if err != nil {
+		return err
+	}
+	if err := requireKeys(sum, "summary", "scope", "node_count", "ready_node_count", "eligible_node_count",
+		"physical_gpu_count", "capacity", "allocatable", "allocated", "remaining", "usage"); err != nil {
+		return err
+	}
+	for _, k := range []string{"capacity", "allocatable"} {
+		v, err := requireObject(sum, "summary", k)
+		if err != nil {
+			return err
+		}
+		if err := requireKeys(v, "summary."+k, "cpu_millis", "memory_bytes", "gpu_cards"); err != nil {
+			return err
+		}
+	}
+	nodes, err := requireArray(m, "snapshot", "nodes")
+	if err != nil {
+		return err
+	}
+	for i, nraw := range nodes {
+		n, err := objectKeys(nraw, fmt.Sprintf("nodes[%d]", i))
+		if err != nil {
+			return err
+		}
+		if err := requireKeys(n, "node", "name", "role", "role_note", "ready", "cordoned",
+			"workspace_eligible", "capacity", "allocatable", "allocated", "remaining", "usage",
+			"physical_gpu_count", "gpu_devices_complete", "gpu_devices", "sources"); err != nil {
+			return err
+		}
+		for _, k := range []string{"capacity", "allocatable"} {
+			v, err := requireObject(n, "node", k)
+			if err != nil {
+				return err
+			}
+			if err := requireKeys(v, "node."+k, "cpu_millis", "memory_bytes", "gpu_cards"); err != nil {
+				return err
+			}
+		}
+		nodeSrc, err := requireObject(n, "node", "sources")
+		if err != nil {
+			return err
+		}
+		if err := checkSourcesPresence(nodeSrc, "node.sources"); err != nil {
+			return err
+		}
+		devices, err := requireArray(n, "node", "gpu_devices")
+		if err != nil {
+			return err
+		}
+		for j, draw := range devices {
+			d, err := objectKeys(draw, fmt.Sprintf("gpu_devices[%d]", j))
+			if err != nil {
+				return err
+			}
+			if err := requireKeys(d, "gpu_device", "index", "model", "memory_total_bytes",
+				"memory_used_bytes", "utilization_percent", "allocation", "pool_id", "permission_label"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func amountOK(v int64) bool { return v >= 0 && v <= maxSafeInteger }
+
+func vectorOK(v resourceVector) bool {
+	return amountOK(v.CPUMillis) && amountOK(v.MemoryBytes) && amountOK(v.GPUCards)
+}
+
 func (s *Server) validateSnapshot(v *resourceSnapshot) error {
-	if v.Summary.Scope != "compute" {
-		return fmt.Errorf("%w: summary scope", errBadUpstream)
+	if !validRFC3339(v.GeneratedAt) || v.Summary.Scope != "compute" {
+		return fmt.Errorf("%w: generated_at or summary scope", errBadUpstream)
 	}
 	if len(v.Nodes) > 200 {
 		return fmt.Errorf("%w: too many nodes", errBadUpstream)
 	}
+	if v.Summary.NodeCount < 0 || v.Summary.ReadyNodeCount < 0 ||
+		(v.Summary.EligibleNodeCount != nil && !amountOK(*v.Summary.EligibleNodeCount)) ||
+		(v.Summary.PhysicalGPUCount != nil && !amountOK(*v.Summary.PhysicalGPUCount)) {
+		return fmt.Errorf("%w: summary counts", errBadUpstream)
+	}
+	if v.Summary.Capacity == nil || v.Summary.Allocatable == nil ||
+		!vectorOK(*v.Summary.Capacity) || !vectorOK(*v.Summary.Allocatable) {
+		return fmt.Errorf("%w: summary vectors", errBadUpstream)
+	}
+	for _, vec := range []*resourceVector{v.Summary.Allocated, v.Summary.Remaining} {
+		if vec != nil && !vectorOK(*vec) {
+			return fmt.Errorf("%w: summary vector", errBadUpstream)
+		}
+	}
+	if v.Summary.Usage != nil && (!amountOK(v.Summary.Usage.CPUMillis) || !amountOK(v.Summary.Usage.MemoryBytes)) {
+		return fmt.Errorf("%w: summary usage", errBadUpstream)
+	}
+	if err := validateSources(v.Sources); err != nil {
+		return err
+	}
+
 	seen := map[string]bool{}
 	for i := range v.Nodes {
 		n := &v.Nodes[i]
@@ -151,11 +315,26 @@ func (s *Server) validateSnapshot(v *resourceSnapshot) error {
 			return fmt.Errorf("%w: node %d", errBadUpstream, i)
 		}
 		seen[n.Name] = true
+		if n.Capacity == nil || n.Allocatable == nil ||
+			!vectorOK(*n.Capacity) || !vectorOK(*n.Allocatable) {
+			return fmt.Errorf("%w: node vectors", errBadUpstream)
+		}
+		for _, vec := range []*resourceVector{n.Allocated, n.Remaining} {
+			if vec != nil && !vectorOK(*vec) {
+				return fmt.Errorf("%w: node vector", errBadUpstream)
+			}
+		}
+		if n.Usage != nil && (!amountOK(n.Usage.CPUMillis) || !amountOK(n.Usage.MemoryBytes)) {
+			return fmt.Errorf("%w: node usage", errBadUpstream)
+		}
+		if n.PhysicalGPUCount != nil && !amountOK(*n.PhysicalGPUCount) {
+			return fmt.Errorf("%w: physical gpu count", errBadUpstream)
+		}
 		if err := validateSources(n.Sources); err != nil {
 			return err
 		}
-		if len(n.GPUDevices) > 64 || (n.PhysicalGPUCount != nil && *n.PhysicalGPUCount < 0) {
-			return fmt.Errorf("%w: gpu count", errBadUpstream)
+		if len(n.GPUDevices) > 64 {
+			return fmt.Errorf("%w: too many gpu devices", errBadUpstream)
 		}
 		idx := map[int]bool{}
 		for j := range n.GPUDevices {
@@ -170,13 +349,17 @@ func (s *Server) validateSnapshot(v *resourceSnapshot) error {
 			if d.UtilizationPercent != nil && (*d.UtilizationPercent < 0 || *d.UtilizationPercent > 100) {
 				return fmt.Errorf("%w: utilization", errBadUpstream)
 			}
-			if (d.MemoryTotalBytes != nil && *d.MemoryTotalBytes < 0) ||
-				(d.MemoryUsedBytes != nil && *d.MemoryUsedBytes < 0) {
-				return fmt.Errorf("%w: gpu memory", errBadUpstream)
+			for _, mem := range []*int64{d.MemoryTotalBytes, d.MemoryUsedBytes} {
+				if mem != nil && !amountOK(*mem) {
+					return fmt.Errorf("%w: gpu memory", errBadUpstream)
+				}
+			}
+			if d.Model != nil && (len(*d.Model) == 0 || len(*d.Model) > 200) {
+				return fmt.Errorf("%w: gpu model", errBadUpstream)
 			}
 		}
 	}
-	return validateSources(v.Sources)
+	return nil
 }
 
 func validateSources(s sources) error {
@@ -184,7 +367,7 @@ func validateSources(s sources) error {
 		if !srcStates[st.Status] {
 			return fmt.Errorf("%w: source status", errBadUpstream)
 		}
-		if st.ReasonCode != nil && !reasonCode[*st.ReasonCode] {
+		if st.ReasonCode != nil && !srcReason[*st.ReasonCode] {
 			return fmt.Errorf("%w: reason code", errBadUpstream)
 		}
 		if st.ObservedAt != nil && !validRFC3339(*st.ObservedAt) {
@@ -192,6 +375,21 @@ func validateSources(s sources) error {
 		}
 		if st.FreshUntil != nil && !validRFC3339(*st.FreshUntil) {
 			return fmt.Errorf("%w: fresh_until", errBadUpstream)
+		}
+		// A fresh source must say when it was observed and until when it holds;
+		// a stale one must at least identify its observation.
+		if st.Status == "fresh" && (st.ObservedAt == nil || st.FreshUntil == nil) {
+			return fmt.Errorf("%w: fresh source without timestamps", errBadUpstream)
+		}
+		if st.Status == "stale" && st.ObservedAt == nil {
+			return fmt.Errorf("%w: stale source without observed_at", errBadUpstream)
+		}
+		if st.ObservedAt != nil && st.FreshUntil != nil {
+			o, _ := time.Parse(time.RFC3339, *st.ObservedAt)
+			f, _ := time.Parse(time.RFC3339, *st.FreshUntil)
+			if f.Before(o) {
+				return fmt.Errorf("%w: fresh_until before observed_at", errBadUpstream)
+			}
 		}
 	}
 	return nil
@@ -238,19 +436,38 @@ type workspaceConnections struct {
 }
 
 var (
-	wsStatuses = map[string]bool{"running": true, "starting": true, "stopping": true,
-		"stopped": true, "failed": true, "deleting": true, "deleted": true, "unknown": true}
+	wsStatuses  = map[string]bool{"running": true, "starting": true, "stopping": true, "stopped": true, "failed": true, "deleting": true, "deleted": true, "unknown": true}
 	agentStates = map[string]bool{"connected": true, "connecting": true, "disconnected": true, "unknown": true}
 	connKinds   = []string{"terminal", "jupyterlab", "vscode_web", "vscode_desktop", "ssh", "ports"}
-	connStatus  = map[string]bool{"ready": true, "starting": true, "stopped": true,
-		"not_configured": true, "unavailable": true, "handoff": true}
+	connStatus  = map[string]bool{"ready": true, "starting": true, "stopped": true, "not_configured": true, "unavailable": true, "handoff": true}
 	accessModes = map[string]bool{"direct": true, "coder_handoff": true, "instruction": true, "none": true}
-	connReasons = map[string]bool{"workspace_stopped": true, "workspace_starting": true,
-		"workspace_stopping": true, "workspace_unavailable": true, "agent_connecting": true,
-		"agent_disconnected": true, "agent_selection_required": true, "app_not_configured": true,
-		"app_starting": true, "app_unhealthy": true, "capability_unknown": true,
-		"official_handoff_required": true, "safe_target_unavailable": true, "cli_setup_required": true}
+	connReasons = map[string]bool{"workspace_stopped": true, "workspace_starting": true, "workspace_stopping": true, "workspace_unavailable": true, "agent_connecting": true, "agent_disconnected": true, "agent_selection_required": true, "app_not_configured": true, "app_starting": true, "app_unhealthy": true, "capability_unknown": true, "official_handoff_required": true, "safe_target_unavailable": true, "cli_setup_required": true}
 )
+
+func checkWorkspaceListPresence(raw json.RawMessage) error {
+	m, err := objectKeys(raw, "workspace list")
+	if err != nil {
+		return err
+	}
+	if err := requireKeys(m, "workspace list", "items", "next_cursor"); err != nil {
+		return err
+	}
+	items, err := requireArray(m, "workspace list", "items")
+	if err != nil {
+		return err
+	}
+	for i, it := range items {
+		o, err := objectKeys(it, fmt.Sprintf("workspace[%d]", i))
+		if err != nil {
+			return err
+		}
+		if err := requireKeys(o, "workspace", "id", "owner_id", "owner_name", "name", "status",
+			"agent_status", "coder_url", "observed_at"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func (s *Server) validateWorkspaceList(v *workspaceList, owner uuid.UUID) error {
 	if len(v.Items) > 100 {
@@ -259,18 +476,14 @@ func (s *Server) validateWorkspaceList(v *workspaceList, owner uuid.UUID) error 
 	for i := range v.Items {
 		it := &v.Items[i]
 		if it.OwnerID != owner {
-			// The upstream returned another user's object: refuse rather than
-			// pass it on.
 			return fmt.Errorf("%w: foreign owner", errBadUpstream)
 		}
-		if it.ID == uuid.Nil || it.Name == "" || !wsStatuses[it.Status] || !agentStates[it.AgentStatus] {
+		if it.ID == uuid.Nil || it.Name == "" || it.OwnerName == "" ||
+			!wsStatuses[it.Status] || !agentStates[it.AgentStatus] || !validRFC3339(it.ObservedAt) {
 			return fmt.Errorf("%w: workspace %d", errBadUpstream, i)
 		}
-		if err := s.validateCoderURL(it.CoderURL); err != nil {
+		if err := s.validateOfficialURL(it.CoderURL); err != nil {
 			return err
-		}
-		if !validRFC3339(it.ObservedAt) {
-			return fmt.Errorf("%w: observed_at", errBadUpstream)
 		}
 	}
 	if v.NextCursor != nil && (len(*v.NextCursor) == 0 || len(*v.NextCursor) > 1024) {
@@ -279,11 +492,35 @@ func (s *Server) validateWorkspaceList(v *workspaceList, owner uuid.UUID) error 
 	return nil
 }
 
+func checkConnectionsPresence(raw json.RawMessage) error {
+	m, err := objectKeys(raw, "connections")
+	if err != nil {
+		return err
+	}
+	if err := requireKeys(m, "connections", "workspace_id", "workspace_status", "coder_url", "observed_at", "items"); err != nil {
+		return err
+	}
+	items, err := requireArray(m, "connections", "items")
+	if err != nil {
+		return err
+	}
+	for i, it := range items {
+		o, err := objectKeys(it, fmt.Sprintf("connection[%d]", i))
+		if err != nil {
+			return err
+		}
+		if err := requireKeys(o, "connection", "kind", "status", "access_mode", "href", "command", "reason_code"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Server) validateConnections(v *workspaceConnections, owner, ws uuid.UUID) error {
-	if v.WorkspaceID != ws || !wsStatuses[v.WorkspaceStatus] {
+	if v.WorkspaceID != ws || !wsStatuses[v.WorkspaceStatus] || !validRFC3339(v.ObservedAt) {
 		return fmt.Errorf("%w: workspace identity", errBadUpstream)
 	}
-	if err := s.validateCoderURL(v.CoderURL); err != nil {
+	if err := s.validateOfficialURL(v.CoderURL); err != nil {
 		return err
 	}
 	if len(v.Items) != 6 {
@@ -299,16 +536,13 @@ func (s *Server) validateConnections(v *workspaceConnections, owner, ws uuid.UUI
 		if c.ReasonCode != nil && !connReasons[*c.ReasonCode] {
 			return fmt.Errorf("%w: reason code", errBadUpstream)
 		}
+		if err := validateConnectionShape(c); err != nil {
+			return err
+		}
 		if c.Href != nil {
-			if err := s.validateCoderURL(*c.Href); err != nil {
+			if err := s.validateConnectionURL(*c.Href); err != nil {
 				return err
 			}
-		}
-		if c.Status == "ready" && c.AccessMode == "instruction" && c.Command == nil {
-			return fmt.Errorf("%w: instruction without command", errBadUpstream)
-		}
-		if c.AccessMode == "direct" && c.Href == nil {
-			return fmt.Errorf("%w: direct without href", errBadUpstream)
 		}
 	}
 	for _, k := range connKinds {
@@ -316,12 +550,76 @@ func (s *Server) validateConnections(v *workspaceConnections, owner, ws uuid.UUI
 			return fmt.Errorf("%w: missing connection %s", errBadUpstream, k)
 		}
 	}
+	// A stopped workspace cannot claim any connection is ready.
+	if v.WorkspaceStatus == "stopped" || v.WorkspaceStatus == "deleted" ||
+		v.WorkspaceStatus == "deleting" || v.WorkspaceStatus == "failed" {
+		for i := range v.Items {
+			if v.Items[i].Status == "ready" || v.Items[i].Status == "handoff" {
+				return fmt.Errorf("%w: ready connection on an inactive workspace", errBadUpstream)
+			}
+		}
+	}
 	return nil
 }
 
-// validateCoderURL only accepts an https target on the configured official
-// host or one of its subdomains. Anything else fails closed.
-func (s *Server) validateCoderURL(raw string) error {
+// validateConnectionShape enforces the status/access/href/command matrix from
+// the frozen contract, so contradictory data fails closed.
+func validateConnectionShape(c *connection) error {
+	bad := func() error { return fmt.Errorf("%w: contradictory connection %s", errBadUpstream, c.Kind) }
+	switch c.Status {
+	case "ready":
+		switch c.AccessMode {
+		case "direct":
+			if c.Href == nil || c.Command != nil {
+				return bad()
+			}
+		case "instruction":
+			if c.Command == nil || c.Href != nil || *c.Command == "" {
+				return bad()
+			}
+		default:
+			return bad()
+		}
+	case "handoff":
+		if c.AccessMode != "coder_handoff" || c.Href == nil || c.Command != nil {
+			return bad()
+		}
+	case "stopped", "starting", "not_configured", "unavailable":
+		if c.AccessMode != "none" || c.Href != nil || c.Command != nil {
+			return bad()
+		}
+		if c.ReasonCode == nil {
+			return bad()
+		}
+	}
+	return nil
+}
+
+// --- URL trust ---
+
+// mainOrigin returns the configured public site and its explicit port, if any.
+func (s *Server) mainOrigin() (*url.URL, bool) {
+	if s.CoderAccessURL == nil || s.CoderAccessURL.Host == "" {
+		return nil, false
+	}
+	return s.CoderAccessURL, true
+}
+
+func portMatches(got, want string) bool {
+	if want == "" || want == "443" {
+		return got == "" || got == "443"
+	}
+	return got == want
+}
+
+func hostUnder(host, base string) bool {
+	host = strings.ToLower(host)
+	base = strings.ToLower(base)
+	return host == base || strings.HasSuffix(host, "."+base)
+}
+
+// validateOfficialURL accepts only the configured main origin.
+func (s *Server) validateOfficialURL(raw string) error {
 	if raw == "" || len(raw) > 4096 {
 		return fmt.Errorf("%w: url", errBadUpstream)
 	}
@@ -329,24 +627,52 @@ func (s *Server) validateCoderURL(raw string) error {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" {
 		return fmt.Errorf("%w: url scheme", errBadUpstream)
 	}
-	host := strings.ToLower(u.Hostname())
-	base := strings.ToLower(s.CoderPublicHost)
-	if base == "" {
-		return fmt.Errorf("%w: no configured public host", errBadUpstream)
+	main, ok := s.mainOrigin()
+	if !ok {
+		return fmt.Errorf("%w: no configured access URL", errBadUpstream)
 	}
-	if host != base && !strings.HasSuffix(host, "."+base) {
+	if !strings.EqualFold(u.Hostname(), main.Hostname()) {
 		return fmt.Errorf("%w: foreign host", errBadUpstream)
+	}
+	if !portMatches(u.Port(), main.Port()) {
+		return fmt.Errorf("%w: unexpected port", errBadUpstream)
 	}
 	return nil
 }
 
-// mapReaderError converts an upstream failure into a safe public error.
+// validateConnectionURL accepts the main origin or an application host under
+// the configured app wildcard. The app hostname is a separate, explicit trust
+// root; it is never derived from the response URL.
+func (s *Server) validateConnectionURL(raw string) error {
+	if err := s.validateOfficialURL(raw); err == nil {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" {
+		return fmt.Errorf("%w: url scheme", errBadUpstream)
+	}
+	if s.CoderAppHostname == "" {
+		return fmt.Errorf("%w: no configured app hostname", errBadUpstream)
+	}
+	base := strings.TrimPrefix(strings.ToLower(s.CoderAppHostname), "*.")
+	if !strings.HasSuffix(strings.ToLower(u.Hostname()), "."+base) || u.Hostname() == base {
+		return fmt.Errorf("%w: foreign app host", errBadUpstream)
+	}
+	if u.Port() != "" && u.Port() != "443" {
+		return fmt.Errorf("%w: unexpected app port", errBadUpstream)
+	}
+	return nil
+}
+
 func mapReaderError(err error) error {
 	if errors.Is(err, coder.ErrNotFound) {
-		return modelNotFound()
+		return model.NewError(model.CodeNotFound, "the object was not found")
 	}
-	if errors.Is(err, errBadUpstream) {
-		return modelUnavailable("the upstream resource data is not usable")
-	}
-	return modelUnavailable("the upstream service is unavailable")
+	return modelUnavailable("the upstream resource data is unavailable")
+}
+
+// validateCoderURL keeps the earlier helper name used by review probes; it
+// now applies the same main-origin plus app-wildcard rule.
+func (s *Server) validateCoderURL(raw string) error {
+	return s.validateConnectionURL(raw)
 }

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -29,6 +30,15 @@ func reviewAcceptSnapshot(t *testing.T, v map[string]any) error {
 	s := &Server{Now: func() time.Time { return time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC) }}
 	return s.validateSnapshot(&decoded)
 }
+func reviewAccessURL(t *testing.T) *url.URL {
+	t.Helper()
+	u, err := url.Parse("https://coder.lab.internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
 func TestCoordinatorR5RequiredResourceField(t *testing.T) {
 	v := reviewRawSnapshot(t)
 	delete(v, "generated_at")
@@ -53,13 +63,13 @@ func TestCoordinatorR5NegativeResourceAmounts(t *testing.T) {
 }
 func TestCoordinatorR5SiblingAppDomainCompatibility(t *testing.T) {
 	// W3's documented AccessURL/AppHostname pair. W2 cannot represent the app allowlist yet.
-	s := &Server{CoderPublicHost: "coder.lab.internal"}
+	s := &Server{CoderAccessURL: reviewAccessURL(t), CoderAppHostname: "*.apps.lab.internal"}
 	if err := s.validateCoderURL("https://jupyterlab--ws-a--alice.apps.lab.internal/"); err != nil {
 		t.Fatalf("documented W3 application target rejected by W2: %v", err)
 	}
 }
 func TestCoordinatorR5UnconfiguredPublicPort(t *testing.T) {
-	s := &Server{CoderPublicHost: "coder.lab.internal"}
+	s := &Server{CoderAccessURL: reviewAccessURL(t), CoderAppHostname: "*.apps.lab.internal"}
 	if err := s.validateCoderURL("https://coder.lab.internal:9443/@alice/ws-a"); err == nil {
 		t.Fatal("unconfigured public port accepted")
 	}

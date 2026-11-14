@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -44,11 +45,15 @@ type Server struct {
 	ProvisionerNamespace string
 	ProvisionerSA        string
 	// Resources and Workspaces are injected providers; nil means not configured.
-	Resources       ResourceSnapshotReader
-	Workspaces      WorkspaceAccessReader
-	CoderPublicHost string
-	Logger          *slog.Logger
-	Now             func() time.Time
+	Resources  ResourceSnapshotReader
+	Workspaces WorkspaceAccessReader
+	// CoderAccessURL is the configured public Coder origin (scheme, host, port).
+	CoderAccessURL *url.URL
+	// CoderAppHostname is the separately configured app wildcard,
+	// for example "*.apps.lab.internal". It is never derived from a response.
+	CoderAppHostname string
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 
 type ctxKey int

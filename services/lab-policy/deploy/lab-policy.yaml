@@ -75,8 +75,10 @@ spec:
               value: "coder"
             - name: LAB_POLICY_CODER_PORT
               value: "8080"
-            - name: LAB_POLICY_CODER_PUBLIC_HOST
-              value: "coder.lab.internal"
+            - name: LAB_POLICY_CODER_ACCESS_URL
+              value: "https://coder.lab.internal"
+            - name: LAB_POLICY_CODER_APP_HOSTNAME
+              value: "*.apps.lab.internal"
             # W1 read-only resource service (proposal; confirm in the shared ref).
             - name: LAB_POLICY_RESOURCES_URL
               value: "http://lab-resources.lab-resources.svc:18710"

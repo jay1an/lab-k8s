@@ -38,6 +38,10 @@ func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request,
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
+	if err := checkSnapshotPresence(raw); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
 	var snap resourceSnapshot
 	if err := decodeStrict(raw, &snap); err != nil {
 		writeErr(w, r, mapReaderError(err))
@@ -77,6 +81,10 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
+	if err := checkWorkspaceListPresence(raw); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
 	var list workspaceList
 	if err := decodeStrict(raw, &list); err != nil {
 		writeErr(w, r, mapReaderError(err))
@@ -105,6 +113,10 @@ func (s *Server) handleWorkspaceConnections(w http.ResponseWriter, r *http.Reque
 	}
 	raw, err := s.Workspaces.ConnectionsOwn(r.Context(), id.SubjectID, wsID)
 	if err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	if err := checkConnectionsPresence(raw); err != nil {
 		writeErr(w, r, mapReaderError(err))
 		return
 	}

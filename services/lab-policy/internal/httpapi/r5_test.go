@@ -63,9 +63,9 @@ func r5Env(t *testing.T, res httpapi.ResourceSnapshotReader, ws httpapi.Workspac
 		Store: st, Coder: fc,
 		Tokens: map[string]string{runtimeToken: "runtime"}, CSRFKey: []byte("test-csrf-key-0123456789abcdef0123"),
 		AllowedOrigins: []string{"https://lab.example"}, Resources: res, Workspaces: ws,
-		CoderPublicHost: "coder.lab.internal",
-		Logger:          slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Now:             func() time.Time { return now },
+		CoderAccessURL: mustURL(t, "https://coder.lab.internal"), CoderAppHostname: "*.apps.lab.internal",
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now:    func() time.Time { return now },
 	}
 	srv := httptest.NewServer(s.PublicHandler())
 	t.Cleanup(srv.Close)

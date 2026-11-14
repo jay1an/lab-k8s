@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/coderaccess"
 	"lab.internal/lab-policy/internal/httpapi"
 	"lab.internal/lab-policy/internal/resources"
 	"lab.internal/lab-policy/internal/store"
@@ -84,6 +86,33 @@ func run(logger *slog.Logger) error {
 		}
 	}
 
+	var workspaceReader httpapi.WorkspaceAccessReader
+	if accessRaw := os.Getenv("LAB_POLICY_CODER_ACCESS_URL"); accessRaw != "" {
+		apiURL, err := url.Parse(coderURL)
+		if err != nil || apiURL.Host == "" {
+			return errors.New("LAB_POLICY_CODER_URL must be an absolute URL")
+		}
+		accessURL, err := url.Parse(accessRaw)
+		if err != nil || accessURL.Host == "" {
+			return errors.New("LAB_POLICY_CODER_ACCESS_URL must be an absolute URL")
+		}
+		appHost := os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME")
+		if appHost == "" {
+			return errors.New("LAB_POLICY_CODER_APP_HOSTNAME is required with the access URL")
+		}
+		client, err := coderaccess.New(coderaccess.Config{
+			APIBaseURL:  apiURL,
+			AccessURL:   accessURL,
+			AppHostname: appHost,
+			Token:       coderToken,
+			Timeout:     10 * time.Second,
+		})
+		if err != nil {
+			return err
+		}
+		workspaceReader = client
+	}
+
 	var resourceReader httpapi.ResourceSnapshotReader
 	if rawURL := os.Getenv("LAB_POLICY_RESOURCES_URL"); rawURL != "" {
 		client, err := resources.New(rawURL, os.Getenv("LAB_POLICY_RESOURCES_TOKEN"))
@@ -105,6 +134,9 @@ func run(logger *slog.Logger) error {
 		CoderServicePort:     envInt("LAB_POLICY_CODER_PORT", 8080),
 		ProvisionerNamespace: envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
 		ProvisionerSA:        envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
+		CoderAccessURL:       parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
+		CoderAppHostname:     os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
+		Workspaces:           workspaceReader,
 		Logger:               logger,
 	}
 
@@ -161,6 +193,17 @@ func run(logger *slog.Logger) error {
 		_ = internal.Shutdown(shutdownCtx)
 		return public.Shutdown(shutdownCtx)
 	}
+}
+
+func parseAccessURL(raw string) *url.URL {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	return u
 }
 
 func envInt(k string, d int) int {
