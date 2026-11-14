@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**当前R6：按用户要求进入官方候选准备**，基线 `coordination-round6-v1`，见 [分工/提示词](coordination/workers/ROUND6.md) 和 [候选准备现场记录](coordination/CANDIDATE-PREP-R6.md)。本轮只读确认三节点Ready、两台计算节点共4张T4且当时均未分配，旧Coder/PG仍使用emptyDir；现有另一套lab-portal/Keycloak/operator保持不动。沿用四位worker做产物/保全、官方鉴权/配置、候选/原生连接方案、中文正式包。root、镜像导入、集群写、DB恢复、部署与切流均未执行，候选尚未生成/上线；R5本机通过证据保留。
+
 **最新：第五轮本机集成验收通过**，产品合成点 `287a685`，完整定位 `coordination-round5-integrated-v1`，详见 [R5J统筹报告](reports/COORDINATOR-R5J.md)。原24项、3个数字边界、Go/独立PG/vet、前端44项通过；实际LiveApi原9项与新增8项都在同一源码版本通过（新8项另跑部分故障一轮）。健康资源200、CPU=124m、非法cursor400、跨用户404、停止后无ready均符合预期。当前可[联合验收中文网页](coordination/PORTAL-PREVIEW.md)，统一4190；实际Lab服务/隔离库，上游Kube/资源/账号/工作区为评审数据，真实终端/IDE与集群/NAS仍待现场。原worker不重发旧任务，界面意见集中[记录](coordination/PORTAL-REVIEW-R5.md)后给W4。root、集群写、现网部署未执行。下方保留各阶段历史。
 
 最新修订复验：四方 R5F 已合成，产品点 `f68492e`；原 **24 个统筹场景全部通过**，Go/独立 PG test/vet、Portal 42 项与构建通过。但实际 Lab Resources→Policy→LiveApi 健康资源仍503，纳核CPU非整毫核、cursor错误映射与数字null/缺失仍需修，详见 [R5F 统筹报告](reports/COORDINATOR-R5F.md)。工作区/连接读取、跨用户404、停止后ready=0的本机真实组件链路已通过，上游Kube/Coder仍模拟。当前[共同链路任务](coordination/workers/ROUND5-JOINT.md)从 `coordination-round5-joint-review-v1` 补 W1/W2，W4验收共同版并把“Agent 已连接”改为“连接服务在线”；W3暂不返工。4185仍为演示，真实终端/IDE、集群与root操作未验收/执行。以下保留此前验收记录。
