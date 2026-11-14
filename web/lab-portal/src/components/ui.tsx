@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { ApiError } from '../api'
 import { copy, errorCopy } from '../i18n/zh'
+import { coderLoginHref } from '../lib/session'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
@@ -134,7 +135,7 @@ export function ErrorState({ error, onRetry, compact = false }: { error: unknown
         ) : null}
         <p className="error-hint">{detail?.retryable ? copy.errors.retryHint : text.body}</p>
         {isSession ? (
-          <a className="btn btn-secondary" href="/">
+          <a className="btn btn-secondary" href={coderLoginHref()}>
             {copy.errors.signIn}
           </a>
         ) : onRetry ? (

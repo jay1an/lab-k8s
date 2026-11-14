@@ -4,6 +4,7 @@ import { createPortalApi, readPortalEnv, type PortalEnv } from '../api'
 import type { PortalApi } from '../api'
 import { ApiError } from '../api/client'
 import type { Me } from '../api/types'
+import { LoadingPage } from '../components/ui'
 
 interface PortalContextValue {
   api: PortalApi
@@ -19,13 +20,30 @@ const PortalContext = createContext<PortalContextValue | null>(null)
 
 export function PortalProvider({ children }: { children: ReactNode }) {
   const env = useMemo(() => readPortalEnv(), [])
-  const api = useMemo(() => createPortalApi(env), [env])
+  const [api, setApi] = useState<PortalApi | null>(null)
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [nonce, setNonce] = useState(0)
   const [authExpired, setAuthExpired] = useState(false)
   const expiredRef = useRef(false)
+
+  // 演示适配器按需导入；正式构建不会加载合成数据模块。
+  useEffect(() => {
+    let active = true
+    createPortalApi(env)
+      .then((client) => {
+        if (active) setApi(client)
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setError(reason)
+        setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [env])
 
   /** 任一接口返回 401，立即清空身份，后续页面随路由卸载并丢失旧缓存。 */
   const invalidate = useCallback(() => {
@@ -35,8 +53,9 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // 对页面暴露受保护的客户端：401 统一失效，403 由页面清空自身数据。
-  const guardedApi = useMemo<PortalApi>(() => {
-    const proxy = new Proxy(api, {
+  const guardedApi = useMemo<PortalApi | null>(() => {
+    if (!api) return null
+    return new Proxy(api, {
       get(target, property, receiver) {
         const value = Reflect.get(target, property, receiver)
         if (typeof value !== 'function') return value
@@ -50,10 +69,10 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         }
       },
     })
-    return proxy
   }, [api, invalidate])
 
   useEffect(() => {
+    if (!api) return
     let active = true
     setLoading(true)
     setError(null)
@@ -93,9 +112,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const sessionExpired = authExpired || Boolean(me === null && error && (error as { status?: number }).status === 401)
 
   const value = useMemo<PortalContextValue>(
-    () => ({ api: guardedApi, env, me, loading, error, reload, sessionExpired }),
-    [guardedApi, env, me, loading, error, reload, sessionExpired],
+    () => ({ api: (guardedApi ?? api)!, env, me, loading, error, reload, sessionExpired }),
+    [guardedApi, api, env, me, loading, error, reload, sessionExpired],
   )
+
+  if (!api || !guardedApi) return <LoadingPage label="正在初始化门户…" />
 
   return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>
 }

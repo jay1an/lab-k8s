@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-portal-candidate
+  labels:
+    app.kubernetes.io/name: lab-portal-candidate
+    app.kubernetes.io/part-of: lab-platform
+    lab.example/managed-by: lab-portal-release

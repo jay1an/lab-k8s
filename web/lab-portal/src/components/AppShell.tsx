@@ -5,6 +5,7 @@ import { tierLabel } from '../lib/format'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
+import { environmentLabel, IS_REVIEW } from '../lib/environment'
 
 interface NavItem {
   to: string
@@ -73,7 +74,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const location = useLocation()
   const isAdmin = Boolean(me?.subject.is_admin)
   const title = routeTitle(location.pathname)
-  const reviewEnvironment = import.meta.env.VITE_REVIEW_PREVIEW === 'true'
 
   return (
     <div className="shell">
@@ -120,13 +120,15 @@ export function AppShell({ children }: { children?: ReactNode }) {
           <p className="sidebar-meta">
             {copy.app.version}
             <br />
-            {env.mode === 'fixture' ? copy.app.fixture : copy.app.live} · {title}
+            {env.mode === 'fixture' ? copy.app.disconnected : copy.app.connected}
+            <br />
+            {environmentLabel()} · {title}
           </p>
         </div>
       </aside>
 
       <main className="main">
-        {env.mode === 'live' && reviewEnvironment ? (
+        {IS_REVIEW ? (
           <div className="preview-banner" role="status">
             <strong>{copy.app.reviewBannerTitle}</strong> {copy.app.reviewBannerBody}
           </div>

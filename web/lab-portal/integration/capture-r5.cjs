@@ -125,6 +125,20 @@ async function main() {
       await page.waitForFunction(() => document.body.textContent.includes('会话已过期'), { timeout: 5000 })
     },
   })
+  await capture(browser, '19-review-banner', {
+    url: `${process.env.REVIEW_BASE || 'http://127.0.0.1:4189'}/lab/?mode=fixture&persona=basic`,
+    viewport: { width: 1440, height: 1100 },
+  })
+  await capture(browser, '20-production-fixture-disabled', {
+    url: `${process.env.PROD_BASE || 'http://127.0.0.1:4188'}/lab/?mode=fixture&persona=basic`,
+    viewport: { width: 1440, height: 900 },
+  })
+  if (process.env.AUTH_BASE) {
+    await capture(browser, '21-login-handoff', {
+      url: `${process.env.AUTH_BASE}/lab/?mode=fixture`,
+      viewport: { width: 1200, height: 800 },
+    })
+  }
   await capture(browser, '18-workspaces-stopped-after-refresh', {
     url: fixture('workspaces', 'basic', 'stopped'),
     viewport: { width: 1440, height: 1200 },

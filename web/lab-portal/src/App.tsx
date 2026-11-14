@@ -4,6 +4,7 @@ import { PortalProvider, usePortal } from './portal/PortalProvider'
 import { AppShell } from './components/AppShell'
 import { Alert, ErrorState, LoadingPage, PageHeader } from './components/ui'
 import { copy } from './i18n/zh'
+import { coderLoginHref } from './lib/session'
 import { OverviewPage } from './pages/OverviewPage'
 import { RequestsPage } from './pages/RequestsPage'
 import { NewRequestPage } from './pages/NewRequestPage'
@@ -41,7 +42,7 @@ function AppRoutes() {
         <div className="standalone-card">
           <h1>{copy.errors.session}</h1>
           <p>{copy.errors.sessionBody}</p>
-          <a className="btn btn-primary" href="/">
+          <a className="btn btn-primary" href={coderLoginHref()}>
             {copy.errors.signIn}
           </a>
         </div>

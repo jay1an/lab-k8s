@@ -4,3 +4,4 @@ dist-review/
 coverage/
 *.local
 .vite/
+target/

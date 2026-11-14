@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "npm run check:contract && npm run check:resources-contract && npm run check:fixtures && npm run check:resources-fixtures && npm run typecheck && vite build",
+    "build": "npm run build:base && node scripts/check-production-bundle.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
@@ -24,7 +24,11 @@
     "check:resources-contract": "node scripts/check-resources-contract.mjs",
     "check:resources-fixtures": "node scripts/validate-resources-fixtures.mjs",
     "preview:demo": "vite preview --host 127.0.0.1 --port 4185 --strictPort",
-    "capture:r5": "node integration/capture-r5.cjs"
+    "capture:r5": "node integration/capture-r5.cjs",
+    "build:review": "VITE_PORTAL_ENV=review VITE_REVIEW_PREVIEW=true VITE_ALLOW_FIXTURE=true npm run build:base",
+    "build:demo": "VITE_PORTAL_ENV=demo VITE_ALLOW_FIXTURE=true npm run build:base",
+    "package:release": "node ../../deploy/lab-portal-candidate/scripts/package-release.mjs",
+    "build:base": "npm run check:contract && npm run check:resources-contract && npm run check:fixtures && npm run check:resources-fixtures && npm run typecheck && vite build"
   },
   "dependencies": {
     "react": "18.3.1",

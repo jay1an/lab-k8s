@@ -1,12 +1,35 @@
 import { LiveApi } from './client'
 import type { PortalApi } from './client'
-import { createFixtureApi, PERSONAS, type Persona } from './fixtures'
-import { RESOURCE_SCENARIOS, type ResourceScenario } from './resources-fixtures'
+import { FIXTURE_ALLOWED } from '../lib/environment'
+
+export type Persona = 'basic' | 'gpu' | 'advanced' | 'admin' | 'onboarding'
+export type ResourceScenario =
+  | 'fresh'
+  | 'degraded'
+  | 'unknown'
+  | 'unsafe'
+  | 'expired'
+  | 'expired-failing'
+  | 'failing'
+  | 'session'
+  | 'stopped'
+
+export const PERSONAS: Persona[] = ['basic', 'gpu', 'advanced', 'admin', 'onboarding']
+export const RESOURCE_SCENARIOS: ResourceScenario[] = [
+  'fresh',
+  'degraded',
+  'unknown',
+  'unsafe',
+  'expired',
+  'expired-failing',
+  'failing',
+  'session',
+  'stopped',
+]
 
 export interface PortalEnv {
   mode: 'live' | 'fixture'
   persona: Persona | null
-  /** Demo-only resource/connection variants; ignored in live mode. */
   scenario: ResourceScenario
 }
 
@@ -46,18 +69,21 @@ function store(env: StoredEnv): void {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(env))
   } catch {
-    // Session storage can be unavailable in hardened browsers; preview mode
-    // still works for the current page, it just will not survive navigation.
+    // 会话存储可能被禁用；预览模式仍对当前页面有效。
   }
 }
 
 /**
- * Fixture mode is opt-in only. An explicit `?mode=` wins and is remembered for
- * the rest of the browsing session, so preview navigation and refresh keep the
- * selected persona. A live build never falls back to fixtures after an API
- * error: persistence only restores an explicitly chosen demo mode.
+ * 正式候选构建（VITE_ALLOW_FIXTURE!=true）完全忽略 `?mode=fixture`，
+ * 显式演示参数也不会生成假账号或假成功。评审/演示构建可显式开启。
  */
 export function readPortalEnv(search: string = window.location.search): PortalEnv {
+  if (!FIXTURE_ALLOWED) {
+    const env: PortalEnv = { mode: 'live', persona: null, scenario: 'fresh' }
+    store(env)
+    return env
+  }
+
   const params = new URLSearchParams(search)
   const explicitMode = params.get('mode')
   const explicitPersona = params.get('persona')
@@ -87,12 +113,19 @@ export function readPortalEnv(search: string = window.location.search): PortalEn
   return { mode: 'live', persona: null, scenario: 'fresh' }
 }
 
-export function createPortalApi(env: PortalEnv): PortalApi {
-  if (env.mode === 'fixture') return createFixtureApi(env.persona ?? 'basic', env.scenario)
+/**
+ * 演示适配器按需动态导入：正式构建中该分支被常量折叠，合成数据不会进入
+ * 生产 bundle，也不会在接口失败时被回退使用。
+ */
+export async function createPortalApi(env: PortalEnv): Promise<PortalApi> {
+  if (env.mode === 'fixture') {
+    if (!FIXTURE_ALLOWED) throw new Error('演示模式在当前构建中不可用')
+    const { createFixtureApi } = await import('./fixtures')
+    return createFixtureApi(env.persona ?? 'basic', env.scenario)
+  }
   return new LiveApi()
 }
 
-/** Used by tests and by the preview switcher. */
 export function clearPreviewMode(): void {
   try {
     window.sessionStorage.removeItem(STORAGE_KEY)
