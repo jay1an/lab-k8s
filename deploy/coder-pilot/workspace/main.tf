@@ -8,6 +8,10 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = "2.38.0"
     }
+    external = {
+      source  = "hashicorp/external"
+      version = "2.3.4"
+    }
   }
 }
 
@@ -379,24 +383,83 @@ resource "coder_app" "vscode_web" {
   }
 }
 
+# ---------------------------------------------------------------------------
+# Lab policy gate.
+#
+# Every managed workload in this template depends on this gate, so a refused
+# build cannot create a Pod. The helper reads its URL and provisioner token from
+# the provisioner environment; neither is a Terraform variable, query value or
+# output, and the workspace never sees the token.
+#
+# Start/create/update/restart must pass the gate. Stop and delete do not call
+# the Lab API: releasing capacity is the runtime's job, driven by observations.
+# ---------------------------------------------------------------------------
+locals {
+  gate_transitions = ["start", "create", "update", "restart"]
+  gate_enabled     = contains(local.gate_transitions, data.coder_workspace.current.transition)
+}
+
+data "external" "lab_policy_admit" {
+  count   = local.gate_enabled ? 1 : 0
+  program = ["lab-policy-helper"]
+
+  query = {
+    owner_id       = data.coder_workspace_owner.current.id
+    template_id    = data.coder_workspace.current.template_id
+    workspace_name = data.coder_workspace.current.name
+    transition     = data.coder_workspace.current.transition
+  }
+}
+
+resource "terraform_data" "lab_policy_gate" {
+  count = local.gate_enabled ? 1 : 0
+  input = data.external.lab_policy_admit[0].result
+
+  lifecycle {
+    precondition {
+      condition     = data.external.lab_policy_admit[0].result.allow == "true"
+      error_message = "Lab policy did not admit this workspace build."
+    }
+    precondition {
+      # The helper must return the trusted identity; a partial answer is a
+      # refusal, not a default.
+      condition = alltrue([
+        for key in ["namespace", "home_claim", "home_volume", "uid", "gid", "build_id", "reservation_id", "spec_revision"] :
+        can(data.external.lab_policy_admit[0].result[key]) && data.external.lab_policy_admit[0].result[key] != ""
+      ])
+      error_message = "Lab policy returned an incomplete admission result."
+    }
+  }
+}
+
 locals {
   positive_decimal = "[1-9][0-9]*([.][0-9]{1,3})?|0[.]([1-9][0-9]{0,2}|0[1-9][0-9]?|00[1-9])"
   username         = data.coder_workspace_owner.current.name
   home_path        = "/home/${local.username}"
   personal_home    = lookup(var.personal_homes, data.coder_workspace_owner.current.id, null)
-  # Coder omits the owner login type during the synthetic template import plan.
-  template_preview = data.coder_workspace_owner.current.login_type == null || data.coder_workspace_owner.current.login_type == ""
-  home_claim       = local.template_preview ? "coder-template-preview-only" : try(local.personal_home.claim, null)
-  posix_id         = local.template_preview ? 10000 : try(local.personal_home.uid, null)
-  scratch_gib      = tonumber(data.coder_parameter.scratch_gib.value)
-  scratch_mib      = local.scratch_gib * 1024
-  gpu_count        = data.coder_parameter.gpu_count.value
-  compute_nodes    = setunion([var.compute_node], var.alternate_compute_nodes)
-  workspace_name   = "coder-${data.coder_workspace.current.id}"
+  # A synthetic import plan has no transition and no build. It must stay
+  # distinguishable from a real build: real builds always run the gate.
+  template_preview = data.coder_workspace.current.transition == "" || data.coder_workspace.current.transition == null
+  gate             = local.gate_enabled ? data.external.lab_policy_admit[0].result : null
+
+  # Trusted identity comes from the gate (the Lab API's Home registration), not
+  # from a hand-maintained map. The map is only kept as a legacy cross-check.
+  home_claim     = local.template_preview ? "coder-template-preview-only" : try(local.gate.home_claim, null)
+  posix_id       = local.template_preview ? 10000 : try(tonumber(local.gate.uid), null)
+  posix_gid      = local.template_preview ? 10000 : try(tonumber(local.gate.gid), null)
+  home_volume    = local.template_preview ? "coder-template-preview-only" : try(local.gate.home_volume, null)
+  build_id       = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.build_id, "")
+  reservation_id = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.reservation_id, "")
+  spec_revision  = local.template_preview ? "1" : try(local.gate.spec_revision, "")
+  scratch_gib    = tonumber(data.coder_parameter.scratch_gib.value)
+  scratch_mib    = local.scratch_gib * 1024
+  gpu_count      = data.coder_parameter.gpu_count.value
+  compute_nodes  = setunion([var.compute_node], var.alternate_compute_nodes)
+  workspace_name = "coder-${data.coder_workspace.current.id}"
 
   # The workspace namespace is a server-side record. There is no fallback to a
   # shared namespace: a missing binding fails the plan instead.
-  namespace = local.template_preview ? "coder-preview" : try(local.personal_home.namespace, "")
+  namespace = local.template_preview ? "coder-preview" : try(local.gate.namespace, "")
 
   owner_label = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.id
   pool        = local.gpu_count == "0" ? "cpu" : var.gpu_pool
@@ -416,7 +479,10 @@ locals {
     "lab.example/workspace-id" = local.template_preview ? "template-preview" : data.coder_workspace.current.id
     # The runtime observer selects pods by this label. Without it the observer
     # cannot see workspace pods at all and the ledger never commits.
-    "lab.example/managed-by" = "lab-runtime"
+    "lab.example/managed-by"     = "lab-runtime"
+    "lab.example/build-id"       = local.build_id
+    "lab.example/reservation-id" = local.reservation_id
+    "lab.example/spec-revision"  = local.spec_revision
   })
 
   compute = merge({
@@ -439,7 +505,8 @@ locals {
 }
 
 resource "kubernetes_service_v1" "workspace" {
-  count = data.coder_workspace.current.start_count
+  count      = data.coder_workspace.current.start_count
+  depends_on = [terraform_data.lab_policy_gate]
 
   metadata {
     name      = local.workspace_name
@@ -458,12 +525,20 @@ resource "kubernetes_service_v1" "workspace" {
 }
 
 resource "kubernetes_deployment_v1" "workspace" {
-  count = data.coder_workspace.current.start_count
+  count      = data.coder_workspace.current.start_count
+  depends_on = [terraform_data.lab_policy_gate]
 
   lifecycle {
     precondition {
-      condition     = local.template_preview || local.personal_home != null
-      error_message = "Your account needs a persistent home volume. Ask a lab administrator to provision it before starting a workspace."
+      condition     = local.template_preview || (local.namespace != "" && local.home_claim != null && local.posix_id != null)
+      error_message = "Lab policy did not return a usable namespace and home identity for this build."
+    }
+    precondition {
+      # Legacy map, when present, must agree with the trusted result.
+      condition = local.template_preview || local.personal_home == null || (
+        local.personal_home.namespace == local.namespace && local.personal_home.claim == local.home_claim
+      )
+      error_message = "The legacy personal_homes entry disagrees with the trusted home registration."
     }
     precondition {
       condition     = local.template_preview || local.namespace != ""

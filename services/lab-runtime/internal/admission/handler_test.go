@@ -125,8 +125,11 @@ func deploymentObject() map[string]any {
 			"strategy": map[string]any{"type": "Recreate"},
 			"template": map[string]any{
 				"metadata": map[string]any{"labels": map[string]any{
-					project.WorkspaceIDLabel: testWorkspace,
-					"app":                    "coder-workspace",
+					project.WorkspaceIDLabel:     testWorkspace,
+					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/spec-revision":  "1",
+					"app":                        "coder-workspace",
 				}},
 				"spec": spec,
 			},
@@ -280,8 +283,11 @@ func TestControllerCreatedPodFollowsTheOwnerChain(t *testing.T) {
 		"metadata": map[string]any{
 			"name": "ws-abc-xyz", "namespace": testNamespace,
 			"labels": map[string]any{
-				project.WorkspaceIDLabel: testWorkspace,
-				project.OwnerIDLabel:     testOwner,
+				project.WorkspaceIDLabel:     testWorkspace,
+				project.OwnerIDLabel:         testOwner,
+				"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+				"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+				"lab.example/spec-revision":  "1",
 			},
 			"ownerReferences": []any{map[string]any{
 				"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "ws-abc", "controller": true,

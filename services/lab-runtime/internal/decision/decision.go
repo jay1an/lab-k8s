@@ -37,6 +37,11 @@ type Subject struct {
 	UserID      string `json:"user_id"`
 	Namespace   string `json:"namespace"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	// Round four: the exact admitted instance. A request that names a stale
+	// build or revision must not be allowed to keep consuming capacity.
+	BuildID       string `json:"build_id,omitempty"`
+	ReservationID string `json:"reservation_id,omitempty"`
+	SpecRevision  int64  `json:"spec_revision,omitempty"`
 }
 
 // Request is the resource shape admission extracted from the workload.

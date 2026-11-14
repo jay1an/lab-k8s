@@ -78,6 +78,8 @@ type fakePolicy struct {
 	statusReports []policy.NamespaceStatus
 	observations  []policy.Observation
 	releases      []string
+	releaseBodies []policy.ReleasedRequest
+	releaseFails  bool
 }
 
 func (f *fakePolicy) server(t *testing.T) *httptest.Server {
@@ -106,8 +108,14 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"accepted":1,"drifts":[]}`))
 		case strings.HasSuffix(r.URL.Path, "/released"):
-			parts := strings.Split(strings.TrimSuffix(r.URL.Path, "/released"), "/")
-			f.releases = append(f.releases, parts[len(parts)-1])
+			body := policy.ReleasedRequest{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.releaseBodies = append(f.releaseBodies, body)
+			f.releases = append(f.releases, body.WorkspaceID)
+			if f.releaseFails {
+				_, _ = w.Write([]byte(`{"released":false}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"released":true}`))
 		default:
 			http.NotFound(w, r)
@@ -230,7 +238,10 @@ func TestObservationCarriesUIDAndMissingState(t *testing.T) {
 		pods: []map[string]any{{
 			"metadata": map[string]any{
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
-				"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+				"labels": map[string]any{project.WorkspaceIDLabel: testWS,
+					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/spec-revision":  "1"},
 			},
 			"spec": map[string]any{"containers": []any{map[string]any{
 				"name":      "dev",
@@ -263,7 +274,10 @@ func TestListFailureIsNotDisappearance(t *testing.T) {
 		pods: []map[string]any{{
 			"metadata": map[string]any{
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
-				"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+				"labels": map[string]any{project.WorkspaceIDLabel: testWS,
+					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/spec-revision":  "1"},
 			},
 			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
 			"status": map[string]any{"phase": "Running"},
@@ -287,6 +301,154 @@ func TestListFailureIsNotDisappearance(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedReleaseKeepsEvidenceAndRetries(t *testing.T) {
+	policyAPI := &fakePolicy{state: state(true), releaseFails: true}
+	kubeAPI := &fakeKube{
+		applies: map[string]map[string]any{},
+		pods: []map[string]any{{
+			"metadata": map[string]any{
+				"name": "ws-a", "namespace": testNS, "uid": testUID,
+				"labels": map[string]any{
+					project.WorkspaceIDLabel:     testWS,
+					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/spec-revision":  "1",
+				},
+			},
+			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
+			"status": map[string]any{"phase": "Running"},
+		}},
+	}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+	kubeAPI.mu.Lock()
+	kubeAPI.pods = nil
+	kubeAPI.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("second reconcile: %v", err)
+	}
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("third reconcile: %v", err)
+	}
+
+	policyAPI.mu.Lock()
+	calls := len(policyAPI.releaseBodies)
+	policyAPI.mu.Unlock()
+	if calls == 0 {
+		t.Fatal("an unconfirmed release must be retried")
+	}
+	if ctrl.Stats().UnconfirmedReleases == 0 {
+		t.Fatal("the unconfirmed release must be counted")
+	}
+
+	// The evidence was kept: a later confirmation releases the same instance.
+	policyAPI.mu.Lock()
+	policyAPI.releaseFails = false
+	policyAPI.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("fourth reconcile: %v", err)
+	}
+	if ctrl.Stats().Releases != 1 {
+		t.Fatalf("releases = %d, want 1", ctrl.Stats().Releases)
+	}
+	policyAPI.mu.Lock()
+	defer policyAPI.mu.Unlock()
+	last := policyAPI.releaseBodies[len(policyAPI.releaseBodies)-1]
+	if last.ObjectUID != testUID || last.BuildID == "" || last.ReservationID == "" || last.SpecRevision != 1 || last.ScanID == "" {
+		t.Fatalf("release body lost the instance identity: %+v", last)
+	}
+}
+
+func TestObservationCarriesScanAndInstanceIdentity(t *testing.T) {
+	policyAPI := &fakePolicy{state: state(true)}
+	kubeAPI := &fakeKube{
+		applies: map[string]map[string]any{},
+		pods: []map[string]any{{
+			"metadata": map[string]any{
+				"name": "ws-a", "namespace": testNS, "uid": testUID,
+				"labels": map[string]any{
+					project.WorkspaceIDLabel:     testWS,
+					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/spec-revision":  "4",
+				},
+			},
+			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
+			"status": map[string]any{"phase": "Running"},
+		}},
+	}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	policyAPI.mu.Lock()
+	obs := policyAPI.observations[0]
+	policyAPI.mu.Unlock()
+	if obs.ScanID == "" || !obs.ListComplete {
+		t.Fatalf("observation lacks scan evidence: %+v", obs)
+	}
+	if obs.BuildID == "" || obs.ReservationID == "" || obs.SpecRevision != 4 {
+		t.Fatalf("observation lacks instance identity: %+v", obs)
+	}
+
+	// A pod without the protected labels is not evidence for any reservation.
+	kubeAPI.mu.Lock()
+	kubeAPI.pods[0]["metadata"].(map[string]any)["labels"] = map[string]any{project.WorkspaceIDLabel: testWS}
+	kubeAPI.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("reconcile without labels: %v", err)
+	}
+	if ctrl.Stats().SkippedPods == 0 {
+		t.Fatal("a pod without instance labels must be skipped, not reported")
+	}
+}
+
+func TestMissingObservationKeepsNameAndUID(t *testing.T) {
+	policyAPI := &fakePolicy{state: state(true)}
+	kubeAPI := &fakeKube{
+		applies: map[string]map[string]any{},
+		pods: []map[string]any{{
+			"metadata": map[string]any{
+				"name": "ws-a", "namespace": testNS, "uid": testUID,
+				"labels": map[string]any{
+					project.WorkspaceIDLabel:     testWS,
+					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/spec-revision":  "1",
+				},
+			},
+			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
+			"status": map[string]any{"phase": "Running"},
+		}},
+	}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+	kubeAPI.mu.Lock()
+	kubeAPI.pods = nil
+	kubeAPI.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("second reconcile: %v", err)
+	}
+	policyAPI.mu.Lock()
+	defer policyAPI.mu.Unlock()
+	var missing *policy.Observation
+	for i := range policyAPI.observations {
+		if policyAPI.observations[i].State == "missing" {
+			missing = &policyAPI.observations[i]
+		}
+	}
+	if missing == nil {
+		t.Fatal("no missing observation was reported")
+	}
+	if missing.Name != "ws-a" || missing.UID != testUID || !missing.ListComplete || missing.ScanID == "" {
+		t.Fatalf("missing observation dropped the object identity: %+v", missing)
+	}
+}
+
 func TestReleaseNeedsRepeatedMissesAfterARealObservation(t *testing.T) {
 	policyAPI := &fakePolicy{state: state(true)}
 	kubeAPI := &fakeKube{
@@ -294,7 +456,10 @@ func TestReleaseNeedsRepeatedMissesAfterARealObservation(t *testing.T) {
 		pods: []map[string]any{{
 			"metadata": map[string]any{
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
-				"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+				"labels": map[string]any{project.WorkspaceIDLabel: testWS,
+					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
+					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/spec-revision":  "1"},
 			},
 			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
 			"status": map[string]any{"phase": "Running"},

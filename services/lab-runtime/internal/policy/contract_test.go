@@ -145,7 +145,13 @@ func TestClientUsesBearerAndFrozenPaths(t *testing.T) {
 		t.Fatalf("observations: %v", err)
 	}
 
-	released, err := client.ReleaseWorkspace(context.Background(), "22222222-2222-4222-8222-222222222222", "stopped")
+	released, err := client.ReleaseWorkspace(context.Background(), ReleasedRequest{
+		WorkspaceID: "22222222-2222-4222-8222-222222222222", CoderUserID: testUser,
+		Namespace: "coder-u-" + testUser, BuildID: "33333333-3333-4333-8333-333333333333",
+		ReservationID: "44444444-4444-4444-8444-444444444444", SpecRevision: 1,
+		ObjectUID: "abcdef01-2345-6789-abcd-ef0123456789", Reason: "stopped",
+		ObservedAt: time.Now().UTC(), ScanID: "55555555-5555-4555-8555-555555555555",
+	})
 	if err != nil || !released {
 		t.Fatalf("release: %v %v", released, err)
 	}

@@ -125,9 +125,13 @@ func TestIntegrationNamespaceAndObservations(t *testing.T) {
 
 	obs := []policy.Observation{{
 		WorkspaceID: workspace, CoderUserID: userID, Namespace: namespace,
-		Kind: "pod", Name: "coder-ws-0", UID: "abcdef01-2345-6789-abcd-ef0123456789",
+		BuildID:       "33333333-3333-4333-8333-333333333333",
+		ReservationID: "44444444-4444-4444-8444-444444444444",
+		SpecRevision:  1,
+		Kind:          "pod", Name: "coder-ws-0", UID: "abcdef01-2345-6789-abcd-ef0123456789",
 		State: "running", CPU: 4000, Memory: 16 << 30,
 		ObservedAt: time.Now().UTC(), Source: "kubernetes",
+		ScanID: "55555555-5555-4555-8555-555555555555", ListComplete: true,
 	}}
 	oack, err := client.ReportObservations(context.Background(), obs)
 	if err != nil {
@@ -169,7 +173,16 @@ func TestIntegrationDecideIsReadOnlyAndDeniesUnknownWorkspace(t *testing.T) {
 
 func TestIntegrationReleasedIsIdempotent(t *testing.T) {
 	client := newClient(t)
-	released, err := client.ReleaseWorkspace(context.Background(), workspace, "stopped")
+	released, err := client.ReleaseWorkspace(context.Background(), policy.ReleasedRequest{
+		WorkspaceID: workspace, CoderUserID: userID, Namespace: namespace,
+		BuildID:       "33333333-3333-4333-8333-333333333333",
+		ReservationID: "44444444-4444-4444-8444-444444444444",
+		SpecRevision:  1,
+		ObjectUID:     "abcdef01-2345-6789-abcd-ef0123456789",
+		Reason:        "stopped",
+		ObservedAt:    time.Now().UTC(),
+		ScanID:        "55555555-5555-4555-8555-555555555555",
+	})
 	if err != nil {
 		t.Fatalf("release: %v", err)
 	}

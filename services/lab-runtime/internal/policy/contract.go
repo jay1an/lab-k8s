@@ -118,20 +118,30 @@ type ReportAck struct {
 }
 
 // Observation is one real Kubernetes object, reported as evidence.
+//
+// Round four requires the full trusted identity on every observation, plus a
+// scan id per successful listing. A missing object keeps the name and UID it had
+// when it was last seen: the server must be able to tell "this exact instance
+// disappeared" from "I never saw one".
 type Observation struct {
-	WorkspaceID string    `json:"workspace_id"`
-	CoderUserID string    `json:"coder_user_id"`
-	Namespace   string    `json:"namespace"`
-	Kind        string    `json:"kind"`
-	Name        string    `json:"name,omitempty"`
-	UID         string    `json:"uid,omitempty"`
-	State       string    `json:"state"`
-	CPU         int64     `json:"cpu_millicores,omitempty"`
-	Memory      int64     `json:"memory_bytes,omitempty"`
-	GPUStandard int       `json:"gpu_standard,omitempty"`
-	GPUPremium  int       `json:"gpu_premium,omitempty"`
-	ObservedAt  time.Time `json:"observed_at"`
-	Source      string    `json:"source"`
+	WorkspaceID   string    `json:"workspace_id"`
+	CoderUserID   string    `json:"coder_user_id"`
+	Namespace     string    `json:"namespace"`
+	BuildID       string    `json:"build_id"`
+	ReservationID string    `json:"reservation_id"`
+	SpecRevision  int64     `json:"spec_revision"`
+	Kind          string    `json:"kind"`
+	Name          string    `json:"name"`
+	UID           string    `json:"uid"`
+	State         string    `json:"state"`
+	CPU           int64     `json:"cpu_millicores,omitempty"`
+	Memory        int64     `json:"memory_bytes,omitempty"`
+	GPUStandard   int       `json:"gpu_standard,omitempty"`
+	GPUPremium    int       `json:"gpu_premium,omitempty"`
+	ObservedAt    time.Time `json:"observed_at"`
+	Source        string    `json:"source"`
+	ScanID        string    `json:"scan_id"`
+	ListComplete  bool      `json:"list_complete"`
 }
 
 // ObservationAck returns the drifts W2 derived.
@@ -277,12 +287,26 @@ func (c *Client) ReportObservations(ctx context.Context, observations []Observat
 	return ack, err
 }
 
-// ReleaseWorkspace reports that a workspace genuinely disappeared.
-func (c *Client) ReleaseWorkspace(ctx context.Context, workspaceID string, reason string) (bool, error) {
-	if reason == "" {
-		reason = "reclaimed"
+// ReleasedRequest names one exact instance, never "the latest live one".
+type ReleasedRequest struct {
+	WorkspaceID   string    `json:"workspace_id"`
+	CoderUserID   string    `json:"coder_user_id"`
+	Namespace     string    `json:"namespace"`
+	BuildID       string    `json:"build_id"`
+	ReservationID string    `json:"reservation_id"`
+	SpecRevision  int64     `json:"spec_revision"`
+	ObjectUID     string    `json:"object_uid"`
+	Reason        string    `json:"reason"`
+	ObservedAt    time.Time `json:"observed_at"`
+	ScanID        string    `json:"scan_id"`
+}
+
+// ReleaseWorkspace reports that one exact workspace instance disappeared.
+func (c *Client) ReleaseWorkspace(ctx context.Context, req ReleasedRequest) (bool, error) {
+	if req.Reason == "" {
+		req.Reason = "reclaimed"
 	}
-	body, err := json.Marshal(map[string]string{"reason": reason})
+	body, err := json.Marshal(req)
 	if err != nil {
 		return false, err
 	}
@@ -290,7 +314,7 @@ func (c *Client) ReleaseWorkspace(ctx context.Context, workspaceID string, reaso
 		Released bool `json:"released"`
 	}{}
 	_, err = c.do(ctx, http.MethodPost,
-		"/internal/v1/workspaces/"+url.PathEscape(workspaceID)+"/released", body, &out)
+		"/internal/v1/workspaces/"+url.PathEscape(req.WorkspaceID)+"/released", body, &out)
 	return out.Released, err
 }
 

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"lab.example.org/lab-runtime/internal/desired"
+	"lab.example.org/lab-runtime/internal/id"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -36,11 +37,17 @@ type State struct {
 	Observed map[string]Observed `json:"observed"`
 }
 
-// Observed is the last evidence for one workspace.
+// Observed is the last evidence for one workspace instance. The identity is
+// kept so a later "missing" observation can name the exact object that went
+// away instead of sending an empty one.
 type Observed struct {
-	UID      string    `json:"uid,omitempty"`
-	LastSeen time.Time `json:"last_seen,omitempty"`
-	Misses   int       `json:"misses,omitempty"`
+	UID           string    `json:"uid,omitempty"`
+	Name          string    `json:"name,omitempty"`
+	BuildID       string    `json:"build_id,omitempty"`
+	ReservationID string    `json:"reservation_id,omitempty"`
+	SpecRevision  int64     `json:"spec_revision,omitempty"`
+	LastSeen      time.Time `json:"last_seen,omitempty"`
+	Misses        int       `json:"misses,omitempty"`
 }
 
 // ConfigMapStore keeps the state in a ConfigMap in the controller's namespace.
@@ -143,14 +150,17 @@ type Controller struct {
 
 // Stats is a snapshot of counters.
 type Stats struct {
-	Reconciles   int64 `json:"reconciles"`
-	Applied      int64 `json:"applied"`
-	StaleSkipped int64 `json:"stale_skipped"`
-	Users        int   `json:"users"`
-	Observations int64 `json:"observations"`
-	Releases     int64 `json:"releases"`
-	Errors       int64 `json:"errors"`
-	LastRevision int64 `json:"last_revision"`
+	Reconciles          int64 `json:"reconciles"`
+	Applied             int64 `json:"applied"`
+	StaleSkipped        int64 `json:"stale_skipped"`
+	Users               int   `json:"users"`
+	Observations        int64 `json:"observations"`
+	Releases            int64 `json:"releases"`
+	UnconfirmedReleases int64 `json:"unconfirmed_releases"`
+	ListFailures        int64 `json:"list_failures"`
+	SkippedPods         int64 `json:"skipped_pods"`
+	Errors              int64 `json:"errors"`
+	LastRevision        int64 `json:"last_revision"`
 }
 
 func (c *Controller) Stats() Stats {
@@ -318,18 +328,28 @@ func (c *Controller) staleRevision(ctx context.Context, namespace string, revisi
 // as "the object disappeared".
 func (c *Controller) observe(ctx context.Context, state policy.DesiredState, next *State) error {
 	namespaces := map[string]policy.User{}
+	ownerOf := map[string]policy.User{}
 	for _, user := range state.Users {
 		namespaces[user.Namespace] = user
+		for _, ws := range user.Workspaces {
+			ownerOf[ws.ID] = user
+		}
 	}
 	now := c.now()
+	scanID := id.New()
 	pods, err := c.Client.ListObjects(ctx, project.PodResource, "", "")
 	if err != nil {
-		// Network/permission failure: keep the previous state and report
-		// nothing, so nothing is released on a transient error.
+		// A failed listing is "unknown", never "disappeared": report nothing
+		// and keep every previous UID so nothing is released.
+		c.mu.Lock()
+		c.stats.ListFailures++
+		c.mu.Unlock()
 		return fmt.Errorf("list pods: %w", err)
 	}
+
 	live := map[string]bool{}
 	observations := make([]policy.Observation, 0, len(pods))
+	skipped := 0
 	for _, pod := range pods {
 		meta := nestedMap(pod, "metadata")
 		namespace, _ := meta["namespace"].(string)
@@ -342,36 +362,58 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		if workspaceID == "" {
 			continue
 		}
+		identity, ok := identityFromLabels(labels)
+		if !ok {
+			// A workspace pod without the trusted build identity cannot be
+			// evidence for any reservation.
+			skipped++
+			continue
+		}
 		uid, _ := meta["uid"].(string)
+		podName, _ := meta["name"].(string)
+		if uid == "" || podName == "" {
+			skipped++
+			continue
+		}
 		stateName := podState(pod)
+		observations = append(observations, policy.Observation{
+			WorkspaceID: workspaceID, CoderUserID: user.UserID, Namespace: namespace,
+			BuildID: identity.BuildID, ReservationID: identity.ReservationID, SpecRevision: identity.SpecRevision,
+			Kind: "pod", Name: podName, UID: uid, State: stateName,
+			CPU: podCPU(pod), Memory: podMemory(pod), GPUStandard: podGPU(pod),
+			ObservedAt: now, Source: "kubernetes", ScanID: scanID, ListComplete: true,
+		})
 		if stateName == "succeeded" || stateName == "failed" {
-			// Finished pods are still evidence, but they do not hold capacity.
-			observations = append(observations, observationFor(user, namespace, workspaceID, name(meta), uid, stateName, pod, now))
+			// Finished pods are evidence but hold no capacity.
 			continue
 		}
 		live[workspaceID] = true
-		next.Observed[workspaceID] = Observed{UID: uid, LastSeen: now, Misses: 0}
-		observations = append(observations, observationFor(user, namespace, workspaceID, name(meta), uid, stateName, pod, now))
+		next.Observed[workspaceID] = Observed{
+			UID: uid, Name: podName,
+			BuildID: identity.BuildID, ReservationID: identity.ReservationID, SpecRevision: identity.SpecRevision,
+			LastSeen: now, Misses: 0,
+		}
 	}
 
-	// Workspaces the backend knows about but which have no pod right now.
-	misses := map[string]int{}
+	// Workspaces the backend knows about but which have no pod in this scan.
 	for _, user := range state.Users {
 		for _, ws := range user.Workspaces {
 			if live[ws.ID] {
 				continue
 			}
 			prev := next.Observed[ws.ID]
-			misses[ws.ID] = prev.Misses + 1
-			next.Observed[ws.ID] = Observed{UID: prev.UID, LastSeen: prev.LastSeen, Misses: misses[ws.ID]}
+			if prev.UID == "" || prev.Name == "" {
+				// Never observed: there is no exact object to call missing, and
+				// a nameless observation would be rejected by the schema.
+				continue
+			}
+			prev.Misses++
+			next.Observed[ws.ID] = prev
 			observations = append(observations, policy.Observation{
-				WorkspaceID: ws.ID,
-				CoderUserID: user.UserID,
-				Namespace:   user.Namespace,
-				Kind:        "pod",
-				State:       "missing",
-				ObservedAt:  now,
-				Source:      "kubernetes",
+				WorkspaceID: ws.ID, CoderUserID: user.UserID, Namespace: user.Namespace,
+				BuildID: prev.BuildID, ReservationID: prev.ReservationID, SpecRevision: prev.SpecRevision,
+				Kind: "pod", Name: prev.Name, UID: prev.UID, State: "missing",
+				ObservedAt: now, Source: "kubernetes", ScanID: scanID, ListComplete: true,
 			})
 		}
 	}
@@ -389,11 +431,11 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		}
 		c.mu.Lock()
 		c.stats.Observations += int64(len(observations))
+		c.stats.SkippedPods += int64(skipped)
 		c.mu.Unlock()
 	}
 
-	// Release only with enough evidence: a previously observed UID, several
-	// consecutive successful listings without it, and the object still absent.
+	// Release only one exact instance, and only after the server confirms.
 	threshold := c.ReleaseAfterMisses
 	if threshold <= 0 {
 		threshold = 2
@@ -402,18 +444,56 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		if seen.Misses < threshold || seen.UID == "" {
 			continue
 		}
-		released, err := c.Policy.ReleaseWorkspace(ctx, wsID, "stopped")
+		user, ok := ownerOf[wsID]
+		if !ok {
+			continue
+		}
+		released, err := c.Policy.ReleaseWorkspace(ctx, policy.ReleasedRequest{
+			WorkspaceID: wsID, CoderUserID: user.UserID, Namespace: user.Namespace,
+			BuildID: seen.BuildID, ReservationID: seen.ReservationID, SpecRevision: seen.SpecRevision,
+			ObjectUID: seen.UID, Reason: "stopped", ObservedAt: now, ScanID: scanID,
+		})
 		if err != nil {
+			// Keep the evidence and retry on the next scan.
 			return fmt.Errorf("release workspace %s: %w", wsID, err)
 		}
-		if released {
+		if !released {
+			// The server did not confirm (another object still exists, or the
+			// reservation is already gone). Keep the UID and retry.
 			c.mu.Lock()
-			c.stats.Releases++
+			c.stats.UnconfirmedReleases++
 			c.mu.Unlock()
+			continue
 		}
 		delete(next.Observed, wsID)
+		c.mu.Lock()
+		c.stats.Releases++
+		c.mu.Unlock()
 	}
 	return nil
+}
+
+// identity is the trusted build identity carried on a managed pod.
+type identity struct {
+	BuildID       string
+	ReservationID string
+	SpecRevision  int64
+}
+
+// identityFromLabels reads and validates the protected labels. A pod that lacks
+// them predates round four or was created outside the gate; it is not evidence.
+func identityFromLabels(labels map[string]any) (identity, bool) {
+	buildID, _ := labels["lab.example/build-id"].(string)
+	reservationID, _ := labels["lab.example/reservation-id"].(string)
+	revisionRaw, _ := labels["lab.example/spec-revision"].(string)
+	if buildID == "" || reservationID == "" || revisionRaw == "" {
+		return identity{}, false
+	}
+	revision, err := strconv.ParseInt(revisionRaw, 10, 64)
+	if err != nil || revision < 1 {
+		return identity{}, false
+	}
+	return identity{BuildID: buildID, ReservationID: reservationID, SpecRevision: revision}, true
 }
 
 func podState(pod map[string]any) string {

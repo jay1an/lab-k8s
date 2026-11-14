@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -236,6 +237,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// instance is the round-four instance identity carried on a managed pod.
+type instance struct {
+	BuildID       string
+	ReservationID string
+	SpecRevision  int64
+}
+
+// instanceFromLabels requires the protected labels. Without them the object
+// cannot be tied to the reservation that admitted it, so it is refused rather
+// than validated against "whatever is currently live".
+func instanceFromLabels(labels map[string]string) (instance, error) {
+	buildID := labels["lab.example/build-id"]
+	reservationID := labels["lab.example/reservation-id"]
+	revisionRaw := labels["lab.example/spec-revision"]
+	if buildID == "" || reservationID == "" || revisionRaw == "" {
+		return instance{}, fmt.Errorf("the workload is missing the trusted instance labels (build-id, reservation-id, spec-revision)")
+	}
+	if !uuidPattern.MatchString(buildID) || !uuidPattern.MatchString(reservationID) {
+		return instance{}, fmt.Errorf("the workload instance labels are not canonical UUIDs")
+	}
+	revision, err := strconv.ParseInt(revisionRaw, 10, 64)
+	if err != nil || revision < 1 {
+		return instance{}, fmt.Errorf("spec-revision %q is not a positive integer", revisionRaw)
+	}
+	return instance{BuildID: buildID, ReservationID: reservationID, SpecRevision: revision}, nil
+}
+
 // --- decision logic -----------------------------------------------------
 
 // Review decides one admission request. It never mutates policy state.
@@ -278,6 +306,10 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	if err != nil {
 		return h.deny(resp, decision.CodeAccessDenied, err.Error())
 	}
+	instance, err := instanceFromLabels(workload.PodLabels)
+	if err != nil {
+		return h.deny(resp, decision.CodeAccessDenied, err.Error())
+	}
 
 	// Cheap, backend-independent security screening first.
 	if violations := StaticViolations(workload, decision.Constraints{}); len(violations) > 0 {
@@ -311,9 +343,12 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 		return h.deny(resp, decision.CodePolicyUnavailable, "no policy backend is configured")
 	}
 	verdict, err = h.Decisions.Decide(ctx, decision.Subject{
-		UserID:      info.Owner,
-		Namespace:   req.Namespace,
-		WorkspaceID: workspaceID,
+		UserID:        info.Owner,
+		Namespace:     req.Namespace,
+		WorkspaceID:   workspaceID,
+		BuildID:       instance.BuildID,
+		ReservationID: instance.ReservationID,
+		SpecRevision:  instance.SpecRevision,
 	}, request)
 	if err != nil {
 		return h.deny(resp, decision.CodePolicyUnavailable, "policy backend unavailable: "+err.Error())
