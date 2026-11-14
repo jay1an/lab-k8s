@@ -1,5 +1,7 @@
 # 本轮接口入口
 
+最新结果：[R5J本机集成验收通过](../docs/reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。v1.1与v1.2冻结schema未改变，实际Resources/Policy/PG/LiveApi在模拟Kube/Coder上游下通过成功/拒绝/来源故障路径；不等同真实官方Coder/集群/IDE或NAS验收。当前进入用户网页反馈，以下阶段说明作为历史保留。
+
 第五轮增加[资源/本人工作区/连接只读开发约定](R5-RESOURCES-ACCESS.md)与 `portal-resources-access.v1.2.openapi.json`，v1.1 原接口不变。四方初稿已合成但[统筹验收未通过](../docs/reports/COORDINATOR-R5.md)，按 `coordination-round5-review-v1` 修订；不能因 schema/各自 mock 已过就宣称真正接线与现场连接可用。
 
 第四轮合成定位为 `coordination-round4-integrated-v1`，统一规则见 [FREEZE-v1.1](FREEZE-v1.1.md) 与 [R4 证据补充](R4-EVIDENCE.md)。公开 Portal v1.1 不变；本机跨服务主流程通过，正式 Coder/集群/硬配额仍未现场验收，不能据此直接发布。

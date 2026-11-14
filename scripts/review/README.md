@@ -41,3 +41,11 @@ R2/R3 的 `.txt` 是历史证据，接口签名已演进，不保证直接复制
 `policy-r5f-boundaries_test.go.txt` 是另三项结构边界：null数字、空allocated对象、null卡数不得在Go DTO里成为已知0。临时复制到 `services/lab-policy/internal/httpapi/coordinator_r5f_boundary_test.go`，运行 `go test -run TestCoordinatorR5F -v ./internal/httpapi` 后删除本次临时文件；它不依赖 PG。当前三项失败，旧24项仍全过。
 
 临时插入探针会改变模块文件列表，**不能与同一模块的普通test/vet/typecheck同时运行**。修订与现场限制见 `docs/coordination/workers/ROUND5-JOINT.md` 和 `docs/reports/COORDINATOR-R5F.md`。
+
+## R5J 当前通过与评审入口
+
+在合成点 `287a685`，原24项、R5F数字边界和 `r5-cross-service.py` 均通过。运行 `python3 scripts/review/r5-cross-service.py --portal-tests` 可在同一套真实服务/隔离新库上显式执行原v1.1的9项，以及v1.2的8项（健康与部分来源故障分别运行）。foreign/stopped fixture及三类会话已配置，避免条件性早退；资源池仅在本脚本创建的随机测试库显式seed，不修改生产默认值。
+
+加 `--serve --port 4190`：所有检查成功后构建并保留中文评审页、实际API和测试库；Gateway只绑定回环，VITE评审标识启用，链接域名使用review.invalid，避免误开现网。SIGTERM/SIGINT退出会清理自身进程/随机库；其他服务不受影响。端口被占用时换空闲端口，绝不关闭别人服务。该模式保持运行，因此不是等待它返回退出0才可验收；日志的全部检查为0且输出 `REVIEW_PORTAL_READY` 表示已就绪。
+
+具体证据见 `docs/reports/COORDINATOR-R5J.md`，用户入口见 `docs/coordination/PORTAL-PREVIEW.md`。真实官方Coder/集群/PTY/IDE/配额/NAS仍未现场验证，HTTP模拟不能替代。界面反馈合并给W4，不重复派发历史后台任务。

@@ -1,6 +1,35 @@
 # 网页预览与验收
 
-当前可先看**第五轮中文演示**：4185，代码 `worker/w4-round5` 的 R5 交付，资源与工作区全部为合成数据。统筹已实际检查桌面/390px 布局；[功能验收未通过](../reports/COORDINATOR-R5.md)，仍需原四个 worker 按[修订提示词](workers/ROUND5-FIXES.md)补齐，不能将演示按钮当原生连接成功。
+## 当前：4190中文集成评审版
+
+本次统一使用 **4190**，定位 `coordination-round5-integrated-v1`，本机[集成验收已通过](../reports/COORDINATOR-R5J.md)。前端通过HTTP读取实际Lab Resources/Policy和独立测试数据库，申请/审批会真的写入这份隔离数据；**账号、节点、显卡遥测和Coder工作区上游仍是模拟**，不是现网资源。连接目标使用`.review.invalid`，此处验收入口/状态，不验证真实终端和IDE连通。
+
+在自己电脑保持普通用户SSH转发运行：
+
+```sh
+ssh -N -L 4190:127.0.0.1:4190 jay1an@lab-control-01
+```
+
+- [成员资源看板](http://127.0.0.1:4190/lab/resources?token=member)：看分配/实际用量、展开型号/单卡显存/逐卡状态；已分配但0%仍占用。
+- [我的工作区](http://127.0.0.1:4190/lab/workspaces?token=member)：查看“连接服务在线”、六种工具入口、已停止工作区。
+- [管理员审批](http://127.0.0.1:4190/lab/admin/approvals?token=admin)：可测试批准成员申请、自审批拒绝、查看测试审计。
+- [高级成员](http://127.0.0.1:4190/lab/?token=advanced)：已在隔离回归中设为advanced，但没有管理员入口。
+
+建议按成员提交→管理员审批→成员读回的顺序检查；角色选择会设置同源测试Cookie，同浏览器其他localhost评审标签可能随之换会话。`token=member/admin/advanced`仅为测试角色别名，不是真实凭据；重定向后别名移除并明确mode=live，不能因后台失败回退演示。
+
+当前评审只运行Lab Resources/Policy，不运行真实Runtime/StorageRunner：Home开通队列、硬配额和实际工作区启动都不能在此当成现场通过。Premium/Scratch继续按未开放展示，真实NAS待到货后验收。root/现网未改。
+
+界面反馈先集中到 [R5网页验收意见](PORTAL-REVIEW-R5.md)。已记录两类微调：页脚“正式环境”应准确表示API模式；横幅应注明资源亦模拟；`allocatable`中文化。无需重开后台修复轮次。
+
+### 本机启动/停止（统筹使用）
+
+运行 `python3 scripts/review/r5-cross-service.py --portal-tests --serve --port 4190` 会先创建随机隔离测试库、执行17个不同live用例（新8项健康/故障各一轮）、构建带评审横幅的页面，仅在全部检查通过后保留回环服务。4190被占用时选择其他回环端口，不关闭他人进程。每次新库保证回归可重复，不对已有评审库重复跑有状态的申请测试。
+
+活跃实例PID/地址/测试库名在忽略的 `target/review-round5/cross-service/review-stack.json`。停止自己实例的Python父进程会清理它的子进程/随机测试库；只操作与该文件匹配的本任务进程。服务日志、测试输出和构建均在相邻忽略目录。浏览器检查借助CDP回环转发，不代表用户SSH已经配置。
+
+## 历史：4185纯中文演示
+
+4185是此前的纯中文fixture演示，保留供比较布局；不能用作新共同版本的接口或真实连接证据。此前[失败记录](../reports/COORDINATOR-R5.md)所列核心问题已在R5J本机版本关闭，旧提示词不要重发。
 
 在自己的电脑保持普通用户转发：
 

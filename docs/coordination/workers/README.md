@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**当前无需重发旧任务。第五轮本机集成已通过**，见 [R5J统筹报告](../../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。进入[中文网页联合验收](../PORTAL-PREVIEW.md)：4190为实际API/隔离库、上游资源与Coder模拟。用户与统筹意见先集中[记录](../PORTAL-REVIEW-R5.md)，再给W4一份界面微调；现场root/集群/真实IDE仍待联合验收。以下全部为历史派工，不能自动重跑。
+
 **当前派工：[共同链路补修](ROUND5-JOINT.md)，基线 `coordination-round5-joint-review-v1`。** 四方修订已完成，原24项全过；实际服务联调仍有已复现的资源接缝，见 [R5F报告](../../reports/COORDINATOR-R5F.md)。继续现有 worker，不新开：
 
 | Worker | 当前任务 |

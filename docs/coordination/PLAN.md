@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+最新阶段：[R5J本机集成已通过](../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。当前与用户[验收4190中文评审页](PORTAL-PREVIEW.md)，把[界面意见](PORTAL-REVIEW-R5.md)合并给W4，不重发已通过的后台任务。评审页使用实际API/独立库，上游Kube/Coder/资源为模拟，官方候选、真实连接、集群/存储仍待现场，root边界不变。以下为历史进度。
+
 最新共同复验：原24项已全部通过，实际 Resources/Policy/LiveApi 链路暴露少量接缝，见 [R5F 报告](../reports/COORDINATOR-R5F.md)。按 [ROUND5-JOINT](workers/ROUND5-JOINT.md) 从 `coordination-round5-joint-review-v1` 只补 W1/W2，W4对共同版验收与连接服务文案，W3本机通过不返工；未开放现场写入。以下为此前阶段记录。
 
 当前进度：第五轮四方已交付合成，但[统筹验收未通过](../reports/COORDINATOR-R5.md)。沿用 W1–W4 按 [R5 修订任务](workers/ROUND5-FIXES.md) 关闭统计、接线、连接与页面状态失败；共同基线 `coordination-round5-review-v1`。统筹只指导/审查/复验，不代修；中文 4185 演示可先提界面意见，不是实时功能验收。原公开 v1.1 与只读扩展 schema 不变，现场写入仍待联合验收。

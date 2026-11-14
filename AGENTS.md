@@ -2,6 +2,7 @@
 
 ## 开始工作
 
+- **最新阶段：R5本机集成验收已通过**，见 `docs/reports/COORDINATOR-R5J.md`，定位 `coordination-round5-integrated-v1`。原24项、3个数字边界、模块Go/PG/vet、前端44项、实际LiveApi原9项及新增8项（健康/部分故障各一轮）通过。当前进入用户中文网页联合验收，4190为实际Lab API/独立测试库，最上游Kube/Coder仍模拟，不能当现网或真实PTY/IDE通过。原worker修订已完成，不重发下方历史任务；UI微调及用户意见集中在 `docs/coordination/PORTAL-REVIEW-R5.md`，再给W4。root/现场边界不变。
 - 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：官方 Coder 成品、公开 API、可信模板和独立 Lab API/Portal，不改上游 Coder Go/React，不依赖旧 bridge。第四轮 worker 已交付并由统筹集成，当前现状见 `docs/reports/COORDINATOR-R4.md`，定位标签 `coordination-round4-integrated-v1`。下一阶段先用户界面验收和官方候选准备，不自动重跑旧提示词。接口仍为 `contracts/FREEZE-v1.1.md`、`contracts/R4-EVIDENCE.md` 与公开 Portal v1.1；试点不同 build/改规格先停止并确认释放，不能提前退还运行中占用。
 - 用户最新派工见 `docs/coordination/workers/ROUND5.md`：沿用 W1–W4，实现中文 Lab Portal、全部节点/逐卡资源和本人工作区原生连接；统筹负责指导/审查/验收，实现由 worker 完成，不自行新增 worker/子代理。第五轮基线 `coordination-round5-v1`；只读扩展开发契约 `contracts/R5-RESOURCES-ACCESS.md` 与 `contracts/portal-resources-access.v1.2.openapi.json`。v1.1 原接口继续冻结，新功能尚未验收。中文要求覆盖旧文档/提示词的英文 UI 要求；GPU 等级只作显示标签，硬件型号/单卡显存/数量独立可见，已有权限检查不能放开。
 - 当前四方 R5 已合成但**未通过统筹验收**，见 `docs/reports/COORDINATOR-R5.md`。修订从 `coordination-round5-review-v1` 开始，先读 `docs/coordination/workers/ROUND5-FIXES.md` 和对应 `R5F-W<n>-*.md`；仍沿用原四个 worker，统筹不代修产品。现有模块测试/前端构建通过不等于 24 个新增验收场景通过；W2 须完成真正 W3/生产配置接线，不能继续交未注入 provider。中文 4185 仅演示数据，原 4182 本次探测未响应，不代表可用的新功能。

@@ -1,5 +1,7 @@
 # 第五轮统筹验收清单
 
+**最新：R5J本机集成已通过**，见 `docs/reports/COORDINATOR-R5J.md`，定位 `coordination-round5-integrated-v1`。当前用户网页联合验收，界面标识/中文微调列在 `PORTAL-REVIEW-R5.md`；真实官方Coder、集群、PTY/IDE及NAS现场项仍未执行。下方旧状态为历史记录，不能覆盖本结论的具体范围。
+
 最新状态：原24项已经关闭，实际共同链路仍有少量接缝，详见 `docs/reports/COORDINATOR-R5F.md`。当前补修基线 `coordination-round5-joint-review-v1`，按 ROUND5-JOINT 执行。以下项目只有全部证据满足才勾选，旧失败记录不代表修订后仍未关闭。
 
 四方初稿已合成并完成第一轮统筹复验，结论为**未通过**，具体通过项/24 个失败场景见 `docs/reports/COORDINATOR-R5.md`。修订以 `coordination-round5-review-v1` 开始；统筹负责指导、审查和复验，实现由原 W1–W4 完成。4185 中文演示可看布局，不能当真实数据或 IDE 连接通过；4182 本次探测未响应。
@@ -9,7 +11,7 @@
 - [x] 四份 `W<n>-R5.md`：独立分支/工作目录/commit，已执行检查和未执行项清楚；没有覆盖旧 worker 或 main。
 - [ ] 只修改各自归属目录；没有上游 Coder fork、现网操作、凭据或打包完整源码。
 - [ ] W1/W2/W3 成果合成后给出共同 ref；W2 在该 ref 完成实际生产 wiring，W4 的 LiveApi 测试也对同一 ref。
-- [ ] 新 schema/示例/codegen 检查通过；v1.1 原 schema 与 Runtime/Storage 证据/配额语义未漂移。
+- [x] 新 schema/示例/codegen 检查通过；v1.1 原 schema 与 Runtime/Storage 证据/配额语义未漂移。
 
 ## 用户页面
 
@@ -18,7 +20,7 @@
 - [ ] GPU 以型号、单卡显存、卡数为主，等级标签为辅；多卡显存不当单卡，Premium/Scratch 未开放不虚构。
 - [ ] 所有计算节点的 CPU/内存/GPU 已分配、余量和实际使用可比较；控制/临时存储节点独立标记、不会加入计算汇总。
 - [ ] 已分配但 0% 的 GPU 仍占用；未知/过期显示原因与原观测时间，局部来源失败不会虚构完整总量。
-- [ ] 本人工作区及六种连接状态明确；未配置/停止/断开/不健康不会假成功；SSH 只提示已复制，桌面交接清楚标识真实步骤。
+- [x] 本机模拟上游场景下，本人工作区及六种连接状态明确；未配置/停止/断开/不健康不会假成功；SSH只提示已复制，桌面交接明确。真实IDE仍待现场。
 - [ ] 保留申请/审批/授权/存储与用户原有入口；Advanced 不自动成为管理员，Home Ready 不等于可启动。
 
 ## 数据与权限
@@ -34,8 +36,8 @@
 
 ## 可在本机完成的真实链路
 
-- [ ] 实际 Lab Resources → Lab Policy/独立 PG → W4 实际 LiveApi；上游 Kube/遥测使用 HTTP 模拟且标注。
-- [ ] W3 实际 HTTP 适配 → 本人 workspace/六连接 → Policy → LiveApi；上游 Coder 使用 HTTP 模拟且标注。
+- [x] 实际 Lab Resources → Lab Policy/独立 PG → W4 实际 LiveApi；上游 Kube/遥测使用 HTTP 模拟且标注。
+- [x] W3 实际 HTTP 适配 → 本人 workspace/六连接 → Policy → LiveApi；上游 Coder 使用 HTTP 模拟且标注。
 - [ ] 原 R4 安全及申请/审批/额度/存储/生命周期相关回归通过；受影响 Go 模块测试/vet、前端 contract/fixture/type/test/build、改动模板 fmt/validate/计划检查通过。
 - [ ] 报告记录精确 ref、实际命令/退出码、响应/schema 证据、截图；模拟不能写成实际 IDE 已连接。
 
