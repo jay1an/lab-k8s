@@ -1,0 +1,66 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+	"time"
+)
+
+func reviewRawSnapshot(t *testing.T) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../contracts/portal-resources-access/v1.2/examples/resources-mixed-synthetic.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err = json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+func reviewAcceptSnapshot(t *testing.T, v map[string]any) error {
+	t.Helper()
+	raw, _ := json.Marshal(v)
+	var decoded resourceSnapshot
+	if err := decodeStrict(raw, &decoded); err != nil {
+		return err
+	}
+	s := &Server{Now: func() time.Time { return time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC) }}
+	return s.validateSnapshot(&decoded)
+}
+func TestCoordinatorR5RequiredResourceField(t *testing.T) {
+	v := reviewRawSnapshot(t)
+	delete(v, "generated_at")
+	if err := reviewAcceptSnapshot(t, v); err == nil {
+		t.Fatal("required generated_at absent but public DTO accepted")
+	}
+}
+func TestCoordinatorR5MissingCapacityDoesNotBecomeZero(t *testing.T) {
+	v := reviewRawSnapshot(t)
+	node := v["nodes"].([]any)[0].(map[string]any)
+	delete(node, "capacity")
+	if err := reviewAcceptSnapshot(t, v); err == nil {
+		t.Fatal("missing node capacity silently became zero")
+	}
+}
+func TestCoordinatorR5NegativeResourceAmounts(t *testing.T) {
+	v := reviewRawSnapshot(t)
+	v["summary"].(map[string]any)["capacity"].(map[string]any)["cpu_millis"] = -1
+	if err := reviewAcceptSnapshot(t, v); err == nil {
+		t.Fatal("negative CPU was accepted")
+	}
+}
+func TestCoordinatorR5SiblingAppDomainCompatibility(t *testing.T) {
+	// W3's documented AccessURL/AppHostname pair. W2 cannot represent the app allowlist yet.
+	s := &Server{CoderPublicHost: "coder.lab.internal"}
+	if err := s.validateCoderURL("https://jupyterlab--ws-a--alice.apps.lab.internal/"); err != nil {
+		t.Fatalf("documented W3 application target rejected by W2: %v", err)
+	}
+}
+func TestCoordinatorR5UnconfiguredPublicPort(t *testing.T) {
+	s := &Server{CoderPublicHost: "coder.lab.internal"}
+	if err := s.validateCoderURL("https://coder.lab.internal:9443/@alice/ws-a"); err == nil {
+		t.Fatal("unconfigured public port accepted")
+	}
+}

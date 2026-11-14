@@ -1,6 +1,24 @@
-# 第四轮集成网页验收
+# 网页预览与验收
 
-当前预览是第四轮合成代码，定位 `coordination-round4-integrated-v1`，核心代码提交 f7d75e7。页面顶部显示 **Review environment**。网页调用真实 Lab API 和独立测试数据库，申请/审批会真实写入这份隔离数据；Coder、工作区和磁盘/显卡仍为模拟，不连接现网。验收证据与限制见 `docs/reports/COORDINATOR-R4.md`。
+当前可先看**第五轮中文演示**：4185，代码 `worker/w4-round5` 的 R5 交付，资源与工作区全部为合成数据。统筹已实际检查桌面/390px 布局；[功能验收未通过](../reports/COORDINATOR-R5.md)，仍需原四个 worker 按[修订提示词](workers/ROUND5-FIXES.md)补齐，不能将演示按钮当原生连接成功。
+
+在自己的电脑保持普通用户转发：
+
+```sh
+ssh -N -L 4185:127.0.0.1:4185 jay1an@lab-control-01
+```
+
+- [中文集群资源](http://127.0.0.1:4185/lab/resources?mode=fixture&persona=basic)
+- [中文我的工作区](http://127.0.0.1:4185/lab/workspaces?mode=fixture&persona=basic)
+- [中文管理员审批](http://127.0.0.1:4185/lab/admin/approvals?mode=fixture&persona=admin)
+
+所有 T4/A100、CPU/内存与节点名称均为演示样例，不代表现网硬件。可先提出布局、字段和中文表述意见；真实接口/资源/终端与 IDE 随后分项验收。root/集群写/上线未执行。
+
+## 第四轮历史预览记录
+
+**本次探测 4182 未响应**，未重启或替换该旧预览。下面保留 R4 当时的操作记录，不能作为当前服务在线或 R5 功能已交付的依据。
+
+当时预览是第四轮合成代码，定位 `coordination-round4-integrated-v1`，核心代码提交 f7d75e7。页面顶部显示 **Review environment**。网页调用真实 Lab API 和独立测试数据库，申请/审批会真实写入这份隔离数据；Coder、工作区和磁盘/显卡仍为模拟，不连接现网。验收证据与限制见 `docs/reports/COORDINATOR-R4.md`。
 
 ## 在自己的电脑打开
 

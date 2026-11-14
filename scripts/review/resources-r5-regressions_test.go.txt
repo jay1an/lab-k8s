@@ -1,0 +1,132 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func reviewCluster(t *testing.T, nodes, pods, metrics, tele string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body := `{}`
+		switch r.URL.Path {
+		case "/api/v1/nodes":
+			body = nodes
+		case "/api/v1/pods":
+			body = pods
+		case "/apis/metrics.k8s.io/v1beta1/nodes":
+			body = metrics
+		case "/api/v1/namespaces/lab-coder-telemetry/configmaps":
+			body = tele
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+}
+func reviewSnapshot(t *testing.T, nodes, pods, metrics, tele string) (Snapshot, error) {
+	t.Helper()
+	server := reviewCluster(t, nodes, pods, metrics, tele)
+	defer server.Close()
+	return buildSnapshot(context.Background(), clientFor(t, server.URL), testConfig(server.URL), time.Now().UTC())
+}
+func reviewCompute(t *testing.T, s Snapshot) Node {
+	t.Helper()
+	for _, n := range s.Nodes {
+		if n.Role == "compute" {
+			return n
+		}
+	}
+	t.Fatal("missing compute node")
+	return Node{}
+}
+func TestCoordinatorR5NanoCPU(t *testing.T) {
+	got, ok := cpuMillis("125000000n")
+	if !ok || got != 125 {
+		t.Fatalf("metrics-server 125000000n must be 125m; got %d, valid=%v", got, ok)
+	}
+}
+func TestCoordinatorR5SidecarDuringRegularInit(t *testing.T) {
+	var p pod
+	_ = json.Unmarshal([]byte(`{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"500m"}}}],"initContainers":[{"name":"sidecar","restartPolicy":"Always","resources":{"requests":{"cpu":"250m"}}},{"name":"init","resources":{"requests":{"cpu":"2000m"}}}],"overhead":{"cpu":"100m"}}}`), &p)
+	got, ok := effectiveRequests(p)
+	if !ok || got.CPU != 2350 {
+		t.Fatalf("init 2000m + live sidecar 250m + overhead 100m = 2350m; got %+v", got)
+	}
+}
+func TestCoordinatorR5ResizedContainersAreSummed(t *testing.T) {
+	var p pod
+	_ = json.Unmarshal([]byte(`{"spec":{"containers":[{"name":"a","resources":{"requests":{"cpu":"1000m"}}},{"name":"b","resources":{"requests":{"cpu":"1000m"}}}]},"status":{"containerStatuses":[{"name":"a","resources":{"requests":{"cpu":"2000m"}}},{"name":"b","resources":{"requests":{"cpu":"3000m"}}}]}}`), &p)
+	got, ok := effectiveRequests(p)
+	if !ok || got.CPU != 5000 {
+		t.Fatalf("effective resize must sum both containers (5000m); got %+v", got)
+	}
+}
+func TestCoordinatorR5InvalidRequestIsNotZero(t *testing.T) {
+	var p pod
+	_ = json.Unmarshal([]byte(`{"spec":{"containers":[{"resources":{"requests":{"cpu":"not-a-quantity"}}}]}}`), &p)
+	if got, ok := effectiveRequests(p); ok {
+		t.Fatalf("invalid request reported valid: %+v", got)
+	}
+}
+func TestCoordinatorR5StaleMetricsAreNotFresh(t *testing.T) {
+	old := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	metrics := strings.Replace(metricsJSON, "2026-11-14T04:00:00Z", old, 1)
+	s, err := reviewSnapshot(t, nodesJSON, `{"items":[]}`, metrics, `{"items":[]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := reviewCompute(t, s)
+	if n.Usage != nil || n.Sources.Metrics.Status == "fresh" {
+		t.Fatalf("old metrics timestamp %s retained as fresh: usage=%+v source=%+v", old, n.Usage, n.Sources.Metrics)
+	}
+}
+func TestCoordinatorR5CollectorAllocationVocabulary(t *testing.T) {
+	tele := telemetry(time.Now().UTC().Add(-10*time.Second).Format(time.RFC3339), "Allocated", 0)
+	s, err := reviewSnapshot(t, nodesJSON, `{"items":[]}`, metricsJSON, tele)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := reviewCompute(t, s)
+	if len(n.GPUDevices) < 1 || n.GPUDevices[0].Allocation != "allocated" {
+		t.Fatalf("existing collector emits Allocated; got %+v", n.GPUDevices)
+	}
+}
+func TestCoordinatorR5IncompleteNodePageIsRejected(t *testing.T) {
+	nodes := strings.Replace(nodesJSON, `{"items":`, `{"metadata":{"continue":"next-page"},"items":`, 1)
+	if _, err := reviewSnapshot(t, nodes, `{"items":[]}`, metricsJSON, `{"items":[]}`); err == nil {
+		t.Fatal("partial inventory accepted as a complete snapshot")
+	}
+}
+func TestCoordinatorR5MalformedPodListIsNotFreeCapacity(t *testing.T) {
+	s, err := reviewSnapshot(t, nodesJSON, `{}`, metricsJSON, `{"items":[]}`)
+	if err != nil {
+		return
+	}
+	if n := reviewCompute(t, s); n.Allocated != nil {
+		t.Fatalf("missing pod items became known allocation: %+v", n.Allocated)
+	}
+}
+func TestCoordinatorR5PartialGPUInventoryIsNotComplete(t *testing.T) {
+	var list map[string]any
+	_ = json.Unmarshal([]byte(telemetry(time.Now().UTC().Add(-10*time.Second).Format(time.RFC3339), "allocated", 0)), &list)
+	item := list["items"].([]any)[0].(map[string]any)
+	data := item["data"].(map[string]any)
+	var sample map[string]any
+	_ = json.Unmarshal([]byte(data["sample"].(string)), &sample)
+	sample["gpus"] = sample["gpus"].([]any)[:1]
+	raw, _ := json.Marshal(sample)
+	data["sample"] = string(raw)
+	tele, _ := json.Marshal(list)
+	s, err := reviewSnapshot(t, nodesJSON, `{"items":[]}`, metricsJSON, string(tele))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := reviewCompute(t, s); n.GPUDevicesComplete {
+		t.Fatalf("one of two GPUs marked complete: physical=%v devices=%d", n.PhysicalGPUCount, len(n.GPUDevices))
+	}
+}

@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-最新派工为 [第五轮](workers/ROUND5.md)：沿用 W1–W4，实现中文 Portal、真实 GPU 硬件/全部节点资源与原生连接入口，统筹指导和验收。基线 `coordination-round5-v1` 继承已验收的 R4；新功能尚未实现。历史“英文 UI”要求被中文覆盖；原公开 v1.1 不变，只增加独立的资源/连接只读开发契约。现场写入仍待联合验收。
+当前进度：第五轮四方已交付合成，但[统筹验收未通过](../reports/COORDINATOR-R5.md)。沿用 W1–W4 按 [R5 修订任务](workers/ROUND5-FIXES.md) 关闭统计、接线、连接与页面状态失败；共同基线 `coordination-round5-review-v1`。统筹只指导/审查/复验，不代修；中文 4185 演示可先提界面意见，不是实时功能验收。原公开 v1.1 与只读扩展 schema 不变，现场写入仍待联合验收。
 
 既有成果：第四轮已在 `integration/review-round4` 合成，本机存储/工作区生命周期、模板计划与网页真实 API 复验通过，见 [第四轮统筹报告](../reports/COORDINATOR-R4.md)。原 4182 仍可[验收网页](PORTAL-PREVIEW.md)，采用 [ADR-002](ADR-002-OFFICIAL-CODER.md)；真实集群/存储与官方 Coder 验收尚未完成。
 

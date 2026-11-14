@@ -1,0 +1,102 @@
+package coderaccess
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+func TestCoordinatorR5RedirectDoesNotForwardServiceCredential(t *testing.T) {
+	var leaked atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked.Store(r.Header.Get("Coder-Session-Token") != "")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer target.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, http.StatusFound) }))
+	defer origin.Close()
+	api, _ := url.Parse(origin.URL)
+	access, _ := url.Parse("https://coder.example.invalid")
+	c, err := New(Config{APIBaseURL: api, AccessURL: access, Token: "synthetic-review-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = c.ListOwn(context.Background(), uuid.MustParse(ownerID), 20, "")
+	if leaked.Load() {
+		t.Fatal("Coder-Session-Token forwarded to redirect destination")
+	}
+}
+func TestCoordinatorR5DisabledHealthcheckIsNotMissingApp(t *testing.T) {
+	f := &fakeCoder{owner: "alice", workspace: workspaceJSON(wsID, ownerID, "ws-a", "running", []map[string]any{agentJSON("main", "connected", appJSON("jupyterlab", true, "disabled", "owner"))})}
+	c, s := newTestClient(t, f)
+	defer s.Close()
+	raw, err := c.ConnectionsOwn(context.Background(), uuid.MustParse(ownerID), uuid.MustParse(wsID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v WorkspaceConnections
+	_ = json.Unmarshal(raw, &v)
+	for _, it := range v.Items {
+		if it.Kind == "jupyterlab" && it.Status == "not_configured" {
+			t.Fatal("health=disabled means no healthcheck; installed app was reported missing")
+		}
+	}
+}
+func TestCoordinatorR5UnknownHealthIsNotReady(t *testing.T) {
+	f := &fakeCoder{owner: "alice", workspace: workspaceJSON(wsID, ownerID, "ws-a", "running", []map[string]any{agentJSON("main", "connected", appJSON("jupyterlab", true, "", "owner"))})}
+	c, s := newTestClient(t, f)
+	defer s.Close()
+	raw, err := c.ConnectionsOwn(context.Background(), uuid.MustParse(ownerID), uuid.MustParse(wsID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v WorkspaceConnections
+	_ = json.Unmarshal(raw, &v)
+	for _, it := range v.Items {
+		if it.Kind == "jupyterlab" && it.Status == "ready" {
+			t.Fatal("missing/unknown app health was marked ready")
+		}
+	}
+}
+func TestCoordinatorR5UseOfficialSubdomainName(t *testing.T) {
+	app := appJSON("jupyterlab", true, "healthy", "owner")
+	app["subdomain_name"] = "jupyterlab--ws-a--alice"
+	f := &fakeCoder{owner: "alice", workspace: workspaceJSON(wsID, ownerID, "ws-a", "running", []map[string]any{agentJSON("main", "connected", app)})}
+	c, s := newTestClient(t, f)
+	defer s.Close()
+	raw, err := c.ConnectionsOwn(context.Background(), uuid.MustParse(ownerID), uuid.MustParse(wsID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v WorkspaceConnections
+	_ = json.Unmarshal(raw, &v)
+	for _, it := range v.Items {
+		if it.Kind == "jupyterlab" && (it.Href == nil || *it.Href != "https://jupyterlab--ws-a--alice.apps.example.invalid/") {
+			t.Fatalf("did not use fixed Coder canonical subdomain_name: %+v", it)
+		}
+	}
+}
+func TestCoordinatorR5MalformedListIsNotEmptySuccess(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v2/users/", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": ownerID, "username": "alice"})
+	})
+	mux.HandleFunc("/api/v2/workspaces", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{}`)) })
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	api, _ := url.Parse(s.URL)
+	access, _ := url.Parse("https://coder.example.invalid")
+	c, err := New(Config{APIBaseURL: api, AccessURL: access, Token: "synthetic-review-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := c.ListOwn(context.Background(), uuid.MustParse(ownerID), 20, ""); err == nil {
+		t.Fatalf("malformed upstream list reported as successful empty list: %s", raw)
+	}
+}

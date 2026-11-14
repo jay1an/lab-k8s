@@ -1,10 +1,10 @@
 # 第五轮统筹验收清单
 
-当前只有派工/契约，以下新功能尚未实现或验收。以 `coordination-round5-v1` 开发；统筹负责指导、审查和复验，实现由 W1–W4 完成。现有 4182 的 R4 网页不能当作本轮中文与资源功能交付。
+四方初稿已合成并完成第一轮统筹复验，结论为**未通过**，具体通过项/24 个失败场景见 `docs/reports/COORDINATOR-R5.md`。修订以 `coordination-round5-review-v1` 开始；统筹负责指导、审查和复验，实现由原 W1–W4 完成。4185 中文演示可看布局，不能当真实数据或 IDE 连接通过；4182 本次探测未响应。
 
 ## 收件与共同集成
 
-- [ ] 四份 `W<n>-R5.md`：独立分支/工作目录/commit，已执行检查和未执行项清楚；没有覆盖旧 worker 或 main。
+- [x] 四份 `W<n>-R5.md`：独立分支/工作目录/commit，已执行检查和未执行项清楚；没有覆盖旧 worker 或 main。
 - [ ] 只修改各自归属目录；没有上游 Coder fork、现网操作、凭据或打包完整源码。
 - [ ] W1/W2/W3 成果合成后给出共同 ref；W2 在该 ref 完成实际生产 wiring，W4 的 LiveApi 测试也对同一 ref。
 - [ ] 新 schema/示例/codegen 检查通过；v1.1 原 schema 与 Runtime/Storage 证据/配额语义未漂移。

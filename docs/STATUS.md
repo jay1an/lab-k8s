@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-第五轮已准备[四个 worker 提示词](coordination/workers/ROUND5.md)、[只读开发契约](../contracts/R5-RESOURCES-ACCESS.md)和[验收清单](coordination/ACCEPTANCE-R5.md)，基线 `coordination-round5-v1`。用户要求自有 Portal 中文化、显卡型号/单卡显存/数量独立于等级标签展示、全部节点分配与实际使用情况、本人工作区原生连接。沿用 W1–W4，统筹指导/验收，实现交给 worker；**这些新功能尚未实现/验收，4182 仍是 R4 测试环境**。未执行 root、宿主机、集群或现网数据库写入。
+第五轮 W1–W4 已交付并合到 `integration/review-round5`，产品合成点 `1fd6b8a`；**统筹验收未通过**，见 [R5 报告](reports/COORDINATOR-R5.md)。模块 Go/真实测试 PG、前端 35 项测试与构建通过，但新增 24 个验收场景均未满足，涉及资源统计/过期数据、生产接线/DTO、原生连接凭据与状态、页面缓存/分页/重试。继续原四个 worker，使用[修订提示词](coordination/workers/ROUND5-FIXES.md)，基线 `coordination-round5-review-v1`，统筹只指导和验收。4185 是可看布局的中文**演示**，不是真实资源或连接成功证据；原 4182 本次探测未响应。未执行 root、宿主机、集群或现网数据库写入。
 
 第四轮 W1–W4 已交付并合到 `integration/review-round4`，统筹接线/加固提交 `f7d75e7`，定位标签 `coordination-round4-integrated-v1`。存储 37+55 项、策略服务真实 PostgreSQL/helper 测试、Runtime 测试/vet、网页 24 项/构建通过；对合成后的真实 API 另跑 **9 项网页接口测试**，主模板 **5 项 Terraform mock provider 计划检查**通过。
 

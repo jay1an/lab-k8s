@@ -1,15 +1,15 @@
 # Worker 提示词
 
-**当前派工为 [第五轮](ROUND5.md)，基线 `coordination-round5-v1`，继承已验收 R4 集成。** 用户要求中文 Portal、真实硬件/节点资源视图和原生连接入口；沿用四个 worker，不新增。统筹只负责指导、审查和验收。新功能仍待实现，原 4182 是 R4 测试环境。
+**当前派工为 [第五轮验收后修订](ROUND5-FIXES.md)，基线 `coordination-round5-review-v1`。** 四方初稿已合成，统筹已读报告并实测，结论为[未通过](../../reports/COORDINATOR-R5.md)。沿用原四个 worker、不新增；统筹只指导、审查与验收。4185 是中文演示，真实新 API/连接尚未通过；4182 本次探测未响应。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
-| W1 | [集群资源与逐卡遥测](R5-W1-cluster-resources.md) |
-| W2 | [公开资源与本人工作区接口](R5-W2-public-api.md) |
-| W3 | [固定官方 Coder 原生连接适配](R5-W3-coder-access.md) |
-| W4 | [中文 Portal、看板与工作区入口](R5-W4-chinese-portal.md) |
+| W1 | [修资源统计/完整性/过期](R5F-W1-resources.md) |
+| W2 | [修公开边界并完成生产接线](R5F-W2-api-wiring.md) |
+| W3 | [修凭据隔离与原生应用语义](R5F-W3-native-access.md) |
+| W4 | [修页面失效/重试/分页与中文](R5F-W4-portal-state.md) |
 
-四人可以同时开始，统一接口与文件归属见 ROUND5；共同联调由统筹给出合成 ref 后，W2 完成接线、W4 跑真实 LiveApi。root/宿主机/集群写仍留到联合验收。
+四人可以同时修订，统一接口与文件归属见 ROUND5-FIXES；W2 当前基线已含 W3 包，须完成生产接线，再对共同 ref 跑真实 LiveApi。root/宿主机/集群写仍留到联合验收。[第五轮原任务](ROUND5.md) 保留背景，不能继续按旧基线交未接线初稿。
 
 下面为历史记录。第四轮四方已交付并完成统筹本机集成，见 [R4 验收报告](../../reports/COORDINATOR-R4.md)，定位标签 `coordination-round4-integrated-v1`，不重发旧任务。
 
