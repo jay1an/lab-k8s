@@ -112,8 +112,8 @@ screenshots/            中文截图与说明
   VITE_CODER_APP_HOSTNAME=*.apps.lab.internal
   ```
 
-  页面只接受该主站或 app wildcard 下的 https 链接，端口必须是 443 或 AccessURL 显式端口。
-  未配置时所有外部入口关闭（fail closed）。演示配置（`.invalid` 域）只在
+  主站端口严格匹配（配置 :8443 时不接受默认 443）；应用只接受 wildcard 的**子域**，
+  裸 `apps` 域无效，应用端口只能是默认 443。未配置时所有外部入口关闭（fail closed）。演示配置（`.invalid` 域）只在
   `?mode=fixture` 或测试环境启用，不进入 live 默认。
 
 ### 新增演示场景

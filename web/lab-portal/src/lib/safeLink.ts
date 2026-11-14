@@ -1,11 +1,16 @@
 import type { LinkPolicy } from './linkPolicy'
 
+/** 主站端口严格匹配：配置 8443 时不允许默认 443。 */
+function mainPortMatches(got: string, want: string): boolean {
+  if (want === '' || want === '443') return got === '' || got === '443'
+  return got === want
+}
+
 /**
- * 只允许打开受控配置内的 https 链接：
- * - 主机必须是配置的公开主站，或 app wildcard 下的子域；
- * - 端口必须是 443 或配置主站显式使用的端口；
- * - 拒绝凭据、非 https、javascript/data/file 等协议。
- * 任何不确定的目标都返回 null（fail closed）。
+ * 只允许受控配置内的 https 链接：
+ * - 主站：host + 显式端口必须与 AccessURL 完全一致；
+ * - 应用：app wildcard 的子域（不含裸域），且只能是默认 443；
+ * - 拒绝凭据、非 https、javascript/data/file 等。
  */
 export function safeCoderHref(href: string | null | undefined, policy: LinkPolicy | null): string | null {
   if (!href || !policy) return null
@@ -20,18 +25,18 @@ export function safeCoderHref(href: string | null | undefined, policy: LinkPolic
   if (target.protocol !== 'https:' || access.protocol !== 'https:') return null
   if (target.username || target.password || access.username || access.password) return null
 
-  const allowedPorts = new Set(['', '443'])
-  if (access.port) allowedPorts.add(access.port)
-  if (!allowedPorts.has(target.port)) return null
-
   const host = target.hostname.toLowerCase()
   const accessHost = access.hostname.toLowerCase()
-  if (host === accessHost) return target.toString()
+  if (host === accessHost) {
+    return mainPortMatches(target.port, access.port) ? target.toString() : null
+  }
 
-  const wildcard = policy.appHostname.trim().toLowerCase().replace(/^\*\./, '')
-  if (!wildcard) return null
-  if (host === wildcard || host.endsWith(`.${wildcard}`)) return target.toString()
-  return null
+  const rawWildcard = policy.appHostname.trim().toLowerCase()
+  if (!rawWildcard.startsWith('*.')) return null
+  const base = rawWildcard.slice(2)
+  if (!base || host === base || !host.endsWith(`.${base}`)) return null
+  if (target.port !== '' && target.port !== '443') return null
+  return target.toString()
 }
 
 /** 工作区主站链接同样按受控配置校验。 */

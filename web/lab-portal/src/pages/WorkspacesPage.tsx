@@ -155,7 +155,7 @@ export function WorkspacesPage() {
       />
 
       <Alert tone="info" title="连接由 Coder 提供">
-        仅当服务端确认可用并通过安全检查时才显示入口。{copy.workspaces.coderLanguage}
+        仅当服务端确认可用并通过安全检查时才显示入口。{copy.workspaces.agentExplainer}{copy.workspaces.coderLanguage}
       </Alert>
 
       <Section title={copy.workspaces.listTitle} description={copy.workspaces.listDesc}>
@@ -337,9 +337,10 @@ function handoffHint(kind: Connection['kind']): string | null {
 function ConnectionRow({ connection, policy }: { connection: Connection; policy: ReturnType<typeof resolveLinkPolicy> }) {
   const href = connection.href ? safeCoderHref(connection.href, policy) : null
   const unsafe = Boolean(connection.href) && !href
-  const reason = reasonZh(connection.reason_code)
   const description = connectionDescZh(connection.kind)
   const hint = connection.access_mode === 'coder_handoff' ? handoffHint(connection.kind) : null
+  // 交接类已经有具体下一步时，不再重复通用原因。
+  const reason = connection.access_mode === 'coder_handoff' && hint ? null : reasonZh(connection.reason_code)
 
   let action = null
   if (unsafe) {

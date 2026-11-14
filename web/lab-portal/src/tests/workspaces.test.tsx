@@ -20,7 +20,8 @@ describe('我的工作区与连接入口', () => {
     expect(await screen.findByRole('heading', { name: '我的工作区' })).toBeInTheDocument()
     const running = (await screen.findByText('demo-training')).closest('.workspace-card') as HTMLElement
     expect(within(running).getByText('运行中')).toBeInTheDocument()
-    expect(within(running).getByText('Agent 已连接')).toBeInTheDocument()
+    expect(within(running).getByText('连接服务在线')).toBeInTheDocument()
+    expect(screen.getByText(/连接服务负责工作区终端/)).toBeInTheDocument()
     expect(screen.getByText('demo-paused')).toBeInTheDocument()
     expect(screen.getByText('demo-starting')).toBeInTheDocument()
 
