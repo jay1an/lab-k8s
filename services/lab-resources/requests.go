@@ -53,12 +53,28 @@ func boundedInt(value *big.Rat) (int64, bool) {
 	return number, true
 }
 
+// cpuMillis follows Kubernetes Quantity.MilliValue: round up to the next
+// whole millicore (123456789n -> 124m).
 func cpuMillis(value string) (int64, bool) {
 	base, err := quantityBase(value)
 	if err != nil {
 		return 0, false
 	}
-	return boundedInt(new(big.Rat).Mul(base, big.NewRat(1000, 1)))
+	milli := new(big.Rat).Mul(base, big.NewRat(1000, 1))
+	if milli.Sign() < 0 {
+		return 0, false
+	}
+	ceil := new(big.Int).Div(
+		new(big.Int).Add(milli.Num(), new(big.Int).Sub(milli.Denom(), big.NewInt(1))),
+		milli.Denom())
+	if !ceil.IsInt64() {
+		return 0, false
+	}
+	result := ceil.Int64()
+	if result < 0 || result > maxSafe {
+		return 0, false
+	}
+	return result, true
 }
 
 func memoryBytes(value string) (int64, bool) {

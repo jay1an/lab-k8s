@@ -151,6 +151,17 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 	freshUntil := now.Add(cfg.freshWindow)
 	result := Snapshot{GeneratedAt: now.UTC().Format(time.RFC3339), Nodes: []Node{}}
 	compute := 0
+	gpuFreshCount, gpuStaleCount := 0, 0
+	metricFreshCount, metricStaleCount := 0, 0
+	var gpuObserved, gpuUntil, metricObserved, metricUntil time.Time
+	trackEarliest := func(target *time.Time, value time.Time) {
+		if value.IsZero() {
+			return
+		}
+		if target.IsZero() || value.Before(*target) {
+			*target = value
+		}
+	}
 	inventoryStatus := status("fresh", &now, &freshUntil, "")
 	allocStatus := status("fresh", &now, &freshUntil, "")
 	if set.podsErr != nil {
@@ -298,10 +309,18 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 				device.PermissionLabel = permissionFor(item.Metadata.Name, cfg)
 				node.GPUDevices = append(node.GPUDevices, device)
 			}
-			node.GPUDevicesComplete = complete && physical == int(node.Allocatable.GPUCards) &&
-				physical > 0 && int(node.Allocatable.GPUCards) > 0
+			// Physical hardware and device-plugin capacity are separate facts:
+			// fewer allocatable cards (unhealthy device) must not erase a card
+			// that the telemetry still reports.
+			node.GPUDevicesComplete = complete && physical > 0 &&
+				physical >= int(node.Allocatable.GPUCards)
 			if node.GPUDevicesComplete {
 				node.PhysicalGPUCount = &physical
+				if role == "compute" {
+					gpuFreshCount++
+					trackEarliest(&gpuObserved, observed)
+					trackEarliest(&gpuUntil, observed.Add(cfg.freshWindow))
+				}
 			} else if role == "compute" {
 				physicalKnown = false
 			}
@@ -309,6 +328,22 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 		result.Nodes = append(result.Nodes, node)
 		if role == "compute" {
 			compute++
+			if node.Sources.Metrics.Status == "fresh" {
+				metricFreshCount++
+				if metric, ok := set.metrics[item.Metadata.Name]; ok {
+					trackEarliest(&metricObserved, metric.at)
+					trackEarliest(&metricUntil, metric.at.Add(cfg.freshWindow))
+				}
+			} else if node.Sources.Metrics.Status == "stale" {
+				metricStaleCount++
+				if metric, ok := set.metrics[item.Metadata.Name]; ok {
+					trackEarliest(&metricObserved, metric.at)
+				}
+			}
+			if role == "compute" && !sampleFresh && hasSample {
+				gpuStaleCount++
+				trackEarliest(&gpuObserved, observed)
+			}
 			sumCapacity = addVector(sumCapacity, node.Capacity)
 			sumAllocatable = addVector(sumAllocatable, node.Allocatable)
 			if node.Allocated == nil {
@@ -364,13 +399,42 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 	if physicalKnown {
 		summary.PhysicalGPUCount = &sumPhysical
 	}
-	if anyFresh && !anyStale && physicalKnown {
-		telemetryStatus = status("fresh", nil, nil, "")
-	} else if anyFresh {
-		telemetryStatus = status("stale", nil, nil, "incomplete")
-	} else if set.telemetryErr == nil {
+	switch {
+	case set.telemetryErr != nil:
+		telemetryStatus = status("unavailable", nil, nil, "source_error")
+	case compute == 0:
+		telemetryStatus = status("unknown", nil, nil, "not_applicable")
+	case gpuFreshCount == compute:
+		observed, until := gpuObserved, gpuUntil
+		telemetryStatus = status("fresh", &observed, &until, "")
+	case gpuFreshCount > 0:
+		observed := gpuObserved
+		telemetryStatus = status("stale", &observed, nil, "incomplete")
+	case gpuStaleCount > 0:
+		observed := gpuObserved
+		telemetryStatus = status("stale", &observed, nil, "expired")
+	default:
 		telemetryStatus = status("unknown", nil, nil, "not_collected")
 	}
+	if set.metricsErr != nil {
+		metricsStatus = status("unavailable", nil, nil, "source_error")
+	} else if compute == 0 {
+		metricsStatus = status("unknown", nil, nil, "not_applicable")
+	} else if metricFreshCount == compute {
+		observed, until := metricObserved, metricUntil
+		metricsStatus = status("fresh", &observed, &until, "")
+	} else if metricFreshCount > 0 {
+		observed := metricObserved
+		metricsStatus = status("unknown", &observed, nil, "incomplete")
+	} else if metricStaleCount > 0 {
+		observed := metricObserved
+		metricsStatus = status("stale", &observed, nil, "expired")
+	} else {
+		metricsStatus = status("unknown", nil, nil, "not_collected")
+	}
+	_ = physicalKnown
+	_ = anyFresh
+	_ = anyStale
 	result.Sources = Sources{Inventory: inventoryStatus, Allocations: allocStatus,
 		Metrics: metricsStatus, GPUTelemetry: telemetryStatus}
 	result.Summary = summary
