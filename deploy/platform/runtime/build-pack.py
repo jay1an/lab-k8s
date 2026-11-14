@@ -60,6 +60,10 @@ def build(args):
         raise ValueError("output must not be inside the source checkout")
     for name in ("coder", "terraform"):
         elf_amd64(getattr(args, name))
+    if args.candidate:
+        with open(args.coder, "rb") as stream:
+            if b"+lab." in stream.read(4 << 20):
+                raise ValueError("candidate packs must use the official Coder binary, not the +lab customized build")
     if not Path(args.providers).is_dir():
         raise ValueError("providers must be an existing directory")
 
@@ -70,10 +74,15 @@ def build(args):
     os.chmod(output / "bin/coder", 0o755)
     os.chmod(output / "bin/terraform", 0o755)
     shutil.copytree(args.providers, output / "providers", symlinks=False)
-    for path in files_under(output / "bin") + files_under(output / "providers"):
-        os.chmod(path, 0o644 if path.suffix not in (".exe",) else 0o755)
     for path in files_under(output / "bin"):
         os.chmod(path, 0o755)
+    for path in files_under(output / "providers"):
+        # Terraform providers are executables; lock files are not. Preserve the
+        # executable bit instead of flattening every provider file to 0644.
+        if path.name.startswith("terraform-provider-") or path.read_bytes()[:4] == b"\x7fELF":
+            os.chmod(path, 0o755)
+        else:
+            os.chmod(path, 0o644)
 
     entries = {str(path.relative_to(output)): digest(path) for path in files_under(output)}
     lines = ["%s  %s" % (value, key) for key, value in sorted(entries.items())]
@@ -121,6 +130,7 @@ def main():
     parser.add_argument("--providers")
     parser.add_argument("--output")
     parser.add_argument("--image-ref", default="")
+    parser.add_argument("--candidate", action="store_true", help="reject a customized Coder build")
     parser.add_argument("--verify")
     args = parser.parse_args()
     try:
