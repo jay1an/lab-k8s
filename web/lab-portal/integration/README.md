@@ -55,6 +55,7 @@ With the stack running:
 LAB_PORTAL_LIVE_BASE=http://127.0.0.1:18099/api/v2/lab/platform \
 LAB_PORTAL_LIVE_MEMBER_TOKEN=member-session-token-w4r4 \
 LAB_PORTAL_LIVE_ADMIN_TOKEN=admin-session-token-w4r4 \
+LAB_PORTAL_LIVE_ADVANCED_TOKEN=advanced-session-token-w4r4 \
 npx vitest run src/tests/live-api.integration.test.ts
 ```
 
