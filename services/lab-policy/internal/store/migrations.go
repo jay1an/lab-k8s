@@ -15,19 +15,25 @@ func (s *PG) Migrate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read migrations: %w", err)
 	}
+	// Advisory locks belong to one connection, not to a connection pool.
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
 	// Serialize concurrent starts (and parallel test packages) on one database.
 	var locked bool
-	if err := s.pool.QueryRow(ctx, `SELECT pg_try_advisory_lock(721039471)`).Scan(&locked); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(721039471)`).Scan(&locked); err != nil {
 		return err
 	}
 	if !locked {
 		// Another process is migrating; wait for it, then re-check versions.
-		if _, err := s.pool.Exec(ctx, `SELECT pg_advisory_lock(721039471)`); err != nil {
+		if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(721039471)`); err != nil {
 			return err
 		}
 	}
-	defer func() { _, _ = s.pool.Exec(context.Background(), `SELECT pg_advisory_unlock(721039471)`) }()
-	if _, err := s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+	defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(721039471)`) }()
+	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		return err
 	}
@@ -40,7 +46,7 @@ func (s *PG) Migrate(ctx context.Context) error {
 			continue
 		}
 		var applied bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
+		if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version=$1)`, version).Scan(&applied); err != nil {
 			return err
 		}
 		if applied {
@@ -50,7 +56,7 @@ func (s *PG) Migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		tx, err := s.pool.Begin(ctx)
+		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return err
 		}

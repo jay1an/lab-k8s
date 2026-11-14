@@ -98,8 +98,10 @@ func run() error {
 		Logger:    logger,
 	}
 
-	switch cfg.mode {
-	case "controller", "all":
+	if err := registerServices(mux, cfg, client, token, ctrl); err != nil {
+		return err
+	}
+	if cfg.mode == "controller" || cfg.mode == "all" {
 		elector := &leader.Elector{
 			Client:        client,
 			Namespace:     cfg.namespace,
@@ -114,41 +116,6 @@ func run() error {
 				logger.Error("controller stopped", "error", err)
 			}
 		}()
-		mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
-			probe, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			defer cancel()
-			if err := ctrl.Ready(probe); err != nil {
-				http.Error(w, err.Error(), http.StatusServiceUnavailable)
-				return
-			}
-			_, _ = w.Write([]byte("ok"))
-		})
-	case "admission":
-		handler := &admission.Handler{
-			Client:                    client,
-			Decisions:                 decision.StrictProvider{Inner: decision.HTTPProvider{BaseURL: cfg.policyURL, Token: token}},
-			Timeout:                   cfg.timeout,
-			NamespaceTTL:              5 * time.Second,
-			Namespace:                 cfg.namespace,
-			ServiceAccount:            cfg.serviceAcc,
-			ProvisionerNamespace:      cfg.provisionerNamespace,
-			ProvisionerServiceAccount: cfg.provisionerSA,
-			AllowHumanAdmins:          cfg.allowHumanAdmins,
-		}
-		mux.Handle("/validate", handler)
-		mux.Handle("/stats", handler)
-		mux.Handle("/metrics", handler)
-		mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
-			probe, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-			defer cancel()
-			if err := handler.Ready(probe); err != nil {
-				http.Error(w, err.Error(), http.StatusServiceUnavailable)
-				return
-			}
-			_, _ = w.Write([]byte("ok"))
-		})
-	default:
-		return fmt.Errorf("unknown mode %q", cfg.mode)
 	}
 
 	server := &http.Server{
@@ -180,6 +147,44 @@ func run() error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return server.Shutdown(shutdown)
+}
+
+// registerServices wires both roles in all mode. Keep routing separate from
+// leader startup so the deployed mode can be checked without a real cluster.
+func registerServices(mux *http.ServeMux, cfg config, client *kube.Client, token string, ctrl *controller.Controller) error {
+	if cfg.mode != "all" && cfg.mode != "controller" && cfg.mode != "admission" {
+		return fmt.Errorf("unknown mode %q", cfg.mode)
+	}
+	var handler *admission.Handler
+	if cfg.mode == "all" || cfg.mode == "admission" {
+		handler = &admission.Handler{
+			Client: client, Decisions: decision.StrictProvider{Inner: decision.HTTPProvider{BaseURL: cfg.policyURL, Token: token}},
+			Timeout: cfg.timeout, NamespaceTTL: 5 * time.Second, Namespace: cfg.namespace,
+			ServiceAccount: cfg.serviceAcc, ProvisionerNamespace: cfg.provisionerNamespace,
+			ProvisionerServiceAccount: cfg.provisionerSA, AllowHumanAdmins: cfg.allowHumanAdmins,
+		}
+		mux.Handle("/validate", handler)
+		mux.Handle("/stats", handler)
+		mux.Handle("/metrics", handler)
+	}
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if cfg.mode == "all" || cfg.mode == "controller" {
+			if err := ctrl.Ready(ctx); err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+		}
+		if handler != nil {
+			if err := handler.Ready(ctx); err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+		}
+		_, _ = w.Write([]byte("ok"))
+	})
+	return nil
 }
 
 // loadToken reads the runtime role bearer token. It is mounted from a Secret

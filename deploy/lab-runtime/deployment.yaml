@@ -59,7 +59,7 @@ spec:
             - --tls-cert=/var/run/lab-runtime/tls.crt
             - --tls-key=/var/run/lab-runtime/tls.key
             # W2 v1.1: separate internal listener, runtime role bearer token.
-            - --policy-url=http://lab-policy.lab-coder-official.svc.cluster.local:8100
+            - --policy-url=http://lab-policy-internal.lab-policy.svc.cluster.local:8100
             - --policy-token-file=/etc/lab-runtime/policy/token
             - --provisioner-namespace=lab-coder-official
             - --lease-name=lab-runtime

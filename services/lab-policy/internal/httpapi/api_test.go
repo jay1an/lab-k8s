@@ -1,7 +1,6 @@
 package httpapi_test
 
 import (
-	"strings"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -10,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,6 +295,14 @@ func TestSameUserTwoWorkspacesAndSpecUpdate(t *testing.T) {
 	if code, body := admit(ws2, uuid.New(), 1000, "create"); code != http.StatusOK {
 		t.Fatalf("second workspace: %d %s", code, body)
 	}
+	// Stop confirmation precedes the next build; it must not borrow live capacity.
+	live, err := e.st.LiveReservationFor(ctx, ws1)
+	if err != nil || live == nil {
+		t.Fatalf("live reservation: %v", err)
+	}
+	if _, err := e.st.ReleaseReservation(ctx, live.ID, model.ReleaseClientCancelled, e.now); err != nil {
+		t.Fatal(err)
+	}
 	// A legal spec update on the same workspace must not be a permanent conflict.
 	if code, body := admit(ws1, uuid.New(), 2000, "update"); code != http.StatusOK {
 		t.Fatalf("spec update: %d %s", code, body)
@@ -358,7 +366,7 @@ func TestStorageTaskRoundTrip(t *testing.T) {
 		"attempt": claimed.Task.Attempt, "lease_id": claimed.Task.LeaseID, "worker_id": "test-worker",
 		"status": "READY", "claim": model.HomeClaim(u),
 		"volume": "lab-home-" + strings.ReplaceAll(u.String(), "-", ""),
-		"uid": 10001, "gid": 10001, "project_id": 100001,
+		"uid":    10001, "gid": 10001, "project_id": 100001,
 		"hard_limit_bytes": limit, "enforce": "project-quota",
 		"namespace_ready": true, "home_ready": true,
 		"export_verified": true, "export_state": "STATIC",
@@ -452,7 +460,7 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 	// A W3-shaped admission question.
 	code, body = e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "AdmissionDecisionRequest",
-		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": wsID.String()},
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": wsID.String(), "build_id": buildID, "reservation_id": admitted.Reservation.ID, "spec_revision": 1},
 		"request": map[string]any{"uid": "x", "operation": "CREATE", "kind": "Deployment", "name": "ws",
 			"pool": "cpu", "cpu_millicores": 1000, "memory_bytes": 1 << 30,
 			"ephemeral_storage_bytes": 0, "gpu_count": 0, "containers": 1, "init_containers": 0},
@@ -472,7 +480,7 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 	// A GPU request without a grant must be refused with APPROVAL_REQUIRED.
 	code, body = e.serviceDo(t, "POST", "/internal/v1/admission/decide", runtimeToken, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "AdmissionDecisionRequest",
-		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": wsID.String()},
+		"subject": map[string]any{"user_id": u, "namespace": model.NamespaceFor(u), "workspace_id": wsID.String(), "build_id": buildID, "reservation_id": admitted.Reservation.ID, "spec_revision": 1},
 		"request": map[string]any{"uid": "y", "operation": "CREATE", "kind": "Deployment", "name": "ws",
 			"pool": "gpu-standard", "cpu_millicores": 2000, "memory_bytes": 1 << 30,
 			"ephemeral_storage_bytes": 0, "gpu_count": 1, "containers": 1, "init_containers": 0},
@@ -580,6 +588,13 @@ func TestDifferentBuildsDoNotShareReservation(t *testing.T) {
 		return out.Reservation.ID
 	}
 	first := admit(uuid.New())
+	firstID, err := uuid.Parse(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.ReleaseReservation(ctx, firstID, model.ReleaseClientCancelled, e.now); err != nil {
+		t.Fatal(err)
+	}
 	second := admit(uuid.New())
 	if first == second {
 		t.Fatalf("two builds shared one reservation: %s", first)

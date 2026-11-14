@@ -84,37 +84,22 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		if err != nil {
 			return nil, engine.Decision{}, err
 		}
+		if r.State != model.ReservationReserved && r.State != model.ReservationCommitted {
+			return nil, engine.Decision{}, model.NewError(model.CodeConflict, "this build no longer has an active reservation")
+		}
 		return r, engine.Decision{Allow: true, GrantID: r.GrantID, Effective: acct}, tx.Commit(ctx)
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, engine.Decision{}, err
 	}
 
-	// A workspace can already hold committed capacity. Restarting or updating
-	// it must not count the same workspace twice: release the live reservation
-	// inside this transaction, evaluate against the freed capacity, and only
-	// persist the change if the new build is admitted.
+	// A new build starts only after the previous instance is confirmed stopped.
+	// Moving counters before that confirmation would refund live resources.
 	liveRes, err := latestLiveTx(ctx, tx, in.WorkspaceID)
 	if err != nil {
 		return nil, engine.Decision{}, err
 	}
 	effAcct := acct
 	addsWorkspace := true
-	if liveRes != nil {
-		shadow := *acct
-		if liveRes.State == model.ReservationCommitted {
-			if err := shadow.ReleaseUsage(liveRes.Spec, liveRes.AddsWorkspace); err != nil {
-				return nil, engine.Decision{}, err
-			}
-		} else if err := shadow.Release(liveRes.Spec, liveRes.AddsWorkspace); err != nil {
-			return nil, engine.Decision{}, err
-		}
-		effAcct = &shadow
-		// The new reservation takes over the workspace slot: the old one is
-		// released including its slot, the new one claims it again. This keeps
-		// the count at one while the workspace exists and lets a later stop
-		// release it.
-		addsWorkspace = liveRes.AddsWorkspace
-	}
 
 	in2 := engine.AdmissionInput{
 		Subject: subject, Home: *home, Account: effAcct, Grants: grants, Pools: pools,
@@ -122,6 +107,11 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		AddsWorkspace: addsWorkspace, GrantLive: live, Now: in.Now,
 	}
 	decision := engine.Evaluate(in2)
+	if liveRes != nil {
+		decision = engine.Decision{Err: model.NewError(model.CodeConflict,
+			"stop the workspace and wait for confirmed release before starting a different build").
+			WithDetail("reason", "previous_instance_still_live")}
+	}
 	if !decision.Allow {
 
 		_ = appendAuditTx(ctx, tx, model.AuditEvent{
@@ -136,19 +126,6 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 			return nil, engine.Decision{}, err
 		}
 		return nil, decision, nil
-	}
-
-	// Restart with an unchanged spec: the ledger already accounts for it, so
-	// reuse the committed reservation instead of churning the counters.
-	if liveRes != nil && liveRes.State == model.ReservationCommitted &&
-		liveRes.Spec == in.Spec && liveRes.Pool == poolID {
-		return liveRes, decision, tx.Commit(ctx)
-	}
-	if liveRes != nil {
-		if _, err := tx.Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=$2,
-			release_reason='spec_changed' WHERE id=$1`, liveRes.ID, in.Now); err != nil {
-			return nil, engine.Decision{}, err
-		}
 	}
 
 	// Idempotent: the same build intent returns the reservation it already made.
@@ -227,7 +204,7 @@ func (s *PG) CommitReservation(ctx context.Context, id uuid.UUID, buildID, works
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	r, err := getReservationTx(ctx, tx, id)
+	r, err := lockedReservationTx(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +258,7 @@ func (s *PG) ReleaseReservation(ctx context.Context, id uuid.UUID, reason model.
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	r, err := getReservationTx(ctx, tx, id)
+	r, err := lockedReservationTx(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}

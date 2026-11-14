@@ -43,6 +43,30 @@ type Rejection struct {
 	Detail      string    `json:"detail,omitempty"`
 }
 
+// Serialize lifecycle changes with admission using the same subject-first
+// lock order, then re-read the reservation. Duplicate observations must never
+// move another workspace's reserved capacity into usage.
+func lockedReservationTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Reservation, error) {
+	var owner uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT subject_id FROM reservations WHERE id=$1`, id).Scan(&owner); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT coder_user_id FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, owner).Scan(&owner); err != nil {
+		return nil, err
+	}
+	return scanReservation(tx.QueryRow(ctx, `SELECT `+reservationCols+` FROM reservations WHERE id=$1 FOR UPDATE`, id))
+}
+
+func hasLiveObjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
+	var live bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM observations WHERE reservation_id=$1
+		AND kind='pod' AND state IN ('pending','running','unknown'))`, id).Scan(&live)
+	return live, err
+}
+
 // RecordObservations validates each observation against the exact reservation
 // and binding before it can change the ledger. A failed commit is an error, not
 // an "accepted".
@@ -102,7 +126,7 @@ func (s *PG) applyObservation(ctx context.Context, o Observation) (bool, *Reject
 	}
 	defer tx.Rollback(ctx)
 
-	r, err := getReservationTx(ctx, tx, o.ReservationID)
+	r, err := lockedReservationTx(ctx, tx, o.ReservationID)
 	if errors.Is(err, ErrNotFound) {
 		return rej("unknown_reservation", "no such reservation")
 	}
@@ -251,12 +275,17 @@ func (s *PG) releaseByEvidence(ctx context.Context, resID uuid.UUID, reason mode
 		return err
 	}
 	defer tx.Rollback(ctx)
-	r, err := getReservationTx(ctx, tx, resID)
+	r, err := lockedReservationTx(ctx, tx, resID)
 	if err != nil {
 		return err
 	}
 	if r.State == model.ReservationReleased || r.State == model.ReservationExpired {
 		return tx.Commit(ctx)
+	}
+	if live, err := hasLiveObjectTx(ctx, tx, resID); err != nil {
+		return err
+	} else if live {
+		return model.NewError(model.CodeConflict, "a current object still holds this reservation")
 	}
 	acct, err := loadAccountTx(ctx, tx, r.SubjectID)
 	if err != nil {
@@ -319,7 +348,7 @@ func (s *PG) ReleaseInstance(ctx context.Context, req ReleasedRequest, now time.
 		return false, nil, err
 	}
 	defer tx.Rollback(ctx)
-	r, err := getReservationTx(ctx, tx, req.ReservationID)
+	r, err := lockedReservationTx(ctx, tx, req.ReservationID)
 	if errors.Is(err, ErrNotFound) {
 		return false, nil, model.NewError(model.CodeNotFound, "no such reservation")
 	}
@@ -334,7 +363,7 @@ func (s *PG) ReleaseInstance(ctx context.Context, req ReleasedRequest, now time.
 		return false, nil, model.NewError(model.CodeConflict, "the build does not match the reservation").
 			WithDetail("reason", "stale_build")
 	}
-	if r.SpecRevision != 0 && req.SpecRevision != 0 && r.SpecRevision != req.SpecRevision {
+	if req.SpecRevision < 1 || r.SpecRevision != req.SpecRevision {
 		return false, nil, model.NewError(model.CodeConflict, "the spec revision does not match").
 			WithDetail("reason", "revision_mismatch")
 	}
@@ -354,6 +383,11 @@ func (s *PG) ReleaseInstance(ctx context.Context, req ReleasedRequest, now time.
 		return false, nil, model.NewError(model.CodeConflict,
 			"no matching missing-object evidence for this exact instance").
 			WithDetail("reason", "release_evidence_missing")
+	}
+	if live, err := hasLiveObjectTx(ctx, tx, req.ReservationID); err != nil {
+		return false, nil, err
+	} else if live {
+		return false, nil, model.NewError(model.CodeConflict, "a current object still holds this reservation")
 	}
 	acct, err := loadAccountTx(ctx, tx, r.SubjectID)
 	if err != nil {

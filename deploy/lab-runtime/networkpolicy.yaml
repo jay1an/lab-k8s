@@ -45,7 +45,10 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: lab-coder-official
+              kubernetes.io/metadata.name: lab-policy
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: lab-policy
       ports:
         - protocol: TCP
           port: 8100

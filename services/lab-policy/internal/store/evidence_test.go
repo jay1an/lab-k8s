@@ -230,6 +230,7 @@ func TestCurrentApprovedGPUStillAllowedAfterCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	dec, err := st.Decide(ctx, store.DecideInput{SubjectID: u, WorkspaceID: res.WorkspaceID,
+		BuildID: *res.BuildID, ReservationID: res.ID, SpecRevision: res.SpecRevision,
 		Namespace: model.NamespaceFor(u), Pool: model.PoolGPUStandard,
 		CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUs: 1, Now: time.Now().UTC()})
 	if err != nil {

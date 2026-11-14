@@ -323,6 +323,10 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 		return h.deny(resp, decision.CodeSecurityRule, err.Error())
 	}
 	pool, gpuModel := requestedPool(workload.PodSpec.NodeSelector)
+	if pool == "" && totals.GPUCount() == 0 {
+		// CPU workspaces share the GPU workers without a GPU pool selector.
+		pool = PoolCPU
+	}
 	request := decision.Request{
 		UID:              req.UID,
 		Operation:        req.Operation,

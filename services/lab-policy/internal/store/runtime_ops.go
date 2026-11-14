@@ -116,7 +116,8 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			CPUMillicores: hb.CPUMillicoresValue(), MemoryBytes: hb.MemoryBytesValue(),
 			GPUTotal: hb.GPUValue(), GPUStandard: intOrZero(hb.GPUStandard),
 			GPUPremium: intOrZero(hb.GPUPremium), Pods: intOrZero(hb.MaxWorkspaces),
-			EphemeralStorage: hb.ScratchBytesValue(),
+			EphemeralStorage: SystemEphemeralBytes * intOrZero(hb.MaxWorkspaces),
+			ScratchBytes:     hb.ScratchBytesValue(),
 		}
 		u.Namespace = model.NamespaceFor(u.UserID)
 		u.OwnerLabel = model.OwnerLabel(u.UserID)
@@ -124,16 +125,22 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			Ready:     homeStatus == model.HomeReady && homeLimit != nil && *homeLimit > 0,
 			Namespace: model.NamespaceFor(u.UserID), HardLimitBytes: homeLimit, UsedBytes: homeUsed,
 			Enforce: enforce, UID: homeUID, GID: homeGID, ProjectID: homeProject, RegisteredAt: homeRegistered}
-		if grants, err := s.GrantsForSubject(ctx, u.UserID); err == nil {
-			for _, g := range grants {
-				if g.StateAt(time.Now().UTC()) == model.GrantActive {
-					u.Quota.CPUMillicores += g.MaxSpec.CPUMillicores
-					u.Quota.MemoryBytes += g.MaxSpec.MemoryBytes
-					u.Quota.GPUStandard += int64(g.MaxSpec.GPUStandard)
-					u.Quota.GPUPremium += int64(g.MaxSpec.GPUPremium)
-					u.Quota.GPUTotal += int64(g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium)
-					u.Quota.ScratchBytes += g.MaxSpec.ScratchBytes
-				}
+		grants, err := s.GrantsForSubject(ctx, u.UserID)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range grants {
+			var current bool
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND grant_id=$2 AND state IN ('RESERVED','COMMITTED'))`, u.UserID, g.ID).Scan(&current); err != nil {
+				return nil, err
+			}
+			if g.StateAt(time.Now().UTC()) == model.GrantActive || (current && grantTimeValid(g, time.Now().UTC())) {
+				u.Quota.CPUMillicores += g.MaxSpec.CPUMillicores
+				u.Quota.MemoryBytes += g.MaxSpec.MemoryBytes
+				u.Quota.GPUStandard += int64(g.MaxSpec.GPUStandard)
+				u.Quota.GPUPremium += int64(g.MaxSpec.GPUPremium)
+				u.Quota.GPUTotal += int64(g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium)
+				u.Quota.ScratchBytes += g.MaxSpec.ScratchBytes
 			}
 		}
 		ws, err := s.workspaceViews(ctx, u.UserID)

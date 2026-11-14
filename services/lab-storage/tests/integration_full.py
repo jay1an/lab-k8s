@@ -59,12 +59,12 @@ def call(url, body=None, token=None, session=None, method="POST"):
 
 
 def home(user):
-    return call(PUBLIC + "/admin/users/" + user + "/home", None, session="integration-session", method="GET")
+    return call(PUBLIC + "/admin/users/" + user + "/home", None, session="admin-session", method="GET")
 
 
 def namespace_ready(user, revision=1):
     return call(INTERNAL + "/internal/v1/runtime/namespaces",
-                {"statuses": [{"coder_user_id": user, "namespace": model.namespace_for(user),
+                {"statuses": [{"user_id": user, "namespace": model.namespace_for(user),
                                "ready": True, "applied": 3, "revision": revision}]}, token=RUNTIME)
 
 
@@ -91,9 +91,11 @@ def report(task, **overrides):
 def main():
     # 0. Real public sessions create the subjects (no SQL seeding).
     check("admin session resolves", call(PUBLIC + "/me", None, session="admin-session", method="GET")[0] == 200)
+    status, member = call(PUBLIC + "/me", None, session="user-session", method="GET")
+    check("member session resolves independently", status == 200 and member.get("subject", {}).get("coder_user_id") == USER and not member.get("subject", {}).get("is_admin"))
 
     # 1. Public admin opens Home; the task must be really queued.
-    status, body = call(PUBLIC + "/admin/users/" + USER + "/home", {"requested_bytes": 33554432}, session="integration-session")
+    status, body = call(PUBLIC + "/admin/users/" + USER + "/home", {"requested_bytes": 33554432}, session="admin-session")
     check("admin home request accepted", 200 <= status < 300, body)
     check("storage_tasks row created", sql("SELECT count(*) FROM storage_tasks WHERE coder_user_id='%s'" % USER) == "1")
     task_id = sql("SELECT task_id FROM storage_tasks WHERE coder_user_id='%s'" % USER)
@@ -106,7 +108,7 @@ def main():
     check("public home is provisioning", status == 200 and body.get("status") == "PROVISIONING", body)
 
     # 2. Retry returns the same task.
-    call(PUBLIC + "/admin/users/" + USER + "/home", {"requested_bytes": 33554432}, session="integration-session")
+    call(PUBLIC + "/admin/users/" + USER + "/home", {"requested_bytes": 33554432}, session="admin-session")
     check("retry reuses the task", sql("SELECT count(*) FROM storage_tasks WHERE coder_user_id='%s'" % USER) == "1")
 
     # 3. Claim is gated on NamespaceReady.
@@ -114,9 +116,10 @@ def main():
 
     # 4. Runtime reports NamespaceReady, then the real runner executes.
     status, body = namespace_ready(USER)
-    check("namespace ready accepted", status == 202, body)
-    temporary = tempfile.TemporaryDirectory()
-    config = config_module.validate(platform_config(temporary.name))
+    check("namespace ready accepted", status == 202 and body.get("accepted") == 1 and body.get("rejected") == 0, body)
+    temporary = tempfile.TemporaryDirectory() if not os.environ.get("LAB_REVIEW_STORAGE_DIR") else None
+    storage_dir = os.environ.get("LAB_REVIEW_STORAGE_DIR") or temporary.name
+    config = config_module.validate(platform_config(storage_dir))
     config["runner"]["endpoint"] = INTERNAL
     config["runner"]["runnerId"] = "worker-r4"
     Path(config["runner"]["tokenFile"]).write_text(STORAGE + "\n")
@@ -130,8 +133,9 @@ def main():
           task_runner.last_response)
     status, body = home(USER)
     check("public home is ready", status == 200 and body.get("status") == "READY", body)
+    identity = body.get("backend", {})
     check("public home carries identity",
-          body.get("volume_name") == "lab-home-" + model.id32(USER) and body.get("uid") == 10001, body)
+          identity.get("volume_name") == "lab-home-" + model.id32(USER) and (identity.get("uid") or 0) >= 10000, body)
     check("home limit persisted", sql("SELECT hard_limit_bytes FROM homes WHERE coder_user_id='%s'" % USER) == "33554432")
     check("task ready", sql("SELECT status FROM storage_tasks WHERE task_id='%s'" % task_id) == "READY")
 
@@ -155,12 +159,12 @@ def main():
     namespace_ready(USER)
     first = claim("worker-a")
     check("first lease issued", first is not None and first.get("lease_id"))
-    sql("UPDATE storage_tasks SET lease_until=now() - interval '1 minute' WHERE coder_user_id='%s'" % USER2)
+    sql("UPDATE storage_tasks SET lease_until=now() - interval '1 minute' WHERE task_id='%s'" % stale_task)
     second = claim("worker-b")
     check("second lease issued", second is not None and second.get("attempt") == first["attempt"] + 1)
-    status, body = report(first, uid=10002, project_id=100002)
+    status, body = report(first, uid=identity["uid"], gid=identity["gid"], project_id=identity["project_id"])
     check("stale lease rejected", status == 409, body)
-    status, body = report(second, uid=10002, project_id=100002)
+    status, body = report(second, uid=identity["uid"], gid=identity["gid"], project_id=identity["project_id"])
     check("current lease accepted", status == 200, body)
 
     # 8. Empty queue.

@@ -425,8 +425,12 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			if end > len(observations) {
 				end = len(observations)
 			}
-			if _, err := c.Policy.ReportObservations(ctx, observations[start:end]); err != nil {
+			ack, err := c.Policy.ReportObservations(ctx, observations[start:end])
+			if err != nil {
 				return fmt.Errorf("report observations: %w", err)
+			}
+			if len(ack.Rejected) != 0 || ack.Accepted != end-start {
+				return fmt.Errorf("policy accepted %d of %d observations; no release attempted", ack.Accepted, end-start)
 			}
 		}
 		c.mu.Lock()

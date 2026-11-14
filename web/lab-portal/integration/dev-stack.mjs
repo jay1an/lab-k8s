@@ -77,7 +77,7 @@ start('lab-policy', bin, [], {
   LAB_POLICY_BOOTSTRAP_ADMIN: env.LAB_POLICY_BOOTSTRAP_ADMIN ?? admin.id,
 })
 
-const proxy = start('portal-proxy', process.execPath, ['integration/portal-proxy.mjs', '--port', String(ports.proxy), '--dist', 'dist'], {
+const proxy = start('portal-proxy', process.execPath, ['integration/portal-proxy.mjs', '--port', String(ports.proxy), '--dist', env.PORTAL_DIST ?? 'dist'], {
   LAB_API_URL: `http://127.0.0.1:${ports.public}`,
   MEMBER_SESSION_TOKEN: member.token,
   ADMIN_SESSION_TOKEN: admin.token,
@@ -89,9 +89,6 @@ Lab Portal live stack
   portal   http://127.0.0.1:${ports.proxy}/lab/?token=member
   admin    http://127.0.0.1:${ports.proxy}/lab/?token=admin
   api      http://127.0.0.1:${ports.public}/api/v2/lab/platform/meta
-  member session token: ${member.token}
-  admin  session token: ${admin.token}
-  advanced session token: ${advanced.token}
 `)
 
 function shutdown() {

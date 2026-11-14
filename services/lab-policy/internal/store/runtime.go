@@ -37,6 +37,9 @@ type Constraints struct {
 type DecideInput struct {
 	SubjectID     uuid.UUID
 	WorkspaceID   uuid.UUID
+	BuildID       uuid.UUID
+	ReservationID uuid.UUID
+	SpecRevision  int64
 	Namespace     string
 	Pool          model.PoolID
 	CPUMillicores int64
@@ -94,11 +97,23 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	if in.Namespace != "" && binding.Namespace != in.Namespace {
 		return deny(model.CodeAccessDenied, "the binding namespace does not match")
 	}
-	live, err := s.LiveReservationFor(ctx, in.WorkspaceID)
+	if in.BuildID == uuid.Nil || in.ReservationID == uuid.Nil || in.SpecRevision < 1 ||
+		binding.BuildID == nil || *binding.BuildID != in.BuildID ||
+		binding.ReservationID != in.ReservationID || binding.SpecRevision != in.SpecRevision {
+		return deny(model.CodeAccessDenied, "the object does not match the trusted build and reservation")
+	}
+	if in.Pool != binding.Pool {
+		return deny(model.CodeAccessDenied, "the requested pool does not match the trusted binding")
+	}
+	live, err := s.GetReservation(ctx, in.ReservationID)
+	if errors.Is(err, ErrNotFound) {
+		return deny(model.CodeAccessDenied, "this workspace has no live reservation")
+	}
 	if err != nil {
 		return nil, err
 	}
-	if live == nil {
+	if live == nil || live.WorkspaceID != in.WorkspaceID || live.SubjectID != in.SubjectID ||
+		(live.State != model.ReservationReserved && live.State != model.ReservationCommitted) {
 		return deny(model.CodeAccessDenied, "this workspace has no live reservation")
 	}
 	if in.CPUMillicores > binding.Spec.CPUMillicores ||
@@ -131,7 +146,12 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 		}
 	}
 
-	req := model.Spec{CPUMillicores: in.CPUMillicores, MemoryBytes: in.MemoryBytes, GPUStandard: in.GPUs}
+	req := model.Spec{CPUMillicores: in.CPUMillicores, MemoryBytes: in.MemoryBytes}
+	if in.Pool == model.PoolGPUPremium {
+		req.GPUPremium = in.GPUs
+	} else {
+		req.GPUStandard = in.GPUs
+	}
 	// Qualification before quota. Re-checking an already-admitted instance must
 	// not consume or re-test the grant use count; a new instance still needs an
 	// active grant with remaining uses.

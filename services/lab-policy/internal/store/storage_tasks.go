@@ -305,6 +305,9 @@ func validateReady(ctx context.Context, tx pgx.Tx, taskID, userID uuid.UUID, quo
 		return model.NewError(model.CodeConflict, "the home already has another UID").
 			WithDetail("reason", "identity_rebinding")
 	}
+	if home.GID != nil && *home.GID != *r.GID {
+		return model.NewError(model.CodeConflict, "the home already has another GID").WithDetail("reason", "identity_rebinding")
+	}
 	if home.ProjectID != nil && *home.ProjectID != *r.ProjectID {
 		return model.NewError(model.CodeConflict, "the home already has another project ID").
 			WithDetail("reason", "project_rebinding")

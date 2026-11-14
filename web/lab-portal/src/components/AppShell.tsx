@@ -50,6 +50,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const location = useLocation()
   const isAdmin = Boolean(me?.subject.is_admin)
   const title = routeTitle(location.pathname)
+  const reviewEnvironment = import.meta.env.VITE_REVIEW_PREVIEW === 'true'
 
   return (
     <div className="shell">
@@ -105,6 +106,12 @@ export function AppShell({ children }: { children?: ReactNode }) {
       </aside>
 
       <main className="main">
+        {env.mode === 'live' && reviewEnvironment ? (
+          <div className="preview-banner" role="status">
+            <strong>Review environment.</strong>{' '}
+            Accounts and workspaces are simulated. Changes stay in this test environment.
+          </div>
+        ) : null}
         {env.mode === 'fixture' ? (
           <div className="preview-banner" role="status">
             <strong>Preview mode — synthetic data.</strong>{' '}

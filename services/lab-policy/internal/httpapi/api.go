@@ -254,6 +254,7 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 	}
 	if !created {
 		w.Header().Set("Idempotency-Replayed", "true")
+		status = http.StatusConflict
 	}
 	writeJSON(w, status, requestView(*req))
 }

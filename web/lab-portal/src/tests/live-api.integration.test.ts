@@ -34,6 +34,10 @@ function installCookieFetch(): void {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers)
     if (session.token) headers.set('Cookie', `coder_session_token=${session.token}`)
+    // Browsers add Origin to same-origin writes; Node fetch does not.
+    if (init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) {
+      headers.set('Origin', new URL(base).origin)
+    }
     return realFetch(input, { ...init, headers })
   }) as typeof fetch
 }
@@ -85,8 +89,9 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
     expect(created.status).toBe('PENDING')
     expect(created.subject_id).toBe((await memberApi.getMe()).subject.coder_user_id)
 
-    const replay = await memberApi.createRequest(body, `w4-r4-again-${Date.now()}`)
-    expect(replay.id).toBe(created.id)
+    const replay = await memberApi.createRequest(body, `w4-r4-again-${Date.now()}`).catch((error: unknown) => error) as ApiError
+    expect(replay.status).toBe(409)
+    expect((replay.body as AccessRequest).id).toBe(created.id)
 
     const list = await memberApi.listMyRequests({ status: ['PENDING'] })
     expect(list.items.filter((item) => item.id === created.id)).toHaveLength(1)

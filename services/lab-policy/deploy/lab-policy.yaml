@@ -21,7 +21,7 @@ stringData:
   LAB_POLICY_CODER_TOKEN: "REPLACE_WITH_CODER_SERVICE_TOKEN"
   LAB_POLICY_CSRF_KEY: "REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES"
   # role:token, one entry per consumer; rotate together with the consumers.
-  LAB_POLICY_SERVICE_TOKENS: "runtime:REPLACE,RUNTIME,storage:REPLACE_STORAGE,provisioner:REPLACE_PROVISIONER"
+  LAB_POLICY_SERVICE_TOKENS: "runtime:REPLACE_RUNTIME_WITH_AT_LEAST_24_CHARS,storage:REPLACE_STORAGE_WITH_AT_LEAST_24_CHARS,provisioner:REPLACE_PROVISIONER_WITH_AT_LEAST_24_CHARS"
   LAB_POLICY_BOOTSTRAP_ADMIN: ""
 ---
 apiVersion: apps/v1
@@ -135,8 +135,8 @@ spec:
       port: 8100
       targetPort: internal
 ---
-# Only the Coder server may reach the policy service. The Coder pod runs in
-# lab-coder-pilot; adjust the namespace selector if the deployment moves.
+# Public ingress is reserved for the gateway. Internal consumers use the
+# separate Service and role-scoped credentials below.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -163,7 +163,7 @@ spec:
               kubernetes.io/metadata.name: lab-coder-official
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: lab-runtime
+              kubernetes.io/metadata.name: lab-runtime-system
       ports:
         - protocol: TCP
           port: 8100

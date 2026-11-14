@@ -466,14 +466,11 @@ func TestRestartDoesNotDoubleCount(t *testing.T) {
 	if _, err := st.CommitReservation(ctx, res.ID, *res.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	// Restart with the same spec and a new build intent.
-	res2, d := admitFull(t, st, id, ws, cpuTpl, spec(2000, 2<<30), uuid.New(), "start")
-	if !d.Allow {
-		t.Fatalf("restart: %v", d.Err)
+	// A concurrent new build is rejected until the current one is stopped.
+	if _, denied := admitFull(t, st, id, ws, cpuTpl, spec(2000, 2<<30), uuid.New(), "start"); denied.Allow || denied.Err == nil || denied.Err.Code != model.CodeConflict {
+		t.Fatalf("new build reused a still-running instance: %+v", denied)
 	}
-	if res2.ID != res.ID {
-		t.Fatalf("restart should reuse the committed reservation, got %v want %v", res2.ID, res.ID)
-	}
+
 	acct, _ := st.GetAccount(ctx, id)
 	if acct.Usage.CPUMillicores != 2000 || acct.Usage.Workspaces != 1 {
 		t.Fatalf("restart double counted: %+v", acct.Usage)
@@ -495,6 +492,7 @@ func TestSpecChangeReplacesTheReservation(t *testing.T) {
 	if _, err := st.CommitReservation(ctx, res.ID, *res.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
+	releaseWithEvidence(t, st, res, "old-instance")
 	res2, d := admitFull(t, st, id, ws, cpuTpl, spec(4000, 4<<30), uuid.New(), "update")
 	if !d.Allow {
 		t.Fatalf("update: %v", d.Err)

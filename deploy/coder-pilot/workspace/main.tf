@@ -615,8 +615,8 @@ resource "kubernetes_deployment_v1" "workspace" {
         security_context {
           run_as_non_root = true
           run_as_user     = local.posix_id
-          run_as_group    = local.posix_id
-          fs_group        = local.posix_id
+          run_as_group    = local.posix_gid
+          fs_group        = local.posix_gid
           seccomp_profile {
             type = "RuntimeDefault"
           }

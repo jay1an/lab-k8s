@@ -148,6 +148,10 @@ type Observation struct {
 type ObservationAck struct {
 	Accepted int     `json:"accepted"`
 	Drifts   []Drift `json:"drifts"`
+	Rejected []struct {
+		WorkspaceID string `json:"workspace_id"`
+		Reason      string `json:"reason"`
+	} `json:"rejected"`
 }
 
 // Drift is one ledger/object mismatch.

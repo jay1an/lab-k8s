@@ -95,6 +95,7 @@ const server = http.createServer(async (req, res) => {
   const token = url.searchParams.get('token')
   if (token && tokens[token]) {
     url.searchParams.delete('token')
+    url.searchParams.set('mode', 'live')
     res.writeHead(302, {
       'Set-Cookie': `coder_session_token=${tokens[token]}; Path=/; HttpOnly; SameSite=Lax`,
       Location: `${url.pathname}${url.search}`,

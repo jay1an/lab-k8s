@@ -21,9 +21,12 @@ func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request, _ *auth.Id
 		APIVersion string `json:"api_version"`
 		Kind       string `json:"kind"`
 		Subject    struct {
-			UserID      uuid.UUID `json:"user_id"`
-			Namespace   string    `json:"namespace"`
-			WorkspaceID uuid.UUID `json:"workspace_id"`
+			UserID        uuid.UUID `json:"user_id"`
+			Namespace     string    `json:"namespace"`
+			WorkspaceID   uuid.UUID `json:"workspace_id"`
+			BuildID       uuid.UUID `json:"build_id"`
+			ReservationID uuid.UUID `json:"reservation_id"`
+			SpecRevision  int64     `json:"spec_revision"`
 		} `json:"subject"`
 		Request struct {
 			UID                   string       `json:"uid"`
@@ -47,6 +50,7 @@ func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request, _ *auth.Id
 	}
 	dec, err := s.Store.Decide(r.Context(), store.DecideInput{
 		SubjectID: body.Subject.UserID, WorkspaceID: body.Subject.WorkspaceID,
+		BuildID: body.Subject.BuildID, ReservationID: body.Subject.ReservationID, SpecRevision: body.Subject.SpecRevision,
 		Namespace: body.Subject.Namespace, Pool: body.Request.Pool,
 		CPUMillicores: body.Request.CPUMillicores, MemoryBytes: body.Request.MemoryBytes,
 		GPUs: body.Request.GPUCount, Now: s.now(),
