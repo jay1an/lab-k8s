@@ -9,6 +9,8 @@
 | W3 | [官方参数、网络与安全回滚](R6F-W3-candidate-wiring.md) |
 | W4 | [nginx发布路径与构建溯源](R6F-W4-static-release.md) |
 
+**W2补充指令**：[5位密码替代方案评估](R6F-W2-five-character-auth-evaluation.md)。用户已明确新设和重置继续支持5位，优先验证独立IdP+官方OIDC；原R6F任务继续，不需新开worker或重开开发分支。
+
 四者可同时修订，文件归属与参数接缝以ROUND6-FIXES为准；真实账号/Secret/数据库/集群变更由联合步骤处理。原[R6提示词](ROUND6.md)及下面记录仅保留背景。
 
 **当前无需重发旧任务。第五轮本机集成已通过**，见 [R5J统筹报告](../../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。进入[中文网页联合验收](../PORTAL-PREVIEW.md)：4190为实际API/隔离库、上游资源与Coder模拟。用户与统筹意见先集中[记录](../PORTAL-REVIEW-R5.md)，再给W4一份界面微调；现场root/集群/真实IDE仍待联合验收。以下全部为历史派工，不能自动重跑。

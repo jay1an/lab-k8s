@@ -1,5 +1,9 @@
 # R6 统筹验收：代码已合成，候选发布不通过
 
+后续需求确认：用户已明确新设和重置继续支持5位，要求先评估其他方案。W2追加
+`R6F-W2-five-character-auth-evaluation.md`，优先验证独立IdP+官方OIDC；尚未采用/部署。
+下文兼容实测和“当时待选择”保留为历史记录，以 [当前评估](../coordination/AUTH-FIVE-CHAR-OPTIONS.md) 为准。
+
 验收日期：2026-11-14。分支 `integration/review-round6`；四方原始提交合成至
 `fad5352`，随后添加本报告、验收脚本和修订任务。定位标签
 `coordination-round6-review-v1` **仅为待修订基线，不是验收通过或部署授权**。
