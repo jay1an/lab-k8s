@@ -18,8 +18,12 @@
 1. 从现网 pod 取 `pg_dump --format=custom --no-owner --no-acl`，记录 SHA-256。
 2. 在候选库 `pg_restore` 到独立数据库，`db-verify.py --execute` 比对
    users/workspaces/workspace_builds/templates/template_versions/files 行数。
-3. 行数一致后才讨论入口切换；旧库与 emptyDir 不删除。
-4. 回滚：Coder 恢复原 `CODER_PG_CONNECTION_URL` Secret，启动旧库；候选库/PV 保留。
+3. 不只比行数：必须比对不可变 ID 及关联（users/workspaces/templates/template_versions/
+   workspace_builds/files），关键状态与密码哈希摘要；行数相同但 ID、template/build
+   关联或哈希不同即失败，停止切换。仅输出数量/差异定位/摘要，不输出凭据或真实行。
+4. 停止条件：上述任一差异、恢复错误或校验超时；保留旧库/emptyDir 与候选卷，
+   只按保存的旧 Secret 与 Deployment 恢复入口，不删除 Namespace/PVC。
+5. 回滚：Coder 恢复原 `CODER_PG_CONNECTION_URL` Secret，启动旧库；候选库/PV 保留。
 
 ## 验收证据
 

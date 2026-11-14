@@ -43,6 +43,14 @@ not use docker/containerd sockets or push images.
 
 ## Official vs custom
 
+Candidate packs are built from the official Coder `v2.38.7` binary by pinned
+SHA-256 (`--official-coder-sha256`); a stub, non-ELF, hash-mismatched or `+lab.`
+binary is refused. The pack carries `bin/lab-policy-helper`, a candidate
+`terraformrc` mounted at `/opt/lab/runtime/providers`, and the image Dockerfile.
+Read-only consumption: mount the pack PVC at `/opt/lab/runtime` as UID 1000;
+no emptyDir hand-fill and no provider download at runtime. The static Retain
+PVC example lives in `deploy/candidate-artifacts/runtime-pvc.yaml`.
+
 Official Coder `v2.38.7` artifacts (chart, image digests) are listed in
 `manifest.json`. The `+lab.local.password` binary and its source archive are
 recovery inputs for the live pilot only; they must never enter a candidate pack.
