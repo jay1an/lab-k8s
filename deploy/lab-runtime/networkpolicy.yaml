@@ -1,9 +1,10 @@
 # The webhook must be reachable from the API server, which runs on the host
 # network of the control node, so ingress cannot be narrowed by pod selector.
-# Egress is limited to DNS, the API server and the policy backend.
+# Egress is limited to DNS, the API server and the policy internal listener.
 #
-# Review the CIDRs before applying: 10.0.0.179 is lab-control-01 today and the
-# policy backend service name/port are placeholders until W2 freezes them.
+# Review the CIDRs before applying: 10.0.0.179 is lab-control-01 today. The policy
+# listener is namespace-scoped rather than pod-scoped so a W2 pod rename cannot
+# silently cut the runtime off; only :8100 inside that namespace is allowed.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -46,9 +47,6 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: lab-policy
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: lab-policy
       ports:
         - protocol: TCP
           port: 8100

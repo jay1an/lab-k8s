@@ -1,26 +1,28 @@
 #!/bin/sh
-# Render the isolated official Coder candidate and refuse incomplete input.
+# Render the isolated official Coder candidate. Fails closed on incomplete or
+# suspicious input and NEVER applies anything.
 #
-#   sh render.sh --inputs /path/to/candidate.env            # print manifests
-#   sh render.sh --inputs /path/to/candidate.env --out FILE
-#   sh render.sh --check-inputs --inputs /path/to/candidate.env
+#   sh render.sh --check-inputs --inputs FILE
+#   sh render.sh --inputs FILE [--out FILE] [--smoke]
 #
-# This script never applies anything: there is no --apply, and it does not
-# contact the cluster. Secrets are referenced by name only; the operator creates
-# them during joint acceptance.
+# The inputs file is parsed as data only: it is not sourced, and unknown keys are
+# rejected. `--smoke` exists solely so a synthetic digest can render for layout
+# review; it prints a warning and must never be used for a candidate.
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 inputs=""
 out=""
 mode="render"
+smoke=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --inputs) [ $# -ge 2 ] || { echo "--inputs needs a file" >&2; exit 2; }; inputs=$2; shift 2 ;;
-    --out)    [ $# -ge 2 ] || { echo "--out needs a file" >&2; exit 2; }; out=$2; shift 2 ;;
+    --out) [ $# -ge 2 ] || { echo "--out needs a file" >&2; exit 2; }; out=$2; shift 2 ;;
     --check-inputs) mode="check"; shift ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --smoke) smoke=1; shift ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -28,64 +30,183 @@ done
 [ -n "$inputs" ] || { echo "provide --inputs (see inputs.example.env)" >&2; exit 2; }
 [ -f "$inputs" ] || { echo "inputs file not found: $inputs" >&2; exit 2; }
 
-# shellcheck disable=SC1090
-. "$inputs"
+ALLOWED_KEYS="CODER_IMAGE CODER_ACCESS_URL CODER_WILDCARD_HOSTNAME LAB_POLICY_INTERNAL_URL RUNTIME_PACK_CLAIM DATABASE_NAMESPACE DATABASE_SELECTOR POLICY_NAMESPACE POLICY_SELECTOR API_SERVER_CIDR"
+
+# value_of prints the last assignment for a key without executing the file.
+value_of() {
+  awk -v key="$1" '
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*$/ { next }
+    {
+      pos = index($0, "=")
+      if (pos == 0) { next }
+      k = substr($0, 1, pos - 1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", k)
+      if (k != key) { next }
+      v = substr($0, pos + 1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+      if (v ~ /^".*"$/) { v = substr(v, 2, length(v) - 2) }
+      last = v
+    }
+    END { if (last != "") print last }
+  ' "$inputs"
+}
+
+# Reject unknown keys: a typo must not silently fall back to a default.
+while IFS= read -r line; do
+  case "$line" in
+    ""|\#*) continue ;;
+  esac
+  key=${line%%=*}
+  case "$line" in
+    *=*) : ;;
+    *) echo "malformed input line (no '='): $line" >&2; exit 1 ;;
+  esac
+  key=$(printf '%s' "$key" | tr -d '[:space:]')
+  found=0
+  for allowed in $ALLOWED_KEYS; do
+    [ "$key" = "$allowed" ] && found=1
+  done
+  [ "$found" -eq 1 ] || { echo "unknown input key: $key" >&2; exit 1; }
+done <"$inputs"
 
 fail=0
-require() {
-  eval "value=\${$1:-}"
+
+CODER_IMAGE=$(value_of CODER_IMAGE)
+CODER_ACCESS_URL=$(value_of CODER_ACCESS_URL)
+CODER_WILDCARD_HOSTNAME=$(value_of CODER_WILDCARD_HOSTNAME)
+LAB_POLICY_INTERNAL_URL=$(value_of LAB_POLICY_INTERNAL_URL)
+RUNTIME_PACK_CLAIM=$(value_of RUNTIME_PACK_CLAIM)
+DATABASE_NAMESPACE=$(value_of DATABASE_NAMESPACE)
+DATABASE_SELECTOR=$(value_of DATABASE_SELECTOR)
+POLICY_NAMESPACE=$(value_of POLICY_NAMESPACE)
+POLICY_SELECTOR=$(value_of POLICY_SELECTOR)
+API_SERVER_CIDR=$(value_of API_SERVER_CIDR)
+
+need() {
+  value=$1
+  name=$2
   if [ -z "$value" ]; then
-    echo "missing input: $1" >&2
+    echo "missing input: $name" >&2
     fail=1
     return
   fi
   case "$value" in
     *REPLACE*|*replace*|*CHANGEME*|*changeme*|*example.invalid*|*fake*|*TODO*|*:latest)
-      echo "input $1 still looks like a placeholder: $value" >&2
+      echo "input $name still looks like a placeholder: $value" >&2
       fail=1
       ;;
   esac
 }
 
-require CODER_IMAGE
-require CODER_ACCESS_URL
-require CODER_WILDCARD_ACCESS_URL
-require RUNTIME_PACK_CLAIM
-require DATABASE_NAMESPACE
-require DATABASE_SELECTOR
-require POLICY_NAMESPACE
-require POLICY_SELECTOR
-require API_SERVER_CIDR
+need "$CODER_IMAGE" CODER_IMAGE
+need "$CODER_ACCESS_URL" CODER_ACCESS_URL
+need "$CODER_WILDCARD_HOSTNAME" CODER_WILDCARD_HOSTNAME
+need "$LAB_POLICY_INTERNAL_URL" LAB_POLICY_INTERNAL_URL
+need "$RUNTIME_PACK_CLAIM" RUNTIME_PACK_CLAIM
+need "$DATABASE_NAMESPACE" DATABASE_NAMESPACE
+need "$DATABASE_SELECTOR" DATABASE_SELECTOR
+need "$POLICY_NAMESPACE" POLICY_NAMESPACE
+need "$POLICY_SELECTOR" POLICY_SELECTOR
+need "$API_SERVER_CIDR" API_SERVER_CIDR
 
-# Image must be digest-pinned: a tag can be replaced under us.
-case "${CODER_IMAGE:-}" in
-  *@sha256:*) : ;;
-  *) echo "CODER_IMAGE must be pinned by digest (@sha256:...)" >&2; fail=1 ;;
+# --- image digest -------------------------------------------------------
+digest=""
+case "$CODER_IMAGE" in
+  *@sha256:*) digest=${CODER_IMAGE##*@sha256:} ;;
+  *) echo "CODER_IMAGE must be pinned by digest (@sha256:<64 hex>)" >&2; fail=1 ;;
 esac
+if [ -n "$digest" ]; then
+  case "$digest" in
+    *[!0-9a-f]*) echo "digest must be 64 lowercase hex characters" >&2; fail=1 ;;
+  esac
+  if [ "${#digest}" -ne 64 ]; then
+    echo "digest must be exactly 64 hex characters" >&2
+    fail=1
+  fi
+  # A repeated single character is the classic fake digest (111..., abc...).
+  unique=$(printf '%s' "$digest" | fold -w1 | sort -u | wc -l)
+  if [ "$unique" -le 1 ]; then
+    if [ "$smoke" -eq 1 ]; then
+      echo "warning: smoke mode with a synthetic digest; NOT deployable" >&2
+    else
+      echo "digest looks synthetic (single repeated character); use --smoke only for layout review" >&2
+      fail=1
+    fi
+  fi
+fi
 
-# Access URL: https origin only (no path, query or fragment).
-case "${CODER_ACCESS_URL:-}" in
+# --- public origin ------------------------------------------------------
+case "$CODER_ACCESS_URL" in
   https://?*) : ;;
-  *) echo "CODER_ACCESS_URL must be an https URL" >&2; fail=1 ;;
+  *) echo "CODER_ACCESS_URL must be https" >&2; fail=1 ;;
 esac
-case "${CODER_ACCESS_URL:-}" in
+case "$CODER_ACCESS_URL" in
   *\?*|*\#*) echo "CODER_ACCESS_URL must not carry a query or fragment" >&2; fail=1 ;;
+  *@*) echo "CODER_ACCESS_URL must not carry userinfo" >&2; fail=1 ;;
 esac
-access_rest=${CODER_ACCESS_URL#https://}
-case "$access_rest" in
+origin_rest=${CODER_ACCESS_URL#https://}
+case "$origin_rest" in
   */*) echo "CODER_ACCESS_URL must be an origin without a path" >&2; fail=1 ;;
   "") echo "CODER_ACCESS_URL must include a host" >&2; fail=1 ;;
+  *:443) echo "omit the default :443 from CODER_ACCESS_URL" >&2; fail=1 ;;
 esac
 
-case "${CODER_WILDCARD_ACCESS_URL:-}" in
-  https://\*.*) : ;;
-  *) echo "CODER_WILDCARD_ACCESS_URL must be https://*.<host>" >&2; fail=1 ;;
+# --- wildcard hostname (never a URL) ------------------------------------
+case "$CODER_WILDCARD_HOSTNAME" in
+  *://*) echo "CODER_WILDCARD_HOSTNAME must not contain a scheme" >&2; fail=1 ;;
+  \*.*) : ;;
+  *) echo "CODER_WILDCARD_HOSTNAME must look like *.apps.<host>" >&2; fail=1 ;;
 esac
+case "$CODER_WILDCARD_HOSTNAME" in
+  */*|*:*|*@*) echo "CODER_WILDCARD_HOSTNAME must be a hostname only" >&2; fail=1 ;;
+esac
+printf '%s\n' "$CODER_WILDCARD_HOSTNAME" | sed 's/^\*\.//' | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' \
+  || { echo "CODER_WILDCARD_HOSTNAME is not a valid DNS hostname" >&2; fail=1; }
+
+# --- internal policy URL ------------------------------------------------
+case "$LAB_POLICY_INTERNAL_URL" in
+  http://?*) : ;;
+  *) echo "LAB_POLICY_INTERNAL_URL must be an http URL" >&2; fail=1 ;;
+esac
+case "$LAB_POLICY_INTERNAL_URL" in
+  *@*) echo "LAB_POLICY_INTERNAL_URL must not carry userinfo" >&2; fail=1 ;;
+esac
+case "$LAB_POLICY_INTERNAL_URL" in
+  *:8100*) : ;;
+  *) echo "LAB_POLICY_INTERNAL_URL must target the internal :8100 listener" >&2; fail=1 ;;
+esac
+
+# --- names, selectors, CIDR --------------------------------------------
+for pair in "RUNTIME_PACK_CLAIM:$RUNTIME_PACK_CLAIM" "DATABASE_NAMESPACE:$DATABASE_NAMESPACE" \
+            "DATABASE_SELECTOR:$DATABASE_SELECTOR" "POLICY_NAMESPACE:$POLICY_NAMESPACE" \
+            "POLICY_SELECTOR:$POLICY_SELECTOR"; do
+  name=${pair%%:*}
+  value=${pair#*:}
+  printf '%s' "$value" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$' \
+    || { echo "$name is not a valid DNS label: $value" >&2; fail=1; }
+  [ "${#value}" -le 63 ] || { echo "$name is too long" >&2; fail=1; }
+done
+printf '%s' "$API_SERVER_CIDR" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$' \
+  || { echo "API_SERVER_CIDR is not an IPv4 CIDR" >&2; fail=1; }
 
 [ "$fail" -eq 0 ] || { echo "candidate inputs are not ready; refusing to render" >&2; exit 1; }
 
 if [ "$mode" = "check" ]; then
-  echo "candidate inputs are complete and digest-pinned"
+  cat >&2 <<'NOTE'
+candidate config is complete and structurally valid.
+
+Still unresolved for a real deployment (operator/W1/W2 inputs):
+  * the official image must be imported into the node cache and the digest
+    re-verified against the pull (a valid digest string is not proof of import);
+  * TLS for coder-candidate.lab.internal and its app wildcard is issued and
+    routed by the host gateway, not by this package;
+  * the runtime-pack PVC must exist, be Bound in lab-coder-official and carry
+    executable terraform/helper plus a provider mirror at the terraformrc path;
+  * the Secret coder-secrets must provide postgres-url and
+    policy-provisioner-token; the candidate database must be restored/verified
+    before any old account is started.
+NOTE
   exit 0
 fi
 
@@ -93,14 +214,17 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp -R "$here"/* "$work"/
 
-# Substitute placeholders in the copied tree only.
-for file in "$work"/configmap.yaml "$work"/deployment.yaml "$work"/networkpolicy.yaml; do
-  [ -f "$file" ] || continue
+for file in "$work"/configmap.yaml "$work"/deployment.yaml; do
   sed -i \
     -e "s|__CODER_IMAGE__|$CODER_IMAGE|g" \
     -e "s|__CODER_ACCESS_URL__|$CODER_ACCESS_URL|g" \
-    -e "s|__CODER_WILDCARD_ACCESS_URL__|$CODER_WILDCARD_ACCESS_URL|g" \
+    -e "s|__CODER_WILDCARD_HOSTNAME__|$CODER_WILDCARD_HOSTNAME|g" \
+    -e "s|__LAB_POLICY_INTERNAL_URL__|$LAB_POLICY_INTERNAL_URL|g" \
     -e "s|__RUNTIME_PACK_CLAIM__|$RUNTIME_PACK_CLAIM|g" \
+    "$file"
+done
+for file in "$work"/networkpolicy.yaml; do
+  sed -i \
     -e "s|__DATABASE_NAMESPACE__|$DATABASE_NAMESPACE|g" \
     -e "s|__DATABASE_SELECTOR__|$DATABASE_SELECTOR|g" \
     -e "s|__POLICY_NAMESPACE__|$POLICY_NAMESPACE|g" \
@@ -109,18 +233,20 @@ for file in "$work"/configmap.yaml "$work"/deployment.yaml "$work"/networkpolicy
     "$file"
 done
 
-# Any remaining placeholder is a bug in this script or an unmapped input.
 if grep -R "__[A-Z_]*__" "$work"/*.yaml >/dev/null 2>&1; then
   echo "unresolved placeholder remains after rendering:" >&2
   grep -Ro "__[A-Z_]*__" "$work"/*.yaml | sort -u >&2
   exit 1
 fi
 
-rendered=$(kubectl kustomize "$work")
+if [ "$smoke" -eq 1 ]; then
+  echo "SMOKE RENDER ONLY: not deployable" >&2
+fi
 
+rendered=$(kubectl kustomize "$work")
 if [ -n "$out" ]; then
   printf '%s\n' "$rendered" >"$out"
-  echo "rendered $(printf '%s\n' "$rendered" | grep -c '^kind:') objects to $out"
+  echo "rendered $(printf '%s\n' "$rendered" | grep -c '^kind:') objects to $out" >&2
 else
   printf '%s\n' "$rendered"
 fi

@@ -1,19 +1,19 @@
-# Candidate isolation:
-#   ingress only on the HTTP port (the operator's host proxy reaches it),
-#   egress only DNS, the candidate PostgreSQL, the policy internal listener and
-#   the Kubernetes API. No wildcard egress, no NFS RPC from this pod.
+# Candidate isolation. Ingress only on the HTTP port for the host gateway; egress
+# only DNS, the candidate PostgreSQL, the policy internal listener and the
+# Kubernetes API. No wildcard egress, no NFS RPC from this pod.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: coder
   namespace: lab-coder-official
   labels:
+    app: coder
     app.kubernetes.io/name: coder
     app.kubernetes.io/part-of: lab-candidate
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: coder
+      app: coder
   policyTypes: ["Ingress", "Egress"]
   ingress:
     - ports:

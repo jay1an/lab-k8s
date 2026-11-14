@@ -1,14 +1,15 @@
-# Official Coder v2.38.7 server, pinned by digest through the image input.
+# Official Coder v2.38.7 server, pinned by digest.
 #
-# The binary is the official one; nothing is recompiled. Terraform, the
-# provider mirror and the Lab helper are mounted read-only from the runtime
-# pack PVC supplied by W1, so no emptyDir has to be refilled by hand.
+# The binary is the official one. Terraform, the provider mirror and the Lab
+# helper are mounted read-only from the runtime pack PVC, which must live in
+# THIS namespace: Kubernetes cannot mount a PVC across namespaces.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: coder
   namespace: lab-coder-official
   labels:
+    app: coder
     app.kubernetes.io/name: coder
     app.kubernetes.io/part-of: lab-candidate
 spec:
@@ -17,10 +18,14 @@ spec:
     type: Recreate
   selector:
     matchLabels:
+      app: coder
       app.kubernetes.io/name: coder
   template:
     metadata:
       labels:
+        # `app: coder` is the compatibility label the Lab runtime projects into
+        # its NetworkPolicy; without it the candidate is unreachable.
+        app: coder
         app.kubernetes.io/name: coder
         app.kubernetes.io/part-of: lab-candidate
     spec:
@@ -41,8 +46,19 @@ spec:
           envFrom:
             - configMapRef:
                 name: coder-env
-            - secretRef:
-                name: coder-secrets
+          env:
+            # Native secretKeyRef keys: a `secret://` string is not understood
+            # by the official binary and is never emitted.
+            - name: CODER_PG_CONNECTION_URL
+              valueFrom:
+                secretKeyRef:
+                  name: coder-secrets
+                  key: postgres-url
+            - name: LAB_POLICY_PROVISIONER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: coder-secrets
+                  key: policy-provisioner-token
           ports:
             - name: http
               containerPort: 3000
@@ -82,8 +98,8 @@ spec:
             - name: home
               mountPath: /home/coder
       volumes:
-        # Supplied by W1: bin/coder (reference copy), bin/terraform,
-        # bin/lab-policy-helper, providers/, terraformrc, SHA256SUMS.
+        # W1 pack: bin/terraform, bin/lab-policy-helper, providers/, terraformrc,
+        # SHA256SUMS + manifest. The claim must be in lab-coder-official.
         - name: runtime
           persistentVolumeClaim:
             claimName: "__RUNTIME_PACK_CLAIM__"
