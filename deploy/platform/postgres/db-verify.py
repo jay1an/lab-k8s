@@ -112,16 +112,85 @@ def compare(namespace, pod, dump, reference, toc_text, user="coder"):
     return result
 
 
+FINGERPRINT_TABLES = {
+    "users": ("id", ["id", "username", "status"]),
+    "workspaces": ("id", ["id", "owner_id", "template_id", "name"]),
+    "templates": ("id", ["id", "name"]),
+    "template_versions": ("id", ["id", "template_id", "name"]),
+    "workspace_builds": ("id", ["id", "workspace_id", "template_version_id", "build_number"]),
+    "files": ("id", ["id", "hash", "content"]),
+}
+
+
+def psql_query(psql, dsn, statement):
+    done = subprocess.run([psql, dsn, "-tAc", statement], capture_output=True, text=True, timeout=120)
+    if done.returncode:
+        raise SystemExit("psql failed: " + done.stderr.strip().splitlines()[0][:200])
+    return done.stdout.strip()
+
+
+def fingerprint(psql, dsn):
+    result = {}
+    for table, (_, columns) in FINGERPRINT_TABLES.items():
+        exists = psql_query(psql, dsn, "SELECT to_regclass('public.%s') IS NOT NULL" % table) == "t"
+        if not exists:
+            result[table] = {"missing": True}
+            continue
+        count = int(psql_query(psql, dsn, "SELECT count(*) FROM public.%s" % table))
+        hashes = {}
+        for column in columns:
+            present = psql_query(psql, dsn,
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' "
+                "AND table_name='%s' AND column_name='%s'" % (table, column)) != "0"
+            if not present:
+                continue
+            hashes[column] = psql_query(psql, dsn,
+                "SELECT md5(coalesce(string_agg(%s::text, ',' ORDER BY id::text), '')) FROM public.%s"
+                % (column, table))[:16]
+        result[table] = {"count": count, "digests": hashes}
+    return result
+
+
+def compare_fingerprints(psql, dsn_a, dsn_b):
+    a, b = fingerprint(psql, dsn_a), fingerprint(psql, dsn_b)
+    problems = []
+    for table in sorted(set(a) | set(b)):
+        left, right = a.get(table, {}), b.get(table, {})
+        if left.get("missing") or right.get("missing"):
+            if left != right:
+                problems.append(table + ": table presence differs")
+            continue
+        if left.get("count") != right.get("count"):
+            problems.append("%s: row count %s != %s" % (table, left.get("count"), right.get("count")))
+        for column in set(left.get("digests", {})) | set(right.get("digests", {})):
+            if left.get("digests", {}).get(column) != right.get("digests", {}).get(column):
+                problems.append("%s.%s: digest differs (ids/associations/values changed)" % (table, column))
+    return {"version": 1, "mode": "fingerprint", "problems": problems,
+            "tables": sorted(FINGERPRINT_TABLES), "ok": not problems}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dump", required=True, help="dump path readable by this user")
+    parser.add_argument("--dump", help="dump path readable by this user")
     parser.add_argument("--pod")
     parser.add_argument("--namespace", default="lab-platform")
     parser.add_argument("--in-pod", help="same dump path inside the pod (required for --pod modes)")
     parser.add_argument("--reference", default="coder")
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--fingerprint", action="store_true", help="compare immutable IDs/associations between two DSNs")
+    parser.add_argument("--psql", default="psql")
+    parser.add_argument("--dsn-a")
+    parser.add_argument("--dsn-b")
     args = parser.parse_args()
 
+    if args.fingerprint:
+        if not args.dsn_a or not args.dsn_b:
+            parser.error("--fingerprint requires --dsn-a and --dsn-b")
+        report = compare_fingerprints(args.psql, args.dsn_a, args.dsn_b)
+        print(json.dumps(report, indent=1, sort_keys=True))
+        return 0 if report["ok"] else 1
+    if not args.dump:
+        parser.error("--dump is required outside fingerprint mode")
     report = inspect(args.dump)
     if args.pod or args.execute:
         if not args.pod or not args.in_pod:

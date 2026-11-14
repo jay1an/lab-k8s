@@ -83,7 +83,8 @@ def build(args):
         os.chmod(output / "bin" / name, 0o755)
     shutil.copytree(args.providers, output / "providers", symlinks=False)
     for path in all_files(output / "providers"):
-        executable = path.name.startswith("terraform-provider-") or path.read_bytes()[:4] == b"\x7fELF"
+        # Archives stay 0644; only the provider ELF must be executable.
+        executable = path.suffix != ".zip" and path.read_bytes()[:4] == b"\x7fELF"
         os.chmod(path, 0o755 if executable else 0o644)
     (output / "terraformrc").write_text(TERRAFORMRC)
     os.chmod(output / "terraformrc", 0o644)
@@ -133,9 +134,12 @@ def verify(directory):
             continue
         if not path.is_file() or hash_file(path) != value:
             problems.append("checksum mismatch " + name)
-    for path in (directory / "providers").rglob("terraform-provider-*"):
-        if path.is_file() and not os.access(path, os.X_OK):
-            problems.append("provider is not executable: " + str(path.relative_to(directory)))
+    for path in (directory / "providers").rglob("*"):
+        if not path.is_file() or path.suffix == ".zip":
+            continue
+        if path.name.startswith("terraform-provider-") or path.read_bytes()[:4] == b"\x7fELF":
+            if not os.access(path, os.X_OK):
+                problems.append("provider ELF is not executable: " + str(path.relative_to(directory)))
     dockerfile = (directory / "Dockerfile").read_text()
     for needle in ("COPY bin/coder /usr/local/share/lab-runtime/bin/coder",
                    "COPY bin/lab-policy-helper /usr/local/share/lab-runtime/bin/lab-policy-helper"):
