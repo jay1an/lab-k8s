@@ -25,16 +25,16 @@ type config struct {
 }
 
 type sourceSet struct {
-	nodes     nodeList
-	pods      []pod
-	metrics   map[string]struct {
+	nodes   nodeList
+	pods    []pod
+	metrics map[string]struct {
 		usage Usage
 		at    time.Time
 	}
-	telemetry map[string]telemetrySample
-	nodesErr  error
-	podsErr   error
-	metricsErr error
+	telemetry    map[string]telemetrySample
+	nodesErr     error
+	podsErr      error
+	metricsErr   error
 	telemetryErr error
 }
 
@@ -43,8 +43,10 @@ func gather(ctx context.Context, kube *kubeClient, cfg config) sourceSet {
 		usage Usage
 		at    time.Time
 	}{}, telemetry: map[string]telemetrySample{}}
-	if err := kube.get(ctx, "/api/v1/nodes", &set.nodes); err != nil {
+	if nodes, err := kube.nodes(ctx); err != nil {
 		set.nodesErr = err
+	} else {
+		set.nodes = nodes
 	}
 	if set.nodesErr == nil {
 		if pods, err := kube.pods(ctx); err != nil {
@@ -58,10 +60,12 @@ func gather(ctx context.Context, kube *kubeClient, cfg config) sourceSet {
 	var metrics metricList
 	if err := kube.get(ctx, "/apis/metrics.k8s.io/v1beta1/nodes", &metrics); err != nil {
 		set.metricsErr = err
+	} else if metrics.Items == nil {
+		set.metricsErr = fmt.Errorf("metrics list has no items field")
 	} else {
 		for _, item := range metrics.Items {
 			cpu, okCPU := cpuMillis(item.Usage["cpu"])
-			mem, okMem := quantity(item.Usage["memory"])
+			mem, okMem := memoryBytes(item.Usage["memory"])
 			if !okCPU || !okMem {
 				continue
 			}
@@ -71,9 +75,8 @@ func gather(ctx context.Context, kube *kubeClient, cfg config) sourceSet {
 			}{Usage{CPUMillis: cpu, MemoryBytes: mem}, item.Timestamp}
 		}
 	}
-	var list configMapList
-	path := "/api/v1/namespaces/" + cfg.telemetryNS + "/configmaps?labelSelector=app%3Dcoder-node-telemetry&limit=200"
-	if err := kube.get(ctx, path, &list); err != nil {
+	list, err := kube.configmaps(ctx, cfg.telemetryNS)
+	if err != nil {
 		set.telemetryErr = err
 	} else {
 		for _, item := range list.Items {
@@ -180,7 +183,7 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 		if cpu, ok := cpuMillis(item.Status.Capacity["cpu"]); ok {
 			node.Capacity.CPUMillis = cpu
 		}
-		if mem, ok := quantity(item.Status.Capacity["memory"]); ok {
+		if mem, ok := memoryBytes(item.Status.Capacity["memory"]); ok {
 			node.Capacity.MemoryBytes = mem
 		}
 		if gpu, ok := parseInt(item.Status.Capacity["nvidia.com/gpu"]); ok {
@@ -189,7 +192,7 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 		if cpu, ok := cpuMillis(item.Status.Allocatable["cpu"]); ok {
 			node.Allocatable.CPUMillis = cpu
 		}
-		if mem, ok := quantity(item.Status.Allocatable["memory"]); ok {
+		if mem, ok := memoryBytes(item.Status.Allocatable["memory"]); ok {
 			node.Allocatable.MemoryBytes = mem
 		}
 		if gpu, ok := parseInt(item.Status.Allocatable["nvidia.com/gpu"]); ok {
@@ -202,14 +205,24 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 			used := types[item.Metadata.Name]
 			allocated := Vector{CPUMillis: used.CPU, MemoryBytes: used.Memory, GPUCards: used.GPU}
 			remaining := Vector{
-				CPUMillis: maxInt(node.Allocatable.CPUMillis-allocated.CPUMillis, 0),
+				CPUMillis:   maxInt(node.Allocatable.CPUMillis-allocated.CPUMillis, 0),
 				MemoryBytes: maxInt(node.Allocatable.MemoryBytes-allocated.MemoryBytes, 0),
-				GPUCards: maxInt(node.Allocatable.GPUCards-allocated.GPUCards, 0),
+				GPUCards:    maxInt(node.Allocatable.GPUCards-allocated.GPUCards, 0),
 			}
 			node.Allocated, node.Remaining = &allocated, &remaining
 		}
-		if metric, ok := set.metrics[item.Metadata.Name]; ok && set.metricsErr == nil {
-			node.Usage = &metric.usage
+		if set.metricsErr == nil {
+			if metric, ok := set.metrics[item.Metadata.Name]; ok {
+				until := metric.at.Add(cfg.freshWindow)
+				if fresh(metric.at, item.Metadata.CreationTimestamp, now, cfg.freshWindow) {
+					node.Usage = &metric.usage
+					node.Sources.Metrics = status("fresh", &metric.at, &until, "")
+				} else {
+					node.Sources.Metrics = status("stale", &metric.at, nil, "expired")
+				}
+			} else {
+				node.Sources.Metrics = status("unknown", nil, nil, "not_collected")
+			}
 		}
 		// GPU evidence: only device telemetry proves per-card facts.
 		sample, hasSample := set.telemetry[item.Metadata.Name]
@@ -247,7 +260,6 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 			}
 		} else {
 			physical := len(sample.GPUs)
-			node.PhysicalGPUCount = &physical
 			seen := map[int]bool{}
 			complete := true
 			for _, gpu := range sample.GPUs {
@@ -274,9 +286,11 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 						device.Utilization = &util
 					}
 				}
-				switch gpu.Allocation {
-				case "allocated", "unallocated":
-					device.Allocation = gpu.Allocation
+				switch strings.ToLower(strings.TrimSpace(gpu.Allocation)) {
+				case "allocated":
+					device.Allocation = "allocated"
+				case "unallocated":
+					device.Allocation = "unallocated"
 				default:
 					device.Allocation = "unknown"
 				}
@@ -284,8 +298,11 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 				device.PermissionLabel = permissionFor(item.Metadata.Name, cfg)
 				node.GPUDevices = append(node.GPUDevices, device)
 			}
-			node.GPUDevicesComplete = complete && physical <= int(node.Allocatable.GPUCards)
-			if !node.GPUDevicesComplete && role == "compute" {
+			node.GPUDevicesComplete = complete && physical == int(node.Allocatable.GPUCards) &&
+				physical > 0 && int(node.Allocatable.GPUCards) > 0
+			if node.GPUDevicesComplete {
+				node.PhysicalGPUCount = &physical
+			} else if role == "compute" {
 				physicalKnown = false
 			}
 		}
@@ -335,9 +352,9 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 	if allocatedKnown {
 		summary.Allocated = &sumAllocated
 		remaining := Vector{
-			CPUMillis: maxInt(sumAllocatable.CPUMillis-sumAllocated.CPUMillis, 0),
+			CPUMillis:   maxInt(sumAllocatable.CPUMillis-sumAllocated.CPUMillis, 0),
 			MemoryBytes: maxInt(sumAllocatable.MemoryBytes-sumAllocated.MemoryBytes, 0),
-			GPUCards: maxInt(sumAllocatable.GPUCards-sumAllocated.GPUCards, 0),
+			GPUCards:    maxInt(sumAllocatable.GPUCards-sumAllocated.GPUCards, 0),
 		}
 		summary.Remaining = &remaining
 	}
@@ -389,12 +406,22 @@ func permissionFor(node string, cfg config) *string {
 	return nil
 }
 
-func parseSelector(raw string) map[string]string {
+func parseSelector(raw string) (map[string]string, error) {
 	result := map[string]string{}
 	for _, part := range strings.Split(raw, ",") {
-		if key, value, ok := strings.Cut(part, "="); ok && strings.TrimSpace(key) != "" {
-			result[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
 		}
+		key, value, ok := strings.Cut(part, "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !ok || key == "" || value == "" || len(result) >= 16 {
+			return nil, fmt.Errorf("workspace selector must be k=v pairs")
+		}
+		result[key] = value
 	}
-	return result
+	if len(result) == 0 {
+		return nil, fmt.Errorf("workspace selector must not be empty")
+	}
+	return result, nil
 }

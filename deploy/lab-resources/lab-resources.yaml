@@ -135,9 +135,13 @@ spec:
     - from:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lab-policy}}
       ports: [{port: 18710, protocol: TCP}]
+  # NOTE: the Kubernetes API server is reached by its Service ClusterIP /
+  # endpoint, not by a kube-system pod selector. Integration must add the real
+  # API server endpoint CIDR (or host endpoint when using hostNetwork) as an
+  # ipBlock egress rule for TCP 443; it is intentionally not guessed here.
   egress:
     - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+        - ipBlock: {cidr: 10.0.0.0/8}
       ports: [{port: 443, protocol: TCP}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}

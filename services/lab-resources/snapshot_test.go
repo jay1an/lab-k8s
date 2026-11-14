@@ -70,7 +70,7 @@ func testConfig(serverURL string) config {
 		readToken: "test-read-token-0123456789abcdef", roleLabel: "lab.example/role",
 		gpuModelLabel: "lab.example/gpu-model", gpuPoolLabel: "lab.example/gpu-pool",
 		workspaceSelector: map[string]string{"lab.example/role": "compute"},
-		telemetryNS: "lab-coder-telemetry", freshWindow: 5 * time.Minute, timeout: 2 * time.Second,
+		telemetryNS:       "lab-coder-telemetry", freshWindow: 5 * time.Minute, timeout: 2 * time.Second,
 		standardModels: map[string]bool{"Tesla-T4": true}, premiumModels: map[string]bool{},
 		permissionLabels: map[string]string{"lab-t4-01": "gpu-standard"},
 	}

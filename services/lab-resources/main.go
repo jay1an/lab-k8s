@@ -20,10 +20,28 @@ func loadConfig() (config, error) {
 		gpuModelLabel:     envOr("LAB_RESOURCES_GPU_MODEL_LABEL", "lab.example/gpu-model"),
 		gpuPoolLabel:      envOr("LAB_RESOURCES_GPU_POOL_LABEL", "lab.example/gpu-pool"),
 		telemetryNS:       envOr("LAB_RESOURCES_TELEMETRY_NAMESPACE", "lab-coder-telemetry"),
-		workspaceSelector: parseSelector(envOr("LAB_RESOURCES_WORKSPACE_SELECTOR", "lab.example/role=compute")),
+		workspaceSelector: map[string]string{},
 		standardModels:    modelSet(os.Getenv("LAB_RESOURCES_STANDARD_MODELS")),
 		premiumModels:     modelSet(os.Getenv("LAB_RESOURCES_PREMIUM_MODELS")),
 		permissionLabels:  map[string]string{},
+	}
+	selector, err := parseSelector(envOr("LAB_RESOURCES_WORKSPACE_SELECTOR", "lab.example/role=compute"))
+	if err != nil {
+		return cfg, err
+	}
+	cfg.workspaceSelector = selector
+	for key, value := range map[string]string{"role": cfg.roleLabel, "gpu model": cfg.gpuModelLabel, "gpu pool": cfg.gpuPoolLabel} {
+		if value == "" || len(value) > 253 {
+			return cfg, errString("LAB_RESOURCES " + key + " label must be a valid label key")
+		}
+	}
+	if len(cfg.standardModels)+len(cfg.premiumModels) > 200 {
+		return cfg, errString("too many GPU models")
+	}
+	for node, value := range cfg.permissionLabels {
+		if node == "" || value == "" || len(value) > 40 {
+			return cfg, errString("permission labels must map non-empty node names to 1..40 character values")
+		}
 	}
 	if len(cfg.readToken) < 24 {
 		return cfg, errString("LAB_RESOURCES_READ_TOKEN must be at least 24 characters")

@@ -14,14 +14,14 @@ type Usage struct {
 }
 
 type GPUDevice struct {
-	Index             int      `json:"index"`
-	Model             *string  `json:"model"`
-	MemoryTotalBytes  *int64   `json:"memory_total_bytes"`
-	MemoryUsedBytes   *int64   `json:"memory_used_bytes"`
-	Utilization       *float64 `json:"utilization_percent"`
-	Allocation        string   `json:"allocation"`
-	PoolID            *string  `json:"pool_id"`
-	PermissionLabel   *string  `json:"permission_label"`
+	Index            int      `json:"index"`
+	Model            *string  `json:"model"`
+	MemoryTotalBytes *int64   `json:"memory_total_bytes"`
+	MemoryUsedBytes  *int64   `json:"memory_used_bytes"`
+	Utilization      *float64 `json:"utilization_percent"`
+	Allocation       string   `json:"allocation"`
+	PoolID           *string  `json:"pool_id"`
+	PermissionLabel  *string  `json:"permission_label"`
 }
 
 type SourceStatus struct {
@@ -39,21 +39,21 @@ type Sources struct {
 }
 
 type Node struct {
-	Name              string      `json:"name"`
-	Role              string      `json:"role"`
-	RoleNote          *string     `json:"role_note"`
-	Ready             *bool       `json:"ready"`
-	Cordoned          bool        `json:"cordoned"`
-	WorkspaceEligible *bool       `json:"workspace_eligible"`
-	Capacity          Vector      `json:"capacity"`
-	Allocatable       Vector      `json:"allocatable"`
-	Allocated         *Vector     `json:"allocated"`
-	Remaining         *Vector     `json:"remaining"`
-	Usage             *Usage      `json:"usage"`
-	PhysicalGPUCount  *int        `json:"physical_gpu_count"`
-	GPUDevicesComplete bool       `json:"gpu_devices_complete"`
-	GPUDevices        []GPUDevice `json:"gpu_devices"`
-	Sources           Sources     `json:"sources"`
+	Name               string      `json:"name"`
+	Role               string      `json:"role"`
+	RoleNote           *string     `json:"role_note"`
+	Ready              *bool       `json:"ready"`
+	Cordoned           bool        `json:"cordoned"`
+	WorkspaceEligible  *bool       `json:"workspace_eligible"`
+	Capacity           Vector      `json:"capacity"`
+	Allocatable        Vector      `json:"allocatable"`
+	Allocated          *Vector     `json:"allocated"`
+	Remaining          *Vector     `json:"remaining"`
+	Usage              *Usage      `json:"usage"`
+	PhysicalGPUCount   *int        `json:"physical_gpu_count"`
+	GPUDevicesComplete bool        `json:"gpu_devices_complete"`
+	GPUDevices         []GPUDevice `json:"gpu_devices"`
+	Sources            Sources     `json:"sources"`
 }
 
 type Summary struct {
@@ -70,10 +70,10 @@ type Summary struct {
 }
 
 type Snapshot struct {
-	GeneratedAt string   `json:"generated_at"`
-	Sources     Sources  `json:"sources"`
-	Summary     Summary  `json:"summary"`
-	Nodes       []Node   `json:"nodes"`
+	GeneratedAt string  `json:"generated_at"`
+	Sources     Sources `json:"sources"`
+	Summary     Summary `json:"summary"`
+	Nodes       []Node  `json:"nodes"`
 }
 
 func rfc3339(t time.Time) *string {

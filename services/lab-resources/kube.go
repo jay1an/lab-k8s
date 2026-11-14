@@ -40,6 +40,9 @@ func newKubeClient(base, tokenFile, caFile string, timeout time.Duration) (*kube
 	return &kubeClient{base: base, token: string(token), http: &http.Client{
 		Timeout:   timeout,
 		Transport: &http.Transport{TLSClientConfig: tlsConfig},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return fmt.Errorf("kubernetes redirect refused")
+		},
 	}}, nil
 }
 
@@ -55,9 +58,12 @@ func (k *kubeClient) get(ctx context.Context, path string, out any) error {
 		return err
 	}
 	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
+	body, err := io.ReadAll(io.LimitReader(response.Body, (8<<20)+1))
 	if err != nil {
 		return err
+	}
+	if len(body) > 8<<20 {
+		return fmt.Errorf("kubernetes response exceeds read limit")
 	}
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("kubernetes %s: status %d", path, response.StatusCode)
@@ -73,6 +79,9 @@ type objectMeta struct {
 }
 
 type nodeList struct {
+	Metadata struct {
+		Continue string `json:"continue"`
+	} `json:"metadata"`
 	Items []struct {
 		Metadata objectMeta `json:"metadata"`
 		Spec     struct {
@@ -90,9 +99,9 @@ type nodeList struct {
 }
 
 type pod struct {
-	Metadata objectMeta  `json:"metadata"`
-	Spec     podSpec     `json:"spec"`
-	Status   podStatus   `json:"status"`
+	Metadata objectMeta `json:"metadata"`
+	Spec     podSpec    `json:"spec"`
+	Status   podStatus  `json:"status"`
 }
 
 type podSpec struct {
@@ -117,6 +126,42 @@ type podList struct {
 	Items []pod `json:"items"`
 }
 
+func (k *kubeClient) nodes(ctx context.Context) (nodeList, error) {
+	var result nodeList
+	token := ""
+	for page := 0; page < 50; page++ {
+		query := url.Values{"limit": {"500"}}
+		if token != "" {
+			query.Set("continue", token)
+		}
+		var list nodeList
+		if err := k.get(ctx, "/api/v1/nodes?"+query.Encode(), &list); err != nil {
+			return nodeList{}, err
+		}
+		if list.Items == nil {
+			return nodeList{}, fmt.Errorf("node list has no items field")
+		}
+		if page == 0 {
+			result = list
+		} else {
+			result.Items = append(result.Items, list.Items...)
+		}
+		next := list.Metadata.Continue
+		if next == "" {
+			if len(result.Items) > 500 {
+				return nodeList{}, fmt.Errorf("node inventory exceeds limit")
+			}
+			result.Metadata.Continue = ""
+			return result, nil
+		}
+		if next == token {
+			return nodeList{}, fmt.Errorf("node pagination repeats its cursor")
+		}
+		token = next
+	}
+	return nodeList{}, fmt.Errorf("node pagination did not terminate")
+}
+
 func (k *kubeClient) pods(ctx context.Context) ([]pod, error) {
 	var all []pod
 	token := ""
@@ -129,16 +174,51 @@ func (k *kubeClient) pods(ctx context.Context) ([]pod, error) {
 		if err := k.get(ctx, "/api/v1/pods?"+query.Encode(), &list); err != nil {
 			return nil, err
 		}
+		if list.Items == nil {
+			return nil, fmt.Errorf("pod list has no items field")
+		}
 		all = append(all, list.Items...)
-		token = list.Metadata.Continue
-		if token == "" {
+		next := list.Metadata.Continue
+		if next == "" {
 			if len(all) > 20000 {
 				return nil, fmt.Errorf("pod inventory exceeds limit")
 			}
 			return all, nil
 		}
+		if next == token {
+			return nil, fmt.Errorf("pod pagination repeats its cursor")
+		}
+		token = next
 	}
 	return nil, fmt.Errorf("pod pagination did not terminate")
+}
+
+func (k *kubeClient) configmaps(ctx context.Context, namespace string) (configMapList, error) {
+	var result configMapList
+	token := ""
+	for page := 0; page < 20; page++ {
+		query := url.Values{"limit": {"200"}, "labelSelector": {"app=coder-node-telemetry"}}
+		if token != "" {
+			query.Set("continue", token)
+		}
+		var list configMapList
+		if err := k.get(ctx, "/api/v1/namespaces/"+namespace+"/configmaps?"+query.Encode(), &list); err != nil {
+			return configMapList{}, err
+		}
+		if list.Items == nil {
+			return configMapList{}, fmt.Errorf("configmap list has no items field")
+		}
+		result.Items = append(result.Items, list.Items...)
+		next := list.Metadata.Continue
+		if next == "" {
+			return result, nil
+		}
+		if next == token {
+			return configMapList{}, fmt.Errorf("configmap pagination repeats its cursor")
+		}
+		token = next
+	}
+	return configMapList{}, fmt.Errorf("configmap pagination did not terminate")
 }
 
 type metricList struct {
@@ -146,12 +226,15 @@ type metricList struct {
 		Metadata struct {
 			Name string `json:"name"`
 		} `json:"metadata"`
-		Usage map[string]string `json:"usage"`
-		Timestamp time.Time     `json:"timestamp"`
+		Usage     map[string]string `json:"usage"`
+		Timestamp time.Time         `json:"timestamp"`
 	} `json:"items"`
 }
 
 type configMapList struct {
+	Metadata struct {
+		Continue string `json:"continue"`
+	} `json:"metadata"`
 	Items []struct {
 		Metadata objectMeta        `json:"metadata"`
 		Data     map[string]string `json:"data"`
@@ -161,12 +244,12 @@ type configMapList struct {
 type telemetrySample struct {
 	ObservedAt time.Time `json:"observedAt"`
 	GPUs       []struct {
-		Index       int     `json:"index"`
-		Model       string  `json:"model"`
-		Utilization *int    `json:"utilization"`
-		MemoryUsed  uint64  `json:"memoryUsedMiB"`
-		MemoryTotal uint64  `json:"memoryTotalMiB"`
-		Allocation  string  `json:"allocation"`
+		Index       int    `json:"index"`
+		Model       string `json:"model"`
+		Utilization *int   `json:"utilization"`
+		MemoryUsed  uint64 `json:"memoryUsedMiB"`
+		MemoryTotal uint64 `json:"memoryTotalMiB"`
+		Allocation  string `json:"allocation"`
 	} `json:"gpus"`
 }
 

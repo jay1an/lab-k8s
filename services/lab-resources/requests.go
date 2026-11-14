@@ -1,51 +1,78 @@
 package main
 
 import (
+	"fmt"
 	"math/big"
 	"strings"
 )
 
-// quantity parses a Kubernetes quantity into milli-units / bytes.
-func quantity(value string) (int64, bool) {
+const maxSafe = int64(9007199254740991)
+
+var scales = map[string]*big.Rat{
+	"n": big.NewRat(1, 1000000000), "u": big.NewRat(1, 1000000), "m": big.NewRat(1, 1000),
+	"": big.NewRat(1, 1), "k": big.NewRat(1000, 1), "M": big.NewRat(1000*1000, 1),
+	"G": big.NewRat(1000*1000*1000, 1), "T": big.NewRat(1000*1000*1000*1000, 1),
+	"P":  big.NewRat(1000*1000*1000*1000*1000, 1),
+	"Ki": big.NewRat(1<<10, 1), "Mi": big.NewRat(1<<20, 1), "Gi": big.NewRat(1<<30, 1),
+	"Ti": big.NewRat(1<<40, 1), "Pi": big.NewRat(1<<50, 1), "Ei": big.NewRat(1<<60, 1),
+}
+
+// quantityBase parses a Kubernetes quantity into base units (cores or bytes).
+func quantityBase(value string) (*big.Rat, error) {
 	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0, false
+	if value == "" || strings.HasPrefix(value, "-") {
+		return nil, fmt.Errorf("empty or negative quantity")
 	}
-	suffixes := []struct {
-		suffix string
-		scale  int64
-	}{
-		{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40}, {"Pi", 1 << 50}, {"Ei", 1 << 60},
-		{"k", 1000}, {"M", 1000 * 1000}, {"G", 1000 * 1000 * 1000}, {"T", 1000 * 1000 * 1000 * 1000},
-		{"m", -1},
-	}
-	scale := int64(1)
-	for _, item := range suffixes {
-		if strings.HasSuffix(value, item.suffix) {
-			value = strings.TrimSuffix(value, item.suffix)
-			scale = item.scale
+	scale := scales[""]
+	for suffix, factor := range scales {
+		if suffix != "" && strings.HasSuffix(value, suffix) {
+			value = strings.TrimSuffix(value, suffix)
+			scale = factor
 			break
 		}
 	}
 	number, ok := new(big.Rat).SetString(value)
-	if !ok {
+	if !ok || number.Sign() < 0 {
+		return nil, fmt.Errorf("invalid quantity")
+	}
+	return number.Mul(number, scale), nil
+}
+
+func boundedInt(value *big.Rat) (int64, bool) {
+	if !value.IsInt() {
 		return 0, false
 	}
-	if scale == -1 {
-		number.Mul(number, big.NewRat(1, 1000))
-	} else {
-		number.Mul(number, big.NewRat(scale, 1))
-	}
-	if !number.IsInt() {
+	integer := value.Num()
+	if !integer.IsInt64() {
 		return 0, false
 	}
-	return number.Num().Int64(), true
+	number := integer.Int64()
+	if number < 0 || number > maxSafe {
+		return 0, false
+	}
+	return number, true
+}
+
+func cpuMillis(value string) (int64, bool) {
+	base, err := quantityBase(value)
+	if err != nil {
+		return 0, false
+	}
+	return boundedInt(new(big.Rat).Mul(base, big.NewRat(1000, 1)))
+}
+
+func memoryBytes(value string) (int64, bool) {
+	base, err := quantityBase(value)
+	if err != nil {
+		return 0, false
+	}
+	return boundedInt(base)
 }
 
 type container struct {
-	Name         string            `json:"name"`
-	Resources    resourceClaims    `json:"resources"`
-	RestartPolicy string           `json:"restartPolicy,omitempty"`
+	Name          string         `json:"name"`
+	Resources     resourceClaims `json:"resources"`
+	RestartPolicy string         `json:"restartPolicy,omitempty"`
 }
 
 type resourceClaims struct {
@@ -63,10 +90,6 @@ func (r podResource) add(other podResource) podResource {
 	return podResource{CPU: r.CPU + other.CPU, Memory: r.Memory + other.Memory, GPU: r.GPU + other.GPU}
 }
 
-func (r podResource) max(other podResource) podResource {
-	return podResource{CPU: maxInt(r.CPU, other.CPU), Memory: maxInt(r.Memory, other.Memory), GPU: maxInt(r.GPU, other.GPU)}
-}
-
 func maxInt(a, b int64) int64 {
 	if a > b {
 		return a
@@ -74,102 +97,156 @@ func maxInt(a, b int64) int64 {
 	return b
 }
 
-func cpuMillis(value string) (int64, bool) {
-	value = strings.TrimSpace(value)
-	if strings.HasSuffix(value, "m") {
-		number, ok := new(big.Rat).SetString(strings.TrimSuffix(value, "m"))
-		if !ok || !number.IsInt() {
-			return 0, false
-		}
-		return number.Num().Int64(), true
-	}
-	cores, ok := quantity(value)
-	if !ok {
+func maxResource(a, b podResource) podResource {
+	return podResource{CPU: maxInt(a.CPU, b.CPU), Memory: maxInt(a.Memory, b.Memory), GPU: maxInt(a.GPU, b.GPU)}
+}
+
+func validAdd(a, b int64) (int64, bool) {
+	if a < 0 || b < 0 || a > maxSafe-b {
 		return 0, false
 	}
-	return cores * 1000, true
+	return a + b, true
 }
 
-func containerRequest(c container) podResource {
+// containerRequest rejects invalid values instead of quietly counting zero.
+func containerRequest(c container) (podResource, bool) {
 	var result podResource
 	if value, ok := c.Resources.Requests["cpu"]; ok {
-		if parsed, ok := cpuMillis(value); ok {
-			result.CPU = parsed
+		parsed, valid := cpuMillis(value)
+		if !valid {
+			return podResource{}, false
 		}
+		result.CPU = parsed
 	}
 	if value, ok := c.Resources.Requests["memory"]; ok {
-		if parsed, ok := quantity(value); ok {
-			result.Memory = parsed
+		parsed, valid := memoryBytes(value)
+		if !valid {
+			return podResource{}, false
 		}
+		result.Memory = parsed
 	}
 	if value, ok := c.Resources.Requests["nvidia.com/gpu"]; ok {
-		if parsed, ok := quantity(value); ok {
-			result.GPU = parsed
+		parsed, err := quantityBase(value)
+		if err != nil {
+			return podResource{}, false
 		}
+		integer, ok := boundedInt(parsed)
+		if !ok {
+			return podResource{}, false
+		}
+		result.GPU = integer
 	}
-	return result
+	return result, true
 }
 
-// effectiveRequests follows the Kubernetes scheduler: running containers plus
-// restartable (sidecar) init containers, the largest regular init container,
-// pod overhead and pod-level resources, then an effective resize if present.
+func addResources(a, b podResource) (podResource, bool) {
+	cpu, okCPU := validAdd(a.CPU, b.CPU)
+	memory, okMemory := validAdd(a.Memory, b.Memory)
+	gpu, okGPU := validAdd(a.GPU, b.GPU)
+	if !okCPU || !okMemory || !okGPU {
+		return podResource{}, false
+	}
+	return podResource{CPU: cpu, Memory: memory, GPU: gpu}, true
+}
+
+// effectiveRequests follows kubelet/scheduler semantics:
+// restartable sidecars run before and alongside regular init containers, two
+// effective container resizes are summed per container, and the final request
+// is max(app + sidecars, init + sidecars-at-that-point) plus Pod overhead and
+// Pod-level resources.
 func effectiveRequests(item pod) (podResource, bool) {
 	pod := item.Spec
-	var app, sidecar, initMax podResource
-	valid := true
-	for _, c := range pod.Containers {
-		app = app.add(containerRequest(c))
-	}
-	for _, c := range pod.InitContainers {
-		req := containerRequest(c)
-		if c.RestartPolicy == "Always" {
-			sidecar = sidecar.add(req)
-		} else {
-			initMax = initMax.max(req)
+	appSum := podResource{}
+	sidecarSum := podResource{}
+	for index, c := range pod.Containers {
+		request, ok := containerRequest(c)
+		if !ok {
+			return podResource{}, false
+		}
+		if index < len(item.Status.ContainerStatuses) && item.Status.ContainerStatuses[index].Resources != nil {
+			resized, valid := containerRequest(container{Resources: *item.Status.ContainerStatuses[index].Resources})
+			if valid {
+				request = maxResource(request, resized)
+			}
+		}
+		appSum, ok = addResources(appSum, request)
+		if !ok {
+			return podResource{}, false
 		}
 	}
-	total := app.add(sidecar).max(initMax)
+	initMax := podResource{}
+	for _, c := range pod.InitContainers {
+		request, ok := containerRequest(c)
+		if !ok {
+			return podResource{}, false
+		}
+		if c.RestartPolicy == "Always" {
+			sidecarSum, ok = addResources(sidecarSum, request)
+			if !ok {
+				return podResource{}, false
+			}
+			continue
+		}
+		withSidecars, ok := addResources(request, sidecarSum)
+		if !ok {
+			return podResource{}, false
+		}
+		if withSidecars.CPU > initMax.CPU {
+			initMax.CPU = withSidecars.CPU
+		}
+		if withSidecars.Memory > initMax.Memory {
+			initMax.Memory = withSidecars.Memory
+		}
+		if withSidecars.GPU > initMax.GPU {
+			initMax.GPU = withSidecars.GPU
+		}
+	}
+	total, ok := addResources(appSum, sidecarSum)
+	if !ok {
+		return podResource{}, false
+	}
+	total = maxResource(total, initMax)
 	for key, value := range pod.Overhead {
 		switch key {
 		case "cpu":
-			if parsed, ok := cpuMillis(value); ok {
-				total.CPU += parsed
+			parsed, valid := cpuMillis(value)
+			if !valid {
+				return podResource{}, false
 			}
+			sum, valid := validAdd(total.CPU, parsed)
+			if !valid {
+				return podResource{}, false
+			}
+			total.CPU = sum
 		case "memory":
-			if parsed, ok := quantity(value); ok {
-				total.Memory += parsed
+			parsed, valid := memoryBytes(value)
+			if !valid {
+				return podResource{}, false
 			}
+			sum, valid := validAdd(total.Memory, parsed)
+			if !valid {
+				return podResource{}, false
+			}
+			total.Memory = sum
 		}
 	}
 	if pod.Resources != nil {
 		podLevel := podResource{}
-		if value, ok := pod.Resources.Requests["cpu"]; ok {
-			if parsed, ok := cpuMillis(value); ok {
-				podLevel.CPU = parsed
+		if value, present := pod.Resources.Requests["cpu"]; present {
+			parsed, valid := cpuMillis(value)
+			if !valid {
+				return podResource{}, false
 			}
+			podLevel.CPU = parsed
 		}
-		if value, ok := pod.Resources.Requests["memory"]; ok {
-			if parsed, ok := quantity(value); ok {
-				podLevel.Memory = parsed
+		if value, present := pod.Resources.Requests["memory"]; present {
+			parsed, valid := memoryBytes(value)
+			if !valid {
+				return podResource{}, false
 			}
+			podLevel.Memory = parsed
 		}
-		total = total.max(podLevel)
+		total = maxResource(total, podLevel)
 	}
-	for _, status := range item.Status.ContainerStatuses {
-		if status.Resources == nil {
-			continue
-		}
-		// An effective in-place resize is reflected in the container status.
-		if status.Resources.Requests != nil {
-			resized := containerRequest(container{Resources: *status.Resources})
-			if resized.CPU > 0 || resized.Memory > 0 {
-				total.CPU = maxInt(total.CPU, resized.CPU)
-				total.Memory = maxInt(total.Memory, resized.Memory)
-			}
-		}
-	}
-	if total.CPU < 0 || total.Memory < 0 || total.GPU < 0 {
-		return podResource{}, false
-	}
-	return total, valid
+	return total, true
 }
