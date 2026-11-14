@@ -1,48 +1,31 @@
-# Screenshots
+# 截图（第五轮，中文界面）
 
-All images come from the production build, served by the loopback portal proxy
-(`127.0.0.1:4180`) and rendered by headless Chromium through CDP
-(`integration/capture.cjs`). CDP is used instead of the command-line screenshot
-mode because it supports a real 390 px viewport and click-driven dialogs.
+全部截图来自生产构建，经 CDP 驱动无头 Chromium（真实 390px 视口、可点击展开），
+服务地址为回环 `127.0.0.1:4185`。
 
-Sets:
+**所有截图都是 fixture 演示数据**：页面顶部有黄色“演示模式：合成数据”横幅。
+节点、GPU 型号（含 A100 样例）、工作区与 URL 均为合成数据，不代表现网硬件。
 
-- **01–13: fixture preview.** The amber Preview banner is part of the product;
-  every value is synthetic.
-- **14–21: live Lab API.** Real `lab-policy` from `coordination-round4-v1`
-  (128e814), isolated PostgreSQL, loopback fake Coder for session verification.
-  These are real API responses, not fixtures.
+| 文件 | 视口 | 内容 |
+| --- | --- | --- |
+| `01-overview.png` | 1440×1200 | 中文总览：额度、Home、资源池、授权 |
+| `02-resources-summary.png` | 1440×1200 | 集群资源：计算汇总、来源状态、节点列表 |
+| `03-resources-gpu.png` | 1440×1200 | 展开逐卡：T4 15 GiB 与 A100 80 GiB（混合型号），单卡显存不合并 |
+| `03b-resources-zero-allocated.png` | 1440×1200 | 利用率 0% 但状态为“已分配”的 T4 |
+| `04-resources-390.png` | 390×844 | 手机宽度资源页 |
+| `05-resources-degraded.png` | 1440×1200 | 指标不可用、GPU 遥测过期；汇总用量为“未知” |
+| `06-resources-unknown.png` | 1440×1200 | 分配统计未知，余量不显示 0 |
+| `07-workspaces.png` | 1440×1100 | 我的工作区：运行中/已停止/启动中 |
+| `08-workspace-connections.png` | 1440×1400 | 六种连接：直达、未配置、桌面 VS Code 交接、SSH 命令 |
+| `09-workspace-stopped.png` | 1440×1200 | 停止的工作区：全部连接不可用，无假成功 |
+| `10-workspace-unsafe.png` | 1440×1200 | 恶意 href 被拦截，不渲染为链接 |
+| `11-admin-approvals.png` | 1440×1200 | 中文审批队列，自己的申请不可审批 |
+| `12-storage.png` | 1440×1200 | 存储说明：Home、Scratch 未启用、公共数据、缓存 |
+| `13-overview-390.png` | 390×844 | 手机宽度总览 |
+| `14-workspace-connections-390.png` | 390×1044 | 手机宽度连接列表 |
 
-| File | Set | Viewport | What it shows |
-| --- | --- | --- | --- |
-| `01-overview-basic.png` | fixture | 1440×1150 | identity, Home ready, quota, pools |
-| `02-overview-onboarding.png` | fixture | 1440×1250 | Home NOT_CONFIGURED, launch blocked |
-| `03-overview-narrow.png` | fixture | 390×844 | real phone-width layout, stacked nav |
-| `04-requests-list.png` | fixture | 1440×1000 | status filters and request table |
-| `05-request-new.png` | fixture | 1440×1400 | request form, Scratch disabled note |
-| `06-request-detail.png` | fixture | 1440×1000 | pending request with withdraw action |
-| `07-grants.png` | fixture | 1440×1000 | active and expired grants |
-| `08-storage.png` | fixture | 1440×1300 | Home blocked, Scratch not enabled, Cache |
-| `09-admin-approvals.png` | fixture | 1440×1200 | queue including a disabled "Your request" |
-| `10-admin-users.png` | fixture | 1440×1050 | tier/status/limits list |
-| `11-admin-user-home-failed.png` | fixture | 1440×1450 | editable entitlement, failed Home retry |
-| `12-admin-audit.png` | fixture | 1500×1050 | audit table and filter |
-| `13-api-unavailable.png` | live, dead API | 1200×800 | explicit error, no fixture fallback |
-| `14-live-overview.png` | live | 1440×1150 | real `/me`: Home not configured, Scratch disabled, account details collapsed |
-| `15-live-requests.png` | live | 1440×1050 | real pending/approved requests |
-| `16-live-grants.png` | live | 1440×1000 | real active grant with window and uses |
-| `17-live-approvals.png` | live | 1440×1250 | real queue; admin's own request has Review disabled |
-| `18-live-approve-dialog.png` | live | 1440×1250 | approval dialog with time window and reason |
-| `19-live-storage.png` | live | 1440×1300 | real Home NOT_CONFIGURED and Scratch allowance disclosure |
-| `20-live-390-overview.png` | live | 390×844 | phone-width overview |
-| `21-live-390-approve-dialog.png` | live | 390×844 | phone-width dialog, sticky footer, focus visible |
+说明：
 
-Notes:
-
-- `13` uses a second proxy instance pointed at an unreachable API so the error
-  state is reproducible without touching the live stack.
-- Modal states are captured by clicking; the dialog traps Tab focus, restores
-  focus on close, and keeps its footer visible while the body scrolls.
-- The live set uses synthetic users `demo-member`, `demo-admin` and
-  `demo-advanced` in an isolated database; no real account or cluster object is
-  involved.
+- GPU 型号、CUDA 名称、Coder/JupyterLab/VS Code 等专名保留原文。
+- 时间统一为新加坡时间（UTC+8），页面在汇总处标注。
+- 混合 T4/A100 仅用于验证 UI 不会把等级标签当硬件；现网当前只有 T4，未开放的高性能池仍显示关闭。
