@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-用户已要求进入下一阶段：当前为 [R6官方候选准备](workers/ROUND6.md)，基线 `coordination-round6-v1`，继续四位worker但职责切换为发布输入、保全与兼容、隔离候选/真实验收包、正式中文门户。统筹已做[新只读盘点](CANDIDATE-PREP-R6.md)，现网与既有另一套门户保留；需要管理员的步骤等材料具体后联合执行，本轮不切正式流量。
+当前四方R6代码已合成，但[候选验收未通过](../reports/COORDINATOR-R6.md)。继续原四位worker按 [R6F](workers/ROUND6-FIXES.md) 从 `coordination-round6-review-v1` 关闭运行包、配置/恢复、官方Coder和nginx发布的具体缺陷；不新增worker，统筹不代写产品修复。原功能回归保持通过；先完成可无提权复现的修订，再共同验收现场，root/集群写/真实DB恢复/网关仍不执行，本轮不切正式流量。以下保留历史记录。
 
 最新阶段：[R5J本机集成已通过](../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。当前与用户[验收4190中文评审页](PORTAL-PREVIEW.md)，把[界面意见](PORTAL-REVIEW-R5.md)合并给W4，不重发已通过的后台任务。评审页使用实际API/独立库，上游Kube/Coder/资源为模拟，官方候选、真实连接、集群/存储仍待现场，root边界不变。以下为历史进度。
 

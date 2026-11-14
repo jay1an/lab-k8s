@@ -1,15 +1,15 @@
 # Worker 提示词
 
-**当前派工：[R6官方候选准备](ROUND6.md)，基线 `coordination-round6-v1`。** 用户已要求继续，沿用W1–W4，不新开worker；不重发R5旧修复。统筹已[只读核对现场](../CANDIDATE-PREP-R6.md)，root/集群写/部署仍待联合验收。
+**当前派工：[R6验收后修订](ROUND6-FIXES.md)，基线 `coordination-round6-review-v1`。** 四方初稿已合成但[候选未通过](../../reports/COORDINATOR-R6.md)，沿用W1–W4，不新开worker。原功能回归通过，发布接缝需修；统筹只指导/验收，root/集群写/部署仍待联合验收。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
-| W1 | [产物、数据库与存储保全](R6-W1-artifacts-storage.md) |
-| W2 | [固定官方鉴权兼容与配置](R6-W2-official-auth-config.md) |
-| W3 | [官方Coder隔离候选/原生连接操作包](R6-W3-official-candidate.md) |
-| W4 | [正式中文Portal与同源发布输入](R6-W4-portal-release.md) |
+| W1 | [运行包完整性、真实构建与数据库保全](R6F-W1-runtime-integrity.md) |
+| W2 | [配置接线、受限token与恢复核验](R6F-W2-config-auth-restore.md) |
+| W3 | [官方参数、网络与安全回滚](R6F-W3-candidate-wiring.md) |
+| W4 | [nginx发布路径与构建溯源](R6F-W4-static-release.md) |
 
-四者可同时开始，文件归属与参数接缝以ROUND6为准；真实账号/Secret/数据库/集群变更由联合步骤处理。下面保留历史记录。
+四者可同时修订，文件归属与参数接缝以ROUND6-FIXES为准；真实账号/Secret/数据库/集群变更由联合步骤处理。原[R6提示词](ROUND6.md)及下面记录仅保留背景。
 
 **当前无需重发旧任务。第五轮本机集成已通过**，见 [R5J统筹报告](../../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。进入[中文网页联合验收](../PORTAL-PREVIEW.md)：4190为实际API/隔离库、上游资源与Coder模拟。用户与统筹意见先集中[记录](../PORTAL-REVIEW-R5.md)，再给W4一份界面微调；现场root/集群/真实IDE仍待联合验收。以下全部为历史派工，不能自动重跑。
 
