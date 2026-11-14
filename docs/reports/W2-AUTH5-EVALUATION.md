@@ -1,41 +1,39 @@
-# W2 五字符密码方案评估（无 fork 优先）
+# W2 五字符密码评估（R6J 修订）
 
-用户要求新设/重置继续支持 5 位。固定官方 v2.38.7 的建号/重置校验拒绝 5 位与低熵密码
-（实测 `12345`、`Ab3!x`、`12345678` 均 400 insecure password）。以下为不修改上游的候选路径。
+固定官方 v2.38.7（SHA-256 `5f21f1f1…891859`）的建号/重置校验拒绝 5 位与低熵密码；
+登录只验证 PBKDF2 哈希。用户要求新设/重置继续支持 5 位。
 
-## 方案 A：受控管理侧直接写入官方 PBKDF2 哈希（已在本机验证）
+## 方案取舍
 
-- 官方登录只验证 `users.hashed_password`（PBKDF2-SHA256，65535 轮，64 字节），不在登录时重校验策略。
-- 本机证据：用官方 API 建号后，将该账号哈希替换为 5 位 `Ab3!x` 的 PBKDF2 值，登录返回 **201**。
-- 适配方式：管理员创建/重置时，先用合规随机密码调用官方 API 建号/重置，再由受控脚本写入
-  5 位哈希；UUID、workspace owner、Lab subject/Home 全部不变。
-- 代价：绕过官方密码策略，需严格管理员审计；Portal 不能直接用官方重置接口；升级需复核哈希格式。
-- 风险：属于“直接写密码表”，仅限管理员受控流程，不能作为用户自助路径。
+- **直接写 Coder 密码表：明确排除**，不作为运营方案；仅用于旧密码兼容测试。
+- **独立 IdP + 官方 OIDC：唯一推荐方向**。官方二进制 `coder server --help` 提供完整
+  OIDC 选项（issuer/client/scopes/groups/allow-signups/email-domain），未观察到许可门；
+  `help` 存在不等于可用，仍需真实 IdP 验证。
+- **上游补丁：仅成本对照，不实施。**
 
-## 方案 B：独立 IdP + 官方 OIDC（推荐评估方向，未端到端执行）
+## R6J 实际进展与本机阻塞
 
-- 官方二进制 `coder server --help` 提供完整 OIDC 选项（issuer、client、scopes、groups、
-  allow-signups、email-domain 等），未见 Community 许可门。
-- 设计：管理员在 IdP 建号，密码策略由 IdP 保持 5 位；Coder 关闭 OIDC 自动建号，
-  由受控映射按不可变 `sub` 绑定既有 Coder UUID；email claim 使用内部保留域且
-  `email_verified=true`，用户改名不改 UUID。
-- 迁移：旧 5 位账号先官方密码登录，再走官方 `convert-login` 绑定 OIDC；保留原 UUID/owner/Home。
-- 未执行：本机成熟 IdP（Keycloak）随机库端到端、重置/禁用/会话撤销联动的实测。
-  因此不声称 OIDC 方案已通过；需要下一轮隔离 IdP 验证。
-- 影响：官方密码入口仍在；重置在 IdP 完成，Coder 既有 token/会话不会自动全部失效，需显式撤销。
+- 目标是 Keycloak **26.8.2** + OpenJDK **25** 用户目录解压运行（`start-dev` 绑定 127.0.0.1）。
+- 本机 `java` 不存在，`/home/jay1an/coder/tools` 只有 go/node。
+- 已尝试下载官方成品到忽略目录 `target/auth5/`：
+  - `https://github.com/keycloak/keycloak/releases/download/26.8.2/keycloak-26.8.2.zip`
+  - Adoptium JDK25 API
+  - 命令 `curl -fsSL --max-time 600`；截至提交下载未产生文件，`download.log` 为空
+    （网络受限/代理）。这是当前精确阻塞：**无 JDK/Keycloak 成品，未启动 IdP**。
+- 因此以下最低交付仍**未完成**，不能声称 OIDC 可用：
+  5 位新建/管理员重置、4 位拒绝、旧密码失效、OIDC 回调/Cookie、旧账号 convert-login
+  前后 UUID/workspace owner/Home 不变、IdP 禁用/撤销对 Coder token 的影响。
+- 受限 scoped token：统筹已实测 `workspace:read,template:read,user:read` 可 mint/读取，
+  但“非空 workspace/build/parameters”正例需可用模板/provisioner；本环境无模板，未执行。
+  写入/启动/删除/改模板负例同样待有数据后验证。
 
-## 方案 C：极小上游补丁（仅成本对照，不实施）
+## 下一步（需环境/输入）
 
-需改服务端建号/重置校验、前端提示与 CLI 校验，并长期锁版本追踪升级；维护成本高于 A/B，
-且违反“不编译定制 Coder”的候选约束。
+1. 允许外网下载或提供已核验的 Keycloak+JDK 包路径（版本/SHA 固定）。
+2. 提供候选模板（或允许合成模板版本）以创建非空 workspace/build，用于 scoped token 正负例。
+3. 拿到后按原任务跑 5 位新建/重置、4 位拒绝、convert-login 同 UUID/Home，再更新本报告。
 
-## 建议
+## 结论
 
-短期用 A 关闭“管理员新设/重置 5 位”的现场需求（严格审计、仅管理员），同时用 B 做
-独立 IdP 的隔离验证；不建议 C。A 不作为长期用户自助方案，B 通过前不宣称五字符登录闭环。
-
-## 证据与边界
-
-- 官方二进制 SHA-256 `5f21f1f1…891859`，回环随机库；5 位哈希登录 201 见 R6/R6F 兼容脚本。
-- OIDC 仅确认选项存在，未跑 IdP 协议、未改 Keycloak、未接现网。
-- 未写真实密码表以外的系统；所有测试库随机创建并清理。
+不采用写密码表方案；OIDC 是正确方向但尚未在本机证明，保持未通过；不修改上游、
+不接现有 Keycloak、不改密码制度。
