@@ -30,7 +30,11 @@ done
 [ -n "$inputs" ] || { echo "provide --inputs (see inputs.example.env)" >&2; exit 2; }
 [ -f "$inputs" ] || { echo "inputs file not found: $inputs" >&2; exit 2; }
 
-ALLOWED_KEYS="CODER_IMAGE CODER_ACCESS_URL CODER_WILDCARD_HOSTNAME LAB_POLICY_INTERNAL_URL RUNTIME_PACK_CLAIM DATABASE_NAMESPACE DATABASE_SELECTOR POLICY_NAMESPACE POLICY_SELECTOR API_SERVER_CIDR"
+ALLOWED_KEYS="CODER_IMAGE CODER_IMAGE_PROVENANCE CODER_ACCESS_URL CODER_WILDCARD_HOSTNAME LAB_POLICY_INTERNAL_URL RUNTIME_PACK_CLAIM DATABASE_NAMESPACE DATABASE_SELECTOR POLICY_NAMESPACE POLICY_SELECTOR API_SERVER_CIDR"
+
+# The digest is only accepted with the recorded provenance of the official
+# source it came from; a 64-character string alone proves nothing.
+OFFICIAL_SOURCE_SHA256="5f21f1f135757dc2e9fce89cc210819fe04db395ad00dcbd60b7fcaf05891859"
 
 # value_of prints the last assignment for a key without executing the file.
 value_of() {
@@ -70,9 +74,27 @@ while IFS= read -r line; do
   [ "$found" -eq 1 ] || { echo "unknown input key: $key" >&2; exit 1; }
 done <"$inputs"
 
+# The same key twice with different values is ambiguous: reject it.
+if awk -F'=' '
+  /^[[:space:]]*#/ { next }
+  /^[[:space:]]*$/ { next }
+  {
+    key = $1
+    value = substr($0, index($0, "=") + 1)
+    gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+    gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+    if (key in seen && seen[key] != value) { exit 3 }
+    seen[key] = value
+  }
+' "$inputs"; then :; else
+  echo "conflicting duplicate input key" >&2
+  exit 1
+fi
+
 fail=0
 
 CODER_IMAGE=$(value_of CODER_IMAGE)
+CODER_IMAGE_PROVENANCE=$(value_of CODER_IMAGE_PROVENANCE)
 CODER_ACCESS_URL=$(value_of CODER_ACCESS_URL)
 CODER_WILDCARD_HOSTNAME=$(value_of CODER_WILDCARD_HOSTNAME)
 LAB_POLICY_INTERNAL_URL=$(value_of LAB_POLICY_INTERNAL_URL)
@@ -100,6 +122,7 @@ need() {
 }
 
 need "$CODER_IMAGE" CODER_IMAGE
+need "$CODER_IMAGE_PROVENANCE" CODER_IMAGE_PROVENANCE
 need "$CODER_ACCESS_URL" CODER_ACCESS_URL
 need "$CODER_WILDCARD_HOSTNAME" CODER_WILDCARD_HOSTNAME
 need "$LAB_POLICY_INTERNAL_URL" LAB_POLICY_INTERNAL_URL
@@ -133,6 +156,26 @@ if [ -n "$digest" ]; then
       echo "digest looks synthetic (single repeated character); use --smoke only for layout review" >&2
       fail=1
     fi
+  fi
+fi
+
+# --- provenance ---------------------------------------------------------
+prov_sha=""
+case "$CODER_IMAGE_PROVENANCE" in
+  source-sha256:*) prov_sha=${CODER_IMAGE_PROVENANCE#source-sha256:} ;;
+  *) echo "CODER_IMAGE_PROVENANCE must be source-sha256:<64 hex>" >&2; fail=1 ;;
+esac
+if [ -n "$prov_sha" ]; then
+  case "$prov_sha" in
+    *[!0-9a-f]*) echo "provenance hash must be lowercase hex" >&2; fail=1 ;;
+  esac
+  if [ "${#prov_sha}" -ne 64 ]; then
+    echo "provenance hash must be 64 hex characters" >&2
+    fail=1
+  fi
+  if [ "$smoke" -eq 0 ] && [ "$prov_sha" != "$OFFICIAL_SOURCE_SHA256" ]; then
+    echo "digest provenance does not match the recorded official v2.38.7 source" >&2
+    fail=1
   fi
 fi
 
@@ -172,9 +215,12 @@ esac
 case "$LAB_POLICY_INTERNAL_URL" in
   *@*) echo "LAB_POLICY_INTERNAL_URL must not carry userinfo" >&2; fail=1 ;;
 esac
-case "$LAB_POLICY_INTERNAL_URL" in
-  *:8100*) : ;;
-  *) echo "LAB_POLICY_INTERNAL_URL must target the internal :8100 listener" >&2; fail=1 ;;
+policy_rest=${LAB_POLICY_INTERNAL_URL#http://}
+case "$policy_rest" in
+  */*) echo "LAB_POLICY_INTERNAL_URL must not carry a path" >&2; fail=1 ;;
+  "") echo "LAB_POLICY_INTERNAL_URL must include a host and port" >&2; fail=1 ;;
+  *:8100) : ;;
+  *) echo "LAB_POLICY_INTERNAL_URL must target the internal :8100 listener exactly" >&2; fail=1 ;;
 esac
 
 # --- names, selectors, CIDR --------------------------------------------
@@ -187,8 +233,17 @@ for pair in "RUNTIME_PACK_CLAIM:$RUNTIME_PACK_CLAIM" "DATABASE_NAMESPACE:$DATABA
     || { echo "$name is not a valid DNS label: $value" >&2; fail=1; }
   [ "${#value}" -le 63 ] || { echo "$name is too long" >&2; fail=1; }
 done
-printf '%s' "$API_SERVER_CIDR" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$' \
-  || { echo "API_SERVER_CIDR is not an IPv4 CIDR" >&2; fail=1; }
+printf '%s\n' "$API_SERVER_CIDR" | awk -F'[./]' '
+  NF != 5 { exit 1 }
+  {
+    for (i = 1; i <= 4; i++) {
+      if ($i !~ /^(0|[1-9][0-9]{0,2})$/) exit 1
+      if ($i + 0 > 255) exit 1
+    }
+    if ($5 !~ /^(0|[1-9][0-9]?)$/) exit 1
+    if ($5 + 0 > 32) exit 1
+  }
+' || { echo "API_SERVER_CIDR must be a valid IPv4 address with prefix 0-32" >&2; fail=1; }
 
 [ "$fail" -eq 0 ] || { echo "candidate inputs are not ready; refusing to render" >&2; exit 1; }
 

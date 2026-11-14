@@ -31,6 +31,14 @@ spec:
     spec:
       serviceAccountName: coder
       automountServiceAccountToken: true
+      # The runtime pack is a local PV pinned to the management node
+      # (lab-control-01, node-role.kubernetes.io/control-plane:NoSchedule). The
+      # PV nodeAffinity decides placement; this toleration only lets the pod be
+      # placed there. Node taints are NOT changed.
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

@@ -24,6 +24,15 @@
 | `postgres-url` | 候选库 PostgreSQL DSN（W1 独立持久库） |
 | `policy-provisioner-token` | helper 调内部 `workspaces/admit` 的 provisioner 角色 token |
 
+W2 渲染出的该 token 位于 **lab-policy** 命名空间的 `lab-policy-tokens`；Kubernetes **不能跨 namespace
+引用 Secret**，因此 operator 必须把同一个值复制/投影到 `lab-coder-official/coder-secrets`
+（或由 W2 在同一 namespace 提供）。W3 不在清单里写跨 namespace 直引。
+
+W2 最终渲染（`deploy/candidate-config` 的 candidate profile）已核对：`LAB_POLICY_CODER_PORT=3000`、
+`LAB_POLICY_CODER_NAMESPACE=lab-coder-official`、`LAB_POLICY_CODER_SERVICE=coder`、
+`LAB_POLICY_CODER_APP_HOSTNAME=*.apps.coder-candidate.lab.internal`（无 scheme）、
+`LAB_POLICY_PROVISIONER_SA=coder`、public `:8099` / internal `:8100`，与本候选一致。
+
 PVC 必须绑定在 `lab-coder-official`：**Kubernetes 不能跨 namespace 挂载 PVC**，
 因此运行包和任何 Home 卷都要在该 namespace 或由 W1 的存储服务提供。
 
@@ -51,6 +60,25 @@ PVC 必须绑定在 `lab-coder-official`：**Kubernetes 不能跨 namespace 挂�
 三者都必须：保留 WebSocket Upgrade、保留 `Cookie`/`Set-Cookie`、不改官方登录回跳、
 不把内部 8100 放进任何外部路由、不新增全通配网络放行。
 
+## 2.1 调度：运行包 PV 在控制节点
+
+W1 的运行包是 **local PV**，nodeAffinity 固定 `lab-control-01`，而该节点带
+`node-role.kubernetes.io/control-plane:NoSchedule`。候选 Coder Pod 因此显式容忍该 taint
+（`operator: Exists`、`effect: NoSchedule`），**不修改节点 taint**；放置仍由 PV 的 nodeAffinity 决定。
+
+静态组合检查（不 apply）：
+
+```sh
+sh deploy/coder-candidate/check-scheduling.sh \
+  --candidate /tmp/candidate.yaml \
+  --pv deploy/candidate-artifacts/runtime-pvc.yaml
+```
+
+它验证：PV claimRef 与 Pod claimName 同名同 namespace、`volumeName` 指向该 PV、卷以只读方式挂在
+`/opt/lab/runtime`、helper/terraformrc 路径在挂载点内、PV 固定节点上的 taint 被 Pod 容忍。
+当前 W1 的 `runtime-pvc.yaml` 仍叫 `runtime-pack`，而共同约定是 `lab-platform-runtime`；
+**W1 改名后**该检查才会完全通过（W3 保留约定默认值，不擅自跟随旧名）。
+
 ## 3. 渲染
 
 ```sh
@@ -67,6 +95,8 @@ sh render.sh --inputs /secure/candidate.env --out /tmp/candidate.yaml
 - AccessURL 必须 https、无 userinfo/路径/query/fragment、不写 `:443`；
 - wildcard 必须是无 scheme 的 `*.host`；namespace/selector 必须是 DNS label；CIDR 必须是 IPv4；
 - policy 内部地址必须是 `:8100`；
+- 输入必须带 `CODER_IMAGE_PROVENANCE=source-sha256:<64 hex>`；renderer 要求它与记录的官方
+  v2.38.7 源产物 SHA-256 一致，**只“看起来像 digest”不够**；
 - `--check-inputs` 除了“结构有效”还会列出仍未解决的部署输入（镜像导入、TLS、运行包、Secret、DB 恢复）。
 
 ## 4. 联合操作顺序（operator 执行，全部待批）
