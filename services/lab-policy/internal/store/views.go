@@ -188,6 +188,10 @@ func (s *PG) UpdateHome(ctx context.Context, h model.Home, actor uuid.UUID) (*mo
 	if h.Status == model.HomeFailed {
 		action = "home.provision.fail"
 	}
+	if _, err := tx.Exec(ctx, `UPDATE ledger SET revision=revision+1, updated_at=now()
+		WHERE coder_user_id=$1`, h.CoderUserID); err != nil {
+		return nil, err
+	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: action, ActorID: actor, SubjectID: &h.CoderUserID, ResourceType: "home",
 		ResourceID: h.CoderUserID.String(), Decision: "info", Reason: h.LastErrorCode,
@@ -331,6 +335,10 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	newState := map[string]any{"tier": sub.Tier, "status": sub.Status}
 	if p.Budget != nil {
 		newState["budget"] = p.Budget
+	}
+	if _, err := tx.Exec(ctx, `UPDATE ledger SET revision=revision+1, updated_at=$2
+		WHERE coder_user_id=$1`, id, now); err != nil {
+		return nil, nil, err
 	}
 	action := "user.tier.update"
 	if p.Budget != nil {

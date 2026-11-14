@@ -268,6 +268,10 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		decided_at=$4, grant_id=$5, updated_at=$4 WHERE id=$1`, r.ID, in.ActorID, in.Reason, in.Now, g.ID); err != nil {
 		return nil, nil, err
 	}
+	if _, err := tx.Exec(ctx, `UPDATE ledger SET revision=revision+1, updated_at=$2
+		WHERE coder_user_id=$1`, r.SubjectID, in.Now); err != nil {
+		return nil, nil, err
+	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "request.approve", ActorID: in.ActorID, SubjectID: &r.SubjectID, ResourceType: "access_request",
 		ResourceID: r.ID.String(), Decision: "allow", Reason: in.Reason,
@@ -348,6 +352,10 @@ func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string
 		return &g, nil // idempotent
 	}
 	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at=$2, revoke_reason=$3 WHERE id=$1`, id, now, reason); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE ledger SET revision=revision+1, updated_at=$2
+		WHERE coder_user_id=$1`, g.SubjectID, now); err != nil {
 		return nil, err
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
