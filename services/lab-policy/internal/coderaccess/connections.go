@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/google/uuid"
 )
 
 // workspaceStatus maps the fixed v2.38.7 build status onto the frozen enum.
@@ -65,10 +63,6 @@ func agentStatus(build coderBuild) string {
 		return "connected"
 	case connecting > 0:
 		return "connecting"
-	case connected > 0:
-		// Mixed state: at least one agent is down, so applications are not
-		// uniformly reachable.
-		return "disconnected"
 	default:
 		return "disconnected"
 	}
@@ -112,12 +106,16 @@ func (c *Client) connection(kind string, w coderWorkspace, agents []coderAgent, 
 	if agent.Status != "connected" {
 		return withReason(Connection{Kind: kind, Status: "unavailable"}, "agent_disconnected")
 	}
+	if !agentPattern.MatchString(agent.Name) {
+		// The agent name is part of every URL we would build; refuse it once.
+		return withReason(Connection{Kind: kind, Status: "unavailable"}, "safe_target_unavailable")
+	}
 
 	switch kind {
 	case "terminal":
 		return Connection{
 			Kind: kind, Status: "ready", AccessMode: "direct",
-			Href: stringPtr(c.terminalURL(w.OwnerName, w.Name)),
+			Href: stringPtr(c.terminalURL(w.OwnerName, w.Name, agent.Name)),
 		}
 	case "jupyterlab":
 		return c.appConnection(kind, w, agent, "jupyterlab")
@@ -138,6 +136,11 @@ func (c *Client) connection(kind string, w coderWorkspace, agents []coderAgent, 
 }
 
 // appConnection validates one template app before offering a link.
+//
+// The fixed UI's isWorkspaceAppEmbeddable requires !hidden && !external &&
+// !command, and its health gate accepts "healthy" or "disabled": in v2.38.7
+// "disabled" means the template configured no health check, which is the normal
+// state for many apps and must not be reported as "not installed".
 func (c *Client) appConnection(kind string, w coderWorkspace, agent coderAgent, slug string) Connection {
 	var app *coderApp
 	for i := range agent.Apps {
@@ -149,17 +152,22 @@ func (c *Client) appConnection(kind string, w coderWorkspace, agent coderAgent, 
 	if app == nil || app.Hidden {
 		return withReason(Connection{Kind: kind, Status: "not_configured"}, "app_not_configured")
 	}
-	// External apps and non-owner shares are not proxied by the portal.
-	if app.External || (app.SharingLevel != "" && app.SharingLevel != "owner") {
+	// External apps, command apps and non-owner shares are not proxied.
+	if app.External || app.Command != "" || (app.SharingLevel != "" && app.SharingLevel != "owner") {
 		return withReason(Connection{Kind: kind, Status: "unavailable"}, "safe_target_unavailable")
 	}
 	switch app.Health {
+	case "healthy", "disabled":
+		// "disabled" = no health check configured; the app is installed.
 	case "initializing":
 		return withReason(Connection{Kind: kind, Status: "starting"}, "app_starting")
 	case "unhealthy":
 		return withReason(Connection{Kind: kind, Status: "unavailable"}, "app_unhealthy")
-	case "disabled":
-		return withReason(Connection{Kind: kind, Status: "not_configured"}, "app_not_configured")
+	case "":
+		// Missing health is unknown, not healthy: fail closed.
+		return withReason(Connection{Kind: kind, Status: "unavailable"}, "capability_unknown")
+	default:
+		return withReason(Connection{Kind: kind, Status: "unavailable"}, "capability_unknown")
 	}
 	href, ok := c.appURL(w.OwnerName, w.Name, agent.Name, *app)
 	if !ok {
@@ -178,10 +186,7 @@ func (c *Client) sshConnection(w coderWorkspace, agents []coderAgent) Connection
 			connected = true
 		}
 	}
-	if !connected && len(agents) > 0 {
-		return withReason(Connection{Kind: "ssh", Status: "unavailable"}, "agent_disconnected")
-	}
-	if len(agents) == 0 {
+	if len(agents) == 0 || !connected {
 		return withReason(Connection{Kind: "ssh", Status: "unavailable"}, "agent_disconnected")
 	}
 	if !workspacePattern.MatchString(w.Name) {
@@ -226,21 +231,19 @@ func decodeCursor(cursor string) (int, error) {
 		return 0, nil
 	}
 	if len(cursor) > 64 {
-		return 0, fmt.Errorf("cursor is too long")
+		return 0, fmt.Errorf("%w: cursor is too long", ErrInvalidRequest)
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
-		return 0, fmt.Errorf("cursor is malformed")
+		return 0, fmt.Errorf("%w: cursor is malformed", ErrInvalidRequest)
 	}
 	text := string(raw)
 	if !strings.HasPrefix(text, cursorPrefix) {
-		return 0, fmt.Errorf("cursor is not recognised")
+		return 0, fmt.Errorf("%w: cursor is not recognised", ErrInvalidRequest)
 	}
 	offset, err := strconv.Atoi(strings.TrimPrefix(text, cursorPrefix))
 	if err != nil || offset < 0 || offset > 1_000_000 {
-		return 0, fmt.Errorf("cursor is out of range")
+		return 0, fmt.Errorf("%w: cursor is out of range", ErrInvalidRequest)
 	}
 	return offset, nil
 }
-
-var _ = uuid.Nil
