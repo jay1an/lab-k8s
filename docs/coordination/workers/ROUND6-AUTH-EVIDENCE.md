@@ -1,0 +1,20 @@
+# R6E：仅原W2补齐鉴权验收证据
+
+共同基线`coordination-round6-auth-evidence-v1`，集成分支`integration/review-round6-closeout`。
+原W2继续，先读`docs/reports/COORDINATOR-R6D.md`和`R6E-W2-auth-evidence.md`。
+W1/W3/W4本轮本机验收通过，无新任务、不新增worker/子代理。
+
+R6D已修好标准转换和新会话同UUID；这部分接受，不重做。统筹复跑worker原29项全过，
+但独立检查发现重置检查错用户、未登录就判断回跳、允许域未知身份自动建号；
+非空scoped token与完整撤销矩阵仍未执行，启动超时清理仍失败。整轮未通过。
+
+从此标签建`worker/w2-round6-auth-evidence`，保全现有工作树，不整体合入旧109c866。
+R6D小提交已在基线内，不必重复导入。报告`docs/reports/W2-R6E.md`，保留旧报告。
+
+统筹负责指导/合成/验收，实现仍由W2完成。现成JDK/Keycloak/Terraform/provider及本机
+合成模板权限均已提供；不新增“等待外部模板”的前置条件，不以全部未测项作为下一轮结束语。
+若实际失败，给重现命令、阶段、错误和必要日志摘要，再完成不依赖它的项目。
+
+继续原root/现场边界：仅自己的loopback服务、随机库、无外部资源模板可写。
+root、集群写含server dry-run、真实DB/Secret/账号、已有Keycloak、宿主socket/NFS/配额、
+网关/DNS/TLS和镜像导入/切流留联合验收；4190及旧平台保持。
