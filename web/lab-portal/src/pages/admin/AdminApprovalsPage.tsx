@@ -16,7 +16,7 @@ function localInput(date: Date): string {
 }
 
 export function AdminApprovalsPage() {
-  const { api } = usePortal()
+  const { api, me } = usePortal()
   const state = useAsync(() => api.adminListRequests({ status: ['PENDING'], limit: 100 }), [api])
   const [selected, setSelected] = useState<AccessRequest | null>(null)
   const [mode, setMode] = useState<Mode>('approve')
@@ -80,12 +80,13 @@ export function AdminApprovalsPage() {
   }
 
   const items = state.data?.items ?? []
+  const isOwnRequest = (request: AccessRequest): boolean => request.subject_id === me?.subject.coder_user_id
 
   return (
     <>
       <PageHeader
         title="Approval queue"
-        description="Decide pending requests. Approval issues a scoped, time-limited grant in one backend transaction; concurrent approvals of the same request are rejected."
+        description="Decide pending requests. Approval issues a time-limited grant; only one approval of the same request succeeds."
         actions={
           <button type="button" className="btn btn-ghost" onClick={state.reload}>
             Refresh
@@ -95,7 +96,7 @@ export function AdminApprovalsPage() {
 
       {notice ? <Alert tone="success" title="Decision recorded">{notice}</Alert> : null}
 
-      <Section title="Pending requests" description="Oldest first. The queue shows only requests the backend still considers pending.">
+      <Section title="Pending requests" description="Oldest first.">
         {state.loading ? <Skeleton lines={5} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
         {state.data && items.length === 0 ? (
@@ -109,6 +110,7 @@ export function AdminApprovalsPage() {
                   <div className="queue-top">
                     <span className="mono">{request.id.slice(0, 8)}…</span>
                     <Pill tone={requestTone(request.status)}>Pending</Pill>
+                    {isOwnRequest(request) ? <Pill tone="neutral">Your request</Pill> : null}
                     <span className="muted small">{formatDateTime(request.created_at)}</span>
                   </div>
                   <h3>
@@ -121,7 +123,13 @@ export function AdminApprovalsPage() {
                   <p className="queue-reason">{request.reason || 'No purpose provided.'}</p>
                 </div>
                 <div className="queue-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => open(request, 'approve')}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => open(request, 'approve')}
+                    disabled={isOwnRequest(request)}
+                    title={isOwnRequest(request) ? 'You cannot decide your own request' : undefined}
+                  >
                     Review
                   </button>
                 </div>
@@ -150,7 +158,12 @@ export function AdminApprovalsPage() {
                   Approve instead
                 </button>
               )}
-              <button type="button" className={`btn ${mode === 'approve' ? 'btn-primary' : 'btn-danger'}`} onClick={submit} disabled={busy}>
+              <button
+                type="button"
+                className={`btn ${mode === 'approve' ? 'btn-primary' : 'btn-danger'}`}
+                onClick={submit}
+                disabled={busy || isOwnRequest(selected)}
+              >
                 {busy ? 'Submitting…' : mode === 'approve' ? 'Approve and issue grant' : 'Reject request'}
               </button>
             </>
@@ -178,10 +191,17 @@ export function AdminApprovalsPage() {
                 </Field>
               </div>
               <Alert tone="info" title="Approval is not a reservation">
-                The grant allows a workspace within the specification and window. The admission check still requires
-                quota, Home ready and real free capacity at launch time.
+                The grant allows a workspace up to this size during the time window. Quota, Home readiness and free
+                capacity are still checked when the workspace starts.
               </Alert>
             </>
+          ) : null}
+
+          {selected && isOwnRequest(selected) ? (
+            <Alert tone="danger" title="You cannot decide your own request">
+              Another Platform Admin must review it. The service also rejects self-approval, so this is not only a
+              disabled button.
+            </Alert>
           ) : null}
 
           <Field label="Decision reason" required>

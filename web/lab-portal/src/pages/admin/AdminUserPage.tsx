@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
 import { HomeCard } from '../../components/HomeCard'
+import { CopyButton } from '../../components/CopyButton'
 import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from '../../components/ui'
 import { formatCpu, formatBytes, tierLabel } from '../../lib/format'
 import type { AdminUser, Budget, Tier } from '../../api/types'
@@ -37,16 +38,24 @@ export function AdminUserPage() {
               <div>
                 <h2 className="identity-name">{state.data.subject.display_name ?? state.data.subject.username}</h2>
                 <p className="muted">
-                  @{state.data.subject.username} · {tierLabel(state.data.subject.tier)} ·{' '}
-                  <span className="mono">{state.data.subject.coder_user_id}</span>
+                  @{state.data.subject.username} · {tierLabel(state.data.subject.tier)}
                 </p>
               </div>
             </div>
           </section>
 
+          <details className="identity-details">
+            <summary>Account details</summary>
+            <div className="identity-details-body">
+              <span className="muted small">Stable account ID</span>
+              <code className="mono identity-uuid">{state.data.subject.coder_user_id}</code>
+              <CopyButton value={state.data.subject.coder_user_id} />
+            </div>
+          </details>
+
           <UserEditor user={state.data} onSaved={state.reload} />
 
-          <Section title="Current consumption" description="Reported by the Lab ledger; unknown values stay unknown.">
+          <Section title="Current consumption" description="What this member is using right now.">
             <dl className="definitions definitions-wide">
               <div className="definition">
                 <dt>CPU used</dt>
@@ -204,13 +213,13 @@ function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => vo
   }
 
   return (
-    <Section title="Storage provisioning" description="Home provisioning is an idempotent storage task owned by the storage service.">
+    <Section title="Storage provisioning" description="Storage setup for this member. Repeated submissions reuse the running task.">
       {error ? <ErrorState error={error} compact /> : null}
       <HomeCard home={user.home} isAdmin onProvision={provision} busy={busy} />
       {user.home.provision_task_id ? (
         <p className="quota-footnote">
-          Provision task <span className="mono">{user.home.provision_task_id}</span>. Repeated submissions reuse the
-          running task; the page polls no internal endpoint.
+          Setup task <span className="mono">{user.home.provision_task_id}</span> is in progress. The status above
+          updates after a refresh.
         </p>
       ) : null}
     </Section>

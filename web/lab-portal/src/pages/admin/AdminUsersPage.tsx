@@ -20,7 +20,7 @@ export function AdminUsersPage() {
     <>
       <PageHeader
         title="Users & quotas"
-        description="Inspect and adjust Lab entitlements. Tier changes do not revoke existing grants, and downgrades do not silently stop running workspaces."
+        description="Inspect and adjust Lab access. Tier changes do not revoke grants already issued, and a downgrade does not stop running workspaces."
       />
 
       <form
@@ -48,7 +48,7 @@ export function AdminUsersPage() {
         </button>
       </form>
 
-      <Section title="Members" description="Quota limits are entitlement caps, not physical reservations.">
+      <Section title="Members" description="Limits are entitlement caps, not reservations.">
         {state.loading ? <Skeleton lines={5} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
         {state.data && state.data.items.length === 0 ? <EmptyState title="No matching users" /> : null}

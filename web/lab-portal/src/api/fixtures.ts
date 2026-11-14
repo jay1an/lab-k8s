@@ -306,6 +306,21 @@ function buildState(persona: Persona): FixtureState {
 
   // Approval queue entries from other members, so the admin screens are useful.
   if (persona === 'admin') {
+    // A request owned by the admin, so the queue can demonstrate that
+    // self-approval is blocked.
+    requests.push({
+      id: UUID('r15'),
+      subject_id: subjectId,
+      status: 'PENDING',
+      spec: defaultSpec({ cpu_millicores: 4000 }),
+      duration_seconds: 4 * 3600,
+      reason: 'Admin test request used to check self-approval handling.',
+      pool: 'cpu',
+      workspace_id: null,
+      grant_id: null,
+      created_at: at(-4),
+      updated_at: at(-4),
+    })
     requests.push(
       {
         id: UUID('r20'),
@@ -570,7 +585,7 @@ export function createFixtureApi(persona: Persona): PortalApi {
       return { items: clone(items), next_cursor: null }
     },
 
-    async revokeGrant(id: string, reason: string, _stopRunning: boolean, _idempotencyKey: string): Promise<Grant> {
+    async revokeGrant(id: string, reason: string, _idempotencyKey: string): Promise<Grant> {
       await sleep(240)
       if (!state.me.subject.is_admin) fail(403, 'ACCESS_DENIED', 'Platform Admin permission is required.')
       const grant = state.grants.find((item) => item.id === id)

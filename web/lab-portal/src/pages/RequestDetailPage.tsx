@@ -104,19 +104,19 @@ export function RequestDetailPage() {
             </Section>
           ) : null}
 
-          <Section title="Access and expiry" description="Approval issues a scoped grant; it is not a physical reservation.">
+          <Section title="Access and expiry" description="An approval gives you a time-limited grant; it does not reserve a GPU.">
             {state.data.grant_id ? (
               <Alert tone="info" title="A grant was issued">
                 Grant <span className="mono">{state.data.grant_id}</span>. See <Link className="link" to="/grants">My grants</Link> for
-                its window and remaining uses. Launch still requires an admission check against quota and free capacity.
+                its time window and remaining uses. Starting a workspace still depends on your quota and free capacity.
               </Alert>
             ) : (
               <p className="muted">No grant is attached yet. Pending requests do not grant access.</p>
             )}
             <p className="quota-footnote">
-              When a grant expires or is revoked, new launches, restarts and upward resizes are refused. Running
-              workloads are not stopped automatically in the first phase: the backend records the pending reclaim and an
-              admin decides. Data in Persistent Home is never deleted by grant expiry.
+              When a grant expires or is revoked, new launches and restarts that depend on it are refused. In this pilot
+              a running workspace is not stopped automatically; an administrator reviews it. Your Home files are never
+              removed by grant expiry.
             </p>
           </Section>
 

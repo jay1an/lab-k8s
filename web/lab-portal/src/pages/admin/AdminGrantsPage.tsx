@@ -24,7 +24,6 @@ export function AdminGrantsPage() {
   const users = useAsync(() => api.adminListUsers({ limit: 100 }), [api])
   const [selected, setSelected] = useState<Grant | null>(null)
   const [reason, setReason] = useState('')
-  const [stopRunning, setStopRunning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -40,11 +39,10 @@ export function AdminGrantsPage() {
     setError(null)
     try {
       if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'A revocation reason is required.' })
-      await api.revokeGrant(selected.id, reason.trim(), stopRunning, crypto.randomUUID())
-      setNotice(`Revoked grant ${selected.id.slice(0, 8)}…${stopRunning ? ' and requested a workspace stop.' : '.'}`)
+      await api.revokeGrant(selected.id, reason.trim(), crypto.randomUUID())
+      setNotice(`Revoked grant ${selected.id.slice(0, 8)}…. New launches and restarts that need it are refused.`)
       setSelected(null)
       setReason('')
-      setStopRunning(false)
       state.reload()
     } catch (error) {
       setError(error)
@@ -57,7 +55,7 @@ export function AdminGrantsPage() {
     <>
       <PageHeader
         title="Grants"
-        description="Inspect and revoke temporary access. Revocation takes effect immediately for new launches; stopping running workloads is an explicit, separate choice."
+        description="Inspect and revoke temporary access. Revocation blocks new launches and restarts; running workspaces are not stopped automatically in this pilot."
         actions={
           <button type="button" className="btn btn-ghost" onClick={() => { state.reload(); users.reload() }}>
             Refresh
@@ -81,7 +79,7 @@ export function AdminGrantsPage() {
         ))}
       </div>
 
-      <Section title="Grants" description="Revoking does not delete Home, PVCs or quota records.">
+      <Section title="Grants" description="Revoking does not delete Home files or quota records.">
         {state.loading ? <Skeleton lines={5} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
         {state.data ? (
@@ -97,7 +95,6 @@ export function AdminGrantsPage() {
                   onClick={() => {
                     setSelected(grant)
                     setReason('')
-                    setStopRunning(false)
                     setError(null)
                   }}
                 >
@@ -128,19 +125,11 @@ export function AdminGrantsPage() {
           <Field label="Reason" required hint="Recorded in the audit log.">
             <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
-          <label className="checkbox-row">
-            <input type="checkbox" checked={stopRunning} onChange={(event) => setStopRunning(event.target.checked)} />
-            <span>
-              Also request that running workspaces using this grant are stopped
-              <span className="muted small"> — disabled by default; uses the Coder lifecycle and never deletes Home.</span>
-            </span>
-          </label>
-          {stopRunning ? (
-            <Alert tone="warning" title="A stop request is not an immediate guarantee">
-              The portal asks Coder to stop affected workspaces. GPUs are released only after the workload is actually
-              gone; the audit log records the pending reclaim.
-            </Alert>
-          ) : null}
+          <Alert tone="info" title="What revocation does">
+            New launches and restarts that depend on this grant are refused immediately. Running workspaces are not
+            stopped automatically in this pilot; an administrator follows the reclaim process separately. Home files are
+            never deleted.
+          </Alert>
           {error ? <ErrorState error={error} compact /> : null}
         </Modal>
       ) : null}

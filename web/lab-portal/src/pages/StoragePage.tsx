@@ -2,13 +2,14 @@ import { Link } from 'react-router-dom'
 import { usePortal } from '../portal/PortalProvider'
 import { HomeCard } from '../components/HomeCard'
 import { Alert, PageHeader, Section } from '../components/ui'
-import { formatBytes, formatLimit } from '../lib/format'
+import { formatLimit } from '../lib/format'
+import { scratchSupplyEnabled } from '../lib/capabilities'
 
 export function StoragePage() {
   const { me } = usePortal()
   if (!me) return null
   const scratchLimit = me.usage.limits.scratch_bytes
-  const scratchEnabled = typeof scratchLimit === 'number' && scratchLimit > 0
+  const scratchEnabled = scratchSupplyEnabled && typeof scratchLimit === 'number' && scratchLimit > 0
 
   return (
     <>
@@ -34,9 +35,12 @@ export function StoragePage() {
           </Alert>
         ) : (
           <Alert tone="warning" title="Scratch is not enabled in this pilot">
-            No Scratch capacity is supplied ({formatBytes(scratchLimit ?? null)} provisioned). This is a delivery gap,
-            not an empty quota: the pilot has not connected the per-node data-SSD supply chain yet. Workspaces run
-            without Scratch and must write temporary data to the system temporary directory.
+            No Scratch disk is attached to workspaces yet. This is a pilot limitation, not an empty quota.
+            {typeof scratchLimit === 'number' && scratchLimit > 0 ? (
+              <> The service currently records a {formatLimit(scratchLimit)} allowance, but it cannot be used until the
+              Scratch supply is connected.</>
+            ) : null}{' '}
+            Use the system temporary directory for data you can lose, and save anything important to Home.
           </Alert>
         )}
         <ul className="plain-list">
@@ -54,7 +58,7 @@ export function StoragePage() {
           </div>
           <div className="definition">
             <dt>Access</dt>
-            <dd>Read-only. Writes are refused by the storage backend, not just hidden in the UI.</dd>
+            <dd>Read-only everywhere. Changes are rejected.</dd>
           </div>
           <div className="definition">
             <dt>Versioning</dt>
@@ -69,9 +73,8 @@ export function StoragePage() {
 
       <Section title="Cache" description="Rebuildable, node-local copies of published data.">
         <p className="muted">
-          Cache content is reconstructed from the published source and can be evicted by an administrator. It is never
-          a place for personal files or results. This page does not show cache hit rates: the pilot does not report
-          them, and a missing figure is not shown as zero.
+          Cache content is rebuilt from the published source and can be evicted by an administrator. It is never a place
+          for personal files or results. Cache hit rates are not shown here; a missing figure is not zero.
         </p>
       </Section>
 

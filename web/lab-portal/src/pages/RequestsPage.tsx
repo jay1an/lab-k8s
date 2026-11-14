@@ -27,7 +27,7 @@ export function RequestsPage() {
     <>
       <PageHeader
         title="My requests"
-        description="Ask for temporary access beyond your tier. The backend decides whether a request needs approval, and issues a scoped grant when approved."
+        description="Ask for temporary access beyond your tier. Approved requests give you a time-limited grant."
         actions={
           <Link className="btn btn-primary" to="/requests/new">
             New request

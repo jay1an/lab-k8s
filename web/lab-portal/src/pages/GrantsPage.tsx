@@ -27,7 +27,7 @@ export function GrantsPage() {
     <>
       <PageHeader
         title="My grants"
-        description="Grants widen your entitlement for a limited window. They are not reservations and do not guarantee free hardware."
+        description="Time-limited access approved for you. A grant is not a reserved GPU."
         actions={
           <Link className="btn btn-primary" to="/requests/new">
             Request access
@@ -36,9 +36,9 @@ export function GrantsPage() {
       />
 
       <Alert tone="info" title="How grants work">
-        An approved request issues a grant with a pool, maximum specification, window and use limit. Launching a
-        workspace still runs the normal admission check: you need quota, Home ready, and real free capacity. When the
-        window closes, new launches and restarts that depend on the grant are refused.
+        A grant gives you access to a pool with a maximum specification and a time window. Starting a workspace still
+        depends on your quota, Home being ready and free capacity. After the window closes, new launches and restarts
+        that need the grant are refused.
       </Alert>
 
       <div className="filter-row" role="group" aria-label="Filter grants by state">
@@ -69,9 +69,9 @@ export function GrantsPage() {
 
       <Section title="Expiry and reclaim">
         <p className="muted">
-          Expiry blocks new launches automatically. Automatically stopping a running workload at expiry is disabled
-          by default in this pilot: the Lab API records the pending reclaim and alerts admins, so a training run is not
-          silently killed. Persistent Home is never removed by grant expiry.
+          Expiry blocks new launches automatically. A running workspace is not stopped automatically in this pilot: an
+          administrator reviews it, so a training run is not silently killed. Persistent Home is never removed by grant
+          expiry.
         </p>
       </Section>
     </>

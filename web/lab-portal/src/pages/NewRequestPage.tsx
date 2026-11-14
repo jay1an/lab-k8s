@@ -106,10 +106,10 @@ export function NewRequestPage() {
   if (created) {
     return (
       <>
-        <PageHeader title="Request submitted" description="The backend is the source of truth for status; refresh to see the latest decision." />
+        <PageHeader title="Request submitted" description="You can follow the decision here or in My requests." />
         <Alert tone={replayed ? 'info' : 'success'} title={replayed ? 'An equivalent pending request already exists' : 'Request received'}>
           {replayed
-            ? 'The backend matched this submission to your existing pending request and did not create a duplicate.'
+            ? 'This matches a pending request you already submitted, so no duplicate was created.'
             : 'Your request is pending review. You can withdraw it while it is pending.'}
         </Alert>
         <Section title={`Request ${created.id.slice(0, 8)}…`}>
@@ -177,7 +177,7 @@ export function NewRequestPage() {
         </Alert>
       ) : null}
 
-      <Section title="Request details" description="Limits come from the backend; this form only shapes the request.">
+      <Section title="Request details" description="Choose a pool and size. Your quota and any approval are checked when a workspace starts.">
         <div className="form-grid">
           <Field label="Resource pool" required>
             <select value={form.pool} onChange={(event) => selectPool(event.target.value as PoolId)}>
@@ -271,7 +271,7 @@ export function NewRequestPage() {
 
         <div className="request-summary">
           <div>
-            <span className="muted small">Normalised specification</span>
+            <span className="muted small">Requested specification</span>
             <p className="summary-value">{formatSpec(spec)}</p>
             <p className="muted small">
               {poolLabel(form.pool)} · {form.hours || '0'} h
@@ -292,9 +292,7 @@ export function NewRequestPage() {
           <Link className="btn btn-ghost" to="/requests">
             Cancel
           </Link>
-          <span className="muted small">
-            Repeated clicks reuse one idempotency key; the server decides whether a new request is created.
-          </span>
+          <span className="muted small">Clicking twice does not create a duplicate request.</span>
         </div>
       </Section>
     </>

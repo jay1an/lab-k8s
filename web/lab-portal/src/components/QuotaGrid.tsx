@@ -1,6 +1,7 @@
 import type { UsageView } from '../api/types'
 import { formatBytes, formatCount, formatCountLimit, formatCpu, formatCpuLimit, NOT_CONFIGURED } from '../lib/format'
 import { Alert, Unknown } from './ui'
+import { scratchSupplyEnabled } from '../lib/capabilities'
 
 interface QuotaRow {
   key: string
@@ -116,20 +117,19 @@ export function QuotaGrid({ view }: { view: UsageView }) {
     <div className="quota-block">
       {unknownUsage ? (
         <Alert tone="warning" title="Real usage is unavailable">
-          The backend could not report live usage. Limits are still shown, but used and remaining values are not
-          zero — they are unknown. Do not treat them as free capacity.
+          Live usage could not be read. Your limits are still shown, but used and remaining amounts are unknown — not
+          zero, and not free capacity.
         </Alert>
       ) : null}
       {mixed ? (
         <Alert tone="warning" title="Partly reported usage">
-          Some figures come from reported observations rather than the ledger. Treat remaining capacity as an
-          estimate until the next reconciliation.
+          Some figures are estimates until the next usage update. Treat the remaining amount as approximate.
         </Alert>
       ) : null}
       {view.over_budget ? (
         <Alert tone="danger" title="Over budget">
-          Usage plus reservations exceed at least one limit. New workspaces that need the exceeded resource will be
-          refused by the backend; running workloads are not stopped automatically.
+          Usage plus reservations exceed at least one limit. New workspaces that need that resource will be refused;
+          running workloads are not stopped automatically.
         </Alert>
       ) : null}
       <div className="quota-grid">
@@ -138,8 +138,8 @@ export function QuotaGrid({ view }: { view: UsageView }) {
         ))}
       </div>
       <p className="quota-footnote">
-        Limits come from your Lab entitlements; used is committed consumption; reserved is admitted but not yet
-        committed capacity. Remaining is computed by the backend as limit − used − reserved.
+        Used is what running workspaces consume; reserved is approved capacity that is not running yet. Remaining =
+        limit − used − reserved.
       </p>
     </div>
   )
@@ -148,14 +148,19 @@ export function QuotaGrid({ view }: { view: UsageView }) {
 function QuotaCard({ row }: { row: QuotaRow }) {
   const noLimit = isUnknown(row.limit)
   const usedUnknown = isUnknown(row.used)
+  // Scratch at exactly 0 is a disabled pilot capability, not an empty disk.
+  const scratchDisabled = row.key === 'scratch' && (!scratchSupplyEnabled || row.limit === 0)
   return (
-    <div className={`quota-card${noLimit ? ' quota-card-unset' : ''}`}>
+    <div className={`quota-card${noLimit || scratchDisabled ? ' quota-card-unset' : ''}`}>
       <div className="quota-head">
         <span className="quota-label">{row.label}</span>
         {noLimit ? <span className="quota-tag">Not configured</span> : null}
+        {scratchDisabled ? <span className="quota-tag">Not enabled</span> : null}
       </div>
       <p className="quota-value">
-        {noLimit ? (
+        {scratchDisabled ? (
+          'Not enabled'
+        ) : noLimit ? (
           NOT_CONFIGURED
         ) : isUnknown(row.remaining) ? (
           <Unknown />
@@ -169,15 +174,23 @@ function QuotaCard({ row }: { row: QuotaRow }) {
       <dl className="quota-detail">
         <div>
           <dt>Limit</dt>
-          <dd>{noLimit ? <span className="muted">Not configured</span> : row.formatLimit(row.limit)}</dd>
+          <dd>
+            {scratchDisabled ? (
+              <span className="muted">Not available in this pilot</span>
+            ) : noLimit ? (
+              <span className="muted">Not configured</span>
+            ) : (
+              row.formatLimit(row.limit)
+            )}
+          </dd>
         </div>
         <div>
           <dt>Used</dt>
-          <dd>{usedUnknown ? <Unknown /> : row.format(row.used)}</dd>
+          <dd>{scratchDisabled || usedUnknown ? <span className="muted">—</span> : row.format(row.used)}</dd>
         </div>
         <div>
           <dt>Reserved</dt>
-          <dd>{isUnknown(row.reserved) ? <Unknown /> : row.format(row.reserved)}</dd>
+          <dd>{scratchDisabled || isUnknown(row.reserved) ? <span className="muted">—</span> : row.format(row.reserved)}</dd>
         </div>
       </dl>
     </div>

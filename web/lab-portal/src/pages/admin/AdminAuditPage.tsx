@@ -39,7 +39,7 @@ export function AdminAuditPage() {
     <>
       <PageHeader
         title="Audit log"
-        description="Append-only record of decisions. The portal shows what the backend recorded; it does not compute decisions locally."
+        description="Append-only record of decisions and changes."
         actions={
           <button type="button" className="btn btn-ghost" onClick={state.reload}>
             Refresh

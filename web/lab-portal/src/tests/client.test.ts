@@ -83,6 +83,15 @@ describe('LiveApi', () => {
     expect(error.retryable).toBe(true)
   })
 
+  it('revokes a grant without sending the unsupported stop_running flag', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { id: 'grant-1', state: 'REVOKED' }))
+    const api = new LiveApi()
+    api.setCsrfToken('lab-csrf-value')
+    await api.revokeGrant('grant-1', 'no longer needed', 'idem-key-9999')
+    const [, init] = fetchMock.mock.calls[0]!
+    expect(init?.body).toBe(JSON.stringify({ reason: 'no longer needed' }))
+  })
+
   it('keeps the 409 replay body available to the request form', async () => {
     const replay = { id: 'existing', status: 'PENDING', pool: 'cpu' }
     fetchMock.mockResolvedValue(jsonResponse(409, replay))

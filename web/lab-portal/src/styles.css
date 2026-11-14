@@ -1207,15 +1207,22 @@ textarea {
 }
 
 .modal {
+  display: flex;
+  flex-direction: column;
   width: min(640px, 100%);
   max-height: 88vh;
-  overflow: auto;
+  overflow: hidden;
   background: #fff;
   border-radius: 12px;
   box-shadow: 0 24px 60px rgba(16, 24, 40, 0.22);
 }
 
+.modal:focus {
+  outline: none;
+}
+
 .modal-head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1229,10 +1236,14 @@ textarea {
 }
 
 .modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   padding: 16px 20px;
 }
 
 .modal-footer {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -1401,4 +1412,38 @@ textarea {
   .identity-strip {
     align-items: flex-start;
   }
+}
+
+/* ---------- account details ---------- */
+
+.identity-details {
+  margin: -10px 0 18px;
+}
+
+.identity-details summary {
+  width: max-content;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.identity-details summary:hover {
+  color: var(--text);
+}
+
+.identity-details-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: #fbfbfd;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+}
+
+.identity-uuid {
+  word-break: break-all;
 }

@@ -81,7 +81,8 @@ export interface PortalApi {
   approveRequest(id: string, body: ApproveRequest, idempotencyKey: string): Promise<ApprovalResult>
   rejectRequest(id: string, reason: string, idempotencyKey: string): Promise<AccessRequest>
   adminListGrants(params?: GrantListParams): Promise<GrantList>
-  revokeGrant(id: string, reason: string, stopRunning: boolean, idempotencyKey: string): Promise<Grant>
+  /** First phase has no forced-stop path; stop_running is intentionally not sent. */
+  revokeGrant(id: string, reason: string, idempotencyKey: string): Promise<Grant>
   adminListUsers(params?: UserListParams): Promise<UserList>
   adminGetUser(coderUserId: string): Promise<AdminUser>
   adminUpdateUser(coderUserId: string, body: UpdateUser, idempotencyKey: string): Promise<AdminUser>
@@ -93,7 +94,8 @@ export interface PortalApi {
 type QueryValue = string | number | boolean | null | undefined | Array<string | number>
 
 function buildUrl(base: string, path: string, query?: Record<string, QueryValue>): string {
-  const url = new URL(base.replace(/\/$/, '') + path, window.location.origin)
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
+  const url = new URL(base.replace(/\/$/, '') + path, origin)
   if (query) {
     for (const [key, raw] of Object.entries(query)) {
       if (raw === undefined || raw === null) continue
@@ -104,7 +106,9 @@ function buildUrl(base: string, path: string, query?: Record<string, QueryValue>
       }
     }
   }
-  return url.pathname + url.search
+  // Keep same-origin requests relative for the browser; absolute bases are
+  // used by the live integration test and need the origin preserved.
+  return /^https?:/i.test(base) ? url.toString() : url.pathname + url.search
 }
 
 export class LiveApi implements PortalApi {
@@ -293,9 +297,10 @@ export class LiveApi implements PortalApi {
     return this.request<GrantList>('GET', '/admin/grants', { query: queryFromParams(params) })
   }
 
-  revokeGrant(id: string, reason: string, stopRunning: boolean, idempotencyKey: string): Promise<Grant> {
+  /** First phase has no forced-stop path; stop_running is intentionally not sent. */
+  revokeGrant(id: string, reason: string, idempotencyKey: string): Promise<Grant> {
     return this.request<Grant>('POST', `/admin/grants/${encodeURIComponent(id)}/revoke`, {
-      body: { reason, stop_running: stopRunning },
+      body: { reason },
       idempotencyKey,
       csrf: true,
     })

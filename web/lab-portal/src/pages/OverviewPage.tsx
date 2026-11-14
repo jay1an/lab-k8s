@@ -3,8 +3,8 @@ import { usePortal } from '../portal/PortalProvider'
 import { QuotaGrid } from '../components/QuotaGrid'
 import { HomeCard, PoolCard } from '../components/HomeCard'
 import { GrantTable } from '../components/tables'
-import { Alert, PageHeader, Section } from '../components/ui'
-import { Pill } from '../components/ui'
+import { CopyButton } from '../components/CopyButton'
+import { Alert, PageHeader, Pill, Section } from '../components/ui'
 import { tierLabel } from '../lib/format'
 import type { Pool } from '../api/types'
 
@@ -14,9 +14,7 @@ export function OverviewPage() {
   if (!me) return null
 
   const { subject, usage, home, pools, grants } = me
-  const visibleGrants = grants
-    .filter((grant) => grant.state === 'ACTIVE' || grant.state === 'SCHEDULED')
-    .slice(0, 3)
+  const visibleGrants = grants.filter((grant) => grant.state === 'ACTIVE' || grant.state === 'SCHEDULED').slice(0, 3)
   const suspended = subject.status === 'suspended'
 
   const requestForPool = (pool: Pool) => navigate(`/requests/new?pool=${encodeURIComponent(pool.id)}`)
@@ -25,7 +23,7 @@ export function OverviewPage() {
     <>
       <PageHeader
         title="Overview"
-        description="Your Lab identity, entitlements and storage status. Quota is enforced by the Lab API and Kubernetes, not by this page."
+        description="Your access, quota and storage at a glance."
         actions={
           <>
             <button type="button" className="btn btn-ghost" onClick={reload}>
@@ -40,8 +38,8 @@ export function OverviewPage() {
 
       {suspended ? (
         <Alert tone="danger" title="Account suspended">
-          Your account is suspended. New workspace launches and requests are refused by the backend until an admin
-          re-activates the account.
+          Your account is on hold. Workspaces cannot start and new requests are not accepted until an administrator
+          re-activates it.
         </Alert>
       ) : null}
 
@@ -52,9 +50,7 @@ export function OverviewPage() {
           </span>
           <div>
             <h2 className="identity-name">{subject.display_name ?? subject.username}</h2>
-            <p className="muted">
-              @{subject.username} · account ID <span className="mono">{subject.coder_user_id}</span>
-            </p>
+            <p className="muted">@{subject.username}</p>
           </div>
         </div>
         <div className="identity-badges">
@@ -64,10 +60,19 @@ export function OverviewPage() {
         </div>
       </section>
 
+      <details className="identity-details">
+        <summary>Account details</summary>
+        <div className="identity-details-body">
+          <span className="muted small">Stable account ID (used for storage and grants)</span>
+          <code className="mono identity-uuid">{subject.coder_user_id}</code>
+          <CopyButton value={subject.coder_user_id} />
+        </div>
+      </details>
+
       {subject.tier === 'advanced' && !subject.is_admin ? (
-        <Alert tone="info" title="All-Pool Member is a compute tier, not an admin role">
-          You can request Standard and Premium pool resources directly within your quota. Approval, user management,
-          audit and storage provisioning are restricted to Platform Admins.
+        <Alert tone="info" title="You have All-Pool access">
+          Standard GPU requests are direct within your quota; Premium stays closed until the hardware is available.
+          Platform-admin tools are a separate role and are not included with this tier.
         </Alert>
       ) : null}
 
@@ -75,7 +80,7 @@ export function OverviewPage() {
 
       <Section
         title="Quota"
-        description="Limits, committed usage and reservations per resource. Empty usage stays “unavailable”, never 0."
+        description="What you can use, what is running, and what is left."
         actions={
           <Link className="btn btn-small btn-ghost" to="/requests">
             View requests
@@ -85,10 +90,7 @@ export function OverviewPage() {
         <QuotaGrid view={usage} />
       </Section>
 
-      <Section
-        title="Resource pools"
-        description="Platform capability for each pool. Open means requests are accepted; it does not show physical free capacity."
-      >
+      <Section title="Resource pools" description="What each pool offers right now.">
         <div className="pool-grid">
           {pools.map((pool) => (
             <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} />
@@ -98,7 +100,7 @@ export function OverviewPage() {
 
       <Section
         title="Active grants"
-        description="Temporary access granted by an admin. A grant is permission, not a reservation: admission still checks quota and free capacity."
+        description="Time-limited access approved for you."
         actions={
           <Link className="btn btn-small btn-ghost" to="/grants">
             All grants
@@ -111,18 +113,18 @@ export function OverviewPage() {
           emptyHint="Request a GPU pool when you need temporary access beyond your tier."
         />
         <p className="quota-footnote">
-          A grant only widens your entitlement for its window. It does not reserve a GPU, and it does not bypass the
-          per-user quota or the live admission check.
+          A grant adds access for its time window. It does not reserve a GPU, and your quota still applies when a
+          workspace starts.
         </p>
       </Section>
 
-      <Section title="Next step" description="The portal prepares access; Coder runs the workspace.">
+      <Section title="Next step" description="Workspaces run in Coder.">
         <div className="next-steps">
           <div>
             <h3>Create or open a workspace in Coder</h3>
             <p className="muted">
-              Terminal, SSH, VS Code, JupyterLab and port previews are provided by Coder. Launch stays blocked until
-              Home is ready and your quota allows the requested specification.
+              Coder provides Terminal, SSH, VS Code, JupyterLab and port previews. A workspace can start once Home is
+              ready and your quota allows its size.
             </p>
           </div>
           <div className="next-actions">

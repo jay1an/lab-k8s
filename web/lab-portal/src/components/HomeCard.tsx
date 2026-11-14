@@ -29,15 +29,15 @@ export function HomeCard({
   onProvision?: () => void
   busy?: boolean
 }) {
-  const ready = home.status === 'READY' && home.quota.configured
+  const storageReady = home.status === 'READY' && home.quota.configured
   const reason = !home.quota.configured
-    ? 'No Home capacity is configured for this account. Workspace creation stays blocked until an admin sets a quota and the storage task completes.'
+    ? 'No Home capacity is set up for this account yet. An administrator configures it, then the storage is prepared.'
     : home.status === 'PROVISIONING'
-      ? 'The storage task is running. Workspaces cannot start until Home reports Ready.'
+      ? 'Storage setup is in progress. Workspaces can start once it finishes.'
       : home.status === 'FAILED'
-        ? 'Home provisioning failed. Workspaces cannot start until it is retried successfully.'
+        ? 'Home setup failed. An administrator must retry it before workspaces can start.'
         : home.status === 'SUSPENDED'
-          ? 'This Home is suspended, for example during an account hold. Workspaces cannot start.'
+          ? 'This Home is suspended, for example while the account is on hold. Workspaces cannot start.'
           : null
 
   return (
@@ -45,14 +45,15 @@ export function HomeCard({
       <div className="home-head">
         <div>
           <h2>Persistent Home</h2>
-          <p className="panel-subtitle">Your personal files, bound to your account ID and kept outside the workspace lifecycle.</p>
+          <p className="panel-subtitle">Your personal files, kept when a workspace stops or is deleted.</p>
         </div>
         <Pill tone={homeTone(home.status)}>{homeStatusLabel(home.status)}</Pill>
       </div>
 
-      {ready ? (
-        <Alert tone="success" title="Workspace launches are allowed">
-          Home is ready and its capacity is enforced by the storage backend.
+      {storageReady ? (
+        <Alert tone="success" title="Home storage is ready">
+          Your personal storage is set up. Starting a workspace also depends on your account status, your quota and
+          access to the selected pool.
         </Alert>
       ) : (
         <Alert tone={home.status === 'FAILED' ? 'danger' : 'warning'} title="Workspace launch is blocked">
@@ -74,11 +75,23 @@ export function HomeCard({
         </div>
         <div>
           <dt>Used</dt>
-          <dd>{home.quota.used_bytes === null || home.quota.used_bytes === undefined ? <span className="unknown">Unavailable</span> : formatBytes(home.quota.used_bytes)}</dd>
+          <dd>
+            {home.quota.used_bytes === null || home.quota.used_bytes === undefined ? (
+              <span className="unknown">Unavailable</span>
+            ) : (
+              formatBytes(home.quota.used_bytes)
+            )}
+          </dd>
         </div>
         <div>
-          <dt>Enforcement</dt>
-          <dd>{home.quota.enforce === 'project_quota' ? 'Project quota (hard)' : home.quota.enforce === 'filesystem_quota' ? 'Filesystem quota (hard)' : 'Unknown'}</dd>
+          <dt>Quota type</dt>
+          <dd>
+            {home.quota.enforce === 'project_quota'
+              ? 'Project quota (hard)'
+              : home.quota.enforce === 'filesystem_quota'
+                ? 'Filesystem quota (hard)'
+                : 'Unknown'}
+          </dd>
         </div>
         <div>
           <dt>Updated</dt>
@@ -86,18 +99,18 @@ export function HomeCard({
         </div>
       </dl>
 
-      {isAdmin && !ready && onProvision ? (
+      {isAdmin && !storageReady && onProvision ? (
         <div className="home-actions">
           <button type="button" className="btn btn-secondary" onClick={onProvision} disabled={busy || home.status === 'PROVISIONING'}>
-            {busy ? 'Submitting…' : home.status === 'FAILED' ? 'Retry provisioning' : 'Provision Home'}
+            {busy ? 'Submitting…' : home.status === 'FAILED' ? 'Retry setup' : 'Provision Home'}
           </button>
-          <span className="muted small">Runs through the storage task queue; the page does not allocate storage itself.</span>
+          <span className="muted small">Submits a storage setup task. Repeated clicks do not create a second task.</span>
         </div>
       ) : null}
 
       <p className="home-note">
-        Stop and Delete remove compute resources only. Your Home volume and files are kept. Deleting a workspace is
-        not the same as deleting your personal data.
+        Stop and Delete remove compute resources only. Your Home files are kept; deleting a workspace is not deleting
+        your personal data.
       </p>
     </div>
   )
@@ -143,10 +156,7 @@ export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; on
         </button>
       </div>
       {!closed ? (
-        <p className="pool-note">
-          Open means the platform accepts requests. It does not show whether physical GPUs are free right now —
-          admission still checks real capacity and your entitlement.
-        </p>
+        <p className="pool-note">Open means requests are accepted; it does not mean GPUs are free right now.</p>
       ) : null}
     </article>
   )

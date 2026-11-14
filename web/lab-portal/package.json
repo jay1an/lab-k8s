@@ -17,7 +17,9 @@
     "codegen": "openapi-typescript ../../contracts/portal-public.v1.1.openapi.yaml -o src/api/schema.d.ts",
     "check:contract": "node scripts/check-contract.mjs",
     "check:fixtures": "node scripts/validate-fixtures.mjs",
-    "check": "npm run check:contract && npm run check:fixtures && npm run typecheck && npm run test && vite build"
+    "check": "npm run check:contract && npm run check:fixtures && npm run typecheck && npm run test && vite build",
+    "live:stack": "node integration/dev-stack.mjs",
+    "test:live": "vitest run src/tests/live-api.integration.test.ts"
   },
   "dependencies": {
     "react": "18.3.1",

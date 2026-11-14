@@ -1,4 +1,4 @@
-# Lab Portal (W4, round 3)
+# Lab Portal (W4)
 
 Independent web portal for the Coder pilot. It renders Lab identity, quota, resource
 requests, approvals and storage status. It does **not** reimplement Coder: workspaces,
@@ -12,10 +12,17 @@ The only API this client may call is the coordinator-frozen public contract
 ## Status
 
 - UI, typed API adapter, fixture preview, tests and a production build are delivered.
-- **Not live-integrated.** It has not been run against a deployed Lab API. The backend
-  is still being fixed in round 3 (see `docs/reports/W4-R3.md`).
+- **Live API round trip executed** in round 4 against the producer at
+  `coordination-round4-v1` (128e814): real `lab-policy` binary, isolated PostgreSQL and a
+  fake Coder session verifier. 9 adapter tests cover `/me`, submit, duplicate submit,
+  independent-admin approval, member-visible grant/decision, withdraw refusal, revoke,
+  self-approval rejection and an All-Pool Member staying non-admin.
+  See `docs/reports/W4-R4.md`. This is a loopback verification, not a deployment or a
+  full workspace-launch acceptance.
 - Fixture mode is opt-in and permanently labelled. The live adapter never falls back to
   fixture data: API errors render an error state instead.
+- Preview mode and persona are remembered for the browsing session, so preview
+  navigation and refresh keep the selected demo state.
 
 ## Commands
 
@@ -31,6 +38,8 @@ npm run check          # everything above plus tests and build
 npm run codegen        # regenerate src/api/schema.d.ts from the frozen contract
 npm run check:contract # hash + regeneration check against the frozen contract
 npm run check:fixtures # structural validation of the coordinator fixtures
+npm run live:stack     # loopback fake Coder + real lab-policy + portal proxy (see integration/)
+npm run test:live      # skipped unless LAB_PORTAL_LIVE_* is set
 ```
 
 `npm run build` fails if `contracts/portal-public.v1.1.openapi.yaml` no longer matches
@@ -48,6 +57,11 @@ Personas for the fixture mode: `?persona=basic|gpu|advanced|admin|onboarding`.
 
 `?mode=live` always wins over a build-time fixture default, so a live build can be
 verified without rebuilding.
+
+Scratch is disabled by default in the UI even when the policy service records an
+allowance, because the pilot has no Scratch supply chain. Set `VITE_SCRATCH_SUPPLY=enabled`
+only when a deployment actually attaches Scratch disks; the Storage page still discloses
+the recorded allowance and that it is unusable.
 
 ## Live integration requirements (coordinator / gateway)
 
@@ -98,19 +112,24 @@ src/
   tests/      adapter, fixtures, formatting and rendering tests
   fixtures/   copied coordinator `/me` examples (synthetic)
 scripts/      contract hash/regeneration check, fixture validator
-screenshots/  captured preview states (see docs/reports/W4-R3.md)
+screenshots/  fixture preview and live-API captures (see docs/reports/W4-R4.md)
+integration/  fake Coder, same-origin proxy, live stack and CDP capture tooling
 ```
 
 ## Screenshots
 
-`screenshots/` contains desktop and narrow captures of the fixture preview, produced from
-the built `dist/` through `npm run preview` with a headless Chromium. They are labelled
-preview states, not live data.
+`screenshots/` holds two sets, both regenerated with `integration/capture.cjs` over CDP
+(real 390px viewport and click-driven dialogs):
+
+- `01`–`13`: fixture preview with the amber banner.
+- `14`–`21`: live API through the loopback proxy, real PostgreSQL-backed data.
 
 ## Limitations
 
-- No live API was reachable during this round; every real-endpoint behaviour is untested
-  and listed as not executed in the report.
+- Live verification uses a fake Coder verifier and does not launch workspaces; cluster
+  admission, storage supply and workspace creation remain out of scope for W4.
+- Known producer gaps from the round-four tag are listed in `docs/reports/W4-R4.md`
+  (Home task row missing, duplicate-submit status differs from the contract text).
 - No pagination controls beyond "limit 100" (cursors are typed but not yet used).
 - No i18n; the UI is English by requirement.
 - The build is a static bundle; caching/compression headers are the gateway's job.
