@@ -13,9 +13,28 @@ import rawSnapshot from '../fixtures/resources/resources-mixed-synthetic.json'
 import rawWorkspaces from '../fixtures/resources/workspaces-own-synthetic.json'
 import rawConnections from '../fixtures/resources/connections-synthetic.json'
 
-export type ResourceScenario = 'fresh' | 'degraded' | 'unknown' | 'unsafe'
+export type ResourceScenario =
+  | 'fresh'
+  | 'degraded'
+  | 'unknown'
+  | 'unsafe'
+  | 'expired'
+  | 'expired-failing'
+  | 'failing'
+  | 'session'
+  | 'stopped'
 
-export const RESOURCE_SCENARIOS: ResourceScenario[] = ['fresh', 'degraded', 'unknown', 'unsafe']
+export const RESOURCE_SCENARIOS: ResourceScenario[] = [
+  'fresh',
+  'degraded',
+  'unknown',
+  'unsafe',
+  'expired',
+  'expired-failing',
+  'failing',
+  'session',
+  'stopped',
+]
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
@@ -52,7 +71,20 @@ export function resourceSnapshot(scenario: ResourceScenario, now: number = Date.
     gpu_telemetry: { ...status },
   }
 
-  if (scenario === 'fresh' || scenario === 'unsafe') return snapshot
+  if (scenario === 'expired' || scenario === 'expired-failing') {
+    // 来源仍自称 fresh，但 fresh_until 已过：页面必须按本地时间判过期。
+    for (const source of [snapshot.sources, ...snapshot.nodes.map((node) => node.sources)]) {
+      for (const value of Object.values(source)) {
+        value.status = 'fresh'
+        value.observed_at = iso(-300_000, now)
+        value.fresh_until = iso(-60_000, now)
+        value.reason_code = null
+      }
+    }
+    return snapshot
+  }
+
+  if (scenario === 'fresh' || scenario === 'unsafe' || scenario === 'failing' || scenario === 'session') return snapshot
 
   if (scenario === 'degraded') {
     // Metrics for one compute node are unavailable; the summary must not sum
@@ -133,11 +165,16 @@ function workspace(overrides: Partial<WorkspaceSummary> & Pick<WorkspaceSummary,
   }
 }
 
-export function workspaceList(now: number = Date.now()): WorkspaceList {
+export function workspaceList(now: number = Date.now(), stopped = false): WorkspaceList {
   const running = workspaceBase.items[0]!
   return {
     items: [
-      { ...running, observed_at: iso(-25_000, now) },
+      {
+        ...running,
+        status: stopped ? 'stopped' : running.status,
+        agent_status: stopped ? 'disconnected' : running.agent_status,
+        observed_at: iso(-25_000, now),
+      },
       workspace({
         id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         name: 'demo-paused',

@@ -29,3 +29,14 @@
 - GPU 型号、CUDA 名称、Coder/JupyterLab/VS Code 等专名保留原文。
 - 时间统一为新加坡时间（UTC+8），页面在汇总处标注。
 - 混合 T4/A100 仅用于验证 UI 不会把等级标签当硬件；现网当前只有 T4，未开放的高性能池仍显示关闭。
+
+## R5F 新增状态截图
+
+| 文件 | 视口 | 内容 |
+| --- | --- | --- |
+| `15-resources-expired.png` | 1440×1200 | 来源自称 fresh 但已过有效期：显示“数据过期”，当前值与余量为“未知” |
+| `16-resources-refresh-failed.png` | 1440×1200 | 过期后再刷新失败：保留历史横幅，来源全部标“数据过期”，不再出现“最新” |
+| `17-workspaces-session-expired.png` | 1440×1200 | 刷新返回 401：清空旧工作区并进入“会话已过期” |
+| `18-workspaces-stopped-after-refresh.png` | 1440×1200 | 刷新确认 stopped：徽标更新，旧的“打开”连接入口已清除 |
+
+这些仍是 fixture 演示，仅用于复现失效状态；`scenario` 语义见门户 README。

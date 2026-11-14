@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortalApi, readPortalEnv, type PortalEnv } from '../api'
 import type { PortalApi } from '../api'
+import { ApiError } from '../api/client'
 import type { Me } from '../api/types'
 
 interface PortalContextValue {
@@ -23,6 +24,34 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [nonce, setNonce] = useState(0)
+  const [authExpired, setAuthExpired] = useState(false)
+  const expiredRef = useRef(false)
+
+  /** 任一接口返回 401，立即清空身份，后续页面随路由卸载并丢失旧缓存。 */
+  const invalidate = useCallback(() => {
+    expiredRef.current = true
+    setAuthExpired(true)
+    setMe(null)
+  }, [])
+
+  // 对页面暴露受保护的客户端：401 统一失效，403 由页面清空自身数据。
+  const guardedApi = useMemo<PortalApi>(() => {
+    const proxy = new Proxy(api, {
+      get(target, property, receiver) {
+        const value = Reflect.get(target, property, receiver)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          const result = (value as (...input: unknown[]) => unknown).apply(target, args)
+          if (!(result instanceof Promise)) return result
+          return result.catch((reason: unknown) => {
+            if (reason instanceof ApiError && reason.status === 401) invalidate()
+            throw reason
+          })
+        }
+      },
+    })
+    return proxy
+  }, [api, invalidate])
 
   useEffect(() => {
     let active = true
@@ -32,11 +61,19 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       .getMe()
       .then((session) => {
         if (!active) return
+        if (expiredRef.current) {
+          expiredRef.current = false
+          setAuthExpired(false)
+        }
         api.setCsrfToken?.(session.csrf_token)
         setMe(session)
       })
       .catch((reason: unknown) => {
         if (!active) return
+        if (reason instanceof ApiError && reason.status === 401) {
+          setAuthExpired(true)
+          setMe(null)
+        }
         setError(reason)
       })
       .finally(() => {
@@ -47,12 +84,17 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     }
   }, [api, nonce])
 
-  const reload = useCallback(() => setNonce((value) => value + 1), [])
-  const sessionExpired = Boolean(me === null && error && (error as { status?: number }).status === 401)
+  const reload = useCallback(() => {
+    expiredRef.current = false
+    setAuthExpired(false)
+    setNonce((value) => value + 1)
+  }, [])
+
+  const sessionExpired = authExpired || Boolean(me === null && error && (error as { status?: number }).status === 401)
 
   const value = useMemo<PortalContextValue>(
-    () => ({ api, env, me, loading, error, reload, sessionExpired }),
-    [api, env, me, loading, error, reload, sessionExpired],
+    () => ({ api: guardedApi, env, me, loading, error, reload, sessionExpired }),
+    [guardedApi, env, me, loading, error, reload, sessionExpired],
   )
 
   return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>

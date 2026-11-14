@@ -397,6 +397,8 @@ function adminUserFromMe(me: Me, grants: Grant[]): AdminUser {
 export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 'fresh'): PortalApi {
   const state = buildState(persona)
   let pending = 0
+  let resourceCalls = 0
+  let workspaceCalls = 0
 
   const nextId = (): string => UUID(`f${String(++pending).padStart(4, '0')}`)
 
@@ -682,12 +684,20 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
 
     async getResourceSnapshot(): Promise<ResourceSnapshot> {
       await sleep()
+      resourceCalls += 1
+      if ((scenario === 'failing' || scenario === 'expired-failing') && resourceCalls > 1) {
+        fail(503, 'UNAVAILABLE', '演示：资源服务刷新失败。')
+      }
       return resourceSnapshot(scenario)
     },
 
     async listMyWorkspaces(_params: WorkspaceListParams = {}): Promise<WorkspaceList> {
       await sleep()
-      return workspaceList()
+      workspaceCalls += 1
+      if (scenario === 'session' && workspaceCalls > 1) {
+        fail(401, 'UNAUTHENTICATED', '演示：会话已过期。')
+      }
+      return workspaceList(Date.now(), scenario === 'stopped' && workspaceCalls > 1)
     },
 
     async getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections> {

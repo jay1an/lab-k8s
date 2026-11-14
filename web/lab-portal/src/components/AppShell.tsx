@@ -41,6 +41,11 @@ const scenarioZh: Record<ResourceScenario, string> = {
   degraded: copy.preview.scenarioDegraded,
   unknown: copy.preview.scenarioUnknown,
   unsafe: copy.preview.scenarioUnsafe,
+  expired: copy.preview.scenarioExpired,
+  'expired-failing': copy.preview.scenarioExpiredFailing,
+  failing: copy.preview.scenarioFailing,
+  session: copy.preview.scenarioSession,
+  stopped: copy.preview.scenarioStopped,
 }
 
 function NavSection({ title, items }: { title: string; items: NavItem[] }) {

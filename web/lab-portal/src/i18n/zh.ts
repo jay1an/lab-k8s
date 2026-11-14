@@ -44,7 +44,7 @@ export const copy = {
     audit: '审计日志',
     coderWorkspaces: 'Coder 工作区',
     templates: '模板',
-    coderHint: '网页终端、SSH、VS Code 与 JupyterLab 由 Coder 提供，本门户不代理这些连接。',
+    coderHint: '终端、SSH 与 IDE 由 Coder 提供。',
   },
   common: {
     refresh: '刷新',
@@ -381,6 +381,7 @@ export const copy = {
     collapse: '收起逐卡详情',
     gpuDevices: 'GPU 逐卡',
     gpuDevicesIncomplete: '逐卡列表不完整，以下数据仅供参考',
+    telemetryStale: 'GPU 遥测不可用或已过期，显存与利用率显示为未知。',
     noGpu: '该节点未报告 GPU',
     gpuUnknown: 'GPU 信息未知',
     colIndex: '序号',
@@ -612,6 +613,11 @@ export const copy = {
     scenarioDegraded: '部分来源故障',
     scenarioUnknown: '分配未知',
     scenarioUnsafe: '不安全链接样例',
+    scenarioExpired: '数据过期',
+    scenarioExpiredFailing: '过期且刷新失败',
+    scenarioFailing: '刷新失败',
+    scenarioSession: '会话失效',
+    scenarioStopped: '刷新后停止',
   },
 }
 

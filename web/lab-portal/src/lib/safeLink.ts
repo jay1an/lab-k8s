@@ -1,40 +1,40 @@
+import type { LinkPolicy } from './linkPolicy'
+
 /**
- * 只允许打开官方 Coder 及其工作区应用子域下的 HTTPS 链接。
- * 任何未知协议、凭据、非标准端口或外部域都按不可用处理（fail closed），
- * 不把后端返回的任意 href 直接放进页面。
+ * 只允许打开受控配置内的 https 链接：
+ * - 主机必须是配置的公开主站，或 app wildcard 下的子域；
+ * - 端口必须是 443 或配置主站显式使用的端口；
+ * - 拒绝凭据、非 https、javascript/data/file 等协议。
+ * 任何不确定的目标都返回 null（fail closed）。
  */
-export function safeCoderHref(href: string | null | undefined, coderUrl: string | null | undefined): string | null {
-  if (!href || !coderUrl) return null
+export function safeCoderHref(href: string | null | undefined, policy: LinkPolicy | null): string | null {
+  if (!href || !policy) return null
   let target: URL
-  let base: URL
+  let access: URL
   try {
     target = new URL(href)
-    base = new URL(coderUrl)
+    access = new URL(policy.accessUrl)
   } catch {
     return null
   }
-  if (target.protocol !== 'https:' || base.protocol !== 'https:') return null
-  if (target.username || target.password || base.username || base.password) return null
-  if (target.port && target.port !== '443') return null
+  if (target.protocol !== 'https:' || access.protocol !== 'https:') return null
+  if (target.username || target.password || access.username || access.password) return null
+
+  const allowedPorts = new Set(['', '443'])
+  if (access.port) allowedPorts.add(access.port)
+  if (!allowedPorts.has(target.port)) return null
 
   const host = target.hostname.toLowerCase()
-  const baseHost = base.hostname.toLowerCase()
-  if (host === baseHost) return target.toString()
+  const accessHost = access.hostname.toLowerCase()
+  if (host === accessHost) return target.toString()
 
-  // 模型：coder.example.com -> *.apps.example.com；只接受受控的应用子域。
-  const dot = baseHost.indexOf('.')
-  if (dot === -1) return null
-  const appSuffix = `.apps.${baseHost.slice(dot + 1)}`
-  if (host.endsWith(appSuffix)) return target.toString()
+  const wildcard = policy.appHostname.trim().toLowerCase().replace(/^\*\./, '')
+  if (!wildcard) return null
+  if (host === wildcard || host.endsWith(`.${wildcard}`)) return target.toString()
   return null
 }
 
-export function isExternalSafeHref(href: string | null | undefined): boolean {
-  if (!href) return false
-  try {
-    const url = new URL(href)
-    return url.protocol === 'https:' && !url.username && !url.password
-  } catch {
-    return false
-  }
+/** 工作区主站链接同样按受控配置校验。 */
+export function isSafeWorkspaceUrl(href: string | null | undefined, policy: LinkPolicy | null): boolean {
+  return safeCoderHref(href, policy) !== null
 }

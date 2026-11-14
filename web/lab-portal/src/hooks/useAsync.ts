@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError } from '../api/client'
 
 export interface AsyncState<T> {
   data: T | null
@@ -8,10 +9,11 @@ export interface AsyncState<T> {
 }
 
 /**
- * Small async-state hook with stale-response protection. The portal avoids a
- * data-fetching dependency: every page needs loading, error and retry anyway.
+ * 异步状态：401/403 表示身份或权限已失效，必须清除旧数据，不能继续展示
+ * 旧账号的入口；普通的 5xx/网络错误保留历史数据并显示错误。
+ * resetKey 变化（例如切换账号）时也会清空。
  */
-export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): AsyncState<T> {
+export function useAsync<T>(loader: () => Promise<T>, deps: unknown[], resetKey?: string): AsyncState<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
@@ -19,6 +21,15 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): AsyncSta
   const generation = useRef(0)
   const loaderRef = useRef(loader)
   loaderRef.current = loader
+  const resetRef = useRef(resetKey)
+
+  useEffect(() => {
+    if (resetRef.current === resetKey) return
+    resetRef.current = resetKey
+    generation.current += 1
+    setData(null)
+    setError(null)
+  }, [resetKey])
 
   useEffect(() => {
     const current = ++generation.current
@@ -33,6 +44,9 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): AsyncSta
       })
       .catch((reason: unknown) => {
         if (!active || current !== generation.current) return
+        if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+          setData(null)
+        }
         setError(reason)
       })
       .finally(() => {

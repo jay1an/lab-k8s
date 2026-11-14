@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ResourceSnapshot } from '../api/resources-types'
+import { ApiError } from '../api/client'
 import { usePortal } from '../portal/PortalProvider'
 
 interface SnapshotState {
@@ -8,12 +9,14 @@ interface SnapshotState {
   loading: boolean
   refreshing: boolean
   lastSuccessAt: number | null
+  /** 本地时钟，用于判断来源是否已过 fresh_until；后台回前台也会更新。 */
+  now: number
   reload: () => void
 }
 
 /**
- * 资源快照的适中轮询：保留上次成功数据，失败时不清空、不假装新鲜；
- * 卸载或账号变化时取消进行中的请求，避免复用上一个账号的缓存。
+ * 资源快照轮询：保留上次成功数据，但新鲜度由本地时间与来源的
+ * observed_at/fresh_until 决定；401/403 立即清空，避免跨账号复用。
  */
 export function useResourceSnapshot(pollMs = 60_000): SnapshotState {
   const { api, me } = usePortal()
@@ -22,6 +25,7 @@ export function useResourceSnapshot(pollMs = 60_000): SnapshotState {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const generation = useRef(0)
   const meId = me?.subject.coder_user_id ?? null
 
@@ -38,11 +42,16 @@ export function useResourceSnapshot(pollMs = 60_000): SnapshotState {
         setLastSuccessAt(Date.now())
       } catch (reason) {
         if (current !== generation.current) return
+        if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+          setData(null)
+          setLastSuccessAt(null)
+        }
         setError(reason)
       } finally {
         if (current === generation.current) {
           setLoading(false)
           setRefreshing(false)
+          setNow(Date.now())
         }
       }
     },
@@ -55,13 +64,24 @@ export function useResourceSnapshot(pollMs = 60_000): SnapshotState {
     setData(null)
     setError(null)
     setLastSuccessAt(null)
+    setNow(Date.now())
     void load(true)
     const timer = window.setInterval(() => void load(false), pollMs)
+    const tick = window.setInterval(() => setNow(Date.now()), 10_000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        setNow(Date.now())
+        void load(false)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       generation.current += 1
       window.clearInterval(timer)
+      window.clearInterval(tick)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [load, meId, pollMs])
 
-  return { data, error, loading, refreshing, lastSuccessAt, reload: () => void load(false) }
+  return { data, error, loading, refreshing, lastSuccessAt, now, reload: () => void load(false) }
 }

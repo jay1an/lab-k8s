@@ -102,6 +102,49 @@ async function main() {
     viewport: { width: 390, height: 1200, isMobile: true, hasTouch: true, deviceScaleFactor: 1 },
     action: (page) => openConnections(page, 'demo-training'),
   })
+  await capture(browser, '15-resources-expired', { url: fixture('resources', 'basic', 'expired') })
+  await capture(browser, '16-resources-refresh-failed', {
+    url: fixture('resources', 'basic', 'expired-failing'),
+    action: async (page) => {
+      await page.evaluate(() => {
+        const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === '刷新')
+        if (!button) throw new Error('refresh button not found')
+        button.click()
+      })
+      await page.waitForFunction(() => document.body.textContent.includes('当前显示的是上次成功获取的数据'), { timeout: 5000 })
+    },
+  })
+  await capture(browser, '17-workspaces-session-expired', {
+    url: fixture('workspaces', 'basic', 'session'),
+    action: async (page) => {
+      await page.evaluate(() => {
+        const button = [...document.querySelectorAll('button')].find((item) => item.textContent.includes('刷新'))
+        if (!button) throw new Error('refresh button not found')
+        button.click()
+      })
+      await page.waitForFunction(() => document.body.textContent.includes('会话已过期'), { timeout: 5000 })
+    },
+  })
+  await capture(browser, '18-workspaces-stopped-after-refresh', {
+    url: fixture('workspaces', 'basic', 'stopped'),
+    viewport: { width: 1440, height: 1200 },
+    action: async (page) => {
+      await page.waitForSelector('.workspace-card')
+      await openConnections(page, 'demo-training')
+      await page.evaluate(() => {
+        const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === '刷新')
+        if (!button) throw new Error('refresh button not found')
+        button.click()
+      })
+      await page.waitForFunction(
+        () => {
+          const badges = document.querySelector('.workspace-card .workspace-badges')
+          return badges?.textContent?.includes('已停止')
+        },
+        { timeout: 5000 },
+      )
+    },
+  })
 
   await browser.disconnect()
   console.log('capture complete')

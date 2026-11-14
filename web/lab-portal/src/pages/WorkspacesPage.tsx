@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Connection, WorkspaceConnections, WorkspaceSummary } from '../api/resources-types'
-import { useAsync } from '../hooks/useAsync'
+import { ApiError } from '../api/client'
 import { usePortal } from '../portal/PortalProvider'
 import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from '../components/ui'
 import type { Tone } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
 import { formatDateTime } from '../lib/format'
 import { safeCoderHref } from '../lib/safeLink'
+import { resolveLinkPolicy } from '../lib/linkPolicy'
 import {
   accessModeZh,
   agentStatusZh,
@@ -17,6 +18,9 @@ import {
   reasonZh,
   workspaceStatusZh,
 } from '../i18n/zh'
+
+const CONNECTION_TTL_MS = 60_000
+const PAGE_SIZE = 20
 
 function workspaceTone(status: WorkspaceSummary['status']): Tone {
   switch (status) {
@@ -54,7 +58,6 @@ function connectionTone(status: Connection['status']): Tone {
     case 'ready':
       return 'success'
     case 'handoff':
-      return 'info'
     case 'starting':
       return 'info'
     case 'stopped':
@@ -66,9 +69,78 @@ function connectionTone(status: Connection['status']): Tone {
   }
 }
 
+function isAuthFailure(reason: unknown): boolean {
+  return reason instanceof ApiError && (reason.status === 401 || reason.status === 403)
+}
+
 export function WorkspacesPage() {
-  const { api } = usePortal()
-  const list = useAsync(() => api.listMyWorkspaces({ limit: 20 }), [api])
+  const { api, me, env } = usePortal()
+  const policy = resolveLinkPolicy(env?.mode)
+  const accountId = me?.subject.coder_user_id ?? null
+  const [items, setItems] = useState<WorkspaceSummary[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const generation = useRef(0)
+
+  const loadFirst = useCallback(async () => {
+    const current = ++generation.current
+    setLoading(true)
+    setError(null)
+    try {
+      const page = await api.listMyWorkspaces({ limit: PAGE_SIZE })
+      if (current !== generation.current) return
+      setItems(page.items)
+      setNextCursor(page.next_cursor)
+    } catch (reason) {
+      if (current !== generation.current) return
+      if (isAuthFailure(reason)) {
+        setItems([])
+        setNextCursor(null)
+      }
+      setError(reason)
+    } finally {
+      if (current === generation.current) setLoading(false)
+    }
+  }, [api])
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return
+    const current = generation.current
+    setLoadingMore(true)
+    setError(null)
+    try {
+      const page = await api.listMyWorkspaces({ limit: PAGE_SIZE, cursor: nextCursor })
+      if (current !== generation.current) return
+      setItems((currentItems) => {
+        const seen = new Set(currentItems.map((item) => item.id))
+        return [...currentItems, ...page.items.filter((item) => !seen.has(item.id))]
+      })
+      setNextCursor(page.next_cursor)
+    } catch (reason) {
+      if (current !== generation.current) return
+      if (isAuthFailure(reason)) {
+        generation.current += 1
+        setItems([])
+        setNextCursor(null)
+      }
+      setError(reason)
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [api, nextCursor, loadingMore])
+
+  useEffect(() => {
+    generation.current += 1
+    setItems([])
+    setNextCursor(null)
+    setError(null)
+    void loadFirst()
+    return () => {
+      generation.current += 1
+    }
+  }, [accountId, loadFirst])
 
   return (
     <>
@@ -76,21 +148,25 @@ export function WorkspacesPage() {
         title={copy.workspaces.title}
         description={copy.workspaces.subtitle}
         actions={
-          <button type="button" className="btn btn-ghost" onClick={list.reload} disabled={list.loading}>
-            {list.loading ? copy.common.loading : copy.workspaces.refresh}
+          <button type="button" className="btn btn-ghost" onClick={() => void loadFirst()} disabled={loading}>
+            {loading ? copy.common.loading : copy.workspaces.refresh}
           </button>
         }
       />
 
       <Alert tone="info" title="连接由 Coder 提供">
-        本页只显示本人工作区与官方连接入口，不会在本页建立终端、SSH 或 IDE 会话。{copy.workspaces.statusNote}
-        {copy.workspaces.coderLanguage}
+        仅当服务端确认可用并通过安全检查时才显示入口。{copy.workspaces.coderLanguage}
       </Alert>
 
       <Section title={copy.workspaces.listTitle} description={copy.workspaces.listDesc}>
-        {list.loading ? <Skeleton lines={4} /> : null}
-        {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : null}
-        {list.data && list.data.items.length === 0 ? (
+        {loading && items.length === 0 ? <Skeleton lines={4} /> : null}
+        {error && items.length === 0 ? <ErrorState error={error} onRetry={() => void loadFirst()} /> : null}
+        {error && items.length > 0 ? (
+          <Alert tone="warning" title={copy.errors.loadFailed}>
+            当前显示上次成功读取的列表；重新刷新以获得最新状态。
+          </Alert>
+        ) : null}
+        {!loading && !error && items.length === 0 ? (
           <EmptyState
             title={copy.workspaces.empty}
             hint={copy.workspaces.emptyHint}
@@ -101,11 +177,19 @@ export function WorkspacesPage() {
             }
           />
         ) : null}
-        {list.data && list.data.items.length > 0 ? (
+        {items.length > 0 ? (
           <div className="workspace-list">
-            {list.data.items.map((workspace) => (
-              <WorkspaceCard key={workspace.id} workspace={workspace} api={api} />
+            {items.map((workspace) => (
+              <WorkspaceCard key={workspace.id} workspace={workspace} api={api} policy={policy} />
             ))}
+          </div>
+        ) : null}
+        {nextCursor ? (
+          <div className="form-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore ? copy.common.loading : '加载更多'}
+            </button>
+            <span className="muted small">每次读取 {PAGE_SIZE} 个本人工作区。</span>
           </div>
         ) : null}
       </Section>
@@ -116,31 +200,67 @@ export function WorkspacesPage() {
 function WorkspaceCard({
   workspace,
   api,
+  policy,
 }: {
   workspace: WorkspaceSummary
   api: ReturnType<typeof usePortal>['api']
+  policy: ReturnType<typeof resolveLinkPolicy>
 }) {
   const [open, setOpen] = useState(false)
-  const [state, setState] = useState<{ loading: boolean; data: WorkspaceConnections | null; error: unknown }>({
-    loading: false,
-    data: null,
-    error: null,
-  })
+  const [connections, setConnections] = useState<WorkspaceConnections | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
+  const [fetchedAt, setFetchedAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const snapshotKey = `${workspace.status}|${workspace.agent_status}|${workspace.owner_id}|${workspace.observed_at}`
 
-  const toggle = async () => {
-    const next = !open
-    setOpen(next)
-    if (!next || state.data || state.loading) return
-    setState({ loading: true, data: null, error: null })
+  // 列表状态/Agent/归属/观测时间变化后，旧连接结果必须失效。
+  useEffect(() => {
+    setConnections(null)
+    setError(null)
+    setBusy(false)
+    setFetchedAt(null)
+    setOpen(false)
+  }, [snapshotKey])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 10_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const loadConnections = useCallback(async () => {
+    setBusy(true)
+    setError(null)
     try {
       const data = await api.getWorkspaceConnections(workspace.id)
-      setState({ loading: false, data, error: null })
-    } catch (error) {
-      setState({ loading: false, data: null, error })
+      setConnections(data)
+      setFetchedAt(Date.now())
+      setOpen(true)
+    } catch (reason) {
+      if (isAuthFailure(reason)) {
+        setConnections(null)
+        setOpen(false)
+      }
+      setError(reason)
+      setOpen(true)
+    } finally {
+      setBusy(false)
+      setNow(Date.now())
     }
+  }, [api, workspace.id])
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false)
+      return
+    }
+    setOpen(true)
+    if (!connections && !busy) void loadConnections()
   }
 
-  const coderHref = safeCoderHref(workspace.coder_url, workspace.coder_url)
+  // 以本次读取时间为缓存起点；服务端 observed_at 另行展示。
+  const connectionExpired = connections !== null && fetchedAt !== null && now - fetchedAt > CONNECTION_TTL_MS
+  const coderHref = safeCoderHref(workspace.coder_url, policy)
 
   return (
     <article className="workspace-card">
@@ -168,18 +288,36 @@ function WorkspaceCard({
             {copy.workspaces.openCoder}
           </a>
         ) : null}
+        {open && connections ? (
+          <button type="button" className="btn btn-ghost" onClick={() => void loadConnections()} disabled={busy}>
+            {busy ? copy.common.loading : '重新读取'}
+          </button>
+        ) : null}
       </div>
 
       {open ? (
         <div className="connections">
           <h4>{copy.workspaces.connectionsTitle}</h4>
           <p className="muted small">{copy.workspaces.connectionsDesc}</p>
-          {state.loading ? <Skeleton lines={3} /> : null}
-          {state.error ? <ErrorState error={state.error} compact onRetry={toggle} /> : null}
-          {state.data ? (
+          {busy && !connections ? <Skeleton lines={3} /> : null}
+          {error ? <ErrorState error={error} compact onRetry={() => void loadConnections()} /> : null}
+          {connections && connectionExpired ? (
+            <Alert
+              tone="warning"
+              title="连接信息已过期"
+              action={
+                <button type="button" className="btn btn-small btn-secondary" onClick={() => void loadConnections()}>
+                  重新读取
+                </button>
+              }
+            >
+              上次观测于 {formatDateTime(connections.observed_at)}。为避免使用失效入口，请刷新后重试。
+            </Alert>
+          ) : null}
+          {connections && !connectionExpired ? (
             <ul className="connection-list">
-              {state.data.items.map((connection) => (
-                <ConnectionRow key={connection.kind} connection={connection} coderUrl={state.data!.coder_url} />
+              {connections.items.map((connection) => (
+                <ConnectionRow key={connection.kind} connection={connection} policy={policy} />
               ))}
             </ul>
           ) : null}
@@ -190,11 +328,18 @@ function WorkspaceCard({
   )
 }
 
-function ConnectionRow({ connection, coderUrl }: { connection: Connection; coderUrl: string }) {
-  const href = connection.href ? safeCoderHref(connection.href, coderUrl) : null
+function handoffHint(kind: Connection['kind']): string | null {
+  if (kind === 'vscode_desktop') return '在 Coder 工作区页选择 VS Code Desktop，再按客户端提示完成登录和连接。'
+  if (kind === 'ports') return '在 Coder 工作区页打开 Ports 预览，仅本人可访问。'
+  return null
+}
+
+function ConnectionRow({ connection, policy }: { connection: Connection; policy: ReturnType<typeof resolveLinkPolicy> }) {
+  const href = connection.href ? safeCoderHref(connection.href, policy) : null
   const unsafe = Boolean(connection.href) && !href
   const reason = reasonZh(connection.reason_code)
   const description = connectionDescZh(connection.kind)
+  const hint = connection.access_mode === 'coder_handoff' ? handoffHint(connection.kind) : null
 
   let action = null
   if (unsafe) {
@@ -233,9 +378,7 @@ function ConnectionRow({ connection, coderUrl }: { connection: Connection; coder
         </div>
         <p className="muted small">{description}</p>
         {reason ? <p className="connection-note">{reason}</p> : null}
-        {connection.access_mode === 'coder_handoff' && !unsafe ? (
-          <p className="connection-note muted small">{copy.workspaces.handoffNote}</p>
-        ) : null}
+        {hint ? <p className="connection-note muted small">{hint}</p> : null}
       </div>
       <div className="connection-action">{action}</div>
     </li>
