@@ -6,6 +6,9 @@ import (
 )
 
 // StorageTask is one home provisioning job handed to W1.
+//
+// Every claim carries a fresh LeaseID and the WorkerID that took it; a report
+// is only accepted from the same attempt/lease/worker while the lease is live.
 type StorageTask struct {
 	TaskID      uuid.UUID  `json:"task_id"`
 	CoderUserID uuid.UUID  `json:"coder_user_id"`
@@ -13,23 +16,34 @@ type StorageTask struct {
 	Namespace   string     `json:"namespace"`
 	QuotaBytes  int64      `json:"quota_bytes"`
 	Attempt     int        `json:"attempt"`
-	LeasedUntil *time.Time `json:"leased_until,omitempty"`
+	LeaseID     uuid.UUID  `json:"lease_id"`
+	WorkerID    string     `json:"worker_id"`
+	LeasedUntil *time.Time `json:"leased_until"`
 }
 
-// StorageTaskReport is W1's idempotent result.
+// StorageTaskReport is W1's idempotent result. READY requires the full evidence
+// set; a report without it is rejected rather than treated as "not failed".
 type StorageTaskReport struct {
-	Status         string `json:"status"`
-	Attempt        int    `json:"attempt,omitempty"`
-	Claim          string `json:"claim,omitempty"`
-	Volume         string `json:"volume,omitempty"`
-	UID            *int   `json:"uid,omitempty"`
-	GID            *int   `json:"gid,omitempty"`
-	ProjectID      *int   `json:"project_id,omitempty"`
-	HardLimitBytes *int64 `json:"hard_limit_bytes,omitempty"`
-	Enforce        string `json:"enforce,omitempty"`
-	NamespaceReady *bool  `json:"namespace_ready,omitempty"`
-	ExportVerified *bool  `json:"export_verified,omitempty"`
-	ErrorCode      string `json:"error_code,omitempty"`
-	ErrorMessage   string `json:"error_message,omitempty"`
-	Retryable      bool   `json:"retryable,omitempty"`
+	TaskID         uuid.UUID  `json:"task_id"`
+	CoderUserID    uuid.UUID  `json:"coder_user_id"`
+	Namespace      string     `json:"namespace"`
+	Attempt        int        `json:"attempt"`
+	LeaseID        uuid.UUID  `json:"lease_id"`
+	WorkerID       string     `json:"worker_id"`
+	LeasedUntil    *time.Time `json:"leased_until"`
+	Status         string     `json:"status"`
+	Claim          string     `json:"claim"`
+	Volume         string     `json:"volume"`
+	UID            *int       `json:"uid"`
+	GID            *int       `json:"gid"`
+	ProjectID      *int       `json:"project_id"`
+	HardLimitBytes *int64     `json:"hard_limit_bytes"`
+	Enforce        string     `json:"enforce"`
+	NamespaceReady *bool      `json:"namespace_ready"`
+	HomeReady      *bool      `json:"home_ready"`
+	ExportVerified *bool      `json:"export_verified"`
+	ExportState    string     `json:"export_state"`
+	ErrorCode      string     `json:"error_code"`
+	ErrorMessage   string     `json:"error_message"`
+	Retryable      bool       `json:"retryable"`
 }

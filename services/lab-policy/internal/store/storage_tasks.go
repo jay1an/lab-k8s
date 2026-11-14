@@ -1,17 +1,72 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"lab.internal/lab-policy/internal/model"
-	"time"
 )
 
-// ClaimStorageTask leases one pending home task. The lease makes duplicate
-// executors safe: a second claim waits for expiry.
+// enforceValues are the only quota mechanisms accepted as Ready evidence.
+var enforceValues = map[string]bool{
+	"project-quota": true, "filesystem-quota": true,
+	"project_quota": true, "filesystem_quota": true,
+}
+
+var exportStates = map[string]bool{"READY": true, "STATIC": true}
+
+// receipt is the normalized, persisted form of a terminal report. Two reports
+// are the same result only when every identity and evidence field matches.
+type receipt struct {
+	TaskID         uuid.UUID `json:"task_id"`
+	CoderUserID    uuid.UUID `json:"coder_user_id"`
+	Namespace      string    `json:"namespace"`
+	Attempt        int       `json:"attempt"`
+	LeaseID        uuid.UUID `json:"lease_id"`
+	WorkerID       string    `json:"worker_id"`
+	Status         string    `json:"status"`
+	Claim          string    `json:"claim"`
+	Volume         string    `json:"volume"`
+	UID            *int      `json:"uid,omitempty"`
+	GID            *int      `json:"gid,omitempty"`
+	ProjectID      *int      `json:"project_id,omitempty"`
+	HardLimitBytes *int64    `json:"hard_limit_bytes,omitempty"`
+	Enforce        string    `json:"enforce,omitempty"`
+	NamespaceReady *bool     `json:"namespace_ready,omitempty"`
+	HomeReady      *bool     `json:"home_ready,omitempty"`
+	ExportVerified *bool     `json:"export_verified,omitempty"`
+	ExportState    string    `json:"export_state,omitempty"`
+	ErrorCode      string    `json:"error_code,omitempty"`
+	ErrorMessage   string    `json:"error_message,omitempty"`
+	Retryable      bool      `json:"retryable,omitempty"`
+}
+
+func normalizedReceipt(r model.StorageTaskReport) ([]byte, error) {
+	return json.Marshal(receipt{
+		TaskID: r.TaskID, CoderUserID: r.CoderUserID, Namespace: r.Namespace,
+		Attempt: r.Attempt, LeaseID: r.LeaseID, WorkerID: r.WorkerID, Status: r.Status,
+		Claim: r.Claim, Volume: r.Volume, UID: r.UID, GID: r.GID, ProjectID: r.ProjectID,
+		HardLimitBytes: r.HardLimitBytes, Enforce: r.Enforce,
+		NamespaceReady: r.NamespaceReady, HomeReady: r.HomeReady,
+		ExportVerified: r.ExportVerified, ExportState: r.ExportState,
+		ErrorCode: r.ErrorCode, ErrorMessage: r.ErrorMessage, Retryable: r.Retryable,
+	})
+}
+
+// ClaimStorageTask leases one pending home task. Only tasks whose namespace is
+// Ready are handed out, and every claim mints a new lease identity.
 func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Time) (*model.StorageTask, error) {
+	workerID = strings.TrimSpace(workerID)
+	if workerID == "" || len(workerID) > 128 {
+		return nil, model.NewError(model.CodeValidationFailed, "worker_id is required").
+			WithDetail("reason", "missing_worker_id")
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -25,6 +80,7 @@ func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Tim
 		JOIN namespace_status ns USING (coder_user_id)
 		WHERE (t.status='PENDING' OR (t.status='LEASED' AND t.lease_until < $1))
 		  AND ns.ready = true
+		  AND t.namespace = 'coder-u-' || t.coder_user_id::text
 		ORDER BY t.created_at
 		LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, now).
 		Scan(&t.TaskID, &t.CoderUserID, &t.Username, &t.Namespace, &t.QuotaBytes, &t.Attempt)
@@ -35,10 +91,13 @@ func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Tim
 		return nil, err
 	}
 	t.Attempt++
+	t.LeaseID = uuid.New()
+	t.WorkerID = workerID
 	lease := now.Add(5 * time.Minute)
 	t.LeasedUntil = &lease
 	if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status='LEASED', attempt=$2,
-		lease_until=$3, updated_at=$1 WHERE task_id=$4`, now, t.Attempt, lease, t.TaskID); err != nil {
+		lease_until=$3, lease_id=$4, worker_id=$5, updated_at=$1 WHERE task_id=$6`,
+		now, t.Attempt, lease, t.LeaseID, t.WorkerID, t.TaskID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -47,97 +106,136 @@ func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Tim
 	return &t, nil
 }
 
-// ReportStorageTask applies an idempotent executor report.
+// ReportStorageTask applies an idempotent executor report with full fencing.
 func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.StorageTaskReport, now time.Time) (*model.Home, error) {
+	if r.Status != "READY" && r.Status != "FAILED" {
+		return nil, model.NewError(model.CodeValidationFailed, "status must be READY or FAILED").
+			WithDetail("reason", "invalid_status")
+	}
+	if r.Attempt < 1 {
+		return nil, model.NewError(model.CodeValidationFailed, "attempt is required").
+			WithDetail("reason", "missing_attempt")
+	}
+	if r.LeaseID == uuid.Nil {
+		return nil, model.NewError(model.CodeValidationFailed, "lease_id is required").
+			WithDetail("reason", "missing_lease")
+	}
+	if strings.TrimSpace(r.WorkerID) == "" {
+		return nil, model.NewError(model.CodeValidationFailed, "worker_id is required").
+			WithDetail("reason", "missing_worker")
+	}
+	if r.TaskID != uuid.Nil && r.TaskID != taskID {
+		return nil, model.NewError(model.CodeValidationFailed, "task_id does not match the path").
+			WithDetail("reason", "task_mismatch")
+	}
+	normalized, err := normalizedReceipt(r)
+	if err != nil {
+		return nil, err
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var userID uuid.UUID
-	var status string
-	err = tx.QueryRow(ctx, `SELECT coder_user_id, status FROM storage_tasks WHERE task_id=$1 FOR UPDATE`, taskID).
-		Scan(&userID, &status)
+	var (
+		userID     uuid.UUID
+		namespace  string
+		status     string
+		workerID   string
+		quota      int64
+		attempt    int
+		leaseID    *uuid.UUID
+		leaseUntil *time.Time
+		stored     []byte
+	)
+	err = tx.QueryRow(ctx, `SELECT coder_user_id, namespace, status, worker_id, quota_bytes,
+		attempt, lease_id, lease_until, receipt FROM storage_tasks WHERE task_id=$1 FOR UPDATE`, taskID).
+		Scan(&userID, &namespace, &status, &workerID, &quota, &attempt, &leaseID, &leaseUntil, &stored)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	if status == "READY" || status == "FAILED" {
-		// A retried identical report is idempotent; a different outcome for the
-		// same task is a conflict, not a silent overwrite.
-		var prev string
-		_ = tx.QueryRow(ctx, `SELECT status FROM storage_tasks WHERE task_id=$1`, taskID).Scan(&prev)
-		if prev != r.Status {
-			return nil, model.NewError(model.CodeConflict,
-				"the task already finished with a different outcome").
-				WithDetail("reason", "stale_or_conflicting_report")
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return nil, err
-		}
-		return s.GetHome(ctx, userID)
+	if r.CoderUserID != uuid.Nil && r.CoderUserID != userID {
+		return nil, model.NewError(model.CodeAccessDenied, "the report belongs to another account").
+			WithDetail("reason", "owner_mismatch")
 	}
-	// Fencing: a report from a superseded attempt must not win.
-	var attempt int
-	if err := tx.QueryRow(ctx, `SELECT attempt FROM storage_tasks WHERE task_id=$1`, taskID).Scan(&attempt); err != nil {
-		return nil, err
-	}
-	if r.Attempt != 0 && r.Attempt != attempt {
-		return nil, model.NewError(model.CodeConflict, "the report comes from a stale attempt").
-			WithDetail("reason", "stale_attempt").WithDetail("current_attempt", attempt)
+	if namespace != model.NamespaceFor(userID) || r.Namespace != namespace {
+		return nil, model.NewError(model.CodeAccessDenied, "the namespace does not match the task").
+			WithDetail("reason", "namespace_mismatch")
 	}
 	home, err := loadHomeTx(ctx, tx, userID)
 	if err != nil {
 		return nil, err
 	}
+	if home.ProvisionTaskID == nil || *home.ProvisionTaskID != taskID {
+		return nil, model.NewError(model.CodeConflict, "the task is not the current provision task").
+			WithDetail("reason", "superseded_task")
+	}
+
+	// A terminal task accepts only a byte-identical normalized report. This is
+	// checked before lease expiry so a retry of a lost receipt still succeeds,
+	// while a different identity or volume for the same status conflicts.
+	if status == "READY" || status == "FAILED" {
+		var previous receipt
+		decoded := len(stored) > 0 && json.Unmarshal(stored, &previous) == nil
+		if decoded {
+			canonical, err := json.Marshal(previous)
+			if err == nil {
+				decoded = bytes.Equal(canonical, normalized)
+			} else {
+				decoded = false
+			}
+		}
+		if decoded && status == r.Status {
+			if err := tx.Commit(ctx); err != nil {
+				return nil, err
+			}
+			return s.GetHome(ctx, userID)
+		}
+		return nil, model.NewError(model.CodeConflict,
+			"the task already finished with a different result").
+			WithDetail("reason", "conflicting_terminal_report")
+	}
+
+	// Fencing: same attempt, same lease, same worker, lease still live.
+	if r.Attempt != attempt {
+		return nil, model.NewError(model.CodeConflict, "the report comes from a stale attempt").
+			WithDetail("reason", "stale_attempt").WithDetail("current_attempt", attempt)
+	}
+	if leaseID == nil || *leaseID != r.LeaseID {
+		return nil, model.NewError(model.CodeConflict, "the report comes from a stale lease").
+			WithDetail("reason", "stale_lease")
+	}
+	if workerID != r.WorkerID {
+		return nil, model.NewError(model.CodeConflict, "the report comes from another worker").
+			WithDetail("reason", "wrong_worker")
+	}
+	if leaseUntil == nil || !now.Before(*leaseUntil) {
+		return nil, model.NewError(model.CodeConflict, "the lease has expired").
+			WithDetail("reason", "lease_expired")
+	}
+
 	if r.Status == "READY" {
-		if r.HardLimitBytes == nil || *r.HardLimitBytes <= 0 || r.Enforce == "" || r.Enforce == "unknown" {
-			return nil, model.NewError(model.CodeValidationFailed,
-				"a READY report must carry an enforced hard limit").
-				WithDetail("reason", "unenforced_quota")
-		}
-		var quota int64
-		if err := tx.QueryRow(ctx, `SELECT quota_bytes FROM storage_tasks WHERE task_id=$1`, taskID).Scan(&quota); err != nil {
+		if err := validateReady(ctx, tx, taskID, userID, quota, r, home); err != nil {
 			return nil, err
-		}
-		if *r.HardLimitBytes != quota {
-			return nil, model.NewError(model.CodeConflict,
-				"the reported capacity does not match the approved quota").
-				WithDetail("reason", "quota_mismatch")
-		}
-		if r.Claim != "" && r.Claim != model.HomeClaim(userID) {
-			return nil, model.NewError(model.CodeAccessDenied,
-				"the reported claim does not belong to this user").
-				WithDetail("reason", "claim_mismatch")
-		}
-		if r.NamespaceReady != nil && !*r.NamespaceReady {
-			return nil, model.NewError(model.CodeConflict,
-				"the namespace is not ready; refusing to mark home ready").
-				WithDetail("reason", "namespace_not_ready")
-		}
-		if r.ExportVerified != nil && !*r.ExportVerified {
-			return nil, model.NewError(model.CodeConflict,
-				"the export was not verified; refusing to mark home ready").
-				WithDetail("reason", "export_unverified")
 		}
 		home.Status = model.HomeReady
 		home.HardLimitBytes = r.HardLimitBytes
 		home.Enforce = r.Enforce
 		home.VolumeName = r.Volume
 		home.UID, home.GID, home.ProjectID = r.UID, r.GID, r.ProjectID
-		home.LastErrorCode, home.LastErrorMsg = "", ""
-		if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status='READY', updated_at=$2 WHERE task_id=$1`, taskID, now); err != nil {
-			return nil, err
-		}
+		home.LastErrorCode, home.LastErrorMsg, home.LastErrorRetry = "", "", false
 	} else {
 		home.Status = model.HomeFailed
 		home.LastErrorCode, home.LastErrorMsg, home.LastErrorRetry = r.ErrorCode, r.ErrorMessage, r.Retryable
-		if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status='FAILED', error_code=$2,
-			error_message=$3, updated_at=$4 WHERE task_id=$1`, taskID, r.ErrorCode, r.ErrorMessage, now); err != nil {
-			return nil, err
-		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status=$2, receipt=$3,
+		error_code=$4, error_message=$5, updated_at=$6 WHERE task_id=$1`,
+		taskID, r.Status, string(normalized), r.ErrorCode, r.ErrorMessage, now); err != nil {
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE homes SET status=$2, hard_limit_bytes=$3, enforce=$4,
 		volume_name=$5, uid=$6, gid=$7, project_id=$8, last_error_code=$9, last_error_msg=$10,
@@ -160,9 +258,63 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 	return s.GetHome(ctx, userID)
 }
 
-// RequestHomeProvision marks the home as provisioning and records the task.
-// The storage executor (W1) performs the privileged work and reports back
-// through UpdateHome.
+func validateReady(ctx context.Context, tx pgx.Tx, taskID, userID uuid.UUID, quota int64,
+	r model.StorageTaskReport, home *model.Home) error {
+	if r.Claim != model.HomeClaim(userID) {
+		return model.NewError(model.CodeAccessDenied, "the claim does not belong to this account").
+			WithDetail("reason", "claim_mismatch")
+	}
+	if r.Volume != "lab-home-"+strings.ReplaceAll(userID.String(), "-", "") {
+		return model.NewError(model.CodeAccessDenied, "the volume does not belong to this account").
+			WithDetail("reason", "volume_mismatch")
+	}
+	if r.UID == nil || r.GID == nil || r.ProjectID == nil {
+		return model.NewError(model.CodeValidationFailed, "a READY report requires uid, gid and project_id").
+			WithDetail("reason", "missing_identity")
+	}
+	if *r.UID < 10000 || *r.GID < 10000 || *r.UID == 65534 || *r.GID == 65534 || *r.ProjectID < 100000 {
+		return model.NewError(model.CodeValidationFailed, "the POSIX/project identity is not a platform identity").
+			WithDetail("reason", "unsupported_identity")
+	}
+	if r.HardLimitBytes == nil || *r.HardLimitBytes != quota || *r.HardLimitBytes%1048576 != 0 {
+		return model.NewError(model.CodeConflict, "the reported capacity does not match the approved quota").
+			WithDetail("reason", "quota_mismatch")
+	}
+	if !enforceValues[r.Enforce] {
+		return model.NewError(model.CodeValidationFailed, "the enforcement mechanism is not supported").
+			WithDetail("reason", "unsupported_enforcement")
+	}
+	if r.NamespaceReady == nil || !*r.NamespaceReady {
+		return model.NewError(model.CodeConflict, "the namespace is not ready").
+			WithDetail("reason", "namespace_not_ready")
+	}
+	if r.HomeReady == nil || !*r.HomeReady {
+		return model.NewError(model.CodeValidationFailed, "home_ready evidence is required").
+			WithDetail("reason", "missing_home_ready")
+	}
+	if r.ExportVerified == nil || !*r.ExportVerified || !exportStates[r.ExportState] {
+		return model.NewError(model.CodeConflict, "the export is not verified").
+			WithDetail("reason", "export_unverified")
+	}
+	// An existing identity is never reassigned through a new task.
+	if home.VolumeName != "" && home.VolumeName != r.Volume {
+		return model.NewError(model.CodeConflict, "the home already has another volume").
+			WithDetail("reason", "volume_rebinding")
+	}
+	if home.UID != nil && *home.UID != *r.UID {
+		return model.NewError(model.CodeConflict, "the home already has another UID").
+			WithDetail("reason", "identity_rebinding")
+	}
+	if home.ProjectID != nil && *home.ProjectID != *r.ProjectID {
+		return model.NewError(model.CodeConflict, "the home already has another project ID").
+			WithDetail("reason", "project_rebinding")
+	}
+	return nil
+}
+
+// RequestHomeProvision marks the home as provisioning and, in the same
+// transaction, creates or reuses the real storage_tasks row. A retry of the
+// same request returns the original task instead of minting a second identity.
 func (s *PG) RequestHomeProvision(ctx context.Context, id, actor uuid.UUID, requested *int64, now time.Time) (*model.Home, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -190,6 +342,39 @@ func (s *PG) RequestHomeProvision(ctx context.Context, id, actor uuid.UUID, requ
 		return home, tx.Commit(ctx)
 	}
 	task := uuid.New()
+	if home.ProvisionTaskID != nil {
+		task = *home.ProvisionTaskID
+	}
+	var openID uuid.UUID
+	var openStatus string
+	var openQuota int64
+	err = tx.QueryRow(ctx, `SELECT task_id, status, quota_bytes FROM storage_tasks
+		WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED') FOR UPDATE`, id).
+		Scan(&openID, &openStatus, &openQuota)
+	switch {
+	case err == nil:
+		task = openID
+		if openStatus == "LEASED" && openQuota != *limit {
+			return nil, model.NewError(model.CodeConflict,
+				"a provisioning attempt is in progress; retry after it finishes").
+				WithDetail("reason", "provisioning_in_progress")
+		}
+		if openQuota != *limit {
+			if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET quota_bytes=$2, updated_at=$3
+				WHERE task_id=$1`, task, *limit, now); err != nil {
+				return nil, err
+			}
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		if _, err := tx.Exec(ctx, `INSERT INTO storage_tasks
+			(task_id, coder_user_id, namespace, quota_bytes, status, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,'PENDING',$5,$5)
+			ON CONFLICT (task_id) DO NOTHING`, task, id, model.NamespaceFor(id), *limit, now); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE homes SET status='PROVISIONING', hard_limit_bytes=$2,
 		provision_task_id=$3, last_error_code='', last_error_msg='', updated_at=$4 WHERE coder_user_id=$1`,
 		id, *limit, task, now); err != nil {

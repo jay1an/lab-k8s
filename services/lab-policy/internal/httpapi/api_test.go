@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"strings"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -311,27 +312,37 @@ func TestStorageTaskRoundTrip(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	u := uuid.New()
+	task := uuid.New()
 	if _, err := e.st.EnsureSubject(ctx, u, "alice", ""); err != nil {
 		t.Fatal(err)
 	}
+	limit := int64(10 << 30)
 	if _, err := e.st.Pool().Exec(ctx, `INSERT INTO storage_tasks (task_id, coder_user_id, namespace, quota_bytes)
-		VALUES ($1,$2,$3,$4)`, uuid.New(), u, model.NamespaceFor(u), int64(10<<30)); err != nil {
+		VALUES ($1,$2,$3,$4)`, task, u, model.NamespaceFor(u), limit); err != nil {
 		t.Fatal(err)
 	}
-	// A task is not claimable before the namespace is projected.
-	code, body := e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken, map[string]any{})
-	if code != http.StatusOK {
-		t.Fatalf("claim before namespace: %d %s", code, body)
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE homes SET status='PROVISIONING', provision_task_id=$2,
+		hard_limit_bytes=$3 WHERE coder_user_id=$1`, u, task, limit); err != nil {
+		t.Fatal(err)
 	}
-	if !bytes.Contains(body, []byte(`"task":null`)) {
-		t.Fatalf("task claimed before NamespaceReady: %s", body)
+	// A task is not claimable before the namespace is projected, and a worker id
+	// is mandatory under the v1.1 contract.
+	code, body := e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken, map[string]any{})
+	if code != http.StatusBadRequest {
+		t.Fatalf("claim without worker_id: %d %s", code, body)
+	}
+	code, body = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken,
+		map[string]any{"worker_id": "test-worker"})
+	if code != http.StatusOK || !bytes.Contains(body, []byte(`"task":null`)) {
+		t.Fatalf("claim before namespace ready: %d %s", code, body)
 	}
 	if err := e.st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{
 		CoderUserID: u, Namespace: model.NamespaceFor(u), Ready: true, Applied: 4, Revision: 2,
 	}, e.now); err != nil {
 		t.Fatal(err)
 	}
-	code, body = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken, map[string]any{})
+	code, body = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken,
+		map[string]any{"worker_id": "test-worker"})
 	if code != http.StatusOK {
 		t.Fatalf("claim: %d %s", code, body)
 	}
@@ -339,14 +350,21 @@ func TestStorageTaskRoundTrip(t *testing.T) {
 		Task *model.StorageTask `json:"task"`
 	}
 	_ = json.Unmarshal(body, &claimed)
-	if claimed.Task == nil {
-		t.Fatalf("no task claimed: %s", body)
+	if claimed.Task == nil || claimed.Task.LeaseID == uuid.Nil || claimed.Task.WorkerID != "test-worker" {
+		t.Fatalf("claim lacks lease fencing: %s", body)
 	}
-	limit := int64(10 << 30)
-	code, body = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/"+claimed.Task.TaskID.String()+"/report", storageToken,
-		map[string]any{"status": "READY", "claim": model.HomeClaim(u), "volume": "pv-1",
-			"uid": 10001, "gid": 10001, "project_id": 42,
-			"hard_limit_bytes": limit, "enforce": "project_quota"})
+	report := map[string]any{
+		"task_id": task, "coder_user_id": u, "namespace": model.NamespaceFor(u),
+		"attempt": claimed.Task.Attempt, "lease_id": claimed.Task.LeaseID, "worker_id": "test-worker",
+		"status": "READY", "claim": model.HomeClaim(u),
+		"volume": "lab-home-" + strings.ReplaceAll(u.String(), "-", ""),
+		"uid": 10001, "gid": 10001, "project_id": 100001,
+		"hard_limit_bytes": limit, "enforce": "project-quota",
+		"namespace_ready": true, "home_ready": true,
+		"export_verified": true, "export_state": "STATIC",
+	}
+	path := "/internal/v1/storage/tasks/" + task.String() + "/report"
+	code, body = e.serviceDo(t, "POST", path, storageToken, report)
 	if code != http.StatusOK {
 		t.Fatalf("report: %d %s", code, body)
 	}
@@ -354,16 +372,29 @@ func TestStorageTaskRoundTrip(t *testing.T) {
 	if err != nil || home.Status != model.HomeReady || !home.Configured() {
 		t.Fatalf("home = %+v %v", home, err)
 	}
-	// Replaying the report is idempotent.
-	code, _ = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/"+claimed.Task.TaskID.String()+"/report", storageToken,
-		map[string]any{"status": "READY", "claim": model.HomeClaim(u), "volume": "pv-1",
-			"hard_limit_bytes": limit, "enforce": "project_quota"})
+	// Replaying the identical report is idempotent.
+	code, body = e.serviceDo(t, "POST", path, storageToken, report)
 	if code != http.StatusOK {
-		t.Fatalf("replay report = %d", code)
+		t.Fatalf("replay: %d %s", code, body)
+	}
+	// Same status but another identity must conflict, not overwrite.
+	changed := map[string]any{}
+	for key, value := range report {
+		changed[key] = value
+	}
+	changed["volume"] = "lab-home-00000000000000000000000000000000"
+	code, body = e.serviceDo(t, "POST", path, storageToken, changed)
+	if code != http.StatusConflict {
+		t.Fatalf("conflicting identity accepted: %d %s", code, body)
+	}
+	// An incomplete READY report is refused.
+	code, body = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/"+task.String()+"/report", storageToken,
+		map[string]any{"status": "READY", "hard_limit_bytes": limit, "enforce": "project-quota"})
+	if code != http.StatusBadRequest && code != http.StatusConflict {
+		t.Fatalf("incomplete READY accepted: %d %s", code, body)
 	}
 }
 
-// W3 round trip over the real internal HTTP listener.
 func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

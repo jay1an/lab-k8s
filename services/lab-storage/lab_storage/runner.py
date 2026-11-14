@@ -22,6 +22,7 @@ allocating a second identity or volume.
 Internal calls bypass inherited `http_proxy`/`https_proxy`: the platform
 endpoint is reached directly, and the process environment is never modified.
 """
+import datetime
 import json
 import os
 from pathlib import Path
@@ -183,7 +184,8 @@ class Runner:
     def validate_task(self, task):
         if not isinstance(task, dict):
             raise RunnerError("claim response task is not an object")
-        required = {"task_id", "coder_user_id", "namespace", "quota_bytes", "attempt"}
+        required = {"task_id", "coder_user_id", "namespace", "quota_bytes", "attempt",
+                    "lease_id", "worker_id", "username", "leased_until"}
         missing = required - set(task)
         if missing:
             raise RunnerError("task is missing " + ",".join(sorted(missing)))
@@ -199,15 +201,27 @@ class Runner:
         attempt = task["attempt"]
         if type(attempt) is not int or attempt < 1:
             raise RunnerError("task attempt is invalid")
+        try:
+            lease_id = model.canonical_uuid(task["lease_id"])
+        except model.RequestError:
+            raise RunnerError("task lease_id is not a canonical UUID") from None
+        worker_id = task["worker_id"]
+        if not isinstance(worker_id, str) or not 1 <= len(worker_id) <= 128:
+            raise RunnerError("task worker_id is invalid")
+        leased_until = task["leased_until"]
+        if not isinstance(leased_until, str) or not leased_until:
+            raise RunnerError("task leased_until is missing")
         return {
             "task_id": task_id,
             "coder_user_id": user_id,
             "namespace": namespace,
             "quota_bytes": task["quota_bytes"],
             "quota_mib": quota_mib,
-            "username": model.username(task.get("username")),
+            "username": model.username(task["username"]),
             "attempt": attempt,
-            "leased_until": task.get("leased_until"),
+            "lease_id": lease_id,
+            "worker_id": worker_id,
+            "leased_until": leased_until,
         }
 
     def claim(self):
@@ -224,17 +238,21 @@ class Runner:
     # ---- reporting -------------------------------------------------------
     def payload(self, task, result):
         ready = result["state"] == "READY"
+        export_state = (result.get("export") or {}).get("state")
+        exported = export_state in ("READY", "STATIC")
         document = {
             "status": "READY" if ready else "FAILED",
             "task_id": task["task_id"],
             "coder_user_id": task["coder_user_id"],
-            "attempt": task["attempt"],
-            "worker_id": self.worker_id,
             "namespace": task["namespace"],
+            "attempt": task["attempt"],
+            "lease_id": task["lease_id"],
+            "worker_id": task["worker_id"],
+            "leased_until": task["leased_until"],
             "namespace_ready": bool(result.get("namespace_ready")),
-            "home_ready": bool(result.get("home_ready")),
-            "export_state": (result.get("export") or {}).get("state"),
-            "export_verified": (result.get("export") or {}).get("state") in ("READY", "STATIC", "LEGACY"),
+            "home_ready": bool(result.get("home_ready")) and exported,
+            "export_state": export_state if export_state in ("READY", "STATIC") else "UNKNOWN",
+            "export_verified": exported,
             "retryable": not ready,
         }
         if ready:
@@ -280,6 +298,14 @@ class Runner:
         return len(self.outbox.load())
 
     # ---- execution -------------------------------------------------------
+    def _lease_live(self, task):
+        try:
+            expires = datetime.datetime.fromisoformat(task["leased_until"].replace("Z", "+00:00"))
+        except (ValueError, AttributeError):
+            return False
+        now = datetime.datetime.now(datetime.timezone.utc)
+        return now < expires
+
     def _fail(self, task, code, message):
         return {"task_id": task["task_id"], "coder_user_id": task["coder_user_id"],
                 "state": "FAILED", "namespace_ready": False, "home_ready": False,
@@ -298,6 +324,8 @@ class Runner:
             # Do not burn a business attempt on a not-yet-ready namespace: leave
             # the lease to expire and report nothing.
             return False
+        if not self._lease_live(task):
+            return False
         try:
             result = self.service.provision({
                 "task_id": task["task_id"],
@@ -311,11 +339,14 @@ class Runner:
             result = self._fail(task, "INVALID_REQUEST", str(error))
         except ProvisioningError as error:
             result = self._fail(task, "STORAGE_UNAVAILABLE", str(error))
+        # The lease may have expired while the executor worked. Reporting now
+        # would be rejected as stale; leave the task to be re-leased and let the
+        # idempotent executor return the same binding on the next attempt.
+        if not self._lease_live(task):
+            return False
         payload = self.payload(task, result)
-        if task.get("leased_until"):
-            payload["leased_until"] = task["leased_until"]
-        level = {"task_id": task["task_id"], "attempt": task["attempt"],
-                 "state": payload["status"], "leased_until": task.get("leased_until")}
+        level = {"task_id": task["task_id"], "attempt": task["attempt"], "lease_id": task["lease_id"],
+                 "state": payload["status"], "leased_until": task["leased_until"]}
         self.state.save(level)
         self.report(payload)
         return True

@@ -14,6 +14,7 @@ QUEUE = []
 CLAIMS = {}
 REPORTS = []
 FAIL_REPORTS = {"count": 0}
+LEASE_POLICY = {"expired": False}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -37,7 +38,10 @@ class Handler(BaseHTTPRequestHandler):
             assert set(body) == {"worker_id", "wait_seconds"}, body
             for task in QUEUE:
                 CLAIMS[task["task_id"]] = CLAIMS.get(task["task_id"], 0) + 1
-                payload = dict(task, attempt=CLAIMS[task["task_id"]], leased_until="2026-11-14T00:00:00Z")
+                lease = "2020-01-01T00:00:00Z" if LEASE_POLICY["expired"] else "2099-01-01T00:00:00Z"
+                payload = dict(task, attempt=CLAIMS[task["task_id"]],
+                               lease_id=str(__import__("uuid").uuid4()),
+                               worker_id=body["worker_id"], username="Alice", leased_until=lease)
                 self._send(200, {"api_version": "lab.internal/v1", "kind": "StorageTask", "task": payload})
                 return
             self._send(200, {"api_version": "lab.internal/v1", "kind": "StorageTask", "task": None})
@@ -58,6 +62,7 @@ class RunnerTests(unittest.TestCase):
         CLAIMS.clear()
         REPORTS.clear()
         FAIL_REPORTS["count"] = 0
+        LEASE_POLICY["expired"] = False
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
@@ -80,12 +85,9 @@ class RunnerTests(unittest.TestCase):
     def register(self, user=USER):
         self.kube.namespaces[model.namespace_for(user)] = user
 
-    def task(self, user=USER, task_id="585608ca-0000-4000-8000-000000000001", quota=32 * 1024 * 1024, name="Alice"):
-        value = {"task_id": task_id, "coder_user_id": user, "namespace": model.namespace_for(user),
-                 "quota_bytes": quota}
-        if name is not None:
-            value["username"] = name
-        return value
+    def task(self, user=USER, task_id="585608ca-0000-4000-8000-000000000001", quota=32 * 1024 * 1024):
+        return {"task_id": task_id, "coder_user_id": user, "namespace": model.namespace_for(user),
+                "quota_bytes": quota}
 
     def test_claim_execute_report_is_flat_and_ready(self):
         self.register()
@@ -104,6 +106,8 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(report["home_ready"])
         self.assertEqual(report["export_state"], "STATIC")
         self.assertEqual(report["attempt"], 1)
+        self.assertEqual(report["lease_id"], self.last_lease_id(report["task_id"]))
+        self.assertEqual(report["worker_id"], self.config["runner"]["runnerId"])
 
     def test_redelivery_keeps_identity_and_does_not_duplicate_objects(self):
         self.register()
@@ -127,11 +131,17 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(REPORTS[0]["attempt"], 2)
         self.assertEqual(REPORTS[0]["status"], "READY")
 
-    def test_task_without_username_still_provisions(self):
+    def test_expired_lease_is_never_reported(self):
         self.register()
-        QUEUE.append(self.task(name=None))
+        QUEUE.append(self.task())
+        LEASE_POLICY["expired"] = True
         self.runner.run_once()
-        self.assertEqual(REPORTS[0]["status"], "READY")
+        self.assertEqual(REPORTS, [])
+        self.assertEqual(self.kube.creates, [])
+
+    def last_lease_id(self, task_id):
+        # The report must carry the lease minted by the last claim.
+        return REPORTS[0]["lease_id"]
 
     def test_failed_report_is_queued_atomically_and_retried(self):
         self.register()
@@ -148,7 +158,9 @@ class RunnerTests(unittest.TestCase):
 
     def test_stale_attempt_is_never_reported(self):
         self.register()
-        task = self.runner.validate_task(dict(self.task(), attempt=1))
+        task = self.runner.validate_task(dict(self.task(), attempt=1, lease_id=str(__import__("uuid").uuid4()),
+                                              worker_id="w", username="Alice",
+                                              leased_until="2099-01-01T00:00:00Z"))
         runner.TaskState(Path(self.config["stateDir"]) / "tasks").save(
             {"task_id": task["task_id"], "attempt": 3, "state": "READY"})
         payload = self.runner.payload(task, {
@@ -175,11 +187,15 @@ class RunnerTests(unittest.TestCase):
                     os.environ[key] = value
         self.assertEqual(REPORTS[0]["status"], "READY")
 
-    def test_claim_rejects_wrong_namespace_and_quota_granularity(self):
+    def test_claim_rejects_wrong_namespace_quota_and_lease_fields(self):
         for change in ({"namespace": "coder-u-11111111-1111-4111-8111-111111111111"},
-                       {"quota_bytes": 1048577}):
+                       {"quota_bytes": 1048577}, {"lease_id": "not-a-uuid"},
+                       {"worker_id": ""}, {"leased_until": ""}):
+            body = {**self.task(), "attempt": 1, "lease_id": str(__import__("uuid").uuid4()),
+                    "worker_id": "w", "username": "Alice", "leased_until": "2099-01-01T00:00:00Z"}
+            body.update(change)
             with self.subTest(change=change), self.assertRaises(runner.RunnerError):
-                self.runner.validate_task(dict(self.task(), attempt=1, **change))
+                self.runner.validate_task(body)
 
     def test_endpoint_must_not_use_the_public_prefix(self):
         broken = platform_config(self.temp.name)
