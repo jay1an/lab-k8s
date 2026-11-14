@@ -77,8 +77,8 @@ func (s *Server) handleDesiredState(w http.ResponseWriter, r *http.Request, _ *a
 	writeJSON(w, http.StatusOK, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "DesiredState", "version": 1,
 		"generated_at": s.now(), "revision": ds.Revision,
-		"provisioner": map[string]string{"namespace": "lab-coder-pilot", "service_account": "coder"},
-		"coder":       map[string]any{"namespace": "lab-coder-pilot", "service_port": 18443},
+		"provisioner": map[string]string{"namespace": s.ProvisionerNamespace, "service_account": s.ProvisionerSA},
+		"coder":       map[string]any{"namespace": s.CoderNamespace, "service": s.CoderService, "service_port": s.CoderServicePort},
 		"users":       ds.Users,
 	})
 }

@@ -13,13 +13,17 @@ import (
 
 // DesiredStateUser is one user's projection in the batch snapshot.
 type HomeProjection struct {
-	Claim          string `json:"claim"`
-	Volume         string `json:"volume"`
-	Ready          bool   `json:"ready"`
-	Namespace      string `json:"namespace"`
-	HardLimitBytes *int64 `json:"hard_limit_bytes"`
-	UsedBytes      *int64 `json:"used_bytes"`
-	Enforce        string `json:"enforce"`
+	Claim          string     `json:"claim"`
+	Volume         string     `json:"volume"`
+	Ready          bool       `json:"ready"`
+	Namespace      string     `json:"namespace"`
+	HardLimitBytes *int64     `json:"hard_limit_bytes"`
+	UsedBytes      *int64     `json:"used_bytes"`
+	Enforce        string     `json:"enforce"`
+	UID            *int       `json:"uid"`
+	GID            *int       `json:"gid"`
+	ProjectID      *int       `json:"project_id"`
+	RegisteredAt   *time.Time `json:"registered_at"`
 }
 
 type DesiredStateUser struct {
@@ -80,6 +84,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		       b.cpu_millicores, b.memory_bytes, b.gpu_standard, b.gpu_premium,
 		       b.max_workspaces, b.scratch_bytes, b.home_bytes, l.revision,
 		       h.status, h.hard_limit_bytes, h.used_bytes, h.enforce, h.volume_name,
+		       h.uid, h.gid, h.project_id, h.registered_at,
 		       COALESCE(ns.ready, false)
 		FROM subjects s
 		JOIN budgets b USING (coder_user_id)
@@ -97,11 +102,14 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		var homeStatus model.HomeStatus
 		var homeLimit, homeUsed *int64
 		var enforce, volume string
+		var homeUID, homeGID, homeProject *int
+		var homeRegistered *time.Time
 		var hb model.Budget
 		if err := rows.Scan(&u.UserID, &u.Username, &u.Status, &u.Tier,
 			&hb.CPUMillicores, &hb.MemoryBytes, &hb.GPUStandard, &hb.GPUPremium, &hb.MaxWorkspaces,
 			&hb.ScratchBytes, &hb.HomeBytes, &u.Revision,
-			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume, &u.NamespaceReady); err != nil {
+			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
+			&homeUID, &homeGID, &homeProject, &homeRegistered, &u.NamespaceReady); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{
@@ -115,7 +123,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		u.Home = HomeProjection{Claim: model.HomeClaim(u.UserID), Volume: volume,
 			Ready:     homeStatus == model.HomeReady && homeLimit != nil && *homeLimit > 0,
 			Namespace: model.NamespaceFor(u.UserID), HardLimitBytes: homeLimit, UsedBytes: homeUsed,
-			Enforce: enforce}
+			Enforce: enforce, UID: homeUID, GID: homeGID, ProjectID: homeProject, RegisteredAt: homeRegistered}
 		if grants, err := s.GrantsForSubject(ctx, u.UserID); err == nil {
 			for _, g := range grants {
 				if g.StateAt(time.Now().UTC()) == model.GrantActive {
@@ -276,6 +284,13 @@ func (s *PG) RegisterBindingRevision(ctx context.Context, b model.WorkspaceBindi
 	b.SpecRevision = next
 	b.Namespace = want
 	return &b, nil
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func intOrZero(v *int) int64 {

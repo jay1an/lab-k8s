@@ -56,6 +56,8 @@ spec:
           ports:
             - name: http
               containerPort: 8099
+            - name: internal
+              containerPort: 8100
           env:
             - name: LAB_POLICY_PUBLIC_LISTEN
               value: "0.0.0.0:8099"
@@ -63,9 +65,19 @@ spec:
             # it must never be exposed by the gateway or a Service of type
             # LoadBalancer.
             - name: LAB_POLICY_INTERNAL_LISTEN
-              value: "127.0.0.1:8100"
+              value: "0.0.0.0:8100"
             - name: LAB_POLICY_ALLOWED_ORIGINS
               value: "https://lab.example"
+            - name: LAB_POLICY_CODER_NAMESPACE
+              value: "lab-coder-official"
+            - name: LAB_POLICY_CODER_SERVICE
+              value: "coder"
+            - name: LAB_POLICY_CODER_PORT
+              value: "8080"
+            - name: LAB_POLICY_PROVISIONER_NAMESPACE
+              value: "lab-coder-official"
+            - name: LAB_POLICY_PROVISIONER_SA
+              value: "coder"
           envFrom:
             - secretRef:
                 name: lab-policy
@@ -97,7 +109,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: lab-policy
+  name: lab-policy-public
   namespace: lab-policy
 spec:
   selector:
@@ -106,6 +118,22 @@ spec:
     - name: http
       port: 8099
       targetPort: http
+---
+# Internal listener. Only pods in the Coder and runtime namespaces may reach it;
+# the ingress gateway must never route to this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-policy-internal
+  namespace: lab-policy
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: lab-policy
+  ports:
+    - name: internal
+      port: 8100
+      targetPort: internal
 ---
 # Only the Coder server may reach the policy service. The Coder pod runs in
 # lab-coder-pilot; adjust the namespace selector if the deployment moves.
@@ -120,13 +148,22 @@ spec:
       app.kubernetes.io/name: lab-policy
   policyTypes: [Ingress]
   ingress:
+    # Public listener: only the ingress gateway namespace.
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: lab-coder-pilot
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8099
+    # Internal listener: the Coder provisioner and the runtime controller.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: lab-coder-official
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: lab-runtime
       ports:
         - protocol: TCP
-          port: 8099
+          port: 8100

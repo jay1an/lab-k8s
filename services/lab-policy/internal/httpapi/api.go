@@ -37,8 +37,14 @@ type Server struct {
 	CSRFKey []byte
 	// AllowedOrigins is the same-origin allowlist for browser writes.
 	AllowedOrigins []string
-	Logger         *slog.Logger
-	Now            func() time.Time
+	// Candidate Coder coordinates, supplied by deployment configuration.
+	CoderNamespace       string
+	CoderService         string
+	CoderServicePort     int
+	ProvisionerNamespace string
+	ProvisionerSA        string
+	Logger               *slog.Logger
+	Now                  func() time.Time
 }
 
 type ctxKey int

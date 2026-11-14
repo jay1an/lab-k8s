@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -83,12 +84,17 @@ func run(logger *slog.Logger) error {
 	}
 
 	srv := &httpapi.Server{
-		Store:          st,
-		Coder:          coder.New(coderURL, coderToken),
-		Tokens:         tokens,
-		CSRFKey:        csrfKey,
-		AllowedOrigins: origins,
-		Logger:         logger,
+		Store:                st,
+		Coder:                coder.New(coderURL, coderToken),
+		Tokens:               tokens,
+		CSRFKey:              csrfKey,
+		AllowedOrigins:       origins,
+		CoderNamespace:       envOr("LAB_POLICY_CODER_NAMESPACE", "lab-coder-official"),
+		CoderService:         envOr("LAB_POLICY_CODER_SERVICE", "coder"),
+		CoderServicePort:     envInt("LAB_POLICY_CODER_PORT", 8080),
+		ProvisionerNamespace: envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
+		ProvisionerSA:        envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
+		Logger:               logger,
 	}
 
 	public := &http.Server{
@@ -144,6 +150,15 @@ func run(logger *slog.Logger) error {
 		_ = internal.Shutdown(shutdownCtx)
 		return public.Shutdown(shutdownCtx)
 	}
+}
+
+func envInt(k string, d int) int {
+	if v := os.Getenv(k); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return d
 }
 
 func envOr(k, d string) string {
