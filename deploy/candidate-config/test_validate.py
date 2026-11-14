@@ -37,8 +37,8 @@ class CandidateConfigTests(unittest.TestCase):
             seed = (Path(d) / "seed.sql").read_text()
             self.assertIn("pool_templates", seed)
             env = (Path(d) / "policy.env").read_text()
-            self.assertIn("LAB_POLICY_CODER_APP_HOSTNAME=*.apps-candidate.lab.internal", env)
-            self.assertIn("secret://lab-policy/lab-policy-db/url", env)
+            self.assertIn("LAB_POLICY_CODER_APP_HOSTNAME=*.apps.coder-candidate.lab.internal", env)
+            self.assertIn("secretKeyRef:lab-policy/lab-policy-db/url", env)
             self.assertNotIn("token=", env)
 
     def assert_invalid(self, mutate):
@@ -76,8 +76,9 @@ class CandidateConfigTests(unittest.TestCase):
     def test_rejects_nested_under_app_host(self):
         self.assert_invalid(lambda c: c["coder"].__setitem__("app_hostname", "*.apps.coder-candidate.lab.internal.example"))
 
-    def test_rejects_nested_app_hostname(self):
-        self.assert_invalid(lambda c: c["coder"].__setitem__("app_hostname", "*.apps.coder-candidate.lab.internal"))
+    def test_accepts_nested_application_hostname(self):
+        # W3/W4 share *.apps.coder-candidate.lab.internal, nested under the public host.
+        v.validate(deployable(), for_render=True)
 
     def test_rejects_origin_mismatch(self):
         self.assert_invalid(lambda c: c["coder"].__setitem__("allowed_origins", ["https://other.lab.internal:443"]))

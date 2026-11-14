@@ -227,19 +227,33 @@ func envOr(k, d string) string {
 // parseTokens reads "runtime:<token>,storage:<token>,provisioner:<token>".
 func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[string]string, error) {
 	out := map[string]string{}
-	// Separate envs let each role come from its own secretKeyRef; the combined
-	// form stays supported for the existing manifests.
-	for role, token := range map[string]string{"runtime": runtimeToken, "storage": storageToken, "provisioner": provisionerToken} {
+	roleToken := map[string]string{}
+	add := func(role, token string) error {
 		if token == "" {
-			continue
+			return nil
 		}
 		if len(token) < 24 {
-			return nil, errors.New("role token must be at least 24 characters")
+			return errors.New("role token must be at least 24 characters")
 		}
+		if existing, ok := roleToken[role]; ok && existing != token {
+			return errors.New("duplicate token for role " + role)
+		}
+		if existing, ok := out[token]; ok && existing != role {
+			return errors.New("the same token must not be shared by different roles")
+		}
+		roleToken[role] = token
 		out[token] = role
+		return nil
 	}
-	if len(out) > 0 && raw == "" {
-		return out, nil
+	// Separate envs let each role come from its own secretKeyRef.
+	if err := add("runtime", runtimeToken); err != nil {
+		return nil, err
+	}
+	if err := add("storage", storageToken); err != nil {
+		return nil, err
+	}
+	if err := add("provisioner", provisionerToken); err != nil {
+		return nil, err
 	}
 	for _, part := range strings.Split(raw, ",") {
 		part = strings.TrimSpace(part)
@@ -247,18 +261,20 @@ func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[
 			continue
 		}
 		role, token, ok := strings.Cut(part, ":")
-		if !ok || token == "" || len(token) < 24 {
-			return nil, errors.New("LAB_POLICY_SERVICE_TOKENS entries must be role:<token >=24 chars")
+		if !ok {
+			return nil, errors.New("LAB_POLICY_SERVICE_TOKENS entries must be role:<token>")
 		}
 		switch role {
 		case "runtime", "storage", "provisioner":
 		default:
 			return nil, errors.New("unknown service role " + role)
 		}
-		out[token] = role
+		if err := add(role, token); err != nil {
+			return nil, err
+		}
 	}
 	if len(out) == 0 {
-		return nil, errors.New("LAB_POLICY_SERVICE_TOKENS is required")
+		return nil, errors.New("LAB_POLICY_SERVICE_TOKENS or per-role tokens are required")
 	}
 	return out, nil
 }

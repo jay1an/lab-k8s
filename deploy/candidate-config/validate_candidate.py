@@ -232,18 +232,21 @@ def secret_marker(value):
     return "secretKeyRef:" + value["namespace"] + "/" + value["secret"] + "/" + value["key"]
 
 
-def render(cfg, out_dir):
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
+def runtime_env(cfg):
+    """The single source of truth for both policy.env and the Deployment."""
     policy = cfg["policy"]
-    env = {
-        "LAB_POLICY_DATABASE_URL": secret_marker(policy["database_secret"]),
-        "LAB_POLICY_CSRF_KEY": secret_marker(policy["csrf_secret"]),
+
+    def marker(v):
+        return "secretKeyRef:" + v["namespace"] + "/" + v["secret"] + "/" + v["key"]
+
+    return {
+        "LAB_POLICY_DATABASE_URL": marker(policy["database_secret"]),
+        "LAB_POLICY_CSRF_KEY": marker(policy["csrf_secret"]),
         "LAB_POLICY_CODER_URL": cfg["coder"]["internal_url"],
-        "LAB_POLICY_CODER_TOKEN": secret_marker(cfg["coder"]["read_token_secret"]),
+        "LAB_POLICY_CODER_TOKEN": marker(cfg["coder"]["read_token_secret"]),
         "LAB_POLICY_CODER_ACCESS_URL": cfg["coder"]["access_url"],
         "LAB_POLICY_CODER_APP_HOSTNAME": cfg["coder"]["app_hostname"],
-        "LAB_POLICY_ALLOWED_ORIGINS": cfg["coder"]["allowed_origins"][0],
+        "LAB_POLICY_ALLOWED_ORIGINS": origin_of(urlparse(cfg["coder"]["access_url"])),
         "LAB_POLICY_CODER_NAMESPACE": cfg["coder"]["namespace"],
         "LAB_POLICY_CODER_SERVICE": cfg["coder"]["service"],
         "LAB_POLICY_CODER_PORT": str(cfg["coder"]["port"]),
@@ -252,22 +255,37 @@ def render(cfg, out_dir):
         "LAB_POLICY_PUBLIC_LISTEN": policy["public_listen"],
         "LAB_POLICY_INTERNAL_LISTEN": policy["internal_listen"],
         "LAB_POLICY_RESOURCES_URL": cfg["resources"]["url"],
-        "LAB_POLICY_RESOURCES_TOKEN": secret_marker(cfg["resources"]["token_secret"]),
-        "LAB_POLICY_RUNTIME_TOKEN": secret_marker(policy["service_tokens"]["runtime"]),
-        "LAB_POLICY_STORAGE_TOKEN": secret_marker(policy["service_tokens"]["storage"]),
-        "LAB_POLICY_PROVISIONER_TOKEN": secret_marker(policy["service_tokens"]["provisioner"]),
+        "LAB_POLICY_RESOURCES_TOKEN": marker(cfg["resources"]["token_secret"]),
+        "LAB_POLICY_RUNTIME_TOKEN": marker(policy["service_tokens"]["runtime"]),
+        "LAB_POLICY_STORAGE_TOKEN": marker(policy["service_tokens"]["storage"]),
+        "LAB_POLICY_PROVISIONER_TOKEN": marker(policy["service_tokens"]["provisioner"]),
         "LAB_POLICY_BOOTSTRAP_ADMIN": cfg["bootstrap_admin"]["coder_user_id"],
     }
+
+
+def render(cfg, out_dir):
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    # Never leave an old runnable patch behind when this render is blocked.
+    stale = out / "deployment.patch.yaml"
+    if stale.exists():
+        stale.unlink()
+
+    env = runtime_env(cfg)
     (out / "policy.env").write_text("\n".join(f"{k}={v}" for k, v in sorted(env.items())) + "\n")
 
     blockers = []
     images = cfg.get("images", {})
     for name in ("policy", "resources", "coder"):
-        digest = (images.get(name) or {}).get("digest")
+        spec = images.get(name) or {}
+        digest = spec.get("digest")
         if not digest:
             blockers.append(f"images.{name}.digest missing")
         elif not DIGEST.match(digest):
             raise Invalid(f"images.{name}.digest is not a sha256 digest")
+        if name == "policy" and not spec.get("repository"):
+            blockers.append("images.policy.repository missing")
+
     summary = {
         "environment": cfg["environment"],
         "deployable": not blockers,
@@ -275,16 +293,21 @@ def render(cfg, out_dir):
         "source_ref": cfg.get("source_ref"),
         "coder": {"namespace": cfg["coder"]["namespace"], "service": cfg["coder"]["service"],
                   "port": cfg["coder"]["port"], "access_url": cfg["coder"]["access_url"],
-                  "app_hostname": cfg["coder"]["app_hostname"]},
-        "policy": {"namespace": policy["namespace"], "public_listen": policy["public_listen"],
-                   "internal_listen": policy["internal_listen"]},
+                  "app_hostname": cfg["coder"]["app_hostname"],
+                  "allowed_origins": env["LAB_POLICY_ALLOWED_ORIGINS"]},
+        "policy": {"namespace": policy_ns(cfg), "public_listen": cfg["policy"]["public_listen"],
+                   "internal_listen": cfg["policy"]["internal_listen"]},
         "resources": {"namespace": cfg["resources"]["namespace"], "url": cfg["resources"]["url"]},
         "images": images,
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
     if not blockers:
-        (out / "deployment.patch.yaml").write_text(deployment_patch(cfg))
+        container = {"name": "lab-policy",
+                     "image": images["policy"]["repository"] + "@" + images["policy"]["digest"],
+                     "env": env_entries(env)}
+        patch = {"spec": {"template": {"spec": {"containers": [container]}}}}
+        (out / "deployment.patch.yaml").write_text(yaml.safe_dump(patch, sort_keys=False))
 
     lines = ["-- Review-only seed plan. Run only against a fresh candidate database.", "BEGIN;"]
     for name, pool in sorted(cfg["pools"].items()):
@@ -308,57 +331,20 @@ def render(cfg, out_dir):
     return ["policy.env", "summary.json", "seed.sql"] + ([] if blockers else ["deployment.patch.yaml"])
 
 
-def deployment_patch(cfg):
-    """A review-only env patch using native secretKeyRef, never literal values."""
-    policy = cfg["policy"]
+def policy_ns(cfg):
+    return cfg["policy"]["namespace"]
 
-    def ref(value):
-        return "secretKeyRef:" + value["namespace"] + "/" + value["secret"] + "/" + value["key"]
 
-    env = [
-        ("LAB_POLICY_DATABASE_URL", ref(policy["database_secret"])),
-        ("LAB_POLICY_CSRF_KEY", ref(policy["csrf_secret"])),
-        ("LAB_POLICY_CODER_URL", cfg["coder"]["internal_url"]),
-        ("LAB_POLICY_CODER_TOKEN", ref(cfg["coder"]["read_token_secret"])),
-        ("LAB_POLICY_CODER_ACCESS_URL", cfg["coder"]["access_url"]),
-        ("LAB_POLICY_CODER_APP_HOSTNAME", cfg["coder"]["app_hostname"]),
-        ("LAB_POLICY_ALLOWED_ORIGINS", cfg["coder"]["allowed_origins"][0]),
-        ("LAB_POLICY_RESOURCES_URL", cfg["resources"]["url"]),
-        ("LAB_POLICY_RESOURCES_TOKEN", ref(cfg["resources"]["token_secret"])),
-        ("LAB_POLICY_RUNTIME_TOKEN", ref(policy["service_tokens"]["runtime"])),
-        ("LAB_POLICY_STORAGE_TOKEN", ref(policy["service_tokens"]["storage"])),
-        ("LAB_POLICY_PROVISIONER_TOKEN", ref(policy["service_tokens"]["provisioner"])),
-        ("LAB_POLICY_BOOTSTRAP_ADMIN", cfg["bootstrap_admin"]["coder_user_id"]),
-    ]
-    lines = [
-        "# Review only: convert each secretKeyRef into a native env entry before applying.",
-        "spec:",
-        "  template:",
-        "    spec:",
-        "      containers:",
-        "        - name: lab-policy",
-        "          env:",
-    ]
-    for key, value in env:
+def env_entries(env):
+    entries = []
+    for name, value in sorted(env.items()):
         if value.startswith("secretKeyRef:"):
-            _, namespace, secret, key_name = value.split(":", 1)[0], None, None, None
-            parts = value.split("/", 1) if False else None
-        # parse "secretKeyRef:ns/name/key"
-    for key, value in env:
-        if value.startswith("secretKeyRef:"):
-            _, path = value.split(":", 1)
-            namespace, secret, key_name = path.split("/")
-            lines.append(f"            - name: {key}")
-            lines.append("              valueFrom:")
-            lines.append("                secretKeyRef:")
-            lines.append(f"                  name: {secret}")
-            lines.append(f"                  key: {key_name}")
+            _, rest = value.split(":", 1)
+            namespace, secret, key = rest.split("/")
+            entries.append({"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": key}}})
         else:
-            lines.append(f"            - name: {key}")
-            lines.append(f"              value: {json.dumps(value)}")
-    lines.append("# All Secrets above must exist in the Policy namespace; cross-namespace")
-    lines.append("# secretKeyRef is not valid, so the Coder read token is copied into it.")
-    return "\n".join(lines) + "\n"
+            entries.append({"name": name, "value": value})
+    return entries
 
 
 def main():
