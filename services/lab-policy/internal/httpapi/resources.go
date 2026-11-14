@@ -35,19 +35,23 @@ func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request,
 	}
 	raw, err := s.Resources.Snapshot(r.Context())
 	if err != nil {
+		s.Logger.Warn("resource snapshot failed", "err", err)
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
 	if err := checkSnapshotPresence(raw); err != nil {
+		s.Logger.Warn("resource snapshot rejected", "err", err)
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
 	var snap resourceSnapshot
 	if err := decodeStrict(raw, &snap); err != nil {
+		s.Logger.Warn("resource snapshot decode failed", "err", err, "bytes", len(raw))
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
 	if err := s.validateSnapshot(&snap); err != nil {
+		s.Logger.Warn("resource snapshot invalid", "err", err)
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
@@ -78,6 +82,7 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 	}
 	raw, err := s.Workspaces.ListOwn(r.Context(), id.SubjectID, limit, cursor)
 	if err != nil {
+		s.Logger.Warn("workspace list failed", "err", err)
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
@@ -113,6 +118,7 @@ func (s *Server) handleWorkspaceConnections(w http.ResponseWriter, r *http.Reque
 	}
 	raw, err := s.Workspaces.ConnectionsOwn(r.Context(), id.SubjectID, wsID)
 	if err != nil {
+		s.Logger.Warn("connections failed", "err", err)
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
