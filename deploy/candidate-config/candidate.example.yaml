@@ -1,0 +1,68 @@
+# Review-profile example. It is deliberately not renderable: switch
+# environment to "candidate" and set production_ready only after every value is
+# confirmed against the real deployment. All identifiers are synthetic.
+kind: LabPlatformCandidate
+api_version: lab.internal/candidate/v1
+environment: review
+production_ready: false
+
+coder:
+  internal_url: "http://lab-coder-official.lab-coder-official.svc:8080"
+  access_url: "https://coder-candidate.lab.internal:443"
+  app_hostname: "*.apps-candidate.lab.internal"
+  allowed_origins: ["https://coder-candidate.lab.internal:443"]
+  namespace: "lab-coder-official"
+  service: "coder"
+  port: 8080
+
+policy:
+  namespace: "lab-policy"
+  database_secret: {namespace: "lab-policy", secret: "lab-policy-db", key: "url"}
+  csrf_secret: {namespace: "lab-policy", secret: "lab-policy-csrf", key: "key"}
+  service_tokens:
+    runtime: {namespace: "lab-policy", secret: "lab-policy-tokens", key: "runtime"}
+    storage: {namespace: "lab-policy", secret: "lab-policy-tokens", key: "storage"}
+    provisioner: {namespace: "lab-policy", secret: "lab-policy-tokens", key: "provisioner"}
+
+resources:
+  namespace: "lab-resources"
+  url: "http://lab-resources.lab-resources.svc:18710"
+  token_secret: {namespace: "lab-resources", secret: "lab-resources-read", key: "token"}
+
+provisioner:
+  namespace: "lab-coder-official"
+  service_account: "coder"
+  token_secret: {namespace: "lab-policy", secret: "lab-policy-tokens", key: "provisioner"}
+
+pools:
+  cpu:
+    display_name: "CPU Pool"
+    open: true
+    max_lease_seconds: 259200
+    requires_approval_for: []
+  gpu-standard:
+    display_name: "Standard GPU Pool"
+    open: true
+    gpu_model: "Tesla T4"
+    max_lease_seconds: 86400
+    requires_approval_for: ["basic"]
+  gpu-premium:
+    display_name: "Premium GPU Pool"
+    open: false
+    closed_reason: "No premium hardware is available in the pilot."
+    max_lease_seconds: 43200
+    requires_approval_for: ["basic", "gpu"]
+
+templates:
+  11111111-1111-4111-8111-111111111111:
+    name: "lab-cpu"
+    pool: "cpu"
+    param_contract: "lab.cpu.memory.gpu.scratch.v1"
+  22222222-2222-4222-8222-222222222222:
+    name: "lab-gpu-standard"
+    pool: "gpu-standard"
+    param_contract: "lab.cpu.memory.gpu.scratch.v1"
+
+bootstrap_admin:
+  coder_user_id: "33333333-3333-4333-8333-333333333333"
+  source: "config"
