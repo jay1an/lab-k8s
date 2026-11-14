@@ -19,6 +19,9 @@ function fail(message) {
 }
 
 if (!existsSync(join(dist, 'index.html'))) fail('dist 不存在，请先运行 npm run build')
+if (!process.env.VITE_CODER_ACCESS_URL || !process.env.VITE_CODER_APP_HOSTNAME) {
+  fail('缺少 VITE_CODER_ACCESS_URL / VITE_CODER_APP_HOSTNAME：候选公开配置未确定时拒绝生成发布包')
+}
 
 const dirty = execFileSync('git', ['status', '--porcelain', '--', 'web/lab-portal'], { cwd: repo, encoding: 'utf8' }).trim()
 if (dirty) fail('web/lab-portal 有未提交改动，无法生成可追溯发布包')

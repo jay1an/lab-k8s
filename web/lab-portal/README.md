@@ -124,3 +124,20 @@ screenshots/            中文截图与说明
 | `expired-failing` | 过期后再刷新失败，验证横幅与不显示“最新” |
 | `session` | 首次列表成功后刷新返回 401，验证会话失效清理 |
 | `stopped` | 首次运行中、刷新后已停止，验证旧连接入口失效 |
+
+## 环境与发布构建（R6）
+
+- `VITE_PORTAL_ENV=production|review|demo` 决定页脚环境标签；`live` 只表示接口已连接。
+- 正式构建默认关闭 fixture：`VITE_ALLOW_FIXTURE` 未设为 true 时，`?mode=fixture` 也被忽略，
+  且演示适配器通过动态导入隔离；`npm run build` 末尾会检查产物不含演示数据/开发 token。
+- 评审/演示需显式构建：
+
+  ```sh
+  npm run build:review   # 评审横幅 + 演示数据（4190/4189 这类环境）
+  npm run build:demo     # 本机 4185 演示
+  ```
+
+- 正式候选静态包/容器/K8s 清单/同源路由表在
+  [`deploy/lab-portal-candidate/`](../../deploy/lab-portal-candidate/README.md)；
+  `npm run package:release` 生成 `target/lab-portal-release/manifest.json`（产物不入 Git）。
+- 登录只跳官方 `/login?redirect=%2Flab%2F`，门户不收集密码、不签发会话、URL 不带 token。

@@ -40,3 +40,13 @@
 | `18-workspaces-stopped-after-refresh.png` | 1440×1200 | 刷新确认 stopped：徽标更新，旧的“打开”连接入口已清除 |
 
 这些仍是 fixture 演示，仅用于复现失效状态；`scenario` 语义见门户 README。
+
+## R6 环境与候选截图
+
+| 文件 | 视口 | 内容 |
+| --- | --- | --- |
+| `19-review-banner.png` | 1440×1100 | 评审环境：账号、资源、工作区均为评审数据；页脚“接口已连接/评审环境” |
+| `20-production-fixture-disabled.png` | 1440×900 | 正式构建收到 `?mode=fixture` 仍走真实接口，无演示账号/横幅 |
+| `21-login-handoff.png` | 1200×800 | 无会话：中文会话过期页，链接官方 `/login?redirect=/lab/` |
+
+`20` 的 API 是刻意不可达的静态预览，因此显示真实错误；它不是部署后的候选状态。
