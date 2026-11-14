@@ -31,6 +31,12 @@ rules:
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
     verbs: ["get", "list", "watch", "create", "patch", "update"]
+  # Creating the per-user RoleBinding also requires permission to bind the
+  # referenced role, because this controller does not hold workload writes.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: ["lab-runtime-provisioner"]
+    verbs: ["bind"]
   # Read-only: admission resolves controller-created pods back to their
   # Deployment, and reports real objects to the policy backend.
   - apiGroups: [""]

@@ -35,13 +35,15 @@ log=target/lab-policy-r3.log
 bin=target/lab-policy-r3
 pid=""
 coder_pid=""
+created=false
 
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   [ -n "$coder_pid" ] && kill "$coder_pid" 2>/dev/null || true
   # Only the database this script created is removed.
-  "$PG_BIN/psql" -h 127.0.0.1 -p "$PORT" -U labpolicy -d postgres -q \
-    -c "DROP DATABASE IF EXISTS \"$DB\"" >/dev/null 2>&1 || true
+  if [ "$created" = true ]; then
+    "$PG_BIN/dropdb" -h 127.0.0.1 -p "$PORT" -U labpolicy "$DB" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT INT TERM
 
@@ -50,12 +52,14 @@ GOPROXY=off GOFLAGS=-mod=mod "$GO" -C services/lab-policy build -o "$root/$bin" 
 
 echo "== create database $DB =="
 "$PG_BIN/createdb" -h 127.0.0.1 -p "$PORT" -U labpolicy "$DB"
+created=true
 
 echo "== start stub Coder API (only /healthz is used by runtime tests) =="
 python3 - "$CODER_URL" <<'PY' &
 import http.server, socketserver, sys, json
-addr = sys.argv[1]
-host, port = addr.rsplit(":", 1)
+from urllib.parse import urlparse
+addr = urlparse(sys.argv[1])
+host, port = addr.hostname, addr.port
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/v2/users/me":
@@ -78,6 +82,8 @@ LAB_POLICY_DATABASE_URL="postgres://labpolicy@127.0.0.1:$PORT/$DB?sslmode=disabl
 LAB_POLICY_CODER_URL="$CODER_URL" \
 LAB_POLICY_CODER_TOKEN="$CODER_TOKEN" \
 LAB_POLICY_SERVICE_TOKENS="runtime:$RUNTIME_TOKEN,storage:$STORAGE_TOKEN,provisioner:$PROVISIONER_TOKEN" \
+LAB_POLICY_CSRF_KEY="isolated-w3-test-csrf-key-not-production" \
+LAB_POLICY_ALLOWED_ORIGINS="http://$PUBLIC_LISTEN" \
 LAB_POLICY_PUBLIC_LISTEN="$PUBLIC_LISTEN" \
 LAB_POLICY_INTERNAL_LISTEN="$INTERNAL_LISTEN" \
 "$bin" >"$log" 2>&1 &

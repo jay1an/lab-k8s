@@ -12,7 +12,7 @@ PG_BIN=${PG_BIN:-/home/jay1an/coder/tmp-pg/pg16/usr/lib/postgresql/16/bin}
 PG_LIB=${PG_LIB:-/home/jay1an/coder/tmp-pg/pg16/usr/lib/x86_64-linux-gnu}
 export LD_LIBRARY_PATH="$PG_LIB"
 PORT=${PORT:-55432}
-DB=${DB:-labpolicy_w1r3}
+DB="labpolicy_w1r3_$(date +%s)_$$"
 PUBLIC=${PUBLIC:-127.0.0.1:18100}
 INTERNAL=${INTERNAL:-127.0.0.1:18101}
 GO=${GO:-/home/jay1an/coder/tools/go/bin/go}
@@ -25,20 +25,30 @@ log=target/lab-policy-w1r3.log
 echo "== build lab-policy (W2, current ref) =="
 GOPROXY=off GOFLAGS=-mod=mod "$GO" -C services/lab-policy build -o "$root/$bin" ./cmd/lab-policy
 
-echo "== reset database $DB =="
-"$PG_BIN/psql" -h 127.0.0.1 -p "$PORT" -U labpolicy -d postgres -q \
-  -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB"
+created=false
+pid=""
+cleanup() {
+  [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+  if [ "$created" = true ]; then
+    "$PG_BIN/dropdb" -h 127.0.0.1 -p "$PORT" -U labpolicy "$DB" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT INT TERM
+echo "== create isolated database $DB =="
+"$PG_BIN/createdb" -h 127.0.0.1 -p "$PORT" -U labpolicy "$DB"
+created=true
 
 echo "== start lab-policy =="
 LAB_POLICY_DATABASE_URL="postgres://labpolicy@127.0.0.1:$PORT/$DB?sslmode=disable" \
 LAB_POLICY_CODER_URL="http://127.0.0.1:9" \
 LAB_POLICY_CODER_TOKEN="integration-coder-token-000000000000" \
 LAB_POLICY_SERVICE_TOKENS="runtime:runtime-token-000000000000000000,storage:$TOKEN,provisioner:provisioner-token-0000000000000" \
+LAB_POLICY_CSRF_KEY="isolated-w1-test-csrf-key-not-production" \
+LAB_POLICY_ALLOWED_ORIGINS="http://$PUBLIC" \
 LAB_POLICY_PUBLIC_LISTEN="$PUBLIC" \
 LAB_POLICY_INTERNAL_LISTEN="$INTERNAL" \
 "$root/$bin" >"$log" 2>&1 &
 pid=$!
-trap 'kill $pid 2>/dev/null || true' EXIT INT TERM
 
 i=0
 while [ $i -lt 100 ]; do

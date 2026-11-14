@@ -195,7 +195,7 @@ func (s *Server) handleGetRequest(w http.ResponseWriter, r *http.Request, id *au
 		writeErr(w, r, model.NewError(model.CodeNotFound, "request not found"))
 		return
 	}
-	writeJSON(w, http.StatusOK, req)
+	writeJSON(w, http.StatusOK, requestView(*req))
 }
 
 type createRequestBody struct {

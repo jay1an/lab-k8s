@@ -19,20 +19,9 @@ provider "coder" {}
 data "coder_workspace" "current" {}
 data "coder_workspace_owner" "current" {}
 
-variable "lab_policy_internal_url" {
-  type    = string
-  default = "http://127.0.0.1:8100"
-}
-
-variable "lab_policy_provisioner_token" {
-  type      = string
-  default   = ""
-  sensitive = true
-}
-
 locals {
   lab_policy_gate_enabled = contains(["start", "create", "update", "restart"],
-  [data.coder_workspace.current.transition])
+  data.coder_workspace.current.transition)
 }
 
 data "external" "lab_policy_admit" {

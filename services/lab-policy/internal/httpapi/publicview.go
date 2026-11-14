@@ -211,10 +211,14 @@ func homeView(h model.Home) PublicHome {
 }
 
 func enforceOrDefault(v string) string {
-	if v == "" {
+	switch v {
+	case "project-quota", "project_quota":
+		return "project_quota"
+	case "filesystem-quota", "filesystem_quota":
+		return "filesystem_quota"
+	default:
 		return "unknown"
 	}
-	return v
 }
 
 func poolView(p model.Pool) PublicPool {
