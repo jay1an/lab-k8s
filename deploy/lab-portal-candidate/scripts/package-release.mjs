@@ -21,7 +21,8 @@ function fail(message) {
 if (!existsSync(metaPath)) fail('缺少 dist/build-metadata.json：请用当前源码重新运行 npm run build')
 const metadata = JSON.parse(readFileSync(metaPath, 'utf8'))
 
-if (metadata.dirty) fail('构建时工作树有未提交改动，不能生成可追溯发布包')
+if (!metadata.source_verified) fail('构建来源未经 git 验证（自报 ref 不能作为发布依据）')
+if (metadata.dirty !== false) fail('构建时工作树有未提交改动，不能生成可追溯发布包')
 if (metadata.environment !== 'production') fail(`环境必须是 production，实际 ${metadata.environment}`)
 if (metadata.fixture_allowed) fail('正式发布包不能允许 fixture')
 if (!metadata.config?.coder_access_url || !metadata.config?.coder_app_hostname) fail('构建元数据缺少公开 origin/wildcard')

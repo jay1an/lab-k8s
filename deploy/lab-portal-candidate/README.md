@@ -112,3 +112,22 @@ kubectl -n lab-portal-candidate rollout status deploy/lab-portal-candidate
 - 未创建命名空间、未 apply、未改网关/DNS/TLS；网关来源与 host Caddy 待联合验收核对。
 - 真实 Coder 登录 201 Cookie/CSRF 交接与 5 位密码方案由 W2 评估；门户仅做官方 `/login?redirect=` 跳转。
 - 真实终端/IDE/SSH、真实资源数据未验证。
+
+## 溯源与渲染失败关闭（R6J）
+
+- `write-build-metadata` 从仓库根检查 `web/lab-portal` 与 `deploy/lab-portal-candidate` 的
+  `git status`；存在 Git 时 `PORTAL_SOURCE_REF` 必须等于 HEAD，不能绕过 dirty 检查。
+  无 Git（容器构建）时 metadata 标记 `git_available=false / source_verified=false`，
+  自报 ref 只作为构建输入边界记录，不被视为已验证来源。
+- `package-release` 要求 `source_verified=true` 且 `dirty=false`；构建后才修改源码/部署输入/
+  配置或产物，均拒绝打包。使用旧 metadata 会把旧 dist 贴新 ref 的路径直接拒绝。
+- `validate-candidate`：
+  - 缺 `kubectl`、kustomize 非零退出、输出为空、文档缺 apiVersion/kind/metadata.name、
+    缺少 Namespace/Deployment/Service/NetworkPolicy 任一对象 → **失败关闭**；
+  - `--review` 仅允许“部署输入未填写”（镜像 digest、网关来源），仍必须渲染成功并写出
+    非空清单；不会把语法/渲染失败当成 review 通过。
+- 回归脚本（临时 Git 夹具 + fake kubectl + 真实 kustomize）：
+
+  ```sh
+  node deploy/lab-portal-candidate/scripts/regress-release.mjs
+  ```

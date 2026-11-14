@@ -54,19 +54,33 @@ if (environment === 'production') {
   }
 }
 
-let sourceRef = process.env.PORTAL_SOURCE_REF ?? ''
-let dirty = false
-if (!sourceRef) {
-  try {
-    sourceRef = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
-    dirty =
-      execFileSync('git', ['status', '--porcelain', '--', 'web/lab-portal', 'deploy/lab-portal-candidate'], {
-        cwd: root,
-        encoding: 'utf8',
-      }).trim() !== ''
-  } catch {
-    fail('缺少 PORTAL_SOURCE_REF，且当前目录没有 git 历史')
-  }
+let gitRoot = null
+try {
+  gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' }).trim()
+} catch {
+  gitRoot = null
+}
+
+let sourceRef = ''
+let dirty = null
+let sourceVerified = false
+if (gitRoot) {
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: gitRoot, encoding: 'utf8' }).trim()
+  const provided = (process.env.PORTAL_SOURCE_REF ?? '').trim()
+  if (provided && provided !== head) fail(`PORTAL_SOURCE_REF(${provided.slice(0, 12)}) 与 git HEAD(${head.slice(0, 12)}) 不一致`)
+  sourceRef = head
+  // 必须从仓库根检查产品与部署输入；之前从 web/lab-portal 查嵌套路径会漏报脏文件。
+  dirty =
+    execFileSync('git', ['status', '--porcelain', '--', 'web/lab-portal', 'deploy/lab-portal-candidate'], {
+      cwd: gitRoot,
+      encoding: 'utf8',
+    }).trim() !== ''
+  sourceVerified = true
+} else {
+  sourceRef = (process.env.PORTAL_SOURCE_REF ?? '').trim()
+  if (!sourceRef) fail('没有 git 历史时必须提供 PORTAL_SOURCE_REF')
+  // 无 Git 时这是构建方自报值，不能当作已验证来源；Docker 构建会记录该边界。
+  sourceVerified = false
 }
 
 const files = walk(dist)
@@ -80,6 +94,8 @@ const metadata = {
   schema_version: 1,
   product: 'lab-portal',
   source_ref: sourceRef,
+  git_available: Boolean(gitRoot),
+  source_verified: sourceVerified,
   dirty,
   built_at: new Date().toISOString(),
   environment,
@@ -105,5 +121,5 @@ const metadata = {
 
 writeFileSync(join(dist, 'build-metadata.json'), JSON.stringify(metadata, null, 2) + '\n')
 console.log(
-  `write-build-metadata: ${files.length} files, env=${environment}, fixture=${fixtureAllowed}, ref=${sourceRef.slice(0, 12)}${dirty ? ' (dirty)' : ''}`,
+  `write-build-metadata: ${files.length} files, env=${environment}, fixture=${fixtureAllowed}, ref=${sourceRef.slice(0, 12)}, verified=${sourceVerified}, dirty=${dirty === null ? 'unknown(no-git)' : dirty}`,
 )
