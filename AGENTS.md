@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **当前R6验收未通过，进入R6F修订**：四方代码已合成，见 `docs/reports/COORDINATOR-R6.md`。原功能回归通过，但候选运行包、Policy配置/恢复、官方wildcard/网络和nginx路径存在复现缺陷（25项候选检查2通过/23失败）。继续原四位worker，从 `coordination-round6-review-v1` 按 `docs/coordination/workers/ROUND6-FIXES.md` 及对应 `R6F-W<n>-*.md` 修订；共享参数以该文件为准。统筹已实测普通账号受限read token可生成，不能将Premium service_account限制误报为必须付费/全权限。用户已明确新设/重置必须支持5位，优先按 `docs/coordination/AUTH-FIVE-CHAR-OPTIONS.md` 评估独立IdP+官方OIDC；W2追加 `R6F-W2-five-character-auth-evaluation.md`，不自动改上游或现有Keycloak。统筹只合成/验收/指导，不代写修复；root、集群写/server dry-run、真实恢复/部署/网关等仍留联合验收。下方旧轮次说明保留历史，不能重跑。
+- **当前R6F已合成，进入R6J具体接缝修订**：见 `docs/reports/COORDINATOR-R6F.md`，基线 `coordination-round6-joint-review-v1`。原nginx 404和官方wildcard已关闭，前端45项/实际LiveApi25次/Go-PG回归通过；配置unit实际18/20，新28项发布复现10通过/18失败。继续原W1–W4按 `docs/coordination/workers/ROUND6-JOINT.md` 和R6J提示词完成包/同名PVC/控制节点toleration、完整Policy patch/恢复、W4脏树与失败关闭。外部provider和Terraform官方输入已核验，路径在R6J-W1。用户新设/重置5位要求不变；W2尚未完成成熟IdP+OIDC实测，不采纳其直接写Coder密码表的运营建议。统筹只合成/验收/指导，不代写产品；root/集群写/server dry-run/真实恢复/网关/现有Keycloak不动。下方历史不重跑。
 - **当前R6：用户已要求继续，进入官方候选准备**，基线 `coordination-round6-v1`，先读 `docs/coordination/workers/ROUND6.md` 和对应 `R6-W<n>-*.md`。沿用W1–W4，准备可重建产物、官方鉴权兼容、隔离候选与中文发布包，不是重跑R5修复。2026-11-14已只读确认3节点Ready、4张T4、旧Coder/PG仍emptyDir，另有lab-portal/Keycloak/operator等现有服务，不能覆盖。盘点见 `docs/coordination/CANDIDATE-PREP-R6.md`。统筹只指导/验收，实现由worker完成；root、任何集群写、真实DB恢复/部署/切流仍留联合验收。
 - **最新阶段：R5本机集成验收已通过**，见 `docs/reports/COORDINATOR-R5J.md`，定位 `coordination-round5-integrated-v1`。原24项、3个数字边界、模块Go/PG/vet、前端44项、实际LiveApi原9项及新增8项（健康/部分故障各一轮）通过。当前进入用户中文网页联合验收，4190为实际Lab API/独立测试库，最上游Kube/Coder仍模拟，不能当现网或真实PTY/IDE通过。原worker修订已完成，不重发下方历史任务；UI微调及用户意见集中在 `docs/coordination/PORTAL-REVIEW-R5.md`，再给W4。root/现场边界不变。
 - 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：官方 Coder 成品、公开 API、可信模板和独立 Lab API/Portal，不改上游 Coder Go/React，不依赖旧 bridge。第四轮 worker 已交付并由统筹集成，当前现状见 `docs/reports/COORDINATOR-R4.md`，定位标签 `coordination-round4-integrated-v1`。下一阶段先用户界面验收和官方候选准备，不自动重跑旧提示词。接口仍为 `contracts/FREEZE-v1.1.md`、`contracts/R4-EVIDENCE.md` 与公开 Portal v1.1；试点不同 build/改规格先停止并确认释放，不能提前退还运行中占用。
@@ -30,4 +30,4 @@
 - 集群级存储、证书、RBAC、数据库和网关统一集成。部署前生成可审阅的清单、镜像版本及回滚办法，按用户已授权的范围执行。
 - 拉取镜像前盘点现有 OCI 资产和目标节点缓存，按 digest 与架构复用，仅补齐缺项。
 - 完成后更新 `docs/STATUS.md`，记录实现、实际验证和未解决事项。
-- 当前worker将修订状态和验证先写入自己的 `docs/reports/W<n>-R6F.md`，保留原R6报告；统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。
+- 当前worker将修订状态和验证先写入自己的 `docs/reports/W<n>-R6J.md`，保留原R6/R6F报告；统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。

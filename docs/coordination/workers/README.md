@@ -1,17 +1,17 @@
 # Worker 提示词
 
-**当前派工：[R6验收后修订](ROUND6-FIXES.md)，基线 `coordination-round6-review-v1`。** 四方初稿已合成但[候选未通过](../../reports/COORDINATOR-R6.md)，沿用W1–W4，不新开worker。原功能回归通过，发布接缝需修；统筹只指导/验收，root/集群写/部署仍待联合验收。
+**当前派工：[R6F共同接缝补修](ROUND6-JOINT.md)，基线 `coordination-round6-joint-review-v1`。** 四方已合成复验，原404/wildcard关闭，[候选仍未通过](../../reports/COORDINATOR-R6F.md)。沿用W1–W4，不新开worker；只补已复现发布问题和未完成的AUTH5实测，统筹只指导/验收，root/集群写/部署仍待联合验收。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
-| W1 | [运行包完整性、真实构建与数据库保全](R6F-W1-runtime-integrity.md) |
-| W2 | [配置接线、受限token与恢复核验](R6F-W2-config-auth-restore.md) |
-| W3 | [官方参数、网络与安全回滚](R6F-W3-candidate-wiring.md) |
-| W4 | [nginx发布路径与构建溯源](R6F-W4-static-release.md) |
+| W1 | [完整包、同名PVC与恢复比较器](R6J-W1-complete-pack.md) |
+| W2 | [完整部署输入、恢复和AUTH5实测](R6J-W2-runtime-auth.md) |
+| W3 | [控制节点调度与严格解析](R6J-W3-scheduling-validation.md) |
+| W4 | [脏树来源与渲染失败关闭](R6J-W4-provenance-failclosed.md) |
 
-**W2补充指令**：[5位密码替代方案评估](R6F-W2-five-character-auth-evaluation.md)。用户已明确新设和重置继续支持5位，优先验证独立IdP+官方OIDC；原R6F任务继续，不需新开worker或重开开发分支。
+**W2原[5位鉴权补充任务](R6F-W2-five-character-auth-evaluation.md)未完成，仍是最低要求**。R6J-W2统一接续，不采纳直接写密码表方案，不把help选项或旧hash登录当成熟IdP闭环。
 
-四者可同时修订，文件归属与参数接缝以ROUND6-FIXES为准；真实账号/Secret/数据库/集群变更由联合步骤处理。原[R6提示词](ROUND6.md)及下面记录仅保留背景。
+四者可同时修订，文件归属与参数接缝以ROUND6-JOINT为准；原[R6F](ROUND6-FIXES.md)、[R6](ROUND6.md)及下面记录仅保留背景。真实账号/Secret/数据库/集群变更由联合步骤处理。
 
 **当前无需重发旧任务。第五轮本机集成已通过**，见 [R5J统筹报告](../../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。进入[中文网页联合验收](../PORTAL-PREVIEW.md)：4190为实际API/隔离库、上游资源与Coder模拟。用户与统筹意见先集中[记录](../PORTAL-REVIEW-R5.md)，再给W4一份界面微调；现场root/集群/真实IDE仍待联合验收。以下全部为历史派工，不能自动重跑。
 
