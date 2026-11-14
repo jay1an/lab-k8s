@@ -7,16 +7,20 @@ environment: review
 production_ready: false
 
 coder:
+  # Review value: candidate must use coder.lab-coder-official.svc.cluster.local:3000.
   internal_url: "http://lab-coder-official.lab-coder-official.svc:8080"
-  access_url: "https://coder-candidate.lab.internal:443"
-  app_hostname: "*.apps-candidate.lab.internal"
-  allowed_origins: ["https://coder-candidate.lab.internal:443"]
+  access_url: "https://coder-candidate.lab.internal"
+  app_hostname: "*.apps.coder-candidate.lab.internal"
+  allowed_origins: ["https://coder-candidate.lab.internal"]
   namespace: "lab-coder-official"
   service: "coder"
   port: 8080
+  read_token_secret: {namespace: "lab-policy", secret: "lab-policy-coder-read", key: "token"}
 
 policy:
   namespace: "lab-policy"
+  public_listen: "0.0.0.0:8099"
+  internal_listen: "0.0.0.0:8100"
   database_secret: {namespace: "lab-policy", secret: "lab-policy-db", key: "url"}
   csrf_secret: {namespace: "lab-policy", secret: "lab-policy-csrf", key: "key"}
   service_tokens:
@@ -27,7 +31,7 @@ policy:
 resources:
   namespace: "lab-resources"
   url: "http://lab-resources.lab-resources.svc:18710"
-  token_secret: {namespace: "lab-resources", secret: "lab-resources-read", key: "token"}
+  token_secret: {namespace: "lab-policy", secret: "lab-resources-read", key: "token"}
 
 provisioner:
   namespace: "lab-coder-official"
@@ -53,16 +57,33 @@ pools:
     max_lease_seconds: 43200
     requires_approval_for: ["basic", "gpu"]
 
+identity_evidence:
+  verified: true
+  verification_ref: "docs/reports/W2-R6F.md#identity-evidence"
+  verified_user_ids:
+    - "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f"
+  verified_template_ids:
+    - "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    - "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+
+images:
+  coder:
+    digest: "sha256:16d20b8bdda73cda5eb5f00d3992dc1a18f797f41422099761a798756dfdcc74"
+  policy:
+    digest: ""   # blocked until the policy image is built and its digest recorded
+  resources:
+    digest: ""   # blocked until the resources image is built and its digest recorded
+
 templates:
-  11111111-1111-4111-8111-111111111111:
+  0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d:
     name: "lab-cpu"
     pool: "cpu"
     param_contract: "lab.cpu.memory.gpu.scratch.v1"
-  22222222-2222-4222-8222-222222222222:
+  1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e:
     name: "lab-gpu-standard"
     pool: "gpu-standard"
     param_contract: "lab.cpu.memory.gpu.scratch.v1"
 
 bootstrap_admin:
-  coder_user_id: "33333333-3333-4333-8333-333333333333"
+  coder_user_id: "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f"
   source: "config"

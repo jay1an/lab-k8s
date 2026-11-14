@@ -19,6 +19,7 @@ def deployable():
     cfg = base()
     cfg["environment"] = "candidate"
     cfg["production_ready"] = True
+    cfg["coder"].update(internal_url="http://coder.lab-coder-official.svc.cluster.local:3000", port=3000)
     return cfg
 
 
@@ -53,6 +54,15 @@ class CandidateConfigTests(unittest.TestCase):
         self.assert_invalid(lambda c: c["bootstrap_admin"].__setitem__(
             "coder_user_id", "00000000-0000-0000-0000-000000000000"))
 
+    def test_rejects_example_uuid(self):
+        self.assert_invalid(lambda c: c["bootstrap_admin"].__setitem__(
+            "coder_user_id", "11111111-1111-4111-8111-111111111111"))
+
+    def test_rejects_unverified_template(self):
+        self.assert_invalid(lambda c: c["templates"].__setitem__(
+            "99999999-9999-4999-8999-999999999999",
+            {"name": "x", "pool": "cpu", "param_contract": "lab.cpu.memory.gpu.scratch.v1"}))
+
     def test_rejects_non_v4_uuid(self):
         self.assert_invalid(lambda c: c["bootstrap_admin"].__setitem__(
             "coder_user_id", "11111111-1111-1111-1111-111111111111"))
@@ -60,8 +70,11 @@ class CandidateConfigTests(unittest.TestCase):
     def test_rejects_http_access_url(self):
         self.assert_invalid(lambda c: c["coder"].__setitem__("access_url", "http://coder-candidate.lab.internal:443"))
 
-    def test_rejects_missing_explicit_port(self):
-        self.assert_invalid(lambda c: c["coder"].__setitem__("access_url", "https://coder-candidate.lab.internal"))
+    def test_accepts_default_https_port_omitted(self):
+        v.validate(deployable(), for_render=True)
+
+    def test_rejects_nested_under_app_host(self):
+        self.assert_invalid(lambda c: c["coder"].__setitem__("app_hostname", "*.apps.coder-candidate.lab.internal.example"))
 
     def test_rejects_nested_app_hostname(self):
         self.assert_invalid(lambda c: c["coder"].__setitem__("app_hostname", "*.apps.coder-candidate.lab.internal"))

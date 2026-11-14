@@ -45,7 +45,9 @@ func run(logger *slog.Logger) error {
 	if coderToken == "" {
 		return errors.New("LAB_POLICY_CODER_TOKEN is required")
 	}
-	tokens, err := parseTokens(os.Getenv("LAB_POLICY_SERVICE_TOKENS"))
+	tokens, err := parseTokens(os.Getenv("LAB_POLICY_SERVICE_TOKENS"),
+		os.Getenv("LAB_POLICY_RUNTIME_TOKEN"), os.Getenv("LAB_POLICY_STORAGE_TOKEN"),
+		os.Getenv("LAB_POLICY_PROVISIONER_TOKEN"))
 	if err != nil {
 		return err
 	}
@@ -223,8 +225,22 @@ func envOr(k, d string) string {
 }
 
 // parseTokens reads "runtime:<token>,storage:<token>,provisioner:<token>".
-func parseTokens(raw string) (map[string]string, error) {
+func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[string]string, error) {
 	out := map[string]string{}
+	// Separate envs let each role come from its own secretKeyRef; the combined
+	// form stays supported for the existing manifests.
+	for role, token := range map[string]string{"runtime": runtimeToken, "storage": storageToken, "provisioner": provisionerToken} {
+		if token == "" {
+			continue
+		}
+		if len(token) < 24 {
+			return nil, errors.New("role token must be at least 24 characters")
+		}
+		out[token] = role
+	}
+	if len(out) > 0 && raw == "" {
+		return out, nil
+	}
 	for _, part := range strings.Split(raw, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {

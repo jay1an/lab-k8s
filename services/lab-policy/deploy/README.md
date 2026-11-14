@@ -67,3 +67,12 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o lab-policy ./cmd/lab
 - 不要删除 Home、PVC、配额注册表、reservation 或 audit；不要以放开准入/网络恢复。
 - 数据库回滚只恢复 Policy 自己的库，不触碰 Coder 库；恢复后用上面的核验脚本比对。
 - 镜像回滚到上一 digest；模板回滚要同时恢复 helper 版本与 provisioner 令牌引用。
+
+## R6F 配置接缝
+
+- 内部地址必须是 `coder.<namespace>.svc.cluster.local` 且端口等于 `coder.port`（候选 3000）。
+- 公开 origin 省略/带 `:443` 等价；app wildcard 允许嵌套应用子域。
+- 三角色令牌可用 `LAB_POLICY_RUNTIME_TOKEN`/`STORAGE_TOKEN`/`PROVISIONER_TOKEN` 分别来自
+  各自 secretKeyRef；旧的逗号合并形式仍兼容。
+- 所有 Secret 必须位于 Policy namespace；跨 namespace 引用无效，只读 Coder token 需复制。
+- 镜像 digest 缺失时 summary 标记 `deployable=false` 且不生成 deployment patch。

@@ -87,12 +87,24 @@ def main():
     results = []
     try:
         wait_ready()
+        def redact(value):
+            if isinstance(value, dict):
+                return {k: ("<redacted>" if k in ("session_token", "key") else redact(v))
+                        for k, v in value.items()}
+            if isinstance(value, list):
+                return [redact(v) for v in value]
+            return value
+
+        failures = []
+
         def record(name, status, body, note=""):
             try:
                 parsed = json.loads(body)
             except Exception:
                 parsed = body[:200]
-            results.append({"case": name, "status": status, "response": parsed, "note": note})
+            results.append({"case": name, "status": status, "response": redact(parsed), "note": note})
+            if status >= 500:
+                failures.append((name, status))
 
         synthetic = "alice@users.coder.invalid"
         # 1. no email at all
@@ -205,8 +217,34 @@ def main():
             st, _, body = call("GET", "/api/v2/users/me", opener=bob)
             record("suspended_member_session_me", st, body)
 
+        expect = {
+            "first_user_without_email": 400,
+            "first_user_five_char_password": 400,
+            "first_user_synthetic_email": 201,
+            "login_with_username_only": 400,
+            "login_with_synthetic_email": 201,
+            "session_cookie_me": 200,
+            "invalid_session_me": 401,
+            "create_service_account": 403,
+            "admin_reset_five_char_password": 400,
+            "admin_reset_valid_password": 204,
+            "existing_five_char_password_login": 201,
+            "suspend_member": 200,
+            "suspended_member_session_me": 401,
+        }
+        for name, want in expect.items():
+            row = next((r for r in results if r["case"] == name), None)
+            if row is None or row["status"] != want:
+                failures.append((name, row["status"] if row else None, want))
+        # The login endpoint answers 201; a 200-only check would silently skip.
+        login = next((r for r in results if r["case"] == "login_with_synthetic_email"), None)
+        if login is None or login["status"] != 201:
+            failures.append(("login_status_must_be_201", login))
         (OUT / "results.json").write_text(json.dumps(results, indent=2))
         print(json.dumps(results, indent=2))
+        if failures:
+            print("compat failures:", failures, file=sys.stderr)
+            return 1
         return 0
     finally:
         proc.send_signal(subprocess.signal.SIGTERM)
