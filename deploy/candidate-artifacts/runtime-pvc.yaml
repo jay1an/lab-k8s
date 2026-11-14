@@ -30,5 +30,5 @@ spec:
   accessModes: [ReadOnlyMany]
   volumeMode: Filesystem
   storageClassName: ""
-  volumeName: lab-runtime-pack
+  volumeName: lab-platform-runtime
   resources: {requests: {storage: 2Gi}}

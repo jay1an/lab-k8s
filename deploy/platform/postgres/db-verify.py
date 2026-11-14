@@ -106,19 +106,21 @@ def compare(namespace, pod, dump, reference, toc_text, user="coder"):
                             "--dbname", scratch, dump])
         restored = counts(namespace, pod, scratch, sorted(REQUIRED), user)
         expected = counts(namespace, pod, reference, sorted(REQUIRED), user)
-        result.update({"restored": restored, "expected": expected, "match": restored == expected})
+        result.update({"restored": restored, "expected": expected, "countsMatch": restored == expected,
+                       "status": "counts_only_not_acceptance",
+                       "requiredFingerprintStep": "db-verify.py --fingerprint --dsn-a <source> --dsn-b <restored>"})
     finally:
         psql(namespace, pod, "postgres", "DROP DATABASE IF EXISTS %s" % scratch, user)
     return result
 
 
 FINGERPRINT_TABLES = {
-    "users": ("id", ["id", "username", "status"]),
-    "workspaces": ("id", ["id", "owner_id", "template_id", "name"]),
-    "templates": ("id", ["id", "name"]),
-    "template_versions": ("id", ["id", "template_id", "name"]),
-    "workspace_builds": ("id", ["id", "workspace_id", "template_version_id", "build_number"]),
-    "files": ("id", ["id", "hash", "content"]),
+    "users": ["id", "username", "hashed_password", "status"],
+    "workspaces": ["id", "owner_id", "template_id", "name"],
+    "templates": ["id", "name"],
+    "template_versions": ["id", "template_id", "name"],
+    "workspace_builds": ["id", "workspace_id", "template_version_id", "build_number"],
+    "files": ["id", "hash", "data"],
 }
 
 
@@ -129,42 +131,52 @@ def psql_query(psql, dsn, statement):
     return done.stdout.strip()
 
 
+def column_types(psql, dsn, table):
+    rows = psql_query(psql, dsn,
+        "SELECT column_name || ':' || data_type FROM information_schema.columns "
+        "WHERE table_schema='public' AND table_name='%s'" % table)
+    return {line.split(":", 1)[0]: line.split(":", 1)[1] for line in rows.splitlines() if ":" in line}
+
+
 def fingerprint(psql, dsn):
     result = {}
-    for table, (_, columns) in FINGERPRINT_TABLES.items():
-        exists = psql_query(psql, dsn, "SELECT to_regclass('public.%s') IS NOT NULL" % table) == "t"
-        if not exists:
+    for table, columns in FINGERPRINT_TABLES.items():
+        if psql_query(psql, dsn, "SELECT to_regclass('public.%s') IS NOT NULL" % table) != "t":
             result[table] = {"missing": True}
             continue
+        types = column_types(psql, dsn, table)
+        missing = [column for column in columns if column not in types]
+        if missing:
+            result[table] = {"missingColumns": missing}
+            continue
         count = int(psql_query(psql, dsn, "SELECT count(*) FROM public.%s" % table))
-        hashes = {}
+        digests = {}
         for column in columns:
-            present = psql_query(psql, dsn,
-                "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' "
-                "AND table_name='%s' AND column_name='%s'" % (table, column)) != "0"
-            if not present:
-                continue
-            hashes[column] = psql_query(psql, dsn,
-                "SELECT md5(coalesce(string_agg(%s::text, ',' ORDER BY id::text), '')) FROM public.%s"
-                % (column, table))[:16]
-        result[table] = {"count": count, "digests": hashes}
+            expression = ("encode(%s, 'hex')" % column) if types[column] == "bytea" else ("%s::text" % column)
+            digests[column] = psql_query(
+                psql, dsn,
+                "SELECT md5(coalesce(string_agg(coalesce(%s, '<null>'), ',' ORDER BY id::text), '')) "
+                "FROM public.%s" % (expression, table))[:16]
+        result[table] = {"count": count, "digests": digests}
     return result
 
 
 def compare_fingerprints(psql, dsn_a, dsn_b):
     a, b = fingerprint(psql, dsn_a), fingerprint(psql, dsn_b)
     problems = []
-    for table in sorted(set(a) | set(b)):
+    for table in sorted(FINGERPRINT_TABLES):
         left, right = a.get(table, {}), b.get(table, {})
         if left.get("missing") or right.get("missing"):
-            if left != right:
-                problems.append(table + ": table presence differs")
+            problems.append(table + ": required table missing")
+            continue
+        if left.get("missingColumns") or right.get("missingColumns"):
+            problems.append(table + ": required column missing")
             continue
         if left.get("count") != right.get("count"):
-            problems.append("%s: row count %s != %s" % (table, left.get("count"), right.get("count")))
-        for column in set(left.get("digests", {})) | set(right.get("digests", {})):
-            if left.get("digests", {}).get(column) != right.get("digests", {}).get(column):
-                problems.append("%s.%s: digest differs (ids/associations/values changed)" % (table, column))
+            problems.append(table + ": row count differs")
+        for column in FINGERPRINT_TABLES[table]:
+            if left["digests"].get(column) != right["digests"].get(column):
+                problems.append("%s.%s: digest differs (id/owner/association/value/hash changed)" % (table, column))
     return {"version": 1, "mode": "fingerprint", "problems": problems,
             "tables": sorted(FINGERPRINT_TABLES), "ok": not problems}
 
@@ -202,6 +214,8 @@ def main():
         if args.execute:
             report = compare(args.namespace, args.pod, args.in_pod, args.reference, toc_text)
     print(json.dumps(report, indent=2, sort_keys=True))
+    if report.get("status") == "counts_only_not_acceptance":
+        return 2  # counts are not a restore acceptance; fingerprint step is mandatory
     return 0 if report.get("usable", report.get("match", False)) else 1
 
 
