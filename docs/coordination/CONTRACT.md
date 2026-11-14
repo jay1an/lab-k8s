@@ -1,6 +1,8 @@
 # 共同接口与行为约定
 
-当前以 `ADR-002-OFFICIAL-CODER.md` 为最新路线：官方 Coder 成品、公开 API、可信模板和独立 Lab 服务。开发协议为 `contracts/FREEZE-v1.1.md` 与第三轮复验后的 `contracts/R4-EVIDENCE.md`；网页只使用未改版的 `contracts/portal-public.v1.1.openapi.yaml`，内部采用独立监听、角色 Bearer、批量 desired-state 与 claim/report。冻结的是修订目标，现有实现仍有阻断项，见 `docs/reports/COORDINATOR-R3.md`，不能据此部署。下文基础行为仍适用，旧签名/源码 bridge 路线不再执行。
+当前以 `ADR-002-OFFICIAL-CODER.md` 为最新路线：官方 Coder 成品、公开 API、可信模板和独立 Lab 服务。开发协议为 `contracts/FREEZE-v1.1.md` 与第三轮复验后的 `contracts/R4-EVIDENCE.md`；网页只使用未改版的 `contracts/portal-public.v1.1.openapi.yaml`，内部采用独立监听、角色 Bearer、批量 desired-state 与 claim/report。第四轮本机集成已通过，当前以 `docs/reports/COORDINATOR-R4.md` 的结果和现场限制为准，不能据此直接部署。下文基础行为仍适用，旧签名/源码 bridge 路线不再执行。
+
+当前实现验收已更新至 `COORDINATOR-R4.md`：本机主流程通过、现场未验证。首期新 build 需等前一实例确认释放；不能以“变更规格”名义提前退账。相同 build 重试幂等；失效 intent 不重新放行。网页重复申请按原公开契约返回 409＋原申请，公开版本不变。
 
 用户已补充执行边界：所有 root、宿主机管理及集群管理写操作留到用户与统筹联合验收。worker 只做代码、清单、非提权测试和允许的只读查询；详见 `PRIVILEGED-OPERATIONS.md`。该约定收紧旧提示词中现场测试的授权范围。
 

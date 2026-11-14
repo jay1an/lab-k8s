@@ -2,6 +2,8 @@
 
 公开 Portal API v1.1 不变。本文件补足 FREEZE 中已经要求、R3 仍未实现的绑定和租约字段，不新建服务或换架构。机器可读目标是 `runtime-evidence.v1.1.schema.json` 和 `storage-wire.v1.1.schema.json`；W1/W2/W3 在同一开发标签上按此修订，不再使用各自旧样例猜字段。目标仍不等于部署验收通过。
 
+统筹 R4 合成后的首期约束：不同 build/规格变更先停止并确认释放，旧实例还存活时返回 previous_instance_still_live；不提供无中断在线换规格。并发兑现/释放按同一 subject/reservation 串行，旧 Pod missing 不能释放仍有活跃替换 Pod 的实例。本机证据见 COORDINATOR-R4，现场仍未通过。
+
 ## 计算对象与额度
 
 1. `workspaces/admit` 从官方 Coder 核实身份、build 和参数，原子或可恢复地保存 reservation 与 binding，返回字符串安全的 helper 结果。除已有 `allow/reservation_id/spec_revision`，helper 还返回 `build_id/namespace/home_claim/home_volume/uid/gid`；身份来自可信 Home 注册结果。未知身份拒绝，不能猜成 10000。

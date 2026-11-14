@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：使用官方 Coder 成品，通过公开 API、可信模板与独立 Lab API/Portal 实现功能；新开发不改上游 Coder Go/React 源码，不依赖旧 policy-bridge。当前派工以 `docs/coordination/workers/ROUND4.md` 为准，基线为 `coordination-round4-v1`，接口以 `contracts/FREEZE-v1.1.md` 和 `contracts/R4-EVIDENCE.md` 为准。公开 Portal v1.1 不变。W1 本轮接管拆出的后台存储文件，W2 专注账本；旧 PLAN/提示词不覆盖本轮归属。
+- 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：官方 Coder 成品、公开 API、可信模板和独立 Lab API/Portal，不改上游 Coder Go/React，不依赖旧 bridge。第四轮 worker 已交付并由统筹集成，当前现状见 `docs/reports/COORDINATOR-R4.md`，定位标签 `coordination-round4-integrated-v1`。下一阶段先用户界面验收和官方候选准备，不自动重跑旧提示词。接口仍为 `contracts/FREEZE-v1.1.md`、`contracts/R4-EVIDENCE.md` 与公开 Portal v1.1；试点不同 build/改规格先停止并确认释放，不能提前退还运行中占用。
 - 本轮多人协作先读 `docs/coordination/PLAN.md`、`docs/coordination/CONTRACT.md` 和分配给自己的 worker 提示词。只改自己负责的目录；共用集成文件交由统筹修改。
 - 用户补充约束：root、宿主机管理与集群管理写操作留给用户和统筹联合验收时执行。worker 不运行 sudo/su、申请 root 凭据或变更现网；遇到这类步骤按 `docs/coordination/PRIVILEGED-OPERATIONS.md` 交付操作方案与待验收项。
 - 先阅读 `docs/STATUS.md`、`CONTRIBUTING.md` 及任务涉及的 Coder、存储或控制面手册。

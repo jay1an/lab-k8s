@@ -1,10 +1,10 @@
 # Coder 项目状态
 
-W1–W4 第三轮成果已直接读取并导入 `integration/review-round3`。统筹复跑存储 37+55 项、W2 Go/真实 PostgreSQL/helper、W3 Go/vet 与基础 HTTP 集成、网页 20 项与构建，均通过。上轮官方 Cookie、未知绑定、绑定重试和超额拒绝四项回归关闭；合法 CPU 授权通过，18 份真实公开返回的完整 JSON Schema 校验通过。Portal 现可[预览界面](coordination/PORTAL-PREVIEW.md)，成功操作仍为合成数据。
+第四轮 W1–W4 已交付并合到 `integration/review-round4`，统筹接线/加固提交 `f7d75e7`，定位标签 `coordination-round4-integrated-v1`。存储 37+55 项、策略服务真实 PostgreSQL/helper 测试、Runtime 测试/vet、网页 24 项/构建通过；对合成后的真实 API 另跑 **9 项网页接口测试**，主模板 **5 项 Terraform mock provider 计划检查**通过。
 
-新增流程验收仍失败：Home 请求未入队、Ready 回报证据不足也接受、对象观察缺身份/版本校验、未知状态仍超时退账、已获批 GPU 实例资格误判、Pending 停止不能释放、旧 UID 可退新占用、Runtime false 确认丢失重试。示例 gate start=false 已由统筹修正，主模板尚未接 gate，不能部署。详见 [第三轮统筹报告](reports/COORDINATOR-R3.md)。
+本机完整往返通过：新用户→NamespaceReady→公开 Home 申请/真实 Runner→Home Ready→helper/可信绑定→webhook→Pending/Running→确认停止和退账。四个场景为 CPU Running、CPU Pending 时停止、Basic 获批 GPU、停止确认后再启动；包含重启/LIST 故障与错误构建拒绝。新增并发重复兑现、旧 Pod 误释放回归已修复；默认 all 模式的准入路由和候选服务地址已纠正。试点改规格/不同 build 必须先停并确认释放，防止提前借用旧实例额度。详见 [第四轮统筹报告](reports/COORDINATOR-R4.md)。
 
-技术路线仍为 [官方 Coder + 独立 Lab 服务](coordination/ADR-002-OFFICIAL-CODER.md)，公开 Portal v1.1 不变。[第四轮任务](coordination/workers/ROUND4.md) 调整职责：W1 修存储两端，W2 聚焦账本，W3 接真实模板/证据，W4 改文案并联调；[证据字段与归属](../contracts/R4-EVIDENCE.md) 已固定。所有 [root 与集群写操作](coordination/PRIVILEGED-OPERATIONS.md) 留到用户与统筹联合验收。本轮未修改线上环境；以下为原交接的已上线状态与待办。
+现在可[验收网页](coordination/PORTAL-PREVIEW.md)：4182 是隔离 API/数据库的测试环境，能真实提交/审批，Coder/Kube/配额仍为模拟。技术路线仍为 [官方 Coder + 独立 Lab 服务](coordination/ADR-002-OFFICIAL-CODER.md)。官方 coderd 兼容性、helper 运行包、TLS/CA/内部网络、真实集群/卷/硬配额和备份迁移尚待候选准备及联合验收；不能将本机通过等同上线。所有 [root 与集群写](coordination/PRIVILEGED-OPERATIONS.md) 未执行。以下为原交接的已上线状态与待办。
 
 更新于 2026-11-14（新加坡）。现网基线仍为一台控制节点 `lab-control-01`，两台 T4 计算节点 `lab-t4-01`、`lab-t4-02`。控制面扩展规划见 [控制面和高可用](CONTROL-PLANE-PLAN.md)。
 

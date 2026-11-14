@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**第四轮四方已交付并完成统筹本机集成，当前不需要重发下面的旧任务。** 现状见 [R4 验收报告](../../reports/COORDINATOR-R4.md)，定位标签 `coordination-round4-integrated-v1`；下一步与用户[验收网页](../PORTAL-PREVIEW.md)，并准备官方候选和现场验证。下面保留原派工记录。
+
 **当前使用 [第四轮任务](ROUND4.md)，开发基线为 `coordination-round4-v1`。** 第三轮四方成果、统筹小修与失败证据已包含在该标签中；每份提示词均可完整发送给对应 worker，无需此前聊天。
 
 | Worker | 当前提示词 |

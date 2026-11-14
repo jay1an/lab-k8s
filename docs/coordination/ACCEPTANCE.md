@@ -1,6 +1,6 @@
 # 统筹与网页共同验收清单
 
-最新架构以 `ADR-002-OFFICIAL-CODER.md` 为准：网页验收对象是独立 Lab Portal 与官方 Coder 连接入口。本轮证据见 `docs/reports/COORDINATOR-R3.md`，开发协议见 `contracts/FREEZE-v1.1.md` 与 `contracts/R4-EVIDENCE.md`。fixture 可先验收界面；修复存储开通、模板 gate 与实例证据链并通过真实往返后，再进入现场联合验收。
+最新架构以 `ADR-002-OFFICIAL-CODER.md` 为准：网页对象是独立 Lab Portal 与官方 Coder 连接入口。第四轮本机跨服务主流程已通过，证据见 `docs/reports/COORDINATOR-R4.md`，当前可验收隔离 API 网页；Coder/Kube/内核配额仍为 fake，不能把下面的现场项目勾成通过。试点不同 build/规格变更需先停并确认释放；无中断在线变更不在首期交付范围。
 
 每项由统筹记录：候选版本、测试时间、合成账号、实际 URL/对象 ID、步骤、预期、观察结果、证据位置、结论（通过/失败/未执行/不适用）。不在文档保存密码或用户文件内容。
 

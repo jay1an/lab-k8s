@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-最新状态：第三轮四名 worker 已导入 `integration/review-round3`，原关键回归关闭、网页可[预览](PORTAL-PREVIEW.md)，存储和资源账本全流程尚未通过。采用 [ADR-002 官方 Coder 路线](ADR-002-OFFICIAL-CODER.md)，当前以 [ROUND4](workers/ROUND4.md) 和 [证据补充协议](../../contracts/R4-EVIDENCE.md) 为准，评审见 [第三轮统筹报告](../reports/COORDINATOR-R3.md)。W1 接管存储后台，W2 专注账本；root 与集群管理写操作继续留到联合验收。
+最新状态：第四轮已在 `integration/review-round4` 合成，本机存储/工作区生命周期、模板计划与网页真实 API 复验通过，见 [第四轮统筹报告](../reports/COORDINATOR-R4.md)。当前进入[用户界面验收](PORTAL-PREVIEW.md)与官方候选准备，旧 worker 提示词保留作历史。采用 [ADR-002](ADR-002-OFFICIAL-CODER.md)，公开契约不变；真实集群/存储与官方 Coder 验收尚未完成，root 与集群写继续待联合验收。
 
 下文是第一轮分工与背景的保留记录。其中“注入 Coder 源码的策略 bridge/网页”已被 ADR-002 替代，不能继续作为新开发或部署方案；W4 的当前目标为独立 Lab Portal。
 
