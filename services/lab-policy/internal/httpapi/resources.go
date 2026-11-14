@@ -1,0 +1,123 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/model"
+)
+
+func modelNotFound() error {
+	return model.NewError(model.CodeNotFound, "the object was not found")
+}
+
+func modelUnavailable(msg string) error {
+	return model.NewError(model.CodeUnavailable, "%s", msg).WithRetryable()
+}
+
+func noStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "private, no-store")
+}
+
+// handleResourcesSnapshot serves the cluster inventory. Every authenticated
+// user may read it; it carries no per-user data.
+func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+	noStore(w)
+	if s.Resources == nil {
+		writeErr(w, r, model.NewError(model.CodeUnavailable,
+			"the resource service is not configured").WithDetail("reason", "resources_not_configured"))
+		return
+	}
+	raw, err := s.Resources.Snapshot(r.Context())
+	if err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	var snap resourceSnapshot
+	if err := decodeStrict(raw, &snap); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	if err := s.validateSnapshot(&snap); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+// handleListWorkspaces returns only the verified caller's workspaces.
+func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	noStore(w)
+	limit := 20
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100 {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "limit must be between 1 and 100"))
+			return
+		}
+		limit = n
+	}
+	cursor := r.URL.Query().Get("cursor")
+	if len(cursor) > 1024 || strings.ContainsAny(cursor, "\x00\r\n") {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "cursor is not valid"))
+		return
+	}
+	if s.Workspaces == nil {
+		writeErr(w, r, model.NewError(model.CodeUnavailable,
+			"the Coder access service is not configured").WithDetail("reason", "coder_access_not_configured"))
+		return
+	}
+	raw, err := s.Workspaces.ListOwn(r.Context(), id.SubjectID, limit, cursor)
+	if err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	var list workspaceList
+	if err := decodeStrict(raw, &list); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	if err := s.validateWorkspaceList(&list, id.SubjectID); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// handleWorkspaceConnections returns connection capabilities for one workspace
+// owned by the verified caller.
+func (s *Server) handleWorkspaceConnections(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	noStore(w)
+	wsID, err := uuid.Parse(r.PathValue("workspace_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid workspace id"))
+		return
+	}
+	if s.Workspaces == nil {
+		writeErr(w, r, model.NewError(model.CodeUnavailable,
+			"the Coder access service is not configured").WithDetail("reason", "coder_access_not_configured"))
+		return
+	}
+	raw, err := s.Workspaces.ConnectionsOwn(r.Context(), id.SubjectID, wsID)
+	if err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	var conns workspaceConnections
+	if err := decodeStrict(raw, &conns); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	if err := s.validateConnections(&conns, id.SubjectID, wsID); err != nil {
+		writeErr(w, r, mapReaderError(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, conns)
+}
+
+var _ = json.RawMessage{}

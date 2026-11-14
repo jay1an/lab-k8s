@@ -43,8 +43,12 @@ type Server struct {
 	CoderServicePort     int
 	ProvisionerNamespace string
 	ProvisionerSA        string
-	Logger               *slog.Logger
-	Now                  func() time.Time
+	// Resources and Workspaces are injected providers; nil means not configured.
+	Resources       ResourceSnapshotReader
+	Workspaces      WorkspaceAccessReader
+	CoderPublicHost string
+	Logger          *slog.Logger
+	Now             func() time.Time
 }
 
 type ctxKey int

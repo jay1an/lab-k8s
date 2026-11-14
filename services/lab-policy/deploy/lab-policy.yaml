@@ -20,6 +20,7 @@ stringData:
   LAB_POLICY_CODER_URL: "http://coder.lab-coder-official.svc:8080"
   LAB_POLICY_CODER_TOKEN: "REPLACE_WITH_CODER_SERVICE_TOKEN"
   LAB_POLICY_CSRF_KEY: "REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES"
+  LAB_POLICY_RESOURCES_TOKEN: "REPLACE_WITH_RESOURCES_READ_TOKEN"
   # role:token, one entry per consumer; rotate together with the consumers.
   LAB_POLICY_SERVICE_TOKENS: "runtime:REPLACE_RUNTIME_WITH_AT_LEAST_24_CHARS,storage:REPLACE_STORAGE_WITH_AT_LEAST_24_CHARS,provisioner:REPLACE_PROVISIONER_WITH_AT_LEAST_24_CHARS"
   LAB_POLICY_BOOTSTRAP_ADMIN: ""
@@ -74,6 +75,11 @@ spec:
               value: "coder"
             - name: LAB_POLICY_CODER_PORT
               value: "8080"
+            - name: LAB_POLICY_CODER_PUBLIC_HOST
+              value: "coder.lab.internal"
+            # W1 read-only resource service (proposal; confirm in the shared ref).
+            - name: LAB_POLICY_RESOURCES_URL
+              value: "http://lab-resources.lab-resources.svc:18710"
             - name: LAB_POLICY_PROVISIONER_NAMESPACE
               value: "lab-coder-official"
             - name: LAB_POLICY_PROVISIONER_SA

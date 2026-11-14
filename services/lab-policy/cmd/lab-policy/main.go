@@ -18,6 +18,7 @@ import (
 
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/httpapi"
+	"lab.internal/lab-policy/internal/resources"
 	"lab.internal/lab-policy/internal/store"
 )
 
@@ -83,7 +84,17 @@ func run(logger *slog.Logger) error {
 		}
 	}
 
+	var resourceReader httpapi.ResourceSnapshotReader
+	if rawURL := os.Getenv("LAB_POLICY_RESOURCES_URL"); rawURL != "" {
+		client, err := resources.New(rawURL, os.Getenv("LAB_POLICY_RESOURCES_TOKEN"))
+		if err != nil {
+			return err
+		}
+		resourceReader = client
+	}
+
 	srv := &httpapi.Server{
+		Resources:            resourceReader,
 		Store:                st,
 		Coder:                coder.New(coderURL, coderToken),
 		Tokens:               tokens,
