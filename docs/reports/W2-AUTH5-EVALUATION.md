@@ -1,4 +1,4 @@
-# W2 五字符密码评估（R6C 实测更新）
+# W2 五字符密码评估（R6D 实测闭环）
 
 固定官方 v2.38.7（SHA-256 `5f21f1f1…891859`）的建号/重置校验拒绝 5 位与低熵密码；
 登录只验证 PBKDF2 哈希。用户要求新设/重置继续支持 5 位。
@@ -10,6 +10,20 @@
   OIDC 选项（issuer/client/scopes/groups/allow-signups/email-domain），未观察到许可门；
   `help` 存在不等于可用，仍需真实 IdP 验证。
 - **上游补丁：仅成本对照，不实施。**
+
+## R6D 最终实测
+
+- Keycloak 26.8.2 + JDK 25 + 官方 Coder 2.38.7：5 位新建/登录、管理员重置 5 位、
+  4 位拒绝、旧密码失效全部通过。
+- OIDC 浏览器协议流程（回环）：Cookie/CSRF 通过。
+- 旧 5 位账号 `convert-login` 使用 **`oidc_merge_state`**；数据库 `login_type=oidc`，
+  全新 IdP 会话 UUID 不变，Policy Home 身份不变。
+- 官方 schema 有 `users_email_not_empty`：空邮箱旧账号必须先映射到内部保留域，
+  再 convert；改名不影响 UUID/Home，旧 5 位密码在迁移前仍可登录。
+- IdP 停用/密码重置不会撤销已有 Coder 会话；`/users/logout` 会。
+- 未知域账号 403，外部 redirect 不跳转。
+
+未完成：非空 workspace scoped token（缺合成模板/provisioner）、真实浏览器/TLS。
 
 ## R6C 实测结果（Keycloak 26.8.2 + JDK 25 + 官方 Coder 2.38.7）
 

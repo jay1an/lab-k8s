@@ -29,7 +29,7 @@ CODER_BIN = Path("/home/jay1an/coder/snapshot-2026-11-13/server/coder-2.38.7/bin
 PG_BIN = os.environ.get("PG_BIN", "/home/jay1an/coder/tmp-pg/pg16/usr/lib/postgresql/16/bin")
 PG_LIB = os.environ.get("PG_LIB", "/home/jay1an/coder/tmp-pg/pg16/usr/lib/x86_64-linux-gnu")
 DSN_BASE = os.environ.get("PG_DSN_BASE", "postgres://labpolicy@127.0.0.1:55432")
-OUT = ROOT / "target" / "auth5"
+OUT = ROOT / "target" / "auth5" / ("run-" + uuid.uuid4().hex[:8])
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 RESULTS = []
 
@@ -176,7 +176,7 @@ def start_coderd(port_, dsn, oidc):
         "CODER_OIDC_SCOPES": "openid profile email",
         "CODER_TELEMETRY_ENABLE": "false",
     })
-    log = open(OUT / "coderd.log", "w")
+    log = open(OUT / "coderd.log", "w"); os.chmod(log.name, 0o600)
     proc = subprocess.Popen([str(CODER_BIN), "server", "--postgres-url", dsn,
                              "--http-address", f"127.0.0.1:{port_}", "--access-url", f"http://127.0.0.1:{port_}",
                              "--provisioner-daemons", "0", "--telemetry=false"],
@@ -249,12 +249,13 @@ def main():
     env = dict(os.environ, JAVA_HOME=str(JAVA_HOME),
                PATH=f"{JAVA_HOME}/bin:{os.environ.get('PATH','')}",
                KC_BOOTSTRAP_ADMIN_USERNAME="admin", KC_BOOTSTRAP_ADMIN_PASSWORD="admin-password")
-    kc_log = open(OUT / "keycloak.log", "w")
+    kc_log = open(OUT / "keycloak.log", "w"); os.chmod(kc_log.name, 0o600)
     kc = subprocess.Popen([str(OUT / "kc" / "bin" / "kc.sh"), "start-dev", "--http-host", "127.0.0.1",
                            "--http-port", str(kc_port), "--hostname-strict", "false"],
                           env=env, stdout=kc_log, stderr=subprocess.STDOUT)
     coderd = None
     db = "auth5_" + uuid.uuid4().hex[:8]
+    created_databases = [db]
     try:
         wait(kc_url + "/realms/master")
         admin = KC(kc_url, "admin", "admin-password")
@@ -341,6 +342,7 @@ def main():
              "UPDATE users SET hashed_password=decode('" + legacy.encode().hex() + "','hex') WHERE id='" + str(bob_id) + "'")
         policy_db = "auth5pol_" + uuid.uuid4().hex[:8]
         psql(DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {policy_db}")
+        created_databases.append(policy_db)
         try:
             for migration in sorted((ROOT / "services/lab-policy/migrations").glob("*.sql")):
                 psql(DSN_BASE + f"/{policy_db}?sslmode=disable", migration.read_text())
@@ -366,20 +368,122 @@ def main():
         conv = json.loads(conv_body) if st in (200, 201) else {}
         conv_url = None
         if conv.get("state_string"):
-            conv_url = (base + "/api/v2/users/oidc/callback?state=" +
+            # The frontend uses oidc_merge_state for account conversion; a plain
+            # state is rejected as the wrong login type.
+            conv_url = (base + "/api/v2/users/oidc/callback?oidc_merge_state=" +
                         urllib.parse.quote(conv["state_string"]) + "&redirect=%2Flogin")
         record("convert-login-returns-oidc-url", bool(conv_url), {"status": st})
         if conv_url:
             st, final, page, bob_opener = browser_login(conv_url, bob_jar, None, "bob", "Ab3!x")
-            st_me, bob_me = me(bob_opener, base)
-            record("convert-login-keeps-same-uuid", st_me == 200 and bob_me.get("id") == bob_id,
-                   {"before": bob_id, "after": bob_me.get("id"), "login_type": bob_me.get("login_type")})
+            persisted = psql(DSN_BASE + f"/{db}?sslmode=disable",
+                             "SELECT login_type FROM users WHERE id='" + str(bob_id) + "'")
+            record("convert-login-persists-oidc", persisted == "oidc", {"persisted": persisted})
+            # Conversion can invalidate the old password session; prove success
+            # with a fresh IdP/Coder session, never with the stale cookie.
+            fresh_jar = httpcookie.CookieJar()
+            st2, _, _, fresh_opener = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
+                                                    fresh_jar, None, "bob", "Ab3!x")
+            st_me, bob_me = me(fresh_opener, base)
+            record("convert-login-fresh-session-same-uuid", st_me == 200 and bob_me.get("id") == bob_id,
+                   {"status": st_me, "before": bob_id, "after": bob_me.get("id")})
             record("convert-login-switches-to-oidc", bob_me.get("login_type") == "oidc",
                    {"login_type": bob_me.get("login_type")})
             after_home = psql(DSN_BASE + f"/{policy_db}?sslmode=disable",
                               "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(bob_id) + "'")
             record("convert-login-keeps-home-identity", before_home == after_home,
                    {"before": before_home, "after": after_home})
+
+        # --- legacy empty-email migration ---
+        # The fixed official schema has users_email_not_empty, so an empty email
+        # cannot exist in this version. A legacy empty/placeholder identity must
+        # be migrated to the internal reserved domain before OIDC can match it.
+        erin_email = "erin@users.coder.invalid"
+        st, _, body, _ = http("POST", base + "/api/v2/users",
+                              json_body={"username": "erin", "email": erin_email,
+                                         "password": "ValidPassw0rd!", "organization_ids": [org_id]},
+                              opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
+        erin_id = json.loads(body).get("id") if st == 201 else None
+        salt = os.urandom(16); digest = __import__("hashlib").pbkdf2_hmac("sha256", b"12345", salt, 65535, 64)
+        import base64 as b64
+        legacy_erin = ("$pbkdf2-sha256$65535$" + b64.b64encode(salt).decode().rstrip("=") +
+                       "$" + b64.b64encode(digest).decode().rstrip("="))
+        try:
+            psql(DSN_BASE + f"/{db}?sslmode=disable", "UPDATE users SET email='' WHERE id='" + str(erin_id) + "'")
+            record("official-schema-rejects-empty-email", False, {"accepted": True})
+        except RuntimeError as exc:
+            record("official-schema-rejects-empty-email", "users_email_not_empty" in str(exc),
+                   {"constraint": "users_email_not_empty"})
+        psql(DSN_BASE + f"/{db}?sslmode=disable",
+             "UPDATE users SET hashed_password=decode('" + legacy_erin.encode().hex() + "','hex') WHERE id='" + str(erin_id) + "'")
+        psql(DSN_BASE + f"/{db}?sslmode=disable", "UPDATE users SET username='erin-legacy' WHERE id='" + str(erin_id) + "'")
+        st_renamed, _, renamed_body, _ = http("POST", base + "/api/v2/users/login",
+                                              json_body={"email": erin_email, "password": "12345"})
+        record("legacy-rename-keeps-five-char-password", st_renamed == 201, {"status": st_renamed})
+        policy_db2 = "auth5pol_" + uuid.uuid4().hex[:8]
+        psql(DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {policy_db2}")
+        created_databases.append(policy_db2)
+        for migration in sorted((ROOT / "services/lab-policy/migrations").glob("*.sql")):
+            psql(DSN_BASE + f"/{policy_db2}?sslmode=disable", migration.read_text())
+        psql(DSN_BASE + f"/{policy_db2}?sslmode=disable",
+             "INSERT INTO subjects (coder_user_id, username, tier, is_admin, status) VALUES ('" + str(erin_id) + "','erin-legacy','basic',false,'active');"
+             "INSERT INTO homes (coder_user_id, status, hard_limit_bytes, uid, gid, project_id, volume_name) VALUES ('" + str(erin_id) + "','READY',1073741824,12001,12001,88,'home-erin');")
+        before_erin = psql(DSN_BASE + f"/{policy_db2}?sslmode=disable",
+                           "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(erin_id) + "'")
+        admin.user(realm, "erin", "erin@users.coder.invalid", "12345")
+        erin_jar = httpcookie.CookieJar()
+        erin_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                  urllib.request.HTTPCookieProcessor(erin_jar))
+        st_e, _, erin_login, _ = http("POST", base + "/api/v2/users/login",
+                                      json_body={"email": erin_email, "password": "12345"}, opener=erin_opener)
+        erin_csrf = next((c.value for c in erin_jar if c.name == "csrf_token"), None)
+        st_c, _, erin_conv_body, _ = http("POST", base + f"/api/v2/users/{erin_id}/convert-login",
+                                          json_body={"to_type": "oidc", "password": "12345"},
+                                          opener=erin_opener, headers={"X-CSRF-TOKEN": erin_csrf or ""})
+        erin_state = None
+        if st_c in (200, 201):
+            erin_state = json.loads(erin_conv_body).get("state_string")
+        record("legacy-rename-convert-returns-state", bool(erin_state), {"status": st_c})
+        if erin_state:
+            url = (base + "/api/v2/users/oidc/callback?oidc_merge_state=" +
+                   urllib.parse.quote(erin_state) + "&redirect=%2Flogin")
+            browser_login(url, erin_jar, None, "erin", "12345")
+            fresh_jar = httpcookie.CookieJar()
+            _, _, _, fresh_opener = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
+                                                  fresh_jar, None, "erin", "12345")
+            st_me, erin_me = me(fresh_opener, base)
+            record("legacy-reserved-email-keeps-uuid", st_me == 200 and erin_me.get("id") == erin_id,
+                   {"status": st_me, "same_uuid": erin_me.get("id") == erin_id})
+            record("legacy-rename-does-not-change-uuid", st_me == 200 and erin_me.get("username") == "erin-legacy",
+                   {"username": erin_me.get("username")})
+            after_erin = psql(DSN_BASE + f"/{policy_db2}?sslmode=disable",
+                              "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(erin_id) + "'")
+            record("legacy-home-identity-preserved", before_erin == after_erin,
+                   {"before": before_erin, "after": after_erin})
+
+        # --- revocation matrix ---
+        st_logout, _, _, _ = http("POST", base + "/api/v2/users/logout", opener=opener,
+                                  headers={"X-CSRF-TOKEN": csrf or ""}, json_body={})
+        st_after_logout, _ = me(opener, base)
+        record("coder-logout-invalidates-cookie", st_logout in (200, 204) and st_after_logout == 401,
+               {"logout": st_logout, "me_after": st_after_logout})
+        # IdP password reset must be measured, not assumed to revoke Coder sessions.
+        admin.reset(realm, alice["id"], "Zx9!q")
+        st_after_reset, _ = me(fresh_opener, base)
+        record("idp-password-reset-does-not-revoke-existing-coder-session", st_after_reset == 200,
+               {"session_after_reset": st_after_reset})
+
+        # --- unknown identity and redirect safety ---
+        admin.user(realm, "mallory", "mallory@other.invalid", "12345")
+        mallory_jar = httpcookie.CookieJar()
+        st_m, final_m, body_m, _ = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
+                                                 mallory_jar, None, "mallory", "12345")
+        record("unknown-email-domain-is-rejected", "other.invalid" in body_m or st_m in (400, 401, 403),
+               {"status": st_m, "final_host": urllib.parse.urlparse(final_m).netloc})
+        evil_jar = httpcookie.CookieJar()
+        st_e, final_e, _, _ = browser_login(base + "/api/v2/users/oidc/callback?redirect=https%3A%2F%2Fevil.example",
+                                            evil_jar, None, "alice", "Zx9!q")
+        record("oidc-redirect-does-not-open-redirect", urllib.parse.urlparse(final_e).hostname == "127.0.0.1",
+               {"final_host": urllib.parse.urlparse(final_e).netloc})
 
         (OUT / "results.json").write_text(json.dumps({"cases": RESULTS, "cookies_sent_to": "loopback only"}, indent=2))
         return 0 if all(c["passed"] for c in RESULTS) else 1
@@ -395,10 +499,11 @@ def main():
             kc.wait(timeout=15)
         except subprocess.TimeoutExpired:
             kc.kill()
-        try:
-            psql(DSN_BASE + "/postgres?sslmode=disable", f"DROP DATABASE IF EXISTS {db} WITH (FORCE)")
-        except Exception:
-            pass
+        for name in created_databases:
+            try:
+                psql(DSN_BASE + "/postgres?sslmode=disable", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
