@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **当前R6J已复验，进入R6C收尾**：见 `docs/reports/COORDINATOR-R6J.md`，共同基线 `coordination-round6-closeout-v1`。原28项全部通过，配置20/20、前端45项、实际LiveApi25次、Go/PG/vet通过；W3/W4本轮本机验收通过，无需返工。只继续W1（真实Coder DB比较漏password/file数据、缺表误过及PV volumeName）与W2（旧envFrom Secret遗留、成熟IdP+OIDC/5位实测和非空scoped API）。统筹已下载并完整核验Keycloak26.8.2和Microsoft OpenJDK25，实际version命令均0，路径见R6C-W2；仅工具准备，不是OIDC通过。按 `docs/coordination/workers/ROUND6-CLOSEOUT.md` 和两份R6C提示词，用户新设/重置5位要求不变，不采用直接写密码表方案。统筹只合成/验收/指导，不代写产品；root/集群写/server dry-run/真实恢复/网关/现有Keycloak不动。旧轮次仅历史。
+- **当前R6C复验通过W1，只剩原W2鉴权收尾**：见 `docs/reports/COORDINATOR-R6C.md`，基线 `coordination-round6-auth-review-v1`。原28项、真实Coder DB五项、Policy环境两项及PV/scheduling通过，W1/W3/W4本轮本机验收通过，无需返工。W2真实Keycloak五位新建/重置、新账号OIDC已通过；原实验17/18，转换参数误用state。统筹独立诊断用oidc_merge_state并重新登录，数据库login_type=oidc、全新会话同UUID已证明，但原源码未修；继续原W2按 `docs/coordination/workers/ROUND6-AUTH-FINISH.md` / R6D-W2完成旧空邮箱、有数据scoped API、撤销矩阵和清理。109c866误跟踪507个约193MB生成文件，集成只导入必要四文件，新增ignore；不得整体合入/发布原提交。统筹只指导/合成/验收，不代写产品；root/集群写/server dry-run/真实恢复/已有Keycloak/网关不动。旧轮次仅历史。
 - **当前R6：用户已要求继续，进入官方候选准备**，基线 `coordination-round6-v1`，先读 `docs/coordination/workers/ROUND6.md` 和对应 `R6-W<n>-*.md`。沿用W1–W4，准备可重建产物、官方鉴权兼容、隔离候选与中文发布包，不是重跑R5修复。2026-11-14已只读确认3节点Ready、4张T4、旧Coder/PG仍emptyDir，另有lab-portal/Keycloak/operator等现有服务，不能覆盖。盘点见 `docs/coordination/CANDIDATE-PREP-R6.md`。统筹只指导/验收，实现由worker完成；root、任何集群写、真实DB恢复/部署/切流仍留联合验收。
 - **最新阶段：R5本机集成验收已通过**，见 `docs/reports/COORDINATOR-R5J.md`，定位 `coordination-round5-integrated-v1`。原24项、3个数字边界、模块Go/PG/vet、前端44项、实际LiveApi原9项及新增8项（健康/部分故障各一轮）通过。当前进入用户中文网页联合验收，4190为实际Lab API/独立测试库，最上游Kube/Coder仍模拟，不能当现网或真实PTY/IDE通过。原worker修订已完成，不重发下方历史任务；UI微调及用户意见集中在 `docs/coordination/PORTAL-REVIEW-R5.md`，再给W4。root/现场边界不变。
 - 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：官方 Coder 成品、公开 API、可信模板和独立 Lab API/Portal，不改上游 Coder Go/React，不依赖旧 bridge。第四轮 worker 已交付并由统筹集成，当前现状见 `docs/reports/COORDINATOR-R4.md`，定位标签 `coordination-round4-integrated-v1`。下一阶段先用户界面验收和官方候选准备，不自动重跑旧提示词。接口仍为 `contracts/FREEZE-v1.1.md`、`contracts/R4-EVIDENCE.md` 与公开 Portal v1.1；试点不同 build/改规格先停止并确认释放，不能提前退还运行中占用。
@@ -30,4 +30,4 @@
 - 集群级存储、证书、RBAC、数据库和网关统一集成。部署前生成可审阅的清单、镜像版本及回滚办法，按用户已授权的范围执行。
 - 拉取镜像前盘点现有 OCI 资产和目标节点缓存，按 digest 与架构复用，仅补齐缺项。
 - 完成后更新 `docs/STATUS.md`，记录实现、实际验证和未解决事项。
-- 当前worker将修订状态和验证先写入自己的 `docs/reports/W<n>-R6C.md`（本轮仅W1/W2），保留原报告；统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。
+- 当前worker将修订状态和验证先写入自己的 `docs/reports/W2-R6D.md`（本轮仅原W2），保留原报告；统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。

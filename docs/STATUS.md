@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**当前R6J已合成复验，原28项检查全部通过，进入两人收尾**。见 [统筹报告](reports/COORDINATOR-R6J.md)。配置20/20、Portal45项及实际LiveApi25次、Policy真实PG与vet通过；W3/W4本轮本机验收通过，真实集群/原生连接仍未验收。只继续原W1/W2按 [R6C](coordination/workers/ROUND6-CLOSEOUT.md) 处理Coder恢复漏检/PV引用、旧Secret遗留和5位鉴权闭环。Keycloak26.8.2及JDK25完整包/校验/版本检查已就绪，尚未启动IdP或证明OIDC。基线 `coordination-round6-closeout-v1` 不是部署批准。root、集群写、真实DB/现有Keycloak/网关DNS/TLS和旧平台未改，4190保留；以下为历史。
+**当前R6C复验已关闭W1问题，只留原W2鉴权收尾**，见 [报告](reports/COORDINATOR-R6C.md)。原28项、实际Coder DB五项、Policy环境两项和PV/scheduling通过，W1/W3/W4本轮本机验收通过。真实Keycloak已验证5位新建/重置及新账号OIDC；统筹独立诊断还证明标准转换后OIDC新会话保持UUID，但原W2脚本17/18仍需修正，并补空邮箱/非空scoped API/撤销矩阵。按 [R6D](coordination/workers/ROUND6-AUTH-FINISH.md)，基线 `coordination-round6-auth-review-v1`，无需新增worker。已排除W2误提交的生成环境，认证未正式接线；root/集群写/真实恢复/现有SSO/网关和4190均未变。以下为历史。
 
 **最新：第五轮本机集成验收通过**，产品合成点 `287a685`，完整定位 `coordination-round5-integrated-v1`，详见 [R5J统筹报告](reports/COORDINATOR-R5J.md)。原24项、3个数字边界、Go/独立PG/vet、前端44项通过；实际LiveApi原9项与新增8项都在同一源码版本通过（新8项另跑部分故障一轮）。健康资源200、CPU=124m、非法cursor400、跨用户404、停止后无ready均符合预期。当前可[联合验收中文网页](coordination/PORTAL-PREVIEW.md)，统一4190；实际Lab服务/隔离库，上游Kube/资源/账号/工作区为评审数据，真实终端/IDE与集群/NAS仍待现场。原worker不重发旧任务，界面意见集中[记录](coordination/PORTAL-REVIEW-R5.md)后给W4。root、集群写、现网部署未执行。下方保留各阶段历史。
 

@@ -1,17 +1,17 @@
 # Worker 提示词
 
-**当前派工：[R6C两人收尾](ROUND6-CLOSEOUT.md)，基线 `coordination-round6-closeout-v1`。** 原28项已全通过，[复验报告](../../reports/COORDINATOR-R6J.md)列出新增保全漏检及未完成AUTH5。W3/W4本轮本机验收通过，只继续原W1/W2，无需新增worker；root/集群写/部署仍待联合验收。
+**当前派工：[R6D仅W2鉴权收尾](ROUND6-AUTH-FINISH.md)，基线 `coordination-round6-auth-review-v1`。** [复验报告](../../reports/COORDINATOR-R6C.md)确认W1本机验收通过；真实五位密码/OIDC路线已有关键实证，但原实验仍需修正/补全。W1/W3/W4不再返工，无需新增worker；root/集群写/正式接线待联合验收。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
-| W1 | [真实数据库保全漏检与PV引用](R6C-W1-preservation.md) |
-| W2 | [现成本地工具、旧Secret清理与AUTH5实测](R6C-W2-auth-ready-inputs.md) |
+| W1 | 本轮本机验收通过，无需返工 |
+| W2 | [修正转换实验并补齐鉴权证明](R6D-W2-auth-completion.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
 | W4 | 本轮本机验收通过，无需返工；真实登录/发布待后续 |
 
-**W2原[5位鉴权补充任务](R6F-W2-five-character-auth-evaluation.md)仍是最低要求**。下载慢障碍已由统筹排除，R6C-W2给出了完整校验且version成功的Keycloak/JDK绝对路径；不把工具就绪算OIDC闭环。
+**W2原[5位鉴权补充任务](R6F-W2-five-character-auth-evaluation.md)仍是最低要求**。实际五位密码与新账号OIDC已过；转换应使用oidc_merge_state并建立新会话，统筹已独立验证，不把原实验或旧Cookie假阳性算全通过。原分支误提交生成数据，须从干净共同基线继续。
 
-W1/W2可同时收尾，参数以ROUND6-CLOSEOUT为准，沿用ROUND6-JOINT。原[R6J](ROUND6-JOINT.md)、[R6F](ROUND6-FIXES.md)、[R6](ROUND6.md)及下面记录仅为历史，不重发已关闭任务。现场变更由联合步骤处理。
+仅原W2收尾，参数沿用ROUND6-JOINT/R6C；原[R6C](ROUND6-CLOSEOUT.md)、[R6J](ROUND6-JOINT.md)、[R6F](ROUND6-FIXES.md)及下面记录仅为历史，不重发已关闭任务。现场变更由联合步骤处理。
 
 **当前无需重发旧任务。第五轮本机集成已通过**，见 [R5J统筹报告](../../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。进入[中文网页联合验收](../PORTAL-PREVIEW.md)：4190为实际API/隔离库、上游资源与Coder模拟。用户与统筹意见先集中[记录](../PORTAL-REVIEW-R5.md)，再给W4一份界面微调；现场root/集群/真实IDE仍待联合验收。以下全部为历史派工，不能自动重跑。
 
