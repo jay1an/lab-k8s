@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/coderaccess"
 	"lab.internal/lab-policy/internal/model"
 )
 
@@ -77,6 +78,67 @@ func requireObject(m map[string]json.RawMessage, ctx, key string) (map[string]js
 		return nil, fmt.Errorf("%w: %s is missing %q", errBadUpstream, ctx, key)
 	}
 	return objectKeys(raw, ctx+"."+key)
+}
+
+func isNull(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "null" }
+
+func isNumber(raw json.RawMessage) bool {
+	if isNull(raw) {
+		return false
+	}
+	var n json.Number
+	return json.Unmarshal(raw, &n) == nil
+}
+
+func isString(raw json.RawMessage) bool {
+	if isNull(raw) {
+		return false
+	}
+	var v string
+	return json.Unmarshal(raw, &v) == nil
+}
+
+func isBool(raw json.RawMessage) bool {
+	if isNull(raw) {
+		return false
+	}
+	var v bool
+	return json.Unmarshal(raw, &v) == nil
+}
+
+// requireNumbers rejects a missing, null or non-numeric value. A key being
+// present is not enough: null must never decode into a zero amount.
+func requireNumbers(m map[string]json.RawMessage, ctx string, keys ...string) error {
+	for _, k := range keys {
+		raw, ok := m[k]
+		if !ok {
+			return fmt.Errorf("%w: %s is missing %q", errBadUpstream, ctx, k)
+		}
+		if !isNumber(raw) {
+			return fmt.Errorf("%w: %s.%s is not a number", errBadUpstream, ctx, k)
+		}
+	}
+	return nil
+}
+
+// requireVector checks an object vector; nullable allows the whole object to be
+// null, but never lets a present object omit or null an inner amount.
+func requireVector(m map[string]json.RawMessage, ctx, key string, nullable bool) error {
+	raw, ok := m[key]
+	if !ok {
+		return fmt.Errorf("%w: %s is missing %q", errBadUpstream, ctx, key)
+	}
+	if isNull(raw) {
+		if nullable {
+			return nil
+		}
+		return fmt.Errorf("%w: %s.%s must not be null", errBadUpstream, ctx, key)
+	}
+	obj, err := objectKeys(raw, ctx+"."+key)
+	if err != nil {
+		return err
+	}
+	return requireNumbers(obj, ctx+"."+key, "cpu_millis", "memory_bytes", "gpu_cards")
 }
 
 func requireArray(m map[string]json.RawMessage, ctx, key string) ([]json.RawMessage, error) {
@@ -188,6 +250,14 @@ func checkSourcesPresence(m map[string]json.RawMessage, ctx string) error {
 		if err := requireKeys(src, ctx+"."+k, "status", "observed_at", "fresh_until", "reason_code"); err != nil {
 			return err
 		}
+		if !isString(src["status"]) {
+			return fmt.Errorf("%w: %s.%s.status type", errBadUpstream, ctx, k)
+		}
+		for _, f := range []string{"observed_at", "fresh_until", "reason_code"} {
+			if !isNull(src[f]) && !isString(src[f]) {
+				return fmt.Errorf("%w: %s.%s.%s type", errBadUpstream, ctx, k, f)
+			}
+		}
 	}
 	return nil
 }
@@ -201,6 +271,9 @@ func checkSnapshotPresence(raw json.RawMessage) error {
 	}
 	if err := requireKeys(m, "snapshot", "generated_at", "sources", "summary", "nodes"); err != nil {
 		return err
+	}
+	if !isString(m["generated_at"]) {
+		return fmt.Errorf("%w: generated_at type", errBadUpstream)
 	}
 	srcObj, err := requireObject(m, "snapshot", "sources")
 	if err != nil {
@@ -217,12 +290,36 @@ func checkSnapshotPresence(raw json.RawMessage) error {
 		"physical_gpu_count", "capacity", "allocatable", "allocated", "remaining", "usage"); err != nil {
 		return err
 	}
-	for _, k := range []string{"capacity", "allocatable"} {
-		v, err := requireObject(sum, "summary", k)
+	if !isString(sum["scope"]) {
+		return fmt.Errorf("%w: summary.scope is not a string", errBadUpstream)
+	}
+	if err := requireNumbers(sum, "summary", "node_count", "ready_node_count"); err != nil {
+		return err
+	}
+	for _, k := range []string{"eligible_node_count", "physical_gpu_count"} {
+		if !isNull(sum[k]) && !isNumber(sum[k]) {
+			return fmt.Errorf("%w: summary.%s is not a number or null", errBadUpstream, k)
+		}
+	}
+	if err := requireVector(sum, "summary", "capacity", false); err != nil {
+		return err
+	}
+	if err := requireVector(sum, "summary", "allocatable", false); err != nil {
+		return err
+	}
+	for _, k := range []string{"allocated", "remaining"} {
+		if err := requireVector(sum, "summary", k, true); err != nil {
+			return err
+		}
+	}
+	if raw, ok := sum["usage"]; !ok {
+		return fmt.Errorf("%w: summary is missing %q", errBadUpstream, "usage")
+	} else if !isNull(raw) {
+		obj, err := objectKeys(raw, "summary.usage")
 		if err != nil {
 			return err
 		}
-		if err := requireKeys(v, "summary."+k, "cpu_millis", "memory_bytes", "gpu_cards"); err != nil {
+		if err := requireNumbers(obj, "summary.usage", "cpu_millis", "memory_bytes"); err != nil {
 			return err
 		}
 	}
@@ -240,12 +337,44 @@ func checkSnapshotPresence(raw json.RawMessage) error {
 			"physical_gpu_count", "gpu_devices_complete", "gpu_devices", "sources"); err != nil {
 			return err
 		}
-		for _, k := range []string{"capacity", "allocatable"} {
-			v, err := requireObject(n, "node", k)
+		if !isString(n["name"]) || !isString(n["role"]) {
+			return fmt.Errorf("%w: node name/role type", errBadUpstream)
+		}
+		for _, k := range []string{"role_note"} {
+			if !isNull(n[k]) && !isString(n[k]) {
+				return fmt.Errorf("%w: node.%s type", errBadUpstream, k)
+			}
+		}
+		for _, k := range []string{"ready", "workspace_eligible"} {
+			if !isNull(n[k]) && !isBool(n[k]) {
+				return fmt.Errorf("%w: node.%s type", errBadUpstream, k)
+			}
+		}
+		if !isBool(n["cordoned"]) || !isBool(n["gpu_devices_complete"]) {
+			return fmt.Errorf("%w: node boolean type", errBadUpstream)
+		}
+		if !isNull(n["physical_gpu_count"]) && !isNumber(n["physical_gpu_count"]) {
+			return fmt.Errorf("%w: node physical_gpu_count type", errBadUpstream)
+		}
+		if err := requireVector(n, "node", "capacity", false); err != nil {
+			return err
+		}
+		if err := requireVector(n, "node", "allocatable", false); err != nil {
+			return err
+		}
+		for _, k := range []string{"allocated", "remaining"} {
+			if err := requireVector(n, "node", k, true); err != nil {
+				return err
+			}
+		}
+		if raw, ok := n["usage"]; !ok {
+			return fmt.Errorf("%w: node is missing %q", errBadUpstream, "usage")
+		} else if !isNull(raw) {
+			obj, err := objectKeys(raw, "node.usage")
 			if err != nil {
 				return err
 			}
-			if err := requireKeys(v, "node."+k, "cpu_millis", "memory_bytes", "gpu_cards"); err != nil {
+			if err := requireNumbers(obj, "node.usage", "cpu_millis", "memory_bytes"); err != nil {
 				return err
 			}
 		}
@@ -268,6 +397,19 @@ func checkSnapshotPresence(raw json.RawMessage) error {
 			if err := requireKeys(d, "gpu_device", "index", "model", "memory_total_bytes",
 				"memory_used_bytes", "utilization_percent", "allocation", "pool_id", "permission_label"); err != nil {
 				return err
+			}
+			if !isNumber(d["index"]) || !isString(d["allocation"]) {
+				return fmt.Errorf("%w: gpu_device index/allocation type", errBadUpstream)
+			}
+			for _, k := range []string{"memory_total_bytes", "memory_used_bytes", "utilization_percent"} {
+				if !isNull(d[k]) && !isNumber(d[k]) {
+					return fmt.Errorf("%w: gpu_device.%s type", errBadUpstream, k)
+				}
+			}
+			for _, k := range []string{"model", "pool_id", "permission_label"} {
+				if !isNull(d[k]) && !isString(d[k]) {
+					return fmt.Errorf("%w: gpu_device.%s type", errBadUpstream, k)
+				}
 			}
 		}
 	}
@@ -667,6 +809,9 @@ func (s *Server) validateConnectionURL(raw string) error {
 func mapReaderError(err error) error {
 	if errors.Is(err, coder.ErrNotFound) {
 		return model.NewError(model.CodeNotFound, "the object was not found")
+	}
+	if errors.Is(err, coderaccess.ErrInvalidRequest) {
+		return model.NewError(model.CodeValidationFailed, "the request input is not valid")
 	}
 	return modelUnavailable("the upstream resource data is unavailable")
 }
