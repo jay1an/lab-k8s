@@ -143,6 +143,16 @@ variable "scratch_supply_ready" {
   default     = false
 }
 
+variable "lab_policy_helper" {
+  description = "Helper binary used by the admission gate. Use an absolute path on the provisioner runtime pack (for example /opt/lab/runtime/bin/lab-policy-helper) or a name resolvable on PATH."
+  type        = string
+  default     = "lab-policy-helper"
+  validation {
+    condition     = can(regex("^(/|[A-Za-z0-9._-]+)[A-Za-z0-9._/-]*$", var.lab_policy_helper)) && !strcontains(var.lab_policy_helper, "..")
+    error_message = "Use a plain or absolute helper path without traversal."
+  }
+}
+
 variable "enable_vscode_web" {
   description = "Enable the owner-only browser editor on workspace images that ship code-server."
   type        = bool
@@ -401,7 +411,7 @@ locals {
 
 data "external" "lab_policy_admit" {
   count   = local.gate_enabled ? 1 : 0
-  program = ["lab-policy-helper"]
+  program = [var.lab_policy_helper]
 
   query = {
     owner_id       = data.coder_workspace_owner.current.id

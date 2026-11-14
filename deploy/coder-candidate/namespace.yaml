@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-coder-official
+  labels:
+    app.kubernetes.io/part-of: lab-candidate
+    lab.example/managed-by: coder-candidate
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

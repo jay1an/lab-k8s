@@ -1,0 +1,21 @@
+# Non-secret candidate configuration. Every value is an input; the renderer
+# refuses to print a manifest while a placeholder is still present.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coder-env
+  namespace: lab-coder-official
+  labels:
+    app.kubernetes.io/name: coder
+    app.kubernetes.io/part-of: lab-candidate
+data:
+  CODER_ACCESS_URL: "__CODER_ACCESS_URL__"
+  CODER_WILDCARD_ACCESS_URL: "__CODER_WILDCARD_ACCESS_URL__"
+  CODER_HTTP_ADDRESS: "0.0.0.0:3000"
+  CODER_TELEMETRY_ENABLE: "false"
+  CODER_OAUTH2_GITHUB_DEFAULT_PROVIDER_ENABLE: "false"
+  CODER_DERP_SERVER_STUN_ADDRESSES: "disable"
+  # The Lab helper is looked up by absolute path on the runtime pack.
+  LAB_POLICY_HELPER_PATH: "/opt/lab/runtime/bin/lab-policy-helper"
+  TF_CLI_CONFIG_FILE: "/opt/lab/runtime/terraformrc"
+  PATH: "/opt/lab/runtime/bin:/usr/local/bin:/usr/bin:/bin"
