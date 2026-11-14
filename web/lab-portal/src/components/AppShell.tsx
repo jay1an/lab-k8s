@@ -2,8 +2,9 @@ import type { ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { usePortal } from '../portal/PortalProvider'
 import { tierLabel } from '../lib/format'
-import { personaLabel, type Persona } from '../api/fixtures'
-import { Pill } from './ui'
+import type { Persona } from '../api/fixtures'
+import type { ResourceScenario } from '../api/resources-fixtures'
+import { copy } from '../i18n/zh'
 
 interface NavItem {
   to: string
@@ -12,18 +13,35 @@ interface NavItem {
 }
 
 const memberNav: NavItem[] = [
-  { to: '/', label: 'Overview', end: true },
-  { to: '/requests', label: 'My requests' },
-  { to: '/grants', label: 'My grants' },
-  { to: '/storage', label: 'Storage' },
+  { to: '/', label: copy.nav.overview, end: true },
+  { to: '/resources', label: copy.nav.resources },
+  { to: '/workspaces', label: copy.nav.workspaces },
+  { to: '/requests', label: copy.nav.requests },
+  { to: '/grants', label: copy.nav.grants },
+  { to: '/storage', label: copy.nav.storage },
 ]
 
 const adminNav: NavItem[] = [
-  { to: '/admin/approvals', label: 'Approvals' },
-  { to: '/admin/users', label: 'Users & quotas' },
-  { to: '/admin/grants', label: 'Grants' },
-  { to: '/admin/audit', label: 'Audit log' },
+  { to: '/admin/approvals', label: copy.nav.approvals },
+  { to: '/admin/users', label: copy.nav.users },
+  { to: '/admin/grants', label: copy.nav.adminGrants },
+  { to: '/admin/audit', label: copy.nav.audit },
 ]
+
+const personaZh: Record<Persona, string> = {
+  basic: '基础成员',
+  gpu: 'GPU 成员',
+  advanced: '全池成员',
+  admin: '平台管理员（基础等级）',
+  onboarding: '新成员（Home 未配置）',
+}
+
+const scenarioZh: Record<ResourceScenario, string> = {
+  fresh: copy.preview.scenarioFresh,
+  degraded: copy.preview.scenarioDegraded,
+  unknown: copy.preview.scenarioUnknown,
+  unsafe: copy.preview.scenarioUnsafe,
+}
 
 function NavSection({ title, items }: { title: string; items: NavItem[] }) {
   return (
@@ -57,29 +75,26 @@ export function AppShell({ children }: { children?: ReactNode }) {
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
-            LP
+            实
           </span>
           <span>
-            <strong>Lab Portal</strong>
-            <span className="brand-sub">Coder pilot</span>
+            <strong>{copy.app.name}</strong>
+            <span className="brand-sub">{copy.app.pilot}</span>
           </span>
         </div>
 
-        <NavSection title="Member" items={memberNav} />
-        {isAdmin ? <NavSection title="Platform Admin" items={adminNav} /> : null}
+        <NavSection title={copy.nav.member} items={memberNav} />
+        {isAdmin ? <NavSection title={copy.nav.admin} items={adminNav} /> : null}
 
         <div className="nav-section">
-          <p className="nav-title">Coder</p>
+          <p className="nav-title">{copy.nav.coder}</p>
           <a className="nav-link nav-link-external" href="/workspaces">
-            Workspaces <span aria-hidden="true">↗</span>
+            {copy.nav.coderWorkspaces} <span aria-hidden="true">↗</span>
           </a>
           <a className="nav-link nav-link-external" href="/templates">
-            Templates <span aria-hidden="true">↗</span>
+            {copy.nav.templates} <span aria-hidden="true">↗</span>
           </a>
-          <p className="nav-hint">
-            Terminal, SSH, VS Code and JupyterLab open from a workspace in Coder. The portal does not proxy those
-            connections.
-          </p>
+          <p className="nav-hint">{copy.nav.coderHint}</p>
         </div>
 
         <div className="sidebar-footer">
@@ -92,15 +107,15 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 <strong>{me.subject.display_name ?? me.subject.username}</strong>
                 <span className="muted small">
                   {tierLabel(me.subject.tier)}
-                  {me.subject.is_admin ? ' · Platform Admin' : ''}
+                  {me.subject.is_admin ? ' · 平台管理员' : ''}
                 </span>
               </span>
             </div>
           ) : null}
           <p className="sidebar-meta">
-            Portal 0.1 · Public API v1.1
+            {copy.app.version}
             <br />
-            {env.mode === 'fixture' ? 'Fixture preview' : 'Live'} · {title}
+            {env.mode === 'fixture' ? copy.app.fixture : copy.app.live} · {title}
           </p>
         </div>
       </aside>
@@ -108,16 +123,21 @@ export function AppShell({ children }: { children?: ReactNode }) {
       <main className="main">
         {env.mode === 'live' && reviewEnvironment ? (
           <div className="preview-banner" role="status">
-            <strong>Review environment.</strong>{' '}
-            Accounts and workspaces are simulated. Changes stay in this test environment.
+            <strong>{copy.app.reviewBannerTitle}</strong> {copy.app.reviewBannerBody}
           </div>
         ) : null}
         {env.mode === 'fixture' ? (
           <div className="preview-banner" role="status">
-            <strong>Preview mode — synthetic data.</strong>{' '}
+            <strong>{copy.app.previewTitle}</strong>{' '}
             <span>
-              This build is not connected to the live Lab API. Actions only change this browser tab. Persona:{' '}
-              <strong>{personaLabel((env.persona ?? 'basic') as Persona)}</strong>.
+              {copy.app.previewBody} {copy.app.persona}：
+              <strong>{personaZh[(env.persona ?? 'basic') as Persona]}</strong>
+              {env.scenario !== 'fresh' ? (
+                <>
+                  {' '}
+                  · {copy.app.scenario}：<strong>{scenarioZh[env.scenario]}</strong>
+                </>
+              ) : null}
             </span>
           </div>
         ) : null}
@@ -129,19 +149,20 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
 function initials(name: string): string {
   const parts = name.split(/[\s._-]+/).filter(Boolean)
+  if (parts.length === 1) return (parts[0] ?? '?').slice(0, 1).toUpperCase()
   return (parts[0]?.[0] ?? '?').toUpperCase() + (parts[1]?.[0]?.toUpperCase() ?? '')
 }
 
 function routeTitle(pathname: string): string {
-  if (pathname.startsWith('/admin/approvals')) return 'approvals'
-  if (pathname.startsWith('/admin/users')) return 'users'
-  if (pathname.startsWith('/admin/grants')) return 'grants'
-  if (pathname.startsWith('/admin/audit')) return 'audit'
-  if (pathname.startsWith('/admin')) return 'admin'
-  if (pathname.startsWith('/requests')) return 'requests'
-  if (pathname.startsWith('/grants')) return 'grants'
-  if (pathname.startsWith('/storage')) return 'storage'
-  return 'overview'
+  if (pathname.startsWith('/admin/approvals')) return copy.nav.approvals
+  if (pathname.startsWith('/admin/users')) return copy.nav.users
+  if (pathname.startsWith('/admin/grants')) return copy.nav.adminGrants
+  if (pathname.startsWith('/admin/audit')) return copy.nav.audit
+  if (pathname.startsWith('/admin')) return copy.nav.admin
+  if (pathname.startsWith('/resources')) return copy.nav.resources
+  if (pathname.startsWith('/workspaces')) return copy.nav.workspaces
+  if (pathname.startsWith('/requests')) return copy.nav.requests
+  if (pathname.startsWith('/grants')) return copy.nav.grants
+  if (pathname.startsWith('/storage')) return copy.nav.storage
+  return copy.nav.overview
 }
-
-export { Pill }

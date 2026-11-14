@@ -6,6 +6,7 @@ import { GrantTable } from '../components/tables'
 import { CopyButton } from '../components/CopyButton'
 import { Alert, PageHeader, Pill, Section } from '../components/ui'
 import { tierLabel } from '../lib/format'
+import { copy } from '../i18n/zh'
 import type { Pool } from '../api/types'
 
 export function OverviewPage() {
@@ -22,24 +23,23 @@ export function OverviewPage() {
   return (
     <>
       <PageHeader
-        title="Overview"
-        description="Your access, quota and storage at a glance."
+        title={copy.overview.title}
+        description={copy.overview.subtitle}
         actions={
           <>
             <button type="button" className="btn btn-ghost" onClick={reload}>
-              Refresh
+              {copy.common.refresh}
             </button>
             <Link className="btn btn-primary" to="/requests/new">
-              Request resources
+              {copy.common.requestResources}
             </Link>
           </>
         }
       />
 
       {suspended ? (
-        <Alert tone="danger" title="Account suspended">
-          Your account is on hold. Workspaces cannot start and new requests are not accepted until an administrator
-          re-activates it.
+        <Alert tone="danger" title={copy.overview.suspendedTitle}>
+          {copy.overview.suspendedBody}
         </Alert>
       ) : null}
 
@@ -55,42 +55,41 @@ export function OverviewPage() {
         </div>
         <div className="identity-badges">
           <Pill tone="info">{tierLabel(subject.tier)}</Pill>
-          {subject.is_admin ? <Pill tone="warning">Platform Admin</Pill> : null}
-          <Pill tone={suspended ? 'danger' : 'success'}>{suspended ? 'Suspended' : 'Active'}</Pill>
+          {subject.is_admin ? <Pill tone="warning">平台管理员</Pill> : null}
+          <Pill tone={suspended ? 'danger' : 'success'}>{suspended ? '已停用' : '正常'}</Pill>
         </div>
       </section>
 
       <details className="identity-details">
-        <summary>Account details</summary>
+        <summary>{copy.overview.accountDetails}</summary>
         <div className="identity-details-body">
-          <span className="muted small">Stable account ID (used for storage and grants)</span>
+          <span className="muted small">{copy.overview.stableId}</span>
           <code className="mono identity-uuid">{subject.coder_user_id}</code>
           <CopyButton value={subject.coder_user_id} />
         </div>
       </details>
 
       {subject.tier === 'advanced' && !subject.is_admin ? (
-        <Alert tone="info" title="You have All-Pool access">
-          Standard GPU requests are direct within your quota; Premium stays closed until the hardware is available.
-          Platform-admin tools are a separate role and are not included with this tier.
+        <Alert tone="info" title={copy.overview.allPoolTitle}>
+          {copy.overview.allPoolBody}
         </Alert>
       ) : null}
 
       <HomeCard home={home} isAdmin={subject.is_admin} />
 
       <Section
-        title="Quota"
-        description="What you can use, what is running, and what is left."
+        title={copy.overview.quotaTitle}
+        description={copy.overview.quotaDesc}
         actions={
           <Link className="btn btn-small btn-ghost" to="/requests">
-            View requests
+            {copy.overview.viewRequests}
           </Link>
         }
       >
         <QuotaGrid view={usage} />
       </Section>
 
-      <Section title="Resource pools" description="What each pool offers right now.">
+      <Section title={copy.overview.poolsTitle} description={copy.overview.poolsDesc}>
         <div className="pool-grid">
           {pools.map((pool) => (
             <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} />
@@ -99,40 +98,39 @@ export function OverviewPage() {
       </Section>
 
       <Section
-        title="Active grants"
-        description="Time-limited access approved for you."
+        title={copy.overview.grantsTitle}
+        description={copy.overview.grantsDesc}
         actions={
           <Link className="btn btn-small btn-ghost" to="/grants">
-            All grants
+            {copy.overview.allGrants}
           </Link>
         }
       >
-        <GrantTable
-          items={visibleGrants}
-          empty="No active or scheduled grants."
-          emptyHint="Request a GPU pool when you need temporary access beyond your tier."
-        />
-        <p className="quota-footnote">
-          A grant adds access for its time window. It does not reserve a GPU, and your quota still applies when a
-          workspace starts.
-        </p>
+        <GrantTable items={visibleGrants} empty={copy.overview.grantsEmpty} emptyHint={copy.overview.grantsEmptyHint} />
+        <p className="quota-footnote">{copy.overview.grantNote}</p>
       </Section>
 
-      <Section title="Next step" description="Workspaces run in Coder.">
+      <Section title={copy.overview.nextTitle} description={copy.overview.nextDesc}>
         <div className="next-steps">
           <div>
-            <h3>Create or open a workspace in Coder</h3>
-            <p className="muted">
-              Coder provides Terminal, SSH, VS Code, JupyterLab and port previews. A workspace can start once Home is
-              ready and your quota allows its size.
+            <h3>{copy.overview.nextHeading}</h3>
+            <p className="muted">{copy.overview.nextBody}</p>
+            <p className="muted small">
+              <Link className="link" to="/resources">
+                {copy.nav.resources}
+              </Link>
+              {' · '}
+              <Link className="link" to="/workspaces">
+                {copy.nav.workspaces}
+              </Link>
             </p>
           </div>
           <div className="next-actions">
             <a className="btn btn-primary" href="/workspaces">
-              Open Workspaces
+              {copy.overview.openWorkspaces}
             </a>
             <a className="btn btn-secondary" href="/templates">
-              Browse templates
+              {copy.overview.browseTemplates}
             </a>
           </div>
         </div>

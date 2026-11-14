@@ -1,7 +1,7 @@
 import type { UsageView } from '../api/types'
 import { formatBytes, formatCount, formatCountLimit, formatCpu, formatCpuLimit, NOT_CONFIGURED } from '../lib/format'
+import { copy } from '../i18n/zh'
 import { Alert, Unknown } from './ui'
-import { scratchSupplyEnabled } from '../lib/capabilities'
 
 interface QuotaRow {
   key: string
@@ -20,7 +20,7 @@ function rowsFor(view: UsageView): QuotaRow[] {
   return [
     {
       key: 'cpu',
-      label: 'CPU',
+      label: copy.quota.cpu,
       limit: limits.cpu_millicores,
       used: usage.cpu_millicores,
       reserved: reserved.cpu_millicores,
@@ -31,7 +31,7 @@ function rowsFor(view: UsageView): QuotaRow[] {
     },
     {
       key: 'memory',
-      label: 'Memory',
+      label: copy.quota.memory,
       limit: limits.memory_bytes,
       used: usage.memory_bytes,
       reserved: reserved.memory_bytes,
@@ -42,40 +42,40 @@ function rowsFor(view: UsageView): QuotaRow[] {
     },
     {
       key: 'gpu-standard',
-      label: 'Standard GPU',
+      label: copy.quota.gpuStandard,
       limit: limits.gpu_standard,
       used: usage.gpu_standard,
       reserved: reserved.gpu_standard,
       remaining: effective.gpu_standard,
-      unit: 'GPUs',
+      unit: copy.quota.gpus,
       format: (value) => formatCount(value),
       formatLimit: formatCountLimit,
     },
     {
       key: 'gpu-premium',
-      label: 'Premium GPU',
+      label: copy.quota.gpuPremium,
       limit: limits.gpu_premium,
       used: usage.gpu_premium,
       reserved: reserved.gpu_premium,
       remaining: effective.gpu_premium,
-      unit: 'GPUs',
+      unit: copy.quota.gpus,
       format: (value) => formatCount(value),
       formatLimit: formatCountLimit,
     },
     {
       key: 'workspaces',
-      label: 'Workspaces',
+      label: copy.quota.workspaces,
       limit: limits.max_workspaces,
       used: usage.workspaces,
       reserved: reserved.workspaces,
       remaining: effective.workspaces,
-      unit: '',
+      unit: copy.quota.workspacesUnit,
       format: (value) => formatCount(value),
       formatLimit: formatCountLimit,
     },
     {
       key: 'scratch',
-      label: 'Scratch',
+      label: copy.quota.scratch,
       limit: limits.scratch_bytes,
       used: usage.scratch_bytes,
       reserved: reserved.scratch_bytes,
@@ -86,7 +86,7 @@ function rowsFor(view: UsageView): QuotaRow[] {
     },
     {
       key: 'home',
-      label: 'Home',
+      label: copy.quota.home,
       limit: limits.home_bytes,
       used: usage.home_bytes,
       reserved: reserved.home_bytes,
@@ -103,8 +103,8 @@ function isUnknown(value: number | null | undefined): boolean {
 }
 
 function suffix(row: QuotaRow): string | null {
-  if (row.key === 'gpu-standard' || row.key === 'gpu-premium') return 'GPUs'
-  if (row.key === 'workspaces') return 'workspaces'
+  if (row.key === 'gpu-standard' || row.key === 'gpu-premium') return copy.quota.gpus
+  if (row.key === 'workspaces') return copy.quota.workspacesUnit
   return null
 }
 
@@ -116,20 +116,18 @@ export function QuotaGrid({ view }: { view: UsageView }) {
   return (
     <div className="quota-block">
       {unknownUsage ? (
-        <Alert tone="warning" title="Real usage is unavailable">
-          Live usage could not be read. Your limits are still shown, but used and remaining amounts are unknown — not
-          zero, and not free capacity.
+        <Alert tone="warning" title={copy.quota.unknownTitle}>
+          {copy.quota.unknownBody}
         </Alert>
       ) : null}
       {mixed ? (
-        <Alert tone="warning" title="Partly reported usage">
-          Some figures are estimates until the next usage update. Treat the remaining amount as approximate.
+        <Alert tone="warning" title={copy.quota.mixedTitle}>
+          {copy.quota.mixedBody}
         </Alert>
       ) : null}
       {view.over_budget ? (
-        <Alert tone="danger" title="Over budget">
-          Usage plus reservations exceed at least one limit. New workspaces that need that resource will be refused;
-          running workloads are not stopped automatically.
+        <Alert tone="danger" title={copy.quota.overTitle}>
+          {copy.quota.overBody}
         </Alert>
       ) : null}
       <div className="quota-grid">
@@ -137,10 +135,7 @@ export function QuotaGrid({ view }: { view: UsageView }) {
           <QuotaCard key={row.key} row={row} />
         ))}
       </div>
-      <p className="quota-footnote">
-        Used is what running workspaces consume; reserved is approved capacity that is not running yet. Remaining =
-        limit − used − reserved.
-      </p>
+      <p className="quota-footnote">{copy.quota.footnote}</p>
     </div>
   )
 }
@@ -148,18 +143,18 @@ export function QuotaGrid({ view }: { view: UsageView }) {
 function QuotaCard({ row }: { row: QuotaRow }) {
   const noLimit = isUnknown(row.limit)
   const usedUnknown = isUnknown(row.used)
-  // Scratch at exactly 0 is a disabled pilot capability, not an empty disk.
-  const scratchDisabled = row.key === 'scratch' && (!scratchSupplyEnabled || row.limit === 0)
+  // Scratch 为 0 或能力关闭时表示试点未交付，而不是“空盘”。
+  const scratchDisabled = row.key === 'scratch'
   return (
     <div className={`quota-card${noLimit || scratchDisabled ? ' quota-card-unset' : ''}`}>
       <div className="quota-head">
         <span className="quota-label">{row.label}</span>
-        {noLimit ? <span className="quota-tag">Not configured</span> : null}
-        {scratchDisabled ? <span className="quota-tag">Not enabled</span> : null}
+        {scratchDisabled ? <span className="quota-tag">{copy.common.notEnabled}</span> : null}
+        {!scratchDisabled && noLimit ? <span className="quota-tag">{copy.common.notConfigured}</span> : null}
       </div>
       <p className="quota-value">
         {scratchDisabled ? (
-          'Not enabled'
+          copy.common.notEnabled
         ) : noLimit ? (
           NOT_CONFIGURED
         ) : isUnknown(row.remaining) ? (
@@ -167,29 +162,29 @@ function QuotaCard({ row }: { row: QuotaRow }) {
         ) : (
           <>
             {row.formatLimit(row.remaining)}
-            <span className="quota-value-suffix">{[suffix(row), 'left'].filter(Boolean).join(' ')}</span>
+            <span className="quota-value-suffix">{[suffix(row), copy.quota.left].filter(Boolean).join(' ')}</span>
           </>
         )}
       </p>
       <dl className="quota-detail">
         <div>
-          <dt>Limit</dt>
+          <dt>{copy.quota.limit}</dt>
           <dd>
             {scratchDisabled ? (
-              <span className="muted">Not available in this pilot</span>
+              <span className="muted">{copy.quota.notEnabledPilot}</span>
             ) : noLimit ? (
-              <span className="muted">Not configured</span>
+              <span className="muted">{copy.common.notConfigured}</span>
             ) : (
               row.formatLimit(row.limit)
             )}
           </dd>
         </div>
         <div>
-          <dt>Used</dt>
+          <dt>{copy.quota.used}</dt>
           <dd>{scratchDisabled || usedUnknown ? <span className="muted">—</span> : row.format(row.used)}</dd>
         </div>
         <div>
-          <dt>Reserved</dt>
+          <dt>{copy.quota.reserved}</dt>
           <dd>{scratchDisabled || isUnknown(row.reserved) ? <span className="muted">—</span> : row.format(row.reserved)}</dd>
         </div>
       </dl>

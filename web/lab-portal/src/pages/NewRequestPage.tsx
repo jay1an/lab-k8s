@@ -4,8 +4,9 @@ import { ApiError } from '../api'
 import { formatSpec } from '../api/client'
 import type { AccessRequest, CreateRequest, PoolId, ResourceSpec } from '../api/types'
 import { usePortal } from '../portal/PortalProvider'
-import { Alert, ErrorState, Field, PageHeader, Section, Pill } from '../components/ui'
+import { Alert, ErrorState, Field, PageHeader, Pill, Section } from '../components/ui'
 import { formatDuration, poolLabel } from '../lib/format'
+import { copy } from '../i18n/zh'
 
 interface FormState {
   pool: PoolId
@@ -24,11 +25,11 @@ const DEFAULTS: Record<PoolId, Omit<FormState, 'pool' | 'reason'>> = {
 }
 
 const DURATION_PRESETS = [
-  { label: '1 h', hours: 1 },
-  { label: '6 h', hours: 6 },
-  { label: '12 h', hours: 12 },
-  { label: '24 h', hours: 24 },
-  { label: '72 h', hours: 72 },
+  { label: '1 小时', hours: 1 },
+  { label: '6 小时', hours: 6 },
+  { label: '12 小时', hours: 12 },
+  { label: '24 小时', hours: 24 },
+  { label: '72 小时', hours: 72 },
 ]
 
 function newIdempotencyKey(): string {
@@ -106,36 +107,34 @@ export function NewRequestPage() {
   if (created) {
     return (
       <>
-        <PageHeader title="Request submitted" description="You can follow the decision here or in My requests." />
-        <Alert tone={replayed ? 'info' : 'success'} title={replayed ? 'An equivalent pending request already exists' : 'Request received'}>
-          {replayed
-            ? 'This matches a pending request you already submitted, so no duplicate was created.'
-            : 'Your request is pending review. You can withdraw it while it is pending.'}
+        <PageHeader title={copy.requestForm.submittedTitle} description={copy.requestForm.submittedDesc} />
+        <Alert tone={replayed ? 'info' : 'success'} title={replayed ? copy.requestForm.replayTitle : copy.requestForm.receivedTitle}>
+          {replayed ? copy.requestForm.replayBody : copy.requestForm.receivedBody}
         </Alert>
-        <Section title={`Request ${created.id.slice(0, 8)}…`}>
+        <Section title={`申请 ${created.id.slice(0, 8)}…`}>
           <dl className="definitions">
             <div className="definition">
-              <dt>Pool</dt>
+              <dt>{copy.requestForm.pool}</dt>
               <dd>{poolLabel(created.pool)}</dd>
             </div>
             <div className="definition">
-              <dt>Specification</dt>
+              <dt>{copy.requestForm.summaryLabel}</dt>
               <dd>{formatSpec(created.spec)}</dd>
             </div>
             <div className="definition">
-              <dt>Duration</dt>
+              <dt>{copy.requestForm.duration}</dt>
               <dd>{formatDuration(created.duration_seconds)}</dd>
             </div>
             <div className="definition">
-              <dt>Status</dt>
+              <dt>{copy.requests.colStatus}</dt>
               <dd>
-                <Pill tone="warning">Pending approval</Pill>
+                <Pill tone="warning">{copy.requestForm.statusPending}</Pill>
               </dd>
             </div>
           </dl>
           <div className="form-actions">
             <Link className="btn btn-primary" to={`/requests/${created.id}`}>
-              View request
+              {copy.requestForm.viewRequest}
             </Link>
             <button
               type="button"
@@ -143,14 +142,15 @@ export function NewRequestPage() {
               onClick={() => {
                 setCreated(null)
                 setReplayed(false)
+                setAttempted(false)
                 setIdempotencyKey(newIdempotencyKey())
                 update({ reason: '' })
               }}
             >
-              Submit another
+              {copy.requestForm.submitAnother}
             </button>
             <a className="btn btn-ghost" href="/workspaces">
-              Open Coder Workspaces
+              {copy.requestForm.openCoder}
             </a>
           </div>
         </Section>
@@ -161,36 +161,35 @@ export function NewRequestPage() {
   return (
     <>
       <PageHeader
-        title="New request"
-        description="Ask for GPU access, more CPU/RAM than your tier, or a longer lease. Premium GPU hardware is not available in this pilot."
+        title={copy.requestForm.title}
+        description={copy.requestForm.subtitle}
         actions={
           <Link className="btn btn-ghost" to="/requests">
-            Back to requests
+            {copy.common.backToRequests}
           </Link>
         }
       />
 
       {!homeReady ? (
-        <Alert tone="warning" title="Home is not ready">
-          You can submit a request, but a workspace cannot start until Persistent Home is provisioned. Approvals do not
-          bypass the Home check.
+        <Alert tone="warning" title={copy.requestForm.homeWarnTitle}>
+          {copy.requestForm.homeWarnBody}
         </Alert>
       ) : null}
 
-      <Section title="Request details" description="Choose a pool and size. Your quota and any approval are checked when a workspace starts.">
+      <Section title={copy.requestForm.sectionTitle} description={copy.requestForm.sectionDesc}>
         <div className="form-grid">
-          <Field label="Resource pool" required>
+          <Field label={copy.requestForm.pool} required>
             <select value={form.pool} onChange={(event) => selectPool(event.target.value as PoolId)}>
               {pools.map((item) => (
                 <option key={item.id} value={item.id} disabled={!item.open}>
                   {poolLabel(item.id)}
-                  {item.open ? '' : ` — ${item.closed_reason ?? 'not open'}`}
+                  {item.open ? '' : ` — ${item.closed_reason ?? '未开放'}`}
                 </option>
               ))}
             </select>
           </Field>
 
-          <Field label="Duration" hint={`Between 1 and ${maxHours} hours for this pool.`} required>
+          <Field label={copy.requestForm.duration} hint={copy.requestForm.durationHint(maxHours)} required>
             <div className="duration-row">
               <input
                 type="number"
@@ -199,9 +198,9 @@ export function NewRequestPage() {
                 step={1}
                 value={form.hours}
                 onChange={(event) => update({ hours: event.target.value })}
-                aria-label="Duration in hours"
+                aria-label="申请时长（小时）"
               />
-              <span className="muted">hours</span>
+              <span className="muted">{copy.common.hours}</span>
             </div>
             <div className="chip-row">
               {DURATION_PRESETS.filter((preset) => preset.hours <= maxHours).map((preset) => (
@@ -217,7 +216,7 @@ export function NewRequestPage() {
             </div>
           </Field>
 
-          <Field label="CPU" hint="vCPU, fractional values allowed (0.5 step)." required>
+          <Field label={copy.requestForm.cpu} hint={copy.requestForm.cpuHint} required>
             <input
               type="number"
               min={0.25}
@@ -228,7 +227,7 @@ export function NewRequestPage() {
             />
           </Field>
 
-          <Field label="Memory" hint="GiB of RAM." required>
+          <Field label={copy.requestForm.memory} hint={copy.requestForm.memoryHint} required>
             <input
               type="number"
               min={0.5}
@@ -240,8 +239,8 @@ export function NewRequestPage() {
           </Field>
 
           <Field
-            label={form.pool === 'gpu-premium' ? 'Premium GPUs' : 'Standard GPUs'}
-            hint={form.pool === 'cpu' ? 'CPU requests do not include a GPU.' : 'Whole GPUs only; no time-slicing.'}
+            label={form.pool === 'gpu-premium' ? copy.requestForm.gpuPremium : copy.requestForm.gpuStandard}
+            hint={form.pool === 'cpu' ? copy.requestForm.cpuNoGpu : copy.requestForm.gpuHint}
           >
             <input
               type="number"
@@ -254,45 +253,49 @@ export function NewRequestPage() {
             />
           </Field>
 
-          <Field label="Scratch storage" hint="Temporary per-workspace disk on the compute node. The pilot has not enabled Scratch supply, so it is not requestable here.">
-            <input type="text" value="Not enabled in this pilot" disabled />
+          <Field label={copy.requestForm.scratch} hint={copy.requestForm.scratchHint}>
+            <input type="text" value={copy.requestForm.scratchValue} disabled />
           </Field>
         </div>
 
-        <Field label="Purpose" hint="Shown to the reviewer. Do not include secrets or private data." required>
+        <Field label={copy.requestForm.reason} hint={copy.requestForm.reasonHint} required>
           <textarea
             rows={4}
             maxLength={2000}
             value={form.reason}
             onChange={(event) => update({ reason: event.target.value })}
-            placeholder="What will you run, and why does it need this pool or lease length?"
+            placeholder={copy.requestForm.reasonPlaceholder}
           />
         </Field>
 
         <div className="request-summary">
           <div>
-            <span className="muted small">Requested specification</span>
+            <span className="muted small">{copy.requestForm.summaryLabel}</span>
             <p className="summary-value">{formatSpec(spec)}</p>
             <p className="muted small">
-              {poolLabel(form.pool)} · {form.hours || '0'} h
-              {needsApproval ? ' · approval required for your tier' : ' · direct access for your tier'}
-              {closed ? ' · pool not open' : ''}
+              {poolLabel(form.pool)} · {form.hours || '0'} 小时
+              {needsApproval ? ` · ${copy.requestForm.approvalNeeded}` : ` · ${copy.requestForm.direct}`}
+              {closed ? ` · ${copy.requestForm.poolClosed}` : ''}
             </p>
           </div>
         </div>
 
-        {closed && pool ? <Alert tone="warning" title="This pool is not open">{pool.closed_reason ?? 'Submissions are disabled for this pool.'}</Alert> : null}
-        {attempted && validation ? <Alert tone="info" title="Check the form">{validation}</Alert> : null}
+        {closed && pool ? (
+          <Alert tone="warning" title="该资源池未开放">
+            {pool.closed_reason ?? '当前不可提交该资源池的申请。'}
+          </Alert>
+        ) : null}
+        {attempted && validation ? <Alert tone="info" title={copy.requestForm.checkForm}>{validation}</Alert> : null}
         {error ? <ErrorState error={error} compact /> : null}
 
         <div className="form-actions">
           <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || closed}>
-            {busy ? 'Submitting…' : 'Submit request'}
+            {busy ? copy.requestForm.submitting : copy.requestForm.submit}
           </button>
           <Link className="btn btn-ghost" to="/requests">
-            Cancel
+            {copy.common.cancel}
           </Link>
-          <span className="muted small">Clicking twice does not create a duplicate request.</span>
+          <span className="muted small">{copy.requestForm.duplicateNote}</span>
         </div>
       </Section>
     </>
@@ -300,20 +303,20 @@ export function NewRequestPage() {
 }
 
 function validate(form: FormState, spec: ResourceSpec, maxHours: number, closed: boolean): string | null {
-  if (closed) return 'Select an open pool.'
-  if (!form.reason.trim()) return 'Describe the purpose of the request.'
-  if (form.reason.length > 2000) return 'Keep the purpose under 2000 characters.'
+  if (closed) return '请选择已开放的资源池。'
+  if (!form.reason.trim()) return '请填写申请用途。'
+  if (form.reason.length > 2000) return '用途不能超过 2000 个字符。'
   if (!Number.isFinite(spec.cpu_millicores) || spec.cpu_millicores < 250 || spec.cpu_millicores > 64000) {
-    return 'CPU must be between 0.25 and 64 vCPU.'
+    return 'CPU 需在 0.25 至 64 vCPU 之间。'
   }
   if (!Number.isFinite(spec.memory_bytes) || spec.memory_bytes < 512 * 1024 ** 2 || spec.memory_bytes > 512 * 1024 ** 3) {
-    return 'Memory must be between 0.5 and 512 GiB.'
+    return '内存需在 0.5 至 512 GiB 之间。'
   }
   const hours = Number(form.hours)
-  if (!Number.isFinite(hours) || hours < 1 || hours > maxHours) return `Duration must be between 1 and ${maxHours} hours.`
+  if (!Number.isFinite(hours) || hours < 1 || hours > maxHours) return `时长需在 1 至 ${maxHours} 小时之间。`
   if (form.pool !== 'cpu') {
     const gpu = Number(form.gpu)
-    if (!Number.isInteger(gpu) || gpu < 0 || gpu > 8) return 'GPU count must be a whole number between 0 and 8.'
+    if (!Number.isInteger(gpu) || gpu < 0 || gpu > 8) return 'GPU 数量需为 0 至 8 的整数。'
   }
   return null
 }

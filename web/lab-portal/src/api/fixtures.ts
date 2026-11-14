@@ -31,6 +31,13 @@ import type {
   UserList,
   UserListParams,
 } from './types'
+import {
+  resourceSnapshot,
+  workspaceConnections,
+  workspaceList,
+  type ResourceScenario,
+} from './resources-fixtures'
+import type { ResourceSnapshot, WorkspaceConnections, WorkspaceList, WorkspaceListParams } from './resources-types'
 import meAdmin from '../fixtures/me/me-admin.json'
 import meAdvanced from '../fixtures/me/me-advanced.json'
 import meBasic from '../fixtures/me/me-basic.json'
@@ -387,7 +394,7 @@ function adminUserFromMe(me: Me, grants: Grant[]): AdminUser {
   }
 }
 
-export function createFixtureApi(persona: Persona): PortalApi {
+export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 'fresh'): PortalApi {
   const state = buildState(persona)
   let pending = 0
 
@@ -671,6 +678,25 @@ export function createFixtureApi(persona: Persona): PortalApi {
         .filter((event) => !params.subject_id || event.subject_id === params.subject_id)
         .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))
       return { items: clone(items), next_cursor: null }
+    },
+
+    async getResourceSnapshot(): Promise<ResourceSnapshot> {
+      await sleep()
+      return resourceSnapshot(scenario)
+    },
+
+    async listMyWorkspaces(_params: WorkspaceListParams = {}): Promise<WorkspaceList> {
+      await sleep()
+      return workspaceList()
+    },
+
+    async getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections> {
+      await sleep()
+      const list = workspaceList()
+      if (!list.items.some((item) => item.id === workspaceId)) {
+        fail(404, 'NOT_FOUND', '工作区不存在或不属于当前账号。')
+      }
+      return workspaceConnections(workspaceId, scenario)
     },
   }
 }

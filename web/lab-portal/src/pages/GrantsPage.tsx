@@ -5,14 +5,15 @@ import { usePortal } from '../portal/PortalProvider'
 import { GrantTable } from '../components/tables'
 import { Alert, ErrorState, PageHeader, Section, Skeleton } from '../components/ui'
 import type { GrantState } from '../api/types'
+import { copy } from '../i18n/zh'
 
 const FILTERS: Array<{ label: string; value: GrantState | 'ALL' }> = [
-  { label: 'All', value: 'ALL' },
-  { label: 'Active', value: 'ACTIVE' },
-  { label: 'Scheduled', value: 'SCHEDULED' },
-  { label: 'Expired', value: 'EXPIRED' },
-  { label: 'Revoked', value: 'REVOKED' },
-  { label: 'Exhausted', value: 'EXHAUSTED' },
+  { label: copy.requests.filterAll, value: 'ALL' },
+  { label: '生效中', value: 'ACTIVE' },
+  { label: '待生效', value: 'SCHEDULED' },
+  { label: '已过期', value: 'EXPIRED' },
+  { label: '已撤销', value: 'REVOKED' },
+  { label: '已用尽', value: 'EXHAUSTED' },
 ]
 
 export function GrantsPage() {
@@ -26,22 +27,20 @@ export function GrantsPage() {
   return (
     <>
       <PageHeader
-        title="My grants"
-        description="Time-limited access approved for you. A grant is not a reserved GPU."
+        title={copy.grants.title}
+        description={copy.grants.subtitle}
         actions={
           <Link className="btn btn-primary" to="/requests/new">
-            Request access
+            {copy.grants.request}
           </Link>
         }
       />
 
-      <Alert tone="info" title="How grants work">
-        A grant gives you access to a pool with a maximum specification and a time window. Starting a workspace still
-        depends on your quota, Home being ready and free capacity. After the window closes, new launches and restarts
-        that need the grant are refused.
+      <Alert tone="info" title={copy.grants.howTitle}>
+        {copy.grants.howBody}
       </Alert>
 
-      <div className="filter-row" role="group" aria-label="Filter grants by state">
+      <div className="filter-row" role="group" aria-label="按状态筛选授权">
         {FILTERS.map((item) => (
           <button
             key={item.value}
@@ -55,24 +54,20 @@ export function GrantsPage() {
         ))}
       </div>
 
-      <Section title="Grants" description="Newest first. Revocation is an admin action.">
+      <Section title={copy.grants.title2} description={copy.grants.desc}>
         {state.loading ? <Skeleton lines={4} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
         {state.data ? (
           <GrantTable
             items={state.data.items}
-            empty={filter === 'ALL' ? 'No grants yet.' : `No ${filter.toLowerCase()} grants.`}
-            emptyHint="Request temporary access to the Standard GPU pool, or ask an admin for a longer lease."
+            empty={filter === 'ALL' ? copy.grants.empty : `没有${FILTERS.find((item) => item.value === filter)?.label ?? ''}的授权。`}
+            emptyHint={filter === 'ALL' ? copy.grants.emptyHint : undefined}
           />
         ) : null}
       </Section>
 
-      <Section title="Expiry and reclaim">
-        <p className="muted">
-          Expiry blocks new launches automatically. A running workspace is not stopped automatically in this pilot: an
-          administrator reviews it, so a training run is not silently killed. Persistent Home is never removed by grant
-          expiry.
-        </p>
+      <Section title={copy.grants.expiryTitle}>
+        <p className="muted">{copy.grants.expiryBody}</p>
       </Section>
     </>
   )

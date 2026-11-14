@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { AccessRequest, Grant } from '../api/types'
 import { formatSpec } from '../api/client'
 import { formatDateTime, formatDuration, grantStateLabel, poolLabel, requestStatusLabel, shortId } from '../lib/format'
+import { copy } from '../i18n/zh'
 import { EmptyState, Pill } from './ui'
 import type { Tone } from './ui'
 
@@ -38,15 +39,17 @@ export function grantTone(state: Grant['state']): Tone {
 export function RequestTable({
   items,
   detailBase = '/requests',
-  empty = 'No requests yet.',
+  empty = '还没有申请。',
   emptyHint,
   extraColumn,
+  adminView = false,
 }: {
   items: AccessRequest[]
   detailBase?: string
   empty?: string
   emptyHint?: ReactNode
   extraColumn?: { header: string; render: (request: AccessRequest) => ReactNode }
+  adminView?: boolean
 }) {
   if (items.length === 0) return <EmptyState title={empty} hint={emptyHint} />
   return (
@@ -54,14 +57,14 @@ export function RequestTable({
       <table className="data-table">
         <thead>
           <tr>
-            <th scope="col">Request</th>
-            <th scope="col">Pool</th>
-            <th scope="col">Specification</th>
-            <th scope="col">Duration</th>
-            <th scope="col">Status</th>
+            <th scope="col">{copy.requests.colRequest}</th>
+            <th scope="col">{copy.requests.colPool}</th>
+            <th scope="col">{copy.requests.colSpec}</th>
+            <th scope="col">{copy.requests.colDuration}</th>
+            <th scope="col">{copy.requests.colStatus}</th>
             {extraColumn ? <th scope="col">{extraColumn.header}</th> : null}
             <th scope="col" className="col-actions">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{copy.requests.colActions}</span>
             </th>
           </tr>
         </thead>
@@ -69,7 +72,7 @@ export function RequestTable({
           {items.map((request) => (
             <tr key={request.id}>
               <td>
-                {detailBase === '/admin/approvals' ? (
+                {adminView ? (
                   <span className="mono">{shortId(request.id)}</span>
                 ) : (
                   <Link className="mono link" to={`${detailBase}/${request.id}`}>
@@ -86,9 +89,9 @@ export function RequestTable({
               </td>
               {extraColumn ? <td>{extraColumn.render(request)}</td> : null}
               <td className="col-actions">
-                {detailBase === '/admin/approvals' ? null : (
+                {adminView ? null : (
                   <Link className="btn btn-small btn-ghost" to={`${detailBase}/${request.id}`}>
-                    Details
+                    {copy.common.details}
                   </Link>
                 )}
               </td>
@@ -102,7 +105,7 @@ export function RequestTable({
 
 export function GrantTable({
   items,
-  empty = 'No grants yet.',
+  empty = '还没有授权。',
   emptyHint,
   actions,
   extraColumn,
@@ -119,15 +122,19 @@ export function GrantTable({
       <table className="data-table">
         <thead>
           <tr>
-            <th scope="col">Grant</th>
-            <th scope="col">Pool</th>
-            <th scope="col">Maximum specification</th>
-            <th scope="col">Valid from</th>
-            <th scope="col">Valid until</th>
-            <th scope="col">Uses</th>
-            <th scope="col">State</th>
+            <th scope="col">{copy.grants.colGrant}</th>
+            <th scope="col">{copy.requests.colPool}</th>
+            <th scope="col">{copy.grants.colSpec}</th>
+            <th scope="col">{copy.grants.colFrom}</th>
+            <th scope="col">{copy.grants.colUntil}</th>
+            <th scope="col">{copy.grants.colUses}</th>
+            <th scope="col">{copy.grants.colState}</th>
             {extraColumn ? <th scope="col">{extraColumn.header}</th> : null}
-            {actions ? <th scope="col" className="col-actions"><span className="sr-only">Actions</span></th> : null}
+            {actions ? (
+              <th scope="col" className="col-actions">
+                <span className="sr-only">{copy.grants.colActions}</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -135,15 +142,17 @@ export function GrantTable({
             <tr key={grant.id}>
               <td>
                 <span className="mono">{shortId(grant.id)}</span>
-                {grant.workspace_id ? <div className="cell-sub mono">workspace {shortId(grant.workspace_id)}</div> : null}
+                {grant.workspace_id ? (
+                  <div className="cell-sub mono">{copy.grants.workspaceLabel(shortId(grant.workspace_id))}</div>
+                ) : null}
               </td>
               <td>{poolLabel(grant.spec.pool)}</td>
               <td>{formatSpec(grant.spec.max_spec)}</td>
               <td>{formatDateTime(grant.valid_from)}</td>
               <td>{formatDateTime(grant.valid_until)}</td>
               <td>
-                {grant.uses_consumed} / {grant.spec.max_uses}
-                <div className="cell-sub">max {grant.spec.max_concurrent} concurrent</div>
+                {copy.grants.uses(grant.uses_consumed, grant.spec.max_uses)}
+                <div className="cell-sub">{copy.grants.concurrent(grant.spec.max_concurrent)}</div>
               </td>
               <td>
                 <Pill tone={grantTone(grant.state)}>{grantStateLabel(grant.state)}</Pill>

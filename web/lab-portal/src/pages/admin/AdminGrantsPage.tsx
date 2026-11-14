@@ -5,13 +5,14 @@ import { usePortal } from '../../portal/PortalProvider'
 import { GrantTable } from '../../components/tables'
 import { Alert, ErrorState, Field, Modal, PageHeader, Section, Skeleton } from '../../components/ui'
 import type { Grant, GrantState } from '../../api/types'
+import { copy } from '../../i18n/zh'
 
 const FILTERS: Array<{ label: string; value: GrantState | 'ALL' }> = [
-  { label: 'All', value: 'ALL' },
-  { label: 'Active', value: 'ACTIVE' },
-  { label: 'Scheduled', value: 'SCHEDULED' },
-  { label: 'Revoked', value: 'REVOKED' },
-  { label: 'Expired', value: 'EXPIRED' },
+  { label: copy.common.all, value: 'ALL' },
+  { label: '生效中', value: 'ACTIVE' },
+  { label: '待生效', value: 'SCHEDULED' },
+  { label: '已撤销', value: 'REVOKED' },
+  { label: '已过期', value: 'EXPIRED' },
 ]
 
 export function AdminGrantsPage() {
@@ -38,9 +39,9 @@ export function AdminGrantsPage() {
     setBusy(true)
     setError(null)
     try {
-      if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'A revocation reason is required.' })
+      if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'reason required' })
       await api.revokeGrant(selected.id, reason.trim(), crypto.randomUUID())
-      setNotice(`Revoked grant ${selected.id.slice(0, 8)}…. New launches and restarts that need it are refused.`)
+      setNotice(copy.admin.revokedNotice(`${selected.id.slice(0, 8)}…`))
       setSelected(null)
       setReason('')
       state.reload()
@@ -54,18 +55,29 @@ export function AdminGrantsPage() {
   return (
     <>
       <PageHeader
-        title="Grants"
-        description="Inspect and revoke temporary access. Revocation blocks new launches and restarts; running workspaces are not stopped automatically in this pilot."
+        title={copy.admin.grantsTitle}
+        description={copy.admin.grantsDesc}
         actions={
-          <button type="button" className="btn btn-ghost" onClick={() => { state.reload(); users.reload() }}>
-            Refresh
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              state.reload()
+              users.reload()
+            }}
+          >
+            {copy.common.refresh}
           </button>
         }
       />
 
-      {notice ? <Alert tone="success" title="Grant updated">{notice}</Alert> : null}
+      {notice ? (
+        <Alert tone="success" title="授权已更新">
+          {notice}
+        </Alert>
+      ) : null}
 
-      <div className="filter-row" role="group" aria-label="Filter grants by state">
+      <div className="filter-row" role="group" aria-label="按状态筛选授权">
         {FILTERS.map((item) => (
           <button
             key={item.value}
@@ -79,14 +91,14 @@ export function AdminGrantsPage() {
         ))}
       </div>
 
-      <Section title="Grants" description="Revoking does not delete Home files or quota records.">
+      <Section title={copy.admin.grantsSection} description={copy.admin.grantsSectionDesc}>
         {state.loading ? <Skeleton lines={5} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
         {state.data ? (
           <GrantTable
             items={state.data.items}
-            empty={filter === 'ALL' ? 'No grants.' : `No ${filter.toLowerCase()} grants.`}
-            extraColumn={{ header: 'Member', render: (grant) => <span className="mono">@{nameFor(grant.subject_id)}</span> }}
+            empty={filter === 'ALL' ? '没有授权。' : `没有${FILTERS.find((item) => item.value === filter)?.label ?? ''}的授权。`}
+            extraColumn={{ header: copy.admin.colMember, render: (grant) => <span className="mono">@{nameFor(grant.subject_id)}</span> }}
             actions={(grant) =>
               grant.state === 'ACTIVE' || grant.state === 'SCHEDULED' ? (
                 <button
@@ -98,7 +110,7 @@ export function AdminGrantsPage() {
                     setError(null)
                   }}
                 >
-                  Revoke
+                  {copy.admin.revoke}
                 </button>
               ) : null
             }
@@ -108,27 +120,25 @@ export function AdminGrantsPage() {
 
       {selected ? (
         <Modal
-          title="Revoke grant"
-          description={`Member @${nameFor(selected.subject_id)} · ${selected.spec.pool}`}
+          title={copy.admin.revokeTitle}
+          description={`成员 @${nameFor(selected.subject_id)} · ${selected.spec.pool}`}
           onClose={() => setSelected(null)}
           footer={
             <>
               <button type="button" className="btn btn-ghost" onClick={() => setSelected(null)} disabled={busy}>
-                Cancel
+                {copy.common.cancel}
               </button>
               <button type="button" className="btn btn-danger" onClick={revoke} disabled={busy}>
-                {busy ? 'Revoking…' : 'Revoke grant'}
+                {busy ? copy.admin.revoking : copy.admin.revokeSubmit}
               </button>
             </>
           }
         >
-          <Field label="Reason" required hint="Recorded in the audit log.">
+          <Field label={copy.admin.revokeReason} required hint={copy.admin.revokeReasonHint}>
             <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
-          <Alert tone="info" title="What revocation does">
-            New launches and restarts that depend on this grant are refused immediately. Running workspaces are not
-            stopped automatically in this pilot; an administrator follows the reclaim process separately. Home files are
-            never deleted.
+          <Alert tone="info" title={copy.admin.revokeInfoTitle}>
+            {copy.admin.revokeInfoBody}
           </Alert>
           {error ? <ErrorState error={error} compact /> : null}
         </Modal>

@@ -1,0 +1,56 @@
+{
+  "workspace_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "workspace_status": "running",
+  "coder_url": "https://coder.example.invalid/@demo-member/demo-training",
+  "observed_at": "2026-11-14T00:00:00Z",
+  "items": [
+    {
+      "kind": "terminal",
+      "status": "ready",
+      "access_mode": "direct",
+      "href": "https://coder.example.invalid/@demo-member/demo-training.main/terminal",
+      "command": null,
+      "reason_code": null
+    },
+    {
+      "kind": "jupyterlab",
+      "status": "ready",
+      "access_mode": "direct",
+      "href": "https://jupyterlab--main--demo-training--demo-member.apps.example.invalid/",
+      "command": null,
+      "reason_code": null
+    },
+    {
+      "kind": "vscode_web",
+      "status": "not_configured",
+      "access_mode": "none",
+      "href": null,
+      "command": null,
+      "reason_code": "app_not_configured"
+    },
+    {
+      "kind": "vscode_desktop",
+      "status": "handoff",
+      "access_mode": "coder_handoff",
+      "href": "https://coder.example.invalid/@demo-member/demo-training",
+      "command": null,
+      "reason_code": "official_handoff_required"
+    },
+    {
+      "kind": "ssh",
+      "status": "ready",
+      "access_mode": "instruction",
+      "href": null,
+      "command": "coder ssh demo-training",
+      "reason_code": null
+    },
+    {
+      "kind": "ports",
+      "status": "handoff",
+      "access_mode": "coder_handoff",
+      "href": "https://coder.example.invalid/@demo-member/demo-training",
+      "command": null,
+      "reason_code": "official_handoff_required"
+    }
+  ]
+}

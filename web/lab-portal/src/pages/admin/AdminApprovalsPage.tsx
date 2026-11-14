@@ -5,8 +5,9 @@ import { formatSpec } from '../../api/client'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
 import { requestTone } from '../../components/tables'
-import { Alert, ErrorState, Field, Modal, PageHeader, Pill, Section, Skeleton, EmptyState } from '../../components/ui'
+import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Section, Skeleton } from '../../components/ui'
 import { formatDateTime, formatDuration, poolLabel } from '../../lib/format'
+import { copy } from '../../i18n/zh'
 
 type Mode = 'approve' | 'reject'
 
@@ -50,10 +51,10 @@ export function AdminApprovalsPage() {
     setError(null)
     try {
       if (mode === 'approve') {
-        if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'A decision reason is required.' })
-        if (!validFrom || !validUntil) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'Valid-from and valid-until are required.' })
+        if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'decision reason required' })
+        if (!validFrom || !validUntil) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'time window required' })
         if (Date.parse(validUntil) <= Date.parse(validFrom)) {
-          throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'Valid-until must be later than valid-from.' })
+          throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'invalid time window' })
         }
         await api.approveRequest(
           selected.id,
@@ -64,11 +65,11 @@ export function AdminApprovalsPage() {
           },
           crypto.randomUUID(),
         )
-        setNotice(`Approved request ${selected.id.slice(0, 8)}… and issued a grant.`)
+        setNotice(copy.admin.approvedNotice(selected.id.slice(0, 8)))
       } else {
-        if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'A rejection reason is required.' })
+        if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'rejection reason required' })
         await api.rejectRequest(selected.id, reason.trim(), crypto.randomUUID())
-        setNotice(`Rejected request ${selected.id.slice(0, 8)}….`)
+        setNotice(copy.admin.rejectedNotice(selected.id.slice(0, 8)))
       }
       close()
       state.reload()
@@ -85,23 +86,25 @@ export function AdminApprovalsPage() {
   return (
     <>
       <PageHeader
-        title="Approval queue"
-        description="Decide pending requests. Approval issues a time-limited grant; only one approval of the same request succeeds."
+        title={copy.admin.approvalsTitle}
+        description={copy.admin.approvalsDesc}
         actions={
           <button type="button" className="btn btn-ghost" onClick={state.reload}>
-            Refresh
+            {copy.common.refresh}
           </button>
         }
       />
 
-      {notice ? <Alert tone="success" title="Decision recorded">{notice}</Alert> : null}
+      {notice ? (
+        <Alert tone="success" title="已记录决定">
+          {notice}
+        </Alert>
+      ) : null}
 
-      <Section title="Pending requests" description="Oldest first.">
+      <Section title={copy.admin.pendingTitle} description={copy.admin.pendingDesc}>
         {state.loading ? <Skeleton lines={5} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-        {state.data && items.length === 0 ? (
-          <EmptyState title="No pending requests" hint="New requests appear here as members submit them." />
-        ) : null}
+        {state.data && items.length === 0 ? <EmptyState title={copy.admin.noPending} hint={copy.admin.noPendingHint} /> : null}
         {items.length > 0 ? (
           <div className="queue">
             {items.map((request) => (
@@ -109,18 +112,18 @@ export function AdminApprovalsPage() {
                 <div className="queue-main">
                   <div className="queue-top">
                     <span className="mono">{request.id.slice(0, 8)}…</span>
-                    <Pill tone={requestTone(request.status)}>Pending</Pill>
-                    {isOwnRequest(request) ? <Pill tone="neutral">Your request</Pill> : null}
+                    <Pill tone={requestTone(request.status)}>{copy.requestForm.statusPending}</Pill>
+                    {isOwnRequest(request) ? <Pill tone="neutral">{copy.admin.yourRequest}</Pill> : null}
                     <span className="muted small">{formatDateTime(request.created_at)}</span>
                   </div>
                   <h3>
-                    {request.subject?.display_name ?? request.subject?.username ?? 'Unknown member'}
+                    {request.subject?.display_name ?? request.subject?.username ?? '未知成员'}
                     <span className="muted small"> @{request.subject?.username ?? request.subject_id.slice(0, 8)}</span>
                   </h3>
                   <p className="muted">
                     {poolLabel(request.pool)} · {formatSpec(request.spec)} · {formatDuration(request.duration_seconds)}
                   </p>
-                  <p className="queue-reason">{request.reason || 'No purpose provided.'}</p>
+                  <p className="queue-reason">{request.reason || '未填写用途。'}</p>
                 </div>
                 <div className="queue-actions">
                   <button
@@ -128,9 +131,9 @@ export function AdminApprovalsPage() {
                     className="btn btn-primary"
                     onClick={() => open(request, 'approve')}
                     disabled={isOwnRequest(request)}
-                    title={isOwnRequest(request) ? 'You cannot decide your own request' : undefined}
+                    title={isOwnRequest(request) ? copy.admin.ownBlocked : undefined}
                   >
-                    Review
+                    {copy.admin.review}
                   </button>
                 </div>
               </article>
@@ -141,21 +144,21 @@ export function AdminApprovalsPage() {
 
       {selected ? (
         <Modal
-          title={mode === 'approve' ? 'Approve request' : 'Reject request'}
+          title={mode === 'approve' ? copy.admin.approveTitle : copy.admin.rejectTitle}
           description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${formatSpec(selected.spec)}`}
           onClose={close}
           footer={
             <>
               <button type="button" className="btn btn-ghost" onClick={close} disabled={busy}>
-                Cancel
+                {copy.common.cancel}
               </button>
               {mode === 'approve' ? (
                 <button type="button" className="btn btn-danger" onClick={() => setMode('reject')} disabled={busy}>
-                  Reject instead
+                  {copy.admin.rejectInstead}
                 </button>
               ) : (
                 <button type="button" className="btn btn-secondary" onClick={() => setMode('approve')} disabled={busy}>
-                  Approve instead
+                  {copy.admin.approveInstead}
                 </button>
               )}
               <button
@@ -164,18 +167,18 @@ export function AdminApprovalsPage() {
                 onClick={submit}
                 disabled={busy || isOwnRequest(selected)}
               >
-                {busy ? 'Submitting…' : mode === 'approve' ? 'Approve and issue grant' : 'Reject request'}
+                {busy ? copy.admin.submitting : mode === 'approve' ? copy.admin.approveSubmit : copy.admin.rejectSubmit}
               </button>
             </>
           }
         >
           <dl className="definitions">
             <div className="definition">
-              <dt>Requested duration</dt>
+              <dt>{copy.admin.requestDuration}</dt>
               <dd>{formatDuration(selected.duration_seconds)}</dd>
             </div>
             <div className="definition">
-              <dt>Purpose</dt>
+              <dt>{copy.admin.purpose}</dt>
               <dd>{selected.reason || '—'}</dd>
             </div>
           </dl>
@@ -183,28 +186,26 @@ export function AdminApprovalsPage() {
           {mode === 'approve' ? (
             <>
               <div className="form-grid">
-                <Field label="Valid from" required>
+                <Field label={copy.admin.validFrom} required>
                   <input type="datetime-local" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} />
                 </Field>
-                <Field label="Valid until" required hint="The grant cannot be used after this instant.">
+                <Field label={copy.admin.validUntil} hint={copy.admin.validUntilHint} required>
                   <input type="datetime-local" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} />
                 </Field>
               </div>
-              <Alert tone="info" title="Approval is not a reservation">
-                The grant allows a workspace up to this size during the time window. Quota, Home readiness and free
-                capacity are still checked when the workspace starts.
+              <Alert tone="info" title={copy.admin.approveInfoTitle}>
+                {copy.admin.approveInfoBody}
               </Alert>
             </>
           ) : null}
 
-          {selected && isOwnRequest(selected) ? (
-            <Alert tone="danger" title="You cannot decide your own request">
-              Another Platform Admin must review it. The service also rejects self-approval, so this is not only a
-              disabled button.
+          {isOwnRequest(selected) ? (
+            <Alert tone="danger" title={copy.admin.ownBlockedTitle}>
+              {copy.admin.ownBlockedBody}
             </Alert>
           ) : null}
 
-          <Field label="Decision reason" required>
+          <Field label={copy.admin.decisionReason} required>
             <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
           {error ? <ErrorState error={error} compact /> : null}

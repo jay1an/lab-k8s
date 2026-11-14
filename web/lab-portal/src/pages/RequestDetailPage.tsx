@@ -6,6 +6,7 @@ import { usePortal } from '../portal/PortalProvider'
 import { requestTone } from '../components/tables'
 import { Alert, ErrorState, Field, Modal, PageHeader, Pill, Section, Skeleton } from '../components/ui'
 import { formatDateTime, formatDuration, poolLabel, requestStatusLabel } from '../lib/format'
+import { copy } from '../i18n/zh'
 
 export function RequestDetailPage() {
   const { requestId } = useParams<{ requestId: string }>()
@@ -35,11 +36,11 @@ export function RequestDetailPage() {
   return (
     <>
       <PageHeader
-        title="Request details"
-        description="Status, decision and the grant issued for this request."
+        title={copy.requestDetail.title}
+        description={copy.requestDetail.subtitle}
         actions={
           <Link className="btn btn-ghost" to="/requests">
-            Back to requests
+            {copy.common.backToRequests}
           </Link>
         }
       />
@@ -50,107 +51,102 @@ export function RequestDetailPage() {
       {state.data ? (
         <>
           <Section
-            title={`Request ${state.data.id.slice(0, 8)}…`}
+            title={copy.requestDetail.requestTitle(`${state.data.id.slice(0, 8)}…`)}
             actions={<Pill tone={requestTone(state.data.status)}>{requestStatusLabel(state.data.status)}</Pill>}
           >
             <dl className="definitions definitions-wide">
               <div className="definition">
-                <dt>Pool</dt>
+                <dt>{copy.requestDetail.pool}</dt>
                 <dd>{poolLabel(state.data.pool)}</dd>
               </div>
               <div className="definition">
-                <dt>Specification</dt>
+                <dt>{copy.requestDetail.spec}</dt>
                 <dd>{formatSpec(state.data.spec)}</dd>
               </div>
               <div className="definition">
-                <dt>Requested duration</dt>
+                <dt>{copy.requestDetail.duration}</dt>
                 <dd>{formatDuration(state.data.duration_seconds)}</dd>
               </div>
               <div className="definition">
-                <dt>Submitted</dt>
+                <dt>{copy.requestDetail.submitted}</dt>
                 <dd>{formatDateTime(state.data.created_at)}</dd>
               </div>
               <div className="definition">
-                <dt>Last update</dt>
+                <dt>{copy.requestDetail.updated}</dt>
                 <dd>{formatDateTime(state.data.updated_at)}</dd>
               </div>
               <div className="definition">
-                <dt>Workspace</dt>
-                <dd>{state.data.workspace_id ? <span className="mono">{state.data.workspace_id}</span> : 'Not bound'}</dd>
+                <dt>{copy.requestDetail.workspace}</dt>
+                <dd>{state.data.workspace_id ? <span className="mono">{state.data.workspace_id}</span> : copy.requestDetail.notBound}</dd>
               </div>
               <div className="definition definition-full">
-                <dt>Purpose</dt>
+                <dt>{copy.requestDetail.purpose}</dt>
                 <dd>{state.data.reason || '—'}</dd>
               </div>
             </dl>
           </Section>
 
           {state.data.decision ? (
-            <Section title="Decision">
+            <Section title={copy.requestDetail.decisionTitle}>
               <dl className="definitions">
                 <div className="definition">
-                  <dt>Decision</dt>
-                  <dd>{state.data.status === 'CANCELLED' ? 'Withdrawn' : requestStatusLabel(state.data.status)}</dd>
+                  <dt>{copy.requestDetail.decision}</dt>
+                  <dd>{requestStatusLabel(state.data.status)}</dd>
                 </div>
                 <div className="definition">
-                  <dt>Decided at</dt>
+                  <dt>{copy.requestDetail.decidedAt}</dt>
                   <dd>{formatDateTime(state.data.decision.decided_at)}</dd>
                 </div>
                 <div className="definition definition-full">
-                  <dt>Reason</dt>
+                  <dt>{copy.requestDetail.reason}</dt>
                   <dd>{state.data.decision.reason || '—'}</dd>
                 </div>
               </dl>
             </Section>
           ) : null}
 
-          <Section title="Access and expiry" description="An approval gives you a time-limited grant; it does not reserve a GPU.">
+          <Section title={copy.requestDetail.accessTitle} description={copy.requestDetail.accessDesc}>
             {state.data.grant_id ? (
-              <Alert tone="info" title="A grant was issued">
-                Grant <span className="mono">{state.data.grant_id}</span>. See <Link className="link" to="/grants">My grants</Link> for
-                its time window and remaining uses. Starting a workspace still depends on your quota and free capacity.
+              <Alert tone="info" title={copy.requestDetail.grantIssued}>
+                {copy.requestDetail.grantIssuedBody}（{copy.grants.colGrant} <span className="mono">{state.data.grant_id}</span>）
               </Alert>
             ) : (
-              <p className="muted">No grant is attached yet. Pending requests do not grant access.</p>
+              <p className="muted">{copy.requestDetail.noGrant}</p>
             )}
-            <p className="quota-footnote">
-              When a grant expires or is revoked, new launches and restarts that depend on it are refused. In this pilot
-              a running workspace is not stopped automatically; an administrator reviews it. Your Home files are never
-              removed by grant expiry.
-            </p>
+            <p className="quota-footnote">{copy.requestDetail.expiryNote}</p>
           </Section>
 
           {state.data.status === 'PENDING' ? (
-            <Section title="Withdraw this request" description="Only pending requests can be withdrawn.">
+            <Section title={copy.requestDetail.withdrawTitle} description={copy.requestDetail.withdrawDesc}>
               {error ? <ErrorState error={error} compact /> : null}
               <div className="form-actions">
                 <button type="button" className="btn btn-danger" onClick={() => setCancelOpen(true)}>
-                  Withdraw request
+                  {copy.requestDetail.withdraw}
                 </button>
               </div>
             </Section>
           ) : null}
 
           {cancelOpen ? (
-          <Modal
-            title="Withdraw this request?"
-            description="The request becomes Withdrawn. You can submit a new request afterwards."
-            onClose={() => setCancelOpen(false)}
-            footer={
-              <>
-                <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)} disabled={busy}>
-                  Keep pending
-                </button>
-                <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy}>
-                  {busy ? 'Withdrawing…' : 'Withdraw'}
-                </button>
-              </>
-            }
-          >
-            <Field label="Reason" hint="Optional. Visible to admins in the audit trail.">
-              <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
-            </Field>
-          </Modal>
+            <Modal
+              title={copy.requestDetail.withdrawConfirmTitle}
+              description={copy.requestDetail.withdrawConfirmBody}
+              onClose={() => setCancelOpen(false)}
+              footer={
+                <>
+                  <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)} disabled={busy}>
+                    {copy.requestDetail.keepPending}
+                  </button>
+                  <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy}>
+                    {busy ? copy.requestDetail.withdrawing : copy.requestDetail.withdraw}
+                  </button>
+                </>
+              }
+            >
+              <Field label={copy.requestDetail.withdrawReason} hint={copy.requestDetail.withdrawReasonHint}>
+                <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+              </Field>
+            </Modal>
           ) : null}
         </>
       ) : null}

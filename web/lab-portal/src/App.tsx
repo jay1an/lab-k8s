@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react'
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { PortalProvider, usePortal } from './portal/PortalProvider'
 import { AppShell } from './components/AppShell'
-import { ErrorState, LoadingPage, PageHeader } from './components/ui'
+import { Alert, ErrorState, LoadingPage, PageHeader } from './components/ui'
+import { copy } from './i18n/zh'
 import { OverviewPage } from './pages/OverviewPage'
 import { RequestsPage } from './pages/RequestsPage'
 import { NewRequestPage } from './pages/NewRequestPage'
 import { RequestDetailPage } from './pages/RequestDetailPage'
 import { GrantsPage } from './pages/GrantsPage'
 import { StoragePage } from './pages/StoragePage'
+import { ResourcesPage } from './pages/ResourcesPage'
+import { WorkspacesPage } from './pages/WorkspacesPage'
 import { AdminApprovalsPage } from './pages/admin/AdminApprovalsPage'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { AdminUserPage } from './pages/admin/AdminUserPage'
@@ -31,19 +33,16 @@ export default function App() {
 function AppRoutes() {
   const { me, loading, error, sessionExpired, reload } = usePortal()
 
-  if (loading) return <LoadingPage label="Loading your Lab access…" />
+  if (loading) return <LoadingPage label="正在加载实验室访问信息…" />
 
   if (sessionExpired) {
     return (
       <div className="standalone">
         <div className="standalone-card">
-          <h1>Session expired</h1>
-          <p>
-            The Lab API did not accept your Coder session. Sign in again in Coder and reopen this page. The portal never
-            reads or stores your Coder session cookie.
-          </p>
+          <h1>{copy.errors.session}</h1>
+          <p>{copy.errors.sessionBody}</p>
           <a className="btn btn-primary" href="/">
-            Sign in with Coder
+            {copy.errors.signIn}
           </a>
         </div>
       </div>
@@ -54,7 +53,7 @@ function AppRoutes() {
     return (
       <div className="standalone">
         <div className="standalone-card standalone-wide">
-          <PageHeader title="Lab Portal" description="This page needs a Coder session and a reachable Lab API." />
+          <PageHeader title={copy.app.name} description="本页需要 Coder 会话，并需要 Lab API 可用。" />
           <ErrorState error={error} onRetry={reload} />
         </div>
       </div>
@@ -65,6 +64,8 @@ function AppRoutes() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<OverviewPage />} />
+        <Route path="resources" element={<ResourcesPage />} />
+        <Route path="workspaces" element={<WorkspacesPage />} />
         <Route path="requests" element={<RequestsPage />} />
         <Route path="requests/new" element={<NewRequestPage />} />
         <Route path="requests/:requestId" element={<RequestDetailPage />} />
@@ -90,21 +91,13 @@ function AdminGuard(): ReactNode {
   if (!me?.subject.is_admin) {
     return (
       <div className="standalone-inline">
-        <PageHeader title="Permission denied" />
-        <div className="alert alert-danger" role="alert">
-          <div className="alert-body">
-            <strong className="alert-title">Platform Admin permission is required</strong>
-            <div className="alert-text">
-              <p>
-                <span className="mono">{location.pathname}</span> is restricted to Platform Admins. Compute tier
-                (including All-Pool Member) never grants admin access.
-              </p>
-              <p>The backend enforces this on every admin endpoint; hiding the navigation is only a convenience.</p>
-            </div>
-          </div>
-        </div>
+        <PageHeader title={copy.errors.permission} />
+        <Alert tone="danger" title={copy.errors.adminRequired}>
+          {copy.errors.adminRequiredBody}
+          <span className="block-gap mono">{location.pathname}</span>
+        </Alert>
         <a className="btn btn-secondary" href="/lab/">
-          Back to overview
+          {copy.common.backToOverview}
         </a>
       </div>
     )
@@ -115,9 +108,9 @@ function AdminGuard(): ReactNode {
 function NotFoundPage() {
   return (
     <div className="standalone-inline">
-      <PageHeader title="Page not found" description="The link may be outdated or the object may have been removed." />
+      <PageHeader title={copy.errors.pageNotFoundTitle} description={copy.errors.pageNotFoundBody} />
       <a className="btn btn-secondary" href="/lab/">
-        Back to overview
+        {copy.common.backToOverview}
       </a>
     </div>
   )

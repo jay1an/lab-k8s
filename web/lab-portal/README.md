@@ -1,135 +1,96 @@
-# Lab Portal (W4)
+# 实验室门户（W4，第五轮）
 
-Independent web portal for the Coder pilot. It renders Lab identity, quota, resource
-requests, approvals and storage status. It does **not** reimplement Coder: workspaces,
-Web Terminal, `coder ssh`, VS Code and JupyterLab stay in the official Coder UI, and the
-portal only links to them.
+Coder 试点之外的独立网页，提供中文的额度、申请审批、存储、集群资源与本人工作区入口。
+工作区、网页终端、SSH、VS Code、JupyterLab 仍由官方 Coder 提供，门户只链接，不代理连接。
 
-The only API this client may call is the coordinator-frozen public contract
-`contracts/portal-public.v1.1.openapi.yaml` (v1.1.0), served same-origin under
-`/api/v2/lab/platform`.
+只消费两份冻结契约：
 
-## Status
+- `contracts/portal-public.v1.1.openapi.yaml`：原有身份、额度、申请、审批、存储接口（未改）。
+- `contracts/portal-resources-access.v1.2.openapi.json`：本轮新增的三条只读接口
+  `/resources/snapshot`、`/workspaces`、`/workspaces/{id}/connections`。
 
-- UI, typed API adapter, fixture preview, tests and a production build are delivered.
-- **Live API round trip executed** in round 4 against the producer at
-  `coordination-round4-v1` (128e814): real `lab-policy` binary, isolated PostgreSQL and a
-  fake Coder session verifier. 9 adapter tests cover `/me`, submit, duplicate submit,
-  independent-admin approval, member-visible grant/decision, withdraw refusal, revoke,
-  self-approval rejection and an All-Pool Member staying non-admin.
-  See `docs/reports/W4-R4.md`. This is a loopback verification, not a deployment or a
-  full workspace-launch acceptance.
-- Fixture mode is opt-in and permanently labelled. The live adapter never falls back to
-  fixture data: API errors render an error state instead.
-- Preview mode and persona are remembered for the browsing session, so preview
-  navigation and refresh keep the selected demo state.
+## 状态
 
-## Commands
+- 全站中文（导航、正文、表单、状态、错误、弹窗、演示横幅、无障碍名称），协议字段与 GPU/软件专名保留。
+- 新增“集群资源”：计算节点汇总、全部节点角色、逐卡型号/单卡显存/利用率/分配状态，来源独立降级，
+  60 秒轮询并保留上次观测，缺失/过期显示“未知/数据过期/暂不可用”。
+- 新增“我的工作区”：仅本人工作区，按服务端 `ready/handoff/instruction` 显示六种连接；
+  恶意或不安全链接 fail closed；桌面 VS Code、端口预览走 Coder 交接；SSH 只复制命令。
+- v1.1 的 LiveApi 9 项真实接口测试在 `coordination-round5-v1` 的 producer 上复跑通过。
+- **v1.2 新接口尚未由 W2 实现**：该 ref 对 `/resources/snapshot`、`/workspaces` 返回 404；
+  因此资源与工作区页面目前只有显式演示数据，真实联调待统筹合成 ref。
+- 演示模式始终显示黄色横幅；live 失败绝不回退演示数据。
 
-Requires Node.js ≥ 22.12 (verified with v22.20.0, Linux amd64).
+## 命令
+
+需要 Node.js ≥ 22.12（已在 v22.20.0 / Linux amd64 验证）。
 
 ```bash
-npm ci                 # install exactly the lockfile
-npm run dev            # http://127.0.0.1:5173/lab/?mode=fixture&persona=basic
-npm run build          # contract check, fixture check, typecheck, vite build -> dist/
-npm run preview        # http://127.0.0.1:4173/lab/?mode=fixture&persona=basic
-npm test               # vitest (jsdom)
-npm run check          # everything above plus tests and build
-npm run codegen        # regenerate src/api/schema.d.ts from the frozen contract
-npm run check:contract # hash + regeneration check against the frozen contract
-npm run check:fixtures # structural validation of the coordinator fixtures
-npm run live:stack     # loopback fake Coder + real lab-policy + portal proxy (see integration/)
-npm run test:live      # skipped unless LAB_PORTAL_LIVE_* is set
+npm ci
+npm run dev               # 开发服务器
+npm run build             # 两份契约 + fixture + 类型 + 构建
+npm test                  # 单元/组件测试（live 测试默认跳过）
+npm run check             # 以上全部
+npm run preview:demo      # 回环 4185，中文演示
+npm run codegen           # 重新生成 v1.1 类型
+npm run codegen:resources # 重新生成 v1.2 类型
+npm run check:contract    # v1.1 哈希 + 再生成校验
+npm run check:resources-contract   # v1.2 哈希 + 再生成校验
+npm run check:fixtures             # v1.1 合成样例
+npm run check:resources-fixtures   # v1.2 合成样例
+npm run test:live         # 需要 LAB_PORTAL_LIVE_BASE 与会话 token
+npm run capture:r5        # 通过 CDP 重拍截图
 ```
 
-`npm run build` fails if `contracts/portal-public.v1.1.openapi.yaml` no longer matches
-`src/api/contract.sha256`, or if the generated TypeScript schema is stale. The contract is
-frozen in this round: do not edit it here.
+## 页面
 
-## Run modes
+| 路径 | 页面 |
+| --- | --- |
+| `/lab/` | 总览：身份、等级、额度、Home、资源池、有效授权 |
+| `/lab/resources` | 集群资源：汇总、筛选、节点列表、逐卡展开 |
+| `/lab/workspaces` | 我的工作区与六种连接方式 |
+| `/lab/requests`、`/lab/requests/new`、`/lab/requests/:id` | 申请列表、提交、详情与撤回 |
+| `/lab/grants` | 我的授权 |
+| `/lab/storage` | Home、Scratch、公共数据与缓存的语义 |
+| `/lab/admin/approvals`、`users`、`grants`、`audit` | 平台管理（仅 `is_admin`） |
 
-| Mode | How to select | Data | Notes |
-| --- | --- | --- | --- |
-| `live` | default in a normal build | real `/api/v2/lab/platform` | Cookie auth, CSRF from `GET /me` |
-| `fixture` | `?mode=fixture` or `VITE_PORTAL_MODE=fixture` at build time | `src/fixtures/me/*.json` plus synthetic requests/grants/users/audit | Always shows the preview banner; mutations are in-memory only |
+## 演示模式
 
-Personas for the fixture mode: `?persona=basic|gpu|advanced|admin|onboarding`.
+| 参数 | 作用 |
+| --- | --- |
+| `?mode=fixture` | 显式进入合成数据模式，并记住到本次会话结束 |
+| `?persona=basic\|gpu\|advanced\|admin\|onboarding` | 演示角色 |
+| `?scenario=fresh\|degraded\|unknown\|unsafe` | 资源/连接场景：正常、部分来源故障、分配未知、恶意链接 |
 
-`?mode=live` always wins over a build-time fixture default, so a live build can be
-verified without rebuilding.
+演示模式与角色在页面内导航和刷新后保持；`?mode=live` 会清除演示状态。
+`scenario=unsafe` 只用于验证链接校验，会把 terminal 指向 `javascript:`、JupyterLab 指向外部域，
+页面必须拒绝渲染为链接。
 
-Scratch is disabled by default in the UI even when the policy service records an
-allowance, because the pilot has no Scratch supply chain. Set `VITE_SCRATCH_SUPPLY=enabled`
-only when a deployment actually attaches Scratch disks; the Storage page still discloses
-the recorded allowance and that it is unusable.
+## 数据与安全约定
 
-## Live integration requirements (coordinator / gateway)
+- `null` 限额显示“未配置”，`null` 用量显示“未知”，绝不补 0。
+- “已分配”是全部工作负载的 requests（含系统负载），不是个人用量；余量不承诺可申请。
+- 逐卡只显示型号/单卡显存/显存占用/利用率/分配状态；4 张 16 GB 卡不会显示成单卡 64 GB。
+- 0% 利用率的已分配 GPU 仍显示“已分配”。
+- 来源分别展示 `fresh/stale/unavailable/unknown` 与观测时间，汇总不会用健康节点冒充完整。
+- 只打开 https 且属于官方 Coder 主机或 `*.apps.<coder 域>` 的链接；其他目标按不可用处理。
+- 工作区/资源接口只读，不新增启动、停止或创建写接口；创建与启动仍走 Coder 原有流程。
+- 不读取或保存 Coder 会话 Cookie 值；写请求只使用 `/me` 返回的 Lab CSRF token。
 
-The portal is a static SPA mounted at `/lab/` on the same site as Coder:
-
-1. Serve `dist/` at `/lab/` and rewrite unknown `/lab/*` paths to `/lab/index.html`
-   (client-side routing).
-2. Route `/api/v2/lab/platform/*` to the public Lab API listener (the contract's
-   `servers[0].url`), preserving `/lab/` as the portal base. No CORS: same origin.
-3. The browser needs the Coder session cookie on that origin (`coder_session_token`,
-   HttpOnly). The portal never reads it. `GET /me` returns the Lab CSRF token; writes send
-   `X-Lab-CSRF`. The backend must also verify the same-origin `Origin` header.
-4. Set `VITE_PORTAL_MODE=live` (the default) for the deployed artifact; do not ship a
-   fixture-defaulted build.
-5. Cache hashing: `dist/assets/*` are content-hashed; `index.html` must be served
-   `no-cache` so a new build is picked up after a refresh.
-
-Not provided here (out of W4 scope): gateway config, TLS, DNS, Deployment manifests.
-
-## Design notes
-
-- **Null is not zero.** `Budget`/`Usage` fields may be `null`; the UI renders
-  `Not configured` (limits) or `Unavailable` (usage) and never substitutes 0.
-- **Capability ≠ capacity.** Pool `open`/`requires_approval_for` describe platform policy;
-  the UI says explicitly that this is not physical free capacity.
-- **Premium is closed.** The page shows the backend `closed_reason` and disables requests.
-- **Approval ≠ reservation.** The UI repeats this at every approve/launch affordance.
-- **Grant expiry.** The copy states that automatic forced stop is off by default; expiry
-  blocks new launches and records a pending reclaim.
-- **Scratch.** Not enabled by this pilot's supply chain; shown as a delivery gap, not as a
-  zero quota.
-- **Permissions.** Admin navigation is convenience only; every admin page still renders
-  server errors. `advanced` never implies Platform Admin, and a 403 page is shown if a
-  non-admin opens `/admin/*`.
-- **Idempotency.** Forms disable the submit button while in flight; the authoritative
-  guarantee is the `Idempotency-Key` plus the server's transaction, and a 409 replay is
-  surfaced as the existing request.
-- **No secrets in the browser.** No admin token is stored; no Coder session value is read.
-
-## Layout
+## 目录
 
 ```
-src/
-  api/        generated schema, DTO aliases, live client, fixture adapter
-  components/ shell, quota, home, pools, tables, shared UI
-  pages/      overview, requests (+ new/detail), grants, storage, admin/*
-  portal/     session provider (loads /me, binds the CSRF token)
-  tests/      adapter, fixtures, formatting and rendering tests
-  fixtures/   copied coordinator `/me` examples (synthetic)
-scripts/      contract hash/regeneration check, fixture validator
-screenshots/  fixture preview and live-API captures (see docs/reports/W4-R4.md)
-integration/  fake Coder, same-origin proxy, live stack and CDP capture tooling
+src/i18n/zh.ts          统一中文文案与状态/错误映射
+src/api/                v1.1/v1.2 生成类型、客户端、演示适配器与样例
+src/pages/ResourcesPage.tsx、WorkspacesPage.tsx
+src/lib/safeLink.ts     外部链接 fail-closed 校验
+integration/            fake Coder、同源代理、live stack、CDP 截图脚本
+screenshots/            中文截图与说明
 ```
 
-## Screenshots
+## 已知限制
 
-`screenshots/` holds two sets, both regenerated with `integration/capture.cjs` over CDP
-(real 390px viewport and click-driven dialogs):
-
-- `01`–`13`: fixture preview with the amber banner.
-- `14`–`21`: live API through the loopback proxy, real PostgreSQL-backed data.
-
-## Limitations
-
-- Live verification uses a fake Coder verifier and does not launch workspaces; cluster
-  admission, storage supply and workspace creation remain out of scope for W4.
-- Known producer gaps from the round-four tag are listed in `docs/reports/W4-R4.md`
-  (Home task row missing, duplicate-submit status differs from the contract text).
-- No pagination controls beyond "limit 100" (cursors are typed but not yet used).
-- No i18n; the UI is English by requirement.
-- The build is a static bundle; caching/compression headers are the gateway's job.
+- 真实资源/工作区接口未实现（当前 ref 返回 404），页面仅演示数据可用；这是待统筹联调项，不是页面已通过。
+- 未在真实 Coder/集群上验证终端、SSH、桌面 VS Code、JupyterLab 或端口预览；截图中的 URL 为 `.invalid` 样例。
+- 轮询为 60 秒固定间隔；未实现可见性暂停以外的自适应策略。
+- 无多语言切换，产品默认中文。

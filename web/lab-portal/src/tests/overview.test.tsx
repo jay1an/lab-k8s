@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearPreviewMode } from '../api'
 import App from '../App'
+import { clearPreviewMode } from '../api'
 
 function enter(url: string) {
   window.history.replaceState(null, '', url)
@@ -9,82 +9,83 @@ function enter(url: string) {
 
 beforeEach(() => {
   clearPreviewMode()
+  window.sessionStorage.clear()
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('overview in fixture mode', () => {
-  it('marks the preview and shows the member tier without admin navigation', async () => {
+describe('中文界面与权限', () => {
+  it('使用中文导航、中文演示横幅，且普通成员没有管理入口', async () => {
     enter('/lab/?mode=fixture&persona=basic')
     render(<App />)
 
-    expect((await screen.findAllByText('Demo basic')).length).toBeGreaterThan(0)
-    expect(screen.getByText(/Preview mode — synthetic data/)).toBeInTheDocument()
-    expect(screen.getAllByText('Basic Member').length).toBeGreaterThan(0)
-    expect(screen.getByText('Premium GPU Pool')).toBeInTheDocument()
-    expect(screen.getByText('Not open')).toBeInTheDocument()
-    expect(screen.queryByText('Platform Admin')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Approvals' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '总览' })).toBeInTheDocument()
+    expect(screen.getByText('演示模式：合成数据。')).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: '集群资源' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: '我的工作区' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('link', { name: '我的申请' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '审批' })).not.toBeInTheDocument()
+    expect(screen.queryByText('平台管理员')).not.toBeInTheDocument()
   })
 
-  it('shows Home as not configured and blocks the launch message', async () => {
+  it('Home 未配置时给出中文阻止原因与未知用量', async () => {
     enter('/lab/?mode=fixture&persona=onboarding')
     render(<App />)
 
-    expect(await screen.findByText('Workspace launch is blocked')).toBeInTheDocument()
-    const home = screen.getByText('Persistent Home').closest('.home-card') as HTMLElement
-    expect(within(home).getAllByText('Not configured').length).toBeGreaterThan(0)
-    expect(within(home).queryByText('Ready')).not.toBeInTheDocument()
+    expect(await screen.findByText('工作区启动被阻止')).toBeInTheDocument()
+    const home = screen.getAllByText('个人存储 Home')[0]!.closest('.home-card') as HTMLElement
+    expect(within(home).getAllByText('未配置').length).toBeGreaterThan(0)
+    expect(within(home).getAllByText('未知').length).toBeGreaterThan(0)
   })
 
-  it('marks Scratch as not enabled instead of an empty quota', async () => {
+  it('Scratch 在首页明确显示未启用而不是 0 B 可用', async () => {
     enter('/lab/?mode=fixture&persona=basic')
     render(<App />)
 
-    expect(await screen.findByText('Not available in this pilot')).toBeInTheDocument()
-    expect(screen.getAllByText('Not enabled').length).toBeGreaterThan(0)
+    expect(await screen.findByText('本试点未启用')).toBeInTheDocument()
+    expect(screen.getAllByText('未启用').length).toBeGreaterThan(0)
+    expect(screen.queryByText('0 B 可用')).not.toBeInTheDocument()
   })
 
-  it('keeps fixture mode and persona across navigation and refresh', async () => {
-    enter('/lab/?mode=fixture&persona=gpu')
-    const first = render(<App />)
-    expect((await screen.findAllByText('Demo gpu')).length).toBeGreaterThan(0)
-
-    fireEvent.click(screen.getByRole('link', { name: 'My requests' }))
-    expect(await screen.findByRole('heading', { name: 'My requests' })).toBeInTheDocument()
-    expect(screen.getByText(/Preview mode — synthetic data/)).toBeInTheDocument()
-    first.unmount()
-
-    // Refresh without query parameters: the session remembers the demo mode.
-    enter('/lab/requests')
+  it('高级成员看到全池说明但没有管理入口', async () => {
+    enter('/lab/?mode=fixture&persona=advanced')
     render(<App />)
-    expect(await screen.findByText(/Preview mode — synthetic data/)).toBeInTheDocument()
-    expect(screen.getAllByText('GPU Member').length).toBeGreaterThan(0)
+
+    expect(await screen.findByText('你拥有全池访问权限')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '审批' })).not.toBeInTheDocument()
   })
 
-  it('does not offer approval of the admin own request', async () => {
+  it('管理员看到管理导航，并禁止审批自己的申请', async () => {
     enter('/lab/admin/approvals?mode=fixture&persona=admin')
     render(<App />)
 
-    expect(await screen.findByText('Your request')).toBeInTheDocument()
-    const reviewButtons = screen.getAllByRole('button', { name: 'Review' }) as HTMLButtonElement[]
-    expect(reviewButtons).toHaveLength(3)
+    expect(await screen.findByRole('link', { name: '审批' })).toBeInTheDocument()
+    expect(await screen.findByText('你的申请')).toBeInTheDocument()
+    const reviewButtons = screen.getAllByRole('button', { name: '审批' }) as HTMLButtonElement[]
     expect(reviewButtons.filter((button) => button.disabled)).toHaveLength(1)
   })
 
-  it('exposes admin navigation only for a Platform Admin', async () => {
-    enter('/lab/?mode=fixture&persona=admin')
-    render(<App />)
+  it('演示模式与角色在页面导航和刷新后保持', async () => {
+    enter('/lab/?mode=fixture&persona=gpu')
+    const first = render(<App />)
+    expect(await screen.findByRole('heading', { name: '总览' })).toBeInTheDocument()
 
-    expect(await screen.findByRole('link', { name: 'Approvals' })).toBeInTheDocument()
-    expect(screen.getAllByText('Platform Admin').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getAllByRole('link', { name: '我的工作区' })[0]!)
+    expect(await screen.findByRole('heading', { name: '我的工作区' })).toBeInTheDocument()
+    expect(screen.getByText('演示模式：合成数据。')).toBeInTheDocument()
+    first.unmount()
+
+    enter('/lab/workspaces')
+    render(<App />)
+    expect(await screen.findByText('演示模式：合成数据。')).toBeInTheDocument()
+    expect(screen.getAllByText('GPU 成员').length).toBeGreaterThan(0)
   })
 })
 
-describe('live mode failure handling', () => {
-  it('shows an API error and never falls back to synthetic data', async () => {
+describe('live 失败处理', () => {
+  it('接口不可用时显示中文错误，绝不回退演示数据', async () => {
     enter('/lab/')
     vi.stubGlobal(
       'fetch',
@@ -92,8 +93,8 @@ describe('live mode failure handling', () => {
     )
     render(<App />)
 
-    expect(await screen.findByText('Lab API is unreachable')).toBeInTheDocument()
+    expect(await screen.findByText('无法连接 Lab API')).toBeInTheDocument()
+    expect(screen.queryByText('演示模式：合成数据。')).not.toBeInTheDocument()
     expect(screen.queryByText('Demo basic')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Preview mode/)).not.toBeInTheDocument()
   })
 })

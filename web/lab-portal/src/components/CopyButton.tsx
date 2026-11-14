@@ -1,14 +1,14 @@
 import { useState } from 'react'
+import { copy } from '../i18n/zh'
 
 /**
- * Copies a stable identifier without showing it in the primary layout.
- * Clipboard access can be denied; the value stays selectable in the details
- * block as a fallback.
+ * 复制稳定标识或命令。剪贴板可能被浏览器拒绝，此时提示手动选择，
+ * 不谎报“已复制”。
  */
-export function CopyButton({ value, label = 'Copy ID' }: { value: string; label?: string }) {
+export function CopyButton({ value, label = copy.common.copyId, copiedLabel = copy.common.copied }: { value: string; label?: string; copiedLabel?: string }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
-  const copy = async () => {
+  const write = async () => {
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(value)
@@ -24,8 +24,8 @@ export function CopyButton({ value, label = 'Copy ID' }: { value: string; label?
   }
 
   return (
-    <button type="button" className="btn btn-small btn-ghost" onClick={copy} aria-live="polite">
-      {state === 'copied' ? 'Copied' : state === 'failed' ? 'Select the value to copy' : label}
+    <button type="button" className="btn btn-small btn-ghost" onClick={write} aria-live="polite">
+      {state === 'copied' ? copiedLabel : state === 'failed' ? copy.common.selectToCopy : label}
     </button>
   )
 }

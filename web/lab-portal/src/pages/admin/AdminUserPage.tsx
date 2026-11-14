@@ -7,6 +7,7 @@ import { CopyButton } from '../../components/CopyButton'
 import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from '../../components/ui'
 import { formatCpu, formatBytes, tierLabel } from '../../lib/format'
 import type { AdminUser, Budget, Tier } from '../../api/types'
+import { copy } from '../../i18n/zh'
 
 export function AdminUserPage() {
   const { userId } = useParams<{ userId: string }>()
@@ -16,11 +17,11 @@ export function AdminUserPage() {
   return (
     <>
       <PageHeader
-        title="Manage member"
-        description="Adjust the tier, account status and entitlement caps. Every change is audited."
+        title={copy.admin.manageTitle}
+        description={copy.admin.manageDesc}
         actions={
           <Link className="btn btn-ghost" to="/admin/users">
-            Back to users
+            {copy.common.backToUsers}
           </Link>
         }
       />
@@ -45,9 +46,9 @@ export function AdminUserPage() {
           </section>
 
           <details className="identity-details">
-            <summary>Account details</summary>
+            <summary>{copy.overview.accountDetails}</summary>
             <div className="identity-details-body">
-              <span className="muted small">Stable account ID</span>
+              <span className="muted small">{copy.overview.stableId}</span>
               <code className="mono identity-uuid">{state.data.subject.coder_user_id}</code>
               <CopyButton value={state.data.subject.coder_user_id} />
             </div>
@@ -55,23 +56,23 @@ export function AdminUserPage() {
 
           <UserEditor user={state.data} onSaved={state.reload} />
 
-          <Section title="Current consumption" description="What this member is using right now.">
+          <Section title={copy.admin.currentUse} description={copy.admin.currentUseDesc}>
             <dl className="definitions definitions-wide">
               <div className="definition">
-                <dt>CPU used</dt>
+                <dt>已用 CPU</dt>
                 <dd>{formatCpu(state.data.usage.cpu_millicores)}</dd>
               </div>
               <div className="definition">
-                <dt>Memory used</dt>
+                <dt>已用内存</dt>
                 <dd>{formatBytes(state.data.usage.memory_bytes)}</dd>
               </div>
               <div className="definition">
-                <dt>Standard GPUs used</dt>
-                <dd>{state.data.usage.gpu_standard ?? 'Unavailable'}</dd>
+                <dt>已用标准 GPU</dt>
+                <dd>{state.data.usage.gpu_standard ?? '未知'}</dd>
               </div>
               <div className="definition">
-                <dt>Workspaces</dt>
-                <dd>{state.data.usage.workspaces ?? 'Unavailable'}</dd>
+                <dt>工作区数量</dt>
+                <dd>{state.data.usage.workspaces ?? '未知'}</dd>
               </div>
             </dl>
           </Section>
@@ -120,7 +121,7 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
     setError(null)
     setSaved(false)
     try {
-      if (!reason.trim()) throw new Error('Describe why this entitlement is changing.')
+      if (!reason.trim()) throw new Error('reason required')
       const limits: Budget = {
         cpu_millicores: cpu.trim() === '' ? null : Math.round(Number(cpu) * 1000),
         memory_bytes: fromGib(memory),
@@ -142,53 +143,54 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
   }
 
   return (
-    <Section
-      title="Tier and entitlement"
-      description="Leave a field empty to make it “not configured” rather than zero. A tier change does not alter grants already issued."
-    >
-      {saved ? <Alert tone="success" title="Saved">The new entitlement is in effect for future admissions.</Alert> : null}
+    <Section title={copy.admin.tierTitle} description={copy.admin.tierDesc}>
+      {saved ? (
+        <Alert tone="success" title={copy.admin.saved}>
+          {copy.admin.savedBody}
+        </Alert>
+      ) : null}
       <div className="form-grid">
-        <Field label="Tier" hint="Advanced never implies Platform Admin." required>
+        <Field label={copy.admin.tier} hint={copy.admin.tierHint} required>
           <select value={tier} onChange={(event) => setTier(event.target.value as Tier)}>
-            <option value="basic">Basic Member</option>
-            <option value="gpu">GPU Member</option>
-            <option value="advanced">All-Pool Member</option>
+            <option value="basic">基础成员</option>
+            <option value="gpu">GPU 成员</option>
+            <option value="advanced">全池成员</option>
           </select>
         </Field>
-        <Field label="Account status" required>
+        <Field label={copy.admin.accountStatus} required>
           <select value={status} onChange={(event) => setStatus(event.target.value as 'active' | 'suspended')}>
-            <option value="active">Active</option>
-            <option value="suspended">Suspended</option>
+            <option value="active">{copy.admin.active}</option>
+            <option value="suspended">{copy.admin.suspended}</option>
           </select>
         </Field>
-        <Field label="CPU limit" hint="vCPU; empty means not configured.">
+        <Field label={copy.admin.cpuLimit} hint={copy.admin.cpuLimitHint}>
           <input type="number" min={0} step={0.5} value={cpu} onChange={(event) => setCpu(event.target.value)} />
         </Field>
-        <Field label="Memory limit" hint="GiB.">
+        <Field label={copy.admin.memoryLimit} hint="单位 GiB。">
           <input type="number" min={0} step={0.5} value={memory} onChange={(event) => setMemory(event.target.value)} />
         </Field>
-        <Field label="Standard GPU limit">
+        <Field label={copy.admin.gpuStandardLimit}>
           <input type="number" min={0} step={1} value={gpuStandard} onChange={(event) => setGpuStandard(event.target.value)} />
         </Field>
-        <Field label="Premium GPU limit" hint="Kept at 0 while no premium hardware is installed.">
+        <Field label={copy.admin.gpuPremiumLimit} hint={copy.admin.gpuPremiumHint}>
           <input type="number" min={0} step={1} value={gpuPremium} onChange={(event) => setGpuPremium(event.target.value)} />
         </Field>
-        <Field label="Concurrent workspaces">
+        <Field label={copy.admin.workspaceLimit}>
           <input type="number" min={0} step={1} value={workspaces} onChange={(event) => setWorkspaces(event.target.value)} />
         </Field>
-        <Field label="Home capacity" hint="GiB. Empty means Home is not configured and launch stays blocked.">
+        <Field label={copy.admin.homeCapacity} hint={copy.admin.homeCapacityHint}>
           <input type="number" min={0} step={1} value={home} onChange={(event) => setHome(event.target.value)} />
         </Field>
       </div>
-      <Field label="Change reason" hint="Required for the audit trail." required>
+      <Field label={copy.admin.changeReason} hint={copy.admin.changeReasonHint} required>
         <input type="text" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       {error ? <ErrorState error={error} compact /> : null}
       <div className="form-actions">
         <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
-          {busy ? 'Saving…' : 'Save entitlement'}
+          {busy ? copy.admin.submitting : copy.admin.saveEntitlement}
         </button>
-        <span className="muted small">Downgrades do not stop running workspaces; over-budget usage is shown to the member.</span>
+        <span className="muted small">{copy.admin.downgradeNote}</span>
       </div>
     </Section>
   )
@@ -213,14 +215,11 @@ function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => vo
   }
 
   return (
-    <Section title="Storage provisioning" description="Storage setup for this member. Repeated submissions reuse the running task.">
+    <Section title={copy.admin.storageTitle} description={copy.admin.storageDesc}>
       {error ? <ErrorState error={error} compact /> : null}
       <HomeCard home={user.home} isAdmin onProvision={provision} busy={busy} />
       {user.home.provision_task_id ? (
-        <p className="quota-footnote">
-          Setup task <span className="mono">{user.home.provision_task_id}</span> is in progress. The status above
-          updates after a refresh.
-        </p>
+        <p className="quota-footnote">{copy.admin.setupTask(user.home.provision_task_id)}</p>
       ) : null}
     </Section>
   )

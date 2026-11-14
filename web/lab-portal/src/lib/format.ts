@@ -1,7 +1,8 @@
-import type { PoolId, Tier } from '../api/types'
+import type { PoolId } from '../api/types'
+import { copy, grantStateZh, homeStatusZh, LAB_TIME_ZONE, poolLabelZh, requestStatusZh, tierLabelZh } from '../i18n/zh'
 
-export const UNKNOWN = 'Unavailable'
-export const NOT_CONFIGURED = 'Not configured'
+export const UNKNOWN = copy.common.unknown
+export const NOT_CONFIGURED = copy.common.notConfigured
 
 const GIB = 1024 ** 3
 
@@ -14,7 +15,7 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${(bytes / GIB).toFixed(bytes % GIB === 0 ? 0 : 1)} GiB`
 }
 
-/** Limits use `null` for "not configured" and must never look like zero. */
+/** 上限为 null 表示“未配置”，不能显示成 0。 */
 export function formatLimit(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return NOT_CONFIGURED
   return formatBytes(bytes)
@@ -41,15 +42,35 @@ export function formatCountLimit(value: number | null | undefined): string {
   return String(value)
 }
 
+/**
+ * 时间统一按实验室时区（新加坡）显示，避免预览机器使用 UTC 造成误读。
+ * 页面在数据来源处标注“新加坡时间”。
+ */
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return UNKNOWN
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return UNKNOWN
-  // Dates follow the viewer's time zone but stay in English, matching the
-  // rest of the product copy.
-  return new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: LAB_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+export function formatTime(iso: string | null | undefined): string {
+  if (!iso) return UNKNOWN
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return UNKNOWN
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: LAB_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
   }).format(date)
 }
 
@@ -59,7 +80,7 @@ export function formatRelative(iso: string | null | undefined): string {
   if (Number.isNaN(date)) return UNKNOWN
   const deltaSeconds = Math.round((date - Date.now()) / 1000)
   const abs = Math.abs(deltaSeconds)
-  if (abs < 60) return deltaSeconds >= 0 ? 'in a moment' : 'just now'
+  if (abs < 60) return deltaSeconds >= 0 ? '马上' : '刚刚'
   const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
     ['day', 86400],
     ['hour', 3600],
@@ -68,7 +89,7 @@ export function formatRelative(iso: string | null | undefined): string {
   for (const [unit, size] of units) {
     if (abs >= size) {
       const value = Math.round(deltaSeconds / size)
-      return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(value, unit)
+      return new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' }).format(value, unit)
     }
   }
   return formatDateTime(iso)
@@ -76,13 +97,13 @@ export function formatRelative(iso: string | null | undefined): string {
 
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds)) return UNKNOWN
-  if (seconds < 60) return `${seconds}s`
+  if (seconds < 60) return `${seconds} 秒`
   const minutes = seconds / 60
-  if (minutes < 60) return `${minutes % 1 === 0 ? minutes : minutes.toFixed(1)} min`
+  if (minutes < 60) return `${minutes % 1 === 0 ? minutes : minutes.toFixed(1)} 分钟`
   const hours = seconds / 3600
-  if (hours < 48) return `${hours % 1 === 0 ? hours : hours.toFixed(1)} h`
+  if (hours < 48) return `${hours % 1 === 0 ? hours : hours.toFixed(1)} 小时`
   const days = seconds / 86400
-  return `${days % 1 === 0 ? days : days.toFixed(1)} d`
+  return `${days % 1 === 0 ? days : days.toFixed(1)} 天`
 }
 
 export function shortId(id: string | null | undefined): string {
@@ -90,81 +111,22 @@ export function shortId(id: string | null | undefined): string {
   return id.length > 18 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
 }
 
-export function tierLabel(tier: Tier | string): string {
-  switch (tier) {
-    case 'basic':
-      return 'Basic Member'
-    case 'gpu':
-      return 'GPU Member'
-    case 'advanced':
-      return 'All-Pool Member'
-    default:
-      return tier
-  }
+export function tierLabel(tier: string): string {
+  return tierLabelZh(tier)
 }
 
 export function poolLabel(pool: PoolId | string | undefined): string {
-  switch (pool) {
-    case 'cpu':
-      return 'CPU Pool'
-    case 'gpu-standard':
-      return 'Standard GPU Pool'
-    case 'gpu-premium':
-      return 'Premium GPU Pool'
-    case 'system':
-      return 'System Pool'
-    default:
-      return pool ?? UNKNOWN
-  }
+  return poolLabelZh(pool)
 }
 
 export function requestStatusLabel(status: string): string {
-  switch (status) {
-    case 'PENDING':
-      return 'Pending approval'
-    case 'APPROVED':
-      return 'Approved'
-    case 'REJECTED':
-      return 'Rejected'
-    case 'CANCELLED':
-      return 'Withdrawn'
-    case 'EXPIRED':
-      return 'Expired'
-    default:
-      return status
-  }
+  return requestStatusZh(status)
 }
 
 export function grantStateLabel(state: string): string {
-  switch (state) {
-    case 'SCHEDULED':
-      return 'Scheduled'
-    case 'ACTIVE':
-      return 'Active'
-    case 'EXPIRED':
-      return 'Expired'
-    case 'REVOKED':
-      return 'Revoked'
-    case 'EXHAUSTED':
-      return 'Exhausted'
-    default:
-      return state
-  }
+  return grantStateZh(state)
 }
 
 export function homeStatusLabel(status: string): string {
-  switch (status) {
-    case 'NOT_CONFIGURED':
-      return 'Not configured'
-    case 'PROVISIONING':
-      return 'Provisioning'
-    case 'READY':
-      return 'Ready'
-    case 'FAILED':
-      return 'Failed'
-    case 'SUSPENDED':
-      return 'Suspended'
-    default:
-      return status
-  }
+  return homeStatusZh(status)
 }

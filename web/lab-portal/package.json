@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "npm run check:contract && npm run check:fixtures && npm run typecheck && vite build",
+    "build": "npm run check:contract && npm run check:resources-contract && npm run check:fixtures && npm run check:resources-fixtures && npm run typecheck && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
@@ -17,9 +17,14 @@
     "codegen": "openapi-typescript ../../contracts/portal-public.v1.1.openapi.yaml -o src/api/schema.d.ts",
     "check:contract": "node scripts/check-contract.mjs",
     "check:fixtures": "node scripts/validate-fixtures.mjs",
-    "check": "npm run check:contract && npm run check:fixtures && npm run typecheck && npm run test && vite build",
+    "check": "npm run check:contract && npm run check:resources-contract && npm run check:fixtures && npm run check:resources-fixtures && npm run typecheck && npm run test && vite build",
     "live:stack": "node integration/dev-stack.mjs",
-    "test:live": "vitest run src/tests/live-api.integration.test.ts"
+    "test:live": "vitest run src/tests/live-api.integration.test.ts",
+    "codegen:resources": "openapi-typescript ../../contracts/portal-resources-access.v1.2.openapi.json -o src/api/resources-schema.d.ts",
+    "check:resources-contract": "node scripts/check-resources-contract.mjs",
+    "check:resources-fixtures": "node scripts/validate-resources-fixtures.mjs",
+    "preview:demo": "vite preview --host 127.0.0.1 --port 4185 --strictPort",
+    "capture:r5": "node integration/capture-r5.cjs"
   },
   "dependencies": {
     "react": "18.3.1",

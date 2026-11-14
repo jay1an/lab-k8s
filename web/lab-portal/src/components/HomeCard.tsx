@@ -1,6 +1,7 @@
 import type { Home, Pool, Tier } from '../api/types'
 import { describePoolRequirement } from '../api/client'
 import { formatBytes, formatDateTime, formatDuration, formatLimit, homeStatusLabel, poolLabel, UNKNOWN } from '../lib/format'
+import { copy } from '../i18n/zh'
 import { Alert, Pill } from './ui'
 
 const homeTone = (status: Home['status']) => {
@@ -31,38 +32,37 @@ export function HomeCard({
 }) {
   const storageReady = home.status === 'READY' && home.quota.configured
   const reason = !home.quota.configured
-    ? 'No Home capacity is set up for this account yet. An administrator configures it, then the storage is prepared.'
+    ? copy.home.noCapacity
     : home.status === 'PROVISIONING'
-      ? 'Storage setup is in progress. Workspaces can start once it finishes.'
+      ? copy.home.provisioning
       : home.status === 'FAILED'
-        ? 'Home setup failed. An administrator must retry it before workspaces can start.'
+        ? copy.home.failed
         : home.status === 'SUSPENDED'
-          ? 'This Home is suspended, for example while the account is on hold. Workspaces cannot start.'
+          ? copy.home.suspended
           : null
 
   return (
     <div className="home-card">
       <div className="home-head">
         <div>
-          <h2>Persistent Home</h2>
-          <p className="panel-subtitle">Your personal files, kept when a workspace stops or is deleted.</p>
+          <h2>{copy.home.title}</h2>
+          <p className="panel-subtitle">{copy.home.subtitle}</p>
         </div>
         <Pill tone={homeTone(home.status)}>{homeStatusLabel(home.status)}</Pill>
       </div>
 
       {storageReady ? (
-        <Alert tone="success" title="Home storage is ready">
-          Your personal storage is set up. Starting a workspace also depends on your account status, your quota and
-          access to the selected pool.
+        <Alert tone="success" title={copy.home.readyTitle}>
+          {copy.home.readyBody}
         </Alert>
       ) : (
-        <Alert tone={home.status === 'FAILED' ? 'danger' : 'warning'} title="Workspace launch is blocked">
+        <Alert tone={home.status === 'FAILED' ? 'danger' : 'warning'} title={copy.home.blockedTitle}>
           {reason}
           {home.last_error ? (
             <span className="block-gap">
-              Last error: <strong>{home.last_error.code}</strong>
+              {copy.home.lastError}：<strong>{home.last_error.code}</strong>
               {home.last_error.message ? ` — ${home.last_error.message}` : ''}
-              {home.last_error.at ? ` (${formatDateTime(home.last_error.at)})` : ''}
+              {home.last_error.at ? `（${formatDateTime(home.last_error.at)}）` : ''}
             </span>
           ) : null}
         </Alert>
@@ -70,31 +70,33 @@ export function HomeCard({
 
       <dl className="stat-row">
         <div>
-          <dt>Capacity</dt>
-          <dd>{home.quota.configured ? formatLimit(home.quota.hard_limit_bytes) : 'Not configured'}</dd>
+          <dt>{copy.home.capacity}</dt>
+          <dd>{home.quota.configured ? formatLimit(home.quota.hard_limit_bytes) : copy.home.notConfigured}</dd>
         </div>
         <div>
-          <dt>Used</dt>
+          <dt>{copy.home.used}</dt>
           <dd>
             {home.quota.used_bytes === null || home.quota.used_bytes === undefined ? (
-              <span className="unknown">Unavailable</span>
+              <span className="unknown" title="后端未提供实际用量，不代表 0。">
+                {copy.common.unknown}
+              </span>
             ) : (
               formatBytes(home.quota.used_bytes)
             )}
           </dd>
         </div>
         <div>
-          <dt>Quota type</dt>
+          <dt>{copy.home.quotaType}</dt>
           <dd>
             {home.quota.enforce === 'project_quota'
-              ? 'Project quota (hard)'
+              ? copy.home.projectQuota
               : home.quota.enforce === 'filesystem_quota'
-                ? 'Filesystem quota (hard)'
-                : 'Unknown'}
+                ? copy.home.fsQuota
+                : copy.home.unknownQuota}
           </dd>
         </div>
         <div>
-          <dt>Updated</dt>
+          <dt>{copy.home.updated}</dt>
           <dd>{formatDateTime(home.updated_at)}</dd>
         </div>
       </dl>
@@ -102,16 +104,13 @@ export function HomeCard({
       {isAdmin && !storageReady && onProvision ? (
         <div className="home-actions">
           <button type="button" className="btn btn-secondary" onClick={onProvision} disabled={busy || home.status === 'PROVISIONING'}>
-            {busy ? 'Submitting…' : home.status === 'FAILED' ? 'Retry setup' : 'Provision Home'}
+            {busy ? copy.home.submitting : home.status === 'FAILED' ? copy.home.retry : copy.home.provision}
           </button>
-          <span className="muted small">Submits a storage setup task. Repeated clicks do not create a second task.</span>
+          <span className="muted small">{copy.home.provisionNote}</span>
         </div>
       ) : null}
 
-      <p className="home-note">
-        Stop and Delete remove compute resources only. Your Home files are kept; deleting a workspace is not deleting
-        your personal data.
-      </p>
+      <p className="home-note">{copy.home.note}</p>
     </div>
   )
 }
@@ -123,22 +122,22 @@ export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; on
     <article className={`pool-card${closed ? ' pool-card-closed' : ''}`}>
       <header className="pool-head">
         <h3>{poolLabel(pool.id)}</h3>
-        <Pill tone={closed ? 'neutral' : 'success'}>{closed ? 'Not open' : 'Open'}</Pill>
+        <Pill tone={closed ? 'neutral' : 'success'}>{closed ? copy.pools.closed : copy.pools.open}</Pill>
       </header>
       <p className="pool-requirement">
         {closed
-          ? pool.closed_reason ?? 'This pool is not available in this pilot.'
+          ? pool.closed_reason ?? '该资源池在本试点未开放。'
           : requirement === 'approval'
-            ? 'Approval required for your tier'
-            : 'Direct access within your quota'}
+            ? copy.pools.approval
+            : copy.pools.direct}
       </p>
       <dl className="pool-stats">
         <div>
-          <dt>GPU model</dt>
-          <dd>{pool.gpu_model && pool.gpu_model !== 'none' ? pool.gpu_model : 'None'}</dd>
+          <dt>{copy.pools.gpuModel}</dt>
+          <dd>{pool.gpu_model && pool.gpu_model !== 'none' ? pool.gpu_model : copy.pools.none}</dd>
         </div>
         <div>
-          <dt>Allocated / total</dt>
+          <dt>{copy.pools.allocatedTotal}</dt>
           <dd>
             {pool.gpu_count_allocated === null || pool.gpu_count_allocated === undefined ? UNKNOWN : pool.gpu_count_allocated}
             {' / '}
@@ -146,18 +145,16 @@ export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; on
           </dd>
         </div>
         <div>
-          <dt>Max lease</dt>
+          <dt>{copy.pools.maxLease}</dt>
           <dd>{formatDuration(pool.max_lease_seconds ?? 0)}</dd>
         </div>
       </dl>
       <div className="pool-actions">
         <button type="button" className="btn btn-primary" onClick={() => onRequest(pool)} disabled={closed}>
-          {closed ? 'Not available' : requirement === 'approval' ? 'Request access' : 'Request resources'}
+          {closed ? copy.pools.notAvailable : requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources}
         </button>
       </div>
-      {!closed ? (
-        <p className="pool-note">Open means requests are accepted; it does not mean GPUs are free right now.</p>
-      ) : null}
+      {!closed ? <p className="pool-note">{copy.pools.openNote}</p> : null}
     </article>
   )
 }

@@ -1,0 +1,30 @@
+// DTO aliases for the R5 read-only extension
+// (contracts/portal-resources-access.v1.2.openapi.json). v1.1 stays untouched;
+// this generated schema is checked by its own hash/regeneration script.
+import type { components } from './resources-schema'
+
+type Schemas = components['schemas']
+
+export type ResourceVector = Schemas['ResourceVector']
+export type NodeUsage = Schemas['NodeUsage']
+export type SourceStatus = Schemas['SourceStatus']
+export type SourceName = keyof Schemas['Sources']
+export type Sources = Schemas['Sources']
+export type GPUDevice = Schemas['GPUDevice']
+export type ResourceNode = Schemas['ResourceNode']
+export type ComputeSummary = Schemas['ComputeSummary']
+export type ResourceSnapshot = Schemas['ResourceSnapshot']
+export type WorkspaceStatus = Schemas['WorkspaceStatus']
+export type WorkspaceSummary = Schemas['WorkspaceSummary']
+export type WorkspaceList = Schemas['WorkspaceList']
+export type Connection = Schemas['Connection']
+export type WorkspaceConnections = Schemas['WorkspaceConnections']
+export type ConnectionKind = Connection['kind']
+export type ConnectionStatus = Connection['status']
+export type AccessMode = Connection['access_mode']
+export type ReasonCode = NonNullable<Connection['reason_code']>
+
+export interface WorkspaceListParams {
+  limit?: number
+  cursor?: string | null
+}

@@ -5,6 +5,7 @@ import { usePortal } from '../../portal/PortalProvider'
 import { EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from '../../components/ui'
 import { formatCpuLimit, formatLimit, homeStatusLabel, tierLabel } from '../../lib/format'
 import type { Tier } from '../../api/types'
+import { copy } from '../../i18n/zh'
 
 export function AdminUsersPage() {
   const { api } = usePortal()
@@ -18,10 +19,7 @@ export function AdminUsersPage() {
 
   return (
     <>
-      <PageHeader
-        title="Users & quotas"
-        description="Inspect and adjust Lab access. Tier changes do not revoke grants already issued, and a downgrade does not stop running workspaces."
-      />
+      <PageHeader title={copy.admin.usersTitle} description={copy.admin.usersDesc} />
 
       <form
         className="toolbar"
@@ -34,36 +32,36 @@ export function AdminUsersPage() {
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search username or display name"
-          aria-label="Search users"
+          placeholder={copy.admin.searchPlaceholder}
+          aria-label={copy.admin.searchPlaceholder}
         />
-        <select value={tier} onChange={(event) => setTier(event.target.value as Tier | 'all')} aria-label="Filter by tier">
-          <option value="all">All tiers</option>
-          <option value="basic">Basic Member</option>
-          <option value="gpu">GPU Member</option>
-          <option value="advanced">All-Pool Member</option>
+        <select value={tier} onChange={(event) => setTier(event.target.value as Tier | 'all')} aria-label="按等级筛选">
+          <option value="all">{copy.admin.allTiers}</option>
+          <option value="basic">基础成员</option>
+          <option value="gpu">GPU 成员</option>
+          <option value="advanced">全池成员</option>
         </select>
         <button type="submit" className="btn btn-secondary">
-          Search
+          {copy.common.search}
         </button>
       </form>
 
-      <Section title="Members" description="Limits are entitlement caps, not reservations.">
+      <Section title={copy.admin.members} description={copy.admin.membersDesc}>
         {state.loading ? <Skeleton lines={5} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-        {state.data && state.data.items.length === 0 ? <EmptyState title="No matching users" /> : null}
+        {state.data && state.data.items.length === 0 ? <EmptyState title={copy.admin.noUsers} /> : null}
         {state.data && state.data.items.length > 0 ? (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">User</th>
-                  <th scope="col">Tier</th>
-                  <th scope="col">Account</th>
-                  <th scope="col">Limits</th>
-                  <th scope="col">Home</th>
+                  <th scope="col">{copy.admin.colUser}</th>
+                  <th scope="col">{copy.admin.colTier}</th>
+                  <th scope="col">{copy.admin.colAccount}</th>
+                  <th scope="col">{copy.admin.colLimits}</th>
+                  <th scope="col">{copy.admin.colHome}</th>
                   <th scope="col" className="col-actions">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{copy.admin.colActions}</span>
                   </th>
                 </tr>
               </thead>
@@ -80,19 +78,19 @@ export function AdminUsersPage() {
                       {tierLabel(user.subject.tier)}
                       {user.subject.is_admin ? (
                         <div>
-                          <Pill tone="warning">Platform Admin</Pill>
+                          <Pill tone="warning">平台管理员</Pill>
                         </div>
                       ) : null}
                     </td>
                     <td>
                       <Pill tone={user.subject.status === 'active' ? 'success' : 'danger'}>
-                        {user.subject.status === 'active' ? 'Active' : 'Suspended'}
+                        {user.subject.status === 'active' ? copy.admin.active : copy.admin.suspended}
                       </Pill>
                     </td>
                     <td className="cell-limits">
                       {formatCpuLimit(user.limits.cpu_millicores)} · {formatLimit(user.limits.memory_bytes)}
                       <div className="cell-sub">
-                        {user.limits.gpu_standard ?? 'NC'} standard GPU · {user.limits.max_workspaces ?? 'NC'} workspaces ·{' '}
+                        {user.limits.gpu_standard ?? '未配置'} 张标准 GPU · {user.limits.max_workspaces ?? '未配置'} 个工作区 ·{' '}
                         {formatLimit(user.limits.home_bytes)} Home
                       </div>
                     </td>
@@ -103,7 +101,7 @@ export function AdminUsersPage() {
                     </td>
                     <td className="col-actions">
                       <Link className="btn btn-small btn-ghost" to={`/admin/users/${user.subject.coder_user_id}`}>
-                        Manage
+                        {copy.admin.manage}
                       </Link>
                     </td>
                   </tr>

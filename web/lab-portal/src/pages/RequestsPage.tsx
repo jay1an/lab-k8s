@@ -5,14 +5,15 @@ import { usePortal } from '../portal/PortalProvider'
 import { RequestTable } from '../components/tables'
 import { ErrorState, PageHeader, Section, Skeleton } from '../components/ui'
 import type { RequestStatus } from '../api/types'
+import { copy } from '../i18n/zh'
 
 const FILTERS: Array<{ label: string; value: RequestStatus | 'ALL' }> = [
-  { label: 'All', value: 'ALL' },
-  { label: 'Pending', value: 'PENDING' },
-  { label: 'Approved', value: 'APPROVED' },
-  { label: 'Rejected', value: 'REJECTED' },
-  { label: 'Withdrawn', value: 'CANCELLED' },
-  { label: 'Expired', value: 'EXPIRED' },
+  { label: copy.requests.filterAll, value: 'ALL' },
+  { label: copy.requests.filterPending, value: 'PENDING' },
+  { label: copy.requests.filterApproved, value: 'APPROVED' },
+  { label: copy.requests.filterRejected, value: 'REJECTED' },
+  { label: copy.requests.filterCancelled, value: 'CANCELLED' },
+  { label: copy.requests.filterExpired, value: 'EXPIRED' },
 ]
 
 export function RequestsPage() {
@@ -26,16 +27,16 @@ export function RequestsPage() {
   return (
     <>
       <PageHeader
-        title="My requests"
-        description="Ask for temporary access beyond your tier. Approved requests give you a time-limited grant."
+        title={copy.requests.title}
+        description={copy.requests.subtitle}
         actions={
           <Link className="btn btn-primary" to="/requests/new">
-            New request
+            {copy.requests.new}
           </Link>
         }
       />
 
-      <div className="filter-row" role="group" aria-label="Filter requests by status">
+      <div className="filter-row" role="group" aria-label="按状态筛选申请">
         {FILTERS.map((item) => (
           <button
             key={item.value}
@@ -49,18 +50,14 @@ export function RequestsPage() {
         ))}
       </div>
 
-      <Section title="Requests" description="Newest first. Open a request to see its decision and linked grant.">
+      <Section title={copy.requests.listTitle} description={copy.requests.listDesc}>
         {state.loading ? <Skeleton lines={4} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
         {state.data ? (
           <RequestTable
             items={state.data.items}
-            empty={filter === 'ALL' ? 'No requests yet.' : `No ${filter.toLowerCase()} requests.`}
-            emptyHint={
-              filter === 'ALL'
-                ? 'Use “New request” to ask for a pool, GPU count or an extended lease. CPU access within quota needs no request.'
-                : undefined
-            }
+            empty={filter === 'ALL' ? copy.requests.empty : `没有${FILTERS.find((item) => item.value === filter)?.label ?? ''}的申请。`}
+            emptyHint={filter === 'ALL' ? copy.requests.emptyHint : undefined}
           />
         ) : null}
       </Section>

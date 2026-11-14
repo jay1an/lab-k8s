@@ -4,6 +4,7 @@ import { usePortal } from '../../portal/PortalProvider'
 import { EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from '../../components/ui'
 import { formatDateTime, shortId } from '../../lib/format'
 import type { AuditAction } from '../../api/types'
+import { copy } from '../../i18n/zh'
 
 const ACTIONS: AuditAction[] = [
   'request.create',
@@ -38,18 +39,18 @@ export function AdminAuditPage() {
   return (
     <>
       <PageHeader
-        title="Audit log"
-        description="Append-only record of decisions and changes."
+        title={copy.admin.auditTitle}
+        description={copy.admin.auditDesc}
         actions={
           <button type="button" className="btn btn-ghost" onClick={state.reload}>
-            Refresh
+            {copy.common.refresh}
           </button>
         }
       />
 
       <div className="toolbar">
-        <select value={action} onChange={(event) => setAction(event.target.value as AuditAction | 'ALL')} aria-label="Filter by action">
-          <option value="ALL">All actions</option>
+        <select value={action} onChange={(event) => setAction(event.target.value as AuditAction | 'ALL')} aria-label="按动作筛选">
+          <option value="ALL">{copy.admin.allActions}</option>
           {ACTIONS.map((item) => (
             <option key={item} value={item}>
               {item}
@@ -58,22 +59,22 @@ export function AdminAuditPage() {
         </select>
       </div>
 
-      <Section title="Events" description="Newest first.">
+      <Section title={copy.admin.auditSection} description={copy.admin.auditSectionDesc}>
         {state.loading ? <Skeleton lines={6} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-        {state.data && state.data.items.length === 0 ? <EmptyState title="No audit events for this filter" /> : null}
+        {state.data && state.data.items.length === 0 ? <EmptyState title="没有符合筛选条件的审计事件" /> : null}
         {state.data && state.data.items.length > 0 ? (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">When</th>
-                  <th scope="col">Action</th>
-                  <th scope="col">Actor</th>
-                  <th scope="col">Subject</th>
-                  <th scope="col">Resource</th>
-                  <th scope="col">Decision</th>
-                  <th scope="col">Reason</th>
+                  <th scope="col">{copy.admin.colWhen}</th>
+                  <th scope="col">{copy.admin.colAction}</th>
+                  <th scope="col">{copy.admin.colActor}</th>
+                  <th scope="col">{copy.admin.colSubject}</th>
+                  <th scope="col">{copy.admin.colResource}</th>
+                  <th scope="col">{copy.admin.colDecision}</th>
+                  <th scope="col">{copy.admin.colReason}</th>
                 </tr>
               </thead>
               <tbody>
@@ -90,7 +91,7 @@ export function AdminAuditPage() {
                     <td>
                       {event.decision ? (
                         <Pill tone={event.decision === 'allow' ? 'success' : event.decision === 'deny' ? 'danger' : 'neutral'}>
-                          {event.decision}
+                          {event.decision === 'allow' ? '允许' : event.decision === 'deny' ? '拒绝' : '信息'}
                         </Pill>
                       ) : (
                         '—'

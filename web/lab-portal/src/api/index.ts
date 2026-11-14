@@ -1,15 +1,19 @@
 import { LiveApi } from './client'
 import type { PortalApi } from './client'
 import { createFixtureApi, PERSONAS, type Persona } from './fixtures'
+import { RESOURCE_SCENARIOS, type ResourceScenario } from './resources-fixtures'
 
 export interface PortalEnv {
   mode: 'live' | 'fixture'
   persona: Persona | null
+  /** Demo-only resource/connection variants; ignored in live mode. */
+  scenario: ResourceScenario
 }
 
 interface StoredEnv {
   mode: 'live' | 'fixture'
   persona: Persona | null
+  scenario: ResourceScenario
 }
 
 const STORAGE_KEY = 'lab-portal.preview'
@@ -18,13 +22,21 @@ function isPersona(value: string | null): value is Persona {
   return value !== null && PERSONAS.includes(value as Persona)
 }
 
+function isScenario(value: string | null): value is ResourceScenario {
+  return value !== null && RESOURCE_SCENARIOS.includes(value as ResourceScenario)
+}
+
 function readStored(): StoredEnv | null {
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<StoredEnv>
     if (parsed.mode !== 'fixture' && parsed.mode !== 'live') return null
-    return { mode: parsed.mode, persona: isPersona(parsed.persona ?? null) ? (parsed.persona as Persona) : null }
+    return {
+      mode: parsed.mode,
+      persona: isPersona(parsed.persona ?? null) ? (parsed.persona as Persona) : null,
+      scenario: isScenario(parsed.scenario ?? null) ? (parsed.scenario as ResourceScenario) : 'fresh',
+    }
   } catch {
     return null
   }
@@ -49,16 +61,21 @@ export function readPortalEnv(search: string = window.location.search): PortalEn
   const params = new URLSearchParams(search)
   const explicitMode = params.get('mode')
   const explicitPersona = params.get('persona')
+  const explicitScenario = params.get('scenario')
   const buildMode = import.meta.env.VITE_PORTAL_MODE
 
   if (explicitMode === 'fixture' || (explicitMode === null && isPersona(explicitPersona))) {
-    const env: PortalEnv = { mode: 'fixture', persona: isPersona(explicitPersona) ? explicitPersona : 'basic' }
+    const env: PortalEnv = {
+      mode: 'fixture',
+      persona: isPersona(explicitPersona) ? explicitPersona : 'basic',
+      scenario: isScenario(explicitScenario) ? explicitScenario : 'fresh',
+    }
     store(env)
     return env
   }
 
   if (explicitMode === 'live') {
-    const env: PortalEnv = { mode: 'live', persona: null }
+    const env: PortalEnv = { mode: 'live', persona: null, scenario: 'fresh' }
     store(env)
     return env
   }
@@ -66,12 +83,12 @@ export function readPortalEnv(search: string = window.location.search): PortalEn
   const stored = readStored()
   if (stored) return stored
 
-  if (buildMode === 'fixture') return { mode: 'fixture', persona: 'basic' }
-  return { mode: 'live', persona: null }
+  if (buildMode === 'fixture') return { mode: 'fixture', persona: 'basic', scenario: 'fresh' }
+  return { mode: 'live', persona: null, scenario: 'fresh' }
 }
 
 export function createPortalApi(env: PortalEnv): PortalApi {
-  if (env.mode === 'fixture') return createFixtureApi(env.persona ?? 'basic')
+  if (env.mode === 'fixture') return createFixtureApi(env.persona ?? 'basic', env.scenario)
   return new LiveApi()
 }
 

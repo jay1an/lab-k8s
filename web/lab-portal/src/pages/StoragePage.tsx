@@ -4,6 +4,7 @@ import { HomeCard } from '../components/HomeCard'
 import { Alert, PageHeader, Section } from '../components/ui'
 import { formatLimit } from '../lib/format'
 import { scratchSupplyEnabled } from '../lib/capabilities'
+import { copy } from '../i18n/zh'
 
 export function StoragePage() {
   const { me } = usePortal()
@@ -14,113 +15,108 @@ export function StoragePage() {
   return (
     <>
       <PageHeader
-        title="Storage"
-        description="Persistent Home, read-only shared data, rebuildable cache and temporary Scratch. Only Home holds your authoritative files."
+        title={copy.storage.title}
+        description={copy.storage.subtitle}
         actions={
           <Link className="btn btn-ghost" to="/">
-            Back to overview
+            {copy.common.backToOverview}
           </Link>
         }
       />
 
       <HomeCard home={me.home} isAdmin={me.subject.is_admin} />
 
-      <Section
-        title="Scratch"
-        description="Temporary disk for a single workspace, reclaimed when the workspace stops."
-      >
+      <Section title={copy.storage.scratchTitle} description={copy.storage.scratchDesc}>
         {scratchEnabled ? (
-          <Alert tone="info" title={`Scratch allowance: ${formatLimit(scratchLimit)}`}>
-            Scratch is ephemeral. Copy results you want to keep to your Persistent Home before stopping the workspace.
+          <Alert tone="info" title={copy.storage.scratchEnabled(formatLimit(scratchLimit))}>
+            {copy.storage.scratchEnabledBody}
           </Alert>
         ) : (
-          <Alert tone="warning" title="Scratch is not enabled in this pilot">
-            No Scratch disk is attached to workspaces yet. This is a pilot limitation, not an empty quota.
+          <Alert tone="warning" title={copy.storage.scratchDisabledTitle}>
+            {copy.storage.scratchDisabledBody}
             {typeof scratchLimit === 'number' && scratchLimit > 0 ? (
-              <> The service currently records a {formatLimit(scratchLimit)} allowance, but it cannot be used until the
-              Scratch supply is connected.</>
-            ) : null}{' '}
-            Use the system temporary directory for data you can lose, and save anything important to Home.
+              <> {copy.storage.scratchAllowance(formatLimit(scratchLimit))}</>
+            ) : null}
           </Alert>
         )}
         <ul className="plain-list">
-          <li><strong>Temporary:</strong> data is reclaimed on Stop or Delete and can be lost on node failure.</li>
-          <li><strong>Not backed up:</strong> do not keep the only copy of a result here.</li>
-          <li><strong>Node-local:</strong> a workspace cannot see another workspace&apos;s Scratch.</li>
+          <li>
+            <strong>临时：</strong>
+            {copy.storage.scratchTemporary}
+          </li>
+          <li>
+            <strong>不备份：</strong>
+            {copy.storage.scratchNotBackedUp}
+          </li>
+          <li>
+            <strong>节点本地：</strong>
+            {copy.storage.scratchNodeLocal}
+          </li>
         </ul>
       </Section>
 
-      <Section title="Shared models and datasets" description="Published by admins, read-only in every workspace.">
+      <Section title={copy.storage.sharedTitle} description={copy.storage.sharedDesc}>
         <dl className="definitions">
           <div className="definition">
-            <dt>In-workspace paths</dt>
+            <dt>{copy.storage.paths}</dt>
             <dd className="mono">/models · /datasets</dd>
           </div>
           <div className="definition">
-            <dt>Access</dt>
-            <dd>Read-only everywhere. Changes are rejected.</dd>
+            <dt>{copy.storage.access}</dt>
+            <dd>{copy.storage.readOnly}</dd>
           </div>
           <div className="definition">
-            <dt>Versioning</dt>
-            <dd>Admins publish fixed versions with integrity checks; visible content can be replaced only by a new published version.</dd>
+            <dt>{copy.storage.versioning}</dt>
+            <dd>{copy.storage.versioningBody}</dd>
           </div>
         </dl>
-        <p className="quota-footnote">
-          These shared volumes do not count against your personal Home quota. A rebuildable cache may keep a copy on a
-          compute node, but it is never the only copy of published data.
-        </p>
+        <p className="quota-footnote">{copy.storage.sharedNote}</p>
       </Section>
 
-      <Section title="Cache" description="Rebuildable, node-local copies of published data.">
-        <p className="muted">
-          Cache content is rebuilt from the published source and can be evicted by an administrator. It is never a place
-          for personal files or results. Cache hit rates are not shown here; a missing figure is not zero.
-        </p>
+      <Section title={copy.storage.cacheTitle} description={copy.storage.cacheDesc}>
+        <p className="muted">{copy.storage.cacheBody}</p>
       </Section>
 
-      <Section title="What survives what">
+      <Section title={copy.storage.survivesTitle}>
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th scope="col">Action</th>
-                <th scope="col">Persistent Home</th>
-                <th scope="col">Shared models / datasets</th>
-                <th scope="col">Scratch</th>
+                <th scope="col">{copy.storage.colAction}</th>
+                <th scope="col">{copy.storage.colHome}</th>
+                <th scope="col">{copy.storage.colShared}</th>
+                <th scope="col">{copy.storage.colScratch}</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Stop workspace</td>
-                <td>Kept</td>
-                <td>Unchanged</td>
-                <td>Reclaimed</td>
+                <td>{copy.storage.stop}</td>
+                <td>{copy.storage.kept}</td>
+                <td>{copy.storage.unchanged}</td>
+                <td>{copy.storage.reclaimed}</td>
               </tr>
               <tr>
-                <td>Delete workspace</td>
-                <td>Kept</td>
-                <td>Unchanged</td>
-                <td>Reclaimed</td>
+                <td>{copy.storage.delete}</td>
+                <td>{copy.storage.kept}</td>
+                <td>{copy.storage.unchanged}</td>
+                <td>{copy.storage.reclaimed}</td>
               </tr>
               <tr>
-                <td>Start on another node</td>
-                <td>Same Home volume</td>
-                <td>Same published version</td>
-                <td>New, empty</td>
+                <td>{copy.storage.otherNode}</td>
+                <td>{copy.storage.sameHome}</td>
+                <td>{copy.storage.sameVersion}</td>
+                <td>{copy.storage.newEmpty}</td>
               </tr>
               <tr>
-                <td>Account removal</td>
-                <td>Separate controlled process</td>
-                <td>Unchanged</td>
-                <td>Reclaimed</td>
+                <td>{copy.storage.accountRemoval}</td>
+                <td>{copy.storage.separate}</td>
+                <td>{copy.storage.unchanged}</td>
+                <td>{copy.storage.reclaimed}</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p className="quota-footnote">
-          Deleting a workspace removes compute resources only. Account and Home data removal is a separate, audited
-          process — the portal does not expose it.
-        </p>
+        <p className="quota-footnote">{copy.storage.survivesNote}</p>
       </Section>
     </>
   )

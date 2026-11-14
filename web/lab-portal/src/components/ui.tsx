@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useEffect, useRef } from 'react'
 import { ApiError } from '../api'
-import { UNKNOWN } from '../lib/format'
+import { copy, errorCopy } from '../i18n/zh'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
@@ -88,7 +88,7 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
   )
 }
 
-export function LoadingPage({ label = 'Loading…' }: { label?: string }) {
+export function LoadingPage({ label = copy.common.loading }: { label?: string }) {
   return (
     <div className="loading-page" role="status" aria-live="polite">
       <span className="spinner" aria-hidden="true" />
@@ -97,68 +97,49 @@ export function LoadingPage({ label = 'Loading…' }: { label?: string }) {
   )
 }
 
-export function errorTitle(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.code === 'NETWORK' || error.status === 0) return 'Lab API is unreachable'
-    if (error.status === 401 || error.code === 'UNAUTHENTICATED') return 'Session expired'
-    if (error.status === 403 || error.code === 'ACCESS_DENIED') return 'Permission denied'
-    if (error.code === 'UNAVAILABLE' || error.status >= 500) return 'Lab API is unavailable'
-    if (error.status === 404 || error.code === 'NOT_FOUND') return 'Not found'
-    if (error.status === 429 || error.code === 'RATE_LIMITED') return 'Too many requests'
-    return 'Request failed'
-  }
-  return 'Something went wrong'
-}
-
 export function ErrorState({ error, onRetry, compact = false }: { error: unknown; onRetry?: () => void; compact?: boolean }) {
   const detail = error instanceof ApiError ? error : null
+  const text = errorCopy(detail)
+  const isSession = detail?.status === 401 || detail?.code === 'UNAUTHENTICATED'
+
   return (
     <div className={`error-state${compact ? ' error-state-compact' : ''}`} role="alert">
       <div className="error-icon" aria-hidden="true">
         !
       </div>
       <div className="error-body">
-        <p className="error-title">{errorTitle(error)}</p>
-        <p className="error-message">
-          {detail?.message ?? 'The portal could not complete this request. Nothing was changed.'}
-        </p>
+        <p className="error-title">{text.title}</p>
+        <p className="error-message">{text.body}</p>
         {detail ? (
           <dl className="error-meta">
-            {detail.code ? (
+            {text.code ? (
               <>
-                <dt>Code</dt>
-                <dd>{detail.code}</dd>
+                <dt>{copy.errors.code}</dt>
+                <dd>{text.code}</dd>
               </>
             ) : null}
             {detail.status ? (
               <>
-                <dt>HTTP</dt>
+                <dt>{copy.errors.http}</dt>
                 <dd>{detail.status}</dd>
               </>
             ) : null}
             {detail.requestId ? (
               <>
-                <dt>Request ID</dt>
+                <dt>{copy.errors.requestId}</dt>
                 <dd className="mono">{detail.requestId}</dd>
               </>
             ) : null}
           </dl>
         ) : null}
-        <p className="error-hint">
-          {detail?.retryable
-            ? 'This error is usually transient; retry is safe. Writes are idempotent on the server.'
-            : detail?.status === 401 || detail?.code === 'UNAUTHENTICATED'
-              ? 'Sign in again through Coder; the portal never stores your session token.'
-              : 'If this persists, contact a platform admin and include the request ID above.'}
-        </p>
-        {detail?.status === 401 || detail?.code === 'UNAUTHENTICATED' ? (
+        <p className="error-hint">{detail?.retryable ? copy.errors.retryHint : text.body}</p>
+        {isSession ? (
           <a className="btn btn-secondary" href="/">
-            Sign in with Coder
+            {copy.errors.signIn}
           </a>
-        ) : null}
-        {onRetry ? (
+        ) : onRetry ? (
           <button type="button" className="btn btn-secondary" onClick={onRetry}>
-            Try again
+            {copy.common.retry}
           </button>
         ) : null}
       </div>
@@ -230,7 +211,7 @@ export function Modal({
             <h2>{title}</h2>
             {description ? <p className="panel-subtitle">{description}</p> : null}
           </div>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+          <button type="button" className="icon-button" aria-label={copy.common.close} onClick={onClose}>
             ×
           </button>
         </div>
@@ -256,7 +237,12 @@ export function Field({
     <label className="field">
       <span className="field-label">
         {label}
-        {required ? <span className="required" aria-hidden="true"> *</span> : null}
+        {required ? (
+          <span className="required" aria-hidden="true">
+            {' '}
+            *
+          </span>
+        ) : null}
       </span>
       {children}
       {hint ? <span className="field-hint">{hint}</span> : null}
@@ -279,8 +265,8 @@ export function DefinitionList({ items }: { items: Array<{ term: string; value: 
 
 export function Unknown() {
   return (
-    <span className="unknown" title="The backend did not report this value; it is not zero.">
-      {UNKNOWN}
+    <span className="unknown" title="后端未提供该数值，它并不等于 0。">
+      {copy.common.unknown}
     </span>
   )
 }

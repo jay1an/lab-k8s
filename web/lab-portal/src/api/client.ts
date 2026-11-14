@@ -3,6 +3,12 @@
 // Coder session cookie: the browser sends it, the server validates it, and the
 // Lab CSRF token returned by GET /me is kept in memory only.
 import type {
+  ResourceSnapshot,
+  WorkspaceConnections,
+  WorkspaceList,
+  WorkspaceListParams,
+} from './resources-types'
+import type {
   AccessRequest,
   AdminRequestListParams,
   AdminUser,
@@ -89,6 +95,9 @@ export interface PortalApi {
   adminGetHome(coderUserId: string): Promise<Home>
   adminProvisionHome(coderUserId: string, requestedBytes: number | null, idempotencyKey: string): Promise<Home>
   adminListAudit(params?: AuditListParams): Promise<AuditList>
+  getResourceSnapshot(): Promise<ResourceSnapshot>
+  listMyWorkspaces(params?: WorkspaceListParams): Promise<WorkspaceList>
+  getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections>
 }
 
 type QueryValue = string | number | boolean | null | undefined | Array<string | number>
@@ -337,6 +346,18 @@ export class LiveApi implements PortalApi {
   adminListAudit(params: AuditListParams = {}): Promise<AuditList> {
     return this.request<AuditList>('GET', '/admin/audit', { query: queryFromParams(params) })
   }
+
+  getResourceSnapshot(): Promise<ResourceSnapshot> {
+    return this.request<ResourceSnapshot>('GET', '/resources/snapshot')
+  }
+
+  listMyWorkspaces(params: WorkspaceListParams = {}): Promise<WorkspaceList> {
+    return this.request<WorkspaceList>('GET', '/workspaces', { query: queryFromParams(params) })
+  }
+
+  getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections> {
+    return this.request<WorkspaceConnections>('GET', `/workspaces/${encodeURIComponent(workspaceId)}/connections`)
+  }
 }
 
 function queryFromParams(params: object): Record<string, QueryValue> {
@@ -361,11 +382,11 @@ export function describePoolRequirement(pool: Pool, tier: string): 'direct' | 'a
 export function formatSpec(spec: ResourceSpec | undefined): string {
   if (!spec) return '—'
   const parts = [`${(spec.cpu_millicores / 1000).toFixed(spec.cpu_millicores % 1000 === 0 ? 0 : 1)} vCPU`]
-  parts.push(`${(spec.memory_bytes / 1024 ** 3).toFixed(1)} GiB RAM`)
-  if (spec.gpu_standard > 0) parts.push(`${spec.gpu_standard}× Standard GPU`)
-  if (spec.gpu_premium > 0) parts.push(`${spec.gpu_premium}× Premium GPU`)
+  parts.push(`${(spec.memory_bytes / 1024 ** 3).toFixed(1)} GiB 内存`)
+  if (spec.gpu_standard > 0) parts.push(`${spec.gpu_standard} 张标准 GPU`)
+  if (spec.gpu_premium > 0) parts.push(`${spec.gpu_premium} 张高性能 GPU`)
   if (spec.scratch_bytes && spec.scratch_bytes > 0) {
-    parts.push(`${(spec.scratch_bytes / 1024 ** 3).toFixed(1)} GiB scratch`)
+    parts.push(`${(spec.scratch_bytes / 1024 ** 3).toFixed(1)} GiB Scratch`)
   }
   return parts.join(' · ')
 }

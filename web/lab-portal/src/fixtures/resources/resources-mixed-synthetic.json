@@ -1,0 +1,287 @@
+{
+  "generated_at": "2026-11-14T00:00:00Z",
+  "sources": {
+    "inventory": {
+      "status": "fresh",
+      "observed_at": "2026-11-14T00:00:00Z",
+      "fresh_until": "2026-11-14T00:01:30Z",
+      "reason_code": null
+    },
+    "allocations": {
+      "status": "fresh",
+      "observed_at": "2026-11-14T00:00:00Z",
+      "fresh_until": "2026-11-14T00:01:30Z",
+      "reason_code": null
+    },
+    "metrics": {
+      "status": "fresh",
+      "observed_at": "2026-11-14T00:00:00Z",
+      "fresh_until": "2026-11-14T00:01:30Z",
+      "reason_code": null
+    },
+    "gpu_telemetry": {
+      "status": "fresh",
+      "observed_at": "2026-11-14T00:00:00Z",
+      "fresh_until": "2026-11-14T00:01:30Z",
+      "reason_code": null
+    }
+  },
+  "summary": {
+    "scope": "compute",
+    "node_count": 2,
+    "ready_node_count": 2,
+    "eligible_node_count": 2,
+    "physical_gpu_count": 4,
+    "capacity": {
+      "cpu_millis": 40000,
+      "memory_bytes": 206158430208,
+      "gpu_cards": 4
+    },
+    "allocatable": {
+      "cpu_millis": 38000,
+      "memory_bytes": 193273528320,
+      "gpu_cards": 4
+    },
+    "allocated": {
+      "cpu_millis": 14000,
+      "memory_bytes": 55834574848,
+      "gpu_cards": 3
+    },
+    "remaining": {
+      "cpu_millis": 24000,
+      "memory_bytes": 137438953472,
+      "gpu_cards": 1
+    },
+    "usage": {
+      "cpu_millis": 11000,
+      "memory_bytes": 47244640256
+    }
+  },
+  "nodes": [
+    {
+      "name": "compute-demo-01",
+      "role": "compute",
+      "role_note": null,
+      "ready": true,
+      "cordoned": false,
+      "workspace_eligible": true,
+      "capacity": {
+        "cpu_millis": 16000,
+        "memory_bytes": 68719476736,
+        "gpu_cards": 2
+      },
+      "allocatable": {
+        "cpu_millis": 15000,
+        "memory_bytes": 64424509440,
+        "gpu_cards": 2
+      },
+      "allocated": {
+        "cpu_millis": 6000,
+        "memory_bytes": 21474836480,
+        "gpu_cards": 2
+      },
+      "remaining": {
+        "cpu_millis": 9000,
+        "memory_bytes": 42949672960,
+        "gpu_cards": 0
+      },
+      "usage": {
+        "cpu_millis": 4000,
+        "memory_bytes": 17179869184
+      },
+      "physical_gpu_count": 2,
+      "gpu_devices_complete": true,
+      "gpu_devices": [
+        {
+          "index": 0,
+          "model": "NVIDIA T4",
+          "memory_total_bytes": 16106127360,
+          "memory_used_bytes": 1073741824,
+          "utilization_percent": 0,
+          "allocation": "allocated",
+          "pool_id": "gpu-standard",
+          "permission_label": "标准"
+        },
+        {
+          "index": 1,
+          "model": "NVIDIA T4",
+          "memory_total_bytes": 16106127360,
+          "memory_used_bytes": 8589934592,
+          "utilization_percent": 72,
+          "allocation": "allocated",
+          "pool_id": "gpu-standard",
+          "permission_label": "标准"
+        }
+      ],
+      "sources": {
+        "inventory": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "allocations": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "metrics": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "gpu_telemetry": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        }
+      }
+    },
+    {
+      "name": "compute-demo-02",
+      "role": "compute",
+      "role_note": "混合硬件仅为界面样例，未开放的权限池仍保持关闭",
+      "ready": true,
+      "cordoned": false,
+      "workspace_eligible": true,
+      "capacity": {
+        "cpu_millis": 24000,
+        "memory_bytes": 137438953472,
+        "gpu_cards": 2
+      },
+      "allocatable": {
+        "cpu_millis": 23000,
+        "memory_bytes": 128849018880,
+        "gpu_cards": 2
+      },
+      "allocated": {
+        "cpu_millis": 8000,
+        "memory_bytes": 34359738368,
+        "gpu_cards": 1
+      },
+      "remaining": {
+        "cpu_millis": 15000,
+        "memory_bytes": 94489280512,
+        "gpu_cards": 1
+      },
+      "usage": {
+        "cpu_millis": 7000,
+        "memory_bytes": 30064771072
+      },
+      "physical_gpu_count": 2,
+      "gpu_devices_complete": true,
+      "gpu_devices": [
+        {
+          "index": 0,
+          "model": "NVIDIA T4",
+          "memory_total_bytes": 16106127360,
+          "memory_used_bytes": 12582912000,
+          "utilization_percent": 90,
+          "allocation": "allocated",
+          "pool_id": "gpu-standard",
+          "permission_label": "标准"
+        },
+        {
+          "index": 1,
+          "model": "NVIDIA A100-SXM4-80GB",
+          "memory_total_bytes": 85899345920,
+          "memory_used_bytes": 0,
+          "utilization_percent": 0,
+          "allocation": "unallocated",
+          "pool_id": "gpu-premium",
+          "permission_label": "高性能"
+        }
+      ],
+      "sources": {
+        "inventory": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "allocations": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "metrics": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "gpu_telemetry": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        }
+      }
+    },
+    {
+      "name": "control-demo-01",
+      "role": "control",
+      "role_note": "控制节点，临时提供共享存储，不接收普通工作区",
+      "ready": true,
+      "cordoned": false,
+      "workspace_eligible": false,
+      "capacity": {
+        "cpu_millis": 4000,
+        "memory_bytes": 17179869184,
+        "gpu_cards": 0
+      },
+      "allocatable": {
+        "cpu_millis": 3500,
+        "memory_bytes": 15032385536,
+        "gpu_cards": 0
+      },
+      "allocated": {
+        "cpu_millis": 1500,
+        "memory_bytes": 4294967296,
+        "gpu_cards": 0
+      },
+      "remaining": {
+        "cpu_millis": 2000,
+        "memory_bytes": 10737418240,
+        "gpu_cards": 0
+      },
+      "usage": {
+        "cpu_millis": 1000,
+        "memory_bytes": 3221225472
+      },
+      "physical_gpu_count": 0,
+      "gpu_devices_complete": true,
+      "gpu_devices": [],
+      "sources": {
+        "inventory": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "allocations": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "metrics": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        },
+        "gpu_telemetry": {
+          "status": "fresh",
+          "observed_at": "2026-11-14T00:00:00Z",
+          "fresh_until": "2026-11-14T00:01:30Z",
+          "reason_code": null
+        }
+      }
+    }
+  ]
+}
