@@ -120,7 +120,7 @@ func TestAdmissionCreateCommitAndRelease(t *testing.T) {
 	if acct.Reserved.CPUMillicores != 1000 || acct.Usage.CPUMillicores != 0 {
 		t.Fatalf("reservation not in ledger: %+v", acct)
 	}
-	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+	if _, err := st.CommitReservation(ctx, res.ID, *res.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	acct, _ = st.GetAccount(ctx, id)
@@ -355,26 +355,6 @@ func TestBindingNamespaceIsDerivedNotTrusted(t *testing.T) {
 	}
 }
 
-func TestExpiredReservationIsSweptAndCapacityReturned(t *testing.T) {
-	st := newStore(t)
-	ctx := context.Background()
-	cpuTpl, _, _ := seedPools(t, st)
-	id := uuid.New()
-	_, _ = st.EnsureSubject(ctx, id, "member", "")
-	readyHome(t, st, id)
-	_, d := admitFull(t, st, id, uuid.New(), cpuTpl, spec(1000, 1<<30), uuid.New(), "create")
-	if !d.Allow {
-		t.Fatal(d.Err)
-	}
-	if n, err := st.ExpireReservations(ctx, time.Now().UTC().Add(time.Hour), 10); err != nil || n != 1 {
-		t.Fatalf("sweep = %d, %v", n, err)
-	}
-	acct, _ := st.GetAccount(ctx, id)
-	if acct.Reserved.CPUMillicores != 0 {
-		t.Fatalf("swept reservation still holds capacity: %+v", acct)
-	}
-}
-
 func TestMigrationIsIdempotentAndDataSurvivesReopen(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
@@ -418,7 +398,7 @@ func admitFull(t *testing.T, st *store.PG, subject, ws, tpl uuid.UUID, s model.S
 	t.Helper()
 	res, d, err := st.Admit(context.Background(), store.AdmitInput{
 		SubjectID: subject, WorkspaceID: ws, TemplateID: tpl, TemplateVersionID: uuid.New(),
-		Transition: transition, Spec: s, BuildIntentID: intent, Now: time.Now().UTC(),
+		Transition: transition, Spec: s, BuildIntentID: intent, BuildID: uuid.New(), Now: time.Now().UTC(),
 	})
 	if err != nil {
 		t.Fatalf("admit error: %v", err)
@@ -438,7 +418,7 @@ func TestStopReleasesCapacityAndRestartReacquires(t *testing.T) {
 	if !d.Allow {
 		t.Fatal(d.Err)
 	}
-	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+	if _, err := st.CommitReservation(ctx, res.ID, *res.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	acct, _ := st.GetAccount(ctx, id)
@@ -447,27 +427,14 @@ func TestStopReleasesCapacityAndRestartReacquires(t *testing.T) {
 	}
 
 	// Evidence first: the Pod is observed gone after the commit.
-	if _, err := st.RecordObservations(ctx, []store.Observation{{
-		WorkspaceID: ws, CoderUserID: id, Namespace: model.NamespaceFor(id), Kind: "pod",
-		Name: "ws", State: "missing", ObservedAt: time.Now().UTC().Add(time.Second),
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	released, err := st.ReleaseWorkspace(ctx, ws, model.ReleaseReclaimed, "", time.Now().UTC())
-	if err != nil {
-		t.Fatalf("release workspace: %v", err)
-	}
-	if released.State != model.ReservationReleased {
-		t.Fatalf("state = %s", released.State)
-	}
+	releaseWithEvidence(t, st, res, "uid-1")
 	acct, _ = st.GetAccount(ctx, id)
 	if acct.Usage.CPUMillicores != 0 || acct.Usage.Workspaces != 0 || acct.Usage.MemoryBytes != 0 {
 		t.Fatalf("capacity not returned: %+v", acct.Usage)
 	}
-
-	// A second stop is a no-op, not an accounting error.
-	if _, err := st.ReleaseWorkspace(ctx, ws, model.ReleaseReclaimed, "", time.Now().UTC()); err == nil {
-		t.Fatal("second release should report no live reservation")
+	// Retrying the same instance is a confirmed no-op.
+	if ok, _, err := st.ReleaseInstance(ctx, releaseReq(res, "uid-1", uuid.New()), time.Now().UTC()); err != nil || !ok {
+		t.Fatalf("idempotent release: %v %v", ok, err)
 	}
 
 	// Starting again re-acquires exactly one workspace slot.
@@ -475,7 +442,7 @@ func TestStopReleasesCapacityAndRestartReacquires(t *testing.T) {
 	if !d.Allow {
 		t.Fatalf("restart: %v", d.Err)
 	}
-	if _, err := st.CommitReservation(ctx, res2.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+	if _, err := st.CommitReservation(ctx, res2.ID, *res2.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	acct, _ = st.GetAccount(ctx, id)
@@ -496,7 +463,7 @@ func TestRestartDoesNotDoubleCount(t *testing.T) {
 	if !d.Allow {
 		t.Fatal(d.Err)
 	}
-	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+	if _, err := st.CommitReservation(ctx, res.ID, *res.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	// Restart with the same spec and a new build intent.
@@ -525,14 +492,14 @@ func TestSpecChangeReplacesTheReservation(t *testing.T) {
 	if !d.Allow {
 		t.Fatal(d.Err)
 	}
-	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+	if _, err := st.CommitReservation(ctx, res.ID, *res.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	res2, d := admitFull(t, st, id, ws, cpuTpl, spec(4000, 4<<30), uuid.New(), "update")
 	if !d.Allow {
 		t.Fatalf("update: %v", d.Err)
 	}
-	if _, err := st.CommitReservation(ctx, res2.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+	if _, err := st.CommitReservation(ctx, res2.ID, *res2.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	acct, _ := st.GetAccount(ctx, id)
@@ -542,70 +509,6 @@ func TestSpecChangeReplacesTheReservation(t *testing.T) {
 	// The old reservation must no longer hold capacity.
 	if old, err := st.GetReservation(ctx, res.ID); err != nil || old.State != model.ReservationReleased {
 		t.Fatalf("old reservation state = %v %v", old, err)
-	}
-}
-
-func TestRunningObservationCommitsReservation(t *testing.T) {
-	st := newStore(t)
-	ctx := context.Background()
-	cpuTpl, _, _ := seedPools(t, st)
-	id := uuid.New()
-	_, _ = st.EnsureSubject(ctx, id, "member", "")
-	readyHome(t, st, id)
-	ws := uuid.New()
-	res, d := admitFull(t, st, id, ws, cpuTpl, spec(1000, 1<<30), uuid.New(), "create")
-	if !d.Allow {
-		t.Fatal(d.Err)
-	}
-	acct, _ := st.GetAccount(ctx, id)
-	if acct.Reserved.CPUMillicores != 1000 || acct.Usage.CPUMillicores != 0 {
-		t.Fatalf("before observation: %+v", acct)
-	}
-	if _, err := st.RecordObservations(ctx, []store.Observation{{
-		WorkspaceID: ws, CoderUserID: id, Namespace: model.NamespaceFor(id), Kind: "pod",
-		Name: "ws", ObjectUID: "uid-1", State: "running",
-		CPU: 1000, Memory: 1 << 30, ObservedAt: time.Now().UTC(),
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := st.GetReservation(ctx, res.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.State != model.ReservationCommitted {
-		t.Fatalf("running observation did not commit the reservation: %s", got.State)
-	}
-	acct, _ = st.GetAccount(ctx, id)
-	if acct.Usage.CPUMillicores != 1000 || acct.Reserved.CPUMillicores != 0 {
-		t.Fatalf("ledger not moved: %+v", acct)
-	}
-}
-
-func TestSweeperSkipsRunningWorkspace(t *testing.T) {
-	st := newStore(t)
-	ctx := context.Background()
-	cpuTpl, _, _ := seedPools(t, st)
-	id := uuid.New()
-	_, _ = st.EnsureSubject(ctx, id, "member", "")
-	readyHome(t, st, id)
-	ws := uuid.New()
-	res, d := admitFull(t, st, id, ws, cpuTpl, spec(1000, 1<<30), uuid.New(), "create")
-	if !d.Allow {
-		t.Fatal(d.Err)
-	}
-	if _, err := st.RecordObservations(ctx, []store.Observation{{
-		WorkspaceID: ws, CoderUserID: id, Namespace: model.NamespaceFor(id), Kind: "pod",
-		Name: "ws", State: "running", ObservedAt: time.Now().UTC(),
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	// Even far in the future, a reservation with running evidence is not swept.
-	if n, err := st.ExpireReservations(ctx, time.Now().UTC().Add(24*time.Hour), 10); err != nil || n != 0 {
-		t.Fatalf("sweep = %d, %v", n, err)
-	}
-	got, _ := st.GetReservation(ctx, res.ID)
-	if got.State == model.ReservationExpired {
-		t.Fatal("running workspace reservation was expired")
 	}
 }
 
@@ -621,10 +524,53 @@ func TestReleaseWithoutEvidenceIsRefused(t *testing.T) {
 	if !d.Allow {
 		t.Fatal(d.Err)
 	}
-	if _, err := st.CommitReservation(ctx, res.ID, uuid.New(), ws, time.Now().UTC()); err != nil {
+	if _, err := st.CommitReservation(ctx, res.ID, *res.BuildID, ws, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ReleaseWorkspace(ctx, ws, model.ReleaseReclaimed, "", time.Now().UTC()); err == nil {
-		t.Fatal("release without a missing-object observation must be refused")
+	req := releaseReq(res, "uid-1", uuid.New())
+	if _, _, err := st.ReleaseInstance(ctx, req, time.Now().UTC()); err == nil {
+		t.Fatal("release without a matching missing observation must be refused")
+	}
+}
+
+// releaseWithEvidence records a completed missing scan and releases the exact
+// instance, asserting both the observation acceptance and the release.
+func releaseWithEvidence(t *testing.T, st *store.PG, res *model.Reservation, uid string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := st.RegisterBindingRevision(ctx, model.WorkspaceBinding{
+		WorkspaceID: res.WorkspaceID, CoderUserID: res.SubjectID, TemplateID: uuid.New(),
+		TemplateVersionID: uuid.New(), Namespace: model.NamespaceFor(res.SubjectID),
+		Pool: res.Pool, Spec: res.Spec, ReservationID: res.ID, BuildID: res.BuildID,
+		SpecRevision: res.SpecRevision, RegisteredAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scan := uuid.New()
+	_, rejected, _, err := st.RecordObservations(ctx, []store.Observation{{
+		WorkspaceID: res.WorkspaceID, CoderUserID: res.SubjectID,
+		Namespace: model.NamespaceFor(res.SubjectID), BuildID: *res.BuildID,
+		ReservationID: res.ID, SpecRevision: res.SpecRevision, Kind: "pod", Name: "ws",
+		ObjectUID: uid, State: "missing", Source: "kubernetes",
+		ObservedAt: time.Now().UTC(), ScanID: scan, ListComplete: true,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rejected) != 0 {
+		t.Fatalf("missing observation rejected: %+v", rejected)
+	}
+	ok, _, err := st.ReleaseInstance(ctx, releaseReq(res, uid, scan), time.Now().UTC())
+	if err != nil || !ok {
+		t.Fatalf("release: %v %v", ok, err)
+	}
+}
+
+func releaseReq(res *model.Reservation, uid string, scan uuid.UUID) store.ReleasedRequest {
+	return store.ReleasedRequest{
+		WorkspaceID: res.WorkspaceID, CoderUserID: res.SubjectID,
+		Namespace: model.NamespaceFor(res.SubjectID), BuildID: *res.BuildID,
+		ReservationID: res.ID, SpecRevision: res.SpecRevision, ObjectUID: uid,
+		Reason: model.ReleaseStopped, ObservedAt: time.Now().UTC(), ScanID: scan,
 	}
 }

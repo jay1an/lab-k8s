@@ -104,6 +104,8 @@ type Reservation struct {
 	State         ReservationState `json:"state"`
 	AddsWorkspace bool             `json:"adds_workspace"`
 	BuildIntentID uuid.UUID        `json:"build_intent_id"`
+	BuildID       *uuid.UUID       `json:"build_id,omitempty"`
+	SpecRevision  int64            `json:"spec_revision"`
 	CreatedAt     time.Time        `json:"created_at"`
 	ExpiresAt     time.Time        `json:"expires_at"`
 	CommittedAt   *time.Time       `json:"committed_at,omitempty"`
@@ -267,3 +269,9 @@ func int64PtrOrZero(v *int) int64 {
 
 // ScratchBytesValue treats an unconfigured scratch budget as zero.
 func (b Budget) ScratchBytesValue() int64 { return limitOrZero(b.ScratchBytes) }
+
+// Additional release reasons from the runtime evidence schema.
+const (
+	ReleaseStopped ReleaseReason = "stopped"
+	ReleaseDeleted ReleaseReason = "deleted"
+)

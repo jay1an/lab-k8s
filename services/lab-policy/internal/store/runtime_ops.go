@@ -175,70 +175,6 @@ func (s *PG) workspaceViews(ctx context.Context, id uuid.UUID) ([]WorkspaceView,
 	return out, rows.Err()
 }
 
-// Observation is one reported object.
-type Observation struct {
-	WorkspaceID uuid.UUID `json:"workspace_id"`
-	CoderUserID uuid.UUID `json:"coder_user_id"`
-	Namespace   string    `json:"namespace"`
-	Kind        string    `json:"kind"`
-	Name        string    `json:"name"`
-	ObjectUID   string    `json:"uid"`
-	State       string    `json:"state"`
-	CPU         int64     `json:"cpu_millicores"`
-	Memory      int64     `json:"memory_bytes"`
-	GPUStandard int       `json:"gpu_standard"`
-	GPUPremium  int       `json:"gpu_premium"`
-	Source      string    `json:"source"`
-	ObservedAt  time.Time `json:"observed_at"`
-}
-
-// RecordObservations stores observations and returns the drifts found. It never
-// changes the ledger: observations are evidence, not billing.
-func (s *PG) RecordObservations(ctx context.Context, in []Observation) ([]Drift, error) {
-	var drifts []Drift
-	for _, o := range in {
-		if _, err := s.pool.Exec(ctx, `INSERT INTO observations
-			(workspace_id, coder_user_id, namespace, kind, name, object_uid, state,
-			 cpu_millicores, memory_bytes, gpu_standard, gpu_premium, source, observed_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-			ON CONFLICT (workspace_id, kind, name) DO UPDATE SET
-			 coder_user_id=$2, namespace=$3, object_uid=$6, state=$7, cpu_millicores=$8,
-			 memory_bytes=$9, gpu_standard=$10, gpu_premium=$11, source=$12, observed_at=$13`,
-			o.WorkspaceID, o.CoderUserID, o.Namespace, o.Kind, o.Name, o.ObjectUID, o.State,
-			o.CPU, o.Memory, o.GPUStandard, o.GPUPremium, o.Source, o.ObservedAt); err != nil {
-			return nil, err
-		}
-		// A running Pod is the evidence that turns a reservation into usage.
-		// This replaces "assume the build row means the Pod runs".
-		if o.State == "running" && o.Kind == "pod" {
-			var resID uuid.UUID
-			err := s.pool.QueryRow(ctx, `SELECT id FROM reservations WHERE workspace_id=$1
-				AND state='RESERVED' ORDER BY created_at DESC LIMIT 1`, o.WorkspaceID).Scan(&resID)
-			if err == nil {
-				_, _ = s.CommitReservation(ctx, resID, uuid.Nil, o.WorkspaceID, o.ObservedAt)
-			} else if !errors.Is(err, pgx.ErrNoRows) {
-				return nil, err
-			}
-		}
-		// A committed reservation with no running Pod is a drift; a Pod with no
-		// committed reservation is worse, and is reported too.
-		var committed bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations
-			WHERE workspace_id=$1 AND state='COMMITTED')`, o.WorkspaceID).Scan(&committed); err != nil {
-			return nil, err
-		}
-		switch {
-		case o.State == "running" && !committed:
-			drifts = append(drifts, Drift{WorkspaceID: o.WorkspaceID, Kind: "object_without_ledger",
-				Detail: "a running object has no committed reservation"})
-		case o.State == "missing" && committed:
-			drifts = append(drifts, Drift{WorkspaceID: o.WorkspaceID, Kind: "ledger_without_object",
-				Detail: "the reservation is committed but the object is gone; release is pending"})
-		}
-	}
-	return drifts, nil
-}
-
 // RegisterBindingRevision appends a spec revision for a workspace after
 // checking that the reservation, owner and spec all agree. A new build may
 // legitimately change the spec; it never overwrites history.
@@ -308,10 +244,12 @@ func (s *PG) RegisterBindingRevision(ctx context.Context, b model.WorkspaceBindi
 			WithDetail("reason", "spec_mismatch")
 	}
 
-	var next int64
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(spec_revision),0)+1 FROM workspace_bindings
-		WHERE workspace_id=$1`, b.WorkspaceID).Scan(&next); err != nil {
-		return nil, err
+	next := b.SpecRevision
+	if next <= 0 {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(spec_revision),0)+1 FROM workspace_bindings
+			WHERE workspace_id=$1`, b.WorkspaceID).Scan(&next); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workspace_bindings (workspace_id, workspace_name,
 		coder_user_id, template_id, template_version_id, namespace, pool_id, cpu_millicores,

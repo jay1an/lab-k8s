@@ -19,6 +19,7 @@ type AdmitInput struct {
 	WorkspaceName     string
 	TemplateID        uuid.UUID
 	TemplateVersionID uuid.UUID
+	BuildID           uuid.UUID
 	Transition        string
 	Spec              model.Spec
 	BuildIntentID     uuid.UUID
@@ -171,18 +172,25 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 	if err := effective.Reserve(in.Spec, in2.AddsWorkspace); err != nil {
 		return nil, engine.Decision{}, err
 	}
+	var nextRevision int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(spec_revision),0)+1 FROM workspace_bindings
+		WHERE workspace_id=$1`, in.WorkspaceID).Scan(&nextRevision); err != nil {
+		return nil, engine.Decision{}, err
+	}
 	r := &model.Reservation{
 		ID: uuid.New(), SubjectID: in.SubjectID, WorkspaceID: in.WorkspaceID, GrantID: decision.GrantID,
 		Pool: poolID, Spec: in.Spec, State: model.ReservationReserved, AddsWorkspace: addsWorkspace,
-		BuildIntentID: in.BuildIntentID, CreatedAt: in.Now, ExpiresAt: in.Now.Add(10 * time.Minute),
+		BuildIntentID: in.BuildIntentID, BuildID: &in.BuildID, SpecRevision: nextRevision,
+		CreatedAt: in.Now, ExpiresAt: in.Now.Add(10 * time.Minute),
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO reservations (id, subject_id, workspace_id, grant_id, pool_id, cpu_millicores, memory_bytes,
-			gpu_standard, gpu_premium, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'RESERVED',$11,$12,$13,$14)`,
+			gpu_standard, gpu_premium, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
+			build_id, spec_revision)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 		r.ID, r.SubjectID, r.WorkspaceID, r.GrantID, r.Pool, r.Spec.CPUMillicores, r.Spec.MemoryBytes,
-		r.Spec.GPUStandard, r.Spec.GPUPremium, r.Spec.ScratchBytes, r.AddsWorkspace, r.BuildIntentID,
-		r.CreatedAt, r.ExpiresAt); err != nil {
+		r.Spec.GPUStandard, r.Spec.GPUPremium, r.Spec.ScratchBytes, string(model.ReservationReserved), r.AddsWorkspace, r.BuildIntentID,
+		r.CreatedAt, r.ExpiresAt, r.BuildID, r.SpecRevision); err != nil {
 		if isUniqueViolation(err) {
 			// Concurrent duplicate intent: return the winner.
 			var winner uuid.UUID
@@ -310,43 +318,6 @@ func (s *PG) ReleaseReservation(ctx context.Context, id uuid.UUID, reason model.
 	return s.GetReservation(ctx, id)
 }
 
-// ExpireReservations sweeps reservations that were never committed. It is the
-// compensation path for a bridge crash between reserve and commit.
-func (s *PG) ExpireReservations(ctx context.Context, now time.Time, limit int) (int, error) {
-	if limit <= 0 {
-		limit = 100
-	}
-	rows, err := s.pool.Query(ctx, `SELECT r.id FROM reservations r
-		WHERE r.state='RESERVED' AND r.expires_at < $1
-		  AND NOT EXISTS (
-		    SELECT 1 FROM observations o WHERE o.workspace_id = r.workspace_id
-		      AND o.state IN ('running','pending') AND o.observed_at >= r.created_at)
-		LIMIT $2`, now, limit)
-	if err != nil {
-		return 0, err
-	}
-	var ids []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return 0, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	expired := 0
-	for _, id := range ids {
-		if err := s.expireOne(ctx, id, now); err != nil {
-			if errors.Is(err, ErrNotFound) || model.CodeConflict == codeOf(err) {
-				continue
-			}
-			return expired, err
-		}
-		expired++
-	}
-	return expired, nil
-}
-
 func (s *PG) expireOne(ctx context.Context, id uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -390,7 +361,7 @@ func (s *PG) GetReservation(ctx context.Context, id uuid.UUID) (*model.Reservati
 
 const reservationCols = `id, subject_id, workspace_id, grant_id, pool_id, cpu_millicores, memory_bytes,
 	gpu_standard, gpu_premium, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
-	committed_at, released_at, release_reason`
+	committed_at, released_at, release_reason, build_id, spec_revision`
 
 func scanReservation(row pgx.Row) (*model.Reservation, error) {
 	var r model.Reservation
@@ -398,7 +369,7 @@ func scanReservation(row pgx.Row) (*model.Reservation, error) {
 	err := row.Scan(&r.ID, &r.SubjectID, &r.WorkspaceID, &r.GrantID, &r.Pool, &r.Spec.CPUMillicores,
 		&r.Spec.MemoryBytes, &r.Spec.GPUStandard, &r.Spec.GPUPremium, &r.Spec.ScratchBytes, &r.State,
 		&r.AddsWorkspace, &r.BuildIntentID, &r.CreatedAt, &r.ExpiresAt, &r.CommittedAt, &r.ReleasedAt,
-		&releaseReason)
+		&releaseReason, &r.BuildID, &r.SpecRevision)
 	if releaseReason != nil {
 		r.ReleaseReason = model.ReleaseReason(*releaseReason)
 	}

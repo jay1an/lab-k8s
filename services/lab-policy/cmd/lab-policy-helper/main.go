@@ -31,8 +31,14 @@ type request struct {
 }
 
 type response struct {
-	Allow        bool  `json:"allow"`
-	SpecRevision int64 `json:"spec_revision"`
+	Allow        bool   `json:"allow"`
+	SpecRevision int64  `json:"spec_revision"`
+	BuildID      string `json:"build_id"`
+	Namespace    string `json:"namespace"`
+	HomeClaim    string `json:"home_claim"`
+	HomeVolume   string `json:"home_volume"`
+	UID          int    `json:"uid"`
+	GID          int    `json:"gid"`
 	Reservation  struct {
 		ID string `json:"id"`
 	} `json:"reservation"`
@@ -120,6 +126,12 @@ func run() error {
 		"allow":          "true",
 		"reservation_id": r.Reservation.ID,
 		"spec_revision":  fmt.Sprintf("%d", r.SpecRevision),
+		"build_id":       r.BuildID,
+		"namespace":      r.Namespace,
+		"home_claim":     r.HomeClaim,
+		"home_volume":    r.HomeVolume,
+		"uid":            fmt.Sprintf("%d", r.UID),
+		"gid":            fmt.Sprintf("%d", r.GID),
 	})
 	return nil
 }

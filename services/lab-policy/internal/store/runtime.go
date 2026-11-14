@@ -125,15 +125,28 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	}
 	effective := *acct
 	for _, g := range grants {
-		if g.StateAt(in.Now) == model.GrantActive {
+		current := live.GrantID != nil && g.ID == *live.GrantID
+		if g.StateAt(in.Now) == model.GrantActive || (current && grantTimeValid(g, in.Now)) {
 			effective = *effective.WithHeadroom(g.MaxSpec)
 		}
 	}
 
 	req := model.Spec{CPUMillicores: in.CPUMillicores, MemoryBytes: in.MemoryBytes, GPUStandard: in.GPUs}
-	// Qualification before quota: a tier that needs a grant should be told so.
-	if !engine.TierAllows(sub.Tier, in.Pool) &&
-		!grantCovers(grants, in.SubjectID, in.Pool, in.WorkspaceID, req, in.Now) {
+	// Qualification before quota. Re-checking an already-admitted instance must
+	// not consume or re-test the grant use count; a new instance still needs an
+	// active grant with remaining uses.
+	qualified := engine.TierAllows(sub.Tier, in.Pool)
+	if !qualified && live.GrantID != nil {
+		for _, g := range grants {
+			if g.ID == *live.GrantID && grantTimeValid(g, in.Now) {
+				qualified = true
+			}
+		}
+	}
+	if !qualified {
+		qualified = grantCovers(grants, in.SubjectID, in.Pool, in.WorkspaceID, req, in.Now)
+	}
+	if !qualified {
 		return deny(model.CodeApprovalRequired, "this pool requires an approved grant for the current tier")
 	}
 
@@ -228,4 +241,13 @@ func grantCovers(grants []model.Grant, subject uuid.UUID, pool model.PoolID, ws 
 		}
 	}
 	return false
+}
+
+// grantTimeValid ignores the use counter: it only answers whether the grant is
+// inside its window and not revoked.
+func grantTimeValid(g model.Grant, now time.Time) bool {
+	if g.RevokedAt != nil {
+		return false
+	}
+	return !now.Before(g.ValidFrom) && now.Before(g.ValidUntil)
 }

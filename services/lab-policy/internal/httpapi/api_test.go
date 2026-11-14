@@ -509,34 +509,31 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 	}
 }
 
-func TestObservationsProduceDrift(t *testing.T) {
+func TestIncompleteObservationIsRejected(t *testing.T) {
 	e := newEnv(t)
-	ctx := context.Background()
 	u := uuid.New()
-	if _, err := e.st.EnsureSubject(ctx, u, "alice", ""); err != nil {
+	if _, err := e.st.EnsureSubject(context.Background(), u, "alice", ""); err != nil {
 		t.Fatal(err)
 	}
-	ws := uuid.New()
-	// A running Pod with no committed reservation is a bypass signal.
 	code, body := e.serviceDo(t, "POST", "/internal/v1/runtime/observations", runtimeToken, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "ObservationReport",
 		"observations": []map[string]any{{
-			"workspace_id": ws, "coder_user_id": u, "namespace": model.NamespaceFor(u),
+			"workspace_id": uuid.New(), "coder_user_id": u, "namespace": model.NamespaceFor(u),
 			"kind": "pod", "name": "ws-1", "state": "running", "observed_at": e.now,
-			"cpu_millicores": 1000, "memory_bytes": 1 << 30,
 		}},
 	})
 	if code != http.StatusAccepted {
 		t.Fatalf("observations: %d %s", code, body)
 	}
 	var ack struct {
-		Drifts []struct {
-			Kind string `json:"kind"`
-		} `json:"drifts"`
+		Accepted int `json:"accepted"`
+		Rejected []struct {
+			Reason string `json:"reason"`
+		} `json:"rejected"`
 	}
 	_ = json.Unmarshal(body, &ack)
-	if len(ack.Drifts) != 1 || ack.Drifts[0].Kind != "object_without_ledger" {
-		t.Fatalf("drifts = %s", body)
+	if ack.Accepted != 0 || len(ack.Rejected) != 1 {
+		t.Fatalf("partial evidence must be rejected: %s", body)
 	}
 }
 

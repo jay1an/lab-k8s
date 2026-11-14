@@ -104,12 +104,18 @@ func (s *Server) public(h func(http.ResponseWriter, *http.Request, *auth.Identit
 			writeErr(w, r, model.NewError(model.CodeUnauthenticated, "a Coder session is required"))
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && !s.originAllowed(origin) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && !s.originAllowed(origin) {
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "the request origin is not allowed").
 				WithDetail("reason", "origin_not_allowed"))
 			return
 		}
 		if isUnsafe(r.Method) && fromCookie {
+			if origin == "" {
+				writeErr(w, r, model.NewError(model.CodeAccessDenied,
+					"cookie writes require an allowed Origin").WithDetail("reason", "origin_missing"))
+				return
+			}
 			want := s.csrfToken(token)
 			if r.Header.Get(CSRFHeader) != want {
 				writeErr(w, r, model.NewError(model.CodeAccessDenied, "a valid CSRF token is required").
@@ -206,7 +212,9 @@ func (s *Server) csrfToken(session string) string {
 
 func (s *Server) originAllowed(origin string) bool {
 	if len(s.AllowedOrigins) == 0 {
-		return true // not configured: leave enforcement to the gateway
+		// Not configured is not permission: a browser write is refused rather
+		// than silently delegated to the gateway.
+		return false
 	}
 	for _, o := range s.AllowedOrigins {
 		if strings.EqualFold(strings.TrimRight(o, "/"), strings.TrimRight(origin, "/")) {

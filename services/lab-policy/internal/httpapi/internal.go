@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -116,15 +115,20 @@ func (s *Server) handleObservations(w http.ResponseWriter, r *http.Request, _ *a
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	drifts, err := s.Store.RecordObservations(r.Context(), body.Observations)
+	accepted, rejected, drifts, err := s.Store.RecordObservations(r.Context(), body.Observations)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
+	if rejected == nil {
+		rejected = []store.Rejection{}
+	}
 	if drifts == nil {
 		drifts = []store.Drift{}
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": len(body.Observations), "drifts": drifts})
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"accepted": accepted, "rejected": rejected, "drifts": drifts,
+	})
 }
 
 // --- provisioner helper: admit and bind -------------------------------------
@@ -208,7 +212,7 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 
 	res, decision, err := s.Store.Admit(r.Context(), store.AdmitInput{
 		SubjectID: body.CoderUserID, WorkspaceID: body.WorkspaceID, WorkspaceName: ws.Name,
-		TemplateID: ws.TemplateID, TemplateVersionID: build.TemplateVersionID,
+		TemplateID: ws.TemplateID, TemplateVersionID: build.TemplateVersionID, BuildID: body.BuildID,
 		Transition: normalizeTransition(body.Transition, build.Transition), Spec: spec,
 		BuildIntentID: intent, Now: s.now(),
 	})
@@ -227,7 +231,8 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 		WorkspaceID: body.WorkspaceID, WorkspaceName: ws.Name, CoderUserID: body.CoderUserID,
 		TemplateID: ws.TemplateID, TemplateVersionID: build.TemplateVersionID,
 		Namespace: model.NamespaceFor(body.CoderUserID), Pool: res.Pool, Spec: res.Spec,
-		ReservationID: res.ID, BuildID: &body.BuildID, RegisteredAt: s.now(),
+		ReservationID: res.ID, BuildID: &body.BuildID, SpecRevision: res.SpecRevision,
+		RegisteredAt: s.now(),
 	}
 	saved, err := s.Store.RegisterBindingRevision(r.Context(), binding)
 	if err != nil {
@@ -235,9 +240,16 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 		writeErr(w, r, err)
 		return
 	}
+	home, err := s.Store.GetHome(r.Context(), body.CoderUserID)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"allow": true, "reservation": res, "spec_revision": saved.SpecRevision,
-		"warnings": decision.Warnings,
+		"build_id": body.BuildID, "namespace": model.NamespaceFor(body.CoderUserID),
+		"home_claim": model.HomeClaim(body.CoderUserID), "home_volume": home.VolumeName,
+		"uid": home.UID, "gid": home.GID, "warnings": decision.Warnings,
 	})
 }
 
@@ -327,23 +339,24 @@ func (s *Server) handleWorkspaceReleased(w http.ResponseWriter, r *http.Request,
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid workspace id"))
 		return
 	}
-	var body struct {
-		Reason     model.ReleaseReason `json:"reason"`
-		ObservedAt *time.Time          `json:"observed_at"`
-		ObjectUID  string              `json:"object_uid"`
+	var req store.ReleasedRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.Reason == "" {
-		body.Reason = model.ReleaseReclaimed
+	if req.WorkspaceID != uuid.Nil && req.WorkspaceID != ws {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "workspace id mismatch in body"))
+		return
 	}
-	res, err := s.Store.ReleaseWorkspace(r.Context(), ws, body.Reason, body.ObjectUID, s.now())
+	req.WorkspaceID = ws
+	ok, res, err := s.Store.ReleaseInstance(r.Context(), req, s.now())
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeJSON(w, http.StatusOK, map[string]any{"released": false})
-			return
-		}
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"released": true, "reservation": res})
+	out := map[string]any{"released": ok}
+	if res != nil {
+		out["reservation"] = res
+	}
+	writeJSON(w, http.StatusOK, out)
 }
