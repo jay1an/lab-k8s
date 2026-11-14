@@ -1,0 +1,400 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+type config struct {
+	listen            string
+	readToken         string
+	roleLabel         string
+	gpuModelLabel     string
+	gpuPoolLabel      string
+	workspaceSelector map[string]string
+	telemetryNS       string
+	freshWindow       time.Duration
+	timeout           time.Duration
+	standardModels    map[string]bool
+	premiumModels     map[string]bool
+	permissionLabels  map[string]string
+}
+
+type sourceSet struct {
+	nodes     nodeList
+	pods      []pod
+	metrics   map[string]struct {
+		usage Usage
+		at    time.Time
+	}
+	telemetry map[string]telemetrySample
+	nodesErr  error
+	podsErr   error
+	metricsErr error
+	telemetryErr error
+}
+
+func gather(ctx context.Context, kube *kubeClient, cfg config) sourceSet {
+	set := sourceSet{metrics: map[string]struct {
+		usage Usage
+		at    time.Time
+	}{}, telemetry: map[string]telemetrySample{}}
+	if err := kube.get(ctx, "/api/v1/nodes", &set.nodes); err != nil {
+		set.nodesErr = err
+	}
+	if set.nodesErr == nil {
+		if pods, err := kube.pods(ctx); err != nil {
+			set.podsErr = err
+		} else {
+			set.pods = pods
+		}
+	} else {
+		set.podsErr = fmt.Errorf("inventory unavailable")
+	}
+	var metrics metricList
+	if err := kube.get(ctx, "/apis/metrics.k8s.io/v1beta1/nodes", &metrics); err != nil {
+		set.metricsErr = err
+	} else {
+		for _, item := range metrics.Items {
+			cpu, okCPU := cpuMillis(item.Usage["cpu"])
+			mem, okMem := quantity(item.Usage["memory"])
+			if !okCPU || !okMem {
+				continue
+			}
+			set.metrics[item.Metadata.Name] = struct {
+				usage Usage
+				at    time.Time
+			}{Usage{CPUMillis: cpu, MemoryBytes: mem}, item.Timestamp}
+		}
+	}
+	var list configMapList
+	path := "/api/v1/namespaces/" + cfg.telemetryNS + "/configmaps?labelSelector=app%3Dcoder-node-telemetry&limit=200"
+	if err := kube.get(ctx, path, &list); err != nil {
+		set.telemetryErr = err
+	} else {
+		for _, item := range list.Items {
+			raw := item.Data["sample"]
+			if len(raw) == 0 || len(raw) > 32<<10 {
+				continue
+			}
+			var sample telemetrySample
+			if json.Unmarshal([]byte(raw), &sample) != nil || len(sample.GPUs) > 64 {
+				continue
+			}
+			set.telemetry[item.Metadata.Name] = sample
+		}
+	}
+	return set
+}
+
+func selectorMatches(selector map[string]string, labels map[string]string) bool {
+	for key, value := range selector {
+		if labels[key] != value {
+			return false
+		}
+	}
+	return len(selector) > 0
+}
+
+func roleOf(labels map[string]string, label string) (string, *string) {
+	switch labels[label] {
+	case "compute":
+		return "compute", nil
+	case "control", "management":
+		return "control", nil
+	case "storage":
+		return "storage", nil
+	}
+	note := "node does not declare a known lab role"
+	return "other", &note
+}
+
+func isReady(conditions []struct {
+	Type   string `json:"type"`
+	Status string `json:"status"`
+}) bool {
+	for _, condition := range conditions {
+		if condition.Type == "Ready" {
+			return condition.Status == "True"
+		}
+	}
+	return false
+}
+
+func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.Time) (Snapshot, error) {
+	set := gather(ctx, kube, cfg)
+	if set.nodesErr != nil {
+		return Snapshot{}, fmt.Errorf("node inventory: %w", set.nodesErr)
+	}
+	types := map[string]podResource{}
+	if set.podsErr == nil {
+		for _, item := range set.pods {
+			if item.Spec.NodeName == "" || item.Status.Phase == "Succeeded" || item.Status.Phase == "Failed" {
+				continue
+			}
+			requests, ok := effectiveRequests(item)
+			if !ok {
+				set.podsErr = fmt.Errorf("invalid requests")
+				break
+			}
+			current := types[item.Spec.NodeName]
+			types[item.Spec.NodeName] = current.add(requests)
+		}
+	}
+	freshUntil := now.Add(cfg.freshWindow)
+	result := Snapshot{GeneratedAt: now.UTC().Format(time.RFC3339), Nodes: []Node{}}
+	compute := 0
+	inventoryStatus := status("fresh", &now, &freshUntil, "")
+	allocStatus := status("fresh", &now, &freshUntil, "")
+	if set.podsErr != nil {
+		allocStatus = status("unavailable", nil, nil, "source_error")
+	}
+	metricsStatus := status("fresh", &now, &freshUntil, "")
+	if set.metricsErr != nil {
+		metricsStatus = status("unavailable", nil, nil, "source_error")
+	}
+	telemetryStatus := status("fresh", nil, nil, "")
+	if set.telemetryErr != nil {
+		telemetryStatus = status("unavailable", nil, nil, "source_error")
+	}
+	anyFresh, anyStale := false, false
+	var sumCapacity, sumAllocatable Vector
+	allocatedKnown, usageKnown, physicalKnown := true, true, true
+	var sumAllocated, sumUsage Vector
+	var sumPhysical int
+
+	for _, item := range set.nodes.Items {
+		labels := item.Metadata.Labels
+		role, roleNote := roleOf(labels, cfg.roleLabel)
+		readyValue := isReady(item.Status.Conditions)
+		cordoned := item.Spec.Unschedulable
+		eligible := role == "compute" && selectorMatches(cfg.workspaceSelector, labels)
+		node := Node{
+			Name: item.Metadata.Name, Role: role, RoleNote: roleNote, Ready: &readyValue,
+			Cordoned: cordoned, WorkspaceEligible: &eligible, GPUDevices: []GPUDevice{},
+		}
+		if cpu, ok := cpuMillis(item.Status.Capacity["cpu"]); ok {
+			node.Capacity.CPUMillis = cpu
+		}
+		if mem, ok := quantity(item.Status.Capacity["memory"]); ok {
+			node.Capacity.MemoryBytes = mem
+		}
+		if gpu, ok := parseInt(item.Status.Capacity["nvidia.com/gpu"]); ok {
+			node.Capacity.GPUCards = gpu
+		}
+		if cpu, ok := cpuMillis(item.Status.Allocatable["cpu"]); ok {
+			node.Allocatable.CPUMillis = cpu
+		}
+		if mem, ok := quantity(item.Status.Allocatable["memory"]); ok {
+			node.Allocatable.MemoryBytes = mem
+		}
+		if gpu, ok := parseInt(item.Status.Allocatable["nvidia.com/gpu"]); ok {
+			node.Allocatable.GPUCards = gpu
+		}
+		node.Sources.Inventory = inventoryStatus
+		node.Sources.Allocations = allocStatus
+		node.Sources.Metrics = metricsStatus
+		if set.podsErr == nil {
+			used := types[item.Metadata.Name]
+			allocated := Vector{CPUMillis: used.CPU, MemoryBytes: used.Memory, GPUCards: used.GPU}
+			remaining := Vector{
+				CPUMillis: maxInt(node.Allocatable.CPUMillis-allocated.CPUMillis, 0),
+				MemoryBytes: maxInt(node.Allocatable.MemoryBytes-allocated.MemoryBytes, 0),
+				GPUCards: maxInt(node.Allocatable.GPUCards-allocated.GPUCards, 0),
+			}
+			node.Allocated, node.Remaining = &allocated, &remaining
+		}
+		if metric, ok := set.metrics[item.Metadata.Name]; ok && set.metricsErr == nil {
+			node.Usage = &metric.usage
+		}
+		// GPU evidence: only device telemetry proves per-card facts.
+		sample, hasSample := set.telemetry[item.Metadata.Name]
+		observed := sample.ObservedAt
+		sampleFresh := hasSample && fresh(observed, item.Metadata.CreationTimestamp, now, cfg.freshWindow)
+		gpuSource := status("unknown", nil, nil, "not_collected")
+		if hasSample {
+			gpuSource = status("stale", &observed, nil, "expired")
+			if sampleFresh {
+				until := observed.Add(cfg.freshWindow)
+				gpuSource = status("fresh", &observed, &until, "")
+				anyFresh = true
+			} else {
+				anyStale = true
+			}
+		} else if set.telemetryErr == nil {
+			gpuSource = status("unknown", nil, nil, "not_collected")
+		}
+		node.Sources.GPUTelemetry = gpuSource
+		if !sampleFresh {
+			count := int(node.Allocatable.GPUCards)
+			for index := 0; index < count; index++ {
+				device := GPUDevice{Index: index, Allocation: "unknown"}
+				if model := labels[cfg.gpuModelLabel]; model != "" {
+					value := model
+					device.Model = &value
+				}
+				device.PoolID = poolFor(device.Model, cfg, labels)
+				device.PermissionLabel = permissionFor(item.Metadata.Name, cfg)
+				node.GPUDevices = append(node.GPUDevices, device)
+			}
+			node.GPUDevicesComplete = false
+			if role == "compute" {
+				physicalKnown = false
+			}
+		} else {
+			physical := len(sample.GPUs)
+			node.PhysicalGPUCount = &physical
+			seen := map[int]bool{}
+			complete := true
+			for _, gpu := range sample.GPUs {
+				if gpu.Index < 0 || gpu.Index > 63 || seen[gpu.Index] {
+					complete = false
+					continue
+				}
+				seen[gpu.Index] = true
+				device := GPUDevice{Index: gpu.Index}
+				model := gpu.Model
+				if model == "" {
+					model = labels[cfg.gpuModelLabel]
+				}
+				if model != "" {
+					device.Model = &model
+				}
+				total := int64(gpu.MemoryTotal) * 1024 * 1024
+				used := int64(gpu.MemoryUsed) * 1024 * 1024
+				device.MemoryTotalBytes = &total
+				device.MemoryUsedBytes = &used
+				if gpu.Utilization != nil {
+					util := float64(*gpu.Utilization)
+					if util >= 0 && util <= 100 {
+						device.Utilization = &util
+					}
+				}
+				switch gpu.Allocation {
+				case "allocated", "unallocated":
+					device.Allocation = gpu.Allocation
+				default:
+					device.Allocation = "unknown"
+				}
+				device.PoolID = poolFor(device.Model, cfg, labels)
+				device.PermissionLabel = permissionFor(item.Metadata.Name, cfg)
+				node.GPUDevices = append(node.GPUDevices, device)
+			}
+			node.GPUDevicesComplete = complete && physical <= int(node.Allocatable.GPUCards)
+			if !node.GPUDevicesComplete && role == "compute" {
+				physicalKnown = false
+			}
+		}
+		result.Nodes = append(result.Nodes, node)
+		if role == "compute" {
+			compute++
+			sumCapacity = addVector(sumCapacity, node.Capacity)
+			sumAllocatable = addVector(sumAllocatable, node.Allocatable)
+			if node.Allocated == nil {
+				allocatedKnown = false
+			} else {
+				sumAllocated = addVector(sumAllocated, *node.Allocated)
+			}
+			if node.Usage == nil {
+				usageKnown = false
+			} else {
+				sumUsage.CPUMillis += node.Usage.CPUMillis
+				sumUsage.MemoryBytes += node.Usage.MemoryBytes
+			}
+			if node.PhysicalGPUCount == nil {
+				physicalKnown = false
+			} else {
+				sumPhysical += *node.PhysicalGPUCount
+			}
+		}
+	}
+	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].Name < result.Nodes[j].Name })
+	if compute == 0 {
+		allocatedKnown, usageKnown, physicalKnown = false, false, false
+	}
+	eligible := 0
+	readyCount := 0
+	for _, node := range result.Nodes {
+		if node.Role == "compute" {
+			if node.Ready != nil && *node.Ready {
+				readyCount++
+			}
+			if node.WorkspaceEligible != nil && *node.WorkspaceEligible {
+				eligible++
+			}
+		}
+	}
+	summary := Summary{Scope: "compute", NodeCount: compute, ReadyNodeCount: readyCount,
+		Capacity: sumCapacity, Allocatable: sumAllocatable}
+	value := eligible
+	summary.EligibleNodeCount = &value
+	if allocatedKnown {
+		summary.Allocated = &sumAllocated
+		remaining := Vector{
+			CPUMillis: maxInt(sumAllocatable.CPUMillis-sumAllocated.CPUMillis, 0),
+			MemoryBytes: maxInt(sumAllocatable.MemoryBytes-sumAllocated.MemoryBytes, 0),
+			GPUCards: maxInt(sumAllocatable.GPUCards-sumAllocated.GPUCards, 0),
+		}
+		summary.Remaining = &remaining
+	}
+	if usageKnown {
+		summary.Usage = &Usage{CPUMillis: sumUsage.CPUMillis, MemoryBytes: sumUsage.MemoryBytes}
+	}
+	if physicalKnown {
+		summary.PhysicalGPUCount = &sumPhysical
+	}
+	if anyFresh && !anyStale && physicalKnown {
+		telemetryStatus = status("fresh", nil, nil, "")
+	} else if anyFresh {
+		telemetryStatus = status("stale", nil, nil, "incomplete")
+	} else if set.telemetryErr == nil {
+		telemetryStatus = status("unknown", nil, nil, "not_collected")
+	}
+	result.Sources = Sources{Inventory: inventoryStatus, Allocations: allocStatus,
+		Metrics: metricsStatus, GPUTelemetry: telemetryStatus}
+	result.Summary = summary
+	return result, nil
+}
+
+func addVector(a, b Vector) Vector {
+	return Vector{CPUMillis: a.CPUMillis + b.CPUMillis, MemoryBytes: a.MemoryBytes + b.MemoryBytes, GPUCards: a.GPUCards + b.GPUCards}
+}
+
+func poolFor(model *string, cfg config, labels map[string]string) *string {
+	if label := labels[cfg.gpuPoolLabel]; label == "gpu-premium" || label == "gpu-standard" {
+		return &label
+	}
+	if model == nil {
+		return nil
+	}
+	if cfg.standardModels[*model] {
+		value := "gpu-standard"
+		return &value
+	}
+	if cfg.premiumModels[*model] {
+		value := "gpu-premium"
+		return &value
+	}
+	return nil
+}
+
+func permissionFor(node string, cfg config) *string {
+	if value, ok := cfg.permissionLabels[node]; ok && value != "" && len(value) <= 40 {
+		return &value
+	}
+	return nil
+}
+
+func parseSelector(raw string) map[string]string {
+	result := map[string]string{}
+	for _, part := range strings.Split(raw, ",") {
+		if key, value, ok := strings.Cut(part, "="); ok && strings.TrimSpace(key) != "" {
+			result[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		}
+	}
+	return result
+}
