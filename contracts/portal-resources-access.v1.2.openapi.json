@@ -1,0 +1,897 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Lab Portal 资源与原生连接只读扩展",
+    "version": "1.2.0",
+    "description": "R5 统筹冻结开发输入，新增三条只读接口，v1.1 原接口保持不变；不代表实现或现场验收完成。详见 R5-RESOURCES-ACCESS.md。"
+  },
+  "servers": [
+    {
+      "url": "/api/v2/lab/platform"
+    }
+  ],
+  "security": [
+    {
+      "CoderSession": []
+    },
+    {
+      "CoderHeader": []
+    }
+  ],
+  "paths": {
+    "/resources/snapshot": {
+      "get": {
+        "operationId": "getResourceSnapshot",
+        "summary": "全部节点与逐卡资源视图（已登录用户）",
+        "responses": {
+          "200": {
+            "description": "只读成功；字段完整性和新鲜度另见 R5 语义约定",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceSnapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "沿用 v1.1 Error：400/401/403/404/503，依赖故障不返回空成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "portal-public.v1.1.openapi.yaml#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workspaces": {
+      "get": {
+        "operationId": "listOwnWorkspaces",
+        "summary": "只读本人工作区",
+        "responses": {
+          "200": {
+            "description": "只读成功；字段完整性和新鲜度另见 R5 语义约定",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "沿用 v1.1 Error：400/401/403/404/503，依赖故障不返回空成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "portal-public.v1.1.openapi.yaml#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          }
+        ]
+      }
+    },
+    "/workspaces/{workspace_id}/connections": {
+      "get": {
+        "operationId": "getOwnWorkspaceConnections",
+        "summary": "本人工作区六种连接能力",
+        "responses": {
+          "200": {
+            "description": "只读成功；字段完整性和新鲜度另见 R5 语义约定",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceConnections"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "沿用 v1.1 Error：400/401/403/404/503，依赖故障不返回空成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "portal-public.v1.1.openapi.yaml#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "CoderSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "coder_session_token"
+      },
+      "CoderHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Coder-Session-Token"
+      }
+    },
+    "schemas": {
+      "ResourceVector": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cpu_millis": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "gpu_cards": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "cpu_millis",
+          "memory_bytes",
+          "gpu_cards"
+        ]
+      },
+      "NodeUsage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cpu_millis": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "cpu_millis",
+          "memory_bytes"
+        ]
+      },
+      "SourceStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "fresh",
+              "stale",
+              "unavailable",
+              "unknown"
+            ]
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fresh_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not_collected",
+                  "expired",
+                  "source_error",
+                  "incomplete",
+                  "invalid_sample",
+                  "not_applicable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "observed_at",
+          "fresh_until",
+          "reason_code"
+        ]
+      },
+      "Sources": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "inventory": {
+            "$ref": "#/components/schemas/SourceStatus"
+          },
+          "allocations": {
+            "$ref": "#/components/schemas/SourceStatus"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/SourceStatus"
+          },
+          "gpu_telemetry": {
+            "$ref": "#/components/schemas/SourceStatus"
+          }
+        },
+        "required": [
+          "inventory",
+          "allocations",
+          "metrics",
+          "gpu_telemetry"
+        ]
+      },
+      "GPUDevice": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 63
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_used_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "utilization_percent": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocation": {
+            "type": "string",
+            "enum": [
+              "allocated",
+              "unallocated",
+              "unknown"
+            ]
+          },
+          "pool_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gpu-standard",
+                  "gpu-premium"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "permission_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "model",
+          "memory_total_bytes",
+          "memory_used_bytes",
+          "utilization_percent",
+          "allocation",
+          "pool_id",
+          "permission_label"
+        ]
+      },
+      "ResourceNode": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "compute",
+              "control",
+              "storage",
+              "other"
+            ]
+          },
+          "role_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cordoned": {
+            "type": "boolean"
+          },
+          "workspace_eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/ResourceVector"
+          },
+          "allocatable": {
+            "$ref": "#/components/schemas/ResourceVector"
+          },
+          "allocated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVector"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVector"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "physical_gpu_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gpu_devices_complete": {
+            "type": "boolean"
+          },
+          "gpu_devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GPUDevice"
+            },
+            "maxItems": 64
+          },
+          "sources": {
+            "$ref": "#/components/schemas/Sources"
+          }
+        },
+        "required": [
+          "name",
+          "role",
+          "role_note",
+          "ready",
+          "cordoned",
+          "workspace_eligible",
+          "capacity",
+          "allocatable",
+          "allocated",
+          "remaining",
+          "usage",
+          "physical_gpu_count",
+          "gpu_devices_complete",
+          "gpu_devices",
+          "sources"
+        ]
+      },
+      "ComputeSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "const": "compute",
+            "type": "string"
+          },
+          "node_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ready_node_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "eligible_node_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "physical_gpu_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/ResourceVector"
+          },
+          "allocatable": {
+            "$ref": "#/components/schemas/ResourceVector"
+          },
+          "allocated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVector"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVector"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "node_count",
+          "ready_node_count",
+          "eligible_node_count",
+          "physical_gpu_count",
+          "capacity",
+          "allocatable",
+          "allocated",
+          "remaining",
+          "usage"
+        ]
+      },
+      "ResourceSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/Sources"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ComputeSummary"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceNode"
+            },
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "generated_at",
+          "sources",
+          "summary",
+          "nodes"
+        ]
+      },
+      "WorkspaceStatus": {
+        "type": "string",
+        "enum": [
+          "running",
+          "starting",
+          "stopping",
+          "stopped",
+          "failed",
+          "deleting",
+          "deleted",
+          "unknown"
+        ]
+      },
+      "CoderURL": {
+        "type": "string",
+        "format": "uri",
+        "pattern": "^https://",
+        "maxLength": 4096
+      },
+      "WorkspaceSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkspaceStatus"
+          },
+          "agent_status": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "connecting",
+              "disconnected",
+              "unknown"
+            ]
+          },
+          "coder_url": {
+            "$ref": "#/components/schemas/CoderURL"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "owner_id",
+          "owner_name",
+          "name",
+          "status",
+          "agent_status",
+          "coder_url",
+          "observed_at"
+        ]
+      },
+      "WorkspaceList": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceSummary"
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "Connection": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "terminal",
+              "jupyterlab",
+              "vscode_web",
+              "vscode_desktop",
+              "ssh",
+              "ports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "starting",
+              "stopped",
+              "not_configured",
+              "unavailable",
+              "handoff"
+            ]
+          },
+          "access_mode": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "coder_handoff",
+              "instruction",
+              "none"
+            ]
+          },
+          "href": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoderURL"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "workspace_stopped",
+                  "workspace_starting",
+                  "workspace_stopping",
+                  "workspace_unavailable",
+                  "agent_connecting",
+                  "agent_disconnected",
+                  "agent_selection_required",
+                  "app_not_configured",
+                  "app_starting",
+                  "app_unhealthy",
+                  "capability_unknown",
+                  "official_handoff_required",
+                  "safe_target_unavailable",
+                  "cli_setup_required"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "status",
+          "access_mode",
+          "href",
+          "command",
+          "reason_code"
+        ]
+      },
+      "WorkspaceConnections": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspace_status": {
+            "$ref": "#/components/schemas/WorkspaceStatus"
+          },
+          "coder_url": {
+            "$ref": "#/components/schemas/CoderURL"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            },
+            "minItems": 6,
+            "maxItems": 6,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "workspace_id",
+          "workspace_status",
+          "coder_url",
+          "observed_at",
+          "items"
+        ]
+      }
+    }
+  }
+}

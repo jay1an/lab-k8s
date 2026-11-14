@@ -3,6 +3,7 @@
 ## 开始工作
 
 - 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：官方 Coder 成品、公开 API、可信模板和独立 Lab API/Portal，不改上游 Coder Go/React，不依赖旧 bridge。第四轮 worker 已交付并由统筹集成，当前现状见 `docs/reports/COORDINATOR-R4.md`，定位标签 `coordination-round4-integrated-v1`。下一阶段先用户界面验收和官方候选准备，不自动重跑旧提示词。接口仍为 `contracts/FREEZE-v1.1.md`、`contracts/R4-EVIDENCE.md` 与公开 Portal v1.1；试点不同 build/改规格先停止并确认释放，不能提前退还运行中占用。
+- 用户最新派工见 `docs/coordination/workers/ROUND5.md`：沿用 W1–W4，实现中文 Lab Portal、全部节点/逐卡资源和本人工作区原生连接；统筹负责指导/审查/验收，实现由 worker 完成，不自行新增 worker/子代理。第五轮基线 `coordination-round5-v1`；只读扩展开发契约 `contracts/R5-RESOURCES-ACCESS.md` 与 `contracts/portal-resources-access.v1.2.openapi.json`。v1.1 原接口继续冻结，新功能尚未验收。中文要求覆盖旧文档/提示词的英文 UI 要求；GPU 等级只作显示标签，硬件型号/单卡显存/数量独立可见，已有权限检查不能放开。
 - 本轮多人协作先读 `docs/coordination/PLAN.md`、`docs/coordination/CONTRACT.md` 和分配给自己的 worker 提示词。只改自己负责的目录；共用集成文件交由统筹修改。
 - 用户补充约束：root、宿主机管理与集群管理写操作留给用户和统筹联合验收时执行。worker 不运行 sudo/su、申请 root 凭据或变更现网；遇到这类步骤按 `docs/coordination/PRIVILEGED-OPERATIONS.md` 交付操作方案与待验收项。
 - 先阅读 `docs/STATUS.md`、`CONTRIBUTING.md` 及任务涉及的 Coder、存储或控制面手册。
@@ -24,4 +25,4 @@
 - 集群级存储、证书、RBAC、数据库和网关统一集成。部署前生成可审阅的清单、镜像版本及回滚办法，按用户已授权的范围执行。
 - 拉取镜像前盘点现有 OCI 资产和目标节点缓存，按 digest 与架构复用，仅补齐缺项。
 - 完成后更新 `docs/STATUS.md`，记录实现、实际验证和未解决事项。
-- 本轮 worker 将状态和验证先写入自己的 `docs/reports/W<n>-R4.md`，统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更由统筹统一执行。
+- 本轮 worker 将状态和验证先写入自己的 `docs/reports/W<n>-R5.md`，统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。

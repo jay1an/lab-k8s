@@ -1,5 +1,7 @@
 # 本轮接口入口
 
+第五轮增加[资源/本人工作区/连接只读开发约定](R5-RESOURCES-ACCESS.md)与 `portal-resources-access.v1.2.openapi.json`，作为 W1–W4 共同输入；v1.1 原接口不变。新功能尚未实现或验收，不能因 schema 已存在就宣称 producer 已交付。
+
 第四轮合成定位为 `coordination-round4-integrated-v1`，统一规则见 [FREEZE-v1.1](FREEZE-v1.1.md) 与 [R4 证据补充](R4-EVIDENCE.md)。公开 Portal v1.1 不变；本机跨服务主流程通过，正式 Coder/集群/硬配额仍未现场验收，不能据此直接发布。
 
 | 文件 | 用途 |

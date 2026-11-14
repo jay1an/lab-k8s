@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+第五轮已准备[四个 worker 提示词](coordination/workers/ROUND5.md)、[只读开发契约](../contracts/R5-RESOURCES-ACCESS.md)和[验收清单](coordination/ACCEPTANCE-R5.md)，基线 `coordination-round5-v1`。用户要求自有 Portal 中文化、显卡型号/单卡显存/数量独立于等级标签展示、全部节点分配与实际使用情况、本人工作区原生连接。沿用 W1–W4，统筹指导/验收，实现交给 worker；**这些新功能尚未实现/验收，4182 仍是 R4 测试环境**。未执行 root、宿主机、集群或现网数据库写入。
+
 第四轮 W1–W4 已交付并合到 `integration/review-round4`，统筹接线/加固提交 `f7d75e7`，定位标签 `coordination-round4-integrated-v1`。存储 37+55 项、策略服务真实 PostgreSQL/helper 测试、Runtime 测试/vet、网页 24 项/构建通过；对合成后的真实 API 另跑 **9 项网页接口测试**，主模板 **5 项 Terraform mock provider 计划检查**通过。
 
 本机完整往返通过：新用户→NamespaceReady→公开 Home 申请/真实 Runner→Home Ready→helper/可信绑定→webhook→Pending/Running→确认停止和退账。四个场景为 CPU Running、CPU Pending 时停止、Basic 获批 GPU、停止确认后再启动；包含重启/LIST 故障与错误构建拒绝。新增并发重复兑现、旧 Pod 误释放回归已修复；默认 all 模式的准入路由和候选服务地址已纠正。试点改规格/不同 build 必须先停并确认释放，防止提前借用旧实例额度。详见 [第四轮统筹报告](reports/COORDINATOR-R4.md)。

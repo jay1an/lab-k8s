@@ -1,10 +1,21 @@
 # Worker 提示词
 
-**第四轮四方已交付并完成统筹本机集成，当前不需要重发下面的旧任务。** 现状见 [R4 验收报告](../../reports/COORDINATOR-R4.md)，定位标签 `coordination-round4-integrated-v1`；下一步与用户[验收网页](../PORTAL-PREVIEW.md)，并准备官方候选和现场验证。下面保留原派工记录。
+**当前派工为 [第五轮](ROUND5.md)，基线 `coordination-round5-v1`，继承已验收 R4 集成。** 用户要求中文 Portal、真实硬件/节点资源视图和原生连接入口；沿用四个 worker，不新增。统筹只负责指导、审查和验收。新功能仍待实现，原 4182 是 R4 测试环境。
 
-**当前使用 [第四轮任务](ROUND4.md)，开发基线为 `coordination-round4-v1`。** 第三轮四方成果、统筹小修与失败证据已包含在该标签中；每份提示词均可完整发送给对应 worker，无需此前聊天。
+| Worker | 本轮完整提示词 |
+| --- | --- |
+| W1 | [集群资源与逐卡遥测](R5-W1-cluster-resources.md) |
+| W2 | [公开资源与本人工作区接口](R5-W2-public-api.md) |
+| W3 | [固定官方 Coder 原生连接适配](R5-W3-coder-access.md) |
+| W4 | [中文 Portal、看板与工作区入口](R5-W4-chinese-portal.md) |
 
-| Worker | 当前提示词 |
+四人可以同时开始，统一接口与文件归属见 ROUND5；共同联调由统筹给出合成 ref 后，W2 完成接线、W4 跑真实 LiveApi。root/宿主机/集群写仍留到联合验收。
+
+下面为历史记录。第四轮四方已交付并完成统筹本机集成，见 [R4 验收报告](../../reports/COORDINATOR-R4.md)，定位标签 `coordination-round4-integrated-v1`，不重发旧任务。
+
+**历史 [第四轮任务](ROUND4.md)，当时开发基线为 `coordination-round4-v1`。** 第三轮四方成果、统筹小修与失败证据已包含在该标签中。
+
+| Worker | 第四轮提示词（不重发） |
 | --- | --- |
 | W1 | [接管后台队列与执行器，打通存储开通](R4-W1-storage-end-to-end.md) |
 | W2 | [权限与资源账本证据链](R4-W2-lifecycle.md) |
