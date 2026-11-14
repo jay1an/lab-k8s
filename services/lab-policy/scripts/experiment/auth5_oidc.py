@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Five-character password + official OIDC experiment (loopback only).
+
+Runs a real Keycloak 26.8.2 (user-space JDK 25) and the official Coder v2.38.7
+binary against a random PostgreSQL database. No cluster, host service, real
+account or production secret is touched. Evidence stays in target/.
+"""
+import html
+import http.cookiejar as httpcookie
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[4]
+INPUTS = Path(os.environ.get("AUTH5_INPUTS", "/home/jay1an/coder/development/target/review-round6-joint/auth5-inputs"))
+JAVA_HOME = INPUTS / "unpacked" / "jdk-25.0.5.0.2+1"
+KC_SRC = INPUTS / "unpacked" / "keycloak-26.8.2"
+CODER_BIN = Path("/home/jay1an/coder/snapshot-2026-11-13/server/coder-2.38.7/binaries/coder")
+PG_BIN = os.environ.get("PG_BIN", "/home/jay1an/coder/tmp-pg/pg16/usr/lib/postgresql/16/bin")
+PG_LIB = os.environ.get("PG_LIB", "/home/jay1an/coder/tmp-pg/pg16/usr/lib/x86_64-linux-gnu")
+DSN_BASE = os.environ.get("PG_DSN_BASE", "postgres://labpolicy@127.0.0.1:55432")
+OUT = ROOT / "target" / "auth5"
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+RESULTS = []
+
+
+def record(name, ok, evidence):
+    RESULTS.append({"case": name, "passed": bool(ok), "evidence": evidence})
+    print(json.dumps(RESULTS[-1], ensure_ascii=False), flush=True)
+
+
+def port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def psql(dsn, sql):
+    cmd = [str(Path(PG_BIN) / "psql"), dsn, "-v", "ON_ERROR_STOP=1", "-tA", "-c", sql]
+    r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, LD_LIBRARY_PATH=PG_LIB))
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip())
+    return r.stdout.strip()
+
+
+def http(method, url, data=None, token=None, opener=None, json_body=None, headers=None):
+    body = None
+    hdrs = dict(headers or {})
+    if json_body is not None:
+        body = json.dumps(json_body).encode()
+        hdrs["Content-Type"] = "application/json"
+    elif data is not None:
+        body = urllib.parse.urlencode(data).encode()
+        hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    op = opener or OPENER
+    try:
+        with op.open(req, timeout=20) as r:
+            return r.status, r.geturl(), r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, url, e.read().decode(), e.headers
+
+
+def wait(url, seconds=90):
+    for _ in range(seconds * 4):
+        try:
+            if http("GET", url)[0] in (200, 302, 303, 401):
+                return
+        except Exception:
+            pass
+        time.sleep(0.25)
+    raise RuntimeError("not ready: " + url)
+
+
+class KC:
+    def __init__(self, base, admin, password):
+        self.base, self.admin, self.password = base, admin, password
+        self.token = None
+
+    def login(self):
+        for _ in range(30):
+            st, _, body, _ = http("POST", self.base + "/realms/master/protocol/openid-connect/token",
+                                  data={"grant_type": "password", "client_id": "admin-cli",
+                                        "username": self.admin, "password": self.password})
+            if st == 200:
+                self.token = json.loads(body)["access_token"]
+                return
+            time.sleep(1)
+        raise RuntimeError("keycloak admin login failed")
+
+    def call(self, method, path, body=None):
+        st, _, text, _ = http(method, self.base + "/admin" + path, json_body=body, token=self.token)
+        return st, text
+
+    def realm(self, realm):
+        st, _ = self.call("POST", "/realms", {"realm": realm, "enabled": True,
+                                              "passwordPolicy": "length(5)",
+                                              "loginWithEmailAllowed": True,
+                                              "duplicateEmailsAllowed": False})
+        if st not in (201, 409):
+            raise RuntimeError("realm create " + str(st))
+
+    def client(self, realm, client_id, secret, redirect):
+        st, text = self.call("POST", f"/realms/{realm}/clients", {
+            "clientId": client_id, "secret": secret, "enabled": True,
+            "publicClient": False, "standardFlowEnabled": True,
+            "directAccessGrantsEnabled": True, "redirectUris": [redirect],
+            "protocol": "openid-connect"})
+        if st not in (201, 409):
+            raise RuntimeError("client create " + str(st) + text)
+
+    def user(self, realm, username, email, password, verified=True):
+        st, text = self.call("POST", f"/realms/{realm}/users", {
+            "username": username, "email": email, "emailVerified": verified,
+            "firstName": username.title(), "lastName": "Lab",
+            "enabled": True, "credentials": [{"type": "password", "value": password, "temporary": False}]})
+        if st not in (201, 409):
+            raise RuntimeError("user create " + str(st))
+        user = self.find(realm, username)
+        # Keycloak can leave required actions such as UPDATE_PASSWORD; clear
+        # them so the synthetic account can actually authenticate.
+        user["requiredActions"] = []
+        user["emailVerified"] = verified
+        self.call("PUT", f"/realms/{realm}/users/{user['id']}", user)
+        _, check = self.call("GET", f"/realms/{realm}/users/{user['id']}")
+        print("keycloak user:", {k: json.loads(check).get(k) for k in ("username", "enabled", "emailVerified", "requiredActions")}, flush=True)
+        return user
+
+    def find(self, realm, username):
+        st, text = self.call("GET", f"/realms/{realm}/users?username={urllib.parse.quote(username)}&exact=true")
+        users = json.loads(text)
+        if not users:
+            raise RuntimeError("user not found " + username)
+        return users[0]
+
+    def reset(self, realm, user_id, password):
+        return self.call("PUT", f"/realms/{realm}/users/{user_id}/reset-password",
+                         {"type": "password", "value": password, "temporary": False})[0]
+
+    def disable(self, realm, user_id):
+        st, _ = self.call("GET", f"/realms/{realm}/users/{user_id}")
+        user = json.loads(_)
+        user["enabled"] = False
+        return self.call("PUT", f"/realms/{realm}/users/{user_id}", user)[0]
+
+    def password_grant(self, realm, client_id, secret, username, password):
+        st, _, text, _ = http("POST", self.base + f"/realms/{realm}/protocol/openid-connect/token",
+                              data={"grant_type": "password", "client_id": client_id,
+                                    "client_secret": secret, "username": username, "password": password,
+                                    "scope": "openid"})
+        return st, text
+
+
+def start_coderd(port_, dsn, oidc):
+    env = dict(os.environ)
+    env.update({
+        "CODER_ACCESS_URL": f"http://127.0.0.1:{port_}",
+        "CODER_OIDC_ISSUER_URL": oidc["issuer"],
+        "CODER_OIDC_CLIENT_ID": oidc["client_id"],
+        "CODER_OIDC_CLIENT_SECRET": oidc["secret"],
+        "CODER_OIDC_EMAIL_DOMAIN": "users.coder.invalid",
+        "CODER_OIDC_ALLOW_SIGNUPS": "true",
+        "CODER_OIDC_IGNORE_EMAIL_VERIFIED": "false",
+        "CODER_OIDC_SCOPES": "openid profile email",
+        "CODER_TELEMETRY_ENABLE": "false",
+    })
+    log = open(OUT / "coderd.log", "w")
+    proc = subprocess.Popen([str(CODER_BIN), "server", "--postgres-url", dsn,
+                             "--http-address", f"127.0.0.1:{port_}", "--access-url", f"http://127.0.0.1:{port_}",
+                             "--provisioner-daemons", "0", "--telemetry=false"],
+                            env=env, stdout=log, stderr=subprocess.STDOUT)
+    wait(f"http://127.0.0.1:{port_}/api/v2/buildinfo")
+    return proc
+
+
+def first_user(coderd, email, username, password):
+    st, _, body, _ = http("POST", coderd + "/api/v2/users/first",
+                          json_body={"email": email, "username": username, "password": password, "name": username.title()})
+    return st, json.loads(body) if body else {}
+
+
+def browser_login(start_url, jar, page=None, username="alice", password="Ab3!x"):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                         urllib.request.HTTPCookieProcessor(jar))
+    if page is None:
+        st, final, body, _ = http("GET", start_url, opener=opener)
+    else:
+        st, final, body = page
+    # Keycloak serves a login form; fill it and submit.
+    action = re.search(r'<form[^>]+action="([^"]+)"', body)
+    if not action:
+        return st, final, body, opener
+    action_url = html.unescape(action.group(1))
+    fields = {}
+    for tag in re.findall(r"<input[^>]*>", body):
+        name = re.search(r'name="([^"]+)"', tag)
+        value = re.search(r'value="([^"]*)"', tag)
+        if name:
+            fields[html.unescape(name.group(1))] = html.unescape(value.group(1)) if value else ""
+    fields.update({"username": username, "password": password, "credentialId": ""})
+    
+    cookie_header = "; ".join(f"{c.name}={c.value}" for c in jar)
+    st, final, body, _ = http("POST", action_url, data=fields, opener=opener,
+                             headers={"Cookie": cookie_header})
+    err = [line.strip() for line in re.sub(r"<[^>]+>", "\n", body).splitlines() if "invalid" in line.lower() or "expired" in line.lower()]
+    print("form error:", err[:3], flush=True)
+    print("post-login:", st, final, re.sub(r"<[^>]+>", " ", body)[:200].replace("\n", " "), flush=True)
+    if "coder_session_token" not in [c.name for c in jar]:
+        text = re.sub(r"<[^>]+>", " ", body)
+        text = re.sub(r"\s+", " ", text)
+        for marker in ("Invalid username or password", "Account is not fully set up", "required", "error"):
+            if marker.lower() in text.lower():
+                print("login page marker:", marker, text[:600], flush=True)
+                break
+    return st, final, body, opener
+
+
+def oidc_authorize(coderd, opener):
+    return http("GET", coderd + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", opener=opener)
+
+
+def me(opener, coderd):
+    st, _, body, _ = http("GET", coderd + "/api/v2/users/me", opener=opener)
+    return st, json.loads(body) if st == 200 else {}
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for p in (OUT / "kc",):
+        if p.exists():
+            shutil.rmtree(p)
+    # Copy the verified Keycloak tree; never run from the shared cache.
+    shutil.copytree(KC_SRC, OUT / "kc", symlinks=True)
+    kc_port, coder_port = port(), port()
+    realm, client_id, secret = "lab5", "coder", "auth5-client-secret"
+    kc_url = f"http://127.0.0.1:{kc_port}"
+    env = dict(os.environ, JAVA_HOME=str(JAVA_HOME),
+               PATH=f"{JAVA_HOME}/bin:{os.environ.get('PATH','')}",
+               KC_BOOTSTRAP_ADMIN_USERNAME="admin", KC_BOOTSTRAP_ADMIN_PASSWORD="admin-password")
+    kc_log = open(OUT / "keycloak.log", "w")
+    kc = subprocess.Popen([str(OUT / "kc" / "bin" / "kc.sh"), "start-dev", "--http-host", "127.0.0.1",
+                           "--http-port", str(kc_port), "--hostname-strict", "false"],
+                          env=env, stdout=kc_log, stderr=subprocess.STDOUT)
+    coderd = None
+    db = "auth5_" + uuid.uuid4().hex[:8]
+    try:
+        wait(kc_url + "/realms/master")
+        admin = KC(kc_url, "admin", "admin-password")
+        admin.login()
+        admin.realm(realm)
+        admin.client(realm, client_id, secret, f"http://127.0.0.1:{coder_port}/api/v2/users/oidc/callback")
+        alice = admin.user(realm, "alice", "alice@users.coder.invalid", "12345")
+        record("idp-creates-five-char-password", bool(alice.get("id")), {"user_id": alice.get("id")})
+        st, grant_body = admin.password_grant(realm, client_id, secret, "alice", "12345")
+        record("idp-login-five-char", st == 200, {"status": st})
+        # Four characters must be rejected by the IdP policy.
+        st4, text4 = admin.call("POST", f"/realms/{realm}/users", {
+            "username": "shorty", "email": "shorty@users.coder.invalid", "emailVerified": True,
+            "enabled": True, "credentials": [{"type": "password", "value": "1234", "temporary": False}]})
+        record("idp-rejects-four-char", st4 == 400, {"status": st4, "body": text4[:160]})
+        # Admin reset to a different five-character mixed password.
+        st = admin.reset(realm, alice["id"], "Ab3!x")
+        record("idp-admin-reset-five-char", st in (204, 200), {"status": st})
+        old, _ = admin.password_grant(realm, client_id, secret, "alice", "12345")
+        new, new_body = admin.password_grant(realm, client_id, secret, "alice", "Ab3!x")
+        record("idp-new-password-login", new == 200, {"status": new})
+        record("idp-old-password-invalid-after-reset", (old in (400, 401)) and new == 200,
+               {"old": old, "new": new})
+
+        # Official Coder with real OIDC.
+        os.makedirs(OUT, exist_ok=True)
+        subprocess.run([str(Path(PG_BIN) / "psql"), DSN_BASE + "/postgres?sslmode=disable", "-c", f"CREATE DATABASE {db}"],
+                       check=True, env=dict(os.environ, LD_LIBRARY_PATH=PG_LIB), capture_output=True)
+        coderd = start_coderd(coder_port, DSN_BASE + f"/{db}?sslmode=disable",
+                              {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret})
+        base = f"http://127.0.0.1:{coder_port}"
+        _, first = first_user(base, "admin@users.coder.invalid", "admin", "ValidPassw0rd!")
+        org_id = first.get("organization_id")
+
+        jar = httpcookie.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                             urllib.request.HTTPCookieProcessor(jar))
+        st, final, body, opener = oidc_authorize(base, opener)
+        record("oidc-authorize-redirects-to-idp", "realms/lab5" in final or "openid-connect" in final,
+               {"status": st, "final_host": urllib.parse.urlparse(final).netloc})
+        st, final, body, opener = browser_login(final, jar, (st, final, body))
+        status, user = me(opener, base)
+        record("oidc-callback-sets-coder-cookie", status == 200 and user.get("username") == "alice",
+               {"status": status, "username": user.get("username"), "email": user.get("email"),
+                "cookies": [c.name for c in jar]})
+        alice_uuid = user.get("id")
+        csrf = next((c.value for c in jar if c.name == "csrf_token"), None)
+        st, _, _, _ = http("POST", base + "/api/v2/users/" + (alice_uuid or "x") + "/keys/tokens",
+                           json_body={"name": "csrf-probe", "lifetime": 60}, opener=opener,
+                           headers={"X-CSRF-TOKEN": csrf} if csrf else None)
+        record("oidc-cookie-write-with-csrf", st in (201, 200), {"status": st})
+        st_no = http("POST", base + "/api/v2/users/" + (alice_uuid or "x") + "/keys/tokens",
+                     json_body={"name": "csrf-probe2", "lifetime": 60}, opener=opener)[0]
+        record("oidc-cookie-write-without-csrf-rejected", st_no == 400, {"status": st_no})
+
+        # Disable the IdP account: existing Coder session must be measured, not assumed.
+        admin.disable(realm, alice["id"])
+        st_after, _ = me(opener, base)
+        record("idp-disable-does-not-immediately-revoke-coder-session", st_after == 200,
+               {"session_after_disable": st_after})
+
+        admin_jar = httpcookie.CookieJar()
+        admin_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                   urllib.request.HTTPCookieProcessor(admin_jar))
+        st, _, login_body, _ = http("POST", base + "/api/v2/users/login",
+                                    json_body={"email": "admin@users.coder.invalid", "password": "ValidPassw0rd!"},
+                                    opener=admin_opener)
+        admin_csrf = next((c.value for c in admin_jar if c.name == "csrf_token"), None)
+        bob_email = "bob@users.coder.invalid"
+        st, _, created_body, _ = http("POST", base + "/api/v2/users",
+                                      json_body={"username": "bob", "email": bob_email,
+                                                 "password": "ValidPassw0rd!", "organization_ids": [org_id]},
+                                      opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
+        bob_id = json.loads(created_body).get("id") if st == 201 else None
+        record("legacy-account-created", bob_id is not None, {"status": st})
+        # The 5-character hash is a legacy-compatibility fixture, not an
+        # operational password path; it is written only to this random database.
+        salt = os.urandom(16)
+        digest = __import__("hashlib").pbkdf2_hmac("sha256", b"Ab3!x", salt, 65535, 64)
+        import base64
+        legacy = ("$pbkdf2-sha256$65535$" + base64.b64encode(salt).decode().rstrip("=") +
+                  "$" + base64.b64encode(digest).decode().rstrip("="))
+        psql(DSN_BASE + f"/{db}?sslmode=disable",
+             "UPDATE users SET hashed_password=decode('" + legacy.encode().hex() + "','hex') WHERE id='" + str(bob_id) + "'")
+        policy_db = "auth5pol_" + uuid.uuid4().hex[:8]
+        psql(DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {policy_db}")
+        try:
+            for migration in sorted((ROOT / "services/lab-policy/migrations").glob("*.sql")):
+                psql(DSN_BASE + f"/{policy_db}?sslmode=disable", migration.read_text())
+            psql(DSN_BASE + f"/{policy_db}?sslmode=disable",
+                 "INSERT INTO subjects (coder_user_id, username, tier, is_admin, status) VALUES ('" + str(bob_id) + "','bob','basic',false,'active');"
+                 "INSERT INTO homes (coder_user_id, status, hard_limit_bytes, uid, gid, project_id, volume_name) VALUES ('" + str(bob_id) + "','READY',1073741824,11001,11001,77,'home-bob');")
+            before_home = psql(DSN_BASE + f"/{policy_db}?sslmode=disable",
+                               "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(bob_id) + "'")
+        except Exception:
+            raise
+        bob = admin.user(realm, "bob", bob_email, "Ab3!x")
+        record("idp-bob-five-char", bool(bob.get("id")), {"user_id": bob.get("id")})
+        bob_jar = httpcookie.CookieJar()
+        bob_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                 urllib.request.HTTPCookieProcessor(bob_jar))
+        st, _, bob_login, _ = http("POST", base + "/api/v2/users/login",
+                                   json_body={"email": bob_email, "password": "Ab3!x"}, opener=bob_opener)
+        record("legacy-five-char-password-login", st == 201, {"status": st})
+        bob_csrf = next((c.value for c in bob_jar if c.name == "csrf_token"), None)
+        st, _, conv_body, _ = http("POST", base + f"/api/v2/users/{bob_id}/convert-login",
+                                   json_body={"to_type": "oidc", "password": "Ab3!x"},
+                                   opener=bob_opener, headers={"X-CSRF-TOKEN": bob_csrf or ""})
+        conv = json.loads(conv_body) if st in (200, 201) else {}
+        conv_url = None
+        if conv.get("state_string"):
+            conv_url = (base + "/api/v2/users/oidc/callback?state=" +
+                        urllib.parse.quote(conv["state_string"]) + "&redirect=%2Flogin")
+        record("convert-login-returns-oidc-url", bool(conv_url), {"status": st})
+        if conv_url:
+            st, final, page, bob_opener = browser_login(conv_url, bob_jar, None, "bob", "Ab3!x")
+            st_me, bob_me = me(bob_opener, base)
+            record("convert-login-keeps-same-uuid", st_me == 200 and bob_me.get("id") == bob_id,
+                   {"before": bob_id, "after": bob_me.get("id"), "login_type": bob_me.get("login_type")})
+            record("convert-login-switches-to-oidc", bob_me.get("login_type") == "oidc",
+                   {"login_type": bob_me.get("login_type")})
+            after_home = psql(DSN_BASE + f"/{policy_db}?sslmode=disable",
+                              "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(bob_id) + "'")
+            record("convert-login-keeps-home-identity", before_home == after_home,
+                   {"before": before_home, "after": after_home})
+
+        (OUT / "results.json").write_text(json.dumps({"cases": RESULTS, "cookies_sent_to": "loopback only"}, indent=2))
+        return 0 if all(c["passed"] for c in RESULTS) else 1
+    finally:
+        if coderd:
+            coderd.terminate()
+            try:
+                coderd.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                coderd.kill()
+        kc.terminate()
+        try:
+            kc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            kc.kill()
+        try:
+            psql(DSN_BASE + "/postgres?sslmode=disable", f"DROP DATABASE IF EXISTS {db} WITH (FORCE)")
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

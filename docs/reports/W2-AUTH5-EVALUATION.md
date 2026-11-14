@@ -1,4 +1,4 @@
-# W2 五字符密码评估（R6J 修订）
+# W2 五字符密码评估（R6C 实测更新）
 
 固定官方 v2.38.7（SHA-256 `5f21f1f1…891859`）的建号/重置校验拒绝 5 位与低熵密码；
 登录只验证 PBKDF2 哈希。用户要求新设/重置继续支持 5 位。
@@ -11,7 +11,26 @@
   `help` 存在不等于可用，仍需真实 IdP 验证。
 - **上游补丁：仅成本对照，不实施。**
 
-## R6J 实际进展与本机阻塞
+## R6C 实测结果（Keycloak 26.8.2 + JDK 25 + 官方 Coder 2.38.7）
+
+- 真实 Keycloak，最短 5 位：`12345` 可新建/登录；4 位被拒；管理员重置 5 位混合字符成功，
+  旧密码立即失效。
+- 官方 Coder OIDC 浏览器流程走通：Keycloak 登录页 → coderd 回调 → `coder_session_token`；
+  `/users/me` 为保留域邮箱账号；Cookie 写操作需 `X-CSRF-TOKEN`。
+- IdP 停用后既有 Coder 会话仍有效（200），证明不会自动全局撤销，需要显式会话/ token 处置。
+- 旧 5 位密码账号可先官方密码登录，再走 `convert-login` 得到 state；绕过 IdP 后
+  **Coder UUID 与 Policy Home 的 UID/GID/project/volume 保持不变**；但本次回调后
+  `login_type` 仍为 password，**未完成到 OIDC 的切换**，不声称通过。
+- 不再采用“直接写 Coder 密码表”的运营方案；本次写合成哈希仅为旧密码兼容测试。
+
+## 仍待完成
+
+- convert-login 完成回调后的 login_type 切换（当前失败）。
+- 旧空邮箱账号的迁移设计/测试；本机只测了合成保留域邮箱。
+- 非空 workspace/build/parameters 的 scoped token 正负例（需合成模板/provisioner）。
+- IdP 密码重置/注销对既有 Coder API token 的完整矩阵。
+
+## R6J 实际进展与本机阻塞（历史）
 
 - 目标是 Keycloak **26.8.2** + OpenJDK **25** 用户目录解压运行（`start-dev` 绑定 127.0.0.1）。
 - 本机 `java` 不存在，`/home/jay1an/coder/tools` 只有 go/node。

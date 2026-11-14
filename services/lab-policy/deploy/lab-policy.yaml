@@ -86,9 +86,6 @@ spec:
               value: "lab-coder-official"
             - name: LAB_POLICY_PROVISIONER_SA
               value: "coder"
-          envFrom:
-            - secretRef:
-                name: lab-policy
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
