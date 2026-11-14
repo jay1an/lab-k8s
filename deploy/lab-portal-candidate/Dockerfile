@@ -6,18 +6,24 @@ WORKDIR /src
 COPY web/lab-portal/package.json web/lab-portal/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/lab-portal/ ./
+COPY deploy/lab-portal-candidate/ /deploy/lab-portal-candidate/
 ARG VITE_CODER_ACCESS_URL
 ARG VITE_CODER_APP_HOSTNAME
+ARG PORTAL_SOURCE_REF
+RUN test -n "$VITE_CODER_ACCESS_URL" && test -n "$VITE_CODER_APP_HOSTNAME" && test -n "$PORTAL_SOURCE_REF"
 ENV VITE_CODER_ACCESS_URL=$VITE_CODER_ACCESS_URL \
     VITE_CODER_APP_HOSTNAME=$VITE_CODER_APP_HOSTNAME \
     VITE_PORTAL_ENV=production \
-    VITE_ALLOW_FIXTURE=false
+    VITE_ALLOW_FIXTURE=false \
+    PORTAL_SOURCE_REF=$PORTAL_SOURCE_REF
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 # 发布流水线应固定 digest；这里只固定可追溯 tag，未声称已构建。
 COPY deploy/lab-portal-candidate/nginx.conf /etc/nginx/nginx.conf
+# dist 内容就是 HTML 根；nginx 以 -p /usr/share/nginx/ 解析相对 root html。
 COPY --from=build /src/dist/ /usr/share/nginx/html/
 USER 101
 EXPOSE 8080
+CMD ["nginx", "-p", "/usr/share/nginx/", "-g", "daemon off;"]
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O- http://127.0.0.1:8080/healthz || exit 1

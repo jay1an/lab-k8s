@@ -11,11 +11,12 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # 只允许站点网关命名空间访问；实际 label 由 W3 依现有入口确认后填写。
+    # 只允许显式指定的站点网关命名空间访问。host 上的 Caddy 路由尚未由普通用户核对，
+    # 因此不假设 ingress-nginx；必须由 W3/统筹填入实际 namespace label 后才能部署。
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
+              lab.example/gateway: REPLACE_WITH_GATEWAY_NAMESPACE_LABEL
       ports:
         - protocol: TCP
           port: 8080

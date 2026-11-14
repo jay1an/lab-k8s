@@ -5,17 +5,18 @@
 
 | 路径 | 目标 | 端口 | 说明 |
 | --- | --- | --- | --- |
-| `/`、`/login` | 官方 Coder（coderd） | 8080（现场以 W3 候选清单为准） | 官方登录页；门户不接收密码 |
+| `/`、`/login` | 官方 Coder（coderd） | 内部 `http://coder.lab-coder-official.svc.cluster.local:3000` | 官方登录页；门户不接收密码 |
 | `/lab`、`/lab/` | `lab-portal-candidate.lab-portal-candidate.svc` | 8080 | 静态门户；SPA 回退到 `/lab/index.html` |
 | `/lab/assets/*` | 同上 | 8080 | 长缓存，文件名含 hash |
-| `/api/v2/lab/platform/**` | `lab-policy.lab-policy.svc` 公共监听 | 8100 | **最长前缀**，必须先于 Coder 的 `/api/v2/` 匹配 |
-| `/api/v2/lab/platform`（无尾斜杠） | 同上 | 8100 | 精确匹配 |
-| `/api/v2/**` | 官方 Coder（coderd） | 8080 | 工作区、模板、构建、应用、Agent 等官方 API |
-| `/api/v1/**` | 官方 Coder | 8080 | 兼容路径 |
-| `/ws`、PTY/终端/应用 WebSocket 路径 | 官方 Coder | 8080 | 需要 Upgrade 透传；门户不参与 |
-| `*.<app wildcard>`（例：`*.apps.coder-candidate.lab.internal`） | 官方 Coder 应用代理 | 8080 | 门户只生成受控链接，不代理 |
-| `/internal/**` | **拒绝** | — | 网关返回 404/403，不得到达 Policy 内部监听 |
+| `/api/v2/lab/platform/**` | `lab-policy-public.lab-policy.svc.cluster.local` 公共监听 | 8099 | **最长前缀**，必须先于 Coder 的 `/api/v2/` 匹配 |
+| `/api/v2/lab/platform`（无尾斜杠） | 同上 | 8099 | 精确匹配 |
+| `/api/v2/**` | 官方 Coder（coderd） | 3000 | 工作区、模板、构建、应用、Agent 等官方 API |
+| `/api/v1/**` | 官方 Coder | 3000 | 兼容路径 |
+| `/ws`、PTY/终端/应用 WebSocket 路径 | 官方 Coder | 3000 | 需要 Upgrade 透传；门户不参与 |
+| `*.<app wildcard>`（例：`*.apps.coder-candidate.lab.internal`） | 官方 Coder 应用代理 | 3000 | 门户只生成受控链接，不代理 |
+| `/internal/**` | **拒绝** | — | Policy 内部 `lab-policy-internal.lab-policy.svc.cluster.local:8100` 不进入外部路由 |
 | `/healthz` | 仅集群内 Probe | 8080 | 门户健康检查；不对外暴露 |
+| Resources（内部） | `lab-resources.lab-resources.svc.cluster.local` | 18710 | 仅 Policy 读取，不对外 |
 
 ## 登录与 Cookie
 
