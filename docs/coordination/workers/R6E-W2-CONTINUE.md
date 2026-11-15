@@ -1,5 +1,8 @@
 # 给原W2：继续原R6E，完成全部E1–E6后再交验收
 
+最新派工已调整为[R6E-A](R6E-W2-A-session-cleanup.md)：本批只完成E6+E1；
+其余要求保留待后续分批验收。下方是此前完整续办清单，不作为A批的即时工作范围。
+
 这不是新轮次。继续你现有`worker/w2-round6-auth-evidence`（当前`0e4c180`），保全工作树。
 先读统筹目录`docs/reports/COORDINATOR-R6E.md`，原`R6E-W2-auth-evidence.md`仍完整有效。
 无需新worker/分支，不重复cherry-pick统筹已导入的原提交。统筹不代写你的实验或产品实现。

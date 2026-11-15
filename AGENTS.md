@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **当前R6E仍未完成，继续同一任务不另开轮次**：见 `docs/reports/COORDINATOR-R6E.md`。原W2提交0e4c180仅新增workspace起步实验/部分报告，已导入06f87a7；E1/E2/E3/E5/E6未修，E4尚无scoped token断言。统筹复现错误轮询接口404但正确接口job已succeeded；独立诊断只改请求URL，真实模板/workspace/非空参数原9项+owner/参数两项全过，环境可用，不算worker源码已修或E4整体通过。原W2在worker/w2-round6-auth-evidence继续按 `docs/coordination/workers/R6E-W2-CONTINUE.md` 完成原E1–E6；共同基线coordination-round6-auth-evidence-v1不变，不新建worker/分支。W1/W3/W4不返工；统筹只指导/合成/验收，root/现场边界不变。旧轮次仅历史。
+- **当前R6E按小批次继续，下一批仅原W2做E6+E1**：见 `docs/reports/COORDINATOR-R6E.md` 最新续验。b64edf0已导入521c65a，提交版复现28过/1失败；模板默认禁改名导致400，统筹有效请求诊断显示受限授权拒绝/数据不变但官方返回500，all同目标204，可记录兼容差异，不能任意500算通过。E4部分读取/写拒绝有证据，E1/E2/E3/E5/E6仍未做。为逐项关闭，原W2在现worker/w2-round6-auth-evidence分支先按 `docs/coordination/workers/R6E-W2-A-session-cleanup.md` 完成清理与同人Cookie/token六行撤销矩阵，交W2-R6E-A.md；随后B补E2/E3，C补E5/E4余项。总要求保留、未做不通过，不新增worker/分支，W1/W3/W4不返工。统筹只指导/合成/验收，root/现场边界不变。旧轮次仅历史。
 - **当前R6：用户已要求继续，进入官方候选准备**，基线 `coordination-round6-v1`，先读 `docs/coordination/workers/ROUND6.md` 和对应 `R6-W<n>-*.md`。沿用W1–W4，准备可重建产物、官方鉴权兼容、隔离候选与中文发布包，不是重跑R5修复。2026-11-14已只读确认3节点Ready、4张T4、旧Coder/PG仍emptyDir，另有lab-portal/Keycloak/operator等现有服务，不能覆盖。盘点见 `docs/coordination/CANDIDATE-PREP-R6.md`。统筹只指导/验收，实现由worker完成；root、任何集群写、真实DB恢复/部署/切流仍留联合验收。
 - **最新阶段：R5本机集成验收已通过**，见 `docs/reports/COORDINATOR-R5J.md`，定位 `coordination-round5-integrated-v1`。原24项、3个数字边界、模块Go/PG/vet、前端44项、实际LiveApi原9项及新增8项（健康/部分故障各一轮）通过。当前进入用户中文网页联合验收，4190为实际Lab API/独立测试库，最上游Kube/Coder仍模拟，不能当现网或真实PTY/IDE通过。原worker修订已完成，不重发下方历史任务；UI微调及用户意见集中在 `docs/coordination/PORTAL-REVIEW-R5.md`，再给W4。root/现场边界不变。
 - 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：官方 Coder 成品、公开 API、可信模板和独立 Lab API/Portal，不改上游 Coder Go/React，不依赖旧 bridge。第四轮 worker 已交付并由统筹集成，当前现状见 `docs/reports/COORDINATOR-R4.md`，定位标签 `coordination-round4-integrated-v1`。下一阶段先用户界面验收和官方候选准备，不自动重跑旧提示词。接口仍为 `contracts/FREEZE-v1.1.md`、`contracts/R4-EVIDENCE.md` 与公开 Portal v1.1；试点不同 build/改规格先停止并确认释放，不能提前退还运行中占用。
@@ -30,4 +30,4 @@
 - 集群级存储、证书、RBAC、数据库和网关统一集成。部署前生成可审阅的清单、镜像版本及回滚办法，按用户已授权的范围执行。
 - 拉取镜像前盘点现有 OCI 资产和目标节点缓存，按 digest 与架构复用，仅补齐缺项。
 - 完成后更新 `docs/STATUS.md`，记录实现、实际验证和未解决事项。
-- 当前worker将修订状态和验证先写入自己的 `docs/reports/W2-R6E.md`（本轮仅原W2），保留原报告；统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。
+- 当前worker将修订状态和验证先写入自己的 `docs/reports/W2-R6E-A.md`（本批仅原W2），保留原报告；统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。

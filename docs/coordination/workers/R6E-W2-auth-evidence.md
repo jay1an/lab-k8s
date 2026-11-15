@@ -1,5 +1,8 @@
 # 给原W2：修正无效对照，执行剩余鉴权验收
 
+当前按[R6E-A](R6E-W2-A-session-cleanup.md)先验E6+E1；本文仍是整体E1–E6验收要求，
+未做项保持待办，不要求在A批扩展到全部范围。
+
 从`coordination-round6-auth-evidence-v1`建`worker/w2-round6-auth-evidence`。
 先读ROUND6-AUTH-EVIDENCE、COORDINATOR-R6D和原R6D任务；范围与现场边界沿用。
 只需原W2继续，不新增worker；统筹不代写你的实现。当前转换流程已接受，保留它。

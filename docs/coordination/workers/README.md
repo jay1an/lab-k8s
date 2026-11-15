@@ -1,11 +1,11 @@
 # Worker 提示词
 
-**当前派工：[R6E原W2续办](R6E-W2-CONTINUE.md)，仍是同一R6E任务。** [复验报告](../../reports/COORDINATOR-R6E.md)明确多数必测未执行；workspace超时已定位为错接口404，统筹正确路径诊断9+2通过。原W2在现分支继续完整E1–E6，不另开轮次/分支/worker；共同基线coordination-round6-auth-evidence-v1不变。W1/W3/W4不返工、现场边界不变。
+**当前派工：[原W2的R6E-A小批次](R6E-W2-A-session-cleanup.md)，只完成E6清理与E1撤销矩阵。** [最新续验](../../reports/COORDINATOR-R6E.md)记录workspace/scoped提交版28/1及改名有效请求诊断；其余未做项保留。后续B验E2/E3、C验E5/E4余项，不新增worker/分支，W1/W3/W4不返工；现场边界不变。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | 本轮本机验收通过，无需返工 |
-| W2 | [R6E续办：修轮询并完成原E1–E6](R6E-W2-CONTINUE.md) |
+| W2 | [R6E-A：清理与同账号撤销矩阵](R6E-W2-A-session-cleanup.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
 | W4 | 本轮本机验收通过，无需返工；真实登录/发布待后续 |
 

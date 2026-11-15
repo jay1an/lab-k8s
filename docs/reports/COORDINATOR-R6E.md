@@ -1,4 +1,52 @@
-# R6E统筹验收：任务未完成，工作区超时已定位
+# R6E统筹验收（持续更新）
+
+## 最新续验：b64edf0，28过/1失败，下一批只做E6+E1
+
+2026-11-15 UTC。原W2新提交`b64edf0`已导入`521c65a`；仅workspace实验和W2-R6E报告变化，
+auth5_oidc/候选配置未变。**R6E仍未完成**，但E4基础测试有实质进展，不重做已经接受的部分。
+
+统筹实际复跑提交源码（未编辑worker实现）：
+
+```sh
+python3 scripts/review/r6e-workspace-review.py
+python3 scripts/review/r6e-workspace-review.py --diagnostic-renames
+```
+
+- 提交版复现**28过/1失败、退出1**。实际模板/非空workspace/build/cpu参数通过；
+  专用owner账号的`workspace:read,template:read,user:read`凭据可读取自己和另一owner的
+  实际workspace，部分写返回403/404，all凭据可创建/停止/删除自己的工作区。
+  ro和ro-admin实际都由同一个首位owner账号签发，不能扩大为普通成员可读其他账号。
+- 唯一失败的PATCH改名返回400，实际message为`Workspace renames are not enabled for this template.`；
+  这是模板功能开关，不能当权限拒绝。job查询路由和owner核对已经修好并实际通过。
+- 独立诊断只在**合成模板创建请求**中允许改名，再用同一账号的受限/all凭据对同一对象、
+  同一请求作对照：受限返回500，detail包含授权失败，GET确认名字没改；all返回204且名字
+  确实变化，随后all恢复原名204。固定源码patchWorkspace将数据库授权失败映射为500，
+  属于官方版本的错误码兼容差异；本次没有发现受限凭据越权改名。
+- 诊断仍保留原失败断言：worker原28/1；附加4项中3过、1失败，失败项是“拒绝返回403/404”。
+  授权失败/未改动/all正对照三项实际成立，**不能声称提交实验全绿**，也不能把任意500白名单化。
+  后续修测试时应分开记录安全属性与HTTP兼容问题，不改上游、不将所有500都算权限通过。
+
+证据：`target/review-round6-evidence/submitted-5d1a91ce/review.json`、
+`target/review-round6-evidence/rename-diagnostic-0d9dc236/review.json`。
+前一次rename诊断`rename-diagnostic-2ab02db8`仅检查状态和数据；为确认500究竟是否授权失败，
+补充错误类别检查后再跑一次，以上以最终诊断为准。所有库/进程/cache只清理本次拥有的资源。
+
+E4尚不能整体关闭：缺受限start/改规格及用户/模板更新等必测写，部分all对照用了其他对象/名字，
+没有逐项同目标正对照；没有实际核验写拒绝后数据库全无变化，且未做有数据workspace的身份转换。
+owner读取证明可作为后续候选凭据输入，不能直接签发或部署生产owner凭据。
+
+E1/E2/E3/E5/E6仍未执行或未修，W2报告已承认；没有因“工作结束”将它们当通过。
+原日志/结果`run-6f44a847`实测权限**0664**，并非报告所称0600；统筹包装器自己的0700/0600
+隔离措施不等于worker独立脚本已经完成私有输出与清理。本轮无Go/前端/模板内容变更，不重复
+已通过模块检查或上轮相同HCL的fmt/validate。
+
+统筹调整为小批次：**A先E6清理+E1撤销矩阵**，再安排B的E2/E3、C的E5/E4余项。
+待办总范围不变，不新增worker/分支；原W2仍在`worker/w2-round6-auth-evidence`继续。
+A批唯一入口：`docs/coordination/workers/R6E-W2-A-session-cleanup.md`，交`W2-R6E-A.md`。
+此前“本次一次性完成六项”的派工粒度被此调整取代，未做项仍未验收，原完整要求继续保留。
+root、集群写/server dry-run、真实账号/库/已有Keycloak/网关/NFS/配额/部署切流均未执行，4190保留。
+
+## 首次验收记录（0e4c180，历史）
 
 2026-11-15 UTC。原W2提交`0e4c180`，分支`worker/w2-round6-auth-evidence`，
 共同基线`coordination-round6-auth-evidence-v1`（`3f2afee`），小提交已导入`06f87a7`。
