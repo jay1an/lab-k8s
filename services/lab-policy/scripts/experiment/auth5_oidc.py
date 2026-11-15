@@ -175,9 +175,21 @@ class KC:
 
 
 PROCESSES = []
+CLEANUP_FAILURES = []
 
 
-def start_coderd(port_, dsn, oidc, extra_env=None):
+def cleanup_databases(names):
+    for name in names:
+        try:
+            psql(DSN_BASE + "/postgres?sslmode=disable", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+        except Exception as exc:
+            msg = name + ": " + str(exc).replace(DSN_BASE, "<dsn>")[:160]
+            CLEANUP_FAILURES.append(msg)
+            print("cleanup: could not drop " + msg, file=sys.stderr)
+    return CLEANUP_FAILURES
+
+
+def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90):
     env = dict(os.environ)
     env.update({
         "CODER_ACCESS_URL": f"http://127.0.0.1:{port_}",
@@ -198,7 +210,7 @@ def start_coderd(port_, dsn, oidc, extra_env=None):
                             env=env, stdout=log, stderr=subprocess.STDOUT)
     PROCESSES.append(proc)
     try:
-        wait(f"http://127.0.0.1:{port_}/api/v2/buildinfo")
+        wait(f"http://127.0.0.1:{port_}/api/v2/buildinfo", seconds=ready_timeout)
     except Exception:
         proc.terminate()
         try:
@@ -257,8 +269,9 @@ def me(opener, coderd):
     return st, json.loads(body) if st == 200 else {}
 
 
-def main():
+def run_session():
     OUT.mkdir(parents=True, exist_ok=True)
+    os.chmod(OUT, 0o700)
     for p in (OUT / "kc",):
         if p.exists():
             shutil.rmtree(p)
@@ -276,7 +289,7 @@ def main():
                           env=env, stdout=kc_log, stderr=subprocess.STDOUT)
     coderd = None
     db = "auth5_" + uuid.uuid4().hex[:8]
-    created_databases = [db]
+    created_databases = []
     try:
         wait(kc_url + "/realms/master")
         admin = KC(kc_url, "admin", "admin-password")
@@ -305,6 +318,7 @@ def main():
         os.makedirs(OUT, exist_ok=True)
         subprocess.run([str(Path(PG_BIN) / "psql"), DSN_BASE + "/postgres?sslmode=disable", "-c", f"CREATE DATABASE {db}"],
                        check=True, env=dict(os.environ, LD_LIBRARY_PATH=PG_LIB), capture_output=True)
+        created_databases.append(db)
         coderd = start_coderd(coder_port, DSN_BASE + f"/{db}?sslmode=disable",
                               {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret})
         base = f"http://127.0.0.1:{coder_port}"
@@ -499,59 +513,76 @@ def main():
             st, _, body, _ = http("GET", base + "/api/v2/users/me", token=key)
             return st, (json.loads(body).get("id") if st == 200 else None)
 
-        def mint_token(name):
-            st, _, body, _ = http("POST", base + f"/api/v2/users/{A_id}/keys/tokens",
+        def mint(uid, opener, jar, name):
+            st, _, body, _ = http("POST", base + f"/api/v2/users/{uid}/keys/tokens",
                                   json_body={"token_name": name, "lifetime": 3600 * 1_000_000_000},
-                                  opener=A, headers={"X-CSRF-TOKEN": next((c.value for c in A_jar if c.name == "csrf_token"), "")})
-            return json.loads(body).get("key") if st == 201 else None, st
+                                  opener=opener,
+                                  headers={"X-CSRF-TOKEN": next((c.value for c in jar if c.name == "csrf_token"), "")})
+            return (json.loads(body).get("key") if st == 201 else None), st
 
-        A_token, st_mint = mint_token("revoke-a")
-        record("E1-token-minted", A_token is not None, {"status": st_mint})
-        base_case = {"a_cookie": session_status(A), "a_token": token_status(A_token), "b_cookie": session_status(B)}
-        record("E1-baseline-both-sessions", base_case["a_cookie"] == (200, A_id) and
-               base_case["a_token"] == (200, A_id) and base_case["b_cookie"] == (200, B_id), base_case)
+        A_token, st_a = mint(A_id, A, A_jar, "revoke-a")
+        B_token, st_b = mint(B_id, B, B_jar, "control-b")
+        record("E1-tokens-minted", A_token is not None and B_token is not None,
+               {"a": st_a, "b": st_b})
 
-        def observe(label, expect_cookie=200, expect_token=200):
-            a_c = session_status(A)
-            a_t = token_status(A_token)
-            b_c = session_status(B)
-            record(label, a_c == (expect_cookie, A_id if expect_cookie == 200 else None) or
-                   (expect_cookie != 200 and a_c[0] == expect_cookie),
-                   {"a_cookie": a_c, "a_token": a_t, "b_cookie": b_c})
+        def snapshot():
+            return {"a_cookie": session_status(A), "a_token": token_status(A_token),
+                    "b_cookie": session_status(B), "b_token": token_status(B_token)}
 
-        admin.reset(realm, alice["id"], "Qw8!z")
-        observe("E1-idp-password-reset-keeps-coder-session")
-        admin.disable(realm, alice["id"])
-        observe("E1-idp-disable-keeps-coder-session")
-        admin.call("PUT", f"/realms/{realm}/users/{alice['id']}", {**alice, "enabled": True})
-        admin.call("DELETE", f"/realms/{realm}/users/{alice['id']}/sessions")
-        observe("E1-idp-session-logout-keeps-coder-session")
+        def baseline_ok():
+            snap = snapshot()
+            return (snap["a_cookie"] == (200, A_id) and snap["a_token"] == (200, A_id) and
+                    snap["b_cookie"] == (200, B_id) and snap["b_token"] == (200, B_id)), snap
 
-        st, _, _, _ = http("POST", base + "/api/v2/users/logout", json_body={}, opener=A,
-                           headers={"X-CSRF-TOKEN": next((c.value for c in A_jar if c.name == "csrf_token"), "")})
-        record("E1-coder-logout-invalidates-cookie", session_status(A)[0] == 401 and token_status(A_token)[0] == 200,
-               {"logout": st, "cookie": session_status(A)[0], "token": token_status(A_token)[0], "b": session_status(B)})
+        ok, snap0 = baseline_ok()
+        record("E1-baseline-all-four-credentials", ok, snap0)
+
+        def observe(label, a_cookie=200, a_token=200, admin_note=None):
+            # Every row re-establishes that A and B are currently valid first.
+            ok, _ = baseline_ok() if (a_cookie, a_token) == (200, 200) else (True, None)
+            snap = snapshot()
+            good = (snap["a_cookie"] == (a_cookie, A_id if a_cookie == 200 else None) and
+                    snap["a_token"] == (a_token, A_id if a_token == 200 else None) and
+                    snap["b_cookie"] == (200, B_id) and snap["b_token"] == (200, B_id))
+            evidence = dict(snap)
+            if admin_note is not None:
+                evidence["admin"] = admin_note
+            record(label, good, evidence)
+
+        st_reset = admin.reset(realm, alice["id"], "Qw8!z")
+        observe("E1-idp-password-reset-keeps-coder-session", admin_note=st_reset)
+        st_dis = admin.disable(realm, alice["id"])
+        observe("E1-idp-disable-keeps-coder-session", admin_note=st_dis)
+        st_en = admin.call("PUT", f"/realms/{realm}/users/{alice['id']}", {**alice, "enabled": True})[0]
+        # Correct Keycloak admin endpoint: POST .../logout, not DELETE .../sessions.
+        st_out = admin.call("POST", f"/realms/{realm}/users/{alice['id']}/logout")[0]
+        observe("E1-idp-logout-keeps-coder-session", admin_note={"enable": st_en, "logout": st_out})
+        record("E1-idp-logout-status", st_out in (200, 204), {"status": st_out})
+
+        st_logout, _, _, _ = http("POST", base + "/api/v2/users/logout", json_body={}, opener=A,
+                                  headers={"X-CSRF-TOKEN": next((c.value for c in A_jar if c.name == "csrf_token"), "")})
+        observe("E1-coder-logout-invalidates-cookie", a_cookie=401, a_token=200, admin_note=st_logout)
         A_jar2 = httpcookie.CookieJar()
         _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar2, None, "alice", "Qw8!z")
-        record("E1-session-restored-after-logout", session_status(A) == (200, A_id), {"a_cookie": session_status(A)})
+        ok, snap = baseline_ok()
+        record("E1-session-restored-after-logout", ok, snap)
 
-        admin_status, _, _, _ = http("PUT", base + f"/api/v2/users/{A_id}/status/suspend", json_body={},
-                                     opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
-        record("E1-admin-suspend", admin_status == 200, {"status": admin_status,
-               "cookie": session_status(A)[0], "token": token_status(A_token)[0], "b": session_status(B)[0]})
-        admin.call("PUT", f"/realms/{realm}/users/{alice['id']}", {**alice, "enabled": True})
-        http("PUT", base + f"/api/v2/users/{A_id}/status/activate", json_body={}, opener=admin_opener,
-             headers={"X-CSRF-TOKEN": admin_csrf or ""})
+        st_sus, _, _, _ = http("PUT", base + f"/api/v2/users/{A_id}/status/suspend", json_body={},
+                               opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
+        observe("E1-admin-suspend", a_cookie=401, a_token=401, admin_note=st_sus)
+        st_act, _, _, _ = http("PUT", base + f"/api/v2/users/{A_id}/status/activate", json_body={},
+                               opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
         A_jar3 = httpcookie.CookieJar()
         _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar3, None, "alice", "Qw8!z")
+        record("E1-reactivated-session", session_status(A) == (200, A_id), {"activate": st_act, "cookie": session_status(A)})
 
-        st, _, key_body, _ = http("GET", base + f"/api/v2/users/{A_id}/keys/tokens/revoke-a", opener=A)
-        key_id = json.loads(key_body).get("id") if st == 200 else None
-        st, _, _, _ = http("DELETE", base + f"/api/v2/users/{A_id}/keys/{key_id}", opener=A,
-                           headers={"X-CSRF-TOKEN": next((c.value for c in A_jar3 if c.name == "csrf_token"), "")})
-        record("E1-delete-api-key-revokes-token-only",
-               st in (200, 204) and token_status(A_token)[0] == 401 and session_status(A) == (200, A_id),
-               {"delete": st, "token": token_status(A_token)[0], "cookie": session_status(A)[0], "b": session_status(B)[0]})
+        st_key, _, key_body, _ = http("GET", base + f"/api/v2/users/{A_id}/keys/tokens/revoke-a", opener=A)
+        key_id = json.loads(key_body).get("id") if st_key == 200 else None
+        pre_delete = token_status(A_token)
+        st_del, _, _, _ = http("DELETE", base + f"/api/v2/users/{A_id}/keys/{key_id}", opener=A,
+                               headers={"X-CSRF-TOKEN": next((c.value for c in A_jar3 if c.name == "csrf_token"), "")})
+        observe("E1-delete-api-key-revokes-token-only", a_cookie=200, a_token=401,
+                admin_note={"lookup": st_key, "pre_token": pre_delete[0], "delete": st_del})
 
         # --- E2: candidate phase rejects unknown identities ---
         admin.user(realm, "qa-unbound", "qa-unbound@users.coder.invalid", "12345")
@@ -666,7 +697,9 @@ def main():
             record("E5-home-identity-preserved", before_legacy == after_legacy,
                    {"before": before_legacy, "after": after_legacy})
 
-        (OUT / "results.json").write_text(json.dumps({"cases": RESULTS, "cookies_sent_to": "loopback only"}, indent=2))
+        results_path = OUT / "results.json"
+        results_path.write_text(json.dumps({"cases": RESULTS}, indent=2))
+        os.chmod(results_path, 0o600)
         return 0 if all(c["passed"] for c in RESULTS) else 1
     finally:
         for proc in list(PROCESSES):
@@ -682,11 +715,15 @@ def main():
             kc.wait(timeout=15)
         except subprocess.TimeoutExpired:
             kc.kill()
-        for name in created_databases:
-            try:
-                psql(DSN_BASE + "/postgres?sslmode=disable", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
-            except Exception as exc:
-                print("cleanup: could not drop " + name + ": " + str(exc)[:160], file=sys.stderr)
+            kc.wait()
+        cleanup_databases(created_databases)
+
+
+def main():
+    rc = run_session()
+    if CLEANUP_FAILURES:
+        return 1
+    return rc
 
 
 if __name__ == "__main__":
