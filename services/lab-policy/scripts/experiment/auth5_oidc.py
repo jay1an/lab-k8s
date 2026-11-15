@@ -203,8 +203,15 @@ def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90):
         "CODER_TELEMETRY_ENABLE": "false",
     })
     env.update(extra_env or {})
+    config_dir = OUT / "coder-config"
+    cache_dir = OUT / "coder-cache"
+    for directory in (config_dir, cache_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(directory, 0o700)
+    env["CODER_CACHE_DIRECTORY"] = str(cache_dir)
     log = open(OUT / "coderd.log", "w"); os.chmod(log.name, 0o600)
     proc = subprocess.Popen([str(CODER_BIN), "server", "--postgres-url", dsn,
+                             "--global-config", str(config_dir),
                              "--http-address", f"127.0.0.1:{port_}", "--access-url", f"http://127.0.0.1:{port_}",
                              "--provisioner-daemons", "0", "--telemetry=false"],
                             env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -217,6 +224,7 @@ def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90):
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait()
         raise
     return proc
 
@@ -322,6 +330,11 @@ def run_session():
         coderd = start_coderd(coder_port, DSN_BASE + f"/{db}?sslmode=disable",
                               {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret})
         base = f"http://127.0.0.1:{coder_port}"
+        ready_file = os.environ.get("AUTH5_READY_FILE")
+        if ready_file:
+            Path(ready_file).write_text(json.dumps({"pid": os.getpid(), "db": db,
+                                                    "coder_pid": coderd.pid, "kc_pid": kc.pid}))
+            os.chmod(ready_file, 0o600)
         _, first = first_user(base, "admin@users.coder.invalid", "admin", "ValidPassw0rd!")
         org_id = first.get("organization_id")
 
@@ -592,6 +605,7 @@ def run_session():
             coderd.wait(timeout=10)
         except subprocess.TimeoutExpired:
             coderd.kill()
+            coderd.wait()
         coder_port2 = coder_port  # keep the registered OIDC redirect URI
         base2 = f"http://127.0.0.1:{coder_port2}"
         coderd = start_coderd(coder_port2, DSN_BASE + f"/{db}?sslmode=disable",

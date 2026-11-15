@@ -29,26 +29,29 @@ UUID 各自正确；动作后按同一身份复核（B 另外 mint 了独立 API
 suspend 使 A 两种凭据均失效；删除 key 只撤该 key。候选接线需显式调用官方 logout/suspend/
 delete key，不能假设 IdP 同步。
 
-## 3. E6 清理证据
+## 3. E6 清理证据（7/7）
 
-`auth5_cleanup_test.py`（exit 0，4/4）：
+`auth5_cleanup_test.py`（exit 0）：
 
 | 用例 | 证据 |
 | --- | --- |
-| startup 检查异常 + terminate 不退出 | fake 进程 terminate 被忽略，代码 `kill` 后 `wait`，killed=true、waits≥1 |
-| DROP 失败报告 | 注入 DROP 异常，`cleanup_databases` 返回 1 条含库名的脱敏失败；main 在存在失败时返回 1 |
+| startup 异常 + terminate 不退出 | 事件顺序 `terminate → wait → kill → wait`，最后一次 wait 时 `killed=true` |
+| 缺 kill→wait 的反例 | 只 kill 不 wait 的 fake 被判定拒绝 |
+| Coder 私有 config/cache | argv 含 `--global-config <run>/coder-config`，env `CODER_CACHE_DIRECTORY=<run>/coder-cache` |
+| DROP 失败 | 注入异常，返回含库名的脱敏失败；main 存在失败时返回 1 |
+| 真实 Ctrl-C（握手） | 就绪文件确认 child 存活、本次 `auth5_75ab8ae4` 库存在后才发 SIGINT；退出 **-2**，该库无残留 |
 | 正常结束 | 真实 `auth5_oidc.py` exit 0 |
-| 真实 Ctrl-C | 启动真实 Keycloak/Coder 后 SIGINT，进程退出 0，PG 中无新增 `auth5*` 残留库 |
 
-其他：
-- coderd `Popen` 后立即登记；启动 wait 失败、异常、超时会 terminate→（必要时）kill→最终 wait。
-- Keycloak 结束路径同样 kill 后 wait。
+实现修正：
+- `start_coderd` 首次 wait 超时后：terminate → wait →（超时）kill → **最终 wait**；
+  Keycloak 结束路径同样 kill 后 wait。
+- Coder 使用 `--global-config <run>/coder-config` 与 `CODER_CACHE_DIRECTORY=<run>/coder-cache`，
+  目录 0700；未改 HOME/系统配置/共享缓存。
 - 数据库只在 `CREATE DATABASE` 成功后登记；不按前缀扫删。
-- 输出目录 **0700**，`coderd.log`/`keycloak.log`/`results.json` **0600**（实测
-  `run-d468f1a2`）。
-- Coder 使用独立 config/cache 与随机库；未改 HOME、系统配置或共享镜像。
+- 输出目录 0700，日志/结果 0600；清理失败使 main 返回非零。
+- Ctrl-C 测试不再固定 sleep：通过 `AUTH5_READY_FILE` 握手，确认本次资源归属后才发信号。
 
-## 4. 命令与结果
+## 4. 命令与结果## 4. 命令与结果
 
 ```sh
 python3 scripts/experiment/auth5_oidc.py         # E1/E2/E3/E5, exit 0

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""E6 cleanup evidence: normal end, startup failure, forced kill, Ctrl-C, DROP error."""
+"""E6 evidence: kill ordering, isolated config/cache, real Ctrl-C, DROP failure."""
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -22,37 +21,63 @@ def record(name, ok, evidence):
 
 
 class FakeProc:
-    def __init__(self):
+    def __init__(self, ignore_term=True):
         self.killed = False
-        self.waits = 0
+        self.ignore_term = ignore_term
+        self.events = []
+        self.waits = []
 
     def poll(self):
         return 0 if self.killed else None
 
     def terminate(self):
-        pass  # deliberately ignores SIGTERM
+        self.events.append("terminate")
 
     def wait(self, timeout=None):
-        self.waits += 1
+        self.events.append("wait")
+        self.waits.append({"killed": self.killed})
         if self.killed:
             return 0
         raise subprocess.TimeoutExpired("fake", timeout)
 
     def kill(self):
+        self.events.append("kill")
         self.killed = True
 
 
-def test_forced_kill():
+def final_wait_after_kill(proc):
+    return any(w["killed"] for w in proc.waits)
+
+
+def test_kill_ordering():
     A.OUT.mkdir(parents=True, exist_ok=True)
     fake = FakeProc()
-    with mock.patch.object(A.subprocess, "Popen", return_value=fake):
+    captured = {}
+
+    def popen(argv, **kwargs):
+        captured["argv"] = argv
+        captured["env"] = kwargs.get("env", {})
+        return fake
+
+    with mock.patch.object(A.subprocess, "Popen", side_effect=popen):
         try:
-            A.start_coderd(1, "postgres://invalid/db", {"issuer": "x", "client_id": "x", "secret": "x"},
-                           ready_timeout=1)
+            A.start_coderd(1, "postgres://invalid/db",
+                           {"issuer": "x", "client_id": "x", "secret": "x"}, ready_timeout=1)
         except Exception:
             pass
-    record("cleanup-terminate-ignored-kill-waits", fake.killed and fake.waits >= 1,
-           {"killed": fake.killed, "waits": fake.waits})
+    isolation = (any("--global-config" in str(a) for a in captured["argv"]) and
+                 str(A.OUT) in " ".join(map(str, captured["argv"])) and
+                 str(A.OUT) in captured["env"].get("CODER_CACHE_DIRECTORY", ""))
+    record("cleanup-kill-then-wait-with-killed-true", fake.killed and final_wait_after_kill(fake),
+           {"events": fake.events, "waits": fake.waits})
+    record("cleanup-coder-private-config-and-cache", isolation,
+           {"argv_has_global_config": any("--global-config" in str(a) for a in captured["argv"]),
+            "cache_dir": captured["env"].get("CODER_CACHE_DIRECTORY", "")})
+    # A process that is killed but never waited must be rejected by the predicate.
+    bad = FakeProc()
+    bad.kill()
+    record("cleanup-negative-missing-final-wait-rejected", not final_wait_after_kill(bad),
+           {"events": bad.events, "waits": bad.waits})
 
 
 def test_drop_failure():
@@ -64,42 +89,64 @@ def test_drop_failure():
     record("cleanup-drop-failure-reported", ok, {"failures": len(failures)})
 
 
-def test_normal_run():
-    r = subprocess.run([sys.executable, str(Path(__file__).parent / "auth5_oidc.py")],
-                       capture_output=True, text=True, timeout=280,
-                       env=dict(os.environ))
-    record("cleanup-normal-run-exit0", r.returncode == 0, {"exit": r.returncode})
+def pg_databases():
+    out = subprocess.run([str(Path(A.PG_BIN) / "psql"), A.DSN_BASE + "/postgres?sslmode=disable",
+                          "-tAc", "SELECT datname FROM pg_database WHERE datname LIKE 'auth5%'"],
+                         capture_output=True, text=True,
+                         env=dict(os.environ, LD_LIBRARY_PATH=A.PG_LIB))
+    return set(out.stdout.split())
 
 
 def test_ctrl_c():
-    before = subprocess.run([str(Path(A.PG_BIN) / "psql"), A.DSN_BASE + "/postgres?sslmode=disable", "-tAc",
-                             "SELECT datname FROM pg_database WHERE datname LIKE 'auth5%'"],
-                            capture_output=True, text=True,
-                            env=dict(os.environ, LD_LIBRARY_PATH=A.PG_LIB)).stdout.split()
+    ready = A.OUT / ("ready-" + uuid.uuid4().hex[:8] + ".json")
+    A.OUT.mkdir(parents=True, exist_ok=True)
+    before = pg_databases()
+    env = dict(os.environ, AUTH5_READY_FILE=str(ready))
     proc = subprocess.Popen([sys.executable, str(Path(__file__).parent / "auth5_oidc.py")],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            env=dict(os.environ))
-    time.sleep(30)
-    proc.send_signal(signal.SIGINT)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    owned_db = None
     try:
-        proc.wait(timeout=40)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-    time.sleep(2)
-    after = subprocess.run([str(Path(A.PG_BIN) / "psql"), A.DSN_BASE + "/postgres?sslmode=disable", "-tAc",
-                            "SELECT datname FROM pg_database WHERE datname LIKE 'auth5%'"],
-                           capture_output=True, text=True,
-                           env=dict(os.environ, LD_LIBRARY_PATH=A.PG_LIB)).stdout.split()
-    leftovers = [db for db in after if db not in before]
-    record("cleanup-real-ctrl-c-no-residue", proc.returncode is not None and not leftovers,
-           {"exit": proc.returncode, "leftover_dbs": leftovers})
+        for _ in range(600):
+            if ready.exists():
+                info = json.loads(ready.read_text())
+                owned_db = info.get("db")
+                break
+            if proc.poll() is not None:
+                break
+            time.sleep(0.5)
+        alive_before = proc.poll() is None
+        db_existed = owned_db in pg_databases() if owned_db else False
+        record("cleanup-ctrl-c-handshake-before-signal",
+               ready.exists() and alive_before and db_existed,
+               {"ready": ready.exists(), "alive": alive_before, "db": owned_db, "db_existed": db_existed})
+        if ready.exists() and alive_before:
+            proc.send_signal(signal.SIGINT)
+        try:
+            code = proc.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            code = proc.wait()
+        time.sleep(1)
+        leftover = pg_databases() & ({owned_db} if owned_db else set())
+        record("cleanup-ctrl-c-no-owned-residue", code is not None and not leftover,
+               {"exit": code, "owned_db": owned_db, "leftover": sorted(leftover)})
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_normal_run():
+    r = subprocess.run([sys.executable, str(Path(__file__).parent / "auth5_oidc.py")],
+                       capture_output=True, text=True, timeout=290, env=dict(os.environ))
+    record("cleanup-normal-run-exit0", r.returncode == 0, {"exit": r.returncode})
 
 
 def main():
-    test_forced_kill()
+    test_kill_ordering()
     test_drop_failure()
-    test_normal_run()
     test_ctrl_c()
+    test_normal_run()
     return 0 if all(c["passed"] for c in RESULTS) else 1
 
 
