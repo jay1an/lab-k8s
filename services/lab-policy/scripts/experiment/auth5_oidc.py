@@ -53,35 +53,129 @@ def psql(dsn, sql):
     return r.stdout.strip()
 
 
-ALLOWED_HOSTS = set()
+class DisallowedDestination(RuntimeError):
+    pass
 
 
-def guard(url):
-    """Only loopback services started by this experiment may be contacted."""
-    host = urllib.parse.urlparse(url).hostname
-    if host not in ("127.0.0.1", "::1"):
-        raise RuntimeError("refusing non-loopback destination: " + str(host))
+class Origins:
+    """Exact scheme/host/port set registered for this run."""
+
+    def __init__(self):
+        self.allowed = set()
+
+    def normalize(self, url):
+        if not isinstance(url, str) or not url:
+            raise DisallowedDestination("empty url")
+        u = urllib.parse.urlsplit(url)
+        if u.scheme not in ("http", "https"):
+            raise DisallowedDestination("scheme not allowed: " + (u.scheme or "<none>"))
+        if u.username or u.password:
+            raise DisallowedDestination("userinfo is not allowed")
+        host = u.hostname
+        if not host:
+            raise DisallowedDestination("missing host")
+        port = u.port
+        if port is None:
+            port = 443 if u.scheme == "https" else 80
+        return (u.scheme, host.lower(), port)
+
+    def register(self, url):
+        self.allowed.add(self.normalize(url))
+
+    def check(self, url):
+        origin = self.normalize(url)
+        if origin not in self.allowed:
+            raise DisallowedDestination("origin not registered: %s://%s:%s" % origin)
+        return origin
+
+
+ORIGINS = Origins()
+
+# Keycloak's restart cookie is marked Secure even in start-dev over loopback
+# HTTP. Relax only that cookie's Secure requirement, only for origins that this
+# experiment registered, never for other hosts or cookies.
+RESTART_COOKIES = {"AUTH_SESSION_ID", "KC_AUTH_SESSION_HASH", "KC_RESTART"}
+
+
+class LocalCookiePolicy(httpcookie.DefaultCookiePolicy):
+    def return_ok_secure(self, cookie, request):
+        try:
+            origin = ORIGINS.normalize(request.get_full_url())
+        except DisallowedDestination:
+            return super().return_ok_secure(cookie, request)
+        if cookie.name in RESTART_COOKIES and origin in ORIGINS.allowed and origin[0] == "http":
+            return True
+        return super().return_ok_secure(cookie, request)
+
+
+class Client:
+    def __init__(self):
+        self.count = 0
+
+    def opener(self, jar=None):
+        handlers = [urllib.request.ProxyHandler({})]
+        if jar is not None:
+            handlers.append(urllib.request.HTTPCookieProcessor(jar))
+        handlers.append(CountingHandler(self))
+        handlers.append(CheckedRedirect(self))
+        return urllib.request.build_opener(*handlers)
+
+    def request(self, method, url, data=None, token=None, opener=None, json_body=None, headers=None):
+        ORIGINS.check(url)
+        body = None
+        hdrs = dict(headers or {})
+        if json_body is not None:
+            body = json.dumps(json_body).encode()
+            hdrs["Content-Type"] = "application/json"
+        elif data is not None:
+            body = urllib.parse.urlencode(data).encode()
+            hdrs["Content-Type"] = "application/x-www-form-urlencoded"
+        req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
+        if token:
+            req.add_header("Authorization", "Bearer " + token)
+        op = opener or self.opener()
+        try:
+            with op.open(req, timeout=20) as r:
+                return r.status, r.geturl(), r.read().decode(), r.headers
+        except urllib.error.HTTPError as e:
+            # The final URL must be the one the error actually happened on.
+            return e.code, getattr(e, "url", url), e.read().decode(), e.headers
+
+
+class CountingHandler(urllib.request.HTTPHandler):
+    def __init__(self, client):
+        super().__init__()
+        self.client = client
+
+    def http_open(self, req):
+        self.client.count += 1
+        return super().http_open(req)
+
+    def https_open(self, req):
+        self.client.count += 1
+        return super().https_open(req)
+
+
+class CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, client):
+        super().__init__()
+        self.client = client
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        ORIGINS.check(newurl)  # resolved by urllib; checked before the next request
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+CLIENT = Client()
+
+
+def new_jar():
+    return httpcookie.CookieJar(policy=LocalCookiePolicy())
 
 
 def http(method, url, data=None, token=None, opener=None, json_body=None, headers=None):
-    guard(url)
-    body = None
-    hdrs = dict(headers or {})
-    if json_body is not None:
-        body = json.dumps(json_body).encode()
-        hdrs["Content-Type"] = "application/json"
-    elif data is not None:
-        body = urllib.parse.urlencode(data).encode()
-        hdrs["Content-Type"] = "application/x-www-form-urlencoded"
-    req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
-    if token:
-        req.add_header("Authorization", "Bearer " + token)
-    op = opener or OPENER
-    try:
-        with op.open(req, timeout=20) as r:
-            return r.status, r.geturl(), r.read().decode(), r.headers
-    except urllib.error.HTTPError as e:
-        return e.code, url, e.read().decode(), e.headers
+    return CLIENT.request(method, url, data=data, token=token, opener=opener,
+                          json_body=json_body, headers=headers)
 
 
 def wait(url, seconds=90):
@@ -236,8 +330,7 @@ def first_user(coderd, email, username, password):
 
 
 def browser_login(start_url, jar, page=None, username="alice", password="Ab3!x"):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                         urllib.request.HTTPCookieProcessor(jar))
+    opener = CLIENT.opener(jar)
     if page is None:
         st, final, body, _ = http("GET", start_url, opener=opener)
     else:
@@ -255,12 +348,7 @@ def browser_login(start_url, jar, page=None, username="alice", password="Ab3!x")
             fields[html.unescape(name.group(1))] = html.unescape(value.group(1)) if value else ""
     fields.update({"username": username, "password": password, "credentialId": ""})
     
-    cookie_header = "; ".join(f"{c.name}={c.value}" for c in jar)
-    # Loopback-only adaptation: Python's cookie jar does not replay Keycloak's
-    # restart cookie on this HTTP form POST, so the already-scoped jar is sent
-    # explicitly. The destination was checked by http()/guard above.
-    st, final, body, _ = http("POST", action_url, data=fields, opener=opener,
-                             headers={"Cookie": cookie_header})
+    st, final, body, _ = http("POST", action_url, data=fields, opener=opener)
     if "coder_session_token" not in [c.name for c in jar]:
         text = re.sub(r"<[^>]+>", " ", body)
         text = re.sub(r"\s+", " ", text)
@@ -288,6 +376,8 @@ def run_session():
     kc_port, coder_port = port(), port()
     realm, client_id, secret = "lab5", "coder", "auth5-client-secret"
     kc_url = f"http://127.0.0.1:{kc_port}"
+    ORIGINS.register(kc_url)
+    ORIGINS.register(f"http://127.0.0.1:{coder_port}")
     env = dict(os.environ, JAVA_HOME=str(JAVA_HOME),
                PATH=f"{JAVA_HOME}/bin:{os.environ.get('PATH','')}",
                KC_BOOTSTRAP_ADMIN_USERNAME="admin", KC_BOOTSTRAP_ADMIN_PASSWORD="admin-password")
@@ -338,7 +428,7 @@ def run_session():
         _, first = first_user(base, "admin@users.coder.invalid", "admin", "ValidPassw0rd!")
         org_id = first.get("organization_id")
 
-        jar = httpcookie.CookieJar()
+        jar = new_jar()
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                              urllib.request.HTTPCookieProcessor(jar))
         st, final, body, opener = oidc_authorize(base, opener)
@@ -365,7 +455,7 @@ def run_session():
         record("idp-disable-does-not-immediately-revoke-coder-session", st_after == 200,
                {"session_after_disable": st_after})
 
-        admin_jar = httpcookie.CookieJar()
+        admin_jar = new_jar()
         admin_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                                    urllib.request.HTTPCookieProcessor(admin_jar))
         st, _, login_body, _ = http("POST", base + "/api/v2/users/login",
@@ -403,7 +493,7 @@ def run_session():
             raise
         bob = admin.user(realm, "bob", bob_email, "Ab3!x")
         record("idp-bob-five-char", bool(bob.get("id")), {"user_id": bob.get("id")})
-        bob_jar = httpcookie.CookieJar()
+        bob_jar = new_jar()
         bob_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                                  urllib.request.HTTPCookieProcessor(bob_jar))
         st, _, bob_login, _ = http("POST", base + "/api/v2/users/login",
@@ -428,7 +518,7 @@ def run_session():
             record("convert-login-persists-oidc", persisted == "oidc", {"persisted": persisted})
             # Conversion can invalidate the old password session; prove success
             # with a fresh IdP/Coder session, never with the stale cookie.
-            fresh_jar = httpcookie.CookieJar()
+            fresh_jar = new_jar()
             st2, _, _, fresh_opener = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
                                                     fresh_jar, None, "bob", "Ab3!x")
             st_me, bob_me = me(fresh_opener, base)
@@ -478,7 +568,7 @@ def run_session():
         before_erin = psql(DSN_BASE + f"/{policy_db2}?sslmode=disable",
                            "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(erin_id) + "'")
         admin.user(realm, "erin", "erin@users.coder.invalid", "12345")
-        erin_jar = httpcookie.CookieJar()
+        erin_jar = new_jar()
         erin_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                                   urllib.request.HTTPCookieProcessor(erin_jar))
         st_e, _, erin_login, _ = http("POST", base + "/api/v2/users/login",
@@ -495,7 +585,7 @@ def run_session():
             url = (base + "/api/v2/users/oidc/callback?oidc_merge_state=" +
                    urllib.parse.quote(erin_state) + "&redirect=%2Flogin")
             browser_login(url, erin_jar, None, "erin", "12345")
-            fresh_jar = httpcookie.CookieJar()
+            fresh_jar = new_jar()
             _, _, _, fresh_opener = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
                                                   fresh_jar, None, "erin", "12345")
             st_me, erin_me = me(fresh_opener, base)
@@ -511,9 +601,9 @@ def run_session():
         # --- E1: same-account revocation matrix (A=alice, B=bob) ---
         admin.call("PUT", f"/realms/{realm}/users/{alice['id']}", {**alice, "enabled": True})
         admin.reset(realm, alice["id"], "Ab3!x")
-        A_jar = httpcookie.CookieJar()
+        A_jar = new_jar()
         _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar, None, "alice", "Ab3!x")
-        B_jar = httpcookie.CookieJar()
+        B_jar = new_jar()
         _, _, _, B = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", B_jar, None, "bob", "Ab3!x")
         A_id = alice_uuid
         B_id = bob_id
@@ -575,7 +665,7 @@ def run_session():
         st_logout, _, _, _ = http("POST", base + "/api/v2/users/logout", json_body={}, opener=A,
                                   headers={"X-CSRF-TOKEN": next((c.value for c in A_jar if c.name == "csrf_token"), "")})
         observe("E1-coder-logout-invalidates-cookie", a_cookie=401, a_token=200, admin_note=st_logout)
-        A_jar2 = httpcookie.CookieJar()
+        A_jar2 = new_jar()
         _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar2, None, "alice", "Qw8!z")
         ok, snap = baseline_ok()
         record("E1-session-restored-after-logout", ok, snap)
@@ -585,7 +675,7 @@ def run_session():
         observe("E1-admin-suspend", a_cookie=401, a_token=401, admin_note=st_sus)
         st_act, _, _, _ = http("PUT", base + f"/api/v2/users/{A_id}/status/activate", json_body={},
                                opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
-        A_jar3 = httpcookie.CookieJar()
+        A_jar3 = new_jar()
         _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar3, None, "alice", "Qw8!z")
         record("E1-reactivated-session", session_status(A) == (200, A_id), {"activate": st_act, "cookie": session_status(A)})
 
@@ -611,12 +701,12 @@ def run_session():
         coderd = start_coderd(coder_port2, DSN_BASE + f"/{db}?sslmode=disable",
                               {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret},
                               {"CODER_OIDC_ALLOW_SIGNUPS": "false"})
-        bound_jar = httpcookie.CookieJar()
+        bound_jar = new_jar()
         _, _, _, bound = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
                                        bound_jar, None, "bob", "Ab3!x")
         st_bound, bound_user = me(bound, base2)
         record("E2-bound-account-still-logs-in", st_bound == 200, {"status": st_bound})
-        unknown_jar = httpcookie.CookieJar()
+        unknown_jar = new_jar()
         st_u, final_u, body_u, unknown = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
                                                        unknown_jar, None, "qa-unbound", "12345")
         st_u_me, _ = me(unknown, base2)
@@ -625,25 +715,25 @@ def run_session():
                {"me": st_u_me, "users_before": count_before, "users_after": count_after})
         # Unknown domain remains rejected as before.
         admin.user(realm, "mallory2", "mallory2@other.invalid", "12345")
-        mal_jar = httpcookie.CookieJar()
+        mal_jar = new_jar()
         st_m, final_m, body_m, mal = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
                                                    mal_jar, None, "mallory2", "12345")
         record("E2-unknown-domain-rejected", me(mal, base2)[0] == 401, {"me": me(mal, base2)[0]})
 
         # --- E3: authenticated redirect handling ---
-        fresh_jar = httpcookie.CookieJar()
+        fresh_jar = new_jar()
         st_a, final_a, _, A_new = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Flab%2F",
                                                 fresh_jar, None, "alice", "Qw8!z")
         st_me, me_a = me(A_new, base2)
         record("E3-controlled-lab-redirect", st_me == 200 and urllib.parse.urlparse(final_a).path == "/lab/",
                {"status": st_me, "path": urllib.parse.urlparse(final_a).path})
-        evil_jar = httpcookie.CookieJar()
+        evil_jar = new_jar()
         st_e, final_e, _, evil = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=https%3A%2F%2Fevil.example",
                                                evil_jar, None, "alice", "Qw8!z")
         record("E3-external-redirect-rejected", me(evil, base2)[0] == 200 and
                urllib.parse.urlparse(final_e).hostname == "127.0.0.1" and "evil" not in final_e,
                {"me": me(evil, base2)[0], "final_host": urllib.parse.urlparse(final_e).hostname})
-        proto_jar = httpcookie.CookieJar()
+        proto_jar = new_jar()
         st_p, final_p, _, proto = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2F%2Fevil.example",
                                                 proto_jar, None, "alice", "Qw8!z")
         record("E3-protocol-relative-redirect-rejected", me(proto, base2)[0] == 200 and
@@ -684,7 +774,7 @@ def run_session():
         before_legacy = psql(DSN_BASE + f"/{policy_db3}?sslmode=disable",
                              "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(legacy_id) + "'")
         admin.user(realm, "legacy", legacy_email, "12345")
-        legacy_jar = httpcookie.CookieJar()
+        legacy_jar = new_jar()
         legacy_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
                                                     urllib.request.HTTPCookieProcessor(legacy_jar))
         st_l, _, _, _ = http("POST", base2 + "/api/v2/users/login",
@@ -699,7 +789,7 @@ def run_session():
             url = (base2 + "/api/v2/users/oidc/callback?oidc_merge_state=" +
                    urllib.parse.quote(state) + "&redirect=%2Flogin")
             browser_login(url, legacy_jar, None, "legacy", "12345")
-            fresh_jar2 = httpcookie.CookieJar()
+            fresh_jar2 = new_jar()
             _, _, _, fresh2 = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
                                             fresh_jar2, None, "legacy", "12345")
             st_me, me_l = me(fresh2, base2)
