@@ -3,7 +3,7 @@
 用户确认：新设与重置必须支持5位密码。优先做[独立身份/OIDC方案评估](AUTH-FIVE-CHAR-OPTIONS.md)，
 由原W2补充兼容实测；尚未更换认证方案，其他R6F修订继续，现有Keycloak和现场操作边界不变。
 
-当前[R6E续验](../reports/COORDINATOR-R6E.md)接受部分workspace/scoped读取进展，提交版28/1，改名错误码兼容已诊断但整轮未完成。统筹改为小批次，原W2先按[A批](workers/R6E-W2-A-session-cleanup.md)完成E6清理和E1撤销矩阵，再验B(E2/E3)、C(E5/E4余项)。原六项总门槛保留，不把未做视为通过；继续现分支、不新增worker，W1/W3/W4不返工。root/现场/正式接线边界不变，以下保留历史。
+当前[A批复验](../reports/COORDINATOR-R6E-A.md)接受鉴权/工作区基础进展（原47/47及30/30），发现实际IdP注销404被当成功；正确请求诊断六行成立，普通startup清理已过，但kill/wait、私有输出及完整矩阵断言仍待修。仅原W2按[A批修订](workers/R6E-W2-A-FIXES.md)关闭确定问题；已额外交付的E2及E3/E5基础证据保留，不重派它们。之后B补来源保护、C补有数据迁移/E4余项。总门槛保留，现分支继续、不新增worker；root/现场/正式接线边界不变，以下为历史。
 
 最新阶段：[R5J本机集成已通过](../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。当前与用户[验收4190中文评审页](PORTAL-PREVIEW.md)，把[界面意见](PORTAL-REVIEW-R5.md)合并给W4，不重发已通过的后台任务。评审页使用实际API/独立库，上游Kube/Coder/资源为模拟，官方候选、真实连接、集群/存储仍待现场，root边界不变。以下为历史进度。
 
