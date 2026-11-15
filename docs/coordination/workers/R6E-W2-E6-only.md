@@ -1,5 +1,8 @@
 # 原W2：E1已通过，本次只关闭E6
 
+14cfcb7已通过E6验收，连同E1，A批现已关闭。当前按[B批](R6E-W2-B-origins.md)
+继续；本页仅为历史，不再返工已通过清理。
+
 继续`worker/w2-round6-auth-evidence`，当前`f8d7267`；保全工作树，不新worker/分支。
 先读统筹`docs/reports/COORDINATOR-R6E-A.md`最新记录。E1六行四凭据矩阵已经独立复验通过，
 不重做登录/注销/权限功能，不扩展B/C。本次只完成下面原E6的未决项。

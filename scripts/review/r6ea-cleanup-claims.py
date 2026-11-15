@@ -44,10 +44,11 @@ def main():
         with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
             with mock.patch.object(worker, "FakeProc", TracedFake), \
                     mock.patch.object(worker.A, "wait", side_effect=RuntimeError("synthetic startup failure")):
-                worker.test_forced_kill()
-            fake = fake_children[-1]
+                kill_test = getattr(worker, "test_forced_kill", None) or worker.test_kill_ordering
+                kill_test()
+            fake = fake_children[0]
             claims.append({"case": "forced-kill-test-requires-wait-after-kill", "passed": "after-kill" in fake.wait_phases,
-                           "worker_claim_passed": worker.RESULTS[-1]["passed"], "wait_phases": fake.wait_phases})
+                           "worker_claim_passed": worker.RESULTS[0]["passed"], "wait_phases": fake.wait_phases})
 
             class FinishedChild:
                 returncode = 0
@@ -64,11 +65,12 @@ def main():
                 def poll(self):
                     return 0
 
+            ctrl_start = len(worker.RESULTS)
             with mock.patch.object(worker.subprocess, "Popen", return_value=FinishedChild()), \
                     mock.patch.object(worker.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")), \
                     mock.patch.object(worker.time, "sleep", return_value=None):
                 worker.test_ctrl_c()
-            accepted_finished = worker.RESULTS[-1]["passed"]
+            accepted_finished = all(row["passed"] for row in worker.RESULTS[ctrl_start:])
             claims.append({"case": "ctrl-c-test-rejects-already-finished-child", "passed": not accepted_finished,
                            "worker_claim_passed": accepted_finished, "child_was_already_finished": True})
 

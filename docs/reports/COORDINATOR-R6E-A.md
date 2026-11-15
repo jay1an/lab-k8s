@@ -1,5 +1,43 @@
 # R6E-A验收（持续更新）
 
+## 最新：A批通过，E1/E6关闭，进入B批
+
+2026-11-15 UTC。原W2提交`14cfcb7`已导入`15a3556`，仅清理实现、测试与报告变化。
+本轮E6通过，连同此前已通过的E1，**A批本机验收完成**；不是部署批准或R6E全部完成。
+
+统筹新增`scripts/review/r6e6-cleanup-review.py`，执行原worker 7项清理测试并独立观察真实子进程：
+
+```sh
+python3 scripts/review/r6e6-cleanup-review.py
+```
+
+- 原7/7通过，含terminate→wait→kill→wait、只kill不wait的反例拒绝、私有config/cache、
+  DROP失败报告、真实握手/中断和正常结束。
+- 独立4/4通过：发SIGINT之前父进程仍活着、就绪记录属于该父进程、Coder/Keycloak进程均活着、
+  本次库确实存在；信号后退出-2、记录中的两个服务进程已退出、该库已删除；正常退出0时
+  记录的服务进程/库也无残留；实际输出700、日志/结果600、config/cache目录700。
+- 独立测试只用bootstrap指定了这次私有输出路径，没有注入config/cache参数，也没有替被测
+  代码做清理。源码中的`--global-config`和CODER_CACHE_DIRECTORY确实生效，kill后wait已写回。
+- 四凭据矩阵业务未改，E1接受结论保留；cleanup套件中正常运行了真实完整鉴权脚本，exit0，
+  不另重跑相同矩阵/Go/Portal/workspace套件。
+
+证据`target/review-round6-auth-finish/e6-cc344952/review.json`：worker_exit=0、
+worker_passed=7、worker_failed=0、4项独立观察全过、coordinator_supplied_cleanup=false。
+握手时已确定本次随机库与进程归属，不按prefix扫删，不触碰其他worker历史实验。
+正常结束观察只核对握手记录的服务PID，不将其扩大成任意宿主进程清理证明。
+补充反例检查`r6ea-cleanup-claims.py`现为3/3通过：kill后确有wait、已退出子进程被握手测试拒绝、
+DROP失败影响main退出码。证据`cleanup-claims-61e1706c/review.json`，不启动真实服务。
+
+原报告有“7/7与命令旁旧4/4、重复标题”的文字遗留，按实际7项结果验收，
+不因此阻止A批关闭；可在B报告更新时顺手修正文案，不增加产品任务。
+
+下一步只由原W2按`docs/coordination/workers/R6E-W2-B-origins.md`补客户端来源/跳转/Cookie约束。
+E2的基础signup=false证据、E3正常回跳证据保留；C批有数据迁移/E4余项尚未完成。
+不新增worker或分支，W1/W3/W4不返工；root/集群写/真实库/已有Keycloak/网关/NFS/配额/
+镜像导入与部署切流未执行，4190保留。
+
+## 上次记录（f8d7267，历史）
+
 ## 最新：E1已通过，只留E6回收/中断/独立配置证据
 
 2026-11-15 UTC。原W2提交`f8d7267`，报告W2-R6E-A.md已核对。
