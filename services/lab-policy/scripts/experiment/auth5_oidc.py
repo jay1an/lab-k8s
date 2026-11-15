@@ -69,7 +69,8 @@ class Origins:
         u = urllib.parse.urlsplit(url)
         if u.scheme not in ("http", "https"):
             raise DisallowedDestination("scheme not allowed: " + (u.scheme or "<none>"))
-        if u.username or u.password:
+        # '@' catches empty userinfo too (http://@host and http://:@host).
+        if "@" in u.netloc or u.username is not None or u.password is not None:
             raise DisallowedDestination("userinfo is not allowed")
         host = u.hostname
         if not host:
@@ -118,9 +119,13 @@ class Client:
             handlers.append(urllib.request.HTTPCookieProcessor(jar))
         handlers.append(CountingHandler(self))
         handlers.append(CheckedRedirect(self))
-        return urllib.request.build_opener(*handlers)
+        opener = urllib.request.build_opener(*handlers)
+        opener._lab_checked = True
+        return opener
 
     def request(self, method, url, data=None, token=None, opener=None, json_body=None, headers=None):
+        if opener is not None and not getattr(opener, "_lab_checked", False):
+            raise DisallowedDestination("unchecked opener is not trusted")
         ORIGINS.check(url)
         body = None
         hdrs = dict(headers or {})
@@ -339,7 +344,9 @@ def browser_login(start_url, jar, page=None, username="alice", password="Ab3!x")
     action = re.search(r'<form[^>]+action="([^"]+)"', body)
     if not action:
         return st, final, body, opener
-    action_url = html.unescape(action.group(1))
+    # Resolve relative form actions against the page that actually served the
+    # form, then check the resulting origin before posting.
+    action_url = urllib.parse.urljoin(final, html.unescape(action.group(1)))
     fields = {}
     for tag in re.findall(r"<input[^>]*>", body):
         name = re.search(r'name="([^"]+)"', tag)
@@ -429,8 +436,7 @@ def run_session():
         org_id = first.get("organization_id")
 
         jar = new_jar()
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                             urllib.request.HTTPCookieProcessor(jar))
+        opener = CLIENT.opener(jar)
         st, final, body, opener = oidc_authorize(base, opener)
         record("oidc-authorize-redirects-to-idp", "realms/lab5" in final or "openid-connect" in final,
                {"status": st, "final_host": urllib.parse.urlparse(final).netloc})
@@ -456,8 +462,7 @@ def run_session():
                {"session_after_disable": st_after})
 
         admin_jar = new_jar()
-        admin_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                                   urllib.request.HTTPCookieProcessor(admin_jar))
+        admin_opener = CLIENT.opener(admin_jar)
         st, _, login_body, _ = http("POST", base + "/api/v2/users/login",
                                     json_body={"email": "admin@users.coder.invalid", "password": "ValidPassw0rd!"},
                                     opener=admin_opener)
@@ -494,8 +499,7 @@ def run_session():
         bob = admin.user(realm, "bob", bob_email, "Ab3!x")
         record("idp-bob-five-char", bool(bob.get("id")), {"user_id": bob.get("id")})
         bob_jar = new_jar()
-        bob_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                                 urllib.request.HTTPCookieProcessor(bob_jar))
+        bob_opener = CLIENT.opener(bob_jar)
         st, _, bob_login, _ = http("POST", base + "/api/v2/users/login",
                                    json_body={"email": bob_email, "password": "Ab3!x"}, opener=bob_opener)
         record("legacy-five-char-password-login", st == 201, {"status": st})
@@ -569,8 +573,7 @@ def run_session():
                            "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(erin_id) + "'")
         admin.user(realm, "erin", "erin@users.coder.invalid", "12345")
         erin_jar = new_jar()
-        erin_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                                  urllib.request.HTTPCookieProcessor(erin_jar))
+        erin_opener = CLIENT.opener(erin_jar)
         st_e, _, erin_login, _ = http("POST", base + "/api/v2/users/login",
                                       json_body={"email": erin_email, "password": "12345"}, opener=erin_opener)
         erin_csrf = next((c.value for c in erin_jar if c.name == "csrf_token"), None)
@@ -775,8 +778,7 @@ def run_session():
                              "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(legacy_id) + "'")
         admin.user(realm, "legacy", legacy_email, "12345")
         legacy_jar = new_jar()
-        legacy_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                                    urllib.request.HTTPCookieProcessor(legacy_jar))
+        legacy_opener = CLIENT.opener(legacy_jar)
         st_l, _, _, _ = http("POST", base2 + "/api/v2/users/login",
                              json_body={"email": legacy_email, "password": "12345"}, opener=legacy_opener)
         legacy_csrf = next((c.value for c in legacy_jar if c.name == "csrf_token"), None)
