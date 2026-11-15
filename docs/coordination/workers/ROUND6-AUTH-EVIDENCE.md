@@ -1,5 +1,9 @@
 # R6E：仅原W2补齐鉴权验收证据
 
+2026-11-15：R6E只交起步实验，多数项目未做，整轮仍未通过。统筹已定位错误查询URL404，
+正确接口job已成功；独立路径诊断9+2通过。原W2按 [续办指令](R6E-W2-CONTINUE.md)
+在现分支继续本任务，不新轮次/分支/worker。最新[复验](../../reports/COORDINATOR-R6E.md)。
+
 共同基线`coordination-round6-auth-evidence-v1`，集成分支`integration/review-round6-closeout`。
 原W2继续，先读`docs/reports/COORDINATOR-R6D.md`和`R6E-W2-auth-evidence.md`。
 W1/W3/W4本轮本机验收通过，无新任务、不新增worker/子代理。

@@ -1,11 +1,11 @@
 # Worker 提示词
 
-**当前派工：[R6E仅原W2补齐鉴权证据](ROUND6-AUTH-EVIDENCE.md)，基线 `coordination-round6-auth-evidence-v1`。** [R6D复验](../../reports/COORDINATOR-R6D.md)接受转换进展；原29/29含无效对照，另有必测项未执行，整轮未通过。W1/W3/W4无需返工、不新增worker，现场操作仍留联合验收。
+**当前派工：[R6E原W2续办](R6E-W2-CONTINUE.md)，仍是同一R6E任务。** [复验报告](../../reports/COORDINATOR-R6E.md)明确多数必测未执行；workspace超时已定位为错接口404，统筹正确路径诊断9+2通过。原W2在现分支继续完整E1–E6，不另开轮次/分支/worker；共同基线coordination-round6-auth-evidence-v1不变。W1/W3/W4不返工、现场边界不变。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | 本轮本机验收通过，无需返工 |
-| W2 | [修正无效对照并执行剩余验收](R6E-W2-auth-evidence.md) |
+| W2 | [R6E续办：修轮询并完成原E1–E6](R6E-W2-CONTINUE.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
 | W4 | 本轮本机验收通过，无需返工；真实登录/发布待后续 |
 

@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**当前R6D只接受转换进展，W2整体仍待补证**，见 [报告](reports/COORDINATOR-R6D.md)。真实五位新建/重置和新会话同UUID转换、改名/静态Home保持通过。原29项全过已复现，但统筹发现重置检查错用户、未登录即判断回跳、允许域内未知身份自动建号三项问题；启动超时清理也失败。非空工作区scoped API、API key撤销和空email实际映射等尚未执行。只继续原W2按 [R6E](coordination/workers/ROUND6-AUTH-EVIDENCE.md)，基线 `coordination-round6-auth-evidence-v1`；W1/W3/W4不返工，不新增worker。源码/报告已导入，认证未正式接线；root/现场/已有SSO/网关和4190不变。以下为历史。
+**当前R6E任务仍未完成，原W2继续同一轮**，见 [验收报告](reports/COORDINATOR-R6E.md)。本次仅新增workspace起步脚本；E1/E2/E3/E5/E6未修，E4未写scoped token验证。超时已定位为错误任务查询URL反复404，正确接口实际job已成功。统筹独立诊断只改查询URL，真实模板/工作区/非空参数原9项及owner/参数额外两项通过，证明环境可用；这不等于worker源码或权限验收通过。按 [R6E续办指令](coordination/workers/R6E-W2-CONTINUE.md) 在现分支完成原E1–E6，不另开轮次、不新增worker，W1/W3/W4不返工。认证未正式接线；root/现场/已有SSO/网关与4190不变。以下为历史。
 
 **最新：第五轮本机集成验收通过**，产品合成点 `287a685`，完整定位 `coordination-round5-integrated-v1`，详见 [R5J统筹报告](reports/COORDINATOR-R5J.md)。原24项、3个数字边界、Go/独立PG/vet、前端44项通过；实际LiveApi原9项与新增8项都在同一源码版本通过（新8项另跑部分故障一轮）。健康资源200、CPU=124m、非法cursor400、跨用户404、停止后无ready均符合预期。当前可[联合验收中文网页](coordination/PORTAL-PREVIEW.md)，统一4190；实际Lab服务/隔离库，上游Kube/资源/账号/工作区为评审数据，真实终端/IDE与集群/NAS仍待现场。原worker不重发旧任务，界面意见集中[记录](coordination/PORTAL-REVIEW-R5.md)后给W4。root、集群写、现网部署未执行。下方保留各阶段历史。
 
