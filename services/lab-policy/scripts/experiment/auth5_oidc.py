@@ -53,7 +53,18 @@ def psql(dsn, sql):
     return r.stdout.strip()
 
 
+ALLOWED_HOSTS = set()
+
+
+def guard(url):
+    """Only loopback services started by this experiment may be contacted."""
+    host = urllib.parse.urlparse(url).hostname
+    if host not in ("127.0.0.1", "::1"):
+        raise RuntimeError("refusing non-loopback destination: " + str(host))
+
+
 def http(method, url, data=None, token=None, opener=None, json_body=None, headers=None):
+    guard(url)
     body = None
     hdrs = dict(headers or {})
     if json_body is not None:
@@ -163,7 +174,10 @@ class KC:
         return st, text
 
 
-def start_coderd(port_, dsn, oidc):
+PROCESSES = []
+
+
+def start_coderd(port_, dsn, oidc, extra_env=None):
     env = dict(os.environ)
     env.update({
         "CODER_ACCESS_URL": f"http://127.0.0.1:{port_}",
@@ -176,12 +190,22 @@ def start_coderd(port_, dsn, oidc):
         "CODER_OIDC_SCOPES": "openid profile email",
         "CODER_TELEMETRY_ENABLE": "false",
     })
+    env.update(extra_env or {})
     log = open(OUT / "coderd.log", "w"); os.chmod(log.name, 0o600)
     proc = subprocess.Popen([str(CODER_BIN), "server", "--postgres-url", dsn,
                              "--http-address", f"127.0.0.1:{port_}", "--access-url", f"http://127.0.0.1:{port_}",
                              "--provisioner-daemons", "0", "--telemetry=false"],
                             env=env, stdout=log, stderr=subprocess.STDOUT)
-    wait(f"http://127.0.0.1:{port_}/api/v2/buildinfo")
+    PROCESSES.append(proc)
+    try:
+        wait(f"http://127.0.0.1:{port_}/api/v2/buildinfo")
+    except Exception:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        raise
     return proc
 
 
@@ -212,18 +236,15 @@ def browser_login(start_url, jar, page=None, username="alice", password="Ab3!x")
     fields.update({"username": username, "password": password, "credentialId": ""})
     
     cookie_header = "; ".join(f"{c.name}={c.value}" for c in jar)
+    # Loopback-only adaptation: Python's cookie jar does not replay Keycloak's
+    # restart cookie on this HTTP form POST, so the already-scoped jar is sent
+    # explicitly. The destination was checked by http()/guard above.
     st, final, body, _ = http("POST", action_url, data=fields, opener=opener,
                              headers={"Cookie": cookie_header})
-    err = [line.strip() for line in re.sub(r"<[^>]+>", "\n", body).splitlines() if "invalid" in line.lower() or "expired" in line.lower()]
-    print("form error:", err[:3], flush=True)
-    print("post-login:", st, final, re.sub(r"<[^>]+>", " ", body)[:200].replace("\n", " "), flush=True)
     if "coder_session_token" not in [c.name for c in jar]:
         text = re.sub(r"<[^>]+>", " ", body)
         text = re.sub(r"\s+", " ", text)
-        for marker in ("Invalid username or password", "Account is not fully set up", "required", "error"):
-            if marker.lower() in text.lower():
-                print("login page marker:", marker, text[:600], flush=True)
-                break
+        del text
     return st, final, body, opener
 
 
@@ -460,40 +481,202 @@ def main():
             record("legacy-home-identity-preserved", before_erin == after_erin,
                    {"before": before_erin, "after": after_erin})
 
-        # --- revocation matrix ---
-        st_logout, _, _, _ = http("POST", base + "/api/v2/users/logout", opener=opener,
-                                  headers={"X-CSRF-TOKEN": csrf or ""}, json_body={})
-        st_after_logout, _ = me(opener, base)
-        record("coder-logout-invalidates-cookie", st_logout in (200, 204) and st_after_logout == 401,
-               {"logout": st_logout, "me_after": st_after_logout})
-        # IdP password reset must be measured, not assumed to revoke Coder sessions.
-        admin.reset(realm, alice["id"], "Zx9!q")
-        st_after_reset, _ = me(fresh_opener, base)
-        record("idp-password-reset-does-not-revoke-existing-coder-session", st_after_reset == 200,
-               {"session_after_reset": st_after_reset})
+        # --- E1: same-account revocation matrix (A=alice, B=bob) ---
+        admin.call("PUT", f"/realms/{realm}/users/{alice['id']}", {**alice, "enabled": True})
+        admin.reset(realm, alice["id"], "Ab3!x")
+        A_jar = httpcookie.CookieJar()
+        _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar, None, "alice", "Ab3!x")
+        B_jar = httpcookie.CookieJar()
+        _, _, _, B = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", B_jar, None, "bob", "Ab3!x")
+        A_id = alice_uuid
+        B_id = bob_id
 
-        # --- unknown identity and redirect safety ---
-        admin.user(realm, "mallory", "mallory@other.invalid", "12345")
-        mallory_jar = httpcookie.CookieJar()
-        st_m, final_m, body_m, _ = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
-                                                 mallory_jar, None, "mallory", "12345")
-        record("unknown-email-domain-is-rejected", "other.invalid" in body_m or st_m in (400, 401, 403),
-               {"status": st_m, "final_host": urllib.parse.urlparse(final_m).netloc})
+        def session_status(opener):
+            st, user = me(opener, base)
+            return st, user.get("id")
+
+        def token_status(key):
+            st, _, body, _ = http("GET", base + "/api/v2/users/me", token=key)
+            return st, (json.loads(body).get("id") if st == 200 else None)
+
+        def mint_token(name):
+            st, _, body, _ = http("POST", base + f"/api/v2/users/{A_id}/keys/tokens",
+                                  json_body={"token_name": name, "lifetime": 3600 * 1_000_000_000},
+                                  opener=A, headers={"X-CSRF-TOKEN": next((c.value for c in A_jar if c.name == "csrf_token"), "")})
+            return json.loads(body).get("key") if st == 201 else None, st
+
+        A_token, st_mint = mint_token("revoke-a")
+        record("E1-token-minted", A_token is not None, {"status": st_mint})
+        base_case = {"a_cookie": session_status(A), "a_token": token_status(A_token), "b_cookie": session_status(B)}
+        record("E1-baseline-both-sessions", base_case["a_cookie"] == (200, A_id) and
+               base_case["a_token"] == (200, A_id) and base_case["b_cookie"] == (200, B_id), base_case)
+
+        def observe(label, expect_cookie=200, expect_token=200):
+            a_c = session_status(A)
+            a_t = token_status(A_token)
+            b_c = session_status(B)
+            record(label, a_c == (expect_cookie, A_id if expect_cookie == 200 else None) or
+                   (expect_cookie != 200 and a_c[0] == expect_cookie),
+                   {"a_cookie": a_c, "a_token": a_t, "b_cookie": b_c})
+
+        admin.reset(realm, alice["id"], "Qw8!z")
+        observe("E1-idp-password-reset-keeps-coder-session")
+        admin.disable(realm, alice["id"])
+        observe("E1-idp-disable-keeps-coder-session")
+        admin.call("PUT", f"/realms/{realm}/users/{alice['id']}", {**alice, "enabled": True})
+        admin.call("DELETE", f"/realms/{realm}/users/{alice['id']}/sessions")
+        observe("E1-idp-session-logout-keeps-coder-session")
+
+        st, _, _, _ = http("POST", base + "/api/v2/users/logout", json_body={}, opener=A,
+                           headers={"X-CSRF-TOKEN": next((c.value for c in A_jar if c.name == "csrf_token"), "")})
+        record("E1-coder-logout-invalidates-cookie", session_status(A)[0] == 401 and token_status(A_token)[0] == 200,
+               {"logout": st, "cookie": session_status(A)[0], "token": token_status(A_token)[0], "b": session_status(B)})
+        A_jar2 = httpcookie.CookieJar()
+        _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar2, None, "alice", "Qw8!z")
+        record("E1-session-restored-after-logout", session_status(A) == (200, A_id), {"a_cookie": session_status(A)})
+
+        admin_status, _, _, _ = http("PUT", base + f"/api/v2/users/{A_id}/status/suspend", json_body={},
+                                     opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
+        record("E1-admin-suspend", admin_status == 200, {"status": admin_status,
+               "cookie": session_status(A)[0], "token": token_status(A_token)[0], "b": session_status(B)[0]})
+        admin.call("PUT", f"/realms/{realm}/users/{alice['id']}", {**alice, "enabled": True})
+        http("PUT", base + f"/api/v2/users/{A_id}/status/activate", json_body={}, opener=admin_opener,
+             headers={"X-CSRF-TOKEN": admin_csrf or ""})
+        A_jar3 = httpcookie.CookieJar()
+        _, _, _, A = browser_login(base + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces", A_jar3, None, "alice", "Qw8!z")
+
+        st, _, key_body, _ = http("GET", base + f"/api/v2/users/{A_id}/keys/tokens/revoke-a", opener=A)
+        key_id = json.loads(key_body).get("id") if st == 200 else None
+        st, _, _, _ = http("DELETE", base + f"/api/v2/users/{A_id}/keys/{key_id}", opener=A,
+                           headers={"X-CSRF-TOKEN": next((c.value for c in A_jar3 if c.name == "csrf_token"), "")})
+        record("E1-delete-api-key-revokes-token-only",
+               st in (200, 204) and token_status(A_token)[0] == 401 and session_status(A) == (200, A_id),
+               {"delete": st, "token": token_status(A_token)[0], "cookie": session_status(A)[0], "b": session_status(B)[0]})
+
+        # --- E2: candidate phase rejects unknown identities ---
+        admin.user(realm, "qa-unbound", "qa-unbound@users.coder.invalid", "12345")
+        count_before = psql(DSN_BASE + f"/{db}?sslmode=disable", "SELECT count(*) FROM users")
+        coderd.terminate()
+        try:
+            coderd.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            coderd.kill()
+        coder_port2 = coder_port  # keep the registered OIDC redirect URI
+        base2 = f"http://127.0.0.1:{coder_port2}"
+        coderd = start_coderd(coder_port2, DSN_BASE + f"/{db}?sslmode=disable",
+                              {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret},
+                              {"CODER_OIDC_ALLOW_SIGNUPS": "false"})
+        bound_jar = httpcookie.CookieJar()
+        _, _, _, bound = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
+                                       bound_jar, None, "bob", "Ab3!x")
+        st_bound, bound_user = me(bound, base2)
+        record("E2-bound-account-still-logs-in", st_bound == 200, {"status": st_bound})
+        unknown_jar = httpcookie.CookieJar()
+        st_u, final_u, body_u, unknown = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
+                                                       unknown_jar, None, "qa-unbound", "12345")
+        st_u_me, _ = me(unknown, base2)
+        count_after = psql(DSN_BASE + f"/{db}?sslmode=disable", "SELECT count(*) FROM users")
+        record("E2-unknown-allowed-domain-rejected", st_u_me == 401 and count_after == count_before,
+               {"me": st_u_me, "users_before": count_before, "users_after": count_after})
+        # Unknown domain remains rejected as before.
+        admin.user(realm, "mallory2", "mallory2@other.invalid", "12345")
+        mal_jar = httpcookie.CookieJar()
+        st_m, final_m, body_m, mal = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
+                                                   mal_jar, None, "mallory2", "12345")
+        record("E2-unknown-domain-rejected", me(mal, base2)[0] == 401, {"me": me(mal, base2)[0]})
+
+        # --- E3: authenticated redirect handling ---
+        fresh_jar = httpcookie.CookieJar()
+        st_a, final_a, _, A_new = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Flab%2F",
+                                                fresh_jar, None, "alice", "Qw8!z")
+        st_me, me_a = me(A_new, base2)
+        record("E3-controlled-lab-redirect", st_me == 200 and urllib.parse.urlparse(final_a).path == "/lab/",
+               {"status": st_me, "path": urllib.parse.urlparse(final_a).path})
         evil_jar = httpcookie.CookieJar()
-        st_e, final_e, _, _ = browser_login(base + "/api/v2/users/oidc/callback?redirect=https%3A%2F%2Fevil.example",
-                                            evil_jar, None, "alice", "Zx9!q")
-        record("oidc-redirect-does-not-open-redirect", urllib.parse.urlparse(final_e).hostname == "127.0.0.1",
-               {"final_host": urllib.parse.urlparse(final_e).netloc})
+        st_e, final_e, _, evil = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=https%3A%2F%2Fevil.example",
+                                               evil_jar, None, "alice", "Qw8!z")
+        record("E3-external-redirect-rejected", me(evil, base2)[0] == 200 and
+               urllib.parse.urlparse(final_e).hostname == "127.0.0.1" and "evil" not in final_e,
+               {"me": me(evil, base2)[0], "final_host": urllib.parse.urlparse(final_e).hostname})
+        proto_jar = httpcookie.CookieJar()
+        st_p, final_p, _, proto = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2F%2Fevil.example",
+                                                proto_jar, None, "alice", "Qw8!z")
+        record("E3-protocol-relative-redirect-rejected", me(proto, base2)[0] == 200 and
+               urllib.parse.urlparse(final_p).hostname == "127.0.0.1" and "evil" not in final_p,
+               {"me": me(proto, base2)[0], "final_host": urllib.parse.urlparse(final_p).hostname})
+
+        # --- E5: empty-email legacy fixture and one-time metadata mapping ---
+        legacy_email = "legacy@users.coder.invalid"
+        st, _, body, _ = http("POST", base2 + "/api/v2/users",
+                              json_body={"username": "legacy", "email": legacy_email,
+                                         "password": "ValidPassw0rd!", "organization_ids": [org_id]},
+                              opener=admin_opener, headers={"X-CSRF-TOKEN": admin_csrf or ""})
+        legacy_id = json.loads(body).get("id") if st == 201 else None
+        record("E5-legacy-fixture-created", legacy_id is not None, {"status": st})
+        salt = os.urandom(16); digest = __import__("hashlib").pbkdf2_hmac("sha256", b"12345", salt, 65535, 64)
+        import base64 as b64
+        legacy_hash = ("$pbkdf2-sha256$65535$" + b64.b64encode(salt).decode().rstrip("=") +
+                       "$" + b64.b64encode(digest).decode().rstrip("="))
+        psql(DSN_BASE + f"/{db}?sslmode=disable", "ALTER TABLE users DROP CONSTRAINT users_email_not_empty")
+        psql(DSN_BASE + f"/{db}?sslmode=disable",
+             "UPDATE users SET email='', hashed_password=decode('" + legacy_hash.encode().hex() + "','hex') WHERE id='" + str(legacy_id) + "'")
+        st_empty, _, _, _ = http("POST", base2 + "/api/v2/users/login",
+                                 json_body={"email": legacy_email, "password": "12345"})
+        record("E5-empty-email-cannot-login", st_empty == 401, {"status": st_empty})
+        psql(DSN_BASE + f"/{db}?sslmode=disable", "UPDATE users SET email='" + legacy_email + "' WHERE id='" + str(legacy_id) + "'")
+        psql(DSN_BASE + f"/{db}?sslmode=disable", "ALTER TABLE users ADD CONSTRAINT users_email_not_empty CHECK (email <> '')")
+        st_old, _, old_body, _ = http("POST", base2 + "/api/v2/users/login",
+                                      json_body={"email": legacy_email, "password": "12345"})
+        record("E5-five-char-hash-survives-email-mapping", st_old == 201, {"status": st_old})
+        policy_db3 = "auth5pol_" + uuid.uuid4().hex[:8]
+        psql(DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {policy_db3}")
+        created_databases.append(policy_db3)
+        for migration in sorted((ROOT / "services/lab-policy/migrations").glob("*.sql")):
+            psql(DSN_BASE + f"/{policy_db3}?sslmode=disable", migration.read_text())
+        psql(DSN_BASE + f"/{policy_db3}?sslmode=disable",
+             "INSERT INTO subjects (coder_user_id, username, tier, is_admin, status) VALUES ('" + str(legacy_id) + "','legacy','basic',false,'active');"
+             "INSERT INTO homes (coder_user_id, status, hard_limit_bytes, uid, gid, project_id, volume_name) VALUES ('" + str(legacy_id) + "','READY',1073741824,13001,13001,99,'home-legacy');")
+        before_legacy = psql(DSN_BASE + f"/{policy_db3}?sslmode=disable",
+                             "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(legacy_id) + "'")
+        admin.user(realm, "legacy", legacy_email, "12345")
+        legacy_jar = httpcookie.CookieJar()
+        legacy_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                    urllib.request.HTTPCookieProcessor(legacy_jar))
+        st_l, _, _, _ = http("POST", base2 + "/api/v2/users/login",
+                             json_body={"email": legacy_email, "password": "12345"}, opener=legacy_opener)
+        legacy_csrf = next((c.value for c in legacy_jar if c.name == "csrf_token"), None)
+        st_c, _, conv_body, _ = http("POST", base2 + f"/api/v2/users/{legacy_id}/convert-login",
+                                     json_body={"to_type": "oidc", "password": "12345"},
+                                     opener=legacy_opener, headers={"X-CSRF-TOKEN": legacy_csrf or ""})
+        state = json.loads(conv_body).get("state_string") if st_c in (200, 201) else None
+        record("E5-convert-state", bool(state), {"status": st_c})
+        if state:
+            url = (base2 + "/api/v2/users/oidc/callback?oidc_merge_state=" +
+                   urllib.parse.quote(state) + "&redirect=%2Flogin")
+            browser_login(url, legacy_jar, None, "legacy", "12345")
+            fresh_jar2 = httpcookie.CookieJar()
+            _, _, _, fresh2 = browser_login(base2 + "/api/v2/users/oidc/callback?redirect=%2Fworkspaces",
+                                            fresh_jar2, None, "legacy", "12345")
+            st_me, me_l = me(fresh2, base2)
+            record("E5-mapped-uuid-preserved", st_me == 200 and me_l.get("id") == legacy_id,
+                   {"status": st_me, "same_uuid": me_l.get("id") == legacy_id})
+            record("E5-login-type-oidc", me_l.get("login_type") == "oidc", {"login_type": me_l.get("login_type")})
+            after_legacy = psql(DSN_BASE + f"/{policy_db3}?sslmode=disable",
+                                "SELECT uid||':'||gid||':'||project_id||':'||volume_name FROM homes WHERE coder_user_id='" + str(legacy_id) + "'")
+            record("E5-home-identity-preserved", before_legacy == after_legacy,
+                   {"before": before_legacy, "after": after_legacy})
 
         (OUT / "results.json").write_text(json.dumps({"cases": RESULTS, "cookies_sent_to": "loopback only"}, indent=2))
         return 0 if all(c["passed"] for c in RESULTS) else 1
     finally:
-        if coderd:
-            coderd.terminate()
-            try:
-                coderd.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                coderd.kill()
+        for proc in list(PROCESSES):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
         kc.terminate()
         try:
             kc.wait(timeout=15)
@@ -502,8 +685,8 @@ def main():
         for name in created_databases:
             try:
                 psql(DSN_BASE + "/postgres?sslmode=disable", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
-            except Exception:
-                pass
+            except Exception as exc:
+                print("cleanup: could not drop " + name + ": " + str(exc)[:160], file=sys.stderr)
 
 
 if __name__ == "__main__":

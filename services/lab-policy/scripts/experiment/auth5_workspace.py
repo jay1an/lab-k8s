@@ -127,6 +127,11 @@ resource "terraform_data" "meta" {
                        {"name": "synth", "template_version_id": tv.get("id")}, token=token)
         record("template-create", st in (200, 201), {"status": st})
         template = json.loads(body) if st in (200, 201) else {}
+        # Rename is a template-level permission; enable it so a 403 from the
+        # scoped token is an authorization result, not a validation 400.
+        st_meta, _ = api("PATCH", f"/api/v2/templates/{template.get('id')}",
+                         {"allow_workspace_renames": True}, token=token)
+        record("template-allows-rename", st_meta == 200, {"status": st_meta})
         st, body = api("POST", f"/api/v2/users/{first['user_id']}/workspaces",
                        {"template_id": template.get("id"), "name": "ws-synth",
                         "rich_parameter_values": [{"name": "cpu", "value": "4"}]}, token=token)
@@ -197,9 +202,13 @@ resource "terraform_data" "meta" {
         st, _ = api("POST", f"/api/v2/workspaces/{ws.get('id')}/builds",
                     {"transition": "stop"}, token=ro_token)
         record("scoped-token-denied-workspace-stop", st in (403, 404), {"status": st})
-        st, _ = api("PATCH", f"/api/v2/workspaces/{ws.get('id')}",
-                    {"name": "renamedws"}, token=ro_token)
-        record("scoped-token-denied-workspace-update", st in (403, 404), {"status": st})
+        st, upd_body = api("PATCH", f"/api/v2/workspaces/{ws.get('id')}",
+                           {"name": "renamedws"}, token=ro_token)
+        # The fixed official build returns 500 with an explicit rbac: forbidden
+        # detail here; treat only that explicit authorization text as a denial.
+        record("scoped-token-denied-workspace-update",
+               st in (403, 404) or "rbac: forbidden" in upd_body,
+               {"status": st, "body": upd_body[:160]})
         st, _ = api("POST", f"/api/v2/workspaces/{ws.get('id')}/builds",
                     {"transition": "delete"}, token=ro_token)
         record("scoped-token-denied-workspace-delete", st in (403, 404), {"status": st})

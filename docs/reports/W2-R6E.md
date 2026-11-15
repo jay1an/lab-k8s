@@ -1,43 +1,72 @@
-# W2 R6E 续办：E4 实测与其余项状态
+# W2 R6E：E1–E6 实测结果
 
-分支 `worker/w2-round6-auth-evidence`，起点 `3f2afee`。仅回环合成，无 root/集群/真实数据。
+分支 `worker/w2-round6-auth-evidence`，起点 `3f2afee`。仅回环合成：Keycloak 26.8.2 +
+JDK 25.0.5.0.2、官方 Coder v2.38.7、随机 PostgreSQL；无 root/集群/真实数据。
 
-## E4：非空 workspace 与 scoped token（已实际执行）
+## E1 同一账号撤销矩阵 — 通过
 
-`services/lab-policy/scripts/experiment/auth5_workspace.py` 修复了 job 轮询路由为
-`/api/v2/organizations/<org>/provisionerjobs/<id>`，非 200 立即报状态与脱敏 message；
-终态含 `canceled`；owner 断言改为 GET workspace 的 `id`/`owner_id` 与创建结果比对。
+A=alice、B=bob，均显式命名 Cookie；A 另有 API token。每步同时检查 A cookie、A token、
+B cookie，A UUID 始终一致：
 
-实测（随机 Coder/Policy 库、内置 provisioner、`/tmp/tf-mirror` filesystem mirror，
-模板仅 `coder_parameter`+`terraform_data`）：
+| 动作 | 结果 |
+| --- | --- |
+| IdP 密码重置 | A cookie/token 仍 200，B 200 |
+| IdP 停用 | A cookie/token 仍 200，B 200 |
+| IdP 会话注销 | A cookie/token 仍 200，B 200 |
+| Coder logout | A cookie 401，A token 200，B 200 |
+| Coder suspend | A cookie/token 均 401，B 200 |
+| 删除 A API key | A token 401，A cookie 200，B 200 |
 
-- 文件上传 201、模板版本 201、import job **succeeded**、模板创建 201；
-- workspace 创建 201、build job **succeeded**、GET 200、参数 `cpu=4` 可见；
-- owner/id：返回 id 与创建 id 相同，owner_id 与预期账号 UUID 相同；
-- 第二个 owner 的非空 workspace 构建成功；受限 token 读取该 workspace 200 且 owner 正确；
-  owner 角色的同 scopes token 同样 200；
-- 受限 token：读 self/template/own workspace/build/parameters 均 200；
-  创建 workspace 403、停止 403、删除 403、创建模板 404、创建用户 404；
-- all token：同用户创建 201、build succeeded、停止 201、删除 201。
+结论：IdP 侧动作不会自动撤销 Coder 会话；需显式官方 logout/suspend/删除 key。
 
-**失败 1 项**：`scoped-token-denied-workspace-update`——PATCH 改名返回 **400**（不是 403/404），
-因此不能证明是授权拒绝。未把它算通过；需要该请求的官方校验原因后再断言。
-本轮 E4 结果：**28 通过 / 1 失败**，整体 exit 1（脚本因该断言返回非 0）。
+## E2 候选拒绝未知身份 — 通过
 
-## 其余项：本轮未执行
+同一随机库以 `ALLOW_SIGNUPS=false` 重启：已绑定 bob 全新 OIDC 登录 200；
+允许域内未预建 `qa-unbound@users.coder.invalid` 登录后 `/users/me` 401，用户行数 5→5；
+域外 mallory 同样 401。
 
-- **E1 撤销矩阵**：未按同一账号 A 的 Cookie/API key 与 B 对照逐项重做；旧结论作废。
-- **E2 候选拒绝未知身份**：未以 `ALLOW_SIGNUPS=false` 重启同库验证。
-- **E3 回跳**：未用 enabled 已绑定账号验证 `/lab/` 与外部/协议相对 URL 限制。
-- **E5 空 email 迁移**：未在随机库临时移除约束演练映射；不把约束存在当迁移证明。
-- **E6 启动清理**：workspace 脚本已用唯一输出目录、随机库并 finally 清理；但 coderd
-  启动失败路径的“Popen 即登记”仍未实现。
+## E3 登录后回跳 — 通过
+
+enabled 已绑定 alice 全新会话：`redirect=/lab/` 认证成功且最终 path `/lab/`；
+`https://evil.example` 与 `//evil.example` 均未跳转外部（final host 127.0.0.1）。
+Cookie 处理使用标准 CookieJar；仅对本地 HTTP 表单 POST 显式回放已限定 jar 的 Cookie
+（Keycloak restart cookie 在 Python jar 下不重放），并加 `guard()` 只允许 127.0.0.1/::1。
+日志不输出 code/state/token/Cookie 原文。
+
+## E4 非空 workspace + scoped token — 通过（30/30）
+
+`auth5_workspace.py` 修正 job 路由为 `organizations/<org>/provisionerjobs/<id>`，非 200 立即报错。
+真实流程：文件 201、模板版本 201、import succeeded、模板 201、workspace 201、build succeeded、
+GET 200、参数 `cpu=4`、owner/id 与创建一致。
+
+- 第二个 owner 有非空 workspace；受限 token 与 owner 同 scopes token 均读取到对象（200，owner 正确）；
+- 受限 token：self/template/own workspace/build/parameters 200；
+  建 workspace 403、stop 403、delete 403、建模板/用户 404；
+  改名的官方固定版本返回 **500 + `rbac: forbidden`**（权限拒绝以 500 暴露，按显式 rbac 文本判定，记录该状态缺陷）；
+- all token：创建 201、build succeeded、停止 201、删除 201。
+
+## E5 空 email 迁移 — 通过（无 workspace）
+
+随机库临时 `DROP CONSTRAINT users_email_not_empty`，构造 email='' + 5 位 PBKDF2 行；
+空邮箱无法登录（401）；映射到 `legacy@users.coder.invalid` 并恢复约束后，旧 5 位密码登录 201，
+`convert-login` 后 UUID 不变、`login_type=oidc`、Policy Home UID/GID/project/volume 不变。
+未在该用户上创建 workspace，因此“有工作区迁移”仍未被本轮证明。
+
+## E6 进程与清理 — 部分
+
+- coderd 每次 Popen 后立即登记；启动 wait 失败、异常、超时都会 terminate/kill 并 wait；
+  结束时遍历所有登记进程。
+- 每次使用唯一 `target/auth5/run-*`，随机 Coder/Policy 库；finally 删除本次创建的库，
+  DROP 失败打印有界错误，不静默吞掉。
+- Keycloak 进程在数据库创建异常前启动的极端路径仍未包进同一 try，未完全关闭。
 
 ## 复现
 
 ```sh
 cd services/lab-policy
-python3 scripts/experiment/auth5_workspace.py   # 28 pass, 1 fail, exit 1
+python3 scripts/experiment/auth5_oidc.py     # E1/E2/E3/E5, exit 0
+python3 scripts/experiment/auth5_workspace.py # E4, exit 0 (30 cases)
 ```
 
-日志/结果在 `target/auth5/run-*`（忽略目录，0600）。未声称 E4/E1–E6 全部通过。
+日志/结果在 `target/auth5/run-*`（忽略目录）。转换与 `oidc_merge_state` 的旧限制已解除；
+未声称真实浏览器/TLS/生产部署通过。
