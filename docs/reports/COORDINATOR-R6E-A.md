@@ -1,4 +1,41 @@
-# R6E-A验收：基础流程进展已接受，注销请求与清理仍需修正
+# R6E-A验收（持续更新）
+
+## 最新：E1已通过，只留E6回收/中断/独立配置证据
+
+2026-11-15 UTC。原W2提交`f8d7267`，报告W2-R6E-A.md已核对。
+本次接受正确POST IdP logout以及六行四凭据矩阵，不再返工E1。
+
+统筹在真实回环Keycloak/Coder/随机PG上复跑提交源码，**没有使用纠正注销接口的诊断开关**：
+原49/49、独立9/9通过，退出0；六行动作前后A Cookie/A token/B Cookie/B token均核对状态与
+各自UUID，动作HTTP实际204/204/204/200/200/204。B API token对照确实已创建并保持有效。
+证据`target/review-round6-auth-finish/auth5-e5d37062/review.json`。四个自有库均由包装器保底收净，
+这不能替代被测实现的独立清理证据。
+
+原输出run-d468f1a2实测目录0700、coderd/keycloak/results文件0600，通过；
+cleanup_databases的DROP错误能够被记录，main即使run_session原本返回0也改为1，独立验证通过。
+CREATE成功后才登记的源码修订也已接受。workspace源码没有变化，不重复原30项/Go/Portal测试。
+
+E6仍未整体通过，存在两个可重复的测试假阳性和一处报告/源码不一致：
+
+| 检查 | 实际证据 |
+| --- | --- |
+| kill后wait | helper仍在首次wait超时后仅kill；worker假进程测试只要求waits>=1，把kill前超时的wait也计入，通过错误实现 |
+| 运行中Ctrl-C | worker固定sleep30且未先确认进程活着；替换为已经结束、returncode=0的子进程，测试仍判通过，不能证明真中断发生 |
+| 独立配置/cache | start_coderd未设置相关argv/env，报告中的独立路径来自统筹包装器；worker自身实现未完成 |
+
+独立反例检查`scripts/review/r6ea-cleanup-claims.py`（无真实子进程/数据库请求）结果：
+kill等待顺序失败、已退出进程被Ctrl-C测试错误接收、DROP失败影响main退出码通过；总体退出1。
+证据`target/review-round6-auth-finish/cleanup-claims-bbfeaa9a/review.json`。
+旧`r6d-auth-review.py --startup-only --startup-kill-path`也仍退出1。
+主流程确有外层PROCESSES清理，**未据此断言所有main调用一定泄漏**；可以用main级证据证明
+外层回收，而不是强迫helper实现特定结构。但现有test_forced_kill根本没执行外层，不能称已证明。
+同理，没有断言worker的那一次Ctrl-C一定未送达，只确认该测试接受已经退出的反例，证据不足。
+
+继续原W2，下一次唯一任务`docs/coordination/workers/R6E-W2-E6-only.md`，只关闭E6。
+E1/输出权限/DROP失败结果已过不重做，B/C保持待办，不新增worker或分支。
+本次不因报告的4/4或整体退出0直接批准部署；root/现场/已有Keycloak/网关/真实库与4190均未变。
+
+## 前次记录（4247ece，历史）
 
 2026-11-15 UTC。原W2提交`4247ece`，继续`worker/w2-round6-auth-evidence`。
 报告实际仍写入W2-R6E.md，统筹已读取；不因文件名不同否定有效证据。

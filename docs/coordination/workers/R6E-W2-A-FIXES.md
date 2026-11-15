@@ -1,5 +1,8 @@
 # 原W2，修完A批：正确注销、完整断言、清理
 
+最新f8d7267已经通过E1四凭据矩阵。当前唯一派工为[E6-only](R6E-W2-E6-only.md)，
+本页保留历史，不再重做已通过的注销/矩阵。
+
 继续`worker/w2-round6-auth-evidence`，当前`4247ece`，保全工作树。只需原W2，不新建worker/分支。
 先读统筹目录`docs/reports/COORDINATOR-R6E-A.md`及原A批定义；本次只关闭以下A批问题，
 不再扩展workspace或提前做B/C。额外E2及E3/E5基础证据已接收，不重做已通过功能。

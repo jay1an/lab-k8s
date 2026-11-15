@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**当前R6E-A接收基础进展，仍需修正注销与清理**，见[最新验收](reports/COORDINATOR-R6E-A.md)。鉴权47/47、workspace30/30已复现，但独立检查发现IdP注销实际404被忽略；改正确请求的诊断六行矩阵均成立，不能当原源码已修。普通startup异常清理已过，kill后wait/私有输出/完整断言与B token对照仍需补。E2拒绝未知身份、E3正常回跳、E5基础映射等证据保留；原W2只按[A批修订](coordination/workers/R6E-W2-A-FIXES.md)关闭确定问题。B来源保护与C有数据迁移/E4余项待后续；不新增worker/分支，W1/W3/W4不返工。root/现网/已有SSO/网关和4190不变，认证未正式接线。以下为历史。
+**E1注销矩阵已验收通过，下一次只关闭E6清理余项**，见[最新记录](reports/COORDINATOR-R6E-A.md)。真实提交版49/49及独立9/9通过，六种动作的四凭据和UUID都已核验；输出0700/0600、DROP失败令main非零也通过。现有清理测试却允许kill后没wait、发信号前已退出的子进程通过，自身config/cache隔离也未写入。原W2只按[E6提示词](coordination/workers/R6E-W2-E6-only.md)补回收/真中断/独立路径证据，不重做E1。B来源限制、C有数据迁移/E4余项仍待后续，不新增worker/分支。root/现网/已有SSO/网关和4190不变，认证未正式接线。以下为历史。
 
 **最新：第五轮本机集成验收通过**，产品合成点 `287a685`，完整定位 `coordination-round5-integrated-v1`，详见 [R5J统筹报告](reports/COORDINATOR-R5J.md)。原24项、3个数字边界、Go/独立PG/vet、前端44项通过；实际LiveApi原9项与新增8项都在同一源码版本通过（新8项另跑部分故障一轮）。健康资源200、CPU=124m、非法cursor400、跨用户404、停止后无ready均符合预期。当前可[联合验收中文网页](coordination/PORTAL-PREVIEW.md)，统一4190；实际Lab服务/隔离库，上游Kube/资源/账号/工作区为评审数据，真实终端/IDE与集群/NAS仍待现场。原worker不重发旧任务，界面意见集中[记录](coordination/PORTAL-REVIEW-R5.md)后给W4。root、集群写、现网部署未执行。下方保留各阶段历史。
 

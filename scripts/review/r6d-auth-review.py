@@ -131,9 +131,10 @@ def main():
             if opener:
                 status, user = original_me(opener, state["base"])
                 values[name] = [status, user.get("id")]
-        if state.get("a_token"):
-            status, _, body, _ = original_http("GET", state["base"] + "/api/v2/users/me", token=state["a_token"])
-            values["a_token"] = [status, json.loads(body).get("id") if status == 200 else None]
+        for name in ("a_token", "b_token"):
+            if state.get(name):
+                status, _, body, _ = original_http("GET", state["base"] + "/api/v2/users/me", token=state[name])
+                values[name] = [status, json.loads(body).get("id") if status == 200 else None]
         return values
 
     def call_capture(admin, method, path, body=None):
@@ -169,8 +170,10 @@ def main():
         before = snapshot() if args.matrix_probes and kind and state.get("matrix_started") else None
         result = original_http(method, url, *rest, **kwargs)
         request_body = kwargs.get("json_body") or {}
-        if args.matrix_probes and is_coder and method == "POST" and path.endswith("/keys/tokens") and request_body.get("token_name") == "revoke-a" and result[0] == 201:
-            state["a_token"] = json.loads(result[2])["key"]
+        if args.matrix_probes and is_coder and method == "POST" and path.endswith("/keys/tokens") and result[0] == 201:
+            name = {"revoke-a": "a_token", "control-b": "b_token"}.get(request_body.get("token_name"))
+            if name:
+                state[name] = json.loads(result[2])["key"]
         if args.matrix_probes and kind:
             matrix_actions.append({"kind": kind, "method": method, "status": result[0], "before": before})
         return result
@@ -212,13 +215,15 @@ def main():
 
     def record_capture(name, passed, evidence):
         original_record(name, passed, evidence)
-        if args.matrix_probes and name == "E1-baseline-both-sessions":
+        if args.matrix_probes and name in ("E1-baseline-both-sessions", "E1-baseline-all-four-credentials"):
             state["matrix_started"] = True
             state["a_id"], state["b_id"] = evidence["a_cookie"][1], evidence["b_cookie"][1]
+            state["four_credentials"] = name == "E1-baseline-all-four-credentials"
         mapping = {
             "E1-idp-password-reset-keeps-coder-session": ("idp-password-reset", 200, 200),
             "E1-idp-disable-keeps-coder-session": ("idp-disable", 200, 200),
             "E1-idp-session-logout-keeps-coder-session": ("idp-session-logout", 200, 200),
+            "E1-idp-logout-keeps-coder-session": ("idp-session-logout", 200, 200),
             "E1-coder-logout-invalidates-cookie": ("coder-logout", 401, 200),
             "E1-admin-suspend": ("coder-suspend", 401, 401),
             "E1-delete-api-key-revokes-token-only": ("delete-api-key", 200, 401),
@@ -230,6 +235,9 @@ def main():
             before = action.get("before") or {}
             pre_valid = before.get("a_cookie") == [200, state["a_id"]] and before.get("a_token") == [200, state["a_id"]] and before.get("b_cookie") == [200, state["b_id"]]
             post_valid = after.get("a_cookie") == [cookie_expected, state["a_id"] if cookie_expected == 200 else None] and after.get("a_token") == [token_expected, state["a_id"] if token_expected == 200 else None] and after.get("b_cookie") == [200, state["b_id"]]
+            if state.get("four_credentials"):
+                pre_valid = pre_valid and before.get("b_token") == [200, state["b_id"]]
+                post_valid = post_valid and after.get("b_token") == [200, state["b_id"]]
             action_ok = 200 <= action.get("status", 0) < 300
             matrix_rows.append({"action": kind, "action_http_status": action.get("status"), "before": before, "after": after,
                                 "preconditions_valid": pre_valid, "postconditions_valid": post_valid, "operation_succeeded": action_ok})
