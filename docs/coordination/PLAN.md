@@ -3,7 +3,7 @@
 用户确认：新设与重置必须支持5位密码。优先做[独立身份/OIDC方案评估](AUTH-FIVE-CHAR-OPTIONS.md)，
 由原W2补充兼容实测；尚未更换认证方案，其他R6F修订继续，现有Keycloak和现场操作边界不变。
 
-当前[A批验收已通过](../reports/COORDINATOR-R6E-A.md)：E1的49+9、E6的7+4均有实证，A关闭不返工。仅原W2按[B批](workers/R6E-W2-B-origins.md)补客户端准确来源、逐跳跳转与Cookie处理；其后C补有数据迁移/E4余项。现分支继续，不新增worker；整体尚未接线/部署，root/现场边界不变，以下为历史。
+当前[B批复验](../reports/COORDINATOR-R6E-B.md)复现原11/11及真实49+9，但实际入口独立9项为5过4失败，存在plain opener绕行、相对表单未解析、空userinfo三项。原W2按[B修订](workers/R6E-W2-B-FIXES.md)精准处理；A批已关闭不返工，C有数据迁移/E4余项待B通过后。不新增worker/分支，root/现场/正式接线边界不变，以下为历史。
 
 最新阶段：[R5J本机集成已通过](../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。当前与用户[验收4190中文评审页](PORTAL-PREVIEW.md)，把[界面意见](PORTAL-REVIEW-R5.md)合并给W4，不重发已通过的后台任务。评审页使用实际API/独立库，上游Kube/Coder/资源为模拟，官方候选、真实连接、集群/存储仍待现场，root边界不变。以下为历史进度。
 

@@ -1,11 +1,11 @@
 # Worker 提示词
 
-**当前派工：[原W2的B批客户端来源限制](R6E-W2-B-origins.md)。** [A批已通过](../../reports/COORDINATOR-R6E-A.md)：E1原49+独立9、E6原7+独立4通过，A不返工。B只补准确来源/逐跳跳转/Cookie与负例，C待后续；不新增worker/分支，W1/W3/W4不返工，现场边界不变。
+**当前派工：[原W2的B批三项修订](R6E-W2-B-FIXES.md)。** [B批复验](../../reports/COORDINATOR-R6E-B.md)：原11/11、真实49+9通过，但实际入口5过4失败，只补plain opener绕行/相对form action/空userinfo。不重复A，C待后续；不新增worker/分支，W1/W3/W4不返工，现场边界不变。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | 本轮本机验收通过，无需返工 |
-| W2 | [B批：客户端来源、跳转与Cookie](R6E-W2-B-origins.md) |
+| W2 | [B批修订：三个实际入口缺口](R6E-W2-B-FIXES.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
 | W4 | 本轮本机验收通过，无需返工；真实登录/发布待后续 |
 
