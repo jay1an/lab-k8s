@@ -123,13 +123,16 @@ class Client:
         opener._lab_checked = True
         return opener
 
-    def request(self, method, url, data=None, token=None, opener=None, json_body=None, headers=None):
+    def request(self, method, url, data=None, token=None, opener=None, json_body=None, headers=None, raw=None):
         if opener is not None and not getattr(opener, "_lab_checked", False):
             raise DisallowedDestination("unchecked opener is not trusted")
         ORIGINS.check(url)
         body = None
         hdrs = dict(headers or {})
-        if json_body is not None:
+        if raw is not None:
+            body = raw
+            hdrs["Content-Type"] = "application/x-tar"
+        elif json_body is not None:
             body = json.dumps(json_body).encode()
             hdrs["Content-Type"] = "application/json"
         elif data is not None:
@@ -178,9 +181,9 @@ def new_jar():
     return httpcookie.CookieJar(policy=LocalCookiePolicy())
 
 
-def http(method, url, data=None, token=None, opener=None, json_body=None, headers=None):
+def http(method, url, data=None, token=None, opener=None, json_body=None, headers=None, raw=None):
     return CLIENT.request(method, url, data=data, token=token, opener=opener,
-                          json_body=json_body, headers=headers)
+                          json_body=json_body, headers=headers, raw=raw)
 
 
 def wait(url, seconds=90):
@@ -288,7 +291,7 @@ def cleanup_databases(names):
     return CLEANUP_FAILURES
 
 
-def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90):
+def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90, provisioner_daemons=0):
     env = dict(os.environ)
     env.update({
         "CODER_ACCESS_URL": f"http://127.0.0.1:{port_}",
@@ -312,7 +315,7 @@ def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90):
     proc = subprocess.Popen([str(CODER_BIN), "server", "--postgres-url", dsn,
                              "--global-config", str(config_dir),
                              "--http-address", f"127.0.0.1:{port_}", "--access-url", f"http://127.0.0.1:{port_}",
-                             "--provisioner-daemons", "0", "--telemetry=false"],
+                             "--provisioner-daemons", str(provisioner_daemons), "--telemetry=false"],
                             env=env, stdout=log, stderr=subprocess.STDOUT)
     PROCESSES.append(proc)
     try:

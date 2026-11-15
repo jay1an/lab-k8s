@@ -6,7 +6,9 @@
 5 位新建/登录、管理员重置、4 位拒绝、旧密码失效、转换后 UUID 不变、Home 保持。
 IdP 停用/密码重置/注销不会自动撤销已有 Coder 会话；需显式 logout/suspend/删除 key。
 R6E-A 已修正 IdP logout 为 `POST .../logout`（204）并完成四凭据矩阵与清理测试；
-R6E-B 已把实验客户端收紧为登记 origin、逐跳 redirect 检查与标准 CookieJar（restart cookie
+R6E-C1 已在有真实 workspace/build/参数与 Policy binding 的随机库中完成空 email → 保留域
+映射 → 官方 `oidc_merge_state` 转换，UUID/workspace owner/template/参数/Home/binding 保持，
+对照账号 B 与冲突回滚均通过。R6E-B 已把实验客户端收紧为登记 origin、逐跳 redirect 检查与标准 CookieJar（restart cookie
 仅限已登记 HTTP 来源的窄适配），11 项负例证明拒绝发生在请求前。
 以下旧章节保留为历史；未执行真实浏览器/TLS/生产部署。
 （R6D 实测闭环）
