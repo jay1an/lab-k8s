@@ -1,11 +1,11 @@
 # Worker 提示词
 
-**当前派工：[原W2的B批三项修订](R6E-W2-B-FIXES.md)。** [B批复验](../../reports/COORDINATOR-R6E-B.md)：原11/11、真实49+9通过，但实际入口5过4失败，只补plain opener绕行/相对form action/空userinfo。不重复A，C待后续；不新增worker/分支，W1/W3/W4不返工，现场边界不变。
+**当前派工：[原W2的C1有数据身份迁移](R6E-W2-C1-migration.md)。** [B批已通过](../../reports/COORDINATOR-R6E-B.md)：19项原边界、9项独立入口及真实49+9均过，A/B关闭不返工。C1先补真实workspace/参数/既有Home绑定迁移保持，C2写权限对照后派；不新增worker/分支，W1/W3/W4不返工，现场边界不变。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | 本轮本机验收通过，无需返工 |
-| W2 | [B批修订：三个实际入口缺口](R6E-W2-B-FIXES.md) |
+| W2 | [C1：带工作区与Home绑定的旧账号迁移](R6E-W2-C1-migration.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
 | W4 | 本轮本机验收通过，无需返工；真实登录/发布待后续 |
 

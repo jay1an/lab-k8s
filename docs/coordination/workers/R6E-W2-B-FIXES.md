@@ -1,5 +1,8 @@
 # 原W2，B批只修三个实际入口缺口
 
+78433ea已通过B批验收，三个入口问题均关闭。当前转入[C1](R6E-W2-C1-migration.md)，
+本页仅为历史，不再重做已通过B项。
+
 继续`worker/w2-round6-auth-evidence`，当前`d6588d2`；保全工作树，不新worker/分支。
 先读统筹`docs/reports/COORDINATOR-R6E-B.md`。原11项、真实49+独立9保持通过，
 A批不返工。本次只修下面三项，不扩到C数据迁移、产品登录或现网配置。

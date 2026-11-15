@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**B批尚未通过，只修三个实际入口问题**，见[验收记录](reports/COORDINATOR-R6E-B.md)。原边界11/11和真实49+独立9通过；独立实际入口测试5过4失败，发现传入普通opener可跳到未登记端口、相对form action未解析、空userinfo漏拒。仅原W2按[B批修订](coordination/workers/R6E-W2-B-FIXES.md)关闭三项，A(E1/E6)已通过不返工，C有数据迁移/E4余项待后续。不新增worker/分支；整体未正式接线/部署，root/现网/已有SSO/网关与4190不变。以下为历史。
+**B批本机验收通过，进入C1有数据身份迁移**，见[验收记录](reports/COORDINATOR-R6E-B.md)。原边界19/19、独立实际入口9/9、真实登录49+独立9均通过，三个入口问题已关闭，A/B不返工。仅原W2按[C1提示词](coordination/workers/R6E-W2-C1-migration.md)验证迁移前已有workspace/build/参数和Home/binding的旧账号保持；C2剩余写权限对照稍后。现分支继续、不新增worker；整体尚未正式接线/部署，root/现网/已有SSO/网关与4190不变。以下为历史。
 
 **最新：第五轮本机集成验收通过**，产品合成点 `287a685`，完整定位 `coordination-round5-integrated-v1`，详见 [R5J统筹报告](reports/COORDINATOR-R5J.md)。原24项、3个数字边界、Go/独立PG/vet、前端44项通过；实际LiveApi原9项与新增8项都在同一源码版本通过（新8项另跑部分故障一轮）。健康资源200、CPU=124m、非法cursor400、跨用户404、停止后无ready均符合预期。当前可[联合验收中文网页](coordination/PORTAL-PREVIEW.md)，统一4190；实际Lab服务/隔离库，上游Kube/资源/账号/工作区为评审数据，真实终端/IDE与集群/NAS仍待现场。原worker不重发旧任务，界面意见集中[记录](coordination/PORTAL-REVIEW-R5.md)后给W4。root、集群写、现网部署未执行。下方保留各阶段历史。
 

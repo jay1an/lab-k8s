@@ -1,4 +1,31 @@
-# R6E-B验收：基本过滤与登录通过，三个实际入口问题待修
+# R6E-B验收（持续更新）
+
+## 最新：B批通过，进入C1有数据迁移
+
+2026-11-15 UTC。原W2提交`78433ea`已导入`90fd823`，三个入口问题已修回源码。
+B批本机验收通过；A结论保持，整体尚未完成正式接线/部署。
+
+- 原origin测试实际为**19/19**（报告文字有11/18的遗留），exit0。
+- 统筹`r6eb-origin-review.py`原失败的同一9项现在**9/9、exit0**，未修改QA来迎合实现：
+  plain opener在初始请求前被拒，未登记服务命中0；实际browser_login相对form action成功POST，
+  恶意action不发请求；空userinfo两例被拒；IPv6/默认端口与CookieJar域/路径/Secure约束均保持。
+- Client内部实际OIDC/admin/Bob/Erin/legacy调用已统一用checked opener；不是仅给默认路径加标记。
+  Python内部标记用于避免意外传入无约束opener，不把它当作抵抗可任意修改进程的恶意代码的边界。
+- 真实auth5_oidc原49/49、统筹独立9/9、exit0；四凭据/UUID、同账号转换、Lab回跳和拒绝未知身份
+  都保持。按B要求跑了这一次受影响登录回归，没有重跑workspace/Go/Portal/A清理全套。
+
+证据：`target/review-round6-auth-finish/b-origins-50ee7878/review.json`、
+`target/review-round6-auth-finish/auth5-0aca4953/review.json`，两者源码SHA一致：
+`3476d4766fd734b457e10da76f45548c81c252e5deaff5f6393929bea0367ad5`。
+边界测试无外部请求；真实协议仍是回环HTTP，不代表浏览器/TLS/网关验收。
+
+下一批只由原W2按`docs/coordination/workers/R6E-W2-C1-migration.md`完成原C范围的第一部分：
+迁移前已有真实workspace/build/非空参数及Home/binding，再证明旧空email元数据映射与官方OIDC
+转换保持整个关联链；C2剩余写权限对照稍后单独派，避免大批任务重复遗漏。
+不新增worker或分支，A/B关闭不返工；root/集群写/真实库/已有Keycloak/网关/NFS/配额/部署切流
+未执行，4190保留。此前单纯静态Home/无workspace的E5证明不扩大为C1已通过。
+
+## 前次记录（d6588d2，历史）
 
 2026-11-15 UTC。原W2提交`d6588d2`，继续`worker/w2-round6-auth-evidence`。
 本批只涉及独立实验客户端与报告；A批E1/E6结论保留，未重复清理/workspace/Go/Portal套件。
