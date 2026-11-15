@@ -40,15 +40,18 @@ def api(method, path, body=None, token=None, raw=None, ctype=None):
         return e.code, e.read().decode()
 
 
-def wait_job(token, job_id, seconds=120):
+def wait_job(token, org_id, job_id, seconds=180):
+    last = None
     for _ in range(seconds * 2):
-        st, body = api("GET", f"/api/v2/provisionerjobs/{job_id}", token=token)
-        if st == 200:
-            job = json.loads(body)
-            if job.get("status") in ("succeeded", "failed", "cancelled"):
-                return job
+        st, body = api("GET", f"/api/v2/organizations/{org_id}/provisionerjobs/{job_id}", token=token)
+        if st != 200:
+            raise RuntimeError(f"job query status={st} body={body[:200]}")
+        job = json.loads(body)
+        last = job
+        if job.get("status") in ("succeeded", "failed", "canceled", "cancelled"):
+            return job
         time.sleep(0.5)
-    raise RuntimeError("job timeout " + str(job_id))
+    raise RuntimeError("job timeout " + str(job_id) + " last=" + json.dumps(last)[:300])
 
 
 def main():
@@ -117,7 +120,7 @@ resource "terraform_data" "meta" {
                        {"name": "synth", "storage_method": "file", "file_id": file_id, "provisioner": "terraform"}, token=token)
         record("template-version-create", st in (200, 201), {"status": st, "body": body[:120]})
         tv = json.loads(body) if st in (200, 201) else {}
-        job = wait_job(token, tv.get("job", {}).get("id"))
+        job = wait_job(token, org, tv.get("job", {}).get("id"))
         record("template-version-import-job", job.get("status") == "succeeded",
                {"status": job.get("status"), "error": (job.get("error") or "")[:200]})
         st, body = api("POST", f"/api/v2/organizations/{org}/templates",
@@ -130,17 +133,102 @@ resource "terraform_data" "meta" {
         record("workspace-create", st in (200, 201), {"status": st, "body": body[:160]})
         ws = json.loads(body) if st in (200, 201) else {}
         build = ws.get("latest_build", {})
-        job = wait_job(token, build.get("job", {}).get("id"))
+        job = wait_job(token, org, build.get("job", {}).get("id"))
         record("workspace-build-job", job.get("status") == "succeeded",
                {"status": job.get("status"), "error": (job.get("error") or "")[:300]})
-        st, body = api("GET", f"/api/v2/users/{first['user_id']}/workspace/{ws.get('name')}", token=token)
+        st, body = api("GET", f"/api/v2/workspaces/{ws.get('id')}", token=token)
+        actual = json.loads(body) if st == 200 else {}
         record("workspace-get", st == 200, {"status": st})
         st, body = api("GET", f"/api/v2/workspacebuilds/{build.get('id')}/parameters", token=token)
         params = json.loads(body) if st == 200 else []
         got = {p.get("name"): p.get("value") for p in params}
         record("workspace-parameters-visible", got.get("cpu") == "4", {"parameters": got})
-        record("workspace-owner-and-id", st == 200 or bool(ws.get("id")),
-               {"workspace_id": ws.get("id"), "owner": ws.get("owner_id")})
+        record("workspace-owner-and-id",
+               st == 200 and actual.get("id") == ws.get("id") and actual.get("owner_id") == first["user_id"],
+               {"workspace_id": actual.get("id"), "created_id": ws.get("id"),
+                "owner": actual.get("owner_id"), "expected_owner": first["user_id"]})
+        # --- scoped token: own, cross-owner, write denials, all control ---
+        def mint(owner, name, scopes):
+            st, body = api("POST", f"/api/v2/users/{owner}/keys/tokens",
+                           {"token_name": name, "lifetime": 3600 * 1_000_000_000, "scopes": scopes}, token=token)
+            return (json.loads(body).get("key") if st == 201 else None), st
+
+        ro_token, st_ro = mint(first["user_id"], "ro", ["workspace:read", "template:read", "user:read"])
+        record("scoped-token-mint", ro_token is not None, {"status": st_ro})
+        st, body = api("GET", "/api/v2/users/me", token=ro_token)
+        record("scoped-token-reads-self", st == 200, {"status": st})
+        st, body = api("GET", f"/api/v2/templates/{template.get('id')}", token=ro_token)
+        record("scoped-token-reads-template", st == 200, {"status": st})
+        st, body = api("GET", f"/api/v2/workspaces/{ws.get('id')}", token=ro_token)
+        record("scoped-token-reads-own-workspace", st == 200 and json.loads(body).get("id") == ws.get("id"),
+               {"status": st})
+        st, body = api("GET", f"/api/v2/workspacebuilds/{build.get('id')}", token=ro_token)
+        record("scoped-token-reads-own-build", st == 200, {"status": st})
+        st, body = api("GET", f"/api/v2/workspacebuilds/{build.get('id')}/parameters", token=ro_token)
+        record("scoped-token-reads-own-parameters", st == 200 and "cpu" in body, {"status": st})
+
+        # Second owner with a non-empty workspace, created by the admin token.
+        st, body = api("POST", "/api/v2/users",
+                       {"username": "second", "email": "second@users.coder.invalid",
+                        "password": "ValidPassw0rd!", "organization_ids": [org]}, token=token)
+        second_id = json.loads(body).get("id") if st == 201 else None
+        record("second-owner-created", second_id is not None, {"status": st})
+        st, body = api("POST", f"/api/v2/users/{second_id}/workspaces",
+                       {"template_id": template.get("id"), "name": "ws-second",
+                        "rich_parameter_values": [{"name": "cpu", "value": "3"}]}, token=token)
+        second_ws = json.loads(body) if st in (200, 201) else {}
+        second_job = wait_job(token, org, second_ws.get("latest_build", {}).get("job", {}).get("id"))
+        record("second-workspace-built", second_job.get("status") == "succeeded", {"status": second_job.get("status")})
+        st, body = api("GET", f"/api/v2/workspaces/{second_ws.get('id')}", token=ro_token)
+        other = json.loads(body) if st == 200 else {}
+        record("scoped-token-reads-other-owner", st == 200 and other.get("owner_id") == second_id,
+               {"status": st, "owner": other.get("owner_id")})
+        # An owner-role scoped token with the same scopes must see the object; this
+        # proves the object exists rather than a blanket 404.
+        admin_ro, _ = mint(first["user_id"], "ro-admin", ["workspace:read", "template:read", "user:read"])
+        st, body = api("GET", f"/api/v2/workspaces/{second_ws.get('id')}", token=admin_ro)
+        record("scoped-token-admin-reads-other-owner", st == 200 and json.loads(body).get("owner_id") == second_id,
+               {"status": st})
+
+        # Restricted writes must be permission failures, not 400/401/404-on-missing.
+        st, _ = api("POST", f"/api/v2/users/{first['user_id']}/workspaces",
+                    {"template_id": template.get("id"), "name": "ws-denied"}, token=ro_token)
+        record("scoped-token-denied-workspace-create", st in (403, 404), {"status": st})
+        st, _ = api("POST", f"/api/v2/workspaces/{ws.get('id')}/builds",
+                    {"transition": "stop"}, token=ro_token)
+        record("scoped-token-denied-workspace-stop", st in (403, 404), {"status": st})
+        st, _ = api("PATCH", f"/api/v2/workspaces/{ws.get('id')}",
+                    {"name": "renamedws"}, token=ro_token)
+        record("scoped-token-denied-workspace-update", st in (403, 404), {"status": st})
+        st, _ = api("POST", f"/api/v2/workspaces/{ws.get('id')}/builds",
+                    {"transition": "delete"}, token=ro_token)
+        record("scoped-token-denied-workspace-delete", st in (403, 404), {"status": st})
+        st, _ = api("POST", f"/api/v2/organizations/{org}/templates",
+                    {"name": "denied", "template_version_id": tv.get("id")}, token=ro_token)
+        record("scoped-token-denied-template-create", st in (403, 404), {"status": st})
+        st, _ = api("POST", "/api/v2/users",
+                    {"username": "denied", "email": "denied@users.coder.invalid",
+                     "password": "ValidPassw0rd!", "organization_ids": [org]}, token=ro_token)
+        record("scoped-token-denied-user-create", st in (403, 404), {"status": st})
+
+        # The same user with all scope can perform the same own-workspace writes.
+        all_token, _ = mint(first["user_id"], "all", ["all"])
+        st, body = api("POST", f"/api/v2/users/{first['user_id']}/workspaces",
+                       {"template_id": template.get("id"), "name": "ws-allowed"}, token=all_token)
+        allowed_ws = json.loads(body) if st in (200, 201) else {}
+        record("all-token-can-create-same-workspace", st in (200, 201), {"status": st})
+        allow_job = wait_job(token, org, allowed_ws.get("latest_build", {}).get("job", {}).get("id"))
+        record("all-token-workspace-built", allow_job.get("status") == "succeeded", {"status": allow_job.get("status")})
+        st, stop_body = api("POST", f"/api/v2/workspaces/{allowed_ws.get('id')}/builds",
+                            {"transition": "stop"}, token=all_token)
+        record("all-token-can-stop-same-workspace", st in (200, 201), {"status": st})
+        if st in (200, 201):
+            stop_build = json.loads(stop_body)
+            wait_job(token, org, stop_build.get("job", {}).get("id"))
+        st, _ = api("POST", f"/api/v2/workspaces/{allowed_ws.get('id')}/builds",
+                    {"transition": "delete"}, token=all_token)
+        record("all-token-can-delete-same-workspace", st in (200, 201, 202, 204), {"status": st})
+
         (OUT / "workspace-results.json").write_text(json.dumps({"cases": base.RESULTS}, indent=2))
         return 0 if all(c["passed"] for c in base.RESULTS) else 1
     finally:

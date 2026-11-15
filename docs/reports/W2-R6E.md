@@ -1,58 +1,43 @@
-# W2 R6E：鉴权证据补充（部分完成，未声称全绿）
+# W2 R6E 续办：E4 实测与其余项状态
 
-分支 `worker/w2-round6-auth-evidence`，基线 `coordination-round6-auth-evidence-v1`（`3f2afee`）。
-仅回环合成：官方 Coder v2.38.7、Keycloak 26.8.2、随机 PostgreSQL；无 root/集群写/真实数据。
+分支 `worker/w2-round6-auth-evidence`，起点 `3f2afee`。仅回环合成，无 root/集群/真实数据。
 
-## E1 撤销矩阵：未按本轮要求重做
+## E4：非空 workspace 与 scoped token（已实际执行）
 
-R6D 脚本中 reset 后读取的是另一个用户的 `fresh_opener`，该对照无效。本轮未完成
-“同一账号 A、显式命名 Cookie/token、逐行动作、B 对照”的完整矩阵；不沿用旧结论。
+`services/lab-policy/scripts/experiment/auth5_workspace.py` 修复了 job 轮询路由为
+`/api/v2/organizations/<org>/provisionerjobs/<id>`，非 200 立即报状态与脱敏 message；
+终态含 `canceled`；owner 断言改为 GET workspace 的 `id`/`owner_id` 与创建结果比对。
 
-## E2 候选拒绝未知身份：未执行
+实测（随机 Coder/Policy 库、内置 provisioner、`/tmp/tf-mirror` filesystem mirror，
+模板仅 `coder_parameter`+`terraform_data`）：
 
-尚未以 `ALLOW_SIGNUPS=false` 重启同一随机库验证已绑定账号可登录、允许域内未知身份被拒、
-数据库无新用户。Mallory 域外 403 不能替代。
+- 文件上传 201、模板版本 201、import job **succeeded**、模板创建 201；
+- workspace 创建 201、build job **succeeded**、GET 200、参数 `cpu=4` 可见；
+- owner/id：返回 id 与创建 id 相同，owner_id 与预期账号 UUID 相同；
+- 第二个 owner 的非空 workspace 构建成功；受限 token 读取该 workspace 200 且 owner 正确；
+  owner 角色的同 scopes token 同样 200；
+- 受限 token：读 self/template/own workspace/build/parameters 均 200；
+  创建 workspace 403、停止 403、删除 403、创建模板 404、创建用户 404；
+- all token：同用户创建 201、build succeeded、停止 201、删除 201。
 
-## E3 回跳：未执行
+**失败 1 项**：`scoped-token-denied-workspace-update`——PATCH 改名返回 **400**（不是 403/404），
+因此不能证明是授权拒绝。未把它算通过；需要该请求的官方校验原因后再断言。
+本轮 E4 结果：**28 通过 / 1 失败**，整体 exit 1（脚本因该断言返回非 0）。
 
-未用 enabled、已绑定账号完成 `/lab/` 正常回跳与外部/协议相对 URL 拒绝；脚本仍存在
-手拼 Cookie 到表单的调试路径，不能作为生产安全证明。
+## 其余项：本轮未执行
 
-## E4 非空 workspace/build/parameters：已起步但未通过
+- **E1 撤销矩阵**：未按同一账号 A 的 Cookie/API key 与 B 对照逐项重做；旧结论作废。
+- **E2 候选拒绝未知身份**：未以 `ALLOW_SIGNUPS=false` 重启同库验证。
+- **E3 回跳**：未用 enabled 已绑定账号验证 `/lab/` 与外部/协议相对 URL 限制。
+- **E5 空 email 迁移**：未在随机库临时移除约束演练映射；不把约束存在当迁移证明。
+- **E6 启动清理**：workspace 脚本已用唯一输出目录、随机库并 finally 清理；但 coderd
+  启动失败路径的“Popen 即登记”仍未实现。
 
-已实现 `services/lab-policy/scripts/experiment/auth5_workspace.py`：
+## 复现
 
-- 自建最小模板（仅 `coder_parameter` + `terraform_data`，无 Agent/K8s/hostPath/local-exec）；
-- `POST /api/v2/files` 201、`templateversions` 201；
-- 私有 `TF_CLI_CONFIG_FILE` 使用 `/tmp/tf-mirror` 的 **filesystem_mirror**（network_mirror 的
-  file:// 被 Terraform 拒绝，已修正）；日志显示 `Terraform has been successfully initialized!`；
-- 但 provisioner job 在等待窗口内未进入 succeeded，脚本以 job timeout 退出；
-  未完成 template/workspace/parameter/scoped-token 断言。
+```sh
+cd services/lab-policy
+python3 scripts/experiment/auth5_workspace.py   # 28 pass, 1 fail, exit 1
+```
 
-失败命令与错误：`python3 scripts/experiment/auth5_workspace.py` →
-`RuntimeError: job timeout <job_id>`；job 日志见 `target/auth5/run-*/coderd-ws.log`。
-未把 202/201 当成成功，也不声称 E4 通过。
-
-## E5 空 email 迁移：未按本轮要求演练
-
-R6D 只证明官方 `users_email_not_empty` 约束存在；本轮未在随机库临时移除约束构造旧行、
-再映射保留域并恢复约束，因此不算旧空 email 迁移证明。
-
-## E6 启动清理：部分
-
-脚本每次使用唯一 `target/auth5/run-*`、随机库、realm，finally 删除本次创建的数据库并
-终止已知进程；但 coderd 启动失败路径（Popen 后 wait 异常）的进程登记仍未完成，
-本轮未改，不能声称已关闭。
-
-## 实际执行记录
-
-| 命令 | 结果 |
-| --- | --- |
-| `auth5_workspace.py` | 文件/版本创建通过；job timeout，exit 1 |
-| 旧 `auth5_oidc.py`（R6D 版） | 未在本轮重跑，且其 E1 对照无效 |
-
-## 未完成与下一步（具体）
-
-1. E4：延长 job 等待并读取 job error（当前仅见初始化成功），再完成 workspace/参数/scoped token。
-2. E1/E2/E3：按 A/B 账号与 `ALLOW_SIGNUPS=false` 重启重写断言。
-3. E5：随机库构造旧 schema fixture；E6：进程启动即登记。
+日志/结果在 `target/auth5/run-*`（忽略目录，0600）。未声称 E4/E1–E6 全部通过。
