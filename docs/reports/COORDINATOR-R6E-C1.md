@@ -1,4 +1,35 @@
-# C1验收：真实数据迁移核心通过，离线顺序/绑定证据/清理待修
+# C1验收（持续更新）
+
+## 最新：C1已通过，进入C2剩余写权限对照
+
+2026-11-16（新加坡）。原W2提交`131e701`已导入`a9e22ae`，离线流程、完整绑定与新入口清理均已修回源码。
+C1本机验收通过，不返工A/B/C1；不是现网迁移或部署批准。
+
+本次实际复跑：
+
+- 原迁移实验14/14，worker退出0；独立观察18/18通过。
+- 所有邮箱映射/两次冲突测试时本次Coder存活数为0，没有在约束被移除时启动官方Coder；
+  约束恢复且validated后才启动，真实五位旧密码登录和新OIDC会话保持原A UUID。
+- namespace/owner_label/home_claim均按契约非空；Policy四表和Coder用户ID/username、
+  workspace/build/参数四组完整数据均保持，两份私有快照确实覆盖A/B工作区及完整Policy表，
+  与统筹独立读出的实际数据一致，快照600、Keycloak日志600。
+- 新入口cleanup测试2/2通过：清理失败令main返回1、原异常保留且确实调用清理。
+- 子进程/两库由被测脚本正常收尾，coordinator_fallback_cleanup=false。
+
+证据`target/review-round6-auth-finish/c1-85d71e41/review.json`及该目录原/独立baseline/after，
+源码SHA `88aed69047091cfac6a24b703e65a62387b6b6736f2b759a40ae560ac55e8f88`。
+只增强了独立观察的完整字段/快照检查，没有修改worker实现或替被测脚本做清理。
+共享helper本轮未改，不重复原19项B回归、49项登录、Go/Portal/workspace或A清理全套。
+
+原报告较早段落仍提“空email在线401探测”，新源码已删除该步骤；按离线SQL确认及实际14项
+结果验收，不把旧段落当本次额外通过项。后续报告更新时清理旧文字即可，不阻碍C1关闭。
+
+下一步仅原W2按`docs/coordination/workers/R6E-W2-C2-scopes.md`验证剩余scope读写矩阵：
+跨owner非空读取、普通成员角色对照、逐项同一S/同目标/同body的RO拒绝与ALL真实成功。
+不新增worker或分支，W1/W3/W4不返工；root、集群写/server dry-run、真实库/账号/已有Keycloak、
+网关/DNS/TLS、NAS/配额与部署切流均未做，4190保留。真实NAS文件/PTY/IDE仍待现场。
+
+## 前次记录（384ab9f，历史）
 
 2026-11-15 UTC。原W2提交`384ab9f`已导入`f8f7454`，仍在`worker/w2-round6-auth-evidence`。
 原13项已经实际复现、worker退出0；**C1尚未整体验收通过**。A/B既有结论保持，不重跑整套。

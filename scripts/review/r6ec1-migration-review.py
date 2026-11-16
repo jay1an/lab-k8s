@@ -91,9 +91,14 @@ def main():
             save_private("independent-baseline.json", state["before"])
             rows = state["before"]
             observe("before-migration-has-real-nonempty-data", len(rows["coder_workspaces"]) >= 2 and len(rows["coder_builds"]) >= 2 and len(rows["coder_parameters"]) >= 2 and len(rows["homes"]) == 2 and len(rows["bindings"]) == 2)
-            observe("home-claim-is-populated-in-binding-fixture", all(row.get("home_claim") for row in rows["bindings"]), empty_home_claims=sum(not row.get("home_claim") for row in rows["bindings"]))
+            observe("home-claim-is-populated-in-binding-fixture", all(
+                row.get("home_claim") == "home-" + row["coder_user_id"].replace("-", "") and
+                row.get("owner_label") == row["coder_user_id"] and
+                row.get("namespace") == "coder-u-" + row["coder_user_id"] for row in rows["bindings"]),
+                empty_home_claims=sum(not row.get("home_claim") for row in rows["bindings"]))
         if name == "C1-no-duplicate-account":
             after = dataset()
+            state["after"] = after
             save_private("independent-after.json", after)
             for key, before in state["before"].items():
                 observe("full-" + key + "-unchanged", before == after[key], before_rows=len(before), after_rows=len(after[key]))
@@ -121,6 +126,24 @@ def main():
         if present:
             fallback = True
             original_psql(worker.A.DSN_BASE + "/postgres?sslmode=disable", "DROP DATABASE " + db + " WITH (FORCE)")
+    if code == 0 and state.get("after"):
+        def canonical(rows):
+            return sorted(json.dumps(json.loads(row) if isinstance(row, str) else row, sort_keys=True) for row in rows)
+
+        for name, snapshot_name in (("baseline", "before"), ("after", "after")):
+            path = out / (name + ".json")
+            artifact = json.loads(path.read_text()) if path.exists() else {}
+            actual = state[snapshot_name]
+            policy_matches = all(canonical(artifact.get("policy", {}).get(key, [])) == canonical(actual[actual_key])
+                for key, actual_key in (("subjects", "subjects"), ("homes", "homes"), ("workspace_bindings", "bindings"), ("reservations", "reservations")))
+            views_match = True
+            for key in ("workspace_a", "workspace_b"):
+                view = artifact.get(key, {})
+                ws = next((row for row in actual["coder_workspaces"] if row["id"] == view.get("id")), {})
+                build = next((row for row in actual["coder_builds"] if row["id"] == view.get("build_id")), {})
+                params = {row["name"]: row["value"] for row in actual["coder_parameters"] if row["workspace_build_id"] == view.get("build_id")}
+                views_match = views_match and bool(ws) and bool(build) and ws.get("owner_id") == view.get("owner_id") and ws.get("template_id") == view.get("template_id") and build.get("workspace_id") == ws.get("id") and build.get("template_version_id") == view.get("template_version_id") and params == view.get("params")
+            observe(name + "-artifact-covers-actual-policy-and-both-workspaces", policy_matches and views_match and path.stat().st_mode & 0o777 == 0o600)
     if (out / "keycloak.log").exists():
         mode = (out / "keycloak.log").stat().st_mode & 0o777
         observe("new-keycloak-log-keeps-private-mode", mode == 0o600, mode=oct(mode))
