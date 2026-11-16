@@ -2,7 +2,7 @@
 
 用户已确认新设与重置必须支持5位密码，并于2026-11-16明确选择**采用独立身份服务+官方Coder OIDC，准备隔离候选**。选定方案见[身份候选方案](AUTH-OIDC-CANDIDATE-PROPOSAL.md)，不再只做路线评估；尚未授权现场部署/接管已有Keycloak。
 
-当前进入[R7本机身份候选](workers/ROUND7-IDENTITY-CANDIDATE.md)：仅原W2/原W4，实际Coder/IdP/Policy、同源中文入口与真实浏览器联调。C2正常31、独立15、针对性5及三个单独故障模式均通过；仅新fixture格式小项并入W2本轮。A/B/C1及W1/W3不返工，不新增worker/分支，公开契约及现场边界保持。
+当前[R7首次验收未通过](../reports/COORDINATOR-R7.md)，仅原W2/W4按[R7修订](workers/ROUND7-FIXES.md)补OIDC身份/真实自检/运行回收与固定代理/运行期退役/浏览器。原8项、14+12项通过不代表实际候选身份已通；真实回调403及代理改向已复现。C2最后格式已关闭，A/B/C1/C2及W1/W3不返工，不新增worker/分支，已选架构和现场边界不变。
 
 最新阶段：[R5J本机集成已通过](../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。当前与用户[验收4190中文评审页](PORTAL-PREVIEW.md)，把[界面意见](PORTAL-REVIEW-R5.md)合并给W4，不重发已通过的后台任务。评审页使用实际API/独立库，上游Kube/Coder/资源为模拟，官方候选、真实连接、集群/存储仍待现场，root边界不变。以下为历史进度。
 

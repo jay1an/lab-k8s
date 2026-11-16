@@ -1,5 +1,7 @@
 # 原W4：R7中文身份入口与真实浏览器联调
 
+本初稿已交付，统筹发现实际阻塞；当前仅执行[R7F-W4-proxy-browser.md](R7F-W4-proxy-browser.md)，保留原范围，已过部分不返工。
+
 用户已选择独立身份服务+官方Coder OIDC，准备隔离候选。先读中央
 `/home/jay1an/coder/development/docs/coordination/workers/ROUND7-IDENTITY-CANDIDATE.md`。
 继续原W4分支/工作树，保全已完成工作，不新worker/代理/分支。对照中央已验收前端，

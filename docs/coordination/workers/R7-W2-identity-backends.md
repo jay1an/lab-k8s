@@ -1,5 +1,7 @@
 # 原W2：R7隔离身份后端与启动交接
 
+本初稿已交付，统筹发现实际阻塞；当前仅执行[R7F-W2-oidc-lifecycle.md](R7F-W2-oidc-lifecycle.md)，保留原范围，已过部分不返工。
+
 用户已选择采用独立身份服务+官方Coder OIDC，开始准备隔离候选。先读中央
 `/home/jay1an/coder/development/docs/coordination/workers/ROUND7-IDENTITY-CANDIDATE.md`，共同字段
 和路由以该文件为准，不自行扩展冻结公开API。保全原分支`worker/w2-round6-auth-evidence`，

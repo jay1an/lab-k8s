@@ -1,0 +1,78 @@
+# R7首次验收：尚未通过，原W2/W4定向修订
+
+2026-11-16（新加坡）。用户已选择独立身份服务+官方Coder OIDC，本轮仍是本机隔离候选。
+本次已读两方报告、审查源码、导入并实际复验；没有修改worker实现或操作现网。
+
+## 已导入与已通过部分
+
+| 交付 | worker提交 | 统筹导入 |
+| --- | --- | --- |
+| W2最后的C2模板格式 | 102defd | d68a400 |
+| W2候选启动器/报告 | c51a1be | 6a3c2ed |
+| W4候选代码 | 754d204 | 0afff05 |
+| W4报告 | b90bc25 | 91df6d1 |
+
+W4两个新生成截图及其截图索引追加未导入源码，原图保存在忽略的
+`target/review-round7/worker-screenshots/`，不改worker分支。其他代码原样导入，非验收通过。
+
+- C2两份实际生成的模板fmt-check均0，v2在上传前确实执行formatter/check。证据
+  `target/review-round7/fmt-vjp2ufmu/review.json`；最后非功能小项关闭，C2整体已验收，
+  不重跑已通过的31项、A/B/C1或旧49/19/7。W2报告32项，本次统筹只针对性复验新增格式。
+- W2确实启动独立Keycloak、官方Coder、两随机库与实际Go构建的Policy；原自检8/8、退出0。
+  实际匿名/无效会话401、旧原生密码会话取得Lab/me与CSRF申请取消成立，不能当OIDC实证。
+- W4相关测试14/14、独立identity构建及原路由脚本12项通过；类型检查通过。
+  构建输出到独立target，未覆盖原dist或4190。首次路由命令因未指定identity dist被正确拒绝，
+  随后指定本次identity产物重跑通过，不算worker路由缺陷。
+- W4报告真实浏览器在Incorrect login type处停止，并准确列未执行项，没有伪造成功登录。
+
+## W2：OIDC身份、配置与运行生命周期未成立
+
+独立观察器`scripts/review/r7-identity-backend-review.py`执行原候选self-check，不修改请求
+或身份。只临时代理本次官方回调走HTTP协议，**不是新的真实浏览器验收**。
+原8/8仍过，独立1/8；证据`target/review-round7/backend-90665c62/review.json`。
+
+1. 本次随机库中member/labadmin都为`login_type=password`；两个真实OIDC流程均回调403，
+   后续users/me401，错误确为Incorrect login type。自检拿的是原生密码会话，且
+   real-session断言接受200/404、未比对期望UUID，不能证明候选身份已通。
+2. `LAB_POLICY_CODER_ACCESS_URL`被伪设成https同端口，而实际公开origin是http。
+   身份阶段可以不配置未接入的workspace/应用reader，不能制造一个不存在的TLS入口。
+3. Coder helper用自己的A.OUT，配置/日志不在候选run内，其父目录本次实测0775；
+   候选run0700不能证明Coder所有私有输出已归入该run。
+4. 正常self-check结束确实漏停本次Coder子进程（只登记到A.PROCESSES，候选finally未消费）；
+   两库自行删除，但Coder仍活。统筹仅按本次Popen对象terminate/wait清理，未扫旧进程。
+5. 源码审查：SIGTERM处理器在全部启动后才安装，TTL仅写expires_at没有执行到期退出，
+   未监控Keycloak，后台死亡可返回0。启动期handler确实为默认；本次未额外杀第二组进程
+   冒充完整信号/到期实测，需worker补有效生命周期回归。
+6. 启动前校验的四个负例（空userinfo、带path、带query、非有限TTL）均走到run目录创建。
+   该负例在目录创建处截停、未创建库/进程，证据`target/review-round7/inputs-8wzlngzc/review.json`。
+   旧handoff的source_ref=8599f2a并不包含启动器提交，需先提交实际代码再启动、记录正确来源。
+
+固定官方SDK/CreateUserRequest支持`login_type`，服务端OIDC已配置时接受OIDC建号；
+也可用已验证的官方convert-login。不得用SQL改login_type或开启自动注册来掩盖错误。
+
+## W4：固定代理目标与运行期退役未成立
+
+`scripts/review/r7-identity-proxy-review.mjs`只启动本次随机端口的模拟Coder/Policy和另一
+回环接收端，以`candidate-probe=synthetic`作无效测试Cookie，不触达外部或真实凭据。
+原路由正常，新边界1/5，证据`target/review-round7/proxy-6IJjdO/review.json`：
+
+- 正常origin-form请求确实到固定Coder。
+- absolute-form和`//host:port/path`请求都能覆盖`new URL(req.url,targetOrigin)`的authority，
+  实际命中交接中未登记的回环接收端，各1次，并带上该测试Cookie。HTTP与upgrade路径
+  存在相同构造，报告“请求不能决定目标”目前不成立。
+- 空userinfo `http://@127.0.0.1:<port>`在WHATWG规范化后被接受。
+- 预览启动时校验期限，运行超过expires_at后仍200并继续代理；handoff删除/替换也未观察。
+
+浏览器完整验收继续未完成。当前脚本只覆盖部分原清单，还需补两名真实登录身份、角色
+边界、浏览器内CSRF写/取消、外部回跳；完整origin/IdP填密位置及私有fixture也要核验，
+不能只比port。失败应立即停止，不能失败后继续打印笼统PASS。
+
+## 后续与边界
+
+仅原W2/W4按`docs/coordination/workers/ROUND7-FIXES.md`修订；可以并行，W4的真实
+浏览器链路等W2正确候选就绪后做。C2/A/B/C1及W1/W3不返工，不新worker/分支。
+R7后端/代理源码SHA分别为
+`9ab0c6e3fbba601ab3c54a30e5cc2284f7fa4cec1dd909e70dddd2aebbe62fa2`与
+`3960bfe3314c265f0f11c54b9bd9d8fb8407882c7bd70a426d0f17e63ce4d27b`。
+现网/已有Keycloak/4190保持；所有测试残留本次子进程、两库已清理。未执行root、集群写、
+真实库/账号、网关/TLS、NAS/PTY/IDE，不将本轮失败反向解释为已选架构不可行。

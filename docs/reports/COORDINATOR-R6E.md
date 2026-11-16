@@ -1,6 +1,6 @@
 # R6E统筹验收（持续更新）
 
-最新[C2核心验收](COORDINATOR-R6E-C2.md)已过：正常31/31、独立15/15、针对性5/5及单独故障注入通过；唯一新fixture格式小项随R7-W2补。用户已选定独立身份服务+官方Coder OIDC，进入[R7隔离候选](../coordination/workers/ROUND7-IDENTITY-CANDIDATE.md)，原W2/原W4，不新增worker/分支。A/B/C1不返工，现网未部署/切换，以下为历史。
+最新C2连同最后格式小项已全部验收，见[记录](COORDINATOR-R6E-C2.md)。用户已选定IdP+官方OIDC，原W2/W4进入R7后[首次候选验收未通过](COORDINATOR-R7.md)，须修真实身份/运行回收/代理边界，不返工A/B/C1/C2，以下为历史。
 
 最新结果见 [C1验收](COORDINATOR-R6E-C1.md)：原14、独立18、清理2均通过，C1已关闭。
 原W2进入C2有效同目标读写权限对照，A/B/C1不返工。

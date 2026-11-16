@@ -1,15 +1,15 @@
 # Worker 提示词
 
-**当前派工：[R7隔离身份候选](ROUND7-IDENTITY-CANDIDATE.md)。** 用户已明确选择独立身份服务+官方Coder OIDC；沿用原W2/原W4，不新增worker/分支。W2后端与W4入口可并行准备，W4真实联调等W2交接文件；现网/4190保持。C2核心验收通过，仅v2测试模板格式小项并入W2，不重跑历史矩阵。
+**当前派工：[R7定向修订](ROUND7-FIXES.md)。** [首次验收](../../reports/COORDINATOR-R7.md)未通过：原自检8项及14+12项通过，但真实OIDC失败、正常遗留进程、代理改向和过期漏拒已复现。沿用原W2/W4，不新增worker/分支；可并行修自己的部分，真实浏览器等W2正确后端。C2最终格式已关闭，其他已过项目不返工。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | 本轮本机验收通过，无需返工 |
-| W2 | [实际身份后端与受控启动交接](R7-W2-identity-backends.md) |
+| W2 | [实际OIDC、配置和候选生命周期](R7F-W2-oidc-lifecycle.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
-| W4 | [中文入口、同源预览与真实浏览器](R7-W4-identity-portal.md) |
+| W4 | [固定代理、运行退役与真实浏览器](R7F-W4-proxy-browser.md) |
 
-**原[5位鉴权评估](R6F-W2-five-character-auth-evaluation.md)的关键证据已验收**，正式路线现已选定。A/B/C1及C2权限/清理/分类不重做，唯一个格式小项随R7-W2完成；现成工具已就绪。旧109c866含生成环境，仍不得整体合入。
+**原[5位鉴权评估](R6F-W2-five-character-auth-evaluation.md)的关键证据已验收**，正式路线现已选定。A/B/C1/C2全部已关闭不重做；现成工具已就绪。旧109c866含生成环境，仍不得整体合入。
 
 下方R6均为历史派工，不重发；原[R6D](ROUND6-AUTH-FINISH.md)、[R6C](ROUND6-CLOSEOUT.md)、[R6J](ROUND6-JOINT.md)、[R6F](ROUND6-FIXES.md)及下面记录仅为历史，不重发已关闭任务。现场变更由联合步骤处理。
 
