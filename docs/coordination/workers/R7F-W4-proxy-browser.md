@@ -1,5 +1,7 @@
 # 原W4：修R7固定代理目标、退役，再完成真实浏览器
 
+本批真实OIDC/回收及代理/退役已通过，当前仅按[R7H-W2](R7H-W2-handoff-locale.md)与[R7H-W4](R7H-W4-browser-finish.md)收尾网页交接和浏览器；下文已过部分不重发。
+
 继续`worker/w4-round6-joint`，当前代码`754d204`、报告`b90bc25`，保全工作树，不新worker/分支。
 先读中央`docs/reports/COORDINATOR-R7.md`、`ROUND7-FIXES.md`及原共同handoff/路由约定。
 中文匿名入口、14项现有测试与12项路由已复现通过；真实浏览器受阻报告保留，不伪造成功。

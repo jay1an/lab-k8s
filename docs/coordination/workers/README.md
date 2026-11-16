@@ -1,13 +1,13 @@
 # Worker 提示词
 
-**当前派工：[R7定向修订](ROUND7-FIXES.md)。** [首次验收](../../reports/COORDINATOR-R7.md)未通过：原自检8项及14+12项通过，但真实OIDC失败、正常遗留进程、代理改向和过期漏拒已复现。沿用原W2/W4，不新增worker/分支；可并行修自己的部分，真实浏览器等W2正确后端。C2最终格式已关闭，其他已过项目不返工。
+**当前派工：R7网页交接与浏览器收尾。** [核心复验](../../reports/COORDINATOR-R7.md)已通过真实OIDC/角色/回收及代理/退役；只有W2临时proxy占端口、中文登录未启用、W4 login的handoff作用域待修。继续原W2/W4，不新增worker/分支；修后W2交活候选、W4做真实浏览器，旧矩阵不重跑。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | 本轮本机验收通过，无需返工 |
-| W2 | [实际OIDC、配置和候选生命周期](R7F-W2-oidc-lifecycle.md) |
+| W2 | [公开端口交接、中文登录与活候选](R7H-W2-handoff-locale.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
-| W4 | [固定代理、运行退役与真实浏览器](R7F-W4-proxy-browser.md) |
+| W4 | [handoff作用域与真实浏览器收尾](R7H-W4-browser-finish.md) |
 
 **原[5位鉴权评估](R6F-W2-five-character-auth-evaluation.md)的关键证据已验收**，正式路线现已选定。A/B/C1/C2全部已关闭不重做；现成工具已就绪。旧109c866含生成环境，仍不得整体合入。
 

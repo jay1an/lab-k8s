@@ -1,5 +1,7 @@
 # 原W2：修R7真实OIDC、身份配置和候选生命周期
 
+本批真实OIDC/回收及代理/退役已通过，当前仅按[R7H-W2](R7H-W2-handoff-locale.md)与[R7H-W4](R7H-W4-browser-finish.md)收尾网页交接和浏览器；下文已过部分不重发。
+
 继续`worker/w2-round6-auth-evidence`，当前`c51a1be`，保全提交/工作树，不新worker/分支。
 先读中央`docs/reports/COORDINATOR-R7.md`、`ROUND7-FIXES.md`与原R7共同交接约定。
 C2格式和旧证据已全过，不再跑32项/A/B/C1；统筹只指导验收，不代修源码。

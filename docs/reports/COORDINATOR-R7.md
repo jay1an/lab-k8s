@@ -1,4 +1,50 @@
-# R7首次验收：尚未通过，原W2/W4定向修订
+# R7验收：身份、回收与代理通过，网页交接和浏览器待完成
+
+## 最新R7F：核心修复已验证，三处剩余阻塞
+
+2026-11-16（新加坡）。W2 `6fc345b`已导入`040308c`；W4代码`64e9ed5`与报告`b270ecc`
+分别导入`b36d4eb`、`758bc23`。原实现未由统筹代修，仍只本机合成候选。
+
+实际复验：
+
+- W2正常自检原7/7，退出0；独立12项中10项通过，证据
+  `target/review-round7/backend-75def696/review.json`。两个实际新OIDC会话的Coder/Lab UUID
+  精确等于fixture，member=false/admin=true；无伪https配置，Coder私有文件归入0700 run，
+  启动前SIGTERM处理、正常全部进程/数据库回收均成立，统筹无保底清理。
+- 独立生命周期3/3，证据`target/review-round7/lifecycle-eb0bbc08/review.json`：
+  本次launcher PID/run/子进程身份握手后，coder_ready阶段TERM退出1，短TTL退出0，
+  精确杀本次Keycloak后退出1；三次handoff均撤回、子进程及本次库无残留、不需保底清理。
+  短TTL的ready后实际耗时约5.8秒（含退出清理）。原lifecycle_test以全局runs/hand off选阶段，
+  本次未原样重跑其5项，不把别的run当本次握手；DROP故障未由统筹再次重跑。
+- W4相关测试16/16、原正常路由12项、raw HTTP/upgrade/退役10项均过；独立原五项反例
+  5/5，证据`target/review-round7/proxy-9DAjPc/review.json`。改代理目标、空userinfo、过期
+  漏拒已修，删除/替换handoff的运行期退役成立。此前已建的独立identity dist复用，前端
+  应用本轮未改，不重跑无关61项/Go/旧鉴权矩阵，4190及原dist未覆盖。
+
+**进入真实浏览器验收前，现有三处明确阻塞：**
+
+1. W2自检的临时HTTPserver一直占着public_origin直到候选退出。handoff已ready时，统筹
+   实际启动W4预览，退出1并报端口被占用（本次54501）。要在发布交接前关闭临时proxy，
+   释放公开端口给W4，后台Coder/Policy/IdP继续活；不能只交一份self-check结束即消失的文件。
+2. 本次新realm实际internationalizationEnabled=false、defaultLocale为空，未启用中文登录。
+   固定包base/login/theme.properties列zh-CN，中文消息资源messages_zh_Hans存在；
+   W2配置新realm后由W4实际浏览器核对，不改已有Keycloak。
+3. W4浏览器程序login在main之外，直接引用main内的handoff，实际函数运行到IdP处会
+   `ReferenceError: handoff is not defined`。最小假Page运行预检已复现，未填任何私有凭据，
+   **不是实际浏览器结果**；证据`target/review-round7/browser-preflight-i6LRuq/review.json`。
+   首次VM预检漏提供Node URL全局（IZY8ub）是观察器准备问题，补齐后以上结果才用于判定。
+
+当前观察器SHA：W2 launcher
+`0e16cb5c37700a5cdbe6b5fa51808a276ca1b01183d1a301fa706619648c6e44`。
+W2报告仍夹旧cand-48ceb0b45f/https别名，按当前源码实测接受，不把旧正文当新状态；
+下一份应清理历史与提供包含当前源码的新活handoff，真实浏览器不得省略。
+
+仅原W2按`R7H-W2-handoff-locale.md`、原W4按`R7H-W4-browser-finish.md`收尾；
+先各修小项，W4真实浏览器等W2活环境，原OIDC/回收/代理与A/B/C1/C2不返工。
+R7尚未端到端通过，不新增worker/分支，不改变已选路线。所有本次复验环境已自行清理；
+现网、已有Keycloak、4190及root/集群/真实库/网关/NAS/PTY/IDE现场边界不变。
+
+## 首次验收（历史，阻塞已部分关闭）
 
 2026-11-16（新加坡）。用户已选择独立身份服务+官方Coder OIDC，本轮仍是本机隔离候选。
 本次已读两方报告、审查源码、导入并实际复验；没有修改worker实现或操作现网。

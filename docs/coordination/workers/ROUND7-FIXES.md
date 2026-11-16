@@ -1,5 +1,7 @@
 # R7修订：原W2/W4，先补真实身份与代理边界
 
+本批真实OIDC/回收及代理/退役已通过，当前仅按[R7H-W2](R7H-W2-handoff-locale.md)与[R7H-W4](R7H-W4-browser-finish.md)收尾网页交接和浏览器；下文已过部分不重发。
+
 先读`/home/jay1an/coder/development/docs/reports/COORDINATOR-R7.md`。
 两方已导入`integration/review-round6-closeout`，R7首次未通过，不能开始现场部署。
 继续原W2/W4、原分支，不新增worker/代理；W1/W3、C2/A/B/C1不返工。

@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -99,8 +100,25 @@ def main():
             do_GET = forward
             do_POST = forward
 
-        proxy = ThreadingHTTPServer(('127.0.0.1', public_port), Proxy)
-        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        with socket.socket() as probe:
+            try:
+                probe.bind(('127.0.0.1', public_port))
+                available = True
+            except OSError:
+                available = False
+        observe('ready-handoff-releases-public-port-for-w4', available)
+        proxy = None
+        if available:
+            proxy = ThreadingHTTPServer(('127.0.0.1', public_port), Proxy)
+            threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        else:
+            preview = subprocess.run([
+                '/home/jay1an/coder/tools/node/node-v22.20.0-linux-x64/bin/node',
+                str(ROOT / 'web/lab-portal/integration/identity-preview.mjs'),
+                '--handoff', str(Path(state['run_dir']) / 'handoff.json'),
+                '--dist', str(ROOT / 'target/review-round7/portal-identity-build'),
+            ], capture_output=True, text=True, timeout=10)
+            state['w4_preview_start'] = {'exit': preview.returncode, 'error': preview.stderr.strip()[-180:]}
         try:
             db = state['coder_db']
             query = "SELECT jsonb_agg(jsonb_build_object('id',id,'username',username,'login_type',login_type)) FROM users WHERE username IN ('member','labadmin')"
@@ -119,20 +137,32 @@ def main():
                 except ValueError:
                     detail = {'incorrect_login_type': 'Incorrect login type' in body}
                 observe(user['alias'] + '-actual-oidc-authenticates-original-uuid', st == 200 and me.get('id') == user['coder_user_id'], callback_status=status, me_status=st, error=detail)
+                lab_st, _, lab_body, _ = worker.A.http('GET', handoff['policy_public_origin'] + '/api/v2/lab/platform/me', opener=opener)
+                lab = json.loads(lab_body) if lab_st == 200 else {}
+                subject = lab.get('subject', {})
+                observe(user['alias'] + '-fresh-oidc-lab-uuid-and-role', lab_st == 200 and subject.get('coder_user_id') == user['coder_user_id'] and subject.get('is_admin') is user['lab_admin'], status=lab_st, role=subject.get('is_admin'))
+            idp = urlsplit(handoff['idp_issuer'])
+            realm = idp.path.rsplit('/', 1)[1]
+            admin = worker.A.KC(f'{idp.scheme}://{idp.netloc}', 'admin', 'admin-password')
+            admin.login()
+            realm_st, realm_body = admin.call('GET', '/realms/' + realm)
+            realm_data = json.loads(realm_body) if realm_st == 200 else {}
+            observe('candidate-idp-default-language-is-chinese', realm_data.get('internationalizationEnabled') is True and str(realm_data.get('defaultLocale', '')).startswith('zh'), enabled=realm_data.get('internationalizationEnabled'), default_locale=realm_data.get('defaultLocale'))
             observe('identity-only-config-does-not-invent-tls-origin', not state.get('policy_access_url') or state['policy_access_url'] == handoff['public_origin'], configured_access=state.get('policy_access_url'), public_origin=handoff['public_origin'])
             config = Path(state['coder_config'])
             run = Path(state['run_dir'])
             observe('coder-private-files-belong-to-candidate-run', config.is_relative_to(run), config_parent_mode=oct(config.parent.stat().st_mode & 0o777), under_this_run=config.is_relative_to(run))
             observe('sigterm-is-handled-during-startup', callable(state.get('startup_sigterm_handler')))
         finally:
-            proxy.shutdown()
-            proxy.server_close()
+            if proxy is not None:
+                proxy.shutdown()
+                proxy.server_close()
 
     def write_capture(path, *a, **kw):
         result = original_write(path, *a, **kw)
-        if path.name == 'browser-fixtures.json':
+        if path.name == 'results.json' and path.parent == worker.A.OUT:
             state['run_dir'] = str(path.parent)
-            check_oidc(json.loads((path.parent / 'handoff.json').read_text()), json.loads(path.read_text()))
+            check_oidc(json.loads((path.parent / 'handoff.json').read_text()), json.loads((path.parent / 'browser-fixtures.json').read_text()))
         return result
 
     worker.A.psql = psql_capture
@@ -168,6 +198,7 @@ def main():
     observe('normal-return-drops-own-databases', not db_left, remaining_owned_count=len(db_left))
     result = {'source_sha256': hashlib.sha256(SOURCE.read_bytes()).hexdigest(), 'worker_exit': code, 'error_type': error,
               'worker_cases': worker.RESULTS, 'observations': observations, 'candidate_run': state.get('run_dir'),
+              'w4_preview_start': state.get('w4_preview_start'),
               'coordinator_fallback_cleanup': fallback}
     with os.fdopen(os.open(out / 'review.json', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as stream:
         json.dump(result, stream, indent=2)
