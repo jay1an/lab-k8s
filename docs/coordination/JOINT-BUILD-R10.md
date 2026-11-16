@@ -1,9 +1,9 @@
 # 首个联合窗口：工具、配额辅助程序与镜像归档
 
-状态：**用户已回复“确认”，本窗口构建范围已授权，无需再次确认**。依据用户
-“最好 root 让我们验收的时候来做”及 [权限约定](PRIVILEGED-OPERATIONS.md)，本次确认
-不包含部署。执行进度见 [R10 记录](../reports/COORDINATOR-R10.md)。当前 sudo 要求终端
-输入密码，正在等待工具安装；其余普通用户预检和构建暂存已完成。
+状态：**本窗口已完成，四份归档与 helper 编译通过**，见 [R10 验收](../reports/COORDINATOR-R10.md)。
+用户已回复“确认”并完成工具安装；随后全部镜像采用普通用户隔离构建，不再需要 sudo。
+最终交付 `/home/jay1an/coder/target-r10/build-20261116T155227Z`。下列步骤保留为复现说明，
+已完成的步骤不重做、不覆盖原产物。本轮确认不包含部署。
 W1 离线发布包已通过 [独立验收](../reports/COORDINATOR-R9E.md)，四 worker 暂停。
 
 ## 本窗口范围
@@ -33,7 +33,7 @@ apt-get -s --no-install-recommends --no-upgrade install buildah gcc
 
 输入包保持原样，所有产物放新目录；不得修改原包 manifest 中的 null 来伪装已构建。
 
-## 2. 安装（仅用户确认后）
+## 2. 安装（用户已完成）
 
 ```sh
 sudo apt-get --no-install-recommends --no-upgrade install buildah gcc
@@ -54,36 +54,40 @@ python3 scripts/storage/build-helper.py --output target/storage-build-r10-v1
 脚本检查 amd64 ELF，记录源码、binary SHA 和编译器。保存 `build.json` 与编译器版本；
 这一步只编译，**不运行辅助程序，不设置 setuid，不部署，不对磁盘写 quota**。
 
-## 4. 镜像暂存与构建（联合管理员步骤）
+## 4. 镜像暂存与构建（实测采用普通用户）
 
 使用新目录，例如 `/home/jay1an/coder/development/target/joint-build-r10-v1`；若存在就选新的
 运行编号，不复用旧结果。记录该次绝对目录为 `R10_STAGE`（不改 HOME/CODEX_HOME）。
 复制已校验包的四个 `contexts/` 到该目录，保留原包；创建本轮空认证文件，公开拉取不登录
-registry、不注入任何平台凭据。构建存储单独设置为
-`/var/lib/lab-r10-build-v1` 和 `/run/lab-r10-build-v1`，先检查这两个目录未被其它任务占用。
-本轮操作只使用这些目录，不连接 Docker/containerd socket，不执行全局 prune。
+registry、不注入任何平台凭据。安装后 `buildah unshare true` 实测通过，因此实际构建存储
+为本次 `R10_STAGE/rootless-store` 与 `R10_STAGE/rootless-runroot`；原计划的管理员目录
+`/var/lib/lab-r10-build-v1`、`/run/lab-r10-build-v1` 未创建。只使用本轮存储，不连接
+Docker/containerd socket，不执行全局 prune。
 
 Portal 原 FROM 为固定版本 tag `nginx:1.27-alpine`。在暂存副本中将**唯一 FROM**等价固定到
 下表 linux/amd64 digest，保存前后 Dockerfile 与该次差异；不改 HTML、Nginx 配置或源码。
 三个 Go context 已固定 Postgres base digest，先核对原 FROM 一致。
 
-以下为四个 context 逐个执行的命令模板；`SERVICE` 仅取 `lab-policy`、`lab-runtime`、
+以下为四个 context 逐个执行的实际命令模板；`SERVICE` 仅取 `lab-policy`、`lab-runtime`、
 `lab-resources`、`lab-portal`。执行时填入本轮真实 `R10_STAGE`，归档文件不得覆盖。
+先将已校验的 PostgreSQL OCI 缓存加载到该独立构建存储；三个 Go 服务的
+`R10_PULL_POLICY=never`，Portal 为 `missing`。完整命令和各步 exit 见交付包 provenance。
 
 ```sh
-sudo buildah --storage-driver vfs \
-  --root /var/lib/lab-r10-build-v1 --runroot /run/lab-r10-build-v1 \
+buildah --storage-driver vfs \
+  --root "$R10_STAGE/rootless-store" --runroot "$R10_STAGE/rootless-runroot" \
   bud --arch amd64 --isolation oci --runtime /usr/bin/runc --network none \
+  --http-proxy=false --pull="$R10_PULL_POLICY" \
   --authfile "$R10_STAGE/auth.json" \
   --iidfile "$R10_STAGE/$SERVICE.iid" \
   -t "localhost/$SERVICE:r10-v1" "$R10_STAGE/contexts/$SERVICE"
 
-sudo buildah --storage-driver vfs \
-  --root /var/lib/lab-r10-build-v1 --runroot /run/lab-r10-build-v1 \
+buildah --storage-driver vfs \
+  --root "$R10_STAGE/rootless-store" --runroot "$R10_STAGE/rootless-runroot" \
   push --authfile "$R10_STAGE/auth.json" \
   --digestfile "$R10_STAGE/$SERVICE.manifest-digest" \
   "localhost/$SERVICE:r10-v1" \
-  "oci-archive:$R10_STAGE/$SERVICE.oci.tar:localhost/$SERVICE:r10-v1"
+  "oci-archive:$R10_STAGE/archives/$SERVICE.oci.tar:localhost/$SERVICE:r10-v1"
 ```
 
 `push` 的目标是本地 OCI 文件，不是远程 registry。`--network none` 限制 Dockerfile RUN，

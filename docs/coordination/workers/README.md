@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R10已授权构建完成，继续暂停四worker，无需新开。** [本轮验收](../../reports/COORDINATOR-R10.md)，定位 `coordination-round10-build-accepted-v1`：四镜像归档实际内容4/4，静态helper编译与来源校验通过，交付包58文件全SHA通过。下一现场窗口由用户与统筹准备真实输入/回滚后确认；不重复下方旧封装修复，不因有镜像摘要就宣称集群已部署。
+
 **R9E已验收关闭：四worker暂时均无需执行新任务。** 见[统筹独立验收](../../reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品冻结61ebbe4。发布包12项、真实重建/发货网页9项、新包再12项全部通过；不重发下方旧修复，不新增worker。下一步由用户与统筹按[联合构建计划](../JOINT-BUILD-R10.md)处理管理员窗口，worker不据此获得root/集群权限。以下为历史。
 
 **当前仅原W1：[R9发布执行修订](R9E-W1-executable-release.md)**，review定位`coordination-round9-execution-review-v1`，产品冻结61ebbe4。成品基础12项过，实际重建/README/发货Nginx仍有错误，见[报告](../../reports/COORDINATOR-R9F.md)；不重做旧功能，不给W2/W3/W4派工、不新worker。下方均为历史。
