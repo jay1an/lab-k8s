@@ -1,4 +1,4 @@
-export type PortalEnvironment = 'production' | 'review' | 'demo'
+export type PortalEnvironment = 'production' | 'review' | 'demo' | 'identity'
 
 /**
  * 部署环境标识与演示能力开关。`live` 只表示网页通过 HTTP 访问后台，
@@ -6,11 +6,12 @@ export type PortalEnvironment = 'production' | 'review' | 'demo'
  */
 export const PORTAL_ENVIRONMENT: PortalEnvironment = (() => {
   const value = import.meta.env.VITE_PORTAL_ENV
-  if (value === 'review' || value === 'demo' || value === 'production') return value
+  if (value === 'review' || value === 'demo' || value === 'identity' || value === 'production') return value
   return 'production'
 })()
 
 export const IS_REVIEW = PORTAL_ENVIRONMENT === 'review'
+export const IS_IDENTITY = PORTAL_ENVIRONMENT === 'identity'
 
 /**
  * 正式候选构建关闭 fixture；即使显式 `?mode=fixture` 也不会加载合成数据。
@@ -25,6 +26,8 @@ export function environmentLabel(): string {
       return '评审环境'
     case 'demo':
       return '演示环境'
+    case 'identity':
+      return '回环身份候选'
     default:
       return '生产候选'
   }

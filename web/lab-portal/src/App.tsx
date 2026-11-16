@@ -5,6 +5,7 @@ import { AppShell } from './components/AppShell'
 import { Alert, ErrorState, LoadingPage, PageHeader } from './components/ui'
 import { copy } from './i18n/zh'
 import { coderLoginHref } from './lib/session'
+import { IS_IDENTITY } from './lib/environment'
 import { OverviewPage } from './pages/OverviewPage'
 import { RequestsPage } from './pages/RequestsPage'
 import { NewRequestPage } from './pages/NewRequestPage'
@@ -39,11 +40,16 @@ function AppRoutes() {
   if (sessionExpired) {
     return (
       <div className="standalone">
+        {IS_IDENTITY ? (
+          <div className="preview-banner" role="status">
+            <strong>{copy.app.identityBannerTitle}</strong> {copy.app.identityBannerBody}
+          </div>
+        ) : null}
         <div className="standalone-card">
-          <h1>{copy.errors.session}</h1>
-          <p>{copy.errors.sessionBody}</p>
+          <h1>{IS_IDENTITY ? copy.app.identitySessionTitle : copy.errors.session}</h1>
+          <p>{IS_IDENTITY ? copy.app.identitySessionBody : copy.errors.sessionBody}</p>
           <a className="btn btn-primary" href={coderLoginHref()}>
-            {copy.errors.signIn}
+            {IS_IDENTITY ? copy.app.identitySignIn : copy.errors.signIn}
           </a>
         </div>
       </div>
@@ -53,6 +59,11 @@ function AppRoutes() {
   if (!me) {
     return (
       <div className="standalone">
+        {IS_IDENTITY ? (
+          <div className="preview-banner" role="status">
+            <strong>{copy.app.identityBannerTitle}</strong> {copy.app.identityBannerBody}
+          </div>
+        ) : null}
         <div className="standalone-card standalone-wide">
           <PageHeader title={copy.app.name} description="本页需要 Coder 会话，并需要 Lab API 可用。" />
           <ErrorState error={error} onRetry={reload} />

@@ -141,3 +141,25 @@ screenshots/            中文截图与说明
   [`deploy/lab-portal-candidate/`](../../deploy/lab-portal-candidate/README.md)；
   `npm run package:release` 生成 `target/lab-portal-release/manifest.json`（产物不入 Git）。
 - 登录只跳官方 `/login?redirect=%2Flab%2F`，门户不收集密码、不签发会话、URL 不带 token。
+
+## R7 回环身份候选（独立于 4190）
+
+```sh
+npm run build:identity          # VITE_PORTAL_ENV=identity，禁 fixture
+node integration/identity-preview.mjs --handoff /abs/path/handoff.json --dist dist
+# 默认使用 handoff.public_origin 端口（共同输入为 4290；本次 W2 交接为 4291）
+```
+
+- 只接受 W2 的 `lab.identity-candidate.v1` handoff：绝对路径、目录 0700/文件 0600、
+  `backends_ready`、`synthetic=true`、未过期、四个回环 origin 端口互异；拒绝外部
+  origin、userinfo、路径/query、https、4190。
+- 路由：`/lab/` 静态；`/api/v2/lab/platform` 精确前缀 → Policy 公共 listener；其余
+  `/api/v2/**`、`/login`、官方页面 → Coder；`/internal` 一律 404。查询串完整转发，
+  Cookie/CSRF 原样透传，不注入服务 token，不根据请求参数选目标。
+- 页面横幅明确“回环身份候选；资源、存储与连接尚未接入”；未登录显示中文“需要登录”，
+  登录只跳官方 `/login?redirect=/lab/`，门户不收密码/不签会话。
+- 边界实测：`node integration/identity-routing-check.mjs`（fake 后端只验证路由/失败关闭，
+  不证明登录成功）。
+
+真实浏览器联调必须使用 W2 `target/identity-candidate/<id>/handoff.json` 与私有
+`browser-fixtures.json`；没有就绪/可用后端时不构造假登录，也不退回 fixture。

@@ -5,7 +5,7 @@ import { tierLabel } from '../lib/format'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
-import { environmentLabel, IS_REVIEW } from '../lib/environment'
+import { environmentLabel, IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
 interface NavItem {
   to: string
@@ -128,6 +128,11 @@ export function AppShell({ children }: { children?: ReactNode }) {
       </aside>
 
       <main className="main">
+        {IS_IDENTITY ? (
+          <div className="preview-banner" role="status">
+            <strong>{copy.app.identityBannerTitle}</strong> {copy.app.identityBannerBody}
+          </div>
+        ) : null}
         {IS_REVIEW ? (
           <div className="preview-banner" role="status">
             <strong>{copy.app.reviewBannerTitle}</strong> {copy.app.reviewBannerBody}

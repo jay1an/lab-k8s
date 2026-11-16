@@ -139,6 +139,12 @@ async function main() {
       viewport: { width: 1200, height: 800 },
     })
   }
+  if (process.env.IDENTITY_BASE) {
+    await capture(browser, '22-identity-entry', {
+      url: `${process.env.IDENTITY_BASE}/lab/`,
+      viewport: { width: 1200, height: 800 },
+    })
+  }
   await capture(browser, '18-workspaces-stopped-after-refresh', {
     url: fixture('workspaces', 'basic', 'stopped'),
     viewport: { width: 1440, height: 1200 },
