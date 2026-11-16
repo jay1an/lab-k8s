@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+R10窗口已获用户“确认”，安装工具/编译helper/四镜像本地归档的范围无需重复批准；[执行记录](../reports/COORDINATOR-R10.md)。普通用户预检与暂存完成，当前等待服务器终端的sudo交互安装，工具就绪后继续同一任务；不新增worker，不越界到部署/导入/真实数据或网关。
+
 当前[R9E离线封装已通过](../reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品61ebbe4。发布验证12/12、实际重建与发货资源9/9，新包再12/12；原W1修复关闭，四worker暂停。下一步由用户/统筹按[首个联合构建窗口](JOINT-BUILD-R10.md)确认工具安装、helper编译和四镜像本地归档；本次构建确认不含部署/导入/账号库/NFS/网关。旧平台保数据退役，过期演示不恢复，不新增worker。以下为历史。
 
 当前[R9F成品12项过、实际执行未过](../reports/COORDINATOR-R9F.md)。仅[原W1修重建器、发货Nginx与README](workers/R9E-W1-executable-release.md)；必须用程序新生成的包也过12项，真实返回JS/JSON/health。既有binary/HTML/provider与存储依赖/公开挂载不重做，不新增worker，不放开现场写。业务代码冻结61ebbe4保持，原4320已TTL关闭。以下为历史。
