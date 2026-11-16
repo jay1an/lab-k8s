@@ -60,6 +60,9 @@ WORKDIR /var/lib/%s
 ENTRYPOINT ["/usr/local/bin/%s"]
 """ % (svc,svc,svc,svc,svc,svc))
     nginx=git(a.source,"show",frozen+":"+FROZEN_NGINX)
+    expected_nginx=json.loads((out/"portal-html/build-metadata.json").read_text())["inputs"]["nginx_conf_sha256"]
+    if hashlib.sha256(nginx.encode()).hexdigest()!=expected_nginx:
+        raise SystemExit("frozen nginx.conf does not match the verified HTML metadata")
     cd=out/"contexts/lab-portal"; cd.mkdir(parents=True,exist_ok=True)
     copy(out/"portal-html",cd/"html"); (cd/"nginx.conf").write_text(nginx)
     (cd/"Dockerfile").write_text("""FROM docker.io/library/nginx:1.27-alpine
@@ -117,6 +120,10 @@ Imports/pushes and DNS/TLS/Secret/UUID work remain joint steps; no real digests 
         components.append({"name":name,"binary":"bin/"+name,"sha256":sha(out/"bin"/name),"imageDigest":None,
           "buildContext":"contexts/"+name,"dockerfile":"contexts/"+name+"/Dockerfile",
           "buildCommand":"buildah bud --arch amd64 -t registry.lab.internal/%s:r9e contexts/%s"%(name,name)})
+    components.append({"name":"lab-policy-helper","binary":"bin/lab-policy-helper",
+      "sha256":sha(out/"bin/lab-policy-helper"),"imageDigest":None,
+      "buildContext":"contexts/lab-policy","dockerfile":"contexts/lab-policy/Dockerfile",
+      "buildCommand":"buildah bud --arch amd64 -t registry.lab.internal/lab-policy:r9e contexts/lab-policy"})
     components.append({"name":"lab-storage","entrypoint":"lab-storage/run-storagectl","imageDigest":None,
       "source":"services/lab-storage"})
     manifest={"version":1,"sourceRef":base["sourceRef"],"frozenCodeRef":frozen,
