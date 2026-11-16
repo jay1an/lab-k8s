@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R7核心修复已通过，网页交接与真实浏览器待完成**，见[最新记录](reports/COORDINATOR-R7.md)。W2原7项及独立实际OIDC/UUID/角色、正常回收与3种生命周期通过；W4相关16、正常路由12、raw10及独立5项通过。剩余W2临时proxy占网页端口、中文登录未启用，W4浏览器login引用了作用域外handoff。仅原W2/原W4按[当前收尾提示词](coordination/workers/README.md)处理并完成浏览器；已过身份/回收/代理与A/B/C1/C2不返工，不新增worker/分支。现网/已有Keycloak/4190和全部现场边界不变，尚未端到端通过。以下为历史。
+**R7本机中文身份候选验收通过，进入用户页面联合验收**，见[最新记录](reports/COORDINATOR-R7.md)和[页面入口/反馈](coordination/PORTAL-REVIEW-R7.md)。W2原9/9、统筹独立12/12和真实浏览器整链复跑均过：中文五位OIDC、同UUID、成员/管理员权限、刷新隔离及CSRF申请/取消成立。当前4302候选到2026-11-16 18:18:31 SGT自动退役。W2/W4本轮完成，暂不新派工；页面意见汇总后给原W4，其他已过项目不返工。不新增worker/分支，资源/存储/原生连接及正式TLS未接，现网/已有Keycloak/4190及现场边界保持。以下为历史。
 
 **最新：第五轮本机集成验收通过**，产品合成点 `287a685`，完整定位 `coordination-round5-integrated-v1`，详见 [R5J统筹报告](reports/COORDINATOR-R5J.md)。原24项、3个数字边界、Go/独立PG/vet、前端44项通过；实际LiveApi原9项与新增8项都在同一源码版本通过（新8项另跑部分故障一轮）。健康资源200、CPU=124m、非法cursor400、跨用户404、停止后无ready均符合预期。当前可[联合验收中文网页](coordination/PORTAL-PREVIEW.md)，统一4190；实际Lab服务/隔离库，上游Kube/资源/账号/工作区为评审数据，真实终端/IDE与集群/NAS仍待现场。原worker不重发旧任务，界面意见集中[记录](coordination/PORTAL-REVIEW-R5.md)后给W4。root、集群写、现网部署未执行。下方保留各阶段历史。
 

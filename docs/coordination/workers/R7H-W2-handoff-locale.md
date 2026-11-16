@@ -1,5 +1,7 @@
 # 原W2：仅补公开端口交接、中文登录页并保留活候选
 
+本收尾已交付并通过统筹原9/9、独立12/12及真实浏览器复跑，正式关闭。当前进入[用户页面联合验收](../PORTAL-REVIEW-R7.md)，不重复执行下文任务。
+
 继续`worker/w2-round6-auth-evidence`，当前`6fc345b`；保全工作树，不新worker/分支。
 中央`docs/reports/COORDINATOR-R7.md`最新R7F复验已接受：真实OIDC两用户/同UUID/正确Lab角色、
 无伪https配置、私有输出归属、正常回收及独立启动TERM/短TTL/Keycloak退出三场景。
