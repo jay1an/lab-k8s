@@ -50,6 +50,50 @@ def secret_ref(value, path):
          f"{path}: test-looking Secret name")
 
 
+def upgrade_platform(cfg):
+    """Adapt the existing LabPlatformCandidate into the single cluster contract."""
+    if cfg.get("kind") == "LabClusterCandidate":
+        return cfg
+    need(cfg.get("kind") == "LabPlatformCandidate", "unsupported candidate kind")
+    cluster = cfg.get("cluster")
+    need(isinstance(cluster, dict), "platform candidate must carry a cluster block")
+    coder = cfg["coder"]
+    policy = cfg["policy"]
+    merged = {
+        "kind": "LabClusterCandidate",
+        "api_version": "lab.internal/cluster-candidate/v1",
+        "environment": cfg.get("environment"),
+        "production_ready": cfg.get("production_ready"),
+        "idp": cluster["idp"],
+        "coder": {
+            "access_url": coder["access_url"],
+            "app_hostname": coder["app_hostname"],
+            "internal_url": coder["internal_url"],
+            "namespace": coder["namespace"], "service": coder["service"], "port": coder["port"],
+            "roles": {"member": "member", "owner": "owner", "lab_admin_separate": True},
+            "admin_secret": cluster["admin_secret"],
+            "read_token_secret": coder["read_token_secret"],
+            "read_token_scopes": ["workspace:read", "template:read", "user:read"],
+        },
+        "templates": {tid: {"name": spec["name"], "pool": spec["pool"],
+                            "version_id": spec.get("version_id"),
+                            "helper": "lab-policy-helper", "admission": "required",
+                            "allowed_member_roles": ["member"], "editable_by_members": False}
+                      for tid, spec in cfg["templates"].items()},
+        "identities": cluster["identities"],
+        "policy": {
+            "public_listen": policy["public_listen"], "internal_listen": policy["internal_listen"],
+            "allowed_origins": coder["allowed_origins"],
+            "home": cluster["home"], "gpu": cluster["gpu"],
+            "require_home_ready_before_template": True,
+            "ledger": cluster["ledger"],
+        },
+        "registration": cluster["registration"],
+        "identity_evidence": cfg["identity_evidence"],
+    }
+    return merged
+
+
 def validate(cfg, for_render=False):
     need(cfg.get("kind") == "LabClusterCandidate", "kind must be LabClusterCandidate")
     need(cfg.get("api_version") == "lab.internal/cluster-candidate/v1", "unsupported api_version")
@@ -57,11 +101,12 @@ def validate(cfg, for_render=False):
         if isinstance(value, str) and PLACEHOLDER.search(value) and value not in ("",):
             raise Invalid(f"placeholder value {value!r}")
 
-    phase_b = all(i.get("coder_user_id") for i in cfg["identities"])
+    identities_ready = all(i.get("coder_user_id") for i in cfg["identities"])
     idp = cfg["idp"]
     issuer = urlsplit(idp["issuer"])
     need(issuer.scheme == "https" and issuer.hostname, "idp.issuer must be https with host")
     need(idp["tls"] is True and idp["persistent"] is True, "identity service must use TLS and a persistent store")
+    need("@" not in issuer.netloc, "idp.issuer must not contain userinfo (including empty @)")
     need(idp["reuse_existing_realm"] is False, "a fresh realm is required; existing realms are not reused")
     need(idp["signup_enabled"] is False, "unknown self-signup must stay disabled")
     need(idp["password_min_length"] == 5, "five-character password policy must stay enabled")
@@ -69,6 +114,7 @@ def validate(cfg, for_render=False):
     redirect = urlsplit(idp["redirect_uri"])
     need(redirect.scheme == "https", "OIDC redirect must be https")
     need(redirect.path == "/api/v2/users/oidc/callback", "redirect path must be the official callback")
+    need("@" not in redirect.netloc, "redirect must not contain userinfo")
 
     coder = cfg["coder"]
     access = urlsplit(coder["access_url"])
@@ -81,23 +127,29 @@ def validate(cfg, for_render=False):
          "policy read token must use minimal read scopes")
     secret_ref(coder["admin_secret"], "coder.admin_secret")
     secret_ref(coder["read_token_secret"], "coder.read_token_secret")
-    need(coder["access_url"] in (cfg["policy"]["allowed_origins"] or []),
-         "Policy AllowedOrigins must equal the public Coder origin")
+    def origin(u):
+        port = u.port or (443 if u.scheme == "https" else 80)
+        return (u.scheme, u.hostname, port)
+    need("@" not in access.netloc, "coder.access_url must not contain userinfo")
+    need(origin(redirect) == origin(access), "OIDC callback origin must equal the Coder access origin")
+    origins = cfg["policy"]["allowed_origins"] or []
+    need(len(origins) == 1 and origin(urlsplit(origins[0])) == origin(access),
+         "Policy AllowedOrigins must be exactly the public Coder origin")
 
     templates = cfg["templates"]
     need(isinstance(templates, dict), "templates must be a mapping")
-    if phase_b:
-        need(bool(templates), "at least one approved template is required for phase B")
     for tid, spec in templates.items():
         uuid_v4(tid, f"templates.{tid}")
         need(spec.get("editable_by_members") is False, f"templates.{tid}: members must not edit templates")
+        need(spec.get("allowed_member_roles") == ["member"], f"templates.{tid}: member-only ACL required")
         need(spec.get("helper") == "lab-policy-helper", f"templates.{tid}: controlled helper required")
         need(spec.get("admission") == "required", f"templates.{tid}: admission required")
         need(spec.get("pool") in ("cpu", "gpu-standard", "gpu-premium"), f"templates.{tid}: unknown pool")
         if spec.get("version_id"):
             uuid_v4(spec["version_id"], f"templates.{tid}.version_id")
         else:
-            need(not phase_b, f"templates.{tid}.version_id missing for phase B")
+            need(not identities_ready or not spec.get("publish", True),
+                 f"templates.{tid}.version_id missing while publish is requested")
 
     identities = cfg["identities"]
     need(len(identities) == 2, "exactly two synthetic identities are required")
@@ -106,6 +158,10 @@ def validate(cfg, for_render=False):
     need([i["lab_admin"] for i in identities if i["alias"] == "member"] == [False], "member alias must not be Lab admin")
     seen = set()
     for ident in identities:
+        need(re.fullmatch(r"[a-z][a-z0-9-]{2,63}", ident["username"]) is not None,
+             "username must be a safe normalized identifier")
+        need(re.fullmatch(r"[a-z0-9][a-z0-9.-]*@[a-z0-9.-]+", ident["email"]) is not None,
+             "email must be a safe normalized address")
         need(ident["email"].endswith("@users.coder.invalid"), "identities must use the reserved domain")
         for field in ("coder_user_id",):
             if ident[field]:
@@ -134,7 +190,7 @@ def validate(cfg, for_render=False):
                  "helper": "lab-policy-helper"},
          "registration must come from trusted Policy/template/helper only")
     evidence = cfg["identity_evidence"]
-    if phase_b:
+    if identities_ready:
         need(evidence.get("verified") is True, "identity_evidence.verified is required for phase B")
         need(evidence.get("verification_ref"), "identity_evidence.verification_ref is required")
     return "ok"
@@ -151,16 +207,27 @@ def walk(obj, path):
         yield obj
 
 
+def sql_str(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def render(cfg, out):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
-    phase_b = all(i.get("coder_user_id") for i in cfg["identities"])
+    identities_ready = all(i.get("coder_user_id") for i in cfg["identities"])
+    templates_ready = bool(cfg["templates"]) and all(s.get("version_id") for s in cfg["templates"].values())
+    stage_state = "infrastructure_ready" if identities_ready else "blocked_waiting_identities"
     w1 = {"schema_version": "lab.cluster-w1-input.v1",
-          "state": "ready" if phase_b else "blocked_waiting_identities",
+          "state": stage_state,
+          "stages": {"identities_known": identities_ready, "home_inputs_ready": identities_ready,
+                     "template_published": templates_ready, "member_start_enabled": templates_ready},
           "identities": [{"alias": i["alias"], "coder_user_id": i["coder_user_id"],
                           "home_capacity_bytes": cfg["policy"]["home"]["capacity_bytes"],
                           "quota_enforced": True, "volume_name": None} for i in cfg["identities"]],
           "note": "volume/project/UID are assigned by W1 during Home registration"}
     w3 = {"schema_version": "lab.cluster-w3-input.v1",
+          "state": stage_state,
+          "stages": {"identities_known": identities_ready, "namespace_inputs_ready": identities_ready,
+                     "template_published": templates_ready, "member_start_enabled": templates_ready},
           "public_origin": cfg["coder"]["access_url"],
           "idp": {"issuer": cfg["idp"]["issuer"], "redirect_uri": cfg["idp"]["redirect_uri"],
                   "signup_enabled": False, "password_min_length": 5, "default_locale": "zh-CN"},
@@ -169,37 +236,34 @@ def render(cfg, out):
           "templates": {tid: {"pool": s["pool"], "version_id": s.get("version_id"),
                               "allowed_roles": s["allowed_member_roles"]}
                         for tid, s in cfg["templates"].items()},
-          "policy": {"public": "lab-policy-public:8099", "internal": "lab-policy-internal:8100"},
-          "state": "ready" if phase_b else "blocked_waiting_identities"}
+          "policy": {"public": "lab-policy-public:8099", "internal": "lab-policy-internal:8100"}}
     (out / "w1_inputs.json").write_text(json.dumps(w1, indent=2) + "\n")
     (out / "w3_inputs.json").write_text(json.dumps(w3, indent=2) + "\n")
-    lines = ["-- R8 Policy seed plan; run only against a fresh candidate DB.",
-             "BEGIN;"]
+    lines = ["-- R8 Policy seed plan; run only against a fresh candidate DB.", "BEGIN;"]
     for i in cfg["identities"]:
         uid = i["coder_user_id"]
         if not uid:
             continue
         q = i["quotas"]
         lines.append(f"INSERT INTO subjects (coder_user_id, username, tier, is_admin, status) VALUES "
-                     f"('{uid}', '{i['username']}', '{i['tier']}', false, 'active') ON CONFLICT DO NOTHING;")
+                     f"({sql_str(uid)}, {sql_str(i['username'])}, {sql_str(i['tier'])}, false, 'active') ON CONFLICT DO NOTHING;")
         lines.append(f"INSERT INTO budgets (coder_user_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, "
                      f"max_workspaces, scratch_bytes, home_bytes) VALUES "
-                     f"('{uid}', {q['cpu_millicores']}, {q['memory_bytes']}, 0, 0, {q['workspaces']}, 0, "
+                     f"({sql_str(uid)}, {q['cpu_millicores']}, {q['memory_bytes']}, 0, 0, {q['workspaces']}, 0, "
                      f"{cfg['policy']['home']['capacity_bytes']}) ON CONFLICT (coder_user_id) DO UPDATE SET "
                      f"cpu_millicores=EXCLUDED.cpu_millicores, memory_bytes=EXCLUDED.memory_bytes, "
                      f"max_workspaces=EXCLUDED.max_workspaces, home_bytes=EXCLUDED.home_bytes;")
         if i["lab_admin"]:
-            lines.append(f"INSERT INTO platform_admins (coder_user_id, source) VALUES ('{uid}', 'bootstrap') "
+            lines.append(f"INSERT INTO platform_admins (coder_user_id, source) VALUES ({sql_str(uid)}, 'bootstrap') "
                          f"ON CONFLICT DO NOTHING;")
     lines.append("COMMIT;")
     (out / "seed.sql").write_text("\n".join(lines) + "\n")
     grant_plan = {"schema_version": "lab.cluster-grant-plan.v1",
-                  "state": "approval_required" if phase_b else "blocked_waiting_identities",
+                  "state": "approval_required" if identities_ready else "blocked_waiting_identities",
                   "grants": [],
-                  "note": "Create grants only after a real access request is approved; "
-                          "each grant is pool-scoped and whole-GPU; no automatic insert."}
+                  "note": "Create grants only after a real access request is approved; each grant is pool-scoped and whole-GPU; no automatic insert."}
     (out / "grant_plan.json").write_text(json.dumps(grant_plan, indent=2) + "\n")
-    return ["w1_inputs.json", "w3_inputs.json", "seed.sql", "grant_plan.json"], phase_b
+    return ["w1_inputs.json", "w3_inputs.json", "seed.sql", "grant_plan.json"], identities_ready, templates_ready
 
 
 def main():
@@ -207,9 +271,39 @@ def main():
     ap.add_argument("config", type=Path)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--render", metavar="DIR")
+    ap.add_argument("--from-platform", action="store_true")
     args = ap.parse_args()
     try:
         cfg = yaml.safe_load(args.config.read_text())
+        if args.from_platform:
+            cfg = upgrade_platform(cfg)
+        validate(cfg, for_render=bool(args.render))
+        if args.render:
+            files, identities_ready, templates_ready = render(cfg, args.render)
+            print(json.dumps({"rendered": files,
+                              "state": "infrastructure_ready" if identities_ready else "blocked_waiting_identities",
+                              "template_state": "published" if templates_ready else "blocked_no_template"}))
+            return 0 if identities_ready else 2
+        print("cluster candidate inputs: ok")
+        return 0
+    except Invalid as exc:
+        print("cluster candidate rejected: " + str(exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("config", type=Path)
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--render", metavar="DIR")
+    ap.add_argument("--from-platform", action="store_true")
+    args = ap.parse_args()
+    try:
+        cfg = yaml.safe_load(args.config.read_text())
+        if args.from_platform:
+            cfg = upgrade_platform(cfg)
         validate(cfg, for_render=bool(args.render))
         if args.render:
             files, ready = render(cfg, args.render)

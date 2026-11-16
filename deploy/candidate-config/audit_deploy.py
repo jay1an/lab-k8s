@@ -10,6 +10,29 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "services/lab-policy/deploy/lab-policy.yaml"
+SECRETS = {
+    "LAB_POLICY_DATABASE_URL": ("lab-policy-db", "url"),
+    "LAB_POLICY_CSRF_KEY": ("lab-policy-csrf", "key"),
+    "LAB_POLICY_CODER_TOKEN": ("lab-policy-coder-read", "token"),
+    "LAB_POLICY_RUNTIME_TOKEN": ("lab-policy-tokens", "runtime"),
+    "LAB_POLICY_STORAGE_TOKEN": ("lab-policy-tokens", "storage"),
+    "LAB_POLICY_PROVISIONER_TOKEN": ("lab-policy-tokens", "provisioner"),
+    "LAB_POLICY_RESOURCES_TOKEN": ("lab-resources-read", "token"),
+}
+VALUES = {
+    "LAB_POLICY_CODER_URL": "http://coder.lab-coder-official.svc.cluster.local:3000",
+    "LAB_POLICY_PUBLIC_LISTEN": "0.0.0.0:8099",
+    "LAB_POLICY_INTERNAL_LISTEN": "0.0.0.0:8100",
+    "LAB_POLICY_ALLOWED_ORIGINS": "https://coder-candidate.lab.internal",
+    "LAB_POLICY_CODER_ACCESS_URL": "https://coder-candidate.lab.internal",
+    "LAB_POLICY_CODER_APP_HOSTNAME": "*.apps.coder-candidate.lab.internal",
+    "LAB_POLICY_CODER_PORT": "3000",
+    "LAB_POLICY_CODER_NAMESPACE": "lab-coder-official",
+    "LAB_POLICY_CODER_SERVICE": "coder",
+    "LAB_POLICY_PROVISIONER_NAMESPACE": "lab-coder-official",
+    "LAB_POLICY_PROVISIONER_SA": "coder",
+    "LAB_POLICY_RESOURCES_URL": "http://lab-resources.lab-resources.svc.cluster.local:18710",
+}
 
 
 def main():
@@ -17,39 +40,45 @@ def main():
     ap.add_argument("--manifest", type=Path, default=MANIFEST)
     args = ap.parse_args()
     docs = [d for d in yaml.safe_load_all(args.manifest.read_text()) if d]
+    deployment = next((d for d in docs if d.get("kind") == "Deployment"), None)
     findings = []
-    container = None
-    for doc in docs:
-        if doc.get("kind") == "Deployment":
-            container = doc["spec"]["template"]["spec"]["containers"][0]
-    if container is None:
-        print(json.dumps({"ok": False, "findings": ["no Deployment container"]}))
+    if deployment is None:
+        print(json.dumps({"ok": False, "findings": ["no Deployment"]}))
         return 1
-    env = {e["name"]: e.get("value") for e in container.get("env", [])}
+    pod = deployment["spec"]["template"]["spec"]
+    container = pod["containers"][0]
     if "envFrom" in container:
         findings.append("undeclared envFrom is still present")
     image = container.get("image", "")
     if not re.match(r"^.+@sha256:[a-f0-9]{64}$", image):
         findings.append("image is not pinned by a real sha256 digest")
-    if env.get("LAB_POLICY_PUBLIC_LISTEN") != "0.0.0.0:8099":
-        findings.append("public listener is not 0.0.0.0:8099")
-    if env.get("LAB_POLICY_INTERNAL_LISTEN") != "0.0.0.0:8100":
-        findings.append("internal listener is not 0.0.0.0:8100")
-    if env.get("LAB_POLICY_CODER_PORT") != "3000":
-        findings.append("Coder service port is not 3000")
-    origins = env.get("LAB_POLICY_ALLOWED_ORIGINS", "")
-    if not origins.startswith("https://"):
-        findings.append("AllowedOrigins must be the public HTTPS origin")
-    if env.get("LAB_POLICY_CODER_ACCESS_URL") and env.get("LAB_POLICY_CODER_ACCESS_URL") != origins:
-        findings.append("Coder access URL and AllowedOrigins differ")
-    if "LAB_POLICY_DATABASE_URL" in env:
-        findings.append("literal database URL must be a Secret reference")
-    if env.get("LAB_POLICY_CODER_TOKEN"):
-        findings.append("literal Coder token must be a Secret reference")
-    print(json.dumps({"ok": not findings, "findings": findings,
-                      "env_keys": sorted(env), "image": image,
-                      "candidate_values": {"port": env.get("LAB_POLICY_CODER_PORT"),
-                                           "allowed_origins": origins}}, indent=2))
+    entries = {e["name"]: e for e in container.get("env", [])}
+    for name, (secret, key) in SECRETS.items():
+        entry = entries.get(name)
+        if not entry:
+            findings.append(f"missing required input {name}")
+            continue
+        if "value" in entry:
+            findings.append(f"{name} must be a Secret reference, not a literal value")
+            continue
+        ref = (entry.get("valueFrom") or {}).get("secretKeyRef") or {}
+        if ref.get("name") != secret or ref.get("key") != key:
+            findings.append(f"{name} references the wrong Secret/key")
+    for name, wanted in VALUES.items():
+        entry = entries.get(name)
+        if not entry:
+            findings.append(f"missing required input {name}")
+        elif entry.get("value") != wanted:
+            findings.append(f"{name} has an unexpected value")
+        elif "valueFrom" in entry:
+            findings.append(f"{name} must be a literal value, not a Secret")
+    if pod.get("serviceAccountName") and pod["serviceAccountName"] != "lab-policy":
+        findings.append("service account is not the policy identity")
+    print(json.dumps({"ok": not findings, "findings": findings, "image": image,
+                      "secret_refs": {k: (v.get("valueFrom") or {}).get("secretKeyRef")
+                                      for k, v in entries.items() if "valueFrom" in v},
+                      "listeners": {"public": VALUES["LAB_POLICY_PUBLIC_LISTEN"],
+                                    "internal": VALUES["LAB_POLICY_INTERNAL_LISTEN"]}}, indent=2))
     return 0 if not findings else 1
 
 

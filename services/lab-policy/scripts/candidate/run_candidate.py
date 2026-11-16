@@ -238,6 +238,43 @@ def run(args):
             raise RuntimeError("read token mint failed " + str(st))
         read_token = json.loads(robody)["key"]
 
+        # Final candidate auth: bootstrap the owner/users with password enabled,
+        # then restart the same DB OIDC-only. Password/GitHub stay disabled.
+        stop_process(coderd)
+        coderd = A.start_coderd(coder_port, A.DSN_BASE + f"/{coder_db}?sslmode=disable",
+                                {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret},
+                                {"CODER_OIDC_ALLOW_SIGNUPS": "false",
+                                 "CODER_OIDC_EMAIL_DOMAIN": "users.coder.invalid"},
+                                access_url=public_origin,
+                                extra_args=["--disable-password-auth",
+                                            "--external-auth-github-default-provider-enable=false",
+                                            "--oauth2-github-default-provider-enable=false",
+                                            "--oauth2-github-allow-signups=false",
+                                            "--oidc-sign-in-text", "使用实验室身份服务登录"])
+        PROCS.append(coderd)
+        checkpoint("coder_oidc_only")
+        st, _, methods_body, _ = A.http("GET", coder_api + "/api/v2/users/authmethods")
+        methods = json.loads(methods_body) if st == 200 else {}
+        record("R7-coder-authmethods-oidc-only",
+               st == 200 and (methods.get("password") or {}).get("enabled") is False and
+               (methods.get("github") or {}).get("enabled") is False and
+               (methods.get("oidc") or {}).get("enabled") is True,
+               {"status": st, "password": methods.get("password"), "github": methods.get("github"),
+                "oidc": methods.get("oidc")})
+
+        # RP-initiated logout for this realm only: exact post-logout redirect.
+        st, clients_body = kc_admin.call("GET", f"/realms/{realm}/clients?clientId={client_id}")
+        clients = json.loads(clients_body) if st == 200 else []
+        logout_redirect = public_origin + "/lab/signed-out"
+        if clients:
+            client = clients[0]
+            client.setdefault("attributes", {})["post.logout.redirect.uris"] = logout_redirect
+            kc_admin.call("PUT", f"/realms/{realm}/clients/{client['id']}", client)
+        st, verify_body = kc_admin.call("GET", f"/realms/{realm}/clients/{clients[0]['id']}" if clients else "")
+        post_logout = json.loads(verify_body).get("attributes", {}).get("post.logout.redirect.uris") if st == 200 else None
+        record("R7-keycloak-post-logout-redirect", post_logout == logout_redirect,
+               {"configured": post_logout})
+
         binary = build_policy(RUN_DIR)
         base_env = {k: v for k, v in os.environ.items() if not k.startswith("LAB_POLICY_")}
         policy_env = dict(base_env, **{
@@ -369,6 +406,12 @@ def run(args):
             "policy_public_origin": policy_origin,
             "idp_issuer": kc_url + f"/realms/{realm}",
         }
+        well_known = json.loads(A.http("GET", kc_url + f"/realms/{realm}/.well-known/openid-configuration")[2])
+        logout = {"candidate_id": candidate_id, "issuer": handoff["idp_issuer"],
+                  "client_id": client_id, "end_session_endpoint": well_known.get("end_session_endpoint"),
+                  "post_logout_redirect_uri": logout_redirect}
+        (RUN_DIR / "logout.json").write_text(json.dumps(logout, indent=2))
+        os.chmod(RUN_DIR / "logout.json", 0o600)
         fixtures = {"candidate_id": candidate_id,
                     "users": [{k: v for k, v in u.items() if k != "email"} for u in users.values()]}
         guard = {"member_not_admin": not users["member"]["lab_admin"],

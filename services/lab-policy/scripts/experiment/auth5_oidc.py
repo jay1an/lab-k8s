@@ -291,7 +291,7 @@ def cleanup_databases(names):
     return CLEANUP_FAILURES
 
 
-def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90, provisioner_daemons=0, access_url=None):
+def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90, provisioner_daemons=0, access_url=None, extra_args=None):
     env = dict(os.environ)
     public = access_url or f"http://127.0.0.1:{port_}"
     env.update({
@@ -319,7 +319,7 @@ def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90, provisioner
     proc = subprocess.Popen([str(CODER_BIN), "server", "--postgres-url", dsn,
                              "--global-config", str(config_dir),
                              "--http-address", f"127.0.0.1:{port_}", "--access-url", public,
-                             "--provisioner-daemons", str(provisioner_daemons), "--telemetry=false"],
+                             "--provisioner-daemons", str(provisioner_daemons), "--telemetry=false"] + (extra_args or []),
                             env=env, stdout=log, stderr=subprocess.STDOUT)
     PROCESSES.append(proc)
     try:

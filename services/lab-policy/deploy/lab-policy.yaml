@@ -60,6 +60,26 @@ spec:
             - name: internal
               containerPort: 8100
           env:
+            - name: LAB_POLICY_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: lab-policy-db, key: url}
+            - name: LAB_POLICY_CSRF_KEY
+              valueFrom:
+                secretKeyRef: {name: lab-policy-csrf, key: key}
+            - name: LAB_POLICY_CODER_URL
+              value: "http://coder.lab-coder-official.svc.cluster.local:3000"
+            - name: LAB_POLICY_CODER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: lab-policy-coder-read, key: token}
+            - name: LAB_POLICY_RUNTIME_TOKEN
+              valueFrom:
+                secretKeyRef: {name: lab-policy-tokens, key: runtime}
+            - name: LAB_POLICY_STORAGE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: lab-policy-tokens, key: storage}
+            - name: LAB_POLICY_PROVISIONER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: lab-policy-tokens, key: provisioner}
             - name: LAB_POLICY_PUBLIC_LISTEN
               value: "0.0.0.0:8099"
             # The internal listener is only reachable inside the pod network;
@@ -82,6 +102,9 @@ spec:
             # W1 read-only resource service (proposal; confirm in the shared ref).
             - name: LAB_POLICY_RESOURCES_URL
               value: "http://lab-resources.lab-resources.svc.cluster.local:18710"
+            - name: LAB_POLICY_RESOURCES_TOKEN
+              valueFrom:
+                secretKeyRef: {name: lab-resources-read, key: token}
             - name: LAB_POLICY_PROVISIONER_NAMESPACE
               value: "lab-coder-official"
             - name: LAB_POLICY_PROVISIONER_SA
