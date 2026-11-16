@@ -16,6 +16,20 @@ Keycloak 26.8.2/JDK 25、随机 Coder/Policy PostgreSQL；模板仅 `coder_param
   保存在 `target/auth5/run-*/baseline.json`（0600）。
 - 这是绑定元数据 fixture，没有创建 Kubernetes/NFS 资源。
 
+## C1F 修订（离线窗口、完整绑定、清理）
+
+- **整个映射窗口离线**：停止 Coder 并 wait 后，drop 约束 → 构造空 email → 映射 →
+  两种冲突事务 → 恢复并验证 `convalidated=t`，期间存活 Coder 进程数 **0**；
+  删除旧的 401 在线探测，最后才重启同一库做真实登录。
+- **完整数据**：binding 写入 `namespace=coder-u-<uuid>`、`owner_label=<uuid>`、
+  `home_claim=home-<uuid去横线>`；baseline/after 保存 A/B 的 workspace id/owner/template/
+  template_version/build/params 及 Policy 的 subjects/homes/workspace_bindings/reservations
+  整行 JSON，转换后逐表相等；B 的完整 workspace 视图也与 baseline 相等。
+- **冲突**：同一标识与大写变体分别验证 SQLSTATE 23505/duplicate key，且 A/B 的
+  email+hash 状态前后不变；旧 hash 映射前后不变。
+- **清理**：`main` 消费 `cleanup_databases` 失败并返回 1；原异常优先抛出。
+  新入口 DROP 失败用例 2/2 通过（失败非零、异常保留）；最新 run 的 keycloak.log 0600。
+
 ## C1.2 空 email 与一次性映射
 
 - 停止自己 Coder 并 wait；仅在随机 Coder 库 `DROP CONSTRAINT users_email_not_empty`，
@@ -47,7 +61,8 @@ Keycloak 26.8.2/JDK 25、随机 Coder/Policy PostgreSQL；模板仅 `coder_param
 ## 命令与结果
 
 ```sh
-python3 scripts/experiment/auth5_migration.py   # exit 0，13 项通过
+python3 scripts/experiment/auth5_migration.py                # exit 0，14 项通过
+python3 scripts/experiment/auth5_migration_cleanup_test.py   # 2/2，exit 0
 ```
 
 ## 边界

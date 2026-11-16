@@ -145,7 +145,7 @@ def get_params(base, build_id, token=None, opener=None):
     return st, json.loads(body) if st == 200 else []
 
 
-def main():
+def run():
     A.OUT.mkdir(parents=True, exist_ok=True)
     os.chmod(A.OUT, 0o700)
     if not (A.OUT / "kc").exists():
@@ -159,13 +159,14 @@ def main():
     env = dict(os.environ, JAVA_HOME=str(A.JAVA_HOME),
                PATH=f"{A.JAVA_HOME}/bin:" + os.environ.get("PATH", ""),
                KC_BOOTSTRAP_ADMIN_USERNAME="admin", KC_BOOTSTRAP_ADMIN_PASSWORD="admin-password")
+    kc_log = open(A.OUT / "keycloak.log", "w")
+    os.chmod(kc_log.name, 0o600)
     kc = subprocess.Popen([str(A.OUT / "kc" / "bin" / "kc.sh"), "start-dev", "--http-host", "127.0.0.1",
                            "--http-port", str(kc_port), "--hostname-strict", "false"],
-                          env=env, stdout=open(A.OUT / "keycloak.log", "w"), stderr=subprocess.STDOUT)
+                          env=env, stdout=kc_log, stderr=subprocess.STDOUT)
     coderd = None
     coder_db = "auth5mig_c_" + uuid.uuid4().hex[:6]
     policy_db = "auth5mig_p_" + uuid.uuid4().hex[:6]
-    dbs = []
     try:
         if kc.poll() is None:
             A.wait(kc_url + "/realms/master")
@@ -177,7 +178,7 @@ def main():
         tfdir = A.OUT / "tf"
         tfrc = tfdir / "terraformrc"
         A.psql(A.DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {coder_db}")
-        dbs.append(coder_db)
+        DBS.append(coder_db)
         coderd = A.start_coderd(coder_port, A.DSN_BASE + f"/{coder_db}?sslmode=disable",
                                 {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret},
                                 {"PATH": f"/home/jay1an/coder/toolchain/bin:" + os.environ.get("PATH", ""),
@@ -212,7 +213,7 @@ def main():
 
         # Policy fixture created BEFORE migration and tied to the real build IDs.
         A.psql(A.DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {policy_db}")
-        dbs.append(policy_db)
+        DBS.append(policy_db)
         for migration in sorted((A.ROOT / "services/lab-policy/migrations").glob("*.sql")):
             A.psql(A.DSN_BASE + f"/{policy_db}?sslmode=disable", migration.read_text())
         for uid, name, home_uid, proj in ((amy, "amy", 21001, 71), (ben, "ben", 21002, 72)):
@@ -233,34 +234,43 @@ def main():
             A.psql(A.DSN_BASE + f"/{policy_db}?sslmode=disable",
                    f"INSERT INTO workspace_bindings (workspace_id, coder_user_id, template_id, template_version_id, "
                    f"namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, scratch_bytes, "
-                   f"reservation_id, build_id, spec_revision) VALUES "
+                   f"reservation_id, build_id, spec_revision, home_claim, owner_label) VALUES "
                    f"('{ws}','{uid}','{template_id}','{version_id}','coder-u-{uid}','{pool}',{cpu},{mem},1,0,0,"
-                   f"'{res}','{build}',1);")
+                   f"'{res}','{build}',1,'home-{uid.replace(chr(45), '')}','{uid}');")
 
-        def policy_rows():
+        def policy_snapshot():
             out = {}
-            for table, sql in [
-                ("subjects", "SELECT coder_user_id, username FROM subjects ORDER BY 2"),
-                ("homes", "SELECT coder_user_id, status, uid, gid, project_id, volume_name, hard_limit_bytes FROM homes ORDER BY 1"),
-                ("bindings", "SELECT workspace_id, coder_user_id, template_id, template_version_id, build_id, reservation_id, pool_id, cpu_millicores FROM workspace_bindings ORDER BY 1"),
-            ]:
-                out[table] = A.psql(A.DSN_BASE + f"/{policy_db}?sslmode=disable", sql).splitlines()
+            for table in ("subjects", "homes", "workspace_bindings", "reservations"):
+                sql = f"SELECT row_to_json(t)::text FROM {table} t"
+                out[table] = sorted(A.psql(A.DSN_BASE + f"/{policy_db}?sslmode=disable", sql).splitlines())
             return out
 
-        baseline_policy = policy_rows()
-        st, before_ws = get_workspace(base, aws, token=token)
-        stp, before_params = get_params(base, abuild, token=token)
-        baseline = {"amy": amy, "ben": ben, "aws": aws, "abuild": abuild,
-                    "template": template_id, "version": version_id,
-                    "params": {p["name"]: p["value"] for p in before_params}}
+        st_aw, before_aws = get_workspace(base, aws, token=token)
+        st_ap, before_aparams = get_params(base, abuild, token=token)
+        st_bw, before_bws = get_workspace(base, bws, token=token)
+        st_bp, before_bparams = get_params(base, bbuild, token=token)
+        def ws_view(ws, params):
+            return {"id": ws.get("id"), "owner_id": ws.get("owner_id"),
+                    "template_id": ws.get("template_id"),
+                    "template_version_id": ws.get("latest_build", {}).get("template_version_id"),
+                    "build_id": ws.get("latest_build", {}).get("id"),
+                    "params": {p["name"]: p["value"] for p in params}}
+        baseline = {"amy": amy, "ben": ben, "template": template_id, "version": version_id,
+                    "workspace_a": ws_view(before_aws, before_aparams),
+                    "workspace_b": ws_view(before_bws, before_bparams),
+                    "policy": policy_snapshot()}
         (A.OUT / "baseline.json").write_text(json.dumps(baseline, indent=2))
         os.chmod(A.OUT / "baseline.json", 0o600)
-        record("C1-baseline-has-real-data", st == 200 and before_ws.get("owner_id") == amy and
-               any(p["name"] == "cpu" and p["value"] == "4" for p in before_params),
-               {"owner": before_ws.get("owner_id"), "params": baseline["params"]})
+        record("C1-baseline-has-real-data", st_aw == 200 and before_aws.get("owner_id") == amy and
+               baseline["workspace_a"]["params"].get("cpu") == "4" and
+               baseline["workspace_b"]["params"].get("cpu") == "3",
+               {"owner": before_aws.get("owner_id"), "params_a": baseline["workspace_a"]["params"],
+                "bindings_nonempty_home_claim": all(
+                    json.loads(row).get("home_claim") for row in baseline["policy"]["workspace_bindings"])})
 
-        # Stop Coder, build the legacy empty-email row only in the random DB.
+        # ---- offline migration window: no Coder process may run here ----
         coderd.terminate(); coderd.wait(timeout=15)
+        alive = sum(1 for p in A.PROCESSES if p.poll() is None)
         A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable", "ALTER TABLE users DROP CONSTRAINT users_email_not_empty")
         salt = os.urandom(16); digest = __import__("hashlib").pbkdf2_hmac("sha256", b"12345", salt, 65535, 64)
         import base64 as b64
@@ -268,40 +278,44 @@ def main():
                        "$" + b64.b64encode(digest).decode().rstrip("="))
         A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
                f"UPDATE users SET email='', hashed_password=decode('{legacy_hash.encode().hex()}','hex') WHERE id='{amy}'")
+        empty_email = A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable", f"SELECT email FROM users WHERE id='{amy}'")
         reserved = f"legacy-{amy}@users.coder.invalid"
-        coderd = A.start_coderd(coder_port, A.DSN_BASE + f"/{coder_db}?sslmode=disable",
-                                {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret},
-                                {"CODER_OIDC_ALLOW_SIGNUPS": "false"})
-        st_empty, _, _, _ = A.http("POST", base + "/api/v2/users/login",
-                                   json_body={"email": reserved, "password": "12345"})
-        record("C1-old-empty-email-cannot-login", st_empty == 401, {"status": st_empty})
-
-        # Map A first; then an attempted second claim of the same identifier
-        # (including a case variant) must fail and leave B untouched.
+        hash_before = A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
+                             f"SELECT encode(hashed_password,'hex') FROM users WHERE id='{amy}'")
         A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
                f"UPDATE users SET email='{reserved}' WHERE id='{amy}'")
-        conflict_rejected = False
+        def user_state(uid):
+            return A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
+                          f"SELECT email||'|'||encode(hashed_password,'hex') FROM users WHERE id='{uid}'")
+        a_state, b_state = user_state(amy), user_state(ben)
+        conflict_rejected = []
         for candidate in (reserved, reserved.upper()):
             try:
                 A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
                        f"BEGIN; UPDATE users SET email='{candidate}' WHERE id='{ben}'; COMMIT;")
-            except Exception:
-                conflict_rejected = True
-        ben_email_now = A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable", f"SELECT email FROM users WHERE id='{ben}'")
-        record("C1-conflict-rolls-back", conflict_rejected and ben_email_now == ben_email,
-               {"rejected": conflict_rejected, "ben_email": ben_email_now})
+                conflict_rejected.append(False)
+            except Exception as exc:
+                detail = str(exc)
+                conflict_rejected.append("23505" in detail or "duplicate key" in detail)
+            assert user_state(ben) == b_state, "B changed during conflict test"
+            assert user_state(amy) == a_state, "A changed during conflict test"
         A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
                "ALTER TABLE users ADD CONSTRAINT users_email_not_empty CHECK (email <> '')")
         constraint = A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
-                            "SELECT count(*) FROM pg_constraint WHERE conname='users_email_not_empty'")
-        record("C1-constraint-restored", constraint.strip() == "1", {"constraint": constraint})
+                            "SELECT convalidated FROM pg_constraint WHERE conname='users_email_not_empty' AND conrelid='users'::regclass")
+        record("C1-offline-window-stayed-offline", alive == 0 and empty_email == "",
+               {"alive_coders": alive, "empty_email": empty_email == ""})
+        record("C1-conflicts-are-unique-violations", all(conflict_rejected),
+               {"same_email": conflict_rejected[0], "uppercase": conflict_rejected[1],
+                "a_state_unchanged": user_state(amy) == a_state, "b_state_unchanged": user_state(ben) == b_state})
+        record("C1-constraint-restored-validated", constraint.strip() == "t",
+               {"convalidated": constraint})
+        record("C1-legacy-hash-unchanged", hash_before == user_state(amy).split("|", 1)[1],
+               {"unchanged": True})
 
-        coderd.terminate(); coderd.wait(timeout=15)
         coderd = A.start_coderd(coder_port, A.DSN_BASE + f"/{coder_db}?sslmode=disable",
                                 {"issuer": kc_url + f"/realms/{realm}", "client_id": client_id, "secret": secret},
                                 {"CODER_OIDC_ALLOW_SIGNUPS": "false"})
-        st_login, _, login_body, _ = A.http("POST", base + "/api/v2/users/login",
-                                            json_body={"email": reserved, "password": "12345"})
         amy_jar = A.new_jar()
         amy_op = A.CLIENT.opener(amy_jar)
         st, _, _, _ = A.http("POST", base + "/api/v2/users/login",
@@ -331,28 +345,36 @@ def main():
 
         st, after_ws = get_workspace(base, aws, opener=fresh)
         stp, after_params = get_params(base, abuild, opener=fresh)
-        after = {p["name"]: p["value"] for p in after_params}
+        after_a = ws_view(after_ws, after_params)
         record("C1-workspace-owner-template-unchanged",
-               st == 200 and after_ws.get("id") == aws and after_ws.get("owner_id") == amy and
-               after_ws.get("template_id") == template_id, {"owner": after_ws.get("owner_id")})
-        record("C1-parameters-unchanged", after == baseline["params"], {"before": baseline["params"], "after": after})
-        record("C1-policy-chain-unchanged", policy_rows() == baseline_policy,
-               {"same": policy_rows() == baseline_policy})
+               st == 200 and after_a["id"] == baseline["workspace_a"]["id"] and
+               after_a["owner_id"] == amy and
+               after_a["template_id"] == baseline["workspace_a"]["template_id"] and
+               after_a["template_version_id"] == baseline["workspace_a"]["template_version_id"],
+               {"before": baseline["workspace_a"], "after": after_a})
+        record("C1-parameters-unchanged", after_a["params"] == baseline["workspace_a"]["params"],
+               {"before": baseline["workspace_a"]["params"], "after": after_a["params"]})
+        after_policy = policy_snapshot()
+        record("C1-policy-chain-unchanged", after_policy == baseline["policy"],
+               {"tables_equal": after_policy == baseline["policy"]})
 
-        # B unaffected.
+        # B unaffected and compared against its own baseline.
         ben_jar = A.new_jar()
         ben_op = A.CLIENT.opener(ben_jar)
         A.http("POST", base + "/api/v2/users/login", json_body={"email": ben_email, "password": "ValidPassw0rd!"}, opener=ben_op)
         st_b, ben_me = A.me(ben_op, base)
         st_bws, bws_json = get_workspace(base, bws, opener=ben_op)
         st_bp, bparams = get_params(base, bbuild, opener=ben_op)
+        after_b = ws_view(bws_json, bparams)
         record("C1-control-account-unaffected", st_b == 200 and ben_me.get("id") == ben and
-               st_bws == 200 and bws_json.get("owner_id") == ben and
-               {p["name"]: p["value"] for p in bparams}.get("cpu") == "3",
-               {"ben_me": st_b, "ben_ws": st_bws, "params": {p["name"]: p["value"] for p in bparams}})
+               st_bws == 200 and after_b == baseline["workspace_b"],
+               {"ben_me": st_b, "before": baseline["workspace_b"], "after": after_b})
         count = A.psql(A.DSN_BASE + f"/{coder_db}?sslmode=disable",
                        f"SELECT count(*) FROM users WHERE email='{reserved}'")
         record("C1-no-duplicate-account", count.strip() == "1", {"users_with_reserved_email": count})
+        after = {"workspace_a": after_a, "workspace_b": after_b, "policy": after_policy}
+        (A.OUT / "after.json").write_text(json.dumps(after, indent=2))
+        os.chmod(A.OUT / "after.json", 0o600)
         (A.OUT / "results.json").write_text(json.dumps({"cases": RESULTS}, indent=2))
         os.chmod(A.OUT / "results.json", 0o600)
         return 0 if all(c["passed"] for c in RESULTS) else 1
@@ -370,7 +392,22 @@ def main():
                 kc.wait(timeout=15)
             except subprocess.TimeoutExpired:
                 kc.kill(); kc.wait()
-        A.cleanup_databases(dbs)
+
+
+DBS = []
+
+
+def main():
+    rc = 0
+    error = None
+    try:
+        rc = run()
+    except BaseException as exc:  # preserve the original failure
+        error = exc
+    failures = A.cleanup_databases(DBS)
+    if error is not None:
+        raise error
+    return 1 if failures else rc
 
 
 if __name__ == "__main__":
