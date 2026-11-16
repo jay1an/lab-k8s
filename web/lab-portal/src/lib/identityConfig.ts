@@ -1,6 +1,7 @@
 /**
  * 门户退出所需的非敏感公开配置。优先读取本机预览从已校验 handoff 生成的
- * `/lab/identity-config.json`；正式静态候选可用 VITE_IDP_* 公开构建配置。
+ * `/lab/identity-config.json`；正式静态候选只在明确声明且提供可信 issuer
+ * 锚点时加载 VITE_IDP_*，不把打包机上的任意值当可信来源。
  * 不包含 client secret、access/refresh/id token。
  */
 export interface IdentityRuntimeConfig {
@@ -11,16 +12,27 @@ export interface IdentityRuntimeConfig {
   post_logout_redirect_uri: string
 }
 
+export type LogoutStage = 'coder' | 'config' | 'idp'
+
 export class LogoutError extends Error {
-  stage: 'coder' | 'config' | 'idp'
-  constructor(stage: 'coder' | 'config' | 'idp', message: string) {
+  stage: LogoutStage
+  constructor(stage: LogoutStage, message: string) {
     super(message)
     this.name = 'LogoutError'
     this.stage = stage
   }
 }
 
-function validLoopbackUrl(raw: string): URL {
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === '127.0.0.1' || hostname === 'localhost'
+}
+
+function rawUserinfo(raw: string): boolean {
+  return /^https?:\/\/[^/?#]*@/i.test(raw)
+}
+
+function parseUrl(raw: unknown): URL {
+  if (typeof raw !== 'string' || rawUserinfo(raw)) throw new Error('URL 含 userinfo 或非字符串')
   let url: URL
   try {
     url = new URL(raw)
@@ -29,30 +41,46 @@ function validLoopbackUrl(raw: string): URL {
   }
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('URL 协议非法')
   if (url.username || url.password || url.search || url.hash) throw new Error('URL 不能含凭据/query/fragment')
-  if (url.protocol === 'http:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) {
-    throw new Error('本机候选只接受回环主机')
-  }
   return url
 }
 
-export function validateIdentityConfig(raw: unknown): IdentityRuntimeConfig {
+function trustedIssuerOrDefault(raw: unknown, trustedIssuer?: string): URL {
+  const issuer = parseUrl(raw)
+  if (!/^\/realms\/[A-Za-z0-9._-]+$/.test(issuer.pathname)) throw new Error('issuer 路径非法')
+  if (trustedIssuer) {
+    const trusted = parseUrl(trustedIssuer)
+    if (issuer.origin !== trusted.origin || issuer.pathname !== trusted.pathname) {
+      throw new Error('issuer 与可信配置锚点不一致')
+    }
+    return issuer
+  }
+  // 无锚点时只接受本机 HTTP 身份候选；未知 HTTPS issuer 一律拒绝，避免“两个 URL 彼此相等”自证。
+  if (issuer.protocol !== 'http:' || !isLoopbackHost(issuer.hostname)) {
+    throw new Error('缺少可信 issuer 锚点，拒绝未知 HTTPS/外部 issuer')
+  }
+  return issuer
+}
+
+export function validateIdentityConfig(
+  raw: unknown,
+  { trustedIssuer }: { trustedIssuer?: string } = {},
+): IdentityRuntimeConfig {
   if (!raw || typeof raw !== 'object') throw new Error('配置不是对象')
   const value = raw as Record<string, unknown>
   if (value.schema_version !== 'lab.identity-runtime.v1') throw new Error('配置版本不支持')
-  if (typeof value.issuer !== 'string' || typeof value.client_id !== 'string') throw new Error('issuer/client_id 缺失')
-  if (!/^[A-Za-z0-9._-]{1,128}$/.test(value.client_id)) throw new Error('client_id 非法')
-  if (typeof value.end_session_endpoint !== 'string' || typeof value.post_logout_redirect_uri !== 'string') {
-    throw new Error('退出端点/回跳缺失')
+  if (typeof value.client_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(value.client_id)) {
+    throw new Error('client_id 非法')
   }
-  const issuer = validLoopbackUrl(value.issuer)
-  if (!/^\/realms\/[A-Za-z0-9._-]+$/.test(issuer.pathname)) throw new Error('issuer 路径非法')
-  const end = validLoopbackUrl(value.end_session_endpoint)
+  const issuer = trustedIssuerOrDefault(value.issuer, trustedIssuer)
+  const end = parseUrl(value.end_session_endpoint)
   if (end.origin !== issuer.origin || end.pathname !== `${issuer.pathname}/protocol/openid-connect/logout`) {
     throw new Error('退出端点必须属于本次 issuer 的官方 end-session 路径')
   }
-  const post = validLoopbackUrl(value.post_logout_redirect_uri)
+  const post = parseUrl(value.post_logout_redirect_uri)
   const current = typeof window !== 'undefined' ? window.location.origin : ''
-  if (post.origin !== current || post.pathname !== '/lab/signed-out') throw new Error('退出回跳必须是当前 origin 的 /lab/signed-out')
+  if (post.origin !== current || post.pathname !== '/lab/signed-out') {
+    throw new Error('退出回跳必须是当前 origin 的 /lab/signed-out')
+  }
   return {
     schema_version: 'lab.identity-runtime.v1',
     issuer: issuer.origin + issuer.pathname,
@@ -62,29 +90,53 @@ export function validateIdentityConfig(raw: unknown): IdentityRuntimeConfig {
   }
 }
 
-export async function loadIdentityRuntimeConfig(): Promise<IdentityRuntimeConfig> {
-  try {
-    const response = await fetch('/lab/identity-config.json', { credentials: 'same-origin', cache: 'no-store' })
-    if (response.ok) return validateIdentityConfig(await response.json())
-  } catch {
-    // 正式静态构建可能没有运行时端点，下面回退公开构建配置。
-  }
+function staticConfig(): IdentityRuntimeConfig | null {
   const env = import.meta.env
-  if (env.VITE_IDP_ISSUER && env.VITE_IDP_CLIENT_ID && env.VITE_IDP_END_SESSION_ENDPOINT && env.VITE_IDP_POST_LOGOUT_REDIRECT) {
-    return validateIdentityConfig({
+  if (env.VITE_IDP_STATIC_CONFIG !== 'true') return null
+  if (!env.VITE_IDP_ISSUER || !env.VITE_IDP_CLIENT_ID || !env.VITE_IDP_END_SESSION_ENDPOINT || !env.VITE_IDP_POST_LOGOUT_REDIRECT) return null
+  if (!env.VITE_IDP_TRUSTED_ISSUER) throw new LogoutError('config', '静态退出配置缺少可信 issuer 锚点')
+  return validateIdentityConfig(
+    {
       schema_version: 'lab.identity-runtime.v1',
       issuer: env.VITE_IDP_ISSUER,
       client_id: env.VITE_IDP_CLIENT_ID,
       end_session_endpoint: env.VITE_IDP_END_SESSION_ENDPOINT,
       post_logout_redirect_uri: env.VITE_IDP_POST_LOGOUT_REDIRECT,
-    })
-  }
-  throw new LogoutError('config', '身份服务退出参数未配置')
+    },
+    { trustedIssuer: env.VITE_IDP_TRUSTED_ISSUER },
+  )
 }
 
-export function endSessionHref(config: IdentityRuntimeConfig): string {
+export async function loadIdentityRuntimeConfig(): Promise<IdentityRuntimeConfig> {
+  let response: Response
+  try {
+    response = await fetch('/lab/identity-config.json', { credentials: 'same-origin', cache: 'no-store' })
+  } catch {
+    throw new LogoutError('config', '无法读取身份服务退出配置')
+  }
+  if (response.status === 404) {
+    const fallback = staticConfig()
+    if (fallback) return fallback
+    throw new LogoutError('config', '身份服务退出配置不存在')
+  }
+  if (!response.ok) throw new LogoutError('config', `身份服务退出配置 HTTP ${response.status}`)
+  let data: unknown
+  try {
+    data = await response.json()
+  } catch {
+    throw new LogoutError('config', '身份服务退出配置不是合法 JSON')
+  }
+  try {
+    return validateIdentityConfig(data, { trustedIssuer: import.meta.env.VITE_IDP_TRUSTED_ISSUER })
+  } catch (reason) {
+    throw new LogoutError('config', reason instanceof Error ? reason.message : '身份服务退出配置非法')
+  }
+}
+
+export function endSessionHref(config: IdentityRuntimeConfig, state?: string): string {
   const url = new URL(config.end_session_endpoint)
   url.searchParams.set('client_id', config.client_id)
   url.searchParams.set('post_logout_redirect_uri', config.post_logout_redirect_uri)
+  if (state) url.searchParams.set('state', state)
   return url.toString()
 }

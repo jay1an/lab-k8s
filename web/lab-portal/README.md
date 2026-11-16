@@ -185,3 +185,19 @@ node integration/identity-preview.mjs --handoff /abs/path/handoff.json --dist di
   `node integration/identity-logout-failure-check.cjs`。
 - 同浏览器其他标签页通过 BroadcastChannel/localStorage 同步失效；不清 localStorage
   代替服务端注销。
+
+## R8F 退出状态与配置边界
+
+- `/lab/signed-out` 不再静态宣称成功：有效会话显示“当前仍处于登录状态”；无会话且没有
+  本次 IdP 回跳 state 时显示“当前未登录/未检测到退出确认”；只有 IdP end-session 带回
+  与 sessionStorage 匹配的 state 且 `/me` 已 401 才显示“已退出登录”。
+- 退出状态由 Provider 持有，AppShell 卸载后仍保留；Coder logout 成功后立即清身份/CSRF/
+  缓存并通知其他标签，之后配置/IdP 失败不会回填旧视图。getMe 使用代际号，晚到响应不能
+  重建旧身份；BroadcastChannel 在 Provider 卸载时关闭。
+- 退出配置校验要求可信 issuer 锚点（`VITE_IDP_TRUSTED_ISSUER`）或本机 HTTP 身份候选；
+  未知 HTTPS issuer 即使 endpoint 配套也拒绝；原始空 userinfo 拒绝；已存在但非法的
+  `/lab/identity-config.json` 失败关闭，只有端点 404 且显式 `VITE_IDP_STATIC_CONFIG=true`
+  才加载静态构建值。
+- `integration/identity-logout-failure-check.cjs` 先校验 handoff/fixtures 的 0700/0600、
+  schema/有效期/candidate_id/origin，并复用 browser helper 的精确 IdP 校验后再注入
+  Coder 500 / IdP 不可达故障。

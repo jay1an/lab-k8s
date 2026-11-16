@@ -20,6 +20,7 @@ import { AdminUserPage } from './pages/admin/AdminUserPage'
 import { AdminGrantsPage } from './pages/admin/AdminGrantsPage'
 import { AdminAuditPage } from './pages/admin/AdminAuditPage'
 import { SignedOutPage } from './pages/SignedOutPage'
+import { LogoutErrorPage } from './components/LogoutErrorPage'
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
 
@@ -34,9 +35,12 @@ export default function App() {
 }
 
 function AppRoutes() {
-  const { me, loading, error, sessionExpired, reload } = usePortal()
+  const { me, loading, error, sessionExpired, reload, logoutState, startLogout } = usePortal()
   const location = useLocation()
 
+  if (logoutState.status === 'error') {
+    return <LogoutErrorPage stage={logoutState.stage} message={logoutState.message} onRetry={startLogout} />
+  }
   if (location.pathname === '/signed-out') return <SignedOutPage />
   if (loading) return <LoadingPage label="正在加载实验室访问信息…" />
 

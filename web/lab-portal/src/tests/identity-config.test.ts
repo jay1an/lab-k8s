@@ -22,6 +22,7 @@ describe('退出公开配置校验', () => {
   it.each([
     ['version', { schema_version: 'v2' }],
     ['external issuer', { issuer: 'https://evil.example/realms/x' }],
+    ['unknown https with matching endpoint', { issuer: 'https://other.lab.invalid/realms/other', end_session_endpoint: 'https://other.lab.invalid/realms/other/protocol/openid-connect/logout' }],
     ['userinfo', { post_logout_redirect_uri: `${origin.replace('//', '//user:pass@')}/lab/signed-out` }],
     ['wrong post path', { post_logout_redirect_uri: `${origin}/lab/` }],
     ['wrong end path', { end_session_endpoint: 'http://127.0.0.1:32961/realms/lab-candidate/protocol/openid-connect/auth' }],

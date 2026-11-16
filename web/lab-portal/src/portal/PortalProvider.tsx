@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { clearPreviewMode, createPortalApi, readPortalEnv, type PortalEnv } from '../api'
+import { coderCsrfToken } from '../lib/session'
+import { endSessionHref, loadIdentityRuntimeConfig, LogoutError, type LogoutStage } from '../lib/identityConfig'
 import type { PortalApi } from '../api'
 import { ApiError } from '../api/client'
 import type { Me } from '../api/types'
@@ -14,6 +16,8 @@ interface PortalContextValue {
   error: unknown
   reload: () => void
   logoutLocal: () => void
+  startLogout: () => void
+  logoutState: { status: 'idle' | 'pending' | 'error'; stage?: LogoutStage; message?: string }
   sessionExpired: boolean
 }
 
@@ -27,7 +31,10 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<unknown>(null)
   const [nonce, setNonce] = useState(0)
   const [authExpired, setAuthExpired] = useState(false)
+  const [logoutState, setLogoutState] = useState<{ status: 'idle' | 'pending' | 'error'; stage?: LogoutStage; message?: string }>({ status: 'idle' })
   const expiredRef = useRef(false)
+  const generationRef = useRef(0)
+  const channelRef = useRef<BroadcastChannel | null>(null)
 
   // 演示适配器按需导入；正式构建不会加载合成数据模块。
   useEffect(() => {
@@ -75,21 +82,29 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!api) return
     let active = true
+    const generation = generationRef.current
     setLoading(true)
     setError(null)
     api
       .getMe()
       .then((session) => {
-        if (!active) return
+        if (!active || generation !== generationRef.current) return
         if (expiredRef.current) {
           expiredRef.current = false
           setAuthExpired(false)
         }
         api.setCsrfToken?.(session.csrf_token)
         setMe(session)
+        setLogoutState({ status: 'idle' })
+        try {
+          sessionStorage.removeItem('lab-portal.logout')
+          sessionStorage.removeItem('lab-portal.logout.state')
+        } catch {
+          // 忽略
+        }
       })
       .catch((reason: unknown) => {
-        if (!active) return
+        if (!active || generation !== generationRef.current) return
         if (reason instanceof ApiError && reason.status === 401) {
           setAuthExpired(true)
           setMe(null)
@@ -97,7 +112,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         setError(reason)
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active && generation === generationRef.current) setLoading(false)
       })
     return () => {
       active = false
@@ -105,13 +120,16 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   }, [api, nonce])
 
   const reload = useCallback(() => {
+    generationRef.current += 1
     expiredRef.current = false
     setAuthExpired(false)
+    setLogoutState({ status: 'idle' })
     setNonce((value) => value + 1)
   }, [])
 
   /** 退出时清空门户身份/CSRF/预览缓存，并通知同浏览器其他标签页。 */
   const logoutLocal = useCallback(() => {
+    generationRef.current += 1
     expiredRef.current = true
     setAuthExpired(true)
     setMe(null)
@@ -124,7 +142,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       // 忽略存储禁用
     }
     try {
-      new BroadcastChannel('lab-portal-auth').postMessage({ type: 'logout' })
+      channelRef.current?.postMessage({ type: 'logout' })
     } catch {
       // 不支持 BroadcastChannel 时依赖 storage 事件
     }
@@ -132,18 +150,18 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onLogout = () => {
+      generationRef.current += 1
       expiredRef.current = true
       setAuthExpired(true)
       setMe(null)
     }
-    let channel: BroadcastChannel | null = null
     try {
-      channel = new BroadcastChannel('lab-portal-auth')
-      channel.addEventListener('message', (event) => {
+      channelRef.current = new BroadcastChannel('lab-portal-auth')
+      channelRef.current.addEventListener('message', (event) => {
         if (event.data?.type === 'logout') onLogout()
       })
     } catch {
-      channel = null
+      channelRef.current = null
     }
     const onStorage = (event: StorageEvent) => {
       if (event.key === 'lab-portal.logout') onLogout()
@@ -154,17 +172,72 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     window.addEventListener('storage', onStorage)
     window.addEventListener('pageshow', onPageShow)
     return () => {
-      channel?.close()
+      channelRef.current?.close()
+      channelRef.current = null
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('pageshow', onPageShow)
     }
   }, [])
 
+  const startLogout = useCallback(() => {
+    if (logoutState.status === 'pending') return
+    setLogoutState({ status: 'pending' })
+    ;(async () => {
+      try {
+        let status: number
+        try {
+          const csrf = await coderCsrfToken()
+          const response = await fetch('/api/v2/users/logout', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+          })
+          status = response.status
+        } catch {
+          throw new LogoutError('coder', '无法连接 Coder 或缺少 CSRF token')
+        }
+        if (status !== 200 && status !== 401) throw new LogoutError('coder', `Coder 返回 HTTP ${status}`)
+
+        // 官方 Coder 会话一旦确认注销，立即失效本地身份并通知其他标签页；
+        // 后续配置/IdP 失败也不能回填旧敏感视图。
+        logoutLocal()
+
+        const config = await loadIdentityRuntimeConfig()
+        const state = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+        try {
+          sessionStorage.setItem('lab-portal.logout', 'pending')
+          sessionStorage.setItem('lab-portal.logout.state', state)
+        } catch {
+          throw new LogoutError('config', '无法记录本次退出状态')
+        }
+        try {
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), 5000)
+          await fetch(`${config.issuer}/.well-known/openid-configuration`, {
+            mode: 'no-cors',
+            cache: 'no-store',
+            credentials: 'omit',
+            signal: controller.signal,
+          }).finally(() => clearTimeout(timer))
+        } catch {
+          throw new LogoutError('idp', '身份服务不可达')
+        }
+        window.location.assign(endSessionHref(config, state))
+      } catch (reason) {
+        setLogoutState({
+          status: 'error',
+          stage: reason instanceof LogoutError ? reason.stage : 'config',
+          message: reason instanceof Error ? reason.message : '退出失败',
+        })
+      }
+    })()
+  }, [logoutLocal, logoutState.status])
+
   const sessionExpired = authExpired || Boolean(me === null && error && (error as { status?: number }).status === 401)
 
   const value = useMemo<PortalContextValue>(
-    () => ({ api: (guardedApi ?? api)!, env, me, loading, error, reload, logoutLocal, sessionExpired }),
-    [guardedApi, api, env, me, loading, error, reload, logoutLocal, sessionExpired],
+    () => ({ api: (guardedApi ?? api)!, env, me, loading, error, reload, logoutLocal, startLogout, logoutState, sessionExpired }),
+    [guardedApi, api, env, me, loading, error, reload, logoutLocal, startLogout, logoutState, sessionExpired],
   )
 
   if (!api || !guardedApi) return <LoadingPage label="正在初始化门户…" />

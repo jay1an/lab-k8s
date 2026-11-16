@@ -187,6 +187,11 @@ async function main() {
     const external = await page.goto(`${base}/login?redirect=https%3A%2F%2Fexample.invalid%2F`, { waitUntil: 'networkidle2' })
     if (external && new URL(page.url()).origin !== new URL(base).origin) fail('外部回跳离开了允许 origin')
 
+    await page.goto(`${base}/lab/signed-out`, { waitUntil: 'networkidle2' })
+    const activeSignedOut = await page.evaluate(() => document.body.innerText)
+    if (activeSignedOut.includes('已退出登录') || !activeSignedOut.includes('当前仍处于登录状态')) {
+      fail('有效会话访问 signed-out 未按实际状态提示')
+    }
     await page.goto(`${base}/lab/`, { waitUntil: 'networkidle2' })
     // 同浏览器第二标签页：退出后应同步失效。
     const secondTab = await context.newPage()
@@ -247,9 +252,13 @@ async function main() {
   }
 }
 
-main()
-  .catch((error) => {
-    console.error(`identity-browser-check: ERROR ${error.message}`)
-    process.exitCode = 1
-  })
-  .finally(() => process.exit(process.exitCode ?? 0))
+if (require.main === module) {
+  main()
+    .catch((error) => {
+      console.error(`identity-browser-check: ERROR ${error.message}`)
+      process.exitCode = 1
+    })
+    .finally(() => process.exit(process.exitCode ?? 0))
+}
+
+module.exports = { login }
