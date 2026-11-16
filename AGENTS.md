@@ -2,6 +2,7 @@
 
 ## 开始工作
 
+- **R8四方已合成，统筹验收未通过**：产品点`f0602b0`，定位`coordination-round8-review-v1`，先读 `docs/reports/COORDINATOR-R8.md` 及 `docs/coordination/workers/ROUND8-FIXES.md`。W1包自校验/前端24项与类型过，但W2缺必要Secret接线、阶段循环/OIDC-only/IdP退出，W3范围校验/最终bundle/回滚顺序未过，W4退出页无条件成功；真实浏览器确认Coder撤会话但IdP拒回跳且重登免密。沿用原W1–W4，W2优先交新候选和阶段输入，W4真实退出等新handoff，W1/W3可并行补生成器，统筹后合流定最终ref；不新worker/分支、不代修产品，不重跑R6/R7，现场部署仍未授权。退役状态按下一条保留。
 - **旧部署已按用户本次确认退役**：先读 `docs/reports/COORDINATOR-LEGACY-RETIREMENT.md`。2026-11-16统筹已将旧Coder/旧门户/旧遥测等11控制器缩至0、暂停旧备份CronJob，停止历史本机预览/旧4299；18个PV/PVC、NFS、源码/归档、19个本机库及当前4302候选保留。旧库已备份并实际恢复验证；校验目录超过旧Coder Pod的64Mi临时卷导致其重建，恢复旧版须用备份/运行包，不能盲目scale up。用户此次明确授权仅用于这次退役；worker不因此取得部署/删数据/root权限。下文历史“旧平台/4190保持运行”口径被本条覆盖，不自动重启旧入口。R8任务继续，用新基线盘点。
 - **R8真实集群隔离试点准备，追加单一OIDC与退出**：原W1/W2/W3按 `docs/coordination/workers/ROUND8-CLUSTER-PILOT.md` 继续准备；用户指出只用OIDC且门户缺退出，已追加 `R8-W4-login-logout.md` 给原W4，并补W2认证/IdP退出及W3接线依赖，不新增worker/分支。用户暂缓门户接管Coder，但统一登录/完整退出须做；首轮仍从Coder受控模板创建，门户申请审批/读取。最新只读现场3节点Ready、两计算节点各GPU allocatable=2，无本项目Policy/Runtime部署、无validating webhook/StorageClass；新准入配额尚未生效。R7本机身份已通过，不重跑旧矩阵；共同ref含W4、产物/有限准入/新Home/分阶段保数据操作包准备好后，再与用户联合现场执行。root/集群写/server-dry-run/真实库/已有Keycloak/NFS/网关等边界保持。
 - **当前R6：用户已要求继续，进入官方候选准备**，基线 `coordination-round6-v1`，先读 `docs/coordination/workers/ROUND6.md` 和对应 `R6-W<n>-*.md`。沿用W1–W4，准备可重建产物、官方鉴权兼容、隔离候选与中文发布包，不是重跑R5修复。2026-11-14已只读确认3节点Ready、4张T4、旧Coder/PG仍emptyDir，另有lab-portal/Keycloak/operator等现有服务，不能覆盖。盘点见 `docs/coordination/CANDIDATE-PREP-R6.md`。统筹只指导/验收，实现由worker完成；root、任何集群写、真实DB恢复/部署/切流仍留联合验收。

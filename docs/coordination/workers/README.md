@@ -1,5 +1,14 @@
 # Worker 提示词
 
+**当前只执行[R8定点修订](ROUND8-FIXES.md)**，四方初稿已合成但验收未过，见[统筹报告](../../reports/COORDINATOR-R8.md)，定位`coordination-round8-review-v1`。沿用现有四worker/工作树/分支；W2优先新身份候选，W4完整退出等W2，W1/W3并行准备最后合流。下方原R8是已交付初稿的历史任务，不重发。
+
+| worker | 当前完整修订提示词 |
+| --- | --- |
+| W1 | [可渲染的新库/Home与最终产物](R8F-W1-deployable-inputs.md) |
+| W2 | [OIDC-only、完整退出与阶段配置](R8F-W2-identity-config.md) |
+| W3 | [最终准入bundle与回滚保护](R8F-W3-final-bundle.md) |
+| W4 | [退出状态、配置边界与新后端浏览器](R8F-W4-logout-state.md) |
+
 **运行基线已更新：[旧平台与历史演示已按用户确认退役](../../reports/COORDINATOR-LEGACY-RETIREMENT.md)。** 原服务/4190不自动重启，18卷/数据备份/源码、本机库及当前4302保留。R8开发继续，现场部署权限不扩展；旧Coder恢复须用已验证备份。
 
 **当前准备任务：[R8真实集群隔离试点](ROUND8-CLUSTER-PILOT.md)。** 原W1/W2/W3继续产物/存储、身份配额及候选联合操作准备；用户追加原W4统一OIDC登录与完整退出，W2配合身份配置，不新增worker/分支。Coder控制台保留，首轮Coder创建、门户申请审批；新准入尚未部署，现场写入仍等用户与统筹联合执行，已过R7不返工。

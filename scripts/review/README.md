@@ -1,5 +1,22 @@
 # R2 统筹探针
 
+## 当前R8定点验收
+
+`r8-pilot-input-probes.py`只做合成配置、离线kustomize/渲染与登记反例，不访问集群API或库；
+`r8-logout-config-probes.cjs`用现有esbuild评估提交的退出配置逻辑，不联网。
+当前分别8/21、2/5通过，未满足场景见`COORDINATOR-R8.md`，不能按旧单元全绿判部署就绪。
+
+`r8-auth-browser-review.cjs`默认只读保留4302候选的私有handoff/fixtures，创建/关闭自己的
+两个隔离浏览器context，在填密码前核实精确IdP来源，不读用户既有标签页。可显式传入
+HANDOFF/FIXTURES/IDENTITY_BASE复验新候选，仍须权限/schema/有效期/来源匹配。需要现有
+CDP及puppeteer；默认节点路径与此前R7相同。实际新登录/注销只用本次合成账号，不接真实库。
+当前完整run 4/7通过：IdP退出、再次输入密码和静态退出页判据未过。不能用故障mock代替整链。
+
+证据均写新私有`target/review-round8/`。旧候选过期后不要读旧路径冒充就绪；不重启已退役
+4190/旧平台，不重跑下面历史矩阵。JS用现有Node22，修订接口可适配调用但保留行为要求。
+
+以下为历史。
+
 `policy-r2-regressions_test.go.txt` 是在 R2 真实 HTTP/PostgreSQL 测试环境中执行的临时探针源码。保存为 `.txt` 避免把已知失败的历史证据自动编译进服务。
 
 复现位置为 `services/lab-policy/internal/httpapi/`，使用该目录 R2 测试中的 `newEnv`、`readyHome` 等辅助代码；设置独立测试 PostgreSQL DSN 后，可临时复制为 Go 测试文件并只运行 `TestCoordinatorR2`。不要连接现网数据库。已确认 Cookie、未知绑定、绑定重试、超额四项失败，输出见统筹报告。

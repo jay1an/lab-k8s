@@ -1,5 +1,8 @@
 # R8准备：保留Coder界面，进入真实集群隔离试点的部署接线
 
+本轮初稿已由原四worker交付并合成；统筹验收未通过，当前仅执行
+[ROUND8-FIXES.md](ROUND8-FIXES.md)及对应R8F提示词。下方保留原范围，不重派整轮。
+
 **现场基线更新：用户随后明确确认旧平台退役，统筹已执行完成。** 先读中央
 `docs/reports/COORDINATOR-LEGACY-RETIREMENT.md`：旧Coder/旧门户/遥测及历史演示已停止，
 18卷、备份、源码、本机库及当前4302保留；旧库已备份恢复验证，旧Coder原临时Pod因统筹
