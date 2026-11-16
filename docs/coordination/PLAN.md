@@ -3,7 +3,7 @@
 用户确认：新设与重置必须支持5位密码。优先做[独立身份/OIDC方案评估](AUTH-FIVE-CHAR-OPTIONS.md)，
 由原W2补充兼容实测；尚未更换认证方案，其他R6F修订继续，现有Keycloak和现场操作边界不变。
 
-当前[C1本机验收已通过](../reports/COORDINATOR-R6E-C1.md)：14项原场景、18项独立观察、2项清理测试全部通过。原W2进入[C2权限对照](workers/R6E-W2-C2-scopes.md)，只补非空跨owner读取、成员角色及逐项有效同目标RO/ALL写对照；A/B/C1关闭不返工。不新增worker/分支，root/现场/正式接线边界不变，以下为历史。
+当前[C2权限矩阵已通过](../reports/COORDINATOR-R6E-C2.md)：原29/29、独立15/15，十项同目标RO不变及ALL成功已证实。仍需原W2按[C2收尾](workers/R6E-W2-C2-FIXES.md)修新入口清理覆盖/失败返回、结构化500分类及已有证据小项。A/B/C1与其他worker不返工，不新增worker/分支；整体尚未接线/部署，root/现场边界不变，以下为历史。
 
 最新阶段：[R5J本机集成已通过](../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。当前与用户[验收4190中文评审页](PORTAL-PREVIEW.md)，把[界面意见](PORTAL-REVIEW-R5.md)合并给W4，不重发已通过的后台任务。评审页使用实际API/独立库，上游Kube/Coder/资源为模拟，官方候选、真实连接、集群/存储仍待现场，root边界不变。以下为历史进度。
 

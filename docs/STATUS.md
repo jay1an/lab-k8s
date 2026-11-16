@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**C1本机验收通过，进入C2剩余读写权限对照**，见[最新记录](reports/COORDINATOR-R6E-C1.md)。C1原14/14、独立18/18、清理2/2均通过，完整离线映射、非空绑定与前后数据保持已核验。仅原W2按[C2提示词](coordination/workers/R6E-W2-C2-scopes.md)做同身份/同目标/同body的只读拒写与ALL成功、跨owner真实读取和普通成员角色对照。A/B/C1不返工，不新增worker/分支；整体仍未正式接线/部署，root/现网/已有SSO/网关和4190不变。以下为历史。
+**C2权限矩阵已通过，实验收尾待修**，见[最新验收](reports/COORDINATOR-R6E-C2.md)。71adca5已导入27379f2；实际原29/29、独立15/15通过，十项RO/ALL的有效同目标写对照和RO后六组业务数据不变均已核对。反例发现新入口吞清理失败、初始化漏清理及三处500正文包含误判；仅原W2按[收尾提示词](coordination/workers/R6E-W2-C2-FIXES.md)修正，不重做已过矩阵或A/B/C1，不新增worker/分支。真实NAS/PTY/IDE及正式接线/部署未验收，root/集群/旧服务和4190不变。以下为历史。
 
 **最新：第五轮本机集成验收通过**，产品合成点 `287a685`，完整定位 `coordination-round5-integrated-v1`，详见 [R5J统筹报告](reports/COORDINATOR-R5J.md)。原24项、3个数字边界、Go/独立PG/vet、前端44项通过；实际LiveApi原9项与新增8项都在同一源码版本通过（新8项另跑部分故障一轮）。健康资源200、CPU=124m、非法cursor400、跨用户404、停止后无ready均符合预期。当前可[联合验收中文网页](coordination/PORTAL-PREVIEW.md)，统一4190；实际Lab服务/隔离库，上游Kube/资源/账号/工作区为评审数据，真实终端/IDE与集群/NAS仍待现场。原worker不重发旧任务，界面意见集中[记录](coordination/PORTAL-REVIEW-R5.md)后给W4。root、集群写、现网部署未执行。下方保留各阶段历史。
 
