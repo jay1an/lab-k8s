@@ -12,6 +12,14 @@ from pathlib import Path
 def err(msg): raise SystemExit("invalid input: " + msg)
 
 
+def canonical_path(value, label):
+    if not isinstance(value, str) or not value.startswith("/") or value.endswith("/") or "//" in value:
+        err(label + " must be a canonical absolute path")
+    if "/../" in value + "/" or "/./" in value + "/" or value == "/":
+        err(label + " contains traversal")
+    return value
+
+
 def load(path):
     data = json.loads(Path(path).read_text())
     if data.get("version") != 1: err("version must be 1")
@@ -40,8 +48,33 @@ def load(path):
     storage = data["storage"]
     for key in ("mountpoint", "root", "filesystem_uuid", "nfs_server", "allowed_networks"):
         if key not in storage: err("storage." + key)
-    root = storage["root"]
-    if not root.startswith(storage["mountpoint"].rstrip("/") + "/"): err("root must be below mountpoint")
+    root = canonical_path(storage["root"], "storage.root")
+    canonical_path(storage["mountpoint"], "storage.mountpoint")
+    if not root.startswith(storage["mountpoint"] + "/"): err("root must be below mountpoint")
+    dbs = data["databases"]
+    if not isinstance(dbs, dict) or set(dbs) != {"coder", "policy", "idp"}:
+        err("databases must contain coder/policy/idp")
+    for name, database in dbs.items():
+        if not isinstance(database, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", database):
+            err("database names must be lowercase identifiers")
+    db_store = data["databaseStorage"]
+    for key in ("dataPV", "backupPV", "dataPath", "backupPath", "capacity"):
+        if key not in db_store: err("databaseStorage." + key)
+    canonical_path(db_store["dataPath"], "databaseStorage.dataPath")
+    canonical_path(db_store["backupPath"], "databaseStorage.backupPath")
+    if not re.fullmatch(r"[a-z0-9-]{1,63}", db_store["dataPV"]) or not re.fullmatch(r"[a-z0-9-]{1,63}", db_store["backupPV"]):
+        err("database PV names must be DNS names")
+    reserved = data["reserved"]
+    for label, value in (("databaseStorage.dataPath", db_store["dataPath"]), ("databaseStorage.backupPath", db_store["backupPath"])):
+        for other in reserved["paths"]:
+            if value == other or value.startswith(other + "/") or other.startswith(value + "/"):
+                err(label + " conflicts with reserved path " + other)
+    for pv in (db_store["dataPV"], db_store["backupPV"]):
+        if pv in reserved.get("pv_names", []):
+            err("database PV " + pv + " conflicts with an existing PV")
+    if set((db_store["dataPV"], db_store["backupPV"])) & {"candidate-pg-data", "candidate-pg-backups"}:
+        pass
+    if db_store["dataPV"] == db_store["backupPV"]: err("database PVs must differ")
     for reserved in data["reserved"]["paths"]:
         if root == reserved or root.startswith(reserved + "/") or reserved.startswith(root + "/"):
             err("storage root conflicts with reserved path " + reserved)
@@ -57,7 +90,7 @@ def storage_config(data, users):
 
 
 def render(data):
-    executable = all(user["uid"] is not None for user in data["users"])
+    executable = all(user["uid"] is not None and user.get("registry_status") == "READ" for user in data["users"])
     if executable:
         try:
             if str(uuid.UUID(data["storage"]["filesystem_uuid"])) != data["storage"]["filesystem_uuid"]:
@@ -98,6 +131,8 @@ def render(data):
                                               "project_id": u["project_id"] or 0,
                                               "quota_mib": u["quota_mib"], "inode_limit": u["inode_limit"]}
                                              for u in data["users"]]) if not executable else None,
+        "databaseStorage": data["databaseStorage"],
+        "postgresManifest": "deploy/platform/new-pilot/postgres-candidate.yaml",
         "databases": {"instances": "one new PG18.6 StatefulSet in " + data["namespace"],
                       "sql": "\n".join(sql),
                       "names": db,
@@ -112,6 +147,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--outdir", help="also write storage/executor/acceptance/volumes files")
     args = parser.parse_args()
     data = load(args.inputs)
     document = render(data)
@@ -119,6 +155,43 @@ def main():
     output = Path(args.output)
     if output.exists(): raise SystemExit("output exists; refusing to overwrite")
     output.write_text(body)
+    if args.outdir:
+        extra = Path(args.outdir)
+        if extra.exists(): raise SystemExit("outdir exists; refusing to overwrite")
+        extra.mkdir(parents=True, mode=0o700)
+        def write(name, value):
+            (extra / name).write_text((value if isinstance(value, str) else json.dumps(value, indent=1)) + "\n")
+        write("plan.json", document)
+        base = document.get("storageConfig")
+        write("storage.json", base if base else document["storagePlan"])
+        if base:
+            storage = dict(base); users = storage.pop("users")
+            write("executor.json", {"version": 1, "storage": storage,
+                  "stateDir": "/var/lib/lab-storage-r8", "kubectl": "/usr/local/bin/kubectl",
+                  "kubeconfig": "/etc/lab-storage/kubeconfig", "helper": "/opt/lab-storage/releases/current/quota-helper",
+                  "device": "/dev/sda1", "socket": "/run/lab-storage/executor.sock", "tokenFile": "/etc/lab-storage/token",
+                  "allowedPeerUids": [0], "defaultInodeLimit": 1000000, "minimumQuotaMib": 1024,
+                  "timeoutSeconds": 120, "trustedUid": 0, "applyPublicClaims": True,
+                  "nfsExport": {"enabled": True, "exportsFile": "/etc/exports.d/lab-pilot-r8.exports"},
+                  "runner": {"endpoint": "https://lab-api.invalid", "tokenFile": "/etc/lab-storage/runner-token",
+                             "runnerId": "lab-storage-r8", "pollSeconds": 5, "leaseSeconds": 60, "caFile": None}})
+            write("acceptance.json", {"version": 1, "purpose": "acceptance", **storage, "users": users})
+        volumes = []
+        for home in document["homes"]:
+            labels = {"app.kubernetes.io/managed-by": "lab-storage-v1", "lab.example/owner-id": home["coder_user_id"]}
+            volumes += [
+                {"apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": home["volume"], "labels": labels},
+                 "spec": {"capacity": {"storage": home["capacity"]}, "accessModes": ["ReadWriteMany"], "volumeMode": "Filesystem",
+                          "storageClassName": "", "persistentVolumeReclaimPolicy": "Retain",
+                          "claimRef": {"namespace": home["namespace"], "name": home["claim"]},
+                          "mountOptions": ["nfsvers=4.1", "hard", "sec=sys"],
+                          "csi": {"driver": "nfs.csi.k8s.io", "volumeHandle": "r8#home-" + home["claim"], "readOnly": False,
+                                  "volumeAttributes": {"server": base["nfs_server"], "share": base["storage_root"] + "/users/" + home["claim"].split("-", 1)[1] + "/home", "mountPermissions": "0"}}}},
+                {"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": home["claim"], "namespace": home["namespace"], "labels": labels},
+                 "spec": {"accessModes": ["ReadWriteMany"], "volumeMode": "Filesystem", "storageClassName": "",
+                          "volumeName": home["volume"], "resources": {"requests": {"storage": home["capacity"]}}}}]
+        write("volumes.json", {"apiVersion": "v1", "kind": "List", "items": volumes})
+        write("postgres.yaml", Path(__file__).with_name("postgres-candidate.yaml").read_text())
     print(json.dumps({"executable": document["executable"], "blockedReason": document["blockedReason"],
                       "homes": len(document["homes"]), "output": str(output),
                       "sha256": hashlib.sha256(body.encode()).hexdigest()}))

@@ -51,5 +51,12 @@
   "policy": "policy_candidate_r8",
   "idp": "keycloak_candidate_r8"
  },
- "note": "uid/project_id are null until the existing registry is read under root; the renderer then emits an executable config"
+ "note": "uid/project_id are null until the existing registry is read under root; the renderer then emits an executable config",
+ "databaseStorage": {
+  "dataPV": "candidate-pg-data",
+  "backupPV": "candidate-pg-backups",
+  "dataPath": "/data/lab-platform-r8/postgres",
+  "backupPath": "/data/lab-platform-r8/postgres-backups",
+  "capacity": "20Gi"
+ }
 }

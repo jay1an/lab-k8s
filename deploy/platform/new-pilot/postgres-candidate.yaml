@@ -1,0 +1,76 @@
+# Candidate-only PostgreSQL 18.6 (offline review; not applied).
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: candidate-pg-data, labels: {app.kubernetes.io/managed-by: lab-storage}}
+spec:
+  capacity: {storage: 20Gi}
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  persistentVolumeReclaimPolicy: Retain
+  claimRef: {namespace: lab-candidate-r8, name: candidate-pg-data}
+  local: {path: /data/lab-platform-r8/postgres}
+  nodeAffinity: {required: {nodeSelectorTerms: [{matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [lab-control-01]}]}]}}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: candidate-pg-backups, labels: {app.kubernetes.io/managed-by: lab-storage}}
+spec:
+  capacity: {storage: 50Gi}
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  persistentVolumeReclaimPolicy: Retain
+  claimRef: {namespace: lab-candidate-r8, name: candidate-pg-backups}
+  local: {path: /data/lab-platform-r8/postgres-backups}
+  nodeAffinity: {required: {nodeSelectorTerms: [{matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [lab-control-01]}]}]}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: candidate-pg-data, namespace: lab-candidate-r8}
+spec: {accessModes: [ReadWriteOnce], storageClassName: "", volumeName: candidate-pg-data, resources: {requests: {storage: 20Gi}}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: candidate-pg-backups, namespace: lab-candidate-r8}
+spec: {accessModes: [ReadWriteOnce], storageClassName: "", volumeName: candidate-pg-backups, resources: {requests: {storage: 50Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: candidate-postgres, namespace: lab-candidate-r8}
+spec:
+  selector: {app.kubernetes.io/name: candidate-postgres}
+  ports: [{name: postgres, port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: candidate-postgres, namespace: lab-candidate-r8}
+spec:
+  serviceName: candidate-postgres
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: candidate-postgres}}
+  template:
+    metadata: {labels: {app.kubernetes.io/name: candidate-postgres}}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: lab-control-01}
+      tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]
+      securityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: postgres
+          image: public.ecr.aws/docker/library/postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+          imagePullPolicy: IfNotPresent
+          args: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/18/docker}
+            - {name: POSTGRES_USER, valueFrom: {secretKeyRef: {name: candidate-postgres-auth, key: POSTGRES_USER}}}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: candidate-postgres-auth, key: POSTGRES_PASSWORD}}}
+            - {name: POSTGRES_DB, valueFrom: {secretKeyRef: {name: candidate-postgres-auth, key: POSTGRES_DB}}}
+          ports: [{name: postgres, containerPort: 5432}]
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+          resources: {requests: {cpu: 250m, memory: 512Mi, ephemeral-storage: 256Mi}, limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 2Gi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}, readOnlyRootFilesystem: true}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: candidate-pg-data}}
+        - {name: run, emptyDir: {sizeLimit: 64Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 256Mi}}
