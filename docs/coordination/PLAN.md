@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+当前[R9E离线封装已通过](../reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品61ebbe4。发布验证12/12、实际重建与发货资源9/9，新包再12/12；原W1修复关闭，四worker暂停。下一步由用户/统筹按[首个联合构建窗口](JOINT-BUILD-R10.md)确认工具安装、helper编译和四镜像本地归档；本次构建确认不含部署/导入/账号库/NFS/网关。旧平台保数据退役，过期演示不恢复，不新增worker。以下为历史。
+
 当前[R9F成品12项过、实际执行未过](../reports/COORDINATOR-R9F.md)。仅[原W1修重建器、发货Nginx与README](workers/R9E-W1-executable-release.md)；必须用程序新生成的包也过12项，真实返回JS/JSON/health。既有binary/HTML/provider与存储依赖/公开挂载不重做，不新增worker，不放开现场写。业务代码冻结61ebbe4保持，原4320已TTL关闭。以下为历史。
 
 当前[R9制品验收8过4待补](../reports/COORDINATOR-R9.md)：只由[原W1补发布封装](workers/R9F-W1-complete-package.md)，已验证binary/HTML/provider直接按hash复用，不重开R8代码修复、不新worker。待补存储共享依赖、完整context/Dockerfile、身份ConfigMap挂载、packager/实际联合手册；缺builder可明确镜像未构建，不能拿它解释缺文本材料。原4320已按TTL到期关闭。现场操作仍未授权，旧数据/备份保留。以下为历史。

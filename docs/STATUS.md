@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R9E离线发布封装验收通过。** [独立报告](reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品仍冻结61ebbe4。接受包为 `/home/jay1an/coder/target-r9e/release-20261116T141825`：12项发布验证、9项真实重建/网页资源验证、新包再次12项均无失败。原W1本轮关闭，四worker暂停，不新派修复。下一步为[范围明确的联合构建窗口](coordination/JOINT-BUILD-R10.md)，须用户确认后才安装工具/编译helper/构建本地镜像归档；尚未部署真实集群。只读刷新3节点Ready、4 GPU allocatable、旧11控制器0、9PV+9PVC保留。原包/数据/备份保留，过期预览不恢复。下方为历史。
+
 **R9F：成品基础检查12/12通过，实际发布执行仍待三类修订。** [本轮报告](reports/COORDINATOR-R9F.md)，review定位`coordination-round9-execution-review-v1`，产品冻结61ebbe4。151hash/存储自包含/context与公开挂载等已过；但实际打包器输出丢完整manifest、README校验命令有语法错误、发货Nginx配置与冻结来源不同并把JS/JSON/health返回成首页。只由[原W1修发布执行](coordination/workers/R9E-W1-executable-release.md)，不重开R8/W2/W3/W4。真实镜像/集群仍未部署；无root/现场写，原4320已到期关闭，旧包/数据/备份保留。下方为历史。
 
 **R9发布包验收：8项通过、4项封装待补，R8代码冻结保持。** [本轮报告](reports/COORDINATOR-R9.md)，协调定位`coordination-round9-pack-review-v1`，产品仍61ebbe4。实际包90文件校验/4个amd64服务/runtime-pack/三provider真正离线安装/正式Portal及退出JSON通过；但存储工具--help缺共享源码、服务镜像上下文、公开配置挂载、真实packager/联合手册缺失。只给[原W1补发布封装](coordination/workers/R9F-W1-complete-package.md)，不重做已过业务、W2/W3/W4不派工。原4320已于2026-11-16 21:26:39 SGT按原TTL结束，handoff撤回、四端口关闭；不再发旧入口。未root/集群写/真实库NFS/导入或网关变更，旧数据/备份保留。下方为历史。

@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R9E已验收关闭：四worker暂时均无需执行新任务。** 见[统筹独立验收](../../reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品冻结61ebbe4。发布包12项、真实重建/发货网页9项、新包再12项全部通过；不重发下方旧修复，不新增worker。下一步由用户与统筹按[联合构建计划](../JOINT-BUILD-R10.md)处理管理员窗口，worker不据此获得root/集群权限。以下为历史。
+
 **当前仅原W1：[R9发布执行修订](R9E-W1-executable-release.md)**，review定位`coordination-round9-execution-review-v1`，产品冻结61ebbe4。成品基础12项过，实际重建/README/发货Nginx仍有错误，见[报告](../../reports/COORDINATOR-R9F.md)；不重做旧功能，不给W2/W3/W4派工、不新worker。下方均为历史。
 
 **当前仅原W1：[R9F发布封装补齐](R9F-W1-complete-package.md)**，定位`coordination-round9-pack-review-v1`，产品冻结仍61ebbe4。实际包8过4待补，见[报告](../../reports/COORDINATOR-R9.md)；不重做binary/前端/业务，不给W2/W3/W4派工、不新增worker。原4320按TTL结束，不恢复历史演示。下方均为已交付的历史任务。
