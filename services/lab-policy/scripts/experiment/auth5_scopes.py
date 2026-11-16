@@ -60,6 +60,10 @@ data "coder_parameter" "cpu" {
 }
 resource "terraform_data" "meta" { input = "${data.coder_workspace.me.id}-${data.coder_parameter.cpu.value}" }
 ''')
+    fmt = subprocess.run([TF_BIN, "fmt", str(main)], capture_output=True, text=True)
+    check = subprocess.run([TF_BIN, "fmt", "-check", str(main)], capture_output=True, text=True)
+    record("C2-template-v2-terraform-fmt", fmt.returncode == 0 and check.returncode == 0,
+           {"fmt": fmt.returncode, "check": check.returncode})
     tar = workdir / "v.tar"
     with tarfile.open(tar, "w") as handle:
         handle.add(main, arcname="main.tf")

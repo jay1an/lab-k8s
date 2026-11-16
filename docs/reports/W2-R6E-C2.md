@@ -44,7 +44,9 @@
   错误 kind、非 500）均判失败，不靠正文包含。
 - RO 前后字段证据：stop 前后 build ID/状态不变；start 仍 stopped 且无新 build；改参前 stop job
   succeeded 且状态 stopped，RO 后 build ID 不变、S 参数仍 cpu=2；delete RO 后 GET 仍 200 且未删除。
-- 模板 `terraform fmt -check` 通过。
+- 两份 fixture 格式：`tf/template/main.tf`（make_template）与 `tf/v2/main.tf`（create_version）
+  在打 tar 前分别执行 `terraform fmt` 后 `fmt -check`，两者均 **exit 0**；测试记录
+  `C2-template-terraform-fmt`、`C2-template-v2-terraform-fmt`。C2 现为 **32 项**。
 - 所有异步 ALL 操作轮询 `organizations/<org>/provisionerjobs/<id>` 至 succeeded。
 
 ## 命令与结果
