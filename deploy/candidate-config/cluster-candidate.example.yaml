@@ -32,16 +32,9 @@ coder:
   read_token_secret: {namespace: "lab-policy", secret: "lab-coder-read", key: "token"}
   read_token_scopes: ["workspace:read", "template:read", "user:read"]
 
-templates:
-  # Phase A must NOT publish these until real UUIDs exist and are verified.
-  11111111-1111-4111-8111-111111111111:
-    name: "lab-cpu"
-    pool: "cpu"
-    version_id: "22222222-2222-4222-8222-222222222222"
-    helper: "lab-policy-helper"
-    admission: "required"
-    allowed_member_roles: ["member"]
-    editable_by_members: false
+# Phase A: no template is published until real template/version UUIDs exist and
+# both identities have Coder UUIDs plus a W1 Home. Fill this map in phase B.
+templates: {}
 
 identities:
   - alias: "member"

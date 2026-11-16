@@ -85,7 +85,9 @@ def validate(cfg, for_render=False):
          "Policy AllowedOrigins must equal the public Coder origin")
 
     templates = cfg["templates"]
-    need(isinstance(templates, dict) and templates, "at least one approved template is required")
+    need(isinstance(templates, dict), "templates must be a mapping")
+    if phase_b:
+        need(bool(templates), "at least one approved template is required for phase B")
     for tid, spec in templates.items():
         uuid_v4(tid, f"templates.{tid}")
         need(spec.get("editable_by_members") is False, f"templates.{tid}: members must not edit templates")
@@ -180,13 +182,24 @@ def render(cfg, out):
         q = i["quotas"]
         lines.append(f"INSERT INTO subjects (coder_user_id, username, tier, is_admin, status) VALUES "
                      f"('{uid}', '{i['username']}', '{i['tier']}', false, 'active') ON CONFLICT DO NOTHING;")
-        lines.append(f"INSERT INTO budgets (coder_user_id, cpu_millicores, memory_bytes, max_workspaces) VALUES "
-                     f"('{uid}', {q['cpu_millicores']}, {q['memory_bytes']}, {q['workspaces']}) "
-                     f"ON CONFLICT (coder_user_id) DO UPDATE SET cpu_millicores=EXCLUDED.cpu_millicores, "
-                     f"memory_bytes=EXCLUDED.memory_bytes, max_workspaces=EXCLUDED.max_workspaces;")
+        lines.append(f"INSERT INTO budgets (coder_user_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, "
+                     f"max_workspaces, scratch_bytes, home_bytes) VALUES "
+                     f"('{uid}', {q['cpu_millicores']}, {q['memory_bytes']}, 0, 0, {q['workspaces']}, 0, "
+                     f"{cfg['policy']['home']['capacity_bytes']}) ON CONFLICT (coder_user_id) DO UPDATE SET "
+                     f"cpu_millicores=EXCLUDED.cpu_millicores, memory_bytes=EXCLUDED.memory_bytes, "
+                     f"max_workspaces=EXCLUDED.max_workspaces, home_bytes=EXCLUDED.home_bytes;")
+        if i["lab_admin"]:
+            lines.append(f"INSERT INTO platform_admins (coder_user_id, source) VALUES ('{uid}', 'bootstrap') "
+                         f"ON CONFLICT DO NOTHING;")
     lines.append("COMMIT;")
     (out / "seed.sql").write_text("\n".join(lines) + "\n")
-    return ["w1_inputs.json", "w3_inputs.json", "seed.sql"], phase_b
+    grant_plan = {"schema_version": "lab.cluster-grant-plan.v1",
+                  "state": "approval_required" if phase_b else "blocked_waiting_identities",
+                  "grants": [],
+                  "note": "Create grants only after a real access request is approved; "
+                          "each grant is pool-scoped and whole-GPU; no automatic insert."}
+    (out / "grant_plan.json").write_text(json.dumps(grant_plan, indent=2) + "\n")
+    return ["w1_inputs.json", "w3_inputs.json", "seed.sql", "grant_plan.json"], phase_b
 
 
 def main():
