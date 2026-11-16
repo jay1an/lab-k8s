@@ -1,5 +1,16 @@
 # Worker 提示词
 
+**当前：[执行路径定点收尾](ROUND8-EXECUTION-FIXES.md)**，共同定位`coordination-round8-execution-review-v1`、产品`4364af1`。原W1本轮四项修复通过，W4已过；只让原W2/W3继续，不重派旧三人整轮任务、不新增worker。详见[验收记录](../../reports/COORDINATOR-R8P.md)。
+
+| worker | 当前提示词 |
+| --- | --- |
+| W1 | 本轮修复已验收，待最后共同ref打包，暂不派工 |
+| W2 | [真正执行脚本与管理HTTP边界](R8X-W2-executable-paths.md) |
+| W3 | [最终官方配置/证书/全平台引用](R8X-W3-final-contract.md) |
+| W4 | 已通过，暂不派工 |
+
+下方均为已合成的历史任务。
+
 **当前：[实际部署产物修订](ROUND8-PACK-FIXES.md)**，定位`coordination-round8-pack-review-v1`，产品`c4ae6f5`，见[最新验收](../../reports/COORDINATOR-R8J.md)。身份/退出真实浏览器12/12及旧21/11/5已过，W4收尾；只让原W1/W2先做，原W3随后消费其本次提交合流，不新增worker。
 
 | worker | 当前提示词 |

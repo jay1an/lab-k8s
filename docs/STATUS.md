@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R8P最新：W1本轮修复通过，W4保持关闭，仅W2/W3继续。** 产品合成点`4364af1`，定位`coordination-round8-execution-review-v1`，见[本轮验收](reports/COORDINATOR-R8P.md)。原21/11、W1四项、阶段降级清理、真模板打包、路由和回滚通过；跨产物18项16过2失败，新执行/官方配置/TLS11项2过9失败。真正发布--apply会TypeError，最终官方解析仍OIDC signup=true及错误scope格式，TLS错配与凭据/Namespace引用仍需拒绝。只按[执行路径收尾](coordination/workers/ROUND8-EXECUTION-FIXES.md)给原W2/W3，W1/W4不重派、不新worker。统筹没有代修产品、root/集群写/真实账号库/网关操作；4320仍按原TTL到21:26:39 SGT，旧数据/备份保留。下方为历史。
+
 **R8J最新验收：W4关闭，实际部署包仍未通过。** 产品合成点`c4ae6f5`，定位`coordination-round8-pack-review-v1`，见[本轮报告](reports/COORDINATOR-R8J.md)。旧21/11/5项、退出组件6项/类型检查和新前端真实浏览器12项通过，含异常→无法确认→重试识别真实登录；本轮前端不再返工。新跨产物17项3过14失败，确认PG地址/实际输出、残留激活SQL、空模板发布、未接初始化、最终bundle镜像与配置/CA/同源路由等仍有实物缺口。按[部署产物修订](coordination/workers/ROUND8-PACK-FIXES.md)：原W1/W2先做，W3消费其本次提交再合流，W4暂不启动，不新worker。统筹只改QA/协调文档；无root/集群写/真实账号库/网关变更。旧服务继续退役保数据；现有4320仍正常身份版，到2026-11-16 21:26:39 SGT，未原地升级本次新前端。下方为历史。
 
 **旧平台退役已完成（2026-11-16，用户明确确认范围）**：旧Coder、旧门户/Keycloak/操作器、旧遥测及数据库等11控制器为0，历史本机演示停止，旧定时备份暂停；18个PV/PVC、个人文件、源码和19个本机库保留，当前4302候选健康不变。旧库已备份并实际恢复核验；校验目录超出旧Coder Pod临时卷限额造成其重建，今后恢复旧版须使用备份，详见[完整退役记录](reports/COORDINATOR-LEGACY-RETIREMENT.md)。新候选未部署、R8准备继续，worker不自动重启旧服务。下文“现网运行/4190保留”均为此前历史。

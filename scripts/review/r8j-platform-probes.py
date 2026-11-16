@@ -154,15 +154,23 @@ p = run('actual-producers', ['sh', 'deploy/coder-candidate/platform/render-platf
 apply = OUT / 'actual-producers/stage-A.yaml'
 record('platform-rejects-unresolved-component-images', p.returncode != 0 and not apply.exists(),
        {'exit': p.returncode, 'apply_file_written': apply.exists()}, 'blocked until every image is verified and pinned')
-if apply.exists():
-    all_docs = documents(apply)
+coder_fragment = OUT / 'actual-producers/coder/coder.yaml'
+if apply.exists() or coder_fragment.exists():
+    all_docs = documents(apply if apply.exists() else coder_fragment)
     coder = next(d for d in all_docs if d['kind'] == 'Deployment' and d['metadata']['name'] == 'coder')
     c = coder['spec']['template']['spec']['containers'][0]
     env = {v['name']: v.get('value', v.get('valueFrom')) for v in c.get('env', [])}
+    for ref in c.get('envFrom', []):
+        name = ref.get('configMapRef', {}).get('name')
+        for doc in all_docs:
+            if doc['kind'] == 'ConfigMap' and doc['metadata']['name'] == name:
+                env = {**doc.get('data', {}), **env}
     disabled = '--disable-password-auth' in c.get('args', []) or env.get('CODER_DISABLE_PASSWORD_AUTH') == 'true'
     issuer = env.get('CODER_OIDC_ISSUER_URL') or next((a.split('=', 1)[1] for a in c.get('args', []) if a.startswith('--oidc-issuer-url=')), None)
-    record('platform-consumes-oidc-only-patch', disabled and bool(issuer),
-           {'password_disabled': disabled, 'oidc_issuer': issuer}, 'final Coder deployment has actual OIDC-only wiring')
+    signups_disabled = '--oidc-allow-signups=false' in c.get('args', []) or env.get('CODER_OIDC_ALLOW_SIGNUPS') == 'false'
+    record('platform-consumes-oidc-only-patch', disabled and bool(issuer) and signups_disabled,
+           {'password_disabled': disabled, 'oidc_issuer': issuer, 'oidc_allow_signups_explicitly_false': signups_disabled},
+           'actual OIDC-only wiring, including the official OIDC_ALLOW_SIGNUPS=false setting')
 
 # Stage C must carry the CA of the serving certificate, not empty trust roots.
 admit = OUT / 'admission'
@@ -176,44 +184,61 @@ record('admission-bundle-contains-serving-ca', p.returncode == 0 and all(h['clie
 
 class SyntheticAPI(BaseHTTPRequestHandler):
     archive = None
+    role = 'coder'
+    version = str(uuid.uuid4())
+    template = str(uuid.uuid4())
+    job = str(uuid.uuid4())
     def log_message(self, *_):
         pass
     def do_GET(self):
         if '/provisionerjobs/' in self.path:
             body = {'status': 'succeeded'}
+        elif '/api/v2/templateversions/' in self.path:
+            body = {'id': self.version, 'template_id': self.template}
+        elif '/api/v2/templates/' in self.path:
+            body = {'id': self.template, 'description': '', 'active_version_id': self.version}
         else:
-            body = {'synthetic': True, 'upstream': 'coder'}
+            body = {'synthetic': True, 'upstream': self.role}
         self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(body).encode())
     def do_POST(self):
         data = self.rfile.read(int(self.headers.get('Content-Length', 0)))
         if self.path == '/api/v2/files':
             type(self).archive = data; body = {'hash': 'synthetic-review-file'}
         elif self.path.endswith('/templateversions'):
-            body = {'id': str(uuid.uuid4()), 'job': {'id': str(uuid.uuid4())}}
+            body = {'id': self.version, 'job': {'id': self.job}}
         else:
-            body = {'id': str(uuid.uuid4())}
+            body = {'id': self.template}
         self.send_response(201); self.end_headers(); self.wfile.write(json.dumps(body).encode())
+    def do_PATCH(self):
+        self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        self.send_response(403); self.end_headers(); self.wfile.write(b'{}')
 
 
 api = ThreadingHTTPServer(('127.0.0.1', 0), SyntheticAPI)
 thread = threading.Thread(target=api.serve_forever, daemon=True); thread.start()
+route_servers = []
 try:
     cfg = yaml.safe_load((ROOT / 'deploy/candidate-config/cluster-candidate.example.yaml').read_text())
     cfg['templates'] = {str(uuid.uuid4()): {'name': 'synthetic-review-cpu', 'pool': 'cpu', 'publish': True,
                           'allowed_member_roles': ['member'], 'editable_by_members': False}}
     cfg_file = write('publish.yaml', cfg)
     p = run('publish', [sys.executable, 'deploy/candidate-config/identity/publish_template.py', cfg_file,
-                        '--coder-url', f'http://127.0.0.1:{api.server_port}', '--org-id', str(uuid.uuid4()), '--apply'],
+                        '--coder-url', f'http://127.0.0.1:{api.server_port}', '--org-id', str(uuid.uuid4()),
+                        '--template-dir', ROOT / 'deploy/coder-pilot/workspace', '--outdir', OUT / 'publisher', '--apply'],
             env=dict(os.environ, CODER_ADMIN_TOKEN='synthetic-review-token-only',
+                     CODER_MEMBER_TOKEN='synthetic-member-review-token-only',
                      NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost'))
     tf = ''
     if SyntheticAPI.archive:
         with tarfile.open(fileobj=io.BytesIO(SyntheticAPI.archive)) as archive:
             tf = archive.extractfile('main.tf').read().decode()
     calls_helper = 'data "external"' in tf and 'lab-policy-helper' in tf
-    record('publisher-archives-approved-workspace-template', p.returncode == 0 and calls_helper and 'kubernetes_' in tf,
+    record('publisher-archives-approved-workspace-template', calls_helper and 'kubernetes_' in tf,
            {'exit': p.returncode, 'archive_tf_lines': len(tf.splitlines()), 'calls_policy_helper': calls_helper,
             'has_kubernetes_resources': 'kubernetes_' in tf}, 'actual trusted workspace TF, including helper and Kubernetes resources')
+    record('publisher-valid-api-protocol-completes', p.returncode == 0 and (OUT / 'publisher/template-result.json').exists(),
+           {'exit': p.returncode, 'result_exists': (OUT / 'publisher/template-result.json').exists(),
+            'type_error': 'TypeError' in p.stderr}, 'upload/import/poll/readback/member-denial all complete')
 
     # Real Caddy binary, temporary loopback-only config. No system service/config touched.
     caddy = Path('/home/jay1an/coder/snapshot-2026-11-13/server/coder-notebooks-edge.DnHrznwN/caddy')
@@ -231,6 +256,12 @@ try:
     text = '{\n admin off\n auto_https off\n}\n' + f'http://127.0.0.1:{p_idp} {{' + idp_block
     text += f'\nhttp://127.0.0.1:{p_coder} {{\n' + coder_block + '\n'
     text = text.replace('10.0.0.179:30083', f'127.0.0.1:{api.server_port}').replace('10.0.0.179:30080', f'127.0.0.1:{api.server_port}')
+    for nodeport, role in [(30081, 'portal'), (30082, 'policy')]:
+        handler = type('Route' + role, (SyntheticAPI,), {'role': role})
+        server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        worker = threading.Thread(target=server.serve_forever, daemon=True); worker.start()
+        route_servers.append((server, worker))
+        text = text.replace(f'10.0.0.179:{nodeport}', f'127.0.0.1:{server.server_port}')
     config = OUT / 'local-routes.Caddyfile'; config.write_text(text)
     with (OUT / 'caddy.log').open('wb') as log:
         child = subprocess.Popen([str(caddy), 'run', '--config', str(config), '--adapter', 'caddyfile'],
@@ -269,6 +300,8 @@ try:
         except subprocess.TimeoutExpired:
             child.kill(); child.wait()
 finally:
+    for server, worker in route_servers:
+        server.shutdown(); server.server_close(); worker.join()
     api.shutdown(); api.server_close(); thread.join()
 
 summary = {'passed': sum(r['passed'] for r in ROWS), 'failed': sum(not r['passed'] for r in ROWS),
