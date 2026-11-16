@@ -201,3 +201,9 @@ node integration/identity-preview.mjs --handoff /abs/path/handoff.json --dist di
 - `integration/identity-logout-failure-check.cjs` 先校验 handoff/fixtures 的 0700/0600、
   schema/有效期/candidate_id/origin，并复用 browser helper 的精确 IdP 校验后再注入
   Coder 500 / IdP 不可达故障。
+
+## R8J 退出页未知状态
+
+`signed-out` 只有在当前 `/me` 明确 401 时才可显示完成/匿名；503、断网或其他未知错误
+显示“无法确认当前登录状态”与重试，不被旧 complete 标记或回跳 state 覆盖。有效会话
+仍显示“当前仍处于登录状态”。组件正负对照见 `src/tests/signed-out.test.tsx`。

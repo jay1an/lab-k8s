@@ -11,7 +11,7 @@ const STATE = 'lab-portal.logout.state'
 
 /** 仅在本次 IdP 确认回跳且实际会话已失效时显示“已退出登录”。 */
 export function SignedOutPage() {
-  const { me, loading } = usePortal()
+  const { me, loading, error, sessionExpired, reload } = usePortal()
   const location = useLocation()
   const [marker, setMarker] = useState<string | null>(() => {
     try {
@@ -29,6 +29,9 @@ export function SignedOutPage() {
       return null
     }
   })()
+  const status = (error as { status?: number } | null)?.status
+  const unauthenticated = Boolean(sessionExpired || status === 401)
+  const unknown = !loading && !me && !unauthenticated
   const confirmed = Boolean(returnedState && expectedState && returnedState === expectedState)
 
   useEffect(() => {
@@ -50,6 +53,27 @@ export function SignedOutPage() {
     </div>
   ) : null
 
+  if (unknown) {
+    return (
+      <div className="standalone">
+        {banner}
+        <div className="standalone-card">
+          <h1>{copy.app.signedOutUnknownTitle}</h1>
+          <p>{copy.app.signedOutUnknownBody}</p>
+          {status ? <p className="muted small">HTTP {status}</p> : null}
+          <div className="logout-actions">
+            <button className="btn btn-primary" type="button" onClick={reload}>
+              {copy.app.signedOutRetry}
+            </button>
+            <a className="btn btn-secondary" href="/lab/">
+              {copy.app.signedOutBack}
+            </a>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   if (me) {
     return (
       <div className="standalone">
@@ -67,7 +91,8 @@ export function SignedOutPage() {
     )
   }
 
-  const complete = confirmed || marker === 'complete'
+  // 只有确认 401（未登录）时，本次回跳 state 或完成标记才可表示完整退出。
+  const complete = unauthenticated && (confirmed || marker === 'complete')
   return (
     <div className="standalone">
       {banner}
