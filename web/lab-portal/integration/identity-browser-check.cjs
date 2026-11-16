@@ -12,7 +12,7 @@ const base = process.env.IDENTITY_BASE || 'http://127.0.0.1:4291'
 const handoffPath = process.env.HANDOFF
 const fixturesPath = process.env.FIXTURES
 const cdp = process.env.CDP_URL || 'http://127.0.0.1:9222'
-const shots = path.resolve(process.env.OUT || 'screenshots')
+const shots = path.resolve(process.env.OUT || 'target/review-round7/browser-out')
 const userAlias = process.env.IDENTITY_USER || 'member'
 
 function fail(message) {
@@ -23,7 +23,8 @@ function blocked(message) {
   process.exitCode = 2
 }
 
-async function login(page, user, { shot = true } = {}) {
+async function login(page, user, { shot = true, handoff } = {}) {
+  if (!handoff?.idp_issuer) throw new Error('login 缺少已校验的 handoff')
   await page.goto(`${base}/lab/resources`, { waitUntil: 'networkidle2', timeout: 30000 })
   const entry = await page.evaluate(() => ({
     heading: document.querySelector('h1')?.textContent?.trim() ?? '',
@@ -50,6 +51,7 @@ async function login(page, user, { shot = true } = {}) {
   const idpText = await page.evaluate(() => document.body.innerText)
   if (!/[\u4e00-\u9fff]/.test(idpText)) fail('IdP 登录页未显示中文配置')
   if (!/密码|Password/i.test(idpText)) fail('IdP 登录页缺少密码字段说明')
+  if (shot) await page.screenshot({ path: path.join(shots, '23-identity-idp-login.png') })
   await page.type('input[name=username]', user.username, { delay: 15 })
   await page.type('input[name=password]', user.password, { delay: 15 })
   await Promise.all([
@@ -82,6 +84,7 @@ async function api(page, method, path, { csrf, body } = {}) {
 }
 
 async function main() {
+  fs.mkdirSync(shots, { recursive: true })
   if (!handoffPath || !fixturesPath) {
     console.error('set HANDOFF and FIXTURES (absolute paths)')
     process.exit(2)
@@ -106,7 +109,7 @@ async function main() {
   const page = await context.newPage()
   await page.setViewport({ width: 1200, height: 850 })
   try {
-    const loggedIn = await login(page, user)
+    const loggedIn = await login(page, user, { handoff })
     if (!loggedIn) return
     if (!page.url().startsWith(`${base}/lab/`)) fail(`登录后未回到 Lab：${new URL(page.url()).pathname}`)
     await page.screenshot({ path: path.join(shots, '24-identity-success.png') })
@@ -115,11 +118,16 @@ async function main() {
       const headers = { Accept: 'application/json' }
       const coder = await fetch('/api/v2/users/me', { headers, credentials: 'same-origin' }).then((r) => r.json())
       const lab = await fetch('/api/v2/lab/platform/me', { headers, credentials: 'same-origin' }).then((r) => r.json())
-      return { coder: coder.id ?? coder.user_id, lab: lab.subject?.coder_user_id, csrf: lab.csrf_token }
+      return { coder: coder.id ?? coder.user_id, lab: lab.subject?.coder_user_id, admin: lab.subject?.is_admin, csrf: lab.csrf_token }
     })
     if (ids.coder !== user.coder_user_id || ids.lab !== user.coder_user_id) {
       fail(`Coder/Lab UUID 不一致：coder=${ids.coder} lab=${ids.lab}`)
     }
+    if (ids.admin !== false) fail('member 的 Lab me 不应是管理员')
+    const memberAdminLink = await page.$eval('a[href$="/admin/approvals"]', (node) => node.textContent).catch(() => null)
+    if (memberAdminLink) fail('member 页面出现管理员菜单')
+    const memberAdmin = await api(page, 'GET', '/api/v2/lab/platform/admin/requests')
+    if (memberAdmin.status !== 403) fail(`member 管理 API 未拒绝：${memberAdmin.status}`)
     await page.reload({ waitUntil: 'networkidle2' })
     if (!(await page.evaluate(() => document.body.innerText)).includes('总览')) fail('刷新后身份未保持')
     if (!ids.csrf) fail('Lab /me 未返回 CSRF token')
@@ -142,7 +150,8 @@ async function main() {
       csrf: ids.csrf,
       body: { reason: 'R7 browser CSRF check' },
     })
-    if (cancelled.status !== 200 || cancelled.json?.status === 'PENDING') fail(`取消申请失败：${cancelled.status}`)
+    if (cancelled.status !== 200 || cancelled.json?.status !== 'CANCELLED') fail(`取消申请未变为 CANCELLED：${cancelled.status}/${cancelled.json?.status}`)
+    console.log(`identity-browser-check: CSRF missing=${missing.status} wrong=${wrong.status} create=${created.status} cancel=${cancelled.status}/${cancelled.json.status}`)
 
     const internal = await page.goto(`${base}/internal/secret`, { waitUntil: 'domcontentloaded' })
     if (internal?.status() !== 404) fail(`internal 未拒绝：${internal?.status()}`)
@@ -161,7 +170,7 @@ async function main() {
     const adminContext = await browser.createBrowserContext()
     const adminPage = await adminContext.newPage()
     await adminPage.setViewport({ width: 1200, height: 850 })
-    if (!(await login(adminPage, adminUser, { shot: false }))) return
+    if (!(await login(adminPage, adminUser, { shot: false, handoff }))) return
     const adminIds = await adminPage.evaluate(async () => {
       const lab = await fetch('/api/v2/lab/platform/me', { credentials: 'same-origin' }).then((r) => r.json())
       const coder = await fetch('/api/v2/users/me', { credentials: 'same-origin' }).then((r) => r.json())
@@ -169,6 +178,12 @@ async function main() {
     })
     if (adminIds.coder !== adminUser.coder_user_id || adminIds.lab !== adminUser.coder_user_id) fail('管理员 Coder/Lab UUID 不一致')
     if (adminIds.admin !== true) fail('Lab 管理员标记未生效')
+    const adminRead = await api(adminPage, 'GET', '/api/v2/lab/platform/admin/requests')
+    if (adminRead.status !== 200) fail(`Lab 管理员 API 读取失败：${adminRead.status}`)
+    await adminPage.goto(`${base}/lab/`, { waitUntil: 'networkidle2' })
+    const adminMenu = await adminPage.$eval('a[href$="/admin/approvals"]', (node) => node.textContent).catch(() => null)
+    if (!adminMenu || !/[\u4e00-\u9fff]/.test(adminMenu)) fail('管理员菜单缺失或非中文')
+    await adminPage.screenshot({ path: path.join(shots, '25-identity-admin.png') })
     await adminContext.close()
     console.log('identity-browser-check: PASS（匿名入口、member/admin OIDC、UUID、刷新、隔离、CSRF、internal、外部回跳）')
   } finally {
