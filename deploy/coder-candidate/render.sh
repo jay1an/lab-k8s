@@ -30,7 +30,10 @@ done
 [ -n "$inputs" ] || { echo "provide --inputs (see inputs.example.env)" >&2; exit 2; }
 [ -f "$inputs" ] || { echo "inputs file not found: $inputs" >&2; exit 2; }
 
-ALLOWED_KEYS="CODER_IMAGE CODER_IMAGE_PROVENANCE CODER_ACCESS_URL CODER_WILDCARD_HOSTNAME LAB_POLICY_INTERNAL_URL RUNTIME_PACK_CLAIM DATABASE_NAMESPACE DATABASE_SELECTOR POLICY_NAMESPACE POLICY_SELECTOR API_SERVER_CIDR"
+ALLOWED_KEYS="CODER_IMAGE CODER_IMAGE_PROVENANCE CODER_ACCESS_URL CODER_WILDCARD_HOSTNAME LAB_POLICY_INTERNAL_URL RUNTIME_PACK_CLAIM DATABASE_NAMESPACE DATABASE_SELECTOR POLICY_NAMESPACE POLICY_SELECTOR API_SERVER_CIDR OIDC_PATCH"
+
+repo=$(CDPATH= cd -- "$here/../.." && pwd)
+DEFAULT_OIDC_PATCH="$repo/deploy/candidate-config/identity/coder-oidc-only.patch.yaml"
 
 # The digest is only accepted with the recorded provenance of the official
 # source it came from; a 64-character string alone proves nothing.
@@ -95,6 +98,7 @@ fail=0
 
 CODER_IMAGE=$(value_of CODER_IMAGE)
 CODER_IMAGE_PROVENANCE=$(value_of CODER_IMAGE_PROVENANCE)
+OIDC_PATCH=$(value_of OIDC_PATCH)
 CODER_ACCESS_URL=$(value_of CODER_ACCESS_URL)
 CODER_WILDCARD_HOSTNAME=$(value_of CODER_WILDCARD_HOSTNAME)
 LAB_POLICY_INTERNAL_URL=$(value_of LAB_POLICY_INTERNAL_URL)
@@ -123,6 +127,8 @@ need() {
 
 need "$CODER_IMAGE" CODER_IMAGE
 need "$CODER_IMAGE_PROVENANCE" CODER_IMAGE_PROVENANCE
+OIDC_PATCH=${OIDC_PATCH:-$DEFAULT_OIDC_PATCH}
+[ -f "$OIDC_PATCH" ] || { echo "OIDC patch not found: $OIDC_PATCH (W2 owns this file)" >&2; fail=1; }
 need "$CODER_ACCESS_URL" CODER_ACCESS_URL
 need "$CODER_WILDCARD_HOSTNAME" CODER_WILDCARD_HOSTNAME
 need "$LAB_POLICY_INTERNAL_URL" LAB_POLICY_INTERNAL_URL
@@ -299,6 +305,53 @@ if [ "$smoke" -eq 1 ]; then
 fi
 
 rendered=$(kubectl kustomize "$work")
+
+# Merge W2's OIDC-only patch: same args/env as the IdP side, not an equivalent
+# hand-written copy. The patch must agree with our access URL and issuer.
+if [ -f "$OIDC_PATCH" ]; then
+  rendered=$(printf '%s' "$rendered" | OIDC_PATCH="$OIDC_PATCH" ACCESS_URL="$CODER_ACCESS_URL" python3 -c '
+import os, sys, yaml
+docs = [d for d in yaml.safe_load_all(sys.stdin.read()) if d]
+patch = yaml.safe_load(open(os.environ["OIDC_PATCH"]))
+container_patch = patch["spec"]["template"]["spec"]["containers"][0]
+patch_args = container_patch.get("args", [])
+patch_env = {e["name"]: e for e in container_patch.get("env", [])}
+need = {
+    "--oidc-allow-signups=false": False,
+    "--oidc-scopes=openid,profile,email": False,
+    "--oidc-issuer-url=" + "https://idp-candidate.lab.internal/realms/lab-candidate": False,
+    "--access-url=" + os.environ["ACCESS_URL"]: False,
+    "--disable-password-auth": False,
+}
+for arg in patch_args:
+    if arg in need:
+        need[arg] = True
+missing = [k for k, seen in need.items() if not seen]
+if missing:
+    print("OIDC patch is missing required settings: " + ", ".join(missing), file=sys.stderr)
+    sys.exit(1)
+for doc in docs:
+    if doc.get("kind") != "Deployment" or doc["metadata"]["name"] != "coder":
+        continue
+    container = doc["spec"]["template"]["spec"]["containers"][0]
+    args = container.setdefault("args", [])
+    flags = {a.split("=", 1)[0]: i for i, a in enumerate(args)}
+    for arg in patch_args:
+        flag = arg.split("=", 1)[0]
+        if flag in flags:
+            args[flags[flag]] = arg
+        else:
+            args.append(arg)
+    env = container.setdefault("env", [])
+    index = {e["name"]: i for i, e in enumerate(env)}
+    for name, item in patch_env.items():
+        if name in index:
+            env[index[name]] = item
+        else:
+            env.append(item)
+print(yaml.safe_dump_all(docs, sort_keys=False))
+')
+fi
 if [ -n "$out" ]; then
   printf '%s\n' "$rendered" >"$out"
   echo "rendered $(printf '%s\n' "$rendered" | grep -c '^kind:') objects to $out" >&2

@@ -18,16 +18,19 @@ data:
   CODER_WILDCARD_ACCESS_URL: "__CODER_WILDCARD_HOSTNAME__"
   CODER_HTTP_ADDRESS: "0.0.0.0:3000"
   CODER_TELEMETRY_ENABLE: "false"
-  CODER_OAUTH2_GITHUB_DEFAULT_PROVIDER_ENABLE: "false"
   CODER_DERP_SERVER_STUN_ADDRESSES: "disable"
   # Helper inputs: the internal listener only, never the public one.
   LAB_POLICY_INTERNAL_URL: "__LAB_POLICY_INTERNAL_URL__"
   LAB_POLICY_HELPER_PATH: "/opt/lab/runtime/bin/lab-policy-helper"
   # OIDC-only identity: the single public issuer for the candidate realm.
+  # The values below are parsed by the official binary; comma-separated scopes
+  # become three separate scopes, and CODER_OIDC_ALLOW_SIGNUPS is the switch that
+  # actually disables OIDC signups (CODER_DISABLE_SIGNUP is not).
   CODER_OIDC_ISSUER_URL: "https://idp-candidate.lab.internal/realms/lab-candidate"
   CODER_OIDC_CLIENT_ID: "coder"
-  CODER_OIDC_SCOPES: "openid profile email"
-  CODER_DISABLE_PASSWORD_AUTH: "true"
-  CODER_DISABLE_SIGNUP: "true"
+  CODER_OIDC_SCOPES: "openid,profile,email"
+  CODER_OIDC_ALLOW_SIGNUPS: "false"
+  CODER_OIDC_EMAIL_DOMAIN: "users.coder.invalid"
+  CODER_OAUTH2_GITHUB_DEFAULT_PROVIDER_ENABLE: "false"
   TF_CLI_CONFIG_FILE: "/opt/lab/runtime/terraformrc"
   PATH: "/opt/lab/runtime/bin:/usr/local/bin:/usr/bin:/bin"

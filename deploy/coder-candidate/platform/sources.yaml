@@ -15,7 +15,7 @@ stages:
     - id: policy
       owner: W2
       paths: [services/lab-policy/deploy/lab-policy.yaml]
-      kinds: [Deployment, Service, ServiceAccount]
+      kinds: [Deployment, Service]
       namespace: lab-policy
     - id: idp
       owner: W2
@@ -34,6 +34,10 @@ stages:
       kinds: [PersistentVolume, PersistentVolumeClaim]
       names: {PersistentVolumeClaim: [lab-platform-runtime]}
       namespace: lab-coder-official
+    - id: network
+      owner: W3
+      paths: [deploy/coder-candidate/network/pilot-network.yaml]
+      kinds: [Service, NetworkPolicy]
     - id: runtime-tls
       owner: W3
       generated: runtime-tls

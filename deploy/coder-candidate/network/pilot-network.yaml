@@ -1,0 +1,113 @@
+# Pilot public entry objects.
+#
+# The host Caddy is a host process, so each public endpoint gets its own
+# NodePort Service. They are additive: the original ClusterIP Services remain
+# (Coder, portal, keycloak), and the IdP's management port 9000 is deliberately
+# NOT published.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coder-public
+  namespace: lab-coder-official
+  labels:
+    app: coder
+    app.kubernetes.io/part-of: lab-candidate
+spec:
+  type: NodePort
+  selector:
+    app: coder
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+      nodePort: 30080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-portal-candidate-public
+  namespace: lab-portal-candidate
+  labels:
+    app.kubernetes.io/name: lab-portal-candidate
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: lab-portal-candidate
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30081
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-public
+  namespace: lab-idp-candidate
+  labels:
+    app.kubernetes.io/name: keycloak
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 30083
+---
+# Only the host gateway subnet may reach these public NodePorts from outside.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: coder-public-ingress
+  namespace: lab-coder-official
+spec:
+  podSelector:
+    matchLabels:
+      app: coder
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/24
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: portal-public-ingress
+  namespace: lab-portal-candidate
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: lab-portal-candidate
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/24
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: idp-public-ingress
+  namespace: lab-idp-candidate
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/24
+      ports:
+        - protocol: TCP
+          port: 8080

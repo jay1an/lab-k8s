@@ -38,6 +38,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$out" ] || { echo "provide --out DIR" >&2; exit 2; }
+# A failed or partial run must never leave an old executable bundle behind.
+rm -f "$out/pilot-admission.yaml"
 case "$stage" in base|admission|full) : ;; *) echo "--stage must be base, admission or full" >&2; exit 2 ;; esac
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
@@ -111,27 +113,62 @@ def scoped_admission(ca_b64):
     return objects
 
 def serving_ca():
-    """Return (tls_dir, ca_bundle_b64). Missing or mismatched input is refused."""
+    """Validate the serving certificate and return (dir, ca_bundle_b64, crt).
+
+    Checks the chain (CA signs the cert), that the private key matches the
+    certificate, the exact SAN, and the validity window. Any mismatch is a
+    refusal, and the caller deletes the apply target.
+    """
     import base64
     import subprocess
 
     target = os.environ.get("TLS_DIR") or str(pathlib.Path(os.environ["OUT"]) / "tls")
     ca = pathlib.Path(target) / "ca.crt"
     crt = pathlib.Path(target) / "tls.crt"
-    if not ca.exists() or not crt.exists():
+    key = pathlib.Path(target) / "tls.key"
+    if not (ca.exists() and crt.exists() and key.exists()):
         if os.environ.get("TLS_DIR"):
-            print(f"refusing to render: {target} has no ca.crt/tls.crt", file=sys.stderr)
+            print(f"refusing to render: {target} must contain ca.crt/tls.crt/tls.key", file=sys.stderr)
             return None, None, None
         result = subprocess.run(["sh", str(pathlib.Path(os.environ["BASE"]) / "certs/gen.sh"), target],
                                 capture_output=True, text=True)
         if result.returncode != 0:
             print("refusing to render: could not generate serving TLS: " + result.stderr[-300:], file=sys.stderr)
             return None, None, None
-    san = subprocess.run(["openssl", "x509", "-in", str(crt), "-noout", "-ext", "subjectAltName"],
-                         capture_output=True, text=True)
-    if san.returncode != 0 or "lab-runtime.lab-runtime-system.svc" not in san.stdout:
-        print("refusing to render: serving certificate SAN does not cover lab-runtime.lab-runtime-system.svc",
+
+    verify = subprocess.run(["openssl", "verify", "-CAfile", str(ca), str(crt)],
+                            capture_output=True, text=True)
+    if verify.returncode != 0:
+        print("refusing to render: serving certificate is not signed by the supplied CA: " + verify.stderr.strip()[-200:],
               file=sys.stderr)
+        return None, None, None
+    cert_pub = subprocess.run(["openssl", "x509", "-in", str(crt), "-noout", "-pubkey"], capture_output=True, text=True)
+    key_pub = subprocess.run(["openssl", "pkey", "-in", str(key), "-pubout"], capture_output=True, text=True)
+    if cert_pub.returncode != 0 or key_pub.returncode != 0 or cert_pub.stdout.strip() != key_pub.stdout.strip():
+        print("refusing to render: tls.key does not match tls.crt", file=sys.stderr)
+        return None, None, None
+
+    sans = subprocess.run(["openssl", "x509", "-in", str(crt), "-noout", "-ext", "subjectAltName"],
+                          capture_output=True, text=True)
+    dns = set()
+    if sans.returncode == 0:
+        for part in sans.stdout.replace("\n", ",").split(","):
+            part = part.strip()
+            if part.startswith("DNS:"):
+                dns.add(part[4:].strip())
+    allowed = {
+        "lab-runtime",
+        "lab-runtime.lab-runtime-system.svc",
+        "lab-runtime.lab-runtime-system.svc.cluster.local",
+    }
+    if "lab-runtime.lab-runtime-system.svc" not in dns or dns - allowed:
+        print("refusing to render: SAN must be exactly the runtime service names "
+              f"(found {sorted(dns)}, extra {sorted(dns - allowed)})", file=sys.stderr)
+        return None, None, None
+    dates = subprocess.run(["openssl", "x509", "-in", str(crt), "-noout", "-checkend", "60"],
+                           capture_output=True, text=True)
+    if dates.returncode != 0:
+        print("refusing to render: serving certificate is expired or expires within 60s", file=sys.stderr)
         return None, None, None
     return target, base64.b64encode(ca.read_bytes()).decode(), crt
 

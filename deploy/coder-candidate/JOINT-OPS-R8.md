@@ -22,29 +22,34 @@
 ## 1. 阶段 A：基础服务（无需身份）
 
 ```sh
-# 0) 先在本地生成 webhook TLS 证书与 Secret；Deployment 会挂载它，
-#    缺 Secret 时 Pod 无法启动，fail-closed webhook 也就没有后端。
+# 1) 先建 Namespace（Secret 不能 apply 到不存在的 Namespace）
+kubectl apply -f target/namespaces.yaml      # lab-candidate-r8 / lab-coder-official /
+                                             # lab-policy / lab-idp-candidate / lab-portal-candidate
+kubectl get ns lab-candidate-r8 lab-coder-official lab-policy lab-idp-candidate lab-portal-candidate
+
+# 2) 生成 serving TLS 与 Secret（必须早于 Runtime Deployment）
 sh deploy/lab-runtime/certs/gen.sh target/certs
 sh deploy/lab-runtime/certs/secret.sh target/certs > target/certs/tls-secret.yaml
+kubectl apply -f target/certs/tls-secret.yaml
 
-# 1) 生成阶段 A 平台清单（W1 PG/卷、W2 Policy/IdP、W4 Portal、W3 Runtime/Coder）
+# 3) 渲染阶段 A：真实 W1/W2/W4 输出 + 已核验的私有输入证据
 sh deploy/coder-candidate/platform/render-platform.sh --stage A \
   --out target/platform \
   --coder-inputs /secure/candidate.env \
-  --tls-dir target/certs
-#    输出 target/platform/stage-A.yaml 与 PLAN.json；缺任一来源即 exit 1、
-#    不写 apply 文件（PLAN.json 列出缺失对象/私有输入）
+  --tls-dir target/certs \
+  --existing-objects /secure/existing-objects.yaml \
+  --image-provenance /secure/image-provenance.yaml \
+  --runtime-image <registry>/lab-runtime@sha256:<64hex>
+# 缺 Namespace/Secret/key/镜像来源/TLS → exit 1，不写 stage-A.yaml
 
-# 2) 应用顺序（operator，待批）：先 Secret，再基础对象，最后 Coder
-kubectl apply -f target/certs/tls-secret.yaml
+# 4) 应用（operator，待批）：先 Secret 后工作负载
 kubectl apply -f target/platform/stage-A.yaml
 ```
 
-W2 的 `lab-runtime-policy-token` Secret 必须在 Runtime Deployment 之前存在（同一阶段），
-不属于 C 阶段。身份未知不影响本阶段。
-
-`--stage base` 的 bundle **不含**任何 ValidatingWebhookConfiguration/VAP，避免先后应用两套互相覆盖的准入。
-验证：Runtime 两副本 Ready（`/readyz` 200）；Policy `/meta` 1.1；Coder `/healthz` 200；PG 可连。
+`--existing-objects` 是显式证据清单（kind/namespace/name/reason/source），用于已在现场的
+Namespace 或私有 Secret；没有证据的引用一律阻断。`--image-provenance` 为每个镜像提供
+`sha256` 与 `source_ref`，64 位字符串本身不算来源证明。TLS Secret 的 CA 与 admission 的
+`caBundle` 来自同一次 `--tls-dir`。
 
 ## 2. 阶段 B：两名测试身份与 UUID
 
@@ -177,10 +182,16 @@ kubectl -n lab-coder-official delete serviceaccount/coder
 `network/nodeport-coder.yaml` 是 Coder 的 NodePort 覆盖；Policy 的 Service/NetworkPolicy 由 W2 合入
 `network/policy-public-nodeport.patch.yaml` 提案。
 
+实际 Service：`coder-public:30080`、`lab-portal-candidate-public:30081`、`lab-policy-public:30082`（W2）、
+`keycloak-public:30083`（仅 8080；管理端口 9000 不发布），对应的 host 源 NetworkPolicy 在
+`deploy/coder-candidate/network/pilot-network.yaml`，已作为阶段 A 的 `network` 组件合入最终对象。
+
 **防 NodePort 直连绕过**：Caddy 的路径白名单只保护经网关的流量，直连 30083 仍可访问 Keycloak。
 因此联合窗口必须同时确认：Keycloak 管理端口（9000/管理路径）不发布、节点防火墙只允许
-host 网关访问 30083，且 `/admin` 在 Keycloak 层同样不可匿名访问。验证步骤：
-`curl -k https://<node>:30083/admin/master/console` 应被拒绝（非 Caddy 路径）。
+host 网关访问 30083，且 `/admin` 在 Keycloak 层同样不可匿名访问。验证步骤（NodePort 是 HTTP，不能用 `curl -k https` 把协议错误当成“已封禁”）：
+`curl -sS -o /dev/null -w "%{http_code}" http://<node>:30083/admin/master/console` 应为 4xx/404；
+`http://<node>:30083/realms/lab-candidate/protocol/openid-connect/auth` 应为 200；
+`http://<node>:30083/realms/master/protocol/openid-connect/auth` 应为 4xx。
 
 内部 Policy `:8100`、IdP 管理面、Coder metrics 一律不发布。DNS/TLS/证书/Caddy 的正式修改
 仍为 operator 最后步骤；W3 只交离线路由与验证方法。

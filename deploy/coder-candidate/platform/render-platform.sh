@@ -24,6 +24,9 @@ coder_inputs=""
 tls_dir=""
 owners=""
 review_layout=0
+existing=""
+provenance=""
+runtime_image=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -33,6 +36,9 @@ while [ $# -gt 0 ]; do
     --coder-inputs) coder_inputs=$2; shift 2 ;;
     --tls-dir) tls_dir=$2; shift 2 ;;
     --owner-uuid) owners="$owners $2"; shift 2 ;;
+    --existing-objects) existing=$2; shift 2 ;;
+    --image-provenance) provenance=$2; shift 2 ;;
+    --runtime-image) runtime_image=$2; shift 2 ;;
     --review-layout) review_layout=1; shift ;;
     -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -44,6 +50,7 @@ case "$stage" in A|C) : ;; *) echo "--stage must be A or C" >&2; exit 2 ;; esac
 
 OUT="$out" STAGE="$stage" SOURCES="$sources" REPO="$repo" HERE="$here" \
   CODER_INPUTS="$coder_inputs" TLS_DIR="$tls_dir" OWNERS="$owners" REVIEW="$review_layout" \
+  EXISTING="$existing" PROVENANCE="$provenance" RUNTIME_IMAGE="$runtime_image" \
   python3 - <<'PY'
 import json
 import os
@@ -72,6 +79,40 @@ apply_file.unlink(missing_ok=True)
 objects = []
 blockers = []
 report = []
+
+# Pre-existing objects are only accepted with explicit evidence: a YAML list of
+# {kind, namespace, name, reason, source}. Nothing is assumed to exist.
+existing = []
+existing_path = os.environ.get("EXISTING")
+if existing_path:
+    if not pathlib.Path(existing_path).exists():
+        blockers.append(f"existing-objects manifest not found: {existing_path}")
+    else:
+        existing = yaml.safe_load(open(existing_path)) or []
+        for item in existing:
+            if not all(k in item for k in ("kind", "name", "reason", "source")):
+                blockers.append(f"existing object evidence is incomplete: {item}")
+existing_keys = {(i.get("kind"), i.get("namespace"), i.get("name")) for i in existing if isinstance(i, dict)}
+
+# Image provenance: a digest string alone is not provenance. Each image must be
+# listed with the source it came from and the same sha256.
+image_sources = {}
+provenance_path = os.environ.get("PROVENANCE")
+if provenance_path:
+    if not pathlib.Path(provenance_path).exists():
+        blockers.append(f"image provenance manifest not found: {provenance_path}")
+    else:
+        raw = yaml.safe_load(open(provenance_path)) or {}
+        for image, meta in (raw.get("images") or {}).items():
+            image_sources[image] = meta
+
+
+def provenance_ok(image):
+    meta = image_sources.get(image)
+    if not meta:
+        return False
+    digest = image.rsplit("@sha256:", 1)[-1]
+    return meta.get("sha256") == digest and bool(meta.get("source_ref"))
 
 
 def run(argv, **kwargs):
@@ -110,6 +151,9 @@ def check_images(component_id, docs):
             if not digest_pinned(image):
                 blockers.append("%s: unresolved or unpinned image %r in %s/%s"
                                 % (component_id, image, doc["kind"], doc["metadata"]["name"]))
+            elif not provenance_ok(image):
+                blockers.append("%s: image %r has no verified provenance entry in %s/%s"
+                                % (component_id, image, doc["kind"], doc["metadata"]["name"]))
 
 
 for component in components:
@@ -126,6 +170,13 @@ for component in components:
             result = run(["sh", repo / "deploy/lab-runtime/render-pilot.sh", "--stage", "base", "--out", target])
             if result.returncode == 0:
                 component_docs = load_file(target / "pilot-base.yaml")
+                override = os.environ.get("RUNTIME_IMAGE")
+                if override:
+                    for doc in component_docs:
+                        if doc.get("kind") in ("Deployment", "StatefulSet", "DaemonSet"):
+                            for container in doc["spec"]["template"]["spec"].get("containers", []):
+                                if "/lab-runtime:" in (container.get("image") or ""):
+                                    container["image"] = override
         elif generator == "runtime-tls":
             if not os.environ["TLS_DIR"]:
                 blockers.append("runtime-tls: --tls-dir is required (the Deployment mounts lab-runtime-webhook-tls)")
@@ -214,6 +265,53 @@ for doc in objects:
             if claim and (doc["metadata"].get("namespace"), claim) not in pvcs:
                 blockers.append("%s/%s: PVC %r is not in the bundle" % (doc["kind"], doc["metadata"]["name"], claim))
 
+# Namespaces must exist in the bundle or be backed by explicit evidence, and
+# every Secret reference must resolve to a bundle Secret (with the referenced
+# keys) or to an evidenced existing Secret.
+namespaces = {d["metadata"]["name"] for d in objects if d["kind"] == "Namespace"}
+bundle_secrets = {}
+for doc in objects:
+    if doc["kind"] == "Secret":
+        keys = set((doc.get("data") or {}).keys()) | set((doc.get("stringData") or {}).keys())
+        bundle_secrets[(doc["metadata"].get("namespace"), doc["metadata"]["name"])] = keys
+
+for doc in objects:
+    ns = doc["metadata"].get("namespace")
+    if ns is None:
+        continue
+    if ns not in namespaces and ("Namespace", None, ns) not in existing_keys:
+        blockers.append("%s/%s: Namespace %r does not exist and has no evidence entry"
+                        % (doc["kind"], doc["metadata"]["name"], ns))
+    if doc["kind"] not in ("Deployment", "StatefulSet", "DaemonSet", "Job"):
+        continue
+    pod = doc["spec"]["template"]["spec"]
+    refs = []
+    for container in pod.get("containers", []) + pod.get("initContainers", []):
+        for item in container.get("envFrom", []):
+            if "secretRef" in item:
+                refs.append((item["secretRef"].get("name"), None))
+        for item in container.get("env", []):
+            source = (item.get("valueFrom") or {}).get("secretKeyRef")
+            if source:
+                refs.append((source.get("name"), source.get("key")))
+    for volume in pod.get("volumes", []):
+        name = (volume.get("secret") or {}).get("secretName")
+        if name:
+            refs.append((name, None))
+    for name in pod.get("imagePullSecrets", []) or []:
+        if isinstance(name, dict):
+            refs.append((name.get("name"), None))
+    for name, key in refs:
+        if not name:
+            continue
+        if (ns, name) in bundle_secrets:
+            if key and key not in bundle_secrets[(ns, name)]:
+                blockers.append("%s/%s: Secret %r has no key %r"
+                                % (doc["kind"], doc["metadata"]["name"], name, key))
+        elif ("Secret", ns, name) not in existing_keys:
+            blockers.append("%s/%s: Secret %r is not in the bundle and has no evidence entry"
+                            % (doc["kind"], doc["metadata"]["name"], name))
+
 if stage == "A":
     def first(predicate):
         return next((i for i, d in enumerate(objects) if predicate(d)), -1)
@@ -225,8 +323,8 @@ if stage == "A":
         blockers.append("stage A must include the lab-runtime Deployment")
     if secret_at >= 0 and runtime_at >= 0 and secret_at > runtime_at:
         blockers.append("the TLS Secret must precede the runtime Deployment")
-    if not any(d["kind"] == "Secret" and d["metadata"]["name"] == "lab-runtime-policy-token" for d in objects):
-        blockers.append("stage A must include W2's lab-runtime-policy-token Secret")
+    if not any(d["kind"] == "Secret" and d["metadata"]["name"] == "lab-runtime-policy-token" for d in objects)             and ("Secret", "lab-runtime-system", "lab-runtime-policy-token") not in existing_keys:
+        blockers.append("stage A needs W2's lab-runtime-policy-token Secret (in the bundle or as evidenced input)")
 
 plan_doc = {
     "stage": stage,
