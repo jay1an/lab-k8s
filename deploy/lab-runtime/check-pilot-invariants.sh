@@ -1,90 +1,66 @@
 #!/bin/sh
-# Offline invariants for the smallest pilot. Reads rendered YAML only.
+# Runtime hardening invariants for the pilot base bundle.
 #
-#   sh check-pilot-invariants.sh --base RENDERED_BASE.yaml --pilot PILOT_DIR
+#   sh check-pilot-invariants.sh --bundle target/pilot/pilot-base.yaml
 #
-# --base  : output of `kubectl kustomize deploy/lab-runtime`
-# --pilot : output of `render-pilot.sh` (webhook.yaml + static-rules.yaml)
+# Admission scoping/counts are validated separately by validate-pilot-bundle.sh
+# against the exact admission/full bundle that will be applied.
 set -eu
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-base=""
-pilot=""
+bundle=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) base=$2; shift 2 ;;
-    --pilot) pilot=$2; shift 2 ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    --bundle) bundle=$2; shift 2 ;;
+    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
-[ -n "$base" ] && [ -f "$base" ] || { echo "provide --base <rendered.yaml>" >&2; exit 2; }
-[ -n "$pilot" ] && [ -d "$pilot" ] || { echo "provide --pilot <dir>" >&2; exit 2; }
+[ -n "$bundle" ] && [ -f "$bundle" ] || { echo "provide --bundle FILE" >&2; exit 2; }
 
-BASE="$base" PILOT="$pilot" python3 - <<'PY'
+BUNDLE="$bundle" python3 - <<'PY'
 import os, sys, yaml
 
-fail = []
+document = [d for d in yaml.safe_load_all(open(os.environ["BUNDLE"])) if d]
+ADMISSION = {"ValidatingWebhookConfiguration", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"}
+failures = []
+
 def check(ok, message):
     if not ok:
-        fail.append(message)
+        failures.append(message)
 
-base = [d for d in yaml.safe_load_all(open(os.environ["BASE"])) if d]
-webhook = yaml.safe_load(open(os.path.join(os.environ["PILOT"], "webhook.yaml")))
-policies = [d for d in yaml.safe_load_all(open(os.path.join(os.environ["PILOT"], "static-rules.yaml"))) if d]
+admission = [d for d in document if d["kind"] in ADMISSION]
+check(not admission, "the base bundle must not contain admission objects")
 
-# 1. fail-closed admission, scoped to exactly the pilot owners.
-for hook in webhook["webhooks"]:
-    check(hook.get("failurePolicy") == "Fail", f"{hook['name']}: failurePolicy must be Fail")
-    sel = hook.get("namespaceSelector", {})
-    check(sel.get("matchLabels", {}).get("lab.example/managed-by") == "lab-runtime",
-          f"{hook['name']}: missing managed-by scope")
-    expr = [e for e in sel.get("matchExpressions", []) if e.get("key") == "lab.example/owner-id"]
-    check(len(expr) == 1 and expr[0].get("operator") == "In" and len(expr[0].get("values", [])) >= 1,
-          f"{hook['name']}: owner-id In [...] scope is missing")
+for doc in document:
+    if doc["kind"] == "ClusterRole":
+        for rule in doc.get("rules", []):
+            check("*" not in rule.get("verbs", []), f"{doc['metadata']['name']}: wildcard verbs")
+        if doc["metadata"]["name"] == "lab-runtime-provisioner":
+            resources = {r for rule in doc.get("rules", []) for r in rule.get("resources", [])}
+            check("namespaces" not in resources, "provisioner role must not manage namespaces")
+            check("resourcequotas" not in resources, "provisioner role must not manage quotas")
+            check("rolebindings" not in resources, "provisioner role must not manage rolebindings")
 
-# 2. fixed security policies are also fail-closed and scoped.
-for policy in policies:
-    if policy["kind"] == "ValidatingAdmissionPolicy":
-        check(policy["spec"].get("failurePolicy") == "Fail", f"{policy['metadata']['name']}: failurePolicy must be Fail")
-        sel = policy["spec"].get("matchConstraints", {}).get("namespaceSelector", {})
-        check(any(e.get("key") == "lab.example/owner-id" for e in sel.get("matchExpressions", [])),
-              f"{policy['metadata']['name']}: owner-id scope is missing")
-
-# 3. RBAC: no cluster-admin, no wildcard verbs, provisioner cannot touch namespaces.
-for document in base:
-    if document["kind"] == "ClusterRole":
-        for rule in document.get("rules", []):
-            check("*" not in rule.get("verbs", []), f"{document['metadata']['name']}: wildcard verbs")
-            if document["metadata"]["name"] == "lab-runtime-provisioner":
-                check("namespaces" not in rule.get("resources", []),
-                      "the provisioner role must not manage namespaces")
-                check("resourcequotas" not in rule.get("resources", []),
-                      "the provisioner role must not manage quotas")
-
-# 4. runtime pod hardening.
-for document in base:
-    if document["kind"] == "Deployment":
-        pod = document["spec"]["template"]["spec"]
+    if doc["kind"] == "Deployment" and doc["metadata"]["name"] == "lab-runtime":
+        pod = doc["spec"]["template"]["spec"]
         check(pod.get("hostNetwork") is not True, "runtime deployment uses hostNetwork")
         for volume in pod.get("volumes", []):
             check("hostPath" not in volume, "runtime deployment uses hostPath")
         for container in pod["containers"]:
             sc = container.get("securityContext", {})
-            check(sc.get("runAsNonRoot") is not False, f"{container['name']}: runAsNonRoot must not be disabled")
-            check(sc.get("readOnlyRootFilesystem") is True, f"{container['name']}: root filesystem must be read-only")
-            check(sc.get("allowPrivilegeEscalation") is not True, f"{container['name']}: privilege escalation allowed")
+            check(sc.get("runAsNonRoot") is not False, f"{container['name']}: runAsNonRoot disabled")
+            check(sc.get("readOnlyRootFilesystem") is True, f"{container['name']}: root fs not read-only")
+            check(sc.get("allowPrivilegeEscalation") is not True, f"{container['name']}: privilege escalation")
 
-# 5. The runtime pods themselves have a NetworkPolicy. The per-user
-# default-deny policy is generated by the controller and is covered by the Go
-# tests, not by a static manifest.
-check(any(d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "lab-runtime" for d in base),
-      "the runtime NetworkPolicy is missing")
-check(any(d["kind"] == "PodDisruptionBudget" for d in base), "the runtime PDB is missing")
+check(any(d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "lab-runtime" for d in document),
+      "runtime NetworkPolicy missing")
+check(any(d["kind"] == "PodDisruptionBudget" for d in document), "runtime PDB missing")
+check(any(d["kind"] == "ServiceAccount" and d["metadata"]["name"] == "lab-runtime" for d in document),
+      "runtime ServiceAccount missing")
 
-if fail:
-    for item in fail:
-        print("FAIL: " + item, file=sys.stderr)
+if failures:
+    for failure in failures:
+        print("FAIL: " + failure, file=sys.stderr)
     sys.exit(1)
-print(f"pilot invariants OK ({len(webhook['webhooks'])} webhooks, {len(policies)} policy objects, {len(base)} runtime objects)")
+print(f"runtime invariants OK ({len(document)} objects, no admission objects)")
 PY

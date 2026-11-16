@@ -1,143 +1,122 @@
-# R8 最小真实集群试点：联合执行包（W3）
+# R8 最小真实集群试点：联合执行包（W3，R8F 修订）
 
-状态：**准备稿，未执行**。所有阶段都要求先具备输入，否则入口拒绝渲染/执行。
-本文件是 W3 的联合操作包；最终版本必须消费统筹合成的同一 `source_ref` 的 W1/W2 产物。
+状态：**准备稿，未执行**。旧平台（`lab-coder-pilot`、旧门户、遥测、4190）已退役，数据卷与备份保留，
+不自动恢复；本轮不复活它们。候选入口仍待 operator 执行。
 
-## 0. 输入与阻塞状态
+## 0. 输入与阶段依赖
 
-| 输入 | 提供方 | 本次现场状态 | 阻塞后果 |
+| 输入 | 提供方 | 取得阶段 | 缺失后果 |
 | --- | --- | --- | --- |
-| 官方 Coder 镜像 digest + 已导入 | W1 | 仅有记录 digest，**镜像未导入** | 候选 Coder 无法启动 |
-| 运行包 PVC `lab-coder-official/lab-platform-runtime`（helper/terraform/3 providers/terraformrc/哈希/可执行位） | W1 | 现场无该 PVC | Coder 无法执行 terraform 与 gate |
-| 候选 PostgreSQL（独立持久、独立库/角色） | W1 | 未创建 | 无 Coder/Policy 数据库 |
-| 测试 IdP realm/client + 两名测试账号（5 位密码） | W2 | R7 为本机候选，**集群身份服务未部署** | 无法取得真实 UUID |
-| Policy 部署（public `:8099` / internal `:8100`、分角色 token、镜像 digest） | W2 | 现场无 `lab-policy` | 准入/账本不可用 |
-| Resources 服务（`:18710`） | W1 | 现场无 `lab-resources` | 资源页无数据（不影响 CPU 试点） |
-| 受控模板发布（模板/版本 UUID、gate 变量、helper 绝对路径） | W2 + 统筹 | 无 | 无法创建真实工作区 |
-| TLS 证书 + DNS + Caddy 路由 | operator | 未创建 | 外部不可达 |
-| 候选 Namespace/PVC 创建 | operator | 未执行 | 无运行位置 |
+| 官方 Coder 镜像 digest + 已导入 | W1 | A 之前 | 候选 Coder 无法启动 |
+| 运行包 PVC `lab-coder-official/lab-platform-runtime` | W1 | A 之前 | terraform/gate 不可用 |
+| 候选 PG（独立持久、三库/角色） | W1 | A | 无 Coder/Policy 库 |
+| IdP 候选（OIDC-only、两位密码支持） | W2 | A | 无登录/无身份 |
+| Policy（public 8099 / internal 8100、分角色 token） | W2 | A | 准入/账本不可用 |
+| Resources :18710 | W1 | A | 资源页无数据（不阻塞 CPU） |
+| 两名测试账号的真实 Coder UUID | W2 | **B** | 不能进入 C |
+| 受控模板 UUID/版本 | W2 | **D 之前** | 不能创建真实工作区 |
+| TLS 证书 / DNS / Caddy | operator | 最后 | 外部不可达 |
 
-**获取顺序**：W1 产物/digest/库 → 部署 PG → W2 IdP + Policy → 两名测试账号 → UUID →
-准入两阶段渲染 → Namespace/Home → 模板发布 → CPU → GPU。任一步缺失则停在当前阶段，
-不得用占位值进入下一步。
+阶段间不跳步：A 不要求 UUID/模板；B 产出 UUID 后才能渲染准入；模板发布要求 Home 与准入已就绪。
 
-## 1. 现场只读刷新（2026-11-16，W3 复核）
-
-| 项 | 结果 |
-| --- | --- |
-| 节点 | 3 Ready（v1.36.6，amd64）；`lab-control-01` control-plane，`lab-t4-01/02` worker |
-| Taint | 仅 `lab-control-01: node-role.kubernetes.io/control-plane:NoSchedule`；两台 T4 无 taint |
-| GPU | `lab-t4-01/02` 各 `nvidia.com/gpu=2`（可分配，非保证空闲） |
-| 命名空间 | 无 `lab-coder-official`、`lab-policy`、`lab-runtime-system`、`lab-resources` |
-| 既有平台 | `lab-coder-pilot`、`lab-coder-pilot-ws`、`lab-portal`、`lab-ssh`、`lab-storage-system` 保持不动 |
-| 准入 | `ValidatingWebhookConfiguration` 为空 |
-| 存储 | 无 StorageClass；候选 Home 必须用 W1 的静态 PV/PVC 或已核验临时 NFS |
-| 入口 | 无 Ingress/IngressClass；host 侧 `lab-portal-gateway.service`（Caddy）配置不可读 |
-
-## 2. 阶段化执行
-
-### 阶段 A：基础服务（operator，全部待批）
-
-1. 创建 Namespace：`lab-coder-official`、`lab-policy`、`lab-runtime-system`、`lab-resources`。
-2. 部署 PostgreSQL（W1 清单，独立持久卷）+ 建库/角色；**不恢复旧库、不迁移旧账号**。
-3. 部署 Policy（W2 渲染产物；public 8099 / internal 8100），Secret 用原生 `secretKeyRef`。
-4. 部署 Resources（W1）。
-5. 部署 IdP（W2 集群配置）与官方 Coder 候选（`deploy/coder-candidate`）。
-6. 最后配置 DNS/TLS/Caddy（见 §6），先内网直连验证，再挂入口。
-
-证据：各 Deployment Ready；`kubectl -n lab-policy get svc` 有 public/internal 两个 Service；
-Coder `/healthz` 200；Policy `/meta` 返回 v1.1。
-
-### 阶段 B：两名测试身份 → 真实 UUID
-
-操作：在候选 IdP/Coder 中创建两个合成账号（5 位密码，非现网账号），登录一次并记录
-**真实 Coder UUID**（`coder users list` 或 API）。
-
-证据：两个 UUID 形如 `8-4-4-4-12`，与 IdP subject 一致；不写入 Git/报告。
-
-### 阶段 C：限定范围的准入与用户 Namespace（**两阶段渲染**）
-
-UUID 未取得前**拒绝**渲染（脚本无「全群匹配」回退）：
+## 1. 阶段 A：基础服务（无需身份）
 
 ```sh
-sh deploy/lab-runtime/render-pilot.sh --owner-uuid <uuid1> --owner-uuid <uuid2> --out target/pilot-scope
+# 1) 基础 Runtime（不含任何准入对象）
+sh deploy/lab-runtime/render-pilot.sh --stage base --out target/pilot
+sh deploy/lab-runtime/validate-pilot-bundle.sh --bundle target/pilot/pilot-base.yaml --stage base
+kubectl apply -f target/pilot/pilot-base.yaml        # operator，待批
+
+# 2) W1 PG / W2 Policy / IdP / W1 Resources / 官方 Coder 候选
+#    各自清单由 W1/W2 提供，本文件不复制其内容
 ```
 
-产物 `webhook.yaml` / `static-rules.yaml` 的 `namespaceSelector` 同时含：
+`--stage base` 的 bundle **不含**任何 ValidatingWebhookConfiguration/VAP，避免先后应用两套互相覆盖的准入。
+验证：Runtime 两副本 Ready（`/readyz` 200）；Policy `/meta` 1.1；Coder `/healthz` 200；PG 可连。
 
+## 2. 阶段 B：两名测试身份与 UUID
+
+- 在候选 IdP 建两个合成账号（5 位密码），通过官方 OIDC 登录一次。
+- **Coder UUID 与 IdP `sub` 不要求字符串相等**：二者由官方 OIDC 账号关联；Home/Namespace/额度
+  **一律以 Coder UUID 为主键**（旧草稿里的“必须等于 IdP sub”是错误要求，已废止）。
+- 记录两个 Coder UUID 到本机受控文件；不写入 Git、报告或日志。
+
+## 3. 阶段 C：两阶段准入 + Namespace/零额度/Home
+
+准入渲染**恰好**要求两个不同的规范 UUID v4：
+
+```sh
+sh deploy/lab-runtime/render-pilot.sh --stage admission \
+  --owner-uuid <coder-uuid-1> --owner-uuid <coder-uuid-2> --out target/pilot
+sh deploy/lab-runtime/validate-pilot-bundle.sh --bundle target/pilot/pilot-admission.yaml \
+  --stage admission --owner-uuid <coder-uuid-1> --owner-uuid <coder-uuid-2>
 ```
-matchLabels:      lab.example/managed-by: lab-runtime
-matchExpressions: lab.example/owner-id In [<uuid1>, <uuid2>]
-```
 
-离线证据（已执行）：
+- 0/1/3/重复/非法/全零 UUID 全部拒绝；`Exists`/`NotIn`/空策略/错 owner 的 bundle 被校验拒绝。
+- 校验对象就是即将 apply 的 `pilot-admission.yaml`（渲染器写入后自检，失败即删除该文件）。
+- 部署次序：先创建 `lab-runtime-webhook-tls` Secret，确认 Runtime Ready，再 apply admission；
+  `failurePolicy: Fail` 生效后不再有"先全局后覆盖"的窗口。
 
-| Namespace 标签 | 期望 | 实测 |
-| --- | --- | --- |
-| managed-by + uuid1 | 匹配 | MATCH |
-| managed-by + uuid2 | 匹配 | MATCH |
-| managed-by + 其它 UUID | 不匹配 | no-match |
-| managed-by 但无 owner | 不匹配 | no-match |
-| kube-system | 不匹配 | no-match |
-| lab-coder-pilot | 不匹配 | no-match |
-| lab-portal | 不匹配 | no-match |
+随后 Runtime 控制器为这两个 UUID 建立 `coder-u-<uuid>`、**显式 0 额度**、LimitRange、最小
+RoleBinding、默认拒绝 NetworkPolicy；W1 的存储任务创建 Home PVC（新目录、硬限额、Retain）。
+**初始 0 额度与正式额度的启用次序与 W2 一致**：Home Ready 且准入生效后，才按批准额度更新投影。
 
-同时 `check-pilot-invariants.sh` 验证：3 个 webhook 均 `failurePolicy: Fail` 且带 owner 作用域、
-2 个 VAP 同样受限、runtime ClusterRole 无通配 verbs、provisioner 角色不能改 Namespace/Quota、
-runtime Pod 非 root/只读根/无 hostPath、存在 NetworkPolicy 与 PDB。
+## 4. 阶段 D：可信模板与 CPU 工作区
 
-随后：部署 Runtime（controller + admission）→ 由 controller 为这两个 UUID 创建
-`coder-u-<uuid>`、显式 0 额度、LimitRange、最小 RoleBinding、默认拒绝 NetworkPolicy；
-W1 的存储任务创建 Home PVC（新测试目录、硬限额、Retain）。准入在此之后才挂上。
+1. W2 发布受控模板（helper 绝对路径、gate 变量、build/reservation/revision 标签）。
+2. 用官方 Coder UI/CLI 以测试账号创建 CPU 工作区。
+3. 三方证据：Pod Running（`lab-t4-0x`）＋ Namespace Quota 用量变化 ＋ Policy 账本 COMMITTED。
 
-TLS 次序：先创建 webhook 的 `lab-runtime-webhook-tls` Secret，再 apply webhook 配置；
-`failurePolicy: Fail` 生效前必须确认 Runtime 两副本 Ready。
+拒绝用例：第二个 workspace 合计超额、直接 `kubectl` 造 Pod（无 binding）、改 nodeSelector/规格、
+无 Home（`HOME_NOT_READY`）、Policy 断连（fail closed）。
 
-### 阶段 D：CPU 模板与真实创建
+## 5. 阶段 E：单卡 GPU
 
-1. W2 发布受控模板（helper 绝对路径 `/opt/lab/runtime/bin/lab-policy-helper`，gate 变量齐全）。
-2. 用官方 Coder UI/CLI 以测试账号创建 CPU 工作区（不做门户创建接口）。
-3. 证据三件：Pod Running 且落在 `lab-t4-0x`；Namespace 的 ResourceQuota 用量变化；
-   Policy 账本 COMMITTED/占用增加。
+Basic 未获批 → 拒绝；管理员批准 1 张 T4（绑定用户/池/规格/期限）→ 仅 1 卡整卡占用；
+重复申请或第二卡 → 超额拒绝；停止 → **只有 Pod 消失且 W2 确认 `released=true`** 才恢复额度，
+Pending/Terminating 与未知状态保持占用。
 
-拒绝用例（同一阶段）：第二个 workspace 合计超额 → 拒绝；直接 `kubectl` 造 Pod（无 binding）
-→ 拒绝；改 nodeSelector/规格 → 拒绝；无 Home → `HOME_NOT_READY`。
+## 6. 联合验收表
 
-### 阶段 E：单卡 GPU
-
-1. Basic 账号未获批 → 创建 1 卡 GPU 被拒（`APPROVAL_REQUIRED`/`ACCESS_DENIED`）。
-2. 管理员批准 1 张 T4（Grant 绑定用户+池+规格+期限）。
-3. 创建后仅 1 卡整卡占用；重复申请/第二个 GPU 工作区 → 超额拒绝。
-4. 停止 → Pod 消失且 W2 确认 `released` → 额度恢复；Pending/Terminating 期间保持占用。
-
-## 3. 联合验收表（成功与拒绝）
-
-| # | 场景 | 期望证据 | 失败即停 |
+| # | 场景 | 证据 | 失败即停 |
 | --- | --- | --- | --- |
-| 1 | CPU 工作区 Running | Pod/NS/Quota/账本三方一致 | Pending 超时 |
-| 2 | 跨节点候选调度 | Pod 落在任一 T4 节点 | 落控制节点 |
-| 3 | 第二 workspace 超额 | 拒绝 + 账本不变 | 放行 |
+| 1 | CPU Running | Pod/NS Quota/账本三方一致 | Pending 超时 |
+| 2 | 跨节点候选调度 | 落在任一 T4 | 落控制节点 |
+| 3 | 第二 workspace 超额 | 拒绝且账本不变 | 放行 |
 | 4 | Basic 未授权 GPU | 拒绝 code 明确 | 放行 |
-| 5 | 批准后 1 卡 | 1 张 T4，账本 COMMITTED | 多卡/换池 |
-| 6 | 重复/第二个 GPU 超额 | 拒绝 | 放行 |
-| 7 | 无 Home | `HOME_NOT_READY` | 启动成功 |
-| 8 | 跨 owner / 错 build | 404/拒绝 | 放行 |
-| 9 | Policy 不可用 | 受管创建 fail closed | 放行 |
-| 10 | Pending/Terminating 停止 | 保持占用，不提前退账 | 提前释放 |
-| 11 | 确认释放 | `released=true` 后额度恢复 | false 仍释放 |
-| 12 | Home 重建保留 | 文件摘要一致 | 数据丢失 |
-| 13 | 真实终端 | 输入/缩放/断线重连 | 仅模拟 |
+| 5 | 批准后 1 卡 | 1 张 T4，COMMITTED | 多卡/换池 |
+| 6 | 重复/第二卡 | 拒绝 | 放行 |
+| 7 | 无 Home | `HOME_NOT_READY` | 创建成功 |
+| 8 | 跨 owner/错 build | 404/拒绝 | 放行 |
+| 9 | Policy 不可用 | fail closed | 放行 |
+| 10 | Pending/Terminating 停止 | 保持占用 | 提前退账 |
+| 11 | 确认释放 | `released=true` 后恢复 | false 仍释放 |
+| 12 | Home 重建 | 文件摘要一致 | 数据丢失 |
+| 13 | 真实终端 | 输入/缩放/重连 | 仅模拟 |
 
-## 4. 回滚（保数据）
+## 7. 回滚（先冻结创建者，保数据）
 
-只删候选自身对象，按白名单：
+**顺序不能反**：先冻结创建者，避免“删了准入但 Coder 还能创建”的窗口。
 
 ```sh
-kubectl -n lab-runtime-system delete deployment/lab-runtime
-kubectl -n lab-runtime-system delete service/lab-runtime
+# 1) 冻结所有候选创建者（先停创建，保留现有对象与账本）
+kubectl -n lab-coder-official scale deployment/coder --replicas=0
+kubectl -n lab-runtime-system scale deployment/lab-runtime --replicas=0
+
+# 2) 核对并记录受管负载/账本/卷（只读）
+kubectl get pods -n lab-coder-official -o wide
+kubectl get pods -A | grep "coder-u-" || true
+kubectl get resourcequota -A | grep "lab-runtime-budget" || true
+#    同时在 Lab API 读取账本/占用快照（W2 提供只读命令），写入受控记录
+
+# 3) 确认没有新的受管创建后，才移除准入
 kubectl delete validatingwebhookconfiguration lab-runtime-workspace
 kubectl delete validatingadmissionpolicybinding lab-runtime-static-pod lab-runtime-static-workload
 kubectl delete validatingadmissionpolicy lab-runtime-static-pod lab-runtime-static-workload
+
+# 4) 最后删除 Runtime / Coder 工作负载（按精确名称）
+kubectl -n lab-runtime-system delete deployment/lab-runtime
+kubectl -n lab-runtime-system delete service/lab-runtime
 kubectl -n lab-coder-official delete deployment/coder
 kubectl -n lab-coder-official delete service/coder
 kubectl -n lab-coder-official delete networkpolicy/coder
@@ -145,24 +124,24 @@ kubectl -n lab-coder-official delete configmap/coder-env
 kubectl -n lab-coder-official delete serviceaccount/coder
 ```
 
-保留：全部 Namespace、PVC/PV、Home、PostgreSQL、Policy 账本/Grant、模板、旧 emptyDir、
-`lab-portal`/`lab-ssh`/`lab-storage-system`。**不关闭 gate、不放宽 webhook、不删除数据卷**。
+保留：全部 Namespace、PVC/PV、Home、PostgreSQL、Policy 账本/Grant、模板、恢复材料。
+**不删除**任何数据卷或目录；不关闭 gate；不放宽 webhook；不重启已退役的旧平台。
+若必须恢复服务，按相反顺序：先恢复 Runtime 与准入（Ready），再恢复 Coder 创建者。
 
-## 5. 最后的管理员步骤（单列，不在此执行）
+## 8. 真实入口与路由（无 ingress-nginx）
 
-- 镜像：在节点上按 digest 导入官方 Coder 镜像（`ctr images import`）并核对 digest。
-- 证书：由现场 CA 为 `coder-candidate.lab.internal` 与 `*.apps.coder-candidate.lab.internal` 签发。
-- DNS：两个名字指向候选入口。
-- Caddy：在 `lab-portal-gateway` 中新增 host 路由到 `coder.lab-coder-official.svc:3000`，
-  保留 WebSocket/Cookie/回跳；内部 8100 不进外部路由。
-- NFS：为测试 Home 建新导出目录并设置硬限额（W1 执行器）。
+现场没有 Ingress/IngressClass；host 侧 `lab-portal-gateway.service`（Caddy）配置普通用户不可读，
+不能假设它能直接解析 ClusterIP。建议候选发布统一走 **NodePort + host Caddy 反代**：
 
-## 6. 与 W1/W2 的接口确认点
+| 公开名字 | 上游 | 建议 NodePort | 说明 |
+| --- | --- | --- | --- |
+| `coder-candidate.lab.internal` | `lab-coder-official/coder:3000` | 30080 | 主站；WebSocket 升级、Cookie、官方登录回跳 |
+| `*.apps.coder-candidate.lab.internal` | 同上 | 30080 | 应用通配；保留 `Upgrade`/`Host` 头 |
+| Portal 公开路径 `/lab/` | `lab-portal-candidate:8080` | 30081 | 仅静态页与同源 `/api/v2/lab/platform` |
+| Policy 公共同源 API | `lab-policy-public:8099` | 30082 | 只经 Caddy 暴露，浏览器同源 |
+| 退出页/POST logout | Portal `/lab/signed-out` | 30081 | 由 W4 页面与 Caddy 路由承接 |
 
-- 运行包：PVC 名称 `lab-platform-runtime`、namespace `lab-coder-official`、挂载
-  `/opt/lab/runtime`、`bin/{terraform,lab-policy-helper}`、`providers/{coder,kubernetes,external}`、
-  `terraformrc` 指向 `/opt/lab/runtime/providers`、可执行位与 `SHA256SUMS`。
-- Policy：`LAB_POLICY_CODER_PORT=3000`、`LAB_POLICY_CODER_NAMESPACE=lab-coder-official`、
-  `LAB_POLICY_CODER_SERVICE=coder`、app hostname 无 scheme、provisioner SA `coder`；
-  provisioner token 需投影到 `lab-coder-official`（不能跨 namespace 直引）。
-- 模板：helper 绝对路径、gate 变量、build/reservation/revision 标签与 UID/GID 来自 gate。
+**不公开**：Policy internal `:8100`、IdP 管理面、Coder 内部 metrics。
+NetworkPolicy 放通 host 源（`10.0.0.179/32`）到上表端口；不新增全通配放行。
+验证（operator，最终步骤）：`curl -fsS http://10.0.0.179:30080/healthz` 等逐项连通，
+再挂 Caddy 路由与证书；Caddy 配置的读取/修改属 operator root 动作，worker 不执行。
