@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-16T15:40:00+08:00",
+  "source": "read-only kubectl imageID + R2 GHCR manifest verification; no pulls",
+  "architecture": "linux/amd64",
+  "officialCandidate": {
+    "coder": {
+      "reference": "ghcr.io/coder/coder:v2.38.7",
+      "indexDigest": "sha256:58a163a10ce05c0c254f2cb6fb2fe8f94d6021a8ff5a611e288ff5078141fb80",
+      "amd64Digest": "sha256:16d20b8bdda73cda5eb5f00d3992dc1a18f797f41422099761a798756dfdcc74",
+      "presentInNodeCache": "unknown (requires node/containerd read)",
+      "note": "not the imported custom pilot image"
+    },
+    "postgres": {
+      "reference": "public.ecr.aws/docker/library/postgres:18.6",
+      "digest": "sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+      "usedByLivePilot": true
+    }
+  },
+  "liveClusterReadOnly": [
+    {"namespace": "lab-coder-pilot", "container": "coder", "imageID": "docker.io/library/import-2026-11-10@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42", "kind": "custom pilot (injected binary, recovery only)"},
+    {"namespace": "lab-portal", "container": "keycloak", "imageID": "docker.io/library/import-2026-11-10@sha256:4340d05ee7d15be34293868d495ac772d61f1a4d0e43d53bae2e75e2f05de185", "kind": "imported Keycloak; tag not recorded by imageID"},
+    {"namespace": "lab-coder-telemetry", "container": "lab-t4-01", "imageID": "lab.local/workspace-cpu@sha256:af8a5a4cc0e6d5d6c258b6483d0d968cc753c3d2e29853760df48ce42bf605b4", "kind": "telemetry/workspace base"},
+    {"namespace": "lab-portal", "container": "portal", "imageID": "lab.local/portal@sha256:2e48dd900f87e3d27f8ea37cbb2a9b99dd7447d1243a673da2df70a9718d9e80", "kind": "live portal, unchanged"}
+  ],
+  "notVerifiedThisRound": ["containerd node cache contents", "Keycloak official tag/source", "image pull/import"]
+}
