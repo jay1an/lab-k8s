@@ -178,6 +178,13 @@ def run(args):
         kc_admin = A.KC(kc_url, "admin", "admin-password")
         kc_admin.login()
         kc_admin.realm(realm)
+        st, realm_body = kc_admin.call("GET", f"/realms/{realm}")
+        if st == 200:
+            realm_rep = json.loads(realm_body)
+            realm_rep.update({"internationalizationEnabled": True,
+                              "supportedLocales": ["zh-CN", "en"],
+                              "defaultLocale": "zh-CN"})
+            kc_admin.call("PUT", f"/realms/{realm}", realm_rep)
         kc_admin.client(realm, client_id, secret, public_origin + "/api/v2/users/oidc/callback")
 
         coder_db = "r7coder_" + uuid.uuid4().hex[:6]
@@ -320,6 +327,25 @@ def run(args):
         record("R7-csrf-with-oidc-session", no_csrf == 403 and wrong == 403 and
                st_req in (200, 201) and st_cancel in (200, 204),
                {"missing": no_csrf, "wrong": wrong, "create": st_req, "cancel": st_cancel})
+
+        auth_url = (kc_url + f"/realms/{realm}/protocol/openid-connect/auth?client_id={client_id}"
+                    f"&redirect_uri={A.urllib.parse.quote(public_origin + '/api/v2/users/oidc/callback')}"
+                    "&response_type=code&scope=openid")
+        st_kc, _, kc_body, _ = A.http("GET", auth_url)
+        zh = 'lang="zh-CN"' in kc_body or "用户名" in kc_body or "密码" in kc_body
+        record("R7-keycloak-zh-cn-login-page", st_kc == 200 and zh,
+               {"status": st_kc, "lang_zh": 'lang="zh-CN"' in kc_body, "chinese_text": "密码" in kc_body})
+
+        # Release the temporary self-check proxy before publishing ready; W4 must
+        # be able to bind this exact public origin.
+        proxy_server.shutdown()
+        proxy_server.server_close()
+        proxy.join(timeout=10)
+        proxy_server = None
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("127.0.0.1", public_port))
+        record("R7-public-port-released-before-ready", True, {"port": public_port})
 
         record("R7-coder-health", A.http("GET", coder_api + "/api/v2/buildinfo")[0] == 200, {})
         record("R7-policy-health", A.http("GET", policy_origin + "/healthz")[0] == 200, {})
