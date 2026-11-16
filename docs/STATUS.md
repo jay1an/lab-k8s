@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R9F：成品基础检查12/12通过，实际发布执行仍待三类修订。** [本轮报告](reports/COORDINATOR-R9F.md)，review定位`coordination-round9-execution-review-v1`，产品冻结61ebbe4。151hash/存储自包含/context与公开挂载等已过；但实际打包器输出丢完整manifest、README校验命令有语法错误、发货Nginx配置与冻结来源不同并把JS/JSON/health返回成首页。只由[原W1修发布执行](coordination/workers/R9E-W1-executable-release.md)，不重开R8/W2/W3/W4。真实镜像/集群仍未部署；无root/现场写，原4320已到期关闭，旧包/数据/备份保留。下方为历史。
+
 **R9发布包验收：8项通过、4项封装待补，R8代码冻结保持。** [本轮报告](reports/COORDINATOR-R9.md)，协调定位`coordination-round9-pack-review-v1`，产品仍61ebbe4。实际包90文件校验/4个amd64服务/runtime-pack/三provider真正离线安装/正式Portal及退出JSON通过；但存储工具--help缺共享源码、服务镜像上下文、公开配置挂载、真实packager/联合手册缺失。只给[原W1补发布封装](coordination/workers/R9F-W1-complete-package.md)，不重做已过业务、W2/W3/W4不派工。原4320已于2026-11-16 21:26:39 SGT按原TTL结束，handoff撤回、四端口关闭；不再发旧入口。未root/集群写/真实库NFS/导入或网关变更，旧数据/备份保留。下方为历史。
 
 **R8B最新：本轮代码修订验收通过，进入R9发布包准备。** 产品`9d26f66`，报告点`1d8dbd3`，冻结`coordination-round8-code-accepted-v1`，见[独立验收记录](reports/COORDINATOR-R8B.md)。执行11/11、最终清单4过0失败1待现场、full失败旧文件/旧PLAN清理、三文件hash和回滚通过，三项收尾关闭。原W2/W3/W4暂不派工，只由[原W1准备最终制品与联合执行材料](coordination/workers/R9-W1-release-pack.md)，不新worker、不重复旧修复。尚未部署真实集群；镜像/私有输入/DNS/TLS/NFS与真实连通、CPU/单卡GPU仍待下一阶段联合验收。本轮无root/现场写，4320仍200且依原TTL到21:26:39 SGT，旧数据/备份保留。下方为历史。
