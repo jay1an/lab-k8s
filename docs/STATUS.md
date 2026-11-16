@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**当前进入R8真实集群隔离试点准备，尚未现场部署。** 用户要求Coder暂保持现状；首轮从Coder受控模板创建workspace，门户仍为申请审批/读取。新额度与准入代码本机已验，但最新只读现场无本项目Policy/Runtime部署和validating webhook，不能说真实集群已受新策略控制。[原W1/W2/W3准备任务](coordination/workers/ROUND8-CLUSTER-PILOT.md)已就绪，不新增worker，W4暂无新任务；最终材料审阅后与用户联合执行CPU→单卡试点。R7已通过，以下保留此前记录与边界。
+**当前进入R8真实集群隔离试点准备，尚未现场部署。** 保留Coder控制台，首轮从受控模板创建workspace，门户申请审批/读取；用户追加只用OIDC和退出登录，已准备[原W4提示词](coordination/workers/R8-W4-login-logout.md)，W2配合认证/IdP退出，尚未实现或验收。[原W1/W2/W3准备](coordination/workers/ROUND8-CLUSTER-PILOT.md)继续，不新增worker；W4合流后同ref定版。新额度与准入代码本机已验，最新只读现场无本项目Policy/Runtime部署和validating webhook，不能说真实集群已受新策略控制。材料审阅后与用户联合执行CPU→单卡试点。R7已通过，以下为历史记录与边界。
 
 **R7本机中文身份候选验收通过，进入用户页面联合验收**，见[最新记录](reports/COORDINATOR-R7.md)和[页面入口/反馈](coordination/PORTAL-REVIEW-R7.md)。W2原9/9、统筹独立12/12和真实浏览器整链复跑均过：中文五位OIDC、同UUID、成员/管理员权限、刷新隔离及CSRF申请/取消成立。当前4302候选到2026-11-16 18:18:31 SGT自动退役。W2/W4本轮完成，暂不新派工；页面意见汇总后给原W4，其他已过项目不返工。不新增worker/分支，资源/存储/原生连接及正式TLS未接，现网/已有Keycloak/4190及现场边界保持。以下为历史。
 

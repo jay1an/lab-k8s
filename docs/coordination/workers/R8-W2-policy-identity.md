@@ -28,5 +28,30 @@
 不改变冻结v1.1/v1.2；需扩展部署schema先列差异供统筹合流，不各写不同草案。
 用独立合成账号/随机库与离线渲染做必要验证，不读已有账号/Secret，不执行真实建号/集群写。
 最终联合验收要测Coder UI及直接API/CLI超额/错身份/无Home/未获批GPU/服务不可用的拒绝，
-当前只交计划和可执行程序，不伪称真实集群通过。W3整合后同一ref再定最终产物，W4本轮闲置。
+当前只交计划和可执行程序，不伪称真实集群通过。W3整合、W4登录/退出合流后同一ref再定产物。
 root、server dry-run、真实库、已有Keycloak、网关/DNS/TLS、NFS/配额、导入/切流均不做。
+
+## 用户追加：只用OIDC及完整退出（与原W4配合）
+
+这是上述R8任务的增量，不替代已在做的身份/配额配置。W4提示词为中央
+`docs/coordination/workers/R8-W4-login-logout.md`；W4只改门户/自己的预览，你负责以下输入。
+
+1. 最终候选显式禁用Coder密码认证和GitHub登录，并用官方OIDC sign-in text显示
+   “实验室账号登录”。核对默认GitHub provider与继承/自定义GitHub配置，不能仅隐藏按钮；
+   实测`/api/v2/users/authmethods`仅OIDC启用，直接`/login`不出现三选一，普通账号不能
+   通过密码/GitHub入口登录。OIDC未知注册仍关闭，Lab管理员不因此获得Coder owner。
+2. 官方v2.38.7实际`loginRequest`在`DisablePasswordAuth`开启时拒绝密码认证，不能只信
+   deployment.go中过时的owner例外说明。先完成私有初始化/最小服务凭据和OIDC管理恢复
+   方案，再启最终配置；必要时只在新隔离run做两阶段重启。不得因初始化依赖永久保留
+   普通Email入口，也不能关闭后才发现启动器无法建测试账号。最终运行状态必须实测。
+3. 给W4非敏感issuer、实际client_id、官方end_session_endpoint与精确退出回跳契约。
+   Keycloak client登记唯一允许的退出页（例如public_origin下的`/lab/signed-out`），
+   不用通配外部地址；仅修改本次新realm/client，不动已有Keycloak。优先支持官方
+   `client_id`+`post_logout_redirect_uri`浏览器退出及必要中文确认，不暴露secret/token。
+   IdP logout不会自动撤Coder会话，沿用已验事实；门户须先调用官方Coder logout。
+4. 在自己的新隔离候选实测最终OIDC-only与退出配置、五位登录/相同UUID，给W4活handoff、
+   公开字段schema/精确来源和私有fixtures位置。新增字段要严格校验并交W3生产输入，
+   不能把敏感fixtures当公开配置；W4浏览器验证完成之前不称完整退出通过。
+
+把增量结果并入`W2-R8.md`，与W4共用同一最终后端ref；不重跑旧49/32项。
+用户正在看的旧4302候选不原地改/重启，若已到期也不复用旧handoff宣称就绪。

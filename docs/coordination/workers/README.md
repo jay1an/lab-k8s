@@ -1,13 +1,13 @@
 # Worker 提示词
 
-**当前准备任务：[R8真实集群隔离试点](ROUND8-CLUSTER-PILOT.md)。** 用户要求Coder保持现状，原W1/W2/W3准备产物/存储、身份配额配置及候选接线/联合操作；不新增worker/分支，W4暂无新任务。首轮Coder创建受控workspace，门户申请审批；新准入尚未部署，现场写入仍等用户与统筹联合执行，已过R7不返工。
+**当前准备任务：[R8真实集群隔离试点](ROUND8-CLUSTER-PILOT.md)。** 原W1/W2/W3继续产物/存储、身份配额及候选联合操作准备；用户追加原W4统一OIDC登录与完整退出，W2配合身份配置，不新增worker/分支。Coder控制台保留，首轮Coder创建、门户申请审批；新准入尚未部署，现场写入仍等用户与统筹联合执行，已过R7不返工。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | [产物、独立持久库与新测试Home准备](R8-W1-artifacts-home.md) |
 | W2 | [候选身份、角色与配额链配置](R8-W2-policy-identity.md) |
 | W3 | [候选合流与逐阶段联合操作包](R8-W3-cluster-rollout.md) |
-| W4 | 本轮完成，先收集用户页面意见，再统一安排 |
+| W4 | [单一OIDC登录、退出登录与失效恢复](R8-W4-login-logout.md) |
 
 **原[5位鉴权评估](R6F-W2-five-character-auth-evaluation.md)的关键证据已验收**，正式路线现已选定。A/B/C1/C2全部已关闭不重做；现成工具已就绪。旧109c866含生成环境，仍不得整体合入。
 

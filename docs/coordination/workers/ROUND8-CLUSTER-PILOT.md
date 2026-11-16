@@ -1,13 +1,14 @@
 # R8准备：保留Coder界面，进入真实集群隔离试点的部署接线
 
 2026-11-16（新加坡）。用户要求Coder暂保持现状，询问创建入口、配额防绕过与何时接入真实
-集群。本轮建议沿用原W1/W2/W3准备可审阅的最小试点操作包；不新增worker/分支，不做门户
-接管Coder/内嵌终端，不重跑已过R6/R7。**只准备，未执行或授权现场写入。**
+集群。本轮沿用原W1/W2/W3准备最小试点操作包，追加原W4统一OIDC登录与退出；不新增
+worker/分支，不做门户接管Coder/内嵌终端，不重跑已过R6/R7。**只准备，未执行或授权现场写入。**
 
 先读中央`docs/coordination/PRIVILEGED-OPERATIONS.md`、`docs/reports/COORDINATOR-R7.md`、
 `contracts/R4-EVIDENCE.md`及各自R8提示词。统筹指导/集成/验收，worker实现各自部分。
-中央集成起点`coordination-round8-pilot-prep-v1`供只读参考，保全原分支与修改，不reset丢工作。
-最终产物用统筹合成后的同一source_ref，不能三方各用旧包互相声称闭环。
+原准备起点`coordination-round8-pilot-prep-v1`，登录/退出增量见`coordination-round8-login-logout-v1`；
+供只读参考，保全原分支与修改，不reset丢工作。
+最终产物用统筹合成后的同一source_ref，不能各方各用旧包互相声称闭环。
 
 ## 当前事实和创建入口
 
@@ -43,15 +44,18 @@ ValidatingWebhookConfiguration列表为空、StorageClass列表为空。新配�
   failurePolicy=Fail的webhook无差别挂到全群。基础设施、旧用户和旧平台不在匹配范围。
 - 首轮不升级Kubernetes/数据库/provider，也不改旧Coder/PG的emptyDir或重启它们。
 
-## 三方职责与合流
+## 四方职责与合流
 
 | worker | 当前准备任务 | 依赖 |
 | --- | --- | --- |
 | 原W1 | R8-W1-artifacts-home.md：可执行产物/镜像来源、独立持久库与新测试Home操作包 | 可先盘点；最终打包等共同ref冻结 |
-| 原W2 | R8-W2-policy-identity.md：集群候选身份/Policy配置、角色与配额输入、受控模板绑定 | 可与W1/W3并行准备，给明确输入契约 |
+| 原W2 | R8-W2-policy-identity.md：身份/配额/模板绑定，追加OIDC-only和IdP退出配置 | 可与其他worker并行准备，给明确输入契约 |
 | 原W3 | R8-W3-cluster-rollout.md：整合候选清单、准入范围和逐阶段联合执行/回滚方案 | 消费W1/W2最终输入，统筹合流后定版 |
+| 原W4 | R8-W4-login-logout.md：中文单一OIDC入口、完整退出与失效恢复 | 界面可并行，真实浏览器等W2新后端及活handoff |
 
-W4本轮暂无新任务；可以收集页面反馈，但不为接集群先重写Coder功能或增加冻结公共接口。
+用户追问后追加W4：保留Coder控制台不等于保留多种日常登录或省略退出。两项是本轮范围，
+不是门户接管Coder功能。W2补认证/退出输入，W3接最终公开配置/固定回跳；W1待W4合流后打包。
+不增加冻结公共接口。W1/W3已开始的准备继续，不因该增量返工不受影响部分。
 产物/私有配置仅忽略target，源码及报告入Git。缺镜像构建/导入条件时交精确最后操作步骤，
 不编造digest、不借宿主socket/特权容器；不要把已通过功能重新拆成一轮无关大测试。
 

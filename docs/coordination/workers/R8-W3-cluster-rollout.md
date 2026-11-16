@@ -10,6 +10,8 @@ R7最终验收、R4-EVIDENCE和自己已通过的R6候选/调度包。统筹只�
    没有新Policy/Runtime部署；不能将旧lab-portal/operator当本项目候选。
 2. 消费W2实际身份/角色/服务配置和W1产物/数据库/卷契约，整合官方Coder、独立IdP、
    Policy、Runtime/controller/admission、Resources及已有Portal候选的最终清单。
+   合入W2追加的OIDC-only和IdP精确退出回跳、W4门户登录/退出公开配置与必要路由；不把
+   门户退出当成只清浏览器页面。W4负责界面，不要求你代写。最终产物等W4同ref合流。
    不使用过时native-only认证或R7 HTTP/start-dev/H2。缺digest/Secret/模板身份就拒绝渲染
    可执行计划，不用占位值凑成功；各阶段所需输入有明确获取顺序。
 3. 将联合执行分成阶段：基础服务→预置两测试身份取得UUID→Namespace/零初始额度/准入/

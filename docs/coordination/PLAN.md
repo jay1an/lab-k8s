@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-用户最新要求Coder界面暂保持现状，优先明确配额防绕过并准备真实集群试点。当前[R8准备任务](workers/ROUND8-CLUSTER-PILOT.md)供原W1/W2/W3，首轮Coder创建、Policy/helper预留、Runtime准入及每用户Quota最终拦截。新链尚未部署现场，先准备共同ref/产物/新Home/有限范围准入和逐阶段联合操作；不迁移旧数据、不新增worker/分支，W4暂无新任务，已过R7不重跑。
+用户保留Coder控制台，优先配额防绕过与真实集群试点，同时明确只用OIDC并补门户退出。当前[R8任务](workers/ROUND8-CLUSTER-PILOT.md)供原W1/W2/W3准备、[原W4补登录/退出](workers/R8-W4-login-logout.md)，W2配合身份配置，不新增worker/分支。首轮Coder创建、Policy/helper预留、Runtime准入及每用户Quota最终拦截。新链尚未部署，先准备含W4的共同ref/产物/新Home/有限准入与联合操作；不迁移旧数据，已过R7不重跑。
 
 用户已确认新设与重置必须支持5位密码，并于2026-11-16明确选择**采用独立身份服务+官方Coder OIDC，准备隔离候选**。选定方案见[身份候选方案](AUTH-OIDC-CANDIDATE-PROPOSAL.md)，不再只做路线评估；尚未授权现场部署/接管已有Keycloak。
 
