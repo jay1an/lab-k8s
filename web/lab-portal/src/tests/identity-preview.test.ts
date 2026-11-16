@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 // @ts-expect-error integration 脚本为原生 ESM，无类型声明
-import { classifyRoute, readHandoffFile, validateHandoff } from '../../integration/identity-preview.mjs'
+import { classifyRoute, parseRequestTarget, readHandoffFile, validateHandoff } from '../../integration/identity-preview.mjs'
 
 const now = Date.parse('2026-11-16T04:00:00Z')
 const base = {
@@ -56,6 +56,25 @@ describe('身份候选 handoff 校验', () => {
     expect(readHandoffFile(file, now).candidate_id).toBe(base.candidate_id)
     chmodSync(file, 0o644)
     expect(() => readHandoffFile(file, now)).toThrow(/0600/)
+  })
+
+  it('只接受 origin-form，拒绝 authority 覆盖与畸形输入', () => {
+    expect(parseRequestTarget('/api/v2/lab/platform/me?x=1')).toEqual({ pathname: '/api/v2/lab/platform/me', search: '?x=1' })
+    expect(parseRequestTarget('/lab/resources')).toEqual({ pathname: '/lab/resources', search: '' })
+    for (const bad of [
+      'http://127.0.0.1:9/steal',
+      '//127.0.0.1:9/steal',
+      '/\\127.0.0.1:9/steal',
+      '/lab/#fragment',
+      'lab/relative',
+      '/lab/\u0000',
+    ]) {
+      expect(parseRequestTarget(bad), bad).toBeNull()
+    }
+  })
+
+  it('拒绝空 userinfo（WHATWG 规范化前）', () => {
+    expect(() => validateHandoff({ ...base, public_origin: 'http://@127.0.0.1:4290' }, now)).toThrow(/userinfo/)
   })
 
   it('最长前缀只在路径段边界命中 Policy', () => {

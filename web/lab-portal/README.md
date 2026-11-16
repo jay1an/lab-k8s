@@ -159,7 +159,11 @@ node integration/identity-preview.mjs --handoff /abs/path/handoff.json --dist di
 - 页面横幅明确“回环身份候选；资源、存储与连接尚未接入”；未登录显示中文“需要登录”，
   登录只跳官方 `/login?redirect=/lab/`，门户不收密码/不签会话。
 - 边界实测：`node integration/identity-routing-check.mjs`（fake 后端只验证路由/失败关闭，
-  不证明登录成功）。
+  不证明登录成功）；`node integration/identity-proxy-raw-check.mjs` 验证 absolute-form、
+  `//authority`、反斜杠/畸形请求与 WebSocket upgrade 都不能改变上游，且 handoff 到期/
+  删除/替换后停止转发。
+- 代理只接受 origin-form path/query；上游 hostname/port 只来自已校验 handoff，
+  Host/绝对 URL/参数都不能参与选目标。
 
 真实浏览器联调必须使用 W2 `target/identity-candidate/<id>/handoff.json` 与私有
 `browser-fixtures.json`；没有就绪/可用后端时不构造假登录，也不退回 fixture。

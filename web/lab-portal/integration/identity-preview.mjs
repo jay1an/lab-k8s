@@ -4,6 +4,7 @@
 // 不读取 browser-fixtures，不接收请求参数作为代理目标，不注入服务 token。
 import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,6 +35,8 @@ export function parseLoopbackOrigin(value, { allowPath = false, label = 'origin'
     fail(`${label} 不是合法 URL`)
   }
   if (url.protocol !== 'http:') fail(`${label} 必须是本机 http，不接受 ${url.protocol}`)
+  // WHATWG 会把 http://@host 规范化为无用户名，必须直接检查原始 authority。
+  if (/^http:\/\/[^/?#]*@/i.test(value)) fail(`${label} 不能含 userinfo`)
   if (url.username || url.password) fail(`${label} 不能含 userinfo`)
   if (url.search || url.hash) fail(`${label} 不能含 query/fragment`)
   if (!LOOPBACK_HOSTS.has(url.hostname)) fail(`${label} 必须是回环主机（127.0.0.1/localhost）`)
@@ -164,8 +167,38 @@ function serveStatic(dist, pathname, res) {
   }
 }
 
-function proxy(targetOrigin, req, res) {
-  const target = new URL(req.url, targetOrigin)
+function badRequest(res, message) {
+  res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(message)
+}
+
+/**
+ * 只接受 origin-form path?query。拒绝 absolute-form、//authority、反斜杠、
+ * 控制字符和任何会让 WHATWG 解析出别的 origin 的输入；代理只使用返回值。
+ */
+export function parseRequestTarget(raw) {
+  if (typeof raw !== 'string' || !raw.startsWith('/')) return null
+  if (raw.startsWith('//')) return null
+  if (raw.includes('\\') || raw.includes('#')) return null
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return null
+  let url
+  try {
+    url = new URL(raw, 'http://preview.invalid')
+  } catch {
+    return null
+  }
+  if (url.origin !== 'http://preview.invalid') return null
+  if (url.pathname === '' || !url.pathname.startsWith('/') || url.pathname.startsWith('//')) return null
+  return { pathname: url.pathname, search: url.search }
+}
+
+function proxy(targetOrigin, requestTarget, req, res) {
+  const target = new URL(requestTarget.pathname + requestTarget.search, targetOrigin)
+  const base = new URL(targetOrigin)
+  if (target.origin !== base.origin) {
+    badRequest(res, 'bad target')
+    return
+  }
   const isHttps = target.protocol === 'https:'
   const doRequest = isHttps ? httpsRequest : httpRequest
   const headers = {}
@@ -204,7 +237,15 @@ function proxy(targetOrigin, req, res) {
   req.pipe(upstream)
 }
 
-export function startIdentityPreview({ handoff, dist, portOverride }) {
+function fileHash(path) {
+  try {
+    return createHash('sha256').update(readFileSync(path)).digest('hex')
+  } catch {
+    return null
+  }
+}
+
+export function startIdentityPreview({ handoff, dist, portOverride, handoffPath, onRetire }) {
   const distDir = resolve(dist)
   if (!existsSync(join(distDir, 'index.html'))) fail(`dist 不存在：${distDir}`)
   if (!isIdentityBuild(distDir)) fail('dist 不是 identity 构建（缺少“回环身份候选”标记）')
@@ -215,56 +256,122 @@ export function startIdentityPreview({ handoff, dist, portOverride }) {
   }
   if (port === 4190) fail('不能覆盖 4190 评审端口')
 
+  const expiresAt = Date.parse(handoff.expires_at)
+  const initialHash = handoffPath ? fileHash(handoffPath) : null
+  if (handoffPath && !initialHash) fail('无法读取 handoff')
+  let retired = false
+  let expiryTimer = null
+  let pollTimer = null
+
   const server = createServer((req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host ?? '127.0.0.1'}`)
-    const route = classifyRoute(url.pathname)
-    // 不记录 query（可能含 OIDC code/state）与任何 Cookie/token。
-    res.on('finish', () => console.log(`${req.method} ${url.pathname} ${res.statusCode} ${route}`))
-    if (route === 'preview-health') {
-      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
-      res.end('ok')
-      return
+    try {
+      if (retired) {
+        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+        res.end('身份候选已停止')
+        return
+      }
+      const requestTarget = parseRequestTarget(req.url)
+      if (!requestTarget) {
+        badRequest(res, 'bad request target')
+        return
+      }
+      const route = classifyRoute(requestTarget.pathname)
+      // 不记录 query（可能含 OIDC code/state）与任何 Cookie/token。
+      res.on('finish', () => console.log(`${req.method} ${requestTarget.pathname} ${res.statusCode} ${route}`))
+      if (route === 'preview-health') {
+        res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
+        res.end('ok')
+        return
+      }
+      if (route === 'deny') {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+        res.end('not found')
+        return
+      }
+      if (route === 'portal') {
+        serveStatic(distDir, requestTarget.pathname, res)
+        return
+      }
+      proxy(route === 'policy' ? handoff.policy_public_origin : handoff.coder_api_origin, requestTarget, req, res)
+    } catch {
+      if (!res.headersSent) badRequest(res, 'bad request')
+      else res.destroy()
     }
-    if (route === 'deny') {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
-      res.end('not found')
-      return
-    }
-    if (route === 'portal') {
-      serveStatic(distDir, url.pathname, res)
-      return
-    }
-    proxy(route === 'policy' ? handoff.policy_public_origin : handoff.coder_api_origin, req, res)
   })
 
-  server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, `http://${req.headers.host ?? '127.0.0.1'}`)
-    const route = classifyRoute(url.pathname)
-    if (route !== 'coder') {
+  server.on('upgrade', (req, socket) => {
+    try {
+      if (retired) {
+        socket.destroy()
+        return
+      }
+      const requestTarget = parseRequestTarget(req.url)
+      if (!requestTarget) {
+        socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+        socket.destroy()
+        return
+      }
+      const route = classifyRoute(requestTarget.pathname)
+      if (route !== 'coder') {
+        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+        socket.destroy()
+        return
+      }
+      const target = new URL(requestTarget.pathname + requestTarget.search, handoff.coder_api_origin)
+      const base = new URL(handoff.coder_api_origin)
+      if (target.origin !== base.origin) {
+        socket.destroy()
+        return
+      }
+      const upstream = httpRequest({
+        hostname: base.hostname,
+        port: base.port,
+        path: target.pathname + target.search,
+        method: req.method,
+        headers: { ...req.headers, host: base.host },
+      })
+      upstream.on('upgrade', (upstreamRes, upstreamSocket) => {
+        socket.write(
+          `HTTP/1.1 101 Switching Protocols\r\n${Object.entries(upstreamRes.headers)
+            .map(([key, value]) => `${key}: ${value}`)
+            .join('\r\n')}\r\n\r\n`,
+        )
+        upstreamSocket.pipe(socket)
+        socket.pipe(upstreamSocket)
+      })
+      upstream.on('error', () => socket.destroy())
+      upstream.end()
+    } catch {
       socket.destroy()
-      return
     }
-    const target = new URL(req.url, handoff.coder_api_origin)
-    const upstream = httpRequest({
-      hostname: target.hostname,
-      port: target.port,
-      path: target.pathname + target.search,
-      method: req.method,
-      headers: { ...req.headers, host: target.host },
-    })
-    upstream.on('upgrade', (upstreamRes, upstreamSocket) => {
-      socket.write(
-        `HTTP/1.1 101 Switching Protocols\r\n${Object.entries(upstreamRes.headers)
-          .map(([key, value]) => `${key}: ${value}`)
-          .join('\r\n')}\r\n\r\n`,
-      )
-      upstreamSocket.pipe(socket)
-      socket.pipe(upstreamSocket)
-    })
-    upstream.on('error', () => socket.destroy())
-    upstream.end()
-    if (head?.length) socket.write(head)
   })
+
+  function retire(reason) {
+    if (retired) return
+    retired = true
+    if (expiryTimer) clearTimeout(expiryTimer)
+    if (pollTimer) clearInterval(pollTimer)
+    server.close()
+    server.closeAllConnections?.()
+    onRetire?.(reason)
+  }
+
+  function armExpiry() {
+    const delay = Math.max(0, expiresAt - Date.now())
+    expiryTimer = setTimeout(() => retire('handoff 已过期'), Math.min(delay, 2 ** 31 - 1))
+    expiryTimer.unref?.()
+  }
+
+  function armWatch() {
+    if (!handoffPath) return
+    pollTimer = setInterval(() => {
+      const current = fileHash(handoffPath)
+      if (!current) retire('handoff 已删除或不可读')
+      else if (current !== initialHash) retire('handoff 已被替换')
+      else if (Date.now() >= expiresAt) retire('handoff 已过期')
+    }, 1000)
+    pollTimer.unref?.()
+  }
 
   return new Promise((resolveServer, rejectServer) => {
     server.once('error', (error) => {
@@ -272,7 +379,12 @@ export function startIdentityPreview({ handoff, dist, portOverride }) {
       else rejectServer(error)
     })
     server.listen(port, '127.0.0.1', () => {
-      resolveServer({ server, port, handoff })
+      if (Date.now() >= expiresAt) retire('handoff 已过期')
+      else {
+        armExpiry()
+        armWatch()
+      }
+      resolveServer({ server, port, handoff, retire })
     })
   })
 }
@@ -291,7 +403,16 @@ async function main() {
   const handoff = readHandoffFile(handoffPath)
   const dist = arg('--dist', join(dirname(fileURLToPath(import.meta.url)), '../dist'))
   const portOverride = arg('--port')
-  const { server, port } = await startIdentityPreview({ handoff, dist, portOverride })
+  const { server, port } = await startIdentityPreview({
+    handoff,
+    dist,
+    portOverride,
+    handoffPath,
+    onRetire: (reason) => {
+      console.log(`identity-preview: 已停止（${reason}）`)
+      process.exit(0)
+    },
+  })
   console.log(`identity-preview: candidate=${handoff.candidate_id} source=${handoff.source_ref} url=${handoff.public_origin}/lab/`)
   console.log('identity-preview: 回环身份候选；资源/存储/连接尚未接入；Ctrl+C 停止')
   const stop = () => server.close(() => process.exit(0))
