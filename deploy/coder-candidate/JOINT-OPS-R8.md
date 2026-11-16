@@ -106,32 +106,37 @@ Pending/Terminating 与未知状态保持占用。
 | 12 | Home 重建 | 文件摘要一致 | 数据丢失 |
 | 13 | 真实终端 | 输入/缩放/重连 | 仅模拟 |
 
-## 7. 回滚（默认保留准入与数据）
+## 7. 回滚（保留准入保护与真实观察）
 
-默认回滚**不移除 webhook/VAP**。只有“完全拆准入”这种独立操作才走 §7.1 的严格前置证明。
+Runtime 以 `--mode=all` 同时承担 webhook 后端与释放观察，**不能在处理后负载之前把它停掉**，
+否则既失去准入保护，也失去真实 `released` 证据。默认回滚保持 Runtime/Policy 在线。
 
 ```sh
-# 1) 冻结候选创建者：Coder 与外部 provisioner
-kubectl -n lab-coder-official scale deployment/coder --replicas=0
-kubectl -n lab-runtime-system scale deployment/lab-runtime --replicas=0
-
-# 2) 等待它们真正退出，而不是只看 scale 返回
-kubectl -n lab-coder-official wait --for=delete pod -l app=coder --timeout=180s
-kubectl -n lab-runtime-system wait --for=delete pod -l app.kubernetes.io/name=lab-runtime --timeout=180s
-
-# 3) 检查是否还有受管工作负载控制器（ReplicaSet/StatefulSet/DaemonSet/Job 都是创建者）
-kubectl get rs,sts,ds,job -A | grep "coder-u-" || true
-kubectl get pods -A | grep "coder-u-" || true
-
-# 4) 记录受管负载与账本快照（只读），确认没有新创建
+# 1) 记录账本与受管负载快照（只读），确认当前占用
 kubectl get resourcequota -A | grep "lab-runtime-budget" || true
-#    同时用 W2 的只读命令读取账本/占用，写入受控记录
+kubectl get pods -A | grep "coder-u-" || true
+#    同时用 W2 的只读命令读取账本/占用并保存
 
-# 5) 需要停计算时，只按可信 owner 白名单逐个处理，并观察 W2 的 released 证据
-#    kubectl -n coder-u-<uuid> delete pod <pod>   # 仅在该 owner 的受管命名空间
-#    等待 Policy 账本出现 released=true 后再确认释放；不因删除请求提前退账
+# 2) 冻结创建者：Coder 服务（内置 provisioner 随之停止）与实际外部 provisioner
+kubectl -n lab-coder-official scale deployment/coder --replicas=0
+kubectl -n lab-coder-official get deploy -l app.kubernetes.io/name=coder
+#    外部 provisioner 若存在，用其精确名称单独 scale 0
 
-# 6) 最后才停相关服务（准入仍保持 Fail，保护不撤）
+# 3) 等待创建者 Pod 真正退出（不是看 scale 返回值）
+kubectl -n lab-coder-official wait --for=delete pod -l app.kubernetes.io/name=coder --timeout=180s
+
+# 4) 检查受管命名空间里是否还有可再创建 Pod 的控制器
+kubectl get rs,sts,ds,job -A | grep "coder-u-" || true
+
+# 5) 停计算：按可信 owner 白名单逐个处理，保留 Runtime/Policy 观察
+#    kubectl -n coder-u-<uuid> delete pod <pod> --wait=true
+
+# 6) 等待 W2 的释放证据（released=true）后再确认退账；不要因删除请求提前释放
+#    （只读查询命令由 W2 提供）
+
+# 7) 确认无受管负载与在途释放后，才停观察者/相关服务
+kubectl get pods -A | grep "coder-u-" || true
+kubectl -n lab-runtime-system scale deployment/lab-runtime --replicas=0
 kubectl -n lab-coder-official delete service/coder
 kubectl -n lab-coder-official delete networkpolicy/coder
 kubectl -n lab-coder-official delete configmap/coder-env
@@ -143,34 +148,39 @@ kubectl -n lab-coder-official delete serviceaccount/coder
 
 ### 7.1 仅当需要“完全拆准入”时的额外前置证明
 
-以下条件**全部满足**才可删除 webhook/VAP，且必须单独记录证据：
+以下条件全部满足才可删除 webhook/VAP，并逐项记录证据：
 
-1. Coder 与外部 provisioner 已无运行中副本（不只是 scale=0，Pod 已删除）；
-2. 所有受管命名空间内没有 ReplicaSet/StatefulSet/DaemonSet/Job 等可再创建 Pod 的控制器；
-3. 没有待创建的 admission 请求（`kubectl get events` 无持续重试），且账本快照已保存；
-4. 已经明确“谁在此后仍可创建 Pod”，并确认其不经过受管命名空间；
-5. 删除后立即复核 `kubectl get pods -A | grep coder-u-` 为空。
+1. 所有创建者（Coder、外部 provisioner）已无运行中 Pod，且无 ReplicaSet/StatefulSet/DaemonSet/Job
+   能在受管命名空间再建 Pod；
+2. 受管命名空间内无运行中/待调度工作负载，账本已全部释放并保存快照；
+3. 没有在途 admission 请求：用 webhook 的请求计数与 API Server 审计/指标证明，
+   **不能只用“Events 无重试”**；
+4. 明确此后谁还能创建 Pod，且其不经过受管命名空间；
+5. 删除后立即复核 `kubectl get pods -A | grep coder-u-` 为空，并保留删除前快照。
 
 任一条不满足就保持准入在线；这不是默认回滚快捷键。
 
-## 8. 真实入口与路由（NodePort + host Caddy）
+## 8. 真实入口与路由（单一 origin + NodePort）
 
-现场无 Ingress/IngressClass。host 侧 Caddy 是 host 进程，不能假定能解析 ClusterIP；
-候选统一走 **NodePort**，由 Caddy 反代。实际文件见 `deploy/coder-candidate/network/`：
+唯一公开 origin 为 `https://coder-candidate.lab.internal`：
 
-| 公开名字 | NodePort | 上游 | 文件 |
-| --- | --- | --- | --- |
-| `coder-candidate.lab.internal` | 30080 | `lab-coder-official/coder:3000` | `network/nodeport-coder.yaml` |
-| `*.apps.coder-candidate.lab.internal` | 30080 | 同上（WebSocket/Cookie 保留） | 同上 |
-| Portal `/lab/`、退出页 | 30081 | `lab-portal-candidate:8080` | Caddy 片段 |
-| Lab 公开 API `/api/v2/lab/platform/` | 30082 | `lab-policy-public:8099` | `network/policy-public-nodeport.patch.yaml`（交 W2） |
-| IdP issuer `/realms/*/protocol/openid-connect/*` 等 | 30083 | `lab-idp-candidate/keycloak:8080` | Caddy 片段 |
-| 官方 logout 回跳 | 30080 | Coder 官方 logout | Caddy 片段 |
+| 路径 | 上游 | NodePort |
+| --- | --- | --- |
+| `/lab/`、`/lab/signed-out` | Portal | 30081 |
+| 精确前缀 `/api/v2/lab/platform` | Policy public | 30082 |
+| 其余官方路径（含 `/@owner/ws.terminal`） | Coder | 30080 |
+| `*.apps.coder-candidate.lab.internal` | Coder（保留 WebSocket/Cookie） | 30080 |
+| IdP `https://idp-candidate.lab.internal` | Keycloak | 30083 |
 
-- `deploy/coder-candidate/network/caddy-routes.caddyfile` 给出可直接并入 Caddy 的路由与
-  **IdP 路径白名单**（仅 OIDC/登录动作/resources），`/admin/*` 等管理面统一 403；
-- 直连 NodePort 仍可能绕过 Caddy，因此 IdP 管理路径的封禁必须同时由
-  IdP 自身（admin 端口不发布）与节点防火墙约束保证，不能只靠 Caddy；
-- 内部 Policy `:8100`、IdP 管理面、Coder metrics 不发布；
-- Policy 的 Service/NetworkPolicy 改动属 W2，W3 只交 `policy-public-nodeport.patch.yaml` 提案；
-- DNS/TLS/证书与 Caddy 配置的正式修改仍为 operator 最后步骤，worker 未执行。
+实际文件：`deploy/coder-candidate/network/caddy-routes.caddyfile`（含同源分流与 IdP 路径白名单：
+仅候选 realm 的 discovery、`protocol/*`、`login-actions/*`、`/resources/*`；`/admin` 与其它 realm 403）。
+`network/nodeport-coder.yaml` 是 Coder 的 NodePort 覆盖；Policy 的 Service/NetworkPolicy 由 W2 合入
+`network/policy-public-nodeport.patch.yaml` 提案。
+
+**防 NodePort 直连绕过**：Caddy 的路径白名单只保护经网关的流量，直连 30083 仍可访问 Keycloak。
+因此联合窗口必须同时确认：Keycloak 管理端口（9000/管理路径）不发布、节点防火墙只允许
+host 网关访问 30083，且 `/admin` 在 Keycloak 层同样不可匿名访问。验证步骤：
+`curl -k https://<node>:30083/admin/master/console` 应被拒绝（非 Caddy 路径）。
+
+内部 Policy `:8100`、IdP 管理面、Coder metrics 一律不发布。DNS/TLS/证书/Caddy 的正式修改
+仍为 operator 最后步骤；W3 只交离线路由与验证方法。

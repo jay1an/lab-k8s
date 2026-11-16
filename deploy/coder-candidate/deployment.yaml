@@ -67,6 +67,11 @@ spec:
                 secretKeyRef:
                   name: coder-secrets
                   key: policy-provisioner-token
+            - name: CODER_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: coder-secrets
+                  key: oidc-client-secret
           ports:
             - name: http
               containerPort: 3000

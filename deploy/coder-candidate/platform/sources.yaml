@@ -1,29 +1,39 @@
 # Where the platform bundle gets each component from.
 #
-# Paths are relative to the repository root. Files or directories (directories
-# are rendered with kubectl kustomize). `generated` components are produced by
-# the W3 scripts in this repository.
-#
-# If a source is missing or does not contain the expected kinds, the renderer
-# writes PLAN.json with the blocker and does NOT write an apply file.
+# Every path is an explicit producer output that exists in the integration
+# tree. `kinds` is per component: the component must itself contain those kinds,
+# have a name/namespace, and every container image must be digest-pinned. There
+# is no accumulated-object fallback.
 stages:
   A:
     - id: database
       owner: W1
-      paths: [deploy/platform/new-pilot/candidate-pg.yaml]
+      paths: [deploy/platform/new-pilot/postgres-candidate.yaml]
       kinds: [PersistentVolume, PersistentVolumeClaim, StatefulSet, Service]
+      namespace: lab-candidate-r8
+      names: {Service: [postgres]}
     - id: policy
       owner: W2
-      paths: [deploy/candidate-config/rendered/policy.yaml]
+      paths: [services/lab-policy/deploy/lab-policy.yaml]
       kinds: [Deployment, Service, ServiceAccount]
+      namespace: lab-policy
     - id: idp
       owner: W2
-      paths: [deploy/idp-candidate/keycloak.yaml]
+      paths: [deploy/candidate-config/identity/keycloak.yaml]
       kinds: [Deployment, Service]
+      namespace: lab-idp-candidate
+      names: {Service: [keycloak]}
     - id: portal
       owner: W4
       paths: [deploy/lab-portal-candidate/k8s]
       kinds: [Deployment, Service]
+      namespace: lab-portal-candidate
+    - id: runtime-pvc
+      owner: W1
+      paths: [deploy/candidate-artifacts/runtime-pvc.yaml]
+      kinds: [PersistentVolume, PersistentVolumeClaim]
+      names: {PersistentVolumeClaim: [lab-platform-runtime]}
+      namespace: lab-coder-official
     - id: runtime-tls
       owner: W3
       generated: runtime-tls
@@ -37,7 +47,3 @@ stages:
     - id: admission
       owner: W3
       generated: admission
-    - id: home-inputs
-      owner: W1
-      paths: [deploy/candidate-artifacts/home-plan.json]
-      kinds: [HomePlan]

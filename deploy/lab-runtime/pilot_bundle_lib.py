@@ -76,8 +76,14 @@ def validate(document, stage, owners):
     if len(bindings) != 2:
         problems.append(f"expected 2 bindings, found {len(bindings)}")
 
+    ca_values = set()
     for hook in hooks:
         name = hook.get("name")
+        bundle = (hook.get("clientConfig") or {}).get("caBundle")
+        if not bundle:
+            problems.append(f"{name}: caBundle is empty (the webhook would trust nothing)")
+        else:
+            ca_values.add(bundle)
         if hook.get("failurePolicy") != "Fail":
             problems.append(f"{name}: failurePolicy must be Fail")
         if hook.get("admissionReviewVersions") != ["v1"]:
@@ -94,6 +100,9 @@ def validate(document, stage, owners):
         if hook.get("rules") != EXPECTED_WEBHOOKS.get(name):
             problems.append(f"{name}: rules no longer cover the frozen resources/operations")
         problems.extend(check_selector(hook.get("namespaceSelector"), owners, name))
+
+    if len(ca_values) > 1:
+        problems.append("the three webhooks do not share the same serving CA")
 
     seen = {}
     for binding in bindings:

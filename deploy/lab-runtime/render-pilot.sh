@@ -24,13 +24,15 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 out=""
 stage=""
 owners=""
+tls_dir=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --owner-uuid) [ $# -ge 2 ] || { echo "--owner-uuid needs a value" >&2; exit 2; }; owners="$owners $2"; shift 2 ;;
     --out) [ $# -ge 2 ] || { echo "--out needs a directory" >&2; exit 2; }; out=$2; shift 2 ;;
     --stage) [ $# -ge 2 ] || { echo "--stage needs base|admission|full" >&2; exit 2; }; stage=$2; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --tls-dir) [ $# -ge 2 ] || { echo "--tls-dir needs a directory" >&2; exit 2; }; tls_dir=$2; shift 2 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -39,7 +41,7 @@ done
 case "$stage" in base|admission|full) : ;; *) echo "--stage must be base, admission or full" >&2; exit 2 ;; esac
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
-BASE="$here" OUT="$out" STAGE="$stage" OWNERS="$owners" python3 - <<'PY'
+BASE="$here" OUT="$out" STAGE="$stage" OWNERS="$owners" TLS_DIR="$tls_dir" python3 - <<'PY'
 import os
 import re
 import subprocess
@@ -94,11 +96,12 @@ def scoped_selector(selector):
     }]
     return selector
 
-def scoped_admission():
+def scoped_admission(ca_b64):
     webhook = yaml.safe_load((base / "webhook.yaml").read_text())
     objects = []
     for hook in webhook["webhooks"]:
         hook["namespaceSelector"] = scoped_selector(hook.get("namespaceSelector"))
+        hook.setdefault("clientConfig", {})["caBundle"] = ca_b64
     objects.append(webhook)
     for document in [d for d in yaml.safe_load_all((base / "policies/static-rules.yaml").read_text()) if d]:
         if document["kind"] == "ValidatingAdmissionPolicy":
@@ -106,6 +109,32 @@ def scoped_admission():
                 document["spec"]["matchConstraints"].get("namespaceSelector"))
         objects.append(document)
     return objects
+
+def serving_ca():
+    """Return (tls_dir, ca_bundle_b64). Missing or mismatched input is refused."""
+    import base64
+    import subprocess
+
+    target = os.environ.get("TLS_DIR") or str(pathlib.Path(os.environ["OUT"]) / "tls")
+    ca = pathlib.Path(target) / "ca.crt"
+    crt = pathlib.Path(target) / "tls.crt"
+    if not ca.exists() or not crt.exists():
+        if os.environ.get("TLS_DIR"):
+            print(f"refusing to render: {target} has no ca.crt/tls.crt", file=sys.stderr)
+            return None, None, None
+        result = subprocess.run(["sh", str(pathlib.Path(os.environ["BASE"]) / "certs/gen.sh"), target],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            print("refusing to render: could not generate serving TLS: " + result.stderr[-300:], file=sys.stderr)
+            return None, None, None
+    san = subprocess.run(["openssl", "x509", "-in", str(crt), "-noout", "-ext", "subjectAltName"],
+                         capture_output=True, text=True)
+    if san.returncode != 0 or "lab-runtime.lab-runtime-system.svc" not in san.stdout:
+        print("refusing to render: serving certificate SAN does not cover lab-runtime.lab-runtime-system.svc",
+              file=sys.stderr)
+        return None, None, None
+    return target, base64.b64encode(ca.read_bytes()).decode(), crt
+
 
 def check_selector(selector, owners, name):
     problems = []
@@ -128,7 +157,12 @@ def check_selector(selector, owners, name):
 
 
 base_objects = [d for d in load_base() if d["kind"] not in ADMISSION_KINDS]
-admission_objects = scoped_admission() if stage in ("admission", "full") else []
+admission_objects = []
+if stage in ("admission", "full"):
+    tls_path, ca_b64, crt = serving_ca()
+    if ca_b64 is None:
+        sys.exit(1)
+    admission_objects = scoped_admission(ca_b64)
 
 objects = base_objects if stage == "base" else admission_objects
 if stage == "full":

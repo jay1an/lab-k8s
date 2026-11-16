@@ -23,5 +23,11 @@ data:
   # Helper inputs: the internal listener only, never the public one.
   LAB_POLICY_INTERNAL_URL: "__LAB_POLICY_INTERNAL_URL__"
   LAB_POLICY_HELPER_PATH: "/opt/lab/runtime/bin/lab-policy-helper"
+  # OIDC-only identity: the single public issuer for the candidate realm.
+  CODER_OIDC_ISSUER_URL: "https://idp-candidate.lab.internal/realms/lab-candidate"
+  CODER_OIDC_CLIENT_ID: "coder"
+  CODER_OIDC_SCOPES: "openid profile email"
+  CODER_DISABLE_PASSWORD_AUTH: "true"
+  CODER_DISABLE_SIGNUP: "true"
   TF_CLI_CONFIG_FILE: "/opt/lab/runtime/terraformrc"
   PATH: "/opt/lab/runtime/bin:/usr/local/bin:/usr/bin:/bin"
