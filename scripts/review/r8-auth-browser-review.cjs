@@ -1,6 +1,7 @@
 // Independent real-browser checks against the retained synthetic candidate only.
 const fs = require('node:fs')
 const path = require('node:path')
+const http = require('node:http')
 const puppeteer = require(process.env.PUPPETEER_MODULE || '/tmp/w4capture/node_modules/puppeteer-core')
 const root = path.resolve(__dirname, '../..')
 const source = '/home/jay1an/coder/worktrees/w2-round6-auth-evidence/target/identity-candidate/cand-2ab85f2588'
@@ -15,9 +16,43 @@ if (fixtures.candidate_id !== handoff.candidate_id || handoff.synthetic !== true
 const base = new URL(handoff.public_origin)
 const idp = new URL(handoff.idp_issuer)
 if (process.env.IDENTITY_BASE && base.origin !== new URL(process.env.IDENTITY_BASE).origin) throw new Error('Expected public origin mismatch')
-const out = fs.mkdtempSync(path.join(root, 'target/review-round8/browser-independent-'))
+const outputRoot = path.resolve(process.env.REVIEW_OUT || path.join(root, 'target/review-round8'))
+fs.mkdirSync(outputRoot, { recursive: true, mode: 0o700 })
+const out = fs.mkdtempSync(path.join(outputRoot, 'browser-independent-'))
 fs.chmodSync(out, 0o700)
 const rows = []
+async function browserBridge(port) {
+  // Optional transport for a remote browser's existing SSH-forwarded port.
+  // Only the two verified candidate HTTP origins are reachable; no CONNECT or external forwarding.
+  const stats = { portal: 0, idp: 0, rejected: 0 }
+  const hop = new Set(['connection', 'proxy-connection', 'proxy-authorization', 'keep-alive', 'transfer-encoding', 'upgrade'])
+  const server = http.createServer((req, res) => {
+    let target
+    try {
+      if (!req.url.startsWith('http://') || /^http:\/\/[^/?#]*@/.test(req.url)) throw new Error('Absolute URL without userinfo required')
+      target = new URL(req.url)
+      const originAllowed = target.origin === base.origin || target.origin === idp.origin
+      const idpPathAllowed = target.origin !== idp.origin || target.pathname.startsWith(idp.pathname + '/') || target.pathname === idp.pathname || target.pathname.startsWith('/resources/')
+      if (!originAllowed || !idpPathAllowed || target.username || target.password || target.hash) throw new Error('Target outside candidate')
+    } catch {
+      stats.rejected += 1; res.writeHead(410, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('历史入口已退役；当前连接只用于隔离浏览器验收。'); return
+    }
+    stats[target.origin === base.origin ? 'portal' : 'idp'] += 1
+    const headers = Object.fromEntries(Object.entries(req.headers).filter(([key]) => !hop.has(key.toLowerCase())))
+    headers.host = target.host
+    const upstream = http.request(target, { method: req.method, headers }, response => {
+      res.writeHead(response.statusCode, Object.fromEntries(Object.entries(response.headers).filter(([key]) => !hop.has(key.toLowerCase()))))
+      response.pipe(res)
+    })
+    upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('Candidate transport unavailable') })
+    req.on('aborted', () => upstream.destroy())
+    req.pipe(upstream)
+  })
+  server.on('connect', (_req, socket) => { stats.rejected += 1; socket.end('HTTP/1.1 403 Forbidden\r\n\r\n') })
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve) })
+  const timer = setTimeout(() => { server.closeAllConnections(); server.close() }, 360000)
+  return { stats, async close() { clearTimeout(timer); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) } }
+}
 function record(name, passed, evidence) {
   const row = { name, passed, ...evidence }; rows.push(row); console.log(JSON.stringify(row))
 }
@@ -30,7 +65,7 @@ async function me(page) {
     return { coder: coder.status, lab: lab.status, coderId: c.id, labId: l.subject?.coder_user_id, isAdmin: l.subject?.is_admin }
   })
 }
-async function login(context, alias) {
+async function login(context, alias, { reportIdentity = true } = {}) {
   const user = fixtures.users.find(u => u.alias === alias)
   if (!user) throw new Error('Missing private synthetic fixture')
   const page = await context.newPage()
@@ -51,18 +86,44 @@ async function login(context, alias) {
   ])
   await page.waitForFunction(() => location.pathname.startsWith('/lab/'), { timeout: 20000 })
   const identity = await me(page)
-  record(alias + '-oidc-uuid', identity.coder === 200 && identity.lab === 200 && identity.coderId === user.coder_user_id && identity.labId === user.coder_user_id,
-    { coder: identity.coder, lab: identity.lab, is_admin: identity.isAdmin })
+  if (identity.coder !== 200 || identity.lab !== 200 || identity.coderId !== user.coder_user_id || identity.labId !== user.coder_user_id) throw new Error('Synthetic identity mismatch')
+  if (reportIdentity) record(alias + '-oidc-uuid', true, { coder: identity.coder, lab: identity.lab, is_admin: identity.isAdmin })
   return page
+}
+async function completeLogout(page) {
+  await page.bringToFront()
+  await page.evaluate(() => document.querySelector('.logout-button').click())
+  await page.waitForFunction(() => location.pathname.includes('/protocol/openid-connect/logout') || location.pathname === '/lab/signed-out', { timeout: 20000, polling: 100 })
+  let current = new URL(page.url())
+  if (current.origin === idp.origin) {
+    const rejected = await page.evaluate(() => /无效.*跳转|Invalid.*redirect|无效.*重定向/i.test(document.body.innerText))
+    if (!rejected) {
+      const confirm = await page.$('#kc-logout, [name=confirmLogout]')
+      if (confirm) {
+        await page.evaluate(() => document.querySelector('#kc-logout, [name=confirmLogout]').click())
+        await page.waitForFunction(origin => location.origin === origin && location.pathname === '/lab/signed-out', { timeout: 20000, polling: 100 }, base.origin)
+      }
+    }
+  }
+  current = new URL(page.url())
+  return current.origin === base.origin && current.pathname === '/lab/signed-out'
 }
 ;(async () => {
   const { pathToFileURL } = require('node:url')
   const { validateHandoff } = await import(pathToFileURL(path.join(root, 'web/lab-portal/integration/identity-preview.mjs')).href)
   validateHandoff(handoff)
   const browser = await puppeteer.connect({ browserURL: process.env.CDP_URL || 'http://127.0.0.1:9222', protocolTimeout: 30000 })
-  const member = await browser.createBrowserContext()
-  const admin = await browser.createBrowserContext()
+  let bridge, member, admin
   try {
+    let contextOptions
+    if (process.env.REVIEW_BRIDGE_PORT) {
+      const port = Number(process.env.REVIEW_BRIDGE_PORT)
+      if (port !== 4302) throw new Error('This review transport is limited to the expired 4302 forwarding slot')
+      bridge = await browserBridge(port)
+      contextOptions = { proxyServer: `http://127.0.0.1:${port}`, proxyBypassList: ['<-loopback>'] }
+    }
+    member = await browser.createBrowserContext(contextOptions)
+    admin = await browser.createBrowserContext(contextOptions)
     const page = await login(member, 'member')
     const other = await login(admin, 'admin')
     await page.goto(base.origin + '/lab/signed-out', { waitUntil: 'networkidle2' })
@@ -77,13 +138,17 @@ async function login(context, alias) {
     await second.goto(base.origin + '/lab/', { waitUntil: 'networkidle2' })
     await page.bringToFront()
     console.log(JSON.stringify({ stage: 'click-logout' }))
-    await page.evaluate(() => document.querySelector('.logout-button').click())
-    await page.waitForFunction(() => location.pathname.endsWith('/protocol/openid-connect/logout') || location.pathname === '/lab/signed-out', { timeout: 20000, polling: 100 })
+    const completed = await completeLogout(page)
     const body = await page.evaluate(() => document.body.innerText)
     const destination = new URL(page.url())
     const rejected = /无效.*跳转|Invalid.*redirect|无效.*重定向/i.test(body)
-    record('idp-end-session-completes', destination.origin === base.origin && destination.pathname === '/lab/signed-out',
+    record('idp-end-session-completes', completed,
       { returned_to_portal: destination.origin === base.origin, redirect_rejected: rejected })
+    if (completed) {
+      await page.waitForFunction(() => document.body.innerText.includes('已退出登录'), { timeout: 10000, polling: 100 })
+      await page.reload({ waitUntil: 'networkidle2' })
+      record('confirmed-logout-survives-refresh', await page.evaluate(() => document.body.innerText.includes('已退出登录')), {})
+    }
     const after = await me(second)
     record('coder-and-lab-current-cookie-revoked', after.coder === 401 && after.lab === 401, { coder: after.coder, lab: after.lab })
     const b = await me(other)
@@ -95,9 +160,44 @@ async function login(context, alias) {
     const form = Boolean(await second.$('input[name=password]'))
     const current = new URL(second.url())
     record('relogin-requires-password', form && current.origin === idp.origin, { password_form_visible: form, auto_returned_to_portal: current.origin === base.origin })
+    if (process.env.REVIEW_ADMIN_LOGOUT === 'true') {
+      await other.bringToFront()
+      await other.goto(base.origin + '/lab/', { waitUntil: 'networkidle2' })
+      const adminCompleted = await completeLogout(other)
+      const identity = adminCompleted ? await me(other) : null
+      record('admin-complete-logout', adminCompleted && identity.coder === 401 && identity.lab === 401,
+        { returned_to_portal: adminCompleted, coder: identity?.coder, lab: identity?.lab })
+      if (adminCompleted) {
+        await other.evaluate(() => document.querySelector('a.btn-primary').click())
+        await other.waitForSelector('input[name=password]', { timeout: 20000 })
+        record('admin-relogin-requires-password', new URL(other.url()).origin === idp.origin, {})
+      }
+    }
+    if (process.env.REVIEW_UNKNOWN_SESSION === 'true' && completed) {
+      // Another tab logs in again; the older signed-out tab still has its completed marker.
+      await login(member, 'member', { reportIdentity: false })
+      await page.bringToFront()
+      await page.setRequestInterception(true)
+      page.on('request', request => {
+        const url = new URL(request.url())
+        if (url.origin === base.origin && url.pathname === '/api/v2/lab/platform/me') {
+          request.respond({ status: 503, contentType: 'application/json', body: '{"code":"UPSTREAM_UNAVAILABLE","message":"review fault injection"}' })
+        } else request.continue()
+      })
+      await page.reload({ waitUntil: 'networkidle2' })
+      const actual = await me(page)
+      const claims = await page.evaluate(() => document.body.innerText.includes('已退出登录'))
+      record('old-logout-marker-with-active-cookie-and-api-error', !claims,
+        { claims_signed_out: claims, actual_coder: actual.coder, fault_injected_lab: actual.lab })
+      await page.screenshot({ path: path.join(out, 'signed-out-api-error-with-active-cookie.png') })
+    }
   } finally {
-    await member.close(); await admin.close(); await browser.disconnect()
+    if (member) await member.close()
+    if (admin) await admin.close()
+    await browser.disconnect()
+    if (bridge) await bridge.close()
     const summary = { real_browser: true, credentials_only_typed_at_verified_candidate_idp: true,
+      browser_context_transport: bridge?.stats ?? null, system_browser_proxy_changed: false,
       passed: rows.filter(r => r.passed).length, failed: rows.filter(r => !r.passed).length, rows }
     fs.writeFileSync(path.join(out, 'review.json'), JSON.stringify(summary, null, 2), { mode: 0o600 })
     console.log(JSON.stringify({ out, passed: summary.passed, failed: summary.failed }))

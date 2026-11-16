@@ -2,6 +2,21 @@
 
 ## 当前R8定点验收
 
+最新合成R8F见`docs/reports/COORDINATOR-R8F.md`：原输入探针21/21、配置5/5、前端25项与
+真实身份退出10项通过。已适配W3的新bundle接口/合法登记的来源fixture，缺Secret负例
+显式移除必要输入，没降低原拒绝要求。下面R8初次失败计数是历史。
+
+新`r8f-readiness-probes.py`仅离线，覆盖库/Home输入、阶段激活和有效准入覆盖，当前3/11
+通过；实际根目录/集群未写。`r8f-identity-integration.py`只使用W2真实logout.json的公开
+字段构建Portal，并读原handoff监控TTL，不修改/复制handoff或改IdP；留独立预览供看页面。
+
+R8浏览器脚本现支持IdP中文确认，显式REVIEW_ADMIN_LOGOUT=true做管理员完整退出，
+REVIEW_UNKNOWN_SESSION=true复现“另一标签登录后旧标记遇API503”的已确认反例。
+远端浏览器没转发新端口时，可在已确认旧4302空闲/过期且原SSH转发仍在的条件下，
+REVIEW_BRIDGE_PORT=4302仅给本次context用受限代理（只到本次Portal/IdP HTTP origin，
+拒绝CONNECT/外部目标，最长6分钟/结束即关闭），不改变系统或用户既有context设置。
+它是传输适配，不是正式路由/TLS验收。只凭新10/10正常run不能覆盖新增API错误反例。
+
 `r8-pilot-input-probes.py`只做合成配置、离线kustomize/渲染与登记反例，不访问集群API或库；
 `r8-logout-config-probes.cjs`用现有esbuild评估提交的退出配置逻辑，不联网。
 当前分别8/21、2/5通过，未满足场景见`COORDINATOR-R8.md`，不能按旧单元全绿判部署就绪。

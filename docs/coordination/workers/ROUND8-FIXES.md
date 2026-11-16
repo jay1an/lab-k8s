@@ -1,5 +1,8 @@
 # R8定点修订：完成身份退出与可执行试点包
 
+本轮已经交付并合成；旧21/5、前端25项及正常身份退出10项现已通过。当前只执行
+[ROUND8-JOINT.md](ROUND8-JOINT.md)，原提示词保留历史，不重派完整一轮。
+
 先读中央`/home/jay1an/coder/development/docs/reports/COORDINATOR-R8.md`和旧平台退役记录。
 四方成果已合成，定位`coordination-round8-review-v1`，尚未通过完整退出/部署准备验收。
 继续原W1–W4、原工作树/现有分支，不新worker/分支，不reset。用户手动转发任务，

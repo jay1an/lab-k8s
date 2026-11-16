@@ -2,7 +2,7 @@
 
 **旧平台退役已完成（2026-11-16，用户明确确认范围）**：旧Coder、旧门户/Keycloak/操作器、旧遥测及数据库等11控制器为0，历史本机演示停止，旧定时备份暂停；18个PV/PVC、个人文件、源码和19个本机库保留，当前4302候选健康不变。旧库已备份并实际恢复核验；校验目录超出旧Coder Pod临时卷限额造成其重建，今后恢复旧版须使用备份，详见[完整退役记录](reports/COORDINATOR-LEGACY-RETIREMENT.md)。新候选未部署、R8准备继续，worker不自动重启旧服务。下文“现网运行/4190保留”均为此前历史。
 
-**R8四方已合成，统筹验收未通过，尚未部署新候选。** 详见[验收报告](reports/COORDINATOR-R8.md)，产品点`f0602b0`、定位`coordination-round8-review-v1`。运行包自校验、前端24项与类型过；W2必要Secret/阶段输入/OIDC-only/IdP退出、W3最终准入bundle/范围校验/回滚、W4退出状态及W1可消费部署输入仍缺。实际浏览器证实Coder注销401，但IdP拒回跳且重登免密，静态退出页可在仍登录时显示成功。[原四worker修订提示词](coordination/workers/ROUND8-FIXES.md)就绪，不新增worker；W2先新后端、W4后真浏览器，W1/W3可并行准备，合流再定最终发布ref。旧矩阵不返工，root/新集群写/真实库/NFS/网关仍留联合步骤。以下为此前历史。
+**R8F正常身份退出已通过，整体部署准备仍未通过。** [最新报告](reports/COORDINATOR-R8F.md)，产品点e637196、定位`coordination-round8-joint-review-v1`。21输入/登记/准入、5配置、25前端及类型过；统筹直接合流W2新4320与W4前端，成员/管理员完整退出/刷新/再输密码和隔离10/10通过。新候选到2026-11-16 21:26:39 SGT，原4302已过期。[当前网页与连接方法](coordination/PORTAL-REVIEW-R8F.md)。仍有W1生成器/实际数据库文件、W2初始零额度/发布阶段、W3有效准入覆盖/全平台路由清单和W4旧marker遇503误报，按[原四worker联合收尾](coordination/workers/ROUND8-JOINT.md)定点补，不重做已过身份任务、不新worker。本轮无集群写/root，旧平台保持退役保数据，新试点尚未部署。
 
 **R7本机中文身份候选验收通过，进入用户页面联合验收**，见[最新记录](reports/COORDINATOR-R7.md)和[页面入口/反馈](coordination/PORTAL-REVIEW-R7.md)。W2原9/9、统筹独立12/12和真实浏览器整链复跑均过：中文五位OIDC、同UUID、成员/管理员权限、刷新隔离及CSRF申请/取消成立。当前4302候选到2026-11-16 18:18:31 SGT自动退役。W2/W4本轮完成，暂不新派工；页面意见汇总后给原W4，其他已过项目不返工。不新增worker/分支，资源/存储/原生连接及正式TLS未接，现网/已有Keycloak/4190及现场边界保持。以下为历史。
 

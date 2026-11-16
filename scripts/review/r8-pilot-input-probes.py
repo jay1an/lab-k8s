@@ -63,7 +63,8 @@ for name,mutate in [
     changed=copy.deepcopy(cfg);mutate(changed);config_case(name,changed,False)
 
 observation={'workspace_id':str(uuid.uuid4()),'owner_id':owners[0],'template_id':tid,'template_version_id':version,
-             'build_id':str(uuid.uuid4()),'build_status':'succeeded','trusted_user_labels':False}
+             'build_id':str(uuid.uuid4()),'build_status':'succeeded','trusted_user_labels':False,
+             'source':{'coder_api':True,'policy_db':True,'captured_at':'2026-11-16T10:40:00Z'}}
 observation['binding']={'workspace_id':observation['workspace_id'],'coder_user_id':owners[0],
                         'template_id':tid,'template_version_id':version,'build_id':observation['build_id'],
                         'namespace':'coder-u-'+owners[0]}
@@ -81,6 +82,7 @@ for name,obs,accepted in [
 docs=list(yaml.safe_load_all((ROOT/'services/lab-policy/deploy/lab-policy.yaml').read_text()))
 container=next(d for d in docs if d and d['kind']=='Deployment')['spec']['template']['spec']['containers'][0]
 container['image']='review.invalid/lab-policy@sha256:'+'a'*64  # Syntax fixture; never a real image claim.
+container['env']=[e for e in container.get('env',[]) if e['name']!='LAB_POLICY_DATABASE_URL']
 manifest=OUT/'synthetic-digest-only.yaml';manifest.write_text(yaml.safe_dump_all(docs,sort_keys=False))
 p=run('deployment-missing-secrets',[sys.executable,'deploy/candidate-config/audit_deploy.py','--manifest',str(manifest)])
 record('deployment-missing-secrets',p.returncode!=0,{'exit':p.returncode},'reject missing DSN/tokens despite digest syntax')
@@ -90,7 +92,7 @@ p=run('kustomize',['kubectl','kustomize','deploy/lab-runtime']);base.write_text(
 record('runtime-kustomize',p.returncode==0,{'exit':p.returncode},'render offline')
 for name,ids,accepted in [('scope-none',[],False),('scope-one',owners[:1],False),('scope-two',owners,True),
                           ('scope-three',owners+[str(uuid.uuid4())],False),('scope-duplicate',[owners[0],owners[0]],False)]:
-    out=OUT/name;args=['sh','deploy/lab-runtime/render-pilot.sh','--out',str(out)]
+    out=OUT/name;args=['sh','deploy/lab-runtime/render-pilot.sh','--stage','full','--out',str(out)]
     for owner in ids:args+=['--owner-uuid',owner]
     p=run(name,args)
     record(name,(p.returncode==0)==accepted,{'exit':p.returncode},'accept' if accepted else 'reject')
@@ -98,15 +100,16 @@ for name,ids,accepted in [('scope-none',[],False),('scope-one',owners[:1],False)
 pilot=OUT/'scope-two'
 for name,mutation in [('invariants-valid',None),('invariants-wide-vap','wide'),('invariants-no-vap','remove')]:
     dest=OUT/name;dest.mkdir()
-    (dest/'webhook.yaml').write_text((pilot/'webhook.yaml').read_text())
-    policies=list(yaml.safe_load_all((pilot/'static-rules.yaml').read_text()))
+    policies=list(yaml.safe_load_all((pilot/'pilot-bundle.yaml').read_text()))
     if mutation=='wide':
         for policy in policies:
             if policy['kind']=='ValidatingAdmissionPolicy':
                 policy['spec']['matchConstraints']['namespaceSelector']['matchExpressions']=[{'key':'lab.example/owner-id','operator':'Exists'}]
-    if mutation=='remove':policies=[]
-    (dest/'static-rules.yaml').write_text(yaml.safe_dump_all(policies,sort_keys=False))
-    p=run(name,['sh','deploy/lab-runtime/check-pilot-invariants.sh','--base',str(base),'--pilot',str(dest)])
+    if mutation=='remove':policies=[d for d in policies if d['kind']!='ValidatingAdmissionPolicy']
+    bundle=dest/'bundle.yaml';bundle.write_text(yaml.safe_dump_all(policies,sort_keys=False))
+    args=['sh','deploy/lab-runtime/validate-pilot-bundle.sh','--bundle',str(bundle),'--stage','full']
+    for owner in owners:args+=['--owner-uuid',owner]
+    p=run(name,args)
     record(name,(p.returncode==0)==(mutation is None),{'exit':p.returncode},'accept' if mutation is None else 'reject')
 
 summary={'passed':sum(r['passed'] for r in ROWS),'failed':sum(not r['passed'] for r in ROWS),

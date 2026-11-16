@@ -1,5 +1,14 @@
 # Worker 提示词
 
+**当前只做[R8联合收尾](ROUND8-JOINT.md)**，定位`coordination-round8-joint-review-v1`，见[最新报告](../../reports/COORDINATOR-R8F.md)。新身份正常退出10/10、旧21/5和前端25项已过，不再派旧OIDC/回跳任务；原W1–W3补部署链与新反例，W4只修一个异常状态。下方原R8F是已合成交付的历史。
+
+| worker | 当前完整提示词 |
+| --- | --- |
+| W1 | [实际数据库/存储产物与输入边界](R8J-W1-database-storage-pack.md) |
+| W2 | [初始零额度/发布阶段与集群身份配置](R8J-W2-stage-deploy.md) |
+| W3 | [有效准入覆盖与全平台清单](R8J-W3-platform-pack.md) |
+| W4 | [仅修旧完成标记遇未知会话](R8J-W4-session-unknown.md) |
+
 **当前只执行[R8定点修订](ROUND8-FIXES.md)**，四方初稿已合成但验收未过，见[统筹报告](../../reports/COORDINATOR-R8.md)，定位`coordination-round8-review-v1`。沿用现有四worker/工作树/分支；W2优先新身份候选，W4完整退出等W2，W1/W3并行准备最后合流。下方原R8是已交付初稿的历史任务，不重发。
 
 | worker | 当前完整修订提示词 |
