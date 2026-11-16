@@ -1,0 +1,55 @@
+{
+ "version": 1,
+ "environment": "pilot-r8",
+ "namespace": "lab-candidate-r8",
+ "storage": {
+  "mountpoint": "/data",
+  "root": "/data/lab-storage-pilot-r8",
+  "filesystem_uuid": "FILL_FROM_FINDMNT",
+  "nfs_server": "10.0.0.179",
+  "allowed_networks": [
+   "10.0.0.213/32",
+   "10.0.0.110/32"
+  ]
+ },
+ "reserved": {
+  "paths": [
+   "/data/lab-storage-compute-acceptance",
+   "/data/lab-storage-workspace-pilot",
+   "/data/lab-platform"
+  ],
+  "pv_names": [
+   "lab-platform-runtime",
+   "lab-coder-pilot-ws-home",
+   "lab-coder-pilot-ws-datasets",
+   "lab-coder-pilot-ws-models",
+   "lab-home-585608cacffb4ccda426cec3c4d5dd6e"
+  ]
+ },
+ "users": [
+  {
+   "coder_user_id": "11111111-1111-4111-8111-111111111111",
+   "username": "pilot-r8-a",
+   "quota_mib": 10240,
+   "inode_limit": 1000000,
+   "uid": null,
+   "project_id": null,
+   "registry_status": "AWAITING_ROOT_READBACK"
+  },
+  {
+   "coder_user_id": "22222222-2222-4222-8222-222222222222",
+   "username": "pilot-r8-b",
+   "quota_mib": 10240,
+   "inode_limit": 1000000,
+   "uid": null,
+   "project_id": null,
+   "registry_status": "AWAITING_ROOT_READBACK"
+  }
+ ],
+ "databases": {
+  "coder": "coder_candidate_r8",
+  "policy": "policy_candidate_r8",
+  "idp": "keycloak_candidate_r8"
+ },
+ "note": "uid/project_id are null until the existing registry is read under root; the renderer then emits an executable config"
+}

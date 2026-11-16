@@ -1,22 +1,48 @@
-# Joint acceptance commands (read-only until the window)
+# Joint acceptance commands (explicit; writes only after operator approval)
+
+Pilot Home quota is an explicit input (`candidate.inputs.json`, default 10240 MiB).
+Any EDQUOT test uses a fill cap at least the approved quota plus one MiB.
 
 ```sh
-# 1. storage host / registry inventory (root read, joint)
+# 0. render inputs (plan is readable without root; executable needs registry readback)
+python3 deploy/platform/new-pilot/render_candidate.py \
+  --inputs deploy/platform/new-pilot/candidate.inputs.json --output target/pilot-r8/plan.json
+# exit 3 => PLAN_ONLY: uid/project_id must come from the root-owned registry read
+
+# 1. read-only storage preflight
 python3 scripts/storage/portal-storage.py host-preflight --mountpoint /data
-# existing registry read-back; stop if unreadable, do not guess IDs
+python3 scripts/storage/portal-storage.py preflight --config target/pilot-r8/storage.json \
+  --helper /opt/lab-storage/releases/current/quota-helper
 
-# 2. render the pilot plan, then prepare with --execute in the window
-python3 scripts/storage/portal-storage.py preflight --config <private>/pilot.json --helper <helper>
-python3 scripts/storage/portal-storage.py prepare --config <private>/pilot.json --helper <helper> --execute
+# 2. prepare the two homes (operator, no --execute in review)
+python3 scripts/storage/portal-storage.py prepare --config target/pilot-r8/storage.json \
+  --helper /opt/lab-storage/releases/current/quota-helper
+# operator window only:
+python3 scripts/storage/portal-storage.py prepare ... --execute
 
-# 3. exports: only the dedicated fragment, then verify
-python3 scripts/storage/nfs_export.py plan|apply|verify --config <private>/executor.json
+# 3. export only the two home paths, then read back
+python3 scripts/storage/nfs_export.py plan --exports-file /etc/exports.d/lab-pilot-r8.exports \
+  --config /etc/lab-storage/executor.json
+python3 scripts/storage/nfs_export.py apply --exports-file /etc/exports.d/lab-pilot-r8.exports \
+  --config /etc/lab-storage/executor.json --execute
+python3 scripts/storage/nfs_export.py verify --exports-file /etc/exports.d/lab-pilot-r8.exports \
+  --config /etc/lab-storage/executor.json
 
-# 4. quota/uid/read-only acceptance (two new identities)
-python3 scripts/storage/accept-nfs.py write|verify ...   # EDQUOT, EACCES, EROFS, rebuild retention
+# 4. quota/UID/read-only/rebuild acceptance (two synthetic UUIDs)
+python3 scripts/storage/accept-nfs.py write --config target/pilot-r8/acceptance.json \
+  --home-a /mnt/check/home-a --home-b /mnt/check/home-b \
+  --datasets /mnt/check/datasets --models /mnt/check/models \
+  --receipt /var/tmp/r8-acceptance.json --max-write-mib 10241
+python3 scripts/storage/accept-nfs.py verify --config target/pilot-r8/acceptance.json \
+  --home-a /mnt/check/home-a --home-b /mnt/check/home-b \
+  --datasets /mnt/check/datasets --models /mnt/check/models \
+  --receipt /var/tmp/r8-acceptance.json
 
-# 5. databases: init synthetic candidate DBs, dump/restore, then
-python3 deploy/platform/postgres/db-verify.py --fingerprint --dsn-a <source> --dsn-b <restored>
+# 5. candidate databases (new instance only; never the live one)
+#    apply the generated SQL from plan.json "databases.sql" as a new role owner
+#    then restore only synthetic dumps and compare:
+python3 deploy/platform/postgres/db-verify.py --fingerprint --psql <pg16-psql> \
+  --dsn-a <candidate-source> --dsn-b <restored-candidate>
 ```
 
-Scratch remains disabled (`scratchEnabled=false`).
+Scratch remains disabled (`deploy/storage/scratch/capabilities.json`).
