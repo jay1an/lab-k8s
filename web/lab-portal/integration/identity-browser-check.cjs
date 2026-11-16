@@ -33,16 +33,16 @@ async function login(page, user, { shot = true, handoff } = {}) {
   }))
   if (entry.heading !== '需要登录') fail(`匿名入口标题异常：${entry.heading}`)
   if (!entry.banner.includes('回环身份候选')) fail('缺少身份候选横幅')
-  if (!entry.href.includes('/login?redirect=')) fail(`登录链接异常：${entry.href}`)
+  if (!entry.href.startsWith('/api/v2/users/oidc/callback?redirect=')) fail(`登录链接不是统一 OIDC 入口：${entry.href}`)
   if (shot) await page.screenshot({ path: path.join(shots, '22-identity-entry.png') })
 
   await page.click('a.btn-primary')
-  await page.waitForSelector('a,button', { timeout: 20000 })
-  await page.evaluate(() => {
-    const button = [...document.querySelectorAll('a,button')].find((item) => /OpenID Connect/i.test(item.innerText))
-    if (!button) throw new Error('找不到 OpenID Connect 入口')
-    button.click()
-  })
+  // 统一入口直接走官方 OIDC callback，应直接到本次 IdP；若停在 Coder 多选登录页则失败。
+  await page.waitForFunction(
+    (issuer) => window.location.origin === new URL(issuer).origin,
+    { timeout: 20000 },
+    handoff.idp_issuer,
+  ).catch(() => fail('登录未直接到达本次 IdP'))
   await page.waitForSelector('input[name=username]', { timeout: 20000 })
   const idp = new URL(handoff.idp_issuer)
   const current = new URL(page.url())
@@ -81,6 +81,34 @@ async function api(page, method, path, { csrf, body } = {}) {
     })
     return { status: response.status, json: await response.json().catch(() => null) }
   }, { method, path, csrf, body })
+}
+
+async function completeKeycloakLogout(page, handoff) {
+  await page.waitForFunction(
+    (issuer) => window.location.origin === new URL(issuer).origin,
+    { timeout: 20000 },
+    handoff.idp_issuer,
+  ).catch(() => fail('退出未离开门户到本次 IdP'))
+  const text = await page.evaluate(() => document.body.innerText)
+  if (/无效的跳转链接|Invalid redirect|Invalid redirect uri/i.test(text)) {
+    if (process.env.OUT) await page.screenshot({ path: path.join(shots, '27-identity-logout-redirect-blocked.png') })
+    blocked('IdP 拒绝 post_logout_redirect_uri（W2 尚未登记固定退出回跳）')
+    return false
+  }
+  const clicked = await page.evaluate(() => {
+    const target = [...document.querySelectorAll('a,button,input[type=submit]')].find((item) =>
+      /退出登录|退出|登出|Logout|Sign out/i.test(item.innerText || item.value || ''),
+    )
+    if (!target) return false
+    target.click()
+    return true
+  })
+  if (clicked) await page.waitForNavigation({ waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {})
+  await page.waitForFunction(
+    () => window.location.pathname.endsWith('/signed-out') || document.body.innerText.includes('已退出登录'),
+    { timeout: 20000 },
+  ).catch(() => fail('IdP 退出后未回到 /lab/signed-out'))
+  return true
 }
 
 async function main() {
@@ -159,11 +187,36 @@ async function main() {
     const external = await page.goto(`${base}/login?redirect=https%3A%2F%2Fexample.invalid%2F`, { waitUntil: 'networkidle2' })
     if (external && new URL(page.url()).origin !== new URL(base).origin) fail('外部回跳离开了允许 origin')
 
-    const other = await browser.createBrowserContext()
-    const otherPage = await other.newPage()
-    await otherPage.goto(`${base}/lab/`, { waitUntil: 'networkidle2' })
-    if (!(await otherPage.evaluate(() => document.body.innerText)).includes('需要登录')) fail('第二个浏览器身份串号')
-    await other.close()
+    await page.goto(`${base}/lab/`, { waitUntil: 'networkidle2' })
+    // 同浏览器第二标签页：退出后应同步失效。
+    const secondTab = await context.newPage()
+    await secondTab.goto(`${base}/lab/`, { waitUntil: 'networkidle2' })
+    const logoutButton = await page.$('.logout-button')
+    if (!logoutButton) fail('已登录页面缺少退出登录按钮')
+    await page.evaluate(() => document.querySelector('.logout-button').click())
+    if (!(await completeKeycloakLogout(page, handoff))) return
+    if (!(await page.evaluate(() => document.body.innerText)).includes('已退出登录')) fail('退出后未显示中文已退出登录')
+    if ((await page.evaluate(() => document.body.innerText)).includes('连接服务')) fail('退出后仍显示已登录内容')
+    await page.screenshot({ path: path.join(shots, '26-identity-signed-out.png') })
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    const tabText = await secondTab.evaluate(() => document.body.innerText)
+    if (/连接服务在线|总览/.test(tabText) && !tabText.includes('已退出登录')) fail('第二标签页未失效')
+    await secondTab.close()
+
+    const meAfter = await page.evaluate(async () => {
+      const coder = await fetch('/api/v2/users/me', { credentials: 'same-origin' })
+      const lab = await fetch('/api/v2/lab/platform/me', { credentials: 'same-origin' })
+      return { coder: coder.status, lab: lab.status }
+    })
+    if (meAfter.coder !== 401 || meAfter.lab !== 401) fail(`退出后会话仍有效：${JSON.stringify(meAfter)}`)
+
+    await page.reload({ waitUntil: 'networkidle2' })
+    if (!(await page.evaluate(() => document.body.innerText)).includes('已退出登录')) fail('刷新后退出页丢失')
+
+    // 主动重新登录必须再次出现密码页，不能凭旧 SSO 自动进入。
+    await page.click('a.btn-primary')
+    await page.waitForSelector('input[name=username]', { timeout: 20000 }).catch(() => fail('重新登录未出现密码页'))
+    if (!(await login(page, user, { handoff, shot: false }))) return
 
     const adminUser = fixtures.users.find((item) => item.alias === 'admin')
     if (!adminUser?.lab_admin) fail('fixtures 缺少 Lab 管理员')
@@ -183,6 +236,7 @@ async function main() {
     await adminPage.goto(`${base}/lab/`, { waitUntil: 'networkidle2' })
     const adminMenu = await adminPage.$eval('a[href$="/admin/approvals"]', (node) => node.textContent).catch(() => null)
     if (!adminMenu || !/[\u4e00-\u9fff]/.test(adminMenu)) fail('管理员菜单缺失或非中文')
+    if (!(await adminPage.$('.logout-button'))) fail('管理员页面缺少退出登录按钮')
     await adminPage.screenshot({ path: path.join(shots, '25-identity-admin.png') })
     await adminContext.close()
     console.log('identity-browser-check: PASS（匿名入口、member/admin OIDC、UUID、刷新、隔离、CSRF、internal、外部回跳）')

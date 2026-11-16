@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { createPortalApi, readPortalEnv, type PortalEnv } from '../api'
+import { clearPreviewMode, createPortalApi, readPortalEnv, type PortalEnv } from '../api'
 import type { PortalApi } from '../api'
 import { ApiError } from '../api/client'
 import type { Me } from '../api/types'
@@ -13,6 +13,7 @@ interface PortalContextValue {
   loading: boolean
   error: unknown
   reload: () => void
+  logoutLocal: () => void
   sessionExpired: boolean
 }
 
@@ -109,11 +110,61 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     setNonce((value) => value + 1)
   }, [])
 
+  /** 退出时清空门户身份/CSRF/预览缓存，并通知同浏览器其他标签页。 */
+  const logoutLocal = useCallback(() => {
+    expiredRef.current = true
+    setAuthExpired(true)
+    setMe(null)
+    setError(null)
+    api?.setCsrfToken?.('')
+    clearPreviewMode()
+    try {
+      localStorage.setItem('lab-portal.logout', String(Date.now()))
+    } catch {
+      // 忽略存储禁用
+    }
+    try {
+      new BroadcastChannel('lab-portal-auth').postMessage({ type: 'logout' })
+    } catch {
+      // 不支持 BroadcastChannel 时依赖 storage 事件
+    }
+  }, [api])
+
+  useEffect(() => {
+    const onLogout = () => {
+      expiredRef.current = true
+      setAuthExpired(true)
+      setMe(null)
+    }
+    let channel: BroadcastChannel | null = null
+    try {
+      channel = new BroadcastChannel('lab-portal-auth')
+      channel.addEventListener('message', (event) => {
+        if (event.data?.type === 'logout') onLogout()
+      })
+    } catch {
+      channel = null
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'lab-portal.logout') onLogout()
+    }
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload()
+    }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      channel?.close()
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [])
+
   const sessionExpired = authExpired || Boolean(me === null && error && (error as { status?: number }).status === 401)
 
   const value = useMemo<PortalContextValue>(
-    () => ({ api: (guardedApi ?? api)!, env, me, loading, error, reload, sessionExpired }),
-    [guardedApi, api, env, me, loading, error, reload, sessionExpired],
+    () => ({ api: (guardedApi ?? api)!, env, me, loading, error, reload, logoutLocal, sessionExpired }),
+    [guardedApi, api, env, me, loading, error, reload, logoutLocal, sessionExpired],
   )
 
   if (!api || !guardedApi) return <LoadingPage label="正在初始化门户…" />

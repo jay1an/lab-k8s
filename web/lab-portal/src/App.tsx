@@ -19,6 +19,7 @@ import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { AdminUserPage } from './pages/admin/AdminUserPage'
 import { AdminGrantsPage } from './pages/admin/AdminGrantsPage'
 import { AdminAuditPage } from './pages/admin/AdminAuditPage'
+import { SignedOutPage } from './pages/SignedOutPage'
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
 
@@ -34,7 +35,9 @@ export default function App() {
 
 function AppRoutes() {
   const { me, loading, error, sessionExpired, reload } = usePortal()
+  const location = useLocation()
 
+  if (location.pathname === '/signed-out') return <SignedOutPage />
   if (loading) return <LoadingPage label="正在加载实验室访问信息…" />
 
   if (sessionExpired) {

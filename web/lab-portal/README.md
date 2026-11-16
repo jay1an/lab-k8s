@@ -167,3 +167,21 @@ node integration/identity-preview.mjs --handoff /abs/path/handoff.json --dist di
 
 真实浏览器联调必须使用 W2 `target/identity-candidate/<id>/handoff.json` 与私有
 `browser-fixtures.json`；没有就绪/可用后端时不构造假登录，也不退回 fixture。
+
+## R8 统一 OIDC 登录与退出
+
+- 匿名页按钮“实验室账号登录”直接跳固定官方
+  `/api/v2/users/oidc/callback?redirect=…`，不经过 Coder 的 Email/GitHub/OpenID Connect
+  选择页；门户不收密码、不解析 code/state。
+- 已登录侧栏提供“退出登录”：先带官方 CSRF 调用 `POST /api/v2/users/logout` 撤销当前
+  Coder 浏览器会话，再跳本次 IdP 官方 end-session；成功后回到 `/lab/signed-out`，
+  显示“已退出登录”和主动重新登录入口。
+- 退出配置来自预览从 handoff 生成的 `/lab/identity-config.json`（或正式构建的
+  `VITE_IDP_*` 公开值）；只含 issuer/client_id/end_session/固定回跳，不含 secret/token。
+  handoff 可选字段：`idp_client_id`、`idp_end_session_endpoint`、
+  `post_logout_redirect_uri`（必须精确为 `<public_origin>/lab/signed-out`）。
+- 失败时隐藏旧敏感视图并区分 Coder/IdP/配置步骤，提供重试；Coder 500、IdP 不可达有
+  真实浏览器故障注入脚本：
+  `node integration/identity-logout-failure-check.cjs`。
+- 同浏览器其他标签页通过 BroadcastChannel/localStorage 同步失效；不清 localStorage
+  代替服务端注销。

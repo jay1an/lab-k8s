@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { usePortal } from '../portal/PortalProvider'
@@ -6,6 +7,8 @@ import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
 import { environmentLabel, IS_IDENTITY, IS_REVIEW } from '../lib/environment'
+import { endSessionHref, loadIdentityRuntimeConfig, LogoutError } from '../lib/identityConfig'
+import { coderCsrfToken, oidcLoginHref } from '../lib/session'
 
 interface NavItem {
   to: string
@@ -70,10 +73,80 @@ function NavSection({ title, items }: { title: string; items: NavItem[] }) {
 }
 
 export function AppShell({ children }: { children?: ReactNode }) {
-  const { me, env } = usePortal()
+  const { me, env, logoutLocal } = usePortal()
   const location = useLocation()
   const isAdmin = Boolean(me?.subject.is_admin)
   const title = routeTitle(location.pathname)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState<LogoutError | null>(null)
+
+  async function handleLogout() {
+    if (loggingOut) return
+    setLoggingOut(true)
+    setLogoutError(null)
+    try {
+      let status: number
+      try {
+        const csrf = await coderCsrfToken()
+        const response = await fetch('/api/v2/users/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        })
+        status = response.status
+      } catch {
+        throw new LogoutError('coder', '无法连接 Coder 或缺少 CSRF token')
+      }
+      // 官方 logout 只撤销当前浏览器会话；401 表示会话已经失效，可继续 IdP 退出。
+      if (status !== 200 && status !== 401) throw new LogoutError('coder', `Coder 返回 HTTP ${status}`)
+
+      const config = await loadIdentityRuntimeConfig()
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 5000)
+        await fetch(`${config.issuer}/.well-known/openid-configuration`, {
+          mode: 'no-cors',
+          cache: 'no-store',
+          credentials: 'omit',
+          signal: controller.signal,
+        }).finally(() => clearTimeout(timer))
+      } catch {
+        throw new LogoutError('idp', '身份服务不可达')
+      }
+
+      logoutLocal()
+      window.location.assign(endSessionHref(config))
+    } catch (reason) {
+      setLogoutError(reason instanceof LogoutError ? reason : new LogoutError('config', '退出配置或请求失败'))
+      setLoggingOut(false)
+    }
+  }
+
+  if (logoutError) {
+    const detail =
+      logoutError.stage === 'coder'
+        ? copy.app.logoutCoderStage
+        : logoutError.stage === 'idp'
+          ? copy.app.logoutIdpStage
+          : copy.app.logoutConfigStage
+    return (
+      <div className="standalone">
+        <div className="standalone-card">
+          <h1>{copy.app.logoutErrorTitle}</h1>
+          <p>{detail}</p>
+          <p className="muted small">{logoutError.message}</p>
+          <div className="logout-actions">
+            <button className="btn btn-primary" type="button" onClick={handleLogout}>
+              {copy.app.logoutRetry}
+            </button>
+            <a className="btn btn-secondary" href={oidcLoginHref()}>
+              {copy.app.logoutSignIn}
+            </a>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="shell">
@@ -116,6 +189,11 @@ export function AppShell({ children }: { children?: ReactNode }) {
                 </span>
               </span>
             </div>
+          ) : null}
+          {me ? (
+            <button className="btn btn-secondary logout-button" type="button" onClick={handleLogout} disabled={loggingOut}>
+              {loggingOut ? copy.app.loggingOut : copy.app.logout}
+            </button>
           ) : null}
           <p className="sidebar-meta">
             {copy.app.version}

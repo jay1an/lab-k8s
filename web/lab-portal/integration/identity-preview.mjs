@@ -67,6 +67,39 @@ export function validateHandoff(raw, now = Date.now()) {
   const ports = [publicOrigin.port, coder.port, policy.port, idp.port]
   if (new Set(ports).size !== ports.length) fail('public/Coder/Policy/IdP 必须使用不同端口')
 
+  const logoutFields = ['idp_client_id', 'idp_end_session_endpoint', 'post_logout_redirect_uri']
+  const present = logoutFields.filter((key) => raw[key] !== undefined)
+  let logout = null
+  if (present.length > 0) {
+    if (present.length !== logoutFields.length) fail('退出配置字段必须同时提供')
+    if (typeof raw.idp_client_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(raw.idp_client_id)) fail('idp_client_id 非法')
+    let end
+    let post
+    try {
+      end = new URL(raw.idp_end_session_endpoint)
+      post = new URL(raw.post_logout_redirect_uri)
+    } catch {
+      fail('退出端点/回跳不是合法 URL')
+    }
+    for (const [label, url] of [['end_session', end], ['post_logout', post]]) {
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+        fail(`${label} 必须是干净 URL`)
+      }
+      if (!LOOPBACK_HOSTS.has(url.hostname)) fail(`${label} 必须是回环主机`)
+    }
+    if (end.origin !== idp.origin || end.pathname !== `${idp.pathname}/protocol/openid-connect/logout`) {
+      fail('end_session 必须属于本次 issuer 的官方路径')
+    }
+    if (post.origin !== publicOrigin.origin || post.pathname !== '/lab/signed-out') {
+      fail('post_logout_redirect_uri 必须是本次 public_origin 的 /lab/signed-out')
+    }
+    logout = {
+      idp_client_id: raw.idp_client_id,
+      idp_end_session_endpoint: end.origin + end.pathname,
+      post_logout_redirect_uri: post.origin + post.pathname,
+    }
+  }
+
   return {
     schema_version: raw.schema_version,
     candidate_id: raw.candidate_id,
@@ -79,6 +112,7 @@ export function validateHandoff(raw, now = Date.now()) {
     coder_api_origin: coder.origin,
     policy_public_origin: policy.origin,
     idp_issuer: idp.toString().replace(/\/$/, ''),
+    ...(logout ?? {}),
   }
 }
 
@@ -107,6 +141,17 @@ export function classifyRoute(pathname) {
   if (pathname === '/lab' || pathname.startsWith('/lab/')) return 'portal'
   if (pathname === '/api/v2/lab/platform' || pathname.startsWith('/api/v2/lab/platform/')) return 'policy'
   return 'coder'
+}
+
+export function identityRuntimeConfig(handoff) {
+  if (!handoff.idp_client_id || !handoff.idp_end_session_endpoint || !handoff.post_logout_redirect_uri) return null
+  return {
+    schema_version: 'lab.identity-runtime.v1',
+    issuer: handoff.idp_issuer,
+    client_id: handoff.idp_client_id,
+    end_session_endpoint: handoff.idp_end_session_endpoint,
+    post_logout_redirect_uri: handoff.post_logout_redirect_uri,
+  }
 }
 
 const MIME = {
@@ -286,6 +331,17 @@ export function startIdentityPreview({ handoff, dist, portOverride, handoffPath,
       if (route === 'deny') {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
         res.end('not found')
+        return
+      }
+      if (requestTarget.pathname === '/lab/identity-config.json') {
+        const config = identityRuntimeConfig(handoff)
+        if (!config) {
+          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+          res.end(JSON.stringify({ schema_version: 'lab.identity-runtime.v1', error: 'logout_not_configured' }))
+          return
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+        res.end(JSON.stringify(config))
         return
       }
       if (route === 'portal') {

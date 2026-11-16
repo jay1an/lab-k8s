@@ -1700,3 +1700,17 @@ textarea {
     width: 100%;
   }
 }
+
+
+.logout-button {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 36px;
+}
+
+.logout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
