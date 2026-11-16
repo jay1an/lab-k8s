@@ -1,5 +1,16 @@
 # Worker 提示词
 
+**当前：[实际部署产物修订](ROUND8-PACK-FIXES.md)**，定位`coordination-round8-pack-review-v1`，产品`c4ae6f5`，见[最新验收](../../reports/COORDINATOR-R8J.md)。身份/退出真实浏览器12/12及旧21/11/5已过，W4收尾；只让原W1/W2先做，原W3随后消费其本次提交合流，不新增worker。
+
+| worker | 当前提示词 |
+| --- | --- |
+| W1 | [数据库/存储实际输出一致性](R8P-W1-producer-consistency.md) |
+| W2 | [真实初始化/模板发布与阶段文件](R8P-W2-real-bootstrap-template.md) |
+| W3 | [最后合流：实际产物/入口/TLS/回滚](R8P-W3-actual-platform-integration.md) |
+| W4 | 本轮已通过，暂不派工 |
+
+下方提示词为历史，不重发。
+
 **当前只做[R8联合收尾](ROUND8-JOINT.md)**，定位`coordination-round8-joint-review-v1`，见[最新报告](../../reports/COORDINATOR-R8F.md)。新身份正常退出10/10、旧21/5和前端25项已过，不再派旧OIDC/回跳任务；原W1–W3补部署链与新反例，W4只修一个异常状态。下方原R8F是已合成交付的历史。
 
 | worker | 当前完整提示词 |

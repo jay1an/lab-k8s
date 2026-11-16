@@ -26,6 +26,7 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--handoff',required=True,type=Path)
     ap.add_argument('--logout',required=True,type=Path)
+    ap.add_argument('--build-only',action='store_true',help='Build separate review assets without binding or stopping the live preview')
     args=ap.parse_args()
     os.umask(0o077)
     h=private(args.handoff);logout=private(args.logout)
@@ -42,8 +43,9 @@ def main():
         raise RuntimeError('Logout issuer/endpoint mismatch')
     if logout['post_logout_redirect_uri']!=h['public_origin']+'/lab/signed-out':raise RuntimeError('Logout redirect mismatch')
     if logout['client_id']!='coder':raise RuntimeError('Unexpected candidate client')
-    with socket.socket() as s:
-        if s.connect_ex((public.hostname,public.port))==0:raise RuntimeError('Public port is already occupied; no process was stopped')
+    if not args.build_only:
+        with socket.socket() as s:
+            if s.connect_ex((public.hostname,public.port))==0:raise RuntimeError('Public port is already occupied; no process was stopped')
     out=ROOT/'target/review-round8f'/('identity-'+uuid.uuid4().hex[:8]);out.mkdir(parents=True,mode=0o700)
     env=dict(os.environ,PATH=str(NODE.parent)+':'+os.environ.get('PATH',''),
              VITE_PORTAL_ENV='identity',VITE_ALLOW_FIXTURE='false',VITE_IDP_STATIC_CONFIG='true',
@@ -54,6 +56,15 @@ def main():
         built=subprocess.run([str(NODE),'node_modules/vite/bin/vite.js','build','--outDir',str(out/'dist')],
                              cwd=ROOT/'web/lab-portal',env=env,stdout=log,stderr=subprocess.STDOUT,timeout=120)
     if built.returncode:raise RuntimeError('Front-end build failed; private log preserved')
+    if args.build_only:
+        info={'candidate_id':h['candidate_id'],'backend_ref':h['source_ref'],
+              'integration_ref':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+              'public_origin':h['public_origin'],'expires_at':h['expires_at'],'run':str(out),
+              'dist':str(out/'dist'),'build_only':True,'live_preview_modified':False,
+              'logout_config_sha256':hashlib.sha256(args.logout.read_bytes()).hexdigest()}
+        (out/'build-only.json').write_text(json.dumps(info,indent=2))
+        print(json.dumps(info))
+        return
     preview=ROOT/'web/lab-portal/integration/identity-preview.mjs'
     with (out/'preview.log').open('wb') as log:
         child=subprocess.Popen([str(NODE),str(preview),'--handoff',str(args.handoff.resolve()),'--dist',str(out/'dist')],

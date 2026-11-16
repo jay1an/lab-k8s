@@ -21,10 +21,14 @@ fs.mkdirSync(outputRoot, { recursive: true, mode: 0o700 })
 const out = fs.mkdtempSync(path.join(outputRoot, 'browser-independent-'))
 fs.chmodSync(out, 0o700)
 const rows = []
+// Serve the newly built front end only inside this isolated QA transport.
+// Browser URLs, API traffic, OIDC and cookies still use the real candidate origins.
+const reviewDist = process.env.REVIEW_STATIC_DIST && fs.realpathSync(process.env.REVIEW_STATIC_DIST)
+if (reviewDist && !reviewDist.startsWith(path.join(root, 'target/') )) throw new Error('QA assets must be below this repository target directory')
 async function browserBridge(port) {
   // Optional transport for a remote browser's existing SSH-forwarded port.
   // Only the two verified candidate HTTP origins are reachable; no CONNECT or external forwarding.
-  const stats = { portal: 0, idp: 0, rejected: 0 }
+  const stats = { portal: 0, idp: 0, rejected: 0, review_assets: 0 }
   const hop = new Set(['connection', 'proxy-connection', 'proxy-authorization', 'keep-alive', 'transfer-encoding', 'upgrade'])
   const server = http.createServer((req, res) => {
     let target
@@ -38,6 +42,25 @@ async function browserBridge(port) {
       stats.rejected += 1; res.writeHead(410, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('历史入口已退役；当前连接只用于隔离浏览器验收。'); return
     }
     stats[target.origin === base.origin ? 'portal' : 'idp'] += 1
+    if (reviewDist && target.origin === base.origin && target.pathname.startsWith('/lab/') && req.method === 'GET') {
+      let asset
+      try {
+        const relative = decodeURIComponent(target.pathname.slice('/lab/'.length))
+        if (relative.split('/').some(s => s === '..' || s === '.')) throw new Error('Invalid asset path')
+        asset = path.resolve(reviewDist, relative || 'index.html')
+        if (!asset.startsWith(reviewDist + path.sep)) throw new Error('Outside asset directory')
+        if (!fs.existsSync(asset) || !fs.statSync(asset).isFile()) {
+          if (path.extname(relative)) { res.writeHead(404); res.end(); return }
+          asset = path.join(reviewDist, 'index.html')
+        }
+        asset = fs.realpathSync(asset)
+        if (!asset.startsWith(reviewDist + path.sep)) throw new Error('Outside asset directory')
+      } catch { res.writeHead(403); res.end(); return }
+      const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' }
+      stats.review_assets += 1
+      res.writeHead(200, { 'Content-Type': types[path.extname(asset)] || 'application/octet-stream', 'Cache-Control': 'no-store' })
+      fs.createReadStream(asset).pipe(res); return
+    }
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([key]) => !hop.has(key.toLowerCase())))
     headers.host = target.host
     const upstream = http.request(target, { method: req.method, headers }, response => {
@@ -128,7 +151,7 @@ async function completeLogout(page) {
     const other = await login(admin, 'admin')
     await page.goto(base.origin + '/lab/signed-out', { waitUntil: 'networkidle2' })
     const before = await me(page)
-    const saysSignedOut = await page.evaluate(() => document.body.innerText.includes('已退出登录'))
+    const saysSignedOut = await page.evaluate(() => document.querySelector('h1')?.textContent.trim() === '已退出登录')
     record('signed-out-page-does-not-claim-active-session-ended', !(saysSignedOut && (before.coder === 200 || before.lab === 200)),
       { claims_signed_out: saysSignedOut, coder: before.coder, lab: before.lab })
     await page.screenshot({ path: path.join(out, 'signed-out-with-active-session.png') })
@@ -145,9 +168,9 @@ async function completeLogout(page) {
     record('idp-end-session-completes', completed,
       { returned_to_portal: destination.origin === base.origin, redirect_rejected: rejected })
     if (completed) {
-      await page.waitForFunction(() => document.body.innerText.includes('已退出登录'), { timeout: 10000, polling: 100 })
+      await page.waitForFunction(() => document.querySelector('h1')?.textContent.trim() === '已退出登录', { timeout: 10000, polling: 100 })
       await page.reload({ waitUntil: 'networkidle2' })
-      record('confirmed-logout-survives-refresh', await page.evaluate(() => document.body.innerText.includes('已退出登录')), {})
+      record('confirmed-logout-survives-refresh', await page.evaluate(() => document.querySelector('h1')?.textContent.trim() === '已退出登录'), {})
     }
     const after = await me(second)
     record('coder-and-lab-current-cookie-revoked', after.coder === 401 && after.lab === 401, { coder: after.coder, lab: after.lab })
@@ -178,18 +201,28 @@ async function completeLogout(page) {
       await login(member, 'member', { reportIdentity: false })
       await page.bringToFront()
       await page.setRequestInterception(true)
-      page.on('request', request => {
+      const injectUnavailable = request => {
         const url = new URL(request.url())
         if (url.origin === base.origin && url.pathname === '/api/v2/lab/platform/me') {
           request.respond({ status: 503, contentType: 'application/json', body: '{"code":"UPSTREAM_UNAVAILABLE","message":"review fault injection"}' })
         } else request.continue()
-      })
+      }
+      page.on('request', injectUnavailable)
       await page.reload({ waitUntil: 'networkidle2' })
       const actual = await me(page)
-      const claims = await page.evaluate(() => document.body.innerText.includes('已退出登录'))
-      record('old-logout-marker-with-active-cookie-and-api-error', !claims,
+      const claims = await page.evaluate(() => document.querySelector('h1')?.textContent.trim() === '已退出登录')
+      const unknown = await page.evaluate(() => document.body.innerText.includes('无法确认当前登录状态'))
+      record('old-logout-marker-with-active-cookie-and-api-error', !claims && unknown && actual.coder === 200 && actual.lab === 503,
         { claims_signed_out: claims, actual_coder: actual.coder, fault_injected_lab: actual.lab })
       await page.screenshot({ path: path.join(out, 'signed-out-api-error-with-active-cookie.png') })
+      page.off('request', injectUnavailable)
+      await page.setRequestInterception(false)
+      await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.includes('重试')).click())
+      await page.waitForFunction(() => document.body.innerText.includes('当前仍处于登录状态'), { timeout: 10000 })
+      const retry = await me(page)
+      record('unknown-session-retry-observes-real-active-session', retry.coder === 200 && retry.lab === 200,
+        { coder: retry.coder, lab: retry.lab })
+      await page.screenshot({ path: path.join(out, 'signed-out-api-recovered-active-cookie.png') })
     }
   } finally {
     if (member) await member.close()
@@ -198,6 +231,7 @@ async function completeLogout(page) {
     if (bridge) await bridge.close()
     const summary = { real_browser: true, credentials_only_typed_at_verified_candidate_idp: true,
       browser_context_transport: bridge?.stats ?? null, system_browser_proxy_changed: false,
+      review_static_dist: reviewDist || null, live_preview_modified: false,
       passed: rows.filter(r => r.passed).length, failed: rows.filter(r => !r.passed).length, rows }
     fs.writeFileSync(path.join(out, 'review.json'), JSON.stringify(summary, null, 2), { mode: 0o600 })
     console.log(JSON.stringify({ out, passed: summary.passed, failed: summary.failed }))

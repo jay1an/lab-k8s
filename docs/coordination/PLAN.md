@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+当前R8J产品`c4ae6f5`已合成，[身份/退出及W4异常状态均通过](../reports/COORDINATOR-R8J.md)，真实浏览器12/12。W4本轮关闭；只按[实际部署产物修订](workers/ROUND8-PACK-FIXES.md)交原W1/W2补真实输出，W3等本次提交再合流。新17项跨产物检查3过14失败，不据局部绿色部署现场；不重做已过项目、不新worker、不代写产品。当前4320与原TTL保留，旧平台继续退役保数据。以下旧计划按本条更新。
+
 当前R8F合成点e637196，[正常身份退出10项与旧21/5项已通过](../reports/COORDINATOR-R8F.md)，当前候选4320到21:26:39 SGT。只做[原四worker联合收尾](workers/ROUND8-JOINT.md)：W1/W2/W3完成可消费部署链及新反例，W4只补未知状态误报；统筹再共同ref定版，不重新派OIDC/旧浏览器全流程，不新开worker，尚不部署新集群候选。
 
 R8四方已读取/合成，独立复验未过，见[统筹报告](../reports/COORDINATOR-R8.md)。当前只执行[定点修订](workers/ROUND8-FIXES.md)，定位`coordination-round8-review-v1`：W2先补真实OIDC-only/退出和无循环输入，W4等新候选完成浏览器，W1/W3补最终生成器与安全回滚。已过R6/R7不返工，不新增worker，尚不进入真实集群部署。
