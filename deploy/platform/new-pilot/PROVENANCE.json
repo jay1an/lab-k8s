@@ -1,0 +1,32 @@
+{
+ "version": 1,
+ "generatedBy": "deploy/platform/new-pilot/render_candidate.py",
+ "sourceRef": "worker/w1-round8",
+ "namespace": "lab-candidate-r8",
+ "serviceDNS": "postgres.lab-candidate-r8.svc.cluster.local",
+ "outputs": [
+  "plan.json",
+  "storage.json",
+  "executor.json",
+  "acceptance.json",
+  "volumes.json",
+  "postgres.yaml"
+ ],
+ "w3Consumes": [
+  "postgres.yaml",
+  "plan.json",
+  "volumes.json"
+ ],
+ "blockedInputs": [
+  "executor.device",
+  "executor.runner.endpoint",
+  "token files",
+  "kubeconfig",
+  "nfsExport.exportsFile",
+  "real uid/project registry readback"
+ ],
+ "image": {
+  "postgres": "sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42",
+  "built": false
+ }
+}

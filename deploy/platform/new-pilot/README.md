@@ -43,3 +43,17 @@ are never printed.
 Stop new Coder/Policy/IdP deployments, remove only the new export fragment and
 reload `exportfs -ra`, keep new and old Home/PVC/registry/databases. Never delete
 the old emptyDir Pod, `lab-portal`, or old PV/PVC as part of rollback.
+
+## Generated files and consumption (R8P)
+
+One render writes, in `--outdir`: `plan.json`, `storage.json`, `executor.json`,
+`acceptance.json`, `volumes.json`, `postgres.yaml`; the first three are validated by
+the existing storage/executor/accept-nfs schemas. `postgres.yaml` is generated from the
+validated `databaseStorage` inputs (paths/PV/namespace), not copied. Plan-only
+(registry not READ or null uid/project) writes only `plan.json` and exits 3.
+
+Blocked placeholders (replace before execution): `executor.device`,
+`executor.runner.endpoint`, token files, `kubeconfig`, `nfsExport.exportsFile`,
+real uid/project registry readback. W3 consumes `postgres.yaml`
+(Service `postgres.lab-candidate-r8.svc`), `plan.json`, `volumes.json`; three-DB DDL
+is in `plan.json.databases.sql`; backups mount at `databaseStorage.backupPath`.

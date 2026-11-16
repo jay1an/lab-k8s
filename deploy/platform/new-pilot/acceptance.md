@@ -18,15 +18,16 @@ python3 scripts/storage/portal-storage.py preflight --config target/pilot-r8/sto
 python3 scripts/storage/portal-storage.py prepare --config target/pilot-r8/storage.json \
   --helper /opt/lab-storage/releases/current/quota-helper
 # operator window only:
-python3 scripts/storage/portal-storage.py prepare ... --execute
+python3 scripts/storage/portal-storage.py prepare --config target/pilot-r8/out/storage.json \
+  --helper /opt/lab-storage/releases/current/quota-helper --execute
 
 # 3. export only the two home paths, then read back
 python3 scripts/storage/nfs_export.py plan --exports-file /etc/exports.d/lab-pilot-r8.exports \
-  --config /etc/lab-storage/executor.json
+  --config target/pilot-r8/out/executor.json
 python3 scripts/storage/nfs_export.py apply --exports-file /etc/exports.d/lab-pilot-r8.exports \
-  --config /etc/lab-storage/executor.json --execute
+  --config target/pilot-r8/out/executor.json --execute
 python3 scripts/storage/nfs_export.py verify --exports-file /etc/exports.d/lab-pilot-r8.exports \
-  --config /etc/lab-storage/executor.json
+  --config target/pilot-r8/out/executor.json
 
 # 4. quota/UID/read-only/rebuild acceptance (two synthetic UUIDs)
 python3 scripts/storage/accept-nfs.py write --config target/pilot-r8/acceptance.json \
