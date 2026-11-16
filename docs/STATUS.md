@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R8B最新：本轮代码修订验收通过，进入R9发布包准备。** 产品`9d26f66`，报告点`1d8dbd3`，冻结`coordination-round8-code-accepted-v1`，见[独立验收记录](reports/COORDINATOR-R8B.md)。执行11/11、最终清单4过0失败1待现场、full失败旧文件/旧PLAN清理、三文件hash和回滚通过，三项收尾关闭。原W2/W3/W4暂不派工，只由[原W1准备最终制品与联合执行材料](coordination/workers/R9-W1-release-pack.md)，不新worker、不重复旧修复。尚未部署真实集群；镜像/私有输入/DNS/TLS/NFS与真实连通、CPU/单卡GPU仍待下一阶段联合验收。本轮无root/现场写，4320仍200且依原TTL到21:26:39 SGT，旧数据/备份保留。下方为历史。
+
 **R8X最新验收：11/18/21项全部通过，最终部署仅原W3三项待修。** 产品`2a42ba9`，定位`coordination-round8-bundle-review-v1`，见[本轮报告](reports/COORDINATOR-R8X.md)。W2发布完整协议/来源/管理跳转与409、W3官方OIDC解析/证书链和密钥验证/既有路由均通过；W1/W2指定主流程/W4暂停派工。最终合流完整合成输入正例过，但Secret已有对象证据key校验、bad source残留旧部署包、Policy8099网关放行三项仍失败；按[原W3定点提示词](coordination/workers/R8B-W3-bundle-closure.md)修，不新worker，不重做已过全套。静态HTTPS显式规则缺失仅作联合网络验证项，不当现场丢包证明。未执行root/集群写/真实库/NFS/镜像导入/网关变更；4320按原TTL保留至21:26:39 SGT，旧数据/备份保留。下方为历史。
 
 **R8P最新：W1本轮修复通过，W4保持关闭，仅W2/W3继续。** 产品合成点`4364af1`，定位`coordination-round8-execution-review-v1`，见[本轮验收](reports/COORDINATOR-R8P.md)。原21/11、W1四项、阶段降级清理、真模板打包、路由和回滚通过；跨产物18项16过2失败，新执行/官方配置/TLS11项2过9失败。真正发布--apply会TypeError，最终官方解析仍OIDC signup=true及错误scope格式，TLS错配与凭据/Namespace引用仍需拒绝。只按[执行路径收尾](coordination/workers/ROUND8-EXECUTION-FIXES.md)给原W2/W3，W1/W4不重派、不新worker。统筹没有代修产品、root/集群写/真实账号库/网关操作；4320仍按原TTL到21:26:39 SGT，旧数据/备份保留。下方为历史。

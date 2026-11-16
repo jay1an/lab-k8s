@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+当前[R8B源码修订验收通过](../reports/COORDINATOR-R8B.md)，冻结`coordination-round8-code-accepted-v1`。所有旧修复轮关闭；仅[原W1进入R9发布制品准备](workers/R9-W1-release-pack.md)，W2/W3/W4暂不派工。先交实际制品/完整上下文/公开身份配置/镜像与私有输入清单/准确联合步骤，再进入用户与统筹现场窗口；不把代码通过当真实集群或NAS/终端已通过，不新增worker，不提前root/部署。以下为历史。
+
 当前[R8X验收](../reports/COORDINATOR-R8X.md)，产品`2a42ba9`。旧11/18/21全部通过，最终合流仅已有Secret证据keys、失败旧包、Policy8099精确网关规则三项由[原W3收尾](workers/R8B-W3-bundle-closure.md)；W1/W2指定主流程/W4不重派，不新worker。完整合成输入正例已经过，尚不部署现场；同节点HTTPS例外及实际DNS/CA/CNI留联合验收，不能用静态规则推断真实丢包。以下为历史。
 
 当前[R8P验收](../reports/COORDINATOR-R8P.md)，产品`4364af1`已合入三方；W1本轮修复和W4通过，只交[原W2/W3执行路径定点修订](workers/ROUND8-EXECUTION-FIXES.md)。旧21/11通过、跨产物16/18、新执行/TLS/官方配置2/11；不把dry-run或非空CA当真正执行成功。已有共同基线无需再等旧W1，W2修脚本，W3接本次产物完成最后实效检查；不新worker、不代修产品、不进入现场写。以下为历史。

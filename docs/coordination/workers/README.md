@@ -1,5 +1,10 @@
 # Worker 提示词
 
+**当前：R8本轮代码修订已验收关闭，[原W1进入R9发布包准备](R9-W1-release-pack.md)**。
+共同冻结`coordination-round8-code-accepted-v1`，产品`9d26f66`/报告点`1d8dbd3`，
+见[验收记录](../../reports/COORDINATOR-R8B.md)。原W2/W3/W4暂不派工；不新增worker，
+不重发下方已完成的修复任务。发布制品与现场真实输入未齐，尚不部署。
+
 **当前仅原W3：[最终bundle三项收尾](R8B-W3-bundle-closure.md)**。共同定位`coordination-round8-bundle-review-v1`，产品`2a42ba9`，[本轮11/18/21全过](../../reports/COORDINATOR-R8X.md)。W1/W2指定主流程/W4暂停派工；W3仅修已有Secret证据key、早期失败旧包、Policy8099网关规则，并同步同TLS-dir说明。不新增worker或重发旧整轮任务。下方均为历史。
 
 **当前：[执行路径定点收尾](ROUND8-EXECUTION-FIXES.md)**，共同定位`coordination-round8-execution-review-v1`、产品`4364af1`。原W1本轮四项修复通过，W4已过；只让原W2/W3继续，不重派旧三人整轮任务、不新增worker。详见[验收记录](../../reports/COORDINATOR-R8P.md)。
