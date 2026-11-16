@@ -88,17 +88,28 @@ class Sink(Quiet):
 
 with server(Sink) as (sink, sink_url):
     class Redirect(Quiet):
+        requests = 0
         def do_GET(self):
+            type(self).requests += 1
             self.send_response(302); self.send_header('Location', sink_url + '/outside-approved-origin'); self.end_headers()
     with server(Redirect) as (_, base):
         for name, helper in [('bootstrap', bootstrap), ('publisher', publisher)]:
-            Sink.received_token = False; Sink.requests = 0
+            Sink.received_token = False; Sink.requests = 0; Redirect.requests = 0
+            refused = False
             try:
-                helper.call(base, 'GET', '/approved-origin', token=secrets.token_urlsafe(24))
-            except Exception:
-                pass
-            record(name + '-refuses-token-redirect-to-unregistered-origin', Sink.requests == 0,
-                   {'unregistered_requests': Sink.requests, 'synthetic_token_received': Sink.received_token},
+                if name == 'bootstrap' and not hasattr(helper, 'call'):
+                    # Bootstrap now calls this shared production client directly.
+                    client = helper.httpclient.Client(); client.allow(base)
+                    client.request('GET', base + '/approved-origin', token=secrets.token_urlsafe(24), scheme='bearer')
+                else:
+                    if hasattr(helper, 'CLIENT') and helper.CLIENT is None:
+                        helper.CLIENT = __import__('httpclient').Client(); helper.CLIENT.allow(base)
+                    helper.call(base, 'GET', '/approved-origin', token=secrets.token_urlsafe(24))
+            except Exception as exc:
+                refused = type(exc).__name__ == 'Refused'
+            record(name + '-refuses-token-redirect-to-unregistered-origin', Sink.requests == 0 and Redirect.requests == 1 and refused,
+                   {'approved_requests': Redirect.requests, 'explicit_refusal': refused,
+                    'unregistered_requests': Sink.requests, 'synthetic_token_received': Sink.received_token},
                    'destination is rejected before any request/token leaves the supplied API origin')
 
 

@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+当前[R8X验收](../reports/COORDINATOR-R8X.md)，产品`2a42ba9`。旧11/18/21全部通过，最终合流仅已有Secret证据keys、失败旧包、Policy8099精确网关规则三项由[原W3收尾](workers/R8B-W3-bundle-closure.md)；W1/W2指定主流程/W4不重派，不新worker。完整合成输入正例已经过，尚不部署现场；同节点HTTPS例外及实际DNS/CA/CNI留联合验收，不能用静态规则推断真实丢包。以下为历史。
+
 当前[R8P验收](../reports/COORDINATOR-R8P.md)，产品`4364af1`已合入三方；W1本轮修复和W4通过，只交[原W2/W3执行路径定点修订](workers/ROUND8-EXECUTION-FIXES.md)。旧21/11通过、跨产物16/18、新执行/TLS/官方配置2/11；不把dry-run或非空CA当真正执行成功。已有共同基线无需再等旧W1，W2修脚本，W3接本次产物完成最后实效检查；不新worker、不代修产品、不进入现场写。以下为历史。
 
 当前R8J产品`c4ae6f5`已合成，[身份/退出及W4异常状态均通过](../reports/COORDINATOR-R8J.md)，真实浏览器12/12。W4本轮关闭；只按[实际部署产物修订](workers/ROUND8-PACK-FIXES.md)交原W1/W2补真实输出，W3等本次提交再合流。新17项跨产物检查3过14失败，不据局部绿色部署现场；不重做已过项目、不新worker、不代写产品。当前4320与原TTL保留，旧平台继续退役保数据。以下旧计划按本条更新。
