@@ -68,20 +68,20 @@ spec:
             - name: LAB_POLICY_INTERNAL_LISTEN
               value: "0.0.0.0:8100"
             - name: LAB_POLICY_ALLOWED_ORIGINS
-              value: "https://lab.example"
+              value: "https://coder-candidate.lab.internal"
             - name: LAB_POLICY_CODER_NAMESPACE
               value: "lab-coder-official"
             - name: LAB_POLICY_CODER_SERVICE
               value: "coder"
             - name: LAB_POLICY_CODER_PORT
-              value: "8080"
+              value: "3000"
             - name: LAB_POLICY_CODER_ACCESS_URL
-              value: "https://coder.lab.internal"
+              value: "https://coder-candidate.lab.internal"
             - name: LAB_POLICY_CODER_APP_HOSTNAME
-              value: "*.apps.lab.internal"
+              value: "*.apps.coder-candidate.lab.internal"
             # W1 read-only resource service (proposal; confirm in the shared ref).
             - name: LAB_POLICY_RESOURCES_URL
-              value: "http://lab-resources.lab-resources.svc:18710"
+              value: "http://lab-resources.lab-resources.svc.cluster.local:18710"
             - name: LAB_POLICY_PROVISIONER_NAMESPACE
               value: "lab-coder-official"
             - name: LAB_POLICY_PROVISIONER_SA
