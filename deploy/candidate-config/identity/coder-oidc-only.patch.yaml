@@ -1,0 +1,26 @@
+# Apply to the W3 Coder candidate Deployment (container coder). Values are
+# Secret refs; the public origin/callback must match the IdP client exactly.
+spec:
+  template:
+    spec:
+      containers:
+        - name: coder
+          args:
+            - server
+            - --disable-password-auth
+            - --external-auth-github-default-provider-enable=false
+            - --oauth2-github-default-provider-enable=false
+            - --oidc-allow-signups=false
+            - --oidc-issuer-url=https://idp-candidate.lab.internal/realms/lab-candidate
+            - --oidc-client-id=coder
+            - --oidc-email-domain=users.coder.invalid
+            - --oidc-sign-in-text=使用实验室身份服务登录
+            - --oidc-scopes=openid,profile,email
+            - --access-url=https://coder-candidate.lab.internal
+          env:
+            - name: CODER_OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: lab-coder-oidc, key: client_secret}}
+            - name: CODER_OIDC_CLIENT_ID
+              value: coder
+            - name: CODER_OIDC_ISSUER_URL
+              value: https://idp-candidate.lab.internal/realms/lab-candidate

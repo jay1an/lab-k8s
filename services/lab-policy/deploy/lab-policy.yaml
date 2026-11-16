@@ -140,12 +140,17 @@ metadata:
   name: lab-policy-public
   namespace: lab-policy
 spec:
+  # W3 joint layout: candidate gateway reaches the public listener through
+  # NodePort 30082 (verify occupancy before applying). Internal 8100 stays
+  # ClusterIP-only.
+  type: NodePort
   selector:
     app.kubernetes.io/name: lab-policy
   ports:
     - name: http
       port: 8099
       targetPort: http
+      nodePort: 30082
 ---
 # Internal listener. Only pods in the Coder and runtime namespaces may reach it;
 # the ingress gateway must never route to this Service.
@@ -176,11 +181,13 @@ spec:
       app.kubernetes.io/name: lab-policy
   policyTypes: [Ingress]
   ingress:
-    # Public listener: only the ingress gateway namespace.
+    # Public listener: only the W3 candidate gateway namespace. The old
+    # ingress-nginx assumption is removed; W3 must create/label this namespace
+    # or replace this source with its verified NodePort/host path.
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
+              kubernetes.io/metadata.name: lab-gateway-candidate
       ports:
         - protocol: TCP
           port: 8099

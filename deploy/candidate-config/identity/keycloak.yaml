@@ -1,0 +1,85 @@
+# R8 candidate IdP manifest. Digests/TLS/DB secrets are operator inputs; this is
+# not deployable until every REPLACE value is filled from the shared ref.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-idp-candidate
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: lab-idp-candidate
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: keycloak}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: keycloak}
+    spec:
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak@sha256:REPLACE_KEYCLOAK_DIGEST
+          args: ["start", "--http-enabled=true", "--hostname-strict=true",
+                 "--hostname=https://idp-candidate.lab.internal",
+                 "--proxy-headers=xforwarded", "--db=postgres",
+                 "--db-url-host=postgres.lab-candidate-r8.svc.cluster.local",
+                 "--db-url-database=keycloak_candidate_r8",
+                 "--health-enabled=true", "--metrics-enabled=false"]
+          env:
+            - name: KC_DB_USERNAME
+              valueFrom: {secretKeyRef: {name: lab-idp-db, key: username}}
+            - name: KC_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: lab-idp-db, key: password}}
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom: {secretKeyRef: {name: lab-idp-admin, key: username}}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: lab-idp-admin, key: password}}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: management, containerPort: 9000}
+          readinessProbe: {httpGet: {path: /health/ready, port: management}}
+          livenessProbe: {httpGet: {path: /health/live, port: management}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tls, mountPath: /etc/lab-tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: lab-idp-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: lab-idp-candidate
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: keycloak}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: management, port: 9000, targetPort: management}
+---
+# Public HTTPS is routed by the W3 candidate gateway (NodePort plan 30083).
+# Management stays cluster-internal; only the gateway namespace may reach 8080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-ingress
+  namespace: lab-idp-candidate
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: keycloak}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: lab-gateway-candidate}
+      ports: [{protocol: TCP, port: 8080}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: lab-coder-official}
+      ports: [{protocol: TCP, port: 8080}]

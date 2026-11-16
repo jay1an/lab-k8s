@@ -1,0 +1,30 @@
+# Initial realm/client for the new candidate only. Users are created by the
+# operator bootstrap script with passwords from a Secret, never in this file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-idp-realm
+  namespace: lab-idp-candidate
+data:
+  realm.json: |
+    {
+      "realm": "lab-candidate",
+      "enabled": true,
+      "internationalizationEnabled": true,
+      "supportedLocales": ["zh-CN", "en"],
+      "defaultLocale": "zh-CN",
+      "passwordPolicy": "length(5)",
+      "registrationAllowed": false,
+      "resetPasswordAllowed": true,
+      "loginWithEmailAllowed": true,
+      "duplicateEmailsAllowed": false,
+      "clients": [{
+        "clientId": "coder",
+        "enabled": true,
+        "publicClient": false,
+        "standardFlowEnabled": true,
+        "directAccessGrantsEnabled": false,
+        "redirectUris": ["https://coder-candidate.lab.internal/api/v2/users/oidc/callback"],
+        "attributes": {"post.logout.redirect.uris": "https://coder-candidate.lab.internal/lab/signed-out"}
+      }]
+    }

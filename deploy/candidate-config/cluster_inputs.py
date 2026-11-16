@@ -183,6 +183,13 @@ def validate(cfg, for_render=False):
     need(policy["ledger"] == {"sum_all_workspaces": True, "gpu_is_whole_card": True,
                               "utilization_is_not_free": True, "stop_release_via_observation": True},
          "ledger semantics must match R4")
+    activation = cfg.get("activation") or {}
+    if activation:
+        for key in ("home_ready", "admission_ready", "namespace_ready"):
+            need(isinstance(activation.get(key), bool), f"activation.{key} must be boolean")
+        if any(activation.get(k) for k in ("home_ready", "admission_ready", "namespace_ready")):
+            need(activation.get("evidence_ref"), "activation evidence_ref is required when claiming readiness")
+            need(activation.get("observed_at"), "activation observed_at is required when claiming readiness")
     reg = cfg["registration"]
     need(reg == {"require_owner_match": True, "require_template_whitelist": True,
                  "require_version_pin": True, "require_build_observed": True,
@@ -214,32 +221,46 @@ def sql_str(value):
 def render(cfg, out):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     identities_ready = all(i.get("coder_user_id") for i in cfg["identities"])
-    templates_ready = bool(cfg["templates"]) and all(s.get("version_id") for s in cfg["templates"].values())
+    templates = cfg["templates"]
+    templates_ready = bool(templates) and all(
+        spec.get("publish") is True and spec.get("version_id") for spec in templates.values())
+    activation = cfg.get("activation") or {}
+    activation_ready = bool(identities_ready and templates_ready and
+                            activation.get("home_ready") is True and
+                            activation.get("admission_ready") is True and
+                            activation.get("namespace_ready") is True and
+                            activation.get("evidence_ref"))
     stage_state = "infrastructure_ready" if identities_ready else "blocked_waiting_identities"
     w1 = {"schema_version": "lab.cluster-w1-input.v1",
           "state": stage_state,
           "stages": {"identities_known": identities_ready, "home_inputs_ready": identities_ready,
-                     "template_published": templates_ready, "member_start_enabled": templates_ready},
+                     "template_published": templates_ready, "activation_ready": activation_ready,
+                     "member_start_enabled": activation_ready},
           "identities": [{"alias": i["alias"], "coder_user_id": i["coder_user_id"],
                           "home_capacity_bytes": cfg["policy"]["home"]["capacity_bytes"],
                           "quota_enforced": True, "volume_name": None} for i in cfg["identities"]],
-          "note": "volume/project/UID are assigned by W1 during Home registration"}
+          "note": "volume/project/UID are assigned by W1; this file never asserts Home READY"}
     w3 = {"schema_version": "lab.cluster-w3-input.v1",
           "state": stage_state,
           "stages": {"identities_known": identities_ready, "namespace_inputs_ready": identities_ready,
-                     "template_published": templates_ready, "member_start_enabled": templates_ready},
+                     "template_published": templates_ready, "activation_ready": activation_ready,
+                     "member_start_enabled": activation_ready},
           "public_origin": cfg["coder"]["access_url"],
           "idp": {"issuer": cfg["idp"]["issuer"], "redirect_uri": cfg["idp"]["redirect_uri"],
-                  "signup_enabled": False, "password_min_length": 5, "default_locale": "zh-CN"},
+                  "signup_enabled": False, "password_min_length": 5, "default_locale": "zh-CN",
+                  "post_logout_redirect_uri": cfg["coder"]["access_url"] + "/lab/signed-out"},
           "namespace_selector": {"owner_ids": [i["coder_user_id"] for i in cfg["identities"]],
                                  "source": "policy", "include_infra": False},
           "templates": {tid: {"pool": s["pool"], "version_id": s.get("version_id"),
+                              "published": s.get("publish") is True,
                               "allowed_roles": s["allowed_member_roles"]}
-                        for tid, s in cfg["templates"].items()},
+                        for tid, s in templates.items()},
           "policy": {"public": "lab-policy-public:8099", "internal": "lab-policy-internal:8100"}}
     (out / "w1_inputs.json").write_text(json.dumps(w1, indent=2) + "\n")
     (out / "w3_inputs.json").write_text(json.dumps(w3, indent=2) + "\n")
-    lines = ["-- R8 Policy seed plan; run only against a fresh candidate DB.", "BEGIN;"]
+    lines = ["-- Initial seed: all compute budgets are zero until activation.",
+             "BEGIN;"]
+    activation_lines = ["-- Activation only after verified Home/admission/namespace readiness.", "BEGIN;"]
     for i in cfg["identities"]:
         uid = i["coder_user_id"]
         if not uid:
@@ -249,21 +270,37 @@ def render(cfg, out):
                      f"({sql_str(uid)}, {sql_str(i['username'])}, {sql_str(i['tier'])}, false, 'active') ON CONFLICT DO NOTHING;")
         lines.append(f"INSERT INTO budgets (coder_user_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, "
                      f"max_workspaces, scratch_bytes, home_bytes) VALUES "
-                     f"({sql_str(uid)}, {q['cpu_millicores']}, {q['memory_bytes']}, 0, 0, {q['workspaces']}, 0, "
-                     f"{cfg['policy']['home']['capacity_bytes']}) ON CONFLICT (coder_user_id) DO UPDATE SET "
-                     f"cpu_millicores=EXCLUDED.cpu_millicores, memory_bytes=EXCLUDED.memory_bytes, "
-                     f"max_workspaces=EXCLUDED.max_workspaces, home_bytes=EXCLUDED.home_bytes;")
+                     f"({sql_str(uid)}, 0, 0, 0, 0, 0, 0, 0) ON CONFLICT DO NOTHING;")
         if i["lab_admin"]:
             lines.append(f"INSERT INTO platform_admins (coder_user_id, source) VALUES ({sql_str(uid)}, 'bootstrap') "
                          f"ON CONFLICT DO NOTHING;")
+        activation_lines.append(f"UPDATE budgets SET cpu_millicores={q['cpu_millicores']}, "
+                                f"memory_bytes={q['memory_bytes']}, max_workspaces={q['workspaces']}, "
+                                f"home_bytes={cfg['policy']['home']['capacity_bytes']} "
+                                f"WHERE coder_user_id={sql_str(uid)};")
     lines.append("COMMIT;")
+    activation_lines.append("COMMIT;")
     (out / "seed.sql").write_text("\n".join(lines) + "\n")
+    activation_plan = {"schema_version": "lab.cluster-activation-plan.v1",
+                       "state": "activation_ready" if activation_ready else "activation_pending",
+                       "requirements": {"home_ready": activation.get("home_ready") is True,
+                                        "admission_ready": activation.get("admission_ready") is True,
+                                        "namespace_ready": activation.get("namespace_ready") is True,
+                                        "templates_published": templates_ready},
+                       "evidence_ref": activation.get("evidence_ref"),
+                       "note": "Run activation_budget.sql only when every requirement is verified."}
+    (out / "activation_plan.json").write_text(json.dumps(activation_plan, indent=2) + "\n")
+    files = ["w1_inputs.json", "w3_inputs.json", "seed.sql", "activation_plan.json"]
+    if activation_ready:
+        (out / "activation_budget.sql").write_text("\n".join(activation_lines) + "\n")
+        files.append("activation_budget.sql")
     grant_plan = {"schema_version": "lab.cluster-grant-plan.v1",
-                  "state": "approval_required" if identities_ready else "blocked_waiting_identities",
+                  "state": "activation_ready" if activation_ready else "approval_required",
                   "grants": [],
                   "note": "Create grants only after a real access request is approved; each grant is pool-scoped and whole-GPU; no automatic insert."}
     (out / "grant_plan.json").write_text(json.dumps(grant_plan, indent=2) + "\n")
-    return ["w1_inputs.json", "w3_inputs.json", "seed.sql", "grant_plan.json"], identities_ready, templates_ready
+    files.append("grant_plan.json")
+    return files, identities_ready, templates_ready, activation_ready
 
 
 def main():
@@ -279,36 +316,12 @@ def main():
             cfg = upgrade_platform(cfg)
         validate(cfg, for_render=bool(args.render))
         if args.render:
-            files, identities_ready, templates_ready = render(cfg, args.render)
+            files, identities_ready, templates_ready, activation_ready = render(cfg, args.render)
             print(json.dumps({"rendered": files,
                               "state": "infrastructure_ready" if identities_ready else "blocked_waiting_identities",
-                              "template_state": "published" if templates_ready else "blocked_no_template"}))
+                              "template_state": "published" if templates_ready else "blocked_no_template",
+                              "member_start_enabled": activation_ready}))
             return 0 if identities_ready else 2
-        print("cluster candidate inputs: ok")
-        return 0
-    except Invalid as exc:
-        print("cluster candidate rejected: " + str(exc), file=sys.stderr)
-        return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("config", type=Path)
-    ap.add_argument("--check", action="store_true")
-    ap.add_argument("--render", metavar="DIR")
-    ap.add_argument("--from-platform", action="store_true")
-    args = ap.parse_args()
-    try:
-        cfg = yaml.safe_load(args.config.read_text())
-        if args.from_platform:
-            cfg = upgrade_platform(cfg)
-        validate(cfg, for_render=bool(args.render))
-        if args.render:
-            files, ready = render(cfg, args.render)
-            print(json.dumps({"rendered": files, "state": "ready" if ready else "blocked_waiting_identities"}))
-            return 0 if ready else 2
         print("cluster candidate inputs: ok")
         return 0
     except Invalid as exc:
