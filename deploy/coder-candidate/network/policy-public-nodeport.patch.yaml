@@ -1,0 +1,40 @@
+# PROPOSAL for W2 (Policy deployment owner) -- not applied by W3.
+#
+# The current Policy manifests still assume an ingress-nginx namespace and a
+# ClusterIP-only public listener. For the pilot the host Caddy is a host
+# process, so the public listener must be reachable through a NodePort:
+#
+#   1. Service lab-policy-public: add type NodePort with nodePort 30082.
+#   2. NetworkPolicy: allow ingress to 8099 from the node CIDR (see below),
+#      and keep 8100 unreachable from outside the cluster.
+#
+# W3 does not edit deploy/lab-policy; W2 merges this patch with its own files.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-policy-public
+  namespace: lab-policy
+spec:
+  type: NodePort
+  ports:
+    - name: http
+      port: 8099
+      nodePort: 30082
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-policy-public
+  namespace: lab-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: lab-policy-public
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/24
+      ports:
+        - protocol: TCP
+          port: 8099

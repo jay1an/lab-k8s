@@ -141,35 +141,10 @@ with open(target, "w") as handle:
 
 # Validate the file that was just written: the apply target itself, not a copy.
 if stage in ("admission", "full"):
+    sys.path.insert(0, str(base))
+    import pilot_bundle_lib  # shared with validate-pilot-bundle.sh
     document = [d for d in yaml.safe_load_all(target.read_text()) if d]
-    configurations = [d for d in document if d["kind"] == "ValidatingWebhookConfiguration"]
-    hooks = [h for c in configurations for h in c.get("webhooks", [])]
-    policies = [d for d in document if d["kind"] == "ValidatingAdmissionPolicy"]
-    bindings = [d for d in document if d["kind"] == "ValidatingAdmissionPolicyBinding"]
-    problems = []
-    if len(configurations) != 1:
-        problems.append(f"expected 1 ValidatingWebhookConfiguration object, found {len(configurations)}")
-    if len(hooks) != 3:
-        problems.append(f"expected 3 webhook entries, found {len(hooks)}")
-    if len(policies) != 2:
-        problems.append(f"expected 2 policies, found {len(policies)}")
-    if len(bindings) != 2:
-        problems.append(f"expected 2 bindings, found {len(bindings)}")
-    for hook in hooks:
-        if hook.get("failurePolicy") != "Fail":
-            problems.append(f"{hook['name']}: failurePolicy")
-        problems.extend(check_selector(hook.get("namespaceSelector"), owners, hook["name"]))
-    for policy in policies:
-        if policy["spec"].get("failurePolicy") != "Fail":
-            problems.append(f"{policy['metadata']['name']}: failurePolicy")
-        problems.extend(check_selector(
-            policy["spec"].get("matchConstraints", {}).get("namespaceSelector"),
-            owners, policy["metadata"]["name"]))
-    for binding in bindings:
-        if binding["spec"].get("policyName") not in {p["metadata"]["name"] for p in policies}:
-            problems.append(f"{binding['metadata']['name']}: dangling policyName")
-        if binding["spec"].get("validationActions") != ["Deny"]:
-            problems.append(f"{binding['metadata']['name']}: validationActions must be Deny")
+    problems = pilot_bundle_lib.validate(document, stage, owners)
     if problems:
         target.unlink(missing_ok=True)
         for problem in problems:

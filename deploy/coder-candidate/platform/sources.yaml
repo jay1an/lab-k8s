@@ -1,0 +1,43 @@
+# Where the platform bundle gets each component from.
+#
+# Paths are relative to the repository root. Files or directories (directories
+# are rendered with kubectl kustomize). `generated` components are produced by
+# the W3 scripts in this repository.
+#
+# If a source is missing or does not contain the expected kinds, the renderer
+# writes PLAN.json with the blocker and does NOT write an apply file.
+stages:
+  A:
+    - id: database
+      owner: W1
+      paths: [deploy/platform/new-pilot/candidate-pg.yaml]
+      kinds: [PersistentVolume, PersistentVolumeClaim, StatefulSet, Service]
+    - id: policy
+      owner: W2
+      paths: [deploy/candidate-config/rendered/policy.yaml]
+      kinds: [Deployment, Service, ServiceAccount]
+    - id: idp
+      owner: W2
+      paths: [deploy/idp-candidate/keycloak.yaml]
+      kinds: [Deployment, Service]
+    - id: portal
+      owner: W4
+      paths: [deploy/lab-portal-candidate/k8s]
+      kinds: [Deployment, Service]
+    - id: runtime-tls
+      owner: W3
+      generated: runtime-tls
+    - id: runtime-base
+      owner: W3
+      generated: runtime-base
+    - id: coder
+      owner: W3
+      generated: coder
+  C:
+    - id: admission
+      owner: W3
+      generated: admission
+    - id: home-inputs
+      owner: W1
+      paths: [deploy/candidate-artifacts/home-plan.json]
+      kinds: [HomePlan]

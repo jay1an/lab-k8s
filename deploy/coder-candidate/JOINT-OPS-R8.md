@@ -22,14 +22,26 @@
 ## 1. 阶段 A：基础服务（无需身份）
 
 ```sh
-# 1) 基础 Runtime（不含任何准入对象）
-sh deploy/lab-runtime/render-pilot.sh --stage base --out target/pilot
-sh deploy/lab-runtime/validate-pilot-bundle.sh --bundle target/pilot/pilot-base.yaml --stage base
-kubectl apply -f target/pilot/pilot-base.yaml        # operator，待批
+# 0) 先在本地生成 webhook TLS 证书与 Secret；Deployment 会挂载它，
+#    缺 Secret 时 Pod 无法启动，fail-closed webhook 也就没有后端。
+sh deploy/lab-runtime/certs/gen.sh target/certs
+sh deploy/lab-runtime/certs/secret.sh target/certs > target/certs/tls-secret.yaml
 
-# 2) W1 PG / W2 Policy / IdP / W1 Resources / 官方 Coder 候选
-#    各自清单由 W1/W2 提供，本文件不复制其内容
+# 1) 生成阶段 A 平台清单（W1 PG/卷、W2 Policy/IdP、W4 Portal、W3 Runtime/Coder）
+sh deploy/coder-candidate/platform/render-platform.sh --stage A \
+  --out target/platform \
+  --coder-inputs /secure/candidate.env \
+  --tls-dir target/certs
+#    输出 target/platform/stage-A.yaml 与 PLAN.json；缺任一来源即 exit 1、
+#    不写 apply 文件（PLAN.json 列出缺失对象/私有输入）
+
+# 2) 应用顺序（operator，待批）：先 Secret，再基础对象，最后 Coder
+kubectl apply -f target/certs/tls-secret.yaml
+kubectl apply -f target/platform/stage-A.yaml
 ```
+
+W2 的 `lab-runtime-policy-token` Secret 必须在 Runtime Deployment 之前存在（同一阶段），
+不属于 C 阶段。身份未知不影响本阶段。
 
 `--stage base` 的 bundle **不含**任何 ValidatingWebhookConfiguration/VAP，避免先后应用两套互相覆盖的准入。
 验证：Runtime 两副本 Ready（`/readyz` 200）；Policy `/meta` 1.1；Coder `/healthz` 200；PG 可连。
@@ -94,30 +106,32 @@ Pending/Terminating 与未知状态保持占用。
 | 12 | Home 重建 | 文件摘要一致 | 数据丢失 |
 | 13 | 真实终端 | 输入/缩放/重连 | 仅模拟 |
 
-## 7. 回滚（先冻结创建者，保数据）
+## 7. 回滚（默认保留准入与数据）
 
-**顺序不能反**：先冻结创建者，避免“删了准入但 Coder 还能创建”的窗口。
+默认回滚**不移除 webhook/VAP**。只有“完全拆准入”这种独立操作才走 §7.1 的严格前置证明。
 
 ```sh
-# 1) 冻结所有候选创建者（先停创建，保留现有对象与账本）
+# 1) 冻结候选创建者：Coder 与外部 provisioner
 kubectl -n lab-coder-official scale deployment/coder --replicas=0
 kubectl -n lab-runtime-system scale deployment/lab-runtime --replicas=0
 
-# 2) 核对并记录受管负载/账本/卷（只读）
-kubectl get pods -n lab-coder-official -o wide
+# 2) 等待它们真正退出，而不是只看 scale 返回
+kubectl -n lab-coder-official wait --for=delete pod -l app=coder --timeout=180s
+kubectl -n lab-runtime-system wait --for=delete pod -l app.kubernetes.io/name=lab-runtime --timeout=180s
+
+# 3) 检查是否还有受管工作负载控制器（ReplicaSet/StatefulSet/DaemonSet/Job 都是创建者）
+kubectl get rs,sts,ds,job -A | grep "coder-u-" || true
 kubectl get pods -A | grep "coder-u-" || true
+
+# 4) 记录受管负载与账本快照（只读），确认没有新创建
 kubectl get resourcequota -A | grep "lab-runtime-budget" || true
-#    同时在 Lab API 读取账本/占用快照（W2 提供只读命令），写入受控记录
+#    同时用 W2 的只读命令读取账本/占用，写入受控记录
 
-# 3) 确认没有新的受管创建后，才移除准入
-kubectl delete validatingwebhookconfiguration lab-runtime-workspace
-kubectl delete validatingadmissionpolicybinding lab-runtime-static-pod lab-runtime-static-workload
-kubectl delete validatingadmissionpolicy lab-runtime-static-pod lab-runtime-static-workload
+# 5) 需要停计算时，只按可信 owner 白名单逐个处理，并观察 W2 的 released 证据
+#    kubectl -n coder-u-<uuid> delete pod <pod>   # 仅在该 owner 的受管命名空间
+#    等待 Policy 账本出现 released=true 后再确认释放；不因删除请求提前退账
 
-# 4) 最后删除 Runtime / Coder 工作负载（按精确名称）
-kubectl -n lab-runtime-system delete deployment/lab-runtime
-kubectl -n lab-runtime-system delete service/lab-runtime
-kubectl -n lab-coder-official delete deployment/coder
+# 6) 最后才停相关服务（准入仍保持 Fail，保护不撤）
 kubectl -n lab-coder-official delete service/coder
 kubectl -n lab-coder-official delete networkpolicy/coder
 kubectl -n lab-coder-official delete configmap/coder-env
@@ -125,23 +139,38 @@ kubectl -n lab-coder-official delete serviceaccount/coder
 ```
 
 保留：全部 Namespace、PVC/PV、Home、PostgreSQL、Policy 账本/Grant、模板、恢复材料。
-**不删除**任何数据卷或目录；不关闭 gate；不放宽 webhook；不重启已退役的旧平台。
-若必须恢复服务，按相反顺序：先恢复 Runtime 与准入（Ready），再恢复 Coder 创建者。
+不删除数据卷或目录；不关闭 gate；不放宽 webhook；不重启已退役旧平台。
 
-## 8. 真实入口与路由（无 ingress-nginx）
+### 7.1 仅当需要“完全拆准入”时的额外前置证明
 
-现场没有 Ingress/IngressClass；host 侧 `lab-portal-gateway.service`（Caddy）配置普通用户不可读，
-不能假设它能直接解析 ClusterIP。建议候选发布统一走 **NodePort + host Caddy 反代**：
+以下条件**全部满足**才可删除 webhook/VAP，且必须单独记录证据：
 
-| 公开名字 | 上游 | 建议 NodePort | 说明 |
+1. Coder 与外部 provisioner 已无运行中副本（不只是 scale=0，Pod 已删除）；
+2. 所有受管命名空间内没有 ReplicaSet/StatefulSet/DaemonSet/Job 等可再创建 Pod 的控制器；
+3. 没有待创建的 admission 请求（`kubectl get events` 无持续重试），且账本快照已保存；
+4. 已经明确“谁在此后仍可创建 Pod”，并确认其不经过受管命名空间；
+5. 删除后立即复核 `kubectl get pods -A | grep coder-u-` 为空。
+
+任一条不满足就保持准入在线；这不是默认回滚快捷键。
+
+## 8. 真实入口与路由（NodePort + host Caddy）
+
+现场无 Ingress/IngressClass。host 侧 Caddy 是 host 进程，不能假定能解析 ClusterIP；
+候选统一走 **NodePort**，由 Caddy 反代。实际文件见 `deploy/coder-candidate/network/`：
+
+| 公开名字 | NodePort | 上游 | 文件 |
 | --- | --- | --- | --- |
-| `coder-candidate.lab.internal` | `lab-coder-official/coder:3000` | 30080 | 主站；WebSocket 升级、Cookie、官方登录回跳 |
-| `*.apps.coder-candidate.lab.internal` | 同上 | 30080 | 应用通配；保留 `Upgrade`/`Host` 头 |
-| Portal 公开路径 `/lab/` | `lab-portal-candidate:8080` | 30081 | 仅静态页与同源 `/api/v2/lab/platform` |
-| Policy 公共同源 API | `lab-policy-public:8099` | 30082 | 只经 Caddy 暴露，浏览器同源 |
-| 退出页/POST logout | Portal `/lab/signed-out` | 30081 | 由 W4 页面与 Caddy 路由承接 |
+| `coder-candidate.lab.internal` | 30080 | `lab-coder-official/coder:3000` | `network/nodeport-coder.yaml` |
+| `*.apps.coder-candidate.lab.internal` | 30080 | 同上（WebSocket/Cookie 保留） | 同上 |
+| Portal `/lab/`、退出页 | 30081 | `lab-portal-candidate:8080` | Caddy 片段 |
+| Lab 公开 API `/api/v2/lab/platform/` | 30082 | `lab-policy-public:8099` | `network/policy-public-nodeport.patch.yaml`（交 W2） |
+| IdP issuer `/realms/*/protocol/openid-connect/*` 等 | 30083 | `lab-idp-candidate/keycloak:8080` | Caddy 片段 |
+| 官方 logout 回跳 | 30080 | Coder 官方 logout | Caddy 片段 |
 
-**不公开**：Policy internal `:8100`、IdP 管理面、Coder 内部 metrics。
-NetworkPolicy 放通 host 源（`10.0.0.179/32`）到上表端口；不新增全通配放行。
-验证（operator，最终步骤）：`curl -fsS http://10.0.0.179:30080/healthz` 等逐项连通，
-再挂 Caddy 路由与证书；Caddy 配置的读取/修改属 operator root 动作，worker 不执行。
+- `deploy/coder-candidate/network/caddy-routes.caddyfile` 给出可直接并入 Caddy 的路由与
+  **IdP 路径白名单**（仅 OIDC/登录动作/resources），`/admin/*` 等管理面统一 403；
+- 直连 NodePort 仍可能绕过 Caddy，因此 IdP 管理路径的封禁必须同时由
+  IdP 自身（admin 端口不发布）与节点防火墙约束保证，不能只靠 Caddy；
+- 内部 Policy `:8100`、IdP 管理面、Coder metrics 不发布；
+- Policy 的 Service/NetworkPolicy 改动属 W2，W3 只交 `policy-public-nodeport.patch.yaml` 提案；
+- DNS/TLS/证书与 Caddy 配置的正式修改仍为 operator 最后步骤，worker 未执行。
