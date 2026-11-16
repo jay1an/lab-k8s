@@ -46,6 +46,10 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$out" ] || { echo "provide --out DIR" >&2; exit 2; }
 case "$stage" in A|C) : ;; *) echo "--stage must be A or C" >&2; exit 2 ;; esac
+# A failed run must never leave the previous deployable file or a green PLAN
+# behind, even when the failure is an early argument/source error.
+mkdir -p "$out"
+rm -f "$out/stage-$stage.yaml" "$out/PLAN.json"
 [ -f "$sources" ] || { echo "sources file not found: $sources" >&2; exit 2; }
 
 OUT="$out" STAGE="$stage" SOURCES="$sources" REPO="$repo" HERE="$here" \
@@ -93,6 +97,11 @@ if existing_path:
             if not all(k in item for k in ("kind", "name", "reason", "source")):
                 blockers.append(f"existing object evidence is incomplete: {item}")
 existing_keys = {(i.get("kind"), i.get("namespace"), i.get("name")) for i in existing if isinstance(i, dict)}
+existing_secret_keys = {
+    (i.get("namespace"), i.get("name")): set(i.get("keys") or [])
+    for i in existing
+    if isinstance(i, dict) and i.get("kind") == "Secret"
+}
 
 # Image provenance: a digest string alone is not provenance. Each image must be
 # listed with the source it came from and the same sha256.
@@ -308,7 +317,14 @@ for doc in objects:
             if key and key not in bundle_secrets[(ns, name)]:
                 blockers.append("%s/%s: Secret %r has no key %r"
                                 % (doc["kind"], doc["metadata"]["name"], name, key))
-        elif ("Secret", ns, name) not in existing_keys:
+        elif (ns, name) in existing_secret_keys:
+            declared = existing_secret_keys[(ns, name)]
+            if key and key not in declared:
+                blockers.append("%s/%s: evidenced Secret %r does not declare key %r"
+                                % (doc["kind"], doc["metadata"]["name"], name, key))
+            # A whole-Secret volume/envFrom has no explicit key to compare; the
+            # evidence entry itself is the verification for those references.
+        else:
             blockers.append("%s/%s: Secret %r is not in the bundle and has no evidence entry"
                             % (doc["kind"], doc["metadata"]["name"], name))
 

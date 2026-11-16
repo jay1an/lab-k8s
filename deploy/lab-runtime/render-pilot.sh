@@ -39,7 +39,11 @@ done
 
 [ -n "$out" ] || { echo "provide --out DIR" >&2; exit 2; }
 # A failed or partial run must never leave an old executable bundle behind.
-rm -f "$out/pilot-admission.yaml"
+case "$stage" in
+  base) rm -f "$out/pilot-base.yaml" ;;
+  admission) rm -f "$out/pilot-admission.yaml" ;;
+  full) rm -f "$out/pilot-bundle.yaml" ;;
+esac
 case "$stage" in base|admission|full) : ;; *) echo "--stage must be base, admission or full" >&2; exit 2 ;; esac
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 

@@ -111,3 +111,23 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+---
+# Policy public listener: only the agreed host gateway source may reach 8099.
+# The internal 8100 listener keeps its own consumers and is never opened here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-policy-public-ingress
+  namespace: lab-policy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: lab-policy
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.179/32
+      ports:
+        - protocol: TCP
+          port: 8099

@@ -63,7 +63,9 @@ Namespace 或私有 Secret；没有证据的引用一律阻断。`--image-proven
 准入渲染**恰好**要求两个不同的规范 UUID v4：
 
 ```sh
-sh deploy/lab-runtime/render-pilot.sh --stage admission \
+# Reuse the exact TLS material from stage A: the running Secret and the three
+# caBundle entries must come from the same chain. Do not generate a second CA.
+sh deploy/lab-runtime/render-pilot.sh --stage admission --tls-dir target/certs \
   --owner-uuid <coder-uuid-1> --owner-uuid <coder-uuid-2> --out target/pilot
 sh deploy/lab-runtime/validate-pilot-bundle.sh --bundle target/pilot/pilot-admission.yaml \
   --stage admission --owner-uuid <coder-uuid-1> --owner-uuid <coder-uuid-2>
@@ -185,6 +187,10 @@ kubectl -n lab-coder-official delete serviceaccount/coder
 实际 Service：`coder-public:30080`、`lab-portal-candidate-public:30081`、`lab-policy-public:30082`（W2）、
 `keycloak-public:30083`（仅 8080；管理端口 9000 不发布），对应的 host 源 NetworkPolicy 在
 `deploy/coder-candidate/network/pilot-network.yaml`，已作为阶段 A 的 `network` 组件合入最终对象。
+
+网关到 Policy 8099 的显式规则在 `pilot-network.yaml`（`lab-policy-public-ingress`，仅
+`10.0.0.179/32` 到 8099，8100 未放开）。联合窗口必须核对跨节点 NodePort 的 NAT 后源地址
+（Calico 可能改写为节点地址），再决定是否需要调整为节点 CIDR；静态规则存在不等于抓包证明连通。
 
 **防 NodePort 直连绕过**：Caddy 的路径白名单只保护经网关的流量，直连 30083 仍可访问 Keycloak。
 因此联合窗口必须同时确认：Keycloak 管理端口（9000/管理路径）不发布、节点防火墙只允许
