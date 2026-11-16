@@ -295,15 +295,18 @@ def start_coderd(port_, dsn, oidc, extra_env=None, ready_timeout=90, provisioner
     env = dict(os.environ)
     env.update({
         "CODER_ACCESS_URL": f"http://127.0.0.1:{port_}",
-        "CODER_OIDC_ISSUER_URL": oidc["issuer"],
-        "CODER_OIDC_CLIENT_ID": oidc["client_id"],
-        "CODER_OIDC_CLIENT_SECRET": oidc["secret"],
-        "CODER_OIDC_EMAIL_DOMAIN": "users.coder.invalid",
-        "CODER_OIDC_ALLOW_SIGNUPS": "true",
-        "CODER_OIDC_IGNORE_EMAIL_VERIFIED": "false",
-        "CODER_OIDC_SCOPES": "openid profile email",
         "CODER_TELEMETRY_ENABLE": "false",
     })
+    if oidc is not None:
+        env.update({
+            "CODER_OIDC_ISSUER_URL": oidc["issuer"],
+            "CODER_OIDC_CLIENT_ID": oidc["client_id"],
+            "CODER_OIDC_CLIENT_SECRET": oidc["secret"],
+            "CODER_OIDC_EMAIL_DOMAIN": "users.coder.invalid",
+            "CODER_OIDC_ALLOW_SIGNUPS": "true",
+            "CODER_OIDC_IGNORE_EMAIL_VERIFIED": "false",
+            "CODER_OIDC_SCOPES": "openid profile email",
+        })
     env.update(extra_env or {})
     config_dir = OUT / "coder-config"
     cache_dir = OUT / "coder-cache"
