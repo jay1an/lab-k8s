@@ -220,6 +220,9 @@ def sql_str(value):
 
 def render(cfg, out):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
+    stale = out / "activation_budget.sql"
+    if stale.exists():
+        stale.unlink()
     identities_ready = all(i.get("coder_user_id") for i in cfg["identities"])
     templates = cfg["templates"]
     templates_ready = bool(templates) and all(
@@ -314,6 +317,13 @@ def main():
         cfg = yaml.safe_load(args.config.read_text())
         if args.from_platform:
             cfg = upgrade_platform(cfg)
+        if args.render and Path(args.render).exists():
+            for name in ["w1_inputs.json", "w3_inputs.json", "seed.sql",
+                         "activation_plan.json", "activation_budget.sql", "grant_plan.json"]:
+                try:
+                    (Path(args.render) / name).unlink()
+                except FileNotFoundError:
+                    pass
         validate(cfg, for_render=bool(args.render))
         if args.render:
             files, identities_ready, templates_ready, activation_ready = render(cfg, args.render)

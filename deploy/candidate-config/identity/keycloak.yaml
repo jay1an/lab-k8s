@@ -48,9 +48,15 @@ spec:
             capabilities: {drop: ["ALL"]}
           volumeMounts:
             - {name: tls, mountPath: /etc/lab-tls, readOnly: true}
+            - {name: data, mountPath: /opt/keycloak/data}
+            - {name: tmp, mountPath: /tmp}
       volumes:
         - name: tls
           secret: {secretName: lab-idp-tls}
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -75,10 +81,8 @@ spec:
   podSelector: {matchLabels: {app.kubernetes.io/name: keycloak}}
   policyTypes: [Ingress]
   ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels: {kubernetes.io/metadata.name: lab-gateway-candidate}
-      ports: [{protocol: TCP, port: 8080}]
+    # Public browser path (host Caddy/NodePort) requires the W3 gateway source.
+    # Until W3 supplies the exact node CIDR/namespace, no public rule is opened.
     - from:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: lab-coder-official}

@@ -181,16 +181,8 @@ spec:
       app.kubernetes.io/name: lab-policy
   policyTypes: [Ingress]
   ingress:
-    # Public listener: only the W3 candidate gateway namespace. The old
-    # ingress-nginx assumption is removed; W3 must create/label this namespace
-    # or replace this source with its verified NodePort/host path.
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: lab-gateway-candidate
-      ports:
-        - protocol: TCP
-          port: 8099
+    # Public 8099 source is owned by the W3 host Caddy/NodePort plan. Until the
+    # exact node CIDR/label is supplied, no rule is opened (fail closed).
     # Internal listener: the Coder provisioner and the runtime controller.
     - from:
         - namespaceSelector:
