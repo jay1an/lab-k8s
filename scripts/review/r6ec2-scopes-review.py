@@ -30,6 +30,8 @@ def main():
     parser.add_argument('--inject-misleading-500', action='store_true', help='Replace only observed RO 500 bodies with a non-authorization error containing the substring')
     parser.add_argument('--inject-setup-failure', action='store_true', help='Fail tf directory creation after successful owned CREATE DATABASE')
     args = parser.parse_args()
+    if sum((args.inject_drop_failure, args.inject_misleading_500, args.inject_setup_failure)) > 1:
+        parser.error('Run each injected fault separately so one failure cannot mask another.')
     source = args.worker_script.resolve()
     out = ROOT / 'target/review-round6-auth-finish' / ('c2-' + uuid.uuid4().hex[:8])
     out.mkdir(parents=True, mode=0o700)
@@ -240,7 +242,17 @@ def main():
             precondition = any(v['id'] == row['_body']['template_version_id'] and v['template_id'] is None for v in row['before']['versions'])
         else:
             precondition = True
-        observe(op + '-valid-unchanged-denial-and-identical-all-success', precondition and row.get('denied') and row.get('unchanged') and row.get('same_owner') and row.get('all_status') in (200, 201, 204) and row.get('all_effect'), precondition=precondition, ro_status=row.get('ro_status'), all_status=row.get('all_status'), unchanged=row.get('unchanged'), all_effect=row.get('all_effect'))
+        if args.inject_misleading_500 and op in ('rename', 'profile', 'template-meta'):
+            case_names = {
+                'rename': 'C2-rename-RO-denied-500-rbac',
+                'profile': 'C2-profile-RO-denied',
+                'template-meta': 'C2-template-meta-RO-denied',
+            }
+            case = next((c for c in worker.RESULTS if c['case'] == case_names[op]), {})
+            observe(op + '-rejects-non-authorization-500-at-real-caller', not row.get('denied') and case.get('passed') is False,
+                    worker_case_passed=case.get('passed'), detail=row.get('ro_error', {}).get('detail'))
+        else:
+            observe(op + '-valid-unchanged-denial-and-identical-all-success', precondition and row.get('denied') and row.get('unchanged') and row.get('same_owner') and row.get('all_status') in (200, 201, 204) and row.get('all_effect'), precondition=precondition, ro_status=row.get('ro_status'), all_status=row.get('all_status'), unchanged=row.get('unchanged'), all_effect=row.get('all_effect'))
         row.pop('_body', None)
     token_rows = list(tokens.values())
     ro = next((t for t in token_rows if t['kind'] == 'ro'), {})
@@ -252,11 +264,18 @@ def main():
     else:
         observe('same-owner-exact-scope-and-lifetime-controls', ro.get('owner') == all_token.get('owner') and ro.get('owner') != member.get('owner') and ro.get('scopes') == member.get('scopes') == ['workspace:read', 'template:read', 'user:read'] and all_token.get('scopes') == ['all'] and all(t['lifetime'] == 3600000000000 for t in token_rows), tokens=token_rows)
     if args.inject_drop_failure:
-        observe('real-entrypoint-reports-drop-failure', bool(injected) and code != 0, injected_count=len(injected), worker_exit=code)
+        observe('real-entrypoint-reports-drop-failure', bool(injected) and code == 1 and bool(worker.RESULTS) and all(c['passed'] for c in worker.RESULTS), injected_count=len(injected), worker_exit=code, business_cases_failed=sum(not c['passed'] for c in worker.RESULTS))
     elif not args.inject_setup_failure:
         observe('normal-run-cleans-own-process-and-database', not fallback)
     if not args.inject_setup_failure:
         observe('private-result-and-log-permissions', all((out / f).is_file() and (out / f).stat().st_mode & 0o777 == 0o600 for f in ('results.json', 'coderd.log')) and out.stat().st_mode & 0o777 == 0o700)
+    if args.inject_setup_failure:
+        expected_exit = error == 'OSError'
+    elif args.inject_misleading_500:
+        expected_exit = not error and code == 1 and sum(not c['passed'] for c in worker.RESULTS) == 3
+        observe('misleading-500-fails-three-actual-cases-and-main', expected_exit)
+    else:
+        expected_exit = not error and (code == 1 if args.inject_drop_failure else code == 0)
     result = {'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(), 'worker_exit': code, 'error_type': error,
               'worker_passed': sum(c['passed'] for c in worker.RESULTS), 'worker_failed': sum(not c['passed'] for c in worker.RESULTS),
               'observations': observations, 'matrix': rows, 'coordinator_fallback_cleanup': fallback,
@@ -264,7 +283,6 @@ def main():
     private('review.json', result)
     print(json.dumps({'out': str(out), 'worker_exit': code, 'worker_passed': result['worker_passed'], 'worker_failed': result['worker_failed'],
                       'independent_passed': sum(c['passed'] for c in observations), 'independent_failed': sum(not c['passed'] for c in observations), 'error_type': error, 'fallback_cleanup': fallback}))
-    expected_exit = (error == 'OSError') if args.inject_setup_failure else (not error and (args.inject_drop_failure or code == 0))
     return 0 if expected_exit and all(c['passed'] for c in observations) else 1
 
 

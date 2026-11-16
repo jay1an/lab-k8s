@@ -1,5 +1,7 @@
 # 原W2：C2权限功能已通过，只补实验收尾
 
+本批两类阻塞已通过8599f2a修订与统筹实际故障注入验收。只剩v2测试模板格式小项，已并入[R7-W2](R7-W2-identity-backends.md)；下文为历史，不重跑已过矩阵。
+
 继续`worker/w2-round6-auth-evidence`，当前`71adca5`；保留已有提交/工作树，不新worker/分支。
 先读统筹`docs/reports/COORDINATOR-R6E-C2.md`。原29/29、独立15/15，10种RO/ALL同目标
 写入效果已证实；W1/W3/W4、A/B/C1和权限矩阵设计不返工，统筹不代修源码。

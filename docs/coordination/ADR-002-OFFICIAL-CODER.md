@@ -2,10 +2,7 @@
 
 状态：按用户最新方向采用，替代第一轮“把新策略和页面补丁打入 Coder 源码”的集成路线。集成可行性仍需以固定版本实测；没有因此批准任何现场变更。
 
-2026-11-14补充：用户明确要求新设及重置继续支持5位密码，不能改成官方强度规则。优先评估
-独立身份服务+官方OIDC的无fork路线，详见 [鉴权方案评估](AUTH-FIVE-CHAR-OPTIONS.md)；
-当前仅评估，未采用IdP、未授权修改上游或接管现有Keycloak。若无fork路线无法满足，单独比较
-最小补丁成本后再评审，不静默丢失密码制度、用户名登录或不可变账号/Home绑定。
+2026-11-16身份路线补充：用户在要求继续支持5位新设/重置并完成本机可行性验证后，已明确选择**独立身份服务+官方Coder OIDC，准备隔离候选**，见[已选方案](AUTH-OIDC-CANDIDATE-PROPOSAL.md)及[R7](workers/ROUND7-IDENTITY-CANDIDATE.md)。保持无上游fork路线，不采用日常SQL密码写入；现有Keycloak/真实库/集群/网关与切流仍未授权改动。
 
 依据：`docs/requirements/implementation-blueprint-v1.md` 和用户“最好不要用完整的 Coder 开源项目，只挑选功能”的表述。
 

@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **C2权限矩阵已通过，仅原W2补实验收尾**：见 `docs/reports/COORDINATOR-R6E-C2.md`。71adca5已导入27379f2；原29/29与独立15/15通过，十项同身份/同目标/同body写入的RO不变及ALL真实成功已核对。实际反例仍发现新入口吞DROP失败、CREATE后try前初始化异常漏清理，以及三处500正文包含误判；按 `docs/coordination/workers/R6E-W2-C2-FIXES.md` 只补清理/结构化分类及已有证据小项。A/B/C1和W1/W3/W4不返工，不新增worker/分支；统筹只指导/合成/验收，root/现场边界不变，整体未正式接线/部署。
+- **R7：用户已选择独立IdP+官方Coder OIDC，准备隔离候选**：见 `docs/coordination/workers/ROUND7-IDENTITY-CANDIDATE.md` 及R7-W2/R7-W4提示词。原W2的8599f2a已导入00082a2；C2正常31/31、独立15/15、针对性5/5及单独DROP/500/初始化故障均通过。唯一v2内嵌fixture格式小项并入R7-W2，不重跑旧矩阵。只沿用原W2/原W4，不新增worker/分支，W1/W3及A/B/C1不返工；本轮真实回环身份后端/同源中文Portal/真实浏览器联调，公开v1.1/v1.2不变，不加管理员账号管理公开API。统筹只指导/合成/验收，实现由worker做；4190、现网、已有Keycloak保留，root/集群写/真实库迁移/网关等现场边界不变。
 - **当前R6：用户已要求继续，进入官方候选准备**，基线 `coordination-round6-v1`，先读 `docs/coordination/workers/ROUND6.md` 和对应 `R6-W<n>-*.md`。沿用W1–W4，准备可重建产物、官方鉴权兼容、隔离候选与中文发布包，不是重跑R5修复。2026-11-14已只读确认3节点Ready、4张T4、旧Coder/PG仍emptyDir，另有lab-portal/Keycloak/operator等现有服务，不能覆盖。盘点见 `docs/coordination/CANDIDATE-PREP-R6.md`。统筹只指导/验收，实现由worker完成；root、任何集群写、真实DB恢复/部署/切流仍留联合验收。
 - **最新阶段：R5本机集成验收已通过**，见 `docs/reports/COORDINATOR-R5J.md`，定位 `coordination-round5-integrated-v1`。原24项、3个数字边界、模块Go/PG/vet、前端44项、实际LiveApi原9项及新增8项（健康/部分故障各一轮）通过。当前进入用户中文网页联合验收，4190为实际Lab API/独立测试库，最上游Kube/Coder仍模拟，不能当现网或真实PTY/IDE通过。原worker修订已完成，不重发下方历史任务；UI微调及用户意见集中在 `docs/coordination/PORTAL-REVIEW-R5.md`，再给W4。root/现场边界不变。
 - 用户最新技术路线见 `docs/coordination/ADR-002-OFFICIAL-CODER.md`：官方 Coder 成品、公开 API、可信模板和独立 Lab API/Portal，不改上游 Coder Go/React，不依赖旧 bridge。第四轮 worker 已交付并由统筹集成，当前现状见 `docs/reports/COORDINATOR-R4.md`，定位标签 `coordination-round4-integrated-v1`。下一阶段先用户界面验收和官方候选准备，不自动重跑旧提示词。接口仍为 `contracts/FREEZE-v1.1.md`、`contracts/R4-EVIDENCE.md` 与公开 Portal v1.1；试点不同 build/改规格先停止并确认释放，不能提前退还运行中占用。
@@ -30,4 +30,4 @@
 - 集群级存储、证书、RBAC、数据库和网关统一集成。部署前生成可审阅的清单、镜像版本及回滚办法，按用户已授权的范围执行。
 - 拉取镜像前盘点现有 OCI 资产和目标节点缓存，按 digest 与架构复用，仅补齐缺项。
 - 完成后更新 `docs/STATUS.md`，记录实现、实际验证和未解决事项。
-- 当前worker将修订状态和验证先写入自己的 `docs/reports/W2-R6E-A.md`（本批仅原W2），保留原报告；统筹验收后统一更新 `docs/STATUS.md`。涉及数据库、存储或集群的现场变更仍留到用户和统筹联合验收。
+- 当前原W2/原W4分别将修订状态和验证写入 `docs/reports/W2-R7.md`、`docs/reports/W4-R7.md`，保留历史报告；统筹验收后统一更新 `docs/STATUS.md`。涉及真实数据库、存储或集群的现场变更仍留到用户和统筹联合验收。

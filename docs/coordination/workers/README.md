@@ -1,17 +1,17 @@
 # Worker 提示词
 
-**当前派工：[原W2的C2收尾](R6E-W2-C2-FIXES.md)。** [权限矩阵验收](../../reports/COORDINATOR-R6E-C2.md)原29/29、独立15/15通过；只修新入口清理及500结构化分类、补已有断言/报告小项。A/B/C1及十项权限设计不返工，不新增worker/分支，现场边界不变。
+**当前派工：[R7隔离身份候选](ROUND7-IDENTITY-CANDIDATE.md)。** 用户已明确选择独立身份服务+官方Coder OIDC；沿用原W2/原W4，不新增worker/分支。W2后端与W4入口可并行准备，W4真实联调等W2交接文件；现网/4190保持。C2核心验收通过，仅v2测试模板格式小项并入W2，不重跑历史矩阵。
 
 | Worker | 本轮完整提示词 |
 | --- | --- |
 | W1 | 本轮本机验收通过，无需返工 |
-| W2 | [C2收尾：清理与结构化错误判定](R6E-W2-C2-FIXES.md) |
+| W2 | [实际身份后端与受控启动交接](R7-W2-identity-backends.md) |
 | W3 | 本轮本机验收通过，无需返工；真实调度/原生连接待现场 |
-| W4 | 本轮本机验收通过，无需返工；真实登录/发布待后续 |
+| W4 | [中文入口、同源预览与真实浏览器](R7-W4-identity-portal.md) |
 
-**W2原[5位鉴权补充任务](R6F-W2-five-character-auth-evaluation.md)仍为整体范围依据**。A/B/C1均已通过：五位密码、同UUID转换、四凭据撤销、来源约束、有数据迁移不重做。C2十项有效同目标写对照也已通过，仅补收尾；现成工具/合成模板已就绪。旧109c866含生成环境，仍不得整体合入。
+**原[5位鉴权评估](R6F-W2-five-character-auth-evaluation.md)的关键证据已验收**，正式路线现已选定。A/B/C1及C2权限/清理/分类不重做，唯一个格式小项随R7-W2完成；现成工具已就绪。旧109c866含生成环境，仍不得整体合入。
 
-仅原W2收尾，参数沿用ROUND6-JOINT/R6C；原[R6D](ROUND6-AUTH-FINISH.md)、[R6C](ROUND6-CLOSEOUT.md)、[R6J](ROUND6-JOINT.md)、[R6F](ROUND6-FIXES.md)及下面记录仅为历史，不重发已关闭任务。现场变更由联合步骤处理。
+下方R6均为历史派工，不重发；原[R6D](ROUND6-AUTH-FINISH.md)、[R6C](ROUND6-CLOSEOUT.md)、[R6J](ROUND6-JOINT.md)、[R6F](ROUND6-FIXES.md)及下面记录仅为历史，不重发已关闭任务。现场变更由联合步骤处理。
 
 **当前无需重发旧任务。第五轮本机集成已通过**，见 [R5J统筹报告](../../reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。进入[中文网页联合验收](../PORTAL-PREVIEW.md)：4190为实际API/隔离库、上游资源与Coder模拟。用户与统筹意见先集中[记录](../PORTAL-REVIEW-R5.md)，再给W4一份界面微调；现场root/集群/真实IDE仍待联合验收。以下全部为历史派工，不能自动重跑。
 
