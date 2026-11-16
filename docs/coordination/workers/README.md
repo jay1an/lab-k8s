@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**当前仅原W1：[R9F发布封装补齐](R9F-W1-complete-package.md)**，定位`coordination-round9-pack-review-v1`，产品冻结仍61ebbe4。实际包8过4待补，见[报告](../../reports/COORDINATOR-R9.md)；不重做binary/前端/业务，不给W2/W3/W4派工、不新增worker。原4320按TTL结束，不恢复历史演示。下方均为已交付的历史任务。
+
 **当前：R8本轮代码修订已验收关闭，[原W1进入R9发布包准备](R9-W1-release-pack.md)**。
 共同冻结`coordination-round8-code-accepted-v1`，产品`9d26f66`/报告点`1d8dbd3`，
 见[验收记录](../../reports/COORDINATOR-R8B.md)。原W2/W3/W4暂不派工；不新增worker，
