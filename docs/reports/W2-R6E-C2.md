@@ -27,7 +27,7 @@
 | 创建 workspace | 403 | GET 404，未创建 | 201 | build succeeded |
 | 启动 workspace | 403 | 无新 build | 201 | job succeeded |
 | 停止 workspace | 403 | 仍 running | 201 | job succeeded，状态 stopped |
-| 改规格/参数 | 403 | 参数仍 cpu=4 | 201 | 新 build 参数 cpu=6 |
+| 改规格/参数 | 403 | 仍 stopped、无新 build、S 原参数 cpu=2 | 201 | 新 build 参数 cpu=6 |
 | 删除 workspace | 403 | 对象仍存在 | 201 | delete job succeeded，GET 410 |
 | 改名 | **500 + rbac: forbidden** | 名字仍 svc-main | 204 | 名字 svc-renamed |
 | 改用户资料 | **500 + rbac: forbidden** | name 仍 Service | 200 | name Service Renamed |
@@ -36,15 +36,32 @@
 | 创建用户 | 404 | 无 scuser 行 | 201 | scuser 出现 |
 
 - 404 行为官方隐藏存在性；ALL 对**相同** name/version/body 的 201 证明对象/请求有效。
-- 三处 500 均带结构化 `unauthorized: rbac: forbidden`，业务字段未变，ALL 同目标成功；
-  单独归类为官方错误码兼容差异，不改成 403、不改上游。
+- 三处 500 用**结构化 detail 精确匹配**：
+  - 改名/profile：`unauthorized: rbac: forbidden`
+  - 模板：`execute transaction: update template metadata: unauthorized: rbac: forbidden`
+  仅当 status=500、该 detail 精确相等、业务字段未变、同目标/同 body ALL 成功才认定被拒；
+  单独归类为官方 HTTP 错误码缺陷。负例（message 提及、detail 缺失、非 JSON、未知 detail 夹带、
+  错误 kind、非 500）均判失败，不靠正文包含。
+- RO 前后字段证据：stop 前后 build ID/状态不变；start 仍 stopped 且无新 build；改参前 stop job
+  succeeded 且状态 stopped，RO 后 build ID 不变、S 参数仍 cpu=2；delete RO 后 GET 仍 200 且未删除。
+- 模板 `terraform fmt -check` 通过。
 - 所有异步 ALL 操作轮询 `organizations/<org>/provisionerjobs/<id>` 至 succeeded。
 
 ## 命令与结果
 
 ```sh
-python3 scripts/experiment/auth5_scopes.py   # exit 0，29 项通过
+python3 scripts/experiment/auth5_scopes.py                # exit 0，31 项通过
+python3 scripts/experiment/auth5_scopes_cleanup_test.py   # 5/5，exit 0
+python3 scripts/experiment/auth5_oidc.py                  # 49 项，exit 0（共享 helper 回归）
 ```
+
+## 清理语义
+
+- `run()` 只在 `CREATE DATABASE` 成功后登记；tf 目录/配置准备、启动、业务、中断都在 run 内，
+  任何失败都进入 `main()` 的统一清理。
+- `main()` 消费 `cleanup_databases` 失败并返回 1；业务异常优先抛出。
+- 针对性测试 5/5：DROP 失败令 main 非零；业务异常保留；CREATE 成功后 setup 失败会清库且无残留；
+  CREATE 失败不登记；500 分类器正负例。
 
 ## 边界
 

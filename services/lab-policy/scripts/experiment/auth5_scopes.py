@@ -14,6 +14,27 @@ import auth5_migration as M
 
 RESULTS = []
 TF_MIRROR = "/tmp/tf-mirror"
+DBS = []
+TF_BIN = "/home/jay1an/coder/toolchain/bin/terraform"
+
+
+def authz_500(status, body, kind):
+    """Only the fixed v2.38.7 authorization detail strings count as a denial."""
+    if status != 500:
+        return False
+    try:
+        parsed = json.loads(body)
+    except Exception:
+        return False
+    if not isinstance(parsed, dict):
+        return False
+    detail = parsed.get("detail")
+    allowed = {
+        "workspace": "unauthorized: rbac: forbidden",
+        "user": "unauthorized: rbac: forbidden",
+        "template": "execute transaction: update template metadata: unauthorized: rbac: forbidden",
+    }
+    return isinstance(detail, str) and detail == allowed.get(kind)
 
 
 def record(name, ok, evidence):
@@ -67,24 +88,28 @@ def denied(status):
     return status in (403, 404)
 
 
-def main():
+def run():
     A.OUT.mkdir(parents=True, exist_ok=True); os.chmod(A.OUT, 0o700)
     port_ = A.port(); base = f"http://127.0.0.1:{port_}"
     A.ORIGINS.register(base)
     db = "auth5sc_" + uuid.uuid4().hex[:6]
-    A.psql(A.DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {db}")
-    A.DBS.append(db) if hasattr(A, "DBS") else None
-    dbs = [db]
-    tfdir = A.OUT / "tf"
-    tfdir.mkdir(exist_ok=True)
-    tfrc = tfdir / "terraformrc"
-    tfrc.write_text(f'''provider_installation {{
-  filesystem_mirror {{ path = "{TF_MIRROR}" include = ["registry.terraform.io/*/*"] }}
-  direct {{ exclude = ["registry.terraform.io/*/*"] }}
-}}
-''')
     coderd = None
     try:
+        A.psql(A.DSN_BASE + "/postgres?sslmode=disable", f"CREATE DATABASE {db}")
+        DBS.append(db)
+        tfdir = A.OUT / "tf"
+        tfdir.mkdir(exist_ok=True)
+        tfrc = tfdir / "terraformrc"
+        tfrc.write_text(f'''provider_installation {{
+  filesystem_mirror {{
+    path = "{TF_MIRROR}"
+    include = ["registry.terraform.io/*/*"]
+  }}
+  direct {{
+    exclude = ["registry.terraform.io/*/*"]
+  }}
+}}
+''')
         coderd = A.start_coderd(port_, A.DSN_BASE + f"/{db}?sslmode=disable",
                                 None,
                                 {"PATH": "/home/jay1an/coder/toolchain/bin:" + os.environ.get("PATH", ""),
@@ -106,6 +131,10 @@ def main():
             return st, text, text, None
 
         template_id, version_id = M.make_template(base, session, org, tfdir)
+        fmt = subprocess.run([TF_BIN, "fmt", "-check", str(tfdir / "template" / "main.tf")],
+                             capture_output=True, text=True)
+        record("C2-template-terraform-fmt", fmt.returncode == 0,
+               {"exit": fmt.returncode, "stderr": fmt.stderr[:120]})
         A.http("PATCH", base + f"/api/v2/templates/{template_id}",
                json_body={"allow_workspace_renames": True}, token=session)
         A_member = M.create_user(base, session, org, "membera", "membera@users.coder.invalid")
@@ -177,8 +206,14 @@ def main():
 
         # 2 stop running workspace
         pre = get_ws(main_ws)[1]
-        st_ro, _, _, _ = api("POST", f"/workspaces/{main_ws}/builds", {"transition": "stop"}, token=RO)
-        record("C2-stop-RO-denied", denied(st_ro), {"status": st_ro})
+        stop_ro_st, stop_ro_body, _, _ = api("POST", f"/workspaces/{main_ws}/builds", {"transition": "stop"}, token=RO)
+        post_ro = get_ws(main_ws)[1]
+        record("C2-stop-RO-denied", denied(stop_ro_st) and
+               post_ro.get("latest_build", {}).get("id") == pre.get("latest_build", {}).get("id") and
+               post_ro.get("latest_build", {}).get("status") == pre.get("latest_build", {}).get("status"),
+               {"status": stop_ro_st, "build_before": pre.get("latest_build", {}).get("id"),
+                "build_after": post_ro.get("latest_build", {}).get("id"),
+                "state_after": post_ro.get("latest_build", {}).get("status")})
         st_all, sbody, _, _ = api("POST", f"/workspaces/{main_ws}/builds", {"transition": "stop"}, token=ALL)
         stop_build = json.loads(sbody) if st_all in (200, 201) else {}
         job = M.wait_job(base, ALL, org, stop_build.get("job", {}).get("id"))
@@ -189,8 +224,15 @@ def main():
                 "before": pre.get("latest_build", {}).get("id")})
 
         # 3 start stopped workspace
+        stopped = get_ws(main_ws)[1]
         st_ro, _, _, _ = api("POST", f"/workspaces/{main_ws}/builds", {"transition": "start"}, token=RO)
-        record("C2-start-RO-denied", denied(st_ro), {"status": st_ro})
+        after_start_ro = get_ws(main_ws)[1]
+        record("C2-start-RO-denied", denied(st_ro) and
+               after_start_ro.get("latest_build", {}).get("id") == stopped.get("latest_build", {}).get("id") and
+               after_start_ro.get("latest_build", {}).get("status") == "stopped",
+               {"status": st_ro, "build_before": stopped.get("latest_build", {}).get("id"),
+                "build_after": after_start_ro.get("latest_build", {}).get("id"),
+                "state_after": after_start_ro.get("latest_build", {}).get("status")})
         st_all, sbody, _, _ = api("POST", f"/workspaces/{main_ws}/builds", {"transition": "start"}, token=ALL)
         start_build = json.loads(sbody) if st_all in (200, 201) else {}
         job = M.wait_job(base, ALL, org, start_build.get("job", {}).get("id"))
@@ -198,10 +240,21 @@ def main():
 
         # 4 change spec/params: stop first, then start with rich_parameter_values
         st_all, sbody, _, _ = api("POST", f"/workspaces/{main_ws}/builds", {"transition": "stop"}, token=ALL)
-        M.wait_job(base, ALL, org, json.loads(sbody)["job"]["id"])
+        stop_job = M.wait_job(base, ALL, org, json.loads(sbody)["job"]["id"])
+        pre_change = get_ws(main_ws)[1]
+        pre_params = {p["name"]: p["value"] for p in
+                      json.loads(api("GET", f"/workspacebuilds/{pre_change['latest_build']['id']}/parameters", token=ALL)[1])}
+        record("C2-change-params-precondition-stopped",
+               stop_job.get("status") == "succeeded" and pre_change["latest_build"]["status"] == "stopped",
+               {"job": stop_job.get("status"), "status": pre_change["latest_build"]["status"]})
         change = {"transition": "start", "rich_parameter_values": [{"name": "cpu", "value": "6"}]}
         st_ro, _, _, _ = api("POST", f"/workspaces/{main_ws}/builds", change, token=RO)
-        record("C2-change-params-RO-denied", denied(st_ro), {"status": st_ro})
+        after_change_ro = get_ws(main_ws)[1]
+        record("C2-change-params-RO-denied", denied(st_ro) and
+               after_change_ro.get("latest_build", {}).get("id") == pre_change["latest_build"]["id"] and
+               pre_params.get("cpu") == "2",
+               {"status": st_ro, "build_before": pre_change["latest_build"]["id"],
+                "build_after": after_change_ro.get("latest_build", {}).get("id"), "pre_params": pre_params})
         st_all, cbody, _, _ = api("POST", f"/workspaces/{main_ws}/builds", change, token=ALL)
         cb = json.loads(cbody) if st_all in (200, 201) else {}
         job = M.wait_job(base, ALL, org, cb.get("job", {}).get("id"))
@@ -213,7 +266,10 @@ def main():
 
         # 5 delete created workspace
         st_ro, _, _, _ = api("POST", f"/workspaces/{created.get('id')}/builds", {"transition": "delete"}, token=RO)
-        record("C2-delete-RO-denied", denied(st_ro), {"status": st_ro})
+        still_st, still_ws = get_ws(created.get("id"))
+        record("C2-delete-RO-denied", denied(st_ro) and still_st == 200 and
+               (still_ws.get("latest_build") or {}).get("status") != "deleted",
+               {"status": st_ro, "get": still_st})
         st_all, dbody, _, _ = api("POST", f"/workspaces/{created.get('id')}/builds", {"transition": "delete"}, token=ALL)
         db_ = json.loads(dbody) if st_all in (200, 201) else {}
         job = M.wait_job(base, ALL, org, db_.get("job", {}).get("id"))
@@ -226,7 +282,8 @@ def main():
         # 6 rename (official 500 + rbac detail is a documented HTTP defect)
         st_ro, _, rbody, _ = api("PATCH", f"/workspaces/{main_ws}", {"name": "svc-renamed"}, token=RO)
         name_after_ro = get_ws(main_ws)[1].get("name")
-        record("C2-rename-RO-denied-500-rbac", st_ro == 500 and "rbac: forbidden" in rbody and name_after_ro == "svc-main",
+        record("C2-rename-RO-denied-500-rbac", authz_500(st_ro, rbody, "workspace") and
+               name_after_ro == "svc-main",
                {"status": st_ro, "detail": rbody[:120], "name": name_after_ro})
         st_all, _, _, _ = api("PATCH", f"/workspaces/{main_ws}", {"name": "svc-renamed"}, token=ALL)
         name_after_all = get_ws(main_ws)[1].get("name")
@@ -237,7 +294,7 @@ def main():
         prof = {"username": "svc", "name": "Service Renamed"}
         st_ro, pbody_ro, _, _ = api("PUT", f"/users/{S}/profile", prof, token=RO)
         me_now = api("GET", "/users/me", token=ALL)[1]
-        profile_denied = denied(st_ro) or (st_ro == 500 and "rbac: forbidden" in pbody_ro)
+        profile_denied = denied(st_ro) or authz_500(st_ro, pbody_ro, "user")
         record("C2-profile-RO-denied", profile_denied and json.loads(me_now).get("name") == "Service",
                {"status": st_ro, "detail": pbody_ro[:120], "name": json.loads(me_now).get("name")})
         st_all, _, _, _ = api("PUT", f"/users/{S}/profile", prof, token=ALL)
@@ -249,7 +306,7 @@ def main():
         meta = {"description": "scoped-matrix"}
         st_ro, tbody_ro, _, _ = api("PATCH", f"/templates/{template_id}", meta, token=RO)
         before_desc = json.loads(api("GET", f"/templates/{template_id}", token=ALL)[1]).get("description", "")
-        meta_denied = denied(st_ro) or (st_ro == 500 and "rbac: forbidden" in tbody_ro)
+        meta_denied = denied(st_ro) or authz_500(st_ro, tbody_ro, "template")
         record("C2-template-meta-RO-denied", meta_denied and before_desc != "scoped-matrix",
                {"status": st_ro, "detail": tbody_ro[:120], "description": before_desc})
         st_all, _, _, _ = api("PATCH", f"/templates/{template_id}", meta, token=ALL)
@@ -274,7 +331,7 @@ def main():
              "password": "ValidPassw0rd!", "organization_ids": [org]}
         st_ro, ub_ro, _, _ = api("POST", "/users", u, token=RO)
         users_before = json.loads(api("GET", "/users", token=ALL)[1]).get("users", [])
-        user_denied = denied(st_ro) or (st_ro == 500 and "rbac: forbidden" in ub_ro)
+        user_denied = denied(st_ro) or authz_500(st_ro, ub_ro, "user")
         record("C2-create-user-RO-denied", user_denied and not any(x["username"] == "scuser" for x in users_before),
                {"status": st_ro, "detail": ub_ro[:120]})
         st_all, _, _, _ = api("POST", "/users", u, token=ALL)
@@ -293,11 +350,18 @@ def main():
                     proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     proc.kill(); proc.wait()
-        for name in dbs:
-            try:
-                A.psql(A.DSN_BASE + "/postgres?sslmode=disable", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
-            except Exception as exc:
-                print("cleanup failed", name, str(exc)[:120], file=sys.stderr)
+
+def main():
+    rc = 0
+    error = None
+    try:
+        rc = run()
+    except BaseException as exc:
+        error = exc
+    failures = A.cleanup_databases(DBS)
+    if error is not None:
+        raise error
+    return 1 if failures else rc
 
 
 if __name__ == "__main__":
