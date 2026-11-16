@@ -55,8 +55,8 @@
  "databaseStorage": {
   "dataPV": "candidate-pg-data",
   "backupPV": "candidate-pg-backups",
-  "dataPath": "/data/lab-platform-r8/postgres",
-  "backupPath": "/data/lab-platform-r8/postgres-backups",
+  "dataPath": "/data/lab-candidate-r8/postgres",
+  "backupPath": "/data/lab-candidate-r8/postgres-backups",
   "capacity": "20Gi"
  }
 }

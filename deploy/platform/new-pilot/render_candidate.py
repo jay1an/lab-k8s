@@ -143,6 +143,54 @@ def render(data):
     return document
 
 
+def render_postgres(document, data):
+    storage = data["databaseStorage"]
+    namespace = data["namespace"]
+    digest = "public.ecr.aws/docker/library/postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+    docs = []
+    for name, path, capacity in ((storage["dataPV"], storage["dataPath"], storage["capacity"]),
+                                 (storage["backupPV"], storage["backupPath"], "50Gi")):
+        docs += [
+            {"apiVersion": "v1", "kind": "PersistentVolume",
+             "metadata": {"name": name, "labels": {"app.kubernetes.io/managed-by": "lab-storage"}},
+             "spec": {"capacity": {"storage": capacity}, "accessModes": ["ReadWriteOnce"], "storageClassName": "",
+                      "persistentVolumeReclaimPolicy": "Retain", "claimRef": {"namespace": namespace, "name": name},
+                      "local": {"path": path},
+                      "nodeAffinity": {"required": {"nodeSelectorTerms": [{"matchExpressions": [
+                          {"key": "kubernetes.io/hostname", "operator": "In", "values": ["lab-control-01"]}]}]}}}},
+            {"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+             "metadata": {"name": name, "namespace": namespace},
+             "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "", "volumeName": name,
+                      "resources": {"requests": {"storage": capacity}}}}]
+    docs += [
+        {"apiVersion": "v1", "kind": "Service", "metadata": {"name": "postgres", "namespace": namespace},
+         "spec": {"selector": {"app.kubernetes.io/name": "postgres"},
+                  "ports": [{"name": "postgres", "port": 5432, "targetPort": 5432}]}},
+        {"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "postgres", "namespace": namespace},
+         "spec": {"serviceName": "postgres", "replicas": 1,
+                  "selector": {"matchLabels": {"app.kubernetes.io/name": "postgres"}},
+                  "template": {"metadata": {"labels": {"app.kubernetes.io/name": "postgres"}},
+                               "spec": {"nodeSelector": {"kubernetes.io/hostname": "lab-control-01"},
+                                        "tolerations": [{"key": "node-role.kubernetes.io/control-plane", "operator": "Exists", "effect": "NoSchedule"}],
+                                        "securityContext": {"runAsNonRoot": True, "runAsUser": 999, "runAsGroup": 999, "fsGroup": 999},
+                                        "containers": [{"name": "postgres", "image": digest, "imagePullPolicy": "IfNotPresent",
+                                                        "args": ["postgres", "-c", "max_connections=200"],
+                                                        "env": [{"name": "PGDATA", "value": "/var/lib/postgresql/18/docker"},
+                                                                {"name": "POSTGRES_USER", "valueFrom": {"secretKeyRef": {"name": "candidate-postgres-auth", "key": "POSTGRES_USER"}}},
+                                                                {"name": "POSTGRES_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "candidate-postgres-auth", "key": "POSTGRES_PASSWORD"}}},
+                                                                {"name": "POSTGRES_DB", "valueFrom": {"secretKeyRef": {"name": "candidate-postgres-auth", "key": "POSTGRES_DB"}}}],
+                                                        "ports": [{"name": "postgres", "containerPort": 5432}],
+                                                        "volumeMounts": [{"name": "data", "mountPath": "/var/lib/postgresql"},
+                                                                         {"name": "run", "mountPath": "/var/run/postgresql"},
+                                                                         {"name": "tmp", "mountPath": "/tmp"}],
+                                                        "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}, "readOnlyRootFilesystem": True}}],
+                                        "volumes": [{"name": "data", "persistentVolumeClaim": {"claimName": storage["dataPV"]}},
+                                                    {"name": "run", "emptyDir": {"sizeLimit": "64Mi"}},
+                                                    {"name": "tmp", "emptyDir": {"sizeLimit": "256Mi"}}]}}}}]
+    import yaml as _yaml
+    return _yaml.safe_dump_all(docs, sort_keys=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", required=True)
@@ -159,6 +207,9 @@ def main():
         extra = Path(args.outdir)
         if extra.exists(): raise SystemExit("outdir exists; refusing to overwrite")
         extra.mkdir(parents=True, mode=0o700)
+        if not document["executable"]:
+            (extra / "plan.json").write_text(json.dumps(document, indent=1) + "\n")
+            return 3
         def write(name, value):
             (extra / name).write_text((value if isinstance(value, str) else json.dumps(value, indent=1)) + "\n")
         write("plan.json", document)
@@ -191,7 +242,7 @@ def main():
                  "spec": {"accessModes": ["ReadWriteMany"], "volumeMode": "Filesystem", "storageClassName": "",
                           "volumeName": home["volume"], "resources": {"requests": {"storage": home["capacity"]}}}}]
         write("volumes.json", {"apiVersion": "v1", "kind": "List", "items": volumes})
-        write("postgres.yaml", Path(__file__).with_name("postgres-candidate.yaml").read_text())
+        write("postgres.yaml", render_postgres(document, data))
     print(json.dumps({"executable": document["executable"], "blockedReason": document["blockedReason"],
                       "homes": len(document["homes"]), "output": str(output),
                       "sha256": hashlib.sha256(body.encode()).hexdigest()}))

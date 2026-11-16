@@ -8,7 +8,7 @@ spec:
   storageClassName: ""
   persistentVolumeReclaimPolicy: Retain
   claimRef: {namespace: lab-candidate-r8, name: candidate-pg-data}
-  local: {path: /data/lab-platform-r8/postgres}
+  local: {path: /data/lab-candidate-r8/postgres}
   nodeAffinity: {required: {nodeSelectorTerms: [{matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [lab-control-01]}]}]}}
 ---
 apiVersion: v1
@@ -20,7 +20,7 @@ spec:
   storageClassName: ""
   persistentVolumeReclaimPolicy: Retain
   claimRef: {namespace: lab-candidate-r8, name: candidate-pg-backups}
-  local: {path: /data/lab-platform-r8/postgres-backups}
+  local: {path: /data/lab-candidate-r8/postgres-backups}
   nodeAffinity: {required: {nodeSelectorTerms: [{matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [lab-control-01]}]}]}}
 ---
 apiVersion: v1
@@ -35,20 +35,20 @@ spec: {accessModes: [ReadWriteOnce], storageClassName: "", volumeName: candidate
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: candidate-postgres, namespace: lab-candidate-r8}
+metadata: {name: postgres, namespace: lab-candidate-r8}
 spec:
-  selector: {app.kubernetes.io/name: candidate-postgres}
+  selector: {app.kubernetes.io/name: postgres}
   ports: [{name: postgres, port: 5432, targetPort: 5432}]
 ---
 apiVersion: apps/v1
 kind: StatefulSet
-metadata: {name: candidate-postgres, namespace: lab-candidate-r8}
+metadata: {name: postgres, namespace: lab-candidate-r8}
 spec:
-  serviceName: candidate-postgres
+  serviceName: postgres
   replicas: 1
-  selector: {matchLabels: {app.kubernetes.io/name: candidate-postgres}}
+  selector: {matchLabels: {app.kubernetes.io/name: postgres}}
   template:
-    metadata: {labels: {app.kubernetes.io/name: candidate-postgres}}
+    metadata: {labels: {app.kubernetes.io/name: postgres}}
     spec:
       nodeSelector: {kubernetes.io/hostname: lab-control-01}
       tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]
@@ -60,9 +60,9 @@ spec:
           args: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=256MB"]
           env:
             - {name: PGDATA, value: /var/lib/postgresql/18/docker}
-            - {name: POSTGRES_USER, valueFrom: {secretKeyRef: {name: candidate-postgres-auth, key: POSTGRES_USER}}}
-            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: candidate-postgres-auth, key: POSTGRES_PASSWORD}}}
-            - {name: POSTGRES_DB, valueFrom: {secretKeyRef: {name: candidate-postgres-auth, key: POSTGRES_DB}}}
+            - {name: POSTGRES_USER, valueFrom: {secretKeyRef: {name: postgres-auth, key: POSTGRES_USER}}}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: postgres-auth, key: POSTGRES_PASSWORD}}}
+            - {name: POSTGRES_DB, valueFrom: {secretKeyRef: {name: postgres-auth, key: POSTGRES_DB}}}
           ports: [{name: postgres, containerPort: 5432}]
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql}
