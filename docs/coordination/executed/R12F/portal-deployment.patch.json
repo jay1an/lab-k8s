@@ -1,0 +1,149 @@
+{
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "lab.example/portal-revision": "r12f"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "emptyDir": {
+              "sizeLimit": "32Mi"
+            },
+            "name": "cache"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "16Mi"
+            },
+            "name": "tmp"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "4Mi"
+            },
+            "name": "run"
+          },
+          {
+            "name": "portal-site",
+            "projected": {
+              "defaultMode": 292,
+              "sources": [
+                {
+                  "configMap": {
+                    "name": "lab-portal-static-r12f",
+                    "items": [
+                      {
+                        "key": "asset-0",
+                        "path": "assets/index-OfqaZCfi.js"
+                      },
+                      {
+                        "key": "asset-1",
+                        "path": "assets/index-dpnSU6BP.css"
+                      },
+                      {
+                        "key": "asset-2",
+                        "path": "index.html"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "lab-portal-identity",
+                    "items": [
+                      {
+                        "key": "identity-config.json",
+                        "path": "identity-config.json"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "containers": [
+          {
+            "image": "localhost/lab-portal@sha256:22d71613f14b9af9080c173bdec9eed8be260432b5eaeb33b33ec4269ef57eb5",
+            "imagePullPolicy": "IfNotPresent",
+            "livenessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/healthz",
+                "port": "http",
+                "scheme": "HTTP"
+              },
+              "initialDelaySeconds": 10,
+              "periodSeconds": 20,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "name": "portal",
+            "ports": [
+              {
+                "containerPort": 8080,
+                "name": "http",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/healthz",
+                "port": "http",
+                "scheme": "HTTP"
+              },
+              "initialDelaySeconds": 3,
+              "periodSeconds": 10,
+              "successThreshold": 1,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "cpu": "250m",
+                "memory": "128Mi"
+              },
+              "requests": {
+                "cpu": "50m",
+                "memory": "64Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true
+            },
+            "terminationMessagePath": "/dev/termination-log",
+            "terminationMessagePolicy": "File",
+            "volumeMounts": [
+              {
+                "mountPath": "/var/cache/nginx",
+                "name": "cache"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "tmp"
+              },
+              {
+                "mountPath": "/var/run",
+                "name": "run"
+              },
+              {
+                "name": "portal-site",
+                "mountPath": "/usr/share/nginx/html",
+                "readOnly": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

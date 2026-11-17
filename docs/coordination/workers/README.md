@@ -1,6 +1,6 @@
 # Worker 提示词
 
-**R12验收后只原W1/W4收尾，W2通过。** [中央结果](../../reports/COORDINATOR-R12.md)。只发 [W1启动与接线](R12F-W1-collector-start.md)、[W4页面收尾](R12F-W4-page-closure.md)。W3暂停，不新增worker，不重复已过浏览器流程/旧矩阵/整包SHA。
+**R12F页面已上线并通过真实浏览器10项，仅原W1/W4小收尾。** [最新验收](../../reports/COORDINATOR-R12F.md)。发给原W1：[残留采集配置](R12G-W1-final-wiring.md)；发给原W4：[Coder导航实物与无GPU按钮](R12G-W4-coder-navigation.md)。W2关闭/W3暂停，不新开worker、不重跑认证矩阵或整包SHA。计算节点镜像导入已请用户终端执行，实际采集部署由统筹继续，worker不碰live/root。
 
 **R12恢复原W1/W2/W4，不新增worker；W3暂不启动。** [本轮反馈](../PORTAL-REVIEW-R12.md)。提示词：[W4先退出和资源页](R12-W4-portal.md)、[W2身份配置](R12-W2-identity.md)、[W1真实GPU](R12-W1-resources.md)。用户要求快速开发+目标功能测试，取消例行整包SHA/重复发布封装；不重跑旧矩阵，不改live/root/私有数据。三者可并行，统筹合流部署和真实页面验收。
 

@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R12F：新版门户已上线并通过真实浏览器10项，原W1/W4仅小收尾**：读 `docs/reports/COORDINATOR-R12F.md` 和 `docs/coordination/executed/R12F/README.md`。中央914e055的新HTML/JS/CSS以只读ConfigMap挂载，身份JSON已更正；实际两身份完整退出/换账号、三节点/无GPU控制节点/用量条通过。采集镜像非root只读根+假SMI/API第二次更新通过，尚未导入计算节点/部署；已请用户终端复制并导入两节点，等待结果后统筹继续，不重复询问已授权功能范围。源清单旧telemetry env/RBAC及NVIDIA utility配置仍需原W1按R12G-W1-final-wiring.md补；Coder support-links实际受Appearance限制未显示、AI隐藏未实施、无GPU逐卡按钮未隐藏，由原W4按R12G-W4-coder-navigation.md交小前端实物。W2关闭/W3暂停、不新worker、不重跑旧矩阵/整包SHA。无Home/工作区/准入/GPU任务或网关变更，旧数据保留。
+
 - **R12合流验收：W2通过，仅原W1/W4收尾**：读 `docs/reports/COORDINATOR-R12.md`。新正式前端+W2配置+真实A1后端的真实浏览器9项、配置组合5项、相关前端23项和Go测试过，Mac信任已生效；线上尚未替换。W1采集写读Namespace错位、baseline/hostPath冲突、Docker入口目录问题；W4缺锚点生产构建仍成功、真实control(null physical/0 capacity)仍显示GPU、型号分组复用全局分配数、AI隐藏未证明。只按R12F-W1-collector-start.md/R12F-W4-page-closure.md继续，W2关闭、W3暂停、不新增worker、不重做已过认证/整包SHA。无本轮采集器或现网前端部署。
 - **用户最新要求：快速功能迭代、做好真实测试，取消例行繁琐校验**：日常修改不重复整包SHA对账、不重做发布封装/旧全套矩阵；直接改功能、测目标流程、看页面。必要认证校验和用户既有root/数据保留约定仍适用。
 - **R12网页反馈正在修复，不能把A1接口通过当完整网页通过**：读 `docs/coordination/PORTAL-REVIEW-R12.md`。已确认Mac根CA未信任、生产退出JSON缺schema_version且正式JS trustedIssuer=void0、unknown GPU被误标过期；用户确认要隐藏AI Agent聊天页，NAS不会加入K8s。复用原W1/W2/W4，按workers/R12-W1-resources.md、R12-W2-identity.md、R12-W4-portal.md做GPU采集/配置producer/退出与资源界面；W3暂停，不新开worker。worker只本机开发和必要测试，统筹合流上线，不重放A1账号/库或旧候选。生产网页退出尚有已确认缺陷，尚未修好。

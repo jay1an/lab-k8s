@@ -1,0 +1,8 @@
+[
+  {
+    "name": "返回实验室门户",
+    "target": "/lab/",
+    "icon": "star",
+    "location": "navbar"
+  }
+]
