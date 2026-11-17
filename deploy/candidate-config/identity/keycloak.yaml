@@ -21,13 +21,17 @@ spec:
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: keycloak
-          image: quay.io/keycloak/keycloak@sha256:REPLACE_KEYCLOAK_DIGEST
-          args: ["start", "--http-enabled=true", "--hostname-strict=true",
+          # Built in R11 from the fixed 26.8.2 base; see image/Containerfile and
+          # target/r11-keycloak for archive/config digests. This is the tested
+          # local OCI manifest digest, not an image ID.
+          image: localhost/lab-keycloak@sha256:111d57b9d6704a9e70678213ca1d39da99ff3e5f1d856eb3fe982e91171d2f0c
+          args: ["start", "--optimized", "--http-enabled=true", "--hostname-strict=true",
                  "--hostname=https://idp-candidate.lab.internal",
-                 "--proxy-headers=xforwarded", "--db=postgres",
+                 "--proxy-headers=xforwarded",
                  "--db-url-host=postgres.lab-candidate-r8.svc.cluster.local",
+                 "--db-url-port=5432",
                  "--db-url-database=keycloak_candidate_r8",
-                 "--health-enabled=true", "--metrics-enabled=false"]
+                 "--http-management-port=9000"]
           env:
             - name: KC_DB_USERNAME
               valueFrom: {secretKeyRef: {name: lab-idp-db, key: username}}
