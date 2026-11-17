@@ -1,0 +1,16 @@
+{
+  "phase": "A1",
+  "private_bundle": "/home/jay1an/coder/development/target/prepare-a1-68d115ec",
+  "original_preparation_ref": "c67f46bbbbf4ea19c11d5c8d54126fd63e4c3b94",
+  "user_authorized": true,
+  "cluster_applied": true,
+  "effective_nonsecret_objects": 29,
+  "secrets_created": 11,
+  "secrets_in_backfill": false,
+  "operational_overrides": [
+    "explicit Coder command /opt/coder",
+    "candidate IdP GET/POST backchannel rules for actual Calico control block 172.20.242.0/26"
+  ],
+  "server_checks_passed": 17,
+  "browser_acceptance_pending": true
+}

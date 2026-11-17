@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
+
 A1用户已明确批准“执行候选应用与入口阶段”，[授权执行记录](../reports/COORDINATOR-A1.md)。预检/校验/baseline已完成，当前等待服务器终端sudo执行固定包主机入口；拿到成功记录后继续已批准A1，不重复询问范围、不重跑A0。四worker继续暂停，不扩展到Home/准入/工作区/旧账号迁移。
 
 A1[候选服务与入口准备验收完成](../reports/COORDINATOR-A1-PREP.md)，[联合执行包](JOINT-A1.md)已具体列明40新对象、四镜像、两测试身份、只读Resources权限、追加网关和两域名映射/回滚。用户选择的独立CA已本地签发，未部署；实际Caddy本机36/36与现场只读9/9通过。尚待本阶段明确执行确认，A0不重跑，四worker继续暂停。Home/Runtime准入/工作区/CPU-GPU/旧账号迁移和终端IDE不在A1范围。

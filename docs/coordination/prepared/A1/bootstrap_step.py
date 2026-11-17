@@ -69,6 +69,8 @@ def main():
     ap.add_argument("--bundle", required=True, type=Path)
     ap.add_argument("--step", required=True, choices=("realm", "users"))
     ap.add_argument("--execute", action="store_true")
+    ap.add_argument("--resume-owner-created", action="store_true",
+                    help="resume only before the identity helper has ever started")
     a = ap.parse_args()
     b = a.bundle.resolve()
     if not a.execute:
@@ -79,7 +81,12 @@ def main():
         raise SystemExit("approved host phase not recorded; refusing bootstrap")
     # Do not resume partially completed account creation by guessing.
     marker = b / "private" / ("bootstrap-" + a.step + "-started.json")
-    private_write(marker, json.dumps({"step": a.step, "started": True}) + "\n")
+    if a.resume_owner_created:
+        if a.step != "users" or not marker.exists() or not (b / "private/coder-first-user.json").exists() or (b / "private/worker-bootstrap.log").exists():
+            raise SystemExit("owner-only resume checkpoint does not match; refusing")
+        private_write(b / "private/bootstrap-users-resume-owner-created.json", '{"resume_owner_created":true}\n')
+    else:
+        private_write(marker, json.dumps({"step": a.step, "started": True}) + "\n")
     inputs = json.loads((b / "private/a1-inputs.json").read_text())
     cfg = yaml.safe_load((b / "cluster-inputs.yaml").read_text())
     sys.path.insert(0, str(b / "tools/identity"))
@@ -114,12 +121,19 @@ def main():
         with tunnel("lab-coder-official", "coder", 3000, b) as coder:
             client.allow(coder)
             st, _ = client.request("GET", coder + "/api/v2/users/first")
-            if st != 404:
-                raise RuntimeError("Coder already initialized or not ready; refuse first-user replay")
-            first = call("POST", coder + "/api/v2/users/first", {"email": inputs["coder_owner_email"], "username": inputs["coder_owner_username"], "password": inputs["coder_owner_password"], "name": "Candidate Maintenance"}, statuses=(201,))
+            if a.resume_owner_created:
+                if st != 200:
+                    raise RuntimeError("owner-only checkpoint exists but first-user probe differs")
+                first = json.loads((b / "private/coder-first-user.json").read_text())
+            else:
+                if st != 404:
+                    raise RuntimeError("Coder already initialized or not ready; refuse first-user replay")
+                first = call("POST", coder + "/api/v2/users/first", {"email": inputs["coder_owner_email"], "username": inputs["coder_owner_username"], "password": inputs["coder_owner_password"], "name": "Candidate Maintenance"}, statuses=(201,))
             uid(first["user_id"]); uid(first["organization_id"])
-            private_write(b / "private/coder-first-user.json", json.dumps(first, indent=2) + "\n")
-            owner = call("POST", coder + "/api/v2/users/login", {"email": inputs["coder_owner_email"], "password": inputs["coder_owner_password"]})["session_token"]
+            if not a.resume_owner_created:
+                private_write(b / "private/coder-first-user.json", json.dumps(first, indent=2) + "\n")
+            owner = call("POST", coder + "/api/v2/users/login", {"email": inputs["coder_owner_email"], "password": inputs["coder_owner_password"]}, statuses=(201,))["session_token"]
+            assert call("GET", coder + "/api/v2/users/me", token=owner)["id"] == first["user_id"]
             env = {**os.environ, "IDP_ADMIN_TOKEN": admin, "CODER_ADMIN_TOKEN": owner,
                    "LAB_IDP_MEMBER_PASSWORD": inputs["passwords"]["member"], "LAB_IDP_ADMIN_PASSWORD": inputs["passwords"]["admin"],
                    "LAB_IDP_CLIENT_SECRET": inputs["client_secret"]}

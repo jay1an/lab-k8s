@@ -150,6 +150,9 @@ def main():
     cp = coder["spec"]["template"]["spec"]
     cc = cp["containers"][0]
     cc["image"] = "ghcr.io/coder/coder@sha256:16d20b8bdda73cda5eb5f00d3992dc1a18f797f41422099761a798756dfdcc74"
+    # The official OCI entrypoint is ['/opt/coder', 'server']. Kubernetes args
+    # would otherwise produce `coder server server ...` with our explicit args.
+    cc["command"] = ["/opt/coder"]
     cp["hostAliases"] = [{"ip": HOST, "hostnames": ["idp-candidate.lab.internal", "coder-candidate.lab.internal"]}]
     cp["volumes"][0]["persistentVolumeClaim"]["claimName"] = "lab-platform-runtime"
     cp["volumes"].append({"name": "candidate-ca", "configMap": {"name": "candidate-ca"}})
