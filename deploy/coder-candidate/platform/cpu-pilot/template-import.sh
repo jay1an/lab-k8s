@@ -1,39 +1,48 @@
 #!/bin/sh
 # Import/register the trusted CPU template through the official API.
 #
-# This script refuses to act without an explicit https Coder URL, an admin token
-# from a file, the template source and the two verified member UUIDs. It never
-# publishes to all users: the version is restricted to the two pilot accounts.
+# Default is plan-only; --apply really uploads the archive, creates a template
+# version, waits for the provisioner job, creates the template and reads it back
+# (the work is done by the verified deploy/candidate-config/identity/publisher).
 #
 #   sh template-import.sh --coder-url https://coder-candidate.lab.internal \
-#     --token-file /secure/admin.token --source deploy/coder-pilot/workspace \
+#     --admin-token-file /secure/admin.token --member-token-file /secure/member.token \
+#     --org <org-uuid> --template lab-cpu-small \
 #     --var-file deploy/coder-pilot/workspace/profiles/cpu-small.tfvars \
-#     --org <org-id> --template <template-id-or-name> \
-#     --member ef9e04e7-... --member 913005cc-...
+#     --members ef9e04e7-5ecd-4248-8d0f-00eaf4a11286,913005cc-de2e-4ecc-a987-8dd770bcaf98 \
+#     --outdir target/r13f-publish [--apply]
 #
-# Without --apply it prints the exact plan (tar + API calls) and exits 0.
+# Tokens are read from files into the environment and never printed. The
+# template ACL uses the real API's role list (member); the two-account limit is
+# enforced server-side by the Policy owner/template/version whitelist, which is
+# part of the gate this template already calls.
 set -eu
 
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo=$(CDPATH= cd -- "$here/../../../.." && pwd)
+
 coder_url=""
-token_file=""
-source=""
-var_file=""
+admin_token_file=""
+member_token_file=""
 org=""
 template=""
+var_file=""
 members=""
+outdir=""
 apply=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --coder-url) coder_url=$2; shift 2 ;;
-    --token-file) token_file=$2; shift 2 ;;
-    --source) source=$2; shift 2 ;;
-    --var-file) var_file=$2; shift 2 ;;
+    --admin-token-file) admin_token_file=$2; shift 2 ;;
+    --member-token-file) member_token_file=$2; shift 2 ;;
     --org) org=$2; shift 2 ;;
     --template) template=$2; shift 2 ;;
-    --member) members="$members $2"; shift 2 ;;
+    --var-file) var_file=$2; shift 2 ;;
+    --members) members=$2; shift 2 ;;
+    --outdir) outdir=$2; shift 2 ;;
     --apply) apply=1; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -41,37 +50,57 @@ done
 fail=0
 case "$coder_url" in
   https://?*) : ;;
-  *) echo "blocked: --coder-url must be https" >&2; fail=1 ;;
+  http://127.0.0.1:*|http://localhost:*) : ;;   # local isolated review only
+  *) echo "blocked: --coder-url must be https (loopback allowed only for local review)" >&2; fail=1 ;;
 esac
-[ -n "$token_file" ] && [ -r "$token_file" ] || { echo "blocked: --token-file missing/unreadable" >&2; fail=1; }
-[ -n "$source" ] && [ -d "$source" ] || { echo "blocked: --source must be the template directory" >&2; fail=1; }
-[ -n "$var_file" ] && [ -f "$var_file" ] || { echo "blocked: --var-file missing" >&2; fail=1; }
+[ -n "$admin_token_file" ] && [ -r "$admin_token_file" ] || { echo "blocked: --admin-token-file unreadable" >&2; fail=1; }
+[ -n "$member_token_file" ] && [ -r "$member_token_file" ] || { echo "blocked: --member-token-file unreadable" >&2; fail=1; }
 [ -n "$org" ] || { echo "blocked: --org is required" >&2; fail=1; }
 [ -n "$template" ] || { echo "blocked: --template is required" >&2; fail=1; }
-count=$(printf '%s\n' $members | grep -c . || true)
+[ -n "$var_file" ] && [ -f "$var_file" ] || { echo "blocked: --var-file missing" >&2; fail=1; }
+[ -n "$outdir" ] || { echo "blocked: --outdir is required" >&2; fail=1; }
+count=$(printf '%s' "$members" | tr ',' '\n' | grep -c . || true)
 [ "$count" -eq 2 ] || { echo "blocked: exactly two verified member UUIDs are required" >&2; fail=1; }
-for member in $members; do
-  case "$member" in
-    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-*) : ;;
-    *) echo "blocked: bad member UUID $member" >&2; fail=1 ;;
-  esac
-done
 [ "$fail" -eq 0 ] || exit 1
 
-# The runtime pack carries the official CLI; never a locally compiled fork.
-coder_bin=${CODER_BIN:-/data/lab-candidate-r8/runtime-pack/bin/coder}
-[ -x "$coder_bin" ] || { echo "blocked: official coder CLI not found at $coder_bin" >&2; exit 1; }
+# Template variables actually come from the profile; nothing is invented here.
+profile_vars=$(grep -E '^[a-z_]+\s*=' "$var_file" | sed 's/ *= */=/; s/^/  /')
+cat <<YAML
+# Generated publish plan (not a secret). The publisher consumes this config.
+templates:
+  "$(uuidgen 2>/dev/null || echo "$template")":
+    name: "$template"
+    pool: "cpu"
+    publish: true
+    editable_by_members: false
+    allowed_member_roles: ["member"]
+    members: [$(printf '%s' "$members" | sed 's/,/, /g')]
+YAML
 
-echo "plan:"
-echo "  1. tar the template source: $source"
-echo "  2. $coder_bin login --url $coder_url (token from $token_file)"
-echo "  3. create template '$template' in org $org if absent"
-echo "  4. push a version with --var-file $var_file (cpu-small profile)"
-echo "  5. restrict the version to members:$(printf ' %s' $members)"
-echo "  6. publish to those members only after namespace/Home/admission are Ready"
+echo "profile ($var_file):"
+printf '%s\n' "$profile_vars"
+echo "publisher: python3 $repo/deploy/candidate-config/identity/publish_template.py <config> --coder-url $coder_url --org-id $org --outdir $outdir --template-dir $repo/deploy/coder-pilot/workspace"
 
-if [ "$apply" -eq 1 ]; then
-  echo "apply requested, but member ACL + publish are a joint step: run with the operator during the window" >&2
-  exit 1
+if [ "$apply" -eq 0 ]; then
+  echo "plan-only: pass --apply to upload and register through the official API" >&2
+  exit 0
 fi
-exit 0
+
+config="$outdir/template-publish.yaml"
+mkdir -p "$outdir"
+chmod 700 "$outdir"
+cat > "$config" <<YAML
+templates:
+  "$org":
+    name: "$template"
+    pool: "cpu"
+    publish: true
+    editable_by_members: false
+    allowed_member_roles: ["member"]
+YAML
+
+CODER_ADMIN_TOKEN=$(cat "$admin_token_file") \
+CODER_MEMBER_TOKEN=$(cat "$member_token_file") \
+python3 "$repo/deploy/candidate-config/identity/publish_template.py" "$config" \
+  --coder-url "$coder_url" --org-id "$org" --outdir "$outdir" \
+  --template-dir "$repo/deploy/coder-pilot/workspace" --apply

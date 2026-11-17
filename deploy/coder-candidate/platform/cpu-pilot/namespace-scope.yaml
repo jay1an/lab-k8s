@@ -36,7 +36,9 @@ spec:
     requests.memory: "0"
     limits.cpu: "0"
     limits.memory: "0"
-    persistentvolumeclaims: "0"
+    # Home needs one PVC; the storage request is bounded, compute stays zero.
+    persistentvolumeclaims: "1"
+    requests.storage: "100Gi"
 ---
 apiVersion: v1
 kind: ResourceQuota
@@ -49,4 +51,6 @@ spec:
     requests.memory: "0"
     limits.cpu: "0"
     limits.memory: "0"
-    persistentvolumeclaims: "0"
+    # Home needs one PVC; the storage request is bounded, compute stays zero.
+    persistentvolumeclaims: "1"
+    requests.storage: "100Gi"

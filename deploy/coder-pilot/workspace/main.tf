@@ -153,6 +153,42 @@ variable "lab_policy_helper" {
   }
 }
 
+variable "default_cpu" {
+  description = "Default CPU quantity for the create form. CPU-only profiles set this to 2."
+  type        = string
+  default     = "0.5"
+  validation {
+    condition     = can(regex("^([1-9][0-9]*m|([0-9]+)([.][0-9]{1,3})?)$", var.default_cpu))
+    error_message = "Use a positive CPU quantity such as 2, 0.75 or 500m."
+  }
+}
+
+variable "default_memory" {
+  description = "Default memory in GiB for the create form. CPU-only profiles set this to 4."
+  type        = string
+  default     = "1"
+  validation {
+    condition     = can(regex("^([0-9]+)([.][0-9]{1,3})?(Gi)?$", var.default_memory))
+    error_message = "Use a positive GiB quantity such as 4 or 2.5."
+  }
+}
+
+variable "enable_public_volumes" {
+  description = "Mount the shared read-only datasets/models volumes. The minimal CPU pilot keeps this false and depends only on the personal Home."
+  type        = bool
+  default     = false
+}
+
+variable "coder_ca_pem" {
+  description = "Public CA certificate (PEM) for the candidate Coder/IDE endpoints. Public material only; the private key never goes into a template."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.coder_ca_pem == "" || can(regex("-----BEGIN CERTIFICATE-----", var.coder_ca_pem))
+    error_message = "Provide a PEM certificate block or leave empty."
+  }
+}
+
 variable "enable_vscode_web" {
   description = "Enable the owner-only browser editor on workspace images that ship code-server."
   type        = bool
@@ -172,7 +208,7 @@ data "coder_parameter" "cpu" {
   name         = "cpu"
   display_name = "CPU (vCPU)"
   description  = "Enter the CPU you need, for example 0.75, 6, or 500m."
-  default      = "0.5"
+  default      = var.default_cpu
   mutable      = false
   validation {
     regex = "^([1-9][0-9]*m|${local.positive_decimal})$"
@@ -184,7 +220,7 @@ data "coder_parameter" "memory" {
   name         = "memory"
   display_name = "Memory (GiB)"
   description  = "Enter the memory you need in GiB, for example 2.5 or 16."
-  default      = "1"
+  default      = var.default_memory
   mutable      = false
   validation {
     regex = "^(${local.positive_decimal})(Gi)?$"
@@ -516,7 +552,7 @@ locals {
 
 resource "kubernetes_service_v1" "workspace" {
   count      = data.coder_workspace.current.start_count
-  depends_on = [terraform_data.lab_policy_gate]
+  depends_on = [terraform_data.lab_policy_gate, kubernetes_config_map_v1.coder_ca]
 
   metadata {
     name      = local.workspace_name
@@ -534,9 +570,26 @@ resource "kubernetes_service_v1" "workspace" {
   }
 }
 
+# Public CA for the candidate endpoints. The private key never enters a
+# template: this ConfigMap is created only when the operator supplies the public
+# certificate as a template variable.
+resource "kubernetes_config_map_v1" "coder_ca" {
+  count = var.coder_ca_pem == "" ? 0 : 1
+
+  metadata {
+    name      = "coder-ca"
+    namespace = local.namespace
+    labels    = { "lab.example/managed-by" = "lab-runtime" }
+  }
+
+  data = {
+    "ca.pem" = var.coder_ca_pem
+  }
+}
+
 resource "kubernetes_deployment_v1" "workspace" {
   count      = data.coder_workspace.current.start_count
-  depends_on = [terraform_data.lab_policy_gate]
+  depends_on = [terraform_data.lab_policy_gate, kubernetes_config_map_v1.coder_ca]
 
   lifecycle {
     precondition {
@@ -727,13 +780,16 @@ resource "kubernetes_deployment_v1" "workspace" {
             name       = "tmp"
             mount_path = "/tmp"
           }
-          volume_mount {
-            name       = "coder-ca"
-            mount_path = "/etc/coder-ca"
-            read_only  = true
+          dynamic "volume_mount" {
+            for_each = var.coder_ca_pem == "" ? [] : [1]
+            content {
+              name       = "coder-ca"
+              mount_path = "/etc/coder-ca"
+              read_only  = true
+            }
           }
           dynamic "volume_mount" {
-            for_each = toset(["datasets", "models"])
+            for_each = var.enable_public_volumes ? toset(["datasets", "models"]) : toset([])
             content {
               name       = volume_mount.value
               mount_path = "/${volume_mount.value}"
@@ -777,14 +833,17 @@ resource "kubernetes_deployment_v1" "workspace" {
             }
           }
         }
-        volume {
-          name = "coder-ca"
-          config_map {
+        dynamic "volume" {
+          for_each = var.coder_ca_pem == "" ? [] : [1]
+          content {
             name = "coder-ca"
+            config_map {
+              name = "coder-ca"
+            }
           }
         }
         dynamic "volume" {
-          for_each = toset(["datasets", "models"])
+          for_each = var.enable_public_volumes ? toset(["datasets", "models"]) : toset([])
           content {
             name = volume.value
             persistent_volume_claim {

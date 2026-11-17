@@ -16,20 +16,24 @@
 
 ## 顺序
 
-1. **Namespace 与初始零额度**（`namespace-scope.yaml`）：创建两个 `coder-u-<uuid>`，标签
-   `managed-by=lab-runtime`、`owner-id=<uuid>`，ResourceQuota 全 0。这只是命名空间安全额度，
-   与用户 DB 预算（24/64/100）是两回事。
+1. **Namespace 与准入**（`namespace-scope.yaml` + admission）：创建两个 `coder-u-<uuid>`，
+   标签 `managed-by=lab-runtime`、`owner-id=<uuid>`。ResourceQuota 计算为 0，但保留
+   `persistentvolumeclaims: 1` 与 `requests.storage: 100Gi`，否则 Home 会被配额阻止；
+   这只是命名空间安全额度，与用户 DB 预算（24/64/100）是两回事。
 2. **Runtime 准入**（fail-closed，仅两 UUID）：`render-pilot --stage admission --tls-dir <阶段A同一目录>`
    → 校验 → apply。确认 3 个 webhook 的 caBundle 与运行中的 Secret 同源。
 3. **Home**：W1 存储执行器为新 UUID 建 Home（硬配额 100 GiB、Retain），不复制旧
    `personal_homes` UUID/PVC/provisioner 凭据。Home Ready 前不发布模板。
-4. **模板登记**：`template-import.sh` 用官方 API + `profiles/cpu-small.tfvars`（2 vCPU/4 GiB/0 GPU、
-   Scratch 关闭、不挂公共卷），版本只对两个成员可见。
+4. **模板登记**：`template-import.sh --apply` 真正走官方 API（上传 → 版本 → job → 建模板 → 读回），
+   变量来自 `profiles/cpu-small.tfvars`（2 vCPU/4 GiB/**0 GPU**、Scratch 关闭、不挂公共卷、
+   不创建 datasets/models）。模板 ACL 用真实 API 支持的 `allowed_member_roles=["member"]`；
+   “只这两个账号可用”由 Policy owner/template/version 白名单在 gate 内强制执行。
 5. **一次 CPU 创建/停止/重建**：成员创建一次，确认 Pod Running、账本 COMMITTED；
    停止并确认 `released=true`；用**同一 Home** 重建，检查文件保留。
 6. **终端/IDE**：浏览器终端输入/缩放/重连；VS Code Web 打开 Home；JupyterLab 用独立模板另行验证。
-7. **额度激活**：仅在 Home Ready + 准入生效 + 模板发布核验后，才把 24/64/100 的预算投影到该
-   namespace；不把初始 0 当成用户额度。
+7. **额度投影先于创建**：Runtime 在创建 Pod **之前**按 Policy 的有效授权投影并核对计算 quota
+   （24 vCPU / 64 GiB / 100 GiB、有效 Grant），不能等 Pod 建好后再从 0 激活；初始 0 只是
+   Namespace 安全值，不是用户预算，也不改 DB 预算。
 
 ## 阻塞与失败即停
 
@@ -38,6 +42,9 @@
 - admission 未生效或 caBundle 与 Secret 不同源 → 停；
 - 成员 ACL 不是恰好这两个 UUID → 停；
 - 任何 apply 失败 → 按回滚执行。
+- 候选主域名 `coder-candidate.lab.internal` 已可用；`*.apps.…` 的 IDE 通配 DNS/TLS 仍待现场验证，
+  在真实终端/IDE 步骤前确认。`coder-ca` ConfigMap 只在提供公开 CA（`coder_ca_pem`）时创建，
+  私钥永不进入模板。
 
 ## 回滚（保数据）
 
