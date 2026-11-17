@@ -20,7 +20,8 @@ describe('集群资源页面', () => {
     expect(await screen.findByRole('heading', { name: '集群资源' })).toBeInTheDocument()
     expect(await screen.findByText('计算节点汇总')).toBeInTheDocument()
     expect(screen.getByText('2 个')).toBeInTheDocument()
-    expect(screen.getAllByText('4 张').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('GPU 型号（已登记）').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/× \d+/).length).toBeGreaterThan(0)
 
     expect(screen.getByText('compute-demo-01')).toBeInTheDocument()
     expect(screen.getByText('compute-demo-02')).toBeInTheDocument()
@@ -31,11 +32,11 @@ describe('集群资源页面', () => {
     fireEvent.click(within(node).getByRole('button', { name: '展开逐卡详情' }))
 
     expect(within(node).getByText('NVIDIA A100-SXM4-80GB')).toBeInTheDocument()
-    expect(within(node).getAllByText('80 GiB').length).toBeGreaterThan(0)
+    expect(within(node).getAllByText(/80 GiB/).length).toBeGreaterThan(0)
     expect(within(node).queryByText('64 GiB')).not.toBeInTheDocument()
     // 0% 利用率但已分配的卡仍显示为已分配
     expect(within(node).getAllByText('已分配').length).toBeGreaterThan(0)
-    expect(within(node).getAllByText('0%').length).toBeGreaterThan(0)
+    expect(within(node).getAllByText(/0%/).length).toBeGreaterThan(0)
     expect(within(node).getByText('标准')).toBeInTheDocument()
     expect(within(node).getByText('高性能')).toBeInTheDocument()
   })
@@ -54,7 +55,7 @@ describe('集群资源页面', () => {
     enter('/lab/resources?mode=fixture&persona=basic&scenario=degraded')
     render(<App />)
 
-    expect(await screen.findByText('部分数据不可用')).toBeInTheDocument()
+    expect(await screen.findByText(/部分数据(暂不可用|不可用)/)).toBeInTheDocument()
     expect(await screen.findByText('计算节点汇总')).toBeInTheDocument()
     expect(screen.getAllByText('数据过期').length).toBeGreaterThan(0)
     expect(screen.getAllByText('暂不可用').length).toBeGreaterThan(0)
@@ -68,7 +69,33 @@ describe('集群资源页面', () => {
 
     expect(await screen.findByText('计算节点汇总')).toBeInTheDocument()
     const node = screen.getByText('compute-demo-01').closest('.node-card') as HTMLElement
-    expect(within(node).getAllByText('未知').length).toBeGreaterThan(0)
+    expect(within(node).getAllByText('待采集').length).toBeGreaterThan(0)
     expect(within(node).queryByText('0 张')).not.toBeInTheDocument()
+  })
+
+  it('无 GPU 节点不渲染 GPU 区，未知 GPU 不把 CPU/内存标成过期', async () => {
+    enter('/lab/resources?mode=fixture&persona=basic&scenario=fresh')
+    render(<App />)
+    const control = (await screen.findByText('control-demo-01')).closest('.node-card') as HTMLElement
+    expect(within(control).queryByText('GPU')).not.toBeInTheDocument()
+    expect(within(control).queryByText('GPU 逐卡')).not.toBeInTheDocument()
+  })
+
+  it('不同 GPU 型号分别汇总，不硬编码单一型号', async () => {
+    enter('/lab/resources?mode=fixture&persona=basic&scenario=fresh')
+    render(<App />)
+    expect(await screen.findByText(/NVIDIA T4 × \d+/)).toBeInTheDocument()
+    expect(screen.getByText(/NVIDIA A100-SXM4-80GB × \d+/)).toBeInTheDocument()
+  })
+
+  it('调度分配与实测用量分开表达，0% 不当作可分配', async () => {
+    enter('/lab/resources?mode=fixture&persona=basic&scenario=fresh')
+    render(<App />)
+    const node = (await screen.findByText('compute-demo-01')).closest('.node-card') as HTMLElement
+    expect(within(node).getAllByText(/调度分配/).length).toBeGreaterThan(0)
+    expect(within(node).getAllByText(/实测用量/).length).toBeGreaterThan(0)
+    fireEvent.click(within(node).getByRole('button', { name: '展开逐卡详情' }))
+    expect(within(node).getAllByText(/0%/).length).toBeGreaterThan(0)
+    expect(within(node).getAllByText('已分配').length).toBeGreaterThan(0)
   })
 })

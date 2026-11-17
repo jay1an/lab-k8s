@@ -142,19 +142,26 @@ export function QuotaGrid({ view }: { view: UsageView }) {
 
 function QuotaCard({ row }: { row: QuotaRow }) {
   const noLimit = isUnknown(row.limit)
+  const zeroLimit = row.limit === 0
   const usedUnknown = isUnknown(row.used)
-  // Scratch 为 0 或能力关闭时表示试点未交付，而不是“空盘”。
+  // Scratch 本轮未开放，不是“空盘”。
   const scratchDisabled = row.key === 'scratch'
+  const barKnown = !scratchDisabled && !noLimit && !zeroLimit && !usedUnknown && !isUnknown(row.reserved) && typeof row.limit === 'number' && row.limit > 0
+  const usedPct = barKnown ? Math.max(0, Math.min(100, (Number(row.used) / Number(row.limit)) * 100)) : 0
+  const reservedPct = barKnown ? Math.max(0, Math.min(100 - usedPct, (Number(row.reserved) / Number(row.limit)) * 100)) : 0
   return (
-    <div className={`quota-card${noLimit || scratchDisabled ? ' quota-card-unset' : ''}`}>
+    <div className={`quota-card${noLimit || zeroLimit || scratchDisabled ? ' quota-card-unset' : ''}`}>
       <div className="quota-head">
         <span className="quota-label">{row.label}</span>
-        {scratchDisabled ? <span className="quota-tag">{copy.common.notEnabled}</span> : null}
-        {!scratchDisabled && noLimit ? <span className="quota-tag">{copy.common.notConfigured}</span> : null}
+        {scratchDisabled ? <span className="quota-tag">{copy.quota.notOpen}</span> : null}
+        {!scratchDisabled && zeroLimit ? <span className="quota-tag">{copy.quota.notOpen}</span> : null}
+        {!scratchDisabled && !zeroLimit && noLimit ? <span className="quota-tag">{copy.common.notConfigured}</span> : null}
       </div>
       <p className="quota-value">
         {scratchDisabled ? (
-          copy.common.notEnabled
+          copy.quota.notEnabledPilot
+        ) : zeroLimit ? (
+          copy.quota.notOpen
         ) : noLimit ? (
           NOT_CONFIGURED
         ) : isUnknown(row.remaining) ? (
@@ -166,12 +173,26 @@ function QuotaCard({ row }: { row: QuotaRow }) {
           </>
         )}
       </p>
+      {!scratchDisabled && !noLimit && !zeroLimit ? (
+        barKnown ? (
+          <div className="quota-meter" aria-label={`${row.label}：已用与启动中预留占上限`} role="img">
+            <span className="quota-meter-used" style={{ width: `${usedPct}%` }} />
+            <span className="quota-meter-reserved" style={{ width: `${reservedPct}%` }} />
+          </div>
+        ) : (
+          <div className="quota-meter quota-meter-unknown" role="img" aria-label={`${row.label}：用量待采集`}>
+            <span className="quota-meter-pending" />
+          </div>
+        )
+      ) : null}
       <dl className="quota-detail">
         <div>
           <dt>{copy.quota.limit}</dt>
           <dd>
             {scratchDisabled ? (
               <span className="muted">{copy.quota.notEnabledPilot}</span>
+            ) : zeroLimit ? (
+              <span className="muted">{copy.quota.notOpen}</span>
             ) : noLimit ? (
               <span className="muted">{copy.common.notConfigured}</span>
             ) : (

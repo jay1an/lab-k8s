@@ -44,8 +44,8 @@ describe('中文界面与权限', () => {
     enter('/lab/?mode=fixture&persona=basic')
     render(<App />)
 
-    expect(await screen.findByText('本试点未启用')).toBeInTheDocument()
-    expect(screen.getAllByText('未启用').length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('本试点未开放')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('未开放').length).toBeGreaterThan(0)
     expect(screen.queryByText('0 B 可用')).not.toBeInTheDocument()
   })
 

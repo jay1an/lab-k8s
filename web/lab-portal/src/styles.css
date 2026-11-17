@@ -1714,3 +1714,76 @@ textarea {
   gap: 8px;
   margin-top: 16px;
 }
+
+/* R12 资源/额度进度条 */
+.meter {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.meter-compact {
+  margin-top: 0;
+  min-width: 110px;
+}
+
+.meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.meter-track {
+  height: 7px;
+  overflow: hidden;
+  background: #e9ecf2;
+  border-radius: 999px;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: #2f6fed;
+  border-radius: 999px;
+  transition: width 180ms ease;
+}
+
+.quota-meter {
+  display: flex;
+  height: 8px;
+  margin: 8px 0 2px;
+  overflow: hidden;
+  background: #e9ecf2;
+  border-radius: 999px;
+}
+
+.quota-meter-used {
+  height: 100%;
+  background: #2f6fed;
+}
+
+.quota-meter-reserved {
+  height: 100%;
+  background: #e4a11b;
+}
+
+.quota-meter-unknown {
+  display: block;
+  height: 8px;
+  border: 1px dashed #c7ccd8;
+  background: transparent;
+}
+
+.quota-meter-pending {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: repeating-linear-gradient(135deg, #d7dbe5, #d7dbe5 4px, #eceef4 4px, #eceef4 8px);
+}
+
+.node-metric .meter + .meter {
+  margin-top: 8px;
+}

@@ -3,6 +3,7 @@ import type { GPUDevice, ResourceNode, SourceStatus } from '../api/resources-typ
 import { useResourceSnapshot } from '../hooks/useResourceSnapshot'
 import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from '../components/ui'
 import type { Tone } from '../components/ui'
+import { Meter } from '../components/Meter'
 import { formatBytes, formatCpu, formatDateTime } from '../lib/format'
 import { copy, roleZh, sourceNameZh } from '../i18n/zh'
 
@@ -75,6 +76,19 @@ function SourceChip({ name, source, now }: { name: string; source: SourceStatus;
   )
 }
 
+function gpuTelemetryText(status: Effective): string {
+  switch (status) {
+    case 'stale':
+      return copy.resources.telemetryStale
+    case 'unavailable':
+      return copy.resources.telemetryUnavailable
+    case 'unknown':
+      return copy.resources.telemetryUnknown
+    default:
+      return ''
+  }
+}
+
 export function ResourcesPage() {
   const state = useResourceSnapshot()
   const [role, setRole] = useState<RoleFilter>('all')
@@ -89,11 +103,25 @@ export function ResourcesPage() {
   const models = useMemo(() => {
     const values = new Set<string>()
     for (const node of snapshot?.nodes ?? []) {
-      for (const device of node.gpu_devices) {
-        if (device.model) values.add(device.model)
-      }
+      for (const device of node.gpu_devices) if (device.model) values.add(device.model)
     }
     return [...values].sort()
+  }, [snapshot])
+
+  const roles = useMemo(() => {
+    const values = new Set<ResourceNode['role']>()
+    for (const node of snapshot?.nodes ?? []) values.add(node.role)
+    return [...values]
+  }, [snapshot])
+
+  const gpuGroups = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const node of snapshot?.nodes ?? []) {
+      for (const device of node.gpu_devices) {
+        if (device.model) counts.set(device.model, (counts.get(device.model) ?? 0) + 1)
+      }
+    }
+    return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
   }, [snapshot])
 
   const nodes = useMemo(() => {
@@ -121,8 +149,14 @@ export function ResourcesPage() {
     allocations: globalStatus?.allocations === 'fresh',
     metrics: globalStatus?.metrics === 'fresh',
   }
-  const anyStale = Boolean(globalStatus && Object.values(globalStatus).some((status) => status !== 'fresh'))
-  const showStaleBanner = Boolean(snapshot && (state.error || anyStale))
+  const coreStatuses = globalStatus ? [globalStatus.inventory, globalStatus.allocations, globalStatus.metrics] : []
+  const anyStale = Boolean(globalStatus && coreStatuses.includes('stale'))
+  const anyUnavailable = Boolean(globalStatus && coreStatuses.includes('unavailable'))
+  const anyUnknown = Boolean(globalStatus && coreStatuses.includes('unknown'))
+  const gpuStatus = globalStatus?.gpu_telemetry
+  const gpuStale = gpuStatus === 'stale'
+  const showStaleBanner = Boolean(snapshot && (state.error || anyStale || gpuStale))
+  const partialTitle = anyUnavailable ? copy.resources.partialUnavailableTitle : copy.resources.partialPendingTitle
 
   return (
     <>
@@ -146,8 +180,8 @@ export function ResourcesPage() {
               {state.lastSuccessAt ? copy.resources.lastUpdated(formatDateTime(new Date(state.lastSuccessAt).toISOString())) : null}
             </Alert>
           ) : null}
-          {anyStale ? (
-            <Alert tone="warning" title={copy.resources.partialTitle}>
+          {anyUnavailable || anyUnknown || (gpuStatus && gpuStatus !== 'fresh') ? (
+            <Alert tone="warning" title={partialTitle}>
               {copy.resources.partialBody}
             </Alert>
           ) : null}
@@ -156,7 +190,7 @@ export function ResourcesPage() {
             <div className="resource-summary">
               <SummaryCard
                 label={copy.resources.nodeCount}
-                value={ok.inventory ? `${snapshot.summary.node_count} 个` : copy.common.unknown}
+                value={ok.inventory ? `${snapshot.summary.node_count} 个` : copy.resources.pendingCollection}
                 sub={
                   ok.inventory
                     ? `${copy.resources.readyCount} ${snapshot.summary.ready_node_count} · ${copy.resources.eligibleCount} ${
@@ -165,43 +199,32 @@ export function ResourcesPage() {
                     : undefined
                 }
               />
-              <SummaryCard
-                label={copy.resources.gpuCount}
-                value={
-                  ok.inventory && snapshot.summary.physical_gpu_count !== null
-                    ? `${snapshot.summary.physical_gpu_count} 张`
-                    : copy.common.unknown
-                }
-                sub={
-                  ok.allocations && snapshot.summary.allocated && snapshot.summary.remaining
-                    ? `${copy.resources.allocated} ${snapshot.summary.allocated.gpu_cards} · ${copy.resources.remaining} ${snapshot.summary.remaining.gpu_cards}`
-                    : `${copy.resources.allocated} ${copy.common.unknown}`
-                }
-              />
-              <VectorCard
-                label="CPU"
-                capacity={snapshot.summary.capacity.cpu_millis}
-                allocatable={snapshot.summary.allocatable.cpu_millis}
-                allocated={snapshot.summary.allocated?.cpu_millis ?? null}
-                remaining={snapshot.summary.remaining?.cpu_millis ?? null}
-                usage={snapshot.summary.usage?.cpu_millis ?? null}
-                capacityOk={ok.inventory}
-                allocOk={ok.allocations}
-                usageOk={ok.metrics}
-                format={formatCpu}
-              />
-              <VectorCard
-                label={copy.quota.memory}
-                capacity={snapshot.summary.capacity.memory_bytes}
-                allocatable={snapshot.summary.allocatable.memory_bytes}
-                allocated={snapshot.summary.allocated?.memory_bytes ?? null}
-                remaining={snapshot.summary.remaining?.memory_bytes ?? null}
-                usage={snapshot.summary.usage?.memory_bytes ?? null}
-                capacityOk={ok.inventory}
-                allocOk={ok.allocations}
-                usageOk={ok.metrics}
-                format={formatBytes}
-              />
+              {gpuGroups.length > 0
+                ? gpuGroups.map(([name, count]) => (
+                    <SummaryCard
+                      key={name}
+                      label={copy.resources.gpuModelRegistered}
+                      value={`${name} × ${count}`}
+                      sub={
+                        ok.allocations && snapshot.summary.allocated && snapshot.summary.remaining
+                          ? `${copy.resources.allocated} ${snapshot.summary.allocated.gpu_cards} · ${copy.resources.remaining} ${snapshot.summary.remaining.gpu_cards}`
+                          : `${copy.resources.allocated} ${copy.resources.pendingCollection}`
+                      }
+                    />
+                  ))
+                : (
+                    <SummaryCard
+                      label={copy.resources.gpuModelRegistered}
+                      value={
+                        ok.inventory && snapshot.summary.physical_gpu_count !== null
+                          ? snapshot.summary.physical_gpu_count === 0
+                            ? copy.resources.noGpuRegistered
+                            : `${snapshot.summary.physical_gpu_count} 张`
+                          : copy.resources.pendingCollection
+                      }
+                      sub={copy.resources.hardwarePending}
+                    />
+                  )}
             </div>
             <p className="quota-footnote">
               {copy.resources.allocatedNote} {copy.resources.remainingNote}
@@ -233,10 +256,11 @@ export function ResourcesPage() {
               />
               <select value={role} onChange={(event) => setRole(event.target.value as RoleFilter)} aria-label={copy.resources.filterRole}>
                 <option value="all">{copy.resources.filterRole}：全部</option>
-                <option value="compute">计算节点</option>
-                <option value="control">控制节点</option>
-                <option value="storage">存储节点</option>
-                <option value="other">其他</option>
+                {roles.map((item) => (
+                  <option key={item} value={item}>
+                    {roleZh(item)}
+                  </option>
+                ))}
               </select>
               <select value={model} onChange={(event) => setModel(event.target.value)} aria-label={copy.resources.filterModel}>
                 <option value="all">{copy.resources.filterModel}：全部</option>
@@ -302,58 +326,6 @@ function SummaryCard({ label, value, sub }: { label: string; value: string; sub?
   )
 }
 
-function VectorCard({
-  label,
-  capacity,
-  allocatable,
-  allocated,
-  remaining,
-  usage,
-  capacityOk,
-  allocOk,
-  usageOk,
-  format,
-}: {
-  label: string
-  capacity: number
-  allocatable: number
-  allocated: number | null
-  remaining: number | null
-  usage: number | null
-  capacityOk: boolean
-  allocOk: boolean
-  usageOk: boolean
-  format: (value: number | null | undefined) => string
-}) {
-  return (
-    <div className="summary-card summary-card-wide">
-      <span className="summary-label">{label}</span>
-      <dl className="summary-rows">
-        <div>
-          <dt>{copy.resources.capacity}</dt>
-          <dd>{capacityOk ? format(capacity) : copy.common.unknown}</dd>
-        </div>
-        <div>
-          <dt>{copy.resources.allocatable}</dt>
-          <dd>{capacityOk ? format(allocatable) : copy.common.unknown}</dd>
-        </div>
-        <div>
-          <dt>{copy.resources.allocated}</dt>
-          <dd>{allocOk && allocated !== null ? format(allocated) : copy.common.unknown}</dd>
-        </div>
-        <div>
-          <dt>{copy.resources.remaining}</dt>
-          <dd>{allocOk && remaining !== null ? format(remaining) : copy.common.unknown}</dd>
-        </div>
-        <div>
-          <dt>{copy.resources.usage}</dt>
-          <dd>{usageOk && usage !== null ? format(usage) : copy.common.unknown}</dd>
-        </div>
-      </dl>
-    </div>
-  )
-}
-
 function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: number; open: boolean; onToggle: () => void }) {
   const statuses = {
     inventory: effectiveStatus(node.sources.inventory, now),
@@ -364,14 +336,22 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
   const invOk = statuses.inventory === 'fresh'
   const allocOk = statuses.allocations === 'fresh'
   const metricsOk = statuses.metrics === 'fresh'
-  const staleTag = invOk && allocOk && metricsOk && statuses.gpu_telemetry === 'fresh' ? null : copy.resources.sourceStale
+  const gpuConfirmedNone = invOk && node.physical_gpu_count === 0
+  const core = [statuses.inventory, statuses.allocations, statuses.metrics]
+  const severity: 'stale' | 'unavailable' | 'unknown' | null = core.includes('stale')
+    ? 'stale'
+    : core.includes('unavailable')
+      ? 'unavailable'
+      : core.includes('unknown')
+        ? 'unknown'
+        : null
 
   const roleNote =
     node.role === 'compute'
       ? copy.resources.roleComputeNote
       : node.role === 'control'
         ? copy.resources.roleControlNote
-        : copy.resources.roleStorageNote
+        : copy.resources.roleOtherNote
   const eligibleText =
     node.workspace_eligible === null
       ? copy.resources.eligibilityUnknown
@@ -392,7 +372,15 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
           <Pill tone={node.ready === true ? 'success' : node.ready === false ? 'danger' : 'neutral'}>
             {node.ready === true ? copy.resources.ready : node.ready === false ? copy.resources.notReady : copy.resources.unknownReady}
           </Pill>
-          {staleTag ? <Pill tone="warning">{staleTag}</Pill> : null}
+          {severity ? (
+            <Pill tone={severity === 'stale' ? 'warning' : severity === 'unavailable' ? 'danger' : 'neutral'}>
+              {severity === 'stale'
+                ? copy.resources.sourceStale
+                : severity === 'unavailable'
+                  ? copy.resources.sourceUnavailable
+                  : copy.resources.pendingCollection}
+            </Pill>
+          ) : null}
           {node.cordoned ? <Pill tone="warning">{copy.resources.cordoned}</Pill> : null}
           <button type="button" className="btn btn-small btn-ghost" onClick={onToggle} aria-expanded={open}>
             {open ? copy.resources.collapse : copy.resources.expand}
@@ -401,73 +389,151 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
       </header>
 
       <div className="node-metrics">
-        <NodeMetric
+        <NodeResource
           label={copy.quota.cpu}
-          lines={[
-            [copy.resources.allocatable, invOk ? formatCpu(node.allocatable.cpu_millis) : copy.common.unknown],
-            [copy.resources.allocated, allocOk && node.allocated ? formatCpu(node.allocated.cpu_millis) : copy.common.unknown],
-            [copy.resources.remaining, allocOk && node.remaining ? formatCpu(node.remaining.cpu_millis) : copy.common.unknown],
-            [copy.resources.usage, metricsOk && node.usage ? formatCpu(node.usage.cpu_millis) : copy.common.unknown],
-          ]}
+          capacity={node.capacity.cpu_millis}
+          allocatable={node.allocatable.cpu_millis}
+          allocated={node.allocated?.cpu_millis ?? null}
+          remaining={node.remaining?.cpu_millis ?? null}
+          usage={node.usage?.cpu_millis ?? null}
+          inventoryOk={invOk}
+          allocOk={allocOk}
+          usageOk={metricsOk}
+          format={formatCpu}
         />
-        <NodeMetric
+        <NodeResource
           label={copy.quota.memory}
-          lines={[
-            [copy.resources.allocatable, invOk ? formatBytes(node.allocatable.memory_bytes) : copy.common.unknown],
-            [copy.resources.allocated, allocOk && node.allocated ? formatBytes(node.allocated.memory_bytes) : copy.common.unknown],
-            [copy.resources.remaining, allocOk && node.remaining ? formatBytes(node.remaining.memory_bytes) : copy.common.unknown],
-            [copy.resources.usage, metricsOk && node.usage ? formatBytes(node.usage.memory_bytes) : copy.common.unknown],
-          ]}
+          capacity={node.capacity.memory_bytes}
+          allocatable={node.allocatable.memory_bytes}
+          allocated={node.allocated?.memory_bytes ?? null}
+          remaining={node.remaining?.memory_bytes ?? null}
+          usage={node.usage?.memory_bytes ?? null}
+          inventoryOk={invOk}
+          allocOk={allocOk}
+          usageOk={metricsOk}
+          format={formatBytes}
         />
-        <NodeMetric
-          label="GPU"
-          lines={[
-            [
-              copy.resources.gpuCount,
-              invOk && node.physical_gpu_count !== null ? `${node.physical_gpu_count} 张` : copy.common.unknown,
-            ],
-            [copy.resources.allocated, allocOk && node.allocated ? `${node.allocated.gpu_cards} 张` : copy.common.unknown],
-            [copy.resources.remaining, allocOk && node.remaining ? `${node.remaining.gpu_cards} 张` : copy.common.unknown],
-            [copy.resources.allocatable, invOk ? `${node.allocatable.gpu_cards} 张` : copy.common.unknown],
-          ]}
-        />
+        {!gpuConfirmedNone ? (
+          <NodeGpuSummary node={node} invOk={invOk} allocOk={allocOk} now={now} />
+        ) : null}
       </div>
 
-      {open ? <GpuDetails node={node} now={now} /> : null}
+      {open && !gpuConfirmedNone ? <GpuDetails node={node} now={now} /> : null}
     </article>
   )
 }
 
-function NodeMetric({ label, lines }: { label: string; lines: Array<[string, string]> }) {
+function NodeResource({
+  label,
+  capacity,
+  allocatable,
+  allocated,
+  remaining,
+  usage,
+  inventoryOk,
+  allocOk,
+  usageOk,
+  format,
+}: {
+  label: string
+  capacity: number
+  allocatable: number
+  allocated: number | null
+  remaining: number | null
+  usage: number | null
+  inventoryOk: boolean
+  allocOk: boolean
+  usageOk: boolean
+  format: (value: number | null | undefined) => string
+}) {
   return (
     <div className="node-metric">
       <span className="summary-label">{label}</span>
       <dl className="summary-rows">
-        {lines.map(([term, value]) => (
-          <div key={term}>
-            <dt>{term}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
+        <div>
+          <dt>{copy.resources.capacity}</dt>
+          <dd>{inventoryOk ? format(capacity) : copy.resources.pendingCollection}</dd>
+        </div>
+        <div>
+          <dt>{copy.resources.allocatable}</dt>
+          <dd>{inventoryOk ? format(allocatable) : copy.resources.pendingCollection}</dd>
+        </div>
+        <div>
+          <dt>{copy.resources.allocated}</dt>
+          <dd>{allocOk && allocated !== null ? format(allocated) : copy.resources.pendingCollection}</dd>
+        </div>
+        <div>
+          <dt>{copy.resources.remaining}</dt>
+          <dd>{allocOk && remaining !== null ? format(remaining) : copy.resources.pendingCollection}</dd>
+        </div>
       </dl>
+      <Meter
+        label={copy.resources.schedulingMeter}
+        value={allocOk ? allocated : null}
+        max={inventoryOk ? allocatable : null}
+        format={(value) => format(value)}
+        unknown={copy.resources.pendingCollection}
+      />
+      <Meter
+        label={copy.resources.measuredMeter}
+        value={usageOk ? usage : null}
+        max={inventoryOk ? capacity : null}
+        format={(value) => format(value)}
+        unknown={copy.resources.pendingCollection}
+      />
+      <p className="quota-footnote">{copy.resources.requestsNote}</p>
+    </div>
+  )
+}
+
+function NodeGpuSummary({ node, invOk, allocOk, now }: { node: ResourceNode; invOk: boolean; allocOk: boolean; now: number }) {
+  const status = effectiveStatus(node.sources.gpu_telemetry, now)
+  return (
+    <div className="node-metric">
+      <span className="summary-label">GPU</span>
+      <dl className="summary-rows">
+        <div>
+          <dt>{copy.resources.gpuCount}</dt>
+          <dd>{invOk && node.physical_gpu_count !== null ? `${node.physical_gpu_count} 张` : copy.resources.pendingCollection}</dd>
+        </div>
+        <div>
+          <dt>{copy.resources.allocated}</dt>
+          <dd>{allocOk && node.allocated ? `${node.allocated.gpu_cards} 张` : copy.resources.pendingCollection}</dd>
+        </div>
+        <div>
+          <dt>{copy.resources.remaining}</dt>
+          <dd>{allocOk && node.remaining ? `${node.remaining.gpu_cards} 张` : copy.resources.pendingCollection}</dd>
+        </div>
+      </dl>
+      <Meter
+        label={copy.resources.schedulingMeter}
+        value={allocOk && node.allocated ? node.allocated.gpu_cards : null}
+        max={invOk ? node.physical_gpu_count : null}
+        format={(value) => `${value} 张`}
+        unknown={copy.resources.pendingCollection}
+      />
+      {status !== 'fresh' ? <p className="quota-footnote">{gpuTelemetryText(status)}</p> : null}
     </div>
   )
 }
 
 function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
   const invOk = effectiveStatus(node.sources.inventory, now) === 'fresh'
-  const telemetryOk = effectiveStatus(node.sources.gpu_telemetry, now) === 'fresh'
+  const telemetry = effectiveStatus(node.sources.gpu_telemetry, now)
+  const telemetryOk = telemetry === 'fresh'
   const complete = node.gpu_devices_complete && telemetryOk
+  const confirmedNone = invOk && node.physical_gpu_count === 0
+  if (confirmedNone) return null
 
   return (
     <div className="gpu-details">
       <div className="gpu-head">
         <h4>{copy.resources.gpuDevices}</h4>
-        {!complete ? <Pill tone="warning">{copy.resources.gpuDevicesIncomplete}</Pill> : null}
-        {!telemetryOk ? <span className="muted small">{copy.resources.telemetryStale}</span> : null}
+        {!complete ? <Pill tone={telemetry === 'unavailable' ? 'danger' : 'warning'}>{copy.resources.gpuDevicesIncomplete}</Pill> : null}
+        {telemetry !== 'fresh' ? <span className="muted small">{gpuTelemetryText(telemetry)}</span> : null}
       </div>
       {node.gpu_devices.length === 0 ? (
-        <p className="muted">{node.physical_gpu_count && node.physical_gpu_count > 0 ? copy.resources.gpuUnknown : copy.resources.noGpu}</p>
+        <p className="muted">{invOk && node.physical_gpu_count === 0 ? copy.resources.noGpu : copy.resources.gpuUnknown}</p>
       ) : (
         <div className="table-wrap">
           <table className="data-table gpu-table">
@@ -476,7 +542,6 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
                 <th scope="col">{copy.resources.colIndex}</th>
                 <th scope="col">{copy.resources.colModel}</th>
                 <th scope="col">{copy.resources.colMemory}</th>
-                <th scope="col">{copy.resources.colMemoryUsed}</th>
                 <th scope="col">{copy.resources.colUtil}</th>
                 <th scope="col">{copy.resources.colAllocation}</th>
                 <th scope="col">{copy.resources.colPermission}</th>
@@ -486,17 +551,26 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
               {node.gpu_devices.map((device) => (
                 <tr key={device.index}>
                   <td>{device.index}</td>
-                  <td>{invOk ? (device.model ?? copy.resources.modelUnknown) : copy.common.unknown}</td>
+                  <td>{invOk ? (device.model ?? copy.resources.modelUnknown) : copy.resources.pendingCollection}</td>
                   <td>
-                    {invOk && device.memory_total_bytes !== null ? formatBytes(device.memory_total_bytes) : copy.common.unknown}
+                    <Meter
+                      label={copy.resources.vramMeter}
+                      value={telemetryOk ? device.memory_used_bytes : null}
+                      max={invOk ? device.memory_total_bytes : null}
+                      format={formatBytes}
+                      compact
+                      unknown={copy.resources.pendingCollection}
+                    />
                   </td>
                   <td>
-                    {telemetryOk && device.memory_used_bytes !== null ? formatBytes(device.memory_used_bytes) : copy.common.unknown}
-                  </td>
-                  <td>
-                    {telemetryOk && device.utilization_percent !== null
-                      ? copy.resources.percent(device.utilization_percent)
-                      : copy.common.unknown}
+                    <Meter
+                      label={copy.resources.utilMeter}
+                      value={telemetryOk ? device.utilization_percent : null}
+                      max={telemetryOk ? 100 : null}
+                      format={(value) => `${value}%`}
+                      compact
+                      unknown={copy.resources.pendingCollection}
+                    />
                   </td>
                   <td>
                     {telemetryOk ? (
@@ -510,10 +584,10 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
                             : copy.resources.allocationUnknown}
                       </Pill>
                     ) : (
-                      copy.common.unknown
+                      copy.resources.pendingCollection
                     )}
                   </td>
-                  <td>{invOk ? (device.permission_label ?? copy.resources.permissionUnknown) : copy.common.unknown}</td>
+                  <td>{invOk ? (device.permission_label ?? copy.resources.permissionUnknown) : copy.resources.pendingCollection}</td>
                 </tr>
               ))}
             </tbody>
