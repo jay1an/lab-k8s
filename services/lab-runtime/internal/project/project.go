@@ -126,6 +126,8 @@ func quotaObject(user desired.User) Object {
 		hard["limits.memory"] = "0"
 		hard["requests.nvidia.com/gpu"] = "0"
 		hard["limits.nvidia.com/gpu"] = "0"
+		hard["persistentvolumeclaims"] = "0"
+		hard["requests.storage"] = "0"
 	} else {
 		q := user.Quota
 		// Every dimension is written even when it is zero: omitting a zero
@@ -140,6 +142,14 @@ func quotaObject(user desired.User) Object {
 		hard["requests.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
 		hard["limits.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
 		hard["pods"] = strconv.Itoa(q.Pods)
+		// Exactly one Home claim, and only when the budget allows storage.
+		if q.HomeStorageBytes > 0 {
+			hard["persistentvolumeclaims"] = "1"
+			hard["requests.storage"] = bytesQuantity(q.HomeStorageBytes)
+		} else {
+			hard["persistentvolumeclaims"] = "0"
+			hard["requests.storage"] = "0"
+		}
 		if q.ScratchBytes > 0 {
 			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes)
 		}

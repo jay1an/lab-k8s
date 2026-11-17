@@ -141,6 +141,9 @@ type Controller struct {
 	ReleaseAfterMisses int
 	// Namespace is this controller's own namespace, used for the state object.
 	Namespace string
+	// PilotOwners limits the controller to the listed Coder user ids. Empty
+	// keeps the legacy "manage every desired user" behaviour for tests.
+	PilotOwners []string
 
 	mu       sync.Mutex
 	stats    Stats
@@ -161,6 +164,19 @@ type Stats struct {
 	SkippedPods         int64 `json:"skipped_pods"`
 	Errors              int64 `json:"errors"`
 	LastRevision        int64 `json:"last_revision"`
+}
+
+// manages reports whether this controller may project the account.
+func (c *Controller) manages(userID string) bool {
+	if len(c.PilotOwners) == 0 {
+		return true
+	}
+	for _, owner := range c.PilotOwners {
+		if owner == userID {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Controller) Stats() Stats {
@@ -219,7 +235,12 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 
 	statuses := make([]policy.NamespaceStatus, 0, len(state.Users))
 	var errs []error
+	managed := 0
 	for _, user := range state.Users {
+		if !c.manages(user.UserID) {
+			continue
+		}
+		managed++
 		status, err := c.reconcileUser(ctx, state, user)
 		if err != nil {
 			status.Message = err.Error()
@@ -247,7 +268,7 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 
 	c.mu.Lock()
 	c.stats.Reconciles++
-	c.stats.Users = len(state.Users)
+	c.stats.Users = managed
 	c.stats.LastRevision = state.Revision
 	c.mu.Unlock()
 	return statuses, errors.Join(errs...)
@@ -330,6 +351,9 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	namespaces := map[string]policy.User{}
 	ownerOf := map[string]policy.User{}
 	for _, user := range state.Users {
+		if !c.manages(user.UserID) {
+			continue
+		}
 		namespaces[user.Namespace] = user
 		for _, ws := range user.Workspaces {
 			ownerOf[ws.ID] = user
@@ -397,6 +421,9 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 
 	// Workspaces the backend knows about but which have no pod in this scan.
 	for _, user := range state.Users {
+		if !c.manages(user.UserID) {
+			continue
+		}
 		for _, ws := range user.Workspaces {
 			if live[ws.ID] {
 				continue

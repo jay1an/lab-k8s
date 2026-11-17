@@ -492,3 +492,32 @@ func TestReleaseNeedsRepeatedMissesAfterARealObservation(t *testing.T) {
 		t.Fatalf("releases = %v", policyAPI.releases)
 	}
 }
+
+func TestControllerOnlyManagesPilotOwners(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
+	two := state(false)
+	other := two.Users[0]
+	other.UserID = "22222222-2222-4222-8222-222222222222"
+	other.Namespace = "coder-u-" + other.UserID
+	other.OwnerLabel = other.UserID
+	other.Home.Claim = "home-" + strings.ReplaceAll(other.UserID, "-", "")
+	other.Workspaces = nil
+	two.Users = append(two.Users, other)
+	policyAPI := &fakePolicy{state: two}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	ctrl.PilotOwners = []string{testUser}
+
+	statuses, err := ctrl.Reconcile(context.Background())
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if len(statuses) != 1 || statuses[0].UserID != testUser {
+		t.Fatalf("statuses = %+v, want only the pilot owner", statuses)
+	}
+	if got := ctrl.Stats().Users; got != 1 {
+		t.Fatalf("stats.Users = %d, want 1", got)
+	}
+	if kubeAPI.applied("/api/v1/namespaces/"+other.Namespace) != nil {
+		t.Fatal("the controller must not project a non-pilot owner")
+	}
+}

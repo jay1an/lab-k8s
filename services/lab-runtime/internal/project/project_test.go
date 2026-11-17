@@ -163,3 +163,23 @@ func TestParseQuantities(t *testing.T) {
 		t.Errorf("fractional Gi = %d", got)
 	}
 }
+
+func TestQuotaProjectsHomeStorageFromBudget(t *testing.T) {
+	st := state()
+	user := st.Users[0]
+	user.Quota.HomeStorageBytes = 100 << 30
+	hard := UserObjects(st, user)[1].Body["spec"].(map[string]any)["hard"].(map[string]any)
+	if hard["persistentvolumeclaims"] != "1" {
+		t.Fatalf("persistentvolumeclaims = %v, want 1", hard["persistentvolumeclaims"])
+	}
+	if hard["requests.storage"] != "107374182400" {
+		t.Fatalf("requests.storage = %v, want the budgeted bytes", hard["requests.storage"])
+	}
+
+	user.Quota.HomeStorageBytes = 0
+	hard = UserObjects(st, user)[1].Body["spec"].(map[string]any)["hard"].(map[string]any)
+	if hard["persistentvolumeclaims"] != "0" || hard["requests.storage"] != "0" {
+		t.Fatalf("a zero budget must project explicit zeros, got %v / %v",
+			hard["persistentvolumeclaims"], hard["requests.storage"])
+	}
+}

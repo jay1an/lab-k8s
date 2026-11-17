@@ -57,6 +57,7 @@ type config struct {
 	leaseName     string
 	leaseDuration time.Duration
 	identity      string
+	pilotOwners   string
 
 	allowHumanAdmins bool
 	debug            bool
@@ -96,6 +97,7 @@ func run() error {
 		Interval:  cfg.interval,
 		Namespace: cfg.namespace,
 		Logger:    logger,
+		PilotOwners: splitOwners(cfg.pilotOwners),
 	}
 
 	if err := registerServices(mux, cfg, client, token, ctrl); err != nil {
@@ -151,6 +153,19 @@ func run() error {
 
 // registerServices wires both roles in all mode. Keep routing separate from
 // leader startup so the deployed mode can be checked without a real cluster.
+// splitOwners turns the comma separated pilot allowlist into a slice; an empty
+// value keeps the legacy behaviour (all desired users).
+func splitOwners(value string) []string {
+	var owners []string
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			owners = append(owners, part)
+		}
+	}
+	return owners
+}
+
 func registerServices(mux *http.ServeMux, cfg config, client *kube.Client, token string, ctrl *controller.Controller) error {
 	if cfg.mode != "all" && cfg.mode != "controller" && cfg.mode != "admission" {
 		return fmt.Errorf("unknown mode %q", cfg.mode)
@@ -225,6 +240,8 @@ func parseFlags() config {
 	flag.StringVar(&cfg.leaseName, "lease-name", "lab-runtime", "leader election lease name")
 	flag.DurationVar(&cfg.leaseDuration, "lease-duration", 30*time.Second, "leader lease duration")
 	flag.StringVar(&cfg.identity, "identity", envOr("POD_NAME", ""), "leader identity")
+	flag.StringVar(&cfg.pilotOwners, "pilot-owners", envOr("LAB_RUNTIME_PILOT_OWNERS", ""),
+		"comma separated Coder user ids the controller and admission manage (empty keeps legacy all-users)")
 	flag.BoolVar(&cfg.allowHumanAdmins, "allow-human-admins", false, "allow cluster administrators to create workloads in workspace namespaces")
 	flag.BoolVar(&cfg.debug, "debug", false, "debug logging")
 	flag.Parse()

@@ -60,6 +60,7 @@ spec:
             - --tls-key=/var/run/lab-runtime/tls.key
             # W2 v1.1: separate internal listener, runtime role bearer token.
             - --policy-url=http://lab-policy-internal.lab-policy.svc.cluster.local:8100
+            - --pilot-owners=ef9e04e7-5ecd-4248-8d0f-00eaf4a11286,913005cc-de2e-4ecc-a987-8dd770bcaf98
             - --policy-token-file=/etc/lab-runtime/policy/token
             - --provisioner-namespace=lab-coder-official
             - --lease-name=lab-runtime

@@ -1,0 +1,17 @@
+# R14 pilot inputs. Every value is supplied by the joint window; nothing is
+# invented here. `render-runtime.sh`/`render-publish.sh` list each missing item.
+namespaceA: lab-coder-official
+namespaceB: lab-runtime-system
+owners:
+  - ef9e04e7-5ecd-4248-8d0f-00eaf4a11286
+  - 913005cc-de2e-4ecc-a987-8dd770bcaf98
+coderOrigin: https://coder-candidate.lab.internal
+coderInternal: http://coder.lab-coder-official.svc.cluster.local:3000
+policyPublic: lab-policy-public:8099
+policyInternal: http://lab-policy-internal.lab-policy.svc.cluster.local:8100
+runtimeImage: registry.lab.internal/lab-runtime@sha256:REPLACE_WITH_VERIFIED_DIGEST
+runtimePack: /opt/lab/runtime
+homeRoot: /data/lab-storage-platform
+homeStorageBytes: 107374182400
+tlsDir: target/certs
+admissionOwners: 2

@@ -82,6 +82,9 @@ type Quota struct {
 	GPUPremium    int   `json:"gpu_premium"`
 	Pods          int   `json:"pods"`
 	ScratchBytes  int64 `json:"scratch_bytes"`
+	// HomeStorageBytes is the storage target for the single Home PVC, from the
+	// account budget. Zero means no Home claim may be created.
+	HomeStorageBytes int64 `json:"home_storage_bytes"`
 }
 
 // Home is the trusted W1 binding for the persistent home volume.
@@ -188,7 +191,7 @@ func (u User) Validate() error {
 		return fmt.Errorf("tier %q is not basic, gpu or advanced", u.Tier)
 	}
 	q := u.Quota
-	if q.CPUMillicores < 0 || q.MemoryBytes < 0 || q.GPUTotal < 0 || q.GPUStandard < 0 || q.GPUPremium < 0 || q.Pods < 0 || q.ScratchBytes < 0 {
+	if q.CPUMillicores < 0 || q.MemoryBytes < 0 || q.GPUTotal < 0 || q.GPUStandard < 0 || q.GPUPremium < 0 || q.Pods < 0 || q.ScratchBytes < 0 || q.HomeStorageBytes < 0 {
 		return fmt.Errorf("quota values must not be negative")
 	}
 	if q.GPUTotal != q.GPUStandard+q.GPUPremium {

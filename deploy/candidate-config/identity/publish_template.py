@@ -78,8 +78,8 @@ def main():
     ap.add_argument("--variants-file", type=Path,
                     help="YAML/JSON with personal_homes and coder_ca_config_map from the joint inputs")
     ap.add_argument("--ca-file", type=Path, help="public CA for the candidate HTTPS endpoint")
-    ap.add_argument("--mode", choices=["acl", "free-gate"], default="free-gate",
-                    help="acl: licensed template RBAC; free-gate: org-visible template with Policy gate enforcement")
+    ap.add_argument("--mode", choices=["acl", "free-gate"], default=None,
+                    help="required for --apply: acl (licensed RBAC) or free-gate (org-visible, Policy gate)")
     ap.add_argument("--members", default="", help="comma separated Coder user UUIDs for the template ACL")
     ap.add_argument("--outdir", type=Path, required=True)
     ap.add_argument("--apply", action="store_true")
@@ -115,6 +115,8 @@ def main():
     print(json.dumps(plan, indent=2))
     if not args.apply:
         return 0
+    if not args.mode:
+        sys.exit("--mode acl|free-gate is required for --apply; there is no implicit mode")
 
     token = os.environ.get("CODER_ADMIN_TOKEN")
     member = os.environ.get("CODER_MEMBER_TOKEN")
@@ -192,8 +194,15 @@ def main():
     if st != 200:
         print("template version readback failed", st, file=sys.stderr); return 1
     version = json.loads(vbody)
+    KNOWN_DENIAL = "execute transaction: update template metadata: unauthorized: rbac: forbidden"
     st_before, before_body = call(args.coder_url, "GET", f"/api/v2/templates/{template['id']}", token=token)
-    before = json.loads(before_body) if st_before == 200 else {}
+    if st_before != 200:
+        print("template readback before the member request failed", st_before, file=sys.stderr)
+        return 1
+    before = json.loads(before_body)
+    if before.get("id") != template["id"]:
+        print("template readback returned a different object", file=sys.stderr)
+        return 1
     st, detail = call(args.coder_url, "PATCH", f"/api/v2/templates/{template['id']}",
                       {"description": "member-must-not-edit"}, token=member)
     denied = st in (403, 404)
@@ -202,12 +211,18 @@ def main():
             detail_text = json.loads(detail).get("detail", "")
         except ValueError:
             detail_text = ""
-        denied = "rbac: forbidden" in detail_text or "template metadata" in detail_text
+        denied = detail_text == KNOWN_DENIAL
     if not denied:
-        print("member PATCH was not a precise authorization denial:", st, detail[:160], file=sys.stderr)
+        print("member PATCH was not the known authorization denial:", st, detail[:160], file=sys.stderr)
         return 1
     st_after, after_body = call(args.coder_url, "GET", f"/api/v2/templates/{template['id']}", token=token)
-    after = json.loads(after_body) if st_after == 200 else {}
+    if st_after != 200:
+        print("template readback after the member request failed", st_after, file=sys.stderr)
+        return 1
+    after = json.loads(after_body)
+    if after.get("id") != template["id"]:
+        print("template readback after the member request returned a different object", file=sys.stderr)
+        return 1
     if before.get("description") != after.get("description") or before.get("name") != after.get("name"):
         print("template fields changed after the denied member request", file=sys.stderr)
         return 1
