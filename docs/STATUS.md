@@ -2,6 +2,8 @@
 
 **R12W4：三项界面修订已上线并通过实际网页验收，W4关闭。** [结果](reports/COORDINATOR-R12W4.md)与[实际接入/回退](coordination/executed/R12W4/README.md)。桌面/手机有返回门户链接、AI聊天入口隐藏且直达路径回工作区、无GPU节点无逐卡按钮；实际HTTPS浏览器10项通过。当前gateway为nav-r12w4-fe22521，仅增加静态资源路由，原登录/API/WebSocket沿用；Portal1/1、真实四卡采集仍2/2。四worker暂停，不新增任务/整包SHA/旧矩阵；用户强制刷新一次即可查看。Home/准入/工作区/PTY-IDE实连仍待后续阶段。以下为历史。
 
+2026-11-17：按用户要求简化两个候选测试账号的登录密码，私有登录记录已同步；新密码真实浏览器登录/退出4项通过，原UUID及普通成员/实验室管理员角色保持。凭据不写入Git，操作与验证记录位于 `target/password-change-20261117/`。
+
 **R12按用户反馈快速修功能，原W1/W2/W4恢复工作。** [问题与分工](coordination/PORTAL-REVIEW-R12.md)：确认Mac根CA信任未生效、生产退出配置版本与可信issuer缺失、GPU未知误标数据过期；用户要求隐藏AI聊天入口、按型号汇总GPU、去CPU/RAM总和、NAS不作为K8s节点、使用用量条。当前问题已定位、提示词已交付，尚未修复上线。停止例行整包SHA与重复封装，保留目标功能测试和真实浏览器验收；不新增worker，W3暂停。A1服务器/数据保留仍有效，但不能声称完整网页退出已通过。
 
 **A1服务器部署完成并通过，等待Mac网页联合验收。** [执行报告](reports/COORDINATOR-A1.md)、[实际配置/回滚](coordination/executed/A1/README.md)：40对象/五服务已就绪，当前Pod零重启；官方Coder仅OIDC、两五位密码测试身份与管理员分离、全零额度/未配置Home。真实HTTPS协议19/19、最终服务器17/17；12PV12PVC身份/spec/Bound保持、旧11控制器仍停，三库追加持久备份完成。现场仅修正Coder启动command和候选IdP内部来源，原制品不重做。用户用macOS，待配置公开CA信任/两个候选域名解析后继续实际浏览器；不把协议验证写成网页验收。四worker仍暂停，Home/准入/工作区/GPU/IDE未执行。下方为历史。
