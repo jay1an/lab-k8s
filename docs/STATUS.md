@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R13：Home等待执行，当前工作区链尚未开通；旧模板与缓存可复用。** [诊断与分工](coordination/REVIEW-R13.md)。用户确认现象为Home一直配置中；管理员100GiB Home为PROVISIONING、成员Home未建，没有存储执行器/桥接运行。页面/读取API正常，额度修改已保存，但新Coder无模板、工作区0、Runtime准入未部署；这些尚不能当可创建Pod。逐卡型号/显存/利用率fresh，逐卡分配映射和权限标签仍缺。保留10旧模板，CPU/VSCode/Jupyter镜像两节点有缓存；3provider离线init/validate通过，需采用Linux锁记录。下一轮仅原W1/W3/W4按提示词准备Home、CPU模板/准入与自动刷新，W2暂不派、不新worker。未执行新现场写，不重放用户预算/身份或旧服务。以下为已完成阶段与历史。
+
 **R12W4：三项界面修订已上线并通过实际网页验收，W4关闭。** [结果](reports/COORDINATOR-R12W4.md)与[实际接入/回退](coordination/executed/R12W4/README.md)。桌面/手机有返回门户链接、AI聊天入口隐藏且直达路径回工作区、无GPU节点无逐卡按钮；实际HTTPS浏览器10项通过。当前gateway为nav-r12w4-fe22521，仅增加静态资源路由，原登录/API/WebSocket沿用；Portal1/1、真实四卡采集仍2/2。四worker暂停，不新增任务/整包SHA/旧矩阵；用户强制刷新一次即可查看。Home/准入/工作区/PTY-IDE实连仍待后续阶段。以下为历史。
 
 2026-11-17：按用户要求简化两个候选测试账号的登录密码，私有登录记录已同步；新密码真实浏览器登录/退出4项通过，原UUID及普通成员/实验室管理员角色保持。凭据不写入Git，操作与验证记录位于 `target/password-change-20261117/`。

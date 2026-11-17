@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **R12W4：本轮界面修订已上线验收，W4关闭，四worker暂停**：读 `docs/reports/COORDINATOR-R12W4.md` 与 `docs/coordination/executed/R12W4/README.md`。5ccee75/fe22521合入，Portal已用新CM更新，无GPU逐卡按钮隐藏；用户终端root步骤成功，当前gateway为lab-candidate-nav-r12w4-fe22521，原Caddy仅新增静态GET/HEAD路由，不使用Node代理。实际HTTPS浏览器10项通过：桌面/手机返回门户、无AI入口、三聊天路径跳工作区、无GPU按钮、OIDC退出；无拦截/TLS绕过。Portal1/1、实卡采集仍2/2，W1/W2关闭W3暂停，不新worker、不重做旧矩阵/整包SHA。旧哈希入口用户需强制刷新一次。当前UI回滚用R12W4 host_step.py --rollback；若撤整个A1需先UI回滚再host_oidc_sources.py回滚，不能直接旧脚本对nav release操作。Home/准入/模板/工作区/训练/真实PTY-IDE仍未启用，本次不把UI隐藏当后端chat授权撤销。
+- **R13新反馈：Home卡住已定位，准备原W1/W3/W4下一轮**：读 `docs/coordination/REVIEW-R13.md`。用户确认是配置Home后一直PROVISIONING；11读接口200/6页无JS错误/服务零重启，不是已复现崩溃。管理员100GiB Home任务未有executor/桥接消费；成员Home未建；新Coder无模板、工作区0、Runtime准入未部署。用户两号预算已改24CPU/64GiB/3工作区/100GiB，GPU1/2，不能再seed零额度或重建账号。逐卡硬件fresh，但allocation固定unknown、权限标签未配置。旧10模板归档/两节点CPU-VSCode-Jupyter镜像/3provider均可复用，QA离线补Linux锁后init/validate通过。按R13-W4-refresh.md修状态联动与准确提示，R13-W1-home.md接存储任务并准备root联合步骤，R13-W3-reuse.md复用模板准备CPU准入；W2暂不派，不新增worker。workers不现场写/读live私密；给他们脱敏fixtures/r13-observed-state.json，不给含CSRF的原始admin-diagnostic.json。此轮只诊断/QA/派工准备，未新建Home/卷/模板/工作区/准入或改现有额度。原R12W4导航与4卡采集继续在线；当前gateway仍nav-r12w4-fe22521，回退顺序见其执行记录。不整包SHA/重跑旧矩阵。
 
 - **R12合流验收：W2通过，仅原W1/W4收尾**：读 `docs/reports/COORDINATOR-R12.md`。新正式前端+W2配置+真实A1后端的真实浏览器9项、配置组合5项、相关前端23项和Go测试过，Mac信任已生效；线上尚未替换。W1采集写读Namespace错位、baseline/hostPath冲突、Docker入口目录问题；W4缺锚点生产构建仍成功、真实control(null physical/0 capacity)仍显示GPU、型号分组复用全局分配数、AI隐藏未证明。只按R12F-W1-collector-start.md/R12F-W4-page-closure.md继续，W2关闭、W3暂停、不新增worker、不重做已过认证/整包SHA。无本轮采集器或现网前端部署。
 - **用户最新要求：快速功能迭代、做好真实测试，取消例行繁琐校验**：日常修改不重复整包SHA对账、不重做发布封装/旧全套矩阵；直接改功能、测目标流程、看页面。必要认证校验和用户既有root/数据保留约定仍适用。

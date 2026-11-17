@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R13仅继续原W1/W3/W4，不新增worker。** [诊断/依赖](../REVIEW-R13.md)。提示词：[W4自动更新与真实状态](R13-W4-refresh.md)、[W1 Home执行与桥接](R13-W1-home.md)、[W3旧模板/缓存复用与CPU接线](R13-W3-reuse.md)。可并行准备，实际接线按Namespace/准入→Home→模板→CPU工作区；W2暂不派。用户原始问题已确认为Home一直配置中，不能假报服务崩溃或把刷新当执行器。不碰live/root，不复位现有预算，不重做整包SHA。
+
 **R12W4三项界面修订已上线验收，四worker本轮均关闭/暂停。** [最新结果](../../reports/COORDINATOR-R12W4.md)。真实网页10项通过、原Caddy静态路由已接入，Portal1/1、采集2/2；W1/W2关闭、W4关闭、W3暂停。不要重派本轮或新开worker，不重做旧矩阵/整包SHA；待用户下一步反馈再按范围派工。
 
 **R12恢复原W1/W2/W4，不新增worker；W3暂不启动。** [本轮反馈](../PORTAL-REVIEW-R12.md)。提示词：[W4先退出和资源页](R12-W4-portal.md)、[W2身份配置](R12-W2-identity.md)、[W1真实GPU](R12-W1-resources.md)。用户要求快速开发+目标功能测试，取消例行整包SHA/重复发布封装；不重跑旧矩阵，不改live/root/私有数据。三者可并行，统筹合流部署和真实页面验收。
