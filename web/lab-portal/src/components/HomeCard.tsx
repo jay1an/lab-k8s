@@ -32,23 +32,31 @@ export function HomeCard({
   onProvision?: () => void
   busy?: boolean
 }) {
-  const storageReady = home.status === 'READY' && home.quota.configured
-  const limit = home.quota.hard_limit_bytes ?? limitBytes ?? null
-  const limitConfigured = home.quota.configured || (typeof limit === 'number' && limit > 0)
+  const target = limitBytes ?? null
+  const actual = home.quota.hard_limit_bytes ?? null
+  const hasHome = home.status !== 'NOT_CONFIGURED'
+  const targetSet = typeof target === 'number' && target > 0
+  const mismatch = hasHome && target !== null && actual !== null && target !== actual
+  const storageReady = home.status === 'READY' && actual !== null && target !== null && actual === target
+  const adjusting = home.status === 'PROVISIONING' && hasHome
   const reason =
     home.status === 'PROVISIONING'
-      ? copy.home.processingBody
+      ? mismatch
+        ? copy.home.adjustingBody(formatLimit(target), formatLimit(actual))
+        : copy.home.processingBody
       : home.status === 'FAILED'
         ? copy.home.failed
         : home.status === 'SUSPENDED'
           ? copy.home.suspended
           : home.status === 'NOT_CONFIGURED'
-            ? limitConfigured
-              ? copy.home.limitSetNotCreated(formatLimit(limit))
+            ? targetSet
+              ? copy.home.limitSetNotCreated(formatLimit(target))
               : copy.home.noCapacity
-            : storageReady
-              ? null
-              : copy.home.provisioning
+            : home.status === 'READY' && mismatch
+              ? copy.home.targetSavedBody
+              : storageReady
+                ? null
+                : copy.home.provisioning
 
   return (
     <div className="home-card">
@@ -57,7 +65,7 @@ export function HomeCard({
           <h2>{copy.home.title}</h2>
           <p className="panel-subtitle">{copy.home.subtitle}</p>
         </div>
-        <Pill tone={homeTone(home.status)}>{homeStatusLabel(home.status)}</Pill>
+        <Pill tone={homeTone(home.status)}>{adjusting ? copy.home.adjustingLabel : home.status === 'PROVISIONING' ? copy.home.configuringLabel : homeStatusLabel(home.status)}</Pill>
       </div>
 
       {storageReady ? (
@@ -67,7 +75,13 @@ export function HomeCard({
       ) : (
         <Alert
           tone={home.status === 'FAILED' ? 'danger' : home.status === 'PROVISIONING' ? 'info' : 'warning'}
-          title={home.status === 'PROVISIONING' ? copy.home.taskSubmitted : copy.home.blockedTitle}
+          title={
+            home.status === 'PROVISIONING'
+              ? copy.home.taskSubmitted
+              : home.status === 'READY' && mismatch
+                ? copy.home.targetSaved
+                : copy.home.blockedTitle
+          }
         >
           {reason}
           {home.last_error ? (
@@ -82,8 +96,12 @@ export function HomeCard({
 
       <dl className="stat-row">
         <div>
-          <dt>{copy.home.capacity}</dt>
-          <dd>{limit !== null ? formatLimit(limit) : copy.home.notConfigured}</dd>
+          <dt>{copy.home.targetLimit}</dt>
+          <dd>{target !== null ? formatLimit(target) : copy.home.notConfigured}</dd>
+        </div>
+        <div>
+          <dt>{copy.home.actualLimit}</dt>
+          <dd>{actual !== null ? formatLimit(actual) : copy.home.actualUnknown}</dd>
         </div>
         <div>
           <dt>{copy.home.used}</dt>

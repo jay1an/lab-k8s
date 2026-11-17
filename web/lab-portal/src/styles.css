@@ -1787,3 +1787,9 @@ textarea {
 .node-metric .meter + .meter {
   margin-top: 8px;
 }
+
+.field-error {
+  margin: 8px 0;
+  color: #b42318;
+  font-size: 0.85rem;
+}

@@ -5,9 +5,10 @@ import { usePortal } from '../../portal/PortalProvider'
 import { HomeCard } from '../../components/HomeCard'
 import { CopyButton } from '../../components/CopyButton'
 import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from '../../components/ui'
-import { formatCpu, formatBytes, tierLabel } from '../../lib/format'
+import { formatCpu, formatBytes, formatLimit, tierLabel } from '../../lib/format'
 import type { AdminUser, Budget, Tier } from '../../api/types'
 import { copy } from '../../i18n/zh'
+import { ApiError } from '../../api/client'
 import { refreshPortalData } from '../../lib/refresh'
 
 export function AdminUserPage() {
@@ -100,14 +101,16 @@ export function AdminUserPage() {
 }
 
 function toGib(bytes: number | null): string {
-  return bytes === null ? '' : String(Math.round((bytes / 1024 ** 3) * 10) / 10)
+  if (bytes === null) return ''
+  return String(Math.round((bytes / 1024 ** 2) * 1000) / 1000 / 1024)
 }
 
 function fromGib(value: string): number | null {
   if (value.trim() === '') return null
   const gib = Number(value)
   if (!Number.isFinite(gib) || gib < 0) return null
-  return Math.round(gib * 1024 ** 3)
+  // 目标允许 MiB 对齐的小数 GiB；不把 0.1 等输入悄悄舍入成整 GiB。
+  return Math.round(gib * 1024) * 1024 ** 2
 }
 
 function numOrNull(value: string): number | null {
@@ -129,7 +132,16 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const [saved, setSaved] = useState(false)
+  const [saveState, setSaveState] = useState<'idle' | 'target' | 'adjusting' | 'effective'>('idle')
+
+  useEffect(() => {
+    if (saveState === 'idle') return
+    const target = user.limits.home_bytes ?? null
+    const actual = user.home.quota.hard_limit_bytes ?? null
+    if (user.home.status === 'PROVISIONING') setSaveState('adjusting')
+    else if (user.home.status === 'READY' && actual !== null && target !== null && actual === target) setSaveState('effective')
+    else if (user.home.status === 'NOT_CONFIGURED') setSaveState('target')
+  }, [saveState, user.home.status, user.home.quota.hard_limit_bytes, user.limits.home_bytes])
 
   const applyUser = (value: AdminUser) => {
     setTier(value.subject.tier)
@@ -145,7 +157,7 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
   const save = async () => {
     setBusy(true)
     setError(null)
-    setSaved(false)
+    setSaveState('idle')
     try {
       if (!reason.trim()) throw new Error('reason required')
       const limits: Budget = {
@@ -157,14 +169,31 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
         home_bytes: fromGib(home),
         scratch_bytes: user.limits.scratch_bytes ?? null,
       }
+      if (user.home.status !== 'NOT_CONFIGURED' && (limits.home_bytes === null || limits.home_bytes === 0)) {
+        throw new Error(copy.admin.homeCannotUnset)
+      }
+      const targetBytes = limits.home_bytes ?? null
+      const usedBytes = user.home.quota.used_bytes ?? null
+      if (targetBytes !== null && usedBytes !== null && targetBytes < usedBytes) {
+        throw new Error(copy.admin.homeBelowUsed)
+      }
       const updated = await api.adminUpdateUser(user.subject.coder_user_id, { tier, status, limits, reason: reason.trim() }, crypto.randomUUID())
       applyUser(updated)
-      setSaved(true)
+      const target = updated.limits.home_bytes
+      const actual = updated.home.quota.hard_limit_bytes
+      if (updated.home.status === 'PROVISIONING') setSaveState('adjusting')
+      else if (updated.home.status === 'NOT_CONFIGURED') setSaveState('target')
+      else if (actual !== null && target !== null && actual === target) setSaveState('effective')
+      else setSaveState('target')
       setReason('')
       onSaved()
       refreshPortalData()
     } catch (reason) {
-      setError(reason)
+      if (reason instanceof ApiError && reason.status === 409) {
+        setError(new Error(copy.admin.homeBusy))
+      } else {
+        setError(reason)
+      }
     } finally {
       setBusy(false)
     }
@@ -172,9 +201,22 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
 
   return (
     <Section title={copy.admin.tierTitle} description={copy.admin.tierDesc}>
-      {saved ? (
-        <Alert tone="success" title={copy.admin.saved}>
-          {copy.admin.savedBody}
+      {saveState !== 'idle' ? (
+        <Alert
+          tone={saveState === 'effective' ? 'success' : 'info'}
+          title={
+            saveState === 'effective'
+              ? copy.home.effectiveTitle
+              : saveState === 'adjusting'
+                ? copy.home.adjustingTitle
+                : copy.home.targetSaved
+          }
+        >
+          {saveState === 'effective'
+            ? copy.home.effectiveBody
+            : saveState === 'adjusting'
+              ? copy.admin.homeAdjusting
+              : copy.admin.homeTargetSaved}
         </Alert>
       ) : null}
       <div className="form-grid">
@@ -207,13 +249,27 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
           <input type="number" min={0} step={1} value={workspaces} onChange={(event) => setWorkspaces(event.target.value)} />
         </Field>
         <Field label={copy.admin.homeCapacity} hint={copy.admin.homeCapacityHint}>
-          <input type="number" min={0} step={1} value={home} onChange={(event) => setHome(event.target.value)} />
+          <input type="number" min={0} step={0.001} value={home} onChange={(event) => setHome(event.target.value)} />
+          <p className="muted small">
+            {copy.admin.homeActualHint}：
+            {user.home.quota.hard_limit_bytes !== null
+              ? formatLimit(user.home.quota.hard_limit_bytes)
+              : copy.home.actualUnknown}
+          </p>
         </Field>
       </div>
       <Field label={copy.admin.changeReason} hint={copy.admin.changeReasonHint} required>
         <input type="text" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
-      {error ? <ErrorState error={error} compact /> : null}
+      {error ? (
+        error instanceof ApiError ? (
+          <ErrorState error={error} compact />
+        ) : (
+          <p className="field-error" role="alert">
+            {error instanceof Error ? error.message : copy.admin.saveFailed}
+          </p>
+        )
+      ) : null}
       <div className="form-actions">
         <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
           {busy ? copy.admin.submitting : copy.admin.saveEntitlement}
