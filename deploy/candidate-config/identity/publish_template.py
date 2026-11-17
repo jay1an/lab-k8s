@@ -78,6 +78,8 @@ def main():
     ap.add_argument("--variants-file", type=Path,
                     help="YAML/JSON with personal_homes and coder_ca_config_map from the joint inputs")
     ap.add_argument("--ca-file", type=Path, help="public CA for the candidate HTTPS endpoint")
+    ap.add_argument("--mode", choices=["acl", "free-gate"], default="free-gate",
+                    help="acl: licensed template RBAC; free-gate: org-visible template with Policy gate enforcement")
     ap.add_argument("--members", default="", help="comma separated Coder user UUIDs for the template ACL")
     ap.add_argument("--outdir", type=Path, required=True)
     ap.add_argument("--apply", action="store_true")
@@ -118,6 +120,23 @@ def main():
     member = os.environ.get("CODER_MEMBER_TOKEN")
     if not token or not member:
         sys.exit("CODER_ADMIN_TOKEN and CODER_MEMBER_TOKEN are required for --apply")
+
+    # Capability check happens before any template write.
+    entitled = None
+    st, ebody = call(args.coder_url, "GET", "/api/v2/entitlements", token=token)
+    if st == 200:
+        try:
+            features = json.loads(ebody).get("features", {})
+            entitled = bool((features.get("template_rbac") or {}).get("enabled"))
+        except ValueError:
+            entitled = None
+    if args.mode == "acl":
+        if entitled is not True:
+            print("blocked: template RBAC is not entitled on this server; no template write performed", file=sys.stderr)
+            return 1
+    else:
+        print("free-gate mode: template may be visible to organization members; "
+              "the Policy gate must reject unapproved owners before any Pod is created", file=sys.stderr)
     st, body = call(args.coder_url, "POST", "/api/v2/files", raw=tar.read_bytes(), token=token, ctype="application/x-tar")
     if st not in (200, 201):
         print("upload failed", st, body[:160], file=sys.stderr); return 1
@@ -143,31 +162,59 @@ def main():
     # No everyone access by default.
     st, body = call(args.coder_url, "POST", f"/api/v2/organizations/{args.org_id}/templates",
                     {"name": published[0]["name"], "template_version_id": tv["id"],
-                     "disable_everyone_group_access": True}, token=token)
+                     "disable_everyone_group_access": args.mode == "acl"}, token=token)
     if st not in (200, 201):
         print("template create failed", st, body[:160], file=sys.stderr); return 1
     template = json.loads(body)
 
     acl_status = None
-    if members:
-        acl = {"user_acl": {uuid: "use" for uuid in members}, "group_acl": {}}
-        acl_status, acl_body = call(args.coder_url, "PUT", f"/api/v2/templates/{template['id']}/acl", acl, token=token)
-        if acl_status not in (200, 201, 204):
-            print("template ACL failed; refusing to claim member restriction", acl_status,
-                  acl_body[:160], file=sys.stderr)
+    if args.mode == "acl":
+        if len(members) != 2:
+            print("acl mode requires exactly two member UUIDs", file=sys.stderr)
+            return 1
+        acl = {"user_perms": {uuid: "use" for uuid in members}, "group_perms": {}}
+        acl_status, acl_body = call(args.coder_url, "PATCH", f"/api/v2/templates/{template['id']}/acl", acl, token=token)
+        if acl_status != 200:
+            print("template ACL update failed", acl_status, acl_body[:160], file=sys.stderr)
+            return 1
+        st, rbody = call(args.coder_url, "GET", f"/api/v2/templates/{template['id']}/acl", token=token)
+        if st != 200:
+            print("template ACL readback failed", st, file=sys.stderr)
+            return 1
+        acl_doc = json.loads(rbody)
+        users = {u.get("id"): u.get("role") for u in acl_doc.get("users", [])}
+        groups = acl_doc.get("group") or []
+        if set(users) != set(members) or any(role != "use" for role in users.values()) or groups:
+            print("template ACL readback does not match the two members", file=sys.stderr)
             return 1
 
     st, vbody = call(args.coder_url, "GET", f"/api/v2/templateversions/{tv['id']}", token=token)
     if st != 200:
         print("template version readback failed", st, file=sys.stderr); return 1
     version = json.loads(vbody)
+    st_before, before_body = call(args.coder_url, "GET", f"/api/v2/templates/{template['id']}", token=token)
+    before = json.loads(before_body) if st_before == 200 else {}
     st, detail = call(args.coder_url, "PATCH", f"/api/v2/templates/{template['id']}",
                       {"description": "member-must-not-edit"}, token=member)
-    denied = st in (403, 404, 500)
+    denied = st in (403, 404)
+    if st == 500:
+        try:
+            detail_text = json.loads(detail).get("detail", "")
+        except ValueError:
+            detail_text = ""
+        denied = "rbac: forbidden" in detail_text or "template metadata" in detail_text
     if not denied:
-        print("member could modify the template; refusing", st, file=sys.stderr); return 1
+        print("member PATCH was not a precise authorization denial:", st, detail[:160], file=sys.stderr)
+        return 1
+    st_after, after_body = call(args.coder_url, "GET", f"/api/v2/templates/{template['id']}", token=token)
+    after = json.loads(after_body) if st_after == 200 else {}
+    if before.get("description") != after.get("description") or before.get("name") != after.get("name"):
+        print("template fields changed after the denied member request", file=sys.stderr)
+        return 1
     result = {"template_id": template["id"], "template_version_id": version.get("id", tv["id"]),
-              "acl_status": acl_status, "member_edit_denied": denied,
+              "acl_status": acl_status, "member_edit_denied": denied, "mode": args.mode,
+              "template_visible_to_org": args.mode == "free-gate",
+              "gate_allowed_owners": members,
               "variable_names": [v["name"] for v in tv.get("user_variable_values", [])]}
     (args.outdir / "publish-result.json").write_text(json.dumps(result, indent=2))
     os.chmod(args.outdir / "publish-result.json", 0o600)

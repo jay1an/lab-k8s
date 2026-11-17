@@ -32,6 +32,7 @@ outdir=""
 apply=0
 ca_file=""
 joint_inputs=""
+mode=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,6 +41,7 @@ while [ $# -gt 0 ]; do
     --member-token-file) member_token_file=$2; shift 2 ;;
     --ca-file) ca_file=$2; shift 2 ;;
     --joint-inputs) joint_inputs=$2; shift 2 ;;
+    --mode) mode=$2; shift 2 ;;
     --org) org=$2; shift 2 ;;
     --template) template=$2; shift 2 ;;
     --var-file) var_file=$2; shift 2 ;;
@@ -64,7 +66,8 @@ esac
 [ -n "$var_file" ] && [ -f "$var_file" ] || { echo "blocked: --var-file missing" >&2; fail=1; }
 [ -n "$outdir" ] || { echo "blocked: --outdir is required" >&2; fail=1; }
 case "$coder_url" in
-  https://?*) [ -n "$joint_inputs" ] && [ -f "$joint_inputs" ] || { echo "blocked: --joint-inputs (trusted personal_homes + CA ConfigMap) is required for a real https run" >&2; fail=1; } ;;
+  https://?*) [ -n "$mode" ] || { echo "blocked: --mode acl|free-gate is required for a real https run" >&2; fail=1; }
+             [ -n "$joint_inputs" ] && [ -f "$joint_inputs" ] || { echo "blocked: --joint-inputs (trusted personal_homes + CA ConfigMap) is required for a real https run" >&2; fail=1; } ;;
   *) [ -n "$joint_inputs" ] && [ ! -f "$joint_inputs" ] && { echo "blocked: --joint-inputs not found" >&2; fail=1; } ;;
 esac
 count=$(printf '%s' "$members" | tr ',' '\n' | grep -c . || true)
@@ -109,7 +112,7 @@ YAML
 
 set -- --coder-url "$coder_url" --org-id "$org" --outdir "$outdir" \
   --template-dir "$repo/deploy/coder-pilot/workspace" \
-  --var-file "$var_file" --members "$members"
+  --var-file "$var_file" --members "$members" --mode "${mode:-free-gate}"
 [ -n "$ca_file" ] && set -- "$@" --ca-file "$ca_file"
 [ -n "$joint_inputs" ] && set -- "$@" --variants-file "$joint_inputs"
 

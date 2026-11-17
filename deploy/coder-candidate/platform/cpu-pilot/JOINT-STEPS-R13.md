@@ -22,19 +22,25 @@
    这只是命名空间安全额度，与用户 DB 预算（24/64/100）是两回事。
 2. **Runtime 准入**（fail-closed，仅两 UUID）：`render-pilot --stage admission --tls-dir <阶段A同一目录>`
    → 校验 → apply。确认 3 个 webhook 的 caBundle 与运行中的 Secret 同源。
-3. **Home**：W1 存储执行器为新 UUID 建 Home（硬配额 100 GiB、Retain），不复制旧
+3. **额度投影先于发布/创建**：Runtime 按 Policy 有效授权投影并核对计算 quota
+   （24 vCPU / 64 GiB / 100 GiB 与 Grant），确认允许目标后才进入模板发布与创建；不把 DB 预算
+   复制成授权，也不在 Pod 建好后再从 0 激活。
+4. **Home**：W1 存储执行器为新 UUID 建 Home（硬配额 100 GiB、Retain），不复制旧
    `personal_homes` UUID/PVC/provisioner 凭据。Home Ready 前不发布模板。
-4. **模板登记**：`template-import.sh --apply --ca-file <ca.pem> --joint-inputs <joint.yaml>` 真正走官方 API（上传 → 版本 → job → 建模板 → 读回），
-   变量来自 `profiles/cpu-small.tfvars`（2 vCPU/4 GiB/**0 GPU**、Scratch 关闭、不挂公共卷、
-   不创建 datasets/models）。模板 ACL 用真实 API 支持的 `allowed_member_roles=["member"]`；
-   “只这两个账号可用”由 Policy owner/template/version 白名单在 gate 内强制执行。
-5. **一次 CPU 创建/停止/重建**：成员创建一次，确认 Pod Running、账本 COMMITTED；
+5. **模板登记（显式模式）**：`--mode free-gate` 或 `--mode acl`（真实 https 必须显式选择）。
+   - `acl`：发布前先查 `/entitlements`；`template_rbac` 未授权则 **blocked、不写任何模板**；
+     授权时用官方 `PATCH /api/v2/templates/{id}/acl`（`user_perms/group_perms`）并 `GET` 读回
+     两个 UUID 均为 `use`、无额外用户/组。
+   - `free-gate`（当前 v2.38.7 免费版）：模板可能对组织成员可见；未经批准的账号即使提交
+     Coder build，也必须在 **Policy gate** 阶段被拒，不产生 Pod/资源。两账号“独享模板 ACL”
+     与免费模式不同，输出不得混称。
+   两种模式都用 `--ca-file <ca.pem>`、`--joint-inputs <joint.yaml>`；变量来自
+   `profiles/cpu-small.tfvars`（2 vCPU/4 GiB/0 GPU、Scratch 关闭、不挂公共卷）。发布结果
+   （template ID/version ID/mode/owners）写入 gate 登记输出，供 Policy owner/template/version
+   白名单接线。
+6. **一次 CPU 创建/停止/重建**：成员创建一次，确认 Pod Running、账本 COMMITTED；
    停止并确认 `released=true`；用**同一 Home** 重建，检查文件保留。
-6. **终端/IDE**：浏览器终端输入/缩放/重连；VS Code Web 打开 Home；JupyterLab 用独立模板另行验证。
-7. **额度投影先于创建**：Runtime 在创建 Pod **之前**按 Policy 的有效授权投影并核对计算 quota
-   （24 vCPU / 64 GiB / 100 GiB、有效 Grant），不能等 Pod 建好后再从 0 激活；初始 0 只是
-   Namespace 安全值，不是用户预算，也不改 DB 预算。
-
+7. **终端/IDE**：浏览器终端输入/缩放/重连；VS Code Web 打开 Home；JupyterLab 用独立模板另行验证。
 ## 阻塞与失败即停
 
 - 镜像未导入 / digest 与 cache 不符 → 停；
