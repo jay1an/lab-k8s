@@ -30,12 +30,16 @@ var_file=""
 members=""
 outdir=""
 apply=0
+ca_file=""
+joint_inputs=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --coder-url) coder_url=$2; shift 2 ;;
     --admin-token-file) admin_token_file=$2; shift 2 ;;
     --member-token-file) member_token_file=$2; shift 2 ;;
+    --ca-file) ca_file=$2; shift 2 ;;
+    --joint-inputs) joint_inputs=$2; shift 2 ;;
     --org) org=$2; shift 2 ;;
     --template) template=$2; shift 2 ;;
     --var-file) var_file=$2; shift 2 ;;
@@ -59,6 +63,10 @@ esac
 [ -n "$template" ] || { echo "blocked: --template is required" >&2; fail=1; }
 [ -n "$var_file" ] && [ -f "$var_file" ] || { echo "blocked: --var-file missing" >&2; fail=1; }
 [ -n "$outdir" ] || { echo "blocked: --outdir is required" >&2; fail=1; }
+case "$coder_url" in
+  https://?*) [ -n "$joint_inputs" ] && [ -f "$joint_inputs" ] || { echo "blocked: --joint-inputs (trusted personal_homes + CA ConfigMap) is required for a real https run" >&2; fail=1; } ;;
+  *) [ -n "$joint_inputs" ] && [ ! -f "$joint_inputs" ] && { echo "blocked: --joint-inputs not found" >&2; fail=1; } ;;
+esac
 count=$(printf '%s' "$members" | tr ',' '\n' | grep -c . || true)
 [ "$count" -eq 2 ] || { echo "blocked: exactly two verified member UUIDs are required" >&2; fail=1; }
 [ "$fail" -eq 0 ] || exit 1
@@ -99,8 +107,12 @@ templates:
     allowed_member_roles: ["member"]
 YAML
 
+set -- --coder-url "$coder_url" --org-id "$org" --outdir "$outdir" \
+  --template-dir "$repo/deploy/coder-pilot/workspace" \
+  --var-file "$var_file" --members "$members"
+[ -n "$ca_file" ] && set -- "$@" --ca-file "$ca_file"
+[ -n "$joint_inputs" ] && set -- "$@" --variants-file "$joint_inputs"
+
 CODER_ADMIN_TOKEN=$(cat "$admin_token_file") \
 CODER_MEMBER_TOKEN=$(cat "$member_token_file") \
-python3 "$repo/deploy/candidate-config/identity/publish_template.py" "$config" \
-  --coder-url "$coder_url" --org-id "$org" --outdir "$outdir" \
-  --template-dir "$repo/deploy/coder-pilot/workspace" --apply
+python3 "$repo/deploy/candidate-config/identity/publish_template.py" "$config" "$@" --apply

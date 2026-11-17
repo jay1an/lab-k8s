@@ -1,0 +1,26 @@
+# Joint inputs for the publisher (example only; the operator supplies real values).
+# personal_homes is the trusted bootstrap map keyed by immutable Coder user id.
+# coder_ca_config_map is the ConfigMap the namespace/bootstrap creates with the
+# public candidate CA (key ca.pem). No private key and no user-supplied Home.
+personal_homes:
+  ef9e04e7-5ecd-4248-8d0f-00eaf4a11286:
+    namespace: coder-u-ef9e04e7-5ecd-4248-8d0f-00eaf4a11286
+    claim: home-ef9e04e75ecd42488d0f00eaf4a11286
+    uid: 10001
+    gid: 10001
+    tier: basic
+    gpu_standard: 0
+    gpu_premium: 0
+    scratch_class: ""
+    scratch_max_gib: 0
+  "913005cc-de2e-4ecc-a987-8dd770bcaf98":
+    namespace: "coder-u-913005cc-de2e-4ecc-a987-8dd770bcaf98"
+    claim: "home-913005ccde2e4ecca9878dd770bcaf98"
+    uid: 10002
+    gid: 10002
+    tier: basic
+    gpu_standard: 0
+    gpu_premium: 0
+    scratch_class: ""
+    scratch_max_gib: 0
+coder_ca_config_map: lab-coder-ca

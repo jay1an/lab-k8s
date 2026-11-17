@@ -4,6 +4,7 @@ Management tokens must not be replayed to a redirect target. The handler refuses
 every 3xx before urllib opens the next connection.
 """
 import json
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,8 +34,13 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self):
+    def __init__(self, ca_file=None):
         self.allowed = set()
+        # An explicit public CA is trusted in addition to the system store; TLS
+        # verification is never disabled.
+        self.context = ssl.create_default_context()
+        if ca_file:
+            self.context.load_verify_locations(cafile=str(ca_file))
 
     def allow(self, url):
         self.allowed.add(origin(url))
@@ -50,7 +56,8 @@ class Client:
                 req.add_header("Authorization", "Bearer " + token)
             else:
                 req.add_header("Coder-Session-Token", token)
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.context),
+                                             urllib.request.ProxyHandler({}), NoRedirect())
         try:
             with opener.open(req, timeout=30) as resp:
                 return resp.status, resp.read().decode()

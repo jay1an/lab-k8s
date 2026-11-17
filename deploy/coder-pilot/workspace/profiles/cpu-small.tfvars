@@ -10,6 +10,6 @@ default_memory          = "4"
 available_gpu_model     = "none"
 available_gpu_count     = 0
 gpu_model               = "none"
-gpu_pool                = "cpu"
+gpu_pool                = "gpu-standard"
 scratch_storage_class   = ""
 enable_public_volumes   = false

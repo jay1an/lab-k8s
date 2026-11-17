@@ -179,13 +179,13 @@ variable "enable_public_volumes" {
   default     = false
 }
 
-variable "coder_ca_pem" {
-  description = "Public CA certificate (PEM) for the candidate Coder/IDE endpoints. Public material only; the private key never goes into a template."
+variable "coder_ca_config_map" {
+  description = "Name of an existing ConfigMap with the public candidate CA (key ca.pem) in the workspace namespace. The namespace/bootstrap creates it; the provisioner never creates ConfigMaps."
   type        = string
   default     = ""
   validation {
-    condition     = var.coder_ca_pem == "" || can(regex("-----BEGIN CERTIFICATE-----", var.coder_ca_pem))
-    error_message = "Provide a PEM certificate block or leave empty."
+    condition     = var.coder_ca_config_map == "" || can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", var.coder_ca_config_map))
+    error_message = "Use a DNS label for the ConfigMap name or leave empty."
   }
 }
 
@@ -552,7 +552,7 @@ locals {
 
 resource "kubernetes_service_v1" "workspace" {
   count      = data.coder_workspace.current.start_count
-  depends_on = [terraform_data.lab_policy_gate, kubernetes_config_map_v1.coder_ca]
+  depends_on = [terraform_data.lab_policy_gate]
 
   metadata {
     name      = local.workspace_name
@@ -570,26 +570,9 @@ resource "kubernetes_service_v1" "workspace" {
   }
 }
 
-# Public CA for the candidate endpoints. The private key never enters a
-# template: this ConfigMap is created only when the operator supplies the public
-# certificate as a template variable.
-resource "kubernetes_config_map_v1" "coder_ca" {
-  count = var.coder_ca_pem == "" ? 0 : 1
-
-  metadata {
-    name      = "coder-ca"
-    namespace = local.namespace
-    labels    = { "lab.example/managed-by" = "lab-runtime" }
-  }
-
-  data = {
-    "ca.pem" = var.coder_ca_pem
-  }
-}
-
 resource "kubernetes_deployment_v1" "workspace" {
   count      = data.coder_workspace.current.start_count
-  depends_on = [terraform_data.lab_policy_gate, kubernetes_config_map_v1.coder_ca]
+  depends_on = [terraform_data.lab_policy_gate]
 
   lifecycle {
     precondition {
@@ -690,7 +673,11 @@ resource "kubernetes_deployment_v1" "workspace" {
           image_pull_policy = "IfNotPresent"
           working_dir       = local.home_path
           command = ["/usr/bin/tini", "-g", "--", "/bin/sh", "-ec", <<-SCRIPT
-            cat /etc/ssl/certs/ca-certificates.crt /etc/coder-ca/ca.pem > /tmp/coder-ca-bundle.pem
+            if [ -f /etc/coder-ca/ca.pem ]; then
+              cat /etc/ssl/certs/ca-certificates.crt /etc/coder-ca/ca.pem > /tmp/coder-ca-bundle.pem
+            else
+              cp /etc/ssl/certs/ca-certificates.crt /tmp/coder-ca-bundle.pem
+            fi
             uid="$(id -u)"
             gid="$(id -g)"
             awk -F: -v name="$USER" -v id="$uid" '$1 != name && $3 != id' /etc/passwd > /tmp/coder-passwd
@@ -781,7 +768,7 @@ resource "kubernetes_deployment_v1" "workspace" {
             mount_path = "/tmp"
           }
           dynamic "volume_mount" {
-            for_each = var.coder_ca_pem == "" ? [] : [1]
+            for_each = var.coder_ca_config_map == "" ? [] : [1]
             content {
               name       = "coder-ca"
               mount_path = "/etc/coder-ca"
@@ -834,11 +821,11 @@ resource "kubernetes_deployment_v1" "workspace" {
           }
         }
         dynamic "volume" {
-          for_each = var.coder_ca_pem == "" ? [] : [1]
+          for_each = var.coder_ca_config_map == "" ? [] : [1]
           content {
             name = "coder-ca"
             config_map {
-              name = "coder-ca"
+              name = var.coder_ca_config_map
             }
           }
         }
