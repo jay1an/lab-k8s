@@ -1,0 +1,7 @@
+{
+  "schema_version": "lab.identity-runtime.v1",
+  "issuer": "https://idp-candidate.lab.internal/realms/lab-candidate",
+  "client_id": "coder",
+  "end_session_endpoint": "https://idp-candidate.lab.internal/realms/lab-candidate/protocol/openid-connect/logout",
+  "post_logout_redirect_uri": "https://coder-candidate.lab.internal/lab/signed-out"
+}
