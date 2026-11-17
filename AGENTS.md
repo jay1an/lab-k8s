@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **R12G：真实四卡持续采集已上线验收，W1关闭**：读 `docs/reports/COORDINATOR-R12G.md`、`docs/coordination/executed/R12G/README.md`。用户已导入新镜像，统筹核对缓存后执行换image/去hold；DaemonSet2/2Ready、UID65532/只读根/零重启，无GPU申请。两节点各2张Tesla T4，每卡15360MiB，连续3轮真实时间/版本前进，日志无错误；实际HTTPS浏览器6项/四卡/遥测fresh通过，运行约0.002核/3–4MiB每节点。证据target/review-r12g/gpu-live-acceptance.json。不要再询问导入/重新hold或重派W1，不回滚到有更新缺陷的旧R12F镜像。W4在原树继续合流，导航三项尚待新报告，W2关闭/W3暂停、不新worker。Home/准入/工作区/训练/网关未改，逐卡分配/权限标签因缺映射仍unknown；不重做整包SHA/旧矩阵。
+- **R12W4：本轮界面修订已上线验收，W4关闭，四worker暂停**：读 `docs/reports/COORDINATOR-R12W4.md` 与 `docs/coordination/executed/R12W4/README.md`。5ccee75/fe22521合入，Portal已用新CM更新，无GPU逐卡按钮隐藏；用户终端root步骤成功，当前gateway为lab-candidate-nav-r12w4-fe22521，原Caddy仅新增静态GET/HEAD路由，不使用Node代理。实际HTTPS浏览器10项通过：桌面/手机返回门户、无AI入口、三聊天路径跳工作区、无GPU按钮、OIDC退出；无拦截/TLS绕过。Portal1/1、实卡采集仍2/2，W1/W2关闭W3暂停，不新worker、不重做旧矩阵/整包SHA。旧哈希入口用户需强制刷新一次。当前UI回滚用R12W4 host_step.py --rollback；若撤整个A1需先UI回滚再host_oidc_sources.py回滚，不能直接旧脚本对nav release操作。Home/准入/模板/工作区/训练/真实PTY-IDE仍未启用，本次不把UI隐藏当后端chat授权撤销。
 
 - **R12合流验收：W2通过，仅原W1/W4收尾**：读 `docs/reports/COORDINATOR-R12.md`。新正式前端+W2配置+真实A1后端的真实浏览器9项、配置组合5项、相关前端23项和Go测试过，Mac信任已生效；线上尚未替换。W1采集写读Namespace错位、baseline/hostPath冲突、Docker入口目录问题；W4缺锚点生产构建仍成功、真实control(null physical/0 capacity)仍显示GPU、型号分组复用全局分配数、AI隐藏未证明。只按R12F-W1-collector-start.md/R12F-W4-page-closure.md继续，W2关闭、W3暂停、不新增worker、不重做已过认证/整包SHA。无本轮采集器或现网前端部署。
 - **用户最新要求：快速功能迭代、做好真实测试，取消例行繁琐校验**：日常修改不重复整包SHA对账、不重做发布封装/旧全套矩阵；直接改功能、测目标流程、看页面。必要认证校验和用户既有root/数据保留约定仍适用。

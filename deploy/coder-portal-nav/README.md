@@ -15,13 +15,17 @@
 ```sh
 cp -a coder/site /tmp/coder-site-patch
 cd /tmp/coder-site-patch
-patch -p0 < /path/to/coder-nav.patch
+patch -p1 < /path/to/coder-nav.patch
 npx pnpm@10.33.2 install --frozen-lockfile
 npx pnpm@10.33.2 build          # 产物 out/assets/*
 ```
 
 本机已在固定源码上实际构建成功；Storybook `NavbarView/For Admin` 截图确认
 “返回实验室门户”存在且 Agents 消失，工作区 Agent 代码未改。
+
+## 候选接入选择
+
+统筹使用现有 Caddy 的 GET/HEAD 静态资源路由，保留全部原 API、登录及 WebSocket 代理通路。`overlay-proxy.mjs` 不作为候选生产入口，其完整代理通路未通过生产验收。实际接入与回滚见中央 `docs/coordination/executed/R12W4/README.md`。
 
 ## 资产覆盖
 

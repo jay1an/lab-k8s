@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R12G：真实四卡持续采集上线并验收通过，W1关闭。** [结果](reports/COORDINATOR-R12G.md)与[实际运行记录](coordination/executed/R12G/README.md)。修正镜像已导入两节点并恢复2/2采集，四张Tesla T4各15GiB，每节点连续3轮版本/时间正常递增，真实浏览器6项通过，页面遥测最新/逐卡用量可见。运行采样每节点约0.002核/3–4MiB、零GPU申请。W4导航三项仍待交付，W2关闭/W3暂停、不新worker、不重派W1或重复导入。未启用Home/配额准入/工作区/训练，也不重做整包SHA或旧矩阵。以下为历史。
+**R12W4：三项界面修订已上线并通过实际网页验收，W4关闭。** [结果](reports/COORDINATOR-R12W4.md)与[实际接入/回退](coordination/executed/R12W4/README.md)。桌面/手机有返回门户链接、AI聊天入口隐藏且直达路径回工作区、无GPU节点无逐卡按钮；实际HTTPS浏览器10项通过。当前gateway为nav-r12w4-fe22521，仅增加静态资源路由，原登录/API/WebSocket沿用；Portal1/1、真实四卡采集仍2/2。四worker暂停，不新增任务/整包SHA/旧矩阵；用户强制刷新一次即可查看。Home/准入/工作区/PTY-IDE实连仍待后续阶段。以下为历史。
 
 **R12按用户反馈快速修功能，原W1/W2/W4恢复工作。** [问题与分工](coordination/PORTAL-REVIEW-R12.md)：确认Mac根CA信任未生效、生产退出配置版本与可信issuer缺失、GPU未知误标数据过期；用户要求隐藏AI聊天入口、按型号汇总GPU、去CPU/RAM总和、NAS不作为K8s节点、使用用量条。当前问题已定位、提示词已交付，尚未修复上线。停止例行整包SHA与重复封装，保留目标功能测试和真实浏览器验收；不新增worker，W3暂停。A1服务器/数据保留仍有效，但不能声称完整网页退出已通过。
 

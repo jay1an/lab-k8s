@@ -33,6 +33,10 @@
 
 真实 Mac 浏览器曾报 `ERR_CONNECTION_CLOSED`；没有忽略证书错误，也没有将它标记为浏览器成功。用户确认使用 macOS，已提供 CA/hosts 配置步骤，等待完成后继续真实网页联合验收。无需重复跑已通过的旧 R6/R7/R8 全套测试。
 
+## R12W4后的当前入口
+
+最新候选gateway已由用户终端更新为 `/opt/lab-portal/releases/lab-candidate-nav-r12w4-fe22521`，仅增加Coder静态资源覆盖，原API/身份/WebSocket路由不变。最新证据与本次UI回退见[当前执行记录](../R12W4/README.md)。若需撤整个A1入口，先运行R12W4的host_step.py --rollback恢复OIDC-source release，再执行下方原A1回退；不要直接用旧脚本操作nav release。
+
 ## 当前回滚入口
 
 由于网关已有第二阶段 source 修正，撤整个 A1 入口使用：
