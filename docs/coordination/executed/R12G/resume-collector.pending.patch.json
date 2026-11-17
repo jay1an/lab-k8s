@@ -1,0 +1,21 @@
+[
+  {
+    "op": "test",
+    "path": "/spec/template/spec/containers/0/image",
+    "value": "localhost/lab-gpu-collector@sha256:2a83ef4d36a86b194ffd8b98b3b14ce20ecad6c99d1ef87b8074532b2bb08f3a"
+  },
+  {
+    "op": "test",
+    "path": "/spec/template/spec/nodeSelector/lab.example~1telemetry-hold",
+    "value": "r12f-update-fix"
+  },
+  {
+    "op": "replace",
+    "path": "/spec/template/spec/containers/0/image",
+    "value": "localhost/lab-gpu-collector@sha256:78c2fe00a869a6ce5d3b579ca7b6471a08ab0aefebd6e8908253acfb87869460"
+  },
+  {
+    "op": "remove",
+    "path": "/spec/template/spec/nodeSelector/lab.example~1telemetry-hold"
+  }
+]
