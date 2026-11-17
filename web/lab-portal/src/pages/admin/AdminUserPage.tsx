@@ -27,7 +27,7 @@ export function AdminUserPage() {
       state.reload()
     }, 5000)
     return () => clearInterval(timer)
-  }, [state.data?.home.status, state.reload])
+  }, [state.data?.home.status, state.reload, userId])
 
   return (
     <>
@@ -131,6 +131,17 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
   const [error, setError] = useState<unknown>(null)
   const [saved, setSaved] = useState(false)
 
+  const applyUser = (value: AdminUser) => {
+    setTier(value.subject.tier)
+    setStatus(value.subject.status)
+    setCpu(value.limits.cpu_millicores === null ? '' : String((value.limits.cpu_millicores ?? 0) / 1000))
+    setMemory(toGib(value.limits.memory_bytes ?? null))
+    setGpuStandard(value.limits.gpu_standard === null ? '' : String(value.limits.gpu_standard ?? 0))
+    setGpuPremium(value.limits.gpu_premium === null ? '' : String(value.limits.gpu_premium ?? 0))
+    setWorkspaces(value.limits.max_workspaces === null ? '' : String(value.limits.max_workspaces ?? 0))
+    setHome(toGib(value.limits.home_bytes ?? null))
+  }
+
   const save = async () => {
     setBusy(true)
     setError(null)
@@ -146,7 +157,8 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
         home_bytes: fromGib(home),
         scratch_bytes: user.limits.scratch_bytes ?? null,
       }
-      await api.adminUpdateUser(user.subject.coder_user_id, { tier, status, limits, reason: reason.trim() }, crypto.randomUUID())
+      const updated = await api.adminUpdateUser(user.subject.coder_user_id, { tier, status, limits, reason: reason.trim() }, crypto.randomUUID())
+      applyUser(updated)
       setSaved(true)
       setReason('')
       onSaved()

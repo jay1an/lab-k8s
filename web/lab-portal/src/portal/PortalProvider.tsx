@@ -35,6 +35,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const [logoutState, setLogoutState] = useState<{ status: 'idle' | 'pending' | 'error'; stage?: LogoutStage; message?: string }>({ status: 'idle' })
   const expiredRef = useRef(false)
   const generationRef = useRef(0)
+  const meRef = useRef<Me | null>(null)
+
+  useEffect(() => {
+    meRef.current = me
+  }, [me])
   const channelRef = useRef<BroadcastChannel | null>(null)
 
   // 演示适配器按需导入；正式构建不会加载合成数据模块。
@@ -84,7 +89,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     if (!api) return
     let active = true
     const generation = generationRef.current
-    setLoading(true)
+    // 首次加载/身份失效才显示全页 Loading；写操作后的后台重取不卸载路由，
+    // 以保留未保存表单输入。
+    const initial = meRef.current === null
+    if (initial) setLoading(true)
+    else setLoading(false)
     setError(null)
     api
       .getMe()
@@ -113,7 +122,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         setError(reason)
       })
       .finally(() => {
-        if (active && generation === generationRef.current) setLoading(false)
+        if (active && generation === generationRef.current && initial) setLoading(false)
       })
     return () => {
       active = false
@@ -130,6 +139,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!api || !me || me.home.status !== 'PROVISIONING') return
     const userId = me.subject.coder_user_id
+    const pollGeneration = generationRef.current
     let active = true
     let ticks = 0
     const timer = setInterval(async () => {
@@ -141,7 +151,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       }
       try {
         const session = await api.getMe()
-        if (!active || session.subject.coder_user_id !== userId) return
+        if (!active || pollGeneration !== generationRef.current || session.subject.coder_user_id !== userId) return
         api.setCsrfToken?.(session.csrf_token)
         setMe(session)
         if (session.home.status !== 'PROVISIONING') {
@@ -158,7 +168,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       active = false
       clearInterval(timer)
     }
-  }, [api, me?.subject.coder_user_id, me?.home.status, invalidate])
+  }, [api, me?.subject.coder_user_id, me?.home.status, invalidate, nonce])
 
   const reload = useCallback(() => {
     generationRef.current += 1
