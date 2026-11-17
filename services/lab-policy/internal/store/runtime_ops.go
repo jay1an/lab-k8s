@@ -54,6 +54,9 @@ type QuotaProjection struct {
 	// because the user asked for no scratch.
 	EphemeralStorage int64 `json:"ephemeral_storage_bytes"`
 	ScratchBytes     int64 `json:"scratch_bytes"`
+	// HomeStorageBytes is the PVC request W3 projects. It is at least the
+	// target and the last bound actual during an adjustment; never hardcoded.
+	HomeStorageBytes int64 `json:"home_storage_bytes"`
 }
 
 // SystemEphemeralBytes is the floor for required node ephemeral storage.
@@ -119,6 +122,17 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			EphemeralStorage: SystemEphemeralBytes * intOrZero(hb.MaxWorkspaces),
 			ScratchBytes:     hb.ScratchBytesValue(),
 		}
+		homeStorage := int64(0)
+		if homeLimit != nil && *homeLimit > 0 {
+			homeStorage = *homeLimit
+		}
+		if hb.HomeBytes != nil && *hb.HomeBytes > homeStorage {
+			homeStorage = *hb.HomeBytes
+		}
+		if homeStatus == model.HomeReady && homeLimit != nil {
+			homeStorage = *homeLimit
+		}
+		u.Quota.HomeStorageBytes = homeStorage
 		u.Namespace = model.NamespaceFor(u.UserID)
 		u.OwnerLabel = model.OwnerLabel(u.UserID)
 		u.Home = HomeProjection{Claim: model.HomeClaim(u.UserID), Volume: volume,

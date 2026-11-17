@@ -306,6 +306,20 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	if err != nil {
 		return nil, nil, err
 	}
+	var home *model.Home
+	var oldHomeTarget *int64
+	var acct *engine.Account
+	if p.Budget != nil {
+		home, err = loadHomeTx(ctx, tx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		acct, err = loadAccountTx(ctx, tx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		oldHomeTarget = acct.Limits.HomeBytes
+	}
 	old := map[string]any{"tier": sub.Tier, "status": sub.Status}
 	if p.Tier != nil {
 		if !p.Tier.Valid() {
@@ -323,7 +337,25 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		id, sub.Tier, sub.Status, now); err != nil {
 		return nil, nil, err
 	}
+	var resizeTask *uuid.UUID
 	if p.Budget != nil {
+		homeBytes := p.Budget.HomeBytes
+		if home != nil && home.Configured() && homeBytes == nil {
+			// An omitted field in a PATCH is not permission to remove the hard
+			// limit; only an explicit positive target can change it.
+			homeBytes = oldHomeTarget
+			if homeBytes == nil {
+				homeBytes = home.HardLimitBytes
+			}
+		}
+		if home != nil && homeBytes != nil &&
+			(oldHomeTarget == nil || *homeBytes != *oldHomeTarget || home.Status == model.HomeFailed) {
+			resizeTask, err = prepareHomeTargetTx(ctx, tx, id, homeBytes, now)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		p.Budget.HomeBytes = homeBytes
 		if _, err := tx.Exec(ctx, `UPDATE budgets SET cpu_millicores=$2, memory_bytes=$3, gpu_standard=$4,
 			gpu_premium=$5, max_workspaces=$6, scratch_bytes=$7, home_bytes=$8, updated_at=$9
 			WHERE coder_user_id=$1`,
@@ -344,6 +376,11 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	if p.Budget != nil {
 		action = "user.budget.update"
 	}
+	if resizeTask != nil {
+		action = "home.resize.request"
+		newState["home_task_id"] = resizeTask
+		newState["home_target_bytes"] = p.Budget.HomeBytes
+	}
 	if p.Status != nil {
 		action = "user.status.update"
 	}
@@ -357,7 +394,7 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	if err := tx.Commit(ctx); err != nil {
 		return nil, nil, err
 	}
-	acct, err := s.GetAccount(ctx, id)
+	acct, err = s.GetAccount(ctx, id)
 	return &sub, acct, err
 }
 

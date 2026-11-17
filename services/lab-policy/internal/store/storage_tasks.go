@@ -24,34 +24,38 @@ var exportStates = map[string]bool{"READY": true, "STATIC": true}
 // receipt is the normalized, persisted form of a terminal report. Two reports
 // are the same result only when every identity and evidence field matches.
 type receipt struct {
-	TaskID         uuid.UUID `json:"task_id"`
-	CoderUserID    uuid.UUID `json:"coder_user_id"`
-	Namespace      string    `json:"namespace"`
-	Attempt        int       `json:"attempt"`
-	LeaseID        uuid.UUID `json:"lease_id"`
-	WorkerID       string    `json:"worker_id"`
-	Status         string    `json:"status"`
-	Claim          string    `json:"claim"`
-	Volume         string    `json:"volume"`
-	UID            *int      `json:"uid,omitempty"`
-	GID            *int      `json:"gid,omitempty"`
-	ProjectID      *int      `json:"project_id,omitempty"`
-	HardLimitBytes *int64    `json:"hard_limit_bytes,omitempty"`
-	Enforce        string    `json:"enforce,omitempty"`
-	NamespaceReady *bool     `json:"namespace_ready,omitempty"`
-	HomeReady      *bool     `json:"home_ready,omitempty"`
-	ExportVerified *bool     `json:"export_verified,omitempty"`
-	ExportState    string    `json:"export_state,omitempty"`
-	ErrorCode      string    `json:"error_code,omitempty"`
-	ErrorMessage   string    `json:"error_message,omitempty"`
-	Retryable      bool      `json:"retryable,omitempty"`
+	TaskID             uuid.UUID `json:"task_id"`
+	CoderUserID        uuid.UUID `json:"coder_user_id"`
+	Namespace          string    `json:"namespace"`
+	Attempt            int       `json:"attempt"`
+	LeaseID            uuid.UUID `json:"lease_id"`
+	WorkerID           string    `json:"worker_id"`
+	Status             string    `json:"status"`
+	Operation          string    `json:"operation"`
+	PreviousQuotaBytes *int64    `json:"previous_quota_bytes,omitempty"`
+	UsedBytes          *int64    `json:"used_bytes,omitempty"`
+	Claim              string    `json:"claim"`
+	Volume             string    `json:"volume"`
+	UID                *int      `json:"uid,omitempty"`
+	GID                *int      `json:"gid,omitempty"`
+	ProjectID          *int      `json:"project_id,omitempty"`
+	HardLimitBytes     *int64    `json:"hard_limit_bytes,omitempty"`
+	Enforce            string    `json:"enforce,omitempty"`
+	NamespaceReady     *bool     `json:"namespace_ready,omitempty"`
+	HomeReady          *bool     `json:"home_ready,omitempty"`
+	ExportVerified     *bool     `json:"export_verified,omitempty"`
+	ExportState        string    `json:"export_state,omitempty"`
+	ErrorCode          string    `json:"error_code,omitempty"`
+	ErrorMessage       string    `json:"error_message,omitempty"`
+	Retryable          bool      `json:"retryable,omitempty"`
 }
 
 func normalizedReceipt(r model.StorageTaskReport) ([]byte, error) {
 	return json.Marshal(receipt{
 		TaskID: r.TaskID, CoderUserID: r.CoderUserID, Namespace: r.Namespace,
 		Attempt: r.Attempt, LeaseID: r.LeaseID, WorkerID: r.WorkerID, Status: r.Status,
-		Claim: r.Claim, Volume: r.Volume, UID: r.UID, GID: r.GID, ProjectID: r.ProjectID,
+		UsedBytes: r.UsedBytes,
+		Claim:     r.Claim, Volume: r.Volume, UID: r.UID, GID: r.GID, ProjectID: r.ProjectID,
 		HardLimitBytes: r.HardLimitBytes, Enforce: r.Enforce,
 		NamespaceReady: r.NamespaceReady, HomeReady: r.HomeReady,
 		ExportVerified: r.ExportVerified, ExportState: r.ExportState,
@@ -74,7 +78,8 @@ func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Tim
 	defer tx.Rollback(ctx)
 	var t model.StorageTask
 	err = tx.QueryRow(ctx, `
-		SELECT t.task_id, t.coder_user_id, s.username, t.namespace, t.quota_bytes, t.attempt
+		SELECT t.task_id, t.coder_user_id, s.username, t.namespace, t.quota_bytes,
+		       COALESCE(t.operation,'provision'), t.previous_quota_bytes, t.attempt
 		FROM storage_tasks t
 		JOIN subjects s USING (coder_user_id)
 		JOIN namespace_status ns USING (coder_user_id)
@@ -83,7 +88,8 @@ func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Tim
 		  AND t.namespace = 'coder-u-' || t.coder_user_id::text
 		ORDER BY t.created_at
 		LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, now).
-		Scan(&t.TaskID, &t.CoderUserID, &t.Username, &t.Namespace, &t.QuotaBytes, &t.Attempt)
+		Scan(&t.TaskID, &t.CoderUserID, &t.Username, &t.Namespace, &t.QuotaBytes,
+			&t.Operation, &t.PreviousQuotaBytes, &t.Attempt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -144,14 +150,17 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		status     string
 		workerID   string
 		quota      int64
+		operation  string
+		previous   *int64
 		attempt    int
 		leaseID    *uuid.UUID
 		leaseUntil *time.Time
 		stored     []byte
 	)
 	err = tx.QueryRow(ctx, `SELECT coder_user_id, namespace, status, worker_id, quota_bytes,
-		attempt, lease_id, lease_until, receipt FROM storage_tasks WHERE task_id=$1 FOR UPDATE`, taskID).
-		Scan(&userID, &namespace, &status, &workerID, &quota, &attempt, &leaseID, &leaseUntil, &stored)
+		COALESCE(operation,'provision'), previous_quota_bytes, attempt, lease_id, lease_until, receipt
+		FROM storage_tasks WHERE task_id=$1 FOR UPDATE`, taskID).
+		Scan(&userID, &namespace, &status, &workerID, &quota, &operation, &previous, &attempt, &leaseID, &leaseUntil, &stored)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -218,7 +227,18 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 			WithDetail("reason", "lease_expired")
 	}
 
+	if r.UsedBytes != nil && *r.UsedBytes < 0 {
+		return nil, model.NewError(model.CodeValidationFailed, "used_bytes must be non-negative").
+			WithDetail("reason", "invalid_used_bytes")
+	}
 	if r.Status == "READY" {
+		if operation == "resize" {
+			if previous == nil || home.HardLimitBytes == nil || *home.HardLimitBytes != *previous {
+				return nil, model.NewError(model.CodeConflict,
+					"the previously confirmed hard limit changed; refusing this resize result").
+					WithDetail("reason", "previous_quota_changed")
+			}
+		}
 		if err := validateReady(ctx, tx, taskID, userID, quota, r, home); err != nil {
 			return nil, err
 		}
@@ -227,27 +247,39 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		home.Enforce = r.Enforce
 		home.VolumeName = r.Volume
 		home.UID, home.GID, home.ProjectID = r.UID, r.GID, r.ProjectID
+		if r.UsedBytes != nil {
+			home.UsedBytes = r.UsedBytes
+		}
 		home.LastErrorCode, home.LastErrorMsg, home.LastErrorRetry = "", "", false
 	} else {
 		home.Status = model.HomeFailed
+		if r.UsedBytes != nil {
+			home.UsedBytes = r.UsedBytes
+		}
 		home.LastErrorCode, home.LastErrorMsg, home.LastErrorRetry = r.ErrorCode, r.ErrorMessage, r.Retryable
 	}
 	if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status=$2, receipt=$3,
-		error_code=$4, error_message=$5, updated_at=$6 WHERE task_id=$1`,
-		taskID, r.Status, string(normalized), r.ErrorCode, r.ErrorMessage, now); err != nil {
+		error_code=$4, error_message=$5, used_bytes=$6, updated_at=$7 WHERE task_id=$1`,
+		taskID, r.Status, string(normalized), r.ErrorCode, r.ErrorMessage, r.UsedBytes, now); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE homes SET status=$2, hard_limit_bytes=$3, enforce=$4,
-		volume_name=$5, uid=$6, gid=$7, project_id=$8, last_error_code=$9, last_error_msg=$10,
-		last_error_retryable=$11, updated_at=$12 WHERE coder_user_id=$1`,
-		userID, home.Status, home.HardLimitBytes, home.Enforce, home.VolumeName, home.UID, home.GID,
-		home.ProjectID, home.LastErrorCode, home.LastErrorMsg, home.LastErrorRetry, now); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE homes SET status=$2, hard_limit_bytes=$3, used_bytes=$4,
+		enforce=$5, volume_name=$6, uid=$7, gid=$8, project_id=$9, last_error_code=$10,
+		last_error_msg=$11, last_error_retryable=$12, updated_at=$13 WHERE coder_user_id=$1`,
+		userID, home.Status, home.HardLimitBytes, home.UsedBytes, home.Enforce, home.VolumeName,
+		home.UID, home.GID, home.ProjectID, home.LastErrorCode, home.LastErrorMsg,
+		home.LastErrorRetry, now); err != nil {
 		return nil, err
+	}
+	action := "home.provision.ready"
+	if operation == "resize" {
+		action = "home.resize.ready"
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
-		Action: "home.provision.ready", ActorID: uuid.Nil, SubjectID: &userID, ResourceType: "home",
+		Action: action, ActorID: uuid.Nil, SubjectID: &userID, ResourceType: "home",
 		ResourceID: userID.String(), Decision: "info", Reason: r.Status,
-		NewState:   map[string]any{"status": home.Status, "hard_limit_bytes": home.HardLimitBytes},
+		NewState: map[string]any{"status": home.Status, "hard_limit_bytes": home.HardLimitBytes,
+			"operation": operation, "previous_quota_bytes": previous},
 		OccurredAt: now,
 	}); err != nil {
 		return nil, err
@@ -345,15 +377,14 @@ func (s *PG) RequestHomeProvision(ctx context.Context, id, actor uuid.UUID, requ
 		return home, tx.Commit(ctx)
 	}
 	task := uuid.New()
-	if home.ProvisionTaskID != nil {
-		task = *home.ProvisionTaskID
-	}
 	var openID uuid.UUID
 	var openStatus string
 	var openQuota int64
-	err = tx.QueryRow(ctx, `SELECT task_id, status, quota_bytes FROM storage_tasks
+	var openOperation string
+	err = tx.QueryRow(ctx, `SELECT task_id, status, quota_bytes, COALESCE(operation,'provision')
+		FROM storage_tasks
 		WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED') FOR UPDATE`, id).
-		Scan(&openID, &openStatus, &openQuota)
+		Scan(&openID, &openStatus, &openQuota, &openOperation)
 	switch {
 	case err == nil:
 		task = openID
@@ -362,31 +393,33 @@ func (s *PG) RequestHomeProvision(ctx context.Context, id, actor uuid.UUID, requ
 				"a provisioning attempt is in progress; retry after it finishes").
 				WithDetail("reason", "provisioning_in_progress")
 		}
-		if openQuota != *limit {
+		if openStatus == "PENDING" && openQuota != *limit {
 			if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET quota_bytes=$2, updated_at=$3
 				WHERE task_id=$1`, task, *limit, now); err != nil {
 				return nil, err
 			}
 		}
 	case errors.Is(err, pgx.ErrNoRows):
+		// A terminal FAILED task is history; a retry always gets a new
+		// generation that the executor can actually claim.
 		if _, err := tx.Exec(ctx, `INSERT INTO storage_tasks
-			(task_id, coder_user_id, namespace, quota_bytes, status, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,'PENDING',$5,$5)
-			ON CONFLICT (task_id) DO NOTHING`, task, id, model.NamespaceFor(id), *limit, now); err != nil {
+			(task_id, coder_user_id, namespace, quota_bytes, operation, status, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,'provision','PENDING',$5,$5)`,
+			task, id, model.NamespaceFor(id), *limit, now); err != nil {
 			return nil, err
 		}
 	default:
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE homes SET status='PROVISIONING', hard_limit_bytes=$2,
-		provision_task_id=$3, last_error_code='', last_error_msg='', updated_at=$4 WHERE coder_user_id=$1`,
-		id, *limit, task, now); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE homes SET status='PROVISIONING',
+		provision_task_id=$2, last_error_code='', last_error_msg='', updated_at=$3
+		WHERE coder_user_id=$1`, id, task, now); err != nil {
 		return nil, err
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "home.provision.request", ActorID: actor, SubjectID: &id, ResourceType: "home",
 		ResourceID: id.String(), Decision: "info",
-		NewState:   map[string]any{"status": "PROVISIONING", "hard_limit_bytes": *limit, "task_id": task},
+		NewState:   map[string]any{"status": "PROVISIONING", "target_home_bytes": *limit, "task_id": task},
 		OccurredAt: now,
 	}); err != nil {
 		return nil, err
