@@ -1,0 +1,72 @@
+# Offline review material. Read-only host device access; no privileged mode,
+# no host control sockets, no GPU allocation, no workspace security change.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-gpu-telemetry
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    lab.example/managed-by: lab-runtime
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: gpu-collector, namespace: lab-gpu-telemetry}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: gpu-collector-telemetry, namespace: lab-coder-telemetry}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "create", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: gpu-collector-telemetry, namespace: lab-coder-telemetry}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gpu-collector-telemetry}
+subjects: [{kind: ServiceAccount, name: gpu-collector, namespace: lab-gpu-telemetry}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: gpu-collector, namespace: lab-gpu-telemetry}
+spec:
+  selector: {matchLabels: {app: gpu-collector}}
+  template:
+    metadata: {labels: {app: gpu-collector}}
+    spec:
+      serviceAccountName: gpu-collector
+      nodeSelector: {lab.example/role: compute}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: collector
+          image: registry.lab.internal/lab-gpu-collector@sha256:REPLACE_WITH_BUILT_DIGEST
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+            - {name: TELEMETRY_NAMESPACE, value: lab-coder-telemetry}
+            - {name: INTERVAL_SECONDS, value: "30"}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: dev, mountPath: /dev, readOnly: true}
+            - {name: smi, mountPath: /usr/bin/nvidia-smi, readOnly: true}
+            - {name: libs, mountPath: /usr/lib/x86_64-linux-gnu, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: dev
+          hostPath: {path: /dev}
+        - name: smi
+          hostPath: {path: /usr/bin/nvidia-smi, type: File}
+        - name: libs
+          hostPath: {path: /usr/lib/x86_64-linux-gnu, type: Directory}
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
