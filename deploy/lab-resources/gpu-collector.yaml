@@ -14,7 +14,7 @@ metadata: {name: gpu-collector, namespace: lab-gpu-telemetry}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: gpu-collector-telemetry, namespace: lab-coder-telemetry}
+metadata: {name: gpu-collector-telemetry, namespace: lab-resources}
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
@@ -22,7 +22,7 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
-metadata: {name: gpu-collector-telemetry, namespace: lab-coder-telemetry}
+metadata: {name: gpu-collector-telemetry, namespace: lab-resources}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gpu-collector-telemetry}
 subjects: [{kind: ServiceAccount, name: gpu-collector, namespace: lab-gpu-telemetry}]
 ---
@@ -36,6 +36,7 @@ spec:
     spec:
       serviceAccountName: gpu-collector
       nodeSelector: {lab.example/role: compute}
+      runtimeClassName: nvidia
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -57,16 +58,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
           volumeMounts:
-            - {name: dev, mountPath: /dev, readOnly: true}
-            - {name: smi, mountPath: /usr/bin/nvidia-smi, readOnly: true}
-            - {name: libs, mountPath: /usr/lib/x86_64-linux-gnu, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
-        - name: dev
-          hostPath: {path: /dev}
-        - name: smi
-          hostPath: {path: /usr/bin/nvidia-smi, type: File}
-        - name: libs
-          hostPath: {path: /usr/lib/x86_64-linux-gnu, type: Directory}
         - name: tmp
           emptyDir: {sizeLimit: 16Mi}

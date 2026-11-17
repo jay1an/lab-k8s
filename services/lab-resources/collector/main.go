@@ -49,7 +49,7 @@ type config struct {
 func loadConfig() (config, error) {
 	c := config{
 		node:      os.Getenv("NODE_NAME"),
-		namespace: envOr("TELEMETRY_NAMESPACE", "lab-coder-telemetry"),
+		namespace: envOr("TELEMETRY_NAMESPACE", "lab-resources"),
 		smi:       envOr("NVIDIA_SMI", "/usr/bin/nvidia-smi"),
 		api:       envOr("KUBERNETES_API", "https://kubernetes.default.svc"),
 		tokenFile: envOr("KUBERNETES_TOKEN_FILE", "/var/run/secrets/kubernetes.io/serviceaccount/token"),
@@ -167,18 +167,36 @@ func (c *client) request(ctx context.Context, method, path string, body []byte) 
 	return data, resp.StatusCode, nil
 }
 
+func (c *client) existingVersion(ctx context.Context, namespace, name string) (string, bool) {
+	body, status, err := c.request(ctx, http.MethodGet,
+		"/api/v1/namespaces/"+namespace+"/configmaps/"+name, nil)
+	if err != nil || status != http.StatusOK {
+		return "", false
+	}
+	var object struct {
+		Metadata struct {
+			ResourceVersion string `json:"resourceVersion"`
+		} `json:"metadata"`
+	}
+	if json.Unmarshal(body, &object) != nil {
+		return "", false
+	}
+	return object.Metadata.ResourceVersion, object.Metadata.ResourceVersion != ""
+}
+
 func (c *client) publish(ctx context.Context, namespace, name string, doc sample) error {
 	name = strings.ToLower(name)
 	payload, err := json.Marshal(doc)
 	if err != nil {
 		return err
 	}
-	object := map[string]any{
-		"apiVersion": "v1", "kind": "ConfigMap",
-		"metadata": map[string]any{"name": name, "namespace": namespace,
-			"labels": map[string]string{"app": "coder-node-telemetry"}},
-		"data": map[string]string{"sample": string(payload)},
+	metadata := map[string]any{"name": name, "namespace": namespace,
+		"labels": map[string]string{"app": "coder-node-telemetry"}}
+	if version, ok := c.existingVersion(ctx, namespace, name); ok {
+		metadata["resourceVersion"] = version
 	}
+	object := map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": metadata, "data": map[string]string{"sample": string(payload)}}
 	body, _ := json.Marshal(object)
 	base := "/api/v1/namespaces/" + namespace + "/configmaps"
 	_, status, err := c.request(ctx, http.MethodPost, base, body)
