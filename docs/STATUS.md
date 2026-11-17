@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**A1候选应用与入口准备完成，等待本阶段执行确认。** [准备验收](reports/COORDINATOR-A1-PREP.md)与[具体范围/步骤/回滚](coordination/JOINT-A1.md)。用户已完成只读网关检查并选定独立候选CA，本地签发/域名匹配已过；真实Caddy本机检查36/36、现场只读9/9。包含40个预期新对象（2个动态Secret待真实UUID/RO token），固定镜像/站点网络/只读操作入口；尚无A1镜像导入、Pod/账号/迁移或网关/hosts写。旧入口/数据和A0保持原状。四worker暂停，本轮不改产品；Home、准入、CPU/GPU与连接服务后续单独验收。下方为历史。
+
 **A0首次真实集群基础阶段完成并验收通过。** [本轮报告](reports/COORDINATOR-A0.md)，定位 `coordination-a0-foundation-accepted-v1`。11资源已创建、3PV/3PVC Bound、PG18.6 Running/Ready且0重启；三个独立库与非超级角色初始化，初始备份已在持久卷生成并完成目录/SHA校验。旧9PV+9PVC身份/spec/Bound与旧11控制器0逐项保留，3节点Ready。实际配置已[回填](coordination/executed/A0/README.md)，不要重跑创建/初始化或覆盖绑定。当前仅数据库基础上线，Coder/IdP/门户/准入/Home/工作区/GPU与正式入口尚未部署/验收，四worker暂停。下方为历史。
 
 **A0基础阶段已获用户确认，正在执行前置步骤。** [执行记录](reports/COORDINATOR-A0.md)：用户明确批准新候选目录/11资源/三库及角色/备份，不用再问同一范围。普通用户预检与写前baseline已完成；服务器sudo仍需交互密码，已请用户按包内单一入口准备目录。当前root-prepared.json尚未产生、尚未创建集群对象；旧11控制器0、9PV+9PVC保留。目录准备完成后直接继续已授权A0，四worker暂停。

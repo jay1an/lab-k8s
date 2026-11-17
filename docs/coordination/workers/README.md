@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**A1准备完成，四worker仍暂停，无需新开。** [统筹准备验收](../../reports/COORDINATOR-A1-PREP.md)通过本机36项/现场只读9项，独立候选CA已按用户选择本地签发。后续由用户与统筹确认[本阶段具体范围](../JOINT-A1.md)再执行服务/入口接线；尚未A1部署，不重派旧身份/镜像/页面任务，不据此授权worker现场写。
+
 **A0首次真实集群基础阶段完成，四worker继续暂停。** [现场验收](../../reports/COORDINATOR-A0.md)通过，新PG与持久卷/三库/初始备份已就绪。无需重做旧任务或新开worker；后续准备按已执行配置接业务服务与入口，不重放A0或覆盖旧卷。
 
 **R11F已验收关闭，四worker暂停。** [中央8/8独立验收](../../reports/COORDINATOR-R11F.md)，定位 `coordination-round11-identity-accepted-v1`；不重发下方Keycloak修复，不新增worker。下一步由用户与统筹确认并执行[首次集群A0基础窗口](../JOINT-A0-R11F.md)，worker不因此取得root/现场写权限。
