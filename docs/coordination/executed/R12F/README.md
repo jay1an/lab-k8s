@@ -14,22 +14,16 @@
 
 实际更新前备份在中央 `target/review-r12f/{portal-deployment-before,portal-identity-before,coder-env-before}.json`，0600。仅由统筹按其中原值恢复 Portal 的 volumes、首容器 volumeMounts 和身份 ConfigMap；Coder support-links 如需撤销，恢复该键的原值后重启 Coder。不要用旧清单覆盖其它现网字段，不删除 Namespace、数据库或 PVC，不恢复旧演示。
 
-## 待执行：计算节点采集
+## 已试部署，现已暂停：计算节点采集
 
-`gpu-collector.pending.yaml` **尚未 apply**。它已修正源清单遗留的位置并补 utility 环境，限定 compute 节点、新 `lab-gpu-telemetry` Namespace，向 `lab-resources` 发布。没有 GPU 资源请求、hostPath、privileged 或宿主 Socket。
+用户已在 Mac 终端完成两台计算节点导入；统筹从两个 Node 的实际镜像缓存验证精确引用存在，随后创建 Namespace/SA/Role/RoleBinding/DaemonSet 五对象。`gpu-collector.initial.yaml` 是当时初版清单，**保留为证据，不可直接重新部署旧镜像或解除暂停**。
 
-镜像及用户终端工具位于中央 `/home/jay1an/coder/development/target/review-r12f/`：
+两 Pod 均非 root、只读根、零重启，首次真实采集得到四张 Tesla T4、每卡15360MiB，浏览器实际渲染/退出4项通过。运行时当次指标约每节点0.003核CPU、3MiB内存，GPU requests/limits均无申请；没有做训练性能对照。
 
-- `lab-gpu-collector-r12f.oci.tar`
-- `r12f-import-gpu-image.py`（本目录 `import-gpu-image.py` 的同内容副本）
+真实第二次更新失败：先读出 resourceVersion 却仍 POST，API 返回500及 `resourceVersion should not be set on objects to be created`；去掉版本的同名 POST 正常409。旧的模拟 API 未覆盖创建路径这条校验，dry-run也未触发存储层检查。
 
-在控制节点终端复制并导入两台计算节点：
+已应用 `gpu-collector.hold.patch.json`，增加不匹配任何节点的 `lab.example/telemetry-hold=r12f-update-fix`，当前desired=0、Pod=0。只暂停本次新采集，不删除首轮样本、其它资源或用户数据。页面保留的旧样本会按实际时间标过期，不能将其当持续新数据。
 
-```bash
-for gpu_node in 10.0.0.213 10.0.0.110; do
-  scp /home/jay1an/coder/development/target/review-r12f/r12f-import-gpu-image.py /home/jay1an/coder/development/target/review-r12f/lab-gpu-collector-r12f.oci.tar jay1an@${gpu_node}:/home/jay1an/ || break
-  ssh -t jay1an@${gpu_node} 'sudo python3 /home/jay1an/r12f-import-gpu-image.py --execute' || break
-done
-```
+[原W1补充任务](../../workers/R12G-W1-final-wiring.md)现包含发布逻辑和有真实API语义的测试。统筹待源码通过后重建修正镜像、准备更新导入，再显式移除hold并核对两次真实更新。**仅apply新清单未必移除额外hold键，必须明确处理。** 不重复导入本目录旧R12F镜像，不重跑A0/A1，不恢复旧遥测。
 
-密码只在用户终端输入。导入不创建集群对象或分配显卡。两台均成功后由统筹部署本目录明确的五个对象，并观察两次真实采集/四卡读数；届时回填实际执行结果。若失败，只停止该新 DaemonSet；不要恢复旧遥测或删旧数据。
+证据在中央 `target/review-r12f/`：`gpu-live-acceptance.json`、`gpu-first-live-errors.log`、`gpu-post-existing-probe.json`、`gpu-live-metrics.json`、`gpu-browser.json`。首次页面通过不代表持续采集通过。

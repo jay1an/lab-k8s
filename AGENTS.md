@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **R12F：新版门户已上线并通过真实浏览器10项，原W1/W4仅小收尾**：读 `docs/reports/COORDINATOR-R12F.md` 和 `docs/coordination/executed/R12F/README.md`。中央914e055的新HTML/JS/CSS以只读ConfigMap挂载，身份JSON已更正；实际两身份完整退出/换账号、三节点/无GPU控制节点/用量条通过。采集镜像非root只读根+假SMI/API第二次更新通过，尚未导入计算节点/部署；已请用户终端复制并导入两节点，等待结果后统筹继续，不重复询问已授权功能范围。源清单旧telemetry env/RBAC及NVIDIA utility配置仍需原W1按R12G-W1-final-wiring.md补；Coder support-links实际受Appearance限制未显示、AI隐藏未实施、无GPU逐卡按钮未隐藏，由原W4按R12G-W4-coder-navigation.md交小前端实物。W2关闭/W3暂停、不新worker、不重跑旧矩阵/整包SHA。无Home/工作区/准入/GPU任务或网关变更，旧数据保留。
+- **R12F现场续验：两节点镜像导入完成，四卡首次读取通过，连续更新失败已暂停**：读 `docs/coordination/executed/R12F/README.md` 与 `docs/reports/COORDINATOR-R12F.md`。用户Mac完成导入，统筹核对缓存后创建五采集对象；两Pod零重启/UID65532，四张Tesla T4各15360MiB，真实浏览器首次资源4项过、运行约0.003核/3MiB且无GPU申请。但publish带resourceVersion继续POST，真实API500，样本未更新；已加telemetry-hold选择器，desired=0/Pod=0，只暂停新采集并保留数据。原W1按更新后的R12G-W1-final-wiring.md先修存在PUT/创建不带版本及真实语义单测，再补源清单env/RBAC/utility。统筹等修正源码后构建新镜像，不重复旧R12F导入；恢复时须显式移除hold。原W4继续R12G导航实物/无GPU按钮，W2关闭/W3暂停，不新增worker。门户此前10项真实浏览器已过且仍在线；无Home/工作区/准入/GPU任务或网关变更，不重做整包SHA或旧矩阵。
 
 - **R12合流验收：W2通过，仅原W1/W4收尾**：读 `docs/reports/COORDINATOR-R12.md`。新正式前端+W2配置+真实A1后端的真实浏览器9项、配置组合5项、相关前端23项和Go测试过，Mac信任已生效；线上尚未替换。W1采集写读Namespace错位、baseline/hostPath冲突、Docker入口目录问题；W4缺锚点生产构建仍成功、真实control(null physical/0 capacity)仍显示GPU、型号分组复用全局分配数、AI隐藏未证明。只按R12F-W1-collector-start.md/R12F-W4-page-closure.md继续，W2关闭、W3暂停、不新增worker、不重做已过认证/整包SHA。无本轮采集器或现网前端部署。
 - **用户最新要求：快速功能迭代、做好真实测试，取消例行繁琐校验**：日常修改不重复整包SHA对账、不重做发布封装/旧全套矩阵；直接改功能、测目标流程、看页面。必要认证校验和用户既有root/数据保留约定仍适用。

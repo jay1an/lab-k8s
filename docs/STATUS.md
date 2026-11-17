@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R12F：新版门户已上线，真实浏览器10项通过；逐卡采集及Coder导航待收尾。** [验收与实况](reports/COORDINATOR-R12F.md)。两身份登录/完整退出/换账号、刷新、三节点、无GPU控制节点和用量条均在实际HTTPS页面验证。collector镜像已构建并通过非root只读根+合成SMI/API第二次更新，等待用户终端导入两计算节点后实卡部署。源清单残留env由原W1修；返回门户受Appearance限制仍无按钮、AI隐藏与无GPU逐卡按钮由原W4小补丁完成。只用[两份小提示词](coordination/workers/README.md)，W2关闭/W3暂停、不新worker、不重做整包SHA。实际页面使用ConfigMap挂载，Nginx镜像未改；无工作区或数据变更。以下保留此前阶段记录。
+**R12F现场续验：四卡首次采集通过，连续更新未通过，已暂停新采集。** [实际记录](coordination/executed/R12F/README.md)。用户完成两计算节点镜像导入，统筹部署后读到四张Tesla T4、每卡15360MiB；首次真实页面4项过、运行约0.003核/3MiB且无GPU申请。但第二次带resourceVersion的POST被真实API500拒绝，旧模拟测试未覆盖；新DaemonSet已hold至0Pod，首样本/其它数据保留。只原W1按更新后的[R12G补充](coordination/workers/R12G-W1-final-wiring.md)修发布逻辑与清单，原W4继续导航实物，W2关闭/W3暂停、不新worker。新版门户此前上线的真实浏览器10项仍有效；旧GPU样本会正确过期，不能宣称持续采集已生效。以下为历史。
 
 **R12按用户反馈快速修功能，原W1/W2/W4恢复工作。** [问题与分工](coordination/PORTAL-REVIEW-R12.md)：确认Mac根CA信任未生效、生产退出配置版本与可信issuer缺失、GPU未知误标数据过期；用户要求隐藏AI聊天入口、按型号汇总GPU、去CPU/RAM总和、NAS不作为K8s节点、使用用量条。当前问题已定位、提示词已交付，尚未修复上线。停止例行整包SHA与重复封装，保留目标功能测试和真实浏览器验收；不新增worker，W3暂停。A1服务器/数据保留仍有效，但不能声称完整网页退出已通过。
 

@@ -1,0 +1,12 @@
+{
+  "spec": {
+    "template": {
+      "spec": {
+        "nodeSelector": {
+          "lab.example/role": "compute",
+          "lab.example/telemetry-hold": "r12f-update-fix"
+        }
+      }
+    }
+  }
+}

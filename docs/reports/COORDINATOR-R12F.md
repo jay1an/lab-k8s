@@ -2,6 +2,12 @@
 
 2026-11-17，新加坡时间。W1 `f64556d`、W4 `b156f6b`/`9ffa3fb` 已合入中央 `914e055`。**新版门户已上线并通过真实浏览器；真实逐卡采集和两个 Coder 导航要求仍待完成。** 不新增 worker，不重做整包 SHA/发布封装。
 
+## 现场续验：镜像已导入，首次四卡通过，连续更新失败并暂停
+
+用户完成两节点导入，实际缓存核对成功；五对象试部署、两Pod零重启，四张Tesla T4/每卡15360MiB及真实页面4项通过。运行时每节点约0.003核/3MiB，无GPU资源申请。
+
+**连续更新未通过**：真实API对带resourceVersion的POST返回500（`resourceVersion should not be set on objects to be created`），两样本时间/版本均未前进。此前模拟第二次发布只覆盖了409/PUT，没有模拟该创建前校验；dry-run也未触发它。已按[实际记录](../coordination/executed/R12F/README.md)只暂停新DaemonSet，desired/Pod均0，数据保留。原W1的R12G任务已加入这一首要修复和测试；W4原导航任务继续，不新worker。下文“尚未部署/导入”是本轮较早状态，按本段更新。
+
 ## 通过且已生效
 
 - 生产缺可信 issuer 的构建明确失败；W2 正确输入的正式构建成功。类型检查及资源/额度相关 10 项通过；Resources/collector Go 测试通过。
