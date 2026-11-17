@@ -1,0 +1,21 @@
+[Unit]
+Description=Loopback tunnel to the Policy internal HTTP service
+After=network-online.target
+Wants=network-online.target
+Before=lab-storage-runner.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/socat TCP-LISTEN:18100,bind=127.0.0.1,fork,reuseaddr TCP:172.21.140.132:8100
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

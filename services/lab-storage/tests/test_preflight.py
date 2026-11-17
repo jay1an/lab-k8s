@@ -20,7 +20,10 @@ class PreflightTests(unittest.TestCase):
         fake = FakeKube()
         fake.namespaces = {"coder-u-" + USER: USER}
         fake.objects[("persistentvolumeclaim", "home-" + OWNER, "coder-u-" + USER)] = {
-            "spec": {"volumeName": "lab-home-" + OWNER}, "status": {"phase": "Bound"}}
+            "spec": {"volumeName": "lab-home-" + OWNER, "resources": {"requests": {"storage": "100Gi"}}},
+            "status": {"phase": "Bound"}}
+        fake.objects[("persistentvolume", "lab-home-" + OWNER, None)] = {
+            "spec": {"persistentVolumeReclaimPolicy": "Retain"}}
         self.assertTrue(cli._preflight(config(), fake, [USER])[0]["ready"])
 
     def test_refuses_missing_or_foreign_namespace(self):
@@ -37,7 +40,8 @@ class PreflightTests(unittest.TestCase):
         fake = FakeKube()
         fake.namespaces = {"coder-u-" + USER: USER}
         fake.objects[("persistentvolumeclaim", "home-" + OWNER, "coder-u-" + USER)] = {
-            "spec": {"volumeName": "lab-home-other"}, "status": {"phase": "Pending"}}
+            "spec": {"volumeName": "lab-home-other", "resources": {"requests": {"storage": "0"}}},
+            "status": {"phase": "Pending"}}
         entry = cli._preflight(config(), fake, [USER])[0]
         self.assertFalse(entry["ready"])
         self.assertFalse(entry["claimBound"])

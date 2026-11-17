@@ -51,8 +51,20 @@ def _preflight(c, client, users):
         entry["claimExists"] = object_ is not None
         entry["claimBound"] = bool(object_ and _dig_phase(object_) == "Bound")
         entry["claimVolumeMatches"] = bool(object_ and _dig_volume(object_) == volume)
+        try:
+            capacity = kube.quantity_bytes((object_ or {}).get("spec", {}).get("resources", {}).get("requests", {}).get("storage", "0"))
+        except (TypeError, ValueError):
+            capacity = 0
+        entry["claimCapacityNonzero"] = capacity > 0
+        pv = None
+        try:
+            pv = client.get("PersistentVolume", volume) if entry["claimVolumeMatches"] else None
+        except kube.KubeError:
+            pv = None
+        entry["volumeRetain"] = bool(pv and pv.get("spec", {}).get("persistentVolumeReclaimPolicy") == "Retain")
         entry["bindingsReady"] = all((entry["namespaceOwnerMatches"], entry["claimExists"],
-                                     entry["claimBound"], entry["claimVolumeMatches"]))
+                                     entry["claimBound"], entry["claimVolumeMatches"],
+                                     entry["claimCapacityNonzero"], entry["volumeRetain"]))
         entry["ready"] = entry["bindingsReady"]
         results.append(entry)
     return results
