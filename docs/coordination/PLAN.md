@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+A1用户已明确批准“执行候选应用与入口阶段”，[授权执行记录](../reports/COORDINATOR-A1.md)。预检/校验/baseline已完成，当前等待服务器终端sudo执行固定包主机入口；拿到成功记录后继续已批准A1，不重复询问范围、不重跑A0。四worker继续暂停，不扩展到Home/准入/工作区/旧账号迁移。
+
 A1[候选服务与入口准备验收完成](../reports/COORDINATOR-A1-PREP.md)，[联合执行包](JOINT-A1.md)已具体列明40新对象、四镜像、两测试身份、只读Resources权限、追加网关和两域名映射/回滚。用户选择的独立CA已本地签发，未部署；实际Caddy本机36/36与现场只读9/9通过。尚待本阶段明确执行确认，A0不重跑，四worker继续暂停。Home/Runtime准入/工作区/CPU-GPU/旧账号迁移和终端IDE不在A1范围。
 
 A0[首次真实集群基础阶段已完成](../reports/COORDINATOR-A0.md)，定位 `coordination-a0-foundation-accepted-v1`。新11对象、3卷绑定、PG18.6/三库/角色与初始持久备份均通过，旧数据和停用状态保留；[实际配置](executed/A0/README.md)已回填，复用已有绑定/私有输入，不重跑初始化。四worker暂停，下一阶段准备业务服务与正式入口接线；仍不能把A0授权扩展到入口/Home/工作区/GPU。
