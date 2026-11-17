@@ -34,6 +34,9 @@ type QuotaProjection struct {
 	GPUPremium           int   `json:"gpu_premium"`
 	Pods                 int   `json:"pods"`
 	EphemeralStorageByte int64 `json:"ephemeral_storage_bytes"`
+	// HomeStorageBytes is the storage budget for the single Home claim. Omitting
+	// this field silently dropped the producer's quota.home_storage_bytes.
+	HomeStorageBytes int64 `json:"home_storage_bytes"`
 }
 
 // HomeProjection is the trusted home claim and its readiness.

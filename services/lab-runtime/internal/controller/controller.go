@@ -700,6 +700,7 @@ func desiredUser(user policy.User) desired.User {
 			GPUPremium:    q.GPUPremium,
 			Pods:          q.Pods,
 			ScratchBytes:  q.EphemeralStorageByte,
+			HomeStorageBytes: q.HomeStorageBytes,
 		},
 		Home:    desired.Home{Claim: user.Home.Claim, Volume: user.Home.Volume, Ready: user.Home.Ready},
 		Scratch: desired.Scratch{StorageClass: user.Scratch.StorageClass, MaxGiB: user.Scratch.MaxGiB},
