@@ -1,33 +1,19 @@
-# R12G：修正采集镜像，等待节点更新
+# R12G：实卡持续采集已恢复并验收
 
-W1 `5f77761` 已合为中央 `4959800`。相关 Go 测试通过；修正 binary 使用真实集群 API 做了一次创建、两次更新，三次 resourceVersion/observedAt 连续前进。SMI 输入明确是合成数据，临时 ConfigMap 仅在 `lab-gpu-telemetry`，没有改生产样本；测试对象已删除，临时进程已回收。证据 `target/review-r12g/real-api-publisher.json`。
+2026-11-17，新加坡时间。用户已完成两计算节点修正镜像导入；统筹核对实际缓存后执行 `resume-collector.executed.patch.json`，原子替换旧镜像并显式移除 hold。此 patch 已执行，保留为记录，不要再次运行。Namespace/SA/RBAC 复用，没有清空样本。
 
-新镜像已构建导出，引用：
+## 实际运行
 
-`localhost/lab-gpu-collector@sha256:78c2fe00a869a6ce5d3b579ca7b6471a08ab0aefebd6e8908253acfb87869460`
+- `lab-gpu-telemetry/gpu-collector` DaemonSet 为 desired/updated/ready=2；两个容器 UID65532、只读根、零重启，无 GPU requests/limits。
+- 镜像 `localhost/lab-gpu-collector@sha256:78c2fe00a869a6ce5d3b579ca7b6471a08ab0aefebd6e8908253acfb87869460`，`gpu-collector.desired.yaml` 是本次目标配置。
+- 两个节点各2张 Tesla T4，每卡15360MiB（15GiB）；四个真实UUID互不重复。每节点连续观察3轮，resourceVersion和observedAt持续前进，间隔约30秒；日志无发布错误。
+- 当次容器指标约每节点0.002核CPU、3–4MiB内存；这是运行采样，没有做训练性能对照。
+- 实际HTTPS门户浏览器6项通过：真实登录、三节点、四卡、两计算节点遥测fresh、逐卡显存/利用率数字、完整退出；无请求拦截或TLS绕过。计算汇总物理GPU=4、型号Tesla T4×4、已申请GPU=0；来源显示最新，逐卡数据/用量条已目视核对。
 
-源清单的 reader/writer env、Role/RoleBinding 已统一 `lab-resources`，utility 注入也已明确；候选现网此前已有正确覆盖层，无需重放整个 Resources 部署。
+## 证据与后续
 
-## 当前状态
+中央 `target/review-r12g/`：`gpu-live-acceptance.json`、`gpu-real-observations.json`（3轮真实样本）、`gpu-live-snapshot.json`、`gpu-browser.json`、`gpu-live-metrics.json`、`gpu-ds-live.json`；截图 `resources-four-real-gpus-expanded.png`。此前 `real-api-publisher.json` 是合成SMI+真实API的回归，此次上述结果为真实节点/真实显卡。
 
-**尚未在计算节点更新新镜像，采集 DaemonSet 仍 hold、0 Pod。** `gpu-collector.desired.yaml` 是修正版目标配置，`resume-collector.pending.patch.json` 尚未执行。不要直接解除 hold，也不要重新导入旧 R12F 镜像。
+W1本轮关闭。W4导航/无GPU逐卡按钮仍待新交付；本次不启用Home、配额准入、模板或CPU/GPU工作区，也未改变网关。逐卡分配状态/权限标签仍缺工作区/授权映射证据，显示unknown；不会因利用率0%就假定可申请。
 
-用户在 Mac 终端执行下列步骤（sudo 密码只在终端输入）：
-
-```bash
-gpu_bundle=/home/jay1an/coder/development/target/review-r12g
-for gpu_node in 10.0.0.213 10.0.0.110; do
-  scp -3 \
-    "jay1an@10.0.0.179:$gpu_bundle/r12g-import-gpu-image.py" \
-    "jay1an@10.0.0.179:$gpu_bundle/lab-gpu-collector-r12g.oci.tar" \
-    "jay1an@$gpu_node:/home/jay1an/" || break
-  ssh -t "jay1an@$gpu_node" \
-    'sudo python3 /home/jay1an/r12g-import-gpu-image.py --execute' || break
-done
-```
-
-两个文件均已在中央上述路径准备好。`import-gpu-image.py` 为同内容工具源，已对实际新 OCI 索引做预检；只允许两台计算节点，只导入镜像，不创建集群对象。
-
-用户完成后由统筹核对两个 Node 实际缓存中的新引用，执行待恢复 patch：先确认旧 image/hold，再原子换 image 并显式移除 hold。不重建 Namespace/SA/RBAC，不清空已有样本。随后核对两节点真实连续更新、四卡型号/显存/利用率、零 GPU 申请、容器资源指标和实际门户 freshness。
-
-若恢复失败，只重新添加同一 hold 以暂停这两个采集 Pod，不删样本/其它数据。W4 导航本轮还没有新报告，仍待交付；门户此前上线版本保持。
+若需停止，仅向本DaemonSet添加既有hold选择器暂停这两个Pod，不删样本、Namespace、用户数据或其它控制器。旧R12F镜像有持续写入缺陷，不回滚到它继续运行；候选数据库和旧平台数据保持。

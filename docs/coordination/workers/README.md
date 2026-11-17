@@ -1,6 +1,6 @@
 # Worker 提示词
 
-**R12G原W1源码修复已通过，等待统筹完成节点镜像更新。** [最新验收](../../reports/COORDINATOR-R12G.md)。真实API创建+两次更新通过，新镜像已交用户终端导入，采集暂保持hold；不重派W1或重导旧镜像。[原W4导航任务](R12G-W4-coder-navigation.md)尚无新报告，继续等待其交付。W2关闭/W3暂停、不新worker、不重跑旧矩阵或整包SHA。
+**R12G真实四卡持续采集已验收，原W1关闭。** [验收](../../reports/COORDINATOR-R12G.md)。两节点2/2采集在线、三轮真实更新/门户6项通过，无需再重派W1或导入旧镜像。仅等待[原W4导航任务](R12G-W4-coder-navigation.md)交付；W2关闭/W3暂停、不新worker、不重做旧矩阵/整包SHA。
 
 **R12恢复原W1/W2/W4，不新增worker；W3暂不启动。** [本轮反馈](../PORTAL-REVIEW-R12.md)。提示词：[W4先退出和资源页](R12-W4-portal.md)、[W2身份配置](R12-W2-identity.md)、[W1真实GPU](R12-W1-resources.md)。用户要求快速开发+目标功能测试，取消例行整包SHA/重复发布封装；不重跑旧矩阵，不改live/root/私有数据。三者可并行，统筹合流部署和真实页面验收。
 

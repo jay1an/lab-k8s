@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **R12G：W1修复已过真实API三次写入，等待修正镜像导入后恢复**：读 `docs/reports/COORDINATOR-R12G.md` 和 `docs/coordination/executed/R12G/README.md`。W1 5f77761已合为4959800，Go测试过；修正binary+合成SMI在实际Kube API创建并更新两次，版本/时间前进，QA对象已清理且未改实际样本。修正版镜像已构建导出为target/review-r12g，已请用户在Mac终端按新步骤导入两节点；尚未完成，不重复问范围授权、不重导旧R12F。当前DaemonSet仍hold/0Pod，收到成功后先核对新digest缓存，再用R12G待执行patch换image并显式移除hold，核对实卡持续更新/资源/网页。W4仍9ffa3fb、无R12G报告，导航三项仍待交付；W2关闭/W3暂停，不新worker。门户此前10项真实浏览器已过仍在线，Home/工作区/准入/训练/网关未改；不重做整包SHA/发布包/旧矩阵。
+- **R12G：真实四卡持续采集已上线验收，W1关闭**：读 `docs/reports/COORDINATOR-R12G.md`、`docs/coordination/executed/R12G/README.md`。用户已导入新镜像，统筹核对缓存后执行换image/去hold；DaemonSet2/2Ready、UID65532/只读根/零重启，无GPU申请。两节点各2张Tesla T4，每卡15360MiB，连续3轮真实时间/版本前进，日志无错误；实际HTTPS浏览器6项/四卡/遥测fresh通过，运行约0.002核/3–4MiB每节点。证据target/review-r12g/gpu-live-acceptance.json。不要再询问导入/重新hold或重派W1，不回滚到有更新缺陷的旧R12F镜像。W4在原树继续合流，导航三项尚待新报告，W2关闭/W3暂停、不新worker。Home/准入/工作区/训练/网关未改，逐卡分配/权限标签因缺映射仍unknown；不重做整包SHA/旧矩阵。
 
 - **R12合流验收：W2通过，仅原W1/W4收尾**：读 `docs/reports/COORDINATOR-R12.md`。新正式前端+W2配置+真实A1后端的真实浏览器9项、配置组合5项、相关前端23项和Go测试过，Mac信任已生效；线上尚未替换。W1采集写读Namespace错位、baseline/hostPath冲突、Docker入口目录问题；W4缺锚点生产构建仍成功、真实control(null physical/0 capacity)仍显示GPU、型号分组复用全局分配数、AI隐藏未证明。只按R12F-W1-collector-start.md/R12F-W4-page-closure.md继续，W2关闭、W3暂停、不新增worker、不重做已过认证/整包SHA。无本轮采集器或现网前端部署。
 - **用户最新要求：快速功能迭代、做好真实测试，取消例行繁琐校验**：日常修改不重复整包SHA对账、不重做发布封装/旧全套矩阵；直接改功能、测目标流程、看页面。必要认证校验和用户既有root/数据保留约定仍适用。
