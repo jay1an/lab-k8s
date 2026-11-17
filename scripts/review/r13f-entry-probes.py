@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def run(out):
     checks = []
+    mode = os.environ.get("R13_PUBLISH_MODE", "free-gate")
+    if mode not in ("acl", "free-gate"):
+        raise ValueError("R13_PUBLISH_MODE must be acl or free-gate")
     def check(name, passed, **evidence):
         checks.append(dict(name=name, passed=bool(passed), **evidence))
 
@@ -75,7 +78,9 @@ def run(out):
                 body = json.loads(raw) if raw and is_json else None
                 calls.append(dict(method=self.command, path=self.path, body=body))
                 status = 200
-                if self.path == "/api/v2/files":
+                if self.path == "/api/v2/entitlements":
+                    result = {"features": {"template_rbac": {"enabled": mode == "acl"}}}
+                elif self.path == "/api/v2/files":
                     result = {"hash": "synthetic-file"}
                 elif self.path.endswith("/templateversions"):
                     result = {"id": "synthetic-version", "job": {"id": "synthetic-job"}}
@@ -84,7 +89,13 @@ def run(out):
                 elif self.path.endswith("/templates"):
                     result = {"id": "synthetic-template", "description": ""}
                 elif self.path.endswith("/acl") and self.command == "PATCH":
-                    result = {"message": "ok"}
+                    if set(body or {}) != {"user_perms", "group_perms"}:
+                        status, result = 400, {"message": "wrong ACL fields"}
+                    else:
+                        result = {"message": "ok"}
+                elif self.path.endswith("/acl") and self.command == "GET":
+                    result = {"users": [{"id": uid, "role": "use"} for uid in (
+                        "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333")], "group": []}
                 elif self.command == "PATCH":
                     status = 500
                     result = {"detail": "execute transaction: update template metadata: unauthorized: rbac: forbidden"}
@@ -115,6 +126,7 @@ def run(out):
                    "--admin-token-file", str(token), "--member-token-file", str(token),
                    "--org", "11111111-1111-4111-8111-111111111111", "--template", "qa-cpu",
                    "--members", "22222222-2222-4222-8222-222222222222,33333333-3333-4333-8333-333333333333",
+                   "--mode", mode,
                    "--joint-inputs", str(joint),
                    "--var-file", str(ROOT / "deploy/coder-pilot/workspace/profiles/cpu-small.tfvars"),
                    "--outdir", str(tmp / "publish"), "--apply"]
@@ -138,10 +150,12 @@ def run(out):
               json.loads(variables.get("personal_homes", "{}")) and variables.get("coder_ca_config_map") == "qa-public-ca")
         template = next((c["body"] for c in calls
                          if c["method"] == "POST" and c["path"].endswith("/templates")), {})
-        acl_written = any(c["method"] in ("PATCH", "POST") and c["path"].endswith("/acl") for c in calls)
-        check("no-default-everyone-template-access", template.get("disable_everyone_group_access") is True or acl_written,
+        check("template-visibility-matches-explicit-mode", template.get("disable_everyone_group_access") is (mode == "acl"),
               create_body=template)
-        check("acl-uses-official-patch-method", any(c["method"] == "PATCH" and c["path"].endswith("/acl") for c in calls))
+        acl_calls = [c for c in calls if c["path"].endswith("/acl")]
+        valid_acl = (any(c["method"] == "PATCH" and set(c["body"] or {}) == {"user_perms", "group_perms"} for c in acl_calls)
+                     and any(c["method"] == "GET" for c in acl_calls)) if mode == "acl" else not acl_calls
+        check("ACL-behavior-matches-explicit-mode", valid_acl, mode=mode)
 
     result = {"live_writes": False, "root": False, "protocol_fixture_only": True,
               "passed": sum(c["passed"] for c in checks), "failed": sum(not c["passed"] for c in checks),

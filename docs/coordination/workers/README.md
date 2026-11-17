@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R14按用户新需求恢复原W1/W2/W3/W4四位，不新开。** 从 `coordination-round14-start-v1` 开始，读[本轮分工与四份提示词](ROUND14.md)及[共同容量契约](../../../contracts/R14-HOME-QUOTA.md)。W1硬配额调整、W2原子任务、W3 Runtime/真实执行包及发布小修、W4异步目标/实际显示；不要沿用旧“只W3/其余暂停”的历史任务。Home与NamespaceReady必须真实接通，不能只交组件测试。root/现场写留联合，不重做整包SHA和旧认证矩阵。
+
 **R13G：只原W3继续，其余暂停。** W1实际安装包5项通过，W4已上线。交原W3 [免费版发布与权限收尾](R13H-W3-free-publisher.md)，起点 `coordination-round13g-review-v1`；读[实测报告](../../reports/COORDINATOR-R13G.md)与现网无template_rbac许可的公共fixture。不新增worker、不重做已过功能/整包SHA，不现场写。
 
 **R13F：W4已上线并通过实际网页，仅原W1/W3按R13G补修。** [验收](../../reports/COORDINATOR-R13F.md)。交原W1：[实际安装入口](R13G-W1-installed-entry.md)；交原W3：[发布参数/权限与CA](R13G-W3-publish-inputs.md)。起点 `coordination-round13f-review-v1`。W2/W4不派工、不新增worker；不重测已过刷新/身份/整包SHA，不读live私密/现场写。Home仍未READY。

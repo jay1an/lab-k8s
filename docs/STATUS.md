@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R14新功能：Home容量实际同步与真实工作区/权限试点准备，原四位并行。** [共同契约](../contracts/R14-HOME-QUOTA.md)、[分工](coordination/workers/ROUND14.md)、[联合计划](coordination/JOINT-HOME-R14.md)。W3 R13H发布两模式协议已过，500子串假绿等小修并入本轮；不再单独循环旧验收。实现目标与实际配额分离、停工作区后扩缩容、失败/重试、Runtime NamespaceReady与存储容量投影、页面真实状态。刚只读核对Runtime/存储unit/两Namespace仍未部署，Home尚未READY。所有现有预算/身份/数据保留，100Gi不是代码常量，当前没有R14集群或真实库写。线上R13F门户不变。以下为历史。
+
 **R13G：W1安装包验收通过，仅W3继续发布收尾。** [验收](reports/COORDINATOR-R13G.md)。真实安装器生成产物、包外入口及units/配置5项过；W3 profile/Home/CA参数、CPU校验、真实私有CA握手过。仍有ACL方法/字段错误、未知500和未读权限假绿；现网实际没有template_rbac许可，原W3按R13H准备显式免费Policy gate方案，不能宣称精细ACL已生效。W1/W2/W4暂停，不新worker/整包SHA。线上R13F门户不变，本轮无root/集群/真实模板写，Home仍未就绪，全部数据/预算保持。以下为历史。
 
 **R13F：门户刷新修复已上线，W1/W3继续定点补修。** [验收结果](reports/COORDINATOR-R13F.md)、[实际接入与回退](coordination/executed/R13F/README.md)。真实App目标8项、正式构建、上线HTTPS浏览器9项通过：表单草稿保留、Home自动查询且如实处理中、预算保持、四卡采集与退出正常；五应用1/1、采集2/2。W4关闭，W2暂停。W1包内入口/软链与W3发布参数/成员限制/CPU校验/CA仍有实测失败，原两位按R13G补，不新worker、不重做旧矩阵/SHA。Home尚未实际创建，没有root/新存储/模板/Runtime/工作区部署。以下为历史。

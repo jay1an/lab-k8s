@@ -1,0 +1,48 @@
+{
+  "runtime": {
+    "exists": false,
+    "ready_replicas": 0
+  },
+  "storage_units": {
+    "lab-storage-executor": {
+      "LoadState": "not-found",
+      "ActiveState": "inactive"
+    },
+    "lab-storage-internal-tunnel": {
+      "LoadState": "not-found",
+      "ActiveState": "inactive"
+    },
+    "lab-storage-runner": {
+      "LoadState": "not-found",
+      "ActiveState": "inactive"
+    }
+  },
+  "namespaces": {
+    "ef9e04e7-5ecd-4248-8d0f-00eaf4a11286": {
+      "exists": false,
+      "owner_matches": false
+    },
+    "913005cc-de2e-4ecc-a987-8dd770bcaf98": {
+      "exists": false,
+      "owner_matches": false
+    }
+  },
+  "policy_desired_state": {
+    "reachable": true,
+    "owners": {
+      "913005cc-de2e-4ecc-a987-8dd770bcaf98": {
+        "namespace_ready": false,
+        "home_ready": false,
+        "home_storage_bytes": null
+      },
+      "ef9e04e7-5ecd-4248-8d0f-00eaf4a11286": {
+        "namespace_ready": false,
+        "home_ready": false,
+        "home_storage_bytes": null
+      }
+    }
+  },
+  "read_only": true,
+  "task_claims": 0,
+  "secrets_in_output": false
+}

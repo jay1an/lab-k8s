@@ -6,6 +6,7 @@ acknowledge any write method to isolate readback/error handling, not to validate
 that method. The strict HTTP method check is in r13f-entry-probes.py.
 """
 import contextlib
+import argparse
 import importlib.util
 import io
 import json
@@ -33,7 +34,7 @@ def publisher_fault(tmp, fault):
         calls.append({"method": method, "path": path})
         if path == "/api/v2/entitlements":
             # Protocol-only entitlement, never a claim about the live license.
-            value = {"features": {"template_rbac": {"enabled": True, "entitlement": "entitled"}}}
+            value = {"features": {"template_rbac": {"enabled": fault != "unentitled", "entitlement": "entitled"}}}
         elif path == "/api/v2/files":
             value = {"hash": "synthetic-file"}
         elif path.endswith("/templateversions"):
@@ -43,13 +44,17 @@ def publisher_fault(tmp, fault):
         elif path.endswith("/templates"):
             value = {"id": "synthetic-template", "description": ""}
         elif path.endswith("/acl"):
-            value = ({"users": [{"id": uid, "role": "use"} for uid in (
-                        "22222222-2222-4222-8222-222222222222",
-                        "33333333-3333-4333-8333-333333333333",
-                        "44444444-4444-4444-8444-444444444444")], "group": []}
+            user_ids = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]
+            if fault == "wrong-acl-readback":
+                user_ids.append("44444444-4444-4444-8444-444444444444")
+            value = ({"users": [{"id": uid, "role": "use"} for uid in user_ids], "group": []}
                      if method == "GET" else {"message": "ok"})
         elif method == "PATCH":
-            return (500, json.dumps({"detail": "database connection unavailable"})) if fault == "unknown500" else (403, "{}")
+            if fault in ("unknown500", "metadata500"):
+                detail = ("execute transaction: update template metadata: database connection unavailable"
+                          if fault == "metadata500" else "database connection unavailable")
+                return 500, json.dumps({"detail": detail})
+            return 403, "{}"
         else:
             value = {"id": "synthetic-version", "description": ""}
         return 200, json.dumps(value)
@@ -62,6 +67,7 @@ def publisher_fault(tmp, fault):
         os.environ.update(CODER_ADMIN_TOKEN="synthetic-owner", CODER_MEMBER_TOKEN="synthetic-member")
         sys.argv = [str(IDENTITY / "publish_template.py"), str(config), "--coder-url", "http://127.0.0.1:9",
                     "--org-id", "synthetic-org", "--outdir", str(tmp / fault),
+                    "--mode", "acl",
                     "--members", "22222222-2222-4222-8222-222222222222,33333333-3333-4333-8333-333333333333", "--apply"]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             try:
@@ -70,7 +76,10 @@ def publisher_fault(tmp, fault):
                 result = exc.code if isinstance(exc, SystemExit) and isinstance(exc.code, int) else 1
         readback = any(c["method"] == "GET" and c["path"].endswith("/acl") for c in calls)
         injected = (any(c["method"] == "PATCH" and c["path"] == "/api/v2/templates/synthetic-template" for c in calls)
-                    if fault == "unknown500" else readback)
+                    if fault in ("unknown500", "metadata500") else readback)
+        if fault == "unentitled":
+            injected = (any(c["path"] == "/api/v2/entitlements" for c in calls)
+                        and not any(c["method"] != "GET" for c in calls))
         return {"name": fault + "-must-not-be-reported-as-accepted",
                 "passed": result != 0 and injected, "publisher_exit": result,
                 "fault_was_exercised": injected, "acl_readback_requested": readback}
@@ -123,11 +132,13 @@ def private_ca(tmp):
 
 
 if __name__ == "__main__":
-    out = ROOT / "target/review-r13g"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=ROOT / "target/review-r13g")
+    out = parser.parse_args().out.resolve()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="fault-", dir=out) as tmp:
         tmp = Path(tmp)
-        rows = [publisher_fault(tmp, fault) for fault in ("unknown500", "wrong-acl-readback")]
+        rows = [publisher_fault(tmp, fault) for fault in ("unentitled", "unknown500", "metadata500", "wrong-acl-readback")]
         rows.append(private_ca(tmp))
     result = {"live_writes": False, "checks": rows,
               "passed": sum(r["passed"] for r in rows), "failed": sum(not r["passed"] for r in rows)}
