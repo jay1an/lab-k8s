@@ -44,7 +44,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: lab-resources-telemetry
-  namespace: lab-coder-telemetry
+  namespace: lab-resources
   labels: {app.kubernetes.io/managed-by: lab-storage}
 rules:
   - apiGroups: [""]
@@ -55,7 +55,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: lab-resources-telemetry
-  namespace: lab-coder-telemetry
+  namespace: lab-resources
   labels: {app.kubernetes.io/managed-by: lab-storage}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: lab-resources-telemetry}
 subjects:
@@ -104,7 +104,7 @@ spec:
             - {name: LAB_RESOURCES_LISTEN, value: "0.0.0.0:18710"}
             - name: LAB_RESOURCES_READ_TOKEN
               valueFrom: {secretKeyRef: {name: lab-resources-read, key: token}}
-            - {name: LAB_RESOURCES_TELEMETRY_NAMESPACE, value: lab-coder-telemetry}
+            - {name: LAB_RESOURCES_TELEMETRY_NAMESPACE, value: lab-resources}
             - {name: LAB_RESOURCES_FRESH_SECONDS, value: "120"}
             - {name: KUBERNETES_API, value: "https://kubernetes.default.svc"}
           ports: [{name: http, containerPort: 18710}]

@@ -1,5 +1,6 @@
-# Offline review material. Read-only host device access; no privileged mode,
-# no host control sockets, no GPU allocation, no workspace security change.
+# Offline review material. Devices/libs/nvidia-smi are injected by RuntimeClass
+# nvidia; no hostPath, no privileged mode, no host control sockets, no GPU
+# request, no workspace security change.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -48,8 +49,10 @@ spec:
           imagePullPolicy: IfNotPresent
           env:
             - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
-            - {name: TELEMETRY_NAMESPACE, value: lab-coder-telemetry}
+            - {name: TELEMETRY_NAMESPACE, value: lab-resources}
             - {name: INTERVAL_SECONDS, value: "30"}
+            - {name: NVIDIA_VISIBLE_DEVICES, value: all}
+            - {name: NVIDIA_DRIVER_CAPABILITIES, value: utility}
           resources:
             requests: {cpu: 10m, memory: 32Mi}
             limits: {cpu: 200m, memory: 128Mi}

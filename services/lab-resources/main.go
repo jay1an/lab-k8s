@@ -19,7 +19,7 @@ func loadConfig() (config, error) {
 		roleLabel:         envOr("LAB_RESOURCES_ROLE_LABEL", "lab.example/role"),
 		gpuModelLabel:     envOr("LAB_RESOURCES_GPU_MODEL_LABEL", "lab.example/gpu-model"),
 		gpuPoolLabel:      envOr("LAB_RESOURCES_GPU_POOL_LABEL", "lab.example/gpu-pool"),
-		telemetryNS:       envOr("LAB_RESOURCES_TELEMETRY_NAMESPACE", "lab-coder-telemetry"),
+		telemetryNS:       envOr("LAB_RESOURCES_TELEMETRY_NAMESPACE", "lab-resources"),
 		workspaceSelector: map[string]string{},
 		standardModels:    modelSet(os.Getenv("LAB_RESOURCES_STANDARD_MODELS")),
 		premiumModels:     modelSet(os.Getenv("LAB_RESOURCES_PREMIUM_MODELS")),

@@ -1,7 +1,8 @@
 // GPU telemetry collector for lab-resources.
 //
-// Runs one pod per compute node, reads nvidia-smi through read-only host
-// mounts (no privileged mode, no host control sockets, no GPU allocation) and
+// Runs one pod per compute node with RuntimeClass nvidia, which injects the
+// device nodes, driver libraries and nvidia-smi (no hostPath, no privileged
+// mode, no host control sockets, no GPU allocation) and
 // publishes the existing coder-node-telemetry ConfigMap sample shape.
 package main
 
@@ -190,25 +191,30 @@ func (c *client) publish(ctx context.Context, namespace, name string, doc sample
 	if err != nil {
 		return err
 	}
+	base := "/api/v1/namespaces/" + namespace + "/configmaps"
 	metadata := map[string]any{"name": name, "namespace": namespace,
 		"labels": map[string]string{"app": "coder-node-telemetry"}}
-	if version, ok := c.existingVersion(ctx, namespace, name); ok {
-		metadata["resourceVersion"] = version
-	}
 	object := map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
 		"metadata": metadata, "data": map[string]string{"sample": string(payload)}}
 	body, _ := json.Marshal(object)
-	base := "/api/v1/namespaces/" + namespace + "/configmaps"
 	_, status, err := c.request(ctx, http.MethodPost, base, body)
 	if err == nil && status == http.StatusCreated {
 		return nil
 	}
-	if status != http.StatusConflict && status != http.StatusUnprocessableEntity {
-		return fmt.Errorf("create configmap: status %d", status)
+	if err != nil || status != http.StatusConflict {
+		return fmt.Errorf("create configmap: status %d: %v", status, err)
 	}
+	// Lost a creation race or the object already exists: update with the
+	// current resourceVersion, never a version on the create request.
+	version, ok := c.existingVersion(ctx, namespace, name)
+	if !ok {
+		return fmt.Errorf("existing configmap has no resourceVersion")
+	}
+	metadata["resourceVersion"] = version
+	body, _ = json.Marshal(object)
 	_, status, err = c.request(ctx, http.MethodPut, base+"/"+name, body)
 	if err != nil || (status != http.StatusOK && status != http.StatusCreated) {
-		return fmt.Errorf("update configmap: status %d", status)
+		return fmt.Errorf("update configmap: status %d: %v", status, err)
 	}
 	return nil
 }
