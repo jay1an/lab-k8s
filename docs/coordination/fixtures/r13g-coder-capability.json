@@ -1,0 +1,10 @@
+{
+  "buildinfo_status": 200,
+  "version": "v2.38.7+2a7bf82",
+  "entitlements_status": 200,
+  "template_rbac": {
+    "entitlement": "not_entitled",
+    "enabled": false
+  },
+  "has_license": false
+}

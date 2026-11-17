@@ -26,12 +26,17 @@ def run(out):
            if k not in ("LAB_STORAGE_REPO", "PYTHONPATH")}
     with tempfile.TemporaryDirectory(prefix="entry-", dir=out) as tmp:
         tmp = Path(tmp)
-        # Reproduce the installer's copy layout, without writing /opt or units.
-        release = tmp / "opt/lab-storage/releases/qa"
-        shutil.copytree(ROOT / "services/lab-storage", release)
-        shutil.copytree(ROOT / "scripts/storage", release / "scripts-storage")
-        (release.parent.parent / "current").symlink_to(release)
-        p = subprocess.run(["python3", str(release / "lab-storagectl"), "--help"],
+        # Use the actual installer output, without writing /opt or host units.
+        dest = tmp / "opt/lab-storage"
+        helper = Path(os.environ.get("R13_QUOTA_HELPER", "/home/jay1an/coder/target-r10/build-20261116T155227Z/compiled-storage/quota-helper"))
+        p = subprocess.run(["sh", str(ROOT / "deploy/storage/candidate/install.sh"),
+                            "--source", str(ROOT), "--helper", str(helper), "--dest", str(dest),
+                            "--ref", "qa", "--execute", "--no-units"],
+                           env=env, text=True, capture_output=True)
+        (out / "installed-layout.log").write_text(p.stdout + p.stderr)
+        check("actual-installer-builds-private-layout", p.returncode == 0, exit=p.returncode)
+        release = dest / "releases/current"
+        p = subprocess.run([str(release / "lab-storagectl"), "--help"],
                            cwd="/tmp", env=env, text=True, capture_output=True)
         (out / "installed-help.log").write_text(p.stdout + p.stderr)
         check("installed-entrypoint-loads-without-checkout", p.returncode == 0,
@@ -43,6 +48,16 @@ def run(out):
                          if line.startswith("ExecStart="))
             check(unit + "-path-matches-installer", (tmp / start.lstrip("/")).is_file(),
                   exec_start=start)
+        cfg_path = tmp / "executor.json"
+        shutil.copyfile(ROOT / "deploy/storage/candidate/executor.json", cfg_path)
+        cfg_path.chmod(0o600)
+        code = ("import sys;sys.path.insert(0,sys.argv[1]);from lab_storage.config import load;"
+                "c=load(sys.argv[2]);assert c['applyPublicClaims'] is False;"
+                "assert c['runner']['endpoint']=='http://127.0.0.1:18100';print('config ok')")
+        p = subprocess.run(["python3", "-c", code, str(release), str(cfg_path)], cwd="/tmp",
+                           env={**env, "LAB_STORAGE_REPO": str(release)}, capture_output=True, text=True)
+        (out / "installed-config.log").write_text(p.stdout + p.stderr)
+        check("installed-package-loads-candidate-config", p.returncode == 0, exit=p.returncode)
 
         calls = []
         class Handler(BaseHTTPRequestHandler):
@@ -68,6 +83,8 @@ def run(out):
                     result = {"status": "succeeded"}
                 elif self.path.endswith("/templates"):
                     result = {"id": "synthetic-template", "description": ""}
+                elif self.path.endswith("/acl") and self.command == "PATCH":
+                    result = {"message": "ok"}
                 elif self.command == "PATCH":
                     status = 500
                     result = {"detail": "execute transaction: update template metadata: unauthorized: rbac: forbidden"}
@@ -86,11 +103,19 @@ def run(out):
         token = tmp / "synthetic-token"
         token.write_text("qa-synthetic-not-a-live-token")
         token.chmod(0o600)
+        joint = tmp / "joint.json"
+        joint.write_text(json.dumps({"personal_homes": {
+            "22222222-2222-4222-8222-222222222222": {
+                "namespace": "coder-u-22222222-2222-4222-8222-222222222222",
+                "claim": "home-22222222222242228222222222222222", "uid": 10001,
+                "tier": "basic", "gpu_standard": 0, "gpu_premium": 0,
+                "scratch_class": "", "scratch_max_gib": 0}}, "coder_ca_config_map": "qa-public-ca"}))
         command = ["sh", str(ROOT / "deploy/coder-candidate/platform/cpu-pilot/template-import.sh"),
                    "--coder-url", f"http://127.0.0.1:{server.server_port}",
                    "--admin-token-file", str(token), "--member-token-file", str(token),
                    "--org", "11111111-1111-4111-8111-111111111111", "--template", "qa-cpu",
                    "--members", "22222222-2222-4222-8222-222222222222,33333333-3333-4333-8333-333333333333",
+                   "--joint-inputs", str(joint),
                    "--var-file", str(ROOT / "deploy/coder-pilot/workspace/profiles/cpu-small.tfvars"),
                    "--outdir", str(tmp / "publish"), "--apply"]
         try:
@@ -109,11 +134,14 @@ def run(out):
                     "workspace_image": "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"}
         check("selected-profile-reaches-version-request", all(variables.get(k) == v for k, v in required.items()),
               actual_variable_names=sorted(variables))
+        check("trusted-home-and-ca-reach-version-request", "22222222-2222-4222-8222-222222222222" in
+              json.loads(variables.get("personal_homes", "{}")) and variables.get("coder_ca_config_map") == "qa-public-ca")
         template = next((c["body"] for c in calls
                          if c["method"] == "POST" and c["path"].endswith("/templates")), {})
         acl_written = any(c["method"] in ("PATCH", "POST") and c["path"].endswith("/acl") for c in calls)
         check("no-default-everyone-template-access", template.get("disable_everyone_group_access") is True or acl_written,
               create_body=template)
+        check("acl-uses-official-patch-method", any(c["method"] == "PATCH" and c["path"].endswith("/acl") for c in calls))
 
     result = {"live_writes": False, "root": False, "protocol_fixture_only": True,
               "passed": sum(c["passed"] for c in checks), "failed": sum(not c["passed"] for c in checks),

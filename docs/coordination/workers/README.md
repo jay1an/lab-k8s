@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R13G：只原W3继续，其余暂停。** W1实际安装包5项通过，W4已上线。交原W3 [免费版发布与权限收尾](R13H-W3-free-publisher.md)，起点 `coordination-round13g-review-v1`；读[实测报告](../../reports/COORDINATOR-R13G.md)与现网无template_rbac许可的公共fixture。不新增worker、不重做已过功能/整包SHA，不现场写。
+
 **R13F：W4已上线并通过实际网页，仅原W1/W3按R13G补修。** [验收](../../reports/COORDINATOR-R13F.md)。交原W1：[实际安装入口](R13G-W1-installed-entry.md)；交原W3：[发布参数/权限与CA](R13G-W3-publish-inputs.md)。起点 `coordination-round13f-review-v1`。W2/W4不派工、不新增worker；不重测已过刷新/身份/整包SHA，不读live私密/现场写。Home仍未READY。
 
 **R13已合流但未通过，仍只原W1/W3/W4小范围收尾。** [实际结果](../../reports/COORDINATOR-R13.md)。提示词：[W4后台刷新保留表单](R13F-W4-background.md)、[W3真CPU/可执行导入](R13F-W3-executable.md)、[W1候选安装/内部接线](R13F-W1-install.md)。W2不动、不新增worker、不重做旧矩阵/整包SHA；没有本轮现场部署或root操作。
