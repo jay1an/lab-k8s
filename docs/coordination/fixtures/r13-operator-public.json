@@ -1,0 +1,61 @@
+{
+  "filesystem": {
+    "filesystems": [
+      {
+        "target": "/data",
+        "source": "/dev/sda1",
+        "fstype": "ext4",
+        "uuid": "885c6f80-ad07-4926-a066-46a997e380d8",
+        "options": "rw,relatime,prjquota"
+      }
+    ]
+  },
+  "known_state_paths": {
+    "/data/lab-storage-platform": {
+      "exists": false
+    },
+    "/var/lib/lab-storage": {
+      "exists": false
+    },
+    "/etc/lab-storage": {
+      "exists": false
+    },
+    "/run/lab-storage": {
+      "exists": false
+    },
+    "/data/lab-candidate-r8": {
+      "exists": true,
+      "uid": 0,
+      "mode": "0o755"
+    }
+  },
+  "quota_helpers": [
+    "/home/jay1an/coder/target-r10/build-20261116T155227Z/compiled-storage/quota-helper"
+  ],
+  "policy_services": [
+    {
+      "name": "lab-policy-internal",
+      "cluster_ip": "172.21.140.132",
+      "ports": [
+        {
+          "name": "internal",
+          "port": 8100,
+          "protocol": "TCP",
+          "targetPort": "internal"
+        }
+      ]
+    },
+    {
+      "name": "lab-policy-public",
+      "cluster_ip": "172.21.250.22",
+      "ports": [
+        {
+          "name": "http",
+          "port": 8099,
+          "protocol": "TCP",
+          "targetPort": "http"
+        }
+      ]
+    }
+  ]
+}

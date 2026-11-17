@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R13：Home等待执行，当前工作区链尚未开通；旧模板与缓存可复用。** [诊断与分工](coordination/REVIEW-R13.md)。用户确认现象为Home一直配置中；管理员100GiB Home为PROVISIONING、成员Home未建，没有存储执行器/桥接运行。页面/读取API正常，额度修改已保存，但新Coder无模板、工作区0、Runtime准入未部署；这些尚不能当可创建Pod。逐卡型号/显存/利用率fresh，逐卡分配映射和权限标签仍缺。保留10旧模板，CPU/VSCode/Jupyter镜像两节点有缓存；3provider离线init/validate通过，需采用Linux锁记录。下一轮仅原W1/W3/W4按提示词准备Home、CPU模板/准入与自动刷新，W2暂不派、不新worker。未执行新现场写，不重放用户预算/身份或旧服务。以下为已完成阶段与历史。
+**R13验收未全通过，本轮代码仅合流QA，尚未上线。** [验收与复现](reports/COORDINATOR-R13.md)。Storage40项、前端相关15项过，但真实App刷新会卸载表单；CPU profile默认GPU1、PVC配额0会挡Home、公共卷尚未关闭、导入入口只有计划、运行顺序待修。存储runner本体存在，实际安装/内部连接方案仍需补齐。原W1/W3/W4仅按R13F定点收尾，W2不动、不新worker。线上R12W4与实卡采集继续，Home/准入/模板/CPU工作区未实际启用；保留用户额度/旧数据，不为验收改假READY或重做整包SHA。以下为历史。
 
 **R12W4：三项界面修订已上线并通过实际网页验收，W4关闭。** [结果](reports/COORDINATOR-R12W4.md)与[实际接入/回退](coordination/executed/R12W4/README.md)。桌面/手机有返回门户链接、AI聊天入口隐藏且直达路径回工作区、无GPU节点无逐卡按钮；实际HTTPS浏览器10项通过。当前gateway为nav-r12w4-fe22521，仅增加静态资源路由，原登录/API/WebSocket沿用；Portal1/1、真实四卡采集仍2/2。四worker暂停，不新增任务/整包SHA/旧矩阵；用户强制刷新一次即可查看。Home/准入/工作区/PTY-IDE实连仍待后续阶段。以下为历史。
 
