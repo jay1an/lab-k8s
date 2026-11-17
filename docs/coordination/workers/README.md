@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R13F：W4已上线并通过实际网页，仅原W1/W3按R13G补修。** [验收](../../reports/COORDINATOR-R13F.md)。交原W1：[实际安装入口](R13G-W1-installed-entry.md)；交原W3：[发布参数/权限与CA](R13G-W3-publish-inputs.md)。起点 `coordination-round13f-review-v1`。W2/W4不派工、不新增worker；不重测已过刷新/身份/整包SHA，不读live私密/现场写。Home仍未READY。
+
 **R13已合流但未通过，仍只原W1/W3/W4小范围收尾。** [实际结果](../../reports/COORDINATOR-R13.md)。提示词：[W4后台刷新保留表单](R13F-W4-background.md)、[W3真CPU/可执行导入](R13F-W3-executable.md)、[W1候选安装/内部接线](R13F-W1-install.md)。W2不动、不新增worker、不重做旧矩阵/整包SHA；没有本轮现场部署或root操作。
 
 **R12W4三项界面修订已上线验收，四worker本轮均关闭/暂停。** [最新结果](../../reports/COORDINATOR-R12W4.md)。真实网页10项通过、原Caddy静态路由已接入，Portal1/1、采集2/2；W1/W2关闭、W4关闭、W3暂停。不要重派本轮或新开worker，不重做旧矩阵/整包SHA；待用户下一步反馈再按范围派工。

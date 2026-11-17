@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R13F：门户刷新修复已上线，W1/W3继续定点补修。** [验收结果](reports/COORDINATOR-R13F.md)、[实际接入与回退](coordination/executed/R13F/README.md)。真实App目标8项、正式构建、上线HTTPS浏览器9项通过：表单草稿保留、Home自动查询且如实处理中、预算保持、四卡采集与退出正常；五应用1/1、采集2/2。W4关闭，W2暂停。W1包内入口/软链与W3发布参数/成员限制/CPU校验/CA仍有实测失败，原两位按R13G补，不新worker、不重做旧矩阵/SHA。Home尚未实际创建，没有root/新存储/模板/Runtime/工作区部署。以下为历史。
+
 **R13验收未全通过，本轮代码仅合流QA，尚未上线。** [验收与复现](reports/COORDINATOR-R13.md)。Storage40项、前端相关15项过，但真实App刷新会卸载表单；CPU profile默认GPU1、PVC配额0会挡Home、公共卷尚未关闭、导入入口只有计划、运行顺序待修。存储runner本体存在，实际安装/内部连接方案仍需补齐。原W1/W3/W4仅按R13F定点收尾，W2不动、不新worker。线上R12W4与实卡采集继续，Home/准入/模板/CPU工作区未实际启用；保留用户额度/旧数据，不为验收改假READY或重做整包SHA。以下为历史。
 
 **R12W4：三项界面修订已上线并通过实际网页验收，W4关闭。** [结果](reports/COORDINATOR-R12W4.md)与[实际接入/回退](coordination/executed/R12W4/README.md)。桌面/手机有返回门户链接、AI聊天入口隐藏且直达路径回工作区、无GPU节点无逐卡按钮；实际HTTPS浏览器10项通过。当前gateway为nav-r12w4-fe22521，仅增加静态资源路由，原登录/API/WebSocket沿用；Portal1/1、真实四卡采集仍2/2。四worker暂停，不新增任务/整包SHA/旧矩阵；用户强制刷新一次即可查看。Home/准入/工作区/PTY-IDE实连仍待后续阶段。以下为历史。

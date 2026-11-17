@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R13F：W4已上线验收，仅原W1/W3补R13G**：读 `docs/reports/COORDINATOR-R13F.md` 与 `docs/coordination/executed/R13F/README.md`。W4目标8项/类型/正式构建/上线真实HTTPS浏览器9项过；Portal新静态CM lab-portal-static-r13f-63953dc，原identity/gateway/五应用1/1和GPU采集2/2保持，W4关闭、W2暂停。不重派刷新/身份/整包SHA。W1实际安装包--help报storage contract not found（scripts-storage布局/无wrapper），installer current与units/helper releases/current错位；W3成功协议抓包证明profile未送（仅helper）、members/ACL未执行且默认everyone，CPU gpu_pool=cpu违反validation（console exit0但stderr报错）、可选CA仍无条件cat且每工作区固定ConfigMap无provisioner权限并冲突。只给R13G-W1-installed-entry.md和R13G-W3-publish-inputs.md，原分支不新增worker，允许W3定点修共享publisher。保留既有任务/24CPU64GiB100GiB预算/全部数据，Home仍未READY，未root/新存储/模板/Runtime/工作区。中央entry协议探针1过5失败是复现，不是假绿；未来安装验证必须基于修正后的实际包输出。
+
 - **R13验收未全通过，合流仅用于QA，原W1/W3/W4按R13F收尾**：读 `docs/reports/COORDINATOR-R13.md`。W1模块40项、前端类型及相关15项过，但中央真实App回归失败：全局刷新setLoading→AppRoutes卸载编辑表单。W3两profile实测默认GPU1、PVC配额0挡Home、公共卷仍无条件挂载、导入器仅echo且--apply必拒、额度激活顺序错误。W1已有runner可复用，但缺本候选安装/内部连接具体包，executor AF_UNIX-only阻断kubectl网络，文档参数顺序也错；普通权限公共输入fixtures/r13-operator-public.json已给，缺旧registry信息应交只读root探测。只给原W4 R13F-W4-background.md、原W3 R13F-W3-executable.md、原W1 R13F-W1-install.md，W2不动、不新worker、不整包SHA/旧矩阵。当前线上仍R12W4及四卡采集，Home仍未真实配置；本轮无root/新集群写/新模板/工作区，不把合流当上线或READY。保持用户24CPU/64GiB/100GiB预算，不能重seed。保留中央coordinator-r13-review.test.tsx功能回归，让修复通过而非删断言。
 
 - **R12合流验收：W2通过，仅原W1/W4收尾**：读 `docs/reports/COORDINATOR-R12.md`。新正式前端+W2配置+真实A1后端的真实浏览器9项、配置组合5项、相关前端23项和Go测试过，Mac信任已生效；线上尚未替换。W1采集写读Namespace错位、baseline/hostPath冲突、Docker入口目录问题；W4缺锚点生产构建仍成功、真实control(null physical/0 capacity)仍显示GPU、型号分组复用全局分配数、AI隐藏未证明。只按R12F-W1-collector-start.md/R12F-W4-page-closure.md继续，W2关闭、W3暂停、不新增worker、不重做已过认证/整包SHA。无本轮采集器或现网前端部署。

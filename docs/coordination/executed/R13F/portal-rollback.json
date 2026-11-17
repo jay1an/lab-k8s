@@ -1,0 +1,53 @@
+{
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "lab.example/portal-revision": "r12w4"
+        }
+      },
+      "spec": {
+        "volumes": [
+          {
+            "name": "portal-site",
+            "projected": {
+              "defaultMode": 292,
+              "sources": [
+                {
+                  "configMap": {
+                    "items": [
+                      {
+                        "key": "asset-0",
+                        "path": "assets/index-CFUHyHev.js"
+                      },
+                      {
+                        "key": "asset-1",
+                        "path": "assets/index-dpnSU6BP.css"
+                      },
+                      {
+                        "key": "asset-2",
+                        "path": "index.html"
+                      }
+                    ],
+                    "name": "lab-portal-static-r12w4"
+                  }
+                },
+                {
+                  "configMap": {
+                    "items": [
+                      {
+                        "key": "identity-config.json",
+                        "path": "identity-config.json"
+                      }
+                    ],
+                    "name": "lab-portal-identity"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
