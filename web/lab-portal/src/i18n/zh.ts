@@ -374,6 +374,8 @@ export const copy = {
     eligibleCount: '可选为工作区节点',
     gpuCount: '物理 GPU',
     gpuModelRegistered: 'GPU 型号（已登记）',
+    gpuOverview: 'GPU 总览',
+    byInventoryModel: '按已采集清单分组',
     noGpuRegistered: '未登记 GPU',
     hardwarePending: '集群已登记，硬件信息待采集',
     pendingCollection: '待采集',

@@ -2,6 +2,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from '../App'
 import { clearPreviewMode } from '../api'
+import { gpuPresence } from '../pages/ResourcesPage'
+import { resourceSnapshot } from '../api/resources-fixtures'
+import type { ResourceNode } from '../api/resources-types'
 
 function enter(url: string) {
   window.history.replaceState(null, '', url)
@@ -86,6 +89,29 @@ describe('集群资源页面', () => {
     render(<App />)
     expect(await screen.findByText(/NVIDIA T4 × \d+/)).toBeInTheDocument()
     expect(screen.getByText(/NVIDIA A100-SXM4-80GB × \d+/)).toBeInTheDocument()
+    // 全局已分配/余量只出现一次，不在每个型号卡片重复。
+    expect(screen.getAllByText(/已分配 3 · 按分配余量 1/).length).toBe(1)
+  })
+
+  it('真实无 GPU 控制节点形状识别为 none，计算节点同形状仍为 unknown', () => {
+    const snapshot = resourceSnapshot('fresh', Date.now())
+    const control = snapshot.nodes.find((node) => node.role === 'control')!
+    const compute = snapshot.nodes.find((node) => node.role === 'compute')!
+    const shape = (node: ResourceNode): ResourceNode => ({
+      ...node,
+      physical_gpu_count: null,
+      gpu_devices: [],
+      gpu_devices_complete: false,
+      capacity: { ...node.capacity, gpu_cards: 0 },
+      allocatable: { ...node.allocatable, gpu_cards: 0 },
+      sources: {
+        ...node.sources,
+        gpu_telemetry: { ...node.sources.gpu_telemetry, status: 'unknown', observed_at: null, fresh_until: null, reason_code: 'not_collected' },
+      },
+    })
+    expect(gpuPresence(shape(control), 'fresh', 'unknown')).toBe('none')
+    expect(gpuPresence(shape(compute), 'fresh', 'unknown')).toBe('unknown')
+    expect(gpuPresence({ ...control, physical_gpu_count: 0 }, 'fresh', 'unknown')).toBe('none')
   })
 
   it('调度分配与实测用量分开表达，0% 不当作可分配', async () => {

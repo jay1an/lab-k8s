@@ -17,7 +17,7 @@
     "codegen": "openapi-typescript ../../contracts/portal-public.v1.1.openapi.yaml -o src/api/schema.d.ts",
     "check:contract": "node scripts/check-contract.mjs",
     "check:fixtures": "node scripts/validate-fixtures.mjs",
-    "check": "npm run check:contract && npm run check:resources-contract && npm run check:fixtures && npm run check:resources-fixtures && npm run typecheck && npm run test && VITE_CODER_ACCESS_URL=\"https://coder-candidate.lab.internal\" VITE_CODER_APP_HOSTNAME=\"*.apps.coder-candidate.lab.internal\" VITE_PORTAL_ENV=production VITE_ALLOW_FIXTURE=false npm run build",
+    "check": "VITE_IDP_RUNTIME_CONFIG=true VITE_IDP_TRUSTED_ISSUER=https://idp-candidate.lab.internal/realms/lab-candidate npm run check:contract && VITE_IDP_RUNTIME_CONFIG=true VITE_IDP_TRUSTED_ISSUER=https://idp-candidate.lab.internal/realms/lab-candidate npm run check:resources-contract && VITE_IDP_RUNTIME_CONFIG=true VITE_IDP_TRUSTED_ISSUER=https://idp-candidate.lab.internal/realms/lab-candidate npm run check:fixtures && VITE_IDP_RUNTIME_CONFIG=true VITE_IDP_TRUSTED_ISSUER=https://idp-candidate.lab.internal/realms/lab-candidate npm run check:resources-fixtures && VITE_IDP_RUNTIME_CONFIG=true VITE_IDP_TRUSTED_ISSUER=https://idp-candidate.lab.internal/realms/lab-candidate npm run typecheck && npm run test && VITE_IDP_RUNTIME_CONFIG=true VITE_IDP_TRUSTED_ISSUER=https://idp-candidate.lab.internal/realms/lab-candidate npm run build",
     "live:stack": "node integration/dev-stack.mjs",
     "test:live": "vitest run src/tests/live-api.integration.test.ts",
     "codegen:resources": "openapi-typescript ../../contracts/portal-resources-access.v1.2.openapi.json -o src/api/resources-schema.d.ts",
@@ -28,7 +28,7 @@
     "build:review": "VITE_PORTAL_ENV=review VITE_REVIEW_PREVIEW=true VITE_ALLOW_FIXTURE=true npm run build:base",
     "build:demo": "VITE_PORTAL_ENV=demo VITE_ALLOW_FIXTURE=true npm run build:base",
     "package:release": "node ../../deploy/lab-portal-candidate/scripts/package-release.mjs",
-    "build:base": "npm run check:contract && npm run check:resources-contract && npm run check:fixtures && npm run check:resources-fixtures && npm run typecheck && vite build && node scripts/write-build-metadata.mjs",
+    "build:base": "node scripts/check-production-config.mjs && npm run check:contract && npm run check:resources-contract && npm run check:fixtures && npm run check:resources-fixtures && npm run typecheck && vite build && node scripts/write-build-metadata.mjs",
     "build:identity": "VITE_PORTAL_ENV=identity VITE_ALLOW_FIXTURE=false vite build",
     "check:identity": "node integration/identity-routing-check.mjs"
   },

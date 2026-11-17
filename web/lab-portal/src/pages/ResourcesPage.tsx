@@ -12,6 +12,21 @@ type AllocationFilter = 'all' | GPUDevice['allocation']
 type Effective = SourceStatus['status']
 
 /** 来源自己声明的 fresh 不能覆盖本地时间：超过 fresh_until 即为过期。 */
+export function gpuPresence(
+  node: ResourceNode,
+  inventory: Effective,
+  telemetry: Effective,
+): "none" | "present" | "unknown" {
+  if (node.physical_gpu_count === 0) return "none"
+  if (node.physical_gpu_count !== null && node.physical_gpu_count > 0) return "present"
+  // 真实控制节点形状：GPU 容量/可分配为 0、physical null、逐卡空、遥测 unknown。
+  // 仅该已知无 GPU 的形状隐藏；计算节点同样形状仍视为 unknown（可能驱动失联）。
+  const zeroCapacity =
+    node.capacity.gpu_cards === 0 && node.allocatable.gpu_cards === 0 && node.gpu_devices.length === 0
+  if (node.role === "control" && inventory === "fresh" && telemetry === "unknown" && zeroCapacity) return "none"
+  return "unknown"
+}
+
 export function effectiveStatus(source: SourceStatus, now: number): Effective {
   if (source.status !== 'fresh') return source.status
   if (!source.fresh_until) return 'unknown'
@@ -199,32 +214,26 @@ export function ResourcesPage() {
                     : undefined
                 }
               />
-              {gpuGroups.length > 0
-                ? gpuGroups.map(([name, count]) => (
-                    <SummaryCard
-                      key={name}
-                      label={copy.resources.gpuModelRegistered}
-                      value={`${name} × ${count}`}
-                      sub={
-                        ok.allocations && snapshot.summary.allocated && snapshot.summary.remaining
-                          ? `${copy.resources.allocated} ${snapshot.summary.allocated.gpu_cards} · ${copy.resources.remaining} ${snapshot.summary.remaining.gpu_cards}`
-                          : `${copy.resources.allocated} ${copy.resources.pendingCollection}`
-                      }
-                    />
-                  ))
-                : (
-                    <SummaryCard
-                      label={copy.resources.gpuModelRegistered}
-                      value={
-                        ok.inventory && snapshot.summary.physical_gpu_count !== null
-                          ? snapshot.summary.physical_gpu_count === 0
-                            ? copy.resources.noGpuRegistered
-                            : `${snapshot.summary.physical_gpu_count} 张`
-                          : copy.resources.pendingCollection
-                      }
-                      sub={copy.resources.hardwarePending}
-                    />
-                  )}
+              <SummaryCard
+                label={copy.resources.gpuOverview}
+                value={
+                  ok.inventory && snapshot.summary.physical_gpu_count !== null
+                    ? `${snapshot.summary.physical_gpu_count} 张`
+                    : copy.resources.pendingCollection
+                }
+                sub={
+                  ok.allocations && snapshot.summary.allocated && snapshot.summary.remaining
+                    ? `${copy.resources.allocated} ${snapshot.summary.allocated.gpu_cards} · ${copy.resources.remaining} ${snapshot.summary.remaining.gpu_cards}`
+                    : `${copy.resources.allocated} ${copy.resources.pendingCollection}`
+                }
+              />
+              {gpuGroups.length > 0 ? (
+                gpuGroups.map(([name, count]) => (
+                  <SummaryCard key={name} label={copy.resources.gpuModelRegistered} value={`${name} × ${count}`} sub={copy.resources.byInventoryModel} />
+                ))
+              ) : (
+                <SummaryCard label={copy.resources.gpuModelRegistered} value={copy.resources.hardwarePending} />
+              )}
             </div>
             <p className="quota-footnote">
               {copy.resources.allocatedNote} {copy.resources.remainingNote}
@@ -336,7 +345,8 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
   const invOk = statuses.inventory === 'fresh'
   const allocOk = statuses.allocations === 'fresh'
   const metricsOk = statuses.metrics === 'fresh'
-  const gpuConfirmedNone = invOk && node.physical_gpu_count === 0
+  const presence = gpuPresence(node, statuses.inventory, statuses.gpu_telemetry)
+  const gpuConfirmedNone = presence === "none"
   const core = [statuses.inventory, statuses.allocations, statuses.metrics]
   const severity: 'stale' | 'unavailable' | 'unknown' | null = core.includes('stale')
     ? 'stale'
@@ -418,7 +428,7 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
         ) : null}
       </div>
 
-      {open && !gpuConfirmedNone ? <GpuDetails node={node} now={now} /> : null}
+      {open && presence !== "none" ? <GpuDetails node={node} now={now} /> : null}
     </article>
   )
 }
