@@ -31,6 +31,41 @@ def _print(document):
     print(json.dumps(document, indent=2, sort_keys=True))
 
 
+def _preflight(c, client, users):
+    results = []
+    for user in users:
+        namespace = "coder-u-" + user
+        owner = model.id32(user)
+        claim, volume = "home-" + owner, "lab-home-" + owner
+        entry = {"coder_user_id": user, "namespace": namespace, "claim": claim, "volume": volume}
+        try:
+            entry["namespaceOwnerMatches"] = client.namespace_owner(namespace) == user
+        except kube.KubeError as error:
+            entry.update({"namespaceOwnerMatches": False, "namespaceError": str(error), "ready": False})
+            results.append(entry)
+            continue
+        try:
+            object_ = client.get("PersistentVolumeClaim", claim, namespace)
+        except kube.KubeError:
+            object_ = None
+        entry["claimExists"] = object_ is not None
+        entry["claimBound"] = bool(object_ and _dig_phase(object_) == "Bound")
+        entry["claimVolumeMatches"] = bool(object_ and _dig_volume(object_) == volume)
+        entry["bindingsReady"] = all((entry["namespaceOwnerMatches"], entry["claimExists"],
+                                     entry["claimBound"], entry["claimVolumeMatches"]))
+        entry["ready"] = entry["bindingsReady"]
+        results.append(entry)
+    return results
+
+
+def _dig_phase(obj):
+    return (obj.get("status") or {}).get("phase")
+
+
+def _dig_volume(obj):
+    return (obj.get("spec") or {}).get("volumeName")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
@@ -44,6 +79,8 @@ def main(argv=None):
     provision.add_argument("--user-id", required=True)
     provision.add_argument("--username", required=True)
     provision.add_argument("--quota-mib", type=int, required=True)
+    preflight = commands.add_parser("preflight", help="read-only ownership/claim preflight for candidate users")
+    preflight.add_argument("--user-id", action="append", required=True)
     status = commands.add_parser("status", help="read a binding and its last task")
     status.add_argument("--user-id", required=True)
     legacy = commands.add_parser("record-legacy", help="record an existing pilot binding without touching data")
@@ -59,6 +96,13 @@ def main(argv=None):
                                                  expected_uuid=c["storage"]["filesystem_uuid"])
         _print(report)
         return 0 if report["hostQuotaReady"] else 1
+
+    if args.command == "preflight":
+        c = config_module.load(args.config)
+        client = kube.Kubectl(c["kubectl"], c["kubeconfig"])
+        report = {"users": _preflight(c, client, args.user_id)}
+        _print(report)
+        return 0 if all(item["ready"] for item in report["users"]) else 1
 
     c, service = _context(args.config)
     if args.command == "serve":
