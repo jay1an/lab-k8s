@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
+import { PORTAL_REFRESH_EVENT } from '../lib/refresh'
 
 export interface AsyncState<T> {
   data: T | null
@@ -58,6 +59,12 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[], resetKey?
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce])
+
+  useEffect(() => {
+    const refresh = () => setNonce((value) => value + 1)
+    window.addEventListener(PORTAL_REFRESH_EVENT, refresh)
+    return () => window.removeEventListener(PORTAL_REFRESH_EVENT, refresh)
+  }, [])
 
   const reload = useCallback(() => setNonce((value) => value + 1), [])
   return { data, error, loading, reload }

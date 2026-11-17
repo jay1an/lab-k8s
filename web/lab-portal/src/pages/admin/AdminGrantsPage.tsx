@@ -6,6 +6,7 @@ import { GrantTable } from '../../components/tables'
 import { Alert, ErrorState, Field, Modal, PageHeader, Section, Skeleton } from '../../components/ui'
 import type { Grant, GrantState } from '../../api/types'
 import { copy } from '../../i18n/zh'
+import { refreshPortalData } from '../../lib/refresh'
 
 const FILTERS: Array<{ label: string; value: GrantState | 'ALL' }> = [
   { label: copy.common.all, value: 'ALL' },
@@ -41,6 +42,7 @@ export function AdminGrantsPage() {
     try {
       if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'reason required' })
       await api.revokeGrant(selected.id, reason.trim(), crypto.randomUUID())
+      refreshPortalData()
       setNotice(copy.admin.revokedNotice(`${selected.id.slice(0, 8)}…`))
       setSelected(null)
       setReason('')

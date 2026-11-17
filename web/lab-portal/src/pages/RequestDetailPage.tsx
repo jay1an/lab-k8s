@@ -7,6 +7,7 @@ import { requestTone } from '../components/tables'
 import { Alert, ErrorState, Field, Modal, PageHeader, Pill, Section, Skeleton } from '../components/ui'
 import { formatDateTime, formatDuration, poolLabel, requestStatusLabel } from '../lib/format'
 import { copy } from '../i18n/zh'
+import { refreshPortalData } from '../lib/refresh'
 
 export function RequestDetailPage() {
   const { requestId } = useParams<{ requestId: string }>()
@@ -23,6 +24,7 @@ export function RequestDetailPage() {
     setError(null)
     try {
       await api.cancelRequest(state.data.id, reason, crypto.randomUUID())
+      refreshPortalData()
       setCancelOpen(false)
       setReason('')
       state.reload()

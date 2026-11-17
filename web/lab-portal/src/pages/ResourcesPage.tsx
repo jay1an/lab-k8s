@@ -27,6 +27,11 @@ export function gpuPresence(
   return "unknown"
 }
 
+export function gpuPermissionLabel(permission: string | null | undefined, inventoryOk: boolean): string {
+  if (!inventoryOk) return copy.resources.pendingCollection
+  return permission?.trim() || copy.resources.permissionUnset
+}
+
 export function effectiveStatus(source: SourceStatus, now: number): Effective {
   if (source.status !== 'fresh') return source.status
   if (!source.fresh_until) return 'unknown'
@@ -599,7 +604,7 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
                       copy.resources.pendingCollection
                     )}
                   </td>
-                  <td>{invOk ? (device.permission_label ?? copy.resources.permissionUnknown) : copy.resources.pendingCollection}</td>
+                  <td>{gpuPermissionLabel(device.permission_label, invOk)}</td>
                 </tr>
               ))}
             </tbody>
@@ -608,6 +613,9 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
       )}
       {telemetryOk && node.gpu_devices.some((device) => device.allocation === 'allocated' && device.utilization_percent === 0) ? (
         <p className="quota-footnote">{copy.resources.zeroAllocatedNote}</p>
+      ) : null}
+      {node.gpu_devices.some((device) => device.allocation === 'unknown') ? (
+        <p className="quota-footnote">{copy.resources.allocationUnknownNote}</p>
       ) : null}
       <div className="source-row">
         {(Object.keys(node.sources) as Array<keyof typeof node.sources>).map((key) => (

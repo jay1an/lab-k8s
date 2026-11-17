@@ -75,7 +75,7 @@ export function OverviewPage() {
         </Alert>
       ) : null}
 
-      <HomeCard home={home} isAdmin={subject.is_admin} />
+      <HomeCard home={home} limitBytes={usage.limits.home_bytes} isAdmin={subject.is_admin} />
 
       <Section
         title={copy.overview.quotaTitle}

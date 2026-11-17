@@ -158,6 +158,12 @@ export function WorkspacesPage() {
         仅当服务端确认可用并通过安全检查时才显示入口。{copy.workspaces.agentExplainer}{copy.workspaces.coderLanguage}
       </Alert>
 
+      {Boolean(me) && me?.home?.status !== 'READY' ? (
+        <Alert tone="warning" title={copy.workspaces.homeBlockedTitle}>
+          {copy.workspaces.homeBlockedBody}
+        </Alert>
+      ) : null}
+
       <Section title={copy.workspaces.listTitle} description={copy.workspaces.listDesc}>
         {loading && items.length === 0 ? <Skeleton lines={4} /> : null}
         {error && items.length === 0 ? <ErrorState error={error} onRetry={() => void loadFirst()} /> : null}

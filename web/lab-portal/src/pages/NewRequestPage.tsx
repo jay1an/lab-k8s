@@ -7,6 +7,7 @@ import { usePortal } from '../portal/PortalProvider'
 import { Alert, ErrorState, Field, PageHeader, Pill, Section } from '../components/ui'
 import { formatDuration, poolLabel } from '../lib/format'
 import { copy } from '../i18n/zh'
+import { refreshPortalData } from '../lib/refresh'
 
 interface FormState {
   pool: PoolId
@@ -86,6 +87,7 @@ export function NewRequestPage() {
     try {
       const request = await api.createRequest(body, idempotencyKey)
       setCreated(request)
+      refreshPortalData()
       setReplayed(false)
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) {

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from '../App'
 import { clearPreviewMode } from '../api'
-import { gpuPresence } from '../pages/ResourcesPage'
+import { gpuPermissionLabel, gpuPresence } from '../pages/ResourcesPage'
 import { resourceSnapshot } from '../api/resources-fixtures'
 import type { ResourceNode } from '../api/resources-types'
 
@@ -92,6 +92,13 @@ describe('集群资源页面', () => {
     expect(screen.getByText(/NVIDIA A100-SXM4-80GB × \d+/)).toBeInTheDocument()
     // 全局已分配/余量只出现一次，不在每个型号卡片重复。
     expect(screen.getAllByText(/已分配 3 · 按分配余量 1/).length).toBe(1)
+  })
+
+  it('GPU 权限标签为空显示未设置，未知采集显示待采集', () => {
+    expect(gpuPermissionLabel(null, true)).toBe('未设置')
+    expect(gpuPermissionLabel('', true)).toBe('未设置')
+    expect(gpuPermissionLabel('standard', true)).toBe('standard')
+    expect(gpuPermissionLabel(null, false)).toBe('待采集')
   })
 
   it('真实无 GPU 控制节点形状识别为 none，计算节点同形状仍为 unknown', () => {

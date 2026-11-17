@@ -8,6 +8,7 @@ import { requestTone } from '../../components/tables'
 import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Section, Skeleton } from '../../components/ui'
 import { formatDateTime, formatDuration, poolLabel } from '../../lib/format'
 import { copy } from '../../i18n/zh'
+import { refreshPortalData } from '../../lib/refresh'
 
 type Mode = 'approve' | 'reject'
 
@@ -73,6 +74,7 @@ export function AdminApprovalsPage() {
       }
       close()
       state.reload()
+      refreshPortalData()
     } catch (reason) {
       setError(reason)
     } finally {

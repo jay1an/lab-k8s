@@ -21,25 +21,34 @@ const homeTone = (status: Home['status']) => {
 
 export function HomeCard({
   home,
+  limitBytes,
   isAdmin,
   onProvision,
   busy,
 }: {
   home: Home
+  limitBytes?: number | null
   isAdmin?: boolean
   onProvision?: () => void
   busy?: boolean
 }) {
   const storageReady = home.status === 'READY' && home.quota.configured
-  const reason = !home.quota.configured
-    ? copy.home.noCapacity
-    : home.status === 'PROVISIONING'
-      ? copy.home.provisioning
+  const limit = home.quota.hard_limit_bytes ?? limitBytes ?? null
+  const limitConfigured = home.quota.configured || (typeof limit === 'number' && limit > 0)
+  const reason =
+    home.status === 'PROVISIONING'
+      ? copy.home.processingBody
       : home.status === 'FAILED'
         ? copy.home.failed
         : home.status === 'SUSPENDED'
           ? copy.home.suspended
-          : null
+          : home.status === 'NOT_CONFIGURED'
+            ? limitConfigured
+              ? copy.home.limitSetNotCreated(formatLimit(limit))
+              : copy.home.noCapacity
+            : storageReady
+              ? null
+              : copy.home.provisioning
 
   return (
     <div className="home-card">
@@ -56,7 +65,10 @@ export function HomeCard({
           {copy.home.readyBody}
         </Alert>
       ) : (
-        <Alert tone={home.status === 'FAILED' ? 'danger' : 'warning'} title={copy.home.blockedTitle}>
+        <Alert
+          tone={home.status === 'FAILED' ? 'danger' : home.status === 'PROVISIONING' ? 'info' : 'warning'}
+          title={home.status === 'PROVISIONING' ? copy.home.taskSubmitted : copy.home.blockedTitle}
+        >
           {reason}
           {home.last_error ? (
             <span className="block-gap">
@@ -71,7 +83,7 @@ export function HomeCard({
       <dl className="stat-row">
         <div>
           <dt>{copy.home.capacity}</dt>
-          <dd>{home.quota.configured ? formatLimit(home.quota.hard_limit_bytes) : copy.home.notConfigured}</dd>
+          <dd>{limit !== null ? formatLimit(limit) : copy.home.notConfigured}</dd>
         </div>
         <div>
           <dt>{copy.home.used}</dt>
@@ -92,7 +104,9 @@ export function HomeCard({
               ? copy.home.projectQuota
               : home.quota.enforce === 'filesystem_quota'
                 ? copy.home.fsQuota
-                : copy.home.unknownQuota}
+                : home.quota.enforce === 'unknown'
+                  ? copy.home.enforceUnknown
+                  : copy.home.unknownQuota}
           </dd>
         </div>
         <div>

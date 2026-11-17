@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
@@ -8,11 +8,26 @@ import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from '../../c
 import { formatCpu, formatBytes, tierLabel } from '../../lib/format'
 import type { AdminUser, Budget, Tier } from '../../api/types'
 import { copy } from '../../i18n/zh'
+import { refreshPortalData } from '../../lib/refresh'
 
 export function AdminUserPage() {
   const { userId } = useParams<{ userId: string }>()
   const { api } = usePortal()
   const state = useAsync(() => api.adminGetUser(userId ?? ''), [api, userId])
+
+  useEffect(() => {
+    if (state.data?.home.status !== 'PROVISIONING') return
+    let ticks = 0
+    const timer = setInterval(() => {
+      ticks += 1
+      if (ticks > 60) {
+        clearInterval(timer)
+        return
+      }
+      state.reload()
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [state.data?.home.status, state.reload])
 
   return (
     <>
@@ -135,6 +150,7 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
       setSaved(true)
       setReason('')
       onSaved()
+      refreshPortalData()
     } catch (reason) {
       setError(reason)
     } finally {
@@ -199,6 +215,7 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
 function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => void }) {
   const { api } = usePortal()
   const [busy, setBusy] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<unknown>(null)
 
   const provision = async () => {
@@ -206,7 +223,9 @@ function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => vo
     setError(null)
     try {
       await api.adminProvisionHome(user.subject.coder_user_id, null, crypto.randomUUID())
+      setSubmitted(true)
       onChanged()
+      refreshPortalData()
     } catch (reason) {
       setError(reason)
     } finally {
@@ -217,7 +236,12 @@ function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => vo
   return (
     <Section title={copy.admin.storageTitle} description={copy.admin.storageDesc}>
       {error ? <ErrorState error={error} compact /> : null}
-      <HomeCard home={user.home} isAdmin onProvision={provision} busy={busy} />
+      {submitted || user.home.status === 'PROVISIONING' ? (
+        <Alert tone="info" title={copy.home.taskSubmitted}>
+          {copy.home.taskSubmittedBody}
+        </Alert>
+      ) : null}
+      <HomeCard home={user.home} limitBytes={user.limits.home_bytes} isAdmin onProvision={provision} busy={busy} />
       {user.home.provision_task_id ? (
         <p className="quota-footnote">{copy.admin.setupTask(user.home.provision_task_id)}</p>
       ) : null}

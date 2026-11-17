@@ -1,0 +1,191 @@
+{
+  "captured_at": "2026-11-17T20:09:38.836790+08:00",
+  "fixture_only": true,
+  "credentials_removed": true,
+  "admin_users": [
+    {
+      "grants": [],
+      "home": {
+        "coder_user_id": "ef9e04e7-5ecd-4248-8d0f-00eaf4a11286",
+        "status": "NOT_CONFIGURED",
+        "quota": {
+          "configured": false,
+          "hard_limit_bytes": null,
+          "used_bytes": null,
+          "enforce": "unknown"
+        },
+        "updated_at": "2026-11-17T07:06:04.520165Z"
+      },
+      "limits": {
+        "cpu_millicores": 24000,
+        "memory_bytes": 68719476736,
+        "gpu_standard": 1,
+        "gpu_premium": 0,
+        "max_workspaces": 3,
+        "scratch_bytes": 0,
+        "home_bytes": 107374182400
+      },
+      "reserved": {
+        "cpu_millicores": 0,
+        "memory_bytes": 0,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "workspaces": 0,
+        "scratch_bytes": 0,
+        "home_bytes": null
+      },
+      "subject": {
+        "coder_user_id": "ef9e04e7-5ecd-4248-8d0f-00eaf4a11286",
+        "username": "r8-member",
+        "tier": "basic",
+        "is_admin": false,
+        "status": "active"
+      },
+      "usage": {
+        "cpu_millicores": 0,
+        "memory_bytes": 0,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "workspaces": 0,
+        "scratch_bytes": 0,
+        "home_bytes": null
+      }
+    },
+    {
+      "grants": [],
+      "home": {
+        "coder_user_id": "913005cc-de2e-4ecc-a987-8dd770bcaf98",
+        "status": "PROVISIONING",
+        "quota": {
+          "configured": true,
+          "hard_limit_bytes": 107374182400,
+          "used_bytes": null,
+          "enforce": "unknown"
+        },
+        "provision_task_id": "6dbd3680-6331-4ffb-acd8-423f10ebd1ea",
+        "updated_at": "2026-11-17T11:43:50.867903Z"
+      },
+      "limits": {
+        "cpu_millicores": 24000,
+        "memory_bytes": 68719476736,
+        "gpu_standard": 2,
+        "gpu_premium": 0,
+        "max_workspaces": 3,
+        "scratch_bytes": 0,
+        "home_bytes": 107374182400
+      },
+      "reserved": {
+        "cpu_millicores": 0,
+        "memory_bytes": 0,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "workspaces": 0,
+        "scratch_bytes": 0,
+        "home_bytes": null
+      },
+      "subject": {
+        "coder_user_id": "913005cc-de2e-4ecc-a987-8dd770bcaf98",
+        "username": "r8-admin",
+        "tier": "gpu",
+        "is_admin": false,
+        "status": "active"
+      },
+      "usage": {
+        "cpu_millicores": 0,
+        "memory_bytes": 0,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "workspaces": 0,
+        "scratch_bytes": 0,
+        "home_bytes": null
+      }
+    }
+  ],
+  "workspaces": [],
+  "requests": [],
+  "grants": [],
+  "gpu_hardware": {
+    "count": 4,
+    "model": "Tesla T4",
+    "memory_gib_each": 15,
+    "telemetry_status": "fresh",
+    "per_card_allocation": "unknown",
+    "permission_label": null
+  },
+  "node_image_cache": [
+    {
+      "node": "lab-t4-01",
+      "images": [
+        "docker.io/nvidia/cuda:12.8.1-base-ubuntu24.04",
+        "lab.local/workspace-cpu-vscode-web:code-server-4.145.2",
+        "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab",
+        "lab.local/workspace-cpu-vscode-web@sha256:a611c123ccaadc2abaf02d049ad07c11e786c48c5180d01ca2bec0f7225ef14d",
+        "lab.local/workspace-cpu:git-efbb4c35411f",
+        "lab.local/workspace-cpu@sha256:af8a5a4cc0e6d5d6c258b6483d0d968cc753c3d2e29853760df48ce42bf605b4",
+        "lab.local/workspace-cpu@sha256:ccdd17078a3c5a8f4773d19ecebc602f9591c504c1dfcf0e4caf2e293d492a8c",
+        "lab.local/workspace-jupyterlab:jupyterlab-4.6.6",
+        "lab.local/workspace-jupyterlab@sha256:68e16dd2444da28ed9cef9274260cba91ed56410229eed00a6c6106abdc904a0",
+        "lab.local/workspace-jupyterlab@sha256:78d108b3bb9449548985778535e7038741af97953f24d8cb0e9c60fe9482d092"
+      ]
+    },
+    {
+      "node": "lab-t4-02",
+      "images": [
+        "docker.io/nvidia/cuda:12.8.1-base-ubuntu24.04",
+        "lab.local/workspace-cpu-vscode-web:code-server-4.145.2",
+        "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab",
+        "lab.local/workspace-cpu-vscode-web@sha256:a611c123ccaadc2abaf02d049ad07c11e786c48c5180d01ca2bec0f7225ef14d",
+        "lab.local/workspace-cpu:git-efbb4c35411f",
+        "lab.local/workspace-cpu@sha256:af8a5a4cc0e6d5d6c258b6483d0d968cc753c3d2e29853760df48ce42bf605b4",
+        "lab.local/workspace-cpu@sha256:ccdd17078a3c5a8f4773d19ecebc602f9591c504c1dfcf0e4caf2e293d492a8c",
+        "lab.local/workspace-jupyterlab:jupyterlab-4.6.6",
+        "lab.local/workspace-jupyterlab@sha256:68e16dd2444da28ed9cef9274260cba91ed56410229eed00a6c6106abdc904a0",
+        "lab.local/workspace-jupyterlab@sha256:78d108b3bb9449548985778535e7038741af97953f24d8cb0e9c60fe9482d092"
+      ]
+    }
+  ],
+  "local_provider_versions": {
+    "coder/coder": "2.20.0",
+    "hashicorp/kubernetes": "2.38.0",
+    "hashicorp/external": "2.3.4"
+  },
+  "legacy_template_names": [
+    "lab-cpu-custom-pilot",
+    "lab-jupyterlab",
+    "lab-vscode-web-pilot",
+    "pilot-cpu-5490dfd2",
+    "pilot-cpu-5756db3b",
+    "pilot-cpu-66ebbbc2",
+    "pilot-cpu-8fa1d7bc",
+    "pilot-gpu-5490dfd2",
+    "rollout-cpu-125eb6",
+    "rollout-member-home-b8453f"
+  ],
+  "confirmed_legacy_template_profiles": [
+    {
+      "template": "lab-jupyterlab",
+      "variables": {
+        "compute_node": "lab-t4-01",
+        "enable_jupyterlab": "true",
+        "workspace_image": "lab.local/workspace-jupyterlab@sha256:78d108b3bb9449548985778535e7038741af97953f24d8cb0e9c60fe9482d092"
+      },
+      "cached_on_both_compute_nodes": true
+    },
+    {
+      "template": "lab-vscode-web-pilot",
+      "variables": {
+        "compute_node": "lab-t4-01",
+        "workspace_image": "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"
+      },
+      "cached_on_both_compute_nodes": true
+    },
+    {
+      "template": "pilot-gpu-5490dfd2",
+      "variables": {
+        "compute_node": "lab-t4-01",
+        "workspace_image": "lab.local/workspace-cpu@sha256:af8a5a4cc0e6d5d6c258b6483d0d968cc753c3d2e29853760df48ce42bf605b4"
+      },
+      "cached_on_both_compute_nodes": true
+    }
+  ]
+}

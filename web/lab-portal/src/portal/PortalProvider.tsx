@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react'
 import { clearPreviewMode, createPortalApi, readPortalEnv, type PortalEnv } from '../api'
 import { coderCsrfToken } from '../lib/session'
+import { PORTAL_REFRESH_EVENT, refreshPortalData } from '../lib/refresh'
 import { endSessionHref, loadIdentityRuntimeConfig, LogoutError, type LogoutStage } from '../lib/identityConfig'
 import type { PortalApi } from '../api'
 import { ApiError } from '../api/client'
@@ -118,6 +119,46 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       active = false
     }
   }, [api, nonce])
+
+  useEffect(() => {
+    const refresh = () => setNonce((value) => value + 1)
+    window.addEventListener(PORTAL_REFRESH_EVENT, refresh)
+    return () => window.removeEventListener(PORTAL_REFRESH_EVENT, refresh)
+  }, [])
+
+  // Home 在 PROVISIONING 时做有界轮询；READY/FAILED 后停止并同步其他页面。
+  useEffect(() => {
+    if (!api || !me || me.home.status !== 'PROVISIONING') return
+    const userId = me.subject.coder_user_id
+    let active = true
+    let ticks = 0
+    const timer = setInterval(async () => {
+      if (!active) return
+      ticks += 1
+      if (ticks > 60) {
+        clearInterval(timer)
+        return
+      }
+      try {
+        const session = await api.getMe()
+        if (!active || session.subject.coder_user_id !== userId) return
+        api.setCsrfToken?.(session.csrf_token)
+        setMe(session)
+        if (session.home.status !== 'PROVISIONING') {
+          clearInterval(timer)
+          refreshPortalData()
+        }
+      } catch (reason) {
+        if (!active) return
+        if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) invalidate()
+        // 5xx/网络错误保留处理中状态，下个周期重试；不伪造成功。
+      }
+    }, 5000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [api, me?.subject.coder_user_id, me?.home.status, invalidate])
 
   const reload = useCallback(() => {
     generationRef.current += 1

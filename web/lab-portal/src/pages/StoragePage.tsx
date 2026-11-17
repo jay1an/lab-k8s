@@ -24,7 +24,7 @@ export function StoragePage() {
         }
       />
 
-      <HomeCard home={me.home} isAdmin={me.subject.is_admin} />
+      <HomeCard home={me.home} limitBytes={me.usage.limits.home_bytes} isAdmin={me.subject.is_admin} />
 
       <Section title={copy.storage.scratchTitle} description={copy.storage.scratchDesc}>
         {scratchEnabled ? (
