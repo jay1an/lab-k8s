@@ -24,7 +24,7 @@
    → 校验 → apply。确认 3 个 webhook 的 caBundle 与运行中的 Secret 同源。
 3. **Home**：W1 存储执行器为新 UUID 建 Home（硬配额 100 GiB、Retain），不复制旧
    `personal_homes` UUID/PVC/provisioner 凭据。Home Ready 前不发布模板。
-4. **模板登记**：`template-import.sh --apply` 真正走官方 API（上传 → 版本 → job → 建模板 → 读回），
+4. **模板登记**：`template-import.sh --apply --ca-file <ca.pem> --joint-inputs <joint.yaml>` 真正走官方 API（上传 → 版本 → job → 建模板 → 读回），
    变量来自 `profiles/cpu-small.tfvars`（2 vCPU/4 GiB/**0 GPU**、Scratch 关闭、不挂公共卷、
    不创建 datasets/models）。模板 ACL 用真实 API 支持的 `allowed_member_roles=["member"]`；
    “只这两个账号可用”由 Policy owner/template/version 白名单在 gate 内强制执行。
