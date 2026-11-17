@@ -1,0 +1,43 @@
+--- a/src/modules/dashboard/Navbar/NavbarView.tsx
++++ b/src/modules/dashboard/Navbar/NavbarView.tsx
+@@ -179,7 +179,10 @@
+ 			>
+ 				Templates
+ 			</NavLink>
+-			{canCreateChat && (
++			<a className={linkStyles.default} href="/lab/">
++				返回实验室门户
++			</a>
++			{canCreateChat && false && (
+ 				<NavLink
+ 					className={({ isActive }) => {
+ 						return cn(linkStyles.default, { [linkStyles.active]: isActive });
+--- a/src/modules/dashboard/Navbar/MobileMenu.tsx
++++ b/src/modules/dashboard/Navbar/MobileMenu.tsx
+@@ -85,7 +85,7 @@
+ 					<Link to="/templates">Templates</Link>
+ 				</DropdownMenuItem>
+ 				<DropdownMenuItem asChild className={itemStyles.default}>
+-					<Link to="/agents">Agents</Link>
++					<a href="/lab/">返回实验室门户</a>
+ 				</DropdownMenuItem>
+ 				<DropdownMenuSeparator />
+ 				<ProxySettingsSub proxyContextValue={proxyContextValue} />
+--- a/src/router.tsx
++++ b/src/router.tsx
+@@ -827,14 +827,7 @@
+ 				<Route path="/cli-auth" element={<CliAuthPage />} />
+ 				<Route path="/coder-cup" element={<CoderCupPage />} />
+ 				<Route path="/icons" element={<IconsPage />} />
+-				<Route
+-					path="/agents"
+-					element={
+-						<Suspense fallback={<AgentsPageLayoutSkeleton />}>
+-							<AgentsPageLayout />
+-						</Suspense>
+-					}
+-				>
++				<Route path="/agents" element={<Navigate to="/workspaces" replace />}>
+ 					<Route index element={<AgentCreatePage />} />
+ 					<Route path="settings" element={<AgentSettingsLayout />}>
+ 						<Route index element={<AgentSettingsGeneralPage />} />

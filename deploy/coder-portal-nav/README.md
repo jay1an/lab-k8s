@@ -1,0 +1,56 @@
+# Coder 导航最小前端补丁（固定 v2.38.7）
+
+`CODER_SUPPORT_LINKS` 在 `FeatureAppearance` 未启用时不会生效：默认 appearance fetcher
+忽略该配置。因此不再依赖环境变量，改用固定版本源码的最小补丁：
+
+- `coder-nav.patch`：三处
+  1. Navbar 增加中文“返回实验室门户”，固定同源 `/lab/`；
+  2. 隐藏 Agents 导航（保留 `canCreateChat` 判断的补丁位，不修改后端 RBAC/authcheck）；
+  3. 直接访问 `/agents` 重定向 `/workspaces`。
+- 手机菜单同样把 Agents 项替换为“返回实验室门户”。
+- 未修改终端/Jupyter/VS Code/SSH 所需的工作区 Agent，也未改许可证/授权判定。
+
+## 构建（固定原版源码）
+
+```sh
+cp -a coder/site /tmp/coder-site-patch
+cd /tmp/coder-site-patch
+patch -p0 < /path/to/coder-nav.patch
+npx pnpm@10.33.2 install --frozen-lockfile
+npx pnpm@10.33.2 build          # 产物 out/assets/*
+```
+
+本机已在固定源码上实际构建成功；Storybook `NavbarView/For Admin` 截图确认
+“返回实验室门户”存在且 Agents 消失，工作区 Agent 代码未改。
+
+## 资产覆盖
+
+官方二进制嵌入静态资产，没有 `--site-path` 覆盖入口。不要重建整个 Go 项目，也不要
+在网关替换 HTML/字符串。构建后的入口**哈希名会变化**，需要把旧入口映射到新文件：
+
+| 旧入口（当前 Coder HTML 引用） | 新入口（本次构建） |
+| --- | --- |
+| `/assets/index-qvI9HJFv.js` | `index-Cs7s5Jlh.js` |
+| `/assets/index-9dyBvm7O.css` | `index-DTBeDh2s.css` |
+
+用只读静态 overlay 服务（`overlay-proxy.mjs`）或 W3 网关等价规则：
+
+```sh
+CODER_UPSTREAM=https://coder.internal:443 \
+OVERLAY_DIR=/srv/coder-portal-nav/out/assets \
+PORT=8088 node overlay-proxy.mjs
+```
+
+规则：只处理 `GET/HEAD /assets/*`；旧入口按 `overlay-map.json` 映射到新文件，新入口
+自身引用的新 chunk 直接从 overlay 读取；其余路径（HTML、登录、API、WS）原样反向代理。
+未命中 overlay 的资源回退官方 Coder。HTML 不修改、不做 DOM/字符串注入。
+
+旧哈希来自当前固定 v2.38.7 实例；升级 Coder 或重建前端后必须重新记录旧/新入口并更新
+map，不能长期硬编码。新 chunk 文件名 hash 变化不影响，因为新入口引用新的 chunk。
+
+## 验证
+
+- 固定源码 Storybook 构建成功，`NavbarView/For Admin` 实际显示“返回实验室门户”，
+  文本中无 `Agents`；截图在忽略 target。
+- 运行中的 Coder 未部署 overlay；W3 接入网关/静态服务后再做真实 `/workspaces` 验收。
+- 工作区连接 Agent、终端/Jupyter/VS Code/SSH 未触碰。

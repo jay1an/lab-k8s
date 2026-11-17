@@ -82,6 +82,7 @@ describe('集群资源页面', () => {
     const control = (await screen.findByText('control-demo-01')).closest('.node-card') as HTMLElement
     expect(within(control).queryByText('GPU')).not.toBeInTheDocument()
     expect(within(control).queryByText('GPU 逐卡')).not.toBeInTheDocument()
+    expect(within(control).queryByRole('button', { name: '展开逐卡详情' })).not.toBeInTheDocument()
   })
 
   it('不同 GPU 型号分别汇总，不硬编码单一型号', async () => {

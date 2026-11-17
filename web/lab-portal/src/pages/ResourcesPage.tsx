@@ -392,9 +392,11 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
             </Pill>
           ) : null}
           {node.cordoned ? <Pill tone="warning">{copy.resources.cordoned}</Pill> : null}
-          <button type="button" className="btn btn-small btn-ghost" onClick={onToggle} aria-expanded={open}>
-            {open ? copy.resources.collapse : copy.resources.expand}
-          </button>
+          {presence !== "none" ? (
+            <button type="button" className="btn btn-small btn-ghost" onClick={onToggle} aria-expanded={open}>
+              {open ? copy.resources.collapse : copy.resources.expand}
+            </button>
+          ) : null}
         </div>
       </header>
 
