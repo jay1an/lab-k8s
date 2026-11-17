@@ -19,11 +19,14 @@ reachability. It never reads user files, password hashes or private keys.
 ```sh
 sh deploy/storage/candidate/install.sh --source <checkout> \
   --helper <verified quota-helper> [--ref <name>]
+# layout-only rehearsal into a private dir:
+sh deploy/storage/candidate/install.sh --source <checkout> \
+  --helper <verified quota-helper> --dest /tmp/lab-storage-layout --execute --no-units
 # inspect, then in the joint window:
 sh deploy/storage/candidate/install.sh ... --execute
 ```
 
-Layout: `/opt/lab-storage/releases/<ref>/` + `/opt/lab-storage/current` symlink;
+Layout: `/opt/lab-storage/releases/<ref>/` + `/opt/lab-storage/releases/current` symlink;
 config `/etc/lab-storage/executor.json` (0600, installed only if absent);
 units `lab-storage-executor`, `lab-storage-internal-tunnel`,
 `lab-storage-runner`. The tunnel maps loopback `127.0.0.1:18100` to the Policy
