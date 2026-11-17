@@ -6,6 +6,8 @@ production_ready: false
 
 idp:
   issuer: "https://idp-candidate.lab.internal/realms/lab-candidate"
+  # Explicit public trust anchor; exported separately from the downloaded JSON.
+  trusted_issuer: "https://idp-candidate.lab.internal/realms/lab-candidate"
   realm: "lab-candidate"
   client_id: "coder"
   redirect_uri: "https://coder-candidate.lab.internal/api/v2/users/oidc/callback"
