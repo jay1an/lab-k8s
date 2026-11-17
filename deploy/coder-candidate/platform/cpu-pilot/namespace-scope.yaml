@@ -1,0 +1,52 @@
+# Owner-scoped namespaces for the two verified test accounts.
+#
+# The namespace starts with a minimal safety quota of ZERO compute. That is NOT
+# the user's DB budget: the accounts already carry 24 vCPU / 64 GiB / 100 GiB Home
+# (edited by the user) and that budget must not be reseeded to zero. The budget
+# is activated later, after Home and admission are verified.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: coder-u-ef9e04e7-5ecd-4248-8d0f-00eaf4a11286
+  labels:
+    lab.example/managed-by: lab-runtime
+    lab.example/owner-id: ef9e04e7-5ecd-4248-8d0f-00eaf4a11286
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: coder-u-913005cc-de2e-4ecc-a987-8dd770bcaf98
+  labels:
+    lab.example/managed-by: lab-runtime
+    lab.example/owner-id: 913005cc-de2e-4ecc-a987-8dd770bcaf98
+    pod-security.kubernetes.io/enforce: restricted
+---
+# Initial namespace quota: zero compute and zero storage until the templates
+# request it through the gate. The user budget lives in the Policy database.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: lab-runtime-budget
+  namespace: coder-u-ef9e04e7-5ecd-4248-8d0f-00eaf4a11286
+spec:
+  hard:
+    requests.cpu: "0"
+    requests.memory: "0"
+    limits.cpu: "0"
+    limits.memory: "0"
+    persistentvolumeclaims: "0"
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: lab-runtime-budget
+  namespace: coder-u-913005cc-de2e-4ecc-a987-8dd770bcaf98
+spec:
+  hard:
+    requests.cpu: "0"
+    requests.memory: "0"
+    limits.cpu: "0"
+    limits.memory: "0"
+    persistentvolumeclaims: "0"

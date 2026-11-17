@@ -7,6 +7,7 @@ provider "registry.terraform.io/coder/coder" {
   hashes = [
     "h1:79uDAQQpdhDLCtEIPSd2CQdxknAG3W/H9FOf0nVsfu8=",
     "h1:Q2gnn8Excht03Cfbz7VnSGaEICnvqwB+zOtWeO9P2MI=",
+    "h1:Vg91wKabkOWSGYIXh4Xsch+0Ye64bGeXa6cKcMmw4pM=",
     "zh:02db38ab13845d0843a3870adcc98faf82ef74795166c22bd3215ab1f13b3427",
     "zh:33ea0cc6a57f27d22ad310cbea8a2873fa11703f5857c565bbb71d97b63fdd41",
     "zh:4eb189a0a381b44b163a62a64f7fdd2db7f09656969faf4f6bf5a6fc6c904de3",
@@ -28,6 +29,7 @@ provider "registry.terraform.io/hashicorp/external" {
   version     = "2.3.4"
   constraints = "2.3.4"
   hashes = [
+    "h1:Jp2guz0RPEnpZOsToFy2aA3UF/nN8j14aRzkBfVWyMQ=",
     "h1:XWkRZOLKMjci9/JAtE8X8fWOt7A4u+9mgXSUjc4Wuyo=",
     "zh:037fd82cd86227359bc010672cd174235e2d337601d4686f526d0f53c87447cb",
     "zh:0ea1db63d6173d01f2fa8eb8989f0809a55135a0d8d424b08ba5dabad73095fa",
