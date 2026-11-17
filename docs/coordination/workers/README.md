@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R14F验收后仅原W1：[删除前完整绑定保护](R14G-W1-delete-guards.md)。** [结果](../../reports/COORDINATOR-R14F.md)。W2旧pending升级和W3真实wire/执行输入已通过关闭，W4已过暂停。W1原48项及原3恢复回归保留，新3负例仍允许维护错误卷，必须在改quota/删对象前拒绝；不重写状态机、不新增worker、不重跑旧认证/全包SHA。统筹同时准备/联合部署已过的控制服务，存储resize等待本补修；不将NamespaceReady写成HomeReady。
+
 **R14验收后只原W1/W2/W3小范围补修，W4暂停。** 从 `coordination-round14-review-v1` 开始，读[验收](../../reports/COORDINATOR-R14.md)。提示词：[W1幂等恢复与绑定](R14F-W1-recovery.md)、[W2旧队列升级](R14F-W2-upgrade.md)、[W3 wire与A包](R14F-W3-wire-bundle.md)。不重派已过publisher/前端/完整认证矩阵，不新增worker。五个中央功能回归失败必须修到通过，不能删断言；Home未实际部署。
 
 **R14按用户新需求恢复原W1/W2/W3/W4四位，不新开。** 从 `coordination-round14-start-v1` 开始，读[本轮分工与四份提示词](ROUND14.md)及[共同容量契约](../../../contracts/R14-HOME-QUOTA.md)。W1硬配额调整、W2原子任务、W3 Runtime/真实执行包及发布小修、W4异步目标/实际显示；不要沿用旧“只W3/其余暂停”的历史任务。Home与NamespaceReady必须真实接通，不能只交组件测试。root/现场写留联合，不重做整包SHA和旧认证矩阵。

@@ -48,3 +48,27 @@ class CoordinatorResizeRecovery(unittest.TestCase):
             self.service.provision(self.body)
         self.assertEqual(self.quota.quota(100000)["blocks"], 32 * 1024)
         self.assertEqual(self.kube.object("PersistentVolume", self.volume), pv)
+
+    def test_non_retain_volume_is_rejected_before_quota_or_delete(self):
+        pv = self.kube.object("PersistentVolume", self.volume)
+        pv["spec"]["persistentVolumeReclaimPolicy"] = "Delete"
+        with self.assertRaises(kube.Conflict):
+            self.service.provision(self.body)
+        self.assertEqual(self.quota.quota(100000)["blocks"], 32 * 1024)
+        self.assertEqual(self.kube.object("PersistentVolume", self.volume), pv)
+
+    def test_claim_bound_elsewhere_is_rejected_before_quota_or_delete(self):
+        claim = self.kube.object("PersistentVolumeClaim", self.claim, self.ns)
+        claim["spec"]["volumeName"] = "another-volume"
+        with self.assertRaises(kube.Conflict):
+            self.service.provision(self.body)
+        self.assertEqual(self.quota.quota(100000)["blocks"], 32 * 1024)
+        self.assertEqual(self.kube.object("PersistentVolumeClaim", self.claim, self.ns), claim)
+
+    def test_foreign_csi_server_is_rejected_before_quota_or_delete(self):
+        pv = self.kube.object("PersistentVolume", self.volume)
+        pv["spec"]["csi"]["volumeAttributes"]["server"] = "192.0.2.99"
+        with self.assertRaises(kube.Conflict):
+            self.service.provision(self.body)
+        self.assertEqual(self.quota.quota(100000)["blocks"], 32 * 1024)
+        self.assertEqual(self.kube.object("PersistentVolume", self.volume), pv)

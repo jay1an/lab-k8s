@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R14F：W2/W3通过，W1只余卷删除前保护；控制服务部署包已准备。** [验收](reports/COORDINATOR-R14F.md)、[实际操作范围](coordination/PREPARE-CONTROL-R14F.md)。原48项/恢复回归、独立库3项及Runtime真实wire通过；W2/W3关闭、W4不返工。新增3个错卷输入仍未被拒绝，原W1定点修复。新Policy/Runtime OCI、13个Runtime基础对象及Portal更新已完成只读预检，等待用户终端导入两镜像后统筹继续备份及部署；不含存储执行器/准入/模板/工作区/网关。此记录时线上仍R13F，Home未READY，预算/旧任务/文件保持。以下为历史。
+
 **R14跨服务验收未全过，原W1/W2/W3按R14F补修，W4代码通过暂停。** [真实结果](reports/COORDINATOR-R14.md)。模块/前端构建过，但新功能复测确认resize重放/中断恢复/外来卷归属、旧pending目标误作actual、Runtime传输丢Home容量导致PVC=0仍失败；完整渲染还忽略镜像输入/缺具体接线。已有功能保留，只修所列缺口，不新worker/整包SHA。没有本轮root或真实候选库/集群部署，独立评审库已清理；线上仍R13F，Home未就绪。以下为历史。
 
 **R14新功能：Home容量实际同步与真实工作区/权限试点准备，原四位并行。** [共同契约](../contracts/R14-HOME-QUOTA.md)、[分工](coordination/workers/ROUND14.md)、[联合计划](coordination/JOINT-HOME-R14.md)。W3 R13H发布两模式协议已过，500子串假绿等小修并入本轮；不再单独循环旧验收。实现目标与实际配额分离、停工作区后扩缩容、失败/重试、Runtime NamespaceReady与存储容量投影、页面真实状态。刚只读核对Runtime/存储unit/两Namespace仍未部署，Home尚未READY。所有现有预算/身份/数据保留，100Gi不是代码常量，当前没有R14集群或真实库写。线上R13F门户不变。以下为历史。
