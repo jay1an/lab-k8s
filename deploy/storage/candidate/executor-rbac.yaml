@@ -1,0 +1,24 @@
+# Minimal executor maintenance RBAC plan (joint review; not applied).
+# Name-scoped where Kubernetes allows it; PV permissions are cluster-scoped but
+# limited to the concrete verbs, never '*'. No Secret or RBAC permissions.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: lab-storage-executor, namespace: lab-candidate-r8}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: lab-storage-executor-pv}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "create", "update", "delete"]

@@ -12,7 +12,7 @@ and only verified here; HomeReady is this task's success state.
 """
 import time
 
-from . import allocator, config as config_module, model
+from . import allocator, config as config_module, kube, model
 from .compat import portal_storage, storage
 from .kube import Conflict, KubeError
 from .registry import now
@@ -87,6 +87,8 @@ class Provisioner:
     # ---- public API ------------------------------------------------------
     def provision(self, body):
         request = model.provision_request(body, self.config["minimumQuotaMib"])
+        if request["operation"] == "resize":
+            return self._resize(request)
         user_id, task_id = request["coder_user_id"], request["task_id"]
         registry = self._registry()
         with registry.lock():
@@ -157,6 +159,97 @@ class Provisioner:
                               "export": (user.get("export") or {}).get("state")})
             return model.result_document(user, task)
 
+    def _resize(self, request):
+        user_id, task_id = request["coder_user_id"], request["task_id"]
+        target, previous = request["quota_mib"], request["previous_quota_mib"]
+        registry = self._registry()
+        with registry.lock():
+            document = registry.load()
+            user = document["users"].get(user_id)
+            if user is None or not user.get("binding") or user.get("state") != "READY":
+                raise NotFound("resize requires an existing READY home")
+            if previous != user["quota_mib"]:
+                raise Conflict("previous_quota_bytes does not match the confirmed hard limit")
+            if target == previous:
+                task = document["tasks"].get(task_id)
+                if task is not None and task.get("state") == "READY":
+                    return model.result_document(user, task)
+                if task is None:
+                    task = {"taskId": task_id, "coderUserId": user_id, "username": request["username"],
+                            "request": {"operation": "resize", "previous_quota_mib": previous, "quota_mib": target},
+                            "state": "READY", "used_bytes": self.backend.quota(user["project_id"]).get("bytesUsed", 0),
+                            "createdAt": now(), "updatedAt": now()}
+                    document["tasks"][task_id] = task
+                    registry.save(document)
+                return model.result_document(user, task)
+            namespace, claim, volume = self._binding(user)
+            if self.kube.namespace_owner(namespace) != user_id:
+                raise KubeError("namespace is missing or owned by another account")
+            claim_object = self.kube.get("PersistentVolumeClaim", claim, namespace)
+            if claim_object is None:
+                raise NotFound("home claim does not exist")
+            if (claim_object.get("spec") or {}).get("volumeName") != volume:
+                raise Conflict("home claim is not bound to the expected Retain volume")
+            pv = self.kube.get("PersistentVolume", volume)
+            if pv is None or (pv.get("spec") or {}).get("persistentVolumeReclaimPolicy") != "Retain":
+                raise Conflict("home volume must be a Retain volume")
+            attached = self.kube.pods_using_claim(namespace, claim)
+            if attached:
+                raise Conflict("stop workspaces using the home before resizing")
+            used = int(self.backend.quota(user["project_id"]).get("bytesUsed", 0))
+            target_bytes = target * model.MIB
+            if target_bytes < used:
+                raise Conflict("target quota is below actual usage")
+            existing = document["tasks"].get(task_id)
+            if existing is not None and existing.get("state") == "READY" and existing.get("request", {}).get("quota_mib") == target:
+                return model.result_document(user, existing)
+            task = existing or {"taskId": task_id, "coderUserId": user_id, "username": request["username"],
+                                "request": {"operation": "resize", "previous_quota_mib": previous, "quota_mib": target},
+                                "state": "PROVISIONING", "used_bytes": used, "createdAt": now()}
+            if task.get("request") != {"operation": "resize", "previous_quota_mib": previous, "quota_mib": target}:
+                raise Conflict("task_id was already used for a different request")
+            stage = (user.get("resize") or {}).get("stage") if (user.get("resize") or {}).get("taskId") == task_id else None
+            document["tasks"][task_id] = task
+            user["resize"] = {"taskId": task_id, "previous_quota_mib": previous,
+                              "quota_mib": target, "stage": stage or "STARTED"}
+            registry.save(document)
+            try:
+                if user["resize"]["stage"] in ("STARTED", "QUOTA_DONE", "BOUND"):
+                    if user["resize"]["stage"] == "STARTED":
+                        self.backend.limit({"project_id": user["project_id"], "quota_mib": target,
+                                            "inode_limit": user["inodeLimit"]})
+                        readback = self.backend.quota(user["project_id"])
+                        if not storage.check_quota(readback, {"quota_mib": target, "inode_limit": user["inodeLimit"]}):
+                            raise ProvisioningError("hard quota readback does not match the target")
+                        user["resize"]["stage"] = "QUOTA_DONE"
+                        registry.save(document)
+                    target_document = model.replace_quota(document, user_id, target)
+                    self.kube.delete("PersistentVolumeClaim", claim, namespace)
+                    self.kube.delete("PersistentVolume", volume)
+                    for manifest in self._volumes(target_document, user_id):
+                        self.kube.ensure(manifest, namespace if manifest["kind"] == "PersistentVolumeClaim" else None)
+                    self.kube.wait_claim_bound(namespace, claim, str(target) + "Mi",
+                                               self.config["timeoutSeconds"], self.sleep, volume=volume)
+                    bound = self.kube.get("PersistentVolumeClaim", claim, namespace)
+                    if not bound or kube.quantity_bytes((bound.get("status") or {}).get("capacity", {}).get("storage", "0")) != target_bytes:
+                        raise ProvisioningError("recreated claim capacity does not match the target")
+                    readback = self.backend.quota(user["project_id"])
+                    if not storage.check_quota(readback, {"quota_mib": target, "inode_limit": user["inodeLimit"]}):
+                        raise ProvisioningError("hard quota readback does not match the target")
+                    user["resize"].update({"stage": "BOUND", "used_bytes": int(readback.get("bytesUsed", used))})
+                    registry.save(document)
+                user["quota_mib"] = target
+                user["state"] = "READY"
+                user.pop("resize", None)
+                task.update({"state": "READY", "used_bytes": int(readback.get("bytesUsed", used)),
+                             "updatedAt": now()})
+                registry.save(document)
+                return model.result_document(user, task)
+            except (Conflict, KubeError, ProvisioningError) as error:
+                task.update({"state": "FAILED", "error": {"code": "RESIZE_FAILED", "message": str(error)[:300]},
+                             "updatedAt": now()})
+                registry.save(document)
+                raise
     def status(self, coder_user_id):
         user_id = model.canonical_uuid(coder_user_id)
         document = self._registry().load()

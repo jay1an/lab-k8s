@@ -265,6 +265,7 @@ class Runner:
                 "project_id": home["project_id"],
                 "hard_limit_bytes": result["hard_limit_bytes"],
                 "enforce": result["enforce"],
+                **({"used_bytes": result["used_bytes"]} if isinstance(result.get("used_bytes"), int) else {}),
             })
         elif result.get("error"):
             document.update({"error_code": result["error"].get("code", "STORAGE_UNAVAILABLE"),
@@ -327,12 +328,11 @@ class Runner:
         if not self._lease_live(task):
             return False
         try:
-            result = self.service.provision({
-                "task_id": task["task_id"],
-                "coder_user_id": task["coder_user_id"],
-                "username": task["username"],
-                "quota_mib": task["quota_mib"],
-            })
+            body = {"task_id": task["task_id"], "coder_user_id": task["coder_user_id"],
+                    "username": task["username"], "quota_mib": task["quota_mib"]}
+            if task.get("operation") == "resize":
+                body.update({"operation": "resize", "previous_quota_bytes": task["previous_quota_bytes"]})
+            result = self.service.provision(body)
         except Conflict as error:
             result = self._fail(task, "BINDING_CONFLICT", str(error))
         except model.RequestError as error:

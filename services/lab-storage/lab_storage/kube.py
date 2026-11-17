@@ -174,6 +174,21 @@ class Kubectl:
             raise KubeError("user namespace does not exist yet")
         return _dig(namespace, "metadata", "labels", OWNER)
 
+    def delete(self, kind, name, namespace=None):
+        args = ["delete", kind, name, "--ignore-not-found"]
+        if namespace:
+            args += ["-n", namespace]
+        self._run(args)
+
+    def pods_using_claim(self, namespace, claim):
+        document = json.loads(self._run(["get", "pods", "-n", namespace, "-o", "json"]) or b"{}")
+        users = []
+        for pod in document.get("items") or []:
+            volumes = _dig(pod, "spec", "volumes", default=[]) or []
+            if any(_dig(v, "persistentVolumeClaim", "claimName") == claim for v in volumes):
+                users.append(_dig(pod, "metadata", "name"))
+        return users
+
     def ensure(self, manifest, namespace=None):
         kind = manifest["kind"]
         name = manifest["metadata"]["name"]

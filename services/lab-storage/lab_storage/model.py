@@ -85,14 +85,26 @@ def quota_mib(value, minimum=1):
 
 
 def provision_request(body, minimum_quota_mib=1):
-    if not isinstance(body, dict) or set(body) != REQUEST_FIELDS:
-        raise RequestError("request must contain exactly task_id, coder_user_id, username, quota_mib")
-    return {
+    if not isinstance(body, dict) or not set(body) <= REQUEST_FIELDS | {"operation", "previous_quota_bytes"}:
+        raise RequestError("request fields are invalid")
+    if not {"task_id", "coder_user_id", "username", "quota_mib"} <= set(body):
+        raise RequestError("request must contain task_id, coder_user_id, username, quota_mib")
+    request = {
         "task_id": task_id(body["task_id"]),
         "coder_user_id": canonical_uuid(body["coder_user_id"]),
         "username": username(body["username"]),
         "quota_mib": quota_mib(body["quota_mib"], minimum_quota_mib),
+        "operation": body.get("operation", "provision"),
     }
+    if request["operation"] not in ("provision", "resize"):
+        raise RequestError("operation must be provision or resize")
+    if request["operation"] == "resize":
+        if body.get("previous_quota_bytes") is None:
+            raise RequestError("resize requires previous_quota_bytes")
+        request["previous_quota_mib"] = quota_mib_from_bytes(body["previous_quota_bytes"])
+    elif body.get("previous_quota_bytes") is not None:
+        raise RequestError("provision does not accept previous_quota_bytes")
+    return request
 
 
 def quota_limit_value(value):
@@ -127,6 +139,13 @@ def quota_mib_from_bytes(value):
     return value // MIB
 
 
+def replace_quota(document, user_id, quota_mib):
+    import copy
+    clone = copy.deepcopy(document)
+    clone["users"][user_id]["quota_mib"] = quota_mib
+    return clone
+
+
 def result_document(user, task):
     """Stable response shared by the API and CLI; no caller-supplied paths leak."""
     binding = user.get("binding") or {}
@@ -134,6 +153,7 @@ def result_document(user, task):
         "task_id": task["taskId"],
         "coder_user_id": task["coderUserId"],
         "state": task["state"],
+        "used_bytes": task.get("used_bytes"),
         "namespace_ready": True,
         "home_ready": task["state"] == "READY",
         "home": {

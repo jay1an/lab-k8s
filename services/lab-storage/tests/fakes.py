@@ -78,6 +78,10 @@ class FakeKube(kube.Kubectl):
         self.fail_create = set()
         self.creates = []
 
+    def delete(self, kind, name, namespace=None):
+        key = (kind.lower(), name, namespace if kind != "PersistentVolume" else None)
+        self.objects.pop(key, None)
+
     def get(self, kind, name, namespace=None):
         return copy.deepcopy(self.objects.get((kind.lower(), name, namespace)))
 
@@ -96,6 +100,16 @@ class FakeKube(kube.Kubectl):
 
     def object(self, kind, name, namespace=None):
         return self.objects.get((kind.lower(), name, namespace))
+
+    def pods_using_claim(self, namespace, claim):
+        found = []
+        for (kind, name, ns), value in self.objects.items():
+            if kind != "pod" or ns != namespace:
+                continue
+            volumes = (value.get("spec") or {}).get("volumes") or []
+            if any(((v.get("persistentVolumeClaim") or {}).get("claimName")) == claim for v in volumes):
+                found.append(name)
+        return sorted(found)
 
     def namespace_owner(self, namespace):
         if namespace not in self.namespaces:
