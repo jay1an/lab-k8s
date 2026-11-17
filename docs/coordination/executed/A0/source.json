@@ -1,0 +1,27 @@
+{
+  "source_bundle": "/home/jay1an/coder/target-r11/foundation-a0-v2",
+  "input_checksum_list_sha256": "c950b78b142c128ddf47685720f1ee1e0ef4fdef228653b651cc83f4674d0087",
+  "approved_phase": "candidate-foundation-A0",
+  "applied": true,
+  "explicit_object_count": 11,
+  "candidate_databases": [
+    "coder_candidate_r8",
+    "policy_candidate_r8",
+    "keycloak_candidate_r8"
+  ],
+  "private_secret_reference": {
+    "namespace": "lab-candidate-r8",
+    "name": "postgres-auth",
+    "keys": [
+      "POSTGRES_USER",
+      "POSTGRES_PASSWORD",
+      "POSTGRES_DB"
+    ]
+  },
+  "files": {
+    "a0-storage.yaml": "64ab31271cab36ce9a1c31ce6ad226a8040a85eb275bef9006d69b79f5614b26",
+    "a0-namespaces.yaml": "afaa5e33be0b0352a16c9aa8a8374b54a353aef50b44e31847b7ceffc36c3a82",
+    "a0-postgres.yaml": "4d60ed45971d63e6942288045b45659c5cc526d83d245e9ace084448df59ca4b",
+    "tools/root_prepare.py": "2e5b29010721c3df4a87b8e6b3af7bfc1e6e23b495f01269d2edcd200e494b0c"
+  }
+}

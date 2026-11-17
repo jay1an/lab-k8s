@@ -1,5 +1,9 @@
 # 权限与三层存储开发统筹计划
 
+A0[首次真实集群基础阶段已完成](../reports/COORDINATOR-A0.md)，定位 `coordination-a0-foundation-accepted-v1`。新11对象、3卷绑定、PG18.6/三库/角色与初始持久备份均通过，旧数据和停用状态保留；[实际配置](executed/A0/README.md)已回填，复用已有绑定/私有输入，不重跑初始化。四worker暂停，下一阶段准备业务服务与正式入口接线；仍不能把A0授权扩展到入口/Home/工作区/GPU。
+
+A0用户已明确“执行基础阶段”，[授权执行进度](../reports/COORDINATOR-A0.md)。无需再确认11资源/三库/新目录范围；普通用户预检和baseline已过，当前只等服务器终端sudo完成包内目录准备。拿到root-prepared证据后继续同一任务；不扩展到正式入口、Home、工作区/GPU，不新增worker。
+
 R11F[身份优化镜像已独立8/8验收通过](../reports/COORDINATOR-R11F.md)，定位 `coordination-round11-identity-accepted-v1`。原W2任务关闭，四worker暂停，不新增；已备好[首次集群A0窗口](JOINT-A0-R11F.md)的11资源/私有三库初始化/只检查入口，等待用户明确确认后才写入。四R10镜像与旧数据保留；A0不含网关、Home或工作区部署，不能把原构建确认扩大使用。
 
 当前[R11部署前预检](../reports/COORDINATOR-R11.md)，定位 `coordination-round11-predeploy-review-v1`。实际Portal只读启动已过，原始Keycloak26.8.2生产启动会自动构建写只读程序目录而失败；只给[原W2定点修身份镜像](workers/R11-W2-keycloak-readonly.md)，不重做四镜像、不新worker。基础对象/独立卷/CSR已在[现场预案](PREDEPLOY-R11.md)准备，未apply；私有输入与正式入口仍待联合，W1/W3/W4暂停。

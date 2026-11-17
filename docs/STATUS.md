@@ -1,5 +1,9 @@
 # Coder 项目状态
 
+**A0首次真实集群基础阶段完成并验收通过。** [本轮报告](reports/COORDINATOR-A0.md)，定位 `coordination-a0-foundation-accepted-v1`。11资源已创建、3PV/3PVC Bound、PG18.6 Running/Ready且0重启；三个独立库与非超级角色初始化，初始备份已在持久卷生成并完成目录/SHA校验。旧9PV+9PVC身份/spec/Bound与旧11控制器0逐项保留，3节点Ready。实际配置已[回填](coordination/executed/A0/README.md)，不要重跑创建/初始化或覆盖绑定。当前仅数据库基础上线，Coder/IdP/门户/准入/Home/工作区/GPU与正式入口尚未部署/验收，四worker暂停。下方为历史。
+
+**A0基础阶段已获用户确认，正在执行前置步骤。** [执行记录](reports/COORDINATOR-A0.md)：用户明确批准新候选目录/11资源/三库及角色/备份，不用再问同一范围。普通用户预检与写前baseline已完成；服务器sudo仍需交互密码，已请用户按包内单一入口准备目录。当前root-prepared.json尚未产生、尚未创建集群对象；旧11控制器0、9PV+9PVC保留。目录准备完成后直接继续已授权A0，四worker暂停。
+
 **R11F身份镜像验收通过，首次集群基础阶段准备就绪。** [独立报告](reports/COORDINATOR-R11F.md)，定位 `coordination-round11-identity-accepted-v1`。已合W2修订，新的私有PG18fixture中两次只读UID1000启动健康200/200、metrics404与realm跨容器持久化均过，中央8/8。身份supplement21文件校验通过，四R10镜像不返工；四worker暂停。已备好[A0具体范围](coordination/JOINT-A0-R11F.md)：仅11个新资源、独立三库与运行包卷，私有输入/默认只检查脚本和SQL临时实测已齐，等待用户确认首次集群写。尚未root/真实Secret或DB/集群/正式入口/Home写，旧数据保留。下方为历史。
 
 **R11部署前预检：实际Portal只读启动通过，身份镜像待一项修订。** [本轮报告](reports/COORDINATOR-R11.md)，定位 `coordination-round11-predeploy-review-v1`。R10四镜像保持有效；官方Keycloak26.8.2按现有生产配置在只读根下自动构建失败，交[原W2补优化镜像](coordination/workers/R11-W2-keycloak-readonly.md)，需真实合成PG健康正例，不新worker。已准备[基础10对象/新卷路径/候选CSR预案](coordination/PREDEPLOY-R11.md)，未apply或签发；正式私有输入、DNS/TLS/网关仍待联合窗口。3节点Ready、旧11控制器0、9PV+9PVC保留；本轮无root/现场写，W1/W3/W4暂停。下方为历史。

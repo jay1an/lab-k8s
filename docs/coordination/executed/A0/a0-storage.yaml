@@ -1,0 +1,128 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: candidate-pg-data
+  labels:
+    app.kubernetes.io/managed-by: lab-storage
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: ''
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: lab-candidate-r8
+    name: candidate-pg-data
+  local:
+    path: /data/lab-candidate-r8/postgres
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - lab-control-01
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: candidate-pg-backups
+  labels:
+    app.kubernetes.io/managed-by: lab-storage
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: ''
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: lab-candidate-r8
+    name: candidate-pg-backups
+  local:
+    path: /data/lab-candidate-r8/postgres-backups
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - lab-control-01
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: candidate-pg-data
+  namespace: lab-candidate-r8
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: ''
+  volumeName: candidate-pg-data
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: candidate-pg-backups
+  namespace: lab-candidate-r8
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: ''
+  volumeName: candidate-pg-backups
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: lab-candidate-r8-runtime
+  labels:
+    app.kubernetes.io/managed-by: lab-storage
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes:
+  - ReadOnlyMany
+  volumeMode: Filesystem
+  storageClassName: ''
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: lab-coder-official
+    name: lab-platform-runtime
+  mountOptions:
+  - ro
+  local:
+    path: /data/lab-candidate-r8/runtime-pack
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - lab-control-01
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lab-platform-runtime
+  namespace: lab-coder-official
+  labels:
+    app.kubernetes.io/managed-by: lab-storage
+spec:
+  accessModes:
+  - ReadOnlyMany
+  volumeMode: Filesystem
+  storageClassName: ''
+  volumeName: lab-candidate-r8-runtime
+  resources:
+    requests:
+      storage: 2Gi
