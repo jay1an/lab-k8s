@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+当前[R11部署前预检](../reports/COORDINATOR-R11.md)，定位 `coordination-round11-predeploy-review-v1`。实际Portal只读启动已过，原始Keycloak26.8.2生产启动会自动构建写只读程序目录而失败；只给[原W2定点修身份镜像](workers/R11-W2-keycloak-readonly.md)，不重做四镜像、不新worker。基础对象/独立卷/CSR已在[现场预案](PREDEPLOY-R11.md)准备，未apply；私有输入与正式入口仍待联合，W1/W3/W4暂停。
+
 R10已授权窗口[构建与验收全部完成](../reports/COORDINATOR-R10.md)，定位 `coordination-round10-build-accepted-v1`：静态helper/四镜像构建导出通过，真实OCI内容4/4与58文件SUMS通过。交付 `/home/jay1an/coder/target-r10/build-20261116T155227Z`，四worker暂停，不重派旧任务。下一步准备隔离候选部署的真实输入/对象白名单/保数据回滚；镜像未在集群导入或启动，本次构建授权不扩展到部署/真实数据/网关。
 
 当前[R9E离线封装已通过](../reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品61ebbe4。发布验证12/12、实际重建与发货资源9/9，新包再12/12；原W1修复关闭，四worker暂停。下一步由用户/统筹按[首个联合构建窗口](JOINT-BUILD-R10.md)确认工具安装、helper编译和四镜像本地归档；本次构建确认不含部署/导入/账号库/NFS/网关。旧平台保数据退役，过期演示不恢复，不新增worker。以下为历史。

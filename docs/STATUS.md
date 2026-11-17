@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R11部署前预检：实际Portal只读启动通过，身份镜像待一项修订。** [本轮报告](reports/COORDINATOR-R11.md)，定位 `coordination-round11-predeploy-review-v1`。R10四镜像保持有效；官方Keycloak26.8.2按现有生产配置在只读根下自动构建失败，交[原W2补优化镜像](coordination/workers/R11-W2-keycloak-readonly.md)，需真实合成PG健康正例，不新worker。已准备[基础10对象/新卷路径/候选CSR预案](coordination/PREDEPLOY-R11.md)，未apply或签发；正式私有输入、DNS/TLS/网关仍待联合窗口。3节点Ready、旧11控制器0、9PV+9PVC保留；本轮无root/现场写，W1/W3/W4暂停。下方为历史。
+
 **R10联合构建完成并验收通过。** [本轮报告](reports/COORDINATOR-R10.md)，定位 `coordination-round10-build-accepted-v1`。工具已安装，配额helper静态编译，四镜像普通用户构建/导出12步exit0；实际OCI内容4/4通过。交付 `/home/jay1an/coder/target-r10/build-20261116T155227Z`，58文件完整校验；含真实镜像manifest摘要与来源，原R9E包不变、产品61ebbe4。最终镜像启动/只读根与真实集群、Home硬配额/PTY/IDE仍未验收；尚未导入/部署/修改真实数据或网关。四worker暂停，下一现场窗口先准备真实输入与保数据回滚。
 
 **R9E离线发布封装验收通过。** [独立报告](reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品仍冻结61ebbe4。接受包为 `/home/jay1an/coder/target-r9e/release-20261116T141825`：12项发布验证、9项真实重建/网页资源验证、新包再次12项均无失败。原W1本轮关闭，四worker暂停，不新派修复。下一步为[范围明确的联合构建窗口](coordination/JOINT-BUILD-R10.md)，须用户确认后才安装工具/编译helper/构建本地镜像归档；尚未部署真实集群。只读刷新3节点Ready、4 GPU allocatable、旧11控制器0、9PV+9PVC保留。原包/数据/备份保留，过期预览不恢复。下方为历史。

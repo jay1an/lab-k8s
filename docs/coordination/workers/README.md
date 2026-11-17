@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**当前仅原W2：[Keycloak生产只读启动修订](R11-W2-keycloak-readonly.md)。** [统筹实测](../../reports/COORDINATOR-R11.md)：Portal实际镜像已在只读根启动，Keycloak原始26.8.2会在启动时写程序目录而失败，需要预构建优化镜像。沿用原W2分支，不新增worker；W1/W3/W4暂停，不重做R10四镜像或旧身份矩阵。新模板/准入/正式集群仍未部署。
+
 **R10已授权构建完成，继续暂停四worker，无需新开。** [本轮验收](../../reports/COORDINATOR-R10.md)，定位 `coordination-round10-build-accepted-v1`：四镜像归档实际内容4/4，静态helper编译与来源校验通过，交付包58文件全SHA通过。下一现场窗口由用户与统筹准备真实输入/回滚后确认；不重复下方旧封装修复，不因有镜像摘要就宣称集群已部署。
 
 **R9E已验收关闭：四worker暂时均无需执行新任务。** 见[统筹独立验收](../../reports/COORDINATOR-R9E.md)，定位 `coordination-round9-release-accepted-v1`，产品冻结61ebbe4。发布包12项、真实重建/发货网页9项、新包再12项全部通过；不重发下方旧修复，不新增worker。下一步由用户与统筹按[联合构建计划](../JOINT-BUILD-R10.md)处理管理员窗口，worker不据此获得root/集群权限。以下为历史。
