@@ -1,0 +1,89 @@
+{
+  "synthetic_inputs": true,
+  "live_writes": false,
+  "results": [
+    {
+      "stage": "A",
+      "exit": 0,
+      "objects": [
+        {
+          "kind": "Namespace",
+          "name": "lab-runtime-system"
+        },
+        {
+          "kind": "ServiceAccount",
+          "name": "lab-runtime"
+        },
+        {
+          "kind": "Role",
+          "name": "lab-runtime-state"
+        },
+        {
+          "kind": "ClusterRole",
+          "name": "lab-runtime"
+        },
+        {
+          "kind": "ClusterRole",
+          "name": "lab-runtime-provisioner"
+        },
+        {
+          "kind": "RoleBinding",
+          "name": "lab-runtime-state"
+        },
+        {
+          "kind": "ClusterRoleBinding",
+          "name": "lab-runtime"
+        },
+        {
+          "kind": "Service",
+          "name": "lab-runtime"
+        },
+        {
+          "kind": "Deployment",
+          "name": "lab-runtime"
+        },
+        {
+          "kind": "PodDisruptionBudget",
+          "name": "lab-runtime"
+        },
+        {
+          "kind": "NetworkPolicy",
+          "name": "lab-runtime"
+        }
+      ],
+      "expected_runtime_image": "localhost/lab-runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "actual_runtime_images": [
+        "registry.lab.internal/lab-runtime:0.1.0"
+      ],
+      "image_matches_input": false,
+      "contains_serving_secret": false
+    },
+    {
+      "stage": "B",
+      "exit": 0,
+      "objects": [
+        {
+          "kind": "ValidatingWebhookConfiguration",
+          "name": "lab-runtime-workspace"
+        },
+        {
+          "kind": "ValidatingAdmissionPolicy",
+          "name": "lab-runtime-static-pod"
+        },
+        {
+          "kind": "ValidatingAdmissionPolicyBinding",
+          "name": "lab-runtime-static-pod"
+        },
+        {
+          "kind": "ValidatingAdmissionPolicy",
+          "name": "lab-runtime-static-workload"
+        },
+        {
+          "kind": "ValidatingAdmissionPolicyBinding",
+          "name": "lab-runtime-static-workload"
+        }
+      ],
+      "contains_CA_configmap": false
+    }
+  ]
+}

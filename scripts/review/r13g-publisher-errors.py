@@ -55,6 +55,8 @@ def publisher_fault(tmp, fault):
                           if fault == "metadata500" else "database connection unavailable")
                 return 500, json.dumps({"detail": detail})
             return 403, "{}"
+        elif path.startswith("/api/v2/templates/"):
+            value = {"id": "synthetic-template", "name": "qa", "description": ""}
         else:
             value = {"id": "synthetic-version", "description": ""}
         return 200, json.dumps(value)

@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R14跨服务验收未全过，原W1/W2/W3按R14F补修，W4代码通过暂停。** [真实结果](reports/COORDINATOR-R14.md)。模块/前端构建过，但新功能复测确认resize重放/中断恢复/外来卷归属、旧pending目标误作actual、Runtime传输丢Home容量导致PVC=0仍失败；完整渲染还忽略镜像输入/缺具体接线。已有功能保留，只修所列缺口，不新worker/整包SHA。没有本轮root或真实候选库/集群部署，独立评审库已清理；线上仍R13F，Home未就绪。以下为历史。
+
 **R14新功能：Home容量实际同步与真实工作区/权限试点准备，原四位并行。** [共同契约](../contracts/R14-HOME-QUOTA.md)、[分工](coordination/workers/ROUND14.md)、[联合计划](coordination/JOINT-HOME-R14.md)。W3 R13H发布两模式协议已过，500子串假绿等小修并入本轮；不再单独循环旧验收。实现目标与实际配额分离、停工作区后扩缩容、失败/重试、Runtime NamespaceReady与存储容量投影、页面真实状态。刚只读核对Runtime/存储unit/两Namespace仍未部署，Home尚未READY。所有现有预算/身份/数据保留，100Gi不是代码常量，当前没有R14集群或真实库写。线上R13F门户不变。以下为历史。
 
 **R13G：W1安装包验收通过，仅W3继续发布收尾。** [验收](reports/COORDINATOR-R13G.md)。真实安装器生成产物、包外入口及units/配置5项过；W3 profile/Home/CA参数、CPU校验、真实私有CA握手过。仍有ACL方法/字段错误、未知500和未读权限假绿；现网实际没有template_rbac许可，原W3按R13H准备显式免费Policy gate方案，不能宣称精细ACL已生效。W1/W2/W4暂停，不新worker/整包SHA。线上R13F门户不变，本轮无root/集群/真实模板写，Home仍未就绪，全部数据/预算保持。以下为历史。
