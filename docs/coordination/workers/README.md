@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R12恢复原W1/W2/W4，不新增worker；W3暂不启动。** [本轮反馈](../PORTAL-REVIEW-R12.md)。提示词：[W4先退出和资源页](R12-W4-portal.md)、[W2身份配置](R12-W2-identity.md)、[W1真实GPU](R12-W1-resources.md)。用户要求快速开发+目标功能测试，取消例行整包SHA/重复发布封装；不重跑旧矩阵，不改live/root/私有数据。三者可并行，统筹合流部署和真实页面验收。
+
 **A1五服务已上线，继续暂停四worker。** [服务器验收](../../reports/COORDINATOR-A1.md)和[实际配置](../executed/A1/README.md)已交付，19协议/17服务器检查通过；待用户Mac配置CA/域名后联合看页面。不重派旧部署/身份任务，不恢复已退役演示，不自行启动Home/Runtime/工作区或进行旧数据迁移。
 
 **A1现场范围已获批准，仅用户与统筹执行，四worker保持暂停。** [执行记录](../../reports/COORDINATOR-A1.md)。当前等待用户终端sudo完成固定主机步骤；成功后统筹继续已批准服务/身份/入口接线，不需重派旧任务或新开worker，也不授予worker现场写权限。

@@ -14,6 +14,16 @@
 
 Apple 官方说明：[添加证书](https://support.apple.com/zh-cn/guide/keychain-access/kyca2431/mac)、[更改证书信任](https://support.apple.com/en-ca/guide/keychain-access/kyca11871/mac)。不删除旧实验室 CA，也不需要导入候选 CA 的签发私钥。
 
+### 已导入但仍然“不受信任”
+
+当前浏览器实测仍报 ERR_CERT_AUTHORITY_INVALID，而服务端链/域名校验正常。把正确的公开根文件保存为 `~/Downloads/candidate-ca.crt`，在 **Mac终端**明确加入系统受信任根：
+
+```sh
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/Downloads/candidate-ca.crt
+```
+
+按系统提示完成Mac本机验证，然后完全退出并重新打开浏览器。信任的是 **Lab Candidate Root CA 2026**，不是 coder-candidate 的叶证书。[macOS命令示例](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/macfaqs/#add-custom-ca-certificates-server-side)。
+
 ## 2. 添加两个域名
 
 在 Mac 终端打开 hosts：
