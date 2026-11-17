@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R11F身份镜像验收通过，首次集群基础阶段准备就绪。** [独立报告](reports/COORDINATOR-R11F.md)，定位 `coordination-round11-identity-accepted-v1`。已合W2修订，新的私有PG18fixture中两次只读UID1000启动健康200/200、metrics404与realm跨容器持久化均过，中央8/8。身份supplement21文件校验通过，四R10镜像不返工；四worker暂停。已备好[A0具体范围](coordination/JOINT-A0-R11F.md)：仅11个新资源、独立三库与运行包卷，私有输入/默认只检查脚本和SQL临时实测已齐，等待用户确认首次集群写。尚未root/真实Secret或DB/集群/正式入口/Home写，旧数据保留。下方为历史。
+
 **R11部署前预检：实际Portal只读启动通过，身份镜像待一项修订。** [本轮报告](reports/COORDINATOR-R11.md)，定位 `coordination-round11-predeploy-review-v1`。R10四镜像保持有效；官方Keycloak26.8.2按现有生产配置在只读根下自动构建失败，交[原W2补优化镜像](coordination/workers/R11-W2-keycloak-readonly.md)，需真实合成PG健康正例，不新worker。已准备[基础10对象/新卷路径/候选CSR预案](coordination/PREDEPLOY-R11.md)，未apply或签发；正式私有输入、DNS/TLS/网关仍待联合窗口。3节点Ready、旧11控制器0、9PV+9PVC保留；本轮无root/现场写，W1/W3/W4暂停。下方为历史。
 
 **R10联合构建完成并验收通过。** [本轮报告](reports/COORDINATOR-R10.md)，定位 `coordination-round10-build-accepted-v1`。工具已安装，配额helper静态编译，四镜像普通用户构建/导出12步exit0；实际OCI内容4/4通过。交付 `/home/jay1an/coder/target-r10/build-20261116T155227Z`，58文件完整校验；含真实镜像manifest摘要与来源，原R9E包不变、产品61ebbe4。最终镜像启动/只读根与真实集群、Home硬配额/PTY/IDE仍未验收；尚未导入/部署/修改真实数据或网关。四worker暂停，下一现场窗口先准备真实输入与保数据回滚。

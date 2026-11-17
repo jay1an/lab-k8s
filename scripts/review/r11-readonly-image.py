@@ -4,8 +4,10 @@ import argparse
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import time
+import urllib.error
 import urllib.request
 
 
@@ -79,23 +81,49 @@ def main():
             while time.monotonic() < limit:
                 if proc.poll() is not None:
                     break
-                if spec.get("http"):
+                if spec.get("http") or spec.get("tcp"):
                     try:
                         checks = []
-                        for check in spec["http"]:
-                            with opener.open(check["url"], timeout=1) as response:
+                        for check in spec.get("http", []):
+                            try:
+                                response = opener.open(check["url"], timeout=1)
+                            except urllib.error.HTTPError as response_error:
+                                response = response_error
+                            with response:
                                 body = response.read()
-                                ok = response.status == check.get("status", 200)
+                                ok = response.code == check.get("status", 200)
                                 if "body" in check:
                                     ok = ok and body == check["body"].encode()
-                                checks.append({"url": check["url"], "status": response.status, "passed": ok})
-                        if all(c["passed"] for c in checks):
+                                checks.append({"url": check["url"], "status": response.code, "passed": ok})
+                        for check in spec.get("tcp", []):
+                            with socket.create_connection((check["host"], check["port"]), timeout=1):
+                                checks.append({"tcp": str(check["host"]) + ":" + str(check["port"]), "passed": True})
+                        if checks and all(c["passed"] for c in checks):
                             break
                     except Exception:
                         pass
                 time.sleep(0.25)
-            result.update({"uid": uid, "gid": gid, "exit_before_cleanup": proc.poll(), "http": checks,
-                           "http_passed": bool(checks) and all(c["passed"] for c in checks)})
+            http_checks = [c for c in checks if "url" in c]
+            tcp_checks = [c for c in checks if "tcp" in c]
+            expected_checks = len(spec.get("http", [])) + len(spec.get("tcp", []))
+            result.update({"uid": uid, "gid": gid, "exit_before_cleanup": proc.poll(), "http": http_checks,
+                           "tcp": tcp_checks,
+                           "http_passed": bool(http_checks) and len(http_checks) == len(spec.get("http", []))
+                           and all(c["passed"] for c in http_checks),
+                           "readiness_passed": bool(checks) and len(checks) == expected_checks
+                           and all(c["passed"] for c in checks)})
+            if spec.get("after_ready"):
+                if not result["readiness_passed"] or proc.poll() is not None:
+                    raise RuntimeError("readiness incomplete; callback refused")
+                callback = subprocess.run(spec["after_ready"], cwd=work, capture_output=True, text=True,
+                                          timeout=spec.get("after_ready_timeout", 120))
+                for suffix, content in [("stdout", callback.stdout), ("stderr", callback.stderr)]:
+                    callback_log = work / (name + ".after-ready." + suffix)
+                    callback_log.write_text(content)
+                    callback_log.chmod(0o600)
+                result["after_ready_exit"] = callback.returncode
+                if callback.returncode:
+                    raise RuntimeError("readiness callback failed; inspect its private logs")
     except Exception as error:
         result["error"] = str(error)
     finally:

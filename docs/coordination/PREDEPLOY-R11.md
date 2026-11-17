@@ -1,8 +1,10 @@
 # 隔离候选部署准备与第一阶段范围
 
-状态：2026-11-17（新加坡），**离线准备，尚未 apply**。产品仍冻结61ebbe4，四镜像
-R10交付已通过。本轮新发现的是原始身份镜像的生产只读启动问题，交原W2定点修，
-不重复旧业务修复，不新增worker。
+状态：2026-11-17（新加坡），**身份优化镜像已独立验收通过，首次集群窗口尚未执行**。
+见[R11F报告](../reports/COORDINATOR-R11F.md)。四镜像R10保持；身份部署新增修订5a3920c。
+完整A0包现位于 `/home/jay1an/coder/target-r11/foundation-a0-v2`，含11对象及私有初始化输入，
+按[首次基础窗口](JOINT-A0-R11F.md)等待用户确认。全部worker暂停，不再派旧修复。
+下文最初10对象/未齐输入是前次预案，新的A0包与R11F结论优先。
 
 ## 已准备的实际文件
 
@@ -64,8 +66,7 @@ containerd v2.3.6 `ctr ... --help`核对，只读help不访问管理socket。
 
 ## 当前尚需收口的输入
 
-- **实现项：Keycloak优化镜像。** 原始26.8.2镜像在只读根下会自动augmentation并退出；
-  按[原W2提示词](workers/R11-W2-keycloak-readonly.md)补构建期配置和优化启动的实际镜像。
+- **已关闭：Keycloak优化镜像。** 原W2已补齐，统筹独立8/8通过，不再执行旧提示词。
 - **私有输入：** 新库/IdP bootstrap/CSRF/内部角色凭据；Coder RO token在私有bootstrap
   后签发，不用占位token或ALL token冒充。尚未对真实库/Secret写入。
 - **正式入口：** 当前公开证书只含旧 `coder.lab.internal` 及旧app域，不含候选SAN。
