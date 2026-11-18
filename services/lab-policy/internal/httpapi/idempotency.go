@@ -14,26 +14,26 @@ import (
 )
 
 type responseRecorder struct {
-	http.ResponseWriter
+	header http.Header
 	status int
 	body   bytes.Buffer
 }
 
+func newRecorder() *responseRecorder            { return &responseRecorder{header: http.Header{}} }
+func (r *responseRecorder) Header() http.Header { return r.header }
 func (r *responseRecorder) WriteHeader(status int) {
 	if r.status == 0 {
 		r.status = status
 	}
-	r.ResponseWriter.WriteHeader(status)
 }
 func (r *responseRecorder) Write(p []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
-	r.body.Write(p)
-	return r.ResponseWriter.Write(p)
+	return r.body.Write(p)
 }
 
-// idempotent wraps a public handler when Idempotency-Key is present.
+// idempotent serializes and persists public writes with Idempotency-Key.
 func (s *Server) idempotent(h func(http.ResponseWriter, *http.Request, *auth.Identity)) func(http.ResponseWriter, *http.Request, *auth.Identity) {
 	return func(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 		key := r.Header.Get("Idempotency-Key")
@@ -51,8 +51,15 @@ func (s *Server) idempotent(h func(http.ResponseWriter, *http.Request, *auth.Ide
 		hash := hex.EncodeToString(sum[:])
 		scoped := id.SubjectID.String() + "|" + key
 		path := r.URL.RequestURI()
+		release, err := s.Store.IdempotencyLock(r.Context(), scoped)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeUnavailable, "idempotency lock unavailable").WithRetryable())
+			return
+		}
+		defer release()
 		if status, stored, err := s.Store.IdempotencyLookup(r.Context(), scoped, r.Method, path, hash); err == nil {
 			w.Header().Set("Idempotency-Replayed", "true")
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
 			_, _ = w.Write(stored)
 			return
@@ -60,11 +67,21 @@ func (s *Server) idempotent(h func(http.ResponseWriter, *http.Request, *auth.Ide
 			writeErr(w, r, err)
 			return
 		}
-		rec := &responseRecorder{ResponseWriter: w}
+		rec := newRecorder()
 		h(rec, r, id)
 		if rec.status == 0 {
 			rec.status = http.StatusOK
 		}
-		_ = s.Store.IdempotencyStore(r.Context(), scoped, r.Method, path, hash, rec.status, rec.body.Bytes())
+		if err := s.Store.IdempotencyStore(r.Context(), scoped, r.Method, path, hash, rec.status, rec.body.Bytes()); err != nil {
+			writeErr(w, r, model.NewError(model.CodeUnavailable, "could not persist idempotent response").WithRetryable())
+			return
+		}
+		for k, values := range rec.header {
+			for _, v := range values {
+				w.Header().Add(k, v)
+			}
+		}
+		w.WriteHeader(rec.status)
+		_, _ = w.Write(rec.body.Bytes())
 	}
 }
