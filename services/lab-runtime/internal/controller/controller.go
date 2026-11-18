@@ -438,6 +438,14 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			jobsByWS[wsID] = append(jobsByWS[wsID], kind.label+"/"+name)
 		}
 	}
+	for namespace, count := range unattributedByNS {
+		if count > 0 {
+			// One bounded line per managed namespace and scan: no object names,
+			// no environment values, no user paths.
+			c.logger().Info("unattributable objects keep the namespace non-empty",
+				"namespace", namespace, "objects", count)
+		}
+	}
 	podsByWS := map[string][]string{}
 	for _, pod := range pods {
 		meta := nestedMap(pod, "metadata")
@@ -642,18 +650,26 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 // controller's Pod template. The real template puts app/workspace at the top
 // level and keeps lab.example/workspace-id in spec.template.metadata.labels.
 func objectWorkspaceID(object map[string]any) string {
-	if labels := nestedMap(nestedMap(object, "metadata"), "labels"); labels != nil {
-		if id, _ := labels[project.WorkspaceIDLabel].(string); id != "" {
-			return id
-		}
-	}
 	spec := nestedMap(object, "spec")
-	template := nestedMap(spec, "template")
-	labels := nestedMap(nestedMap(template, "metadata"), "labels")
-	if id, _ := labels[project.WorkspaceIDLabel].(string); id != "" {
-		return id
+	jobTemplate := nestedMap(nestedMap(nestedMap(spec, "jobTemplate"), "spec"), "template")
+	paths := []map[string]any{
+		nestedMap(nestedMap(object, "metadata"), "labels"),
+		nestedMap(nestedMap(nestedMap(spec, "template"), "metadata"), "labels"),
+		nestedMap(nestedMap(jobTemplate, "metadata"), "labels"),
 	}
-	return ""
+	found := ""
+	for _, labels := range paths {
+		id, _ := labels[project.WorkspaceIDLabel].(string)
+		if id == "" {
+			continue
+		}
+		if found != "" && found != id {
+			// Conflicting trusted labels cannot be attributed; treat as unknown.
+			return ""
+		}
+		found = id
+	}
+	return found
 }
 
 // identity is the trusted build identity carried on a managed pod.

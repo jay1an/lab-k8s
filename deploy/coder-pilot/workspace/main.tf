@@ -727,6 +727,12 @@ resource "kubernetes_deployment_v1" "workspace" {
           image             = local.workspace_image
           image_pull_policy = "IfNotPresent"
           working_dir       = local.home_path
+          # Tooling identity comes only from the official workspace data source;
+          # there is no member-fillable parameter with this name.
+          env {
+            name  = "LAB_WORKSPACE_ID"
+            value = data.coder_workspace.current.id
+          }
           command = ["/usr/bin/tini", "-g", "--", "/bin/sh", "-ec", <<-SCRIPT
             if [ -f /etc/coder-ca/ca.pem ]; then
               cat /etc/ssl/certs/ca-certificates.crt /etc/coder-ca/ca.pem > /tmp/coder-ca-bundle.pem

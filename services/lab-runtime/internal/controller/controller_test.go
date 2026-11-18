@@ -814,3 +814,46 @@ func TestNeverCreatedReleasesANewInstanceAfterTheOldWasReleased(t *testing.T) {
 		t.Fatalf("second release must carry the new build, got %+v", body)
 	}
 }
+
+func cronJobWithLabels(top, template map[string]any) map[string]any {
+	metadata := map[string]any{"name": "cron-a", "namespace": testNS, "uid": "ffffffff-ffff-4fff-8fff-ffffffffffff"}
+	if top != nil {
+		metadata["labels"] = top
+	}
+	jobTemplate := map[string]any{"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{}}}}
+	if template != nil {
+		jobTemplate["spec"].(map[string]any)["template"].(map[string]any)["metadata"].(map[string]any)["labels"] = template
+	}
+	return map[string]any{"metadata": metadata, "spec": map[string]any{"jobTemplate": jobTemplate}}
+}
+
+func TestNeverCreatedCronJobOwnership(t *testing.T) {
+	otherWS := "12345678-1234-4234-8234-123456789012"
+	for _, tc := range []struct {
+		name        string
+		top         map[string]any
+		template    map[string]any
+		wantRelease bool
+	}{
+		{"own", nil, map[string]any{project.WorkspaceIDLabel: testWS}, false},
+		{"other", nil, map[string]any{project.WorkspaceIDLabel: otherWS}, true},
+		{"unlabeled", nil, nil, false},
+		{"conflict", map[string]any{project.WorkspaceIDLabel: testWS}, map[string]any{project.WorkspaceIDLabel: otherWS}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kubeAPI := &fakeKube{applies: map[string]map[string]any{}, objects: map[string][]map[string]any{
+				"/apis/batch/v1/cronjobs": {cronJobWithLabels(tc.top, tc.template)},
+			}}
+			policyAPI := &fakePolicy{state: state(false), neverCreatedRelease: true}
+			ctrl := newController(t, kubeAPI, policyAPI)
+			for i := 0; i < 3; i++ {
+				if _, err := ctrl.Reconcile(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := len(policyAPI.neverCreatedCalls) > 0; got != tc.wantRelease {
+				t.Fatalf("release=%v, want %v (calls=%d)", got, tc.wantRelease, len(policyAPI.neverCreatedCalls))
+			}
+		})
+	}
+}
