@@ -63,6 +63,9 @@ func TestR15HNeverCreatedHTTPPath(t *testing.T) {
 		t.Fatalf("controller list = %d", code)
 	}
 	// Terminal failed build with empty complete lists releases.
+	e.coder.ws[ws] = coder.Workspace{ID: ws, OwnerID: uid, LatestBuild: &coder.Build{
+		ID: uuid.New(), WorkspaceID: ws, WorkspaceOwnerID: uid, Status: "stopped",
+		Transition: "stop", Job: coder.Job{Status: "succeeded"}}}
 	if code, data := e.serviceDo(t, "POST", "/internal/v1/workspaces/"+ws.String()+"/released-never-created", runtimeToken, body); code != http.StatusOK {
 		t.Fatalf("release = %d %s", code, data)
 	}

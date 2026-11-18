@@ -23,9 +23,9 @@ type NeverCreatedReleaseRequest struct {
 	SpecRevision        int64     `json:"spec_revision"`
 	ScanID              uuid.UUID `json:"scan_id"`
 	ListComplete        bool      `json:"list_complete"`
-	Pods                []string  `json:"pods"`
-	Controllers         []string  `json:"controllers"`
-	Jobs                []string  `json:"jobs"`
+	Pods                *[]string `json:"pods"`
+	Controllers         *[]string `json:"controllers"`
+	Jobs                *[]string `json:"jobs"`
 	ObservedAt          time.Time `json:"observed_at"`
 	WorkspaceTerminated bool      `json:"workspace_terminated,omitempty"`
 }
@@ -33,7 +33,8 @@ type NeverCreatedReleaseRequest struct {
 func (s *PG) ReleaseNeverCreated(ctx context.Context, req NeverCreatedReleaseRequest, now time.Time) (bool, *model.Reservation, error) {
 	if req.ReservationID == uuid.Nil || req.BuildID == uuid.Nil || req.ScanID == uuid.Nil ||
 		req.SpecRevision < 1 || req.ObservedAt.IsZero() || !req.ListComplete ||
-		len(req.Pods) != 0 || len(req.Controllers) != 0 || len(req.Jobs) != 0 {
+		req.Pods == nil || req.Controllers == nil || req.Jobs == nil ||
+		len(*req.Pods) != 0 || len(*req.Controllers) != 0 || len(*req.Jobs) != 0 {
 		return false, nil, model.NewError(model.CodeValidationFailed,
 			"complete empty pod/controller/job lists and a scan are required").
 			WithDetail("reason", "incomplete_never_created_evidence")

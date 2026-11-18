@@ -33,6 +33,13 @@ func (s *Server) handleWorkspaceNeverCreatedReleased(w http.ResponseWriter, r *h
 		return
 	}
 	body.WorkspaceID = ws
+	if body.Pods == nil || body.Controllers == nil || body.Jobs == nil || !body.ListComplete ||
+		len(*body.Pods) != 0 || len(*body.Controllers) != 0 || len(*body.Jobs) != 0 {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed,
+			"explicit complete empty pod/controller/job lists are required").
+			WithDetail("reason", "incomplete_never_created_evidence"))
+		return
+	}
 	// The Runtime service token is trusted for the LIST, but the Policy server
 	// independently verifies the official build/workspace state.
 	if body.ObservedAt.IsZero() || time.Since(body.ObservedAt) < 0 || time.Since(body.ObservedAt) > 10*time.Minute {
@@ -44,7 +51,7 @@ func (s *Server) handleWorkspaceNeverCreatedReleased(w http.ResponseWriter, r *h
 		writeErr(w, r, model.NewError(model.CodeUnavailable, "cannot verify the official build").WithRetryable())
 		return
 	}
-	workspace, err := s.Coder.Workspace(r.Context(), ws)
+	workspace, err := s.Coder.WorkspaceIncludingDeleted(r.Context(), ws)
 	if err != nil {
 		writeErr(w, r, model.NewError(model.CodeUnavailable, "cannot verify the official workspace").WithRetryable())
 		return
@@ -53,11 +60,20 @@ func (s *Server) handleWorkspaceNeverCreatedReleased(w http.ResponseWriter, r *h
 		writeErr(w, r, model.NewError(model.CodeAccessDenied, "workspace owner mismatch"))
 		return
 	}
-	terminal := build.Status == "failed" || build.Status == "canceled" ||
-		(build.Status == "succeeded" && (build.Transition == "stop" || build.Transition == "delete")) ||
-		(build.Status == "succeeded" && build.Transition == "start" && body.WorkspaceTerminated)
-	if build.WorkspaceID != ws || !terminal {
-		writeErr(w, r, model.NewError(model.CodeConflict, "build is not terminal failed/canceled/stopped"))
+	latest := workspace.LatestBuild
+	if latest == nil || latest.ID == uuid.Nil || latest.Job.Status != "succeeded" ||
+		(latest.Transition != "stop" && latest.Transition != "delete") ||
+		(latest.Status != "stopped" && latest.Status != "deleted" && latest.Status != "failed") {
+		writeErr(w, r, model.NewError(model.CodeConflict,
+			"the latest official build is not a successful stop/delete"))
+		return
+	}
+	if latest.WorkspaceID != uuid.Nil && latest.WorkspaceID != ws {
+		writeErr(w, r, model.NewError(model.CodeConflict, "latest build belongs to another workspace"))
+		return
+	}
+	if build.WorkspaceID != ws || (build.WorkspaceOwnerID != uuid.Nil && build.WorkspaceOwnerID != body.CoderUserID) {
+		writeErr(w, r, model.NewError(model.CodeAccessDenied, "build does not match the workspace/owner"))
 		return
 	}
 	ok, res, err := s.Store.ReleaseNeverCreated(r.Context(), body.NeverCreatedReleaseRequest, s.now())

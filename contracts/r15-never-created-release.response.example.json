@@ -1,0 +1,10 @@
+{
+  "released": true,
+  "reservation": {
+    "id": "286ccd62-9395-453d-99bc-34bf0a69f6b7",
+    "subject_id": "ef9e04e7-5ecd-4248-8d0f-00eaf4a11286",
+    "workspace_id": "0c89798c-8e90-4932-9f8a-4203ec5a7ab3",
+    "state": "RELEASED",
+    "release_reason": "never_created"
+  }
+}

@@ -52,6 +52,9 @@ func (f *fakeCoder) Workspace(ctx context.Context, id uuid.UUID) (coder.Workspac
 	}
 	return w, nil
 }
+func (f *fakeCoder) WorkspaceIncludingDeleted(ctx context.Context, id uuid.UUID) (coder.Workspace, error) {
+	return f.Workspace(ctx, id)
+}
 func (f *fakeCoder) Build(ctx context.Context, id uuid.UUID) (coder.Build, error) {
 	b, ok := f.builds[id]
 	if !ok {

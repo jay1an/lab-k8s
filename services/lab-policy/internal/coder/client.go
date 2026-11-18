@@ -32,19 +32,26 @@ type User struct {
 // Workspace is the subset of /api/v2/workspaces/{id}.
 type Workspace struct {
 	ID         uuid.UUID `json:"id"`
-	OwnerID    uuid.UUID `json:"owner_id"`
-	TemplateID uuid.UUID `json:"template_id"`
-	Name       string    `json:"name"`
-	Deleted    bool      `json:"deleted"`
+	OwnerID     uuid.UUID `json:"owner_id"`
+	TemplateID  uuid.UUID `json:"template_id"`
+	Name        string    `json:"name"`
+	Deleted     bool      `json:"deleted"`
+	LatestBuild *Build    `json:"latest_build,omitempty"`
 }
 
 // Build is the subset of /api/v2/workspacebuilds/{id}.
 type Build struct {
 	ID                uuid.UUID `json:"id"`
 	WorkspaceID       uuid.UUID `json:"workspace_id"`
+	WorkspaceOwnerID  uuid.UUID `json:"workspace_owner_id"`
 	TemplateVersionID uuid.UUID `json:"template_version_id"`
 	Transition        string    `json:"transition"`
 	Status            string    `json:"status"`
+	Job               Job       `json:"job"`
+}
+
+type Job struct {
+	Status string `json:"status"`
 }
 
 // TemplateVersion is the official Coder template/version binding used by the
@@ -64,6 +71,7 @@ type Parameter struct {
 type Verifier interface {
 	ValidateSession(ctx context.Context, token string) (User, error)
 	Workspace(ctx context.Context, id uuid.UUID) (Workspace, error)
+	WorkspaceIncludingDeleted(ctx context.Context, id uuid.UUID) (Workspace, error)
 	Build(ctx context.Context, id uuid.UUID) (Build, error)
 	BuildParameters(ctx context.Context, buildID uuid.UUID) ([]Parameter, error)
 	TemplateVersion(ctx context.Context, id uuid.UUID) (TemplateVersion, error)
@@ -144,6 +152,14 @@ func (c *Client) Workspace(ctx context.Context, id uuid.UUID) (Workspace, error)
 }
 
 // Build reads a workspace build with the service account.
+func (c *Client) WorkspaceIncludingDeleted(ctx context.Context, id uuid.UUID) (Workspace, error) {
+	var w Workspace
+	if err := c.get(ctx, "/api/v2/workspaces/"+id.String()+"?include_deleted=true", c.serviceToken, &w); err != nil {
+		return Workspace{}, err
+	}
+	return w, nil
+}
+
 func (c *Client) Build(ctx context.Context, id uuid.UUID) (Build, error) {
 	var b Build
 	if err := c.get(ctx, "/api/v2/workspacebuilds/"+id.String(), c.serviceToken, &b); err != nil {

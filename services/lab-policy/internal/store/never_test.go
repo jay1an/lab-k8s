@@ -12,11 +12,13 @@ import (
 )
 
 func neverReq(res *model.Reservation) store.NeverCreatedReleaseRequest {
+	empty := []string{}
 	return store.NeverCreatedReleaseRequest{
 		WorkspaceID: res.WorkspaceID, CoderUserID: res.SubjectID,
 		Namespace: model.NamespaceFor(res.SubjectID), BuildID: *res.BuildID,
 		ReservationID: res.ID, SpecRevision: res.SpecRevision, ScanID: uuid.New(),
-		ListComplete: true, ObservedAt: time.Now().UTC(),
+		ListComplete: true, Pods: &empty, Controllers: &empty, Jobs: &empty,
+		ObservedAt: time.Now().UTC(),
 	}
 }
 
