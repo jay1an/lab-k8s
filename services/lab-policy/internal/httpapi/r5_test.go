@@ -58,7 +58,7 @@ func r5Env(t *testing.T, res httpapi.ResourceSnapshotReader, ws httpapi.Workspac
 	st := testdb.Open(t)
 	testdb.Truncate(t, st)
 	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
-	fc := &fakeCoder{sessions: map[string]coder.User{}, ws: map[uuid.UUID]coder.Workspace{}, builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}}
+	fc := &fakeCoder{sessions: map[string]coder.User{}, ws: map[uuid.UUID]coder.Workspace{}, builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}, templates: map[uuid.UUID]coder.TemplateVersion{}}
 	s := &httpapi.Server{
 		Store: st, Coder: fc,
 		Tokens: map[string]string{runtimeToken: "runtime"}, CSRFKey: []byte("test-csrf-key-0123456789abcdef0123"),

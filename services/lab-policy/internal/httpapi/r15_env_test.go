@@ -47,6 +47,7 @@ func TestR15EnvironmentAndImageRequestFlow(t *testing.T) {
 		VersionID uuid.UUID `json:"version_id"`
 	}
 	_ = json.Unmarshal(body, &created)
+	e.coder.templates[tplv] = coder.TemplateVersion{ID: tplv, TemplateID: tpl}
 	if code, _ := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/cpu-dev/versions/"+created.VersionID.String()+"/publish", adminTok, nil); code != http.StatusOK {
 		t.Fatalf("publish = %d", code)
 	}
@@ -99,6 +100,13 @@ func TestR15EnvironmentAndImageRequestFlow(t *testing.T) {
 	}
 	if code, body := e.userDo(t, "POST", "/api/v2/lab/platform/admin/image-requests/"+createdReq.RequestID.String()+"/progress", adminTok, map[string]any{"state": "available", "delivered_environment_version_id": created.VersionID}); code != 200 {
 		t.Fatalf("available = %d %s", code, body)
+	}
+	// Published versions can be deprecated and then urgently revoked; history is retained.
+	if code, body := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/cpu-dev/versions/"+created.VersionID.String()+"/status", adminTok, map[string]string{"status": "deprecated", "reason": "superseded"}); code != 200 {
+		t.Fatalf("deprecate = %d %s", code, body)
+	}
+	if code, body := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/cpu-dev/versions/"+created.VersionID.String()+"/status", adminTok, map[string]string{"status": "revoked", "reason": "security"}); code != 200 {
+		t.Fatalf("deprecated->revoked = %d %s", code, body)
 	}
 	// A delivered version that is not published is rejected.
 	if code, _ := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/cpu-dev/versions/"+badV.VersionID.String()+"/publish", adminTok, nil); code != http.StatusConflict {

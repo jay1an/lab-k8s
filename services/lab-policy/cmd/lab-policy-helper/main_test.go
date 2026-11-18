@@ -46,6 +46,9 @@ func (f *fakeCoder) Build(ctx context.Context, id uuid.UUID) (coder.Build, error
 	}
 	return b, nil
 }
+func (f *fakeCoder) TemplateVersion(ctx context.Context, id uuid.UUID) (coder.TemplateVersion, error) {
+	return coder.TemplateVersion{}, coder.ErrNotFound
+}
 func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.Parameter, error) {
 	p, ok := f.params[id]
 	if !ok {

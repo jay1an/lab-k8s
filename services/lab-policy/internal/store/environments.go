@@ -181,13 +181,31 @@ func (s *PG) PublishEnvironmentVersion(ctx context.Context, envID string, versio
 }
 
 func (s *PG) SetEnvironmentVersionStatus(ctx context.Context, envID string, versionID uuid.UUID, status, reason string, now time.Time) (*model.EnvironmentVersion, error) {
-	res, err := s.pool.Exec(ctx, `UPDATE environment_versions SET status=$3, status_reason=$4, updated_at=$5
-		WHERE environment_id=$1 AND version_id=$2 AND status='published'`, envID, versionID, status, reason, now)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if res.RowsAffected() == 0 {
-		return nil, model.NewError(model.CodeConflict, "only a published version can be deprecated or revoked")
+	defer tx.Rollback(ctx)
+	var current string
+	err = tx.QueryRow(ctx, `SELECT status FROM environment_versions
+		WHERE environment_id=$1 AND version_id=$2 FOR UPDATE`, envID, versionID).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	allowed := (current == "published" && (status == "deprecated" || status == "revoked")) ||
+		(current == "deprecated" && status == "revoked")
+	if !allowed {
+		return nil, model.NewError(model.CodeConflict, "only published versions can be deprecated or revoked; a deprecated version can still be revoked")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE environment_versions SET status=$3, status_reason=$4, updated_at=$5
+		WHERE environment_id=$1 AND version_id=$2`, envID, versionID, status, reason, now); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
 	return s.GetVersion(ctx, envID, versionID)
 }

@@ -47,6 +47,13 @@ type Build struct {
 	Status            string    `json:"status"`
 }
 
+// TemplateVersion is the official Coder template/version binding used by the
+// environment catalog. The policy service reads it; it never writes Coder.
+type TemplateVersion struct {
+	ID         uuid.UUID `json:"id"`
+	TemplateID uuid.UUID `json:"template_id"`
+}
+
 // Parameter is one resolved rich parameter of a build.
 type Parameter struct {
 	Name  string `json:"name"`
@@ -59,6 +66,7 @@ type Verifier interface {
 	Workspace(ctx context.Context, id uuid.UUID) (Workspace, error)
 	Build(ctx context.Context, id uuid.UUID) (Build, error)
 	BuildParameters(ctx context.Context, buildID uuid.UUID) ([]Parameter, error)
+	TemplateVersion(ctx context.Context, id uuid.UUID) (TemplateVersion, error)
 }
 
 // Client is the HTTP implementation.
@@ -142,6 +150,14 @@ func (c *Client) Build(ctx context.Context, id uuid.UUID) (Build, error) {
 		return Build{}, err
 	}
 	return b, nil
+}
+
+func (c *Client) TemplateVersion(ctx context.Context, id uuid.UUID) (TemplateVersion, error) {
+	var tv TemplateVersion
+	if err := c.get(ctx, "/api/v2/templateversions/"+id.String(), c.serviceToken, &tv); err != nil {
+		return TemplateVersion{}, err
+	}
+	return tv, nil
 }
 
 // BuildParameters returns the resolved rich parameters of a build. The policy

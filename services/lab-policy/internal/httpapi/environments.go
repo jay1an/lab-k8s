@@ -312,7 +312,30 @@ func (s *Server) handleAdminPublishEnvironmentVersion(w http.ResponseWriter, r *
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid version id"))
 		return
 	}
-	v, err := s.Store.PublishEnvironmentVersion(r.Context(), r.PathValue("environment_id"), vid, s.now())
+	envID := r.PathValue("environment_id")
+	draft, err := s.Store.GetVersion(r.Context(), envID, vid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if !strings.HasPrefix(draft.ImageRef, "registry.lab.internal/") {
+		writeErr(w, r, model.NewError(model.CodeConflict, "publish requires a controlled registry image reference"))
+		return
+	}
+	if draft.CoderTemplateID == nil || draft.CoderTemplateVersionID == nil {
+		writeErr(w, r, model.NewError(model.CodeConflict, "publish requires an official Coder template/version"))
+		return
+	}
+	tv, err := s.Coder.TemplateVersion(r.Context(), *draft.CoderTemplateVersionID)
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeConflict, "Coder template version does not exist or is not readable"))
+		return
+	}
+	if tv.ID != *draft.CoderTemplateVersionID || tv.TemplateID != *draft.CoderTemplateID {
+		writeErr(w, r, model.NewError(model.CodeConflict, "Coder template and version do not belong together"))
+		return
+	}
+	v, err := s.Store.PublishEnvironmentVersion(r.Context(), envID, vid, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return

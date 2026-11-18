@@ -165,7 +165,7 @@ func (s *Server) public(h func(http.ResponseWriter, *http.Request, *auth.Identit
 			writeErr(w, r, err)
 			return
 		}
-		h(w, r, &auth.Identity{SubjectID: user.ID, SubjectName: user.Username, IsAdmin: isAdmin,
+		s.idempotent(h)(w, r, &auth.Identity{SubjectID: user.ID, SubjectName: user.Username, IsAdmin: isAdmin,
 			CSRF: s.csrfToken(token)})
 	}
 }

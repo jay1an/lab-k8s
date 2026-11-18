@@ -31,10 +31,11 @@ const (
 // fakeCoder stands in for the official Coder API. It never talks to a real
 // deployment; the point is that Lab API only trusts this verifier.
 type fakeCoder struct {
-	sessions map[string]coder.User
-	ws       map[uuid.UUID]coder.Workspace
-	builds   map[uuid.UUID]coder.Build
-	params   map[uuid.UUID][]coder.Parameter
+	sessions  map[string]coder.User
+	ws        map[uuid.UUID]coder.Workspace
+	builds    map[uuid.UUID]coder.Build
+	params    map[uuid.UUID][]coder.Parameter
+	templates map[uuid.UUID]coder.TemplateVersion
 }
 
 func (f *fakeCoder) ValidateSession(ctx context.Context, token string) (coder.User, error) {
@@ -57,6 +58,13 @@ func (f *fakeCoder) Build(ctx context.Context, id uuid.UUID) (coder.Build, error
 		return coder.Build{}, coder.ErrNotFound
 	}
 	return b, nil
+}
+func (f *fakeCoder) TemplateVersion(ctx context.Context, id uuid.UUID) (coder.TemplateVersion, error) {
+	tv, ok := f.templates[id]
+	if !ok {
+		return coder.TemplateVersion{}, coder.ErrNotFound
+	}
+	return tv, nil
 }
 func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.Parameter, error) {
 	p, ok := f.params[id]
@@ -91,7 +99,7 @@ func newEnv(t *testing.T) *env {
 	}
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	fc := &fakeCoder{sessions: map[string]coder.User{}, ws: map[uuid.UUID]coder.Workspace{},
-		builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}}
+		builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}, templates: map[uuid.UUID]coder.TemplateVersion{}}
 	s := &httpapi.Server{
 		Store: st, Coder: fc,
 		Tokens:         map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
