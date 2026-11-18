@@ -77,6 +77,8 @@ def image_check(bundle, row):
 
 def preflight(bundle):
     plan = load(bundle, 'PLAN.json')
+    if plan.get('apply_blocked_reason'):
+        raise ValueError('deployment paused: ' + plan['apply_blocked_reason'])
     if plan['stage'] != 'control-plane-only' or len(plan['pilot_owners']) != 2:
         raise ValueError('wrong operation scope')
     for key in ('storage_executor_installed', 'home_data_directories_created',
@@ -175,7 +177,14 @@ def backup_policy(bundle):
                               stderr=subprocess.PIPE, env=ENV)
     if proc.returncode:
         raise RuntimeError('Policy backup failed; no migrations were started')
-    listing = run(['/home/jay1an/coder/tmp-pg/rootfs/usr/lib/postgresql/18/bin/pg_restore', '--list', dump])
+    verify_backup(bundle, dump)
+
+
+def verify_backup(bundle, dump):
+    # Use the matching PG tool already running in the candidate database Pod.
+    # The host's unpacked pg_restore may not have its shared libraries installed.
+    listing = run(['kubectl', '-n', 'lab-candidate-r8', 'exec', '-i', 'postgres-0',
+                   '--', 'pg_restore', '--list'], input=dump.read_bytes())
     if not all(b'TABLE public ' + name in listing for name in (b'subjects', b'budgets', b'homes', b'storage_tasks')):
         raise RuntimeError('Policy backup catalog is incomplete')
     (bundle/'private/policy-before.catalog').write_bytes(listing)
@@ -243,7 +252,9 @@ def apply_control(bundle, plan):
     run(['kubectl','apply','-f',bundle/'manifests/runtime.yaml'])
     run(['kubectl','-n','lab-runtime-system','rollout','status','deployment/lab-runtime','--timeout=100s'])
     runtime_evidence(bundle, plan['pilot_owners'])
-    run(['kubectl','apply','-f',bundle/'manifests/portal-static.yaml'])
+    # Portal assets exceed the client-side last-applied annotation size limit.
+    run(['kubectl','apply','--server-side','--field-manager=lab-portal-static',
+         '-f',bundle/'manifests/portal-static.yaml'])
     run(['kubectl','-n','lab-portal-candidate','patch','deployment','lab-portal-candidate',
          '--type=strategic','--patch-file',bundle/'manifests/portal-patch.json'])
     run(['kubectl','-n','lab-portal-candidate','rollout','status',

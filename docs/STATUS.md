@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R14现场：权限服务和新门户已上线，真实网页7项通过；Home仍未就绪。** [现场结果](reports/COORDINATOR-R14H.md)、[实际回退](coordination/executed/R14F/README.md)。真实候选库已备份并升级1—7，目标/任务/身份及12PV12PVC保持；页面已分开设定与实际上限。Runtime首启被真实Lease微秒格式校验挡住，已暂停0，未创建两用户Namespace；原W3定点修，W1只补真实UID下的中断恢复。W2/W4关闭，不新worker、不重做旧矩阵/整包SHA。未写个人文件/NFS/准入/模板/工作区或网关。以下为历史。
+
 **R14F：W2/W3通过，W1只余卷删除前保护；控制服务部署包已准备。** [验收](reports/COORDINATOR-R14F.md)、[实际操作范围](coordination/PREPARE-CONTROL-R14F.md)。原48项/恢复回归、独立库3项及Runtime真实wire通过；W2/W3关闭、W4不返工。新增3个错卷输入仍未被拒绝，原W1定点修复。新Policy/Runtime OCI、13个Runtime基础对象及Portal更新已完成只读预检，等待用户终端导入两镜像后统筹继续备份及部署；不含存储执行器/准入/模板/工作区/网关。此记录时线上仍R13F，Home未READY，预算/旧任务/文件保持。以下为历史。
 
 **R14跨服务验收未全过，原W1/W2/W3按R14F补修，W4代码通过暂停。** [真实结果](reports/COORDINATOR-R14.md)。模块/前端构建过，但新功能复测确认resize重放/中断恢复/外来卷归属、旧pending目标误作actual、Runtime传输丢Home容量导致PVC=0仍失败；完整渲染还忽略镜像输入/缺具体接线。已有功能保留，只修所列缺口，不新worker/整包SHA。没有本轮root或真实候选库/集群部署，独立评审库已清理；线上仍R13F，Home未就绪。以下为历史。

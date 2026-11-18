@@ -1,6 +1,6 @@
 # R14F已准备：控制服务先行
 
-尚未执行。实际私有包：`/home/jay1an/coder/development/target/prepare-control-r14f`。
+已部分执行：Policy/Portal已上线；Runtime首启格式错误已暂停，原包apply已阻断。最新状态见 [R14H现场报告](../reports/COORDINATOR-R14H.md)，下面保留原计划与回退说明，不重跑旧镜像。实际私有包：`/home/jay1an/coder/development/target/prepare-control-r14f`。
 
 执行范围：导入Policy、Runtime两个新镜像；先备份候选Policy库，更新Policy（自动加法迁移0006/0007）；部署13个Runtime基础对象；由仅两owner的真实controller创建资源空间并报告；校验PVC=1与预算对应的容量后更新Portal静态ConfigMap。保留现有账号、预算、pending任务、所有数据、门户identity与网关。
 

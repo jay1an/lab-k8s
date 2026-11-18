@@ -1,0 +1,48 @@
+{
+  "spec": {
+    "template": {
+      "spec": {
+        "volumes": [
+          {
+            "name": "portal-site",
+            "projected": {
+              "defaultMode": 292,
+              "sources": [
+                {
+                  "configMap": {
+                    "items": [
+                      {
+                        "key": "asset-0",
+                        "path": "index.html"
+                      },
+                      {
+                        "key": "asset-1",
+                        "path": "assets/index-DGf-SRpV.js"
+                      },
+                      {
+                        "key": "asset-2",
+                        "path": "assets/index-dpnSU6BP.css"
+                      }
+                    ],
+                    "name": "lab-portal-static-r13f-63953dc"
+                  }
+                },
+                {
+                  "configMap": {
+                    "items": [
+                      {
+                        "key": "identity-config.json",
+                        "path": "identity-config.json"
+                      }
+                    ],
+                    "name": "lab-portal-identity"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

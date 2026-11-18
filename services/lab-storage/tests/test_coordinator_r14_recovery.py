@@ -72,3 +72,24 @@ class CoordinatorResizeRecovery(unittest.TestCase):
             self.service.provision(self.body)
         self.assertEqual(self.quota.quota(100000)["blocks"], 32 * 1024)
         self.assertEqual(self.kube.object("PersistentVolume", self.volume), pv)
+
+    def test_resume_after_claim_delete_with_realistic_bound_uids(self):
+        claim = self.kube.object("PersistentVolumeClaim", self.claim, self.ns)
+        claim["metadata"]["uid"] = "bound-claim-instance-uid"
+        pv = self.kube.object("PersistentVolume", self.volume)
+        pv["spec"]["claimRef"]["uid"] = "bound-claim-instance-uid"
+        delete = self.kube.delete
+
+        def interrupted_delete(kind, name, namespace=None):
+            if kind == "PersistentVolume":
+                raise kube.KubeError("interrupted after PVC delete, before PV delete")
+            return delete(kind, name, namespace)
+
+        self.kube.delete = interrupted_delete
+        with self.assertRaises(kube.KubeError):
+            self.service.provision(self.body)
+        self.kube.delete = delete
+        result = self.service.provision(self.body)
+        self.assertEqual(result["state"], "READY")
+        self.assertEqual(result["home"]["quota_mib"], 64)
+        self.assertEqual(self.marker.read_text(), "retain this file")

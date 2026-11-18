@@ -1,0 +1,14 @@
+{
+  "spec": {
+    "template": {
+      "spec": {
+        "containers": [
+          {
+            "name": "lab-policy",
+            "image": "localhost/lab-policy@sha256:68be16d93a77581381688fcd3101be1547eb8c4ed18c180c041b13dee42a5822"
+          }
+        ]
+      }
+    }
+  }
+}
