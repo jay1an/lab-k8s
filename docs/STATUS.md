@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R14L已上线验收：两用户Home均READY，各100GiB，网页14项通过。** [结果](reports/COORDINATOR-R14L.md)。用户终端完成执行器更新；管理员内核限额独立读回107374182400 bytes，成员真实页面点击配置后自动刷新就绪。独立UID/project、两对Bound Retain卷及两份NFS导出真实存在，原12PV/12PVC/账号/预算保留；六服务1/1、三存储unit active。普通成员访问管理接口403。只读服务凭据已续期至2026-11-25 14:54:30 SGT，仍为精确三RO scopes，原OIDC-only保持。所有worker关闭，无需新派；下一步CPU模板/有限准入及真实工作区生命周期，尚未声称客户端挂载/EDQUOT/扩缩容/IDE通过。以下为历史。
+
 **R14K主机续接：资源空间、盘级配额与后台服务已接通；Home目录修正后重试。** [现场记录](reports/COORDINATOR-R14K.md)。helper真实路径已实际通过，内核配额accounting/enforcement均开启，三个存储服务active；原Home首次尝试因目录被umask建成0700而失败。已修安装模式并准备专用resume，经正常管理员接口重试并读取per-project限额，不重做镜像/部署或改SQL。等待用户终端执行，Home尚未READY，全部worker本轮已关闭，数据/身份/预算保留。以下为历史。
 
 **R14K：两名测试用户资源空间已真正就绪；Home接入待主机预检重试。** [验收与现场结果](reports/COORDINATOR-R14K.md)。全部worker修订通过，存储两组55项、真实API全链27次dry-run通过；Runtime及最小存储权限已接通。主机安装停在helper快捷路径与严格保护不兼容，统筹已修为固定版本路径并请用户同命令重试；存储服务尚未启动，Home未READY。原数据/身份/预算/任务保持，未发布模板或创建工作区。以下为历史。

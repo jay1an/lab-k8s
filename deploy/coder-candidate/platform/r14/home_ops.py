@@ -238,6 +238,36 @@ def resume_home(bundle,plan,cfg):
     finish_home(bundle,plan,cfg,Path('/opt/lab-storage/releases')/plan['release_name'])
 
 
+def update_executor(bundle,plan,cfg):
+    if os.geteuid()!=0:
+        raise ValueError('terminal sudo is required to update the executor')
+    name=plan.get('executor_update_release_name','')
+    if not re.fullmatch(r'r14l-[0-9a-f]{7,40}',name) or not plan.get('adapter_live_checks_passed'):
+        raise ValueError('a reviewed executor update has not been prepared')
+    release=Path('/opt/lab-storage/releases')/name
+    previous=Path('/opt/lab-storage/releases')/plan['release_name']
+    if Path('/opt/lab-storage/releases/current').resolve() not in (previous,release):
+        raise ValueError('current executor changed outside this update')
+    if json.loads(Path('/etc/lab-storage/executor.json').read_text())!=cfg:
+        raise ValueError('installed configuration differs; refusing to overwrite it')
+    # Freeze these two candidate daemons while switching their code. Keep the
+    # tunnel, shared NFS, config, credentials, registry, PV/PVC and files intact.
+    ops.run(['systemctl','stop','lab-storage-runner','lab-storage-executor'])
+    if not release.exists():
+        ops.run(['sh',bundle/'payload/deploy/storage/candidate/install.sh','--source',bundle/'payload',
+                 '--helper',bundle/'bin/quota-helper','--ref',name,'--execute'])
+    if not (release/'lab-storagectl').exists() or Path('/opt/lab-storage/releases/current').resolve()!=release:
+        raise ValueError('executor update did not install the expected release')
+    ops.run(['systemctl','daemon-reload'])
+    ops.run(['systemctl','start','lab-storage-executor','lab-storage-runner'])
+    ops.save(bundle,'executor-updated.json',{'release':str(release),'source_ref':plan['executor_update_source_ref'],
+                                          'runtime_changed':False,'configuration_changed':False,
+                                          'credentials_changed':False,'files_deleted':False})
+    print('executor updated; retrying the reviewed Home request through the Portal API',flush=True)
+    as_operator(bundle,plan,'retry')
+    finish_home(bundle,plan,cfg,release)
+
+
 def finish_home(bundle,plan,cfg,release):
     for _ in range(40):
         result=json.loads(as_operator(bundle,plan,'status'))
@@ -266,11 +296,11 @@ def finish_home(bundle,plan,cfg,release):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle',type=Path,required=True)
-    parser.add_argument('--phase',choices=['host','import','runtime','control','status','resume','retry'],default='host')
+    parser.add_argument('--phase',choices=['host','import','runtime','control','status','resume','retry','update'],default='host')
     parser.add_argument('--execute',action='store_true')
     args=parser.parse_args();os.umask(0o077)
     b=args.bundle.resolve();plan=ops.load(b,'PLAN.json');cfg=check(b,plan)
-    if args.execute and args.phase in ('runtime','control','host','resume') and plan.get('runtime_blocked_reason'):
+    if args.execute and args.phase in ('runtime','control','host','resume','update') and plan.get('runtime_blocked_reason'):
         raise ValueError('Runtime update blocked: '+plan['runtime_blocked_reason'])
     if not args.execute:
         print(json.dumps({'preflight':True,'executed':False,'images':1,'storage_root':cfg['storage']['storage_root'],
@@ -285,7 +315,8 @@ def main():
         print(result.decode().strip())
     else:
         try:
-            if args.phase=='resume':resume_home(b,plan,cfg)
+            if args.phase=='update':update_executor(b,plan,cfg)
+            elif args.phase=='resume':resume_home(b,plan,cfg)
             else:host(b,plan,cfg)
         except Exception as error:
             if os.geteuid()==0:
