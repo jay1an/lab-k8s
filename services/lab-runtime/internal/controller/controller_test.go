@@ -742,3 +742,75 @@ func TestNeverCreatedResetsOnNewInstanceGeneration(t *testing.T) {
 		t.Fatalf("two complete scans of the new instance should release once, got %d", len(policyAPI.neverCreatedCalls))
 	}
 }
+
+func TestNeverCreatedSeesTrustedTemplateLabels(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}, objects: map[string][]map[string]any{
+		"/apis/apps/v1/deployments": {{"metadata": map[string]any{
+			"name": "ws-a", "namespace": testNS, "uid": testUID,
+			"labels": map[string]any{"app": "coder-workspace", "workspace": testWS},
+		}, "spec": map[string]any{"template": map[string]any{"metadata": map[string]any{
+			"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+		}}}}},
+	}}
+	policyAPI := &fakePolicy{state: state(false), neverCreatedRelease: true}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	for i := 0; i < 3; i++ {
+		if _, err := ctrl.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(policyAPI.neverCreatedCalls) != 0 {
+		t.Fatalf("the real template's deployment shape must block release: %v", policyAPI.neverCreatedCalls)
+	}
+}
+
+func TestNeverCreatedBlocksOnUnattributedObject(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}, objects: map[string][]map[string]any{
+		"/apis/batch/v1/jobs": {{"metadata": map[string]any{
+			"name": "unlabelled", "namespace": testNS, "uid": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+			"labels": map[string]any{"app": "something"},
+		}}},
+	}}
+	policyAPI := &fakePolicy{state: state(false), neverCreatedRelease: true}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	for i := 0; i < 3; i++ {
+		if _, err := ctrl.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(policyAPI.neverCreatedCalls) != 0 {
+		t.Fatal("an object that cannot be attributed makes the namespace not empty")
+	}
+}
+
+func TestNeverCreatedReleasesANewInstanceAfterTheOldWasReleased(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
+	policyAPI := &fakePolicy{state: state(false), neverCreatedRelease: true}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		if _, err := ctrl.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(policyAPI.neverCreatedCalls) != 1 {
+		t.Fatalf("first instance release calls = %d", len(policyAPI.neverCreatedCalls))
+	}
+	next := state(false)
+	next.Users[0].Workspaces[0].BuildID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	next.Users[0].Workspaces[0].ReservationID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	policyAPI.mu.Lock()
+	policyAPI.state = next
+	policyAPI.mu.Unlock()
+	for i := 0; i < 2; i++ {
+		if _, err := ctrl.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(policyAPI.neverCreatedCalls) != 2 {
+		t.Fatalf("a new instance must be released independently, calls = %d", len(policyAPI.neverCreatedCalls))
+	}
+	if body := policyAPI.neverCreatedCalls[1]; body.BuildID != "cccccccc-cccc-4ccc-8ccc-cccccccccccc" {
+		t.Fatalf("second release must carry the new build, got %+v", body)
+	}
+}

@@ -395,6 +395,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		{project.JobResource, "jobs"},
 		{project.CronJobResource, "cronjobs"},
 	}
+	unattributedByNS := map[string]int{}
 	controllersByWS := map[string][]string{}
 	for _, kind := range controllerKinds {
 		objects, err := c.Client.ListObjects(ctx, kind.resource, "", "")
@@ -406,12 +407,13 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		}
 		for _, object := range objects {
 			meta := nestedMap(object, "metadata")
-			labels := nestedMap(meta, "labels")
-			wsID, _ := labels[project.WorkspaceIDLabel].(string)
+			name, _ := meta["name"].(string)
+			namespace, _ := meta["namespace"].(string)
+			wsID := objectWorkspaceID(object)
 			if wsID == "" {
+				unattributedByNS[namespace]++
 				continue
 			}
-			name, _ := meta["name"].(string)
 			controllersByWS[wsID] = append(controllersByWS[wsID], kind.label+"/"+name)
 		}
 	}
@@ -426,12 +428,13 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		}
 		for _, object := range objects {
 			meta := nestedMap(object, "metadata")
-			labels := nestedMap(meta, "labels")
-			wsID, _ := labels[project.WorkspaceIDLabel].(string)
+			name, _ := meta["name"].(string)
+			namespace, _ := meta["namespace"].(string)
+			wsID := objectWorkspaceID(object)
 			if wsID == "" {
+				unattributedByNS[namespace]++
 				continue
 			}
-			name, _ := meta["name"].(string)
 			jobsByWS[wsID] = append(jobsByWS[wsID], kind.label+"/"+name)
 		}
 	}
@@ -443,6 +446,8 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		name, _ := meta["name"].(string)
 		if wsID != "" {
 			podsByWS[wsID] = append(podsByWS[wsID], name)
+		} else if namespace, _ := meta["namespace"].(string); namespace != "" {
+			unattributedByNS[namespace]++
 		}
 	}
 
@@ -505,18 +510,25 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			}
 			prev := next.Observed[ws.ID]
 			if prev.UID == "" || prev.Name == "" {
+				if unattributedByNS[user.Namespace] > 0 {
+					// An object in the managed namespace cannot be attributed to a
+					// workspace, so the namespace is not proven empty.
+					delete(next.Observed, ws.ID)
+					continue
+				}
 				if len(podsByWS[ws.ID]) > 0 || len(controllersByWS[ws.ID]) > 0 || len(jobsByWS[ws.ID]) > 0 {
 					// Any pod, controller or job still owns this workspace.
 					delete(next.Observed, ws.ID)
 					continue
 				}
-				if prev.NeverCreatedReleased {
-					continue
-				}
 				if prev.ReservationID != "" && (prev.ReservationID != ws.ReservationID ||
 					prev.BuildID != ws.BuildID || prev.SpecRevision != ws.SpecRevision) {
-					// A new instance generation starts with fresh evidence.
+					// A new instance generation starts with fresh evidence, even
+					// when the previous generation was already released.
 					prev = Observed{}
+				}
+				if prev.NeverCreatedReleased {
+					continue
 				}
 				prev.NeverCreated++
 				prev.BuildID, prev.ReservationID, prev.SpecRevision = ws.BuildID, ws.ReservationID, ws.SpecRevision
@@ -624,6 +636,24 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		c.mu.Unlock()
 	}
 	return nil
+}
+
+// objectWorkspaceID reads the trusted workspace label from a pod or from the
+// controller's Pod template. The real template puts app/workspace at the top
+// level and keeps lab.example/workspace-id in spec.template.metadata.labels.
+func objectWorkspaceID(object map[string]any) string {
+	if labels := nestedMap(nestedMap(object, "metadata"), "labels"); labels != nil {
+		if id, _ := labels[project.WorkspaceIDLabel].(string); id != "" {
+			return id
+		}
+	}
+	spec := nestedMap(object, "spec")
+	template := nestedMap(spec, "template")
+	labels := nestedMap(nestedMap(template, "metadata"), "labels")
+	if id, _ := labels[project.WorkspaceIDLabel].(string); id != "" {
+		return id
+	}
+	return ""
 }
 
 // identity is the trusted build identity carried on a managed pod.

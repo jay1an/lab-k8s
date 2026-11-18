@@ -279,6 +279,9 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 	for i, toleration := range spec.Tolerations {
 		field := fmt.Sprintf("spec.tolerations[%d]", i)
 		key := toleration.Key
+		if isNativeDefaultToleration(toleration) {
+			continue
+		}
 		switch {
 		case key == controlPlaneTaint || key == masterTaint:
 			add(RuleTolerations, field, "tolerating the control plane taint is forbidden")
@@ -373,6 +376,25 @@ func checkEphemeralVolume(out *[]Violation, field, name string, body map[string]
 			}
 		}
 	}
+}
+
+// isNativeDefaultToleration matches the two tolerations the API server's
+// DefaultTolerationSeconds plugin adds to ordinary Pods. Anything broader
+// (other keys, effects, unbounded or long durations, values) stays forbidden.
+func isNativeDefaultToleration(t Toleration) bool {
+	switch t.Key {
+	case "node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable":
+	default:
+		return false
+	}
+	if !strings.EqualFold(t.Operator, "Exists") || t.Effect != "NoExecute" || t.Value != "" {
+		return false
+	}
+	if t.TolerationSeconds == nil {
+		return false
+	}
+	seconds := *t.TolerationSeconds
+	return seconds > 0 && seconds <= 300
 }
 
 func affinityViolations(affinity map[string]any) []Violation {
