@@ -28,6 +28,7 @@ const adminNav: NavItem[] = [
   { to: '/admin/users', label: copy.nav.users },
   { to: '/admin/grants', label: copy.nav.adminGrants },
   { to: '/admin/audit', label: copy.nav.audit },
+  { to: '/admin/image-requests', label: copy.environments.adminTitle },
 ]
 
 const personaZh: Record<Persona, string> = {
