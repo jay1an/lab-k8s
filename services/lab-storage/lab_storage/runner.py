@@ -211,6 +211,21 @@ class Runner:
         leased_until = task["leased_until"]
         if not isinstance(leased_until, str) or not leased_until:
             raise RunnerError("task leased_until is missing")
+        operation = task.get("operation", "provision")
+        if operation not in ("provision", "resize"):
+            raise RunnerError("task operation is invalid")
+        previous_quota_bytes = task.get("previous_quota_bytes")
+        if operation == "resize":
+            if previous_quota_bytes is None:
+                raise RunnerError("resize task is missing previous_quota_bytes")
+            try:
+                previous_mib = model.quota_mib_from_bytes(previous_quota_bytes)
+            except model.RequestError as error:
+                raise RunnerError(str(error)) from None
+        else:
+            if previous_quota_bytes is not None:
+                raise RunnerError("provision task must not carry previous_quota_bytes")
+            previous_mib = None
         return {
             "task_id": task_id,
             "coder_user_id": user_id,
@@ -222,6 +237,9 @@ class Runner:
             "lease_id": lease_id,
             "worker_id": worker_id,
             "leased_until": leased_until,
+            "operation": operation,
+            "previous_quota_mib": previous_mib,
+            "previous_quota_bytes": previous_quota_bytes,
         }
 
     def claim(self):

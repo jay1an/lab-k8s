@@ -172,7 +172,14 @@ def verify_table(entries, exportfs_output):
             if client not in listed:
                 problems.append("export %s is not exported to %s" % (entry["path"], client))
         for client, actual_options in actual:
-            if client in entry["clients"] and not expected_options <= actual_options:
+            if client not in entry["clients"]:
+                continue
+            # exportfs omits the positive subtree_check flag when it is enabled;
+            # only an explicit no_subtree_check means the option is off.
+            normalized = set(actual_options)
+            if "no_subtree_check" not in normalized and "subtree_check" not in normalized:
+                normalized.add("subtree_check")
+            if not expected_options <= normalized:
                 problems.append("export %s options differ for %s" % (entry["path"], client))
     return {"ok": not problems, "problems": problems}
 

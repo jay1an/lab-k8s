@@ -166,7 +166,7 @@ class Kubectl:
             raise
 
     def create(self, manifest):
-        return json.loads(self._run(["create", "-f", "-"], stdin=json.dumps(manifest)))
+        return json.loads(self._run(["create", "-f", "-", "-o", "json"], stdin=json.dumps(manifest)))
 
     def namespace_owner(self, namespace):
         namespace = self.get("namespace", namespace)
