@@ -1,5 +1,5 @@
 # Approved environment versions -> digest-pinned images.
 # Only these keys appear in the create form; the image is never user input.
 # Values are the images already cached on both compute nodes (no reimport).
-cpu-vscode-web-4.145.2: lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab
+cpu-vscode-web-v4-145-2: lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab
 jupyterlab-browser-v3: lab.local/workspace-jupyterlab@sha256:78d108b3bb9449548985778535e7038741af97953f24d8cb0e9c60fe9482d092

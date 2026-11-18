@@ -347,3 +347,24 @@ func TestViolationMessagesNameTheField(t *testing.T) {
 		t.Fatalf("message should name the field: %s", violations[0].String())
 	}
 }
+
+func TestGPURequiresTrustedModelWhenStrict(t *testing.T) {
+	workload := parsePod(t, gpuSpec())
+
+	allowed := decision.Constraints{Strict: true, GPUModels: []string{"Tesla-T4"}, MaxGPU: 1, MaxCPU: 8000, MaxMemory: 32 << 30}
+	if violations := StaticViolations(workload, allowed); len(violations) > 0 {
+		t.Fatalf("an authorised model must pass: %v", violations)
+	}
+	if violations := StaticViolations(workload, decision.Constraints{Strict: true, MaxGPU: 1, MaxCPU: 8000, MaxMemory: 32 << 30}); len(violations) == 0 {
+		t.Fatal("strict constraints without a model must not mean all models")
+	}
+	wrong := decision.Constraints{Strict: true, GPUModels: []string{"A100"}, MaxGPU: 1, MaxCPU: 8000, MaxMemory: 32 << 30}
+	if violations := StaticViolations(workload, wrong); len(violations) == 0 {
+		t.Fatal("a model outside the authorised list must be rejected")
+	}
+	// The cheap screen runs without strict constraints and must not block a GPU
+	// pod before the backend has spoken.
+	if violations := StaticViolations(workload, decision.Constraints{}); len(violations) > 0 {
+		t.Fatalf("the cheap screen must defer model authorisation to the verdict: %v", violations)
+	}
+}

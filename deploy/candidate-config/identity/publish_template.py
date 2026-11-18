@@ -87,6 +87,7 @@ def main():
     ap.add_argument("--image-catalog", type=Path,
                     help="YAML map of approved environment version -> digest image, sent with the version")
     ap.add_argument("--default-environment", default="", help="approved version preselected in the form")
+    ap.add_argument("--revoked", type=Path, help="file listing revoked environment versions that must not be published")
     ap.add_argument("--mode", choices=["acl", "free-gate"], default=None,
                     help="required for --apply: acl (licensed RBAC) or free-gate (org-visible, Policy gate)")
     ap.add_argument("--members", default="", help="comma separated Coder user UUIDs for the template ACL")
@@ -97,6 +98,11 @@ def main():
     global CLIENT, ROOT
     if args.source_root is not None:
         ROOT = args.source_root.resolve()
+    if args.revoked:
+        revoked = {str(line).strip() for line in args.revoked.read_text().splitlines() if str(line).strip() and not str(line).startswith("#")}
+        if args.default_environment and args.default_environment in revoked:
+            print("blocked: the default environment version is revoked", file=sys.stderr)
+            return 1
     if args.image_catalog:
         os.environ["IMAGE_CATALOG"] = str(args.image_catalog)
     if args.default_environment:
@@ -240,6 +246,8 @@ def main():
         print("template fields changed after the denied member request", file=sys.stderr)
         return 1
     result = {"template_id": template["id"], "template_version_id": version.get("id", tv["id"]),
+              "environment_version": args.default_environment or None,
+              "environment_image": (yaml.safe_load(open(args.image_catalog)) or {}).get(args.default_environment) if args.image_catalog and args.default_environment else None,
               "acl_status": acl_status, "member_edit_denied": denied, "mode": args.mode,
               "template_visible_to_org": args.mode == "free-gate",
               "gate_allowed_owners": members,

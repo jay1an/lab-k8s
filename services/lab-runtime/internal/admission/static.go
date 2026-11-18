@@ -248,6 +248,11 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 		if gpuModel == "" {
 			add(RuleNodeSelector, "spec.nodeSelector."+gpuModelLabel, "a GPU workspace must select an explicit GPU model")
 		}
+		if c.Strict && len(c.GPUModels) == 0 {
+			// A trusted verdict must name the authorised model; an omitted list is
+			// not "all models".
+			add(RulePool, "spec.nodeSelector."+gpuModelLabel, "the backend did not authorise a GPU model for this workspace")
+		}
 		if len(c.GPUModels) > 0 && !toSet(c.GPUModels)[gpuModel] {
 			add(RulePool, "spec.nodeSelector."+gpuModelLabel, "GPU model %q is not authorised for this user", gpuModel)
 		}
