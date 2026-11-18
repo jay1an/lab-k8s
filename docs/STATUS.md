@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R14J：UID恢复与Runtime选主修订通过，修正版Runtime镜像已准备。** [验收](reports/COORDINATOR-R14J.md)、[接入步骤](coordination/PREPARE-HOME-R14H.md)。52项存储及Runtime目标检查通过；等用户终端导入单镜像后恢复真实资源空间。两用户NFS接入补测发现导出覆盖、续行解析和失败缓存三处缺口，只原W1定点修复；Home安装阶段已阻断，不启用已知有错版本。当前没有本轮root/集群写，线上Policy/Portal保持，Runtime仍暂停0，Home未READY；旧数据/预算/任务不变。以下为历史。
+
 **R14现场：权限服务和新门户已上线，真实网页7项通过；Home仍未就绪。** [现场结果](reports/COORDINATOR-R14H.md)、[实际回退](coordination/executed/R14F/README.md)。真实候选库已备份并升级1—7，目标/任务/身份及12PV12PVC保持；页面已分开设定与实际上限。Runtime首启被真实Lease微秒格式校验挡住，已暂停0，未创建两用户Namespace；原W3定点修，W1只补真实UID下的中断恢复。W2/W4关闭，不新worker、不重做旧矩阵/整包SHA。未写个人文件/NFS/准入/模板/工作区或网关。以下为历史。
 
 **R14F：W2/W3通过，W1只余卷删除前保护；控制服务部署包已准备。** [验收](reports/COORDINATOR-R14F.md)、[实际操作范围](coordination/PREPARE-CONTROL-R14F.md)。原48项/恢复回归、独立库3项及Runtime真实wire通过；W2/W3关闭、W4不返工。新增3个错卷输入仍未被拒绝，原W1定点修复。新Policy/Runtime OCI、13个Runtime基础对象及Portal更新已完成只读预检，等待用户终端导入两镜像后统筹继续备份及部署；不含存储执行器/准入/模板/工作区/网关。此记录时线上仍R13F，Home未READY，预算/旧任务/文件保持。以下为历史。
