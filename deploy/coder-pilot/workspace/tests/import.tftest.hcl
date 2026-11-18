@@ -1,0 +1,142 @@
+mock_provider "coder" {
+  mock_data "coder_workspace" {
+    defaults = {
+      id         = "", name = "", template_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      transition = "start", start_count = 1
+    }
+  }
+  mock_data "coder_workspace_owner" {
+    defaults = { id = "", name = "", login_type = "password" }
+  }
+}
+mock_provider "kubernetes" {}
+mock_provider "external" {
+  mock_data "external" {
+    defaults = { result = {
+      build_id       = "", allow = "true", namespace = "coder-u-77777777-7777-4777-8777-777777777777",
+      home_claim     = "home-77777777777747778777777777777777", home_volume = "lab-home-77777777777747778777777777777777",
+      uid            = "10001", gid = "10002", build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      reservation_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", spec_revision = "1"
+    } }
+  }
+}
+variables {
+  compute_node    = "lab-t4-01"
+  workspace_image = "workspace@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+override_data {
+  target = data.coder_parameter.cpu
+  values = { value = "2" }
+}
+override_data {
+  target = data.coder_parameter.memory
+  values = { value = "4" }
+}
+override_data {
+  target = data.coder_parameter.scratch_gib
+  values = { value = "0" }
+}
+override_data {
+  target = data.coder_parameter.host
+  values = { value = "auto" }
+}
+override_data {
+  target = data.coder_parameter.gpu_count
+  values = { value = "0" }
+}
+
+run "template_import_plan_skips_the_gate" {
+  command = plan
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "" } }
+  }
+  assert {
+    condition     = length(data.external.lab_policy_admit) == 0
+    error_message = "a template import plan has no build identity and must not call the gate"
+  }
+  assert {
+    condition     = length(kubernetes_deployment_v1.workspace) == 1
+    error_message = "the import plan still needs a reviewable pod shape"
+  }
+}
+
+run "real_start_keeps_the_gate" {
+  command = plan
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  override_data {
+    target = data.coder_workspace.current
+    values = {
+      id          = "99999999-9999-4999-8999-999999999999", name = "review",
+      template_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", transition = "start", start_count = 1
+    }
+  }
+  override_data {
+    target = data.coder_workspace_owner.current
+    values = { id = "77777777-7777-4777-8777-777777777777", name = "member", login_type = "password" }
+  }
+  assert {
+    condition     = length(data.external.lab_policy_admit) == 1
+    error_message = "a real start must always run the gate"
+  }
+}
+
+run "start_apply_for_state" {
+  command = apply
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  override_data {
+    target = data.coder_workspace.current
+    values = {
+      id          = "99999999-9999-4999-8999-999999999999", name = "review",
+      template_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", transition = "start", start_count = 1
+    }
+  }
+  override_data {
+    target = data.coder_workspace_owner.current
+    values = { id = "77777777-7777-4777-8777-777777777777", name = "member", login_type = "password" }
+  }
+}
+
+run "stop_with_existing_state_skips_the_gate" {
+  command = plan
+  override_data {
+    target = data.coder_workspace.current
+    values = {
+      id          = "99999999-9999-4999-8999-999999999999", name = "review",
+      template_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", transition = "stop", start_count = 0
+    }
+  }
+  override_data {
+    target = data.coder_workspace_owner.current
+    values = { id = "77777777-7777-4777-8777-777777777777", name = "member", login_type = "password" }
+  }
+  assert {
+    condition     = length(data.external.lab_policy_admit) == 0 && length(kubernetes_deployment_v1.workspace) == 0
+    error_message = "a stop with existing state must destroy the workload without a new reservation"
+  }
+}
+
+run "delete_with_existing_state_skips_the_gate" {
+  command = plan
+  override_data {
+    target = data.coder_workspace.current
+    values = {
+      id          = "99999999-9999-4999-8999-999999999999", name = "review",
+      template_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", transition = "delete", start_count = 0
+    }
+  }
+  override_data {
+    target = data.coder_workspace_owner.current
+    values = { id = "77777777-7777-4777-8777-777777777777", name = "member", login_type = "password" }
+  }
+  assert {
+    condition     = length(data.external.lab_policy_admit) == 0 && length(kubernetes_deployment_v1.workspace) == 0
+    error_message = "a delete with existing state must not call the gate"
+  }
+}

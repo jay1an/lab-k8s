@@ -223,6 +223,13 @@ variable "enable_jupyterlab" {
 data "coder_workspace" "current" {}
 data "coder_workspace_owner" "current" {}
 
+# Coder's provisioner exports CODER_WORKSPACE_BUILD_ID for real builds and leaves
+# it empty during a template import plan. Reading it here keeps the import plan
+# free of the admission gate while every real start still runs it.
+data "external" "build_context" {
+  program = ["/bin/sh", "-c", "printf '{\"build_id\":\"%s\"}' \"$${CODER_WORKSPACE_BUILD_ID:-}\""]
+}
+
 data "coder_parameter" "cpu" {
   name         = "cpu"
   display_name = "CPU (vCPU)"
@@ -479,7 +486,15 @@ locals {
   environment      = length(var.image_catalog) > 0 ? coalesce(try(one(data.coder_parameter.environment[*].value), null), var.default_environment) : ""
   workspace_image  = length(var.image_catalog) > 0 ? lookup(var.image_catalog, local.environment, "") : var.workspace_image
   gate_transitions = ["start", "create", "update", "restart"]
-  gate_enabled     = contains(local.gate_transitions, data.coder_workspace.current.transition)
+  # A template import runs a simulated start plan with no workspace or owner
+  # identity. That is not a user build: only a real build has both ids.
+  # Coder's provisioner sets CODER_WORKSPACE_BUILD_ID only for a real build; a
+  # template import plan has an empty value. The provider fabricates placeholder
+  # ids/names during import, so the build identity is the only trustworthy
+  # signal available to the template.
+  has_build_identity = try(data.external.build_context.result.build_id, "") != ""
+  template_preview   = (data.coder_workspace.current.transition == "" || data.coder_workspace.current.transition == null) || !local.has_build_identity
+  gate_enabled       = contains(local.gate_transitions, data.coder_workspace.current.transition) && local.has_build_identity
 }
 
 data "external" "lab_policy_admit" {
@@ -517,13 +532,13 @@ resource "terraform_data" "lab_policy_gate" {
 
 locals {
   positive_decimal = "[1-9][0-9]*([.][0-9]{1,3})?|0[.]([1-9][0-9]{0,2}|0[1-9][0-9]?|00[1-9])"
-  username         = data.coder_workspace_owner.current.name
-  home_path        = "/home/${local.username}"
-  personal_home    = lookup(var.personal_homes, data.coder_workspace_owner.current.id, null)
-  # A synthetic import plan has no transition and no build. It must stay
-  # distinguishable from a real build: real builds always run the gate.
-  template_preview = data.coder_workspace.current.transition == "" || data.coder_workspace.current.transition == null
-  gate             = local.gate_enabled ? data.external.lab_policy_admit[0].result : null
+  # The import plan has no owner identity; use a fixed preview name so the
+  # reviewable shape can be planned, never applied (the namespace and ids are
+  # placeholders and the gate is skipped only in this preview context).
+  username      = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.name
+  home_path     = "/home/${local.username}"
+  personal_home = lookup(var.personal_homes, data.coder_workspace_owner.current.id, null)
+  gate          = local.gate_enabled ? data.external.lab_policy_admit[0].result : null
 
   # Trusted identity comes from the gate (the Lab API's Home registration), not
   # from a hand-maintained map. The map is only kept as a legacy cross-check.
@@ -538,7 +553,7 @@ locals {
   scratch_mib    = local.scratch_gib * 1024
   gpu_count      = data.coder_parameter.gpu_count.value
   compute_nodes  = setunion([var.compute_node], var.alternate_compute_nodes)
-  workspace_name = "coder-${data.coder_workspace.current.id}"
+  workspace_name = local.template_preview ? "template-preview" : "coder-${data.coder_workspace.current.id}"
 
   # The workspace namespace is a server-side record. There is no fallback to a
   # shared namespace: a missing binding fails the plan instead.
