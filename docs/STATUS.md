@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15验收未整体通过，原四worker按R15F继续，当前线上保持R14L。** [结果](reports/COORDINATOR-R15.md)、[修订提示词](coordination/workers/ROUND15-FIXES.md)。静态CEL真实API5项和原Terraform gate5项通过，但Go Webhook仍误拒已调度Pod正常更新，自身catalog示例也校验失败；新后端重复建单/虚假模板可发布、新页面丢说明/必填不一致/假未接入均有中央功能回归。具体GPU型号申请授权链未实现；镜像配方与真实缓存底座不一致、尚未构建。只合流QA，不部署新模块，Home两用户READY/100GiB和原预算/数据保持；临时4个限定策略均已清理，合成测试库已DROP，无root/新镜像下载。不新增worker，W3小修先交、W2契约先给W4，保持总5MB/s下载约束。
+
 **R15补充：支持具体GPU型号的完整链路已加入原提示词，尚未实现。** [要求](coordination/GPU-TYPES-R15.md)。用户尚未转发，本轮原四提示词已同步更新；选择型号/显存/整卡数量必须进入申请审批与真实调度，等级仅标签。现场只登记4张T4；当前型号授权约束未贯通，不能把模板有selector当异构GPU分配已完成。W3仍先交CPU CEL小修，同节点混卡精确分配先标不支持，不新增worker/现场写。
 
 **R15开始：CPU准入现场发现CEL默认字段误拒，已撤回新增准入；环境镜像设计与四份提示词已准备。** [现场/分工](reports/COORDINATOR-R15-PREP.md)、[方案](coordination/IMAGE-ENVIRONMENTS-R15.md)、[提示词](coordination/workers/ROUND15.md)。两Home READY和既有服务保持；两节点缓存可复用，实际TLS及7对象server dry-run通过，但普通Pod CEL `hostNetwork`缺字段报错，未声称CPU成功。原W3先R15A修小项，其余原W1/W2/W4并行镜像/环境申请后端/中文页面，不新worker或自动部署。Mac7890代理新增下载总限5MB/s，先缓存，单一队列；不重做Home/身份/SHA。新镜像/目录/申请尚未上线。

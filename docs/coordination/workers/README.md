@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R15修订：原W1–W4继续按 [ROUND15-FIXES.md](ROUND15-FIXES.md)，不新增worker。** [中央真实验收](../../reports/COORDINATOR-R15.md)。静态CEL部分已真实5项通过，保留；W3先修Go UPDATE并修实际catalog输入，W1做可执行离线cpu-dev，W2补幂等/发布校验与可执行型号授权契约，W4修表单并完成审核交付/版本/型号页面。中央新增回归留存，不删除/弱化；不重做Home、认证旧矩阵或整包SHA，root与现场写仍留统筹。
+
 **R15复用原四worker，先W3小修再CPU；并行新增环境目录。** [总入口](ROUND15.md)和[设计](../IMAGE-ENVIRONMENTS-R15.md)。W3按R15-W3先独立提交R15A真实CEL默认字段修正；W1镜像/工具/统一限速下载，W2增量契约与申请后端，W4按契约中文目录/申请页面。不要恢复旧轮任务或重做Home，不新开worker，统筹负责实际部署。
 
 **R14L所有worker已验收关闭，现场Home也已完成。** [结果](../../reports/COORDINATOR-R14L.md)。用户更新Python执行器后，管理员和成员均READY/100GiB，管理员有独立内核读回；真实页面14项通过，成员Home提交后自动刷新就绪，权限拒绝正确。旧数据/预算保留，服务只读凭据已续期。暂无新worker任务；下一阶段由统筹准备复用模板和CPU工作区联合验收，不重做Root Home安装、镜像或旧矩阵。
