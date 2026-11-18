@@ -1,5 +1,7 @@
 # W5独立复测与统筹终审
 
+R15L已交付并由统筹复核，当前进度和下一轮依赖以 [统筹复核](../reports/COORDINATOR-R15L-REVIEW.md)、[R15M派工](workers/ROUND15M.md) 为准。下文保留首次交接。
+
 用户提出新增专职验收worker。建议新增一个W5，由用户手动新开并转发 [完整提示词](workers/R15L-W5-independent-qa.md)；统筹未自动创建任务/子代理或发送消息。W1–W4继续开发职责。
 
 | 角色 | 负责 |

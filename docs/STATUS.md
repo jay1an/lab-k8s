@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15L复核完成：CPU本机候选通过，新工具镜像CLI通过但缺模板env，GPU继续关闭。** [统筹复核](reports/COORDINATOR-R15L-REVIEW.md)、[原W2/W3/W5同步派工及依赖](coordination/workers/ROUND15M.md)。已读取W5原始实际组件联合5/5、官方协议4/4和新r15k双UID只读根日志，统筹抽查容忍项及观察/换代保护通过。W5的两份待审批申请201不能证明GPU超卖，其失败判据需纠正；每类型原子库存/可信型号调度未完成的源码事实仍阻止GPU启用。W3先补可信LAB_WORKSPACE_ID及CronJob归属，W2库存与契约并行，W5按指定ref做增量QA；不新增worker，不让GPU阻塞CPU更新准备。共同标签当前存在，543efb8与d39658a产品一致。无本轮现场写/导入/下载/网关改动，CPU真实生命周期仍待上线后验证。下方为历史。
+
 **R15L：最新W1/W2/W3报告已读取，独立验收W5提示词准备好。** [职责与启动顺序](coordination/QA-ROLE-R15L.md)、[可直接转发给W5](coordination/workers/R15L-W5-independent-qa.md)。W1新wrapper镜像与W3三项修复已合共同CPU QA，待独立复验；W2 GPU新增型号字段但每类型库存原子扣减/释放未完成，独立留分支评审。建议用户新增一个W5承担本机跨服务测试和复现，统筹继续终审、合流与现场执行，网页/sudo联合边界保持；未自动创建worker。本轮只准备QA交接，无现场更新，CPU暂停和4CPU/8GiB/2workspace待释放预留、Home/预算/数据保持。下方为历史。
 
 **R15K：退账后端和新镜像运行复验通过，CPU现场已创建Deployment/RS，Pod仍被默认容忍项误拒。** [验收/现场](reports/COORDINATOR-R15K.md)、[派工顺序](coordination/workers/ROUND15K.md)。W2官方协议回归全过；真实组件联合3过2失败，原W3需修生产者标签识别、释放后换代标志与Kubernetes原生NoExecute容忍项三处。W1镜像双UID/真正只读根/无网工具smoke通过，仅余构建入口和Codex状态隔离；W2直接继续GPU类型链。原W1/W2/W3可同步接任务，W3不等其它，W4现有交付先由统筹验收。新控制服务尚未部署；现有模板活动版本已更新f9f1d78d…4205，试验已取消/停止/删除、无残留Pod/工作负载/Service，CPU暂停；4CPU/8GiB/2workspace未使用预留待正常回收。14PV14PVC、两Home/100GiB及预算/数据保留，无本轮sudo/导入/NFS/网关变更。下方为历史。
