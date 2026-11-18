@@ -27,16 +27,16 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["pods"]
   validations:
-    - expression: "!has(object.spec.nodeName) || object.spec.nodeName == ''"
-      message: Direct nodeName placement bypasses the scheduler and is forbidden.
+    - expression: "!has(object.spec.nodeName) || object.spec.nodeName == '' || (request.operation == 'UPDATE' && has(oldObject.spec.nodeName) && oldObject.spec.nodeName == object.spec.nodeName)"
+      message: Direct nodeName placement bypasses the scheduler and is forbidden (an unchanged nodeName on UPDATE is the scheduler's own result).
       reason: Forbidden
-    - expression: "!object.spec.hostNetwork && !object.spec.hostPID && !object.spec.hostIPC"
+    - expression: "!(has(object.spec.hostNetwork) && object.spec.hostNetwork) && !(has(object.spec.hostPID) && object.spec.hostPID) && !(has(object.spec.hostIPC) && object.spec.hostIPC)"
       message: Host namespaces are forbidden for workspace pods.
       reason: Forbidden
-    - expression: "object.spec.volumes.all(v, !has(v.hostPath))"
+    - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath))"
       message: hostPath volumes are forbidden in workspace pods.
       reason: Forbidden
-    - expression: "object.spec.containers.all(c, !has(c.ports) || c.ports.all(p, p.hostPort == 0))"
+    - expression: "!has(object.spec.containers) || object.spec.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))"
       message: Host ports are forbidden in workspace pods.
       reason: Forbidden
     - expression: "object.spec.containers.all(c, has(c.securityContext) && (!has(c.securityContext.privileged) || !c.securityContext.privileged))"
@@ -80,16 +80,16 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["jobs"]
   validations:
-    - expression: "!has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == ''"
+    - expression: "!has(object.spec.template) || !has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == '' || (request.operation == 'UPDATE' && has(oldObject.spec.template.spec.nodeName) && oldObject.spec.template.spec.nodeName == object.spec.template.spec.nodeName)"
       message: Direct nodeName placement bypasses the scheduler and is forbidden.
       reason: Forbidden
-    - expression: "!object.spec.template.spec.hostNetwork && !object.spec.template.spec.hostPID && !object.spec.template.spec.hostIPC"
+    - expression: "!(has(object.spec.template.spec.hostNetwork) && object.spec.template.spec.hostNetwork) && !(has(object.spec.template.spec.hostPID) && object.spec.template.spec.hostPID) && !(has(object.spec.template.spec.hostIPC) && object.spec.template.spec.hostIPC)"
       message: Host namespaces are forbidden for workspace pods.
       reason: Forbidden
-    - expression: "object.spec.template.spec.volumes.all(v, !has(v.hostPath))"
+    - expression: "!has(object.spec.template.spec.volumes) || object.spec.template.spec.volumes.all(v, !has(v.hostPath))"
       message: hostPath volumes are forbidden in workspace pods.
       reason: Forbidden
-    - expression: "object.spec.template.spec.containers.all(c, !has(c.ports) || c.ports.all(p, p.hostPort == 0))"
+    - expression: "!has(object.spec.template.spec.containers) || object.spec.template.spec.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))"
       message: Host ports are forbidden in workspace pods.
       reason: Forbidden
     - expression: "object.spec.template.spec.containers.all(c, has(c.securityContext) && (!has(c.securityContext.privileged) || !c.securityContext.privileged))"
