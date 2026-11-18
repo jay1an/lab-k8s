@@ -2,6 +2,8 @@
 
 继续原工作树/分支，不新worker。先读中央AGENTS、`docs/reports/COORDINATOR-R14L.md`、`docs/coordination/IMAGE-ENVIRONMENTS-R15.md`。两用户Home真实READY、100GiB，控制服务/主机安装已完成，不重复旧Runtime/Home修复，不重做身份或整包SHA。
 
+用户转发前又要求按3090/4090/A100具体型号申请分配，同读 `docs/coordination/GPU-TYPES-R15.md`，但**先交下面R15A小提交，不因多型号扩展拖延CPU恢复**。第二部分与W2接可信型号/显存/整卡binding和实际GPUModels约束；GPU>0而缺约束应拒绝。初期只对已核验同型节点做硬选择，普通nvidia.com/gpu加node label不足以保证同一节点混卡精确分配，不以手动VISIBLE_DEVICES绕过。GPU类型与环境镜像分离，可共用一个CUDA镜像。现有真实仅T4，多型号只能本机合成验证。
+
 ## 第一小提交R15A，最高优先，不等其他worker
 
 统筹已在真实v1.36.6 API上复现：正常Pod省略默认hostNetwork/hostPID/hostIPC时，`deploy/lab-runtime/policies/static-rules.yaml` 中CEL直接访问不存在的字段，返回：

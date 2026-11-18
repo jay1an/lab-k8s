@@ -4,6 +4,8 @@
 
 负责 `services/lab-policy/` 的增量、`contracts/R15-ENVIRONMENTS.openapi.yaml` 及其样例、`docs/reports/W2-R15.md`。不改Runtime、主模板、镜像配方、前端。先独立提交契约与样例，供W4按文件同步，再交实现。
 
+**转发前新增型号需求**：同读中央 `docs/coordination/GPU-TYPES-R15.md`。本轮增量契约还要覆盖真实GPU类型目录、型号+显存+整卡申请/审批、可信Grant/binding/decision，先冻结给W3/W4。保留旧接口兼容，总预算保持，standard/premium只作分类，不让3090的授权兑换成4090/A100。现有 `params.Spec` 将所有gpu_count计GPUStandard、实际Decision未设置GPUModels是具体缺口；修正并增加跨型号拒绝、规格区分/未知库存/并发预留的目标测试。不要以用户自报型号或镜像有CUDA作为授权；GPUModels空不能表示所有型号都允许。当前真实只有T4，其余合成。W3先修CPU CEL不等待此项。
+
 按统筹设计新增环境系列/不可变环境版本/镜像需求表和追加迁移，不能修改旧迁移或清库。支持列目录、用户仅本人申请/取消、管理员审核/人工进展、登记draft版本、验证后人工发布/弃用/撤销。请求approve不等于已经有镜像，available必须关联实际published的交付版本；不启动自动构建/下载或执行用户Dockerfile/RUN/外部URL，不给服务新增宿主权限。
 
 字段包括用途、需要的包与版本、基础环境、GPU/nvcc需求、参考链接（只存不抓）、审核理由、交付版本与时间。版本记录Python/CUDA/PyTorch/IDE/Agent工具版本、固定OCI引用、构建/验证证据、关联官方Coder template/version；published/deprecated/revoked语义遵照设计。旧版本更新使用新行，禁止改已发布版本的image_ref；严禁普通用户修改image/template映射。正式发布若缺真实构建/模板验证输入则blocked，不能用POST一个字符串伪称已经核验。

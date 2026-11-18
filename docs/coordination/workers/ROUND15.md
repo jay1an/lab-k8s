@@ -2,6 +2,8 @@
 
 沿用原W1、W2、W3、W4，不新开worker/分支。中央起点 `a4c550c`，新契约设计绝对路径 `/home/jay1an/coder/development/docs/coordination/IMAGE-ENVIRONMENTS-R15.md`。先读它与中央AGENTS最新状态，再读自己文件。用户手动启动并转交提示词，统筹不自动向其他任务发消息。
 
+**用户尚未转发时已补充按3090/4090/A100具体型号申请和分配，必须同读 [GPU-TYPES-R15.md](../GPU-TYPES-R15.md)。** 申请/审批/binding/调度须同一型号、显存规格和整卡数量，等级只是标签；当前只有T4，不宣称其他硬件可分配。W2先交增量契约，W3先CPU CEL不被新增GPU任务阻塞；不新增worker。
+
 | 原worker | 提示词 | 交付重点 |
 | --- | --- | --- |
 | W1 | [R15-W1-images.md](R15-W1-images.md) | 环境镜像配方、Agent持久化、下载总限速、轻量Registry准备 |

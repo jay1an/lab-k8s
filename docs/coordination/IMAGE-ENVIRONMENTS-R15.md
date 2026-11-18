@@ -2,6 +2,8 @@
 
 2026-11-18。用户要求继续真实CPU试点，并增加CUDA、Python、浏览器VS Code/JupyterLab、Codex/Claude Code/DeepSeek Harness Linux环境，普通用户可申请管理员添加或更新环境。本文是统筹设计和派工依据，不代表功能已经上线。
 
+转发worker前用户补充按3090/4090/A100指定GPU分配，见 [GPU-TYPES-R15.md](GPU-TYPES-R15.md)，作为同一轮附加要求。环境镜像与具体GPU授权分开，型号/显存/整卡选择贯穿申请审批和调度；等级仅标签。当前现场仅T4，不能宣称异构型号已可分配。
+
 ## 当前真实基线
 
 - 中央起点 `a4c550c`，Home验收见 `docs/reports/COORDINATOR-R14L.md`。两名测试用户各100GiB、独立UID/project、Home READY，预算和历史数据保留。

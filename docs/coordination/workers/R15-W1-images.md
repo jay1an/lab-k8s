@@ -4,6 +4,8 @@
 
 你只负责新增 `deploy/workspace-images/`（配方/锁/metadata/工具入口/检查）、`deploy/image-registry/`（待联合部署方案/清单），及 `docs/reports/W1-R15.md`。不改主模板、Runtime、Policy、Portal或共享OpenAPI。
 
+用户在转发前新增具体GPU型号需求，同读中央 `docs/coordination/GPU-TYPES-R15.md`。在上述metadata中提供精确GPU类型/显存及镜像兼容样例给W2/W3；不把standard/premium标签当硬件类型，不将混卡节点总卡数重复计为每型号空闲。当前只有4张T4，其他SKU只能作为明确合成样例，不真实改节点或驱动、不改冻结Resources API。
+
 1. 先盘点可复用CPU VS Code/JupyterLab/CUDA 12.8.1 base、旧构建归档和节点缓存记录；不要重新拉已有大镜像。给出cpu-dev、cuda-dev、pytorch-gpu三系列的共享配方、实际版本表、预估大小和依赖。优先交轻量cpu-dev，GPU系列需验证T4/驱动/PyTorch架构后再定，不能把base当devel。
 2. 工具安装系统只读目录，支持任意已分配UID/GID（当前10000、10001），Home被挂载后仍可找到python、code-server、jupyter、codex、claude、dsh；具备当前模板所需tini/bash/nss_wrapper/证书等。用户venv保存在Home，系统apt走新镜像，不提供sudo/容器socket。
 3. 按官方Linux发行固定Codex、Claude Code、`@deepseek-ai/dsh`具体版本。不是第三方DHS桌面程序，也不在每次启动运行npx latest。无凭据构建/打包，工具只预装，用户各自登录；无模型调用费用或真实账号测试。关闭平台所管理工具的自更新，尤其Claude共享NFS原地覆盖风险；浏览器dsh若未验证子路径/WebSocket/owner-only代理则只做CLI入口，别直暴露端口。

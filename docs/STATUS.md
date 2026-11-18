@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15补充：支持具体GPU型号的完整链路已加入原提示词，尚未实现。** [要求](coordination/GPU-TYPES-R15.md)。用户尚未转发，本轮原四提示词已同步更新；选择型号/显存/整卡数量必须进入申请审批与真实调度，等级仅标签。现场只登记4张T4；当前型号授权约束未贯通，不能把模板有selector当异构GPU分配已完成。W3仍先交CPU CEL小修，同节点混卡精确分配先标不支持，不新增worker/现场写。
+
 **R15开始：CPU准入现场发现CEL默认字段误拒，已撤回新增准入；环境镜像设计与四份提示词已准备。** [现场/分工](reports/COORDINATOR-R15-PREP.md)、[方案](coordination/IMAGE-ENVIRONMENTS-R15.md)、[提示词](coordination/workers/ROUND15.md)。两Home READY和既有服务保持；两节点缓存可复用，实际TLS及7对象server dry-run通过，但普通Pod CEL `hostNetwork`缺字段报错，未声称CPU成功。原W3先R15A修小项，其余原W1/W2/W4并行镜像/环境申请后端/中文页面，不新worker或自动部署。Mac7890代理新增下载总限5MB/s，先缓存，单一队列；不重做Home/身份/SHA。新镜像/目录/申请尚未上线。
 
 **R14L已上线验收：两用户Home均READY，各100GiB，网页14项通过。** [结果](reports/COORDINATOR-R14L.md)。用户终端完成执行器更新；管理员内核限额独立读回107374182400 bytes，成员真实页面点击配置后自动刷新就绪。独立UID/project、两对Bound Retain卷及两份NFS导出真实存在，原12PV/12PVC/账号/预算保留；六服务1/1、三存储unit active。普通成员访问管理接口403。只读服务凭据已续期至2026-11-25 14:54:30 SGT，仍为精确三RO scopes，原OIDC-only保持。所有worker关闭，无需新派；下一步CPU模板/有限准入及真实工作区生命周期，尚未声称客户端挂载/EDQUOT/扩缩容/IDE通过。以下为历史。
