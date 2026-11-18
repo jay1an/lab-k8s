@@ -1,5 +1,7 @@
 # R15J：当前派工与真实 CPU 主线
 
+**最新执行结果和提示词见 [ROUND15K](ROUND15K.md)：W2 CPU修订已过；W3一次收口三项；W1只补入口/状态隔离。不要重发下方已完成的CPU协议修订。**
+
 先读 `docs/reports/COORDINATOR-R15J-REVIEW.md`。共用 QA 基线 `coordination-round15h-handoff-review-v1`；原工作树/分支继续，不 reset 覆盖自己的提交，不新开 worker。该基线已含 W2 R15G/H、W3 R15H 与中央真实协议回归，不是部署通过标签。
 
 ## 现在如何发送

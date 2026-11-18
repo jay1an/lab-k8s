@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15K：退账后端和新镜像运行复验通过，CPU现场已创建Deployment/RS，Pod仍被默认容忍项误拒。** [验收/现场](reports/COORDINATOR-R15K.md)、[派工顺序](coordination/workers/ROUND15K.md)。W2官方协议回归全过；真实组件联合3过2失败，原W3需修生产者标签识别、释放后换代标志与Kubernetes原生NoExecute容忍项三处。W1镜像双UID/真正只读根/无网工具smoke通过，仅余构建入口和Codex状态隔离；W2直接继续GPU类型链。原W1/W2/W3可同步接任务，W3不等其它，W4现有交付先由统筹验收。新控制服务尚未部署；现有模板活动版本已更新f9f1d78d…4205，试验已取消/停止/删除、无残留Pod/工作负载/Service，CPU暂停；4CPU/8GiB/2workspace未使用预留待正常回收。14PV14PVC、两Home/100GiB及预算/数据保留，无本轮sudo/导入/NFS/网关变更。下方为历史。
+
 **R15J：已读W2/W3最新报告并复测，剩余工作和发送顺序已明确。** [复查](reports/COORDINATOR-R15J-REVIEW.md)、[派工/依赖](coordination/workers/ROUND15J.md)。W2原7目标/W3原3目标通过，但中央按真实Coder响应补测有3处失败：已删410无法回收、成功终止状态字段混用、缺完整查询列表仍允许；W3尚未调用新释放接口。现在W1/W2/W3可同步继续，W3最终接线等W2小契约修订，W4已交管理页先由统筹验收、型号表单等后续GPU字段。先跑通CPU退账与生命周期，镜像制作独立并行。新代码仅本机QA，未部署；现场CPU暂停/旧预留及Home/预算/数据保持，无新增root/导入或生产库写。下方为历史。
 
 **R15H：CPU模板真实导入通过，首次创建发现两条调度排除条件被误拒。** [结果](reports/COORDINATOR-R15H.md)、[原W3模板小修](coordination/workers/R15H-W3-cpu-affinity.md)。13项目标测试和候选官方导入/模板发布/成员不能修改均过；真实创建已完成身份、授权、预留和binding，但尚无Pod。对同一授权，保留compute/两计算节点名单、去两条冗余DoesNotExist的服务器预检通过，优先只修模板，不重导Runtime。失败试验已正常停止/删除、临时Service清理，CPU新建暂停；超过原expires_at后仍有2CPU/4GiB/1workspace预留：无Pod实例缺少可信退账路径，已纠正自动TTL判断。原W2先补小契约/后端，W3再接观察，不能伪造UID或SQL清零。两Home/100GiB与预算、14PV14PVC保持，真实文件/终端/运行中停止仍待验证。原W2/W3本次提示词可同步发送，W3调度先做、无Pod释放接线等W2契约；W1/W4已有任务继续，不新增worker。
