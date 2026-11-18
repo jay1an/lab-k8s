@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "note": "Only Tesla-T4 exists physically. Other entries are explicit synthetic examples for contracts/tests; never present them as available inventory.",
+  "types": [
+    {"gpu_type_id": "tesla-t4-16gb", "vendor": "NVIDIA", "product": "Tesla T4", "memoryBytes": 16106127360,
+     "computeCapability": "7.5", "wholeCard": true, "physical": true,
+     "images": {"cpu-dev": "no GPU access implied", "cuda-dev": "compatible", "pytorch-gpu": "pending verification"}},
+    {"gpu_type_id": "rtx-3090-24gb", "vendor": "NVIDIA", "product": "GeForce RTX 3090", "memoryBytes": 25769803776,
+     "computeCapability": "8.6", "wholeCard": true, "physical": false, "synthetic": true, "images": {}},
+    {"gpu_type_id": "rtx-4090-24gb", "vendor": "NVIDIA", "product": "GeForce RTX 4090", "memoryBytes": 25769803776,
+     "computeCapability": "8.9", "wholeCard": true, "physical": false, "synthetic": true, "images": {}},
+    {"gpu_type_id": "a100-40gb", "vendor": "NVIDIA", "product": "A100 SXM4/PCIe 40GB", "memoryBytes": 42949672960,
+     "computeCapability": "8.0", "wholeCard": true, "physical": false, "synthetic": true, "images": {}},
+    {"gpu_type_id": "a100-80gb", "vendor": "NVIDIA", "product": "A100 SXM4/PCIe 80GB", "memoryBytes": 85899345920,
+     "computeCapability": "8.0", "wholeCard": true, "physical": false, "synthetic": true, "images": {}}
+  ]
+}

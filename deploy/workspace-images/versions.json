@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-18",
+  "series": {
+    "cpu-dev": {
+      "status": "recipe-only-unbuilt",
+      "base": {"reference": "lab.local/workspace-cpu-vscode-web", "digest": null,
+               "digestStatus": "PENDING_NODE_CACHE_LOOKUP", "source": "both compute nodes cache record; code-server 4.145.2 confirmed"},
+      "python": "3.12 (Ubuntu 24.04 base)",
+      "tools": {
+        "code-server": {"version": "4.145.2", "install": "/opt/lab-tools/code-server/4.145.2", "entry": "code-server"},
+        "codex": {"npm": "@openai/codex", "version": "0.170.0", "install": "/opt/lab-tools/codex/0.170.0", "entry": "codex"},
+        "claude": {"npm": "@anthropic-ai/claude-code", "version": "2.1.327", "install": "/opt/lab-tools/claude/2.1.327", "entry": "claude"},
+        "dsh": {"npm": "@deepseek-ai/dsh", "version": "0.2.2-rc.1", "install": "/opt/lab-tools/dsh/0.2.2-rc.1", "entry": "dsh", "note": "official developer preview; CLI only"},
+        "jupyter": {"version": "from reused jupyterlab cache image", "install": "system", "entry": "jupyter"},
+        "tini": {"version": "system", "install": "system", "entry": "tini"}
+      },
+      "runtimeDownloads": false,
+      "estimatedSizeBytes": 2500000000
+    },
+    "cuda-dev": {
+      "status": "blocked-driver-verification",
+      "base": {"reference": "docker.io/nvidia/cuda:12.8.1-base-ubuntu24.04", "digest": null,
+               "digestStatus": "PENDING_OFFICIAL_MANIFEST_PIN", "note": "base only; not a devel image"},
+      "cuda": "12.8.1", "computeCapability": ["7.5", "8.6", "8.9", "9.0"],
+      "required": ["nvcc/devel layer", "driver compatibility check on T4", "PyTorch wheel arch check"],
+      "statusReason": "no devel toolkit, no GPU test in this environment"
+    },
+    "pytorch-gpu": {
+      "status": "blocked-cuda-pytorch-verification",
+      "base": null, "torch": "not selected", "cuda": "must match field driver and sm_75",
+      "statusReason": "do not copy latest; verify wheel/PyTorch CUDA pair on T4 first"
+    }
+  },
+  "policies": {"noLatestAtRuntime": true, "noSelfUpdate": true, "toolsReadOnly": "/opt/lab-tools",
+               "userState": "Home only", "systemPackageChangesRequireNewImage": true}
+}
