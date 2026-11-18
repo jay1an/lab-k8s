@@ -173,6 +173,25 @@ variable "default_memory" {
   }
 }
 
+variable "image_catalog" {
+  description = "Approved environment versions mapped to digest-pinned images. Only these keys are offered to members; the image itself is never a user input."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition = alltrue([
+      for name, image in var.image_catalog :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", name)) && can(regex("@sha256:[0-9a-f]{64}$", image))
+    ])
+    error_message = "Each catalog entry needs a DNS-label version and a digest-pinned image."
+  }
+}
+
+variable "default_environment" {
+  description = "Approved environment version preselected in the create form. Must be a key of image_catalog when the catalog is used."
+  type        = string
+  default     = ""
+}
+
 variable "enable_public_volumes" {
   description = "Mount the shared read-only datasets/models volumes. The minimal CPU pilot keeps this false and depends only on the personal Home."
   type        = bool
@@ -213,6 +232,22 @@ data "coder_parameter" "cpu" {
   validation {
     regex = "^([1-9][0-9]*m|${local.positive_decimal})$"
     error = "Enter a positive CPU quantity with up to three decimal places, or use millicores such as 500m."
+  }
+}
+
+data "coder_parameter" "environment" {
+  count        = length(var.image_catalog) > 0 ? 1 : 0
+  name         = "environment"
+  display_name = "Environment version"
+  description  = "Approved environment versions. Pick one; the image and namespace cannot be typed in."
+  default      = var.default_environment
+  mutable      = false
+  dynamic "option" {
+    for_each = sort(keys(var.image_catalog))
+    content {
+      name  = option.value
+      value = option.value
+    }
   }
 }
 
@@ -441,6 +476,8 @@ resource "coder_app" "vscode_web" {
 # the Lab API: releasing capacity is the runtime's job, driven by observations.
 # ---------------------------------------------------------------------------
 locals {
+  environment      = length(var.image_catalog) > 0 ? coalesce(try(one(data.coder_parameter.environment[*].value), null), var.default_environment) : ""
+  workspace_image  = length(var.image_catalog) > 0 ? lookup(var.image_catalog, local.environment, "") : var.workspace_image
   gate_transitions = ["start", "create", "update", "restart"]
   gate_enabled     = contains(local.gate_transitions, data.coder_workspace.current.transition)
 }
@@ -576,6 +613,14 @@ resource "kubernetes_deployment_v1" "workspace" {
 
   lifecycle {
     precondition {
+      condition     = length(var.image_catalog) == 0 || contains(keys(var.image_catalog), local.environment)
+      error_message = "The selected environment version is not in the approved catalog."
+    }
+    precondition {
+      condition     = length(var.image_catalog) == 0 || can(regex("@sha256:[0-9a-f]{64}$", local.workspace_image))
+      error_message = "The approved environment image must be digest-pinned."
+    }
+    precondition {
       condition     = local.template_preview || (local.namespace != "" && local.home_claim != null && local.posix_id != null)
       error_message = "Lab policy did not return a usable namespace and home identity for this build."
     }
@@ -669,7 +714,7 @@ resource "kubernetes_deployment_v1" "workspace" {
         }
         container {
           name              = "dev"
-          image             = var.workspace_image
+          image             = local.workspace_image
           image_pull_policy = "IfNotPresent"
           working_dir       = local.home_path
           command = ["/usr/bin/tini", "-g", "--", "/bin/sh", "-ec", <<-SCRIPT

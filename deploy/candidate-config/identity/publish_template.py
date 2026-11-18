@@ -57,6 +57,12 @@ def variable_values(profile, joint, helper):
     """API user_variable_values are strings; lists/maps are JSON-encoded."""
     out = {name: str(value) for name, value in profile.items()}
     out["lab_policy_helper"] = helper
+    catalog_path = os.environ.get("IMAGE_CATALOG")
+    if catalog_path:
+        catalog = yaml.safe_load(open(catalog_path)) or {}
+        out["image_catalog"] = json.dumps({str(k): str(v) for k, v in catalog.items()}, sort_keys=True)
+        if os.environ.get("DEFAULT_ENVIRONMENT"):
+            out["default_environment"] = os.environ["DEFAULT_ENVIRONMENT"]
     if joint:
         homes = joint.get("personal_homes")
         if homes:
@@ -78,6 +84,9 @@ def main():
     ap.add_argument("--variants-file", type=Path,
                     help="YAML/JSON with personal_homes and coder_ca_config_map from the joint inputs")
     ap.add_argument("--ca-file", type=Path, help="public CA for the candidate HTTPS endpoint")
+    ap.add_argument("--image-catalog", type=Path,
+                    help="YAML map of approved environment version -> digest image, sent with the version")
+    ap.add_argument("--default-environment", default="", help="approved version preselected in the form")
     ap.add_argument("--mode", choices=["acl", "free-gate"], default=None,
                     help="required for --apply: acl (licensed RBAC) or free-gate (org-visible, Policy gate)")
     ap.add_argument("--members", default="", help="comma separated Coder user UUIDs for the template ACL")
@@ -88,6 +97,10 @@ def main():
     global CLIENT, ROOT
     if args.source_root is not None:
         ROOT = args.source_root.resolve()
+    if args.image_catalog:
+        os.environ["IMAGE_CATALOG"] = str(args.image_catalog)
+    if args.default_environment:
+        os.environ["DEFAULT_ENVIRONMENT"] = args.default_environment
     CLIENT = __import__("httpclient").Client(ca_file=args.ca_file)
     CLIENT.allow(args.coder_url)
     cfg = yaml.safe_load(args.config.read_text())

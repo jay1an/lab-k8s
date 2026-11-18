@@ -33,6 +33,8 @@ apply=0
 ca_file=""
 joint_inputs=""
 mode=""
+image_catalog=""
+default_environment=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -42,6 +44,8 @@ while [ $# -gt 0 ]; do
     --ca-file) ca_file=$2; shift 2 ;;
     --joint-inputs) joint_inputs=$2; shift 2 ;;
     --mode) mode=$2; shift 2 ;;
+    --image-catalog) image_catalog=$2; shift 2 ;;
+    --default-environment) default_environment=$2; shift 2 ;;
     --org) org=$2; shift 2 ;;
     --template) template=$2; shift 2 ;;
     --var-file) var_file=$2; shift 2 ;;
@@ -114,6 +118,8 @@ set -- --coder-url "$coder_url" --org-id "$org" --outdir "$outdir" \
   --template-dir "$repo/deploy/coder-pilot/workspace" \
   --var-file "$var_file" --members "$members" --mode "${mode:-free-gate}"
 [ -n "$ca_file" ] && set -- "$@" --ca-file "$ca_file"
+[ -n "$image_catalog" ] && set -- "$@" --image-catalog "$image_catalog"
+[ -n "$default_environment" ] && set -- "$@" --default-environment "$default_environment"
 [ -n "$joint_inputs" ] && set -- "$@" --variants-file "$joint_inputs"
 
 CODER_ADMIN_TOKEN=$(cat "$admin_token_file") \
