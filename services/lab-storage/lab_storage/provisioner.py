@@ -160,32 +160,45 @@ class Provisioner:
             return model.result_document(user, task)
 
     def _resize_binding(self, user, namespace, claim, volume):
+        """Return existing objects or raise unless every trusted binding field matches."""
         claim_object = self.kube.get("PersistentVolumeClaim", claim, namespace)
         pv = self.kube.get("PersistentVolume", volume)
         if claim_object is None and pv is None:
             return None
+        expected_share = self.config["storage"]["storage_root"] + "/users/" + model.id32(user["id"]) + "/home"
+        expected_handle = self.config["storage"]["nfs_server"] + "#" + expected_share + "#" + namespace + "-home"
         for object_, kind in ((claim_object, "PersistentVolumeClaim"), (pv, "PersistentVolume")):
             if object_ is None:
                 continue
-            labels = (object_.get("metadata") or {}).get("labels") or {}
+            metadata = object_.get("metadata") or {}
+            labels = metadata.get("labels") or {}
             if labels.get("app.kubernetes.io/managed-by") != MANAGED_BY or labels.get("lab.example/owner-id") != user["id"]:
                 raise Conflict(kind + " does not belong to this account; refusing maintenance")
+        if claim_object is not None:
+            if ((claim_object.get("spec") or {}).get("volumeName")) != volume:
+                raise Conflict("claim volumeName does not match the account home volume")
         if pv is not None:
-            ref = (pv.get("spec") or {}).get("claimRef") or {}
+            spec = pv.get("spec") or {}
+            if spec.get("persistentVolumeReclaimPolicy") != "Retain":
+                raise Conflict("home volume is not Retain; refusing maintenance")
+            ref = spec.get("claimRef") or {}
             if ref.get("namespace") != namespace or ref.get("name") != claim:
                 raise Conflict("volume claimRef does not match the account home")
-            csi = (pv.get("spec") or {}).get("csi") or {}
+            claim_uid = (claim_object or {}).get("metadata", {}).get("uid") if claim_object else None
+            pv_uid = ref.get("uid")
+            if pv_uid or claim_uid:
+                if not pv_uid or not claim_uid or str(pv_uid) != str(claim_uid):
+                    raise Conflict("volume claimRef UID does not match the bound claim")
+            csi = spec.get("csi") or {}
+            if csi.get("driver") != "nfs.csi.k8s.io":
+                raise Conflict("volume CSI driver is not the reviewed nfs.csi.k8s.io")
             attrs = csi.get("volumeAttributes") or {}
-            expected = self.config["storage"]["storage_root"] + "/users/" + model.id32(user["id"]) + "/home"
-            if attrs.get("share") and attrs.get("share") != expected:
+            if attrs.get("server") != self.config["storage"]["nfs_server"]:
+                raise Conflict("volume server does not match the configured export")
+            if attrs.get("share") != expected_share:
                 raise Conflict("volume share does not match the account home")
-            handle = csi.get("volumeHandle")
-            if handle:
-                parts = handle.split("#")
-                server = self.config["storage"]["nfs_server"]
-                if (len(parts) != 3 or parts[0] != server or parts[1] != expected
-                        or not parts[2].startswith(namespace + "-")):
-                    raise Conflict("volume handle does not match the account home")
+            if csi.get("volumeHandle") != expected_handle:
+                raise Conflict("volume handle does not match the account home")
         return claim_object, pv
 
     def _resize(self, request):
