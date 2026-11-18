@@ -24,10 +24,12 @@ const (
 
 // fakeKube records applies and serves pod listings.
 type fakeKube struct {
-	mu       sync.Mutex
-	applies  map[string]map[string]any
-	pods     []map[string]any
-	failList bool
+	mu             sync.Mutex
+	applies        map[string]map[string]any
+	pods           []map[string]any
+	deployments    []map[string]any
+	failList       bool
+	failDeployList bool
 }
 
 func (f *fakeKube) server(t *testing.T) *httptest.Server {
@@ -37,6 +39,13 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 		defer f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/apis/apps/v1/deployments":
+			if f.failDeployList {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"message":"apiserver unavailable"}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": f.deployments})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/pods":
 			if f.failList {
 				w.WriteHeader(http.StatusInternalServerError)
@@ -547,5 +556,51 @@ func TestFakeKubeRejectsNamespacedWriteWithoutNamespace(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "404") {
 		t.Fatalf("expected a 404, got %v", err)
+	}
+}
+
+func TestNeverCreatedWorkspaceNeedsCompleteWorkloadEvidence(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
+	policyAPI := &fakePolicy{state: state(false)}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		if _, err := ctrl.Reconcile(ctx); err != nil {
+			t.Fatalf("reconcile %d: %v", i, err)
+		}
+	}
+	stateNow, _ := ctrl.Store.Load(ctx)
+	if got := stateNow.Observed[testWS].NeverCreated; got != 2 {
+		t.Fatalf("never-created evidence = %d, want 2 complete scans", got)
+	}
+	if len(policyAPI.releases) != 0 {
+		t.Fatalf("no release may be attempted before the no-object contract: %v", policyAPI.releases)
+	}
+
+	kubeAPI.failDeployList = true
+	if _, err := ctrl.Reconcile(ctx); err == nil {
+		t.Fatal("a failed workload list must abort the scan")
+	}
+	stateNow, _ = ctrl.Store.Load(ctx)
+	if got := stateNow.Observed[testWS].NeverCreated; got != 2 {
+		t.Fatalf("a failed list must not add evidence, got %d", got)
+	}
+}
+
+func TestNeverCreatedResetsWhenAWorkloadObjectExists(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}, deployments: []map[string]any{{
+		"metadata": map[string]any{
+			"name": "ws-a", "namespace": testNS, "uid": testUID,
+			"labels": map[string]any{project.WorkspaceIDLabel: testWS},
+		},
+	}}}
+	policyAPI := &fakePolicy{state: state(false)}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stateNow, _ := ctrl.Store.Load(context.Background())
+	if got := stateNow.Observed[testWS].NeverCreated; got != 0 {
+		t.Fatalf("an existing workload must not count as never-created evidence: %d", got)
 	}
 }

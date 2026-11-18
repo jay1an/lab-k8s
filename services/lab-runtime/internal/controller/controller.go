@@ -48,6 +48,10 @@ type Observed struct {
 	SpecRevision  int64     `json:"spec_revision,omitempty"`
 	LastSeen      time.Time `json:"last_seen,omitempty"`
 	Misses        int       `json:"misses,omitempty"`
+	// NeverCreated counts consecutive complete scans in which neither a pod nor
+	// a workload object existed for this workspace. It is evidence only until
+	// the policy service defines the no-object release contract.
+	NeverCreated int `json:"never_created,omitempty"`
 }
 
 // ConfigMapStore keeps the state in a ConfigMap in the controller's namespace.
@@ -153,17 +157,18 @@ type Controller struct {
 
 // Stats is a snapshot of counters.
 type Stats struct {
-	Reconciles          int64 `json:"reconciles"`
-	Applied             int64 `json:"applied"`
-	StaleSkipped        int64 `json:"stale_skipped"`
-	Users               int   `json:"users"`
-	Observations        int64 `json:"observations"`
-	Releases            int64 `json:"releases"`
-	UnconfirmedReleases int64 `json:"unconfirmed_releases"`
-	ListFailures        int64 `json:"list_failures"`
-	SkippedPods         int64 `json:"skipped_pods"`
-	Errors              int64 `json:"errors"`
-	LastRevision        int64 `json:"last_revision"`
+	Reconciles             int64 `json:"reconciles"`
+	Applied                int64 `json:"applied"`
+	StaleSkipped           int64 `json:"stale_skipped"`
+	Users                  int   `json:"users"`
+	Observations           int64 `json:"observations"`
+	Releases               int64 `json:"releases"`
+	UnconfirmedReleases    int64 `json:"unconfirmed_releases"`
+	NeverCreatedCandidates int64 `json:"never_created_candidates"`
+	ListFailures           int64 `json:"list_failures"`
+	SkippedPods            int64 `json:"skipped_pods"`
+	Errors                 int64 `json:"errors"`
+	LastRevision           int64 `json:"last_revision"`
 }
 
 // manages reports whether this controller may project the account.
@@ -371,6 +376,22 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		return fmt.Errorf("list pods: %w", err)
 	}
 
+	workloads, err := c.Client.ListObjects(ctx, project.DeploymentResource, "", "")
+	if err != nil {
+		c.mu.Lock()
+		c.stats.ListFailures++
+		c.mu.Unlock()
+		return fmt.Errorf("list deployments: %w", err)
+	}
+	hasWorkload := map[string]bool{}
+	for _, workload := range workloads {
+		meta := nestedMap(workload, "metadata")
+		labels := nestedMap(meta, "labels")
+		if id, _ := labels[project.WorkspaceIDLabel].(string); id != "" {
+			hasWorkload[id] = true
+		}
+	}
+
 	live := map[string]bool{}
 	observations := make([]policy.Observation, 0, len(pods))
 	skipped := 0
@@ -430,8 +451,16 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			}
 			prev := next.Observed[ws.ID]
 			if prev.UID == "" || prev.Name == "" {
-				// Never observed: there is no exact object to call missing, and
-				// a nameless observation would be rejected by the schema.
+				// Never observed. Only count it when this scan produced a complete
+				// pod list AND a complete workload list with no object for the
+				// workspace; a single empty list is not release evidence.
+				if hasWorkload[ws.ID] {
+					delete(next.Observed, ws.ID)
+					continue
+				}
+				prev.NeverCreated++
+				prev.LastSeen = now
+				next.Observed[ws.ID] = prev
 				continue
 			}
 			prev.Misses++
@@ -463,6 +492,11 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		c.mu.Lock()
 		c.stats.Observations += int64(len(observations))
 		c.stats.SkippedPods += int64(skipped)
+		for _, seen := range next.Observed {
+			if seen.UID == "" && seen.NeverCreated > 0 {
+				c.stats.NeverCreatedCandidates++
+			}
+		}
 		c.mu.Unlock()
 	}
 
