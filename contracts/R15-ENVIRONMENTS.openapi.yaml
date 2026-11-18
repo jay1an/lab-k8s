@@ -1,0 +1,358 @@
+openapi: 3.1.0
+info:
+  title: Lab R15 Environments and GPU Types (incremental)
+  version: 1.0.0
+  description: |
+    Incremental contract over portal-public v1.1. Existing v1.1 paths and fields remain valid.
+    New endpoints are under /api/v2/lab/platform. Cookie sessions use X-Lab-CSRF; all writes
+    support Idempotency-Key and the existing error envelope. Ordinary users see only their own
+    image requests; only Lab platform_admins may manage the catalog, versions and reviews.
+servers:
+  - url: /api/v2/lab/platform
+security:
+  - CoderSession: []
+  - CoderHeader: []
+tags:
+  - name: environments
+  - name: image-requests
+  - name: admin-environments
+  - name: admin-image-requests
+  - name: gpu-types
+paths:
+  /gpu-types:
+    get:
+      tags: [gpu-types]
+      operationId: listGPUTypes
+      summary: Verified GPU types and exact whole-card capacity
+      responses:
+        '200':
+          description: Catalog. Unknown/unschedulable types are returned with capacity_known=false, never as free capacity.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/GPUType' } }
+        default: { $ref: '#/components/responses/Error' }
+  /environments:
+    get:
+      tags: [environments]
+      operationId: listEnvironments
+      summary: Published version catalog visible to the authenticated user
+      responses:
+        '200':
+          description: Environments with only published versions for normal users
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Environment' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /environments/{environment_id}:
+    get:
+      tags: [environments]
+      operationId: getEnvironment
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentID'
+      responses:
+        '200':
+          description: One environment and its visible versions
+          content: { application/json: { schema: { $ref: '#/components/schemas/Environment' } } }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /image-requests:
+    get:
+      tags: [image-requests]
+      operationId: listMyImageRequests
+      summary: Requests created by the current user only
+      responses:
+        '200':
+          description: Own requests
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ImageRequest' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [image-requests]
+      operationId: createImageRequest
+      summary: Submit an environment/image requirement; never executes user Dockerfiles or arbitrary commands
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImageRequestCreate' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/ImageRequest' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /image-requests/{request_id}:
+    get:
+      tags: [image-requests]
+      operationId: getMyImageRequest
+      parameters: [ { $ref: '#/components/parameters/ImageRequestID' } ]
+      responses:
+        '200': { description: Own request, content: { application/json: { schema: { $ref: '#/components/schemas/ImageRequest' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /image-requests/{request_id}/cancel:
+    post:
+      tags: [image-requests]
+      operationId: cancelMyImageRequest
+      summary: Cancel only the caller's own pending request
+      parameters: [ { $ref: '#/components/parameters/ImageRequestID' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 500 } } } } }
+      responses:
+        '200': { description: Cancelled, content: { application/json: { schema: { $ref: '#/components/schemas/ImageRequest' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/image-requests:
+    get:
+      tags: [admin-image-requests]
+      operationId: adminListImageRequests
+      summary: Lab administrator queue, including internal review notes
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ImageRequestStatus' } }
+      responses:
+        '200': { description: All requests, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ImageRequest' } } } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/image-requests/{request_id}/review:
+    post:
+      tags: [admin-image-requests]
+      operationId: adminReviewImageRequest
+      summary: Approve for build or reject; approval does not claim an image exists
+      parameters: [ { $ref: '#/components/parameters/ImageRequestID' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, reason]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                reason: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '200': { description: Reviewed, content: { application/json: { schema: { $ref: '#/components/schemas/ImageRequest' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/image-requests/{request_id}/progress:
+    post:
+      tags: [admin-image-requests]
+      operationId: adminProgressImageRequest
+      summary: Record human build/test progress; available requires a published delivered version
+      parameters: [ { $ref: '#/components/parameters/ImageRequestID' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state: { type: string, enum: [building, testing, available, failed] }
+                reason: { type: string, maxLength: 2000 }
+                delivered_environment_version_id: { type: string, format: uuid }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/ImageRequest' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/environments:
+    get:
+      tags: [admin-environments]
+      operationId: adminListEnvironments
+      summary: Full catalog including draft/testing/deprecated/revoked versions
+      responses:
+        '200': { description: Full catalog, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Environment' } } } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [admin-environments]
+      operationId: adminCreateEnvironment
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environment_id, name, series]
+              properties:
+                environment_id: { type: string, pattern: '^[a-z][a-z0-9-]{2,63}$' }
+                name: { type: string, minLength: 1, maxLength: 200 }
+                series: { type: string, enum: [cpu-dev, cuda-dev, pytorch-gpu] }
+                description: { type: string, maxLength: 2000 }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Environment' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/environments/{environment_id}/versions:
+    post:
+      tags: [admin-environments]
+      operationId: adminCreateEnvironmentVersion
+      summary: Register an immutable draft/testing candidate; no user image string is trusted
+      parameters: [ { $ref: '#/components/parameters/EnvironmentID' }, { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnvironmentVersionCreate' }
+      responses:
+        '201': { description: Registered, content: { application/json: { schema: { $ref: '#/components/schemas/EnvironmentVersion' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/environments/{environment_id}/versions/{version_id}/publish:
+    post:
+      tags: [admin-environments]
+      operationId: adminPublishEnvironmentVersion
+      summary: Publish only after real build/start evidence and official Coder template/version binding
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentID'
+        - { name: version_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 2000 } } } } }
+      responses:
+        '200': { description: Published, content: { application/json: { schema: { $ref: '#/components/schemas/EnvironmentVersion' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/environments/{environment_id}/versions/{version_id}/status:
+    post:
+      tags: [admin-environments]
+      operationId: adminSetEnvironmentVersionStatus
+      summary: Deprecate or revoke without deleting repository content
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentID'
+        - { name: version_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [deprecated, revoked] }
+                reason: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/EnvironmentVersion' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    CoderSession: { type: apiKey, in: cookie, name: coder_session_token }
+    CoderHeader: { type: apiKey, in: header, name: Coder-Session-Token }
+  parameters:
+    EnvironmentID: { name: environment_id, in: path, required: true, schema: { type: string } }
+    ImageRequestID: { name: request_id, in: path, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: false, schema: { type: string, maxLength: 128 } }
+  responses:
+    Error:
+      description: Existing v1.1 error envelope
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string }
+        details: { type: object, additionalProperties: true }
+    GPUType:
+      type: object
+      required: [type_id, vendor, product_name, memory_bytes, whole_card, capacity_known, available]
+      properties:
+        type_id: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,63}$' }
+        vendor: { type: string }
+        product_name: { type: string }
+        memory_bytes: { type: integer, minimum: 1 }
+        whole_card: { type: boolean }
+        schedulable: { type: boolean }
+        mixed_card_node: { type: boolean, description: true means exact type assignment is not supported yet }
+        capacity_known: { type: boolean }
+        total: { type: [integer, 'null'] }
+        available: { type: [integer, 'null'] }
+        node_selector: { type: object, additionalProperties: { type: string } }
+    GpuSelection:
+      type: object
+      required: [type_id, count]
+      properties:
+        type_id: { type: string }
+        count: { type: integer, minimum: 1, maximum: 16 }
+    Environment:
+      type: object
+      properties:
+        environment_id: { type: string }
+        name: { type: string }
+        series: { type: string }
+        description: { type: string }
+        versions: { type: array, items: { $ref: '#/components/schemas/EnvironmentVersion' } }
+    EnvironmentVersion:
+      type: object
+      properties:
+        version_id: { type: string, format: uuid }
+        environment_id: { type: string }
+        version_label: { type: string }
+        status: { type: string, enum: [draft, testing, published, deprecated, revoked] }
+        image_ref: { type: string, description: immutable digest reference; never mutable tag }
+        python_version: { type: string }
+        cuda_version: { type: string }
+        pytorch_version: { type: string }
+        ide_version: { type: string }
+        agent_versions: { type: object, additionalProperties: { type: string } }
+        build_evidence: { type: string }
+        verification_evidence: { type: string }
+        coder_template_id: { type: string, format: uuid }
+        coder_template_version_id: { type: string, format: uuid }
+        published_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+    EnvironmentVersionCreate:
+      type: object
+      required: [version_label]
+      properties:
+        version_label: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' }
+        image_ref: { type: string, description: fixed OCI digest; draft may omit until built }
+        python_version: { type: string }
+        cuda_version: { type: string }
+        pytorch_version: { type: string }
+        ide_version: { type: string }
+        agent_versions: { type: object, additionalProperties: { type: string } }
+        build_evidence: { type: string }
+        verification_evidence: { type: string }
+        coder_template_id: { type: string, format: uuid }
+        coder_template_version_id: { type: string, format: uuid }
+    ImageRequestStatus:
+      type: string
+      enum: [pending, reviewing, approved, rejected, building, testing, available, failed, cancelled]
+    ImageRequestCreate:
+      type: object
+      required: [purpose, base_environment]
+      properties:
+        purpose: { type: string, minLength: 1, maxLength: 2000 }
+        base_environment: { type: string }
+        packages: { type: array, items: { type: object, required: [name], properties: { name: { type: string }, version: { type: string } } } }
+        gpu_required: { type: boolean, default: false }
+        nvcc_required: { type: boolean, default: false }
+        reference_urls: { type: array, items: { type: string, format: uri }, maxItems: 10 }
+        related_environment_id: { type: string }
+    ImageRequest:
+      type: object
+      properties:
+        request_id: { type: string, format: uuid }
+        requester_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ImageRequestStatus' }
+        purpose: { type: string }
+        base_environment: { type: string }
+        packages: { type: array, items: { type: object } }
+        gpu_required: { type: boolean }
+        nvcc_required: { type: boolean }
+        reference_urls: { type: array, items: { type: string } }
+        admin_reason: { type: string }
+        delivered_environment_version_id: { type: [string, 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
