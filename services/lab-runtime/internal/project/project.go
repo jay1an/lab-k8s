@@ -37,7 +37,9 @@ var (
 	DeploymentResource  = kube.GroupVersion("apps", "v1", "deployments")
 	ReplicaSetResource  = kube.GroupVersion("apps", "v1", "replicasets")
 	StatefulSetResource = kube.GroupVersion("apps", "v1", "statefulsets")
+	DaemonSetResource   = kube.GroupVersion("apps", "v1", "daemonsets")
 	JobResource         = kube.GroupVersion("batch", "v1", "jobs")
+	CronJobResource     = kube.GroupVersion("batch", "v1", "cronjobs")
 	PVClaimResource     = kube.Core("persistentvolumeclaims")
 )
 

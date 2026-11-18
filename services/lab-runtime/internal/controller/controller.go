@@ -48,10 +48,10 @@ type Observed struct {
 	SpecRevision  int64     `json:"spec_revision,omitempty"`
 	LastSeen      time.Time `json:"last_seen,omitempty"`
 	Misses        int       `json:"misses,omitempty"`
-	// NeverCreated counts consecutive complete scans in which neither a pod nor
-	// a workload object existed for this workspace. It is evidence only until
-	// the policy service defines the no-object release contract.
-	NeverCreated int `json:"never_created,omitempty"`
+	// NeverCreated counts consecutive complete scans in which no pod, controller
+	// or job existed for this workspace instance.
+	NeverCreated         int  `json:"never_created,omitempty"`
+	NeverCreatedReleased bool `json:"never_created_released,omitempty"`
 }
 
 // ConfigMapStore keeps the state in a ConfigMap in the controller's namespace.
@@ -165,6 +165,7 @@ type Stats struct {
 	Releases               int64 `json:"releases"`
 	UnconfirmedReleases    int64 `json:"unconfirmed_releases"`
 	NeverCreatedCandidates int64 `json:"never_created_candidates"`
+	NeverCreatedReleases   int64 `json:"never_created_releases"`
 	ListFailures           int64 `json:"list_failures"`
 	SkippedPods            int64 `json:"skipped_pods"`
 	Errors                 int64 `json:"errors"`
@@ -376,19 +377,72 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		return fmt.Errorf("list pods: %w", err)
 	}
 
-	workloads, err := c.Client.ListObjects(ctx, project.DeploymentResource, "", "")
-	if err != nil {
-		c.mu.Lock()
-		c.stats.ListFailures++
-		c.mu.Unlock()
-		return fmt.Errorf("list deployments: %w", err)
+	// The never-created evidence needs every object kind that can create a Pod.
+	// A failed list aborts the scan: an incomplete union is never evidence.
+	controllerKinds := []struct {
+		resource kube.Resource
+		label    string
+	}{
+		{project.DeploymentResource, "deployments"},
+		{project.ReplicaSetResource, "replicasets"},
+		{project.StatefulSetResource, "statefulsets"},
+		{project.DaemonSetResource, "daemonsets"},
 	}
-	hasWorkload := map[string]bool{}
-	for _, workload := range workloads {
-		meta := nestedMap(workload, "metadata")
+	jobKinds := []struct {
+		resource kube.Resource
+		label    string
+	}{
+		{project.JobResource, "jobs"},
+		{project.CronJobResource, "cronjobs"},
+	}
+	controllersByWS := map[string][]string{}
+	for _, kind := range controllerKinds {
+		objects, err := c.Client.ListObjects(ctx, kind.resource, "", "")
+		if err != nil {
+			c.mu.Lock()
+			c.stats.ListFailures++
+			c.mu.Unlock()
+			return fmt.Errorf("list %s: %w", kind.label, err)
+		}
+		for _, object := range objects {
+			meta := nestedMap(object, "metadata")
+			labels := nestedMap(meta, "labels")
+			wsID, _ := labels[project.WorkspaceIDLabel].(string)
+			if wsID == "" {
+				continue
+			}
+			name, _ := meta["name"].(string)
+			controllersByWS[wsID] = append(controllersByWS[wsID], kind.label+"/"+name)
+		}
+	}
+	jobsByWS := map[string][]string{}
+	for _, kind := range jobKinds {
+		objects, err := c.Client.ListObjects(ctx, kind.resource, "", "")
+		if err != nil {
+			c.mu.Lock()
+			c.stats.ListFailures++
+			c.mu.Unlock()
+			return fmt.Errorf("list %s: %w", kind.label, err)
+		}
+		for _, object := range objects {
+			meta := nestedMap(object, "metadata")
+			labels := nestedMap(meta, "labels")
+			wsID, _ := labels[project.WorkspaceIDLabel].(string)
+			if wsID == "" {
+				continue
+			}
+			name, _ := meta["name"].(string)
+			jobsByWS[wsID] = append(jobsByWS[wsID], kind.label+"/"+name)
+		}
+	}
+	podsByWS := map[string][]string{}
+	for _, pod := range pods {
+		meta := nestedMap(pod, "metadata")
 		labels := nestedMap(meta, "labels")
-		if id, _ := labels[project.WorkspaceIDLabel].(string); id != "" {
-			hasWorkload[id] = true
+		wsID, _ := labels[project.WorkspaceIDLabel].(string)
+		name, _ := meta["name"].(string)
+		if wsID != "" {
+			podsByWS[wsID] = append(podsByWS[wsID], name)
 		}
 	}
 
@@ -451,16 +505,50 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			}
 			prev := next.Observed[ws.ID]
 			if prev.UID == "" || prev.Name == "" {
-				// Never observed. Only count it when this scan produced a complete
-				// pod list AND a complete workload list with no object for the
-				// workspace; a single empty list is not release evidence.
-				if hasWorkload[ws.ID] {
+				if len(podsByWS[ws.ID]) > 0 || len(controllersByWS[ws.ID]) > 0 || len(jobsByWS[ws.ID]) > 0 {
+					// Any pod, controller or job still owns this workspace.
 					delete(next.Observed, ws.ID)
 					continue
 				}
+				if prev.NeverCreatedReleased {
+					continue
+				}
+				if prev.ReservationID != "" && (prev.ReservationID != ws.ReservationID ||
+					prev.BuildID != ws.BuildID || prev.SpecRevision != ws.SpecRevision) {
+					// A new instance generation starts with fresh evidence.
+					prev = Observed{}
+				}
 				prev.NeverCreated++
+				prev.BuildID, prev.ReservationID, prev.SpecRevision = ws.BuildID, ws.ReservationID, ws.SpecRevision
 				prev.LastSeen = now
 				next.Observed[ws.ID] = prev
+				threshold := c.ReleaseAfterMisses
+				if threshold <= 0 {
+					threshold = 2
+				}
+				if prev.NeverCreated < threshold || ws.BuildID == "" || ws.ReservationID == "" {
+					continue
+				}
+				released, err := c.Policy.ReleaseNeverCreated(ctx, ws.ID, policy.NeverCreatedReleaseRequest{
+					WorkspaceID: ws.ID, CoderUserID: user.UserID, Namespace: user.Namespace,
+					BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision,
+					ScanID: scanID, ListComplete: true, Pods: []string{}, Controllers: []string{},
+					Jobs: []string{}, ObservedAt: now, Reason: "no_pod_or_controller_in_complete_scans",
+				})
+				if err != nil {
+					// Keep the evidence and retry on a later scan.
+					c.mu.Lock()
+					c.stats.Errors++
+					c.mu.Unlock()
+					continue
+				}
+				if released {
+					prev.NeverCreatedReleased = true
+					next.Observed[ws.ID] = prev
+					c.mu.Lock()
+					c.stats.NeverCreatedReleases++
+					c.mu.Unlock()
+				}
 				continue
 			}
 			prev.Misses++

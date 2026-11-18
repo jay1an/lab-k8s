@@ -61,6 +61,8 @@ type WorkspaceProjection struct {
 	ID            string `json:"id"`
 	State         string `json:"state"`
 	SpecRevision  int64  `json:"spec_revision"`
+	BuildID       string `json:"build_id,omitempty"`
+	ReservationID string `json:"reservation_id,omitempty"`
 	Pool          string `json:"pool"`
 	CPUMillicores int64  `json:"cpu_millicores"`
 	MemoryBytes   int64  `json:"memory_bytes"`
@@ -306,6 +308,44 @@ type ReleasedRequest struct {
 	Reason        string    `json:"reason"`
 	ObservedAt    time.Time `json:"observed_at"`
 	ScanID        string    `json:"scan_id"`
+}
+
+// NeverCreatedReleaseRequest is the R15 contract for a reservation that never
+// produced any trusted Pod observation. All three lists must be complete and
+// empty; the Policy server independently verifies the official build state.
+type NeverCreatedReleaseRequest struct {
+	WorkspaceID         string    `json:"workspace_id"`
+	CoderUserID         string    `json:"coder_user_id"`
+	Namespace           string    `json:"namespace"`
+	BuildID             string    `json:"build_id"`
+	ReservationID       string    `json:"reservation_id"`
+	SpecRevision        int64     `json:"spec_revision"`
+	ScanID              string    `json:"scan_id"`
+	ListComplete        bool      `json:"list_complete"`
+	Pods                []string  `json:"pods"`
+	Controllers         []string  `json:"controllers"`
+	Jobs                []string  `json:"jobs"`
+	ObservedAt          time.Time `json:"observed_at"`
+	Reason              string    `json:"reason,omitempty"`
+	WorkspaceTerminated bool      `json:"workspace_terminated,omitempty"`
+}
+
+// ReleaseNeverCreated calls the R15 endpoint. Non-2xx responses come back as
+// *Error so the controller can keep its evidence and retry.
+func (c *Client) ReleaseNeverCreated(ctx context.Context, workspaceID string, req NeverCreatedReleaseRequest) (bool, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return false, err
+	}
+	out := struct {
+		Released bool `json:"released"`
+	}{}
+	_, err = c.do(ctx, http.MethodPost,
+		"/internal/v1/workspaces/"+url.PathEscape(workspaceID)+"/released-never-created", body, &out)
+	if err != nil {
+		return false, err
+	}
+	return out.Released, nil
 }
 
 // ReleaseWorkspace reports that one exact workspace instance disappeared.
