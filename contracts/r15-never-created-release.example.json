@@ -11,5 +11,6 @@
   "controllers": [],
   "jobs": [],
   "observed_at": "2026-11-18T12:00:00Z",
-  "reason": "build failed before any Pod was created"
+  "reason": "build failed before any Pod was created",
+  "workspace_terminated": true
 }

@@ -4,20 +4,75 @@
   "title": "Never-created reservation release request",
   "type": "object",
   "additionalProperties": false,
-  "required": ["workspace_id", "coder_user_id", "namespace", "build_id", "reservation_id", "spec_revision", "scan_id", "list_complete", "pods", "controllers", "jobs", "observed_at"],
+  "required": [
+    "workspace_id",
+    "coder_user_id",
+    "namespace",
+    "build_id",
+    "reservation_id",
+    "spec_revision",
+    "scan_id",
+    "list_complete",
+    "pods",
+    "controllers",
+    "jobs",
+    "observed_at"
+  ],
   "properties": {
-    "workspace_id": {"type": "string", "format": "uuid"},
-    "coder_user_id": {"type": "string", "format": "uuid"},
-    "namespace": {"type": "string", "pattern": "^coder-u-[0-9a-f-]{36}$"},
-    "build_id": {"type": "string", "format": "uuid"},
-    "reservation_id": {"type": "string", "format": "uuid"},
-    "spec_revision": {"type": "integer", "minimum": 1},
-    "scan_id": {"type": "string", "format": "uuid"},
-    "list_complete": {"const": true},
-    "pods": {"type": "array", "maxItems": 0},
-    "controllers": {"type": "array", "maxItems": 0},
-    "jobs": {"type": "array", "maxItems": 0},
-    "observed_at": {"type": "string", "format": "date-time"},
-    "reason": {"type": "string", "maxLength": 2000}
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "coder_user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "namespace": {
+      "type": "string",
+      "pattern": "^coder-u-[0-9a-f-]{36}$"
+    },
+    "build_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "spec_revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scan_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "list_complete": {
+      "const": true
+    },
+    "pods": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "controllers": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "jobs": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "workspace_terminated": {
+      "type": "boolean",
+      "description": "true only after the official workspace stop/delete completed; required when the original build status is succeeded/start"
+    }
   }
 }

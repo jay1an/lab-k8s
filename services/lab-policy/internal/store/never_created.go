@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"lab.internal/lab-policy/internal/model"
 )
@@ -14,18 +15,19 @@ import (
 // a trusted Pod observation. The caller (W3) must additionally prove the
 // official build ended and complete pod/controller lists were empty.
 type NeverCreatedReleaseRequest struct {
-	WorkspaceID   uuid.UUID `json:"workspace_id"`
-	CoderUserID   uuid.UUID `json:"coder_user_id"`
-	Namespace     string    `json:"namespace"`
-	BuildID       uuid.UUID `json:"build_id"`
-	ReservationID uuid.UUID `json:"reservation_id"`
-	SpecRevision  int64     `json:"spec_revision"`
-	ScanID        uuid.UUID `json:"scan_id"`
-	ListComplete  bool      `json:"list_complete"`
-	Pods          []string  `json:"pods"`
-	Controllers   []string  `json:"controllers"`
-	Jobs          []string  `json:"jobs"`
-	ObservedAt    time.Time `json:"observed_at"`
+	WorkspaceID         uuid.UUID `json:"workspace_id"`
+	CoderUserID         uuid.UUID `json:"coder_user_id"`
+	Namespace           string    `json:"namespace"`
+	BuildID             uuid.UUID `json:"build_id"`
+	ReservationID       uuid.UUID `json:"reservation_id"`
+	SpecRevision        int64     `json:"spec_revision"`
+	ScanID              uuid.UUID `json:"scan_id"`
+	ListComplete        bool      `json:"list_complete"`
+	Pods                []string  `json:"pods"`
+	Controllers         []string  `json:"controllers"`
+	Jobs                []string  `json:"jobs"`
+	ObservedAt          time.Time `json:"observed_at"`
+	WorkspaceTerminated bool      `json:"workspace_terminated,omitempty"`
 }
 
 func (s *PG) ReleaseNeverCreated(ctx context.Context, req NeverCreatedReleaseRequest, now time.Time) (bool, *model.Reservation, error) {
@@ -46,7 +48,7 @@ func (s *PG) ReleaseNeverCreated(ctx context.Context, req NeverCreatedReleaseReq
 	}
 	defer tx.Rollback(ctx)
 	r, err := lockedReservationTx(ctx, tx, req.ReservationID)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil, model.NewError(model.CodeNotFound, "no such reservation")
 	}
 	if err != nil {

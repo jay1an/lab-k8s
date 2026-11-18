@@ -44,11 +44,6 @@ func (s *Server) handleWorkspaceNeverCreatedReleased(w http.ResponseWriter, r *h
 		writeErr(w, r, model.NewError(model.CodeUnavailable, "cannot verify the official build").WithRetryable())
 		return
 	}
-	if build.WorkspaceID != ws || (build.Status != "failed" && build.Status != "canceled" &&
-		!(build.Status == "succeeded" && (build.Transition == "stop" || build.Transition == "delete"))) {
-		writeErr(w, r, model.NewError(model.CodeConflict, "build is not terminal failed/canceled/stopped"))
-		return
-	}
 	workspace, err := s.Coder.Workspace(r.Context(), ws)
 	if err != nil {
 		writeErr(w, r, model.NewError(model.CodeUnavailable, "cannot verify the official workspace").WithRetryable())
@@ -56,6 +51,13 @@ func (s *Server) handleWorkspaceNeverCreatedReleased(w http.ResponseWriter, r *h
 	}
 	if workspace.OwnerID != body.CoderUserID {
 		writeErr(w, r, model.NewError(model.CodeAccessDenied, "workspace owner mismatch"))
+		return
+	}
+	terminal := build.Status == "failed" || build.Status == "canceled" ||
+		(build.Status == "succeeded" && (build.Transition == "stop" || build.Transition == "delete")) ||
+		(build.Status == "succeeded" && build.Transition == "start" && body.WorkspaceTerminated)
+	if build.WorkspaceID != ws || !terminal {
+		writeErr(w, r, model.NewError(model.CodeConflict, "build is not terminal failed/canceled/stopped"))
 		return
 	}
 	ok, res, err := s.Store.ReleaseNeverCreated(r.Context(), body.NeverCreatedReleaseRequest, s.now())
