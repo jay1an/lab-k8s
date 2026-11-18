@@ -1,5 +1,9 @@
 # Coder 项目状态
 
+**R14K主机续接：资源空间、盘级配额与后台服务已接通；Home目录修正后重试。** [现场记录](reports/COORDINATOR-R14K.md)。helper真实路径已实际通过，内核配额accounting/enforcement均开启，三个存储服务active；原Home首次尝试因目录被umask建成0700而失败。已修安装模式并准备专用resume，经正常管理员接口重试并读取per-project限额，不重做镜像/部署或改SQL。等待用户终端执行，Home尚未READY，全部worker本轮已关闭，数据/身份/预算保留。以下为历史。
+
+**R14K：两名测试用户资源空间已真正就绪；Home接入待主机预检重试。** [验收与现场结果](reports/COORDINATOR-R14K.md)。全部worker修订通过，存储两组55项、真实API全链27次dry-run通过；Runtime及最小存储权限已接通。主机安装停在helper快捷路径与严格保护不兼容，统筹已修为固定版本路径并请用户同命令重试；存储服务尚未启动，Home未READY。原数据/身份/预算/任务保持，未发布模板或创建工作区。以下为历史。
+
 **R14J：UID恢复与Runtime选主修订通过，修正版Runtime镜像已准备。** [验收](reports/COORDINATOR-R14J.md)、[接入步骤](coordination/PREPARE-HOME-R14H.md)。52项存储及Runtime目标检查通过；等用户终端导入单镜像后恢复真实资源空间。两用户NFS接入补测发现导出覆盖、续行解析和失败缓存三处缺口，只原W1定点修复；Home安装阶段已阻断，不启用已知有错版本。当前没有本轮root/集群写，线上Policy/Portal保持，Runtime仍暂停0，Home未READY；旧数据/预算/任务不变。以下为历史。
 
 **R14现场：权限服务和新门户已上线，真实网页7项通过；Home仍未就绪。** [现场结果](reports/COORDINATOR-R14H.md)、[实际回退](coordination/executed/R14F/README.md)。真实候选库已备份并升级1—7，目标/任务/身份及12PV12PVC保持；页面已分开设定与实际上限。Runtime首启被真实Lease微秒格式校验挡住，已暂停0，未创建两用户Namespace；原W3定点修，W1只补真实UID下的中断恢复。W2/W4关闭，不新worker、不重做旧矩阵/整包SHA。未写个人文件/NFS/准入/模板/工作区或网关。以下为历史。

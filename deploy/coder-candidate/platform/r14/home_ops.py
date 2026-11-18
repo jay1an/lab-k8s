@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import secrets
 import shutil
+import stat
 import subprocess
 import time
 import urllib.request
@@ -27,11 +29,27 @@ def private(path, data, uid=None, gid=None):
         os.chown(path, uid, gid)
 
 
+def install_directory(path, mode):
+    """mkdir respects umask; set the reviewed mode explicitly after creation."""
+    path=Path(path)
+    if not path.exists():
+        path.mkdir(mode=mode)
+        path.chmod(mode)
+
+
 def check(bundle, plan):
     if len(plan['images']) != 1 or plan['images'][0]['name'] != 'lab-runtime':
         raise ValueError('only the replacement Runtime image may be imported')
     ops.image_check(bundle, plan['images'][0])
     cfg = ops.load(bundle, 'manifests/executor.json')
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}',plan['release_name']):
+        raise ValueError('invalid storage release name')
+    immutable_helper='/opt/lab-storage/releases/'+plan['release_name']+'/quota-helper'
+    if cfg['helper'] not in ('/opt/lab-storage/releases/current/quota-helper',immutable_helper):
+        raise ValueError('quota helper is outside the reviewed release')
+    # The preflight deliberately rejects symlinks in every helper ancestor.
+    # Keep ExecStart's root-owned current link, but pin the privileged helper.
+    cfg['helper']=immutable_helper
     if (cfg['storage']['storage_root'] != '/data/lab-storage-platform' or
             cfg['storage']['nfs_server'] != '10.0.0.179' or cfg['applyPublicClaims']):
         raise ValueError('unexpected storage scope')
@@ -156,8 +174,12 @@ def host(bundle, plan, cfg):
         if p.is_symlink() or (p.exists() and (not p.is_dir() or p.stat().st_uid!=0)):
             raise ValueError('unexpected storage path ownership')
     existing=Path('/etc/lab-storage/executor.json')
-    if existing.exists() and json.loads(existing.read_text()) != cfg:
-        raise ValueError('existing executor config differs; review instead of overwriting')
+    if existing.exists():
+        saved=json.loads(existing.read_text())
+        if saved.get('helper')=='/opt/lab-storage/releases/current/quota-helper':
+            saved['helper']=cfg['helper']
+        if saved!=cfg:
+            raise ValueError('existing executor config differs; review instead of overwriting')
     fragment=Path(cfg['nfsExport']['exportsFile'])
     if fragment.exists() and (fragment.is_symlink() or '# BEGIN lab-storage managed exports' not in fragment.read_text()):
         raise ValueError('existing export fragment is not managed by this executor')
@@ -167,8 +189,7 @@ def host(bundle, plan, cfg):
     as_operator(bundle,plan,'control')
     print('3/4 installing the storage executor and its private configuration',flush=True)
     for path,mode in [('/data/lab-storage-platform',0o755),('/var/lib/lab-storage',0o700),('/etc/lab-storage',0o700)]:
-        p=Path(path)
-        if not p.exists():p.mkdir(mode=mode)
+        install_directory(path,mode)
     release=Path('/opt/lab-storage/releases')/plan['release_name']
     if not release.exists():
         ops.run(['sh',bundle/'payload/deploy/storage/candidate/install.sh','--source',bundle/'payload',
@@ -177,30 +198,62 @@ def host(bundle, plan, cfg):
         raise ValueError('incomplete existing release; inspect before retrying')
     if Path('/opt/lab-storage/releases/current').resolve() != release:
         raise ValueError('unexpected installed current release')
+    private(existing,json.dumps(cfg,indent=2),0,0)
     for source,dest in [('kubeconfig','kubeconfig'),('runner-token','runner-token'),('executor-token','token')]:
         private(Path('/etc/lab-storage')/dest,(bundle/'private'/source).read_bytes(),0,0)
     for unit in ['lab-storage-executor','lab-storage-runner']:
         dropin=Path('/etc/systemd/system')/(unit+'.service.d')/'r14h-host.conf'
         dropin.parent.mkdir(mode=0o755,parents=True,exist_ok=True)
         shutil.copyfile(bundle/'manifests/storage-host.conf',dropin);dropin.chmod(0o644)
-    verify=json.loads(ops.run([release/'lab-storagectl','--config','/etc/lab-storage/executor.json','verify']))
-    if not verify['hostQuotaReady']:
-        raise RuntimeError('real quota enforcement preflight failed')
+    probe=subprocess.run([str(release/'lab-storagectl'),'--config','/etc/lab-storage/executor.json','verify'],
+                         env=ops.ENV,capture_output=True,text=True)
+    try:
+        verify=json.loads(probe.stdout)
+    except ValueError:
+        ops.save(bundle,'host-quota-failure.json',{'stdout':probe.stdout[-4000:],'stderr':probe.stderr[-4000:]})
+        raise RuntimeError('quota preflight did not return a report; see host-quota-failure.json') from None
     ops.save(bundle,'host-quota-ready.json',verify)
+    if probe.returncode or not verify['hostQuotaReady']:
+        raise RuntimeError('real quota preflight: '+'; '.join(verify.get('blockers') or ['failed']))
     ops.run(['systemctl','daemon-reload'])
     print('4/4 starting the executor and processing the existing Home task',flush=True)
     ops.run(['systemctl','enable','--now',*UNITS])
+    finish_home(bundle,plan,cfg,release)
+
+
+def resume_home(bundle,plan,cfg):
+    if plan.get('home_blocked_reason'):
+        raise ValueError('Home installation blocked: '+plan['home_blocked_reason'])
+    if os.geteuid()!=0:
+        raise ValueError('terminal sudo is required for the directory correction')
+    path=Path(cfg['storage']['storage_root'])
+    metadata=path.lstat()
+    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid!=0 or stat.S_IMODE(metadata.st_mode) not in (0o700,0o755):
+        raise ValueError('unexpected dedicated storage root; refusing permission changes')
+    path.chmod(0o755)  # The reviewed storage contract requires this exact root mode.
+    ops.save(bundle,'directory-mode-corrected.json',{'path':str(path),'mode':'0755','recursive':False})
+    ops.run(['systemctl','start',*UNITS])
+    print('corrected the dedicated directory; retrying through the normal Portal API',flush=True)
+    as_operator(bundle,plan,'retry')
+    finish_home(bundle,plan,cfg,Path('/opt/lab-storage/releases')/plan['release_name'])
+
+
+def finish_home(bundle,plan,cfg,release):
     for _ in range(40):
         result=json.loads(as_operator(bundle,plan,'status'))
         if any(u['owner']==plan['pending_home_owner'] and u['home_ready'] for u in result['users']):
             bindings=json.loads(ops.run([release/'lab-storagectl','--config','/etc/lab-storage/executor.json','bindings']))
             quotas=[]
             for row in bindings['managed']:
+                if row['coder_user_id']!=plan['pending_home_owner'] or row['state']!='READY':
+                    continue
                 q=json.loads(ops.run([release/'quota-helper','get',cfg['device'],str(row['project_id'])]))
                 if q['blocks']*1024 != row['quota_mib']*(1<<20):
                     raise RuntimeError('kernel hard quota differs from the registered limit')
                 quotas.append({'owner':row['coder_user_id'],'uid':row['uid'],'project_id':row['project_id'],
                                'hard_limit_bytes':q['blocks']*1024,'kernel_readback':True})
+            if not quotas:
+                raise RuntimeError('the ready Home has no matching executor binding')
             ops.save(bundle,'home-ready.json',{'status':result,'kernel_quotas':quotas})
             ops.save(bundle,'host-executed.json',{'runtime_ready':True,'storage_installed':True,
                                                'existing_home_task_completed':True,'gateway_changed':False})
@@ -213,11 +266,11 @@ def host(bundle, plan, cfg):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle',type=Path,required=True)
-    parser.add_argument('--phase',choices=['host','import','runtime','control','status'],default='host')
+    parser.add_argument('--phase',choices=['host','import','runtime','control','status','resume','retry'],default='host')
     parser.add_argument('--execute',action='store_true')
     args=parser.parse_args();os.umask(0o077)
     b=args.bundle.resolve();plan=ops.load(b,'PLAN.json');cfg=check(b,plan)
-    if args.execute and args.phase in ('runtime','control','host') and plan.get('runtime_blocked_reason'):
+    if args.execute and args.phase in ('runtime','control','host','resume') and plan.get('runtime_blocked_reason'):
         raise ValueError('Runtime update blocked: '+plan['runtime_blocked_reason'])
     if not args.execute:
         print(json.dumps({'preflight':True,'executed':False,'images':1,'storage_root':cfg['storage']['storage_root'],
@@ -227,7 +280,23 @@ def main():
     elif args.phase=='runtime':control(b,plan,runtime_only=True)
     elif args.phase=='control':control(b,plan)
     elif args.phase=='status':print(json.dumps(status(b,plan)))
-    else:host(b,plan,cfg)
+    elif args.phase=='retry':
+        result=ops.run(['python3',b/'tools/retry-home.py','--bundle',b,'--retry'])
+        print(result.decode().strip())
+    else:
+        try:
+            if args.phase=='resume':resume_home(b,plan,cfg)
+            else:host(b,plan,cfg)
+        except Exception as error:
+            if os.geteuid()==0:
+                units={}
+                for unit in UNITS:
+                    result=subprocess.run(['journalctl','-u',unit,'--since','10 minutes ago',
+                                           '--no-pager','-n','60'],env=ops.ENV,capture_output=True,text=True)
+                    units[unit]=result.stdout[-12000:]
+                ops.save(b,'host-failure.json',{'error':str(error),'unit_logs':units,
+                                              'data_deleted':False})
+            raise
 
 
 if __name__=='__main__':

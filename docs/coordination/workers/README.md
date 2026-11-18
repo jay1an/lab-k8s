@@ -1,5 +1,7 @@
 # Worker 提示词
 
+**R14K所有原worker本轮已验收关闭，暂无新派工。** [最新结果](../../reports/COORDINATOR-R14K.md)。W1多用户NFS/读回及原恢复通过；W3全namespaced投影/真实API27次dry-run通过。两用户资源空间、盘级配额与三个后台服务已接通。统筹安装器的helper快捷路径已修、目录umask问题也已修，专用resume将正常重试Home；不把安装问题重新派给worker，不新增worker/旧矩阵/整包SHA。Home尚未READY，数据保留。
+
 **R14J仅原W1：[NFS多用户交付与读回](R14J-W1-nfs-delivery.md)。** [结果](../../reports/COORDINATOR-R14J.md)。W1原52项/真实UID恢复、W3 MicroTime与相关Runtime检查已通过；W2/W3/W4关闭，不重做。新3项真实Provisioner/ExportManager失败：第二人覆盖第一人导出、exportfs续行漏解析、MISMATCH仍完成READY缓存。只补这条末端接线，不新增worker/现场写/旧认证或全包SHA。统筹同时准备单Runtime导入恢复，Home安装阶段已明确阻断，原数据保留。
 
 **R14H当前仅原W3/W1，各补一处实际缺口。** [现场报告](../../reports/COORDINATOR-R14H.md)。W3：[Lease MicroTime](R14H-W3-live-lease.md)（真实API9位拒绝/6位通过，新Runtime已暂停0）；W1：[真实绑定UID的中断恢复](R14H-W1-bound-uid-resume.md)（上轮完整绑定保护已过，保留它，只补保存证据恢复）。W2/W4关闭、Policy/Portal已上线且真实浏览器7项过，不重派/不新worker。不要重做wire/前端/全包SHA，不现场写。Home尚未READY。
