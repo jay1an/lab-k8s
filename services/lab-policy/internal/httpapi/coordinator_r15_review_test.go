@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -48,6 +49,72 @@ func TestCoordinatorR15ImageRequestRetryIsIdempotent(t *testing.T) {
 	}
 	if ids[0] == uuid.Nil || ids[0] != ids[1] {
 		t.Fatalf("same identity/key/body created two tickets: %v", ids)
+	}
+}
+
+// A browser retry can overlap the first request while its response is delayed.
+// The same idempotency key must serialize the effect, not only cache it later.
+func TestCoordinatorR15ConcurrentImageRequestRetry(t *testing.T) {
+	e := newEnv(t)
+	// Model an ordinary slow insert so the retry overlaps the first effect.
+	// This fixture exists only in the review test's isolated database/schema.
+	_, err := e.st.Pool().Exec(t.Context(), `CREATE FUNCTION r15_review_delay() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN PERFORM pg_sleep(0.1); RETURN NEW; END $$;
+		CREATE TRIGGER r15_review_delay BEFORE INSERT ON image_requests FOR EACH ROW EXECUTE FUNCTION r15_review_delay()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.st.Pool().Exec(t.Context(), `DROP TRIGGER r15_review_delay ON image_requests; DROP FUNCTION r15_review_delay()`)
+	token := e.login(t, coder.User{ID: uuid.New(), Username: "concurrent-review", Status: "active"})
+	if code, body := e.userDo(t, "GET", "/api/v2/lab/platform/me", token, nil); code != 200 {
+		t.Fatalf("identity setup: %d %s", code, body)
+	}
+	start := make(chan struct{})
+	type result struct {
+		id     uuid.UUID
+		status int
+		err    error
+	}
+	results := make(chan result, 8)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			req, err := http.NewRequest(http.MethodPost, e.public.URL+"/api/v2/lab/platform/image-requests", strings.NewReader(`{"purpose":"overlapping retry","base_environment":"cpu-dev"}`))
+			if err != nil {
+				results <- result{err: err}
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Coder-Session-Token", token)
+			req.Header.Set("Idempotency-Key", "coordinator-r15-concurrent")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				results <- result{err: err}
+				return
+			}
+			var ticket struct {
+				ID uuid.UUID `json:"request_id"`
+			}
+			err = json.NewDecoder(resp.Body).Decode(&ticket)
+			resp.Body.Close()
+			results <- result{id: ticket.ID, status: resp.StatusCode, err: err}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	ids := map[uuid.UUID]bool{}
+	for r := range results {
+		if r.err != nil || (r.status != 200 && r.status != 201) || r.id == uuid.Nil {
+			t.Fatalf("retry response: status=%d id=%s err=%v", r.status, r.id, r.err)
+		}
+		ids[r.id] = true
+	}
+	if len(ids) != 1 {
+		t.Fatalf("one identity/key/body concurrently created %d distinct tickets", len(ids))
 	}
 }
 

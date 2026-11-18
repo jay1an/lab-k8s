@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R15F：CPU修订验收通过，单Runtime镜像待用户终端导入；其余按R15G定点继续**：先读 `docs/reports/COORDINATOR-R15F.md`、`docs/coordination/workers/ROUND15-CONTINUE.md`，基线 `coordination-round15f-cpu-ready-v1`。Runtime Go/中央UPDATE与伪造旧身份、Terraform离线8项、前端类型及目标5项、Policy串行4项均过；新增并发同key慢插入回归真实产生8单，原W2需数据库级原子修复，GPU型号请求/Grant/binding/Decision仍未贯通。W1未有实际新OCI，Node24/dsh及下载构建继续；W4独立客户端/版本管理先做，型号表单等W2可执行契约。**W1/W2/W4提示词可同步发送，W3当前CPU修订关闭，后续GPU消费只等W2契约，不等整批完工；不新增worker/自动消息。** 统筹CPU使用已有缓存镜像，单Runtime包 `target/prepare-runtime-r15f` 源码54337f3、镜像7266cc33…36a5c，预检及真实patch server dry-run过；已请终端import，此记录时无imported.json，不能当已激活。收到实际导入证据后普通权限activate，再准入/发布/CPU生命周期；不重做Home/身份/网关。线上仍旧Runtime a5f61976…b4e634、两Home READY100GiB，其他新模块仅QA。下载仍Mac7890统一队列总5MB/s，无新增下载/生产库写。
+
 - **派工必须说明并行和先后依赖**：用户要求每次交worker提示词时，同时明确“全部同步发送”还是“分批发送”，并逐项写出谁可以立即开始、谁的哪一部分需要谁先交付、前置只需契约/样例还是必须完整实现。不能只给四份提示词让用户猜顺序。优先允许独立部分并行；等待契约不等于等待整个worker完成。对原四worker复用/是否需新增也一并说明。
 
 - **R15已合流验收但未整体通过，原四worker按R15F收口**：读 `docs/reports/COORDINATOR-R15.md`、`docs/coordination/workers/ROUND15-FIXES.md` 及自己的R15F文件，基线 `coordination-round15-review-v1`。中央只合新提交（W4补齐漏报骨架依赖的最终R15文件），新代码尚未部署。W3静态CEL真实API5/5、原Terraform gate5/5过，4临时VAP/Binding已删除；新实际Go Handler测试合法已调度PodUPDATE仍误拒(其余3过)，原W3先单独小修，不再扩写自制CEL解释器；自身catalog点号key被变量验证拒，console虽exit0但有Error。W2随机独立库原2过、中央2失败(同key重复单、随机不存在模板UUID可publish)，库已DROP；GPU型号Grant/binding/Decision仍未实现，需先可执行增量契约给W3/W4。W4类型/原2fixture过，中央App3失败(说明丢失、base必填不一致、live200仍假待接入)，还缺交付/版本管理/型号表单/统一客户端。W1verify仅文件绿，实际OCI为Debian13/Python3.13、没系统npm/jupyter及所填entrypoint，配方缺离线cache会联网；本地VSCode/Jupyter OCI和Node tar准确路径已给，先真构建/只读非rootsmoke，Registry草案权限不伪称已隔离。所有新功能不冒充上线，Home两人READY100Gi/预算/旧策略保持，两NS无Pod，未Root/导入/生产库/网关或新包下载。继续原4worker，无新增/自动消息，下载仍唯一队列Mac7890总5MB/s，不重做Home/身份/SHA。

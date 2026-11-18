@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15F：CPU修订通过，单控制服务镜像已备妥；目录、型号授权和管理页继续。** [验收报告](reports/COORDINATOR-R15F.md)、[发送顺序与提示词](coordination/workers/ROUND15-CONTINUE.md)。Runtime目标回归和全部Go包、离线模板8项、前端类型/目标5项及Policy串行4项通过；并发同key请求仍产生8张单，需W2定点修复。W1尚无完整新镜像，具体GPU型号权限链和W4管理页尚未完成，均未上线。原W1/W2/W4现在可同步继续，W4型号表单等W2可执行契约，原W3当前CPU任务关闭；CPU使用已有镜像，不等新环境功能。单Runtime更新包 `target/prepare-runtime-r15f` 已通过只读预检与真实image patch server dry-run，等待用户终端sudo导入；当前未有导入记录、尚未激活，线上旧Runtime仍1/1。两Home READY/各100GiB、预算和原数据保留，不重做存储/账号/网关或整包SHA。以下为历史。
+
 **R15验收未整体通过，原四worker按R15F继续，当前线上保持R14L。** [结果](reports/COORDINATOR-R15.md)、[修订提示词](coordination/workers/ROUND15-FIXES.md)。静态CEL真实API5项和原Terraform gate5项通过，但Go Webhook仍误拒已调度Pod正常更新，自身catalog示例也校验失败；新后端重复建单/虚假模板可发布、新页面丢说明/必填不一致/假未接入均有中央功能回归。具体GPU型号申请授权链未实现；镜像配方与真实缓存底座不一致、尚未构建。只合流QA，不部署新模块，Home两用户READY/100GiB和原预算/数据保持；临时4个限定策略均已清理，合成测试库已DROP，无root/新镜像下载。不新增worker，W3小修先交、W2契约先给W4，保持总5MB/s下载约束。
 
 **R15补充：支持具体GPU型号的完整链路已加入原提示词，尚未实现。** [要求](coordination/GPU-TYPES-R15.md)。用户尚未转发，本轮原四提示词已同步更新；选择型号/显存/整卡数量必须进入申请审批与真实调度，等级仅标签。现场只登记4张T4；当前型号授权约束未贯通，不能把模板有selector当异构GPU分配已完成。W3仍先交CPU CEL小修，同节点混卡精确分配先标不支持，不新增worker/现场写。
