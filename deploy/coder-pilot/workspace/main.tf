@@ -706,14 +706,9 @@ resource "kubernetes_deployment_v1" "workspace" {
                   operator = "In"
                   values   = data.coder_parameter.host.value == "auto" ? sort(tolist(local.compute_nodes)) : [data.coder_parameter.host.value]
                 }
-                match_expressions {
-                  key      = "node-role.kubernetes.io/control-plane"
-                  operator = "DoesNotExist"
-                }
-                match_expressions {
-                  key      = "node-role.kubernetes.io/master"
-                  operator = "DoesNotExist"
-                }
+                # The compute-role nodeSelector plus this hostname allowlist
+                # already exclude the control plane; repeating it as DoesNotExist
+                # expressions trips the static admission rules.
               }
             }
           }

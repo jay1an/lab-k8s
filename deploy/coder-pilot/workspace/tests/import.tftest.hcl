@@ -21,8 +21,9 @@ mock_provider "external" {
   }
 }
 variables {
-  compute_node    = "lab-t4-01"
-  workspace_image = "workspace@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  compute_node            = "lab-t4-01"
+  alternate_compute_nodes = ["lab-t4-02"]
+  workspace_image         = "workspace@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 }
 override_data {
   target = data.coder_parameter.cpu
@@ -81,6 +82,25 @@ run "real_start_keeps_the_gate" {
   assert {
     condition     = length(data.external.lab_policy_admit) == 1
     error_message = "a real start must always run the gate"
+  }
+  assert {
+    condition     = length(kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].required_during_scheduling_ignored_during_execution[0].node_selector_term[0].match_expressions) == 1
+    error_message = "the pod affinity must only keep the hostname allowlist; duplicate control-plane exclusions break the static rules"
+  }
+  assert {
+    condition = (
+      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].required_during_scheduling_ignored_during_execution[0].node_selector_term[0].match_expressions[0].key == "kubernetes.io/hostname" &&
+      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].required_during_scheduling_ignored_during_execution[0].node_selector_term[0].match_expressions[0].operator == "In" &&
+      sort(tolist(kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].required_during_scheduling_ignored_during_execution[0].node_selector_term[0].match_expressions[0].values)) == tolist(["lab-t4-01", "lab-t4-02"])
+    )
+    error_message = "the allowlist must contain exactly the two verified compute nodes"
+  }
+  assert {
+    condition = (
+      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].node_selector["lab.example/role"] == "compute" &&
+      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].node_selector["kubernetes.io/arch"] == "amd64"
+    )
+    error_message = "the compute role and amd64 selectors must stay"
   }
 }
 
