@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,9 +14,10 @@ import (
 )
 
 type fakeAPI struct {
-	mu    sync.Mutex
-	lease map[string]any // nil until created
-	rv    int
+	mu           sync.Mutex
+	lease        map[string]any // nil until created
+	rv           int
+	createStatus int // when set, POST returns this status instead of creating
 }
 
 func (f *fakeAPI) server(t *testing.T) *httptest.Server {
@@ -32,6 +34,11 @@ func (f *fakeAPI) server(t *testing.T) *httptest.Server {
 			}
 			_ = json.NewEncoder(w).Encode(f.lease)
 		case http.MethodPost:
+			if f.createStatus != 0 {
+				w.WriteHeader(f.createStatus)
+				_, _ = w.Write([]byte(`{"message":"synthetic create failure"}`))
+				return
+			}
 			if f.lease != nil {
 				w.WriteHeader(http.StatusConflict)
 				_, _ = w.Write([]byte(`{"message":"already exists"}`))
@@ -133,5 +140,21 @@ func TestExpiredLeaseIsTakenOver(t *testing.T) {
 	}
 	if ok, _ := a.Acquire(context.Background()); ok {
 		t.Fatal("the old holder must lose the lease")
+	}
+}
+
+func TestNonConflictCreateFailureIsReturned(t *testing.T) {
+	api := &fakeAPI{createStatus: http.StatusForbidden}
+	elector, server := newElector(t, api, "a", time.Date(2026, 11, 18, 4, 0, 30, 0, time.UTC))
+	defer server.Close()
+	leader, err := elector.Acquire(context.Background())
+	if err == nil {
+		t.Fatal("a 403 on create must not be swallowed as a race")
+	}
+	if leader {
+		t.Fatal("a failed create cannot acquire leadership")
+	}
+	if !strings.Contains(err.Error(), "403") {
+		t.Fatalf("error should name the real status, got %v", err)
 	}
 }

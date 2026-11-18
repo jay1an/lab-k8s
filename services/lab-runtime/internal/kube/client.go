@@ -172,6 +172,12 @@ func statusError(method, path string, status int, body []byte) error {
 	return fmt.Errorf("%s %s: %d %s", method, path, status, message)
 }
 
+// IsAlreadyExists reports whether err is the API server's 409 response. It is
+// deliberately narrow: only a conflict is a benign creation race.
+func IsAlreadyExists(err error) bool {
+	return err != nil && strings.Contains(err.Error(), ": 409 ")
+}
+
 // ApplyObject creates or updates obj with server-side apply.
 func (c *Client) ApplyObject(ctx context.Context, fieldManager string, r Resource, namespace, name string, obj map[string]any) (map[string]any, error) {
 	body, err := json.Marshal(obj)

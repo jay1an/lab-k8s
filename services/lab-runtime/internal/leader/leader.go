@@ -100,8 +100,11 @@ func (e *Elector) Acquire(ctx context.Context) (bool, error) {
 	if !found {
 		lease := e.leaseObject(identity, now, "")
 		if _, err := e.Client.CreateObject(ctx, LeaseResource, e.Namespace, lease); err != nil {
-			// Someone else created it first; retry on the next interval.
-			return false, nil
+			if kube.IsAlreadyExists(err) {
+				// Someone else created it first; retry on the next interval.
+				return false, nil
+			}
+			return false, fmt.Errorf("create leader lease: %w", err)
 		}
 		e.logger().Info("acquired leader lease", "lease", e.Namespace+"/"+e.Name)
 		return true, nil
@@ -184,7 +187,9 @@ func (e *Elector) Run(ctx context.Context, fn func(context.Context) error) error
 
 // leaseObject builds the Lease body. resourceVersion is empty on create.
 func (e *Elector) leaseObject(identity string, now time.Time, resourceVersion string) map[string]any {
-	stamp := now.Format(time.RFC3339Nano)
+	// coordination/v1 Lease times are metav1.MicroTime: UTC with exactly six
+	// fractional digits. RFC3339Nano emits nine and the API server rejects it.
+	stamp := now.UTC().Format("2006-01-02T15:04:05.000000Z")
 	metadata := map[string]any{
 		"name":      e.Name,
 		"namespace": e.Namespace,
