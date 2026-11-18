@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15H：CPU模板真实导入通过，首次创建发现两条调度排除条件被误拒。** [结果](reports/COORDINATOR-R15H.md)、[原W3模板小修](coordination/workers/R15H-W3-cpu-affinity.md)。13项目标测试和候选官方导入/模板发布/成员不能修改均过；真实创建已完成身份、授权、预留和binding，但尚无Pod。对同一授权，保留compute/两计算节点名单、去两条冗余DoesNotExist的服务器预检通过，优先只修模板，不重导Runtime。失败试验已正常停止/删除、临时Service清理，CPU新建暂停；超过原expires_at后仍有2CPU/4GiB/1workspace预留：无Pod实例缺少可信退账路径，已纠正自动TTL判断。原W2先补小契约/后端，W3再接观察，不能伪造UID或SQL清零。两Home/100GiB与预算、14PV14PVC保持，真实文件/终端/运行中停止仍待验证。原W2/W3本次提示词可同步发送，W3调度先做、无Pod释放接线等W2契约；W1/W4已有任务继续，不新增worker。
+
 **R15G现场：Runtime已更新、限定准入已接通；CPU模板真实导入失败，仅原W3小修。** [现场结果](reports/COORDINATOR-R15G-LIVE.md)、[W3提示词](coordination/workers/R15G-W3-real-import.md)。用户导入true后新版控制服务rollout/两NamespaceReady通过；原两owner五准入对象已生效，真实provisioner API dry-run经Policy拒绝无binding，TLS/服务链正常。官方Coder模拟start导入会调用helper却没有真实workspace/build编号，当前模板的“空transition才是preview”假设错误；八项mock未覆盖。未创建模板/用户Pod、未开CPU池，不绕过gate。两Home/各100GiB、预算/账本、14PV/14PVC UID/spec/Bound及其他控制器均保留，三个存储unit active。原W3可与W1/W2/W4已有R15G同时继续，此任务不等GPU/新镜像，不新增worker。以下为历史。
 
 **R15F：CPU修订通过，单控制服务镜像已备妥；目录、型号授权和管理页继续。** [验收报告](reports/COORDINATOR-R15F.md)、[发送顺序与提示词](coordination/workers/ROUND15-CONTINUE.md)。Runtime目标回归和全部Go包、离线模板8项、前端类型/目标5项及Policy串行4项通过；并发同key请求仍产生8张单，需W2定点修复。W1尚无完整新镜像，具体GPU型号权限链和W4管理页尚未完成，均未上线。原W1/W2/W4现在可同步继续，W4型号表单等W2可执行契约，原W3当前CPU任务关闭；CPU使用已有镜像，不等新环境功能。单Runtime更新包 `target/prepare-runtime-r15f` 已通过只读预检与真实image patch server dry-run，等待用户终端sudo导入；当前未有导入记录、尚未激活，线上旧Runtime仍1/1。两Home READY/各100GiB、预算和原数据保留，不重做存储/账号/网关或整包SHA。以下为历史。
