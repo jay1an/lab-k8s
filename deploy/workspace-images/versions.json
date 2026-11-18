@@ -3,7 +3,7 @@
   "generatedAt": "2026-11-18",
   "series": {
     "cpu-dev": {
-      "status": "blocked-closure-download",
+      "status": "built-local-oci",
       "base": {
         "reference": "lab.local/workspace-cpu-vscode-web",
         "digest": "sha256:e0d1be69634eafcbba208a5d117735254032fd25e5aa5980523d01a4feb78da1",
@@ -29,7 +29,7 @@
           "install": "/opt/lab-tools/codex/0.170.0",
           "entry": "codex",
           "engine": "node >=16",
-          "status": "pending-offline-closure"
+          "status": "installed-verified"
         },
         "claude": {
           "npm": "@anthropic-ai/claude-code",
@@ -37,7 +37,7 @@
           "install": "/opt/lab-tools/claude/2.1.327",
           "entry": "claude",
           "engine": "node >=22.0.0",
-          "status": "pending-offline-closure"
+          "status": "installed-verified"
         },
         "dsh": {
           "npm": "@deepseek-ai/dsh",
@@ -45,7 +45,7 @@
           "install": "/opt/lab-tools/dsh/0.2.2-rc.1",
           "entry": "dsh",
           "note": "official developer preview; CLI only",
-          "status": "pending-offline-closure",
+          "status": "installed-verified",
           "engine": "node >=24.9.0 (24.22.3 satisfies)"
         },
         "jupyter": {
@@ -66,7 +66,25 @@
         "tar": "deploy/workspace-images/cpu-dev/offline/node/node-v24.22.3-linux-x64.tar.xz",
         "note": "satisfies dsh >=24.9; downloaded 31MB via proxy with lock"
       },
-      "statusReason": "npm closure reached 1.3GB and was still downloading after 18min; stopped to bound the attempt. Base OCI and Node are local; no image built."
+      "image": {
+        "reference": "lab.local/cpu-dev:r15j",
+        "id": "sha256:949a410bd36df9e930a09dbc401498d4f4fa1a83d741061a01b18a9b16b00f1d",
+        "ociArchive": "/home/jay1an/coder/target-r15j/cpu-dev.oci.tar",
+        "ociArchiveSha256": "37739fe2f65adac5273ecf6d99228c7f9381dd1215ebb2f91c809bd61db713ef",
+        "sizeBytes": 1700000000
+      },
+      "verified": {
+        "python": "3.13.5",
+        "codeServer": "4.145.2",
+        "jupyterlab": "4.6.6",
+        "codex": "0.170.0",
+        "claude": "2.1.327",
+        "dsh": "0.2.2-rc.1",
+        "uids": [
+          10000,
+          10001
+        ]
+      }
     },
     "cuda-dev": {
       "status": "blocked-driver-verification",
