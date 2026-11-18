@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R15G现场：Runtime与两owner准入已上线，真实模板导入仍需原W3小修**：读 `docs/reports/COORDINATOR-R15G-LIVE.md`、`docs/coordination/workers/R15G-W3-real-import.md`，基线 `coordination-round15g-live-import-v1`。用户单镜像import true后实际activate成功，两NamespaceReady/HomeReady；阶段B五准入及两CA CM生效、真实provisioner Deployment dry-run经Policy拒无binding，非TLS/服务故障。官方v2.38.7导入模拟start会触发helper，但无真实workspace/build ID，当前template_preview只判空transition错误；version5d2c066c…55e80 FAILED，无template/CPU pool/用户Pod。只恢复原W3用本机官方真实导入修模板，不改已过Runtime、不以缺身份allow/关gate绕过；不重做root/镜像/Home。原W1/W2/W4已有R15G可同时继续，CPU不等GPU wire/新image，无新增worker/自动消息。14PV14PVC/其他控制器及两Home/预算/账本保持，三个unit active，私有维护/成员会话已logout回收，公开OIDC-only保持；worker不得读取private/真实凭据或现场写。
+
 - **R15F：CPU修订验收通过，单Runtime镜像待用户终端导入；其余按R15G定点继续**：先读 `docs/reports/COORDINATOR-R15F.md`、`docs/coordination/workers/ROUND15-CONTINUE.md`，基线 `coordination-round15f-cpu-ready-v1`。Runtime Go/中央UPDATE与伪造旧身份、Terraform离线8项、前端类型及目标5项、Policy串行4项均过；新增并发同key慢插入回归真实产生8单，原W2需数据库级原子修复，GPU型号请求/Grant/binding/Decision仍未贯通。W1未有实际新OCI，Node24/dsh及下载构建继续；W4独立客户端/版本管理先做，型号表单等W2可执行契约。**W1/W2/W4提示词可同步发送，W3当前CPU修订关闭，后续GPU消费只等W2契约，不等整批完工；不新增worker/自动消息。** 统筹CPU使用已有缓存镜像，单Runtime包 `target/prepare-runtime-r15f` 源码54337f3、镜像7266cc33…36a5c，预检及真实patch server dry-run过；已请终端import，此记录时无imported.json，不能当已激活。收到实际导入证据后普通权限activate，再准入/发布/CPU生命周期；不重做Home/身份/网关。线上仍旧Runtime a5f61976…b4e634、两Home READY100GiB，其他新模块仅QA。下载仍Mac7890统一队列总5MB/s，无新增下载/生产库写。
 
 - **派工必须说明并行和先后依赖**：用户要求每次交worker提示词时，同时明确“全部同步发送”还是“分批发送”，并逐项写出谁可以立即开始、谁的哪一部分需要谁先交付、前置只需契约/样例还是必须完整实现。不能只给四份提示词让用户猜顺序。优先允许独立部分并行；等待契约不等于等待整个worker完成。对原四worker复用/是否需新增也一并说明。
