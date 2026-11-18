@@ -84,7 +84,9 @@ def main():
     me=json.loads(body);owner=plan['pending_home_owner'];home=me['home']
     if me['subject']['coder_user_id']!=owner or not me['subject']['is_admin']:
         raise ValueError('unexpected administrator identity')
-    result={'owner':owner,'state':home['status'],'task_id':home.get('provision_task_id'),'retried':False}
+    error=home.get('last_error') or {}
+    result={'owner':owner,'state':home['status'],'task_id':home.get('provision_task_id'),'retried':False,
+            'error_code':error.get('code'),'error_message':error.get('message')}
     if args.retry and home['status']=='FAILED':
         if not plan.get('retry_failed_task_id') or home.get('provision_task_id')!=plan['retry_failed_task_id']:
             raise ValueError('failed task differs from the reviewed request')
