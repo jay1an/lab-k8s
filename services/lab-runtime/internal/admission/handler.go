@@ -267,6 +267,44 @@ func instanceFromLabels(labels map[string]string) (instance, error) {
 // --- decision logic -----------------------------------------------------
 
 // Review decides one admission request. It never mutates policy state.
+
+// nodeNameUpdateAllowed reports whether an UPDATE merely keeps the placement the
+// scheduler already recorded. The old object must carry the same trusted owner
+// and workspace labels, so a forged old object cannot unlock placement.
+func nodeNameUpdateAllowed(req *admissionRequest, w *Workload, owner, workspaceID string) bool {
+	if req.Operation != "UPDATE" || w.PodSpec.NodeName == "" || len(req.OldObject) == 0 {
+		return false
+	}
+	old, err := parseObject(&admissionRequest{Kind: req.Kind, Object: req.OldObject, Namespace: req.Namespace, Operation: req.Operation})
+	if err != nil {
+		return false
+	}
+	if old.PodSpec.NodeName != w.PodSpec.NodeName {
+		return false
+	}
+	return w.PodLabels[project.OwnerIDLabel] == owner &&
+		w.PodLabels[project.WorkspaceIDLabel] == workspaceID &&
+		old.PodLabels[project.OwnerIDLabel] == owner &&
+		old.PodLabels[project.WorkspaceIDLabel] == workspaceID
+}
+
+// staticViolationsForRequest drops only the nodeName violation that a legal
+// scheduler-preserving UPDATE would otherwise trip.
+func staticViolationsForRequest(req *admissionRequest, w *Workload, c decision.Constraints, owner, workspaceID string) []Violation {
+	violations := StaticViolations(w, c)
+	if !nodeNameUpdateAllowed(req, w, owner, workspaceID) {
+		return violations
+	}
+	kept := violations[:0]
+	for _, v := range violations {
+		if v.Rule == RuleNodeName && v.Field == "spec.nodeName" {
+			continue
+		}
+		kept = append(kept, v)
+	}
+	return kept
+}
+
 func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionResponse {
 	resp := &admissionResponse{UID: req.UID, Allowed: true}
 
@@ -312,7 +350,7 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	}
 
 	// Cheap, backend-independent security screening first.
-	if violations := StaticViolations(workload, decision.Constraints{}); len(violations) > 0 {
+	if violations := staticViolationsForRequest(req, workload, decision.Constraints{}, info.Owner, workspaceID); len(violations) > 0 {
 		return h.denyViolations(resp, violations)
 	}
 
@@ -367,7 +405,7 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 
 	// Re-run the rules with the backend's constraints so claims, storage
 	// classes, GPU models and pod budgets are checked against real records.
-	if violations := StaticViolations(workload, verdict.Constraints); len(violations) > 0 {
+	if violations := staticViolationsForRequest(req, workload, verdict.Constraints, info.Owner, workspaceID); len(violations) > 0 {
 		return h.denyViolations(resp, violations)
 	}
 
