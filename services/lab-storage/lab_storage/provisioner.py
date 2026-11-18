@@ -159,7 +159,7 @@ class Provisioner:
                               "export": (user.get("export") or {}).get("state")})
             return model.result_document(user, task)
 
-    def _resize_binding(self, user, namespace, claim, volume):
+    def _resize_binding(self, user, namespace, claim, volume, saved_uid=None):
         """Return existing objects or raise unless every trusted binding field matches."""
         claim_object = self.kube.get("PersistentVolumeClaim", claim, namespace)
         pv = self.kube.get("PersistentVolume", volume)
@@ -184,11 +184,25 @@ class Provisioner:
             ref = spec.get("claimRef") or {}
             if ref.get("namespace") != namespace or ref.get("name") != claim:
                 raise Conflict("volume claimRef does not match the account home")
-            claim_uid = (claim_object or {}).get("metadata", {}).get("uid") if claim_object else None
+            claim_uid = ((claim_object or {}).get("metadata") or {}).get("uid")
             pv_uid = ref.get("uid")
-            if pv_uid or claim_uid:
-                if not pv_uid or not claim_uid or str(pv_uid) != str(claim_uid):
+            if claim_object is None:
+                # The claim was deleted during maintenance; the retained PV must
+                # still carry the UID recorded before deletion.
+                if pv_uid:
+                    if not saved_uid or str(pv_uid) != str(saved_uid):
+                        raise Conflict("volume claimRef UID has no trusted prior evidence")
+                elif saved_uid:
+                    raise Conflict("retained volume lost the verified claimRef UID")
+            else:
+                if pv_uid and claim_uid and str(pv_uid) != str(claim_uid):
                     raise Conflict("volume claimRef UID does not match the bound claim")
+                if pv_uid and not claim_uid:
+                    raise Conflict("bound claim is missing its instance UID")
+                if claim_uid and not pv_uid:
+                    raise Conflict("volume is missing the bound claimRef UID")
+                if saved_uid and claim_uid and str(saved_uid) != str(claim_uid):
+                    raise Conflict("claim instance UID changed since maintenance started")
             csi = spec.get("csi") or {}
             if csi.get("driver") != "nfs.csi.k8s.io":
                 raise Conflict("volume CSI driver is not the reviewed nfs.csi.k8s.io")
@@ -245,16 +259,21 @@ class Provisioner:
             resume = (user.get("resize") or {})
             stage = resume.get("stage") if resume.get("taskId") == task_id else None
             user["resize"] = {"taskId": task_id, "previous_quota_mib": previous,
-                              "quota_mib": target, "stage": stage or "STARTED"}
+                              "quota_mib": target, "stage": stage or "STARTED",
+                              "boundUid": resume.get("boundUid")}
             registry.save(document)
             try:
                 readback = self.backend.quota(user["project_id"])
                 target_user = {"quota_mib": target, "inode_limit": user["inodeLimit"]}
                 if stage in ("QUOTA_DONE", "BOUND") and not storage.check_quota(readback, target_user):
                     raise ProvisioningError("resume found a quota that does not match the target")
-                if stage is None:
-                    self._resize_binding(user, namespace, claim, volume)
+                current = self._resize_binding(user, namespace, claim, volume, resume.get("boundUid"))
+                if current is not None and current[0] is not None:
+                    existing_uid = ((current[0].get("metadata") or {}).get("uid"))
+                    if existing_uid:
+                        user["resize"]["boundUid"] = str(existing_uid)
                 if stage in (None, "STARTED"):
+                    registry.save(document)
                     self.backend.limit({"project_id": user["project_id"], "quota_mib": target,
                                         "inode_limit": user["inodeLimit"]})
                     readback = self.backend.quota(user["project_id"])
@@ -263,7 +282,7 @@ class Provisioner:
                     user["resize"]["stage"] = "QUOTA_DONE"
                     registry.save(document)
                 target_document = model.replace_quota(document, user_id, target)
-                if self._resize_binding(user, namespace, claim, volume) is not None:
+                if self._resize_binding(user, namespace, claim, volume, user["resize"].get("boundUid")) is not None:
                     self.kube.delete("PersistentVolumeClaim", claim, namespace)
                     self.kube.delete("PersistentVolume", volume)
                 for manifest in self._volumes(target_document, user_id):
