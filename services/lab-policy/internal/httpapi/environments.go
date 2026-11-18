@@ -1,0 +1,357 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+)
+
+func (s *Server) handleListGPUTypes(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+	items, err := s.Store.ListGPUTypes(r.Context())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.GPUType{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleListEnvironments(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+	items, err := s.Store.ListEnvironments(r.Context(), false)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.Environment{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleGetEnvironment(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	env, err := s.Store.GetEnvironment(r.Context(), r.PathValue("environment_id"), id.IsAdmin)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, env)
+}
+
+func (s *Server) handleListMyImageRequests(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	items, err := s.Store.ListImageRequests(r.Context(), &id.SubjectID)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.ImageRequest{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type imageRequestCreate struct {
+	Purpose              string               `json:"purpose"`
+	BaseEnvironment      string               `json:"base_environment"`
+	Packages             []model.ImagePackage `json:"packages"`
+	GPURequired          bool                 `json:"gpu_required"`
+	NVCCRequired         bool                 `json:"nvcc_required"`
+	ReferenceURLs        []string             `json:"reference_urls"`
+	RelatedEnvironmentID string               `json:"related_environment_id"`
+}
+
+func (s *Server) handleCreateImageRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	var body imageRequestCreate
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if strings.TrimSpace(body.Purpose) == "" || len(body.Purpose) > 2000 || strings.TrimSpace(body.BaseEnvironment) == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "purpose and base_environment are required"))
+		return
+	}
+	if len(body.Packages) > 100 || len(body.ReferenceURLs) > 10 {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "too many packages or reference URLs"))
+		return
+	}
+	for i := range body.Packages {
+		if strings.TrimSpace(body.Packages[i].Name) == "" || len(body.Packages[i].Name) > 200 {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "package name is invalid"))
+			return
+		}
+	}
+	for _, raw := range body.ReferenceURLs {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "reference_urls must be valid http(s) URLs"))
+			return
+		}
+	}
+	req, err := s.Store.CreateImageRequest(r.Context(), model.ImageRequest{
+		RequestID: uuid.New(), RequesterID: id.SubjectID, Purpose: body.Purpose, BaseEnvironment: body.BaseEnvironment,
+		Packages: body.Packages, GPURequired: body.GPURequired, NVCCRequired: body.NVCCRequired,
+		ReferenceURLs: body.ReferenceURLs, RelatedEnvironmentID: body.RelatedEnvironmentID,
+	}, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, req)
+}
+
+func (s *Server) handleGetImageRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	rid, err := uuid.Parse(r.PathValue("request_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request id"))
+		return
+	}
+	req, err := s.Store.GetImageRequest(r.Context(), rid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if req.RequesterID != id.SubjectID && !id.IsAdmin {
+		writeErr(w, r, store.ErrNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (s *Server) handleCancelImageRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	rid, err := uuid.Parse(r.PathValue("request_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request id"))
+		return
+	}
+	req, err := s.Store.CancelImageRequest(r.Context(), rid, id.SubjectID, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (s *Server) handleAdminListImageRequests(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	items, err := s.Store.ListImageRequests(r.Context(), nil)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.ImageRequest{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleAdminReviewImageRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	rid, err := uuid.Parse(r.PathValue("request_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request id"))
+		return
+	}
+	var body struct {
+		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if (body.Decision != "approve" && body.Decision != "reject") || strings.TrimSpace(body.Reason) == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "decision and reason are required"))
+		return
+	}
+	req, err := s.Store.ReviewImageRequest(r.Context(), rid, body.Decision, body.Reason, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (s *Server) handleAdminProgressImageRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	rid, err := uuid.Parse(r.PathValue("request_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request id"))
+		return
+	}
+	var body struct {
+		State     string     `json:"state"`
+		Reason    string     `json:"reason"`
+		Delivered *uuid.UUID `json:"delivered_environment_version_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	switch body.State {
+	case "building", "testing", "available", "failed":
+	default:
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid progress state"))
+		return
+	}
+	req, err := s.Store.ProgressImageRequest(r.Context(), rid, body.State, body.Reason, body.Delivered, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
+func (s *Server) handleAdminListEnvironments(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	items, err := s.Store.ListEnvironments(r.Context(), true)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []model.Environment{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleAdminCreateEnvironment(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	var body struct {
+		EnvironmentID string `json:"environment_id"`
+		Name          string `json:"name"`
+		Series        string `json:"series"`
+		Description   string `json:"description"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if !environmentIDPattern.MatchString(body.EnvironmentID) || strings.TrimSpace(body.Name) == "" || len(body.Name) > 200 ||
+		(body.Series != "cpu-dev" && body.Series != "cuda-dev" && body.Series != "pytorch-gpu") {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid environment"))
+		return
+	}
+	env, err := s.Store.CreateEnvironment(r.Context(), body.EnvironmentID, body.Name, body.Series, body.Description, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, env)
+}
+
+type versionCreate struct {
+	VersionLabel           string            `json:"version_label"`
+	ImageRef               string            `json:"image_ref"`
+	PythonVersion          string            `json:"python_version"`
+	CUDAVersion            string            `json:"cuda_version"`
+	PyTorchVersion         string            `json:"pytorch_version"`
+	IDEVersion             string            `json:"ide_version"`
+	AgentVersions          map[string]string `json:"agent_versions"`
+	BuildEvidence          string            `json:"build_evidence"`
+	VerificationEvidence   string            `json:"verification_evidence"`
+	CoderTemplateID        *uuid.UUID        `json:"coder_template_id"`
+	CoderTemplateVersionID *uuid.UUID        `json:"coder_template_version_id"`
+}
+
+func (s *Server) handleAdminCreateEnvironmentVersion(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	var body versionCreate
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if !versionLabelPattern.MatchString(body.VersionLabel) || strings.Contains(body.ImageRef, ":latest") {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid version label/image reference"))
+		return
+	}
+	envID := r.PathValue("environment_id")
+	if _, err := s.Store.GetEnvironment(r.Context(), envID, true); err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	v := model.EnvironmentVersion{VersionID: uuid.New(), EnvironmentID: envID, VersionLabel: body.VersionLabel,
+		Status: "draft", ImageRef: body.ImageRef, PythonVersion: body.PythonVersion, CUDAVersion: body.CUDAVersion,
+		PyTorchVersion: body.PyTorchVersion, IDEVersion: body.IDEVersion, AgentVersions: body.AgentVersions,
+		BuildEvidence: body.BuildEvidence, VerificationEvidence: body.VerificationEvidence,
+		CoderTemplateID: body.CoderTemplateID, CoderTemplateVersionID: body.CoderTemplateVersionID}
+	created, err := s.Store.CreateEnvironmentVersion(r.Context(), envID, v, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleAdminPublishEnvironmentVersion(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	vid, err := uuid.Parse(r.PathValue("version_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid version id"))
+		return
+	}
+	v, err := s.Store.PublishEnvironmentVersion(r.Context(), r.PathValue("environment_id"), vid, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) handleAdminSetEnvironmentVersionStatus(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	vid, err := uuid.Parse(r.PathValue("version_id"))
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid version id"))
+		return
+	}
+	var body struct {
+		Status string `json:"status"`
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if (body.Status != "deprecated" && body.Status != "revoked") || strings.TrimSpace(body.Reason) == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "status and reason are required"))
+		return
+	}
+	v, err := s.Store.SetEnvironmentVersionStatus(r.Context(), r.PathValue("environment_id"), vid, body.Status, body.Reason, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+var (
+	environmentIDPattern = mustPattern(`^[a-z][a-z0-9-]{2,63}$`)
+	versionLabelPattern  = mustPattern(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+)
+
+func mustPattern(p string) *regexp.Regexp { return regexp.MustCompile(p) }
