@@ -25,6 +25,7 @@ describe("环境目录空状态与需求表单", () => {
     expect(await screen.findByRole("heading", { name: "申请新环境或升级" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/用途/), { target: { value: "训练环境" } });
     fireEvent.change(screen.getByLabelText(/软件与版本/), { target: { value: "pytorch 2.6" } });
+    fireEvent.change(screen.getByLabelText(/参考基础环境/), { target: { value: "cpu-dev" } });
     fireEvent.click(screen.getByRole("button", { name: "提交需求" }));
     expect(await screen.findByText(/提交接口待 W2 契约接入/)).toBeInTheDocument();
     expect((screen.getByLabelText(/用途/) as HTMLInputElement).value).toBe("训练环境");

@@ -2,24 +2,34 @@ import { useState } from "react";
 import { Alert, EmptyState, ErrorState, PageHeader, Section, Skeleton } from "../../components/ui";
 import { useAsync } from "../../hooks/useAsync";
 import { environmentsApi } from "../../api/environments";
-import type { ImageRequest } from "../../api/environments";
+import type { Environment, ImageRequest } from "../../api/environments";
 import { copy } from "../../i18n/zh";
 import { usePortal } from "../../portal/PortalProvider";
 
-
 export function AdminImageRequestsPage() {
   const { env } = usePortal();
-  const state = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : environmentsApi.adminListImageRequests(), [env.mode]);
+  const state = useAsync(() => env.mode === "fixture" ? Promise.resolve({ items: [] }) : environmentsApi.adminListImageRequests(), [env.mode]);
+  const catalog = useAsync(() => env.mode === "fixture" ? Promise.resolve({ items: [] }) : environmentsApi.adminListEnvironments(), [env.mode]);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [deliveries, setDeliveries] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
-  const act = async (fn: () => Promise<ImageRequest>) => {
+  const reason = (id: string) => reasons[id]?.trim() ?? "";
+  const versions = (catalog.data?.items ?? []).flatMap((environment: Environment) =>
+    environment.versions.filter((version) => version.status === "published").map((version) => ({ environment, version })),
+  );
+  const act = async (requestId: string, fn: () => Promise<ImageRequest>) => {
+    if (!reason(requestId)) {
+      setError(new Error(copy.environments.reasonRequired));
+      return;
+    }
     setError(null);
-    try { await fn(); state.reload(); } catch (reason) { setError(reason); }
+    try { await fn(); state.reload(); } catch (failure) { setError(failure); }
   };
   return (
     <>
       <PageHeader title={copy.environments.adminTitle} description={copy.environments.adminDesc} />
-      <Alert tone="info" title={copy.environments.manualNote}>{copy.environments.pendingBody}</Alert>
-      {error ? <ErrorState error={error} compact /> : null}
+      <Alert tone="info" title={copy.environments.manualNote}>{copy.environments.manualProcess}</Alert>
+      {error instanceof Error ? <p className="field-error" role="alert">{error.message}</p> : error ? <ErrorState error={error} compact /> : null}
       <Section title={copy.environments.adminListTitle} description={copy.environments.adminListDesc}>
         {state.loading ? <Skeleton lines={4} /> : null}
         {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
@@ -28,16 +38,31 @@ export function AdminImageRequestsPage() {
           <article className="node-card" key={request.request_id}>
             <header className="node-head"><div><h3>{request.purpose}</h3><p className="muted small">{request.status} · {request.base_environment || "—"}</p></div></header>
             <p className="muted small">{request.packages.map((pkg) => `${pkg.name} ${pkg.version ?? ""}`).join(" · ")}</p>
+            <label className="field">
+              <span className="field-label">{copy.environments.reviewReason} *</span>
+              <input value={reasons[request.request_id] ?? ""} onChange={(event) => setReasons((prev) => ({ ...prev, [request.request_id]: event.target.value }))} maxLength={2000} />
+            </label>
             <div className="form-actions">
               {request.status === "pending" || request.status === "reviewing" ? (
                 <>
-                  <button type="button" className="btn btn-small btn-primary" onClick={() => act(() => environmentsApi.adminReview(request.request_id, "approve", "approved for manual build", crypto.randomUUID()))}>同意</button>
-                  <button type="button" className="btn btn-small btn-secondary" onClick={() => act(() => environmentsApi.adminReview(request.request_id, "reject", "rejected by admin", crypto.randomUUID()))}>拒绝</button>
+                  <button type="button" className="btn btn-small btn-primary" onClick={() => act(request.request_id, () => environmentsApi.adminReview(request.request_id, "approve", reason(request.request_id), crypto.randomUUID()))}>{copy.environments.approve}</button>
+                  <button type="button" className="btn btn-small btn-secondary" onClick={() => act(request.request_id, () => environmentsApi.adminReview(request.request_id, "reject", reason(request.request_id), crypto.randomUUID()))}>{copy.environments.reject}</button>
                 </>
               ) : null}
-              {request.status === "approved" ? <button type="button" className="btn btn-small" onClick={() => act(() => environmentsApi.adminProgress(request.request_id, "building", "manual build started", null, crypto.randomUUID()))}>开始构建</button> : null}
-              {request.status === "building" ? <button type="button" className="btn btn-small" onClick={() => act(() => environmentsApi.adminProgress(request.request_id, "testing", "manual testing", null, crypto.randomUUID()))}>开始测试</button> : null}
-              {request.status === "testing" ? <span className="muted small">available 需关联已发布版本，请在版本发布后操作</span> : null}
+              {request.status === "approved" ? <button type="button" className="btn btn-small" onClick={() => act(request.request_id, () => environmentsApi.adminProgress(request.request_id, "building", reason(request.request_id), null, crypto.randomUUID()))}>{copy.environments.startBuild}</button> : null}
+              {request.status === "building" ? <button type="button" className="btn btn-small" onClick={() => act(request.request_id, () => environmentsApi.adminProgress(request.request_id, "testing", reason(request.request_id), null, crypto.randomUUID()))}>{copy.environments.startTest}</button> : null}
+              {request.status === "testing" ? (
+                <>
+                  <select value={deliveries[request.request_id] ?? ""} onChange={(event) => setDeliveries((prev) => ({ ...prev, [request.request_id]: event.target.value }))}>
+                    <option value="">{copy.environments.selectVersion}</option>
+                    {versions.map(({ environment, version }) => (
+                      <option key={version.version_id} value={version.version_id}>{environment.name} / {version.version_label}</option>
+                    ))}
+                  </select>
+                  <button type="button" className="btn btn-small btn-primary" disabled={!deliveries[request.request_id]} onClick={() => act(request.request_id, () => environmentsApi.adminProgress(request.request_id, "available", reason(request.request_id), deliveries[request.request_id], crypto.randomUUID()))}>{copy.environments.markAvailable}</button>
+                </>
+              ) : null}
+              {request.status === "testing" && versions.length === 0 ? <span className="muted small">{copy.environments.noPublishedVersions}</span> : null}
             </div>
           </article>
         ))}

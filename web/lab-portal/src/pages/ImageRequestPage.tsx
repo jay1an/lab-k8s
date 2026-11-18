@@ -21,8 +21,8 @@ export function ImageRequestPage() {
   const requests = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : environmentsApi.listMyImageRequests(), [env.mode]);
 
   const submit = async () => {
-    if (!purpose.trim() || !software.trim()) {
-      setError(new Error(copy.environments.required));
+    if (!purpose.trim() || !software.trim() || !base.trim()) {
+      setError(new Error(!base.trim() ? copy.environments.baseRequired : copy.environments.required));
       return;
     }
     setBusy(true);
@@ -37,7 +37,8 @@ export function ImageRequestPage() {
         const [name, version] = item.split(/\s+/, 2);
         return { name, version };
       });
-      await environmentsApi.createImageRequest({ purpose: purpose.trim(), base_environment: base.trim(), packages, gpu_required: gpu, nvcc_required: nvcc }, crypto.randomUUID());
+      const fullPurpose = notes.trim() ? `${purpose.trim()}\n\n${copy.environments.notes}：${notes.trim()}` : purpose.trim();
+      await environmentsApi.createImageRequest({ purpose: fullPurpose, base_environment: base.trim(), packages, gpu_required: gpu, nvcc_required: nvcc }, crypto.randomUUID());
       setPurpose(""); setSoftware(""); setBase(""); setNotes(""); setGpu(false); setNvcc(false);
       requests.reload();
     } catch (reason) {
@@ -54,7 +55,7 @@ export function ImageRequestPage() {
         description={copy.environments.requestDesc}
         actions={<Link className="btn btn-ghost" to="/environments">{copy.environments.backCatalog}</Link>}
       />
-      <Alert tone="info" title={copy.environments.pendingTitle}>{copy.environments.pendingBody}</Alert>
+      {env.mode === 'fixture' ? <Alert tone="info" title={copy.environments.pendingTitle}>{copy.environments.pendingBody}</Alert> : null}
       <Section title={copy.environments.formTitle} description={copy.environments.formDesc}>
         <div className="form-grid">
           <Field label={copy.environments.purpose} required>

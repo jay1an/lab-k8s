@@ -90,6 +90,11 @@ export const environmentsApi = {
   cancelImageRequest: (id: string, reason: string, key: string) =>
     request<ImageRequest>(`/image-requests/${encodeURIComponent(id)}/cancel`, { method: "POST", body: JSON.stringify({ reason }), headers: { "Idempotency-Key": key } }),
   adminListImageRequests: () => request<{ items: ImageRequest[] }>("/admin/image-requests"),
+  adminListEnvironments: () => request<{ items: Environment[] }>("/admin/environments"),
+  adminCreateEnvironment: (body: { environment_id: string; name: string; series: string; description?: string }, key: string) =>
+    request<Environment>("/admin/environments", { method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key } }),
+  adminCreateVersion: (environmentId: string, body: Record<string, unknown>, key: string) =>
+    request<EnvironmentVersion>(`/admin/environments/${encodeURIComponent(environmentId)}/versions`, { method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key } }),
   adminReview: (id: string, decision: "approve" | "reject", reason: string, key: string) =>
     request<ImageRequest>(`/admin/image-requests/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify({ decision, reason }), headers: { "Idempotency-Key": key } }),
   adminProgress: (id: string, state: "building" | "testing" | "available" | "failed", reason: string, versionId: string | null, key: string) =>
