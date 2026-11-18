@@ -3,35 +3,103 @@
   "generatedAt": "2026-11-18",
   "series": {
     "cpu-dev": {
-      "status": "recipe-only-unbuilt",
-      "base": {"reference": "lab.local/workspace-cpu-vscode-web", "digest": null,
-               "digestStatus": "PENDING_NODE_CACHE_LOOKUP", "source": "both compute nodes cache record; code-server 4.145.2 confirmed"},
+      "status": "blocked-offline-npm-closure",
+      "base": {
+        "reference": "lab.local/workspace-cpu-vscode-web",
+        "digest": "sha256:8b4e536d",
+        "digestStatus": "PARTIAL_LOCAL_OCI",
+        "ociTar": "/home/jay1an/coder/snapshot-2026-11-13/assets/coder-web-ide/vscode-web.oci.tar",
+        "system": "Debian 13.7",
+        "python": "3.13",
+        "entrypoint": "/usr/bin/tini -g -- /usr/local/bin/lab-workspace",
+        "codeServerPath": "/opt/code-server/bin/code-server",
+        "jupyter": "not in base; /opt/jupyterlab from jupyterlab.oci.tar"
+      },
       "python": "3.12 (Ubuntu 24.04 base)",
       "tools": {
-        "code-server": {"version": "4.145.2", "install": "/opt/lab-tools/code-server/4.145.2", "entry": "code-server"},
-        "codex": {"npm": "@openai/codex", "version": "0.170.0", "install": "/opt/lab-tools/codex/0.170.0", "entry": "codex"},
-        "claude": {"npm": "@anthropic-ai/claude-code", "version": "2.1.327", "install": "/opt/lab-tools/claude/2.1.327", "entry": "claude"},
-        "dsh": {"npm": "@deepseek-ai/dsh", "version": "0.2.2-rc.1", "install": "/opt/lab-tools/dsh/0.2.2-rc.1", "entry": "dsh", "note": "official developer preview; CLI only"},
-        "jupyter": {"version": "from reused jupyterlab cache image", "install": "system", "entry": "jupyter"},
-        "tini": {"version": "system", "install": "system", "entry": "tini"}
+        "code-server": {
+          "version": "4.145.2",
+          "install": "/opt/lab-tools/code-server/4.145.2",
+          "entry": "code-server"
+        },
+        "codex": {
+          "npm": "@openai/codex",
+          "version": "0.170.0",
+          "install": "/opt/lab-tools/codex/0.170.0",
+          "entry": "codex",
+          "engine": "node >=16"
+        },
+        "claude": {
+          "npm": "@anthropic-ai/claude-code",
+          "version": "2.1.327",
+          "install": "/opt/lab-tools/claude/2.1.327",
+          "entry": "claude",
+          "engine": "node >=22.0.0"
+        },
+        "dsh": {
+          "npm": "@deepseek-ai/dsh",
+          "version": "0.2.2-rc.1",
+          "install": "/opt/lab-tools/dsh/0.2.2-rc.1",
+          "entry": "dsh",
+          "note": "official developer preview; CLI only",
+          "status": "blocked-node-engine",
+          "engine": "node >=24.9.0 (22.20.0 present)"
+        },
+        "jupyter": {
+          "version": "/opt/jupyterlab via python -m jupyterlab",
+          "install": "/opt/jupyterlab",
+          "entry": "python3 -m jupyterlab"
+        },
+        "tini": {
+          "version": "system",
+          "install": "system",
+          "entry": "tini"
+        }
       },
       "runtimeDownloads": false,
-      "estimatedSizeBytes": 2500000000
+      "estimatedSizeBytes": 2500000000,
+      "node": {
+        "version": "22.20.0",
+        "tar": "/home/jay1an/coder/tools/node/node-v22.20.0-linux-x64.tar.xz",
+        "note": "no system node/npm in base"
+      },
+      "statusReason": "base lacks npm; agent npm tarballs are tiny wrappers whose platform payload must be fetched; dsh also needs Node>=24.9"
     },
     "cuda-dev": {
       "status": "blocked-driver-verification",
-      "base": {"reference": "docker.io/nvidia/cuda:12.8.1-base-ubuntu24.04", "digest": null,
-               "digestStatus": "PENDING_OFFICIAL_MANIFEST_PIN", "note": "base only; not a devel image"},
-      "cuda": "12.8.1", "computeCapability": ["7.5", "8.6", "8.9", "9.0"],
-      "required": ["nvcc/devel layer", "driver compatibility check on T4", "PyTorch wheel arch check"],
+      "base": {
+        "reference": "docker.io/nvidia/cuda:12.8.1-base-ubuntu24.04",
+        "digest": null,
+        "digestStatus": "PENDING_OFFICIAL_MANIFEST_PIN",
+        "note": "base only; not a devel image"
+      },
+      "cuda": "12.8.1",
+      "computeCapability": [
+        "7.5",
+        "8.6",
+        "8.9",
+        "9.0"
+      ],
+      "required": [
+        "nvcc/devel layer",
+        "driver compatibility check on T4",
+        "PyTorch wheel arch check"
+      ],
       "statusReason": "no devel toolkit, no GPU test in this environment"
     },
     "pytorch-gpu": {
       "status": "blocked-cuda-pytorch-verification",
-      "base": null, "torch": "not selected", "cuda": "must match field driver and sm_75",
+      "base": null,
+      "torch": "not selected",
+      "cuda": "must match field driver and sm_75",
       "statusReason": "do not copy latest; verify wheel/PyTorch CUDA pair on T4 first"
     }
   },
-  "policies": {"noLatestAtRuntime": true, "noSelfUpdate": true, "toolsReadOnly": "/opt/lab-tools",
-               "userState": "Home only", "systemPackageChangesRequireNewImage": true}
+  "policies": {
+    "noLatestAtRuntime": true,
+    "noSelfUpdate": true,
+    "toolsReadOnly": "/opt/lab-tools",
+    "userState": "Home only",
+    "systemPackageChangesRequireNewImage": true
+  }
 }

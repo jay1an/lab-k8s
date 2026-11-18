@@ -13,3 +13,10 @@ storage contract; NAS is not a Kubernetes node.
 - Rollback: re-point template version to the previous digest; running Pods are not
   changed by a push, and Home data/venv are never rolled back by image rollback.
 - Apply/build/import/digest pinning are joint steps; this round did not deploy.
+
+## Not implemented yet
+
+The manifest has a single htpasswd Secret. Actual admin-write vs node-read-only
+separation (reverse proxy policy or token scopes) is **not implemented**; do not
+treat the current htpasswd as role-based access control. TLS Secret, CA trust,
+digest pinning, deployment and node import remain joint steps.

@@ -1,3 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: lab-image-registry}
+---
 # Review-only plan (not applied). OCI Distribution single instance on the control node.
 apiVersion: v1
 kind: PersistentVolume
@@ -46,3 +50,10 @@ spec:
       volumes:
         - {name: data, persistentVolumeClaim: {claimName: lab-image-registry}}
         - {name: auth, secret: {secretName: lab-image-registry-auth}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: registry, namespace: lab-image-registry}
+spec:
+  selector: {app: registry}
+  ports: [{name: https, port: 443, targetPort: 5000}]

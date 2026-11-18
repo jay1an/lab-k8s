@@ -31,12 +31,16 @@ def main():
         if not item.get("physical") and not item.get("synthetic"):
             problems.append("non-physical type must be marked synthetic")
     dockerfile = (ROOT / "cpu-dev/Dockerfile").read_text()
-    if "npx" in dockerfile or "npm install --global --prefix" not in dockerfile:
+    if "npx" in dockerfile or "npm install --offline" not in dockerfile:
         problems.append("Dockerfile must pin npm global installs and not use npx")
-    if "download" in dockerfile.lower() or "curl " in dockerfile:
-        problems.append("Dockerfile must build from an offline cache, not fetch")
+    if "curl " in dockerfile or "npm install " in dockerfile.replace("npm install --offline", ""):
+        problems.append("Dockerfile must use only the offline npm closure")
+    if "--offline" not in dockerfile:
+        problems.append("npm installs in the image must be --offline")
     if "/etc/passwd" in dockerfile:
         problems.append("must not write the system passwd")
+    if "\nENTRYPOINT " in dockerfile:
+        problems.append("base entrypoint must be preserved")
     report = {"version": 1, "ok": not problems, "problems": problems,
               "tools": sorted(tools), "gpuTypes": len(types),
               "physicalGpuTypes": [t["gpu_type_id"] for t in types if t.get("physical")]}
