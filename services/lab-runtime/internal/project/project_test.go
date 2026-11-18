@@ -123,12 +123,18 @@ func TestNetworkPolicyKeepsCoderAndDNSButDeniesTheRest(t *testing.T) {
 	policies := UserObjects(st, st.Users[0])
 	allow := policies[5].Body["spec"].(map[string]any)
 	egress := allow["egress"].([]any)
-	if len(egress) != 3 {
-		t.Fatalf("egress rules = %d, want same-namespace, DNS and coder", len(egress))
+	if len(egress) != 4 {
+		t.Fatalf("egress rules = %d, want same-namespace, DNS, coder and the public gateway", len(egress))
 	}
 	dns := egress[1].(map[string]any)["to"].([]any)[0].(map[string]any)["namespaceSelector"].(map[string]any)["matchLabels"].(map[string]any)
 	if dns["kubernetes.io/metadata.name"] != "kube-system" {
 		t.Fatalf("dns selector = %+v", dns)
+	}
+	gateway := egress[3].(map[string]any)
+	gatewayTo := gateway["to"].([]any)[0].(map[string]any)["ipBlock"].(map[string]any)["cidr"]
+	gatewayPort := gateway["ports"].([]any)[0].(map[string]any)["port"]
+	if gatewayTo != "10.0.0.179/32" || gatewayPort != 443 {
+		t.Fatalf("public gateway egress = %v:%v, want 10.0.0.179/32:443", gatewayTo, gatewayPort)
 	}
 	coder := egress[2].(map[string]any)
 	ports := coder["ports"].([]any)

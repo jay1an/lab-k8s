@@ -46,6 +46,11 @@ var (
 // Labels applied to every user namespace. Admission trusts
 // ManagedByLabel+OwnerIDLabel together with the namespace-bound provisioner
 // RoleBinding; neither value is settable from a workspace template parameter.
+// workspacePublicGateway is the host gateway that terminates the candidate TLS
+// certificate. Rollback: remove the 443 ipBlock rule if the agent is pointed at
+// an in-cluster URL instead.
+const workspacePublicGateway = "10.0.0.179"
+
 const (
 	ManagedByLabel   = "lab.example/managed-by"
 	ManagedByValue   = "lab-runtime"
@@ -323,6 +328,14 @@ func networkPolicies(state *desired.State, user desired.User) []Object {
 							"podSelector":       coderSelector,
 						}},
 						"ports": []any{map[string]any{"protocol": "TCP", "port": port}},
+					},
+					// The agent download/registration URL is the public origin
+					// (the provider builds it from the provisioner Coder URL).
+					// The pod maps that hostname to the host gateway, so the only
+					// extra destination is that single address on 443.
+					map[string]any{
+						"to":    []any{map[string]any{"ipBlock": map[string]any{"cidr": workspacePublicGateway + "/32"}}},
+						"ports": []any{map[string]any{"protocol": "TCP", "port": 443}},
 					},
 				},
 			},

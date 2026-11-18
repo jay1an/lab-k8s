@@ -857,3 +857,22 @@ func TestNeverCreatedCronJobOwnership(t *testing.T) {
 		})
 	}
 }
+
+func TestNeverCreatedIgnoresObjectsOutsideManagedNamespaces(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}, objects: map[string][]map[string]any{
+		"/apis/batch/v1/jobs": {{"metadata": map[string]any{
+			"name": "kube-system-job", "namespace": "kube-system", "uid": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+			"labels": map[string]any{"app": "system"},
+		}}},
+	}}
+	policyAPI := &fakePolicy{state: state(false), neverCreatedRelease: true}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	for i := 0; i < 2; i++ {
+		if _, err := ctrl.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(policyAPI.neverCreatedCalls) != 1 {
+		t.Fatalf("objects outside the two managed namespaces must not block: calls=%d", len(policyAPI.neverCreatedCalls))
+	}
+}

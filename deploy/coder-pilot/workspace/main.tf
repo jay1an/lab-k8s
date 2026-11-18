@@ -198,6 +198,26 @@ variable "enable_public_volumes" {
   default     = false
 }
 
+variable "coder_access_host" {
+  description = "Public Coder hostname the workspace agent must resolve (browser origin unchanged)."
+  type        = string
+  default     = "coder-candidate.lab.internal"
+  validation {
+    condition     = can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$", var.coder_access_host))
+    error_message = "Use a DNS hostname for the Coder access host."
+  }
+}
+
+variable "coder_public_gateway_ip" {
+  description = "Cluster-reachable address of the Coder public entry (the host gateway serving the candidate certificate)."
+  type        = string
+  default     = "10.0.0.179"
+  validation {
+    condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}$", var.coder_public_gateway_ip))
+    error_message = "Use an IPv4 address for the Coder gateway."
+  }
+}
+
 variable "coder_ca_config_map" {
   description = "Name of an existing ConfigMap with the public candidate CA (key ca.pem) in the workspace namespace. The namespace/bootstrap creates it; the provisioner never creates ConfigMaps."
   type        = string
@@ -695,6 +715,18 @@ resource "kubernetes_deployment_v1" "workspace" {
             operator = toleration.value.operator
             value    = toleration.value.value
             effect   = toleration.value.effect
+          }
+        }
+        # The provider's init script builds both the download and the agent
+        # registration URL from the provisioner's Coder URL, which is the public
+        # origin. Resolve that exact hostname to the host gateway inside the pod
+        # (no wildcard, no template parameter visible to members) and trust the
+        # candidate CA through the mounted bundle.
+        dynamic "host_aliases" {
+          for_each = [1]
+          content {
+            ip        = var.coder_public_gateway_ip
+            hostnames = [var.coder_access_host]
           }
         }
         affinity {

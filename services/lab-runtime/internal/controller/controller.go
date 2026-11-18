@@ -396,6 +396,12 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		{project.CronJobResource, "cronjobs"},
 	}
 	unattributedByNS := map[string]int{}
+	managedNS := map[string]bool{}
+	for _, user := range state.Users {
+		if c.manages(user.UserID) {
+			managedNS[user.Namespace] = true
+		}
+	}
 	controllersByWS := map[string][]string{}
 	for _, kind := range controllerKinds {
 		objects, err := c.Client.ListObjects(ctx, kind.resource, "", "")
@@ -409,6 +415,9 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			meta := nestedMap(object, "metadata")
 			name, _ := meta["name"].(string)
 			namespace, _ := meta["namespace"].(string)
+			if !managedNS[namespace] {
+				continue
+			}
 			wsID := objectWorkspaceID(object)
 			if wsID == "" {
 				unattributedByNS[namespace]++
@@ -430,20 +439,15 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			meta := nestedMap(object, "metadata")
 			name, _ := meta["name"].(string)
 			namespace, _ := meta["namespace"].(string)
+			if !managedNS[namespace] {
+				continue
+			}
 			wsID := objectWorkspaceID(object)
 			if wsID == "" {
 				unattributedByNS[namespace]++
 				continue
 			}
 			jobsByWS[wsID] = append(jobsByWS[wsID], kind.label+"/"+name)
-		}
-	}
-	for namespace, count := range unattributedByNS {
-		if count > 0 {
-			// One bounded line per managed namespace and scan: no object names,
-			// no environment values, no user paths.
-			c.logger().Info("unattributable objects keep the namespace non-empty",
-				"namespace", namespace, "objects", count)
 		}
 	}
 	podsByWS := map[string][]string{}
@@ -454,8 +458,16 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		name, _ := meta["name"].(string)
 		if wsID != "" {
 			podsByWS[wsID] = append(podsByWS[wsID], name)
-		} else if namespace, _ := meta["namespace"].(string); namespace != "" {
+		} else if namespace, _ := meta["namespace"].(string); managedNS[namespace] {
 			unattributedByNS[namespace]++
+		}
+	}
+	for namespace, count := range unattributedByNS {
+		if count > 0 {
+			// One bounded line per managed namespace and scan: no object names,
+			// no environment values, no user paths.
+			c.logger().Info("unattributable objects keep the namespace non-empty",
+				"namespace", namespace, "objects", count)
 		}
 	}
 

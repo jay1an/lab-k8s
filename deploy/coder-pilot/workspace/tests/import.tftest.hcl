@@ -96,6 +96,20 @@ run "real_start_keeps_the_gate" {
     error_message = "the allowlist must contain exactly the two verified compute nodes"
   }
   assert {
+    condition = (
+      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].ip == "10.0.0.179" &&
+      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].hostnames[0] == "coder-candidate.lab.internal"
+    )
+    error_message = "the pod must resolve the public Coder host to the host gateway"
+  }
+  assert {
+    condition = length([
+      for e in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].env :
+      e.name if contains(["SSL_CERT_FILE", "CURL_CA_BUNDLE"], e.name)
+    ]) == 2
+    error_message = "both download clients must be configured with the candidate CA bundle"
+  }
+  assert {
     condition = anytrue([
       for e in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].env :
       e.name == "LAB_WORKSPACE_ID" && e.value == "99999999-9999-4999-8999-999999999999"
