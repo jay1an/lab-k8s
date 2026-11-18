@@ -1,0 +1,31 @@
+{
+  "kind": "coordinator GPU/image preparation input",
+  "source": "read-only Kubernetes/validated public resource snapshot",
+  "live_input": false,
+  "compute_nodes": [
+    {
+      "name": "lab-t4-01",
+      "address": "10.0.0.213",
+      "model": "Tesla T4",
+      "allocatable_gpu_cards": 2,
+      "driver_version": null
+    },
+    {
+      "name": "lab-t4-02",
+      "address": "10.0.0.110",
+      "model": "Tesla T4",
+      "allocatable_gpu_cards": 2,
+      "driver_version": null
+    }
+  ],
+  "driver_version_status": "waiting_for_user_readonly_nvidia_smi",
+  "cpu_dev": {
+    "archive": "/home/jay1an/coder/target-r15k/cpu-dev.oci.tar",
+    "manifest_digest": "sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76",
+    "config_digest": "sha256:a72ab3cd059a74ac9b8401e84172621acfad933780e4554439f2bab643723b68",
+    "architecture": "amd64",
+    "image_ref": "lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76",
+    "already_built": true,
+    "imported_on_compute_nodes": false
+  }
+}
