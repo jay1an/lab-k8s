@@ -217,6 +217,8 @@ def main():
     parser.add_argument('--execute',action='store_true')
     args=parser.parse_args();os.umask(0o077)
     b=args.bundle.resolve();plan=ops.load(b,'PLAN.json');cfg=check(b,plan)
+    if args.execute and args.phase in ('runtime','control','host') and plan.get('runtime_blocked_reason'):
+        raise ValueError('Runtime update blocked: '+plan['runtime_blocked_reason'])
     if not args.execute:
         print(json.dumps({'preflight':True,'executed':False,'images':1,'storage_root':cfg['storage']['storage_root'],
                           'gateway_changed':False,'namespaces_must_report_ready_before_storage':True,
