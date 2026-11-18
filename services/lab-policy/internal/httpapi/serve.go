@@ -90,6 +90,7 @@ func (s *Server) InternalHandler() http.Handler {
 	mux.HandleFunc("POST /internal/v1/workspaces/admit", s.service("provisioner")(s.handleAdmit))
 	mux.HandleFunc("POST /internal/v1/workspaces/{workspace_id}/binding", s.service("provisioner")(s.handleRegisterBinding))
 	mux.HandleFunc("POST /internal/v1/workspaces/{workspace_id}/released", s.service("runtime")(s.handleWorkspaceReleased))
+	mux.HandleFunc("POST /internal/v1/workspaces/{workspace_id}/released-never-created", s.service("runtime")(s.handleWorkspaceNeverCreatedReleased))
 	mux.HandleFunc("POST /internal/v1/storage/tasks/claim", s.service("storage")(s.handleClaimTask))
 	mux.HandleFunc("POST /internal/v1/storage/tasks/{task_id}/report", s.service("storage")(s.handleReportTask))
 	mux.HandleFunc("GET /internal/v1/debug/healthz", s.service("runtime")(func(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
