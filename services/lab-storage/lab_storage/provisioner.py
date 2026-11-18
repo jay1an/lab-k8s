@@ -13,7 +13,7 @@ and only verified here; HomeReady is this task's success state.
 import time
 
 from . import allocator, config as config_module, kube, model
-from .compat import portal_storage, storage
+from .compat import nfs_export, portal_storage, storage
 from .kube import Conflict, KubeError
 from .registry import now
 
@@ -74,15 +74,21 @@ class Provisioner:
         return {"namespace": namespace, "claim": claim, "volume": volume, "capacityMib": user["quota_mib"]}
 
     def _export(self, user):
-        """HomeReady requires a verified, dedicated export fragment, not just Bound PVC."""
+        """HomeReady requires a verified export that preserves other managed homes."""
         if not self.config["nfsExport"]["enabled"]:
-            return {"state": "STATIC",
-                    "note": "pilot exports are static and verified separately"}
+            return {"state": "STATIC", "note": "pilot exports are static and verified separately"}
         if self.exporter is None:
             raise ProvisioningError("dynamic export is enabled but no export manager is configured")
-        entry = {"path": self.config["storage"]["storage_root"] + "/users/" + model.id32(user["id"]) + "/home",
-                 "clients": list(self.config["storage"]["allowed_networks"]), "readOnly": False}
-        return self.exporter.ensure([entry])
+        document = self._registry().load()
+        managed = [{"id": key} for key, value in document["users"].items()
+                   if value.get("binding") and value.get("state") in ("READY", "ALLOCATED")]
+        if not any(item["id"] == user["id"] for item in managed):
+            managed.append({"id": user["id"]})
+        entries = nfs_export.entries_from_config(self.config, managed)
+        result = self.exporter.ensure(entries)
+        if result.get("state") != "READY":
+            raise ProvisioningError("export readback failed: " + "; ".join(result.get("problems") or ["not ready"]))
+        return result
 
     # ---- public API ------------------------------------------------------
     def provision(self, body):

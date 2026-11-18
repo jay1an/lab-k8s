@@ -124,24 +124,40 @@ def write_fragment(path, content):
 
 
 def parse_exportfs(text):
-    """Parse ``exportfs -v`` into path -> [(client, options)]."""
+    """Parse ``exportfs -v`` into path -> [(client, options)].
+
+    exportfs may list the path on one line and its clients on following
+    indented lines; continuation clients belong to the last path only.
+    """
     result = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
+    current = None
+    for raw in text.splitlines():
+        if not raw.strip():
             continue
-        match = EXPORT_LINE.match(line)
-        if not match:
+        indented = raw[:1].isspace()
+        line = raw.strip()
+        if not indented and line.startswith("/"):
+            match = EXPORT_LINE.match(line)
+            if match:
+                current = match.group(1)
+                rest = match.group(2)
+            else:
+                token = line.split()[0]
+                if not token.startswith("/"):
+                    current = None
+                    continue
+                current = token
+                rest = line[len(token):]
+            result.setdefault(current, [])
+        elif indented and current is not None:
+            rest = line
+        else:
+            current = None
             continue
-        path, rest = match.group(1), match.group(2)
-        clients = []
         for item in re.finditer(r"([^\s(]+)\(([^)]*)\)", rest):
-            clients.append((item.group(1), set(part.strip() for part in item.group(2).split(","))))
-        if clients:
-            result.setdefault(path, []).extend(clients)
-    return result
-
-
+            result[current].append((item.group(1),
+                                    set(part.strip() for part in item.group(2).split(","))))
+    return {path: clients for path, clients in result.items() if clients}
 def verify_table(entries, exportfs_output):
     table = parse_exportfs(exportfs_output)
     problems = []

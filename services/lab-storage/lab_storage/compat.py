@@ -19,6 +19,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import storage  # noqa: E402  (path is fixed above, single reviewed source)
+import nfs_export  # noqa: E402  (reviewed export bridge in the same contract dir)
 
 
 def portal_storage():
