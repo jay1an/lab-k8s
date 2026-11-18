@@ -31,12 +31,16 @@ def main():
         if not item.get("physical") and not item.get("synthetic"):
             problems.append("non-physical type must be marked synthetic")
     dockerfile = (ROOT / "cpu-dev/Dockerfile").read_text()
-    if "npx" in dockerfile or "npm install --offline" not in dockerfile:
-        problems.append("Dockerfile must pin npm global installs and not use npx")
+    if "npx" in dockerfile:
+        problems.append("Dockerfile must not use npx")
+    for line in dockerfile.splitlines():
+        if "npm install" in line and "--offline" not in line:
+            problems.append("npm installs in the image must be --offline or COPYed")
+            break
     if "curl " in dockerfile or "npm install " in dockerfile.replace("npm install --offline", ""):
         problems.append("Dockerfile must use only the offline npm closure")
-    if "--offline" not in dockerfile:
-        problems.append("npm installs in the image must be --offline")
+    if "npm install" in dockerfile and "--offline" not in dockerfile:
+        problems.append("npm installs in the image must be --offline or COPYed")
     if "/etc/passwd" in dockerfile:
         problems.append("must not write the system passwd")
     if "\nENTRYPOINT " in dockerfile:

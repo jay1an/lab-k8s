@@ -3,17 +3,18 @@
   "generatedAt": "2026-11-18",
   "series": {
     "cpu-dev": {
-      "status": "blocked-offline-npm-closure",
+      "status": "blocked-closure-download",
       "base": {
         "reference": "lab.local/workspace-cpu-vscode-web",
-        "digest": "sha256:8b4e536d",
-        "digestStatus": "PARTIAL_LOCAL_OCI",
+        "digest": "sha256:e0d1be69634eafcbba208a5d117735254032fd25e5aa5980523d01a4feb78da1",
+        "digestStatus": "LOCAL_OCI_LOADED",
         "ociTar": "/home/jay1an/coder/snapshot-2026-11-13/assets/coder-web-ide/vscode-web.oci.tar",
         "system": "Debian 13.7",
         "python": "3.13",
         "entrypoint": "/usr/bin/tini -g -- /usr/local/bin/lab-workspace",
         "codeServerPath": "/opt/code-server/bin/code-server",
-        "jupyter": "not in base; /opt/jupyterlab from jupyterlab.oci.tar"
+        "jupyter": "not in base; /opt/jupyterlab from jupyterlab.oci.tar",
+        "tag": "code-server-4.145.2"
       },
       "python": "3.12 (Ubuntu 24.04 base)",
       "tools": {
@@ -27,14 +28,16 @@
           "version": "0.170.0",
           "install": "/opt/lab-tools/codex/0.170.0",
           "entry": "codex",
-          "engine": "node >=16"
+          "engine": "node >=16",
+          "status": "pending-offline-closure"
         },
         "claude": {
           "npm": "@anthropic-ai/claude-code",
           "version": "2.1.327",
           "install": "/opt/lab-tools/claude/2.1.327",
           "entry": "claude",
-          "engine": "node >=22.0.0"
+          "engine": "node >=22.0.0",
+          "status": "pending-offline-closure"
         },
         "dsh": {
           "npm": "@deepseek-ai/dsh",
@@ -42,8 +45,8 @@
           "install": "/opt/lab-tools/dsh/0.2.2-rc.1",
           "entry": "dsh",
           "note": "official developer preview; CLI only",
-          "status": "blocked-node-engine",
-          "engine": "node >=24.9.0 (22.20.0 present)"
+          "status": "pending-offline-closure",
+          "engine": "node >=24.9.0 (24.22.3 satisfies)"
         },
         "jupyter": {
           "version": "/opt/jupyterlab via python -m jupyterlab",
@@ -59,11 +62,11 @@
       "runtimeDownloads": false,
       "estimatedSizeBytes": 2500000000,
       "node": {
-        "version": "22.20.0",
-        "tar": "/home/jay1an/coder/tools/node/node-v22.20.0-linux-x64.tar.xz",
-        "note": "no system node/npm in base"
+        "version": "24.22.3",
+        "tar": "deploy/workspace-images/cpu-dev/offline/node/node-v24.22.3-linux-x64.tar.xz",
+        "note": "satisfies dsh >=24.9; downloaded 31MB via proxy with lock"
       },
-      "statusReason": "base lacks npm; agent npm tarballs are tiny wrappers whose platform payload must be fetched; dsh also needs Node>=24.9"
+      "statusReason": "npm closure reached 1.3GB and was still downloading after 18min; stopped to bound the attempt. Base OCI and Node are local; no image built."
     },
     "cuda-dev": {
       "status": "blocked-driver-verification",
