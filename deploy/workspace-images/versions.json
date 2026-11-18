@@ -67,11 +67,10 @@
         "note": "satisfies dsh >=24.9; downloaded 31MB via proxy with lock"
       },
       "image": {
-        "reference": "lab.local/cpu-dev:r15j",
-        "id": "sha256:949a410bd36df9e930a09dbc401498d4f4fa1a83d741061a01b18a9b16b00f1d",
-        "ociArchive": "/home/jay1an/coder/target-r15j/cpu-dev.oci.tar",
-        "ociArchiveSha256": "37739fe2f65adac5273ecf6d99228c7f9381dd1215ebb2f91c809bd61db713ef",
-        "sizeBytes": 1700000000
+        "reference": "lab.local/cpu-dev:r15k",
+        "id": "sha256:a72ab3cd059a",
+        "ociArchive": "/home/jay1an/coder/target-r15k/cpu-dev.oci.tar",
+        "ociArchiveSha256": "1d26fe7e9fe1cf35d6b13aad91a8a7b67b5c297ebc5fef7ce2688eb0dd9faa3d"
       },
       "verified": {
         "python": "3.13.5",
@@ -83,7 +82,8 @@
         "uids": [
           10000,
           10001
-        ]
+        ],
+        "workspaceState": "per-LAB_WORKSPACE_ID under ~/.codex/instances, flock single-writer (75 when locked, 2 when missing)"
       }
     },
     "cuda-dev": {
