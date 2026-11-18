@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15M现场已完成：CPU真实创建/停止/重建/删除、Home持久化与额度拒绝通过；Agent网络仍待修。** [本轮现场与验收](reports/COORDINATOR-R15M-LIVE.md)、[R15N原W2/W3/W5同步派工/先后依赖](coordination/workers/ROUND15N.md)。已合W3 e9c346e及W5安全QA，产品9272516；用户导入2镜像后Policy7c9bffc…/Runtimebb8c54c…上线、schema7→9。两旧无Pod预留正常释放；普通成员Pod在lab-t4-02 Running/Ready、USED2CPU4Gi1ws，停止后占用归零，重建及删除后另建均回读同一NFS Home文件。32CPU超过24CPU预算被Policy拒、无reservation，成员管理员接口403/管理员200。Agent下载因候选域名无法解析而重试，官方SSH超时，终端/IDE不能声称通过。三试验workspace均删、两NS无工作负载/Service、used/reserved零、CPU新建暂停等网络修订，GPU仍关。全部预算/Home/角色与14PV14PVC保留；一次性bootstrap env已退役并正常登录恢复显示名，网关/CA/NFS未改；三存储unit active，会话已清理。W2最后一卡并发200/409已过，另发现事务内漏验整卡/tier/混卡三项，GPU不合CPU。新r15k工具镜像仍未导入计算节点。下方为历史。
+
 **R15L复核完成：CPU本机候选通过，新工具镜像CLI通过但缺模板env，GPU继续关闭。** [统筹复核](reports/COORDINATOR-R15L-REVIEW.md)、[原W2/W3/W5同步派工及依赖](coordination/workers/ROUND15M.md)。已读取W5原始实际组件联合5/5、官方协议4/4和新r15k双UID只读根日志，统筹抽查容忍项及观察/换代保护通过。W5的两份待审批申请201不能证明GPU超卖，其失败判据需纠正；每类型原子库存/可信型号调度未完成的源码事实仍阻止GPU启用。W3先补可信LAB_WORKSPACE_ID及CronJob归属，W2库存与契约并行，W5按指定ref做增量QA；不新增worker，不让GPU阻塞CPU更新准备。共同标签当前存在，543efb8与d39658a产品一致。无本轮现场写/导入/下载/网关改动，CPU真实生命周期仍待上线后验证。下方为历史。
 
 **R15L：最新W1/W2/W3报告已读取，独立验收W5提示词准备好。** [职责与启动顺序](coordination/QA-ROLE-R15L.md)、[可直接转发给W5](coordination/workers/R15L-W5-independent-qa.md)。W1新wrapper镜像与W3三项修复已合共同CPU QA，待独立复验；W2 GPU新增型号字段但每类型库存原子扣减/释放未完成，独立留分支评审。建议用户新增一个W5承担本机跨服务测试和复现，统筹继续终审、合流与现场执行，网页/sudo联合边界保持；未自动创建worker。本轮只准备QA交接，无现场更新，CPU暂停和4CPU/8GiB/2workspace待释放预留、Home/预算/数据保持。下方为历史。

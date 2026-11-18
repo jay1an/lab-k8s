@@ -1,0 +1,15 @@
+package store_test
+import("context";"testing";"github.com/google/uuid";"lab.internal/lab-policy/internal/model")
+func TestCoordinatorR15MGPUConstraintsAtAdmit(t *testing.T){
+ for _,tc:=range []struct{name,change string}{{"not-whole-card", "whole_card=false"},{"tier-changed", "tier='premium'"},{"mixed-card-node", "mixed_card_node=true"}}{
+  t.Run(tc.name,func(t *testing.T){
+   st:=newStore(t);ctx:=context.Background();_,tpl,_:=seedPools(t,st);admin:=uuid.New()
+   if _,err:=st.EnsureSubject(ctx,admin,"constraint-admin","");err!=nil{t.Fatal(err)}
+   if _,err:=st.Pool().Exec(ctx,"UPDATE gpu_types SET whole_card=true,tier='standard',mixed_card_node=false,capacity_known=true,schedulable=true,total=100,available=100 WHERE type_id='test-t4-16gb'");err!=nil{t.Fatal(err)}
+   u:=gpuUserWithGrant(t,st,admin,tpl,"test-t4-16gb")
+   if _,err:=st.Pool().Exec(ctx,"UPDATE gpu_types SET "+tc.change+" WHERE type_id='test-t4-16gb'");err!=nil{t.Fatal(err)}
+   r,d:=admitFull(t,st,u,uuid.New(),tpl,model.Spec{CPUMillicores:2000,MemoryBytes:4<<30,GPUStandard:1,GPUTypeID:"test-t4-16gb"},uuid.New(),"create")
+   if d.Allow {t.Fatalf("unsupported type admitted: reservation=%v",r.ID)}
+  })
+ }
+}
