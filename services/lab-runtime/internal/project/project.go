@@ -108,7 +108,7 @@ func UserObjects(state *desired.State, user desired.User) []Object {
 			},
 		},
 	}}
-	objects = append(objects, quotaObject(user), limitRangeObject(), roleBindingObject(state, user))
+	objects = append(objects, quotaObject(user), limitRangeObject(user), roleBindingObject(state, user))
 	objects = append(objects, networkPolicies(state, user)...)
 	return objects
 }
@@ -171,16 +171,19 @@ func quotaObject(user desired.User) Object {
 	}
 }
 
-func limitRangeObject() Object {
+func limitRangeObject(user desired.User) Object {
+	namespace := desired.Namespace(user.UserID)
 	return Object{
-		Resource: LimitRangeResource,
-		Name:     "lab-runtime-limits",
+		Resource:  LimitRangeResource,
+		Namespace: namespace,
+		Name:      "lab-runtime-limits",
 		Body: map[string]any{
 			"apiVersion": "v1",
 			"kind":       "LimitRange",
 			"metadata": map[string]any{
-				"name":   "lab-runtime-limits",
-				"labels": map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue},
+				"name":      "lab-runtime-limits",
+				"namespace": namespace,
+				"labels":    map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue},
 			},
 			"spec": map[string]any{
 				"limits": []any{map[string]any{

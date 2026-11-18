@@ -91,12 +91,12 @@ func run() error {
 	})
 
 	ctrl := &controller.Controller{
-		Client:    client,
-		Policy:    policyClient,
-		Store:     controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
-		Interval:  cfg.interval,
-		Namespace: cfg.namespace,
-		Logger:    logger,
+		Client:      client,
+		Policy:      policyClient,
+		Store:       controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
+		Interval:    cfg.interval,
+		Namespace:   cfg.namespace,
+		Logger:      logger,
 		PilotOwners: splitOwners(cfg.pilotOwners),
 	}
 

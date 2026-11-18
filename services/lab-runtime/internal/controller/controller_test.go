@@ -53,6 +53,15 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 			}
 			_ = json.NewEncoder(w).Encode(obj)
 		case r.Method == http.MethodPatch:
+			segments := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+			// /api/v1/namespaces/<name> is the cluster-scoped Namespace object.
+			namespaceObject := len(segments) == 4 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "namespaces"
+			namespaced := strings.Contains(r.URL.Path, "/namespaces/")
+			if !namespaceObject && !namespaced {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"message":"the server could not find the requested resource"}`))
+				return
+			}
 			body := map[string]any{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.applies[r.URL.Path] = body
@@ -519,5 +528,24 @@ func TestControllerOnlyManagesPilotOwners(t *testing.T) {
 	}
 	if kubeAPI.applied("/api/v1/namespaces/"+other.Namespace) != nil {
 		t.Fatal("the controller must not project a non-pilot owner")
+	}
+}
+
+func TestFakeKubeRejectsNamespacedWriteWithoutNamespace(t *testing.T) {
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
+	server := kubeAPI.server(t)
+	defer server.Close()
+	client, err := kube.New(server.URL, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := kube.GroupVersion("", "v1", "limitranges")
+	_, err = client.ApplyObject(context.Background(), "lab-runtime", resource, "", "lab-runtime-limits",
+		map[string]any{"apiVersion": "v1", "kind": "LimitRange", "metadata": map[string]any{"name": "lab-runtime-limits"}})
+	if err == nil {
+		t.Fatal("a namespaced write without a namespace must fail like the real API server")
+	}
+	if !strings.Contains(err.Error(), "404") {
+		t.Fatalf("expected a 404, got %v", err)
 	}
 }
