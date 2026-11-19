@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**SSD个人盘新需求处于评估，W5仍在运行。** 用户提出计算节点/data SSD提供固定容量持久个人盘、NAS备份，并希望跨节点访问；[方案与取舍](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)区分本地绑定/网络卷/缓存层，以及单写切换与多工作区并发。未选型部署、未改现有Home或Scratch/API，磁盘历史容量不是当前可用量；异步询问是否需要跨节点并发写。W1/W2 R15S新报告已找到但尚未独立验收，等待W5，不能将“工作结束”当本轮全通过。不重派W3/W4或中断W5，无本轮现场写/下载/root。
+
 **R15R验收：上轮7项修复、模板/表单目标通过，W3/W4代码任务关闭；仅原W1/W2/W5继续。** [本轮记录](reports/COORDINATOR-R15R-REVIEW.md)、[R15S三人同步安排](coordination/workers/ROUND15S.md)。W2原7例及helper目标统筹通过，但刷新拒绝后仍写external、同build实际admit响应仍用新目录两项R15R要求未落实，目标复现均失败；GPU不开放。W3模板4目标/Runtime过，W4类型/7目标过，官方Coder/Jupyter/真实GPU仍待统筹现场。W1基础CUDA层现已约5.16GB齐，未最终构建。用户新下载偏好已落AGENTS/镜像方案：缓存→大陆可访问可信镜像→官方直连→最后代理，当前任务不重来、原5MB/s总限速保留。本轮无新下载、root/现场读写、部署/产品合流或用户workspace操作；CPU已过功能不返工。下方为历史。
 
 **R15Q验收：CPU镜像交接/Jupyter路径修复通过，GPU库存仍需修订，CUDA构建未完。** [五方验收与7个库存/绑定复现](reports/COORDINATOR-R15Q-REVIEW.md)、[R15R原五人同步提示词与依赖](coordination/workers/ROUND15R.md)。W1锁镜像/入口已关闭，CUDA下载实际401退出、无成品；W2源时间已过，但新泵漏外部占用、旧/离线容量仍放行、RESERVED去重不正确，0013旧CPU NULL/原GPU重放失败，暂不合CPU。W3 Jupyter两模式目标与可信GPU约束单元过，真实官方代理浏览器待统筹，模板GPU消费者只等W2 helper小提交；W4原2表单和类型过，混卡可选失败需小修/补型号显存展示；W5已有结果按实际范围接受，继续增量QA。无本轮root、现场读写、下载、部署或产品合流，不操作用户验收workspace；GPU仍未批准开放，CPU已过项目不返工。下方为历史。
