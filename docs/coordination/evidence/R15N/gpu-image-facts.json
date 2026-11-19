@@ -1,6 +1,6 @@
 {
   "kind": "coordinator GPU/image preparation input",
-  "source": "read-only Kubernetes/validated public resource snapshot",
+  "source": "read-only Kubernetes/validated public resource snapshot plus user-provided nvidia-smi output",
   "live_input": false,
   "compute_nodes": [
     {
@@ -8,17 +8,23 @@
       "address": "10.0.0.213",
       "model": "Tesla T4",
       "allocatable_gpu_cards": 2,
-      "driver_version": null
+      "driver_version": "580.178.04",
+      "reported_gpu_cards": 2,
+      "visible_memory_mib_per_card": 15360,
+      "visible_memory_bytes_per_card": 16106127360
     },
     {
       "name": "lab-t4-02",
       "address": "10.0.0.110",
       "model": "Tesla T4",
       "allocatable_gpu_cards": 2,
-      "driver_version": null
+      "driver_version": "580.178.04",
+      "reported_gpu_cards": 2,
+      "visible_memory_mib_per_card": 15360,
+      "visible_memory_bytes_per_card": 16106127360
     }
   ],
-  "driver_version_status": "waiting_for_user_readonly_nvidia_smi",
+  "driver_version_status": "reported_by_user_from_both_compute_nodes",
   "cpu_dev": {
     "archive": "/home/jay1an/coder/target-r15k/cpu-dev.oci.tar",
     "manifest_digest": "sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76",
@@ -27,5 +33,12 @@
     "image_ref": "lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76",
     "already_built": true,
     "imported_on_compute_nodes": false
+  },
+  "driver_evidence": {
+    "reported_on": "2026-11-19",
+    "report_timezone": "Asia/Singapore",
+    "collection": "user SSH nvidia-smi --query-gpu=driver_version,name,memory.total --format=csv,noheader",
+    "host_privilege_required": false,
+    "verified_independently_by_coordinator": false
   }
 }

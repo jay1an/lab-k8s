@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15P驱动输入已补齐（2026-11-19）：** 用户提供两节点实际nvidia-smi输出，均为580.178.04、各2张T4、每卡15360 MiB（15 GiB）。[交接facts](coordination/evidence/R15N/gpu-image-facts.json)和[W1提示词](coordination/workers/R15P-W1-images.md)已更新，W1可继续CUDA兼容选型与候选构建，不等GPU后端；总5MB/s下载约束不变。仅更新交接，没有下载、驱动升级、集群写或开放GPU。
+
 **R15N真实连接通过：CPU新建已恢复，保留一个可直接验收的成员工作区。** [现场报告](reports/COORDINATOR-R15N-LIVE.md)、[R15P四人并行与依赖](coordination/workers/ROUND15P.md)。普通成员 `cpu-agent-r15n`（3aaf7f16…249f）Agent connected/ready；官方SSH、实际浏览器终端命令及Home回读、VSCode工作台均通过。原模板活动版本e40be3c5…647d；两owner namespace新增独立精确网关443策略，原隔离保持，主Runtime镜像仍bb8c54c…，无本轮root/镜像导入/网关改动。保留占用2CPU/4GiB/1workspace，reserved0，CPU开放、GPU关闭；Home/预算/角色及14PV14PVC保持，持有的成员会话已logout401并删token。W2三项GPU约束与W5原目标过，但新增一单2卡刷新少扣、容量缩到0后释放受CHECK阻断两例失败；真实库存泵及Runtime约束消费者仍缺，不合GPU到CPU。下一轮W1镜像交接/CUDA候选、W2库存与契约、W3先CPU Jupyter再GPU消费、W5按ref增量QA同步，不新增worker；CUDA版本等实际驱动，Jupyter/新工具镜像未宣称上线。下方为历史。
 
 **R15M现场已完成：CPU真实创建/停止/重建/删除、Home持久化与额度拒绝通过；Agent网络仍待修。** [本轮现场与验收](reports/COORDINATOR-R15M-LIVE.md)、[R15N原W2/W3/W5同步派工/先后依赖](coordination/workers/ROUND15N.md)。已合W3 e9c346e及W5安全QA，产品9272516；用户导入2镜像后Policy7c9bffc…/Runtimebb8c54c…上线、schema7→9。两旧无Pod预留正常释放；普通成员Pod在lab-t4-02 Running/Ready、USED2CPU4Gi1ws，停止后占用归零，重建及删除后另建均回读同一NFS Home文件。32CPU超过24CPU预算被Policy拒、无reservation，成员管理员接口403/管理员200。Agent下载因候选域名无法解析而重试，官方SSH超时，终端/IDE不能声称通过。三试验workspace均删、两NS无工作负载/Service、used/reserved零、CPU新建暂停等网络修订，GPU仍关。全部预算/Home/角色与14PV14PVC保留；一次性bootstrap env已退役并正常登录恢复显示名，网关/CA/NFS未改；三存储unit active，会话已清理。W2最后一卡并发200/409已过，另发现事务内漏验整卡/tier/混卡三项，GPU不合CPU。新r15k工具镜像仍未导入计算节点。下方为历史。
