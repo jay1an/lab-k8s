@@ -2,6 +2,18 @@
 
 统筹决定，2026-11-19。用于原W1/W2/W3后续实现，解决已经复现的字段分歧；不代表部署批准或现场能力已验证。本文的**字段名与职责作为统一实现目标**，W2写入正式类型/契约/真实HTTP，W1/W3直接据此编码，不再等对方重新设计名称。若发现具体技术冲突，交小提交说明并完成其它项，不能停在报告“第一版”。
 
+## 2026-11-20补充：类型与证据必须严格，不能走旧捷径
+
+以下补充来自R16H实际消费者，覆盖旧报告中的兼容放行/字符串建议：
+
+1. **backend_evidence是类型化JSON对象**，不对对象json.dumps成字符串，也不接受魔法字符串“verified”代替完整证据。对象含backend_id、node、mountpoint、storage_root、filesystem_uuid、uid、gid、project_id、directory_project、export，以及实际硬限额/inode/readback信息；W1从执行结果产生，W2按登记与目标核验，不能只测非空。对象的directory_project/export可用明确枚举标结果，不能替代其余字段和实际读回。
+2. report与renew都必填owner_id/revision/attempt/lease_id/worker_id并校验；task_id与URL一致。新SSD尚未上线，**不保留缺owner/evidence就直接空间READY的兼容分支**；将新SSD旧测试更新为真实两阶段流程，保留已发布Home/CPU/鉴权接口兼容。
+3. node/backend仅放物理源、容量/承诺与能力；UID/GID属于owner统一身份，project属于filesystem+owner独立登记，源目录为本人路径。不能让同后端所有人共UID/project/nfs_path，也不能为每人复制整盘容量。扩容条件UPDATE必须检查受影响行数，未承诺容量则整事务拒绝/回滚。
+4. 后端报告成功只置backend_ready和PROVISIONING；绑定证据确认后才空间READY。状态观测/同步成功不得增加配置revision。sync不要求effective_bytes、不改变空间额度，必须保存备份代次/一致性模式/完成结果，成功才更新时间。
+5. binding-status必须携实际namespace/claim/pv、PV/PVC实例UID、claimRef关联、实际容量与NFS driver/server/share/Retain/RWX的观测，W3核验后报告，W2与登记/配置代次匹配。不能只凭ready布尔、owner标签或Bound报成功。**W3先get核对既有对象归属/来源/绑定，再create-or-verify；外来对象在任何force-apply之前拒绝**，不修改、删除或接管。
+6. W1循环实际续租且带owner，失租停止/不发布，验证固定backend/profile匹配。生产NAS profile要验证目标挂载/远端提交，NAS掉挂不能自动mkdir成一份本地“成功备份”；本机临时目录替身明确合成。W2领取任务按受控node/backend分派，不能让A领取B任务后以profile mismatch把B任务置失败。
+7. DesiredState、admit/helper、Decide constraints和Runtime使用同源owner/UID/claim/状态/容量；Decide.ssd至少包含owner_id和ready或status=READY，不能只输出claim而让身份/就绪检查失去输入。断言真实JSON经最终准入仍可用，不只模板fixture。
+
 只使用 [两compute的/data SSD](SSD-COMPUTE-FACTS-R16.md)，系统盘排除。旧Home仍由已有流程管理；新SSD独立容量、文件、PV/PVC和备份，默认不开，普通成员不能传路径/UID/节点身份。下例均为合成，不可直接seed现网。
 
 ## 1. 统一任务与执行器映射

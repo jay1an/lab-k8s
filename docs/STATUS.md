@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R16G报告与旧局部修复已验收，剩余真实接线集中到W1/W2/W3。** [验收记录](reports/COORDINATOR-R16G-REVIEW.md)、[统一协议与两阶段Ready](coordination/SSD-TASK-WIRE-R16H.md)、[现在三人/随后W5的发送顺序](coordination/workers/ROUND16H-SSD-CLOSEOUT.md)。真实API创建task revision=1仍让W1缺字段崩溃；RealMount实际路径丢挂载target，保护未完整；Runtime实际额度仍只计Home一卷。W2完整执行输入、节点预算、身份/调度/helper生产者未交，W3实际投影也需补，尚不能部署。W4页面本轮修复关闭暂停派工，W5等实际开通与手动sync回报再整链。统筹已定字段/职责，W1管compute后端、W3管新SSD卷/绑定、W2管状态/两阶段Ready，Home旧流程不迁移。只/data SSD，系统盘保留；本轮无产品合流/现场写/root/下载/部署，随机PG已DROP、原用户数据/workspace保留。下方为历史。
+**R16H真实执行核已能处理任务，回报/两阶段/隔离仍未通过，R16I原三人收口。** [验收](reports/COORDINATOR-R16H-REVIEW.md)、[类型与严格证据补充](coordination/SSD-TASK-WIRE-R16H.md)、[提示词与顺序](coordination/workers/ROUND16I-SSD-VALIDATION.md)。原RealMount/额度/局部正例保留；W1原Client回报400，W2实际后端报告直接空间READY但双flag=false，Runtime绑定后反降PROVISIONING。统筹新增复现同backend两owner共UID/project、扩容超预算仍200；W3容量/来源/实例不符也报Ready且外来PV写前未拒。证据定为JSON对象、身份与物理预算分离、严格两阶段和get-before-write；W1/W2/W3现在同步，W4暂停，W5等原生开通/绑定/sync成功后再增量整链。尚不部署，无需用户sudo；本机新随机库已DROP，无现场/用户文件/Home/workspace操作、新下载或产品合流。下方为历史。
 
 **SSD共享个人空间方向已认可，新增跨用户隔离和逐用户容量硬要求。** [方案与新增验收清单](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)：本人多workspace跨节点共享，管理员按用户设置不同SSD上限，合计受服务端硬限制，Home额度独立；其它用户API/挂载/文件访问和伪造身份均须拒绝。准入固定可信UID、受控CSI挂载、Pod直NFS RPC阻断与后台限额读回是上线门槛，未实测不宣称完成。stop/delete保留数据，NAS定期备份；源A故障会影响远程访问。未部署/接管/data或改现有Home/Scratch API，W5原验收继续，无现场写/下载/root。
 

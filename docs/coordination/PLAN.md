@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-**当前R16G验收结束，R16H先原W1/W2/W3同时实现真实接线；W4暂停、W5待整链输入。** [报告](../reports/COORDINATOR-R16G-REVIEW.md)、[协议定稿](SSD-TASK-WIRE-R16H.md)、[提示词与明确依赖](workers/ROUND16H-SSD-CLOSEOUT.md)。旧局部修复关闭；新增真实API→runner字段断点、RealMount丢target和Runtime漏SSD额度待补。W2给完整实际task/预算/调度/生产者，W1按统一协议执行，W3消费生成第二卷/合计额度并回报Bound；backend_ready后PROVISIONING、backend+binding确认才READY，避免互等。三个现在直接据定稿编码，W2先小ref不等整轮；实际基本开通和手动sync可回报后再发W5，不让其重复局部QA。原W4无新任务。系统盘排除、Home/数据保留，真实SSD/NFS/配额/网络隔离另联合，无本轮产品合流或现场写。下方旧五人同时派工口径以本条为准。
+**当前R16H已验收，R16I原W1/W2/W3同步修实际回报、状态、身份/容量和绑定。** [报告](../reports/COORDINATOR-R16H-REVIEW.md)、[正式对象类型与证据约束](SSD-TASK-WIRE-R16H.md)、[三人现在/W5稍后的提示词](workers/ROUND16I-SSD-VALIDATION.md)。W1执行核可处理实际任务，但原Client400；W2后端/绑定flag状态未闭环，另有同UID/project及扩容0行仍成功；W3额度通过但实际卷证据/写前归属不够。W2把backend_evidence定为对象、去除新SSD错误兼容，严格两阶段/sync结果与逐owner身份/节点预算；W1补owner/实际续租，W3先核验再写/报告完整证据。字段已定，不互等重设计，真实小ref继续对接；W4暂停，W5等未经改包的实际开通/绑定/sync成功后再整链。只/data SSD、系统盘及旧数据保留，本轮无产品合流或现场写，不先sudo。下方旧派工口径以本段为准。
 
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 

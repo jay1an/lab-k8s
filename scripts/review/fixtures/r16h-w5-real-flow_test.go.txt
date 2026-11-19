@@ -1,0 +1,122 @@
+package httpapi_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+)
+
+// W5 R16H: real public API -> real W1 executor -> report -> binding -> READY.
+// The W1 client's own report body is also checked so contract gaps are visible.
+func TestW5R16HRealProvisionChain(t *testing.T) {
+	w1root := os.Getenv("R16G_STORAGE_REVIEW_ROOT")
+	if w1root == "" {
+		t.Fatal("set R16G_STORAGE_REVIEW_ROOT to the W1 source")
+	}
+	e := newEnv(t)
+	cfgDir := t.TempDir()
+	dataRoot := filepath.Join(cfgDir, "data")
+	if err := os.MkdirAll(dataRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(context.Background(), `
+		INSERT INTO ssd_backends (backend_id,node,mountpoint,storage_root,filesystem_uuid,uid,gid,project_id,
+			inode_limit,backup_profile_id,capacity_bytes,committed_bytes,verified,nfs_server,nfs_path)
+		VALUES ('a-w5-ssd','lab-t4-01','/data',$1,'11111111-1111-4111-8111-111111111111',10000,10000,100000,1000,
+			'test-nas',1073741824,0,true,'10.0.0.9','/data/lab-ssd')`, dataRoot); err != nil {
+		t.Fatal(err)
+	}
+	admin, member := uuid.New(), uuid.New()
+	at := e.login(t, coder.User{ID: admin, Username: "w5h-admin", Status: "active"})
+	mt := e.login(t, coder.User{ID: member, Username: "w5h-member", Status: "active"})
+	for _, token := range []string{at, mt} {
+		if c, b := e.userDo(t, "GET", "/api/v2/lab/platform/me", token, nil); c != 200 {
+			t.Fatalf("me: %d %s", c, b)
+		}
+	}
+	if err := e.st.BootstrapAdmin(context.Background(), admin, "w5h-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+member.String()+"/ssd", at,
+		map[string]any{"desired_bytes": int64(32 << 20), "reason": "w5 real flow"}); c != 200 {
+		t.Fatalf("desired: %d %s", c, b)
+	}
+	tokenFile := filepath.Join(t.TempDir(), "storage-token")
+	if err := os.WriteFile(tokenFile, []byte(storageToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code := `
+import json, os, pathlib, sys
+root = pathlib.Path(os.environ['R16G_STORAGE_REVIEW_ROOT'])
+sys.path[:0] = [str(root/'services/lab-storage'), str(root/'services/lab-storage/tests')]
+from lab_storage.ssd_client import SSDClient, SSDTaskRunner
+from lab_storage.ssd import SSDExecutor, FakeMount, FakeNFS
+from fakes import FakeQuota
+from test_ssd import config
+cfg = config(os.environ['R16G_CFG_DIR'])
+cfg['filesystemUuid'] = '11111111-1111-4111-8111-111111111111'
+executor = SSDExecutor(cfg, FakeQuota(), FakeMount(cfg['filesystemUuid']), FakeNFS())
+client = SSDClient(os.environ['R16G_INTERNAL_URL'], os.environ['R16G_TOKEN_FILE'], 'w5-worker')
+task = client.claim()
+status, payload = SSDTaskRunner(client, executor).process(task)
+print('STATUS', status)
+print('PAYLOAD', json.dumps(payload))
+try:
+    client.report(task, status, payload)
+    print('CLIENT_REPORT accepted')
+except Exception as error:
+    print('CLIENT_REPORT', type(error).__name__, error)
+body = {"task_id": task["task_id"], "owner_id": task["owner_id"], "revision": task["revision"],
+        "attempt": task["attempt"], "lease_id": task["lease_id"], "worker_id": "w5-worker", "status": status}
+payload = dict(payload)
+if isinstance(payload.get("backend_evidence"), dict):
+    payload["backend_evidence"] = json.dumps(payload["backend_evidence"])
+body.update(payload)
+print('FIXED_REPORT', client._call("POST", "/internal/v1/storage/ssd/tasks/%s/report" % task["task_id"], body))
+`
+	cmd := exec.Command("python3", "-c", code)
+	cmd.Env = append(os.Environ(), "R16G_INTERNAL_URL="+e.internal.URL, "R16G_TOKEN_FILE="+tokenFile, "R16G_CFG_DIR="+cfgDir)
+	out, err := cmd.CombinedOutput()
+	t.Logf("w1 output:\n%s", out)
+	if err != nil {
+		t.Fatalf("runner failed: %v", err)
+	}
+	text := string(out)
+	if !strings.Contains(text, "STATUS READY") {
+		t.Fatalf("executor did not produce READY")
+	}
+	if !strings.Contains(text, "CLIENT_REPORT ClientError") {
+		t.Fatalf("W1 client report unexpectedly succeeded; contract may have changed")
+	}
+	if !strings.Contains(text, "FIXED_REPORT {'ok': True}") && !strings.Contains(text, "FIXED_REPORT {'") {
+		t.Fatalf("the corrected report body was not accepted")
+	}
+	var spaceID uuid.UUID
+	var status string
+	var rev int64
+	var backendReady, bindingReady bool
+	if err := e.st.Pool().QueryRow(context.Background(),
+		`SELECT space_id, status, revision, backend_ready, binding_ready FROM ssd_spaces WHERE owner_id=$1`, member).Scan(&spaceID, &status, &rev, &backendReady, &bindingReady); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("after provision report: space=%s status=%s revision=%d backend_ready=%v binding_ready=%v", spaceID, status, rev, backendReady, bindingReady)
+	if code, body := e.serviceDo(t, "POST", "/internal/v1/runtime/ssd/spaces/"+spaceID.String()+"/binding-status", runtimeToken,
+		map[string]any{"owner_id": member, "revision": rev, "ready": true}); code != 200 {
+		t.Fatalf("binding status: %d %s", code, body)
+	}
+	if err := e.st.Pool().QueryRow(context.Background(), `SELECT status FROM ssd_spaces WHERE space_id=$1`, spaceID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("after binding: space status=%s", status)
+	if status != "READY" {
+		t.Fatalf("space did not reach READY: %s", status)
+	}
+	fmt.Println()
+}

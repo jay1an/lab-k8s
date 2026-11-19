@@ -1,0 +1,104 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+)
+
+func reviewHSetup(t *testing.T, capacity int64) (*env, string, string, uuid.UUID) {
+	t.Helper()
+	e := newEnv(t)
+	if _, err := e.st.Pool().Exec(context.Background(), `DELETE FROM ssd_backends`); err != nil {
+		t.Fatal(err)
+	}
+	b := store.SSDBackend{BackendID: "review-h-backend", Node: "node-a", Mountpoint: "/data", StorageRoot: "/data/lab-ssd", FilesystemUUID: uuid.MustParse("11111111-1111-4111-8111-111111111111"), UID: 10001, GID: 10001, ProjectID: 100001, InodeLimit: 1000, BackupProfileID: "synthetic-nas", NFSServer: "10.0.0.213", NFSPath: "/data/lab-ssd", CapacityBytes: capacity, Verified: true}
+	if err := e.st.RegisterSSDBackend(context.Background(), b, e.now); err != nil {
+		t.Fatal(err)
+	}
+	admin, owner := uuid.New(), uuid.New()
+	at := e.login(t, coder.User{ID: admin, Username: "h-admin", Status: "active"})
+	mt := e.login(t, coder.User{ID: owner, Username: "h-owner", Status: "active"})
+	for _, token := range []string{at, mt} {
+		if c, b := e.userDo(t, "GET", "/api/v2/lab/platform/me", token, nil); c != 200 {
+			t.Fatalf("me: %d %s", c, b)
+		}
+	}
+	if err := e.st.BootstrapAdmin(context.Background(), admin, "h-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+owner.String()+"/ssd", at, map[string]any{"desired_bytes": int64(32 << 20), "reason": "synthetic h review"}); c != 200 {
+		t.Fatalf("initial desired: %d %s", c, b)
+	}
+	return e, at, mt, owner
+}
+
+func TestCoordinatorR16HStructuredBackendEvidence(t *testing.T) {
+	e, _, _, owner := reviewHSetup(t, 1<<30)
+	c, b := e.serviceDo(t, "POST", "/internal/v1/storage/ssd/tasks/claim", storageToken, map[string]any{"worker_id": "h-worker"})
+	if c != 200 {
+		t.Fatalf("claim: %d %s", c, b)
+	}
+	var claim struct {
+		Task model.SSDTask `json:"task"`
+	}
+	if err := json.Unmarshal(b, &claim); err != nil {
+		t.Fatal(err)
+	}
+	evidence := map[string]any{"node": "node-a", "mountpoint": "/data", "storage_root": "/data/lab-ssd", "filesystem_uuid": "11111111-1111-4111-8111-111111111111", "uid": 10001, "gid": 10001, "project_id": 100001, "directory_project": "verified", "export": "verified"}
+	c, b = e.serviceDo(t, "POST", "/internal/v1/storage/ssd/tasks/"+claim.Task.TaskID.String()+"/report", storageToken, map[string]any{"task_id": claim.Task.TaskID, "owner_id": owner, "revision": claim.Task.Revision, "attempt": claim.Task.Attempt, "lease_id": claim.Task.LeaseID, "worker_id": "h-worker", "status": "READY", "effective_bytes": int64(32 << 20), "used_bytes": 0, "backend_evidence": evidence})
+	if c != 200 {
+		t.Fatalf("actual structured evidence is not accepted: %d %s", c, b)
+	}
+	space, err := e.st.GetSSDSpace(context.Background(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if space.Status != "PROVISIONING" || !space.BackendReady || space.BindingReady {
+		t.Fatalf("backend result skipped the binding phase: %+v", space)
+	}
+}
+
+func TestCoordinatorR16HUsersDoNotShareFilesystemIdentity(t *testing.T) {
+	e, at, _, owner := reviewHSetup(t, 1<<30)
+	other := uuid.New()
+	token := e.login(t, coder.User{ID: other, Username: "h-other", Status: "active"})
+	if c, b := e.userDo(t, "GET", "/api/v2/lab/platform/me", token, nil); c != 200 {
+		t.Fatalf("other me: %d %s", c, b)
+	}
+	c, b := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+other.String()+"/ssd", at, map[string]any{"desired_bytes": int64(48 << 20), "reason": "second user"})
+	if c != 200 {
+		t.Logf("second user without an independent identity was refused: %d", c)
+		return
+	}
+	a, err := e.st.GetSSDSpace(context.Background(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := e.st.GetSSDSpace(context.Background(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.UID != nil && second.UID != nil && a.ProjectID != nil && second.ProjectID != nil {
+		t.Logf("actual identities: UID %d/%d, project %d/%d", *a.UID, *second.UID, *a.ProjectID, *second.ProjectID)
+	}
+	if a.UID == nil || second.UID == nil || *a.UID == *second.UID {
+		t.Errorf("different owners inherited the backend's same UID: %v/%v; response=%s", a.UID, second.UID, b)
+	}
+	if a.ProjectID == nil || second.ProjectID == nil || *a.ProjectID == *second.ProjectID {
+		t.Errorf("different owners share one quota project on the same filesystem: %v/%v", a.ProjectID, second.ProjectID)
+	}
+}
+
+func TestCoordinatorR16HGrowthBeyondBackendCapacityIsRejected(t *testing.T) {
+	e, at, _, owner := reviewHSetup(t, 64<<20)
+	c, b := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+owner.String()+"/ssd", at, map[string]any{"desired_bytes": int64(96 << 20), "reason": "over capacity"})
+	if c != 409 {
+		t.Fatalf("backend capacity=64MiB but growing one space to 96MiB returned %d: %s", c, b)
+	}
+}
