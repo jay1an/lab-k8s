@@ -17,6 +17,35 @@ W5当前仍在运行，旧R15S不结案；W1/W2新R15S报告已找到，尚未�
 - A停机/网络不可达会影响A上个人空间的所有远程使用者；不能因B工作区仍Running就声称存储正常，不能悄悄退回空目录。故障恢复/切换需要独立方案，定期NAS备份不等于自动可用副本。
 - 用户可分别分配在A/B不同SSD上，以利用所有节点容量；单个用户空间首期选择一个存放节点，不自动跨两盘条带化。NAS备份单独做，不是双向同步的实时写入口。
 
+## 已确认：跨用户隔离与每用户独立容量
+
+用户认可远程共享个人空间方向，并明确要求：**不同用户不能访问对方空间；每位用户可设置不同容量。** 这是新SSD功能的必需验收条件，当前尚未部署验证。
+
+### 身份与挂载隔离
+
+- 按不可变Coder用户UUID登记个人SSD空间，使用现有统一POSIX身份注册表，不在各节点重新分配另一套UID/GID。SSD的filesystem/project配额登记与Home分开，不能复用Home容量作为SSD容量。
+- 后端目录与卷归属由服务端生成；用户不能通过请求体、卷名、NFS路径或标签认领别人的空间。本人多个workspace只挂本人空间；跨用户API读取/修改、PVC绑定和文件访问均须拒绝。
+- 控制服务验证Coder owner→用户空间→Namespace/PVC/PV→实际后端目录链；准入不仅要求非root，还要验证实际运行UID/GID及可覆盖的容器/辅助组等身份字段与可信登记匹配，不能冒用另一用户非root身份。
+- 后端使用私有目录权限、受控导出、root_squash等措施，并保持workspace无特权、无任意hostPath、无自行挂载能力。root_squash或目录名本身不足以构成完整隔离。
+- NFS挂载由受控节点/kubelet/CSI完成；普通workspace网络不能直接向NFS RPC服务发任意身份请求。NetworkPolicy和必要的宿主入口规则需验证真实流量路径，不能为挂载而向所有Pod放开2049。若节点客户端信任边界无法成立，应采用更强的NFS身份认证/隔离方案，未验证前不开放个人SSD。
+- 本要求针对普通平台用户与受管工作区；集群/宿主管理员仍有受控维护权限，不能把“普通用户隔离”描述为管理员也无法接触底层数据。
+
+### 容量配置与执行
+
+- 管理员逐用户设置SSD容量上限；不同用户允许不同值。无已确认有效容量时不提供可写SSD空间，0/缺失不能解释成无限。Home额度保持独立，既有Home不迁移或缩减。
+- 本人多个workspace并发挂载共同使用一份SSD容量，不按workspace重复分配额度；文件字节和inode数量由存储服务端硬限制，不能只靠PVC声明、前端数字或异步驱逐。
+- 上限变更需应用后端并读回实际生效值，再向门户确认完成；显示申请/配置值与实际生效值、已用/剩余及错误重试状态，失败不能假READY或永久无解释地停“配置中”。
+- 扩容前检查对应存放节点的SSD可分配预算和保留空间。首期不超卖承诺容量；平台已有数据、公共缓存、镜像/副本/快照及安全预留分别盘点，不能把/data总容量全部许给用户。
+- 缩容不得自动删文件；拒绝低于实际用量的变更，初期不支持的缩容明确说明。停止/删除workspace不释放个人空间的容量承诺；删除个人空间与回收另行授权。
+
+### 新增验收场景
+
+1. 两个合成用户设置不同SSD容量，读取内核/存储端生效值一致；不修改现有真实Home额度。
+2. 用户A两个workspace（分别在A/B节点）挂同一空间，分别写文件、关闭后相互读回；合计写入到上限时实际返回配额错误，一个workspace停止不影响另一个。
+3. 用户B直接访问A文件、伪造A的空间ID/PVC/NFS路径/owner、覆盖运行身份、尝试从Pod直发NFS RPC均被拒绝；同时本人合法访问保持可用。
+4. 扩容后继续写入成功；后端限额变更失败/容量不足不报完成；不支持或低于已用量的缩容不删数据。
+5. SSD源节点不可达、备份失败、重启后身份/限额读回均有明确状态，无空目录或不限额路径回退。
+
 ## 已知现场边界
 
 - 历史CURRENT-STATE/存储盘点（11月13日）记录lab-t4-01数据盘约1.72TiB，lab-t4-02约915.8GiB；不是本轮实时空闲或性能证据。
@@ -78,3 +107,4 @@ Longhorn通用RWX通过share-manager NFSv4服务器提供多节点文件共享�
 - [Longhorn数据本地性](https://longhorn.io/docs/latest/high-availability/data-locality/)、[资源/网络建议](https://longhorn.io/docs/latest/best-practices/)、[RWX](https://longhorn.io/docs/latest/nodes-and-volumes/volumes/rwx-volumes/)、[NFS备份目标](https://longhorn.io/docs/latest/snapshots-and-backups/backup-and-restore/set-backup-target/)。
 - [JuiceFS社区版读写缓存](https://juicefs.com/docs/community/guide/cache/)。引用的是功能原理，未指定上线版本、安装包或下载任务。
 - [Linux NFS挂载、共享与缓存一致性](https://man7.org/linux/man-pages/man5/nfs.5.html)、[Kubernetes访问模式](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)。RWX只表达共享挂载能力，不自动提供应用同文件并发合并或替代真实权限控制。
+- [NFS导出访问控制和身份映射](https://man7.org/linux/man-pages/man5/exports.5.html)、[Pod/容器运行身份](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/)。具体隔离需服务端身份、准入与网络共同验证，不能把sec=sys/root_squash当作已具备独立用户认证。
