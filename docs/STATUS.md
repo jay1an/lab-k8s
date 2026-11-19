@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**SSD个人盘首期使用方式已确认，W5仍在运行。** 用户选择“一个工作区独占，停止后可换节点”；[方案记录](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)明确同盘单写、旧挂载解除/隔离后才在新节点挂载、stop/delete工作区保留盘，不将账号工作区额度改为1。存储后端、SSD额度和备份窗口仍待验证，未选型部署、未改现有Home或Scratch/API，历史磁盘容量不是当前可用量。W1/W2 R15S报告尚未独立验收，等待W5；不重派W3/W4或中断W5，无本轮现场写/下载/root。
+**SSD需求已澄清为远程共享个人空间，覆盖此前单工作区独占假设。** 用户自己的多个工作区可同时读、Pod在B仍远程挂载A SSD并修改；[方案记录](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)优先评估计算节点SSD目录NFS共享，按UUID/UID隔离、个人总硬限额，stop/delete保留数据与其它挂载，NAS定期备份。无需为普通Pod换节点迁整盘；同文件并发需应用协调，源A故障会影响远程访问。产品/容量/备份窗口未部署，未改现有Home/Scratch API；W5原验收继续，本轮不打断/重派。无现场写/下载/root。
 
 **R15R验收：上轮7项修复、模板/表单目标通过，W3/W4代码任务关闭；仅原W1/W2/W5继续。** [本轮记录](reports/COORDINATOR-R15R-REVIEW.md)、[R15S三人同步安排](coordination/workers/ROUND15S.md)。W2原7例及helper目标统筹通过，但刷新拒绝后仍写external、同build实际admit响应仍用新目录两项R15R要求未落实，目标复现均失败；GPU不开放。W3模板4目标/Runtime过，W4类型/7目标过，官方Coder/Jupyter/真实GPU仍待统筹现场。W1基础CUDA层现已约5.16GB齐，未最终构建。用户新下载偏好已落AGENTS/镜像方案：缓存→大陆可访问可信镜像→官方直连→最后代理，当前任务不重来、原5MB/s总限速保留。本轮无新下载、root/现场读写、部署/产品合流或用户workspace操作；CPU已过功能不返工。下方为历史。
 
