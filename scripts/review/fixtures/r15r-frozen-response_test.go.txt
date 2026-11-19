@@ -1,0 +1,73 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
+	"reflect"
+	"testing"
+)
+
+func TestCoordinatorR15RAdmitReplayUsesFrozenGPU(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u, tpl, ws, build, tv := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if _, err := e.st.EnsureSubject(ctx, u, "qa-gpu", ""); err != nil {
+		t.Fatal(err)
+	}
+	readyHome(t, e.st, u)
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE subjects SET tier='gpu' WHERE coder_user_id=$1`, u); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE budgets SET gpu_standard=2 WHERE coder_user_id=$1`, u); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE gpu_types SET observed_at=$1 WHERE type_id='test-t4-16gb'`, e.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.MapTemplate(ctx, tpl, model.PoolGPUStandard); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{CoderUserID: u, Namespace: model.NamespaceFor(u), Ready: true, Applied: 6, Revision: 1}, e.now); err != nil {
+		t.Fatal(err)
+	}
+	e.coder.ws[ws] = coder.Workspace{ID: ws, OwnerID: u, TemplateID: tpl, Name: "qa-gpu"}
+	e.coder.builds[build] = coder.Build{ID: build, WorkspaceID: ws, TemplateVersionID: tv, Transition: "start"}
+	e.coder.params[build] = []coder.Parameter{{Name: "cpu", Value: "1"}, {Name: "memory", Value: "1"}, {Name: "gpu_count", Value: "1"}, {Name: "gpu_type_id", Value: "test-t4-16gb"}, {Name: "scratch_gib", Value: "0"}}
+	payload := map[string]any{"api_version": "lab.internal/v1", "kind": "WorkspaceAdmitRequest", "coder_user_id": u, "workspace_id": ws, "template_id": tpl, "template_version_id": tv, "build_id": build, "transition": "start"}
+	send := func() map[string]any {
+		code, raw := e.serviceDo(t, "POST", "/internal/v1/workspaces/admit", provisionerToken, payload)
+		if code != 200 {
+			t.Fatalf("admit status=%d body=%s", code, raw)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	first := send()
+	oldBinding, err := e.st.LatestBinding(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE gpu_types SET node_selector='{"lab.example/gpu-model":"changed-model"}',visible_memory_bytes=$1 WHERE type_id='test-t4-16gb'`, int64(8<<30)); err != nil {
+		t.Fatal(err)
+	}
+	second := send()
+	current, err := e.st.LatestBinding(ctx, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(oldBinding.GPUNodeSelector, current.GPUNodeSelector) {
+		t.Fatal("stored binding changed")
+	}
+	a, _ := json.Marshal(first["gpu"])
+	b, _ := json.Marshal(second["gpu"])
+	t.Logf("initial gpu=%s replay gpu=%s; persisted selector=%v", a, b, current.GPUNodeSelector)
+	if !reflect.DeepEqual(first["gpu"], second["gpu"]) {
+		t.Fatal("same-build admit replay returned live catalog instead of the saved GPU binding")
+	}
+}

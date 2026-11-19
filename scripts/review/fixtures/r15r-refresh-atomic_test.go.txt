@@ -1,0 +1,42 @@
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+func TestCoordinatorR15RRejectedSnapshotDoesNotMutateExternal(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	// Only the canonical type is needed for this source-ordering test.
+	if _, err := st.Pool().Exec(ctx, `DELETE FROM gpu_types WHERE type_id<>'tesla-t4-16gb'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET observed_at=NULL,external_occupied=0,total=NULL,available=NULL,capacity_known=false WHERE type_id='tesla-t4-16gb'`); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func(at time.Time, allocated int) json.RawMessage {
+		return coordinatorSnapshot(at, []map[string]any{coordinatorNode([]string{"Tesla T4", "Tesla T4"}, allocated, true)})
+	}
+	if _, err := st.RefreshGPUFromSnapshot(ctx, snapshot(now, 1), now); err != nil {
+		t.Fatal(err)
+	}
+	var before int
+	if err := st.Pool().QueryRow(ctx, `SELECT external_occupied FROM gpu_types WHERE type_id='tesla-t4-16gb'`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RefreshGPUFromSnapshot(ctx, snapshot(now.Add(-time.Second), 0), now); err == nil {
+		t.Fatal("older source must be rejected")
+	}
+	var after int
+	if err := st.Pool().QueryRow(ctx, `SELECT external_occupied FROM gpu_types WHERE type_id='tesla-t4-16gb'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("rejected snapshot: external_occupied before=%d after=%d", before, after)
+	if before != after {
+		t.Fatal("rejected source changed persisted external occupancy")
+	}
+}

@@ -6,3 +6,4 @@
 - 存储和网络的专项验证见 [NFS 存储手册](deploy/storage/README.md) 和 [Coder 部署手册](deploy/coder-pilot/README.md)。
 - 发布前审阅版本、变更清单和回滚。集群 dry-run、隔离试点和现网验收各记录实际结果。私有配置和验收输出存放在忽略的 `target/` 目录。
 - 完成后更新 [项目状态](docs/STATUS.md)。用户要求并行时，明确每个会话的范围、基线与验收条件，用独立 worktree 开发。
+- 后续下载先复用缓存，再选中国大陆可访问的可信镜像源，官方直连可用则直连，代理最后降级；在途任务不切源重下。原总5MB/s与共享队列保持，配置仅作用于本次任务，详情见 [镜像下载约束](docs/coordination/IMAGE-ENVIRONMENTS-R15.md)。

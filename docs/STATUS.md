@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R15R验收：上轮7项修复、模板/表单目标通过，W3/W4代码任务关闭；仅原W1/W2/W5继续。** [本轮记录](reports/COORDINATOR-R15R-REVIEW.md)、[R15S三人同步安排](coordination/workers/ROUND15S.md)。W2原7例及helper目标统筹通过，但刷新拒绝后仍写external、同build实际admit响应仍用新目录两项R15R要求未落实，目标复现均失败；GPU不开放。W3模板4目标/Runtime过，W4类型/7目标过，官方Coder/Jupyter/真实GPU仍待统筹现场。W1基础CUDA层现已约5.16GB齐，未最终构建。用户新下载偏好已落AGENTS/镜像方案：缓存→大陆可访问可信镜像→官方直连→最后代理，当前任务不重来、原5MB/s总限速保留。本轮无新下载、root/现场读写、部署/产品合流或用户workspace操作；CPU已过功能不返工。下方为历史。
+
 **R15Q验收：CPU镜像交接/Jupyter路径修复通过，GPU库存仍需修订，CUDA构建未完。** [五方验收与7个库存/绑定复现](reports/COORDINATOR-R15Q-REVIEW.md)、[R15R原五人同步提示词与依赖](coordination/workers/ROUND15R.md)。W1锁镜像/入口已关闭，CUDA下载实际401退出、无成品；W2源时间已过，但新泵漏外部占用、旧/离线容量仍放行、RESERVED去重不正确，0013旧CPU NULL/原GPU重放失败，暂不合CPU。W3 Jupyter两模式目标与可信GPU约束单元过，真实官方代理浏览器待统筹，模板GPU消费者只等W2 helper小提交；W4原2表单和类型过，混卡可选失败需小修/补型号显存展示；W5已有结果按实际范围接受，继续增量QA。无本轮root、现场读写、下载、部署或产品合流，不操作用户验收workspace；GPU仍未批准开放，CPU已过项目不返工。下方为历史。
 
 **R15P各方报告已复核，整体暂不通过；R15Q复用原五人同步推进。** [验收结果](reports/COORDINATOR-R15P-REVIEW.md)、[发送顺序与五份提示词](coordination/workers/ROUND15Q.md)。W1已交CPU导入脚本，但成对旧镜像替换漏检、启动说明与模板矛盾，CUDA仍只有方案；W2原多卡/缩容两bug及W5十项通过，中央真实HTTP另复现观测时间丢失、旧快照覆盖，库存实源刷新/约束冻结未完成；W3 Jupyter直连HTTP/kernel通过，但健康检查404且官方代理/owner授权未验；W4本轮没有新任务故无R15P报告，现在可接已到的型号申请字段；W5补实际消费者漏检。W3优先独立Jupyter小修，不等CUDA/GPU；W2先交HTTP/样例小提交；W5分项复测。未合带缺陷产品、镜像层下载、root或现场写，既有CPU连接/Home不返工，保留用户验收工作区；本轮未重新查询其运行状态。下方为历史。

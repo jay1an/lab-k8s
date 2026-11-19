@@ -2,6 +2,10 @@
 
 ## 开始工作
 
+- **下载偏好更新（2026-11-19用户明确要求）**：后续新下载按“现有缓存→中国大陆可访问的可信镜像源→官方源直连→最后才用Mac代理”选择；代理流量有限，不再默认代理下载。逐项确认源确有目标版本/架构，源内缺项或不通才降级，不能以相似tag替代原版本。当前已在下载的任务不切源、不重启/重下；此规则用于后续任务及尚未开始的新依赖。原总5,000,000 B/s限速/共享锁/单下载者保留，不因换源暗中并发或解除限速。只改任务级apt/pip/npm/OCI配置，不改全局代理/HOME/系统软件源；无需反复请用户确认同一下载偏好。详见 `docs/coordination/IMAGE-ENVIRONMENTS-R15.md` 的下载约束；下方历史默认代理/禁止直连口径由本条覆盖。
+
+- **R15R已验收，R15S仅原W1/W2/W5同步；W3/W4代码关闭返工**：读 `docs/reports/COORDINATOR-R15R-REVIEW.md`、`docs/coordination/workers/ROUND15S.md`。W1 b744b67基础CUDA OCI当前12blob约5.16GB齐/index存在，未最终构建，不重下本批；后续依赖按上条镜像源规则。W2 406fed8原7消费者统筹通过、helper映射过，但R15R已要求的刷新原子性和HTTP冻结响应仍未落实：旧source CONFLICT后external1→0；同build重发返回changed-model/8Gi而binding仍Tesla-T4/15Gi。两新fixture在scripts/review/fixtures/r15r-*，随机PG已finally DROP；先修这两项给W5，不重写七项。W3 c804bbc模板4目标/Runtime目标过，W4 7a1d946类型/7目标过，代码接受暂不派新任务；官方Coder/Jupyter与真正T4仍统筹现场责任。W5只对这两项和未来CUDA成品增量验，不重复矩阵。未合产品/部署/下载/root/现场读写/操作验收workspace，GPU保持关闭；CPU已过功能不返工，无新worker/自动消息。
+
 - **R15Q已读五方全批次，R15R原五人同步**：读 `docs/reports/COORDINATOR-R15Q-REVIEW.md`、`docs/coordination/workers/ROUND15R.md`。W1 e5729a7导入/入口小修关闭；a28288f报告CUDA下载实际401停、约2.16/5.16GB，不当仍后台或成品。W2 94786d5 HTTP observed时间中央复验过，但中央随机PG新增7失败：同型外部占用、未知混卡、离线容量、过期admit、无Pod RESERVED去重、旧CPU绑定NULL、GPU重放。0013不可合CPU；helper还没导GPU。W3 0517e41 Jupyter路径/healthcheck两模式与b7ca32f Runtime目标接受，官方实例网页由统筹后续验，不返工自制代理；GPU模板等W2 helper小提交而非整个泵。W4 7d8395c类型/原2表单过，mixed_card_node可选负例失败，补产品名显存展示。W5追加批次有效但新消费者漏检需补，Node绝对工具已提供，不再因PATH没node跳过。五人提示词可同步转发，无新worker/自动消息；本轮只QA/文档，无root/现场读写/下载/产品合流/用户workspace操作，旧CPU连接/Home不返工。
 
 - **R15P报告已验收，R15Q原五人同步开始**：读 `docs/reports/COORDINATOR-R15P-REVIEW.md`、`docs/coordination/workers/ROUND15Q.md`。W1 76c25d2只有CPU交接及CUDA方案，未构建CUDA；成对替换ARCHIVE/REF旧镜像仍过、入口说明错误，先小修再实际构建。W2 f27b74f两旧库存bug/W5十项过，但中央真实HTTP回归发现body.observed_at丢失、旧快照仍200；Resources泵/失效/外部去重及硬件冻结未完。W3 a424e14 Jupyter健康检查根路径404，直连9项不代表官方代理/owner授权，先修完整URL链；工具profile和GPU消费者已有输入，无需等整批。W4本轮未派R15P故无新报告，恢复已有公开型号字段的申请/审批表单，Request为spec.gpu_type_id、公开Grant为spec.max_spec.gpu_type_id。W5按对应小ref增量验，不等全员。原W1/W2/W3/W4/W5可同步转发，不新增/自动消息。统筹只新增QA复现和文档，未合缺陷产品、下载镜像层、root/现场写；既有CPU功能不返工，保留用户验收workspace。下方历史等待驱动/W4不派工/两旧库存bug口径以本条覆盖。
