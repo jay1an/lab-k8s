@@ -1,0 +1,63 @@
+package httpapi_test
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+)
+
+func TestCoordinatorR16GAPIProducedTaskCanBeConsumedByW1(t *testing.T) {
+	root := os.Getenv("R16G_STORAGE_REVIEW_ROOT")
+	if root == "" {
+		t.Fatal("set R16G_STORAGE_REVIEW_ROOT to the archived W1 source")
+	}
+	e := newEnv(t)
+	admin, member := uuid.New(), uuid.New()
+	at := e.login(t, coder.User{ID: admin, Username: "r16g-admin", Status: "active"})
+	mt := e.login(t, coder.User{ID: member, Username: "r16g-member", Status: "active"})
+	for _, token := range []string{at, mt} {
+		if c, b := e.userDo(t, "GET", "/api/v2/lab/platform/me", token, nil); c != 200 {
+			t.Fatalf("me: %d %s", c, b)
+		}
+	}
+	if err := e.st.BootstrapAdmin(context.Background(), admin, "r16g-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+member.String()+"/ssd", at, map[string]any{"desired_bytes": int64(32 << 20), "reason": "synthetic consumer review"}); c != 200 {
+		t.Fatalf("desired: %d %s", c, b)
+	}
+	var revision int64
+	if err := e.st.Pool().QueryRow(context.Background(), `SELECT revision FROM ssd_tasks WHERE owner_id=$1`, member).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("actual public API produced task revision=%d (not SQL-seeded)", revision)
+	tokenFile := filepath.Join(t.TempDir(), "storage-token")
+	if err := os.WriteFile(tokenFile, []byte(storageToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code := `
+import os, pathlib, sys, tempfile
+root=pathlib.Path(os.environ['R16G_STORAGE_REVIEW_ROOT'])
+sys.path[:0]=[str(root/'services/lab-storage'),str(root/'services/lab-storage/tests')]
+from lab_storage.ssd_client import SSDClient, SSDTaskRunner
+from lab_storage.ssd import SSDExecutor, FakeMount, FakeNFS
+from fakes import FakeQuota
+from test_ssd import config
+with tempfile.TemporaryDirectory() as directory:
+    cfg=config(directory)
+    pathlib.Path(cfg['dataRoot']).mkdir()
+    executor=SSDExecutor(cfg,FakeQuota(),FakeMount('ssd-uuid'),FakeNFS())
+    client=SSDClient(os.environ['R16G_INTERNAL_URL'],os.environ['R16G_TOKEN_FILE'],'coordinator-worker')
+    print('runner_result',SSDTaskRunner(client,executor).once())
+`
+	cmd := exec.Command("python3", "-c", code)
+	cmd.Env = append(os.Environ(), "R16G_INTERNAL_URL="+e.internal.URL, "R16G_TOKEN_FILE="+tokenFile)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("actual W1 client/runner cannot consume the actual API task: %v\n%s", err, out)
+	}
+}

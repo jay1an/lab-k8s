@@ -1,0 +1,36 @@
+import json
+import pathlib
+import unittest
+from unittest.mock import patch
+
+from test_ssd import SSDTests, config
+from fakes import USER
+from lab_storage import ssd
+
+
+class ActualMountAdapter(SSDTests):
+    def test_real_findmnt_root_fallback_is_rejected(self):
+        fake_findmnt = {'filesystems': [{'target': '/', 'source': '/dev/system',
+                                         'fstype': 'ext4', 'uuid': 'ssd-uuid'}]}
+        executor = ssd.SSDExecutor(config(self.tmp.name), self.quota, ssd.RealMount(), self.nfs)
+        with patch('subprocess.check_output', return_value=json.dumps(fake_findmnt)):
+            with self.assertRaises(ssd.SSDError, msg='actual RealMount must not drop the mount target and allow root fallback'):
+                executor.register(USER, 10000, 100000, 32, 1000)
+        self.assertFalse(executor.space_root(USER).exists())
+
+    def test_storage_subdirectory_on_registered_data_mount_is_valid(self):
+        value = config(self.tmp.name)
+        mountpoint = pathlib.Path(value['dataRoot'])
+        value['mountpoint'] = str(mountpoint)
+        value['dataRoot'] = str(mountpoint / 'lab-ssd')
+        pathlib.Path(value['dataRoot']).mkdir()
+        fake_findmnt = {'filesystems': [{'target': str(mountpoint), 'source': '/dev/data',
+                                         'fstype': 'ext4', 'uuid': 'ssd-uuid'}]}
+        executor = ssd.SSDExecutor(value, self.quota, ssd.RealMount(), self.nfs)
+        with patch('subprocess.check_output', return_value=json.dumps(fake_findmnt)):
+            space = executor.register(USER, 10000, 100000, 32, 1000)
+        self.assertEqual(space['state'], 'READY')
+
+
+if __name__ == '__main__':
+    unittest.main()

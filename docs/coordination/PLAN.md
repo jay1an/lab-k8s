@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-**当前R16F统筹验收完成，R16G原五人同步补实际开通→挂载→同步→重试流程。** [验收](../reports/COORDINATOR-R16F-REVIEW.md)、[五提示词与依赖](workers/ROUND16G-SSD-FLOW.md)。旧三项关闭；W1六执行目标、W2五HTTP目标、W3守卫依赖、W4两管理员交互待修。W2先实际内部协议小提交，随后继续节点预算/身份/调度/helper生产者，不再停第一版；W1任务循环/W3可信消费者对接该小ref，W4与W5各自增量。两compute事实已到，只/data SSD/系统盘排除；真正硬配额、NFS、跨节点与隔离仍联合。不重做旧CPU/Home/身份/SHA，不新增/自动消息worker，无本轮产品合流或现场写。下方旧派工/等待输入口径以本段为准。
+**当前R16G验收结束，R16H先原W1/W2/W3同时实现真实接线；W4暂停、W5待整链输入。** [报告](../reports/COORDINATOR-R16G-REVIEW.md)、[协议定稿](SSD-TASK-WIRE-R16H.md)、[提示词与明确依赖](workers/ROUND16H-SSD-CLOSEOUT.md)。旧局部修复关闭；新增真实API→runner字段断点、RealMount丢target和Runtime漏SSD额度待补。W2给完整实际task/预算/调度/生产者，W1按统一协议执行，W3消费生成第二卷/合计额度并回报Bound；backend_ready后PROVISIONING、backend+binding确认才READY，避免互等。三个现在直接据定稿编码，W2先小ref不等整轮；实际基本开通和手动sync可回报后再发W5，不让其重复局部QA。原W4无新任务。系统盘排除、Home/数据保留，真实SSD/NFS/配额/网络隔离另联合，无本轮产品合流或现场写。下方旧五人同时派工口径以本条为准。
 
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 
