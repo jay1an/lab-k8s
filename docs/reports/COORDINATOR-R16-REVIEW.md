@@ -26,9 +26,9 @@ W4还有两项源码可见限制：活动任务轮询2分钟后静默停止；�
 
 两compute的设备/余量/quota/NFS/网络事实确需联合盘点，但**不妨碍W1写可配置执行器与非root临时文件/fake受保护适配器测试**。同样W2可在独立PG完成真实API与任务，无需先等宿主安装。小契约只是交接点，不是整轮完成；W2还需补内部协议让W1/W3并行，公开/me/ssd并不能代替internal claim/report和helper。
 
-## 只读现场事实输入（已异步请用户提供）
+## 只读现场事实输入（用户随后已回传）
 
-探针固定副本 `target/review-r16/compute-probe.py` 来自d34d95c，仅读取主机元数据。请在lab-control-01终端执行，无需sudo，密码仅终端：
+用户已执行以下只读盘点并回传两份JSON，探针固定副本来自d34d95c。[实际事实与系统盘保护](../coordination/SSD-COMPUTE-FACTS-R16.md)：01/02可用1669.91/869.22GiB，均/data独立ext4、eno1千兆，quota/NFS unknown；用户明确只用/data SSD，另一块盘保留系统。该输出非分配预算，不据此部署/标Ready。以下为已执行方法，无需重复索取：
 
 ```bash
 ssd_probe=/home/jay1an/coder/development/target/review-r16/compute-probe.py

@@ -1,0 +1,172 @@
+{
+  "version": 1,
+  "received_date": "2026-11-19",
+  "provenance": {
+    "kind": "user_provided_terminal_output",
+    "probe": "W1 d34d95c deploy/storage/ssd/probe-host.py; coordinator copy target/review-r16/compute-probe.py",
+    "method": "NODE_ROLE=compute python3 - via SSH from lab-control-01; no sudo",
+    "exact_capture_time": null,
+    "independently_reprobed_by_coordinator": false
+  },
+  "user_constraint": {
+    "allowed_mountpoint": "/data",
+    "system_disk_excluded": true,
+    "format_or_repartition_authorized": false,
+    "existing_data_preserved": true,
+    "comment": "用户明确：只能用/data挂载的这个ssd，要留一个给系统。"
+  },
+  "observations": [
+    {
+      "address": "10.0.0.213",
+      "report": {
+        "capacity": {
+          "freeBytes": 1793050902528,
+          "status": "ok",
+          "totalBytes": 1889086754816
+        },
+        "dataRoot": "/data",
+        "exists": true,
+        "filesystem": {
+          "fstype": "ext4",
+          "options": [
+            "rw",
+            "relatime"
+          ],
+          "source": "/dev/sdb1",
+          "status": "ok",
+          "target": "/data",
+          "uuid": "e69ede81-81a1-4cd4-84e8-53b8fd58148c"
+        },
+        "host": "lab-t4-01",
+        "network": {
+          "links": [
+            {
+              "name": "calib5117f9664b",
+              "operstate": "up",
+              "speedMbps": "10000"
+            },
+            {
+              "name": "calib9332df0785",
+              "operstate": "up",
+              "speedMbps": "10000"
+            },
+            {
+              "name": "califecebb64585",
+              "operstate": "up",
+              "speedMbps": "10000"
+            },
+            {
+              "name": "eno1",
+              "operstate": "up",
+              "speedMbps": "1000"
+            },
+            {
+              "name": "eno2",
+              "operstate": "down",
+              "speedMbps": "-1"
+            },
+            {
+              "name": "vxlan.calico",
+              "operstate": "unknown",
+              "speedMbps": "1000"
+            }
+          ],
+          "status": "ok"
+        },
+        "nfs": {
+          "exportsDFiles": [],
+          "note": "read-only names only; fragment content and exportfs state need root review",
+          "serverActive": "unknown"
+        },
+        "quota": {
+          "reason": "quota-helper not installed at the expected path",
+          "status": "unknown"
+        },
+        "role": "compute",
+        "version": 1,
+        "warning": "this is a single-host observation; do not treat control-node /data as compute SSD"
+      }
+    },
+    {
+      "address": "10.0.0.110",
+      "report": {
+        "capacity": {
+          "freeBytes": 933321392128,
+          "status": "ok",
+          "totalBytes": 983348297728
+        },
+        "dataRoot": "/data",
+        "exists": true,
+        "filesystem": {
+          "fstype": "ext4",
+          "options": [
+            "rw",
+            "relatime"
+          ],
+          "source": "/dev/sdb1",
+          "status": "ok",
+          "target": "/data",
+          "uuid": "c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6"
+        },
+        "host": "lab-t4-02",
+        "network": {
+          "links": [
+            {
+              "name": "cali827174ba4dc",
+              "operstate": "up",
+              "speedMbps": "10000"
+            },
+            {
+              "name": "cali8cb237cbe4a",
+              "operstate": "up",
+              "speedMbps": "10000"
+            },
+            {
+              "name": "calicfd176abfad",
+              "operstate": "up",
+              "speedMbps": "10000"
+            },
+            {
+              "name": "eno1",
+              "operstate": "up",
+              "speedMbps": "1000"
+            },
+            {
+              "name": "eno2",
+              "operstate": "down",
+              "speedMbps": "-1"
+            },
+            {
+              "name": "vxlan.calico",
+              "operstate": "unknown",
+              "speedMbps": "1000"
+            }
+          ],
+          "status": "ok"
+        },
+        "nfs": {
+          "exportsDFiles": [],
+          "note": "read-only names only; fragment content and exportfs state need root review",
+          "serverActive": "unknown"
+        },
+        "quota": {
+          "reason": "quota-helper not installed at the expected path",
+          "status": "unknown"
+        },
+        "role": "compute",
+        "version": 1,
+        "warning": "this is a single-host observation; do not treat control-node /data as compute SSD"
+      }
+    }
+  ],
+  "interpretation": {
+    "free_bytes_definition": "statvfs.f_bavail * f_frsize; observation only, not allocatable budget",
+    "allocatable_budget_bytes": null,
+    "reserve_bytes": null,
+    "hard_quota_verified": false,
+    "nfs_ready_verified": false,
+    "active_physical_link_reported_mbps": 1000,
+    "end_to_end_network_route_and_throughput_verified": false,
+    "virtual_link_speed_is_not_physical_capacity": true
+  }
+}

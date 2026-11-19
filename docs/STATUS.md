@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R16完成阶段性交付，SSD/NAS尚未贯通；R16F原五人可同时续接。** [验收报告](reports/COORDINATOR-R16-REVIEW.md)、[五份提示词与依赖](coordination/workers/ROUND16F-SSD-CONTINUE.md)。旧GPU external修复1d15486接受；新复现3项：公开schema不接受自身active_task=null样例、准入误拒Pod合法身份继承、首次同步按钮被禁用。W1尚缺执行器/备份、W2尚缺真实迁移/API/任务/内部协议，不能因盘点/root未到而停止本机编码。W2先交内部小契约后继续后端，W1客户端与W3挂载接线消费该提交；W3身份小修、W4交互和W5增量QA均可先做。计算节点免密SSH拒绝，已请用户非sudo盘点，事实待回；无需先sudo安装半成品。本轮仅QA/文档，未合产品、部署、新下载或真实库/集群写；现有Home/用户工作区保留，GPU未因此开放。下方为历史。
+**R16完成阶段性交付，SSD/NAS尚未贯通；R16F原五人可同时续接。** [验收报告](reports/COORDINATOR-R16-REVIEW.md)、[五份提示词与依赖](coordination/workers/ROUND16F-SSD-CONTINUE.md)。旧GPU external修复1d15486接受；新复现3项：公开schema不接受自身active_task=null样例、准入误拒Pod合法身份继承、首次同步按钮被禁用。W1尚缺执行器/备份、W2尚缺真实迁移/API/任务/内部协议，不能因盘点/root未到而停止本机编码。W2先交内部小契约后继续后端，W1客户端与W3挂载接线消费该提交；W3身份小修、W4交互和W5增量QA均可先做。用户已回传[两compute盘点](coordination/SSD-COMPUTE-FACTS-R16.md)：/data分别可用1669.91/869.22GiB，只允许对应SSD，系统盘排除；eno1均千兆，quota/NFS仍unknown，容量不自动当预算。/data掉挂必须拒绝，不落系统盘。无需先sudo安装半成品。本轮仅QA/文档，未合产品、部署、新下载或真实库/集群写；现有Home/用户工作区保留，GPU未因此开放。下方为历史。
 
 **SSD共享个人空间方向已认可，新增跨用户隔离和逐用户容量硬要求。** [方案与新增验收清单](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)：本人多workspace跨节点共享，管理员按用户设置不同SSD上限，合计受服务端硬限制，Home额度独立；其它用户API/挂载/文件访问和伪造身份均须拒绝。准入固定可信UID、受控CSI挂载、Pod直NFS RPC阻断与后台限额读回是上线门槛，未实测不宣称完成。stop/delete保留数据，NAS定期备份；源A故障会影响远程访问。未部署/接管/data或改现有Home/Scratch API，W5原验收继续，无现场写/下载/root。
 

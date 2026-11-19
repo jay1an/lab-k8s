@@ -2,6 +2,8 @@
 
 沿用d34d95c原分支。probe/样例已交，CUDA制品ea6331f保留不重下。**本任务必须交可运行执行模块；再交设计说明不算完成。**
 
+**用户补充已到**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 与证据JSON。只能用两compute独立挂/data的SSD；另一块盘留系统，不格式化/分区/迁移旧文件。按节点＋/data独立挂载＋对应UUID核验，错UUID/掉挂退回根盘/路径逃逸拒绝且无副作用；加入假挂载适配器目标。可用约1670/869GiB只作观测，不等于预算，quota/NFS仍unknown；eno1千兆，备份IO与远程/work竞争需可配置限制。继续本机实现，不等待sudo。
+
 1. 不等compute真实事实/root，按可配置后端实现空间登记、独立filesystem/project硬配额调用/读回、权限与受控NFS导出计划、扩容/低于已用缩容拒绝。真实宿主条件不满足时拒绝Ready；用FakeQuota/FakeNFS验证流程，明确不等于真实EDQUOT。统一UID登记复用，不新分另一套身份，不混Home额度。
 2. 实现可运行的claim/report客户端，消费W2先交的内部小契约；源节点/个人UUID/容量/revision/lease身份一致，幂等执行，旧代次回报不覆盖新配置。无实际API前可先抽出client接口用自有fake HTTP，不能等W2全后端才写核心模块。
 3. 实现本人空间→平台固定NAS目标的安全备份，真实临时文件复制、新代次、成功发布、失败保旧、单活动任务、可恢复到新测试目录。限制路径/符号链接逃逸，NAS不可达/满/中断/变动文件有明确结果；不接受用户命令或任意路径。不将worker执行权限扩到其它用户目录。

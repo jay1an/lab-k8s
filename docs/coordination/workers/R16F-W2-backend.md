@@ -2,6 +2,8 @@
 
 沿用fc886f0原分支。旧external修复接受，不重开旧GPU矩阵。**本轮完成标准是迁移＋真实HTTP＋任务/同步业务，不再以契约交付结束。**
 
+**用户盘点输入已到**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md`。仅两compute挂/data的SSD可参与，系统盘排除；每节点/挂载/UUID登记，错挂不得当容量。当前可用约1670/869GiB不是预算，预留仍待配置；quota/NFS仍unknown，不从证据直接seed Ready/承诺额度。源信息只信任受保护执行器，不信任用户提交路径。现有代码工作继续。
+
 1. 先修公开契约与样例不一致：`python3 scripts/review/r16-contract-examples.py --contracts-root <你的contracts>` 当前sync_settings.active_task=null失败。明确无空间/无活动任务/未知值的nullable与required、实际初始响应；数据开始/完成/source_snapshot时间与一致性模式不得互相冒充。不是只解析YAML/JSON语法。
 2. **先独立小提交内部契约和实际样例**供W1/W3：受保护storage角色的能力登记/空间provision-resize/备份claim-report，任务lease/代次/重放/错误；desired-state每用户ssd、admit/helper全字符串及Decision.ssd。可沿用W3已有owner_id/claim/pv/nfs_server/nfs_path/uid/gid/ready结构，并加入space_id/容量/revision等必要值；CPU无SSD兼容。公开/me/ssd不能代替内部可信输入。发小提交后继续实现，不等下游整个任务。
 3. 新增独立SSD表/迁移与公开6路由；角色/owner/CSRF/幂等、节点预算承诺并发锁、不同用户不同容量、同人多workspace只扣一份、无已执行报告不得Ready/effective。Home/预算/UID旧表不重建、不迁真实数据；UID/project由W1既有登记提供并验证，不自己分配。
