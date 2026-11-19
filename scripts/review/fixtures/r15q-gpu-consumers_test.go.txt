@@ -1,0 +1,172 @@
+package store_test
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+	"testing"
+	"time"
+)
+
+func coordinatorSnapshot(now time.Time, nodes []map[string]any) json.RawMessage {
+	source := map[string]any{"status": "fresh", "observed_at": now, "fresh_until": now.Add(2 * time.Minute)}
+	raw, _ := json.Marshal(map[string]any{"sources": map[string]any{"inventory": source, "allocations": source}, "nodes": nodes})
+	return raw
+}
+func coordinatorNode(models []string, allocated int, ready bool) map[string]any {
+	devs := []map[string]any{}
+	for _, name := range models {
+		devs = append(devs, map[string]any{"model": name, "memory_total_bytes": int64(15 << 30)})
+	}
+	return map[string]any{"name": "owned-fake-node", "role": "compute", "ready": ready, "workspace_eligible": true, "gpu_devices_complete": true, "allocated": map[string]any{"gpu_cards": allocated}, "gpu_devices": devs}
+}
+func TestCoordinatorR15QHomogeneousOccupied(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	out, err := st.RefreshGPUFromSnapshot(ctx, coordinatorSnapshot(now, []map[string]any{coordinatorNode([]string{"Tesla T4", "Tesla T4"}, 1, true)}), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gt := out["tesla-t4-16gb"]
+	if gt == nil || gt.Available == nil || *gt.Available != 1 {
+		t.Fatalf("two same-model T4, one externally allocated: want available=1, got %s", coordinatorCapacity(gt))
+	}
+}
+func TestCoordinatorR15QMixedUnknownModel(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	out, err := st.RefreshGPUFromSnapshot(ctx, coordinatorSnapshot(now, []map[string]any{coordinatorNode([]string{"Tesla T4", "RTX 4090"}, 0, true)}), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gt := out["tesla-t4-16gb"]
+	if gt != nil && gt.CapacityKnown && gt.Available != nil && *gt.Available > 0 {
+		t.Fatalf("mixed T4/unknown-model node advertised precise T4 capacity: %s", coordinatorCapacity(gt))
+	}
+}
+func TestCoordinatorR15QUnreadyInvalidates(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	n := coordinatorNode([]string{"Tesla T4", "Tesla T4"}, 0, true)
+	if _, err := st.RefreshGPUFromSnapshot(ctx, coordinatorSnapshot(now, []map[string]any{n}), now); err != nil {
+		t.Fatal(err)
+	}
+	n["ready"] = false
+	if _, err := st.RefreshGPUFromSnapshot(ctx, coordinatorSnapshot(now.Add(time.Second), []map[string]any{n}), now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	gt, err := st.GetGPUType(ctx, "tesla-t4-16gb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gt.CapacityKnown && gt.Available != nil && *gt.Available > 0 {
+		t.Fatalf("node became unready but capacity remained usable: %s", coordinatorCapacity(gt))
+	}
+}
+func TestCoordinatorR15QStaleCannotAdmit(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	_, tpl, _ := seedPools(t, st)
+	admin := uuid.New()
+	if _, err := st.EnsureSubject(ctx, admin, "qa-admin", ""); err != nil {
+		t.Fatal(err)
+	}
+	u := gpuUserWithGrant(t, st, admin, tpl, "test-t4-16gb")
+	now := time.Now().UTC()
+	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET observed_at=$1,capacity_known=true,available=2,total=2 WHERE type_id='test-t4-16gb'`, now.Add(-11*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	_, d, err := st.Admit(ctx, store.AdmitInput{SubjectID: u, WorkspaceID: uuid.New(), TemplateID: tpl, TemplateVersionID: uuid.New(), BuildID: uuid.New(), BuildIntentID: uuid.New(), Transition: "create", Spec: model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "test-t4-16gb"}, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Allow {
+		t.Fatal("admit allowed a new GPU reservation from an 11-minute-old inventory")
+	}
+}
+func TestCoordinatorR15QBindingReplayAndLegacyNull(t *testing.T) {
+	for _, gpu := range []bool{false, true} {
+		t.Run(map[bool]string{false: "legacy_cpu_null", true: "gpu_replay"}[gpu], func(t *testing.T) {
+			st := newStore(t)
+			ctx := context.Background()
+			cpuTpl, gpuTpl, _ := seedPools(t, st)
+			admin := uuid.New()
+			if _, err := st.EnsureSubject(ctx, admin, "qa-admin", ""); err != nil {
+				t.Fatal(err)
+			}
+			u := gpuUserWithGrant(t, st, admin, gpuTpl, "test-t4-16gb")
+			tpl := cpuTpl
+			spec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30}
+			if gpu {
+				tpl = gpuTpl
+				spec.GPUTypeID = "test-t4-16gb"
+				spec.GPUStandard = 1
+			}
+			ws := uuid.New()
+			res, d := admitFull(t, st, u, ws, tpl, spec, uuid.New(), "create")
+			if !d.Allow {
+				t.Fatalf("setup admit denied: %v", d.Err)
+			}
+			b := model.WorkspaceBinding{WorkspaceID: ws, WorkspaceName: "qa", CoderUserID: u, TemplateID: tpl, TemplateVersionID: uuid.New(), Namespace: model.NamespaceFor(u), Pool: res.Pool, Spec: spec, ReservationID: res.ID, BuildID: res.BuildID, RegisteredAt: time.Now().UTC()}
+			if gpu {
+				b.GPUNodeSelector = map[string]string{"lab.example/gpu-model": "Tesla-T4"}
+				b.GPUWholeCard = true
+				b.GPUVisibleMemoryBytes = 15 << 30
+			}
+			if _, err := st.RegisterBindingRevision(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+			if gpu {
+				if _, err := st.RegisterBindingRevision(ctx, b); err != nil {
+					t.Fatalf("identical typed-GPU binding replay failed: %v", err)
+				}
+			} else {
+				if _, err := st.Pool().Exec(ctx, `UPDATE workspace_bindings SET gpu_visible_memory_bytes=NULL,gpu_nominal_memory_bytes=NULL WHERE workspace_id=$1`, ws); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.LatestBinding(ctx, ws); err != nil {
+					t.Fatalf("pre-0013 CPU binding became unreadable: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestCoordinatorR15QPendingHoldIsNotObservedPod(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	_, tpl, _ := seedPools(t, st)
+	admin := uuid.New()
+	if _, err := st.EnsureSubject(ctx, admin, "qa-admin", ""); err != nil {
+		t.Fatal(err)
+	}
+	u := gpuUserWithGrant(t, st, admin, tpl, "tesla-t4-16gb")
+	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET observed_at=now(),total=2,available=2,capacity_known=true,node_selectors_verified=true WHERE type_id='tesla-t4-16gb'`); err != nil {
+		t.Fatal(err)
+	}
+	ws := uuid.New()
+	spec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}
+	_, d := admitFull(t, st, u, ws, tpl, spec, uuid.New(), "create")
+	if !d.Allow {
+		t.Fatalf("setup denied: %v", d.Err)
+	}
+	now := time.Now().UTC()
+	a := coordinatorNode([]string{"Tesla T4"}, 1, true)
+	b := coordinatorNode([]string{"Tesla T4"}, 0, true)
+	b["name"] = "other-owned-fake-node"
+	out, err := st.RefreshGPUFromSnapshot(ctx, coordinatorSnapshot(now, []map[string]any{a, b}), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gt := out["tesla-t4-16gb"]
+	if gt == nil || gt.Available == nil || *gt.Available != 0 {
+		t.Fatalf("2 cards - 1 external observed Pod - 1 RESERVED hold without a Pod must be 0; got %s", coordinatorCapacity(gt))
+	}
+}
+
+func coordinatorCapacity(gt *model.GPUType) string { raw, _ := json.Marshal(gt); return string(raw) }

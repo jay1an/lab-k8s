@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R15Q已读五方全批次，R15R原五人同步**：读 `docs/reports/COORDINATOR-R15Q-REVIEW.md`、`docs/coordination/workers/ROUND15R.md`。W1 e5729a7导入/入口小修关闭；a28288f报告CUDA下载实际401停、约2.16/5.16GB，不当仍后台或成品。W2 94786d5 HTTP observed时间中央复验过，但中央随机PG新增7失败：同型外部占用、未知混卡、离线容量、过期admit、无Pod RESERVED去重、旧CPU绑定NULL、GPU重放。0013不可合CPU；helper还没导GPU。W3 0517e41 Jupyter路径/healthcheck两模式与b7ca32f Runtime目标接受，官方实例网页由统筹后续验，不返工自制代理；GPU模板等W2 helper小提交而非整个泵。W4 7d8395c类型/原2表单过，mixed_card_node可选负例失败，补产品名显存展示。W5追加批次有效但新消费者漏检需补，Node绝对工具已提供，不再因PATH没node跳过。五人提示词可同步转发，无新worker/自动消息；本轮只QA/文档，无root/现场读写/下载/产品合流/用户workspace操作，旧CPU连接/Home不返工。
+
 - **R15P报告已验收，R15Q原五人同步开始**：读 `docs/reports/COORDINATOR-R15P-REVIEW.md`、`docs/coordination/workers/ROUND15Q.md`。W1 76c25d2只有CPU交接及CUDA方案，未构建CUDA；成对替换ARCHIVE/REF旧镜像仍过、入口说明错误，先小修再实际构建。W2 f27b74f两旧库存bug/W5十项过，但中央真实HTTP回归发现body.observed_at丢失、旧快照仍200；Resources泵/失效/外部去重及硬件冻结未完。W3 a424e14 Jupyter健康检查根路径404，直连9项不代表官方代理/owner授权，先修完整URL链；工具profile和GPU消费者已有输入，无需等整批。W4本轮未派R15P故无新报告，恢复已有公开型号字段的申请/审批表单，Request为spec.gpu_type_id、公开Grant为spec.max_spec.gpu_type_id。W5按对应小ref增量验，不等全员。原W1/W2/W3/W4/W5可同步转发，不新增/自动消息。统筹只新增QA复现和文档，未合缺陷产品、下载镜像层、root/现场写；既有CPU功能不返工，保留用户验收workspace。下方历史等待驱动/W4不派工/两旧库存bug口径以本条覆盖。
 
 - **R15P驱动等待已解除**：2026-11-19用户给出两计算节点nvidia-smi原始输出：均580.178.04，各2张Tesla T4，每卡15360 MiB=15GiB。已更新 `docs/coordination/evidence/R15N/gpu-image-facts.json`、W1提示词与ROUND15P；W1可按官方兼容资料继续CUDA候选，不用再要同一驱动信息。来源为用户实机输出，非统筹独立SSH验证；不表示GPU已开放/真实CUDA已测。CUDA版本本轮未代选，下载仍统一Mac7890总5MB/s；无本轮下载/驱动/集群写。下文“等待驱动”历史口径以本条覆盖。
