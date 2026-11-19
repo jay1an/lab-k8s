@@ -1,5 +1,7 @@
 # R16F：完成实现，不停在阶段1
 
+> 本轮交付已验收，旧三个修复目标关闭。下一步使用 [R16G实际流程提示词](ROUND16G-SSD-FLOW.md)，下文保留本轮原始分工。
+
 **原W1/W2/W3/W4/W5五份提示词可同时发送，不新开worker。** 读 `docs/reports/COORDINATOR-R16-REVIEW.md`。旧external问题关闭，CUDA旧制品保留；本轮重点是此前尚未完成的SSD功能和两个实际消费者小修。
 
 **现场事实已由用户补齐**：先读 [两compute盘点与系统盘保护](../SSD-COMPUTE-FACTS-R16.md)。只用/data对应的SSD，排除系统盘；实际容量已到，quota/NFS仍unknown，eno1均千兆。按节点/挂载点/UUID核验，/data掉挂不得回退根盘；不代表已授权安装。无需重开任务，按新增事实继续原R16F实现。

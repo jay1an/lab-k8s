@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-**当前R16阶段验收已结束，进入R16F实现续接：原五人可同时接任务。** [验收](../reports/COORDINATOR-R16-REVIEW.md)、[各提示词及依赖](workers/ROUND16F-SSD-CONTINUE.md)、[方案](SSD-PERSONAL-VOLUMES-PROPOSAL.md)。旧external修复关闭；W1执行器/备份和W2迁移/API/任务尚未实现，继续本机开发不等root。W2先内部小契约，再继续后端；W1客户端/W3挂载接线只依赖此契约。W3继承小修、W4首次同步/长任务交互、W5增量QA可立即做。用户已回传[计算SSD事实与系统盘保护](SSD-COMPUTE-FACTS-R16.md)：只用/data对应SSD，系统盘排除，掉挂拒绝；eno1千兆，quota/NFS仍unknown。真实SSD/NFS/硬配额/备份与隔离另设联合验收。Scratch新入口暂关/正数拒绝，保留0兼容、Home/历史数据与必要临时空间；无新worker/自动消息、产品合流或现场写，不重做旧CPU功能/认证/SHA矩阵。下方旧两批安排及必须启Scratch口径由本段覆盖。
+**当前R16F统筹验收完成，R16G原五人同步补实际开通→挂载→同步→重试流程。** [验收](../reports/COORDINATOR-R16F-REVIEW.md)、[五提示词与依赖](workers/ROUND16G-SSD-FLOW.md)。旧三项关闭；W1六执行目标、W2五HTTP目标、W3守卫依赖、W4两管理员交互待修。W2先实际内部协议小提交，随后继续节点预算/身份/调度/helper生产者，不再停第一版；W1任务循环/W3可信消费者对接该小ref，W4与W5各自增量。两compute事实已到，只/data SSD/系统盘排除；真正硬配额、NFS、跨节点与隔离仍联合。不重做旧CPU/Home/身份/SHA，不新增/自动消息worker，无本轮产品合流或现场写。下方旧派工/等待输入口径以本段为准。
 
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 

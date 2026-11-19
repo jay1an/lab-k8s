@@ -1,0 +1,48 @@
+import os
+import pathlib
+import unittest
+
+from test_ssd import SSDTests
+from fakes import USER, USER2
+from lab_storage import ssd
+
+
+class CoordinatorSSDContract(SSDTests):
+    def test_registering_second_user_keeps_first_export(self):
+        first = self.register(USER, 32)
+        second = self.register(USER2, 64)
+        self.assertEqual({entry['path'] for entry in self.nfs.entries},
+                         {first['dataRoot'], second['dataRoot']},
+                         'registering a user must not replace another users export')
+
+    def test_registered_directory_has_project_inheritance(self):
+        space = self.register(USER, 32)
+        fd = os.open(space['dataRoot'], os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            self.assertEqual(self.quota.project(fd), {'projectID': space['project_id'], 'inherit': True},
+                             'a quota record does not attach the directory to its project')
+        finally:
+            os.close(fd)
+
+    def test_registered_directory_has_the_registered_owner(self):
+        space = self.register(USER, 32)
+        fd = os.open(space['dataRoot'], os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            self.assertEqual(self.quota.owner(fd)[:2], (space['uid'], space['uid']),
+                             'READY directory must be usable by the registered NFS identity')
+        finally:
+            os.close(fd)
+
+    def test_backup_preserves_a_users_manifest_json(self):
+        space = self.register(USER, 32)
+        original = '{"name": "user-project", "owned": true}\n'
+        pathlib.Path(space['dataRoot'], 'manifest.json').write_text(original)
+        result = self.executor.backup(USER)
+        dest = pathlib.Path(self.tmp.name, 'restored-with-manifest')
+        self.executor.restore(USER, result['manifest']['generation'], dest)
+        self.assertTrue((dest / 'manifest.json').is_file(), 'user manifest.json disappeared during backup/restore')
+        self.assertEqual((dest / 'manifest.json').read_text(), original)
+
+
+if __name__ == '__main__':
+    unittest.main()

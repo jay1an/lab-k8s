@@ -1,0 +1,54 @@
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from fakes import FakeQuota, USER  # noqa: E402
+from lab_storage import ssd  # noqa: E402
+
+
+def config(tmp):
+    return {"node": "lab-t4-01", "dataRoot": str(pathlib.Path(tmp) / "data"),
+            "filesystemUuid": "ssd-uuid", "stateDir": str(pathlib.Path(tmp) / "state"),
+            "backupRoot": str(pathlib.Path(tmp) / "backup"),
+            "allowedNetworks": ["10.0.0.213/32"]}
+
+
+class SymlinkEscape(unittest.TestCase):
+    def test_users_parent_symlink_escapes_the_mount(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = pathlib.Path(tmp, "data")
+            data.mkdir()
+            outside = pathlib.Path(tmp, "outside")
+            outside.mkdir()
+            (data / "users").symlink_to(outside)
+            executor = ssd.SSDExecutor(config(tmp), FakeQuota(), ssd.FakeMount("ssd-uuid"), ssd.FakeNFS())
+            try:
+                space = executor.register(USER, 10000, 100000, 32, 1000)
+            except (ssd.SSDError, ssd.Conflict):
+                space = None
+            created = list(outside.iterdir())
+            self.assertIsNone(space, "a symlinked users/ parent escaped the data mount")
+            self.assertEqual(created, [], "side effect outside the mount: %s" % created)
+
+
+class RootFallback(unittest.TestCase):
+    def test_root_filesystem_is_not_accepted_as_data_mount(self):
+        class RootMount(ssd.FakeMount):
+            def verify(self, root, expected_uuid):
+                return {"source": "/dev/sda1", "target": "/", "fstype": "ext4", "uuid": expected_uuid}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "data").mkdir()
+            executor = ssd.SSDExecutor(config(tmp), FakeQuota(), RootMount("ssd-uuid"), ssd.FakeNFS())
+            try:
+                space = executor.register(USER, 10000, 100000, 32, 1000)
+            except (ssd.SSDError, ssd.Conflict):
+                space = None
+            self.assertIsNone(space, "the system root filesystem was accepted as the SSD data mount")
+
+
+if __name__ == "__main__":
+    unittest.main()
