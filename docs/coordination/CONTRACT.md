@@ -1,5 +1,7 @@
 # 共同接口与行为约定
 
+**R16增量需求（2026-11-19）**：SSD共享个人空间按用户UUID/统一POSIX身份绑定，逐用户不同硬上限、本人多workspace跨节点共享、跨用户挂载/文件/API隔离；stop/delete workspace保留空间。本人可选自动同步NAS/立即同步，成功提交备份后才更新上次成功时间，失败保旧时间。W2先交独立SSD增量契约/真实样例供W1/W3/W4，旧冻结公开契约不破坏。Scratch本轮暂时关闭：正数业务申请/参数拒绝，兼容字段保0；不删除历史记录，Pod必要/tmp与ephemeral-storage保持。详见 [R16方案](SSD-PERSONAL-VOLUMES-PROPOSAL.md)。当前授权为代码/本机合成测试，现网身份、预算、Home、数据与旧运行workspace不修改。
+
 当前以 `ADR-002-OFFICIAL-CODER.md` 为最新路线：官方 Coder 成品、公开 API、可信模板和独立 Lab 服务。开发协议为 `contracts/FREEZE-v1.1.md` 与第三轮复验后的 `contracts/R4-EVIDENCE.md`；网页只使用未改版的 `contracts/portal-public.v1.1.openapi.yaml`，内部采用独立监听、角色 Bearer、批量 desired-state 与 claim/report。第四轮本机集成已通过，当前以 `docs/reports/COORDINATOR-R4.md` 的结果和现场限制为准，不能据此直接部署。下文基础行为仍适用，旧签名/源码 bridge 路线不再执行。
 
 当前实现验收已更新至 `COORDINATOR-R4.md`：本机主流程通过、现场未验证。首期新 build 需等前一实例确认释放；不能以“变更规格”名义提前退账。相同 build 重试幂等；失效 intent 不重新放行。网页重复申请按原公开契约返回 409＋原申请，公开版本不变。

@@ -1,0 +1,30 @@
+package store_test
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestCoordinatorR15SRefreshPersistsExternal(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if _, err := st.Pool().Exec(ctx, `DELETE FROM gpu_types WHERE type_id<>'tesla-t4-16gb'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET observed_at=NULL,external_occupied=0,total=NULL,available=NULL,capacity_known=false WHERE type_id='tesla-t4-16gb'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RefreshGPUFromSnapshot(ctx, coordinatorSnapshot(now, []map[string]any{coordinatorNode([]string{"Tesla T4", "Tesla T4"}, 1, true)}), now); err != nil {
+		t.Fatal(err)
+	}
+	var external, available int
+	if err := st.Pool().QueryRow(ctx, `SELECT external_occupied,available FROM gpu_types WHERE type_id='tesla-t4-16gb'`).Scan(&external, &available); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("valid source has total=2 allocated=1; persisted external=%d available=%d", external, available)
+	if external != 1 || available != 1 {
+		t.Fatal("accepted source did not persist external occupancy and derive capacity in the same transaction")
+	}
+}

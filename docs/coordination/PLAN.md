@@ -1,5 +1,7 @@
 # 权限与三层存储开发统筹计划
 
+**当前R16已获用户授权准备代码/合成验证：SSD共享个人空间＋可选NAS同步，Scratch暂时停用。** [方案](SSD-PERSONAL-VOLUMES-PROPOSAL.md)、[两批派工](workers/ROUND16-SSD.md)。现在原W1/W2/W5同步，W2先旧外部占用小修再契约；契约出来后原W3/W4同步。不新增worker/自动消息，不重做旧Jupyter/GPU表单/Home；原CUDA制品留存，实际现场/磁盘/root另行联合。本段覆盖下方历史暂停派工/三层存储中必须启Scratch的旧安排。
+
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 
 A1用户已明确批准“执行候选应用与入口阶段”，[授权执行记录](../reports/COORDINATOR-A1.md)。预检/校验/baseline已完成，当前等待服务器终端sudo执行固定包主机入口；拿到成功记录后继续已批准A1，不重复询问范围、不重跑A0。四worker继续暂停，不扩展到Home/准入/工作区/旧账号迁移。

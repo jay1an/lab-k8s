@@ -1,5 +1,7 @@
 # 统筹与网页共同验收清单
 
+**R16新增目标**见 [SSD方案验收段](SSD-PERSONAL-VOLUMES-PROPOSAL.md)：两用户不同硬容量、本人跨节点多workspace共享、跨用户及伪造挂载/身份拒绝、实际越限、同步成功时间/失败重试与NAS恢复读回。分开本机mock与真实NFS/内核/网络联合证据。用户已明确暂不用Scratch，下面第13项本轮不作为上线门槛，正数Scratch拒绝/入口停用需验证；已有Home、/tmp和个人数据保持。当前派工见 [R16发送顺序](workers/ROUND16-SSD.md)。
+
 最新架构以 `ADR-002-OFFICIAL-CODER.md` 为准：网页对象是独立 Lab Portal 与官方 Coder 连接入口。第四轮本机跨服务主流程已通过，证据见 `docs/reports/COORDINATOR-R4.md`，当前可验收隔离 API 网页；Coder/Kube/内核配额仍为 fake，不能把下面的现场项目勾成通过。试点不同 build/规格变更需先停并确认释放；无中断在线变更不在首期交付范围。
 
 每项由统筹记录：候选版本、测试时间、合成账号、实际 URL/对象 ID、步骤、预期、观察结果、证据位置、结论（通过/失败/未执行/不适用）。不在文档保存密码或用户文件内容。

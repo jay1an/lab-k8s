@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R16新SSD功能已获用户授权准备，方案/五份提示词完成；先W1/W2/W5，再W3/W4。** [发送顺序与提示词](coordination/workers/ROUND16-SSD.md)、[完整方案](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)加入本人自动/手动同步NAS、上次成功时间、失败保旧时间及暂停Scratch，Home/历史数据不动。用户确认W5结束，CUDA双UID真只读根/静态证据接受；[R15S终审](reports/COORDINATOR-R15S-REVIEW.md)另复现W2成功刷新未写external，3目标失败/HTTP冻结通过，W2先小修再SSD契约，W5针对性复验。W2契约出来后W3/W4并行挂载/前端，不用等全后端或真实SSD安装。未自动启动/消息worker，未合产品/现场写/root/新下载/部署；GPU不因这些本机结果自动开放。下方为历史。
+
 **SSD共享个人空间方向已认可，新增跨用户隔离和逐用户容量硬要求。** [方案与新增验收清单](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)：本人多workspace跨节点共享，管理员按用户设置不同SSD上限，合计受服务端硬限制，Home额度独立；其它用户API/挂载/文件访问和伪造身份均须拒绝。准入固定可信UID、受控CSI挂载、Pod直NFS RPC阻断与后台限额读回是上线门槛，未实测不宣称完成。stop/delete保留数据，NAS定期备份；源A故障会影响远程访问。未部署/接管/data或改现有Home/Scratch API，W5原验收继续，无现场写/下载/root。
 
 **R15R验收：上轮7项修复、模板/表单目标通过，W3/W4代码任务关闭；仅原W1/W2/W5继续。** [本轮记录](reports/COORDINATOR-R15R-REVIEW.md)、[R15S三人同步安排](coordination/workers/ROUND15S.md)。W2原7例及helper目标统筹通过，但刷新拒绝后仍写external、同build实际admit响应仍用新目录两项R15R要求未落实，目标复现均失败；GPU不开放。W3模板4目标/Runtime过，W4类型/7目标过，官方Coder/Jupyter/真实GPU仍待统筹现场。W1基础CUDA层现已约5.16GB齐，未最终构建。用户新下载偏好已落AGENTS/镜像方案：缓存→大陆可访问可信镜像→官方直连→最后代理，当前任务不重来、原5MB/s总限速保留。本轮无新下载、root/现场读写、部署/产品合流或用户workspace操作；CPU已过功能不返工。下方为历史。
