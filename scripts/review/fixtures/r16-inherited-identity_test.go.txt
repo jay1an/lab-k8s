@@ -1,0 +1,15 @@
+package admission
+
+import "testing"
+
+func TestCoordinatorR16SSDInheritsRegisteredPodIdentity(t *testing.T) {
+	w := ssdWorkload(t, "ssd-claim", func(_ map[string]any, _ map[string]any, ctr map[string]any) {
+		sc := ctr["securityContext"].(map[string]any)
+		delete(sc, "runAsUser")
+		delete(sc, "runAsGroup")
+		delete(sc, "runAsNonRoot")
+	})
+	if violations := StaticViolations(w, ssdConstraints()); len(violations) > 0 {
+		t.Fatalf("registered Pod identity must be inherited when the container does not override it: %v", violations)
+	}
+}

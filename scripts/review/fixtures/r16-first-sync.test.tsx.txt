@@ -1,0 +1,47 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import observed from "../fixtures/r13-observed-state.json";
+
+const state = vi.hoisted(() => ({ api: null as any }));
+vi.mock("../api", async () => {
+  const actual = await vi.importActual<typeof import("../api")>("../api");
+  return { ...actual, createPortalApi: vi.fn(async () => state.api), readPortalEnv: () => ({ mode: "live", persona: null, scenario: "fresh" }) };
+});
+import App from "../App";
+
+const admin = observed.admin_users.find((u) => u.subject.username === "r8-admin")!;
+const me = { ...admin, subject: { ...admin.subject, is_admin: true }, csrf_token: "qa", pools: [], grants: [] };
+const space = { space_id: "s1", owner_id: me.subject.coder_user_id, status: "READY", source_node: "node-a", desired_bytes: 10 * 1024 ** 3, effective_bytes: 10 * 1024 ** 3, used_bytes: null, free_bytes: null, revision: 2, updated_at: "2026-11-19T00:00:00Z", last_error: null };
+const settings = { enabled: true, frequency: "daily", last_attempt_at: "2026-11-19T01:00:00Z", last_success_at: null, active_task: { task_id: "t1", space_id: "s1", status: "PENDING", trigger: "manual", requested_at: "2026-11-19T02:00:00Z" } };
+
+beforeEach(() => {
+  window.history.replaceState({}, "", "/lab/ssd");
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), getMySSD: vi.fn(async () => space), getMySSDSyncSettings: vi.fn(async () => settings), updateMySSDSyncSettings: vi.fn(), requestMySSDSync: vi.fn() };
+});
+afterEach(cleanup);
+
+describe("SSD 个人空间", () => {
+  it("共享容量、未知已用、未成功同步与排队状态如实显示", async () => {
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "SSD 个人空间" })).toBeInTheDocument();
+    expect((await screen.findAllByText("未知")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/多 workspace 共享同一份容量/)).toBeInTheDocument();
+    expect(await screen.findByText("尚未成功同步")).toBeInTheDocument();
+    expect(screen.getByText(/PENDING/)).toBeInTheDocument();
+    expect(screen.queryByText("0 B")).not.toBeInTheDocument();
+  });
+});
+
+
+describe("coordinator R16 actual sync controls", () => {
+ it("allows the first manual sync when no task exists", async () => {
+  state.api.getMySSDSyncSettings.mockResolvedValue({ ...settings, active_task: null });
+  state.api.requestMySSDSync.mockResolvedValue(settings.active_task);
+  render(<App />);
+  await screen.findByText("尚未成功同步");
+  const button=screen.getByRole("button", { name: "立即同步" });
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(state.api.requestMySSDSync).toHaveBeenCalledTimes(1));
+ });
+});

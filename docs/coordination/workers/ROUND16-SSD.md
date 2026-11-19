@@ -1,5 +1,7 @@
 # R16：SSD共享个人空间、可选NAS同步
 
+> 本轮阶段交付已验收。后续请使用 [R16F续接提示词](ROUND16F-SSD-CONTINUE.md)，原五人可同步接任务；下文保留最初两批安排的历史记录。
+
 用户已认可方向并要求开始派工，随后确认W5当前验收结束。**复用原W1/W2/W3/W4/W5，不新开worker，按下面两批发送。** 统筹负责合流、独立验收与后续现场包；用户联合执行root/磁盘/现网步骤。先看 [R15S终审](../../reports/COORDINATOR-R15S-REVIEW.md)：CUDA工具/静态范围接受，W2一处外部占用回归先小修。
 
 先读 `docs/coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md`。业务目标：计算节点/data SSD按用户分配固定容量，同人多workspace跨节点NFS共享，不同用户隔离；容量逐用户设置、服务端硬限制；stop/delete保留个人空间。用户可选自动同步NAS、手动立即同步，显示上次成功时间。Scratch暂时关闭，Home/旧数据和已过CPU功能保留。
