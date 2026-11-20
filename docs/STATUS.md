@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R16I：W3本轮修复通过，原生接线仍卡W1/W2；下一轮只两人同步。** [验收记录](reports/COORDINATOR-R16I-REVIEW.md)、[共享测试与发送顺序](coordination/workers/ROUND16J-NATIVE-SMOKE.md)。W3实际绑定/写前归属/额度6组通过，暂停新改，生命周期仍整链待验。W1 report源码缺owner/保护字段，与报告不符；实际Client/Runner→W2仍409，证据读回字段也未对齐。第二个已登记用户的task仍派backend身份；W2仍需严格binding接收和sync元数据。统一JSON形状与跨ref测试入口已给出，双方交付前必须跑实际门槛，随后完成完整业务；W4暂停，W5等原生开通/绑定/sync成功后整链。只/data SSD/系统盘排除、Home与用户工作区保留；本轮仅自有QA/文档，随机PG已DROP，无产品合流/现场写/root/下载/部署。下方为历史。
+**R16J：W1回报与原生开通通过，剩余只交原W2收尾，再让W5验整链。** [验收记录](reports/COORDINATOR-R16J-REVIEW.md)、[当前顺序与提示词](coordination/workers/ROUND16K-POLICY-CLOSURE.md)。指定新ref复验客户端2/2过，6个接口/类型/容量目标2过4失败：第二用户执行身份、Runtime嵌套绑定证据、备份代次字符串、整MiB规范化仍未接通。W2源码也未把备份元数据写入SQL，报告完成结论暂不接受。W1此次目标关闭暂停，W3/W4暂停；只先发W2，不再等现成W1/W3 ref，实际共同入口含原生绑定/sync结果通过并经统筹核对后再启动W5。尚未合产品或部署SSD，无本轮root/现场/下载，随机库已清理；只/data SSD、保系统盘/Home/用户工作区。下方为历史。
 
 **SSD共享个人空间方向已认可，新增跨用户隔离和逐用户容量硬要求。** [方案与新增验收清单](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)：本人多workspace跨节点共享，管理员按用户设置不同SSD上限，合计受服务端硬限制，Home额度独立；其它用户API/挂载/文件访问和伪造身份均须拒绝。准入固定可信UID、受控CSI挂载、Pod直NFS RPC阻断与后台限额读回是上线门槛，未实测不宣称完成。stop/delete保留数据，NAS定期备份；源A故障会影响远程访问。未部署/接管/data或改现有Home/Scratch API，W5原验收继续，无现场写/下载/root。
 

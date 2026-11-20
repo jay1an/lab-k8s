@@ -38,8 +38,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--storage-ref", required=True)
     parser.add_argument("--policy-ref", required=True)
+    parser.add_argument("--runtime-ref", help="also exercise the actual Runtime binding client")
     args = parser.parse_args()
     refs = {"storage": commit(args.storage_ref), "policy": commit(args.policy_ref)}
+    if args.runtime_ref:
+        refs["runtime"] = commit(args.runtime_ref)
     if not GO.is_file() or not DBTOOL.is_file():
         raise SystemExit("cached Go and the local review database helper are required")
     output = REPO / "target/review-ssd-native" / ("run-" + secrets.token_hex(4))
@@ -56,6 +59,22 @@ def main():
     env.update({"GOTOOLCHAIN": "local", "GOPROXY": "off",
                 "LAB_STORAGE_REPO": str(storage_root),
                 "R16G_STORAGE_REVIEW_ROOT": str(storage_root)})
+    if args.runtime_ref:
+        runtime_root = output / "runtime"
+        archive(refs["runtime"], ["services/lab-runtime"], runtime_root)
+        helper = runtime_root / "services/lab-runtime/cmd/coordinator-ssd-binding/main.go"
+        helper.parent.mkdir(parents=True)
+        shutil.copyfile(REPO / "scripts/review/fixtures/r16k-runtime-binding.go.txt", helper)
+        binary = output / "runtime-binding-client"
+        build = subprocess.run([str(GO), "build", "-o", str(binary),
+                                "./cmd/coordinator-ssd-binding"],
+                               cwd=runtime_root / "services/lab-runtime", env=env,
+                               text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               timeout=120)
+        (output / "runtime-build.log").write_text(build.stdout)
+        if build.returncode != 0:
+            raise SystemExit("actual Runtime client build failed; see " + str(output))
+        env["COORDINATOR_SSD_RUNTIME_CLIENT"] = str(binary)
     results = []
     created = False
     name = "r15_review_" + secrets.token_hex(4)

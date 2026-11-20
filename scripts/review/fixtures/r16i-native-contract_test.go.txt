@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"lab.internal/lab-policy/internal/coder"
@@ -20,6 +21,159 @@ type iEnv struct {
 	admin, member string
 	owner         uuid.UUID
 	directory     string
+}
+
+func TestCoordinatorR16INativeRuntimeBindingAndSync(t *testing.T) {
+	binary := os.Getenv("COORDINATOR_SSD_RUNTIME_CLIENT")
+	if binary == "" {
+		t.Skip("supply --runtime-ref to exercise the actual Runtime client")
+	}
+	x := iSetup(t)
+	iPython(t, x, false)
+	space, err := x.e.st.GetSSDSpace(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pvcUID := uuid.New().String()
+	body, err := json.Marshal(map[string]any{
+		"SpaceID": space.SpaceID.String(), "OwnerID": x.owner.String(), "Revision": space.Revision,
+		"Evidence": map[string]any{
+			"space_id": space.SpaceID.String(), "pv": space.PVName, "claim": space.Claim,
+			"pv_uid": uuid.New().String(), "pvc_uid": pvcUID, "claim_ref_uid": pvcUID,
+			"claim_ref_name": space.Claim, "claim_ref_namespace": space.Namespace,
+			"server": "10.0.0.213", "share": space.StoragePath,
+			"capacity_bytes": *space.DesiredBytes, "bound": true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(binary)
+	cmd.Stdin = strings.NewReader(string(body))
+	cmd.Env = append(os.Environ(), "REVIEW_POLICY_URL="+x.e.internal.URL, "REVIEW_RUNTIME_TOKEN="+runtimeToken)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("actual Runtime binding client failed: %v\n%s", err, out)
+	}
+	space, err = x.e.st.GetSSDSpace(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if space.Status != "READY" || !space.BindingReady || !space.BackendReady {
+		t.Fatalf("native binding did not finish the two stages: %+v", space)
+	}
+	if err := os.WriteFile(filepath.Join(space.StoragePath, "native-file"), []byte("native sync content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if c, body := x.e.userDo(t, "POST", "/api/v2/lab/platform/me/ssd/sync", x.member, nil); c != 202 {
+		t.Fatalf("native sync request: %d %s", c, body)
+	}
+	var result struct {
+		TaskID uuid.UUID `json:"task_id"`
+	}
+	if err := json.Unmarshal(iPython(t, x, false), &result); err != nil {
+		t.Fatal(err)
+	}
+	manifests, err := filepath.Glob(filepath.Join(x.directory, "backup", x.owner.String(), "gen-*.json"))
+	if err != nil || len(manifests) != 1 {
+		t.Fatalf("published backup manifest: %v %v", manifests, err)
+	}
+	raw, err := os.ReadFile(manifests[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Generation   string    `json:"generation"`
+		Mode         string    `json:"mode"`
+		CompletedAt  time.Time `json:"completedAt"`
+		Files, Bytes int64
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	var generation *string
+	var mode string
+	var files, size int64
+	var completed *time.Time
+	if err := x.e.st.Pool().QueryRow(context.Background(),
+		`SELECT backup_generation::text,consistency_mode,files,bytes,completed_at FROM ssd_tasks WHERE task_id=$1`,
+		result.TaskID).Scan(&generation, &mode, &files, &size, &completed); err != nil {
+		t.Fatal(err)
+	}
+	if generation == nil || *generation != manifest.Generation || mode != manifest.Mode ||
+		files != manifest.Files || size != manifest.Bytes || completed == nil || !completed.Equal(manifest.CompletedAt) {
+		t.Fatalf("persisted result differs from actual published manifest: generation=%v mode=%q files=%d bytes=%d completed=%v; manifest=%+v",
+			generation, mode, files, size, completed, manifest)
+	}
+	settings, err := x.e.st.GetSSDSyncSettings(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.LastSuccessAt == nil || !settings.LastSuccessAt.Equal(manifest.CompletedAt) {
+		t.Fatalf("last success does not reflect published completion: %+v", settings)
+	}
+}
+
+func TestCoordinatorR16INativeSyncResultType(t *testing.T) {
+	x := iSetup(t)
+	// Isolate the sync serializer while the real binding stage is still broken.
+	// This is not a seeded READY space or a claimed end-to-end sync success.
+	iPython(t, x, false)
+	code := `
+import json,os,pathlib,sys
+root=pathlib.Path(os.environ['R16G_STORAGE_REVIEW_ROOT'])
+sys.path[:0]=[str(root/'services/lab-storage'),str(root/'services/lab-storage/tests')]
+from lab_storage.ssd import SSDExecutor,FakeMount,FakeNFS
+from lab_storage.ssd_client import SSDTaskRunner
+from fakes import FakeQuota
+from test_ssd import config
+cfg=config(os.environ['I_DIR']);cfg['filesystemUuid']='11111111-1111-4111-8111-111111111111';cfg['backendId']='review-i'
+executor=SSDExecutor(cfg,FakeQuota(),FakeMount(cfg['filesystemUuid']),FakeNFS())
+space=executor.status(os.environ['I_OWNER'])
+pathlib.Path(space['dataRoot'],'native-file').write_text('native restore content')
+task={'operation':'sync','owner_id':os.environ['I_OWNER'],'revision':1,'execution':{
+ 'node':cfg['node'],'mountpoint':None,'storage_root':cfg['dataRoot'],
+ 'filesystem_uuid':cfg['filesystemUuid'],'backend_id':'review-i','backup_profile_id':'synthetic-nas'}}
+status,payload=SSDTaskRunner(None,executor).process(task)
+assert status=='READY',payload
+print(json.dumps(payload))
+`
+	cmd := exec.Command("python3", "-c", code)
+	cmd.Env = append(os.Environ(), "I_DIR="+x.directory, "I_OWNER="+x.owner.String())
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("actual backup/serializer failed: %v\n%s", err, out)
+	}
+	var report model.SSDTaskReport
+	if err := json.Unmarshal(out, &report); err != nil {
+		t.Fatalf("W2 cannot decode actual W1 sync result: %v\n%s", err, out)
+	}
+}
+
+func TestCoordinatorR16IDesiredNormalizesBeforeBudget(t *testing.T) {
+	x := iSetup(t)
+	wanted := int64((33 << 20) + 1)
+	c, body := x.e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+x.owner.String()+"/ssd", x.admin,
+		map[string]any{"desired_bytes": wanted, "reason": "whole MiB consumer boundary"})
+	if c != 200 {
+		t.Fatalf("desired: %d %s", c, body)
+	}
+	space, err := x.e.st.GetSSDSpace(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if space.DesiredBytes == nil {
+		t.Fatal("desired bytes missing")
+	}
+	if *space.DesiredBytes != 34<<20 {
+		t.Fatalf("desired was not rounded before dispatch: got %d want %d", *space.DesiredBytes, 34<<20)
+	}
+	var committed int64
+	if err := x.e.st.Pool().QueryRow(context.Background(), `SELECT committed_bytes FROM ssd_backends WHERE backend_id='review-i'`).Scan(&committed); err != nil {
+		t.Fatal(err)
+	}
+	if committed != 34<<20 {
+		t.Fatalf("budget differs from normalized desired: %d", committed)
+	}
 }
 
 func iSetup(t *testing.T) iEnv {
@@ -85,7 +239,10 @@ if os.environ['I_DIAGNOSTIC']=='yes':
     task=client.claim();status,payload=runner.process(task)
     print(json.dumps({'task':task,'status':status,'payload':payload}))
 else:
-    result=runner.once()
+    from unittest.mock import patch
+    # Use the API fixture's clock; the backup still generates its own manifest.
+    with patch('lab_storage.ssd._now',return_value=os.environ['I_NOW']):
+        result=runner.once()
     assert result and result['status']=='READY',result
     print(json.dumps(result))
 `
@@ -94,7 +251,7 @@ else:
 		mode = "yes"
 	}
 	cmd := exec.Command("python3", "-c", code)
-	cmd.Env = append(os.Environ(), "I_DIR="+x.directory, "I_URL="+x.e.internal.URL, "I_TOKEN="+token, "I_DIAGNOSTIC="+mode)
+	cmd.Env = append(os.Environ(), "I_DIR="+x.directory, "I_URL="+x.e.internal.URL, "I_TOKEN="+token, "I_DIAGNOSTIC="+mode, "I_NOW="+x.e.now.Format(time.RFC3339))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("original Python client/runner failed: %v\n%s", err, out)

@@ -4,6 +4,8 @@
 
 ## 2026-11-20补充：类型与证据必须严格，不能走旧捷径
 
+R16J 原生复验补充（实现目标，不是新一套协议）：Runtime 绑定请求的实际包络是 `{owner_id,revision,ready,evidence:{space_id,pv,claim,pv_uid,pvc_uid,claim_ref_name,claim_ref_namespace,claim_ref_uid,server,share,capacity_bytes,bound}}`，证据位于 `evidence` 内；share 对应本人 `ssd_spaces.storage_path`，不是所有用户共用后端路径。W1 实际 `backup_generation` 是 `gen-…` 字符串，应原样贯穿类型、数据库和结果，不能换成整数或另行编造。同步须保存原生产者完成结果，新增列不等于已写入。具体 [R16J 验收](../reports/COORDINATOR-R16J-REVIEW.md)、[R16K 收尾顺序](workers/ROUND16K-POLICY-CLOSURE.md)。
+
 以下补充来自R16H实际消费者，覆盖旧报告中的兼容放行/字符串建议：
 
 1. **backend_evidence是类型化JSON对象**，不对对象json.dumps成字符串，也不接受魔法字符串“verified”代替完整证据。字段统一为W1已经输出的backend_id/node/mountpoint/storage_root/filesystem_uuid/uid/gid/project_id/quota_bytes/inode_limit，以及`project_readback{projectID,inherit}`、`owner_readback{uid,gid}`、`quota_readback{blocks,softBlocks,inodes,softInodes}`、`export_state`；不再要求旧directory_project/export两个字符串。W2核对实际读回与登记/目标：project归属与继承、实际owner、字节/KB单位和inode限制及export_state=READY。[双方共同样例](evidence/R16J/backend-report.example.json)是唯一交接形状，样例为合成，不用于部署。

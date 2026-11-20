@@ -1,0 +1,30 @@
+package main
+
+// This adapter calls the committed Runtime client without rewriting its body.
+// The controller's Kubernetes observations are covered separately by W5.
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"lab.example.org/lab-runtime/internal/policy"
+)
+
+func main() {
+	var input struct {
+		SpaceID, OwnerID string
+		Revision         int64
+		Evidence         policy.SSDBindingEvidence
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&input); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	client := policy.New(os.Getenv("REVIEW_POLICY_URL"), os.Getenv("REVIEW_RUNTIME_TOKEN"))
+	if err := client.ReportSSDBinding(context.Background(), input.SpaceID,
+		input.OwnerID, input.Revision, true, input.Evidence); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
