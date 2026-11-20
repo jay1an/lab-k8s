@@ -1,0 +1,184 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+)
+
+type iEnv struct {
+	e             *env
+	admin, member string
+	owner         uuid.UUID
+	directory     string
+}
+
+func iSetup(t *testing.T) iEnv {
+	t.Helper()
+	e := newEnv(t)
+	ctx := context.Background()
+	if _, err := e.st.Pool().Exec(ctx, `DELETE FROM ssd_backends`); err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	data := filepath.Join(directory, "data")
+	if err := os.Mkdir(data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	backend := store.SSDBackend{BackendID: "review-i", Node: "lab-t4-01", Mountpoint: "/data", StorageRoot: data, FilesystemUUID: uuid.MustParse("11111111-1111-4111-8111-111111111111"), UID: 10000, GID: 10000, ProjectID: 100000, InodeLimit: 1000, BackupProfileID: "synthetic-nas", NFSServer: "10.0.0.213", CapacityBytes: 1 << 30, Verified: true}
+	if err := e.st.RegisterSSDBackend(ctx, backend, e.now); err != nil {
+		t.Fatal(err)
+	}
+	admin, owner := uuid.New(), uuid.New()
+	at := e.login(t, coder.User{ID: admin, Username: "i-admin", Status: "active"})
+	mt := e.login(t, coder.User{ID: owner, Username: "i-member", Status: "active"})
+	for _, token := range []string{at, mt} {
+		if c, b := e.userDo(t, "GET", "/api/v2/lab/platform/me", token, nil); c != 200 {
+			t.Fatalf("me: %d %s", c, b)
+		}
+	}
+	if err := e.st.BootstrapAdmin(ctx, admin, "i-admin"); err != nil {
+		t.Fatal(err)
+	}
+	// Protected identity fixture only; no READY space/task is seeded.
+	if _, err := e.st.Pool().Exec(ctx, `INSERT INTO ssd_identities(backend_id,owner_id,uid,gid,project_id,storage_path) VALUES ('review-i',$1,10000,10000,100000,$2)`, owner, data+"/users/"+strings.ReplaceAll(owner.String(), "-", "")); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+owner.String()+"/ssd", at, map[string]any{"desired_bytes": 32 << 20, "reason": "native review"}); c != 200 {
+		t.Fatalf("desired: %d %s", c, b)
+	}
+	return iEnv{e: e, admin: at, member: mt, owner: owner, directory: directory}
+}
+
+func iPython(t *testing.T, x iEnv, diagnostic bool) []byte {
+	t.Helper()
+	source := os.Getenv("R16G_STORAGE_REVIEW_ROOT")
+	if source == "" {
+		t.Fatal("set R16G_STORAGE_REVIEW_ROOT to the W1 archived source")
+	}
+	token := filepath.Join(t.TempDir(), "synthetic-token")
+	if err := os.WriteFile(token, []byte(storageToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code := `
+import json,os,pathlib,sys
+root=pathlib.Path(os.environ['R16G_STORAGE_REVIEW_ROOT'])
+sys.path[:0]=[str(root/'services/lab-storage'),str(root/'services/lab-storage/tests')]
+from lab_storage.ssd import SSDExecutor,FakeMount,FakeNFS
+from lab_storage.ssd_client import SSDClient,SSDTaskRunner
+from fakes import FakeQuota
+from test_ssd import config
+cfg=config(os.environ['I_DIR']);cfg['filesystemUuid']='11111111-1111-4111-8111-111111111111';cfg['backendId']='review-i'
+executor=SSDExecutor(cfg,FakeQuota(),FakeMount(cfg['filesystemUuid']),FakeNFS())
+client=SSDClient(os.environ['I_URL'],os.environ['I_TOKEN'],'review-worker')
+runner=SSDTaskRunner(client,executor)
+if os.environ['I_DIAGNOSTIC']=='yes':
+    task=client.claim();status,payload=runner.process(task)
+    print(json.dumps({'task':task,'status':status,'payload':payload}))
+else:
+    result=runner.once()
+    assert result and result['status']=='READY',result
+    print(json.dumps(result))
+`
+	mode := "no"
+	if diagnostic {
+		mode = "yes"
+	}
+	cmd := exec.Command("python3", "-c", code)
+	cmd.Env = append(os.Environ(), "I_DIR="+x.directory, "I_URL="+x.e.internal.URL, "I_TOKEN="+token, "I_DIAGNOSTIC="+mode)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("original Python client/runner failed: %v\n%s", err, out)
+	}
+	return out
+}
+
+func TestCoordinatorR16INativeReport(t *testing.T) {
+	x := iSetup(t)
+	out := iPython(t, x, false)
+	t.Logf("native output: %s", out)
+	space, err := x.e.st.GetSSDSpace(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if space.Status != "PROVISIONING" || !space.BackendReady || space.BindingReady || space.Revision != 1 {
+		t.Fatalf("native report did not preserve the backend stage: %+v", space)
+	}
+}
+
+func TestCoordinatorR16IW1ObservedEvidenceIsConsumed(t *testing.T) {
+	x := iSetup(t)
+	out := iPython(t, x, true)
+	var result struct {
+		Task    model.SSDTask  `json:"task"`
+		Status  string         `json:"status"`
+		Payload map[string]any `json:"payload"`
+	}
+	if err := json.Unmarshal(out, &result); err != nil {
+		t.Fatalf("observed result: %v %s", err, out)
+	}
+	if result.Status != "READY" {
+		t.Fatalf("executor failed: %s", out)
+	}
+	// Diagnostic separation of the receiver from the known client envelope bug.
+	body := result.Payload
+	body["task_id"] = result.Task.TaskID
+	body["owner_id"] = result.Task.OwnerID
+	body["revision"] = result.Task.Revision
+	body["attempt"] = result.Task.Attempt
+	body["lease_id"] = result.Task.LeaseID
+	body["worker_id"] = "review-worker"
+	body["status"] = result.Status
+	c, b := x.e.serviceDo(t, "POST", "/internal/v1/storage/ssd/tasks/"+result.Task.TaskID.String()+"/report", storageToken, body)
+	if c != 200 {
+		t.Fatalf("W2 rejects actual W1 readbacks (identity supplied only to isolate receiver): %d %s; evidence=%v", c, b, body["backend_evidence"])
+	}
+	space, err := x.e.st.GetSSDSpace(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if space.Status != "PROVISIONING" || !space.BackendReady || space.BindingReady {
+		t.Fatalf("backend stage: %+v", space)
+	}
+}
+
+func TestCoordinatorR16IExecutionUsesTheSpaceIdentity(t *testing.T) {
+	x := iSetup(t)
+	other := uuid.New()
+	token := x.e.login(t, coder.User{ID: other, Username: "i-other", Status: "active"})
+	if c, b := x.e.userDo(t, "GET", "/api/v2/lab/platform/me", token, nil); c != 200 {
+		t.Fatalf("other: %d %s", c, b)
+	}
+	if _, err := x.e.st.Pool().Exec(context.Background(), `INSERT INTO ssd_identities(backend_id,owner_id,uid,gid,project_id,storage_path) VALUES ('review-i',$1,10001,10001,100001,$2)`, other, filepath.Join(x.directory, "data/users", strings.ReplaceAll(other.String(), "-", ""))); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := x.e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+other.String()+"/ssd", x.admin, map[string]any{"desired_bytes": 48 << 20, "reason": "second independently registered user"}); c != 200 {
+		t.Fatalf("second desired: %d %s", c, b)
+	}
+	wanted := map[uuid.UUID]int{x.owner: 10000, other: 10001}
+	for i := 0; i < 2; i++ {
+		c, b := x.e.serviceDo(t, "POST", "/internal/v1/storage/ssd/tasks/claim", storageToken, map[string]any{"worker_id": "review-worker"})
+		var response struct {
+			Task model.SSDTask `json:"task"`
+		}
+		if c != 200 || json.Unmarshal(b, &response) != nil {
+			t.Fatalf("claim: %d %s", c, b)
+		}
+		task := response.Task
+		if task.Execution == nil || task.Execution.UID != wanted[task.OwnerID] {
+			t.Errorf("task for %s has execution=%+v, want registered owner UID %d", task.OwnerID, task.Execution, wanted[task.OwnerID])
+		}
+		if task.Execution == nil || task.Execution.ProjectID != wanted[task.OwnerID]+90000 {
+			t.Errorf("task for %s lost its registered owner quota project: %+v", task.OwnerID, task.Execution)
+		}
+	}
+}

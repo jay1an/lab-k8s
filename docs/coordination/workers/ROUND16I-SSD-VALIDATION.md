@@ -1,5 +1,7 @@
 # R16I：修真实回报、状态与用户/卷隔离
 
+> 本轮已验收，W3本轮目标通过。后续按 [R16J两服务联合测试安排](ROUND16J-NATIVE-SMOKE.md)：只原W1/W2现在同步，W3/W4暂停，完整流程可运行后再发W5。下文保留原分工。
+
 **原W1/W2/W3三份现在可以同时发送，原W4仍暂停，不新增worker。** 原W5先不重跑局部，等第一条未经诊断改包的实际开通/绑定/同步可成功后，再发末尾完整链提示词。
 
 先读绝对路径：`/home/jay1an/coder/development/docs/reports/COORDINATOR-R16H-REVIEW.md`、`/home/jay1an/coder/development/docs/coordination/SSD-TASK-WIRE-R16H.md`（含2026-11-20类型/验证补充）。字段与职责已定，不各自设计第二份。

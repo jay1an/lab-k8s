@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-**当前R16H已验收，R16I原W1/W2/W3同步修实际回报、状态、身份/容量和绑定。** [报告](../reports/COORDINATOR-R16H-REVIEW.md)、[正式对象类型与证据约束](SSD-TASK-WIRE-R16H.md)、[三人现在/W5稍后的提示词](workers/ROUND16I-SSD-VALIDATION.md)。W1执行核可处理实际任务，但原Client400；W2后端/绑定flag状态未闭环，另有同UID/project及扩容0行仍成功；W3额度通过但实际卷证据/写前归属不够。W2把backend_evidence定为对象、去除新SSD错误兼容，严格两阶段/sync结果与逐owner身份/节点预算；W1补owner/实际续租，W3先核验再写/报告完整证据。字段已定，不互等重设计，真实小ref继续对接；W4暂停，W5等未经改包的实际开通/绑定/sync成功后再整链。只/data SSD、系统盘及旧数据保留，本轮无产品合流或现场写，不先sudo。下方旧派工口径以本段为准。
+**当前R16I验收结束，R16J仅原W1/W2两份现在同步，W3/W4暂停新实现。** [报告](../reports/COORDINATOR-R16I-REVIEW.md)、[共同入口与顺序](workers/ROUND16J-NATIVE-SMOKE.md)。W3本轮6组目标接受，实际首次异步/中断恢复/扩容待后续完整链；W1源码report缺owner与报告不符，W2仍要求旧字段、派错第二用户身份。用已定真实读回JSON与共享run-ssd-native-smoke.py对指定ref验证，先原生provision/backend阶段全绿，再完成严格binding接收/sync结果，最后发原W5整链提示词。不再各自fake HTTP结束，不再引用旧review快照；本机随机库与handler是授权合成测试。只/data SSD、保系统盘/旧Home/workspace，尚无本轮现场写/产品合流，真实配额/NFS/网络另联合。下方旧派工状态按本段更新。
 
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 

@@ -6,11 +6,11 @@
 
 以下补充来自R16H实际消费者，覆盖旧报告中的兼容放行/字符串建议：
 
-1. **backend_evidence是类型化JSON对象**，不对对象json.dumps成字符串，也不接受魔法字符串“verified”代替完整证据。对象含backend_id、node、mountpoint、storage_root、filesystem_uuid、uid、gid、project_id、directory_project、export，以及实际硬限额/inode/readback信息；W1从执行结果产生，W2按登记与目标核验，不能只测非空。对象的directory_project/export可用明确枚举标结果，不能替代其余字段和实际读回。
+1. **backend_evidence是类型化JSON对象**，不对对象json.dumps成字符串，也不接受魔法字符串“verified”代替完整证据。字段统一为W1已经输出的backend_id/node/mountpoint/storage_root/filesystem_uuid/uid/gid/project_id/quota_bytes/inode_limit，以及`project_readback{projectID,inherit}`、`owner_readback{uid,gid}`、`quota_readback{blocks,softBlocks,inodes,softInodes}`、`export_state`；不再要求旧directory_project/export两个字符串。W2核对实际读回与登记/目标：project归属与继承、实际owner、字节/KB单位和inode限制及export_state=READY。[双方共同样例](evidence/R16J/backend-report.example.json)是唯一交接形状，样例为合成，不用于部署。
 2. report与renew都必填owner_id/revision/attempt/lease_id/worker_id并校验；task_id与URL一致。新SSD尚未上线，**不保留缺owner/evidence就直接空间READY的兼容分支**；将新SSD旧测试更新为真实两阶段流程，保留已发布Home/CPU/鉴权接口兼容。
 3. node/backend仅放物理源、容量/承诺与能力；UID/GID属于owner统一身份，project属于filesystem+owner独立登记，源目录为本人路径。不能让同后端所有人共UID/project/nfs_path，也不能为每人复制整盘容量。扩容条件UPDATE必须检查受影响行数，未承诺容量则整事务拒绝/回滚。
 4. 后端报告成功只置backend_ready和PROVISIONING；绑定证据确认后才空间READY。状态观测/同步成功不得增加配置revision。sync不要求effective_bytes、不改变空间额度，必须保存备份代次/一致性模式/完成结果，成功才更新时间。
-5. binding-status必须携实际namespace/claim/pv、PV/PVC实例UID、claimRef关联、实际容量与NFS driver/server/share/Retain/RWX的观测，W3核验后报告，W2与登记/配置代次匹配。不能只凭ready布尔、owner标签或Bound报成功。**W3先get核对既有对象归属/来源/绑定，再create-or-verify；外来对象在任何force-apply之前拒绝**，不修改、删除或接管。
+5. binding-status按W3现有`SSDBindingEvidence`传输space_id/pv/claim/pv_uid/pvc_uid/claim_ref_name/claim_ref_namespace/claim_ref_uid/server/share/capacity_bytes/bound；namespace从claim_ref_namespace和owner规则核对。W3已负责读取实际Kube对象验证driver/Retain/RWX等，W2严格核对当前传来的字段、登记与配置代次，不能忽略evidence只信ready。若增加字段须同小提交更新双方，不能要求生产者未发的另名字段。**W3先get核对既有对象归属/来源/绑定，再create-or-verify；外来对象在任何force-apply之前拒绝**，不修改、删除或接管。
 6. W1循环实际续租且带owner，失租停止/不发布，验证固定backend/profile匹配。生产NAS profile要验证目标挂载/远端提交，NAS掉挂不能自动mkdir成一份本地“成功备份”；本机临时目录替身明确合成。W2领取任务按受控node/backend分派，不能让A领取B任务后以profile mismatch把B任务置失败。
 7. DesiredState、admit/helper、Decide constraints和Runtime使用同源owner/UID/claim/状态/容量；Decide.ssd至少包含owner_id和ready或status=READY，不能只输出claim而让身份/就绪检查失去输入。断言真实JSON经最终准入仍可用，不只模板fixture。
 
