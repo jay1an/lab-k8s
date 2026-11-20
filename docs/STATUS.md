@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R16K：W2原生主路径修复通过，现在进入原W5完整验收。** [独立复验](reports/COORDINATOR-R16K-REVIEW.md)、[发送顺序与W5提示词](coordination/workers/ROUND16L-ACCEPTANCE.md)。W1 6821385/W2 76cc61e/W3 8e8cc05 的客户端2/2、实际消费者6/6全绿无skip，原四阻塞关闭，已跑到临时文件同步发布和数据库结果保存。现在只启动原W5，W1/W2/W3/W4暂停，不用新worker；实Controller异步/失败/扩容、恢复文件、准入、实际多后端分派和完成/接收时间差异仍待整链，不能当功能已上线。尚未产品合流或部署，无本轮root/现场/下载，随机库已清理；只/data SSD、保系统盘/Home/用户工作区。下方为历史。
+**R16L：W5报告已核对，完整验收尚未通过；原W1/W2修复与W5补验并行。** [独立复验](reports/COORDINATOR-R16L-REVIEW.md)、[三份提示词与顺序](coordination/workers/ROUND16M-PARALLEL-CLOSURE.md)。备份恢复进展接受，旧基本8项保持；增量实测同秒备份冲突、成功时间取接收now、原生跨节点任领任务三项失败。完整Controller双用户/异步/半途恢复/扩容和消费者仍未执行。现在W1修两项、W2修时间、W5先补独立遗漏，最后按两方新ref复测；W3/W4暂停，不需新worker。尚不部署真实SSD/NFS，无本轮root/现场/下载/产品合流，随机库已DROP，保/data计算SSD限定/系统盘/Home/用户工作区。下方为历史。
 
 **SSD共享个人空间方向已认可，新增跨用户隔离和逐用户容量硬要求。** [方案与新增验收清单](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)：本人多workspace跨节点共享，管理员按用户设置不同SSD上限，合计受服务端硬限制，Home额度独立；其它用户API/挂载/文件访问和伪造身份均须拒绝。准入固定可信UID、受控CSI挂载、Pod直NFS RPC阻断与后台限额读回是上线门槛，未实测不宣称完成。stop/delete保留数据，NAS定期备份；源A故障会影响远程访问。未部署/接管/data或改现有Home/Scratch API，W5原验收继续，无现场写/下载/root。
 

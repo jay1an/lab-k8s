@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-**当前R16K主路径已独立复验通过，R16L现在只原W5完整验收。** [报告](../reports/COORDINATOR-R16K-REVIEW.md)、[顺序](workers/ROUND16L-ACCEPTANCE.md)、[可立即发送的W5提示词](workers/R16L-W5-integrated-acceptance.md)。指定W1 6821385/W2 76cc61e/W3 8e8cc05 共同入口8目标全绿，W2原四项关闭，不再等待相同ref或重派。原W1/W2/W3/W4暂停；W5验实Controller初次异步/单边失败/扩容、备份恢复/失租/重试/准入，补当前原生claim未带范围与成功时间写接收now两项边界。W5交报告后统筹再定点修或准备实盘；未合产品/部署/现场/root/下载，随机PG已DROP，保/data SSD限定/系统盘/Home/workspace。下方历史计划按本段更新。
+**当前R16L W5仅部分完成，R16M原W1/W2/W5三份现在可同时发。** [报告](../reports/COORDINATOR-R16L-REVIEW.md)、[当前提示词与依赖](workers/ROUND16M-PARALLEL-CLOSURE.md)。W1 6821385/W2 76cc61e/W3 8e8cc05增量三缺陷已独立复现：同秒代次、正确时间线的last_success、实际Client跨节点任领；W1两修/W2时间独立，W5立即补Controller双用户/异步/单边重试/扩容与其它未执行目标，最后三项等两方新ref。恢复进展及旧8项已过保持，不重写旧契约/认证/Home/GPU/SHA。W3/W4暂停，不新worker或自动消息；尚无产品合流/现场/root/部署/下载，随机库已清理，只/data计算SSD保系统盘/Home/workspace。下方历史计划以本段为准。
 
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 

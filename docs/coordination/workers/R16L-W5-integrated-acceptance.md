@@ -1,5 +1,7 @@
 # 原 W5：现在开始 SSD 完整流程验收
 
+本轮已交部分报告，后续按 [R16M 补验提示词](R16M-W5-complete-lifecycle.md) 继续未执行范围，原任务目标保留。统筹已 [独立复现三缺陷](../../reports/COORDINATOR-R16L-REVIEW.md)，无需只用旧ref再次报告同样三项。
+
 继续原 W5 工作树与分支，不新开 worker/分支，不改产品。中央目录是 `/home/jay1an/coder/development`。先读：
 
 - `docs/reports/COORDINATOR-R16K-REVIEW.md`

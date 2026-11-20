@@ -1,0 +1,59 @@
+"""Actual backup/restore, with an explicit fixed clock and fake kernel tools."""
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+root = pathlib.Path(os.environ["R16G_STORAGE_REVIEW_ROOT"])
+sys.path[:0] = [str(root / "services/lab-storage"), str(root / "services/lab-storage/tests")]
+from lab_storage import ssd
+from fakes import FakeQuota, USER
+from test_ssd import config
+
+
+class BackupGenerations(unittest.TestCase):
+    def test_restore_preserves_user_files_and_empty_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = config(directory)
+            pathlib.Path(cfg["dataRoot"]).mkdir()
+            executor = ssd.SSDExecutor(cfg, FakeQuota(), ssd.FakeMount(cfg["filesystemUuid"]), ssd.FakeNFS())
+            source = pathlib.Path(executor.register(USER, 10000, 100000, 32, 1000)["dataRoot"])
+            (source / "manifest.json").write_bytes(b'{"owner":"user"}')
+            (source / "nested").mkdir()
+            (source / "nested" / "bytes.bin").write_bytes(b"\x00\xff\x01")
+            (source / "empty").mkdir()
+            manifest = executor.backup(USER)["manifest"]
+            restored = pathlib.Path(directory) / "restored"
+            executor.restore(USER, manifest["generation"], restored)
+            self.assertEqual((restored / "manifest.json").read_bytes(), b'{"owner":"user"}')
+            self.assertEqual((restored / "nested" / "bytes.bin").read_bytes(), b"\x00\xff\x01")
+            self.assertTrue((restored / "empty").is_dir())
+
+    def test_same_second_retry_preserves_both_generations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = config(directory)
+            pathlib.Path(cfg["dataRoot"]).mkdir()
+            executor = ssd.SSDExecutor(cfg, FakeQuota(), ssd.FakeMount(cfg["filesystemUuid"]), ssd.FakeNFS())
+            space = executor.register(USER, 10000, 100000, 32, 1000)
+            source = pathlib.Path(space["dataRoot"])
+            (source / "file.txt").write_bytes(b"first")
+            (source / "manifest.json").write_bytes(b'{"owner":"user"}')
+            (source / "empty").mkdir()
+            with patch("lab_storage.ssd._now", return_value="2026-11-13T12:01:00Z"):
+                first = executor.backup(USER)["manifest"]
+                (source / "escape").symlink_to(source / "file.txt")
+                with self.assertRaises(ssd.SSDError):
+                    executor.backup(USER)
+                self.assertEqual(executor.status(USER)["lastBackup"]["generation"], first["generation"])
+                (source / "escape").unlink()
+                (source / "file.txt").write_bytes(b"second")
+                second = executor.backup(USER)["manifest"]
+            self.assertNotEqual(first["generation"], second["generation"])
+            for manifest, expected in ((first, b"first"), (second, b"second")):
+                restored = pathlib.Path(directory) / manifest["generation"]
+                executor.restore(USER, manifest["generation"], restored)
+                self.assertEqual((restored / "file.txt").read_bytes(), expected)
+                self.assertEqual((restored / "manifest.json").read_bytes(), b'{"owner":"user"}')
+                self.assertTrue((restored / "empty").is_dir())
