@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-**当前R16L W5仅部分完成，R16M原W1/W2/W5三份现在可同时发。** [报告](../reports/COORDINATOR-R16L-REVIEW.md)、[当前提示词与依赖](workers/ROUND16M-PARALLEL-CLOSURE.md)。W1 6821385/W2 76cc61e/W3 8e8cc05增量三缺陷已独立复现：同秒代次、正确时间线的last_success、实际Client跨节点任领；W1两修/W2时间独立，W5立即补Controller双用户/异步/单边重试/扩容与其它未执行目标，最后三项等两方新ref。恢复进展及旧8项已过保持，不重写旧契约/认证/Home/GPU/SHA。W3/W4暂停，不新worker或自动消息；尚无产品合流/现场/root/部署/下载，随机库已清理，只/data计算SSD保系统盘/Home/workspace。下方历史计划以本段为准。
+**当前R16M原三缺陷关闭，R16N现在原W3/W5两份可以同时发送。** [报告](../reports/COORDINATOR-R16M-REVIEW.md)、[当前安排](workers/ROUND16N-RUNTIME-CLOSURE.md)。W1 2817c38/W2 f8e0a49增量4目标独立通过，接受两方本轮修复、暂停W1/W2/W4。W3 8e8cc05真Controller初建PV后PVC503无法补齐、合法Bound32→48MiB前置检查阻断两项已复现；只修这两项并保旧实例/外来卷拒绝。W5现在补实际helper模板消费者、个人卷保留、真正延长续租/关闭调度等独立遗漏，Runtime最终回归等W3新ref，不继续等旧W1。无新worker/自动消息/产品合流/root/现场/下载/部署；自有合成PG已停止、随机库DROP，保/data SSD/系统盘/Home/workspace。下方历史安排以本段为准。
 
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 

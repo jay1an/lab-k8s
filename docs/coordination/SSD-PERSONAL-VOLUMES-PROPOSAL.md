@@ -2,7 +2,7 @@
 
 2026-11-19。用户认可计算节点/data SSD按用户提供固定容量共享个人空间，Home仍NAS挂载；盘在A、Pod在B通过远程文件挂载访问，本人多workspace共享。用户已要求加入可选NAS同步和上次同步时间、暂不用Scratch，并授权统筹派worker实现。**现进入代码/合成测试准备；主机安装、磁盘/配额特性变更、现网部署和数据迁移仍未执行。**
 
-R16L已核对W5部分报告：基本原生8项保持、实际文件备份恢复进展接受，但同秒代次冲突、成功时间取接收时间、原Client未携节点范围三项已由统筹独立复现；完整Controller双用户/异步/恢复/扩容等仍未执行，见 [验收记录](../reports/COORDINATOR-R16L-REVIEW.md)。按 [R16M顺序](workers/ROUND16M-PARALLEL-CLOSURE.md)原W1/W2小修与W5补验现在并行，W5最后按新ref回归；W3/W4暂停。尚不能进入实盘部署，真实/data/内核/NFS/跨节点隔离仍待联合，系统盘排除。
+R16M已核对三方：W1 2817c38/W2 f8e0a49的同秒备份、同步成功时间、节点claim范围已独立通过，原三缺陷关闭；W3 8e8cc05初建中断续建和32→48MiB增长路径两项仍失败，见 [验收记录](../reports/COORDINATOR-R16M-REVIEW.md)。按 [R16N安排](workers/ROUND16N-RUNTIME-CLOSURE.md)现在只W3修两项、W5同步补实际消费者/个人卷保留/租约调度，最终等W3新ref回归；W1/W2/W4暂停。尚不进入实际SSD/NFS部署，fake更新不当真实CSI扩容通过，只/data计算SSD且排除系统盘、保Home和用户工作区。
 
 **用户已回传两台计算节点只读盘点，并明确只使用挂载在`/data`的SSD，另一块盘留系统。** [现场事实与系统盘保护](SSD-COMPUTE-FACTS-R16.md)：两台本次均`/data=/dev/sdb1`、ext4，但UUID不同；个人空间只使用核验后的新专用子目录，不格式化、不接管旧数据。`/data`失去挂载或UUID不符时拒绝写入，不能退回系统盘。此次是事实输入，不是安装/配额变更授权。
 

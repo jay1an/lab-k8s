@@ -1,5 +1,7 @@
 # 原 W5：补完未执行项，随后验两方小修
 
+本轮报告已收到，三项旧缺陷已关闭；剩余范围请按 [R16N W5提示词](R16N-W5-final-consumers.md)继续，不再等待W1旧提交。实际Runtime两项由原W3定点修，W5其它独立目标现在即可执行。
+
 继续原W5工作位置，不再新建worktree/分支/worker；使用指定ref归档到本次自己的target目录即可。中央 `/home/jay1an/coder/development`：读 `docs/reports/COORDINATOR-R16L-REVIEW.md`、`docs/coordination/workers/ROUND16M-PARALLEL-CLOSURE.md` 和原 `R16L-W5-integrated-acceptance.md`。你的R16L报告已读，三个问题由统筹确定性复现，基础链/实际恢复进展接受，不重跑旧8项或再用旧代码重复报三项作为全部交付。
 
 **与W1/W2同时开始。** 先完成下面不依赖两修复的遗漏，最后三项回归等它们明确的小ref。
