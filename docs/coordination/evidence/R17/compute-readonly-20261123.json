@@ -1,0 +1,33 @@
+{
+  "received_date_sgt": "2026-11-23",
+  "source": "user-provided sudo read-only probe; no exact observation timestamp supplied",
+  "node01": {
+    "host": "lab-t4-01",
+    "address": "10.0.0.213",
+    "mount": "/data",
+    "source": "/dev/sdb1",
+    "fstype": "ext4",
+    "uuid": "e69ede81-81a1-4cd4-84e8-53b8fd58148c",
+    "mount_options": "rw,relatime",
+    "allowed_data_mount": true,
+    "filesystem_features": "has_journal ext_attr resize_inode dir_index filetype needs_recovery extent 64bit flex_bg sparse_super large_file huge_file dir_nlink extra_isize metadata_csum",
+    "default_mount_options": "user_xattr acl",
+    "available_bytes": 1793050902528,
+    "kernel_quota": "unknown: trusted helper absent or query unavailable",
+    "nfs_server": "unknown",
+    "exportfs_available": false,
+    "mount_nfs_available": true
+  },
+  "node02": {
+    "host": "lab-t4-02",
+    "address": "10.0.0.110",
+    "probe": "not executed: SSH No route to host",
+    "coordinator_readonly_check": {
+      "from": "lab-control-01 10.0.0.179",
+      "neighbour": "FAILED",
+      "ping": "0/2 replies"
+    }
+  },
+  "deployment_ready": false,
+  "authorized_operations": "read-only inspection only; no filesystem feature, mount, quota or service changes authorized"
+}

@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R17K验包收口，下一步仅两compute只读现场检查**：读 `docs/reports/COORDINATOR-R17K-CLOSEOUT.md`。W5两owner真实API/unit自定义路径通过；统筹已直接修交接元数据并产最终包 `target/ssd-pilot-r17/platform-final-7c4e08cb`，旧包不动、二进制镜像未改，结构通过但deployment_ready=false。所有worker暂停，不再为文档派新轮。只读探针 `scripts/review/ssd-host-readonly.py` 已准备，用户在Mac传到两node并sudo读/data挂载/UUID/ext4特性/quota状态/NFS；不改盘/配额/服务、不安装，无本轮现场工具执行。等待两段JSON后再准备最小安装窗口；未知不Ready，系统盘/Home/旧数据保护保持。统筹按用户要求只读最新报告、简短派工/结论，避免旧矩阵/长状态。
+- **最新R18：01只读结果已收到，02不可达；仅原W1准备维护方案**：读 `docs/coordination/evidence/R17/compute-readonly-20261123.json`、`docs/coordination/workers/R18-W1-quota-maintenance-plan.md`。01 /data/dev/sdb1/允许UUID正确，但features未列project/quota、exportfs缺、helper缺、enforcement未知；不能安装即Ready。02用户SSH No route、统筹control只读route/邻居FAILED/ping0/2证实当前不可达，不重复SSH或猜硬件故障；用户恢复后只补02结果，不再要01普通输出。W1只准备保数据维护计划/最小依赖和必要只读检查，复用offline-ext4-repair经验但不可直接套control/Home旧plan；不运行tune/unmount/停服务/安装/改fstab。W2/W3/W4/W5暂停，不新worker或自动消息。最终包platform-final-7c4e08cb保持，系统盘/Home/旧数据保护，用户只批准过只读探针，尚无维护写入授权。统筹继续短报告/派工，省token。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 
