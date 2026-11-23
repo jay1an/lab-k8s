@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R19：维护工具验收通过，进入现场准备。** [W5 R18E](reports/W5-R18E.md) 确认 SSH 路径及相关拒绝修复，工具层面通过；真实执行仍待用量/占用者/fstab/ACL 与备份条件。[只派原 W1](coordination/workers/R19-W1-field-preparation.md) 准备只读采集和实际操作补充，统筹审后由用户采集，其它暂停；没有停写、改盘、安装或部署。
+**R19：W1 只读采集入口审阅通过，等待用户执行。** W1 `b8d4256` 的脚本已原样放到 `scripts/review/ssd-maintenance-field-readonly.py`，语法及帮助入口通过；[审阅记录](reports/COORDINATOR-R19-COLLECTOR.md)。用户在三节点采集用量/消费者/挂载和备份条件后再确定具体维护步骤。worker 暂停，真实配额/NFS 未部署，本轮未执行现场写入。
 
 **R16P：关键代码与本机合成验收通过，转R17实盘试点准备。** [验收记录](reports/COORDINATOR-R16P-REVIEW.md)、[准备包提示词与顺序](coordination/workers/ROUND17-SSD-PILOT-PREP.md)。最新自动调度、实际释放后个人SSD/Home/文件保留、Controller恢复与增长/class目标通过，W5双用户API与消费者/CPU兼容证据已读。现在只给原W1/W3两份同时准备主机执行器和平台组合包，W5等包齐再验，W2/W4暂停，无新worker。不代表真实Coder/内核/NFS已过；现有安装hook仍占位，需先交具体包。无本轮root/现场/部署/产品合流/下载，库及自有PG已清理，只/data计算SSD保系统盘/Home/workspace。下方为历史。
 
