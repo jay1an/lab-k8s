@@ -39,10 +39,10 @@ def main():
     parser.add_argument("--storage-ref", required=True)
     parser.add_argument("--policy-ref", required=True)
     parser.add_argument("--runtime-ref", help="also exercise the actual Runtime binding client")
-    parser.add_argument("--suite", choices=("native", "lifecycle"), default="native")
+    parser.add_argument("--suite", choices=("native", "lifecycle", "scheduler"), default="native")
     args = parser.parse_args()
-    if args.suite == "lifecycle" and not args.runtime_ref:
-        parser.error("the lifecycle suite requires --runtime-ref")
+    if args.suite != "native" and not args.runtime_ref:
+        parser.error("the selected suite requires --runtime-ref")
     refs = {"storage": commit(args.storage_ref), "policy": commit(args.policy_ref)}
     if args.runtime_ref:
         refs["runtime"] = commit(args.runtime_ref)
@@ -62,6 +62,11 @@ def main():
                         storage_root / "services/lab-storage/tests/coordinator_r16m_backup.py")
         shutil.copyfile(REPO / "scripts/review/fixtures/r16m-flow_test.go.txt",
                         policy_root / "services/lab-policy/internal/httpapi/coordinator_r16m_test.go")
+    if args.suite == "scheduler":
+        shutil.copyfile(REPO / "scripts/review/fixtures/r16m-flow_test.go.txt",
+                        policy_root / "services/lab-policy/internal/httpapi/coordinator_r16m_test.go")
+        shutil.copyfile(REPO / "scripts/review/fixtures/r16p-scheduler_test.go.txt",
+                        policy_root / "services/lab-policy/internal/httpapi/coordinator_r16p_test.go")
     (output / "refs.json").write_text(json.dumps(refs, indent=2) + "\n")
     env = os.environ.copy()
     env.update({"GOTOOLCHAIN": "local", "GOPROXY": "off",
@@ -88,24 +93,26 @@ def main():
     name = "r15_review_" + secrets.token_hex(4)
     print("synthetic evidence: " + str(output), flush=True)
     try:
-        unit_name = "coordinator_r16m_backup" if args.suite == "lifecycle" else "coordinator_r16i_envelope"
-        unit = subprocess.run(["python3", "-m", "unittest", unit_name, "-v"],
-                              cwd=storage_root / "services/lab-storage/tests", env=env,
-                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              timeout=30)
-        (output / "client.log").write_text(unit.stdout)
-        results.append({"check": "backup-same-second" if args.suite == "lifecycle" else "native-client-envelope", "exit": unit.returncode})
+        if args.suite != "scheduler":
+            unit_name = "coordinator_r16m_backup" if args.suite == "lifecycle" else "coordinator_r16i_envelope"
+            unit = subprocess.run(["python3", "-m", "unittest", unit_name, "-v"],
+                                  cwd=storage_root / "services/lab-storage/tests", env=env,
+                                  text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  timeout=30)
+            (output / "client.log").write_text(unit.stdout)
+            results.append({"check": "backup-same-second" if args.suite == "lifecycle" else "native-client-envelope", "exit": unit.returncode})
         subprocess.run([str(DBTOOL), "create", name], check=True, timeout=20)
         created = True
         env["LAB_POLICY_TEST_DSN"] = (
             "postgres://labpolicy@127.0.0.1:55432/" + name + "?sslmode=disable")
-        flow = subprocess.run([str(GO), "test", "./internal/httpapi", "-run",
-                               "CoordinatorR16M" if args.suite == "lifecycle" else "CoordinatorR16I", "-count=1", "-v"],
+        case = {"native": "CoordinatorR16I", "lifecycle": "CoordinatorR16M", "scheduler": "CoordinatorR16P"}[args.suite]
+        flow = subprocess.run([str(GO), "test", "./internal/httpapi", "-run", case, "-count=1", "-v"],
                               cwd=policy_root / "services/lab-policy", env=env,
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=120)
         (output / "flow.log").write_text(flow.stdout)
-        results.append({"check": "sync-clock-and-node-scope" if args.suite == "lifecycle" else "actual-api-storage-consumers", "exit": flow.returncode})
+        check = {"native": "actual-api-storage-consumers", "lifecycle": "sync-clock-and-node-scope", "scheduler": "automatic-sync-scheduler"}[args.suite]
+        results.append({"check": check, "exit": flow.returncode})
     finally:
         if created:
             subprocess.run([str(DBTOOL), "drop", name], check=True, timeout=20)

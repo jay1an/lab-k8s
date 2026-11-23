@@ -1,5 +1,7 @@
 # 原 W5：完成剩余消费者与生命周期验收
 
+本轮已交部分结果，后续按 [R16P剩余流程](R16P-W5-complete-public-flow.md)完成；实际helper/模板和推进时间续租进展接受，不必重做。公开API双用户与个人盘保留仍未执行，自动调度SQL由原W2修。
+
 沿用原工作位置与现有QA，不新建worker/工作树/分支，不改产品。中央 `/home/jay1an/coder/development`，读 `docs/reports/COORDINATOR-R16M-REVIEW.md`、`docs/coordination/workers/ROUND16N-RUNTIME-CLOSURE.md`。W1固定 `2817c38`、W2固定 `f8e0a49`，三项旧失败中央已复测全绿，不再等W1或重复整批旧目标。W3当前 `8e8cc05`，新提交稍后用于Runtime回归。
 
 **与W3一起开始，下面1–3不依赖其修复，现在做。** 每项有实际判据，有具体产品失败就记录调用并继续独立项，最终报告按最终ref整理，不再追加互相矛盾的旧“等待W1”说明。
