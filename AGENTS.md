@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R19采集入口已审，等待用户三份JSON**：W1 b8d4256，读 `docs/reports/COORDINATOR-R19-COLLECTOR.md`。源码审阅/语法/help过，原样复制为 `scripts/review/ssd-maintenance-field-readonly.py`，由用户在control及两compute终端sudo运行（默认/data、--timeout120、不传output）回传挂载/fstab/用量/占用者/工具/备份候选。worker全部暂停，无新worker；不重跑旧矩阵/SHA、不重复既有磁盘事实。W5 R18E工具通过保持，现场quota/NFS尚未启用。FIELD-STEPS为说明，远端sudo备份交互/执行身份/持久挂载变更待真实结果后拟具体命令；尚无备份写入/停服务/卸载改盘/安装部署授权，不执行文档维护示例。
+- **最新R20：三节点现场只读结果已到，原W1准备实际维护包**：读 `docs/coordination/evidence/R19/field-observations-20261123.json`、`docs/coordination/workers/R20-W1-maintenance-bundle.md`。三盘UUID/fstab匹配；两compute各du20480B，control空余813288386560B、备份目标不存在；getfacl缺、compute exportfs/quota缺。compute consumers空但fuser rc/stderr未保留，仍unknown，补最小诊断不重跑整套；command-v nfs-server不证明service不存在。原W1先分阶段实用包/交互SSH sudo备份/单行fstab/实际quota读回，原W5包后增量审，其余暂停。只/data独立SSD，先01后02，保系统盘和control Home/NFS/数据库。只读结果不等于批准安装/备份写入/停服务/卸载改盘/fstab变更，先准备具体包再确认；worker不现场操作/下载/安装。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 

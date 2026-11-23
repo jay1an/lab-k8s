@@ -1,0 +1,362 @@
+{
+  "source": "user executed reviewed collector with sudo; terminal output supplied in attachment",
+  "attachment": "/home/jay1an/.codex/attachments/ed28f88c-6328-47a7-8088-511a48921999/已粘贴的文本.txt",
+  "observations": [
+    {
+      "checks": {
+        "backupCandidate": {
+          "exists": false,
+          "path": "/data/lab-storage-maintenance"
+        },
+        "capacity": {
+          "freeBytes": 813288386560,
+          "totalBytes": 983348297728
+        },
+        "consumers": [
+          {
+            "pid": "5057",
+            "ps": "5057 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5795",
+            "ps": "5795 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5796",
+            "ps": "5796 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5797",
+            "ps": "5797 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5798",
+            "ps": "5798 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5799",
+            "ps": "5799 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5900",
+            "ps": "5900 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5901",
+            "ps": "5901 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "5902",
+            "ps": "5902 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "6386",
+            "ps": "6386 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "32723",
+            "ps": "32723 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "110278",
+            "ps": "110278 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "163682",
+            "ps": "163682 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "163683",
+            "ps": "163683 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "163685",
+            "ps": "163685 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "172062",
+            "ps": "172062 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "184960",
+            "ps": "184960 lab-por+ postgres",
+            "systemdUnit": null
+          },
+          {
+            "pid": "186128",
+            "ps": "186128 lab-por+ postgres",
+            "systemdUnit": null
+          }
+        ],
+        "fstab": [
+          {
+            "line": "/dev/disk/by-uuid/885c6f80-ad07-4926-a066-46a997e380d8 /data ext4 defaults,prjquota 0 1",
+            "matchesMount": true,
+            "resolvesTo": "/dev/sda1"
+          }
+        ],
+        "mount": {
+          "out": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/data\",\n         \"source\": \"/dev/sda1\",\n         \"fstype\": \"ext4\",\n         \"uuid\": \"885c6f80-ad07-4926-a066-46a997e380d8\",\n         \"options\": \"rw,relatime,prjquota\"\n      }\n   ]\n}",
+          "rc": 0,
+          "status": "ok"
+        },
+        "mount_identity": {
+          "fstype": "ext4",
+          "options": "rw,relatime,prjquota",
+          "source": "/dev/sda1",
+          "target": "/data",
+          "uuid": "885c6f80-ad07-4926-a066-46a997e380d8"
+        },
+        "mount_matches_registration": true,
+        "source_bytes": 120033009664,
+        "tools": {
+          "e2fsck": {
+            "out": "/usr/sbin/e2fsck",
+            "rc": 0,
+            "status": "ok"
+          },
+          "exportfs": {
+            "out": "/usr/sbin/exportfs",
+            "rc": 0,
+            "status": "ok"
+          },
+          "getfacl": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "nfs-server": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "quota": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "repquota": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "systemctl": {
+            "out": "/usr/bin/systemctl",
+            "rc": 0,
+            "status": "ok"
+          },
+          "tune2fs": {
+            "out": "/usr/sbin/tune2fs",
+            "rc": 0,
+            "status": "ok"
+          }
+        },
+        "usage": {
+          "out": "120033009664\t/data",
+          "rc": 0,
+          "status": "ok"
+        }
+      },
+      "collected_at": "2026-11-23T12:10:10+00:00",
+      "host": "lab-control-01",
+      "registered_uuid": "885c6f80-ad07-4926-a066-46a997e380d8",
+      "role": "control",
+      "unknown": [],
+      "version": 1
+    },
+    {
+      "checks": {
+        "capacity": {
+          "freeBytes": 1793050902528,
+          "totalBytes": 1889086754816
+        },
+        "consumers": [],
+        "fstab": [
+          {
+            "line": "/dev/disk/by-uuid/e69ede81-81a1-4cd4-84e8-53b8fd58148c /data ext4 defaults 0 1",
+            "matchesMount": true,
+            "resolvesTo": "/dev/sdb1"
+          }
+        ],
+        "mount": {
+          "out": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/data\",\n         \"source\": \"/dev/sdb1\",\n         \"fstype\": \"ext4\",\n         \"uuid\": \"e69ede81-81a1-4cd4-84e8-53b8fd58148c\",\n         \"options\": \"rw,relatime\"\n      }\n   ]\n}",
+          "rc": 0,
+          "status": "ok"
+        },
+        "mount_identity": {
+          "fstype": "ext4",
+          "options": "rw,relatime",
+          "source": "/dev/sdb1",
+          "target": "/data",
+          "uuid": "e69ede81-81a1-4cd4-84e8-53b8fd58148c"
+        },
+        "mount_matches_registration": true,
+        "source_bytes": 20480,
+        "tools": {
+          "e2fsck": {
+            "out": "/usr/sbin/e2fsck",
+            "rc": 0,
+            "status": "ok"
+          },
+          "exportfs": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "getfacl": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "nfs-server": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "quota": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "repquota": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "systemctl": {
+            "out": "/usr/bin/systemctl",
+            "rc": 0,
+            "status": "ok"
+          },
+          "tune2fs": {
+            "out": "/usr/sbin/tune2fs",
+            "rc": 0,
+            "status": "ok"
+          }
+        },
+        "usage": {
+          "out": "20480\t/data",
+          "rc": 0,
+          "status": "ok"
+        }
+      },
+      "collected_at": "2026-11-23T12:10:18+00:00",
+      "host": "lab-t4-01",
+      "registered_uuid": "e69ede81-81a1-4cd4-84e8-53b8fd58148c",
+      "role": "compute",
+      "unknown": [
+        "fuser failed; consumer presence unknown, not assumed empty"
+      ],
+      "version": 1
+    },
+    {
+      "checks": {
+        "capacity": {
+          "freeBytes": 933321392128,
+          "totalBytes": 983348297728
+        },
+        "consumers": [],
+        "fstab": [
+          {
+            "line": "/dev/disk/by-uuid/c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6 /data ext4 defaults 0 1",
+            "matchesMount": true,
+            "resolvesTo": "/dev/sdb1"
+          }
+        ],
+        "mount": {
+          "out": "{\n   \"filesystems\": [\n      {\n         \"target\": \"/data\",\n         \"source\": \"/dev/sdb1\",\n         \"fstype\": \"ext4\",\n         \"uuid\": \"c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6\",\n         \"options\": \"rw,relatime\"\n      }\n   ]\n}",
+          "rc": 0,
+          "status": "ok"
+        },
+        "mount_identity": {
+          "fstype": "ext4",
+          "options": "rw,relatime",
+          "source": "/dev/sdb1",
+          "target": "/data",
+          "uuid": "c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6"
+        },
+        "mount_matches_registration": true,
+        "source_bytes": 20480,
+        "tools": {
+          "e2fsck": {
+            "out": "/usr/sbin/e2fsck",
+            "rc": 0,
+            "status": "ok"
+          },
+          "exportfs": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "getfacl": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "nfs-server": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "quota": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "repquota": {
+            "out": "",
+            "rc": 127,
+            "status": "error"
+          },
+          "systemctl": {
+            "out": "/usr/bin/systemctl",
+            "rc": 0,
+            "status": "ok"
+          },
+          "tune2fs": {
+            "out": "/usr/sbin/tune2fs",
+            "rc": 0,
+            "status": "ok"
+          }
+        },
+        "usage": {
+          "out": "20480\t/data",
+          "rc": 0,
+          "status": "ok"
+        }
+      },
+      "collected_at": "2026-11-23T12:10:24+00:00",
+      "host": "lab-t4-02",
+      "registered_uuid": "c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6",
+      "role": "compute",
+      "unknown": [
+        "fuser failed; consumer presence unknown, not assumed empty"
+      ],
+      "version": 1
+    }
+  ],
+  "interpretation": {
+    "source_bytes_unit": "bytes; du -sx -B1 measures allocated data, not full disk size",
+    "compute_source_bytes_each": 20480,
+    "compute_consumers": "unknown: collector did not retain fuser return code and stderr; empty list is not evidence of no users",
+    "control_backup_candidate_exists": false,
+    "nfs_server_tool_check": "command -v nfs-server does not establish systemd service/package status",
+    "authorized_scope": "read-only collection; no maintenance writes approved"
+  }
+}
