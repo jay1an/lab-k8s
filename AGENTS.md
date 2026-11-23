@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R20B：W5 R20未通过，修实际入口而非说明**：读 `docs/reports/W5-R20.md`、`docs/reports/COORDINATOR-R20-REVIEW.md`、`docs/coordination/workers/R20B-W1-executable-closure.md`。W1 23771ea仍旧plans/消费者found安全true/fstab备份验证缺命令/缓存未盘点/helper错阶段；原W1统一实际阶段生成并完整模拟→原W5增量复验，其它暂停。W5第2项不能归因为省略正确默认值，实际control-host/fsuuid默认已正确，须查失败字段；统筹本机官方man验证e2fsck含2需停、跨SSH不能假定sudo-v缓存。R19事实保持不重采；无sudo/SSH/安装下载/数据备份/停服务/卸载改盘/fstab写入授权，不执行旧命令。
+- **最新R20C：旧维护包禁用，原W3接手执行链路**：读 `docs/reports/W5-R20B.md`、`docs/reports/COORDINATOR-R20B-REVIEW.md`、`docs/coordination/workers/R20C-W3-maintenance-takeover.md`。W1 946bc1a仍dryrun无return触发真实命令/备份丢二进制依赖假标记/旧plans/实际主机UUID未验证；统筹拦截Real.run复现不带execute仍发ssh，0实际外部调用。原W1暂停；现有W3在自己deploy/ssd-maintenance做可运行本地阶段与真实备份验证，先通过最终入口正负例，再原W5增量复验；W2/W4暂停，不新增worker。W5 #9现helper确实只有两键，属稳健性非已证实bug。R19现场事实不重采；旧R20/R20B包不得执行，无root/SSH/备份写入/改盘/安装下载授权。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 

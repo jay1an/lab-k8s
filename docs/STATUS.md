@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R20B：具体维护包审阅未通过，原 W1 定点修实际入口。** [W5 R20](reports/W5-R20.md) 发现旧 plans、占用判断错误与执行步骤缺失；[统筹校核](reports/COORDINATOR-R20-REVIEW.md) 补正默认参数归因、e2fsck 和跨 SSH 的 sudo 语义。[原 W1 修复并完整模拟→原 W5 增量复验](coordination/workers/R20B-W1-executable-closure.md)，其它暂停。R19 三节点事实保持，尚未改盘、安装或启用新配额/NFS。
+**R20C：R20B 包禁用，现有 W3 接手维护执行链路。** [W5 R20B](reports/W5-R20B.md) 与[统筹复核](reports/COORDINATOR-R20B-REVIEW.md) 确认 dry-run 仍调用真实命令、备份未保存验证、计划与实现脱节；[W3 修实际入口并自测→W5 增量复验](coordination/workers/R20C-W3-maintenance-takeover.md)。W1/W2/W4 暂停，无新 worker；R19 现场事实保持，未执行维护写入、安装或部署。
 
 **R16P：关键代码与本机合成验收通过，转R17实盘试点准备。** [验收记录](reports/COORDINATOR-R16P-REVIEW.md)、[准备包提示词与顺序](coordination/workers/ROUND17-SSD-PILOT-PREP.md)。最新自动调度、实际释放后个人SSD/Home/文件保留、Controller恢复与增长/class目标通过，W5双用户API与消费者/CPU兼容证据已读。现在只给原W1/W3两份同时准备主机执行器和平台组合包，W5等包齐再验，W2/W4暂停，无新worker。不代表真实Coder/内核/NFS已过；现有安装hook仍占位，需先交具体包。无本轮root/现场/部署/产品合流/下载，库及自有PG已清理，只/data计算SSD保系统盘/Home/workspace。下方为历史。
 
