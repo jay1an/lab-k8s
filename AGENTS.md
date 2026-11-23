@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R18E：R18D复验剩SSH备份路径语义**：读 `docs/reports/W5-R18B.md` 末尾R18D和 `docs/coordination/workers/R18E-ssh-backup-path.md`。W1 b30bbc1恢复命令/OPTIONS/证据入口/新plans已过；统筹模拟复现远端五项证据全true仍被本地backup不存在阻断。原W1仅分离local/ssh检查，远端精确path/实际host/权限ACL/rw/空间证据不得随分支删除而跳过；明确命令所在主机和元数据保留身份。原W1自测完整入口后原W5独立R18E报告，其他暂停。kernel unknown/exportfs/helper未安装属现场前置，不假Ready、不重跑旧矩阵/SHA；无sudo/SSH/备份写入/停服务/卸载改盘/安装部署授权。
+- **最新R19：W5 R18E工具验收通过，转现场准备**：读 `docs/reports/W5-R18E.md`（从W5-R18B末尾原文提取）和 `docs/coordination/workers/R19-W1-field-preparation.md`。W1 2fbe743，包 two-node-20261123T114409，SSH路径/证据与挂载恢复/计划/离线演练已过，不重派旧修复/矩阵/SHA。现在只原W1准备一次只读采集入口和一页实际备份/工具/维护补充；统筹审后用户执行，其它worker暂停。现场仍缺实际数据量/消费者/fstab/控制面ACL（getfacl缺失）/备份前置；kernel quota未启用是维护目标，不是要求事先已启用。先01后02，保系统盘及control Home；无sudo/SSH/真实备份写入/停服务/卸载改盘/安装下载部署授权，不运行旧维护命令。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 

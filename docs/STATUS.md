@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R18E：维护包复验只剩 SSH 远端路径检查。** W5 R18D 与统筹模拟均确认：远端证据通过仍被计算节点本地目录不存在阻断。已过的恢复命令、挂载记录和计划生成保留；[定点派工](coordination/workers/R18E-ssh-backup-path.md) 按原 W1 修复自测→原 W5 复验顺序进行。实际配额/NFS 仍未部署，无现场写入。
+**R19：维护工具验收通过，进入现场准备。** [W5 R18E](reports/W5-R18E.md) 确认 SSH 路径及相关拒绝修复，工具层面通过；真实执行仍待用量/占用者/fstab/ACL 与备份条件。[只派原 W1](coordination/workers/R19-W1-field-preparation.md) 准备只读采集和实际操作补充，统筹审后由用户采集，其它暂停；没有停写、改盘、安装或部署。
 
 **R16P：关键代码与本机合成验收通过，转R17实盘试点准备。** [验收记录](reports/COORDINATOR-R16P-REVIEW.md)、[准备包提示词与顺序](coordination/workers/ROUND17-SSD-PILOT-PREP.md)。最新自动调度、实际释放后个人SSD/Home/文件保留、Controller恢复与增长/class目标通过，W5双用户API与消费者/CPU兼容证据已读。现在只给原W1/W3两份同时准备主机执行器和平台组合包，W5等包齐再验，W2/W4暂停，无新worker。不代表真实Coder/内核/NFS已过；现有安装hook仍占位，需先交具体包。无本轮root/现场/部署/产品合流/下载，库及自有PG已清理，只/data计算SSD保系统盘/Home/workspace。下方为历史。
 
