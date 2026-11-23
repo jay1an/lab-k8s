@@ -74,7 +74,7 @@ def main():
                 "R16G_STORAGE_REVIEW_ROOT": str(storage_root)})
     if args.runtime_ref:
         runtime_root = output / "runtime"
-        archive(refs["runtime"], ["services/lab-runtime"], runtime_root)
+        archive(refs["runtime"], ["services/lab-runtime", "deploy/lab-runtime"], runtime_root)
         helper = runtime_root / "services/lab-runtime/cmd/coordinator-ssd-binding/main.go"
         helper.parent.mkdir(parents=True)
         shutil.copyfile(REPO / "scripts/review/fixtures/r16k-runtime-binding.go.txt", helper)

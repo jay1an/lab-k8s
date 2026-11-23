@@ -1,0 +1,125 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+)
+
+// W5 R16P-B: two workspaces of one owner share the personal SSD; an actual
+// release of one keeps the SSD/Home/claim for the other.
+func TestCoordinatorR16QReleaseKeepsPersonalSSD(t *testing.T) {
+	x := iSetup(t)
+	iPython(t, x, false)
+	space := mBind(t, x)
+	readyHome(t, x.e.st, x.owner)
+	home, err := x.e.st.GetHome(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home.VolumeName = "home-" + strings.ReplaceAll(x.owner.String(), "-", "")
+	u, g, p := 10000, 10000, 100000
+	home.UID, home.GID, home.ProjectID = &u, &g, &p
+	if _, err := x.e.st.UpdateHome(context.Background(), *home, uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	tpl := uuid.New()
+	if err := x.e.st.MapTemplate(context.Background(), tpl, model.PoolCPU); err != nil {
+		t.Fatal(err)
+	}
+	admit := func(ws, build uuid.UUID) map[string]any {
+		x.e.coder.builds[build] = coder.Build{ID: build, WorkspaceID: ws, TemplateVersionID: uuid.New(), Transition: "start"}
+		x.e.coder.ws[ws] = coder.Workspace{ID: ws, OwnerID: x.owner, TemplateID: tpl, Name: "ws-" + ws.String()[:4]}
+		x.e.coder.params[build] = []coder.Parameter{
+			{Name: "cpu", Value: "1"}, {Name: "memory", Value: "2"},
+			{Name: "gpu_count", Value: "0"}, {Name: "scratch_gib", Value: "0"}}
+		code, body := x.e.serviceDo(t, "POST", "/internal/v1/workspaces/admit", provisionerToken, map[string]any{
+			"api_version": "lab.internal/v1", "kind": "WorkspaceAdmitRequest",
+			"coder_user_id": x.owner, "workspace_id": ws, "template_id": tpl,
+			"template_version_id": x.e.coder.builds[build].TemplateVersionID,
+			"build_id":            build, "transition": "start"})
+		if code != http.StatusOK {
+			t.Fatalf("admit: %d %s", code, body)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(body, &out); err != nil {
+			t.Fatal(err)
+		}
+		ssd, _ := out["ssd"].(map[string]any)
+		if ssd["claim"] != space.Claim || ssd["status"] != "READY" {
+			t.Fatalf("workspace did not share the ready SSD: %v", out)
+		}
+		return out
+	}
+	ws1, build1, ws2 := uuid.New(), uuid.New(), uuid.New()
+	first := admit(ws1, build1)
+	admit(ws2, uuid.New())
+	reservationView, _ := first["reservation"].(map[string]any)
+	reservation, _ := uuid.Parse(fmt.Sprint(reservationView["id"]))
+	revision := int64(reservationView["spec_revision"].(float64))
+	payload := filepath.Join(space.StoragePath, "keep.txt")
+	if err := os.WriteFile(payload, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Actual observation of a missing instance, then the actual release call.
+	scan := uuid.New()
+	objectUID := "deployment-uid-ws1"
+	n, rej, drift, err := x.e.st.RecordObservations(context.Background(), []store.Observation{{
+		WorkspaceID: ws1, CoderUserID: x.owner, Namespace: model.NamespaceFor(x.owner),
+		BuildID: build1, ReservationID: reservation, SpecRevision: revision,
+		Kind: "pod", Name: "ws1-pod", ObjectUID: objectUID,
+		State: "missing", Source: "test", ObservedAt: x.e.now, ScanID: scan, ListComplete: true,
+	}})
+	t.Logf("observations n=%d rej=%v drift=%v err=%v", n, rej, drift, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := x.e.serviceDo(t, "POST", "/internal/v1/workspaces/"+ws1.String()+"/released", runtimeToken, map[string]any{
+		"workspace_id": ws1, "coder_user_id": x.owner, "namespace": model.NamespaceFor(x.owner),
+		"build_id": build1, "reservation_id": reservation, "spec_revision": revision,
+		"object_uid": objectUID, "reason": "deleted", "observed_at": x.e.now, "scan_id": scan})
+	if code != http.StatusOK {
+		t.Fatalf("release: %d %s", code, body)
+	}
+	var released struct {
+		Released bool `json:"released"`
+	}
+	if err := json.Unmarshal(body, &released); err != nil || !released.Released {
+		t.Fatalf("release must actually release, not return a no-op 200: %s (%v)", body, err)
+	}
+	t.Logf("confirmed actual release: %s", body)
+	afterHome, err := x.e.st.GetHome(context.Background(), x.owner)
+	if err != nil || afterHome.Status != home.Status || afterHome.VolumeName != home.VolumeName {
+		t.Fatalf("release changed the personal Home: %+v %v", afterHome, err)
+	}
+	after, err := x.e.st.GetSSDSpace(context.Background(), x.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Status != "READY" || after.Claim != space.Claim || after.PVName != space.PVName {
+		t.Fatalf("releasing one workspace changed the personal SSD: %+v", after)
+	}
+	if raw, err := os.ReadFile(payload); err != nil || string(raw) != "keep" {
+		t.Fatalf("personal files were not retained: %v %q", err, raw)
+	}
+	var remaining int
+	if err := x.e.st.Pool().QueryRow(context.Background(),
+		`SELECT count(*) FROM workspace_bindings WHERE workspace_id=$1`, ws2).Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining == 0 {
+		t.Fatalf("the other workspace lost its binding")
+	}
+	_ = time.Now
+}

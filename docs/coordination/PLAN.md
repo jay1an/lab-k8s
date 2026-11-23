@@ -1,6 +1,6 @@
 # 权限与三层存储开发统筹计划
 
-**当前R16N控制器目标已过，R16P原W2/W3/W5三份现在同步。** [报告](../reports/COORDINATOR-R16N-REVIEW.md)、[顺序](workers/ROUND16P-FINAL-GAPS.md)。接受W3两处Controller修复和W5实际消费者/续租有限证据；实际PG调度查询42883与loop无任务仍失败，W2定点修；W3补新SSD类到实际PV/PVC及部署配置链，W5现在补公开API双用户链、工作区stop/delete保个人数据和无SSD CPU目标，调度/配置合验等两新ref。W1/W4暂停，不新worker，不反复旧基本8项/已修3缺陷/认证HomeGPU SHA。当前无产品合流/实盘部署/root/现场/下载，自有PG及库已清理；只/data计算SSD保系统盘/Home/workspace。下方历史安排以本段为准。
+**当前R16P功能关键目标收口，R17原W1/W3两份先同步准备包，W5等两包齐。** [报告](../reports/COORDINATOR-R16P-REVIEW.md)、[新阶段顺序](workers/ROUND17-SSD-PILOT-PREP.md)。冻结W1 2817c38/Policy e9262a6/Runtime模板 fb458dd/Portal0b3cde2，实际调度SQL/loop、释放后保个人数据、class/增长目标已验。原业务修复暂停，W1做真实适配入口/只读预检/主机安装保数据回退，W3组合镜像迁移/身份预算/class CSI/网络模板的阶段产物，W1先小handoff后平台收口；W5最后验两包，W2/W4暂停，不新worker或自动消息。阶段仅准备，不root/现场/真实库/实际/data/部署，32/48MiB仅建议非批准额度。包装过后再统筹用户sudo与小规模EDQUOT/NFS/隔离/恢复联合窗口。下方历史安排以本段为准。
 
 A1[服务器已完成验收](../reports/COORDINATOR-A1.md)，[实际配置与恢复](executed/A1/README.md)已回填，协议19/19/服务器17/17、数据保留与三库备份完成。新HTTPS域名/两个测试账号已存在，禁止重放初始化。用户macOS正准备CA/hosts配置，下一步继续真实浏览器登录/退出/资源页面验收；四worker继续暂停，不新开、不扩展到Home/Runtime/工作区/GPU。
 

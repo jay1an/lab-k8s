@@ -1,5 +1,7 @@
 # 原 W5：完成剩余两条全流程及增量回归
 
+本轮报告已读取并完成统筹关键抽查，见 [验收记录](../../reports/COORDINATOR-R16P-REVIEW.md)。后续转 [R17安装包验收](R17-W5-package-acceptance.md)，须等W1/W3两包齐再启动；旧功能矩阵不重复。
+
 继续原工作位置/QA，不新worker/分支/工作树，不改产品。中央 `/home/jay1an/coder/development`，读 `docs/reports/COORDINATOR-R16N-REVIEW.md` 和 `docs/coordination/workers/ROUND16P-FINAL-GAPS.md`。你本轮真实helper/离线模板及续租向前延长进展接受，不重复旧8项或旧3缺陷。
 
 固定 W1 `2817c38`、W2当前 `f8e0a49`、W3当前 `458bf79`。下面A/B/C不依赖调度SQL修复，**现在执行，不等待W2/W3**：

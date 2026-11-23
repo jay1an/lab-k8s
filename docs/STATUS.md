@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R16N：控制器两项复验通过，自动调度仍失败，完整验收未完成。** [记录](reports/COORDINATOR-R16N-REVIEW.md)、[R16P三份提示词与依赖](coordination/workers/ROUND16P-FINAL-GAPS.md)。W3 458bf79初建恢复/进入增长路径通过，W5实际helper模板/推进时间续租有进展；W2自动调度查询42883、真loop无任务已独立复现。W3还需把新SSD扩容类实际连入PV/PVC及候选产物；W5仍需公开API双用户链与stop/delete保个人盘。现在W2/W3/W5同步，最终W5回归等新ref，W1/W4暂停，不需新worker。尚不部署SSD/NFS，自有随机库DROP/PG已停，无root/现场/下载/产品合流，保/data SSD/系统盘/Home/workspace。下方为历史。
+**R16P：关键代码与本机合成验收通过，转R17实盘试点准备。** [验收记录](reports/COORDINATOR-R16P-REVIEW.md)、[准备包提示词与顺序](coordination/workers/ROUND17-SSD-PILOT-PREP.md)。最新自动调度、实际释放后个人SSD/Home/文件保留、Controller恢复与增长/class目标通过，W5双用户API与消费者/CPU兼容证据已读。现在只给原W1/W3两份同时准备主机执行器和平台组合包，W5等包齐再验，W2/W4暂停，无新worker。不代表真实Coder/内核/NFS已过；现有安装hook仍占位，需先交具体包。无本轮root/现场/部署/产品合流/下载，库及自有PG已清理，只/data计算SSD保系统盘/Home/workspace。下方为历史。
 
 **SSD共享个人空间方向已认可，新增跨用户隔离和逐用户容量硬要求。** [方案与新增验收清单](coordination/SSD-PERSONAL-VOLUMES-PROPOSAL.md)：本人多workspace跨节点共享，管理员按用户设置不同SSD上限，合计受服务端硬限制，Home额度独立；其它用户API/挂载/文件访问和伪造身份均须拒绝。准入固定可信UID、受控CSI挂载、Pod直NFS RPC阻断与后台限额读回是上线门槛，未实测不宣称完成。stop/delete保留数据，NAS定期备份；源A故障会影响远程访问。未部署/接管/data或改现有Home/Scratch API，W5原验收继续，无现场写/下载/root。
 
