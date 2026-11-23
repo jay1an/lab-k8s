@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R20：三节点现场只读结果已到，原W1准备实际维护包**：读 `docs/coordination/evidence/R19/field-observations-20261123.json`、`docs/coordination/workers/R20-W1-maintenance-bundle.md`。三盘UUID/fstab匹配；两compute各du20480B，control空余813288386560B、备份目标不存在；getfacl缺、compute exportfs/quota缺。compute consumers空但fuser rc/stderr未保留，仍unknown，补最小诊断不重跑整套；command-v nfs-server不证明service不存在。原W1先分阶段实用包/交互SSH sudo备份/单行fstab/实际quota读回，原W5包后增量审，其余暂停。只/data独立SSD，先01后02，保系统盘和control Home/NFS/数据库。只读结果不等于批准安装/备份写入/停服务/卸载改盘/fstab变更，先准备具体包再确认；worker不现场操作/下载/安装。
+- **最新R20B：W5 R20未通过，修实际入口而非说明**：读 `docs/reports/W5-R20.md`、`docs/reports/COORDINATOR-R20-REVIEW.md`、`docs/coordination/workers/R20B-W1-executable-closure.md`。W1 23771ea仍旧plans/消费者found安全true/fstab备份验证缺命令/缓存未盘点/helper错阶段；原W1统一实际阶段生成并完整模拟→原W5增量复验，其它暂停。W5第2项不能归因为省略正确默认值，实际control-host/fsuuid默认已正确，须查失败字段；统筹本机官方man验证e2fsck含2需停、跨SSH不能假定sudo-v缓存。R19事实保持不重采；无sudo/SSH/安装下载/数据备份/停服务/卸载改盘/fstab写入授权，不执行旧命令。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 
