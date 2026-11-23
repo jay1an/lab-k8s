@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R18C，维护包不能放行**：读 `docs/reports/W5-R18B.md`、`docs/coordination/workers/R18C-backup-preconditions.md`。W1 599b742双节点包存在备份同盘/权限与容量未做门槛、原始挂载/离线镜像演练/占用者未落实缺口。只给原W1修包，W5等新包后复验，其他暂停。root的0555不等于不可写；默认只读无法证明则unknown阻断，写入探针须单列批准。普通文件ext4镜像可无sudo做tune/e2fsck演练，不要让worker挂loop。真实quota/挂载/NFS仍未知，当前无停写/备份写入/卸载/改盘/安装授权；用户只读两node证据齐，不重复采集。短结论/派工，省token。
+- **最新R18D：R18C复验仍未通过**：读 `docs/reports/W5-R18B.md` 追加R18C段、`docs/coordination/workers/R18D-finish-maintenance-package.md`。W1 2c78775补了备份门槛/离线演练，但回退source拼成/dev//dev/sdb1、findmnt未取OPTIONS导致null、SSH备份永远blocked无证据导入流程、两plans仍旧版。只原W1修四项并自跑完整产物正负例，再原W5独立R18D报告复验；其它暂停。不得用approve开关假证明SSH备份，提供操作者远端只读probe+导入，worker不现场SSH。无改盘/停写/挂载/安装授权，不能运行旧维护命令。短报告/派工，省token。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 
