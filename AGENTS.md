@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新R17K，节省统筹token**：先读 `docs/reports/W5-R17J.md` 与 `docs/coordination/workers/R17K-two-owner-unit-fixes.md`。实际API发现两owner复制同UID/project导致第二人500/409，W3改按owner身份映射；W1 unit的storageRoot/stateDir仍写死，需从config生成。两方并行，W3冻结W1新包后W5复验；W2/W4暂停，无新worker或现场操作。只读最新报告/定点复验，简短派工，不重复旧矩阵和长篇状态。
+
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 
 - **下载偏好更新（2026-11-19用户明确要求）**：后续新下载按“现有缓存→中国大陆可访问的可信镜像源→官方源直连→最后才用Mac代理”选择；代理流量有限，不再默认代理下载。逐项确认源确有目标版本/架构，源内缺项或不通才降级，不能以相似tag替代原版本。当前已在下载的任务不切源、不重启/重下；此规则用于后续任务及尚未开始的新依赖。原总5,000,000 B/s限速/共享锁/单下载者保留，不因换源暗中并发或解除限速。只改任务级apt/pip/npm/OCI配置，不改全局代理/HOME/系统软件源；无需反复请用户确认同一下载偏好。详见 `docs/coordination/IMAGE-ENVIRONMENTS-R15.md` 的下载约束；下方历史默认代理/禁止直连口径由本条覆盖。
