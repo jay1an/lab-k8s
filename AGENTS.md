@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R18网络诊断已定位，省token**：读 `docs/reports/CONTROL-KUBECTL-PROXY-20261123.md`。W1 a665fc4维护方案已读未执行。用户kubectl卡住：endpoint lab-k8s-api解析179，HTTP(S)代理Mac180:7890、NO_PROXY缺主机名；仅命令环境追加lab-k8s-api即readyz=ok，三node均Ready，02旧不可达已恢复。未重启/永久改代理/kubeconfig或读凭据。用户当前shell补NO_PROXY与no_proxy保原列表，下载代理保持；02可补只读磁盘探针，01现有证据不重复。配额维护仍未批准，不因网络恢复执行tune/mount/安装；worker暂不新增任务。系统盘/Home/旧数据保护保持。
+- **最新R18B：两compute只读证据已齐，仅W1准备双节点维护包**：读 `docs/coordination/evidence/R17/compute-readonly-20261123.json`、`docs/coordination/workers/R18B-two-node-maintenance.md`。01/02均/data/dev/sdb1/ext4/各自允许UUID正确，无project/quota特性、exportfs缺、helper/内核enforcement未知；02网络已恢复，不再要求重复盘点。control/data仅只读核对当前813288325120B可用及UUID，是维护备份候选、未批准写入。W1 a665fc4仍node01文本计划，须收为逐节点停写/备份验证/离线检查启用/恢复挂载/内核读回包，不能直接跑旧tune/remount。W1先做，W5等包验，W2/W3/W4暂停；不新worker/现场root/停服务/改盘/安装，用户维护批准仍待具体包通过后。短报告/派工，节省token。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 

@@ -21,13 +21,41 @@
   "node02": {
     "host": "lab-t4-02",
     "address": "10.0.0.110",
-    "probe": "not executed: SSH No route to host",
-    "coordinator_readonly_check": {
-      "from": "lab-control-01 10.0.0.179",
-      "neighbour": "FAILED",
-      "ping": "0/2 replies"
+    "probe": "completed: user-provided sudo read-only probe after network recovery",
+    "mount": "/data",
+    "source": "/dev/sdb1",
+    "fstype": "ext4",
+    "uuid": "c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6",
+    "mount_options": "rw,relatime",
+    "allowed_data_mount": true,
+    "filesystem_features": "has_journal ext_attr resize_inode dir_index filetype needs_recovery extent 64bit flex_bg sparse_super large_file huge_file dir_nlink extra_isize metadata_csum",
+    "default_mount_options": "user_xattr acl",
+    "available_bytes": 933321392128,
+    "kernel_quota": "unknown: trusted helper absent or query unavailable",
+    "nfs_server": "unknown",
+    "exportfs_available": false,
+    "mount_nfs_available": true,
+    "previous_connectivity_issue": {
+      "host": "lab-t4-02",
+      "address": "10.0.0.110",
+      "probe": "not executed: SSH No route to host",
+      "coordinator_readonly_check": {
+        "from": "lab-control-01 10.0.0.179",
+        "neighbour": "FAILED",
+        "ping": "0/2 replies"
+      }
     }
   },
   "deployment_ready": false,
-  "authorized_operations": "read-only inspection only; no filesystem feature, mount, quota or service changes authorized"
+  "authorized_operations": "read-only inspection only; no filesystem feature, mount, quota or service changes authorized",
+  "control_backup_candidate": {
+    "host": "lab-control-01",
+    "mount": "/data",
+    "source": "/dev/sda1",
+    "uuid": "885c6f80-ad07-4926-a066-46a997e380d8",
+    "options": "rw,relatime,prjquota",
+    "available_bytes": 813288325120,
+    "source_of_observation": "coordinator read-only findmnt/df",
+    "approved_as_backup_target": false
+  }
 }
