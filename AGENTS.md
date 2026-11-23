@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R17K，节省统筹token**：先读 `docs/reports/W5-R17J.md` 与 `docs/coordination/workers/R17K-two-owner-unit-fixes.md`。实际API发现两owner复制同UID/project导致第二人500/409，W3改按owner身份映射；W1 unit的storageRoot/stateDir仍写死，需从config生成。两方并行，W3冻结W1新包后W5复验；W2/W4暂停，无新worker或现场操作。只读最新报告/定点复验，简短派工，不重复旧矩阵和长篇状态。
+- **最新R17K验包收口，下一步仅两compute只读现场检查**：读 `docs/reports/COORDINATOR-R17K-CLOSEOUT.md`。W5两owner真实API/unit自定义路径通过；统筹已直接修交接元数据并产最终包 `target/ssd-pilot-r17/platform-final-7c4e08cb`，旧包不动、二进制镜像未改，结构通过但deployment_ready=false。所有worker暂停，不再为文档派新轮。只读探针 `scripts/review/ssd-host-readonly.py` 已准备，用户在Mac传到两node并sudo读/data挂载/UUID/ext4特性/quota状态/NFS；不改盘/配额/服务、不安装，无本轮现场工具执行。等待两段JSON后再准备最小安装窗口；未知不Ready，系统盘/Home/旧数据保护保持。统筹按用户要求只读最新报告、简短派工/结论，避免旧矩阵/长状态。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 
