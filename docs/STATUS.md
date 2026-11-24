@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R21P：Longhorn基础部署完成，NAS超时为末尾自检误报。** [现场记录](reports/COORDINATOR-R21P-FOUNDATION.md)、[当前操作说明](../deploy/platform/longhorn/OPERATOR.md)。两compute各14镜像准备完成；Longhorn1.13.0/CSI 26/26 Pod Ready，仅compute的/data/longhorn纳盘；lab-home-longhorn已创建。control NFS活动导出及Longhorn BackupTarget available=true，NAS无需重跑；脚本改本地监听检查，16项通过。旧CPU/Home保持正常。用户已回传两compute无多路径映射，sda系统盘/sdb1挂载data独立；下一步仅这两台终端sudo屏蔽并停止闲置multipathd service/socket，待执行后复读Longhorn告警；真实RWX、容量隔离、备份恢复和控制服务新版未验，不宣布Home切换完成。下方待终端/未部署是历史记录。
+**R21P：Longhorn基础部署完成，NAS超时为末尾自检误报。** [现场记录](reports/COORDINATOR-R21P-FOUNDATION.md)、[当前操作说明](../deploy/platform/longhorn/OPERATOR.md)。两compute各14镜像准备完成；Longhorn1.13.0/CSI 26/26 Pod Ready，仅compute的/data/longhorn纳盘；lab-home-longhorn已创建。control NFS活动导出及Longhorn BackupTarget available=true，NAS无需重跑；脚本改本地监听检查，16项通过。旧CPU/Home保持正常。两compute已由用户停用/屏蔽multipathd service/socket；统筹依次刷新manager后两Node的Multipathd均True，26/26组件Ready，备份目标可用、旧CPU正常。基础阶段完成；已准备独立1GiB RWX测试清单及5对象client dry-run，尚未获测试阶段确认/执行；真实RWX、容量隔离、备份恢复和控制服务新版未验，不宣布Home切换完成。下方待终端/未部署是历史记录。
 
 **R21N：首台导入格式故障已修，待终端续接。** [原因与真实工具验证](reports/COORDINATOR-R21N-IMPORT-FIX.md)、[更新后的续接命令](../deploy/platform/longhorn/OPERATOR.md)。t4-01首镜像因下载manifest混入OCI tar被ctr误认Docker而失败；运维脚本已流式过滤多余成员，私有同版本containerd实际14镜像/引用验证通过，系统缓存未动。第一台只更新小脚本，第二台首次复制全包；不重下载/重传首台大归档。仍属已授权基础阶段，尚未Longhorn部署/NAS完成确认。
 

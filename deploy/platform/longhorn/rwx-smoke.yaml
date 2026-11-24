@@ -1,0 +1,121 @@
+# Isolated storage test only. Prepared for review; apply requires the test phase.
+# No real Home PVC, account or workspace is changed by this manifest.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-longhorn-rwx-test
+  labels:
+    app.kubernetes.io/part-of: lab-longhorn-rwx-test
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rwx-test
+  namespace: lab-longhorn-rwx-test
+  labels:
+    app.kubernetes.io/part-of: lab-longhorn-rwx-test
+spec:
+  accessModes: [ReadWriteMany]
+  volumeMode: Filesystem
+  storageClassName: lab-home-longhorn
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-test-pods
+  namespace: lab-longhorn-rwx-test
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: []
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rwx-a
+  namespace: lab-longhorn-rwx-test
+  labels:
+    app.kubernetes.io/part-of: lab-longhorn-rwx-test
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 5
+  nodeSelector:
+    kubernetes.io/hostname: lab-t4-01
+    lab.example/role: compute
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 31001
+    runAsGroup: 31001
+    fsGroup: 31001
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: test
+      image: lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76
+      imagePullPolicy: Never
+      command: [/usr/bin/python3, -c, 'import time; time.sleep(86400)']
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 200m, memory: 128Mi}
+      volumeMounts:
+        - name: home
+          mountPath: /home/lh-test
+  volumes:
+    - name: home
+      persistentVolumeClaim:
+        claimName: rwx-test
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rwx-b
+  namespace: lab-longhorn-rwx-test
+  labels:
+    app.kubernetes.io/part-of: lab-longhorn-rwx-test
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 5
+  nodeSelector:
+    kubernetes.io/hostname: lab-t4-02
+    lab.example/role: compute
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 31001
+    runAsGroup: 31001
+    fsGroup: 31001
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: test
+      image: lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76
+      imagePullPolicy: Never
+      command: [/usr/bin/python3, -c, 'import time; time.sleep(86400)']
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      resources:
+        requests: {cpu: 50m, memory: 64Mi}
+        limits: {cpu: 200m, memory: 128Mi}
+      volumeMounts:
+        - name: home
+          mountPath: /home/lh-test
+  volumes:
+    - name: home
+      persistentVolumeClaim:
+        claimName: rwx-test

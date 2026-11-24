@@ -26,3 +26,11 @@ host_prepare.py在exportfs完成后，尝试control连接自身10.0.0.179:2049�
 基础设施通过不等于真实Home链路通过：RWX跨节点读写、容量/扩容、跨用户隔离、停止/重建持久化、NAS备份恢复及平台控制服务新版本仍待下一阶段。没有创建新测试Home/工作区或转换旧Home。
 
 现场快照：target/prepare-longhorn-r21m-foundation/verification/foundation-live.json；准备包状态及cluster-commands已更新为实际执行，不覆盖W5未提交报告或.kube。
+
+## 兼容性处理完成及下一阶段准备
+
+用户已回传两compute的multipathd.service/socket均inactive/masked。Longhorn 1.13的环境检查间隔1800秒，见固定版本源码https://github.com/longhorn/longhorn-manager/blob/v1.13.0/controller/monitor/environment_check_monitor.go 。初读旧告警仍在；统筹先确认实际Longhorn卷列表为空，再依次删除并等两个manager重建Ready，触发正常环境检查，没有exec进入特权Pod或操作宿主。
+
+实际读回t4-01于23:55:29 SGT、t4-02于23:56:32 SGT的Multipathd条件均True；26/26 Pod Ready，备份目标仍available=true，旧CPU Pod Running。无须再跑主机命令。dm_crypt仅本轮未用的加密检查，仍如实记录。
+
+准备deploy/platform/longhorn/rwx-smoke.yaml及RWX-TEST.md，目标包target/prepare-longhorn-r21q-rwx-smoke：独立namespace、1GiB RWX PVC、隔离网络策略、两个分别在compute的非root测试Pod，共5对象；复用已导入镜像，无下载。client dry-run通过，真实集群确认目标namespace尚不存在；不把客户端检查当服务端/CSI验证。范围只测双向文件读写、停止一个另一个继续、重建保留同PVC文件，结束删两个测试Pod但保试验卷；平台用户隔离/容量写满/备份恢复不在此次通过范围。基础授权原本排除新建试验卷，准备完成后需明确本测试阶段确认，当前未apply。
