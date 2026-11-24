@@ -1,5 +1,7 @@
 # Isolated storage test only. Authorized run passed; see RWX-TEST.md.
 # Test Pods were removed and the PVC retained; do not blindly recreate the test.
+# R21R grew the retained PVC to 2Gi. This file records the original 1Gi setup;
+# never reapply its PVC to the grown claim. Extract Pod definitions only if needed.
 # No real Home PVC, account or workspace is changed by this manifest.
 apiVersion: v1
 kind: Namespace

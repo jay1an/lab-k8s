@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R21R：容量/扩容与NAS恢复测试已准备，尚未执行。** [准确范围与步骤](../deploy/platform/longhorn/CAPACITY-BACKUP-TEST.md)：仅原1GiB试验卷写满后扩至2GiB，真实备份完成后再恢复独立2GiB卷；结束共保留4GiB试验卷。两Pod及2GiB PVC patch的真实API server dry-run通过，保留名称无冲突；原盘实际仍1GiB且无测试Pod。准备目录target/prepare-longhorn-r21r-capacity-backup。新增容量/恢复范围待用户明确确认，不把预检当实测、不改真实Home或用户额度；无新worker/sudo/下载/额外SHA。
+**R21R：容量限制、在线扩容及NAS独立恢复实测通过。** 2026-11-25，用户确认新增范围后统筹实际完成：1GiB写满及另一节点写入均ENOSPC；CSI在线扩为2GiB，两端FS增长并追加16MiB成功；NAS备份Completed/100%，恢复独立2GiB卷实际读回备份时点文件，原卷保留备份后版本。三个测试Pod已删，两2GiB试验卷及快照/备份/class保留，原CPU工作区Ready。[实际结果](reports/COORDINATOR-R21R-CAPACITY-RESTORE.md)。真实Home未切换，下一阶段接已验控制/门户候选并验用户授权、Home申请与工作区；本轮不声称自动备份/门户状态、应用一致性或IDE/GPU通过。无需重派worker或重复本轮测试/审批。
 
 **R21Q：真实跨节点RWX基础测试通过。** 2026-11-25 00:10 SGT，用户确认后统筹实测独立1GiB卷：t4-01/t4-02非root双向写读、删除a后b继续写、重建a仍同PVC/PV且三文件保留均通过。副本仅t4-01 /data/longhorn，share-manager在t4-02。两测试Pod已删，试验PVC/PV保留；旧CPU仍Ready、备份目标可访问。[实际结果](reports/COORDINATOR-R21Q-RWX.md)。平台用户授权、容量写满/扩容、NAS备份恢复及门户Home接线仍未验，现有Home未切换；无需重派worker/主机命令或额外SHA。
 

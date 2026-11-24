@@ -1,6 +1,6 @@
 # R21M Longhorn基础试点执行范围
 
-**下一轮已准备，未执行：** 见CAPACITY-BACKUP-TEST.md，原试验卷1→2GiB、写满拒绝及NAS备份恢复成独立2GiB卷；服务端预检通过。当前原卷仍1GiB，新容量/恢复范围待确认；不重跑基础阶段命令。
+**2026-11-25 R21R已授权并实测通过：** 见CAPACITY-BACKUP-TEST.md与docs/reports/COORDINATOR-R21R-CAPACITY-RESTORE.md。原试验卷已从1GiB扩至2GiB，实际写满拒绝/扩容后写入/真实NAS备份及独立2GiB恢复验证均过。三个测试Pod已删，两个2GiB卷及备份保留；勿重apply旧1GiB PVC清单或盲重跑填充。下一步是控制/门户接线和用户Home流程，不再重做基础安装。
 
 **2026-11-25独立RWX测试已获确认并实际通过。** 双向跨节点文件I/O、删除一个容器另一个继续、重建后同PVC/PV且三文件保留均通过；测试Pod已删，lab-longhorn-rwx-test/rwx-test独立1GiB试验卷保留。详见RWX-TEST.md及docs/reports/COORDINATOR-R21Q-RWX.md；现有Home未切换。下面基础安装和待测试描述是历史阶段，当前不必重跑主机命令。
 

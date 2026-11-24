@@ -1,6 +1,8 @@
-# R21R：容量、扩容及NAS恢复测试（已准备，未执行）
+# R21R：容量、扩容及NAS恢复测试（已执行通过）
 
-复用已验收的lab-longhorn-rwx-test/rwx-test，PVC UID必须仍为8bbefab3-e54c-4d43-ba1a-829e03c1e66c。仅操作本试验资源，不改变真实Home、用户额度、Policy/Runtime/Portal、账号、数据库或网关。新增范围为试验卷从1GiB增至2GiB，以及备份恢复成独立2GiB卷；完成后保留两卷合计4GiB逻辑容量与本次备份。用户确认此范围后统筹执行，无主机sudo、下载、新worker或额外SHA流程。
+2026-11-25用户明确回复“是”批准本范围，实际写满拒绝、1→2GiB在线扩容、真实NAS备份与独立2GiB恢复均已通过。三个测试Pod已删，两2GiB PVC及本次备份保留。结果见docs/reports/COORDINATOR-R21R-CAPACITY-RESTORE.md与target/prepare-longhorn-r21r-capacity-backup/result.json。以下是本次准确步骤的历史记录，不要盲目重跑填充或重新申请旧1GiB。
+
+复用已验收的lab-longhorn-rwx-test/rwx-test，PVC UID必须仍为8bbefab3-e54c-4d43-ba1a-829e03c1e66c。仅操作本试验资源，不改变真实Home、用户额度、Policy/Runtime/Portal、账号、数据库或网关。本次范围为试验卷从1GiB增至2GiB，以及备份恢复成独立2GiB卷；完成后保留两卷合计4GiB逻辑容量与本次备份。用户已确认此范围，统筹执行完成，无主机sudo、下载、新worker或额外SHA流程。
 
 ## 准确步骤与通过条件
 
@@ -13,9 +15,9 @@
 7. 恢复卷必须有不同PVC UID/PV/CSI handle；实际读到三旧文件及备份前标记，备份后文件不存在；原卷仍保留备份后版本。读取真实恢复状态、replica落点，不能只看PVC Bound。
 8. 删除本次三个测试Pod释放计算资源，保留两PVC/PV、专用恢复class、快照和备份供后续验收。只删除已明确属于本次的临时填充文件，不泛删namespace/卷/备份或导出目录。
 
-## 已完成的准备与边界
+## 执行前准备（历史）与边界
 
-当前原卷仍为1GiB、Bound且已detached，无测试Pod。Longhorn CRD实际Snapshot/Backup字段已读，官方1.13支持RWX在线扩容和StorageClass fromBackup。Pod与2GiB patch在真实API上仅做dry-run，结果见target/prepare-longhorn-r21r-capacity-backup/preflight.json；这些不是实际容量/恢复通过证据。
+执行前原卷为1GiB、Bound且已detached，无测试Pod。Longhorn CRD实际Snapshot/Backup字段已读，官方1.13支持RWX在线扩容和StorageClass fromBackup。Pod与2GiB patch的服务端dry-run先通过，随后用户确认并完成实际验证；preflight.json已更新执行状态，result.json记录实测结果，不把最初预检当通过证据。
 
 本轮不验证应用一致性数据库备份、自动计划/门户上次成功时间、平台跨用户授权或真实用户Home切换；这些留后续接线测试。任何错误保存状态并停止，不放宽准入/网络、不进特权Pod绕过宿主权限。
 
