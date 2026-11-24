@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21K：本机主要功能通过，现场安装前两项收尾。** [复核](reports/COORDINATOR-R21K-REVIEW.md)、[两人提示词及顺序](coordination/workers/ROUND21K-TWO-SMALL-FIXES.md)。接受W5-R21J主链/接口/重启重领/归档读取；W2移除公开DTO内部租约worker字段，W1把shareManagerNodeSelector改为正确K8s标签key:value，不能用Longhorn tag替代。两人并行、W3/W4暂停、W5仅小复验，不重做主链/镜像。真实Longhorn/CSI仍未部署；收口后统筹准备实际导入及隔离试点窗口。
+
 **R21J：本机存储主链通过，门户接口还有两处小修。** [复核](reports/COORDINATOR-R21J-REVIEW.md)、[下一步提示词/顺序](coordination/workers/ROUND21J-UI-AND-PACK.md)。W5-R21H接受真实Policy+Runtime动态PV初始化与备份回报、自动设置投影、init准入及OCI读取；W2列表500和settings缺target字段仍使门户不可用。W1/W2/W3可并行：镜像归档/前置、两接口、长备份到期恢复；W4暂停、W5小ref后只复验剩余。旧CPU/NFS/节点正常，Longhorn未部署，不重复已过矩阵；代码收口后统筹准备具体安装窗口。
 
 **R21H：旧CPU工作区恢复，修新存储接线并准备试点。** 用户重启NFS后2049恢复，三节点/调度/metrics及旧workspace均Ready；Longhorn仍未部署。[复核及进度口径](reports/COORDINATOR-R21H-REVIEW.md)、[下一轮任务和顺序](coordination/workers/ROUND21H-PILOT-READINESS.md)。W2还有claim SQL/target注入/自动设置desired/动态PV四项，W3补真实init准入/配额；W4已接受暂停。13镜像层实际齐，不重下，但OCI manifest未入blobs、全名缺仓库前缀，W1本地修成品。W1/W2/W3并行，W2小ref→W3组合→W5增量验。到小规模真实试用工程粗估70%，非测试通过率；真实CSI/RWX/隔离/容量/备份恢复/连接与GPU仍待联合。[后续NAS及节点接入设计](coordination/LONGHORN-HOME-DESIGN.md)已补，未实现一键纳管。

@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新R21K：本机功能已过，原W1/W2两项小收尾，W3/W4暂停**：读`docs/reports/COORDINATOR-R21K-REVIEW.md`、`docs/coordination/workers/ROUND21K-TWO-SMALL-FIXES.md`。W5-R21J及三方报告已读，列表/settings/备份/动态PV/init/重领/OCI读取接受；公开Backup DTO仍直接返回内部租约worker字段，W2统一所有公开POST/list/settings内嵌白名单。中央另确认W1 shareManagerNodeSelector="compute"误作Longhorn Node tags，应按官方K8s key:value为lab.example/role:compute；现有compute/control角色标签已匹配，不现场改标签。W1/W2并行小提交→W5只验两点，不重打镜像/下载/重复主链。13归档和init已备，真实Longhorn未部署；通过后统筹合流并准备具体安装窗口，不提前root/集群写/新worker/消息。无额外SHA/回退包，.kube和未提交W5报告保留。
+
 - **最新R21J：主链本机通过，剩两门户接口与长任务恢复**：读`docs/reports/COORDINATOR-R21J-REVIEW.md`、`docs/coordination/workers/ROUND21J-UI-AND-PACK.md`。已读五方R21H：动态PV/init/备份回报/RecurringJob/init准入与OCI读取接受；W2列表SELECT多4租约列未Scan致500、settings GET/PUT无target字段仍阻门户。原W2两项小修，W1现有13layout转归档+init/最小前置并按官方SC参数落实compute-only，W3仅补跨10min backup lease恢复（pendingBackup过期可能持续409），三人可同时；W4暂停，W5等小ref增量验。三节点/旧CPU/NFS正常，新Longhorn未部署；不重跑已过全矩阵/额外SHA/回退包，不自动新worker/消息/合产品/安装/root，.kube和未提交W5报告保留。
 
 - **最新R21H：旧workspace恢复，原W1/W2/W3并行，W4暂停**：读`docs/reports/COORDINATOR-R21H-REVIEW.md`、`docs/coordination/workers/ROUND21H-PILOT-READINESS.md`。NFS/2049恢复，三节点/调度/metrics/旧CPU workspace均Ready，新Longhorn未部署。五方R21G已读，W2仍claim SQL错列/target未cmd注入/desired缺自动设置/READY固定PV四阻断；W3 init真实admission无专用路径，需受控身份+任务/PVC实例及配额/CEL目标。W4 DTO接受不返工。中央缓存13镜像config/layers齐约1.416GB无part，不重下；OCI index manifest缺blobs、全名丢longhornio，W1本地补成品+init镜像/小安装材料。W2小ref→W3实际组合→W5增量验，无新worker/自动消息/代写产品/部署/root。真实试用粗估70%非通过率；CSI/RWX/隔离/容量/备份恢复/GPU连接仍联合待验。原设计补NAS/扩容流程，不能承诺DNS即无感重挂或网络发现即可纳管。无额外SHA/回退包/旧全矩阵，.kube及未提交W5报告保留。
