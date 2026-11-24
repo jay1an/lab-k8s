@@ -1,5 +1,7 @@
 # R21F：计算节点离线期间的状态与开发收口
 
+**后续更新（2026-11-24 20:19 SGT）：两compute已Ready，地址仍10.0.0.213/10.0.0.110；仅保留此前cordon的SchedulingDisabled，无其它节点taint。GPU collector、NVIDIA device plugin、CSI NFS节点组件恢复Running；workspace及metrics-server仍Pending。统筹未执行uncordon，解除后待调度对象可能立即启动。原修复提示词与依赖不变；以下20:13为恢复前历史快照。**
+
 2026-11-24，新加坡时间；截至约20:13。只读现场检查及源码审阅，无部署、删数据、解除调度或主机修改。
 
 ## 当前现场

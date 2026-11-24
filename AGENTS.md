@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R21F环境补充：2026-11-24 20:19 SGT两compute已Ready，仍SchedulingDisabled**，地址仍.213/.110，GPU/CSI节点组件恢复；workspace与metrics-server待调度。上一条离线为历史快照；R21F原提示词/并行顺序不变，统筹未uncordon，worker不因恢复而取得现场写权限。Longhorn未部署，代码断点继续修，实际试点需修复/缓存/前置齐备。
+
 - **最新R21F：compute暂离线，原四人并行收真实功能链**：读`docs/reports/COORDINATOR-R21F-STATUS.md`、`docs/coordination/workers/ROUND21F-OFFLINE.md`及对应提示词。control Ready且公开CA验证门户/Coder/Policy meta/IdP均200；compute NotReady且cordon仍在，不自动解除、不把workspace调control。已审四方R21与W5：Pending desired缺Longhorn类型/目标、门户仍SSD sync；W3实际Home task/PVC Ready与backup执行回报未接，W1镜像列表空且未下载。W1–W4现在同步开始，W2先精确小契约/后端任务隔离与稳定身份来源，W1先真实CRD小handoff并继续原授权下载，W3/W4消费后接线，W5首链可运行后增量验。先Home申请→真实desired→PVC/观察回报，再Home备份；自动计划复用Longhorn RecurringJob，不另造同步cron。无新worker/自动消息/产品代写/root/现场写，真实CSI/RWX/写满/恢复等compute恢复；无额外SHA/回退包/旧全矩阵。.kube及未提交W5报告保留。
 
 - **最新R21：Longhorn RWX Home并行开发，快速测试/无额外SHA/不做旧回退**：用户要求继续，明确control /data临时NAS、两compute /data放Longhorn卷（系统盘及control不作副本）。先读 `contracts/R21-LONGHORN-HOME.md`、`docs/coordination/workers/ROUND21-LONGHORN.md` 及对应R21提示。原W1–W4可同时开始：W1先版本/配置handoff并独占下载，W2先接口JSON小契约，W3/W4先独立开发再接线，W5首条链路可运行后增量验；不自动创建/消息worker。个人RWX Home路径沿用短名、UUID/UID不变，无Scratch。用户不要求旧数据回退、确认无用生成物可删；已清理9个旧维护生成目录，记录 `docs/reports/R21-CLEANUP.md`，镜像缓存/账号数据库/未识别个人文件未动。禁止整包SHA/树对齐/旧全矩阵门槛，保功能/容量/授权测试和正常工具默认校验。W1可下载到自有目录，缓存→国内可信镜像→官方直连→必要时10.0.0.180:7890，总5MB/s共享锁单队列；其它缺依赖交W1。worker不root/SSH/现网写/真实Secret，实际安装部署及存储删除仍用户统筹。旧project-quota/tune2fs/NFS目录方案停止执行；.kube不读不处理。

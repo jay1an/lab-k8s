@@ -1,5 +1,7 @@
 # R21F：计算节点离线期间继续开发
 
+**环境更新（2026-11-24 20:19 SGT）：两台compute均已恢复Ready，旧地址不变，仍SchedulingDisabled（之前cordon保留）。原任务与发送顺序不变，无需重发整份提示词；worker仍仅做本机开发测试，不自行解除调度/安装Longhorn/现场写。节点恢复不代表新后端已部署，实际试点等功能修复、镜像及主机前置齐备后由统筹推进。**
+
 先读中央`docs/reports/COORDINATOR-R21F-STATUS.md`、`contracts/R21-LONGHORN-HOME.md`和对应提示词。沿用原worker/工作树，不新开任务，不自动跨线程发消息。
 
 | Worker | 何时发送 | 工作及依赖 |

@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21F环境恢复：两compute已Ready，仍暂停调度。** 2026-11-24 20:19 SGT只读确认，地址仍10.0.0.213/10.0.0.110；SchedulingDisabled为此前cordon保留，GPU/CSI节点组件已恢复，workspace/metrics-server仍Pending。未自动uncordon或部署Longhorn；[原提示词及并行顺序](coordination/workers/ROUND21F-OFFLINE.md)继续有效，不必重发。以下离线描述为较早快照。
+
 **R21F：计算节点暂离线，继续本机功能闭环。** 2026-11-24控制节点Ready，门户/Coder/Policy元信息/IdP discovery使用现有公开CA验证HTTPS均200；两compute NotReady/SchedulingDisabled，workspace与metrics-server Pending。Longhorn尚未部署。[状态及源码断点](reports/COORDINATOR-R21F-STATUS.md)、[原五人提示词与先后顺序](coordination/workers/ROUND21F-OFFLINE.md)。W1–W4现在可并行，W2先接口小提交、W1先CRD小handoff，W3/W4再完成接线，W5首链后验；修Pending desired-state、Home任务执行/备份闭环和门户旧SSD接口，补真实镜像清单/缓存。无现场写/部署/删除/解除调度；真实跨节点测试待节点恢复。
 
 **R21：Longhorn RWX Home进入并行开发。** 用户确认control `/data`继续作临时NAS，两compute `/data`放虚拟盘；旧数据无需回退、取消额外SHA流程。[共识](../contracts/R21-LONGHORN-HOME.md)、[五人派工与依赖](coordination/workers/ROUND21-LONGHORN.md)。W1–W4现在并行，W1版本配置/W2小契约先交，W3/W4接线，W5首条链路后验收；无新worker。已[清理9个无用旧维护生成目录](reports/R21-CLEANUP.md)，新后端未部署，实际 `/data`/NFS/账号/用户文件未操作。
