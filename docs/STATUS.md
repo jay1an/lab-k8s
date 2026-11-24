@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21M：本机接口收口通过，进入真实Longhorn基础阶段准备。** [最终验收与准备](reports/COORDINATOR-R21M-READY.md)、[具体范围及终端步骤](../deploy/platform/longhorn/OPERATOR.md)。W5-R21L通过，最后W2修复已合入并重建；worker功能任务关闭。准备包target/prepare-longhorn-r21m-foundation复用14归档约3.16GB，主机护栏10项/control只读预检/官方chart离线渲染通过。新增节点依赖/镜像/专用目录、control备份导出及Longhorn/CSI/SC需要本次联合确认，尚未实际执行；不转换旧Home，不改账号数据库网关。真实CSI/RWX/隔离/容量/备份恢复和连接/GPU仍待现场。
+
 **R21L：中央候选已整合，剩settings内嵌任务过滤单点。** [整合记录及验证](reports/COORDINATOR-R21L-INTEGRATION.md)。W5-R21K确认W1 selector及公开POST/list通过，settings active/latest漏转换仍未过；只发原W2的[R21L小修](coordination/workers/R21L-W2-settings-only.md)，之后[W5仅复验GET/PUT](coordination/workers/R21L-W5-settings-only.md)，其它worker暂停。已整合已验模块并通过Policy/Runtime构建、测试代码编译、Portal类型和OCI读取，候选未发布/部署；准备目录target/prepare-longhorn-r21l列具体阶段，最终小修后才进入控制镜像/联合安装准备，无root/集群写/额外SHA。
 
 **R21K：本机主要功能通过，现场安装前两项收尾。** [复核](reports/COORDINATOR-R21K-REVIEW.md)、[两人提示词及顺序](coordination/workers/ROUND21K-TWO-SMALL-FIXES.md)。接受W5-R21J主链/接口/重启重领/归档读取；W2移除公开DTO内部租约worker字段，W1把shareManagerNodeSelector改为正确K8s标签key:value，不能用Longhorn tag替代。两人并行、W3/W4暂停、W5仅小复验，不重做主链/镜像。真实Longhorn/CSI仍未部署；收口后统筹准备实际导入及隔离试点窗口。
