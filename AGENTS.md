@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R20C：旧维护包禁用，原W3接手执行链路**：读 `docs/reports/W5-R20B.md`、`docs/reports/COORDINATOR-R20B-REVIEW.md`、`docs/coordination/workers/R20C-W3-maintenance-takeover.md`。W1 946bc1a仍dryrun无return触发真实命令/备份丢二进制依赖假标记/旧plans/实际主机UUID未验证；统筹拦截Real.run复现不带execute仍发ssh，0实际外部调用。原W1暂停；现有W3在自己deploy/ssd-maintenance做可运行本地阶段与真实备份验证，先通过最终入口正负例，再原W5增量复验；W2/W4暂停，不新增worker。W5 #9现helper确实只有两键，属稳健性非已证实bug。R19现场事实不重采；旧R20/R20B包不得执行，无root/SSH/备份写入/改盘/安装下载授权。
+- **最新R20D：W3 R20C多数通过，设备/备份绑定待收口**：读 `docs/reports/W5-R20C.md`、`docs/reports/COORDINATOR-R20C-REVIEW.md`、`docs/coordination/workers/R20D-W3-final-bindings.md`。W3 d2a04ea已修默认无动作/实际归档/诊断/生成器，仍args.device可指别盘、marker跨节点、fstab读取traceback/只认UUID=不认现场by-uuid、备份未比源/未验证control持久副本。helper C直接quotactl须块设备而当前传/data，随统一source修。原W3定点修并自测→原W5增量验，其它暂停；不新worker/不重跑旧矩阵SHA、不重采R19整套。当前R20C及旧包均不放行；无root/SSH/改盘/安装下载/现场写入授权，等具体可用包。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 
