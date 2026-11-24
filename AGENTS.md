@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R21P：Longhorn基础已部署，NAS超时为脚本自检误报**：读`docs/reports/COORDINATOR-R21P-FOUNDATION.md`及OPERATOR。用户两compute各node_prepared/images_verified14已到；统筹已按授权标签/Helm1.13/SC，26/26 Pod Ready仅compute，实际两盘/data/longhorn，control不放副本。control NFS active/2049监听/活动导出两compute，BackupTarget available=true；末尾自连接被compute-only策略挡而超时，改读本地监听，16针对检查+实际监听过，NAS无需重跑/放宽防火墙。准备包状态/现场证据已同步。两compute有multipathd告警，用户先只读show maps+lsblk，不能盲停/flush/全盘黑名单；dm_crypt为本轮未用加密检查。旧CPU Running/Home未动；基础授权不含切换旧Home或新试点容量，真实RWX/容量/隔离/备份恢复及新控制镜像仍下一阶段。无新worker/下载/额外SHA，不读改.kube或未提交W5报告，下方未部署为历史。
+- **最新R21P：Longhorn基础已部署，NAS超时为脚本自检误报**：读`docs/reports/COORDINATOR-R21P-FOUNDATION.md`及OPERATOR。用户两compute各node_prepared/images_verified14已到；统筹已按授权标签/Helm1.13/SC，26/26 Pod Ready仅compute，实际两盘/data/longhorn，control不放副本。control NFS active/2049监听/活动导出两compute，BackupTarget available=true；末尾自连接被compute-only策略挡而超时，改读本地监听，16针对检查+实际监听过，NAS无需重跑/放宽防火墙。准备包状态/现场证据已同步。两compute仍有multipathd告警，用户show maps均仅ok且lsblk无mpath、sda系统/sdb1 data独立，OPERATOR给两compute mask --now service+socket防自动激活；尚待用户终端sudo，之后复读告警，不碰control/flush/磁盘；dm_crypt为本轮未用加密检查。旧CPU Running/Home未动；基础授权不含切换旧Home或新试点容量，真实RWX/容量/隔离/备份恢复及新控制镜像仍下一阶段。无新worker/下载/额外SHA，不读改.kube或未提交W5报告，下方未部署为历史。
 
 - **最新R21N：首台ctr导入格式已修，等用户小脚本续接**：读`docs/reports/COORDINATOR-R21N-IMPORT-FIX.md`及更新OPERATOR。用户t4-01在engine导入遇Docker manifest数组解析错误，源OCI tar混入根manifest.json对象；iscsid/专用目录流程已过，未node_prepared，第二台未开始，NAS未确认。Ops导入器改流式只传OCI标准成员，不改/重传归档；13护栏及自有普通用户私有containerd2.3.6实测：原exit1，14镜像导入及全名验证均过（--no-unpack，真节点解包待续）。私有daemon回收/root-state清完，系统containerd未碰。包内脚本更新，Mac循环已有包只传小脚本、第二台才全包；完成两node_prepared/images_verified14和NAS后继续已授权Helm，不重复审批/开workers/下载/额外SHA，.kube/W5报告保留。
 

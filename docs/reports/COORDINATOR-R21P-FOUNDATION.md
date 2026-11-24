@@ -21,6 +21,8 @@ host_prepare.py在exportfs完成后，尝试control连接自身10.0.0.179:2049�
 
 两compute均报MultipathdIsRunning；官方提示multipath可能占用Longhorn块设备，见https://longhorn.io/kb/troubleshooting-volume-with-multipath/ 。需要用户通过SSH/sudo查询show maps及lsblk确认是否实际使用，再处理兼容性；未盲停、flush或套用全盘黑名单。dm_crypt未加载另行记录，本轮使用未加密V1卷，不为可选加密检查增加现场操作。
 
+用户随后已回传两台查询：show maps均只返回ok，无映射条目，lsblk只有sda系统盘和sdb1 /data，无mpath设备。统筹复读两Longhorn Node仍报同一告警。OPERATOR已给出仅这两compute的systemctl mask --now multipathd.service multipathd.socket，停用并阻止socket/udev自动激活，不flush、不操作磁盘、不重启节点。节点sudo仍需用户终端，当前尚未执行，不声称告警已清除；完成后读取Longhorn条件。无新worker或新的下载/校验轮次。
+
 基础设施通过不等于真实Home链路通过：RWX跨节点读写、容量/扩容、跨用户隔离、停止/重建持久化、NAS备份恢复及平台控制服务新版本仍待下一阶段。没有创建新测试Home/工作区或转换旧Home。
 
 现场快照：target/prepare-longhorn-r21m-foundation/verification/foundation-live.json；准备包状态及cluster-commands已更新为实际执行，不覆盖W5未提交报告或.kube。
