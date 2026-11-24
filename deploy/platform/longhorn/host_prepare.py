@@ -35,6 +35,19 @@ def installed(package):
     return result.returncode == 0 and result.stdout.strip() == "install ok installed"
 
 
+def verify_nfs_listener():
+    # The dedicated firewall permits compute clients, not the NAS connecting
+    # back to its own LAN address. Verify the local listener without weakening
+    # that policy; the actual client path is checked by Longhorn BackupTarget.
+    result = run(["ss", "-H", "-lnt", "( sport = :2049 )"], capture_output=True)
+    endpoints = {"10.0.0.179:2049", "0.0.0.0:2049", "[::]:2049", "*:2049"}
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 4 and fields[0] == "LISTEN" and fields[3] in endpoints:
+            return
+    raise ValueError("NFS is not listening on the registered NAS address and TCP port 2049")
+
+
 def inspect(bundle, role):
     host = socket.gethostname().split(".")[0]
     if host not in NODES or NODES[host][0] != role:
@@ -233,8 +246,7 @@ def prepare(bundle, role):
             export.chmod(0o644)
         run(["exportfs", "-ra"])
         run(["systemctl", "is-active", "--quiet", "nfs-server"])
-        with socket.create_connection(("10.0.0.179", 2049), timeout=3):
-            pass
+        verify_nfs_listener()
         report.update(nas_export_prepared=True, backup_path="/data/lab-longhorn-backup")
     return report
 

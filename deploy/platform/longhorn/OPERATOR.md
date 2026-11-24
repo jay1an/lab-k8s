@@ -1,6 +1,10 @@
 # R21M Longhorn基础试点执行范围
 
-本机接口验收已通过。**用户已明确确认执行本基础阶段**；当前等待用户终端完成主机密码步骤，尚未安装/导入/变更集群。脚本源为同目录host_prepare.py，默认只读；--execute必须在用户终端sudo。主机完成后统筹继续已授权的Longhorn/CSI安装，无需重复确认同一范围。
+**2026-11-24 23:12 SGT基础安装已执行。** 两compute各14镜像准备成功；Longhorn 1.13.0及CSI实际部署，26个Pod全部Ready且仅在compute，lab-home-longhorn已创建，两盘仅/data/longhorn。control专用NFS活动导出包含两compute，Longhorn BackupTarget实际available=true。旧CPU工作区仍Running/Ready，现有Home未切换。
+
+NAS脚本末尾曾因control连接自身LAN地址2049超时而误报，导出本身已成功。已改为检查本地NFS监听，不放宽防火墙；16项针对检查及真实监听检查通过。本次NAS不必重跑。真实备份/恢复尚未验证。
+
+两compute的Longhorn Node仍报multipathd运行兼容性告警，先用下方只读步骤确认设备用途，再决定处理；不盲停服务、清空映射或修改系统盘。dm_crypt未加载是另一个可选加密检查，本次使用未加密V1卷。脚本源为同目录host_prepare.py，默认只读；--execute必须在用户终端sudo。同一基础范围已授权，不重复确认。
 
 准备目录：`/home/jay1an/coder/development/target/prepare-longhorn-r21m-foundation`。14份现有归档（13 Longhorn+1 init），逻辑约3.16GB，复用本地文件不重新下载；chart及values/SC已离线渲染。inputs.json和cluster-commands.json给出准确文件/引用/待执行命令，没有真实Secret。
 
@@ -12,7 +16,7 @@
 4. 主机完成后统筹给两compute设置默认盘资格，安装Longhorn 1.13到新longhorn-system namespace，新增lab-home-longhorn SC。manager/driver/UI/系统管理组件及share-manager数据面限compute，control不放副本。所需CRD/RBAC/CSI来自所选官方chart。
 5. 本阶段不转换现有Home，不创建测试Home/工作区，不修改账号/数据库/网关；CSI基础健康后再准备两owner的小容量功能试点。
 
-## 已授权的终端步骤（按顺序执行）
+## 历史已完成终端步骤（仅留重建参考，不需要再跑）
 
 在Mac终端按顺序处理两compute；密码只在终端输入。两台串行，避免并发APT下载。
 
@@ -38,6 +42,18 @@ sudo python3 /home/jay1an/coder/development/target/prepare-longhorn-r21m-foundat
 
 最后nas_export_prepared=true；这只证明主机导出已准备，不表示真实备份/恢复成功。统筹核对结果后执行包内cluster-commands.json中的三个集群命令（命令级绕过API代理），等待组件健康并检查control无数据面/副本。任何失败停止该阶段，保留数据和日志，不自动删用户PVC或卸载其它平台。
 
+## 下一步只读兼容性检查
+
+在control终端逐台执行，密码只在终端输入：
+
+```bash
+for lh_node in 10.0.0.213 10.0.0.110; do
+  ssh -t "jay1an@${lh_node}" 'sudo multipathd -k"show maps" && lsblk -o NAME,TYPE,MOUNTPOINTS' || break
+done
+```
+
+输出为空/只有表头也需结合块设备TYPE核对；如有mpath映射不能直接停服务。此命令只查询，不修改设备。Longhorn官方说明：https://longhorn.io/kb/troubleshooting-volume-with-multipath/ 。真实Home卷测试待此项明确后进入下一阶段，不因为基础安装成功就声明用户链路通过。
+
 ## 验证边界
 
-脚本护栏测试、control只读挂载/NFS预检、官方chart离线渲染已做。两compute无免密SSH，真实包/模块/镜像前置必须由用户上述终端步骤完成；当前未声称节点已准备。真实CSI/RWX、隔离、写满扩容、NAS备份恢复以及新Home连接留下一阶段。
+主机前置和集群安装已实际完成，上方历史“随后”步骤均为重建参考。现场证据在准备包verification/foundation-live.json，记录26/26 Ready、两个实际磁盘和BackupTarget available=true。两compute无免密SSH，磁盘多路径实际用途仍需用户终端查询。真实RWX卷挂载、隔离、写满扩容、NAS备份恢复以及新Home连接留下一阶段；当前不创建新测试Home，不修改旧PVC/账号/数据库/网关。
