@@ -42,6 +42,16 @@ Longhorn 普通 RWX 由 share-manager 的 NFSv4.1 服务提供，并非让多个
 
 单副本所在节点宕机时 Home 可能不可用，SSD 永久损坏依赖有效备份恢复。RWX share-manager 本身也占用资源、可能短暂中断；停止一个 workspace 不应停止其它客户端。未接 UPS 的副本节点是断电风险来源，训练 checkpoint 和更高频保护按实际容忍度调整。
 
+## 真NAS与新增服务器（R21H补充）
+
+以下为后续设计，不表示已实现一键切换。**Longhorn上线后**Home保留在compute SSD；真NAS替换control的公共共享/备份职责，不迁Home/PVC，不加入Kubernetes。目前旧CPU工作区仍使用control NFS Home。
+
+NAS流程：建公共/备份独立导出及权限→预复制公共数据与完整备份store→短窗口停相关写入/定时任务并补增量→改服务端共享/BackupTarget→受影响客户端重新挂载→新备份和恢复到新卷验证。采用稳定服务名和统一配置入口，但DNS改变不保证现有NFS挂载自动换服务器，公共共享客户端可能需重建Pod。改备份目标不自动搬旧恢复点，要复制完整store或保留旧目标至验证完成。Home日常I/O可与NAS切换分开，不承诺所有共享挂载全程无感。[官方备份目标](https://longhorn.io/docs/1.13.0/snapshots-and-backups/backup-and-restore/set-backup-target/)
+
+新增服务器流程：固定IP/DNS/时间及兼容系统→containerd/kubelet、GPU驱动/设备插件、iSCSI/NFS客户端→受控kubeadm join→Ready及角色/GPU型号标签/采集器→管理员确认仅/data目标盘UUID并注册Longhorn容量→CPU/单GPU/存储探针通过后放行用户调度。纯计算节点可不贡献SSD，系统盘不默认纳入；新GPU仍受模板/pool/权限/配额控制。
+
+前置/选择器满足后DaemonSet、资源观察、调度/卷管理可自动接管；网络发现机器不等于加入、驱动及磁盘确认完成。后续可做一次接入命令；一键纳管脚本尚未交付，本轮先完成Home/备份闭环。[Kubernetes节点加入](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/create-cluster-kubeadm/#join-nodes)、[GPU要求](https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/)、[Longhorn新节点磁盘](https://longhorn.io/docs/1.13.0/nodes-and-volumes/nodes/default-disk-and-node-config/)
+
 ## 实施顺序与旧方案处置
 
 1. 固定新契约与兼容版本，盘点镜像/节点前置，复用缓存，后续下载仍国内源优先、总5MB/s、代理最后选择；不先跑旧安装命令。

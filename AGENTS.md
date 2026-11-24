@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新R21H：旧workspace恢复，原W1/W2/W3并行，W4暂停**：读`docs/reports/COORDINATOR-R21H-REVIEW.md`、`docs/coordination/workers/ROUND21H-PILOT-READINESS.md`。NFS/2049恢复，三节点/调度/metrics/旧CPU workspace均Ready，新Longhorn未部署。五方R21G已读，W2仍claim SQL错列/target未cmd注入/desired缺自动设置/READY固定PV四阻断；W3 init真实admission无专用路径，需受控身份+任务/PVC实例及配额/CEL目标。W4 DTO接受不返工。中央缓存13镜像config/layers齐约1.416GB无part，不重下；OCI index manifest缺blobs、全名丢longhornio，W1本地补成品+init镜像/小安装材料。W2小ref→W3实际组合→W5增量验，无新worker/自动消息/代写产品/部署/root。真实试用粗估70%非通过率；CSI/RWX/隔离/容量/备份恢复/GPU连接仍联合待验。原设计补NAS/扩容流程，不能承诺DNS即无感重挂或网络发现即可纳管。无额外SHA/回退包/旧全矩阵，.kube及未提交W5报告保留。
+
 - **最新R21G：调度恢复，修实际组合断点**：读`docs/reports/COORDINATOR-R21G-REVIEW.md`、`docs/coordination/workers/ROUND21G-CLOSE-LOOPS.md`。三节点Ready且已uncordon，metrics-server恢复；旧workspace因control nfs-server失败/2049未监听挂载超时，日志绑定10.0.0.179 errno99，重启现有NFS需用户终端，统筹未执行。R21F五方已读，W5尚未通过：backup claim404、initialized无producer、RecurringJob缺失；中央还见Portal active/task字段错配、source_snapshot_at=null必拒/时间造证、target字段仅报告声明。原W1–W4同步，W1复用已有CUDA fetch-oci的curl限速/锁参考真正下载（勿原样硬编码CUDA/代理），W2先小ref真实claim/初始化证据/设置target/身份不可改，W3实现初始化producer及真实CRD任务接线，W4消费现有W2 JSON，W5组合后验。不自动发消息/开worker/合产品/部署/root，绝对handoff已存在不因本checkout没文件误报未到。无额外SHA/旧全矩阵，.kube和W5未提交报告保留。
 
 - **R21F环境补充：2026-11-24 20:19 SGT两compute已Ready，仍SchedulingDisabled**，地址仍.213/.110，GPU/CSI节点组件恢复；workspace与metrics-server待调度。上一条离线为历史快照；R21F原提示词/并行顺序不变，统筹未uncordon，worker不因恢复而取得现场写权限。Longhorn未部署，代码断点继续修，实际试点需修复/缓存/前置齐备。
