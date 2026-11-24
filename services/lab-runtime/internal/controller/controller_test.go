@@ -32,6 +32,7 @@ type fakeKube struct {
 	failList    bool
 	failListFor map[string]bool
 	getObjects  map[string]map[string]any
+	applyHook   func(path string, body map[string]any)
 }
 
 func (f *fakeKube) server(t *testing.T) *httptest.Server {
@@ -92,6 +93,9 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 			body := map[string]any{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.applies[r.URL.Path] = body
+			if f.applyHook != nil {
+				f.applyHook(r.URL.Path, body)
+			}
 			_, _ = w.Write([]byte(`{}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/version":
 			_, _ = w.Write([]byte(`{"gitVersion":"v1.36.6"}`))
@@ -156,10 +160,10 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			_, _ = w.Write([]byte(`{"accepted":1,"drifts":[]}`))
 		case strings.Contains(r.URL.Path, "/ssd/spaces/") && strings.HasSuffix(r.URL.Path, "/binding-status"):
 			body := struct {
-				OwnerID  string                    `json:"owner_id"`
-				Revision int64                     `json:"revision"`
-				Ready    bool                      `json:"ready"`
-				Evidence policy.SSDBindingEvidence `json:"evidence"`
+				OwnerID  string                     `json:"owner_id"`
+				Revision int64                      `json:"revision"`
+				Ready    bool                       `json:"ready"`
+				Evidence policy.SSDBindingEvidence  `json:"evidence"`
 			}{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.bindingCalls = append(f.bindingCalls, policySSDBinding{OwnerID: body.OwnerID, Revision: body.Revision, Ready: body.Ready, Evidence: body.Evidence})
@@ -960,7 +964,7 @@ func TestSSDBindingReportedFromActualObjects(t *testing.T) {
 	kubeAPI := &fakeKube{applies: map[string]map[string]any{}, getObjects: map[string]map[string]any{
 		"pv/ssd-pv": {"metadata": map[string]any{"uid": "pv-uid", "labels": labels},
 			"spec": map[string]any{
-				"capacity":    map[string]any{"storage": "10737418240"},
+				"capacity": map[string]any{"storage": "10737418240"},
 				"accessModes": []any{"ReadWriteMany"}, "persistentVolumeReclaimPolicy": "Retain",
 				"claimRef": map[string]any{"name": "ssd-claim", "namespace": testNS, "uid": "pvc-uid"},
 				"csi": map[string]any{"driver": "nfs.csi.k8s.io", "volumeAttributes": map[string]any{
@@ -968,8 +972,8 @@ func TestSSDBindingReportedFromActualObjects(t *testing.T) {
 			}},
 		"/api/v1/namespaces/" + testNS + "/persistentvolumeclaims/ssd-claim": {
 			"metadata": map[string]any{"uid": "pvc-uid", "labels": labels},
-			"spec":     map[string]any{"volumeName": "ssd-pv"},
-			"status":   map[string]any{"phase": "Bound", "capacity": map[string]any{"storage": "10737418240"}},
+			"spec":   map[string]any{"volumeName": "ssd-pv"},
+			"status": map[string]any{"phase": "Bound", "capacity": map[string]any{"storage": "10737418240"}},
 		},
 	}}
 	policyAPI := &fakePolicy{state: user}

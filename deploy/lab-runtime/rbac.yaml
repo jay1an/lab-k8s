@@ -42,6 +42,11 @@ rules:
   - apiGroups: [""]
     resources: ["pods", "persistentvolumeclaims", "services"]
     verbs: ["get", "list", "watch"]
+  # R21: the controller creates/deletes the controlled Home init Pod. It still
+  # cannot manage workspace workloads through this grant.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "patch", "delete"]
   # R16H: the controller owns the per-owner Retain RWX SSD PV/PVC. Names and
   # owner labels come from the trusted desired state; admission rejects foreign
   # claims and the controller never adopts an object with a different owner.
@@ -61,6 +66,11 @@ rules:
   - apiGroups: ["longhorn.io"]
     resources: ["snapshots", "backups", "recurringjobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # R21: resolve the PV CSI volumeHandle to the Longhorn Volume for backups.
+  # Read-only: volumes are created/resized by the CSI driver, never by Runtime.
+  - apiGroups: ["longhorn.io"]
+    resources: ["volumes"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create"]
@@ -103,10 +113,6 @@ rules:
     verbs: ["get", "list", "watch"]
   # Terraform refreshes the deployment it owns; the Coder server may read
   # events for diagnostics.
-  # R21: standard Longhorn Snapshot/Backup/RecurringJob objects for Home backup.
-  - apiGroups: ["longhorn.io"]
-    resources: ["snapshots", "backups", "recurringjobs"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["get", "list", "watch"]

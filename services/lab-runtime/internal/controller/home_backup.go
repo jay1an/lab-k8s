@@ -97,7 +97,7 @@ func (c *Controller) processHomeBackupTask(ctx context.Context, state policy.Des
 	labels := map[string]any{"lab.example/owner-id": task.OwnerID, "lab.example/backup-id": task.BackupID}
 	snapshot := map[string]any{"apiVersion": "longhorn.io/v1beta2", "kind": "Snapshot",
 		"metadata": map[string]any{"name": snapshotName, "namespace": namespace, "labels": labels},
-		"spec":     map[string]any{"volume": handle, "labels": labels}}
+		"spec":     map[string]any{"volume": handle, "createSnapshot": true, "labels": labels}}
 	if _, err := c.Client.ApplyObject(ctx, "lab-runtime", longhornSnapshotResource, namespace, snapshotName, snapshot); err != nil {
 		return fmt.Errorf("apply longhorn snapshot: %w", err)
 	}
