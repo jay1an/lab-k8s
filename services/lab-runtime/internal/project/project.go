@@ -41,6 +41,7 @@ var (
 	JobResource         = kube.GroupVersion("batch", "v1", "jobs")
 	CronJobResource     = kube.GroupVersion("batch", "v1", "cronjobs")
 	PVClaimResource     = kube.Core("persistentvolumeclaims")
+	PVResource          = kube.Core("persistentvolumes")
 )
 
 // Labels applied to every user namespace. Admission trusts
@@ -117,7 +118,104 @@ func UserObjects(state *desired.State, user desired.User) []Object {
 	}}
 	objects = append(objects, quotaObject(user), limitRangeObject(user), roleBindingObject(state, user))
 	objects = append(objects, networkPolicies(state, user)...)
+	objects = append(objects, homeObjects(user)...)
+	objects = append(objects, ssdObjects(user, state.SSDStorageClass)...)
 	return objects
+}
+
+// homeObjects renders the owner's single Longhorn Home claim. It is created
+// before HomeReady and never carries an ownerReference, so stopping/deleting a
+// workspace cannot delete or detach it.
+func homeObjects(user desired.User) []Object {
+	longhorn := user.Home.BackendKind == "longhorn" || user.Home.Enforce == "longhorn" ||
+		user.Home.StorageClass == "lab-home-longhorn"
+	if !longhorn || user.Home.Claim == "" {
+		return nil
+	}
+	namespace := desired.Namespace(user.UserID)
+	size := user.Home.Requested
+	if user.Quota.HomeStorageBytes > size {
+		size = user.Quota.HomeStorageBytes
+	}
+	if size <= 0 {
+		return nil
+	}
+	class := user.Home.StorageClass
+	if class == "" {
+		class = "lab-home-longhorn"
+	}
+	labels := map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue,
+		OwnerIDLabel: user.UserID, "lab.example/home-backend": "longhorn"}
+	return []Object{{
+		Resource:  PVClaimResource,
+		Namespace: namespace,
+		Name:      user.Home.Claim,
+		Body: map[string]any{
+			"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+			"metadata": map[string]any{"name": user.Home.Claim, "namespace": namespace, "labels": labels},
+			"spec": map[string]any{
+				"accessModes":      []any{"ReadWriteMany"},
+				"storageClassName": class,
+				"volumeMode":       "Filesystem",
+				"resources":        map[string]any{"requests": map[string]any{"storage": bytesQuantity(size)}},
+			},
+		},
+	}}
+}
+
+// ssdObjects renders the owner's single Retain RWX NFS CSI volume and its
+// claim. It only runs after the backend reported ready; a second workspace of
+// the same owner reuses the same objects instead of creating another disk.
+func ssdObjects(user desired.User, ssdClass string) []Object {
+	ssd := user.SSD
+	if ssd == nil || !ssd.BackendReady || ssd.Claim == "" || ssd.PV == "" ||
+		ssd.NFSServer == "" || ssd.NFSPath == "" || ssd.UID <= 0 || ssd.GID <= 0 || ssd.CapacityBytes <= 0 {
+		return nil
+	}
+	namespace := desired.Namespace(user.UserID)
+	labels := map[string]any{
+		PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue,
+		OwnerIDLabel: user.UserID, "lab.example/ssd-space-id": ssd.SpaceID,
+	}
+	capacity := bytesQuantity(ssd.CapacityBytes)
+	pv := Object{
+		Resource: PVResource,
+		Name:     ssd.PV,
+		Body: map[string]any{
+			"apiVersion": "v1", "kind": "PersistentVolume",
+			"metadata": map[string]any{"name": ssd.PV, "labels": labels},
+			"spec": map[string]any{
+				"capacity":                      map[string]any{"storage": capacity},
+				"accessModes":                   []any{"ReadWriteMany"},
+				"persistentVolumeReclaimPolicy": "Retain",
+				"storageClassName":              ssdClass,
+				"volumeMode":                    "Filesystem",
+				"csi": map[string]any{
+					"driver":       "nfs.csi.k8s.io",
+					"volumeHandle": ssd.NFSServer + "#" + ssd.NFSPath,
+					"volumeAttributes": map[string]any{
+						"server": ssd.NFSServer, "share": ssd.NFSPath,
+					},
+				},
+			},
+		},
+	}
+	pvc := Object{
+		Resource:  PVClaimResource,
+		Namespace: namespace,
+		Name:      ssd.Claim,
+		Body: map[string]any{
+			"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+			"metadata": map[string]any{"name": ssd.Claim, "namespace": namespace, "labels": labels},
+			"spec": map[string]any{
+				"accessModes":      []any{"ReadWriteMany"},
+				"storageClassName": ssdClass,
+				"volumeName":       ssd.PV,
+				"resources":        map[string]any{"requests": map[string]any{"storage": capacity}},
+			},
+		},
+	}
+	return []Object{pv, pvc}
 }
 
 func quotaObject(user desired.User) Object {
@@ -148,11 +246,34 @@ func quotaObject(user desired.User) Object {
 		// enforced by admission against the trusted binding and grant.
 		hard["requests.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
 		hard["limits.nvidia.com/gpu"] = strconv.Itoa(q.GPUTotal)
+		// A tiny management overhead lets the controlled Home init Pod run for
+		// an owner with no workspace entitlement. Ordinary pods still need a
+		// policy allow decision, so this does not grant user CPU/GPU.
 		hard["pods"] = strconv.Itoa(q.Pods)
-		// Exactly one Home claim, and only when the budget allows storage.
+		if user.Home.BackendKind == "longhorn" || user.Home.Enforce == "longhorn" {
+			// Management overhead only for the Longhorn init Pod. Ordinary
+			// workspace pods still need a policy allow decision.
+			hard["pods"] = strconv.Itoa(q.Pods + 1)
+			hard["requests.cpu"] = milliCPU(q.CPUMillicores + 50)
+			hard["limits.cpu"] = milliCPU(q.CPUMillicores + 50)
+			hard["requests.memory"] = bytesQuantity(q.MemoryBytes + (64 << 20))
+			hard["limits.memory"] = bytesQuantity(q.MemoryBytes + (64 << 20))
+		}
+		// Home claim plus, when registered, the owner's one personal SSD claim.
+		// The quota counts both claims and the sum of both capacities; additional
+		// workspaces of the same owner never add another claim.
+		claims := 0
+		storage := q.HomeStorageBytes
 		if q.HomeStorageBytes > 0 {
-			hard["persistentvolumeclaims"] = "1"
-			hard["requests.storage"] = bytesQuantity(q.HomeStorageBytes)
+			claims++
+		}
+		if user.SSD != nil && user.SSD.CapacityBytes > 0 {
+			claims++
+			storage += user.SSD.CapacityBytes
+		}
+		if claims > 0 {
+			hard["persistentvolumeclaims"] = strconv.Itoa(claims)
+			hard["requests.storage"] = bytesQuantity(storage)
 		} else {
 			hard["persistentvolumeclaims"] = "0"
 			hard["requests.storage"] = "0"

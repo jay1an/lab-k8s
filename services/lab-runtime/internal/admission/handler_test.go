@@ -59,6 +59,12 @@ func newFakeAPI(t *testing.T) (*httptest.Server, map[string]any) {
 	}
 	objects := map[string]map[string]any{
 		"/api/v1/namespaces/" + testNamespace: namespace,
+		"/api/v1/namespaces/" + testNamespace + "/persistentvolumeclaims/home-alice": {
+			"metadata": map[string]any{"name": "home-alice", "namespace": testNamespace, "uid": "pvc-current",
+				"labels": map[string]any{project.OwnerIDLabel: testOwner}},
+			"spec": map[string]any{"storageClassName": "lab-home-longhorn", "volumeName": "pvc-dynamic",
+				"accessModes": []any{"ReadWriteMany"}},
+			"status": map[string]any{"phase": "Bound"}},
 		"/apis/apps/v1/namespaces/" + testNamespace + "/replicasets/ws-abc": {
 			"metadata": map[string]any{
 				"name": "ws-abc", "namespace": testNamespace,

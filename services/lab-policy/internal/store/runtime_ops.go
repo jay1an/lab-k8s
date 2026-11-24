@@ -13,17 +13,24 @@ import (
 
 // DesiredStateUser is one user's projection in the batch snapshot.
 type HomeProjection struct {
-	Claim          string     `json:"claim"`
-	Volume         string     `json:"volume"`
-	Ready          bool       `json:"ready"`
-	Namespace      string     `json:"namespace"`
-	HardLimitBytes *int64     `json:"hard_limit_bytes"`
-	UsedBytes      *int64     `json:"used_bytes"`
-	Enforce        string     `json:"enforce"`
-	UID            *int       `json:"uid"`
-	GID            *int       `json:"gid"`
-	ProjectID      *int       `json:"project_id"`
-	RegisteredAt   *time.Time `json:"registered_at"`
+	Claim           string     `json:"claim"`
+	Volume          string     `json:"volume"`
+	Ready           bool       `json:"ready"`
+	Namespace       string     `json:"namespace"`
+	HardLimitBytes  *int64     `json:"hard_limit_bytes"`
+	UsedBytes       *int64     `json:"used_bytes"`
+	Enforce         string     `json:"enforce"`
+	BackendKind     string     `json:"backend_kind,omitempty"`
+	StorageClass    string     `json:"storage_class,omitempty"`
+	CSIDriver       string     `json:"csi_driver,omitempty"`
+	RequestedBytes  *int64     `json:"requested_bytes,omitempty"`
+	Initialized     bool       `json:"initialized"`
+	BackupEnabled   bool       `json:"backup_enabled"`
+	BackupFrequency string     `json:"backup_frequency"`
+	UID             *int       `json:"uid"`
+	GID             *int       `json:"gid"`
+	ProjectID       *int       `json:"project_id"`
+	RegisteredAt    *time.Time `json:"registered_at"`
 }
 
 type DesiredStateUser struct {
@@ -38,6 +45,26 @@ type DesiredStateUser struct {
 	Workspaces     []WorkspaceView     `json:"workspaces"`
 	Revision       int64               `json:"revision"`
 	NamespaceReady bool                `json:"namespace_ready"`
+	SSD            *SSDProjection      `json:"ssd,omitempty"`
+}
+
+type SSDProjection struct {
+	SpaceID       uuid.UUID `json:"space_id"`
+	OwnerID       uuid.UUID `json:"owner_id"`
+	Status        string    `json:"status"`
+	BackendReady  bool      `json:"backend_ready"`
+	BindingReady  bool      `json:"binding_ready"`
+	Namespace     string    `json:"namespace"`
+	Claim         string    `json:"claim"`
+	PV            string    `json:"pv"`
+	NFSServer     string    `json:"nfs_server"`
+	NFSPath       string    `json:"nfs_path"`
+	UID           *int      `json:"uid"`
+	GID           *int      `json:"gid"`
+	ProjectID     *int      `json:"project_id"`
+	DesiredBytes  *int64    `json:"desired_bytes"`
+	CapacityBytes *int64    `json:"effective_bytes"`
+	Revision      int64     `json:"revision"`
 }
 
 // QuotaProjection always carries every dimension. A zero is a real ceiling of
@@ -88,12 +115,15 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		       b.max_workspaces, b.scratch_bytes, b.home_bytes, l.revision,
 		       h.status, h.hard_limit_bytes, h.used_bytes, h.enforce, h.volume_name,
 		       h.uid, h.gid, h.project_id, h.registered_at,
+		       h.initialized, COALESCE(bs.enabled,false), COALESCE(bs.frequency,'manual'), h.backend_kind, h.storage_class, h.csi_driver, COALESCE((SELECT t.quota_bytes FROM storage_tasks t WHERE t.coder_user_id=h.coder_user_id
+			   AND t.status IN ('PENDING','LEASED') ORDER BY t.created_at DESC LIMIT 1), h.requested_bytes), h.namespace, h.claim,
 		       COALESCE(ns.ready, false)
 		FROM subjects s
 		JOIN budgets b USING (coder_user_id)
 		JOIN ledger l USING (coder_user_id)
 		JOIN homes h USING (coder_user_id)
 		LEFT JOIN namespace_status ns USING (coder_user_id)
+		LEFT JOIN home_backup_settings bs ON bs.owner_id = h.coder_user_id
 		ORDER BY s.created_at`)
 	if err != nil {
 		return nil, err
@@ -107,12 +137,18 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		var enforce, volume string
 		var homeUID, homeGID, homeProject *int
 		var homeRegistered *time.Time
+		var homeInitialized, backupEnabled bool
+		var backupFrequency string
+		var backendKind, storageClass, csiDriver, homeNamespace, homeClaim string
+		var requestedBytes *int64
 		var hb model.Budget
 		if err := rows.Scan(&u.UserID, &u.Username, &u.Status, &u.Tier,
 			&hb.CPUMillicores, &hb.MemoryBytes, &hb.GPUStandard, &hb.GPUPremium, &hb.MaxWorkspaces,
 			&hb.ScratchBytes, &hb.HomeBytes, &u.Revision,
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
-			&homeUID, &homeGID, &homeProject, &homeRegistered, &u.NamespaceReady); err != nil {
+			&homeUID, &homeGID, &homeProject, &homeRegistered,
+			&homeInitialized, &backupEnabled, &backupFrequency, &backendKind, &storageClass, &csiDriver, &requestedBytes, &homeNamespace, &homeClaim,
+			&u.NamespaceReady); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{
@@ -123,22 +159,37 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			ScratchBytes:     hb.ScratchBytesValue(),
 		}
 		homeStorage := int64(0)
-		if homeLimit != nil && *homeLimit > 0 {
-			homeStorage = *homeLimit
-		}
-		if hb.HomeBytes != nil && *hb.HomeBytes > homeStorage {
-			homeStorage = *hb.HomeBytes
-		}
-		if homeStatus == model.HomeReady && homeLimit != nil {
-			homeStorage = *homeLimit
+		if homeStatus == model.HomeReady {
+			if homeLimit != nil && *homeLimit > 0 {
+				homeStorage = *homeLimit
+			}
+		} else {
+			if homeLimit != nil && *homeLimit > 0 {
+				homeStorage = *homeLimit
+			}
+			if requestedBytes != nil && *requestedBytes > homeStorage {
+				homeStorage = *requestedBytes
+			}
 		}
 		u.Quota.HomeStorageBytes = homeStorage
 		u.Namespace = model.NamespaceFor(u.UserID)
 		u.OwnerLabel = model.OwnerLabel(u.UserID)
-		u.Home = HomeProjection{Claim: model.HomeClaim(u.UserID), Volume: volume,
+		claim := homeClaim
+		if claim == "" {
+			claim = model.HomeClaim(u.UserID)
+		}
+		namespace := homeNamespace
+		if namespace == "" {
+			namespace = model.NamespaceFor(u.UserID)
+		}
+		if enforce == "" && backendKind == "longhorn" {
+			enforce = "longhorn"
+		}
+		u.Home = HomeProjection{Claim: claim, Volume: volume,
 			Ready:     homeStatus == model.HomeReady && homeLimit != nil && *homeLimit > 0,
-			Namespace: model.NamespaceFor(u.UserID), HardLimitBytes: homeLimit, UsedBytes: homeUsed,
-			Enforce: enforce, UID: homeUID, GID: homeGID, ProjectID: homeProject, RegisteredAt: homeRegistered}
+			Namespace: namespace, HardLimitBytes: homeLimit, UsedBytes: homeUsed,
+			Enforce: enforce, BackendKind: backendKind, StorageClass: storageClass, CSIDriver: csiDriver,
+			RequestedBytes: requestedBytes, Initialized: homeInitialized, BackupEnabled: backupEnabled, BackupFrequency: backupFrequency, UID: homeUID, GID: homeGID, ProjectID: homeProject, RegisteredAt: homeRegistered}
 		grants, err := s.GrantsForSubject(ctx, u.UserID)
 		if err != nil {
 			return nil, err
@@ -162,6 +213,20 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			return nil, err
 		}
 		u.Workspaces = ws
+		var ssd SSDProjection
+		var found bool
+		if err := s.pool.QueryRow(ctx, `SELECT s.space_id,s.owner_id,s.status,s.backend_ready,s.binding_ready,
+			s.namespace,s.claim,s.pv_name,COALESCE(b.nfs_server,''),s.storage_path,
+			s.uid,s.gid,s.project_id,s.desired_bytes,s.effective_bytes,s.revision
+			FROM ssd_spaces s LEFT JOIN ssd_backends b USING (backend_id) WHERE s.owner_id=$1`, u.UserID).
+			Scan(&ssd.SpaceID, &ssd.OwnerID, &ssd.Status, &ssd.BackendReady, &ssd.BindingReady, &ssd.Namespace,
+				&ssd.Claim, &ssd.PV, &ssd.NFSServer, &ssd.NFSPath, &ssd.UID, &ssd.GID, &ssd.ProjectID,
+				&ssd.DesiredBytes, &ssd.CapacityBytes, &ssd.Revision); err == nil {
+			found = true
+		}
+		if found {
+			u.SSD = &ssd
+		}
 		ds.Users = append(ds.Users, u)
 		if u.Revision > ds.Revision {
 			ds.Revision = u.Revision
@@ -232,12 +297,12 @@ func (s *PG) RegisterBindingRevision(ctx context.Context, b model.WorkspaceBindi
 	if b.BuildID != nil {
 		var prev model.WorkspaceBinding
 		err := tx.QueryRow(ctx, `SELECT workspace_id, coder_user_id, template_id, template_version_id,
-			namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, scratch_bytes,
+			namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, gpu_type_id, scratch_bytes,
 			reservation_id, build_id, registered_at, spec_revision
 			FROM workspace_bindings WHERE workspace_id=$1 AND build_id=$2`, b.WorkspaceID, *b.BuildID).
 			Scan(&prev.WorkspaceID, &prev.CoderUserID, &prev.TemplateID, &prev.TemplateVersionID,
 				&prev.Namespace, &prev.Pool, &prev.Spec.CPUMillicores, &prev.Spec.MemoryBytes,
-				&prev.Spec.GPUStandard, &prev.Spec.GPUPremium, &prev.Spec.ScratchBytes,
+				&prev.Spec.GPUStandard, &prev.Spec.GPUPremium, &prev.Spec.GPUTypeID, &prev.Spec.ScratchBytes,
 				&prev.ReservationID, &prev.BuildID, &prev.RegisteredAt, &prev.SpecRevision)
 		if err == nil {
 			if prev.Spec != b.Spec || prev.CoderUserID != b.CoderUserID {
@@ -280,15 +345,19 @@ func (s *PG) RegisterBindingRevision(ctx context.Context, b model.WorkspaceBindi
 			return nil, err
 		}
 	}
+	selector := b.GPUNodeSelector
+	if selector == nil {
+		selector = map[string]string{}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workspace_bindings (workspace_id, workspace_name,
 		coder_user_id, template_id, template_version_id, namespace, pool_id, cpu_millicores,
-		memory_bytes, gpu_standard, gpu_premium, scratch_bytes, reservation_id, build_id,
-		registered_at, spec_revision, owner_label, home_claim)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		memory_bytes, gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, reservation_id, build_id,
+		registered_at, spec_revision, owner_label, home_claim, gpu_node_selector, gpu_visible_memory_bytes, gpu_nominal_memory_bytes, gpu_whole_card, gpu_mixed_card_node)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
 		b.WorkspaceID, b.WorkspaceName, b.CoderUserID, b.TemplateID, b.TemplateVersionID,
 		b.Namespace, b.Pool, b.Spec.CPUMillicores, b.Spec.MemoryBytes, b.Spec.GPUStandard,
-		b.Spec.GPUPremium, b.Spec.ScratchBytes, b.ReservationID, b.BuildID, b.RegisteredAt,
-		next, model.OwnerLabel(b.CoderUserID), model.HomeClaim(b.CoderUserID)); err != nil {
+		b.Spec.GPUPremium, b.Spec.GPUTypeID, b.Spec.ScratchBytes, b.ReservationID, b.BuildID, b.RegisteredAt,
+		next, model.OwnerLabel(b.CoderUserID), model.HomeClaim(b.CoderUserID), selector, b.GPUVisibleMemoryBytes, b.GPUNominalMemoryBytes, b.GPUWholeCard, b.GPUMixedCardNode); err != nil {
 		return nil, err
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{

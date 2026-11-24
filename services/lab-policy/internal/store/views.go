@@ -79,11 +79,11 @@ func (s *PG) RegisterBinding(ctx context.Context, in RegisterBindingInput) (*mod
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO workspace_bindings (workspace_id, workspace_name, coder_user_id,
 		template_id, template_version_id, namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard,
-		gpu_premium, scratch_bytes, reservation_id, build_id, registered_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		gpu_premium, gpu_type_id, scratch_bytes, reservation_id, build_id, registered_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		b.WorkspaceID, b.WorkspaceName, b.CoderUserID, b.TemplateID, b.TemplateVersionID, b.Namespace,
 		b.Pool, b.Spec.CPUMillicores, b.Spec.MemoryBytes, b.Spec.GPUStandard, b.Spec.GPUPremium,
-		b.Spec.ScratchBytes, b.ReservationID, b.BuildID, b.RegisteredAt); err != nil {
+		b.Spec.GPUTypeID, b.Spec.ScratchBytes, b.ReservationID, b.BuildID, b.RegisteredAt); err != nil {
 		if isUniqueViolation(err) {
 			return nil, model.NewError(model.CodeConflict, "namespace already bound to another workspace").
 				WithDetail("reason", "namespace_taken")

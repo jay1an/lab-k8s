@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { AccessRequest, Grant } from '../api/types'
 import { formatSpec } from '../api/client'
+import { gpuRequestLabel, grantGPUType } from '../api/gpu'
+import { useGPUTypes } from '../hooks/useGPUTypes'
 import { formatDateTime, formatDuration, grantStateLabel, poolLabel, requestStatusLabel, shortId } from '../lib/format'
 import { copy } from '../i18n/zh'
 import { EmptyState, Pill } from './ui'
@@ -116,6 +118,7 @@ export function GrantTable({
   actions?: (grant: Grant) => ReactNode
   extraColumn?: { header: string; render: (grant: Grant) => ReactNode }
 }) {
+  const gpuTypes = useGPUTypes()
   if (items.length === 0) return <EmptyState title={empty} hint={emptyHint} />
   return (
     <div className="table-wrap">
@@ -147,7 +150,7 @@ export function GrantTable({
                 ) : null}
               </td>
               <td>{poolLabel(grant.spec.pool)}</td>
-              <td>{formatSpec(grant.spec.max_spec)}</td>
+              <td>{formatSpec(grant.spec.max_spec)}{grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium > 0 ? <div className="cell-sub">{gpuRequestLabel(grantGPUType(grant), grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium, gpuTypes.get(grantGPUType(grant) ?? ''))}</div> : null}</td>
               <td>{formatDateTime(grant.valid_from)}</td>
               <td>{formatDateTime(grant.valid_until)}</td>
               <td>

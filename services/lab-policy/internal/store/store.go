@@ -205,11 +205,13 @@ func (s *PG) GetHome(ctx context.Context, id uuid.UUID) (*model.Home, error) {
 	err := s.pool.QueryRow(ctx, `
 		SELECT coder_user_id, status, hard_limit_bytes, used_bytes, enforce, backend_kind, volume_name,
 		       uid, gid, project_id, registered_at, last_error_code, last_error_msg, last_error_at,
-		       last_error_retryable, provision_task_id, updated_at
+		       last_error_retryable, provision_task_id, namespace, claim, storage_class, csi_driver,
+		       requested_bytes, backup_generation, backup_consistency, last_backup_success_at, updated_at
 		FROM homes WHERE coder_user_id=$1`, id).Scan(
 		&h.CoderUserID, &h.Status, &h.HardLimitBytes, &h.UsedBytes, &h.Enforce, &h.BackendKind, &h.VolumeName,
 		&h.UID, &h.GID, &h.ProjectID, &h.RegisteredAt, &h.LastErrorCode, &h.LastErrorMsg, &h.LastErrorAt,
-		&h.LastErrorRetry, &h.ProvisionTaskID, &h.UpdatedAt)
+		&h.LastErrorRetry, &h.ProvisionTaskID, &h.Namespace, &h.Claim, &h.StorageClass, &h.CSIDriver,
+		&h.RequestedBytes, &h.BackupGeneration, &h.BackupConsistency, &h.LastBackupSuccessAt, &h.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -259,7 +261,7 @@ func (s *PG) ListPools(ctx context.Context) ([]model.Pool, error) {
 // GrantsForSubject returns every grant for a subject, newest first.
 func (s *PG) GrantsForSubject(ctx context.Context, id uuid.UUID) ([]model.Grant, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard, max_gpu_premium, max_scratch,
+		SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard, max_gpu_premium, gpu_type_id, max_scratch,
 		       max_uses, max_concurrent, uses_consumed, workspace_id, valid_from, valid_until, revoked_at,
 		       revoke_reason, created_by, created_at
 		FROM grants WHERE subject_id=$1 ORDER BY created_at DESC`, id)
@@ -275,7 +277,7 @@ func scanGrants(rows pgx.Rows) ([]model.Grant, error) {
 	for rows.Next() {
 		var g model.Grant
 		if err := rows.Scan(&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores,
-			&g.MaxSpec.MemoryBytes, &g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.ScratchBytes,
+			&g.MaxSpec.MemoryBytes, &g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes,
 			&g.MaxUses, &g.MaxConcurrent, &g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil,
 			&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt); err != nil {
 			return nil, err

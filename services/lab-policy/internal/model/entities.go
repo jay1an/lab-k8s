@@ -64,6 +64,9 @@ func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uu
 	case GrantExhausted:
 		return false, "grant_exhausted"
 	}
+	if spec.GPUTypeID != g.MaxSpec.GPUTypeID {
+		return false, "grant_gpu_type_mismatch"
+	}
 	if !spec.Fits(g.MaxSpec) {
 		return false, "grant_spec_exceeded"
 	}
@@ -116,23 +119,31 @@ type Reservation struct {
 // Home is the personal storage record. Status and quota are separate: a ready
 // volume with no enforced limit is not usable.
 type Home struct {
-	CoderUserID     uuid.UUID  `json:"coder_user_id"`
-	Status          HomeStatus `json:"status"`
-	HardLimitBytes  *int64     `json:"hard_limit_bytes,omitempty"`
-	UsedBytes       *int64     `json:"used_bytes,omitempty"`
-	Enforce         string     `json:"enforce,omitempty"`
-	BackendKind     string     `json:"backend_kind,omitempty"`
-	VolumeName      string     `json:"volume_name,omitempty"`
-	UID             *int       `json:"uid,omitempty"`
-	GID             *int       `json:"gid,omitempty"`
-	ProjectID       *int       `json:"project_id,omitempty"`
-	RegisteredAt    *time.Time `json:"registered_at,omitempty"`
-	LastErrorCode   string     `json:"last_error_code,omitempty"`
-	LastErrorMsg    string     `json:"last_error_message,omitempty"`
-	LastErrorAt     *time.Time `json:"last_error_at,omitempty"`
-	LastErrorRetry  bool       `json:"last_error_retryable,omitempty"`
-	ProvisionTaskID *uuid.UUID `json:"provision_task_id,omitempty"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	CoderUserID         uuid.UUID  `json:"coder_user_id"`
+	Status              HomeStatus `json:"status"`
+	HardLimitBytes      *int64     `json:"hard_limit_bytes,omitempty"`
+	UsedBytes           *int64     `json:"used_bytes,omitempty"`
+	Enforce             string     `json:"enforce,omitempty"`
+	BackendKind         string     `json:"backend_kind,omitempty"`
+	Namespace           string     `json:"namespace,omitempty"`
+	Claim               string     `json:"claim,omitempty"`
+	StorageClass        string     `json:"storage_class,omitempty"`
+	CSIDriver           string     `json:"csi_driver,omitempty"`
+	RequestedBytes      *int64     `json:"requested_bytes,omitempty"`
+	BackupGeneration    string     `json:"backup_generation,omitempty"`
+	BackupConsistency   string     `json:"backup_consistency,omitempty"`
+	LastBackupSuccessAt *time.Time `json:"last_backup_success_at,omitempty"`
+	VolumeName          string     `json:"volume_name,omitempty"`
+	UID                 *int       `json:"uid,omitempty"`
+	GID                 *int       `json:"gid,omitempty"`
+	ProjectID           *int       `json:"project_id,omitempty"`
+	RegisteredAt        *time.Time `json:"registered_at,omitempty"`
+	LastErrorCode       string     `json:"last_error_code,omitempty"`
+	LastErrorMsg        string     `json:"last_error_message,omitempty"`
+	LastErrorAt         *time.Time `json:"last_error_at,omitempty"`
+	LastErrorRetry      bool       `json:"last_error_retryable,omitempty"`
+	ProvisionTaskID     *uuid.UUID `json:"provision_task_id,omitempty"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 // Configured reports whether the home has an enforced capacity. Both ready and
@@ -156,20 +167,25 @@ type Pool struct {
 // WorkspaceBinding is the immutable link between a Coder workspace and the
 // policy records. It is the only trusted source for W3 admission.
 type WorkspaceBinding struct {
-	WorkspaceID       uuid.UUID  `json:"workspace_id"`
-	WorkspaceName     string     `json:"workspace_name,omitempty"`
-	CoderUserID       uuid.UUID  `json:"coder_user_id"`
-	TemplateID        uuid.UUID  `json:"template_id"`
-	TemplateVersionID uuid.UUID  `json:"template_version_id"`
-	Namespace         string     `json:"namespace"`
-	Pool              PoolID     `json:"pool,omitempty"`
-	Spec              Spec       `json:"spec"`
-	ReservationID     uuid.UUID  `json:"reservation_id"`
-	BuildID           *uuid.UUID `json:"build_id,omitempty"`
-	RegisteredAt      time.Time  `json:"registered_at"`
-	SpecRevision      int64      `json:"spec_revision"`
-	OwnerLabel        string     `json:"owner_label,omitempty"`
-	HomeClaim         string     `json:"home_claim,omitempty"`
+	WorkspaceID           uuid.UUID         `json:"workspace_id"`
+	WorkspaceName         string            `json:"workspace_name,omitempty"`
+	CoderUserID           uuid.UUID         `json:"coder_user_id"`
+	TemplateID            uuid.UUID         `json:"template_id"`
+	TemplateVersionID     uuid.UUID         `json:"template_version_id"`
+	Namespace             string            `json:"namespace"`
+	Pool                  PoolID            `json:"pool,omitempty"`
+	Spec                  Spec              `json:"spec"`
+	ReservationID         uuid.UUID         `json:"reservation_id"`
+	BuildID               *uuid.UUID        `json:"build_id,omitempty"`
+	RegisteredAt          time.Time         `json:"registered_at"`
+	SpecRevision          int64             `json:"spec_revision"`
+	OwnerLabel            string            `json:"owner_label,omitempty"`
+	HomeClaim             string            `json:"home_claim,omitempty"`
+	GPUNodeSelector       map[string]string `json:"gpu_node_selector,omitempty"`
+	GPUVisibleMemoryBytes int64             `json:"gpu_visible_memory_bytes,omitempty"`
+	GPUNominalMemoryBytes int64             `json:"gpu_nominal_memory_bytes,omitempty"`
+	GPUWholeCard          bool              `json:"gpu_whole_card,omitempty"`
+	GPUMixedCardNode      bool              `json:"gpu_mixed_card_node,omitempty"`
 }
 
 // AuditEvent is append only. ActorID is the nil UUID for system actions.

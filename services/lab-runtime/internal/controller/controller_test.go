@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"lab.example.org/lab-runtime/internal/desired"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -30,6 +31,7 @@ type fakeKube struct {
 	objects     map[string][]map[string]any
 	failList    bool
 	failListFor map[string]bool
+	getObjects  map[string]map[string]any
 }
 
 func (f *fakeKube) server(t *testing.T) *httptest.Server {
@@ -39,6 +41,8 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 		defer f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodGet && f.getObjects[r.URL.Path] != nil:
+			_ = json.NewEncoder(w).Encode(f.getObjects[r.URL.Path])
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/apis/"):
 			if f.failListFor[r.URL.Path] {
 				w.WriteHeader(http.StatusInternalServerError)
@@ -53,6 +57,12 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": f.pods})
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/persistentvolumeclaims/"):
+			if obj, ok := f.getObjects[r.URL.Path]; ok {
+				_ = json.NewEncoder(w).Encode(obj)
+				return
+			}
+			http.NotFound(w, r)
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/"):
 			name := strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/")
 			obj, ok := f.applies["namespace/"+name]
@@ -61,12 +71,20 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(obj)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/persistentvolumes/"):
+			name := strings.TrimPrefix(r.URL.Path, "/api/v1/persistentvolumes/")
+			if obj, ok := f.getObjects["pv/"+name]; ok {
+				_ = json.NewEncoder(w).Encode(obj)
+				return
+			}
+			http.NotFound(w, r)
 		case r.Method == http.MethodPatch:
 			segments := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 			// /api/v1/namespaces/<name> is the cluster-scoped Namespace object.
 			namespaceObject := len(segments) == 4 && segments[0] == "api" && segments[1] == "v1" && segments[2] == "namespaces"
+			clusterObject := strings.HasPrefix(r.URL.Path, "/api/v1/persistentvolumes/")
 			namespaced := strings.Contains(r.URL.Path, "/namespaces/")
-			if !namespaceObject && !namespaced {
+			if !namespaceObject && !clusterObject && !namespaced {
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = w.Write([]byte(`{"message":"the server could not find the requested resource"}`))
 				return
@@ -101,6 +119,14 @@ type fakePolicy struct {
 	neverCreatedCalls   []policy.NeverCreatedReleaseRequest
 	neverCreatedRelease bool
 	neverCreatedStatus  int
+	bindingCalls        []policySSDBinding
+	homeTask            *policy.HomeTask
+	homeReports         []policy.HomeTaskReport
+	homeBackupTask      *policy.HomeBackupTask
+	homeBackupReports   []map[string]any
+	homeBackupStatus    int
+	homeBackupAttempts  []int
+	homeInitBodies      []map[string]any
 }
 
 func (f *fakePolicy) server(t *testing.T) *httptest.Server {
@@ -128,6 +154,16 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			f.observations = append(f.observations, body.Observations...)
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"accepted":1,"drifts":[]}`))
+		case strings.Contains(r.URL.Path, "/ssd/spaces/") && strings.HasSuffix(r.URL.Path, "/binding-status"):
+			body := struct {
+				OwnerID  string                    `json:"owner_id"`
+				Revision int64                     `json:"revision"`
+				Ready    bool                      `json:"ready"`
+				Evidence policy.SSDBindingEvidence `json:"evidence"`
+			}{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.bindingCalls = append(f.bindingCalls, policySSDBinding{OwnerID: body.OwnerID, Revision: body.Revision, Ready: body.Ready, Evidence: body.Evidence})
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
 		case strings.HasSuffix(r.URL.Path, "/released-never-created"):
 			body := policy.NeverCreatedReleaseRequest{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -138,6 +174,41 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"released": f.neverCreatedRelease})
+		case strings.HasSuffix(r.URL.Path, "/storage/tasks/claim"):
+			if f.homeTask == nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"task": nil})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": f.homeTask})
+		case strings.Contains(r.URL.Path, "/storage/tasks/") && strings.HasSuffix(r.URL.Path, "/init"):
+			body := map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.homeInitBodies = append(f.homeInitBodies, body)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		case strings.HasSuffix(r.URL.Path, "/storage/home/backups/claim"):
+			if f.homeBackupTask == nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"task": nil})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": f.homeBackupTask})
+		case strings.Contains(r.URL.Path, "/storage/home/backups/") && strings.HasSuffix(r.URL.Path, "/report"):
+			body := map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if attempt, ok := body["attempt"].(float64); ok {
+				f.homeBackupAttempts = append(f.homeBackupAttempts, int(attempt))
+			}
+			if f.homeBackupStatus != 0 && f.homeBackupStatus != http.StatusOK {
+				w.WriteHeader(f.homeBackupStatus)
+				_, _ = w.Write([]byte(`{"code":"conflict","message":"stale lease"}`))
+				return
+			}
+			f.homeBackupReports = append(f.homeBackupReports, body)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		case strings.Contains(r.URL.Path, "/storage/tasks/") && strings.HasSuffix(r.URL.Path, "/report"):
+			body := policy.HomeTaskReport{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.homeReports = append(f.homeReports, body)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
 		case strings.HasSuffix(r.URL.Path, "/released"):
 			body := policy.ReleasedRequest{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -875,4 +946,92 @@ func TestNeverCreatedIgnoresObjectsOutsideManagedNamespaces(t *testing.T) {
 	if len(policyAPI.neverCreatedCalls) != 1 {
 		t.Fatalf("objects outside the two managed namespaces must not block: calls=%d", len(policyAPI.neverCreatedCalls))
 	}
+}
+
+func TestSSDBindingReportedFromActualObjects(t *testing.T) {
+	uid, gid := int64(10001), int64(10001)
+	capacity := int64(10 << 30)
+	user := state(false)
+	user.Users[0].SSD = &policy.SSDProjection{SpaceID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		OwnerID: testUser, Namespace: testNS, Status: "PROVISIONING", BackendReady: true,
+		Claim: "ssd-claim", PV: "ssd-pv", NFSServer: "10.0.0.213", NFSPath: "/data/lab-ssd/users/x",
+		UID: &uid, GID: &gid, Capacity: &capacity, Revision: 1}
+	labels := map[string]any{"lab.example/owner-id": testUser, "lab.example/ssd-space-id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}, getObjects: map[string]map[string]any{
+		"pv/ssd-pv": {"metadata": map[string]any{"uid": "pv-uid", "labels": labels},
+			"spec": map[string]any{
+				"capacity":    map[string]any{"storage": "10737418240"},
+				"accessModes": []any{"ReadWriteMany"}, "persistentVolumeReclaimPolicy": "Retain",
+				"claimRef": map[string]any{"name": "ssd-claim", "namespace": testNS, "uid": "pvc-uid"},
+				"csi": map[string]any{"driver": "nfs.csi.k8s.io", "volumeAttributes": map[string]any{
+					"server": "10.0.0.213", "share": "/data/lab-ssd/users/x"}},
+			}},
+		"/api/v1/namespaces/" + testNS + "/persistentvolumeclaims/ssd-claim": {
+			"metadata": map[string]any{"uid": "pvc-uid", "labels": labels},
+			"spec":     map[string]any{"volumeName": "ssd-pv"},
+			"status":   map[string]any{"phase": "Bound", "capacity": map[string]any{"storage": "10737418240"}},
+		},
+	}}
+	policyAPI := &fakePolicy{state: user}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(policyAPI.bindingCalls) != 1 || !policyAPI.bindingCalls[0].Ready {
+		t.Fatalf("bound owner volumes must report ready: %+v", policyAPI.bindingCalls)
+	}
+	evidence := policyAPI.bindingCalls[0].Evidence
+	if evidence.CapacityBytes != capacity || evidence.Server != "10.0.0.213" || evidence.Share != "/data/lab-ssd/users/x" || evidence.PVCUID == "" {
+		t.Fatalf("binding evidence must carry the actual instance and source: %+v", evidence)
+	}
+}
+
+func TestSSDBindingNotReadyWhenObjectsAreMissing(t *testing.T) {
+	uid, gid := int64(10001), int64(10001)
+	capacity := int64(10 << 30)
+	user := state(false)
+	user.Users[0].SSD = &policy.SSDProjection{SpaceID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		OwnerID: testUser, Namespace: testNS, Status: "PROVISIONING", BackendReady: true,
+		Claim: "ssd-claim", PV: "ssd-pv", NFSServer: "10.0.0.213", NFSPath: "/data/lab-ssd/users/x",
+		UID: &uid, GID: &gid, Capacity: &capacity, Revision: 1}
+	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
+	policyAPI := &fakePolicy{state: user}
+	ctrl := newController(t, kubeAPI, policyAPI)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(policyAPI.bindingCalls) != 1 || policyAPI.bindingCalls[0].Ready {
+		t.Fatalf("missing objects must report not ready: %+v", policyAPI.bindingCalls)
+	}
+}
+
+func TestSSDObjectsAreSinglePerOwner(t *testing.T) {
+	uid, gid := int64(10001), int64(10001)
+	capacity := int64(10 << 30)
+	d := desired.State{}
+	u := desired.User{UserID: testUser, Status: "active", Tier: "basic", Revision: 1,
+		Quota: desired.Quota{CPUMillicores: 1000, MemoryBytes: 1 << 30, HomeStorageBytes: 100 << 30},
+		Home:  desired.Home{Claim: "home-claim", Ready: true},
+		SSD: &desired.SSD{BackendReady: true, Claim: "ssd-claim", PV: "ssd-pv",
+			NFSServer: "10.0.0.213", NFSPath: "/data/lab-ssd/users/x", UID: uid, GID: gid, CapacityBytes: capacity}}
+	objects := project.UserObjects(&d, u)
+	pvs, pvcs := 0, 0
+	for _, object := range objects {
+		switch object.Resource.Plural {
+		case "persistentvolumes":
+			pvs++
+		case "persistentvolumeclaims":
+			pvcs++
+		}
+	}
+	if pvs != 1 || pvcs != 1 {
+		t.Fatalf("one owner must get exactly one SSD PV and PVC, got %d/%d", pvs, pvcs)
+	}
+}
+
+type policySSDBinding struct {
+	OwnerID  string
+	Revision int64
+	Ready    bool
+	Evidence policy.SSDBindingEvidence
 }

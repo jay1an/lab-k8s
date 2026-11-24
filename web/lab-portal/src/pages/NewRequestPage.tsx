@@ -5,9 +5,12 @@ import { formatSpec } from '../api/client'
 import type { AccessRequest, CreateRequest, PoolId, ResourceSpec } from '../api/types'
 import { usePortal } from '../portal/PortalProvider'
 import { Alert, ErrorState, Field, PageHeader, Pill, Section } from '../components/ui'
-import { formatDuration, poolLabel } from '../lib/format'
+import { formatBytes, formatDuration, poolLabel } from '../lib/format'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
+import { useAsync } from '../hooks/useAsync'
+import { r15Client } from '../api/r15-adapter'
+import type { CreateRequestWithGPU } from '../api/gpu'
 
 interface FormState {
   pool: PoolId
@@ -51,6 +54,8 @@ export function NewRequestPage() {
   const [created, setCreated] = useState<AccessRequest | null>(null)
   const [replayed, setReplayed] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey)
+  const [gpuTypeId, setGpuTypeId] = useState('')
+  const gpuTypes = useAsync(() => r15Client(api).listGPUTypes(), [api])
 
   const pool = useMemo(() => pools.find((item) => item.id === form.pool), [pools, form.pool])
   const maxHours = pool ? Math.max(1, Math.floor((pool.max_lease_seconds ?? 0) / 3600)) : 72
@@ -64,28 +69,36 @@ export function NewRequestPage() {
     update({ pool: poolId, ...DEFAULTS[poolId] })
   }
 
+  const gpuTier = form.pool === 'gpu-premium' ? 'premium' : 'standard'
+  const eligibleTypes = (gpuTypes.data?.items ?? []).filter((type) => type.tier === gpuTier)
+  const selectedType = eligibleTypes.find((type) => type.type_id === gpuTypeId) ?? null
+  const gpuSelection = form.pool !== 'cpu' && selectedType && Number(form.gpu) > 0
+    ? { type_id: selectedType.type_id, count: Number(form.gpu) }
+    : undefined
   const spec: ResourceSpec = {
     cpu_millicores: Math.round(Number(form.vcpu || 0) * 1000),
     memory_bytes: Math.round(Number(form.memoryGib || 0) * 1024 ** 3),
-    gpu_standard: form.pool === 'gpu-standard' ? Number(form.gpu || 0) : 0,
-    gpu_premium: form.pool === 'gpu-premium' ? Number(form.gpu || 0) : 0,
+    // 型号选择与 spec 数量只保留一个来源，避免 gpu 与 spec 计数冲突。
+    gpu_standard: !gpuSelection && form.pool === 'gpu-standard' ? Number(form.gpu || 0) : 0,
+    gpu_premium: !gpuSelection && form.pool === 'gpu-premium' ? Number(form.gpu || 0) : 0,
   }
 
-  const validation = validate(form, spec, maxHours, closed)
+  const validation = validate(form, spec, maxHours, closed, selectedType)
 
   const submit = async () => {
     setAttempted(true)
     if (validation) return
     setBusy(true)
     setError(null)
-    const body: CreateRequest = {
+    const body: CreateRequestWithGPU = {
       pool: form.pool,
       spec,
       duration_seconds: Math.round(Number(form.hours) * 3600),
       reason: form.reason.trim(),
+      ...(gpuSelection ? { gpu: gpuSelection } : {}),
     }
     try {
-      const request = await api.createRequest(body, idempotencyKey)
+      const request = await api.createRequest(body as CreateRequest, idempotencyKey)
       setCreated(request)
       refreshPortalData()
       setReplayed(false)
@@ -240,24 +253,35 @@ export function NewRequestPage() {
             />
           </Field>
 
-          <Field
-            label={form.pool === 'gpu-premium' ? copy.requestForm.gpuPremium : copy.requestForm.gpuStandard}
-            hint={form.pool === 'cpu' ? copy.requestForm.cpuNoGpu : copy.requestForm.gpuHint}
-          >
-            <input
-              type="number"
-              min={0}
-              max={8}
-              step={1}
-              value={form.pool === 'cpu' ? '0' : form.gpu}
-              disabled={form.pool === 'cpu'}
-              onChange={(event) => update({ gpu: event.target.value })}
-            />
-          </Field>
+          {form.pool !== 'cpu' ? (
+            <Field label="GPU 型号" hint="standard/premium 只是资源池标签；必须选择具体型号与整卡数。" required>
+              <select value={gpuTypeId} onChange={(event) => setGpuTypeId(event.target.value)}>
+                <option value="">{gpuTypes.loading ? '读取型号目录…' : '选择型号'}</option>
+                {eligibleTypes.map((type) => {
+                  const unavailable = !type.schedulable || !type.capacity_known || !type.whole_card || type.mixed_card_node || type.available === null || type.available <= 0
+                  return (
+                    <option key={type.type_id} value={type.type_id} disabled={unavailable}>
+                      {type.product_name} · {type.whole_card ? '整卡' : '非整卡'} · {type.capacity_known && type.available !== null ? `可用 ${type.available}/${type.total ?? '—'}` : '容量未知'} · {type.schedulable ? '可调度' : '不可调度'}{type.mixed_card_node ? ' · 混卡不支持' : ''}
+                    </option>
+                  )
+                })}
+              </select>
+              {gpuTypes.error ? <span className="field-error">型号目录不可用，暂不能提交 GPU 申请。</span> : null}
+              {selectedType ? (
+                <span className="muted small">
+                  {selectedType.product_name}（{selectedType.type_id}） · 显存{' '}
+                  {selectedType.visible_memory_bytes ? `可见 ${formatBytes(selectedType.visible_memory_bytes)}` : selectedType.nominal_memory_bytes ? `标称 ${formatBytes(selectedType.nominal_memory_bytes)}` : '未提供'}
+                  {selectedType.mixed_card_node ? ' · 混卡节点不支持精确整卡分配' : ''}
+                </span>
+              ) : null}
+            </Field>
+          ) : null}
+          {form.pool !== 'cpu' ? (
+            <Field label="整卡数量" hint={selectedType?.capacity_known && selectedType.available !== null ? `当前目录可用 ${selectedType.available} 张；申请 201 不等于占卡。` : '容量未知时不能申请。'} required>
+              <input type="number" min={1} max={selectedType?.available ?? 8} step={1} value={form.gpu} onChange={(event) => update({ gpu: event.target.value })} />
+            </Field>
+          ) : null}
 
-          <Field label={copy.requestForm.scratch} hint={copy.requestForm.scratchHint}>
-            <input type="text" value={copy.requestForm.scratchValue} disabled />
-          </Field>
         </div>
 
         <Field label={copy.requestForm.reason} hint={copy.requestForm.reasonHint} required>
@@ -304,7 +328,7 @@ export function NewRequestPage() {
   )
 }
 
-function validate(form: FormState, spec: ResourceSpec, maxHours: number, closed: boolean): string | null {
+function validate(form: FormState, spec: ResourceSpec, maxHours: number, closed: boolean, selectedType: import('../api/environments').GPUType | null): string | null {
   if (closed) return '请选择已开放的资源池。'
   if (!form.reason.trim()) return '请填写申请用途。'
   if (form.reason.length > 2000) return '用途不能超过 2000 个字符。'
@@ -317,8 +341,12 @@ function validate(form: FormState, spec: ResourceSpec, maxHours: number, closed:
   const hours = Number(form.hours)
   if (!Number.isFinite(hours) || hours < 1 || hours > maxHours) return `时长需在 1 至 ${maxHours} 小时之间。`
   if (form.pool !== 'cpu') {
+    if (!selectedType) return '请选择具体 GPU 型号。'
+    if (!selectedType.schedulable || !selectedType.capacity_known || !selectedType.whole_card) return '该 GPU 型号当前不可调度或容量未知，不能申请。'
+    if (selectedType.mixed_card_node) return '该型号位于混卡节点，暂不支持精确整卡分配，不能申请。'
     const gpu = Number(form.gpu)
-    if (!Number.isInteger(gpu) || gpu < 0 || gpu > 8) return 'GPU 数量需为 0 至 8 的整数。'
+    if (!Number.isInteger(gpu) || gpu < 1) return '整卡数量需为正整数。'
+    if (selectedType.available === null || gpu > selectedType.available) return '整卡数量超过目录可用容量；容量未知不代表空闲。'
   }
   return null
 }

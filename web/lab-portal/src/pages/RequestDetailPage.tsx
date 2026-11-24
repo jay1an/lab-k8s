@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { formatSpec } from '../api/client'
+import { gpuRequestLabel, requestGPUType } from '../api/gpu'
+import { useGPUTypes } from '../hooks/useGPUTypes'
 import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
 import { requestTone } from '../components/tables'
@@ -12,6 +14,7 @@ import { refreshPortalData } from '../lib/refresh'
 export function RequestDetailPage() {
   const { requestId } = useParams<{ requestId: string }>()
   const { api } = usePortal()
+  const gpuTypes = useGPUTypes()
   const state = useAsync(() => api.getRequest(requestId ?? ''), [api, requestId])
   const [cancelOpen, setCancelOpen] = useState(false)
   const [reason, setReason] = useState('')
@@ -65,6 +68,12 @@ export function RequestDetailPage() {
                 <dt>{copy.requestDetail.spec}</dt>
                 <dd>{formatSpec(state.data.spec)}</dd>
               </div>
+              {state.data.spec.gpu_standard + state.data.spec.gpu_premium > 0 ? (
+                <div className="definition">
+                  <dt>GPU 型号</dt>
+                  <dd>{gpuRequestLabel(requestGPUType(state.data), state.data.spec.gpu_standard + state.data.spec.gpu_premium, gpuTypes.get(requestGPUType(state.data) ?? ''))}</dd>
+                </div>
+              ) : null}
               <div className="definition">
                 <dt>{copy.requestDetail.duration}</dt>
                 <dd>{formatDuration(state.data.duration_seconds)}</dd>

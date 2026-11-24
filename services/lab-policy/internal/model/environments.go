@@ -8,18 +8,22 @@ import (
 
 // GPUType is a verified hardware type; capacity_known=false has no usable number.
 type GPUType struct {
-	TypeID        string            `json:"type_id"`
-	Vendor        string            `json:"vendor"`
-	ProductName   string            `json:"product_name"`
-	MemoryBytes   int64             `json:"memory_bytes"`
-	WholeCard     bool              `json:"whole_card"`
-	Schedulable   bool              `json:"schedulable"`
-	MixedCardNode bool              `json:"mixed_card_node"`
-	CapacityKnown bool              `json:"capacity_known"`
-	Total         *int              `json:"total"`
-	Available     *int              `json:"available"`
-	NodeSelector  map[string]string `json:"node_selector"`
-	UpdatedAt     time.Time         `json:"updated_at"`
+	TypeID                string            `json:"type_id"`
+	Vendor                string            `json:"vendor"`
+	ProductName           string            `json:"product_name"`
+	MemoryBytes           int64             `json:"memory_bytes"`
+	NominalMemoryBytes    int64             `json:"nominal_memory_bytes"`
+	VisibleMemoryBytes    int64             `json:"visible_memory_bytes"`
+	Tier                  string            `json:"tier"`
+	WholeCard             bool              `json:"whole_card"`
+	Schedulable           bool              `json:"schedulable"`
+	MixedCardNode         bool              `json:"mixed_card_node"`
+	CapacityKnown         bool              `json:"capacity_known"`
+	NodeSelectorsVerified bool              `json:"node_selectors_verified"`
+	Total                 *int              `json:"total"`
+	Available             *int              `json:"available"`
+	NodeSelector          map[string]string `json:"node_selector"`
+	UpdatedAt             time.Time         `json:"updated_at"`
 }
 
 type Environment struct {

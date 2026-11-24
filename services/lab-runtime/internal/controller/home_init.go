@@ -1,0 +1,99 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+
+	"lab.example.org/lab-runtime/internal/policy"
+	"lab.example.org/lab-runtime/internal/project"
+)
+
+// ensureHomeInit runs a single controlled init Pod for a new empty claim. The
+// Pod uses the registered UID/GID and fsGroup, writes and removes a probe file,
+// and verifies its numeric owner; no recursive chown and no privileged
+// workspace is involved. A Succeeded Pod is reported to Policy's init endpoint
+// under the Home task lease.
+func (c *Controller) ensureHomeInit(ctx context.Context, task *policy.HomeTask, claim, pvcUID, namespace string, uid, gid int64) (bool, error) {
+	if c.HomeInitImage == "" {
+		return false, c.reportHomeTask(ctx, policy.HomeTaskReport{
+			TaskID: task.TaskID, CoderUserID: task.CoderUserID, Namespace: namespace,
+			Attempt: task.Attempt, LeaseID: task.LeaseID, WorkerID: task.WorkerID,
+			LeasedUntil: task.LeasedUntil, Status: "FAILED", Claim: claim,
+			Enforce: "longhorn", BackendKind: "longhorn",
+			ErrorCode: "init_image_missing", ErrorMessage: "operator Home init image is not configured", Retryable: true,
+		})
+	}
+	name := "home-init-" + plainUUID(task.CoderUserID)
+	labels := map[string]any{"lab.example/owner-id": task.CoderUserID,
+		"lab.example/home-init": "true", "lab.example/home-claim": claim, "lab.example/pvc-uid": pvcUID}
+	script := fmt.Sprintf(`set -eu
+test -d /home
+probe="/home/.lab-home-init-$$"
+printf 'ok\n' > "$probe"
+owner="$(stat -c %%u "$probe")"
+group="$(stat -c %%g "$probe")"
+rm -f "$probe"
+[ "$owner" = "%d" ] && [ "$group" = "%d" ]`, uid, gid)
+	pod := map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{"name": name, "namespace": namespace, "labels": labels},
+		"spec": map[string]any{
+			"restartPolicy":                 "Never",
+			"automountServiceAccountToken":  false,
+			"nodeSelector":                  map[string]any{"lab.example/role": "compute"},
+			"securityContext":               map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid, "fsGroup": gid, "seccompProfile": map[string]any{"type": "RuntimeDefault"}},
+			"containers": []any{map[string]any{
+				"name": "init-check", "image": c.HomeInitImage, "imagePullPolicy": "IfNotPresent",
+				"command": []any{"/bin/sh", "-c", script},
+				"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid,
+					"allowPrivilegeEscalation": false, "privileged": false, "readOnlyRootFilesystem": true,
+					"capabilities": map[string]any{"drop": []any{"ALL"}}},
+				"resources": map[string]any{"requests": map[string]any{"cpu": "10m", "memory": "16Mi"},
+					"limits": map[string]any{"cpu": "50m", "memory": "64Mi"}},
+				"volumeMounts": []any{map[string]any{"name": "home", "mountPath": "/home"}},
+			}},
+			"volumes": []any{map[string]any{"name": "home", "persistentVolumeClaim": map[string]any{"claimName": claim}}},
+		},
+	}
+	if _, err := c.Client.ApplyObject(ctx, "lab-runtime-home-init", project.PodResource, namespace, name, pod); err != nil {
+		return false, fmt.Errorf("apply home init pod: %w", err)
+	}
+	observed, ok, err := c.Client.GetObject(ctx, project.PodResource, namespace, name)
+	if err != nil {
+		return false, fmt.Errorf("read home init pod: %w", err)
+	}
+	if !ok {
+		return false, nil
+	}
+	phase := stringValue(nestedMap(observed, "status")["phase"])
+	switch phase {
+	case "Succeeded":
+		if err := c.StoragePolicy.InitHomeTask(ctx, task.TaskID, map[string]any{
+			"owner_id": task.CoderUserID, "attempt": task.Attempt, "lease_id": task.LeaseID,
+			"pvc_uid": pvcUID, "uid": uid, "gid": gid}); err != nil {
+			return false, fmt.Errorf("report home init: %w", err)
+		}
+		_ = c.Client.DeleteObject(ctx, project.PodResource, namespace, name)
+		return true, nil
+	case "Failed":
+		return false, c.reportHomeTask(ctx, policy.HomeTaskReport{
+			TaskID: task.TaskID, CoderUserID: task.CoderUserID, Namespace: namespace,
+			Attempt: task.Attempt, LeaseID: task.LeaseID, WorkerID: task.WorkerID,
+			LeasedUntil: task.LeasedUntil, Status: "FAILED", Claim: claim,
+			Enforce: "longhorn", BackendKind: "longhorn",
+			ErrorCode: "init_failed", ErrorMessage: "controlled Home initialization failed", Retryable: true,
+		})
+	default:
+		return false, nil
+	}
+}
+
+func plainUUID(id string) string {
+	out := ""
+	for _, r := range id {
+		if r != '-' {
+			out += string(r)
+		}
+	}
+	return out
+}

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
 import { HomeCard } from '../../components/HomeCard'
+import { SSDSection } from './SSDSection'
 import { CopyButton } from '../../components/CopyButton'
 import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from '../../components/ui'
 import { formatCpu, formatBytes, formatLimit, tierLabel } from '../../lib/format'
@@ -94,6 +95,7 @@ export function AdminUserPage() {
           </Section>
 
           <HomeSection user={state.data} onChanged={state.reload} />
+          <SSDSection user={state.data} />
         </>
       ) : null}
     </>

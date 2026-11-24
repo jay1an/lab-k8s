@@ -1,0 +1,10 @@
+ALTER TABLE home_backups ADD COLUMN IF NOT EXISTS attempt integer NOT NULL DEFAULT 0;
+ALTER TABLE home_backups ADD COLUMN IF NOT EXISTS lease_id uuid;
+ALTER TABLE home_backups ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+ALTER TABLE home_backups ADD COLUMN IF NOT EXISTS worker_id text NOT NULL DEFAULT '';
+ALTER TABLE home_backups ADD COLUMN IF NOT EXISTS backend_kind text NOT NULL DEFAULT 'longhorn';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS initialized boolean NOT NULL DEFAULT false;
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS initialized_at timestamptz;
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS init_pvc_uid text NOT NULL DEFAULT '';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS init_uid integer;
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS init_gid integer;

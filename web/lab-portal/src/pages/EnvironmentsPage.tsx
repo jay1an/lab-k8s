@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
-import { environmentsApi } from "../api/environments";
+import { r15Client } from "../api/r15-adapter";
 import { ApiError } from "../api/client";
 import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from "../components/ui";
 import { copy } from "../i18n/zh";
@@ -8,8 +8,9 @@ import { usePortal } from "../portal/PortalProvider";
 
 
 export function EnvironmentsPage() {
-  const { env } = usePortal();
-  const state = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : environmentsApi.listEnvironments(), [env.mode]);
+  const { api, env } = usePortal();
+  const client = r15Client(api);
+  const state = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : client.listEnvironments(), [env.mode]);
   const unavailable = state.error instanceof ApiError && (state.error.status === 404 || state.error.status === 501);
   const items = state.data?.items ?? [];
 
@@ -31,7 +32,7 @@ export function EnvironmentsPage() {
         ) : null}
         {items.map((env) => (
           <article className="node-card" key={env.environment_id}>
-            <header className="node-head"><div><h3>{env.name}</h3><p className="muted small">{env.environment_id} · {env.series}</p></div></header>
+            <header className="node-head"><div><h3><Link to={`/environments/${env.environment_id}`}>{env.name}</Link></h3><p className="muted small">{env.environment_id} · {env.series}</p></div></header>
             <p>{env.description}</p>
             <ul className="plain-list">
               {env.versions.filter((v) => v.status === "published").map((v) => (

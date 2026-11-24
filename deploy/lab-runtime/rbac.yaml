@@ -42,12 +42,25 @@ rules:
   - apiGroups: [""]
     resources: ["pods", "persistentvolumeclaims", "services"]
     verbs: ["get", "list", "watch"]
+  # R16H: the controller owns the per-owner Retain RWX SSD PV/PVC. Names and
+  # owner labels come from the trusted desired state; admission rejects foreign
+  # claims and the controller never adopts an object with a different owner.
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
   - apiGroups: ["apps"]
     resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]
     verbs: ["get", "list", "watch"]
+  # R21: standard Longhorn Snapshot/Backup/RecurringJob objects for Home backup.
+  - apiGroups: ["longhorn.io"]
+    resources: ["snapshots", "backups", "recurringjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create"]
@@ -90,6 +103,10 @@ rules:
     verbs: ["get", "list", "watch"]
   # Terraform refreshes the deployment it owns; the Coder server may read
   # events for diagnostics.
+  # R21: standard Longhorn Snapshot/Backup/RecurringJob objects for Home backup.
+  - apiGroups: ["longhorn.io"]
+    resources: ["snapshots", "backups", "recurringjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["get", "list", "watch"]

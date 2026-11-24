@@ -103,7 +103,11 @@ type Spec struct {
 	MemoryBytes   int64 `json:"memory_bytes"`
 	GPUStandard   int   `json:"gpu_standard"`
 	GPUPremium    int   `json:"gpu_premium"`
-	ScratchBytes  int64 `json:"scratch_bytes,omitempty"`
+	// GPUTypeID is the trusted catalog type for a typed GPU request. The
+	// standard/premium counters remain the total-budget buckets; the type is
+	// never inferred from a user label or image.
+	GPUTypeID    string `json:"gpu_type_id,omitempty"`
+	ScratchBytes int64  `json:"scratch_bytes,omitempty"`
 }
 
 // Add sums two specs dimension by dimension.
@@ -113,6 +117,7 @@ func (s Spec) Add(o Spec) Spec {
 		MemoryBytes:   s.MemoryBytes + o.MemoryBytes,
 		GPUStandard:   s.GPUStandard + o.GPUStandard,
 		GPUPremium:    s.GPUPremium + o.GPUPremium,
+		GPUTypeID:     s.GPUTypeID,
 		ScratchBytes:  s.ScratchBytes + o.ScratchBytes,
 	}
 }

@@ -48,7 +48,8 @@ type Server struct {
 	Resources  ResourceSnapshotReader
 	Workspaces WorkspaceAccessReader
 	// CoderAccessURL is the configured public Coder origin (scheme, host, port).
-	CoderAccessURL *url.URL
+	CoderAccessURL   *url.URL
+	HomeBackupTarget string
 	// CoderAppHostname is the separately configured app wildcard,
 	// for example "*.apps.lab.internal". It is never derived from a response.
 	CoderAppHostname string
@@ -213,12 +214,18 @@ func (s *Server) handleGetRequest(w http.ResponseWriter, r *http.Request, id *au
 	writeJSON(w, http.StatusOK, requestView(*req))
 }
 
+type gpuSelection struct {
+	TypeID string `json:"type_id"`
+	Count  int    `json:"count"`
+}
+
 type createRequestBody struct {
-	Pool            model.PoolID `json:"pool"`
-	Spec            model.Spec   `json:"spec"`
-	DurationSeconds int64        `json:"duration_seconds"`
-	Reason          string       `json:"reason"`
-	WorkspaceID     *uuid.UUID   `json:"workspace_id"`
+	Pool            model.PoolID  `json:"pool"`
+	Spec            model.Spec    `json:"spec"`
+	GPU             *gpuSelection `json:"gpu,omitempty"`
+	DurationSeconds int64         `json:"duration_seconds"`
+	Reason          string        `json:"reason"`
+	WorkspaceID     *uuid.UUID    `json:"workspace_id"`
 }
 
 func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -229,6 +236,35 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 	var body createRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if body.GPU != nil {
+		if body.GPU.Count < 1 || body.GPU.Count > 16 || body.Pool == model.PoolCPU {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "GPU selection requires a GPU pool and whole-card count"))
+			return
+		}
+		body.Spec.GPUTypeID = body.GPU.TypeID
+		if body.Pool == model.PoolGPUPremium {
+			body.Spec.GPUPremium = body.GPU.Count
+		} else {
+			body.Spec.GPUStandard = body.GPU.Count
+		}
+	}
+	if body.Spec.GPUStandard+body.Spec.GPUPremium > 0 && body.Spec.GPUTypeID == "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_type_id is required for a GPU request"))
+		return
+	}
+	if body.Spec.GPUTypeID != "" {
+		gt, err := s.Store.GetGPUType(r.Context(), body.Spec.GPUTypeID)
+		if err != nil || !gt.Schedulable || !gt.WholeCard || !gt.CapacityKnown ||
+			gt.Available == nil || *gt.Available < body.Spec.GPUStandard+body.Spec.GPUPremium ||
+			(body.Pool == model.PoolGPUPremium) != (gt.Tier == "premium") {
+			writeErr(w, r, model.NewError(model.CodeConflict, "the requested GPU type is unknown, unschedulable, or out of capacity"))
+			return
+		}
+	}
+	if body.Spec.ScratchBytes > 0 {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "scratch is disabled for this round"))
 		return
 	}
 	if body.Pool == model.PoolSystem || !body.Pool.Valid() {

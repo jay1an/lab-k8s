@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -100,16 +101,30 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO ssd_backends
+		(backend_id,node,mountpoint,storage_root,filesystem_uuid,uid,gid,project_id,inode_limit,
+		 backup_profile_id,capacity_bytes,committed_bytes,verified,updated_at)
+		VALUES ('test-ssd-a','test-node-a','/data','/data/lab-ssd','11111111-1111-4111-8111-111111111111',
+		 10001,10001,100001,1000000,'test-nas',1099511627776,0,true,now()) ON CONFLICT (backend_id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO gpu_types (type_id,vendor,product_name,memory_bytes,nominal_memory_bytes,visible_memory_bytes,tier,whole_card,
+		schedulable,capacity_known,node_selectors_verified,total,available,node_selector,observed_at)
+		VALUES ('test-t4-16gb','NVIDIA','Test T4',16106127360,17179869184,16106127360,'standard',true,true,true,true,4,4,'{"lab.example/gpu-model":"Tesla-T4"}'::jsonb, now())
+		ON CONFLICT (type_id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	fc := &fakeCoder{sessions: map[string]coder.User{}, ws: map[uuid.UUID]coder.Workspace{},
 		builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}, templates: map[uuid.UUID]coder.TemplateVersion{}}
 	s := &httpapi.Server{
 		Store: st, Coder: fc,
-		Tokens:         map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
-		CSRFKey:        []byte("test-csrf-key-0123456789abcdef0123"),
-		AllowedOrigins: []string{"https://lab.example"},
-		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Now:            func() time.Time { return now },
+		Tokens:           map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
+		CSRFKey:          []byte("test-csrf-key-0123456789abcdef0123"),
+		AllowedOrigins:   []string{"https://lab.example"},
+		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		HomeBackupTarget: os.Getenv("LAB_HOME_BACKUP_TARGET"),
+		Now:              func() time.Time { return now },
 	}
 	pub := httptest.NewServer(s.PublicHandler())
 	intern := httptest.NewServer(s.InternalHandler())
@@ -610,4 +625,47 @@ func TestDifferentBuildsDoNotShareReservation(t *testing.T) {
 	if first == second {
 		t.Fatalf("two builds shared one reservation: %s", first)
 	}
+}
+
+func registerTestSSDIdentity(t *testing.T, e *env, owner uuid.UUID) {
+	t.Helper()
+	if err := e.st.RegisterSSDIdentity(context.Background(), owner, "test-ssd-a", 10001, 10001, 100001, e.now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testBackendEvidence() map[string]any {
+	return map[string]any{
+		"backend_id": "test-ssd-a", "node": "test-node-a", "mountpoint": "/data",
+		"storage_root": "/data/lab-ssd", "filesystem_uuid": "11111111-1111-4111-8111-111111111111",
+		"uid": 10001, "gid": 10001, "project_id": 100001,
+		"quota_bytes": int64(1 << 40), "inode_limit": 1000000,
+		"project_readback": map[string]any{"projectID": 100001, "inherit": true},
+		"owner_readback":   map[string]any{"uid": 10001, "gid": 10001},
+		"quota_readback":   map[string]any{"blocks": 1073741824, "softBlocks": 1073741824, "inodes": 1000000, "softInodes": 1000000},
+		"export_state":     "READY",
+	}
+}
+
+func testBindingPayload(t *testing.T, e *env, owner uuid.UUID, revision int64) map[string]any {
+	t.Helper()
+	space, err := e.st.GetSSDSpace(context.Background(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend, err := e.st.SSDBackendForSpace(context.Background(), space.SpaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := uuid.New()
+	desired := int64(0)
+	if space.DesiredBytes != nil {
+		desired = *space.DesiredBytes
+	}
+	return map[string]any{"owner_id": owner, "revision": revision, "ready": true,
+		"evidence": map[string]any{"space_id": space.SpaceID, "bound": true,
+			"pv": space.PVName, "claim": space.Claim, "claim_ref_name": space.Claim,
+			"claim_ref_namespace": space.Namespace, "pv_uid": uuid.New(), "pvc_uid": uid,
+			"claim_ref_uid": uid, "server": backend.NFSServer, "share": space.StoragePath,
+			"capacity_bytes": desired}}
 }

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { ApiError } from '../../api'
 import type { AccessRequest } from '../../api/types'
 import { formatSpec } from '../../api/client'
+import { gpuRequestLabel, requestGPUType } from '../../api/gpu'
+import { useGPUTypes } from '../../hooks/useGPUTypes'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
 import { requestTone } from '../../components/tables'
@@ -19,6 +21,7 @@ function localInput(date: Date): string {
 
 export function AdminApprovalsPage() {
   const { api, me } = usePortal()
+  const gpuTypes = useGPUTypes()
   const state = useAsync(() => api.adminListRequests({ status: ['PENDING'], limit: 100 }), [api])
   const [selected, setSelected] = useState<AccessRequest | null>(null)
   const [mode, setMode] = useState<Mode>('approve')
@@ -123,7 +126,7 @@ export function AdminApprovalsPage() {
                     <span className="muted small"> @{request.subject?.username ?? request.subject_id.slice(0, 8)}</span>
                   </h3>
                   <p className="muted">
-                    {poolLabel(request.pool)} · {formatSpec(request.spec)} · {formatDuration(request.duration_seconds)}
+                    {poolLabel(request.pool)} · {formatSpec(request.spec)}{request.spec.gpu_standard + request.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(request), request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(requestGPUType(request) ?? ''))}` : ''} · {formatDuration(request.duration_seconds)}
                   </p>
                   <p className="queue-reason">{request.reason || '未填写用途。'}</p>
                 </div>
@@ -147,7 +150,7 @@ export function AdminApprovalsPage() {
       {selected ? (
         <Modal
           title={mode === 'approve' ? copy.admin.approveTitle : copy.admin.rejectTitle}
-          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${formatSpec(selected.spec)}`}
+          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${formatSpec(selected.spec)}${selected.spec.gpu_standard + selected.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(selected), selected.spec.gpu_standard + selected.spec.gpu_premium, gpuTypes.get(requestGPUType(selected) ?? ''))}` : ''}`}
           onClose={close}
           footer={
             <>

@@ -97,6 +97,8 @@ type SecurityContext struct {
 	ReadOnlyRootFilesystem   *bool          `json:"readOnlyRootFilesystem"`
 	RunAsNonRoot             *bool          `json:"runAsNonRoot"`
 	RunAsUser                *int64         `json:"runAsUser"`
+	RunAsGroup               *int64         `json:"runAsGroup"`
+	SupplementalGroups       []int64        `json:"supplementalGroups"`
 	Capabilities             *Capabilities  `json:"capabilities"`
 	SeccompProfile           *Seccomp       `json:"seccompProfile"`
 	ProcMount                *string        `json:"procMount"`
@@ -116,9 +118,12 @@ type Seccomp struct {
 
 // PodSecurityContext is the subset of pod securityContext the policy needs.
 type PodSecurityContext struct {
-	RunAsNonRoot   *bool            `json:"runAsNonRoot"`
-	RunAsUser      *int64           `json:"runAsUser"`
-	SeccompProfile *Seccomp         `json:"seccompProfile"`
+	RunAsNonRoot       *bool            `json:"runAsNonRoot"`
+	RunAsUser          *int64           `json:"runAsUser"`
+	RunAsGroup         *int64           `json:"runAsGroup"`
+	SupplementalGroups []int64          `json:"supplementalGroups"`
+	FSGroup            *int64           `json:"fsGroup"`
+	SeccompProfile     *Seccomp         `json:"seccompProfile"`
 	WindowsOptions map[string]any   `json:"windowsOptions"`
 	Sysctls        []map[string]any `json:"sysctls"`
 }

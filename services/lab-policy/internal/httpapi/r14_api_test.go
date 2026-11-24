@@ -37,8 +37,8 @@ func TestAdminHomeQuotaRequiresAdminAndQueuesResize(t *testing.T) {
 	}
 	var out struct {
 		Home struct {
-			Status          string  `json:"status"`
-			HardLimitBytes  *int64  `json:"quota"`
+			Status         string `json:"status"`
+			HardLimitBytes *int64 `json:"quota"`
 		} `json:"home"`
 	}
 	_ = json.Unmarshal(resp, &out)

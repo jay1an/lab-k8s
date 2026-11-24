@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Section, Skeleton } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
-import { environmentsApi } from "../api/environments";
+import { r15Client } from "../api/r15-adapter";
 import { ApiError } from "../api/client";
 import { copy } from "../i18n/zh";
 import { usePortal } from "../portal/PortalProvider";
 
 
 export function ImageRequestPage() {
-  const { env } = usePortal();
+  const { api, env } = usePortal();
+  const client = r15Client(api);
   const [purpose, setPurpose] = useState("");
   const [software, setSoftware] = useState("");
   const [base, setBase] = useState("");
@@ -18,7 +19,7 @@ export function ImageRequestPage() {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const requests = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : environmentsApi.listMyImageRequests(), [env.mode]);
+  const requests = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : client.listMyImageRequests(), [env.mode]);
 
   const submit = async () => {
     if (!purpose.trim() || !software.trim() || !base.trim()) {
@@ -38,7 +39,7 @@ export function ImageRequestPage() {
         return { name, version };
       });
       const fullPurpose = notes.trim() ? `${purpose.trim()}\n\n${copy.environments.notes}：${notes.trim()}` : purpose.trim();
-      await environmentsApi.createImageRequest({ purpose: fullPurpose, base_environment: base.trim(), packages, gpu_required: gpu, nvcc_required: nvcc }, crypto.randomUUID());
+      await client.createImageRequest({ purpose: fullPurpose, base_environment: base.trim(), packages, gpu_required: gpu, nvcc_required: nvcc }, crypto.randomUUID());
       setPurpose(""); setSoftware(""); setBase(""); setNotes(""); setGpu(false); setNvcc(false);
       requests.reload();
     } catch (reason) {
@@ -94,7 +95,7 @@ export function ImageRequestPage() {
               <div><h3>{request.purpose}</h3><p className="muted small">{request.base_environment || "—"} · {request.status}</p></div>
               {request.status === "pending" ? (
                 <button type="button" className="btn btn-small btn-secondary" onClick={async () => {
-                  await environmentsApi.cancelImageRequest(request.request_id, "requested by user", crypto.randomUUID());
+                  await client.cancelImageRequest(request.request_id, "requested by user", crypto.randomUUID());
                   requests.reload();
                 }}>{copy.environments.cancel}</button>
               ) : null}

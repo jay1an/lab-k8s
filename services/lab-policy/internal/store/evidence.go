@@ -301,6 +301,9 @@ func (s *PG) releaseByEvidence(ctx context.Context, resID uuid.UUID, reason mode
 	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
 		return err
 	}
+	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=$2, release_reason=$3 WHERE id=$1`,
 		resID, now, reason); err != nil {
 		return err
@@ -401,6 +404,9 @@ func (s *PG) ReleaseInstance(ctx context.Context, req ReleasedRequest, now time.
 		return false, nil, err
 	}
 	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
+		return false, nil, err
+	}
+	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
 		return false, nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=$2, release_reason=$3 WHERE id=$1`,

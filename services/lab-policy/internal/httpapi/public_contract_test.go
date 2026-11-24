@@ -21,7 +21,7 @@ func TestRequestDetailIncludesPublicApprovalDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := e.userDo(t, "POST", "/api/v2/lab/platform/requests", session, map[string]any{
-		"pool": "gpu-standard", "spec": map[string]any{"cpu_millicores": 1000, "memory_bytes": 1 << 30, "gpu_standard": 1},
+		"pool": "gpu-standard", "spec": map[string]any{"cpu_millicores": 1000, "memory_bytes": 1 << 30, "gpu_standard": 1, "gpu_type_id": "test-t4-16gb"},
 		"duration_seconds": 3600, "reason": "GPU experiment",
 	})
 	if code != http.StatusCreated {

@@ -137,11 +137,26 @@ func run(logger *slog.Logger) error {
 		ProvisionerNamespace: envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
 		ProvisionerSA:        envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
 		CoderAccessURL:       parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
+		HomeBackupTarget:     os.Getenv("LAB_HOME_BACKUP_TARGET"),
 		CoderAppHostname:     os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
 		Workspaces:           workspaceReader,
 		Logger:               logger,
 	}
 
+	if raw := os.Getenv("LAB_POLICY_SSD_SYNC_INTERVAL"); raw != "" {
+		secs, err := strconv.Atoi(raw)
+		if err != nil || secs < 0 {
+			return errors.New("LAB_POLICY_SSD_SYNC_INTERVAL must be a non-negative integer")
+		}
+		srv.StartSSDSyncScheduler(ctx, time.Duration(secs)*time.Second)
+	}
+	if raw := os.Getenv("LAB_POLICY_GPU_REFRESH_INTERVAL"); raw != "" {
+		secs, err := strconv.Atoi(raw)
+		if err != nil || secs < 0 {
+			return errors.New("LAB_POLICY_GPU_REFRESH_INTERVAL must be a non-negative integer")
+		}
+		srv.StartGPURefresh(ctx, time.Duration(secs)*time.Second)
+	}
 	public := &http.Server{
 		Addr:              publicAddr,
 		Handler:           srv.PublicHandler(),

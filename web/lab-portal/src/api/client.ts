@@ -8,6 +8,9 @@ import type {
   WorkspaceList,
   WorkspaceListParams,
 } from './resources-types'
+import type { Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate, GPUType } from './environments'
+import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
+import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
 import type {
   AccessRequest,
   AdminRequestListParams,
@@ -98,6 +101,32 @@ export interface PortalApi {
   getResourceSnapshot(): Promise<ResourceSnapshot>
   listMyWorkspaces(params?: WorkspaceListParams): Promise<WorkspaceList>
   getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections>
+  listGPUTypes?(): Promise<{ items: GPUType[] }>
+  listEnvironments?(): Promise<{ items: Environment[] }>
+  getEnvironment?(id: string): Promise<Environment>
+  listMyImageRequests?(): Promise<{ items: ImageRequest[] }>
+  createImageRequest?(body: ImageRequestCreate, idempotencyKey: string): Promise<ImageRequest>
+  cancelImageRequest?(id: string, reason: string, idempotencyKey: string): Promise<ImageRequest>
+  adminListImageRequests?(): Promise<{ items: ImageRequest[] }>
+  adminReviewImageRequest?(id: string, decision: 'approve' | 'reject', reason: string, idempotencyKey: string): Promise<ImageRequest>
+  adminProgressImageRequest?(id: string, state: 'building' | 'testing' | 'available' | 'failed', reason: string, versionId: string | null, idempotencyKey: string): Promise<ImageRequest>
+  adminListEnvironments?(): Promise<{ items: Environment[] }>
+  adminCreateEnvironment?(body: { environment_id: string; name: string; series: string; description?: string }, idempotencyKey: string): Promise<Environment>
+  adminCreateEnvironmentVersion?(environmentId: string, body: Record<string, unknown>, idempotencyKey: string): Promise<EnvironmentVersion>
+  adminPublishEnvironmentVersion?(environmentId: string, versionId: string, reason: string, idempotencyKey: string): Promise<EnvironmentVersion>
+  adminSetEnvironmentVersionStatus?(environmentId: string, versionId: string, status: 'deprecated' | 'revoked', reason: string, idempotencyKey: string): Promise<EnvironmentVersion>
+  getMySSD?(): Promise<SSDSpace>
+  getMySSDSyncSettings?(): Promise<SSDSyncSettings>
+  updateMySSDSyncSettings?(body: SSDSyncSettingsInput, idempotencyKey: string): Promise<SSDSyncSettings>
+  requestMySSDSync?(idempotencyKey: string): Promise<SSDSyncTask>
+  adminGetSSD?(coderUserId: string): Promise<SSDSpace>
+  adminSetSSDDesired?(coderUserId: string, desiredBytes: number, reason: string, idempotencyKey: string): Promise<SSDSpace>
+  adminProvisionSSD?(coderUserId: string, idempotencyKey: string): Promise<SSDTask>
+  adminListSSDTasks?(): Promise<{ items: SSDTask[] }>
+  getMyHomeBackupSettings?(): Promise<HomeBackupSettings>
+  updateMyHomeBackupSettings?(body: HomeBackupSettingsInput, idempotencyKey: string): Promise<HomeBackupSettings>
+  getMyHomeBackupStatus?(): Promise<HomeBackupStatus>
+  requestMyHomeBackup?(idempotencyKey: string): Promise<HomeBackupTask>
 }
 
 type QueryValue = string | number | boolean | null | undefined | Array<string | number>
@@ -135,7 +164,7 @@ export class LiveApi implements PortalApi {
   }
 
   private async request<T>(
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT',
     path: string,
     options: {
       query?: Record<string, QueryValue>
@@ -357,6 +386,61 @@ export class LiveApi implements PortalApi {
 
   getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections> {
     return this.request<WorkspaceConnections>('GET', `/workspaces/${encodeURIComponent(workspaceId)}/connections`)
+  }
+
+  listGPUTypes(): Promise<{ items: GPUType[] }> { return this.request('GET', '/gpu-types') }
+  listEnvironments(): Promise<{ items: Environment[] }> { return this.request('GET', '/environments') }
+  getEnvironment(id: string): Promise<Environment> { return this.request('GET', `/environments/${encodeURIComponent(id)}`) }
+  listMyImageRequests(): Promise<{ items: ImageRequest[] }> { return this.request('GET', '/image-requests') }
+  createImageRequest(body: ImageRequestCreate, idempotencyKey: string): Promise<ImageRequest> {
+    return this.request('POST', '/image-requests', { body, idempotencyKey, csrf: true })
+  }
+  cancelImageRequest(id: string, reason: string, idempotencyKey: string): Promise<ImageRequest> {
+    return this.request('POST', `/image-requests/${encodeURIComponent(id)}/cancel`, { body: { reason }, idempotencyKey, csrf: true })
+  }
+  adminListImageRequests(): Promise<{ items: ImageRequest[] }> { return this.request('GET', '/admin/image-requests') }
+  adminReviewImageRequest(id: string, decision: 'approve' | 'reject', reason: string, idempotencyKey: string): Promise<ImageRequest> {
+    return this.request('POST', `/admin/image-requests/${encodeURIComponent(id)}/review`, { body: { decision, reason }, idempotencyKey, csrf: true })
+  }
+  adminProgressImageRequest(id: string, state: 'building' | 'testing' | 'available' | 'failed', reason: string, versionId: string | null, idempotencyKey: string): Promise<ImageRequest> {
+    return this.request('POST', `/admin/image-requests/${encodeURIComponent(id)}/progress`, { body: { state, reason, delivered_environment_version_id: versionId ?? undefined }, idempotencyKey, csrf: true })
+  }
+  adminListEnvironments(): Promise<{ items: Environment[] }> { return this.request('GET', '/admin/environments') }
+  adminCreateEnvironment(body: { environment_id: string; name: string; series: string; description?: string }, idempotencyKey: string): Promise<Environment> {
+    return this.request('POST', '/admin/environments', { body, idempotencyKey, csrf: true })
+  }
+  adminCreateEnvironmentVersion(environmentId: string, body: Record<string, unknown>, idempotencyKey: string): Promise<EnvironmentVersion> {
+    return this.request('POST', `/admin/environments/${encodeURIComponent(environmentId)}/versions`, { body, idempotencyKey, csrf: true })
+  }
+  adminPublishEnvironmentVersion(environmentId: string, versionId: string, reason: string, idempotencyKey: string): Promise<EnvironmentVersion> {
+    return this.request('POST', `/admin/environments/${encodeURIComponent(environmentId)}/versions/${encodeURIComponent(versionId)}/publish`, { body: { reason }, idempotencyKey, csrf: true })
+  }
+  adminSetEnvironmentVersionStatus(environmentId: string, versionId: string, status: 'deprecated' | 'revoked', reason: string, idempotencyKey: string): Promise<EnvironmentVersion> {
+    return this.request('POST', `/admin/environments/${encodeURIComponent(environmentId)}/versions/${encodeURIComponent(versionId)}/status`, { body: { status, reason }, idempotencyKey, csrf: true })
+  }
+  getMySSD(): Promise<SSDSpace> { return this.request('GET', '/me/ssd') }
+  getMySSDSyncSettings(): Promise<SSDSyncSettings> { return this.request('GET', '/me/ssd/sync-settings') }
+  updateMySSDSyncSettings(body: SSDSyncSettingsInput, idempotencyKey: string): Promise<SSDSyncSettings> {
+    return this.request('PUT', '/me/ssd/sync-settings', { body, idempotencyKey, csrf: true })
+  }
+  requestMySSDSync(idempotencyKey: string): Promise<SSDSyncTask> {
+    return this.request('POST', '/me/ssd/sync', { idempotencyKey, csrf: true })
+  }
+  adminGetSSD(coderUserId: string): Promise<SSDSpace> { return this.request('GET', `/admin/users/${encodeURIComponent(coderUserId)}/ssd`) }
+  adminSetSSDDesired(coderUserId: string, desiredBytes: number, reason: string, idempotencyKey: string): Promise<SSDSpace> {
+    return this.request('PATCH', `/admin/users/${encodeURIComponent(coderUserId)}/ssd`, { body: { desired_bytes: desiredBytes, reason }, idempotencyKey, csrf: true })
+  }
+  adminProvisionSSD(coderUserId: string, idempotencyKey: string): Promise<SSDTask> {
+    return this.request('POST', `/admin/users/${encodeURIComponent(coderUserId)}/ssd/provision`, { idempotencyKey, csrf: true })
+  }
+  adminListSSDTasks(): Promise<{ items: SSDTask[] }> { return this.request('GET', '/admin/ssd/tasks') }
+  getMyHomeBackupSettings(): Promise<HomeBackupSettings> { return this.request('GET', '/me/home/backup-settings') }
+  updateMyHomeBackupSettings(body: HomeBackupSettingsInput, idempotencyKey: string): Promise<HomeBackupSettings> {
+    return this.request('PUT', '/me/home/backup-settings', { body, idempotencyKey, csrf: true })
+  }
+  getMyHomeBackupStatus(): Promise<HomeBackupStatus> { return this.request('GET', '/me/home/backups') }
+  requestMyHomeBackup(idempotencyKey: string): Promise<HomeBackupTask> {
+    return this.request('POST', '/me/home/backups', { idempotencyKey, csrf: true })
   }
 }
 

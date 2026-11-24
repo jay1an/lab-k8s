@@ -54,10 +54,16 @@ type config struct {
 	policyURL   string
 	policyToken string
 
-	leaseName     string
-	leaseDuration time.Duration
-	identity      string
-	pilotOwners   string
+	leaseName         string
+	leaseDuration     time.Duration
+	identity          string
+	pilotOwners       string
+	ssdStorageClass   string
+	storagePolicyURL  string
+	storageTokenFile  string
+	workerID          string
+	longhornNamespace string
+	homeInitImage     string
 
 	allowHumanAdmins bool
 	debug            bool
@@ -84,6 +90,18 @@ func run() error {
 		return err
 	}
 	policyClient := policy.New(cfg.policyURL, token)
+	storageURL := cfg.storagePolicyURL
+	if storageURL == "" {
+		storageURL = cfg.policyURL
+	}
+	var storageClient *policy.Client
+	if cfg.storageTokenFile != "" {
+		storageToken, err := loadToken(cfg.storageTokenFile)
+		if err != nil {
+			return fmt.Errorf("load storage token: %w", err)
+		}
+		storageClient = policy.New(storageURL, storageToken)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -91,13 +109,18 @@ func run() error {
 	})
 
 	ctrl := &controller.Controller{
-		Client:      client,
-		Policy:      policyClient,
-		Store:       controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
-		Interval:    cfg.interval,
-		Namespace:   cfg.namespace,
-		Logger:      logger,
-		PilotOwners: splitOwners(cfg.pilotOwners),
+		Client:            client,
+		Policy:            policyClient,
+		Store:             controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
+		Interval:          cfg.interval,
+		Namespace:         cfg.namespace,
+		Logger:            logger,
+		PilotOwners:       splitOwners(cfg.pilotOwners),
+		SSDStorageClass:   cfg.ssdStorageClass,
+		StoragePolicy:     storageClient,
+		WorkerID:          cfg.workerID,
+		LonghornNamespace: cfg.longhornNamespace,
+		HomeInitImage:     cfg.homeInitImage,
 	}
 
 	if err := registerServices(mux, cfg, client, token, ctrl); err != nil {
@@ -173,7 +196,7 @@ func registerServices(mux *http.ServeMux, cfg config, client *kube.Client, token
 	var handler *admission.Handler
 	if cfg.mode == "all" || cfg.mode == "admission" {
 		handler = &admission.Handler{
-			Client: client, Decisions: decision.StrictProvider{Inner: decision.HTTPProvider{BaseURL: cfg.policyURL, Token: token}},
+			Client: client, HomeInitImage: cfg.homeInitImage, Decisions: decision.StrictProvider{Inner: decision.HTTPProvider{BaseURL: cfg.policyURL, Token: token}},
 			Timeout: cfg.timeout, NamespaceTTL: 5 * time.Second, Namespace: cfg.namespace,
 			ServiceAccount: cfg.serviceAcc, ProvisionerNamespace: cfg.provisionerNamespace,
 			ProvisionerServiceAccount: cfg.provisionerSA, AllowHumanAdmins: cfg.allowHumanAdmins,
@@ -240,6 +263,13 @@ func parseFlags() config {
 	flag.StringVar(&cfg.leaseName, "lease-name", "lab-runtime", "leader election lease name")
 	flag.DurationVar(&cfg.leaseDuration, "lease-duration", 30*time.Second, "leader lease duration")
 	flag.StringVar(&cfg.identity, "identity", envOr("POD_NAME", ""), "leader identity")
+	flag.StringVar(&cfg.storagePolicyURL, "storage-policy-url", envOr("LAB_STORAGE_POLICY_URL", ""), "storage-role policy URL for Home tasks")
+	flag.StringVar(&cfg.storageTokenFile, "storage-token-file", envOr("LAB_STORAGE_TOKEN_FILE", ""), "file holding the storage role bearer token")
+	flag.StringVar(&cfg.workerID, "worker-id", envOr("POD_NAME", ""), "storage task worker id")
+	flag.StringVar(&cfg.longhornNamespace, "longhorn-namespace", envOr("LONGHORN_NAMESPACE", "longhorn-system"), "Longhorn CR namespace")
+	flag.StringVar(&cfg.homeInitImage, "home-init-image", envOr("LAB_HOME_INIT_IMAGE", ""), "controlled Home initialization image")
+	flag.StringVar(&cfg.ssdStorageClass, "ssd-storage-class", envOr("LAB_RUNTIME_SSD_STORAGE_CLASS", ""),
+		"StorageClass rendered into new SSD PV/PVC objects (empty keeps the legacy static class)")
 	flag.StringVar(&cfg.pilotOwners, "pilot-owners", envOr("LAB_RUNTIME_PILOT_OWNERS", ""),
 		"comma separated Coder user ids the controller and admission manage (empty keeps legacy all-users)")
 	flag.BoolVar(&cfg.allowHumanAdmins, "allow-human-admins", false, "allow cluster administrators to create workloads in workspace namespaces")

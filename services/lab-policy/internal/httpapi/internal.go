@@ -228,29 +228,72 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 		writeErr(w, r, decision.Err)
 		return
 	}
-	// Persist the trusted binding before the template may create anything. A
-	// post-create binding alone would leave a window where Pods have no
-	// provenance, so a failure here denies the build.
-	binding := model.WorkspaceBinding{
-		WorkspaceID: body.WorkspaceID, WorkspaceName: ws.Name, CoderUserID: body.CoderUserID,
-		TemplateID: ws.TemplateID, TemplateVersionID: build.TemplateVersionID,
-		Namespace: model.NamespaceFor(body.CoderUserID), Pool: res.Pool, Spec: res.Spec,
-		ReservationID: res.ID, BuildID: &body.BuildID, SpecRevision: res.SpecRevision,
-		RegisteredAt: s.now(),
-	}
-	saved, err := s.Store.RegisterBindingRevision(r.Context(), binding)
-	if err != nil {
-		_, _ = s.Store.ReleaseReservation(r.Context(), res.ID, model.ReleaseBuildFailed, s.now())
-		writeErr(w, r, err)
-		return
+	// A replay of the same build must use the already persisted binding. A
+	// later catalog change must not alter the response, re-freeze a different
+	// selector, or release the live reservation.
+	existing, _ := s.Store.LatestBinding(r.Context(), body.WorkspaceID)
+	replay := existing != nil && existing.BuildID != nil && *existing.BuildID == body.BuildID
+	var saved *model.WorkspaceBinding
+	if replay {
+		saved = existing
+	} else {
+		var gpuSnapshot *model.GPUType
+		if res.Spec.GPUTypeID != "" {
+			gt, gerr := s.Store.GetGPUType(r.Context(), res.Spec.GPUTypeID)
+			if gerr != nil || !gt.WholeCard || gt.MixedCardNode || len(gt.NodeSelector) == 0 {
+				_, _ = s.Store.ReleaseReservation(r.Context(), res.ID, model.ReleaseBuildFailed, s.now())
+				writeErr(w, r, model.NewError(model.CodeConflict, "the GPU type has no trusted selector"))
+				return
+			}
+			gpuSnapshot = gt
+		}
+		binding := model.WorkspaceBinding{
+			WorkspaceID: body.WorkspaceID, WorkspaceName: ws.Name, CoderUserID: body.CoderUserID,
+			TemplateID: ws.TemplateID, TemplateVersionID: build.TemplateVersionID,
+			Namespace: model.NamespaceFor(body.CoderUserID), Pool: res.Pool, Spec: res.Spec,
+			ReservationID: res.ID, BuildID: &body.BuildID, SpecRevision: res.SpecRevision,
+			RegisteredAt: s.now(),
+		}
+		if gpuSnapshot != nil {
+			binding.GPUNodeSelector = gpuSnapshot.NodeSelector
+			binding.GPUVisibleMemoryBytes = gpuSnapshot.VisibleMemoryBytes
+			binding.GPUNominalMemoryBytes = gpuSnapshot.NominalMemoryBytes
+			binding.GPUWholeCard = gpuSnapshot.WholeCard
+			binding.GPUMixedCardNode = gpuSnapshot.MixedCardNode
+		}
+		saved, err = s.Store.RegisterBindingRevision(r.Context(), binding)
+		if err != nil {
+			_, _ = s.Store.ReleaseReservation(r.Context(), res.ID, model.ReleaseBuildFailed, s.now())
+			writeErr(w, r, err)
+			return
+		}
 	}
 	home, err := s.Store.GetHome(r.Context(), body.CoderUserID)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
+	var ssd any
+	if space, serr := s.Store.GetSSDSpace(r.Context(), body.CoderUserID); serr == nil && space.Status == "READY" {
+		if backend, berr := s.Store.SSDBackendForSpace(r.Context(), space.SpaceID); berr == nil {
+			ssd = map[string]any{"space_id": space.SpaceID, "owner_id": space.OwnerID,
+				"status": space.Status, "claim": space.Claim, "pv": space.PVName,
+				"namespace": space.Namespace, "nfs_server": backend.NFSServer, "nfs_path": space.StoragePath,
+				"uid": space.UID, "gid": space.GID, "project_id": space.ProjectID,
+				"desired_bytes": space.DesiredBytes, "effective_bytes": space.EffectiveBytes,
+				"revision": space.Revision}
+		}
+	}
+	var gpu any
+	if saved.Spec.GPUTypeID != "" {
+		gpu = map[string]any{"type_id": saved.Spec.GPUTypeID,
+			"count":         saved.Spec.GPUStandard + saved.Spec.GPUPremium,
+			"node_selector": saved.GPUNodeSelector, "visible_memory_bytes": saved.GPUVisibleMemoryBytes,
+			"nominal_memory_bytes": saved.GPUNominalMemoryBytes, "whole_card": saved.GPUWholeCard,
+			"mixed_card_node": saved.GPUMixedCardNode}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"allow": true, "reservation": res, "spec_revision": saved.SpecRevision,
+		"allow": true, "reservation": res, "spec_revision": saved.SpecRevision, "gpu": gpu, "ssd": ssd,
 		"build_id": body.BuildID, "namespace": model.NamespaceFor(body.CoderUserID),
 		"home_claim": model.HomeClaim(body.CoderUserID), "home_volume": home.VolumeName,
 		"uid": home.UID, "gid": home.GID, "warnings": decision.Warnings,

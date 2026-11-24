@@ -154,6 +154,30 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		WHERE workspace_id=$1`, in.WorkspaceID).Scan(&nextRevision); err != nil {
 		return nil, engine.Decision{}, err
 	}
+	if in.Spec.GPUStandard+in.Spec.GPUPremium > 0 {
+		count := in.Spec.GPUStandard + in.Spec.GPUPremium
+		var available *int
+		var known, schedulable, whole, mixed, verified bool
+		var tier string
+		var selector []byte
+		var observedAt *time.Time
+		err := tx.QueryRow(ctx, `SELECT available, capacity_known, schedulable, whole_card, tier,
+			mixed_card_node, node_selectors_verified, node_selector, observed_at FROM gpu_types
+			WHERE type_id=$1 FOR UPDATE`, in.Spec.GPUTypeID).
+			Scan(&available, &known, &schedulable, &whole, &tier, &mixed, &verified, &selector, &observedAt)
+		if err != nil || !known || !schedulable || !whole || mixed || !verified ||
+			observedAt == nil || observedAt.After(in.Now.Add(2*time.Minute)) || in.Now.Sub(*observedAt) > 10*time.Minute ||
+			len(selector) <= 2 || available == nil || *available < count ||
+			(poolID == model.PoolGPUPremium) != (tier == "premium") {
+			return nil, engine.Decision{Allow: false, Err: model.NewError(model.CodeQuotaExceeded,
+				"the exact GPU type has no trusted available capacity").
+				WithDetail("reason", "gpu_capacity_unavailable").WithDetail("gpu_type_id", in.Spec.GPUTypeID)}, nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE gpu_types SET available=available-$2, updated_at=$3
+			WHERE type_id=$1`, in.Spec.GPUTypeID, count, in.Now); err != nil {
+			return nil, engine.Decision{}, err
+		}
+	}
 	r := &model.Reservation{
 		ID: uuid.New(), SubjectID: in.SubjectID, WorkspaceID: in.WorkspaceID, GrantID: decision.GrantID,
 		Pool: poolID, Spec: in.Spec, State: model.ReservationReserved, AddsWorkspace: addsWorkspace,
@@ -162,11 +186,11 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO reservations (id, subject_id, workspace_id, grant_id, pool_id, cpu_millicores, memory_bytes,
-			gpu_standard, gpu_premium, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
+			gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
 			build_id, spec_revision)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		r.ID, r.SubjectID, r.WorkspaceID, r.GrantID, r.Pool, r.Spec.CPUMillicores, r.Spec.MemoryBytes,
-		r.Spec.GPUStandard, r.Spec.GPUPremium, r.Spec.ScratchBytes, string(model.ReservationReserved), r.AddsWorkspace, r.BuildIntentID,
+		r.Spec.GPUStandard, r.Spec.GPUPremium, r.Spec.GPUTypeID, r.Spec.ScratchBytes, string(model.ReservationReserved), r.AddsWorkspace, r.BuildIntentID,
 		r.CreatedAt, r.ExpiresAt, r.BuildID, r.SpecRevision); err != nil {
 		if isUniqueViolation(err) {
 			// Concurrent duplicate intent: return the winner.
@@ -278,6 +302,9 @@ func (s *PG) ReleaseReservation(ctx context.Context, id uuid.UUID, reason model.
 	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
 		return nil, err
 	}
+	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=$2, release_reason=$3 WHERE id=$1`,
 		id, now, reason); err != nil {
 		return nil, err
@@ -318,6 +345,9 @@ func (s *PG) expireOne(ctx context.Context, id uuid.UUID, now time.Time) error {
 	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
 		return err
 	}
+	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='EXPIRED', released_at=$2, release_reason='timed_out' WHERE id=$1`, id, now); err != nil {
 		return err
 	}
@@ -337,14 +367,14 @@ func (s *PG) GetReservation(ctx context.Context, id uuid.UUID) (*model.Reservati
 }
 
 const reservationCols = `id, subject_id, workspace_id, grant_id, pool_id, cpu_millicores, memory_bytes,
-	gpu_standard, gpu_premium, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
+	gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
 	committed_at, released_at, release_reason, build_id, spec_revision`
 
 func scanReservation(row pgx.Row) (*model.Reservation, error) {
 	var r model.Reservation
 	var releaseReason *string
 	err := row.Scan(&r.ID, &r.SubjectID, &r.WorkspaceID, &r.GrantID, &r.Pool, &r.Spec.CPUMillicores,
-		&r.Spec.MemoryBytes, &r.Spec.GPUStandard, &r.Spec.GPUPremium, &r.Spec.ScratchBytes, &r.State,
+		&r.Spec.MemoryBytes, &r.Spec.GPUStandard, &r.Spec.GPUPremium, &r.Spec.GPUTypeID, &r.Spec.ScratchBytes, &r.State,
 		&r.AddsWorkspace, &r.BuildIntentID, &r.CreatedAt, &r.ExpiresAt, &r.CommittedAt, &r.ReleasedAt,
 		&releaseReason, &r.BuildID, &r.SpecRevision)
 	if releaseReason != nil {
@@ -401,10 +431,12 @@ func loadHomeTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Home, erro
 	var h model.Home
 	err := tx.QueryRow(ctx, `SELECT coder_user_id, status, hard_limit_bytes, used_bytes, enforce,
 		backend_kind, volume_name, uid, gid, project_id, registered_at, last_error_code, last_error_msg,
-		last_error_at, last_error_retryable, provision_task_id, updated_at FROM homes WHERE coder_user_id=$1`, id).
+		last_error_at, last_error_retryable, provision_task_id, namespace, claim, storage_class, csi_driver,
+		requested_bytes, backup_generation, backup_consistency, last_backup_success_at, updated_at FROM homes WHERE coder_user_id=$1`, id).
 		Scan(&h.CoderUserID, &h.Status, &h.HardLimitBytes, &h.UsedBytes, &h.Enforce, &h.BackendKind,
 			&h.VolumeName, &h.UID, &h.GID, &h.ProjectID, &h.RegisteredAt, &h.LastErrorCode, &h.LastErrorMsg,
-			&h.LastErrorAt, &h.LastErrorRetry, &h.ProvisionTaskID, &h.UpdatedAt)
+			&h.LastErrorAt, &h.LastErrorRetry, &h.ProvisionTaskID, &h.Namespace, &h.Claim, &h.StorageClass, &h.CSIDriver,
+			&h.RequestedBytes, &h.BackupGeneration, &h.BackupConsistency, &h.LastBackupSuccessAt, &h.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -413,9 +445,9 @@ func loadHomeTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Home, erro
 
 func loadGrantsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]model.Grant, error) {
 	rows, err := tx.Query(ctx, `SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory,
-		max_gpu_standard, max_gpu_premium, max_scratch, max_uses, max_concurrent, uses_consumed,
+		max_gpu_standard, max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed,
 		workspace_id, valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at
-		FROM grants WHERE subject_id=$1`, id)
+		FROM grants WHERE subject_id=$1 ORDER BY created_at ASC`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -481,4 +513,37 @@ func codeOf(err error) model.Code {
 		return me.Code
 	}
 	return ""
+}
+
+func releaseGPUTypeTx(ctx context.Context, tx pgx.Tx, spec model.Spec) error {
+	count := spec.GPUStandard + spec.GPUPremium
+	if count == 0 || spec.GPUTypeID == "" {
+		return nil
+	}
+	var total *int
+	var known bool
+	var external int
+	if err := tx.QueryRow(ctx, `SELECT total, capacity_known, external_occupied FROM gpu_types
+		WHERE type_id=$1 FOR UPDATE`, spec.GPUTypeID).Scan(&total, &known, &external); err != nil {
+		return err
+	}
+	var active int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(gpu_standard+gpu_premium),0) FROM reservations
+		WHERE gpu_type_id=$1 AND state IN ('RESERVED','COMMITTED')`, spec.GPUTypeID).Scan(&active); err != nil {
+		return err
+	}
+	var available *int
+	if known && total != nil {
+		v := *total - (active - count) - external
+		if v < 0 {
+			v = 0
+		}
+		if v > *total {
+			v = *total
+		}
+		available = &v
+	}
+	_, err := tx.Exec(ctx, `UPDATE gpu_types SET available=$2, updated_at=now()
+		WHERE type_id=$1`, spec.GPUTypeID, available)
+	return err
 }

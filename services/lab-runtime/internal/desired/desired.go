@@ -38,6 +38,9 @@ type State struct {
 	Provisioner Provisioner `json:"provisioner"`
 	Coder       Coder       `json:"coder"`
 	Users       []User      `json:"users"`
+
+	// SSDStorageClass is chosen by the operator; empty keeps the legacy class.
+	SSDStorageClass string `json:"ssd_storage_class,omitempty"`
 }
 
 // Provisioner is the Coder provisioning ServiceAccount identity.
@@ -70,6 +73,7 @@ type User struct {
 	Quota      Quota       `json:"quota"`
 	Home       Home        `json:"home"`
 	Scratch    Scratch     `json:"scratch"`
+	SSD        *SSD        `json:"ssd,omitempty"`
 	Workspaces []Workspace `json:"workspaces"`
 }
 
@@ -89,9 +93,37 @@ type Quota struct {
 
 // Home is the trusted W1 binding for the persistent home volume.
 type Home struct {
-	Claim  string `json:"claim"`
-	Volume string `json:"volume"`
-	Ready  bool   `json:"ready"`
+	Claim           string `json:"claim"`
+	Volume          string `json:"volume"`
+	Ready           bool   `json:"ready"`
+	BackendKind     string `json:"backend_kind,omitempty"`
+	StorageClass    string `json:"storage_class,omitempty"`
+	CSIDriver       string `json:"csi_driver,omitempty"`
+	Requested       int64  `json:"requested_bytes,omitempty"`
+	Enforce         string `json:"enforce,omitempty"`
+	UID             int64  `json:"uid,omitempty"`
+	GID             int64  `json:"gid,omitempty"`
+	Initialized     bool   `json:"initialized,omitempty"`
+	BackupEnabled   bool   `json:"backup_enabled,omitempty"`
+	BackupFrequency string `json:"backup_frequency,omitempty"`
+}
+
+// SSD is the trusted per-owner SSD space projected for the controller.
+type SSD struct {
+	SpaceID       string `json:"space_id"`
+	OwnerID       string `json:"owner_id"`
+	Status        string `json:"status"`
+	BackendReady  bool   `json:"backend_ready"`
+	BindingReady  bool   `json:"binding_ready"`
+	Claim         string `json:"claim"`
+	PV            string `json:"pv"`
+	NFSServer     string `json:"nfs_server"`
+	NFSPath       string `json:"nfs_path"`
+	UID           int64  `json:"uid"`
+	GID           int64  `json:"gid"`
+	DesiredBytes  int64  `json:"desired_bytes"`
+	CapacityBytes int64  `json:"capacity_bytes"`
+	Revision      int64  `json:"revision"`
 }
 
 // Scratch describes the approved data-SSD scratch class.

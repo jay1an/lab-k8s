@@ -30,6 +30,9 @@ export interface GPUType {
   vendor: string;
   product_name: string;
   memory_bytes: number;
+  nominal_memory_bytes?: number;
+  visible_memory_bytes?: number;
+  tier?: string;
   whole_card: boolean;
   schedulable?: boolean;
   mixed_card_node?: boolean;
@@ -95,8 +98,14 @@ export const environmentsApi = {
     request<Environment>("/admin/environments", { method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key } }),
   adminCreateVersion: (environmentId: string, body: Record<string, unknown>, key: string) =>
     request<EnvironmentVersion>(`/admin/environments/${encodeURIComponent(environmentId)}/versions`, { method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": key } }),
+  adminPublish: (environmentId: string, versionId: string, reason: string, key: string) =>
+    request<EnvironmentVersion>(`/admin/environments/${encodeURIComponent(environmentId)}/versions/${encodeURIComponent(versionId)}/publish`, { method: "POST", body: JSON.stringify({ reason }), headers: { "Idempotency-Key": key } }),
+  adminStatus: (environmentId: string, versionId: string, status: "deprecated" | "revoked", reason: string, key: string) =>
+    request<EnvironmentVersion>(`/admin/environments/${encodeURIComponent(environmentId)}/versions/${encodeURIComponent(versionId)}/status`, { method: "POST", body: JSON.stringify({ status, reason }), headers: { "Idempotency-Key": key } }),
   adminReview: (id: string, decision: "approve" | "reject", reason: string, key: string) =>
     request<ImageRequest>(`/admin/image-requests/${encodeURIComponent(id)}/review`, { method: "POST", body: JSON.stringify({ decision, reason }), headers: { "Idempotency-Key": key } }),
   adminProgress: (id: string, state: "building" | "testing" | "available" | "failed", reason: string, versionId: string | null, key: string) =>
     request<ImageRequest>(`/admin/image-requests/${encodeURIComponent(id)}/progress`, { method: "POST", body: JSON.stringify({ state, reason, delivered_environment_version_id: versionId ?? undefined }), headers: { "Idempotency-Key": key } }),
 };
+
+// Production uses PortalApis unified CSRF/401 lifecycle. The legacy module is

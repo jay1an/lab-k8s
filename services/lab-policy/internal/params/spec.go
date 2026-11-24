@@ -3,6 +3,7 @@ package params
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,7 @@ const (
 	NameCPU     = "cpu"
 	NameMemory  = "memory"
 	NameGPU     = "gpu_count"
+	NameGPUType = "gpu_type_id"
 	NameScratch = "scratch_gib"
 )
 
@@ -45,14 +47,21 @@ func Spec(pairs []struct{ Name, Value string }) (model.Spec, error) {
 		if err != nil || n < 0 || n > 64 {
 			return model.Spec{}, fmt.Errorf("gpu_count %q is invalid", v)
 		}
+		if n > 0 {
+			typeID := strings.TrimSpace(values[NameGPUType])
+			if !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`).MatchString(typeID) {
+				return model.Spec{}, fmt.Errorf("gpu_type_id is required for a GPU request")
+			}
+			s.GPUTypeID = typeID
+		}
 		s.GPUStandard = n
 	}
 	if v, ok := values[NameScratch]; ok && v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			return model.Spec{}, fmt.Errorf("scratch_gib %q is invalid", v)
+		if err != nil || n != 0 {
+			return model.Spec{}, fmt.Errorf("scratch is disabled for this round (scratch_gib=%q)", v)
 		}
-		s.ScratchBytes = int64(n) * BytesPerGiB
+		s.ScratchBytes = 0
 	}
 	return s, nil
 }

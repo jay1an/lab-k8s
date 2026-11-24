@@ -16,12 +16,14 @@ import { ResourcesPage } from './pages/ResourcesPage'
 import { WorkspacesPage } from './pages/WorkspacesPage'
 import { EnvironmentsPage } from './pages/EnvironmentsPage'
 import { ImageRequestPage } from './pages/ImageRequestPage'
+import { EnvironmentDetailPage } from './pages/EnvironmentDetailPage'
 import { AdminApprovalsPage } from './pages/admin/AdminApprovalsPage'
 import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { AdminUserPage } from './pages/admin/AdminUserPage'
 import { AdminGrantsPage } from './pages/admin/AdminGrantsPage'
 import { AdminAuditPage } from './pages/admin/AdminAuditPage'
 import { AdminImageRequestsPage } from './pages/admin/AdminImageRequestsPage'
+import { AdminEnvironmentsPage } from './pages/admin/AdminEnvironmentsPage'
 import { SignedOutPage } from './pages/SignedOutPage'
 import { LogoutErrorPage } from './components/LogoutErrorPage'
 
@@ -90,11 +92,13 @@ function AppRoutes() {
         <Route path="workspaces" element={<WorkspacesPage />} />
         <Route path="environments" element={<EnvironmentsPage />} />
         <Route path="environments/request" element={<ImageRequestPage />} />
+        <Route path="environments/:environmentId" element={<EnvironmentDetailPage />} />
         <Route path="requests" element={<RequestsPage />} />
         <Route path="requests/new" element={<NewRequestPage />} />
         <Route path="requests/:requestId" element={<RequestDetailPage />} />
         <Route path="grants" element={<GrantsPage />} />
         <Route path="storage" element={<StoragePage />} />
+        <Route path="ssd" element={<StoragePage />} />
         <Route path="admin" element={<AdminGuard />}>
           <Route index element={<Navigate to="/admin/approvals" replace />} />
           <Route path="approvals" element={<AdminApprovalsPage />} />
@@ -102,6 +106,7 @@ function AppRoutes() {
           <Route path="users/:userId" element={<AdminUserPage />} />
           <Route path="grants" element={<AdminGrantsPage />} />
           <Route path="audit" element={<AdminAuditPage />} />
+          <Route path="environments" element={<AdminEnvironmentsPage />} />
           <Route path="image-requests" element={<AdminImageRequestsPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />

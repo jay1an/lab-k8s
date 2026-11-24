@@ -28,6 +28,8 @@ func bindRes(t *testing.T, st *store.PG, res *model.Reservation) {
 		TemplateVersionID: uuid.New(), Namespace: model.NamespaceFor(res.SubjectID),
 		Pool: res.Pool, Spec: res.Spec, ReservationID: res.ID, BuildID: res.BuildID,
 		SpecRevision: res.SpecRevision, RegisteredAt: time.Now().UTC(),
+		GPUNodeSelector:       map[string]string{"lab.example/gpu-model": "Tesla-T4"},
+		GPUVisibleMemoryBytes: 16106127360, GPUWholeCard: true,
 	})
 	if err != nil {
 		t.Fatalf("binding: %v", err)
@@ -210,7 +212,7 @@ func TestCurrentApprovedGPUStillAllowedAfterCommit(t *testing.T) {
 	if _, err := st.EnsureSubject(ctx, admin, "admin", ""); err != nil {
 		t.Fatal(err)
 	}
-	gpuSpec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1}
+	gpuSpec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "test-t4-16gb"}
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard,
 		Spec: gpuSpec, DurationSeconds: 3600, Reason: "gpu", Now: time.Now().UTC()})
 	if err != nil {

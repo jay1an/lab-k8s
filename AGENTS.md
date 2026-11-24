@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新R21L：已整合本机候选，W2只剩settings嵌套DTO一处**：读`docs/reports/COORDINATOR-R21L-INTEGRATION.md`。已读W5-R21K，W1 selector与W2 POST/list接受，但homeBackupSettingsView仍直接返回store任务，报告称已改不成立。原W2只替换为publicHomeBackupItems，W5只验真实RUNNING GET/PUT，不新轮全队。统筹已按所有权整合W1 f26e369/W2 3be8d5f/W3 a7b2508/W4 10424fe至中央候选，保中央独有QA/运维及未提交文件，标未发布等待该小fix；并非代写业务实现。两服务构建/目标测试代码编译、Portal类型、OCI读取/selector过，无新功能全矩阵。准备目录target/prepare-longhorn-r21l含来源/bin/阶段计划，未导入/安装/改集群/Secret；最终小修后才构建控制镜像和具体联合执行包。W1/W3/W4暂停返工，无额外SHA/旧回退包，.kube和W5报告保留。
+
 - **最新R21K：本机功能已过，原W1/W2两项小收尾，W3/W4暂停**：读`docs/reports/COORDINATOR-R21K-REVIEW.md`、`docs/coordination/workers/ROUND21K-TWO-SMALL-FIXES.md`。W5-R21J及三方报告已读，列表/settings/备份/动态PV/init/重领/OCI读取接受；公开Backup DTO仍直接返回内部租约worker字段，W2统一所有公开POST/list/settings内嵌白名单。中央另确认W1 shareManagerNodeSelector="compute"误作Longhorn Node tags，应按官方K8s key:value为lab.example/role:compute；现有compute/control角色标签已匹配，不现场改标签。W1/W2并行小提交→W5只验两点，不重打镜像/下载/重复主链。13归档和init已备，真实Longhorn未部署；通过后统筹合流并准备具体安装窗口，不提前root/集群写/新worker/消息。无额外SHA/回退包，.kube和未提交W5报告保留。
 
 - **最新R21J：主链本机通过，剩两门户接口与长任务恢复**：读`docs/reports/COORDINATOR-R21J-REVIEW.md`、`docs/coordination/workers/ROUND21J-UI-AND-PACK.md`。已读五方R21H：动态PV/init/备份回报/RecurringJob/init准入与OCI读取接受；W2列表SELECT多4租约列未Scan致500、settings GET/PUT无target字段仍阻门户。原W2两项小修，W1现有13layout转归档+init/最小前置并按官方SC参数落实compute-only，W3仅补跨10min backup lease恢复（pendingBackup过期可能持续409），三人可同时；W4暂停，W5等小ref增量验。三节点/旧CPU/NFS正常，新Longhorn未部署；不重跑已过全矩阵/额外SHA/回退包，不自动新worker/消息/合产品/安装/root，.kube和未提交W5报告保留。

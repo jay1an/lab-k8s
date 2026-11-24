@@ -85,11 +85,16 @@ type PublicHomeQuota struct {
 	Configured     bool   `json:"configured"`
 	HardLimitBytes *int64 `json:"hard_limit_bytes"`
 	UsedBytes      *int64 `json:"used_bytes"`
+	RequestedBytes *int64 `json:"requested_bytes,omitempty"`
 	Enforce        string `json:"enforce"`
 }
 
 type PublicHomeBackend struct {
 	Kind         string     `json:"kind,omitempty"`
+	Namespace    string     `json:"namespace,omitempty"`
+	Claim        string     `json:"claim,omitempty"`
+	StorageClass string     `json:"storage_class,omitempty"`
+	CSIDriver    string     `json:"csi_driver,omitempty"`
 	VolumeName   string     `json:"volume_name,omitempty"`
 	UID          *int       `json:"uid,omitempty"`
 	GID          *int       `json:"gid,omitempty"`
@@ -193,14 +198,15 @@ func grantView(g model.Grant, now time.Time) PublicGrant {
 func homeView(h model.Home) PublicHome {
 	out := PublicHome{CoderUserID: h.CoderUserID, Status: h.Status,
 		Quota: PublicHomeQuota{Configured: h.Configured(), HardLimitBytes: h.HardLimitBytes,
-			UsedBytes: h.UsedBytes, Enforce: enforceOrDefault(h.Enforce)},
+			UsedBytes: h.UsedBytes, RequestedBytes: h.RequestedBytes, Enforce: enforceOrDefault(h.Enforce)},
 		ProvisionTaskID: h.ProvisionTaskID}
 	if h.UpdatedAt.IsZero() == false {
 		t := h.UpdatedAt
 		out.UpdatedAt = &t
 	}
 	if h.BackendKind != "" || h.VolumeName != "" {
-		out.Backend = &PublicHomeBackend{Kind: h.BackendKind, VolumeName: h.VolumeName,
+		out.Backend = &PublicHomeBackend{Kind: h.BackendKind, Namespace: h.Namespace, Claim: h.Claim,
+			StorageClass: h.StorageClass, CSIDriver: h.CSIDriver, VolumeName: h.VolumeName,
 			UID: h.UID, GID: h.GID, ProjectID: h.ProjectID, RegisteredAt: h.RegisteredAt}
 	}
 	if h.LastErrorCode != "" || h.LastErrorMsg != "" {
@@ -216,6 +222,8 @@ func enforceOrDefault(v string) string {
 		return "project_quota"
 	case "filesystem-quota", "filesystem_quota":
 		return "filesystem_quota"
+	case "longhorn":
+		return "longhorn"
 	default:
 		return "unknown"
 	}

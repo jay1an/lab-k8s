@@ -42,6 +42,23 @@ type response struct {
 	Reservation  struct {
 		ID string `json:"id"`
 	} `json:"reservation"`
+	GPU *struct {
+		TypeID             string            `json:"type_id"`
+		Count              int               `json:"count"`
+		NodeSelector       map[string]string `json:"node_selector"`
+		VisibleMemoryBytes int64             `json:"visible_memory_bytes"`
+		NominalMemoryBytes int64             `json:"nominal_memory_bytes"`
+		WholeCard          bool              `json:"whole_card"`
+		MixedCardNode      bool              `json:"mixed_card_node"`
+	} `json:"gpu"`
+	SSD *struct {
+		SpaceID string `json:"space_id"`
+		Claim   string `json:"claim"`
+		PV      string `json:"pv"`
+		Status  string `json:"status"`
+		UID     *int   `json:"uid"`
+		GID     *int   `json:"gid"`
+	} `json:"ssd"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Reason  string `json:"reason"`
@@ -122,16 +139,62 @@ func run() error {
 	if !r.Allow {
 		return fmt.Errorf("admission refused this build (reservation %s)", r.Reservation.ID)
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{
-		"allow":          "true",
-		"reservation_id": r.Reservation.ID,
-		"spec_revision":  fmt.Sprintf("%d", r.SpecRevision),
-		"build_id":       r.BuildID,
-		"namespace":      r.Namespace,
-		"home_claim":     r.HomeClaim,
-		"home_volume":    r.HomeVolume,
-		"uid":            fmt.Sprintf("%d", r.UID),
-		"gid":            fmt.Sprintf("%d", r.GID),
-	})
+	selectorJSON := "{}"
+	if r.GPU != nil {
+		if r.GPU.TypeID == "" || r.GPU.Count < 1 || len(r.GPU.NodeSelector) == 0 ||
+			r.GPU.VisibleMemoryBytes <= 0 || !r.GPU.WholeCard || r.GPU.MixedCardNode {
+			return fmt.Errorf("admission returned incomplete GPU constraints")
+		}
+		raw, err := json.Marshal(r.GPU.NodeSelector)
+		if err != nil {
+			return fmt.Errorf("encode GPU selector: %w", err)
+		}
+		selectorJSON = string(raw)
+	}
+	gpuType, gpuCount, gpuVisible, gpuNominal, gpuWhole, gpuMixed := "", "0", "0", "0", "false", "false"
+	if r.GPU != nil {
+		gpuType = r.GPU.TypeID
+		gpuCount = fmt.Sprintf("%d", r.GPU.Count)
+		gpuVisible = fmt.Sprintf("%d", r.GPU.VisibleMemoryBytes)
+		gpuNominal = fmt.Sprintf("%d", r.GPU.NominalMemoryBytes)
+		gpuWhole = fmt.Sprintf("%t", r.GPU.WholeCard)
+		gpuMixed = fmt.Sprintf("%t", r.GPU.MixedCardNode)
+	}
+	ssdClaim, ssdReady, ssdPV, ssdUID, ssdGID := "", "false", "", "", ""
+	if r.SSD != nil && r.SSD.Status == "READY" {
+		ssdClaim, ssdReady, ssdPV = r.SSD.Claim, "true", r.SSD.PV
+		if r.SSD.UID != nil {
+			ssdUID = fmt.Sprintf("%d", *r.SSD.UID)
+		}
+		if r.SSD.GID != nil {
+			ssdGID = fmt.Sprintf("%d", *r.SSD.GID)
+		}
+	}
+	result := map[string]string{
+		"allow":                    "true",
+		"reservation_id":           r.Reservation.ID,
+		"spec_revision":            fmt.Sprintf("%d", r.SpecRevision),
+		"build_id":                 r.BuildID,
+		"namespace":                r.Namespace,
+		"home_claim":               r.HomeClaim,
+		"home_volume":              r.HomeVolume,
+		"uid":                      fmt.Sprintf("%d", r.UID),
+		"gid":                      fmt.Sprintf("%d", r.GID),
+		"gpu_type_id":              gpuType,
+		"gpu_count":                gpuCount,
+		"gpu_node_selector_json":   selectorJSON,
+		"gpu_visible_memory_bytes": gpuVisible,
+		"gpu_nominal_memory_bytes": gpuNominal,
+		"gpu_whole_card":           gpuWhole,
+		"gpu_mixed_card_node":      gpuMixed,
+		"ssd_claim":                ssdClaim,
+		"ssd_ready":                ssdReady,
+		"ssd_pv":                   ssdPV,
+		"ssd_uid":                  ssdUID,
+		"ssd_gid":                  ssdGID,
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+		return err
+	}
 	return nil
 }

@@ -61,18 +61,47 @@ type Request struct {
 	PodLabels        map[string]string `json:"pod_labels,omitempty"`
 }
 
+// SSDMount is the trusted, server-side description of one owner's SSD space.
+type SSDMount struct {
+	OwnerID   string `json:"owner_id"`
+	Claim     string `json:"claim"`
+	PV        string `json:"pv"`
+	NFSServer string `json:"nfs_server"`
+	NFSPath   string `json:"nfs_path"`
+	UID       int64  `json:"uid"`
+	GID       int64  `json:"gid"`
+	Status    string `json:"status,omitempty"`
+	Ready     bool   `json:"ready"`
+}
+
 // Constraints narrows what the admitted object may reference. An empty list
 // means "no additional constraint from the backend"; the static rules still
 // apply.
 type Constraints struct {
-	VolumeClaims    []string `json:"volume_claims,omitempty"`
-	StorageClasses  []string `json:"storage_classes,omitempty"`
-	GPUModels       []string `json:"gpu_models,omitempty"`
-	Pools           []string `json:"pools,omitempty"`
-	MaxCPU          int64    `json:"max_cpu_millicores,omitempty"`
-	MaxMemory       int64    `json:"max_memory_bytes,omitempty"`
-	MaxGPU          int      `json:"max_gpu,omitempty"`
-	ScratchMaxBytes int64    `json:"scratch_max_bytes,omitempty"`
+	VolumeClaims   []string `json:"volume_claims,omitempty"`
+	StorageClasses []string `json:"storage_classes,omitempty"`
+	GPUModels      []string `json:"gpu_models,omitempty"`
+	// Trusted GPU binding from the R15 decision contract. The type id is a
+	// logical identity, never a hardware label by itself.
+	GPUTypeID             string            `json:"gpu_type_id,omitempty"`
+	GPUCount              int               `json:"gpu_count,omitempty"`
+	GPUNodeSelector       map[string]string `json:"gpu_node_selector,omitempty"`
+	GPUVisibleMemoryBytes int64             `json:"gpu_visible_memory_bytes,omitempty"`
+	GPUWholeCard          bool              `json:"gpu_whole_card,omitempty"`
+	GPUMixedCardNode      bool              `json:"gpu_mixed_card_node,omitempty"`
+	// R21 Longhorn Home. Optional for older responses; when present the webhook
+	// requires the claim and the registered identity.
+	HomeClaim  string `json:"home_claim,omitempty"`
+	HomeUID    int64  `json:"home_uid,omitempty"`
+	HomeGID    int64  `json:"home_gid,omitempty"`
+	HomeClass  string `json:"home_class,omitempty"`
+	// R16 SSD mount for the owner. Nil means no SSD is attached.
+	SSD             *SSDMount `json:"ssd,omitempty"`
+	Pools           []string  `json:"pools,omitempty"`
+	MaxCPU          int64     `json:"max_cpu_millicores,omitempty"`
+	MaxMemory       int64     `json:"max_memory_bytes,omitempty"`
+	MaxGPU          int       `json:"max_gpu,omitempty"`
+	ScratchMaxBytes int64     `json:"scratch_max_bytes,omitempty"`
 	// Strict marks constraints that came from the trusted backend, where a
 	// zero is a real ceiling (no GPU, no scratch) rather than "unset". The
 	// webhook sets it; JSON never carries it.
@@ -86,6 +115,12 @@ type Decision struct {
 	Reason      string      `json:"reason,omitempty"`
 	DecisionID  string      `json:"decision_id,omitempty"`
 	Constraints Constraints `json:"constraints,omitempty"`
+	// Top-level Home facts from the v1.1 admit response. They are folded into
+	// Constraints so the webhook has one source of truth.
+	HomeClaim  string `json:"home_claim,omitempty"`
+	HomeVolume string `json:"home_volume,omitempty"`
+	UID        *int64 `json:"uid,omitempty"`
+	GID        *int64 `json:"gid,omitempty"`
 }
 
 func (d Decision) Deny() bool { return !d.Allow }
@@ -162,6 +197,15 @@ func (p HTTPProvider) Decide(ctx context.Context, subject Subject, request Reque
 	dec := Decision{}
 	if err := json.Unmarshal(raw, &dec); err != nil {
 		return Decision{}, fmt.Errorf("policy backend: decode decision: %w", err)
+	}
+	if dec.HomeClaim != "" && dec.Constraints.HomeClaim == "" {
+		dec.Constraints.HomeClaim = dec.HomeClaim
+	}
+	if dec.UID != nil && dec.Constraints.HomeUID == 0 {
+		dec.Constraints.HomeUID = *dec.UID
+	}
+	if dec.GID != nil && dec.Constraints.HomeGID == 0 {
+		dec.Constraints.HomeGID = *dec.GID
 	}
 	if dec.Allow && dec.Code != "" {
 		return Decision{}, fmt.Errorf("policy backend: allow decision carries deny code %q", dec.Code)

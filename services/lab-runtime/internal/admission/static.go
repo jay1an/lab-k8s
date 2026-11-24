@@ -132,6 +132,12 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 
 	// --- volumes ---------------------------------------------------------
 	claimAllowlist := toSet(c.VolumeClaims)
+	if c.HomeClaim != "" {
+		claimAllowlist[c.HomeClaim] = true
+	}
+	if c.SSD != nil && c.SSD.Claim != "" {
+		claimAllowlist[c.SSD.Claim] = true
+	}
 	classAllowlist := toSet(c.StorageClasses)
 	for i, volume := range spec.Volumes {
 		field := fmt.Sprintf("spec.volumes[%d]", i)
@@ -253,7 +259,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 			// not "all models".
 			add(RulePool, "spec.nodeSelector."+gpuModelLabel, "the backend did not authorise a GPU model for this workspace")
 		}
-		if len(c.GPUModels) > 0 && !toSet(c.GPUModels)[gpuModel] {
+		if c.GPUTypeID == "" && len(c.GPUModels) > 0 && !toSet(c.GPUModels)[gpuModel] {
 			add(RulePool, "spec.nodeSelector."+gpuModelLabel, "GPU model %q is not authorised for this user", gpuModel)
 		}
 		if spec.RuntimeClassName == nil || *spec.RuntimeClassName != nvidiaRuntime {
@@ -276,6 +282,36 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 	if len(c.Pools) > 0 && pool != "" && !toSet(c.Pools)[pool] {
 		add(RulePool, "spec.nodeSelector", "pool %q is not authorised for this user", pool)
 	}
+	if gpu > 0 && c.Strict {
+		// A trusted verdict must carry the full R15 binding: a logical type id,
+		// a whole-card count, the visible memory and the exact node selector.
+		switch {
+		case c.GPUTypeID == "":
+			add(RulePool, "gpu", "the backend did not authorise a GPU type id")
+		case c.GPUCount <= 0:
+			add(RulePool, "gpu", "the backend did not authorise a whole-card GPU count")
+		case c.GPUVisibleMemoryBytes <= 0:
+			add(RulePool, "gpu", "the backend did not authorise the GPU visible memory")
+		case !c.GPUWholeCard:
+			add(RuleFractionalGPU, "gpu", "GPUs are allocated as whole cards only")
+		case c.GPUMixedCardNode:
+			add(RulePool, "gpu", "a node mixing GPU types cannot be used for exact allocation")
+		case len(c.GPUNodeSelector) == 0:
+			add(RuleNodeSelector, "gpu", "the backend did not authorise a GPU node selector")
+		case c.GPUCount != gpu:
+			add(RulePool, "gpu", "requested GPUs %d do not match the authorised count %d", gpu, c.GPUCount)
+		}
+		for key, value := range c.GPUNodeSelector {
+			if spec.NodeSelector[key] != value {
+				add(RuleNodeSelector, "spec.nodeSelector."+key,
+					"the pod must select the authorised GPU value %q for %q", value, key)
+			}
+		}
+	}
+
+	out = append(out, homeViolations(w, c)...)
+	out = append(out, ssdViolations(w, c)...)
+
 	for i, toleration := range spec.Tolerations {
 		field := fmt.Sprintf("spec.tolerations[%d]", i)
 		key := toleration.Key

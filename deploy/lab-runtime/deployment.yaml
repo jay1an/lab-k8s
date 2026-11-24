@@ -67,6 +67,19 @@ spec:
             - --interval=30s
             - --timeout=4s
             - --allow-human-admins=false
+            - --storage-policy-url=http://lab-policy-internal.lab-policy.svc.cluster.local:8100
+            - --storage-token-file=/etc/lab-runtime/storage/token
+          env:
+            # New SSD spaces only: set to lab-ssd after the StorageClass and the
+            # NFS CSI resizer are installed. Empty keeps the legacy class.
+            - name: LAB_RUNTIME_SSD_STORAGE_CLASS
+              value: ""
+            - name: LAB_HOME_INIT_IMAGE
+              value: "lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76"
+            - name: LONGHORN_NAMESPACE
+              value: longhorn-system
+            - name: LAB_STORAGE_TOKEN_FILE
+              value: /etc/lab-runtime/storage/token
           ports:
             - name: https
               containerPort: 9443
@@ -103,6 +116,9 @@ spec:
               cpu: 500m
               memory: 512Mi
           volumeMounts:
+            - name: storage-token
+              mountPath: /etc/lab-runtime/storage
+              readOnly: true
             - name: tls
               mountPath: /var/run/lab-runtime
               readOnly: true
@@ -112,6 +128,10 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
+        - name: storage-token
+          secret:
+            secretName: lab-runtime-storage
+            optional: true
         - name: tls
           secret:
             secretName: lab-runtime-webhook-tls

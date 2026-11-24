@@ -1,0 +1,15 @@
+# Optional offline deployment artifact for SSD expansion. Not applied by this
+# worker. Existing spaces are bound with storageClassName "" and cannot be
+# resized through the Kubernetes API (only a StorageClass with
+# allowVolumeExpansion previously provisioned the PVC permits it). New spaces
+# may opt into this class only with a matching PV storageClassName; the runtime
+# still reports READY only after the API shows the larger observed capacity.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: lab-ssd
+provisioner: nfs.csi.k8s.io
+reclaimPolicy: Retain
+allowVolumeExpansion: true
+mountOptions:
+  - nfsvers=4.1

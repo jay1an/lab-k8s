@@ -41,12 +41,21 @@ type QuotaProjection struct {
 
 // HomeProjection is the trusted home claim and its readiness.
 type HomeProjection struct {
-	Claim         string `json:"claim"`
-	Volume        string `json:"volume"`
-	Ready         bool   `json:"ready"`
-	HardLimitByte int64  `json:"hard_limit_bytes"`
-	UsedBytes     int64  `json:"used_bytes"`
-	Enforce       string `json:"enforce"`
+	Claim           string `json:"claim"`
+	Volume          string `json:"volume"`
+	Ready           bool   `json:"ready"`
+	HardLimitBytes  *int64 `json:"hard_limit_bytes"`
+	UsedBytes       *int64 `json:"used_bytes"`
+	Enforce         string `json:"enforce"`
+	BackendKind     string `json:"backend_kind,omitempty"`
+	StorageClass    string `json:"storage_class,omitempty"`
+	CSIDriver       string `json:"csi_driver,omitempty"`
+	RequestedBytes  *int64 `json:"requested_bytes,omitempty"`
+	UID             *int64 `json:"uid,omitempty"`
+	GID             *int64 `json:"gid,omitempty"`
+	Initialized     bool   `json:"initialized,omitempty"`
+	BackupEnabled   bool   `json:"backup_enabled,omitempty"`
+	BackupFrequency string `json:"backup_frequency,omitempty"`
 }
 
 // ScratchProjection is disabled until the supply chain is verified.
@@ -70,6 +79,27 @@ type WorkspaceProjection struct {
 	GPUPremium    int    `json:"gpu_premium"`
 }
 
+// SSDProjection is the trusted per-owner SSD space in the desired state. Absence
+// means the owner has no SSD.
+type SSDProjection struct {
+	SpaceID      string `json:"space_id,omitempty"`
+	OwnerID      string `json:"owner_id,omitempty"`
+	Status       string `json:"status,omitempty"`
+	BackendReady bool   `json:"backend_ready,omitempty"`
+	BindingReady bool   `json:"binding_ready,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
+	Claim        string `json:"claim,omitempty"`
+	PV           string `json:"pv,omitempty"`
+	NFSServer    string `json:"nfs_server,omitempty"`
+	NFSPath      string `json:"nfs_path,omitempty"`
+	UID          *int64 `json:"uid,omitempty"`
+	GID          *int64 `json:"gid,omitempty"`
+	ProjectID    *int   `json:"project_id,omitempty"`
+	DesiredBytes *int64 `json:"desired_bytes,omitempty"`
+	Capacity     *int64 `json:"effective_bytes,omitempty"`
+	Revision     int64  `json:"revision,omitempty"`
+}
+
 // User is one account in the bulk snapshot.
 type User struct {
 	UserID     string                `json:"user_id"`
@@ -81,6 +111,7 @@ type User struct {
 	Quota      QuotaProjection       `json:"quota"`
 	Home       HomeProjection        `json:"home"`
 	Scratch    ScratchProjection     `json:"scratch"`
+	SSD        *SSDProjection        `json:"ssd,omitempty"`
 	Workspaces []WorkspaceProjection `json:"workspaces"`
 	Revision   int64                 `json:"revision"`
 }
@@ -348,6 +379,170 @@ func (c *Client) ReleaseNeverCreated(ctx context.Context, workspaceID string, re
 	return out.Released, nil
 }
 
+// ReportSSDBinding reports the observed PV/PVC binding for one SSD space. The
+// server verifies the revision and only then combines it with backend_ready.
+type SSDBindingEvidence struct {
+	SpaceID           string `json:"space_id,omitempty"`
+	PV                string `json:"pv,omitempty"`
+	Claim             string `json:"claim,omitempty"`
+	PVUID             string `json:"pv_uid,omitempty"`
+	PVCUID            string `json:"pvc_uid,omitempty"`
+	ClaimRefName      string `json:"claim_ref_name,omitempty"`
+	ClaimRefNamespace string `json:"claim_ref_namespace,omitempty"`
+	ClaimRefUID       string `json:"claim_ref_uid,omitempty"`
+	Server            string `json:"server,omitempty"`
+	Share             string `json:"share,omitempty"`
+	CapacityBytes     int64  `json:"capacity_bytes,omitempty"`
+	Bound             bool   `json:"bound,omitempty"`
+}
+
+func (c *Client) ReportSSDBinding(ctx context.Context, spaceID, ownerID string, revision int64, ready bool, evidence SSDBindingEvidence) error {
+	body, err := json.Marshal(map[string]any{
+		"owner_id": ownerID, "revision": revision, "ready": ready, "evidence": evidence,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, http.MethodPost,
+		"/internal/v1/runtime/ssd/spaces/"+url.PathEscape(spaceID)+"/binding-status", body, nil)
+	return err
+}
+
+// HomeTask is one Longhorn Home provision/resize task from the storage queue.
+type HomeTask struct {
+	TaskID      string     `json:"task_id"`
+	CoderUserID string     `json:"coder_user_id"`
+	Username    string     `json:"username"`
+	Namespace   string     `json:"namespace"`
+	QuotaBytes  int64      `json:"quota_bytes"`
+	Operation   string     `json:"operation"`
+	Attempt     int        `json:"attempt"`
+	LeaseID     string     `json:"lease_id"`
+	WorkerID    string     `json:"worker_id"`
+	LeasedUntil *time.Time `json:"leased_until"`
+}
+
+// LonghornHomeEvidence is the observed CSI/PVC result reported to Policy.
+type LonghornHomeEvidence struct {
+	StorageClass  string `json:"storage_class"`
+	CSIDriver     string `json:"csi_driver"`
+	PVCUID        string `json:"pvc_uid"`
+	PVName        string `json:"pv_name"`
+	AccessMode    string `json:"access_mode"`
+	Bound         bool   `json:"bound"`
+	CapacityBytes int64  `json:"capacity_bytes"`
+	Filesystem    string `json:"filesystem"`
+}
+
+// HomeTaskReport is the fenced READY/FAILED report for a Home task.
+type HomeTaskReport struct {
+	TaskID         string                `json:"task_id"`
+	CoderUserID    string                `json:"coder_user_id"`
+	Namespace      string                `json:"namespace"`
+	Attempt        int                   `json:"attempt"`
+	LeaseID        string                `json:"lease_id"`
+	WorkerID       string                `json:"worker_id"`
+	LeasedUntil    *time.Time            `json:"leased_until,omitempty"`
+	Status         string                `json:"status"`
+	Claim          string                `json:"claim"`
+	Volume         string                `json:"volume"`
+	UID            *int64                `json:"uid"`
+	GID            *int64                `json:"gid"`
+	ProjectID      *int64                `json:"project_id"`
+	HardLimitBytes *int64                `json:"hard_limit_bytes"`
+	UsedBytes      *int64                `json:"used_bytes"`
+	Enforce        string                `json:"enforce"`
+	NamespaceReady *bool                 `json:"namespace_ready"`
+	HomeReady      *bool                 `json:"home_ready"`
+	BackendKind    string                `json:"backend_kind"`
+	Longhorn       *LonghornHomeEvidence `json:"longhorn,omitempty"`
+	ErrorCode      string                `json:"error_code,omitempty"`
+	ErrorMessage   string                `json:"error_message,omitempty"`
+	Retryable      bool                  `json:"retryable,omitempty"`
+}
+
+// ClaimHomeTask claims one longhorn storage task. A nil task means none queued.
+func (c *Client) ClaimHomeTask(ctx context.Context, workerID string) (*HomeTask, error) {
+	body, err := json.Marshal(map[string]any{"worker_id": workerID, "backend_kind": "longhorn"})
+	if err != nil {
+		return nil, err
+	}
+	out := struct {
+		Task *HomeTask `json:"task"`
+	}{}
+	if _, err := c.do(ctx, http.MethodPost, "/internal/v1/storage/tasks/claim", body, &out); err != nil {
+		return nil, err
+	}
+	return out.Task, nil
+}
+
+// ReportHomeTask sends the fenced READY/FAILED result.
+func (c *Client) ReportHomeTask(ctx context.Context, report HomeTaskReport) error {
+	body, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, http.MethodPost,
+		"/internal/v1/storage/tasks/"+url.PathEscape(report.TaskID)+"/report", body, nil)
+	return err
+}
+
+// HomeBackupTask is one manual/standard Longhorn Home backup job.
+type HomeBackupTask struct {
+	BackupID         string     `json:"backup_id"`
+	OwnerID          string     `json:"owner_id"`
+	Claim            string     `json:"claim"`
+	Volume           string     `json:"volume"`
+	Attempt          int        `json:"attempt"`
+	LeaseID          string     `json:"lease_id"`
+	WorkerID         string     `json:"worker_id"`
+	LeasedUntil      *time.Time `json:"leased_until"`
+	Status           string     `json:"status,omitempty"`
+	Trigger          string     `json:"trigger,omitempty"`
+	Generation       string     `json:"generation,omitempty"`
+	ConsistencyMode  string     `json:"consistency_mode,omitempty"`
+	SourceSnapshotAt *time.Time `json:"source_snapshot_at,omitempty"`
+	CompletedAt      *time.Time `json:"completed_at,omitempty"`
+}
+
+// ClaimHomeBackupTask claims one backup task from the storage queue.
+func (c *Client) ClaimHomeBackupTask(ctx context.Context, workerID string) (*HomeBackupTask, error) {
+	body, err := json.Marshal(map[string]any{"worker_id": workerID, "backend_kind": "longhorn"})
+	if err != nil {
+		return nil, err
+	}
+	out := struct {
+		Task *HomeBackupTask `json:"task"`
+	}{}
+	if _, err := c.do(ctx, http.MethodPost, "/internal/v1/storage/home/backups/claim", body, &out); err != nil {
+		return nil, err
+	}
+	return out.Task, nil
+}
+
+// ReportHomeBackup reports a published/standard Longhorn backup result.
+func (c *Client) ReportHomeBackup(ctx context.Context, backupID string, body map[string]any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, http.MethodPost,
+		"/internal/v1/storage/home/backups/"+url.PathEscape(backupID)+"/report", raw, nil)
+	return err
+}
+
+// InitHomeTask records the observed Home initialization evidence under the
+// Home task lease. It never sets initialized without a real pvc_uid/uid/gid.
+func (c *Client) InitHomeTask(ctx context.Context, taskID string, body map[string]any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	_, err = c.do(ctx, http.MethodPost,
+		"/internal/v1/storage/tasks/"+url.PathEscape(taskID)+"/init", raw, nil)
+	return err
+}
+
 // ReleaseWorkspace reports that one exact workspace instance disappeared.
 func (c *Client) ReleaseWorkspace(ctx context.Context, req ReleasedRequest) (bool, error) {
 	if req.Reason == "" {
@@ -409,6 +604,23 @@ func (u User) Validate() error {
 	}
 	if expected := NamespaceFor(u.UserID); u.Namespace != expected {
 		return fmt.Errorf("namespace %q does not match the frozen derivation %q", u.Namespace, expected)
+	}
+	if u.SSD != nil {
+		if u.SSD.OwnerID != "" && u.SSD.OwnerID != u.UserID {
+			return fmt.Errorf("ssd owner %q does not match the user", u.SSD.OwnerID)
+		}
+		if u.SSD.Namespace != "" && u.SSD.Namespace != u.Namespace {
+			return fmt.Errorf("ssd namespace %q does not match the user namespace", u.SSD.Namespace)
+		}
+		switch u.SSD.Status {
+		case "READY":
+			if u.SSD.Claim == "" || u.SSD.UID == nil || u.SSD.GID == nil || *u.SSD.UID <= 0 || *u.SSD.GID <= 0 {
+				return fmt.Errorf("ready ssd space must carry claim and registered uid/gid")
+			}
+		case "", "PENDING", "PROVISIONING", "FAILED", "UNAVAILABLE", "NOT_CONFIGURED":
+		default:
+			return fmt.Errorf("unknown ssd status %q", u.SSD.Status)
+		}
 	}
 	q := u.Quota
 	for name, value := range map[string]int64{

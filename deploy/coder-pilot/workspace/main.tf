@@ -198,6 +198,18 @@ variable "enable_public_volumes" {
   default     = false
 }
 
+variable "enable_ssd" {
+  description = "Mount the owner's registered SSD claim at /work. Requires the trusted helper SSD fields."
+  type        = bool
+  default     = false
+}
+
+variable "jupyter_subdomain" {
+  description = "Serve JupyterLab on a wildcard subdomain. The CPU pilot keeps this false and uses the same-origin path proxy."
+  type        = bool
+  default     = false
+}
+
 variable "coder_access_host" {
   description = "Public Coder hostname the workspace agent must resolve (browser origin unchanged)."
   type        = string
@@ -404,6 +416,63 @@ resource "coder_agent" "workspace" {
   }
 }
 
+resource "terraform_data" "gpu_binding" {
+  count = local.gpu_requested ? 1 : 0
+  input = local.gpu_trusted
+
+  lifecycle {
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.type_id != ""
+      error_message = "The backend did not authorise a GPU type id."
+    }
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.count == tonumber(local.gpu_count)
+      error_message = "The authorised GPU count does not match the requested count."
+    }
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.visible > 0 && local.gpu_trusted.nominal >= local.gpu_trusted.visible && local.gpu_trusted.nominal > 0
+      error_message = "The authorised GPU memory is missing or inconsistent."
+    }
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.whole && !local.gpu_trusted.mixed
+      error_message = "Only whole, non-mixed GPU cards may be used."
+    }
+    precondition {
+      condition = local.gpu_trusted != null && can(local.gpu_trusted.selector["lab.example/gpu-model"]) && local.gpu_trusted.selector["lab.example/gpu-model"] != "" && alltrue([
+        for key, value in local.gpu_trusted.selector : value != ""
+      ])
+      error_message = "The authorised GPU node selector is missing, empty or unparseable."
+    }
+  }
+}
+
+resource "terraform_data" "scratch_guard" {
+  input = local.scratch_gib
+
+  lifecycle {
+    precondition {
+      condition     = local.scratch_gib == 0
+      error_message = "Scratch volumes are not enabled in this template version; set Local scratch (GiB) to 0."
+    }
+  }
+}
+
+resource "terraform_data" "ssd_binding" {
+  count = local.ssd_enabled ? 1 : 0
+  input = local.ssd_claim
+
+  lifecycle {
+    precondition {
+      condition     = local.ssd_ready
+      error_message = "The owner's SSD space is not READY; refusing to create a workload without /work."
+    }
+    precondition {
+      condition     = can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", local.ssd_claim))
+      error_message = "The trusted SSD claim name is missing or invalid."
+    }
+  }
+}
+
 resource "coder_script" "workspace_startup" {
   agent_id     = coder_agent.workspace.id
   display_name = "Workspace startup"
@@ -450,6 +519,7 @@ resource "coder_script" "jupyterlab" {
     export IPYTHONDIR=/tmp/ipython
     mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_CONFIG_DIR" "$IPYTHONDIR"
     /opt/jupyterlab/bin/python -m jupyterlab --no-browser --ServerApp.ip=127.0.0.1 \
+      --ServerApp.base_url="${local.jupyter_app_path}/" \
       --ServerApp.port=18888 --ServerApp.port_retries=0 --ServerApp.root_dir="$HOME" \
       --ServerApp.allow_remote_access=True --IdentityProvider.token= \
       --LabApp.extension_manager=readonly >/tmp/jupyterlab.log 2>&1 &
@@ -462,13 +532,15 @@ resource "coder_app" "jupyterlab" {
   agent_id     = coder_agent.workspace.id
   slug         = "jupyterlab"
   display_name = "JupyterLab"
-  url          = "http://127.0.0.1:18888"
+  url          = local.jupyter_app_url
   icon         = "/icon/jupyter.svg"
-  subdomain    = true
+  subdomain    = var.jupyter_subdomain
   share        = "owner"
 
   healthcheck {
-    url       = "http://127.0.0.1:18888/api/status"
+    # The healthcheck runs inside the workspace, so it must include the same
+    # base path Jupyter serves (the root /api/status returns 404).
+    url       = "${local.jupyter_app_url}/api/status"
     interval  = 5
     threshold = 12
   }
@@ -515,6 +587,32 @@ locals {
   has_build_identity = try(data.external.build_context.result.build_id, "") != ""
   template_preview   = (data.coder_workspace.current.transition == "" || data.coder_workspace.current.transition == null) || !local.has_build_identity
   gate_enabled       = contains(local.gate_transitions, data.coder_workspace.current.transition) && local.has_build_identity
+  # Coder v2.38.7 path apps strip the /@.../apps/<slug> prefix before forwarding
+  # (coderd/workspaceapps/proxy.go sets r.URL.Path = chiPath). The app upstream
+  # URL therefore has to carry the same prefix that Jupyter uses as its
+  # base_url, so the joined path still matches. A subdomain app needs the root.
+  # Trusted GPU binding, only from the protected helper response. gpu_count is
+  # the member's requested card count; the type, selector, memory and whole-card
+  # facts come from the backend, never from template parameters.
+  gpu_requested = local.gate_enabled && tonumber(local.gpu_count) > 0
+  gpu_trusted = local.gpu_requested ? {
+    type_id  = try(data.external.lab_policy_admit[0].result.gpu_type_id, "")
+    count    = try(tonumber(data.external.lab_policy_admit[0].result.gpu_count), 0)
+    selector = try(jsondecode(data.external.lab_policy_admit[0].result.gpu_node_selector_json), {})
+    visible  = try(tonumber(data.external.lab_policy_admit[0].result.gpu_visible_memory_bytes), 0)
+    nominal  = try(tonumber(data.external.lab_policy_admit[0].result.gpu_nominal_memory_bytes), 0)
+    whole    = try(data.external.lab_policy_admit[0].result.gpu_whole_card, "") == "true"
+    mixed    = try(data.external.lab_policy_admit[0].result.gpu_mixed_card_node, "") == "true"
+  } : null
+  gpu_selector = local.gpu_trusted == null ? {} : local.gpu_trusted.selector
+  # SSD is mounted only when this template version is enabled AND the gate
+  # admitted the build. The claim comes from the protected helper response, not
+  # from a member parameter.
+  ssd_enabled      = var.enable_ssd && local.gate_enabled
+  ssd_claim        = local.ssd_enabled ? try(data.external.lab_policy_admit[0].result.ssd_claim, "") : ""
+  ssd_ready        = local.ssd_enabled && try(data.external.lab_policy_admit[0].result.ssd_ready, "") == "true"
+  jupyter_app_path = var.jupyter_subdomain ? "" : "/@${local.username}/${data.coder_workspace.current.name}.workspace/apps/jupyterlab"
+  jupyter_app_url  = "http://127.0.0.1:18888${local.jupyter_app_path}"
 }
 
 data "external" "lab_policy_admit" {
@@ -623,8 +721,10 @@ locals {
 }
 
 resource "kubernetes_service_v1" "workspace" {
-  count      = data.coder_workspace.current.start_count
-  depends_on = [terraform_data.lab_policy_gate]
+  count = data.coder_workspace.current.start_count
+  # The SSD readiness guard is evaluated before the workload too; with
+  # enable_ssd=false it has count 0 and the edge is inert.
+  depends_on = [terraform_data.lab_policy_gate, terraform_data.ssd_binding]
 
   metadata {
     name      = local.workspace_name
@@ -643,8 +743,10 @@ resource "kubernetes_service_v1" "workspace" {
 }
 
 resource "kubernetes_deployment_v1" "workspace" {
-  count      = data.coder_workspace.current.start_count
-  depends_on = [terraform_data.lab_policy_gate]
+  count = data.coder_workspace.current.start_count
+  # The SSD readiness guard is evaluated before the workload too; with
+  # enable_ssd=false it has count 0 and the edge is inert.
+  depends_on = [terraform_data.lab_policy_gate, terraform_data.ssd_binding]
 
   lifecycle {
     precondition {
@@ -703,11 +805,21 @@ resource "kubernetes_deployment_v1" "workspace" {
       }
       spec {
         automount_service_account_token = false
-        runtime_class_name              = local.gpu_count == "0" ? null : "nvidia"
+        dynamic "volume" {
+          for_each = local.ssd_enabled ? [1] : []
+          content {
+            name = "ssd"
+            persistent_volume_claim {
+              claim_name = local.ssd_claim
+              read_only  = false
+            }
+          }
+        }
+        runtime_class_name = local.gpu_count == "0" ? null : "nvidia"
         node_selector = merge({
           "kubernetes.io/arch" = "amd64"
           "lab.example/role"   = "compute"
-        }, local.gpu_count == "0" ? {} : { "lab.example/gpu-model" = var.available_gpu_model }, local.pool_node_selector)
+        }, local.gpu_count == "0" ? {} : local.gpu_selector, local.pool_node_selector)
         dynamic "toleration" {
           for_each = local.pool_tolerations
           content {
@@ -759,6 +871,14 @@ resource "kubernetes_deployment_v1" "workspace" {
           image             = local.workspace_image
           image_pull_policy = "IfNotPresent"
           working_dir       = local.home_path
+          dynamic "volume_mount" {
+            for_each = local.ssd_enabled ? [1] : []
+            content {
+              name       = "ssd"
+              mount_path = "/work"
+              read_only  = false
+            }
+          }
           # Tooling identity comes only from the official workspace data source;
           # there is no member-fillable parameter with this name.
           env {

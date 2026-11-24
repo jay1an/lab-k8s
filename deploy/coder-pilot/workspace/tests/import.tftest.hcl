@@ -111,6 +111,20 @@ run "real_start_keeps_the_gate" {
   }
   assert {
     condition = anytrue([
+      for v in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].volume :
+      try(v.persistent_volume_claim[0].claim_name, "") == "home-77777777777747778777777777777777"
+    ])
+    error_message = "the Home claim from the trusted helper must be the mounted volume"
+  }
+  assert {
+    condition = anytrue([
+      for m in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].volume_mount :
+      try(m.mount_path, "") == "/home/member"
+    ])
+    error_message = "the Home mount must stay /home/<short name>"
+  }
+  assert {
+    condition = anytrue([
       for e in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].env :
       e.name == "LAB_WORKSPACE_ID" && e.value == "99999999-9999-4999-8999-999999999999"
     ])

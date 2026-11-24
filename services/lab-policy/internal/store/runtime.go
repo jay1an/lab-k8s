@@ -23,14 +23,20 @@ type DecisionResult struct {
 
 // Constraints is what W3 must project for this object.
 type Constraints struct {
-	VolumeClaims     []string       `json:"volume_claims"`
-	StorageClasses   []string       `json:"storage_classes"`
-	GPUModels        []string       `json:"gpu_models"`
-	Pools            []model.PoolID `json:"pools"`
-	MaxCPUMillicores int64          `json:"max_cpu_millicores"`
-	MaxMemoryBytes   int64          `json:"max_memory_bytes"`
-	MaxGPU           int            `json:"max_gpu"`
-	ScratchMaxBytes  int64          `json:"scratch_max_bytes"`
+	VolumeClaims          []string          `json:"volume_claims"`
+	StorageClasses        []string          `json:"storage_classes"`
+	GPUModels             []string          `json:"gpu_models"`
+	GPUTypeID             string            `json:"gpu_type_id,omitempty"`
+	GPUCount              int               `json:"gpu_count,omitempty"`
+	GPUNodeSelector       map[string]string `json:"gpu_node_selector,omitempty"`
+	GPUVisibleMemoryBytes int64             `json:"gpu_visible_memory_bytes,omitempty"`
+	GPUWholeCard          bool              `json:"gpu_whole_card,omitempty"`
+	SSD                   map[string]any    `json:"ssd,omitempty"`
+	Pools                 []model.PoolID    `json:"pools"`
+	MaxCPUMillicores      int64             `json:"max_cpu_millicores"`
+	MaxMemoryBytes        int64             `json:"max_memory_bytes"`
+	MaxGPU                int               `json:"max_gpu"`
+	ScratchMaxBytes       int64             `json:"scratch_max_bytes"`
 }
 
 // DecideInput is one webhook question. It must never write.
@@ -187,9 +193,56 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 		return deny(model.CodeQuotaExceeded, "the request would exceed the "+dim+" quota")
 	}
 
+	gpuCount := binding.Spec.GPUStandard + binding.Spec.GPUPremium
+	var gpuModels []string
+	var gpuType *model.GPUType
+	if gpuCount > 0 {
+		if binding.Spec.GPUTypeID == "" || live.Spec.GPUTypeID != binding.Spec.GPUTypeID {
+			return deny(model.CodeAccessDenied, "the GPU type is missing or does not match the reserved type")
+		}
+		if !binding.GPUWholeCard || binding.GPUMixedCardNode || len(binding.GPUNodeSelector) == 0 ||
+			binding.GPUVisibleMemoryBytes <= 0 {
+			return deny(model.CodeAccessDenied, "the binding has no immutable trusted GPU constraints")
+		}
+		gpuType = &model.GPUType{TypeID: binding.Spec.GPUTypeID, WholeCard: binding.GPUWholeCard,
+			MixedCardNode: binding.GPUMixedCardNode, NodeSelector: binding.GPUNodeSelector,
+			VisibleMemoryBytes: binding.GPUVisibleMemoryBytes, NominalMemoryBytes: binding.GPUNominalMemoryBytes}
+		gpuModels = []string{binding.Spec.GPUTypeID}
+	}
+	var ssdConstraint map[string]any
+	claims := []string{model.HomeClaim(in.SubjectID), "datasets", "models"}
+	if space, serr := s.GetSSDSpace(ctx, in.SubjectID); serr == nil && space.Status == "READY" {
+		claims = append(claims, space.Claim)
+		ssdConstraint = map[string]any{"space_id": space.SpaceID, "owner_id": space.OwnerID, "status": space.Status, "backend_ready": space.BackendReady, "binding_ready": space.BindingReady, "claim": space.Claim,
+			"pv": space.PVName, "namespace": space.Namespace, "uid": space.UID, "gid": space.GID,
+			"project_id": space.ProjectID, "effective_bytes": space.EffectiveBytes,
+			"revision": space.Revision}
+	}
 	dec.Allow = true
 	dec.Constraints = Constraints{
-		VolumeClaims:     []string{model.HomeClaim(in.SubjectID), "datasets", "models"},
+		VolumeClaims: claims,
+		GPUModels:    gpuModels,
+		SSD:          ssdConstraint,
+		GPUTypeID: func() string {
+			if gpuType != nil {
+				return gpuType.TypeID
+			}
+			return ""
+		}(),
+		GPUCount: gpuCount,
+		GPUNodeSelector: func() map[string]string {
+			if gpuType != nil {
+				return gpuType.NodeSelector
+			}
+			return nil
+		}(),
+		GPUVisibleMemoryBytes: func() int64 {
+			if gpuType != nil {
+				return gpuType.VisibleMemoryBytes
+			}
+			return 0
+		}(),
+		GPUWholeCard:     gpuType != nil && gpuType.WholeCard,
 		Pools:            []model.PoolID{in.Pool},
 		MaxCPUMillicores: effective.Limits.CPUMillicoresValue(),
 		MaxMemoryBytes:   effective.Limits.MemoryBytesValue(),
@@ -239,13 +292,13 @@ func (s *PG) UpsertNamespaceStatus(ctx context.Context, st model.NamespaceStatus
 func (s *PG) LatestBinding(ctx context.Context, ws uuid.UUID) (*model.WorkspaceBinding, error) {
 	var b model.WorkspaceBinding
 	err := s.pool.QueryRow(ctx, `SELECT workspace_id, workspace_name, coder_user_id, template_id,
-		template_version_id, namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium,
-		scratch_bytes, reservation_id, build_id, registered_at, spec_revision
+		template_version_id, namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, gpu_type_id,
+		scratch_bytes, reservation_id, build_id, registered_at, spec_revision, COALESCE(gpu_node_selector,'{}'::jsonb), COALESCE(gpu_visible_memory_bytes,0), COALESCE(gpu_nominal_memory_bytes,0), gpu_whole_card, gpu_mixed_card_node
 		FROM workspace_bindings WHERE workspace_id=$1 ORDER BY spec_revision DESC LIMIT 1`, ws).
 		Scan(&b.WorkspaceID, &b.WorkspaceName, &b.CoderUserID, &b.TemplateID, &b.TemplateVersionID,
 			&b.Namespace, &b.Pool, &b.Spec.CPUMillicores, &b.Spec.MemoryBytes, &b.Spec.GPUStandard,
-			&b.Spec.GPUPremium, &b.Spec.ScratchBytes, &b.ReservationID, &b.BuildID, &b.RegisteredAt,
-			&b.SpecRevision)
+			&b.Spec.GPUPremium, &b.Spec.GPUTypeID, &b.Spec.ScratchBytes, &b.ReservationID, &b.BuildID, &b.RegisteredAt,
+			&b.SpecRevision, &b.GPUNodeSelector, &b.GPUVisibleMemoryBytes, &b.GPUNominalMemoryBytes, &b.GPUWholeCard, &b.GPUMixedCardNode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21L：中央候选已整合，剩settings内嵌任务过滤单点。** [整合记录及验证](reports/COORDINATOR-R21L-INTEGRATION.md)。W5-R21K确认W1 selector及公开POST/list通过，settings active/latest漏转换仍未过；只发原W2的[R21L小修](coordination/workers/R21L-W2-settings-only.md)，之后[W5仅复验GET/PUT](coordination/workers/R21L-W5-settings-only.md)，其它worker暂停。已整合已验模块并通过Policy/Runtime构建、测试代码编译、Portal类型和OCI读取，候选未发布/部署；准备目录target/prepare-longhorn-r21l列具体阶段，最终小修后才进入控制镜像/联合安装准备，无root/集群写/额外SHA。
+
 **R21K：本机主要功能通过，现场安装前两项收尾。** [复核](reports/COORDINATOR-R21K-REVIEW.md)、[两人提示词及顺序](coordination/workers/ROUND21K-TWO-SMALL-FIXES.md)。接受W5-R21J主链/接口/重启重领/归档读取；W2移除公开DTO内部租约worker字段，W1把shareManagerNodeSelector改为正确K8s标签key:value，不能用Longhorn tag替代。两人并行、W3/W4暂停、W5仅小复验，不重做主链/镜像。真实Longhorn/CSI仍未部署；收口后统筹准备实际导入及隔离试点窗口。
 
 **R21J：本机存储主链通过，门户接口还有两处小修。** [复核](reports/COORDINATOR-R21J-REVIEW.md)、[下一步提示词/顺序](coordination/workers/ROUND21J-UI-AND-PACK.md)。W5-R21H接受真实Policy+Runtime动态PV初始化与备份回报、自动设置投影、init准入及OCI读取；W2列表500和settings缺target字段仍使门户不可用。W1/W2/W3可并行：镜像归档/前置、两接口、长备份到期恢复；W4暂停、W5小ref后只复验剩余。旧CPU/NFS/节点正常，Longhorn未部署，不重复已过矩阵；代码收口后统筹准备具体安装窗口。

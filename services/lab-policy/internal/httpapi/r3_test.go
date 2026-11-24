@@ -65,7 +65,7 @@ func TestCookieWriteRequiresCSRFAndOrigin(t *testing.T) {
 	u := uuid.New()
 	session := e.login(t, coder.User{ID: u, Username: "alice", Status: "active"})
 	do := func(csrf, origin string) int {
-		body := []byte(`{"pool":"gpu-standard","spec":{"cpu_millicores":1000,"memory_bytes":1073741824,"gpu_standard":1},"duration_seconds":3600,"reason":"x"}`)
+		body := []byte(`{"pool":"gpu-standard","spec":{"cpu_millicores":1000,"memory_bytes":1073741824,"gpu_standard":1,"gpu_type_id":"test-t4-16gb"},"duration_seconds":3600,"reason":"x"}`)
 		req, _ := http.NewRequest("POST", e.public.URL+"/api/v2/lab/platform/requests", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.AddCookie(&http.Cookie{Name: "coder_session_token", Value: session})
@@ -112,7 +112,7 @@ func TestHeaderCLIWriteNeedsNoCSRF(t *testing.T) {
 	session := e.login(t, coder.User{ID: u, Username: "alice", Status: "active"})
 	code, body := e.userDo(t, "POST", "/api/v2/lab/platform/requests", session, map[string]any{
 		"pool":             "gpu-standard",
-		"spec":             map[string]any{"cpu_millicores": 1000, "memory_bytes": 1073741824, "gpu_standard": 1},
+		"spec":             map[string]any{"cpu_millicores": 1000, "memory_bytes": 1073741824, "gpu_standard": 1, "gpu_type_id": "test-t4-16gb"},
 		"duration_seconds": 3600, "reason": "cli",
 	})
 	if code != http.StatusCreated {

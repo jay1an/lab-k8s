@@ -14,7 +14,10 @@ import (
 // is the only path that creates the first administrator: there is no
 // "first caller wins" rule.
 func (s *PG) BootstrapAdmin(ctx context.Context, id uuid.UUID, username string) error {
-	sub, err := s.EnsureSubject(ctx, id, username, "")
+	sub, err := s.GetSubject(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		sub, err = s.EnsureSubject(ctx, id, username, "")
+	}
 	if err != nil {
 		return err
 	}

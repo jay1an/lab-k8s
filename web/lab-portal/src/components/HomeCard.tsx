@@ -34,6 +34,7 @@ export function HomeCard({
 }) {
   const target = limitBytes ?? null
   const actual = home.quota.hard_limit_bytes ?? null
+  const requested = (home.quota as { requested_bytes?: number | null }).requested_bytes ?? null
   const hasHome = home.status !== 'NOT_CONFIGURED'
   const targetSet = typeof target === 'number' && target > 0
   const mismatch = hasHome && target !== null && actual !== null && target !== actual
@@ -103,6 +104,12 @@ export function HomeCard({
           <dt>{copy.home.actualLimit}</dt>
           <dd>{actual !== null ? formatLimit(actual) : copy.home.actualUnknown}</dd>
         </div>
+        {requested !== null && requested !== target ? (
+          <div>
+            <dt>已批准目标</dt>
+            <dd>{formatLimit(requested)}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>{copy.home.used}</dt>
           <dd>

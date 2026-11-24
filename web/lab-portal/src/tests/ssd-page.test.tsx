@@ -1,0 +1,33 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import observed from "../fixtures/r13-observed-state.json";
+
+const state = vi.hoisted(() => ({ api: null as any }));
+vi.mock("../api", async () => {
+  const actual = await vi.importActual<typeof import("../api")>("../api");
+  return { ...actual, createPortalApi: vi.fn(async () => state.api), readPortalEnv: () => ({ mode: "live", persona: null, scenario: "fresh" }) };
+});
+import App from "../App";
+
+const admin = observed.admin_users.find((u) => u.subject.username === "r8-admin")!;
+const me = { ...admin, subject: { ...admin.subject, is_admin: true }, csrf_token: "qa", pools: [], grants: [] };
+const settings = { enabled: true, frequency: "daily", last_attempt_at: "2026-11-19T01:00:00Z", last_success_at: null, target_configured: true, target_state: "READY" };
+const activeTask = { backup_id: "t1", status: "PENDING", trigger: "manual", created_at: "2026-11-19T02:00:00Z" };
+
+beforeEach(() => {
+  window.history.replaceState({}, "", "/lab/storage");
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), getMyHomeBackupSettings: vi.fn(async () => settings), getMyHomeBackupStatus: vi.fn(async () => ({ items: [activeTask], active: activeTask, latest: null })), updateMyHomeBackupSettings: vi.fn(), requestMyHomeBackup: vi.fn() };
+});
+afterEach(cleanup);
+
+describe("个人空间", () => {
+  it("共享容量、未知已用、未成功同步与排队状态如实显示", async () => {
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "个人空间" })).toBeInTheDocument();
+    expect((await screen.findAllByText("未知")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/本人多个工作区共用容量/)).toBeInTheDocument();
+    expect(await screen.findByText("尚未成功备份")).toBeInTheDocument();
+    expect(screen.getByText(/PENDING/)).toBeInTheDocument();
+    expect(screen.queryByText("0 B")).not.toBeInTheDocument();
+  });
+});

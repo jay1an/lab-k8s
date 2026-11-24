@@ -1,0 +1,25 @@
+# Longhorn v1.13.0 pilot values (reviewed; not applied).
+persistence:
+  createStorageClass: false
+  defaultClass: false
+defaultBackupStore:
+  backupTarget: "nfs://10.0.0.179:/data/lab-longhorn-backup"
+  backupTargetCredentialSecret: ""
+  pollInterval: 300
+defaultSettings:
+  defaultDataPath: "/data/longhorn"
+  createDefaultDiskLabeledNodes: true
+  defaultDataLocality: "disabled"
+  allowRecurringJobWhileVolumeDetached: true
+  storageOverProvisioningPercentage: 100
+  storageMinimalAvailablePercentage: 25
+  defaultReplicaCount: "1"
+longhornManager:
+  nodeSelector:
+    lab.example/role: compute
+longhornDriver:
+  nodeSelector:
+    lab.example/role: compute
+longhornUI:
+  nodeSelector:
+    lab.example/role: compute

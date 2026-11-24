@@ -50,6 +50,8 @@ type Handler struct {
 	// Provisioner is the Coder provisioning identity.
 	ProvisionerNamespace      string
 	ProvisionerServiceAccount string
+	// HomeInitImage is the only image allowed for the controlled Home init Pod.
+	HomeInitImage string
 
 	// AllowHumanAdmins lets system:masters debug workloads, still validated.
 	AllowHumanAdmins bool
@@ -340,6 +342,9 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 		return h.deny(resp, decision.CodeSecurityRule, "workload must have a stable name; generateName-only creation is not reviewable")
 	}
 
+	if workload.PodLabels["lab.example/home-init"] == "true" {
+		return h.reviewHomeInit(ctx, req, resp, workload, info, caller)
+	}
 	workspaceID, err := h.verifyBinding(ctx, workload, info, caller)
 	if err != nil {
 		return h.deny(resp, decision.CodeAccessDenied, err.Error())
@@ -420,6 +425,68 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	h.mu.Lock()
 	h.allowed++
 	h.mu.Unlock()
+	return resp
+}
+
+// reviewHomeInit is the narrow management path for the controlled Home
+// initialization Pod. It never calls the user's CPU/GPU decision and cannot be
+// used by an ordinary workspace or the shared provisioner.
+func (h *Handler) reviewHomeInit(ctx context.Context, req *admissionRequest, resp *admissionResponse, w *Workload, info namespaceInfo, caller string) *admissionResponse {
+	if caller != "runtime" {
+		return h.deny(resp, decision.CodeAccessDenied, "Home initialization is reserved for the Runtime service identity")
+	}
+	labels := w.PodLabels
+	owner, claim, pvcUID := labels[project.OwnerIDLabel], labels["lab.example/home-claim"], labels["lab.example/pvc-uid"]
+	uidRaw, gidRaw := labels["lab.example/home-uid"], labels["lab.example/home-gid"]
+	if owner != info.Owner || claim == "" || pvcUID == "" || uidRaw == "" || gidRaw == "" {
+		return h.deny(resp, decision.CodeAccessDenied, "Home init labels are incomplete or cross-owner")
+	}
+	uid, gid := int64(0), int64(0)
+	if _, err := fmt.Sscanf(uidRaw, "%d", &uid); err != nil || uid < 10000 {
+		return h.deny(resp, decision.CodeAccessDenied, "Home init uid is not a registered platform id")
+	}
+	if _, err := fmt.Sscanf(gidRaw, "%d", &gid); err != nil || gid < 10000 {
+		return h.deny(resp, decision.CodeAccessDenied, "Home init gid is not a registered platform id")
+	}
+	if h.HomeInitImage == "" || len(w.PodSpec.Containers) != 1 || w.PodSpec.Containers[0].Image != h.HomeInitImage {
+		return h.deny(resp, decision.CodeSecurityRule, "Home init must use the configured fixed tool image")
+	}
+	if w.PodSpec.HostNetwork || w.PodSpec.HostPID || w.PodSpec.HostIPC || w.PodSpec.NodeName != "" {
+		return h.deny(resp, decision.CodeSecurityRule, "Home init may not use host namespaces or a fixed node")
+	}
+	if len(w.PodSpec.InitContainers) > 0 || len(w.PodSpec.EphemeralContainers) > 0 {
+		return h.deny(resp, decision.CodeSecurityRule, "Home init may not add init/ephemeral containers")
+	}
+	if len(w.PodSpec.Volumes) != 1 || mapOf(w.PodSpec.Volumes[0], "persistentVolumeClaim")["claimName"] != claim {
+		return h.deny(resp, decision.CodeSecurityRule, "Home init may mount only the owner's Home claim")
+	}
+	pvc, found, err := h.Client.GetObject(ctx, project.PVClaimResource, req.Namespace, claim)
+	if err != nil {
+		return h.deny(resp, decision.CodePolicyUnavailable, "cannot read the Home claim: "+err.Error())
+	}
+	if !found {
+		return h.deny(resp, decision.CodeAccessDenied, "the Home claim does not exist")
+	}
+	meta, _ := pvc["metadata"].(map[string]any)
+	if got, _ := meta["uid"].(string); got != pvcUID {
+		return h.deny(resp, decision.CodeAccessDenied, "Home init pvc_uid is not the current claim instance")
+	}
+	if l, _ := meta["labels"].(map[string]any); l[project.OwnerIDLabel] != info.Owner {
+		return h.deny(resp, decision.CodeAccessDenied, "the Home claim belongs to another owner")
+	}
+	spec := mapOf(pvc, "spec")
+	if spec["storageClassName"] != "lab-home-longhorn" || !containsString(spec["accessModes"], "ReadWriteMany") {
+		return h.deny(resp, decision.CodeAccessDenied, "the Home claim is not the Longhorn RWX class")
+	}
+	if phase := mapOf(pvc, "status")["phase"]; phase != "Bound" {
+		return h.deny(resp, decision.CodeAccessDenied, "the Home claim is not Bound")
+	}
+	constraints := decision.Constraints{HomeClaim: claim, HomeUID: uid, HomeGID: gid}
+	if violations := staticViolationsForRequest(req, w, constraints, info.Owner, ""); len(violations) > 0 {
+		return h.denyViolations(resp, violations)
+	}
+	resp.AuditAnnotations = map[string]string{"lab.example/owner-id": info.Owner,
+		"lab.example/home-init": "true", "lab.example/pvc-uid": pvcUID}
 	return resp
 }
 
@@ -733,4 +800,14 @@ func (h *Handler) Ready(ctx context.Context) error {
 		return fmt.Errorf("kubernetes api: %w", err)
 	}
 	return nil
+}
+
+func containsString(value any, want string) bool {
+	items, _ := value.([]any)
+	for _, item := range items {
+		if text, ok := item.(string); ok && text == want {
+			return true
+		}
+	}
+	return false
 }

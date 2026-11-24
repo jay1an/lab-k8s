@@ -100,6 +100,9 @@ func (s *PG) ReleaseNeverCreated(ctx context.Context, req NeverCreatedReleaseReq
 	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
 		return false, nil, err
 	}
+	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
+		return false, nil, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=$2,
 		release_reason='never_created' WHERE id=$1`, req.ReservationID, now); err != nil {
 		return false, nil, err

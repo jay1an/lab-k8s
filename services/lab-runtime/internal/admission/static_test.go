@@ -350,21 +350,56 @@ func TestViolationMessagesNameTheField(t *testing.T) {
 
 func TestGPURequiresTrustedModelWhenStrict(t *testing.T) {
 	workload := parsePod(t, gpuSpec())
-
-	allowed := decision.Constraints{Strict: true, GPUModels: []string{"Tesla-T4"}, MaxGPU: 1, MaxCPU: 8000, MaxMemory: 32 << 30}
-	if violations := StaticViolations(workload, allowed); len(violations) > 0 {
-		t.Fatalf("an authorised model must pass: %v", violations)
+	base := decision.Constraints{Strict: true, MaxCPU: 8000, MaxMemory: 32 << 30, MaxGPU: 4,
+		GPUModels: []string{"tesla-t4-16gb"}, GPUTypeID: "tesla-t4-16gb", GPUCount: 1,
+		GPUVisibleMemoryBytes: 16106127360, GPUWholeCard: true,
+		GPUNodeSelector: map[string]string{"lab.example/gpu-model": "Tesla-T4"}}
+	if violations := StaticViolations(workload, base); len(violations) > 0 {
+		t.Fatalf("an authorised whole-card binding must pass: %v", violations)
 	}
-	if violations := StaticViolations(workload, decision.Constraints{Strict: true, MaxGPU: 1, MaxCPU: 8000, MaxMemory: 32 << 30}); len(violations) == 0 {
-		t.Fatal("strict constraints without a model must not mean all models")
-	}
-	wrong := decision.Constraints{Strict: true, GPUModels: []string{"A100"}, MaxGPU: 1, MaxCPU: 8000, MaxMemory: 32 << 30}
-	if violations := StaticViolations(workload, wrong); len(violations) == 0 {
-		t.Fatal("a model outside the authorised list must be rejected")
+	missing := base
+	missing.GPUTypeID = ""
+	if violations := StaticViolations(workload, missing); len(violations) == 0 {
+		t.Fatal("strict constraints without a type id must not mean all models")
 	}
 	// The cheap screen runs without strict constraints and must not block a GPU
 	// pod before the backend has spoken.
 	if violations := StaticViolations(workload, decision.Constraints{}); len(violations) > 0 {
-		t.Fatalf("the cheap screen must defer model authorisation to the verdict: %v", violations)
+		t.Fatalf("the cheap screen must defer the binding to the verdict: %v", violations)
+	}
+}
+
+func TestGPURequiresTrustedR15Binding(t *testing.T) {
+	workload := parsePod(t, gpuSpec())
+	valid := decision.Constraints{
+		Strict: true, MaxCPU: 8000, MaxMemory: 32 << 30, MaxGPU: 4,
+		GPUModels: []string{"tesla-t4-16gb"}, GPUTypeID: "tesla-t4-16gb",
+		GPUCount: 1, GPUVisibleMemoryBytes: 16106127360, GPUWholeCard: true,
+		GPUNodeSelector: map[string]string{"lab.example/gpu-model": "Tesla-T4"},
+	}
+	if violations := StaticViolations(workload, valid); len(violations) > 0 {
+		t.Fatalf("a complete trusted binding must pass: %v", violations)
+	}
+	for name, mutate := range map[string]func(*decision.Constraints){
+		"missing type":     func(c *decision.Constraints) { c.GPUTypeID = "" },
+		"missing memory":   func(c *decision.Constraints) { c.GPUVisibleMemoryBytes = 0 },
+		"fractional":       func(c *decision.Constraints) { c.GPUWholeCard = false },
+		"mixed node":       func(c *decision.Constraints) { c.GPUMixedCardNode = true },
+		"missing selector": func(c *decision.Constraints) { c.GPUNodeSelector = nil },
+		"wrong selector":   func(c *decision.Constraints) { c.GPUNodeSelector = map[string]string{"lab.example/gpu-model": "A100"} },
+		"count mismatch":   func(c *decision.Constraints) { c.GPUCount = 2 },
+	} {
+		c := valid
+		mutate(&c)
+		if violations := StaticViolations(workload, c); len(violations) == 0 {
+			t.Fatalf("%s must be rejected", name)
+		}
+	}
+
+	cpu := parsePod(t, baseSpec())
+	cpuConstraints := valid
+	cpuConstraints.GPUTypeID, cpuConstraints.GPUNodeSelector, cpuConstraints.GPUCount = "", nil, 0
+	if violations := StaticViolations(cpu, cpuConstraints); len(violations) > 0 {
+		t.Fatalf("CPU workspaces must ignore the GPU binding: %v", violations)
 	}
 }

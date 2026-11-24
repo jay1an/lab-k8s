@@ -40,6 +40,12 @@ func seedPools(t *testing.T, st *store.PG) (cpuTpl, gpuTpl, premiumTpl uuid.UUID
 			t.Fatalf("pool: %v", err)
 		}
 	}
+	if _, err := st.Pool().Exec(ctx, `INSERT INTO gpu_types (type_id,vendor,product_name,memory_bytes,nominal_memory_bytes,visible_memory_bytes,tier,whole_card,
+		schedulable,capacity_known,node_selectors_verified,total,available,node_selector,observed_at)
+		VALUES ('test-t4-16gb','NVIDIA','Test T4',16106127360,17179869184,16106127360,'standard',true,true,true,true,100,100,'{"lab.example/gpu-model":"Tesla-T4"}'::jsonb, now())
+		ON CONFLICT (type_id) DO UPDATE SET total=100, available=100, capacity_known=true, schedulable=true, observed_at=now(), node_selectors_verified=true, whole_card=true, mixed_card_node=false, tier='standard'`); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.MapTemplate(ctx, cpuTpl, model.PoolCPU); err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +275,7 @@ func TestGrantExpiryAndRevocationBlockNewBuilds(t *testing.T) {
 
 	// Approved in the past: expired by the time we try to use it.
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{
-		SubjectID: member, Pool: model.PoolGPUStandard, Spec: spec(4000, 16<<30),
+		SubjectID: member, Pool: model.PoolGPUStandard, Spec: spec(4000, 16<<30, withGPU()),
 		DurationSeconds: 3600, Reason: "gpu", Now: now.Add(-3 * time.Hour),
 	})
 	if err != nil {
@@ -289,7 +295,7 @@ func TestGrantExpiryAndRevocationBlockNewBuilds(t *testing.T) {
 
 	// Revoked grant.
 	req2, _, err := st.CreateRequest(ctx, store.CreateRequestInput{
-		SubjectID: member, Pool: model.PoolGPUStandard, Spec: spec(4000, 16<<30),
+		SubjectID: member, Pool: model.PoolGPUStandard, Spec: spec(4000, 16<<30, withGPU()),
 		DurationSeconds: 3600, Reason: "gpu2", Now: now,
 	})
 	if err != nil {
@@ -385,7 +391,7 @@ func spec(cpu int64, mem int64, opts ...func(*model.Spec)) model.Spec {
 }
 
 func withGPU() func(*model.Spec) {
-	return func(s *model.Spec) { s.GPUStandard = 1 }
+	return func(s *model.Spec) { s.GPUStandard = 1; s.GPUTypeID = "test-t4-16gb" }
 }
 
 func admit(t *testing.T, st *store.PG, subject, ws, tpl uuid.UUID, s model.Spec, intent uuid.UUID, transition string) engine.Decision {

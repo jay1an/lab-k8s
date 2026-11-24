@@ -92,6 +92,20 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
 		return
 	}
+	request, err := s.Store.GetRequest(r.Context(), reqID)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if request.Spec.GPUStandard+request.Spec.GPUPremium > 0 {
+		gt, err := s.Store.GetGPUType(r.Context(), request.Spec.GPUTypeID)
+		if err != nil || !gt.Schedulable || !gt.WholeCard || !gt.CapacityKnown ||
+			gt.Available == nil || *gt.Available < request.Spec.GPUStandard+request.Spec.GPUPremium ||
+			(request.Pool == model.PoolGPUPremium) != (gt.Tier == "premium") {
+			writeErr(w, r, model.NewError(model.CodeConflict, "the requested GPU type is unknown, unschedulable, or out of capacity"))
+			return
+		}
+	}
 	req, grant, err := s.Store.ApproveRequest(r.Context(), store.ApproveInput{
 		RequestID: reqID, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,
 		Reason: body.Reason, Now: s.now(),
@@ -338,9 +352,10 @@ func (s *Server) handleAdminProvisionHome(w http.ResponseWriter, r *http.Request
 	}
 	var body struct {
 		RequestedBytes *int64 `json:"requested_bytes"`
+		BackendKind    string `json:"backend_kind"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	home, err := s.Store.RequestHomeProvision(r.Context(), uid, id.SubjectID, body.RequestedBytes, s.now())
+	home, err := s.Store.RequestHomeProvisionKind(r.Context(), uid, id.SubjectID, body.RequestedBytes, body.BackendKind, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return

@@ -148,6 +148,20 @@ type Controller struct {
 	// PilotOwners limits the controller to the listed Coder user ids. Empty
 	// keeps the legacy "manage every desired user" behaviour for tests.
 	PilotOwners []string
+	// SSDStorageClass is the admin-selected class rendered into new SSD
+	// PV/PVC objects. Empty keeps the legacy empty-class static volume.
+	SSDStorageClass string
+	// StoragePolicy uses the storage service role for Home task claim/report.
+	// It is nil unless the storage token is mounted; the runtime token is never
+	// reused as a storage credential.
+	StoragePolicy *policy.Client
+	WorkerID      string
+	// LonghornNamespace holds the standard Longhorn CRs created for Home backup.
+	LonghornNamespace string
+	// HomeInitImage is the operator-provided minimal image used for the
+	// controlled Home initialization Pod (registered UID/GID, no privilege).
+	HomeInitImage string
+	pendingBackup *policy.HomeBackupTask
 
 	mu       sync.Mutex
 	stats    Stats
@@ -277,6 +291,12 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 	c.stats.Users = managed
 	c.stats.LastRevision = state.Revision
 	c.mu.Unlock()
+	if err := c.processHomeTask(ctx, state); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.processHomeBackupTask(ctx, state); err != nil {
+		errs = append(errs, err)
+	}
 	return statuses, errors.Join(errs...)
 }
 
@@ -310,18 +330,35 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 			ServiceAccount: state.Provisioner.ServiceAccount,
 			ClusterRole:    "lab-runtime-provisioner",
 		},
-		Coder: desired.Coder{Namespace: state.Coder.Namespace, ServicePort: state.Coder.ServicePort},
+		Coder:           desired.Coder{Namespace: state.Coder.Namespace, ServicePort: state.Coder.ServicePort},
+		SSDStorageClass: c.SSDStorageClass,
+	}
+	skipPV, skipPVC, err := c.verifyExistingSSD(ctx, user, projected.SSD, c.SSDStorageClass)
+	if err != nil {
+		return status, err
 	}
 	for _, obj := range project.UserObjects(ds, projected) {
+		if skipPV && obj.Resource.Plural == "persistentvolumes" {
+			continue
+		}
+		if skipPVC && obj.Resource.Plural == "persistentvolumeclaims" {
+			continue
+		}
 		if _, err := c.Client.ApplyObject(ctx, project.FieldManager, obj.Resource, obj.Namespace, obj.Name, obj.Body); err != nil {
 			return status, fmt.Errorf("apply %s/%s: %w", obj.Resource.Plural, obj.Name, err)
 		}
 		status.Applied++
 	}
+	if err := c.syncHomeRecurringJob(ctx, user); err != nil {
+		return status, err
+	}
 	if _, err := c.Client.PatchObject(ctx, project.ServiceAccountRes, user.Namespace, "default", map[string]any{
 		"automountServiceAccountToken": false,
 	}); err != nil {
 		return status, fmt.Errorf("disable default service account token: %w", err)
+	}
+	if err := c.reportSSDBinding(ctx, user, projected.SSD); err != nil {
+		return status, err
 	}
 	status.Ready = true
 	c.mu.Lock()
@@ -882,9 +919,54 @@ func desiredUser(user policy.User) desired.User {
 			ScratchBytes:     q.EphemeralStorageByte,
 			HomeStorageBytes: q.HomeStorageBytes,
 		},
-		Home:    desired.Home{Claim: user.Home.Claim, Volume: user.Home.Volume, Ready: user.Home.Ready},
+		Home: desired.Home{Claim: user.Home.Claim, Volume: user.Home.Volume, Ready: user.Home.Ready,
+			BackendKind: user.Home.BackendKind, StorageClass: user.Home.StorageClass,
+			CSIDriver: user.Home.CSIDriver, Requested: homeRequested(user.Home), Enforce: user.Home.Enforce,
+			UID: homeInt64(user.Home.UID), GID: homeInt64(user.Home.GID), Initialized: user.Home.Initialized, BackupEnabled: user.Home.BackupEnabled,
+			BackupFrequency: user.Home.BackupFrequency},
 		Scratch: desired.Scratch{StorageClass: user.Scratch.StorageClass, MaxGiB: user.Scratch.MaxGiB},
+		SSD:     desiredSSD(user.SSD),
 	}
+}
+
+func homeInt64(value *int64) int64 {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
+func homeRequested(home policy.HomeProjection) int64 {
+	if home.RequestedBytes != nil {
+		return *home.RequestedBytes
+	}
+	if home.HardLimitBytes != nil {
+		return *home.HardLimitBytes
+	}
+	return 0
+}
+
+func desiredSSD(ssd *policy.SSDProjection) *desired.SSD {
+	if ssd == nil {
+		return nil
+	}
+	out := &desired.SSD{SpaceID: ssd.SpaceID, OwnerID: ssd.OwnerID, Status: ssd.Status,
+		BackendReady: ssd.BackendReady, BindingReady: ssd.BindingReady,
+		Claim: ssd.Claim, PV: ssd.PV, NFSServer: ssd.NFSServer, NFSPath: ssd.NFSPath,
+		Revision: ssd.Revision}
+	if ssd.UID != nil {
+		out.UID = int64(*ssd.UID)
+	}
+	if ssd.GID != nil {
+		out.GID = int64(*ssd.GID)
+	}
+	if ssd.DesiredBytes != nil {
+		out.DesiredBytes = *ssd.DesiredBytes
+	}
+	if ssd.Capacity != nil {
+		out.CapacityBytes = *ssd.Capacity
+	}
+	return out
 }
 
 var _ = strings.TrimSpace

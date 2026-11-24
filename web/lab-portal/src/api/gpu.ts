@@ -1,0 +1,32 @@
+import type { AccessRequest, Grant, ResourceSpec } from "./types";
+import type { GPUType } from "./environments";
+import { formatBytes } from "../lib/format";
+
+export interface GPURequestSelection { type_id: string; count: number }
+export type CreateRequestWithGPU = import("./types").CreateRequest & { gpu?: GPURequestSelection };
+export interface RequestSpecWithGPU extends ResourceSpec { gpu_type_id?: string }
+export interface GrantMaxSpecWithGPU extends ResourceSpec { gpu_type_id?: string }
+
+export function requestGPUType(request: AccessRequest): string | null {
+  return (request.spec as RequestSpecWithGPU).gpu_type_id ?? null;
+}
+export function grantGPUType(grant: Grant): string | null {
+  return (grant.spec.max_spec as GrantMaxSpecWithGPU).gpu_type_id ?? null;
+}
+
+/** 只使用目录真实字段；可见显存优先，绝不把标称 16GiB 当可见 15GiB。 */
+export function gpuTypeDisplay(typeId: string | null | undefined, count: number, type?: GPUType | null): string {
+  if (!typeId) return "型号未记录/无法确认";
+  if (!type) return `${typeId} × ${count} 张整卡（目录无此型号，显存无法确认）`;
+  const parts = [`${type.product_name}（${typeId}）`, `${count} 张整卡`];
+  if (type.visible_memory_bytes && type.visible_memory_bytes > 0) parts.push(`可见显存 ${formatBytes(type.visible_memory_bytes)}`);
+  else if (type.nominal_memory_bytes && type.nominal_memory_bytes > 0) parts.push(`标称显存 ${formatBytes(type.nominal_memory_bytes)}`);
+  else if (type.memory_bytes > 0) parts.push(`显存 ${formatBytes(type.memory_bytes)}`);
+  else parts.push("显存未提供");
+  if (type.mixed_card_node) parts.push("混卡节点，无法确认精确分配");
+  return parts.join(" · ");
+}
+
+export function gpuRequestLabel(typeId: string | null, count: number, type?: GPUType | null): string {
+  return gpuTypeDisplay(typeId, count, type);
+}

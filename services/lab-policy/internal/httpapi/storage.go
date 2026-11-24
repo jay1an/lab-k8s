@@ -14,9 +14,10 @@ func (s *Server) handleClaimTask(w http.ResponseWriter, r *http.Request, _ *auth
 	var body struct {
 		WorkerID    string `json:"worker_id"`
 		WaitSeconds int    `json:"wait_seconds"`
+		BackendKind string `json:"backend_kind"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	task, err := s.Store.ClaimStorageTask(r.Context(), body.WorkerID, s.now())
+	task, err := s.Store.ClaimStorageTaskKind(r.Context(), body.WorkerID, body.BackendKind, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return

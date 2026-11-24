@@ -50,3 +50,10 @@
 | `21-login-handoff.png` | 1200×800 | 无会话：中文会话过期页，链接官方 `/login?redirect=/lab/` |
 
 `20` 的 API 是刻意不可达的静态预览，因此显示真实错误；它不是部署后的候选状态。
+
+## R7 身份候选
+
+| 文件 | 内容 |
+| --- | --- |
+| `22-identity-entry.png` | 真实 W2 handoff + 实际后端下的匿名中文入口（回环身份候选横幅、需要登录） |
+| `23-identity-oidc-blocked.png` | 真实 OIDC 登录在 Coder 回调处被拒：合成用户 login type 为 password，非 oidc（W2 阻塞证据） |

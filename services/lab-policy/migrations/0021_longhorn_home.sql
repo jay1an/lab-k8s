@@ -1,0 +1,8 @@
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS namespace text NOT NULL DEFAULT '';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS claim text NOT NULL DEFAULT '';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS storage_class text NOT NULL DEFAULT '';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS csi_driver text NOT NULL DEFAULT '';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS requested_bytes bigint;
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS backup_generation text NOT NULL DEFAULT '';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS backup_consistency text NOT NULL DEFAULT '';
+ALTER TABLE homes ADD COLUMN IF NOT EXISTS last_backup_success_at timestamptz;

@@ -20,7 +20,8 @@ const memberNav: NavItem[] = [
   { to: '/workspaces', label: copy.nav.workspaces },
   { to: '/requests', label: copy.nav.requests },
   { to: '/grants', label: copy.nav.grants },
-  { to: '/storage', label: copy.nav.storage },
+  { to: '/storage', label: '个人空间' },
+
 ]
 
 const adminNav: NavItem[] = [
@@ -29,6 +30,7 @@ const adminNav: NavItem[] = [
   { to: '/admin/grants', label: copy.nav.adminGrants },
   { to: '/admin/audit', label: copy.nav.audit },
   { to: '/admin/image-requests', label: copy.environments.adminTitle },
+  { to: '/admin/environments', label: '环境与版本' },
 ]
 
 const personaZh: Record<Persona, string> = {
@@ -184,6 +186,6 @@ function routeTitle(pathname: string): string {
   if (pathname.startsWith('/workspaces')) return copy.nav.workspaces
   if (pathname.startsWith('/requests')) return copy.nav.requests
   if (pathname.startsWith('/grants')) return copy.nav.grants
-  if (pathname.startsWith('/storage')) return copy.nav.storage
+  if (pathname.startsWith('/storage') || pathname.startsWith('/ssd')) return '个人空间'
   return copy.nav.overview
 }

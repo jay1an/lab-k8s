@@ -1,0 +1,4 @@
+# To be installed only with approval in /etc/exports.d/lab-longhorn-backup.exports.
+# control /data is the temporary NAS; Longhorn backup writes as root.
+/data/lab-longhorn-backup 10.0.0.213(rw,sync,no_subtree_check,no_root_squash) 10.0.0.110(rw,sync,no_subtree_check,no_root_squash)
+/data/lab-public           10.0.0.213(ro,sync,no_subtree_check,root_squash) 10.0.0.110(ro,sync,no_subtree_check,root_squash)

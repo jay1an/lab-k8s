@@ -13,8 +13,8 @@ import (
 )
 
 func (s *PG) ListGPUTypes(ctx context.Context) ([]model.GPUType, error) {
-	rows, err := s.pool.Query(ctx, `SELECT type_id, vendor, product_name, memory_bytes, whole_card,
-		schedulable, mixed_card_node, capacity_known, total, available, node_selector, updated_at
+	rows, err := s.pool.Query(ctx, `SELECT type_id, vendor, product_name, memory_bytes, nominal_memory_bytes, visible_memory_bytes, tier, whole_card,
+		schedulable, mixed_card_node, capacity_known, node_selectors_verified, total, available, node_selector, updated_at
 		FROM gpu_types ORDER BY type_id`)
 	if err != nil {
 		return nil, err
@@ -24,14 +24,32 @@ func (s *PG) ListGPUTypes(ctx context.Context) ([]model.GPUType, error) {
 	for rows.Next() {
 		var g model.GPUType
 		var selector []byte
-		if err := rows.Scan(&g.TypeID, &g.Vendor, &g.ProductName, &g.MemoryBytes, &g.WholeCard,
-			&g.Schedulable, &g.MixedCardNode, &g.CapacityKnown, &g.Total, &g.Available, &selector, &g.UpdatedAt); err != nil {
+		if err := rows.Scan(&g.TypeID, &g.Vendor, &g.ProductName, &g.MemoryBytes, &g.NominalMemoryBytes, &g.VisibleMemoryBytes, &g.Tier, &g.WholeCard,
+			&g.Schedulable, &g.MixedCardNode, &g.CapacityKnown, &g.NodeSelectorsVerified, &g.Total, &g.Available, &selector, &g.UpdatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(selector, &g.NodeSelector)
 		out = append(out, g)
 	}
 	return out, rows.Err()
+}
+
+func (s *PG) GetGPUType(ctx context.Context, id string) (*model.GPUType, error) {
+	var g model.GPUType
+	var selector []byte
+	err := s.pool.QueryRow(ctx, `SELECT type_id, vendor, product_name, memory_bytes, nominal_memory_bytes, visible_memory_bytes, tier, whole_card,
+		schedulable, mixed_card_node, capacity_known, node_selectors_verified, total, available, node_selector, updated_at
+		FROM gpu_types WHERE type_id=$1`, id).Scan(&g.TypeID, &g.Vendor, &g.ProductName, &g.MemoryBytes, &g.NominalMemoryBytes, &g.VisibleMemoryBytes, &g.Tier,
+		&g.WholeCard, &g.Schedulable, &g.MixedCardNode, &g.CapacityKnown, &g.NodeSelectorsVerified, &g.Total, &g.Available,
+		&selector, &g.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(selector, &g.NodeSelector)
+	return &g, nil
 }
 
 func (s *PG) ListEnvironments(ctx context.Context, includeAll bool) ([]model.Environment, error) {
