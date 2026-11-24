@@ -1,5 +1,7 @@
 # R21M Longhorn基础试点执行范围
 
+**下一轮已准备，未执行：** 见CAPACITY-BACKUP-TEST.md，原试验卷1→2GiB、写满拒绝及NAS备份恢复成独立2GiB卷；服务端预检通过。当前原卷仍1GiB，新容量/恢复范围待确认；不重跑基础阶段命令。
+
 **2026-11-25独立RWX测试已获确认并实际通过。** 双向跨节点文件I/O、删除一个容器另一个继续、重建后同PVC/PV且三文件保留均通过；测试Pod已删，lab-longhorn-rwx-test/rwx-test独立1GiB试验卷保留。详见RWX-TEST.md及docs/reports/COORDINATOR-R21Q-RWX.md；现有Home未切换。下面基础安装和待测试描述是历史阶段，当前不必重跑主机命令。
 
 **2026-11-24 23:12 SGT基础安装已执行。** 两compute各14镜像准备成功；Longhorn 1.13.0及CSI实际部署，26个Pod全部Ready且仅在compute，lab-home-longhorn已创建，两盘仅/data/longhorn。control专用NFS活动导出包含两compute，Longhorn BackupTarget实际available=true。旧CPU工作区仍Running/Ready，现有Home未切换。

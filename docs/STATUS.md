@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21R：容量/扩容与NAS恢复测试已准备，尚未执行。** [准确范围与步骤](../deploy/platform/longhorn/CAPACITY-BACKUP-TEST.md)：仅原1GiB试验卷写满后扩至2GiB，真实备份完成后再恢复独立2GiB卷；结束共保留4GiB试验卷。两Pod及2GiB PVC patch的真实API server dry-run通过，保留名称无冲突；原盘实际仍1GiB且无测试Pod。准备目录target/prepare-longhorn-r21r-capacity-backup。新增容量/恢复范围待用户明确确认，不把预检当实测、不改真实Home或用户额度；无新worker/sudo/下载/额外SHA。
+
 **R21Q：真实跨节点RWX基础测试通过。** 2026-11-25 00:10 SGT，用户确认后统筹实测独立1GiB卷：t4-01/t4-02非root双向写读、删除a后b继续写、重建a仍同PVC/PV且三文件保留均通过。副本仅t4-01 /data/longhorn，share-manager在t4-02。两测试Pod已删，试验PVC/PV保留；旧CPU仍Ready、备份目标可访问。[实际结果](reports/COORDINATOR-R21Q-RWX.md)。平台用户授权、容量写满/扩容、NAS备份恢复及门户Home接线仍未验，现有Home未切换；无需重派worker/主机命令或额外SHA。
 
 **R21P：Longhorn基础部署完成，NAS超时为末尾自检误报。** [现场记录](reports/COORDINATOR-R21P-FOUNDATION.md)、[当前操作说明](../deploy/platform/longhorn/OPERATOR.md)。两compute各14镜像准备完成；Longhorn1.13.0/CSI 26/26 Pod Ready，仅compute的/data/longhorn纳盘；lab-home-longhorn已创建。control NFS活动导出及Longhorn BackupTarget available=true，NAS无需重跑；脚本改本地监听检查，16项通过。旧CPU/Home保持正常。两compute已由用户停用/屏蔽multipathd service/socket；统筹依次刷新manager后两Node的Multipathd均True，26/26组件Ready，备份目标可用、旧CPU正常。基础阶段完成；已准备独立1GiB RWX测试清单及5对象client dry-run，尚未获测试阶段确认/执行；真实RWX、容量隔离、备份恢复和控制服务新版未验，不宣布Home切换完成。下方待终端/未部署是历史记录。
