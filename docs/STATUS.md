@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**2026-11-24：转向 Longhorn SSD Home，用户已确认 RWX 共享。** [方案评估](coordination/LONGHORN-HOME-DESIGN.md)：每用户一个 RWX PVC 挂 `/home/<现有短用户名>`，本人多工作区跨节点共用，NAS 作公共存储/备份。[旧 R20E 工具验收通过并归档](reports/COORDINATOR-R20E-ACCEPTANCE.md)，暂停 project quota/目录 NFS 的现场安装；旧 Home/账号/数据保留。当前只设计，未部署 Longhorn、下载安装或迁移，worker 暂停待新任务。
+**R21：Longhorn RWX Home进入并行开发。** 用户确认control `/data`继续作临时NAS，两compute `/data`放虚拟盘；旧数据无需回退、取消额外SHA流程。[共识](../contracts/R21-LONGHORN-HOME.md)、[五人派工与依赖](coordination/workers/ROUND21-LONGHORN.md)。W1–W4现在并行，W1版本配置/W2小契约先交，W3/W4接线，W5首条链路后验收；无新worker。已[清理9个无用旧维护生成目录](reports/R21-CLEANUP.md)，新后端未部署，实际 `/data`/NFS/账号/用户文件未操作。
 
 **R16P：关键代码与本机合成验收通过，转R17实盘试点准备。** [验收记录](reports/COORDINATOR-R16P-REVIEW.md)、[准备包提示词与顺序](coordination/workers/ROUND17-SSD-PILOT-PREP.md)。最新自动调度、实际释放后个人SSD/Home/文件保留、Controller恢复与增长/class目标通过，W5双用户API与消费者/CPU兼容证据已读。现在只给原W1/W3两份同时准备主机执行器和平台组合包，W5等包齐再验，W2/W4暂停，无新worker。不代表真实Coder/内核/NFS已过；现有安装hook仍占位，需先交具体包。无本轮root/现场/部署/产品合流/下载，库及自有PG已清理，只/data计算SSD保系统盘/Home/workspace。下方为历史。
 

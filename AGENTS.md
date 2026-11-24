@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新2026-11-24：用户改为Longhorn SSD Home，明确RWX**：先读 `docs/coordination/LONGHORN-HOME-DESIGN.md`、`docs/reports/COORDINATOR-R20E-ACCEPTANCE.md`。用户希望原NAS Home并入SSD虚拟盘，现有短用户名+/home/<user>保留；已异步明确保留本人多workspace跨节点同时使用，故每用户1个RWX PVC、共享容量/固定UID/GID/不可变UUID归属。普通Longhorn RWX经share-manager NFSv4.1，NAS只公共存储/备份；系统盘/control不作副本盘，只计算/data新专用目录。单副本/备份周期等仍试点建议，Longhorn版本/容量未定；现网实际1GbE不当目标10G。W3 62487f3/ad64a2c的旧R20E维护包W5已合成通过，但用户新方向覆盖旧安装计划：暂停整盘project quota/tune2fs/compute独立NFS目录路线，旧Home/数据/账号保留，不迁移删除。全部worker暂停，待新方案派工，不新worker。无root/安装下载/部署或迁移授权；原APT/OS检查仅只读，.kube不读不处理。
+- **最新R21：Longhorn RWX Home并行开发，快速测试/无额外SHA/不做旧回退**：用户要求继续，明确control /data临时NAS、两compute /data放Longhorn卷（系统盘及control不作副本）。先读 `contracts/R21-LONGHORN-HOME.md`、`docs/coordination/workers/ROUND21-LONGHORN.md` 及对应R21提示。原W1–W4可同时开始：W1先版本/配置handoff并独占下载，W2先接口JSON小契约，W3/W4先独立开发再接线，W5首条链路可运行后增量验；不自动创建/消息worker。个人RWX Home路径沿用短名、UUID/UID不变，无Scratch。用户不要求旧数据回退、确认无用生成物可删；已清理9个旧维护生成目录，记录 `docs/reports/R21-CLEANUP.md`，镜像缓存/账号数据库/未识别个人文件未动。禁止整包SHA/树对齐/旧全矩阵门槛，保功能/容量/授权测试和正常工具默认校验。W1可下载到自有目录，缓存→国内可信镜像→官方直连→必要时10.0.0.180:7890，总5MB/s共享锁单队列；其它缺依赖交W1。worker不root/SSH/现网写/真实Secret，实际安装部署及存储删除仍用户统筹。旧project-quota/tune2fs/NFS目录方案停止执行；.kube不读不处理。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 
