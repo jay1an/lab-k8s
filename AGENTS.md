@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新R21G：调度恢复，修实际组合断点**：读`docs/reports/COORDINATOR-R21G-REVIEW.md`、`docs/coordination/workers/ROUND21G-CLOSE-LOOPS.md`。三节点Ready且已uncordon，metrics-server恢复；旧workspace因control nfs-server失败/2049未监听挂载超时，日志绑定10.0.0.179 errno99，重启现有NFS需用户终端，统筹未执行。R21F五方已读，W5尚未通过：backup claim404、initialized无producer、RecurringJob缺失；中央还见Portal active/task字段错配、source_snapshot_at=null必拒/时间造证、target字段仅报告声明。原W1–W4同步，W1复用已有CUDA fetch-oci的curl限速/锁参考真正下载（勿原样硬编码CUDA/代理），W2先小ref真实claim/初始化证据/设置target/身份不可改，W3实现初始化producer及真实CRD任务接线，W4消费现有W2 JSON，W5组合后验。不自动发消息/开worker/合产品/部署/root，绝对handoff已存在不因本checkout没文件误报未到。无额外SHA/旧全矩阵，.kube和W5未提交报告保留。
+
 - **R21F环境补充：2026-11-24 20:19 SGT两compute已Ready，仍SchedulingDisabled**，地址仍.213/.110，GPU/CSI节点组件恢复；workspace与metrics-server待调度。上一条离线为历史快照；R21F原提示词/并行顺序不变，统筹未uncordon，worker不因恢复而取得现场写权限。Longhorn未部署，代码断点继续修，实际试点需修复/缓存/前置齐备。
 
 - **最新R21F：compute暂离线，原四人并行收真实功能链**：读`docs/reports/COORDINATOR-R21F-STATUS.md`、`docs/coordination/workers/ROUND21F-OFFLINE.md`及对应提示词。control Ready且公开CA验证门户/Coder/Policy meta/IdP均200；compute NotReady且cordon仍在，不自动解除、不把workspace调control。已审四方R21与W5：Pending desired缺Longhorn类型/目标、门户仍SSD sync；W3实际Home task/PVC Ready与backup执行回报未接，W1镜像列表空且未下载。W1–W4现在同步开始，W2先精确小契约/后端任务隔离与稳定身份来源，W1先真实CRD小handoff并继续原授权下载，W3/W4消费后接线，W5首链可运行后增量验。先Home申请→真实desired→PVC/观察回报，再Home备份；自动计划复用Longhorn RecurringJob，不另造同步cron。无新worker/自动消息/产品代写/root/现场写，真实CSI/RWX/写满/恢复等compute恢复；无额外SHA/回退包/旧全矩阵。.kube及未提交W5报告保留。

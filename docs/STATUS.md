@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21G：三节点及调度恢复，R21F组合验收仍未通过。** [复核结果](reports/COORDINATOR-R21G-REVIEW.md)、[原worker提示词及顺序](coordination/workers/ROUND21G-CLOSE-LOOPS.md)。metrics-server恢复；旧workspace因control nfs-server启动绑定地址失败而挂载超时，需用户终端重启现有NFS后复查。W5确认backup claim404、初始化无producer、自动Job未实现；中央另确认Portal active字段错配、快照成功回报缺时间、target字段尚未实装。W1–W4可同步定点修，W2先真实小接口，W3接线，W5随后复验；镜像下载复用现有curl限速OCI工具继续。不合流/部署新后端，真实CSI留联合验收。
+
 **R21F环境恢复：两compute已Ready，仍暂停调度。** 2026-11-24 20:19 SGT只读确认，地址仍10.0.0.213/10.0.0.110；SchedulingDisabled为此前cordon保留，GPU/CSI节点组件已恢复，workspace/metrics-server仍Pending。未自动uncordon或部署Longhorn；[原提示词及并行顺序](coordination/workers/ROUND21F-OFFLINE.md)继续有效，不必重发。以下离线描述为较早快照。
 
 **R21F：计算节点暂离线，继续本机功能闭环。** 2026-11-24控制节点Ready，门户/Coder/Policy元信息/IdP discovery使用现有公开CA验证HTTPS均200；两compute NotReady/SchedulingDisabled，workspace与metrics-server Pending。Longhorn尚未部署。[状态及源码断点](reports/COORDINATOR-R21F-STATUS.md)、[原五人提示词与先后顺序](coordination/workers/ROUND21F-OFFLINE.md)。W1–W4现在可并行，W2先接口小提交、W1先CRD小handoff，W3/W4再完成接线，W5首链后验；修Pending desired-state、Home任务执行/备份闭环和门户旧SSD接口，补真实镜像清单/缓存。无现场写/部署/删除/解除调度；真实跨节点测试待节点恢复。
