@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R20E：原四阻断已关，仅阶段/控制交接收口**：读 `docs/reports/W5-R20D.md`、`docs/reports/COORDINATOR-R20D-REVIEW.md`、`docs/coordination/workers/R20E-W3-control-handoff.md`。W3 ff41c19/f018b1e设备/marker/fstab/源档比较已过，当前full错序混主机、control copy后未复核dest、收件/记录转出权限命令缺失。原W3做三项：full仅计划且execute提前拒绝，分主机步骤一致；control实际host/目标UUID及最终dest读回复核后产生绑定记录；sudo创建incoming/verified及普通SSH传输权限完整。W5随后只增量验，其它暂停；不再旧四项返工/矩阵SHA、不新worker。R20D及旧包未放行，无root/SSH/现场写入/安装下载授权，R19事实保持。
+- **最新2026-11-24：用户改为Longhorn SSD Home，明确RWX**：先读 `docs/coordination/LONGHORN-HOME-DESIGN.md`、`docs/reports/COORDINATOR-R20E-ACCEPTANCE.md`。用户希望原NAS Home并入SSD虚拟盘，现有短用户名+/home/<user>保留；已异步明确保留本人多workspace跨节点同时使用，故每用户1个RWX PVC、共享容量/固定UID/GID/不可变UUID归属。普通Longhorn RWX经share-manager NFSv4.1，NAS只公共存储/备份；系统盘/control不作副本盘，只计算/data新专用目录。单副本/备份周期等仍试点建议，Longhorn版本/容量未定；现网实际1GbE不当目标10G。W3 62487f3/ad64a2c的旧R20E维护包W5已合成通过，但用户新方向覆盖旧安装计划：暂停整盘project quota/tune2fs/compute独立NFS目录路线，旧Home/数据/账号保留，不迁移删除。全部worker暂停，待新方案派工，不新worker。无root/安装下载/部署或迁移授权；原APT/OS检查仅只读，.kube不读不处理。
 
 - **R16计算SSD盘点已到，系统盘明确排除**：读 `docs/coordination/SSD-COMPUTE-FACTS-R16.md` 及结构化证据。用户提供两compute只读输出，01 /data=/dev/sdb1 ext4 UUID e69ede81…148c、可用1669.91GiB；02 UUID c3e7aa37…91c6、可用869.22GiB，均非已批准预算。用户明确只用挂/data的SSD，另一块留系统；节点＋挂载点＋UUID绑定，拒绝/data未挂载而退回根盘、错UUID、路径逃逸，不格式化/分区/接管旧文件。eno1均up/1000Mbps，Calico10000为虚拟速率，不当万兆；quota/NFS仍unknown，不伪造Ready。R16F五人可继续同步，W1/W2/W3/W5提示词已加事实增补，无需再要同一盘点、重开任务或先sudo，真实内核/挂载部署仍联合待验。
 

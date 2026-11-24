@@ -1,5 +1,7 @@
 # SSD共享个人空间：R16实施方案，未部署
 
+**2026-11-24 路线更新：用户提出将 Home 合并到 Longhorn SSD 个人盘，并明确保留跨节点多工作区共享（RWX）。当前有效设计见 [Longhorn Home 方案](LONGHORN-HOME-DESIGN.md)。本文保留历史需求/验收成果；旧 NAS Home+/work 目录 NFS/project-quota 安装方案暂停，未执行迁移或删数据。**
+
 2026-11-19。用户认可计算节点/data SSD按用户提供固定容量共享个人空间，Home仍NAS挂载；盘在A、Pod在B通过远程文件挂载访问，本人多workspace共享。用户已要求加入可选NAS同步和上次同步时间、暂不用Scratch，并授权统筹派worker实现。**现进入代码/合成测试准备；主机安装、磁盘/配额特性变更、现网部署和数据迁移仍未执行。**
 
 R16P关键代码/本机合成验收通过：最新调度、个人SSD释放保留、双用户API/Controller/消费者和class路径有明确通过范围，见 [验收记录](../reports/COORDINATOR-R16P-REVIEW.md)。按 [R17安排](workers/ROUND17-SSD-PILOT-PREP.md)先原W1/W3并行准备真实主机与平台组合包，原W5等包齐验，W2/W4暂停。现有主机安装hook仍占位，尚未部署或验真实内核/NFS；只/data计算SSD/系统盘排除、Home和用户工作区保留，小容量与预算仍待联合输入和批准。
