@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R21M基础阶段已获明确授权“执行”，不重复问同范围**：读`docs/reports/COORDINATOR-R21M-EXECUTION.md`及OPERATOR。已预检三节点Ready/control NAS挂载正常/longhorn namespace不存在；sudo -n需密码，两compute无免密SSH。已给用户Mac两节点串行复制+sudo准备、control NAS sudo步骤；等待node_prepared=true/images_verified=14两份和nas_export_prepared=true。当前未真实主机写/导入/节点标签/Helm。完成后统筹继续已授权Longhorn/CSI/SC，不另问许可；不通过特权Pod绕过终端密码。APT任务级DIRECT/USTC/限速，不改全局；包内脚本同步，10护栏过。此条覆盖下方“待确认”，不含切换旧Home或新用户容量。
+
 - **最新R21M：本机最终验收通过，实际基础试点待用户确认**：读`docs/reports/COORDINATOR-R21M-READY.md`、`deploy/platform/longhorn/OPERATOR.md`。W5-R21L通过，W2 95d0bc1已合入2a4a57b/Policy重建；worker功能任务关闭，不再小修轮次。准备target/prepare-longhorn-r21m-foundation：14现有归档约3.16GB、chart/values/SC/准确集群命令和host_prepare；10护栏/控制节点只读预检/63文档离线渲染过。主机固定名+/data UUID，compute只缺包安装/iscsid/模块/新专用目录/导入，control只新备份导出；不变现有Home/账号/DB/网关。新Longhorn/CSI基础阶段尚未获实际执行确认，未sudo/SSH写/导入/标签/Helm。确认后用户终端做两compute及control步骤，统筹核对再安装；不把准备/渲染当部署，真实RWX/容量/隔离/恢复/应用实连留后续。无新worker/自动消息/下载/额外SHA/回退包；.kube及W5报告保留。
 
 - **最新R21L：已整合本机候选，W2只剩settings嵌套DTO一处**：读`docs/reports/COORDINATOR-R21L-INTEGRATION.md`。已读W5-R21K，W1 selector与W2 POST/list接受，但homeBackupSettingsView仍直接返回store任务，报告称已改不成立。原W2只替换为publicHomeBackupItems，W5只验真实RUNNING GET/PUT，不新轮全队。统筹已按所有权整合W1 f26e369/W2 3be8d5f/W3 a7b2508/W4 10424fe至中央候选，保中央独有QA/运维及未提交文件，标未发布等待该小fix；并非代写业务实现。两服务构建/目标测试代码编译、Portal类型、OCI读取/selector过，无新功能全矩阵。准备目录target/prepare-longhorn-r21l含来源/bin/阶段计划，未导入/安装/改集群/Secret；最终小修后才构建控制镜像和具体联合执行包。W1/W3/W4暂停返工，无额外SHA/旧回退包，.kube和W5报告保留。

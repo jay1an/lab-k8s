@@ -1,6 +1,6 @@
 # R21M Longhorn基础试点执行范围
 
-本机接口验收已通过。此文件只定义新基础阶段，**需用户确认后执行**；当前未安装/导入/变更集群。脚本源为同目录host_prepare.py，默认只读；--execute必须在用户终端sudo。
+本机接口验收已通过。**用户已明确确认执行本基础阶段**；当前等待用户终端完成主机密码步骤，尚未安装/导入/变更集群。脚本源为同目录host_prepare.py，默认只读；--execute必须在用户终端sudo。主机完成后统筹继续已授权的Longhorn/CSI安装，无需重复确认同一范围。
 
 准备目录：`/home/jay1an/coder/development/target/prepare-longhorn-r21m-foundation`。14份现有归档（13 Longhorn+1 init），逻辑约3.16GB，复用本地文件不重新下载；chart及values/SC已离线渲染。inputs.json和cluster-commands.json给出准确文件/引用/待执行命令，没有真实Secret。
 
@@ -12,7 +12,7 @@
 4. 主机完成后统筹给两compute设置默认盘资格，安装Longhorn 1.13到新longhorn-system namespace，新增lab-home-longhorn SC。manager/driver/UI/系统管理组件及share-manager数据面限compute，control不放副本。所需CRD/RBAC/CSI来自所选官方chart。
 5. 本阶段不转换现有Home，不创建测试Home/工作区，不修改账号/数据库/网关；CSI基础健康后再准备两owner的小容量功能试点。
 
-## 已确认范围后的终端步骤（现在仅供审阅）
+## 已授权的终端步骤（按顺序执行）
 
 在Mac终端按顺序处理两compute；密码只在终端输入。两台串行，避免并发APT下载。
 

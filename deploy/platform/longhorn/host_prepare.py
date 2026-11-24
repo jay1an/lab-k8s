@@ -97,6 +97,7 @@ def install_missing(bundle, missing):
     options = ["-o", "Dir::Etc::sourcelist=" + str(bundle / "apt/sources.list"),
                "-o", "Dir::Etc::sourceparts=-", "-o", "Dir::State::lists=" + str(state / "lists"),
                "-o", "Dir::Cache::archives=" + str(state / "archives"),
+               "-o", "Acquire::http::Proxy=DIRECT", "-o", "Acquire::https::Proxy=DIRECT",
                "-o", "Acquire::http::Dl-Limit=4800", "-o", "Acquire::https::Dl-Limit=4800",
                "-o", "Acquire::Retries=1", "-o", "Acquire::https::Timeout=30"]
     env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
