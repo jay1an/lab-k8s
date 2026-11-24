@@ -1,4 +1,5 @@
-# Isolated storage test only. Prepared for review; apply requires the test phase.
+# Isolated storage test only. Authorized run passed; see RWX-TEST.md.
+# Test Pods were removed and the PVC retained; do not blindly recreate the test.
 # No real Home PVC, account or workspace is changed by this manifest.
 apiVersion: v1
 kind: Namespace

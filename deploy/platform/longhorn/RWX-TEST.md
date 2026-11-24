@@ -1,6 +1,6 @@
-# 隔离RWX基础测试（待执行确认）
+# 隔离RWX基础测试（已执行通过）
 
-基础Longhorn安装已经执行；此前范围明确不创建测试Home/工作区。本测试新增真实PVC，先准备可审阅清单，获得本测试阶段确认后由统筹执行，不要求用户另做sudo、不下载镜像。
+2026-11-25用户确认执行本阶段，真实测试已通过：跨节点双向I/O、删除a后b继续、重建a仍同PVC/PV且三个文件保留。两个测试Pod已删除，独立1GiB PVC/PV及文件保留供下一阶段；不是用户Home，未切换现有工作区。详情见docs/reports/COORDINATOR-R21Q-RWX.md及target/prepare-longhorn-r21q-rwx-smoke/result.json。原准备/步骤保留供复现，不要对现有试验资源盲目重跑。
 
 ## 准确范围
 

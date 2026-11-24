@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21Q：真实跨节点RWX基础测试通过。** 2026-11-25 00:10 SGT，用户确认后统筹实测独立1GiB卷：t4-01/t4-02非root双向写读、删除a后b继续写、重建a仍同PVC/PV且三文件保留均通过。副本仅t4-01 /data/longhorn，share-manager在t4-02。两测试Pod已删，试验PVC/PV保留；旧CPU仍Ready、备份目标可访问。[实际结果](reports/COORDINATOR-R21Q-RWX.md)。平台用户授权、容量写满/扩容、NAS备份恢复及门户Home接线仍未验，现有Home未切换；无需重派worker/主机命令或额外SHA。
+
 **R21P：Longhorn基础部署完成，NAS超时为末尾自检误报。** [现场记录](reports/COORDINATOR-R21P-FOUNDATION.md)、[当前操作说明](../deploy/platform/longhorn/OPERATOR.md)。两compute各14镜像准备完成；Longhorn1.13.0/CSI 26/26 Pod Ready，仅compute的/data/longhorn纳盘；lab-home-longhorn已创建。control NFS活动导出及Longhorn BackupTarget available=true，NAS无需重跑；脚本改本地监听检查，16项通过。旧CPU/Home保持正常。两compute已由用户停用/屏蔽multipathd service/socket；统筹依次刷新manager后两Node的Multipathd均True，26/26组件Ready，备份目标可用、旧CPU正常。基础阶段完成；已准备独立1GiB RWX测试清单及5对象client dry-run，尚未获测试阶段确认/执行；真实RWX、容量隔离、备份恢复和控制服务新版未验，不宣布Home切换完成。下方待终端/未部署是历史记录。
 
 **R21N：首台导入格式故障已修，待终端续接。** [原因与真实工具验证](reports/COORDINATOR-R21N-IMPORT-FIX.md)、[更新后的续接命令](../deploy/platform/longhorn/OPERATOR.md)。t4-01首镜像因下载manifest混入OCI tar被ctr误认Docker而失败；运维脚本已流式过滤多余成员，私有同版本containerd实际14镜像/引用验证通过，系统缓存未动。第一台只更新小脚本，第二台首次复制全包；不重下载/重传首台大归档。仍属已授权基础阶段，尚未Longhorn部署/NAS完成确认。
