@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21S：新版本发布前两处Runtime接线需补齐。** [审查记录](reports/COORDINATOR-R21S-WIRING.md)。基础存储实测已过，现用三个候选服务均Ready；备份生产请求缺createSnapshot，正式kustomize的RBAC缺Home初始化Pod写权限与Longhorn卷读取，另有不必要的provisioner Longhorn授权。现在仅发[原W3小修](coordination/workers/R21S-W3-runtime-wiring.md)，完成后再发[原W5定向验收](coordination/workers/R21S-W5-runtime-only.md)；W1/W2/W4暂停，无新worker。通过后统筹再构建/准备具体发布配置与真实Home联调，不提前切Home/改镜像/Secret或要求sudo，避免重复此前存储全链。
+
 **R21R：容量限制、在线扩容及NAS独立恢复实测通过。** 2026-11-25，用户确认新增范围后统筹实际完成：1GiB写满及另一节点写入均ENOSPC；CSI在线扩为2GiB，两端FS增长并追加16MiB成功；NAS备份Completed/100%，恢复独立2GiB卷实际读回备份时点文件，原卷保留备份后版本。三个测试Pod已删，两2GiB试验卷及快照/备份/class保留，原CPU工作区Ready。[实际结果](reports/COORDINATOR-R21R-CAPACITY-RESTORE.md)。真实Home未切换，下一阶段接已验控制/门户候选并验用户授权、Home申请与工作区；本轮不声称自动备份/门户状态、应用一致性或IDE/GPU通过。无需重派worker或重复本轮测试/审批。
 
 **R21Q：真实跨节点RWX基础测试通过。** 2026-11-25 00:10 SGT，用户确认后统筹实测独立1GiB卷：t4-01/t4-02非root双向写读、删除a后b继续写、重建a仍同PVC/PV且三文件保留均通过。副本仅t4-01 /data/longhorn，share-manager在t4-02。两测试Pod已删，试验PVC/PV保留；旧CPU仍Ready、备份目标可访问。[实际结果](reports/COORDINATOR-R21Q-RWX.md)。平台用户授权、容量写满/扩容、NAS备份恢复及门户Home接线仍未验，现有Home未切换；无需重派worker/主机命令或额外SHA。
