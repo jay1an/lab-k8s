@@ -1,5 +1,7 @@
 # Coder 项目状态
 
+**R21N：首台导入格式故障已修，待终端续接。** [原因与真实工具验证](reports/COORDINATOR-R21N-IMPORT-FIX.md)、[更新后的续接命令](../deploy/platform/longhorn/OPERATOR.md)。t4-01首镜像因下载manifest混入OCI tar被ctr误认Docker而失败；运维脚本已流式过滤多余成员，私有同版本containerd实际14镜像/引用验证通过，系统缓存未动。第一台只更新小脚本，第二台首次复制全包；不重下载/重传首台大归档。仍属已授权基础阶段，尚未Longhorn部署/NAS完成确认。
+
 **R21M基础阶段已确认执行，正在等待主机终端步骤。** [执行记录](reports/COORDINATOR-R21M-EXECUTION.md)、[已授权命令](../deploy/platform/longhorn/OPERATOR.md)。三节点Ready，control NAS只读预检通过；sudo及两compute SSH仍需用户终端密码。尚未导入/建目录/改导出/安装Longhorn；用户返回两份node_prepared/images_verified=14及nas_export_prepared后，统筹继续本次已授权安装，不重复确认。旧Home/数据库/门户不切换。
 
 **R21M：本机接口收口通过，进入真实Longhorn基础阶段准备。** [最终验收与准备](reports/COORDINATOR-R21M-READY.md)、[具体范围及终端步骤](../deploy/platform/longhorn/OPERATOR.md)。W5-R21L通过，最后W2修复已合入并重建；worker功能任务关闭。准备包target/prepare-longhorn-r21m-foundation复用14归档约3.16GB，主机护栏10项/control只读预检/官方chart离线渲染通过。新增节点依赖/镜像/专用目录、control备份导出及Longhorn/CSI/SC需要本次联合确认，尚未实际执行；不转换旧Home，不改账号数据库网关。真实CSI/RWX/隔离/容量/备份恢复和连接/GPU仍待现场。

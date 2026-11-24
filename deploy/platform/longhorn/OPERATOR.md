@@ -19,12 +19,16 @@
 ```bash
 lh_bundle=/home/jay1an/coder/development/target/prepare-longhorn-r21m-foundation
 for lh_node in 10.0.0.213 10.0.0.110; do
-  scp -3 -r "jay1an@10.0.0.179:${lh_bundle}" "jay1an@${lh_node}:/home/jay1an/" || break
+  if ssh "jay1an@${lh_node}" 'test -f /home/jay1an/prepare-longhorn-r21m-foundation/inputs.json'; then
+    scp -3 "jay1an@10.0.0.179:${lh_bundle}/tools/host_prepare.py" "jay1an@${lh_node}:/home/jay1an/prepare-longhorn-r21m-foundation/tools/host_prepare.py" || break
+  else
+    scp -3 -r "jay1an@10.0.0.179:${lh_bundle}" "jay1an@${lh_node}:/home/jay1an/" || break
+  fi
   ssh -t "jay1an@${lh_node}" 'sudo python3 /home/jay1an/prepare-longhorn-r21m-foundation/tools/host_prepare.py --bundle /home/jay1an/prepare-longhorn-r21m-foundation --role compute --execute' || break
 done
 ```
 
-每台最后应返回node_prepared=true、images_verified=14。若已复制完而准备中断，重跑该节点SSH准备命令即可，不必再次复制全部归档。镜像内置完整性检查保留，不另做SHA发布检查。
+每台最后应返回node_prepared=true、images_verified=14。已有准备包时仅更新小脚本，不再复制大归档；首次处理的节点才复制全包。导入时流式保留标准OCI成员，排除下载器残留的根manifest.json/index-manifest.json，避免containerd误判Docker格式；不修改/重新下载归档。镜像内置完整性检查保留，不另做SHA发布检查。
 
 随后在control终端：
 

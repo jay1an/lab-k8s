@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新R21N：首台ctr导入格式已修，等用户小脚本续接**：读`docs/reports/COORDINATOR-R21N-IMPORT-FIX.md`及更新OPERATOR。用户t4-01在engine导入遇Docker manifest数组解析错误，源OCI tar混入根manifest.json对象；iscsid/专用目录流程已过，未node_prepared，第二台未开始，NAS未确认。Ops导入器改流式只传OCI标准成员，不改/重传归档；13护栏及自有普通用户私有containerd2.3.6实测：原exit1，14镜像导入及全名验证均过（--no-unpack，真节点解包待续）。私有daemon回收/root-state清完，系统containerd未碰。包内脚本更新，Mac循环已有包只传小脚本、第二台才全包；完成两node_prepared/images_verified14和NAS后继续已授权Helm，不重复审批/开workers/下载/额外SHA，.kube/W5报告保留。
+
 - **R21M基础阶段已获明确授权“执行”，不重复问同范围**：读`docs/reports/COORDINATOR-R21M-EXECUTION.md`及OPERATOR。已预检三节点Ready/control NAS挂载正常/longhorn namespace不存在；sudo -n需密码，两compute无免密SSH。已给用户Mac两节点串行复制+sudo准备、control NAS sudo步骤；等待node_prepared=true/images_verified=14两份和nas_export_prepared=true。当前未真实主机写/导入/节点标签/Helm。完成后统筹继续已授权Longhorn/CSI/SC，不另问许可；不通过特权Pod绕过终端密码。APT任务级DIRECT/USTC/限速，不改全局；包内脚本同步，10护栏过。此条覆盖下方“待确认”，不含切换旧Home或新用户容量。
 
 - **最新R21M：本机最终验收通过，实际基础试点待用户确认**：读`docs/reports/COORDINATOR-R21M-READY.md`、`deploy/platform/longhorn/OPERATOR.md`。W5-R21L通过，W2 95d0bc1已合入2a4a57b/Policy重建；worker功能任务关闭，不再小修轮次。准备target/prepare-longhorn-r21m-foundation：14现有归档约3.16GB、chart/values/SC/准确集群命令和host_prepare；10护栏/控制节点只读预检/63文档离线渲染过。主机固定名+/data UUID，compute只缺包安装/iscsid/模块/新专用目录/导入，control只新备份导出；不变现有Home/账号/DB/网关。新Longhorn/CSI基础阶段尚未获实际执行确认，未sudo/SSH写/导入/标签/Helm。确认后用户终端做两compute及control步骤，统筹核对再安装；不把准备/渲染当部署，真实RWX/容量/隔离/恢复/应用实连留后续。无新worker/自动消息/下载/额外SHA/回退包；.kube及W5报告保留。

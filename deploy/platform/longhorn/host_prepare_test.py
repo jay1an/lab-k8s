@@ -2,6 +2,7 @@
 """Focused tests for guards before privileged host preparation."""
 import importlib.util
 import pathlib
+import tarfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -61,6 +62,22 @@ class Guards(unittest.TestCase):
     def test_init_alias_rejects_a_different_image(self):
         table = "other application/vnd.oci.image.manifest.v1+json sha256:other 1MiB\n"
         self.assertIsNone(ops.image_with_digest(table, "sha256:expected"))
+
+    def test_oci_stream_excludes_download_scratch_manifests(self):
+        members = [tarfile.TarInfo(n) for n in ("./oci-layout", "./index.json", "./blobs/sha256/abc", "./manifest.json", "./index-manifest.json")]
+        kept = ops.oci_members(members)
+        self.assertEqual([b.name for a, b in kept], ["oci-layout", "index.json", "blobs/sha256/abc"])
+
+    def test_oci_stream_rejects_traversal(self):
+        with self.assertRaises(ValueError):
+            ops.oci_members([tarfile.TarInfo("blobs/../../outside")])
+
+    def test_oci_stream_rejects_links(self):
+        link = tarfile.TarInfo("blobs/sha256/link")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/etc/shadow"
+        with self.assertRaises(ValueError):
+            ops.oci_members([link])
 
 
 if __name__ == "__main__":

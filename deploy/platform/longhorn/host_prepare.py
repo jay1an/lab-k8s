@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare the approved Longhorn pilot hosts; defaults to a read-only check."""
 import argparse
+import copy
 import json
 import os
 import pathlib
@@ -8,6 +9,7 @@ import platform
 import shutil
 import socket
 import subprocess
+import tarfile
 
 NODES = {
     "lab-control-01": ("nas", "885c6f80-ad07-4926-a066-46a997e380d8"),
@@ -106,11 +108,71 @@ def install_missing(bundle, missing):
     run(["apt-get", *options, "--assume-yes", "--no-install-recommends", "--no-upgrade", "install", *missing], env=env)
 
 
-def import_args(archive, item):
-    args = ["ctr", "-n", "k8s.io", "images", "import", "--digests"]
+def ctr_args(address=None):
+    return ["ctr", "--address", address] if address else ["ctr"]
+
+
+def import_args(archive, item, address=None, no_unpack=False):
+    args = [*ctr_args(address), "-n", "k8s.io", "images", "import", "--digests"]
+    if no_unpack:
+        args += ["--no-unpack"]
     if item.get("base_name"):
         args += ["--base-name", item["base_name"]]
     return [*args, str(archive)]
+
+
+def oci_members(members):
+    """Keep OCI archive entries, excluding Docker auto-detection scratch files."""
+    out = []
+    for member in members:
+        name = member.name.removeprefix("./")
+        parts = pathlib.PurePosixPath(name).parts
+        if name in ("oci-layout", "index.json", "blobs") or name.startswith("blobs/"):
+            if name.startswith("/") or ".." in parts or not (member.isfile() or member.isdir()):
+                raise ValueError("invalid OCI archive entry: " + member.name)
+            normalized = copy.copy(member)
+            normalized.name = name
+            out.append((member, normalized))
+    return out
+
+
+def import_archive(archive, item, address=None, no_unpack=False):
+    with tarfile.open(archive) as source:
+        members = source.getmembers()
+        names = {m.name.removeprefix("./") for m in members}
+        if not {"oci-layout", "index.json"}.issubset(names):
+            return run(import_args(archive, item, address, no_unpack))
+        kept = oci_members(members)
+        args = import_args("-", item, address, no_unpack)
+        process = subprocess.Popen(args, stdin=subprocess.PIPE)
+        try:
+            # A root manifest.json object from the downloader makes ctr detect
+            # Docker format. Stream only standard OCI members, without modifying
+            # or recopying the already transferred archive.
+            with tarfile.open(fileobj=process.stdin, mode="w|") as output:
+                for original, normalized in kept:
+                    if original.isfile():
+                        with source.extractfile(original) as content:
+                            output.addfile(normalized, content)
+                    else:
+                        output.addfile(normalized)
+            process.stdin.close()
+            status = process.wait()
+            if status:
+                raise subprocess.CalledProcessError(status, args)
+        except BaseException:
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            raise
 
 
 def image_with_digest(table, digest):
@@ -119,6 +181,21 @@ def image_with_digest(table, digest):
         if len(fields) >= 3 and fields[2] == digest:
             return fields[0]
     return None
+
+
+def ensure_image_references(items, address=None):
+    prefix = [*ctr_args(address), "-n", "k8s.io", "images"]
+    present = set(run([*prefix, "list", "--quiet"], capture_output=True).stdout.splitlines())
+    for item in items:
+        if item["ref"] not in present and item.get("base_name") and "@sha256:" in item["ref"]:
+            table = run([*prefix, "list"], capture_output=True).stdout
+            source = image_with_digest(table, item["ref"].split("@", 1)[1])
+            if source:
+                run([*prefix, "tag", source, item["ref"]])
+    present = set(run([*prefix, "list", "--quiet"], capture_output=True).stdout.splitlines())
+    absent = [x["ref"] for x in items if x["ref"] not in present]
+    if absent:
+        raise ValueError("import finished but expected image references are absent: " + ", ".join(absent))
 
 
 def prepare(bundle, role):
@@ -143,20 +220,8 @@ def prepare(bundle, role):
         for item in items:
             if item["ref"] not in present:
                 print("importing " + item["ref"], flush=True)
-                run(import_args(bundle / "images" / item["file"], item))
-        present = set(run(["ctr", "-n", "k8s.io", "images", "list", "--quiet"], capture_output=True).stdout.splitlines())
-        for item in items:
-            if item["ref"] not in present and item.get("base_name") and "@sha256:" in item["ref"]:
-                # The reused init archive has an anonymous index. Add its full
-                # reference only from content whose actual manifest matches.
-                table = run(["ctr", "-n", "k8s.io", "images", "list"], capture_output=True).stdout
-                source = image_with_digest(table, item["ref"].split("@", 1)[1])
-                if source:
-                    run(["ctr", "-n", "k8s.io", "images", "tag", source, item["ref"]])
-        present = set(run(["ctr", "-n", "k8s.io", "images", "list", "--quiet"], capture_output=True).stdout.splitlines())
-        absent = [x["ref"] for x in items if x["ref"] not in present]
-        if absent:
-            raise ValueError("import finished but expected image references are absent: " + ", ".join(absent))
+                import_archive(bundle / "images" / item["file"], item)
+        ensure_image_references(items)
         report.update(node_prepared=True, images_verified=len(items), data_path="/data/longhorn")
     else:
         export = pathlib.Path("/etc/exports.d/lab-longhorn-backup.exports")
@@ -183,7 +248,7 @@ def main():
     try:
         bundle = args.bundle.resolve(strict=True)
         result = prepare(bundle, args.role) if args.execute else inspect(bundle, args.role)
-    except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+    except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError, tarfile.TarError) as exc:
         print("Host preparation stopped: " + str(exc), flush=True)
         return 1
     print(json.dumps(result, ensure_ascii=False), flush=True)
