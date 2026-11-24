@@ -79,6 +79,24 @@ func TestR21JHomeBackupListAndTargetSettings(t *testing.T) {
 			t.Fatalf("public list leaked %s: %s", key, b)
 		}
 	}
+	c, b = e.userDo(t, "GET", "/api/v2/lab/platform/me/home/backup-settings", tok, nil)
+	if c != 200 || !strings.Contains(string(b), `"status":"RUNNING"`) {
+		t.Fatalf("settings active: %d %s", c, b)
+	}
+	for _, key := range []string{"lease_id", "lease_until", "leased_until", "worker_id", "attempt", "claim", "volume"} {
+		if strings.Contains(string(b), `"`+key+`"`) {
+			t.Fatalf("settings GET leaked %s: %s", key, b)
+		}
+	}
+	c, b = e.userDo(t, "PUT", "/api/v2/lab/platform/me/home/backup-settings", tok, map[string]any{"enabled": true, "frequency": "hourly"})
+	if c != 200 || !strings.Contains(string(b), `"status":"RUNNING"`) {
+		t.Fatalf("settings put active: %d %s", c, b)
+	}
+	for _, key := range []string{"lease_id", "lease_until", "leased_until", "worker_id", "attempt", "claim", "volume"} {
+		if strings.Contains(string(b), `"`+key+`"`) {
+			t.Fatalf("settings PUT leaked %s: %s", key, b)
+		}
+	}
 	// Configured target derives from startup env, not request input.
 	t.Setenv("LAB_HOME_BACKUP_TARGET", "nfs://10.0.0.179/data/lab-longhorn-backup")
 	e2 := newEnv(t)

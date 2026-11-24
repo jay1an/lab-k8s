@@ -80,15 +80,7 @@ func (s *Server) homeBackupSettingsView(r *http.Request, owner uuid.UUID) (map[s
 	if err != nil {
 		return nil, err
 	}
-	var active, latest any
-	for i := range items {
-		if items[i].Status == "PENDING" || items[i].Status == "RUNNING" {
-			active = items[i]
-		}
-		if latest == nil {
-			latest = items[i]
-		}
-	}
+	_, active, latest := publicHomeBackupItems(items)
 	targetState := "UNAVAILABLE"
 	if s.HomeBackupTarget != "" {
 		targetState = "READY"
