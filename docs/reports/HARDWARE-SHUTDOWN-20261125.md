@@ -31,3 +31,5 @@
 ## 用户追加授权：强制停止工作区
 
 2026-11-25T01:32:22.607482+00:00：用户明确要求强制停止唯一旧CPU工作区。scale子资源被既有准入拒绝，未修改准入。随后删除准确Deployment并前台级联回收Pod，Pod已消失，Home PVC仍Bound，未删除PVC、文件或账号。关机入口只读预检已通过，未执行root关机。Coder业务build状态未通过官方stop更新，开机后应先用Coder正常stop/start生成新build，不手工重建旧Deployment或强改账本。
+
+停机预检入口增量修正：无活动Pod时，标记deletionTimestamp的控制器不误作仍需运行；恢复完成的Longhorn卷可能保留restoreInitiated=true，不把历史启动标志当恢复进行中。仍严格要求所有卷detached、restoreRequired=false、spec/current/pending node均空。修订后实际只读预检exit0；Home PVC Bound，关机仍待用户交互执行。

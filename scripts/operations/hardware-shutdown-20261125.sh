@@ -17,7 +17,7 @@ controllers=get('get','deployments,statefulsets','-A')
 active=[x['metadata']['namespace']+'/'+x['metadata']['name'] for x in controllers if x['metadata']['namespace'].startswith('coder-u-') and not x['metadata'].get('deletionTimestamp') and x['spec'].get('replicas',1)>0]
 assert not active,'工作区控制器仍要求运行，请先通过 Coder 停止：'+', '.join(active)
 vols=get('-n','longhorn-system','get','volumes.longhorn.io')
-assert all(v.get('status',{}).get('state')=='detached' and not v.get('status',{}).get('restoreRequired') and not v.get('status',{}).get('restoreInitiated') for v in vols),'仍有附着、恢复中或状态未确认的 Longhorn 卷'
+assert all(v.get('status',{}).get('state')=='detached' and not v.get('status',{}).get('restoreRequired') and not v.get('status',{}).get('currentNodeID') and not v.get('status',{}).get('pendingNodeID') and not v.get('spec',{}).get('nodeID') for v in vols),'仍有附着、恢复中或状态未确认的 Longhorn 卷'
 backups=get('-n','longhorn-system','get','backups.longhorn.io')
 assert all(b.get('status',{}).get('state','').lower() in ('completed','error') for b in backups),'仍有运行中或状态未确认的备份'
 print('停机预检通过：无活动工作区，Longhorn 卷已卸载，无进行中的备份/恢复。',flush=True)
