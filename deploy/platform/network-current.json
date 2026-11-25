@@ -43,30 +43,49 @@
     "software": "VolanStor 6.2 Enterprise build 6796 / OS 1.6",
     "management": "web-only",
     "kubernetes_node": false,
-    "adoption_status": "planned_pending_share_configuration_and_io_validation",
+    "adoption_status": "three_lv_proposal_pending_gui_option_confirmation",
     "announced_exports": [
       "/nfs",
       "/nfs/NFS1"
     ],
     "backup_target_switched": false,
     "planned_layout": {
-      "root_share_name": "nas",
-      "actual_export_path": null,
-      "subdirectories": [
-        "datasets",
-        "models",
-        "archive",
-        "longhorn-backup",
-        "platform-backup"
+      "status": "proposal_not_created",
+      "volumes": [
+        {
+          "name": "lab_public",
+          "capacity_display_mb": 16000000,
+          "subdirectories": [
+            "datasets",
+            "models"
+          ]
+        },
+        {
+          "name": "lab_archive",
+          "capacity_display_mb": 8000000,
+          "subdirectories": [
+            "users",
+            "projects"
+          ]
+        },
+        {
+          "name": "lab_backup",
+          "capacity_display_mb": 8000000,
+          "subdirectories": [
+            "longhorn",
+            "platform"
+          ]
+        }
       ],
-      "whole_root_mounted_in_workspaces": false
+      "unallocated_display_mb": 6147832,
+      "actual_export_paths": null
     },
     "reported_capacity": {
-      "label": "RAID_6_0",
-      "physical_mb": 38147838,
+      "volume_group_name": "RAID60",
       "capacity_mb": 38147836,
-      "available_mb": 26883832,
-      "unit_semantics_verified": false
+      "available_mb": 38147832,
+      "unit_semantics_verified": false,
+      "source": "latest user HOODBLUE LV creation screenshot"
     }
   }
 }

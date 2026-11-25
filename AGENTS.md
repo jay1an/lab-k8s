@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **NAS新GUI重新评估，三卷建议待创建**：用户已删旧卷，截图卷组RAID60总38147836/可用38147832MB，允许不沿用单一nas方案。读 `docs/coordination/NAS-GUI-PLAN-20261125.md`：推荐lab_public16M、lab_archive8M、lab_backup8M MB，保留6147832MB；这只是初期建议，尚未NAS写入/格式化/挂载或切目标。应用类型/剩余容量阈值/分级权限/策略含义没有该版本准确信息，先取下拉选项和帮助，不能按标签猜文件系统、ACL或写缓存。NAS无Shell，不加K8s；旧control Home/备份照旧保留至验证切换。下方单根NAS选择是旧备选。
+
 - **NAS目录最新选择**：用户倾向同一阵列下一个 `nas` 根共享，内部 datasets/models/archive/longhorn-backup/platform-backup，不要求五卷。NAS真实导出可能/nfs/nas，待网页确认；根仅三可信主机、workspace只挂业务子目录，UID/ACL及备份私有权限须验证，冲突才独立导出。RAID_6_0界面容量38147836MB/可用26883832MB，单位待实测，差值不能直接当空卷；用户自行删旧共享时区分导出规则和真实卷数据，未代删NAS。
 
 - **最新：独立 NAS 设计，尚未切换目标**：用户新 NAS `192.168.1.201`，VolanStor6.2企业/build6796/OS1.6，仅网页管理；读 `docs/coordination/NAS-WEB-ONBOARDING-20261125.md`。NAS只提供公共数据/模型、归档、Longhorn/平台备份，不入K8s、不装agent/脚本或索NAS Shell。只读已确认NFS服务/导出/nfs和/nfs/NFS1，范围显示*，v4空COMPOUND成功但未挂载/写入。先用户网页独立共享及权限，再compute客户端验证/小卷备份恢复，才切正式目标。当前生产备份仍control .205，两用户旧Home仍control NFS；迁完并无旧PV引用前不关control NFS/兼容路由。Longhorn SSD RWX Home在compute不变；NAS容量/阵列/快照配额功能待网页事实，不假设具体菜单，不自动迁移/删数据/开worker。
