@@ -247,14 +247,21 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 // observe/release them; missing reservation rows are not hidden.
 func (s *PG) runtimeWorkspaceViews(ctx context.Context, id uuid.UUID) ([]WorkspaceView, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT ON (wb.workspace_id) wb.workspace_id, wb.pool_id, wb.cpu_millicores,
+		WITH latest AS (
+			SELECT DISTINCT ON (workspace_id) workspace_id, pool_id, cpu_millicores,
+			       memory_bytes, gpu_standard, gpu_premium, scratch_bytes, spec_revision,
+			       build_id, reservation_id
+			FROM workspace_bindings
+			WHERE coder_user_id=$1
+			ORDER BY workspace_id, spec_revision DESC
+		)
+		SELECT wb.workspace_id, wb.pool_id, wb.cpu_millicores,
 		       wb.memory_bytes, wb.gpu_standard, wb.gpu_premium, wb.scratch_bytes, wb.spec_revision,
 		       COALESCE(wb.build_id::text, ''), wb.reservation_id
-		FROM workspace_bindings wb
+		FROM latest wb
 		LEFT JOIN reservations r ON r.id = wb.reservation_id
-		WHERE wb.coder_user_id=$1
-		  AND (r.id IS NULL OR r.state NOT IN ('RELEASED','EXPIRED'))
-		ORDER BY wb.workspace_id, wb.spec_revision DESC`, id)
+		WHERE r.id IS NULL OR r.state NOT IN ('RELEASED','EXPIRED')
+		ORDER BY wb.workspace_id`, id)
 	if err != nil {
 		return nil, err
 	}
