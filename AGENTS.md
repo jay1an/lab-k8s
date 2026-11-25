@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **2026-11-25 硬件升级停机交接**：用户要求保存进度并关闭三台。见 `docs/reports/HARDWARE-SHUTDOWN-20261125.md`；快照在 `target/hardware-shutdown-20261125/`。R21U现场通过，用户Home尚未切Longhorn、两测试卷detached。一个旧CPU工作区须先由Coder正常停止；关机入口 `scripts/operations/hardware-shutdown-20261125.sh --execute` 检查后先两compute再control，交互SSH/sudo由用户终端完成。未有执行日志不得声称已关机；重启先control、核/data真实挂载，再compute，Ready后uncordon。全worker暂停，不新派工；W5未提交报告及.kube原样保留。
+
 - **最新R21U现场验收通过，用户已恢复本轮验证**：读`docs/reports/COORDINATOR-R21U-LIVE.md`。用户再次要求验证，统筹只读确认imported2、Policy/Runtime实际镜像正确且Ready/updated1、三节点Ready可调度。真实Desired仅当前有效代，旧RELEASED实例不再下发；数据库已接受观测在2026-11-25 09:25:34和09:26:04 SGT连续推进，当前预留COMMITTED/旧RELEASED保持，旧ConfigMap缓存不变无新增missing，新Runtime Pod全日志无reconcile错误。四PVC完整spec/UID/Bound、原CPU Pod UID/Ready保持，两旧Home READY/各100GiB；5项公开HTTPS正常且验证CA，NAS BackupTarget available=true。PLAN记services_published_observer_lifecycle_passed；没有重复导入/发布、手改账本/缓存、Home迁移或额度/网络/root操作。真实用户Longhorn Home/门户初始化备份权限、登录态/workspaces历史HTTP仍后续，不能宣布全平台通过。全worker暂停，无新派工/下载/额外SHA；不读改.kube/W5未提交报告。下方旧暂停已被本次恢复验证覆盖，但网卡改造未执行。
 
 - **最新R21S：接线审查发现Runtime两缺口，只发原W3→原W5**：读`docs/reports/COORDINATOR-R21S-WIRING.md`及`docs/coordination/workers/R21S-W3-runtime-wiring.md`。真实存储R21R已过不重跑；生产home_backup Snapshot spec缺createSnapshot，真实server dry-run也不补true。正式kustomize用rbac.yaml，缺Runtime init pods create/patch/delete和LH volumes只读，且误给provisioner LH CRUD；辅助w3r21_rbac不在入口。live Runtime can-i create pods/get volumes均no。现在原W3仅修两处及小测试，完成后原W5按R21S-W5-runtime-only定向验；W1/W2/W4暂停，不新worker/自动消息/代写业务/下载/额外SHA。三实际候选服务均Ready，旧lab-portal零副本是退役，不报故障。Runtime还需storage-role配置/初始化镜像，Policy需backup target，后续统筹构建与具体发布包统一准备；当前未改镜像/Secret/账号/真实Home或集群权限，不提前索sudo/发布许可，不读改.kube/W5未提交报告。

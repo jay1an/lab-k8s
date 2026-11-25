@@ -1,3 +1,5 @@
+**2026-11-25 硬件升级停机准备：** 当前进度及三节点/Pod/PVC/Longhorn 快照已保存，见 [停机交接](reports/HARDWARE-SHUTDOWN-20261125.md)。R21U 已上线验证，真实用户 Longhorn Home 流程仍待继续；全部 worker 暂停。需先通过 Coder 停止一个旧 CPU 工作区，再由用户在终端运行已准备的关机入口（SSH/sudo 需交互密码）；此记录不代表已经关机。
+
 # Coder 项目状态
 
 **R21U：两个后端更新已通过现场验证。** [实际结果](reports/COORDINATOR-R21U-LIVE.md)。用户恢复验证后，只读确认实际镜像/Ready正确，连续两轮已接受的真实观测推进，旧已释放工作区不再下发/重复报missing，Runtime无报错；原CPU工作区及四PVC保持，两用户旧Home READY/各100GiB，门户/身份HTTPS与NAS备份目标正常。无需重复导入或发布。真实用户Longhorn Home及门户初始化/备份权限流程尚未执行，现有Home未切换；全worker暂停，无新派工或root操作。
