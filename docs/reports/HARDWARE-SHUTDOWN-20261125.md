@@ -27,3 +27,7 @@
 5. 新网卡 mlx5_core 驱动已加载；t4-01 新接口 ens11np0，之前仍由 eno1/10.0.0.213 联网。硬件升级后先核实接口名称、IP 和实际链路，避免直接重写网络配置。
 
 本记录保存准备状态；实际停机执行结果另见 target/hardware-shutdown-20261125/execution.log。没有完成日志时，不视为已关机。
+
+## 用户追加授权：强制停止工作区
+
+2026-11-25T01:32:22.607482+00:00：用户明确要求强制停止唯一旧CPU工作区。scale子资源被既有准入拒绝，未修改准入。随后删除准确Deployment并前台级联回收Pod，Pod已消失，Home PVC仍Bound，未删除PVC、文件或账号。关机入口只读预检已通过，未执行root关机。Coder业务build状态未通过官方stop更新，开机后应先用Coder正常stop/start生成新build，不手工重建旧Deployment或强改账本。
