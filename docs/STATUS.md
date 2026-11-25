@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**现场：R21U两个后端已更新；按用户要求暂停后续部署与联调，准备网口升级。** 用户导入2镜像后，统筹已完成Policy/Runtime替换，原四PVC/CPU工作区及门户保持。随后用户要求停止更新、准备关机；未继续两轮健康或Home联调，尚不宣称观测闭环现场通过。只读确认control为Dell Vostro3910/i5-12400，PCIex16被GT710占用，现有千兆电口down、到两compute走Wi-Fi；万兆光口改造需腾槽及单独迁移网络配置。没有本次网络改动或关机，全worker暂停。
+**R21U：两个后端更新已通过现场验证。** [实际结果](reports/COORDINATOR-R21U-LIVE.md)。用户恢复验证后，只读确认实际镜像/Ready正确，连续两轮已接受的真实观测推进，旧已释放工作区不再下发/重复报missing，Runtime无报错；原CPU工作区及四PVC保持，两用户旧Home READY/各100GiB，门户/身份HTTPS与NAS备份目标正常。无需重复导入或发布。真实用户Longhorn Home及门户初始化/备份权限流程尚未执行，现有Home未切换；全worker暂停，无新派工或root操作。
 
 **R21S：新版本发布前两处Runtime接线需补齐。** [审查记录](reports/COORDINATOR-R21S-WIRING.md)。基础存储实测已过，现用三个候选服务均Ready；备份生产请求缺createSnapshot，正式kustomize的RBAC缺Home初始化Pod写权限与Longhorn卷读取，另有不必要的provisioner Longhorn授权。现在仅发[原W3小修](coordination/workers/R21S-W3-runtime-wiring.md)，完成后再发[原W5定向验收](coordination/workers/R21S-W5-runtime-only.md)；W1/W2/W4暂停，无新worker。通过后统筹再构建/准备具体发布配置与真实Home联调，不提前切Home/改镜像/Secret或要求sudo，避免重复此前存储全链。
 
