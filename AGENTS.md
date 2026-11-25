@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新：独立 NAS 设计，尚未切换目标**：用户新 NAS `192.168.1.201`，VolanStor6.2企业/build6796/OS1.6，仅网页管理；读 `docs/coordination/NAS-WEB-ONBOARDING-20261125.md`。NAS只提供公共数据/模型、归档、Longhorn/平台备份，不入K8s、不装agent/脚本或索NAS Shell。只读已确认NFS服务/导出/nfs和/nfs/NFS1，范围显示*，v4空COMPOUND成功但未挂载/写入。先用户网页独立共享及权限，再compute客户端验证/小卷备份恢复，才切正式目标。当前生产备份仍control .205，两用户旧Home仍control NFS；迁完并无旧PV引用前不关control NFS/兼容路由。Longhorn SSD RWX Home在compute不变；NAS容量/阵列/快照配额功能待网页事实，不假设具体菜单，不自动迁移/删数据/开worker。
+
 - **最新：2026-11-25 新网络已现场恢复**：读 `docs/reports/NETWORK-RECOVERY-20261125.md`、`deploy/platform/network-current.json`。control=192.168.1.205，t4-01=.210，t4-02=.211，LAN192.168.1/24；三节点Ready可调度，57活动Pod/Longhorn26全Ready，metrics/top正常、HTTPS5项200、备份可用。原CA/etcd数据/卷不重建；旧Home PV源仍10.0.0.179，control lo兼容/32+两compute单IP路由已systemd持久化，未迁完旧PV前不删兼容unit。NFS白名单仅新两compute，系统盘不纳池，compute链路实测25G/control1G。Mac域名需新IP；旧CA沿用。源网络清单/主机脚本/关机入口已更新，旧生成包勿盲目重跑；历史旧IP仅作当时记录。真实Longhorn用户Home仍待业务联调，全worker暂停；不读改.kube/W5未提交报告。
 
 - **2026-11-25 硬件升级停机交接**：用户要求保存进度并关闭三台。见 `docs/reports/HARDWARE-SHUTDOWN-20261125.md`；快照在 `target/hardware-shutdown-20261125/`。R21U现场通过，用户Home尚未切Longhorn、两测试卷detached。一个旧CPU工作区须先由Coder正常停止；关机入口 `scripts/operations/hardware-shutdown-20261125.sh --execute` 检查后先两compute再control，交互SSH/sudo由用户终端完成。未有执行日志不得声称已关机；重启先control、核/data真实挂载，再compute，Ready后uncordon。全worker暂停，不新派工；W5未提交报告及.kube原样保留。

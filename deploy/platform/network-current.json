@@ -37,5 +37,17 @@
     "control_unit": "lab-nas-legacy-address.service",
     "compute_unit": "lab-nas-legacy-route.service",
     "reason": "retained bound NFS CSI PV sources are immutable; compatibility prevents data/PVC recreation"
+  },
+  "external_nas": {
+    "ipv4": "192.168.1.201",
+    "software": "VolanStor 6.2 Enterprise build 6796 / OS 1.6",
+    "management": "web-only",
+    "kubernetes_node": false,
+    "adoption_status": "planned_pending_share_configuration_and_io_validation",
+    "announced_exports": [
+      "/nfs",
+      "/nfs/NFS1"
+    ],
+    "backup_target_switched": false
   }
 }
