@@ -1,0 +1,12 @@
+# Replace <TEST_UUID> and <uuid32> with the real new test member identity before use.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nas-test-home-<uuid32>
+  namespace: coder-u-<TEST_UUID>
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: lab-home-longhorn-nas-test
+  resources:
+    requests:
+      storage: 1Gi

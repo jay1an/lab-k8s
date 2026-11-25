@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-25T23:40:00+08:00",
+  "backupTarget": {
+    "name": "nas-main",
+    "url": "nfs://192.168.1.201:/nas/longhorn-backup?nfsOptions=vers=4.1,hard,timeo=600,retrans=2",
+    "server": "192.168.1.201",
+    "exportPath": "/nas",
+    "directory": "/nas/longhorn-backup",
+    "nfsVersion": "4.1",
+    "nfsOptions": "vers=4.1,hard,timeo=600,retrans=2",
+    "credentialSecret": null,
+    "notDefault": true
+  },
+  "crdEvidence": {
+    "volumeTargetField": "Volume.spec.backupTargetName",
+    "backupTargetField": null,
+    "storageClassParameter": "parameters.backupTargetName",
+    "note": "Backup.spec has no backupTargetName; selecting a target is a Volume/SC concern"
+  },
+  "testStorageClass": {
+    "name": "lab-home-longhorn-nas-test",
+    "manifest": "deploy/platform/nas-pilot/storageclass-test.yaml",
+    "parameters": {
+      "numberOfReplicas": "1",
+      "dataLocality": "disabled",
+      "fsType": "ext4",
+      "backupTargetName": "nas-main"
+    },
+    "accessMode": "ReadWriteMany",
+    "reclaimPolicy": "Retain",
+    "allowVolumeExpansion": true
+  },
+  "affectedResources": [
+    "BackupTarget nas-main (new)",
+    "StorageClass lab-home-longhorn-nas-test (test only)",
+    "new 1Gi test PVC and its Volume CR",
+    "restored independent volume (new)",
+    "Longhorn Backup CRs belonging to the test volume",
+    "no changes to default target, existing rwx-test/rwx-restored, old Home PV/PVC or backups"
+  ],
+  "preserved": {
+    "defaultTargetUrl": "nfs://192.168.1.205:/data/lab-longhorn-backup",
+    "existingHomes": "unchanged control-NFS 100GiB each",
+    "legacyCompatAddress": "10.0.0.179/32"
+  },
+  "missingEvidence": [
+    "NFS UID/GID mapping not verified with two ordinary UIDs",
+    "NAS link speed not confirmed on the web UI",
+    "backup/restore round trip not executed",
+    "nas-main target not created; target availability is not proof of backup success"
+  ]
+}
