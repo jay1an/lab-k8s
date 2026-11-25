@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **最新：2026-11-25 新网络已现场恢复**：读 `docs/reports/NETWORK-RECOVERY-20261125.md`、`deploy/platform/network-current.json`。control=192.168.1.205，t4-01=.210，t4-02=.211，LAN192.168.1/24；三节点Ready可调度，57活动Pod/Longhorn26全Ready，metrics/top正常、HTTPS5项200、备份可用。原CA/etcd数据/卷不重建；旧Home PV源仍10.0.0.179，control lo兼容/32+两compute单IP路由已systemd持久化，未迁完旧PV前不删兼容unit。NFS白名单仅新两compute，系统盘不纳池，compute链路实测25G/control1G。Mac域名需新IP；旧CA沿用。源网络清单/主机脚本/关机入口已更新，旧生成包勿盲目重跑；历史旧IP仅作当时记录。真实Longhorn用户Home仍待业务联调，全worker暂停；不读改.kube/W5未提交报告。
+
 - **2026-11-25 硬件升级停机交接**：用户要求保存进度并关闭三台。见 `docs/reports/HARDWARE-SHUTDOWN-20261125.md`；快照在 `target/hardware-shutdown-20261125/`。R21U现场通过，用户Home尚未切Longhorn、两测试卷detached。一个旧CPU工作区须先由Coder正常停止；关机入口 `scripts/operations/hardware-shutdown-20261125.sh --execute` 检查后先两compute再control，交互SSH/sudo由用户终端完成。未有执行日志不得声称已关机；重启先control、核/data真实挂载，再compute，Ready后uncordon。全worker暂停，不新派工；W5未提交报告及.kube原样保留。
 
 - **最新R21U现场验收通过，用户已恢复本轮验证**：读`docs/reports/COORDINATOR-R21U-LIVE.md`。用户再次要求验证，统筹只读确认imported2、Policy/Runtime实际镜像正确且Ready/updated1、三节点Ready可调度。真实Desired仅当前有效代，旧RELEASED实例不再下发；数据库已接受观测在2026-11-25 09:25:34和09:26:04 SGT连续推进，当前预留COMMITTED/旧RELEASED保持，旧ConfigMap缓存不变无新增missing，新Runtime Pod全日志无reconcile错误。四PVC完整spec/UID/Bound、原CPU Pod UID/Ready保持，两旧Home READY/各100GiB；5项公开HTTPS正常且验证CA，NAS BackupTarget available=true。PLAN记services_published_observer_lifecycle_passed；没有重复导入/发布、手改账本/缓存、Home迁移或额度/网络/root操作。真实用户Longhorn Home/门户初始化备份权限、登录态/workspaces历史HTTP仍后续，不能宣布全平台通过。全worker暂停，无新派工/下载/额外SHA；不读改.kube/W5未提交报告。下方旧暂停已被本次恢复验证覆盖，但网卡改造未执行。

@@ -1,0 +1,12 @@
+[Unit]
+Description=Compatibility address for retained legacy Home PVs
+Before=nfs-server.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ip address replace 10.0.0.179/32 dev lo
+ExecStop=-/usr/sbin/ip address del 10.0.0.179/32 dev lo
+
+[Install]
+WantedBy=multi-user.target

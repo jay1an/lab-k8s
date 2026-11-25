@@ -16,7 +16,7 @@ NODES = {
     "lab-t4-01": ("compute", "e69ede81-81a1-4cd4-84e8-53b8fd58148c"),
     "lab-t4-02": ("compute", "c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6"),
 }
-EXPORT = "/data/lab-longhorn-backup 10.0.0.213/32(rw,sync,no_subtree_check,no_root_squash) 10.0.0.110/32(rw,sync,no_subtree_check,no_root_squash)\n"
+EXPORT = "/data/lab-longhorn-backup 192.168.1.210/32(rw,sync,no_subtree_check,no_root_squash) 192.168.1.211/32(rw,sync,no_subtree_check,no_root_squash)\n"
 
 
 def run(argv, **kwargs):
@@ -40,7 +40,7 @@ def verify_nfs_listener():
     # back to its own LAN address. Verify the local listener without weakening
     # that policy; the actual client path is checked by Longhorn BackupTarget.
     result = run(["ss", "-H", "-lnt", "( sport = :2049 )"], capture_output=True)
-    endpoints = {"10.0.0.179:2049", "0.0.0.0:2049", "[::]:2049", "*:2049"}
+    endpoints = {"192.168.1.205:2049", "0.0.0.0:2049", "[::]:2049", "*:2049"}
     for line in result.stdout.splitlines():
         fields = line.split()
         if len(fields) >= 4 and fields[0] == "LISTEN" and fields[3] in endpoints:

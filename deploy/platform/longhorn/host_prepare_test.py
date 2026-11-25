@@ -80,12 +80,12 @@ class Guards(unittest.TestCase):
             ops.oci_members([link])
 
     def test_nas_listener_check_does_not_need_self_client_firewall_access(self):
-        with mock.patch.object(ops, "run", return_value=SimpleNamespace(stdout="LISTEN 0 64 10.0.0.179:2049 0.0.0.0:*\n")), mock.patch.object(ops.socket, "create_connection", side_effect=TimeoutError) as connect:
+        with mock.patch.object(ops, "run", return_value=SimpleNamespace(stdout="LISTEN 0 64 192.168.1.205:2049 0.0.0.0:*\n")), mock.patch.object(ops.socket, "create_connection", side_effect=TimeoutError) as connect:
             ops.verify_nfs_listener()
             connect.assert_not_called()
 
     def test_nas_listener_check_rejects_loopback_only_or_another_port(self):
-        for output in ("LISTEN 0 64 127.0.0.1:2049 0.0.0.0:*\n", "LISTEN 0 64 10.0.0.179:20490 0.0.0.0:*\n", ""):
+        for output in ("LISTEN 0 64 127.0.0.1:2049 0.0.0.0:*\n", "LISTEN 0 64 192.168.1.205:20490 0.0.0.0:*\n", ""):
             with self.subTest(output=output), mock.patch.object(ops, "run", return_value=SimpleNamespace(stdout=output)):
                 with self.assertRaises(ValueError):
                     ops.verify_nfs_listener()

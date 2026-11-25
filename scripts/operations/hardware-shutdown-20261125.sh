@@ -35,7 +35,7 @@ kubectl --request-timeout=10s cordon lab-t4-01 lab-t4-02
 
 # 延迟五秒关机，使 SSH 能先返回执行结果；每台离线后才继续。
 remote_cmd="sudo sh -c 'set -eu; systemctl stop kubelet; crictl stop --all --timeout 120; systemctl stop containerd; sync; systemd-run --unit=lab-hardware-poweroff --on-active=5s /usr/bin/systemctl poweroff'"
-for node_ip in 10.0.0.213 10.0.0.110; do
+for node_ip in 192.168.1.210 192.168.1.211; do
   echo "正在关闭计算节点 $node_ip；请在提示时输入 SSH/sudo 密码。"
   ssh -t -o ConnectTimeout=10 "jay1an@$node_ip" "$remote_cmd"
   python3 - "$node_ip" <<'PY'

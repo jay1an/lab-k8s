@@ -1,0 +1,14 @@
+[Unit]
+Description=Route to retained legacy Home PV address on temporary NAS
+Wants=network-online.target
+After=network-online.target
+Before=kubelet.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/ip route replace 10.0.0.179/32 via 192.168.1.205
+ExecStop=-/usr/sbin/ip route del 10.0.0.179/32 via 192.168.1.205
+
+[Install]
+WantedBy=multi-user.target

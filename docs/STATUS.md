@@ -1,3 +1,5 @@
+**2026-11-25 新网络恢复完成：** control `192.168.1.205`、t4-01 `.210`、t4-02 `.211`，三节点 Ready 可调度；57 活动 Pod、Longhorn 26 组件全 Ready，三节点指标正常、备份目标可用，HTTPS 五项200。原数据/用户卷保留，旧 NFS PV 通过单 IP 兼容路由继续使用；[现场修复与用户侧 DNS](reports/NETWORK-RECOVERY-20261125.md)。R21U 业务下一步不变，旧停机状态以下降为历史。
+
 **2026-11-25 硬件升级停机准备：** 当前进度及三节点/Pod/PVC/Longhorn 快照已保存，见 [停机交接](reports/HARDWARE-SHUTDOWN-20261125.md)。R21U 已上线验证，真实用户 Longhorn Home 流程仍待继续；全部 worker 暂停。需先通过 Coder 停止一个旧 CPU 工作区，再由用户在终端运行已准备的关机入口（SSH/sudo 需交互密码）；此记录不代表已经关机。
 
 # Coder 项目状态

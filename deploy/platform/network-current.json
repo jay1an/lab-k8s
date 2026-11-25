@@ -1,0 +1,41 @@
+{
+  "updated": "2026-11-25 Asia/Singapore",
+  "lan": "192.168.1.0/24",
+  "gateway": "192.168.1.1",
+  "control_plane_endpoint": "lab-k8s-api:6443",
+  "nodes": {
+    "lab-control-01": {
+      "ipv4": "192.168.1.205",
+      "mac": "00:BE:43:E9:C3:EC",
+      "interface": "enp2s0",
+      "link_mbps": 1000,
+      "data_uuid": "885c6f80-ad07-4926-a066-46a997e380d8"
+    },
+    "lab-t4-01": {
+      "ipv4": "192.168.1.210",
+      "mac": "5C:06:22:0B:61:08",
+      "interface": "ens11np0",
+      "link_mbps": 25000,
+      "data_uuid": "e69ede81-81a1-4cd4-84e8-53b8fd58148c"
+    },
+    "lab-t4-02": {
+      "ipv4": "192.168.1.211",
+      "mac": "5C:06:22:0B:61:1E",
+      "interface": "ens11np0",
+      "link_mbps": 25000,
+      "data_uuid": "c3e7aa37-0c6a-4b76-85f3-e8c98eb691c6"
+    }
+  },
+  "public_hosts": [
+    "coder-candidate.lab.internal",
+    "idp-candidate.lab.internal"
+  ],
+  "app_wildcard": "*.apps.coder-candidate.lab.internal",
+  "backup_target": "nfs://192.168.1.205:/data/lab-longhorn-backup",
+  "legacy_nfs_compatibility": {
+    "address": "10.0.0.179/32",
+    "control_unit": "lab-nas-legacy-address.service",
+    "compute_unit": "lab-nas-legacy-route.service",
+    "reason": "retained bound NFS CSI PV sources are immutable; compatibility prevents data/PVC recreation"
+  }
+}
