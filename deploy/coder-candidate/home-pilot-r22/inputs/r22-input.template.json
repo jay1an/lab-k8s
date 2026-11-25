@@ -1,0 +1,32 @@
+{
+  "schema": "lab.r22-home-pilot.inputs.v1",
+  "status": "INCOMPLETE",
+  "generated_at": "template-not-executable",
+  "admin": {"coder_user_id": null},
+  "members": {
+    "A": {
+      "coder_user_id": null, "username": null, "linux_username": null,
+      "uid": null, "gid": null, "tier": "basic", "is_admin": false,
+      "budget": {"cpu_millicores": 2000, "memory_bytes": 2147483648,
+                 "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 2,
+                 "scratch_bytes": 0, "home_bytes": 1073741824},
+      "home": {"backend_kind": "longhorn", "requested_bytes": 1073741824}
+    },
+    "B": {
+      "coder_user_id": null, "username": null, "linux_username": null,
+      "uid": null, "gid": null, "tier": "basic", "is_admin": false,
+      "budget": {"cpu_millicores": 1000, "memory_bytes": 2147483648,
+                 "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 1,
+                 "scratch_bytes": 0, "home_bytes": 2147483648},
+      "home": {"backend_kind": "longhorn", "requested_bytes": 2147483648}
+    }
+  },
+  "backup_target": {
+    "longhorn_target_name": "nas-main",
+    "expected_url": "nfs://192.168.1.201:/nas/longhorn-backup?nfsOptions=vers=4.1,hard,timeo=600,retrans=2",
+    "volume_field": "Volume.spec.backupTargetName",
+    "switch_now": false
+  },
+  "do_not": ["seed READY", "hand-write initialized", "reuse old UUID/UID/GID",
+             "change old 100GiB budgets", "put passwords/tokens in this file"]
+}
