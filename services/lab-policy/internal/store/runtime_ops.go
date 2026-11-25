@@ -208,7 +208,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 				u.Quota.ScratchBytes += g.MaxSpec.ScratchBytes
 			}
 		}
-		ws, err := s.workspaceViews(ctx, u.UserID)
+		ws, err := s.runtimeWorkspaceViews(ctx, u.UserID)
 		if err != nil {
 			return nil, err
 		}
@@ -239,6 +239,38 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		ds.Users = []DesiredStateUser{}
 	}
 	return ds, nil
+}
+
+// runtimeWorkspaceViews is the Runtime-only projection. It excludes a binding
+// only when that binding's exact reservation is explicitly RELEASED/EXPIRED.
+// RESERVED (even past expires_at) and COMMITTED remain visible so Runtime can
+// observe/release them; missing reservation rows are not hidden.
+func (s *PG) runtimeWorkspaceViews(ctx context.Context, id uuid.UUID) ([]WorkspaceView, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (wb.workspace_id) wb.workspace_id, wb.pool_id, wb.cpu_millicores,
+		       wb.memory_bytes, wb.gpu_standard, wb.gpu_premium, wb.scratch_bytes, wb.spec_revision,
+		       COALESCE(wb.build_id::text, ''), wb.reservation_id
+		FROM workspace_bindings wb
+		LEFT JOIN reservations r ON r.id = wb.reservation_id
+		WHERE wb.coder_user_id=$1
+		  AND (r.id IS NULL OR r.state NOT IN ('RELEASED','EXPIRED'))
+		ORDER BY wb.workspace_id, wb.spec_revision DESC`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WorkspaceView{}
+	for rows.Next() {
+		var w WorkspaceView
+		if err := rows.Scan(&w.ID, &w.Pool, &w.Spec.CPUMillicores, &w.Spec.MemoryBytes,
+			&w.Spec.GPUStandard, &w.Spec.GPUPremium, &w.Spec.ScratchBytes, &w.SpecRevision,
+			&w.BuildID, &w.ReservationID); err != nil {
+			return nil, err
+		}
+		w.State = "unknown"
+		out = append(out, w)
+	}
+	return out, rows.Err()
 }
 
 func (s *PG) workspaceViews(ctx context.Context, id uuid.UUID) ([]WorkspaceView, error) {
