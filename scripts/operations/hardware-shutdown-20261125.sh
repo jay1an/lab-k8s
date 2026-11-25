@@ -14,7 +14,7 @@ pods=get('get','pods','-A')
 active=[p['metadata']['namespace']+'/'+p['metadata']['name'] for p in pods if p['metadata']['namespace'].startswith('coder-u-') and p.get('status',{}).get('phase') not in ('Succeeded','Failed')]
 assert not active,'请先在 Coder 停止工作区，再运行本入口：'+', '.join(active)
 controllers=get('get','deployments,statefulsets','-A')
-active=[x['metadata']['namespace']+'/'+x['metadata']['name'] for x in controllers if x['metadata']['namespace'].startswith('coder-u-') and x['spec'].get('replicas',1)>0]
+active=[x['metadata']['namespace']+'/'+x['metadata']['name'] for x in controllers if x['metadata']['namespace'].startswith('coder-u-') and not x['metadata'].get('deletionTimestamp') and x['spec'].get('replicas',1)>0]
 assert not active,'工作区控制器仍要求运行，请先通过 Coder 停止：'+', '.join(active)
 vols=get('-n','longhorn-system','get','volumes.longhorn.io')
 assert all(v.get('status',{}).get('state')=='detached' and not v.get('status',{}).get('restoreRequired') and not v.get('status',{}).get('restoreInitiated') for v in vols),'仍有附着、恢复中或状态未确认的 Longhorn 卷'
