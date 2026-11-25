@@ -43,17 +43,16 @@
     "software": "VolanStor 6.2 Enterprise build 6796 / OS 1.6",
     "management": "web-only",
     "kubernetes_node": false,
-    "adoption_status": "temporary_wildcard_share_client_io_passed_user_permissions_and_backup_pending",
+    "adoption_status": "expanded_nfs41_io_verified_identity_mapping_and_backup_restore_pending",
     "announced_exports": [
       "/nfs",
       "/nfs/nas"
     ],
     "backup_target_switched": false,
     "planned_layout": {
-      "status": "created_client_directories_initialized",
+      "status": "expanded_filesystem_verified_by_user",
       "root_share_name": "nas",
-      "capacity_display_mb": 25000000,
-      "unallocated_display_mb_at_last_screenshot": 13147832,
+      "capacity_display_mb": 30000000,
       "actual_export_path": "/nas",
       "subdirectories": [
         "datasets",
@@ -62,7 +61,8 @@
         "longhorn-backup",
         "platform-backup"
       ],
-      "whole_root_mounted_in_workspaces": false
+      "whole_root_mounted_in_workspaces": false,
+      "estimated_unallocated_display_mb": 8147832
     },
     "reported_capacity": {
       "volume_group_name": "RAID60",
@@ -73,11 +73,12 @@
     },
     "observed_volume_group": {
       "name": "RAID60",
-      "capacity_display_mb": 38147836,
-      "allocated_display_mb": 25000004,
-      "available_display_mb": 13147832,
+      "lv_name": "nas",
+      "volume_capacity_display_mb": 30000000,
+      "estimated_unallocated_display_mb": 8147832,
+      "unallocated_is_estimated": true,
       "allocation_is_file_usage": false,
-      "lv_name_and_mount_path_verified": false
+      "filesystem_growth_verified_by_user": true
     },
     "nfs_paths": {
       "v2_v3": "/nfs/nas",
@@ -86,15 +87,61 @@
       "verified_version": "4.1"
     },
     "client_observed_capacity": {
-      "total_bytes": 26212263002112,
-      "available_bytes": 26028641615872,
-      "free_bytes": 26028641615872
+      "source": "user mounted filesystem verification after expansion, 2026-11-25",
+      "total_tb_approx": 31.46,
+      "total_tib_approx": 28.61,
+      "available_tb_approx": 31.24,
+      "available_tib_approx": 28.41,
+      "exact_byte_sample_provided": false
     },
     "temporary_export_rule": "*(rw), user explicitly defers narrowing for onboarding",
     "client_root_creation_owner": {
       "uid": 99,
       "gid": 99
     },
-    "user_identity_mapping_verified": false
+    "user_identity_mapping_verified": false,
+    "historical_before_30m_expansion": {
+      "planned_layout": {
+        "status": "created_client_directories_initialized",
+        "root_share_name": "nas",
+        "capacity_display_mb": 25000000,
+        "unallocated_display_mb_at_last_screenshot": 13147832,
+        "actual_export_path": "/nas",
+        "subdirectories": [
+          "datasets",
+          "models",
+          "archive",
+          "longhorn-backup",
+          "platform-backup"
+        ],
+        "whole_root_mounted_in_workspaces": false
+      },
+      "observed_volume_group": {
+        "name": "RAID60",
+        "capacity_display_mb": 38147836,
+        "allocated_display_mb": 25000004,
+        "available_display_mb": 13147832,
+        "allocation_is_file_usage": false,
+        "lv_name_and_mount_path_verified": false
+      },
+      "client_observed_capacity": {
+        "total_bytes": 26212263002112,
+        "available_bytes": 26028641615872,
+        "free_bytes": 26028641615872
+      }
+    },
+    "directory_owner_observed": {
+      "uid": 99,
+      "gid": 99,
+      "directories": [
+        "datasets",
+        "models",
+        "archive",
+        "longhorn-backup",
+        "platform-backup"
+      ],
+      "ordinary_user_mapping_verified": false
+    },
+    "temporary_mount_active": false
   }
 }

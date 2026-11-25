@@ -2,9 +2,9 @@
 
 ## 开始工作
 
-- **NAS临时规则用户允许保留，客户端IO已过**：nas共享v4路径`/nas`（v2/3为`/nfs/nas`），临时`*(rw)`，用户要求权限后置。control已实际v4.1挂载、statvfs与小文件写/fsync/读/改名/删除通过，五用途目录已建、临时挂载/文件已清理。容量total26212263002112/available26028641615872B（23.84/23.67TiB）。root写入映射99:99，不能假定普通UID映射正常；根0777+全客户端仅用于联调，正式用户开放前收紧IP/验证隔离。未切旧Home/生产备份目标，下一独立NAS备份恢复尚待执行。读NAS-GUI-PLAN最新现场结果及target/nas-onboarding-20261125证据。
+- **最新R22：NAS已扩至30000000MB，原W1/W2/W3并行→W5**：读`contracts/R22-NAS-HOME-PILOT.md`、`docs/coordination/workers/ROUND22-NAS-HOME.md`、`docs/reports/COORDINATOR-R22-PLAN.md`。用户实挂核实约31.46TB/28.61TiB、可用31.24TB/28.41TiB；8147832MB未分配是估算，旧25000000MB/字节数仅历史。NAS .201仅网页管理、不入K8s，v4 /nas、v2/3 /nfs/nas；五目录99:99，普通UID映射/隔离未验，临时*(rw)按用户决定保留。基础IO已过、临时挂载已卸，不重做。最新只读确认三节点 .205/.210/.211 Ready，default生产备份仍control .205且available；Volume.spec.backupTargetName存在，Backup.spec无该字段，当前Home SC无target参数。拟新增nas-main独立小卷备份恢复，再让新Home从SC选新目标；不替换default、不改旧卷。原W1负责NAS测试包/target-class小handoff，W2两个新member/不同容量Home接口输入，W3真实Home/CPU共享隔离执行包，三人现在并行、W1/W2先小交付给W3；齐后原W5定向验，W4暂停，不新worker/自动消息。worker仅离线材料/临时库，不sudo/SSH/真实API/Secret/NAS/集群写，不重跑旧矩阵/额外SHA/下载。旧两Home各100Gi/原工作区/control NFS/10.0.0.179兼容路由和旧恢复URL继续保留；当前没切NAS目标或创建新Home。network-current已更新，.kube/W5未提交报告不读改。
 
-- **NAS最新决定：单一约25TB卷**：用户在三卷建议后选择一个大nas卷统一内部分类；读 `docs/coordination/NAS-GUI-PLAN-20261125.md`。拟nas/25000000MB，按最近截图余13147832MB未分配；MB口径/实际导出待验证。datasets/models/archive/longhorn-backup/platform-backup共用容量，根仅三可信主机，workspace只获授权子目录，备份不可见；要告警/保留策略，不虚构目录硬配额。Home仍Longhorn SSD，数据库运行盘不迁NAS。尚未NAS创建/格式化/挂载/切备份，无Shell/新worker；下方三卷是已取消的建议。
+- **历史NAS容量方案**：先前25000000MB与旧字节数已被用户扩容后30000000MB实测覆盖；旧记录仅保留在NAS-GUI-PLAN历史段，不再用作当前输入。
 
 - **NAS新GUI重新评估，三卷建议待创建**：用户已删旧卷，截图卷组RAID60总38147836/可用38147832MB，允许不沿用单一nas方案。读 `docs/coordination/NAS-GUI-PLAN-20261125.md`：推荐lab_public16M、lab_archive8M、lab_backup8M MB，保留6147832MB；这只是初期建议，尚未NAS写入/格式化/挂载或切目标。应用类型/剩余容量阈值/分级权限/策略含义没有该版本准确信息，先取下拉选项和帮助，不能按标签猜文件系统、ACL或写缓存。NAS无Shell，不加K8s；旧control Home/备份照旧保留至验证切换。下方单根NAS选择是旧备选。
 
