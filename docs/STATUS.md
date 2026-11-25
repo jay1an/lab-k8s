@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R21T：三个服务已上线，历史工作区观测仍需两处小修。** [现场记录](reports/COORDINATOR-R21T-LIVE.md)、[发布状态](../deploy/platform/longhorn/PUBLISH-SERVICES.md)。用户导入3镜像后，Policy/Runtime/Portal均已更新并Ready，公开HTTPS、新HTML及身份配置通过；初始化/备份RBAC与存储角色投影生效，Policy新增迁移完成。四份PVC和原CPU工作区保持，Home尚未切换。Runtime因已RELEASED且无实际对象的历史binding仍被下发、旧UID反复上报，出现accepted 1/2；没有改账本或清缓存掩盖。原W2与W3按R21U提示词并行定向修复，W2先交小ref，随后原W5组合验；W1/W4暂停。验收后仅重建两个后端，在同一已授权服务修正阶段续接，无需重复确认发布范围。三服务Ready不代表真实Home/备份门户闭环已验收。
+**R21U：W3修复接受，W2还有一处查询顺序遗漏。** [复核结果](reports/COORDINATOR-R21U-REVIEW.md)。W5原四状态及Runtime生命周期通过；统筹W3定向回归也过。但真实PG只读合成复现确认：同workspace最新代已RELEASED时，W2先过滤后选最新的查询会重新下发旧有效代。现在仅原W2按[R21U小修](coordination/workers/R21U-W2-latest-binding-fix.md)调整查询顺序并补同workspace正反例，随后原W5按[追加验收](coordination/workers/R21U-W5-latest-binding-only.md)定向复验；W1/W3/W4暂停，不新worker或重跑旧矩阵。线上仍R21T三服务Ready/HTTPS正常，历史观测错误尚未修复上线；本轮未改集群/Home/额度/账号/网关。通过后只构建两个后端并续接已授权阶段，门户不重建。
 
 **R21S：新版本发布前两处Runtime接线需补齐。** [审查记录](reports/COORDINATOR-R21S-WIRING.md)。基础存储实测已过，现用三个候选服务均Ready；备份生产请求缺createSnapshot，正式kustomize的RBAC缺Home初始化Pod写权限与Longhorn卷读取，另有不必要的provisioner Longhorn授权。现在仅发[原W3小修](coordination/workers/R21S-W3-runtime-wiring.md)，完成后再发[原W5定向验收](coordination/workers/R21S-W5-runtime-only.md)；W1/W2/W4暂停，无新worker。通过后统筹再构建/准备具体发布配置与真实Home联调，不提前切Home/改镜像/Secret或要求sudo，避免重复此前存储全链。
 
