@@ -1,4 +1,4 @@
-**R22：NAS扩容已确认，进入新NAS备份与真实Home联调准备。** [本轮安排与发送顺序](coordination/workers/ROUND22-NAS-HOME.md)、[共同事实](../contracts/R22-NAS-HOME-PILOT.md)。NAS .201为30000000MB，总约31.46TB/28.61TiB；NFS4.1基础IO已过，普通UID映射/隔离待验。只读确认三节点 .205/.210/.211 Ready，生产备份仍control .205/default且可用；拟新建nas-main独立备份恢复，再配置新Home卷的目标，保留旧default/旧Home/兼容路由。原W1/W2/W3现在并行准备具体材料，W1/W2先小handoff给W3，三方齐后原W5验；W4暂停，不新worker。当前未改现场或迁移Home，不重复基础IO/旧矩阵/SHA。
+**R22复核：NAS独立试验已准备，新用户执行包仍需两项小修。** [复核与具体范围](reports/COORDINATOR-R22-REVIEW.md)。W1材料接受；统筹备好新NAS目标+1Gi源卷/1Gi恢复卷的操作包，缓存/只读预检及有限server dry-run过，尚未写NAS或切正式目标。W3只追加Runtime owner，遗漏现场3webhook+2VAP的显式旧owner selector，须给新A/B精确追加；W2/W3同时把A总内存对齐4Gi，容纳两个各2Gi工作区。两人并行小修→原W5两点验，W1/W4暂停，无新worker或旧矩阵。NAS试验可独立进入用户确认窗口，旧Home/default/正式class/兼容路由保留。
 
 **历史容量说明：** 25000000MB及其旧观测已被本次30000000MB扩容实测替代；以下旧方案和旧截图是历史。
 
