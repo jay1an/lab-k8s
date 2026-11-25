@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **NAS目录最新选择**：用户倾向同一阵列下一个 `nas` 根共享，内部 datasets/models/archive/longhorn-backup/platform-backup，不要求五卷。NAS真实导出可能/nfs/nas，待网页确认；根仅三可信主机、workspace只挂业务子目录，UID/ACL及备份私有权限须验证，冲突才独立导出。RAID_6_0界面容量38147836MB/可用26883832MB，单位待实测，差值不能直接当空卷；用户自行删旧共享时区分导出规则和真实卷数据，未代删NAS。
+
 - **最新：独立 NAS 设计，尚未切换目标**：用户新 NAS `192.168.1.201`，VolanStor6.2企业/build6796/OS1.6，仅网页管理；读 `docs/coordination/NAS-WEB-ONBOARDING-20261125.md`。NAS只提供公共数据/模型、归档、Longhorn/平台备份，不入K8s、不装agent/脚本或索NAS Shell。只读已确认NFS服务/导出/nfs和/nfs/NFS1，范围显示*，v4空COMPOUND成功但未挂载/写入。先用户网页独立共享及权限，再compute客户端验证/小卷备份恢复，才切正式目标。当前生产备份仍control .205，两用户旧Home仍control NFS；迁完并无旧PV引用前不关control NFS/兼容路由。Longhorn SSD RWX Home在compute不变；NAS容量/阵列/快照配额功能待网页事实，不假设具体菜单，不自动迁移/删数据/开worker。
 
 - **最新：2026-11-25 新网络已现场恢复**：读 `docs/reports/NETWORK-RECOVERY-20261125.md`、`deploy/platform/network-current.json`。control=192.168.1.205，t4-01=.210，t4-02=.211，LAN192.168.1/24；三节点Ready可调度，57活动Pod/Longhorn26全Ready，metrics/top正常、HTTPS5项200、备份可用。原CA/etcd数据/卷不重建；旧Home PV源仍10.0.0.179，control lo兼容/32+两compute单IP路由已systemd持久化，未迁完旧PV前不删兼容unit。NFS白名单仅新两compute，系统盘不纳池，compute链路实测25G/control1G。Mac域名需新IP；旧CA沿用。源网络清单/主机脚本/关机入口已更新，旧生成包勿盲目重跑；历史旧IP仅作当时记录。真实Longhorn用户Home仍待业务联调，全worker暂停；不读改.kube/W5未提交报告。

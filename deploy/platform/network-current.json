@@ -48,6 +48,25 @@
       "/nfs",
       "/nfs/NFS1"
     ],
-    "backup_target_switched": false
+    "backup_target_switched": false,
+    "planned_layout": {
+      "root_share_name": "nas",
+      "actual_export_path": null,
+      "subdirectories": [
+        "datasets",
+        "models",
+        "archive",
+        "longhorn-backup",
+        "platform-backup"
+      ],
+      "whole_root_mounted_in_workspaces": false
+    },
+    "reported_capacity": {
+      "label": "RAID_6_0",
+      "physical_mb": 38147838,
+      "capacity_mb": 38147836,
+      "available_mb": 26883832,
+      "unit_semantics_verified": false
+    }
   }
 }
