@@ -14,7 +14,8 @@
       "gid": null,
       "tier": "basic",
       "is_admin": false,
-      "budget": {"cpu_millicores": 2000, "memory_bytes": 2147483648, "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 2, "scratch_bytes": 0, "home_bytes": 1073741824},
+      "budget": {"cpu_millicores": 2000, "memory_bytes": 4294967296, "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 2, "scratch_bytes": 0, "home_bytes": 1073741824},
+      "workspace_spec": {"cpu_millicores": 1000, "memory_bytes": 2147483648, "gpu_standard": 0, "gpu_premium": 0, "scratch_bytes": 0},
       "home": {"backend_kind": "longhorn", "requested_bytes": 1073741824}
     },
     "B": {
@@ -26,6 +27,7 @@
       "tier": "basic",
       "is_admin": false,
       "budget": {"cpu_millicores": 1000, "memory_bytes": 2147483648, "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 1, "scratch_bytes": 0, "home_bytes": 2147483648},
+      "workspace_spec": {"cpu_millicores": 1000, "memory_bytes": 2147483648, "gpu_standard": 0, "gpu_premium": 0, "scratch_bytes": 0},
       "home": {"backend_kind": "longhorn", "requested_bytes": 2147483648}
     }
   },

@@ -9,7 +9,7 @@ Sequence (admin bearer/session through existing protected input; never argv/log)
 1. Create two **new** OIDC users in the candidate IdP/Coder; allow normal Coder login so
    Policy `EnsureSubject` sees them. Record their real Coder UUIDs; do not reuse old UUIDs.
 2. `PATCH /api/v2/lab/platform/admin/users/<uuid>` with `limits` exactly as in the input:
-   A 2000m/2GiB/2ws/GPU0/scratch0/home 1GiB; B 1000m/2GiB/1ws/GPU0/scratch0/home 2GiB.
+   A 2000m/4GiB/2ws/GPU0/scratch0/Home 1GiB; B 1000m/2GiB/1ws/GPU0/scratch0/Home 2GiB. Per-workspace spec for both: 1000m/2GiB/GPU0/scratch0; A must be able to run two such workspaces (2×2GiB=4GiB total), B one.
    Existing users untouched.
 3. `POST /internal/v1/storage/home/identities` (storage role) for each:
    `{owner_id,uid,gid,linux_username}` from trusted POSIX registration. Same-value retry is

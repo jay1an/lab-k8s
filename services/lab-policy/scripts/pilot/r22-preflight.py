@@ -25,11 +25,17 @@ for name in ("A", "B"):
     b = m.get("budget") or {}
     if b.get("gpu_standard") != 0 or b.get("gpu_premium") != 0 or b.get("scratch_bytes") != 0:
         fail(f"member {name}: GPU/scratch must be 0")
-want = {"A": (2000, 2, 1 << 30), "B": (1000, 1, 2 << 30)}
-for name, (cpu, ws, home) in want.items():
-    m = d["members"][name]; b = m["budget"]
-    if b.get("cpu_millicores") != cpu or b.get("max_workspaces") != ws or b.get("home_bytes") != home:
-        fail(f"member {name}: pilot budget must be {cpu}m/{ws}ws/{home} bytes")
+want = {"A": (2000, 4 << 30, 2, 1 << 30), "B": (1000, 2 << 30, 1, 2 << 30)}
+for name, (cpu, mem, ws, home) in want.items():
+    m = d["members"][name]; b = m["budget"]; spec = m.get("workspace_spec") or {}
+    if b.get("cpu_millicores") != cpu or b.get("memory_bytes") != mem or b.get("max_workspaces") != ws or b.get("home_bytes") != home:
+        fail(f"member {name}: pilot budget must be {cpu}m/{mem} bytes/{ws}ws/{home} bytes")
+    if spec.get("cpu_millicores") != 1000 or spec.get("memory_bytes") != 2 << 30:
+        fail(f"member {name}: per-workspace spec must be 1000m/2GiB")
+    if spec.get("gpu_standard") != 0 or spec.get("gpu_premium") != 0 or spec.get("scratch_bytes") != 0:
+        fail(f"member {name}: per-workspace GPU/scratch must be 0")
+    if name == "A" and cpu * ws < spec["cpu_millicores"] * ws and cpu != 2000:
+        fail("member A total CPU must cover two workspaces")
     if (m.get("home") or {}).get("requested_bytes") != home: fail(f"member {name}: home target mismatch")
 print(json.dumps({"ok": True, "members": {k: {"coder_user_id": d["members"][k]["coder_user_id"],
   "uid": d["members"][k]["uid"], "gid": d["members"][k]["gid"], "home_bytes": d["members"][k]["budget"]["home_bytes"]}
