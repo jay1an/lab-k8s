@@ -43,10 +43,9 @@
     "software": "VolanStor 6.2 Enterprise build 6796 / OS 1.6",
     "management": "web-only",
     "kubernetes_node": false,
-    "adoption_status": "single_25tb_lv_planned_pending_web_creation_and_io_validation",
+    "adoption_status": "lv_allocation_created_pending_shared_directory_and_nfs_rules",
     "announced_exports": [
-      "/nfs",
-      "/nfs/NFS1"
+      "/nfs"
     ],
     "backup_target_switched": false,
     "planned_layout": {
@@ -70,6 +69,14 @@
       "available_mb": 38147832,
       "unit_semantics_verified": false,
       "source": "latest user HOODBLUE LV creation screenshot"
+    },
+    "observed_volume_group": {
+      "name": "RAID60",
+      "capacity_display_mb": 38147836,
+      "allocated_display_mb": 25000004,
+      "available_display_mb": 13147832,
+      "allocation_is_file_usage": false,
+      "lv_name_and_mount_path_verified": false
     }
   }
 }
