@@ -1,6 +1,6 @@
 # Coder 项目状态
 
-**R21U：W3修复接受，W2还有一处查询顺序遗漏。** [复核结果](reports/COORDINATOR-R21U-REVIEW.md)。W5原四状态及Runtime生命周期通过；统筹W3定向回归也过。但真实PG只读合成复现确认：同workspace最新代已RELEASED时，W2先过滤后选最新的查询会重新下发旧有效代。现在仅原W2按[R21U小修](coordination/workers/R21U-W2-latest-binding-fix.md)调整查询顺序并补同workspace正反例，随后原W5按[追加验收](coordination/workers/R21U-W5-latest-binding-only.md)定向复验；W1/W3/W4暂停，不新worker或重跑旧矩阵。线上仍R21T三服务Ready/HTTPS正常，历史观测错误尚未修复上线；本轮未改集群/Home/额度/账号/网关。通过后只构建两个后端并续接已授权阶段，门户不重建。
+**R21U-F：复验通过，两个后端镜像已备妥，等待终端导入。** [结果及准确步骤](reports/COORDINATOR-R21U-READY.md)。W2最新代查询与W3观测代次围栏已合入，W5真实producer多代正反例接受；中央Runtime定向测试、两后端构建和离线OCI导出通过。target/prepare-control-r21u只更新Policy/Runtime镜像，真实server dry-run/只读预检过；四PVC、原CPU工作区及门户配置受保护。用户终端sudo导入2镜像后统筹继续同一已授权修正阶段，再验现场连续两轮健康；当前尚未导入/发布本次修复、Home未切换，门户不重建。全worker暂停，无新派工、下载、额外SHA或旧矩阵。公开历史HTTP留现场核对。
 
 **R21S：新版本发布前两处Runtime接线需补齐。** [审查记录](reports/COORDINATOR-R21S-WIRING.md)。基础存储实测已过，现用三个候选服务均Ready；备份生产请求缺createSnapshot，正式kustomize的RBAC缺Home初始化Pod写权限与Longhorn卷读取，另有不必要的provisioner Longhorn授权。现在仅发[原W3小修](coordination/workers/R21S-W3-runtime-wiring.md)，完成后再发[原W5定向验收](coordination/workers/R21S-W5-runtime-only.md)；W1/W2/W4暂停，无新worker。通过后统筹再构建/准备具体发布配置与真实Home联调，不提前切Home/改镜像/Secret或要求sudo，避免重复此前存储全链。
 
