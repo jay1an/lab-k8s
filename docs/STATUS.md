@@ -1,4 +1,4 @@
-**R22复核：NAS独立试验已准备，新用户执行包仍需两项小修。** [复核与具体范围](reports/COORDINATOR-R22-REVIEW.md)。W1材料接受；统筹备好新NAS目标+1Gi源卷/1Gi恢复卷的操作包，缓存/只读预检及有限server dry-run过，尚未写NAS或切正式目标。W3只追加Runtime owner，遗漏现场3webhook+2VAP的显式旧owner selector，须给新A/B精确追加；W2/W3同时把A总内存对齐4Gi，容纳两个各2Gi工作区。两人并行小修→原W5两点验，W1/W4暂停，无新worker或旧矩阵。NAS试验可独立进入用户确认窗口，旧Home/default/正式class/兼容路由保留。
+**R22：新NAS真实备份及独立恢复已通过，新用户Home执行包仍补两处。** [现场结果](reports/COORDINATOR-R22-NAS-LIVE.md)。用户批准后，nas-main上的真实Backup Completed100%，独立恢复卷读到备份前标记、源卷保留备份后修改；两个临时Pod已清，保留两1Gi Retain卷与备份。旧default/正式class/四旧PVC/Home及兼容路由保持。原W2内存输入和原W3三webhook+两VAP的新owner精确并集并行小修，随后原W5只验两点；W1/W4暂停，无新worker。普通UID/NAS隔离、真实用户Home和门户/自动备份仍未验，未迁移旧Home。
 
 **历史容量说明：** 25000000MB及其旧观测已被本次30000000MB扩容实测替代；以下旧方案和旧截图是历史。
 

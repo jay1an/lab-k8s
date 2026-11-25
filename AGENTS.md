@@ -2,7 +2,7 @@
 
 ## 开始工作
 
-- **最新R22复核：W1接受且NAS独立试验包已备；W2/W3只补内存/准入并集→W5**：读`docs/reports/COORDINATOR-R22-REVIEW.md`。W5-R22及三方报告已读，W1 58ad571合fb556df；W2随机PG/HTTP Home/备份隔离接受。中央只读实证3webhook+2份VAP namespaceSelector都只含旧2owner，W3仅加Runtime owner且要求selector不变会漏新用户，不能接受。原W3按R22F-W3-selector-union补5项精确旧+新并集、身份创建先后；原W2按R22F-W2-memory-only把A总内存改4Gi以容2x2Gi工作区，B2Gi/Home1与2Gi不变。两人现在并行，完成原W5按R22F-W5-two-checks只验两点，W1/W4暂停，不新worker/自动消息/旧矩阵。NAS独立试验由统筹准备target/prepare-nas-r22-roundtrip，11份显式新对象/1Gi源+1Gi恢复、nas-main与旧default并存，实际镜像缓存/有限server dry-run/只读预检过；尚未实际建目标/卷或写NAS，等此首次新NAS试验具体确认，不让Home小修阻塞此阶段。正式class/4旧PVC/旧Home/旧备份/兼容路由保护；两旧owner namespace当前无Pod，停机前Pod名不再当现存。NAS30000000MB新网络.201/.205/.210/.211不变，.kube/W5未提交报告不读改。
+- **最新R22：用户已批准，独立新NAS备份/恢复实测通过；W2/W3小修→W5**：读`docs/reports/COORDINATOR-R22-NAS-LIVE.md`。用户“执行独立 NAS 试验”已授权，统筹nas-main实际target available、1Gi源卷快照/Backup Completed100%，真实URL在.201:/nas/longhorn-backup；修改源后恢复独立1Gi，实际读到备份前标记、源保持备份后，直接内容比对过。两客户端Pod已删，lab-longhorn-nas-test/nas-source与nas-restored两Retain PVC/备份保留共2Gi，勿盲重跑同名试验/填充/删除。old default仍.205且available，正式lab-home-longhorn class/4旧PVC UID及spec保持，没有旧Home迁移、账号/配额/网络/root或下载变更。PLAN target/prepare-nas-r22-roundtrip记passed_independent_nas_backup_restore。新用户Home仍待：原W2按R22F-W2-memory-only把A总内存4Gi/B2Gi；原W3按R22F-W3-selector-union给3webhook+2VAP保旧owner精确追加A/B并修步骤顺序，两人并行→原W5按R22F-W5-two-checks只验两点。W1/W4暂停，不新worker/自动消息/旧矩阵/SHA。NAS30000000MB和新网络不变；普通UID映射/隔离/门户自动备份未通过不冒称，旧NFS/10.0.0.179兼容/历史恢复URL保留。.kube/W5未提交报告不读改。
 
 - **历史NAS容量方案**：先前25000000MB与旧字节数已被用户扩容后30000000MB实测覆盖；旧记录仅保留在NAS-GUI-PLAN历史段，不再用作当前输入。
 

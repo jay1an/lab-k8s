@@ -43,7 +43,7 @@
     "software": "VolanStor 6.2 Enterprise build 6796 / OS 1.6",
     "management": "web-only",
     "kubernetes_node": false,
-    "adoption_status": "expanded_nfs41_io_verified_identity_mapping_and_backup_restore_pending",
+    "adoption_status": "isolated_longhorn_nas_backup_restore_passed_user_mapping_and_production_home_pending",
     "announced_exports": [
       "/nfs",
       "/nfs/nas"
@@ -142,6 +142,18 @@
       ],
       "ordinary_user_mapping_verified": false
     },
-    "temporary_mount_active": false
+    "temporary_mount_active": false,
+    "production_default_unchanged": true,
+    "isolated_longhorn_backup_trial": {
+      "target_name": "nas-main",
+      "target_url": "nfs://192.168.1.201:/nas/longhorn-backup?nfsOptions=vers=4.1,hard,timeo=600,retrans=2",
+      "passed": true,
+      "backup_url": "nfs://192.168.1.201:/nas/longhorn-backup?backup=r22-nas-source-backup&volume=pvc-dc737755-3364-4a4b-8fcb-3973e36aa5cb",
+      "backup_completed_at": "2026-11-25T16:06:07Z",
+      "namespace": "lab-longhorn-nas-test",
+      "retained_logical_gib": 2,
+      "test_client_pods": 0,
+      "home_migrated": false
+    }
   }
 }
