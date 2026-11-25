@@ -33,3 +33,7 @@ python3 /home/jay1an/coder/development/target/prepare-control-r21u/tools/publish
 ```
 
 随后看真实 Desired 是否只剩当前有效代、旧缓存无需手清且连续两轮观测正常，核实原CPU/四PVC/门户保持，再进入真实 Home 初始化与门户流程。当前本机通过不等于这部分现场已通过；公开历史 HTTP 现场仍待核对。若发布中止，保留数据与证据，先定位再续接，不自动删卷或清账本。
+
+## 执行进展与用户新指令
+
+用户随后完成2镜像导入。统筹已执行上述publish入口，返回updated=true/services=2，portal_changed=false/home_changed=false，原四PVC/CPU工作区保持。其后用户要求停止更新，准备关机做网口升级；立即停止后续部署与联调。连续两轮观测及公开历史/Home流程尚未现场验完，勿读本报告前文“准备”误以为镜像仍未导入，也勿把Ready写成全部通过。PLAN和checks/published.json为实际记录；网络配置和关机未执行。
