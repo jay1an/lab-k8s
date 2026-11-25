@@ -1,0 +1,15 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: lab-runtime-static-pod
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {lab.example/managed-by: lab-runtime}
+      matchExpressions:
+        - {key: lab.example/owner-id, operator: In, values: [913005cc-de2e-4ecc-a987-8dd770bcaf98, ef9e04e7-5ecd-4248-8d0f-00eaf4a11286]}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: ["v1"], operations: [CREATE, UPDATE], resources: [pods]}
+  validations:
+    - {expression: "true", message: "test"}

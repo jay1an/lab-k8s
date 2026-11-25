@@ -54,8 +54,12 @@ def main():
         for f, v in want.items():
             if b.get(f) != v:
                 return fail(f"member {key}.budget.{f} must be {v}")
-        if b.get("memory_bytes") != 2147483648 or b.get("gpu_standard") != 0 or b.get("gpu_premium") != 0 or b.get("scratch_bytes") != 0:
-            return fail(f"member {key} budget must be 2GiB RAM, GPU0, scratch0")
+        want_mem = 4294967296 if key == "A" else 2147483648
+        if b.get("memory_bytes") != want_mem or b.get("gpu_standard") != 0 or b.get("gpu_premium") != 0 or b.get("scratch_bytes") != 0:
+            return fail(f"member {key} budget memory must be {want_mem} bytes, GPU0, scratch0")
+        ws = m.get("workspace_spec", {})
+        if ws.get("cpu_millicores") != 1000 or ws.get("memory_bytes") != 2147483648 or ws.get("gpu_standard") != 0 or ws.get("gpu_premium") != 0 or ws.get("scratch_bytes") != 0:
+            return fail(f"member {key}.workspace_spec must be 1000m/2GiB, GPU0, scratch0")
         h = m.get("home", {})
         if h.get("backend_kind") != "longhorn" or h.get("requested_bytes") != want["home_bytes"]:
             return fail(f"member {key} Home must be Longhorn with requested_bytes={want['home_bytes']}")

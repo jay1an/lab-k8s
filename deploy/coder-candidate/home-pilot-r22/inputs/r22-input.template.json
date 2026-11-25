@@ -2,23 +2,67 @@
   "schema": "lab.r22-home-pilot.inputs.v1",
   "status": "INCOMPLETE",
   "generated_at": "template-not-executable",
-  "admin": {"coder_user_id": null},
+  "admin": {
+    "coder_user_id": null
+  },
   "members": {
     "A": {
-      "coder_user_id": null, "username": null, "linux_username": null,
-      "uid": null, "gid": null, "tier": "basic", "is_admin": false,
-      "budget": {"cpu_millicores": 2000, "memory_bytes": 2147483648,
-                 "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 2,
-                 "scratch_bytes": 0, "home_bytes": 1073741824},
-      "home": {"backend_kind": "longhorn", "requested_bytes": 1073741824}
+      "coder_user_id": null,
+      "username": null,
+      "linux_username": null,
+      "uid": null,
+      "gid": null,
+      "tier": "basic",
+      "is_admin": false,
+      "budget": {
+        "cpu_millicores": 2000,
+        "memory_bytes": 4294967296,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "max_workspaces": 2,
+        "scratch_bytes": 0,
+        "home_bytes": 1073741824
+      },
+      "home": {
+        "backend_kind": "longhorn",
+        "requested_bytes": 1073741824
+      },
+      "workspace_spec": {
+        "cpu_millicores": 1000,
+        "memory_bytes": 2147483648,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "scratch_bytes": 0
+      }
     },
     "B": {
-      "coder_user_id": null, "username": null, "linux_username": null,
-      "uid": null, "gid": null, "tier": "basic", "is_admin": false,
-      "budget": {"cpu_millicores": 1000, "memory_bytes": 2147483648,
-                 "gpu_standard": 0, "gpu_premium": 0, "max_workspaces": 1,
-                 "scratch_bytes": 0, "home_bytes": 2147483648},
-      "home": {"backend_kind": "longhorn", "requested_bytes": 2147483648}
+      "coder_user_id": null,
+      "username": null,
+      "linux_username": null,
+      "uid": null,
+      "gid": null,
+      "tier": "basic",
+      "is_admin": false,
+      "budget": {
+        "cpu_millicores": 1000,
+        "memory_bytes": 2147483648,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "max_workspaces": 1,
+        "scratch_bytes": 0,
+        "home_bytes": 2147483648
+      },
+      "home": {
+        "backend_kind": "longhorn",
+        "requested_bytes": 2147483648
+      },
+      "workspace_spec": {
+        "cpu_millicores": 1000,
+        "memory_bytes": 2147483648,
+        "gpu_standard": 0,
+        "gpu_premium": 0,
+        "scratch_bytes": 0
+      }
     }
   },
   "backup_target": {
@@ -27,6 +71,12 @@
     "volume_field": "Volume.spec.backupTargetName",
     "switch_now": false
   },
-  "do_not": ["seed READY", "hand-write initialized", "reuse old UUID/UID/GID",
-             "change old 100GiB budgets", "put passwords/tokens in this file"]
+  "do_not": [
+    "seed READY",
+    "hand-write initialized",
+    "reuse old UUID/UID/GID",
+    "change old 100GiB budgets",
+    "put passwords/tokens in this file"
+  ],
+  "notes": "Template only; preflight refuses. A total 4GiB for two 1000m/2GiB workspaces; B total 2GiB for one."
 }
