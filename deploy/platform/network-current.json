@@ -43,17 +43,18 @@
     "software": "VolanStor 6.2 Enterprise build 6796 / OS 1.6",
     "management": "web-only",
     "kubernetes_node": false,
-    "adoption_status": "lv_allocation_created_pending_shared_directory_and_nfs_rules",
+    "adoption_status": "temporary_wildcard_share_client_io_passed_user_permissions_and_backup_pending",
     "announced_exports": [
-      "/nfs"
+      "/nfs",
+      "/nfs/nas"
     ],
     "backup_target_switched": false,
     "planned_layout": {
-      "status": "planned_not_created",
+      "status": "created_client_directories_initialized",
       "root_share_name": "nas",
       "capacity_display_mb": 25000000,
       "unallocated_display_mb_at_last_screenshot": 13147832,
-      "actual_export_path": null,
+      "actual_export_path": "/nas",
       "subdirectories": [
         "datasets",
         "models",
@@ -77,6 +78,23 @@
       "available_display_mb": 13147832,
       "allocation_is_file_usage": false,
       "lv_name_and_mount_path_verified": false
-    }
+    },
+    "nfs_paths": {
+      "v2_v3": "/nfs/nas",
+      "v4": "/nas",
+      "verified_client_source": "192.168.1.201:/nas",
+      "verified_version": "4.1"
+    },
+    "client_observed_capacity": {
+      "total_bytes": 26212263002112,
+      "available_bytes": 26028641615872,
+      "free_bytes": 26028641615872
+    },
+    "temporary_export_rule": "*(rw), user explicitly defers narrowing for onboarding",
+    "client_root_creation_owner": {
+      "uid": 99,
+      "gid": 99
+    },
+    "user_identity_mapping_verified": false
   }
 }
