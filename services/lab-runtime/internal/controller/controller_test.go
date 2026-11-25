@@ -117,6 +117,8 @@ type fakePolicy struct {
 	state               policy.DesiredState
 	statusReports       []policy.NamespaceStatus
 	observations        []policy.Observation
+	observationReject   []map[string]string
+	observationAccepted *int
 	releases            []string
 	releaseBodies       []policy.ReleasedRequest
 	releaseFails        bool
@@ -157,13 +159,22 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.observations = append(f.observations, body.Observations...)
 			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write([]byte(`{"accepted":1,"drifts":[]}`))
+			if f.observationReject != nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"accepted": 0,
+					"rejected": f.observationReject, "drifts": []any{}})
+				return
+			}
+			accepted := 1
+			if f.observationAccepted != nil {
+				accepted = *f.observationAccepted
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"accepted": accepted, "rejected": []any{}, "drifts": []any{}})
 		case strings.Contains(r.URL.Path, "/ssd/spaces/") && strings.HasSuffix(r.URL.Path, "/binding-status"):
 			body := struct {
-				OwnerID  string                     `json:"owner_id"`
-				Revision int64                      `json:"revision"`
-				Ready    bool                       `json:"ready"`
-				Evidence policy.SSDBindingEvidence  `json:"evidence"`
+				OwnerID  string                    `json:"owner_id"`
+				Revision int64                     `json:"revision"`
+				Ready    bool                      `json:"ready"`
+				Evidence policy.SSDBindingEvidence `json:"evidence"`
 			}{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.bindingCalls = append(f.bindingCalls, policySSDBinding{OwnerID: body.OwnerID, Revision: body.Revision, Ready: body.Ready, Evidence: body.Evidence})
@@ -347,8 +358,8 @@ func TestObservationCarriesUIDAndMissingState(t *testing.T) {
 			"metadata": map[string]any{
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
 				"labels": map[string]any{project.WorkspaceIDLabel: testWS,
-					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
-					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/build-id":       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+					"lab.example/reservation-id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 					"lab.example/spec-revision":  "1"},
 			},
 			"spec": map[string]any{"containers": []any{map[string]any{
@@ -383,8 +394,8 @@ func TestListFailureIsNotDisappearance(t *testing.T) {
 			"metadata": map[string]any{
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
 				"labels": map[string]any{project.WorkspaceIDLabel: testWS,
-					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
-					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/build-id":       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+					"lab.example/reservation-id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 					"lab.example/spec-revision":  "1"},
 			},
 			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
@@ -418,8 +429,8 @@ func TestUnconfirmedReleaseKeepsEvidenceAndRetries(t *testing.T) {
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
 				"labels": map[string]any{
 					project.WorkspaceIDLabel:     testWS,
-					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
-					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/build-id":       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+					"lab.example/reservation-id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 					"lab.example/spec-revision":  "1",
 				},
 			},
@@ -478,8 +489,8 @@ func TestObservationCarriesScanAndInstanceIdentity(t *testing.T) {
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
 				"labels": map[string]any{
 					project.WorkspaceIDLabel:     testWS,
-					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
-					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/build-id":       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+					"lab.example/reservation-id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 					"lab.example/spec-revision":  "4",
 				},
 			},
@@ -522,8 +533,8 @@ func TestMissingObservationKeepsNameAndUID(t *testing.T) {
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
 				"labels": map[string]any{
 					project.WorkspaceIDLabel:     testWS,
-					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
-					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/build-id":       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+					"lab.example/reservation-id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 					"lab.example/spec-revision":  "1",
 				},
 			},
@@ -565,8 +576,8 @@ func TestReleaseNeedsRepeatedMissesAfterARealObservation(t *testing.T) {
 			"metadata": map[string]any{
 				"name": "ws-a", "namespace": testNS, "uid": testUID,
 				"labels": map[string]any{project.WorkspaceIDLabel: testWS,
-					"lab.example/build-id":       "99999999-9999-4999-8999-999999999999",
-					"lab.example/reservation-id": "88888888-8888-4888-8888-888888888888",
+					"lab.example/build-id":       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+					"lab.example/reservation-id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 					"lab.example/spec-revision":  "1"},
 			},
 			"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
@@ -964,7 +975,7 @@ func TestSSDBindingReportedFromActualObjects(t *testing.T) {
 	kubeAPI := &fakeKube{applies: map[string]map[string]any{}, getObjects: map[string]map[string]any{
 		"pv/ssd-pv": {"metadata": map[string]any{"uid": "pv-uid", "labels": labels},
 			"spec": map[string]any{
-				"capacity": map[string]any{"storage": "10737418240"},
+				"capacity":    map[string]any{"storage": "10737418240"},
 				"accessModes": []any{"ReadWriteMany"}, "persistentVolumeReclaimPolicy": "Retain",
 				"claimRef": map[string]any{"name": "ssd-claim", "namespace": testNS, "uid": "pvc-uid"},
 				"csi": map[string]any{"driver": "nfs.csi.k8s.io", "volumeAttributes": map[string]any{
@@ -972,8 +983,8 @@ func TestSSDBindingReportedFromActualObjects(t *testing.T) {
 			}},
 		"/api/v1/namespaces/" + testNS + "/persistentvolumeclaims/ssd-claim": {
 			"metadata": map[string]any{"uid": "pvc-uid", "labels": labels},
-			"spec":   map[string]any{"volumeName": "ssd-pv"},
-			"status": map[string]any{"phase": "Bound", "capacity": map[string]any{"storage": "10737418240"}},
+			"spec":     map[string]any{"volumeName": "ssd-pv"},
+			"status":   map[string]any{"phase": "Bound", "capacity": map[string]any{"storage": "10737418240"}},
 		},
 	}}
 	policyAPI := &fakePolicy{state: user}

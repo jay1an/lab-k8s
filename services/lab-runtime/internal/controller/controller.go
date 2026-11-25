@@ -566,6 +566,13 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 				continue
 			}
 			prev := next.Observed[ws.ID]
+			if prev.UID != "" && prev.Name != "" && !sameGeneration(prev, ws) {
+				// A new trusted build/reservation/revision must not reuse the
+				// previous object UID as current missing/release evidence. If an
+				// old object is still listed, the fresh branch below keeps the
+				// namespace non-empty and blocks release conservatively.
+				prev = Observed{}
+			}
 			if prev.UID == "" || prev.Name == "" {
 				if unattributedByNS[user.Namespace] > 0 {
 					// An object in the managed namespace cannot be attributed to a
@@ -578,10 +585,9 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 					delete(next.Observed, ws.ID)
 					continue
 				}
-				if prev.ReservationID != "" && (prev.ReservationID != ws.ReservationID ||
-					prev.BuildID != ws.BuildID || prev.SpecRevision != ws.SpecRevision) {
-					// A new instance generation starts with fresh evidence, even
-					// when the previous generation was already released.
+				// A new instance generation starts with fresh evidence, even
+				// when the previous generation was already released.
+				if !sameGeneration(prev, ws) {
 					prev = Observed{}
 				}
 				if prev.NeverCreatedReleased {
@@ -631,6 +637,9 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		}
 	}
 
+	c.mu.Lock()
+	c.stats.SkippedPods += int64(skipped)
+	c.mu.Unlock()
 	if len(observations) > 0 {
 		const batch = 500
 		for start := 0; start < len(observations); start += batch {
@@ -643,12 +652,12 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 				return fmt.Errorf("report observations: %w", err)
 			}
 			if len(ack.Rejected) != 0 || ack.Accepted != end-start {
-				return fmt.Errorf("policy accepted %d of %d observations; no release attempted", ack.Accepted, end-start)
+				return fmt.Errorf("policy accepted %d of %d observations%s; no release attempted",
+					ack.Accepted, end-start, rejectionSummary(ack.Rejected))
 			}
 		}
 		c.mu.Lock()
 		c.stats.Observations += int64(len(observations))
-		c.stats.SkippedPods += int64(skipped)
 		for _, seen := range next.Observed {
 			if seen.UID == "" && seen.NeverCreated > 0 {
 				c.stats.NeverCreatedCandidates++
@@ -693,6 +702,47 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		c.mu.Unlock()
 	}
 	return nil
+}
+
+// sameGeneration reports whether cached evidence belongs to the exact trusted
+// instance the desired state now names. A legacy cache without identity is not
+// proof for a named generation; it must be replaced by fresh scans.
+func sameGeneration(prev Observed, ws policy.WorkspaceProjection) bool {
+	if ws.BuildID == "" || ws.ReservationID == "" {
+		return true
+	}
+	if prev.BuildID == "" || prev.ReservationID == "" {
+		return false
+	}
+	return prev.BuildID == ws.BuildID && prev.ReservationID == ws.ReservationID &&
+		prev.SpecRevision == ws.SpecRevision
+}
+
+// rejectionSummary keeps the backend's bounded workspace id/reason so an
+// accepted/rejected mismatch is diagnosable without dumping requests or tokens.
+func rejectionSummary(rejected []struct {
+	WorkspaceID string `json:"workspace_id"`
+	Reason      string `json:"reason"`
+}) string {
+	if len(rejected) == 0 {
+		return ""
+	}
+	const limit = 5
+	parts := make([]string, 0, limit)
+	for i, item := range rejected {
+		if i == limit {
+			break
+		}
+		id, reason := item.WorkspaceID, item.Reason
+		if len(id) > 80 {
+			id = id[:80]
+		}
+		if len(reason) > 120 {
+			reason = reason[:120]
+		}
+		parts = append(parts, id+":"+reason)
+	}
+	return " (rejected " + strconv.Itoa(len(rejected)) + ": " + strings.Join(parts, "; ") + ")"
 }
 
 // objectWorkspaceID reads the trusted workspace label from a pod or from the
