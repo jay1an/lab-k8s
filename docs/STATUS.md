@@ -1,3 +1,5 @@
+**R22J：观察已调度 init 的修复复测通过，单 Runtime 包已准备。** [结果与终端导入命令](reports/COORDINATOR-R22J-READY.md)。缺失才创建、已有 Running/Succeeded 不重复 PATCH、错 PVC 不采用及默认时钟回归通过；新镜像、八份 PVC 保留和真实部署 dry-run 通过。等控制节点终端导入一个镜像后，统筹直接发布并观察现有 Home 任务，继续已授权 CPU/手动 NAS 备份。当前尚未发布本次修复，不新增 worker 或重复确认。
+
 **R22H 已上线：真实 init 成功，完成回报仍需一个控制流程小修。** [现场记录](reports/COORDINATOR-R22H-LIVE.md)。Runtime 新版 Ready；r22a init 在 t4-02 以31011实际写删并 exit0，但下一轮重复 apply 已调度 Pod，因 nodeName 准入403阻断上报，两 Home 仍 PROVISIONING。只给[原 W3 先读后建小修](coordination/workers/R22J-W3-observe-existing-init.md)，统筹直接复测，无新 W5 轮次。现有数据/任务/配额保留，CPU/用户手动备份尚未执行；沿用已授权范围继续，不重复确认。
 
 **R22H：修复通过，单 Runtime 更新包已准备。** [结果与准确终端命令](reports/COORDINATOR-R22H-READY.md)。默认时钟回归及 controller/admission 均过；镜像已构建，真实部署 dry-run、八份 PVC 保留与单目标预检通过。正常 HTTPS API 仍见两 Home PROVISIONING。等用户终端导入一个镜像后，统筹直接续已授权的服务更新、Home 初始化及 CPU/手动备份验证，无新 worker/W5 轮次或重复范围确认。当前未发布新版本。
