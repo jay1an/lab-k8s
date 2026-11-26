@@ -35,6 +35,12 @@ type AgentMetadataReader interface {
 	AgentMetadataOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (json.RawMessage, error)
 }
 
+// WorkspaceBuildInfoReader is optional; it supplies the official current build
+// and template version without widening the frozen workspace-list JSON.
+type WorkspaceBuildInfoReader interface {
+	WorkspaceBuildInfoOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (buildID, templateVersionID uuid.UUID, outdated *bool, err error)
+}
+
 const (
 	maxUpstreamBody = 2 << 20
 	// maxSafeInteger keeps every number inside the JavaScript safe range.

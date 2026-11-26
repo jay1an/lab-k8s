@@ -33,10 +33,13 @@ func (s staticResources) Snapshot(context.Context) (json.RawMessage, error) {
 }
 
 type staticWorkspaces struct {
-	list    []byte
-	listErr error
-	conns   []byte
-	connErr error
+	list     []byte
+	listErr  error
+	conns    []byte
+	connErr  error
+	buildID  uuid.UUID
+	tvID     uuid.UUID
+	outdated *bool
 }
 
 func (s staticWorkspaces) ListOwn(context.Context, uuid.UUID, int, string) (json.RawMessage, error) {
@@ -273,4 +276,8 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func (s staticWorkspaces) WorkspaceBuildInfoOwn(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, uuid.UUID, *bool, error) {
+	return s.buildID, s.tvID, s.outdated, nil
 }

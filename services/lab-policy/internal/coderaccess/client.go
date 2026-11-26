@@ -207,14 +207,17 @@ func refuseRedirect(*http.Request, []*http.Request) error { return errRedirect }
 
 // WorkspaceSummary is one row of GET /workspaces.
 type WorkspaceSummary struct {
-	ID          string `json:"id"`
-	OwnerID     string `json:"owner_id"`
-	OwnerName   string `json:"owner_name"`
-	Name        string `json:"name"`
-	Status      string `json:"status"`
-	AgentStatus string `json:"agent_status"`
-	CoderURL    string `json:"coder_url"`
-	ObservedAt  string `json:"observed_at"`
+	ID                string     `json:"id"`
+	OwnerID           string     `json:"owner_id"`
+	OwnerName         string     `json:"owner_name"`
+	Name              string     `json:"name"`
+	Status            string     `json:"status"`
+	AgentStatus       string     `json:"agent_status"`
+	CoderURL          string     `json:"coder_url"`
+	ObservedAt        string     `json:"observed_at"`
+	TemplateVersionID *uuid.UUID `json:"template_version_id,omitempty"`
+	BuildID           *uuid.UUID `json:"build_id,omitempty"`
+	TemplateOutdated  *bool      `json:"template_outdated,omitempty"`
 }
 
 // WorkspaceList is the frozen list envelope.
@@ -273,13 +276,15 @@ type coderResource struct {
 }
 
 type coderBuild struct {
-	ID        uuid.UUID       `json:"id"`
-	Status    string          `json:"status"`
-	Resources []coderResource `json:"resources"`
+	ID                uuid.UUID       `json:"id"`
+	TemplateVersionID uuid.UUID       `json:"template_version_id"`
+	Status            string          `json:"status"`
+	Resources         []coderResource `json:"resources"`
 }
 
 type coderWorkspace struct {
 	ID          uuid.UUID  `json:"id"`
+	Outdated    *bool      `json:"outdated"`
 	OwnerID     uuid.UUID  `json:"owner_id"`
 	OwnerName   string     `json:"owner_name"`
 	Name        string     `json:"name"`
