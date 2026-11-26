@@ -1,3 +1,5 @@
+**R22K：CPU试点真实连接通过，进入用户网页验收。** [实际结果与边界](reports/COORDINATOR-R22K-LIVE.md)。新网关/模板已生效，Agent connected；普通用户SSH、真实网页终端命令、VS Code Web owner页面及跨用户404均过。三测试实例全停止、六预留自动释放，Home/文件/NAS备份保留。可用r22a启动r22-home-a1验收页面；旧工作区先正常更新模板再启动。全worker本轮无新任务，不重复已过矩阵；GPU/Jupyter/自动备份与通用新用户CA自动配置仍后续。
+
 **R22K：网关修复复测通过，待导入一个 Runtime 镜像。** [准确步骤](reports/COORDINATOR-R22K-READY.md)。已准备仅改Runtime网关配置的更新包，八份PVC保护及真实dry-run通过；同模板的新版本 e4438569…已实际导入成功，唯一网关变量改为192.168.1.205，尚未激活。终端导入后统筹发布、激活并用已有测试工作区验证Agent真连接，不新增worker或重做已过存储/NAS矩阵。
 
 **R22J 现场：个人盘与手动备份已跑通，Agent 连接仍待修。** [实际结果](reports/COORDINATOR-R22J-HOME-TRIAL.md)。两新 Home 1/2Gi READY，三 CPU 容器跨节点共享读写/身份隔离、停止重建保文件和手动新 NAS 备份通过；测试实例已全部停止，四预留自动释放、占用归零。三个 Agent 未连，存储验证明确按 storage-only 执行，不能宣称用户终端可用。只给[原 W3 修旧网关接线](coordination/workers/R22K-W3-workspace-public-gateway.md)，其他 worker 无新轮；旧 Home/NFS/default/兼容路由保留。
