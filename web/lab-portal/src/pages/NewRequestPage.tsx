@@ -130,6 +130,34 @@ export function NewRequestPage() {
     }
   }
 
+  if (form.pool === 'cpu' && !needsApproval) {
+    return (
+      <>
+        <PageHeader
+          title={copy.requestForm.title}
+          description="CPU 池当前等级可直接使用，无需提交开通审批。"
+          actions={<Link className="btn btn-ghost" to="/workspaces">前往工作区</Link>}
+        />
+        {me ? (
+          <Section title="账号资源占用" description="总量、已占与剩余来自当前账本；停止其它工作区只释放占用，不会提高总额度。">
+            <dl className="definitions definitions-wide">
+              <div className="definition"><dt>CPU 总预算</dt><dd>{(me.usage.limits?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.limits?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
+              <div className="definition"><dt>CPU 已占</dt><dd>{(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU</dd></div>
+              <div className="definition"><dt>CPU 可用</dt><dd>{(me.usage.effective?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.effective?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
+              <div className="definition"><dt>内存总预算</dt><dd>{(me.usage.limits?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.limits?.memory_bytes ?? 0)}</dd></div>
+              <div className="definition"><dt>内存已占</dt><dd>{formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0))}</dd></div>
+              <div className="definition"><dt>内存可用</dt><dd>{(me.usage.effective?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.effective?.memory_bytes ?? 0)}</dd></div>
+            </dl>
+          </Section>
+        ) : null}
+        <Alert tone="info" title="CPU 池无需审批">
+          直接前往工作区创建即可。已占满时停止其它工作区只释放占用；所需规格超过总预算需联系管理员提额，门户不会自动增加预算。
+          <Link className="btn btn-small btn-primary" to="/workspaces">前往工作区</Link>
+        </Alert>
+      </>
+    )
+  }
+
   if (created) {
     return (
       <>

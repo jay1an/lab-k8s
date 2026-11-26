@@ -53,7 +53,7 @@ export function BackupSection() {
   const save = async () => {
     setBusy(true); setError(null); setMessage("");
     try {
-      await api.updateMyHomeBackupSettings!({ enabled, frequency }, crypto.randomUUID());
+      await api.updateMyHomeBackupSettings!({ enabled: effectiveEnabled, frequency }, crypto.randomUUID());
       setDirty(false); setMessage("备份设置已保存。"); settings.reload(); status.reload();
     } catch (reason) { setError(reason); } finally { setBusy(false); }
   };
@@ -67,6 +67,8 @@ export function BackupSection() {
 
   const active = status.data?.active;
   const latest = status.data?.latest ?? settings.data?.latest ?? null;
+  const shown = active ?? latest;
+  const effectiveEnabled = frequency === "manual" ? false : enabled;
   const running = Boolean(active && ["PENDING", "LEASED", "RUNNING"].includes(active.status));
   const targetUnavailable = settings.data ? settings.data.target_configured === false || settings.data.target_state === "UNAVAILABLE" : false;
   const disabledReason = targetUnavailable ? "Home 备份目标未配置" : !homeReady ? "Home 尚未就绪" : unavailable || !supported ? "Home 备份服务未配置或暂不可用" : running ? "已有备份任务进行中" : null;
@@ -80,7 +82,7 @@ export function BackupSection() {
       {supported && !unavailable && settings.data ? (
         <>
           <div className="form-grid">
-            <label className="field"><span className="field-label">自动备份</span><input type="checkbox" checked={enabled} onChange={(e) => { setDirty(true); setEnabled(e.target.checked); }} /></label>
+            <label className="field"><span className="field-label">自动备份</span><input type="checkbox" checked={effectiveEnabled} disabled={frequency === "manual"} onChange={(e) => { setDirty(true); setEnabled(e.target.checked); }} /></label>
             <label className="field"><span className="field-label">允许频率</span>
               <select value={frequency} onChange={(e) => { setDirty(true); setFrequency(e.target.value as HomeBackupFrequency); }}>
                 {FREQ.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
@@ -97,8 +99,8 @@ export function BackupSection() {
           <dl className="definitions definitions-wide">
             <div className="definition"><dt>上次成功</dt><dd>{settings.data.last_success_at ? localTime(settings.data.last_success_at) : "尚未成功备份"}</dd></div>
             <div className="definition"><dt>当前状态</dt><dd>{active ? `${stateLabel(active.status)}（${active.trigger === "scheduled" ? "自动" : "手动"}${active.consistency_mode === "snapshot" ? " · 快照模式" : active.consistency_mode === "live_file_copy" ? " · 运行中文件复制" : ""}）` : latest ? `最近：${stateLabel(latest.status)}` : "无活动任务"}</dd></div>
-            <div className="definition"><dt>提交时间</dt><dd>{localTime(active?.created_at)}</dd></div>
-            <div className="definition"><dt>快照时刻</dt><dd>{localTime(active?.source_snapshot_at)}</dd></div>
+            <div className="definition"><dt>提交时间</dt><dd>{localTime(shown?.created_at)}</dd></div>
+            <div className="definition"><dt>快照时刻</dt><dd>{localTime(shown?.source_snapshot_at)}</dd></div>
           </dl>
           {active?.status === "FAILED" || (!active && latest?.status === "FAILED") ? (
             <Alert tone="danger" title="备份失败">上次成功时间保持不变，已有备份不会被删除，可重试。</Alert>

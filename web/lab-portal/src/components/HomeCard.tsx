@@ -120,6 +120,7 @@ export function HomeCard({
             )}
           </dd>
         </div>
+        {isAdmin ? (
         <div>
           <dt>{copy.home.quotaType}</dt>
           <dd>
@@ -134,10 +135,13 @@ export function HomeCard({
                     : copy.home.unknownQuota}
           </dd>
         </div>
+        ) : null}
+        {isAdmin ? (
         <div>
           <dt>{copy.home.updated}</dt>
           <dd>{formatDateTime(home.updated_at)}</dd>
         </div>
+        ) : null}
       </dl>
 
       <p className="muted small">

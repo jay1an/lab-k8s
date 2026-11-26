@@ -35,7 +35,7 @@ describe('中文界面与权限', () => {
     render(<App />)
 
     expect(await screen.findByText('工作区启动被阻止')).toBeInTheDocument()
-    const home = screen.getAllByText('个人存储 Home')[0]!.closest('.home-card') as HTMLElement
+    const home = document.querySelector('.home-card') as HTMLElement
     expect(within(home).getAllByText('未配置').length).toBeGreaterThan(0)
     expect(within(home).getAllByText('未知').length).toBeGreaterThan(0)
   })

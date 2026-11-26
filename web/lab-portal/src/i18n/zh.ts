@@ -176,9 +176,9 @@ export const copy = {
     none: '无',
   },
   home: {
-    title: '个人存储 Home',
-    subtitle: '个人文件在停止或删除工作区后仍会保留。',
-    readyTitle: 'Home 存储已就绪',
+    title: '个人磁盘',
+    subtitle: '本人多个工作区共享一份容量；停止或删除工作区不会删除文件。',
+    readyTitle: '个人磁盘已就绪',
     readyBody: '个人存储已配置完成。启动工作区还需账号正常、额度允许并可使用所选资源池。',
     blockedTitle: '工作区启动被阻止',
     capacity: '容量',

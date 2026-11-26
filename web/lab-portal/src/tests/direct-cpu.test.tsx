@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import observed from "../fixtures/r13-observed-state.json";
 
@@ -22,10 +22,9 @@ describe("直接可用 CPU 池", () => {
   it("不进入开通审批 POST，提示额度与联系管理员", async () => {
     render(<App />);
     await screen.findByRole("heading", { name: "新建申请" });
-    fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "cpu" } });
-    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
     await waitFor(() => expect(screen.getByText("CPU 池无需审批")).toBeInTheDocument());
+    expect(screen.queryByLabelText(/申请用途|用途/)).not.toBeInTheDocument();
     expect(state.api.createRequest).not.toHaveBeenCalled();
-    expect(screen.getByText(/联系管理员提高额度/)).toBeInTheDocument();
+    expect(screen.getByText(/联系管理员提额/)).toBeInTheDocument();
   });
 });
