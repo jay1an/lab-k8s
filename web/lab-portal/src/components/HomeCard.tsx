@@ -37,9 +37,10 @@ export function HomeCard({
   const actual = home.quota.hard_limit_bytes ?? null
   const requested = (home.quota as { requested_bytes?: number | null }).requested_bytes ?? null
   const disk = (home as { disk_usage?: { status: 'fresh' | 'stale' | 'unavailable'; total_bytes?: number | null; used_bytes?: number | null; available_bytes?: number | null; observed_at?: string | null; source?: string } }).disk_usage
-  const diskUsed = disk?.used_bytes ?? null
-  const diskAvailable = disk?.available_bytes ?? null
-  const diskTotal = disk?.total_bytes ?? null
+  const diskKnown = Boolean(disk && (disk.status === 'fresh' || disk.status === 'stale'))
+  const diskUsed = diskKnown ? disk?.used_bytes ?? null : null
+  const diskAvailable = diskKnown ? disk?.available_bytes ?? null : null
+  const diskTotal = diskKnown ? disk?.total_bytes ?? null : null
   const hasHome = home.status !== 'NOT_CONFIGURED'
   const targetSet = typeof target === 'number' && target > 0
   const mismatch = hasHome && target !== null && actual !== null && target !== actual

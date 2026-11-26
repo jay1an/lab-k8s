@@ -1,0 +1,50 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import observed from "../fixtures/r13-observed-state.json";
+
+const state = vi.hoisted(() => ({ api: null as any }));
+vi.mock("../api", async () => {
+  const actual = await vi.importActual<typeof import("../api")>("../api");
+  return { ...actual, createPortalApi: vi.fn(async () => state.api), readPortalEnv: () => ({ mode: "live", persona: null, scenario: "fresh" }) };
+});
+import App from "../App";
+import { ApiError } from "../api";
+
+const admin = observed.admin_users.find((u) => u.subject.username === "r8-admin")!;
+const t4 = { type_id: "tesla-t4-16gb", vendor: "NVIDIA", product_name: "Tesla T4", memory_bytes: 16 * 1024 ** 3, visible_memory_bytes: 15 * 1024 ** 3, tier: "standard", whole_card: true, schedulable: true, mixed_card_node: false, capacity_known: true, total: 4, available: 4 };
+const me = { ...admin, subject: { ...admin.subject, tier: "basic" }, csrf_token: "qa", grants: [], home: { ...admin.home, status: "READY", quota: { ...admin.home.quota, configured: true } }, pools: [{ id: "gpu-standard", open: true, requires_approval_for: ["basic"], max_lease_seconds: 86400 }], usage: { limits: { cpu_millicores: 2000, memory_bytes: 4 * 1024 ** 3 }, usage: { cpu_millicores: 0, memory_bytes: 0 }, reserved: { cpu_millicores: 0, memory_bytes: 0 }, effective: { cpu_millicores: 2000, memory_bytes: 4 * 1024 ** 3 }, usage_source: "ledger" } };
+const existing = { id: "old-request", subject_id: me.subject.coder_user_id, status: "pending", spec: { cpu_millicores: 4000, memory_bytes: 16 * 1024 ** 3, gpu_standard: 1, gpu_premium: 0, gpu_type_id: "tesla-t4-16gb" }, duration_seconds: 21600, created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:00Z" };
+
+beforeEach(() => {
+  window.history.replaceState({}, "", "/lab/requests/new?pool=gpu-standard");
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), listGPUTypes: vi.fn(async () => ({ items: [t4] })), createRequest: vi.fn() };
+});
+afterEach(cleanup);
+
+async function fill() {
+  await screen.findByRole("heading", { name: "新建申请" });
+  fireEvent.change(await screen.findByLabelText(/GPU 型号/), { target: { value: "tesla-t4-16gb" } });
+  fireEvent.change(screen.getByLabelText(/整卡数量/), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "gpu request" } });
+}
+
+describe("需审批场景的 409", () => {
+  it("未知 409 正常报错，草稿保留，不显示提交成功", async () => {
+    state.api.createRequest.mockRejectedValue(new ApiError({ status: 409, code: "CONFLICT", message: "some other conflict", details: { reason: "quota_conflict" } }));
+    render(<App />);
+    await fill();
+    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("申请已提交")).not.toBeInTheDocument();
+    expect((screen.getByLabelText(/申请用途|用途/) as HTMLTextAreaElement).value).toBe("gpu request");
+  });
+
+  it("有效已有请求的幂等回放仍显示已存在，不创建新申请", async () => {
+    state.api.createRequest.mockRejectedValue(new ApiError({ status: 409, code: "CONFLICT", message: "duplicate", body: existing }));
+    render(<App />);
+    await fill();
+    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
+    await waitFor(() => expect(screen.getByText("已存在等价的待审批申请")).toBeInTheDocument());
+    expect(state.api.createRequest).toHaveBeenCalledTimes(1);
+  });
+});

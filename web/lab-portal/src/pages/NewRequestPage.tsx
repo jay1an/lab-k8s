@@ -63,6 +63,8 @@ export function NewRequestPage() {
   const closed = pool ? !pool.open : true
   const needsApproval = Boolean(pool && me && pool.requires_approval_for.includes(me.subject.tier))
   const homeReady = Boolean(me && me.home.status === 'READY' && me.home.quota.configured)
+  const cpuOccupiedKnown = me?.usage?.usage?.cpu_millicores != null && me?.usage?.reserved?.cpu_millicores != null
+  const memOccupiedKnown = me?.usage?.usage?.memory_bytes != null && me?.usage?.reserved?.memory_bytes != null
 
   const update = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }))
 
@@ -90,7 +92,7 @@ export function NewRequestPage() {
     setAttempted(true)
     setDirectNotice(false)
     if (validation) return
-    if (form.pool === 'cpu' && !needsApproval) {
+    if (form.pool === 'cpu' && pool?.open && !needsApproval) {
       setDirectNotice(true)
       return
     }
@@ -130,7 +132,7 @@ export function NewRequestPage() {
     }
   }
 
-  if (form.pool === 'cpu' && !needsApproval) {
+  if (form.pool === 'cpu' && pool?.open && !needsApproval) {
     return (
       <>
         <PageHeader
@@ -142,10 +144,10 @@ export function NewRequestPage() {
           <Section title="账号资源占用" description="总量、已占与剩余来自当前账本；停止其它工作区只释放占用，不会提高总额度。">
             <dl className="definitions definitions-wide">
               <div className="definition"><dt>CPU 总预算</dt><dd>{(me.usage.limits?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.limits?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
-              <div className="definition"><dt>CPU 已占</dt><dd>{(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU</dd></div>
+              <div className="definition"><dt>CPU 已占</dt><dd>{cpuOccupiedKnown ? `${(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU` : "未知"}</dd></div>
               <div className="definition"><dt>CPU 可用</dt><dd>{(me.usage.effective?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.effective?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
               <div className="definition"><dt>内存总预算</dt><dd>{(me.usage.limits?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.limits?.memory_bytes ?? 0)}</dd></div>
-              <div className="definition"><dt>内存已占</dt><dd>{formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0))}</dd></div>
+              <div className="definition"><dt>内存已占</dt><dd>{memOccupiedKnown ? formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0)) : "未知"}</dd></div>
               <div className="definition"><dt>内存可用</dt><dd>{(me.usage.effective?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.effective?.memory_bytes ?? 0)}</dd></div>
             </dl>
           </Section>
@@ -234,10 +236,10 @@ export function NewRequestPage() {
         <Section title="账号资源占用" description="总量、已占与剩余来自当前账本；停止其它工作区只释放占用，不会提高总额度。">
           <dl className="definitions definitions-wide">
             <div className="definition"><dt>CPU 总预算</dt><dd>{(me.usage.limits?.cpu_millicores ?? null) === null ? "未配置" : `${((me.usage.limits?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
-            <div className="definition"><dt>CPU 已占</dt><dd>{(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU</dd></div>
+            <div className="definition"><dt>CPU 已占</dt><dd>{cpuOccupiedKnown ? `${(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU` : "未知"}</dd></div>
             <div className="definition"><dt>CPU 可用</dt><dd>{(me.usage.effective?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.effective?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
             <div className="definition"><dt>内存总预算</dt><dd>{(me.usage.limits?.memory_bytes ?? null) === null ? "未配置" : formatBytes(me.usage.limits?.memory_bytes)}</dd></div>
-            <div className="definition"><dt>内存已占</dt><dd>{formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0))}</dd></div>
+            <div className="definition"><dt>内存已占</dt><dd>{memOccupiedKnown ? formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0)) : "未知"}</dd></div>
             <div className="definition"><dt>内存可用</dt><dd>{(me.usage.effective?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.effective?.memory_bytes)}</dd></div>
           </dl>
           <p className="quota-footnote">申请规格超过总预算时，需联系管理员提额；停止工作区只释放当前占用。</p>
