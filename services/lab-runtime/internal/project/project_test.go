@@ -9,9 +9,10 @@ import (
 
 func state() *desired.State {
 	return &desired.State{
-		Version:     1,
-		Provisioner: desired.Provisioner{Namespace: "lab-coder-pilot", ServiceAccount: "coder"},
-		Coder:       desired.Coder{Namespace: "lab-coder-pilot", ServicePort: 18443},
+		Version:                1,
+		Provisioner:            desired.Provisioner{Namespace: "lab-coder-pilot", ServiceAccount: "coder"},
+		Coder:                  desired.Coder{Namespace: "lab-coder-pilot", ServicePort: 18443},
+		WorkspacePublicGateway: "192.168.1.205",
 		Users: []desired.User{{
 			UserID:   "585608ca-cffb-4ccd-a426-cec3c4d5dd6e",
 			Username: "alice",
@@ -133,8 +134,8 @@ func TestNetworkPolicyKeepsCoderAndDNSButDeniesTheRest(t *testing.T) {
 	gateway := egress[3].(map[string]any)
 	gatewayTo := gateway["to"].([]any)[0].(map[string]any)["ipBlock"].(map[string]any)["cidr"]
 	gatewayPort := gateway["ports"].([]any)[0].(map[string]any)["port"]
-	if gatewayTo != "10.0.0.179/32" || gatewayPort != 443 {
-		t.Fatalf("public gateway egress = %v:%v, want 10.0.0.179/32:443", gatewayTo, gatewayPort)
+	if gatewayTo != "192.168.1.205/32" || gatewayPort != 443 {
+		t.Fatalf("public gateway egress = %v:%v, want 192.168.1.205/32:443", gatewayTo, gatewayPort)
 	}
 	coder := egress[2].(map[string]any)
 	ports := coder["ports"].([]any)
@@ -187,5 +188,26 @@ func TestQuotaProjectsHomeStorageFromBudget(t *testing.T) {
 	if hard["persistentvolumeclaims"] != "0" || hard["requests.storage"] != "0" {
 		t.Fatalf("a zero budget must project explicit zeros, got %v / %v",
 			hard["persistentvolumeclaims"], hard["requests.storage"])
+	}
+}
+
+func TestWorkspaceGatewayMustBeOneControlledIPv4(t *testing.T) {
+	for _, gateway := range []string{"", "10.0.0.179/24", "192.168.1.0/24", "not-an-ip", "2001:db8::1"} {
+		st := state()
+		st.WorkspacePublicGateway = gateway
+		for _, object := range UserObjects(st, st.Users[0]) {
+			if object.Name != "lab-runtime-workspace" || object.Body["kind"] != "NetworkPolicy" {
+				continue
+			}
+			egress := object.Body["spec"].(map[string]any)["egress"].([]any)
+			for _, rule := range egress {
+				to := rule.(map[string]any)["to"].([]any)
+				for _, peer := range to {
+					if block, ok := peer.(map[string]any)["ipBlock"].(map[string]any); ok {
+						t.Fatalf("gateway %q emitted an ipBlock %v", gateway, block)
+					}
+				}
+			}
+		}
 	}
 }

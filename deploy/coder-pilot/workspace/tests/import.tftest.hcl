@@ -97,7 +97,7 @@ run "real_start_keeps_the_gate" {
   }
   assert {
     condition = (
-      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].ip == "10.0.0.179" &&
+      kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].ip == "192.168.1.205" &&
       kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].hostnames[0] == "coder-candidate.lab.internal"
     )
     error_message = "the pod must resolve the public Coder host to the host gateway"

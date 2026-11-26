@@ -54,16 +54,17 @@ type config struct {
 	policyURL   string
 	policyToken string
 
-	leaseName         string
-	leaseDuration     time.Duration
-	identity          string
-	pilotOwners       string
-	ssdStorageClass   string
-	storagePolicyURL  string
-	storageTokenFile  string
-	workerID          string
-	longhornNamespace string
-	homeInitImage     string
+	leaseName              string
+	leaseDuration          time.Duration
+	identity               string
+	pilotOwners            string
+	ssdStorageClass        string
+	storagePolicyURL       string
+	storageTokenFile       string
+	workerID               string
+	longhornNamespace      string
+	homeInitImage          string
+	workspacePublicGateway string
 
 	allowHumanAdmins bool
 	debug            bool
@@ -109,18 +110,19 @@ func run() error {
 	})
 
 	ctrl := &controller.Controller{
-		Client:            client,
-		Policy:            policyClient,
-		Store:             controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
-		Interval:          cfg.interval,
-		Namespace:         cfg.namespace,
-		Logger:            logger,
-		PilotOwners:       splitOwners(cfg.pilotOwners),
-		SSDStorageClass:   cfg.ssdStorageClass,
-		StoragePolicy:     storageClient,
-		WorkerID:          cfg.workerID,
-		LonghornNamespace: cfg.longhornNamespace,
-		HomeInitImage:     cfg.homeInitImage,
+		Client:                 client,
+		Policy:                 policyClient,
+		Store:                  controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
+		Interval:               cfg.interval,
+		Namespace:              cfg.namespace,
+		Logger:                 logger,
+		PilotOwners:            splitOwners(cfg.pilotOwners),
+		SSDStorageClass:        cfg.ssdStorageClass,
+		StoragePolicy:          storageClient,
+		WorkerID:               cfg.workerID,
+		LonghornNamespace:      cfg.longhornNamespace,
+		HomeInitImage:          cfg.homeInitImage,
+		WorkspacePublicGateway: cfg.workspacePublicGateway,
 	}
 
 	if err := registerServices(mux, cfg, client, token, ctrl); err != nil {
@@ -268,6 +270,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.workerID, "worker-id", envOr("POD_NAME", ""), "storage task worker id")
 	flag.StringVar(&cfg.longhornNamespace, "longhorn-namespace", envOr("LONGHORN_NAMESPACE", "longhorn-system"), "Longhorn CR namespace")
 	flag.StringVar(&cfg.homeInitImage, "home-init-image", envOr("LAB_HOME_INIT_IMAGE", ""), "controlled Home initialization image")
+	flag.StringVar(&cfg.workspacePublicGateway, "workspace-public-gateway", envOr("LAB_WORKSPACE_PUBLIC_GATEWAY", ""), "single public Coder gateway IPv4 for workspace egress")
 	flag.StringVar(&cfg.ssdStorageClass, "ssd-storage-class", envOr("LAB_RUNTIME_SSD_STORAGE_CLASS", ""),
 		"StorageClass rendered into new SSD PV/PVC objects (empty keeps the legacy static class)")
 	flag.StringVar(&cfg.pilotOwners, "pilot-owners", envOr("LAB_RUNTIME_PILOT_OWNERS", ""),

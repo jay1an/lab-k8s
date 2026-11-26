@@ -40,7 +40,8 @@ type State struct {
 	Users       []User      `json:"users"`
 
 	// SSDStorageClass is chosen by the operator; empty keeps the legacy class.
-	SSDStorageClass string `json:"ssd_storage_class,omitempty"`
+	SSDStorageClass        string `json:"ssd_storage_class,omitempty"`
+	WorkspacePublicGateway string `json:"workspace_public_gateway,omitempty"`
 }
 
 // Provisioner is the Coder provisioning ServiceAccount identity.

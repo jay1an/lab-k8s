@@ -223,7 +223,7 @@ variable "coder_access_host" {
 variable "coder_public_gateway_ip" {
   description = "Cluster-reachable address of the Coder public entry (the host gateway serving the candidate certificate)."
   type        = string
-  default     = "10.0.0.179"
+  default     = "192.168.1.205"
   validation {
     condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}$", var.coder_public_gateway_ip))
     error_message = "Use an IPv4 address for the Coder gateway."

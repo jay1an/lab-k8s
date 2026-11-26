@@ -160,9 +160,10 @@ type Controller struct {
 	LonghornNamespace string
 	// HomeInitImage is the operator-provided minimal image used for the
 	// controlled Home initialization Pod (registered UID/GID, no privilege).
-	HomeInitImage   string
-	pendingHomeTask *policy.HomeTask
-	pendingBackup   *policy.HomeBackupTask
+	HomeInitImage          string
+	WorkspacePublicGateway string
+	pendingHomeTask        *policy.HomeTask
+	pendingBackup          *policy.HomeBackupTask
 
 	mu       sync.Mutex
 	stats    Stats
@@ -331,8 +332,9 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 			ServiceAccount: state.Provisioner.ServiceAccount,
 			ClusterRole:    "lab-runtime-provisioner",
 		},
-		Coder:           desired.Coder{Namespace: state.Coder.Namespace, ServicePort: state.Coder.ServicePort},
-		SSDStorageClass: c.SSDStorageClass,
+		Coder:                  desired.Coder{Namespace: state.Coder.Namespace, ServicePort: state.Coder.ServicePort},
+		SSDStorageClass:        c.SSDStorageClass,
+		WorkspacePublicGateway: c.WorkspacePublicGateway,
 	}
 	skipPV, skipPVC, err := c.verifyExistingSSD(ctx, user, projected.SSD, c.SSDStorageClass)
 	if err != nil {

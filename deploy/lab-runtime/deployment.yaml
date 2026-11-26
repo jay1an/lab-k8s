@@ -67,6 +67,7 @@ spec:
             - --interval=30s
             - --timeout=4s
             - --allow-human-admins=false
+            - --workspace-public-gateway=192.168.1.205
             - --storage-policy-url=http://lab-policy-internal.lab-policy.svc.cluster.local:8100
             - --storage-token-file=/etc/lab-runtime/storage/token
           env:
@@ -78,6 +79,8 @@ spec:
             # NFS CSI resizer are installed. Empty keeps the legacy class.
             - name: LAB_RUNTIME_SSD_STORAGE_CLASS
               value: ""
+            - name: LAB_WORKSPACE_PUBLIC_GATEWAY
+              value: "192.168.1.205"
             - name: LAB_HOME_INIT_IMAGE
               value: "lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76"
             - name: LONGHORN_NAMESPACE
