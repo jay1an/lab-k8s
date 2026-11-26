@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R22H已实际发布，init真成功但重复apply卡回报；仅原W3 R22J小修**：读 `docs/reports/COORDINATOR-R22H-LIVE.md`、`docs/coordination/workers/R22J-W3-observe-existing-init.md`。用户已导入，Runtime实际6a57ebe…/新Pod Ready，8PVC/四owner/POD_NAME/门户保持。r22a init UID2595eb2e…在t4-02真实Succeeded/exit0/31011，磁盘probe成功；但ensureHomeInit每轮先SSA再GET，调度后已有nodeName合并进UPDATE被本身准入403，不能进入成功回报，两Home仍PROVISIONING。Runtime SA server dry-run同403，中央新增coordinator_r22j_scheduled_init_test.go Running/Succeeded两例失败。只原W3先GET、缺失才建、已有校验后观察，不放宽准入或手报READY/重建盘；统筹随后直接复测，无新W5/其他worker/旧矩阵。只读wait客户端已停并finally退出，服务/任务/租约保留；旧workspace独立释放409不清账本。现有完整R22F授权有效，后续修订仍仅一Runtime镜像，再CPU共享隔离/停止重建及手动NAS备份。下方等待R22H导入已过时，.kube及未提交W5保留。
+
 - **R22H默认时钟已修且单Runtime包已备，等终端导入后直接续已有授权**：读 `docs/reports/COORDINATOR-R22H-READY.md`。W3 a0d64ba/f9bcae3已合f4e20e9/b4e461e，中央controller/admission及Now=nil回归通过，不再派W3/W5。真实静态binary+本机缓存OCI已备 `target/prepare-runtime-r22h`（173.3MiB、65532），只一Runtime，server dry-run/8PVC UID-spec/门户/实际4owner+POD_NAME预检通过。2026-11-26现场三节点Ready、Runtime旧版Ready；正常管理员HTTPS实查两Home PROVISIONING。用户终端sudo tools/host_import.py --bundle该目录 --execute应imported=true,count=1；之后统筹tools/publish_runtime.py同bundle --execute只换image、正常等旧租约，验真实init/READY再CPU/手动备份。**完整阶段已授权，不重复确认**；不可代建init/伪造READY/清任务，不重建盘或用旧2owner基线；旧NAS/default/兼容路由/未提交W5/.kube保留。当前未导入/部署新镜像，全worker无新任务。下方只W3默认时钟待修已由本条覆盖。
 
 - **R22G主链修复已合入，发布前仅剩原W3默认时钟一处**：读 `docs/reports/COORDINATOR-R22G-REVIEW.md`、`docs/coordination/workers/R22H-W3-default-clock.md`。W3 fef181e/5dd7459已合为f253c94/b702616，W5-R22G主链接受；统筹新增默认配置回归真实失败：processHomeTask直接c.Now()，main不设置Now，无任务亦panic。只原W3改用已有c.now()并保留中央coordinator_r22g_clock_test.go，W5无需新轮，统筹随后定向复测。未构建/导入/部署已知会崩的Runtime，最近两Home仍PROVISIONING，现网旧版/任务/盘不变。之后仅一Runtime镜像续已有完整授权，不重索许可/重建盘/重做NAS/旧矩阵，不新worker；保四owner/POD_NAME和全部未提交文件。

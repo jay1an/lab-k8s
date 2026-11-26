@@ -1,3 +1,5 @@
+**R22H 已上线：真实 init 成功，完成回报仍需一个控制流程小修。** [现场记录](reports/COORDINATOR-R22H-LIVE.md)。Runtime 新版 Ready；r22a init 在 t4-02 以31011实际写删并 exit0，但下一轮重复 apply 已调度 Pod，因 nodeName 准入403阻断上报，两 Home 仍 PROVISIONING。只给[原 W3 先读后建小修](coordination/workers/R22J-W3-observe-existing-init.md)，统筹直接复测，无新 W5 轮次。现有数据/任务/配额保留，CPU/用户手动备份尚未执行；沿用已授权范围继续，不重复确认。
+
 **R22H：修复通过，单 Runtime 更新包已准备。** [结果与准确终端命令](reports/COORDINATOR-R22H-READY.md)。默认时钟回归及 controller/admission 均过；镜像已构建，真实部署 dry-run、八份 PVC 保留与单目标预检通过。正常 HTTPS API 仍见两 Home PROVISIONING。等用户终端导入一个镜像后，统筹直接续已授权的服务更新、Home 初始化及 CPU/手动备份验证，无新 worker/W5 轮次或重复范围确认。当前未发布新版本。
 
 **R22G 主链修复已接受，发布前拦截默认时钟崩溃。** [复核结果](reports/COORDINATOR-R22G-REVIEW.md)。W3/W5 的 producer 和租约修复已整合；统筹补测发现正式配置 Now=nil 时新调用会空指针。仅给[原 W3 一个小修](coordination/workers/R22H-W3-default-clock.md)，之后统筹直接复测，无新 W5 轮次。未构建或发布有此缺陷的 Runtime，最近两新 Home 仍 PROVISIONING、PVC Bound；修复后只更新一个 Runtime 镜像，续接已授权的 Home/CPU/手动 NAS 备份阶段，不重复确认或重建盘。四 owner、POD_NAME、旧数据和原路由保留。
