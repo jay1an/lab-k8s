@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R22G主链修复已合入，发布前仅剩原W3默认时钟一处**：读 `docs/reports/COORDINATOR-R22G-REVIEW.md`、`docs/coordination/workers/R22H-W3-default-clock.md`。W3 fef181e/5dd7459已合为f253c94/b702616，W5-R22G主链接受；统筹新增默认配置回归真实失败：processHomeTask直接c.Now()，main不设置Now，无任务亦panic。只原W3改用已有c.now()并保留中央coordinator_r22g_clock_test.go，W5无需新轮，统筹随后定向复测。未构建/导入/部署已知会崩的Runtime，最近两Home仍PROVISIONING，现网旧版/任务/盘不变。之后仅一Runtime镜像续已有完整授权，不重索许可/重建盘/重做NAS/旧矩阵，不新worker；保四owner/POD_NAME和全部未提交文件。
+
 - **R22F完整试点已授权，账号/盘已落地；仅原W3→W5修初始化链后直接续接**：读`docs/reports/COORDINATOR-R22F-HOME-LIVE.md`、`docs/coordination/workers/R22G-W3-init-producer.md`。实际r22a=0a985f29-705f-46bb-bf6d-caf0e8915d62 UID/GID31011、r22b=ad3c6499-6743-4726-b209-836922715c87 31012，OIDC/Policy同UUID且非admin；5selector/Runtime实际4owner并集已生效。正式class已按授权同名重建，新1/2Gi RWX PVC Bound且Volume目标nas-main，Home仍PROVISIONING/initialized=false，CPU/用户手动备份未开始。原6PVC/旧Home/default/额度/兼容路由保留，勿apply旧2owner基线。之前部署漏POD_NAME，统筹已补现场Downward API和中央deployment.yaml；新task已正常领取。实际producer init request10m16Mi/limit50m64Mi低于正常LimitRange100m128Mi；另缺handler要求home-uid/gid标签。补两labels与100m128Mi仅server dry-run过，绝未代建Pod/手报READY。processHomeTask有效LEASED时反复claim拿nil需等5min，原W3同链小修有效lease持续观察并守过期/409/410。只原W3 R22G→原W5 R22G-init-only，W1/W2/W4暂停，不新worker/自动消息/旧矩阵；之后统筹只重建Runtime一镜像、用户终端sudo导入后在**已有授权范围**恢复这些现有账号/盘/任务，不重复审批或重做NAS。target/prepare-home-r22f/PLAN已记homes_bound_waiting_runtime_init_producer_fix，等待客户端已停、后台任务/租约保留。新密码仅private/accounts.json0600，不读改.kube/W5未提交报告。
 
 - **历史R22F准备与确认**：W2/W3小修及W5-R22F已接受，用户随后明确回复“确认”；原等待确认口径已由当前实际执行覆盖。服务RO凭据按原三read scopes已续期，公开认证/旧密码/角色未改。准备记录见COORDINATOR-R22F-READY.md，不重复派旧任务或索同范围许可。

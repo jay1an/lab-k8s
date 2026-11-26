@@ -1,3 +1,5 @@
+**R22G 主链修复已接受，发布前拦截默认时钟崩溃。** [复核结果](reports/COORDINATOR-R22G-REVIEW.md)。W3/W5 的 producer 和租约修复已整合；统筹补测发现正式配置 Now=nil 时新调用会空指针。仅给[原 W3 一个小修](coordination/workers/R22H-W3-default-clock.md)，之后统筹直接复测，无新 W5 轮次。未构建或发布有此缺陷的 Runtime，最近两新 Home 仍 PROVISIONING、PVC Bound；修复后只更新一个 Runtime 镜像，续接已授权的 Home/CPU/手动 NAS 备份阶段，不重复确认或重建盘。四 owner、POD_NAME、旧数据和原路由保留。
+
 **R22F真实试点：两个OIDC成员与SSD盘已创建，初始化尚待Runtime小修。** [现场进展](reports/COORDINATOR-R22F-HOME-LIVE.md)。用户已确认完整范围；r22a/r22b真实登录同UUID/非admin，五处准入与Runtime新owner生效，新1/2Gi RWX盘Bound且选nas-main。之前漏配的POD_NAME已现场及源清单修好。Home仍PROVISIONING：producer资源低于100m/128Mi下限且漏UID/GID标签，原W3修本链与有效租约持续观察→原W5只定向验；之后只更新一Runtime镜像并续当前已授权阶段，无需重新确认。旧6PVC/Home/default/额度与兼容路由保留，未创建CPU试验工作区或运行用户手动备份，不伪造READY。W1/W2/W4暂停，无新worker。
 
 **历史容量说明：** 25000000MB及其旧观测已被本次30000000MB扩容实测替代；以下旧方案和旧截图是历史。
