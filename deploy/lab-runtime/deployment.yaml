@@ -70,6 +70,10 @@ spec:
             - --storage-policy-url=http://lab-policy-internal.lab-policy.svc.cluster.local:8100
             - --storage-token-file=/etc/lab-runtime/storage/token
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
             # New SSD spaces only: set to lab-ssd after the StorageClass and the
             # NFS CSI resizer are installed. Empty keeps the legacy class.
             - name: LAB_RUNTIME_SSD_STORAGE_CLASS

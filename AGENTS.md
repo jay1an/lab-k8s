@@ -2,7 +2,9 @@
 
 ## 开始工作
 
-- **最新R22F：W5两点通过、已合入，真实Home试点已备，等一次具体确认**：读`docs/reports/COORDINATOR-R22F-READY.md`及`deploy/coder-candidate/home-pilot-r22/JOINT-EXECUTION-R22F.md`。已读W2 480e213/b9fcf09、W3 a3dbe08/91cf32d、未提交W5-R22F，接受并按目录合入；W3历史报告仅取报告文件，未混入其夹带W5测试。真实现场3webhook+2VAP快照并集/3补丁server dry-run与A4Gi/B2Gi两输入预检通过（新UUID为synthetic验证，未apply）。target/prepare-home-r22f含PLAN/快照/class/统一输入/流程；6旧PVC保持、default/nas-main available、r22a/b和31011/12无冲突。实际RO服务token预检401，统筹复用已验rotate_coder_read按原3read scopes续期7天，PolicyReady且Coder用户API200；无用户密码/角色/公开OIDC改动，临时维护进程已回收。所有worker关闭，无新派修/下载/镜像。下一完整阶段仅两新OIDC member+1/2Gi Home、五处准入/Runtime精确追加、同名class供新卷选nas-main、至多3CPU工作区共享隔离/停重建/手动NAS备份，必要时暂cordon单compute并恢复；不迁旧Home/预算/default/兼容路由、不启自动备份。此新阶段尚未获具体执行确认，未建账号/Home或apply新范围。用户确认后连续执行同范围，不内部反复要审批/导入。NAS独立试验已过不重做，.kube/W5未提交文件不读改。
+- **R22F完整试点已授权，账号/盘已落地；仅原W3→W5修初始化链后直接续接**：读`docs/reports/COORDINATOR-R22F-HOME-LIVE.md`、`docs/coordination/workers/R22G-W3-init-producer.md`。实际r22a=0a985f29-705f-46bb-bf6d-caf0e8915d62 UID/GID31011、r22b=ad3c6499-6743-4726-b209-836922715c87 31012，OIDC/Policy同UUID且非admin；5selector/Runtime实际4owner并集已生效。正式class已按授权同名重建，新1/2Gi RWX PVC Bound且Volume目标nas-main，Home仍PROVISIONING/initialized=false，CPU/用户手动备份未开始。原6PVC/旧Home/default/额度/兼容路由保留，勿apply旧2owner基线。之前部署漏POD_NAME，统筹已补现场Downward API和中央deployment.yaml；新task已正常领取。实际producer init request10m16Mi/limit50m64Mi低于正常LimitRange100m128Mi；另缺handler要求home-uid/gid标签。补两labels与100m128Mi仅server dry-run过，绝未代建Pod/手报READY。processHomeTask有效LEASED时反复claim拿nil需等5min，原W3同链小修有效lease持续观察并守过期/409/410。只原W3 R22G→原W5 R22G-init-only，W1/W2/W4暂停，不新worker/自动消息/旧矩阵；之后统筹只重建Runtime一镜像、用户终端sudo导入后在**已有授权范围**恢复这些现有账号/盘/任务，不重复审批或重做NAS。target/prepare-home-r22f/PLAN已记homes_bound_waiting_runtime_init_producer_fix，等待客户端已停、后台任务/租约保留。新密码仅private/accounts.json0600，不读改.kube/W5未提交报告。
+
+- **历史R22F准备与确认**：W2/W3小修及W5-R22F已接受，用户随后明确回复“确认”；原等待确认口径已由当前实际执行覆盖。服务RO凭据按原三read scopes已续期，公开认证/旧密码/角色未改。准备记录见COORDINATOR-R22F-READY.md，不重复派旧任务或索同范围许可。
 
 - **历史NAS容量方案**：先前25000000MB与旧字节数已被用户扩容后30000000MB实测覆盖；旧记录仅保留在NAS-GUI-PLAN历史段，不再用作当前输入。
 

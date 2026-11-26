@@ -1,4 +1,4 @@
-**R22F：两项复验通过，真实用户Home试点已准备。** [结果与具体范围](reports/COORDINATOR-R22F-READY.md)。W2/W3小修已合入；真实快照的5处准入并集/3补丁server dry-run、双工作区内存输入预检通过。六份既有PVC与旧Home保持，NAS独立备份恢复此前已过。发现Coder只读凭据401后已按原权限续期，资源API恢复200。准备两个新member及1Gi/2Gi Home、最多3CPU工作区的完整联调，等一次具体执行确认；尚未创建新账号/Home或切正式class。全worker关闭，不再派修、下载或重打镜像，旧用户Home不迁移。
+**R22F真实试点：两个OIDC成员与SSD盘已创建，初始化尚待Runtime小修。** [现场进展](reports/COORDINATOR-R22F-HOME-LIVE.md)。用户已确认完整范围；r22a/r22b真实登录同UUID/非admin，五处准入与Runtime新owner生效，新1/2Gi RWX盘Bound且选nas-main。之前漏配的POD_NAME已现场及源清单修好。Home仍PROVISIONING：producer资源低于100m/128Mi下限且漏UID/GID标签，原W3修本链与有效租约持续观察→原W5只定向验；之后只更新一Runtime镜像并续当前已授权阶段，无需重新确认。旧6PVC/Home/default/额度与兼容路由保留，未创建CPU试验工作区或运行用户手动备份，不伪造READY。W1/W2/W4暂停，无新worker。
 
 **历史容量说明：** 25000000MB及其旧观测已被本次30000000MB扩容实测替代；以下旧方案和旧截图是历史。
 
