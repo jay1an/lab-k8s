@@ -1,6 +1,6 @@
 # R23 定向验收
 
-只运行新增的 3 个 Go / 4 个页面回归，不改 worker 文件、不连真实数据库/集群、不下载。
+只运行本轮新增的定向 Go / 页面回归，不改 worker 文件、不连真实数据库/集群、不下载。
 Go 用 overlay；页面用临时副本和已有 node_modules，结束删除副本。
 
 ```sh
@@ -12,6 +12,11 @@ python3 scripts/review/r23-regressions/run.py portal --source /home/jay1an/coder
 2026-11-26：W2 `9a8354c` 三项失败，W4 `a0debc2` 四项失败。
 输出：`target/review-r23/{policy,portal}-regressions.log`。
 这些测试不能替代最新 build 规格、部分数值、错误 owner/volume、时限及 409 的专项检查。
+
+R23F复核：W2 `af673f4` / W4 `c689eef` 原3Go/4页面通过。补上原要求的状态负例后，
+W2静默SSE3秒限时与5个缺失/矛盾数值用例失败（正常数值过），W4新增3项失败：
+unavailable残值、关闭CPU池、未知账号占用。build生产handler尚未调用新增方法，
+该项为源码核实，不把没有运行的PG测试写成通过。
 
 协议依据是统筹在官方 v2.38.7 上用现有三 read scopes 做的只读检查：
 

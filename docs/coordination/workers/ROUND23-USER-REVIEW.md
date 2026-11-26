@@ -1,5 +1,10 @@
 # R23：用户网页反馈，原 W2/W3/W4 并行
 
+**R23F复核更新：** 原7项已过；W2当前build方法尚未接handler、超时未真正生效及缺值仍变0，
+W4还缺关闭池/未知数据状态保护。现在只同时发 `R23G-W2-finish-wiring.md` 与
+`R23G-W4-status-guards.md` 给原两人；下面R23F提示词已执行，不重复派。
+[具体结果](../../reports/COORDINATOR-R23F-REVIEW.md)。W1/W3/W5无新轮，现网不动。
+
 **2026-11-26验收更新：** W3已接收合入；W2/W4各有实际接线遗漏，暂不发布。
 只将 `R23F-W2-real-metadata-build.md` 与 `R23F-W4-visible-flow.md` **同时发给原W2/W4**。
 W2先交DTO小ref供W4最终接线；W3/W1/W5暂时无新任务。下方三人R23初始派工已执行，

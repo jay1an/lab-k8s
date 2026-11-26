@@ -64,3 +64,30 @@ it('direct CPU renders guidance immediately without a purpose or approval form',
   expect(screen.queryByLabelText(/申请用途|用途/)).not.toBeInTheDocument()
   expect(state.api.createRequest).not.toHaveBeenCalled()
 })
+
+it('unavailable disk metrics never render residual numbers or a usage bar', () => {
+  const home = { ...ready, disk_usage: { status: 'unavailable', total_bytes: 1024 ** 3,
+    used_bytes: 16 * 1024 ** 2, available_bytes: 1008 * 1024 ** 2, observed_at: null } } as unknown as Home
+  render(<HomeCard home={home} limitBytes={1024 ** 3} />)
+  expect(screen.queryByLabelText('个人磁盘已用')).not.toBeInTheDocument()
+  expect(screen.getByText('已用').parentElement).toHaveTextContent('未知')
+})
+
+it('a closed CPU pool cannot be presented as directly available', async () => {
+  state.api.getMe.mockResolvedValue({ ...me, pools: [{ ...me.pools[0], open: false, closed_reason: '维护中' }] })
+  window.history.replaceState({}, '', '/lab/requests/new?pool=cpu')
+  render(<App />)
+  await screen.findByRole('heading', { name: '新建申请' })
+  expect(screen.queryByText('CPU 池无需审批')).not.toBeInTheDocument()
+  expect(screen.getByText('维护中')).toBeInTheDocument()
+  expect(state.api.createRequest).not.toHaveBeenCalled()
+})
+
+it('missing account usage is unknown rather than zero in the direct CPU guide', async () => {
+  state.api.getMe.mockResolvedValue({ ...me, usage: { ...me.usage, usage: null, reserved: null, effective: null, usage_source: 'unknown' } })
+  window.history.replaceState({}, '', '/lab/requests/new?pool=cpu')
+  render(<App />)
+  await screen.findByText('账号资源占用')
+  expect(screen.getByText('CPU 已占').parentElement).toHaveTextContent('未知')
+  expect(screen.getByText('内存已占').parentElement).toHaveTextContent('未知')
+})

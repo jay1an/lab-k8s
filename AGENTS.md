@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R23F原7项已过，原W2/W4仅补未落实的状态/调用；未发布**：读 `docs/reports/COORDINATOR-R23F-REVIEW.md` 和各自R23G提示词。W2 79adea0：当前build方法未被resources handler调用、3秒ctx在Do后创建不约束body（静默实测5秒）、缺数字/null/矛盾值仍fresh；W4 380cb50：核心4项过，unavailable残值/关闭CPU直达/未知占用填0三项失败。中央新增针对回归已复现；不把mock/skip当生产调用通过。不合入发布已知遗漏产品、不构建镜像。原W2/W4可并行定向修，W2小ref后W4最后接线；W1/W3/W5无新轮，不动运行a1/a2/额度/盘/.kube/W5，不重做NAS或旧矩阵。下方R23F初始派工已执行。
+
 - **R23验收未过，仅原W2/W4并行小修；W3已接收**：读 `docs/reports/COORDINATOR-R23-REVIEW.md` 与原worker的R23F提示词。W3 statvfs源码/报告已合0755f1f/ed264de，fmt/validate/非root脚本过但未发模板。W2真实metadata路由404，应使用官方workspaceagents/{id}/watch-metadata SSE与description.key/result，现规格未匹配当前build；W4实际Home标题、latest备份时间、manual自动语义、免审批CPU初始表单仍有遗漏。中央新增3Go/4UI回归全复现失败，不发布已知缺陷。原W2/W4可同时修，W2小ref后W4最终接线；W3/W1/W5无新轮。a1/a2由用户运行，禁止旧trial启停清理/改额度，不动.kube及W5未提交文件，不重做NAS/全矩阵/下载/SHA。以下旧R23“待worker完成”描述以本条覆盖。
 
 - **R23用户验收反馈：a2已单独恢复，两workspace正由用户运行；三worker提示词已备**：读 `docs/reports/COORDINATOR-R23-USER-FEEDBACK.md`、`contracts/R23-PORTAL-PERSONAL-DISK.md`、`docs/coordination/workers/ROUND23-USER-REVIEW.md`。用户说“请继续工作”后仅a2正常更新/重启到e443…，Agent connected，a1原build/Pod及盘UID未动，保两者运行，**不再执行旧试验全stop/连接验证启停脚本**。CPU申请409已实际复现approval_not_required：前端语义错；另r22a总2CPU4Gi已满，2CPU8Gi需管理员提额，未改预算。Home已Longhorn整盘备份，unknownQuota是UI漏longhorn，used_bytes无采集，备份latest时间真有但前端只看active。原W2/W3/W4可并行：可选规格/指标DTO、模板statvfs、单一个人磁盘/申请/备份UI；W2小ref后W4接真实DTO，W3包后统筹部署。W1/W5无新任务/不自动发消息或开代理，已过存储NAS不重跑，旧数据/.kube/W5保留。下方三实例均停止是早先试验结束历史，不能据此停当前用户实例。
