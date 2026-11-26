@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R23G两服务与新模板已实际上线，等用户页面验收；全部worker无新任务**：读 `docs/reports/COORDINATOR-R23G-LIVE.md`。用户已导入count2，统筹publish/activate完成；Policy/Portal新Pod Ready，20PVC UID-spec/2运行Pod UID保持；active=2a17498c-04fe-49b9-8f38-2e0090779614。正常成员HTTPS核a1/a2仍running/connected、各1CPU/2Gi、outdated=true且继续原e443；Home READY、真实用量unavailable/null（旧Agent尚无新metadata），备份latest原快照/成功时间保持；新公开HTML/JS/CSS与production metadata过，匿名me401。无真实浏览器自动化，本轮视觉由用户刷新验收。**不重启a1/a2**；磁盘用量首验须用户择时明确允许某一个workspace更新模板并重启，不因普通ack自动执行，不运行旧trial全stop/清理。已发布，不重复导入/派worker/构建或重做NAS矩阵；预算/旧数据/.kube/W5保留。下方“待终端导入”已是历史。
+
 - **R23G已验收合入，两镜像待用户终端导入；所有worker无新任务**：读 `docs/reports/COORDINATOR-R23G-READY.md`。W2/W4及前置已合，中央metadata/时限/数字及7UI全过，独立回环PG4接口实际过无skip，相关17UI与正式构建过。`target/prepare-portal-r23`有Policy177.6MiB/Portal21.5MiB两个缓存OCI，真实server dry-run过，保护20PVC和2运行Pod；sudo包内tools/host_import.py --bundle该目录 --execute应imported=true/count=2/services_updated=false。然后统筹operator/portal_disk_release.py publish，再portal_disk_template.py activate，核正常用户DTO/UI；不再派worker/索同范围确认/重做NAS或全矩阵。新模板2a17498c-04fe-49b9-8f38-2e0090779614同68050cc3已真实import succeeded但未active，旧e443仍active；新源码原变量全同，仅额外enable_ssd/jupyter_subdomain=false，归档目录和官方UploadResponse.hash已修。a1/a2实际running/connected，**不自动更新重启**；新用量须用户择时更新workspace模板后采集，无记录未知。当前服务未发布，Root导入仍用户终端；.kube/W5/预算/数据/旧路由保持。下方“R23待worker修”均已覆盖。
 
 - **R23F原7项已过，原W2/W4仅补未落实的状态/调用；未发布**：读 `docs/reports/COORDINATOR-R23F-REVIEW.md` 和各自R23G提示词。W2 79adea0：当前build方法未被resources handler调用、3秒ctx在Do后创建不约束body（静默实测5秒）、缺数字/null/矛盾值仍fresh；W4 380cb50：核心4项过，unavailable残值/关闭CPU直达/未知占用填0三项失败。中央新增针对回归已复现；不把mock/skip当生产调用通过。不合入发布已知遗漏产品、不构建镜像。原W2/W4可并行定向修，W2小ref后W4最后接线；W1/W3/W5无新轮，不动运行a1/a2/额度/盘/.kube/W5，不重做NAS或旧矩阵。下方R23F初始派工已执行。
