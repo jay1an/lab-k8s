@@ -104,6 +104,14 @@ run "real_start_keeps_the_gate" {
   }
   assert {
     condition = length([
+      for m in coder_agent.workspace.metadata : m if
+      m.key == "personal_disk_usage_v1" && m.interval == 60 && m.timeout == 3 &&
+      can(regex("os\\.statvfs", m.script))
+    ]) == 1
+    error_message = "the agent must expose the 60s/3s personal_disk_usage_v1 statvfs metadata"
+  }
+  assert {
+    condition = length([
       for e in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].env :
       e.name if contains(["SSL_CERT_FILE", "CURL_CA_BUNDLE"], e.name)
     ]) == 2

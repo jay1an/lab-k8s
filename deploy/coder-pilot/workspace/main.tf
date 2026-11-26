@@ -393,6 +393,18 @@ resource "coder_agent" "workspace" {
     interval     = 60
     timeout      = 3
   }
+  metadata {
+    display_name = "Personal Disk Usage"
+    key          = "personal_disk_usage_v1"
+    interval     = 60
+    timeout      = 3
+    script = templatefile("${path.module}/scripts/personal_disk_usage.sh", {
+      owner_id     = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.id
+      workspace_id = local.template_preview ? "template-preview" : data.coder_workspace.current.id
+      volume_name  = local.home_volume == null ? "" : local.home_volume
+      home_path    = local.home_path
+    })
+  }
   dynamic "metadata" {
     for_each = local.gpu_count == "0" ? [] : [1]
     content {
