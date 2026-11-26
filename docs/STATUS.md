@@ -1,3 +1,5 @@
+**R23 用户反馈：a2已恢复，用户工作区保持运行；界面修改进入三人并行准备。** [定位与实际操作](reports/COORDINATOR-R23-USER-FEEDBACK.md)、[发送顺序/提示词](coordination/workers/ROUND23-USER-REVIEW.md)。a2旧模板现已单独升级并connected，a1未动；CPU409是无需审批却误进申请表，当前2CPU/4Gi也已占满。Home将统一称个人磁盘，后端已整卷备份；规格字段、真实用量与过时显示交原W2/W3/W4。新UI尚未实现/发布，不新worker或重跑已过矩阵，不停止当前用户实例。
+
 **R22K：CPU试点真实连接通过，进入用户网页验收。** [实际结果与边界](reports/COORDINATOR-R22K-LIVE.md)。新网关/模板已生效，Agent connected；普通用户SSH、真实网页终端命令、VS Code Web owner页面及跨用户404均过。三测试实例全停止、六预留自动释放，Home/文件/NAS备份保留。可用r22a启动r22-home-a1验收页面；旧工作区先正常更新模板再启动。全worker本轮无新任务，不重复已过矩阵；GPU/Jupyter/自动备份与通用新用户CA自动配置仍后续。
 
 **R22K：网关修复复测通过，待导入一个 Runtime 镜像。** [准确步骤](reports/COORDINATOR-R22K-READY.md)。已准备仅改Runtime网关配置的更新包，八份PVC保护及真实dry-run通过；同模板的新版本 e4438569…已实际导入成功，唯一网关变量改为192.168.1.205，尚未激活。终端导入后统筹发布、激活并用已有测试工作区验证Agent真连接，不新增worker或重做已过存储/NAS矩阵。
