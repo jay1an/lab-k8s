@@ -21,7 +21,7 @@ uses root, installs a daemon, or reads Longhorn `actualSize`.
 ## Exact archive/upload/version steps (operator, not W3)
 
 ```sh
-cd /home/jay1an/coder/worktrees/w3-round6-joint
+cd /home/jay1an/coder/development
 tar --exclude='.terraform' --exclude='*.tfstate' --exclude='*.tfstate.backup' \
   -cf /secure/r23-workspace-template.tar -C deploy/coder-pilot/workspace .
 tar -tf /secure/r23-workspace-template.tar | grep 'scripts/personal_disk_usage.sh'
@@ -33,8 +33,10 @@ Then use the existing verified admin version flow: create a **new templateversio
 with template 68050cc3-...** through
 `POST /api/v2/organizations/{org}/templateversions` (same template ID; current profile
 variables/image catalog/gateway `.205`), poll its provisioner job to `succeeded`, read it back.
-Before switching active version, add the new version ID to the Policy template/version
-whitelist while the old `e4438569-...` remains allowed. Only then use the controlled
+The live Policy approves this template ID for the CPU pool and validates official build/version
+bindings; it has no separate editable static version whitelist. Preserve that mapping and
+validation, verify the imported version belongs to this template, and do not invent a DB update.
+Only then use the controlled
 `PATCH /api/v2/templates/{id}/versions` / active-version action and read back active version,
 ACL and variables. Do not publish to everyone or alter other templates.
 

@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R23验收未过，仅原W2/W4并行小修；W3已接收**：读 `docs/reports/COORDINATOR-R23-REVIEW.md` 与原worker的R23F提示词。W3 statvfs源码/报告已合0755f1f/ed264de，fmt/validate/非root脚本过但未发模板。W2真实metadata路由404，应使用官方workspaceagents/{id}/watch-metadata SSE与description.key/result，现规格未匹配当前build；W4实际Home标题、latest备份时间、manual自动语义、免审批CPU初始表单仍有遗漏。中央新增3Go/4UI回归全复现失败，不发布已知缺陷。原W2/W4可同时修，W2小ref后W4最终接线；W3/W1/W5无新轮。a1/a2由用户运行，禁止旧trial启停清理/改额度，不动.kube及W5未提交文件，不重做NAS/全矩阵/下载/SHA。以下旧R23“待worker完成”描述以本条覆盖。
+
 - **R23用户验收反馈：a2已单独恢复，两workspace正由用户运行；三worker提示词已备**：读 `docs/reports/COORDINATOR-R23-USER-FEEDBACK.md`、`contracts/R23-PORTAL-PERSONAL-DISK.md`、`docs/coordination/workers/ROUND23-USER-REVIEW.md`。用户说“请继续工作”后仅a2正常更新/重启到e443…，Agent connected，a1原build/Pod及盘UID未动，保两者运行，**不再执行旧试验全stop/连接验证启停脚本**。CPU申请409已实际复现approval_not_required：前端语义错；另r22a总2CPU4Gi已满，2CPU8Gi需管理员提额，未改预算。Home已Longhorn整盘备份，unknownQuota是UI漏longhorn，used_bytes无采集，备份latest时间真有但前端只看active。原W2/W3/W4可并行：可选规格/指标DTO、模板statvfs、单一个人磁盘/申请/备份UI；W2小ref后W4接真实DTO，W3包后统筹部署。W1/W5无新任务/不自动发消息或开代理，已过存储NAS不重跑，旧数据/.kube/W5保留。下方三实例均停止是早先试验结束历史，不能据此停当前用户实例。
 
 - **R22K真实连接验收通过，CPU试点进入用户网页验收；全worker无新任务**：读 `docs/reports/COORDINATOR-R22K-LIVE.md`。Runtime新网关.205已上线，模板active e4438569-8a58-40f8-a4c7-f04670f7946d；r22a/r22-home-a1显式新版本后Agent真connected/lifecycle ready。普通用户官方SSH返回r22a/31011/Home原文件，真实WSS PTY执行标记与id成功，VSCode Web真实owner页面200；B独立会话访问PTY和编辑器都404。三测试workspace现全stopped/无运行Pod，累计6预留全RELEASED，两个账号计算使用/预留零，两Home READY、文件/NAS备份保留。8PVC/四owner/POD_NAME/门户/旧NFS/default/.179兼容路由未动，不清旧workspace409。用r22a启动r22-home-a1可网页体验；旧workspace默认旧版须正常更新模板再启动，不自动改运行Pod。不再派W3/W5/重跑存储；GPU/Jupyter/桌面VSCode/自动备份/旧Home迁移/新用户CA自动投影未本轮完成。新增连接验证入口会启停实例，别为看证据重跑；.kube与未提交W5不动。下方等待导入/Agent阻断均为历史，原完整授权已执行到此阶段。

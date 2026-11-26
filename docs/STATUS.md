@@ -1,4 +1,4 @@
-**R23 用户反馈：a2已恢复，用户工作区保持运行；界面修改进入三人并行准备。** [定位与实际操作](reports/COORDINATOR-R23-USER-FEEDBACK.md)、[发送顺序/提示词](coordination/workers/ROUND23-USER-REVIEW.md)。a2旧模板现已单独升级并connected，a1未动；CPU409是无需审批却误进申请表，当前2CPU/4Gi也已占满。Home将统一称个人磁盘，后端已整卷备份；规格字段、真实用量与过时显示交原W2/W3/W4。新UI尚未实现/发布，不新worker或重跑已过矩阵，不停止当前用户实例。
+**R23验收：W3已接收，W2/W4仍需小修，暂不发布。** [实际问题与回归](reports/COORDINATOR-R23-REVIEW.md)、[两人并行提示词](coordination/workers/ROUND23-USER-REVIEW.md)。官方metadata接口/形状与W2实现不符，规格缺当前build比对；W4还有旧Home标题、完成备份时间空白、manual自动开及CPU无用审批表。新增3Go/4页面回归均复现失败。原W2/W4并行返修，W3采集脚本合入且本机检查过，W1/W5无新轮。现网a1/a2正常运行、配额与磁盘保留，不执行旧trial清理或重跑NAS矩阵；新模板/Policy/Portal未发布。
 
 **R22K：CPU试点真实连接通过，进入用户网页验收。** [实际结果与边界](reports/COORDINATOR-R22K-LIVE.md)。新网关/模板已生效，Agent connected；普通用户SSH、真实网页终端命令、VS Code Web owner页面及跨用户404均过。三测试实例全停止、六预留自动释放，Home/文件/NAS备份保留。可用r22a启动r22-home-a1验收页面；旧工作区先正常更新模板再启动。全worker本轮无新任务，不重复已过矩阵；GPU/Jupyter/自动备份与通用新用户CA自动配置仍后续。
 

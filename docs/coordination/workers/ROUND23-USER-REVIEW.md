@@ -1,5 +1,10 @@
 # R23：用户网页反馈，原 W2/W3/W4 并行
 
+**2026-11-26验收更新：** W3已接收合入；W2/W4各有实际接线遗漏，暂不发布。
+只将 `R23F-W2-real-metadata-build.md` 与 `R23F-W4-visible-flow.md` **同时发给原W2/W4**。
+W2先交DTO小ref供W4最终接线；W3/W1/W5暂时无新任务。下方三人R23初始派工已执行，
+不要重复发送。[本轮验收](../../reports/COORDINATOR-R23-REVIEW.md)。
+
 无需新开worker。三份提示词现在可**同时发送**：
 
 - W2：`R23-W2-workspace-disk-dto.md`，工作区规格/过期标识与个人盘只读数据，先交DTO小提交。
