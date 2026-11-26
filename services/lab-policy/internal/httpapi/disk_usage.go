@@ -97,8 +97,20 @@ func findAgentMetadata(raw json.RawMessage, key string) (string, string, bool) {
 	walk = func(x any) (string, string, bool) {
 		switch t := x.(type) {
 		case map[string]any:
+			match := false
 			if k, _ := t["key"].(string); k == key {
+				match = true
+			}
+			if desc, ok := t["description"].(map[string]any); ok {
+				if k, _ := desc["key"].(string); k == key {
+					match = true
+				}
+			}
+			if match {
 				if r, ok := t["result"].(map[string]any); ok {
+					if errText, _ := r["error"].(string); errText != "" {
+						return "", "", false
+					}
 					val, _ := r["value"].(string)
 					collected, _ := r["collected_at"].(string)
 					if val != "" && collected != "" {
