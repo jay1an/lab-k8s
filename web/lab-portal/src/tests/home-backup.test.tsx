@@ -46,7 +46,7 @@ describe("个人空间 Home 备份", () => {
     state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_success_at: "2026-11-20T00:00:00Z" });
     state.api.getMyHomeBackupStatus.mockResolvedValue({ items: [failed], active: null, latest: failed });
     render(<App />);
-    expect(await screen.findByText(/最近：FAILED/)).toBeInTheDocument();
+    expect(await screen.findByText(/最近：失败/)).toBeInTheDocument();
     expect(screen.queryByText("尚未成功备份")).not.toBeInTheDocument();
     expect(screen.getAllByText(/2026/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "立即备份" })).toBeEnabled();

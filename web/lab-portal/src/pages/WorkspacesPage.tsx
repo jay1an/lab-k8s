@@ -5,7 +5,7 @@ import { usePortal } from '../portal/PortalProvider'
 import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from '../components/ui'
 import type { Tone } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
-import { formatDateTime } from '../lib/format'
+import { formatBytes, formatDateTime } from '../lib/format'
 import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import {
@@ -283,6 +283,16 @@ function WorkspaceCard({
         </div>
       </header>
 
+      <dl className="definitions">
+        <div className="definition"><dt>配置规格</dt><dd>{workspace.spec ? `${(workspace.spec.cpu_millicores / 1000).toFixed(2)} vCPU · ${formatBytes(workspace.spec.memory_bytes)}` : "未知（缺少可信证据）"}</dd></div>
+        <div className="definition"><dt>已分配</dt><dd>这是模板配置，不是实时用量</dd></div>
+      </dl>
+      {workspace.template_outdated ? (
+        <Alert tone="warning" title="模板版本较旧">
+          当前工作区使用旧模板，连接可能受影响。请先保存 checkpoint，再按管理员提供的入口更新；门户不会自动重启。
+          {coderHref ? <a className="btn btn-small btn-ghost" href={coderHref} target="_blank" rel="noopener noreferrer">打开 Coder 安全入口</a> : null}
+        </Alert>
+      ) : null}
       <p className="muted small">{copy.workspaces.observed(formatDateTime(workspace.observed_at))}</p>
 
       <div className="workspace-actions">

@@ -55,6 +55,7 @@ export function NewRequestPage() {
   const [replayed, setReplayed] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey)
   const [gpuTypeId, setGpuTypeId] = useState('')
+  const [directNotice, setDirectNotice] = useState(false)
   const gpuTypes = useAsync(() => r15Client(api).listGPUTypes(), [api])
 
   const pool = useMemo(() => pools.find((item) => item.id === form.pool), [pools, form.pool])
@@ -87,7 +88,12 @@ export function NewRequestPage() {
 
   const submit = async () => {
     setAttempted(true)
+    setDirectNotice(false)
     if (validation) return
+    if (form.pool === 'cpu' && !needsApproval) {
+      setDirectNotice(true)
+      return
+    }
     setBusy(true)
     setError(null)
     const body: CreateRequestWithGPU = {
@@ -104,6 +110,11 @@ export function NewRequestPage() {
       setReplayed(false)
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) {
+        const details = (reason.details ?? (reason.body as { details?: Record<string, unknown> } | null)?.details) as { reason?: string } | undefined
+        if (details?.reason === 'approval_not_required') {
+          setDirectNotice(true)
+          return
+        }
         const existing = reason.body as AccessRequest | null
         if (existing && typeof existing === 'object' && 'id' in existing && 'status' in existing) {
           setCreated(existing)
@@ -188,6 +199,27 @@ export function NewRequestPage() {
       {!homeReady ? (
         <Alert tone="warning" title={copy.requestForm.homeWarnTitle}>
           {copy.requestForm.homeWarnBody}
+        </Alert>
+      ) : null}
+
+      {me && me.usage ? (
+        <Section title="账号资源占用" description="总量、已占与剩余来自当前账本；停止其它工作区只释放占用，不会提高总额度。">
+          <dl className="definitions definitions-wide">
+            <div className="definition"><dt>CPU 总预算</dt><dd>{(me.usage.limits?.cpu_millicores ?? null) === null ? "未配置" : `${((me.usage.limits?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
+            <div className="definition"><dt>CPU 已占</dt><dd>{(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU</dd></div>
+            <div className="definition"><dt>CPU 可用</dt><dd>{(me.usage.effective?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.effective?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
+            <div className="definition"><dt>内存总预算</dt><dd>{(me.usage.limits?.memory_bytes ?? null) === null ? "未配置" : formatBytes(me.usage.limits?.memory_bytes)}</dd></div>
+            <div className="definition"><dt>内存已占</dt><dd>{formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0))}</dd></div>
+            <div className="definition"><dt>内存可用</dt><dd>{(me.usage.effective?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.effective?.memory_bytes)}</dd></div>
+          </dl>
+          <p className="quota-footnote">申请规格超过总预算时，需联系管理员提额；停止工作区只释放当前占用。</p>
+        </Section>
+      ) : null}
+
+      {directNotice ? (
+        <Alert tone="info" title="CPU 池无需审批">
+          当前等级可直接使用 CPU 池，不需要提交开通审批；请前往工作区按总预算创建。若所需规格超过总预算，请联系管理员提高额度；停止其它工作区只能释放占用。
+          <Link className="btn btn-small btn-primary" to="/workspaces">前往工作区</Link>
         </Alert>
       ) : null}
 

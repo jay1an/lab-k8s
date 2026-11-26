@@ -20,7 +20,7 @@ const memberNav: NavItem[] = [
   { to: '/workspaces', label: copy.nav.workspaces },
   { to: '/requests', label: copy.nav.requests },
   { to: '/grants', label: copy.nav.grants },
-  { to: '/storage', label: '个人空间' },
+  { to: '/storage', label: '个人磁盘' },
 
 ]
 
@@ -186,6 +186,6 @@ function routeTitle(pathname: string): string {
   if (pathname.startsWith('/workspaces')) return copy.nav.workspaces
   if (pathname.startsWith('/requests')) return copy.nav.requests
   if (pathname.startsWith('/grants')) return copy.nav.grants
-  if (pathname.startsWith('/storage') || pathname.startsWith('/ssd')) return '个人空间'
+  if (pathname.startsWith('/storage') || pathname.startsWith('/ssd')) return '个人磁盘'
   return copy.nav.overview
 }

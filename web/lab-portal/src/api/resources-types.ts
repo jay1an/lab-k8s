@@ -15,7 +15,11 @@ export type ResourceNode = Schemas['ResourceNode']
 export type ComputeSummary = Schemas['ComputeSummary']
 export type ResourceSnapshot = Schemas['ResourceSnapshot']
 export type WorkspaceStatus = Schemas['WorkspaceStatus']
-export type WorkspaceSummary = Schemas['WorkspaceSummary']
+export type WorkspaceSummary = Schemas['WorkspaceSummary'] & {
+  spec?: { cpu_millicores: number; memory_bytes: number } | null
+  template_outdated?: boolean | null
+  template_version_id?: string | null
+}
 export type WorkspaceList = Schemas['WorkspaceList']
 export type Connection = Schemas['Connection']
 export type WorkspaceConnections = Schemas['WorkspaceConnections']

@@ -9,6 +9,8 @@ const FREQ: Array<{ value: HomeBackupFrequency; label: string }> = [
   { value: "manual", label: "仅手动" }, { value: "hourly", label: "每小时" },
   { value: "daily", label: "每天" }, { value: "weekly", label: "每周" },
 ];
+const STATE_LABEL: Record<string, string> = { PENDING: "排队中", LEASED: "执行中", RUNNING: "备份中", READY: "已完成", FAILED: "失败" };
+function stateLabel(status: string): string { return STATE_LABEL[status] ?? status; }
 function localTime(value?: string | null): string {
   if (!value) return "—";
   return new Date(value).toLocaleString("zh-CN", { timeZoneName: "short" });
@@ -70,7 +72,7 @@ export function BackupSection() {
   const disabledReason = targetUnavailable ? "Home 备份目标未配置" : !homeReady ? "Home 尚未就绪" : unavailable || !supported ? "Home 备份服务未配置或暂不可用" : running ? "已有备份任务进行中" : null;
 
   return (
-    <Section title="备份" description="备份到服务端配置的 Home 备份目标；不需要填写地址或凭据。立即备份与自动备份共用同一任务，重复提交只保留一个活动任务。">
+    <Section title="个人磁盘备份到 NAS" description="Longhorn 对整个个人磁盘卷做快照增量备份；不需要填写地址或凭据。立即备份与自动备份共用同一任务，重复提交只保留一个活动任务。">
       {!supported || unavailable ? <Alert tone="info" title="Home 备份暂不可用">后端尚未提供 Home 备份接口；本页不会用旧 SSD 同步冒充。</Alert> : null}
       {targetUnavailable ? <Alert tone="warning" title="备份目标未配置">服务端尚未配置受控备份目标；立即备份不可用，也不会伪造成功时间。</Alert> : null}
       {settings.loading ? <Skeleton lines={3} /> : null}
@@ -94,14 +96,14 @@ export function BackupSection() {
           {error ? <ErrorState error={error} compact /> : null}
           <dl className="definitions definitions-wide">
             <div className="definition"><dt>上次成功</dt><dd>{settings.data.last_success_at ? localTime(settings.data.last_success_at) : "尚未成功备份"}</dd></div>
-            <div className="definition"><dt>当前状态</dt><dd>{active ? `${active.status}（${active.trigger === "scheduled" ? "自动" : "手动"}）` : latest ? `最近：${latest.status}` : "无活动任务"}</dd></div>
-            <div className="definition"><dt>开始时间</dt><dd>{localTime(active?.created_at)}</dd></div>
+            <div className="definition"><dt>当前状态</dt><dd>{active ? `${stateLabel(active.status)}（${active.trigger === "scheduled" ? "自动" : "手动"}${active.consistency_mode === "snapshot" ? " · 快照模式" : active.consistency_mode === "live_file_copy" ? " · 运行中文件复制" : ""}）` : latest ? `最近：${stateLabel(latest.status)}` : "无活动任务"}</dd></div>
+            <div className="definition"><dt>提交时间</dt><dd>{localTime(active?.created_at)}</dd></div>
             <div className="definition"><dt>快照时刻</dt><dd>{localTime(active?.source_snapshot_at)}</dd></div>
           </dl>
           {active?.status === "FAILED" || (!active && latest?.status === "FAILED") ? (
             <Alert tone="danger" title="备份失败">上次成功时间保持不变，已有备份不会被删除，可重试。</Alert>
           ) : null}
-          <p className="quota-footnote">开始/排队不会更新上次成功时间；只有服务端确认备份完成后才更新。运行中文件在 live_file_copy 模式下不承诺单时刻一致；关闭自动备份不会删除历史备份。</p>
+          <p className="quota-footnote">开始/排队不会更新上次成功时间；只有服务端确认备份完成后才更新。快照模式按 Longhorn 快照时刻；自动周期触发尚未验收，不承诺已成功。关闭自动备份不会删除历史备份。</p>
         </>
       ) : null}
     </Section>

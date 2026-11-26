@@ -12,7 +12,7 @@ export function StoragePage() {
   return (
     <>
       <PageHeader
-        title="个人空间"
+        title="个人磁盘"
         description="Home 与个人 SSD 已合并为一份共享空间；本人多个工作区共用容量，停止或删除工作区不会删除文件。审批、实际容量与备份状态都在本页。"
         actions={<Link className="btn btn-ghost" to="/">{copy.common.backToOverview}</Link>}
       />

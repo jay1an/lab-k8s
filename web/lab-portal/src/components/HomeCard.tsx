@@ -3,6 +3,7 @@ import { describePoolRequirement } from '../api/client'
 import { formatBytes, formatDateTime, formatDuration, formatLimit, homeStatusLabel, poolLabel, UNKNOWN } from '../lib/format'
 import { copy } from '../i18n/zh'
 import { Alert, Pill } from './ui'
+import { Meter } from './Meter'
 
 const homeTone = (status: Home['status']) => {
   switch (status) {
@@ -35,6 +36,10 @@ export function HomeCard({
   const target = limitBytes ?? null
   const actual = home.quota.hard_limit_bytes ?? null
   const requested = (home.quota as { requested_bytes?: number | null }).requested_bytes ?? null
+  const disk = (home as { disk_usage?: { status: 'fresh' | 'stale' | 'unavailable'; total_bytes?: number | null; used_bytes?: number | null; available_bytes?: number | null; observed_at?: string | null; source?: string } }).disk_usage
+  const diskUsed = disk?.used_bytes ?? null
+  const diskAvailable = disk?.available_bytes ?? null
+  const diskTotal = disk?.total_bytes ?? null
   const hasHome = home.status !== 'NOT_CONFIGURED'
   const targetSet = typeof target === 'number' && target > 0
   const mismatch = hasHome && target !== null && actual !== null && target !== actual
@@ -96,29 +101,22 @@ export function HomeCard({
       )}
 
       <dl className="stat-row">
-        <div>
-          <dt>{copy.home.targetLimit}</dt>
-          <dd>{target !== null ? formatLimit(target) : copy.home.notConfigured}</dd>
-        </div>
-        <div>
-          <dt>{copy.home.actualLimit}</dt>
-          <dd>{actual !== null ? formatLimit(actual) : copy.home.actualUnknown}</dd>
-        </div>
-        {requested !== null && requested !== target ? (
-          <div>
-            <dt>已批准目标</dt>
-            <dd>{formatLimit(requested)}</dd>
-          </div>
-        ) : null}
+        {isAdmin ? (
+          <>
+            <div><dt>{copy.home.targetLimit}</dt><dd>{target !== null ? formatLimit(target) : copy.home.notConfigured}</dd></div>
+            <div><dt>{copy.home.actualLimit}</dt><dd>{actual !== null ? formatLimit(actual) : copy.home.actualUnknown}</dd></div>
+            {requested !== null && requested !== target ? <div><dt>已批准目标</dt><dd>{formatLimit(requested)}</dd></div> : null}
+          </>
+        ) : (
+          <div><dt>容量</dt><dd>{actual !== null ? formatLimit(actual) : target !== null ? formatLimit(target) : copy.home.notConfigured}</dd></div>
+        )}
         <div>
           <dt>{copy.home.used}</dt>
           <dd>
-            {home.quota.used_bytes === null || home.quota.used_bytes === undefined ? (
-              <span className="unknown" title="后端未提供实际用量，不代表 0。">
-                {copy.common.unknown}
-              </span>
+            {diskUsed === null ? (
+              <span className="unknown" title="尚未采集文件系统用量，不代表 0。">{copy.common.unknown}</span>
             ) : (
-              formatBytes(home.quota.used_bytes)
+              formatBytes(diskUsed)
             )}
           </dd>
         </div>
@@ -129,9 +127,11 @@ export function HomeCard({
               ? copy.home.projectQuota
               : home.quota.enforce === 'filesystem_quota'
                 ? copy.home.fsQuota
-                : home.quota.enforce === 'unknown'
-                  ? copy.home.enforceUnknown
-                  : copy.home.unknownQuota}
+                : (home.quota.enforce as string) === 'longhorn'
+                  ? 'Longhorn 文件系统（快照备份）'
+                  : home.quota.enforce === 'unknown'
+                    ? copy.home.enforceUnknown
+                    : copy.home.unknownQuota}
           </dd>
         </div>
         <div>
@@ -139,6 +139,14 @@ export function HomeCard({
           <dd>{formatDateTime(home.updated_at)}</dd>
         </div>
       </dl>
+
+      <p className="muted small">
+        {disk?.status === 'fresh' && disk.observed_at ? `用量采集于 ${formatDateTime(disk.observed_at)}` : null}
+        {disk?.status === 'stale' && disk.observed_at ? `上次采集 ${formatDateTime(disk.observed_at)}（已过期）` : null}
+        {!disk || disk.status === 'unavailable' ? '用量暂未采集；不影响容量配置与工作区。' : null}
+        {diskAvailable !== null ? ` · 可用 ${formatBytes(diskAvailable)}` : ''}
+      </p>
+      {diskUsed !== null && diskTotal !== null ? <Meter label="个人磁盘已用" value={diskUsed} max={diskTotal} format={(value) => formatBytes(value)} unknown="暂未采集" /> : null}
 
       {isAdmin && !storageReady && onProvision ? (
         <div className="home-actions">

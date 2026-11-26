@@ -7,7 +7,7 @@ import type { Home } from "../api/types";
 
 describe("Longhorn Home DTO", () => {
   it("区分已批准目标与实际生效，未知用量不画 0", () => {
-    render(<HomeCard home={pending as unknown as Home} limitBytes={pending.quota.hard_limit_bytes} />);
+    render(<HomeCard home={pending as unknown as Home} limitBytes={pending.quota.hard_limit_bytes} isAdmin />);
     expect(screen.getByText("已批准目标")).toBeInTheDocument();
     expect(screen.getByText("1 GiB")).toBeInTheDocument();
     expect(screen.getAllByText("未知").length).toBeGreaterThan(0);
