@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"lab.example.org/lab-runtime/internal/desired"
 	"lab.example.org/lab-runtime/internal/policy"
@@ -19,10 +18,7 @@ func (c *Controller) processHomeTask(ctx context.Context, state policy.DesiredSt
 		return nil
 	}
 	task := c.pendingHomeTask
-	now := c.Now()
-	if now.IsZero() {
-		now = time.Now()
-	}
+	now := c.now()
 	if task != nil && task.LeasedUntil != nil && !now.Before(*task.LeasedUntil) {
 		// The previous lease is dead; clear it before claiming a fresh attempt.
 		c.pendingHomeTask = nil
