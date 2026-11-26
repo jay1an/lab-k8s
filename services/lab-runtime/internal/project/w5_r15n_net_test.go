@@ -59,8 +59,9 @@ func TestW5WorkspaceEgressAllowlistIsExact(t *testing.T) {
 			}
 		}
 	}
-	if len(cidrs) != 1 || cidrs[0] != "10.0.0.179/32" {
-		t.Fatalf("ipBlock destinations = %v, want only 10.0.0.179/32", cidrs)
+	wantGateway := st.WorkspacePublicGateway + "/32"
+	if len(cidrs) != 1 || cidrs[0] != wantGateway {
+		t.Fatalf("ipBlock destinations = %v, want only %s", cidrs, wantGateway)
 	}
 	if gatewayPorts != 1 {
 		t.Fatal("gateway rule missing")
