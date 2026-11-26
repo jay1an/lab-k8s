@@ -66,7 +66,11 @@ def main():
                     subprocess.run([*prefix, "tag", sources[0], row["image"]], check=True)
             result = {"imported": True, "count": 2, "images": [r["image"] for r in rows],
                       "services_updated": False}
-            (bundle / "checks/imported.json").write_text(json.dumps(result, indent=2) + "\n")
+            marker = bundle / "checks/imported.json"
+            marker.write_text(json.dumps(result, indent=2) + "\n")
+            # Public image references only; the owning operator must read the
+            # root-created marker even when sudo uses umask 077. Parent is 0700.
+            marker.chmod(0o644)
             print(json.dumps({"imported": True, "count": 2, "services_updated": False}))
         else:
             print(json.dumps({"checked": True, "count": len(rows), "imported": False}))

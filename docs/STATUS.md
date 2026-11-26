@@ -1,4 +1,4 @@
-**R23F复核：原7项已过，生产接线/状态保护仍待原W2/W4收尾，未发布。** [具体证据](reports/COORDINATOR-R23F-REVIEW.md)、[两人并行提示词](coordination/workers/ROUND23-USER-REVIEW.md)。W2接口形状已修，但当前build方法未接handler，3秒超时与数值完整性未落实；W4主要显示已改，还缺关闭池与未知数据保护。新增定向负例实际失败，不把原7项通过当整轮通过。W3已接收；W1/W3/W5无新任务。运行a1/a2、预算与个人盘保持，不重做NAS/历史矩阵；尚未构建/发布新Policy、Portal或模板。
+**R23G验收通过，更新包就绪，等控制终端导入两个镜像。** [实际结果及命令](reports/COORDINATOR-R23G-READY.md)。工作区当前规格、单个人磁盘、免审批CPU引导及整盘备份显示已合入；定向回归、独立PG4接口、17页面及正式构建通过。Policy/Portal缓存镜像及真实dry-run已备，20PVC/2运行Pod保护；新模板2a17498c…实际导入成功但未启用，线上服务仍旧版。导入count=2后统筹发布，不新增worker。a1/a2正常运行且不重启，新磁盘用量须择时更新workspace模板后才采集；旧数据/预算/路由保留，不重做NAS或历史矩阵。
 
 **R22K：CPU试点真实连接通过，进入用户网页验收。** [实际结果与边界](reports/COORDINATOR-R22K-LIVE.md)。新网关/模板已生效，Agent connected；普通用户SSH、真实网页终端命令、VS Code Web owner页面及跨用户404均过。三测试实例全停止、六预留自动释放，Home/文件/NAS备份保留。可用r22a启动r22-home-a1验收页面；旧工作区先正常更新模板再启动。全worker本轮无新任务，不重复已过矩阵；GPU/Jupyter/自动备份与通用新用户CA自动配置仍后续。
 
