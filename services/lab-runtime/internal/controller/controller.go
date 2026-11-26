@@ -160,8 +160,9 @@ type Controller struct {
 	LonghornNamespace string
 	// HomeInitImage is the operator-provided minimal image used for the
 	// controlled Home initialization Pod (registered UID/GID, no privilege).
-	HomeInitImage string
-	pendingBackup *policy.HomeBackupTask
+	HomeInitImage   string
+	pendingHomeTask *policy.HomeTask
+	pendingBackup   *policy.HomeBackupTask
 
 	mu       sync.Mutex
 	stats    Stats

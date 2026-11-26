@@ -2,7 +2,9 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"lab.example.org/lab-runtime/internal/desired"
 	"lab.example.org/lab-runtime/internal/policy"
@@ -16,12 +18,26 @@ func (c *Controller) processHomeTask(ctx context.Context, state policy.DesiredSt
 	if c.StoragePolicy == nil || c.WorkerID == "" {
 		return nil
 	}
-	task, err := c.StoragePolicy.ClaimHomeTask(ctx, c.WorkerID)
-	if err != nil {
-		return fmt.Errorf("claim home task: %w", err)
+	task := c.pendingHomeTask
+	now := c.Now()
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if task != nil && task.LeasedUntil != nil && !now.Before(*task.LeasedUntil) {
+		// The previous lease is dead; clear it before claiming a fresh attempt.
+		c.pendingHomeTask = nil
+		task = nil
 	}
 	if task == nil {
-		return nil
+		claimed, err := c.StoragePolicy.ClaimHomeTask(ctx, c.WorkerID)
+		if err != nil {
+			return fmt.Errorf("claim home task: %w", err)
+		}
+		if claimed == nil {
+			return nil
+		}
+		c.pendingHomeTask = claimed
+		task = claimed
 	}
 	report := policy.HomeTaskReport{
 		TaskID: task.TaskID, CoderUserID: task.CoderUserID, Namespace: task.Namespace,
@@ -143,10 +159,23 @@ func (c *Controller) reportHomeTask(ctx context.Context, report policy.HomeTaskR
 	if c.StoragePolicy == nil {
 		return nil
 	}
-	if err := c.StoragePolicy.ReportHomeTask(ctx, report); err != nil {
-		return fmt.Errorf("report home task %s: %w", report.TaskID, err)
+	err := c.StoragePolicy.ReportHomeTask(ctx, report)
+	if err == nil {
+		c.clearHomeTask(report.TaskID)
+		return nil
 	}
-	return nil
+	var httpErr *policy.Error
+	if errors.As(err, &httpErr) && (httpErr.Status == 409 || httpErr.Status == 410) {
+		c.clearHomeTask(report.TaskID)
+		return nil
+	}
+	return fmt.Errorf("report home task %s: %w", report.TaskID, err)
+}
+
+func (c *Controller) clearHomeTask(taskID string) {
+	if c.pendingHomeTask != nil && c.pendingHomeTask.TaskID == taskID {
+		c.pendingHomeTask = nil
+	}
 }
 
 func claimFor(userID string) string {

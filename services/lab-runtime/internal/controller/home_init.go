@@ -2,7 +2,11 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"strconv"
 
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -23,38 +27,7 @@ func (c *Controller) ensureHomeInit(ctx context.Context, task *policy.HomeTask, 
 			ErrorCode: "init_image_missing", ErrorMessage: "operator Home init image is not configured", Retryable: true,
 		})
 	}
-	name := "home-init-" + plainUUID(task.CoderUserID)
-	labels := map[string]any{"lab.example/owner-id": task.CoderUserID,
-		"lab.example/home-init": "true", "lab.example/home-claim": claim, "lab.example/pvc-uid": pvcUID}
-	script := fmt.Sprintf(`set -eu
-test -d /home
-probe="/home/.lab-home-init-$$"
-printf 'ok\n' > "$probe"
-owner="$(stat -c %%u "$probe")"
-group="$(stat -c %%g "$probe")"
-rm -f "$probe"
-[ "$owner" = "%d" ] && [ "$group" = "%d" ]`, uid, gid)
-	pod := map[string]any{
-		"apiVersion": "v1", "kind": "Pod",
-		"metadata": map[string]any{"name": name, "namespace": namespace, "labels": labels},
-		"spec": map[string]any{
-			"restartPolicy":                 "Never",
-			"automountServiceAccountToken":  false,
-			"nodeSelector":                  map[string]any{"lab.example/role": "compute"},
-			"securityContext":               map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid, "fsGroup": gid, "seccompProfile": map[string]any{"type": "RuntimeDefault"}},
-			"containers": []any{map[string]any{
-				"name": "init-check", "image": c.HomeInitImage, "imagePullPolicy": "IfNotPresent",
-				"command": []any{"/bin/sh", "-c", script},
-				"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid,
-					"allowPrivilegeEscalation": false, "privileged": false, "readOnlyRootFilesystem": true,
-					"capabilities": map[string]any{"drop": []any{"ALL"}}},
-				"resources": map[string]any{"requests": map[string]any{"cpu": "10m", "memory": "16Mi"},
-					"limits": map[string]any{"cpu": "50m", "memory": "64Mi"}},
-				"volumeMounts": []any{map[string]any{"name": "home", "mountPath": "/home"}},
-			}},
-			"volumes": []any{map[string]any{"name": "home", "persistentVolumeClaim": map[string]any{"claimName": claim}}},
-		},
-	}
+	name, pod := HomeInitPodObject(c.HomeInitImage, task, claim, pvcUID, namespace, uid, gid)
 	if _, err := c.Client.ApplyObject(ctx, "lab-runtime-home-init", project.PodResource, namespace, name, pod); err != nil {
 		return false, fmt.Errorf("apply home init pod: %w", err)
 	}
@@ -71,6 +44,11 @@ rm -f "$probe"
 		if err := c.StoragePolicy.InitHomeTask(ctx, task.TaskID, map[string]any{
 			"owner_id": task.CoderUserID, "attempt": task.Attempt, "lease_id": task.LeaseID,
 			"pvc_uid": pvcUID, "uid": uid, "gid": gid}); err != nil {
+			var httpErr *policy.Error
+			if errors.As(err, &httpErr) && (httpErr.Status == 409 || httpErr.Status == 410) {
+				c.clearHomeTask(task.TaskID)
+				return false, nil
+			}
 			return false, fmt.Errorf("report home init: %w", err)
 		}
 		_ = c.Client.DeleteObject(ctx, project.PodResource, namespace, name)
@@ -85,6 +63,50 @@ rm -f "$probe"
 		})
 	default:
 		return false, nil
+	}
+}
+
+// HomeInitPodObject is the single producer for the controlled init Pod. Its
+// name is bound to the PVC instance and task attempt, and its labels carry the
+// registered UID/GID (decimal) required by admission.
+func HomeInitPodObject(image string, task *policy.HomeTask, claim, pvcUID, namespace string, uid, gid int64) (string, map[string]any) {
+	sum := sha256.Sum256([]byte(pvcUID + "|" + task.TaskID + "|" + strconv.Itoa(task.Attempt)))
+	name := "home-init-" + plainUUID(task.CoderUserID) + "-" + hex.EncodeToString(sum[:4])
+	labels := map[string]any{
+		"lab.example/owner-id": task.CoderUserID, "lab.example/home-init": "true",
+		"lab.example/home-claim": claim, "lab.example/pvc-uid": pvcUID,
+		"lab.example/home-task-id": task.TaskID, "lab.example/home-attempt": strconv.Itoa(task.Attempt),
+		"lab.example/home-uid": strconv.FormatInt(uid, 10), "lab.example/home-gid": strconv.FormatInt(gid, 10),
+	}
+	script := fmt.Sprintf(`set -eu
+test -d /home
+probe="/home/.lab-home-init-$$"
+printf 'ok\n' > "$probe"
+owner="$(stat -c %%u "$probe")"
+group="$(stat -c %%g "$probe")"
+rm -f "$probe"
+[ "$owner" = "%d" ] && [ "$group" = "%d" ]`, uid, gid)
+	return name, map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{"name": name, "namespace": namespace, "labels": labels},
+		"spec": map[string]any{
+			"restartPolicy":                "Never",
+			"automountServiceAccountToken": false,
+			"nodeSelector":                 map[string]any{"lab.example/role": "compute"},
+			"securityContext":              map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid, "fsGroup": gid, "seccompProfile": map[string]any{"type": "RuntimeDefault"}},
+			"containers": []any{map[string]any{
+				"name": "init-check", "image": image, "imagePullPolicy": "IfNotPresent",
+				"command": []any{"/bin/sh", "-c", script},
+				"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid,
+					"allowPrivilegeEscalation": false, "privileged": false, "readOnlyRootFilesystem": true,
+					"capabilities": map[string]any{"drop": []any{"ALL"}}},
+				"resources": map[string]any{
+					"requests": map[string]any{"cpu": "100m", "memory": "128Mi"},
+					"limits":   map[string]any{"cpu": "100m", "memory": "128Mi"}},
+				"volumeMounts": []any{map[string]any{"name": "home", "mountPath": "/home"}},
+			}},
+			"volumes": []any{map[string]any{"name": "home", "persistentVolumeClaim": map[string]any{"claimName": claim}}},
+		},
 	}
 }
 

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"testing"
+	"time"
 
 	"lab.example.org/lab-runtime/internal/policy"
 )
@@ -11,14 +12,17 @@ func TestHomeTaskRunsControlledInitBeforeReady(t *testing.T) {
 	s := homeTaskState()
 	s.Users[0].Home.Initialized = false
 	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: homeTaskObjects(testUser, 1<<30, "Bound")}
-	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/home-init-11111111111141118111111111111111"] =
+	const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	task := &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser, Namespace: testNS,
+		QuotaBytes: 1 << 30, Attempt: 2, LeaseID: "lease-2"}
+	name, _ := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-uid", testNS, 10001, 10001)
+	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/"+name] =
 		map[string]any{"status": map[string]any{"phase": "Succeeded"}}
-	p := &fakePolicy{state: s, homeTask: &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser,
-		Namespace: testNS, QuotaBytes: 1 << 30, Attempt: 2, LeaseID: "lease-2"}}
+	p := &fakePolicy{state: s, homeTask: task}
 	ctrl := newController(t, api, p)
 	ctrl.StoragePolicy = ctrl.Policy
 	ctrl.WorkerID = "w3"
-	ctrl.HomeInitImage = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	ctrl.HomeInitImage = image
 	if _, err := ctrl.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -35,18 +39,91 @@ func TestHomeTaskWaitsForInitPod(t *testing.T) {
 	s := homeTaskState()
 	s.Users[0].Home.Initialized = false
 	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: homeTaskObjects(testUser, 1<<30, "Bound")}
-	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/home-init-11111111111141118111111111111111"] =
+	const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	task := &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser, Namespace: testNS,
+		QuotaBytes: 1 << 30, Attempt: 1, LeaseID: "lease-1"}
+	name, _ := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-uid", testNS, 10001, 10001)
+	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/"+name] =
 		map[string]any{"status": map[string]any{"phase": "Running"}}
-	p := &fakePolicy{state: s, homeTask: &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser,
-		Namespace: testNS, QuotaBytes: 1 << 30, Attempt: 1, LeaseID: "lease-1"}}
+	p := &fakePolicy{state: s, homeTask: task}
 	ctrl := newController(t, api, p)
 	ctrl.StoragePolicy = ctrl.Policy
 	ctrl.WorkerID = "w3"
-	ctrl.HomeInitImage = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	ctrl.HomeInitImage = image
 	if _, err := ctrl.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.homeInitBodies) != 0 || len(p.homeReports) != 0 {
 		t.Fatalf("running init must stay pending: %+v %+v", p.homeInitBodies, p.homeReports)
+	}
+}
+
+func TestHomeTaskRetainsValidLeaseAcrossReconciles(t *testing.T) {
+	s := homeTaskState()
+	api := &fakeKube{applies: map[string]map[string]any{}}
+	pending := homeTaskObjects(testUser, 1<<30, "Pending")
+	api.getObjects = pending
+	p := &fakePolicy{state: s, homeTask: &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser,
+		Namespace: testNS, QuotaBytes: 1 << 30, Attempt: 1, LeaseID: "lease-1",
+		LeasedUntil: func() *time.Time { v := time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC); return &v }()}}
+	ctrl := newController(t, api, p)
+	ctrl.StoragePolicy = ctrl.Policy
+	ctrl.WorkerID = "w3"
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.homeTaskClaims != 1 || len(p.homeReports) != 0 {
+		t.Fatalf("first pending scan: claims=%d reports=%+v", p.homeTaskClaims, p.homeReports)
+	}
+	// The queue now has no new task; the valid retained lease must continue to
+	// observe the same PVC instead of waiting for it to expire.
+	p.mu.Lock()
+	p.homeTask = nil
+	p.mu.Unlock()
+	api.mu.Lock()
+	api.getObjects = homeTaskObjects(testUser, 1<<30, "Bound")
+	api.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.homeTaskClaims != 1 {
+		t.Fatalf("a valid retained lease was re-claimed: claims=%d", p.homeTaskClaims)
+	}
+	if len(p.homeReports) != 1 || p.homeReports[0].Status != "READY" {
+		t.Fatalf("retained task did not report observed READY: %+v", p.homeReports)
+	}
+}
+
+func TestExpiredHomeLeaseReclaimsFreshAttempt(t *testing.T) {
+	s := homeTaskState()
+	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: homeTaskObjects(testUser, 1<<30, "Pending")}
+	expired := time.Date(2026, 11, 14, 0, 31, 0, 0, time.UTC)
+	current := time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC)
+	first := &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser, Namespace: testNS,
+		QuotaBytes: 1 << 30, Attempt: 1, LeaseID: "lease-1", LeasedUntil: &expired}
+	second := &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser, Namespace: testNS,
+		QuotaBytes: 1 << 30, Attempt: 2, LeaseID: "lease-2", LeasedUntil: &current}
+	p := &fakePolicy{state: s, homeTask: first, homeTaskNext: second}
+	ctrl := newController(t, api, p)
+	ctrl.StoragePolicy = ctrl.Policy
+	ctrl.WorkerID = "w3"
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.homeTaskClaims != 1 {
+		t.Fatalf("first claim = %d", p.homeTaskClaims)
+	}
+	ctrl.Now = func() time.Time { return time.Date(2026, 11, 14, 0, 32, 0, 0, time.UTC) }
+	api.mu.Lock()
+	api.getObjects = homeTaskObjects(testUser, 1<<30, "Bound")
+	api.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if p.homeTaskClaims != 2 {
+		t.Fatalf("expired lease was not reclaimed: claims=%d", p.homeTaskClaims)
+	}
+	if len(p.homeReports) != 1 || p.homeReports[0].Attempt != 2 || p.homeReports[0].LeaseID != "lease-2" {
+		t.Fatalf("reclaimed report used stale attempt/lease: %+v", p.homeReports)
 	}
 }

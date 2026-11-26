@@ -127,6 +127,8 @@ type fakePolicy struct {
 	neverCreatedStatus  int
 	bindingCalls        []policySSDBinding
 	homeTask            *policy.HomeTask
+	homeTaskNext        *policy.HomeTask
+	homeTaskClaims      int
 	homeReports         []policy.HomeTaskReport
 	homeBackupTask      *policy.HomeBackupTask
 	homeBackupReports   []map[string]any
@@ -190,11 +192,16 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"released": f.neverCreatedRelease})
 		case strings.HasSuffix(r.URL.Path, "/storage/tasks/claim"):
-			if f.homeTask == nil {
+			f.homeTaskClaims++
+			task := f.homeTask
+			if f.homeTaskClaims > 1 && f.homeTaskNext != nil {
+				task = f.homeTaskNext
+			}
+			if task == nil {
 				_ = json.NewEncoder(w).Encode(map[string]any{"task": nil})
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"task": f.homeTask})
+			_ = json.NewEncoder(w).Encode(map[string]any{"task": task})
 		case strings.Contains(r.URL.Path, "/storage/tasks/") && strings.HasSuffix(r.URL.Path, "/init"):
 			body := map[string]any{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
