@@ -43,7 +43,9 @@ func (c *Client) AgentMetadataOwn(ctx context.Context, ownerID, workspaceID uuid
 	}
 	u := *c.apiBase
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/api/v2/workspaceagents/" + agentID.String() + "/watch-metadata"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	streamCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(streamCtx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: request could not be built", ErrUpstream)
 	}
@@ -60,19 +62,29 @@ func (c *Client) AgentMetadataOwn(ctx context.Context, ownerID, workspaceID uuid
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: agent metadata returned status %d", ErrUpstream, resp.StatusCode)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	var data []string
+	totalBytes := 0
+	errorEvent := false
 	for scanner.Scan() {
-		if ctx.Err() != nil {
+		if streamCtx.Err() != nil {
 			return nil, fmt.Errorf("%w: agent metadata timed out", ErrUpstream)
 		}
 		line := strings.TrimRight(scanner.Text(), "\r")
+		totalBytes += len(line) + 1
+		if totalBytes > 1<<20 {
+			return nil, fmt.Errorf("%w: agent metadata event exceeded the size limit", ErrUpstream)
+		}
+		if strings.HasPrefix(line, "event:") && strings.TrimSpace(strings.TrimPrefix(line, "event:")) == "error" {
+			errorEvent = true
+		}
 		if line == "" {
 			if len(data) == 0 {
 				continue
+			}
+			if errorEvent {
+				return nil, fmt.Errorf("%w: agent metadata stream reported an error event", ErrUpstream)
 			}
 			payload := strings.Join(data, "\n")
 			raw, err := normalizeAgentMetadata(payload)

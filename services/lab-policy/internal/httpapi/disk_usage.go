@@ -15,13 +15,15 @@ type diskUsageMetadata struct {
 	OwnerID        string `json:"owner_id"`
 	WorkspaceID    string `json:"workspace_id"`
 	VolumeName     string `json:"volume_name"`
-	TotalBytes     int64  `json:"total_bytes"`
-	UsedBytes      int64  `json:"used_bytes"`
-	AvailableBytes int64  `json:"available_bytes"`
+	TotalBytes     *int64 `json:"total_bytes"`
+	UsedBytes      *int64 `json:"used_bytes"`
+	AvailableBytes *int64 `json:"available_bytes"`
 }
 
 func (s *Server) homeDiskUsage(ctx context.Context, owner uuid.UUID, home *model.Home) *PublicDiskUsage {
 	unavailable := &PublicDiskUsage{Status: "unavailable", Source: "coder_agent"}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	if home == nil || home.VolumeName == "" || s.Workspaces == nil {
 		return unavailable
 	}
@@ -44,10 +46,12 @@ func (s *Server) homeDiskUsage(ctx context.Context, owner uuid.UUID, home *model
 	now := s.now().UTC()
 	var best *PublicDiskUsage
 	var bestAt time.Time
+	candidates := 0
 	for _, item := range list.Items {
-		if item.ID == uuid.Nil {
+		if item.ID == uuid.Nil || candidates >= 20 || ctx.Err() != nil {
 			continue
 		}
+		candidates++
 		body, err := meta.AgentMetadataOwn(ctx, owner, item.ID)
 		if err != nil {
 			continue
@@ -63,7 +67,13 @@ func (s *Server) homeDiskUsage(ctx context.Context, owner uuid.UUID, home *model
 		if d.SchemaVersion != 1 || d.OwnerID != owner.String() || d.WorkspaceID != item.ID.String() || d.VolumeName != home.VolumeName {
 			continue
 		}
-		if d.TotalBytes <= 0 || d.UsedBytes < 0 || d.AvailableBytes < 0 || d.UsedBytes > d.TotalBytes || d.AvailableBytes > d.TotalBytes {
+		if d.TotalBytes == nil || d.UsedBytes == nil || d.AvailableBytes == nil {
+			continue
+		}
+		total, used, avail := *d.TotalBytes, *d.UsedBytes, *d.AvailableBytes
+		const maxSafe = int64(9007199254740991)
+		if total <= 0 || used < 0 || avail < 0 || total > maxSafe || used > maxSafe || avail > maxSafe ||
+			used > total || avail > total || used+avail > total {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, collected)
@@ -75,7 +85,6 @@ func (s *Server) homeDiskUsage(ctx context.Context, owner uuid.UUID, home *model
 			status = "stale"
 		}
 		observed := at.UTC().Format(time.RFC3339)
-		total, used, avail := d.TotalBytes, d.UsedBytes, d.AvailableBytes
 		candidate := &PublicDiskUsage{Status: status, TotalBytes: &total, UsedBytes: &used,
 			AvailableBytes: &avail, ObservedAt: &observed, Source: "coder_agent"}
 		if best == nil || at.After(bestAt) {

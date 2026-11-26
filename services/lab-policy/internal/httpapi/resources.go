@@ -99,14 +99,24 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
+	info, _ := s.Workspaces.(WorkspaceBuildInfoReader)
 	for i := range list.Items {
-		b, err := s.Store.LatestBinding(r.Context(), list.Items[i].ID)
-		if err != nil || b.CoderUserID != id.SubjectID {
+		it := &list.Items[i]
+		if info == nil {
 			continue
 		}
-		list.Items[i].Spec = &workspaceSpec{CPUMillicores: b.Spec.CPUMillicores, MemoryBytes: b.Spec.MemoryBytes}
-		v := b.TemplateVersionID
-		list.Items[i].TemplateVersionID = &v
+		buildID, templateVersion, outdated, err := info.WorkspaceBuildInfoOwn(r.Context(), id.SubjectID, it.ID)
+		if err != nil || buildID == uuid.Nil || templateVersion == uuid.Nil {
+			continue
+		}
+		it.TemplateVersionID = &templateVersion
+		it.TemplateOutdated = outdated
+		b, err := s.Store.LatestBinding(r.Context(), it.ID)
+		if err != nil || b.CoderUserID != id.SubjectID || b.BuildID == nil ||
+			*b.BuildID != buildID || b.TemplateVersionID != templateVersion {
+			continue
+		}
+		it.Spec = &workspaceSpec{CPUMillicores: b.Spec.CPUMillicores, MemoryBytes: b.Spec.MemoryBytes}
 	}
 	writeJSON(w, http.StatusOK, list)
 }
