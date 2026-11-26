@@ -162,7 +162,11 @@ func (s *Server) handleMyHome(w http.ResponseWriter, r *http.Request, id *auth.I
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, homeView(*home))
+	view := homeView(*home)
+	// No trusted personal_disk_usage_v1 metadata has been observed yet. Never
+	// substitute Longhorn physical size or zero; values remain null.
+	view.DiskUsage = s.homeDiskUsage(r.Context(), id.SubjectID, home)
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) handlePools(w http.ResponseWriter, r *http.Request, id *auth.Identity) {

@@ -109,11 +109,21 @@ type PublicHomeError struct {
 	Retryable bool       `json:"retryable"`
 }
 
+type PublicDiskUsage struct {
+	Status         string  `json:"status"`
+	TotalBytes     *int64  `json:"total_bytes"`
+	UsedBytes      *int64  `json:"used_bytes"`
+	AvailableBytes *int64  `json:"available_bytes"`
+	ObservedAt     *string `json:"observed_at"`
+	Source         string  `json:"source"`
+}
+
 type PublicHome struct {
 	CoderUserID     uuid.UUID          `json:"coder_user_id"`
 	Status          model.HomeStatus   `json:"status"`
 	Quota           PublicHomeQuota    `json:"quota"`
 	Backend         *PublicHomeBackend `json:"backend,omitempty"`
+	DiskUsage       *PublicDiskUsage   `json:"disk_usage,omitempty"`
 	LastError       *PublicHomeError   `json:"last_error,omitempty"`
 	ProvisionTaskID *uuid.UUID         `json:"provision_task_id,omitempty"`
 	UpdatedAt       *time.Time         `json:"updated_at,omitempty"`

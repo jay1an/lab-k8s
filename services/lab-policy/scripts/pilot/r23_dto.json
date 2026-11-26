@@ -1,0 +1,29 @@
+{
+  "workspace_item_additions": {
+    "spec": {"cpu_millicores": 1000, "memory_bytes": 2147483648},
+    "template_outdated": null,
+    "template_version_id": "e4438569-0000-4000-8000-000000000000"
+  },
+  "home_disk_usage": {
+    "status": "fresh",
+    "total_bytes": 1021313024,
+    "used_bytes": 16777216,
+    "available_bytes": 1004535808,
+    "observed_at": "2026-11-26T10:00:00Z",
+    "source": "coder_agent"
+  },
+  "home_disk_usage_unavailable": {
+    "status": "unavailable",
+    "total_bytes": null,
+    "used_bytes": null,
+    "available_bytes": null,
+    "observed_at": null,
+    "source": "coder_agent"
+  },
+  "notes": [
+    "spec is configuration from the latest trusted binding, not budget or live usage.",
+    "template_outdated is omitted/null without trusted evidence.",
+    "disk_usage never uses Longhorn physical actualSize and never zero-fills unknown.",
+    "metadata key personal_disk_usage_v1; owner/workspace/current home volume checked."
+  ]
+}

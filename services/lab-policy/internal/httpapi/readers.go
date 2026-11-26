@@ -29,6 +29,12 @@ type WorkspaceAccessReader interface {
 	ConnectionsOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (json.RawMessage, error)
 }
 
+// AgentMetadataReader is optional; production coderaccess.Client implements it
+// with the same read-only official scopes as the workspace list.
+type AgentMetadataReader interface {
+	AgentMetadataOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (json.RawMessage, error)
+}
+
 const (
 	maxUpstreamBody = 2 << 20
 	// maxSafeInteger keeps every number inside the JavaScript safe range.
@@ -544,15 +550,23 @@ func validRFC3339(v string) bool {
 
 // --- workspaces ---
 
+type workspaceSpec struct {
+	CPUMillicores int64 `json:"cpu_millicores"`
+	MemoryBytes   int64 `json:"memory_bytes"`
+}
+
 type workspaceSummary struct {
-	ID          uuid.UUID `json:"id"`
-	OwnerID     uuid.UUID `json:"owner_id"`
-	OwnerName   string    `json:"owner_name"`
-	Name        string    `json:"name"`
-	Status      string    `json:"status"`
-	AgentStatus string    `json:"agent_status"`
-	CoderURL    string    `json:"coder_url"`
-	ObservedAt  string    `json:"observed_at"`
+	ID                uuid.UUID      `json:"id"`
+	OwnerID           uuid.UUID      `json:"owner_id"`
+	OwnerName         string         `json:"owner_name"`
+	Name              string         `json:"name"`
+	Status            string         `json:"status"`
+	AgentStatus       string         `json:"agent_status"`
+	CoderURL          string         `json:"coder_url"`
+	ObservedAt        string         `json:"observed_at"`
+	Spec              *workspaceSpec `json:"spec,omitempty"`
+	TemplateOutdated  *bool          `json:"template_outdated,omitempty"`
+	TemplateVersionID *uuid.UUID     `json:"template_version_id,omitempty"`
 }
 
 type workspaceList struct {
