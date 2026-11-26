@@ -1,3 +1,5 @@
+**R22J 现场：个人盘与手动备份已跑通，Agent 连接仍待修。** [实际结果](reports/COORDINATOR-R22J-HOME-TRIAL.md)。两新 Home 1/2Gi READY，三 CPU 容器跨节点共享读写/身份隔离、停止重建保文件和手动新 NAS 备份通过；测试实例已全部停止，四预留自动释放、占用归零。三个 Agent 未连，存储验证明确按 storage-only 执行，不能宣称用户终端可用。只给[原 W3 修旧网关接线](coordination/workers/R22K-W3-workspace-public-gateway.md)，其他 worker 无新轮；旧 Home/NFS/default/兼容路由保留。
+
 **R22J：观察已调度 init 的修复复测通过，单 Runtime 包已准备。** [结果与终端导入命令](reports/COORDINATOR-R22J-READY.md)。缺失才创建、已有 Running/Succeeded 不重复 PATCH、错 PVC 不采用及默认时钟回归通过；新镜像、八份 PVC 保留和真实部署 dry-run 通过。等控制节点终端导入一个镜像后，统筹直接发布并观察现有 Home 任务，继续已授权 CPU/手动 NAS 备份。当前尚未发布本次修复，不新增 worker 或重复确认。
 
 **R22H 已上线：真实 init 成功，完成回报仍需一个控制流程小修。** [现场记录](reports/COORDINATOR-R22H-LIVE.md)。Runtime 新版 Ready；r22a init 在 t4-02 以31011实际写删并 exit0，但下一轮重复 apply 已调度 Pod，因 nodeName 准入403阻断上报，两 Home 仍 PROVISIONING。只给[原 W3 先读后建小修](coordination/workers/R22J-W3-observe-existing-init.md)，统筹直接复测，无新 W5 轮次。现有数据/任务/配额保留，CPU/用户手动备份尚未执行；沿用已授权范围继续，不重复确认。
