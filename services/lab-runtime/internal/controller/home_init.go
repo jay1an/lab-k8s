@@ -28,15 +28,28 @@ func (c *Controller) ensureHomeInit(ctx context.Context, task *policy.HomeTask, 
 		})
 	}
 	name, pod := HomeInitPodObject(c.HomeInitImage, task, claim, pvcUID, namespace, uid, gid)
-	if _, err := c.Client.ApplyObject(ctx, "lab-runtime-home-init", project.PodResource, namespace, name, pod); err != nil {
-		return false, fmt.Errorf("apply home init pod: %w", err)
-	}
 	observed, ok, err := c.Client.GetObject(ctx, project.PodResource, namespace, name)
 	if err != nil {
 		return false, fmt.Errorf("read home init pod: %w", err)
 	}
-	if !ok {
-		return false, nil
+	if ok {
+		// A scheduled Pod already has spec.nodeName written by the scheduler.
+		// Re-applying it would be rejected by admission; only observe it after
+		// proving it belongs to this exact PVC/task/attempt and identity.
+		if !homeInitPodMatches(observed, task, claim, pvcUID, uid, gid, c.HomeInitImage) {
+			return false, fmt.Errorf("existing Home init Pod does not match the current task/PVC/identity")
+		}
+	} else {
+		if _, err := c.Client.ApplyObject(ctx, "lab-runtime-home-init", project.PodResource, namespace, name, pod); err != nil {
+			return false, fmt.Errorf("apply home init pod: %w", err)
+		}
+		observed, ok, err = c.Client.GetObject(ctx, project.PodResource, namespace, name)
+		if err != nil {
+			return false, fmt.Errorf("read home init pod: %w", err)
+		}
+		if !ok {
+			return false, nil
+		}
 	}
 	phase := stringValue(nestedMap(observed, "status")["phase"])
 	switch phase {
@@ -108,6 +121,47 @@ rm -f "$probe"
 			"volumes": []any{map[string]any{"name": "home", "persistentVolumeClaim": map[string]any{"claimName": claim}}},
 		},
 	}
+}
+
+// homeInitPodMatches proves an already scheduled Pod belongs to this exact
+// PVC instance/task attempt and registered identity. It deliberately ignores
+// spec.nodeName: observing the scheduler's field is not re-applying it.
+func homeInitPodMatches(pod map[string]any, task *policy.HomeTask, claim, pvcUID string, uid, gid int64, image string) bool {
+	meta := nestedMap(pod, "metadata")
+	labels := nestedMap(meta, "labels")
+	if stringValue(labels["lab.example/owner-id"]) != task.CoderUserID ||
+		stringValue(labels["lab.example/home-claim"]) != claim ||
+		stringValue(labels["lab.example/pvc-uid"]) != pvcUID ||
+		stringValue(labels["lab.example/home-task-id"]) != task.TaskID ||
+		stringValue(labels["lab.example/home-attempt"]) != strconv.Itoa(task.Attempt) ||
+		stringValue(labels["lab.example/home-uid"]) != strconv.FormatInt(uid, 10) ||
+		stringValue(labels["lab.example/home-gid"]) != strconv.FormatInt(gid, 10) {
+		return false
+	}
+	containers := nestedMap(pod, "spec")["containers"]
+	list, _ := containers.([]any)
+	if len(list) != 1 {
+		return false
+	}
+	container, _ := list[0].(map[string]any)
+	if stringValue(container["image"]) != image {
+		return false
+	}
+	sc := nestedMap(container, "securityContext")
+	return intValue(sc["runAsUser"]) == uid && intValue(sc["runAsGroup"]) == gid &&
+		sc["runAsNonRoot"] == true && sc["privileged"] == false
+}
+
+func intValue(v any) int64 {
+	switch n := v.(type) {
+	case float64:
+		return int64(n)
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	}
+	return -1
 }
 
 func plainUUID(id string) string {

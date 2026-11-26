@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,9 +16,9 @@ func TestHomeTaskRunsControlledInitBeforeReady(t *testing.T) {
 	const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 	task := &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser, Namespace: testNS,
 		QuotaBytes: 1 << 30, Attempt: 2, LeaseID: "lease-2"}
-	name, _ := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-uid", testNS, 10001, 10001)
-	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/"+name] =
-		map[string]any{"status": map[string]any{"phase": "Succeeded"}}
+	name, pod := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-uid", testNS, 10001, 10001)
+	pod["status"] = map[string]any{"phase": "Succeeded"}
+	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/"+name] = pod
 	p := &fakePolicy{state: s, homeTask: task}
 	ctrl := newController(t, api, p)
 	ctrl.StoragePolicy = ctrl.Policy
@@ -42,9 +43,9 @@ func TestHomeTaskWaitsForInitPod(t *testing.T) {
 	const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 	task := &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser, Namespace: testNS,
 		QuotaBytes: 1 << 30, Attempt: 1, LeaseID: "lease-1"}
-	name, _ := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-uid", testNS, 10001, 10001)
-	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/"+name] =
-		map[string]any{"status": map[string]any{"phase": "Running"}}
+	name, pod := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-uid", testNS, 10001, 10001)
+	pod["status"] = map[string]any{"phase": "Running"}
+	api.getObjects["/api/v1/namespaces/"+testNS+"/pods/"+name] = pod
 	p := &fakePolicy{state: s, homeTask: task}
 	ctrl := newController(t, api, p)
 	ctrl.StoragePolicy = ctrl.Policy
@@ -125,5 +126,56 @@ func TestExpiredHomeLeaseReclaimsFreshAttempt(t *testing.T) {
 	}
 	if len(p.homeReports) != 1 || p.homeReports[0].Attempt != 2 || p.homeReports[0].LeaseID != "lease-2" {
 		t.Fatalf("reclaimed report used stale attempt/lease: %+v", p.homeReports)
+	}
+}
+
+func TestMissingInitPodIsCreatedAndObserved(t *testing.T) {
+	s := homeTaskState()
+	s.Users[0].Home.Initialized = false
+	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: homeTaskObjects(testUser, 1<<30, "Bound")}
+	const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	task := &policy.HomeTask{TaskID: "task-create", CoderUserID: testUser, Namespace: testNS,
+		QuotaBytes: 1 << 30, Attempt: 1, LeaseID: "lease-create"}
+	name, _ := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-uid", testNS, 10001, 10001)
+	api.applyHook = func(path string, body map[string]any) {
+		if strings.Contains(path, "/pods/") {
+			body["status"] = map[string]any{"phase": "Succeeded"}
+			api.getObjects[path] = body
+		}
+	}
+	p := &fakePolicy{state: s, homeTask: task}
+	ctrl := newController(t, api, p)
+	ctrl.StoragePolicy = ctrl.Policy
+	ctrl.WorkerID = "w3"
+	ctrl.HomeInitImage = image
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if api.applied("/api/v1/namespaces/"+testNS+"/pods/"+name) == nil {
+		t.Fatal("missing init Pod was not created")
+	}
+	if len(p.homeInitBodies) != 1 || len(p.homeReports) != 1 || p.homeReports[0].Status != "READY" {
+		t.Fatalf("created init Pod was not observed to READY: %+v %+v", p.homeInitBodies, p.homeReports)
+	}
+}
+
+func TestWrongExistingInitPodIsNotAdopted(t *testing.T) {
+	api := &fakeKube{applies: map[string]map[string]any{}}
+	const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	task := &policy.HomeTask{TaskID: "task-1", CoderUserID: testUser, Namespace: testNS,
+		Attempt: 1, LeaseID: "lease-1"}
+	name, pod := HomeInitPodObject(image, task, policy.HomeClaimFor(testUser), "pvc-current", testNS, 10001, 10001)
+	pod["metadata"].(map[string]any)["labels"].(map[string]any)["lab.example/pvc-uid"] = "pvc-other"
+	api.getObjects = map[string]map[string]any{"/api/v1/namespaces/" + testNS + "/pods/" + name: pod}
+	p := &fakePolicy{}
+	ctrl := newController(t, api, p)
+	ctrl.StoragePolicy = ctrl.Policy
+	ctrl.HomeInitImage = image
+	if _, err := ctrl.ensureHomeInit(context.Background(), task, policy.HomeClaimFor(testUser),
+		"pvc-current", testNS, 10001, 10001); err == nil {
+		t.Fatal("a Pod for another PVC instance must not be adopted")
+	}
+	if len(api.applies) != 0 || len(p.homeInitBodies) != 0 {
+		t.Fatalf("wrong existing Pod was re-applied or reported: applies=%v init=%v", api.applies, p.homeInitBodies)
 	}
 }
