@@ -3,8 +3,13 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"lab.internal/lab-policy/internal/httpapi"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,6 +53,37 @@ func TestR23HomeDiskUsageMetadataSelection(t *testing.T) {
 	code, body := e.userDo(t, "GET", "/api/v2/lab/platform/me/home", tok, nil)
 	if code != 200 || !strings.Contains(string(body), `"status":"fresh"`) || !strings.Contains(string(body), `"total_bytes":1000`) {
 		t.Fatalf("fresh metadata: %d %s", code, body)
+	}
+	var used int64
+	if err := e.st.Pool().QueryRow(context.Background(), `SELECT used_bytes FROM home_disk_observations
+		WHERE owner_id=$1 AND volume_name=$2`, owner, vol).Scan(&used); err != nil {
+		t.Fatalf("observation not persisted: %v", err)
+	}
+	if used != 100 {
+		t.Fatalf("persisted used=%d", used)
+	}
+
+	// A restarted handler with no Agent metadata must read the same row.
+	srv2 := httptest.NewServer((&httpapi.Server{Store: e.st, Coder: e.coder,
+		Tokens:  map[string]string{runtimeToken: "runtime", storageToken: "storage"},
+		CSRFKey: []byte("test-csrf-key-0123456789abcdef0123"), AllowedOrigins: []string{"https://lab.example"},
+		Workspaces: staticWorkspaces{list: list}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now: func() time.Time { return now }}).PublicHandler())
+	defer srv2.Close()
+	oldPublic := e.public
+	e.public = srv2
+	defer func() { e.public = oldPublic }()
+	code, body = e.userDo(t, "GET", "/api/v2/lab/platform/me/home", tok, nil)
+	if code != 200 || !strings.Contains(string(body), `"status":"fresh"`) || !strings.Contains(string(body), `"total_bytes":1000`) {
+		t.Fatalf("restart fresh read: %d %s", code, body)
+	}
+	if _, err := e.st.Pool().Exec(context.Background(), `UPDATE home_disk_observations SET observed_at=$3
+		WHERE owner_id=$1 AND volume_name=$2`, owner, vol, now.Add(-5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	code, body = e.userDo(t, "GET", "/api/v2/lab/platform/me/home", tok, nil)
+	if code != 200 || !strings.Contains(string(body), `"status":"stale"`) || !strings.Contains(string(body), `"observed_at":"2026-11-14T11:55:00Z"`) {
+		t.Fatalf("restart stale read: %d %s", code, body)
 	}
 }
 
