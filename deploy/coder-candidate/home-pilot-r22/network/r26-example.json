@@ -1,0 +1,9 @@
+{
+  "pilot_owners": [
+    "0afadefb-c4d5-4de1-92c0-d13f6adfdd33",
+    "f3377b60-5df7-43f2-a5a4-0ae22a969654"
+  ],
+  "dev_host": {"ip": "192.168.1.5", "ports": [22]},
+  "public_egress_ports": [80, 443, 9418],
+  "stun": {"enabled": false, "ports": []}
+}

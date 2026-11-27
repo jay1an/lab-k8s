@@ -1,0 +1,243 @@
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: lab-r26-pilot-dev
+  namespace: coder-u-0afadefb-c4d5-4de1-92c0-d13f6adfdd33
+spec:
+  order: 10
+  selector: app == "coder-workspace"
+  types:
+  - Ingress
+  - Egress
+  ingress:
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    source:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    source:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    source:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    source:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: TCP
+    source:
+      nets:
+      - 192.168.1.5/32
+    destination:
+      ports: &id001
+      - 22
+  - action: Allow
+    protocol: UDP
+    source:
+      nets:
+      - 192.168.1.5/32
+    destination:
+      ports: *id001
+  egress:
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    destination:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    destination:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    destination:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    destination:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: UDP
+    destination:
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: TCP
+    destination:
+      nets:
+      - 192.168.1.5/32
+      ports: *id001
+  - action: Allow
+    protocol: UDP
+    destination:
+      nets:
+      - 192.168.1.5/32
+      ports: *id001
+  - action: Allow
+    protocol: TCP
+    destination:
+      notNets:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 169.254.0.0/16
+      - 127.0.0.0/8
+      ports:
+      - 80
+      - 443
+      - 9418
+---
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: lab-r26-pilot-dev
+  namespace: coder-u-f3377b60-5df7-43f2-a5a4-0ae22a969654
+spec:
+  order: 10
+  selector: app == "coder-workspace"
+  types:
+  - Ingress
+  - Egress
+  ingress:
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    source:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    source:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    source:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    source:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: TCP
+    source:
+      nets:
+      - 192.168.1.5/32
+    destination:
+      ports: &id001
+      - 22
+  - action: Allow
+    protocol: UDP
+    source:
+      nets:
+      - 192.168.1.5/32
+    destination:
+      ports: *id001
+  egress:
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    destination:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    destination:
+      namespaceSelector: lab.example/owner-id in {"0afadefb-c4d5-4de1-92c0-d13f6adfdd33","f3377b60-5df7-43f2-a5a4-0ae22a969654"}
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 8
+      code: 0
+    destination:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: ICMP
+    icmp:
+      type: 0
+      code: 0
+    destination:
+      nets:
+      - 192.168.1.5/32
+  - action: Allow
+    protocol: UDP
+    destination:
+      selector: app == "coder-workspace"
+  - action: Allow
+    protocol: TCP
+    destination:
+      nets:
+      - 192.168.1.5/32
+      ports: *id001
+  - action: Allow
+    protocol: UDP
+    destination:
+      nets:
+      - 192.168.1.5/32
+      ports: *id001
+  - action: Allow
+    protocol: TCP
+    destination:
+      notNets:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 169.254.0.0/16
+      - 127.0.0.0/8
+      ports:
+      - 80
+      - 443
+      - 9418
