@@ -1,15 +1,33 @@
 --- a/src/pages/CreateWorkspacePage/CreateWorkspacePageView.tsx
 +++ b/src/pages/CreateWorkspacePage/CreateWorkspacePageView.tsx
+@@ -444,7 +444,7 @@
+ 										"/admin/templates/extending-templates/dynamic-parameters",
+ 									)}
+ 								>
+-									View docs
++									查看文档
+ 								</Link>
+ 							</TooltipMessage>
+ 						</InfoTooltip>
 @@ -453,7 +453,7 @@
  
  				<form
  					onSubmit={form.handleSubmit}
 -					aria-label="Create workspace form"
-+					aria-label="创建工作区 form"
++					aria-label="创建工作区表单"
  					className="flex flex-col gap-10 w-full border border-border-default border-solid rounded-lg p-6"
  					data-testid="form"
  				>
-@@ -521,7 +521,7 @@
+@@ -487,7 +487,7 @@
+ 									target="_blank"
+ 									rel="noreferrer"
+ 								>
+-									View docs
++									查看文档
+ 									<span className="sr-only"> (opens in new tab)</span>
+ 								</Link>
+ 							</AlertDescription>
+@@ -521,11 +521,11 @@
  
  					<section className="flex flex-col gap-4">
  						<hgroup>
@@ -17,17 +35,60 @@
 +							<h2 className="text-xl font-semibold m-0">常规</h2>
  							<p className="text-sm text-content-secondary mt-0">
  								{permissions.createWorkspaceForAny
- 									? "Only admins can create workspaces for other users."
-@@ -642,7 +642,7 @@
+-									? "Only admins can create workspaces for other users."
+-									: "The name of your new workspace."}
++									? "仅管理员可为其他用户创建工作区。"
++									: "新工作区名称。"}
+ 							</p>
+ 						</hgroup>
+ 						<div>
+@@ -536,14 +536,14 @@
+ 									</Label>
+ 									<Input id={`${id}-version-id`} value={versionId} disabled />
+ 									<span className="text-xs text-content-secondary">
+-										This parameter has been preset, and cannot be modified.
++										该参数已预设，不能修改。
+ 									</span>
+ 								</div>
+ 							)}
+ 							<div className="flex gap-4 flex-wrap">
+ 								<div className="flex flex-col gap-2 flex-1">
+ 									<Label className="text-sm" htmlFor={`${id}-workspace-name`}>
+-										Workspace name
++										工作区名称
+ 									</Label>
+ 									<div className="flex flex-col">
+ 										<Input
+@@ -562,7 +562,7 @@
+ 											</div>
+ 										)}
+ 										<div className="flex gap-2 text-xs text-content-secondary items-center">
+-											Need a suggestion?
++											需要建议？
+ 											<Button
+ 												variant="subtle"
+ 												size="sm"
+@@ -642,16 +642,15 @@
  					{parameters.length > 0 && (
  						<section className="flex flex-col gap-9">
  							<hgroup>
 -								<h2 className="text-xl font-semibold m-0">Parameters</h2>
 +								<h2 className="text-xl font-semibold m-0">参数</h2>
  								<p className="text-sm text-content-secondary m-0">
- 									These are the settings used by your template. Immutable
- 									parameters cannot be modified once the workspace is created.
-@@ -795,7 +795,7 @@
+-									These are the settings used by your template. Immutable
+-									parameters cannot be modified once the workspace is created.
++									这些是模板使用的设置；不可变参数在创建工作区后不能修改。
+ 									<Link
+ 										href={docs(
+ 											"/admin/templates/extending-templates/dynamic-parameters",
+ 										)}
+ 									>
+-										View docs
++										查看文档
+ 									</Link>
+ 								</p>
+ 							</hgroup>
+@@ -795,7 +794,7 @@
  					<div className="flex flex-row justify-end">
  						<Button type="submit" disabled={disabled}>
  							<Spinner loading={creatingWorkspace} />
@@ -63,13 +124,27 @@
  			<ConfirmDialog
  				open={isStopConfirmOpen}
 -				title="Stop workspace"
-+				title="停止工作区"
- 				description={`Are you sure you want to stop the workspace "${workspace.name}"? This will terminate all running processes and disconnect any active sessions.`}
+-				description={`Are you sure you want to stop the workspace "${workspace.name}"? This will terminate all running processes and disconnect any active sessions.`}
 -				confirmText="Stop"
++				title="停止工作区"
++				description={`确认停止工作区“${workspace.name}”？将终止所有运行进程并断开活动会话。`}
 +				confirmText="停止"
  				onClose={() => setIsStopConfirmOpen(false)}
  				onConfirm={() => {
  					stopWorkspaceMutation.mutate({});
+@@ -640,9 +640,9 @@
+ 			{/* Restart workspace confirmation dialog */}
+ 			<ConfirmDialog
+ 				open={isRestartConfirmOpen}
+-				title="Restart workspace"
+-				description={`Are you sure you want to restart the workspace "${workspace.name}"? This will stop all running processes and delete non-persistent data.`}
+-				confirmText="Restart"
++				title="重启工作区"
++				description={`确认重启工作区“${workspace.name}”？将停止所有运行进程并删除非持久化数据。`}
++				confirmText="重启"
+ 				onClose={() => setIsRestartConfirmOpen(false)}
+ 				onConfirm={() => {
+ 					restartWorkspaceMutation.mutate({ workspace });
 --- a/src/pages/WorkspacePage/WorkspaceActions/Buttons.tsx
 +++ b/src/pages/WorkspacePage/WorkspaceActions/Buttons.tsx
 @@ -53,8 +53,8 @@

@@ -73,28 +73,6 @@ function rowsFor(view: UsageView): QuotaRow[] {
       format: (value) => formatCount(value),
       formatLimit: formatCountLimit,
     },
-    {
-      key: 'scratch',
-      label: copy.quota.scratch,
-      limit: limits.scratch_bytes,
-      used: usage.scratch_bytes,
-      reserved: reserved.scratch_bytes,
-      remaining: effective.scratch_bytes,
-      unit: '',
-      format: formatBytes,
-      formatLimit: formatBytes,
-    },
-    {
-      key: 'home',
-      label: copy.quota.home,
-      limit: limits.home_bytes,
-      used: usage.home_bytes,
-      reserved: reserved.home_bytes,
-      remaining: effective.home_bytes,
-      unit: '',
-      format: formatBytes,
-      formatLimit: formatBytes,
-    },
   ]
 }
 

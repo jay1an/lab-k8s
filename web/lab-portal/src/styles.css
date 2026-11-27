@@ -1887,3 +1887,42 @@ input:focus, select:focus, textarea:focus { outline: 2px solid #1f6feb; outline-
   .main-inner { padding: 16px 14px 32px; }
   .page-header { flex-direction: column; }
 }
+
+/* R24F: converge legacy light rules onto the graphite tokens. */
+.shell { display: flex; flex-direction: row; }
+.sidebar { width: 232px; background: #0b0f14 !important; border-right: 1px solid var(--border) !important; padding: 16px 12px !important; }
+.main { flex: 1 1 auto; min-width: 0; }
+.quota-card, .quota-card-unset, .request-summary, .panel, .node-card, .workspace-card, .pool-card, .home-card,
+.stat-row > div, .definition, .filter-chip, .chip, .duration-row, .form-grid, .form-actions {
+  background-color: var(--panel) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+.quota-card-unset { background-color: #12171e !important; border-style: dashed !important; }
+.request-summary { background-color: #12171e !important; }
+.btn-secondary, .btn { background: #21262d !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+.btn-secondary:hover:not(:disabled), .btn:hover:not(:disabled) { background: #2a313a !important; border-color: #46505e !important; }
+.btn-ghost { background: transparent !important; color: #c9d1d9 !important; }
+.btn-ghost:hover:not(:disabled) { background: #161b22 !important; }
+.btn-primary { background: #238636 !important; border-color: #2ea043 !important; color: #fff !important; }
+.btn-primary:hover:not(:disabled) { background: #2ea043 !important; }
+.chip, .filter-chip { background: #161b22 !important; border: 1px solid var(--border) !important; color: #c9d1d9 !important; }
+.chip-active, .filter-chip-active, .chip.chip-active { background: #1f6feb !important; border-color: #388bfd !important; color: #fff !important; }
+.quota-card-unset .quota-value, .quota-card .quota-value, .request-summary, .summary-value { color: var(--text) !important; }
+.data-table, .data-table tbody, .data-table tr, .data-table td { background-color: var(--panel) !important; color: var(--text) !important; }
+.data-table th { background: #0f141a !important; color: var(--muted) !important; }
+.data-table tr:hover td { background: #1b222b !important; }
+input:disabled, select:disabled, textarea:disabled, .btn:disabled { background: #161b22 !important; color: var(--muted) !important; opacity: 1; }
+.alert, .error-state, .empty-state { background: #161b22 !important; color: var(--text) !important; border-color: var(--border-strong) !important; }
+.pill { background: #21262d !important; color: #c9d1d9 !important; }
+.pill-success { background: var(--ok-weak) !important; color: #7ee787 !important; }
+.pill-warning { background: var(--warn-weak) !important; color: #e3b341 !important; }
+.pill-danger { background: var(--danger-weak) !important; color: #ff7b72 !important; }
+.pill-info { background: var(--accent-weak) !important; color: #79c0ff !important; }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #1f6feb; outline-offset: 2px; }
+@media (max-width: 760px) {
+  .shell { flex-direction: column; }
+  .sidebar { width: auto !important; position: static; min-height: 0; border-right: 0 !important; border-bottom: 1px solid var(--border) !important; }
+  .main-inner { padding: 16px 14px 32px; }
+}

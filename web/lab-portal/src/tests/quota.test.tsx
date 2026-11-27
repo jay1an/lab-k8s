@@ -37,7 +37,6 @@ describe('额度用量条', () => {
     expect(screen.getAllByRole("img", { name: /已用与启动中预留/ }).length).toBe(3)
     expect(screen.getAllByText('未开放').length).toBeGreaterThan(0)
     expect(screen.getAllByText('未配置').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('本试点未开放').length).toBeGreaterThan(0)
     expect(screen.getByText('已超出额度')).toBeInTheDocument()
   })
 

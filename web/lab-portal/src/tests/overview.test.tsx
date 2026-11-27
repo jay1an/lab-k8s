@@ -40,12 +40,11 @@ describe('中文界面与权限', () => {
     expect(within(home).getAllByText('未知').length).toBeGreaterThan(0)
   })
 
-  it('Scratch 在首页明确显示未启用而不是 0 B 可用', async () => {
+  it('Scratch 不再作为额度业务入口显示', async () => {
     enter('/lab/?mode=fixture&persona=basic')
     render(<App />)
-
-    expect((await screen.findAllByText('本试点未开放')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText('未开放').length).toBeGreaterThan(0)
+    await screen.findByText('额度')
+    expect(screen.queryByText(/本地临时存储|SCRATCH|Scratch/)).not.toBeInTheDocument()
     expect(screen.queryByText('0 B 可用')).not.toBeInTheDocument()
   })
 
