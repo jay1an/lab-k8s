@@ -288,8 +288,8 @@ function WorkspaceCard({
         <div className="definition"><dt>已分配</dt><dd>这是模板配置，不是实时用量</dd></div>
       </dl>
       {workspace.template_outdated ? (
-        <Alert tone="warning" title="模板版本较旧">
-          当前工作区使用旧模板，连接可能受影响。请先保存 checkpoint，再按管理员提供的入口更新；门户不会自动重启。
+        <Alert tone="info" title="有新版本可选">
+          当前工作区使用旧模板；需要的更新会由管理员提供入口。请自行保存 checkpoint 后择时停止并更新，门户不会自动重启或替换运行中的工作区。
           {coderHref ? <a className="btn btn-small btn-ghost" href={coderHref} target="_blank" rel="noopener noreferrer">打开 Coder 安全入口</a> : null}
         </Alert>
       ) : null}

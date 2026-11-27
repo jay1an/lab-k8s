@@ -58,3 +58,31 @@ map，不能长期硬编码。新 chunk 文件名 hash 变化不影响，因为�
   文本中无 `Agents`；截图在忽略 target。
 - 运行中的 Coder 未部署 overlay；W3 接入网关/静态服务后再做真实 `/workspaces` 验收。
 - 工作区连接 Agent、终端/Jupyter/VS Code/SSH 未触碰。
+
+## R24 常用页中文适配（固定 v2.38.7）
+
+`coder-zh.patch` 是叠加在 `coder-nav.patch` 之上的**限定 UI 节点**补丁，覆盖：
+
+- 创建工作区页：General → 常规、Parameters → 参数、Create workspace → 创建工作区；
+- 工作区列表：Workspaces → 工作区；
+- 工作区行：启动/停止工作区、停止确认按钮；
+- 工作区操作：停止/启动说明与 Stopping。
+
+不翻译用户输入、工作区名、代码、终端、日志、GPU 型号、Token、API/回调/WebSocket 语义；
+不维护完整上游 Fork、不重编 Go 后端、不升级固定版本。模板参数中文由 W3 提供，本补丁只覆盖
+上游外框。未覆盖的英文（如部分空状态、设置页/审计页文案）明确保留为残余英文。
+
+构建顺序（固定源码副本）：
+
+```sh
+patch -p1 < coder-nav.patch
+patch -p1 < coder-zh.patch
+npx pnpm@10.33.2 build
+```
+
+本次已在固定源码副本上按上述顺序实际构建 exit 0，产物在忽略目录
+`target/coder-portal-nav-assets-r24/`；未部署、未替换运行中 Coder。真实 Coder 当前入口
+哈希与构建哈希不同时，按 overlay-map 更新 old→new，不能复用旧哈希。
+
+视觉/设计归属：R24 的 Coder 风格方向参考 unslop（作者 Damir Sokolovsky，CC BY 4.0）；
+产品页面不展示该工具流程说明。

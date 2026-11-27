@@ -1,0 +1,94 @@
+--- a/src/pages/CreateWorkspacePage/CreateWorkspacePageView.tsx
++++ b/src/pages/CreateWorkspacePage/CreateWorkspacePageView.tsx
+@@ -453,7 +453,7 @@
+ 
+ 				<form
+ 					onSubmit={form.handleSubmit}
+-					aria-label="Create workspace form"
++					aria-label="创建工作区 form"
+ 					className="flex flex-col gap-10 w-full border border-border-default border-solid rounded-lg p-6"
+ 					data-testid="form"
+ 				>
+@@ -521,7 +521,7 @@
+ 
+ 					<section className="flex flex-col gap-4">
+ 						<hgroup>
+-							<h2 className="text-xl font-semibold m-0">General</h2>
++							<h2 className="text-xl font-semibold m-0">常规</h2>
+ 							<p className="text-sm text-content-secondary mt-0">
+ 								{permissions.createWorkspaceForAny
+ 									? "Only admins can create workspaces for other users."
+@@ -642,7 +642,7 @@
+ 					{parameters.length > 0 && (
+ 						<section className="flex flex-col gap-9">
+ 							<hgroup>
+-								<h2 className="text-xl font-semibold m-0">Parameters</h2>
++								<h2 className="text-xl font-semibold m-0">参数</h2>
+ 								<p className="text-sm text-content-secondary m-0">
+ 									These are the settings used by your template. Immutable
+ 									parameters cannot be modified once the workspace is created.
+@@ -795,7 +795,7 @@
+ 					<div className="flex flex-row justify-end">
+ 						<Button type="submit" disabled={disabled}>
+ 							<Spinner loading={creatingWorkspace} />
+-							Create workspace
++							创建工作区
+ 						</Button>
+ 					</div>
+ 				</form>
+--- a/src/pages/WorkspacesPage/WorkspacesPageView.tsx
++++ b/src/pages/WorkspacesPage/WorkspacesPageView.tsx
+@@ -100,7 +100,7 @@
+ 			>
+ 				<PageHeaderTitle>
+ 					<div className="flex flex-row gap-2 items-center">
+-						<span>Workspaces</span>
++						<span>工作区</span>
+ 						<WorkspaceHelpPopover />
+ 					</div>
+ 				</PageHeaderTitle>
+--- a/src/pages/WorkspacesPage/WorkspacesTable.tsx
++++ b/src/pages/WorkspacesPage/WorkspacesTable.tsx
+@@ -527,7 +527,7 @@
+ 					<PrimaryAction
+ 						onClick={() => startWorkspaceMutation.mutate({})}
+ 						isLoading={startWorkspaceMutation.isPending}
+-						label="Start workspace"
++						label="启动工作区"
+ 					>
+ 						<PlayIcon />
+ 					</PrimaryAction>
+@@ -626,9 +626,9 @@
+ 			{/* Stop workspace confirmation dialog */}
+ 			<ConfirmDialog
+ 				open={isStopConfirmOpen}
+-				title="Stop workspace"
++				title="停止工作区"
+ 				description={`Are you sure you want to stop the workspace "${workspace.name}"? This will terminate all running processes and disconnect any active sessions.`}
+-				confirmText="Stop"
++				confirmText="停止"
+ 				onClose={() => setIsStopConfirmOpen(false)}
+ 				onConfirm={() => {
+ 					stopWorkspaceMutation.mutate({});
+--- a/src/pages/WorkspacePage/WorkspaceActions/Buttons.tsx
++++ b/src/pages/WorkspacePage/WorkspaceActions/Buttons.tsx
+@@ -53,8 +53,8 @@
+ 				{requireActiveVersion
+ 					? "This template requires automatic updates on workspace startup. Contact your administrator if you want to preserve the template version."
+ 					: isRunning
+-						? "Stop workspace and restart it with the latest template version."
+-						: "Start workspace with the latest template version."}
++						? "停止后使用最新模板版本重新启动。"
++						: "使用最新模板版本启动工作区。"}
+ 			</TooltipContent>
+ 		</Tooltip>
+ 	);
+@@ -128,7 +128,7 @@
+ 			data-testid="workspace-stop-button"
+ 		>
+ 			<SquareIcon />
+-			{loading ? <>Stopping&hellip;</> : "Stop"}
++			{loading ? <>正在停止…</> : "停止"}
+ 		</TopbarButton>
+ 	);
+ };
