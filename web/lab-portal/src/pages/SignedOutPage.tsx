@@ -11,7 +11,7 @@ const STATE = 'lab-portal.logout.state'
 
 /** 仅在本次 IdP 确认回跳且实际会话已失效时显示“已退出登录”。 */
 export function SignedOutPage() {
-  const { me, loading, error, sessionExpired, reload } = usePortal()
+  const { me, loading, error, sessionExpired, reload, env } = usePortal()
   const location = useLocation()
   const [marker, setMarker] = useState<string | null>(() => {
     try {
@@ -56,6 +56,7 @@ export function SignedOutPage() {
   if (unknown) {
     return (
       <div className="standalone">
+        {env?.mode === 'fixture' ? <div className="preview-banner" role="status">演示模式：合成数据，未连接后台</div> : null}
         {banner}
         <div className="standalone-card">
           <h1>{copy.app.signedOutUnknownTitle}</h1>
@@ -77,6 +78,7 @@ export function SignedOutPage() {
   if (me) {
     return (
       <div className="standalone">
+        {env?.mode === 'fixture' ? <div className="preview-banner" role="status">演示模式：合成数据，未连接后台</div> : null}
         {banner}
         <div className="standalone-card">
           <h1>{copy.app.signedOutActiveTitle}</h1>

@@ -170,6 +170,10 @@ export function HomeCard({
 export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void }) {
   const requirement = describePoolRequirement(pool, tier)
   const closed = requirement === 'closed'
+  const isCpu = pool.id === 'cpu'
+  const hasGpu = !isCpu
+  const leaseSeconds = pool.max_lease_seconds
+  const showLease = typeof leaseSeconds === 'number' && Number.isFinite(leaseSeconds) && leaseSeconds > 0
   return (
     <article className={`pool-card${closed ? ' pool-card-closed' : ''}`}>
       <header className="pool-head">
@@ -182,25 +186,34 @@ export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; on
           : requirement === 'approval'
             ? copy.pools.approval
             : copy.pools.direct}
+        {isCpu ? ` · ${copy.pools.cpuMemory}` : null}
       </p>
-      <dl className="pool-stats">
-        <div>
-          <dt>{copy.pools.gpuModel}</dt>
-          <dd>{pool.gpu_model && pool.gpu_model !== 'none' ? pool.gpu_model : copy.pools.none}</dd>
-        </div>
-        <div>
-          <dt>{copy.pools.allocatedTotal}</dt>
-          <dd>
-            {pool.gpu_count_allocated === null || pool.gpu_count_allocated === undefined ? UNKNOWN : pool.gpu_count_allocated}
-            {' / '}
-            {pool.gpu_count_total === null || pool.gpu_count_total === undefined ? UNKNOWN : pool.gpu_count_total}
-          </dd>
-        </div>
-        <div>
-          <dt>{copy.pools.maxLease}</dt>
-          <dd>{formatDuration(pool.max_lease_seconds ?? 0)}</dd>
-        </div>
-      </dl>
+      {(hasGpu || showLease) ? (
+        <dl className="pool-stats">
+          {hasGpu ? (
+            <>
+              <div>
+                <dt>{copy.pools.gpuModel}</dt>
+                <dd>{pool.gpu_model && pool.gpu_model !== 'none' ? pool.gpu_model : copy.pools.none}</dd>
+              </div>
+              <div>
+                <dt>{copy.pools.allocatedTotal}</dt>
+                <dd>
+                  {pool.gpu_count_allocated === null || pool.gpu_count_allocated === undefined ? UNKNOWN : pool.gpu_count_allocated}
+                  {' / '}
+                  {pool.gpu_count_total === null || pool.gpu_count_total === undefined ? UNKNOWN : pool.gpu_count_total}
+                </dd>
+              </div>
+            </>
+          ) : null}
+          {showLease ? (
+            <div>
+              <dt>{copy.pools.maxLease}</dt>
+              <dd>{formatDuration(leaseSeconds)}</dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
       <div className="pool-actions">
         <button type="button" className="btn btn-primary" onClick={() => onRequest(pool)} disabled={closed}>
           {closed ? copy.pools.notAvailable : requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources}

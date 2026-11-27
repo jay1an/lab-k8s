@@ -1290,7 +1290,8 @@ textarea {
 .standalone-card {
   width: min(440px, 100%);
   padding: 26px;
-  background: #fff;
+  background: var(--panel);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: var(--shadow);

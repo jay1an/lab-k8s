@@ -166,6 +166,7 @@ export const copy = {
     closed: '未开放',
     approval: '你的等级需要审批',
     direct: '额度内可直接申请',
+    cpuMemory: 'CPU / 内存资源',
     gpuModel: 'GPU 型号',
     allocatedTotal: '已分配 / 总数',
     maxLease: '最长租期',
