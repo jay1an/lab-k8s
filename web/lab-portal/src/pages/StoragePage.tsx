@@ -47,7 +47,7 @@ export function StoragePage() {
         <ul className="plain-list">
           <li><strong>停止工作区：</strong>释放 CPU/内存/GPU，保留工作区定义，可再次启动。</li>
           <li><strong>删除工作区：</strong>移除工作区记录与配置、释放计算资源，个人磁盘文件保留。</li>
-          <li><strong>删除个人磁盘：</strong>独立的高风险操作，会删除个人文件；本轮未提供，也不会由工作区操作触发。</li>
+          <li><strong>删除个人磁盘：</strong>独立的高风险操作，会删除个人文件；门户当前不提供该操作，也不会由工作区操作触发。</li>
         </ul>
         <p className="quota-footnote">RAM、运行进程和容器可写层不承诺保留；升级/重建前请自行保存 checkpoint。个人磁盘文件保留。</p>
       </Section>

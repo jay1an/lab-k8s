@@ -372,7 +372,13 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
       ? copy.resources.eligible
       : node.workspace_eligible === null
         ? copy.resources.eligibilityUnknown
-        : null
+        : copy.resources.notEligible
+  const headerNote =
+    node.workspace_eligible === false
+      ? node.role === 'control'
+        ? roleNote
+        : copy.resources.notEligible
+      : `${roleNote} · ${eligibleText}`
 
   return (
     <article className="node-card">
@@ -380,7 +386,7 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
         <div>
           <h3>{node.name}</h3>
           <p className="muted small">
-            {roleZh(node.role)} · {roleNote}{eligibleText ? ` · ${eligibleText}` : ''}
+            {roleZh(node.role)} · {headerNote}
           </p>
         </div>
         <div className="node-badges">
