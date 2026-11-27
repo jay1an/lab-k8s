@@ -147,23 +147,129 @@
  					restartWorkspaceMutation.mutate({ workspace });
 --- a/src/pages/WorkspacePage/WorkspaceActions/Buttons.tsx
 +++ b/src/pages/WorkspacePage/WorkspaceActions/Buttons.tsx
-@@ -53,8 +53,8 @@
+@@ -41,17 +41,17 @@
+ 				>
+ 					{requireActiveVersion ? <PlayIcon /> : <RotateCcwIcon />}
+ 					{loading ? (
+-						<>Updating&hellip;</>
++						<>更新中…</>
+ 					) : isRunning ? (
+-						<>Update and restart&hellip;</>
++						<>更新并重启…</>
+ 					) : (
+-						<>Update and start&hellip;</>
++						<>更新并启动…</>
+ 					)}
+ 				</TopbarButton>
+ 			</TooltipTrigger>
+ 			<TooltipContent side="bottom" className="max-w-xs">
  				{requireActiveVersion
- 					? "This template requires automatic updates on workspace startup. Contact your administrator if you want to preserve the template version."
+-					? "This template requires automatic updates on workspace startup. Contact your administrator if you want to preserve the template version."
++					? "该模板要求工作区启动时自动更新；如需保留旧模板版本，请联系管理员。"
  					: isRunning
--						? "Stop workspace and restart it with the latest template version."
--						: "Start workspace with the latest template version."}
-+						? "停止后使用最新模板版本重新启动。"
-+						: "使用最新模板版本启动工作区。"}
- 			</TooltipContent>
- 		</Tooltip>
- 	);
-@@ -128,7 +128,7 @@
- 			data-testid="workspace-stop-button"
- 		>
- 			<SquareIcon />
--			{loading ? <>Stopping&hellip;</> : "Stop"}
-+			{loading ? <>正在停止…</> : "停止"}
+ 						? "Stop workspace and restart it with the latest template version."
+ 						: "Start workspace with the latest template version."}
+@@ -67,7 +67,7 @@
+ 	return (
+ 		<TopbarButton disabled={loading} onClick={() => handleAction()}>
+ 			<PowerIcon />
+-			{loading ? <>Activating&hellip;</> : "Activate"}
++			{loading ? <>激活中…</> : "激活"}
  		</TopbarButton>
  	);
  };
+@@ -90,7 +90,7 @@
+ 			disabled={disabled || loading}
+ 		>
+ 			<PlayIcon />
+-			{loading ? <>Starting&hellip;</> : "Start"}
++			{loading ? <>启动中…</> : "启动"}
+ 		</TopbarButton>
+ 	);
+ 
+@@ -109,7 +109,7 @@
+ 		<div className="flex gap-1 items-center">
+ 			{mainButton}
+ 			<BuildParametersPopover
+-				label="Start with build parameters"
++				label="使用构建参数启动"
+ 				workspace={workspace}
+ 				disabled={loading}
+ 			/>
+@@ -146,10 +146,10 @@
+ 				disabled={loading}
+ 			>
+ 				<RotateCcwIcon />
+-				{loading ? <>Restarting&hellip;</> : <>Restart&hellip;</>}
++				{loading ? <>重启中…</> : <>重启…</>}
+ 			</TopbarButton>
+ 			<BuildParametersPopover
+-				label="Restart with build parameters"
++				label="使用构建参数重启"
+ 				workspace={workspace}
+ 				disabled={loading}
+ 			/>
+--- a/src/modules/workspaces/DynamicParameter/DynamicParameter.tsx
++++ b/src/modules/workspaces/DynamicParameter/DynamicParameter.tsx
+@@ -142,13 +142,12 @@
+ 									<span className="flex items-center">
+ 										<Badge size="sm" variant="warning">
+ 											<TriangleAlertIcon />
+-											Immutable
++											创建后固定
+ 										</Badge>
+ 									</span>
+ 								</TooltipTrigger>
+ 								<TooltipContent className="max-w-xs">
+-									This value cannot be modified after the workspace has been
+-									created.
++									创建工作区后不能修改此值。
+ 								</TooltipContent>
+ 							</Tooltip>
+ 						</TooltipProvider>
+@@ -160,13 +159,12 @@
+ 									<span className="flex items-center">
+ 										<Badge size="sm" variant="green">
+ 											<HourglassIcon />
+-											Ephemeral
++											临时参数
+ 										</Badge>
+ 									</span>
+ 								</TooltipTrigger>
+ 								<TooltipContent className="max-w-xs">
+-									This parameter is ephemeral and will reset to the template
+-									default on workspace restart.
++									此参数在重启后会恢复为模板默认值。
+ 								</TooltipContent>
+ 							</Tooltip>
+ 						</TooltipProvider>
+@@ -178,12 +176,12 @@
+ 									<span className="flex items-center">
+ 										<Badge size="sm">
+ 											<SettingsIcon />
+-											Preset
++											预设
+ 										</Badge>
+ 									</span>
+ 								</TooltipTrigger>
+ 								<TooltipContent className="max-w-xs">
+-									Preset parameters cannot be modified.
++									预设参数不能修改。
+ 								</TooltipContent>
+ 							</Tooltip>
+ 						</TooltipProvider>
+@@ -195,12 +193,12 @@
+ 									<span className="flex items-center">
+ 										<Badge size="sm">
+ 											<LinkIcon />
+-											URL Autofill
++											可从链接预填
+ 										</Badge>
+ 									</span>
+ 								</TooltipTrigger>
+ 								<TooltipContent className="max-w-xs">
+-									Autofilled from the URL.
++									由链接自动预填。
+ 								</TooltipContent>
+ 							</Tooltip>
+ 						</TooltipProvider>

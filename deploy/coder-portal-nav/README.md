@@ -86,3 +86,15 @@ npx pnpm@10.33.2 build
 
 视觉/设计归属：R24 的 Coder 风格方向参考 unslop（作者 Damir Sokolovsky，CC BY 4.0）；
 产品页面不展示该工具流程说明。
+
+## R24G 干净交付目录
+
+- `/home/jay1an/coder/worktrees/w4-round6-joint/target/coder-portal-nav-r24g/`
+  - `index.html` 引用本次真实入口 `/assets/index-BFe2MSiB.js`、`/assets/index-DTBeDh2s.css`；
+  - `assets/` 为该入口引用的全部 chunks/CSS；
+  - `overlay-map.json`：旧固定入口 `index-qvI9HJFv.js`（以及旧导航构建
+    `index-Cs7s5Jlh.js`）→ `index-BFe2MSiB.js`；旧 CSS → `index-DTBeDh2s.css`；
+  - `BUILD.md`：固定 v2.38.7、nav→zh 补丁次序与构建命令。
+- `coder-zh.patch` 另覆盖 `DynamicParameter.tsx`：创建后固定/临时参数/预设/可从链接预填；
+  以及详情页 Update and restart/Update and start/Start/Restart/Cancel 等主按钮。
+- 所有 index 引用已用脚本核对存在；未混入多轮旧 index/CreateWorkspace/DynamicParameter 旧 chunk。
