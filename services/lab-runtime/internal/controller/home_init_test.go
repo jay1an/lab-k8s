@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -208,8 +209,84 @@ func TestHomeInitScriptCreatesAndRemovesOwnedProbe(t *testing.T) {
 	if data, err := os.ReadFile(existing); err != nil || string(data) != "keep" {
 		t.Fatalf("existing file changed: %q %v", data, err)
 	}
-	left, err := filepath.Glob(filepath.Join(dir, ".lab-home-init-*"))
+	dev := filepath.Join(dir, "dev")
+	info, err := os.Stat(dev)
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("new dev must be 0700: %v %v", info, err)
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || int(stat.Uid) != os.Getuid() || int(stat.Gid) != os.Getgid() {
+		t.Fatalf("new dev has wrong numeric owner: %v", info)
+	}
+	left, err := filepath.Glob(filepath.Join(dev, ".lab-home-init-*"))
 	if err != nil || len(left) != 0 {
 		t.Fatalf("probe directory was not removed: %v %v", left, err)
+	}
+}
+
+func TestHomeInitScriptRepairsOnlyEmptyUnwritableLegacyDev(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("non-root probe test")
+	}
+	run := func(dir string) error {
+		const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+		task := &policy.HomeTask{TaskID: "task-script", CoderUserID: testUser, Namespace: testNS, Attempt: 1}
+		_, pod := HomeInitPodObject(image, task, "home-claim", "pvc-uid", testNS, int64(os.Getuid()), int64(os.Getgid()))
+		script := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["command"].([]any)[2].(string)
+		return exec.Command("/bin/sh", "-c", strings.ReplaceAll(script, "/home", dir)).Run()
+	}
+	// Empty but non-writable legacy dir: preserve it, create a registered-identity dev.
+	legacy := t.TempDir()
+	if err := os.Mkdir(filepath.Join(legacy, "dev"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(legacy); err != nil {
+		t.Fatalf("empty legacy dev was not repaired: %v", err)
+	}
+	backups, _ := filepath.Glob(filepath.Join(legacy, ".dev-before-r26-*"))
+	if len(backups) != 1 {
+		t.Fatalf("legacy dev was not preserved: %v", backups)
+	}
+	info, err := os.Stat(filepath.Join(legacy, "dev"))
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("repaired dev = %v %v", info, err)
+	}
+	// Existing writable dev with data is left untouched.
+	existing := t.TempDir()
+	dev := filepath.Join(existing, "dev")
+	if err := os.Mkdir(dev, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dev, "data.txt")
+	if err := os.WriteFile(file, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(existing); err != nil {
+		t.Fatalf("existing dev rejected: %v", err)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "keep" {
+		t.Fatalf("existing data changed: %q %v", data, err)
+	}
+	// Symlink and non-empty non-writable dirs are refused.
+	link := t.TempDir()
+	if err := os.Symlink(existing, filepath.Join(link, "dev")); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(link); err == nil {
+		t.Fatal("symlink dev was accepted")
+	}
+	nonEmpty := t.TempDir()
+	nonEmptyDev := filepath.Join(nonEmpty, "dev")
+	if err := os.Mkdir(nonEmptyDev, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nonEmptyDev, "keep"), []byte("x"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(nonEmptyDev, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(nonEmptyDev, 0o755) })
+	if err := run(nonEmpty); err == nil {
+		t.Fatal("non-empty non-writable dev was accepted")
 	}
 }

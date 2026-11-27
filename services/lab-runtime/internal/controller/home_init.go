@@ -93,12 +93,48 @@ func HomeInitPodObject(image string, task *policy.HomeTask, claim, pvcUID, names
 	}
 	script := fmt.Sprintf(`set -eu
 test -d /home
-probe="/home/.lab-home-init-$$"
+new_dev=0
+dev=/home/dev
+if [ -L "$dev" ]; then
+  echo "refusing symlink Home/dev" >&2
+  exit 1
+fi
+if [ -e "$dev" ]; then
+  [ -d "$dev" ] || { echo "Home/dev is not a directory" >&2; exit 1; }
+  if [ -w "$dev" ]; then
+    # Existing usable directory (including an already-repaired dev): keep all files.
+    :
+  else
+    # A legacy empty root-owned dev: preserve it under a bounded backup name and
+    # create the registered-identity dev. Never chown/remove existing files.
+    [ -z "$(find "$dev" -mindepth 1 -maxdepth 1 -print -quit)" ] || {
+      echo "Home/dev is not writable and not empty; administrator repair required" >&2
+      exit 1
+    }
+    backup="/home/.dev-before-r26-$(date -u +%%Y%%m%%dT%%H%%M%%SZ)-$$"
+    if mv "$dev" "$backup"; then
+      mkdir -m 700 "$dev" || { [ -d "$dev" ] && [ -w "$dev" ] || exit 1; }
+      new_dev=1
+    else
+      # Concurrent initialization may have installed the new dev; accept only
+      # a usable directory, never silently continue on the old unwritable one.
+      [ -d "$dev" ] && [ -w "$dev" ] || { echo "cannot replace legacy Home/dev" >&2; exit 1; }
+    fi
+  fi
+else
+  mkdir -m 700 "$dev" || { [ -d "$dev" ] && [ -w "$dev" ] || exit 1; }
+  new_dev=1
+fi
+if [ "$new_dev" = 1 ]; then
+  [ "$(stat -c %%u "$dev")" = "%d" ] || { echo "Home/dev owner is not the registered uid" >&2; exit 1; }
+  [ "$(stat -c %%g "$dev")" = "%d" ] || { echo "Home/dev group is not the registered gid" >&2; exit 1; }
+fi
+probe="$dev/.lab-home-init-$$"
 mkdir "$probe"
 owner="$(stat -c %%u "$probe")"
 group="$(stat -c %%g "$probe")"
 rmdir "$probe"
-[ "$owner" = "%d" ] && [ "$group" = "%d" ]`, uid, gid)
+[ "$owner" = "%d" ] && [ "$group" = "%d" ]`, uid, gid, uid, gid)
 	return name, map[string]any{
 		"apiVersion": "v1", "kind": "Pod",
 		"metadata": map[string]any{"name": name, "namespace": namespace, "labels": labels},
