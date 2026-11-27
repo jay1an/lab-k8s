@@ -132,7 +132,7 @@ def main():
     def bounded_subprocess(*args, **kwargs):
         kwargs.setdefault("timeout", 120)
         return subprocess.run(*args, **kwargs)
-    backup.subprocess = SimpleNamespace(run=bounded_subprocess)
+    backup.subprocess = SimpleNamespace(run=bounded_subprocess, PIPE=subprocess.PIPE)
     previous_umask = os.umask(0o077)
     try:
         backup.backup_policy(bundle)
