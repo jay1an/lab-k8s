@@ -11,4 +11,5 @@ it('shows CPU pool capabilities without GPU rows or a fabricated zero duration',
   expect(screen.queryByText('GPU 型号')).not.toBeInTheDocument()
   expect(screen.queryByText('已分配 / 总数')).not.toBeInTheDocument()
   expect(screen.queryByText('0 秒')).not.toBeInTheDocument()
+  expect(screen.getByRole('article').textContent).not.toMatch(/GPU|显卡/)
 })
