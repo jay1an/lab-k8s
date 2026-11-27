@@ -25,7 +25,7 @@ python3 test_render.py
 - ingress/egress 仅两个 owner 的 `app == "coder-workspace"` Pod 之间 **ICMP echo/reply**
   （type 8/0）；不开放两 owner 间 TCP/UDP 业务端口；不同 owner 仍隔离。
 - `192.168.1.5/32` 双向 ICMP；显式配置的 dev host TCP/UDP 端口（示例 22，按实际修改）。
-- 同 owner UDP（现有 Kubernetes 策略已允许同 owner TCP）；不扩大到其它 owner。
+- 同 owner UDP 双向（ingress+egress；现有 Kubernetes 策略只允许同 owner TCP）；不扩大到其它 owner。
 - 公网 TCP 80/443/9418，目标 `notNets` 排除 10/8、172.16/12、192.168/16、169.254/16、
   127/8；不包含 NFS/Postgres/API/DB 端口，不出现 `0.0.0.0/0` 裸放行。
 - 可选 STUN UDP 3478/19302 仅公网（默认关闭）；保留 DERP 兜底，不保证 NAT 下直连。

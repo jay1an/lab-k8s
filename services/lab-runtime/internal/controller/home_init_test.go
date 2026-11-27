@@ -223,24 +223,49 @@ func TestHomeInitScriptCreatesAndRemovesOwnedProbe(t *testing.T) {
 	}
 }
 
-func TestHomeInitScriptRepairsOnlyEmptyUnwritableLegacyDev(t *testing.T) {
+func TestHomeInitScriptRepairsOnlyEmptyRootLegacyDev(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("non-root probe test")
 	}
-	run := func(dir string) error {
+	run := func(dir string, rootOwner bool) error {
 		const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 		task := &policy.HomeTask{TaskID: "task-script", CoderUserID: testUser, Namespace: testNS, Attempt: 1}
 		_, pod := HomeInitPodObject(image, task, "home-claim", "pvc-uid", testNS, int64(os.Getuid()), int64(os.Getgid()))
 		script := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["command"].([]any)[2].(string)
-		return exec.Command("/bin/sh", "-c", strings.ReplaceAll(script, "/home", dir)).Run()
+		cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(script, "/home", dir))
+		if rootOwner {
+			bin := t.TempDir()
+			dev := filepath.Join(dir, "dev")
+			wrapper := "#!/bin/sh\nif [ \"$1\" = \"-c\" ] && [ \"$2\" = \"%u\" ] && [ \"$3\" = \"" + dev + "\" ]; then echo 0; else exec /usr/bin/stat \"$@\"; fi\n"
+			if err := os.WriteFile(filepath.Join(bin, "stat"), []byte(wrapper), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Logf("script output: %s", out)
+		}
+		return err
 	}
-	// Empty but non-writable legacy dir: preserve it, create a registered-identity dev.
+	// A user's own empty 0555 dir is intentional: reject, never rename.
+	own := t.TempDir()
+	if err := os.Mkdir(filepath.Join(own, "dev"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(own, false); err == nil {
+		t.Fatal("user-owned unwritable dev was renamed")
+	}
+	if backups, _ := filepath.Glob(filepath.Join(own, ".dev-before-r26-*")); len(backups) != 0 {
+		t.Fatalf("user-owned dev was preserved as a backup unexpectedly: %v", backups)
+	}
+	// A simulated confirmed root-owned empty legacy dev is preserved and replaced.
 	legacy := t.TempDir()
 	if err := os.Mkdir(filepath.Join(legacy, "dev"), 0o555); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(legacy); err != nil {
-		t.Fatalf("empty legacy dev was not repaired: %v", err)
+	if err := run(legacy, true); err != nil {
+		t.Fatalf("root-owned empty legacy dev was not repaired: %v", err)
 	}
 	backups, _ := filepath.Glob(filepath.Join(legacy, ".dev-before-r26-*"))
 	if len(backups) != 1 {
@@ -260,7 +285,7 @@ func TestHomeInitScriptRepairsOnlyEmptyUnwritableLegacyDev(t *testing.T) {
 	if err := os.WriteFile(file, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(existing); err != nil {
+	if err := run(existing, false); err != nil {
 		t.Fatalf("existing dev rejected: %v", err)
 	}
 	if data, err := os.ReadFile(file); err != nil || string(data) != "keep" {
@@ -271,7 +296,7 @@ func TestHomeInitScriptRepairsOnlyEmptyUnwritableLegacyDev(t *testing.T) {
 	if err := os.Symlink(existing, filepath.Join(link, "dev")); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(link); err == nil {
+	if err := run(link, false); err == nil {
 		t.Fatal("symlink dev was accepted")
 	}
 	nonEmpty := t.TempDir()
@@ -286,7 +311,7 @@ func TestHomeInitScriptRepairsOnlyEmptyUnwritableLegacyDev(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(nonEmptyDev, 0o755) })
-	if err := run(nonEmpty); err == nil {
+	if err := run(nonEmpty, false); err == nil {
 		t.Fatal("non-empty non-writable dev was accepted")
 	}
 }

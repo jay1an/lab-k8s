@@ -43,6 +43,10 @@ spec:
       nets:
       - 192.168.1.5/32
   - action: Allow
+    protocol: UDP
+    source:
+      selector: app == "coder-workspace"
+  - action: Allow
     protocol: TCP
     source:
       nets:
@@ -164,6 +168,10 @@ spec:
     source:
       nets:
       - 192.168.1.5/32
+  - action: Allow
+    protocol: UDP
+    source:
+      selector: app == "coder-workspace"
   - action: Allow
     protocol: TCP
     source:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Render narrowly-scoped Calico policies for the R26 pilot; never apply."""
-import argparse, json, re, sys
+import argparse, ipaddress, json, re, sys
 import yaml
 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -16,7 +16,7 @@ def ports(value, field, allow_empty=False):
         raise ValueError(f"{field} must be a non-empty integer port list")
     out = []
     for p in value:
-        if not isinstance(p, int) or p < 1 or p > 65535:
+        if isinstance(p, bool) or not isinstance(p, int) or p < 1 or p > 65535:
             raise ValueError(f"{field} has invalid port {p!r}")
         if p in RESTRICTED:
             raise ValueError(f"{field} must not include restricted port {p}")
@@ -40,6 +40,9 @@ def policy(owner, owners, dev_ip, dev_ports, public_ports, stun_ports):
         {"action": "Allow", "protocol": "ICMP", "icmp": {"type": 0, "code": 0},
          "source": {"nets": [dev_ip + "/32"]}},
     ]
+    # Same-owner UDP is bidirectional; existing Kubernetes policy covers TCP
+    # only, so both ingress and egress must be added here.
+    ingress.append({"action": "Allow", "protocol": "UDP", "source": {"selector": selector}})
     if dev_ports:
         ingress.append({"action": "Allow", "protocol": "TCP",
                         "source": {"nets": [dev_ip + "/32"]}, "destination": {"ports": dev_ports}})
@@ -85,8 +88,12 @@ def render(cfg):
         raise ValueError("pilot owners must be two distinct real UUIDs")
     dev = cfg.get("dev_host", {})
     dev_ip = dev.get("ip")
-    if not isinstance(dev_ip, str) or not re.match(r"^([0-9]{1,3}\.){3}[0-9]{1,3}$", dev_ip):
-        raise ValueError("dev_host.ip must be one exact IPv4")
+    try:
+        parsed = ipaddress.ip_address(dev_ip) if isinstance(dev_ip, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.version != 4 or str(parsed) != dev_ip:
+        raise ValueError("dev_host.ip must be one exact canonical IPv4 address")
     dev_ports = ports(dev.get("ports", []), "dev_host.ports", allow_empty=True)
     public_ports = ports(cfg.get("public_egress_ports"), "public_egress_ports")
     stun = cfg.get("stun", {})

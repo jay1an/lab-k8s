@@ -883,6 +883,8 @@ resource "kubernetes_deployment_v1" "workspace" {
             printf '%s:x:%s:\n' "$USER" "$gid" >> /tmp/coder-group
             export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
             export NSS_WRAPPER_PASSWD=/tmp/coder-passwd NSS_WRAPPER_GROUP=/tmp/coder-group
+            LAB_HOME="$HOME"; export LAB_HOME
+            ${file("${path.module}/scripts/ensure-dev.sh")}
             ${coder_agent.workspace.init_script}
           SCRIPT
           ]
