@@ -13,7 +13,7 @@ export function StoragePage() {
     <>
       <PageHeader
         title="个人磁盘"
-        description="Home 与个人 SSD 已合并为一份共享空间；本人多个工作区共用容量，停止或删除工作区不会删除文件。审批、实际容量与备份状态都在本页。"
+        description="个人磁盘挂载在 /home/<用户名>；本人多个工作区共用一份容量，停止或删除工作区不会删除文件。审批、实际容量与备份状态都在本页。"
         actions={<Link className="btn btn-ghost" to="/">{copy.common.backToOverview}</Link>}
       />
       <Section title="路径" description="短用户名由服务端登记；显示名变化不会自动迁移路径。">
@@ -44,7 +44,12 @@ export function StoragePage() {
             </tbody>
           </table>
         </div>
-        <p className="quota-footnote">训练进程内存和未保存状态不会保留；升级/重建前请自行保存 checkpoint。Home 文件保留。</p>
+        <ul className="plain-list">
+          <li><strong>停止工作区：</strong>释放 CPU/内存/GPU，保留工作区定义，可再次启动。</li>
+          <li><strong>删除工作区：</strong>移除工作区记录与配置、释放计算资源，个人磁盘文件保留。</li>
+          <li><strong>删除个人磁盘：</strong>独立的高风险操作，会删除个人文件；本轮未提供，也不会由工作区操作触发。</li>
+        </ul>
+        <p className="quota-footnote">RAM、运行进程和容器可写层不承诺保留；升级/重建前请自行保存 checkpoint。个人磁盘文件保留。</p>
       </Section>
     </>
   );

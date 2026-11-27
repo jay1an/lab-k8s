@@ -25,7 +25,7 @@ describe("个人磁盘", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "个人磁盘", level: 1 })).toBeInTheDocument();
     expect((await screen.findAllByText("未知")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/本人多个工作区共用容量/)).toBeInTheDocument();
+    expect(screen.getByText(/本人多个工作区共用一份容量/)).toBeInTheDocument();
     expect(await screen.findByText("尚未成功备份")).toBeInTheDocument();
     expect(screen.getByText(/排队中/)).toBeInTheDocument();
     expect(screen.queryByText("0 B")).not.toBeInTheDocument();

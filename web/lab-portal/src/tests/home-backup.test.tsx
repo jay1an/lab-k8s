@@ -55,7 +55,7 @@ describe("个人空间 Home 备份", () => {
   it("未配置/服务不可用时禁用并要求先配置", async () => {
     state.api.getMyHomeBackupSettings.mockRejectedValue(new ApiError({ status: 404, code: "NOT_FOUND", message: "not configured" }));
     render(<App />);
-    expect(await screen.findByText("Home 备份暂不可用")).toBeInTheDocument();
+    expect(await screen.findByText("个人磁盘备份暂不可用")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "立即备份" })).not.toBeInTheDocument();
   });
 });

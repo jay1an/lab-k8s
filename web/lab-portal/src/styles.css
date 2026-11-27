@@ -1926,3 +1926,19 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .sidebar { width: auto !important; position: static; min-height: 0; border-right: 0 !important; border-bottom: 1px solid var(--border) !important; }
   .main-inner { padding: 16px 14px 32px; }
 }
+
+/* R25: resource summary/nested cards inherit graphite tokens. */
+.summary-card, .node-metric, .connection-row, .gpu-details, .gpu-card, .node-card .summary-card,
+.node-card .node-metric, .node-card .connection-row {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+.summary-card .summary-value, .node-metric dd, .connection-row, .connection-title, .node-metric .summary-value {
+  color: var(--text) !important;
+}
+.summary-label, .node-metric dt, .connection-meta, .connection-desc {
+  color: var(--muted) !important;
+}
+.node-metric .meter-track, .summary-card .meter-track { background: #21262d !important; }
+.node-metric .meter-fill, .summary-card .meter-fill { background: var(--accent) !important; }

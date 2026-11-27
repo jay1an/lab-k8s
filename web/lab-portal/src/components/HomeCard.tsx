@@ -147,7 +147,7 @@ export function HomeCard({
 
       <p className="muted small">
         {disk?.status === 'fresh' && disk.observed_at ? `用量采集于 ${formatDateTime(disk.observed_at)}` : null}
-        {disk?.status === 'stale' && disk.observed_at ? `上次采集 ${formatDateTime(disk.observed_at)}（已过期）` : null}
+        {disk?.status === 'stale' && disk.observed_at ? `上次采集 ${formatDateTime(disk.observed_at)}（非实时，已过期）` : null}
         {!disk || disk.status === 'unavailable' ? '用量暂未采集；不影响容量配置与工作区。' : null}
         {diskAvailable !== null ? ` · 可用 ${formatBytes(diskAvailable)}` : ''}
       </p>
