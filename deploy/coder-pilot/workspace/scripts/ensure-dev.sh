@@ -2,6 +2,7 @@
 # R26 workspace startup: normalize the trusted personal Home/dev as the
 # registered non-root user. Preserve all data; never chown/chmod recursively.
 set -eu
+(
 home="$LAB_HOME"
 dev="$home/dev"
 
@@ -80,3 +81,4 @@ rmdir "$probe"
   echo "R26: Home/dev probe ownership is not the registered identity" >&2
   exit 1
 }
+)
