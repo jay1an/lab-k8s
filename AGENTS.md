@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R25F已独立复测通过并合流，只原W5开始定向验收**：读 `docs/reports/COORDINATOR-R25F-ACCEPTED.md` 和 `workers/R25-W5-integrated-acceptance.md`。被验收完整ref21ba61c（产品f634c3e），W2基础+修订中央3771376/6a9d8ff，W4基础+修订2b0e950/f634c3e。独立新PG无skip：原Store/HTTP两项与4故障回退全过，metadata超时5.18秒返stale；节点资格1和主题4也过，不重复上轮12UI/截图。W5仅在该同一ref验本轮缓存持久/Store服务重建/隔离/超时/显示/候选可读性，不新worker/自动消息，W1-W4无新任务。尚未构建/迁移生产库/部署，线上R24G；真实a2首采集启动计划仍待用户明确选择，普通OK不作为启动许可，不启停工作区，不重跑旧trial/NAS/SHA/全矩阵。W5通过后只需Policy/Portal联合包，不Runtime/Coder资产重编；保.kube/W5/个人盘文件/预算/旧路由。
+
 - **R25验收未整体通过，仅原W2/W4并行R25F小修；W5后置**：读 `docs/reports/COORDINATOR-R25-REVIEW.md` 与workers/R25F-W2、R25F-W4。W2 8ad1723基础Store/HTTP两例已在中央独立新PG/随机库通过无skip，但新4个HTTP故障回退(ListOwn错误/无效JSON/metadata耗尽ctx/reader=nil)均unavailable/null，应返回已存同卷stale值，需消除early return/过期ctx。复现scripts/review/r25-regressions/run-policy.py --source其树，自启停专用回环PG不连共享库。W4 904f744配色4项/12UI及资源桌面和磁盘窄屏截图已看过；新1UI发现全局隐藏eligible=false让计算节点丢不可接收提示，按run-portal.py单例小修，只控制节点同义去重。无需重做CSS/截图/Coder资产；不要忽略用例只称报告全绿。尚未合产品/部署/迁移/构建，线上R24G保持；两小修齐后统筹合流再原W5验，不新worker/自动消息/W1/W3任务。a1/a2最新stopped，首份采集a2启动计划尚无用户答复，不将worker完成当启动授权。保.kube/W5/文件/预算/旧路由，不NAS/SHA/历史矩阵。
 
 - **R25用户页面反馈：资源页配色确有遗漏，原W2/W4新提示词已备可并行；W5后置**：读 `docs/coordination/workers/ROUND25-USER-REVIEW.md` 与相邻R25-W2/R25-W4。截图.summary-card白底#fbfbfd/.node-metric#fff配浅字，中央r25-resource-theme-check.cjs四项失败1.14/2.98/1.18/3.08，不再让用户清缓存或冒称视觉全过。W4修共享卡/连接卡与生命周期说明；W2持久最后有效owner+卷用量，停止后stale显示数值原采集时刻，未采集仍null，不加后台广权/把Longhorn实际物理占用当used。W4可先fixture并行、最后等W2小契约，W5仅两者合流后本轮定向验；W1/W3无新任务，不新worker/自动发。**当前实时查到a1/a2已均stopped、旧e443，非上轮running**；只读SSH代码在状态检查即退出，无启动/文件写。target/review-r25/usage-first-sample-plan.json已备a2新版e283正常启动(1CPU2Gi/无GPU/原host)，异步已问用户是否现在启动；无答复不执行，a1不动，个人盘READY/1Gi。普通ok不当重启许可。现网R24G保持，尚无本轮Root/部署/库迁移，保.kube/W5/预算/文件/旧路由。
