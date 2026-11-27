@@ -1,4 +1,4 @@
-**R24：中文无Scratch模板已上线，W4界面候选仍需小修。** [验收与实际发布](reports/COORDINATOR-R24-REVIEW.md)。W3通过，active=e283bcd3…，正常成员已实读5项中文参数、无Scratch，20PVC/2运行Pod保持；a1/a2仍旧构建/在线，不重启。Runtime初始化workingDir修订已接收但镜像未更新。W4深色候选存在浅底浅字（两项约1.1:1）及创建页核心英文遗漏，未合入/发布，仅原W4继续R24F；其余worker无新任务。原dev写入已修，不重复repair、旧NAS矩阵或全stop；真实盘用量仍待择时更新workspace模板。
+**R24F：Portal主题/交互已接收，等原W4补Coder中文交付后统一发布。** [本轮结果](reports/COORDINATOR-R24F-REVIEW.md)。两项配色检查、7+14页面回归及正式构建通过，Runtime/Portal缓存镜像已准备但未导入/部署。Coder共享Immutable/URL Autofill仍英文，资产混多轮入口/旧map，报告截图文件未交到共享路径，只原W4收口，其他worker无新活。中文无Scratch模板e283已上线，运行工作区/盘/预算保持，不重启或重跑旧矩阵；实际磁盘用量仍待择时更新实例。
 
 **R22K：CPU试点真实连接通过，进入用户网页验收。** [实际结果与边界](reports/COORDINATOR-R22K-LIVE.md)。新网关/模板已生效，Agent connected；普通用户SSH、真实网页终端命令、VS Code Web owner页面及跨用户404均过。三测试实例全停止、六预留自动释放，Home/文件/NAS备份保留。可用r22a启动r22-home-a1验收页面；旧工作区先正常更新模板再启动。全worker本轮无新任务，不重复已过矩阵；GPU/Jupyter/自动备份与通用新用户CA自动配置仍后续。
 

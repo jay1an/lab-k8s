@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R24F Portal已接收合入，原W4只补中文共享标签/真实交付；尚未发布UI**：读 `docs/reports/COORDINATOR-R24F-REVIEW.md` 和 `R24G-W4-artifact-handoff.md`。W4已合794b1f4/0fd1662，主题对比14.64/15.23、R23七项+本轮14UI过，正式Portal构建过；target/prepare-ui-r24已备Runtime/Portal缓存镜像，未Root导入/部署。中文源码/资产仍DynamicParameter Immutable/URL Autofill；旧资产目录混3入口且map仍旧index-Cs7s5Jlh，需新干净index/assets/map明确根引用。报告三截图在worker/中央/上级coder目标均无文件，未视觉验；要交真实绝对路径或更正未做。Portal不再返工，仅原W4R24G收口；W3/W1/W2/W5无新任务，不新worker/自动消息，等齐后一次准备两镜像+静态资产Root步骤，不零散叫用户导入。e283中文无Scratch模板已active，不重复操作；运行a1/a2/预算/盘/.kube/W5保留，不重启/repair/旧trial/矩阵/SHA。以下W4配色失败口径已过时。
+
 - **R24验收：W3已过且中文无Scratch模板已上线，只原W4小修**：读 `docs/reports/COORDINATOR-R24-REVIEW.md`、`docs/coordination/workers/R24F-W4-readable-theme.md`。W3合56e0f16/08017e1，Go init/准入、tf validate/fmt/import5过；现active=e283bcd3-5c8e-4445-bac7-a6ee7b1b9101，成员实读5中文参数/no scratch。旧20PVC/2Pod保持，a1/a2仍e443/running/connected，不重启，个人盘未动。Runtime workingDir源码修订已接收但镜像尚未发布，后与UI统一准备；不重复repair或旧trial。W4未合入/上线：CSS尾部覆盖留浅底浅字，quota/request对比1.14/1.12，两项中央r24-theme-check.cjs失败；flex里grid无效，中文补丁漏创建页核心名称/Immutable/说明/停止正文等。只原W4 R24F收尾，W3/W1/W2/W5无新任务，不新worker/自动消息/重做旧矩阵/SHA。后续界面缺真实浏览器截图要如实列边界，先候选预览，不发布低对比版本。保.kube/W5/预算/数据/旧路由。
 
 - **R24用户反馈已查并修空dev；原W3/W4可并行，未自动发工**：读 `docs/coordination/R24-UI-STORAGE-REVIEW.md`。r22a盘RWX/1Gi/单副本t4-01 /data/longhorn、NAS nas-main整盘备份；Home是挂载路径，scratch实际0/未挂载但表单遗留。用户不能写因为空dev为root:root0755，统筹以本人UID31011保留空旧目录并建0700新dev，a1/a2跨节点fsync读写过；无sudo/重启/递归chown，别重跑repair工具。init挂/home无workingDir是待验证来源；根0777长期收敛未做。原W3 R24移除可见scratch+中文参数+init路径/权限回归，原W4 R24按用户指定Coder样式与已装unslop改中文Portal/常用Coder外框，轻量静态适配保官方后端/单OIDC/返回门户/隐藏AI。两人同时开始，W3小ref后W4统一术语；W1/W2/W5无新轮，不新worker，不自动消息。未来真实磁盘指标仍须择时更新重启一个WS，不动当前实例/预算/盘/.kube/W5。技能已安装下轮自动可用，路径.codex/skills/unslop。以下R23无新活以本条派工覆盖。
