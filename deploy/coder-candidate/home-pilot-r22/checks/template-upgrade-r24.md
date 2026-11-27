@@ -25,8 +25,9 @@ tar -xOf ... ./main.tf | grep -E 'personal_disk_usage_v1|scratch_gib|CPU（'
 1. Upload the new tar via official `POST /api/v2/files`; create a **new templateversion tied to
    `68050cc3-...`** (same image catalog/environment/variables, gateway `.205`), poll provisioner
    `succeeded`, read back fields: no Scratch parameter, Chinese display/validation, metadata.
-2. Add the new version ID (and preserve `e4438569`/`2a17498c` if still needed) to the Policy
-   template/version whitelist **before** switching active. Do not widen to all versions/orgs.
+2. Keep the existing approved template-to-CPU mapping and official build/version validation.
+   This deployment has no editable static version whitelist: do not invent a database update.
+   Verify the new version belongs to the same approved template before switching active.
 3. Switch only this template's active version via the controlled
    `PATCH /api/v2/templates/{id}/versions` / approved UI action; read back active version and ACL.
    New workspace creation uses the new version; old versions remain for rollback.
@@ -36,8 +37,8 @@ tar -xOf ... ./main.tf | grep -E 'personal_disk_usage_v1|scratch_gib|CPU（'
 For each existing a1/a2 (e443 or 2a17498c), in an approved user/coordinator window:
 
 - record current template/version/build and Home PVC/PV IDs; do not delete anything;
-- use the normal Coder update/restart-to-new-build path only after the new version is active and
-  the Policy whitelist includes it; never patch the live Pod directly;
+- use the normal Coder update/restart-to-new-build path only after the reviewed version is active
+  on the approved template; never patch the live Pod directly;
 - after the new build verify Agent connected, `/home/<short>` is the same Home volume, files
   persist, `personal_disk_usage_v1` reports the same mount, no `/scratch`, and UID/GID unchanged;
 - failure: switch template active version back to e443 (or previous approved version) and

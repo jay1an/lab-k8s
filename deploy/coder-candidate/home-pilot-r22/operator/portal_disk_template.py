@@ -18,6 +18,7 @@ from portal_disk_release import preserved
 BUNDLE = ROOT / "target/prepare-portal-r23"
 TEMPLATE = "68050cc3-94a0-4f31-95ba-8cefacb957fd"
 OLD = "e4438569-8a58-40f8-a4c7-f04670f7946d"
+VERSION_NAME_PREFIX = "r23-disk-"
 
 
 def same_variables(old, new):
@@ -128,7 +129,7 @@ def main():
         # Official UploadResponse uses `hash` for the file UUID.
         file_id = str(uuid.UUID(uploaded["hash"]))
         version, _ = api.call("POST", "/api/v2/organizations/" + old["job"]["organization_id"] + "/templateversions",
-            {"template_id": TEMPLATE, "name": "r23-disk-" + uuid.uuid4().hex[:8], "storage_method": "file",
+            {"template_id": TEMPLATE, "name": VERSION_NAME_PREFIX + uuid.uuid4().hex[:8], "storage_method": "file",
              "file_id": file_id, "provisioner": "terraform", "user_variable_values": values}, expected=(201,))
         prepared = {"template_id": TEMPLATE, "old_version_id": OLD, "new_version_id": version["id"],
                     "file_id": file_id, "source_reused": False, "active_switched": False,

@@ -1,4 +1,4 @@
-**R24用户反馈：dev写入已修，模板/中文界面改版交原W3/W4并行。** [证据、磁盘口径与提示词](coordination/R24-UI-STORAGE-REVIEW.md)。r22a空dev原root0755不可写，现本人权限修为31011/0700且双实例跨节点fsync过，无启停。个人Home即1Gi Longhorn RWX盘，副本t4-01、备份新NAS；Scratch实际未用但表单仍需删除。原W3修模板和init工作目录、中文参数，原W4按Coder/unslop做中文Portal与常用Coder UI适配；W1/W2/W5无新轮。不改预算/个人文件/运行Pod，不重做NAS矩阵。R23已上线；真实用量仍待择时更新workspace模板。
+**R24：中文无Scratch模板已上线，W4界面候选仍需小修。** [验收与实际发布](reports/COORDINATOR-R24-REVIEW.md)。W3通过，active=e283bcd3…，正常成员已实读5项中文参数、无Scratch，20PVC/2运行Pod保持；a1/a2仍旧构建/在线，不重启。Runtime初始化workingDir修订已接收但镜像未更新。W4深色候选存在浅底浅字（两项约1.1:1）及创建页核心英文遗漏，未合入/发布，仅原W4继续R24F；其余worker无新任务。原dev写入已修，不重复repair、旧NAS矩阵或全stop；真实盘用量仍待择时更新workspace模板。
 
 **R22K：CPU试点真实连接通过，进入用户网页验收。** [实际结果与边界](reports/COORDINATOR-R22K-LIVE.md)。新网关/模板已生效，Agent connected；普通用户SSH、真实网页终端命令、VS Code Web owner页面及跨用户404均过。三测试实例全停止、六预留自动释放，Home/文件/NAS备份保留。可用r22a启动r22-home-a1验收页面；旧工作区先正常更新模板再启动。全worker本轮无新任务，不重复已过矩阵；GPU/Jupyter/自动备份与通用新用户CA自动配置仍后续。
 
