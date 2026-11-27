@@ -24,10 +24,6 @@ override_data {
   values = { value = "4" }
 }
 override_data {
-  target = data.coder_parameter.scratch_gib
-  values = { value = "0" }
-}
-override_data {
   target = data.coder_parameter.host
   values = { value = "auto" }
 }
@@ -41,6 +37,10 @@ run "selects_default_environment" {
   override_data {
     target = data.coder_parameter.environment[0]
     values = { value = "cpu-v1" }
+  }
+  assert {
+    condition     = data.coder_parameter.environment[0].display_name == "环境版本"
+    error_message = "the environment version parameter must be Chinese while values stay API values."
   }
   assert {
     condition     = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].image == var.image_catalog["cpu-v1"]

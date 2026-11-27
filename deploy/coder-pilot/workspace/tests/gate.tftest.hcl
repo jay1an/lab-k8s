@@ -19,10 +19,6 @@ override_data {
   values = { value = "1" }
 }
 override_data {
-  target = data.coder_parameter.scratch_gib
-  values = { value = "0" }
-}
-override_data {
   target = data.coder_parameter.host
   values = { value = "auto" }
 }

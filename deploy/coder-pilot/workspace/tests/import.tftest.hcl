@@ -34,10 +34,6 @@ override_data {
   values = { value = "4" }
 }
 override_data {
-  target = data.coder_parameter.scratch_gib
-  values = { value = "0" }
-}
-override_data {
   target = data.coder_parameter.host
   values = { value = "auto" }
 }
@@ -101,6 +97,21 @@ run "real_start_keeps_the_gate" {
       kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].hostnames[0] == "coder-candidate.lab.internal"
     )
     error_message = "the pod must resolve the public Coder host to the host gateway"
+  }
+  assert {
+    condition = (
+      data.coder_parameter.cpu.display_name == "CPU（vCPU）" &&
+      data.coder_parameter.memory.display_name == "内存（GiB）" &&
+      data.coder_parameter.host.display_name == "计算节点" &&
+      data.coder_parameter.gpu_count.display_name == "GPU 数量" &&
+      length([
+        for v in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].volume : v if v.name == "scratch"
+      ]) == 0 &&
+      length([
+        for mnt in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].volume_mount : mnt if mnt.mount_path == "/scratch"
+      ]) == 0
+    )
+    error_message = "the new form must be Chinese and must not create or mount Scratch"
   }
   assert {
     condition = length([

@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -177,5 +180,36 @@ func TestWrongExistingInitPodIsNotAdopted(t *testing.T) {
 	}
 	if len(api.applies) != 0 || len(p.homeInitBodies) != 0 {
 		t.Fatalf("wrong existing Pod was re-applied or reported: applies=%v init=%v", api.applies, p.homeInitBodies)
+	}
+}
+
+func TestHomeInitScriptCreatesAndRemovesOwnedProbe(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("non-root probe test")
+	}
+	pod := func() map[string]any {
+		const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+		task := &policy.HomeTask{TaskID: "task-script", CoderUserID: testUser, Namespace: testNS, Attempt: 1}
+		_, pod := HomeInitPodObject(image, task, "home-claim", "pvc-uid", testNS, int64(os.Getuid()), int64(os.Getgid()))
+		return pod
+	}()
+	command := pod["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["command"].([]any)
+	script := command[2].(string)
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "keep.txt")
+	if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script = strings.ReplaceAll(script, "/home", dir)
+	out, err := exec.Command("/bin/sh", "-c", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("init script failed: %v %s", err, out)
+	}
+	if data, err := os.ReadFile(existing); err != nil || string(data) != "keep" {
+		t.Fatalf("existing file changed: %q %v", data, err)
+	}
+	left, err := filepath.Glob(filepath.Join(dir, ".lab-home-init-*"))
+	if err != nil || len(left) != 0 {
+		t.Fatalf("probe directory was not removed: %v %v", left, err)
 	}
 }

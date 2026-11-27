@@ -94,10 +94,10 @@ func HomeInitPodObject(image string, task *policy.HomeTask, claim, pvcUID, names
 	script := fmt.Sprintf(`set -eu
 test -d /home
 probe="/home/.lab-home-init-$$"
-printf 'ok\n' > "$probe"
+mkdir "$probe"
 owner="$(stat -c %%u "$probe")"
 group="$(stat -c %%g "$probe")"
-rm -f "$probe"
+rmdir "$probe"
 [ "$owner" = "%d" ] && [ "$group" = "%d" ]`, uid, gid)
 	return name, map[string]any{
 		"apiVersion": "v1", "kind": "Pod",
@@ -109,7 +109,8 @@ rm -f "$probe"
 			"securityContext":              map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid, "fsGroup": gid, "seccompProfile": map[string]any{"type": "RuntimeDefault"}},
 			"containers": []any{map[string]any{
 				"name": "init-check", "image": image, "imagePullPolicy": "IfNotPresent",
-				"command": []any{"/bin/sh", "-c", script},
+				"workingDir": "/",
+				"command":    []any{"/bin/sh", "-c", script},
 				"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": uid, "runAsGroup": gid,
 					"allowPrivilegeEscalation": false, "privileged": false, "readOnlyRootFilesystem": true,
 					"capabilities": map[string]any{"drop": []any{"ALL"}}},

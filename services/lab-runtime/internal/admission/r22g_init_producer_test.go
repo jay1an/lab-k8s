@@ -25,6 +25,9 @@ func TestRealInitProducerPassesAdmissionAndLimits(t *testing.T) {
 	}
 	spec := pod["spec"].(map[string]any)
 	ctr := spec["containers"].([]any)[0].(map[string]any)
+	if ctr["workingDir"] != "/" {
+		t.Fatalf("init container must use an explicit safe workingDir, got %+v", ctr["workingDir"])
+	}
 	res := ctr["resources"].(map[string]any)
 	req, lim := res["requests"].(map[string]any), res["limits"].(map[string]any)
 	if req["cpu"] != "100m" || req["memory"] != "128Mi" || lim["cpu"] != "100m" || lim["memory"] != "128Mi" {

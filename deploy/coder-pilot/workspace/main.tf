@@ -264,27 +264,27 @@ data "external" "build_context" {
 
 data "coder_parameter" "cpu" {
   name         = "cpu"
-  display_name = "CPU (vCPU)"
-  description  = "Enter the CPU you need, for example 0.75, 6, or 500m."
+  display_name = "CPU（vCPU）"
+  description  = "填写所需 CPU，例如 0.75、6 或 500m。个人盘会自动挂载到 /home/<用户名>，容量由管理员在门户配置；这里只选择计算资源，不再申领 Home 或 Scratch。"
   default      = var.default_cpu
   mutable      = false
   validation {
     regex = "^([1-9][0-9]*m|${local.positive_decimal})$"
-    error = "Enter a positive CPU quantity with up to three decimal places, or use millicores such as 500m."
+    error = "请输入正的 CPU 数量（最多三位小数），或使用 500m 这类毫核写法。"
   }
 }
 
 data "coder_parameter" "environment" {
   count        = length(var.image_catalog) > 0 ? 1 : 0
   name         = "environment"
-  display_name = "Environment version"
-  description  = "Approved environment versions. Pick one; the image and namespace cannot be typed in."
+  display_name = "环境版本"
+  description  = "选择已批准的环境版本；镜像和命名空间不能手工输入。"
   default      = var.default_environment
   mutable      = false
   dynamic "option" {
     for_each = sort(keys(var.image_catalog))
     content {
-      name  = option.value
+      name  = "环境 ${option.value}"
       value = option.value
     }
   }
@@ -292,39 +292,27 @@ data "coder_parameter" "environment" {
 
 data "coder_parameter" "memory" {
   name         = "memory"
-  display_name = "Memory (GiB)"
-  description  = "Enter the memory you need in GiB, for example 2.5 or 16."
+  display_name = "内存（GiB）"
+  description  = "填写所需内存（GiB），例如 2.5 或 16。个人盘容量不在这里申领。"
   default      = var.default_memory
   mutable      = false
   validation {
     regex = "^(${local.positive_decimal})(Gi)?$"
-    error = "Enter a positive GiB quantity with up to three decimal places."
-  }
-}
-
-data "coder_parameter" "scratch_gib" {
-  name         = "scratch_gib"
-  display_name = "Local scratch (GiB)"
-  description  = "Temporary disk at /scratch on the node data SSD. Enter 0 to skip it. Files are removed when the Pod stops."
-  default      = "0"
-  mutable      = false
-  validation {
-    regex = "^(0|[1-9][0-9]*)$"
-    error = "Enter a whole number of GiB, or 0 to skip scratch storage."
+    error = "请输入正的 GiB 数量（最多三位小数）。"
   }
 }
 
 data "coder_parameter" "host" {
   name         = "host"
-  display_name = "Host"
-  description  = "Choose a compute node or let Kubernetes find one with enough resources. Check Cluster for current allocations."
+  display_name = "计算节点"
+  description  = "选择计算节点，或让 Kubernetes 自动选择资源足够的节点；可在集群页面查看当前分配。"
   default      = "auto"
   mutable      = false
   order        = 4
 
   option {
-    name        = "Automatic"
-    description = "Use any eligible node."
+    name        = "自动选择"
+    description = "由 Kubernetes 选择任一可用节点。"
     value       = "auto"
   }
 
@@ -332,7 +320,7 @@ data "coder_parameter" "host" {
     for_each = local.compute_nodes
     content {
       name        = option.value
-      description = var.available_gpu_count == 0 ? "CPU workspace" : "${var.available_gpu_count} × ${var.available_gpu_model}"
+      description = var.available_gpu_count == 0 ? "CPU 工作区" : "${var.available_gpu_count} × ${var.available_gpu_model}"
       value       = option.value
     }
   }
@@ -340,14 +328,14 @@ data "coder_parameter" "host" {
 
 data "coder_parameter" "gpu_count" {
   name         = "gpu_count"
-  display_name = "GPU"
-  description  = "Select whole GPUs by model and count. The entitlement check runs in admission, not in this form."
+  display_name = "GPU 数量"
+  description  = "按型号和数量选择整卡 GPU；授权检查在准入阶段完成，不在此表单决定。"
   default      = var.gpu_model == "none" ? "0" : "1"
   mutable      = false
   order        = 5
 
   option {
-    name  = "No GPU"
+    name  = "不使用 GPU"
     value = "0"
   }
 
@@ -454,17 +442,6 @@ resource "terraform_data" "gpu_binding" {
         for key, value in local.gpu_trusted.selector : value != ""
       ])
       error_message = "The authorised GPU node selector is missing, empty or unparseable."
-    }
-  }
-}
-
-resource "terraform_data" "scratch_guard" {
-  input = local.scratch_gib
-
-  lifecycle {
-    precondition {
-      condition     = local.scratch_gib == 0
-      error_message = "Scratch volumes are not enabled in this template version; set Local scratch (GiB) to 0."
     }
   }
 }
@@ -679,8 +656,11 @@ locals {
   build_id       = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.build_id, "")
   reservation_id = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.reservation_id, "")
   spec_revision  = local.template_preview ? "1" : try(local.gate.spec_revision, "")
-  scratch_gib    = tonumber(data.coder_parameter.scratch_gib.value)
-  scratch_mib    = local.scratch_gib * 1024
+  # Scratch is intentionally absent from the new-template UI and is always 0.
+  # Existing e443 builds with scratch_gib=0 remain compatible; a non-zero old
+  # build remains fail-closed under the old guard/Policy, never silently enabled.
+  scratch_gib    = 0
+  scratch_mib    = 0
   gpu_count      = data.coder_parameter.gpu_count.value
   compute_nodes  = setunion([var.compute_node], var.alternate_compute_nodes)
   workspace_name = local.template_preview ? "template-preview" : "coder-${data.coder_workspace.current.id}"
@@ -787,14 +767,6 @@ resource "kubernetes_deployment_v1" "workspace" {
     precondition {
       condition     = local.template_preview || can(regex("^[A-Za-z0-9][A-Za-z0-9-]*$", local.username))
       error_message = "The Coder username cannot be used as a home directory."
-    }
-    precondition {
-      condition     = local.template_preview || local.scratch_gib == 0 || (var.scratch_storage_class != "" && var.scratch_supply_ready)
-      error_message = "Local scratch is not available on this cluster yet. Set Local scratch (GiB) to 0."
-    }
-    precondition {
-      condition     = local.template_preview || local.scratch_gib <= try(local.personal_home.scratch_max_gib, 0)
-      error_message = "The requested scratch size exceeds the storage budget of this account."
     }
   }
 
@@ -981,13 +953,6 @@ resource "kubernetes_deployment_v1" "workspace" {
               mount_path = "/home/dev"
             }
           }
-          dynamic "volume_mount" {
-            for_each = local.scratch_mib > 0 ? [1] : []
-            content {
-              name       = "scratch"
-              mount_path = "/scratch"
-            }
-          }
           volume_mount {
             name       = "tmp"
             mount_path = "/tmp"
@@ -1019,30 +984,6 @@ resource "kubernetes_deployment_v1" "workspace" {
           name = "tmp"
           empty_dir {
             size_limit = "512Mi"
-          }
-        }
-        # Scratch is a data-SSD volume, never an emptyDir on the system disk.
-        # The claim is created with the pod and deleted with it.
-        dynamic "volume" {
-          for_each = local.scratch_mib > 0 ? [1] : []
-          content {
-            name = "scratch"
-            ephemeral {
-              volume_claim_template {
-                metadata {
-                  labels = { "lab.example/managed-by" = "lab-runtime" }
-                }
-                spec {
-                  access_modes       = ["ReadWriteOnce"]
-                  storage_class_name = var.scratch_storage_class
-                  resources {
-                    requests = {
-                      storage = "${local.scratch_gib}Gi"
-                    }
-                  }
-                }
-              }
-            }
           }
         }
         dynamic "volume" {

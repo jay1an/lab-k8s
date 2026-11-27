@@ -35,10 +35,6 @@ override_data {
   values = { value = "4" }
 }
 override_data {
-  target = data.coder_parameter.scratch_gib
-  values = { value = "0" }
-}
-override_data {
   target = data.coder_parameter.host
   values = { value = "auto" }
 }
@@ -85,11 +81,3 @@ run "not_ready_is_rejected" {
   expect_failures = [terraform_data.ssd_binding]
 }
 
-run "positive_scratch_is_rejected" {
-  command = plan
-  override_data {
-    target = data.coder_parameter.scratch_gib
-    values = { value = "1" }
-  }
-  expect_failures = [terraform_data.scratch_guard, kubernetes_deployment_v1.workspace]
-}
