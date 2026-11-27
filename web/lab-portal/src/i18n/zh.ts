@@ -174,6 +174,7 @@ export const copy = {
     requestResources: '申请资源',
     notAvailable: '暂不可用',
     openNote: '开放表示可以提交申请，不代表当前有空闲 GPU。',
+    cpuOpenNote: '开放表示可以提交申请；实际可用资源以额度与当前调度为准。',
     none: '无',
   },
   home: {

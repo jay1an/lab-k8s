@@ -219,7 +219,7 @@ export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; on
           {closed ? copy.pools.notAvailable : requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources}
         </button>
       </div>
-      {!closed ? <p className="pool-note">{copy.pools.openNote}</p> : null}
+      {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : copy.pools.openNote}</p> : null}
     </article>
   )
 }
