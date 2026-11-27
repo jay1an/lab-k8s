@@ -1,5 +1,7 @@
 **R26F：镜像、界面与网络准备已通过，只剩W3目录并发/不可读处理。** [结果](reports/COORDINATOR-R26F-REVIEW.md)、[原W3短提示词](coordination/workers/R26G-W3-shared-home-concurrency.md)。私有containerd已验证原OCI固定引用；W5只读根/两UID/loopback过，测试GID范围覆盖有效，无需改主机。共享盘启动探针撞名及不可读目录误判空已复现，未发布有缺陷版本。其他worker无新任务，现网仍R25。
 
+**R26G：目录原两项修复已通过，原 W3 仅剩启动锁释放。** [复核](reports/COORDINATOR-R26G-REVIEW.md)、[短提示词](coordination/workers/R26H-W3-release-startup-lock.md)。中央五项目标全过；新增实际 inline 启动哨兵发现修复锁仍带进 Agent 阶段，须限定作用域并释放。W1/W2/W4/W5 无新任务，镜像/UI/网络已过部分不重做；W3 修后再合流。现网 R25 未改，不启停现有工作区，不导入/发布或改网络，保数据与原报告。
+
 **R26审查：镜像已收到、界面主体通过；W3/W4定点修与W5镜像验可并行。** [结果与顺序](reports/COORDINATOR-R26-REVIEW.md)。W3旧Home启动入口和UDP/输入校验仍缺，W4只余CPU卡GPU页脚；W5先验固定镜像的真正只读根和无特权ping，不需先改主机。W1/W2无新任务，不新增worker。当前未部署新服务/镜像/网络、未启停工作区。
 
 **R26：已修r22b当前dev权限，开发镜像/网络及两处界面问题进入定向准备。** [现场事实与发送顺序](coordination/workers/ROUND26-DEVELOPMENT-NETWORK.md)。原W1/W3/W4可同时接提示词；W3目录先交、不等镜像，最终镜像接线等W1；W4独立，W5后置，W2无新活。用户新建两个工作区正运行，不启停；两盘已能采集fresh，旧a2首采集计划不再执行。现网尚未放开外网/ICMP或部署VPN，退出页白底与CPU池GPU字段已复现，当前版本仍R25。
