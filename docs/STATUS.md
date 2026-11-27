@@ -1,3 +1,5 @@
+**R24G 已上线，进入用户页面验收。** [现场结果](reports/COORDINATOR-R24G-LIVE.md)。新版门户、Coder常用界面中文与Runtime修订已发布，线上资源与正常成员接口检查通过；两个工作区继续运行、Agent在线，20份存储卷和两个运行Pod保持。中文无Scratch模板已生效。请强制刷新页面验收；旧运行实例的磁盘用量仍待择时更新模板并重启一个实例后验证，本轮未操作。全部worker无新任务，下方待终端/发布为历史。
+
 **R24G：全部 worker 已验收，合并发布包待一次终端执行。** [验收与准确命令](reports/COORDINATOR-R24G-READY.md)。中文共享参数组件、实际入口资产和桌面/窄屏候选截图已核实；7项入口/失败恢复检查及两服务真实部署预检通过。`target/prepare-ui-r24` 一次导入 Runtime/Portal 并安装 Coder 中文界面，终端完成后统筹更新两服务。尚未上线；两个运行工作区和20份存储卷保持，不自动更新重启实例。所有 worker 无新任务；旧R24F缺交付描述已关闭。
 
 **R24F：Portal主题/交互已接收，等原W4补Coder中文交付后统一发布。** [本轮结果](reports/COORDINATOR-R24F-REVIEW.md)。两项配色检查、7+14页面回归及正式构建通过，Runtime/Portal缓存镜像已准备但未导入/部署。Coder共享Immutable/URL Autofill仍英文，资产混多轮入口/旧map，报告截图文件未交到共享路径，只原W4收口，其他worker无新活。中文无Scratch模板e283已上线，运行工作区/盘/预算保持，不重启或重跑旧矩阵；实际磁盘用量仍待择时更新实例。
