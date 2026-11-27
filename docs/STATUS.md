@@ -1,3 +1,5 @@
+**R26H：验收通过、修订合流，等待控制节点导入两个镜像。** [结果与准确命令](reports/COORDINATOR-R26H-READY.md)。启动锁/并发/不可读及原目录目标复测通过；新Runtime/Portal与生产构建、离线模板校验、两服务实际部署预检已备。20份PVC和两份运行工作区保留。用户终端导入count2后统筹更新两个控制服务；计算节点镜像、新模板和网络随后联合，当前未发布、不启停工作区。所有worker暂无新任务。
+
 **R26F：镜像、界面与网络准备已通过，只剩W3目录并发/不可读处理。** [结果](reports/COORDINATOR-R26F-REVIEW.md)、[原W3短提示词](coordination/workers/R26G-W3-shared-home-concurrency.md)。私有containerd已验证原OCI固定引用；W5只读根/两UID/loopback过，测试GID范围覆盖有效，无需改主机。共享盘启动探针撞名及不可读目录误判空已复现，未发布有缺陷版本。其他worker无新任务，现网仍R25。
 
 **R26G：目录原两项修复已通过，原 W3 仅剩启动锁释放。** [复核](reports/COORDINATOR-R26G-REVIEW.md)、[短提示词](coordination/workers/R26H-W3-release-startup-lock.md)。中央五项目标全过；新增实际 inline 启动哨兵发现修复锁仍带进 Agent 阶段，须限定作用域并释放。W1/W2/W4/W5 无新任务，镜像/UI/网络已过部分不重做；W3 修后再合流。现网 R25 未改，不启停现有工作区，不导入/发布或改网络，保数据与原报告。
