@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -136,6 +138,8 @@ func runHelper(t *testing.T, f *fixture, stdin map[string]string) (int, string, 
 		"LAB_POLICY_PROVISIONER_TOKEN="+f.token,
 		"CODER_WORKSPACE_ID="+f.ws.String(),
 		"CODER_WORKSPACE_BUILD_ID="+f.build.String(),
+		"LAB_POLICY_RETRY_WINDOW_MS=1500",
+		"LAB_POLICY_RETRY_INITIAL_MS=20",
 	)
 	cmd.Stdin = bytes.NewReader(raw)
 	var out, errb bytes.Buffer
@@ -196,5 +200,79 @@ func TestHelperFailsWhenServiceUnreachable(t *testing.T) {
 	})
 	if code == 0 {
 		t.Fatalf("unreachable policy service must fail the helper; stdout=%s", out)
+	}
+}
+
+func TestHelperRetriesOnlyExactPreviousInstanceConflict(t *testing.T) {
+	var calls int
+	body := `{"allow":true,"spec_revision":1,"build_id":"b","namespace":"ns","home_claim":"home","home_volume":"pv","uid":10001,"gid":10001,"reservation":{"id":"` + uuid.NewString() + `"}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls <= 2 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"code":"CONFLICT","message":"previous instance","details":{"reason":"previous_instance_still_live"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	f := &fixture{url: srv.URL, token: "t", subject: uuid.New(), ws: uuid.New(), build: uuid.New(), tpl: uuid.New()}
+	code, out, errs := runHelper(t, f, map[string]string{"owner_id": f.subject.String(), "template_id": f.tpl.String()})
+	if code != 0 {
+		t.Fatalf("retry helper failed: %s", errs)
+	}
+	if calls != 3 {
+		t.Fatalf("calls = %d", calls)
+	}
+	var result map[string]string
+	if err := json.Unmarshal([]byte(out), &result); err != nil || result["allow"] != "true" {
+		t.Fatalf("stdout: %q %v", out, err)
+	}
+	if !strings.Contains(errs, "previous_instance_still_live") {
+		t.Fatalf("stderr: %s", errs)
+	}
+}
+
+func TestHelperDoesNotRetryOtherConflictReason(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"code":"CONFLICT","message":"other","details":{"reason":"quota_conflict"}}`))
+	}))
+	defer srv.Close()
+	f := &fixture{url: srv.URL, token: "t", subject: uuid.New(), ws: uuid.New(), build: uuid.New(), tpl: uuid.New()}
+	code, _, _ := runHelper(t, f, map[string]string{"owner_id": f.subject.String(), "template_id": f.tpl.String()})
+	if code == 0 {
+		t.Fatal("other conflict succeeded")
+	}
+	if calls != 1 {
+		t.Fatalf("other conflict retried: calls=%d", calls)
+	}
+}
+
+func TestHelperStopsAtRetryDeadline(t *testing.T) {
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"code":"CONFLICT","message":"previous instance","details":{"reason":"previous_instance_still_live"}}`))
+	}))
+	defer srv.Close()
+	f := &fixture{url: srv.URL, token: "t", subject: uuid.New(), ws: uuid.New(), build: uuid.New(), tpl: uuid.New()}
+	start := time.Now()
+	code, _, errs := runHelper(t, f, map[string]string{"owner_id": f.subject.String(), "template_id": f.tpl.String()})
+	if code == 0 {
+		t.Fatal("deadline succeeded")
+	}
+	if time.Since(start) > 4*time.Second {
+		t.Fatalf("deadline not bounded: %s", time.Since(start))
+	}
+	if calls < 2 || !strings.Contains(errs, "超时") {
+		t.Fatalf("calls=%d stderr=%s", calls, errs)
 	}
 }

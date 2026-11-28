@@ -9,11 +9,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -62,16 +65,33 @@ type response struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Reason  string `json:"reason"`
+	Details struct {
+		Reason string `json:"reason"`
+	} `json:"details"`
+}
+
+func durationEnv(name string, def time.Duration) time.Duration {
+	v := os.Getenv(name)
+	if v == "" {
+		return def
+	}
+	ms, err := time.ParseDuration(v + "ms")
+	if err != nil || ms < 10*time.Millisecond || ms > 10*time.Minute {
+		return def
+	}
+	return ms
 }
 
 func main() {
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "lab-policy-helper:", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(ctx context.Context) error {
 	base := os.Getenv("LAB_POLICY_INTERNAL_URL")
 	token := os.Getenv("LAB_POLICY_PROVISIONER_TOKEN")
 	if base == "" || token == "" {
@@ -110,26 +130,61 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest(http.MethodPost, base+"/internal/v1/workspaces/admit", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+token)
 	client := &http.Client{Timeout: 4 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("lab policy is unavailable: %w", err)
-	}
-	defer resp.Body.Close()
-	out, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
+	retryWindow := durationEnv("LAB_POLICY_RETRY_WINDOW_MS", 90*time.Second)
+	initialDelay := durationEnv("LAB_POLICY_RETRY_INITIAL_MS", 2*time.Second)
+	deadline := time.Now().Add(retryWindow)
+	delay := initialDelay
+	var out []byte
+	var statusCode int
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/internal/v1/workspaces/admit", bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := client.Do(req)
+		if err != nil {
+			return fmt.Errorf("lab policy is unavailable: %w", err)
+		}
+		out, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		statusCode = resp.StatusCode
+		if statusCode == http.StatusOK {
+			break
+		}
 		var e response
-		_ = json.Unmarshal(out, &e)
+		decodeErr := json.Unmarshal(out, &e)
+		if statusCode == http.StatusConflict && decodeErr == nil && e.Code == "CONFLICT" && e.Details.Reason == "previous_instance_still_live" {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return fmt.Errorf("等待上一次实例释放超时（%s）：仍然返回 previous_instance_still_live，请稍后重试或联系管理员", retryWindow)
+			}
+			wait := delay
+			if wait > remaining {
+				wait = remaining
+			}
+			fmt.Fprintf(os.Stderr, "lab-policy-helper: 上一次实例仍在释放（previous_instance_still_live），%s 后重试...\n", wait.Round(time.Millisecond))
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return fmt.Errorf("操作已取消")
+			case <-timer.C:
+			}
+			if delay < 5*time.Second {
+				delay *= 2
+				if delay > 5*time.Second {
+					delay = 5 * time.Second
+				}
+			}
+			continue
+		}
 		if e.Code != "" {
 			return fmt.Errorf("%s: %s", e.Code, e.Message)
 		}
-		return fmt.Errorf("lab policy returned %d: %s", resp.StatusCode, bytes.TrimSpace(out))
+		return fmt.Errorf("lab policy returned %d: %s", statusCode, bytes.TrimSpace(out))
 	}
 	var r response
 	if err := json.Unmarshal(out, &r); err != nil {
