@@ -1,3 +1,5 @@
+**R28等待重试主要逻辑通过，仅原W2补总超时边界。** [复核](reports/COORDINATOR-R28-REVIEW.md)、[短提示词](coordination/workers/R28F-W2-total-deadline.md)。原3目标和新增9项通过，发现窗口到期后仍可能发请求/接受迟到200；只修这一项。当前工作区/Jupyter正常，本轮未更新现场helper，无需用户终端操作，不用新worker。后续只替换一个helper文件，无需重导镜像或启停工作区。
+
 **blush更新启动冲突已恢复，Jupyter真实入口已验证。** [现场结果](reports/COORDINATOR-R27-RESTART-RECOVERY.md)。停止后旧额度异步回收约70秒，用户过早启动被安全拦截；确认自动释放后统筹仅重试原2CPU/4Gi，新版本已运行，Jupyter/VSCode健康，实际Coder HTTPS页面与API均200。个人盘与另一工作区保持，无手工清账。后续只原W2补helper短暂冲突的有界等待，不需新worker，当前blush继续运行。
 
 **R27门户文案已上线，Jupyter模板已就绪。** [现场结果](reports/COORDINATOR-R27-LIVE.md)。资源卡现在只显示资源配置与辅助说明，正式新资产及两账号登录/接口已验证；20份PVC及两份运行Pod保持。blush仍旧模板，Jupyter仍未配置，须用户保存后择时停止、更新、启动再验证入口；没有自动重启。所有worker暂无新任务。
