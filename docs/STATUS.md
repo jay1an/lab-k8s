@@ -1,3 +1,5 @@
+**R27验收通过：Jupyter模板已发布，门户文案待单镜像更新。** [结果与准确命令](reports/COORDINATOR-R27-READY.md)。新环境才有Jupyter，旧VSCode环境保持；两身份只读根下Jupyter实际启动及4个HTTP检查通过。blush没有被重启，需用户择时更新模板才有入口。门户小包已构建、部署预检通过，控制节点导入count1后只更新Portal；计算节点不用再导入。当前20份PVC与两份运行Pod保持，所有worker暂无新任务。
+
 **R27：新工作区已运行，资源文案与Jupyter入口各交原W4/W3修订。** [现场核对](reports/COORDINATOR-R27-INTAKE.md)。blush使用正确新环境，VSCode正常，CPU/内存请求及上限均2vCPU/4Gi；固定“已分配”说明会移除，当前不显示实时用量。Jupyter已安装但未配置Coder app，按环境接入口；两任务可同时发、无依赖，不用新worker或重导镜像。本轮未部署或启停工作区。
 
 **R26新模板已启用，两台计算节点均已确认新镜像。** [现场结果](reports/COORDINATOR-R26-TEMPLATE-LIVE.md)。默认环境`cpu-dev-diagnostics-r26`包含开发与网络诊断工具，旧环境保留。20份PVC和两份现有工作区未动，旧实例不会自动获得新镜像。新镜像真实工作区运行、Jupyter网页入口与网络连通仍待下一步验证；没有自动启停工作区或放开网络。所有worker暂无新任务。
