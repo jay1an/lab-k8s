@@ -1,3 +1,5 @@
+**R26控制服务已上线：门户配色与CPU池小修、Runtime目录初始化更新已发布。** [现场结果与下一步命令](reports/COORDINATOR-R26-CONTROL-LIVE.md)。两成员登录及接口正常，20份PVC和两份运行工作区原样保留、连接在线。下一步在控制节点终端给两计算节点导入同一开发镜像，各count1；之后接新模板与网络联合验证。目前Policy/工作区模板仍旧，网络未apply，不会自动重启用户工作区。所有worker暂无新任务。
+
 **R26H：验收通过、修订合流，等待控制节点导入两个镜像。** [结果与准确命令](reports/COORDINATOR-R26H-READY.md)。启动锁/并发/不可读及原目录目标复测通过；新Runtime/Portal与生产构建、离线模板校验、两服务实际部署预检已备。20份PVC和两份运行工作区保留。用户终端导入count2后统筹更新两个控制服务；计算节点镜像、新模板和网络随后联合，当前未发布、不启停工作区。所有worker暂无新任务。
 
 **R26F：镜像、界面与网络准备已通过，只剩W3目录并发/不可读处理。** [结果](reports/COORDINATOR-R26F-REVIEW.md)、[原W3短提示词](coordination/workers/R26G-W3-shared-home-concurrency.md)。私有containerd已验证原OCI固定引用；W5只读根/两UID/loopback过，测试GID范围覆盖有效，无需改主机。共享盘启动探针撞名及不可读目录误判空已复现，未发布有缺陷版本。其他worker无新任务，现网仍R25。
