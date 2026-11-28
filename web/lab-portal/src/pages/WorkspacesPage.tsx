@@ -284,9 +284,9 @@ function WorkspaceCard({
       </header>
 
       <dl className="definitions">
-        <div className="definition"><dt>配置规格</dt><dd>{workspace.spec ? `${(workspace.spec.cpu_millicores / 1000).toFixed(2)} vCPU · ${formatBytes(workspace.spec.memory_bytes)}` : "未知（缺少可信证据）"}</dd></div>
-        <div className="definition"><dt>已分配</dt><dd>这是模板配置，不是实时用量</dd></div>
+        <div className="definition"><dt>资源配置</dt><dd>{workspace.spec ? `${(workspace.spec.cpu_millicores / 1000).toFixed(2)} vCPU · ${formatBytes(workspace.spec.memory_bytes)}` : "未知（缺少可信证据）"}</dd></div>
       </dl>
+      <p className="muted small">CPU/内存配置，不代表当前实际使用量；停止后是否占用额度以账本和最新观测为准。</p>
       {workspace.template_outdated ? (
         <Alert tone="info" title="有新版本可选">
           当前工作区使用旧模板；需要的更新会由管理员提供入口。请自行保存 checkpoint 后择时停止并更新，门户不会自动重启或替换运行中的工作区。
