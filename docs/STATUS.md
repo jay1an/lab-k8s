@@ -1,3 +1,5 @@
+**blush更新启动冲突已恢复，Jupyter真实入口已验证。** [现场结果](reports/COORDINATOR-R27-RESTART-RECOVERY.md)。停止后旧额度异步回收约70秒，用户过早启动被安全拦截；确认自动释放后统筹仅重试原2CPU/4Gi，新版本已运行，Jupyter/VSCode健康，实际Coder HTTPS页面与API均200。个人盘与另一工作区保持，无手工清账。后续只原W2补helper短暂冲突的有界等待，不需新worker，当前blush继续运行。
+
 **R27门户文案已上线，Jupyter模板已就绪。** [现场结果](reports/COORDINATOR-R27-LIVE.md)。资源卡现在只显示资源配置与辅助说明，正式新资产及两账号登录/接口已验证；20份PVC及两份运行Pod保持。blush仍旧模板，Jupyter仍未配置，须用户保存后择时停止、更新、启动再验证入口；没有自动重启。所有worker暂无新任务。
 
 **R27验收通过：Jupyter模板已发布，门户文案待单镜像更新。** [结果与准确命令](reports/COORDINATOR-R27-READY.md)。新环境才有Jupyter，旧VSCode环境保持；两身份只读根下Jupyter实际启动及4个HTTP检查通过。blush没有被重启，需用户择时更新模板才有入口。门户小包已构建、部署预检通过，控制节点导入count1后只更新Portal；计算节点不用再导入。当前20份PVC与两份运行Pod保持，所有worker暂无新任务。
