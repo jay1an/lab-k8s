@@ -6,7 +6,7 @@ Source handoff: `9220f1c`; archive `/home/jay1an/coder/target-r26/cpu-dev-diag.o
 `lab.local/cpu-dev-diag@sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a710a3d20ac0596a764737`
 
 Do not use the earlier `3b6ad56f` image-config ID or `44897…` archive SHA as the image ID.
-New environment ID: `cpu-dev-diagnostics-2026.11-r26`. The existing active template version
+New environment ID: `cpu-dev-diagnostics-r26`. The existing active template version
 **e283bcd3-5c8e-4445-bac7-a6ee7b1b9101** must continue to point at its old environment ID/image.
 
 ## Prepared source inputs
@@ -14,7 +14,8 @@ New environment ID: `cpu-dev-diagnostics-2026.11-r26`. The existing active templ
 - `profiles/environment-catalog-r26.yaml`: old `cpu-vscode-web-v4-145-2` entry unchanged plus
   the new diagnostics entry.
 - `profiles/cpu-dev-diag-r26.tfvars`: image digest fallback, 1 CPU/2 GiB defaults, env catalog
-  supplied at publish time, gateway `.205`, no Scratch parameter.
+  supplied at publish time, gateway `.205`, VSCode enabled, and the explicit
+  `environment_jupyterlab` map (new env true, old env false).
 - `main.tf`/`scripts/ensure-dev.sh`: no image-specific logic; old catalog remains valid.
 
 ## Operator import (not W3)
@@ -37,7 +38,7 @@ Use the existing controlled publisher/API path with:
 - template ID `68050cc3-94a0-4f31-95ba-8cefacb957fd`;
 - `--var-file deploy/coder-pilot/workspace/profiles/cpu-dev-diag-r26.tfvars`;
 - `--image-catalog deploy/coder-pilot/workspace/profiles/environment-catalog-r26.yaml`;
-- `--default-environment cpu-dev-diagnostics-2026.11-r26`;
+- `--default-environment cpu-dev-diagnostics-r26`;
 - a **new tar of the current source** (includes ensure-dev and personal disk metadata),
   never an old source file_id.
 

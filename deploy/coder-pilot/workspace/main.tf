@@ -246,6 +246,19 @@ variable "enable_vscode_web" {
   default     = false
 }
 
+variable "environment_jupyterlab" {
+  description = "Admin-only map of approved environment ID -> enable the JupyterLab script/app. Missing catalog environments default to false; the legacy enable_jupyterlab toggle applies only when no image_catalog is used."
+  type        = map(bool)
+  default     = {}
+  validation {
+    condition = alltrue([
+      for name, enabled in var.environment_jupyterlab :
+      contains(keys(var.image_catalog), name)
+    ])
+    error_message = "Every environment_jupyterlab key must be an approved image_catalog environment ID."
+  }
+}
+
 variable "enable_jupyterlab" {
   description = "Enable the owner-only browser notebook on workspace images that ship JupyterLab."
   type        = bool
@@ -495,7 +508,7 @@ resource "coder_script" "vscode_web" {
 }
 
 resource "coder_script" "jupyterlab" {
-  count        = var.enable_jupyterlab ? 1 : 0
+  count        = local.jupyterlab_enabled ? 1 : 0
   agent_id     = coder_agent.workspace.id
   display_name = "JupyterLab"
   run_on_start = true
@@ -517,7 +530,7 @@ resource "coder_script" "jupyterlab" {
 }
 
 resource "coder_app" "jupyterlab" {
-  count        = var.enable_jupyterlab ? 1 : 0
+  count        = local.jupyterlab_enabled ? 1 : 0
   agent_id     = coder_agent.workspace.id
   slug         = "jupyterlab"
   display_name = "JupyterLab"
@@ -597,11 +610,14 @@ locals {
   # SSD is mounted only when this template version is enabled AND the gate
   # admitted the build. The claim comes from the protected helper response, not
   # from a member parameter.
-  ssd_enabled      = var.enable_ssd && local.gate_enabled
-  ssd_claim        = local.ssd_enabled ? try(data.external.lab_policy_admit[0].result.ssd_claim, "") : ""
-  ssd_ready        = local.ssd_enabled && try(data.external.lab_policy_admit[0].result.ssd_ready, "") == "true"
-  jupyter_app_path = var.jupyter_subdomain ? "" : "/@${local.username}/${data.coder_workspace.current.name}.workspace/apps/jupyterlab"
-  jupyter_app_url  = "http://127.0.0.1:18888${local.jupyter_app_path}"
+  ssd_enabled = var.enable_ssd && local.gate_enabled
+  ssd_claim   = local.ssd_enabled ? try(data.external.lab_policy_admit[0].result.ssd_claim, "") : ""
+  ssd_ready   = local.ssd_enabled && try(data.external.lab_policy_admit[0].result.ssd_ready, "") == "true"
+  # Environment-aware capability: catalog environments require an explicit
+  # admin entry; only the legacy no-catalog path falls back to the old toggle.
+  jupyterlab_enabled = length(var.image_catalog) > 0 ? try(var.environment_jupyterlab[local.environment], false) : var.enable_jupyterlab
+  jupyter_app_path   = var.jupyter_subdomain ? "" : "/@${local.username}/${data.coder_workspace.current.name}.workspace/apps/jupyterlab"
+  jupyter_app_url    = "http://127.0.0.1:18888${local.jupyter_app_path}"
 }
 
 data "external" "lab_policy_admit" {
