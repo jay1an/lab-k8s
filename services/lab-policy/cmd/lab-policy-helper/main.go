@@ -133,12 +133,22 @@ func run(ctx context.Context) error {
 	client := &http.Client{Timeout: 4 * time.Second}
 	retryWindow := durationEnv("LAB_POLICY_RETRY_WINDOW_MS", 90*time.Second)
 	initialDelay := durationEnv("LAB_POLICY_RETRY_INITIAL_MS", 2*time.Second)
-	deadline := time.Now().Add(retryWindow)
+	totalCtx, cancel := context.WithTimeout(ctx, retryWindow)
+	defer cancel()
+	timeoutErr := func() error {
+		return fmt.Errorf("等待上一次实例释放超时（%s）：仍然返回 previous_instance_still_live，请稍后重试或联系管理员", retryWindow)
+	}
 	delay := initialDelay
 	var out []byte
 	var statusCode int
 	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/internal/v1/workspaces/admit", bytes.NewReader(body))
+		if totalCtx.Err() != nil {
+			if ctx.Err() != nil {
+				return fmt.Errorf("操作已取消")
+			}
+			return timeoutErr()
+		}
+		req, err := http.NewRequestWithContext(totalCtx, http.MethodPost, base+"/internal/v1/workspaces/admit", bytes.NewReader(body))
 		if err != nil {
 			return err
 		}
@@ -146,6 +156,12 @@ func run(ctx context.Context) error {
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := client.Do(req)
 		if err != nil {
+			if ctx.Err() != nil {
+				return fmt.Errorf("操作已取消")
+			}
+			if totalCtx.Err() != nil {
+				return timeoutErr()
+			}
 			return fmt.Errorf("lab policy is unavailable: %w", err)
 		}
 		out, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -157,9 +173,12 @@ func run(ctx context.Context) error {
 		var e response
 		decodeErr := json.Unmarshal(out, &e)
 		if statusCode == http.StatusConflict && decodeErr == nil && e.Code == "CONFLICT" && e.Details.Reason == "previous_instance_still_live" {
-			remaining := time.Until(deadline)
+			remaining := retryWindow
+			if deadline, ok := totalCtx.Deadline(); ok {
+				remaining = time.Until(deadline)
+			}
 			if remaining <= 0 {
-				return fmt.Errorf("等待上一次实例释放超时（%s）：仍然返回 previous_instance_still_live，请稍后重试或联系管理员", retryWindow)
+				return timeoutErr()
 			}
 			wait := delay
 			if wait > remaining {
@@ -171,6 +190,12 @@ func run(ctx context.Context) error {
 			case <-ctx.Done():
 				timer.Stop()
 				return fmt.Errorf("操作已取消")
+			case <-totalCtx.Done():
+				timer.Stop()
+				if ctx.Err() != nil {
+					return fmt.Errorf("操作已取消")
+				}
+				return timeoutErr()
 			case <-timer.C:
 			}
 			if delay < 5*time.Second {
