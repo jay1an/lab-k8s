@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "producer": "lab-storage read-only observer",
+  "measurement": {
+    "kind": "project_quota",
+    "source": "quota-helper",
+    "status": "fresh|unavailable",
+    "used_bytes": "integer or null; real 0 preserved, failure null",
+    "hard_limit_bytes": "project hard limit (blocks*1024) or null",
+    "inode_used": "integer or null",
+    "filesystem_available_bytes": "statvfs available on the trusted mount, not per-user remaining",
+    "sampled_at": "actual read time (UTC), not registry update time"
+  },
+  "location": {
+    "kind": "nfs|longhorn",
+    "status": "fresh|unavailable",
+    "nodes": [{"name": "node", "disk_path": "/data/longhorn or NFS server path"}],
+    "observed_at": "actual observation time",
+    "longhorn_fields": {
+      "volume": "registered PV/volume name",
+      "attach_node": "Volume.status.currentNodeID for reference only; never used as replica location"
+    }
+  },
+  "identity": {"owner_id": "canonical UUID", "volume": "registered volume/PV"},
+  "semantics": {
+    "nfs": "trusted registry binding maps owner -> project -> control /data; IP is from config, not guessed",
+    "longhorn": "status.replicas[].nodeID/diskID -> Node.status.diskStatus path; multi replicas preserved",
+    "unknown": "query/upstream failure -> status unavailable, nodes [], fields null; no get(...,0) and no stale sample reuse"
+  },
+  "example_nfs": {
+    "owner_id": "913005cc-de2e-4ecc-a987-8dd770bcaf98",
+    "volume": "home-913005ccde2e4ecca9878dd770bcaf98",
+    "measurement": {"kind": "project_quota", "source": "quota-helper", "status": "fresh",
+                    "used_bytes": 0, "hard_limit_bytes": 107374182400, "inode_used": 0,
+                    "filesystem_available_bytes": 813288000000, "sampled_at": "2026-11-29T12:00:00+00:00"},
+    "location": {"kind": "nfs", "status": "fresh",
+                 "nodes": [{"name": "lab-control-01", "disk_path": "/data/lab-storage-platform/users"}],
+                 "observed_at": "2026-11-29T12:00:00+00:00"}
+  },
+  "example_longhorn": {
+    "owner_id": "913005cc-de2e-4ecc-a987-8dd770bcaf98",
+    "volume": "lab-home-913005ccde2e4ecca9878dd770bcaf98",
+    "location": {"kind": "longhorn", "status": "fresh",
+                 "nodes": [{"name": "lab-t4-01", "disk_path": "/data/longhorn"}],
+                 "observed_at": "2026-11-29T12:00:00+00:00", "attach_node": "lab-t4-02"}
+  },
+  "open": ["W2 receives/persists contract", "periodic scheduler not deployed", "real r8-admin read only in joint window"]
+}

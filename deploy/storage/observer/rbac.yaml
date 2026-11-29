@@ -1,0 +1,21 @@
+# Minimal read-only RBAC for the storage observer (draft; central integrates).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: lab-storage-observer, namespace: lab-storage}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: lab-storage-observer-read}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims", "persistentvolumes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["longhorn.io"]
+    resources: ["volumes", "nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: lab-storage-observer-read}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lab-storage-observer-read}
+subjects: [{kind: ServiceAccount, name: lab-storage-observer, namespace: lab-storage}]
