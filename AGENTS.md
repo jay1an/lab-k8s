@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R29已验收合流，两控制镜像待用户终端导入**：读 `docs/reports/COORDINATOR-R29-READY.md`。W2/W4合至81f6984，随机隔离PG后端目标无skip通过、前端7项及正式构建通过；管理员目标卷用量/旧SSD退出/历史任务状态已改源码。target/prepare-storage-r29缓存构建Policy cb77e42e/Portal f8821ce7约199MiB，production/fixture=false/dirty=false，导入器默认检查及两目标server dry-run过；新基线20PVC/2运行Pod。用户sudo tools/host_import.py --bundle本目录 --role control --execute应count2，实际marker后storage_release_r29 check/publish仅Policy/Portal，再正常OIDC验同卷用量/正式资产。当前尚未导入/部署，现网PolicyR25/PortalR27；无库迁移/扩容/数据删除/运行工作区启停/模板/helper/Runtime/网络/网关改动。全worker本轮关闭，不新worker/消息/历史矩阵/SHA审计，保.kube/W5/用户文件/额度/旧路由。
+
 - **R29管理员存储双入口已查明，原W2/W4并行整理**：读 `docs/coordination/PERSONAL-DISK-UI-R29.md`及workers/R29-W2-admin-disk-usage.md、R29-W4-single-personal-disk.md。B个人盘真实Longhorn/RWX/2Gi副本在t4-01 /data/longhorn；下面独立SSD是旧AdminUserPage无条件组件，ssd_spaces=0，退出页面入口/调用即可，不删API表目录卷或迁移数据。fb2f9847任务实际READY，provision_task_id是历史编号，前端仅看ID误报进行中；HomeSection还需submitted收敛。管理员user详情缺home.disk_usage，成员/me/home已有fresh（B used0为现有观测非重新计量证明）；W2按目标UUID+当前卷复用持久缓存/fresh stale null，不新高权token/exec/计量算法，W4统一个人磁盘中文、仅一容量输入、区分配置时间与采样时间/不假0。两人可同时开工，最后W4实际联调等W2；W1/W3/W5暂无新任务，不新worker/自动消息。当前只读核实，无部署/改容量/启停，R28helper保持已安装，不重编；保.kube/W5/用户数据/预算/旧路由。
 
 - **R28 helper已实际安装/复核，当前全worker关闭，无需终端操作**：读 `docs/reports/COORDINATOR-R28-LIVE.md`。用户marker helper_updated=true（5416237），只读inspect已新；实际安装路径回环黑盒10/10通过，100ms/.105s非零无迟到JSON。Coder默认用户只读stat挂载helper的inode/size/mode与宿主新文件一致，无需重启Runtime/Coder/模板/工作区；默认90s只精确previous_instance_still_live等待重试，其它拒绝不重试。20PVC及blush/B ivory Pod UID/Running保持，两成员正常OIDC/盘READY/Agent在线，blush真实Coder Jup api/status200；旧a2仍stopped。没有新stop/start测试，后续用户自然操作再观察真实等待，不为测试启停。原三文件备份保留，metadata仅helper项维护，不全包SHA。PortalR27/RuntimeR26/PolicyR25/模板c2e不变，网络/VPN/NAS仓库仍未接；不新worker/自动消息，保.kube/W5/数据/预算/旧路由。
