@@ -1,3 +1,5 @@
+**R28 helper更新完成，已验证后续调用可见。** [现场结果](reports/COORDINATOR-R28-LIVE.md)。实际安装文件10项边界复测通过，Coder挂载已看到新版本；对旧占用释放中的精确冲突自动等待最多90秒，其它拒绝不放行。未重启服务或工作区，20份PVC与两个运行Pod保持，Jupyter仍正常。无需新的终端操作，所有worker本轮完成。
+
 **R28F已验收，等待控制节点替换一个helper文件。** [结果与命令](reports/COORDINATOR-R28F-READY.md)。合流制品10项边界、原3目标与安装器3项通过；单文件包及备份已准备，默认预检通过。用户终端sudo安装后即可对后续启动生效，不需镜像导入或重启任何服务/工作区。当前blush/Jupyter正常，所有worker暂无新任务。
 
 **R28等待重试主要逻辑通过，仅原W2补总超时边界。** [复核](reports/COORDINATOR-R28-REVIEW.md)、[短提示词](coordination/workers/R28F-W2-total-deadline.md)。原3目标和新增9项通过，发现窗口到期后仍可能发请求/接受迟到200；只修这一项。当前工作区/Jupyter正常，本轮未更新现场helper，无需用户终端操作，不用新worker。后续只替换一个helper文件，无需重导镜像或启停工作区。
