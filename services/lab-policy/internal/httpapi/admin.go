@@ -276,6 +276,8 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	} else {
 		homePayload.DiskUsage = &PublicDiskUsage{Status: "unavailable", Source: "coder_agent"}
 	}
+	s.attachStorageLocation(r.Context(), uid, home, &homePayload)
+	s.attachHomeUsage(r.Context(), uid, home, &homePayload)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"subject": subjectView(*sub), "limits": budgetView(acct.Limits),
 		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),

@@ -82,11 +82,26 @@ type PublicGrant struct {
 }
 
 type PublicHomeQuota struct {
-	Configured     bool   `json:"configured"`
-	HardLimitBytes *int64 `json:"hard_limit_bytes"`
-	UsedBytes      *int64 `json:"used_bytes"`
-	RequestedBytes *int64 `json:"requested_bytes,omitempty"`
-	Enforce        string `json:"enforce"`
+	Configured      bool    `json:"configured"`
+	HardLimitBytes  *int64  `json:"hard_limit_bytes"`
+	UsedBytes       *int64  `json:"used_bytes"`
+	RequestedBytes  *int64  `json:"requested_bytes,omitempty"`
+	Enforce         string  `json:"enforce"`
+	UsageStatus     string  `json:"usage_status,omitempty"`
+	UsageObservedAt *string `json:"usage_observed_at,omitempty"`
+	UsageSource     string  `json:"usage_source,omitempty"`
+}
+
+type PublicStorageNode struct {
+	Name     string `json:"name"`
+	DiskPath string `json:"disk_path"`
+}
+
+type PublicStorageLocation struct {
+	Status     string              `json:"status"`
+	Kind       string              `json:"kind"`
+	Nodes      []PublicStorageNode `json:"nodes"`
+	ObservedAt *string             `json:"observed_at"`
 }
 
 type PublicHomeBackend struct {
@@ -119,14 +134,15 @@ type PublicDiskUsage struct {
 }
 
 type PublicHome struct {
-	CoderUserID     uuid.UUID          `json:"coder_user_id"`
-	Status          model.HomeStatus   `json:"status"`
-	Quota           PublicHomeQuota    `json:"quota"`
-	Backend         *PublicHomeBackend `json:"backend,omitempty"`
-	DiskUsage       *PublicDiskUsage   `json:"disk_usage,omitempty"`
-	LastError       *PublicHomeError   `json:"last_error,omitempty"`
-	ProvisionTaskID *uuid.UUID         `json:"provision_task_id,omitempty"`
-	UpdatedAt       *time.Time         `json:"updated_at,omitempty"`
+	CoderUserID     uuid.UUID              `json:"coder_user_id"`
+	Status          model.HomeStatus       `json:"status"`
+	Quota           PublicHomeQuota        `json:"quota"`
+	Backend         *PublicHomeBackend     `json:"backend,omitempty"`
+	DiskUsage       *PublicDiskUsage       `json:"disk_usage,omitempty"`
+	StorageLocation *PublicStorageLocation `json:"storage_location,omitempty"`
+	LastError       *PublicHomeError       `json:"last_error,omitempty"`
+	ProvisionTaskID *uuid.UUID             `json:"provision_task_id,omitempty"`
+	UpdatedAt       *time.Time             `json:"updated_at,omitempty"`
 }
 
 type PublicPool struct {

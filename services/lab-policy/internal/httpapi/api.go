@@ -166,6 +166,8 @@ func (s *Server) handleMyHome(w http.ResponseWriter, r *http.Request, id *auth.I
 	// No trusted personal_disk_usage_v1 metadata has been observed yet. Never
 	// substitute Longhorn physical size or zero; values remain null.
 	view.DiskUsage = s.homeDiskUsage(r.Context(), id.SubjectID, home)
+	s.attachStorageLocation(r.Context(), id.SubjectID, home, &view)
+	s.attachHomeUsage(r.Context(), id.SubjectID, home, &view)
 	writeJSON(w, http.StatusOK, view)
 }
 
