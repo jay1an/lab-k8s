@@ -35,7 +35,7 @@ describe("管理员个人磁盘统一状态", () => {
     expect(screen.queryByText("SSD 个人空间")).not.toBeInTheDocument();
     expect(screen.queryByText("开通/重试 SSD")).not.toBeInTheDocument();
     expect(state.ssd).not.toHaveBeenCalled();
-    expect(screen.getByText(/用量采集于/)).toBeInTheDocument();
+    expect(screen.getByText(/用量采样于/)).toBeInTheDocument();
   });
 
   it("仅 PROVISIONING 显示处理中，FAILED 不假成功", async () => {

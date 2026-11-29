@@ -11,7 +11,7 @@ function homeWithDisk(disk_usage: Record<string, unknown>): Home {
 describe("个人磁盘用量", () => {
   it("fresh 显示采集时间与真实已用/可用，不显示重复上限", () => {
     render(<HomeCard home={homeWithDisk({ status: "fresh", total_bytes: 1024 ** 3, used_bytes: 16 * 1024 ** 2, available_bytes: 1008 * 1024 ** 2, observed_at: "2026-11-26T01:00:00Z", source: "coder_agent" })} limitBytes={1024 ** 3} />);
-    expect(screen.getByText(/用量采集于/)).toBeInTheDocument();
+    expect(screen.getByText(/用量采样于/)).toBeInTheDocument();
     expect(screen.queryByText("设定上限")).not.toBeInTheDocument();
     expect(screen.getByLabelText("个人磁盘已用")).toBeInTheDocument();
   });
@@ -20,7 +20,7 @@ describe("个人磁盘用量", () => {
     const { rerender } = render(<HomeCard home={homeWithDisk({ status: "stale", total_bytes: 1024 ** 3, used_bytes: 1, available_bytes: 1024 ** 3 - 1, observed_at: "2026-11-26T01:00:00Z" })} limitBytes={1024 ** 3} />);
     expect(screen.getByText(/已过期/)).toBeInTheDocument();
     rerender(<HomeCard home={homeWithDisk({ status: "unavailable", total_bytes: null, used_bytes: null, available_bytes: null, observed_at: null })} limitBytes={1024 ** 3} />);
-    expect(screen.getByText(/暂未采集/)).toBeInTheDocument();
+    expect(screen.getByText(/尚无有效用量记录/)).toBeInTheDocument();
     expect(screen.queryByText(/0 B/)).not.toBeInTheDocument();
   });
 });

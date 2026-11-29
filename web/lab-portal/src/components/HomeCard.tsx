@@ -36,11 +36,23 @@ export function HomeCard({
   const target = limitBytes ?? null
   const actual = home.quota.hard_limit_bytes ?? null
   const requested = (home.quota as { requested_bytes?: number | null }).requested_bytes ?? null
-  const disk = (home as { disk_usage?: { status: 'fresh' | 'stale' | 'unavailable'; total_bytes?: number | null; used_bytes?: number | null; available_bytes?: number | null; observed_at?: string | null; source?: string } }).disk_usage
+  const ext = home as {
+    disk_usage?: { status: 'fresh' | 'stale' | 'unavailable'; total_bytes?: number | null; used_bytes?: number | null; available_bytes?: number | null; observed_at?: string | null; source?: string }
+    storage_location?: { status?: 'fresh' | 'stale' | 'unavailable'; kind?: 'longhorn' | 'nfs' | string; nodes?: Array<{ name?: string; disk_path?: string }>; observed_at?: string | null }
+    usage_observed_at?: string | null
+    usage_source?: string
+    usage_status?: 'fresh' | 'stale' | 'unavailable'
+  }
+  const disk = ext.disk_usage
+  const location = ext.storage_location
   const diskKnown = Boolean(disk && (disk.status === 'fresh' || disk.status === 'stale'))
-  const diskUsed = diskKnown ? disk?.used_bytes ?? null : null
   const diskAvailable = diskKnown ? disk?.available_bytes ?? null : null
   const diskTotal = diskKnown ? disk?.total_bytes ?? null : null
+  const quotaUsed = home.quota.used_bytes ?? null
+  const usageUsed = diskKnown && disk?.used_bytes != null ? disk.used_bytes : quotaUsed
+  const usageObservedAt = disk?.observed_at ?? ext.usage_observed_at ?? null
+  const usageStale = disk?.status === 'stale' || ext.usage_status === 'stale'
+  const usageSource = disk?.source ?? ext.usage_source ?? null
   const hasHome = home.status !== 'NOT_CONFIGURED'
   const targetSet = typeof target === 'number' && target > 0
   const mismatch = hasHome && target !== null && actual !== null && target !== actual
@@ -114,10 +126,10 @@ export function HomeCard({
         <div>
           <dt>{copy.home.used}</dt>
           <dd>
-            {diskUsed === null ? (
-              <span className="unknown" title="尚未采集文件系统用量，不代表 0。">{copy.common.unknown}</span>
+            {usageUsed === null ? (
+              <span className="unknown" title="尚无有效用量记录，不代表 0。">{copy.common.unknown}</span>
             ) : (
-              formatBytes(diskUsed)
+              formatBytes(usageUsed)
             )}
           </dd>
         </div>
@@ -146,12 +158,24 @@ export function HomeCard({
       </dl>
 
       <p className="muted small">
-        {disk?.status === 'fresh' && disk.observed_at ? `用量采集于 ${formatDateTime(disk.observed_at)}` : null}
-        {disk?.status === 'stale' && disk.observed_at ? `上次采集 ${formatDateTime(disk.observed_at)}（非实时，已过期）` : null}
-        {!disk || disk.status === 'unavailable' ? '用量暂未采集；不影响容量配置与工作区。' : null}
+        {usageUsed !== null && usageObservedAt ? `${usageStale ? '上次用量采样' : '用量采样于'} ${formatDateTime(usageObservedAt)}${usageStale ? '（非实时，已过期）' : ''}` : null}
+        {usageUsed === null ? '尚无有效用量记录；不代表 0，也不表示盘故障。' : null}
+        {usageSource ? ` · 来源：${usageSource === 'project_quota' ? '内核项目配额' : usageSource === 'filesystem_quota' ? '文件系统配额' : usageSource === 'coder_agent' ? '工作区 Agent 文件系统采样' : usageSource}` : ''}
         {diskAvailable !== null ? ` · 可用 ${formatBytes(diskAvailable)}` : ''}
       </p>
-      {diskUsed !== null && diskTotal !== null ? <Meter label="个人磁盘已用" value={diskUsed} max={diskTotal} format={(value) => formatBytes(value)} unknown="暂未采集" /> : null}
+      {disk?.used_bytes != null && diskTotal != null ? <Meter label="个人磁盘已用" value={disk.used_bytes} max={diskTotal} format={(value) => formatBytes(value)} unknown="暂未采集" /> : null}
+
+      <div className="home-location">
+        <p className="muted small"><strong>存储类型：</strong>{location?.kind === 'longhorn' ? 'Longhorn（RWX 共享卷）' : location?.kind === 'nfs' ? 'NFS（旧版兼容存储）' : '未知'}</p>
+        <p className="muted small"><strong>数据位置：</strong>
+          {location?.nodes && location.nodes.length > 0 ? location.nodes.map((node) => `${node.name ?? '未知节点'} · ${node.disk_path ?? '路径未知'}`).join('；') : '未知（尚未观测到副本/服务端位置）'}
+        </p>
+        <p className="muted small">
+          {location?.observed_at ? `${location.status === 'stale' ? '上次位置观测' : '位置观测于'} ${formatDateTime(location.observed_at)}${location.status === 'stale' ? '（可能已变化）' : ''}` : '尚无有效位置观测'}
+          {location?.status === 'unavailable' ? '；位置不可用' : ''}
+        </p>
+        <p className="muted small">NAS 仅作为整卷快照备份目标，不代表当前数据位置；备份与副本位置分别观测。</p>
+      </div>
 
       {isAdmin && !storageReady && onProvision ? (
         <div className="home-actions">
