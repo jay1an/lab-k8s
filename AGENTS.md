@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R30已定位r8-admin未知：旧NFS且无工作区，原W1/W2/W4补观测/位置**：读 `docs/coordination/DISK-OBSERVATION-R30.md` 及workers/R30三份提示词。r8-admin仍控制节点/data旧NFS CSI/project100000/100Gi，兼容10.0.0.179未迁Longhorn，无workspace，Agent用量无样本；R29只补已有样本管理员接线，不代表所有账号迁完/均可采集。W1做只读quota与真实Longhorn replica位置producer，W2先固定兼容契约/受保护观测接口，W4先fixture UI；三份可同时发，最终联调W1→W2→W4。显示真实后端/数据节点/采样时间，不用attach/share-manager/workspace节点替代副本，不以actualSize冒充文件used，不造0/续期。当前仅只读核实和派工材料，无迁移r8-admin/扩容/改配额/启停/部署；两计算/data/longhorn未满，根盘不入池。W3/W5无新任务，不新worker/自动消息，保.kube/W5/个人文件/预算/兼容路由，避免旧矩阵/SHA审计。
+
 - **R29已实际上线，无需再导入或派工**：读 `docs/reports/COORDINATOR-R29-LIVE.md`。用户count2 marker精确核实，storage_release_r29 check/publish成功，仅Policy cb77e42e/Portal f8821ce7；两Deployment就绪，正式HTTPS新JS BhE2rdjZ及原CSS内容匹配生产包，81f6984/fixture=false/dirty=false。管理员与A/B正常OIDC验证，同卷disk_usage五字段逐项一致且fresh，成员admin路由403、匿名401，A/B盘仍READY1/2Gi；现有采样used均0仅证明接线不证明盘空或独立计量准确。blush/B ivory仍running/connected，旧a2stopped，20PVC UID/spec和2Pod UID/Running保持。真实浏览器截图未重做，不夸大；刷新页面可验收单个人盘/历史任务文案。RuntimeR26/模板c2e/helperR28/库结构/预算/NAS/网络/网关未动，不启停用户工作区。全worker关闭，不新worker/自动消息/旧矩阵/SHA，保.kube/W5/用户文件/旧路由。
 
 - **R29已验收合流，两控制镜像待用户终端导入**：读 `docs/reports/COORDINATOR-R29-READY.md`。W2/W4合至81f6984，随机隔离PG后端目标无skip通过、前端7项及正式构建通过；管理员目标卷用量/旧SSD退出/历史任务状态已改源码。target/prepare-storage-r29缓存构建Policy cb77e42e/Portal f8821ce7约199MiB，production/fixture=false/dirty=false，导入器默认检查及两目标server dry-run过；新基线20PVC/2运行Pod。用户sudo tools/host_import.py --bundle本目录 --role control --execute应count2，实际marker后storage_release_r29 check/publish仅Policy/Portal，再正常OIDC验同卷用量/正式资产。当前尚未导入/部署，现网PolicyR25/PortalR27；无库迁移/扩容/数据删除/运行工作区启停/模板/helper/Runtime/网络/网关改动。全worker本轮关闭，不新worker/消息/历史矩阵/SHA审计，保.kube/W5/用户文件/额度/旧路由。
