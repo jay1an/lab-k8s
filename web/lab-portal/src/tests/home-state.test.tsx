@@ -15,7 +15,7 @@ function observedHome(user: typeof member): Home {
 describe("Home 状态与额度区分", () => {
   it("额度存在但 Home NOT_CONFIGURED 时不说管理员未填容量", () => {
     render(<HomeCard home={observedHome(member)} limitBytes={member.limits.home_bytes} isAdmin />);
-    expect(screen.getByText(/Home 额度已设置.*Home 尚未创建/)).toBeInTheDocument();
+    expect(screen.getByText(/个人磁盘额度已设置.*尚未创建/)).toBeInTheDocument();
     expect(screen.queryByText(copy.home.noCapacity)).not.toBeInTheDocument();
     expect(screen.getByText("100 GiB")).toBeInTheDocument();
   });

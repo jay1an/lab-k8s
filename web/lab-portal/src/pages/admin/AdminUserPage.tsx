@@ -3,7 +3,6 @@ import { Link, useParams } from 'react-router-dom'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
 import { HomeCard } from '../../components/HomeCard'
-import { SSDSection } from './SSDSection'
 import { CopyButton } from '../../components/CopyButton'
 import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from '../../components/ui'
 import { formatCpu, formatBytes, formatLimit, tierLabel } from '../../lib/format'
@@ -95,7 +94,6 @@ export function AdminUserPage() {
           </Section>
 
           <HomeSection user={state.data} onChanged={state.reload} />
-          <SSDSection user={state.data} />
         </>
       ) : null}
     </>
@@ -285,7 +283,6 @@ function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void })
 function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => void }) {
   const { api } = usePortal()
   const [busy, setBusy] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState<unknown>(null)
 
   const provision = async () => {
@@ -293,7 +290,6 @@ function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => vo
     setError(null)
     try {
       await api.adminProvisionHome(user.subject.coder_user_id, null, crypto.randomUUID())
-      setSubmitted(true)
       onChanged()
       refreshPortalData()
     } catch (reason) {
@@ -306,14 +302,14 @@ function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => vo
   return (
     <Section title={copy.admin.storageTitle} description={copy.admin.storageDesc}>
       {error ? <ErrorState error={error} compact /> : null}
-      {submitted || user.home.status === 'PROVISIONING' ? (
-        <Alert tone="info" title={copy.home.taskSubmitted}>
-          {copy.home.taskSubmittedBody}
-        </Alert>
-      ) : null}
       <HomeCard home={user.home} limitBytes={user.limits.home_bytes} isAdmin onProvision={provision} busy={busy} />
-      {user.home.provision_task_id ? (
-        <p className="quota-footnote">{copy.admin.setupTask(user.home.provision_task_id)}</p>
+      {user.home.provision_task_id && user.home.status !== 'PROVISIONING' ? (
+        <details className="identity-details">
+          <summary>历史配置任务</summary>
+          <p className="quota-footnote">
+            任务 ID：<span className="mono">{user.home.provision_task_id}</span>（仅历史记录，不是当前任务）
+          </p>
+        </details>
       ) : null}
     </Section>
   )

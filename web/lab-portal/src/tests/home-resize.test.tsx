@@ -39,13 +39,13 @@ describe("Home 保存后目标/实际生效状态", () => {
     const adminUpdateUser = vi.fn(async () => ready);
     state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), adminGetUser: vi.fn(async () => ready), adminUpdateUser, getMeta: vi.fn() };
     render(<App />);
-    const home = (await screen.findByLabelText(/Home 容量/)) as HTMLInputElement;
+    const home = (await screen.findByLabelText(/个人磁盘容量/)) as HTMLInputElement;
     fireEvent.change(home, { target: { value: "5" } });
     fireEvent.change(document.querySelector('input[maxlength="500"]') as HTMLInputElement, { target: { value: "shrink" } });
     fireEvent.click(screen.getByRole("button", { name: "保存额度" }));
     expect(await screen.findByText("目标上限不能小于 Home 已用容量；请先清理或选择更大的容量。")).toBeInTheDocument();
     expect(adminUpdateUser).not.toHaveBeenCalled();
-    expect((screen.getByLabelText(/Home 容量/) as HTMLInputElement).value).toBe("5");
+    expect((screen.getByLabelText(/个人磁盘容量/) as HTMLInputElement).value).toBe("5");
     expect((document.querySelector('input[maxlength="500"]') as HTMLInputElement).value).toBe("shrink");
   });
 
@@ -54,12 +54,12 @@ describe("Home 保存后目标/实际生效状态", () => {
     const adminUpdateUser = vi.fn(async () => provisional);
     state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), adminGetUser, adminUpdateUser, getMeta: vi.fn() };
     render(<App />);
-    const home = (await screen.findByLabelText(/Home 容量/)) as HTMLInputElement;
+    const home = (await screen.findByLabelText(/个人磁盘容量/)) as HTMLInputElement;
     fireEvent.change(home, { target: { value: "150" } });
     fireEvent.change(document.querySelector('input[maxlength="500"]') as HTMLInputElement, { target: { value: "resize" } });
     fireEvent.click(screen.getByRole("button", { name: "保存额度" }));
     await waitFor(() => expect(adminUpdateUser).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Home 调整中")).toBeInTheDocument();
+    expect(await screen.findByText("个人磁盘调整中")).toBeInTheDocument();
     expect(screen.getAllByText("150 GiB").length).toBeGreaterThan(0);
     expect(screen.getAllByText("100 GiB").length).toBeGreaterThan(0);
 
@@ -68,6 +68,6 @@ describe("Home 保存后目标/实际生效状态", () => {
       refreshPortalData();
       await Promise.resolve();
     });
-    await waitFor(() => expect(screen.getByText("Home 已生效")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("个人磁盘已生效")).toBeInTheDocument());
   });
 });
