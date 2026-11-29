@@ -267,10 +267,19 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	for _, g := range grants {
 		gv = append(gv, grantView(g, now))
 	}
+	homePayload := homeView(*home)
+	// Admin detail never performs an Agent round trip. It reuses the durable
+	// observation keyed by the target user's current Home volume; no record is
+	// unavailable/null, not a fabricated zero.
+	if d, _ := s.persistedDiskUsage(r.Context(), uid, home.VolumeName, now.UTC()); d != nil {
+		homePayload.DiskUsage = d
+	} else {
+		homePayload.DiskUsage = &PublicDiskUsage{Status: "unavailable", Source: "coder_agent"}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"subject": subjectView(*sub), "limits": budgetView(acct.Limits),
 		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
-		"home": homeView(*home), "grants": gv,
+		"home": homePayload, "grants": gv,
 	})
 }
 
