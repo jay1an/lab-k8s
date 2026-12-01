@@ -700,6 +700,24 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       return workspaceList(Date.now(), scenario === 'stopped' && workspaceCalls > 1)
     },
 
+    async getWorkspaceUsage(workspaceId: string): Promise<import('./runtime').WorkspaceRuntimeUsage> {
+      await sleep()
+      const list = workspaceList()
+      const item = list.items.find((workspace) => workspace.id === workspaceId)
+      if (!item) fail(404, 'NOT_FOUND', '工作区不存在或不属于当前账号。')
+      const first = workspaceId.startsWith('aaaaaaaa')
+      return {
+        schema_version: 1,
+        workspace_id: workspaceId,
+        owner_id: item.owner_id,
+        build_id: 'fixture-build',
+        collected_at: new Date().toISOString(),
+        cpu: { status: 'fresh', limit_vcpu: 2, usage_vcpu: first ? 0.8 : 0.2, usage_percent_of_limit: first ? 40 : 10 },
+        memory: { status: 'fresh', limit_bytes: 4 * 1024 ** 3, used_bytes: first ? 2 * 1024 ** 3 : 512 * 1024 ** 2, includes_cache: true },
+        gpus: { status: 'fresh', items: [] },
+      }
+    },
+
     async getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections> {
       await sleep()
       const list = workspaceList()

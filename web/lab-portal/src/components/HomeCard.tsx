@@ -39,12 +39,14 @@ export function HomeCard({
   const disk = home.disk_usage
   const location = home.storage_location
   const diskValid = Boolean(disk && (disk.status === 'fresh' || disk.status === 'stale') && disk.used_bytes != null)
-  const diskAvailable = diskValid ? disk?.available_bytes ?? null : null
-  const diskTotal = diskValid ? disk?.total_bytes ?? null : null
+  const diskFresh = Boolean(disk && disk.status === 'fresh' && disk.used_bytes != null)
+  const diskStale = Boolean(disk && disk.status === 'stale' && disk.used_bytes != null)
+  const diskAvailable = diskFresh ? disk?.available_bytes ?? null : null
+  const diskTotal = diskFresh ? disk?.total_bytes ?? null : null
   const quotaUsed = home.quota.used_bytes ?? null
   const usageUsed = diskValid ? disk?.used_bytes ?? null : quotaUsed
   const usageObservedAt = diskValid ? disk?.observed_at ?? null : home.quota.usage_observed_at ?? null
-  const usageStale = diskValid ? disk?.status === 'stale' : home.quota.usage_status === 'stale'
+  const usageStale = diskStale || (!diskValid && home.quota.usage_status === 'stale')
   const usageSource = diskValid ? disk?.source ?? null : home.quota.usage_source ?? null
   const hasHome = home.status !== 'NOT_CONFIGURED'
   const targetSet = typeof target === 'number' && target > 0
@@ -121,6 +123,8 @@ export function HomeCard({
           <dd>
             {usageUsed === null ? (
               <span className="unknown" title="尚无有效用量记录，不代表 0。">{copy.common.unknown}</span>
+            ) : usageStale ? (
+              <span>历史 {formatBytes(usageUsed)}</span>
             ) : (
               formatBytes(usageUsed)
             )}
@@ -156,7 +160,14 @@ export function HomeCard({
         {usageSource ? ` · 来源：${usageSource === 'project_quota' ? '内核项目配额' : usageSource === 'filesystem_quota' ? '文件系统配额' : usageSource === 'coder_agent' ? '工作区 Agent 文件系统采样' : usageSource}` : ''}
         {diskAvailable !== null ? ` · 可用 ${formatBytes(diskAvailable)}` : ''}
       </p>
-      {disk?.used_bytes != null && diskTotal != null ? <Meter label="个人磁盘已用" value={disk.used_bytes} max={diskTotal} format={(value) => formatBytes(value)} unknown="暂未采集" /> : null}
+      {diskFresh && disk?.used_bytes != null && diskTotal != null ? <Meter label="个人磁盘已用" value={disk.used_bytes} max={diskTotal} format={(value) => formatBytes(value)} unknown="暂未采集" /> : null}
+      {diskStale ? (
+        <p className="quota-footnote">
+          历史样本：总量 {disk?.total_bytes != null ? formatBytes(disk.total_bytes) : '未知'} · 可用 {disk?.available_bytes != null ? formatBytes(disk.available_bytes) : '未知'}。
+          当前可用等待新采样；不把历史可用或目标容量减历史已用当作当前磁盘。
+          {disk?.total_bytes != null && actual != null && disk.total_bytes !== actual ? ' 历史样本总量与当前配置容量不一致，更可能是扩容前旧样本。' : ''}
+        </p>
+      ) : null}
 
       <div className="home-location">
         <p className="muted small"><strong>存储类型：</strong>{location?.kind === 'longhorn' ? 'Longhorn（RWX 共享卷）' : location?.kind === 'nfs' ? 'NFS（旧版兼容存储）' : '未知'}</p>

@@ -1,0 +1,41 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { HomeCard } from "../components/HomeCard";
+import { WorkspaceRuntime } from "../components/WorkspaceRuntime";
+import ready from "../fixtures/r21/home-longhorn-ready.json";
+import type { Home } from "../api/types";
+import type { WorkspaceRuntimeUsage } from "../api/runtime";
+
+const GIB = 1024 ** 3;
+function diskHome(status: "fresh" | "stale", total: number, used: number, available: number): Home {
+  return { ...(ready as unknown as Home), quota: { ...(ready as unknown as Home).quota, configured: true, hard_limit_bytes: 100 * GIB, used_bytes: used, enforce: "longhorn" }, disk_usage: { status, total_bytes: total, used_bytes: used, available_bytes: available, observed_at: "2026-12-01T10:00:00Z", source: "coder_agent" } } as unknown as Home;
+}
+const runtime: WorkspaceRuntimeUsage = { workspace_id: "w1", collected_at: "2026-12-01T10:00:00Z", cpu: { status: "fresh", limit_vcpu: 8, usage_vcpu: 0.008, usage_percent_of_limit: 0.1 }, memory: { status: "fresh", limit_bytes: 16 * GIB, used_bytes: 233 * 1024 ** 2, includes_cache: true }, gpus: { status: "fresh", items: [] } };
+
+describe("R31 历史磁盘与工作区运行卡", () => {
+  it("扩容前旧样本整组标历史，不把旧可用当当前容量", () => {
+    const { rerender } = render(<HomeCard home={diskHome("stale", 1.9 * GIB, 1.8 * GIB, 0.1 * GIB)} limitBytes={100 * GIB} />);
+    expect(screen.getByText(/历史 1\.8 GiB/)).toBeInTheDocument();
+    expect(screen.getByText(/历史样本：总量 1\.9 GiB/)).toBeInTheDocument();
+    expect(screen.getByText(/当前可用等待新采样/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("个人磁盘已用")).not.toBeInTheDocument();
+    rerender(<HomeCard home={diskHome("fresh", 98.4 * GIB, 0.1 * GIB, 98.3 * GIB)} limitBytes={100 * GIB} />);
+    expect(screen.getByLabelText("个人磁盘已用")).toBeInTheDocument();
+    expect(screen.queryByText(/历史样本/)).not.toBeInTheDocument();
+  });
+
+  it("工作区 CPU/内存与 0 GPU 显示，GPU 采集异常不写 0", () => {
+    const { rerender } = render(<WorkspaceRuntime runtime={runtime} error={null} loading={false} />);
+    expect(screen.getAllByText(/8.*vCPU/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/含文件缓存/)).toBeInTheDocument();
+    expect(screen.getByText(/未分配 GPU/)).toBeInTheDocument();
+    rerender(<WorkspaceRuntime runtime={{ ...runtime, gpus: { status: "unavailable", items: [] } }} error={null} loading={false} />);
+    expect(screen.getByText(/GPU 采集不可用，未知；不代表 0/)).toBeInTheDocument();
+  });
+
+  it("停止的工作区不显示实时用量", () => {
+    render(<WorkspaceRuntime runtime={runtime} error={null} loading={false} inactive />);
+    expect(screen.getByText(/已停止或未运行/)).toBeInTheDocument();
+    expect(screen.queryByText(/实时观测/)).not.toBeInTheDocument();
+  });
+});

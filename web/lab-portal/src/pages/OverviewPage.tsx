@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { usePortal } from '../portal/PortalProvider'
+import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { QuotaGrid } from '../components/QuotaGrid'
 import { HomeCard, PoolCard } from '../components/HomeCard'
 import { GrantTable } from '../components/tables'
@@ -11,6 +12,7 @@ import type { Pool } from '../api/types'
 
 export function OverviewPage() {
   const { me, reload } = usePortal()
+  useVisibleMeRefresh()
   const navigate = useNavigate()
   if (!me) return null
 

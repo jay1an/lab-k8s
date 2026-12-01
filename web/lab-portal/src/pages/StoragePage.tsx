@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { usePortal } from "../portal/PortalProvider";
+import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
 import { HomeCard } from "../components/HomeCard";
 import { BackupSection } from "../components/BackupSection";
 import { PageHeader, Section } from "../components/ui";
@@ -7,6 +8,7 @@ import { copy } from "../i18n/zh";
 
 export function StoragePage() {
   const { me } = usePortal();
+  useVisibleMeRefresh();
   if (!me) return null;
   const username = me.subject.username;
   return (

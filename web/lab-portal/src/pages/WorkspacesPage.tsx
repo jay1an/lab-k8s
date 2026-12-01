@@ -5,6 +5,8 @@ import { usePortal } from '../portal/PortalProvider'
 import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from '../components/ui'
 import type { Tone } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
+import { WorkspaceRuntime } from '../components/WorkspaceRuntime'
+import type { WorkspaceRuntimeUsage } from '../api/runtime'
 import { formatBytes, formatDateTime } from '../lib/format'
 import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
@@ -218,6 +220,10 @@ function WorkspaceCard({
   const [busy, setBusy] = useState(false)
   const [fetchedAt, setFetchedAt] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
+  const [runtime, setRuntime] = useState<WorkspaceRuntimeUsage | null>(null)
+  const [runtimeError, setRuntimeError] = useState<unknown>(null)
+  const [runtimeLoading, setRuntimeLoading] = useState(false)
+  const runtimeGeneration = useRef(0)
   const snapshotKey = `${workspace.status}|${workspace.agent_status}|${workspace.owner_id}|${workspace.observed_at}`
 
   // 列表状态/Agent/归属/观测时间变化后，旧连接结果必须失效。
@@ -227,12 +233,63 @@ function WorkspaceCard({
     setBusy(false)
     setFetchedAt(null)
     setOpen(false)
+    setRuntime(null)
+    setRuntimeError(null)
   }, [snapshotKey])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 10_000)
     return () => window.clearInterval(timer)
   }, [])
+
+  // 仅展开时按需读取本人工作区用量；15s 可见刷新，关闭/隐藏/换号取消。
+  useEffect(() => {
+    if (!open) {
+      runtimeGeneration.current += 1
+      setRuntime(null)
+      setRuntimeError(null)
+      return
+    }
+    if (workspace.status !== 'running' && workspace.status !== 'starting') {
+      setRuntime(null)
+      setRuntimeError(null)
+      return
+    }
+    if (!api.getWorkspaceUsage) {
+      setRuntimeError(new Error('not_available'))
+      return
+    }
+    let active = true
+    const generation = ++runtimeGeneration.current
+    const load = async () => {
+      if (document.visibilityState !== 'visible') return
+      setRuntimeLoading(true)
+      setRuntimeError(null)
+      try {
+        const data = await api.getWorkspaceUsage!(workspace.id)
+        if (!active || generation !== runtimeGeneration.current) return
+        setRuntime(data)
+      } catch (reason) {
+        if (!active || generation !== runtimeGeneration.current) return
+        if (isAuthFailure(reason)) setRuntime(null)
+        setRuntimeError(reason)
+      } finally {
+        if (active && generation === runtimeGeneration.current) setRuntimeLoading(false)
+      }
+    }
+    void load()
+    let timer: number | null = null
+    const start = () => { if (timer === null) timer = window.setInterval(() => void load(), 15_000) }
+    const stop = () => { if (timer !== null) window.clearInterval(timer); timer = null }
+    const onVisibility = () => { if (document.visibilityState === 'visible') { void load(); start() } else stop() }
+    start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      active = false
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [open, api, workspace.id, workspace.status])
 
   const loadConnections = useCallback(async () => {
     setBusy(true)
@@ -313,6 +370,7 @@ function WorkspaceCard({
 
       {open ? (
         <div className="connections">
+          <WorkspaceRuntime runtime={runtime} error={runtimeError} loading={runtimeLoading} inactive={workspace.status !== 'running' && workspace.status !== 'starting'} />
           <h4>{copy.workspaces.connectionsTitle}</h4>
           <p className="muted small">{copy.workspaces.connectionsDesc}</p>
           {busy && !connections ? <Skeleton lines={3} /> : null}

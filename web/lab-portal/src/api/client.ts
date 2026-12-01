@@ -9,6 +9,7 @@ import type {
   WorkspaceListParams,
 } from './resources-types'
 import type { Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate, GPUType } from './environments'
+import type { WorkspaceRuntimeUsage } from './runtime'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
 import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
 import type {
@@ -101,6 +102,7 @@ export interface PortalApi {
   getResourceSnapshot(): Promise<ResourceSnapshot>
   listMyWorkspaces(params?: WorkspaceListParams): Promise<WorkspaceList>
   getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections>
+  getWorkspaceUsage?(workspaceId: string): Promise<WorkspaceRuntimeUsage>
   listGPUTypes?(): Promise<{ items: GPUType[] }>
   listEnvironments?(): Promise<{ items: Environment[] }>
   getEnvironment?(id: string): Promise<Environment>
@@ -386,6 +388,9 @@ export class LiveApi implements PortalApi {
 
   getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections> {
     return this.request<WorkspaceConnections>('GET', `/workspaces/${encodeURIComponent(workspaceId)}/connections`)
+  }
+  getWorkspaceUsage(workspaceId: string): Promise<WorkspaceRuntimeUsage> {
+    return this.request<WorkspaceRuntimeUsage>('GET', `/workspaces/${encodeURIComponent(workspaceId)}/usage`)
   }
 
   listGPUTypes(): Promise<{ items: GPUType[] }> { return this.request('GET', '/gpu-types') }
