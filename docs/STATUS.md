@@ -1,4 +1,4 @@
-**R31本轮已收尾上线，进入用户页面体验检查。** [现场结果](reports/COORDINATOR-R31S-LIVE.md)：最后Policy94a77d30已发布，真实无绑定查询404、匿名401、本人200与跨owner404均过，三账号身份及Home正常。NAS/终端资源采样此前已现场通过，24PVC/0运行工作区、原Runtime/Portal及公共Quota/模板保持；无需再次终端操作，所有worker暂无任务。已有工作区可择时更新模板并启动使用新功能。[完整产品源码](https://github.com/jay1an/lab-k8s/tree/integration/review-round6-closeout)已保存于17fc6b1，main未改；后续现场说明和QA仅本地小轮提交，不重复推送。真实GPU正例和用户视觉体验仍待后续联合验证。
+**R32：用户B已运行新模板，仅原W3修登录终端PATH。** [只读核实](reports/COORDINATOR-R32-TERMINAL-PATH.md)、[原W3提示词](coordination/workers/R32-W3-login-shell-cli.md)。NAS已在/models、/datasets挂好；workspace-status文件存在且完整路径可执行，实际/usage为fresh、8CPU/16Gi/0GPU。默认bash登录终端重设PATH导致裸命令找不到，上轮非交互SSH验收未覆盖此入口。只W3定向修通用shell环境，无前置依赖，其它worker无任务。用户B的现有Pod保持Running且UID不变，未改个人配置或重启，不再用0运行基线。小轮本地提交，远端产品仍17fc6b1，不重复推送。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
