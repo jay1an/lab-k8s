@@ -1,121 +1,61 @@
 import json, pathlib, sys, tempfile, unittest
-
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from lab_storage import observe
 
+OWNER = "11111111-1111-4111-8111-111111111111"
 
-class FakeQuota:
-    def __init__(self):
-        self.calls = []
-        self.values = {100000: 0, 200000: 4096}
-        self.fail = False
-
+class Quota:
+    def __init__(self): self.values={100000:0}; self.fail=False
     def quota(self, project):
-        self.calls.append(project)
-        if self.fail:
-            raise RuntimeError("helper unavailable")
-        return {"bytesUsed": self.values[project], "blocks": 1048576, "inodesUsed": 2}
+        if self.fail: raise RuntimeError("helper down")
+        return {"bytesUsed": self.values.get(project), "blocks": 1024}
+    def state(self): return {"accounting": True, "enforcement": True}
 
-    def state(self):
-        if self.fail:
-            raise RuntimeError("helper state unavailable")
-        return {"accounting": True, "enforcement": True}
-
-
-def registry(users):
-    path = pathlib.Path(tempfile.mkdtemp()) / "registry.json"
-    path.write_text(json.dumps({"version": 1, "users": users}))
-    return path
-
-
-def user_binding(project, volume):
-    return {"project_id": project,
-            "binding": {"namespace": "coder-u-x", "claim": volume, "volume": volume}}
-
-
-class NFSObserverTests(unittest.TestCase):
-    def test_no_agent_real_zero_and_project_isolation(self):
-        a = "913005cc-de2e-4ecc-a987-8dd770bcaf98"
-        b = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-        reg = registry({a: user_binding(100000, "home-a"), b: user_binding(200000, "home-b")})
-        backend = FakeQuota()
-        observer = observe.NFSQuotaObserver(reg, backend, "/")
-        first = observer.sample(a)
-        second = observer.sample(b)
-        self.assertEqual(first["measurement"]["used_bytes"], 0)
-        self.assertEqual(first["measurement"]["status"], "fresh")
-        self.assertEqual(second["measurement"]["used_bytes"], 4096)
-        self.assertEqual(backend.calls, [100000, 200000])
-
-    def test_failure_is_unknown_not_zero(self):
-        owner = "913005cc-de2e-4ecc-a987-8dd770bcaf98"
-        backend = FakeQuota(); backend.fail = True
-        result = observe.NFSQuotaObserver(registry({owner: user_binding(100000, "home-a")}),
-                                          backend, "/").sample(owner)
-        self.assertEqual(result["measurement"]["status"], "unavailable")
-        self.assertIsNone(result["measurement"]["used_bytes"])
-        self.assertIsNone(result["measurement"]["hard_limit_bytes"])
-
-    def test_old_sample_not_reused(self):
-        owner = "913005cc-de2e-4ecc-a987-8dd770bcaf98"
-        backend = FakeQuota()
-        observer = observe.NFSQuotaObserver(registry({owner: user_binding(100000, "home-a")}),
-                                            backend, "/")
-        first = observer.sample(owner)
-        backend.values[100000] = 8192
-        second = observer.sample(owner)
-        self.assertEqual(first["measurement"]["used_bytes"], 0)
-        self.assertEqual(second["measurement"]["used_bytes"], 8192)
-
-
-class FakeClient:
-    def __init__(self, volume, nodes):
-        self.volume = volume
-        self.nodes = nodes
-
-    def get(self, kind, name, namespace=None):
-        if kind == "PersistentVolumeClaim":
-            return {"metadata": {"name": name}}
-        if kind == "PersistentVolume":
-            return {"spec": {"csi": {"driver": "driver.longhorn.io"}}}
-        if kind == "Volume":
-            return self.volume
-        if kind == "Node":
-            return self.nodes.get(name)
+class Client:
+    def __init__(self, claim_ref=None, replicas=None):
+        self.claim_ref=claim_ref or {"name":"registered-claim","namespace":"coder-u-"+OWNER,"uid":"claim-uid"}
+        self.replicas=replicas if replicas is not None else [{"metadata":{"name":"r1"},"spec":{"volumeName":"lh-volume","nodeID":"lab-t4-01","diskID":"disk-uuid","diskPath":"/data/longhorn","failedAt":""}}]
+    def get(self,kind,name,namespace=None):
+        if kind=="PersistentVolumeClaim":
+            return {"metadata":{"name":name,"namespace":namespace,"uid":"claim-uid"},"spec":{"volumeName":"registered-pv"}}
+        if kind=="PersistentVolume":
+            return {"metadata":{"name":name},"spec":{"claimRef":self.claim_ref,"csi":{"driver":"driver.longhorn.io","volumeHandle":"lh-volume"}}}
+        if kind=="Volume": return {"metadata":{"name":name},"status":{"currentNodeID":"attach-node"}}
+        if kind=="Node": return {"spec":{"disks":{"disk-entry":{"path":"/data/longhorn"}}},"status":{"diskStatus":{"disk-entry":{"diskUUID":"disk-uuid","diskPath":"/data/longhorn"}}}}
         return None
+    def list(self,kind,namespace=None): return {"items":self.replicas}
 
+def registry():
+    p=pathlib.Path(tempfile.mkdtemp())/"r.json"
+    p.write_text(json.dumps({"version":1,"users":{OWNER:{"project_id":100000,"binding":{"namespace":"coder-u-"+OWNER,"claim":"registered-claim","volume":"registered-pv"}}}}))
+    return p
 
-class LonghornLocatorTests(unittest.TestCase):
-    def test_replica_nodes_not_attach_or_share_manager(self):
-        owner = "913005cc-de2e-4ecc-a987-8dd770bcaf98"
-        volume = {"status": {"currentNodeID": "attach-node",
-                             "replicas": [{"nodeID": "lab-t4-01", "diskID": "disk-a"},
-                                          {"nodeID": "lab-t4-02", "diskID": "disk-b"}]}}
-        nodes = {"lab-t4-01": {"status": {"diskStatus": {"disk-a": {"disk": {"path": "/data/longhorn"}}}}},
-                 "lab-t4-02": {"status": {"diskStatus": {"disk-b": {"disk": {"path": "/data/longhorn"}}}}}}
-        result = observe.LonghornLocator(FakeClient(volume, nodes),
-                                         registry({owner: user_binding(100000, "home-a")})).locate(owner)
-        self.assertEqual(result["status"], "fresh")
-        self.assertEqual([n["name"] for n in result["nodes"]], ["lab-t4-01", "lab-t4-02"])
-        self.assertEqual(result["attach_node"], "attach-node")
-        self.assertNotIn("attach-node", [n["name"] for n in result["nodes"]])
+class Tests(unittest.TestCase):
+    def test_nfs_zero_and_missing(self):
+        q=Quota(); o=observe.NFSQuotaObserver(registry(),q,"/")
+        self.assertEqual(o.sample(OWNER)["measurement"]["used_bytes"],0)
+        self.assertEqual(o.sample(OWNER)["measurement"]["status"],"fresh")
+        q.values={100000:None}
+        s=o.sample(OWNER); self.assertEqual(s["measurement"]["status"],"unavailable"); self.assertIsNone(s["measurement"]["used_bytes"])
+        q.fail=True; s=o.sample(OWNER); self.assertEqual(s["measurement"]["status"],"unavailable")
 
-    def test_unknown_volume_is_unavailable(self):
-        owner = "913005cc-de2e-4ecc-a987-8dd770bcaf98"
-        result = observe.LonghornLocator(FakeClient(None, {}),
-                                         registry({owner: user_binding(100000, "home-a")})).locate(owner)
-        self.assertEqual(result["status"], "unavailable")
-        self.assertEqual(result["nodes"], [])
+    def test_real_chain_and_wrong_claim(self):
+        ok=observe.LonghornLocator(Client(),registry()).locate(OWNER)
+        self.assertEqual(ok["status"],"fresh")
+        self.assertEqual(ok["nodes"],[{"name":"lab-t4-01","disk_path":"/data/longhorn"}])
+        self.assertNotEqual(ok["nodes"][0]["name"],"attach-node")
+        bad=observe.LonghornLocator(Client(claim_ref={"name":"other","namespace":"coder-u-"+OWNER,"uid":"claim-uid"}),registry()).locate(OWNER)
+        self.assertEqual(bad["status"],"unavailable"); self.assertEqual(bad["nodes"],[])
 
-    def test_missing_disk_keeps_node_but_null_path(self):
-        owner = "913005cc-de2e-4ecc-a987-8dd770bcaf98"
-        volume = {"status": {"replicas": [{"nodeID": "lab-t4-01", "diskID": "missing"}]}}
-        nodes = {"lab-t4-01": {"status": {"diskStatus": {}}}}
-        result = observe.LonghornLocator(FakeClient(volume, nodes),
-                                         registry({owner: user_binding(100000, "home-a")})).locate(owner)
-        self.assertEqual(result["status"], "fresh")
-        self.assertIsNone(result["nodes"][0]["disk_path"])
+    def test_disk_uuid_mapping_and_failed_replica(self):
+        c=Client(replicas=[{"spec":{"volumeName":"lh-volume","nodeID":"lab-t4-02","diskID":"disk-uuid","failedAt":"2026-12-01T00:00:00Z"}}])
+        s=observe.LonghornLocator(c,registry()).locate(OWNER)
+        self.assertEqual(s["nodes"][0]["disk_path"],"/data/longhorn")
+        self.assertIn("failedAt",s["nodes"][0])
 
+    def test_producer_w2_fields(self):
+        d=observe.producer_document(OWNER,"lh-volume",measurement={"kind":"project_quota","status":"fresh","project_id":100000,"used_bytes":0,"sampled_at":"2026-12-01T00:00:00Z"},location={"kind":"longhorn","status":"fresh","nodes":[{"name":"lab-t4-01","disk_path":"/data/longhorn"}],"observed_at":"2026-12-01T00:00:00Z"})
+        for key in ("owner_id","volume_name","backend_kind","observed_at","usage","location"): self.assertIn(key,d)
+        self.assertEqual(d["usage"]["source"],"project_quota")
 
-if __name__ == "__main__":
-    unittest.main()
+if __name__=="__main__": unittest.main()

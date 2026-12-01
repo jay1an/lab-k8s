@@ -11,7 +11,7 @@ rules:
     resources: ["persistentvolumeclaims", "persistentvolumes"]
     verbs: ["get", "list"]
   - apiGroups: ["longhorn.io"]
-    resources: ["volumes", "nodes"]
+    resources: ["volumes", "nodes", "replicas"]
     verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

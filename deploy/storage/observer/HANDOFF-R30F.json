@@ -1,0 +1,67 @@
+{
+ "version": 1,
+ "generatedAt": "2026-12-01T14:30:00+08:00",
+ "w2_receiver_shape": {
+  "owner_id": "canonical UUID",
+  "volume_name": "PV name / Longhorn volumeHandle",
+  "backend_kind": "nfs|longhorn",
+  "observed_at": "ISO8601",
+  "usage": {
+   "project_id": "int|null",
+   "used_bytes": "int|null (real 0 preserved)",
+   "source": "project_quota",
+   "observed_at": "ISO8601",
+   "status": "fresh|unavailable"
+  },
+  "location": {
+   "kind": "nfs|longhorn",
+   "status": "fresh|unavailable",
+   "nodes": [
+    {
+     "name": "node",
+     "disk_path": "/data/longhorn|null"
+    }
+   ],
+   "observed_at": "ISO8601"
+  }
+ },
+ "longhorn_chain": [
+  "PVC.spec.volumeName",
+  "PV.spec.csi.volumeHandle",
+  "Volume",
+  "replicas.longhorn.io spec.volumeName",
+  "Replica.spec.nodeID/diskID/diskPath",
+  "Node.status.diskStatus[registration].diskUUID/diskPath or Node.spec.disks[].path"
+ ],
+ "rejects": [
+  "PVC volumeName mismatch",
+  "PV claimRef name/namespace/UID mismatch",
+  "non-longhorn CSI",
+  "missing Volume",
+  "replica list failure",
+  "no replica for volume"
+ ],
+ "nfs": [
+  "missing/null/invalid bytesUsed -> unavailable, used=null",
+  "real 0 -> fresh used=0",
+  "accounting/enforcement false -> unavailable"
+ ],
+ "entry": "services/lab-storage/observe_once.py",
+ "entry_commands": [
+  "python3 services/lab-storage/observe_once.py --registry <registry> --backend nfs --helper <helper> --device /dev/sda1 --once",
+  "python3 services/lab-storage/observe_once.py --registry <registry> --backend longhorn --once",
+  "python3 services/lab-storage/observe_once.py ... --send-url <w2> --token-file <file> --interval 300"
+ ],
+ "send": {
+  "origin_header": "lab-storage-observer",
+  "retries": "bounded 2",
+  "token": "file only, never printed",
+  "default": "disabled; prints docs unless --send-url"
+ },
+ "rbac": "deploy/storage/observer/rbac.yaml (pv/pvc get/list, longhorn volumes/nodes/replicas get/list)",
+ "not_done": [
+  "real cluster read",
+  "real W2 HTTP accept",
+  "scheduler/unit install"
+ ]
+}
