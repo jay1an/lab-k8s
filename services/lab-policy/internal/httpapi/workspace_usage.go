@@ -96,7 +96,7 @@ func (s *Server) handleWorkspaceUsage(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	binding, err := s.Store.LatestBinding(r.Context(), wsID)
-	if err != nil || binding.CoderUserID != id.SubjectID {
+	if err != nil || binding == nil || binding.CoderUserID != id.SubjectID {
 		writeErr(w, r, model.NewError(model.CodeNotFound, "workspace not found"))
 		return
 	}
