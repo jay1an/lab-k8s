@@ -28,6 +28,24 @@ git push -u origin HEAD
 通过 Pull Request 合入 `main`。首次提交者还需配置自己的 `git config user.name` 和 `git config user.email`，以及各自的 GitHub 写入凭据。
 旧的 worker 分支保留各自基线；合流前核对分支来源，不能把未验收的产品标成已部署。
 
+## 控制节点开发账号
+
+管理员先用 `sudo adduser liuxin` 创建 Linux 账号并交互设置密码。需要 Kubernetes 开发权限时，在控制节点执行：
+
+```bash
+sudo python3 scripts/operations/setup-k8s-developer.py liuxin --admin-user jay1an
+```
+
+入口为已有账号生成独立 kubeconfig，默认有效期 78840 小时（约9年），并核对实际 API 身份。
+已有 kubeconfig 保留，不覆盖。证书最终使用还受集群 CA 的有效期限制。
+
+授权为：现有应用只读，可读节点和存储类等基础信息；自己的 `lab-dev-liuxin` 命名空间可编辑。
+开发命名空间启用 restricted Pod 安全标准，CPU 请求总额4核、内存请求总额8GiB、GPU额度0。
+脚本不添加 Linux sudo 权限，不授权现有业务命名空间的写入，不启动或重启任何工作区。
+
+Linux 密码重设使用 `sudo passwd liuxin`；Kubernetes 证书与 Linux 密码相互独立。
+GitHub 写入权限还需仓库所有者邀请其 GitHub 账号，GitHub 登录凭据由各开发者自行配置。
+
 ## 开发和验证
 
 - 官方 Coder 使用成品版本；Lab Policy、Runtime、Storage、Resources 和 Portal 独立开发，按现有架构契约接线。
