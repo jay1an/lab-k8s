@@ -28,7 +28,8 @@ def main():
         sql('CREATE DATABASE '+database)
         try:
             return review.run_go(args.policy/'services/lab-policy','./internal/httpapi',
-                'internal/httpapi/coordinator_r31s_unbound_test.go','r31s-unbound-usage_test.go','TestCoordinatorR31S',
+                'internal/httpapi/coordinator_r31s_unbound_test.go','r31s-unbound-usage_test.go',
+                'TestCoordinatorR31S|TestR31S|TestR31WorkspaceUsageOwnershipBuildAndUnknowns',
                 {**env,'LAB_POLICY_TEST_DSN':base+database+'?sslmode=disable','GOTOOLCHAIN':'local','GOPROXY':'off'},'policy')
         finally:sql('DROP DATABASE '+database+' WITH (FORCE)')
 
