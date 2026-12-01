@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **W5 R31L已过，R31M真实NAS预检新增quota阻断；现原W2/W3 R31N可并行**：读 `docs/reports/COORDINATOR-R31M-DEPLOY-PREFLIGHT.md`、`docs/coordination/R31N-PUBLIC-PVC-QUOTA.md`和workers/R31N两短提示词。35349e9保存W5原report/QA，新增完整Review两反例过；三控制镜像包target/prepare-control-r31m源a3e0489已构建/Portal production/导入默认inspect/三Deployment image-only server dry-run/check过，未导入/发布。现场3Ready/20PVC/0运行workspace（新只读基线）；两compute NFS CSI已注册，A/B namespace核对。NAS4PVC真实server dry-run全部因现行PVC hard1和storage=Home被拒，不能把控制预检叫NAS已通。只W2将同一server批准名单接bulk每user public_volume_claims，W3贯通Client→desiredUser→renderer为批准公共PVC计数+固定1Gi请求（Home容量/计算额度不改）；可同时发、W2先字段、W3最终等实际输出，W5合流后只验新链，W1/W4无活。包HOLD暂不让用户导入/发布，不人工改Quota绕Runtime，不重跑旧矩阵/SHA、不新worker/自动消息，无真实库/NAS写/模板上传/PV创建/root/工作区动作；保数据/.kube/旧路由，本地Git不推main。
+
 - **R31K原两处已过并合流，现在只原W5 R31L短复验**：读 `docs/reports/COORDINATOR-R31K-ACCEPTED.md` 和workers/R31L-W5-admission-recheck.md。W2 597c04e/ba337fa、W3 99aefb5/2388854连同R31J八提交合至完整冻结36bef608e64e4b969c5dfc4fbe3f35ec43ea7a59（产品793eda5）。独立worker树与中央真实Policy→HTTPProvider/StrictProvider→完整Review目标均无skip通过：冲突身份/缺Home事实拒绝，原完整Home/公共只读与旧NFS兼容保持。相邻Runtime admission包过，decision包无独立测试但整链覆盖。W1–W4无活，W5现在可开始仅本准入链及少量相邻边界，不重跑旧R31H/矩阵/全SHA、不新worker/自动消息。未构建/导入/部署/root/真实库/NAS/工作区动作，线上仍R30K；W5过后统筹再准备更新。保.kube/数据/旧路由，本地Git不推main。
 
 - **R31J原四项已过，原W2/W3仍各一项R31K，可同时发**：读 `docs/reports/COORDINATOR-R31J-REVIEW.md`、workers/R31K两短提示词。W2 3fbc81e/a72383a、W3 9fb6e06/15e921e已审，真实Home事实/错容器身份/缺挂载/完整公共只读Review均过；追加缺UID/Longhorn缺class拒绝及旧NFS空class允许过。但home_identities=31031与Home=31032冲突仍allow（W2），实际允许回复删home_claim/uid/gid三个完整Review仍allow（W3）。中央r31j脚本已保原目标并追加最小边界，私有PG无skip/已清理，target/review-r31j-admission留证。仅两原worker定点修，最终一起复测后合流；本轮未合未全验产品。W1/W4无活，W5等新冻结ref仅短复验，不重跑旧矩阵/全SHA、不新worker/自动消息。未构建/部署/导入/root/真实库/NAS写或工作区动作，不发sudo包；保.kube/数据/旧路由，本地Git不推main。

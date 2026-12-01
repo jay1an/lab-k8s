@@ -54,6 +54,8 @@ def main():
     p.add_argument("--bundle", type=Path, default=ROOT / "target/prepare-control-r31m")
     args = p.parse_args()
     bundle = args.bundle.resolve(strict=True)
+    if args.phase == "publish" and (bundle / "HOLD.json").exists():
+        raise ValueError("this candidate has an unresolved deployment hold; prepare the corrected bundle first")
     rows = json.loads((bundle / "images.json").read_text())
     if len(rows) != 3 or {r["name"] for r in rows} != {"lab-policy", "lab-runtime", "lab-portal"}:
         raise ValueError("unexpected image set")
