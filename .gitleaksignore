@@ -1,0 +1,4 @@
+# Reviewed synthetic CSRF keys used only by loopback integration fixtures.
+# Exact historical fingerprints; this does not allow new credentials.
+4e84f5317b3b96fbe515bc5d69076f661250b6b1:services/lab-policy/scripts/r5-live.py:generic-api-key:156
+3de124264cb0a7f3f495a9b4d4aabe1084c0013f:services/lab-storage/scripts/w2-integration.sh:generic-api-key:48

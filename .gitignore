@@ -14,3 +14,14 @@
 .env
 .env.*
 !.env.example
+
+# Local access credentials and private keys
+**/.kube/
+**/.ssh/
+.git-credentials
+.netrc
+*.key
+*.pem
+*.p12
+*.pfx
+.DS_Store

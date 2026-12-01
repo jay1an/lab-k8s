@@ -1,9 +1,51 @@
 # 开发与协作
 
-- 从当前集成基线开始，用功能分支完成代码、文档和验证。检查工作区并保留既有改动。
-- 新开发按 [ADR-002](docs/coordination/ADR-002-OFFICIAL-CODER.md) 使用固定官方 Coder 成品，Lab 服务和 Portal 独立构建，不给上游 Go/React 加补丁。旧 [构建与回滚手册](deploy/coder-pilot/cluster-dashboard/README.md) 仅保留供现网恢复参考。运行受影响的 Go 和前端检查，并核对 Linux amd64 发布产物；当前派工入口为 [第五轮](docs/coordination/workers/ROUND5.md)。
-- Terraform 模板变更至少执行 `terraform fmt -check` 和 `terraform validate`。在集群验收时用普通账号验证创建、连接、停止、重建与个人数据保留；检查验收工作区的 Coder 记录和 Kubernetes 对象。
-- 存储和网络的专项验证见 [NFS 存储手册](deploy/storage/README.md) 和 [Coder 部署手册](deploy/coder-pilot/README.md)。
-- 发布前审阅版本、变更清单和回滚。集群 dry-run、隔离试点和现网验收各记录实际结果。私有配置和验收输出存放在忽略的 `target/` 目录。
-- 完成后更新 [项目状态](docs/STATUS.md)。用户要求并行时，明确每个会话的范围、基线与验收条件，用独立 worktree 开发。
-- 后续下载先复用缓存，再选中国大陆可访问的可信镜像源，官方直连可用则直连，代理最后降级；在途任务不切源重下。原总5MB/s与共享队列保持，配置仅作用于本次任务，详情见 [镜像下载约束](docs/coordination/IMAGE-ENVIRONMENTS-R15.md)。
+仓库：`https://github.com/jay1an/lab-k8s.git`。默认协作分支为 `main`，现网版本及未完成事项以 [当前状态](docs/STATUS.md) 为准。
+
+## 每人独立目录和分支
+
+以 liuxin 为例，在自己的 Linux 账号下执行：
+
+```bash
+mkdir -p ~/projects
+cd ~/projects
+git clone https://github.com/jay1an/lab-k8s.git
+git -C lab-k8s switch -c feature/liuxin-task
+```
+
+开始前更新 `main`，阅读当前 `AGENTS.md` 和任务相关契约。两位开发者分别使用自己的 checkout，避免在同一目录中切换分支或覆盖未提交文件。
+
+```bash
+git switch main
+git pull --ff-only
+git switch -c feature/short-task-name
+# 完成修改和必要测试后，明确列出需要提交的文件。
+git add path/to/changed-file
+git commit -m "说明具体修改"
+git push -u origin HEAD
+```
+
+通过 Pull Request 合入 `main`。首次提交者还需配置自己的 `git config user.name` 和 `git config user.email`，以及各自的 GitHub 写入凭据。
+旧的 worker 分支保留各自基线；合流前核对分支来源，不能把未验收的产品标成已部署。
+
+## 开发和验证
+
+- 官方 Coder 使用成品版本；Lab Policy、Runtime、Storage、Resources 和 Portal 独立开发，按现有架构契约接线。
+- Portal 位于 `web/lab-portal`，Node 版本要求见 `package.json`。安装依赖使用 `npm ci`；本机演示构建使用 `npm run build:demo`；正式构建必须提供项目要求的真实配置，不使用 fixture。
+- 三个 Go 服务各有自己的 `go.mod`，工具链版本以各文件为准。在改动服务内运行相应目标测试；涉及数据库的集成测试使用隔离测试库，不使用真实业务库。
+- Terraform 修改执行格式和对应的验证。功能验证只覆盖受影响范围，避免无关历史矩阵、全量 SHA 审计和重复下载。
+- 提交时说明具体行为、验证结果与未完成项。生产上线与提交代码分开处理，不因合入 `main` 自动操作现有工作区或用户磁盘。
+
+## 凭据和权限
+
+- Linux 登录、Kubernetes 访问和门户登录是不同身份层。每位协作者使用自己的账号及 Kubernetes 凭据。
+- `.kube/`、`.ssh/`、`.env`、实际 Secret、私钥、Token、数据库备份与个人文件不提交。
+- `target/` 用于本机制品和现场证据。提交部署配置时使用 Secret 引用或明确的示例值。
+- 本仓库历史中两处已复核的回环测试 CSRF 常量通过精确 `.gitleaksignore` 指纹登记；该文件不豁免新增凭据。
+
+## 现场协作
+
+- 先核对当前线上版本和运行工作区。现有工作区、个人盘、数据库、兼容路由须按具体任务范围处理。
+- root、Kubernetes 写入、网络、存储和发布按已授权范围执行，不直接重跑历史操作包。
+- 后续下载先复用缓存，再使用大陆可访问的可信镜像源；官方直连可用则直连，代理最后使用。下载总速率保持不超过 5 MB/s，并使用现有共享队列。
+- Worker 任务须写清可并行部分和依赖顺序；用户未要求时不新建 worker，也不自动给其他会话发消息。
