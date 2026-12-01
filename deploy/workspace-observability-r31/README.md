@@ -1,24 +1,32 @@
-# workspace-status (R31)
+# workspace-status (R31F canonical)
 
-Non-root CLI for `workspace_runtime_v1`; reads the current cgroup v2, Home statvfs and only
-GPUs visible in this container.
+Non-root CLI emitting the fixed `workspace_runtime_v1` metadata shape. W3 injects
+`CODER_OWNER_ID`, `CODER_WORKSPACE_ID`, `POD_NAME`, `WORKSPACE_HOME_VOLUME`, `EXPECTED_GPUS`.
 
 ```sh
 python3 workspace-status.py                 # JSON once
 python3 workspace-status.py --format text
 python3 workspace-status.py --watch --period 5
-python3 workspace-status.py --expected-gpus 1   # template-controlled display check
+python3 workspace-status.py --expected-gpus 1 --volume home-<uuid32>
 ```
 
-Fields: `schema_version=1`, `kind=workspace_runtime_v1`, `collected_at`,
-`identity` (owner/workspace/pod from W3 env), `cpu{cores,quota_us,period_us,usage{vcpu,
-limit_cores,percent_of_limit}}`, `memory{current_bytes,limit_bytes,cache_bytes,note}`,
-`gpus{status,expected,count,gpus[]}`, `disk{status,path,total_bytes,available_bytes}`.
-Status values distinguish `fresh`, `unlimited`, `unknown`, `unsupported`, `none`,
-`unavailable`, `mismatch`.
+Sample JSON:
 
-Notes: `memory.current` includes page cache (cache_bytes is the file component); CPU usage is
-from two `cpu.stat usage_usec` samples, never a single cumulative counter; cgroup v1 is
-`unsupported`; no host totals are substituted for container limits. GPU enumeration is
-container-visible only (no host device/socket), and expected count mismatch is explicit.
-This is observation only, not admission/authorization.
+```json
+{"schema_version":1,
+ "owner_id":"...","workspace_id":"...","pod_name":"...",
+ "cpu":{"status":"fresh","limit_vcpu":1.5,"usage_vcpu":0.1,"usage_percent_of_limit":6.67},
+ "memory":{"status":"fresh","limit_bytes":17179869184,"used_bytes":244318208,
+           "includes_cache":true,"cache_bytes":524288},
+ "gpus_status":"none","gpus":[],
+ "disk":{"status":"fresh","path":"/home/user","volume":"home-...",
+         "total_bytes":105607331840,"used_bytes":16777216,"available_bytes":105590554624}}
+```
+
+- CPU usage is derived from two `cpu.stat` samples divided by **actual monotonic elapsed time**;
+  `cpu.max=max` is `unlimited`; malformed/missing is `unknown`; counter reset is `unknown`.
+- `memory.used_bytes` includes page cache (`includes_cache=true`); `max` is unlimited.
+- GPU rows use bytes (`MiB * 1024 * 1024`), `N/A` → null/`unknown`, and `gpus_status` is
+  `none|fresh|unavailable|mismatch`; a sub-source failure never changes CPU/memory/disk status.
+- Disk `used_bytes = total_bytes - available_bytes`; `volume` is the trusted fixed Home volume.
+- GPU subprocess budget is 4s, below the W3 metadata budget; no host device/socket access.
