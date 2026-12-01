@@ -1,4 +1,4 @@
-**R31Q：W5已通过，新统一包等控制节点导入三个镜像。** [结果与终端步骤](reports/COORDINATOR-R31Q-READY.md)。三控制镜像/正式Portal/默认检查和三Deployment+限定公共批准配置预检通过，20PVC/0运行工作区保持。用户终端只导入新R31Q包count3后，统筹按Policy→Runtime→Portal更新、等待实际Quota收敛，再接NAS只读挂载及新模板；旧R31M包仍HOLD。所有worker暂无新任务，尚未导入/发布或启停用户工作区，无数据库/observer/网关调整。小轮只本地提交，整轮调通验收后推远端工作分支（main经PR），本轮尚未推送。
+**R31R：NAS公共挂载与真实工作区资源采样已跑通。** [现场结果](reports/COORDINATOR-R31R-LIVE.md)。三控制服务已更新、公共Quota自动生效、四公共PVC Bound、新模板69d92772已激活。新建临时工作区实际通过Home读写、NAS目录只读/写EROFS、正常SSH的workspace-status与官方Agent fresh用量；结束后正常删除及账本自动释放，24PVC/0运行工作区，原实例未重启。只原W2补“查询不存在/尚未绑定workspace的用量返回500”空值边界，统筹短验，不重做W5大矩阵；其它worker无任务。无需重导已上线三镜像；收尾后本轮大进展推远端工作分支，main经PR，目前未推。实际GPU正例和网页视觉仍待联合查看。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
