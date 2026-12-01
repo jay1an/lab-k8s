@@ -355,7 +355,7 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	}
 
 	// Cheap, backend-independent security screening first.
-	if violations := staticViolationsForRequest(req, workload, decision.Constraints{}, info.Owner, workspaceID); len(violations) > 0 {
+	if violations := staticViolationsForRequest(req, workload, decision.Constraints{PreSecurity: true}, info.Owner, workspaceID); len(violations) > 0 {
 		return h.denyViolations(resp, violations)
 	}
 

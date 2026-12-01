@@ -163,7 +163,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 				continue
 			}
 			if claim == "models" || claim == "datasets" {
-				if !publicClaims[claim] {
+				if !c.PreSecurity && !publicClaims[claim] {
 					add(RuleVolumeClaim, field, "public claim %q requires explicit public approval", claim)
 					continue
 				}

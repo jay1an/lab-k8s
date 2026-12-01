@@ -81,8 +81,11 @@ type Constraints struct {
 	VolumeClaims []string `json:"volume_claims,omitempty"`
 	// PublicVolumeClaims are server-approved read-only NFS claims (models/datasets).
 	PublicVolumeClaims []string `json:"public_volume_claims,omitempty"`
-	StorageClasses     []string `json:"storage_classes,omitempty"`
-	GPUModels          []string `json:"gpu_models,omitempty"`
+	// PreSecurity marks the preliminary structural screen before a trusted
+	// decision. It never comes from JSON and never grants final authorization.
+	PreSecurity    bool     `json:"-"`
+	StorageClasses []string `json:"storage_classes,omitempty"`
+	GPUModels      []string `json:"gpu_models,omitempty"`
 	// Trusted GPU binding from the R15 decision contract. The type id is a
 	// logical identity, never a hardware label by itself.
 	GPUTypeID             string            `json:"gpu_type_id,omitempty"`
