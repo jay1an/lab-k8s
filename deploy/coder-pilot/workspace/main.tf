@@ -192,6 +192,21 @@ variable "default_environment" {
   default     = ""
 }
 
+variable "public_volume_claims" {
+  description = "Admin-approved, owner-scoped read-only public claims. Only exact models/datasets claims are accepted; unknown owners get none."
+  type        = map(list(string))
+  default     = {}
+  validation {
+    condition = alltrue([
+      for owner, claims in var.public_volume_claims :
+      can(regex("^[0-9a-f-]{36}$", owner)) &&
+      alltrue([for claim in claims : contains(["models", "datasets"], claim)]) &&
+      length(claims) == length(distinct(claims))
+    ])
+    error_message = "public_volume_claims must map canonical owner UUIDs to distinct models/datasets claims."
+  }
+}
+
 variable "enable_public_volumes" {
   description = "Mount the shared read-only datasets/models volumes. The minimal CPU pilot keeps this false and depends only on the personal Home."
   type        = bool
@@ -406,6 +421,13 @@ resource "coder_agent" "workspace" {
       home_path    = local.home_path
     })
   }
+  metadata {
+    display_name = "Workspace runtime usage"
+    key          = "workspace_runtime_v1"
+    script       = "workspace-status --format json"
+    interval     = 60
+    timeout      = 10
+  }
   dynamic "metadata" {
     for_each = local.gpu_count == "0" ? [] : [1]
     content {
@@ -481,6 +503,12 @@ resource "coder_script" "workspace_startup" {
   run_on_start = true
   script       = <<-SCRIPT
     #!/bin/sh
+    set -eu
+    mkdir -p /tmp/coder-bin
+    cat > /tmp/coder-bin/workspace-status <<'WORKSPACE_STATUS'
+${file("${path.module}/scripts/workspace-status.py")}
+WORKSPACE_STATUS
+    chmod 0755 /tmp/coder-bin/workspace-status
     printf 'Workspace started. Home directory: %s\n' "$HOME"
   SCRIPT
 }
@@ -677,6 +705,7 @@ locals {
   # build remains fail-closed under the old guard/Policy, never silently enabled.
   scratch_gib    = 0
   scratch_mib    = 0
+  public_claims  = local.template_preview ? [] : lookup(var.public_volume_claims, data.coder_workspace_owner.current.id, [])
   gpu_count      = data.coder_parameter.gpu_count.value
   compute_nodes  = setunion([var.compute_node], var.alternate_compute_nodes)
   workspace_name = local.template_preview ? "template-preview" : "coder-${data.coder_workspace.current.id}"
@@ -885,6 +914,28 @@ resource "kubernetes_deployment_v1" "workspace" {
             name  = "LAB_WORKSPACE_ID"
             value = data.coder_workspace.current.id
           }
+          env {
+            name  = "CODER_OWNER_ID"
+            value = data.coder_workspace_owner.current.id
+          }
+          env {
+            name  = "CODER_WORKSPACE_ID"
+            value = data.coder_workspace.current.id
+          }
+          env {
+            name  = "EXPECTED_GPUS"
+            value = local.gpu_count
+          }
+          env {
+            name = "POD_NAME"
+            value_from {
+              field_ref { field_path = "metadata.name" }
+            }
+          }
+          env {
+            name  = "PATH"
+            value = "/tmp/coder-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          }
           command = ["/usr/bin/tini", "-g", "--", "/bin/sh", "-ec", <<-SCRIPT
             if [ -f /etc/coder-ca/ca.pem ]; then
               cat /etc/ssl/certs/ca-certificates.crt /etc/coder-ca/ca.pem > /tmp/coder-ca-bundle.pem
@@ -984,7 +1035,7 @@ resource "kubernetes_deployment_v1" "workspace" {
             }
           }
           dynamic "volume_mount" {
-            for_each = var.enable_public_volumes ? toset(["datasets", "models"]) : toset([])
+            for_each = toset(local.public_claims)
             content {
               name       = volume_mount.value
               mount_path = "/${volume_mount.value}"
@@ -1014,7 +1065,7 @@ resource "kubernetes_deployment_v1" "workspace" {
           }
         }
         dynamic "volume" {
-          for_each = var.enable_public_volumes ? toset(["datasets", "models"]) : toset([])
+          for_each = toset(local.public_claims)
           content {
             name = volume.value
             persistent_volume_claim {

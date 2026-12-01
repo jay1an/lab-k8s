@@ -78,9 +78,11 @@ type SSDMount struct {
 // means "no additional constraint from the backend"; the static rules still
 // apply.
 type Constraints struct {
-	VolumeClaims   []string `json:"volume_claims,omitempty"`
-	StorageClasses []string `json:"storage_classes,omitempty"`
-	GPUModels      []string `json:"gpu_models,omitempty"`
+	VolumeClaims []string `json:"volume_claims,omitempty"`
+	// PublicVolumeClaims are server-approved read-only NFS claims (models/datasets).
+	PublicVolumeClaims []string `json:"public_volume_claims,omitempty"`
+	StorageClasses     []string `json:"storage_classes,omitempty"`
+	GPUModels          []string `json:"gpu_models,omitempty"`
 	// Trusted GPU binding from the R15 decision contract. The type id is a
 	// logical identity, never a hardware label by itself.
 	GPUTypeID             string            `json:"gpu_type_id,omitempty"`
@@ -91,10 +93,10 @@ type Constraints struct {
 	GPUMixedCardNode      bool              `json:"gpu_mixed_card_node,omitempty"`
 	// R21 Longhorn Home. Optional for older responses; when present the webhook
 	// requires the claim and the registered identity.
-	HomeClaim  string `json:"home_claim,omitempty"`
-	HomeUID    int64  `json:"home_uid,omitempty"`
-	HomeGID    int64  `json:"home_gid,omitempty"`
-	HomeClass  string `json:"home_class,omitempty"`
+	HomeClaim string `json:"home_claim,omitempty"`
+	HomeUID   int64  `json:"home_uid,omitempty"`
+	HomeGID   int64  `json:"home_gid,omitempty"`
+	HomeClass string `json:"home_class,omitempty"`
 	// R16 SSD mount for the owner. Nil means no SSD is attached.
 	SSD             *SSDMount `json:"ssd,omitempty"`
 	Pools           []string  `json:"pools,omitempty"`

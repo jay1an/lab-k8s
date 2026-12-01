@@ -132,6 +132,10 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 
 	// --- volumes ---------------------------------------------------------
 	claimAllowlist := toSet(c.VolumeClaims)
+	publicClaims := toSet(c.PublicVolumeClaims)
+	for claim := range publicClaims {
+		claimAllowlist[claim] = true
+	}
 	if c.HomeClaim != "" {
 		claimAllowlist[c.HomeClaim] = true
 	}
@@ -168,9 +172,31 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 		}
 	}
 
-	// --- container security ---------------------------------------------
+	// Public NFS claims must be mounted read-only from the exact approved
+	// claim. W2 supplies PublicVolumeClaims only after server-side approval.
+	publicVolumeNames := map[string]bool{}
+	for _, volume := range spec.Volumes {
+		source, body, ok := volumeSource(volume)
+		if ok && source == "persistentVolumeClaim" {
+			claim, _ := body["claimName"].(string)
+			if publicClaims[claim] {
+				name, _ := volume["name"].(string)
+				publicVolumeNames[name] = true
+			}
+		}
+	}
 	containers := append([]Container(nil), spec.Containers...)
 	containers = append(containers, spec.InitContainers...)
+	for i, container := range containers {
+		for j, mount := range container.VolumeMounts {
+			if publicVolumeNames[mount.Name] && !mount.ReadOnly {
+				add(RuleVolumeClaim, fmt.Sprintf("spec.containers[%d](%s).volumeMounts[%d]", i, container.Name, j),
+					"public dataset/model claims must be mounted read-only")
+			}
+		}
+	}
+
+	// --- container security ---------------------------------------------
 	podNonRoot := spec.SecurityContext != nil && spec.SecurityContext.RunAsNonRoot != nil && *spec.SecurityContext.RunAsNonRoot
 	for i, container := range containers {
 		field := fmt.Sprintf("spec.containers[%d](%s)", i, container.Name)

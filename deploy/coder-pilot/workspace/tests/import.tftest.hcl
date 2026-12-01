@@ -24,6 +24,9 @@ variables {
   compute_node            = "lab-t4-01"
   alternate_compute_nodes = ["lab-t4-02"]
   workspace_image         = "workspace@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  public_volume_claims = {
+    "77777777-7777-4777-8777-777777777777" = ["models", "datasets"]
+  }
 }
 override_data {
   target = data.coder_parameter.cpu
@@ -93,6 +96,15 @@ run "real_start_keeps_the_gate" {
   }
   assert {
     condition = (
+      length([for v in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].volume :
+      v if contains(["models", "datasets"], v.name)]) == 2 &&
+      length([for mnt in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].volume_mount :
+      mnt if contains(["/models", "/datasets"], mnt.mount_path) && mnt.read_only]) == 2
+    )
+    error_message = "approved public models/datasets must be mounted read-only"
+  }
+  assert {
+    condition = (
       kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].ip == "192.168.1.205" &&
       kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].host_aliases[0].hostnames[0] == "coder-candidate.lab.internal"
     )
@@ -112,6 +124,13 @@ run "real_start_keeps_the_gate" {
       ]) == 0
     )
     error_message = "the new form must be Chinese and must not create or mount Scratch"
+  }
+  assert {
+    condition = length([
+      for m in coder_agent.workspace.metadata : m if
+      m.key == "workspace_runtime_v1" && m.interval == 60 && m.timeout == 10
+    ]) == 1
+    error_message = "the agent must expose workspace_runtime_v1 at 60s/10s"
   }
   assert {
     condition = length([
@@ -141,6 +160,13 @@ run "real_start_keeps_the_gate" {
       try(m.mount_path, "") == "/home/member"
     ])
     error_message = "the Home mount must stay /home/<short name>"
+  }
+  assert {
+    condition = anytrue([
+      for e in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].env :
+      e.name == "PATH" && can(regex("/tmp/coder-bin", e.value))
+    ])
+    error_message = "the ordinary terminal PATH must include the installed workspace-status directory"
   }
   assert {
     condition = anytrue([

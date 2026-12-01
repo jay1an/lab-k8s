@@ -73,6 +73,14 @@ type Container struct {
 	Resources       ResourceRequirements `json:"resources"`
 	SecurityContext *SecurityContext     `json:"securityContext"`
 	VolumeDevices   []map[string]any     `json:"volumeDevices"`
+	VolumeMounts    []VolumeMount        `json:"volumeMounts"`
+}
+
+// VolumeMount identifies a container mount for read-only public-volume checks.
+type VolumeMount struct {
+	Name      string `json:"name"`
+	MountPath string `json:"mountPath"`
+	ReadOnly  bool   `json:"readOnly"`
 }
 
 // ContainerPort mirrors the Kubernetes type.
@@ -124,8 +132,8 @@ type PodSecurityContext struct {
 	SupplementalGroups []int64          `json:"supplementalGroups"`
 	FSGroup            *int64           `json:"fsGroup"`
 	SeccompProfile     *Seccomp         `json:"seccompProfile"`
-	WindowsOptions map[string]any   `json:"windowsOptions"`
-	Sysctls        []map[string]any `json:"sysctls"`
+	WindowsOptions     map[string]any   `json:"windowsOptions"`
+	Sysctls            []map[string]any `json:"sysctls"`
 }
 
 // workloadKinds are the object kinds that embed a PodSpec and are admitted.

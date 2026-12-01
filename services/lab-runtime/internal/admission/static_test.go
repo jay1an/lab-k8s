@@ -403,3 +403,29 @@ func TestGPURequiresTrustedR15Binding(t *testing.T) {
 		t.Fatalf("CPU workspaces must ignore the GPU binding: %v", violations)
 	}
 }
+
+func TestPublicVolumeClaimsMustBeApprovedAndReadOnly(t *testing.T) {
+	spec := baseSpec()
+	spec["volumes"] = []any{
+		map[string]any{"name": "models", "persistentVolumeClaim": map[string]any{"claimName": "models"}},
+		map[string]any{"name": "datasets", "persistentVolumeClaim": map[string]any{"claimName": "datasets"}},
+	}
+	container := spec["containers"].([]any)[0].(map[string]any)
+	container["volumeMounts"] = []any{
+		map[string]any{"name": "models", "mountPath": "/models", "readOnly": true},
+		map[string]any{"name": "datasets", "mountPath": "/datasets", "readOnly": true},
+	}
+	constraints := decision.Constraints{PublicVolumeClaims: []string{"models", "datasets"}}
+	if got := StaticViolations(parsePod(t, spec), constraints); len(got) != 0 {
+		t.Fatalf("approved read-only public claims rejected: %v", got)
+	}
+	container["volumeMounts"].([]any)[0].(map[string]any)["readOnly"] = false
+	if got := rules(StaticViolations(parsePod(t, spec), constraints)); !got[RuleVolumeClaim] {
+		t.Fatalf("writable public mount was not rejected: %v", got)
+	}
+	container["volumeMounts"].([]any)[0].(map[string]any)["readOnly"] = true
+	spec["volumes"].([]any)[1].(map[string]any)["persistentVolumeClaim"].(map[string]any)["claimName"] = "lab-longhorn-backup"
+	if got := rules(StaticViolations(parsePod(t, spec), constraints)); !got[RuleVolumeClaim] {
+		t.Fatalf("unapproved backup claim was not rejected: %v", got)
+	}
+}
