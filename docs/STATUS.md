@@ -1,4 +1,4 @@
-**W5 R31L已过，更新包已备；NAS实配额仍需原W2/W3补接。** [真实预检与顺序](reports/COORDINATOR-R31M-DEPLOY-PREFLIGHT.md)、[共同契约](coordination/R31N-PUBLIC-PVC-QUOTA.md)。三控制镜像/正式Portal/控制服务image-only预检过，但新增公共PVC的真实server dry-run因Namespace仅允许1个Home PVC而全拒；两计算节点NFS CSI已注册。现只原W2向bulk输出同一批准名单、原W3贯通并投影公共PVC计账，两提示词可同时发，最终W3等W2，W5之后只短验新增配额链；W1/W4无活。当前包HOLD，暂不需要用户sudo/导入，不人工修改Quota；线上仍R30K，3Ready/20PVC/0运行工作区，未部署或启停。源码/验收材料本地提交，不推main。
+**R31N公共PVC配额链通过并合流，现只原W5短验。** [统筹结果](reports/COORDINATOR-R31N-ACCEPTED.md)、[W5提示词](coordination/workers/R31P-W5-public-pvc-quota.md)。完整冻结c7608b54083355224d88ea1ce55d753dcd06d33c；真实Policy bulk JSON经Client/Validate/controller映射到最终quota，两批准公共挂载计账已接通，个人容量与计算额度保持，未批准owner无增量，隔离PG实际测试无skip通过。W1–W4无新任务；W5现在可开始，只验新增链。现场仍旧服务/Quota，旧更新包HOLD，不需要sudo/导入；W5通过后重建统一包再进行真实NAS预检及挂载。未部署/改Quota/启停工作区，本地Git提交不推main。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
