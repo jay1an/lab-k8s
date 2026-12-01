@@ -23,12 +23,13 @@ def load_executor(path):
     st = doc.get("storage") or {}
     helper, device, mount = doc.get("helper"), doc.get("device"), st.get("mountpoint")
     root = st.get("storage_root")
-    for name, value in (("helper", helper), ("device", device), ("mount", mount), ("storage_root", root)):
+    kubectl = doc.get("kubectl", "/usr/local/bin/kubectl")
+    for name, value in (("helper", helper), ("device", device), ("mount", mount), ("storage_root", root), ("kubectl", kubectl)):
         if not isinstance(value, str) or not value.startswith("/"):
             raise ValueError("executor config lacks absolute " + name)
     if not helper.endswith("/quota-helper") or device != "/dev/sda1" or mount != "/data":
         raise ValueError("executor helper/device/mount are outside the trusted R8 binding")
-    return {"helper": helper, "device": device, "mount": mount,
+    return {"helper": helper, "device": device, "mount": mount, "kubectl": kubectl,
             "nfs_node": "lab-control-01", "nfs_root": root + "/users"}
 
 def validate_inputs(input_dir, executor):
@@ -125,7 +126,8 @@ def install(bundle, input_dir, executor, test_root=None):
         text = text.replace("@CODE@", str(code_root))
         text = text.replace("@CONFIG@", str(config_root))
         text = text.replace("@HELPER@", executor["helper"]).replace("@DEVICE@", executor["device"])
-        text = text.replace("@MOUNT@", executor["mount"]).replace("@NFS_NODE@", executor["nfs_node"])
+        text = text.replace("@MOUNT@", executor["mount"]).replace("@KUBECTL@", executor["kubectl"])
+        text = text.replace("@NFS_NODE@", executor["nfs_node"])
         text = text.replace("@NFS_ROOT@", executor["nfs_root"])
         unit = unit_root / out
         if unit.exists() and unit.read_text() != text:
