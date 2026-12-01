@@ -258,6 +258,16 @@ func (s StrictProvider) Decide(ctx context.Context, subject Subject, request Req
 			Reason: "the admission decision is missing binding constraints",
 		}, nil
 	}
+	// An allow for a managed workspace must carry the trusted Home identity.
+	// Missing/zero facts cannot mean "this workspace needs no personal disk";
+	// old NFS is allowed to have an empty storage class, not an empty identity.
+	if c.HomeClaim == "" || c.HomeUID <= 0 || c.HomeGID <= 0 {
+		return Decision{
+			Allow:  false,
+			Code:   CodePolicyUnavailable,
+			Reason: "the admission decision is missing the trusted Home claim/UID/GID",
+		}, nil
+	}
 	if request.Pool != "" && !containsString(c.Pools, request.Pool) {
 		return Decision{
 			Allow:  false,
