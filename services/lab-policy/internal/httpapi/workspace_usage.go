@@ -56,6 +56,7 @@ type workspaceUsageResponse struct {
 	CPU         usageCPU    `json:"cpu"`
 	Memory      usageMemory `json:"memory"`
 	GPUs        []usageGPU  `json:"gpus"`
+	GPUsStatus  string      `json:"gpus_status"`
 	Disk        usageDisk   `json:"disk"`
 }
 
@@ -75,8 +76,9 @@ type runtimeMetadata struct {
 		UsedBytes     *int64 `json:"used_bytes"`
 		IncludesCache *bool  `json:"includes_cache"`
 	} `json:"memory"`
-	GPUs []usageGPU `json:"gpus"`
-	Disk struct {
+	GPUsStatus string     `json:"gpus_status"`
+	GPUs       []usageGPU `json:"gpus"`
+	Disk       struct {
 		Status         string  `json:"status"`
 		Path           *string `json:"path"`
 		Volume         *string `json:"volume"`
@@ -107,19 +109,22 @@ func (s *Server) handleWorkspaceUsage(w http.ResponseWriter, r *http.Request, id
 		writeErr(w, r, model.NewError(model.CodeUnavailable, "workspace build reader is not configured"))
 		return
 	}
-	buildID, templateVersion, _, err := info.WorkspaceBuildInfoOwn(r.Context(), id.SubjectID, wsID)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	buildID, templateVersion, _, err := info.WorkspaceBuildInfoOwn(ctx, id.SubjectID, wsID)
 	if err != nil {
 		writeErr(w, r, model.NewError(model.CodeNotFound, "workspace not found"))
 		return
 	}
 	resp := workspaceUsageResponse{WorkspaceID: wsID, Source: "coder_agent",
 		Status: "unavailable", CPU: usageCPU{Status: "unavailable"}, Memory: usageMemory{Status: "unavailable", UsageIncludesCache: true},
-		Disk: usageDisk{Status: "unavailable"}, GPUs: []usageGPU{}}
-	_ = resp
-	if buildID != uuid.Nil {
-		v := buildID
-		resp.BuildID = &v
+		Disk: usageDisk{Status: "unavailable"}, GPUs: []usageGPU{}, GPUsStatus: "unavailable"}
+	if buildID == uuid.Nil {
+		writeJSON(w, http.StatusOK, resp)
+		return
 	}
+	build := buildID
+	resp.BuildID = &build
 	if binding.BuildID != nil && *binding.BuildID == buildID && binding.TemplateVersionID == templateVersion {
 		resp.Spec = &usageSpec{CPUMillicores: binding.Spec.CPUMillicores, MemoryBytes: binding.Spec.MemoryBytes}
 	}
@@ -128,8 +133,6 @@ func (s *Server) handleWorkspaceUsage(w http.ResponseWriter, r *http.Request, id
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
 	raw, err := meta.AgentMetadataOwn(ctx, id.SubjectID, wsID)
 	if err != nil {
 		writeJSON(w, http.StatusOK, resp)
@@ -140,10 +143,13 @@ func (s *Server) handleWorkspaceUsage(w http.ResponseWriter, r *http.Request, id
 		AgentID string `json:"agent_id"`
 	}
 	_ = json.Unmarshal(raw, &outer)
-	if aid, err := uuid.Parse(outer.AgentID); err == nil {
-		resp.AgentID = &aid
+	aid, err := uuid.Parse(outer.AgentID)
+	if err != nil {
+		writeJSON(w, http.StatusOK, resp)
+		return
 	}
-	if outer.BuildID != "" && outer.BuildID != buildID.String() {
+	resp.AgentID = &aid
+	if outer.BuildID != buildID.String() {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
@@ -168,48 +174,66 @@ func (s *Server) handleWorkspaceUsage(w http.ResponseWriter, r *http.Request, id
 	}
 	observed := at.UTC().Format(time.RFC3339)
 	resp.Status, resp.CollectedAt = status, &observed
-	resp.CPU.Status, resp.Memory.Status, resp.Disk.Status = status, status, status
 	validNumber := func(v *float64, max float64) bool {
 		return v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v >= 0 && *v <= max
 	}
-	resp.CPU = usageCPU{Status: status, LimitVCPU: m.CPU.LimitVCPU, UsageVCPU: m.CPU.UsageVCPU, UsagePercent: m.CPU.UsagePercent}
-	if resp.CPU.Status == "" {
-		resp.CPU.Status = "unavailable"
-	}
-	if !validNumber(m.CPU.LimitVCPU, 1e6) || !validNumber(m.CPU.UsageVCPU, 1e6) ||
-		!validNumber(m.CPU.UsagePercent, 100) || *m.CPU.UsageVCPU > *m.CPU.LimitVCPU || *m.CPU.UsagePercent > 100 {
+	subFresh := func(st string) bool { return st == "fresh" || st == "stale" }
+	if subFresh(m.CPU.Status) && validNumber(m.CPU.LimitVCPU, 1e6) && *m.CPU.LimitVCPU > 0 &&
+		validNumber(m.CPU.UsageVCPU, 1e6) && validNumber(m.CPU.UsagePercent, 100) &&
+		*m.CPU.UsageVCPU <= *m.CPU.LimitVCPU && *m.CPU.UsagePercent <= 100 {
+		st := m.CPU.Status
+		if st == "" {
+			st = status
+		}
+		resp.CPU = usageCPU{Status: st, LimitVCPU: m.CPU.LimitVCPU, UsageVCPU: m.CPU.UsageVCPU, UsagePercent: m.CPU.UsagePercent}
+	} else {
 		resp.CPU = usageCPU{Status: "unavailable"}
 	}
-	resp.Memory = usageMemory{Status: status, LimitBytes: m.Memory.LimitBytes, UsedBytes: m.Memory.UsedBytes, UsageIncludesCache: true}
-	if m.Memory.IncludesCache != nil {
-		resp.Memory.UsageIncludesCache = *m.Memory.IncludesCache
-	}
-	if resp.Memory.Status == "" {
-		resp.Memory.Status = "unavailable"
-	}
-	if m.Memory.LimitBytes == nil || m.Memory.UsedBytes == nil || *m.Memory.LimitBytes <= 0 || *m.Memory.UsedBytes < 0 ||
-		*m.Memory.UsedBytes > *m.Memory.LimitBytes || *m.Memory.LimitBytes > 9007199254740991 || *m.Memory.UsedBytes > 9007199254740991 {
+	if subFresh(m.Memory.Status) && m.Memory.LimitBytes != nil && m.Memory.UsedBytes != nil && *m.Memory.LimitBytes > 0 &&
+		*m.Memory.UsedBytes >= 0 && *m.Memory.UsedBytes <= *m.Memory.LimitBytes &&
+		*m.Memory.LimitBytes <= 9007199254740991 && *m.Memory.UsedBytes <= 9007199254740991 {
+		includes := true
+		if m.Memory.IncludesCache != nil {
+			includes = *m.Memory.IncludesCache
+		}
+		resp.Memory = usageMemory{Status: m.Memory.Status, LimitBytes: m.Memory.LimitBytes, UsedBytes: m.Memory.UsedBytes, UsageIncludesCache: includes}
+	} else {
 		resp.Memory = usageMemory{Status: "unavailable", UsageIncludesCache: true}
 	}
-	for _, g := range m.GPUs {
-		if g.Status == "" {
-			g.Status = "unavailable"
-		}
-		if g.UUID == "" || g.Model == "" || g.MemoryTotalBytes == nil || g.MemoryUsedBytes == nil || g.UtilizationPercent == nil ||
-			*g.MemoryTotalBytes < 0 || *g.MemoryUsedBytes < 0 || *g.MemoryUsedBytes > *g.MemoryTotalBytes ||
-			!validNumber(g.UtilizationPercent, 100) {
-			g.Status = "unavailable"
-		}
-		resp.GPUs = append(resp.GPUs, g)
+	resp.GPUsStatus = m.GPUsStatus
+	if resp.GPUsStatus == "" {
+		resp.GPUsStatus = "unavailable"
 	}
-	resp.Disk = usageDisk{Status: status, Path: m.Disk.Path, Volume: m.Disk.Volume, TotalBytes: m.Disk.TotalBytes, UsedBytes: m.Disk.UsedBytes, AvailableBytes: m.Disk.AvailableBytes}
-	if resp.Disk.Status == "" {
-		resp.Disk.Status = "unavailable"
+	if resp.GPUsStatus == "none" {
+		if len(m.GPUs) > 0 {
+			resp.GPUsStatus = "unavailable"
+		}
+	} else if subFresh(resp.GPUsStatus) {
+		for _, g := range m.GPUs {
+			st := g.Status
+			if st == "" {
+				st = resp.GPUsStatus
+			}
+			if st != "fresh" && st != "stale" {
+				st = "unavailable"
+			}
+			if g.UUID == "" || g.Model == "" || g.MemoryTotalBytes == nil || g.MemoryUsedBytes == nil || g.UtilizationPercent == nil ||
+				*g.MemoryTotalBytes < 0 || *g.MemoryUsedBytes < 0 || *g.MemoryUsedBytes > *g.MemoryTotalBytes ||
+				*g.MemoryTotalBytes > 9007199254740991 || !validNumber(g.UtilizationPercent, 100) {
+				g = usageGPU{Status: "unavailable"}
+			} else {
+				g.Status = st
+			}
+			resp.GPUs = append(resp.GPUs, g)
+		}
 	}
-	if m.Disk.TotalBytes == nil || m.Disk.UsedBytes == nil || m.Disk.AvailableBytes == nil || *m.Disk.TotalBytes <= 0 ||
-		*m.Disk.UsedBytes < 0 || *m.Disk.AvailableBytes < 0 || *m.Disk.UsedBytes > *m.Disk.TotalBytes ||
-		*m.Disk.AvailableBytes > *m.Disk.TotalBytes || *m.Disk.UsedBytes+*m.Disk.AvailableBytes > *m.Disk.TotalBytes ||
-		*m.Disk.TotalBytes > 9007199254740991 || m.Disk.Path == nil || *m.Disk.Path == "" || m.Disk.Volume == nil || *m.Disk.Volume == "" {
+	if subFresh(m.Disk.Status) && m.Disk.TotalBytes != nil && m.Disk.UsedBytes != nil && m.Disk.AvailableBytes != nil &&
+		*m.Disk.TotalBytes > 0 && *m.Disk.UsedBytes >= 0 && *m.Disk.AvailableBytes >= 0 &&
+		*m.Disk.UsedBytes <= *m.Disk.TotalBytes && *m.Disk.AvailableBytes <= *m.Disk.TotalBytes &&
+		*m.Disk.UsedBytes+*m.Disk.AvailableBytes <= *m.Disk.TotalBytes &&
+		*m.Disk.TotalBytes <= 9007199254740991 && m.Disk.Path != nil && *m.Disk.Path != "" && m.Disk.Volume != nil && *m.Disk.Volume != "" {
+		resp.Disk = usageDisk{Status: m.Disk.Status, Path: m.Disk.Path, Volume: m.Disk.Volume, TotalBytes: m.Disk.TotalBytes, UsedBytes: m.Disk.UsedBytes, AvailableBytes: m.Disk.AvailableBytes}
+	} else {
 		resp.Disk = usageDisk{Status: "unavailable"}
 	}
 	writeJSON(w, http.StatusOK, resp)

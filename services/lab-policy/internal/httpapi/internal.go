@@ -59,6 +59,13 @@ func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request, _ *auth.Id
 		writeErr(w, r, err)
 		return
 	}
+	if dec.Allow {
+		approved := s.PublicVolumeClaims[body.Subject.UserID]
+		if approved == nil {
+			approved = []string{}
+		}
+		dec.Constraints.PublicVolumeClaims = approved
+	}
 	resp := map[string]any{
 		"allow": dec.Allow, "decision_id": dec.DecisionID.String(),
 		"constraints": dec.Constraints,

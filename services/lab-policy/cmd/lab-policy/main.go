@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -124,6 +126,10 @@ func run(logger *slog.Logger) error {
 		resourceReader = client
 	}
 
+	publicClaims, err := parsePublicVolumeClaims(os.Getenv("LAB_PUBLIC_VOLUME_CLAIMS"))
+	if err != nil {
+		return err
+	}
 	srv := &httpapi.Server{
 		Resources:            resourceReader,
 		Store:                st,
@@ -138,6 +144,7 @@ func run(logger *slog.Logger) error {
 		ProvisionerSA:        envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
 		CoderAccessURL:       parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
 		HomeBackupTarget:     os.Getenv("LAB_HOME_BACKUP_TARGET"),
+		PublicVolumeClaims:   publicClaims,
 		CoderAppHostname:     os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
 		Workspaces:           workspaceReader,
 		Logger:               logger,
@@ -290,6 +297,38 @@ func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[
 	}
 	if len(out) == 0 {
 		return nil, errors.New("LAB_POLICY_SERVICE_TOKENS or per-role tokens are required")
+	}
+	return out, nil
+}
+
+func parsePublicVolumeClaims(raw string) (map[uuid.UUID][]string, error) {
+	out := map[uuid.UUID][]string{}
+	if strings.TrimSpace(raw) == "" {
+		return out, nil
+	}
+	var in map[string][]string
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return nil, fmt.Errorf("LAB_PUBLIC_VOLUME_CLAIMS must be a JSON owner->array map: %w", err)
+	}
+	for owner, claims := range in {
+		id, err := uuid.Parse(owner)
+		if err != nil {
+			return nil, fmt.Errorf("LAB_PUBLIC_VOLUME_CLAIMS has an invalid owner UUID")
+		}
+		seen := map[string]bool{}
+		for _, c := range claims {
+			if c != "models" && c != "datasets" {
+				return nil, fmt.Errorf("LAB_PUBLIC_VOLUME_CLAIMS only permits models/datasets")
+			}
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			out[id] = append(out[id], c)
+		}
+		if len(out[id]) == 0 {
+			delete(out, id)
+		}
 	}
 	return out, nil
 }

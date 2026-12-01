@@ -50,6 +50,9 @@ type Server struct {
 	// CoderAccessURL is the configured public Coder origin (scheme, host, port).
 	CoderAccessURL   *url.URL
 	HomeBackupTarget string
+	// PublicVolumeClaims is a server-controlled owner->fixed public PVC list.
+	// Default empty; user/template input never populates it.
+	PublicVolumeClaims map[uuid.UUID][]string
 	// CoderAppHostname is the separately configured app wildcard,
 	// for example "*.apps.lab.internal". It is never derived from a response.
 	CoderAppHostname string

@@ -32,7 +32,7 @@ func (m runtimeWorkspaces) WorkspaceBuildInfoOwn(context.Context, uuid.UUID, uui
 }
 
 func runtimeMetadataJSON(build, agent, owner, ws, volume string, collected time.Time, gpus string) []byte {
-	value := fmt.Sprintf(`{"schema_version":1,"owner_id":%q,"workspace_id":%q,"cpu":{"limit_vcpu":8,"usage_vcpu":0.5,"usage_percent_of_limit":6.25},"memory":{"limit_bytes":17179869184,"used_bytes":268435456,"includes_cache":true},"gpus":%s,"disk":{"path":"/home/user","volume":%q,"total_bytes":105607331840,"used_bytes":16777216,"available_bytes":105590554624}}`, owner, ws, gpus, volume)
+	value := fmt.Sprintf(`{"schema_version":1,"owner_id":%q,"workspace_id":%q,"cpu":{"status":"fresh","limit_vcpu":8,"usage_vcpu":0.5,"usage_percent_of_limit":6.25},"memory":{"status":"fresh","limit_bytes":17179869184,"used_bytes":268435456,"includes_cache":true},"gpus_status":"none","gpus":%s,"disk":{"status":"fresh","path":"/home/user","volume":%q,"total_bytes":105607331840,"used_bytes":16777216,"available_bytes":105590554624}}`, owner, ws, gpus, volume)
 	return []byte(fmt.Sprintf(`{"build_id":%q,"agent_id":%q,"agents":[{"metadata":[{"key":"workspace_runtime_v1","result":{"value":%q,"collected_at":%q}}]}]}`, build, agent, value, collected.Format(time.RFC3339)))
 }
 
