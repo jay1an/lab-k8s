@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -95,6 +96,17 @@ type PublicHomeQuota struct {
 type PublicStorageNode struct {
 	Name     string `json:"name"`
 	DiskPath string `json:"disk_path"`
+}
+
+func (n PublicStorageNode) MarshalJSON() ([]byte, error) {
+	path := any(n.DiskPath)
+	if n.DiskPath == "" {
+		path = nil
+	}
+	return json.Marshal(struct {
+		Name     string `json:"name"`
+		DiskPath any    `json:"disk_path"`
+	}{Name: n.Name, DiskPath: path})
 }
 
 type PublicStorageLocation struct {
