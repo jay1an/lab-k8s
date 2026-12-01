@@ -1,4 +1,4 @@
-**R31J原四项通过，W2/W3各剩一个身份边界，R31K可并行。** [最新复核](reports/COORDINATOR-R31J-REVIEW.md)。真实准入已携带Home事实、拒错容器身份/缺挂载，批准公共只读完整Review也通过；缺UID/Longhorn缺class拒绝及旧NFS兼容通过。仍有登记身份与Home冲突被允许（W2）、允许答复缺claim/UID/GID时Runtime放行（W3，三个目标）。仅两原worker定点修，W1/W4无任务，W5等双方通过并合流新ref后短复验。未合本轮未全验产品，未部署、无sudo或工作区动作，线上仍R30K；验收材料本地提交，不推main。
+**R31K修订通过并合流，现仅原W5短复验。** [统筹结果](reports/COORDINATOR-R31K-ACCEPTED.md)、[W5提示词](coordination/workers/R31L-W5-admission-recheck.md)。完整冻结36bef608e64e4b969c5dfc4fbe3f35ec43ea7a59；真实Policy→严格消费者→完整准入已拒登记身份冲突和缺Home事实，原批准公共只读/完整Home及旧NFS兼容保持，定向复测无skip。W1–W4无新任务，W5现在可开始，只复验此链及少量相邻边界。尚未构建/导入/部署，无sudo或工作区启停，线上仍R30K；本地Git提交，不推main。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
