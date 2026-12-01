@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--producer-fixtures', type=Path)
     args = parser.parse_args()
     source = args.source.resolve()/'services/lab-policy'
     spec = importlib.util.spec_from_file_location('private_pg', ROOT/'scripts/review/r25-regressions/run-policy.py')
@@ -30,13 +31,20 @@ def main():
         try:
             with tempfile.TemporaryDirectory(dir=out, prefix='overlay-') as temp:
                 overlay = Path(temp)/'overlay.json'
-                overlay.write_text(json.dumps({'Replace': {
+                replacements = {
                     str(source/'internal/httpapi/coordinator_r30_boundaries_test.go'):
-                    str(ROOT/'scripts/review/r30-policy-boundaries_test.go')}}))
+                    str(ROOT/'scripts/review/r30-policy-boundaries_test.go')}
+                pattern = 'TestCoordinatorR30|TestR30NFSHomeObservationAndLocation'
+                test_env = {**env,'GOTOOLCHAIN':'local','GOPROXY':'off','LAB_POLICY_TEST_DSN':base+database+'?sslmode=disable'}
+                if args.producer_fixtures:
+                    replacements[str(source/'internal/httpapi/coordinator_r30f_producer_test.go')] = str(ROOT/'scripts/review/r30f-producer-api_test.go')
+                    pattern += '|TestCoordinatorStorageProducerR30F'
+                    test_env['R30_PRODUCER_CASES'] = str(args.producer_fixtures.resolve(strict=True))
+                overlay.write_text(json.dumps({'Replace': replacements}))
                 result = subprocess.run(['/home/jay1an/coder/tools/go/bin/go','test','-json','-overlay='+str(overlay),
-                    './internal/httpapi','-run','TestCoordinatorR30|TestR30NFSHomeObservationAndLocation',
+                    './internal/httpapi','-run',pattern,
                     '-count=1','-timeout=40s'], cwd=source, capture_output=True, text=True, timeout=75,
-                    env={**env,'GOTOOLCHAIN':'local','GOPROXY':'off','LAB_POLICY_TEST_DSN':base+database+'?sslmode=disable'})
+                    env=test_env)
                 (out/'policy-boundaries.log').write_text(result.stdout+result.stderr)
                 events=[]
                 for line in result.stdout.splitlines():
@@ -46,7 +54,7 @@ def main():
                 for e in tests: print(json.dumps({'action':e['Action'],'test':e['Test']}))
                 for e in events:
                     if e.get('Action')=='output' and any(s in e.get('Output','') for s in
-                        ('accepted as a valid','persisted as','HTTP 409 still')):
+                        ('accepted as a valid','persisted as','HTTP 409 still','actual producer document rejected')):
                         print(e['Output'].strip())
                 if not tests or any(e['Action']=='skip' for e in tests):
                     raise RuntimeError('required database checks did not execute: '+(result.stdout+result.stderr)[-1800:])
