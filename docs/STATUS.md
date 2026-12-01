@@ -1,4 +1,4 @@
-**R30K已上线，门户个人磁盘摘要接通。** [现场结果](reports/COORDINATOR-R30K-LIVE.md)。已核实用户count1导入并仅更新Policy；三账号正常登录下/me.home与完整/管理员观测一致，真实载荷HomeCard渲染3/3通过。管理员实际4KiB与控制节点位置可读，两名Longhorn用户副本位置均t4-01，停止后的用量保留旧时间/过期标识。20PVC/0运行工作区、Portal/Runtime与两个采集服务保持；当前A盘1Gi/B盘100Gi，不沿用旧2Gi口径。无需重复sudo或worker返工。本地Git提交，未推送。
+**R31只读核实完成，四份原worker任务已备。** [事实/分工/依赖](coordination/WORKSPACE-OBSERVABILITY-NAS-R31.md)。B盘100Gi已真实生效，运行容器df约98.4Gi总/98.3Gi可用；旧1.9Gi为历史样本，现/me已fresh，W4修旧bar/刷新。用户新启动1工作区（8CPU/16Gi/0GPU），cgroup限制已验；镜像缓存命中、Pod约46秒Ready，其中45秒至卷附加，W3定位冷启动空档。NAS公共目录尚未挂载，交W3只读候选；W1做容器视角工具，W2接口契约，W4运行卡。四人可同时接，最终依赖已列，W5后置。当前只读/提示词/本地提交，未部署或启停用户工作区。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
