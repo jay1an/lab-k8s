@@ -144,6 +144,21 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	if home.VolumeName == "" || home.UID == nil || home.GID == nil {
 		return deny(model.CodeHomeNotReady, "the personal home registration is incomplete")
 	}
+	// The immutable POSIX registration is authoritative when present. A Home row
+	// must never silently override it; legacy NFS without a separate identity row
+	// remains compatible, while a Longhorn Home requires the registration.
+	var identityUID, identityGID int
+	identityErr := s.pool.QueryRow(ctx, `SELECT uid,gid FROM home_identities WHERE owner_id=$1`, in.SubjectID).
+		Scan(&identityUID, &identityGID)
+	if identityErr == nil {
+		if *home.UID != identityUID || *home.GID != identityGID {
+			return deny(model.CodeHomeNotReady, "the personal home identity conflicts with the registered POSIX identity")
+		}
+	} else if !errors.Is(identityErr, pgx.ErrNoRows) {
+		return nil, identityErr
+	} else if home.BackendKind == "longhorn" {
+		return deny(model.CodeHomeNotReady, "the Longhorn home has no registered POSIX identity")
+	}
 	homeClaim := home.Claim
 	if homeClaim == "" {
 		homeClaim = model.HomeClaim(in.SubjectID)
