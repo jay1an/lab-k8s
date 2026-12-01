@@ -1,4 +1,4 @@
-**R31G已通过并完整合流，现仅原W5验收。** [完整ref与复测](reports/COORDINATOR-R31G-ACCEPTED.md)、[W5提示词](coordination/workers/R31H-W5-integrated-acceptance.md)。冻结15efad4；W2过期/GPU状态已修复，完整中央实际采样→API→UI通过，Portal9项/Runtime/CLI/PV预绑定全部通过。W1–W4无需继续，不新增worker；W5可现在开始。尚未部署或启停用户工作区，无sudo步骤。本地Git提交，未推送。
+**W5 R31H未通过，原W2/W3并行补准入链。** [核实与复现](reports/COORDINATOR-R31H-REVIEW.md)。真实admission/decide缺Home绑定/UID/GID，完整注册Home仍复现；另完整Handler在请求Policy前就拒models只读卷（calls=0）。中央4个实际HTTP/完整入口目标失败。只W2补可信事实、W3修前置/最终阶段，最终W3等W2；W1/W4不动，W5之后短复验。未部署、无sudo或工作区启停，本地提交W5报告及原QA留证。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
