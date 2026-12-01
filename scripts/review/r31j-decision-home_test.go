@@ -111,5 +111,46 @@ func TestCoordinatorR31JRealDecisionHomeFacts(t *testing.T) {
 		facts.Constraints.HomeGID != 31031 || facts.Constraints.HomeClass != "lab-home-longhorn" {
 		t.Errorf("real registered Home facts absent from admission decision: %s", raw)
 	}
+	for _, tc := range []struct {
+		name, update string
+		allow        bool
+	}{
+		{"missing-uid-denied", "uid=NULL", false},
+		{"registered-identity-conflict-denied", "uid=31032,gid=31032", false},
+		{"longhorn-missing-class-denied", "storage_class=''", false},
+		{"legacy-nfs-empty-class-allowed", "backend_kind='nfs',storage_class='',csi_driver='',claim=''", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Restore this test's own synthetic Home before each isolated boundary.
+			if _, err := e.st.Pool().Exec(ctx, `UPDATE homes SET uid=31031,gid=31031,
+				backend_kind='longhorn',storage_class='lab-home-longhorn',csi_driver='driver.longhorn.io',claim=$2
+				WHERE coder_user_id=$1`, owner, model.HomeClaim(owner)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.st.Pool().Exec(ctx, "UPDATE homes SET "+tc.update+" WHERE coder_user_id=$1", owner); err != nil {
+				t.Fatal(err)
+			}
+			req, _ := http.NewRequest(http.MethodPost, ts.URL+"/internal/v1/admission/decide", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer runtime")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decision struct {
+				Allow bool `json:"allow"`
+			}
+			if err := json.Unmarshal(raw, &decision); err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != 200 || decision.Allow != tc.allow {
+				t.Errorf("Home registration boundary: status=%d want_allow=%t body=%s", resp.StatusCode, tc.allow, raw)
+			}
+		})
+	}
 
 }

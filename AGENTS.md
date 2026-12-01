@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R31J原四项已过，原W2/W3仍各一项R31K，可同时发**：读 `docs/reports/COORDINATOR-R31J-REVIEW.md`、workers/R31K两短提示词。W2 3fbc81e/a72383a、W3 9fb6e06/15e921e已审，真实Home事实/错容器身份/缺挂载/完整公共只读Review均过；追加缺UID/Longhorn缺class拒绝及旧NFS空class允许过。但home_identities=31031与Home=31032冲突仍allow（W2），实际允许回复删home_claim/uid/gid三个完整Review仍allow（W3）。中央r31j脚本已保原目标并追加最小边界，私有PG无skip/已清理，target/review-r31j-admission留证。仅两原worker定点修，最终一起复测后合流；本轮未合未全验产品。W1/W4无活，W5等新冻结ref仅短复验，不重跑旧矩阵/全SHA、不新worker/自动消息。未构建/部署/导入/root/真实库/NAS写或工作区动作，不发sudo包；保.kube/数据/旧路由，本地Git不推main。
+
 - **W5 R31H未过，统筹已确认并补完整入口复现，只原W2/W3 R31J修**：读 `docs/reports/COORDINATOR-R31H-REVIEW.md`、W5-R31H和workers/R31J两提示词。W5四交付原未提交，保原内容做本地提交；大部分producer/API/UI/CLI通过。真实admission/decide无home_claim/UID/GID/class（workspace/admit顶层有但非此端点），Runtime无其它补全。中央用完整注册home_identity+Home字段仍复现，真实HTTPProvider约束不拒错UID/GID/缺Home。另完整Handler空Constraints前置筛选直接拒只读models，Policy_calls=0；只测StaticViolations漏真实入口。r31j-admission-review.py新私有PG/真实HTTP+模拟K8s4目标失败无skip，target/review-r31j-admission证据，W5旧QA/report未改。W2补server可信Home事实（缺/冲突拒绝、保NFS空class合法），W3区分前置安全与最终授权并保证最终Home强制；两人可并行，最终闭环等W2，W1/W4关闭，W5两人合流后只短复验。不新worker/自动消息/旧矩阵/SHA，未构建/部署/导入/root/真实库/NAS写/工作区动作，无新sudo包；保.kube/数据/旧路由，本地Git不推main。
 
 - **R31G完整候选已接受，现仅原W5 R31H验收**：读 `docs/reports/COORDINATOR-R31G-ACCEPTED.md` 和workers/R31H-W5-integrated-acceptance.md。用户问为何无W5提示词：此前等W2收口；现657f1bb/56cf997独立PG全pass，7个W2提交合至完整冻结15efad4501f321c968d0503776fa39289139d746（产品feff2d4）。全中央r31-review actual W1→HTTP→UI全pass，无PG skip；Portal9/Runtime三边界+原公共卷/4PV claimRef/实际CLI安装PATH过，producer3/配置解析过。W1–W4本轮关闭，不重复派；W5可直接开始，不新worker/自动消息。W5交中央docs/reports/W5-R31H.md，只独立本轮接口/显示/公共批准链，真实NAS/GPU/新冷启动未执行不可冒充生产成功。源码冻结后仅文档/QA可变，未构建/导入/部署/root/启停/NAS写，不发sudo命令；保.kube/私密数据/用户盘和旧路由，本地Git提交未推main。

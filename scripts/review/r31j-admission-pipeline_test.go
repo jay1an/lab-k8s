@@ -29,11 +29,22 @@ func r31JSpec(public bool) map[string]any {
 	return s
 }
 
-func r31JProvider(t *testing.T) (decision.Provider, *int) {
+func r31JProvider(t *testing.T, transforms ...func(map[string]any)) (decision.Provider, *int) {
 	t.Helper()
 	raw, err := os.ReadFile(os.Getenv("R31J_DECISION"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, transform := range transforms {
+		var payload map[string]any
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			t.Fatal(err)
+		}
+		transform(payload)
+		raw, err = json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	count := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -79,8 +90,8 @@ func TestCoordinatorR31JHomeIdentityFromActualDecision(t *testing.T) {
 	})
 }
 
-func TestCoordinatorR31JPublicVolumeFullReview(t *testing.T) {
-	provider, calls := r31JProvider(t)
+func r31JHandler(t *testing.T, provider decision.Provider) *Handler {
+	t.Helper()
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -99,13 +110,18 @@ func TestCoordinatorR31JPublicVolumeFullReview(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
-	defer api.Close()
+	t.Cleanup(api.Close)
 	client, err := kube.New(api.URL, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := &Handler{Client: client, Decisions: provider, Namespace: "lab-runtime-system", ServiceAccount: "lab-runtime",
+	return &Handler{Client: client, Decisions: provider, Namespace: "lab-runtime-system", ServiceAccount: "lab-runtime",
 		ProvisionerNamespace: "lab-coder-pilot", ProvisionerServiceAccount: "coder"}
+}
+
+func TestCoordinatorR31JPublicVolumeFullReview(t *testing.T) {
+	provider, calls := r31JProvider(t)
+	handler := r31JHandler(t, provider)
 	obj := deploymentObject()
 	obj["spec"].(map[string]any)["template"].(map[string]any)["spec"] = r31JSpec(true)
 	response := handler.Review(context.Background(), requestFor("Deployment", obj, provisioner))
@@ -114,5 +130,25 @@ func TestCoordinatorR31JPublicVolumeFullReview(t *testing.T) {
 	}
 	if *calls != 1 {
 		t.Errorf("preliminary screen prevented the Policy decision: calls=%d", *calls)
+	}
+}
+
+func TestCoordinatorR31JIncompleteDecisionFullReview(t *testing.T) {
+	for _, field := range []string{"home_claim", "home_uid", "home_gid"} {
+		t.Run(field, func(t *testing.T) {
+			provider, calls := r31JProvider(t, func(payload map[string]any) {
+				delete(payload["constraints"].(map[string]any), field)
+			})
+			handler := r31JHandler(t, provider)
+			obj := deploymentObject()
+			obj["spec"].(map[string]any)["template"].(map[string]any)["spec"] = r31JSpec(true)
+			response := handler.Review(context.Background(), requestFor("Deployment", obj, provisioner))
+			if response.Allowed {
+				t.Errorf("incomplete Policy decision without %s allowed by full Handler.Review", field)
+			}
+			if *calls != 1 {
+				t.Errorf("expected actual Policy query, calls=%d", *calls)
+			}
+		})
 	}
 }
