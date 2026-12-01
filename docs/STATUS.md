@@ -1,4 +1,4 @@
-**R31S：最后查询异常已修订验收，单Policy包待终端导入。** [结果与准确步骤](reports/COORDINATOR-R31S-READY.md)。W2空值修订与中央3定向目标通过，单镜像94a77d30和部署预检已备，用户新R31S包导入count1后仅更新Policy。R31R的真实NAS/资源采样主链已上线验证，24PVC/0运行工作区保持；无需重导三镜像或再跑NAS矩阵，全部worker暂无任务。本轮整轮源码已验收，准备按大进展推远端工作分支；真正推送须核远端ref，dry-run不算上传。最后Policy补丁当前尚未现场安装，源码保存与部署状态分别记录。
+**R31源码已保存GitHub，最后单Policy补丁待终端导入。** [工作分支](https://github.com/jay1an/lab-k8s/tree/integration/review-round6-closeout)已实际推送并核远端17fc6b1，main未改；后续说明小轮仅本地记录。[R31S结果与步骤](reports/COORDINATOR-R31S-READY.md)：空值修订三个目标和单镜像94a77d30预检通过，用户新R31S包导入count1后仅更新Policy。NAS/资源采样主链已现场通过、24PVC/0运行工作区保持，所有worker暂无任务。最后补丁当前仍未现场安装，源码已保存不等于该补丁已上线；不重导三镜像或重跑NAS矩阵。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 

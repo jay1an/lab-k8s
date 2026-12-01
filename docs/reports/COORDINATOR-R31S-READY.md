@@ -38,6 +38,8 @@ python3 deploy/coder-candidate/home-pilot-r22/operator/policy_release_r30k.py pu
 
 ## 本轮GitHub保存
 
-R31整轮功能源码（资源采样、磁盘显示、公共NAS、受控配额及最后空值修订）已验收合流，达到用户所说的大进展保存点；准备推送工作分支integration/review-round6-closeout至origin，仅保存源码，不直接改main/合并PR。Git push dry-run已成功；真正推送结果另以远端ref核对，不能把dry-run算已上传。
+R31整轮功能源码（资源采样、磁盘显示、公共NAS、受控配额及最后空值修订）已验收合流，达到用户所说的大进展保存点；**已实际推送**工作分支integration/review-round6-closeout至origin，随后ls-remote精确核对远端为`17fc6b1c466965d5034a945751869a18978ac31b`。main仍`b5d76d170bf25b2e662d1a655b5cacbbfa9863ea`，未改main、未创建或合并PR。
+
+代码保存地址：[GitHub工作分支](https://github.com/jay1an/lab-k8s/tree/integration/review-round6-closeout)。本条推送结果说明是后续本地小轮记录，不为说明文字再次推送。
 
 小轮仍只本地提交。目标制品、真实凭据、.kube/.ssh不上传，指定私密/target跟踪数为0。远端源码保存不代表这最后一个Policy补丁已经在现场安装；实际安装仍按上面的终端步骤续接。全部worker暂无新任务。
