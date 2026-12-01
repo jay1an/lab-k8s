@@ -5,8 +5,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -117,9 +120,42 @@ def nas(source):
     return int(not ok)
 
 
+def startup(w1, w3):
+    source=w3/'deploy/coder-pilot/workspace'
+    cli=(source/'scripts/workspace-status.py').read_text()
+    assert cli==(w1/'deploy/workspace-observability-r31/workspace-status.py').read_text()
+    main=(source/'main.tf').read_text()
+    prefix='export PATH="/tmp/coder-bin:$PATH"'
+    assert prefix in main
+    match=re.search(r'resource "coder_script" "workspace_startup".*?script\s*=\s*<<-SCRIPT\n(.*?)\n\s*SCRIPT',main,re.S)
+    assert match
+    stage=match.group(1).replace('${file("${path.module}/scripts/workspace-status.py")}',cli)
+    with tempfile.TemporaryDirectory(dir=OUT) as directory:
+        temp=Path(directory);home=temp/'home';home.mkdir();venv=temp/'image-tools';venv.mkdir();cg=temp/'cgroup';cg.mkdir()
+        python=venv/'python3';python.write_text('#!/bin/sh\nexec '+shlex.quote(sys.executable)+' "$@"\n');python.chmod(0o755)
+        for name,value in {'cgroup.controllers':'cpu memory','cpu.max':'800000 100000','cpu.stat':'usage_usec 0',
+                           'memory.current':'1048576','memory.max':'17179869184','memory.stat':'file 0'}.items():
+            (cg/name).write_text(value+'\n')
+        prefix=prefix.replace('/tmp/coder-bin',str(temp/'bin'))
+        stage=stage.replace('/tmp/coder-bin',str(temp/'bin'))
+        env={**os.environ,'HOME':str(home),'PATH':str(venv)+':'+os.environ['PATH'],
+             'WORKSPACE_HOME_VOLUME':'registered-volume','CODER_OWNER_ID':'11111111-1111-4111-8111-111111111111',
+             'CODER_WORKSPACE_ID':'33333333-3333-4333-8333-333333333333','POD_NAME':'synthetic-pod','EXPECTED_GPUS':'0'}
+        subprocess.run(['/bin/sh','-ec',prefix+'\n'+stage],env=env,check=True,capture_output=True,text=True,timeout=5)
+        query='command -v python3; workspace-status --format json --interval 0.01 --gpu-tool /does-not-exist --cgroup-root '+shlex.quote(str(cg))
+        result=subprocess.run(['/bin/sh','-ec',prefix+'\n'+query],env=env,check=True,capture_output=True,text=True,timeout=5)
+        lines=result.stdout.splitlines();assert lines[0]==str(python)
+        doc=json.loads(lines[-1]);assert doc['owner_id']==env['CODER_OWNER_ID']
+        assert doc['disk']['volume']=='registered-volume' and doc['cpu']['limit_vcpu']==8
+    result={'suite':'startup','script_matches_w1':True,'image_path_preserved':True,'ordinary_cli_executed':True}
+    (OUT/'startup-stage.json').write_text(json.dumps(result,indent=2)+'\n')
+    print(json.dumps(result),flush=True)
+    return 0
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--part',choices=('all','producer','policy','runtime','portal','nas'),default='all')
+    parser.add_argument('--part',choices=('all','producer','policy','runtime','portal','nas','startup'),default='all')
     for name,tree in [('w1','w1-platform-storage'),('w2','w2-round6-auth-evidence'),('w3','w3-round6-joint'),('w4','w4-round6-joint')]:
         parser.add_argument('--'+name,type=Path,default=Path('/home/jay1an/coder/worktrees')/tree)
     args=parser.parse_args();OUT.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -129,6 +165,7 @@ def main():
     if args.part in ('all','runtime'):results['runtime']=runtime(args.w3)
     if args.part in ('all','portal'):results['portal']=portal(args.w4)
     if args.part in ('all','nas'):results['nas']=nas(args.w3)
+    if args.part in ('all','startup'):results['startup']=startup(args.w1,args.w3)
     previous=json.loads((OUT/'review.json').read_text()) if (OUT/'review.json').exists() else {}
     previous.update(results)
     (OUT/'review.json').write_text(json.dumps(previous,indent=2)+'\n')

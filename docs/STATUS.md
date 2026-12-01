@@ -1,4 +1,4 @@
-**R31联合验收未过，原W1–W4定点修R31F，W5暂不开始。** [发现与复现](reports/COORDINATOR-R31-REVIEW.md)、[统一目标契约](coordination/R31F-SHARED-CONTRACT.md)。各自原目标通过，但实际脚本→API字段不兼容、真实API→UI会报错；CPU实际计时/未知、后端子源/5s预算、真实Home与公共只读约束、NAS PV预绑定仍缺。四份可同时发，最终W3等W1、W4等W2。未合产品/部署/启停工作区或改真实数据，线上R30K保持；无需终端操作。中央目标在隔离环境执行无PG跳过，代码与记录做本地提交。
+**R31F原失败点全过，W1/W3/W4已接受，仅W2收口状态。** [复验结果](reports/COORDINATOR-R31F-REVIEW.md)、[只给原W2的小修](coordination/workers/R31G-W2-effective-status.md)。三方源码合至5cef473，中央Portal9项/类型、Runtime/CLI启动与PV预绑定通过；尚未上线。新过期样本测试发现子源仍标fresh，GPU异常/空集合/坏行状态未收敛，只有W2需继续，W5等其合流后。无新worker/sudo或部署/启停工作区，本地Git提交。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 

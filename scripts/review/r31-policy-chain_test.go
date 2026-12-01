@@ -108,6 +108,59 @@ func TestCoordinatorR31ProducerAndResponse(t *testing.T) {
 			if tc.name == "first-upstream-budget" && !reader.budgetSeen {
 				t.Error("first upstream build read has no five-second collection deadline")
 			}
+			if tc.name == "actual-W1-producer" {
+				t.Run("age-applies-to-every-valid-source", func(t *testing.T) {
+					reader.meta[ws] = []byte(strings.Replace(string(tc.body), now.Add(-time.Minute).Format(time.RFC3339), now.Add(-5*time.Minute).Format(time.RFC3339), 1))
+					_, staleBody := e.userDo(t, "GET", "/api/v2/lab/platform/workspaces/"+ws.String()+"/usage", token, nil)
+					var stale struct {
+						Status string `json:"status"`
+						CPU    struct {
+							Status string `json:"status"`
+						} `json:"cpu"`
+						Memory struct {
+							Status string `json:"status"`
+						} `json:"memory"`
+						Disk struct {
+							Status string `json:"status"`
+						} `json:"disk"`
+					}
+					if err := json.Unmarshal(staleBody, &stale); err != nil {
+						t.Fatal(err)
+					}
+					if stale.Status != "stale" || stale.CPU.Status != "stale" || stale.Memory.Status != "stale" || stale.Disk.Status != "stale" {
+						t.Errorf("old metadata retains fresh child sources: %s", staleBody)
+					}
+				})
+				t.Run("gpu-mismatch-is-unavailable", func(t *testing.T) {
+					for _, rawStatus := range []string{"mismatch", "unknown", "fresh-empty", "fresh-invalid-row"} {
+						t.Run(rawStatus, func(t *testing.T) {
+							var producer map[string]any
+							if err := json.Unmarshal(fixture, &producer); err != nil {
+								t.Fatal(err)
+							}
+							producer["gpus_status"] = rawStatus
+							if strings.HasPrefix(rawStatus, "fresh-") {
+								producer["gpus_status"] = "fresh"
+							}
+							if rawStatus == "fresh-invalid-row" {
+								producer["gpus"] = []any{map[string]any{"uuid": "GPU-synthetic", "model": "T4", "status": "fresh", "memory_total_bytes": 16, "memory_used_bytes": 32, "utilization_percent": 0}}
+							}
+							value, _ := json.Marshal(producer)
+							reader.meta[ws] = wrap(string(value))
+							_, mismatchBody := e.userDo(t, "GET", "/api/v2/lab/platform/workspaces/"+ws.String()+"/usage", token, nil)
+							var gpu struct {
+								Status string `json:"gpus_status"`
+							}
+							if err := json.Unmarshal(mismatchBody, &gpu); err != nil {
+								t.Fatal(err)
+							}
+							if gpu.Status != "unavailable" {
+								t.Errorf("GPU invalid source is not the contracted unavailable state: %s", mismatchBody)
+							}
+						})
+					}
+				})
+			}
 		})
 	}
 }
