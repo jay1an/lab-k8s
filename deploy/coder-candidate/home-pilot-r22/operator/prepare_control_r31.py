@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[4]
-ACCEPTED = "36bef608e64e4b969c5dfc4fbe3f35ec43ea7a59"
+ACCEPTED = "c7608b54083355224d88ea1ce55d753dcd06d33c"
 GO = Path("/home/jay1an/coder/tools/go/bin/go")
 NODE = Path("/home/jay1an/coder/tools/node/node-v22.20.0-linux-x64/bin")
 STORE = Path("/home/jay1an/coder/development/target/joint-build-r10-v1/rootless-store")
@@ -23,7 +23,7 @@ def run(argv, cwd, env, log):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle", type=Path, default=ROOT / "target/prepare-control-r31m")
+    parser.add_argument("--bundle", type=Path, default=ROOT / "target/prepare-control-r31q")
     args = parser.parse_args()
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     product = ["services/lab-policy", "services/lab-runtime", "web/lab-portal", "deploy/lab-portal-candidate"]
@@ -76,7 +76,7 @@ def main():
     rows = []
     for name in ("lab-policy", "lab-runtime", "lab-portal"):
         context = bundle / "contexts" / name
-        tag = "localhost/" + name + ":r31m"
+        tag = "localhost/" + name + ":r31q"
         log = bundle / "evidence" / (name + "-image.log")
         # This host's chroot builder only supports host networking. Cached-only
         # bases and COPY/rm instructions perform no network downloads.

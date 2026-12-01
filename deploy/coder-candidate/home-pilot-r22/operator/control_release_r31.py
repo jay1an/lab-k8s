@@ -10,6 +10,37 @@ from common import ROOT, kubeops, private_write
 TARGETS = {("lab-policy", "lab-policy", "lab-policy"),
            ("lab-runtime-system", "lab-runtime", "lab-runtime"),
            ("lab-portal-candidate", "lab-portal-candidate", "portal")}
+PUBLIC_OWNERS = {"0a985f29-705f-46bb-bf6d-caf0e8915d62", "ad3c6499-6743-4726-b209-836922715c87"}
+
+
+def approved_claims(bundle):
+    claims = json.loads((bundle / "public-volume-claims.json").read_text())
+    if (not isinstance(claims, dict) or set(claims) != PUBLIC_OWNERS
+            or any(not isinstance(v, list) or sorted(v) != ["datasets", "models"] for v in claims.values())):
+        raise ValueError("the first public NAS pilot must approve only the two reviewed owners and claims")
+    for owner in sorted(claims):
+        obj = json.loads(kubeops.kube(["get", "namespace", "coder-u-" + owner, "-o", "json"]))
+        if obj["metadata"].get("labels", {}).get("lab.example/owner-id") != owner:
+            raise ValueError("public NAS namespace owner mismatch")
+    return claims
+
+
+def desired_spec(target):
+    spec = copy.deepcopy(target["previous_pod_spec"])
+    container = next(c for c in spec["containers"] if c["name"] == target["container"])
+    container["image"] = target["image"]
+    if "public_volume_claims" in target:
+        setting = {"name": "LAB_PUBLIC_VOLUME_CLAIMS", "value": json.dumps(
+            target["public_volume_claims"], sort_keys=True, separators=(",", ":"))}
+        env = container.setdefault("env", [])
+        positions = [i for i, value in enumerate(env) if value["name"] == setting["name"]]
+        if len(positions) > 1:
+            raise ValueError("duplicate public NAS configuration")
+        if positions:
+            env[positions[0]] = setting
+        else:
+            env.append(setting)
+    return spec
 
 
 def preserved(plan):
@@ -27,9 +58,7 @@ def preserved(plan):
 
 def checked(target):
     obj = kubeops.get("deployment", target["name"], target["namespace"])
-    expected = copy.deepcopy(target["previous_pod_spec"])
-    container = next(c for c in expected["containers"] if c["name"] == target["container"])
-    container["image"] = target["image"]
+    expected = desired_spec(target)
     if (obj["metadata"]["uid"] != target["uid"] or obj["spec"].get("replicas") != 1
             or obj["spec"]["template"]["spec"] not in (target["previous_pod_spec"], expected)):
         raise ValueError("deployment configuration changed outside this image update")
@@ -42,6 +71,9 @@ def patch(target, dry=False):
                  if c["name"] == target["container"])
     body = [{"op": "test", "path": "/metadata/resourceVersion", "value": obj["metadata"]["resourceVersion"]},
             {"op": "replace", "path": f"/spec/template/spec/containers/{index}/image", "value": target["image"]}]
+    if "public_volume_claims" in target:
+        container = next(c for c in desired_spec(target)["containers"] if c["name"] == target["container"])
+        body.append({"op": "add", "path": f"/spec/template/spec/containers/{index}/env", "value": container["env"]})
     argv = ["-n", target["namespace"], "patch", "deployment", target["name"], "--type=json", "-p", json.dumps(body)]
     if dry:
         argv.append("--dry-run=server")
@@ -51,7 +83,7 @@ def patch(target, dry=False):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("phase", choices=["prepare", "check", "publish"])
-    p.add_argument("--bundle", type=Path, default=ROOT / "target/prepare-control-r31m")
+    p.add_argument("--bundle", type=Path, default=ROOT / "target/prepare-control-r31q")
     args = p.parse_args()
     bundle = args.bundle.resolve(strict=True)
     if args.phase == "publish" and (bundle / "HOLD.json").exists():
@@ -62,6 +94,7 @@ def main():
     if args.phase == "prepare":
         if (bundle / "PLAN.json").exists():
             raise ValueError("plan already exists; use check")
+        public = approved_claims(bundle)
         plan = {"stage": "r31-policy-runtime-portal-images", "source_ref": (bundle / "SOURCE_REF").read_text().strip(),
                 "targets": [], "claims": [], "running_workspace_pods": [],
                 "gateway_changed": False, "home_changed": False, "database_changed": False}
@@ -71,8 +104,11 @@ def main():
             if obj["spec"].get("replicas") != 1 or spec.get("nodeSelector", {}).get("kubernetes.io/hostname") != "lab-control-01":
                 raise ValueError("expected one control-node service replica")
             row = next(r for r in rows if r["name"] == ("lab-portal" if container == "portal" else name))
-            plan["targets"].append({"namespace": namespace, "name": name, "container": container,
-                "uid": obj["metadata"]["uid"], "image": row["image"], "previous_pod_spec": spec})
+            target = {"namespace": namespace, "name": name, "container": container,
+                "uid": obj["metadata"]["uid"], "image": row["image"], "previous_pod_spec": spec}
+            if name == "lab-policy":
+                target["public_volume_claims"] = public
+            plan["targets"].append(target)
         claims = json.loads(kubeops.kube(["get", "pvc", "-A", "-o", "json"]))
         plan["claims"] = [{"namespace": c["metadata"]["namespace"], "name": c["metadata"]["name"],
                           "uid": c["metadata"]["uid"], "spec": c["spec"]} for c in claims["items"]]
@@ -92,6 +128,13 @@ def main():
             or {(t["namespace"], t["name"], t["container"]) for t in plan["targets"]} != TARGETS
             or {t["image"] for t in plan["targets"]} != {r["image"] for r in rows}):
         raise ValueError("unexpected deployment scope")
+    public = approved_claims(bundle)
+    for target in plan["targets"]:
+        if target["name"] == "lab-policy":
+            if target.get("public_volume_claims") != public:
+                raise ValueError("public NAS approval differs from the reviewed plan")
+        elif "public_volume_claims" in target:
+            raise ValueError("public NAS approval may only configure Policy")
     preserved(plan)
     for target in plan["targets"]:
         checked(target)
