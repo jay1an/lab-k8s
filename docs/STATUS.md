@@ -1,4 +1,4 @@
-**R30后台已上线并连续采样；门户摘要只差原W2补接。** [现场结果与遗漏](reports/COORDINATOR-R30J-BACKEND-LIVE.md)。两个采集服务正常，三名试点连续两周期推进60秒；r8-admin无工作区也读到4KiB用量，两名Longhorn试点副本位置均已读到。Policy/Portal已更新、0026已执行、20PVC保持。但前端个人页使用/me.home摘要，尚未含新观测，因此页面仍可能未知；只W2补此只读组装，其他worker/后台不返工。当前无需用户再次sudo，后续只更新一个Policy镜像。源码/记录继续本地Git提交，未推送。
+**R30K已验收，门户摘要补接待单个Policy镜像导入。** [结果与准确命令](reports/COORDINATOR-R30K-READY.md)。原W2修订已合流，中央随机PG四目标无skip通过；单镜像构建/导入预检、单Deployment server dry-run及check通过。20PVC/0运行工作区与两个后台采集服务保持。当前尚未导入或发布本次修订；用户仅在控制节点导入count1后，统筹只更新Policy并验实际/me.home。Portal/Runtime/采集器/迁移无需重做，其他worker无任务。本地Git提交，未推送。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
