@@ -26,8 +26,31 @@ export type AccessRequest = Schemas['AccessRequest']
 export type CreateRequest = Schemas['CreateRequest']
 export type ApproveRequest = Schemas['ApproveRequest']
 export type ApprovalResult = Schemas['ApprovalResult']
-export type HomeQuota = Schemas['HomeQuota']
-export type Home = Schemas['Home']
+export type HomeQuota = Schemas['HomeQuota'] & {
+  usage_status?: 'fresh' | 'stale' | 'unavailable'
+  usage_observed_at?: string | null
+  usage_source?: 'project_quota' | 'filesystem_quota' | 'coder_agent' | string
+  requested_bytes?: number | null
+}
+export interface HomeDiskUsage {
+  status: 'fresh' | 'stale' | 'unavailable'
+  total_bytes?: number | null
+  used_bytes?: number | null
+  available_bytes?: number | null
+  observed_at?: string | null
+  source?: string
+}
+export interface HomeStorageLocation {
+  status?: 'fresh' | 'stale' | 'unavailable'
+  kind?: 'longhorn' | 'nfs' | string
+  nodes?: Array<{ name?: string; disk_path?: string }>
+  observed_at?: string | null
+}
+export type Home = Omit<Schemas['Home'], 'quota'> & {
+  quota: HomeQuota
+  disk_usage?: HomeDiskUsage
+  storage_location?: HomeStorageLocation
+}
 export type Me = Schemas['Me']
 export type RequestList = Schemas['RequestList']
 export type GrantList = Schemas['GrantList']

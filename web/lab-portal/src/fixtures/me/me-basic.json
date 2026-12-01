@@ -55,12 +55,12 @@
       "configured": true,
       "hard_limit_bytes": 10737418240,
       "used_bytes": 536870912,
-      "enforce": "project_quota"
+      "enforce": "project_quota",
+      "usage_observed_at": "2026-11-29T10:00:00Z",
+      "usage_source": "project_quota",
+      "usage_status": "fresh"
     },
     "updated_at": "2026-11-13T15:00:00Z",
-    "usage_observed_at": "2026-11-29T10:00:00Z",
-    "usage_source": "project_quota",
-    "usage_status": "fresh",
     "storage_location": {
       "status": "fresh",
       "kind": "nfs",

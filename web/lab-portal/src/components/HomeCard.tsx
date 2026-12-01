@@ -36,23 +36,16 @@ export function HomeCard({
   const target = limitBytes ?? null
   const actual = home.quota.hard_limit_bytes ?? null
   const requested = (home.quota as { requested_bytes?: number | null }).requested_bytes ?? null
-  const ext = home as {
-    disk_usage?: { status: 'fresh' | 'stale' | 'unavailable'; total_bytes?: number | null; used_bytes?: number | null; available_bytes?: number | null; observed_at?: string | null; source?: string }
-    storage_location?: { status?: 'fresh' | 'stale' | 'unavailable'; kind?: 'longhorn' | 'nfs' | string; nodes?: Array<{ name?: string; disk_path?: string }>; observed_at?: string | null }
-    usage_observed_at?: string | null
-    usage_source?: string
-    usage_status?: 'fresh' | 'stale' | 'unavailable'
-  }
-  const disk = ext.disk_usage
-  const location = ext.storage_location
-  const diskKnown = Boolean(disk && (disk.status === 'fresh' || disk.status === 'stale'))
-  const diskAvailable = diskKnown ? disk?.available_bytes ?? null : null
-  const diskTotal = diskKnown ? disk?.total_bytes ?? null : null
+  const disk = home.disk_usage
+  const location = home.storage_location
+  const diskValid = Boolean(disk && (disk.status === 'fresh' || disk.status === 'stale') && disk.used_bytes != null)
+  const diskAvailable = diskValid ? disk?.available_bytes ?? null : null
+  const diskTotal = diskValid ? disk?.total_bytes ?? null : null
   const quotaUsed = home.quota.used_bytes ?? null
-  const usageUsed = diskKnown && disk?.used_bytes != null ? disk.used_bytes : quotaUsed
-  const usageObservedAt = disk?.observed_at ?? ext.usage_observed_at ?? null
-  const usageStale = disk?.status === 'stale' || ext.usage_status === 'stale'
-  const usageSource = disk?.source ?? ext.usage_source ?? null
+  const usageUsed = diskValid ? disk?.used_bytes ?? null : quotaUsed
+  const usageObservedAt = diskValid ? disk?.observed_at ?? null : home.quota.usage_observed_at ?? null
+  const usageStale = diskValid ? disk?.status === 'stale' : home.quota.usage_status === 'stale'
+  const usageSource = diskValid ? disk?.source ?? null : home.quota.usage_source ?? null
   const hasHome = home.status !== 'NOT_CONFIGURED'
   const targetSet = typeof target === 'number' && target > 0
   const mismatch = hasHome && target !== null && actual !== null && target !== actual

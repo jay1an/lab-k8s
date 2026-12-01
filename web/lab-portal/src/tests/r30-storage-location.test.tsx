@@ -12,7 +12,7 @@ const longhorn = { status: "fresh", kind: "longhorn", nodes: [{ name: "lab-t4-01
 
 describe("个人磁盘存储位置与采样", () => {
   it("旧 NFS 项目配额显示数据节点、来源与真实已用，不伪造可用", () => {
-    render(<HomeCard home={home({ quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: 123 * 1024 ** 2, enforce: "project_quota" }, usage_observed_at: "2026-11-29T10:00:00Z", usage_source: "project_quota", storage_location: nfs })} limitBytes={100 * 1024 ** 3} />);
+    render(<HomeCard home={home({ quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: 123 * 1024 ** 2, enforce: "project_quota", usage_observed_at: "2026-11-29T10:00:00Z", usage_source: "project_quota", usage_status: "fresh" }, storage_location: nfs })} limitBytes={100 * 1024 ** 3} />);
     expect(screen.getByText(/NFS（旧版兼容存储）/)).toBeInTheDocument();
     expect(screen.getByText(/lab-control-01.*\/data\/lab-storage-platform/)).toBeInTheDocument();
     expect(screen.getByText(/内核项目配额/)).toBeInTheDocument();
@@ -21,7 +21,7 @@ describe("个人磁盘存储位置与采样", () => {
   });
 
   it("Longhorn 多副本列出实际节点和路径", () => {
-    render(<HomeCard home={home({ storage_location: longhorn, quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: 0, enforce: "longhorn" }, usage_observed_at: "2026-11-29T10:00:00Z", usage_status: "fresh", usage_source: "coder_agent" })} limitBytes={100 * 1024 ** 3} />);
+    render(<HomeCard home={home({ storage_location: longhorn, quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: 0, enforce: "longhorn", usage_observed_at: "2026-11-29T10:00:00Z", usage_status: "fresh", usage_source: "coder_agent" } })} limitBytes={100 * 1024 ** 3} />);
     expect(screen.getByText(/Longhorn（RWX 共享卷）/)).toBeInTheDocument();
     expect(screen.getByText(/lab-t4-01.*lab-t4-02/)).toBeInTheDocument();
     expect(screen.getByText("0 B")).toBeInTheDocument();
@@ -32,7 +32,7 @@ describe("个人磁盘存储位置与采样", () => {
     expect(screen.getByText(/尚无有效用量记录/)).toBeInTheDocument();
     expect(screen.getByText(/尚无有效位置观测/)).toBeInTheDocument();
     expect(screen.queryByText("0 B")).not.toBeInTheDocument();
-    rerender(<HomeCard home={home({ quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: 5 * 1024 ** 2, enforce: "project_quota" }, usage_observed_at: "2026-11-29T09:00:00Z", usage_status: "stale", usage_source: "project_quota", storage_location: { ...nfs, status: "stale" } })} limitBytes={100 * 1024 ** 3} />);
+    rerender(<HomeCard home={home({ quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: 5 * 1024 ** 2, enforce: "project_quota", usage_observed_at: "2026-11-29T09:00:00Z", usage_status: "stale", usage_source: "project_quota" }, storage_location: { ...nfs, status: "stale" } })} limitBytes={100 * 1024 ** 3} />);
     expect(screen.getByText(/上次用量采样/)).toBeInTheDocument();
     expect(screen.getByText(/非实时/)).toBeInTheDocument();
     expect(screen.getByText(/可能已变化/)).toBeInTheDocument();

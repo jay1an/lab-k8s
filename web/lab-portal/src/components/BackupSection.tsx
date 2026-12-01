@@ -50,6 +50,8 @@ export function BackupSection() {
 
   const unavailable = settings.error instanceof ApiError && (settings.error.status === 404 || settings.error.status === 501);
   const homeReady = me?.home.status === "READY";
+  const backendKind = (me?.home.backend as { kind?: string } | undefined)?.kind;
+  const backupMode = backendKind === "longhorn" ? "Longhorn 整卷快照/增量备份" : backendKind === "nfs" ? "旧 NFS 文件备份" : "服务端按当前后端模式备份";
   const save = async () => {
     setBusy(true); setError(null); setMessage("");
     try {
@@ -74,7 +76,7 @@ export function BackupSection() {
   const disabledReason = targetUnavailable ? "个人磁盘备份目标未配置" : !homeReady ? "Home 尚未就绪" : unavailable || !supported ? "个人磁盘备份服务未配置或暂不可用" : running ? "已有备份任务进行中" : null;
 
   return (
-    <Section title="个人磁盘备份到 NAS" description="服务端对整个个人磁盘卷做快照/增量备份；不需要填写地址或凭据。Longhorn 卷使用快照模式。立即备份与自动备份共用同一任务，重复提交只保留一个活动任务。">
+    <Section title="个人磁盘备份到 NAS" description={`${backupMode}；不需要填写地址或凭据。立即备份与自动备份共用同一任务，重复提交只保留一个活动任务。`}>
       {!supported || unavailable ? <Alert tone="info" title="个人磁盘备份暂不可用">后端尚未提供个人磁盘备份接口；本页不会用旧 SSD 同步冒充。</Alert> : null}
       {targetUnavailable ? <Alert tone="warning" title="备份目标未配置">服务端尚未配置受控备份目标；立即备份不可用，也不会伪造成功时间。</Alert> : null}
       {settings.loading ? <Skeleton lines={3} /> : null}
