@@ -178,14 +178,20 @@ func (s *Server) handleWorkspaceUsage(w http.ResponseWriter, r *http.Request, id
 		return v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v >= 0 && *v <= max
 	}
 	subFresh := func(st string) bool { return st == "fresh" || st == "stale" }
+	ageStale := status == "stale"
+	effective := func(src string) string {
+		if src != "fresh" && src != "stale" {
+			return "unavailable"
+		}
+		if src == "stale" || ageStale {
+			return "stale"
+		}
+		return "fresh"
+	}
 	if subFresh(m.CPU.Status) && validNumber(m.CPU.LimitVCPU, 1e6) && *m.CPU.LimitVCPU > 0 &&
 		validNumber(m.CPU.UsageVCPU, 1e6) && validNumber(m.CPU.UsagePercent, 100) &&
 		*m.CPU.UsageVCPU <= *m.CPU.LimitVCPU && *m.CPU.UsagePercent <= 100 {
-		st := m.CPU.Status
-		if st == "" {
-			st = status
-		}
-		resp.CPU = usageCPU{Status: st, LimitVCPU: m.CPU.LimitVCPU, UsageVCPU: m.CPU.UsageVCPU, UsagePercent: m.CPU.UsagePercent}
+		resp.CPU = usageCPU{Status: effective(m.CPU.Status), LimitVCPU: m.CPU.LimitVCPU, UsageVCPU: m.CPU.UsageVCPU, UsagePercent: m.CPU.UsagePercent}
 	} else {
 		resp.CPU = usageCPU{Status: "unavailable"}
 	}
@@ -196,43 +202,58 @@ func (s *Server) handleWorkspaceUsage(w http.ResponseWriter, r *http.Request, id
 		if m.Memory.IncludesCache != nil {
 			includes = *m.Memory.IncludesCache
 		}
-		resp.Memory = usageMemory{Status: m.Memory.Status, LimitBytes: m.Memory.LimitBytes, UsedBytes: m.Memory.UsedBytes, UsageIncludesCache: includes}
+		resp.Memory = usageMemory{Status: effective(m.Memory.Status), LimitBytes: m.Memory.LimitBytes, UsedBytes: m.Memory.UsedBytes, UsageIncludesCache: includes}
 	} else {
 		resp.Memory = usageMemory{Status: "unavailable", UsageIncludesCache: true}
 	}
-	resp.GPUsStatus = m.GPUsStatus
-	if resp.GPUsStatus == "" {
-		resp.GPUsStatus = "unavailable"
-	}
-	if resp.GPUsStatus == "none" {
-		if len(m.GPUs) > 0 {
+	gs := m.GPUsStatus
+	switch gs {
+	case "none":
+		if len(m.GPUs) != 0 {
 			resp.GPUsStatus = "unavailable"
+			resp.GPUs = []usageGPU{}
+		} else {
+			resp.GPUsStatus = "none"
 		}
-	} else if subFresh(resp.GPUsStatus) {
+	case "fresh", "stale":
+		if len(m.GPUs) == 0 {
+			resp.GPUsStatus = "unavailable"
+			resp.GPUs = []usageGPU{}
+			break
+		}
+		rows := make([]usageGPU, 0, len(m.GPUs))
+		valid := true
 		for _, g := range m.GPUs {
 			st := g.Status
 			if st == "" {
-				st = resp.GPUsStatus
+				st = gs
 			}
-			if st != "fresh" && st != "stale" {
-				st = "unavailable"
-			}
-			if g.UUID == "" || g.Model == "" || g.MemoryTotalBytes == nil || g.MemoryUsedBytes == nil || g.UtilizationPercent == nil ||
+			if !subFresh(st) || g.UUID == "" || g.Model == "" || g.MemoryTotalBytes == nil || g.MemoryUsedBytes == nil || g.UtilizationPercent == nil ||
 				*g.MemoryTotalBytes < 0 || *g.MemoryUsedBytes < 0 || *g.MemoryUsedBytes > *g.MemoryTotalBytes ||
 				*g.MemoryTotalBytes > 9007199254740991 || !validNumber(g.UtilizationPercent, 100) {
-				g = usageGPU{Status: "unavailable"}
-			} else {
-				g.Status = st
+				valid = false
+				break
 			}
-			resp.GPUs = append(resp.GPUs, g)
+			g.Status = effective(st)
+			rows = append(rows, g)
 		}
+		if !valid {
+			resp.GPUsStatus = "unavailable"
+			resp.GPUs = []usageGPU{}
+		} else {
+			resp.GPUsStatus = effective(gs)
+			resp.GPUs = rows
+		}
+	default:
+		resp.GPUsStatus = "unavailable"
+		resp.GPUs = []usageGPU{}
 	}
 	if subFresh(m.Disk.Status) && m.Disk.TotalBytes != nil && m.Disk.UsedBytes != nil && m.Disk.AvailableBytes != nil &&
 		*m.Disk.TotalBytes > 0 && *m.Disk.UsedBytes >= 0 && *m.Disk.AvailableBytes >= 0 &&
 		*m.Disk.UsedBytes <= *m.Disk.TotalBytes && *m.Disk.AvailableBytes <= *m.Disk.TotalBytes &&
 		*m.Disk.UsedBytes+*m.Disk.AvailableBytes <= *m.Disk.TotalBytes &&
 		*m.Disk.TotalBytes <= 9007199254740991 && m.Disk.Path != nil && *m.Disk.Path != "" && m.Disk.Volume != nil && *m.Disk.Volume != "" {
-		resp.Disk = usageDisk{Status: m.Disk.Status, Path: m.Disk.Path, Volume: m.Disk.Volume, TotalBytes: m.Disk.TotalBytes, UsedBytes: m.Disk.UsedBytes, AvailableBytes: m.Disk.AvailableBytes}
+		resp.Disk = usageDisk{Status: effective(m.Disk.Status), Path: m.Disk.Path, Volume: m.Disk.Volume, TotalBytes: m.Disk.TotalBytes, UsedBytes: m.Disk.UsedBytes, AvailableBytes: m.Disk.AvailableBytes}
 	} else {
 		resp.Disk = usageDisk{Status: "unavailable"}
 	}
