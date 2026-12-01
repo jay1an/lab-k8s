@@ -713,8 +713,9 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
         build_id: 'fixture-build',
         collected_at: new Date().toISOString(),
         cpu: { status: 'fresh', limit_vcpu: 2, usage_vcpu: first ? 0.8 : 0.2, usage_percent_of_limit: first ? 40 : 10 },
-        memory: { status: 'fresh', limit_bytes: 4 * 1024 ** 3, used_bytes: first ? 2 * 1024 ** 3 : 512 * 1024 ** 2, includes_cache: true },
-        gpus: { status: 'fresh', items: [] },
+        memory: { status: 'fresh', limit_bytes: 4 * 1024 ** 3, used_bytes: first ? 2 * 1024 ** 3 : 512 * 1024 ** 2, usage_includes_cache: true },
+        gpus_status: 'none',
+        gpus: [],
       }
     },
 

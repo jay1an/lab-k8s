@@ -7,8 +7,13 @@ export function useVisibleMeRefresh(intervalMs = 60_000): void {
   useEffect(() => {
     if (typeof document === "undefined") return;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let lastRefresh = 0;
     const tick = () => {
-      if (document.visibilityState === "visible") reload();
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastRefresh < 5000) return;
+      lastRefresh = now;
+      reload();
     };
     const start = () => {
       if (timer !== null) return;
@@ -20,7 +25,7 @@ export function useVisibleMeRefresh(intervalMs = 60_000): void {
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        reload();
+        tick();
         start();
       } else {
         stop();

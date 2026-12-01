@@ -260,21 +260,23 @@ function WorkspaceCard({
       return
     }
     let active = true
+    let requestSeq = 0
     const generation = ++runtimeGeneration.current
     const load = async () => {
       if (document.visibilityState !== 'visible') return
+      const seq = ++requestSeq
       setRuntimeLoading(true)
       setRuntimeError(null)
       try {
         const data = await api.getWorkspaceUsage!(workspace.id)
-        if (!active || generation !== runtimeGeneration.current) return
+        if (!active || generation !== runtimeGeneration.current || seq !== requestSeq) return
         setRuntime(data)
       } catch (reason) {
-        if (!active || generation !== runtimeGeneration.current) return
+        if (!active || generation !== runtimeGeneration.current || seq !== requestSeq) return
         if (isAuthFailure(reason)) setRuntime(null)
         setRuntimeError(reason)
       } finally {
-        if (active && generation === runtimeGeneration.current) setRuntimeLoading(false)
+        if (active && generation === runtimeGeneration.current && seq === requestSeq) setRuntimeLoading(false)
       }
     }
     void load()

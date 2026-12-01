@@ -3,7 +3,7 @@ import { Meter } from "./Meter";
 import type { WorkspaceRuntimeUsage } from "../api/runtime";
 
 function statusText(status: string): string {
-  return status === "fresh" ? "实时" : status === "stale" ? "历史样本" : "未知";
+  return status === "fresh" ? "实时" : status === "stale" ? "历史样本" : status === "none" ? "未分配" : "未知";
 }
 function pct(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)}%` : "未知";
@@ -14,12 +14,14 @@ export function WorkspaceRuntime({ runtime, error, loading, inactive }: { runtim
   if (loading && !runtime) return <p className="muted small">正在读取本工作区运行用量…</p>;
   if (error && !runtime) return <p className="muted small">运行用量暂未接入或不可用；不会用节点数据冒充工作区用量。</p>;
   if (!runtime) return <p className="muted small">运行用量暂未接入。</p>;
-  const stale = runtime.cpu.status === "stale" || runtime.memory.status === "stale";
+  const refreshFailed = Boolean(error);
+  const stale = refreshFailed || runtime.status === "stale" || runtime.cpu.status === "stale" || runtime.memory.status === "stale";
+  const gpuStatus = runtime.gpus_status ?? (runtime.gpus.length === 0 ? "none" : runtime.gpus.some((gpu) => gpu.status === "unavailable") ? "unavailable" : "fresh");
   return (
     <div className="workspace-runtime">
       <h4>运行用量</h4>
       <p className="muted small">
-        {stale ? "历史观测" : "实时观测"} {runtime.collected_at ? formatDateTime(runtime.collected_at) : "—"}
+        {refreshFailed ? "上次观测（刷新失败）" : stale ? "历史观测" : "实时观测"} {runtime.collected_at ? formatDateTime(runtime.collected_at) : "—"}
         {runtime.pod_name ? ` · Pod ${runtime.pod_name}` : ""}
         {" · 时间来自服务端当前工作区观测，不是节点遥测"}
       </p>
@@ -32,7 +34,7 @@ export function WorkspaceRuntime({ runtime, error, loading, inactive }: { runtim
           <Meter label="CPU 运行用量" value={runtime.cpu.usage_vcpu} max={runtime.cpu.limit_vcpu} format={(v) => `${v.toFixed(2)} vCPU`} unknown="未知" />
         </div>
         <div>
-          <p className="muted small">内存（{statusText(runtime.memory.status)}{runtime.memory.includes_cache ? "，含文件缓存" : ""}）</p>
+          <p className="muted small">内存（{statusText(runtime.memory.status)}{(runtime.memory.usage_includes_cache ?? runtime.memory.includes_cache) ? "，含文件缓存" : ""}）</p>
           <p className="mono">
             {runtime.memory.used_bytes != null ? formatBytes(runtime.memory.used_bytes) : "未知"} / {runtime.memory.limit_bytes != null ? formatBytes(runtime.memory.limit_bytes) : "未知"}
           </p>
@@ -40,17 +42,17 @@ export function WorkspaceRuntime({ runtime, error, loading, inactive }: { runtim
         </div>
       </div>
       <div>
-        <p className="muted small">GPU（{statusText(runtime.gpus.status)}）</p>
-        {runtime.gpus.status === "unavailable" ? (
+        <p className="muted small">GPU（{statusText(gpuStatus)}）</p>
+        {gpuStatus === "unavailable" ? (
           <p className="muted small">GPU 采集不可用，未知；不代表 0。</p>
-        ) : runtime.gpus.items.length === 0 ? (
+        ) : runtime.gpus.length === 0 ? (
           <p className="muted small">未分配 GPU（当前配置与可见性已核对）。</p>
         ) : (
           <ul className="plain-list">
-            {runtime.gpus.items.map((gpu) => (
+            {runtime.gpus.map((gpu) => (
               <li key={gpu.uuid} className="mono">
-                {gpu.model ?? "型号未知"} · {gpu.uuid} · 显存{" "}
-                {gpu.memory_total_bytes != null ? formatBytes(gpu.memory_total_bytes) : "未知"} · 利用率 {pct(gpu.utilization_percent)}
+                {gpu.model ?? "型号未知"} · {gpu.uuid} · 
+                显存 {gpu.memory_used_bytes != null ? formatBytes(gpu.memory_used_bytes) : "未知"} / {gpu.memory_total_bytes != null ? formatBytes(gpu.memory_total_bytes) : "未知"} · 利用率 {pct(gpu.utilization_percent)}
               </li>
             ))}
           </ul>

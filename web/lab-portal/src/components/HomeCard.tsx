@@ -165,7 +165,7 @@ export function HomeCard({
         <p className="quota-footnote">
           历史样本：总量 {disk?.total_bytes != null ? formatBytes(disk.total_bytes) : '未知'} · 可用 {disk?.available_bytes != null ? formatBytes(disk.available_bytes) : '未知'}。
           当前可用等待新采样；不把历史可用或目标容量减历史已用当作当前磁盘。
-          {disk?.total_bytes != null && actual != null && disk.total_bytes !== actual ? ' 历史样本总量与当前配置容量不一致，更可能是扩容前旧样本。' : ''}
+          {disk?.total_bytes != null && actual != null && disk.total_bytes < actual * 0.9 ? ' 历史样本总量明显小于当前配置容量，可能是扩容前旧样本。' : ''}
         </p>
       ) : null}
 

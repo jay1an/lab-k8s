@@ -10,7 +10,7 @@ const GIB = 1024 ** 3;
 function diskHome(status: "fresh" | "stale", total: number, used: number, available: number): Home {
   return { ...(ready as unknown as Home), quota: { ...(ready as unknown as Home).quota, configured: true, hard_limit_bytes: 100 * GIB, used_bytes: used, enforce: "longhorn" }, disk_usage: { status, total_bytes: total, used_bytes: used, available_bytes: available, observed_at: "2026-12-01T10:00:00Z", source: "coder_agent" } } as unknown as Home;
 }
-const runtime: WorkspaceRuntimeUsage = { workspace_id: "w1", collected_at: "2026-12-01T10:00:00Z", cpu: { status: "fresh", limit_vcpu: 8, usage_vcpu: 0.008, usage_percent_of_limit: 0.1 }, memory: { status: "fresh", limit_bytes: 16 * GIB, used_bytes: 233 * 1024 ** 2, includes_cache: true }, gpus: { status: "fresh", items: [] } };
+const runtime: WorkspaceRuntimeUsage = { workspace_id: "w1", collected_at: "2026-12-01T10:00:00Z", cpu: { status: "fresh", limit_vcpu: 8, usage_vcpu: 0.008, usage_percent_of_limit: 0.1 }, memory: { status: "fresh", limit_bytes: 16 * GIB, used_bytes: 233 * 1024 ** 2, includes_cache: true }, gpus_status: "none", gpus: [] };
 
 describe("R31 历史磁盘与工作区运行卡", () => {
   it("扩容前旧样本整组标历史，不把旧可用当当前容量", () => {
@@ -29,7 +29,7 @@ describe("R31 历史磁盘与工作区运行卡", () => {
     expect(screen.getAllByText(/8.*vCPU/).length).toBeGreaterThan(0);
     expect(screen.getByText(/含文件缓存/)).toBeInTheDocument();
     expect(screen.getByText(/未分配 GPU/)).toBeInTheDocument();
-    rerender(<WorkspaceRuntime runtime={{ ...runtime, gpus: { status: "unavailable", items: [] } }} error={null} loading={false} />);
+    rerender(<WorkspaceRuntime runtime={{ ...runtime, gpus_status: "unavailable", gpus: [] }} error={null} loading={false} />);
     expect(screen.getByText(/GPU 采集不可用，未知；不代表 0/)).toBeInTheDocument();
   });
 
