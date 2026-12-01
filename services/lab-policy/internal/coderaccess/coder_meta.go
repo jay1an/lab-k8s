@@ -87,7 +87,7 @@ func (c *Client) AgentMetadataOwn(ctx context.Context, ownerID, workspaceID uuid
 				return nil, fmt.Errorf("%w: agent metadata stream reported an error event", ErrUpstream)
 			}
 			payload := strings.Join(data, "\n")
-			raw, err := normalizeAgentMetadata(payload)
+			raw, err := normalizeAgentMetadata(payload, ws.LatestBuild.ID.String(), agentID.String())
 			if err != nil {
 				return nil, err
 			}
@@ -104,7 +104,7 @@ func (c *Client) AgentMetadataOwn(ctx context.Context, ownerID, workspaceID uuid
 	return nil, fmt.Errorf("%w: agent metadata stream ended without data", ErrUpstream)
 }
 
-func normalizeAgentMetadata(payload string) (json.RawMessage, error) {
+func normalizeAgentMetadata(payload, buildID, agentID string) (json.RawMessage, error) {
 	var events []map[string]any
 	if json.Unmarshal([]byte(payload), &events) != nil {
 		return nil, fmt.Errorf("%w: agent metadata data event is not an array", ErrUpstream)
@@ -128,5 +128,5 @@ func normalizeAgentMetadata(payload string) (json.RawMessage, error) {
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%w: agent metadata has no usable entries", ErrUpstream)
 	}
-	return json.Marshal(map[string]any{"agents": []any{map[string]any{"metadata": out}}})
+	return json.Marshal(map[string]any{"build_id": buildID, "agent_id": agentID, "agents": []any{map[string]any{"metadata": out}}})
 }

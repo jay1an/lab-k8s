@@ -61,6 +61,7 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("GET /api/v2/lab/platform/resources/snapshot", s.public(s.handleResourcesSnapshot))
 	mux.HandleFunc("GET /api/v2/lab/platform/workspaces", s.public(s.handleListWorkspaces))
 	mux.HandleFunc("GET /api/v2/lab/platform/workspaces/{workspace_id}/connections", s.public(s.handleWorkspaceConnections))
+	mux.HandleFunc("GET /api/v2/lab/platform/workspaces/{workspace_id}/usage", s.public(s.handleWorkspaceUsage))
 	mux.HandleFunc("GET /api/v2/lab/platform/requests", s.public(s.handleListRequests))
 	mux.HandleFunc("POST /api/v2/lab/platform/requests", s.public(s.handleCreateRequest))
 	mux.HandleFunc("GET /api/v2/lab/platform/requests/{request_id}", s.public(s.handleGetRequest))
