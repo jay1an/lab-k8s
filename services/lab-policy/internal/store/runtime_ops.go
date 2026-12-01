@@ -34,18 +34,19 @@ type HomeProjection struct {
 }
 
 type DesiredStateUser struct {
-	UserID         uuid.UUID           `json:"user_id"`
-	Username       string              `json:"username"`
-	Status         model.AccountStatus `json:"status"`
-	Tier           model.Tier          `json:"tier"`
-	Namespace      string              `json:"namespace"`
-	OwnerLabel     string              `json:"owner_label"`
-	Quota          QuotaProjection     `json:"quota"`
-	Home           HomeProjection      `json:"home"`
-	Workspaces     []WorkspaceView     `json:"workspaces"`
-	Revision       int64               `json:"revision"`
-	NamespaceReady bool                `json:"namespace_ready"`
-	SSD            *SSDProjection      `json:"ssd,omitempty"`
+	UserID             uuid.UUID           `json:"user_id"`
+	Username           string              `json:"username"`
+	Status             model.AccountStatus `json:"status"`
+	Tier               model.Tier          `json:"tier"`
+	Namespace          string              `json:"namespace"`
+	OwnerLabel         string              `json:"owner_label"`
+	Quota              QuotaProjection     `json:"quota"`
+	Home               HomeProjection      `json:"home"`
+	Workspaces         []WorkspaceView     `json:"workspaces"`
+	Revision           int64               `json:"revision"`
+	NamespaceReady     bool                `json:"namespace_ready"`
+	PublicVolumeClaims []string            `json:"public_volume_claims"`
+	SSD                *SSDProjection      `json:"ssd,omitempty"`
 }
 
 type SSDProjection struct {

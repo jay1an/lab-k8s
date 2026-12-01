@@ -85,6 +85,13 @@ func (s *Server) handleDesiredState(w http.ResponseWriter, r *http.Request, _ *a
 		writeErr(w, r, err)
 		return
 	}
+	for i := range ds.Users {
+		approved := s.PublicVolumeClaims[ds.Users[i].UserID]
+		if approved == nil {
+			approved = []string{}
+		}
+		ds.Users[i].PublicVolumeClaims = approved
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "DesiredState", "version": 1,
 		"generated_at": s.now(), "revision": ds.Revision,
