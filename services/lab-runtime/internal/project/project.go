@@ -267,6 +267,17 @@ func quotaObject(user desired.User) Object {
 			claims++
 			storage += user.SSD.CapacityBytes
 		}
+		// Server-approved public models/datasets each reserve one fixed 1Gi
+		// Kubernetes claim request. This is accounting only, not NAS capacity.
+		seenPublic := map[string]bool{}
+		for _, claim := range user.PublicVolumeClaims {
+			if (claim != "models" && claim != "datasets") || seenPublic[claim] {
+				continue
+			}
+			seenPublic[claim] = true
+			claims++
+			storage += 1 << 30
+		}
 		if claims > 0 {
 			hard["persistentvolumeclaims"] = strconv.Itoa(claims)
 			hard["requests.storage"] = bytesQuantity(storage)

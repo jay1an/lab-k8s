@@ -102,18 +102,19 @@ type SSDProjection struct {
 
 // User is one account in the bulk snapshot.
 type User struct {
-	UserID     string                `json:"user_id"`
-	Username   string                `json:"username"`
-	Status     string                `json:"status"`
-	Tier       string                `json:"tier"`
-	Namespace  string                `json:"namespace"`
-	OwnerLabel string                `json:"owner_label"`
-	Quota      QuotaProjection       `json:"quota"`
-	Home       HomeProjection        `json:"home"`
-	Scratch    ScratchProjection     `json:"scratch"`
-	SSD        *SSDProjection        `json:"ssd,omitempty"`
-	Workspaces []WorkspaceProjection `json:"workspaces"`
-	Revision   int64                 `json:"revision"`
+	UserID             string                `json:"user_id"`
+	Username           string                `json:"username"`
+	Status             string                `json:"status"`
+	Tier               string                `json:"tier"`
+	Namespace          string                `json:"namespace"`
+	OwnerLabel         string                `json:"owner_label"`
+	Quota              QuotaProjection       `json:"quota"`
+	Home               HomeProjection        `json:"home"`
+	Scratch            ScratchProjection     `json:"scratch"`
+	SSD                *SSDProjection        `json:"ssd,omitempty"`
+	Workspaces         []WorkspaceProjection `json:"workspaces"`
+	Revision           int64                 `json:"revision"`
+	PublicVolumeClaims []string              `json:"public_volume_claims,omitempty"`
 }
 
 // DesiredState is the whole snapshot.

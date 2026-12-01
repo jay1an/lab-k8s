@@ -977,8 +977,9 @@ func desiredUser(user policy.User) desired.User {
 			CSIDriver: user.Home.CSIDriver, Requested: homeRequested(user.Home), Enforce: user.Home.Enforce,
 			UID: homeInt64(user.Home.UID), GID: homeInt64(user.Home.GID), Initialized: user.Home.Initialized, BackupEnabled: user.Home.BackupEnabled,
 			BackupFrequency: user.Home.BackupFrequency},
-		Scratch: desired.Scratch{StorageClass: user.Scratch.StorageClass, MaxGiB: user.Scratch.MaxGiB},
-		SSD:     desiredSSD(user.SSD),
+		Scratch:            desired.Scratch{StorageClass: user.Scratch.StorageClass, MaxGiB: user.Scratch.MaxGiB},
+		SSD:                desiredSSD(user.SSD),
+		PublicVolumeClaims: user.PublicVolumeClaims,
 	}
 }
 

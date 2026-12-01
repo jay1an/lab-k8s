@@ -65,17 +65,18 @@ type Coder struct {
 // namespace. HomeReady is reported separately from namespace readiness: a new
 // account gets a safe namespace and zero compute quota before any home exists.
 type User struct {
-	UserID     string      `json:"user_id"`
-	Username   string      `json:"username"`
-	Status     string      `json:"status"`
-	Tier       string      `json:"tier"`
-	Revision   int64       `json:"revision"`
-	HomeReady  bool        `json:"home_ready"`
-	Quota      Quota       `json:"quota"`
-	Home       Home        `json:"home"`
-	Scratch    Scratch     `json:"scratch"`
-	SSD        *SSD        `json:"ssd,omitempty"`
-	Workspaces []Workspace `json:"workspaces"`
+	UserID             string      `json:"user_id"`
+	Username           string      `json:"username"`
+	Status             string      `json:"status"`
+	Tier               string      `json:"tier"`
+	Revision           int64       `json:"revision"`
+	HomeReady          bool        `json:"home_ready"`
+	Quota              Quota       `json:"quota"`
+	Home               Home        `json:"home"`
+	Scratch            Scratch     `json:"scratch"`
+	SSD                *SSD        `json:"ssd,omitempty"`
+	Workspaces         []Workspace `json:"workspaces"`
+	PublicVolumeClaims []string    `json:"public_volume_claims,omitempty"`
 }
 
 // Quota is the per-user budget in the units fixed by CONTRACT.md.
