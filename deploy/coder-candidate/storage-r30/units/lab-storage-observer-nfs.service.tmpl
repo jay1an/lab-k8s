@@ -1,0 +1,21 @@
+[Unit]
+Description=Lab storage read-only NFS project-quota observer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=@CONFIG@/observer.env
+LoadCredential=policy-token:@CONFIG@/policy-token
+ExecStart=/bin/sh -c 'exec /usr/bin/python3 @CODE@/current/services/lab-storage/observe_once.py --registry @CONFIG@/registry-nfs.json --backend nfs --helper @HELPER@ --device @DEVICE@ --mount @MOUNT@ --nfs-node @NFS_NODE@ --nfs-root @NFS_ROOT@ --send-url "$LAB_STORAGE_SEND_URL" --origin "$LAB_STORAGE_ORIGIN" --token-file "$CREDENTIALS_DIRECTORY/policy-token" --interval 60'
+Restart=on-failure
+RestartSec=60
+StartLimitIntervalSec=0
+TimeoutStartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=true
+ReadOnlyPaths=@MOUNT@

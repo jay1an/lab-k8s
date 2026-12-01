@@ -1,0 +1,33 @@
+# Draft only; central applies. Existing lab-storage-system namespace, no Secret
+# or Pod access. The longhorn kubeconfig is a private host file using this SA
+# token and is never mounted into a workspace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-storage-observer
+  namespace: lab-storage-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lab-storage-observer-read
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims", "persistentvolumes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["longhorn.io"]
+    resources: ["volumes", "nodes", "replicas"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lab-storage-observer-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: lab-storage-observer-read
+subjects:
+  - kind: ServiceAccount
+    name: lab-storage-observer
+    namespace: lab-storage-system

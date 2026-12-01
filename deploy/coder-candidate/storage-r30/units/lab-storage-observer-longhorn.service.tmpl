@@ -1,0 +1,23 @@
+[Unit]
+Description=Lab storage read-only Longhorn replica location observer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=@CONFIG@/observer.env
+LoadCredential=kubeconfig:@CONFIG@/longhorn-kubeconfig
+LoadCredential=policy-token:@CONFIG@/policy-token
+ExecStart=/bin/sh -c 'KUBECONFIG="$CREDENTIALS_DIRECTORY/kubeconfig" exec /usr/bin/python3 @CODE@/current/services/lab-storage/observe_once.py --registry @CONFIG@/registry-longhorn.json --backend longhorn --kubectl /usr/local/bin/kubectl --send-url "$LAB_STORAGE_SEND_URL" --origin "$LAB_STORAGE_ORIGIN" --token-file "$CREDENTIALS_DIRECTORY/policy-token" --interval 60'
+Restart=on-failure
+RestartSec=60
+StartLimitIntervalSec=0
+TimeoutStartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=true
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
