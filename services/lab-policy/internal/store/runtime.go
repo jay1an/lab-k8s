@@ -25,6 +25,11 @@ type DecisionResult struct {
 type Constraints struct {
 	VolumeClaims          []string          `json:"volume_claims"`
 	PublicVolumeClaims    []string          `json:"public_volume_claims"`
+	HomeClaim             string            `json:"home_claim"`
+	HomeVolume            string            `json:"home_volume"`
+	HomeUID               int               `json:"home_uid"`
+	HomeGID               int               `json:"home_gid"`
+	HomeClass             string            `json:"home_class"`
 	StorageClasses        []string          `json:"storage_classes"`
 	GPUModels             []string          `json:"gpu_models"`
 	GPUTypeID             string            `json:"gpu_type_id,omitempty"`
@@ -136,6 +141,16 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	if home.Status != model.HomeReady || !home.Configured() {
 		return deny(model.CodeHomeNotReady, "the personal home is not ready")
 	}
+	if home.VolumeName == "" || home.UID == nil || home.GID == nil {
+		return deny(model.CodeHomeNotReady, "the personal home registration is incomplete")
+	}
+	homeClaim := home.Claim
+	if homeClaim == "" {
+		homeClaim = model.HomeClaim(in.SubjectID)
+	}
+	if home.BackendKind == "longhorn" && (home.StorageClass == "" || home.CSIDriver == "") {
+		return deny(model.CodeHomeNotReady, "the Longhorn home registration is incomplete")
+	}
 
 	acct, err := s.GetAccount(ctx, in.SubjectID)
 	if err != nil {
@@ -222,6 +237,11 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	dec.Allow = true
 	dec.Constraints = Constraints{
 		VolumeClaims: claims,
+		HomeClaim:    homeClaim,
+		HomeVolume:   home.VolumeName,
+		HomeUID:      *home.UID,
+		HomeGID:      *home.GID,
+		HomeClass:    home.StorageClass,
 		GPUModels:    gpuModels,
 		SSD:          ssdConstraint,
 		GPUTypeID: func() string {

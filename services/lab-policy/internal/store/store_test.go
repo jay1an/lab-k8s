@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -69,6 +70,12 @@ func readyHome(t *testing.T, st *store.PG, id uuid.UUID) {
 	h.HardLimitBytes = &limit
 	h.Enforce = "project_quota"
 	if _, err := st.UpdateHome(context.Background(), *h, uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	// r31j-home: complete trusted NFS-compatible Home facts for Decision tests.
+	if _, err := st.Pool().Exec(context.Background(), `UPDATE homes SET uid=10001,gid=10001,
+		project_id=100001,volume_name=$2,claim=$3,backend_kind='nfs' WHERE coder_user_id=$1`,
+		id, "lab-home-"+strings.ReplaceAll(id.String(), "-", ""), model.HomeClaim(id)); err != nil {
 		t.Fatal(err)
 	}
 }
