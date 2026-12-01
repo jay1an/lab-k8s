@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Run one read-only observation (or a periodic loop) and optionally send W2-shaped docs."""
-import argparse, importlib.util, json, pathlib, signal, sys, time, urllib.error, urllib.request
+import argparse, importlib.util, json, pathlib, signal, sys, time, urllib.error, urllib.parse, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from lab_storage import observe
+
+
+KIND_MAP = {"Node": "nodes.longhorn.io", "Volume": "volumes.longhorn.io",
+            "Replica": "replicas.longhorn.io"}
 
 
 class KubectlClient:
@@ -12,6 +16,9 @@ class KubectlClient:
         self.kubectl, self.timeout = kubectl, timeout
 
     def _run(self, args):
+        kind = args[1] if len(args) > 1 else ""
+        if kind in KIND_MAP:
+            args = [args[0], KIND_MAP[kind]] + args[2:]
         import subprocess
         result = subprocess.run([self.kubectl, *args, "-o", "json"], capture_output=True,
                                 text=True, timeout=self.timeout, check=False)
@@ -52,36 +59,80 @@ def build(args):
         locator = observe.NFSLocator(args.registry, args.nfs_node, args.nfs_root)
         documents = []
         for owner in owners(args.registry):
-            sample = observer.sample(owner)
-            documents.append(observe.producer_document(
-                owner, sample.get("volume"), measurement=sample["measurement"],
-                location=locator.locate(owner)))
+            try:
+                sample = observer.sample(owner)
+                location = locator.locate(owner)
+                document = observe.producer_document(
+                    owner, sample.get("volume"), measurement=sample["measurement"], location=location)
+            except Exception as error:  # noqa: BLE001
+                print(json.dumps({"owner_id": owner, "unknown": str(error)[:120]}), file=sys.stderr)
+                continue
+            if document is None:
+                print(json.dumps({"owner_id": owner, "unknown": "no valid usage/location"}),
+                      file=sys.stderr)
+                continue
+            documents.append(document)
         return documents
     client = KubectlClient(args.kubectl, args.timeout)
     locator = observe.LonghornLocator(client, args.registry)
     docs = []
     for owner in owners(args.registry):
-        location = locator.locate(owner)
-        docs.append(observe.producer_document(owner, location.get("volume"), measurement={},
-                                              location=location, backend_kind="longhorn"))
+        try:
+            location = locator.locate(owner)
+            document = observe.producer_document(owner, location.get("volume"), measurement=None,
+                                                 location=location, backend_kind="longhorn")
+        except Exception as error:  # noqa: BLE001
+            print(json.dumps({"owner_id": owner, "unknown": str(error)[:120]}), file=sys.stderr)
+            continue
+        if document is None:
+            print(json.dumps({"owner_id": owner, "unknown": "no valid location"}),
+                  file=sys.stderr)
+            continue
+        docs.append(document)
     return docs
 
 
-def send(url, token_file, document, origin, timeout, retries):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def validate_target(url):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("target must be http(s) with a host")
+    if parsed.username or parsed.password:
+        raise ValueError("target must not contain userinfo")
+    if parsed.port is not None and not (1 <= parsed.port <= 65535):
+        raise ValueError("target port out of range")
+    return parsed
+
+
+def send(url, token_file, document, origin, timeout, retries, should_stop=None):
+    validate_target(url)
     token = pathlib.Path(token_file).read_text().strip() if token_file else None
     body = json.dumps(document).encode()
     headers = {"Content-Type": "application/json", "Origin": origin}
     if token:
         headers["Authorization"] = "Bearer " + token
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     for attempt in range(retries + 1):
+        if should_stop and should_stop():
+            raise SystemExit("stopping before send")
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with opener.open(request, timeout=timeout) as response:
                 return response.status
-        except (urllib.error.URLError, TimeoutError) as error:
+        except urllib.error.HTTPError as error:
+            if 300 <= error.code < 400:
+                raise SystemExit("refusing redirect from configured target")
+            if attempt == retries:
+                raise SystemExit("send failed after retries: HTTP " + str(error.code))
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
             if attempt == retries:
                 raise SystemExit("send failed after retries: " + str(error)[:160])
-            time.sleep(min(2 ** attempt, 8))
+        time.sleep(min(2 ** attempt, 8))
+    return None
 
 
 def main():
@@ -116,7 +167,7 @@ def main():
         for document in build(args):
             if args.send_url:
                 status = send(args.send_url, args.token_file, document, args.origin,
-                              args.timeout, args.retries)
+                              args.timeout, args.retries, should_stop=lambda: stop)
                 print(json.dumps({"owner_id": document["owner_id"], "send_status": status}))
             else:
                 print(json.dumps(document, sort_keys=True))

@@ -130,13 +130,13 @@ class LonghornLocator:
         try:
             volume = self.client.get("Volume", handle, "longhorn-system")
         except Exception as error:  # noqa: BLE001
-            return self._unknown(owner_id, handle, str(error))
+            return self._unknown(owner_id, pv_name, str(error))
         if not volume:
-            return self._unknown(owner_id, handle, "Longhorn Volume CR missing")
+            return self._unknown(owner_id, pv_name, "Longhorn Volume CR missing")
         try:
             replicas = self.client.list("Replica", namespace="longhorn-system")
         except Exception as error:  # noqa: BLE001
-            return self._unknown(owner_id, handle, "replica list failed: " + str(error))
+            return self._unknown(owner_id, pv_name, "replica list failed: " + str(error))
         items = replicas.get("items", []) if isinstance(replicas, dict) else []
         nodes = []
         for replica in items:
@@ -155,8 +155,8 @@ class LonghornLocator:
             nodes.append(entry)
         observed = _now()
         if not nodes:
-            return self._unknown(owner_id, handle, "no replica observed for volume")
-        return {"owner_id": owner_id, "volume": handle, "kind": "longhorn",
+            return self._unknown(owner_id, pv_name, "no replica observed for volume")
+        return {"owner_id": owner_id, "volume": pv_name, "handle": handle, "kind": "longhorn",
                 "status": "fresh", "nodes": nodes, "observed_at": observed,
                 "attach_node": (volume.get("status") or {}).get("currentNodeID")}
 
@@ -209,30 +209,37 @@ class NFSLocator:
 
 
 def producer_document(owner_id, volume_name, measurement=None, location=None, backend_kind=None):
-    """Convert internal observations to the W2 receiver shape (not a raw POST)."""
+    """Convert valid observations to W2 shape; omit unknown usage/location parts."""
     measurement = measurement or {}
     location = location or {}
-    usage = {
-        "project_id": measurement.get("project_id"),
-        "used_bytes": measurement.get("used_bytes"),
-        "source": "project_quota",
-        "observed_at": measurement.get("sampled_at"),
-        "status": measurement.get("status", "unavailable"),
-    }
-    kind = measurement.get("kind")
-    if kind and kind != "project_quota":
-        usage["source"] = kind
+    used = measurement.get("used_bytes")
+    usage_valid = (measurement.get("status") == "fresh"
+                   and isinstance(used, int) and not isinstance(used, bool) and used >= 0
+                   and measurement.get("project_id") is not None)
+    nodes = location.get("nodes") or []
+    location_valid = (location.get("kind") in ("nfs", "longhorn")
+                      and location.get("status") in ("fresh", "stale") and bool(nodes))
+    if not usage_valid and not location_valid:
+        return None
     document = {
         "owner_id": model.canonical_uuid(owner_id),
         "volume_name": volume_name,
-        "backend_kind": backend_kind or location.get("kind") or "nfs",
-        "observed_at": usage["observed_at"] or location.get("observed_at") or _now(),
-        "usage": usage,
-        "location": {
-            "kind": location.get("kind"),
-            "status": location.get("status", "unavailable"),
-            "nodes": location.get("nodes") or [],
-            "observed_at": location.get("observed_at") or _now(),
-        },
+        "backend_kind": backend_kind or location.get("kind") or measurement.get("kind") or "nfs",
+        "observed_at": (measurement.get("sampled_at") if usage_valid else location.get("observed_at")) or _now(),
     }
+    if usage_valid:
+        document["usage"] = {
+            "project_id": measurement.get("project_id"),
+            "used_bytes": used,
+            "source": "project_quota",
+            "observed_at": measurement.get("sampled_at") or document["observed_at"],
+            "status": measurement.get("status"),
+        }
+    if location_valid:
+        document["location"] = {
+            "kind": location.get("kind"),
+            "status": location.get("status"),
+            "nodes": nodes,
+            "observed_at": location.get("observed_at") or _now(),
+        }
     return document
