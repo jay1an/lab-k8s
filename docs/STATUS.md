@@ -1,4 +1,4 @@
-**R31F原失败点全过，W1/W3/W4已接受，仅W2收口状态。** [复验结果](reports/COORDINATOR-R31F-REVIEW.md)、[只给原W2的小修](coordination/workers/R31G-W2-effective-status.md)。三方源码合至5cef473，中央Portal9项/类型、Runtime/CLI启动与PV预绑定通过；尚未上线。新过期样本测试发现子源仍标fresh，GPU异常/空集合/坏行状态未收敛，只有W2需继续，W5等其合流后。无新worker/sudo或部署/启停工作区，本地Git提交。
+**R31G已通过并完整合流，现仅原W5验收。** [完整ref与复测](reports/COORDINATOR-R31G-ACCEPTED.md)、[W5提示词](coordination/workers/R31H-W5-integrated-acceptance.md)。冻结15efad4；W2过期/GPU状态已修复，完整中央实际采样→API→UI通过，Portal9项/Runtime/CLI/PV预绑定全部通过。W1–W4无需继续，不新增worker；W5可现在开始。尚未部署或启停用户工作区，无sudo步骤。本地Git提交，未推送。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
