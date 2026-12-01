@@ -78,7 +78,9 @@ def main():
         context = bundle / "contexts" / name
         tag = "localhost/" + name + ":r31m"
         log = bundle / "evidence" / (name + "-image.log")
-        run([*buildah, "bud", "--isolation", "chroot", "--network", "none", "--pull=never",
+        # This host's chroot builder only supports host networking. Cached-only
+        # bases and COPY/rm instructions perform no network downloads.
+        run([*buildah, "bud", "--isolation", "chroot", "--network", "host", "--pull=never",
              "--format", "oci", "--layers=false", "-t", tag, "-f", context / "Containerfile", context], ROOT, env, log)
         archive = bundle / "images" / (name + ".oci.tar")
         run([*buildah, "push", "--format", "oci", tag, "oci-archive:" + str(archive)], ROOT, env, log)
