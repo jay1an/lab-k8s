@@ -74,3 +74,12 @@ workspace and checks the current build/agent association from Coder before accep
 
 Sub-source failure can set `"status":"unavailable"` and nulls. Numeric fields must be finite,
 non-negative, JS-safe; relationships (usage<=limit, used<=total, available<=total) required.
+
+## NAS public claims (R31 boundary)
+
+Policy currently authorizes only the fixed server-side names `datasets` and `models` in
+`Constraints.VolumeClaims`; it does not accept a claim/PV/NFS path from user or template
+input. W3 should register/apply only these fixed public PVCs (`/nas/datasets`,
+`/nas/models`) with the approved read-only policy; no whole `/nas`, backup directory,
+other owner's Home, or arbitrary NFS/hostPath. A future registration entry must be
+server-side and allowlist-only; this round adds no public write or user-controlled claim.
