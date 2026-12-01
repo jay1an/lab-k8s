@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--producer-fixtures', type=Path)
+    parser.add_argument('--summary-boundary', action='store_true')
     args = parser.parse_args()
     source = args.source.resolve()/'services/lab-policy'
     spec = importlib.util.spec_from_file_location('private_pg', ROOT/'scripts/review/r25-regressions/run-policy.py')
@@ -40,6 +41,8 @@ def main():
                     replacements[str(source/'internal/httpapi/coordinator_r30f_producer_test.go')] = str(ROOT/'scripts/review/r30f-producer-api_test.go')
                     pattern += '|TestCoordinatorStorageProducerR30F'
                     test_env['R30_PRODUCER_CASES'] = str(args.producer_fixtures.resolve(strict=True))
+                if args.summary_boundary:
+                    replacements[str(source/'internal/httpapi/coordinator_r30_summary_test.go')] = str(ROOT/'scripts/review/r30-summary-home_test.go')
                 overlay.write_text(json.dumps({'Replace': replacements}))
                 result = subprocess.run(['/home/jay1an/coder/tools/go/bin/go','test','-json','-overlay='+str(overlay),
                     './internal/httpapi','-run',pattern,
