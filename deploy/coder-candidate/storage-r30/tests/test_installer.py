@@ -9,8 +9,10 @@ def write(path, data, mode=0o600):
 
 def fixture(root):
     bundle = root / "bundle"; src = bundle / "observer-source"
-    (src / "services/lab-storage").mkdir(parents=True)
-    (src / "services/lab-storage/observe_once.py").write_text("# observer\n")
+    for name in I.SOURCE_REQUIRED:
+        path = src / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# observer module\n")
     (bundle / "SOURCE_REF").write_text("a3e2994ce1bb3bd93322e39332673e72a1ccf299\n")
     cfg = root / "executor.json"
     write(cfg, json.dumps({"helper": "/opt/lab-storage/releases/current/quota-helper",
@@ -47,7 +49,7 @@ def main():
             raise AssertionError("changed config was overwritten")
         assert (prefix / "etc/lab-storage-observer/registry-nfs.json").read_bytes() == original
         # Missing source fails before any new code is switched.
-        (bundle / "observer-source/services/lab-storage/observe_once.py").unlink()
+        (bundle / "observer-source/services/lab-storage/lab_storage/observe.py").unlink()
         try:
             I.plan(bundle, inp, executor, prefix)
         except ValueError:

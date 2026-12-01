@@ -12,6 +12,15 @@ CONFIG_ROOT = pathlib.Path("/etc/lab-storage-observer")
 UNIT_ROOT = pathlib.Path("/etc/systemd/system")
 EXECUTOR_DEFAULT = pathlib.Path("/etc/lab-storage/executor.json")
 REQUIRED = ("registry-nfs.json", "registry-longhorn.json", "observer.env", "policy-token", "longhorn-kubeconfig")
+SOURCE_REQUIRED = (
+    "services/lab-storage/observe_once.py",
+    "services/lab-storage/lab_storage/__init__.py",
+    "services/lab-storage/lab_storage/observe.py",
+    "services/lab-storage/lab_storage/model.py",
+    "services/lab-storage/lab_storage/compat.py",
+    "scripts/storage/storage.py",
+    "scripts/storage/nfs_export.py",
+)
 ENV_KEYS = ("LAB_STORAGE_SEND_URL", "LAB_STORAGE_ORIGIN")
 
 def refuse(msg):
@@ -62,8 +71,9 @@ def validate_inputs(input_dir, executor):
 
 def plan(bundle, input_dir, executor, test_root=None):
     source = bundle / "observer-source"
-    if not (source / "services/lab-storage/observe_once.py").is_file():
-        raise ValueError("observer source is incomplete")
+    missing = [name for name in SOURCE_REQUIRED if not (source / name).is_file()]
+    if missing:
+        raise ValueError("observer source is incomplete: " + ",".join(missing))
     files, env = validate_inputs(input_dir, executor)
     root = test_root or pathlib.Path("/")
     code = root / str(CODE_ROOT).lstrip("/") / "releases" / (bundle / "SOURCE_REF").read_text().strip()
@@ -73,24 +83,44 @@ def plan(bundle, input_dir, executor, test_root=None):
             "inputs": {k: str(v) for k, v in files.items()}, "executor": executor, "env_keys": sorted(env),
             "test_root": bool(test_root)}
 
+def _public_code_modes(root):
+    for path in [root, *root.rglob("*")]:
+        if path.is_symlink():
+            continue
+        os.chmod(path, 0o755 if path.is_dir() else 0o644)
+
+
 def copy_tree(source, dest, source_ref):
     if dest.exists():
         current = (dest / "SOURCE_REF").read_text().strip() if (dest / "SOURCE_REF").is_file() else ""
         if current != source_ref:
             raise ValueError("code release already exists with a different source")
+        _public_code_modes(dest)
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
     staging = dest.parent / (dest.name + ".staging")
     if staging.exists():
         shutil.rmtree(staging)
     shutil.copytree(source, staging, symlinks=True)
+    _public_code_modes(staging)
     (staging / "SOURCE_REF").write_text(source_ref + "\n")
     os.chmod(staging, 0o755)
     staging.rename(dest)
 
+def preflight(p):
+    config_root = pathlib.Path(p["config"])
+    for name, src in ((k, pathlib.Path(v)) for k, v in p["inputs"].items()):
+        dst = config_root / name
+        if dst.exists() and dst.read_bytes() != src.read_bytes():
+            raise ValueError("existing private config differs; no switch: " + name)
+    if not (pathlib.Path(__file__).resolve().parent / "units/lab-storage-observer-nfs.service.tmpl").is_file():
+        raise ValueError("unit templates are missing")
+    return True
+
+
 def install(bundle, input_dir, executor, test_root=None):
     p = plan(bundle, input_dir, executor, test_root)
-    root = pathlib.Path(p["test_root"] and p["code"] or "/")
+    preflight(p)
     if not p["test_root"] and os.geteuid() != 0:
         raise ValueError("run --execute with sudo on lab-control-01")
     if not p["test_root"] and socket.gethostname().split(".")[0] != "lab-control-01":
@@ -104,12 +134,6 @@ def install(bundle, input_dir, executor, test_root=None):
     unit_root.mkdir(parents=True, exist_ok=True)
     source_ref = (bundle / "SOURCE_REF").read_text().strip()
     copy_tree(source, pathlib.Path(p["code"]), source_ref)
-    current = code_root / "current"
-    tmp_link = code_root / ".current.new"
-    if tmp_link.exists() or tmp_link.is_symlink():
-        tmp_link.unlink()
-    tmp_link.symlink_to(pathlib.Path(p["code"]).name)
-    tmp_link.replace(current)
     for name, src in ((k, pathlib.Path(v)) for k, v in p["inputs"].items()):
         dst = config_root / name
         data = src.read_bytes()
@@ -135,6 +159,12 @@ def install(bundle, input_dir, executor, test_root=None):
         elif not unit.exists():
             unit.write_text(text)
         unit.chmod(0o644)
+    current = code_root / "current"
+    tmp_link = code_root / ".current.new"
+    if tmp_link.exists() or tmp_link.is_symlink():
+        tmp_link.unlink()
+    tmp_link.symlink_to(os.path.relpath(p["code"], code_root))
+    tmp_link.replace(current)
     if p["test_root"]:
         return p
     subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
