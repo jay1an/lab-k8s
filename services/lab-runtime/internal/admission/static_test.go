@@ -407,8 +407,8 @@ func TestGPURequiresTrustedR15Binding(t *testing.T) {
 func TestPublicVolumeClaimsMustBeApprovedAndReadOnly(t *testing.T) {
 	spec := baseSpec()
 	spec["volumes"] = []any{
-		map[string]any{"name": "models", "persistentVolumeClaim": map[string]any{"claimName": "models"}},
-		map[string]any{"name": "datasets", "persistentVolumeClaim": map[string]any{"claimName": "datasets"}},
+		map[string]any{"name": "models", "persistentVolumeClaim": map[string]any{"claimName": "models", "readOnly": true}},
+		map[string]any{"name": "datasets", "persistentVolumeClaim": map[string]any{"claimName": "datasets", "readOnly": true}},
 	}
 	container := spec["containers"].([]any)[0].(map[string]any)
 	container["volumeMounts"] = []any{

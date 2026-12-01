@@ -164,13 +164,6 @@ run "real_start_keeps_the_gate" {
   assert {
     condition = anytrue([
       for e in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].env :
-      e.name == "PATH" && can(regex("/tmp/coder-bin", e.value))
-    ])
-    error_message = "the ordinary terminal PATH must include the installed workspace-status directory"
-  }
-  assert {
-    condition = anytrue([
-      for e in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].env :
       e.name == "LAB_WORKSPACE_ID" && e.value == "99999999-9999-4999-8999-999999999999"
     ])
     error_message = "the dev container must receive LAB_WORKSPACE_ID from the official workspace id"

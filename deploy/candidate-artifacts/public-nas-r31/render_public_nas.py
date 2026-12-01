@@ -23,6 +23,8 @@ def render(owners):
                  "spec": {"capacity": {"storage": "1Gi"}, "accessModes": ["ReadOnlyMany"],
                           "persistentVolumeReclaimPolicy": "Retain", "storageClassName": "",
                           "volumeMode": "Filesystem", "mountOptions": ["ro"],
+                          "claimRef": {"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+                                       "namespace": ns, "name": claim},
                           "csi": {"driver": DRIVER, "volumeHandle": pv, "readOnly": True,
                                   "volumeAttributes": {"server": SERVER, "share": share}}}},
                 {"apiVersion": "v1", "kind": "PersistentVolumeClaim",

@@ -30,6 +30,13 @@ func homeViolations(w *Workload, c decision.Constraints) []Violation {
 					allowed = true
 				}
 			}
+			// Public datasets/models are approved through the separate
+			// server-controlled public_volume_claims, never the general list.
+			for _, other := range c.PublicVolumeClaims {
+				if claim == other {
+					allowed = true
+				}
+			}
 			if !allowed {
 				add(RuleVolumeClaim, fmt.Sprintf("spec.volumes[%d]", i), "claim %q is not bound to this workspace", claim)
 			}
@@ -77,7 +84,7 @@ func homeViolations(w *Workload, c decision.Constraints) []Violation {
 			if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
 				add(RuleNonRoot, field, "allowPrivilegeEscalation must be false")
 			}
-			if sc.Privileged == nil || *sc.Privileged {
+			if sc.Privileged != nil && *sc.Privileged {
 				add(RulePrivileged, field, "privileged containers are not allowed")
 			}
 		}

@@ -21,16 +21,20 @@ def parse_cpu_max(root):
     if raw is None:
         return {"status": "unknown", "reason": "cpu.max missing"}
     fields = raw.split()
-    if len(fields) != 2 or fields[0] == "max":
-        return {"status": "unlimited", "cores": None}
+    if not fields:
+        return {"status": "unknown", "reason": "empty cpu.max"}
+    if fields[0] == "max":
+        return {"status": "unlimited", "limit_vcpu": None}
+    if len(fields) != 2 or len(fields) > 2:
+        return {"status": "unknown", "reason": "malformed cpu.max"}
     try:
         quota, period = int(fields[0]), int(fields[1])
     except ValueError:
-        return {"status": "unknown", "reason": "invalid cpu.max"}
+        return {"status": "unknown", "reason": "malformed cpu.max"}
     if quota <= 0 or period <= 0:
-        return {"status": "unlimited", "cores": None}
-    return {"status": "fresh", "cores": round(quota / period, 4), "quota_us": quota,
-            "period_us": period}
+        return {"status": "unknown", "reason": "invalid cpu.max values"}
+    return {"status": "fresh", "limit_vcpu": round(quota / period, 4),
+            "quota_us": quota, "period_us": period}
 
 
 def cpu_usage_usec(root):
@@ -54,111 +58,145 @@ def read_memory(root):
                 cache = int(line.split()[1])
             except (ValueError, IndexError):
                 cache = None
-    result = {"unit": "bytes", "current_bytes": None, "limit_bytes": None,
-              "cache_bytes": cache, "status": "unknown",
-              "note": "current includes page cache; cache_bytes is the file component"}
+    result = {"status": "unknown", "limit_bytes": None, "used_bytes": None,
+              "includes_cache": True, "cache_bytes": cache}
     try:
-        result["current_bytes"] = int(current) if current is not None else None
+        result["used_bytes"] = int(current) if current is not None else None
     except ValueError:
-        result["current_bytes"] = None
+        result["used_bytes"] = None
     if maximum == "max":
         result["status"] = "unlimited"
+        result["limit_bytes"] = None
     else:
         try:
             result["limit_bytes"] = int(maximum) if maximum is not None else None
-            result["status"] = "fresh" if result["current_bytes"] is not None else "unknown"
+            result["status"] = "fresh" if result["used_bytes"] is not None else "unknown"
         except ValueError:
             result["status"] = "unknown"
     return result
 
 
-def read_disk(home):
+def read_disk(home, volume=None):
     path = pathlib.Path(home).expanduser()
+    volume = volume or os.environ.get("WORKSPACE_HOME_VOLUME")
     if not path.exists():
-        return {"status": "unknown", "path": str(path), "reason": "Home path does not exist"}
+        return {"status": "unknown", "path": str(path), "volume": volume,
+                "total_bytes": None, "used_bytes": None, "available_bytes": None,
+                "reason": "Home path does not exist"}
     try:
         stat = os.statvfs(path)
     except OSError as error:
-        return {"status": "unknown", "path": str(path), "reason": str(error)}
-    return {"status": "fresh", "path": str(path), "unit": "bytes",
-            "total_bytes": stat.f_blocks * stat.f_frsize,
-            "available_bytes": stat.f_bavail * stat.f_frsize}
+        return {"status": "unknown", "path": str(path), "volume": volume,
+                "total_bytes": None, "used_bytes": None, "available_bytes": None,
+                "reason": str(error)[:120]}
+    total = stat.f_blocks * stat.f_frsize
+    available = stat.f_bavail * stat.f_frsize
+    return {"status": "fresh", "path": str(path), "volume": volume,
+            "total_bytes": total, "used_bytes": total - available,
+            "available_bytes": available}
 
 
-def read_gpus(expected, tool="nvidia-smi"):
+def _number(value):
+    value = (value or "").strip()
+    if value in ("", "N/A", "NA", "[N/A]", "Unknown"):
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def read_gpus(expected, tool="nvidia-smi", timeout=4.0):
     devices = sorted(glob.glob("/dev/nvidia[0-9]*"))
     if expected == 0 and not devices and not shutil.which(tool):
-        return {"status": "none", "expected": 0, "count": 0, "devices": []}
+        return "none", []
     if not shutil.which(tool):
-        return {"status": "unavailable", "expected": expected, "count": None,
-                "reason": "nvidia-smi missing while GPUs expected/visible", "devices": devices}
+        return "unavailable", []
     try:
         result = subprocess.run([tool, "--query-gpu=uuid,name,memory.total,memory.used,utilization.gpu",
                                  "--format=csv,noheader,nounits"], capture_output=True,
-                                text=True, timeout=15, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return {"status": "unavailable", "expected": expected, "count": None,
-                "reason": str(error)[:120]}
+                                text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable", []
     if result.returncode != 0:
-        return {"status": "unavailable", "expected": expected, "count": None,
-                "reason": "nvidia-smi failed", "devices": devices}
-    rows = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        return "unavailable", []
     gpus = []
-    for row in rows:
+    for row in result.stdout.splitlines():
+        if not row.strip():
+            continue
         parts = [part.strip() for part in row.split(",")]
         if len(parts) < 5:
             continue
-        gpus.append({"uuid": parts[0], "model": parts[1], "memory_total_mb": parts[2],
-                     "memory_used_mb": parts[3], "utilization_pct": parts[4]})
-    status = "fresh" if len(gpus) == expected else "mismatch"
-    return {"status": status, "expected": expected, "count": len(gpus), "gpus": gpus,
-            "devices": devices}
+        total = _number(parts[2]); used = _number(parts[3]); percent = _number(parts[4])
+        gpus.append({
+            "status": "fresh" if None not in (total, used, percent) else "unknown",
+            "uuid": parts[0] if parts[0] not in ("N/A", "") else None,
+            "model": parts[1] if parts[1] not in ("N/A", "") else None,
+            "memory_total_bytes": int(total * 1024 * 1024) if total is not None else None,
+            "memory_used_bytes": int(used * 1024 * 1024) if used is not None else None,
+            "utilization_percent": percent,
+        })
+    if not gpus:
+        return "unavailable", []
+    if len(gpus) != expected:
+        return "mismatch", gpus
+    return "fresh", gpus
 
 
-def sample(cgroup_root, home, expected_gpus, interval, gpu_tool):
+def sample(cgroup_root, home, expected_gpus, interval, gpu_tool, volume=None):
     cpu = parse_cpu_max(cgroup_root)
+    started = time.monotonic()
     first = cpu_usage_usec(cgroup_root)
     time.sleep(max(interval, 0))
     second = cpu_usage_usec(cgroup_root)
-    cpu["usage"] = {"status": "unknown"}
-    if isinstance(first, int) and isinstance(second, int) and cpu.get("cores"):
+    elapsed = max(time.monotonic() - started, 1e-6)
+    cpu["usage_vcpu"] = None
+    cpu["usage_percent_of_limit"] = None
+    if cpu.get("status") == "fresh" and isinstance(first, int) and isinstance(second, int):
         if second < first:
-            cpu["usage"] = {"status": "unknown", "reason": "counter reset/decrease"}
+            cpu["status"] = "unknown"
+            cpu["reason"] = "counter reset/decrease"
         else:
-            elapsed = max(interval, 0.001)
             used = (second - first) / 1_000_000
-            cores = used / elapsed
-            cpu["usage"] = {"status": "fresh", "vcpu": round(cores, 4),
-                            "limit_cores": cpu["cores"],
-                            "percent_of_limit": round(cores / cpu["cores"] * 100, 2),
-                            "note": "derived from two cpu.stat usage_usec samples"}
-    elif isinstance(second, int):
-        cpu["usage"] = {"status": "unknown", "reason": "no finite cpu.max limit"}
+            vcpu = used / elapsed
+            cpu["usage_vcpu"] = round(vcpu, 6)
+            cpu["usage_percent_of_limit"] = round(vcpu / cpu["limit_vcpu"] * 100, 4)
+    memory = read_memory(cgroup_root)
+    disk = read_disk(home, volume)
+    gpus_status, gpus = read_gpus(expected_gpus, gpu_tool)
     return {
         "schema_version": 1,
-        "kind": SCHEMA,
+        "owner_id": os.environ.get("CODER_OWNER_ID"),
+        "workspace_id": os.environ.get("CODER_WORKSPACE_ID"),
+        "pod_name": os.environ.get("POD_NAME"),
         "collected_at": now(),
-        "identity": {"owner_id": os.environ.get("CODER_OWNER_ID"),
-                     "workspace_id": os.environ.get("CODER_WORKSPACE_ID"),
-                     "pod_name": os.environ.get("POD_NAME")},
         "cpu": cpu,
-        "memory": read_memory(cgroup_root),
-        "gpus": read_gpus(expected_gpus, gpu_tool),
-        "disk": read_disk(home),
+        "memory": memory,
+        "gpus_status": gpus_status,
+        "gpus": gpus,
+        "disk": disk,
     }
 
 
 def render_text(document):
-    lines = ["workspace_runtime_v1 collected_at=%s" % document["collected_at"]]
-    cpu = document["cpu"]
-    lines.append("cpu: limit=%s cores usage=%s" % (cpu.get("cores"), cpu.get("usage")))
-    lines.append("memory: %s/%s bytes (%s)" % (document["memory"].get("current_bytes"),
-                                               document["memory"].get("limit_bytes"),
-                                               document["memory"].get("status")))
-    lines.append("gpus: %s count=%s expected=%s" % (document["gpus"].get("status"),
-                                                    document["gpus"].get("count"),
-                                                    document["gpus"].get("expected")))
-    lines.append("disk: %s %s" % (document["disk"].get("status"), document["disk"].get("path")))
+    cpu, memory, disk = document["cpu"], document["memory"], document["disk"]
+    lines = ["workspace_runtime_v1 collected_at=" + document["collected_at"]]
+    lines.append("cpu: status=%s limit_vcpu=%s usage_vcpu=%s percent=%s" % (
+        cpu.get("status"), cpu.get("limit_vcpu"), cpu.get("usage_vcpu"),
+        cpu.get("usage_percent_of_limit")))
+    lines.append("memory: status=%s used_bytes=%s limit_bytes=%s includes_cache=%s" % (
+        memory.get("status"), memory.get("used_bytes"), memory.get("limit_bytes"),
+        memory.get("includes_cache")))
+    if document["gpus"]:
+        for gpu in document["gpus"]:
+            lines.append("gpu: uuid=%s model=%s memory_used_bytes=%s memory_total_bytes=%s utilization_percent=%s" % (
+                gpu.get("uuid"), gpu.get("model"), gpu.get("memory_used_bytes"),
+                gpu.get("memory_total_bytes"), gpu.get("utilization_percent")))
+    lines.append("gpus_status: %s count=%s expected=%s" % (
+        document["gpus_status"], len(document["gpus"]), document.get("expected_gpus")))
+    lines.append("disk: status=%s path=%s volume=%s total_bytes=%s used_bytes=%s available_bytes=%s" % (
+        disk.get("status"), disk.get("path"), disk.get("volume"), disk.get("total_bytes"),
+        disk.get("used_bytes"), disk.get("available_bytes")))
     return "\n".join(lines)
 
 
@@ -166,6 +204,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cgroup-root", default="/sys/fs/cgroup")
     parser.add_argument("--home", default=os.environ.get("HOME", "/home/dev"))
+    parser.add_argument("--volume", default=os.environ.get("WORKSPACE_HOME_VOLUME"))
     parser.add_argument("--expected-gpus", type=int, default=int(os.environ.get("EXPECTED_GPUS", "0")))
     parser.add_argument("--gpu-tool", default=os.environ.get("NVIDIA_SMI", "nvidia-smi"))
     parser.add_argument("--interval", type=float, default=0.5)
@@ -174,10 +213,11 @@ def main():
     parser.add_argument("--period", type=float, default=5)
     args = parser.parse_args()
     if not (pathlib.Path(args.cgroup_root) / "cgroup.controllers").exists():
-        print(json.dumps({"schema_version": 1, "kind": SCHEMA, "collected_at": now(),
-                          "cpu": {"status": "unsupported", "reason": "cgroup v2 not detected"},
-                          "memory": {"status": "unsupported"}, "gpus": {"status": "unknown"},
-                          "disk": read_disk(args.home)}))
+        print(json.dumps({"schema_version": 1, "owner_id": os.environ.get("CODER_OWNER_ID"),
+                          "workspace_id": os.environ.get("CODER_WORKSPACE_ID"),
+                          "cpu": {"status": "unsupported"}, "memory": {"status": "unsupported"},
+                          "gpus_status": "unavailable", "gpus": [],
+                          "disk": read_disk(args.home, args.volume)}))
         return 2
     stop = False
 
@@ -188,7 +228,9 @@ def main():
     signal.signal(signal.SIGTERM, handler)
     signal.signal(signal.SIGINT, handler)
     while True:
-        document = sample(args.cgroup_root, args.home, args.expected_gpus, args.interval, args.gpu_tool)
+        document = sample(args.cgroup_root, args.home, args.expected_gpus, args.interval,
+                          args.gpu_tool, args.volume)
+        document["expected_gpus"] = args.expected_gpus
         print(json.dumps(document, sort_keys=True) if args.format == "json" else render_text(document))
         if not args.watch or stop:
             break

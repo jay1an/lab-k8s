@@ -11,6 +11,7 @@ def main():
             assert d["spec"]["csi"]["volumeAttributes"]["server"]=="192.168.1.201"
             assert d["spec"]["csi"]["volumeAttributes"]["share"] in ("/nas/models","/nas/datasets")
             assert (d["spec"]["csi"].get("readOnly") is True) and d["spec"]["mountOptions"]==["ro"]
+            ref=d["spec"]["claimRef"]; assert ref["namespace"].startswith("coder-u-") and ref["name"] in ("models","datasets")
         else:
             assert d["spec"]["accessModes"]==["ReadOnlyMany"]
             assert d["metadata"]["namespace"]=="coder-u-"+A or d["metadata"]["namespace"]=="coder-u-"+B

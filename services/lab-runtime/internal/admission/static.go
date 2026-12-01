@@ -158,6 +158,20 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 				add(RuleVolumeClaim, field, "volume %q has an empty claim name", name)
 				continue
 			}
+			if claim == "longhorn-backup" || claim == "platform-backup" || claim == "nas" {
+				add(RuleVolumeClaim, field, "backup/whole-NAS claim %q is forbidden", claim)
+				continue
+			}
+			if claim == "models" || claim == "datasets" {
+				if !publicClaims[claim] {
+					add(RuleVolumeClaim, field, "public claim %q requires explicit public approval", claim)
+					continue
+				}
+				readOnly, _ := body["readOnly"].(bool)
+				if !readOnly {
+					add(RuleVolumeClaim, field, "public claim %q must set persistentVolumeClaim.readOnly=true", claim)
+				}
+			}
 			if len(claimAllowlist) > 0 && !claimAllowlist[claim] {
 				add(RuleVolumeClaim, field, "claim %q is not bound to this workspace owner", claim)
 			}
@@ -187,6 +201,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 	}
 	containers := append([]Container(nil), spec.Containers...)
 	containers = append(containers, spec.InitContainers...)
+	containers = append(containers, spec.EphemeralContainers...)
 	for i, container := range containers {
 		for j, mount := range container.VolumeMounts {
 			if publicVolumeNames[mount.Name] && !mount.ReadOnly {

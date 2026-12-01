@@ -927,15 +927,16 @@ resource "kubernetes_deployment_v1" "workspace" {
             value = local.gpu_count
           }
           env {
+            name  = "WORKSPACE_HOME_VOLUME"
+            value = local.home_volume == null ? "" : local.home_volume
+          }
+          env {
             name = "POD_NAME"
             value_from {
               field_ref { field_path = "metadata.name" }
             }
           }
-          env {
-            name  = "PATH"
-            value = "/tmp/coder-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-          }
+
           command = ["/usr/bin/tini", "-g", "--", "/bin/sh", "-ec", <<-SCRIPT
             if [ -f /etc/coder-ca/ca.pem ]; then
               cat /etc/ssl/certs/ca-certificates.crt /etc/coder-ca/ca.pem > /tmp/coder-ca-bundle.pem
@@ -951,6 +952,7 @@ resource "kubernetes_deployment_v1" "workspace" {
             export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
             export NSS_WRAPPER_PASSWD=/tmp/coder-passwd NSS_WRAPPER_GROUP=/tmp/coder-group
             LAB_HOME="$HOME"; export LAB_HOME
+            export PATH="/tmp/coder-bin:$PATH"
             ${file("${path.module}/scripts/ensure-dev.sh")}
             ${coder_agent.workspace.init_script}
           SCRIPT
