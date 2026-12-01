@@ -112,7 +112,11 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Ident
 		return
 	}
 	now := s.now()
-	out := PublicMe{Subject: subjectView(*sub), Home: homeView(*home), CSRFToken: id.CSRF,
+	homePayload := homeView(*home)
+	homePayload.DiskUsage = s.homeDiskUsage(r.Context(), id.SubjectID, home)
+	s.attachStorageLocation(r.Context(), id.SubjectID, home, &homePayload)
+	s.attachHomeUsage(r.Context(), id.SubjectID, home, &homePayload)
+	out := PublicMe{Subject: subjectView(*sub), Home: homePayload, CSRFToken: id.CSRF,
 		Grants: make([]PublicGrant, 0, len(grants)), Pools: make([]PublicPool, 0, len(pools))}
 	for _, g := range grants {
 		out.Grants = append(out.Grants, grantView(g, now))
