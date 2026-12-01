@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R30J已验收合流，真实操作包待用户一次终端sudo**：读 `docs/reports/COORDINATOR-R30J-READY.md`。W3六提交合至d1406fe，中央六安装探针/原三脚本过；两镜像仍a3e冻结 d13658a9/2da2f206，不重建。统筹prepare_live正常admin+PV生成r8-admin NFS/A-B LH当前targets并创建4个最小只读身份对象，PV/Replica允许、Secret读/Pod创建拒；只读实跑LH两卷当前副本均t4-01，无APIpost。release prepare/check及server dry-run过，基线20PVC/0运行workspace。target/prepare-storage-r30/tools/host_step.py默认inspect过，用户sudo --bundle本目录 --execute最后应imported=true/count2/observer_installed=true/kernel_quota_checked=true，waiting_for_api=true暂正常；root先读既有配置/registry/内核限额，不改quota/文件。host wrapper控公开目录umask022，并加LH HOME=/tmp缓存drop-in。收到实际host marker后check/publish仅Policy/Portal，先私有备份再启动migration26；连续两周期核quota/位置/member-admin/PVC。现网仍R29，host安装/导入/迁移未执行，静态三试点不是自动全用户；保旧NFS/路由/数据。全worker关闭，不新worker/消息/旧矩阵/SHA。用户要求Git提交已执行，push/PR尚无明确答复只本地提交，不擅改main。
+
 - **GitHub协作新要求**：用户要求后续改动顺带Git提交；明确范围提交验收/实现改动及必要文档，不夹带他人文件/实际凭据或target，不因“提交”把未验收产品直接合流或上线。CONTRIBUTING要求main经PR合入；本地commit、远端push与部署状态分别说明。2026-12-01本轮开始中央/远端main均b5d76d1，核心services/web/deploy/contracts/scripts/docs已跟踪且无未跟踪代码；指定.kube/.ssh/target/node_modules/dist跟踪数0，不读私有内容。当前分支仍integration/review-round6-closeout，不擅切/强改main；已异步询问以后是否推分支+PR，未答前只本地提交。
 
 - **R30H安装包未过，仅原W3 R30J修六项**：读 `docs/reports/COORDINATOR-R30H-REVIEW.md`、workers/R30J-W3-install-boundaries.md。W3 5ad3c6a/19b18bc/9d308af已读，原三自执行脚本通过（unittest discover为0不算）；中央实际observer payload临时安装六项均失败：current少releases层、DynamicUser直读0600 registry、复制代码目录仍0700、冲突先切current再拒、缺模块仍plan成功、unit无Install/WantedBy。只W3修安装，StartLimit字段顺移Unit；中央r30h-installer-probes.py可复现，无sudo/systemctl/真输入/集群写。W3产品未合，现网仍R29，已验收功能a3e及两镜像不动，W1/W2/W4/W5无需返工，不新worker/自动消息/重建/旧矩阵/SHA。保私有数据、.kube、个人盘、预算和兼容路由。

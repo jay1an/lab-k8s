@@ -33,6 +33,15 @@ def main():
     a = ap.parse_args()
     try:
         script, rows = inspect(a.bundle.resolve(strict=True), a.repo.resolve(strict=True))
+        if a.phase == "publish":
+            marker = a.bundle / "checks/host-installed.json"
+            if not marker.is_file():
+                raise ValueError("complete the combined host install before publishing")
+            installed = json.loads(marker.read_text())
+            ref = (a.bundle / "SOURCE_REF").read_text().strip()
+            if (installed.get("source_ref") != ref or installed.get("observer_installed") is not True
+                    or installed.get("kernel_quota_checked") is not True or installed.get("count") != 2):
+                raise ValueError("host install marker is incomplete or belongs to another source")
     except Exception as exc:
         print(json.dumps({"decision": "REFUSED", "reason": str(exc)}), file=sys.stderr)
         return 2
