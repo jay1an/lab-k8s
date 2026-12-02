@@ -122,11 +122,17 @@ python3 render_target.py --owner 913005cc-de2e-4ecc-a987-8dd770bcaf98 --out /sec
 
 # copy: dry-run by default; --execute only in the protected operator terminal
 python3 operator.py copy --source /mnt/source/.../home --target /mnt/target/... \
+  --target-claim-uid <transition-pvc-uid> --target-volume lab-home-...-r34 \
   --checkpoint /secure/r34-copy.json
 python3 operator.py copy ... --execute   # rsync -aHAX --numeric-ids --partial, source retained
 
 # switch/abort are dry-run by default; actual calls use the private W2 CLI/DSN
-python3 operator.py switch --w2-cli /secure/lab-policy-home-migrate --target /secure/r34/target.json
+python3 operator.py verify --source /mnt/source/.../home --target /mnt/target/... \
+  --checkpoint /secure/r34-copy.json
+# delete transition claim/PV (Retain keeps the Longhorn volume), apply canonical-pv/pvc
+python3 operator.py switch --w2-cli /secure/lab-policy-home-migrate --target /secure/r34/target.json \
+  --target-path /mnt/target/... --checkpoint /secure/r34-copy.json \
+  --claim-uid <canonical-pvc-uid> --volume lab-home-...-r34
 python3 operator.py abort --w2-cli ... --kubectl /usr/bin/kubectl --namespace coder-u-... \
   --old-claim home-... --old-pv lab-home-... --reason "copy failed"
 ```

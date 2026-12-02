@@ -53,15 +53,47 @@ def main():
         pv_doc=__import__("yaml").safe_load((out/"retain-pv.yaml").read_text()); pvc=__import__("yaml").safe_load((out/"transition-pvc.yaml").read_text()); q=__import__("yaml").safe_load((out/"quota-transition.yaml").read_text())
         assert pv_doc["spec"]["persistentVolumeReclaimPolicy"]=="Retain" and pv_doc["spec"]["capacity"]["storage"]=="100Gi"
         assert pv_doc["spec"]["claimRef"]["name"]=="home-913005ccde2e4ecca9878dd770bcaf98-r34"
+        vol=__import__("yaml").safe_load((out/"longhorn-volume.yaml").read_text()); assert vol["metadata"]["name"]==pv_doc["spec"]["csi"]["volumeHandle"] and vol["spec"]["size"]=="107374182400"
+        can=__import__("yaml").safe_load((out/"canonical-pv.yaml").read_text()); cpvc=__import__("yaml").safe_load((out/"canonical-pvc.yaml").read_text()); qf=__import__("yaml").safe_load((out/"quota-final.yaml").read_text())
+        assert can["spec"]["csi"]["volumeHandle"]==vol["metadata"]["name"] and can["spec"]["claimRef"]["name"]=="home-913005ccde2e4ecca9878dd770bcaf98"
+        assert cpvc["spec"]["volumeName"]==can["metadata"]["name"] and qf["spec"]["hard"]["requests.storage"]=="100Gi"
         assert pvc["spec"]["resources"]["requests"]["storage"]=="100Gi" and q["spec"]["hard"]["requests.storage"]=="200Gi"
         assert json.loads((out/"target.json").read_text())["claim"]=="home-913005ccde2e4ecca9878dd770bcaf98"
+        # abort order: wrong old PVC must not call W2 abort; good binding calls once
+        fake_w2=d/"fake-w2"; marker=d/"w2-called"
+        fake_w2.write_text("#!/bin/sh\necho called > %s\necho '{}'\n" % marker); fake_w2.chmod(0o755)
+        (d/"pvc-bad.json").write_text(json.dumps({"spec":{"volumeName":"wrong-pv"},"status":{"phase":"Bound"}}))
+        (d/"pvc-good.json").write_text(json.dumps({"spec":{"volumeName":"lab-home-old"},"status":{"phase":"Bound"}}))
+        bad_k=d/"kubectl-bad"; bad_k.write_text("#!/bin/sh\ncat %s\n" % (d/"pvc-bad.json")); bad_k.chmod(0o755)
+        good_k=d/"kubectl-good"; good_k.write_text("#!/bin/sh\ncat %s\n" % (d/"pvc-good.json")); good_k.chmod(0o755)
+        base=["--owner","913005cc-de2e-4ecc-a987-8dd770bcaf98","--w2-cli",str(fake_w2),"--reason","x",
+              "--namespace","coder-u-913005cc-de2e-4ecc-a987-8dd770bcaf98","--old-claim","home-old","--old-pv","lab-home-old"]
+        env2={**os.environ,"R34_FIXTURE":"1"}
+        r=subprocess.run([sys.executable,str(H/"operator.py"),"abort",*base,"--kubectl",str(bad_k),"--execute"],env=env2,capture_output=True,text=True)
+        assert r.returncode==2 and not marker.exists(),(r.stdout,r.stderr)
+        r=subprocess.run([sys.executable,str(H/"operator.py"),"abort",*base,"--kubectl",str(good_k),"--execute"],env=env2,capture_output=True,text=True)
+        assert r.returncode==0 and marker.exists(),(r.stdout,r.stderr)
+
+        # production verify binds readback evidence into the checkpoint
+        vsrc=d/"verify-src"; vdst=d/"verify-dst"; vsrc.mkdir(); vdst.mkdir(); (vsrc/"f").write_text("data"); (vsrc/"l").symlink_to("f")
+        import shutil; shutil.copytree(vsrc, vdst, dirs_exist_ok=True, symlinks=True)
+        vcp=d/"verify-cp.json"; vcp.write_text(json.dumps({"source":str(vsrc),"target":str(vdst),"complete":True,"target_claim_uid":"uid","target_volume":"vol"}))
+        r=run([str(H/"operator.py"),"verify","--source",str(vsrc),"--target",str(vdst),"--checkpoint",str(vcp)])
+        assert r.returncode==0 and json.loads(vcp.read_text())["verified"] is True
         # operator dry-run and complete-checkpoint recognition
         src2=d/"op-src"; dst2=d/"op-dst"; src2.mkdir(); dst2.mkdir(); (src2/"one").write_text("1")
         cp2=d/"cp.json"
-        r=run([str(H/"operator.py"),"copy","--source",str(src2),"--target",str(dst2),"--checkpoint",str(cp2)])
+        r=run([str(H/"operator.py"),"copy","--source",str(src2),"--target",str(dst2),"--checkpoint",str(cp2),"--target-claim-uid","uid","--target-volume","vol"])
         assert r.returncode==0 and json.loads(r.stdout)["status"]=="DRY_RUN"
-        cp2.write_text(json.dumps({"target":str(dst2),"source":str(src2),"complete":True}))
-        r=run([str(H/"operator.py"),"copy","--source",str(src2),"--target",str(dst2),"--checkpoint",str(cp2)])
+        cp2.write_text(json.dumps({"target":str(dst2),"source":str(src2),"complete":True,"verified":False,"target_claim_uid":"uid","target_volume":"vol"}))
+        r=run([str(H/"operator.py"),"copy","--source",str(src2),"--target",str(dst2),"--checkpoint",str(cp2),"--target-claim-uid","uid","--target-volume","vol"])
         assert r.returncode==0 and json.loads(r.stdout)["status"]=="ALREADY_COMPLETE"
+        # switch refuses an unverified or missing target before touching W2
+        fake_switch=d/"fake-switch"; marker2=d/"switch-called"; fake_switch.write_text("#!/bin/sh\necho called > %s\n" % marker2); fake_switch.chmod(0o755)
+        cmd=[sys.executable,str(H/"operator.py"),"switch","--w2-cli",str(fake_switch),"--target",str(d/"target.json"),"--target-path",str(dst2),"--checkpoint",str(cp2),"--claim-uid","uid","--volume","vol","--execute"]
+        assert subprocess.run(cmd,env={**os.environ,"R34_FIXTURE":"1"},capture_output=True).returncode==2 and not marker2.exists()
+        cp2.write_text(json.dumps({"target":str(dst2),"source":str(src2),"complete":True,"verified":True,"target_claim_uid":"uid","target_volume":"vol"}))
+        subprocess.run([sys.executable,str(H/"operator.py"),"copy","--source",str(src2),"--target",str(dst2),"--checkpoint",str(cp2),"--target-claim-uid","uid","--target-volume","vol"],check=True,capture_output=True)
+        dst2.rmdir(); assert subprocess.run(cmd,env={**os.environ,"R34_FIXTURE":"1"},capture_output=True).returncode==2 and not marker2.exists()
     print("legacy plan OK: 7 whitelist, admin/member/protected, unknown stop, hidden/symlink/mode copy, W2 status, host/render, operator resume")
 if __name__=="__main__": main()
