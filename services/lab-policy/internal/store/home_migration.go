@@ -66,11 +66,10 @@ func (s *PG) PlanHomeMigration(ctx context.Context, owner uuid.UUID) (map[string
 	if err != nil {
 		return nil, err
 	}
-	busy := false
+	var busy, openTask bool
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND state IN ('RESERVED','COMMITTED'))`, owner).Scan(&busy); err != nil {
 		return nil, err
 	}
-	openTask := false
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_tasks WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED'))`, owner).Scan(&openTask); err != nil {
 		return nil, err
 	}
@@ -85,16 +84,21 @@ func (s *PG) PlanHomeMigration(ctx context.Context, owner uuid.UUID) (map[string
 	}, nil
 }
 
-func (s *PG) BeginHomeMigration(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, now time.Time) (*HomeMigration, error) {
+func (s *PG) BeginHomeMigrationAudited(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, actor uuid.UUID, note string, now time.Time) (*HomeMigration, error) {
 	if !target.Valid() {
 		return nil, model.NewError(model.CodeValidationFailed, "invalid migration target")
+	}
+	if target.Claim != model.HomeClaim(owner) {
+		return nil, model.NewError(model.CodeConflict, "target claim must equal this owner's canonical Home claim")
+	}
+	if actor == uuid.Nil {
+		actor = owner
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	// Same order as admission: subject/account/home locks first.
 	var username string
 	if err := tx.QueryRow(ctx, `SELECT username FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, owner).Scan(&username); err != nil {
 		return nil, err
@@ -109,14 +113,16 @@ func (s *PG) BeginHomeMigration(ctx context.Context, owner uuid.UUID, target Hom
 	if home.Status != model.HomeReady {
 		return nil, model.NewError(model.CodeConflict, "home is not ready")
 	}
-	var busy bool
+	if home.HardLimitBytes == nil || *home.HardLimitBytes != target.DesiredBytes {
+		return nil, model.NewError(model.CodeConflict, "migration target must preserve the registered Home capacity")
+	}
+	var busy, open bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND state IN ('RESERVED','COMMITTED'))`, owner).Scan(&busy); err != nil {
 		return nil, err
 	}
 	if busy {
 		return nil, model.NewError(model.CodeConflict, "active reservations must be stopped before migration")
 	}
-	var open bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_tasks WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED'))`, owner).Scan(&open); err != nil {
 		return nil, err
 	}
@@ -145,15 +151,27 @@ func (s *PG) BeginHomeMigration(ctx context.Context, owner uuid.UUID, target Hom
 		target.Claim, target.Volume, target.StorageClass, target.CSIDriver, target.DesiredBytes, now); err != nil {
 		return nil, err
 	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{Action: "home.migration.begin", ActorID: actor,
+		SubjectID: &owner, ResourceType: "home", ResourceID: owner.String(), Decision: "info",
+		Reason: note, NewState: map[string]any{"state": "COPYING", "claim": target.Claim,
+			"volume": target.Volume, "desired_bytes": target.DesiredBytes}, OccurredAt: now}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return s.GetHomeMigration(ctx, owner)
 }
 
-func (s *PG) SwitchHomeMigration(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, now time.Time) (*model.Home, error) {
+func (s *PG) SwitchHomeMigrationAudited(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, actor uuid.UUID, note string, now time.Time) (*model.Home, error) {
 	if !target.Valid() {
 		return nil, model.NewError(model.CodeValidationFailed, "invalid migration target")
+	}
+	if target.Claim != model.HomeClaim(owner) {
+		return nil, model.NewError(model.CodeConflict, "target claim must equal this owner's canonical Home claim")
+	}
+	if actor == uuid.Nil {
+		actor = owner
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -172,14 +190,29 @@ func (s *PG) SwitchHomeMigration(ctx context.Context, owner uuid.UUID, target Ho
 	if t != target {
 		return nil, model.NewError(model.CodeConflict, "target does not match the begun migration")
 	}
+	task := uuid.New()
+	if _, err := tx.Exec(ctx, `INSERT INTO storage_tasks
+		(task_id,coder_user_id,namespace,quota_bytes,operation,status,created_at,updated_at)
+		VALUES ($1,$2,$3,$4,'provision','PENDING',$5,$5)`,
+		task, owner, model.NamespaceFor(owner), target.DesiredBytes, now); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE homes SET backend_kind='longhorn',namespace=$2,claim=$3,volume_name=$4,
 		storage_class=$5,csi_driver=$6,status='PROVISIONING',enforce='longhorn',requested_bytes=$7,
-		last_error_code='',last_error_msg='',updated_at=$8
+		project_id=NULL,backup_generation='',backup_consistency='',last_backup_success_at=NULL,
+		provision_task_id=$9,last_error_code='',last_error_msg='',updated_at=$8
 		WHERE coder_user_id=$1`, owner, model.NamespaceFor(owner), target.Claim, target.Volume,
-		target.StorageClass, target.CSIDriver, target.DesiredBytes, now); err != nil {
+		target.StorageClass, target.CSIDriver, target.DesiredBytes, now, task); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE home_migrations SET state='SWITCHED',switched_at=$2,revision=revision+1,updated_at=$2 WHERE owner_id=$1`, owner, now); err != nil {
+		return nil, err
+	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{Action: "home.migration.switch", ActorID: actor,
+		SubjectID: &owner, ResourceType: "home", ResourceID: owner.String(), Decision: "info",
+		Reason: note, NewState: map[string]any{"state": "SWITCHED", "task_id": task,
+			"claim": target.Claim, "volume": target.Volume, "class": target.StorageClass,
+			"csi": target.CSIDriver, "desired_bytes": target.DesiredBytes}, OccurredAt: now}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -188,7 +221,10 @@ func (s *PG) SwitchHomeMigration(ctx context.Context, owner uuid.UUID, target Ho
 	return s.GetHome(ctx, owner)
 }
 
-func (s *PG) AbortHomeMigration(ctx context.Context, owner uuid.UUID, reason string, now time.Time) (*HomeMigration, error) {
+func (s *PG) AbortHomeMigrationAudited(ctx context.Context, owner uuid.UUID, reason string, actor uuid.UUID, now time.Time) (*HomeMigration, error) {
+	if actor == uuid.Nil {
+		actor = owner
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -213,7 +249,7 @@ func (s *PG) AbortHomeMigration(ctx context.Context, owner uuid.UUID, reason str
 		}
 		if _, err := tx.Exec(ctx, `UPDATE homes SET backend_kind=$2,namespace=$3,claim=$4,volume_name=$5,
 			storage_class=$6,csi_driver=$7,uid=$8,gid=$9,project_id=$10,hard_limit_bytes=$11,
-			enforce=$12,status=$13,requested_bytes=NULL,updated_at=$14 WHERE coder_user_id=$1`,
+			enforce=$12,status=$13,requested_bytes=NULL,provision_task_id=NULL,updated_at=$14 WHERE coder_user_id=$1`,
 			owner, old.BackendKind, old.Namespace, old.Claim, old.VolumeName, old.StorageClass,
 			old.CSIDriver, old.UID, old.GID, old.ProjectID, old.HardLimitBytes, old.Enforce, old.Status, now); err != nil {
 			return nil, err
@@ -224,11 +260,29 @@ func (s *PG) AbortHomeMigration(ctx context.Context, owner uuid.UUID, reason str
 	if _, err := tx.Exec(ctx, `UPDATE home_migrations SET state='CANCELLED',note=$2,revision=revision+1,updated_at=$3 WHERE owner_id=$1`, owner, reason, now); err != nil {
 		return nil, err
 	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{Action: "home.migration.abort", ActorID: actor,
+		SubjectID: &owner, ResourceType: "home", ResourceID: owner.String(), Decision: "info",
+		Reason: reason, NewState: map[string]any{"state": "CANCELLED", "previous": state}, OccurredAt: now}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return s.GetHomeMigration(ctx, owner)
 }
+
+// Backward-compatible wrappers used by older callers/tests. They are audited
+// with the owner as actor and an empty note.
+func (s *PG) BeginHomeMigration(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, now time.Time) (*HomeMigration, error) {
+	return s.BeginHomeMigrationAudited(ctx, owner, target, owner, "", now)
+}
+func (s *PG) SwitchHomeMigration(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, now time.Time) (*model.Home, error) {
+	return s.SwitchHomeMigrationAudited(ctx, owner, target, owner, "", now)
+}
+func (s *PG) AbortHomeMigration(ctx context.Context, owner uuid.UUID, reason string, now time.Time) (*HomeMigration, error) {
+	return s.AbortHomeMigrationAudited(ctx, owner, reason, owner, now)
+}
+
 func (s *PG) HomeMigrationBlocksAdmit(ctx context.Context, owner uuid.UUID) (bool, error) {
 	var state string
 	err := s.pool.QueryRow(ctx, `SELECT state FROM home_migrations WHERE owner_id=$1`, owner).Scan(&state)

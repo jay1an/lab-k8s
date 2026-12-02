@@ -31,7 +31,9 @@ func run() error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	ownerStr := fs.String("owner", "", "owner Coder UUID")
 	targetFile := fs.String("target", "", "private JSON migration target file")
-	reason := fs.String("reason", "", "abort reason")
+	reason := fs.String("reason", "", "operation note/abort reason")
+	actorStr := fs.String("actor", "", "operator Coder UUID; defaults to owner")
+	_ = actorStr
 	_ = fs.Parse(os.Args[2:])
 	owner, err := uuid.Parse(*ownerStr)
 	if err != nil {
@@ -41,11 +43,19 @@ func run() error {
 	if dsn == "" {
 		return errors.New("LAB_POLICY_DATABASE_URL is required")
 	}
-	st, err := store.Open(context.Background(), dsn)
+	open := store.Open
+	if cmd == "plan" || cmd == "status" {
+		open = store.OpenReadOnly
+	}
+	st, err := open(context.Background(), dsn)
 	if err != nil {
-		return err
+		return fmt.Errorf("open database (schema prepared? run migrate explicitly): %w", err)
 	}
 	defer st.Close()
+	actor, err := uuid.Parse(*actorStr)
+	if err != nil && *actorStr != "" {
+		return errors.New("--actor must be a UUID")
+	}
 	ctx := context.Background()
 	var target store.HomeMigrationTarget
 	if *targetFile != "" {
@@ -67,17 +77,22 @@ func run() error {
 	case "status":
 		m, err := st.GetHomeMigration(ctx, owner)
 		if errors.Is(err, store.ErrNotFound) {
-			return printJSON(map[string]any{"owner_id": owner, "migration": nil})
+			return printJSON(map[string]any{"owner_id": owner, "workspace_id": nil,
+				"home_claim": "", "state": "", "writes_blocked": false, "epoch": 0, "migration": nil})
 		}
 		if err != nil {
 			return err
 		}
-		return printJSON(m)
+		return printJSON(map[string]any{"owner_id": owner, "workspace_id": nil,
+			"home_claim": m.Old.Claim, "state": m.State,
+			"writes_blocked": m.State == "COPYING", "epoch": m.Revision,
+			"target": m.Target, "old_home": m.Old, "note": m.Note,
+			"switched_at": m.SwitchedAt, "updated_at": m.UpdatedAt, "migration": m})
 	case "begin":
 		if *targetFile == "" {
 			return errors.New("begin requires --target")
 		}
-		m, err := st.BeginHomeMigration(ctx, owner, target, time.Now().UTC())
+		m, err := st.BeginHomeMigrationAudited(ctx, owner, target, actor, *reason, time.Now().UTC())
 		if err != nil {
 			return err
 		}
@@ -86,19 +101,22 @@ func run() error {
 		if *targetFile == "" {
 			return errors.New("switch requires --target")
 		}
-		h, err := st.SwitchHomeMigration(ctx, owner, target, time.Now().UTC())
+		h, err := st.SwitchHomeMigrationAudited(ctx, owner, target, actor, *reason, time.Now().UTC())
 		if err != nil {
 			return err
 		}
 		return printJSON(h)
+	case "migrate":
+		// Explicit schema preparation; plan/status never call this.
+		return printJSON(map[string]any{"schema": "ready"})
 	case "abort":
-		m, err := st.AbortHomeMigration(ctx, owner, *reason, time.Now().UTC())
+		m, err := st.AbortHomeMigrationAudited(ctx, owner, *reason, actor, time.Now().UTC())
 		if err != nil {
 			return err
 		}
 		return printJSON(m)
 	default:
-		return errors.New("usage: home-migrate plan|status|begin|switch|abort --owner UUID [--target FILE] [--reason TEXT]")
+		return errors.New("usage: home-migrate migrate|plan|status|begin|switch|abort --owner UUID [--target FILE] [--reason TEXT] [--actor UUID]")
 	}
 }
 

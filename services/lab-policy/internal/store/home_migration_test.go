@@ -10,8 +10,8 @@ import (
 	"lab.internal/lab-policy/internal/store"
 )
 
-func r34Target() store.HomeMigrationTarget {
-	return store.HomeMigrationTarget{Claim: "home-new", Volume: "lab-home-new",
+func r34TargetFor(owner uuid.UUID) store.HomeMigrationTarget {
+	return store.HomeMigrationTarget{Claim: model.HomeClaim(owner), Volume: "lab-home-new",
 		StorageClass: "lab-home-longhorn", CSIDriver: "driver.longhorn.io", DesiredBytes: 10 << 30}
 }
 
@@ -27,7 +27,7 @@ func TestR34NFSHomeMigrationLifecycle(t *testing.T) {
 	if err != nil || plan["ready_to_begin"] != true {
 		t.Fatalf("plan: %v %v", plan, err)
 	}
-	m, err := st.BeginHomeMigration(ctx, u, r34Target(), time.Now().UTC())
+	m, err := st.BeginHomeMigrationAudited(ctx, u, r34TargetFor(u), u, "test", time.Now().UTC())
 	if err != nil || m.State != "COPYING" {
 		t.Fatalf("begin: %+v %v", m, err)
 	}
@@ -38,26 +38,48 @@ func TestR34NFSHomeMigrationLifecycle(t *testing.T) {
 	if old.BackendKind != "nfs" || old.VolumeName == "" {
 		t.Fatalf("old home changed during copy: %+v", old)
 	}
-	if _, err := st.BeginHomeMigration(ctx, u, r34Target(), time.Now().UTC()); err == nil {
+	if _, err := st.BeginHomeMigrationAudited(ctx, u, r34TargetFor(u), u, "test", time.Now().UTC()); err == nil {
 		t.Fatal("second begin accepted")
 	}
-	h, err := st.SwitchHomeMigration(ctx, u, r34Target(), time.Now().UTC())
+	h, err := st.SwitchHomeMigrationAudited(ctx, u, r34TargetFor(u), u, "test", time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if h.Status != model.HomeProvisioning || h.BackendKind != "longhorn" || h.VolumeName != "lab-home-new" ||
-		h.Claim != "home-new" || h.StorageClass != "lab-home-longhorn" || h.CSIDriver != "driver.longhorn.io" ||
+		h.Claim != model.HomeClaim(u) || h.StorageClass != "lab-home-longhorn" || h.CSIDriver != "driver.longhorn.io" ||
 		h.UID == nil || *h.UID != 10001 || h.HardLimitBytes == nil || *h.HardLimitBytes != 10<<30 {
 		t.Fatalf("switch: %+v", h)
 	}
 	if h.Status == model.HomeReady {
 		t.Fatal("switch fabricated READY")
 	}
-	if _, err := st.SwitchHomeMigration(ctx, u, r34Target(), time.Now().UTC()); err == nil {
+	var taskCount int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM storage_tasks WHERE coder_user_id=$1 AND status='PENDING' AND operation='provision'`, u).Scan(&taskCount); err != nil {
+		t.Fatal(err)
+	}
+	if taskCount != 1 {
+		t.Fatalf("switch did not create provision task: %d", taskCount)
+	}
+	if err := st.UpsertNamespaceStatus(ctx, model.NamespaceStatusRow{CoderUserID: u,
+		Namespace: model.NamespaceFor(u), Ready: true, Applied: 1, Revision: 1}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := st.ClaimStorageTaskKind(ctx, "r34", "longhorn", time.Now().UTC())
+	if err != nil || claimed == nil || claimed.CoderUserID != u || claimed.QuotaBytes != 10<<30 {
+		t.Fatalf("switch task not claimable: %+v %v", claimed, err)
+	}
+	var audits int
+	if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE subject_id=$1 AND action LIKE 'home.migration.%'`, u).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits < 2 {
+		t.Fatalf("migration audits=%d", audits)
+	}
+	if _, err := st.SwitchHomeMigrationAudited(ctx, u, r34TargetFor(u), u, "test", time.Now().UTC()); err == nil {
 		t.Fatal("switch replay accepted")
 	}
 	// Before the new Home is READY, abort is a checkpointed restore to the old NFS.
-	if m2, err := st.AbortHomeMigration(ctx, u, "switch report failed", time.Now().UTC()); err != nil || m2.State != "CANCELLED" {
+	if m2, err := st.AbortHomeMigrationAudited(ctx, u, "switch report failed", u, time.Now().UTC()); err != nil || m2.State != "CANCELLED" {
 		t.Fatalf("abort switch: %+v %v", m2, err)
 	}
 	restored, _ := st.GetHome(ctx, u)
@@ -74,6 +96,11 @@ func TestR34MigrationBusyAndAbort(t *testing.T) {
 		t.Fatal(err)
 	}
 	readyHome(t, st, u)
+	bad := r34TargetFor(u)
+	bad.Claim = "home-other"
+	if _, err := st.BeginHomeMigrationAudited(ctx, u, bad, u, "bad", time.Now().UTC()); err == nil {
+		t.Fatal("wrong-owner claim accepted")
+	}
 	if _, err := st.Pool().Exec(ctx, `INSERT INTO reservations
 		(id,subject_id,workspace_id,pool_id,cpu_millicores,memory_bytes,gpu_standard,gpu_premium,
 		 scratch_bytes,state,build_intent_id,created_at,expires_at)
@@ -81,17 +108,17 @@ func TestR34MigrationBusyAndAbort(t *testing.T) {
 		uuid.New(), u, uuid.New(), uuid.New()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.BeginHomeMigration(ctx, u, r34Target(), time.Now().UTC()); err == nil {
+	if _, err := st.BeginHomeMigrationAudited(ctx, u, r34TargetFor(u), u, "test", time.Now().UTC()); err == nil {
 		t.Fatal("busy home began migration")
 	}
 	// Clear busy and abort a COPYING checkpoint; Home remains untouched.
 	if _, err := st.Pool().Exec(ctx, `UPDATE reservations SET state='RELEASED',released_at=now() WHERE subject_id=$1`, u); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.BeginHomeMigration(ctx, u, r34Target(), time.Now().UTC()); err != nil {
+	if _, err := st.BeginHomeMigrationAudited(ctx, u, r34TargetFor(u), u, "test", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AbortHomeMigration(ctx, u, "copy failed", time.Now().UTC()); err != nil {
+	if _, err := st.AbortHomeMigrationAudited(ctx, u, "copy failed", u, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	h, _ := st.GetHome(ctx, u)

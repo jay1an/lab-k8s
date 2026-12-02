@@ -53,6 +53,24 @@ func Open(ctx context.Context, dsn string) (*PG, error) {
 	return s, nil
 }
 
+// OpenReadOnly connects without applying schema migrations. It is for plan/status
+// commands that must never create tables.
+func OpenReadOnly(ctx context.Context, dsn string) (*PG, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse dsn: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("connect: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("ping: %w", err)
+	}
+	return &PG{pool: pool}, nil
+}
+
 func (s *PG) Close()              { s.pool.Close() }
 func (s *PG) Pool() *pgxpool.Pool { return s.pool }
 
