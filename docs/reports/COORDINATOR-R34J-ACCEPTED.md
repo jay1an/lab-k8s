@@ -13,3 +13,11 @@ W5报告写“角色用例待W2合流”已由此中央实跑闭环，不需要�
 
 下一步：准备一个Policy镜像及受限更新计划，真实库备份后更新；随后正常登记身份、begin门控、现场空盘重检和Longhorn canonical切换。
 现场写入不由worker执行。GPU节点镜像缓存保持，不重复导入、不新下载。小轮本地提交，不push。
+
+## R34K 更新包已备
+
+`target/prepare-policy-r34k`，产品源3f97d2c，单Policy镜像acb5ce5f8fa87c02f264f88ccd7944f56d51864a220e4adb4b438559e22483ea；190959616字节。
+离线复用R31S基础层，未下载。默认导入检查、实际单Deployment image-only server dry-run/prepare/check均过；24PVC、0运行工作区保护。
+新受限发布器复用已有稳定镜像更新逻辑，但显式记schema27预期并在发布前调用已用过的backup_policy，保留私密备份及目录验证。
+现网只读scope：迁移表无、管理员角色有、预留/任务0、旧Home READY/100GiB/10000:10000/initialized=false。
+尚未节点导入/发布/schema更新/迁盘，等待用户终端完成一个Policy镜像导入，不重复两compute的GPU导入。

@@ -11,7 +11,7 @@
 - 当前负载低，可用内存约10GiB，磁盘不忙，API一次读取0.038s；到两计算节点/NAS各3次ping，均值0.18–0.26ms、无丢包。短测不能代表满带宽。
 - Codex近一小时10次模型列表刷新超时，并有后台attestation/analytics告警，不能据此认定生成请求失败。本次模型输入约8万token；旧AGENTS/STATUS分别168413/74178字节，已原样归档并缩短入口。未改全局模型/推理/代理设置；以后减少历史读取/重复QA/大输出，保持目标测试。
 
-## R34：迁移代码验收通过，准备单Policy更新
+## R34：代码验收通过，单Policy更新包已备
 
 W2 `635c2c5` 已合流为 `ae663eb`（报告/契约 `4b4a216`）；W5原报告/QA原样提交 `95fd559`。
 中央 `python3 scripts/review/r34j-ready-review.py` 实际11项通过、0失败，无skip：
@@ -21,7 +21,11 @@ platform_admins权威来源正反例、begin/switch/abort拒绝无状态变化�
 Kube/CSI替身仍属协议验证，未验证现场物理挂载；真实迁移尚未开始。
 [统筹验收](reports/COORDINATOR-R34J-ACCEPTED.md) · [W2报告](reports/W2-R34J.md) · [W5原报告](reports/W5-R34J.md)。
 本次W2/W5任务关闭，W1–W5暂无新任务；不用因缺现场证据再次派worker。
-下一步准备单Policy更新包，包含schema27迁移；先备份真实Policy库并验证当前身份/对象，再执行已授权迁移窗口。
+单Policy更新包 `target/prepare-policy-r34k` 已构建（源3f97d2c），镜像acb5ce5f…，约182MiB；复用旧基础镜像，无下载。
+默认导入检查、单Deployment镜像补丁server dry-run/prepare/check通过，保护24PVC/0运行工作区。
+等用户终端sudo导入count1；统筹收到marker后先备份Policy库并核备份目录项，再发布镜像/schema27，核身份与对象，随后执行已授权迁移窗口。
+发布入口deploy/candidate-artifacts/legacy-nas-r34/policy_release.py明确记录schema变更，不使用旧发布器“database_changed=false”口径。
+本轮只读确认真实管理员仍有权限、活动预留/任务均0、旧Home100GiB/10000:10000/initialized=false，迁移表未创建。
 GPU两节点缓存已就绪；本次不更新模板、不自动启动GPU工作区或重启用户实例。
 
 管理员r8-admin UUID913005cc-de2e-4ecc-a987-8dd770bcaf98，旧Home UID/GID10000、100GiB、0700且完全空。
