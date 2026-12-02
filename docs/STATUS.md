@@ -1,4 +1,4 @@
-**R32G监控已通过并合流，现只交原W5短验，未发布。** [统筹结果](reports/COORDINATOR-R32G-ACCEPTED.md)、[W5提示词](coordination/workers/R32H-W5-terminal-monitor.md)。完整冻结c9ec61c，中央10定向目标、6工具测试、profile/startup/fmt/validate通过，两卡布局与40x4终端问题关闭，canonical和模板副本一致。W1/W3无新任务；W5过后统筹准备新模板，不自动更新或重启当前工作区。用户明确本地继续Coder、Tailscale仅补充校外连接，已更新[方案](coordination/R33-WEB-TAILSCALE-PLAN.md)，不作为启动/资源申请前提；尚未安装或开放公网。小轮仅本地提交，远端17fc6b1保持。
+**R32H新监控模板已发布，现有工作区保持运行。** [现场结果](reports/COORDINATOR-R32H-LIVE.md)。新active为9d821070，变量/五参数未变；24PVC、配额及原B工作区UID/build均保持。W5唯一非登录发现阻断已按完整启动环境补测关闭，无需返工；当前镜像curses只读导入通过，无镜像导入或服务重启。用户保存后自行停止→更新模板→启动，再运行workspace-status；普通确认不替用户启停。真实新实例TUI/GPU仍待用户验收，所有worker暂无新任务。Tailscale仅校外可选方案，未安装/开公网；小轮只本地保存。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
