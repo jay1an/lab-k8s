@@ -1,14 +1,14 @@
 {
-  "updated": "2026-11-25 Asia/Singapore",
+  "updated": "2026-12-02 Asia/Singapore",
   "lan": "192.168.1.0/24",
   "gateway": "192.168.1.1",
   "control_plane_endpoint": "lab-k8s-api:6443",
   "nodes": {
     "lab-control-01": {
       "ipv4": "192.168.1.205",
-      "mac": "00:BE:43:E9:C3:EC",
-      "interface": "enp2s0",
-      "link_mbps": 1000,
+      "mac": "7c:b6:11:15:af:06",
+      "interface": "enp1s0",
+      "link_mbps": 10000,
       "data_uuid": "885c6f80-ad07-4926-a066-46a997e380d8"
     },
     "lab-t4-01": {
