@@ -6,10 +6,66 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from types import SimpleNamespace
+from unittest import mock
+import urllib.parse
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 GO = "/home/jay1an/coder/tools/go/bin/go"
+
+
+def review_abort(args, out, binary, info, status, env, results, pg):
+    """Use a real synthetic-DB CLI and a deliberately mismatched PVC response."""
+    producer_env = {**env, "LAB_POLICY_DATABASE_URL": info["dsn"]}
+    initial = json.loads(status.stdout)
+    if initial.get("state") != "SWITCHED":
+        raise RuntimeError("the isolated abort fixture must start SWITCHED")
+    wrong_pvc = out / "wrong-pvc-kubectl"
+    wrong_pvc.write_text("#!/usr/bin/env python3\nimport json\nprint(json.dumps({"
+                         "'spec':{'volumeName':'wrong-r34-pv'},'status':{'phase':'Bound'}}))\n")
+    wrong_pvc.chmod(0o700)
+    spec = importlib.util.spec_from_file_location("r34_operator_under_review", args.w3 / "deploy/candidate-artifacts/legacy-nas-r34/operator.py")
+    operator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(operator)
+    call = SimpleNamespace(execute=True, owner=info["owner"], w2_cli=str(binary), reason="isolated wrong binding check",
+                           kubectl=str(wrong_pvc), namespace="coder-u-" + info["owner"],
+                           old_claim=initial["target"]["claim"], old_pv=initial["old_home"]["volume_name"])
+    error = None
+    # This bypasses only the Python guard in our process, never obtains root.
+    with mock.patch.dict(os.environ, producer_env), mock.patch.object(operator.os, "geteuid", return_value=0):
+        try:
+            operator.abort(call)
+        except ValueError as exc:
+            error = str(exc)
+    after = subprocess.run([str(binary), "status", "--owner", info["owner"]], env=producer_env,
+                           check=True, capture_output=True, text=True, timeout=15)
+    state = json.loads(after.stdout)["state"]
+    results.append({"name": "wrong-PVC-does-not-cancel-the-actual-migration-gate", "passed": error is not None and state == "SWITCHED",
+                    "operator_error": error, "migration_state_after": state, "actual_root": False})
+    print(json.dumps(results[-1]), flush=True)
+    if state == "SWITCHED":
+        subprocess.run([str(binary), "abort", "--owner", info["owner"], "--reason", "isolated CLI abort task cleanup"],
+                       env=producer_env, check=True, capture_output=True, text=True, timeout=15)
+    parsed = urllib.parse.urlsplit(info["dsn"])
+    query = dict(urllib.parse.parse_qsl(parsed.query))
+    search_path = query.pop("search_path", None)
+    libpq_dsn = urllib.parse.urlunsplit(parsed._replace(query=urllib.parse.urlencode(query)))
+    sql_env = dict(producer_env)
+    if search_path:
+        sql_env["PGOPTIONS"] = "-c search_path=" + search_path
+    remaining = subprocess.run([str(pg.PG), libpq_dsn, "-v", "ON_ERROR_STOP=1", "-tAc",
+                                "SELECT count(*) FROM storage_tasks WHERE coder_user_id='" + str(uuid.UUID(info["owner"])) +
+                                "' AND status IN ('PENDING','LEASED')"],
+                               env=sql_env, check=True, capture_output=True, text=True, timeout=15)
+    target = out / "abort-retry-target.json"
+    target.write_text(json.dumps(initial["target"]))
+    retry = subprocess.run([str(binary), "begin", "--owner", info["owner"], "--target", str(target)],
+                           env=producer_env, capture_output=True, text=True, timeout=15)
+    count = int(remaining.stdout.strip())
+    results.append({"name": "aborted-migration-cancels-its-task-and-can-resume", "passed": count == 0 and retry.returncode == 0,
+                    "remaining_open_tasks": count, "retry_begin_exit": retry.returncode, "retry_error": retry.stderr.strip()[-250:]})
+    print(json.dumps(results[-1]), flush=True)
 
 
 def main():
@@ -17,10 +73,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--w2", type=Path, default=Path("/home/jay1an/coder/worktrees/w2-round6-auth-evidence"))
     parser.add_argument("--w3", type=Path, default=Path("/home/jay1an/coder/worktrees/w3-round6-joint"))
+    parser.add_argument("--abort-boundaries", action="store_true", help="also exercise the real CLI abort and mismatched-PVC ordering")
     args = parser.parse_args()
     source = args.w2 / "services/lab-policy"
     out = ROOT / "target/review-r34-migration"
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (out / "review.json").unlink(missing_ok=True)
     spec = importlib.util.spec_from_file_location("r34_private_pg", ROOT / "scripts/review/r25-regressions/run-policy.py")
     pg = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pg)
@@ -85,6 +143,8 @@ def main():
                                 "producer_exit": status.returncode, "adapter_exit": adapter.returncode,
                                 "adapter_error": adapter.stderr.strip()})
                 print(json.dumps(results[-1]), flush=True)
+                if args.abort_boundaries:
+                    review_abort(args, out, binary, info, status, test_env, results, pg)
             else:
                 results.append({"name": "actual-W2-status-to-W3-adapter", "passed": False, "reason": "no checkpoint capture"})
 

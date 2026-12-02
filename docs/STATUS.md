@@ -1,4 +1,6 @@
-**R34首轮验收仍有阻断，原三人定点收尾。** [实际结果](reports/COORDINATOR-R34-REVIEW.md)。W1双身份Torch/Jupyter和OCI导出已通过，仍需[完整构建/启动入口](coordination/workers/R33J-W1-final-entrypoints.md)；W2需修[正常Runtime任务、目标owner、审计及只读CLI](coordination/workers/R34F-W2-migration-completion.md)；W3需[接真实接口并完成可执行迁移包](coordination/workers/R34F-W3-executable-package.md)。三份可同时发，W3最终接W2；W5等候选齐，W4无活。新产品未合流/部署，无实际账号/卷/目录迁移删除或旧路由关闭，用户已确认范围保留，小轮本地提交。
+**GPU候选可交原W5，现在与迁移分开推进。** [复核](reports/COORDINATOR-R34F-REVIEW.md)。GPU冻结1579849，真实镜像/profile、双身份入口与Jupyter/VSCode HTTP通过；[W5 R33K](coordination/workers/R33K-W5-gpu-candidate.md)现在可开始。W1/W4暂无新任务。尚未节点导入、GPU授权、模板发布或真实T4测试，不改现有工作区。
+
+**R34原四项通过，只续中止与卷交接。** [W2 R34G](coordination/workers/R34G-W2-abort-task-fencing.md)清理中止后残留任务/租约，[W3 R34G](coordination/workers/R34G-W3-volume-handoff.md)修先验证旧绑定再解除门控、真实后端卷创建和复制证据。两者可与W5同时开始，W3最终接W2。未接受的迁移产品未合流，真实数据和旧路由保留。已向用户请求一次控制节点sudo只读元数据盘点，worker修订可继续；小轮本地提交。
 
 **R33G：W3已通过合流，GPU仅原W1续做最终镜像。** [复核](reports/COORDINATOR-R33G-REVIEW.md)。中央配置2/2、最终render→check2/2、重新产生W2实际回复后的完整Handler目标均过。W1已定位两个Python环境的包路径不同，缓存Torch并未丢失，诊断中两者可同时导入；仍待[原W1完成实际入口与HTTP检查](coordination/workers/R33H-W1-python-environments.md)。无需新worker，GPU的W5验收等完整镜像。尚未导入/开放真实GPU或改用户工作区。
 
