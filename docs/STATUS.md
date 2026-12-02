@@ -24,7 +24,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member尚active，有旧cpu-agent-r15n显示running但无Pod、Deployment replicas1及一个COMMITTED预留，必须官方停止/删除/观测释放后退役。
 7个旧NFS试验与2个default Longhorn试验仍保留，旧237KiB备份待独立归档到NAS。10.0.0.179兼容及default旧目标仍有依赖，不能先停。
 持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
-本轮源码已验收，属于大进展保存点；准备推当前工作分支，main不变。下一轮仅原[W1准备主机收尾包](coordination/workers/R34M-W1-host-retirement.md)与原[W2准备旧成员退役工具](coordination/workers/R34M-W2-member-retirement.md)，两者可同时发；[W5短验](coordination/workers/R34N-W5-retirement-review.md)等两者完成及统筹给最终ref后开始。W3/W4暂无任务，worker不写现网。
+本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。下一轮仅原[W1准备主机收尾包](coordination/workers/R34M-W1-host-retirement.md)与原[W2准备旧成员退役工具](coordination/workers/R34M-W2-member-retirement.md)，两者可同时发；[W5短验](coordination/workers/R34N-W5-retirement-review.md)等两者完成及统筹给最终ref后开始。W3/W4暂无任务，worker不写现网。
 
 ## GPU与镜像分发
 

@@ -24,3 +24,8 @@ Longhorn1.13 admission自动修正长卷名：[官方实现](https://raw.githubu
 旧7个NFS试验、2个default Longhorn试验、旧237KiB备份/兼容地址仍保留。
 管理员位置已用现有真实observer producer一次性采集并正常上报，持续observer的受保护registry须将其从NFS映射移到Longhorn；这与旧备份归档/兼容退役一起交原W1准备host包。
 后续原W1/W2准备可并行，W5等两者完成再短验；执行仍由用户/统筹，不让worker写现网。此阶段达到重大进展，准备保存当前工作分支到GitHub，main不变。
+
+## GitHub保存
+
+已实际push并ls-remote核对integration/review-round6-closeout=50ee0dd0d94d6be280f6fc69f04282159c57a871，main仍b5d76d170bf25b2e662d1a655b5cacbbfa9863ea。
+本轮源码、部署输入、脱敏完成证据和下轮提示词已保存远端；target/、真实凭据/数据库备份/镜像未提交。此结果续记仅本地小提交，不再次push。
