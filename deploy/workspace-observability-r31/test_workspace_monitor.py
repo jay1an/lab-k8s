@@ -42,6 +42,26 @@ class Tests(unittest.TestCase):
             self.assertIn("工作区资源监控",output.decode(errors="ignore"))
             self.assertNotIn("Traceback",output.decode(errors="ignore"))
 
+    def test_collect_continuous_cpu_and_gpu_semantics(self):
+        import subprocess, sys, time
+        child = subprocess.Popen([sys.executable, "-c", "import time\nend=time.monotonic()+1.0\nwhile time.monotonic()<end: pass"])
+        try:
+            mon.LAST = {}
+            def sample():
+                rows = [p for p in mon.read_processes() if p["pid"] == child.pid]
+                return mon.collect(rows, 1024**3, 2, 0, "missing-tool", "v")["processes"][0]
+            first = sample(); time.sleep(0.3); second = sample()
+            self.assertGreater(second["ticks"], first["ticks"])
+            self.assertGreater(second["cpu_percent"], 0)
+        finally:
+            child.terminate(); child.wait(timeout=3)
+        doc = {"collected_at":"x","expected_gpus":1,"cpu":{"status":"fresh","limit_vcpu":2,"usage_vcpu":0.1,"usage_percent_of_limit":5},"memory":{"status":"unknown"},"disk":{"status":"fresh","path":"/x","total_bytes":1,"used_bytes":0,"available_bytes":1}}
+        mismatch = mon.render_text(doc, {"processes":[],"gpus_status":"mismatch","gpus":[{"uuid":"GPU-other","model":"M"}]})
+        self.assertNotIn("GPU-other", mismatch)
+        unavailable = mon.render_text(doc, {"processes":[],"gpus_status":"unavailable","gpus":[]})
+        self.assertNotIn("未分配", unavailable); self.assertNotIn("无上限", unavailable)
+        self.assertIn("未知", unavailable)
+
     def test_json_has_no_process_table(self):
         result=subprocess.run([sys.executable,str(HERE/"workspace-monitor.py"),"--format","json","--interval","0"],capture_output=True,text=True)
         document=json.loads(result.stdout)
