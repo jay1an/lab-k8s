@@ -2,6 +2,8 @@
 
 ## 开始工作
 
+- **R32F原八项已通过，现只原W1布局收尾→原W3同步，非并行**：读 `docs/reports/COORDINATOR-R32F-REVIEW.md`、workers/R32G两提示词。W1 2b348f1/W3 3cdf125+5caea28 实际复测原8过，5工具测试及profile/checker过，canonical副本相同；追加两反例：第二GPU被固定row4进程表头覆盖，40x4真实PTY越界崩。中央QA当前10目标8过2失败，target/review-r32g-monitor留证。先W1只修同一布局/小窗口，W1交小提交后再发W3仅同步/真实安装短测；统筹合流后才原W5，不新worker/自动消息/旧矩阵SHA。尚未合入/发布产品或改运行B/用户profile。用户新方向Web公开+工作区自动Tailscale可行，见 `docs/coordination/R33-WEB-TAILSCALE-PLAN.md`；统一/各自tailnet已异步提问，尚未答不实施归属依赖部分；公网还需浏览器可达IdP/可信TLS，用户态先PoC不加NET_ADMIN/TUN、独立每workspace身份/清理，不假自动SSH或P2P。仅方案未安装改网/申请凭据/下载，小轮本地commit，远端17fc6b1保持。
+
 - **R32交付已审，暂不合入发布，仅原W1/W3 R32F可同时发**：读 `docs/reports/COORDINATOR-R32-REVIEW.md` 及 workers/R32F 两提示词。W1 bd64b05 原4+R31原7测试过、W3 39b6dd7/c274b2b 原profile/checker过，但新增 `scripts/review/r32-monitor-review.py` 八目标全部复现缺口：collect丢前帧导致真实CPU增ticks仍0、GPU mismatch泄露详情/unavailable误未分配/TUI缺利用率、unknown误unlimited、watch/period丢失；真实Terraform脚本执行wrapper0664/吞后续heredoc/profile未创建，known镜像profile重设后opt工具路径丢。只修新链，不重跑旧矩阵/SHA，不新worker/自动消息。W3先独立安装/PATH，最终等W1 R32F成品同步，统筹过后再原W5短验；W2/W4无活。B Pod UID5e56f3ae只读核仍Running8CPU16Gi0GPU，未进入或改profile/启停/部署。Tailscale已按官方调研：当前非root/dropALL禁NET_ADMIN，用户态可评估但不等于普通ping路由，统一VPN→Coder优先；未安装改网。小轮只本地commit，远端17fc6b1保持。
 
 - **R32用户未发旧提示词，现扩为原W1+W3终端监控，可同时发**：读docs/coordination/R32-WORKSPACE-MONITOR.md及workers/R32-W1-terminal-monitor.md、原位修订R32-W3-login-shell-cli.md。W1做TTY默认htop式进程/CPU内存/GPU及多行文本，保显式JSON和非TTY默认JSON；W3先PATH，最终安装/登录-非登录-IDE与PTY联调等W1文件清单。默认单行实测为JSON，原text有真实换行，不误报转义bug；当前可完整路径--format text，正式TUI未实现。Python3.13.5、curses可发现未验PTY，当前CPU镜像无htop/nvidia-smi。GPU仅核对分配可见范围，不能硬套host PID或假0/兜底节点全卡。B Pod UID5e56f3ae继续8CPU16Gi0GPU运行，本轮只读，不重启/改用户profile文件。W2/W4无活，W5合流后短验，不新worker/自动消息/旧矩阵SHA。小轮只本地commit，远端17fc6b1保持；原R32报告已追加新需求。

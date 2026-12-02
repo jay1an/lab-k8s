@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Focused R32 review; only synthetic files, PTY doubles and an owned short CPU child."""
 import argparse
+import fcntl
 import importlib.util
 import json
 import os
 from pathlib import Path
+import pty
+import select
 import shlex
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -110,6 +115,69 @@ def main():
             rendered = module.render_text({**document, "memory": {"status": "unknown"}}, {"processes": [], "gpus_status": "none", "gpus": []})
             return "无上限" not in rendered, {"unlimited_label": "无上限" in rendered}
         check("unknown-memory-not-unlimited", unknown_limit)
+
+        def two_gpu_rows():
+            class Window:
+                def __init__(self): self.lines = {}
+                def nodelay(self, *_): pass
+                def timeout(self, *_): pass
+                def erase(self): self.lines = {}
+                def getmaxyx(self): return 30, 1000
+                def addnstr(self, row, column, value, *extra): self.lines[row] = value
+                def refresh(self): pass
+                def getch(self): return ord("q")
+            window = Window()
+            options = SimpleNamespace(cgroup_root=str(root), home=str(root), expected_gpus=2,
+                                      interval=0, gpu_tool=gpu_tool(gpu_rows), volume="synthetic")
+            snapshot = {**document, "expected_gpus": 2}
+            with patch.object(module.curses, "curs_set"), patch.object(module.status, "sample", return_value=snapshot), patch.object(module, "read_processes", return_value=[]):
+                module.tui(window, options)
+            visible = "\n".join(window.lines.values())
+            names = [row.split(",", 1)[0] for row in gpu_rows]
+            shown = [name in visible for name in names]
+            return all(shown), {"assigned_GPU_rows_visible": shown, "mode": "final-drawn-screen-rows"}
+        check("second-assigned-GPU-not-overwritten-by-process-table", two_gpu_rows)
+
+        def small_pty():
+            master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 4, 40, 0, 0))
+            process = subprocess.Popen([sys.executable, str(monitor_path), "--interval", "0.01"],
+                                       stdin=slave, stdout=slave, stderr=slave,
+                                       env={**os.environ, "TERM": "xterm", "EXPECTED_GPUS": "0"}, close_fds=True)
+            os.close(slave)
+            output = b""
+            try:
+                deadline = time.monotonic() + 0.3
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([master], [], [], 0.05)
+                    if ready:
+                        try:
+                            output += os.read(master, 65536)
+                        except OSError:
+                            break
+                    if process.poll() is not None:
+                        break
+                if process.poll() is None:
+                    os.write(master, b"q")
+                process.wait(timeout=3)
+                while select.select([master], [], [], 0)[0]:
+                    try:
+                        chunk = os.read(master, 65536)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    output += chunk
+                return process.returncode == 0 and b"Traceback" not in output, {
+                    "rows": 4, "columns": 40, "exit": process.returncode,
+                    "traceback": b"Traceback" in output, "mode": "owned-real-PTY",
+                }
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=3)
+                os.close(master)
+        check("small-terminal-does-not-crash-and-q-exits", small_pty)
 
         def watch():
             group = root / "cg"
