@@ -60,3 +60,19 @@ PV/PVC or workspace. Placeholders must be replaced by the coordinator.
 - This candidate is **not deployable** until W1 digest, W2 refs and the pilot
   owner UUID are filled; report all pending values rather than treating this
   fixture as live.
+
+## Reproduce the actual W2 decision
+
+The captured `w2-actual-decide.json` comes from W2's actual handler in an owned
+temporary copy and loopback PostgreSQL. Re-run:
+
+```sh
+python3 w2-producer/run_w2_producer.py \
+  --w2 /home/jay1an/coder/worktrees/w2-round6-auth-evidence \
+  --out /tmp/actual-decide.json
+```
+
+The producer copies only `services/lab-policy` to a temporary directory, adds
+the QA test there, creates/cleans a random database, and never writes the W2
+source tree or production data. The W3 consumer test reads this JSON via the
+real HTTPProvider/StrictProvider and complete Handler.Review.
