@@ -1,0 +1,22 @@
+# R33 single-T4 pilot profile. NOT DEPLOYABLE until the W1 GPU image digest
+# and the server-side GPU grant for the validated pilot owner are supplied.
+# Keep CPU template 68050cc3 and its active version unchanged.
+compute_node            = "lab-t4-01"
+alternate_compute_nodes = ["lab-t4-02"]
+workspace_image         = "lab.local/gpu-t4-pytorch@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+image_catalog = {
+  "gpu-t4-pytorch-r33" = "lab.local/gpu-t4-pytorch@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+default_environment    = "gpu-t4-pytorch-r33"
+enable_vscode_web      = true
+enable_jupyterlab      = false
+default_cpu            = "1"
+default_memory         = "2"
+available_gpu_model    = "Tesla-T4"
+available_gpu_count    = 1
+gpu_model              = "Tesla-T4"
+gpu_pool               = "gpu-standard"
+scratch_storage_class  = ""
+enable_public_volumes  = false
+public_volume_claims   = {}
+coder_public_gateway_ip = "192.168.1.205"
