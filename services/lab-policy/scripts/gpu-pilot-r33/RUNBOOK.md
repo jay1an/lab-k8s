@@ -11,11 +11,14 @@ actual centrally-created Coder template/user. Never use it as a production Grant
    16106127360 and nominal 17179869184. Never infer from model labels or utilization 0.
 2. Admin maps the independent GPU template/version to `gpu-standard` using the existing
    template→pool mapping; do not edit the CPU template `68050cc3...` variables/default.
-3. Member budget: 1000m CPU / 2GiB memory / 1 standard GPU; grant max
+3. Trial workspace specification: 1000m CPU / 2GiB memory / 1 standard GPU; grant max
    `max_cpu=1000,max_memory=2GiB,max_gpu_standard=1,gpu_type_id=tesla-t4-16gb`.
-   Use normal `POST /requests` + admin approve, not SQL.
+   Preserve the member's existing CPU/memory/Home/workspace budgets. For the pilot,
+   read the complete current budget and change only the standard-GPU allowance to 1
+   through the normal administrator API; do not replace it with the workspace spec.
+   Use normal `POST /api/v2/lab/platform/requests` + admin approve, not SQL.
 4. `POST /internal/v1/workspaces/admit` for the exact workspace/build/reservation and
-   template spec. Success freezes `constraints.gpu`:
+   template spec. The admit response freezes the top-level `gpu` object:
    `type_id/count/node_selector/visible_memory_bytes/nominal_memory_bytes/whole_card/
    mixed_card_node`; machine-readable example is `admit-response.example.json`.
 5. Helper reads that response and emits only strings:
@@ -23,6 +26,10 @@ actual centrally-created Coder template/user. Never use it as a production Grant
    `gpu_nominal_memory_bytes`, `gpu_whole_card`, `gpu_mixed_card_node`.
    The template must map selector to `nodeSelector` and request exactly one
    `nvidia.com/gpu`; do not set `NVIDIA_VISIBLE_DEVICES=all`.
+   Runtime admission is a separate channel: `POST /internal/v1/admission/decide`
+   returns flat `constraints.gpu_type_id/gpu_count/gpu_node_selector/...` alongside
+   the complete trusted Home constraints. Do not substitute the helper fixture for
+   this real HTTP response.
 6. Stop/release only through the trusted Runtime observation path; a UI button cannot release
    the reservation early. Same build/intent replay returns the same reservation and does not
    deduct a second card.

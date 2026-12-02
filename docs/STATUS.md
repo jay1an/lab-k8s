@@ -1,4 +1,4 @@
-**R33下一轮计划：准备真实单T4 GPU工作区试点。** [计划与顺序](coordination/R33-GPU-PILOT.md)，原[W1](coordination/workers/R33-W1-gpu-environment.md)/[W2](coordination/workers/R33-W2-gpu-policy.md)/[W3](coordination/workers/R33-W3-gpu-template.md)可同时发；W3最终组合等待W1镜像与W2可信契约。当前CPU模板GPU选项仍关闭、GPU计算环境未验证；本轮只准备单卡申请→计算→监控→停止释放链，不开放其它型号。W4暂无任务，W5在统筹合流冻结后短验，无需新worker。现有CPU/个人盘/工作区保持；公网/Tailscale继续独立准备，未部署或修改真实权限。
+**R33暂未通过整体验收：W2已接受，原W1/W3定点修订。** [复核](reports/COORDINATOR-R33-REVIEW.md)。W2随机PG库存/真实HTTP申请审批/helper五目标通过，文档和测试已合流，无需发布Policy镜像。W1的GPU候选Jupyter失败、可重建配方和启动验证不完整；W3实际配置Jupyter关闭、公共claims为空，跨模块接线仍为fixture。原[W1修镜像](coordination/workers/R33F-W1-image-entrypoints.md)/[W3修配置与接线](coordination/workers/R33F-W3-actual-gpu-wiring.md)可同时发，W3最后等W1成品。W2/W4无活、W5候选合流后短验，不新增worker/旧矩阵；未导入GPU镜像或改当前CPU/用户盘/权限/网络。
 
 **R32H新监控模板已发布，现有工作区保持运行。** [现场结果](reports/COORDINATOR-R32H-LIVE.md)。新active为9d821070，变量/五参数未变；24PVC、配额及原B工作区UID/build均保持。W5唯一非登录发现阻断已按完整启动环境补测关闭，无需返工；当前镜像curses只读导入通过，无镜像导入或服务重启。用户保存后自行停止→更新模板→启动，再运行workspace-status；普通确认不替用户启停。真实新实例TUI/GPU仍待用户验收，所有worker暂无新任务。Tailscale仅校外可选方案，未安装/开公网；小轮只本地保存。
 

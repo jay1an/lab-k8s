@@ -1,7 +1,11 @@
 {
   "schema": "lab.r33-gpu-pilot.inputs.v1",
   "status": "INCOMPLETE",
-  "notes": "No real UUID/version/Secret is in this file. Fill from the centrally created template/user; preflight refuses placeholders.",
+  "notes": "No real UUID/version/Secret is in this file. Fill from the centrally created template/user. CPU and memory below are the trial workspace specification, not replacement member budgets. This sample is not a ready API request or deployed registry.",
+  "budget_change": {
+    "gpu_standard": 1,
+    "preserve_existing_cpu_memory_home_workspace_limits": true
+  },
   "admin_coder_user_id": null,
   "member": {
     "coder_user_id": null,
