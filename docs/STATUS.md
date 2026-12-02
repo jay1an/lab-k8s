@@ -1,4 +1,6 @@
-**GPU候选可交原W5，现在与迁移分开推进。** [复核](reports/COORDINATOR-R34F-REVIEW.md)。GPU冻结1579849，真实镜像/profile、双身份入口与Jupyter/VSCode HTTP通过；[W5 R33K](coordination/workers/R33K-W5-gpu-candidate.md)现在可开始。W1/W4暂无新任务。尚未节点导入、GPU授权、模板发布或真实T4测试，不改现有工作区。
+**GPU离线验收完成，等待两compute准备镜像。** [本轮复核](reports/COORDINATOR-R34G-ACCEPTED.md)、[导入说明](../deploy/candidate-artifacts/r33-gpu-pilot/IMPORT.md)。W5内核只读根/工具入口通过；两条阻断已按实际Agent环境及私有containerd实导入闭环。现有10.79GB归档复用，无新下载；用户在终端各导入一镜像后继续准备单T4联合试点。尚未实际GPU运算、Grant或新模板发布。
+
+**管理员源盘为空，迁移控制6/6通过。** 用户元数据已保存，保留10000:10000/100GiB/管理员角色；简化为受限空盘切换，不做通用文件复制或临时扩额度。新身份登记是实际前置。候选3324fb0已合流，只需[原W5 R34H短验](coordination/workers/R34H-W5-empty-admin-review.md)，可与GPU镜像准备并行；W1–W4暂无新活。真实迁盘、旧成员/试验删除、备份转NAS和旧地址停用仍未执行。
 
 **R34原四项通过，只续中止与卷交接。** [W2 R34G](coordination/workers/R34G-W2-abort-task-fencing.md)清理中止后残留任务/租约，[W3 R34G](coordination/workers/R34G-W3-volume-handoff.md)修先验证旧绑定再解除门控、真实后端卷创建和复制证据。两者可与W5同时开始，W3最终接W2。未接受的迁移产品未合流，真实数据和旧路由保留。已向用户请求一次控制节点sudo只读元数据盘点，worker修订可继续；小轮本地提交。
 
