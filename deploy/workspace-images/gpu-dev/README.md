@@ -17,3 +17,12 @@ Expected interfaces: `/usr/bin/tini`, `/bin/sh`, `/bin/bash`,
 The final r33f smoke showed Jupyter 4.6.6 and tini/nss_wrapper present, but `torch` was missing
 in that assembled image; see `docs/reports/W1-R33F.md`. Do not register until a torch import
 and real Jupyter HTTP check pass in one image.
+
+## Current entrypoints (R33J)
+
+- Build: `./build.sh lab.local/gpu-dev:r33h` (fixed store, `--pull=never`, input checks).
+- Smoke: `./smoke-entrypoints.sh lab.local/gpu-dev:r33h` (UID 31011/31012, NSS/ensure-dev,
+  Jupyter/code-server HTTP).
+- GPU: `gpu-smoke.py` is supplied with the operation package, not baked into r33h; run it
+  with the image (no card returns unavailable/exit 2).
+- Delivered: `lab.local/gpu-dev:r33h`, OCI manifest `sha256:c6520313...`.

@@ -1,3 +1,4 @@
+# OBSOLETE: use build.sh for the reproducible assembly (r33h).
 # GPU dev recipe (R33). Built from the accepted local CUDA image; no downloads.
 # The actual assembled image also received UI tools from cpu-dev:r15k and the
 # workspace-observability scripts; see README.md for the exact steps.
