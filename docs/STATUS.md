@@ -24,7 +24,12 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member尚active，有旧cpu-agent-r15n显示running但无Pod、Deployment replicas1及一个COMMITTED预留，必须官方停止/删除/观测释放后退役。
 7个旧NFS试验与2个default Longhorn试验仍保留，旧237KiB备份待独立归档到NAS。10.0.0.179兼容及default旧目标仍有依赖，不能先停。
 持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
-本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。下一轮仅原[W1准备主机收尾包](coordination/workers/R34M-W1-host-retirement.md)与原[W2准备旧成员退役工具](coordination/workers/R34M-W2-member-retirement.md)，两者可同时发；[W5短验](coordination/workers/R34N-W5-retirement-review.md)等两者完成及统筹给最终ref后开始。W3/W4暂无任务，worker不写现网。
+本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
+
+**R34M收尾工具复核未过，未合入/未执行实际退役。** [统筹复核](reports/COORDINATOR-R34M-REVIEW.md)：原W1 4/4、W2 6/6测试过，但实际入口11个新增反例复现缺口；QA仅临时文件/假API/两个回环端口，无真实root/账号/集群写。
+W1缺新增observer条目/自动路径执行、未重启Longhorn credential、真实路径与穿越检查/归档范围、retire实际动作；W2初始状态无法推进stop、无Coder suspend/delete却标COMPLETE、续接失败、普通member误拒、跨origin转发凭据，另需正确Policy会话鉴权与实际观测。
+只原[W1 R34P](coordination/workers/R34P-W1-executable-host.md)及原[W2 R34P](coordination/workers/R34P-W2-real-retirement.md)修对应工具，两份可同时发；[W5 R34N](coordination/workers/R34N-W5-retirement-review.md)暂缓，等本轮修完和统筹给最终ref再开始。W3/W4无新任务。管理员盘/备份已通过的现场结果保持。
+
 
 ## GPU与镜像分发
 
