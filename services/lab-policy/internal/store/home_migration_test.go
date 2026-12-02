@@ -86,6 +86,23 @@ func TestR34NFSHomeMigrationLifecycle(t *testing.T) {
 	if restored.BackendKind != "nfs" || restored.Status != model.HomeReady || restored.VolumeName != old.VolumeName {
 		t.Fatalf("restore: %+v", restored)
 	}
+	var taskState string
+	if err := st.Pool().QueryRow(ctx, `SELECT status FROM storage_tasks WHERE task_id=$1`, claimed.TaskID).Scan(&taskState); err != nil {
+		t.Fatal(err)
+	}
+	if taskState != "FAILED" {
+		t.Fatalf("aborted task status=%s", taskState)
+	}
+	// A late READY cannot revive the aborted task.
+	late := model.StorageTaskReport{TaskID: claimed.TaskID, CoderUserID: u, Namespace: model.NamespaceFor(u),
+		Attempt: claimed.Attempt, LeaseID: claimed.LeaseID, WorkerID: "r34", Status: "READY"}
+	if _, err := st.ReportStorageTask(ctx, claimed.TaskID, late, time.Now().UTC()); err == nil {
+		t.Fatal("late report accepted")
+	}
+	// Retry begin after the aborted task is fenced.
+	if _, err := st.BeginHomeMigrationAudited(ctx, u, r34TargetFor(u), u, "retry", time.Now().UTC()); err != nil {
+		t.Fatalf("retry begin: %v", err)
+	}
 }
 
 func TestR34MigrationBusyAndAbort(t *testing.T) {

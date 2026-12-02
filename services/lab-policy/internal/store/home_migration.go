@@ -241,11 +241,20 @@ func (s *PG) AbortHomeMigrationAudited(ctx context.Context, owner uuid.UUID, rea
 	}
 	if state == "SWITCHED" {
 		var current model.HomeStatus
-		if err := tx.QueryRow(ctx, `SELECT status FROM homes WHERE coder_user_id=$1 FOR UPDATE`, owner).Scan(&current); err != nil {
+		var migrationTask *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT status,provision_task_id FROM homes WHERE coder_user_id=$1 FOR UPDATE`, owner).Scan(&current, &migrationTask); err != nil {
 			return nil, err
 		}
 		if current == model.HomeReady {
 			return nil, model.NewError(model.CodeConflict, "the new home is already READY; abort would discard confirmed data")
+		}
+		if migrationTask != nil {
+			if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status='FAILED', error_code='MIGRATION_ABORTED',
+				error_message='migration aborted; old Home restored', lease_until=NULL, updated_at=$2
+				WHERE task_id=$1 AND coder_user_id=$3 AND operation='provision' AND status IN ('PENDING','LEASED')`,
+				*migrationTask, now, owner); err != nil {
+				return nil, err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE homes SET backend_kind=$2,namespace=$3,claim=$4,volume_name=$5,
 			storage_class=$6,csi_driver=$7,uid=$8,gid=$9,project_id=$10,hard_limit_bytes=$11,
