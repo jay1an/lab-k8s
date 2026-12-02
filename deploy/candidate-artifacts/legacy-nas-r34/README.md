@@ -107,3 +107,34 @@ and stop, rather than bypassing it.
 
 This package is **not a deployable release**; real UUIDs, image/CLI refs,
 privileged paths and the W2 command are operator-supplied.
+
+## Executable checkpoints (all default check-only)
+
+```sh
+# exact one-terminal read-only fact collection (no file contents/keys)
+sudo sh collect_host.sh --execute > /secure/r34-host.json
+
+# actual W2 status JSON -> normalized state; no stub in production
+python3 w2_adapter.py --owner 913005cc-... < /secure/w2-status.json
+
+# render 100GiB Retain transition + transition quota (2 PVC / 200Gi)
+python3 render_target.py --owner 913005cc-de2e-4ecc-a987-8dd770bcaf98 --out /secure/r34
+
+# copy: dry-run by default; --execute only in the protected operator terminal
+python3 operator.py copy --source /mnt/source/.../home --target /mnt/target/... \
+  --checkpoint /secure/r34-copy.json
+python3 operator.py copy ... --execute   # rsync -aHAX --numeric-ids --partial, source retained
+
+# switch/abort are dry-run by default; actual calls use the private W2 CLI/DSN
+python3 operator.py switch --w2-cli /secure/lab-policy-home-migrate --target /secure/r34/target.json
+python3 operator.py abort --w2-cli ... --kubectl /usr/bin/kubectl --namespace coder-u-... \
+  --old-claim home-... --old-pv lab-home-... --reason "copy failed"
+```
+
+`abort --execute` performs a fresh read-only `kubectl get pvc` and refuses to declare
+recovery unless the old PVC is Bound to the retained old PV; a DB READY alone is not
+accepted. `switch --execute` refuses unless actual W2 status is `COPYING`; after
+switch Runtime must report READY normally. Copy checkpoints allow resume; a complete
+checkpoint is recognized, a non-empty target without checkpoint is refused. Quota
+transition is exactly 2 claims/200Gi for 100Gi source+target; restore Runtime-managed
+hard after final claim.
