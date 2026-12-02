@@ -24,6 +24,7 @@ buildah add "$c" "$WORK/jupyter.tar" /usr/local/bin
 buildah add "$c" "$WORK/cuda-opt.tar" /opt
 buildah add "$c" "$WORK/cuda-libs.tar" /usr/local
 buildah add "$c" "$WORK/nccl.tar" /usr/lib/x86_64-linux-gnu
+buildah run "$c" -- /bin/sh -c "echo /opt/py313/lib/python3.13/site-packages > /opt/jupyterlab/lib/python3.13/site-packages/zz-torch-cuda.pth; echo /opt/py313/lib/python3.13/site-packages > /usr/local/lib/python3.13/dist-packages/zz-torch-cuda.pth"
 buildah run "$c" -- /bin/sh -c 'ln -sf /usr/local/cuda-12.8 /usr/local/cuda'
 buildah run "$c" -- /bin/sh -lc '/opt/py313/bin/python3 -m pip install --no-index --find-links /opt/wheelhouse nvidia-cusparselt-cu12==0.7.1'
 buildah copy "$c" "$(dirname "$0")/workspace-status.py" /opt/lab-tools/workspace-observability/workspace-status.py
