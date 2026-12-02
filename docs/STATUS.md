@@ -26,10 +26,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
 本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
 
-**R34M收尾工具复核未过，未合入/未执行实际退役。** [统筹复核](reports/COORDINATOR-R34M-REVIEW.md)：原W1 4/4、W2 6/6测试过，但实际入口11个新增反例复现缺口；QA仅临时文件/假API/两个回环端口，无真实root/账号/集群写。
-W1缺新增observer条目/自动路径执行、未重启Longhorn credential、真实路径与穿越检查/归档范围、retire实际动作；W2初始状态无法推进stop、无Coder suspend/delete却标COMPLETE、续接失败、普通member误拒、跨origin转发凭据，另需正确Policy会话鉴权与实际观测。
-只原[W1 R34P](coordination/workers/R34P-W1-executable-host.md)及原[W2 R34P](coordination/workers/R34P-W2-real-retirement.md)修对应工具，两份可同时发；[W5 R34N](coordination/workers/R34N-W5-retirement-review.md)暂缓，等本轮修完和统筹给最终ref再开始。W3/W4无新任务。管理员盘/备份已通过的现场结果保持。
-
+**R34P 原 11 项检查通过，实际执行仍有阻塞。** [统筹复核](reports/COORDINATOR-R34P-REVIEW.md)。W1 的真实 NAS 挂载校验和退役动作待补。W2 的真实 Keycloak 客户端调用报错，删除前缺少资源释放观测，恢复会访问已经删除的工作区。原 W1/W2 按 [R34Q](coordination/workers/R34Q-close-retirement.md) 对应段落并行修订，交回后只测这些入口。W5 等定向复核通过，当前未部署退役工具。
 
 ## GPU与镜像分发
 
