@@ -1,4 +1,4 @@
-**R32扩为htop式终端监控，旧提示词未发，现用原W1+W3。** [共同方案](coordination/R32-WORKSPACE-MONITOR.md)、[W1](coordination/workers/R32-W1-terminal-monitor.md)、[修订W3](coordination/workers/R32-W3-login-shell-cli.md)。W1实现进程/CPU内存/GPU动态界面和多行文本，W3修PATH及安装；可同时发，W3最终依赖W1成品。默认单行确认是JSON，原text有换行；临时加--format text即可多行，正式TUI尚未实现。B工作区仍8CPU16Gi0GPU运行，未改个人配置或重启。W2/W4无活，W5合流后短验；不新worker/旧矩阵，小轮本地提交，远端17fc6b1保持。
+**R32交付未通过统筹新增目标，暂不发布。** [复核](reports/COORDINATOR-R32-REVIEW.md)、[原W1小修](coordination/workers/R32F-W1-monitor-fixes.md)、[原W3小修](coordination/workers/R32F-W3-startup-fixes.md)。原工具/壳测试通过，但真实进程CPU始终0、GPU错误语义/展示、watch兼容及实际模板脚本安装/PATH仍有缺口，定向8目标均已复现。两提示词可同时发，W3最终同步等W1成品；合流过后再W5短验，W2/W4无活。B工作区只读核仍Running、8CPU16Gi0GPU，未进入/修改个人配置或重启。Tailscale仅完成可行性调研，未安装或放宽网络权限。小轮仅本地提交，远端17fc6b1保持。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
 
