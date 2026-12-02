@@ -2,7 +2,7 @@
 # network of the control node, so ingress cannot be narrowed by pod selector.
 # Egress is limited to DNS, the API server and the policy internal listener.
 #
-# Review the CIDRs before applying: 10.0.0.179 is lab-control-01 today. The policy
+# Review the CIDRs before applying: 192.168.1.205 is lab-control-01 today. The policy
 # listener is namespace-scoped rather than pod-scoped so a W2 pod rename cannot
 # silently cut the runtime off; only :8100 inside that namespace is allowed.
 apiVersion: networking.k8s.io/v1
@@ -37,7 +37,7 @@ spec:
           port: 53
     - to:
         - ipBlock:
-            cidr: 10.0.0.179/32
+            cidr: 192.168.1.205/32
       ports:
         - protocol: TCP
           port: 6443

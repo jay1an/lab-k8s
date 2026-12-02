@@ -14,26 +14,26 @@
 coder-candidate.lab.internal {
 	encode zstd gzip
 	handle /lab/* {
-		reverse_proxy 10.0.0.179:30081
+		reverse_proxy 192.168.1.205:30081
 	}
 	handle /lab {
-		reverse_proxy 10.0.0.179:30081
+		reverse_proxy 192.168.1.205:30081
 	}
 	handle /api/v2/lab/platform {
-		reverse_proxy 10.0.0.179:30082
+		reverse_proxy 192.168.1.205:30082
 	}
 	handle /api/v2/lab/platform/* {
-		reverse_proxy 10.0.0.179:30082
+		reverse_proxy 192.168.1.205:30082
 	}
 	handle {
-		reverse_proxy 10.0.0.179:30080 {
+		reverse_proxy 192.168.1.205:30080 {
 			header_up X-Forwarded-Proto https
 		}
 	}
 }
 
 *.apps.coder-candidate.lab.internal {
-	reverse_proxy 10.0.0.179:30080 {
+	reverse_proxy 192.168.1.205:30080 {
 		header_up X-Forwarded-Proto https
 	}
 }
@@ -46,7 +46,7 @@ idp-candidate.lab.internal {
 		/realms/lab-candidate/login-actions/* \
 		/resources/*
 	handle @idp_public {
-		reverse_proxy 10.0.0.179:30083
+		reverse_proxy 192.168.1.205:30083
 	}
 	# /admin, other realms, metrics and the management port are never routed.
 	respond 403

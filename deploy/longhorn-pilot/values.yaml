@@ -1,9 +1,10 @@
-# Longhorn v1.13.0 pilot values (reviewed; not applied).
+# Longhorn v1.13.0 pilot values for new installs (not applied).
+# Existing default-target history must be copied before changing its live URL.
 persistence:
   createStorageClass: false
   defaultClass: false
 defaultBackupStore:
-  backupTarget: "nfs://10.0.0.179:/data/lab-longhorn-backup"
+  backupTarget: "nfs://192.168.1.201:/nas/longhorn-backup?nfsOptions=vers%3D4.1%2Ctimeo%3D600%2Cretrans%3D2%2Csoft%2Cretry%3D2"
   backupTargetCredentialSecret: ""
   pollInterval: 300
 defaultSettings:

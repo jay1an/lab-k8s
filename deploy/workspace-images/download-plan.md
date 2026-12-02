@@ -1,8 +1,11 @@
 # Download plan (not executed this round)
 
-Single downloader (W1) holds `target/image-download.lock`; all HTTP goes through
-`http://10.0.0.180:7890` with `curl --limit-rate 5000000`; no parallel 5 MB/s
-streams, no npm/pip install scripts or OCI pulls outside this cap.
+Single downloader (W1) holds `target/image-download.lock`. Reuse cached artifacts
+first, then a trusted mainland mirror carrying the exact version, then official
+direct downloads. A proxy is the last fallback and its current address must be
+provided explicitly; the former LAN proxy is not a current default.
+Keep `curl --limit-rate 5000000`; no parallel 5 MB/s streams, no npm/pip install
+scripts or OCI pulls outside this cap. Do not restart downloads already running.
 
 | artifact | version | source | status |
 | --- | --- | --- | --- |
