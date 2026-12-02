@@ -11,20 +11,25 @@
 - 当前负载低，可用内存约10GiB，磁盘不忙，API一次读取0.038s；到两计算节点/NAS各3次ping，均值0.18–0.26ms、无丢包。短测不能代表满带宽。
 - Codex近一小时10次模型列表刷新超时，并有后台attestation/analytics告警，不能据此认定生成请求失败。本次模型输入约8万token；旧AGENTS/STATUS分别168413/74178字节，已原样归档并缩短入口。未改全局模型/推理/代理设置；以后减少历史读取/重复QA/大输出，保持目标测试。
 
-## R34：管理员空盘迁移待两项收尾
+## R34：迁移代码验收通过，准备单Policy更新
 
-产品候选 `3324fb07ae0c3026cce2d3ae0319efb995d602db`；迁移/中止协议中央6/6通过。
-[前次统筹记录](reports/COORDINATOR-R34G-ACCEPTED.md) · [W5原报告](reports/W5-R34H.md)。
-
-1. [原W2 R34J](coordination/workers/R34J-W2-migration-admin.md)：Plan管理员字段改用Store.IsAdmin/platform_admins；CLI begin/switch/abort校验actor。CLI是持有DSN的受控运维工具，此修订是来源一致和防误用。W5“actor仅解析后忽略”不准确：当前已传到三个Audited方法；原报告保留不覆盖。
-2. [原W5 R34J](coordination/workers/R34J-W5-runtime-ready.md)：补已分配但未执行的10000正常登记→实际Runtime controller/Policy HTTP init→成功观察→READY协议链。只Store领取task不足。与W2可同时开始，最终角色用例等W2提交；产品失败复现后再派对应worker。W1/W3/W4暂无新任务。
+W2 `635c2c5` 已合流为 `ae663eb`（报告/契约 `4b4a216`）；W5原报告/QA原样提交 `95fd559`。
+中央 `python3 scripts/review/r34j-ready-review.py` 实际11项通过、0失败，无skip：
+platform_admins权威来源正反例、begin/switch/abort拒绝无状态变化、UID/GID10000正常登记、
+实际Policy HTTP + Runtime controller初始化/READY、100GiB和管理员审计。证据target/review-r34j/review.json。
+自有PG/进程均清理；只有旧源Home为合成fixture SQL，目标identity/init/READY走正常接口。
+Kube/CSI替身仍属协议验证，未验证现场物理挂载；真实迁移尚未开始。
+[统筹验收](reports/COORDINATOR-R34J-ACCEPTED.md) · [W2报告](reports/W2-R34J.md) · [W5原报告](reports/W5-R34J.md)。
+本次W2/W5任务关闭，W1–W5暂无新任务；不用因缺现场证据再次派worker。
+下一步准备单Policy更新包，包含schema27迁移；先备份真实Policy库并验证当前身份/对象，再执行已授权迁移窗口。
+GPU两节点缓存已就绪；本次不更新模板、不自动启动GPU工作区或重启用户实例。
 
 管理员r8-admin UUID913005cc-de2e-4ecc-a987-8dd770bcaf98，旧Home UID/GID10000、100GiB、0700且完全空。
 [用户root元数据](coordination/evidence/R34/control-host-metadata-20261202.json)。home_identities缺失、initialized=false，后续先正常登记10000/10000/r8-admin。
 受限对象deploy/candidate-artifacts/legacy-nas-r34/admin-empty/：100GiB/RWX/Retain/单副本/nas-main；门控内保留旧PV和目录，受控替换同名canonical NFS claim，不做200GiB临时额度或通用非空复制。
 现场尚未begin/switch/删claim/新建卷/迁盘，R34 schema27/门控产品尚未部署，不能先跑真实迁移CLI。
 
-用户已批准迁r8-admin、删旧r8-member及明确无用试验；r22a/r22b不动。旧备份约237KiB待转NAS独立归档目录并读回，不能混入nas-main结构。旧PV/default备份目标/兼容路由依赖仍在，10.0.0.179不能停。上述两项完成后准备现场包，不重复申请已有范围授权。
+用户已批准迁r8-admin、删旧r8-member及明确无用试验；r22a/r22b不动。旧备份约237KiB待转NAS独立归档目录并读回，不能混入nas-main结构。旧PV/default备份目标/兼容路由依赖仍在，10.0.0.179不能停。代码已通过，继续准备现场包，不重复申请已有范围授权。
 
 ## GPU与镜像分发
 

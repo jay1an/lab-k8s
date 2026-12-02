@@ -3,7 +3,7 @@
 ## 当前入口
 
 - 中央工作树 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。先读 git status、docs/STATUS.md、CONTRIBUTING.md 和本任务提示词；保留他人改动，不另建分支或工作树重做当前任务。
-- 当前 R34：两计算节点 GPU 镜像已导入；真实单 T4 运算未验。管理员空盘迁移待权限来源修订、Runtime 初始化/READY 协议 QA，未上线。准确待办见 STATUS，不重开已通过历史任务。
+- 当前 R34：两计算节点 GPU 镜像已导入；真实单 T4 运算未验。管理员空盘迁移源码/实际控制链11项已验收，待单Policy更新与现场切换，未迁盘。准确待办见 STATUS，不重开已通过历史任务。
 - 统筹负责计划/审查/合流/QA/已授权现场集成，产品实现交原 worker。用户手动转发提示词，不自动联系其它会话，不自行新增 worker/子代理。派工写清并行部分及依赖。
 - 旧阶段记录原样归档于 docs/coordination/history/AGENTS-before-r34j.md，按具体问题查询，不作当前待办。
 
