@@ -12,12 +12,18 @@ def install(home, bin_dir):
     if target.is_symlink():
         raise ValueError("refusing symlink profile")
     marker = "# >>> lab workspace tools >>>"
+    dirs = [bin_dir, "/opt/node/bin", "/opt/jupyterlab/bin"]
+    # Preserve any existing PATH entries and only prepend the known missing
+    # image/tool directories. This runs after /etc/profile's non-root reset.
     block = (marker + "\n"
-             + "case \":$PATH:\" in\n"
-             + "  *:" + shlex.quote(bin_dir) + ":*) ;;\n"
-             + "  *) PATH=" + shlex.quote(bin_dir) + ":\"$PATH\" ;;\n"
-             + "esac\n"
-             + "export PATH\n"
+             + "prefix=\n"
+             + "for d in " + " ".join(shlex.quote(d) for d in dirs) + "; do\n"
+             + "  case \":$PATH:\" in\n"
+             + "    *:\"$d\":*) ;;\n"
+             + "    *) prefix=\"$prefix:$d\" ;;\n"
+             + "  esac\n"
+             + "done\n"
+             + "if [ -n \"$prefix\" ]; then PATH=\"${prefix#:}:$PATH\"; export PATH; fi\n"
              + "# <<< lab workspace tools <<<\n")
     lock_path = home / ".lab-workspace-cli.lock"
     with lock_path.open("a+") as lock:

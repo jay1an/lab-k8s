@@ -513,15 +513,15 @@ ${file("${path.module}/scripts/workspace-monitor.py")}
 WORKSPACE_MONITOR
     chmod 0755 /tmp/coder-bin/workspace-status.py /tmp/coder-bin/workspace-monitor.py
     cat > /tmp/coder-bin/workspace-status <<'WORKSPACE_STATUS_WRAPPER'
-    #!/bin/sh
-    if [ -t 1 ]; then
-      exec python3 /tmp/coder-bin/workspace-monitor.py "$@"
-    fi
-    case " $* " in
-      *" --format "*) exec python3 /tmp/coder-bin/workspace-monitor.py "$@" ;;
-    esac
-    exec python3 /tmp/coder-bin/workspace-monitor.py --format json "$@"
-    WORKSPACE_STATUS_WRAPPER
+#!/bin/sh
+if [ -t 1 ]; then
+  exec python3 /tmp/coder-bin/workspace-monitor.py "$@"
+fi
+case " $* " in
+  *" --format "*) exec python3 /tmp/coder-bin/workspace-monitor.py "$@" ;;
+esac
+exec python3 /tmp/coder-bin/workspace-monitor.py --format json "$@"
+WORKSPACE_STATUS_WRAPPER
     chmod 0755 /tmp/coder-bin/workspace-status
     python3 - "$HOME" /tmp/coder-bin <<'ENSURE_CLI_PATH' || echo 'workspace CLI PATH profile warning' >&2
 ${file("${path.module}/scripts/ensure_cli_path.py")}

@@ -17,7 +17,8 @@ def read_processes():
             continue
         pid = int(entry.name)
         try:
-            comm = (entry / "comm").read_text().strip()[:40]
+            comm = (entry / "comm").read_text(errors="ignore").strip()[:40]
+            comm = "".join(ch for ch in comm if ch >= " " and ch != chr(127))
             raw = (entry / "stat").read_text()
             rest = raw[raw.rfind(")") + 2:].split()
             state = rest[0]
@@ -42,17 +43,18 @@ def cpu_percent(pid, starttime, ticks, previous, elapsed, limit):
 
 def collect(processes, memory_limit, cpu_limit, expected_gpus, gpu_tool, volume):
     global LAST
-    elapsed = time.monotonic() - LAST.get("at", time.monotonic())
-    LAST = {"at": time.monotonic(), "procs": {p["pid"]: p for p in processes}}
-    previous = LAST.get("previous", {})
+    now = time.monotonic()
+    previous = LAST.get("procs", {})
+    previous_at = LAST.get("at")
+    elapsed = (now - previous_at) if previous_at else 0.0
     for process in processes:
         process["cpu_percent"] = cpu_percent(process["pid"], process["starttime"], process["ticks"],
                                              previous, elapsed, cpu_limit)
         process["rss_percent"] = round(process["rss"] / memory_limit * 100, 1) if memory_limit else None
-    LAST["previous"] = {p["pid"]: p for p in processes}
+    LAST = {"at": now, "procs": {p["pid"]: p for p in processes}}
     gpus_status, gpus = status.read_gpus(expected_gpus, gpu_tool)
     return {"processes": processes, "gpus_status": gpus_status, "gpus": gpus,
-            "volume": volume}
+            "volume": volume, "elapsed": elapsed}
 
 
 def units(value, suffix="B"):
@@ -69,26 +71,43 @@ def bar(percent, width=20):
     return "[" + "#" * filled + "-" * (width - filled) + "]"
 
 
+def meter(status, percent, unlimited=False):
+    if status == "unlimited":
+        return "[无上限]"
+    if status != "fresh" or percent is None:
+        return "[未知]"
+    return bar(percent)
+
+
 def render_text(document, process_document, sort="cpu", search=""):
     cpu, memory, disk = document["cpu"], document["memory"], document["disk"]
     lines = ["工作区资源监控  采样 %s" % document["collected_at"],
              "CPU  %s  %s vCPU / %s vCPU  %s" % (
-                 bar(cpu.get("usage_percent_of_limit")), cpu.get("usage_vcpu"),
-                 cpu.get("limit_vcpu"), cpu.get("status")),
+                 meter(cpu.get("status"), cpu.get("usage_percent_of_limit")),
+                 cpu.get("usage_vcpu"), cpu.get("limit_vcpu"), cpu.get("status")),
              "内存 %s  %s / %s（含缓存 %s）%s" % (
-                 bar((memory.get("used_bytes") or 0) / memory["limit_bytes"] * 100) if memory.get("limit_bytes") else "[无上限]",
+                 meter(memory.get("status"),
+                       (memory.get("used_bytes") or 0) / memory["limit_bytes"] * 100
+                       if memory.get("limit_bytes") and memory.get("status") == "fresh" else None),
                  units(memory.get("used_bytes")), units(memory.get("limit_bytes")),
                  memory.get("includes_cache"), memory.get("status")),
              "个人盘 %s：%s / %s，可用 %s" % (disk.get("path"), units(disk.get("used_bytes")),
                                             units(disk.get("total_bytes")), units(disk.get("available_bytes")))]
+    gs = process_document["gpus_status"]
     lines.append("GPU 状态：%s（预期 %s，可见 %d）" % (
-        process_document["gpus_status"], document.get("expected_gpus"), len(process_document["gpus"])))
-    if not process_document["gpus"]:
+        gs, document.get("expected_gpus"), len(process_document["gpus"])))
+    if gs == "none":
         lines.append("  未分配 GPU")
-    for gpu in process_document["gpus"]:
-        lines.append("  %s  %s  显存 %s / %s  利用率 %s%%" % (
-            gpu.get("uuid"), gpu.get("model"), units(gpu.get("memory_used_bytes")),
-            units(gpu.get("memory_total_bytes")), gpu.get("utilization_percent")))
+    elif gs != "fresh":
+        lines.append("  GPU 无法采集或与分配不符，不展示卡详情")
+    else:
+        for gpu in process_document["gpus"]:
+            used, total = gpu.get("memory_used_bytes"), gpu.get("memory_total_bytes")
+            pct = used / total * 100 if used is not None and total else None
+            lines.append("  %s  %s  显存 %s / %s %s  利用率 %s%%" % (
+                gpu.get("uuid") or "未知", gpu.get("model") or "未知", units(used),
+                units(total), meter("fresh", pct) if pct is not None else "[未知]",
+                "未知" if gpu.get("utilization_percent") is None else gpu.get("utilization_percent")))
     processes = [p for p in process_document["processes"] if search.lower() in (p["comm"] or "").lower()]
     key = "rss" if sort == "mem" else "cpu_percent"
     processes.sort(key=lambda p: p.get(key) or 0, reverse=True)
@@ -103,34 +122,54 @@ def render_text(document, process_document, sort="cpu", search=""):
 
 def tui(stdscr, args):
     curses.curs_set(0); stdscr.nodelay(True); stdscr.timeout(100)
-    paused = False; sort = "cpu"; search = ""; query = None; offset = 0; message = ""
+    paused = False; sort = getattr(args, "sort", "cpu"); search = getattr(args, "search", "")
+    query = None; offset = 0; message = ""
+    last_document = None; last_process_document = None
     while True:
-        processes = read_processes()
         document = status.sample(args.cgroup_root, args.home, args.expected_gpus,
                                  args.interval, args.gpu_tool, args.volume)
         document["expected_gpus"] = args.expected_gpus
-        process_document = collect(processes, document["memory"].get("limit_bytes"),
+        process_document = collect(read_processes(), document["memory"].get("limit_bytes"),
                                    document["cpu"].get("limit_vcpu"), args.expected_gpus,
                                    args.gpu_tool, args.volume)
         if not paused:
-            last_document = document
+            last_document, last_process_document = document, process_document
         else:
-            document = last_document
+            document, process_document = last_document, last_process_document
         stdscr.erase()
         height, width = stdscr.getmaxyx()
+        if document is None:
+            stdscr.refresh(); continue
         cpu, memory, disk = document["cpu"], document["memory"], document["disk"]
-        header = "工作区资源监控 (q 退出, 空格暂停, c/C CPU, m/M 内存, / 搜索, ↑↓ 滚动) " + message
+        header = "工作区资源监控 q退出 空格暂停 c/C CPU m/M 内存 /搜索 ↑↓滚动 " + message
         stdscr.addnstr(0, 0, header, max(1, width - 1), curses.A_BOLD)
-        stdscr.addnstr(1, 0, "CPU %s %s/%s vCPU" % (bar(cpu.get("usage_percent_of_limit")), cpu.get("usage_vcpu"), cpu.get("limit_vcpu")), max(1, width - 1))
-        stdscr.addnstr(2, 0, "内存 %s %s/%s 盘 %s/%s" % (bar((memory.get("used_bytes") or 0) / memory["limit_bytes"] * 100) if memory.get("limit_bytes") else "[无上限]", units(memory.get("used_bytes")), units(memory.get("limit_bytes")), units(disk.get("used_bytes")), units(disk.get("total_bytes"))), max(1, width - 1))
-        gline = "GPU %s 预期%s 可见%d" % (process_document["gpus_status"], args.expected_gpus, len(process_document["gpus"]))
-        for gpu in process_document["gpus"][:2]:
-            gline += " | %s %s %s/%s" % (gpu.get("uuid"), gpu.get("model")[:12], units(gpu.get("memory_used_bytes")), units(gpu.get("memory_total_bytes")))
-        stdscr.addnstr(3, 0, gline, max(1, width - 1))
+        stdscr.addnstr(1, 0, "CPU %s %s/%s vCPU" % (
+            meter(cpu.get("status"), cpu.get("usage_percent_of_limit")),
+            cpu.get("usage_vcpu"), cpu.get("limit_vcpu")), max(1, width - 1))
+        mem_pct = ((memory.get("used_bytes") or 0) / memory["limit_bytes"] * 100
+                   if memory.get("limit_bytes") and memory.get("status") == "fresh" else None)
+        stdscr.addnstr(2, 0, "内存 %s %s/%s 盘 %s/%s" % (
+            meter(memory.get("status"), mem_pct), units(memory.get("used_bytes")),
+            units(memory.get("limit_bytes")), units(disk.get("used_bytes")),
+            units(disk.get("total_bytes"))), max(1, width - 1))
+        gs = process_document["gpus_status"]
+        if gs == "fresh":
+            for index, gpu in enumerate(process_document["gpus"]):
+                used, total = gpu.get("memory_used_bytes"), gpu.get("memory_total_bytes")
+                pct = used / total * 100 if used is not None and total else None
+                util = gpu.get("utilization_percent")
+                stdscr.addnstr(3 + min(index, 3), 0, "GPU %s %s 显存 %s/%s %s 利用率 %s%%" % (
+                    gpu.get("uuid") or "未知", gpu.get("model") or "未知", units(used), units(total),
+                    meter("fresh", pct) if pct is not None else "[未知]",
+                    "未知" if util is None else util), max(1, width - 1))
+        elif gs == "none":
+            stdscr.addnstr(3, 0, "GPU 未分配（预期 0）", max(1, width - 1))
+        else:
+            stdscr.addnstr(3, 0, "GPU 无法采集或与分配不符（%s），不展示卡详情" % gs, max(1, width - 1))
         stdscr.addnstr(4, 0, "  PID   程序                  CPU%   RSS        占比  状态", max(1, width - 1))
         visible = [p for p in process_document["processes"] if search.lower() in (p["comm"] or "").lower()]
         visible.sort(key=lambda p: p.get("rss" if sort == "mem" else "cpu_percent") or 0, reverse=True)
-        rows = max(1, height - 6)
+        rows = max(1, height - 5)
         offset = max(0, min(offset, max(0, len(visible) - rows)))
         for index, process in enumerate(visible[offset:offset + rows]):
             stdscr.addnstr(5 + index, 0, "  %-5d %-20s %5.1f %-11s %5s%% %s" % (
@@ -140,7 +179,8 @@ def tui(stdscr, args):
         if query is not None:
             curses.echo(); stdscr.timeout(-1)
             try:
-                stdscr.addnstr(height - 1, 0, "搜索: ", max(1, width - 1)); search = stdscr.getstr(height - 1, 6, 40).decode(errors="ignore")
+                stdscr.addnstr(height - 1, 0, "搜索: ", max(1, width - 1))
+                search = stdscr.getstr(height - 1, 6, 40).decode(errors="ignore")
             except (curses.error, EOFError):
                 pass
             query = None; curses.noecho(); stdscr.timeout(100); continue
@@ -173,29 +213,53 @@ def main():
     parser.add_argument("--expected-gpus", type=int, default=int(os.environ.get("EXPECTED_GPUS", "0")))
     parser.add_argument("--gpu-tool", default=os.environ.get("NVIDIA_SMI", "nvidia-smi"))
     parser.add_argument("--interval", type=float, default=2.0)
+    parser.add_argument("--period", type=float, default=None,
+                        help="refresh period for --watch; defaults to --interval")
     parser.add_argument("--format", choices=("json", "text"), default=None)
     parser.add_argument("--watch", action="store_true")
     parser.add_argument("--sort", choices=("cpu", "mem"), default="cpu")
     parser.add_argument("--search", default="")
     args = parser.parse_args()
-    interactive = sys.stdout.isatty() and args.format is None
-    if interactive:
+    args.period = args.period if args.period is not None else args.interval
+    interactive = sys.stdout.isatty() and args.format is None and not args.watch
+    if interactive or (sys.stdout.isatty() and args.format is None):
         try:
             curses.wrapper(tui, args)
         except KeyboardInterrupt:
             pass
         return 0
-    document = status.sample(args.cgroup_root, args.home, args.expected_gpus, args.interval,
-                             args.gpu_tool, args.volume)
-    document["expected_gpus"] = args.expected_gpus
-    if args.format == "json":
-        import json
-        print(json.dumps(document, sort_keys=True))
-        return 0
-    process_document = collect(read_processes(), document["memory"].get("limit_bytes"),
-                               document["cpu"].get("limit_vcpu"), args.expected_gpus,
-                               args.gpu_tool, args.volume)
-    print(render_text(document, process_document, args.sort, args.search))
+    stop = False
+
+    def handler(*_):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, handler)
+    signal.signal(signal.SIGINT, handler)
+
+    def frame():
+        document = status.sample(args.cgroup_root, args.home, args.expected_gpus,
+                                 args.interval, args.gpu_tool, args.volume)
+        document["expected_gpus"] = args.expected_gpus
+        if args.format == "json":
+            import json
+            return json.dumps(document, sort_keys=True)
+        first = read_processes()
+        collect(first, document["memory"].get("limit_bytes"), document["cpu"].get("limit_vcpu"),
+                args.expected_gpus, args.gpu_tool, args.volume)
+        time.sleep(min(0.2, max(args.interval, 0.05)))
+        process_document = collect(read_processes(), document["memory"].get("limit_bytes"),
+                                   document["cpu"].get("limit_vcpu"), args.expected_gpus,
+                                   args.gpu_tool, args.volume)
+        return render_text(document, process_document, args.sort, args.search)
+
+    while not stop:
+        print(frame(), flush=True)
+        if not args.watch:
+            break
+        deadline = time.monotonic() + args.period
+        while time.monotonic() < deadline and not stop:
+            time.sleep(min(0.1, deadline - time.monotonic()))
     return 0
 
 

@@ -22,6 +22,17 @@ def main():
         (home/".bash_profile").unlink(); run(home,bin)
         out=subprocess.run(["/bin/bash","-lc","echo \"$CUSTOM_PATH_MARK\""],env={**os.environ,"HOME":str(home)},text=True,capture_output=True)
         assert "1" in out.stdout
+    # Known image /etc/profile reset must not drop /opt/node/bin or
+    # /opt/jupyterlab/bin; the user's custom entry must survive.
+    with tempfile.TemporaryDirectory() as td:
+        home=pathlib.Path(td); bindir=home/"bin"; bindir.mkdir()
+        env={**os.environ,"HOME":str(home),"PATH":"/opt/node/bin:/opt/jupyterlab/bin:/usr/local/bin:/usr/bin:/bin"}
+        assert run(home,bindir).returncode==0
+        shell='PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games; export PATH; . "$HOME/.profile"; printf "%s" "$PATH"'
+        out=subprocess.run(["/bin/bash","--noprofile","--norc","-c",shell],env=env,text=True,capture_output=True)
+        paths=out.stdout.split(":")
+        assert all(x in paths for x in (str(bindir),"/opt/node/bin","/opt/jupyterlab/bin")),paths
+
     # concurrent creation does not duplicate the managed block
     with tempfile.TemporaryDirectory() as td:
         home=pathlib.Path(td); bin=home/"bin"; bin.mkdir()
