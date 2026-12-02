@@ -1,26 +1,19 @@
-# GPU dev candidate (R33)
+# GPU dev build (R33F)
 
-- Image: `lab.local/gpu-dev:r33`
-- ID: `sha256:2718f50e26bc...` (buildah image id at export time)
-- OCI: `/home/jay1an/coder/target-r33/gpu-dev.oci.tar` (13G)
-- Base: accepted `lab.local/cuda-dev:r15s` (PyTorch 2.7.1+cu128, CUDA 12.8, Python 3.13)
-- UI tools copied from `cpu-dev:r15k`: `/opt/code-server`, `/opt/jupyterlab`, `/opt/node`,
-  `/opt/lab-tools`; `workspace-status`/`workspace-monitor` installed under `/opt/lab-tools`.
-- Cached `nvidia-cusparselt-cu12==0.7.1` installed from `/opt/wheelhouse` (fixes
-  `libcusparseLt.so.0`); no new download.
+`build.sh` is the reproducible assembly: cached `cpu-dev:r15k` supplies the Debian UI/Jupyter/
+tini/nss_wrapper tree; cached `cuda-dev:r15s` supplies `/opt/python`, `/opt/py313` and
+`/usr/local/cuda-12.8`. It fails closed if a cached image or input is absent; no network.
 
-## Smoke (UID 31011/31012, no GPU)
-
-```text
-torch 2.7.1+cu128, CUDA 12.8, cuda.is_available()=False  (no GPU on build host)
-code-server works
-workspace-status JSON works
-jupyter: currently fails: /usr/local/bin/jupyter execs /opt/jupyterlab/bin/python,
-which is missing in this image. Needs a short follow-up (point to /opt/py313/bin/python3
-and ensure jupyterlab packages are present) before W3 registers Jupyter.
+```sh
+./build.sh lab.local/gpu-dev:r33f
 ```
 
-No nvidia-smi/GPU is available on the build host, so `gpu-dev` is **not** a verified GPU
-workspace; T4 allocation/real tensor test remains a joint field step. A real smoke must run
-`torch.cuda.is_available()`, device count/model, and a small tensor add + synchronize on the
-allocated T4.
+Inputs (for W3): `build.sh`, `workspace-status.py`, `workspace-monitor.py`.
+Expected interfaces: `/usr/bin/tini`, `/bin/sh`, `/bin/bash`,
+`/usr/local/lib/libnss_wrapper.so`, Jupyter launcher `/usr/local/bin/jupyter`
+(execs `/opt/jupyterlab/bin/python -m jupyterlab`), `code-server`, `workspace-status`,
+`workspace-monitor`, `/opt/py313/bin/python3`, `/usr/local/cuda/lib64`.
+
+The final r33f smoke showed Jupyter 4.6.6 and tini/nss_wrapper present, but `torch` was missing
+in that assembled image; see `docs/reports/W1-R33F.md`. Do not register until a torch import
+and real Jupyter HTTP check pass in one image.
