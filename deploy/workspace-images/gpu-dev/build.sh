@@ -14,6 +14,7 @@ buildah rm "$c2" >/dev/null
 c3=$(buildah from "$BASE_CUDA")
 buildah run "$c3" -- tar -C /opt -cf - python py313 wheelhouse > "$WORK/cuda-opt.tar"
 buildah run "$c3" -- tar -C /usr/local -cf - cuda-12.8 > "$WORK/cuda-libs.tar"
+buildah run "$c3" -- tar -C /usr/lib/x86_64-linux-gnu -cf - libnccl.so.2 libnccl.so.2.25.1 > "$WORK/nccl.tar"
 buildah rm "$c3" >/dev/null
 c=$(buildah from "$BASE_CPU")
 buildah config --user 0 "$c"
@@ -22,6 +23,7 @@ buildah add "$c" "$WORK/ui.tar" /opt
 buildah add "$c" "$WORK/jupyter.tar" /usr/local/bin
 buildah add "$c" "$WORK/cuda-opt.tar" /opt
 buildah add "$c" "$WORK/cuda-libs.tar" /usr/local
+buildah add "$c" "$WORK/nccl.tar" /usr/lib/x86_64-linux-gnu
 buildah run "$c" -- /bin/sh -c 'ln -sf /usr/local/cuda-12.8 /usr/local/cuda'
 buildah run "$c" -- /bin/sh -lc '/opt/py313/bin/python3 -m pip install --no-index --find-links /opt/wheelhouse nvidia-cusparselt-cu12==0.7.1'
 buildah copy "$c" "$(dirname "$0")/workspace-status.py" /opt/lab-tools/workspace-observability/workspace-status.py
