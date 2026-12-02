@@ -1,0 +1,23 @@
+{
+  "allow": true,
+  "reservation": {"id": "00000000-0000-4000-8000-000000000001"},
+  "spec_revision": 1,
+  "gpu": {
+    "type_id": "tesla-t4-16gb",
+    "count": 1,
+    "node_selector": {"lab.example/gpu-model": "Tesla-T4"},
+    "visible_memory_bytes": 16106127360,
+    "nominal_memory_bytes": 17179869184,
+    "whole_card": true,
+    "mixed_card_node": false
+  },
+  "helper_output": {
+    "gpu_type_id": "tesla-t4-16gb",
+    "gpu_count": "1",
+    "gpu_node_selector_json": "{\"lab.example/gpu-model\":\"Tesla-T4\"}",
+    "gpu_visible_memory_bytes": "16106127360",
+    "gpu_nominal_memory_bytes": "17179869184",
+    "gpu_whole_card": "true",
+    "gpu_mixed_card_node": "false"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "lab.r33-gpu-pilot.inputs.v1",
+  "status": "INCOMPLETE",
+  "notes": "No real UUID/version/Secret is in this file. Fill from the centrally created template/user; preflight refuses placeholders.",
+  "admin_coder_user_id": null,
+  "member": {
+    "coder_user_id": null,
+    "username": null,
+    "cpu_millicores": 1000,
+    "memory_bytes": 2147483648,
+    "gpu_standard": 1,
+    "gpu_type_id": "tesla-t4-16gb",
+    "gpu_count": 1,
+    "pool": "gpu-standard"
+  },
+  "template": {
+    "template_id": null,
+    "template_version_id": null,
+    "pool": "gpu-standard",
+    "gpu_type_id": "tesla-t4-16gb",
+    "gpu_count": 1,
+    "cpu_millicores": 1000,
+    "memory_bytes": 2147483648,
+    "whole_card": true,
+    "mixed_card_node": false
+  },
+  "grant": {
+    "max_cpu_millicores": 1000,
+    "max_memory_bytes": 2147483648,
+    "max_gpu_standard": 1,
+    "max_gpu_type_id": "tesla-t4-16gb",
+    "duration_seconds": 3600
+  },
+  "trusted_inventory": {
+    "source": "resources snapshot via POST /internal/v1/gpu-types/refresh",
+    "type_id": "tesla-t4-16gb",
+    "node_selector": {"lab.example/gpu-model": "Tesla-T4"},
+    "visible_memory_bytes": 16106127360,
+    "nominal_memory_bytes": 17179869184
+  },
+  "do_not": ["write a Grant/reservation with SQL", "mark capacity READY by hand", "use a CPU template option as GPU authorization", "inject NVIDIA_VISIBLE_DEVICES=all"]
+}
