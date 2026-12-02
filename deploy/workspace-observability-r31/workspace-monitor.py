@@ -140,46 +140,73 @@ def tui(stdscr, args):
         height, width = stdscr.getmaxyx()
         if document is None:
             stdscr.refresh(); continue
+
+        def put(row, text):
+            if 0 <= row < height and width > 0:
+                stdscr.addnstr(row, 0, str(text), max(1, width - 1))
+
         cpu, memory, disk = document["cpu"], document["memory"], document["disk"]
-        header = "工作区资源监控 q退出 空格暂停 c/C CPU m/M 内存 /搜索 ↑↓滚动 " + message
-        stdscr.addnstr(0, 0, header, max(1, width - 1), curses.A_BOLD)
-        stdscr.addnstr(1, 0, "CPU %s %s/%s vCPU" % (
-            meter(cpu.get("status"), cpu.get("usage_percent_of_limit")),
-            cpu.get("usage_vcpu"), cpu.get("limit_vcpu")), max(1, width - 1))
+        if height < 5:
+            put(0, "窗口过小 %dx%d  q/Ctrl-C 退出" % (width, height))
+            put(1, "CPU %s/%s  内存 %s" % (cpu.get("usage_vcpu"), cpu.get("limit_vcpu"),
+                                           units(memory.get("used_bytes"))))
+            stdscr.refresh()
+            key = stdscr.getch()
+            if key in (ord("q"), 27, 3):
+                return
+            continue
+        put(0, "工作区资源监控 q退出 空格暂停 c/C CPU m/M 内存 /搜索 ↑↓滚动 " + message)
+        put(1, "CPU %s %s/%s vCPU" % (meter(cpu.get("status"), cpu.get("usage_percent_of_limit")),
+                                      cpu.get("usage_vcpu"), cpu.get("limit_vcpu")))
         mem_pct = ((memory.get("used_bytes") or 0) / memory["limit_bytes"] * 100
                    if memory.get("limit_bytes") and memory.get("status") == "fresh" else None)
-        stdscr.addnstr(2, 0, "内存 %s %s/%s 盘 %s/%s" % (
-            meter(memory.get("status"), mem_pct), units(memory.get("used_bytes")),
-            units(memory.get("limit_bytes")), units(disk.get("used_bytes")),
-            units(disk.get("total_bytes"))), max(1, width - 1))
+        put(2, "内存 %s %s/%s 盘 %s/%s" % (meter(memory.get("status"), mem_pct),
+                                          units(memory.get("used_bytes")),
+                                          units(memory.get("limit_bytes")),
+                                          units(disk.get("used_bytes")), units(disk.get("total_bytes"))))
         gs = process_document["gpus_status"]
+        gpu_lines = []
         if gs == "fresh":
-            for index, gpu in enumerate(process_document["gpus"]):
+            for gpu in process_document["gpus"]:
                 used, total = gpu.get("memory_used_bytes"), gpu.get("memory_total_bytes")
                 pct = used / total * 100 if used is not None and total else None
                 util = gpu.get("utilization_percent")
-                stdscr.addnstr(3 + min(index, 3), 0, "GPU %s %s 显存 %s/%s %s 利用率 %s%%" % (
+                gpu_lines.append("GPU %s %s 显存 %s/%s %s 利用率 %s%%" % (
                     gpu.get("uuid") or "未知", gpu.get("model") or "未知", units(used), units(total),
                     meter("fresh", pct) if pct is not None else "[未知]",
-                    "未知" if util is None else util), max(1, width - 1))
+                    "未知" if util is None else util))
         elif gs == "none":
-            stdscr.addnstr(3, 0, "GPU 未分配（预期 0）", max(1, width - 1))
+            gpu_lines = ["GPU 未分配（预期 0）"]
         else:
-            stdscr.addnstr(3, 0, "GPU 无法采集或与分配不符（%s），不展示卡详情" % gs, max(1, width - 1))
-        stdscr.addnstr(4, 0, "  PID   程序                  CPU%   RSS        占比  状态", max(1, width - 1))
+            gpu_lines = ["GPU 无法采集或与分配不符（%s），不展示卡详情" % gs]
+        available = max(0, height - 5 - 1)  # top 3 + process header + footer, at least 1 table row
+        shown = gpu_lines[:available]
+        if len(gpu_lines) > available:
+            if available == 0:
+                shown = []
+                put(3, "GPU 区不可见（窗口不足），共 %d 行" % len(gpu_lines))
+            else:
+                shown = gpu_lines[:available - 1] + ["…还有 %d 张卡未显示（窗口不足）" % (len(gpu_lines) - (available - 1))]
+        for index, line in enumerate(shown):
+            put(3 + index, line)
+        header_row = 3 + len(shown if available else 1)
+        if available == 0:
+            header_row = 4
+        put(header_row, "  PID   程序                  CPU%   RSS        占比  状态")
         visible = [p for p in process_document["processes"] if search.lower() in (p["comm"] or "").lower()]
         visible.sort(key=lambda p: p.get("rss" if sort == "mem" else "cpu_percent") or 0, reverse=True)
-        rows = max(1, height - 5)
+        rows = max(0, height - 1 - (header_row + 1))
         offset = max(0, min(offset, max(0, len(visible) - rows)))
         for index, process in enumerate(visible[offset:offset + rows]):
-            stdscr.addnstr(5 + index, 0, "  %-5d %-20s %5.1f %-11s %5s%% %s" % (
+            put(header_row + 1 + index, "  %-5d %-20s %5.1f %-11s %5s%% %s" % (
                 process["pid"], process["comm"][:20], process["cpu_percent"], units(process["rss"]),
-                process["rss_percent"], process["state"]), max(1, width - 1))
+                process["rss_percent"], process["state"]))
+        put(height - 1, "q退出 空格暂停 c/m排序 /搜索 ↑↓滚动")
         stdscr.refresh()
         if query is not None:
             curses.echo(); stdscr.timeout(-1)
             try:
-                stdscr.addnstr(height - 1, 0, "搜索: ", max(1, width - 1))
+                put(height - 1, "搜索: ")
                 search = stdscr.getstr(height - 1, 6, 40).decode(errors="ignore")
             except (curses.error, EOFError):
                 pass

@@ -1,3 +1,4 @@
+import tempfile
 import importlib.util, json, os, pathlib, pty, select, struct, subprocess, sys, termios, time, unittest, fcntl
 HERE=pathlib.Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("monitor", HERE/"workspace-monitor.py")
@@ -61,6 +62,36 @@ class Tests(unittest.TestCase):
         unavailable = mon.render_text(doc, {"processes":[],"gpus_status":"unavailable","gpus":[]})
         self.assertNotIn("未分配", unavailable); self.assertNotIn("无上限", unavailable)
         self.assertIn("未知", unavailable)
+
+    def test_tui_gpu_rows_and_tiny_resize(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        gpus = [{"uuid":"GPU-a","model":"M","memory_used_bytes":10,"memory_total_bytes":100,"utilization_percent":5},
+                {"uuid":"GPU-b","model":"M","memory_used_bytes":20,"memory_total_bytes":200,"utilization_percent":7}]
+        doc = {"collected_at":"x","expected_gpus":2,"cpu":{"status":"fresh","limit_vcpu":2,"usage_vcpu":0.1,"usage_percent_of_limit":5},"memory":{"status":"fresh","limit_bytes":1024**3,"used_bytes":1024**2,"includes_cache":True},"disk":{"status":"fresh","path":"/x","total_bytes":1024**3,"used_bytes":1024**2,"available_bytes":1024**3-1024**2}}
+        class Window:
+            def __init__(self, sizes): self.sizes=list(sizes); self.lines=[]; self.keys=[-1]*(len(sizes)-1)+[ord("q")]
+            def nodelay(self,*_): pass
+            def timeout(self,*_): pass
+            def erase(self): self.lines=[]
+            def getmaxyx(self): return self.sizes.pop(0) if len(self.sizes)>1 else self.sizes[0]
+            def addnstr(self,row,col,value,*_):
+                if row < 0 or row >= self.getmaxyx()[0]: raise AssertionError("row outside screen: %s" % row)
+                self.lines.append((row,value))
+            def refresh(self): pass
+            def getch(self): return self.keys.pop(0) if self.keys else ord("q")
+        window=Window([(30,100),(8,40),(30,100)])
+        opts=SimpleNamespace(cgroup_root="/tmp",home="/tmp",expected_gpus=2,interval=0,gpu_tool="unused",volume="v")
+        with patch.object(mon.curses,"curs_set"), patch.object(mon.status,"sample",return_value=doc), patch.object(mon,"read_processes",return_value=[]), patch.object(mon.status,"read_gpus",return_value=("fresh",gpus)):
+            mon.tui(window,opts)
+        gpu_rows=[row for row,text in window.lines if "GPU-a" in text or "GPU-b" in text]
+        self.assertEqual(len(set(gpu_rows)),2,gpu_rows)
+        header=[row for row,text in window.lines if "PID" in text]
+        self.assertTrue(all(row > max(gpu_rows) for row in header))
+        tiny=Window([(4,40)])
+        with patch.object(mon.curses,"curs_set"), patch.object(mon.status,"sample",return_value=doc), patch.object(mon,"read_processes",return_value=[]), patch.object(mon.status,"read_gpus",return_value=("fresh",gpus)):
+            mon.tui(tiny,opts)
+        self.assertTrue(all(0 <= row < 4 for row,_ in tiny.lines))
 
     def test_json_has_no_process_table(self):
         result=subprocess.run([sys.executable,str(HERE/"workspace-monitor.py"),"--format","json","--interval","0"],capture_output=True,text=True)
