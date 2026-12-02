@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: home-913005ccde2e4ecca9878dd770bcaf98
+  namespace: coder-u-913005cc-de2e-4ecc-a987-8dd770bcaf98
+  labels:
+    lab.example/owner-id: 913005cc-de2e-4ecc-a987-8dd770bcaf98
+    lab.example/managed-by: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+    lab.example/home-backend: longhorn
+spec:
+  accessModes:
+  - ReadWriteMany
+  storageClassName: lab-home-longhorn
+  volumeName: lab-home-913005ccde2e4ecca9878dd770bcaf98-r34
+  resources:
+    requests:
+      storage: 100Gi
+  volumeMode: Filesystem

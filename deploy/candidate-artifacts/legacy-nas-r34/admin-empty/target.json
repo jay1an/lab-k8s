@@ -1,0 +1,7 @@
+{
+  "claim": "home-913005ccde2e4ecca9878dd770bcaf98",
+  "volume": "lab-home-913005ccde2e4ecca9878dd770bcaf98-r34",
+  "storage_class": "lab-home-longhorn",
+  "csi_driver": "driver.longhorn.io",
+  "desired_bytes": 107374182400
+}

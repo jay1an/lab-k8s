@@ -1,0 +1,33 @@
+{
+  "provenance": {
+    "kind": "user-provided terminal output",
+    "received_date": "2026-12-02",
+    "timezone": "Asia/Singapore",
+    "tool_version": "r34g-metadata-only",
+    "host": "lab-control-01",
+    "root_command_completed_by_user": true,
+    "file_payloads_read": false
+  },
+  "home": {
+    "root": "/data/lab-storage-platform/users/913005ccde2e4ecca9878dd770bcaf98/home",
+    "root_metadata": {"exists": true, "kind": "directory", "uid": 10000, "gid": 10000, "mode": "0o700", "apparent_bytes": 4096},
+    "complete": true,
+    "counts": {"files": 0, "directories": 0, "symlinks": 0, "hidden_entries": 0, "other": 0},
+    "owner_pairs": [], "modes": [], "apparent_bytes": 0, "allocated_bytes": 0,
+    "errors": 0, "limited": false
+  },
+  "legacy_backup": {
+    "root": "/data/lab-longhorn-backup",
+    "root_metadata": {"exists": true, "kind": "directory", "uid": 0, "gid": 0, "mode": "0o750", "apparent_bytes": 4096},
+    "complete": true,
+    "counts": {"files": 21, "directories": 42, "symlinks": 0, "hidden_entries": 1, "other": 0},
+    "owner_pairs": ["0:0"], "modes": ["0o600", "0o644", "0o700"],
+    "apparent_bytes": 243098, "allocated_bytes": 315392, "errors": 0, "limited": false
+  },
+  "protected_metadata": {
+    "/etc/lab-storage/executor.json": {"exists": true, "kind": "file", "uid": 0, "gid": 0, "mode": "0o600", "apparent_bytes": 1159},
+    "/etc/exports.d": {"exists": true, "kind": "directory", "uid": 0, "gid": 0, "mode": "0o755", "apparent_bytes": 4096},
+    "/etc/systemd/system/lab-nas-legacy-address.service": {"exists": true, "kind": "file", "uid": 0, "gid": 0, "mode": "0o644", "apparent_bytes": 292}
+  },
+  "data_mount": {"target": "/data", "fstype": "ext4", "uuid": "885c6f80-ad07-4926-a066-46a997e380d8"}
+}

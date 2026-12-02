@@ -1,0 +1,22 @@
+{
+  "state": "candidate_pending_migration_review",
+  "mode": "empty-source-only",
+  "owner": "913005cc-de2e-4ecc-a987-8dd770bcaf98",
+  "username": "r8-admin",
+  "uid": 10000,
+  "gid": 10000,
+  "desired_bytes": 107374182400,
+  "source_evidence": "docs/coordination/evidence/R34/control-host-metadata-20261202.json",
+  "source_must_be_freshly_rechecked_empty_under_gate": true,
+  "old_pv": "lab-home-913005ccde2e4ecca9878dd770bcaf98",
+  "old_claim": "home-913005ccde2e4ecca9878dd770bcaf98",
+  "old_namespace": "coder-u-913005cc-de2e-4ecc-a987-8dd770bcaf98",
+  "new_volume": "lab-home-913005ccde2e4ecca9878dd770bcaf98-r34",
+  "backup_target_name": "nas-main",
+  "temporary_quota_change_required": false,
+  "requires_new_policy_schema_27_before_begin": true,
+  "create_canonical_pvc_only_after_old_claim_is_retained_and_removed": true,
+  "keep_old_pv_and_source_until_ready": true,
+  "generic_nonempty_copy_approved": false,
+  "executed": false
+}
