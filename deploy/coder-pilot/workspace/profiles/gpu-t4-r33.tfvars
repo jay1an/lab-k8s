@@ -9,7 +9,10 @@ image_catalog = {
 }
 default_environment    = "gpu-t4-pytorch-r33"
 enable_vscode_web      = true
-enable_jupyterlab      = false
+enable_jupyterlab      = true
+environment_jupyterlab = {
+  "gpu-t4-pytorch-r33" = true
+}
 default_cpu            = "1"
 default_memory         = "2"
 available_gpu_model    = "Tesla-T4"
@@ -18,5 +21,7 @@ gpu_model              = "Tesla-T4"
 gpu_pool               = "gpu-standard"
 scratch_storage_class  = ""
 enable_public_volumes  = false
-public_volume_claims   = {}
+public_volume_claims = {
+  "0a985f29-705f-46bb-bf6d-caf0e8915d62" = ["models", "datasets"]
+}
 coder_public_gateway_ip = "192.168.1.205"

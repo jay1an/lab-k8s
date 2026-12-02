@@ -12,6 +12,8 @@ def check(path, allow_placeholder=False):
         "available_gpu_count": 'available_gpu_count    = 1',
         "gpu_pool": 'gpu_pool               = "gpu-standard"',
         "environment": 'default_environment    = "gpu-t4-pytorch-r33"',
+        "jupyter mapping": '"gpu-t4-pytorch-r33" = true',
+        "public claims": '"0a985f29-705f-46bb-bf6d-caf0e8915d62" = ["models", "datasets"]',
     }
     for name, line in required.items():
         if line not in text:
@@ -25,11 +27,16 @@ def check(path, allow_placeholder=False):
         problems.append("BLOCKED: image digest is still the placeholder")
     if len(re.findall(r'sha256:[0-9a-f]{64}', text)) < 2:
         problems.append("profile needs pinned image digests")
+    main = (pathlib.Path(path).resolve().parents[1] / "main.tf").read_text()
+    if "for_each = toset(local.public_claims)" not in main or "read_only  = true" not in main:
+        problems.append("template must mount approved public claims read-only")
+    if "environment_jupyterlab[local.environment]" not in main:
+        problems.append("template must use the environment Jupyter capability map")
     return problems
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--profile", default=str(pathlib.Path(__file__).with_name("gpu-t4-r33.tfvars")))
+    ap.add_argument("--profile", default=str(pathlib.Path(__file__).resolve().parents[2] / "coder-pilot/workspace/profiles/gpu-t4-r33.tfvars"))
     ap.add_argument("--allow-placeholder", action="store_true")
     a = ap.parse_args()
     problems = check(a.profile, a.allow_placeholder)

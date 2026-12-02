@@ -14,9 +14,13 @@ PV/PVC or workspace. Placeholders must be replaced by the coordinator.
   `lab.example/gpu-model=Tesla-T4`, `gpu_visible_memory_bytes=16106127360`,
   `gpu_whole_card=true`, `gpu_mixed_card_node=false`.
 - W3 profile: `deploy/coder-pilot/workspace/profiles/gpu-t4-r33.tfvars` and
-  `environment-catalog-r33-gpu.yaml`. Current CPU profile/template version is
-  untouched; this is a new independent template version, not an edit of the
-  active CPU 68050cc3 version.
+  `environment-catalog-r33-gpu.yaml`. It maps the GPU environment to Jupyter
+  and grants only the synthetic/approved owner `0a985f29-...` both read-only
+  public claims. Render the final owner/image with
+  `python3 render_gpu_profile.py --owner <uuid> --image <digest> --out <file>`;
+  the base profile's placeholder is deliberately refused by the validator.
+  Current CPU profile/template version is untouched; this is a new independent
+  template version, not an edit of the active CPU 68050cc3 version.
 - Pilot owner: r22a (validated UUID filled by coordinator); Home stays the
   existing Longhorn RWX `/home/<short-name>`; `/models` and `/datasets` remain
   read-only; Scratch/old SSD disabled; monitor/terminal profile unchanged.
