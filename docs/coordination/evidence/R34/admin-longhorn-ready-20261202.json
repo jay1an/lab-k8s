@@ -1,0 +1,25 @@
+{
+  "owner": "913005cc-de2e-4ecc-a987-8dd770bcaf98",
+  "status": "READY",
+  "backend_kind": "longhorn",
+  "initialized": true,
+  "uid": 10000,
+  "gid": 10000,
+  "capacity_bytes": 107374182400,
+  "PV_name": "lab-home-913005ccde2e4ecca9878dd770bcaf98-r34",
+  "CSI_handle": "lab-home-913005ccde2e4ecca9878d-ea93c76f",
+  "data_locations": [
+    {
+      "name": "lab-t4-01",
+      "disk_path": "/data/longhorn"
+    }
+  ],
+  "backup": {
+    "state": "Completed",
+    "progress": 100,
+    "url": "nfs://192.168.1.201:/nas/longhorn-backup?backup=home-backup-827aa920-2454-48f3-8785-d055fbcbc856&volume=lab-home-913005ccde2e4ecca9878d-ea93c76f",
+    "created_at": "2026-12-02T12:45:35Z"
+  },
+  "other_23_claims_unchanged": true,
+  "old_NFS_retained": true
+}

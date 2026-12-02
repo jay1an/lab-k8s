@@ -11,33 +11,20 @@
 - 当前负载低，可用内存约10GiB，磁盘不忙，API一次读取0.038s；到两计算节点/NAS各3次ping，均值0.18–0.26ms、无丢包。短测不能代表满带宽。
 - Codex近一小时10次模型列表刷新超时，并有后台attestation/analytics告警，不能据此认定生成请求失败。本次模型输入约8万token；旧AGENTS/STATUS分别168413/74178字节，已原样归档并缩短入口。未改全局模型/推理/代理设置；以后减少历史读取/重复QA/大输出，保持目标测试。
 
-## R34：Policy已上线，管理员迁移门控已开启
+## R34：管理员盘迁移与NAS备份已通过
 
-W2 `635c2c5` 已合流为 `ae663eb`（报告/契约 `4b4a216`）；W5原报告/QA原样提交 `95fd559`。
-中央 `python3 scripts/review/r34j-ready-review.py` 实际11项通过、0失败，无skip：
-platform_admins权威来源正反例、begin/switch/abort拒绝无状态变化、UID/GID10000正常登记、
-实际Policy HTTP + Runtime controller初始化/READY、100GiB和管理员审计。证据target/review-r34j/review.json。
-自有PG/进程均清理；只有旧源Home为合成fixture SQL，目标identity/init/READY走正常接口。
-Kube/CSI替身仍属协议验证，未验证现场物理挂载；真实迁移尚未开始。
-[统筹验收](reports/COORDINATOR-R34J-ACCEPTED.md) · [W2报告](reports/W2-R34J.md) · [W5原报告](reports/W5-R34J.md)。
-本次W2/W5任务关闭，W1–W5暂无新任务；不用因缺现场证据再次派worker。
-单Policy更新包 `target/prepare-policy-r34k` 已构建（源3f97d2c），镜像acb5ce5f…，约182MiB；复用旧基础镜像，无下载。
-默认导入检查、单Deployment镜像补丁server dry-run/prepare/check通过，保护24PVC/0运行工作区。
-用户count1导入marker已核实；已备份Policy库（104522B/custom，目录项验证通过），发布acb5ce5f…并Ready，schema27已存在。
-实际正常OIDC：r8-admin保持管理员、r22a/r22b保持成员且Home READY，匿名/me=401；24PVC UID/spec保持，无工作区重启。
-当前 `target/prepare-admin-empty-r34l`：10000/10000/r8-admin已正常登记，真实CLI begin进入COPYING；旧canonical claim/PV/目录未改，新Longhorn卷未创建。
-**等待用户终端sudo运行包内tools/check_empty_source.py，确认本门控窗口源目录仍为空。** 仅管理员暂不能新启动工作区；登录/管理与其他用户保持。
-此脚本只读固定目录及/data元数据，保存receipt，不读文件内容/删除/改权限。需uid/gid10000、0700、原/data UUID且完全空；失败则保留旧盘停止。
-根检查通过后统筹核nonce/迁移创建时间及实际COPYING，再受控替换canonical PVC；短暂停Runtime避免旧NFS投影竞争，finally恢复，不临时扩Quota、不建过渡PVC。
-[本轮上线/窗口记录](reports/COORDINATOR-R34L-STAGED.md)。
-GPU两节点缓存已就绪；本次不更新模板、不自动启动GPU工作区或重启用户实例。
+[本轮现场记录](reports/COORDINATOR-R34L-LIVE.md) · [完成证据](coordination/evidence/R34/admin-longhorn-ready-20261202.json)。
+Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin已正常登记10000/10000/r8-admin，门控空盘检查→canonical切换→真实Runtime init/READY通过；管理员登录/权限保持，现可正常启动工作区。
+容量100GiB，Longhorn单副本RWX；初始化在lab-t4-02，实际副本在lab-t4-01/data/longhorn。整卷快照备份NAS Completed/100%，门户上次成功对应2026-12-02 20:45:35 SGT。
+24个claim中仅管理员的claim实例/后端变化，其余23个UID/spec不变。旧NFS PV/源目录暂留待退役，未删除用户文件。
 
-管理员r8-admin UUID913005cc-de2e-4ecc-a987-8dd770bcaf98，旧Home UID/GID10000、100GiB、0700且完全空。
-[用户root元数据](coordination/evidence/R34/control-host-metadata-20261202.json)。home_identities原缺失，现已正常登记10000/10000/r8-admin；initialized仍false，等待新卷正常初始化。
-受限对象deploy/candidate-artifacts/legacy-nas-r34/admin-empty/：100GiB/RWX/Retain/单副本/nas-main；门控内保留旧PV和目录，受控替换同名canonical NFS claim，不做200GiB临时额度或通用非空复制。
-现场已begin/COPYING；尚未switch/删claim/新建卷/迁盘。旧PV和数据继续保留，需本窗口源盘检查结果后才能替换claim。
+现场发现Longhorn会自动缩短超过40字符后端名，已修正CSI映射并回填部署输入/检查：PV/Policy名是lab-home-913005ccde2e4ecca9878dd770bcaf98-r34；实际Longhorn handle为lab-home-913005ccde2e4ecca9878d-ea93c76f。
+备份/位置均按真实PV→handle解析，已通过；不伪造READY。实际名字dry-run正反例过，未重跑历史矩阵。
 
-用户已批准迁r8-admin、删旧r8-member及明确无用试验；r22a/r22b不动。旧备份约237KiB待转NAS独立归档目录并读回，不能混入nas-main结构。旧PV/default备份目标/兼容路由依赖仍在，10.0.0.179不能停。代码已通过，继续准备现场包，不重复申请已有范围授权。
+剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member尚active，有旧cpu-agent-r15n显示running但无Pod、Deployment replicas1及一个COMMITTED预留，必须官方停止/删除/观测释放后退役。
+7个旧NFS试验与2个default Longhorn试验仍保留，旧237KiB备份待独立归档到NAS。10.0.0.179兼容及default旧目标仍有依赖，不能先停。
+持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
+本轮源码已验收，属于大进展保存点；准备推当前工作分支，main不变。下一轮原W1/W2可并行准备，W5后置，worker不写现网。
 
 ## GPU与镜像分发
 
@@ -49,9 +36,9 @@ GPU两节点缓存已就绪；本次不更新模板、不自动启动GPU工作�
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- 部署Policyacb5ce5f…（R34K）、Runtimed1c59d23…、Portala50d213b…；schema27已部署，实际迁盘待源检查。
+- 部署Policyacb5ce5f…（R34K）、Runtimed1c59d23…、Portala50d213b…；schema27已部署，管理员盘已实际迁移/备份通过。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
-- r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
+- r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点Ready，两计算节点各2T4；NAS.201外部NFSv4.1:/nas、配置30000000MB/实测约28.61TiB，不加入K8s。nas-main在真实NAS，default旧目标仍是控制/data/lab-longhorn-backup。network-current.json部分NAS初次接入字段为历史观察，目标以实际查询为准。
 - 公网入口、Tailscale自动接入、GPU真实试点及私有registry尚未验收/部署。用户现有工作区和数据保持。
 

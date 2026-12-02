@@ -1,7 +1,7 @@
 apiVersion: longhorn.io/v1beta2
 kind: Volume
 metadata:
-  name: lab-home-913005ccde2e4ecca9878dd770bcaf98-r34
+  name: lab-home-913005ccde2e4ecca9878d-ea93c76f
   namespace: longhorn-system
   labels:
     lab.example/owner-id: 913005cc-de2e-4ecc-a987-8dd770bcaf98

@@ -1,0 +1,16 @@
+{
+  "owner": "913005cc-de2e-4ecc-a987-8dd770bcaf98",
+  "source": "/data/lab-storage-platform/users/913005ccde2e4ecca9878dd770bcaf98/home",
+  "migration_created_at": "2026-12-02T12:24:07.35487Z",
+  "checked_at": "2026-12-02T12:27:35.035299+00:00",
+  "source_metadata": {
+    "empty": true,
+    "uid": 10000,
+    "gid": 10000,
+    "mode": "0700",
+    "device": 2049,
+    "inode": 42991623
+  },
+  "source_changed": false,
+  "files_deleted": false
+}

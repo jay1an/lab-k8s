@@ -20,7 +20,7 @@ spec:
     name: home-913005ccde2e4ecca9878dd770bcaf98
   csi:
     driver: driver.longhorn.io
-    volumeHandle: lab-home-913005ccde2e4ecca9878dd770bcaf98-r34
+    volumeHandle: lab-home-913005ccde2e4ecca9878d-ea93c76f
     fsType: ext4
     volumeAttributes:
       numberOfReplicas: '1'
