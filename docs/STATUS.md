@@ -1,3 +1,5 @@
+**R33下一轮计划：准备真实单T4 GPU工作区试点。** [计划与顺序](coordination/R33-GPU-PILOT.md)，原[W1](coordination/workers/R33-W1-gpu-environment.md)/[W2](coordination/workers/R33-W2-gpu-policy.md)/[W3](coordination/workers/R33-W3-gpu-template.md)可同时发；W3最终组合等待W1镜像与W2可信契约。当前CPU模板GPU选项仍关闭、GPU计算环境未验证；本轮只准备单卡申请→计算→监控→停止释放链，不开放其它型号。W4暂无任务，W5在统筹合流冻结后短验，无需新worker。现有CPU/个人盘/工作区保持；公网/Tailscale继续独立准备，未部署或修改真实权限。
+
 **R32H新监控模板已发布，现有工作区保持运行。** [现场结果](reports/COORDINATOR-R32H-LIVE.md)。新active为9d821070，变量/五参数未变；24PVC、配额及原B工作区UID/build均保持。W5唯一非登录发现阻断已按完整启动环境补测关闭，无需返工；当前镜像curses只读导入通过，无镜像导入或服务重启。用户保存后自行停止→更新模板→启动，再运行workspace-status；普通确认不替用户启停。真实新实例TUI/GPU仍待用户验收，所有worker暂无新任务。Tailscale仅校外可选方案，未安装/开公网；小轮只本地保存。
 
 **R29管理员个人磁盘修订已上线。** [现场结果](reports/COORDINATOR-R29-LIVE.md)。Policy/Portal 已更新就绪，正式新资产验证通过；管理员和两名试点成员同卷用量及采样时间一致，个人盘仍 READY，匿名/成员权限限制正常。页面统一个人磁盘并修正历史任务状态，20份PVC及两个运行工作区保持。
