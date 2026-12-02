@@ -66,6 +66,10 @@ func (s *PG) PlanHomeMigration(ctx context.Context, owner uuid.UUID) (map[string
 	if err != nil {
 		return nil, err
 	}
+	isAdmin, err := s.IsAdmin(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
 	var busy, openTask bool
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND state IN ('RESERVED','COMMITTED'))`, owner).Scan(&busy); err != nil {
 		return nil, err
@@ -76,7 +80,7 @@ func (s *PG) PlanHomeMigration(ctx context.Context, owner uuid.UUID) (map[string
 	mig, _ := s.GetHomeMigration(ctx, owner)
 	legacy := home.BackendKind == "" || home.BackendKind == "nfs"
 	return map[string]any{
-		"owner_id": owner, "username": sub.Username, "is_admin": sub.IsAdmin,
+		"owner_id": owner, "username": sub.Username, "is_admin": isAdmin,
 		"home_status": home.Status, "backend_kind": home.BackendKind, "volume": home.VolumeName,
 		"claim": home.Claim, "uid": home.UID, "gid": home.GID, "hard_limit_bytes": home.HardLimitBytes,
 		"legacy_nfs": legacy, "active_reservations": busy, "open_storage_task": openTask,

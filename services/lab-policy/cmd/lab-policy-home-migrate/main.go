@@ -39,6 +39,12 @@ func run() error {
 	if err != nil {
 		return errors.New("--owner must be a UUID")
 	}
+	actor, err := uuid.Parse(*actorStr)
+	if *actorStr == "" {
+		actor = owner
+	} else if err != nil {
+		return errors.New("--actor must be a UUID")
+	}
 	dsn := os.Getenv("LAB_POLICY_DATABASE_URL")
 	if dsn == "" {
 		return errors.New("LAB_POLICY_DATABASE_URL is required")
@@ -52,11 +58,16 @@ func run() error {
 		return fmt.Errorf("open database (schema prepared? run migrate explicitly): %w", err)
 	}
 	defer st.Close()
-	actor, err := uuid.Parse(*actorStr)
-	if err != nil && *actorStr != "" {
-		return errors.New("--actor must be a UUID")
-	}
 	ctx := context.Background()
+	if cmd == "begin" || cmd == "switch" || cmd == "abort" {
+		ok, err := st.IsAdmin(ctx, actor)
+		if err != nil {
+			return fmt.Errorf("verify administrator identity: %w", err)
+		}
+		if !ok {
+			return errors.New("the operator (--actor, default owner) is not a Lab administrator")
+		}
+	}
 	var target store.HomeMigrationTarget
 	if *targetFile != "" {
 		raw, err := os.ReadFile(*targetFile)
