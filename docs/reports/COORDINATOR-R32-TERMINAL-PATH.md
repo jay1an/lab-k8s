@@ -27,3 +27,9 @@ df显示NAS约32TB是共享文件系统容量，不是个人盘配额。个人�
 原W3 R32终端可发现性修复，无前置依赖，不新worker；见workers/R32-W3-login-shell-cli.md。只做模板/启动环境通用修复和登录/非登录/IDE入口定向验收，不逐用户手工补PATH，不覆盖个人配置。其它worker暂无任务，统筹验实际入口后再准备必要更新，不自动重启当前Pod。
 
 证据在ignored target/review-r32-cli/{pod-before.json,path-readonly.json,actual-template-usage.json,direct-cli.json}。只采集相关路径设置与选定进程PATH，没有输出完整进程环境或token，未读取个人文件内容。小轮本地提交，不重复推远端；GitHub产品保存点仍17fc6b1，main不变。
+
+## 用户追加：改为原W1+W3
+
+用户未转发旧提示词，现要求htop式进程/占用、分配GPU显示和可读输出。只读实测默认命令exit0且只有1行JSON；render_text使用真实换行，之前推荐命令遗漏--format text，不是已证实的转义错误。当前可以完整路径加--format text临时看多行，交互版尚未实现。
+默认解释器Python3.13.5、curses模块可发现但未验完整导入/PTY，当前CPU镜像无htop/nvidia-smi、仍0GPU；不能把此当作真实GPU正例。证据default-output.json和ui-prerequisites.json在原target/review-r32-cli。
+新共同方案R32-WORKSPACE-MONITOR.md：W1做终端TUI/进程/GPU/文本，W3先PATH、最后消费W1实际工具。两份可同时发，最终W3等W1，W2/W4不动，W5合流后再短验。原W3提示词已原位替换；不新开worker、不触用户运行实例，小轮仅本地提交。

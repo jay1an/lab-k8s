@@ -1,23 +1,22 @@
-# 原W3 R32：workspace-status在默认交互终端可直接使用
+# 原W3 R32（修订版）：终端入口与W1监控工具接线
 
-沿用原W3会话、工作树和分支，不新worker/子agent，不自动联系其它会话。先读中央`docs/reports/COORDINATOR-R32-TERMINAL-PATH.md`，当前中央b5f1b89，正式模板69d92772，R31主链已上线。本项无前置依赖，现在可单独开始；W1/W2/W4/W5暂无任务。统筹负责定向验收，本轮不重跑W5/旧矩阵/全SHA。
-
-## 已证实的唯一问题
-
-当前用户r22b在默认终端运行workspace-status报command not found。文件/tmp/coder-bin/workspace-status已实际安装、0755、UID31012，可直接运行。Agent初始PATH有/tmp/coder-bin，且metadata和非交互SSH已通过；当前bash是login shell，镜像/etc/profile重置PATH，丢掉临时工具及/opt/node/bin、/opt/jupyterlab/bin路径。仅在Pod entrypoint再export同一PATH无法修复login shell后续重置。
+用户尚未转发旧“仅修PATH”任务，本文件替代旧版。沿用原会话、工作树/分支，不新worker/子agent，不自动联系其它会话。先读中央/home/jay1an/coder/development/docs/coordination/R32-WORKSPACE-MONITOR.md和COORDINATOR-R32-TERMINAL-PATH报告。
+可与原W1同时开始：先做PATH/入口壳测试，最终安装和端到端验收等W1实际成品。W2/W4暂无任务，W5在统筹合流后再本轮短验，不重跑旧矩阵/全SHA。
 
 ## 当前实例不可动
 
-用户自行运行的workspace f3b80609-5828-4b28-9511-20cc3bf20536、Pod UID5e56f3ae-ab99-42df-adcf-f699c86158c2，在t4-02、8CPU/16Gi/0GPU，当前版本最新、Home100Gi。NAS已挂/datasets与/models且只读，不是挂/nas。不能沿用上轮0运行或认为用户没更新模板；不修改/重启/进入真实工作区，不碰用户profile/文件、数据库、Secret、集群、NAS、镜像缓存或网关，不root/部署/导入/下载。
+用户B的f3b80609/build e212f7da、Pod UID5e56f3ae在t4-02 Running，8CPU/16Gi/0GPU，正式模板69d92772最新。NAS在/datasets和/models，Home100Gi。不得沿旧0运行或说用户没更新模板；不进入/修改/重启真实Pod，不碰用户profile/文件、数据库/Secret/集群/NAS/镜像缓存/网关，不root/部署/导入/下载。
 
-## 交付范围
+## 修复范围
 
-只改你负责的模板/启动环境及相关脚本，给出通用的命令可发现性修复。默认bash登录交互终端、非登录shell/SSH、IDE终端都应能找到workspace-status，并保持镜像原有Node/Python等路径。不得给每个用户人工修PATH，也不能清空/覆盖已有用户配置或永久强行替换其PATH；如采用托管初始化片段，需幂等、不重写用户内容，并处理同owner多个工作区共用RWX Home的并发。
+/tmp/coder-bin/workspace-status已安装0755可运行，Agent PATH包含该目录及镜像/opt路径，但默认bash-login的/etc/profile重置PATH。仅给entrypoint重复export无法解决。用户还要求htop式进程/GPU界面，原W1在canonical工具目录做成品，机器JSON保持兼容，TTY默认TUI、text为正常多行。
+只改你负责的模板/启动环境及必要脚本/测试：
 
-优先复用现有镜像和工具，只修已定位入口；不得为了规避登录行为禁用只读根或引入sudo/特权。若确有镜像变更依赖，不擅改W1目录/新开worker，列出必要原因和最小交接，统筹另行安排。不要返工采样算法、Policy/Runtime/Portal、NAS或磁盘容量。
+- 登录交互bash、非登录SSH和IDE终端都能直接找到工具，保镜像原Node/Python路径，不逐用户手工修PATH，不覆盖/清空既有用户配置；托管初始化若涉及共享Home需幂等并发安全。
+- 安装W1实际成品的全部文件；若拆模块按清单处理。保Agent metadata显式--format json，不进入TUI/ANSI/等待输入，不改API/Portal。
+- 默认镜像Python3.13.5，要核对实际登录终端的解释器与依赖，不只测宿主。优先复用镜像，不放宽只读根/Root/hostPID。确需镜像变更则交最小依赖说明，统筹决定是否复用W1扩范围，不擅改其目录/新开worker。
 
-## 必须测试实际shell行为
+## 必须实跑
 
-在自己临时目录/合成Home复现/etc/profile登录PATH重置后，实际执行command -v workspace-status和工具JSON；不能只搜索模板有export PATH或重复非交互SSH测试。覆盖默认login交互、non-login、IDE常用入口；保留已有自定义profile/路径及幂等/并发所需最少目标。使用现有离线依赖，不运行真实用户的启动脚本，不读其配置内容。
-
-源码及报告`docs/reports/W3-R32.md`提交本地，列ref、实际shell用例、原始失败如何关闭、新旧工作区生效方式与是否需要用户择时更新模板。没有真实浏览器/生产写入就明确未测，不假称当前用户终端已自动修好。小轮不推远端。
+临时合成Home复现/etc/profile重置后，实际验证login/nonlogin/IDE常用入口command -v及真正工具行为。W1未交付前可用壳测试开发，最终必须换真实CLI做PTY：TTY交互/退出恢复、多行text、非TTY/metadata JSON无控制符。不只搜索export或重复SSH；保自定义profile/镜像路径，幂等并发只做所需目标。
+报告新旧工作区生效方式、是否需要用户择时更新模板；不假称当前用户终端已自动修好。源码与docs/reports/W3-R32.md本地提交，列ref、实际shell/PTY结果、等待W1部分，小轮不push。
