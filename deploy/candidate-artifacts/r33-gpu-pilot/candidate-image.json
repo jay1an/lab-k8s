@@ -1,0 +1,21 @@
+{
+  "state": "offline_candidate_pending_W5",
+  "environment_id": "gpu-t4-pytorch-r33",
+  "image": "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed",
+  "archive": "/home/jay1an/coder/target-r33/gpu-dev-r33h.oci.tar",
+  "config_id": "sha256:908020eee172aba10a526266ca42c5326cafbc0049f9e011fe5228d45d28bd1f",
+  "w1_source_ref": "4db054a",
+  "pilot_owner": "0a985f29-705f-46bb-bf6d-caf0e8915d62",
+  "spec": {
+    "cpu_vcpu": 1,
+    "memory_gib": 2,
+    "gpu_count": 1,
+    "gpu_model": "Tesla-T4"
+  },
+  "kernel_mount_readonly_proven": false,
+  "real_gpu_compute_proven": false,
+  "node_images_imported": false,
+  "gpu_entitlement_granted": false,
+  "template_published": false,
+  "new_downloads": false
+}
