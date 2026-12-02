@@ -59,6 +59,13 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 	if err != nil {
 		return nil, engine.Decision{}, err
 	}
+	var migrating bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM home_migrations WHERE owner_id=$1 AND state='COPYING')`, in.SubjectID).Scan(&migrating); err != nil {
+		return nil, engine.Decision{}, err
+	}
+	if migrating {
+		return nil, engine.Decision{Allow: false, Err: model.NewError(model.CodeHomeNotReady, "the personal home is being migrated")}, nil
+	}
 	grants, err := loadGrantsTx(ctx, tx, in.SubjectID)
 	if err != nil {
 		return nil, engine.Decision{}, err
