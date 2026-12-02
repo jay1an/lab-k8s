@@ -1,3 +1,5 @@
+**R34首轮验收仍有阻断，原三人定点收尾。** [实际结果](reports/COORDINATOR-R34-REVIEW.md)。W1双身份Torch/Jupyter和OCI导出已通过，仍需[完整构建/启动入口](coordination/workers/R33J-W1-final-entrypoints.md)；W2需修[正常Runtime任务、目标owner、审计及只读CLI](coordination/workers/R34F-W2-migration-completion.md)；W3需[接真实接口并完成可执行迁移包](coordination/workers/R34F-W3-executable-package.md)。三份可同时发，W3最终接W2；W5等候选齐，W4无活。新产品未合流/部署，无实际账号/卷/目录迁移删除或旧路由关闭，用户已确认范围保留，小轮本地提交。
+
 **R33G：W3已通过合流，GPU仅原W1续做最终镜像。** [复核](reports/COORDINATOR-R33G-REVIEW.md)。中央配置2/2、最终render→check2/2、重新产生W2实际回复后的完整Handler目标均过。W1已定位两个Python环境的包路径不同，缓存Torch并未丢失，诊断中两者可同时导入；仍待[原W1完成实际入口与HTTP检查](coordination/workers/R33H-W1-python-environments.md)。无需新worker，GPU的W5验收等完整镜像。尚未导入/开放真实GPU或改用户工作区。
 
 **R34清理范围已确认，原W2/W3开始准备。** [名单与顺序](coordination/LEGACY-NAS-CLEANUP-R34.md)。保留r8-admin管理员，将其100GiB个人盘迁入Longhorn；删除r8-member及无用试验遗留。现有开通接口不支持直接迁移backend，因此[W2准备受控迁移入口](coordination/workers/R34-W2-admin-home-migration.md)、[W3准备复制与退役包](coordination/workers/R34-W3-legacy-nas-operation.md)可同步开始，W3最终接W2；原W1GPU独立。W5等两者合流再短验，W4无活。仍有9旧NFS PV及control旧备份目标，兼容路由最后再停。源码默认已更正，现场尚未删除/迁移/apply；r22a/r22b盘、实例与管理员角色保持。小轮本地提交。
