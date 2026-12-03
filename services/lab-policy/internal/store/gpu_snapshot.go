@@ -111,6 +111,7 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 	external := map[string]int{}
 	verified := map[string]bool{}
 	unsafe := map[string]bool{}
+	countedNode := map[string]map[string]bool{}
 	for _, n := range snap.Nodes {
 		if len(n.Labels) == 0 {
 			// Without actual node labels this node cannot be a trusted target;
@@ -167,6 +168,10 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 				continue
 			}
 			verified[typ] = true
+			if countedNode[typ] == nil {
+				countedNode[typ] = map[string]bool{}
+			}
+			countedNode[typ][n.Name] = true
 			totals[typ] += len(n.GPUDevices)
 			external[typ] += n.Allocated.GPUCards
 		}
@@ -208,6 +213,9 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 				continue
 			}
 			for _, c := range committed {
+				if !countedNode[c.typ][n.Name] {
+					continue
+				}
 				if p.ReservationID == c.id && p.WorkspaceID == c.workspace && p.BuildID == c.build &&
 					p.SpecRevision == strconv.FormatInt(c.revision, 10) && p.Namespace == c.namespace {
 					matched[c.id] += int(p.GPUCards)
