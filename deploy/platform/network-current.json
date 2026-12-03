@@ -37,8 +37,8 @@
     "address": "10.0.0.179/32",
     "control_unit": "lab-nas-legacy-address.service",
     "compute_unit": "lab-nas-legacy-route.service",
-    "status": "host_retirement_pending",
-    "reason": "live checks found no remaining workloads or PVs using the compatibility address"
+    "status": "retired",
+    "verification": "control address and exports independently verified; compute route retirement confirmed by operator sequence"
   },
   "external_nas": {
     "ipv4": "192.168.1.201",

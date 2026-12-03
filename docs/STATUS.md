@@ -21,9 +21,9 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 现场发现Longhorn会自动缩短超过40字符后端名，已修正CSI映射并回填部署输入/检查：PV/Policy名是lab-home-913005ccde2e4ecca9878dd770bcaf98-r34；实际Longhorn handle为lab-home-913005ccde2e4ecca9878d-ea93c76f。
 备份/位置均按真实PV→handle解析，已通过；不伪造READY。实际名字dry-run正反例过，未重跑历史矩阵。
 
-剩余收尾为三台宿主机的旧 NAS 导出与兼容地址。用户已批准这一范围。
+旧 NAS 存储兼容已退役；原目录及旧备份源保留。
 持续观察器已重载管理员映射，位置采集已核对。
-本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
+本轮发布与退役记录归入 GitHub 工作分支 `integration/review-round6-closeout`，管理员盘迁移的上一检查点为 `50ee0dd`。
 
 **R34S Runtime 已发布并就绪。** [W3 报告](reports/W3-R34S.md)。合流 `44b2080`，Runtime 全模块测试通过。控制节点已导入 `9ba7c581…`，13:50:42（新加坡）完成单容器滚动更新。部署验收核对了 24 个 PVC，工作区无需重启。回执见 `target/prepare-runtime-r34s/checks/published.json`。
 14:06（新加坡）Kubernetes 自动回收 r8-member 的 Deployment、ReplicaSet。官方 Coder 停止重试作业成功，状态 `stopped`。该成员在 Coder 与 Policy 仍暂停，IdP 身份已核验。一条预留仍为 `COMMITTED`，现场无工作负载。Policy 同一预留的两条 Pod 观测中，最近一条已记为缺失，11 月 24 日的 Pod 仍记为运行。需修正多 Pod 在完整扫描后的缺失观测，再核对释放。
@@ -33,7 +33,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 **R34T 已合入并通过发布预检。** 评审版本 `ee420f8` 含 W2 `51864a7`、W3 `1c60b02`。[W5 报告](reports/W5-R34T.md) 用真实 Policy HTTP 和隔离 PostgreSQL 验证，部署仍存在时运行定时回收，预留及额度保持；移除后两条 Pod 记录收敛，额度只在首次释放时回落。统筹复跑了原定时回收缺口、Runtime 全模块测试以及 Policy 的精确读取/回收测试。
 离线包 `target/prepare-control-r34t` 已导入两张镜像并发布。Policy `b7aa088f…` 就绪后，内部接口认证成功、匿名访问拒绝，正好读到一条仍活跃的旧 Pod 记录。首次探测早于 Service 转发就绪，补了有限重试后通过，再滚动更新 Runtime `d277d384…`。发布验收保持 15 个现有 PVC 的 UID/spec，工作区无需重启。
 **旧成员退役已完成集群侧验证。** Policy 实测同一预留下两条 `missing`，预留 `RELEASED`，活动预留为 0，释放审计为 1。官方 Coder 删除作业成功，工作区查询返回 410；IdP 精确匹配账号已删除。Coder 按 UUID 仍能查询历史身份，已通过只读检查核对 `deleted=true`，管理员及两名现行成员仍存在。旧 NFS PVC/PV 已清理，源目录保留。管理员真实 OIDC 登录正常，Longhorn 个人盘 `READY`。
-现网无旧 NFS 地址/目录依赖的活跃 Pod 或 PV。NAS `default` 与 `nas-main` 都可用。宿主机包 `target/prepare-retirement-r34t-host/host_retire.py` 待用户在终端依次处理两计算节点路由和控制节点四个旧导出片段及地址。控制节点无特权预检通过。旧入口的停用对象和历史配置继续保留，恢复这些停用对象须采用当前 LAN/NAS 配置。
+**宿主机退役完成。** 用户确认执行了先计算节点、后控制节点的顺序命令；控制节点核实 `10.0.0.179` 已撤下、服务已禁用、四个旧导出文件已备份并移除。统筹 SSH 到两台计算节点需要交互认证，计算节点路由以用户终端执行结果为准。现网无旧地址 PV 依赖。退役后复测门户 HTTP 200、管理员 OIDC 登录成功、个人盘 READY 且位置采样新鲜。`default` 和 `nas-main` 均可用。证据见 `target/prepare-retirement-r34s/evidence/r34t-host-retire-verified.json`。停用对象的历史配置继续保留，恢复这些对象须采用当前 LAN/NAS 配置。
 
 ## GPU与镜像分发
 
