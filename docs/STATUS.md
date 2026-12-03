@@ -1,6 +1,6 @@
 # 当前状态
 
-更新2026-12-02；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新2026-12-03；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
 ## 本轮核实
@@ -26,7 +26,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
 本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
 
-**R34Q 两份工具测试 17 项通过。** 实际入口的隔离复核仍有阻塞。W1 在 NAS 卸载失败时调用递归清理且报告完成。W2 在预留汇总为零且仍有已提交占用时放行。原 W1、W2 可同时处理 [定向修订](coordination/workers/R34R-retirement-blockers.md)。复核通过后交 W5，现场退役尚未执行。
+**R34R 已通过统筹定向复核，候选提交 `0a109aa`。** W1 卸载失败保留目录，W2 只在目标预留为 RELEASED 且无活动预留时放行。统筹发现并补上计算角色拒绝导出和删除动作的限制，主机测试 10 项、成员测试 11 项通过。请把 [联合短验](coordination/workers/R34N-W5-retirement-review.md) 发给原 W5。现场退役待验收。
 
 ## GPU与镜像分发
 
