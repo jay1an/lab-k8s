@@ -30,6 +30,9 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 控制节点的旧备份已独立归档至 `192.168.1.201:/nas/platform-backup/legacy-control-r34`，63 个条目读回，源保留。`default` 已迁到该目录，实测从 NAS 恢复独立 2 GiB RWX 卷并读回四个测试文件。临时恢复卷已清理，`nas-main` 的地址、配置和用户卷核对无变化。两观察器 active，管理员个人盘 READY，副本位置观测为 lab-t4-01。
 七组旧 NFS 试验 PV/PVC 和两个旧 Longhorn 试验卷已清理，旧管理员已解绑的 NFS PV 已删除。旧 NFS 目录保留。`10.0.0.179` 余 r8-member 旧 Home 绑定待处理，兼容地址服务继续运行。现场证据见 `target/prepare-retirement-r34s/evidence/`。
 
+**R34T 候选暂缓发布。** W3 `b6fbdb5` 能追踪上线后见过的多个 Pod，[W5](reports/W5-R34T.md) 复测通过了两个 UID 已在 Runtime 中的情况。现场升级前的 `lab-runtime-state` 只存最近一个 Pod UID，Policy 仍存两个；直接换镜像无法补齐被旧缓存遗漏的 UID。协调复测还发现，Pod 列表为空、Deployment 仍存在时，已知 UID 的分支会发起释放。两项独立隔离探针均复现，结果在 `target/review-r34t-coordinator/results.txt`。现场仍无旧工作负载，目标预留仍为 `COMMITTED`。
+下一轮由 W2 扩展受控的 Policy 读取契约，按同一 owner、namespace、workspace、build、reservation、revision 返回待收敛 Pod 身份；W3 可并行补空 Pod 但仍有控制器时的门控，再接线身份补齐。W5 在联调后按旧单 UID 状态复测完整释放及反例。现网维持 R34S。
+
 ## GPU与镜像分发
 
 离线冻结157984982c80f0e5b4789fc78c7eb52926bf1709；两UID NSS/Home、Torch/CUDA Python导入、Jupyter/浏览器VSCode HTTP、只读根、准确镜像引用已验。10.79GB归档复用，无新下载；两节点缓存现已核实。

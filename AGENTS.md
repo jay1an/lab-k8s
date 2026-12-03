@@ -3,7 +3,7 @@
 ## 当前入口
 
 - 中央工作树 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。先读 git status、docs/STATUS.md、CONTRIBUTING.md 和本任务提示词；保留他人改动，不另建分支或工作树重做当前任务。
-- 当前 R34：两计算节点 GPU 镜像已导入；真实单 T4 运算未验。r8-admin 已迁 Longhorn 100 GiB，已通过实际初始化、位置观测和整卷 NAS 备份。R34S Runtime 已发布，旧成员工作区已回收并正常停止，剩一条过期 Pod 观测阻挡额度释放。旧试验卷已清理，默认备份目标已迁至 NAS 独立归档并实测恢复。准确待办见 STATUS。
+- 当前 R34：R34S Runtime 已发布，旧成员工作区已回收并正常停止。R34T 候选复现两项发布阻塞：旧单 UID 缓存无法补齐 Policy 旧观测，且仍有 Deployment 时会尝试释放。旧试验卷已清理，默认备份目标已迁到 NAS 并实测恢复。管理员 Longhorn 100 GiB 已验，真实单 T4 运算仍待验。见 STATUS。
 - 统筹负责计划/审查/合流/QA/已授权现场集成，产品实现交原 worker。用户手动转发提示词，不自动联系其它会话，不自行新增 worker/子代理。派工写清并行部分及依赖。
 - 旧阶段记录原样归档于 docs/coordination/history/AGENTS-before-r34j.md，按具体问题查询，不作当前待办。
 
