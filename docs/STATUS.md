@@ -40,6 +40,8 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 离线冻结157984982c80f0e5b4789fc78c7eb52926bf1709；两UID NSS/Home、Torch/CUDA Python导入、Jupyter/浏览器VSCode HTTP、只读根、准确镜像引用已验。10.79GB归档复用，无新下载；两节点缓存现已核实。
 真实单T4 Grant/GPU模板/工作区/CUDA运算及额度释放尚未执行，现有CPU模板/用户实例不自动变更。
 
+**R35 单卡现场预检。** `r22a` 的 Longhorn Home 与 NAS 公共只读声明均已绑定。两计算节点均 Ready，各有 2 张 T4 且已缓存试点镜像。调用真实 Policy `POST /internal/v1/gpu-types/refresh` 得到 T4 容量已知、总数/可用数 4/4，但 `node_selectors_verified=false`。GPU 准入要求该证据，现有刷新只更新容量；现网资源池也只有 CPU。已生成并通过试点配置校验 `target/prepare-gpu-pilot-r35/pilot.tfvars`。Coder 的模板 RBAC 未启用，试点模板须使用可信所有者身份限制 `r22a`。预检未发布模板、发放 GPU 授权或创建工作区。下一轮先补可信 selector 校验及受限模板注册，再做真实 CUDA。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
