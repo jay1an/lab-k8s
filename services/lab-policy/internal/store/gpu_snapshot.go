@@ -158,6 +158,34 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 			external[typ] += n.Allocated.GPUCards
 		}
 	}
+	// Kubernetes allocated GPU cards and the Policy ledger both observe the
+	// same managed running Pod. Only COMMITTED reservations represent a Pod
+	// already reflected in node allocations; RESERVED (no Pod yet) still
+	// occupies capacity separately. Subtract committed managed cards from the
+	// external allocation count once, by trusted type/reservation association.
+	committed := map[string]int{}
+	rows, err = s.pool.Query(ctx, `SELECT r.gpu_type_id, COALESCE(SUM(r.gpu_standard+r.gpu_premium),0)
+		FROM reservations r JOIN workspace_bindings b
+		  ON b.workspace_id=r.workspace_id AND b.coder_user_id=r.subject_id
+		 AND b.build_id=r.build_id AND b.spec_revision=r.spec_revision
+		WHERE r.state='COMMITTED' AND r.build_id IS NOT NULL GROUP BY r.gpu_type_id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var typ string
+		var n int
+		if err := rows.Scan(&typ, &n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		committed[typ] = n
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
 	out := map[string]*model.GPUType{}
 	for typ := range policies {
 		total, present := totals[typ]
@@ -176,7 +204,10 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 			continue
 		}
 		t := total
-		ext := external[typ]
+		ext := external[typ] - committed[typ]
+		if ext < 0 {
+			ext = 0
+		}
 		gt, err := s.refreshGPUType(ctx, typ, &t, true, observed, now, &ext)
 		if err != nil {
 			return nil, err
