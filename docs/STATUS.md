@@ -53,6 +53,8 @@ W2 `f8c3d35`、W3 `71ca8d3` 已通过上述原始负例。新增端到端复核�
 
 W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来源和空池标签，四项均已复测。统筹补正此前“另有外部 Pod”的样本，明确写入现场占用 `allocated.gpu_cards=1`，原版 `13e8f8b` 仍失败，新版通过。另测到实际仍在池外节点上的旧 Pod 会冲抵池内外部占用，4 张卡加 1 条旧预留及 1 张池内外部占用得到可用 3（应为 2）。证据在 `target/review-r35g-coordinator/accounting-review.log`。W3 已单独合入中央 `2ae31cb`，独立 RuntimeClass 服务端预检通过，Runtime 候选及模板离线包在 `target/prepare-control-r35g/`。合并时仅调和原有 Terraform 格式和新运行类断言。本轮尚未导入或发布，W2 需补同节点、同型号库存的去重边界，再交 W5 联验。
 
+**R35H 发布准备。** W2 `dd61e65` 已合入中央 `9e0014b`。池外 Pod、空节点、同节点和外部占用对照，以及公开资源页兼容和只释放一次的用例均已独立复跑通过。证据 `target/review-r35h-coordinator/central-qa.log`。新版模板已导入现场 Coder 为预览版本 `280af49d-1a3b-4f6c-abc2-b037136728ee`，尚未发布。`target/prepare-control-r35h` 三个离线镜像与独立 RuntimeClass 的集群服务端预检通过，保护 14 个现有 PVC。等待用户一次导入，随后按 Policy、Resources、Runtime 顺序更新并复测单卡额度 4→3→4 与 CUDA。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
