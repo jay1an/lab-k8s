@@ -43,7 +43,9 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 
 权限服务与资源服务已更新。门户资源接口返回 200，真实刷新确认 `tesla-t4-16gb` 的型号标签可信，容量 4 张、可用 4 张。`target/prepare-gpu-control-r35/checks/` 保留发布和刷新证据。官方 Coder 基于 `7366794d-748c-4b86-817e-19614186bb10` 临时发布受限模板，`r22a` 以 1 vCPU、2 GiB、1 T4 提交申请并取得一次性 Grant。首次构建在创建 Pod 前因 Coder 只读凭据返回 401 失败。凭据已用原三个只读 scope 续签 7 天，真实 Coder 用户、模板和构建参数读取恢复 200。试验工作区及模板已删除，Grant 已撤销，`r22a` 的原额度已恢复，临时 GPU 池已移除，个人盘 `READY`，CPU 活动版本保持不变。
 
-**再次试跑前需修 GPU 模板参数。** 从正式 Coder 的首次构建读取到 `gpu_count=1`，缺少 `gpu_type_id`。隔离回放实际参数，Policy 拒绝原值，补 `tesla-t4-16gb` 能解析为 1 T4，CPU 零卡对照也通过。证据见 `target/prepare-gpu-pilot-r35/evidence/pilot-real-coder-parameters.json`、`pilot-parameters-replay.txt`。W3 先补模板传参，W5 再独立验收。真实 CUDA、运行中分配和运行后的自动释放仍待验证。
+**R35 单张 T4 已完成现场试跑。** W3 `9131353` 修复 Coder 构建参数，W5 回环实证及统筹 Terraform 5 项复测通过。现场先后排除旧凭据、清单过期、池标签缺失和 RuntimeClass 注入不允许的容忍。Policy 已启用每 60 秒自动刷新，两次观测确认持续更新。五个上周已成功退出的个人盘初始化 Pod 曾阻塞未创建实例的回收，清理前后 Home 的 PVC UID/spec 一致，旧预留由系统以 `never_created` 释放。
+
+`r22a` 在 `lab-t4-02` 成功启动 1 vCPU / 2 GiB / 1 T4，实际 Coder 参数含 `gpu_type_id=tesla-t4-16gb`。Pod 只看到一张 Tesla T4（15360 MiB），PyTorch 2.7.1+cu128 的 CUDA 运算返回 285。个人盘写入和 NAS `/datasets`、`/models` 只读访问通过，VS Code Web 实际 HTTP 200。门户网页终端显示可用，JupyterLab 在本次采样仍启动中。节点分配显示 1 张，逐卡分配为 `unknown`。Policy 刷新后称可用 2 张，预期 3 张，运行中的单卡同时计入 Kubernetes 已分配和 Policy 活动预留，需修重扣。停止后同一预留由 `COMMITTED` 转为 `RELEASED`（`stopped`），总可用恢复 4。临时模板、池、工作区和 Grant 均已清理，原额度及个人盘已核对。计算节点临时池标签和 `nvidia` RuntimeClass 容忍均恢复原状。证据见 `target/prepare-gpu-pilot-r35e/evidence/`。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 

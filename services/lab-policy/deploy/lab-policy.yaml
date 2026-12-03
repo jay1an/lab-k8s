@@ -102,6 +102,8 @@ spec:
             # W1 read-only resource service (proposal; confirm in the shared ref).
             - name: LAB_POLICY_RESOURCES_URL
               value: "http://lab-resources.lab-resources.svc.cluster.local:18710"
+            - name: LAB_POLICY_GPU_REFRESH_INTERVAL
+              value: "60"
             - name: LAB_POLICY_RESOURCES_TOKEN
               valueFrom:
                 secretKeyRef: {name: lab-resources-read, key: token}
