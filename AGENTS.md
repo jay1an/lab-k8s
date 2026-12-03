@@ -3,7 +3,7 @@
 ## 当前入口
 
 - 中央工作树 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。先读 git status、docs/STATUS.md、CONTRIBUTING.md 和本任务提示词；保留他人改动，不另建分支或工作树重做当前任务。
-- 当前 R34：R34S Runtime 已发布，旧成员工作区已回收并正常停止。R34T 候选已补控制器存在时的释放门控，W2 的 Policy 活跃 Pod 读取接口已交付。W3 尚未接接口，旧单 UID 缓存的升级回收仍阻塞发布。默认备份目标已迁到 NAS 并实测恢复。见 STATUS。
+- 当前 R34：现网 Runtime 为 R34S，旧成员工作区已回收并正常停止。R34T 单 UID 冷升级联调已过；统筹复现 Policy 定时回收会消费 Runtime 在 Deployment 仍存在时上报的缺失记录，候选暂缓发布。默认备份目标已迁到 NAS 并实测恢复。见 STATUS。
 - 统筹负责计划/审查/合流/QA/已授权现场集成，产品实现交原 worker。用户手动转发提示词，不自动联系其它会话，不自行新增 worker/子代理。派工写清并行部分及依赖。
 - 旧阶段记录原样归档于 docs/coordination/history/AGENTS-before-r34j.md，按具体问题查询，不作当前待办。
 
