@@ -55,6 +55,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R35H 发布准备。** W2 `dd61e65` 已合入中央 `9e0014b`。池外 Pod、空节点、同节点和外部占用对照，以及公开资源页兼容和只释放一次的用例均已独立复跑通过。证据 `target/review-r35h-coordinator/central-qa.log`。新版模板已导入现场 Coder 为预览版本 `280af49d-1a3b-4f6c-abc2-b037136728ee`，尚未发布。`target/prepare-control-r35h` 三个离线镜像与独立 RuntimeClass 的集群服务端预检通过，保护 14 个现有 PVC。等待用户一次导入，随后按 Policy、Resources、Runtime 顺序更新并复测单卡额度 4→3→4 与 CUDA。
 
+用户已导入三张镜像，Policy `82a125ae…` 和 Resources `38b79cd9…` 已上线，资源页返回 200，Policy 核实 T4 总数/可用数为 4/4。Runtime 首次更新因打包保留 `0700` 导致非 root 用户无法执行，已恢复旧 Runtime `d277d384…` 就绪并核对 14 个 PVC。修复包 `target/prepare-runtime-r35h` 复用相同二进制并把 OCI 层的程序权限设为 `0755`，本机验收拒绝旧归档、接受新归档，集群服务端预检通过。等待导入一张修复 Runtime 镜像，独立 RuntimeClass 和新试点待后续执行。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
