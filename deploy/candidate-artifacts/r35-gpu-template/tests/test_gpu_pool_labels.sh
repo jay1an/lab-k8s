@@ -22,6 +22,7 @@ try() {
   [ "$rc" = "$expect" ] || { echo "role=$role gpu=$gpu pool=$pool rc=$rc want $expect" >&2; exit 1; }
 }
 try compute Tesla-T4 "" 0
+try compute Tesla-T4 "<none>" 0
 test -s "$T/writes" || { echo "pool label not written" >&2; exit 1; }
 try compute A100 "" 2
 try control Tesla-T4 "" 2

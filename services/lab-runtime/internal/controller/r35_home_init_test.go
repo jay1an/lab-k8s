@@ -96,3 +96,29 @@ func TestUnverifiedHomeInitPodsStillBlockNeverCreated(t *testing.T) {
 		})
 	}
 }
+
+func TestHomeInitHomeMountMustUseVerifiedPVCVolume(t *testing.T) {
+	const image = "lab.local/home-init@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	pod := completedHomeInitPod(image)
+	spec := pod["spec"].(map[string]any)
+	spec["volumes"] = append(spec["volumes"].([]any), map[string]any{"name": "empty", "emptyDir": map[string]any{}})
+	spec["containers"].([]any)[0].(map[string]any)["volumeMounts"] = []any{map[string]any{"name": "empty", "mountPath": "/home"}}
+	claim := policy.HomeClaimFor(testUser)
+	api := &fakeKube{applies: map[string]map[string]any{}, pods: []map[string]any{pod},
+		getObjects: map[string]map[string]any{"/api/v1/namespaces/" + testNS + "/persistentvolumeclaims/" + claim: {
+			"metadata": map[string]any{"name": claim, "uid": "pvc-uid"}}}}
+	policyAPI := &fakePolicy{state: state(true), neverCreatedRelease: true}
+	ctrl := newController(t, api, policyAPI)
+	ctrl.HomeInitImage = image
+	ctrl.ReleaseAfterMisses = 2
+	for i := 0; i < 2; i++ {
+		if _, err := ctrl.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policyAPI.mu.Lock()
+	defer policyAPI.mu.Unlock()
+	if len(policyAPI.neverCreatedCalls) != 0 {
+		t.Fatalf("home PVC exists but /home uses emptyDir: %d releases, want 0", len(policyAPI.neverCreatedCalls))
+	}
+}

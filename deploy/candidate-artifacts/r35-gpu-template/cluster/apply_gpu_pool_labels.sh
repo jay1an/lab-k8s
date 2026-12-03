@@ -14,6 +14,8 @@ for node in lab-t4-01 lab-t4-02; do
     --no-headers 2>/dev/null) || { echo "cannot read node $node; stop" >&2; exit 2; }
   set -- $row
   role=${1:-}; gpu=${2:-}; pool=${3:-}
+  # kubectl custom-columns renders an absent label as <none>.
+  if [ "$pool" = "<none>" ]; then pool=""; fi
   if [ "$role" != "compute" ] || [ "$gpu" != "Tesla-T4" ]; then
     echo "node $node role/gpu mismatch (role=$role gpu=$gpu); stop" >&2; exit 2
   fi

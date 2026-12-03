@@ -448,15 +448,15 @@ func (c *Controller) isCompletedHomeInitPod(ctx context.Context, pod map[string]
 	}
 	volumes, _ := nestedMap(pod, "spec")["volumes"].([]any)
 	containers, _ := nestedMap(pod, "spec")["containers"].([]any)
-	hasVolume := false
+	homeVolume := ""
 	for _, raw := range volumes {
 		v, _ := raw.(map[string]any)
 		ref, _ := v["persistentVolumeClaim"].(map[string]any)
 		if stringValue(ref["claimName"]) == user.Home.Claim {
-			hasVolume = true
+			homeVolume = stringValue(v["name"])
 		}
 	}
-	if !hasVolume || len(containers) != 1 {
+	if homeVolume == "" || len(containers) != 1 {
 		return false
 	}
 	container, _ := containers[0].(map[string]any)
@@ -464,7 +464,7 @@ func (c *Controller) isCompletedHomeInitPod(ctx context.Context, pod map[string]
 	mounts, _ := container["volumeMounts"].([]any)
 	for _, raw := range mounts {
 		m, _ := raw.(map[string]any)
-		if stringValue(m["mountPath"]) == "/home" {
+		if stringValue(m["mountPath"]) == "/home" && stringValue(m["name"]) == homeVolume {
 			hasMount = true
 		}
 	}
