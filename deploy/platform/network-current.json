@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-02 Asia/Singapore",
+  "updated": "2026-12-03 Asia/Singapore",
   "lan": "192.168.1.0/24",
   "gateway": "192.168.1.1",
   "control_plane_endpoint": "lab-k8s-api:6443",
@@ -31,24 +31,26 @@
     "idp-candidate.lab.internal"
   ],
   "app_wildcard": "*.apps.coder-candidate.lab.internal",
-  "backup_target": "nfs://192.168.1.205:/data/lab-longhorn-backup",
+  "backup_target": "nfs://192.168.1.201:/nas/platform-backup/legacy-control-r34?nfsOptions=vers%3D4.1%2Ctimeo%3D600%2Cretrans%3D2%2Csoft%2Cretry%3D2",
+  "home_backup_target": "nfs://192.168.1.201:/nas/longhorn-backup?nfsOptions=vers%3D4.1%2Ctimeo%3D600%2Cretrans%3D2%2Csoft%2Cretry%3D2",
   "legacy_nfs_compatibility": {
     "address": "10.0.0.179/32",
     "control_unit": "lab-nas-legacy-address.service",
     "compute_unit": "lab-nas-legacy-route.service",
-    "reason": "retained bound NFS CSI PV sources are immutable; compatibility prevents data/PVC recreation"
+    "status": "host_retirement_pending",
+    "reason": "live checks found no remaining workloads or PVs using the compatibility address"
   },
   "external_nas": {
     "ipv4": "192.168.1.201",
     "software": "VolanStor 6.2 Enterprise build 6796 / OS 1.6",
     "management": "web-only",
     "kubernetes_node": false,
-    "adoption_status": "isolated_longhorn_nas_backup_restore_passed_user_mapping_and_production_home_pending",
+    "adoption_status": "production_home_backups_and_legacy_archive_restore_verified",
     "announced_exports": [
       "/nfs",
       "/nfs/nas"
     ],
-    "backup_target_switched": false,
+    "backup_target_switched": true,
     "planned_layout": {
       "status": "expanded_filesystem_verified_by_user",
       "root_share_name": "nas",
@@ -143,7 +145,7 @@
       "ordinary_user_mapping_verified": false
     },
     "temporary_mount_active": false,
-    "production_default_unchanged": true,
+    "production_default_unchanged": false,
     "isolated_longhorn_backup_trial": {
       "target_name": "nas-main",
       "target_url": "nfs://192.168.1.201:/nas/longhorn-backup?nfsOptions=vers=4.1,hard,timeo=600,retrans=2",
