@@ -21,12 +21,14 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 现场发现Longhorn会自动缩短超过40字符后端名，已修正CSI映射并回填部署输入/检查：PV/Policy名是lab-home-913005ccde2e4ecca9878dd770bcaf98-r34；实际Longhorn handle为lab-home-913005ccde2e4ecca9878d-ea93c76f。
 备份/位置均按真实PV→handle解析，已通过；不伪造READY。实际名字dry-run正反例过，未重跑历史矩阵。
 
-剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member尚active，有旧cpu-agent-r15n显示running但无Pod、Deployment replicas1及一个COMMITTED预留，必须官方停止/删除/观测释放后退役。
+剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member 已在 Coder 与 Policy 停用，旧 cpu-agent-r15n 正在停止。Deployment 与 ReplicaSet 等待回收，仍有一条 COMMITTED 预留。
 7个旧NFS试验与2个default Longhorn试验仍保留，旧237KiB备份待独立归档到NAS。10.0.0.179兼容及default旧目标仍有依赖，不能先停。
 持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
 本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
 
-**R34R 已通过统筹定向复核，候选提交 `0a109aa`。** W1 卸载失败保留目录，W2 只在目标预留为 RELEASED 且无活动预留时放行。统筹发现并补上计算角色拒绝导出和删除动作的限制，主机测试 10 项、成员测试 11 项通过。请把 [联合短验](coordination/workers/R34N-W5-retirement-review.md) 发给原 W5。现场退役待验收。
+**W5 通过退役工具 21 项隔离检查。** [原报告](reports/W5-R34N.md)。2026-12-03 已核对真实 r8-member 唯一旧工作区，正常暂停其 Coder 与 Policy 身份并提交官方停止作业 f8f1b110…。
+旧 Deployment 与 ReplicaSet 自 2026-11-25 起待删除。控制面日志确认 workspace webhook 拒绝 Kubernetes 垃圾回收器更新，停止作业仍等待，预留仍 COMMITTED。只发 [原 W3 定向修复](coordination/workers/R34S-W3-garbage-collection.md)，等待合流及再验。
+控制节点操作包 `target/prepare-retirement-r34s/tools/prepare_host.py --execute` 已备。由用户终端 sudo 执行真实 NAS 独立归档与观察器映射，已核对两份实际 registry 路径。该阶段可与 W3 并行。旧成员账号删除、旧 PVC/PV、旧服务和兼容路由保留至依赖消失。现场八项退役证据尚未具备。
 
 ## GPU与镜像分发
 
