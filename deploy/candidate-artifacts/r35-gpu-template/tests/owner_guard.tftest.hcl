@@ -41,6 +41,10 @@ run "template_import_skips_guard" {
     values = { value = "gpu-t4-pytorch-r33" }
   }
   override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "tesla-t4-16gb" }
+  }
+  override_data {
     target = data.coder_parameter.cpu
     values = { value = "1" }
   }
@@ -67,6 +71,10 @@ run "pilot_owner_allowed" {
   override_data {
     target = data.coder_parameter.environment[0]
     values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "tesla-t4-16gb" }
   }
   override_data {
     target = data.coder_parameter.cpu
@@ -103,7 +111,14 @@ run "pilot_owner_allowed" {
     )
     error_message = "GPU pilot must keep models/datasets read-only mounts"
   }
-
+  assert {
+    condition = data.coder_parameter.gpu_type_id.value == "tesla-t4-16gb" && length(data.coder_parameter.gpu_type_id.option) == 1
+    error_message = "the only selectable GPU type must be the approved T4 id"
+  }
+  assert {
+    condition = data.coder_parameter.gpu_count.value == "1"
+    error_message = "the pilot build parameter must include gpu_count=1"
+  }
 }
 
 run "other_owner_rejected_before_gate" {
@@ -111,6 +126,10 @@ run "other_owner_rejected_before_gate" {
   override_data {
     target = data.coder_parameter.environment[0]
     values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "tesla-t4-16gb" }
   }
   override_data {
     target = data.coder_parameter.cpu
@@ -137,4 +156,77 @@ run "other_owner_rejected_before_gate" {
     values = { id = "11111111-1111-4111-8111-111111111111", name = "other", login_type = "password" }
   }
   expect_failures = [terraform_data.pilot_owner_guard]
+}
+
+run "wrong_gpu_type_rejected" {
+  command = plan
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.cpu
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.memory
+    values = { value = "2" }
+  }
+  override_data {
+    target = data.coder_parameter.host
+    values = { value = "auto" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_count
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "rtx-4090-24gb" }
+  }
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  expect_failures = [terraform_data.gpu_parameter_guard]
+}
+
+run "zero_gpu_stays_cpu" {
+  command = plan
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.cpu
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.memory
+    values = { value = "2" }
+  }
+  override_data {
+    target = data.coder_parameter.host
+    values = { value = "auto" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_count
+    values = { value = "0" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "rtx-4090-24gb" }
+  }
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  assert {
+    condition = length(terraform_data.gpu_binding) == 0
+    error_message = "zero GPU build must not create a GPU binding"
+  }
+  assert {
+    condition = length([for c in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container : c if try(c.resources[0].limits["nvidia.com/gpu"], "") != ""]) == 0
+    error_message = "zero GPU build must not request nvidia.com/gpu"
+  }
 }

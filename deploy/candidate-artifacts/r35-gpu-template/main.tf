@@ -99,6 +99,16 @@ variable "gpu_model" {
   }
 }
 
+variable "approved_gpu_type_id" {
+  description = "Administrator-fixed logical GPU type approved for this independent T4 pilot."
+  type        = string
+  default     = "tesla-t4-16gb"
+  validation {
+    condition     = var.approved_gpu_type_id == "tesla-t4-16gb"
+    error_message = "This pilot template only approves tesla-t4-16gb."
+  }
+}
+
 variable "available_gpu_model" {
   description = "Verified GPU model label on the compute node. Use none on CPU-only nodes."
   type        = string
@@ -383,6 +393,20 @@ data "coder_parameter" "gpu_count" {
       name  = "${option.value} × ${var.available_gpu_model}"
       value = tostring(option.value)
     }
+  }
+}
+
+data "coder_parameter" "gpu_type_id" {
+  name         = "gpu_type_id"
+  display_name = "GPU 型号"
+  description  = "模板管理员固定的已批准型号；用户不能提交其它 GPU 型号。"
+  default      = "tesla-t4-16gb"
+  mutable      = false
+  order        = 6
+
+  option {
+    name  = "Tesla T4（已批准）"
+    value = "tesla-t4-16gb"
   }
 }
 
@@ -685,9 +709,19 @@ resource "terraform_data" "pilot_owner_guard" {
   }
 }
 
+resource "terraform_data" "gpu_parameter_guard" {
+  input = local.gpu_count == "0" ? "cpu" : data.coder_parameter.gpu_type_id.value
+  lifecycle {
+    precondition {
+      condition     = local.gpu_count == "0" || data.coder_parameter.gpu_type_id.value == "tesla-t4-16gb"
+      error_message = "Only the administrator-approved tesla-t4-16gb GPU type may be submitted."
+    }
+  }
+}
+
 data "external" "lab_policy_admit" {
   count      = local.gate_enabled ? 1 : 0
-  depends_on = [terraform_data.pilot_owner_guard]
+  depends_on = [terraform_data.pilot_owner_guard, terraform_data.gpu_parameter_guard]
   program    = [var.lab_policy_helper]
 
   query = {
