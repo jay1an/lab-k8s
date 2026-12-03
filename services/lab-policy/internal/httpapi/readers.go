@@ -194,6 +194,7 @@ type sources struct {
 
 type gpuDevice struct {
 	Index              int      `json:"index"`
+	UUID               *string  `json:"uuid"`
 	Model              *string  `json:"model"`
 	MemoryTotalBytes   *int64   `json:"memory_total_bytes"`
 	MemoryUsedBytes    *int64   `json:"memory_used_bytes"`
@@ -204,21 +205,22 @@ type gpuDevice struct {
 }
 
 type resourceNode struct {
-	Name               string          `json:"name"`
-	Role               string          `json:"role"`
-	RoleNote           *string         `json:"role_note"`
-	Ready              *bool           `json:"ready"`
-	Cordoned           bool            `json:"cordoned"`
-	WorkspaceEligible  *bool           `json:"workspace_eligible"`
-	Capacity           *resourceVector `json:"capacity"`
-	Allocatable        *resourceVector `json:"allocatable"`
-	Allocated          *resourceVector `json:"allocated"`
-	Remaining          *resourceVector `json:"remaining"`
-	Usage              *nodeUsage      `json:"usage"`
-	PhysicalGPUCount   *int64          `json:"physical_gpu_count"`
-	GPUDevicesComplete bool            `json:"gpu_devices_complete"`
-	GPUDevices         []gpuDevice     `json:"gpu_devices"`
-	Sources            sources         `json:"sources"`
+	Name               string            `json:"name"`
+	Labels             map[string]string `json:"labels"`
+	Role               string            `json:"role"`
+	RoleNote           *string           `json:"role_note"`
+	Ready              *bool             `json:"ready"`
+	Cordoned           bool              `json:"cordoned"`
+	WorkspaceEligible  *bool             `json:"workspace_eligible"`
+	Capacity           *resourceVector   `json:"capacity"`
+	Allocatable        *resourceVector   `json:"allocatable"`
+	Allocated          *resourceVector   `json:"allocated"`
+	Remaining          *resourceVector   `json:"remaining"`
+	Usage              *nodeUsage        `json:"usage"`
+	PhysicalGPUCount   *int64            `json:"physical_gpu_count"`
+	GPUDevicesComplete bool              `json:"gpu_devices_complete"`
+	GPUDevices         []gpuDevice       `json:"gpu_devices"`
+	Sources            sources           `json:"sources"`
 }
 
 type computeSummary struct {
@@ -352,6 +354,19 @@ func checkSnapshotPresence(raw json.RawMessage) error {
 		if !isString(n["name"]) || !isString(n["role"]) {
 			return fmt.Errorf("%w: node name/role type", errBadUpstream)
 		}
+		// Older Resources snapshots omit labels. They remain readable; GPU
+		// verification simply cannot use them until a newer snapshot arrives.
+		if raw, ok := n["labels"]; ok && !isNull(raw) {
+			labels, err := requireObject(n, "node", "labels")
+			if err != nil {
+				return err
+			}
+			for k, v := range labels {
+				if k == "" || !isString(v) || len(k) > 253 {
+					return fmt.Errorf("%w: node labels", errBadUpstream)
+				}
+			}
+		}
 		for _, k := range []string{"role_note"} {
 			if !isNull(n[k]) && !isString(n[k]) {
 				return fmt.Errorf("%w: node.%s type", errBadUpstream, k)
@@ -417,6 +432,9 @@ func checkSnapshotPresence(raw json.RawMessage) error {
 				if !isNull(d[k]) && !isNumber(d[k]) {
 					return fmt.Errorf("%w: gpu_device.%s type", errBadUpstream, k)
 				}
+			}
+			if raw, ok := d["uuid"]; ok && !isNull(raw) && !isString(raw) {
+				return fmt.Errorf("%w: gpu_device.uuid type", errBadUpstream)
 			}
 			for _, k := range []string{"model", "pool_id", "permission_label"} {
 				if !isNull(d[k]) && !isString(d[k]) {

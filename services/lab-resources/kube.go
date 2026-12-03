@@ -245,6 +245,7 @@ type telemetrySample struct {
 	ObservedAt time.Time `json:"observedAt"`
 	GPUs       []struct {
 		Index       int    `json:"index"`
+		UUID        string `json:"uuid"`
 		Model       string `json:"model"`
 		Utilization *int   `json:"utilization"`
 		MemoryUsed  uint64 `json:"memoryUsedMiB"`

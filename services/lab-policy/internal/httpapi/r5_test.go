@@ -91,15 +91,15 @@ const snapshotJSON = `{
     "remaining":{"cpu_millis":6800,"memory_bytes":30926258176,"gpu_cards":1},
     "usage":null},
   "nodes":[{
-    "name":"lab-t4-01","role":"compute","role_note":null,"ready":true,"cordoned":false,"workspace_eligible":true,
+    "name":"lab-t4-01","role":"compute","labels":{"lab.example/role":"compute","lab.example/gpu-model":"Tesla-T4"},"role_note":null,"ready":true,"cordoned":false,"workspace_eligible":true,
     "capacity":{"cpu_millis":8000,"memory_bytes":34359738368,"gpu_cards":2},
     "allocatable":{"cpu_millis":7800,"memory_bytes":32000000000,"gpu_cards":2},
     "allocated":{"cpu_millis":1000,"memory_bytes":1073741824,"gpu_cards":1},
     "remaining":{"cpu_millis":6800,"memory_bytes":30926258176,"gpu_cards":1},
     "usage":null,"physical_gpu_count":2,"gpu_devices_complete":true,
     "gpu_devices":[
-      {"index":0,"model":"Tesla T4","memory_total_bytes":17179869184,"memory_used_bytes":0,"utilization_percent":0,"allocation":"allocated","pool_id":"gpu-standard","permission_label":"标准"},
-      {"index":1,"model":"Tesla T4","memory_total_bytes":17179869184,"memory_used_bytes":null,"utilization_percent":null,"allocation":"unknown","pool_id":null,"permission_label":null}
+      {"index":0,"uuid":"GPU-1","model":"Tesla T4","memory_total_bytes":17179869184,"memory_used_bytes":0,"utilization_percent":0,"allocation":"allocated","pool_id":"gpu-standard","permission_label":"标准"},
+      {"index":1,"uuid":"GPU-2","model":"Tesla T4","memory_total_bytes":17179869184,"memory_used_bytes":null,"utilization_percent":null,"allocation":"unknown","pool_id":null,"permission_label":null}
     ],
     "sources":{
       "inventory":{"status":"fresh","observed_at":"2026-11-14T11:59:50Z","fresh_until":"2026-11-14T12:01:20Z","reason_code":null},

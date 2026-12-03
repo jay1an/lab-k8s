@@ -188,7 +188,7 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 		cordoned := item.Spec.Unschedulable
 		eligible := role == "compute" && selectorMatches(cfg.workspaceSelector, labels)
 		node := Node{
-			Name: item.Metadata.Name, Role: role, RoleNote: roleNote, Ready: &readyValue,
+			Name: item.Metadata.Name, Role: role, RoleNote: roleNote, Labels: labels, Ready: &readyValue,
 			Cordoned: cordoned, WorkspaceEligible: &eligible, GPUDevices: []GPUDevice{},
 		}
 		if cpu, ok := cpuMillis(item.Status.Capacity["cpu"]); ok {
@@ -279,7 +279,7 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 					continue
 				}
 				seen[gpu.Index] = true
-				device := GPUDevice{Index: gpu.Index}
+				device := GPUDevice{Index: gpu.Index, UUID: gpu.UUID}
 				model := gpu.Model
 				if model == "" {
 					model = labels[cfg.gpuModelLabel]

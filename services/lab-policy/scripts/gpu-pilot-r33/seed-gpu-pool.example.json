@@ -1,0 +1,14 @@
+{
+  "pools": {
+    "gpu-standard": {
+      "display_name": "Standard GPU Pool",
+      "open": true,
+      "gpu_model": "Tesla T4",
+      "max_lease_seconds": 86400,
+      "requires_approval_for": ["basic"]
+    }
+  },
+  "templates": {
+    "<GPU_TEMPLATE_UUID>": {"name": "lab-gpu-standard", "pool": "gpu-standard"}
+  }
+}

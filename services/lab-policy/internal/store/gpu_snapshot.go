@@ -15,18 +15,23 @@ type resourceSnapshot struct {
 		Allocations snapshotSource `json:"allocations"`
 	} `json:"sources"`
 	Nodes []struct {
-		Name               string `json:"name"`
-		Role               string `json:"role"`
-		Ready              bool   `json:"ready"`
-		Cordoned           bool   `json:"cordoned"`
-		WorkspaceEligible  bool   `json:"workspace_eligible"`
-		PhysicalGPUCount   *int   `json:"physical_gpu_count"`
-		GPUDevicesComplete bool   `json:"gpu_devices_complete"`
+		Name               string            `json:"name"`
+		Role               string            `json:"role"`
+		Ready              bool              `json:"ready"`
+		Cordoned           bool              `json:"cordoned"`
+		WorkspaceEligible  bool              `json:"workspace_eligible"`
+		PhysicalGPUCount   *int              `json:"physical_gpu_count"`
+		GPUDevicesComplete bool              `json:"gpu_devices_complete"`
+		Labels             map[string]string `json:"labels"`
 		Allocated          struct {
 			GPUCards int `json:"gpu_cards"`
 		} `json:"allocated"`
+		Allocatable struct {
+			GPUCards int `json:"gpu_cards"`
+		} `json:"allocatable"`
 		GPUDevices []struct {
 			Model            string `json:"model"`
+			UUID             string `json:"uuid"`
 			MemoryTotalBytes int64  `json:"memory_total_bytes"`
 		} `json:"gpu_devices"`
 	} `json:"nodes"`
@@ -49,59 +54,123 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 		snap.Sources.Inventory.ObservedAt == nil || snap.Sources.Allocations.ObservedAt == nil ||
 		snap.Sources.Inventory.FreshUntil == nil || snap.Sources.Allocations.FreshUntil == nil ||
 		now.After(*snap.Sources.Inventory.FreshUntil) || now.After(*snap.Sources.Allocations.FreshUntil) {
+		// A stale/invalid inventory is not evidence for new allocation. Existing
+		// reservations are deliberately untouched; only capacity availability is
+		// withdrawn until a fresh, verified snapshot arrives.
+		if _, err := s.pool.Exec(ctx, `UPDATE gpu_types SET capacity_known=false, available=NULL,
+			node_selectors_verified=false, updated_at=$1`, now); err != nil {
+			return nil, err
+		}
 		return map[string]*model.GPUType{}, nil
 	}
 	observed := *snap.Sources.Inventory.ObservedAt
 	if snap.Sources.Allocations.ObservedAt.After(observed) {
 		observed = *snap.Sources.Allocations.ObservedAt
 	}
+	type typePolicy struct {
+		selector map[string]string
+		whole    bool
+		mixed    bool
+		verified bool
+	}
+	policies := map[string]typePolicy{}
+	rows, err := s.pool.Query(ctx, `SELECT type_id,node_selector,whole_card,mixed_card_node FROM gpu_types`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id string
+		var raw []byte
+		var p typePolicy
+		if err := rows.Scan(&id, &raw, &p.whole, &p.mixed); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		_ = json.Unmarshal(raw, &p.selector)
+		policies[id] = p
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
 	totals := map[string]int{}
 	external := map[string]int{}
+	verified := map[string]bool{}
+	unsafe := map[string]bool{}
 	for _, n := range snap.Nodes {
-		if n.Role != "compute" || !n.Ready || n.Cordoned || !n.WorkspaceEligible || !n.GPUDevicesComplete {
+		if len(n.Labels) == 0 {
+			// Without actual node labels this node cannot be a trusted target;
+			// if its device list still exposes a known type, reject that type's
+			// new allocation rather than letting another sibling hide it.
+			for _, dev := range n.GPUDevices {
+				if typ := canonicalGPUType(dev.Model, dev.MemoryTotalBytes); typ != "" {
+					unsafe[typ] = true
+				}
+			}
 			continue
 		}
-		seen := map[string]bool{}
+		deviceTypes := map[string]bool{}
 		mixed := false
+		uuids := map[string]bool{}
 		for _, dev := range n.GPUDevices {
 			typ := canonicalGPUType(dev.Model, dev.MemoryTotalBytes)
 			if typ == "" {
 				mixed = true
 				continue
 			}
-			seen[typ] = true
+			if dev.UUID == "" || uuids[dev.UUID] {
+				mixed = true
+				continue
+			}
+			uuids[dev.UUID] = true
+			deviceTypes[typ] = true
 		}
-		if len(seen) != 1 || mixed {
-			// Unknown model or more than one type on this node has no precise
-			// per-device assignment support.
-			continue
-		}
-		for typ := range seen {
+		nodeValid := n.Role == "compute" && n.Ready && !n.Cordoned && n.WorkspaceEligible &&
+			n.GPUDevicesComplete && n.PhysicalGPUCount != nil && *n.PhysicalGPUCount > 0 &&
+			len(n.GPUDevices) == *n.PhysicalGPUCount && n.Allocatable.GPUCards == *n.PhysicalGPUCount &&
+			len(deviceTypes) == 1 && !mixed
+		for typ, policy := range policies {
+			match := len(policy.selector) > 0
+			for k, v := range policy.selector {
+				if n.Labels[k] != v {
+					match = false
+					break
+				}
+			}
+			if !match {
+				// A node exposing this type under a different/missing selector must
+				// not silently remain schedulable through an unverified selector.
+				if deviceTypes[typ] {
+					unsafe[typ] = true
+				}
+				continue
+			}
+			// Every node selected by this label must be a complete, pure, whole
+			// card node of the same type. A mixed/incomplete sibling poisons the
+			// selector for the whole type.
+			if !nodeValid || len(deviceTypes) != 1 || !deviceTypes[typ] || !policy.whole || policy.mixed {
+				unsafe[typ] = true
+				continue
+			}
+			verified[typ] = true
 			totals[typ] += len(n.GPUDevices)
 			external[typ] += n.Allocated.GPUCards
 		}
 	}
 	out := map[string]*model.GPUType{}
-	rows, err := s.pool.Query(ctx, `SELECT type_id FROM gpu_types`)
-	if err != nil {
-		return nil, err
-	}
-	var knownTypes []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		knownTypes = append(knownTypes, id)
-	}
-	rows.Close()
-	for _, typ := range knownTypes {
+	for typ := range policies {
 		total, present := totals[typ]
-		if !present {
+		if unsafe[typ] {
+			present = false
+		}
+		if !present || !verified[typ] {
 			// A fresh snapshot with no matching ready node makes new GPU
 			// admission unavailable; existing holds are preserved.
 			if _, err := s.RefreshGPUTypeObserved(ctx, typ, nil, false, observed, now); err != nil {
+				return nil, err
+			}
+			if _, err := s.pool.Exec(ctx, `UPDATE gpu_types SET node_selectors_verified=false WHERE type_id=$1`, typ); err != nil {
 				return nil, err
 			}
 			continue
@@ -111,6 +180,12 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 		gt, err := s.refreshGPUType(ctx, typ, &t, true, observed, now, &ext)
 		if err != nil {
 			return nil, err
+		}
+		if verified[typ] {
+			if _, err := s.pool.Exec(ctx, `UPDATE gpu_types SET node_selectors_verified=true WHERE type_id=$1`, typ); err != nil {
+				return nil, err
+			}
+			gt.NodeSelectorsVerified = true
 		}
 		out[typ] = gt
 	}
