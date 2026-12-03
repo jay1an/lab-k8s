@@ -219,6 +219,7 @@ type resourceNode struct {
 	Usage              *nodeUsage        `json:"usage"`
 	PhysicalGPUCount   *int64            `json:"physical_gpu_count"`
 	GPUDevicesComplete bool              `json:"gpu_devices_complete"`
+	GPUPods            []json.RawMessage `json:"gpu_pods,omitempty"`
 	GPUDevices         []gpuDevice       `json:"gpu_devices"`
 	Sources            sources           `json:"sources"`
 }

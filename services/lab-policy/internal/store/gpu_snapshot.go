@@ -217,25 +217,17 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 		}
 	}
 	matchedCards := map[string]int{}
-	unmatched := map[string]int{}
 	for _, c := range committed {
 		m := matched[c.id]
 		if m > c.cards {
 			m = c.cards
 		}
 		matchedCards[c.typ] += m
-		unmatched[c.typ] += c.cards - m
 	}
 	for typ := range policies {
 		external[typ] -= matchedCards[typ]
 		if external[typ] < 0 {
 			external[typ] = 0
-		}
-		// Without current Pod evidence the allocation may or may not include the
-		// committed hold. Be conservative: keep at least the unmatched committed
-		// cards as external as well as the active reservation deduction.
-		if external[typ] < unmatched[typ] {
-			external[typ] = unmatched[typ]
 		}
 	}
 	out := map[string]*model.GPUType{}

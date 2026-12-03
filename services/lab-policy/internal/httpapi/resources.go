@@ -55,6 +55,11 @@ func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request,
 		writeErr(w, r, mapReaderError(err))
 		return
 	}
+	// Pod/workspace/build/reservation ownership is internal evidence used by
+	// GPU capacity accounting; the public page returns only node aggregates.
+	for i := range snap.Nodes {
+		snap.Nodes[i].GPUPods = nil
+	}
 	writeJSON(w, http.StatusOK, snap)
 }
 
