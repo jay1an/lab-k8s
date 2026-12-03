@@ -21,14 +21,14 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 现场发现Longhorn会自动缩短超过40字符后端名，已修正CSI映射并回填部署输入/检查：PV/Policy名是lab-home-913005ccde2e4ecca9878dd770bcaf98-r34；实际Longhorn handle为lab-home-913005ccde2e4ecca9878d-ea93c76f。
 备份/位置均按真实PV→handle解析，已通过；不伪造READY。实际名字dry-run正反例过，未重跑历史矩阵。
 
-剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member 已在 Coder 与 Policy 停用，旧 cpu-agent-r15n 的停止作业已失败。Deployment 与 ReplicaSet 等待回收，仍有一条 COMMITTED 预留。
-7个旧NFS试验与2个default Longhorn试验仍保留，旧备份已独立归档至 NAS。10.0.0.179兼容及default旧目标仍有依赖，不能先停。
+剩余收尾为 r8-member 额度释放、旧账号/个人盘和兼容地址。用户已批准这一范围。
 持续观察器已重载管理员映射，位置采集已核对。
 本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
 
-**R34S Runtime 修复已验收并构建。** [W3 报告](reports/W3-R34S.md)。合流 `44b2080`，Runtime 全模块测试通过。现网 R31Q 到本次的 Runtime 产品差异仅为垃圾回收的准入修订。镜像包 `target/prepare-runtime-r34s` 含固定摘要 9ba7c581…，已通过单容器部署预检，保护 24 个 PVC。等控制节点终端导入后，统筹执行包内 `runtime_release.py publish`。
-旧成员的 Coder 和 Policy 身份保持暂停。停止作业已失败，两个旧控制器仍在前台删除状态，一条预留仍为 COMMITTED。更新 Runtime 后先检查真实垃圾回收和预留释放，按实际状态决定是否重试 Coder 停止。
-用户已在控制节点完成真实 NAS 归档与观察器映射。归档读回 63 个条目至 `192.168.1.201:/nas/platform-backup/legacy-control-r34`，源保留。两观察器 active，管理员个人盘 READY，位置观测为 lab-t4-01，2026-12-03 13:47:45（新加坡）。旧账号/PVC/默认备份目标和兼容路由待依赖解除。
+**R34S Runtime 已发布并就绪。** [W3 报告](reports/W3-R34S.md)。合流 `44b2080`，Runtime 全模块测试通过。控制节点已导入 `9ba7c581…`，13:50:42（新加坡）完成单容器滚动更新。部署验收核对了 24 个 PVC，工作区无需重启。回执见 `target/prepare-runtime-r34s/checks/published.json`。
+14:06（新加坡）Kubernetes 自动回收 r8-member 的 Deployment、ReplicaSet。官方 Coder 停止重试作业成功，状态 `stopped`。该成员在 Coder 与 Policy 仍暂停，IdP 身份已核验。一条预留仍为 `COMMITTED`，现场无工作负载。Policy 同一预留的两条 Pod 观测中，最近一条已记为缺失，11 月 24 日的 Pod 仍记为运行。需修正多 Pod 在完整扫描后的缺失观测，再核对释放。
+控制节点的旧备份已独立归档至 `192.168.1.201:/nas/platform-backup/legacy-control-r34`，63 个条目读回，源保留。`default` 已迁到该目录，实测从 NAS 恢复独立 2 GiB RWX 卷并读回四个测试文件。临时恢复卷已清理，`nas-main` 的地址、配置和用户卷核对无变化。两观察器 active，管理员个人盘 READY，副本位置观测为 lab-t4-01。
+七组旧 NFS 试验 PV/PVC 和两个旧 Longhorn 试验卷已清理，旧管理员已解绑的 NFS PV 已删除。旧 NFS 目录保留。`10.0.0.179` 余 r8-member 旧 Home 绑定待处理，兼容地址服务继续运行。现场证据见 `target/prepare-retirement-r34s/evidence/`。
 
 ## GPU与镜像分发
 
