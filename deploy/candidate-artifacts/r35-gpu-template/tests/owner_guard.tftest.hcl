@@ -1,7 +1,7 @@
 mock_provider "coder" {
   mock_data "coder_workspace" {
     defaults = {
-      id = "99999999-9999-4999-8999-999999999999", name = "review",
+      id          = "99999999-9999-4999-8999-999999999999", name = "review",
       template_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", transition = "start", start_count = 1
     }
   }
@@ -97,26 +97,26 @@ run "pilot_owner_allowed" {
     values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
   }
   assert {
-    condition = length(coder_app.jupyterlab) == 1 && length(coder_app.vscode_web) == 1
+    condition     = length(coder_app.jupyterlab) == 1 && length(coder_app.vscode_web) == 1
     error_message = "GPU pilot must keep JupyterLab and VS Code apps"
   }
   assert {
-    condition = length([for m in coder_agent.workspace.metadata : m if m.key == "workspace_runtime_v1"]) == 1
+    condition     = length([for m in coder_agent.workspace.metadata : m if m.key == "workspace_runtime_v1"]) == 1
     error_message = "GPU pilot must keep the runtime monitor metadata"
   }
   assert {
     condition = (
-      length([for v in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].volume : v if contains(["models","datasets"], v.name)]) == 2 &&
-      length([for m in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].volume_mount : m if contains(["/models","/datasets"], m.mount_path) && m.read_only]) == 2
+      length([for v in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].volume : v if contains(["models", "datasets"], v.name)]) == 2 &&
+      length([for m in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].volume_mount : m if contains(["/models", "/datasets"], m.mount_path) && m.read_only]) == 2
     )
     error_message = "GPU pilot must keep models/datasets read-only mounts"
   }
   assert {
-    condition = data.coder_parameter.gpu_type_id.value == "tesla-t4-16gb" && length(data.coder_parameter.gpu_type_id.option) == 1
+    condition     = data.coder_parameter.gpu_type_id.value == "tesla-t4-16gb" && length(data.coder_parameter.gpu_type_id.option) == 1
     error_message = "the only selectable GPU type must be the approved T4 id"
   }
   assert {
-    condition = data.coder_parameter.gpu_count.value == "1"
+    condition     = data.coder_parameter.gpu_count.value == "1"
     error_message = "the pilot build parameter must include gpu_count=1"
   }
 }
@@ -222,11 +222,11 @@ run "zero_gpu_stays_cpu" {
     values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
   }
   assert {
-    condition = length(terraform_data.gpu_binding) == 0
+    condition     = length(terraform_data.gpu_binding) == 0
     error_message = "zero GPU build must not create a GPU binding"
   }
   assert {
-    condition = length([for c in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container : c if try(c.resources[0].limits["nvidia.com/gpu"], "") != ""]) == 0
+    condition     = length([for c in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container : c if try(c.resources[0].limits["nvidia.com/gpu"], "") != ""]) == 0
     error_message = "zero GPU build must not request nvidia.com/gpu"
   }
 }
