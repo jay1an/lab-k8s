@@ -57,12 +57,14 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 用户已导入三张镜像，Policy `82a125ae…` 和 Resources `38b79cd9…` 已上线，资源页返回 200，Policy 核实 T4 总数/可用数为 4/4。Runtime 首次更新因打包保留 `0700` 导致非 root 用户无法执行，已恢复旧 Runtime `d277d384…` 就绪并核对 14 个 PVC。修复包 `target/prepare-runtime-r35h` 复用相同二进制并把 OCI 层的程序权限设为 `0755`，本机验收拒绝旧归档、接受新归档，集群服务端预检通过。等待导入一张修复 Runtime 镜像，独立 RuntimeClass 和新试点待后续执行。
 
+**R35H 已发布，现场单卡回归通过。** 修复 Runtime `c141cf37…` 已上线，独立 `lab-nvidia-workspace` 使用 `nvidia` handler，旧 NVIDIA RuntimeClass 原配置已核对。`r22a` 在 `lab-t4-02` 用 1 vCPU、2 GiB、1 张 Tesla T4（15360 MiB）完成 PyTorch CUDA 运算，结果 285。成员资源页正常，节点已分配 1 张，Policy 可用量实测 4→3→4。JupyterLab 和 VS Code Web 的成员直达页面均返回 HTTP 200，网页终端由门户报告就绪。个人盘读写及 `/datasets`、`/models` 只读访问通过。停止作业成功后预留自动 `RELEASED`（`reclaimed`），临时工作区查询 410，临时模板、池、Grant 和节点池标签均清理，原额度已恢复。14 个 PVC 的 UID/spec、成员个人盘 READY 和 CPU 活动版本已核对。GPU 池暂未向普通用户开放，逐卡分配状态仍为 `unknown`。证据 `target/prepare-gpu-pilot-r35h/evidence/`。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- Policy `b7aa088f…`、Runtime `d277d384…`（R34T）、Portal `a50d213b…`；schema 27，管理员盘已实际迁移并完成整卷备份。
+- Policy `82a125ae…`、Resources `38b79cd9…`、Runtime `c141cf37…`（R35H），Portal `a50d213b…`。schema 27，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4；外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。`nas-main` 用于个人盘备份，`default` 指向真 NAS 上的旧备份归档目录，现行地址见 `deploy/platform/network-current.json`。
