@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -135,6 +136,10 @@ type fakePolicy struct {
 	homeBackupStatus    int
 	homeBackupAttempts  []int
 	homeInitBodies      []map[string]any
+	activePods          []policy.ActivePod
+	activeErr           bool
+	activeMismatch      bool
+	activeQuery         string
 }
 
 func (f *fakePolicy) server(t *testing.T) *httptest.Server {
@@ -154,6 +159,25 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			f.statusReports = append(f.statusReports, body.Statuses...)
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"accepted":1,"rejected":0}`))
+		case strings.HasSuffix(r.URL.Path, "/active-pods"):
+			f.activeQuery = r.URL.RawQuery
+			if f.activeErr {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"message":"synthetic"}`))
+				return
+			}
+			parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+			workspace := parts[3]
+			q := r.URL.Query()
+			revision, _ := strconv.ParseInt(q.Get("spec_revision"), 10, 64)
+			build := q.Get("build_id")
+			if f.activeMismatch {
+				build = "99999999-9999-4999-8999-999999999999"
+			}
+			reservation := q.Get("reservation_id")
+			_ = json.NewEncoder(w).Encode(policy.ActivePods{WorkspaceID: workspace, BuildID: build,
+				ReservationID: reservation, SpecRevision: revision, Namespace: q.Get("namespace"),
+				ReservationState: "COMMITTED", Pods: f.activePods})
 		case r.URL.Path == "/internal/v1/runtime/observations":
 			var body struct {
 				Observations []policy.Observation `json:"observations"`

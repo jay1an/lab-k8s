@@ -40,6 +40,16 @@ type State struct {
 // Observed is the last evidence for one workspace instance. The identity is
 // kept so a later "missing" observation can name the exact object that went
 // away instead of sending an empty one.
+type ObservedObject struct {
+	UID           string    `json:"uid,omitempty"`
+	Name          string    `json:"name,omitempty"`
+	BuildID       string    `json:"build_id,omitempty"`
+	ReservationID string    `json:"reservation_id,omitempty"`
+	SpecRevision  int64     `json:"spec_revision,omitempty"`
+	LastSeen      time.Time `json:"last_seen,omitempty"`
+	Misses        int       `json:"misses,omitempty"`
+}
+
 type Observed struct {
 	UID           string    `json:"uid,omitempty"`
 	Name          string    `json:"name,omitempty"`
@@ -48,10 +58,17 @@ type Observed struct {
 	SpecRevision  int64     `json:"spec_revision,omitempty"`
 	LastSeen      time.Time `json:"last_seen,omitempty"`
 	Misses        int       `json:"misses,omitempty"`
+	// Failed marks terminal failed Pods: Policy expiry, not a direct release.
+	Failed bool `json:"failed,omitempty"`
 	// NeverCreated counts consecutive complete scans in which no pod, controller
 	// or job existed for this workspace instance.
 	NeverCreated         int  `json:"never_created,omitempty"`
 	NeverCreatedReleased bool `json:"never_created_released,omitempty"`
+	// Objects retains every pod UID seen for this workspace generation. A
+	// rollout can briefly have more than one Pod for one reservation; each
+	// disappeared UID must be reported missing or the old active observation
+	// keeps the reservation held forever.
+	Objects map[string]ObservedObject `json:"objects,omitempty"`
 }
 
 // ConfigMapStore keeps the state in a ConfigMap in the controller's namespace.
@@ -407,6 +424,48 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	}
 	now := c.now()
 	scanID := id.New()
+	// Upgrade recovery: old state may know only the latest Pod UID. Read the
+	// authoritative active identities for the exact reservation generation and
+	// merge them before deciding what is missing. A failed/mismatched read does
+	// not grant release; it keeps the reservation held for retry.
+	recoveryBlocked := map[string]bool{}
+	for _, user := range state.Users {
+		if !c.manages(user.UserID) {
+			continue
+		}
+		for _, ws := range user.Workspaces {
+			prev := next.Observed[ws.ID]
+			if prev.UID == "" && len(prev.Objects) == 0 {
+				continue
+			}
+			if ws.BuildID == "" || ws.ReservationID == "" || ws.SpecRevision < 1 {
+				recoveryBlocked[ws.ID] = true
+				continue
+			}
+			active, err := c.Policy.ActivePods(ctx, policy.ActivePodsRequest{
+				WorkspaceID: ws.ID, OwnerID: user.UserID, Namespace: user.Namespace,
+				BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision})
+			if err != nil || active.WorkspaceID != ws.ID || active.BuildID != ws.BuildID ||
+				active.ReservationID != ws.ReservationID || active.SpecRevision != ws.SpecRevision ||
+				active.Namespace != user.Namespace {
+				recoveryBlocked[ws.ID] = true
+				continue
+			}
+			if prev.Objects == nil {
+				prev.Objects = map[string]ObservedObject{}
+			}
+			for _, pod := range active.Pods {
+				if pod.Name == "" || pod.UID == "" {
+					recoveryBlocked[ws.ID] = true
+					break
+				}
+				prev.Objects[pod.UID] = ObservedObject{UID: pod.UID, Name: pod.Name,
+					BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision,
+					LastSeen: now}
+			}
+			next.Observed[ws.ID] = prev
+		}
+	}
 	pods, err := c.Client.ListObjects(ctx, project.PodResource, "", "")
 	if err != nil {
 		// A failed listing is "unknown", never "disappeared": report nothing
@@ -512,6 +571,9 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	}
 
 	live := map[string]bool{}
+	livePods := map[string]bool{}
+	blockedWS := map[string]bool{}
+	terminal := make([]policy.Observation, 0, 2)
 	observations := make([]policy.Observation, 0, len(pods))
 	skipped := 0
 	for _, pod := range pods {
@@ -531,32 +593,97 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			// A workspace pod without the trusted build identity cannot be
 			// evidence for any reservation.
 			skipped++
+			blockedWS[workspaceID] = true
 			continue
 		}
 		uid, _ := meta["uid"].(string)
 		podName, _ := meta["name"].(string)
 		if uid == "" || podName == "" {
 			skipped++
+			blockedWS[workspaceID] = true
 			continue
 		}
 		stateName := podState(pod)
-		observations = append(observations, policy.Observation{
+		observation := policy.Observation{
 			WorkspaceID: workspaceID, CoderUserID: user.UserID, Namespace: namespace,
 			BuildID: identity.BuildID, ReservationID: identity.ReservationID, SpecRevision: identity.SpecRevision,
 			Kind: "pod", Name: podName, UID: uid, State: stateName,
 			CPU: podCPU(pod), Memory: podMemory(pod), GPUStandard: podGPU(pod),
 			ObservedAt: now, Source: "kubernetes", ScanID: scanID, ListComplete: true,
-		})
-		if stateName == "succeeded" || stateName == "failed" {
-			// Finished pods are evidence but hold no capacity.
+		}
+		if stateName == "failed" {
+			// A failed Pod is terminal evidence only after the whole workspace is
+			// proven clear. Keep its identity in state meanwhile.
+			terminal = append(terminal, observation)
+			prev := next.Observed[workspaceID]
+			if prev.UID != "" && (prev.BuildID != identity.BuildID || prev.ReservationID != identity.ReservationID || prev.SpecRevision != identity.SpecRevision) {
+				prev = Observed{}
+			}
+			if prev.Objects == nil {
+				prev.Objects = map[string]ObservedObject{}
+			}
+			prev.Objects[uid] = ObservedObject{UID: uid, Name: podName, BuildID: identity.BuildID,
+				ReservationID: identity.ReservationID, SpecRevision: identity.SpecRevision, LastSeen: now}
+			prev.UID, prev.Name = uid, podName
+			prev.BuildID, prev.ReservationID, prev.SpecRevision = identity.BuildID, identity.ReservationID, identity.SpecRevision
+			prev.LastSeen = now
+			prev.Failed = true
+			next.Observed[workspaceID] = prev
 			continue
 		}
-		live[workspaceID] = true
-		next.Observed[workspaceID] = Observed{
-			UID: uid, Name: podName,
-			BuildID: identity.BuildID, ReservationID: identity.ReservationID, SpecRevision: identity.SpecRevision,
-			LastSeen: now, Misses: 0,
+		if stateName == "succeeded" {
+			observations = append(observations, observation)
+			continue
 		}
+		observations = append(observations, observation)
+		live[workspaceID] = true
+		livePods[uid] = true
+		prev := next.Observed[workspaceID]
+		if prev.UID != "" && (prev.BuildID != identity.BuildID || prev.ReservationID != identity.ReservationID || prev.SpecRevision != identity.SpecRevision) {
+			prev = Observed{}
+		}
+		if prev.Objects == nil {
+			prev.Objects = map[string]ObservedObject{}
+		}
+		// A persisted legacy state has only the primary UID. Preserve it as a
+		// known object when a replacement Pod appears, otherwise its active
+		// observation can never be retired.
+		if prev.UID != "" && prev.UID != uid {
+			if _, exists := prev.Objects[prev.UID]; !exists {
+				prev.Objects[prev.UID] = ObservedObject{UID: prev.UID, Name: prev.Name,
+					BuildID: prev.BuildID, ReservationID: prev.ReservationID,
+					SpecRevision: prev.SpecRevision, LastSeen: prev.LastSeen}
+			}
+		}
+		prev.Objects[uid] = ObservedObject{UID: uid, Name: podName, BuildID: identity.BuildID,
+			ReservationID: identity.ReservationID, SpecRevision: identity.SpecRevision, LastSeen: now}
+		prev.UID, prev.Name = uid, podName
+		prev.BuildID, prev.ReservationID, prev.SpecRevision = identity.BuildID, identity.ReservationID, identity.SpecRevision
+		prev.LastSeen, prev.Misses = now, 0
+		next.Observed[workspaceID] = prev
+	}
+
+	// Even when a new Pod is live, every previously observed UID that is no
+	// longer in this complete scan must become an explicit missing observation.
+	// Otherwise an old rollout Pod's active evidence blocks release forever.
+	for wsID, prev := range next.Observed {
+		if !live[wsID] {
+			continue
+		}
+		for uid, object := range prev.Objects {
+			if uid == prev.UID || livePods[uid] {
+				continue
+			}
+			object.Misses++
+			prev.Objects[uid] = object
+			terminal = append(terminal, policy.Observation{
+				WorkspaceID: wsID, CoderUserID: ownerOf[wsID].UserID, Namespace: ownerOf[wsID].Namespace,
+				BuildID: object.BuildID, ReservationID: object.ReservationID, SpecRevision: object.SpecRevision,
+				Kind: "pod", Name: object.Name, UID: object.UID, State: "missing",
+				ObservedAt: now, Source: "kubernetes", ScanID: scanID, ListComplete: true,
+			})
+		}
+		next.Observed[wsID] = prev
 	}
 
 	// Workspaces the backend knows about but which have no pod in this scan.
@@ -629,14 +756,54 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 				}
 				continue
 			}
+			if prev.Failed && len(podsByWS[ws.ID]) > 0 {
+				// The failed Pod is still listed; its terminal observation was
+				// produced by the live Pod pass. Do not duplicate it as missing.
+				next.Observed[ws.ID] = prev
+				continue
+			}
+			for uid, object := range prev.Objects {
+				if uid == prev.UID {
+					continue
+				}
+				object.Misses++
+				prev.Objects[uid] = object
+				terminal = append(terminal, policy.Observation{
+					WorkspaceID: ws.ID, CoderUserID: user.UserID, Namespace: user.Namespace,
+					BuildID: object.BuildID, ReservationID: object.ReservationID, SpecRevision: object.SpecRevision,
+					Kind: "pod", Name: object.Name, UID: object.UID, State: "missing",
+					ObservedAt: now, Source: "kubernetes", ScanID: scanID, ListComplete: true,
+				})
+			}
 			prev.Misses++
 			next.Observed[ws.ID] = prev
-			observations = append(observations, policy.Observation{
+			terminal = append(terminal, policy.Observation{
 				WorkspaceID: ws.ID, CoderUserID: user.UserID, Namespace: user.Namespace,
 				BuildID: prev.BuildID, ReservationID: prev.ReservationID, SpecRevision: prev.SpecRevision,
 				Kind: "pod", Name: prev.Name, UID: prev.UID, State: "missing",
 				ObservedAt: now, Source: "kubernetes", ScanID: scanID, ListComplete: true,
 			})
+		}
+	}
+
+	// Terminal observations (missing/failed) can cause Policy
+	// ExpireReservations to reclaim capacity. Submit them only after the full
+	// scan proves this workspace has no live Pod, controller, Job, unattributable
+	// object and the Policy identity recovery did not fail.
+	ready := map[string]bool{}
+	for _, user := range state.Users {
+		if !c.manages(user.UserID) {
+			continue
+		}
+		for _, ws := range user.Workspaces {
+			ready[ws.ID] = !recoveryBlocked[ws.ID] && !blockedWS[ws.ID] && !live[ws.ID] &&
+				len(controllersByWS[ws.ID]) == 0 && len(jobsByWS[ws.ID]) == 0 &&
+				unattributedByNS[user.Namespace] == 0
+		}
+	}
+	for _, observation := range terminal {
+		if ready[observation.WorkspaceID] {
+			observations = append(observations, observation)
 		}
 	}
 
@@ -675,11 +842,17 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		threshold = 2
 	}
 	for wsID, seen := range next.Observed {
-		if seen.Misses < threshold || seen.UID == "" {
+		if seen.Misses < threshold || seen.UID == "" || seen.Failed {
 			continue
 		}
 		user, ok := ownerOf[wsID]
 		if !ok {
+			continue
+		}
+		// A vanished Pod is not enough while its controller/job or any
+		// unattributable object in the namespace still holds the workload.
+		// Those objects can recreate an instance or retain the reservation.
+		if !ready[wsID] {
 			continue
 		}
 		released, err := c.Policy.ReleaseWorkspace(ctx, policy.ReleasedRequest{

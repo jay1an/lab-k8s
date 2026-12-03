@@ -98,6 +98,7 @@ func (s *Server) InternalHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/v1/admission/decide", s.service("runtime")(s.handleDecide))
 	mux.HandleFunc("GET /internal/v1/runtime/desired-state", s.service("runtime")(s.handleDesiredState))
+	mux.HandleFunc("GET /internal/v1/workspaces/{workspace_id}/active-pods", s.service("runtime")(s.handleActivePods))
 	mux.HandleFunc("PUT /internal/v1/gpu-types/{type_id}", s.service("runtime")(s.handleRefreshGPUType))
 	mux.HandleFunc("POST /internal/v1/gpu-types/refresh", s.service("runtime")(s.handleRefreshGPUFromResources))
 	mux.HandleFunc("POST /internal/v1/runtime/namespaces", s.service("runtime")(s.handleNamespaceStatus))
