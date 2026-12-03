@@ -1,0 +1,34 @@
+# R36 逐卡 GPU 归属与 CPU 入口
+
+中央基线 `8eeaacc`。现场两台计算节点 `lab-t4-01`、`lab-t4-02` 共 4 张 Tesla T4。R35H 已实测单卡 CUDA 与额度 4→3→4。临时 GPU 池、试点模板、试点工作区和授权已清理。真实成员视图只有 `lab-cpu-small`。本轮交付只读逐卡归属、GPU 等级显示和 CPU 创建入口。正式 GPU 模板的开放对象与配额由后续发布决策确定。
+
+W1、W2、W4 可并行按下列契约使用合成数据。W4 的 CPU 入口可独立验收。W5 等三份提交后联验，统筹负责合入、现场发布和单卡实测。Worker 仅在工作树和隔离环境操作，节点安装与主机权限操作由用户和统筹执行。
+
+## 跨服务契约
+
+- 节点 PodResources 提供节点、Pod namespace/name、容器和设备 ID 的当前采样。以 NVIDIA GPU UUID 与同一节点硬件清单匹配。对当前 Pod 的节点、生命周期和创建时间做校验，绑定 Kubernetes 实际 Pod UID；无法确认是同一实例时保留 `unknown`。现有 `gpu_pods` 账本去重证据及字段语义保持独立。
+- Resources 受保护的快照可选增加节点字段 `gpu_assignment`，含 `observed_at`、`status`（`fresh`、`stale`、`unknown`）和 `items`。每项含 `gpu_uuid`、`allocation`（`allocated`、`unallocated`、`unknown`）、可选 `pod`（`namespace`、`name`、`uid`、`container`）。同一 UUID 重复、一张卡存在多组归属、无法解释节点已有 GPU 请求、来源缺失或过期时，相关设备保留 `unknown`。`unallocated` 需要本轮完整可信的已分配及可分配设备观测。利用率独立显示。
+- Policy 公共响应保留逐卡 `allocation`。新增可选 `workspace_name`，仅对工作区本人或 Lab 管理员展示，归属需按可信 workspace/build 绑定确认。非本人的卡只显示占用状态。公共响应始终去掉原始 `gpu_assignment`、`gpu_pods`、Pod UID、命名空间和容器名。旧快照兼容。
+- 现有 `permission_label` 由 Policy GPU 型号目录的 `tier` 生成显示值 `标准` 或 `高性能`，界面改叫“GPU 等级”。当前 `tesla-t4-16gb` 已登记为 `standard`。类型未登记或证据不足显示“未分类”，等级字段只用于展示，继续采用正式型号、额度、Grant 和准入规则授权。
+
+## W1 · 节点采集和 Resources 私有证据
+
+沿用 `/home/jay1an/coder/worktrees/w1-platform-storage`。按中央 `8eeaacc` 重用 `services/lab-resources/collector/`、Resources 快照及 `deploy/lab-resources/`，只改这一链路。先实现隔离的 kubelet PodResources `List` 及 `GetAllocatableResources` 读取，核对 NVIDIA 插件的实际设备 ID 策略。真实 API 走本地 Unix socket；提交仅专用节点组件可读该 socket 的发布清单和验收步骤，用户工作区与现有监控权限维持原范围。采样实行超时、有限重试和既有频率，输出只包含必要 GPU 数据。PodResources 无有效返回时，已有型号、显存和利用率采集继续可用。
+
+测试一张正在分配但利用率为 0 的卡、释放后空闲、读失败、过期、Pod 名称复用、UUID 重复及未识别设备。交付提交号、局部测试命令和发布所需节点权限。限定两台 T4，沿用现有镜像缓存规则。
+
+## W2 · 成员可见归属与等级
+
+沿用 `/home/jay1an/coder/worktrees/w2-round6-auth-evidence`，基线 `8eeaacc`。在 `services/lab-policy` 实现可选内部证据的严格解码、工作区归属核对和公共视图裁剪，复用现有只读 Coder 身份与 GPU 型号目录。先用上述契约构造合成响应，与 W1 对齐实际字段后复跑。根据硬件型号和已登记的可见/标称显存匹配 GPU 类型，沿用现有 `permission_label` 生成等级；禁止从节点角色或卡号猜等级。
+
+测试本人、另一成员和 Lab 管理员三种会话。同一张卡应给所有成员正确分配状态，名称仅授权会话可见。断言原始证据全部留在内部，带证据和旧快照均返回 200，已有额度 4→3→4 用例继续通过。交付提交号和目标测试命令。
+
+## W4 · 资源页及 CPU 创建入口
+
+沿用 `/home/jay1an/coder/worktrees/w4-round6-joint`，基线 `8eeaacc`。只改 `web/lab-portal/`。CPU 池卡片文案使用“额度内直接创建 · 无需审批”，面向成员的按钮使用“创建工作区”，跳转已验证的 Coder CPU 创建入口或现有模板选择入口，保留额度不足时的说明。GPU 申请审批仍走现有入口。
+
+资源页显示逐卡分配状态与已获授权的工作区名称。把“权限标签”改为“GPU 等级”，缺类型显示“未分类”。缺采样显示“未知”，去掉永久性的“尚未接入”文案。以 mock 先测 CPU 点击路径，再和 W2 合并证据。交付提交号和前端目标用例。
+
+## W5 · 联合验收
+
+等待 W1、W2、W4 提交号。用实际采集输出格式联验 Resources→Policy→门户，并复跑 R35H 的额度及隐私回归。覆盖分配、0% 仍占用、停止后释放、名单过期、当前 Pod 身份无法核验、本人可见名称、其他成员隐去名称、CPU 额度内直接创建。提交各版本、命令、结果及剩余现场条件。现场以一张 T4 的 Pod 内 UUID、采集器记录和成员页面三方一致为通过判据。
