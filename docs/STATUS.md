@@ -41,7 +41,9 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 
 **R35 单卡现场预检。** `r22a` 的 Longhorn 个人盘和 NAS 公共只读声明均已绑定，两节点各有 2 张 T4，已缓存试点镜像。旧版 Policy 实测能读到 4 张卡，仍缺可信调度标签验证，现网只有 CPU 池。[W2 修订](reports/W2-R35B.md) 与 [W5 联调](reports/W5-R35.md) 已合流到 `e34971d`。统筹复跑隔离 PostgreSQL 和 HTTP 回归，拒绝同标签混卡节点，兼容缺 GPU UUID 的旧响应，双节点纯 T4 正例通过。证据见 `target/prepare-gpu-pilot-r35/evidence/r35b-coordinator-results.txt`。
 
-官方 Coder 已成功导入未发布的试点版本 `7366794d-748c-4b86-817e-19614186bb10`，默认 1 vCPU、2 GiB、1 T4，模板按可信所有者限 `r22a`。首次归档缺目录条目，已重新打包并通过导入。CPU 活动版本保持不变。`target/prepare-gpu-control-r35` 已离线构建 Policy、Resources 两张镜像，两个部署均通过集群服务端预检。等待用户在控制节点导入，之后更新服务并验证真实 T4 调度标签。试点模板发布、临时 Grant、CUDA 运算及停止后的额度释放均待现场验证。
+权限服务与资源服务已更新。门户资源接口返回 200，真实刷新确认 `tesla-t4-16gb` 的型号标签可信，容量 4 张、可用 4 张。`target/prepare-gpu-control-r35/checks/` 保留发布和刷新证据。官方 Coder 基于 `7366794d-748c-4b86-817e-19614186bb10` 临时发布受限模板，`r22a` 以 1 vCPU、2 GiB、1 T4 提交申请并取得一次性 Grant。首次构建在创建 Pod 前因 Coder 只读凭据返回 401 失败。凭据已用原三个只读 scope 续签 7 天，真实 Coder 用户、模板和构建参数读取恢复 200。试验工作区及模板已删除，Grant 已撤销，`r22a` 的原额度已恢复，临时 GPU 池已移除，个人盘 `READY`，CPU 活动版本保持不变。
+
+**再次试跑前需修 GPU 模板参数。** 从正式 Coder 的首次构建读取到 `gpu_count=1`，缺少 `gpu_type_id`。隔离回放实际参数，Policy 拒绝原值，补 `tesla-t4-16gb` 能解析为 1 T4，CPU 零卡对照也通过。证据见 `target/prepare-gpu-pilot-r35/evidence/pilot-real-coder-parameters.json`、`pilot-parameters-replay.txt`。W3 先补模板传参，W5 再独立验收。真实 CUDA、运行中分配和运行后的自动释放仍待验证。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
