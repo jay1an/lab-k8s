@@ -31,7 +31,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 七组旧 NFS 试验 PV/PVC 和两个旧 Longhorn 试验卷已清理，旧管理员已解绑的 NFS PV 已删除。旧 NFS 目录保留。`10.0.0.179` 余 r8-member 旧 Home 绑定待处理，兼容地址服务继续运行。现场证据见 `target/prepare-retirement-r34s/evidence/`。
 
 **R34T 候选暂缓发布。** W3 `b6fbdb5` 能追踪上线后见过的多个 Pod，[W5](reports/W5-R34T.md) 复测通过了两个 UID 已在 Runtime 中的情况。现场升级前的 `lab-runtime-state` 只存最近一个 Pod UID，Policy 仍存两个；直接换镜像无法补齐被旧缓存遗漏的 UID。协调复测还发现，Pod 列表为空、Deployment 仍存在时，已知 UID 的分支会发起释放。两项独立隔离探针均复现，结果在 `target/review-r34t-coordinator/results.txt`。现场仍无旧工作负载，目标预留仍为 `COMMITTED`。
-下一轮由 W2 扩展受控的 Policy 读取契约，按同一 owner、namespace、workspace、build、reservation、revision 返回待收敛 Pod 身份；W3 可并行补空 Pod 但仍有控制器时的门控，再接线身份补齐。W5 在联调后按旧单 UID 状态复测完整释放及反例。现网维持 R34S。
+W2 已交付只读接口 `51864a7`，契约见 `4ffa209:contracts/r34t/HANDOFF-ACTIVE-PODS.md`。只读现场核对确认目标预留有一条完全匹配的绑定和一条仍标记活跃的 Pod。W3 `70c2e2b` 的控制器门控复测通过；Runtime 尚未调用该接口，原单 UID 冷升级用例仍失败。W5 新增的升级用例首轮能重新看到两个活 Pod，已独立跑通，该用例无法覆盖两个 Pod 上线前均消失的现场。复测日志在 `target/review-r34t-coordinator/results-70c2e2b.txt` 和 `results-w5-70c2e2b.txt`。下一步是 W3 消费 W2 契约，W5 按冷升级场景复测。现网维持 R34S。
 
 ## GPU与镜像分发
 
