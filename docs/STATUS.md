@@ -48,7 +48,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 - Policy `b7aa088f…`、Runtime `d277d384…`（R34T）、Portal `a50d213b…`；schema 27，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
-- 三节点Ready，两计算节点各2T4；NAS.201外部NFSv4.1:/nas、配置30000000MB/实测约28.61TiB，不加入K8s。nas-main在真实NAS，default旧目标仍是控制/data/lab-longhorn-backup。network-current.json部分NAS初次接入字段为历史观察，目标以实际查询为准。
+- 三节点 Ready，两计算节点各 2 张 T4；外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。`nas-main` 用于个人盘备份，`default` 指向真 NAS 上的旧备份归档目录，现行地址见 `deploy/platform/network-current.json`。
 - 公网入口、Tailscale自动接入、GPU真实试点及私有registry尚未验收/部署。用户现有工作区和数据保持。
 
 ## 协作
