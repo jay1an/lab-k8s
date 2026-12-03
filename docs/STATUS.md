@@ -21,14 +21,14 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 现场发现Longhorn会自动缩短超过40字符后端名，已修正CSI映射并回填部署输入/检查：PV/Policy名是lab-home-913005ccde2e4ecca9878dd770bcaf98-r34；实际Longhorn handle为lab-home-913005ccde2e4ecca9878d-ea93c76f。
 备份/位置均按真实PV→handle解析，已通过；不伪造READY。实际名字dry-run正反例过，未重跑历史矩阵。
 
-剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member 已在 Coder 与 Policy 停用，旧 cpu-agent-r15n 正在停止。Deployment 与 ReplicaSet 等待回收，仍有一条 COMMITTED 预留。
-7个旧NFS试验与2个default Longhorn试验仍保留，旧237KiB备份待独立归档到NAS。10.0.0.179兼容及default旧目标仍有依赖，不能先停。
-持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
+剩余收尾：r8-member/旧试验/旧备份/旧地址；用户已批准该范围，不重复申请。r8-member 已在 Coder 与 Policy 停用，旧 cpu-agent-r15n 的停止作业已失败。Deployment 与 ReplicaSet 等待回收，仍有一条 COMMITTED 预留。
+7个旧NFS试验与2个default Longhorn试验仍保留，旧备份已独立归档至 NAS。10.0.0.179兼容及default旧目标仍有依赖，不能先停。
+持续观察器已重载管理员映射，位置采集已核对。
 本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
 
-**W5 通过退役工具 21 项隔离检查。** [原报告](reports/W5-R34N.md)。2026-12-03 已核对真实 r8-member 唯一旧工作区，正常暂停其 Coder 与 Policy 身份并提交官方停止作业 f8f1b110…。
-旧 Deployment 与 ReplicaSet 自 2026-11-25 起待删除。控制面日志确认 workspace webhook 拒绝 Kubernetes 垃圾回收器更新，停止作业仍等待，预留仍 COMMITTED。只发 [原 W3 定向修复](coordination/workers/R34S-W3-garbage-collection.md)，等待合流及再验。
-控制节点操作包 `target/prepare-retirement-r34s/tools/prepare_host.py --execute` 已备。由用户终端 sudo 执行真实 NAS 独立归档与观察器映射，已核对两份实际 registry 路径。该阶段可与 W3 并行。旧成员账号删除、旧 PVC/PV、旧服务和兼容路由保留至依赖消失。现场八项退役证据尚未具备。
+**R34S Runtime 修复已验收并构建。** [W3 报告](reports/W3-R34S.md)。合流 `44b2080`，Runtime 全模块测试通过。现网 R31Q 到本次的 Runtime 产品差异仅为垃圾回收的准入修订。镜像包 `target/prepare-runtime-r34s` 含固定摘要 9ba7c581…，已通过单容器部署预检，保护 24 个 PVC。等控制节点终端导入后，统筹执行包内 `runtime_release.py publish`。
+旧成员的 Coder 和 Policy 身份保持暂停。停止作业已失败，两个旧控制器仍在前台删除状态，一条预留仍为 COMMITTED。更新 Runtime 后先检查真实垃圾回收和预留释放，按实际状态决定是否重试 Coder 停止。
+用户已在控制节点完成真实 NAS 归档与观察器映射。归档读回 63 个条目至 `192.168.1.201:/nas/platform-backup/legacy-control-r34`，源保留。两观察器 active，管理员个人盘 READY，位置观测为 lab-t4-01，2026-12-03 13:47:45（新加坡）。旧账号/PVC/默认备份目标和兼容路由待依赖解除。
 
 ## GPU与镜像分发
 
