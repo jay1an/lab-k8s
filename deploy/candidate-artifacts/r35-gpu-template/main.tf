@@ -109,6 +109,16 @@ variable "approved_gpu_type_id" {
   }
 }
 
+variable "gpu_runtime_class" {
+  description = "Independent RuntimeClass for GPU workspaces; handler nvidia, no RuntimeClass scheduling tolerations."
+  type        = string
+  default     = "lab-nvidia-workspace"
+  validation {
+    condition     = var.gpu_runtime_class == "lab-nvidia-workspace"
+    error_message = "Only the approved independent lab-nvidia-workspace RuntimeClass is allowed."
+  }
+}
+
 variable "available_gpu_model" {
   description = "Verified GPU model label on the compute node. Use none on CPU-only nodes."
   type        = string
@@ -916,7 +926,7 @@ resource "kubernetes_deployment_v1" "workspace" {
             }
           }
         }
-        runtime_class_name = local.gpu_count == "0" ? null : "nvidia"
+        runtime_class_name = local.gpu_count == "0" ? null : var.gpu_runtime_class
         node_selector = merge({
           "kubernetes.io/arch" = "amd64"
           "lab.example/role"   = "compute"

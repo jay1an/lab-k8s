@@ -27,6 +27,8 @@ variables {
   available_gpu_count     = 1
   gpu_model               = "Tesla-T4"
   gpu_pool                = "gpu-standard"
+  pool_label_key          = "lab.example/pool"
+  gpu_runtime_class       = "lab-nvidia-workspace"
   scratch_storage_class   = ""
   coder_public_gateway_ip = "192.168.1.205"
   public_volume_claims    = { "0a985f29-705f-46bb-bf6d-caf0e8915d62" = ["models", "datasets"] }
@@ -104,6 +106,11 @@ run "pilot_owner_allowed" {
     condition     = length([for m in coder_agent.workspace.metadata : m if m.key == "workspace_runtime_v1"]) == 1
     error_message = "GPU pilot must keep the runtime monitor metadata"
   }
+  assert {
+    condition     = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].runtime_class_name == "lab-nvidia-workspace"
+    error_message = "GPU pilot must use the independent workspace RuntimeClass"
+  }
+
   assert {
     condition = (
       length([for v in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].volume : v if contains(["models", "datasets"], v.name)]) == 2 &&
@@ -224,6 +231,10 @@ run "zero_gpu_stays_cpu" {
   assert {
     condition     = length(terraform_data.gpu_binding) == 0
     error_message = "zero GPU build must not create a GPU binding"
+  }
+  assert {
+    condition     = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].runtime_class_name == null
+    error_message = "zero GPU build must not use the GPU RuntimeClass"
   }
   assert {
     condition     = length([for c in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container : c if try(c.resources[0].limits["nvidia.com/gpu"], "") != ""]) == 0

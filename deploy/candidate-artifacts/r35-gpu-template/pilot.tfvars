@@ -20,6 +20,7 @@ available_gpu_count   = 1
 gpu_model             = "Tesla-T4"
 gpu_pool              = "gpu-standard"
 pool_label_key        = "lab.example/pool"
+gpu_runtime_class     = "lab-nvidia-workspace"
 scratch_storage_class = ""
 enable_public_volumes = false
 public_volume_claims = {

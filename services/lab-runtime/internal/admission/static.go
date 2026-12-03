@@ -45,8 +45,9 @@ const (
 )
 
 const (
-	gpuResource   = "nvidia.com/gpu"
-	nvidiaRuntime = "nvidia"
+	gpuResource            = "nvidia.com/gpu"
+	nvidiaRuntime          = "nvidia"
+	workspaceNvidiaRuntime = "lab-nvidia-workspace"
 
 	PoolCPU         = "cpu"
 	PoolGPUStandard = "gpu-standard"
@@ -303,8 +304,8 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 		if c.GPUTypeID == "" && len(c.GPUModels) > 0 && !toSet(c.GPUModels)[gpuModel] {
 			add(RulePool, "spec.nodeSelector."+gpuModelLabel, "GPU model %q is not authorised for this user", gpuModel)
 		}
-		if spec.RuntimeClassName == nil || *spec.RuntimeClassName != nvidiaRuntime {
-			add(RuleRuntimeClass, "spec.runtimeClassName", "GPU workspaces must use runtimeClassName %q", nvidiaRuntime)
+		if spec.RuntimeClassName == nil || (*spec.RuntimeClassName != nvidiaRuntime && *spec.RuntimeClassName != workspaceNvidiaRuntime) {
+			add(RuleRuntimeClass, "spec.runtimeClassName", "GPU workspaces must use an approved NVIDIA runtime class")
 		}
 		if pool == PoolCPU {
 			add(RulePool, "spec.nodeSelector."+nodeRoleLabel, "a CPU pool selection cannot request GPUs")
@@ -313,8 +314,8 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 		if gpuModel != "" {
 			add(RulePool, "spec.nodeSelector."+gpuModelLabel, "a CPU-only workspace may not pin a GPU model")
 		}
-		if spec.RuntimeClassName != nil && *spec.RuntimeClassName == nvidiaRuntime {
-			add(RuleRuntimeClass, "spec.runtimeClassName", "a CPU-only workspace may not request the nvidia runtime class")
+		if spec.RuntimeClassName != nil && (*spec.RuntimeClassName == nvidiaRuntime || *spec.RuntimeClassName == workspaceNvidiaRuntime) {
+			add(RuleRuntimeClass, "spec.runtimeClassName", "a CPU-only workspace may not request an NVIDIA runtime class")
 		}
 		if pool != "" && pool != PoolCPU {
 			add(RulePool, "spec.nodeSelector", "a workspace without GPUs may not claim pool %q", pool)

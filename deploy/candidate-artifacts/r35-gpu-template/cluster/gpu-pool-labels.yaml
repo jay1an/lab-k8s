@@ -1,0 +1,11 @@
+# Desired node labels for the two verified T4 compute nodes. This is an
+# operator-applied label plan; Kubernetes has no declarative node-label object.
+nodes:
+  lab-t4-01:
+    lab.example/role: compute
+    lab.example/pool: gpu-standard
+    lab.example/gpu-model: Tesla-T4
+  lab-t4-02:
+    lab.example/role: compute
+    lab.example/pool: gpu-standard
+    lab.example/gpu-model: Tesla-T4

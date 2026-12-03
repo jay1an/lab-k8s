@@ -408,6 +408,61 @@ func (c *Controller) staleRevision(ctx context.Context, namespace string, revisi
 	return revision < current, current, nil
 }
 
+// isCompletedHomeInitPod recognizes the controller's own completed, identity-
+// checked Home initialization Pod. It must not keep a never-created reservation
+// alive forever, but an unknown Pod still must. The image and all identity/PVC
+// labels are verified; a bare home-init label is not enough.
+func (c *Controller) isCompletedHomeInitPod(pod map[string]any, user policy.User) bool {
+	if c.HomeInitImage == "" {
+		return false
+	}
+	meta := nestedMap(pod, "metadata")
+	labels := nestedMap(meta, "labels")
+	if labels["lab.example/home-init"] != "true" || labels["lab.example/owner-id"] != user.UserID ||
+		labels["lab.example/home-claim"] != policy.HomeClaimFor(user.UserID) {
+		return false
+	}
+	for _, key := range []string{"lab.example/pvc-uid", "lab.example/home-task-id", "lab.example/home-attempt", "lab.example/home-uid", "lab.example/home-gid"} {
+		if value, _ := labels[key].(string); value == "" {
+			return false
+		}
+	}
+	uid, _ := labels["lab.example/home-uid"].(string)
+	gid, _ := labels["lab.example/home-gid"].(string)
+	if user.Home.UID != nil && uid != strconv.FormatInt(*user.Home.UID, 10) {
+		return false
+	}
+	if user.Home.GID != nil && gid != strconv.FormatInt(*user.Home.GID, 10) {
+		return false
+	}
+	if status := stringValue(nestedMap(pod, "status")["phase"]); status != "Succeeded" {
+		return false
+	}
+	containers, _ := nestedMap(pod, "spec")["containers"].([]any)
+	if len(containers) == 0 {
+		return false
+	}
+	for _, raw := range containers {
+		container, _ := raw.(map[string]any)
+		if stringValue(container["image"]) != c.HomeInitImage {
+			return false
+		}
+	}
+	statusContainers, _ := nestedMap(pod, "status")["containerStatuses"].([]any)
+	if len(statusContainers) == 0 {
+		return false
+	}
+	for _, raw := range statusContainers {
+		cs, _ := raw.(map[string]any)
+		state, _ := cs["state"].(map[string]any)
+		terminated, _ := state["terminated"].(map[string]any)
+		if terminated == nil || terminated["exitCode"] != float64(0) {
+			return false
+		}
+	}
+	return true
+}
+
 // observe lists real objects and reports them. A failed LIST is never treated
 // as "the object disappeared".
 func (c *Controller) observe(ctx context.Context, state policy.DesiredState, next *State) error {
@@ -558,6 +613,10 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		if wsID != "" {
 			podsByWS[wsID] = append(podsByWS[wsID], name)
 		} else if namespace, _ := meta["namespace"].(string); managedNS[namespace] {
+			user, managed := namespaces[namespace]
+			if managed && c.isCompletedHomeInitPod(pod, user) {
+				continue
+			}
 			unattributedByNS[namespace]++
 		}
 	}
