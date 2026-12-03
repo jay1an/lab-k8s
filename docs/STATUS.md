@@ -47,6 +47,8 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 
 `r22a` 在 `lab-t4-02` 成功启动 1 vCPU / 2 GiB / 1 T4，实际 Coder 参数含 `gpu_type_id=tesla-t4-16gb`。Pod 只看到一张 Tesla T4（15360 MiB），PyTorch 2.7.1+cu128 的 CUDA 运算返回 285。个人盘写入和 NAS `/datasets`、`/models` 只读访问通过，VS Code Web 实际 HTTP 200。门户网页终端显示可用，JupyterLab 在本次采样仍启动中。节点分配显示 1 张，逐卡分配为 `unknown`。Policy 刷新后称可用 2 张，预期 3 张，运行中的单卡同时计入 Kubernetes 已分配和 Policy 活动预留，需修重扣。停止后同一预留由 `COMMITTED` 转为 `RELEASED`（`stopped`），总可用恢复 4。临时模板、池、工作区和 Grant 均已清理，原额度及个人盘已核对。计算节点临时池标签和 `nvidia` RuntimeClass 容忍均恢复原状。证据见 `target/prepare-gpu-pilot-r35e/evidence/`。
 
+**GPU 后续候选复核。** [W5 验收](reports/W5-R35-GPU-REVIEW.md) 的原有对照通过，独立 RuntimeClass 准入及模板 5 项通过。统筹补测在 W2 `13e8f8b` 复现已提交预留的 Pod 已消失、外部 Pod 占 1 卡时可用量 3（应为 2）。W3 `ef074cb`/`36cf93f` 在初始化 Pod 的 PVC UID 不匹配、缺少 Home 挂载两个场景各发出一次释放请求（均应为 0）。证据 `target/review-r35-followup/{w2,w3}.log`。两项修订回各自 worker，等待 W5 补验，本轮未发布候选。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
