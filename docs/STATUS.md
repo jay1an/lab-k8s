@@ -30,9 +30,8 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 控制节点的旧备份已独立归档至 `192.168.1.201:/nas/platform-backup/legacy-control-r34`，63 个条目读回，源保留。`default` 已迁到该目录，实测从 NAS 恢复独立 2 GiB RWX 卷并读回四个测试文件。临时恢复卷已清理，`nas-main` 的地址、配置和用户卷核对无变化。两观察器 active，管理员个人盘 READY，副本位置观测为 lab-t4-01。
 七组旧 NFS 试验 PV/PVC 和两个旧 Longhorn 试验卷已清理，旧管理员已解绑的 NFS PV 已删除。旧 NFS 目录保留。`10.0.0.179` 余 r8-member 旧 Home 绑定待处理，兼容地址服务继续运行。现场证据见 `target/prepare-retirement-r34s/evidence/`。
 
-**R34T 候选暂缓发布。** W3 `b6fbdb5` 能追踪上线后见过的多个 Pod，[W5](reports/W5-R34T.md) 复测通过了两个 UID 已在 Runtime 中的情况。现场升级前的 `lab-runtime-state` 只存最近一个 Pod UID，Policy 仍存两个；直接换镜像无法补齐被旧缓存遗漏的 UID。协调复测还发现，Pod 列表为空、Deployment 仍存在时，已知 UID 的分支会发起释放。两项独立隔离探针均复现，结果在 `target/review-r34t-coordinator/results.txt`。现场仍无旧工作负载，目标预留仍为 `COMMITTED`。
-W2 `51864a7` 已交付只读接口，W3 `fdd2de7` 已接线。W5 隔离 PostgreSQL 和 Policy HTTP 测试确认仅持久化 B、首次扫描已无 A/B 时可恢复身份并释放预留，重复扫描账本保持为零。统筹复跑 W2 的精确查询测试通过。
-**新发布阻塞是独立的定时回收路径。** W3 候选在 Deployment 还在、Pod 列表为空时，发出两条完整 `missing`，显式释放请求为零。Policy 真 PG 探针对同样两条记录执行现网使用的 `ExpireReservations`，账本从 `COMMITTED` 变成 `RELEASED`，回收计数 1。W5 短时检查覆盖显式释放，需在负例主动执行真实定时回收逻辑后复查账本。证据见 `target/review-r34t-coordinator/sweep-{runtime,policy}-results.txt`。待修复两条释放路径的共同门控后再验收发布。
+**R34T 已合入并通过发布预检。** 评审版本 `ee420f8` 含 W2 `51864a7`、W3 `1c60b02`。[W5 报告](reports/W5-R34T.md) 用真实 Policy HTTP 和隔离 PostgreSQL 验证，部署仍存在时运行定时回收，预留及额度保持；移除后两条 Pod 记录收敛，额度只在首次释放时回落。统筹复跑了原定时回收缺口、Runtime 全模块测试以及 Policy 的精确读取/回收测试。
+离线包 `target/prepare-control-r34t` 已生成 Policy `b7aa088f…` 和 Runtime `d277d384…` 两个镜像，服务端预检通过，保护 15 个现有 PVC。等待控制节点导入。发布顺序为 Policy 就绪并核对旧成员实际查询，然后更新 Runtime，最后确认真实预留释放。现网仍为 R34S Runtime，旧账号和旧 Home 待释放后处理。
 
 ## GPU与镜像分发
 
