@@ -73,6 +73,8 @@ func (k *kubeClient) get(ctx context.Context, path string, out any) error {
 
 type objectMeta struct {
 	Name              string            `json:"name"`
+	Namespace         string            `json:"namespace"`
+	UID               string            `json:"uid"`
 	CreationTimestamp time.Time         `json:"creationTimestamp"`
 	Labels            map[string]string `json:"labels"`
 	DeletionTimestamp *time.Time        `json:"deletionTimestamp"`

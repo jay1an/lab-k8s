@@ -13,6 +13,17 @@ type Usage struct {
 	MemoryBytes int64 `json:"memory_bytes"`
 }
 
+type GPUAllocation struct {
+	Node          string `json:"node"`
+	PodUID        string `json:"pod_uid"`
+	Namespace     string `json:"namespace"`
+	WorkspaceID   string `json:"workspace_id"`
+	BuildID       string `json:"build_id"`
+	ReservationID string `json:"reservation_id"`
+	SpecRevision  string `json:"spec_revision"`
+	GPUCards      int64  `json:"gpu_cards"`
+}
+
 type GPUDevice struct {
 	Index            int      `json:"index"`
 	UUID             string   `json:"uuid,omitempty"`
@@ -54,6 +65,7 @@ type Node struct {
 	Usage              *Usage            `json:"usage"`
 	PhysicalGPUCount   *int              `json:"physical_gpu_count"`
 	GPUDevicesComplete bool              `json:"gpu_devices_complete"`
+	GPUPods            []GPUAllocation   `json:"gpu_pods,omitempty"`
 	GPUDevices         []GPUDevice       `json:"gpu_devices"`
 	Sources            Sources           `json:"sources"`
 }

@@ -3,7 +3,10 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 	"time"
 
 	"lab.internal/lab-policy/internal/model"
@@ -29,6 +32,16 @@ type resourceSnapshot struct {
 		Allocatable struct {
 			GPUCards int `json:"gpu_cards"`
 		} `json:"allocatable"`
+		GPUPods []struct {
+			Node          string `json:"node"`
+			PodUID        string `json:"pod_uid"`
+			Namespace     string `json:"namespace"`
+			WorkspaceID   string `json:"workspace_id"`
+			BuildID       string `json:"build_id"`
+			ReservationID string `json:"reservation_id"`
+			SpecRevision  string `json:"spec_revision"`
+			GPUCards      int64  `json:"gpu_cards"`
+		} `json:"gpu_pods"`
 		GPUDevices []struct {
 			Model            string `json:"model"`
 			UUID             string `json:"uuid"`
@@ -158,34 +171,73 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 			external[typ] += n.Allocated.GPUCards
 		}
 	}
-	// Kubernetes allocated GPU cards and the Policy ledger both observe the
-	// same managed running Pod. Only COMMITTED reservations represent a Pod
-	// already reflected in node allocations; RESERVED (no Pod yet) still
-	// occupies capacity separately. Subtract committed managed cards from the
-	// external allocation count once, by trusted type/reservation association.
-	committed := map[string]int{}
-	rows, err = s.pool.Query(ctx, `SELECT r.gpu_type_id, COALESCE(SUM(r.gpu_standard+r.gpu_premium),0)
-		FROM reservations r JOIN workspace_bindings b
-		  ON b.workspace_id=r.workspace_id AND b.coder_user_id=r.subject_id
-		 AND b.build_id=r.build_id AND b.spec_revision=r.spec_revision
-		WHERE r.state='COMMITTED' AND r.build_id IS NOT NULL GROUP BY r.gpu_type_id`)
+	type committedCard struct {
+		id, subject, workspace, build, typ, namespace string
+		revision                                      int64
+		cards                                         int
+	}
+	var committed []committedCard
+	rows, err = s.pool.Query(ctx, `SELECT r.id,r.subject_id,r.workspace_id,r.build_id,r.spec_revision,r.gpu_type_id,
+		r.gpu_standard+r.gpu_premium FROM reservations r JOIN workspace_bindings b
+		ON b.workspace_id=r.workspace_id AND b.coder_user_id=r.subject_id
+		AND b.build_id=r.build_id AND b.spec_revision=r.spec_revision
+		WHERE r.state='COMMITTED' AND r.build_id IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var typ string
-		var n int
-		if err := rows.Scan(&typ, &n); err != nil {
+		var c committedCard
+		var id, subject, workspace, build uuid.UUID
+		if err := rows.Scan(&id, &subject, &workspace, &build, &c.revision, &c.typ, &c.cards); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		committed[typ] = n
+		c.id, c.subject, c.workspace, c.build = id.String(), subject.String(), workspace.String(), build.String()
+		c.namespace = model.NamespaceFor(subject)
+		committed = append(committed, c)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return nil, err
 	}
 	rows.Close()
+	matched := map[string]int{}
+	for _, n := range snap.Nodes {
+		for _, p := range n.GPUPods {
+			if p.PodUID == "" || p.Node == "" || p.Node != n.Name || p.GPUCards <= 0 {
+				continue
+			}
+			for _, c := range committed {
+				if p.ReservationID == c.id && p.WorkspaceID == c.workspace && p.BuildID == c.build &&
+					p.SpecRevision == strconv.FormatInt(c.revision, 10) && p.Namespace == c.namespace {
+					matched[c.id] += int(p.GPUCards)
+					break
+				}
+			}
+		}
+	}
+	matchedCards := map[string]int{}
+	unmatched := map[string]int{}
+	for _, c := range committed {
+		m := matched[c.id]
+		if m > c.cards {
+			m = c.cards
+		}
+		matchedCards[c.typ] += m
+		unmatched[c.typ] += c.cards - m
+	}
+	for typ := range policies {
+		external[typ] -= matchedCards[typ]
+		if external[typ] < 0 {
+			external[typ] = 0
+		}
+		// Without current Pod evidence the allocation may or may not include the
+		// committed hold. Be conservative: keep at least the unmatched committed
+		// cards as external as well as the active reservation deduction.
+		if external[typ] < unmatched[typ] {
+			external[typ] = unmatched[typ]
+		}
+	}
 	out := map[string]*model.GPUType{}
 	for typ := range policies {
 		total, present := totals[typ]
@@ -204,10 +256,7 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 			continue
 		}
 		t := total
-		ext := external[typ] - committed[typ]
-		if ext < 0 {
-			ext = 0
-		}
+		ext := external[typ]
 		gt, err := s.refreshGPUType(ctx, typ, &t, true, observed, now, &ext)
 		if err != nil {
 			return nil, err

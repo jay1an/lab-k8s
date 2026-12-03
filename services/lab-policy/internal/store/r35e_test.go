@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func TestR35EManagedGPUCardIsSubtractedOnce(t *testing.T) {
 	}
 	// One managed running card is both in node allocated=1 and COMMITTED: count once.
 	at := now.Add(10 * time.Second)
-	if _, err := st.RefreshGPUFromSnapshot(ctx, r35Snapshot(at, labels, devs), at); err != nil {
+	if _, err := st.RefreshGPUFromSnapshot(ctx, r35eWithPod(r35Snapshot(at, labels, devs), 1, ws, u, res.ID, *res.BuildID, res.SpecRevision), at); err != nil {
 		t.Fatal(err)
 	}
 	gt, _ := st.GetGPUType(ctx, "tesla-t4-16gb")
@@ -56,8 +57,7 @@ func TestR35EManagedGPUCardIsSubtractedOnce(t *testing.T) {
 	if err := json.Unmarshal(ext, &doc); err != nil {
 		t.Fatal(err)
 	}
-	doc["nodes"].([]any)[0].(map[string]any)["allocated"] = map[string]any{"gpu_cards": 2}
-	ext, _ = json.Marshal(doc)
+	ext = r35eWithPod(r35Snapshot(at.Add(10*time.Second), labels, devs), 2, ws, u, res.ID, *res.BuildID, res.SpecRevision)
 	if _, err := st.RefreshGPUFromSnapshot(ctx, ext, at.Add(10*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -93,4 +93,19 @@ func TestR35EManagedGPUCardIsSubtractedOnce(t *testing.T) {
 	if gt.Available == nil || *gt.Available != 3 {
 		t.Fatalf("uncreated reservation did not consume: %+v", gt)
 	}
+}
+
+func r35eWithPod(raw []byte, allocated int64, ws, user, resID, buildID uuid.UUID, revision int64) []byte {
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		panic(err)
+	}
+	n := doc["nodes"].([]any)[0].(map[string]any)
+	n["allocated"] = map[string]any{"gpu_cards": allocated}
+	n["gpu_pods"] = []any{map[string]any{
+		"node": n["name"], "pod_uid": "pod-managed-1", "namespace": model.NamespaceFor(user),
+		"workspace_id": ws.String(), "build_id": buildID.String(), "reservation_id": resID.String(),
+		"spec_revision": strconv.FormatInt(revision, 10), "gpu_cards": 1}}
+	out, _ := json.Marshal(doc)
+	return out
 }

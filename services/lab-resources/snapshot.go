@@ -148,6 +148,29 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 			types[item.Spec.NodeName] = current.add(requests)
 		}
 	}
+	gpuPods := map[string][]GPUAllocation{}
+	if set.podsErr == nil {
+		for _, item := range set.pods {
+			if item.Spec.NodeName == "" || item.Status.Phase == "Succeeded" || item.Status.Phase == "Failed" {
+				continue
+			}
+			requests, ok := effectiveRequests(item)
+			if !ok || requests.GPU <= 0 {
+				continue
+			}
+			l := item.Metadata.Labels
+			if l["lab.example/managed-by"] != "lab-runtime" || item.Metadata.UID == "" ||
+				l["lab.example/workspace-id"] == "" || l["lab.example/build-id"] == "" ||
+				l["lab.example/reservation-id"] == "" || l["lab.example/spec-revision"] == "" {
+				continue
+			}
+			gpuPods[item.Spec.NodeName] = append(gpuPods[item.Spec.NodeName], GPUAllocation{
+				Node: item.Spec.NodeName, PodUID: item.Metadata.UID, Namespace: item.Metadata.Namespace,
+				WorkspaceID: l["lab.example/workspace-id"], BuildID: l["lab.example/build-id"],
+				ReservationID: l["lab.example/reservation-id"], SpecRevision: l["lab.example/spec-revision"],
+				GPUCards: requests.GPU})
+		}
+	}
 	freshUntil := now.Add(cfg.freshWindow)
 	result := Snapshot{GeneratedAt: now.UTC().Format(time.RFC3339), Nodes: []Node{}}
 	compute := 0
@@ -208,6 +231,9 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 		}
 		if gpu, ok := parseInt(item.Status.Allocatable["nvidia.com/gpu"]); ok {
 			node.Allocatable.GPUCards = gpu
+		}
+		if pods := gpuPods[item.Metadata.Name]; len(pods) > 0 {
+			node.GPUPods = pods
 		}
 		node.Sources.Inventory = inventoryStatus
 		node.Sources.Allocations = allocStatus
