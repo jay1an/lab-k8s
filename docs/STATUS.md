@@ -26,7 +26,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 持续observer的root保护registry尚需更新管理员映射，当前已用真实producer一次性采集并正常上报位置；原W1准备与主机退役同包处理。
 本轮重大进展源码已实际推GitHub工作分支integration/review-round6-closeout，远端50ee0dd0d94d6be280f6fc69f04282159c57a871已核；main仍b5d76d1。此推送结果仅本地续记，不重复push。
 
-**R34P 原 11 项检查通过，实际执行仍有阻塞。** [统筹复核](reports/COORDINATOR-R34P-REVIEW.md)。W1 的真实 NAS 挂载校验和退役动作待补。W2 的真实 Keycloak 客户端调用报错，删除前缺少资源释放观测，恢复会访问已经删除的工作区。原 W1/W2 按 [R34Q](coordination/workers/R34Q-close-retirement.md) 对应段落并行修订，交回后只测这些入口。W5 等定向复核通过，当前未部署退役工具。
+**R34Q 两份工具测试 17 项通过。** 实际入口的隔离复核仍有阻塞。W1 在 NAS 卸载失败时调用递归清理且报告完成。W2 在预留汇总为零且仍有已提交占用时放行。原 W1、W2 可同时处理 [定向修订](coordination/workers/R34R-retirement-blockers.md)。复核通过后交 W5，现场退役尚未执行。
 
 ## GPU与镜像分发
 
