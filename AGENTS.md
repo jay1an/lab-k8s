@@ -5,6 +5,7 @@
 - 中央工作树 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。先读 git status、docs/STATUS.md、CONTRIBUTING.md 和本任务提示词；保留他人改动，不另建分支或工作树重做当前任务。
 - 当前 R34：R34T Policy/Runtime 已发布。旧成员额度已释放，旧工作区、账号、NFS 挂载和兼容地址已退役。默认备份已迁到 NAS 并实测恢复，关闭旧入口后门户和管理员个人盘复测正常。见 STATUS。
 - 统筹负责计划/审查/合流/QA/已授权现场集成，产品实现交原 worker。用户手动转发提示词，不自动联系其它会话，不自行新增 worker/子代理。派工写清并行部分及依赖。
+- Worker 可能没有先前上下文。提示词写成独立、可直接转发的一段任务，注明工作树/起点、现象与证据路径、具体改动与保护范围、验收用例和命令、交付格式，以及等待哪个 worker 的哪个产物。收到确认后按实际提交和报告验收。
 - 旧阶段记录原样归档于 docs/coordination/history/AGENTS-before-r34j.md，按具体问题查询，不作当前待办。
 
 ## 开发与验证

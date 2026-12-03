@@ -42,6 +42,7 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 
 **R35 单卡现场预检。** `r22a` 的 Longhorn Home 与 NAS 公共只读声明均已绑定。两计算节点均 Ready，各有 2 张 T4 且已缓存试点镜像。调用真实 Policy `POST /internal/v1/gpu-types/refresh` 得到 T4 容量已知、总数/可用数 4/4，但 `node_selectors_verified=false`。GPU 准入要求该证据，现有刷新只更新容量；现网资源池也只有 CPU。已生成并通过试点配置校验 `target/prepare-gpu-pilot-r35/pilot.tfvars`。Coder 的模板 RBAC 未启用，试点模板须使用可信所有者身份限制 `r22a`。预检未发布模板、发放 GPU 授权或创建工作区。下一轮先补可信 selector 校验及受限模板注册，再做真实 CUDA。
 W3 `b03ed39` 的模板预览、允许 `r22a`、拒绝其他 owner 三项 Terraform 测试已复跑通过，导入包为 `target/prepare-gpu-pilot-r35/workspace-r35.tar`。W2 `a5d7fb2` 暂缓合流：隔离 PG 用例里一台合格 T4 节点和一台混卡节点带相同 selector 标签，Policy 仍标记 `verified=true`，最终 selector 会覆盖两台。另一个实际 HTTP 用例里 Resources 缺一张卡的 `uuid` 属性时，集群资源页返回 503。复现分别见同目录 `evidence/selector-coverage-results.txt`、`evidence/snapshot-compat-results.txt`。W2 修订后交 W5 联合验收，再准备现场发布。
+[W5 联调报告](reports/W5-R35.md) 已交付，基线仍为 W2 `a5d7fb2`、W3 `b03ed39`。通过双节点纯 T4 与 owner 门控正对照，再现两项 W2 阻塞。下轮只发 W2，待新提交后由 W5 复测调度范围和资源页兼容；现有 W3 模板包可复用。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
