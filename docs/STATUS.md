@@ -49,6 +49,8 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 
 **GPU 后续候选复核。** [W5 验收](reports/W5-R35-GPU-REVIEW.md) 的原有对照通过，独立 RuntimeClass 准入及模板 5 项通过。统筹补测在 W2 `13e8f8b` 复现已提交预留的 Pod 已消失、外部 Pod 占 1 卡时可用量 3（应为 2）。W3 `ef074cb`/`36cf93f` 在初始化 Pod 的 PVC UID 不匹配、缺少 Home 挂载两个场景各发出一次释放请求（均应为 0）。证据 `target/review-r35-followup/{w2,w3}.log`。两项修订回各自 worker，等待 W5 补验，本轮未发布候选。
 
+W2 `f8c3d35`、W3 `71ca8d3` 已通过上述原始负例。新增端到端复核发现：Resources 返回 `gpu_pods` 时成员资源接口 HTTP 503；节点实际分配 0 张、仅剩 1 条已提交预留时可用量 2（应为 3）。Runtime 仍会把存在正确 claim、但 `/home` 实际挂载 `emptyDir` 的 Pod 当作完成证据。节点标签脚本用真实只读 `kubectl` 输出回放时，把未设置池的 `<none>` 判为冲突。证据分别在 `target/review-r35f-coordinator/w2-public.log`、`w2-store.log`、`w3-mount-source.log` 和 `w3-label-script.log`。两份候选继续暂停现场发布。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
