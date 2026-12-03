@@ -51,6 +51,8 @@ Policy/schema27已发布acb5ce5f…，私密数据库备份已留存。r8-admin�
 
 W2 `f8c3d35`、W3 `71ca8d3` 已通过上述原始负例。新增端到端复核发现：Resources 返回 `gpu_pods` 时成员资源接口 HTTP 503；节点实际分配 0 张、仅剩 1 条已提交预留时可用量 2（应为 3）。Runtime 仍会把存在正确 claim、但 `/home` 实际挂载 `emptyDir` 的 Pod 当作完成证据。节点标签脚本用真实只读 `kubectl` 输出回放时，把未设置池的 `<none>` 判为冲突。证据分别在 `target/review-r35f-coordinator/w2-public.log`、`w2-store.log`、`w3-mount-source.log` 和 `w3-label-script.log`。两份候选继续暂停现场发布。
 
+W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来源和空池标签，四项均已复测。统筹补正此前“另有外部 Pod”的样本，明确写入现场占用 `allocated.gpu_cards=1`，原版 `13e8f8b` 仍失败，新版通过。另测到实际仍在池外节点上的旧 Pod 会冲抵池内外部占用，4 张卡加 1 条旧预留及 1 张池内外部占用得到可用 3（应为 2）。证据在 `target/review-r35g-coordinator/accounting-review.log`。W3 已单独合入中央 `2ae31cb`，独立 RuntimeClass 服务端预检通过，Runtime 候选及模板离线包在 `target/prepare-control-r35g/`。合并时仅调和原有 Terraform 格式和新运行类断言。本轮尚未导入或发布，W2 需补同节点、同型号库存的去重边界，再交 W5 联验。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
