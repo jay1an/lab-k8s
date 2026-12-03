@@ -1,0 +1,10 @@
+{
+  "coder": {"id": "ef9e04e7-5ecd-4248-8d0f-00eaf4a11286", "username": "r8-member",
+            "is_admin": false, "roles": [],
+            "workspaces": [{"id": "3aaf7f16-e95f-4e45-a454-40a120aa249f", "status": "stopped"}]},
+  "policy": {"reservation": {"id": "f5dc9cbf-62f8-4012-8922-cfadc99098e0", "state": "RELEASED"},
+             "uid": 10001, "gid": 10001},
+  "keycloak": {"id": "synthetic-kc-id", "username": "r8-member", "email": "r8-member@example.invalid"},
+  "pods": [], "controllers": [],
+  "note": "Synthetic after W3 stopped workspace; no credentials. Do not execute from this example."
+}
