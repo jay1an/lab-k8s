@@ -33,8 +33,9 @@ type gpu struct {
 }
 
 type sample struct {
-	ObservedAt time.Time `json:"observedAt"`
-	GPUs       []gpu     `json:"gpus"`
+	ObservedAt    time.Time      `json:"observedAt"`
+	GPUs          []gpu          `json:"gpus"`
+	GPUAssignment *gpuAssignment `json:"gpu_assignment,omitempty"`
 }
 
 type config struct {
@@ -44,6 +45,7 @@ type config struct {
 	api       string
 	tokenFile string
 	caFile    string
+	socket    string
 	interval  time.Duration
 }
 
@@ -55,6 +57,7 @@ func loadConfig() (config, error) {
 		api:       envOr("KUBERNETES_API", "https://kubernetes.default.svc"),
 		tokenFile: envOr("KUBERNETES_TOKEN_FILE", "/var/run/secrets/kubernetes.io/serviceaccount/token"),
 		caFile:    envOr("KUBERNETES_CA_FILE", "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"),
+		socket:    envOr("PODRESOURCES_SOCKET", podResourcesSocket),
 	}
 	if c.node == "" || len(c.node) > 253 {
 		return c, fmt.Errorf("NODE_NAME is required")
@@ -228,10 +231,33 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	previous := map[string]string{}
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		doc, err := readSMI(cfg.smi)
 		if err == nil {
+			snapshot := readPodResources(ctx, cfg.socket)
+			snapshot.SampleAt = doc.ObservedAt
+			identities := api.identities(ctx, snapshot)
+			assignment := buildAssignment(doc.GPUs, snapshot, identities, previous,
+				time.Now(), 2*cfg.interval, cfg.node)
+			doc.GPUAssignment = &assignment
+			next := map[string]string{}
+			for _, item := range assignment.Items {
+				if item.Allocation == "allocated" && item.Pod != nil {
+					if identity, ok := identities[item.Pod.Namespace+"/"+item.Pod.Name]; ok && identity.Valid {
+						next[item.GPUUUID] = identity.UID
+					}
+				}
+			}
+			for i := range doc.GPUs {
+				for _, item := range assignment.Items {
+					if item.GPUUUID == doc.GPUs[i].UUID {
+						doc.GPUs[i].Allocation = item.Allocation
+					}
+				}
+			}
+			previous = next
 			err = api.publish(ctx, cfg.namespace, cfg.node, doc)
 		}
 		cancel()

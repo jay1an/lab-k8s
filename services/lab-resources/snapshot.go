@@ -279,6 +279,43 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 			gpuSource = status("unknown", nil, nil, "not_collected")
 		}
 		node.Sources.GPUTelemetry = gpuSource
+		if sample.GPUAssignment != nil && sample.GPUAssignment.Status != "" {
+			assignment := GPUAssignment{Status: sample.GPUAssignment.Status}
+			if sample.GPUAssignment.ObservedAt != "" {
+				value := sample.GPUAssignment.ObservedAt
+				assignment.ObservedAt = &value
+			}
+			seen := map[string]bool{}
+			valid := true
+			for _, item := range sample.GPUAssignment.Items {
+				if item.GPUUUID == "" || seen[item.GPUUUID] {
+					valid = false
+					continue
+				}
+				seen[item.GPUUUID] = true
+				entry := GPUAssignmentItem{GPUUUID: item.GPUUUID, Allocation: item.Allocation}
+				switch item.Allocation {
+				case "allocated", "unallocated":
+				default:
+					entry.Allocation = "unknown"
+				}
+				if item.Pod != nil && item.Pod.UID != "" && item.Pod.Namespace != "" && item.Pod.Name != "" && entry.Allocation == "allocated" {
+					entry.Pod = &GPUAssignmentPod{Namespace: item.Pod.Namespace, Name: item.Pod.Name,
+						UID: item.Pod.UID, Container: item.Pod.Container}
+				} else if entry.Allocation == "allocated" {
+					entry.Allocation = "unknown"
+				}
+				assignment.Items = append(assignment.Items, entry)
+			}
+			if !valid {
+				assignment.Status = "unknown"
+				for i := range assignment.Items {
+					assignment.Items[i].Allocation = "unknown"
+					assignment.Items[i].Pod = nil
+				}
+			}
+			node.GPUAssignment = &assignment
+		}
 		if !sampleFresh {
 			count := int(node.Allocatable.GPUCards)
 			for index := 0; index < count; index++ {

@@ -245,6 +245,20 @@ type configMapList struct {
 
 type telemetrySample struct {
 	ObservedAt time.Time `json:"observedAt"`
+	GPUAssignment *struct {
+		ObservedAt string `json:"observed_at"`
+		Status     string `json:"status"`
+		Items      []struct {
+			GPUUUID    string `json:"gpu_uuid"`
+			Allocation string `json:"allocation"`
+			Pod        *struct {
+				Namespace string `json:"namespace"`
+				Name      string `json:"name"`
+				UID       string `json:"uid"`
+				Container string `json:"container"`
+			} `json:"pod"`
+		} `json:"items"`
+	} `json:"gpu_assignment"`
 	GPUs       []struct {
 		Index       int    `json:"index"`
 		UUID        string `json:"uuid"`

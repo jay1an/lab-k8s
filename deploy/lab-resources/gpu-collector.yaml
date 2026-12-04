@@ -27,32 +27,114 @@ metadata: {name: gpu-collector-telemetry, namespace: lab-resources}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: gpu-collector-telemetry}
 subjects: [{kind: ServiceAccount, name: gpu-collector, namespace: lab-gpu-telemetry}]
 ---
-apiVersion: apps/v1
-kind: DaemonSet
-metadata: {name: gpu-collector, namespace: lab-gpu-telemetry}
+# Read-only Pod identity lookup for binding PodResources device IDs to UID/phase.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: gpu-collector-pod-identity}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: gpu-collector-pod-identity}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: gpu-collector-pod-identity}
+subjects: [{kind: ServiceAccount, name: gpu-collector, namespace: lab-gpu-telemetry}]
+---
+# Dedicated, admin-provisioned local PVs expose only the kubelet PodResources
+# directory read-only. The collector Pods contain no hostPath and no privilege;
+# user namespaces and the Restricted policy are unchanged. The local PVs must be
+# created by the cluster administrator before the two Deployments are applied.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: gpu-podresources-local}
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: gpu-podresources-t4-01}
 spec:
-  selector: {matchLabels: {app: gpu-collector}}
+  capacity: {storage: 1Mi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: gpu-podresources-local
+  volumeMode: Filesystem
+  claimRef: {name: gpu-podresources-t4-01, namespace: lab-gpu-telemetry}
+  local: {path: /var/lib/kubelet/pod-resources}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [lab-t4-01]}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: gpu-podresources-t4-02}
+spec:
+  capacity: {storage: 1Mi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: gpu-podresources-local
+  volumeMode: Filesystem
+  claimRef: {name: gpu-podresources-t4-02, namespace: lab-gpu-telemetry}
+  local: {path: /var/lib/kubelet/pod-resources}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [lab-t4-02]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: gpu-podresources-t4-01, namespace: lab-gpu-telemetry}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: gpu-podresources-local
+  volumeName: gpu-podresources-t4-01
+  resources: {requests: {storage: 1Mi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: gpu-podresources-t4-02, namespace: lab-gpu-telemetry}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: gpu-podresources-local
+  volumeName: gpu-podresources-t4-02
+  resources: {requests: {storage: 1Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gpu-collector-lab-t4-01, namespace: lab-gpu-telemetry}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: gpu-collector, node: lab-t4-01}}
   template:
-    metadata: {labels: {app: gpu-collector}}
+    metadata: {labels: {app: gpu-collector, node: lab-t4-01}}
     spec:
       serviceAccountName: gpu-collector
-      nodeSelector: {lab.example/role: compute}
+      nodeSelector: {kubernetes.io/hostname: lab-t4-01}
       runtimeClassName: nvidia
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        supplementalGroups: [0]
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: collector
           image: registry.lab.internal/lab-gpu-collector@sha256:REPLACE_WITH_BUILT_DIGEST
           imagePullPolicy: IfNotPresent
           env:
-            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+            - {name: NODE_NAME, value: lab-t4-01}
             - {name: TELEMETRY_NAMESPACE, value: lab-resources}
             - {name: INTERVAL_SECONDS, value: "30"}
             - {name: NVIDIA_VISIBLE_DEVICES, value: all}
             - {name: NVIDIA_DRIVER_CAPABILITIES, value: utility}
+            - {name: PODRESOURCES_SOCKET, value: /var/lib/kubelet/pod-resources/kubelet.sock}
           resources:
             requests: {cpu: 10m, memory: 32Mi}
             limits: {cpu: 200m, memory: 128Mi}
@@ -62,6 +144,55 @@ spec:
             capabilities: {drop: ["ALL"]}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
+            - {name: pod-resources, mountPath: /var/lib/kubelet/pod-resources, readOnly: true}
       volumes:
         - name: tmp
           emptyDir: {sizeLimit: 16Mi}
+        - name: pod-resources
+          persistentVolumeClaim: {claimName: gpu-podresources-t4-01, readOnly: true}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gpu-collector-lab-t4-02, namespace: lab-gpu-telemetry}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: gpu-collector, node: lab-t4-02}}
+  template:
+    metadata: {labels: {app: gpu-collector, node: lab-t4-02}}
+    spec:
+      serviceAccountName: gpu-collector
+      nodeSelector: {kubernetes.io/hostname: lab-t4-02}
+      runtimeClassName: nvidia
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        supplementalGroups: [0]
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: collector
+          image: registry.lab.internal/lab-gpu-collector@sha256:REPLACE_WITH_BUILT_DIGEST
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: NODE_NAME, value: lab-t4-02}
+            - {name: TELEMETRY_NAMESPACE, value: lab-resources}
+            - {name: INTERVAL_SECONDS, value: "30"}
+            - {name: NVIDIA_VISIBLE_DEVICES, value: all}
+            - {name: NVIDIA_DRIVER_CAPABILITIES, value: utility}
+            - {name: PODRESOURCES_SOCKET, value: /var/lib/kubelet/pod-resources/kubelet.sock}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: pod-resources, mountPath: /var/lib/kubelet/pod-resources, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+        - name: pod-resources
+          persistentVolumeClaim: {claimName: gpu-podresources-t4-02, readOnly: true}

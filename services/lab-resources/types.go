@@ -50,6 +50,25 @@ type Sources struct {
 	GPUTelemetry SourceStatus `json:"gpu_telemetry"`
 }
 
+type GPUAssignmentPod struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	UID       string `json:"uid"`
+	Container string `json:"container"`
+}
+
+type GPUAssignmentItem struct {
+	GPUUUID    string            `json:"gpu_uuid"`
+	Allocation string            `json:"allocation"`
+	Pod        *GPUAssignmentPod `json:"pod,omitempty"`
+}
+
+type GPUAssignment struct {
+	ObservedAt *string             `json:"observed_at"`
+	Status     string              `json:"status"`
+	Items      []GPUAssignmentItem `json:"items"`
+}
+
 type Node struct {
 	Name               string            `json:"name"`
 	Role               string            `json:"role"`
@@ -67,6 +86,7 @@ type Node struct {
 	GPUDevicesComplete bool              `json:"gpu_devices_complete"`
 	GPUPods            []GPUAllocation   `json:"gpu_pods,omitempty"`
 	GPUDevices         []GPUDevice       `json:"gpu_devices"`
+	GPUAssignment      *GPUAssignment    `json:"gpu_assignment,omitempty"`
 	Sources            Sources           `json:"sources"`
 }
 

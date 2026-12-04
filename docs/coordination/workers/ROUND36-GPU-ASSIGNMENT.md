@@ -57,4 +57,6 @@ env GOPROXY=off GOTOOLCHAIN=local /home/jay1an/coder/tools/go/bin/go \
 
 ## W5 · 联合验收
 
-等待 W1、W2、W4 提交号。用实际采集输出格式联验 Resources→Policy→门户，并复跑 R35H 的额度及隐私回归。覆盖分配、0% 仍占用、停止后释放、名单过期、当前 Pod 身份无法核验、本人可见名称、其他成员隐去名称、CPU 额度内直接创建。提交各版本、命令、结果及剩余现场条件。现场以一张 T4 的 Pod 内 UUID、采集器记录和成员页面三方一致为通过判据。
+W1 `01f3e88`、W2 `9adc004`、W4 `6658eae` 已合流。以统筹提供的中央合流提交为基线，在 W5 原工作树和隔离环境执行。用采集器实际产生的 JSON 经 Resources→Policy→门户联验，不为任一层手工补字段。覆盖分配、0% 仍占用、释放恢复、采样过期或当前 Pod 身份无法核验时为未知、本人和管理员可见名称、其他成员隐去名称。确认公开 API 无 Pod 原始字段，R35H 额度用例仍为 4→3→4，CPU 额度内入口可达。
+
+证据目录 `/home/jay1an/coder/development/target/review-r36-coordinator/` 中已有 `collector-r36g-admission.json`、`collector-r36g-central.log`、`policy-r36-central.log`。采集端和各层定向测试已做，优先补跨层链路。发布清单只做离线核对；实际绑定、socket 连接和一张 T4 的 Pod 内 UUID、采集记录、成员页面三方对照由统筹在现场完成。交付 `docs/reports/W5-R36.md`，记录命令、结果和未覆盖项。
