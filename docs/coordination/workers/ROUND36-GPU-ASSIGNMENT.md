@@ -34,6 +34,15 @@ env GOPROXY=off GOTOOLCHAIN=local /home/jay1an/coder/tools/go/bin/go \
 
 复测入口为 `/home/jay1an/coder/development/target/review-r36-coordinator/collector-overlay.json`。在 W1 的 `services/lab-resources` 目录，用上述 Go 环境运行 `go test -mod=readonly -count=1 -overlay=/home/jay1an/coder/development/target/review-r36-coordinator/collector-overlay.json ./collector -run TestReviewR36SocketToAllocatedCard`。测试使用临时 gRPC socket 和模拟 Pod API。提交修订、最小复测证据及现场预检步骤，W5 等该提交。
 
+### W1 R36F 复验
+
+继续原工作树 `a8162d6`。模块测试、0% 利用率已分配卡的独立正例、两个新版 Pod 的服务端 dry-run 均通过。待修两项：
+
+- 两个 Deployment 引用 `gpu-podresources-lab-t4-01/02`，生成的 PVC 为 `gpu-podresources-t4-01/02`。加短检验覆盖 Pod→同 namespace PVC→PV→节点、只读挂载及独占绑定。收口现场切换说明，旧 DaemonSet 与新 Deployment 不同时写同节点样本，fallback 的还原也避免双写。
+- Node 与容器正确时，若 API 返回的同名 Pod 在本次 kubelet 设备采样后才创建，当前用 `CreatedAt <= now` 会把该次分配标到新 UID。用实际采集时点验证身份有效期，该情况保留 `unknown`，后续可信的新样本可以正确展示。合流联验以中央 `8dc808c` 上现有逐设备 JSON `uuid` 与内部 `gpu_pods` 为基础，保留两者。
+
+证据目录 `/home/jay1an/coder/development/target/review-r36-coordinator/`。Pod 准入和缺失引用见 `collector-r36f-admission.json`。在 W1 模块使用上述离线 Go 环境执行 `go test -mod=readonly -count=1 -overlay=/home/jay1an/coder/development/target/review-r36-coordinator/collector-r36f-overlay.json ./collector -run TestReviewR36`。对应日志为 `collector-r36f-chain.log`。本机验证即可，实际 socket 权限留到现场。
+
 ## W2 · 成员可见归属与等级
 
 沿用 `/home/jay1an/coder/worktrees/w2-round6-auth-evidence`，基线 `8eeaacc`。在 `services/lab-policy` 实现可选内部证据的严格解码、工作区归属核对和公共视图裁剪，复用现有只读 Coder 身份与 GPU 型号目录。先用上述契约构造合成响应，与 W1 对齐实际字段后复跑。根据硬件型号和已登记的可见/标称显存匹配 GPU 类型，沿用现有 `permission_label` 生成等级；禁止从节点角色或卡号猜等级。
