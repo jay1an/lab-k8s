@@ -84,3 +84,5 @@ W1 `01f3e88`、W2 `9adc004`、W4 `6658eae` 已合流。以统筹提供的中央�
 四个本地镜像的实际发布引用已带入试点预检。两个节点的 8 个采集对象以及控制端 3 个更新全部通过 API 服务端 dry-run；证据 `target/prepare-r36-pilot/preflight.json`。权限脚本通过后复用，无需重构建。
 
 `db83b37` 复验。原五项通过。独立注入仅第二次 `save_state`（写授权后 socket 身份）抛出 `OSError`，两处 ACL 已修改，后续撤销会保留仍获授权的 socket 并删备份。将该异常纳入现有双路径回滚后，隔离副本通过新增用例和原五项。W1 复现命令 `python3 /home/jay1an/coder/development/target/review-r36-coordinator/acl-r36k-review.py /home/jay1an/coder/worktrees/w1-platform-storage/deploy/lab-resources/podresources-acl`。只需修正授权后状态写失败路径，清理备份前确认两处已恢复。证据 `acl-r36k-worker.log` 和 `acl-r36k-preview.log`。
+
+`7879699` 通过统筹复验并合流。权限包六项、独立的第二次状态保存失败回归通过。现场先执行 `target/prepare-r36-pilot/tools/r36-node-preflight.py`，核对两计算节点的 ACL 工具、既有 ACL、专用组及残留状态。实际 ACL 授权、镜像导入、单卡试点由联合窗口执行。

@@ -122,7 +122,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
-        supplementalGroups: [0]
+        supplementalGroups: [63001]
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: collector
@@ -168,7 +168,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
-        supplementalGroups: [0]
+        supplementalGroups: [63001]
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: collector
