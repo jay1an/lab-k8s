@@ -395,6 +395,19 @@
                 "type": "null"
               }
             ]
+          },
+          "workspace_name": {
+            "description": "Optional; only when the caller is the trusted workspace owner or Lab admin and the current GPU Pod/binding matches.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

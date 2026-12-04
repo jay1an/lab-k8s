@@ -26,7 +26,7 @@ func noStore(w http.ResponseWriter) {
 
 // handleResourcesSnapshot serves the cluster inventory. Every authenticated
 // user may read it; it carries no per-user data.
-func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	noStore(w)
 	if s.Resources == nil {
 		writeErr(w, r, model.NewError(model.CodeUnavailable,
@@ -57,8 +57,10 @@ func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request,
 	}
 	// Pod/workspace/build/reservation ownership is internal evidence used by
 	// GPU capacity accounting; the public page returns only node aggregates.
+	s.decorateGPUAssignments(r.Context(), &snap, id)
 	for i := range snap.Nodes {
 		snap.Nodes[i].GPUPods = nil
+		snap.Nodes[i].GPUAssignment = nil
 	}
 	writeJSON(w, http.StatusOK, snap)
 }

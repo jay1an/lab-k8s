@@ -1,6 +1,6 @@
 # 当前状态
 
-更新2026-12-03；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新2026-12-04；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
 ## 本轮核实
@@ -59,7 +59,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R35H 已发布，现场单卡回归通过。** 修复 Runtime `c141cf37…` 已上线，独立 `lab-nvidia-workspace` 使用 `nvidia` handler，旧 NVIDIA RuntimeClass 原配置已核对。`r22a` 在 `lab-t4-02` 用 1 vCPU、2 GiB、1 张 Tesla T4（15360 MiB）完成 PyTorch CUDA 运算，结果 285。成员资源页正常，节点已分配 1 张，Policy 可用量实测 4→3→4。JupyterLab 和 VS Code Web 的成员直达页面均返回 HTTP 200，网页终端由门户报告就绪。个人盘读写及 `/datasets`、`/models` 只读访问通过。停止作业成功后预留自动 `RELEASED`（`reclaimed`），临时工作区查询 410，临时模板、池、Grant 和节点池标签均清理，原额度已恢复。14 个 PVC 的 UID/spec、成员个人盘 READY 和 CPU 活动版本已核对。GPU 池暂未向普通用户开放，逐卡分配状态仍为 `unknown`。证据 `target/prepare-gpu-pilot-r35h/evidence/`。
 
-**R36 逐卡归属。** W4 `6658eae` 已合入。CPU 创建入口与资源页 14 项独立复测、类型检查通过，真实成员访问目标 Coder `/templates` 返回 200。W2 `29925e4` 的正常本人、其他成员、管理员权限用例通过，隔离补测发现上游 GPU 条目带 `workspace_name` 时，普通成员可收到未经绑定授权的名称，补测见 `target/review-r36-coordinator/policy.log`。等待 W2 修订及 W1 PodResources 采集交付，再由 W5 联合验收。正式 GPU 模板未发布。
+**R36 逐卡归属。** W2 `9adc004` 和 W4 `6658eae` 已合流。Policy 四项隔离复测通过，覆盖可见性、上游名称清理与旧快照。门户 14 项测试及类型、接口契约检查通过，成员可访问目标 Coder `/templates`。W1 `68b6232` 的模块测试通过，独立 socket→Pod 身份→逐卡用例仍把已分配卡报为 `unknown`，且现网 Pod 服务端试跑拒绝 `hostPath`。修订要求见 [R36 派工](coordination/workers/ROUND36-GPU-ASSIGNMENT.md)，待通过后交 W5 联验。现网尚未发布 R36 或正式 GPU 模板。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 

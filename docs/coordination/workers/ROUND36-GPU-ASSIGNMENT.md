@@ -25,6 +25,15 @@ env GOPROXY=off GOTOOLCHAIN=local /home/jay1an/coder/tools/go/bin/go \
   test -mod=readonly -count=1 -v .
 ```
 
+### W1 第二次验收修订
+
+继续 W1 原工作树，从 `68b6232` 修复两项已复现问题。
+
+1. `readPodResources` 只填 namespace/name/container。当前主循环单独查询 Pod 后，传入 `buildAssignment` 的设备引用仍缺少 UID，因此通过 API 核验的 0% 利用率卡也显示 `unknown`。接通实际采集入口，核对 Pod 绑定的节点、当前容器及实例生命周期。补覆盖同名重建、跨节点及身份不明的负例；正常换 Pod 领同一张卡后应能确认新归属。保留 `gpu_pods` 额度证据。
+2. 实际 API 的 Pod `--dry-run=server` 返回 `violates PodSecurity "baseline:latest": hostPath volumes (volume "pod-resources")`。提供适用于现有集群的专用采集接入方案，保留现有租户和遥测命名空间的准入策略。宿主节点读取方式、所需权限和失败时的降级写清。当前两台计算节点的 socket 权限尚未证实，安装及权限验证留给联合验收。Worker 仅做离线检查，保留当前采集器的运行和回退路径。
+
+复测入口为 `/home/jay1an/coder/development/target/review-r36-coordinator/collector-overlay.json`。在 W1 的 `services/lab-resources` 目录，用上述 Go 环境运行 `go test -mod=readonly -count=1 -overlay=/home/jay1an/coder/development/target/review-r36-coordinator/collector-overlay.json ./collector -run TestReviewR36SocketToAllocatedCard`。测试使用临时 gRPC socket 和模拟 Pod API。提交修订、最小复测证据及现场预检步骤，W5 等该提交。
+
 ## W2 · 成员可见归属与等级
 
 沿用 `/home/jay1an/coder/worktrees/w2-round6-auth-evidence`，基线 `8eeaacc`。在 `services/lab-policy` 实现可选内部证据的严格解码、工作区归属核对和公共视图裁剪，复用现有只读 Coder 身份与 GPU 型号目录。先用上述契约构造合成响应，与 W1 对齐实际字段后复跑。根据硬件型号和已登记的可见/标称显存匹配 GPU 类型，沿用现有 `permission_label` 生成等级；禁止从节点角色或卡号猜等级。

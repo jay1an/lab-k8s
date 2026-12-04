@@ -195,6 +195,7 @@ type sources struct {
 type gpuDevice struct {
 	Index              int      `json:"index"`
 	UUID               *string  `json:"uuid"`
+	WorkspaceName      *string  `json:"workspace_name,omitempty"`
 	Model              *string  `json:"model"`
 	MemoryTotalBytes   *int64   `json:"memory_total_bytes"`
 	MemoryUsedBytes    *int64   `json:"memory_used_bytes"`
@@ -220,6 +221,7 @@ type resourceNode struct {
 	PhysicalGPUCount   *int64            `json:"physical_gpu_count"`
 	GPUDevicesComplete bool              `json:"gpu_devices_complete"`
 	GPUPods            []json.RawMessage `json:"gpu_pods,omitempty"`
+	GPUAssignment      json.RawMessage   `json:"gpu_assignment,omitempty"`
 	GPUDevices         []gpuDevice       `json:"gpu_devices"`
 	Sources            sources           `json:"sources"`
 }

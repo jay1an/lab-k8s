@@ -91,6 +91,8 @@ export interface components {
             allocation: "allocated" | "unallocated" | "unknown";
             pool_id: ("gpu-standard" | "gpu-premium") | null;
             permission_label: string | null;
+            /** @description Optional; only when the caller is the trusted workspace owner or Lab admin and the current GPU Pod/binding matches. */
+            workspace_name?: string | null;
         };
         ResourceNode: {
             name: string;
