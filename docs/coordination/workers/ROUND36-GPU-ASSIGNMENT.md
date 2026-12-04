@@ -60,3 +60,9 @@ env GOPROXY=off GOTOOLCHAIN=local /home/jay1an/coder/tools/go/bin/go \
 W1 `01f3e88`、W2 `9adc004`、W4 `6658eae` 已合流。以统筹提供的中央合流提交为基线，在 W5 原工作树和隔离环境执行。用采集器实际产生的 JSON 经 Resources→Policy→门户联验，不为任一层手工补字段。覆盖分配、0% 仍占用、释放恢复、采样过期或当前 Pod 身份无法核验时为未知、本人和管理员可见名称、其他成员隐去名称。确认公开 API 无 Pod 原始字段，R35H 额度用例仍为 4→3→4，CPU 额度内入口可达。
 
 证据目录 `/home/jay1an/coder/development/target/review-r36-coordinator/` 中已有 `collector-r36g-admission.json`、`collector-r36g-central.log`、`policy-r36-central.log`。采集端和各层定向测试已做，优先补跨层链路。发布清单只做离线核对；实际绑定、socket 连接和一张 T4 的 Pod 内 UUID、采集记录、成员页面三方对照由统筹在现场完成。交付 `docs/reports/W5-R36.md`，记录命令、结果和未覆盖项。
+
+## W1 · 现场 socket 权限收口
+
+真实节点 `lab-t4-01`（`.210`）、`lab-t4-02`（`.211`）均为目录 `750 0:0`，socket `755 0:0`。专用采集器 UID/GID `65532:65532`，当前附加组 `0`，能够遍历绑定目录但没有连接 Linux Unix socket 所需的写权限。中央 `d7b271d` 已通过隔离跨层验收。
+
+从 W1 原工作树 `01f3e88` 继续，交付最小宿主机权限包。使用试点专用非零附加 GID，只在 `/var/lib/kubelet/pod-resources` 和其 `kubelet.sock` 加对应访问 ACL，保持原 root 属主、其他 ACL 和采集器 PVC 只读。清单使用同一 GID，去掉采集器附加组 `0`。现场预检先验证 GID、目录和 socket 类型、所有者及 ACL 支持；只读预检通过后才允许执行。以 65532 身份从未授权到授权再到撤销三阶段验证连接，失败原样回滚。明确 kubelet 重建 socket 后旧 ACL 不随之迁移，试点窗口停止并复查；长期启用前另验恢复路径。提供离线测试和命令，不执行真实节点写入、提权或 kubelet 重启。
