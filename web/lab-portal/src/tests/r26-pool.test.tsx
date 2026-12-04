@@ -17,6 +17,14 @@ it('CPU pool hides GPU rows and zero lease, shows CPU/memory capability', () => 
   expect(screen.queryByText('最长租期')).not.toBeInTheDocument()
 })
 
+it('CPU pool links to the verified Coder template entry as 创建工作区', () => {
+  render(<PoolCard pool={pool({})} tier="basic" onRequest={() => {}} cpuCreateHref="/templates" />)
+  const link = screen.getByRole('link', { name: '创建工作区' })
+  expect(link).toHaveAttribute('href', '/templates')
+  expect(screen.getByText(/额度内直接创建，无需审批/)).toBeInTheDocument()
+})
+
+
 it('GPU pool keeps model/count and a positive lease, hides an unset/zero lease', () => {
   const { rerender } = render(<PoolCard pool={pool({ id: 'gpu-standard', gpu_model: 'Tesla T4',
     gpu_count_total: 2, gpu_count_allocated: 1, max_lease_seconds: 3600 })} tier="basic" onRequest={() => {}} />)
@@ -32,3 +40,11 @@ it('GPU pool keeps model/count and a positive lease, hides an unset/zero lease',
   expect(screen.queryByText('0 秒')).not.toBeInTheDocument()
   expect(screen.queryByText('最长租期')).not.toBeInTheDocument()
 })
+
+it('CPU pool links to the verified Coder template entry as 创建工作区', () => {
+  render(<PoolCard pool={pool({})} tier="basic" onRequest={() => {}} cpuCreateHref="/templates" />)
+  const link = screen.getByRole('link', { name: '创建工作区' })
+  expect(link).toHaveAttribute('href', '/templates')
+  expect(screen.getByText(/额度内直接创建，无需审批/)).toBeInTheDocument()
+})
+

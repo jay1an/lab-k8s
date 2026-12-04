@@ -94,7 +94,7 @@ export function OverviewPage() {
       <Section title={copy.overview.poolsTitle} description={copy.overview.poolsDesc}>
         <div className="pool-grid">
           {pools.map((pool) => (
-            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} />
+            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} cpuCreateHref={pool.id === 'cpu' ? '/templates' : undefined} />
           ))}
         </div>
       </Section>

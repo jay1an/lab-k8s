@@ -85,6 +85,16 @@ describe('集群资源页面', () => {
     expect(within(control).queryByRole('button', { name: '展开逐卡详情' })).not.toBeInTheDocument()
   })
 
+  it('显示逐卡工作区归属与 GPU 等级', async () => {
+    enter('/lab/resources?mode=fixture&persona=basic&scenario=fresh')
+    render(<App />)
+    const node = (await screen.findByText('compute-demo-01')).closest('.node-card') as HTMLElement
+    fireEvent.click(within(node).getByRole('button', { name: '展开逐卡详情' }))
+    expect(await screen.findByText(/工作区：demo-training/)).toBeInTheDocument()
+    expect(screen.getByText(/GPU 等级/)).toBeInTheDocument()
+    expect(screen.queryByText(/权限标签/)).not.toBeInTheDocument()
+  })
+
   it('不同 GPU 型号分别汇总，不硬编码单一型号', async () => {
     enter('/lab/resources?mode=fixture&persona=basic&scenario=fresh')
     render(<App />)
@@ -94,11 +104,11 @@ describe('集群资源页面', () => {
     expect(screen.getAllByText(/已分配 3 · 按分配余量 1/).length).toBe(1)
   })
 
-  it('GPU 权限标签为空显示未设置，未知采集显示待采集', () => {
-    expect(gpuPermissionLabel(null, true)).toBe('未设置')
-    expect(gpuPermissionLabel('', true)).toBe('未设置')
+  it('GPU 等级缺失显示未分类，未知采集显示未知', () => {
+    expect(gpuPermissionLabel(null, true)).toBe('未分类')
+    expect(gpuPermissionLabel('', true)).toBe('未分类')
     expect(gpuPermissionLabel('standard', true)).toBe('standard')
-    expect(gpuPermissionLabel(null, false)).toBe('待采集')
+    expect(gpuPermissionLabel(null, false)).toBe('未知')
   })
 
   it('真实无 GPU 控制节点形状识别为 none，计算节点同形状仍为 unknown', () => {

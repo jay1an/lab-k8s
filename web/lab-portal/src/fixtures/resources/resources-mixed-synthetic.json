@@ -100,7 +100,9 @@
           "utilization_percent": 0,
           "allocation": "allocated",
           "pool_id": "gpu-standard",
-          "permission_label": "标准"
+          "permission_label": "标准",
+          "gpu_uuid": "GPU-11111111-2222-3333-4444-555555555555",
+          "workspace_name": "demo-training"
         },
         {
           "index": 1,
@@ -182,7 +184,9 @@
           "utilization_percent": 90,
           "allocation": "allocated",
           "pool_id": "gpu-standard",
-          "permission_label": "标准"
+          "permission_label": "标准",
+          "gpu_uuid": "GPU-11111111-2222-3333-4444-555555555555",
+          "workspace_name": "demo-training"
         },
         {
           "index": 1,

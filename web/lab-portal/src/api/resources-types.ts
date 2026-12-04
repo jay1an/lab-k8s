@@ -10,8 +10,12 @@ export type NodeUsage = Schemas['NodeUsage']
 export type SourceStatus = Schemas['SourceStatus']
 export type SourceName = keyof Schemas['Sources']
 export type Sources = Schemas['Sources']
-export type GPUDevice = Schemas['GPUDevice']
-export type ResourceNode = Schemas['ResourceNode']
+export type GPUDevice = Schemas['GPUDevice'] & {
+  gpu_uuid?: string | null
+  workspace_name?: string | null
+  assignment_observed_at?: string | null
+}
+export type ResourceNode = Omit<Schemas['ResourceNode'], 'gpu_devices'> & { gpu_devices: GPUDevice[] }
 export type ComputeSummary = Schemas['ComputeSummary']
 export type ResourceSnapshot = Schemas['ResourceSnapshot']
 export type WorkspaceStatus = Schemas['WorkspaceStatus']

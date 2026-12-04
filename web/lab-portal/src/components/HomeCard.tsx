@@ -195,7 +195,7 @@ export function HomeCard({
   )
 }
 
-export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void }) {
+export function PoolCard({ pool, tier, onRequest, cpuCreateHref }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void; cpuCreateHref?: string }) {
   const requirement = describePoolRequirement(pool, tier)
   const closed = requirement === 'closed'
   const isCpu = pool.id === 'cpu'
@@ -243,9 +243,13 @@ export function PoolCard({ pool, tier, onRequest }: { pool: Pool; tier: Tier; on
         </dl>
       ) : null}
       <div className="pool-actions">
-        <button type="button" className="btn btn-primary" onClick={() => onRequest(pool)} disabled={closed}>
-          {closed ? copy.pools.notAvailable : requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources}
-        </button>
+        {isCpu && !closed && requirement !== 'approval' && cpuCreateHref ? (
+          <a className="btn btn-primary" href={cpuCreateHref}>{copy.pools.createWorkspace}</a>
+        ) : (
+          <button type="button" className="btn btn-primary" onClick={() => onRequest(pool)} disabled={closed}>
+            {closed ? copy.pools.notAvailable : requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources}
+          </button>
+        )}
       </div>
       {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : copy.pools.openNote}</p> : null}
     </article>

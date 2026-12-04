@@ -28,8 +28,8 @@ export function gpuPresence(
 }
 
 export function gpuPermissionLabel(permission: string | null | undefined, inventoryOk: boolean): string {
-  if (!inventoryOk) return copy.resources.pendingCollection
-  return permission?.trim() || copy.resources.permissionUnset
+  if (!inventoryOk) return copy.resources.allocationUnknown
+  return permission?.trim() || copy.resources.permissionUnclassified
 }
 
 export function effectiveStatus(source: SourceStatus, now: number): Effective {
@@ -495,14 +495,14 @@ function NodeResource({
         value={allocOk ? allocated : null}
         max={inventoryOk ? allocatable : null}
         format={(value) => format(value)}
-        unknown={copy.resources.pendingCollection}
+        unknown={copy.resources.allocationUnknown}
       />
       <Meter
         label={copy.resources.measuredMeter}
         value={usageOk ? usage : null}
         max={inventoryOk ? capacity : null}
         format={(value) => format(value)}
-        unknown={copy.resources.pendingCollection}
+        unknown={copy.resources.allocationUnknown}
       />
       <p className="quota-footnote">{copy.resources.requestsNote}</p>
     </div>
@@ -533,7 +533,7 @@ function NodeGpuSummary({ node, invOk, allocOk, now }: { node: ResourceNode; inv
         value={allocOk && node.allocated ? node.allocated.gpu_cards : null}
         max={invOk ? node.physical_gpu_count : null}
         format={(value) => `${value} 张`}
-        unknown={copy.resources.pendingCollection}
+        unknown={copy.resources.allocationUnknown}
       />
       {status !== 'fresh' ? <p className="quota-footnote">{gpuTelemetryText(status)}</p> : null}
     </div>
@@ -574,7 +574,7 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
               {node.gpu_devices.map((device) => (
                 <tr key={device.index}>
                   <td>{device.index}</td>
-                  <td>{invOk ? (device.model ?? copy.resources.modelUnknown) : copy.resources.pendingCollection}</td>
+                  <td>{invOk ? (device.model ?? copy.resources.modelUnknown) : copy.resources.allocationUnknown}</td>
                   <td>
                     <Meter
                       label={copy.resources.vramMeter}
@@ -582,7 +582,7 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
                       max={invOk ? device.memory_total_bytes : null}
                       format={formatBytes}
                       compact
-                      unknown={copy.resources.pendingCollection}
+                      unknown={copy.resources.allocationUnknown}
                     />
                   </td>
                   <td>
@@ -592,11 +592,12 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
                       max={telemetryOk ? 100 : null}
                       format={(value) => `${value}%`}
                       compact
-                      unknown={copy.resources.pendingCollection}
+                      unknown={copy.resources.allocationUnknown}
                     />
                   </td>
                   <td>
                     {telemetryOk ? (
+                      <>
                       <Pill
                         tone={device.allocation === 'allocated' ? 'warning' : device.allocation === 'unallocated' ? 'success' : 'neutral'}
                       >
@@ -606,8 +607,10 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
                             ? copy.resources.allocationUnallocated
                             : copy.resources.allocationUnknown}
                       </Pill>
+                      {device.allocation === 'allocated' && device.workspace_name ? <div className="cell-sub">工作区：{device.workspace_name}</div> : null}
+                      </>
                     ) : (
-                      copy.resources.pendingCollection
+                      copy.resources.allocationUnknown
                     )}
                   </td>
                   <td>{gpuPermissionLabel(device.permission_label, invOk)}</td>
