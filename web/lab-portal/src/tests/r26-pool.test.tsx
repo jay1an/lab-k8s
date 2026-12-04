@@ -24,7 +24,6 @@ it('CPU pool links to the verified Coder template entry as 创建工作区', () 
   expect(screen.getByText(/额度内直接创建，无需审批/)).toBeInTheDocument()
 })
 
-
 it('GPU pool keeps model/count and a positive lease, hides an unset/zero lease', () => {
   const { rerender } = render(<PoolCard pool={pool({ id: 'gpu-standard', gpu_model: 'Tesla T4',
     gpu_count_total: 2, gpu_count_allocated: 1, max_lease_seconds: 3600 })} tier="basic" onRequest={() => {}} />)

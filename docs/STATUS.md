@@ -59,6 +59,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R35H 已发布，现场单卡回归通过。** 修复 Runtime `c141cf37…` 已上线，独立 `lab-nvidia-workspace` 使用 `nvidia` handler，旧 NVIDIA RuntimeClass 原配置已核对。`r22a` 在 `lab-t4-02` 用 1 vCPU、2 GiB、1 张 Tesla T4（15360 MiB）完成 PyTorch CUDA 运算，结果 285。成员资源页正常，节点已分配 1 张，Policy 可用量实测 4→3→4。JupyterLab 和 VS Code Web 的成员直达页面均返回 HTTP 200，网页终端由门户报告就绪。个人盘读写及 `/datasets`、`/models` 只读访问通过。停止作业成功后预留自动 `RELEASED`（`reclaimed`），临时工作区查询 410，临时模板、池、Grant 和节点池标签均清理，原额度已恢复。14 个 PVC 的 UID/spec、成员个人盘 READY 和 CPU 活动版本已核对。GPU 池暂未向普通用户开放，逐卡分配状态仍为 `unknown`。证据 `target/prepare-gpu-pilot-r35h/evidence/`。
 
+**R36 逐卡归属。** W4 `6658eae` 已合入。CPU 创建入口与资源页 14 项独立复测、类型检查通过，真实成员访问目标 Coder `/templates` 返回 200。W2 `29925e4` 的正常本人、其他成员、管理员权限用例通过，隔离补测发现上游 GPU 条目带 `workspace_name` 时，普通成员可收到未经绑定授权的名称，补测见 `target/review-r36-coordinator/policy.log`。等待 W2 修订及 W1 PodResources 采集交付，再由 W5 联合验收。正式 GPU 模板未发布。
+
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
