@@ -59,7 +59,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R35H 已发布，现场单卡回归通过。** 修复 Runtime `c141cf37…` 已上线，独立 `lab-nvidia-workspace` 使用 `nvidia` handler，旧 NVIDIA RuntimeClass 原配置已核对。`r22a` 在 `lab-t4-02` 用 1 vCPU、2 GiB、1 张 Tesla T4（15360 MiB）完成 PyTorch CUDA 运算，结果 285。成员资源页正常，节点已分配 1 张，Policy 可用量实测 4→3→4。JupyterLab 和 VS Code Web 的成员直达页面均返回 HTTP 200，网页终端由门户报告就绪。个人盘读写及 `/datasets`、`/models` 只读访问通过。停止作业成功后预留自动 `RELEASED`（`reclaimed`），临时工作区查询 410，临时模板、池、Grant 和节点池标签均清理，原额度已恢复。14 个 PVC 的 UID/spec、成员个人盘 READY 和 CPU 活动版本已核对。GPU 池暂未向普通用户开放，逐卡分配状态仍为 `unknown`。证据 `target/prepare-gpu-pilot-r35h/evidence/`。
 
-**R36 逐卡归属。** `66825ec` 隔离联验通过。W5 的 UUID 丢失发生在 W1 原工作树，在中央版本已用实际采集器 → Resources HTTP → Policy HTTP → 门户原样联验核实。Policy 12 次分身份读取、门户六个跨层和四个 CPU 入口用例通过，GPU 额度 4→3→4 回归通过。两节点的 Pod→PVC→PV 链及 8 个对象服务端试跑此前已通过。详见 [W5 报告及统筹复核](reports/W5-R36.md)。用户现场核实两节点目录均为 `750 root:root`、socket 均为 `755 root:root`，现有非 root 采集器无法连接，待 [专用权限包](coordination/workers/ROUND36-GPU-ASSIGNMENT.md) 和单卡现场验收，尚未发布。
+**R36 逐卡归属。** `66825ec` 隔离联验通过，详见 [W5 报告及统筹复核](reports/W5-R36.md)。两节点目录为 `750 root:root`、socket 为 `755 root:root`，现有采集器无法连接。W1 `688d36a` 待修 ACL 识别、路径类型、半途回滚及实连命令，先收口一次性授权。Policy、Resources、Collector 和生产 Portal 镜像已基于 `d7b271d` 离线导出至 `target/prepare-r36-pilot/images`，待 [权限包](coordination/workers/ROUND36-GPU-ASSIGNMENT.md) 和单卡试点，尚未导入或发布。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
