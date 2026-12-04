@@ -17,6 +17,14 @@ W1、W2、W4 可并行按下列契约使用合成数据。W4 的 CPU 入口可�
 
 测试一张正在分配但利用率为 0 的卡、释放后空闲、读失败、过期、Pod 名称复用、UUID 重复及未识别设备。交付提交号、局部测试命令和发布所需节点权限。限定两台 T4，沿用现有镜像缓存规则。
 
+统筹已核实两台计算节点的 NVIDIA 插件报告 `deviceIDStrategy=uuid`，并准备好 `k8s.io/kubelet v0.36.6` 与依赖缓存。开发期测试使用本地临时 Unix socket，节点真实 socket 与 GPU UUID 对照留到联合验收。共享开发主机有 Go 1.26.10，默认 PATH 未包含它。下面命令已从 W1 工作树离线实测通过；`smoke/` 内的 `go.mod`、`go.sum` 和 `socket_test.go` 可作为依赖及模拟服务参考。
+
+```bash
+env GOPROXY=off GOTOOLCHAIN=local /home/jay1an/coder/tools/go/bin/go \
+  -C /home/jay1an/coder/development/target/r36-w1-podresources/smoke \
+  test -mod=readonly -count=1 -v .
+```
+
 ## W2 · 成员可见归属与等级
 
 沿用 `/home/jay1an/coder/worktrees/w2-round6-auth-evidence`，基线 `8eeaacc`。在 `services/lab-policy` 实现可选内部证据的严格解码、工作区归属核对和公共视图裁剪，复用现有只读 Coder 身份与 GPU 型号目录。先用上述契约构造合成响应，与 W1 对齐实际字段后复跑。根据硬件型号和已登记的可见/标称显存匹配 GPU 类型，沿用现有 `permission_label` 生成等级；禁止从节点角色或卡号猜等级。
