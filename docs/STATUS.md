@@ -59,7 +59,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R35H 已发布，现场单卡回归通过。** 修复 Runtime `c141cf37…` 已上线，独立 `lab-nvidia-workspace` 使用 `nvidia` handler，旧 NVIDIA RuntimeClass 原配置已核对。`r22a` 在 `lab-t4-02` 用 1 vCPU、2 GiB、1 张 Tesla T4（15360 MiB）完成 PyTorch CUDA 运算，结果 285。成员资源页正常，节点已分配 1 张，Policy 可用量实测 4→3→4。JupyterLab 和 VS Code Web 的成员直达页面均返回 HTTP 200，网页终端由门户报告就绪。个人盘读写及 `/datasets`、`/models` 只读访问通过。停止作业成功后预留自动 `RELEASED`（`reclaimed`），临时工作区查询 410，临时模板、池、Grant 和节点池标签均清理，原额度已恢复。14 个 PVC 的 UID/spec、成员个人盘 READY 和 CPU 活动版本已核对。GPU 池暂未向普通用户开放，逐卡分配状态仍为 `unknown`。证据 `target/prepare-gpu-pilot-r35h/evidence/`。
 
-**R36 逐卡归属。** `66825ec` 隔离联验通过，详见 [W5 报告及统筹复核](reports/W5-R36.md)。W1 `417a1fe` 已能在旧 socket 消失后恢复目录，复验仍发现重试覆盖原备份、状态保存失败留下授权及误删新 socket 权限。四个试点镜像已离线打包，使用实际镜像引用的 11 个对象通过服务端试跑。待 [权限包](coordination/workers/ROUND36-GPU-ASSIGNMENT.md) 修订及单卡试点，未导入或发布。
+**R36 逐卡归属。** `66825ec` 隔离联验通过，详见 [W5 报告及统筹复核](reports/W5-R36.md)。W1 `db83b37` 五项通过，重复授权、首次保存失败及新 socket 保护已修复。复验发现授权后的第二次状态保存报 `OSError` 会跳过回滚，隔离修正已通过，待 [W1 收口](coordination/workers/ROUND36-GPU-ASSIGNMENT.md)。四个试点镜像已离线打包，11 个对象的集群试跑通过，未导入或发布。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
