@@ -46,4 +46,3 @@ it('CPU pool links to the verified Coder template entry as 创建工作区', () 
   expect(link).toHaveAttribute('href', '/templates')
   expect(screen.getByText(/额度内直接创建，无需审批/)).toBeInTheDocument()
 })
-
