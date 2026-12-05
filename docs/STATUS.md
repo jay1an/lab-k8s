@@ -61,7 +61,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R36 逐卡归属已上线。** 两计算节点共四张 T4 的逐卡状态可见。单卡现场验证的 Pod 内 GPU UUID、采集器和权限接口一致。0% 利用率仍显示已分配，本人与管理员可见名称，另一成员只见分配状态。试点清理后空闲卡恢复四张，CPU 模板入口 HTTP 200，个人盘 READY。生产门户已发布 GPU 等级与 CPU 创建入口。节点 socket 为一次性授权，kubelet 重建后需复核。详见 [R36 现场验收](reports/COORDINATOR-R36-LIVE.md)。
 
-后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
+下一轮 [R37 受控 T4 使用](coordination/workers/ROUND37-REGULAR-T4.md)准备独立 GPU 模板、审批接入及节点采集恢复。私有 OCI registry 后续采用 NAS 持久化仓库文件，节点按缺失层拉取并缓存；远程入口另行处理。
 
 ## 现网基线
 
