@@ -1,0 +1,41 @@
+{
+  "schema": "lab.r37-t4-pool.v1",
+  "status": "TEMPLATE_ONLY",
+  "pool": {
+    "id": "gpu-standard",
+    "display_name": "Standard GPU Pool",
+    "open": true,
+    "gpu_model": "Tesla T4",
+    "max_lease_seconds": 86400,
+    "requires_approval_for": ["basic"]
+  },
+  "gpu_type": {
+    "type_id": "tesla-t4-16gb",
+    "vendor": "NVIDIA",
+    "product_name": "Tesla T4",
+    "memory_bytes": 16106127360,
+    "nominal_memory_bytes": 17179869184,
+    "tier": "standard",
+    "whole_card": true
+  },
+  "template": {
+    "name": "lab-gpu-t4",
+    "template_id": "<GPU_TEMPLATE_UUID>",
+    "template_version_id": "<GPU_TEMPLATE_VERSION_UUID>",
+    "pool": "gpu-standard"
+  },
+  "request": {
+    "pool": "gpu-standard",
+    "cpu_millicores": 1000,
+    "memory_bytes": 2147483648,
+    "gpu_standard": 1,
+    "gpu_type_id": "tesla-t4-16gb",
+    "max_gpu_per_workspace": 1
+  },
+  "grant": {
+    "max_cpu_millicores": 1000,
+    "max_memory_bytes": 2147483648,
+    "max_gpu_standard": 1,
+    "gpu_type_id": "tesla-t4-16gb"
+  }
+}

@@ -40,3 +40,9 @@ W1、W2、W3 可以同时开始。W3 先准备模板，最终池与权限映射�
 - W3 从 `3f9a3a2` 继续。Terraform 3/3 及节点标签脚本通过。`build_package.py` 默认输出到 `dist/`，如果 `dist/` 有前次归档，新包会带入旧包。将 `dist` 排除并在临时目录验证连续出包，旧归档应排除、`main.tf` 和依赖脚本应保留。现场上传用现有 Coder 导入路径消费解压后的 tar，不改当前 CPU 模板。
 
 两份修订可并行，W5 等合流后的入口验收。W1 的采集恢复另行推进，T4 模板和审批配置的离线验收可先完成。
+
+## R37B · 创建入口联验交接
+
+W2 `5445c97` 与 W3 `dba9049` 的修订已合流。统筹用真实渲染 SQL 在隔离 PostgreSQL 复测旧池重开、新配置审批和租期，两个全零 UUID 均拒绝。Terraform 三项以及连续打包均通过。打包回归改用临时工作目录，已有 `dist` 不受测试影响。
+
+W5 使用统筹发出的合流提交及 `target/review-r37-coordinator/lab-gpu-t4.tar.gz`。先核对实际包内 profile 的 `tesla-t4-16gb`、1 张卡、`lab-nvidia-workspace` 与 Policy `gpu-standard` 的登记输入一致，再用真实生成的 seed 和隔离服务验证申请审批、启动到停止回收。可与 Terraform 消费端证据衔接，逐项注明覆盖层。对照未批成员、错误型号或超额、原 CPU 入口。提交源码版本、命令和结果至 `docs/reports/W5-R37.md`。真实模板登记、节点标签和实卡仍由统筹在联合窗口执行。
