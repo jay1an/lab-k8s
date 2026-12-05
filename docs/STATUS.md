@@ -1,6 +1,6 @@
 # 当前状态
 
-更新2026-12-05；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新2026-12-06；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
 ## 本轮核实
@@ -61,7 +61,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R36 逐卡归属已上线。** 两计算节点共四张 T4 的逐卡状态可见。单卡现场验证的 Pod 内 GPU UUID、采集器和权限接口一致。0% 利用率仍显示已分配，本人与管理员可见名称，另一成员只见分配状态。试点清理后空闲卡恢复四张，CPU 模板入口 HTTP 200，个人盘 READY。生产门户已发布 GPU 等级与 CPU 创建入口。节点 socket 为一次性授权，kubelet 重建后需复核。详见 [R36 现场验收](reports/COORDINATOR-R36-LIVE.md)。
 
-下一轮 [R37 受控 T4 使用](coordination/workers/ROUND37-REGULAR-T4.md)。W2 `5445c97`、W3 `dba9049` 已合流，旧池重开应用新审批/租期、全零 UUID 拒绝、三项 Terraform 及干净出包复测通过，等待 W5 创建入口联验。现网普通成员列表仍为 `lab-cpu-small` 和 CPU 池。采集恢复、私有 OCI registry、远程入口另行推进。
+**R37 已发布。** `lab-gpu-t4` 与标准 GPU 池均已启用，首批 `r22a`、`r22b` 各 1 张 T4 基础额度，仍经管理员审批。已用两个账号实际启动，CUDA、只读 NAS、逐卡归属和可用量 4→3→4 通过。两个临时工作区及测试 Grant 已清理。见 [R37 现场验收](reports/COORDINATOR-R37-LIVE.md)。采集恢复、私有 OCI registry、远程入口另行推进。
 
 ## 现网基线
 
@@ -70,7 +70,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4；外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。`nas-main` 用于个人盘备份，`default` 指向真 NAS 上的旧备份归档目录，现行地址见 `deploy/platform/network-current.json`。
-- GPU 单卡现场试点已通过，普通成员当前可用 CPU 池。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
+- CPU 按现有额度直接创建，R37 的两个测试账号可经审批启动单张 T4。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
 
 ## 协作
 

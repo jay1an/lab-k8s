@@ -99,6 +99,16 @@ variable "approved_gpu_type_id" {
   }
 }
 
+variable "pilot_owner_ids" {
+  description = "Coder account UUIDs authorised to start this T4 template. Supplied by the template administrator."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for id in var.pilot_owner_ids : can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", id))])
+    error_message = "Pilot owner IDs must be canonical Coder UUIDs."
+  }
+}
+
 variable "gpu_runtime_class" {
   description = "Independent RuntimeClass for GPU workspaces; handler nvidia, no RuntimeClass scheduling tolerations."
   type        = string
@@ -709,9 +719,19 @@ resource "terraform_data" "gpu_parameter_guard" {
   }
 }
 
+resource "terraform_data" "pilot_owner_guard" {
+  input = data.coder_workspace_owner.current.id
+  lifecycle {
+    precondition {
+      condition     = !local.has_build_identity || data.coder_workspace.current.transition != "start" || contains(var.pilot_owner_ids, data.coder_workspace_owner.current.id)
+      error_message = "This T4 template requires the Coder account to be on the approved owner list."
+    }
+  }
+}
+
 data "external" "lab_policy_admit" {
   count      = local.gate_enabled ? 1 : 0
-  depends_on = [terraform_data.gpu_parameter_guard]
+  depends_on = [terraform_data.gpu_parameter_guard, terraform_data.pilot_owner_guard]
   program    = [var.lab_policy_helper]
 
   query = {

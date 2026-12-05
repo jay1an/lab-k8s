@@ -28,10 +28,48 @@ variables {
   gpu_pool                = "gpu-standard"
   pool_label_key          = "lab.example/pool"
   gpu_runtime_class       = "lab-nvidia-workspace"
+  pilot_owner_ids         = ["0a985f29-705f-46bb-bf6d-caf0e8915d62"]
   scratch_storage_class   = ""
   coder_public_gateway_ip = "192.168.1.205"
   public_volume_claims    = { "0a985f29-705f-46bb-bf6d-caf0e8915d62" = ["models", "datasets"] }
   lab_policy_helper       = "tests/fixtures/gpu-admit-valid.sh"
+}
+
+run "unlisted_owner_rejected" {
+  command = plan
+  override_data {
+    target = data.coder_workspace_owner.current
+    values = { id = "55555555-5555-4555-8555-555555555555", name = "other", login_type = "password" }
+  }
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.cpu
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.memory
+    values = { value = "2" }
+  }
+  override_data {
+    target = data.coder_parameter.host
+    values = { value = "auto" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_count
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "tesla-t4-16gb" }
+  }
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  expect_failures = [terraform_data.pilot_owner_guard]
 }
 
 run "approved_t4_build" {

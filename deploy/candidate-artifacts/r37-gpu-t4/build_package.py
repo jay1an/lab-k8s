@@ -9,6 +9,7 @@ def main():
         for p in sorted(ROOT.rglob("*")):
             rel=p.relative_to(ROOT)
             if any(x in EXCLUDE for x in rel.parts) or p.suffix in (".tfstate",".tfstate.backup"): continue
-            if p.is_file(): tar.add(p,arcname=str(rel))
+            if p.is_dir() or p.is_file():
+                tar.add(p, arcname=str(rel), recursive=False)
     print(out); print("sha256:"+hashlib.sha256(out.read_bytes()).hexdigest())
 if __name__=="__main__": main()

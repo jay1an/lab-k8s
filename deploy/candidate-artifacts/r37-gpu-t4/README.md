@@ -20,6 +20,9 @@ from the admin `public_volume_claims` map.
 - `public_volume_claims` is admin-controlled and can be empty; fill only
   server-approved owner -> models/datasets mappings. The profile has an empty
   map until W2 supplies the approved test identities.
+- `pilot_owner_ids` is the administrator-supplied set of eligible Coder UUIDs.
+  Set it in the Coder import inputs. The owner check applies at workspace start
+  and precedes the Policy reservation; stop and deletion remain available for cleanup.
 
 ## Verification
 
@@ -32,7 +35,7 @@ python3 tests/test_build_package.py
 python3 build_package.py --out dist/lab-gpu-t4.tar.gz
 ```
 
-Expected: 3 Terraform cases (approved T4, wrong model guard, CPU branch) pass;
+Expected: 4 Terraform cases (approved T4, unlisted owner rejection, wrong model guard, CPU branch) pass;
 label script checks role/GPU and `<none>`/conflict handling. No-grant rejection
 is Policy/helper-side and is not simulated by this template fixture.
 

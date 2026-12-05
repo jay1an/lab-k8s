@@ -3,8 +3,16 @@ import pathlib, shutil, subprocess, sys, tarfile, tempfile
 HERE = pathlib.Path(__file__).resolve().parents[1]
 
 def members(path):
+    directories = {pathlib.PurePosixPath(".")}
+    names = []
     with tarfile.open(path, "r:gz") as tar:
-        return tar.getnames()
+        for member in tar:
+            entry = pathlib.PurePosixPath(member.name)
+            assert entry.parent in directories, f"missing directory before {entry}"
+            if member.isdir():
+                directories.add(entry)
+            names.append(member.name)
+    return names
 
 def main():
     with tempfile.TemporaryDirectory(prefix="r37-package-test-") as temp:
