@@ -59,7 +59,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R35H 已发布，现场单卡回归通过。** 修复 Runtime `c141cf37…` 已上线，独立 `lab-nvidia-workspace` 使用 `nvidia` handler，旧 NVIDIA RuntimeClass 原配置已核对。`r22a` 在 `lab-t4-02` 用 1 vCPU、2 GiB、1 张 Tesla T4（15360 MiB）完成 PyTorch CUDA 运算，结果 285。成员资源页正常，节点已分配 1 张，Policy 可用量实测 4→3→4。JupyterLab 和 VS Code Web 的成员直达页面均返回 HTTP 200，网页终端由门户报告就绪。个人盘读写及 `/datasets`、`/models` 只读访问通过。停止作业成功后预留自动 `RELEASED`（`reclaimed`），临时工作区查询 410，临时模板、池、Grant 和节点池标签均清理，原额度已恢复。14 个 PVC 的 UID/spec、成员个人盘 READY 和 CPU 活动版本已核对。GPU 池暂未向普通用户开放，逐卡分配状态仍为 `unknown`。证据 `target/prepare-gpu-pilot-r35h/evidence/`。
 
-**R36 逐卡归属。** `66825ec` 隔离联验通过，详见 [W5 报告及统筹复核](reports/W5-R36.md)。W1 `7879699` 一次性权限包已合流，六项及独立回滚测试通过。已用真实 ACL 工具验证临时 Unix socket 的授权及原样恢复。用户确认完成两节点离线安装。后续 `target/prepare-r36-pilot/r36-node-prepare.tar` 先只读复核，再导入采集器、限定 GID 63001 授权并实连验证，连接失败则撤销本次授权；控制节点 `tools/r36-import-control.py` 导入 Policy、Resources、Portal。节点及控制包本机预检通过，四个镜像尚未导入或发布，11 个集群对象的服务端试跑结果仍可复用。
+**R36 逐卡归属。** `66825ec` 隔离联验通过，详见 [W5 报告及统筹复核](reports/W5-R36.md)。`lab-t4-01` 现场预检通过，采集器镜像已导入，随后因 ACL 工具缺少命令行入口而退出。已补命令行入口，七项及独立回滚测试通过，从 `r36-node-prepare-r36m.tar` 解包也通过实际 CLI 测试。原包保留，使用新包续接并复用第一台缓存；`lab-t4-02` 与控制节点在上次退出前尚未导入镜像。集群服务仍为原版本。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 

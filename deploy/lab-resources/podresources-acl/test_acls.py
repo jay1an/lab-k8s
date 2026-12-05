@@ -1,4 +1,6 @@
 import importlib.util, json, os, pathlib, socket, stat, tempfile, unittest
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest import mock
 HERE=pathlib.Path(__file__).resolve().parent
@@ -118,4 +120,15 @@ class Tests(unittest.TestCase):
             with self.assertRaises(SystemExit): acl.apply(63001)
         self.assertNotIn("63001",self.state.get(str(self.dir),{}).get("group",{}))
         self.assertFalse(self.state_path.exists())
+class CLITests(unittest.TestCase):
+    def test_cli_invokes_argument_parser(self):
+        cli = [sys.executable, str(HERE / "podresources-acl.py")]
+        result = subprocess.run([*cli, "--help"], capture_output=True, text=True, check=True)
+        self.assertIn("{check,apply,revoke}", result.stdout)
+
+        result = subprocess.run([*cli, "invalid-action"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid choice", result.stderr)
+
+
 if __name__=="__main__": unittest.main()
