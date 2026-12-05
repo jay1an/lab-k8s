@@ -35,11 +35,14 @@ kubectl get pv gpu-podresources-t4-01 -o jsonpath='{.spec.local.path}{" "}{.spec
 1. Render the candidate with the built image and confirm availability on both compute nodes.
    Capture the current DaemonSet manifest for rollback. Validate the candidate Pod specs with
    server dry-run and check the PVC/PV/node chain above.
-2. Remove the active telemetry DaemonSet (`gpu-collector`, or `gpu-collector-fallback` if that
-   is the active one) and wait for its Pods to terminate. A DaemonSet has no replica count.
-3. Apply the rendered candidate. Verify both PVCs bind, each node has one collector, and a fresh
-   ConfigMap sample includes a successful PodResources reading. Check the reported assignment
-   against a real device allocation during joint acceptance.
+2. Apply the PVs, PVCs and Pod lookup permissions. Switch one node at a time. Use a hostname
+   selector to move the old DaemonSet off that node, then wait for its Pod to terminate before
+   starting the replacement. The R36 rollout leaves the old DaemonSet paused with a selector
+   that matches no node.
+3. Verify both PVCs bind, each node has one collector, and a fresh ConfigMap sample includes a
+   successful PodResources reading. Check the reported assignment against a real device allocation
+   during joint acceptance.
 4. If the socket cannot be reached, scale both candidate Deployments to zero and wait for their
-   Pods to terminate. Restore the saved DaemonSet. The socket-free collector still reports GPU
-   identity, memory and utilization. The administrator can retain the candidate claims for retry.
+   Pods to terminate. Restore the previous DaemonSet selector or manifest. The socket-free collector
+   still reports GPU identity, memory and utilization. The administrator can retain the candidate
+   claims for retry.

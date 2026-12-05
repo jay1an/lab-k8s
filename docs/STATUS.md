@@ -59,18 +59,18 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R35H 已发布，现场单卡回归通过。** 修复 Runtime `c141cf37…` 已上线，独立 `lab-nvidia-workspace` 使用 `nvidia` handler，旧 NVIDIA RuntimeClass 原配置已核对。`r22a` 在 `lab-t4-02` 用 1 vCPU、2 GiB、1 张 Tesla T4（15360 MiB）完成 PyTorch CUDA 运算，结果 285。成员资源页正常，节点已分配 1 张，Policy 可用量实测 4→3→4。JupyterLab 和 VS Code Web 的成员直达页面均返回 HTTP 200，网页终端由门户报告就绪。个人盘读写及 `/datasets`、`/models` 只读访问通过。停止作业成功后预留自动 `RELEASED`（`reclaimed`），临时工作区查询 410，临时模板、池、Grant 和节点池标签均清理，原额度已恢复。14 个 PVC 的 UID/spec、成员个人盘 READY 和 CPU 活动版本已核对。GPU 池暂未向普通用户开放，逐卡分配状态仍为 `unknown`。证据 `target/prepare-gpu-pilot-r35h/evidence/`。
 
-**R36 逐卡归属。** `66825ec` 隔离联验通过，详见 [W5 报告及统筹复核](reports/W5-R36.md)。`lab-t4-01` 现场预检通过，采集器镜像已导入，随后因 ACL 工具缺少命令行入口而退出。已补命令行入口，七项及独立回滚测试通过，从 `r36-node-prepare-r36m.tar` 解包也通过实际 CLI 测试。原包保留，使用新包续接并复用第一台缓存；`lab-t4-02` 与控制节点在上次退出前尚未导入镜像。集群服务仍为原版本。
+**R36 逐卡归属已上线。** 两计算节点共四张 T4 的逐卡状态可见。单卡现场验证的 Pod 内 GPU UUID、采集器和权限接口一致。0% 利用率仍显示已分配，本人与管理员可见名称，另一成员只见分配状态。试点清理后空闲卡恢复四张，CPU 模板入口 HTTP 200，个人盘 READY。生产门户已发布 GPU 等级与 CPU 创建入口。节点 socket 为一次性授权，kubelet 重建后需复核。详见 [R36 现场验收](reports/COORDINATOR-R36-LIVE.md)。
 
 后续建议私有OCI registry：构建push，仓库文件落NAS，节点按缺失层拉取并缓存。本轮未部署registry，不假设NAS设备可直接运行服务；registry若放控制节点，数据分发仍受控制节点10G链路约束。NAS不会替代运行时本地层。
 
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- Policy `82a125ae…`、Resources `38b79cd9…`、Runtime `c141cf37…`（R35H），Portal `a50d213b…`。schema 27，管理员盘已实际迁移并完成整卷备份。
+- Policy `dd9b69e8…`、Resources `47753f55…`、Portal `c63d52f8…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。schema 27，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4；外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。`nas-main` 用于个人盘备份，`default` 指向真 NAS 上的旧备份归档目录，现行地址见 `deploy/platform/network-current.json`。
-- 公网入口、Tailscale自动接入、GPU真实试点及私有registry尚未验收/部署。用户现有工作区和数据保持。
+- GPU 单卡现场试点已通过，普通成员当前可用 CPU 池。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
 
 ## 协作
 
