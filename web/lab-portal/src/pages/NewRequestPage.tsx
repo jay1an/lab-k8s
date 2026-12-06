@@ -90,13 +90,9 @@ export function NewRequestPage() {
     setBusy(true)
     setError(null)
     const gpuTier = form.pool === 'gpu-premium' ? 'premium' : form.pool === 'gpu-standard' ? 'standard' : undefined
-    const body: CreateRequestWithTier = {
-      pool: form.pool,
-      spec,
-      duration_seconds: Math.round(Number(form.hours) * 3600),
-      reason: form.reason.trim(),
-      ...(gpuTier ? { gpu_tier: gpuTier } : {}),
-    }
+    const body = (gpuTier
+      ? { pool: form.pool, gpu_tier: gpuTier, duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }
+      : { pool: form.pool, spec, duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }) as CreateRequestWithTier
     try {
       const request = await api.createRequest(body as CreateRequest, idempotencyKey)
       setCreated(request)

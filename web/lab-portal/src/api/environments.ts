@@ -43,6 +43,7 @@ export interface GPUType {
   node_selector?: Record<string, string>;
 }
 export type EnvironmentVersionStatus = "draft" | "testing" | "published" | "deprecated" | "revoked";
+export interface CreationOption { pool: string; template_slug: string; gpu_type_ids: string[]; coder_environment_value: string }
 export interface EnvironmentVersion {
   version_id: string;
   environment_id: string;
@@ -56,6 +57,10 @@ export interface EnvironmentVersion {
   agent_versions?: Record<string, string>;
   published_at?: string | null;
   created_at?: string;
+  creation_options?: CreationOption[];
+  gpu_type_ids?: string[];
+  coder_environment_value?: string;
+  template_slug?: string;
 }
 export interface Environment { environment_id: string; name: string; series: string; description?: string; versions: EnvironmentVersion[] }
 export type ImageRequestStatus = "pending" | "reviewing" | "approved" | "rejected" | "building" | "testing" | "available" | "failed" | "cancelled";

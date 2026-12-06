@@ -13,12 +13,12 @@ const base = observed.admin_users.find((u) => u.subject.username === "r8-admin")
 const me = { ...base, subject: { ...base.subject, is_admin: false }, csrf_token: "qa", pools: [{ id: "gpu-standard", open: true, requires_approval_for: ["basic"], max_lease_seconds: 86400 }], grants: [{ id: "g1", subject_id: base.subject.coder_user_id, request_id: "r1", spec: { pool: "gpu-standard", max_spec: { cpu_millicores: 8000, memory_bytes: 8 * 1024 ** 3, gpu_standard: 1, gpu_premium: 0 }, max_uses: 1, max_concurrent: 1 }, state: "ACTIVE", valid_from: "2026-12-01T00:00:00Z", valid_until: "2026-12-31T00:00:00Z" }], usage: { limits: { cpu_millicores: 8000, memory_bytes: 16 * 1024 ** 3 }, usage: { cpu_millicores: 1000, memory_bytes: 2 * 1024 ** 3 }, reserved: { cpu_millicores: 0, memory_bytes: 0 }, effective: { cpu_millicores: 7000, memory_bytes: 14 * 1024 ** 3 }, usage_source: "ledger" } };
 const t4 = { type_id: "tesla-t4-16gb", product_name: "Tesla T4", tier: "standard", whole_card: true, schedulable: true, mixed_card_node: false, capacity_known: true, visible_memory_bytes: 15 * 1024 ** 3, memory_bytes: 16 * 1024 ** 3, total: 4, available: 2 };
 const full = { ...t4, type_id: "tesla-t4-8gb", product_name: "T4 小显存", available: 0 };
-const version = { version_id: "v1", environment_id: "cuda-dev", version_label: "2026.12", status: "published", python_version: "3.13", cuda_version: "12.8", pytorch_version: "2.7", ide_version: "4.145" };
+const version = { version_id: "v1", environment_id: "cuda-dev", version_label: "2026.12", status: "published", python_version: "3.13", cuda_version: "12.8", pytorch_version: "2.7", ide_version: "4.145", creation_options: [{ pool: "gpu-standard", template_slug: "lab-gpu-t4", gpu_type_ids: ["tesla-t4-16gb"], coder_environment_value: "gpu-t4-pytorch-r33" }] };
 const env = { environment_id: "cuda-dev", name: "CUDA 开发", series: "cuda-dev", versions: [version] };
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
-  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), listGPUTypes: vi.fn(async () => ({ items: [t4, full] })), listEnvironments: vi.fn(async () => ({ items: [env, { ...env, name: "CPU-only environment", versions: [{ ...version, version_id: "cpu-v" }] }] })) };
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), listGPUTypes: vi.fn(async () => ({ items: [t4, full] })), listEnvironments: vi.fn(async () => ({ items: [env, { ...env, name: "CPU-only environment", versions: [{ ...version, version_id: "cpu-v", creation_options: [] }] }] })) };
 });
 afterEach(cleanup);
 
@@ -38,9 +38,9 @@ describe("R38 GPU 创建页", () => {
   });
 
   it("无授权显示申请提示但不会假创建", async () => {
-    state.api.getMe.mockResolvedValue({ ...me, grants: [] });
+    state.api.getMe.mockResolvedValue({ ...me, subject: { ...me.subject, tier: "basic" }, grants: [] });
     render(<App />);
-    expect(await screen.findByText("尚未获得该等级授权")).toBeInTheDocument();
+    expect(await screen.findByText(/尚未获得该等级授权/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();
   });
 });

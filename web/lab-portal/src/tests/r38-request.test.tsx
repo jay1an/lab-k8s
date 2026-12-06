@@ -14,7 +14,7 @@ const me = { ...base, subject: { ...base.subject, tier: "basic" }, csrf_token: "
 beforeEach(() => {
   window.history.replaceState({}, "", "/lab/requests/new?pool=gpu-standard");
   state.body = null;
-  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), createRequest: vi.fn(async (body: any) => { state.body = body; return { id: "req-1", status: "pending", spec: { ...body.spec, gpu_standard: 1 }, pool: body.pool, duration_seconds: body.duration_seconds, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" }; }) };
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), createRequest: vi.fn(async (body: any) => { state.body = body; return { id: "req-1", status: "pending", spec: { cpu_millicores: 0, memory_bytes: 0, gpu_standard: 1, gpu_premium: 0 }, pool: body.pool, duration_seconds: body.duration_seconds, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" }; }) };
 });
 afterEach(cleanup);
 
@@ -31,9 +31,7 @@ describe("R38 按等级申请 GPU", () => {
     await waitFor(() => expect(state.body).not.toBeNull());
     expect(state.body.gpu_tier).toBe("standard");
     expect(state.body.gpu).toBeUndefined();
-    expect(state.body.spec.gpu_standard).toBe(0);
-    expect(state.body.spec.cpu_millicores).toBe(1000);
-    expect(state.body.spec.memory_bytes).toBe(2 * 1024 ** 3);
+    expect(state.body.spec).toBeUndefined();
   });
 
   it("CPU 表单仍保留 vCPU/内存", async () => {
