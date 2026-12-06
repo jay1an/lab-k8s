@@ -106,3 +106,20 @@ R39 测试：1 卡；2 卡同一 Pod、同一 `lab.example/gpu-model` selector�
 
 W2 R39 接口未交付时，本包只用合成 helper 覆盖模板字段；W2 交付后把对应 tier
 数量/账本结果接入，不改 Coder 参数名。
+
+## W2 R39 实际接线字段
+
+W2 handoff `32eb6fd`（`contracts/r39/HANDOFF-W2-R39.md`）：
+
+```json
+{"pool":"gpu-standard","gpu_tier":"standard","gpu_count":2,
+ "duration_seconds":3600,"reason":"two T4"}
+```
+
+- 申请 `gpu_count` 默认 1，W3 模板参数同名同值，不需要新参数；
+- 审批可批准 1 或 2 张，Grant 的 live-card 校验决定能否同时在两个工作区各 1 张或
+  同一工作区 2 张；第三张在 Policy 拒绝；
+- 旧请求省略 `gpu_count` 仍按 1 张；旧按型号 Grant 保持原范围；
+- W3 的 `gpu_parameter_guard` 只做模板最大 2 张和批准型号的前置校验，W2 仍负责
+  Grant、CPU/RAM 和实际卡数。R39 profile 设置 `available_gpu_count=2`，R38 单卡
+  profile 不动。

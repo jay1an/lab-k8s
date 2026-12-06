@@ -30,8 +30,20 @@ variables {
   pilot_owner_ids         = ["0a985f29-705f-46bb-bf6d-caf0e8915d62"]
   scratch_storage_class   = ""
   coder_public_gateway_ip = "192.168.1.205"
-  public_volume_claims    = {}
-  lab_policy_helper       = "tests/fixtures/gpu-admit-valid.sh"
+  public_volume_claims    = { "0a985f29-705f-46bb-bf6d-caf0e8915d62" = [] }
+  personal_homes = {
+    "0a985f29-705f-46bb-bf6d-caf0e8915d62" = {
+      namespace       = "coder-u-0a985f29-705f-46bb-bf6d-caf0e8915d62"
+      claim           = "home-0a985f29705f46bbbf6dcaf0e8915d62"
+      uid             = 10001
+      tier            = "gpu"
+      gpu_standard    = 2
+      gpu_premium     = 0
+      scratch_class   = ""
+      scratch_max_gib = 0
+    }
+  }
+  lab_policy_helper = "tests/fixtures/gpu-admit-valid.sh"
 }
 
 run "one_card_same_node" {
@@ -142,4 +154,44 @@ run "three_cards_rejected_by_admission_shape" {
     values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
   }
   expect_failures = [terraform_data.gpu_parameter_guard]
+}
+
+run "stop_release_not_blocked_by_tier_guards" {
+  command = plan
+  override_data {
+    target = data.coder_workspace.current
+    values = { transition = "stop", start_count = 0 }
+  }
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.cpu
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.memory
+    values = { value = "2" }
+  }
+  override_data {
+    target = data.coder_parameter.host
+    values = { value = "auto" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_count
+    values = { value = "3" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "retired-model" }
+  }
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  assert {
+    condition     = !local.has_build_identity || data.coder_workspace.current.transition != "start"
+    error_message = "stop must remain a non-start transition"
+  }
 }

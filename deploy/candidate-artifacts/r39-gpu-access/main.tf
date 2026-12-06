@@ -739,7 +739,7 @@ resource "terraform_data" "gpu_parameter_guard" {
   input = local.gpu_count == "0" ? "cpu" : data.coder_parameter.gpu_type_id.value
   lifecycle {
     precondition {
-      condition     = local.gpu_count == "0" || (can(tonumber(local.gpu_count)) && tonumber(local.gpu_count) >= 1 && tonumber(local.gpu_count) <= var.available_gpu_count && contains(var.approved_gpu_type_ids, data.coder_parameter.gpu_type_id.value))
+      condition     = data.coder_workspace.current.transition != "start" || local.gpu_count == "0" || (can(tonumber(local.gpu_count)) && tonumber(local.gpu_count) >= 1 && tonumber(local.gpu_count) <= var.available_gpu_count && contains(var.approved_gpu_type_ids, data.coder_parameter.gpu_type_id.value))
       error_message = "The selected GPU type/count is not approved for this template tier."
     }
   }
@@ -761,7 +761,7 @@ resource "terraform_data" "gpu_environment_guard" {
   input = local.gpu_count == "0" ? "cpu" : format("%s:%s", local.environment, data.coder_parameter.gpu_type_id.value)
   lifecycle {
     precondition {
-      condition     = local.gpu_count == "0" || contains(lookup(var.environment_gpu_models, local.environment, []), data.coder_parameter.gpu_type_id.value)
+      condition     = data.coder_workspace.current.transition != "start" || local.gpu_count == "0" || contains(lookup(var.environment_gpu_models, local.environment, []), data.coder_parameter.gpu_type_id.value)
       error_message = "The selected image environment is not registered as compatible with the selected GPU model."
     }
   }
