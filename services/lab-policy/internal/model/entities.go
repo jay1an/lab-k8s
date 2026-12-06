@@ -13,6 +13,7 @@ import (
 type Grant struct {
 	ID            uuid.UUID  `json:"id"`
 	GPUTier       string     `json:"gpu_tier,omitempty"`
+	GPUScope      string     `json:"gpu_scope,omitempty"`
 	SubjectID     uuid.UUID  `json:"subject_id"`
 	RequestID     uuid.UUID  `json:"request_id"`
 	Pool          PoolID     `json:"pool"`
@@ -65,7 +66,14 @@ func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uu
 	case GrantExhausted:
 		return false, "grant_exhausted"
 	}
-	if g.MaxSpec.GPUTypeID == "" {
+	if g.GPUScope == "tier" {
+		if spec.GPUTypeID == "" {
+			return false, "gpu_type_required"
+		}
+		if spec.GPUStandard+spec.GPUPremium > g.MaxSpec.GPUStandard+g.MaxSpec.GPUPremium {
+			return false, "grant_spec_exceeded"
+		}
+	} else if g.MaxSpec.GPUTypeID == "" {
 		if spec.GPUTypeID == "" {
 			// Legacy untyped grant: retain the original full-spec coverage.
 			if !spec.Fits(g.MaxSpec) {
@@ -96,6 +104,7 @@ func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uu
 type AccessRequest struct {
 	ID              uuid.UUID     `json:"id"`
 	GPUTier         string        `json:"gpu_tier,omitempty"`
+	GPUScope        string        `json:"gpu_scope,omitempty"`
 	SubjectID       uuid.UUID     `json:"subject_id"`
 	Status          RequestStatus `json:"status"`
 	Pool            PoolID        `json:"pool"`

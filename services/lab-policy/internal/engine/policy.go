@@ -208,7 +208,7 @@ func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec,
 			if rem := g.ValidUntil.Sub(in.Now); rem > 0 && rem < time.Hour {
 				*warnings = append(*warnings, "grant_expires_soon")
 			}
-			return &id, g.MaxSpec, g.MaxSpec.GPUTypeID == "" && in.Spec.GPUTypeID != "", nil
+			return &id, g.MaxSpec, g.GPUScope == "tier", nil
 		}
 		switch reason {
 		case "grant_expired":

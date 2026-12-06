@@ -25,22 +25,28 @@ func (s *Server) handleListGPUTypes(w http.ResponseWriter, r *http.Request, _ *a
 	}
 	tiers := map[string]any{}
 	for _, tier := range []string{"standard", "premium"} {
-		t := map[string]any{"registered_types": 0, "capacity_known": false, "total": nil, "available": nil}
+		t := map[string]any{"registered_types": 0, "usable_types": 0, "capacity_known": false, "total": nil, "available": nil}
 		var total, available int
-		count, known := 0, 0
+		count, usable, unknown := 0, 0, 0
 		for _, g := range items {
 			if g.Tier != tier {
 				continue
 			}
 			count++
+			if !g.Schedulable || !g.WholeCard || !g.NodeSelectorsVerified {
+				continue
+			}
+			usable++
 			if g.CapacityKnown && g.Total != nil && g.Available != nil {
 				total += *g.Total
 				available += *g.Available
-				known++
+			} else {
+				unknown++
 			}
 		}
 		t["registered_types"] = count
-		if count > 0 && known == count {
+		t["usable_types"] = usable
+		if usable > 0 && unknown == 0 {
 			t["capacity_known"] = true
 			t["total"] = total
 			t["available"] = available

@@ -35,7 +35,7 @@ func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 	readyHome(t, st, u)
 	spec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1}
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard,
-		Spec: spec, DurationSeconds: 3600, Reason: "tier", Now: time.Now().UTC()})
+		Spec: spec, GPUScope: "tier", DurationSeconds: 3600, Reason: "tier", Now: time.Now().UTC()})
 	if err != nil {
 		t.Fatal(err)
 	}

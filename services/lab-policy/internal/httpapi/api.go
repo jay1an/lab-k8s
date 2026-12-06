@@ -322,9 +322,15 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 			WithDetail("reason", "approval_not_required"))
 		return
 	}
+	scope := ""
+	if body.GPUTier != "" {
+		scope = "tier"
+	} else if body.Spec.GPUStandard+body.Spec.GPUPremium > 0 {
+		scope = "type"
+	}
 	req, created, err := s.Store.CreateRequest(r.Context(), store.CreateRequestInput{
-		SubjectID: id.SubjectID, Pool: body.Pool, Spec: body.Spec, DurationSeconds: body.DurationSeconds,
-		Reason: body.Reason, WorkspaceID: body.WorkspaceID, Now: s.now(),
+		SubjectID: id.SubjectID, Pool: body.Pool, Spec: body.Spec, GPUScope: scope,
+		DurationSeconds: body.DurationSeconds, Reason: body.Reason, WorkspaceID: body.WorkspaceID, Now: s.now(),
 	})
 	if err != nil {
 		writeErr(w, r, err)

@@ -453,7 +453,7 @@ func loadHomeTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Home, erro
 func loadGrantsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]model.Grant, error) {
 	rows, err := tx.Query(ctx, `SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory,
 		max_gpu_standard, max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed,
-		workspace_id, valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at
+		workspace_id, valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at, gpu_scope
 		FROM grants WHERE subject_id=$1 ORDER BY created_at ASC`, id)
 	if err != nil {
 		return nil, err

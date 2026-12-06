@@ -590,8 +590,8 @@ func (s *PG) ListGrants(ctx context.Context, f GrantFilter) ([]model.Grant, stri
 		where = append(where, fmt.Sprintf("(created_at, id) < (%s, %s)", add(t), add(id)))
 	}
 	sql := `SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
-		max_gpu_premium, max_scratch, max_uses, max_concurrent, uses_consumed, workspace_id,
-		valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at
+		max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed, workspace_id,
+		valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at, gpu_scope
 		FROM grants WHERE ` + joinAnd(where) + ` ORDER BY created_at DESC, id DESC LIMIT ` + add(limit+1)
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {

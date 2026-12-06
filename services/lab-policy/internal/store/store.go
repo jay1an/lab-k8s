@@ -281,7 +281,7 @@ func (s *PG) GrantsForSubject(ctx context.Context, id uuid.UUID) ([]model.Grant,
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard, max_gpu_premium, gpu_type_id, max_scratch,
 		       max_uses, max_concurrent, uses_consumed, workspace_id, valid_from, valid_until, revoked_at,
-		       revoke_reason, created_by, created_at
+		       revoke_reason, created_by, created_at, gpu_scope
 		FROM grants WHERE subject_id=$1 ORDER BY created_at DESC`, id)
 	if err != nil {
 		return nil, err
@@ -297,7 +297,7 @@ func scanGrants(rows pgx.Rows) ([]model.Grant, error) {
 		if err := rows.Scan(&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores,
 			&g.MaxSpec.MemoryBytes, &g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes,
 			&g.MaxUses, &g.MaxConcurrent, &g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil,
-			&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt); err != nil {
+			&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt, &g.GPUScope); err != nil {
 			return nil, err
 		}
 		g.GPUTier = model.GPUTierForPool(g.Pool)

@@ -187,6 +187,7 @@ type PublicRequest struct {
 	WorkspaceID     *uuid.UUID             `json:"workspace_id"`
 	Pool            model.PoolID           `json:"pool"`
 	GPUTier         string                 `json:"gpu_tier,omitempty"`
+	GPUScope        string                 `json:"gpu_scope,omitempty"`
 	Decision        *PublicRequestDecision `json:"decision,omitempty"`
 	GrantID         *uuid.UUID             `json:"grant_id"`
 	CreatedAt       time.Time              `json:"created_at"`
@@ -283,7 +284,7 @@ func poolView(p model.Pool) PublicPool {
 func requestView(r model.AccessRequest) PublicRequest {
 	out := PublicRequest{ID: r.ID, SubjectID: r.SubjectID, Status: r.Status, Spec: r.Spec,
 		DurationSeconds: r.DurationSeconds, Reason: r.Reason, WorkspaceID: r.WorkspaceID,
-		Pool: r.Pool, GPUTier: r.GPUTier, GrantID: r.GrantID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		Pool: r.Pool, GPUTier: r.GPUTier, GPUScope: r.GPUScope, GrantID: r.GrantID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	if r.DecisionActorID != nil && r.DecidedAt != nil {
 		out.Decision = &PublicRequestDecision{ActorID: *r.DecisionActorID,
 			Reason: r.DecisionReason, DecidedAt: *r.DecidedAt}

@@ -19,6 +19,7 @@ type CreateRequestInput struct {
 	SubjectID       uuid.UUID
 	Pool            model.PoolID
 	Spec            model.Spec
+	GPUScope        string
 	DurationSeconds int64
 	Reason          string
 	WorkspaceID     *uuid.UUID
@@ -54,10 +55,10 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 	id := uuid.New()
 	_, err = tx.Exec(ctx, `
 		INSERT INTO access_requests (id, subject_id, status, pool_id, cpu_millicores, memory_bytes,
-			gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, duration_seconds, reason, workspace_id, created_at, updated_at)
-		VALUES ($1,$2,'PENDING',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`,
+			gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, duration_seconds, reason, workspace_id, created_at, updated_at, gpu_scope)
+		VALUES ($1,$2,'PENDING',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14)`,
 		id, in.SubjectID, in.Pool, in.Spec.CPUMillicores, in.Spec.MemoryBytes, in.Spec.GPUStandard,
-		in.Spec.GPUPremium, in.Spec.GPUTypeID, in.Spec.ScratchBytes, in.DurationSeconds, in.Reason, in.WorkspaceID, in.Now)
+		in.Spec.GPUPremium, in.Spec.GPUTypeID, in.Spec.ScratchBytes, in.DurationSeconds, in.Reason, in.WorkspaceID, in.Now, in.GPUScope)
 	if err != nil {
 		// Lost a race with another insert; return the winner.
 		if isUniqueViolation(err) {
@@ -87,13 +88,13 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 
 const requestCols = `id, subject_id, status, pool_id, cpu_millicores, memory_bytes, gpu_standard,
 	gpu_premium, gpu_type_id, scratch_bytes, duration_seconds, reason, workspace_id, decision_actor, decision_reason,
-	decided_at, grant_id, created_at, updated_at`
+	decided_at, grant_id, created_at, updated_at, gpu_scope`
 
 func scanRequest(row pgx.Row) (*model.AccessRequest, error) {
 	var r model.AccessRequest
 	err := row.Scan(&r.ID, &r.SubjectID, &r.Status, &r.Pool, &r.Spec.CPUMillicores, &r.Spec.MemoryBytes,
 		&r.Spec.GPUStandard, &r.Spec.GPUPremium, &r.Spec.GPUTypeID, &r.Spec.ScratchBytes, &r.DurationSeconds, &r.Reason,
-		&r.WorkspaceID, &r.DecisionActorID, &r.DecisionReason, &r.DecidedAt, &r.GrantID, &r.CreatedAt, &r.UpdatedAt)
+		&r.WorkspaceID, &r.DecisionActorID, &r.DecisionReason, &r.DecidedAt, &r.GrantID, &r.CreatedAt, &r.UpdatedAt, &r.GPUScope)
 	r.GPUTier = model.GPUTierForPool(r.Pool)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -249,7 +250,7 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 
 	g := &model.Grant{
 		ID: uuid.New(), GPUTier: model.GPUTierForPool(r.Pool), SubjectID: r.SubjectID, RequestID: r.ID, Pool: r.Pool,
-		MaxSpec: r.Spec, MaxUses: 1, MaxConcurrent: 1, WorkspaceID: r.WorkspaceID,
+		MaxSpec: r.Spec, GPUScope: r.GPUScope, MaxUses: 1, MaxConcurrent: 1, WorkspaceID: r.WorkspaceID,
 		ValidFrom: in.ValidFrom, ValidUntil: in.ValidUntil, CreatedBy: in.ActorID, CreatedAt: in.Now,
 	}
 	// Reuse the requested duration when the caller did not narrow the window.
@@ -258,11 +259,11 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO grants (id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
-			max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, workspace_id, valid_from, valid_until, created_by, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+			max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, workspace_id, valid_from, valid_until, created_by, created_at, gpu_scope)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		g.ID, g.SubjectID, g.RequestID, g.Pool, g.MaxSpec.CPUMillicores, g.MaxSpec.MemoryBytes,
 		g.MaxSpec.GPUStandard, g.MaxSpec.GPUPremium, g.MaxSpec.GPUTypeID, g.MaxSpec.ScratchBytes, g.MaxUses, g.MaxConcurrent,
-		g.WorkspaceID, g.ValidFrom, g.ValidUntil, g.CreatedBy, g.CreatedAt); err != nil {
+		g.WorkspaceID, g.ValidFrom, g.ValidUntil, g.CreatedBy, g.CreatedAt, g.GPUScope); err != nil {
 		return nil, nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE access_requests SET status='APPROVED', decision_actor=$2, decision_reason=$3,
@@ -338,11 +339,11 @@ func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string
 	var g model.Grant
 	err = tx.QueryRow(ctx, `SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
 		max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed, workspace_id, valid_from, valid_until,
-		revoked_at, revoke_reason, created_by, created_at FROM grants WHERE id=$1 FOR UPDATE`, id).Scan(
+		revoked_at, revoke_reason, created_by, created_at, gpu_scope FROM grants WHERE id=$1 FOR UPDATE`, id).Scan(
 		&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores, &g.MaxSpec.MemoryBytes,
 		&g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes, &g.MaxUses, &g.MaxConcurrent,
 		&g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil, &g.RevokedAt, &g.RevokeReason,
-		&g.CreatedBy, &g.CreatedAt)
+		&g.CreatedBy, &g.CreatedAt, &g.GPUScope)
 	g.GPUTier = model.GPUTierForPool(g.Pool)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
