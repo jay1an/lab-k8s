@@ -355,7 +355,8 @@ func parseApprovedOfflineImages(raw string) ([]string, error) {
 				return nil, fmt.Errorf("LAB_POLICY_APPROVED_OFFLINE_IMAGES digest must be lowercase hex")
 			}
 		}
-		if strings.Contains(ref, ":latest") || seen[ref] {
+		repo := ref[:at]
+		if strings.Contains(ref, ":latest") || seen[ref] || strings.Contains(repo[strings.LastIndex(repo, "/")+1:], ":") {
 			return nil, fmt.Errorf("duplicate or floating approved image")
 		}
 		seen[ref] = true
