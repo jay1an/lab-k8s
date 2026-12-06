@@ -18,7 +18,7 @@ const env = { environment_id: "cuda-dev", name: "CUDA 开发", series: "cuda-dev
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
-  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), listGPUTypes: vi.fn(async () => ({ items: [t4, full] })), listEnvironments: vi.fn(async () => ({ items: [env] })) };
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), listGPUTypes: vi.fn(async () => ({ items: [t4, full] })), listEnvironments: vi.fn(async () => ({ items: [env, { ...env, name: "CPU-only environment", versions: [{ ...version, version_id: "cpu-v" }] }] })) };
 });
 afterEach(cleanup);
 
@@ -28,7 +28,9 @@ describe("R38 GPU 创建页", () => {
     await screen.findByRole("heading", { name: "创建标准 GPU 工作区" });
     const unavailable = await screen.findByRole("option", { name: /T4 小显存/ });
     expect((unavailable as HTMLOptionElement).disabled).toBe(true);
+    expect((await screen.findByRole("option", { name: /Tesla T4/ }) as HTMLOptionElement).disabled).toBe(false);
     fireEvent.change(screen.getByLabelText(/型号/), { target: { value: "tesla-t4-16gb" } });
+    expect(screen.queryByRole("option", { name: /CPU-only environment/ })).not.toBeInTheDocument();
     const selects = screen.getAllByRole("combobox");
     fireEvent.change(selects[1]!, { target: { value: "v1" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_type_id=tesla-t4-16gb")));

@@ -19,12 +19,21 @@ export function WorkspaceCreatePage() {
   const tier = pool === "gpu-premium" ? "premium" : "standard";
   const models = (types.data?.items ?? []).filter((type) => type.tier === tier);
   const selected = models.find((type) => type.type_id === typeId) ?? null;
-  const blocked = (type: GPUType) => !type.schedulable || !type.capacity_known || type.whole_card || type.mixed_card_node || type.available === null || type.available <= 0;
-  const published = (envs.data?.items ?? []).flatMap((env) => env.versions.filter((v) => v.status === "published").map((v) => ({ env, version: v })));
+  const blocked = (type: GPUType) => !type.schedulable || !type.capacity_known || !type.whole_card || type.mixed_card_node || type.available === null || type.available <= 0;
+  const published = (envs.data?.items ?? []).flatMap((env) => env.versions.filter((v) => v.status === "published").map((v) => ({ env, version: v }))).filter(({ env, version }) => {
+    const declared = (version as { gpu_tiers?: string[]; gpu_type_ids?: string[] }).gpu_tiers;
+    if (declared) return declared.includes(tier);
+    const ids = (version as { gpu_type_ids?: string[] }).gpu_type_ids;
+    if (ids) return ids.includes(typeId);
+    // Until W2/W3 creation-options expose compatibility, exclude obvious CPU-only environments.
+    return !/cpu|vscode/i.test(`${env.name} ${env.environment_id} ${version.version_label}`);
+  });
   const selectedEnv = published.find(({ version }) => version.version_id === environmentId);
   const capacity = selected?.available ?? null;
   const canCreate = Boolean(selected && selectedEnv && capacity !== null && capacity > 0);
-  const templateUrl = `/templates?pool=${encodeURIComponent(pool)}&gpu_type_id=${encodeURIComponent(typeId)}&environment_version_id=${encodeURIComponent(environmentId)}`;
+  const templateSlug = pool === 'gpu-premium' ? 'lab-gpu-premium' : 'lab-gpu-t4';
+  const coderEnvironment = selectedEnv ? `${selectedEnv.env.environment_id}@${selectedEnv.version.version_id}` : '';
+  const templateUrl = `/templates/${templateSlug}/workspace?param.cpu=1&param.memory=2&param.gpu_type_id=${encodeURIComponent(typeId)}&param.environment=${encodeURIComponent(coderEnvironment)}`;
   return (
     <>
       <PageHeader title={`创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`} description="在获授权等级内选择型号和兼容环境；CPU/内存从账号现有额度分配，首版一次一张。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
