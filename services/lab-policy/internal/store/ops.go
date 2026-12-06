@@ -30,7 +30,7 @@ type CreateRequestInput struct {
 // for the same subject and pool returns the existing row with created=false.
 func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.AccessRequest, bool, error) {
 	if in.GPUScope == "tier" {
-		if in.Spec.GPUStandard+in.Spec.GPUPremium != 1 || in.Spec.GPUTypeID != "" ||
+		if in.Spec.GPUStandard+in.Spec.GPUPremium < 1 || in.Spec.GPUStandard+in.Spec.GPUPremium > 16 || in.Spec.GPUTypeID != "" ||
 			in.Spec.CPUMillicores < 0 || in.Spec.MemoryBytes < 0 || in.Spec.ScratchBytes != 0 {
 			return nil, false, model.NewError(model.CodeValidationFailed, "tier request must authorize exactly one GPU without a fixed CPU/RAM spec")
 		}
@@ -216,6 +216,7 @@ func (s *PG) CancelRequest(ctx context.Context, id, subject uuid.UUID, reason st
 // ApproveInput is an administrator decision.
 type ApproveInput struct {
 	RequestID  uuid.UUID
+	GPUCount   int
 	ActorID    uuid.UUID
 	ValidFrom  time.Time
 	ValidUntil time.Time
@@ -248,14 +249,44 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 			WithDetail("reason", "self_approval")
 	}
 	var subject model.Subject
-	if err := tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, r.SubjectID).
+	if err := tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, r.SubjectID).
 		Scan(&subject.CoderUserID, &subject.Username, &subject.DisplayName, &subject.Tier, &subject.IsAdmin, &subject.Status); err != nil {
 		return nil, nil, err
 	}
+	if r.GPUScope == "tier" {
+		var existing int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM grants WHERE subject_id=$1 AND pool_id=$2 AND gpu_scope='tier'
+			AND revoked_at IS NULL AND valid_from <= $3 AND valid_until > $3`, r.SubjectID, r.Pool, in.Now).Scan(&existing); err != nil {
+			return nil, nil, err
+		}
+		if existing > 0 {
+			return nil, nil, model.NewError(model.CodeConflict, "an active tier grant already exists; revoke or let it expire before approving another")
+		}
+	}
 
+	grantSpec := r.Spec
+	count := in.GPUCount
+	if count == 0 {
+		count = r.Spec.GPUStandard + r.Spec.GPUPremium
+	}
+	if count < 0 || count > r.Spec.GPUStandard+r.Spec.GPUPremium || (r.GPUScope == "tier" && count < 1) {
+		return nil, nil, model.NewError(model.CodeValidationFailed, "approved gpu_count must be between 1 and the requested count")
+	}
+	if r.GPUScope == "tier" {
+		grantSpec.GPUStandard, grantSpec.GPUPremium = 0, 0
+		if r.Pool == model.PoolGPUPremium {
+			grantSpec.GPUPremium = count
+		} else {
+			grantSpec.GPUStandard = count
+		}
+	}
+	maxUses, maxConcurrent := 1, 1
+	if r.GPUScope == "tier" {
+		maxUses, maxConcurrent = count, count
+	}
 	g := &model.Grant{
 		ID: uuid.New(), GPUTier: model.GPUTierForPool(r.Pool), SubjectID: r.SubjectID, RequestID: r.ID, Pool: r.Pool,
-		MaxSpec: r.Spec, GPUScope: r.GPUScope, MaxUses: 1, MaxConcurrent: 1, WorkspaceID: r.WorkspaceID,
+		MaxSpec: grantSpec, GPUScope: r.GPUScope, MaxUses: maxUses, MaxConcurrent: maxConcurrent, WorkspaceID: r.WorkspaceID,
 		ValidFrom: in.ValidFrom, ValidUntil: in.ValidUntil, CreatedBy: in.ActorID, CreatedAt: in.Now,
 	}
 	// Reuse the requested duration when the caller did not narrow the window.

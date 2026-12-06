@@ -238,6 +238,7 @@ type gpuSelection struct {
 type createRequestBody struct {
 	Pool            model.PoolID  `json:"pool"`
 	GPUTier         string        `json:"gpu_tier"`
+	GPUCount        int           `json:"gpu_count"`
 	Spec            model.Spec    `json:"spec"`
 	GPU             *gpuSelection `json:"gpu,omitempty"`
 	DurationSeconds int64         `json:"duration_seconds"`
@@ -268,14 +269,21 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 			writeErr(w, r, model.NewError(model.CodeValidationFailed, "select gpu_type_id at workspace creation, not in a tier request"))
 			return
 		}
-		if body.GPU != nil && body.GPU.Count != 1 {
-			writeErr(w, r, model.NewError(model.CodeValidationFailed, "the first release allows exactly one GPU"))
+		count := body.GPUCount
+		if count == 0 && body.GPU != nil {
+			count = body.GPU.Count
+		}
+		if count == 0 {
+			count = 1
+		}
+		if count < 1 || count > 16 {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_count must be between 1 and 16"))
 			return
 		}
 		if body.Pool == model.PoolGPUPremium {
-			body.Spec.GPUPremium = 1
+			body.Spec.GPUPremium = count
 		} else {
-			body.Spec.GPUStandard = 1
+			body.Spec.GPUStandard = count
 		}
 		body.Spec.GPUTypeID = ""
 	} else if body.GPU != nil {

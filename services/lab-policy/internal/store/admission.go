@@ -74,6 +74,10 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 	if err != nil {
 		return nil, engine.Decision{}, err
 	}
+	liveCards, err := loadGrantLiveCardsTx(ctx, tx, in.SubjectID)
+	if err != nil {
+		return nil, engine.Decision{}, err
+	}
 	poolID, ok, err := poolForTemplateTx(ctx, tx, in.TemplateID)
 	if err != nil {
 		return nil, engine.Decision{}, err
@@ -111,7 +115,7 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 	in2 := engine.AdmissionInput{
 		Subject: subject, Home: *home, Account: effAcct, Grants: grants, Pools: pools,
 		TemplatePool: poolID, TemplateOK: ok, Spec: in.Spec, WorkspaceID: in.WorkspaceID,
-		AddsWorkspace: addsWorkspace, GrantLive: live, Now: in.Now,
+		AddsWorkspace: addsWorkspace, GrantLive: live, GrantLiveCards: liveCards, Now: in.Now,
 	}
 	decision := engine.Evaluate(in2)
 	if liveRes != nil {
@@ -460,6 +464,26 @@ func loadGrantsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]model.Grant, 
 	}
 	defer rows.Close()
 	return scanGrants(rows)
+}
+
+func loadGrantLiveCardsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uuid.UUID]int, error) {
+	rows, err := tx.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM reservations
+		WHERE subject_id=$1 AND grant_id IS NOT NULL AND state IN ('RESERVED','COMMITTED')
+		GROUP BY grant_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]int{}
+	for rows.Next() {
+		var gid uuid.UUID
+		var n int
+		if err := rows.Scan(&gid, &n); err != nil {
+			return nil, err
+		}
+		out[gid] = n
+	}
+	return out, rows.Err()
 }
 
 func loadGrantLiveTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uuid.UUID]int, error) {

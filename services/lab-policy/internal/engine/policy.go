@@ -73,8 +73,9 @@ type AdmissionInput struct {
 	AddsWorkspace bool
 	// GrantLive maps grant id to the number of live reservations and committed
 	// builds currently consuming it.
-	GrantLive map[uuid.UUID]int
-	Now       time.Time
+	GrantLive      map[uuid.UUID]int
+	GrantLiveCards map[uuid.UUID]int
+	Now            time.Time
 }
 
 // Decision is the outcome of an admission check.
@@ -247,7 +248,19 @@ func checkGrantConcurrency(grantID uuid.UUID, in AdmissionInput) *model.Error {
 		if g.MaxConcurrent <= 0 {
 			return model.NewError(model.CodeConflict, "grant has no concurrency bound")
 		}
-		if live := in.GrantLive[grantID]; live >= g.MaxConcurrent {
+		live := in.GrantLive[grantID]
+		if g.GPUScope == "tier" {
+			live = in.GrantLiveCards[grantID]
+			if live+in.Spec.GPUStandard+in.Spec.GPUPremium > g.MaxConcurrent {
+				return model.NewError(model.CodeQuotaExceeded,
+					"the grant has reached its GPU-card limit").
+					WithDetail("reason", "grant_concurrency").
+					WithDetail("grant_id", grantID.String()).
+					WithDetail("max_concurrent", g.MaxConcurrent).
+					WithDetail("in_use", live)
+			}
+		}
+		if live >= g.MaxConcurrent {
 			return model.NewError(model.CodeQuotaExceeded,
 				"the grant has reached its concurrent workspace limit").
 				WithDetail("reason", "grant_concurrency").

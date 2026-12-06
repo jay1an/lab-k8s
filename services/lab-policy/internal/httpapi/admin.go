@@ -63,6 +63,7 @@ func (s *Server) handleAdminListRequests(w http.ResponseWriter, r *http.Request,
 }
 
 type approveBody struct {
+	GPUCount   int    `json:"gpu_count"`
 	ValidFrom  string `json:"valid_from"`
 	ValidUntil string `json:"valid_until"`
 	Reason     string `json:"reason"`
@@ -110,7 +111,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		return
 	}
 	req, grant, err := s.Store.ApproveRequest(r.Context(), store.ApproveInput{
-		RequestID: reqID, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,
+		RequestID: reqID, GPUCount: body.GPUCount, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,
 		Reason: body.Reason, Now: s.now(),
 	})
 	if err != nil {
