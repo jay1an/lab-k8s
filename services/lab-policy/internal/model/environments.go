@@ -36,6 +36,13 @@ type Environment struct {
 	UpdatedAt     time.Time            `json:"updated_at"`
 }
 
+type CreationOption struct {
+	Pool                  PoolID   `json:"pool"`
+	TemplateSlug          string   `json:"template_slug"`
+	GPUTypeIDs            []string `json:"gpu_type_ids"`
+	CoderEnvironmentValue string   `json:"coder_environment_value"`
+}
+
 type EnvironmentVersion struct {
 	VersionID              uuid.UUID         `json:"version_id"`
 	EnvironmentID          string            `json:"environment_id"`
@@ -52,6 +59,7 @@ type EnvironmentVersion struct {
 	VerificationEvidence   string            `json:"verification_evidence"`
 	CoderTemplateID        *uuid.UUID        `json:"coder_template_id"`
 	CoderTemplateVersionID *uuid.UUID        `json:"coder_template_version_id"`
+	CreationOptions        []CreationOption  `json:"creation_options"`
 	PublishedAt            *time.Time        `json:"published_at"`
 	CreatedAt              time.Time         `json:"created_at"`
 	UpdatedAt              time.Time         `json:"updated_at"`

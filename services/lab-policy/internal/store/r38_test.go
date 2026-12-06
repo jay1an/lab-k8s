@@ -13,8 +13,9 @@ import (
 func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
+	t_, gpuTpl, _ := seedPools(t, st)
+	_ = t_
 	admin := uuid.New()
-	_, gpuTpl, _ := seedPools(t, st)
 	if _, err := st.EnsureSubject(ctx, admin, "r38-admin", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 	readyHome(t, st, u)
 	spec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1}
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard,
-		Spec: spec, GPUScope: "tier", DurationSeconds: 3600, Reason: "tier", Now: time.Now().UTC()})
+		Spec: spec, DurationSeconds: 3600, Reason: "tier", Now: time.Now().UTC()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,12 +55,40 @@ func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 		t.Fatal("tier grant not attached")
 	}
 	// Cross-tier type is rejected even with a standard tier grant.
-	if _, d := admitFull(t, st, u, uuid.New(), gpuTpl, model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "r38-premium"}, uuid.New(), "create"); d.Allow {
+	if _, d := admitFull(t, st, u, gpuTpl, uuid.New(), model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "r38-premium"}, uuid.New(), "create"); d.Allow {
 		t.Fatal("cross-tier GPU type accepted")
 	}
 	// A tier grant does not raise CPU/RAM headroom.
-	if _, d := admitFull(t, st, u, uuid.New(), gpuTpl, model.Spec{CPUMillicores: 999999, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}, uuid.New(), "create"); d.Allow {
+	if _, d := admitFull(t, st, u, gpuTpl, uuid.New(), model.Spec{CPUMillicores: 999999, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}, uuid.New(), "create"); d.Allow {
 		t.Fatal("tier grant raised CPU headroom")
 	}
 	_ = ctx
+}
+
+func TestR38CreationOptionsPersistOnEnvironmentVersion(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	env, err := st.CreateEnvironment(ctx, "r38-env", "CUDA", "cuda-dev", "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionID := uuid.New()
+	version, err := st.CreateEnvironmentVersion(ctx, env.EnvironmentID, model.EnvironmentVersion{
+		VersionID: versionID, VersionLabel: "v1", Status: "published", ImageRef: "lab.local/gpu-dev@sha256:abc",
+		CreationOptions: []model.CreationOption{{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4",
+			GPUTypeIDs: []string{"tesla-t4-16gb"}, CoderEnvironmentValue: "gpu-t4-pytorch-r33"}}}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(version.CreationOptions) != 1 || version.CreationOptions[0].CoderEnvironmentValue != "gpu-t4-pytorch-r33" {
+		t.Fatalf("create options: %+v", version.CreationOptions)
+	}
+	got, err := st.GetEnvironment(ctx, env.EnvironmentID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Versions) != 1 || len(got.Versions[0].CreationOptions) != 1 || got.Versions[0].CreationOptions[0].TemplateSlug != "lab-gpu-t4" {
+		t.Fatalf("persisted options: %+v", got.Versions)
+	}
 }

@@ -29,7 +29,12 @@ type CreateRequestInput struct {
 // CreateRequest stores a PENDING application. A duplicate pending application
 // for the same subject and pool returns the existing row with created=false.
 func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.AccessRequest, bool, error) {
-	if err := in.Spec.Validate(); err != nil {
+	if in.GPUScope == "tier" {
+		if in.Spec.GPUStandard+in.Spec.GPUPremium != 1 || in.Spec.GPUTypeID != "" ||
+			in.Spec.CPUMillicores < 0 || in.Spec.MemoryBytes < 0 || in.Spec.ScratchBytes != 0 {
+			return nil, false, model.NewError(model.CodeValidationFailed, "tier request must authorize exactly one GPU without a fixed CPU/RAM spec")
+		}
+	} else if err := in.Spec.Validate(); err != nil {
 		return nil, false, model.NewError(model.CodeValidationFailed, "%s", err.Error())
 	}
 	if in.DurationSeconds <= 0 {

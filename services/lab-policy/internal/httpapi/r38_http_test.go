@@ -19,7 +19,6 @@ func TestR38TierRequestAndTypeCatalogAggregates(t *testing.T) {
 	tok := e.login(t, coder.User{ID: u, Username: "r38-api", Status: "active"})
 	code, body := e.userDo(t, "POST", "/api/v2/lab/platform/requests", tok, map[string]any{
 		"pool": "gpu-standard", "gpu_tier": "standard", "duration_seconds": 3600, "reason": "tier",
-		"spec": map[string]any{"cpu_millicores": 1000, "memory_bytes": 1 << 30},
 	})
 	if code != http.StatusCreated {
 		t.Fatalf("tier request: %d %s", code, body)

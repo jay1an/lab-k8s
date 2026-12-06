@@ -67,7 +67,7 @@ func (s *PG) ListEnvironments(ctx context.Context, includeAll bool) ([]model.Env
 		}
 		vrows, err := s.pool.Query(ctx, `SELECT version_id, environment_id, version_label, status, status_reason, image_ref,
 			python_version, cuda_version, pytorch_version, ide_version, agent_versions, build_evidence,
-			verification_evidence, coder_template_id, coder_template_version_id, published_at, created_at, updated_at
+			verification_evidence, coder_template_id, coder_template_version_id, published_at, created_at, updated_at, creation_options
 			FROM environment_versions WHERE environment_id=$1
 			AND ($2 OR status='published') ORDER BY created_at`, e.EnvironmentID, includeAll)
 		if err != nil {
@@ -92,15 +92,19 @@ func (s *PG) ListEnvironments(ctx context.Context, includeAll bool) ([]model.Env
 
 func scanVersion(row pgx.Row) (model.EnvironmentVersion, error) {
 	var v model.EnvironmentVersion
-	var agents []byte
+	var agents, options []byte
 	err := row.Scan(&v.VersionID, &v.EnvironmentID, &v.VersionLabel, &v.Status, &v.StatusReason, &v.ImageRef,
 		&v.PythonVersion, &v.CUDAVersion, &v.PyTorchVersion, &v.IDEVersion, &agents,
 		&v.BuildEvidence, &v.VerificationEvidence, &v.CoderTemplateID,
-		&v.CoderTemplateVersionID, &v.PublishedAt, &v.CreatedAt, &v.UpdatedAt)
+		&v.CoderTemplateVersionID, &v.PublishedAt, &v.CreatedAt, &v.UpdatedAt, &options)
 	if err == nil {
 		_ = json.Unmarshal(agents, &v.AgentVersions)
 		if v.AgentVersions == nil {
 			v.AgentVersions = map[string]string{}
+		}
+		_ = json.Unmarshal(options, &v.CreationOptions)
+		if v.CreationOptions == nil {
+			v.CreationOptions = []model.CreationOption{}
 		}
 	}
 	return v, err
@@ -109,7 +113,7 @@ func scanVersion(row pgx.Row) (model.EnvironmentVersion, error) {
 func (s *PG) GetVersion(ctx context.Context, envID string, versionID uuid.UUID) (*model.EnvironmentVersion, error) {
 	row := s.pool.QueryRow(ctx, `SELECT version_id, environment_id, version_label, status, status_reason, image_ref,
 		python_version, cuda_version, pytorch_version, ide_version, agent_versions, build_evidence,
-		verification_evidence, coder_template_id, coder_template_version_id, published_at, created_at, updated_at
+		verification_evidence, coder_template_id, coder_template_version_id, published_at, created_at, updated_at, creation_options
 		FROM environment_versions WHERE environment_id=$1 AND version_id=$2`, envID, versionID)
 	v, err := scanVersion(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -148,14 +152,15 @@ func (s *PG) GetEnvironment(ctx context.Context, id string, includeAll bool) (*m
 
 func (s *PG) CreateEnvironmentVersion(ctx context.Context, envID string, v model.EnvironmentVersion, now time.Time) (*model.EnvironmentVersion, error) {
 	agents, _ := json.Marshal(v.AgentVersions)
+	options, _ := json.Marshal(v.CreationOptions)
 	_, err := s.pool.Exec(ctx, `INSERT INTO environment_versions
 		(version_id,environment_id,version_label,status,image_ref,python_version,cuda_version,pytorch_version,
 		 ide_version,agent_versions,build_evidence,verification_evidence,coder_template_id,
-		 coder_template_version_id,created_at,updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)`,
+		 coder_template_version_id,created_at,updated_at,creation_options)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16)`,
 		v.VersionID, envID, v.VersionLabel, v.Status, v.ImageRef, v.PythonVersion, v.CUDAVersion,
 		v.PyTorchVersion, v.IDEVersion, agents, v.BuildEvidence, v.VerificationEvidence,
-		v.CoderTemplateID, v.CoderTemplateVersionID, now)
+		v.CoderTemplateID, v.CoderTemplateVersionID, now, options)
 	if isUniqueViolation(err) {
 		return nil, model.NewError(model.CodeConflict, "environment version label already exists")
 	}
