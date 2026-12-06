@@ -383,8 +383,22 @@ func (s *Server) handleAdminPublishEnvironmentVersion(w http.ResponseWriter, r *
 		writeErr(w, r, err)
 		return
 	}
-	if !strings.HasPrefix(draft.ImageRef, "registry.lab.internal/") {
-		writeErr(w, r, model.NewError(model.CodeConflict, "publish requires a controlled registry image reference"))
+	controlled := strings.HasPrefix(draft.ImageRef, "registry.lab.internal/")
+	approvedOffline := false
+	if !controlled {
+		for _, ref := range s.ApprovedOfflineImages {
+			if ref == draft.ImageRef {
+				approvedOffline = true
+				break
+			}
+		}
+	}
+	if !controlled && !approvedOffline {
+		writeErr(w, r, model.NewError(model.CodeConflict, "publish requires a controlled registry or exactly approved cached image reference"))
+		return
+	}
+	if approvedOffline && len(draft.CreationOptions) == 0 {
+		writeErr(w, r, model.NewError(model.CodeConflict, "approved cached image requires creation_options for its environment/template mapping"))
 		return
 	}
 	if draft.CoderTemplateID == nil || draft.CoderTemplateVersionID == nil {

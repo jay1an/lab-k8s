@@ -60,3 +60,38 @@ func TestR38AdminCreationOptionsPersistPublishRevoke(t *testing.T) {
 		t.Fatalf("revoked option still visible: %d %s", code, raw)
 	}
 }
+
+func TestR38OfflinePublishRejectsUnregisteredAndFloating(t *testing.T) {
+	e := newEnv(t)
+	admin := uuid.New()
+	adminTok := e.login(t, coder.User{ID: admin, Username: "r38e-admin", Status: "active"})
+	if err := e.st.BootstrapAdmin(context.Background(), admin, "r38e-admin"); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments", adminTok, map[string]any{
+		"environment_id": "gpu-e", "name": "GPU", "series": "cuda-dev", "description": "test"}); code != 201 {
+		t.Fatalf("env: %d %s", code, body)
+	}
+	tpl, tplv := uuid.New(), uuid.New()
+	base := map[string]any{"version_label": "r38e-r1", "image_ref": "lab.local/gpu-dev@sha256:" + strings.Repeat("b", 64),
+		"build_evidence": "target/build.json", "verification_evidence": "target/start.json",
+		"coder_template_id": tpl, "coder_template_version_id": tplv,
+		"creation_options": []map[string]any{{"pool": "gpu-standard", "template_slug": "lab-gpu-t4",
+			"gpu_type_ids": []string{"test-t4-16gb"}, "coder_environment_value": "gpu-t4-pytorch-r33"}}}
+	code, raw := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/gpu-e/versions", adminTok, base)
+	if code != 201 {
+		t.Fatalf("version: %d %s", code, raw)
+	}
+	var v struct {
+		VersionID uuid.UUID `json:"version_id"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	e.coder.templates[tplv] = coder.TemplateVersion{ID: tplv, TemplateID: tpl}
+	if code, _ := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/gpu-e/versions/"+v.VersionID.String()+"/publish", adminTok, nil); code != 409 {
+		t.Fatalf("unregistered offline publish = %d, want 409", code)
+	}
+	floating := map[string]any{"version_label": "r38e-r2", "image_ref": "lab.local/gpu-dev:latest"}
+	if code, _ := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/gpu-e/versions", adminTok, floating); code != 400 {
+		t.Fatalf("floating image = %d, want 400", code)
+	}
+}

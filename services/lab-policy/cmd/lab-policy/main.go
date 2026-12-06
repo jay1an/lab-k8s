@@ -126,28 +126,33 @@ func run(logger *slog.Logger) error {
 		resourceReader = client
 	}
 
+	approvedOfflineImages, err := parseApprovedOfflineImages(os.Getenv("LAB_POLICY_APPROVED_OFFLINE_IMAGES"))
+	if err != nil {
+		return err
+	}
 	publicClaims, err := parsePublicVolumeClaims(os.Getenv("LAB_PUBLIC_VOLUME_CLAIMS"))
 	if err != nil {
 		return err
 	}
 	srv := &httpapi.Server{
-		Resources:            resourceReader,
-		Store:                st,
-		Coder:                coder.New(coderURL, coderToken),
-		Tokens:               tokens,
-		CSRFKey:              csrfKey,
-		AllowedOrigins:       origins,
-		CoderNamespace:       envOr("LAB_POLICY_CODER_NAMESPACE", "lab-coder-official"),
-		CoderService:         envOr("LAB_POLICY_CODER_SERVICE", "coder"),
-		CoderServicePort:     envInt("LAB_POLICY_CODER_PORT", 8080),
-		ProvisionerNamespace: envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
-		ProvisionerSA:        envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
-		CoderAccessURL:       parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
-		HomeBackupTarget:     os.Getenv("LAB_HOME_BACKUP_TARGET"),
-		PublicVolumeClaims:   publicClaims,
-		CoderAppHostname:     os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
-		Workspaces:           workspaceReader,
-		Logger:               logger,
+		Resources:             resourceReader,
+		Store:                 st,
+		Coder:                 coder.New(coderURL, coderToken),
+		Tokens:                tokens,
+		CSRFKey:               csrfKey,
+		AllowedOrigins:        origins,
+		CoderNamespace:        envOr("LAB_POLICY_CODER_NAMESPACE", "lab-coder-official"),
+		CoderService:          envOr("LAB_POLICY_CODER_SERVICE", "coder"),
+		CoderServicePort:      envInt("LAB_POLICY_CODER_PORT", 8080),
+		ProvisionerNamespace:  envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
+		ProvisionerSA:         envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
+		CoderAccessURL:        parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
+		HomeBackupTarget:      os.Getenv("LAB_HOME_BACKUP_TARGET"),
+		ApprovedOfflineImages: approvedOfflineImages,
+		PublicVolumeClaims:    publicClaims,
+		CoderAppHostname:      os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
+		Workspaces:            workspaceReader,
+		Logger:                logger,
 	}
 
 	if raw := os.Getenv("LAB_POLICY_SSD_SYNC_INTERVAL"); raw != "" {
@@ -329,6 +334,32 @@ func parsePublicVolumeClaims(raw string) (map[uuid.UUID][]string, error) {
 		if len(out[id]) == 0 {
 			delete(out, id)
 		}
+	}
+	return out, nil
+}
+
+func parseApprovedOfflineImages(raw string) ([]string, error) {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, ref := range strings.Split(raw, ",") {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		at := strings.LastIndex(ref, "@sha256:")
+		if at <= 0 || len(ref[at+len("@sha256:"):]) != 64 {
+			return nil, fmt.Errorf("LAB_POLICY_APPROVED_OFFLINE_IMAGES must contain exact repo@sha256:<64 hex> references")
+		}
+		for _, c := range ref[at+len("@sha256:"):] {
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+				return nil, fmt.Errorf("LAB_POLICY_APPROVED_OFFLINE_IMAGES digest must be lowercase hex")
+			}
+		}
+		if strings.Contains(ref, ":latest") || seen[ref] {
+			return nil, fmt.Errorf("duplicate or floating approved image")
+		}
+		seen[ref] = true
+		out = append(out, ref)
 	}
 	return out, nil
 }

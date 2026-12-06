@@ -119,12 +119,13 @@ func newEnv(t *testing.T) *env {
 		builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}, templates: map[uuid.UUID]coder.TemplateVersion{}}
 	s := &httpapi.Server{
 		Store: st, Coder: fc,
-		Tokens:           map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
-		CSRFKey:          []byte("test-csrf-key-0123456789abcdef0123"),
-		AllowedOrigins:   []string{"https://lab.example"},
-		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		HomeBackupTarget: os.Getenv("LAB_HOME_BACKUP_TARGET"),
-		Now:              func() time.Time { return now },
+		Tokens:                map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
+		CSRFKey:               []byte("test-csrf-key-0123456789abcdef0123"),
+		AllowedOrigins:        []string{"https://lab.example"},
+		Logger:                slog.New(slog.NewTextHandler(io.Discard, nil)),
+		HomeBackupTarget:      os.Getenv("LAB_HOME_BACKUP_TARGET"),
+		ApprovedOfflineImages: []string{"lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed"},
+		Now:                   func() time.Time { return now },
 	}
 	pub := httptest.NewServer(s.PublicHandler())
 	intern := httptest.NewServer(s.InternalHandler())

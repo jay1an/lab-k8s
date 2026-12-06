@@ -50,6 +50,9 @@ type Server struct {
 	// CoderAccessURL is the configured public Coder origin (scheme, host, port).
 	CoderAccessURL   *url.URL
 	HomeBackupTarget string
+	// ApprovedOfflineImages is an exact, server-owned allowlist of pre-cached
+	// image references already verified on the compute nodes.
+	ApprovedOfflineImages []string
 	// PublicVolumeClaims is a server-controlled owner->fixed public PVC list.
 	// Default empty; user/template input never populates it.
 	PublicVolumeClaims map[uuid.UUID][]string
