@@ -47,7 +47,7 @@ func TestR39MultiCardGrantAllocation(t *testing.T) {
 
 	// Two workspaces each take one of a two-card grant; a third is rejected.
 	u, g := r39Grant(t, st, admin, gpuTpl, 2, 2)
-	if g.MaxSpec.GPUStandard != 2 || g.MaxUses != 2 || g.MaxConcurrent != 2 {
+	if g.MaxSpec.GPUStandard != 2 || g.MaxUses < 2 || g.MaxConcurrent != 2 {
 		t.Fatalf("grant count: %+v", g)
 	}
 	gpu1 := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}
@@ -79,6 +79,10 @@ func TestR39MultiCardGrantAllocation(t *testing.T) {
 	if _, _, err := st.ApproveRequest(ctx, store.ApproveInput{RequestID: dupReq.ID, ActorID: admin,
 		ValidFrom: time.Now().UTC(), ValidUntil: time.Now().UTC().Add(time.Hour), Reason: "dup", Now: time.Now().UTC()}); err == nil {
 		t.Fatal("duplicate active tier grant approved")
+	}
+
+	if _, d := admitFull(t, st, u, uuid.New(), gpuTpl, gpu1, uuid.New(), "create"); !d.Allow {
+		t.Fatalf("released tier card not reusable: %v", d.Err)
 	}
 
 	// Approval may reduce the requested count.

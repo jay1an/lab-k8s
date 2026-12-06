@@ -282,7 +282,9 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	}
 	maxUses, maxConcurrent := 1, 1
 	if r.GPUScope == "tier" {
-		maxUses, maxConcurrent = count, count
+		// A tier grant is bounded by its validity and live card count, not by
+		// a small lifetime reservation count.
+		maxUses, maxConcurrent = 1<<30, count
 	}
 	g := &model.Grant{
 		ID: uuid.New(), GPUTier: model.GPUTierForPool(r.Pool), SubjectID: r.SubjectID, RequestID: r.ID, Pool: r.Pool,
