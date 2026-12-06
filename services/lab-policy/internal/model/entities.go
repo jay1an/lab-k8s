@@ -73,17 +73,6 @@ func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uu
 		if spec.GPUStandard+spec.GPUPremium > g.MaxSpec.GPUStandard+g.MaxSpec.GPUPremium {
 			return false, "grant_spec_exceeded"
 		}
-	} else if g.MaxSpec.GPUTypeID == "" {
-		if spec.GPUTypeID == "" {
-			// Legacy untyped grant: retain the original full-spec coverage.
-			if !spec.Fits(g.MaxSpec) {
-				return false, "grant_spec_exceeded"
-			}
-		} else if spec.GPUStandard+spec.GPUPremium > g.MaxSpec.GPUStandard+g.MaxSpec.GPUPremium {
-			// Tier grant: type is chosen at create time; admission validates that
-			// it belongs to the same pool/catalog.
-			return false, "grant_spec_exceeded"
-		}
 	} else {
 		if spec.GPUTypeID != g.MaxSpec.GPUTypeID {
 			return false, "grant_gpu_type_mismatch"

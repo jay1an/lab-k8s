@@ -13,8 +13,7 @@ import (
 func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
-	t_, gpuTpl, _ := seedPools(t, st)
-	_ = t_
+	_, gpuTpl, _ := seedPools(t, st)
 	admin := uuid.New()
 	if _, err := st.EnsureSubject(ctx, admin, "r38-admin", ""); err != nil {
 		t.Fatal(err)
@@ -34,9 +33,9 @@ func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	readyHome(t, st, u)
-	spec := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1}
+	spec := model.Spec{GPUStandard: 1}
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard,
-		Spec: spec, DurationSeconds: 3600, Reason: "tier", Now: time.Now().UTC()})
+		Spec: spec, GPUScope: "tier", DurationSeconds: 3600, Reason: "tier", Now: time.Now().UTC()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,11 +54,11 @@ func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 		t.Fatal("tier grant not attached")
 	}
 	// Cross-tier type is rejected even with a standard tier grant.
-	if _, d := admitFull(t, st, u, gpuTpl, uuid.New(), model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "r38-premium"}, uuid.New(), "create"); d.Allow {
+	if _, d := admitFull(t, st, u, uuid.New(), gpuTpl, model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "r38-premium"}, uuid.New(), "create"); d.Allow {
 		t.Fatal("cross-tier GPU type accepted")
 	}
 	// A tier grant does not raise CPU/RAM headroom.
-	if _, d := admitFull(t, st, u, gpuTpl, uuid.New(), model.Spec{CPUMillicores: 999999, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}, uuid.New(), "create"); d.Allow {
+	if _, d := admitFull(t, st, u, uuid.New(), gpuTpl, model.Spec{CPUMillicores: 999999, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}, uuid.New(), "create"); d.Allow {
 		t.Fatal("tier grant raised CPU headroom")
 	}
 	_ = ctx
@@ -90,5 +89,17 @@ func TestR38CreationOptionsPersistOnEnvironmentVersion(t *testing.T) {
 	}
 	if len(got.Versions) != 1 || len(got.Versions[0].CreationOptions) != 1 || got.Versions[0].CreationOptions[0].TemplateSlug != "lab-gpu-t4" {
 		t.Fatalf("persisted options: %+v", got.Versions)
+	}
+}
+
+func TestR38LegacyUntypedGrantKeepsStrictTypeScope(t *testing.T) {
+	now := time.Now().UTC()
+	u := uuid.New()
+	g := model.Grant{ID: uuid.New(), SubjectID: u, Pool: model.PoolGPUStandard, GPUScope: "untyped",
+		MaxSpec: model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1},
+		MaxUses: 1, MaxConcurrent: 1, ValidFrom: now.Add(-time.Hour), ValidUntil: now.Add(time.Hour)}
+	ok, reason := g.Covers(u, model.PoolGPUStandard, model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}, nil, now)
+	if ok || reason != "grant_gpu_type_mismatch" {
+		t.Fatalf("legacy untyped grant accepted a chosen type: ok=%v reason=%s", ok, reason)
 	}
 }

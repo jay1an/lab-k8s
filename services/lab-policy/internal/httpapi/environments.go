@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -289,17 +291,45 @@ func (s *Server) handleAdminCreateEnvironment(w http.ResponseWriter, r *http.Req
 }
 
 type versionCreate struct {
-	VersionLabel           string            `json:"version_label"`
-	ImageRef               string            `json:"image_ref"`
-	PythonVersion          string            `json:"python_version"`
-	CUDAVersion            string            `json:"cuda_version"`
-	PyTorchVersion         string            `json:"pytorch_version"`
-	IDEVersion             string            `json:"ide_version"`
-	AgentVersions          map[string]string `json:"agent_versions"`
-	BuildEvidence          string            `json:"build_evidence"`
-	VerificationEvidence   string            `json:"verification_evidence"`
-	CoderTemplateID        *uuid.UUID        `json:"coder_template_id"`
-	CoderTemplateVersionID *uuid.UUID        `json:"coder_template_version_id"`
+	VersionLabel           string                 `json:"version_label"`
+	ImageRef               string                 `json:"image_ref"`
+	PythonVersion          string                 `json:"python_version"`
+	CUDAVersion            string                 `json:"cuda_version"`
+	PyTorchVersion         string                 `json:"pytorch_version"`
+	IDEVersion             string                 `json:"ide_version"`
+	AgentVersions          map[string]string      `json:"agent_versions"`
+	BuildEvidence          string                 `json:"build_evidence"`
+	VerificationEvidence   string                 `json:"verification_evidence"`
+	CoderTemplateID        *uuid.UUID             `json:"coder_template_id"`
+	CoderTemplateVersionID *uuid.UUID             `json:"coder_template_version_id"`
+	CreationOptions        []model.CreationOption `json:"creation_options"`
+}
+
+func (s *Server) validateCreationOptions(ctx context.Context, opts []model.CreationOption) error {
+	seen := map[string]bool{}
+	for _, o := range opts {
+		if o.Pool != model.PoolGPUStandard && o.Pool != model.PoolGPUPremium {
+			return fmt.Errorf("invalid creation pool")
+		}
+		if strings.TrimSpace(o.TemplateSlug) == "" || strings.TrimSpace(o.CoderEnvironmentValue) == "" {
+			return fmt.Errorf("template slug and coder environment value are required")
+		}
+		if len(o.GPUTypeIDs) == 0 {
+			return fmt.Errorf("creation option requires a GPU type")
+		}
+		key := string(o.Pool) + "/" + o.TemplateSlug
+		if seen[key] {
+			return fmt.Errorf("duplicate creation option")
+		}
+		seen[key] = true
+		for _, typeID := range o.GPUTypeIDs {
+			gt, err := s.Store.GetGPUType(ctx, typeID)
+			if err != nil || (o.Pool == model.PoolGPUPremium) != (gt.Tier == "premium") {
+				return fmt.Errorf("creation option type is not registered in its pool")
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) handleAdminCreateEnvironmentVersion(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -315,6 +345,10 @@ func (s *Server) handleAdminCreateEnvironmentVersion(w http.ResponseWriter, r *h
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid version label/image reference"))
 		return
 	}
+	if err := s.validateCreationOptions(r.Context(), body.CreationOptions); err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "%s", err.Error()))
+		return
+	}
 	envID := r.PathValue("environment_id")
 	if _, err := s.Store.GetEnvironment(r.Context(), envID, true); err != nil {
 		writeErr(w, r, err)
@@ -324,7 +358,8 @@ func (s *Server) handleAdminCreateEnvironmentVersion(w http.ResponseWriter, r *h
 		Status: "draft", ImageRef: body.ImageRef, PythonVersion: body.PythonVersion, CUDAVersion: body.CUDAVersion,
 		PyTorchVersion: body.PyTorchVersion, IDEVersion: body.IDEVersion, AgentVersions: body.AgentVersions,
 		BuildEvidence: body.BuildEvidence, VerificationEvidence: body.VerificationEvidence,
-		CoderTemplateID: body.CoderTemplateID, CoderTemplateVersionID: body.CoderTemplateVersionID}
+		CoderTemplateID: body.CoderTemplateID, CoderTemplateVersionID: body.CoderTemplateVersionID,
+		CreationOptions: body.CreationOptions}
 	created, err := s.Store.CreateEnvironmentVersion(r.Context(), envID, v, s.now())
 	if err != nil {
 		writeErr(w, r, err)
