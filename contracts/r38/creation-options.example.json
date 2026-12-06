@@ -1,0 +1,29 @@
+{
+  "schema": "lab.r38.creation-options.v1",
+  "tier": "standard",
+  "pool": "gpu-standard",
+  "gpu_types": [
+    {"type_id": "tesla-t4-16gb", "display_name": "Tesla T4", "tier": "standard",
+     "whole_card": true, "memory_bytes": 16106127360,
+     "capacity_known": true, "total": 4, "available": 4}
+  ],
+  "environments": [
+    {"environment_id": "cuda-dev", "version_id": "<ENV_VERSION_UUID>",
+     "version_label": "cuda-dev-2026-12", "image_ref": "lab.local/gpu-dev@sha256:<digest>",
+     "series": "cuda-dev", "gpu_tiers": ["standard"],
+     "coder_environment_value": "cuda-dev@<ENV_VERSION_UUID>"}
+  ],
+  "templates": [
+    {"template_id": "<GPU_TEMPLATE_UUID>", "template_version_id": "<GPU_TEMPLATE_VERSION_UUID>",
+     "slug": "lab-gpu-t4", "pool": "gpu-standard", "tier": "standard",
+     "allowed_gpu_type_ids": ["tesla-t4-16gb"],
+     "coder_parameter_values": {"cpu": "1", "memory": "2", "gpu_type_id": "tesla-t4-16gb",
+                                "environment": "cuda-dev@<ENV_VERSION_UUID>"}}
+  ],
+  "same_image_multi_tier": [
+    {"image_ref": "lab.local/gpu-dev@sha256:<digest>", "tier": "standard",
+     "template_id": "<STANDARD_TEMPLATE_UUID>"},
+    {"image_ref": "lab.local/gpu-dev@sha256:<digest>", "tier": "premium",
+     "template_id": "<PREMIUM_TEMPLATE_UUID>", "open": false}
+  ]
+}

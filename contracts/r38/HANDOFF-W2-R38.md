@@ -53,3 +53,18 @@ Error samples: `VALIDATION_FAILED` (tier/pool mismatch, multiple cards), `APPROV
 version to its pinned image and validates that the selected type is in the same pool. Values are
 null/`capacity_known:false` when incomplete, not zero. Per-card `gpu_devices[].allocation` and
 authorized `workspace_name` remain as in R36.
+
+## Creation options sample (W3/W4)
+
+`contracts/r38/creation-options.example.json` is the W2/W3 alignment sample:
+
+- tier `standard`, pool `gpu-standard`, type `tesla-t4-16gb`;
+- approved environment version with a pinned image and the exact Coder
+  `environment` parameter value;
+- template id/version/slug, allowed type IDs, and Coder parameter values
+  (`cpu`, `memory`, `gpu_type_id`, `environment`);
+- same image may back distinct standard/premium template IDs; the tier comes from the trusted
+  template mapping, not image or user input.
+
+Placeholders must be replaced from the actual environment/template registrations. Premium with
+no registered schedulable/verified type reports empty/unknown availability and is not open.
