@@ -195,13 +195,16 @@ export function HomeCard({
   )
 }
 
-export function PoolCard({ pool, tier, onRequest, cpuCreateHref }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void; cpuCreateHref?: string }) {
+export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpuCreateHref }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void; cpuCreateHref?: string; authorized?: boolean; gpuCreateHref?: string }) {
   const requirement = describePoolRequirement(pool, tier)
   const closed = requirement === 'closed'
   const isCpu = pool.id === 'cpu'
   const hasGpu = !isCpu
+  const isPremium = pool.id === 'gpu-premium'
+  const gpuLabel = isPremium ? '高级 GPU' : '标准 GPU'
   const leaseSeconds = pool.max_lease_seconds
   const showLease = typeof leaseSeconds === 'number' && Number.isFinite(leaseSeconds) && leaseSeconds > 0
+  const available = pool.gpu_count_total != null && pool.gpu_count_allocated != null ? pool.gpu_count_total - pool.gpu_count_allocated : null
   return (
     <article className={`pool-card${closed ? ' pool-card-closed' : ''}`}>
       <header className="pool-head">
@@ -221,16 +224,8 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref }: { pool: Pool;
           {hasGpu ? (
             <>
               <div>
-                <dt>{copy.pools.gpuModel}</dt>
-                <dd>{pool.gpu_model && pool.gpu_model !== 'none' ? pool.gpu_model : copy.pools.none}</dd>
-              </div>
-              <div>
-                <dt>{copy.pools.allocatedTotal}</dt>
-                <dd>
-                  {pool.gpu_count_allocated === null || pool.gpu_count_allocated === undefined ? UNKNOWN : pool.gpu_count_allocated}
-                  {' / '}
-                  {pool.gpu_count_total === null || pool.gpu_count_total === undefined ? UNKNOWN : pool.gpu_count_total}
-                </dd>
+                <dt>可用 / 总数</dt>
+                <dd>{available === null ? UNKNOWN : `${available} / ${pool.gpu_count_total}`}</dd>
               </div>
             </>
           ) : null}
@@ -245,13 +240,18 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref }: { pool: Pool;
       <div className="pool-actions">
         {isCpu && !closed && requirement !== 'approval' && cpuCreateHref ? (
           <a className="btn btn-primary" href={cpuCreateHref}>{copy.pools.createWorkspace}</a>
+        ) : !isCpu && !closed && authorized && gpuCreateHref ? (
+          <>
+            <a className="btn btn-primary" href={gpuCreateHref}>创建工作区</a>
+            <button type="button" className="btn btn-secondary" onClick={() => onRequest(pool)}>再次申请</button>
+          </>
         ) : (
           <button type="button" className="btn btn-primary" onClick={() => onRequest(pool)} disabled={closed}>
-            {closed ? copy.pools.notAvailable : requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources}
+            {closed ? copy.pools.notAvailable : isCpu ? (requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources) : `申请${gpuLabel}`}
           </button>
         )}
       </div>
-      {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : copy.pools.openNote}</p> : null}
+      {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : `按等级申请，首版一次一张；可用量来自最近一次快照。`}</p> : null}
     </article>
   )
 }

@@ -14,6 +14,7 @@ import { GrantsPage } from './pages/GrantsPage'
 import { StoragePage } from './pages/StoragePage'
 import { ResourcesPage } from './pages/ResourcesPage'
 import { WorkspacesPage } from './pages/WorkspacesPage'
+import { WorkspaceCreatePage } from './pages/WorkspaceCreatePage'
 import { EnvironmentsPage } from './pages/EnvironmentsPage'
 import { ImageRequestPage } from './pages/ImageRequestPage'
 import { EnvironmentDetailPage } from './pages/EnvironmentDetailPage'
@@ -90,6 +91,7 @@ function AppRoutes() {
         <Route index element={<OverviewPage />} />
         <Route path="resources" element={<ResourcesPage />} />
         <Route path="workspaces" element={<WorkspacesPage />} />
+        <Route path="workspaces/new" element={<WorkspaceCreatePage />} />
         <Route path="environments" element={<EnvironmentsPage />} />
         <Route path="environments/request" element={<ImageRequestPage />} />
         <Route path="environments/:environmentId" element={<EnvironmentDetailPage />} />

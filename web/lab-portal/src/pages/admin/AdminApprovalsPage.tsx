@@ -126,7 +126,7 @@ export function AdminApprovalsPage() {
                     <span className="muted small"> @{request.subject?.username ?? request.subject_id.slice(0, 8)}</span>
                   </h3>
                   <p className="muted">
-                    {poolLabel(request.pool)} · {formatSpec(request.spec)}{request.spec.gpu_standard + request.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(request), request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(requestGPUType(request) ?? ''))}` : ''} · {formatDuration(request.duration_seconds)}
+                    {poolLabel(request.pool)} · {request.pool === 'gpu-standard' ? 'GPU 等级：标准 · 卡数：1' : request.pool === 'gpu-premium' ? 'GPU 等级：高级 · 卡数：1' : formatSpec(request.spec)}{request.spec.gpu_standard + request.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(request), request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(requestGPUType(request) ?? ''))}` : ''} · {formatDuration(request.duration_seconds)}
                   </p>
                   <p className="queue-reason">{request.reason || '未填写用途。'}</p>
                 </div>
@@ -150,7 +150,7 @@ export function AdminApprovalsPage() {
       {selected ? (
         <Modal
           title={mode === 'approve' ? copy.admin.approveTitle : copy.admin.rejectTitle}
-          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${formatSpec(selected.spec)}${selected.spec.gpu_standard + selected.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(selected), selected.spec.gpu_standard + selected.spec.gpu_premium, gpuTypes.get(requestGPUType(selected) ?? ''))}` : ''}`}
+          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${selected.pool === 'gpu-standard' ? 'GPU 等级：标准 · 卡数：1' : selected.pool === 'gpu-premium' ? 'GPU 等级：高级 · 卡数：1' : formatSpec(selected.spec)}${selected.spec.gpu_standard + selected.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(selected), selected.spec.gpu_standard + selected.spec.gpu_premium, gpuTypes.get(requestGPUType(selected) ?? ''))}` : ''}`}
           onClose={close}
           footer={
             <>

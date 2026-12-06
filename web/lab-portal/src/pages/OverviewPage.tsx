@@ -18,6 +18,7 @@ export function OverviewPage() {
 
   const { subject, usage, home, pools, grants } = me
   const visibleGrants = grants.filter((grant) => grant.state === 'ACTIVE' || grant.state === 'SCHEDULED').slice(0, 3)
+  const authorizedPools = new Set(grants.filter((grant) => (grant.state === 'ACTIVE' || grant.state === 'SCHEDULED') && (!grant.valid_until || new Date(grant.valid_until) > new Date())).map((grant) => grant.spec.pool))
   const suspended = subject.status === 'suspended'
 
   const requestForPool = (pool: Pool) => navigate(`/requests/new?pool=${encodeURIComponent(pool.id)}`)
@@ -94,7 +95,7 @@ export function OverviewPage() {
       <Section title={copy.overview.poolsTitle} description={copy.overview.poolsDesc}>
         <div className="pool-grid">
           {pools.map((pool) => (
-            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} cpuCreateHref={pool.id === 'cpu' ? '/templates' : undefined} />
+            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} cpuCreateHref={pool.id === 'cpu' ? '/templates' : undefined} authorized={authorizedPools.has(pool.id)} gpuCreateHref={`/workspaces/new?pool=${encodeURIComponent(pool.id)}`} />
           ))}
         </div>
       </Section>
