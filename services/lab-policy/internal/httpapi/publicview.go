@@ -61,6 +61,7 @@ type PublicUsageView struct {
 
 type PublicGrantSpec struct {
 	Pool          model.PoolID `json:"pool"`
+	GPUTier       string       `json:"gpu_tier,omitempty"`
 	MaxSpec       model.Spec   `json:"max_spec"`
 	MaxUses       int          `json:"max_uses"`
 	MaxConcurrent int          `json:"max_concurrent"`
@@ -185,6 +186,7 @@ type PublicRequest struct {
 	Reason          string                 `json:"reason,omitempty"`
 	WorkspaceID     *uuid.UUID             `json:"workspace_id"`
 	Pool            model.PoolID           `json:"pool"`
+	GPUTier         string                 `json:"gpu_tier,omitempty"`
 	Decision        *PublicRequestDecision `json:"decision,omitempty"`
 	GrantID         *uuid.UUID             `json:"grant_id"`
 	CreatedAt       time.Time              `json:"created_at"`
@@ -225,7 +227,7 @@ func effectiveView(a *engine.Account) PublicUsage {
 func grantView(g model.Grant, now time.Time) PublicGrant {
 	return PublicGrant{
 		ID: g.ID, SubjectID: g.SubjectID, RequestID: g.RequestID,
-		Spec: PublicGrantSpec{Pool: g.Pool, MaxSpec: g.MaxSpec, MaxUses: g.MaxUses,
+		Spec: PublicGrantSpec{Pool: g.Pool, GPUTier: g.GPUTier, MaxSpec: g.MaxSpec, MaxUses: g.MaxUses,
 			MaxConcurrent: g.MaxConcurrent},
 		State: g.StateAt(now), ValidFrom: g.ValidFrom, ValidUntil: g.ValidUntil,
 		UsesConsumed: g.UsesConsumed, WorkspaceID: g.WorkspaceID, RevokedAt: g.RevokedAt,
@@ -281,7 +283,7 @@ func poolView(p model.Pool) PublicPool {
 func requestView(r model.AccessRequest) PublicRequest {
 	out := PublicRequest{ID: r.ID, SubjectID: r.SubjectID, Status: r.Status, Spec: r.Spec,
 		DurationSeconds: r.DurationSeconds, Reason: r.Reason, WorkspaceID: r.WorkspaceID,
-		Pool: r.Pool, GrantID: r.GrantID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		Pool: r.Pool, GPUTier: r.GPUTier, GrantID: r.GrantID, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	if r.DecisionActorID != nil && r.DecidedAt != nil {
 		out.Decision = &PublicRequestDecision{ActorID: *r.DecisionActorID,
 			Reason: r.DecisionReason, DecidedAt: *r.DecidedAt}

@@ -23,7 +23,31 @@ func (s *Server) handleListGPUTypes(w http.ResponseWriter, r *http.Request, _ *a
 	if items == nil {
 		items = []model.GPUType{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	tiers := map[string]any{}
+	for _, tier := range []string{"standard", "premium"} {
+		t := map[string]any{"registered_types": 0, "capacity_known": false, "total": nil, "available": nil}
+		var total, available int
+		count, known := 0, 0
+		for _, g := range items {
+			if g.Tier != tier {
+				continue
+			}
+			count++
+			if g.CapacityKnown && g.Total != nil && g.Available != nil {
+				total += *g.Total
+				available += *g.Available
+				known++
+			}
+		}
+		t["registered_types"] = count
+		if count > 0 && known == count {
+			t["capacity_known"] = true
+			t["total"] = total
+			t["available"] = available
+		}
+		tiers[tier] = t
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "tiers": tiers})
 }
 
 func (s *Server) handleListEnvironments(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {

@@ -69,6 +69,23 @@ func (a *Account) WithHeadroom(s model.Spec) *Account {
 	return &c
 }
 
+// WithGPUHeadroom adds only GPU cards from a tier grant; unlike a legacy
+// type-specific grant it never raises CPU/RAM limits or the long-term tier.
+func (a *Account) WithGPUHeadroom(s model.Spec) *Account {
+	c := *a
+	addi := func(v *int, d int) *int {
+		if v == nil {
+			z := d
+			return &z
+		}
+		n := *v + d
+		return &n
+	}
+	c.Limits.GPUStandard = addi(a.Limits.GPUStandard, s.GPUStandard)
+	c.Limits.GPUPremium = addi(a.Limits.GPUPremium, s.GPUPremium)
+	return &c
+}
+
 // CheckReserve validates that spec still fits.
 func (a *Account) CheckReserve(spec model.Spec, addsWorkspace bool) *model.Error {
 	if err := spec.Validate(); err != nil {

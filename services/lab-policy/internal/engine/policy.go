@@ -154,7 +154,7 @@ func Evaluate(in AdmissionInput) Decision {
 	// Qualification before quota: a tier that needs a grant should be told it
 	// needs one, not that its default zero-GPU budget is exhausted.
 	warnings := []string{}
-	grantID, grantSpec, gerr := selectGrant(in, &warnings)
+	grantID, grantSpec, tierGrant, gerr := selectGrant(in, &warnings)
 	if gerr != nil {
 		return deny(gerr)
 	}
@@ -170,7 +170,11 @@ func Evaluate(in AdmissionInput) Decision {
 	// grant; it never raises it to infinity.
 	acct := in.Account
 	if grantID != nil {
-		acct = in.Account.WithHeadroom(grantSpec)
+		if tierGrant {
+			acct = in.Account.WithGPUHeadroom(grantSpec)
+		} else {
+			acct = in.Account.WithHeadroom(grantSpec)
+		}
 	}
 	if err := acct.CheckReserve(in.Spec, in.AddsWorkspace); err != nil {
 		return deny(err)
@@ -192,7 +196,7 @@ func needsGrant(t model.Tier, p model.PoolID) bool { return !TierAllows(t, p) }
 // selectGrant finds a usable grant. When a grant exists for the pool but is
 // unusable, it reports the specific reason (expired, revoked, not yet valid,
 // spec too large) instead of a generic approval error.
-func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec, *model.Error) {
+func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec, bool, *model.Error) {
 	var faulty *model.Error
 	for _, g := range in.Grants {
 		if g.SubjectID != in.Subject.CoderUserID || g.Pool != in.TemplatePool {
@@ -204,7 +208,7 @@ func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec,
 			if rem := g.ValidUntil.Sub(in.Now); rem > 0 && rem < time.Hour {
 				*warnings = append(*warnings, "grant_expires_soon")
 			}
-			return &id, g.MaxSpec, nil
+			return &id, g.MaxSpec, g.MaxSpec.GPUTypeID == "" && in.Spec.GPUTypeID != "", nil
 		}
 		switch reason {
 		case "grant_expired":
@@ -228,9 +232,9 @@ func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec,
 		}
 	}
 	if faulty != nil {
-		return nil, model.Spec{}, faulty
+		return nil, model.Spec{}, false, faulty
 	}
-	return nil, model.Spec{}, nil
+	return nil, model.Spec{}, false, nil
 }
 
 // checkGrantConcurrency enforces the grant's concurrent-use bound using the

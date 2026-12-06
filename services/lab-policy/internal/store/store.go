@@ -300,6 +300,7 @@ func scanGrants(rows pgx.Rows) ([]model.Grant, error) {
 			&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt); err != nil {
 			return nil, err
 		}
+		g.GPUTier = model.GPUTierForPool(g.Pool)
 		out = append(out, g)
 	}
 	return out, rows.Err()

@@ -234,6 +234,7 @@ type gpuSelection struct {
 
 type createRequestBody struct {
 	Pool            model.PoolID  `json:"pool"`
+	GPUTier         string        `json:"gpu_tier"`
 	Spec            model.Spec    `json:"spec"`
 	GPU             *gpuSelection `json:"gpu,omitempty"`
 	DurationSeconds int64         `json:"duration_seconds"`
@@ -251,7 +252,30 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	if body.GPU != nil {
+	if body.GPUTier != "" {
+		wantPool := model.PoolGPUStandard
+		if body.GPUTier == "premium" {
+			wantPool = model.PoolGPUPremium
+		}
+		if (body.GPUTier != "standard" && body.GPUTier != "premium") || body.Pool != wantPool {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_tier must match a GPU pool"))
+			return
+		}
+		if body.Spec.GPUTypeID != "" {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "select gpu_type_id at workspace creation, not in a tier request"))
+			return
+		}
+		if body.GPU != nil && body.GPU.Count != 1 {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "the first release allows exactly one GPU"))
+			return
+		}
+		if body.Pool == model.PoolGPUPremium {
+			body.Spec.GPUPremium = 1
+		} else {
+			body.Spec.GPUStandard = 1
+		}
+		body.Spec.GPUTypeID = ""
+	} else if body.GPU != nil {
 		if body.GPU.Count < 1 || body.GPU.Count > 16 || body.Pool == model.PoolCPU {
 			writeErr(w, r, model.NewError(model.CodeValidationFailed, "GPU selection requires a GPU pool and whole-card count"))
 			return
@@ -263,7 +287,7 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 			body.Spec.GPUStandard = body.GPU.Count
 		}
 	}
-	if body.Spec.GPUStandard+body.Spec.GPUPremium > 0 && body.Spec.GPUTypeID == "" {
+	if body.Spec.GPUStandard+body.Spec.GPUPremium > 0 && body.Spec.GPUTypeID == "" && body.GPUTier == "" {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_type_id is required for a GPU request"))
 		return
 	}

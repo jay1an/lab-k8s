@@ -12,6 +12,7 @@ import (
 // bearer token: every use is checked server side against this record.
 type Grant struct {
 	ID            uuid.UUID  `json:"id"`
+	GPUTier       string     `json:"gpu_tier,omitempty"`
 	SubjectID     uuid.UUID  `json:"subject_id"`
 	RequestID     uuid.UUID  `json:"request_id"`
 	Pool          PoolID     `json:"pool"`
@@ -64,11 +65,24 @@ func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uu
 	case GrantExhausted:
 		return false, "grant_exhausted"
 	}
-	if spec.GPUTypeID != g.MaxSpec.GPUTypeID {
-		return false, "grant_gpu_type_mismatch"
-	}
-	if !spec.Fits(g.MaxSpec) {
-		return false, "grant_spec_exceeded"
+	if g.MaxSpec.GPUTypeID == "" {
+		if spec.GPUTypeID == "" {
+			// Legacy untyped grant: retain the original full-spec coverage.
+			if !spec.Fits(g.MaxSpec) {
+				return false, "grant_spec_exceeded"
+			}
+		} else if spec.GPUStandard+spec.GPUPremium > g.MaxSpec.GPUStandard+g.MaxSpec.GPUPremium {
+			// Tier grant: type is chosen at create time; admission validates that
+			// it belongs to the same pool/catalog.
+			return false, "grant_spec_exceeded"
+		}
+	} else {
+		if spec.GPUTypeID != g.MaxSpec.GPUTypeID {
+			return false, "grant_gpu_type_mismatch"
+		}
+		if !spec.Fits(g.MaxSpec) {
+			return false, "grant_spec_exceeded"
+		}
 	}
 	if g.WorkspaceID != nil {
 		if workspaceID == nil || *g.WorkspaceID != *workspaceID {
@@ -81,6 +95,7 @@ func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uu
 // AccessRequest is a user's application for elevated access.
 type AccessRequest struct {
 	ID              uuid.UUID     `json:"id"`
+	GPUTier         string        `json:"gpu_tier,omitempty"`
 	SubjectID       uuid.UUID     `json:"subject_id"`
 	Status          RequestStatus `json:"status"`
 	Pool            PoolID        `json:"pool"`

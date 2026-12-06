@@ -31,6 +31,18 @@ const (
 	PoolSystem      PoolID = "system"
 )
 
+// GPUTierForPool maps a policy pool to the user-facing GPU tier.
+func GPUTierForPool(p PoolID) string {
+	switch p {
+	case PoolGPUStandard:
+		return "standard"
+	case PoolGPUPremium:
+		return "premium"
+	default:
+		return ""
+	}
+}
+
 func (p PoolID) Valid() bool {
 	switch p {
 	case PoolCPU, PoolGPUStandard, PoolGPUPremium:

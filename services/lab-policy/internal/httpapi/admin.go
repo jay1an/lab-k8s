@@ -97,7 +97,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		writeErr(w, r, err)
 		return
 	}
-	if request.Spec.GPUStandard+request.Spec.GPUPremium > 0 {
+	if request.Spec.GPUStandard+request.Spec.GPUPremium > 0 && request.Spec.GPUTypeID != "" {
 		gt, err := s.Store.GetGPUType(r.Context(), request.Spec.GPUTypeID)
 		if err != nil || !gt.Schedulable || !gt.WholeCard || !gt.CapacityKnown ||
 			gt.Available == nil || *gt.Available < request.Spec.GPUStandard+request.Spec.GPUPremium ||
@@ -105,6 +105,9 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 			writeErr(w, r, model.NewError(model.CodeConflict, "the requested GPU type is unknown, unschedulable, or out of capacity"))
 			return
 		}
+	} else if request.Spec.GPUStandard+request.Spec.GPUPremium > 0 && request.GPUTier == "" {
+		writeErr(w, r, model.NewError(model.CodeConflict, "a GPU request has no tier or type"))
+		return
 	}
 	req, grant, err := s.Store.ApproveRequest(r.Context(), store.ApproveInput{
 		RequestID: reqID, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,

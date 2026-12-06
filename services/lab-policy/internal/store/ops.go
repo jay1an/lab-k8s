@@ -94,6 +94,7 @@ func scanRequest(row pgx.Row) (*model.AccessRequest, error) {
 	err := row.Scan(&r.ID, &r.SubjectID, &r.Status, &r.Pool, &r.Spec.CPUMillicores, &r.Spec.MemoryBytes,
 		&r.Spec.GPUStandard, &r.Spec.GPUPremium, &r.Spec.GPUTypeID, &r.Spec.ScratchBytes, &r.DurationSeconds, &r.Reason,
 		&r.WorkspaceID, &r.DecisionActorID, &r.DecisionReason, &r.DecidedAt, &r.GrantID, &r.CreatedAt, &r.UpdatedAt)
+	r.GPUTier = model.GPUTierForPool(r.Pool)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -247,7 +248,7 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	}
 
 	g := &model.Grant{
-		ID: uuid.New(), SubjectID: r.SubjectID, RequestID: r.ID, Pool: r.Pool,
+		ID: uuid.New(), GPUTier: model.GPUTierForPool(r.Pool), SubjectID: r.SubjectID, RequestID: r.ID, Pool: r.Pool,
 		MaxSpec: r.Spec, MaxUses: 1, MaxConcurrent: 1, WorkspaceID: r.WorkspaceID,
 		ValidFrom: in.ValidFrom, ValidUntil: in.ValidUntil, CreatedBy: in.ActorID, CreatedAt: in.Now,
 	}
@@ -342,6 +343,7 @@ func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string
 		&g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes, &g.MaxUses, &g.MaxConcurrent,
 		&g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil, &g.RevokedAt, &g.RevokeReason,
 		&g.CreatedBy, &g.CreatedAt)
+	g.GPUTier = model.GPUTierForPool(g.Pool)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
