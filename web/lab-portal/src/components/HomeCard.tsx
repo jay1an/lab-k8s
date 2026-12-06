@@ -195,7 +195,7 @@ export function HomeCard({
   )
 }
 
-export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpuCreateHref }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void; cpuCreateHref?: string; authorized?: boolean; gpuCreateHref?: string }) {
+export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpuCreateHref, tierAvailability }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void; cpuCreateHref?: string; authorized?: boolean; gpuCreateHref?: string; tierAvailability?: { total?: number | null; available?: number | null; capacity_known?: boolean; registered_types?: number } }) {
   const requirement = describePoolRequirement(pool, tier)
   const closed = requirement === 'closed'
   const isCpu = pool.id === 'cpu'
@@ -204,7 +204,11 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpu
   const gpuLabel = isPremium ? '高级 GPU' : '标准 GPU'
   const leaseSeconds = pool.max_lease_seconds
   const showLease = typeof leaseSeconds === 'number' && Number.isFinite(leaseSeconds) && leaseSeconds > 0
-  const available = pool.gpu_count_total != null && pool.gpu_count_allocated != null ? pool.gpu_count_total - pool.gpu_count_allocated : null
+  const tierTotal = tierAvailability ? tierAvailability.total ?? null : pool.gpu_count_total
+  const tierAvailable = tierAvailability
+    ? (tierAvailability.capacity_known === false ? null : tierAvailability.available ?? null)
+    : pool.gpu_count_total != null && pool.gpu_count_allocated != null ? pool.gpu_count_total - pool.gpu_count_allocated : null
+  const available = tierAvailable
   return (
     <article className={`pool-card${closed ? ' pool-card-closed' : ''}`}>
       <header className="pool-head">
@@ -225,7 +229,7 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpu
             <>
               <div>
                 <dt>可用 / 总数</dt>
-                <dd>{available === null ? UNKNOWN : `${available} / ${pool.gpu_count_total}`}</dd>
+                <dd>{available === null ? UNKNOWN : `${available} / ${tierTotal ?? UNKNOWN}`}</dd>
               </div>
             </>
           ) : null}

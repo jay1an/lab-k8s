@@ -23,8 +23,6 @@ afterEach(cleanup);
 
 async function fill() {
   await screen.findByRole("heading", { name: "新建申请" });
-  fireEvent.change(await screen.findByLabelText(/GPU 型号/), { target: { value: "tesla-t4-16gb" } });
-  fireEvent.change(screen.getByLabelText(/整卡数量/), { target: { value: "1" } });
   fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "gpu request" } });
 }
 

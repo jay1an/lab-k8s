@@ -25,6 +25,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+export interface GPUTierAvailability { registered_types?: number; capacity_known?: boolean; total?: number | null; available?: number | null }
 export interface GPUType {
   type_id: string;
   vendor: string;
@@ -84,7 +85,7 @@ export interface ImageRequestCreate {
 }
 
 export const environmentsApi = {
-  listGPUTypes: () => request<{ items: GPUType[] }>("/gpu-types"),
+  listGPUTypes: () => request<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }>("/gpu-types"),
   listEnvironments: () => request<{ items: Environment[] }>("/environments"),
   getEnvironment: (id: string) => request<Environment>(`/environments/${encodeURIComponent(id)}`),
   listMyImageRequests: () => request<{ items: ImageRequest[] }>("/image-requests"),

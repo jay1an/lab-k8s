@@ -9,11 +9,14 @@ import { Alert, PageHeader, Pill, Section } from '../components/ui'
 import { tierLabel } from '../lib/format'
 import { copy } from '../i18n/zh'
 import type { Pool } from '../api/types'
+import { useAsync } from '../hooks/useAsync'
+import { r15Client } from '../api/r15-adapter'
 
 export function OverviewPage() {
-  const { me, reload } = usePortal()
+  const { me, reload, api } = usePortal()
   useVisibleMeRefresh()
   const navigate = useNavigate()
+  const gpuTypes = useAsync(() => r15Client(api).listGPUTypes(), [api])
   if (!me) return null
 
   const { subject, usage, home, pools, grants } = me
@@ -95,7 +98,7 @@ export function OverviewPage() {
       <Section title={copy.overview.poolsTitle} description={copy.overview.poolsDesc}>
         <div className="pool-grid">
           {pools.map((pool) => (
-            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} cpuCreateHref={pool.id === 'cpu' ? '/templates' : undefined} authorized={authorizedPools.has(pool.id)} gpuCreateHref={`/workspaces/new?pool=${encodeURIComponent(pool.id)}`} />
+            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} cpuCreateHref={pool.id === 'cpu' ? '/templates' : undefined} authorized={authorizedPools.has(pool.id)} gpuCreateHref={`/workspaces/new?pool=${encodeURIComponent(pool.id)}`} tierAvailability={pool.id === 'gpu-standard' ? gpuTypes.data?.tiers?.standard : pool.id === 'gpu-premium' ? gpuTypes.data?.tiers?.premium : undefined} />
           ))}
         </div>
       </Section>

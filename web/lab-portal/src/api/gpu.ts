@@ -30,3 +30,11 @@ export function gpuTypeDisplay(typeId: string | null | undefined, count: number,
 export function gpuRequestLabel(typeId: string | null, count: number, type?: GPUType | null): string {
   return gpuTypeDisplay(typeId, count, type);
 }
+
+export type GPUTier = 'standard' | 'premium';
+export type CreateRequestWithTier = CreateRequestWithGPU & { gpu_tier?: GPUTier };
+export interface GPUTierAvailability { registered_types?: number; capacity_known?: boolean; total?: number | null; available?: number | null }
+export function requestTier(request: AccessRequest): GPUTier | null {
+  const value = (request as AccessRequest & { gpu_tier?: string }).gpu_tier;
+  return value === 'standard' || value === 'premium' ? value : null;
+}

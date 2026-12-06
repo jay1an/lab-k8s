@@ -691,6 +691,19 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       return resourceSnapshot(scenario)
     },
 
+    async listGPUTypes(): Promise<{ items: import('./environments').GPUType[]; tiers: Record<string, import('./environments').GPUTierAvailability> }> {
+      await sleep()
+      return {
+        items: [
+          { type_id: 'tesla-t4-16gb', vendor: 'NVIDIA', product_name: 'Tesla T4', memory_bytes: 16 * 1024 ** 3, visible_memory_bytes: 15 * 1024 ** 3, tier: 'standard', whole_card: true, schedulable: true, mixed_card_node: false, capacity_known: true, total: 4, available: 4 },
+        ],
+        tiers: {
+          standard: { registered_types: 1, capacity_known: true, total: 4, available: 4 },
+          premium: { registered_types: 0, capacity_known: false, total: null, available: null },
+        },
+      }
+    },
+
     async listMyWorkspaces(_params: WorkspaceListParams = {}): Promise<WorkspaceList> {
       await sleep()
       workspaceCalls += 1
