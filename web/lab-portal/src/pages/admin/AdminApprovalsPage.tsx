@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ApiError } from '../../api'
 import type { AccessRequest } from '../../api/types'
 import { formatSpec } from '../../api/client'
-import { gpuRequestLabel, requestGPUType } from '../../api/gpu'
+import { gpuRequestLabel, requestGPUType, requestGpuCount } from '../../api/gpu'
 import { useGPUTypes } from '../../hooks/useGPUTypes'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
@@ -27,6 +27,7 @@ export function AdminApprovalsPage() {
   const [mode, setMode] = useState<Mode>('approve')
   const [reason, setReason] = useState('')
   const [validFrom, setValidFrom] = useState('')
+  const [approveCount, setApproveCount] = useState(1)
   const [validUntil, setValidUntil] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -41,6 +42,7 @@ export function AdminApprovalsPage() {
     const end = new Date(start.getTime() + request.duration_seconds * 1000)
     setValidFrom(localInput(start))
     setValidUntil(localInput(end))
+    setApproveCount(requestGpuCount(request))
   }
 
   const close = () => {
@@ -66,6 +68,7 @@ export function AdminApprovalsPage() {
             valid_from: new Date(validFrom).toISOString(),
             valid_until: new Date(validUntil).toISOString(),
             reason: reason.trim(),
+            ...((selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? { gpu_count: Math.max(1, Math.min(approveCount, requestGpuCount(selected))) } : {}),
           },
           crypto.randomUUID(),
         )
@@ -126,7 +129,7 @@ export function AdminApprovalsPage() {
                     <span className="muted small"> @{request.subject?.username ?? request.subject_id.slice(0, 8)}</span>
                   </h3>
                   <p className="muted">
-                    {poolLabel(request.pool)} · {request.pool === 'gpu-standard' ? 'GPU 等级：标准 · 卡数：1' : request.pool === 'gpu-premium' ? 'GPU 等级：高级 · 卡数：1' : formatSpec(request.spec)}{request.spec.gpu_standard + request.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(request), request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(requestGPUType(request) ?? ''))}` : ''} · {formatDuration(request.duration_seconds)}
+                    {poolLabel(request.pool)} · {request.pool === 'gpu-standard' ? `GPU 等级：标准 · 卡数：${requestGpuCount(request)}` : request.pool === 'gpu-premium' ? `GPU 等级：高级 · 卡数：${requestGpuCount(request)}` : formatSpec(request.spec)}{request.spec.gpu_standard + request.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(request), request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(requestGPUType(request) ?? ''))}` : ''} · {formatDuration(request.duration_seconds)}
                   </p>
                   <p className="queue-reason">{request.reason || '未填写用途。'}</p>
                 </div>
@@ -150,7 +153,7 @@ export function AdminApprovalsPage() {
       {selected ? (
         <Modal
           title={mode === 'approve' ? copy.admin.approveTitle : copy.admin.rejectTitle}
-          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${selected.pool === 'gpu-standard' ? 'GPU 等级：标准 · 卡数：1' : selected.pool === 'gpu-premium' ? 'GPU 等级：高级 · 卡数：1' : formatSpec(selected.spec)}${selected.spec.gpu_standard + selected.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(selected), selected.spec.gpu_standard + selected.spec.gpu_premium, gpuTypes.get(requestGPUType(selected) ?? ''))}` : ''}`}
+          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${selected.pool === 'gpu-standard' ? `GPU 等级：标准 · 卡数：${requestGpuCount(selected)}` : selected.pool === 'gpu-premium' ? `GPU 等级：高级 · 卡数：${requestGpuCount(selected)}` : formatSpec(selected.spec)}${selected.spec.gpu_standard + selected.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(selected), selected.spec.gpu_standard + selected.spec.gpu_premium, gpuTypes.get(requestGPUType(selected) ?? ''))}` : ''}`}
           onClose={close}
           footer={
             <>
@@ -198,6 +201,11 @@ export function AdminApprovalsPage() {
                   <input type="datetime-local" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} />
                 </Field>
               </div>
+              {(selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? (
+                <Field label="批准 GPU 卡数" hint={`申请 ${requestGpuCount(selected)} 张，可批准更小数量。`} required>
+                  <input type="number" min={1} max={requestGpuCount(selected)} value={approveCount} onChange={(event) => setApproveCount(Number(event.target.value))} />
+                </Field>
+              ) : null}
               <Alert tone="info" title={copy.admin.approveInfoTitle}>
                 {copy.admin.approveInfoBody}
               </Alert>

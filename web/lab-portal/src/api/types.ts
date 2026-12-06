@@ -24,7 +24,7 @@ export type GrantSpec = Schemas['GrantSpec']
 export type Grant = Schemas['Grant']
 export type AccessRequest = Schemas['AccessRequest']
 export type CreateRequest = Schemas['CreateRequest']
-export type ApproveRequest = Schemas['ApproveRequest']
+export type ApproveRequest = Schemas['ApproveRequest'] & { gpu_count?: number }
 export type ApprovalResult = Schemas['ApprovalResult']
 export type HomeQuota = Schemas['HomeQuota'] & {
   usage_status?: 'fresh' | 'stale' | 'unavailable'

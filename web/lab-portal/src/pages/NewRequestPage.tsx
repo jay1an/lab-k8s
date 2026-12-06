@@ -34,9 +34,9 @@ const DURATION_PRESETS = [
   { label: '72 小时', hours: 72 },
 ]
 
-function requestSummary(pool: PoolId, spec: ResourceSpec): string {
+function requestSummary(pool: PoolId, spec: ResourceSpec, count = 1): string {
   if (pool === 'cpu') return formatSpec(spec)
-  return `${pool === 'gpu-premium' ? '高级' : '标准'} GPU · 1 张整卡`
+  return `${pool === 'gpu-premium' ? '高级' : '标准'} GPU · ${count} 张整卡`
 }
 
 function newIdempotencyKey(): string {
@@ -125,7 +125,7 @@ export function NewRequestPage() {
     setError(null)
     const gpuTier = form.pool === 'gpu-premium' ? 'premium' : form.pool === 'gpu-standard' ? 'standard' : undefined
     const body = (gpuTier
-      ? { pool: form.pool, gpu_tier: gpuTier, duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }
+      ? { pool: form.pool, gpu_tier: gpuTier, gpu_count: Math.max(1, Math.min(2, Number(form.gpu) || 1)), duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }
       : { pool: form.pool, spec, duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }) as CreateRequestWithTier
     try {
       const request = await api.createRequest(body as CreateRequest, idempotencyKey)
@@ -223,7 +223,7 @@ export function NewRequestPage() {
             </div>
             <div className="definition">
               <dt>{copy.requestForm.summaryLabel}</dt>
-              <dd>{requestSummary(created.pool ?? 'cpu', created.spec)}</dd>
+              <dd>{requestSummary(created.pool ?? 'cpu', created.spec, (created.spec.gpu_standard ?? 0) + (created.spec.gpu_premium ?? 0) || 1)}</dd>
             </div>
             <div className="definition">
               <dt>{copy.requestForm.duration}</dt>
@@ -342,8 +342,8 @@ export function NewRequestPage() {
           </Field>
 
           {form.pool !== 'cpu' ? (
-            <Field label="整卡数量" hint="首版一次 1 张；后续按 W2 授权数量开放。">
-              <input type="number" value="1" disabled aria-label="整卡数量" />
+            <Field label="整卡数量" hint="1–2 张；同等级授权上限由管理员审批。">
+              <input type="number" min={1} max={2} step={1} value={form.gpu} onChange={(event) => update({ gpu: event.target.value })} aria-label="整卡数量" />
             </Field>
           ) : null}
           {form.pool === 'cpu' ? (
@@ -376,7 +376,7 @@ export function NewRequestPage() {
         <div className="request-summary">
           <div>
             <span className="muted small">{copy.requestForm.summaryLabel}</span>
-            <p className="summary-value">{requestSummary(form.pool, spec)}</p>
+            <p className="summary-value">{requestSummary(form.pool, spec, Number(form.gpu) || 1)}</p>
             <p className="muted small">
               {poolLabel(form.pool)} · {form.hours || '0'} 小时
               {needsApproval ? ` · ${copy.requestForm.approvalNeeded}` : ` · ${copy.requestForm.direct}`}

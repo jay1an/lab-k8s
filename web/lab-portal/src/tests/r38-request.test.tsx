@@ -14,7 +14,7 @@ const me = { ...base, subject: { ...base.subject, tier: "basic" }, csrf_token: "
 beforeEach(() => {
   window.history.replaceState({}, "", "/lab/requests/new?pool=gpu-standard");
   state.body = null;
-  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), createRequest: vi.fn(async (body: any) => { state.body = body; return { id: "req-1", status: "pending", spec: { cpu_millicores: 0, memory_bytes: 0, gpu_standard: 1, gpu_premium: 0 }, pool: body.pool, duration_seconds: body.duration_seconds, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" }; }) };
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), createRequest: vi.fn(async (body: any) => { state.body = body; return { id: "req-1", status: "pending", spec: { cpu_millicores: 0, memory_bytes: 0, gpu_standard: body.gpu_count ?? 1, gpu_premium: 0 }, pool: body.pool, duration_seconds: body.duration_seconds, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" }; }) };
 });
 afterEach(cleanup);
 
@@ -24,15 +24,17 @@ describe("R38 按等级申请 GPU", () => {
     await screen.findByRole("heading", { name: "新建申请" });
     expect(screen.queryByLabelText(/GPU 型号/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("整卡数量")).toHaveValue(1);
-    expect(screen.getByLabelText("整卡数量")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "2" } });
     expect(screen.queryByLabelText(/^CPU 上限|CPU/)).not.toBeInTheDocument();
     expect(screen.getByText(/按 GPU 等级申请/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "tier request" } });
     fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
     await waitFor(() => expect(state.body).not.toBeNull());
     expect(state.body.gpu_tier).toBe("standard");
+    expect(state.body.gpu_count).toBe(2);
     expect(state.body.gpu).toBeUndefined();
     expect(state.body.spec).toBeUndefined();
+    expect(screen.getByText(/2 张整卡/)).toBeInTheDocument();
   });
 
   it("CPU 表单仍保留 vCPU/内存", async () => {

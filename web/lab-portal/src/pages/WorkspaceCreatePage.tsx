@@ -7,6 +7,7 @@ import { r15Client } from "../api/r15-adapter";
 import { formatBytes } from "../lib/format";
 import type { GPUType } from "../api/environments";
 import { poolAccess } from "../lib/pool_access";
+import { activeGrantCount } from "../api/gpu";
 
 export function WorkspaceCreatePage() {
   const { api, me } = usePortal();
@@ -17,6 +18,7 @@ export function WorkspaceCreatePage() {
   const envs = useAsync(() => client.listEnvironments(), [api]);
   const [typeId, setTypeId] = useState("");
   const [environmentId, setEnvironmentId] = useState("");
+  const [gpuCount, setGpuCount] = useState(1);
   const tier = pool === "gpu-premium" ? "premium" : "standard";
   const models = (types.data?.items ?? []).filter((type) => type.tier === tier);
   const selected = models.find((type) => type.type_id === typeId) ?? null
@@ -29,8 +31,11 @@ export function WorkspaceCreatePage() {
   });
   const selectedEnv = published.find(({ version }) => version.version_id === environmentId) ?? null;
   const capacity = selected?.available ?? null;
-  const canCreate = Boolean(access.allowed && selected && selectedEnv && capacity !== null && capacity > 0);
-  const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
+  const granted = activeGrantCount(me, pool);
+  const maxCards = Math.max(1, Math.min(2, capacity ?? 0, granted || 1));
+  const effectiveCount = Math.min(Math.max(1, gpuCount), maxCards);
+  const canCreate = Boolean(access.allowed && selected && selectedEnv && capacity !== null && capacity >= effectiveCount);
+  const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.gpu_count=${effectiveCount}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
   return (
     <>
       <PageHeader title={`创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`} description="在获授权等级内选择型号和兼容环境；CPU/内存从账号现有额度分配，首版一次一张。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
@@ -53,6 +58,11 @@ export function WorkspaceCreatePage() {
             <select value={environmentId} onChange={(e) => setEnvironmentId(e.target.value)} disabled={!selected}>
               <option value="">{selected ? "选择已批准且兼容的环境" : "先选择型号"}</option>
               {published.map(({ env, version }) => <option key={version.version_id} value={version.version_id}>{env.name} / {version.version_label}</option>)}
+            </select>
+          </Field>
+          <Field label="整卡数量" hint={`授权 ${granted} 张、型号可用 ${capacity ?? "未知"} 张，模板最多 2 张。`} required>
+            <select value={effectiveCount} onChange={(e) => setGpuCount(Number(e.target.value))} disabled={!selected}>
+              {Array.from({ length: maxCards }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{count} 张</option>)}
             </select>
           </Field>
         </div>

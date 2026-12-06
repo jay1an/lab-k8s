@@ -38,3 +38,14 @@ export function requestTier(request: AccessRequest): GPUTier | null {
   const value = (request as AccessRequest & { gpu_tier?: string }).gpu_tier;
   return value === 'standard' || value === 'premium' ? value : null;
 }
+
+export function requestGpuCount(request: AccessRequest): number {
+  return (request.spec.gpu_standard ?? 0) + (request.spec.gpu_premium ?? 0) || 1;
+}
+export function activeGrantCount(me: import('./types').Me | null, pool: string): number {
+  if (!me) return 0;
+  const now = Date.now();
+  const grant = me.grants.find((item) => item.spec.pool === pool && item.state === 'ACTIVE' && new Date(item.valid_from).getTime() <= now && new Date(item.valid_until).getTime() > now);
+  if (!grant) return 0;
+  return Math.max(1, (grant.spec.max_spec.gpu_standard ?? 0) + (grant.spec.max_spec.gpu_premium ?? 0));
+}
