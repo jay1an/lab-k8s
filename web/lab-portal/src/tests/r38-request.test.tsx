@@ -23,7 +23,8 @@ describe("R38 按等级申请 GPU", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "新建申请" });
     expect(screen.queryByLabelText(/GPU 型号/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/整卡数量/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("整卡数量")).toHaveValue(1);
+    expect(screen.getByLabelText("整卡数量")).toBeDisabled();
     expect(screen.queryByLabelText(/^CPU 上限|CPU/)).not.toBeInTheDocument();
     expect(screen.getByText(/按 GPU 等级申请/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "tier request" } });
