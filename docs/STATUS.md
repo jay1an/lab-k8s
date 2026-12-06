@@ -63,16 +63,16 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R37 已发布。** `lab-gpu-t4` 与标准 GPU 池均已启用，首批 `r22a`、`r22b` 各 1 张 T4 基础额度，仍经管理员审批。已用两个账号实际启动，CUDA、只读 NAS、逐卡归属和可用量 4→3→4 通过。两个临时工作区及测试 Grant 已清理。见 [R37 现场验收](reports/COORDINATOR-R37-LIVE.md)。采集恢复、私有 OCI registry、远程入口另行推进。
 
-**R38F 控制节点更新包就绪。** `32eeee0` 已批准的现有 T4 缓存镜像发布通过，Policy 与 Portal 两张控制镜像已离线构建、服务端预检通过。等待控制节点导入，随后登记环境并实测单卡创建和回收。见 [R38F 复核与现场交接](reports/COORDINATOR-R38F.md)。
+**R38 已发布并通过真实 T4 验收。** 标准 GPU 按等级和时长申请，成员目录提供兼容环境。`r22a` 实测获批、启动、CUDA、个人盘、只读 NAS 与停止，空闲卡数 4→3→4，已清理临时工作区及试验授权。高级 GPU 池显示暂未开放，CPU 活动版本已核对。见 [R38 现场验收](reports/COORDINATOR-R38-LIVE.md)。
 
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- Policy `dd9b69e8…`、Resources `47753f55…`、Portal `c63d52f8…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。schema 27，管理员盘已实际迁移并完成整卷备份。
+- Policy `207ea5c8…`、Portal `8be25f1f…`（R38），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4；外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。`nas-main` 用于个人盘备份，`default` 指向真 NAS 上的旧备份归档目录，现行地址见 `deploy/platform/network-current.json`。
-- CPU 按现有额度直接创建，R37 的两个测试账号可经审批启动单张 T4。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
+- CPU 按现有额度直接创建。R38 标准 GPU 按等级和时长审批，`r22a`、`r22b` 保持每人 1 张 T4 的试点范围。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
 
 ## 协作
 
