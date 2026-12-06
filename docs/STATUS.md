@@ -65,6 +65,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R38 已发布并通过真实 T4 验收。** 标准 GPU 按等级和时长申请，成员目录提供兼容环境。`r22a` 实测获批、启动、CUDA、个人盘、只读 NAS 与停止，空闲卡数 4→3→4，已清理临时工作区及试验授权。高级 GPU 池显示暂未开放，CPU 活动版本已核对。见 [R38 现场验收](reports/COORDINATOR-R38-LIVE.md)。
 
+**R39 待修订。** 已复现 GPU 申请摘要沿用 1 vCPU／2 GiB，通用申请页默认 CPU 后提前返回。实际 GPU 申请不包含 CPU/RAM。W4 可先修页面，W2/W3 并行准备按卡数授权。见 [R39 派工](coordination/workers/ROUND39-GPU-ACCESS.md)。
+
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
