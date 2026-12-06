@@ -63,6 +63,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R37 已发布。** `lab-gpu-t4` 与标准 GPU 池均已启用，首批 `r22a`、`r22b` 各 1 张 T4 基础额度，仍经管理员审批。已用两个账号实际启动，CUDA、只读 NAS、逐卡归属和可用量 4→3→4 通过。两个临时工作区及测试 Grant 已清理。见 [R37 现场验收](reports/COORDINATOR-R37-LIVE.md)。采集恢复、私有 OCI registry、远程入口另行推进。
 
+**R38 已完成派工设计。** 计划用 CPU、标准 GPU、高级 GPU 三类模板，GPU 按等级和时长审批，创建时再选型号和兼容环境。线上资源快照仍可读到四张 T4，池卡片数量字段为空。见 [R38 派工](coordination/workers/ROUND38-GPU-TIERS.md)。
+
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
