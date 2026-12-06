@@ -15,9 +15,9 @@ environment_jupyterlab = {
 }
 default_cpu           = "1"
 default_memory        = "2"
-available_gpu_model   = "Tesla-T4"
-available_gpu_count   = 1
-gpu_model             = "Tesla-T4"
+available_gpu_model   = "none"
+available_gpu_count   = 0
+gpu_model             = "none"
 gpu_pool              = "gpu-premium"
 pool_label_key        = "lab.example/pool"
 gpu_runtime_class     = "lab-nvidia-workspace"
@@ -29,4 +29,5 @@ public_volume_claims    = {}
 approved_gpu_type_ids   = ["rtx-4090-24gb"]
 environment_gpu_models  = { "gpu-t4-pytorch-r33" = ["rtx-4090-24gb"] }
 pilot_owner_ids         = []
+template_enabled        = false
 coder_public_gateway_ip = "192.168.1.205"

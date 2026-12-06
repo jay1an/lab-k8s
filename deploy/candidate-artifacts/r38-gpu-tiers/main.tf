@@ -115,6 +115,12 @@ variable "environment_gpu_models" {
   }
 }
 
+variable "template_enabled" {
+  description = "Set false to close a tier until W2 registers hardware/models; template import still plans."
+  type        = bool
+  default     = true
+}
+
 variable "pilot_owner_ids" {
   description = "Coder account UUIDs authorised to start this template. Supplied by the template administrator."
   type        = set(string)
@@ -743,7 +749,9 @@ resource "terraform_data" "pilot_owner_guard" {
   input = data.coder_workspace_owner.current.id
   lifecycle {
     precondition {
-      condition     = !local.has_build_identity || data.coder_workspace.current.transition != "start" || contains(var.pilot_owner_ids, data.coder_workspace_owner.current.id)
+      condition = !local.has_build_identity || data.coder_workspace.current.transition != "start" || (
+        var.template_enabled && (local.gpu_count == "0" || contains(var.pilot_owner_ids, data.coder_workspace_owner.current.id))
+      )
       error_message = "This T4 template requires the Coder account to be on the approved owner list."
     }
   }

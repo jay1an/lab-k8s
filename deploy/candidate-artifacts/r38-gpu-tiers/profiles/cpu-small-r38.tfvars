@@ -13,4 +13,5 @@ gpu_model               = "none"
 gpu_pool                = "gpu-standard"
 scratch_storage_class   = ""
 enable_public_volumes   = false
+template_enabled        = true
 coder_public_gateway_ip = "192.168.1.205"

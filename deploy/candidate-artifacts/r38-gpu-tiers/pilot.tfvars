@@ -7,26 +7,27 @@ workspace_image         = "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde
 image_catalog = {
   "gpu-t4-pytorch-r33" = "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed"
 }
-default_environment    = "gpu-t4-pytorch-r33"
-enable_vscode_web      = true
-enable_jupyterlab      = true
+default_environment = "gpu-t4-pytorch-r33"
+enable_vscode_web   = true
+enable_jupyterlab   = true
 environment_jupyterlab = {
   "gpu-t4-pytorch-r33" = true
 }
-default_cpu            = "1"
-default_memory         = "2"
-available_gpu_model    = "Tesla-T4"
-available_gpu_count    = 1
-gpu_model              = "Tesla-T4"
-gpu_pool               = "gpu-standard"
-pool_label_key         = "lab.example/pool"
-gpu_runtime_class      = "lab-nvidia-workspace"
-scratch_storage_class  = ""
-enable_public_volumes  = false
+default_cpu           = "1"
+default_memory        = "2"
+available_gpu_model   = "Tesla-T4"
+available_gpu_count   = 1
+gpu_model             = "Tesla-T4"
+gpu_pool              = "gpu-standard"
+pool_label_key        = "lab.example/pool"
+gpu_runtime_class     = "lab-nvidia-workspace"
+scratch_storage_class = ""
+enable_public_volumes = false
 # Server-approved owner -> read-only public claims; fill from W2, empty means
 # no public mounts.
-public_volume_claims = {}
-approved_gpu_type_ids = ["tesla-t4-16gb"]
-environment_gpu_models = {"gpu-t4-pytorch-r33" = ["tesla-t4-16gb"]}
-pilot_owner_ids = []
+public_volume_claims    = {}
+approved_gpu_type_ids   = ["tesla-t4-16gb"]
+environment_gpu_models  = { "gpu-t4-pytorch-r33" = ["tesla-t4-16gb"] }
+pilot_owner_ids         = []
+template_enabled        = true
 coder_public_gateway_ip = "192.168.1.205"

@@ -199,6 +199,82 @@ run "wrong_environment_rejected" {
   expect_failures = [terraform_data.gpu_environment_guard]
 }
 
+run "cpu_unlisted_owner_starts" {
+  command = plan
+  override_data {
+    target = data.coder_workspace_owner.current
+    values = { id = "55555555-5555-4555-8555-555555555555", name = "cpu-member", login_type = "password" }
+  }
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.cpu
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.memory
+    values = { value = "2" }
+  }
+  override_data {
+    target = data.coder_parameter.host
+    values = { value = "auto" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_count
+    values = { value = "0" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "tesla-t4-16gb" }
+  }
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  assert {
+    condition     = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].runtime_class_name == null
+    error_message = "CPU start must not require the GPU pilot owner list"
+  }
+}
+
+run "premium_disabled_rejected" {
+  command = plan
+  variables {
+    template_enabled = false
+  }
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "gpu-t4-pytorch-r33" }
+  }
+  override_data {
+    target = data.coder_parameter.cpu
+    values = { value = "1" }
+  }
+  override_data {
+    target = data.coder_parameter.memory
+    values = { value = "2" }
+  }
+  override_data {
+    target = data.coder_parameter.host
+    values = { value = "auto" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_count
+    values = { value = "0" }
+  }
+  override_data {
+    target = data.coder_parameter.gpu_type_id
+    values = { value = "tesla-t4-16gb" }
+  }
+  override_data {
+    target = data.external.build_context
+    values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
+  }
+  expect_failures = [terraform_data.pilot_owner_guard]
+}
+
 run "cpu_branch" {
   command = plan
   override_data {

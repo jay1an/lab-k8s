@@ -21,6 +21,37 @@ builds use `runtimeClassName=null`.
 and permits stop/delete cleanup. `public_volume_claims` is admin-controlled and
 empty until W2 supplies approved owners.
 
+
+## W2 R38 参数样例与导入映射
+
+W2 handoff：`58f0108`（`contracts/r38/HANDOFF-W2-R38.md`）。W3 模板实际参数名为
+`environment`、`cpu`、`memory`、`gpu_count`、`gpu_type_id`；W2 的 `gpu_tier` 不新增
+Coder 参数，由申请/审批决定等级，模板 profile 决定 `gpu_pool`。
+
+| 模板 slug | tier | pool | gpu_type_id | environment key / Coder 值 | 镜像引用 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lab-cpu-small` | CPU | 无 | 无 | CPU 目录版本 | 现有 CPU 镜像 | 既有策略 |
+| `lab-gpu-t4` | standard | `gpu-standard` | `tesla-t4-16gb` | `gpu-t4-pytorch-r33` / `gpu-t4-pytorch-r33` | `lab.local/gpu-dev@sha256:c652...` | 实机已验证 |
+| `lab-gpu-premium` | premium | `gpu-premium` | 未登记 | 无批准 GPU 环境 | 占位 | `template_enabled=false` |
+
+W2 的 environment **version UUID** 尚未在 handoff 中给出具体值；W3 的
+`image_catalog` 只接受 key 和 digest 固定镜像，版本 UUID 由 W2/发布窗口回填，
+不把 UUID 当作镜像地址。标准同池第二个型号仅为测试 fixture，不进入正式 profile。
+
+导入方式（操作员在 Coder 2.38.7 执行）：
+
+```sh
+tar -xzf dist/lab-gpu-t4.tar.gz -C /tmp/lab-gpu-t4
+coder templates create lab-gpu-t4 --directory /tmp/lab-gpu-t4 --variable-file /tmp/lab-gpu-t4/pilot.tfvars
+```
+
+每个归档的顶层 `pilot.tfvars` 是该模板的生效 profile；`profiles/` 仅保留来源副本。
+更新用 `coder templates versions create lab-gpu-t4 --directory ... --variable-file ...`。
+Coder 预填支持 URL 查询参数（如
+`/templates/lab-gpu-t4/workspace?param.gpu_type_id=tesla-t4-16gb&param.environment=gpu-t4-pytorch-r33&param.gpu_count=1&param.cpu=1&param.memory=2`）；
+实际字段以模板版本导入后的参数元数据为准。参考
+[Coder parameters 文档](https://coder.com/docs/templates/extending-templates/parameters/#create-autofill)。
+
 ## Verify/build
 
 ```sh
