@@ -594,7 +594,7 @@ a {
 }
 
 .quota-card-unset {
-  background: var(--surface-2, var(--surface));
+  background: #fcfcfd;
   border-style: dashed;
 }
 
@@ -782,7 +782,7 @@ a {
 }
 
 .data-table tbody tr:hover {
-  background: var(--surface-2, var(--surface));
+  background: #fcfcfd;
 }
 
 .col-actions {
@@ -1025,7 +1025,7 @@ textarea {
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: var(--surface-2, var(--surface));
+  background: var(--panel-raised, var(--panel));
 }
 
 .queue-main {
@@ -1212,7 +1212,7 @@ textarea {
   width: min(640px, 100%);
   max-height: 88vh;
   overflow: hidden;
-  background: var(--surface);
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 24px 60px rgba(16, 24, 40, 0.22);
@@ -1532,7 +1532,7 @@ textarea {
 .node-card {
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface-2, var(--surface));
+  background: #fcfcfd;
   padding: 14px 16px;
 }
 
@@ -1603,7 +1603,7 @@ textarea {
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface-2, var(--surface));
+  background: #fcfcfd;
 }
 
 .workspace-head {

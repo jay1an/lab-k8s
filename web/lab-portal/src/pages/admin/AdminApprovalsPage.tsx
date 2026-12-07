@@ -31,6 +31,7 @@ export function AdminApprovalsPage() {
   const [approveCount, setApproveCount] = useState(1)
   const [requester, setRequester] = useState<AdminUser | null>(null)
   const [requesterError, setRequesterError] = useState<unknown>(null)
+  const [requesterLoading, setRequesterLoading] = useState(false)
   const [validUntil, setValidUntil] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -58,21 +59,25 @@ export function AdminApprovalsPage() {
     let active = true
     setRequester(null)
     setRequesterError(null)
+    setRequesterLoading(true)
     api.adminGetUser(selected.subject_id).then((user) => {
       if (!active) return
       setRequester(user)
-      const limit = selected.pool === 'gpu-premium' ? user.limits.gpu_premium : user.limits.gpu_standard
-      if (limit != null) setApproveCount((count) => Math.max(1, Math.min(count, limit, requestGpuCount(selected))))
+      setRequesterLoading(false)
     }).catch((reason) => {
       if (!active) return
       setRequesterError(reason)
+      setRequesterLoading(false)
     })
     return () => { active = false }
   }, [selected, mode, api])
 
+  const tierRequest = selected ? requestTierView(selected) != null : false
   const accountLimit = requester ? (selected?.pool === 'gpu-premium' ? requester.limits.gpu_premium : requester.limits.gpu_standard) : null
   const limitKnown = requester !== null && accountLimit != null
   const maxApprove = limitKnown ? Math.max(0, Math.min(requestGpuCount(selected!), accountLimit!)) : selected ? requestGpuCount(selected) : 1
+  const countValid = Number.isInteger(approveCount) && approveCount >= 1 && approveCount <= maxApprove
+  const approvalEligible = !tierRequest || (limitKnown && countValid)
 
   const submit = async () => {
     if (!selected) return
@@ -81,6 +86,7 @@ export function AdminApprovalsPage() {
     try {
       if (mode === 'approve') {
         if (!reason.trim()) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'decision reason required' })
+        if (tierRequest && !approvalEligible) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'invalid approved gpu count' })
         if (!validFrom || !validUntil) throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'time window required' })
         if (Date.parse(validUntil) <= Date.parse(validFrom)) {
           throw new ApiError({ status: 400, code: 'VALIDATION_FAILED', message: 'invalid time window' })
@@ -91,7 +97,7 @@ export function AdminApprovalsPage() {
             valid_from: new Date(validFrom).toISOString(),
             valid_until: new Date(validUntil).toISOString(),
             reason: reason.trim(),
-            ...((selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? { gpu_count: Math.max(1, Math.min(approveCount, requestGpuCount(selected), limitKnown ? maxApprove : requestGpuCount(selected))) } : {}),
+            ...(tierRequest ? { gpu_count: approveCount } : {}),
           },
           crypto.randomUUID(),
         )
@@ -106,6 +112,12 @@ export function AdminApprovalsPage() {
       refreshPortalData()
     } catch (reason) {
       setError(reason)
+      if (reason instanceof ApiError && reason.code === 'QUOTA_EXCEEDED' && (reason.details as { reason?: string } | null)?.reason === 'approved_gpu_count_exceeds_account_limit' && selected) {
+        state.reload()
+        setRequester(null)
+        setRequesterLoading(true)
+        void api.adminGetUser(selected.subject_id).then((user) => { setRequester(user); setRequesterLoading(false) }).catch((err) => { setRequesterError(err); setRequesterLoading(false) })
+      }
     } finally {
       setBusy(false)
     }
@@ -196,7 +208,7 @@ export function AdminApprovalsPage() {
                 type="button"
                 className={`btn ${mode === 'approve' ? 'btn-primary' : 'btn-danger'}`}
                 onClick={submit}
-                disabled={busy || isOwnRequest(selected)}
+                disabled={busy || isOwnRequest(selected) || (tierRequest && !approvalEligible)}
               >
                 {busy ? copy.admin.submitting : mode === 'approve' ? copy.admin.approveSubmit : copy.admin.rejectSubmit}
               </button>
@@ -229,8 +241,9 @@ export function AdminApprovalsPage() {
                   <input type="number" min={1} max={limitKnown ? maxApprove : requestGpuCount(selected)} value={approveCount} onChange={(event) => setApproveCount(Number(event.target.value))} disabled={requesterError != null} />
                 </Field>
               ) : null}
-              {requesterError ? <Alert tone="warning" title="无法核实账号上限">管理员用户详情读取失败；不会用猜测值截断，后端并发变化时以 409 为准。</Alert> : null}
-              {limitKnown && requestGpuCount(selected) > accountLimit! ? <Alert tone="warning" title={`账号上限 ${accountLimit} 张`}>账号上限 {accountLimit} 张，调整账号额度后可批准更多；当前最多批准 {maxApprove} 张。</Alert> : null}
+              {requesterLoading ? <Alert tone="info" title="正在核实账号上限">读取申请人账号额度期间不能批准。</Alert> : null}
+              {requesterError ? <Alert tone="warning" title="无法核实账号上限">管理员用户详情读取失败；不能批准，后端并发变化时以 409 为准。</Alert> : null}
+              {tierRequest && limitKnown && requestGpuCount(selected) > accountLimit! ? <Alert tone="warning" title={`账号上限 ${accountLimit} 张`}>当前最多批准 {maxApprove} 张；请明确选择部分批准数量。</Alert> : null}
               <Alert tone="info" title={copy.admin.approveInfoTitle}>
                 {copy.admin.approveInfoBody}
               </Alert>

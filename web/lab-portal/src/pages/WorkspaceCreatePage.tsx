@@ -37,6 +37,7 @@ export function WorkspaceCreatePage() {
   const authItem = authz.data?.items.find((item) => item.pool === pool && item.state === 'ACTIVE' && new Date(item.valid_from).getTime() <= now && new Date(item.valid_until).getTime() > now);
   const poolView = authz.data?.pools?.[pool];
   const accountRemaining = authz.data ? authz.data.account_remaining_cards : granted;
+  const accountAvailable = poolView ? Math.max(0, poolView.account_limit_cards - poolView.account_used_cards - poolView.account_reserved_cards) : Math.max(0, accountRemaining);
   const remainingCards = poolView
     ? Math.max(0, poolView.remaining_cards)
     : authItem
@@ -50,7 +51,7 @@ export function WorkspaceCreatePage() {
   const nodeMax = !selected ? 0 : selected.max_single_node == null ? 1 : selected.max_single_node;
   const legacySingleCard = selectedEnv?.option.pool === "gpu-standard" && selectedEnv.option.template_slug === "lab-gpu-t4";
   const templateMax = selectedEnv?.option.max_gpu_cards ?? (legacySingleCard ? 1 : 0);
-  const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards, templateMax));
+  const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards, accountAvailable, templateMax));
   const effectiveCount = Math.min(Math.max(1, gpuCount), Math.max(1, maxCards));
   const canCreate = Boolean(access.allowed && selected && selectedEnv && maxCards > 0 && capacity !== null && capacity >= effectiveCount);
   const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.gpu_count=${effectiveCount}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
@@ -91,7 +92,7 @@ export function WorkspaceCreatePage() {
       </Section>
       <Section title="账号额度" description="CPU/内存使用账号现有额度；不会因 GPU 授权提高长期额度。">
         <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
-        <p className="muted small">账号 GPU：上限 {poolView?.account_limit_cards ?? "未知"} 张 · 已占 {poolView ? poolView.account_used_cards + poolView.account_reserved_cards : "未知"} 张 · 可用 {poolView?.remaining_cards ?? "未知"} 张</p>
+        <p className="muted small">账号 GPU：上限 {poolView?.account_limit_cards ?? "未知"} 张 · 已占 {poolView ? poolView.account_used_cards + poolView.account_reserved_cards : "未知"} 张 · 可用 {poolView ? accountAvailable : "未知"} 张</p>
         <p className="muted small">本等级授权：上限 {authItem?.allowed_cards ?? granted} 张 · 已占 {authItem?.used_cards ?? 0} 张 · 剩余 {remainingCards} 张{authItem?.valid_until ? ` · 到期 ${formatDateTime(authItem.valid_until)}` : ""}</p>
         <p className="quota-footnote">创建由官方 Coder 模板执行，CPU/内存规格在 Coder 表单按账号额度选择；门户不写入固定规格。</p>
       </Section>

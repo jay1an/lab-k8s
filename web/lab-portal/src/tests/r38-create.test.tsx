@@ -95,6 +95,20 @@ describe("R38 GPU 创建页", () => {
     expect(screen.queryByRole("option", { name: "2 张" })).not.toBeInTheDocument();
   });
 
+  it("账号可用 4 与授权剩余 2 分开显示，可创建数受授权限制", async () => {
+    state.api.listGPUTypes = vi.fn(async () => ({ items: [{ ...t4, available: 4, max_single_node: 4 }] }));
+    state.api.listEnvironments = vi.fn(async () => ({ items: [{ ...env, versions: [{ ...version, creation_options: [{ ...version.creation_options[0]!, max_gpu_cards: 4 }] }] }] }));
+    state.api.getGpuAuthorizations = vi.fn(async () => ({ items: [{ pool: "gpu-standard", allowed_cards: 2, used_cards: 0, remaining_cards: 2, state: "ACTIVE", valid_from: "2026-01-01T00:00:00Z", valid_until: "2026-12-31T00:00:00Z" }], account_limit_cards: 4, account_used_cards: 0, account_remaining_cards: 4,
+      pools: { "gpu-standard": { pool: "gpu-standard", direct_eligible: false, account_limit_cards: 4, account_used_cards: 0, account_reserved_cards: 0, remaining_cards: 2, request_max_cards: 2 } } }));
+    render(<App />);
+    await screen.findByRole("option", { name: /Tesla T4/ });
+    fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
+    expect(await screen.findByText(/账号 GPU：上限 4 张 · 已占 0 张 · 可用 4 张/)).toBeInTheDocument();
+    expect(screen.getByText(/本等级授权：上限 2 张 · 已占 0 张 · 剩余 2 张/)).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "3 张" })).not.toBeInTheDocument();
+  });
+
   it("无授权显示申请提示但不会假创建", async () => {
     state.api.getMe.mockResolvedValue({ ...me, subject: { ...me.subject, tier: "basic" }, grants: [] });
     render(<App />);
