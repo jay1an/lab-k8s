@@ -69,6 +69,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 多卡按等级批准账户级总张数，可拆给多个工作区。每个工作区受单节点容量约束，当前每台计算节点两张 T4。W2/W3/W4 并行，W5 等待合流。现网工作区策略允许同账号双向 TCP，通用公网和局域网访问没有开放，同账号跨节点训练待验收。
 
+局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
+
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
