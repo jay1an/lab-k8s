@@ -7,20 +7,34 @@
 - 多卡门户既有目标检查 5 项通过。两个新增组件用例失败：具备长期资格且没有临时授权的账号显示剩余 0 张；未来的一张授权先于有效的两张授权返回时，创建页只给一张。
 - 多卡控制服务及模板仍待联验。证据在 `target/prepare-r39-portal/live-verification.json` 和 `target/review-r39-coordinator/r39d-{engine,policy,portal}.log`。
 
-## W2 · 先修准入与查询口径
+## 更新后的派工范围
 
-沿用 `/home/jay1an/coder/worktrees/w2-round6-auth-evidence`，以中央 `a513f7d` 为参考，产品起点 `379d430`。修正 `services/lab-policy/internal/engine/policy.go` 的等级授权累计。使用所请求等级的已用和预留，包含同池历史授权正在占用的卡，保留账号硬上限及旧型号授权语义。长期资格成立、没有可用临时等级授权时，未来、过期和撤销的临时记录不能阻断按账号额度创建。需要临时授权的账号继续严格检查时间、撤销与范围。
+**W2、W3、W4 同时发，W5 等合流。** 以中央 `65aaa5f` 为参考，沿用原工作树和已有提交。按 GPU 等级申请希望同时使用的整卡总数和时长，管理员可以部分批准。授权可以分给多个工作区，计算额度各自在创建时填写并累计。申请总数可超过单台节点的容量。单个 Pod 的选卡数由该池授权和账户剩余、所选型号、模板配置以及单台合格节点能调度的数量共同决定。目前两台节点各有两张 T4，可用容量随占用变化。后续加卡无需改固定的界面选项。
 
-以实际响应核对 `/me/gpu-authorizations` 与准入的同池口径，提供有效授权和两级独立余量的响应样例给 W4。可复用中央 `target/review-r39-coordinator/r39d-cross-pool_test.go`，通过隔离库复测同池累计、跨池独立、直接资格、严格临时授权、释放复用及旧型号授权。在 `services/lab-policy` 运行 `go test ./internal/engine ./internal/store ./internal/httpapi -run 'TestR3[789]|TestGrantExpiryAndRevocationBlockNewBuilds' -count=1`，数据库为临时实例。交产品提交、测试结果与响应样例。
+### W2 · 权限与容量接口
 
-## W4 · 并行修创建页
+沿用 `/home/jay1an/coder/worktrees/w2-round6-auth-evidence`，产品起点 `379d430`。修正 `services/lab-policy/internal/engine/policy.go` 的等级授权累计。按所请求等级计已用和预留，包含同池历史授权正在占用的卡，保留账号硬上限及旧型号授权语义。长期资格成立且没有可用临时等级授权时，按账号额度创建。依赖临时授权的账号继续严格检查时间、撤销与范围。
 
-沿用 `/home/jay1an/coder/worktrees/w4-round6-joint`，以中央 `a513f7d` 为参考，产品起点 `3d62b06`。创建页只使用本池当下有效的授权，未来授权不覆盖当前授权，按本池占用和剩余计算卡数。长期资格且无临时授权时，使用 `/me` 中对应等级的账号余额。型号可用和模板上限继续生效，CPU/RAM 在 Coder 创建时填写。保持单卡现网申请修订与既有入口。
+保留后端已有的多卡整数输入范围，给 W4 提供服务端认可的申请范围。复核按等级申请 3/4 张、部分批准及账号硬上限。分开提供型号跨节点总剩余、单节点可用上限和配额剩余。复用现有可信快照及节点标签，容量未知时明确标记，实际并发和落点继续由账本与 Kubernetes 判断。给 W4 提供请求范围、两级余量、单节点容量的实际响应样例。申请阶段验证等级和数量，当前瞬时空闲留到创建时核对。
 
-复用中央 `target/review-r39-coordinator/r39d-coordinator-probe.test.tsx`，补长期资格、同池时段切换、剩余 0/1/2、过期授权、别池占用及正确的 Coder `param.gpu_count`。在 `web/lab-portal` 运行 `npx --no-install vitest run src/tests/r38-create.test.tsx src/tests/r38-request.test.tsx` 及新增测试，交测试结果和产品提交。可先做页面，以 W2 实际响应联调收尾。
+复用中央 `target/review-r39-coordinator/r39d-cross-pool_test.go`，覆盖此前发现的同池累计、跨池独立、直接资格和时段。增加 4 张授权分成 2+2、全量占用后拒绝、释放后可复用。`services/lab-policy` 内执行 `go test ./internal/engine ./internal/store ./internal/httpapi -run 'TestR3[789]|TestGrantExpiryAndRevocationBlockNewBuilds' -count=1`，数据库使用临时实例。交产品提交、测试结果与响应样例。
 
-## W5 · 合流后验收
+### W3 · 模板的单工作区容量
 
-沿用已有验收工作树，等统筹提供 W2/W4 合流 ref。用隔离数据、实际 Policy API、生产构建门户及 W3 模板验证标准 GPU 申请两张、授权、型号和环境选择、生成同型号双卡请求。复测旧标准工作区占一张时只允许再用一张，释放后恢复两张，高级池的独立余额保持，长期资格无授权记录也能创建，未来授权不改变当前授权。提交报告并注明 ref、命令、结果和失败证据。两卡真实调度及释放由统筹现场验收。
+沿用 `/home/jay1an/coder/worktrees/w3-round6-joint`，产品起点 `f543614`。检查 `deploy/candidate-artifacts/r38-gpu-tiers` 的模板参数和打包输入。整卡选项随受控模板配置生成。现有 T4 配置上限两张，给出未来一台机器有四张同型号卡的离线正例。确认 Pod 的 GPU 请求与受信型号节点选择器一致，CLI 或 Coder 表单同样经 Policy 与准入。给 W4 模板可用数量或上限的来源，保留 CPU 模板、连接入口、旧工作区正常停止路径。运行目标 Terraform fmt、validate、test，交封装方式、产品提交及用例。
 
-三个任务均不需要生产数据库、真实用户数据或宿主机权限。W3 无新增开发任务。
+### W4 · 申请与创建界面
+
+沿用 `/home/jay1an/coder/worktrees/w4-round6-joint`，产品起点 `3d62b06`。去掉申请提交、数量选择和文案里的固定两张。按 W2 提供的范围填写整数并校验，获批四张可先创建两张再创建另一组。创建页仅使用当下有效的同池授权，长期资格无临时授权时用该等级账户余额。展示已授权总数、该池已占与单工作区可选数量。型号容量未知或所有节点均放不下时给出对应提示。CPU/RAM 在 Coder 表单填写，CPU 入口保留。
+
+复用中央 `target/review-r39-coordinator/r39d-coordinator-probe.test.tsx`。`web/lab-portal` 内运行 `npx --no-install vitest run src/tests/r38-create.test.tsx src/tests/r38-request.test.tsx` 及新增目标用例。覆盖申请 3/4 张原值送达、剩余 0/1/2、两节点各余一张时单工作区只可选一张，以及模拟具有四张卡的单节点时传递 `param.gpu_count=4`。页面可先按约定开发，接完 W2 实际响应和 W3 模板后提交。
+
+### W5 · 等合流版本再开始
+
+在既有验收工作树用隔离数据、实际 Policy API、生产构建门户及实际模板，验证等级申请 4 张、部分批准、账号累计、跨等级独立、直接资格、排期与停止回收。验证同型号的两节点可分布两个工作区，以及模拟单节点四张的创建能力，记录真实和模拟的边界。提交明确的 ref、测试命令、结果和失败证据。统筹后续现场验收同账号两节点间双向 TCP 和小规模分布式训练，保留不同账号之间的隔离。
+
+四项工作使用隔离数据，无需宿主机权限。上线及实卡另由统筹执行。
+
+## 现网网络核对
+
+2026-12-07 读取了实际成员命名空间及 Calico 策略。工作区默认隔离，允许同账号工作区之间的 TCP、集群 DNS、Coder 服务及 `192.168.1.205:443`。现网没有通用公网出口或整段 `192.168.1.0/24` 的访问规则。也未配置同账号工作区间的 ICMP 放行。检查时没有运行中的用户工作区 Pod，本次仅为策略核对。NAS 的已挂载目录继续按现有权限访问。

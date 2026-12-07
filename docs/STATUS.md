@@ -67,6 +67,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R39D 单卡门户已更新。** 通用申请页、标准 GPU 直达页与 CPU 创建入口均返回 200。标准 GPU 申请每次一张，只填时长和用途。多卡复核通过同池旧占用，两种 GPU 等级的独立额度及直接资格仍需修正。见 [R39D 复核与分工](reports/COORDINATOR-R39D.md)。
 
+多卡按等级批准账户级总张数，可拆给多个工作区。每个工作区受单节点容量约束，当前每台计算节点两张 T4。W2/W3/W4 并行，W5 等待合流。现网工作区策略允许同账号双向 TCP，通用公网和局域网访问没有开放，同账号跨节点训练待验收。
+
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
