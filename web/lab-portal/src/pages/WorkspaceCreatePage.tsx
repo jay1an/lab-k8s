@@ -46,8 +46,10 @@ export function WorkspaceCreatePage() {
         : access.kind === 'direct'
           ? Math.max(0, accountRemaining)
           : 0;
-  const nodeMax = selected?.max_single_node ?? capacity ?? 0;
-  const templateMax = selectedEnv?.option.max_gpu_cards ?? Number.POSITIVE_INFINITY;
+  // 单节点容量缺失/null 只允许单卡，不能用跨节点总量解锁多卡；显式 0 禁用。
+  const nodeMax = !selected ? 0 : selected.max_single_node == null ? 1 : selected.max_single_node;
+  // 旧模板缺省/序列化为 0 时按已核实的单卡范围；显式禁用以 max_gpu_cards_disabled 表示（待 W2 区分）。
+  const templateMax = !selectedEnv ? 0 : (selectedEnv.option.max_gpu_cards_disabled ? 0 : selectedEnv.option.max_gpu_cards && selectedEnv.option.max_gpu_cards > 0 ? selectedEnv.option.max_gpu_cards : 1);
   const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards, templateMax));
   const effectiveCount = Math.min(Math.max(1, gpuCount), Math.max(1, maxCards));
   const canCreate = Boolean(access.allowed && selected && selectedEnv && maxCards > 0 && capacity !== null && capacity >= effectiveCount);

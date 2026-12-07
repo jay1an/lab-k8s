@@ -335,7 +335,7 @@ export function NewRequestPage() {
           </Field>
 
           {form.pool !== 'cpu' ? (
-            <Field label="整卡数量" hint="1–2 张；同等级授权上限由管理员审批。">
+            <Field label="整卡数量" hint="多张；同等级授权上限由管理员审批。">
               <input type="number" min={1} max={16} step={1} value={form.gpu} onChange={(event) => update({ gpu: event.target.value })} aria-label="整卡数量" />
             </Field>
           ) : null}
