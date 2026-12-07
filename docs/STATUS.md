@@ -67,16 +67,14 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R39D 单卡门户已更新。** 通用申请页、标准 GPU 直达页与 CPU 创建入口均返回 200。标准 GPU 申请每次一张，只填时长和用途。见 [R39D 现场记录](reports/COORDINATOR-R39D.md)。
 
-多卡候选 `6af306e` 的容量接口、旧单卡升级、2+1 账本和门户已通过隔离复核。W5 报告已归档，真实 Coder 启停使用合成模板。正式 GPU 模板的 Coder 构建、实际 GPU 调度和停止回收留待联合试点。见 [R39G 验收记录](reports/COORDINATOR-R39G.md)。现网工作区策略允许同账号双向 TCP，同账号跨节点训练待验收。
-
-四张 T4 已核对可用，`r22a` 的非默认双卡版本 `6bb1e041…` 已在 Coder 导入并读回，原单卡默认版本保持不变。两张控制镜像服务端试算通过，等待控制节点导入。试点范围和验收顺序见 [R39G 实卡试点](reports/COORDINATOR-R39G-PILOT.md)。
+**R39G 现场实卡试点通过。** Policy 与门户已更新。`r22a` 申请四张、获批三张，在两台计算节点按 2+1 启用三张 T4 并完成 CUDA，第 4 张由授权上限拒绝。同账号跨节点双向 TCP 与两进程 NCCL 汇总通过。两工作区停止后账本归零，四张恢复可用，原额度、PVC 和默认单卡模板均已核对。试点版本已归档。推广前需统一 Runtime 的命名空间 GPU 配额投影，试点临时预算 4、授权 3 时配置曾显示 7。见 [R39G 现场验收](reports/COORDINATOR-R39G-LIVE.md)。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- Policy `207ea5c8…`（R38）、Portal `24e8371c…`（R39 单卡修订），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
+- Policy `0dd9bc17…`、Portal `1b53f06b…`（R39G），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4。外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。个人盘备份目标 `nas-main` 实测可用，路径 `192.168.1.201:/nas/longhorn-backup`，已完成实际备份及独立恢复试验。`default` 指向同一 NAS 上的旧备份归档目录。现行地址见 `deploy/platform/network-current.json`。
