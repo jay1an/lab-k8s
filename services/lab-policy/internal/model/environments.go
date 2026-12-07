@@ -42,7 +42,7 @@ type CreationOption struct {
 	TemplateSlug          string   `json:"template_slug"`
 	GPUTypeIDs            []string `json:"gpu_type_ids"`
 	CoderEnvironmentValue string   `json:"coder_environment_value"`
-	MaxGPUCards           int      `json:"max_gpu_cards"`
+	MaxGPUCards           *int     `json:"max_gpu_cards"`
 }
 
 type EnvironmentVersion struct {

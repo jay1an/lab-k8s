@@ -30,6 +30,18 @@ func (s *Server) maxSingleNodeByType(ctx context.Context, items []model.GPUType)
 	if json.Unmarshal(raw, &snap) != nil {
 		return out
 	}
+	var presence struct {
+		Nodes []struct {
+			Name      string                     `json:"name"`
+			Allocated map[string]json.RawMessage `json:"allocated"`
+		} `json:"nodes"`
+	}
+	_ = json.Unmarshal(raw, &presence)
+	allocKnown := map[string]bool{}
+	for _, n := range presence.Nodes {
+		_, ok := n.Allocated["gpu_cards"]
+		allocKnown[n.Name] = ok
+	}
 	now := s.now().UTC()
 	if snap.Sources.Inventory.Status != "fresh" || snap.Sources.Allocations.Status != "fresh" ||
 		snap.Sources.Inventory.FreshUntil == nil || snap.Sources.Allocations.FreshUntil == nil ||
@@ -41,10 +53,7 @@ func (s *Server) maxSingleNodeByType(ctx context.Context, items []model.GPUType)
 		unknown := false
 		for _, n := range snap.Nodes {
 			if n.Ready == nil || !*n.Ready || n.Cordoned || n.WorkspaceEligible == nil || !*n.WorkspaceEligible ||
-				!n.GPUDevicesComplete || len(n.GPUDevices) == 0 || n.Allocated == nil {
-				if n.Ready != nil && *n.Ready && n.Allocated == nil {
-					unknown = true
-				}
+				!n.GPUDevicesComplete || len(n.GPUDevices) == 0 {
 				continue
 			}
 			match := true
@@ -66,6 +75,10 @@ func (s *Server) maxSingleNodeByType(ctx context.Context, items []model.GPUType)
 				}
 			}
 			if !allType {
+				continue
+			}
+			if n.Allocated == nil || !allocKnown[n.Name] {
+				unknown = true
 				continue
 			}
 			free := len(n.GPUDevices) - int(n.Allocated.GPUCards)
@@ -138,6 +151,28 @@ func (s *Server) handleListGPUTypes(w http.ResponseWriter, r *http.Request, _ *a
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "tiers": tiers})
 }
 
+func normalizeCreationOptions(env *model.Environment) {
+	if env == nil {
+		return
+	}
+	for vi := range env.Versions {
+		for oi := range env.Versions[vi].CreationOptions {
+			o := &env.Versions[vi].CreationOptions[oi]
+			if o.MaxGPUCards != nil {
+				continue
+			}
+			v := 0
+			switch o.TemplateSlug {
+			case "lab-gpu-t4":
+				v = 1
+			case "lab-gpu-t4-future4":
+				v = 4
+			}
+			o.MaxGPUCards = &v
+		}
+	}
+}
+
 func (s *Server) handleListEnvironments(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
 	items, err := s.Store.ListEnvironments(r.Context(), false)
 	if err != nil {
@@ -156,6 +191,7 @@ func (s *Server) handleGetEnvironment(w http.ResponseWriter, r *http.Request, id
 		writeErr(w, r, err)
 		return
 	}
+	normalizeCreationOptions(env)
 	writeJSON(w, http.StatusOK, env)
 }
 
@@ -397,7 +433,7 @@ func (s *Server) validateCreationOptions(ctx context.Context, opts []model.Creat
 		if len(o.GPUTypeIDs) == 0 {
 			return fmt.Errorf("creation option requires a GPU type")
 		}
-		if o.MaxGPUCards < 0 || o.MaxGPUCards > 16 {
+		if o.MaxGPUCards != nil && (*o.MaxGPUCards < 0 || *o.MaxGPUCards > 16) {
 			return fmt.Errorf("creation option max_gpu_cards out of range")
 		}
 		key := string(o.Pool) + "/" + o.TemplateSlug
