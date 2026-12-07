@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,5 +63,14 @@ func TestR39TierRequestCountAndPartialApprovalOverHTTP(t *testing.T) {
 	}
 	if approved.Grant.Spec.MaxSpec.GPUStandard != 1 {
 		t.Fatalf("partial approval: %s", raw)
+	}
+	code, raw = e.userDo(t, "GET", "/api/v2/lab/platform/me/gpu-authorizations", memberTok, nil)
+	if code != http.StatusOK {
+		t.Fatalf("gpu authorizations: %d %s", code, raw)
+	}
+	for _, key := range []string{"allowed_cards", "used_cards", "remaining_cards", "account_limit_cards"} {
+		if !strings.Contains(string(raw), key) {
+			t.Fatalf("missing %s: %s", key, raw)
+		}
 	}
 }

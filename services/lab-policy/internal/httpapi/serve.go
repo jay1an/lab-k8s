@@ -33,6 +33,7 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("GET /api/v2/lab/platform/me", s.public(s.handleMe))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/usage", s.public(s.handleMyUsage))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/grants", s.public(s.handleMyGrants))
+	mux.HandleFunc("GET /api/v2/lab/platform/me/gpu-authorizations", s.public(s.handleMyGPUAuthorizations))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/home", s.public(s.handleMyHome))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/home/backup-settings", s.public(s.handleGetHomeBackupSettings))
 	mux.HandleFunc("PUT /api/v2/lab/platform/me/home/backup-settings", s.public(s.handleSetHomeBackupSettings))

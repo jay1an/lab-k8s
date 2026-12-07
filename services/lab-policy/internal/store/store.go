@@ -305,3 +305,23 @@ func scanGrants(rows pgx.Rows) ([]model.Grant, error) {
 	}
 	return out, rows.Err()
 }
+
+// GrantLiveCards returns live GPU cards per grant for one subject.
+func (s *PG) GrantLiveCards(ctx context.Context, id uuid.UUID) (map[uuid.UUID]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM reservations
+		WHERE subject_id=$1 AND grant_id IS NOT NULL AND state IN ('RESERVED','COMMITTED') GROUP BY grant_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]int{}
+	for rows.Next() {
+		var gid uuid.UUID
+		var n int
+		if err := rows.Scan(&gid, &n); err != nil {
+			return nil, err
+		}
+		out[gid] = n
+	}
+	return out, rows.Err()
+}
