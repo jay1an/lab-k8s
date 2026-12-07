@@ -1189,7 +1189,7 @@ components:
           type: integer
           minimum: 1
           maximum: 16
-          default: 1
+          description: 等级请求省略此字段时，服务端按 1 张处理
         spec:
           $ref: '#/components/schemas/ResourceSpec'
           description: Required for CPU and legacy typed GPU requests; omitted for gpu_tier

@@ -507,6 +507,16 @@ export interface components {
         };
         GrantSpec: {
             pool: components["schemas"]["PoolId"];
+            /**
+             * @description Optional display tier; omitted for CPU and legacy grants
+             * @enum {string}
+             */
+            gpu_tier?: "standard" | "premium";
+            /**
+             * @description Optional persisted authorization scope; omitted for legacy API payloads
+             * @enum {string}
+             */
+            gpu_scope?: "tier" | "type" | "untyped";
             max_spec: components["schemas"]["ResourceSpec"];
             /** @description 该 Grant 最多可兑现次数；与后端的 `uses_consumed` 比较 */
             max_uses: number;
@@ -557,6 +567,16 @@ export interface components {
              */
             workspace_id?: string | null;
             pool?: components["schemas"]["PoolId"];
+            /**
+             * @description Optional; only for tier GPU requests
+             * @enum {string}
+             */
+            gpu_tier?: "standard" | "premium";
+            /**
+             * @description Optional persisted scope; omitted for old responses
+             * @enum {string}
+             */
+            gpu_scope?: "tier" | "type" | "untyped";
             decision?: {
                 /** Format: uuid */
                 actor_id?: string;
@@ -573,11 +593,21 @@ export interface components {
         };
         CreateRequest: {
             pool: components["schemas"]["PoolId"];
-            spec: components["schemas"]["ResourceSpec"];
+            /**
+             * @description Tier GPU request; omit spec and gpu_type_id
+             * @enum {string}
+             */
+            gpu_tier?: "standard" | "premium";
+            /** @description 等级请求省略此字段时，服务端按 1 张处理 */
+            gpu_count?: number;
+            /** @description Required for CPU and legacy typed GPU requests; omitted for gpu_tier */
+            spec?: components["schemas"]["ResourceSpec"];
             duration_seconds: number;
             reason: string;
         };
         ApproveRequest: {
+            /** @description Optional partial approval for a tier GPU request; defaults to requested count */
+            gpu_count?: number;
             /** Format: date-time */
             valid_from: string;
             /** Format: date-time */

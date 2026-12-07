@@ -20,11 +20,11 @@ export type Budget = Schemas['Budget']
 export type Usage = Schemas['Usage']
 export type UsageView = Schemas['UsageView']
 export type Subject = Schemas['Subject']
-export type GrantSpec = Schemas['GrantSpec'] & { gpu_scope?: 'tier' | 'type' | null }
-export type Grant = Omit<Schemas['Grant'], 'spec'> & { spec: GrantSpec }
-export type AccessRequest = Schemas['AccessRequest'] & { gpu_scope?: 'tier' | 'type' | null; gpu_tier?: 'standard' | 'premium' | null }
+export type GrantSpec = Schemas['GrantSpec']
+export type Grant = Schemas['Grant']
+export type AccessRequest = Schemas['AccessRequest']
 export type CreateRequest = Schemas['CreateRequest']
-export type ApproveRequest = Schemas['ApproveRequest'] & { gpu_count?: number }
+export type ApproveRequest = Schemas['ApproveRequest']
 export type ApprovalResult = Schemas['ApprovalResult']
 export type HomeQuota = Schemas['HomeQuota'] & {
   usage_status?: 'fresh' | 'stale' | 'unavailable'

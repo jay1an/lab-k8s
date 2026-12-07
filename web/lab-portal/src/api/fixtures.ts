@@ -456,19 +456,29 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       const pool = state.me.pools.find((item) => item.id === body.pool)
       if (!pool) fail(400, 'VALIDATION_FAILED', 'Unknown resource pool.')
       if (pool && !pool.open) fail(409, 'NO_CAPACITY', pool.closed_reason ?? 'This pool is not open.')
+      const count = body.gpu_count ?? 1
+      const spec = body.gpu_tier
+        ? defaultSpec({
+            cpu_millicores: 0, memory_bytes: 0,
+            gpu_standard: body.gpu_tier === 'standard' ? count : 0,
+            gpu_premium: body.gpu_tier === 'premium' ? count : 0,
+          })
+        : body.spec
+      if (!spec) fail(400, 'VALIDATION_FAILED', 'A resource specification is required.')
       const duplicate = state.requests.find(
         (request) =>
           request.subject_id === state.me.subject.coder_user_id &&
           request.status === 'PENDING' &&
           request.pool === body.pool &&
-          JSON.stringify(request.spec) === JSON.stringify(body.spec),
+          JSON.stringify(request.spec) === JSON.stringify(spec),
       )
       if (duplicate) return clone(duplicate)
       const request: AccessRequest = {
         id: nextId(),
         subject_id: state.me.subject.coder_user_id,
         status: 'PENDING',
-        spec: body.spec,
+        spec,
+        ...(body.gpu_tier ? { gpu_scope: 'tier', gpu_tier: body.gpu_tier } : {}),
         duration_seconds: body.duration_seconds,
         reason: body.reason,
         pool: body.pool,
