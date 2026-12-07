@@ -73,6 +73,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R40 现场问题已复现。** 审批可签发超出账号上限的授权，导致创建再被拒绝。失败无绑定的工作区可触发门户列表 500，Coder 列表仍返回 200。暗色审批卡片和弹窗仍用亮底，等级申请及授权页仍显示旧规格。已准备 [修复和到期方案](coordination/workers/ROUND40-GPU-APPROVAL.md)。
 
+R40 首轮隔离复测通过 Policy 列表容错与超限审批。门户类型检查与八个显示／入口用例通过，审批弹窗仍透明，三项批准保护用例失败。公开 API 契约仍需补齐。见 [补修指令](coordination/workers/R40B-REVIEW-FIXES.md)。
+
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 ## 现网基线
