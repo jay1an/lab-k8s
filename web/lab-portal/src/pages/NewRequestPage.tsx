@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api'
 import { formatSpec } from '../api/client'
@@ -6,6 +6,7 @@ import type { AccessRequest, CreateRequest, PoolId, ResourceSpec } from '../api/
 import { usePortal } from '../portal/PortalProvider'
 import { Alert, ErrorState, Field, PageHeader, Pill, Section } from '../components/ui'
 import { formatBytes, formatDuration, poolLabel } from '../lib/format'
+import { poolAccess } from '../lib/pool_access'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
 import type { CreateRequestWithTier } from '../api/gpu'
@@ -52,8 +53,14 @@ export function NewRequestPage() {
   const pools = me?.pools ?? []
   const initialPool = pools.some((pool) => pool.id === requestedPool) ? requestedPool : 'cpu'
   const selectingPool = !poolParam || !pools.some((pool) => pool.id === poolParam)
+  const requestedAccess = poolParam && poolParam !== 'cpu' ? poolAccess(me, poolParam as PoolId) : null
 
   const [form, setForm] = useState<FormState>({ pool: initialPool, ...DEFAULTS[initialPool], reason: '' })
+
+  // 查询参数变化（通用页点击/选择器/浏览器返回）必须切换表单，而不是保留首次 CPU 状态。
+  useEffect(() => {
+    setForm((current) => current.pool === initialPool ? current : { pool: initialPool, ...DEFAULTS[initialPool], reason: current.reason })
+  }, [initialPool])
   const [busy, setBusy] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -91,32 +98,6 @@ export function NewRequestPage() {
     setAttempted(true)
     setDirectNotice(false)
     if (validation) return
-    if (selectingPool) {
-    const standard = pools.find((item) => item.id === 'gpu-standard')
-    const premium = pools.find((item) => item.id === 'gpu-premium')
-    return (
-      <>
-        <PageHeader title={copy.requestForm.title} description="选择工作区类型：CPU 在额度内直接创建；GPU 先按等级申请授权，再选择型号和兼容环境创建。" />
-        {me ? (
-          <Section title="账号资源占用" description="CPU/内存剩余来自当前账本；GPU 授权不增加 CPU/内存额度。">
-            <dl className="definitions definitions-wide">
-              <div className="definition"><dt>CPU 可用</dt><dd>{me.usage.effective?.cpu_millicores != null ? `${((me.usage.effective.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU` : "未知"}</dd></div>
-              <div className="definition"><dt>内存可用</dt><dd>{me.usage.effective?.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes ?? 0) : "未知"}</dd></div>
-            </dl>
-          </Section>
-        ) : null}
-        <Section title="选择工作区类型" description="三档入口；高级 GPU 当前无登记硬件时暂不可用。">
-          <label className="field"><span className="field-label">工作区类型</span><select defaultValue="" onChange={(event) => { const value = event.target.value; if (value === 'cpu') window.location.assign('/templates'); else if (value) navigate(`/requests/new?pool=${encodeURIComponent(value)}`); }}><option value="">选择类型</option><option value="cpu">CPU 工作区</option><option value="gpu-standard">标准 GPU</option><option value="gpu-premium" disabled={!premium?.open}>高级 GPU</option></select></label>
-          <div className="pool-grid">
-            <article className="pool-card"><h3>CPU 工作区</h3><p className="muted small">额度内直接创建，无需审批。</p><a className="btn btn-primary" href="/templates">创建工作区</a></article>
-            <article className="pool-card"><h3>申请标准 GPU</h3><p className="muted small">按等级、整卡数 1、时长申请；批准后再选型号和环境。</p>{standard?.open ? <Link className="btn btn-primary" to="/requests/new?pool=gpu-standard">填写 GPU 申请</Link> : <button className="btn" disabled>暂未开放</button>}</article>
-            <article className="pool-card"><h3>高级 GPU</h3><p className="muted small">当前无已登记可调度设备。</p>{premium?.open ? <Link className="btn btn-primary" to="/requests/new?pool=gpu-premium">填写 GPU 申请</Link> : <button className="btn" disabled>暂未开放</button>}</article>
-          </div>
-        </Section>
-      </>
-    )
-  }
-
   if (form.pool === 'cpu' && pool?.open && !needsApproval) {
       setDirectNotice(true)
       return
@@ -154,6 +135,18 @@ export function NewRequestPage() {
     }
   }
 
+  if (!selectingPool && requestedAccess?.allowed && form.pool !== 'cpu' && !created) {
+    return (
+      <>
+        <PageHeader title={copy.requestForm.title} description="当前账号已有该等级的有效资格，可直接创建工作区。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
+        <Alert tone="info" title="已有 GPU 资格">
+          无需重复申请；前往创建工作区选择型号、整卡数量和兼容环境。若额度或卡数用尽，系统会在创建时拒绝。
+          <Link className="btn btn-small btn-primary" to={`/workspaces/new?pool=${encodeURIComponent(form.pool)}`}>创建工作区</Link>
+        </Alert>
+      </>
+    )
+  }
+
   if (selectingPool) {
     const standard = pools.find((item) => item.id === 'gpu-standard')
     const premium = pools.find((item) => item.id === 'gpu-premium')
@@ -172,7 +165,7 @@ export function NewRequestPage() {
           <label className="field"><span className="field-label">工作区类型</span><select defaultValue="" onChange={(event) => { const value = event.target.value; if (value === 'cpu') window.location.assign('/templates'); else if (value) navigate(`/requests/new?pool=${encodeURIComponent(value)}`); }}><option value="">选择类型</option><option value="cpu">CPU 工作区</option><option value="gpu-standard">标准 GPU</option><option value="gpu-premium" disabled={!premium?.open}>高级 GPU</option></select></label>
           <div className="pool-grid">
             <article className="pool-card"><h3>CPU 工作区</h3><p className="muted small">额度内直接创建，无需审批。</p><a className="btn btn-primary" href="/templates">创建工作区</a></article>
-            <article className="pool-card"><h3>申请标准 GPU</h3><p className="muted small">按等级、整卡数 1、时长申请；批准后再选型号和环境。</p>{standard?.open ? <Link className="btn btn-primary" to="/requests/new?pool=gpu-standard">填写 GPU 申请</Link> : <button className="btn" disabled>暂未开放</button>}</article>
+            <article className="pool-card"><h3>申请标准 GPU</h3><p className="muted small">按等级、整卡数 1、时长申请；已有资格可直接创建。</p>{standard?.open ? (poolAccess(me, 'gpu-standard').allowed ? <Link className="btn btn-primary" to="/workspaces/new?pool=gpu-standard">创建工作区</Link> : <Link className="btn btn-primary" to="/requests/new?pool=gpu-standard">填写 GPU 申请</Link>) : <button className="btn" disabled>暂未开放</button>}</article>
             <article className="pool-card"><h3>高级 GPU</h3><p className="muted small">当前无已登记可调度设备。</p>{premium?.open ? <Link className="btn btn-primary" to="/requests/new?pool=gpu-premium">填写 GPU 申请</Link> : <button className="btn" disabled>暂未开放</button>}</article>
           </div>
         </Section>
@@ -357,7 +350,7 @@ export function NewRequestPage() {
             </>
           ) : (
             <Alert tone="info" title="按 GPU 等级申请">
-              首版一次一张，无需选择型号/vCPU/内存；型号与兼容环境在获授权后的创建工作区页选择，CPU/内存从账号现有额度分配。
+              首版一次一张；无需选择型号/vCPU/内存，型号与兼容环境在获授权后的创建工作区页选择，CPU/内存从账号现有额度分配。
             </Alert>
           )}
 
