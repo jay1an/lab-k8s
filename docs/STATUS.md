@@ -73,14 +73,14 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R40 现场问题已复现。** 审批可签发超出账号上限的授权，导致创建再被拒绝。失败无绑定的工作区可触发门户列表 500，Coder 列表仍返回 200。暗色审批卡片和弹窗仍用亮底，等级申请及授权页仍显示旧规格。已准备 [修复和到期方案](coordination/workers/ROUND40-GPU-APPROVAL.md)。
 
-R40 固定产品 `4583f68` 已通过 W5 隔离联验及统筹补测。失败记录分页、空账号列表和 390 像素暗色审批／拒绝弹窗均通过。Policy 和 Portal 镜像已离线封装，Kubernetes 服务端试算通过。等待控制节点导入，现网继续使用 R39。见 [发布准备](reports/COORDINATOR-R40-READY.md)。
+R40 Policy `961397ba…` 已上线。现场 `r22b` 工作区列表从 500 恢复到 200，四条记录均通过分页核对，原失败记录仍标为失败。新版门户因静态文件权限返回 403，已回退到旧版并恢复 200。修正镜像 `84884063…` 已用 UID 101 实测首页、元数据和静态资源均返回 200，等待控制节点导入。见 [发布记录](reports/COORDINATOR-R40-READY.md)。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- Policy `636de15a…`（R39 正式双卡）、Portal `1b53f06b…`（R39G），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
+- Policy `961397ba…`（R40）、Portal `1b53f06b…`（R39G），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4。外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。个人盘备份目标 `nas-main` 实测可用，路径 `192.168.1.201:/nas/longhorn-backup`，已完成实际备份及独立恢复试验。`default` 指向同一 NAS 上的旧备份归档目录。现行地址见 `deploy/platform/network-current.json`。
