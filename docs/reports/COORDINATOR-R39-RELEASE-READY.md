@@ -1,5 +1,7 @@
 # R39 · 正式双卡发布准备
 
+后续见 [正式发布验收](COORDINATOR-R39-RELEASE-LIVE.md)。
+
 2026-12-07。W5 已验收固定候选 `0ef48c89fdff3883b6f3a52fdab9d7891036182d`，覆盖配额、正式模板归档、正例与拒绝。统筹补测隔离 Policy 的实际 `desired-state` HTTP 响应，再用现有 Runtime 代码生成 `ResourceQuota`，GPU requests 与 limits 均为 4，账面配置为账号上限 4、等级授权 3。证据在 `target/review-r39-coordinator/r39-release-wire.log`。 [W5 报告](W5-R39-RELEASE.md)
 
 离线发布包 `target/prepare-r39-release-0ef48c8`，单张 Policy 镜像 `636de15a…` 和正式 `lab-gpu-t4` 模板归档。OCI 与导入检查通过，Policy 镜像替换的 Kubernetes 服务端试算通过。门户与 Runtime 沿用当前版本。本轮尚未导入镜像或更新现网。

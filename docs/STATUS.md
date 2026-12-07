@@ -69,18 +69,18 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R39G 现场实卡试点通过。** Policy 与门户已更新。`r22a` 申请四张、获批三张，在两台计算节点按 2+1 启用三张 T4 并完成 CUDA，第 4 张由授权上限拒绝。同账号跨节点双向 TCP 与两进程 NCCL 汇总通过。两工作区停止后账本归零，四张恢复可用，原额度、PVC 和默认单卡模板均已核对。试点版本已归档。推广前需统一 Runtime 的命名空间 GPU 配额投影，试点临时预算 4、授权 3 时配置曾显示 7。见 [R39G 现场验收](reports/COORDINATOR-R39G-LIVE.md)。
 
-正式双卡候选 `0ef48c8` 已通过 W5。隔离实测 Policy HTTP 响应经 Runtime 渲染得到 4 张上限。单个 Policy 镜像与正式模板已封装，服务端试算通过，等待正式发布确认和控制节点导入。当前默认仍为单卡。见 [发布准备](reports/COORDINATOR-R39-RELEASE-READY.md)。
+**R39 正式双卡已发布。** Policy `636de15a…` 就绪，`lab-gpu-t4` 默认版本为 `f2a85a93-8470-45fc-b038-b0ac1d83bcec`，环境 `r39-t4-dual-0ef48c8` 已发布。真实工作区在同一节点使用两张 T4 完成 CUDA 运算。临时账号额度 4 张、获批 3 张时，命名空间 GPU requests 和 limits 均为 4。试验停止后四张恢复可用，活动账本归零，测试授权撤回，原额度与命名空间上限恢复为 1。两名测试成员均通过新入口核对，旧单卡版本留作回退。见 [正式发布验收](reports/COORDINATOR-R39-RELEASE-LIVE.md)。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- Policy `0dd9bc17…`、Portal `1b53f06b…`（R39G），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
+- Policy `636de15a…`（R39 正式双卡）、Portal `1b53f06b…`（R39G），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4。外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。个人盘备份目标 `nas-main` 实测可用，路径 `192.168.1.201:/nas/longhorn-backup`，已完成实际备份及独立恢复试验。`default` 指向同一 NAS 上的旧备份归档目录。现行地址见 `deploy/platform/network-current.json`。
-- CPU 按现有额度直接创建。R38 标准 GPU 按等级和时长审批，`r22a`、`r22b` 保持每人 1 张 T4 的试点范围。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
+- CPU 按现有额度直接创建。标准 GPU 按等级、数量和时长审批。当前每台计算节点两张 T4，单工作区最多两张；`r22a`、`r22b` 的账号额度各为一张。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
 
 ## 协作
 
