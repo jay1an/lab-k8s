@@ -248,15 +248,19 @@ func checkGrantConcurrency(grantID uuid.UUID, in AdmissionInput) *model.Error {
 		}
 		live := in.GrantLive[grantID]
 		if g.GPUScope == "tier" {
-			live = in.GrantLiveCards[grantID]
-			if live+in.Spec.GPUStandard+in.Spec.GPUPremium > g.MaxConcurrent {
+			// A tier grant's count is the account/pool total cap, including
+			// cards held by an older grant or an already-running workspace.
+			used := int(in.Account.Usage.GPUStandard + in.Account.Usage.GPUPremium +
+				in.Account.Reserved.GPUStandard + in.Account.Reserved.GPUPremium)
+			if used+in.Spec.GPUStandard+in.Spec.GPUPremium > g.MaxConcurrent {
 				return model.NewError(model.CodeQuotaExceeded,
-					"the grant has reached its GPU-card limit").
+					"the grant would exceed its account GPU-card limit").
 					WithDetail("reason", "grant_concurrency").
 					WithDetail("grant_id", grantID.String()).
 					WithDetail("max_concurrent", g.MaxConcurrent).
-					WithDetail("in_use", live)
+					WithDetail("in_use", used)
 			}
+			return nil
 		}
 		if live >= g.MaxConcurrent {
 			return model.NewError(model.CodeQuotaExceeded,

@@ -5,18 +5,22 @@ import (
 	"time"
 
 	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/model"
 )
 
 type gpuAuthorization struct {
-	GrantID        string `json:"grant_id"`
-	Pool           string `json:"pool"`
-	GPUTier        string `json:"gpu_tier,omitempty"`
-	AllowedCards   int    `json:"allowed_cards"`
-	UsedCards      int    `json:"used_cards"`
-	RemainingCards int    `json:"remaining_cards"`
-	State          string `json:"state"`
-	ValidFrom      string `json:"valid_from"`
-	ValidUntil     string `json:"valid_until"`
+	GrantID           string `json:"grant_id"`
+	Pool              string `json:"pool"`
+	GPUTier           string `json:"gpu_tier,omitempty"`
+	AllowedCards      int    `json:"allowed_cards"`
+	UsedCards         int    `json:"used_cards"`
+	RemainingCards    int    `json:"remaining_cards"`
+	PoolLimitCards    int    `json:"pool_limit_cards"`
+	PoolUsedCards     int    `json:"pool_used_cards"`
+	PoolReservedCards int    `json:"pool_reserved_cards"`
+	State             string `json:"state"`
+	ValidFrom         string `json:"valid_from"`
+	ValidUntil        string `json:"valid_until"`
 }
 
 func maxInt(a, b int) int {
@@ -63,8 +67,34 @@ func (s *Server) handleMyGPUAuthorizations(w http.ResponseWriter, r *http.Reques
 		if remaining < 0 {
 			remaining = 0
 		}
+		poolLimit, poolUsed, poolReserved := 0, 0, 0
+		switch g.Pool {
+		case model.PoolGPUStandard:
+			if acct.Limits.GPUStandard != nil {
+				poolLimit = *acct.Limits.GPUStandard
+			}
+			poolUsed = int(acct.Usage.GPUStandard)
+			poolReserved = int(acct.Reserved.GPUStandard)
+		case model.PoolGPUPremium:
+			if acct.Limits.GPUPremium != nil {
+				poolLimit = *acct.Limits.GPUPremium
+			}
+			poolUsed = int(acct.Usage.GPUPremium)
+			poolReserved = int(acct.Reserved.GPUPremium)
+		}
+		if g.GPUScope == "tier" {
+			used = poolUsed + poolReserved
+		}
+		remaining = allowed - used
+		if hard := poolLimit - used; hard < remaining {
+			remaining = hard
+		}
+		if remaining < 0 {
+			remaining = 0
+		}
 		items = append(items, gpuAuthorization{GrantID: g.ID.String(), Pool: string(g.Pool),
 			GPUTier: g.GPUTier, AllowedCards: allowed, UsedCards: used, RemainingCards: remaining,
+			PoolLimitCards: poolLimit, PoolUsedCards: poolUsed, PoolReservedCards: poolReserved,
 			State: string(g.StateAt(now)), ValidFrom: g.ValidFrom.UTC().Format(time.RFC3339),
 			ValidUntil: g.ValidUntil.UTC().Format(time.RFC3339)})
 	}
