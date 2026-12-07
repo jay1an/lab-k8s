@@ -38,7 +38,7 @@ export function WorkspaceCreatePage() {
   const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.gpu_count=${effectiveCount}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
   return (
     <>
-      <PageHeader title={`创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`} description="在获授权等级内选择型号和兼容环境；CPU/内存从账号现有额度分配，首版一次一张。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
+      <PageHeader title={`创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`} description="在获授权等级内选择型号、整卡数量（1–2）和兼容环境；CPU/内存从账号现有额度分配。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
       {!access.allowed ? (
         <Alert tone="warning" title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}>
           {access.kind === "planned" ? "当前授权还未生效，请等待生效时间。" : access.kind === "expired" ? "授权已到期，请重新申请。" : "请先在资源池申请并等待管理员审批；未获授权的创建会被 Policy 拒绝。"}

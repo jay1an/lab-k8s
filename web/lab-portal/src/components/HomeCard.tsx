@@ -255,7 +255,7 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpu
           </button>
         )}
       </div>
-      {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : `按等级申请，首版一次一张；可用量来自最近一次快照。`}</p> : null}
+      {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : `按等级申请，可选 1–2 张；可用量来自最近一次快照。`}</p> : null}
     </article>
   )
 }
