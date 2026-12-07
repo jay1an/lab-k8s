@@ -156,10 +156,17 @@ func Evaluate(in AdmissionInput) Decision {
 	// needs one, not that its default zero-GPU budget is exhausted.
 	warnings := []string{}
 	grantID, grantSpec, tierGrant, gerr := selectGrant(in, &warnings)
+	required := needsGrant(in.Subject.Tier, in.TemplatePool)
 	if gerr != nil {
-		return deny(gerr)
+		if required {
+			return deny(gerr)
+		}
+		// A directly qualified account keeps its account allowance even if an
+		// unrelated temporary grant is scheduled/expired/revoked.
+		gerr = nil
+		grantID, grantSpec, tierGrant = nil, model.Spec{}, false
 	}
-	if needsGrant(in.Subject.Tier, in.TemplatePool) && grantID == nil {
+	if required && grantID == nil {
 		return deny(model.NewError(model.CodeApprovalRequired,
 			"tier %s requires an approved grant for pool %s",
 			in.Subject.Tier, in.TemplatePool).
@@ -250,8 +257,12 @@ func checkGrantConcurrency(grantID uuid.UUID, in AdmissionInput) *model.Error {
 		if g.GPUScope == "tier" {
 			// A tier grant's count is the account/pool total cap, including
 			// cards held by an older grant or an already-running workspace.
-			used := int(in.Account.Usage.GPUStandard + in.Account.Usage.GPUPremium +
-				in.Account.Reserved.GPUStandard + in.Account.Reserved.GPUPremium)
+			used := 0
+			if g.Pool == model.PoolGPUPremium {
+				used = int(in.Account.Usage.GPUPremium + in.Account.Reserved.GPUPremium)
+			} else {
+				used = int(in.Account.Usage.GPUStandard + in.Account.Reserved.GPUStandard)
+			}
 			if used+in.Spec.GPUStandard+in.Spec.GPUPremium > g.MaxConcurrent {
 				return model.NewError(model.CodeQuotaExceeded,
 					"the grant would exceed its account GPU-card limit").

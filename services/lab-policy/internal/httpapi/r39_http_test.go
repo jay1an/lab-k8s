@@ -68,7 +68,7 @@ func TestR39TierRequestCountAndPartialApprovalOverHTTP(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("gpu authorizations: %d %s", code, raw)
 	}
-	for _, key := range []string{"allowed_cards", "used_cards", "remaining_cards", "account_limit_cards"} {
+	for _, key := range []string{"allowed_cards", "used_cards", "remaining_cards", "account_limit_cards", "pools", "direct_eligible", "request_max_cards"} {
 		if !strings.Contains(string(raw), key) {
 			t.Fatalf("missing %s: %s", key, raw)
 		}
