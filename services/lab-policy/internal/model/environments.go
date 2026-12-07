@@ -23,6 +23,7 @@ type GPUType struct {
 	Total                 *int              `json:"total"`
 	Available             *int              `json:"available"`
 	NodeSelector          map[string]string `json:"node_selector"`
+	MaxSingleNode         *int              `json:"max_single_node"`
 	UpdatedAt             time.Time         `json:"updated_at"`
 }
 
@@ -41,6 +42,7 @@ type CreationOption struct {
 	TemplateSlug          string   `json:"template_slug"`
 	GPUTypeIDs            []string `json:"gpu_type_ids"`
 	CoderEnvironmentValue string   `json:"coder_environment_value"`
+	MaxGPUCards           int      `json:"max_gpu_cards"`
 }
 
 type EnvironmentVersion struct {

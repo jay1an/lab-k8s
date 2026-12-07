@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,6 +16,81 @@ import (
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
+
+func (s *Server) maxSingleNodeByType(ctx context.Context, items []model.GPUType) map[string]*int {
+	out := map[string]*int{}
+	if s.Resources == nil {
+		return out
+	}
+	raw, err := s.Resources.Snapshot(ctx)
+	if err != nil {
+		return out
+	}
+	var snap resourceSnapshot
+	if json.Unmarshal(raw, &snap) != nil {
+		return out
+	}
+	now := s.now().UTC()
+	if snap.Sources.Inventory.Status != "fresh" || snap.Sources.Allocations.Status != "fresh" ||
+		snap.Sources.Inventory.FreshUntil == nil || snap.Sources.Allocations.FreshUntil == nil ||
+		now.After(parseRFC3339(snap.Sources.Inventory.FreshUntil)) || now.After(parseRFC3339(snap.Sources.Allocations.FreshUntil)) {
+		return out
+	}
+	for _, t := range items {
+		var best *int
+		unknown := false
+		for _, n := range snap.Nodes {
+			if n.Ready == nil || !*n.Ready || n.Cordoned || n.WorkspaceEligible == nil || !*n.WorkspaceEligible ||
+				!n.GPUDevicesComplete || len(n.GPUDevices) == 0 || n.Allocated == nil {
+				if n.Ready != nil && *n.Ready && n.Allocated == nil {
+					unknown = true
+				}
+				continue
+			}
+			match := true
+			for k, v := range t.NodeSelector {
+				if n.Labels[k] != v {
+					match = false
+					break
+				}
+			}
+			if !match {
+				continue
+			}
+			allType := true
+			for _, d := range n.GPUDevices {
+				if d.Model == nil || !strings.EqualFold(strings.TrimSpace(*d.Model), strings.TrimSpace(t.ProductName)) ||
+					d.MemoryTotalBytes == nil || (*d.MemoryTotalBytes != t.MemoryBytes && *d.MemoryTotalBytes != t.NominalMemoryBytes && *d.MemoryTotalBytes != t.VisibleMemoryBytes) {
+					allType = false
+					break
+				}
+			}
+			if !allType {
+				continue
+			}
+			free := len(n.GPUDevices) - int(n.Allocated.GPUCards)
+			if free < 0 {
+				free = 0
+			}
+			if best == nil || free > *best {
+				v := free
+				best = &v
+			}
+		}
+		if best != nil && !unknown {
+			out[t.TypeID] = best
+		}
+	}
+	return out
+}
+
+func parseRFC3339(v *string) time.Time {
+	if v == nil {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339, *v)
+	return t
+}
 
 func (s *Server) handleListGPUTypes(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
 	items, err := s.Store.ListGPUTypes(r.Context())
@@ -24,6 +100,10 @@ func (s *Server) handleListGPUTypes(w http.ResponseWriter, r *http.Request, _ *a
 	}
 	if items == nil {
 		items = []model.GPUType{}
+	}
+	maxNode := s.maxSingleNodeByType(r.Context(), items)
+	for i := range items {
+		items[i].MaxSingleNode = maxNode[items[i].TypeID]
 	}
 	tiers := map[string]any{}
 	for _, tier := range []string{"standard", "premium"} {
@@ -316,6 +396,9 @@ func (s *Server) validateCreationOptions(ctx context.Context, opts []model.Creat
 		}
 		if len(o.GPUTypeIDs) == 0 {
 			return fmt.Errorf("creation option requires a GPU type")
+		}
+		if o.MaxGPUCards < 0 || o.MaxGPUCards > 16 {
+			return fmt.Errorf("creation option max_gpu_cards out of range")
 		}
 		key := string(o.Pool) + "/" + o.TemplateSlug
 		if seen[key] {

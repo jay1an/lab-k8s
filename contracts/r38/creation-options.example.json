@@ -11,7 +11,7 @@
     {"environment_id": "cuda-dev", "version_id": "<ENV_VERSION_UUID>",
      "version_label": "cuda-dev-2026-12", "image_ref": "lab.local/gpu-dev@sha256:<digest>",
      "series": "cuda-dev", "gpu_tiers": ["standard"],
-     "coder_environment_value": "gpu-t4-pytorch-r33"}
+     "coder_environment_value": "gpu-t4-pytorch-r33", "max_gpu_cards": 1}
   ],
   "templates": [
     {"template_id": "<GPU_TEMPLATE_UUID>", "template_version_id": "<GPU_TEMPLATE_VERSION_UUID>",

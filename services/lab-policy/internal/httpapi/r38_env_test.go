@@ -47,7 +47,7 @@ func TestR38AdminCreationOptionsPersistPublishRevoke(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("catalog: %d %s", code, raw)
 	}
-	for _, key := range []string{"creation_options", "lab-gpu-t4", "test-t4-16gb", "gpu-t4-pytorch-r33"} {
+	for _, key := range []string{"creation_options", "lab-gpu-t4", "test-t4-16gb", "gpu-t4-pytorch-r33", "max_gpu_cards"} {
 		if !strings.Contains(string(raw), key) {
 			t.Fatalf("missing %s in %s", key, raw)
 		}
