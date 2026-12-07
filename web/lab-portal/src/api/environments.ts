@@ -40,6 +40,7 @@ export interface GPUType {
   capacity_known: boolean;
   total: number | null;
   available: number | null;
+  max_single_node?: number | null;
   node_selector?: Record<string, string>;
 }
 export type EnvironmentVersionStatus = "draft" | "testing" | "published" | "deprecated" | "revoked";

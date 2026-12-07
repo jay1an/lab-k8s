@@ -37,6 +37,18 @@ describe("R38 按等级申请 GPU", () => {
     expect(screen.getByText(/2 张整卡/)).toBeInTheDocument();
   });
 
+  it("申请 4 张时原值送达，摘要显示 4 张", async () => {
+    state.api.getMe.mockResolvedValue({ ...me, grants: [], subject: { ...me.subject, tier: "basic" } });
+    render(<App />);
+    await screen.findByText("按 GPU 等级申请");
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "four cards" } });
+    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
+    await waitFor(() => expect(state.body).not.toBeNull());
+    expect(state.body.gpu_count).toBe(4);
+    expect(screen.getByText(/4 张整卡/)).toBeInTheDocument();
+  });
+
   it("CPU 表单仍保留 vCPU/内存", async () => {
     window.history.replaceState({}, "", "/lab/requests/new?pool=cpu");
     state.api.getMe.mockResolvedValue({ ...me, pools: [{ id: "cpu", open: true, requires_approval_for: [], max_lease_seconds: 86400 }] });

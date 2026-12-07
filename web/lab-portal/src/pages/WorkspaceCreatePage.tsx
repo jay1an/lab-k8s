@@ -33,17 +33,24 @@ export function WorkspaceCreatePage() {
   const selectedEnv = published.find(({ version }) => version.version_id === environmentId) ?? null;
   const capacity = selected?.available ?? null;
   const granted = activeGrantCount(me, pool);
-  const authItem = authz.data?.items.find((item) => item.pool === pool && (item.state === 'ACTIVE' || item.state === 'SCHEDULED'));
-  const grantRemaining = authItem ? authItem.remaining_cards : granted;
+  const now = Date.now();
+  const authItem = authz.data?.items.find((item) => item.pool === pool && item.state === 'ACTIVE' && new Date(item.valid_from).getTime() <= now && new Date(item.valid_until).getTime() > now);
   const accountRemaining = authz.data ? authz.data.account_remaining_cards : granted;
-  const remainingCards = Math.max(0, Math.min(grantRemaining, accountRemaining));
-  const maxCards = Math.max(0, Math.min(2, capacity ?? 0, remainingCards));
+  const remainingCards = authItem
+    ? Math.max(0, Math.min(authItem.remaining_cards, accountRemaining))
+    : access.kind === 'grant'
+      ? Math.max(0, granted)
+      : access.kind === 'direct'
+        ? Math.max(0, accountRemaining)
+        : 0;
+  const nodeMax = selected?.max_single_node ?? capacity ?? 0;
+  const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards));
   const effectiveCount = Math.min(Math.max(1, gpuCount), Math.max(1, maxCards));
   const canCreate = Boolean(access.allowed && selected && selectedEnv && maxCards > 0 && capacity !== null && capacity >= effectiveCount);
   const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.gpu_count=${effectiveCount}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
   return (
     <>
-      <PageHeader title={`创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`} description="在获授权等级内选择型号、整卡数量（1–2）和兼容环境；CPU/内存从账号现有额度分配。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
+      <PageHeader title={`创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`} description="在获授权等级内选择型号、整卡数量和兼容环境；数量受授权余量、型号单节点容量与模板配置共同限制。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
       {!access.allowed ? (
         <Alert tone="warning" title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}>
           {access.kind === "planned" ? "当前授权还未生效，请等待生效时间。" : access.kind === "expired" ? "授权已到期，请重新申请。" : "请先在资源池申请并等待管理员审批；未获授权的创建会被 Policy 拒绝。"}
@@ -65,7 +72,7 @@ export function WorkspaceCreatePage() {
               {published.map(({ env, version }) => <option key={version.version_id} value={version.version_id}>{env.name} / {version.version_label}</option>)}
             </select>
           </Field>
-          <Field label="整卡数量" hint={`授权上限 ${authItem?.allowed_cards ?? granted} 张，已占 ${authItem?.used_cards ?? 0} 张，有效剩余 ${remainingCards} 张；型号可用 ${capacity ?? "未知"} 张，模板最多 2 张。`} required>
+          <Field label="整卡数量" hint={`授权上限 ${authItem?.allowed_cards ?? granted} 张，已占 ${authItem?.used_cards ?? 0} 张，有效剩余 ${remainingCards} 张；型号跨节点可用 ${capacity ?? "未知"} 张，单节点最多 ${selected?.max_single_node ?? "未知"} 张。`} required>
             <select value={effectiveCount} onChange={(e) => setGpuCount(Number(e.target.value))} disabled={!selected || maxCards === 0}>
               {Array.from({ length: maxCards }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{count} 张</option>)}
             </select>
