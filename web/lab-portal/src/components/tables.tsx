@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { AccessRequest, Grant } from '../api/types'
 import { formatSpec } from '../api/client'
 import { gpuRequestLabel, grantGPUType } from '../api/gpu'
+import { grantTierView, requestTierView, tierLabel } from '../lib/gpu_display'
 import { useGPUTypes } from '../hooks/useGPUTypes'
 import { formatDateTime, formatDuration, grantStateLabel, poolLabel, requestStatusLabel, shortId } from '../lib/format'
 import { copy } from '../i18n/zh'
@@ -84,7 +85,7 @@ export function RequestTable({
                 <div className="cell-sub">{formatDateTime(request.created_at)}</div>
               </td>
               <td>{poolLabel(request.pool)}</td>
-              <td>{formatSpec(request.spec)}</td>
+              <td>{requestTierView(request) ? <><span>{tierLabel(requestTierView(request)!)}</span><div className="cell-sub">型号在创建时选择</div></> : formatSpec(request.spec)}</td>
               <td>{formatDuration(request.duration_seconds)}</td>
               <td>
                 <Pill tone={requestTone(request.status)}>{requestStatusLabel(request.status)}</Pill>
@@ -150,12 +151,11 @@ export function GrantTable({
                 ) : null}
               </td>
               <td>{poolLabel(grant.spec.pool)}</td>
-              <td>{formatSpec(grant.spec.max_spec)}{grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium > 0 ? <div className="cell-sub">{gpuRequestLabel(grantGPUType(grant), grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium, gpuTypes.get(grantGPUType(grant) ?? ''))}</div> : null}</td>
+              <td>{grantTierView(grant) ? <><span>{tierLabel(grantTierView(grant)!)}</span><div className="cell-sub">型号在创建时选择</div></> : <>{formatSpec(grant.spec.max_spec)}{grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium > 0 ? <div className="cell-sub">{gpuRequestLabel(grantGPUType(grant), grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium, gpuTypes.get(grantGPUType(grant) ?? ''))}</div> : null}</>}</td>
               <td>{formatDateTime(grant.valid_from)}</td>
               <td>{formatDateTime(grant.valid_until)}</td>
               <td>
-                {copy.grants.uses(grant.uses_consumed, grant.spec.max_uses)}
-                <div className="cell-sub">{copy.grants.concurrent(grant.spec.max_concurrent)}</div>
+                {grantTierView(grant) ? <span className="muted">按有效期内卡数占用</span> : <>{copy.grants.uses(grant.uses_consumed, grant.spec.max_uses)}<div className="cell-sub">{copy.grants.concurrent(grant.spec.max_concurrent)}</div></>}
               </td>
               <td>
                 <Pill tone={grantTone(grant.state)}>{grantStateLabel(grant.state)}</Pill>

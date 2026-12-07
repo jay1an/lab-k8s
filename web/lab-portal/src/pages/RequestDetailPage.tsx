@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { formatSpec } from '../api/client'
 import { gpuRequestLabel, requestGPUType } from '../api/gpu'
+import { requestTierView, tierLabel } from '../lib/gpu_display'
 import { useGPUTypes } from '../hooks/useGPUTypes'
 import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
@@ -66,7 +67,7 @@ export function RequestDetailPage() {
               </div>
               <div className="definition">
                 <dt>{copy.requestDetail.spec}</dt>
-                <dd>{formatSpec(state.data.spec)}</dd>
+                <dd>{requestTierView(state.data) ? <>{tierLabel(requestTierView(state.data)!)}<div className="cell-sub">型号在创建时选择</div></> : formatSpec(state.data.spec)}</dd>
               </div>
               {state.data.spec.gpu_standard + state.data.spec.gpu_premium > 0 ? (
                 <div className="definition">

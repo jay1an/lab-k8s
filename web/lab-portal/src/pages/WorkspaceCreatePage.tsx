@@ -4,7 +4,7 @@ import { Alert, Field, PageHeader, Section, Skeleton } from "../components/ui";
 import { usePortal } from "../portal/PortalProvider";
 import { useAsync } from "../hooks/useAsync";
 import { r15Client } from "../api/r15-adapter";
-import { formatBytes } from "../lib/format";
+import { formatBytes, formatDateTime } from "../lib/format";
 import type { GPUType } from "../api/environments";
 import { poolAccess } from "../lib/pool_access";
 import { activeGrantCount } from "../api/gpu";
@@ -90,7 +90,9 @@ export function WorkspaceCreatePage() {
         {selectedEnv ? <p className="muted small">环境：{selectedEnv.env.name} / {selectedEnv.version.version_label} · Coder 参数 {selectedEnv.option.coder_environment_value}</p> : null}
       </Section>
       <Section title="账号额度" description="CPU/内存使用账号现有额度；不会因 GPU 授权提高长期额度。">
-        <p className="muted small">CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
+        <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
+        <p className="muted small">账号 GPU：上限 {poolView?.account_limit_cards ?? "未知"} 张 · 已占 {poolView ? poolView.account_used_cards + poolView.account_reserved_cards : "未知"} 张 · 可用 {poolView?.remaining_cards ?? "未知"} 张</p>
+        <p className="muted small">本等级授权：上限 {authItem?.allowed_cards ?? granted} 张 · 已占 {authItem?.used_cards ?? 0} 张 · 剩余 {remainingCards} 张{authItem?.valid_until ? ` · 到期 ${formatDateTime(authItem.valid_until)}` : ""}</p>
         <p className="quota-footnote">创建由官方 Coder 模板执行，CPU/内存规格在 Coder 表单按账号额度选择；门户不写入固定规格。</p>
       </Section>
       {canCreate ? <a className="btn btn-primary" href={templateUrl}>在 Coder 中创建</a> : <button className="btn btn-primary" disabled>在 Coder 中创建</button>}

@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ApiError } from '../../api'
-import type { AccessRequest } from '../../api/types'
+import type { AccessRequest, AdminUser } from '../../api/types'
 import { formatSpec } from '../../api/client'
 import { gpuRequestLabel, requestGPUType, requestGpuCount } from '../../api/gpu'
+import { requestTierView, tierLabel } from '../../lib/gpu_display'
 import { useGPUTypes } from '../../hooks/useGPUTypes'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
@@ -28,6 +29,8 @@ export function AdminApprovalsPage() {
   const [reason, setReason] = useState('')
   const [validFrom, setValidFrom] = useState('')
   const [approveCount, setApproveCount] = useState(1)
+  const [requester, setRequester] = useState<AdminUser | null>(null)
+  const [requesterError, setRequesterError] = useState<unknown>(null)
   const [validUntil, setValidUntil] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -50,6 +53,26 @@ export function AdminApprovalsPage() {
     setError(null)
     setBusy(false)
   }
+  useEffect(() => {
+    if (!selected || mode !== 'approve') return
+    let active = true
+    setRequester(null)
+    setRequesterError(null)
+    api.adminGetUser(selected.subject_id).then((user) => {
+      if (!active) return
+      setRequester(user)
+      const limit = selected.pool === 'gpu-premium' ? user.limits.gpu_premium : user.limits.gpu_standard
+      if (limit != null) setApproveCount((count) => Math.max(1, Math.min(count, limit, requestGpuCount(selected))))
+    }).catch((reason) => {
+      if (!active) return
+      setRequesterError(reason)
+    })
+    return () => { active = false }
+  }, [selected, mode, api])
+
+  const accountLimit = requester ? (selected?.pool === 'gpu-premium' ? requester.limits.gpu_premium : requester.limits.gpu_standard) : null
+  const limitKnown = requester !== null && accountLimit != null
+  const maxApprove = limitKnown ? Math.max(0, Math.min(requestGpuCount(selected!), accountLimit!)) : selected ? requestGpuCount(selected) : 1
 
   const submit = async () => {
     if (!selected) return
@@ -68,7 +91,7 @@ export function AdminApprovalsPage() {
             valid_from: new Date(validFrom).toISOString(),
             valid_until: new Date(validUntil).toISOString(),
             reason: reason.trim(),
-            ...((selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? { gpu_count: Math.max(1, Math.min(approveCount, requestGpuCount(selected))) } : {}),
+            ...((selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? { gpu_count: Math.max(1, Math.min(approveCount, requestGpuCount(selected), limitKnown ? maxApprove : requestGpuCount(selected))) } : {}),
           },
           crypto.randomUUID(),
         )
@@ -129,7 +152,7 @@ export function AdminApprovalsPage() {
                     <span className="muted small"> @{request.subject?.username ?? request.subject_id.slice(0, 8)}</span>
                   </h3>
                   <p className="muted">
-                    {poolLabel(request.pool)} · {request.pool === 'gpu-standard' ? `GPU 等级：标准 · 卡数：${requestGpuCount(request)}` : request.pool === 'gpu-premium' ? `GPU 等级：高级 · 卡数：${requestGpuCount(request)}` : formatSpec(request.spec)}{request.spec.gpu_standard + request.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(request), request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(requestGPUType(request) ?? ''))}` : ''} · {formatDuration(request.duration_seconds)}
+                    {poolLabel(request.pool)} · {requestTierView(request) ? tierLabel(requestTierView(request)!) : formatSpec(request.spec)}{requestTierView(request) ? '' : request.spec.gpu_standard + request.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(request), request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(requestGPUType(request) ?? ''))}` : ''} · {formatDuration(request.duration_seconds)}
                   </p>
                   <p className="queue-reason">{request.reason || '未填写用途。'}</p>
                 </div>
@@ -153,7 +176,7 @@ export function AdminApprovalsPage() {
       {selected ? (
         <Modal
           title={mode === 'approve' ? copy.admin.approveTitle : copy.admin.rejectTitle}
-          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${selected.pool === 'gpu-standard' ? `GPU 等级：标准 · 卡数：${requestGpuCount(selected)}` : selected.pool === 'gpu-premium' ? `GPU 等级：高级 · 卡数：${requestGpuCount(selected)}` : formatSpec(selected.spec)}${selected.spec.gpu_standard + selected.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(selected), selected.spec.gpu_standard + selected.spec.gpu_premium, gpuTypes.get(requestGPUType(selected) ?? ''))}` : ''}`}
+          description={`${selected.subject?.username ?? selected.subject_id.slice(0, 8)} · ${poolLabel(selected.pool)} · ${requestTierView(selected) ? tierLabel(requestTierView(selected)!) : formatSpec(selected.spec)}${requestTierView(selected) ? '' : selected.spec.gpu_standard + selected.spec.gpu_premium > 0 ? ` · ${gpuRequestLabel(requestGPUType(selected), selected.spec.gpu_standard + selected.spec.gpu_premium, gpuTypes.get(requestGPUType(selected) ?? ''))}` : ''}`}
           onClose={close}
           footer={
             <>
@@ -202,10 +225,12 @@ export function AdminApprovalsPage() {
                 </Field>
               </div>
               {(selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? (
-                <Field label="批准 GPU 卡数" hint={`申请 ${requestGpuCount(selected)} 张，可批准更小数量。`} required>
-                  <input type="number" min={1} max={requestGpuCount(selected)} value={approveCount} onChange={(event) => setApproveCount(Number(event.target.value))} />
+                <Field label="批准 GPU 卡数" hint={limitKnown ? `申请 ${requestGpuCount(selected)} 张 · 账号上限 ${accountLimit} 张；可批准更小数量。` : `申请 ${requestGpuCount(selected)} 张；账号上限无法核实，后端会再次校验。`} required>
+                  <input type="number" min={1} max={limitKnown ? maxApprove : requestGpuCount(selected)} value={approveCount} onChange={(event) => setApproveCount(Number(event.target.value))} disabled={requesterError != null} />
                 </Field>
               ) : null}
+              {requesterError ? <Alert tone="warning" title="无法核实账号上限">管理员用户详情读取失败；不会用猜测值截断，后端并发变化时以 409 为准。</Alert> : null}
+              {limitKnown && requestGpuCount(selected) > accountLimit! ? <Alert tone="warning" title={`账号上限 ${accountLimit} 张`}>账号上限 {accountLimit} 张，调整账号额度后可批准更多；当前最多批准 {maxApprove} 张。</Alert> : null}
               <Alert tone="info" title={copy.admin.approveInfoTitle}>
                 {copy.admin.approveInfoBody}
               </Alert>
@@ -221,6 +246,7 @@ export function AdminApprovalsPage() {
           <Field label={copy.admin.decisionReason} required>
             <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
+          {error instanceof ApiError && error.code === 'QUOTA_EXCEEDED' && (error.details as { reason?: string } | null)?.reason === 'approved_gpu_count_exceeds_account_limit' ? <Alert tone="warning" title="批准数量超过账号上限">账号上限 {(error.details as { account_limit_cards?: number }).account_limit_cards ?? '未知'} 张；请调整账号额度或减少批准数量。</Alert> : null}
           {error ? <ErrorState error={error} compact /> : null}
         </Modal>
       ) : null}
