@@ -19,8 +19,9 @@
   "active_version_snapshot": "TO_FILL_FROM_CODER_TEMPLATE_VERSION",
   "previous_active_version": "TO_FILL_BEFORE_ROLLOUT",
   "rollback": {
-    "profile": "profiles/lab-gpu-standard-r39.tfvars",
-    "max_gpu_cards": 2,
-    "note": "pilot whitelist profile; restore previous Coder version and this profile if release must be reverted"
+    "mode": "restore-live-snapshot",
+    "profile": "profiles/lab-gpu-standard-r38.tfvars",
+    "max_gpu_cards": 1,
+    "note": "Restore the previously active Coder version and its saved environment mapping."
   }
 }

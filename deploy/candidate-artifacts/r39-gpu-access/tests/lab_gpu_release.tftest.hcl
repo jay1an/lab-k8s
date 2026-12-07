@@ -67,11 +67,11 @@ run "release_approved_one_card" {
     values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
   }
   assert {
-    condition = length(data.external.lab_policy_admit) == 1
+    condition     = length(data.external.lab_policy_admit) == 1
     error_message = "release gate must be invoked"
   }
   assert {
-    condition = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].resources[0].limits["nvidia.com/gpu"] == "1"
+    condition     = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].resources[0].limits["nvidia.com/gpu"] == "1"
     error_message = "approved one-card start must request one GPU"
   }
 }
@@ -108,7 +108,7 @@ run "release_approved_two_cards" {
     values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
   }
   assert {
-    condition = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].resources[0].limits["nvidia.com/gpu"] == "2"
+    condition     = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].resources[0].limits["nvidia.com/gpu"] == "2"
     error_message = "approved two-card start must request two GPUs in one Pod"
   }
 }
@@ -144,7 +144,7 @@ run "release_cpu_member" {
     values = { result = { build_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } }
   }
   assert {
-    condition = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].runtime_class_name == null
+    condition     = kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].runtime_class_name == null
     error_message = "CPU start must stay CPU without the GPU RuntimeClass"
   }
 }

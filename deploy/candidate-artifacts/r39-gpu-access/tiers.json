@@ -50,6 +50,7 @@
     },
     {
       "slug": "lab-gpu-t4-release",
+      "template_slug": "lab-gpu-t4",
       "profile": "profiles/lab-gpu-t4-release.tfvars",
       "archive": "lab-gpu-t4-release.tar.gz",
       "gpu_pool": "gpu-standard",
