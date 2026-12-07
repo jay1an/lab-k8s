@@ -2,6 +2,8 @@
 
 固定候选 `36f6838`，含 W2 `15b0b80`、W3 `24b9783`、W4 `e5da1b6` 和三份报告。此前的 `8599d45` 是需求记录。现网仍运行单卡版本。
 
+后续修订已合流到 `eed7b42`，最新验收结果和派工见 [R39F 复核](COORDINATOR-R39F.md)。
+
 隔离 PostgreSQL 验证四张申请可原样提交并部分批准三张。原同池累计、跨等级、长期资格、排期及释放复测通过。门户原有和上一轮目标测试共九项通过，类型检查通过。Terraform 四卡请求及超出模板上限拒绝两项通过。
 
 联合复核确认两个接口接线缺口。实际 `/gpu-types` 在两节点各空闲一张时返回总可用两张，缺少 `max_single_node=1`。门户仍以跨等级余额显示长期资格，且计算时遗漏所选模板上限。统筹用两份组件检查复现，分别错误提供第二张和第三张卡。证据为 `target/review-r39-coordinator/r39d-joint-{http-wire,portal,terraform}.log`，复现源码为同目录的 `r39d-catalog-wire_test.go` 和 `r39d-wire-coordinator-probe.test.tsx`。
