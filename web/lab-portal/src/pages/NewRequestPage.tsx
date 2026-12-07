@@ -335,7 +335,7 @@ export function NewRequestPage() {
           </Field>
 
           {form.pool !== 'cpu' ? (
-            <Field label="整卡数量" hint="首版一次 1 张；后续按 W2 授权数量开放。">
+            <Field label="整卡数量" hint="当前每次申请 1 张整卡。">
               <input type="number" value="1" disabled aria-label="整卡数量" />
             </Field>
           ) : null}
