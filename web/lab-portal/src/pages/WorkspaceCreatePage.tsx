@@ -16,6 +16,7 @@ export function WorkspaceCreatePage() {
   const client = r15Client(api);
   const types = useAsync(() => client.listGPUTypes(), [api]);
   const envs = useAsync(() => client.listEnvironments(), [api]);
+  const authz = useAsync(() => (api.getGpuAuthorizations ? api.getGpuAuthorizations() : Promise.resolve(null)), [api]);
   const [typeId, setTypeId] = useState("");
   const [environmentId, setEnvironmentId] = useState("");
   const [gpuCount, setGpuCount] = useState(1);
@@ -32,9 +33,13 @@ export function WorkspaceCreatePage() {
   const selectedEnv = published.find(({ version }) => version.version_id === environmentId) ?? null;
   const capacity = selected?.available ?? null;
   const granted = activeGrantCount(me, pool);
-  const maxCards = Math.max(1, Math.min(2, capacity ?? 0, granted || 1));
-  const effectiveCount = Math.min(Math.max(1, gpuCount), maxCards);
-  const canCreate = Boolean(access.allowed && selected && selectedEnv && capacity !== null && capacity >= effectiveCount);
+  const authItem = authz.data?.items.find((item) => item.pool === pool && (item.state === 'ACTIVE' || item.state === 'SCHEDULED'));
+  const grantRemaining = authItem ? authItem.remaining_cards : granted;
+  const accountRemaining = authz.data ? authz.data.account_remaining_cards : granted;
+  const remainingCards = Math.max(0, Math.min(grantRemaining, accountRemaining));
+  const maxCards = Math.max(0, Math.min(2, capacity ?? 0, remainingCards));
+  const effectiveCount = Math.min(Math.max(1, gpuCount), Math.max(1, maxCards));
+  const canCreate = Boolean(access.allowed && selected && selectedEnv && maxCards > 0 && capacity !== null && capacity >= effectiveCount);
   const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.gpu_count=${effectiveCount}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
   return (
     <>
@@ -60,13 +65,14 @@ export function WorkspaceCreatePage() {
               {published.map(({ env, version }) => <option key={version.version_id} value={version.version_id}>{env.name} / {version.version_label}</option>)}
             </select>
           </Field>
-          <Field label="整卡数量" hint={`授权 ${granted} 张、型号可用 ${capacity ?? "未知"} 张，模板最多 2 张。`} required>
-            <select value={effectiveCount} onChange={(e) => setGpuCount(Number(e.target.value))} disabled={!selected}>
+          <Field label="整卡数量" hint={`授权上限 ${authItem?.allowed_cards ?? granted} 张，已占 ${authItem?.used_cards ?? 0} 张，有效剩余 ${remainingCards} 张；型号可用 ${capacity ?? "未知"} 张，模板最多 2 张。`} required>
+            <select value={effectiveCount} onChange={(e) => setGpuCount(Number(e.target.value))} disabled={!selected || maxCards === 0}>
               {Array.from({ length: maxCards }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{count} 张</option>)}
             </select>
           </Field>
         </div>
         {selected ? <p className="muted small">{selected.product_name} · 显存 {selected.visible_memory_bytes ? formatBytes(selected.visible_memory_bytes) : selected.nominal_memory_bytes ? formatBytes(selected.nominal_memory_bytes) : "未提供"} · 整卡 1 张 · {selected.available} 张可用</p> : null}
+        {authz.data && remainingCards === 0 ? <Alert tone="warning" title="没有剩余卡额度">当前授权有效期内的卡已占满；停止工作区释放后刷新页面，或等待授权到期/重新申请。</Alert> : null}
         {selected && published.length === 0 ? <Alert tone="warning" title="没有兼容环境">该型号没有服务端登记的可创建环境版本；不会用名称猜测兼容性。</Alert> : null}
         {selectedEnv ? <p className="muted small">环境：{selectedEnv.env.name} / {selectedEnv.version.version_label} · Coder 参数 {selectedEnv.option.coder_environment_value}</p> : null}
       </Section>

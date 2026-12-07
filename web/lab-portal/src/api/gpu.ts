@@ -49,3 +49,15 @@ export function activeGrantCount(me: import('./types').Me | null, pool: string):
   if (!grant) return 0;
   return Math.max(1, (grant.spec.max_spec.gpu_standard ?? 0) + (grant.spec.max_spec.gpu_premium ?? 0));
 }
+
+export interface GPUAuthorizationItem {
+  grant_id: string; pool: string; gpu_tier?: string;
+  allowed_cards: number; used_cards: number; remaining_cards: number;
+  state: string; valid_from: string; valid_until: string;
+}
+export interface GPUAuthorizationView {
+  items: GPUAuthorizationItem[];
+  account_limit_cards: number;
+  account_used_cards: number;
+  account_remaining_cards: number;
+}

@@ -10,6 +10,7 @@ import type {
 } from './resources-types'
 import type { Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate, GPUType, GPUTierAvailability } from './environments'
 import type { WorkspaceRuntimeUsage } from './runtime'
+import type { GPUAuthorizationView } from './gpu'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
 import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
 import type {
@@ -103,6 +104,7 @@ export interface PortalApi {
   listMyWorkspaces(params?: WorkspaceListParams): Promise<WorkspaceList>
   getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections>
   getWorkspaceUsage?(workspaceId: string): Promise<WorkspaceRuntimeUsage>
+  getGpuAuthorizations?(): Promise<GPUAuthorizationView>
   listGPUTypes?(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }>
   listEnvironments?(): Promise<{ items: Environment[] }>
   getEnvironment?(id: string): Promise<Environment>
@@ -391,6 +393,9 @@ export class LiveApi implements PortalApi {
   }
   getWorkspaceUsage(workspaceId: string): Promise<WorkspaceRuntimeUsage> {
     return this.request<WorkspaceRuntimeUsage>('GET', `/workspaces/${encodeURIComponent(workspaceId)}/usage`)
+  }
+  getGpuAuthorizations(): Promise<GPUAuthorizationView> {
+    return this.request<GPUAuthorizationView>('GET', '/me/gpu-authorizations')
   }
 
   listGPUTypes(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }> { return this.request('GET', '/gpu-types') }

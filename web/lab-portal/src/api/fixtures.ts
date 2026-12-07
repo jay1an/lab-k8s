@@ -691,6 +691,11 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       return resourceSnapshot(scenario)
     },
 
+    async getGpuAuthorizations(): Promise<import('./gpu').GPUAuthorizationView> {
+      await sleep()
+      return { items: [], account_limit_cards: 2, account_used_cards: 0, account_remaining_cards: 2 }
+    },
+
     async listGPUTypes(): Promise<{ items: import('./environments').GPUType[]; tiers: Record<string, import('./environments').GPUTierAvailability> }> {
       await sleep()
       return {
