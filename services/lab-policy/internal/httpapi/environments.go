@@ -36,11 +36,12 @@ func (s *Server) maxSingleNodeByType(ctx context.Context, items []model.GPUType)
 			Allocated map[string]json.RawMessage `json:"allocated"`
 		} `json:"nodes"`
 	}
-	_ = json.Unmarshal(raw, &presence)
+	if json.Unmarshal(raw, &presence) != nil {
+		return out
+	}
 	allocKnown := map[string]bool{}
 	for _, n := range presence.Nodes {
-		_, ok := n.Allocated["gpu_cards"]
-		allocKnown[n.Name] = ok
+		allocKnown[n.Name] = isNumber(n.Allocated["gpu_cards"])
 	}
 	now := s.now().UTC()
 	if snap.Sources.Inventory.Status != "fresh" || snap.Sources.Allocations.Status != "fresh" ||
@@ -77,7 +78,7 @@ func (s *Server) maxSingleNodeByType(ctx context.Context, items []model.GPUType)
 			if !allType {
 				continue
 			}
-			if n.Allocated == nil || !allocKnown[n.Name] {
+			if n.Allocated == nil || !allocKnown[n.Name] || n.Allocated.GPUCards < 0 {
 				unknown = true
 				continue
 			}
@@ -158,17 +159,11 @@ func normalizeCreationOptions(env *model.Environment) {
 	for vi := range env.Versions {
 		for oi := range env.Versions[vi].CreationOptions {
 			o := &env.Versions[vi].CreationOptions[oi]
-			if o.MaxGPUCards != nil {
-				continue
+			if o.MaxGPUCards == nil && o.Pool == model.PoolGPUStandard && o.TemplateSlug == "lab-gpu-t4" {
+				// The published legacy T4 template has a verified single-card option.
+				v := 1
+				o.MaxGPUCards = &v
 			}
-			v := 0
-			switch o.TemplateSlug {
-			case "lab-gpu-t4":
-				v = 1
-			case "lab-gpu-t4-future4":
-				v = 4
-			}
-			o.MaxGPUCards = &v
 		}
 	}
 }
@@ -181,6 +176,9 @@ func (s *Server) handleListEnvironments(w http.ResponseWriter, r *http.Request, 
 	}
 	if items == nil {
 		items = []model.Environment{}
+	}
+	for i := range items {
+		normalizeCreationOptions(&items[i])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

@@ -64,6 +64,10 @@ func TestR39GPUTypesUnknownWhenAllocationMissingOrStale(t *testing.T) {
 			n := doc["nodes"].([]any)[0].(map[string]any)
 			n["allocated"] = map[string]any{"cpu_millis": 0, "memory_bytes": 0}
 		}},
+		{"null-cards", func(doc map[string]any) {
+			n := doc["nodes"].([]any)[0].(map[string]any)
+			n["allocated"].(map[string]any)["gpu_cards"] = nil
+		}},
 		{"stale", func(doc map[string]any) {
 			doc["sources"].(map[string]any)["inventory"].(map[string]any)["status"] = "stale"
 		}},

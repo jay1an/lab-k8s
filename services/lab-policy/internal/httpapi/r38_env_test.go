@@ -52,6 +52,13 @@ func TestR38AdminCreationOptionsPersistPublishRevoke(t *testing.T) {
 			t.Fatalf("missing %s in %s", key, raw)
 		}
 	}
+	if !strings.Contains(string(raw), `"max_gpu_cards":1`) {
+		t.Fatalf("legacy single-card environment detail: %s", raw)
+	}
+	code, raw = e.userDo(t, "GET", "/api/v2/lab/platform/environments", memberTok, nil)
+	if code != 200 || !strings.Contains(string(raw), `"max_gpu_cards":1`) {
+		t.Fatalf("legacy single-card environment catalog: %d %s", code, raw)
+	}
 	if code, _ := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/gpu-dev/versions/"+created.VersionID.String()+"/status", adminTok, map[string]any{"status": "revoked", "reason": "r38c test"}); code != 200 {
 		t.Fatalf("revoke: %d", code)
 	}

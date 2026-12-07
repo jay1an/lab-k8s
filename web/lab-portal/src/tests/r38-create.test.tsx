@@ -79,6 +79,22 @@ describe("R38 GPU 创建页", () => {
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_count=4"));
   });
 
+  it.each([null, 0])("旧模板容量缺省允许一张，显式零禁用（%s）", async (maxGpuCards) => {
+    state.api.listGPUTypes.mockResolvedValue({ items: [{ ...t4, max_single_node: 2 }] });
+    state.api.listEnvironments.mockResolvedValue({ items: [{ ...env, versions: [{ ...version, creation_options: [{ ...version.creation_options[0]!, max_gpu_cards: maxGpuCards }] }] }] });
+    render(<App />);
+    await screen.findByRole("option", { name: /Tesla T4/ });
+    fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
+    await screen.findByRole("option", { name: /CUDA 开发/ });
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
+    if (maxGpuCards === null) {
+      expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_count=1"));
+    } else {
+      expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();
+    }
+    expect(screen.queryByRole("option", { name: "2 张" })).not.toBeInTheDocument();
+  });
+
   it("无授权显示申请提示但不会假创建", async () => {
     state.api.getMe.mockResolvedValue({ ...me, subject: { ...me.subject, tier: "basic" }, grants: [] });
     render(<App />);
