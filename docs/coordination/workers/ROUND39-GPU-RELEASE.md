@@ -16,6 +16,12 @@ W2、W3 同时发。两份交付由统筹审查和合流，发出明确的验收
 
 正式 profile 的 GPU 启动须在创建 Pod 前取得完整的服务端准入结果。用 Terraform 测试验证已授权的一张和两张、账号无授权、预算不足、服务端拒绝、输入不完整以及旧工作区的停止和回收。在输出物中提供 `max_gpu_cards=2` 的环境登记信息，以及原活跃版本、环境映射的快照和回退所需字段。打包时提供 Coder 可解包的目录条目。现场 `r39g-t4-two-pilot` 第一次导入曾因目录条目缺失失败，参考 `docs/reports/COORDINATOR-R39G-PILOT.md`。交产品提交、Terraform fmt/validate/目标测试和 `docs/reports/W3-R39-RELEASE.md`。
 
-## W5 · 收到统筹的合流提交后再发
+## W5 · 现在可发
 
-沿用已有验收工作树，使用统筹给出的确切提交。先核对 W2 的实际 Policy 配额响应能在 Runtime 渲染出 4 张上限，且 2+1 用量、第四张拒绝和回收结果正确。再按 W3 的实际发布 profile 测已授权和未获授权的账户，对照模板的环境注册数据、新旧版本兼容、拒绝产生实际工作负载及旧工作区的退出。用隔离库、真实 HTTP 和 Terraform 目标测试完成验收，复用已通过的现场 CUDA/NCCL 证据。交 `docs/reports/W5-R39-RELEASE.md`，写明版本、精确命令、通过/失败项和实际环境。由统筹安排现场滚动更新，验证后再提升 `lab-gpu-t4` 的普通用户默认版本。
+沿用已有验收工作树，固定中央提交 `0ef48c89fdff3883b6f3a52fdab9d7891036182d`。这一提交已含 W2 配额修订、W3 正式 profile 和统筹回退与负例校准。复用隔离 PostgreSQL、实际 Policy HTTP 和 Terraform 缓存。
+
+- 从 Policy 实际响应到 Runtime 的 `ResourceQuota` 渲染，复测账号上限 4、授权 3 时投影 4，已获批的 2+1 可用，第 4 张拒绝，停止回收归零。旧型号权限兼容，两个 GPU 等级分开。
+- 使用 `deploy/candidate-artifacts/r39-gpu-access/profiles/lab-gpu-t4-release.tfvars` 及其实际归档。确认发布复用现有 `lab-gpu-t4`，目录登记 `max_gpu_cards=2`，有授权可选 1/2 张。无授权、额度不足、服务端拒绝、返回有效 JSON 但缺 Home 标识均在准备工作负载前失败。执行 `sh tests/test_release_negatives.sh` 核对对应错误，复测已存在工作区的停止路径。
+- 核对正式 profile 归档目录和环境映射。回退按统筹保存的当前线上版本及环境快照，当前是单卡。中央 `target/review-r39-coordinator/r39-release-archive-path.txt` 指向实测归档，`r39-release-rollback-readback.json` 保存基线。
+
+交 `docs/reports/W5-R39-RELEASE.md`，写明固定提交、命令和结果。复用 [已有实卡及 NCCL 证据](../../reports/COORDINATOR-R39G-LIVE.md)，现场更新及默认版本切换由统筹执行。
