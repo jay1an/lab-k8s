@@ -8,6 +8,8 @@
 
 证据 `target/review-r39-coordinator/r39g-{policy,portal,portal-build,template}.log`。W5 的工作区结果见同目录 `w5-r39-coder-workspaces.json`，本阶段说明见 [W5 报告](W5-R39.md)。
 
-## 仅发 W5 · 最终隔离验收
+W5 最终报告核对通过。`6af306e` 的正式 API 和账本目标检查、九项现有门户回归及四项 Terraform 试算均有隔离证据。旧探针把显式 `max_gpu_cards: 0` 当作缺省并等待创建链接，候选版的明确语义为禁用，更新后的探针已覆盖两者。W5 保存的 Coder 作业继续作为上一版合成工作负载的启停证据。正式 W3 模板在 Coder 内的构建和实际调度仍待联合试点。
+
+## W5 本轮验收要求
 
 沿用原验收工作树，固定 `6af306e87f555ee163624371d1467511781cbea2`。复用上一轮独立 PostgreSQL、Policy 和 Coder 2.38.7 环境。上轮已核对合成工作负载启停，本轮补两条接线。第一条用实际 Policy 的 `/gpu-types` 和 `/environments` 响应驱动门户，验证旧单卡、明确零卡、未知单节点容量、两节点各一张、显式两卡模板上限和模拟单节点四卡。第二条用 W3 的 `deploy/candidate-artifacts/r39-gpu-access` 双卡模板接上官方 Coder 和隔离 Policy，验证获批三张后生成两个工作区 2+1 的请求，停止后账本归零。用隔离的 Kubernetes 目标或合成接口检查工作负载规格，明确标注来源。提交 `docs/reports/W5-R39.md`，附 ref、实际 API 结果、Coder 作业与余额证据。若缺隔离运行依赖，记录精确步骤和阻塞信息。实际 T4 调度和部署留给现场验收。
