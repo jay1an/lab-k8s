@@ -9,6 +9,7 @@ def main():
         expected={
             "lab-cpu-small":(("gpu_model","\"none\""),("available_gpu_count","0")),
             "lab-gpu-standard":(("gpu_pool","\"gpu-standard\""),("approved_gpu_type_ids","\"tesla-t4-16gb\"")),
+            "lab-gpu-standard-future4":(("available_gpu_count","4"),("gpu_model","\"Tesla-T4\"")),
             "lab-gpu-premium":(("gpu_pool","\"gpu-premium\""),("template_enabled","false")),
         }
         for name, needles in expected.items():

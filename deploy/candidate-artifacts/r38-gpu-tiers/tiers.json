@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "source": "W3 trusted template profiles",
+  "notes": "gpu_count_options are generated from available_gpu_count; actual single-Pod placement still depends on one eligible node.",
+  "templates": [
+    {"slug":"lab-cpu-small","profile":"profiles/cpu-small-r38.tfvars","archive":"lab-cpu-small.tar.gz","gpu_pool":null,"approved_gpu_type_ids":[],"gpu_count_options":[0],"max_gpu_cards":0,"simulated":false},
+    {"slug":"lab-gpu-t4","profile":"profiles/lab-gpu-standard-r38.tfvars","archive":"lab-gpu-standard.tar.gz","gpu_pool":"gpu-standard","approved_gpu_type_ids":["tesla-t4-16gb"],"gpu_count_options":[0,1],"max_gpu_cards":1,"simulated":false},
+    {"slug":"lab-gpu-t4-future4","profile":"profiles/lab-gpu-standard-future4.tfvars","archive":"lab-gpu-standard-future4.tar.gz","gpu_pool":"gpu-standard","approved_gpu_type_ids":["tesla-t4-16gb"],"gpu_count_options":[0,1,2,3,4],"max_gpu_cards":4,"simulated":true,"note":"offline future single node with 4 T4; not current hardware"},
+    {"slug":"lab-gpu-premium","profile":"profiles/lab-gpu-premium-r38.tfvars","archive":"lab-gpu-premium.tar.gz","gpu_pool":"gpu-premium","approved_gpu_type_ids":["rtx-4090-24gb"],"gpu_count_options":[0],"max_gpu_cards":0,"simulated":true,"note":"no registered premium device"}
+  ]
+}

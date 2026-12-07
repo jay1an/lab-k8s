@@ -70,3 +70,19 @@ premium hardware remain a joint release dependency.
 
 RuntimeClass/node label files are under `cluster/`; apply only from the
 operator terminal.
+
+## R39D 容量来源（W4）
+
+`tiers.json` 是 W3 给 W4 的受控模板容量来源：每个 slug 的
+`gpu_count_options`、`max_gpu_cards`、pool、批准型号和 profile/archive 都在此列出。
+Coder 表单选项由 profile 的 `available_gpu_count` 生成；W4 只展示实际有效的模板
+选项，不能按池总量推算单 Pod 上限。
+
+- 现网 T4 标准 profile：0/1；
+- R39 多卡 profile：0/1/2（在 `r39-gpu-access`）；
+- `lab-gpu-standard-future4`：0..4，标记 `simulated:true`，仅用于未来单节点四卡的
+  离线正例，不代表现网容量；
+- 高级 profile：0 且关闭。
+
+同一型号两台节点可分别容纳两个单卡工作区，但一个 2 卡 Pod 不能由两台各一张拼成；
+多卡 Pod 只有一个 `nvidia.com/gpu` 请求和一个型号 selector。
