@@ -17,6 +17,9 @@ func r39Grant(t *testing.T, st *store.PG, admin, gpuTpl uuid.UUID, requested, ap
 	if _, err := st.EnsureSubject(ctx, u, "r39-"+u.String()[:8], ""); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE budgets SET gpu_standard=4 WHERE coder_user_id=$1`, u); err != nil {
+		t.Fatal(err)
+	}
 	readyHome(t, st, u)
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard,
 		Spec: model.Spec{GPUStandard: requested}, GPUScope: "tier", DurationSeconds: 3600, Reason: "r39", Now: time.Now().UTC()})

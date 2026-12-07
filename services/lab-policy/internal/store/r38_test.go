@@ -32,6 +32,9 @@ func TestR38TierGrantAndTypeSpecificCompatibility(t *testing.T) {
 	if _, err := st.EnsureSubject(ctx, u, "r38-tier", ""); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.Pool().Exec(ctx, `UPDATE budgets SET gpu_standard=2 WHERE coder_user_id=$1`, u); err != nil {
+		t.Fatal(err)
+	}
 	readyHome(t, st, u)
 	spec := model.Spec{GPUStandard: 1}
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard,

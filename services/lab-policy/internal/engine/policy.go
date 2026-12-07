@@ -170,12 +170,10 @@ func Evaluate(in AdmissionInput) Decision {
 	// A grant raises the ceiling by its own max spec for the duration of the
 	// grant; it never raises it to infinity.
 	acct := in.Account
-	if grantID != nil {
-		if tierGrant {
-			acct = in.Account.WithGPUHeadroom(grantSpec)
-		} else {
-			acct = in.Account.WithHeadroom(grantSpec)
-		}
+	if grantID != nil && !tierGrant {
+		// Legacy type-specific grants keep their historical full-spec headroom.
+		// A tier grant authorizes cards but never raises the account hard cap.
+		acct = in.Account.WithHeadroom(grantSpec)
 	}
 	if err := acct.CheckReserve(in.Spec, in.AddsWorkspace); err != nil {
 		return deny(err)

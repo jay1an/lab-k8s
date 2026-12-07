@@ -256,11 +256,11 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	if r.GPUScope == "tier" {
 		var existing int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM grants WHERE subject_id=$1 AND pool_id=$2 AND gpu_scope='tier'
-			AND revoked_at IS NULL AND valid_from <= $3 AND valid_until > $3`, r.SubjectID, r.Pool, in.Now).Scan(&existing); err != nil {
+			AND revoked_at IS NULL AND valid_from < $4 AND valid_until > $3`, r.SubjectID, r.Pool, in.ValidFrom, in.ValidUntil).Scan(&existing); err != nil {
 			return nil, nil, err
 		}
 		if existing > 0 {
-			return nil, nil, model.NewError(model.CodeConflict, "an active tier grant already exists; revoke or let it expire before approving another")
+			return nil, nil, model.NewError(model.CodeConflict, "a tier grant already overlaps this validity window; revoke it or choose a non-overlapping window")
 		}
 	}
 
