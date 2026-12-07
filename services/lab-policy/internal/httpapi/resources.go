@@ -119,7 +119,7 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 		it.TemplateVersionID = &templateVersion
 		it.TemplateOutdated = outdated
 		b, err := s.Store.LatestBinding(r.Context(), it.ID)
-		if err != nil || b.CoderUserID != id.SubjectID || b.BuildID == nil ||
+		if err != nil || b == nil || b.CoderUserID != id.SubjectID || b.BuildID == nil ||
 			*b.BuildID != buildID || b.TemplateVersionID != templateVersion {
 			continue
 		}

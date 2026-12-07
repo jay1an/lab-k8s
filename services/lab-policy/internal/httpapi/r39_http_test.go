@@ -22,6 +22,9 @@ func TestR39TierRequestCountAndPartialApprovalOverHTTP(t *testing.T) {
 	if _, err := e.st.EnsureSubject(t.Context(), member, "r39-member", ""); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.st.Pool().Exec(t.Context(), `UPDATE budgets SET gpu_standard=2 WHERE coder_user_id=$1`, member); err != nil {
+		t.Fatal(err)
+	}
 	readyHome(t, e.st, member)
 	code, raw := e.userDo(t, "POST", "/api/v2/lab/platform/requests", memberTok, map[string]any{
 		"pool": "gpu-standard", "gpu_tier": "standard", "gpu_count": 2, "duration_seconds": 3600, "reason": "two cards",

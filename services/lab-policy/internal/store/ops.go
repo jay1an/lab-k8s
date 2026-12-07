@@ -254,6 +254,32 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		return nil, nil, err
 	}
 	if r.GPUScope == "tier" {
+		count := in.GPUCount
+		if count == 0 {
+			count = r.Spec.GPUStandard + r.Spec.GPUPremium
+		}
+		var limit *int
+		if r.Pool == model.PoolGPUPremium {
+			if err := tx.QueryRow(ctx, `SELECT gpu_premium FROM budgets WHERE coder_user_id=$1`, r.SubjectID).Scan(&limit); err != nil {
+				return nil, nil, err
+			}
+		} else {
+			if err := tx.QueryRow(ctx, `SELECT gpu_standard FROM budgets WHERE coder_user_id=$1`, r.SubjectID).Scan(&limit); err != nil {
+				return nil, nil, err
+			}
+		}
+		limitCards := 0
+		if limit != nil {
+			limitCards = *limit
+		}
+		if count > limitCards {
+			return nil, nil, model.NewError(model.CodeQuotaExceeded,
+				"approved GPU count exceeds the account pool limit").
+				WithDetail("reason", "approved_gpu_count_exceeds_account_limit").
+				WithDetail("account_limit_cards", limitCards).
+				WithDetail("approved_gpu_count", count).
+				WithDetail("pool", string(r.Pool))
+		}
 		var existing int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM grants WHERE subject_id=$1 AND pool_id=$2 AND gpu_scope='tier'
 			AND revoked_at IS NULL AND valid_from < $4 AND valid_until > $3`, r.SubjectID, r.Pool, in.ValidFrom, in.ValidUntil).Scan(&existing); err != nil {

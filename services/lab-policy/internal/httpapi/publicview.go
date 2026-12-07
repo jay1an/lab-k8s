@@ -62,6 +62,7 @@ type PublicUsageView struct {
 type PublicGrantSpec struct {
 	Pool          model.PoolID `json:"pool"`
 	GPUTier       string       `json:"gpu_tier,omitempty"`
+	GPUScope      string       `json:"gpu_scope,omitempty"`
 	MaxSpec       model.Spec   `json:"max_spec"`
 	MaxUses       int          `json:"max_uses"`
 	MaxConcurrent int          `json:"max_concurrent"`
@@ -228,7 +229,7 @@ func effectiveView(a *engine.Account) PublicUsage {
 func grantView(g model.Grant, now time.Time) PublicGrant {
 	return PublicGrant{
 		ID: g.ID, SubjectID: g.SubjectID, RequestID: g.RequestID,
-		Spec: PublicGrantSpec{Pool: g.Pool, GPUTier: g.GPUTier, MaxSpec: g.MaxSpec, MaxUses: g.MaxUses,
+		Spec: PublicGrantSpec{Pool: g.Pool, GPUTier: g.GPUTier, GPUScope: g.GPUScope, MaxSpec: g.MaxSpec, MaxUses: g.MaxUses,
 			MaxConcurrent: g.MaxConcurrent},
 		State: g.StateAt(now), ValidFrom: g.ValidFrom, ValidUntil: g.ValidUntil,
 		UsesConsumed: g.UsesConsumed, WorkspaceID: g.WorkspaceID, RevokedAt: g.RevokedAt,
