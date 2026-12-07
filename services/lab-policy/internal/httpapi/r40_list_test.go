@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -44,12 +45,42 @@ func TestR40WorkspaceListSurvivesUnboundFailedBuild(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("list: %d %s", code, body)
 	}
-	if !contains(string(body), "failed") || !contains(string(body), "running") {
-		t.Fatalf("records missing: %s", body)
+	var parsed struct {
+		Items []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+			Spec   *struct {
+				CPU int64 `json:"cpu_millicores"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Items) != 2 {
+		t.Fatalf("records: %s", body)
+	}
+	for _, it := range parsed.Items {
+		switch it.Name {
+		case "failed":
+			if it.Status != "failed" || it.Spec != nil {
+				t.Fatalf("failed record: %s", body)
+			}
+		case "ok":
+			if it.Status != "running" || it.Spec == nil || it.Spec.CPU != 1000 {
+				t.Fatalf("ok record: %s", body)
+			}
+		default:
+			t.Fatalf("unexpected record: %s", body)
+		}
 	}
 	// Another member cannot see this list.
 	otherSession := e.login(t, coder.User{ID: other, Username: "bob", Status: "active"})
-	if code, _ := e.userDo(t, "GET", "/api/v2/lab/platform/workspaces", otherSession, nil); code != http.StatusServiceUnavailable && code != http.StatusOK {
-		t.Fatalf("other list = %d", code)
+	code, otherBody := e.userDo(t, "GET", "/api/v2/lab/platform/workspaces", otherSession, nil)
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("other list = %d %s", code, otherBody)
+	}
+	if contains(string(otherBody), "alice") || contains(string(otherBody), "failed") {
+		t.Fatalf("foreign records leaked: %s", otherBody)
 	}
 }
