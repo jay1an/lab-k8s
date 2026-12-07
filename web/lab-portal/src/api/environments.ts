@@ -44,7 +44,7 @@ export interface GPUType {
   node_selector?: Record<string, string>;
 }
 export type EnvironmentVersionStatus = "draft" | "testing" | "published" | "deprecated" | "revoked";
-export interface CreationOption { pool: string; template_slug: string; gpu_type_ids: string[]; coder_environment_value: string }
+export interface CreationOption { pool: string; template_slug: string; gpu_type_ids: string[]; coder_environment_value: string; max_gpu_cards?: number }
 export interface EnvironmentVersion {
   version_id: string;
   environment_id: string;

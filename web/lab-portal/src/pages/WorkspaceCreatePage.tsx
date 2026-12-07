@@ -35,16 +35,20 @@ export function WorkspaceCreatePage() {
   const granted = activeGrantCount(me, pool);
   const now = Date.now();
   const authItem = authz.data?.items.find((item) => item.pool === pool && item.state === 'ACTIVE' && new Date(item.valid_from).getTime() <= now && new Date(item.valid_until).getTime() > now);
+  const poolView = authz.data?.pools?.[pool];
   const accountRemaining = authz.data ? authz.data.account_remaining_cards : granted;
-  const remainingCards = authItem
-    ? Math.max(0, Math.min(authItem.remaining_cards, accountRemaining))
-    : access.kind === 'grant'
-      ? Math.max(0, granted)
-      : access.kind === 'direct'
-        ? Math.max(0, accountRemaining)
-        : 0;
+  const remainingCards = poolView
+    ? Math.max(0, poolView.remaining_cards)
+    : authItem
+      ? Math.max(0, Math.min(authItem.remaining_cards, accountRemaining))
+      : access.kind === 'grant'
+        ? Math.max(0, granted)
+        : access.kind === 'direct'
+          ? Math.max(0, accountRemaining)
+          : 0;
   const nodeMax = selected?.max_single_node ?? capacity ?? 0;
-  const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards));
+  const templateMax = selectedEnv?.option.max_gpu_cards ?? Number.POSITIVE_INFINITY;
+  const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards, templateMax));
   const effectiveCount = Math.min(Math.max(1, gpuCount), Math.max(1, maxCards));
   const canCreate = Boolean(access.allowed && selected && selectedEnv && maxCards > 0 && capacity !== null && capacity >= effectiveCount);
   const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.gpu_count=${effectiveCount}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
@@ -72,7 +76,7 @@ export function WorkspaceCreatePage() {
               {published.map(({ env, version }) => <option key={version.version_id} value={version.version_id}>{env.name} / {version.version_label}</option>)}
             </select>
           </Field>
-          <Field label="整卡数量" hint={`授权上限 ${authItem?.allowed_cards ?? granted} 张，已占 ${authItem?.used_cards ?? 0} 张，有效剩余 ${remainingCards} 张；型号跨节点可用 ${capacity ?? "未知"} 张，单节点最多 ${selected?.max_single_node ?? "未知"} 张。`} required>
+          <Field label="整卡数量" hint={`该池剩余 ${remainingCards} 张；型号跨节点可用 ${capacity ?? "未知"} 张，单节点最多 ${selected?.max_single_node ?? "未知"} 张，模板最多 ${selectedEnv?.option.max_gpu_cards ?? "未知"} 张。`} required>
             <select value={effectiveCount} onChange={(e) => setGpuCount(Number(e.target.value))} disabled={!selected || maxCards === 0}>
               {Array.from({ length: maxCards }, (_, i) => i + 1).map((count) => <option key={count} value={count}>{count} 张</option>)}
             </select>

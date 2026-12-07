@@ -55,9 +55,15 @@ export interface GPUAuthorizationItem {
   allowed_cards: number; used_cards: number; remaining_cards: number;
   state: string; valid_from: string; valid_until: string;
 }
+export interface GPUPoolAuthorization {
+  pool: string; direct_eligible: boolean; account_limit_cards: number;
+  account_used_cards: number; account_reserved_cards: number;
+  remaining_cards: number; request_max_cards: number;
+}
 export interface GPUAuthorizationView {
   items: GPUAuthorizationItem[];
   account_limit_cards: number;
   account_used_cards: number;
   account_remaining_cards: number;
+  pools?: Record<string, GPUPoolAuthorization>;
 }
