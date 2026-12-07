@@ -200,6 +200,11 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND grant_id=$2 AND state IN ('RESERVED','COMMITTED'))`, u.UserID, g.ID).Scan(&current); err != nil {
 				return nil, err
 			}
+			if g.GPUScope == "tier" {
+				// Tier grants authorize cards; the account budget remains the
+				// Runtime quota and is never increased by the grant.
+				continue
+			}
 			if g.StateAt(time.Now().UTC()) == model.GrantActive || (current && grantTimeValid(g, time.Now().UTC())) {
 				u.Quota.CPUMillicores += g.MaxSpec.CPUMillicores
 				u.Quota.MemoryBytes += g.MaxSpec.MemoryBytes

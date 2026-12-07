@@ -177,6 +177,11 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	}
 	effective := *acct
 	for _, g := range grants {
+		if g.GPUScope == "tier" {
+			// Tier authorization does not raise the account's Runtime quota; it
+			// only permits the approved card count within that budget.
+			continue
+		}
 		current := live.GrantID != nil && g.ID == *live.GrantID
 		if g.StateAt(in.Now) == model.GrantActive || (current && grantTimeValid(g, in.Now)) {
 			effective = *effective.WithHeadroom(g.MaxSpec)
