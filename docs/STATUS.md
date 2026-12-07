@@ -69,6 +69,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 多卡候选 `6af306e` 的容量接口、旧单卡升级、2+1 账本和门户已通过隔离复核。W5 报告已归档，真实 Coder 启停使用合成模板。正式 GPU 模板的 Coder 构建、实际 GPU 调度和停止回收留待联合试点。见 [R39G 验收记录](reports/COORDINATOR-R39G.md)。现网工作区策略允许同账号双向 TCP，同账号跨节点训练待验收。
 
+控制镜像和双卡模板离线制品已准备，现场只读核对四张 T4 当前均可用，两计算节点已缓存 GPU 运行镜像。试点范围和验收顺序见 [R39G 实卡试点](reports/COORDINATOR-R39G-PILOT.md)。
+
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 ## 现网基线
