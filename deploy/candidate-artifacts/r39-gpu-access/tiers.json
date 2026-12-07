@@ -2,8 +2,68 @@
   "version": 1,
   "source": "W3 trusted template profiles",
   "templates": [
-    {"slug":"lab-gpu-t4","profile":"profiles/lab-gpu-standard-r38.tfvars","archive":"lab-gpu-standard.tar.gz","gpu_pool":"gpu-standard","approved_gpu_type_ids":["tesla-t4-16gb"],"gpu_count_options":[0,1],"max_gpu_cards":1,"simulated":false},
-    {"slug":"lab-gpu-t4-r39","profile":"profiles/lab-gpu-standard-r39.tfvars","archive":"lab-gpu-standard-r39.tar.gz","gpu_pool":"gpu-standard","approved_gpu_type_ids":["tesla-t4-16gb"],"gpu_count_options":[0,1,2],"max_gpu_cards":2,"simulated":false},
-    {"slug":"lab-gpu-premium","profile":"profiles/lab-gpu-premium-r38.tfvars","archive":"lab-gpu-premium.tar.gz","gpu_pool":"gpu-premium","approved_gpu_type_ids":["rtx-4090-24gb"],"gpu_count_options":[0],"max_gpu_cards":0,"simulated":true,"note":"no registered premium device"}
+    {
+      "slug": "lab-gpu-t4",
+      "profile": "profiles/lab-gpu-standard-r38.tfvars",
+      "archive": "lab-gpu-standard.tar.gz",
+      "gpu_pool": "gpu-standard",
+      "approved_gpu_type_ids": [
+        "tesla-t4-16gb"
+      ],
+      "gpu_count_options": [
+        0,
+        1
+      ],
+      "max_gpu_cards": 1,
+      "simulated": false
+    },
+    {
+      "slug": "lab-gpu-t4-r39",
+      "profile": "profiles/lab-gpu-standard-r39.tfvars",
+      "archive": "lab-gpu-standard-r39.tar.gz",
+      "gpu_pool": "gpu-standard",
+      "approved_gpu_type_ids": [
+        "tesla-t4-16gb"
+      ],
+      "gpu_count_options": [
+        0,
+        1,
+        2
+      ],
+      "max_gpu_cards": 2,
+      "simulated": false
+    },
+    {
+      "slug": "lab-gpu-premium",
+      "profile": "profiles/lab-gpu-premium-r38.tfvars",
+      "archive": "lab-gpu-premium.tar.gz",
+      "gpu_pool": "gpu-premium",
+      "approved_gpu_type_ids": [
+        "rtx-4090-24gb"
+      ],
+      "gpu_count_options": [
+        0
+      ],
+      "max_gpu_cards": 0,
+      "simulated": true,
+      "note": "no registered premium device"
+    },
+    {
+      "slug": "lab-gpu-t4-release",
+      "profile": "profiles/lab-gpu-t4-release.tfvars",
+      "archive": "lab-gpu-t4-release.tar.gz",
+      "gpu_pool": "gpu-standard",
+      "approved_gpu_type_ids": [
+        "tesla-t4-16gb"
+      ],
+      "gpu_count_options": [
+        0,
+        1,
+        2
+      ],
+      "max_gpu_cards": 2,
+      "simulated": false,
+      "owner_scope": "all-policy-approved"
+    }
   ]
 }

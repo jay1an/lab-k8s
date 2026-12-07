@@ -123,3 +123,32 @@ W2 handoff `32eb6fd`（`contracts/r39/HANDOFF-W2-R39.md`）：
 - W3 的 `gpu_parameter_guard` 只做模板最大 2 张和批准型号的前置校验，W2 仍负责
   Grant、CPU/RAM 和实际卡数。R39 profile 设置 `available_gpu_count=2`，R38 单卡
   profile 不动。
+
+## R39 正式发布 profile
+
+`profiles/lab-gpu-t4-release.tfvars` 使用 slug `lab-gpu-t4`，对所有 Policy 批准成员
+开放，`pilot_owner_only=false`，GPU 选项 0/1/2，仍使用 `lab-nvidia-workspace`、
+`gpu-t4-pytorch-r33`、T4 镜像和型号 selector。`pilot_owner_ids` 继续仅用于试点
+profile `lab-gpu-standard-r39.tfvars`。
+
+`release/lab-gpu-t4-release.json` 记录 `max_gpu_cards=2`、环境 key/镜像/待回填
+version UUID、活动版本和回退 profile。正式发布前必须回填 Coder template/version UUID
+和 W2 环境 version UUID；回退使用 R39 pilot profile 和上一个 Coder 版本。
+
+Terraform 目标：
+
+```sh
+terraform test -filter=tests/lab_gpu_release.tftest.hcl       # 1/2 卡、CPU
+sh tests/test_release_negatives.sh                           # 无授权/预算/服务端拒绝/不完整
+```
+
+负例使用 `command=apply`，因为外部 helper 的 `allow=false` 在 plan 阶段可能是未知值；
+四个目标都应在创建 Pod 前失败。正式 profile 的拒绝门是
+`terraform_data.lab_policy_gate` 的完整身份/allow 检查，后接 `gpu_binding` 的受信
+型号/数量/整卡检查。
+
+## 包目录条目
+
+`build_packages.py` 为每个 tar 显式写入 `.` 根目录和各子目录条目，避免 Coder
+解包时缺目录。`tests/test_build_packages.py` 同时核对每个归档的顶层 profile、
+所需目录和文件，以及无旧 `dist/`。

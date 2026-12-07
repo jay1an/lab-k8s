@@ -1,0 +1,26 @@
+{
+  "template_slug": "lab-gpu-t4",
+  "profile": "profiles/lab-gpu-t4-release.tfvars",
+  "package": "lab-gpu-t4-release.tar.gz",
+  "max_gpu_cards": 2,
+  "gpu_count_options": [0, 1, 2],
+  "gpu_pool": "gpu-standard",
+  "approved_gpu_type_ids": ["tesla-t4-16gb"],
+  "environment": {
+    "coder_parameter": "environment",
+    "value": "gpu-t4-pytorch-r33",
+    "image": "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed",
+    "version_uuid": "TO_FILL_FROM_W2_ENVIRONMENT_CATALOG"
+  },
+  "owner_scope": "all-policy-approved-members",
+  "pilot_profile": "profiles/lab-gpu-standard-r39.tfvars",
+  "runtime_class": "lab-nvidia-workspace",
+  "pool_label_key": "lab.example/pool",
+  "active_version_snapshot": "TO_FILL_FROM_CODER_TEMPLATE_VERSION",
+  "previous_active_version": "TO_FILL_BEFORE_ROLLOUT",
+  "rollback": {
+    "profile": "profiles/lab-gpu-standard-r39.tfvars",
+    "max_gpu_cards": 2,
+    "note": "pilot whitelist profile; restore previous Coder version and this profile if release must be reverted"
+  }
+}
