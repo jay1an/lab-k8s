@@ -1,6 +1,6 @@
 # 当前状态
 
-更新2026-12-06；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新2026-12-07；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
 ## 本轮核实
@@ -65,12 +65,12 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R38 已发布并通过真实 T4 验收。** 标准 GPU 按等级和时长申请，成员目录提供兼容环境。`r22a` 实测获批、启动、CUDA、个人盘、只读 NAS 与停止，空闲卡数 4→3→4，已清理临时工作区及试验授权。高级 GPU 池显示暂未开放，CPU 活动版本已核对。见 [R38 现场验收](reports/COORDINATOR-R38-LIVE.md)。
 
-**R39C 单卡门户更新包就绪。** 通用申请页跳转和 GPU 摘要通过复测，等待控制节点导入门户镜像。多卡后端须补齐账号硬上限高于当前授权时的同池累计校验，创建页随后接入有效余量。见 [R39C 复核](reports/COORDINATOR-R39C.md)。
+**R39D 单卡门户已更新。** 通用申请页、标准 GPU 直达页与 CPU 创建入口均返回 200。标准 GPU 申请每次一张，只填时长和用途。多卡复核通过同池旧占用，两种 GPU 等级的独立额度及直接资格仍需修正。见 [R39D 复核与分工](reports/COORDINATOR-R39D.md)。
 
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
-- Policy `207ea5c8…`、Portal `8be25f1f…`（R38），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
+- Policy `207ea5c8…`（R38）、Portal `24e8371c…`（R39 单卡修订），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4；外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。`nas-main` 用于个人盘备份，`default` 指向真 NAS 上的旧备份归档目录，现行地址见 `deploy/platform/network-current.json`。
