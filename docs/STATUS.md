@@ -69,6 +69,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R39G 现场实卡试点通过。** Policy 与门户已更新。`r22a` 申请四张、获批三张，在两台计算节点按 2+1 启用三张 T4 并完成 CUDA，第 4 张由授权上限拒绝。同账号跨节点双向 TCP 与两进程 NCCL 汇总通过。两工作区停止后账本归零，四张恢复可用，原额度、PVC 和默认单卡模板均已核对。试点版本已归档。推广前需统一 Runtime 的命名空间 GPU 配额投影，试点临时预算 4、授权 3 时配置曾显示 7。见 [R39G 现场验收](reports/COORDINATOR-R39G-LIVE.md)。
 
+正式双卡开放前，W2 修配额，W3 准备沿用原模板的正式双卡版本。两项可并行，W5 等统筹给出合流提交。见 [本轮 Worker 提示词](coordination/workers/ROUND39-GPU-RELEASE.md)。
+
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 ## 现网基线
