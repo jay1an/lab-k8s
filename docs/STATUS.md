@@ -71,6 +71,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R39 正式双卡已发布。** Policy `636de15a…` 就绪，`lab-gpu-t4` 默认版本为 `f2a85a93-8470-45fc-b038-b0ac1d83bcec`，环境 `r39-t4-dual-0ef48c8` 已发布。真实工作区在同一节点使用两张 T4 完成 CUDA 运算。临时账号额度 4 张、获批 3 张时，命名空间 GPU requests 和 limits 均为 4。试验停止后四张恢复可用，活动账本归零，测试授权撤回，原额度与命名空间上限恢复为 1。两名测试成员均通过新入口核对，旧单卡版本留作回退。见 [正式发布验收](reports/COORDINATOR-R39-RELEASE-LIVE.md)。
 
+**R40 现场问题已复现。** 审批可签发超出账号上限的授权，导致创建再被拒绝。失败无绑定的工作区可触发门户列表 500，Coder 列表仍返回 200。暗色审批卡片和弹窗仍用亮底，等级申请及授权页仍显示旧规格。已准备 [修复和到期方案](coordination/workers/ROUND40-GPU-APPROVAL.md)。
+
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 ## 现网基线
