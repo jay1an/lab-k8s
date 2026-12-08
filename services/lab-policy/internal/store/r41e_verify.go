@@ -87,11 +87,68 @@ func (s *PG) VerifyExtraLease(ctx context.Context, owner, workspace, grantID uui
 		return nil, err
 	}
 	c.BaseUsedOther = used
-	c.DependsOnExtra = c.GPUCards > 0 && used+totalCards > c.BaseLimit
+	retained, err := s.retainInBaseBatch(ctx, owner, c.Pool, c.BaseLimit, c.ReservationID, totalCards, c.GPUCards)
+	if err != nil {
+		return nil, err
+	}
+	c.DependsOnExtra = c.GPUCards > 0 && !retained
 	if c.DependsOnExtra {
 		c.Action, c.Reason = "stop", "depends_on_extra"
 	} else {
 		c.Reason = "base_capacity_available"
 	}
 	return &c, nil
+}
+
+// retainInBaseBatch deterministically assigns the remaining base slots to the
+// expiring extra-card reservations in one account/pool. The allocation is
+// derived from the ledger and stable sort, never from candidate order.
+func (s *PG) retainInBaseBatch(ctx context.Context, owner uuid.UUID, pool string, limit int, current uuid.UUID, currentCards, currentExtra int) (bool, error) {
+	if currentExtra == 0 {
+		return true, nil
+	}
+	var total, extra int
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN $3='gpu-premium' THEN gpu_premium ELSE gpu_standard END),0),
+		COALESCE(SUM(extra_gpu_cards),0) FROM reservations
+		WHERE subject_id=$1 AND pool_id=$2 AND state IN ('RESERVED','COMMITTED')`, owner, pool, pool).Scan(&total, &extra); err != nil {
+		return false, err
+	}
+	remaining := limit - (total - extra)
+	if remaining < 0 {
+		remaining = 0
+	}
+	rows, err := s.pool.Query(ctx, `SELECT r.id, r.extra_gpu_cards
+		FROM reservations r JOIN grants g ON g.id=r.grant_id
+		WHERE r.subject_id=$1 AND r.pool_id=$2 AND r.state IN ('RESERVED','COMMITTED')
+		  AND g.gpu_scope='tier_extra' AND g.revoked_at IS NULL AND g.valid_until <= now()
+		ORDER BY r.created_at, r.id`, owner, pool)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	retained := false
+	found := false
+	for rows.Next() {
+		var id uuid.UUID
+		var cards int
+		if err := rows.Scan(&id, &cards); err != nil {
+			return false, err
+		}
+		if id == current {
+			found = true
+		}
+		if cards <= remaining {
+			remaining -= cards
+			if id == current {
+				retained = true
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	if !found {
+		return currentCards <= remaining, nil
+	}
+	return retained, nil
 }
