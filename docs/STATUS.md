@@ -77,7 +77,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R41 需求已明确。** 2026-12-08 现场核对 `r22b` 上限 1、已用 1、获批 1、可用 0。用户要求基础额度可直接使用，审批发放额度之外的临时卡数。到期回收仍依赖临时额度的工作区，保留个人盘。[方案与派工](coordination/workers/ROUND41-EXTRA-GPU-LEASE.md)
 
-R41 基础卡构建、Kubernetes 准入和旧过期批准兼容已通过独立复测。额外卡分笔计数与可纳入基础额度的到期判定仍失败。当前 W3 仍复现缺身份的停止响应被执行。待 [后端补修](coordination/workers/R41D-RUNTIME-ACCEPTANCE.md) 后合流，现网仍为 R40。
+R41 合流候选 `96b017e` 已复测基础卡准入、每构建借用卡数、基础额度可容纳时跳过停止，以及缺字段响应拒绝停止。Policy 隔离 PostgreSQL、Runtime 协议和门户定向测试通过。待 [W5 联合验收](coordination/workers/R41-W5-JOINT.md)，现网仍为 R40。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
