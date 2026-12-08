@@ -77,7 +77,7 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R41 需求已明确。** 2026-12-08 现场核对 `r22b` 上限 1、已用 1、获批 1、可用 0。用户要求基础额度可直接使用，审批发放额度之外的临时卡数。到期回收仍依赖临时额度的工作区，保留个人盘。[方案与派工](coordination/workers/ROUND41-EXTRA-GPU-LEASE.md)
 
-R41 首轮复测通过加卡正例。部分批准、重叠授权、过期配额、到期接口与单卡回收，以及日常用户的额外申请入口均有复现缺口。[并行补修指令](coordination/workers/R41B-JOINT-FIXES.md)
+R41 补修后，部分批准、重叠拒绝、到期配额回落及门户申请入口通过。实际 Policy 仍拒绝已有日常资格的额外申请，回收核验在标准／高级 GPU 分池和 Runtime 响应兼容上复现失败。按 [固定接口及联调任务](coordination/workers/R41C-VERIFY-WIRE.md) 继续，尚未合流。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
