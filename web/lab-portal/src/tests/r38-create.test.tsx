@@ -104,7 +104,7 @@ describe("R38 GPU 创建页", () => {
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
     fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
-    expect(await screen.findByText(/账号 GPU：上限 4 张 · 已占 0 张 · 可用 4 张/)).toBeInTheDocument();
+    expect(await screen.findByText(/账号 GPU：基础 4 张 \+ 额外 0 张 = 有效上限 4 张 · 已占 0 张 · 可用 4 张/)).toBeInTheDocument();
     expect(screen.getByText(/本等级授权：上限 2 张 · 已占 0 张 · 剩余 2 张/)).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "3 张" })).not.toBeInTheDocument();
   });

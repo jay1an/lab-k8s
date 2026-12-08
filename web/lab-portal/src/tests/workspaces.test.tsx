@@ -24,6 +24,7 @@ describe('我的工作区与连接入口', () => {
     expect(within(running).queryByText('已分配')).not.toBeInTheDocument()
     expect(within(running).getByText(/不代表当前实际使用量/)).toBeInTheDocument()
     expect(within(running).getByText('连接服务在线')).toBeInTheDocument()
+    expect(within(running).getByText(/依赖临时额度 · 1 张/)).toBeInTheDocument()
     expect(screen.getByText(/连接服务负责工作区终端/)).toBeInTheDocument()
     expect(screen.getByText('demo-paused')).toBeInTheDocument()
     expect(screen.getByText('demo-starting')).toBeInTheDocument()

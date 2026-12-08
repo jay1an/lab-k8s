@@ -29,7 +29,7 @@ type CreateRequestInput struct {
 // CreateRequest stores a PENDING application. A duplicate pending application
 // for the same subject and pool returns the existing row with created=false.
 func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.AccessRequest, bool, error) {
-	if in.GPUScope == "tier" {
+	if in.GPUScope == "tier" || in.GPUScope == "tier_extra" {
 		if in.Spec.GPUStandard+in.Spec.GPUPremium < 1 || in.Spec.GPUStandard+in.Spec.GPUPremium > 16 || in.Spec.GPUTypeID != "" ||
 			in.Spec.CPUMillicores < 0 || in.Spec.MemoryBytes < 0 || in.Spec.ScratchBytes != 0 {
 			return nil, false, model.NewError(model.CodeValidationFailed, "tier request must authorize exactly one GPU without a fixed CPU/RAM spec")
@@ -253,6 +253,16 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		Scan(&subject.CoderUserID, &subject.Username, &subject.DisplayName, &subject.Tier, &subject.IsAdmin, &subject.Status); err != nil {
 		return nil, nil, err
 	}
+	if r.GPUScope == "tier_extra" {
+		var existing int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM grants WHERE subject_id=$1 AND pool_id=$2 AND gpu_scope='tier_extra'
+			AND revoked_at IS NULL AND valid_from < $4 AND valid_until > $3`, r.SubjectID, r.Pool, in.ValidFrom, in.ValidUntil).Scan(&existing); err != nil {
+			return nil, nil, err
+		}
+		if existing > 0 {
+			return nil, nil, model.NewError(model.CodeConflict, "an extra-card grant already overlaps this validity window")
+		}
+	}
 	if r.GPUScope == "tier" {
 		count := in.GPUCount
 		if count == 0 {
@@ -295,10 +305,10 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	if count == 0 {
 		count = r.Spec.GPUStandard + r.Spec.GPUPremium
 	}
-	if count < 0 || count > r.Spec.GPUStandard+r.Spec.GPUPremium || (r.GPUScope == "tier" && count < 1) {
+	if count < 0 || count > r.Spec.GPUStandard+r.Spec.GPUPremium || (r.GPUScope == "tier" || r.GPUScope == "tier_extra") && count < 1 {
 		return nil, nil, model.NewError(model.CodeValidationFailed, "approved gpu_count must be between 1 and the requested count")
 	}
-	if r.GPUScope == "tier" {
+	if r.GPUScope == "tier" || r.GPUScope == "tier_extra" {
 		grantSpec.GPUStandard, grantSpec.GPUPremium = 0, 0
 		if r.Pool == model.PoolGPUPremium {
 			grantSpec.GPUPremium = count
@@ -307,7 +317,7 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		}
 	}
 	maxUses, maxConcurrent := 1, 1
-	if r.GPUScope == "tier" {
+	if r.GPUScope == "tier" || r.GPUScope == "tier_extra" {
 		// A tier grant is bounded by its validity and live card count, not by
 		// a small lifetime reservation count.
 		maxUses, maxConcurrent = 1<<30, count

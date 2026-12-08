@@ -325,6 +325,11 @@ function WorkspaceCard({
 
   // 以本次读取时间为缓存起点；服务端 observed_at 另行展示。
   const connectionExpired = connections !== null && fetchedAt !== null && now - fetchedAt > CONNECTION_TTL_MS
+  const extraCards = workspace.extra_gpu_cards ?? workspace.gpu_extra_cards ?? null
+  const extraUntilRaw = workspace.extra_valid_until ?? workspace.gpu_extra_valid_until ?? null
+  const extraState = workspace.extra_state ?? (workspace.gpu_scope === 'tier_extra' ? 'active' : null)
+  const extraLease = extraUntilRaw ? Date.parse(extraUntilRaw) : null
+  const extraMinutes = extraLease === null || Number.isNaN(extraLease) ? null : Math.floor((extraLease - now) / 60000)
   const coderHref = safeCoderHref(workspace.coder_url, policy)
 
   return (
@@ -339,9 +344,17 @@ function WorkspaceCard({
         <div className="workspace-badges">
           <Pill tone={workspaceTone(workspace.status)}>{workspaceStatusZh(workspace.status)}</Pill>
           <Pill tone={agentTone(workspace.agent_status)}>{agentStatusZh(workspace.agent_status)}</Pill>
+          {extraCards != null ? <Pill tone={extraState === 'released' ? 'success' : extraState === 'expired' || extraState === 'reclaiming' ? 'danger' : 'warning'}>{extraState === 'released' ? '临时额度已释放' : extraState === 'expired' ? '临时额度已到期' : extraState === 'reclaiming' ? '到期回收中' : '依赖临时额度'}{` · ${extraCards} 张`}</Pill> : null}
         </div>
       </header>
 
+      {extraState === 'reclaiming' ? <Alert tone="danger" title="临时额度到期回收中">工作区可能正在停止；停止完成并观测到 Pod 退出前仍计入占用。请先保存 checkpoint，不要重复操作。</Alert> : null}
+      {extraState === 'released' ? <Alert tone="info" title="临时额度已释放">已归还额外卡，工作区当前按基础额度展示；个人盘与工作区定义保留。</Alert> : null}
+      {extraState !== 'released' && extraLease !== null && extraMinutes !== null && extraMinutes <= 30 ? (
+        <Alert tone={extraMinutes <= 5 ? 'danger' : 'warning'} title={extraMinutes <= 0 ? '临时 GPU 额度已到期' : extraMinutes <= 5 ? '临时 GPU 额度将在 5 分钟内到期' : '临时 GPU 额度将在 30 分钟内到期'}>
+          请在到期前保存 checkpoint 并申请续期。到期后仅依赖临时额度的工作区可能被停止；当前自动停止默认关闭时，到期会拒绝新建/重启，运行中实例仍占用，需手动保存 checkpoint 后停止。工作区定义和个人盘保留，基础额度工作区不受影响。到期时间：{formatDateTime(extraUntilRaw!)}
+        </Alert>
+      ) : null}
       <dl className="definitions">
         <div className="definition"><dt>资源配置</dt><dd>{workspace.spec ? `${(workspace.spec.cpu_millicores / 1000).toFixed(2)} vCPU · ${formatBytes(workspace.spec.memory_bytes)}` : "未知（缺少可信证据）"}</dd></div>
       </dl>

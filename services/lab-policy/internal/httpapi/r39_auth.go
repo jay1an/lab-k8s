@@ -118,11 +118,25 @@ func (s *Server) handleMyGPUAuthorizations(w http.ResponseWriter, r *http.Reques
 			}
 			used, reserved = int(acct.Usage.GPUPremium), int(acct.Reserved.GPUPremium)
 		}
-		accountRemaining := limit - used - reserved
-		if accountRemaining < 0 {
-			accountRemaining = 0
+		extraCards := 0
+		var extraUntil *time.Time
+		for _, g := range grants {
+			if g.Pool != p || g.GPUScope != "tier_extra" || g.StateAt(now) != model.GrantActive {
+				continue
+			}
+			extraCards += g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium
+			if extraUntil == nil || g.ValidUntil.Before(*extraUntil) {
+				t := g.ValidUntil
+				extraUntil = &t
+			}
 		}
-		grantRemaining := accountRemaining
+		effective := limit + extraCards
+		remaining := effective - used - reserved
+		if remaining < 0 {
+			remaining = 0
+		}
+		// R40 total grants remain a cap when explicitly present; extra grants
+		// are additional headroom and must not be double-counted.
 		for _, g := range grants {
 			if g.Pool != p || g.GPUScope != "tier" || g.StateAt(now) != model.GrantActive {
 				continue
@@ -132,13 +146,20 @@ func (s *Server) handleMyGPUAuthorizations(w http.ResponseWriter, r *http.Reques
 			if r < 0 {
 				r = 0
 			}
-			if r < grantRemaining {
-				grantRemaining = r
+			if r < remaining {
+				remaining = r
 			}
 		}
-		pools[string(p)] = map[string]any{"pool": p, "direct_eligible": engine.TierAllows(sub.Tier, p),
+		item := map[string]any{"pool": p, "direct_eligible": engine.TierAllows(sub.Tier, p),
+			"base_cards": limit, "extra_cards": extraCards, "effective_limit_cards": effective,
 			"account_limit_cards": limit, "account_used_cards": used, "account_reserved_cards": reserved,
-			"remaining_cards": grantRemaining, "request_max_cards": grantRemaining}
+			"remaining_cards": remaining, "request_max_cards": remaining}
+		if extraUntil != nil {
+			item["extra_valid_until"] = extraUntil.UTC().Format(time.RFC3339)
+		} else {
+			item["extra_valid_until"] = nil
+		}
+		pools[string(p)] = item
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items,
 		"account_limit_cards": limitCards, "account_used_cards": usedCards,

@@ -14,7 +14,7 @@ const me = { ...base, subject: { ...base.subject, tier: "basic" }, csrf_token: "
 beforeEach(() => {
   window.history.replaceState({}, "", "/lab/requests/new?pool=gpu-standard");
   state.body = null;
-  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), createRequest: vi.fn(async (body: any) => { state.body = body; return { id: "req-1", status: "pending", spec: { cpu_millicores: 0, memory_bytes: 0, gpu_standard: body.gpu_count ?? 1, gpu_premium: 0 }, pool: body.pool, duration_seconds: body.duration_seconds, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" }; }) };
+  state.api = { getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), getMeta: vi.fn(), createRequest: vi.fn(async (body: any) => { state.body = body; return { id: "req-1", status: "pending", gpu_scope: "tier_extra", spec: { cpu_millicores: 0, memory_bytes: 0, gpu_standard: body.gpu_count ?? 1, gpu_premium: 0 }, pool: body.pool, duration_seconds: body.duration_seconds, created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" }; }) };
 });
 afterEach(cleanup);
 
@@ -26,7 +26,7 @@ describe("R38 按等级申请 GPU", () => {
     expect(screen.getByLabelText("整卡数量")).toHaveValue(1);
     fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "2" } });
     expect(screen.queryByLabelText(/^CPU 上限|CPU/)).not.toBeInTheDocument();
-    expect(screen.getByText(/按 GPU 等级申请/)).toBeInTheDocument();
+    expect(screen.getByText(/申请额外 GPU/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "tier request" } });
     fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
     await waitFor(() => expect(state.body).not.toBeNull());
@@ -34,19 +34,19 @@ describe("R38 按等级申请 GPU", () => {
     expect(state.body.gpu_count).toBe(2);
     expect(state.body.gpu).toBeUndefined();
     expect(state.body.spec).toBeUndefined();
-    expect(screen.getByText(/2 张整卡/)).toBeInTheDocument();
+    expect(screen.getByText(/额外 2 张/)).toBeInTheDocument();
   });
 
   it("申请 4 张时原值送达，摘要显示 4 张", async () => {
     state.api.getMe.mockResolvedValue({ ...me, grants: [], subject: { ...me.subject, tier: "basic" } });
     render(<App />);
-    await screen.findByText("按 GPU 等级申请");
+    await screen.findByText("申请额外 GPU");
     fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "4" } });
     fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "four cards" } });
     fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
     await waitFor(() => expect(state.body).not.toBeNull());
     expect(state.body.gpu_count).toBe(4);
-    expect(screen.getByText(/4 张整卡/)).toBeInTheDocument();
+    expect(screen.getByText(/额外 4 张/)).toBeInTheDocument();
   });
 
   it("CPU 表单仍保留 vCPU/内存", async () => {

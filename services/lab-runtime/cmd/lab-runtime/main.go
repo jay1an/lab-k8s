@@ -26,6 +26,7 @@ import (
 	"lab.example.org/lab-runtime/internal/admission"
 	"lab.example.org/lab-runtime/internal/controller"
 	"lab.example.org/lab-runtime/internal/decision"
+	"lab.example.org/lab-runtime/internal/expiry"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/leader"
 	"lab.example.org/lab-runtime/internal/policy"
@@ -66,6 +67,11 @@ type config struct {
 	homeInitImage          string
 	workspacePublicGateway string
 
+	expiryStopEnabled bool
+	expiryInterval    time.Duration
+	coderExpiryURL    string
+	coderExpiryToken  string
+
 	allowHumanAdmins bool
 	debug            bool
 }
@@ -104,6 +110,22 @@ func run() error {
 		storageClient = policy.New(storageURL, storageToken)
 	}
 
+	var expiryProcessor *expiry.Processor
+	if cfg.expiryStopEnabled {
+		writeToken, err := loadToken(cfg.coderExpiryToken)
+		if err != nil {
+			return fmt.Errorf("load Coder expiry write token: %w", err)
+		}
+		expiryProcessor = &expiry.Processor{
+			Source:   expiry.NewHTTPCandidateSource(cfg.policyURL, token),
+			Coder:    expiry.NewCoderClient(cfg.coderExpiryURL, writeToken),
+			Verifier: expiry.NewHTTPVerifier(cfg.policyURL, token),
+			Observer: &expiry.KubeObserver{Client: client},
+			Enabled:  true,
+			Now:      time.Now,
+		}
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
@@ -138,8 +160,15 @@ func run() error {
 			RenewInterval: cfg.leaseDuration / 3,
 			Logger:        logger,
 		}
+		runLeader := ctrl.Run
+		if expiryProcessor != nil {
+			runLeader = func(ctx context.Context) error {
+				go expiryLoop(ctx, expiryProcessor, cfg.expiryInterval, logger)
+				return ctrl.Run(ctx)
+			}
+		}
 		go func() {
-			if err := elector.Run(ctx, ctrl.Run); err != nil && !errors.Is(err, context.Canceled) {
+			if err := elector.Run(ctx, runLeader); err != nil && !errors.Is(err, context.Canceled) {
 				logger.Error("controller stopped", "error", err)
 			}
 		}()
@@ -248,6 +277,29 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+func expiryLoop(ctx context.Context, p *expiry.Processor, interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		statuses, err := p.Reconcile(ctx)
+		if err != nil && !errors.Is(err, expiry.ErrDisabled) && !errors.Is(err, context.Canceled) {
+			logger.Warn("expiry reconcile failed", "error", err)
+		}
+		for _, status := range statuses {
+			logger.Info("expiry candidate", "workspace", status.WorkspaceID, "build", status.BuildID,
+				"state", status.State, "stop_build", status.StopBuildID, "error", status.Error)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func parseFlags() config {
 	var cfg config
 	flag.StringVar(&cfg.mode, "mode", "all", "role: all, controller or admission")
@@ -275,6 +327,10 @@ func parseFlags() config {
 		"StorageClass rendered into new SSD PV/PVC objects (empty keeps the legacy static class)")
 	flag.StringVar(&cfg.pilotOwners, "pilot-owners", envOr("LAB_RUNTIME_PILOT_OWNERS", ""),
 		"comma separated Coder user ids the controller and admission manage (empty keeps legacy all-users)")
+	flag.BoolVar(&cfg.expiryStopEnabled, "expiry-stop-enabled", envOr("LAB_RUNTIME_EXPIRY_STOP_ENABLED", "") == "1", "enable automatic stop of expired extra-GPU leases (trial only)")
+	flag.DurationVar(&cfg.expiryInterval, "expiry-interval", 30*time.Second, "expired-lease reconcile interval")
+	flag.StringVar(&cfg.coderExpiryURL, "coder-expiry-url", envOr("LAB_CODER_INTERNAL_URL", ""), "Coder base URL for the expiry stop writer")
+	flag.StringVar(&cfg.coderExpiryToken, "coder-expiry-token-file", envOr("LAB_CODER_EXPIRY_TOKEN_FILE", ""), "file holding the Coder write token; read tokens must remain read-only")
 	flag.BoolVar(&cfg.allowHumanAdmins, "allow-human-admins", false, "allow cluster administrators to create workloads in workspace namespaces")
 	flag.BoolVar(&cfg.debug, "debug", false, "debug logging")
 	flag.Parse()

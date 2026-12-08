@@ -238,6 +238,7 @@ type gpuSelection struct {
 type createRequestBody struct {
 	Pool            model.PoolID  `json:"pool"`
 	GPUTier         string        `json:"gpu_tier"`
+	GPUScope        string        `json:"gpu_scope"`
 	GPUCount        int           `json:"gpu_count"`
 	Spec            model.Spec    `json:"spec"`
 	GPU             *gpuSelection `json:"gpu,omitempty"`
@@ -327,7 +328,8 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "duration_seconds out of range"))
 		return
 	}
-	if engine.TierAllows(sub.Tier, body.Pool) {
+	extraRequest := body.GPUTier != "" && body.GPUScope == "tier_extra"
+	if engine.TierAllows(sub.Tier, body.Pool) && !extraRequest {
 		writeErr(w, r, model.NewError(model.CodeConflict,
 			"the current tier already allows this pool; no approval is required").
 			WithDetail("reason", "approval_not_required"))
@@ -336,6 +338,15 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 	scope := ""
 	if body.GPUTier != "" {
 		scope = "tier"
+		if body.GPUScope == "tier_extra" {
+			scope = "tier_extra"
+		} else if body.GPUScope != "" && body.GPUScope != "tier" {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_scope must be tier or tier_extra for a tier request"))
+			return
+		}
+	} else if body.GPUScope != "" {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_scope requires gpu_tier"))
+		return
 	} else if body.Spec.GPUStandard+body.Spec.GPUPremium > 0 {
 		scope = "type"
 	}

@@ -516,7 +516,7 @@ export interface components {
              * @description Optional persisted authorization scope; omitted for legacy API payloads
              * @enum {string}
              */
-            gpu_scope?: "tier" | "type" | "untyped";
+            gpu_scope?: "tier" | "tier_extra" | "type" | "untyped";
             max_spec: components["schemas"]["ResourceSpec"];
             /** @description 该 Grant 最多可兑现次数；与后端的 `uses_consumed` 比较 */
             max_uses: number;
@@ -576,7 +576,7 @@ export interface components {
              * @description Optional persisted scope; omitted for old responses
              * @enum {string}
              */
-            gpu_scope?: "tier" | "type" | "untyped";
+            gpu_scope?: "tier" | "tier_extra" | "type" | "untyped";
             decision?: {
                 /** Format: uuid */
                 actor_id?: string;
@@ -598,6 +598,11 @@ export interface components {
              * @enum {string}
              */
             gpu_tier?: "standard" | "premium";
+            /**
+             * @description Optional; tier_extra requests extra cards above the base allowance
+             * @enum {string}
+             */
+            gpu_scope?: "tier" | "tier_extra";
             /** @description 等级请求省略此字段时，服务端按 1 张处理 */
             gpu_count?: number;
             /** @description Required for CPU and legacy typed GPU requests; omitted for gpu_tier */

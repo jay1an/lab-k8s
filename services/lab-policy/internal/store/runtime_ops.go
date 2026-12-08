@@ -201,8 +201,17 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 				return nil, err
 			}
 			if g.GPUScope == "tier" {
-				// Tier grants authorize cards; the account budget remains the
-				// Runtime quota and is never increased by the grant.
+				// R40 total tier grants do not raise the account quota.
+				continue
+			}
+			if g.GPUScope == "tier_extra" {
+				// Extra cards add only GPU headroom while the lease is active.
+				// Expired grants leave running usage visible but add no new capacity.
+				if g.StateAt(time.Now().UTC()) == model.GrantActive {
+					u.Quota.GPUStandard += int64(g.MaxSpec.GPUStandard)
+					u.Quota.GPUPremium += int64(g.MaxSpec.GPUPremium)
+					u.Quota.GPUTotal += int64(g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium)
+				}
 				continue
 			}
 			if g.StateAt(time.Now().UTC()) == model.GrantActive || (current && grantTimeValid(g, time.Now().UTC())) {

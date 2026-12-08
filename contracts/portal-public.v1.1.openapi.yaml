@@ -1035,7 +1035,7 @@ components:
           description: Optional display tier; omitted for CPU and legacy grants
         gpu_scope:
           type: string
-          enum: [tier, type, untyped]
+          enum: [tier, tier_extra, type, untyped]
           description: Optional persisted authorization scope; omitted for legacy API payloads
         max_spec:
           $ref: '#/components/schemas/ResourceSpec'
@@ -1147,7 +1147,7 @@ components:
           description: Optional; only for tier GPU requests
         gpu_scope:
           type: string
-          enum: [tier, type, untyped]
+          enum: [tier, tier_extra, type, untyped]
           description: Optional persisted scope; omitted for old responses
         decision:
           type: object
@@ -1185,6 +1185,10 @@ components:
           type: string
           enum: [standard, premium]
           description: Tier GPU request; omit spec and gpu_type_id
+        gpu_scope:
+          type: string
+          enum: [tier, tier_extra]
+          description: Optional; tier_extra requests extra cards above the base allowance
         gpu_count:
           type: integer
           minimum: 1

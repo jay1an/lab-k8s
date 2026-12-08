@@ -66,7 +66,13 @@ func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uu
 	case GrantExhausted:
 		return false, "grant_exhausted"
 	}
-	if g.GPUScope == "tier" {
+	if g.GPUScope == "tier_extra" {
+		if spec.GPUTypeID == "" {
+			return false, "gpu_type_required"
+		}
+		// Extra cards are consumed only above the account's base allowance;
+		// the effective allowance is checked by admission after adding headroom.
+	} else if g.GPUScope == "tier" {
 		if spec.GPUTypeID == "" {
 			return false, "gpu_type_required"
 		}
@@ -122,6 +128,7 @@ type Reservation struct {
 	BuildIntentID uuid.UUID        `json:"build_intent_id"`
 	BuildID       *uuid.UUID       `json:"build_id,omitempty"`
 	SpecRevision  int64            `json:"spec_revision"`
+	ExtraGPUCards int              `json:"extra_gpu_cards,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	ExpiresAt     time.Time        `json:"expires_at"`
 	CommittedAt   *time.Time       `json:"committed_at,omitempty"`

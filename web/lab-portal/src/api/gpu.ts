@@ -32,7 +32,7 @@ export function gpuRequestLabel(typeId: string | null, count: number, type?: GPU
 }
 
 export type GPUTier = 'standard' | 'premium';
-export type CreateRequestWithTier = CreateRequestWithGPU & { gpu_tier?: GPUTier };
+export type CreateRequestWithTier = CreateRequestWithGPU & { gpu_tier?: GPUTier; gpu_scope?: 'tier' | 'tier_extra' | 'type' };
 export interface GPUTierAvailability { registered_types?: number; capacity_known?: boolean; total?: number | null; available?: number | null }
 export function requestTier(request: AccessRequest): GPUTier | null {
   const value = (request as AccessRequest & { gpu_tier?: string }).gpu_tier;
@@ -54,11 +54,16 @@ export interface GPUAuthorizationItem {
   grant_id: string; pool: string; gpu_tier?: string;
   allowed_cards: number; used_cards: number; remaining_cards: number;
   state: string; valid_from: string; valid_until: string;
+  gpu_scope?: string;
 }
 export interface GPUPoolAuthorization {
   pool: string; direct_eligible: boolean; account_limit_cards: number;
   account_used_cards: number; account_reserved_cards: number;
   remaining_cards: number; request_max_cards: number;
+  base_cards?: number;
+  extra_cards?: number;
+  effective_limit_cards?: number;
+  extra_valid_until?: string | null;
 }
 export interface GPUAuthorizationView {
   items: GPUAuthorizationItem[];

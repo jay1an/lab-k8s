@@ -155,8 +155,39 @@ func Evaluate(in AdmissionInput) Decision {
 	// Qualification before quota: a tier that needs a grant should be told it
 	// needs one, not that its default zero-GPU budget is exhausted.
 	warnings := []string{}
-	grantID, grantSpec, tierGrant, gerr := selectGrant(in, &warnings)
+	// Base allowance is used first. Only requests exceeding the account's
+	// remaining base cards need an extra grant.
+	baseFits := in.Account.CheckReserve(in.Spec, in.AddsWorkspace) == nil
+	filtered := in.Grants
+	if baseFits {
+		filtered = filtered[:0]
+		for _, g := range in.Grants {
+			if g.GPUScope != "tier_extra" {
+				filtered = append(filtered, g)
+			}
+		}
+	}
+	sel := in
+	sel.Grants = filtered
+	grantID, grantSpec, tierGrant, extraGrant, gerr := selectGrant(sel, &warnings)
 	required := needsGrant(in.Subject.Tier, in.TemplatePool)
+	if baseFits && !required {
+		grantID = nil
+		grantSpec = model.Spec{}
+		tierGrant, extraGrant = false, false
+	}
+	if baseFits && required && grantID == nil && gerr == nil {
+		// A positive base allowance is directly usable even when the tier
+		// normally needs approval.
+		required = false
+	}
+	if baseFits && gerr != nil {
+		// An expired/revoked temporary grant cannot shadow a positive base
+		// allowance that already covers this request.
+		gerr = nil
+		grantID, grantSpec, tierGrant, extraGrant = nil, model.Spec{}, false, false
+		required = false
+	}
 	if gerr != nil {
 		if required {
 			return deny(gerr)
@@ -177,9 +208,10 @@ func Evaluate(in AdmissionInput) Decision {
 	// A grant raises the ceiling by its own max spec for the duration of the
 	// grant; it never raises it to infinity.
 	acct := in.Account
-	if grantID != nil && !tierGrant {
+	if grantID != nil && extraGrant {
+		acct = in.Account.WithGPUHeadroom(grantSpec)
+	} else if grantID != nil && !tierGrant {
 		// Legacy type-specific grants keep their historical full-spec headroom.
-		// A tier grant authorizes cards but never raises the account hard cap.
 		acct = in.Account.WithHeadroom(grantSpec)
 	}
 	if err := acct.CheckReserve(in.Spec, in.AddsWorkspace); err != nil {
@@ -202,7 +234,7 @@ func needsGrant(t model.Tier, p model.PoolID) bool { return !TierAllows(t, p) }
 // selectGrant finds a usable grant. When a grant exists for the pool but is
 // unusable, it reports the specific reason (expired, revoked, not yet valid,
 // spec too large) instead of a generic approval error.
-func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec, bool, *model.Error) {
+func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec, bool, bool, *model.Error) {
 	var faulty *model.Error
 	for _, g := range in.Grants {
 		if g.SubjectID != in.Subject.CoderUserID || g.Pool != in.TemplatePool {
@@ -214,7 +246,7 @@ func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec,
 			if rem := g.ValidUntil.Sub(in.Now); rem > 0 && rem < time.Hour {
 				*warnings = append(*warnings, "grant_expires_soon")
 			}
-			return &id, g.MaxSpec, g.GPUScope == "tier", nil
+			return &id, g.MaxSpec, g.GPUScope == "tier", g.GPUScope == "tier_extra", nil
 		}
 		switch reason {
 		case "grant_expired":
@@ -238,9 +270,9 @@ func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec,
 		}
 	}
 	if faulty != nil {
-		return nil, model.Spec{}, false, faulty
+		return nil, model.Spec{}, false, false, faulty
 	}
-	return nil, model.Spec{}, false, nil
+	return nil, model.Spec{}, false, false, nil
 }
 
 // checkGrantConcurrency enforces the grant's concurrent-use bound using the

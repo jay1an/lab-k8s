@@ -151,7 +151,7 @@ export function GrantTable({
                 ) : null}
               </td>
               <td>{poolLabel(grant.spec.pool)}</td>
-              <td>{grantTierView(grant) ? <><span>{tierLabel(grantTierView(grant)!)}</span><div className="cell-sub">型号在创建时选择</div></> : <>{formatSpec(grant.spec.max_spec)}{grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium > 0 ? <div className="cell-sub">{gpuRequestLabel(grantGPUType(grant), grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium, gpuTypes.get(grantGPUType(grant) ?? ''))}</div> : null}</>}</td>
+              <td>{grantTierView(grant) ? <><span>{tierLabel(grantTierView(grant)!)}</span><div className="cell-sub">{grantTierView(grant)!.extra ? `已占 ${grant.used_cards ?? '未知'} · 可用 ${grant.remaining_cards ?? '未知'}` : '型号在创建时选择'}</div></> : <>{formatSpec(grant.spec.max_spec)}{grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium > 0 ? <div className="cell-sub">{gpuRequestLabel(grantGPUType(grant), grant.spec.max_spec.gpu_standard + grant.spec.max_spec.gpu_premium, gpuTypes.get(grantGPUType(grant) ?? ''))}</div> : null}</>}</td>
               <td>{formatDateTime(grant.valid_from)}</td>
               <td>{formatDateTime(grant.valid_until)}</td>
               <td>

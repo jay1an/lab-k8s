@@ -247,15 +247,15 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpu
         ) : !isCpu && !closed && authorized && gpuCreateHref ? (
           <>
             <a className="btn btn-primary" href={gpuCreateHref}>创建工作区</a>
-            <button type="button" className="btn btn-secondary" onClick={() => onRequest(pool)}>再次申请</button>
+            <button type="button" className="btn btn-secondary" onClick={() => onRequest(pool)}>申请额外额度</button>
           </>
         ) : (
           <button type="button" className="btn btn-primary" onClick={() => onRequest(pool)} disabled={closed}>
-            {closed ? copy.pools.notAvailable : isCpu ? (requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources) : `申请${gpuLabel}`}
+            {closed ? copy.pools.notAvailable : isCpu ? (requirement === 'approval' ? copy.pools.requestAccess : copy.pools.requestResources) : `申请额外${gpuLabel}`}
           </button>
         )}
       </div>
-      {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : `按等级申请，可申请多张；可用量来自最近一次快照。`}</p> : null}
+      {!closed ? <p className="pool-note">{isCpu ? copy.pools.cpuOpenNote : `基础额度可直接使用；额外卡数按等级申请，到期归还。`}</p> : null}
     </article>
   )
 }

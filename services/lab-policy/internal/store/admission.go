@@ -189,20 +189,65 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 			return nil, engine.Decision{}, err
 		}
 	}
+	extraCards := 0
+	if decision.GrantID != nil {
+		var scope string
+		if err := tx.QueryRow(ctx, `SELECT gpu_scope FROM grants WHERE id=$1`, *decision.GrantID).Scan(&scope); err != nil {
+			return nil, engine.Decision{}, err
+		}
+		if scope == "tier_extra" {
+			limit, used := 0, 0
+			if poolID == model.PoolGPUPremium {
+				if acct.Limits.GPUPremium != nil {
+					limit = *acct.Limits.GPUPremium
+				}
+				used = int(acct.Usage.GPUPremium + acct.Reserved.GPUPremium)
+			} else {
+				if acct.Limits.GPUStandard != nil {
+					limit = *acct.Limits.GPUStandard
+				}
+				used = int(acct.Usage.GPUStandard + acct.Reserved.GPUStandard)
+			}
+			var priorExtra int
+			if poolID == model.PoolGPUPremium {
+				_ = tx.QueryRow(ctx, `SELECT COALESCE(SUM(extra_gpu_cards),0) FROM reservations
+					WHERE subject_id=$1 AND pool_id=$2 AND state IN ('RESERVED','COMMITTED')`, in.SubjectID, poolID).Scan(&priorExtra)
+			} else {
+				_ = tx.QueryRow(ctx, `SELECT COALESCE(SUM(extra_gpu_cards),0) FROM reservations
+					WHERE subject_id=$1 AND pool_id=$2 AND state IN ('RESERVED','COMMITTED')`, in.SubjectID, poolID).Scan(&priorExtra)
+			}
+			baseUsed := used - priorExtra
+			if baseUsed < 0 {
+				baseUsed = 0
+			}
+			baseRemaining := limit - baseUsed
+			if baseRemaining < 0 {
+				baseRemaining = 0
+			}
+			want := in.Spec.GPUStandard + in.Spec.GPUPremium
+			extraCards = want - baseRemaining
+			if extraCards < 0 {
+				extraCards = 0
+			}
+			if extraCards > want {
+				extraCards = want
+			}
+		}
+	}
 	r := &model.Reservation{
 		ID: uuid.New(), SubjectID: in.SubjectID, WorkspaceID: in.WorkspaceID, GrantID: decision.GrantID,
 		Pool: poolID, Spec: in.Spec, State: model.ReservationReserved, AddsWorkspace: addsWorkspace,
 		BuildIntentID: in.BuildIntentID, BuildID: &in.BuildID, SpecRevision: nextRevision,
-		CreatedAt: in.Now, ExpiresAt: in.Now.Add(10 * time.Minute),
+		ExtraGPUCards: extraCards, CreatedAt: in.Now, ExpiresAt: in.Now.Add(10 * time.Minute),
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO reservations (id, subject_id, workspace_id, grant_id, pool_id, cpu_millicores, memory_bytes,
 			gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
-			build_id, spec_revision)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+			build_id, spec_revision, extra_gpu_cards)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		r.ID, r.SubjectID, r.WorkspaceID, r.GrantID, r.Pool, r.Spec.CPUMillicores, r.Spec.MemoryBytes,
 		r.Spec.GPUStandard, r.Spec.GPUPremium, r.Spec.GPUTypeID, r.Spec.ScratchBytes, string(model.ReservationReserved), r.AddsWorkspace, r.BuildIntentID,
-		r.CreatedAt, r.ExpiresAt, r.BuildID, r.SpecRevision); err != nil {
+		r.CreatedAt, r.ExpiresAt, r.BuildID, r.SpecRevision, r.ExtraGPUCards); err != nil {
 		if isUniqueViolation(err) {
 			// Concurrent duplicate intent: return the winner.
 			var winner uuid.UUID
@@ -379,7 +424,7 @@ func (s *PG) GetReservation(ctx context.Context, id uuid.UUID) (*model.Reservati
 
 const reservationCols = `id, subject_id, workspace_id, grant_id, pool_id, cpu_millicores, memory_bytes,
 	gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, state, adds_workspace, build_intent_id, created_at, expires_at,
-	committed_at, released_at, release_reason, build_id, spec_revision`
+	committed_at, released_at, release_reason, build_id, spec_revision, extra_gpu_cards`
 
 func scanReservation(row pgx.Row) (*model.Reservation, error) {
 	var r model.Reservation
@@ -387,7 +432,7 @@ func scanReservation(row pgx.Row) (*model.Reservation, error) {
 	err := row.Scan(&r.ID, &r.SubjectID, &r.WorkspaceID, &r.GrantID, &r.Pool, &r.Spec.CPUMillicores,
 		&r.Spec.MemoryBytes, &r.Spec.GPUStandard, &r.Spec.GPUPremium, &r.Spec.GPUTypeID, &r.Spec.ScratchBytes, &r.State,
 		&r.AddsWorkspace, &r.BuildIntentID, &r.CreatedAt, &r.ExpiresAt, &r.CommittedAt, &r.ReleasedAt,
-		&releaseReason, &r.BuildID, &r.SpecRevision)
+		&releaseReason, &r.BuildID, &r.SpecRevision, &r.ExtraGPUCards)
 	if releaseReason != nil {
 		r.ReleaseReason = model.ReleaseReason(*releaseReason)
 	}

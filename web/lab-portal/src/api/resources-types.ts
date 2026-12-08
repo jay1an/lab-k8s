@@ -23,6 +23,12 @@ export type WorkspaceSummary = Schemas['WorkspaceSummary'] & {
   spec?: { cpu_millicores: number; memory_bytes: number } | null
   template_outdated?: boolean | null
   template_version_id?: string | null
+  extra_gpu_cards?: number | null
+  extra_valid_until?: string | null
+  extra_state?: 'active' | 'expired' | 'released' | 'reclaiming' | null
+  gpu_scope?: 'tier' | 'tier_extra' | null
+  gpu_extra_cards?: number | null
+  gpu_extra_valid_until?: string | null
 }
 export type WorkspaceList = Schemas['WorkspaceList']
 export type Connection = Schemas['Connection']

@@ -6,7 +6,6 @@ import type { AccessRequest, CreateRequest, PoolId, ResourceSpec } from '../api/
 import { usePortal } from '../portal/PortalProvider'
 import { Alert, ErrorState, Field, PageHeader, Pill, Section } from '../components/ui'
 import { formatBytes, formatDuration, poolLabel } from '../lib/format'
-import { poolAccess } from '../lib/pool_access'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
 import type { CreateRequestWithTier } from '../api/gpu'
@@ -35,9 +34,9 @@ const DURATION_PRESETS = [
   { label: '72 小时', hours: 72 },
 ]
 
-function requestSummary(pool: PoolId, spec: ResourceSpec, count = 1): string {
+function requestSummary(pool: PoolId, spec: ResourceSpec, count = 1, extra = false): string {
   if (pool === 'cpu') return formatSpec(spec)
-  return `${pool === 'gpu-premium' ? '高级' : '标准'} GPU · ${count} 张整卡`
+  return `${pool === 'gpu-premium' ? '高级' : '标准'} GPU · ${extra ? '额外 ' : ''}${count} 张`
 }
 
 function newIdempotencyKey(): string {
@@ -53,7 +52,6 @@ export function NewRequestPage() {
   const pools = me?.pools ?? []
   const initialPool = pools.some((pool) => pool.id === requestedPool) ? requestedPool : 'cpu'
   const selectingPool = !poolParam || !pools.some((pool) => pool.id === poolParam)
-  const requestedAccess = poolParam && poolParam !== 'cpu' ? poolAccess(me, poolParam as PoolId) : null
 
   const [form, setForm] = useState<FormState>({ pool: initialPool, ...DEFAULTS[initialPool], reason: '' })
 
@@ -106,7 +104,7 @@ export function NewRequestPage() {
     setError(null)
     const gpuTier = form.pool === 'gpu-premium' ? 'premium' : form.pool === 'gpu-standard' ? 'standard' : undefined
     const body = (gpuTier
-      ? { pool: form.pool, gpu_tier: gpuTier, gpu_count: Math.max(1, Math.min(16, Number(form.gpu) || 1)), duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }
+      ? { pool: form.pool, gpu_tier: gpuTier, gpu_scope: 'tier_extra', gpu_count: Math.max(1, Math.min(16, Number(form.gpu) || 1)), duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }
       : { pool: form.pool, spec, duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }) as CreateRequestWithTier
     try {
       const request = await api.createRequest(body as CreateRequest, idempotencyKey)
@@ -135,18 +133,6 @@ export function NewRequestPage() {
     }
   }
 
-  if (!selectingPool && requestedAccess?.allowed && form.pool !== 'cpu' && !created) {
-    return (
-      <>
-        <PageHeader title={copy.requestForm.title} description="当前账号已有该等级的有效资格，可直接创建工作区。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
-        <Alert tone="info" title="已有 GPU 资格">
-          无需重复申请；前往创建工作区选择型号、整卡数量和兼容环境。若额度或卡数用尽，系统会在创建时拒绝。
-          <Link className="btn btn-small btn-primary" to={`/workspaces/new?pool=${encodeURIComponent(form.pool)}`}>创建工作区</Link>
-        </Alert>
-      </>
-    )
-  }
-
   if (selectingPool) {
     const standard = pools.find((item) => item.id === 'gpu-standard')
     const premium = pools.find((item) => item.id === 'gpu-premium')
@@ -165,7 +151,7 @@ export function NewRequestPage() {
           <label className="field"><span className="field-label">工作区类型</span><select defaultValue="" onChange={(event) => { const value = event.target.value; if (value === 'cpu') window.location.assign('/templates'); else if (value) navigate(`/requests/new?pool=${encodeURIComponent(value)}`); }}><option value="">选择类型</option><option value="cpu">CPU 工作区</option><option value="gpu-standard">标准 GPU</option><option value="gpu-premium" disabled={!premium?.open}>高级 GPU</option></select></label>
           <div className="pool-grid">
             <article className="pool-card"><h3>CPU 工作区</h3><p className="muted small">额度内直接创建，无需审批。</p><a className="btn btn-primary" href="/templates">创建工作区</a></article>
-            <article className="pool-card"><h3>申请标准 GPU</h3><p className="muted small">按等级、整卡总数、时长申请；管理员可部分批准，已有资格可直接创建。</p>{standard?.open ? (poolAccess(me, 'gpu-standard').allowed ? <Link className="btn btn-primary" to="/workspaces/new?pool=gpu-standard">创建工作区</Link> : <Link className="btn btn-primary" to="/requests/new?pool=gpu-standard">填写 GPU 申请</Link>) : <button className="btn" disabled>暂未开放</button>}</article>
+            <article className="pool-card"><h3>申请额外标准 GPU</h3><p className="muted small">基础额度可直接创建；额外卡数按等级、张数、时长申请，管理员可部分批准。</p>{standard?.open ? <><Link className="btn btn-primary" to="/workspaces/new?pool=gpu-standard">创建工作区</Link><Link className="btn btn-secondary" to="/requests/new?pool=gpu-standard">申请额外 GPU</Link></> : <button className="btn" disabled>暂未开放</button>}</article>
             <article className="pool-card"><h3>高级 GPU</h3><p className="muted small">当前无已登记可调度设备。</p>{premium?.open ? <Link className="btn btn-primary" to="/requests/new?pool=gpu-premium">填写 GPU 申请</Link> : <button className="btn" disabled>暂未开放</button>}</article>
           </div>
         </Section>
@@ -216,7 +202,7 @@ export function NewRequestPage() {
             </div>
             <div className="definition">
               <dt>{copy.requestForm.summaryLabel}</dt>
-              <dd>{requestSummary(created.pool ?? 'cpu', created.spec, (created.spec.gpu_standard ?? 0) + (created.spec.gpu_premium ?? 0) || 1)}</dd>
+              <dd>{requestSummary(created.pool ?? 'cpu', created.spec, (created.spec.gpu_standard ?? 0) + (created.spec.gpu_premium ?? 0) || 1, (created as AccessRequest & { gpu_scope?: string }).gpu_scope === 'tier_extra')}</dd>
             </div>
             <div className="definition">
               <dt>{copy.requestForm.duration}</dt>
@@ -335,7 +321,7 @@ export function NewRequestPage() {
           </Field>
 
           {form.pool !== 'cpu' ? (
-            <Field label="整卡数量" hint="多张；同等级授权上限由管理员审批。">
+            <Field label="额外整卡数" hint="在账号基础额度之外临时增加的整卡数；到期归还。">
               <input type="number" min={1} max={16} step={1} value={form.gpu} onChange={(event) => update({ gpu: event.target.value })} aria-label="整卡数量" />
             </Field>
           ) : null}
@@ -349,8 +335,8 @@ export function NewRequestPage() {
               </Field>
             </>
           ) : (
-            <Alert tone="info" title="按 GPU 等级申请">
-              整卡数 1–16 张，按服务端校验范围与等级授权上限；无需选择型号/vCPU/内存，型号与兼容环境在获授权后的创建工作区页选择，CPU/内存从账号现有额度分配。
+            <Alert tone="info" title="申请额外 GPU">
+              额外整卡数 1–16 张，按服务端校验范围；基础额度仍可直接创建。无需选择型号/vCPU/内存，型号与兼容环境在获授权后的创建工作区页选择，CPU/内存从账号现有额度分配。
             </Alert>
           )}
 
@@ -369,7 +355,7 @@ export function NewRequestPage() {
         <div className="request-summary">
           <div>
             <span className="muted small">{copy.requestForm.summaryLabel}</span>
-            <p className="summary-value">{requestSummary(form.pool, spec, Number(form.gpu) || 1)}</p>
+            <p className="summary-value">{requestSummary(form.pool, spec, Number(form.gpu) || 1, true)}</p>
             <p className="muted small">
               {poolLabel(form.pool)} · {form.hours || '0'} 小时
               {needsApproval ? ` · ${copy.requestForm.approvalNeeded}` : ` · ${copy.requestForm.direct}`}

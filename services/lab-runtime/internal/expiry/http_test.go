@@ -1,0 +1,50 @@
+package expiry
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestCoderClientUsesOfficialStopAndWriteToken(t *testing.T) {
+	var gotAuth, gotPath, gotTransition string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Coder-Session-Token")
+		gotPath = r.URL.Path
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"latest_build": map[string]any{"id": "build-1", "workspace_id": "ws", "transition": "start", "status": "running"}})
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotTransition, _ = body["transition"].(string)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "stop-build-1"})
+	}))
+	defer srv.Close()
+	c := NewCoderClient(srv.URL, "write-token")
+	b, err := c.LatestBuild(t.Context(), "ws")
+	if err != nil || b.ID != "build-1" {
+		t.Fatalf("latest %+v %v", b, err)
+	}
+	id, err := c.Stop(t.Context(), "ws", "build-1")
+	if err != nil || id != "stop-build-1" {
+		t.Fatalf("stop %q %v", id, err)
+	}
+	if gotAuth != "write-token" || gotPath != "/api/v2/workspaces/ws/builds" || gotTransition != "stop" {
+		t.Fatalf("auth=%q path=%q transition=%q", gotAuth, gotPath, gotTransition)
+	}
+}
+
+func TestCandidateSourceRequiresVersionAndDecodes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"before": "2026-12-08T00:00:00Z",
+			"items": []any{map[string]any{"owner_id": "o", "workspace_id": "ws", "namespace": "ns", "build_id": "b", "reservation_id": "r", "grant_id": "g", "spec_revision": 1, "expires_at": "2026-12-08T01:00:00Z"}}})
+	}))
+	defer srv.Close()
+	src := NewHTTPCandidateSource(srv.URL, "runtime-token")
+	snap, err := src.Candidates(t.Context())
+	if err != nil || snap.Version != 0 || len(snap.Candidates) != 1 {
+		t.Fatalf("snap %+v %v", snap, err)
+	}
+}

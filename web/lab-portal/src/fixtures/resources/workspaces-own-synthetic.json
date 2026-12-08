@@ -8,7 +8,10 @@
       "status": "running",
       "agent_status": "connected",
       "coder_url": "https://coder.example.invalid/@demo-member/demo-training",
-      "observed_at": "2026-11-14T00:00:00Z"
+      "observed_at": "2026-11-14T00:00:00Z",
+      "extra_gpu_cards": 1,
+      "extra_valid_until": "2027-01-01T00:00:00Z",
+      "extra_state": "active"
     }
   ],
   "next_cursor": null

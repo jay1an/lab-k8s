@@ -594,6 +594,9 @@ type workspaceSummary struct {
 	Spec              *workspaceSpec `json:"spec,omitempty"`
 	TemplateOutdated  *bool          `json:"template_outdated,omitempty"`
 	TemplateVersionID *uuid.UUID     `json:"template_version_id,omitempty"`
+	ExtraGPUCards     *int           `json:"extra_gpu_cards,omitempty"`
+	ExtraValidUntil   *string        `json:"extra_valid_until,omitempty"`
+	ExtraState        string         `json:"extra_state,omitempty"`
 }
 
 type workspaceList struct {

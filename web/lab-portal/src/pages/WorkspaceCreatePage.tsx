@@ -37,7 +37,8 @@ export function WorkspaceCreatePage() {
   const authItem = authz.data?.items.find((item) => item.pool === pool && item.state === 'ACTIVE' && new Date(item.valid_from).getTime() <= now && new Date(item.valid_until).getTime() > now);
   const poolView = authz.data?.pools?.[pool];
   const accountRemaining = authz.data ? authz.data.account_remaining_cards : granted;
-  const accountAvailable = poolView ? Math.max(0, poolView.account_limit_cards - poolView.account_used_cards - poolView.account_reserved_cards) : Math.max(0, accountRemaining);
+  const effectiveLimit = poolView?.effective_limit_cards ?? poolView?.account_limit_cards ?? 0;
+  const accountAvailable = poolView ? Math.max(0, effectiveLimit - poolView.account_used_cards - poolView.account_reserved_cards) : Math.max(0, accountRemaining);
   const remainingCards = poolView
     ? Math.max(0, poolView.remaining_cards)
     : authItem
@@ -53,12 +54,14 @@ export function WorkspaceCreatePage() {
   const templateMax = selectedEnv?.option.max_gpu_cards ?? (legacySingleCard ? 1 : 0);
   const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards, accountAvailable, templateMax));
   const effectiveCount = Math.min(Math.max(1, gpuCount), Math.max(1, maxCards));
-  const canCreate = Boolean(access.allowed && selected && selectedEnv && maxCards > 0 && capacity !== null && capacity >= effectiveCount);
+  const baseAllowed = (poolView?.base_cards ?? 0) > 0;
+  const allowed = access.allowed || baseAllowed;
+  const canCreate = Boolean(allowed && selected && selectedEnv && maxCards > 0 && capacity !== null && capacity >= effectiveCount);
   const templateUrl = selectedEnv ? `/templates/${selectedEnv.option.template_slug}/workspace?param.gpu_type_id=${encodeURIComponent(typeId)}&param.gpu_count=${effectiveCount}&param.environment=${encodeURIComponent(selectedEnv.option.coder_environment_value)}` : "";
   return (
     <>
       <PageHeader title={`创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`} description="在获授权等级内选择型号、整卡数量和兼容环境；数量受授权余量、型号单节点容量与模板配置共同限制。" actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
-      {!access.allowed ? (
+      {!allowed ? (
         <Alert tone="warning" title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}>
           {access.kind === "planned" ? "当前授权还未生效，请等待生效时间。" : access.kind === "expired" ? "授权已到期，请重新申请。" : "请先在资源池申请并等待管理员审批；未获授权的创建会被 Policy 拒绝。"}
         </Alert>
@@ -92,8 +95,8 @@ export function WorkspaceCreatePage() {
       </Section>
       <Section title="账号额度" description="CPU/内存使用账号现有额度；不会因 GPU 授权提高长期额度。">
         <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
-        <p className="muted small">账号 GPU：上限 {poolView?.account_limit_cards ?? "未知"} 张 · 已占 {poolView ? poolView.account_used_cards + poolView.account_reserved_cards : "未知"} 张 · 可用 {poolView ? accountAvailable : "未知"} 张</p>
-        <p className="muted small">本等级授权：上限 {authItem?.allowed_cards ?? granted} 张 · 已占 {authItem?.used_cards ?? 0} 张 · 剩余 {remainingCards} 张{authItem?.valid_until ? ` · 到期 ${formatDateTime(authItem.valid_until)}` : ""}</p>
+        <p className="muted small">账号 GPU：基础 {poolView?.base_cards ?? poolView?.account_limit_cards ?? "未知"} 张 + 额外 {poolView?.extra_cards ?? 0} 张 = 有效上限 {poolView?.effective_limit_cards ?? poolView?.account_limit_cards ?? "未知"} 张 · 已占 {poolView ? poolView.account_used_cards + poolView.account_reserved_cards : "未知"} 张 · 可用 {poolView ? accountAvailable : "未知"} 张</p>
+        <p className="muted small">本等级授权：上限 {authItem?.allowed_cards ?? granted} 张 · 已占 {authItem?.used_cards ?? 0} 张 · 剩余 {remainingCards} 张{poolView?.extra_valid_until ?? authItem?.valid_until ? ` · 额外额度到期 ${formatDateTime(poolView?.extra_valid_until ?? authItem?.valid_until ?? "")}` : ""}</p>
         <p className="quota-footnote">创建由官方 Coder 模板执行，CPU/内存规格在 Coder 表单按账号额度选择；门户不写入固定规格。</p>
       </Section>
       {canCreate ? <a className="btn btn-primary" href={templateUrl}>在 Coder 中创建</a> : <button className="btn btn-primary" disabled>在 Coder 中创建</button>}

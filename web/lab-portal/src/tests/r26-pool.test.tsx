@@ -27,7 +27,7 @@ it('CPU pool links to the verified Coder template entry as 创建工作区', () 
 it('authorized GPU tier offers direct create and request again', () => {
   render(<PoolCard pool={pool({ id: 'gpu-standard', gpu_count_total: 2, gpu_count_allocated: 1 })} tier="gpu" onRequest={() => {}} authorized gpuCreateHref="/workspaces/new?pool=gpu-standard" />)
   expect(screen.getByRole('link', { name: '创建工作区' })).toHaveAttribute('href', '/workspaces/new?pool=gpu-standard')
-  expect(screen.getByRole('button', { name: '再次申请' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '申请额外额度' })).toBeInTheDocument()
 })
 
 it('GPU pool shows available/total and tier request, hides fixed model, keeps positive lease', () => {
@@ -36,7 +36,7 @@ it('GPU pool shows available/total and tier request, hides fixed model, keeps po
   expect(screen.queryByText('Tesla T4')).not.toBeInTheDocument()
   expect(screen.getByText('可用 / 总数')).toBeInTheDocument()
   expect(screen.getByText('1 / 2')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '申请标准 GPU' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '申请额外标准 GPU' })).toBeInTheDocument()
   expect(screen.getByText('1 小时')).toBeInTheDocument()
   rerender(<PoolCard pool={pool({ id: 'gpu-standard', gpu_model: 'Tesla T4',
     gpu_count_total: 2, gpu_count_allocated: 1, max_lease_seconds: 0 })} tier="basic" onRequest={() => {}} />)

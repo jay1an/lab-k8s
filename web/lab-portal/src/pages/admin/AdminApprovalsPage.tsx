@@ -73,11 +73,12 @@ export function AdminApprovalsPage() {
   }, [selected, mode, api])
 
   const tierRequest = selected ? requestTierView(selected) != null : false
+  const extraRequest = selected ? (selected as AccessRequest & { gpu_scope?: string }).gpu_scope === 'tier_extra' : false
   const accountLimit = requester ? (selected?.pool === 'gpu-premium' ? requester.limits.gpu_premium : requester.limits.gpu_standard) : null
   const limitKnown = requester !== null && accountLimit != null
-  const maxApprove = limitKnown ? Math.max(0, Math.min(requestGpuCount(selected!), accountLimit!)) : selected ? requestGpuCount(selected) : 1
+  const maxApprove = extraRequest ? (selected ? requestGpuCount(selected) : 1) : limitKnown ? Math.max(0, Math.min(requestGpuCount(selected!), accountLimit!)) : selected ? requestGpuCount(selected) : 1
   const countValid = Number.isInteger(approveCount) && approveCount >= 1 && approveCount <= maxApprove
-  const approvalEligible = !tierRequest || (limitKnown && countValid)
+  const approvalEligible = extraRequest ? countValid : !tierRequest || (limitKnown && countValid)
 
   const submit = async () => {
     if (!selected) return
@@ -237,13 +238,14 @@ export function AdminApprovalsPage() {
                 </Field>
               </div>
               {(selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? (
-                <Field label="批准 GPU 卡数" hint={limitKnown ? `申请 ${requestGpuCount(selected)} 张 · 账号上限 ${accountLimit} 张；可批准更小数量。` : `申请 ${requestGpuCount(selected)} 张；账号上限无法核实，后端会再次校验。`} required>
+                <Field label="批准 GPU 卡数" hint={extraRequest ? `本次申请额外 ${requestGpuCount(selected)} 张；可批准更小数量，基础额度不占此数。` : limitKnown ? `申请 ${requestGpuCount(selected)} 张 · 账号上限 ${accountLimit} 张；可批准更小数量。` : `申请 ${requestGpuCount(selected)} 张；账号上限无法核实，后端会再次校验。`} required>
                   <input type="number" min={1} max={limitKnown ? maxApprove : requestGpuCount(selected)} value={approveCount} onChange={(event) => setApproveCount(Number(event.target.value))} disabled={requesterError != null} />
                 </Field>
               ) : null}
+              {extraRequest ? <Alert tone="info" title={`基础 ${requester?.limits.gpu_standard ?? '未知'} 张 + 本次额外 ${requestGpuCount(selected)} 张 = 有效期共 ${(requester?.limits.gpu_standard ?? 0) + requestGpuCount(selected)} 张`}>额外额度到期归还；基础额度仍可直接创建。</Alert> : null}
               {requesterLoading ? <Alert tone="info" title="正在核实账号上限">读取申请人账号额度期间不能批准。</Alert> : null}
               {requesterError ? <Alert tone="warning" title="无法核实账号上限">管理员用户详情读取失败；不能批准，后端并发变化时以 409 为准。</Alert> : null}
-              {tierRequest && limitKnown && requestGpuCount(selected) > accountLimit! ? <Alert tone="warning" title={`账号上限 ${accountLimit} 张`}>当前最多批准 {maxApprove} 张；请明确选择部分批准数量。</Alert> : null}
+              {!extraRequest && tierRequest && limitKnown && requestGpuCount(selected) > accountLimit! ? <Alert tone="warning" title={`账号上限 ${accountLimit} 张`}>当前最多批准 {maxApprove} 张；请明确选择部分批准数量。</Alert> : null}
               <Alert tone="info" title={copy.admin.approveInfoTitle}>
                 {copy.admin.approveInfoBody}
               </Alert>

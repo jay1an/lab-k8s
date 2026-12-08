@@ -1,0 +1,28 @@
+package httpapi
+
+import (
+	"net/http"
+	"time"
+
+	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/model"
+)
+
+func (s *Server) handleExtraExpirations(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+	noStore(w)
+	before := s.now().UTC().Add(time.Hour)
+	if raw := r.URL.Query().Get("before"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "before must be RFC3339"))
+			return
+		}
+		before = t
+	}
+	items, err := s.Store.ExtraExpirationCandidates(r.Context(), before)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "before": before.Format(time.RFC3339)})
+}
