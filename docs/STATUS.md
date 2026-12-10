@@ -1,6 +1,6 @@
 # 当前状态
 
-更新2026-12-07；中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新 2026-12-10。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
 ## 本轮核实
@@ -77,9 +77,11 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R41 需求已明确。** 2026-12-08 现场核对 `r22b` 上限 1、已用 1、获批 1、可用 0。用户要求基础额度可直接使用，审批发放额度之外的临时卡数。到期回收仍依赖临时额度的工作区，保留个人盘。[方案与派工](coordination/workers/ROUND41-EXTRA-GPU-LEASE.md)
 
-R41 新合流候选 `c63e811`。同批两份单卡借用只停止一个、单个双卡工作区在基础腾空后保留，两条实际 Policy HTTP 回归与 Runtime 核验测试通过。另经实际 Policy 准入复测，两份各用两卡（含一张基础、一张额外）的工作区同批到期，基础可留一份时仍会收到两个停止决定，阻塞发布及自动停止。见 [修订与复验](coordination/workers/R41H-BATCH-EXPIRY.md) 和 [W5 原报告](reports/W5-R41.md)。现网为 R40。
+R41 新合流候选 `d63169f`。隔离 PostgreSQL、Policy HTTP 和 Runtime 核验通过。两个单卡同时到期只判停一个、单个混用双卡能由基础覆盖时保留、两个混用双卡同时到期只判停一个，均已复测。下一步 [W5 固定版本复验](coordination/workers/R41H-BATCH-EXPIRY.md)。现场自动停止和真实工作区仍待验，现网为 R40。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
+
+**远程入口盘点。** `apple1ab.site` 已由 DNSPod 权威解析，`hs.apple1ab.site` 指向 VPS。控制节点的 Tailscale 已启动，Headscale 配置为 `https://hs.apple1ab.site:8443`，但直连超时且无法同步网络状态，测试对端未回包。控制节点当前宣告 `192.168.1.0/24`，学生访问范围未验证。内网门户经 `.205:443` 实测 HTTP 200，新域名下的门户入口未验证。先从 VPS 确认 `8443` 的监听、云安全组及防火墙，再验证校外链路与访问范围。
 
 ## 现网基线
 
