@@ -4,7 +4,8 @@
 Direct mode (default) removes proxy variables and curl --noproxy, so results describe the
 workspace's own egress, not a personal proxy. Credentials are never read or printed.
 """
-import argparse, http.client, json, os, pathlib, re, shutil, socket, ssl, subprocess, sys, tempfile, time
+import argparse, json, os, pathlib, re, shutil, socket, ssl, subprocess, sys, tempfile, time
+import http.client as http_client
 
 PROXY_KEYS = ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
 HOSTS = [("github.com", 443), ("registry.npmjs.org", 443)]
@@ -109,7 +110,7 @@ def http(host, port, path, timeout):
     started = time.monotonic()
     try:
         context = ssl.create_default_context()
-        conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=context)
+        conn = http_client.HTTPSConnection(host, port, timeout=timeout, context=context)
         conn.request("GET", path, headers={"User-Agent": "lab-egress-probe/1", "Accept": "*/*"})
         response = conn.getresponse()
         body = response.read(512)

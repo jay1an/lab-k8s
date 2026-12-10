@@ -13,6 +13,19 @@ class Tests(unittest.TestCase):
             item={"status":"http","code":value} if isinstance(value,int) else {"status":value}
             self.assertEqual(probe.classify_http(item),want,value)
 
+    def test_http_probe_reads_status(self):
+        connection = mock.Mock()
+        response = connection.getresponse.return_value
+        response.status = 403
+        response.reason = "Forbidden"
+        response.read.return_value = b"{}"
+        with mock.patch.object(probe.http_client, "HTTPSConnection", return_value=connection):
+            result = probe.http("api.example.invalid", 443, "/health", 1)
+        connection.request.assert_called_once()
+        connection.close.assert_called_once()
+        self.assertEqual(result["code"], 403)
+        self.assertEqual(probe.classify_http(result), "http_reached_forbidden")
+
     def test_proxy_env_is_sanitized_and_cleared(self):
         env={"https_proxy":"http://user:secret@10.0.0.1:7890","HTTP_PROXY":"http://secret",
              "PIP_EXTRA_INDEX_URL":"https://user:secret@example.invalid/simple",
