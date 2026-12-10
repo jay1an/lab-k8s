@@ -1,0 +1,18 @@
+# 实验室门户 HTTPS 域名切换
+
+2026-12-10 新加坡时间。范围限控制节点上的实验室候选服务。Headscale VPS 和计算节点配置保持原状。
+
+## 已上线
+
+- Let's Encrypt 证书安装在 `/etc/lab-portal/certs/`，2027-03-09 15:06 SGT 到期。Caddy 使用 `lab-public-domain-20261210`，加入新门户、身份和应用通配符三个匹配。自带系统信任和 Node 22 默认信任均通过 TLS 检查。保留旧候选匹配以兼容运行中工作区。
+- CoreDNS 仅将 `lab.apple1ab.site` 转发到 `192.168.1.205`。运行中工作区实测主站、身份、应用域均解析到 .205。
+- Keycloak 保留既有 realm/client。新旧精确回调和退出 URI 可并存，OIDC discovery 宣告新身份域。部署更新时临时用 Recreate 规避单副本滚动期间的缓存组网冲突，完成后恢复原策略。
+- Coder ConfigMap 与 Deployment 启动参数同时更新。前次只改 ConfigMap 时，旧启动参数覆盖了新 issuer 并使 Coder 短暂不可用，恢复旧入口后用完整配置重试成功。Lab Policy 更新对外地址和应用域。
+- 两个既有测试账号 OIDC 登录真实回调通过，Coder 与 Lab API 返回同一身份和预期角色。发现 Policy 的旧 Coder 读取 Token 返回 401，沿用现有轮换流程以原三项只读范围续发七天。工作区接口恢复 200。
+- `r22a/blush-mollusk-13` 的 Pod UID 保持，启动次数为 0，Coder Agent 已连接。真实认证后访问新网址的网页终端、JupyterLab、浏览器 VS Code 入口均返回 HTTP 200。桌面 IDE 只覆盖了 Node 默认 TLS 信任校验。
+
+## 门户与续期
+
+R40 对应源码 `0645c9e` 与现网构建来源一致，使用已有基础镜像、Node 和构建依赖按新配置构建。生产契约、样例、类型和静态包检查通过。新 OCI 待控制节点导入，随后发布前端和身份配置，再验证退出。证据与操作副本在 `target/prepare-lab-public-domain/`。
+
+控制节点没有 acme.sh 和该证书签发配置。自动续期待签发环境或独立 DNS-01 续期配置接入。

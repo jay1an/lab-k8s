@@ -87,13 +87,13 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **单工作区出网试点完成。** `r22a/blush-mollusk-13` 直连 `curl`、Git 浅克隆和 pip 下载均通过，试验规则已撤除，原网络策略核对一致。三个 Agent 可启动查看版本。OpenAI 端点直连超时，Anthropic 匿名 403，DeepSeek 匿名 401，实际模型调用待测试账号。现场无第二个运行工作区，其他工作区隔离通过策略检查。见 [试点报告](reports/COORDINATOR-WORKSPACE-EGRESS-LIVE.md)。
 
-**公网证书域名切换预检。** 新证书覆盖 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site` 和 `*.apps.lab.apple1ab.site`，现有 Coder 信任包可验证证书链。控制节点的 dnsmasq 可解析，现有工作区经 CoreDNS 尚不能解析新域。需要在身份切换前补 CoreDNS 转发，同时核对 Policy AllowedOrigins、应用域、Keycloak 回调及门户退出配置。配置变更已服务端试算，待宿主机 sudo 证书安装与网关接入。门户保持 R40 功能版本，VPS 控制面不在切换范围。
+**公网证书域名切换。** Caddy 已在 `192.168.1.205:443` 为 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`、`*.apps.lab.apple1ab.site` 服务。CoreDNS 内网转发已生效。现有 Keycloak realm、Coder 和 Policy 已切新地址，两名测试账号真实 OIDC 登录后 Coder 与 Policy 身份一致。工作区仍在线，网页终端、JupyterLab、浏览器 VS Code 的入口均返回 HTTP 200。R40 门户新域名镜像已构建，待节点导入及发布。证书到期为 2027-03-09 15:06 SGT，控制节点未找到原签发与续期配置。见 [现场报告](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
-**远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。内网门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`，Coder 和 OIDC 仍使用 `.lab.internal` 域名。
+**远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。当时的门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`。
 
 ## 现网基线
 
-- 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。门户https://coder-candidate.lab.internal/lab/、身份域名idp-candidate.lab.internal均指.205。
+- 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。Coder 与身份服务主域名已切换为 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`，都指向 .205。旧候选域名仍由网关提供兼容路由，门户新构建待发布。
 - Policy `961397ba…`、Portal `84884063…`（R40），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
