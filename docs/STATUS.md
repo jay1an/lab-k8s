@@ -79,6 +79,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期场景，交换候选顺序后保留对象一致。统筹将同批两个真实 Policy 响应送入 Runtime，模拟 Coder 仅收到一次停止，模拟 Pod 消失前为 `stopping`，消失后为 `stopped`。证据 `target/review-r41-coordinator/r41j-w5-runtime-batch.log`。真实 Coder 工作区启停、实际 Pod 与个人盘仍待现场验证。现网 Policy 和 Portal 仍为 R40，Runtime 自动停止关闭。
 
+**R40 单卡准入与规格复核。** `r22b` 标准卡基础额度 1、已用和预留均为 0，R40 `basic` 仍要求批准。Coder 实际构建日志确认单卡请求（1 vCPU、2 GiB、1 卡）与双卡请求均为 `GRANT_EXPIRED`，R41 基础卡无需授权的 Engine 用例再次通过。未通过的构建未取得本次规格。已停止的 CPU 工作区上次成功启动记录仍有 8 vCPU、16 GiB，当前停止构建与启动构建 ID 不同，现网门户 `spec` 为空。产品待区分本次配置与上次确认的配置。
+
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
 **工作区出网现场核对。** 当前运行的 `r22a` CPU 诊断工作区内有 `curl`、`git`、`codex`、`claude`、`dsh`。公网域名能解析，GitHub、npm 及三个 Agent API 的 HTTPS 连接均超时，Git HTTPS `ls-remote` 也超时。该命名空间网络规则只允许明确的内部出站，通用公网 HTTPS 尚未放行。控制节点直连 npm 200、DeepSeek 匿名请求 401，OpenAI 直连超时、Anthropic 匿名请求 403，放通后仍需分别实测各 Agent 的实际登录或调用。门户与 OIDC 发现接口返回 200，三节点 Ready，两个 Longhorn 备份目标均可用。本轮只读检查，未改网络策略。
