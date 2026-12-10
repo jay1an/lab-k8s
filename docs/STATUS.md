@@ -81,6 +81,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R41 到期规则收口。** 临时卡明确归属启用它的工作区构建。授权到期时，单卡借用或双卡混用的对应构建整体停止，释放以 Pod 退出为准。期间释放的基础额度可供下一次启动。旧候选曾按空出的基础额度自动保留借卡构建，该分支需按 [更新后的派工和判据](coordination/workers/ROUND41-EXTRA-GPU-LEASE.md) 修订后再联合验收。
 
+**R41 合流复核。** W2 `6f616ce` 的到期策略用例通过，额度读取仍需按当前 build 绑定并能解释已释放记录。W3 `22e4818` 仍须恢复 Runtime 的借卡证据校验。W4 `21ecc3c` 在纯基础工作区显示待确认到期时间，独立的无采样提示仍误标实时。三项均已复现，复核意见及 W5 等待条件见 [派工](coordination/workers/ROUND41-EXTRA-GPU-LEASE.md)。
+
 **R40 单卡准入与规格复核。** `r22b` 标准卡基础额度 1、已用和预留均为 0，R40 `basic` 仍要求批准。Coder 实际构建日志确认单卡请求（1 vCPU、2 GiB、1 卡）与双卡请求均为 `GRANT_EXPIRED`，R41 基础卡无需授权的 Engine 用例再次通过。未通过的构建未取得本次规格。已停止的 CPU 工作区上次成功启动记录仍有 8 vCPU、16 GiB，当前停止构建与启动构建 ID 不同，现网门户 `spec` 为空。产品待区分本次配置与上次确认的配置。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
@@ -94,6 +96,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 **逐卡分配已恢复。** 两台节点均完成采集器专用组权限修复并启用自检定时器。采集器两次核对均能写入 kubelet socket；新门户以成员身份读取，两节点各 2 张 T4，4 张均为未分配。CPU 工作区 `blush-mollusk-13` 仍运行。W4 提交 `8bb87bb` 在现场 HTTP 200 且用量体为 `unavailable` 时仍渲染「实时观测 —」，待修正后冻结 W5 验收版本。见 [派工](coordination/workers/GPU-RECOVERY-PORTAL-CHECK.md)。
 
 **公网证书域名切换。** Caddy 已在 `192.168.1.205:443` 为 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`、`*.apps.lab.apple1ab.site` 服务。CoreDNS 内网转发已生效。现有 Keycloak realm、Coder 和 Policy 已切新地址，两名测试账号真实 OIDC 登录后 Coder 与 Policy 身份一致。工作区仍在线，网页终端、JupyterLab、浏览器 VS Code 的入口均返回 HTTP 200。R40 门户新域名镜像 `198c9538…` 已发布。使用现场身份配置完成 Coder 和 Keycloak 退出，两侧会话失效，再登录需输入凭据。证书到期为 2027-03-09 15:06 SGT，自动续期尚未核实。见 [现场报告](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
+
+**旧域名复核。** 新入口证书链有效。旧候选域名仍由 DNS 和网关服务，Keycloak 保留旧回调，旧 CA 仍被集群信任。活动 CPU/GPU 模板以及运行中的 `blush-mollusk-13` 仍有旧主机配置。见 [退役核对](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。当时的门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`。
 

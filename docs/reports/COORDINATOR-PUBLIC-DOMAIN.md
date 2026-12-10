@@ -18,3 +18,11 @@ R40 对应源码 `0645c9e` 与现网构建来源一致，使用已有基础镜�
 修正版对公开目录使用 0755，文件使用 0644。实际以 UID 101 运行 Nginx，在私有回环上验证首页、退出页、元数据、JS 和 CSS 均可读取。修正版 OCI `198c9538…` 已导入并发布。实际门户首页、元数据、身份配置和退出页均返回 200。使用上线后的身份配置完成 Coder 注销和 Keycloak 确认，回跳新域名并核对 state，两个身份接口均返回 401，再次登录要求输入凭据。两个既有账号重新通过登录，原工作区保持在线，网页终端、JupyterLab 和浏览器 VS Code 入口复测均返回 200。证据与操作副本在 `target/prepare-lab-public-domain/`。
 
 控制节点可见的服务和计划任务中尚未核实 acme.sh 或续期配置。自动续期待签发环境或独立 DNS-01 续期配置接入。
+
+## 旧域名再核对
+
+2026-12-10，新加坡时间。新门户、新 IdP 和新应用通配符均通过系统 TLS 验证。现网 Coder 的对外地址、应用域和 OIDC issuer，以及门户身份配置，均指向新域。
+
+旧候选的 Coder、IdP 和应用通配符在 `.205` 仍可解析。逐个发送旧域名的 TLS SNI，均收到 Lab Candidate Root CA 签发的证书，证书到期为 2027-05-16 13:56 SGT。旧门户和旧 OIDC discovery 实测 HTTP 200。控制节点 hosts 和 Keycloak 登录、退出回调仍有旧值，Coder 的 `candidate-ca` 和工作区的 `lab-coder-ca` 均包含旧根 CA。
+
+运行中的 `blush-mollusk-13` 还有旧主机别名和旧 CA 挂载。现行 CPU 模板 `lab-cpu-small` 和 GPU 模板 `lab-gpu-t4` 的活动版本均仍把 `coder_access_host` 设为旧候选域名，兼容层的退役需先处理模板和工作区。此次只核对服务器和集群；用户终端的本地信任库未纳入。
