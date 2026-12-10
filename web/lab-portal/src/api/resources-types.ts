@@ -23,6 +23,7 @@ export type WorkspaceSummary = Schemas['WorkspaceSummary'] & {
   spec?: { cpu_millicores: number; memory_bytes: number } | null
   template_outdated?: boolean | null
   template_version_id?: string | null
+  base_gpu_cards?: number | null
   extra_gpu_cards?: number | null
   extra_valid_until?: string | null
   extra_state?: 'active' | 'expired' | 'released' | 'reclaiming' | null

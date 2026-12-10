@@ -6,6 +6,7 @@ import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } fr
 import type { Tone } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
 import { WorkspaceRuntime } from '../components/WorkspaceRuntime'
+import { WorkspaceGpuLease } from '../components/WorkspaceGpuLease'
 import type { WorkspaceRuntimeUsage } from '../api/runtime'
 import { formatBytes, formatDateTime } from '../lib/format'
 import { safeCoderHref } from '../lib/safeLink'
@@ -356,6 +357,7 @@ function WorkspaceCard({
           请在到期前保存 checkpoint 并申请续期。到期后仅依赖临时额度的工作区可能被停止；当前自动停止默认关闭时，到期会拒绝新建/重启，运行中实例仍占用，需手动保存 checkpoint 后停止。工作区定义和个人盘保留，基础额度工作区不受影响。到期时间：{formatDateTime(extraUntilRaw!)}
         </Alert>
       ) : null}
+      <WorkspaceGpuLease baseCards={workspace.base_gpu_cards} extraCards={extraCards} extraValidUntil={extraUntilRaw} extraState={extraState} coderHref={coderHref} />
       <dl className="definitions">
         <div className="definition"><dt>资源配置</dt><dd>{workspace.spec ? `${(workspace.spec.cpu_millicores / 1000).toFixed(2)} vCPU · ${formatBytes(workspace.spec.memory_bytes)}` : "未知（缺少可信证据）"}</dd></div>
       </dl>

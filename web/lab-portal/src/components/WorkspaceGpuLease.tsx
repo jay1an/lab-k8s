@@ -1,0 +1,51 @@
+import { formatDateTime } from "../lib/format";
+
+export type WorkspaceExtraState = "active" | "expired" | "stopping" | "reclaiming" | "released" | string | null;
+
+function count(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? `${value} 张` : "待确认";
+}
+
+function stateLabel(state: WorkspaceExtraState): { label: string; tone: "info" | "warning" | "danger" | "success" | "neutral" } {
+  switch (state) {
+    case "active": return { label: "有效期内", tone: "success" };
+    case "expired": return { label: "已到期", tone: "danger" };
+    case "stopping":
+    case "reclaiming": return { label: "停止中", tone: "warning" };
+    case "released": return { label: "已释放", tone: "neutral" };
+    default: return { label: "待确认", tone: "neutral" };
+  }
+}
+
+export function WorkspaceGpuLease({
+  baseCards,
+  extraCards,
+  extraValidUntil,
+  extraState,
+  coderHref,
+}: {
+  baseCards: number | null | undefined;
+  extraCards: number | null | undefined;
+  extraValidUntil: string | null | undefined;
+  extraState: WorkspaceExtraState;
+  coderHref?: string | null;
+}) {
+  const state = stateLabel(extraState);
+  const borrowed = typeof extraCards === "number" && extraCards > 0;
+  return (
+    <div className="workspace-gpu-lease">
+      <h4>GPU 额度（本次构建）</h4>
+      <p className="muted small">
+        基础 <strong>{count(baseCards)}</strong> · 临时 <strong>{count(extraCards)}</strong>
+        {extraValidUntil ? ` · 临时额度到期 ${formatDateTime(extraValidUntil)}` : " · 到期时间待确认"}
+        {" · "}<span className={`pill pill-${state.tone}`}>临时额度：{state.label}</span>
+      </p>
+      {borrowed ? (
+        <div className={`alert alert-${extraState === "expired" ? "danger" : "warning"}`}>
+          <strong>请及时保存进度。</strong> 启用自动回收后，临时额度到期会停止整个工作区（同一 Pod 的所有 GPU 一起停止）；工作区定义和个人盘保留。
+          {coderHref ? <a className="btn btn-small btn-ghost" href={coderHref} target="_blank" rel="noopener noreferrer">打开 Coder 保存/更新</a> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
