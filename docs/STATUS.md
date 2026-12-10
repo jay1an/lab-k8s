@@ -79,6 +79,8 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期场景，交换候选顺序后保留对象一致。统筹将同批两个真实 Policy 响应送入 Runtime，模拟 Coder 仅收到一次停止，模拟 Pod 消失前为 `stopping`，消失后为 `stopped`。证据 `target/review-r41-coordinator/r41j-w5-runtime-batch.log`。真实 Coder 工作区启停、实际 Pod 与个人盘仍待现场验证。现网 Policy 和 Portal 仍为 R40，Runtime 自动停止关闭。
 
+**R41 到期规则收口。** 临时卡明确归属启用它的工作区构建。授权到期时，单卡借用或双卡混用的对应构建整体停止，释放以 Pod 退出为准。期间释放的基础额度可供下一次启动。旧候选曾按空出的基础额度自动保留借卡构建，该分支需按 [更新后的派工和判据](coordination/workers/ROUND41-EXTRA-GPU-LEASE.md) 修订后再联合验收。
+
 **R40 单卡准入与规格复核。** `r22b` 标准卡基础额度 1、已用和预留均为 0，R40 `basic` 仍要求批准。Coder 实际构建日志确认单卡请求（1 vCPU、2 GiB、1 卡）与双卡请求均为 `GRANT_EXPIRED`，R41 基础卡无需授权的 Engine 用例再次通过。未通过的构建未取得本次规格。已停止的 CPU 工作区上次成功启动记录仍有 8 vCPU、16 GiB，当前停止构建与启动构建 ID 不同，现网门户 `spec` 为空。产品待区分本次配置与上次确认的配置。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
