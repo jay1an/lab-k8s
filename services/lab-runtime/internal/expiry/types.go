@@ -94,9 +94,6 @@ func (v Verification) Validate(c Candidate) error {
 	if !v.ExpiresAt.Equal(c.ExpiresAt) {
 		return errors.New("verification expiry does not match the candidate")
 	}
-	if v.Action == "stop" && !v.DependsOnExtra {
-		return errors.New("stop decision does not depend on extra GPU capacity")
-	}
 	return nil
 }
 

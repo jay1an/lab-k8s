@@ -260,3 +260,59 @@ func TestBareStopActionNeverStops(t *testing.T) {
 		t.Fatalf("status=%+v", s)
 	}
 }
+
+func TestPolicyStopForTwoCardWorkspaceWaitsForPodExit(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := candidate(now)
+	c.GPUCards = 2
+	coder := &fakeCoder{build: Build{ID: c.BuildID}}
+	obs := &fakeObserver{gone: false}
+	p := proc(now, &fakeSource{snap: Snapshot{Version: 1, Candidates: []Candidate{c}}}, coder, obs)
+	p.Verifier = &fakeVerifier{decision: Verification{Action: "stop", Version: 1, ExpiresAt: c.ExpiresAt, DependsOnExtra: true}}
+	if _, err := p.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if coder.stops != 1 {
+		t.Fatalf("two-card whole-workspace stop calls=%d", coder.stops)
+	}
+	if s := p.Statuses(); s[0].State != StateStopping {
+		t.Fatalf("must not confirm release before Pod exit: %+v", s)
+	}
+	obs.gone = true
+	if _, err := p.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if coder.stops != 1 {
+		t.Fatalf("second stop submitted: %d", coder.stops)
+	}
+	if s := p.Statuses(); s[0].State != StateStopped {
+		t.Fatalf("status=%+v", s)
+	}
+}
+
+func TestDuplicateCandidatesStopOnlyOnce(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := candidate(now)
+	coder := &fakeCoder{build: Build{ID: c.BuildID}}
+	p := proc(now, &fakeSource{snap: Snapshot{Version: 1, Candidates: []Candidate{c, c}}}, coder, &fakeObserver{gone: true})
+	if _, err := p.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if coder.stops != 1 {
+		t.Fatalf("duplicate candidate stopped %d times", coder.stops)
+	}
+}
+
+func TestPolicyStopWithBaseFreeStillStops(t *testing.T) {
+	now := time.Unix(1000, 0)
+	c := candidate(now)
+	coder := &fakeCoder{build: Build{ID: c.BuildID}}
+	p := proc(now, &fakeSource{snap: Snapshot{Version: 1, Candidates: []Candidate{c}}}, coder, &fakeObserver{gone: true})
+	p.Verifier = &fakeVerifier{decision: Verification{Action: "stop", Version: 1, ExpiresAt: c.ExpiresAt, DependsOnExtra: false, BaseUsedOther: 0}}
+	if _, err := p.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if coder.stops != 1 {
+		t.Fatalf("Policy stop with free base was ignored; stops=%d", coder.stops)
+	}
+}
