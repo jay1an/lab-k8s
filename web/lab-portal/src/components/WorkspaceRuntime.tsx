@@ -14,6 +14,7 @@ export function WorkspaceRuntime({ runtime, error, loading, inactive, outdated }
   if (loading && !runtime) return <p className="muted small">正在读取本工作区运行用量…</p>;
   if (error && !runtime) return <p className="muted small">{outdated ? "当前构建使用旧模板，未返回 workspace_runtime_v1 实时采样；规格仍来自可信构建，请保存进度后自行择时更新。" : "暂无实时用量采样；不会用节点数据冒充工作区用量，也不显示为 0。"}</p>;
   if (!runtime) return <p className="muted small">运行用量暂未接入。</p>;
+  if (runtime.status === 'unavailable' && !runtime.collected_at) return <p className="muted small">{outdated ? "当前构建使用旧模板，暂无实时用量采样；可信配置仍保留，请保存进度后自行择时更新。" : "暂无实时用量采样；不会用节点数据冒充工作区用量，也不显示为 0。"}</p>;
   const refreshFailed = Boolean(error);
   const stale = refreshFailed || runtime.status === "stale" || runtime.cpu.status === "stale" || runtime.memory.status === "stale";
   const gpuStatus = runtime.gpus_status ?? (runtime.gpus.length === 0 ? "none" : runtime.gpus.some((gpu) => gpu.status === "unavailable") ? "unavailable" : "fresh");

@@ -33,6 +33,19 @@ describe("R31 历史磁盘与工作区运行卡", () => {
     expect(screen.getByText(/GPU 采集不可用，未知；不代表 0/)).toBeInTheDocument();
   });
 
+  it("HTTP 200 unavailable/null 显示暂无实时采样；请求失败/历史/部分缺失分别处理", () => {
+    const unavailable = { ...runtime, status: "unavailable" as const, collected_at: null, cpu: { ...runtime.cpu, status: "unavailable" as const, usage_vcpu: null, usage_percent_of_limit: null }, memory: { ...runtime.memory, status: "unavailable" as const, used_bytes: null } };
+    const { rerender } = render(<WorkspaceRuntime runtime={unavailable} error={null} loading={false} />);
+    expect(screen.getByText(/暂无实时用量采样/)).toBeInTheDocument();
+    rerender(<WorkspaceRuntime runtime={null} error={new Error("http 500")} loading={false} />);
+    expect(screen.getByText(/暂无实时用量采样/)).toBeInTheDocument();
+    rerender(<WorkspaceRuntime runtime={{ ...runtime, cpu: { ...runtime.cpu, status: "stale" } }} error={null} loading={false} />);
+    expect(screen.getByText(/历史观测/)).toBeInTheDocument();
+    rerender(<WorkspaceRuntime runtime={{ ...runtime, cpu: { ...runtime.cpu, status: "unavailable", usage_vcpu: null, usage_percent_of_limit: null } }} error={null} loading={false} />);
+    expect(screen.getByText(/CPU（未知）/)).toBeInTheDocument();
+    expect(screen.getByText(/内存（实时/)).toBeInTheDocument();
+  });
+
   it("旧模板采样不可用与最新模板缺样提示分开，不把缺值显示为 0", () => {
     const { rerender } = render(<WorkspaceRuntime runtime={null} error={new Error("unavailable")} loading={false} outdated />);
     expect(screen.getByText(/旧模板，未返回 workspace_runtime_v1/)).toBeInTheDocument();
