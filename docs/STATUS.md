@@ -87,6 +87,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **单工作区出网试点完成。** `r22a/blush-mollusk-13` 直连 `curl`、Git 浅克隆和 pip 下载均通过，试验规则已撤除，原网络策略核对一致。三个 Agent 可启动查看版本。OpenAI 端点直连超时，Anthropic 匿名 403，DeepSeek 匿名 401，实际模型调用待测试账号。现场无第二个运行工作区，其他工作区隔离通过策略检查。见 [试点报告](reports/COORDINATOR-WORKSPACE-EGRESS-LIVE.md)。
 
+**逐卡分配恢复。** 两台 T4 节点的用量遥测在正常上报，重建的 kubelet socket 缺少采集器组的访问权限，导致四卡分配均未知。修复脚本 `scripts/operations/restore-gpu-podresources.py` 已通过真实 Unix socket 的本地权限和重建试验，待节点 sudo 执行及现场确认。当前 CPU 活动模板已包含工作区用量采样，现有 `blush-mollusk-13` 构建仍用旧模板。验收和门户提示见 [派工](coordination/workers/GPU-RECOVERY-PORTAL-CHECK.md)。
+
 **公网证书域名切换。** Caddy 已在 `192.168.1.205:443` 为 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`、`*.apps.lab.apple1ab.site` 服务。CoreDNS 内网转发已生效。现有 Keycloak realm、Coder 和 Policy 已切新地址，两名测试账号真实 OIDC 登录后 Coder 与 Policy 身份一致。工作区仍在线，网页终端、JupyterLab、浏览器 VS Code 的入口均返回 HTTP 200。R40 门户新域名镜像 `198c9538…` 已发布。使用现场身份配置完成 Coder 和 Keycloak 退出，两侧会话失效，再登录需输入凭据。证书到期为 2027-03-09 15:06 SGT，自动续期尚未核实。见 [现场报告](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。当时的门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`。
