@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-runtime-expiry-pilot
+  namespace: lab-runtime-expiry-pilot
+  labels:
+    lab.example/expiry-pilot: "true"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab-runtime-expiry-pod-observer
+  namespace: __NAMESPACE__
+  labels:
+    lab.example/expiry-pilot: "true"
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab-runtime-expiry-pod-observer
+  namespace: __NAMESPACE__
+  labels:
+    lab.example/expiry-pilot: "true"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lab-runtime-expiry-pod-observer
+subjects:
+  - kind: ServiceAccount
+    name: lab-runtime-expiry-pilot
+    namespace: lab-runtime-expiry-pilot

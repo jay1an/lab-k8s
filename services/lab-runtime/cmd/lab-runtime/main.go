@@ -6,6 +6,7 @@
 //	lab-runtime --mode=all
 //	lab-runtime --mode=controller
 //	lab-runtime --mode=admission
+//	lab-runtime --mode=expiry   # isolated expiry pilot loop; no controller/admission
 //
 // The controller is a single writer: replicas elect a leader through a Lease.
 package main
@@ -100,6 +101,10 @@ func run() error {
 		return err
 	}
 	policyClient := policy.New(cfg.policyURL, token)
+	if cfg.mode == "expiry" {
+		return runExpiryOnly(ctx, cfg, policyClient, client, logger)
+	}
+
 	storageURL := cfg.storagePolicyURL
 	if storageURL == "" {
 		storageURL = cfg.policyURL
@@ -212,6 +217,37 @@ func run() error {
 	defer cancel()
 	return server.Shutdown(shutdown)
 }
+
+// runExpiryOnly is the isolated pilot process. It never starts the shared
+// controller, admission webhook or leader election. All three scope dimensions
+// and a dedicated Coder write token are mandatory.
+func runExpiryOnly(ctx context.Context, cfg config, policyClient *policy.Client, client *kube.Client, logger *slog.Logger) error {
+	if !cfg.expiryStopEnabled {
+		return errors.New("expiry mode requires --expiry-stop-enabled=true")
+	}
+	scope := expiry.NewScope(splitOwners(cfg.expiryOwners), splitOwners(cfg.expiryWorkspaces), splitOwners(cfg.expiryBuilds))
+	if len(scope.OwnerIDs) == 0 || len(scope.WorkspaceIDs) == 0 || len(scope.BuildIDs) == 0 {
+		return errors.New("expiry pilot requires owner, workspace and current build scopes")
+	}
+	writeToken, err := loadToken(cfg.coderExpiryToken)
+	if err != nil {
+		return fmt.Errorf("load Coder expiry write token: %w", err)
+	}
+	p := &expiry.Processor{
+		Source:   expiry.NewHTTPCandidateSource(cfg.policyURL, tokenFor(policyClient)),
+		Coder:    expiry.NewCoderClient(cfg.coderExpiryURL, writeToken),
+		Verifier: expiry.NewHTTPVerifier(cfg.policyURL, tokenFor(policyClient)),
+		Observer: &expiry.KubeObserver{Client: client},
+		Scope:    scope,
+		Enabled:  true,
+		Now:      time.Now,
+	}
+	logger.Info("expiry pilot loop starting", "owners", len(scope.OwnerIDs), "workspaces", len(scope.WorkspaceIDs), "builds", len(scope.BuildIDs))
+	expiryLoop(ctx, p, cfg.expiryInterval, logger)
+	return nil
+}
+
+func tokenFor(c *policy.Client) string { return c.Token }
 
 // registerServices wires both roles in all mode. Keep routing separate from
 // leader startup so the deployed mode can be checked without a real cluster.

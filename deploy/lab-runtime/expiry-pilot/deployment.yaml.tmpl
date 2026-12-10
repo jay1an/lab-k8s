@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-runtime-expiry-pilot
+  namespace: lab-runtime-expiry-pilot
+  labels:
+    app.kubernetes.io/name: lab-runtime-expiry-pilot
+    lab.example/expiry-pilot: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lab-runtime-expiry-pilot
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lab-runtime-expiry-pilot
+        lab.example/expiry-pilot: "true"
+    spec:
+      serviceAccountName: lab-runtime-expiry-pilot
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: lab-runtime-expiry
+          image: __IMAGE__
+          imagePullPolicy: IfNotPresent
+          args:
+            - --mode=expiry
+            - --expiry-stop-enabled=true
+            - --expiry-interval=30s
+            - --expiry-owners=__OWNER__
+            - --expiry-workspaces=__WORKSPACE__
+            - --expiry-builds=__BUILD__
+            - --policy-url=__POLICY_URL__
+            - --policy-token-file=/etc/lab-runtime-expiry/policy/token
+            - --coder-expiry-url=__CODER_URL__
+            - --coder-expiry-token-file=/etc/lab-runtime-expiry/coder/token
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: policy-token
+              mountPath: /etc/lab-runtime-expiry/policy
+              readOnly: true
+            - name: coder-token
+              mountPath: /etc/lab-runtime-expiry/coder
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: policy-token
+          secret:
+            secretName: lab-runtime-expiry-policy-token
+        - name: coder-token
+          secret:
+            secretName: lab-runtime-expiry-coder-token
+        - name: tmp
+          emptyDir:
+            sizeLimit: 8Mi

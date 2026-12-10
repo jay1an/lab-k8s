@@ -48,3 +48,30 @@ func TestCandidateSourceRequiresVersionAndDecodes(t *testing.T) {
 		t.Fatalf("snap %+v %v", snap, err)
 	}
 }
+
+func TestCoderWriteTokenScopeRejectsSecondWorkspace(t *testing.T) {
+	var allowedStops int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/workspaces/allowed/builds" && r.Method == http.MethodPost {
+			allowedStops++
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "stop-allowed"})
+			return
+		}
+		if r.URL.Path == "/api/v2/workspaces/other/builds" {
+			http.Error(w, "forbidden by test Coder policy", http.StatusForbidden)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c := NewCoderClient(srv.URL, "write-token")
+	if _, err := c.Stop(t.Context(), "allowed", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Stop(t.Context(), "other", "b"); err == nil {
+		t.Fatal("second workspace was not denied")
+	}
+	if allowedStops != 1 {
+		t.Fatalf("allowed stops=%d", allowedStops)
+	}
+}

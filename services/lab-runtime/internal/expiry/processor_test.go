@@ -38,14 +38,16 @@ type fakeSource struct {
 func (f *fakeSource) Candidates(ctx context.Context) (Snapshot, error) { return f.snap, f.err }
 
 type fakeCoder struct {
-	build     Build
-	latestErr error
-	stops     int
-	stopErr   error
-	stopID    string
+	build       Build
+	latestErr   error
+	latestCalls int
+	stops       int
+	stopErr     error
+	stopID      string
 }
 
 func (f *fakeCoder) LatestBuild(ctx context.Context, ws string) (Build, error) {
+	f.latestCalls++
 	return f.build, f.latestErr
 }
 func (f *fakeCoder) Stop(ctx context.Context, ws, expected string) (string, error) {
