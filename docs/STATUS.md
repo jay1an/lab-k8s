@@ -87,7 +87,7 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **单工作区出网试点完成。** `r22a/blush-mollusk-13` 直连 `curl`、Git 浅克隆和 pip 下载均通过，试验规则已撤除，原网络策略核对一致。三个 Agent 可启动查看版本。OpenAI 端点直连超时，Anthropic 匿名 403，DeepSeek 匿名 401，实际模型调用待测试账号。现场无第二个运行工作区，其他工作区隔离通过策略检查。见 [试点报告](reports/COORDINATOR-WORKSPACE-EGRESS-LIVE.md)。
 
-**逐卡分配恢复。** 两台 T4 节点的用量遥测在正常上报，重建的 kubelet socket 缺少采集器组的访问权限，导致四卡分配均未知。修复脚本 `scripts/operations/restore-gpu-podresources.py` 已通过真实 Unix socket 的本地权限和重建试验，待节点 sudo 执行及现场确认。当前 CPU 活动模板已包含工作区用量采样，现有 `blush-mollusk-13` 构建仍用旧模板。验收和门户提示见 [派工](coordination/workers/GPU-RECOVERY-PORTAL-CHECK.md)。
+**逐卡分配已恢复。** 两台节点均完成采集器专用组权限修复并启用自检定时器。采集器两次核对均能写入 kubelet socket；新门户以成员身份读取，两节点各 2 张 T4，4 张均为未分配。CPU 工作区 `blush-mollusk-13` 仍运行。W4 提交 `8bb87bb` 在现场 HTTP 200 且用量体为 `unavailable` 时仍渲染「实时观测 —」，待修正后冻结 W5 验收版本。见 [派工](coordination/workers/GPU-RECOVERY-PORTAL-CHECK.md)。
 
 **公网证书域名切换。** Caddy 已在 `192.168.1.205:443` 为 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`、`*.apps.lab.apple1ab.site` 服务。CoreDNS 内网转发已生效。现有 Keycloak realm、Coder 和 Policy 已切新地址，两名测试账号真实 OIDC 登录后 Coder 与 Policy 身份一致。工作区仍在线，网页终端、JupyterLab、浏览器 VS Code 的入口均返回 HTTP 200。R40 门户新域名镜像 `198c9538…` 已发布。使用现场身份配置完成 Coder 和 Keycloak 退出，两侧会话失效，再登录需输入凭据。证书到期为 2027-03-09 15:06 SGT，自动续期尚未核实。见 [现场报告](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
