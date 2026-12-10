@@ -12,6 +12,10 @@ import (
 
 func (s *Server) handleExtraExpirations(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	noStore(w)
+	if id.Service == "pilot-expiry" && len(s.PilotOwners) != 1 {
+		writeErr(w, r, model.NewError(model.CodeAccessDenied, "pilot expiry scope is not configured"))
+		return
+	}
 	before := s.now().UTC().Add(time.Hour)
 	if raw := r.URL.Query().Get("before"); raw != "" {
 		t, err := time.Parse(time.RFC3339, raw)

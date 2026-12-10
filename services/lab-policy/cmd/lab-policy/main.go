@@ -130,6 +130,15 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	hasPilot := false
+	for _, role := range tokens {
+		if role == "pilot-expiry" {
+			hasPilot = true
+		}
+	}
+	if err := validatePilotScope(hasPilot, pilotOwners); err != nil {
+		return err
+	}
 	approvedOfflineImages, err := parseApprovedOfflineImages(os.Getenv("LAB_POLICY_APPROVED_OFFLINE_IMAGES"))
 	if err != nil {
 		return err
@@ -308,15 +317,6 @@ func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[
 	if len(out) == 0 {
 		return nil, errors.New("LAB_POLICY_SERVICE_TOKENS or per-role tokens are required")
 	}
-	hasPilot := false
-	for _, role := range out {
-		if role == "pilot-expiry" {
-			hasPilot = true
-		}
-	}
-	if hasPilot && len(os.Getenv("LAB_POLICY_PILOT_OWNERS")) == 0 {
-		return nil, errors.New("pilot-expiry token requires LAB_POLICY_PILOT_OWNERS")
-	}
 	return out, nil
 }
 
@@ -377,6 +377,16 @@ func parseApprovedOfflineImages(raw string) ([]string, error) {
 		out = append(out, ref)
 	}
 	return out, nil
+}
+
+func validatePilotScope(hasPilot bool, owners []uuid.UUID) error {
+	if !hasPilot {
+		return nil
+	}
+	if len(owners) != 1 {
+		return errors.New("pilot-expiry requires exactly one LAB_POLICY_PILOT_OWNERS owner")
+	}
+	return nil
 }
 
 func parsePilotOwners(raw string) ([]uuid.UUID, error) {

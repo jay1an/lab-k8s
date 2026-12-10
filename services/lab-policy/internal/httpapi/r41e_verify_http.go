@@ -13,6 +13,10 @@ import (
 
 func (s *Server) handleExtraLeaseVerify(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	noStore(w)
+	if id.Service == "pilot-expiry" && len(s.PilotOwners) != 1 {
+		writeErr(w, r, model.NewError(model.CodeAccessDenied, "pilot expiry scope is not configured"))
+		return
+	}
 	var body struct {
 		OwnerID       uuid.UUID `json:"owner_id"`
 		WorkspaceID   uuid.UUID `json:"workspace_id"`

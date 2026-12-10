@@ -1,15 +1,36 @@
-# Render with the real cluster address, secret reference and test owner UUID.
+# Render with the real cluster address, secret references and ONE test owner UUID.
 # Synthetic IDs only; do not commit real UUIDs or credentials.
 policy:
   base_url: "https://lab-policy-pilot.example.invalid"
-  runtime_credential:
-    secret_name: "lab-policy-pilot-expiry"
-    namespace: "lab-policy-pilot"
-    key: "token"
-    # The mounted value is injected as pilot-expiry:<token>.
-  service_tokens: "pilot-expiry:${LAB_POLICY_PILOT_EXPIRY_TOKEN}"
+  credentials:
+    runtime:
+      secret_name: "lab-policy-runtime"
+      namespace: "lab-policy-pilot"
+      key: "token"
+    storage:
+      secret_name: "lab-policy-storage"
+      namespace: "lab-policy-pilot"
+      key: "token"
+    provisioner:
+      secret_name: "lab-policy-provisioner"
+      namespace: "lab-policy-pilot"
+      key: "token"
+    pilot_expiry:
+      secret_name: "lab-policy-pilot-expiry"
+      namespace: "lab-policy-pilot"
+      key: "token"
+      # Mounted value below is injected as pilot-expiry:<token>.
+  service_tokens: >-
+    runtime:${LAB_POLICY_RUNTIME_TOKEN},
+    storage:${LAB_POLICY_STORAGE_TOKEN},
+    provisioner:${LAB_POLICY_PROVISIONER_TOKEN},
+    pilot-expiry:${LAB_POLICY_PILOT_EXPIRY_TOKEN}
   env:
     LAB_POLICY_PILOT_OWNERS: "00000000-0000-0000-0000-000000000101"
+  pilot_owner_contract:
+    exactly_one_nonzero_uuid: true
+    reject: ["missing", "blank", "separator-only", "invalid-uuid", "multiple-owners"]
+    startup: "pilot-expiry refuses to start without exactly one parsed owner"
   scope_contract:
     candidate_endpoint: "GET /internal/v1/gpu/extra-expirations?before=RFC3339"
     verify_endpoint: "POST /internal/v1/gpu/extra-lease/verify"
@@ -18,3 +39,4 @@ policy:
     verify_requires: [owner_id, workspace_id, build_id, reservation_id, grant_id, spec_revision, namespace, expires_at]
     outside_scope: "403 ACCESS_DENIED; no Coder call"
     forbidden_routes: ["GET /internal/v1/runtime/desired-state", "GET /internal/v1/workspaces/{id}/active-pods", "POST /internal/v1/runtime/observations"]
+    shared_runtime: "runtime/storage/provisioner tokens keep their existing routes and unscoped results"
