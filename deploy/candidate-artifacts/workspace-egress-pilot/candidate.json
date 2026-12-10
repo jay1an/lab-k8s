@@ -1,0 +1,63 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "name": "lab-egress-pilot-bed3deb4",
+    "namespace": "coder-u-0a985f29-705f-46bb-bf6d-caf0e8915d62",
+    "labels": {
+      "app.kubernetes.io/part-of": "lab-workspace-egress-pilot",
+      "lab.example/egress-pilot": "true"
+    },
+    "annotations": {
+      "lab.example/owner-id": "0a985f29-705f-46bb-bf6d-caf0e8915d62",
+      "lab.example/workspace-id": "bed3deb4-e618-4b2b-86f4-5e4022e4d9aa",
+      "lab.example/scope": "cpu-pilot-public-https-443"
+    }
+  },
+  "spec": {
+    "podSelector": {
+      "matchLabels": {
+        "app": "coder-workspace",
+        "lab.example/managed-by": "lab-runtime",
+        "lab.example/workspace-id": "bed3deb4-e618-4b2b-86f4-5e4022e4d9aa",
+        "lab.example/owner-id": "0a985f29-705f-46bb-bf6d-caf0e8915d62"
+      }
+    },
+    "policyTypes": [
+      "Egress"
+    ],
+    "egress": [
+      {
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "0.0.0.0/0",
+              "except": [
+                "0.0.0.0/8",
+                "10.0.0.0/8",
+                "100.64.0.0/10",
+                "127.0.0.0/8",
+                "169.254.0.0/16",
+                "172.16.0.0/12",
+                "192.0.0.0/24",
+                "192.0.2.0/24",
+                "192.88.99.0/24",
+                "192.168.0.0/16",
+                "198.18.0.0/15",
+                "198.51.100.0/24",
+                "203.0.113.0/24",
+                "224.0.0.0/3"
+              ]
+            }
+          }
+        ],
+        "ports": [
+          {
+            "protocol": "TCP",
+            "port": 443
+          }
+        ]
+      }
+    ]
+  }
+}
