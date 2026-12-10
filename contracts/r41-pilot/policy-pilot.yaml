@@ -1,0 +1,17 @@
+# Render with the real cluster address, secret reference and test owner UUID.
+# Synthetic IDs only; do not commit real UUIDs or credentials.
+policy:
+  base_url: "https://lab-policy-pilot.example.invalid"
+  runtime_credential:
+    secret_name: "lab-policy-pilot-runtime"
+    namespace: "lab-policy-pilot"
+    key: "token"
+  env:
+    LAB_POLICY_PILOT_OWNERS: "00000000-0000-0000-0000-000000000101"
+  scope_contract:
+    candidate_endpoint: "GET /internal/v1/gpu/extra-expirations?before=RFC3339"
+    verify_endpoint: "POST /internal/v1/gpu/extra-lease/verify"
+    allowed_owners: ["00000000-0000-0000-0000-000000000101"]
+    candidate_fields: [owner_id, workspace_id, build_id, reservation_id, grant_id, spec_revision, expires_at]
+    verify_requires: [owner_id, workspace_id, build_id, reservation_id, grant_id, spec_revision, namespace, expires_at]
+    outside_scope: "403 ACCESS_DENIED; no Coder call"

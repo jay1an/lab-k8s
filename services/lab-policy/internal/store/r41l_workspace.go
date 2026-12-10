@@ -10,10 +10,12 @@ import (
 )
 
 type WorkspaceExtraLease struct {
-	BaseCards  int
-	Cards      int
-	ValidUntil *time.Time
-	State      string
+	ReservationID uuid.UUID
+	GrantID       *uuid.UUID
+	BaseCards     int
+	Cards         int
+	ValidUntil    *time.Time
+	State         string
 }
 
 // WorkspaceExtraLease reads the reservation for one verified build. Passing the
@@ -24,11 +26,11 @@ func (s *PG) WorkspaceExtraLease(ctx context.Context, workspace, owner, buildID 
 	var total, extra int
 	var state string
 	var until *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT r.gpu_standard+r.gpu_premium,r.extra_gpu_cards,r.state,g.valid_until
+	err := s.pool.QueryRow(ctx, `SELECT r.id,g.id,r.gpu_standard+r.gpu_premium,r.extra_gpu_cards,r.state,g.valid_until
 		FROM reservations r
 		LEFT JOIN grants g ON g.id=r.grant_id AND g.gpu_scope='tier_extra'
 		WHERE r.workspace_id=$1 AND r.subject_id=$2 AND r.build_id=$3
-		ORDER BY r.created_at DESC LIMIT 1`, workspace, owner, buildID).Scan(&total, &extra, &state, &until)
+		ORDER BY r.created_at DESC LIMIT 1`, workspace, owner, buildID).Scan(&out.ReservationID, &out.GrantID, &total, &extra, &state, &until)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

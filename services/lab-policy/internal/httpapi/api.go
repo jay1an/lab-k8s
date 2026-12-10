@@ -53,6 +53,9 @@ type Server struct {
 	// ApprovedOfflineImages is an exact, server-owned allowlist of pre-cached
 	// image references already verified on the compute nodes.
 	ApprovedOfflineImages []string
+	// PilotOwners limits the internal expiry discovery/verify endpoints to the
+	// listed test identities. Empty keeps the existing unrestricted runtime path.
+	PilotOwners []uuid.UUID
 	// PublicVolumeClaims is a server-controlled owner->fixed public PVC list.
 	// Default empty; user/template input never populates it.
 	PublicVolumeClaims map[uuid.UUID][]string

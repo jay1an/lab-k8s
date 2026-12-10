@@ -126,6 +126,10 @@ func run(logger *slog.Logger) error {
 		resourceReader = client
 	}
 
+	pilotOwners, err := parsePilotOwners(os.Getenv("LAB_POLICY_PILOT_OWNERS"))
+	if err != nil {
+		return err
+	}
 	approvedOfflineImages, err := parseApprovedOfflineImages(os.Getenv("LAB_POLICY_APPROVED_OFFLINE_IMAGES"))
 	if err != nil {
 		return err
@@ -149,6 +153,7 @@ func run(logger *slog.Logger) error {
 		CoderAccessURL:        parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
 		HomeBackupTarget:      os.Getenv("LAB_HOME_BACKUP_TARGET"),
 		ApprovedOfflineImages: approvedOfflineImages,
+		PilotOwners:           pilotOwners,
 		PublicVolumeClaims:    publicClaims,
 		CoderAppHostname:      os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
 		Workspaces:            workspaceReader,
@@ -361,6 +366,27 @@ func parseApprovedOfflineImages(raw string) ([]string, error) {
 		}
 		seen[ref] = true
 		out = append(out, ref)
+	}
+	return out, nil
+}
+
+func parsePilotOwners(raw string) ([]uuid.UUID, error) {
+	out := []uuid.UUID{}
+	seen := map[uuid.UUID]bool{}
+	for _, v := range strings.Split(raw, ",") {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		id, err := uuid.Parse(v)
+		if err != nil || id == uuid.Nil {
+			return nil, fmt.Errorf("LAB_POLICY_PILOT_OWNERS must contain non-nil UUIDs")
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("duplicate pilot owner")
+		}
+		seen[id] = true
+		out = append(out, id)
 	}
 	return out, nil
 }

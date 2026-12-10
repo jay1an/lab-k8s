@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"net/http"
+
+	"github.com/google/uuid"
 	"time"
 
 	"lab.internal/lab-policy/internal/auth"
@@ -24,5 +26,26 @@ func (s *Server) handleExtraExpirations(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, err)
 		return
 	}
+	if len(s.PilotOwners) > 0 {
+		filtered := items[:0]
+		for _, it := range items {
+			if s.pilotOwnerAllowed(it.OwnerID) {
+				filtered = append(filtered, it)
+			}
+		}
+		items = filtered
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "before": before.Format(time.RFC3339)})
+}
+
+func (s *Server) pilotOwnerAllowed(owner uuid.UUID) bool {
+	if len(s.PilotOwners) == 0 {
+		return true
+	}
+	for _, id := range s.PilotOwners {
+		if id == owner {
+			return true
+		}
+	}
+	return false
 }

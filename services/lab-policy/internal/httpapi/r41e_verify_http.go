@@ -27,15 +27,25 @@ func (s *Server) handleExtraLeaseVerify(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "owner_id, workspace_id and grant_id are required"))
 		return
 	}
+	if !s.pilotOwnerAllowed(body.OwnerID) {
+		writeErr(w, r, model.NewError(model.CodeAccessDenied, "owner is outside the pilot scope"))
+		return
+	}
 	var exp time.Time
 	if body.ExpiresAt != "" {
 		t, err := time.Parse(time.RFC3339, body.ExpiresAt)
-		if err != nil { writeErr(w, r, model.NewError(model.CodeValidationFailed, "expires_at must be RFC3339")); return }
+		if err != nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "expires_at must be RFC3339"))
+			return
+		}
 		exp = t
 	}
 	check, err := s.Store.VerifyExtraLease(r.Context(), body.OwnerID, body.WorkspaceID, body.GrantID,
 		store.ExtraLeaseExpectation{BuildID: body.BuildID, ReservationID: body.ReservationID,
 			SpecRevision: body.SpecRevision, Namespace: body.Namespace, ExpiresAt: exp}, s.now().UTC())
-	if err != nil { writeErr(w, r, err); return }
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, check)
 }
