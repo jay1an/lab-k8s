@@ -126,9 +126,12 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 		}
 		it.Spec = &workspaceSpec{CPUMillicores: b.Spec.CPUMillicores, MemoryBytes: b.Spec.MemoryBytes}
 		if lease, err := s.Store.WorkspaceExtraLease(r.Context(), it.ID, id.SubjectID, s.now().UTC()); err == nil && lease != nil {
+			it.BaseGPUCards = &lease.BaseCards
 			it.ExtraGPUCards = &lease.Cards
-			v := lease.ValidUntil.UTC().Format(time.RFC3339)
-			it.ExtraValidUntil = &v
+			if lease.ValidUntil != nil {
+				v := lease.ValidUntil.UTC().Format(time.RFC3339)
+				it.ExtraValidUntil = &v
+			}
 			it.ExtraState = lease.State
 		}
 	}

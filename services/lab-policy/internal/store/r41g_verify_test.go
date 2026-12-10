@@ -63,7 +63,7 @@ func TestR41GVerifyUsesOnlyOwnPoolBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if check.Action != "no_op" || check.DependsOnExtra || check.BaseUsedOther != 0 {
+	if check.Action != "stop" || !check.DependsOnExtra || check.BaseUsedOther != 0 {
 		t.Fatalf("verify: %+v", check)
 	}
 }

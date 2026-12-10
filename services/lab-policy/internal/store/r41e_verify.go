@@ -87,84 +87,13 @@ func (s *PG) VerifyExtraLease(ctx context.Context, owner, workspace, grantID uui
 		return nil, err
 	}
 	c.BaseUsedOther = used
-	retained, err := s.retainInBaseBatch(ctx, owner, c.Pool, c.BaseLimit, c.ReservationID, totalCards, c.GPUCards)
-	if err != nil {
-		return nil, err
-	}
-	c.DependsOnExtra = c.GPUCards > 0 && !retained
+	// The extra cards belong to the build that borrowed them. Even if base
+	// capacity later becomes free, this build still stops on lease expiry.
+	c.DependsOnExtra = c.GPUCards > 0
 	if c.DependsOnExtra {
 		c.Action, c.Reason = "stop", "depends_on_extra"
 	} else {
 		c.Reason = "base_capacity_available"
 	}
 	return &c, nil
-}
-
-// retainInBaseBatch deterministically assigns the remaining base budget to
-// the expiring extra-card reservations in one account/pool. Reservations
-// outside this expiring batch keep their actual base occupancy; batch members
-// are allocated their full card count from the same budget, in stable order.
-func (s *PG) retainInBaseBatch(ctx context.Context, owner uuid.UUID, pool string, limit int, current uuid.UUID, currentCards, currentExtra int) (bool, error) {
-	if currentExtra == 0 {
-		return true, nil
-	}
-	rows, err := s.pool.Query(ctx, `SELECT r.id, CASE WHEN $3='gpu-premium' THEN r.gpu_premium ELSE r.gpu_standard END, r.extra_gpu_cards
-		FROM reservations r JOIN grants g ON g.id=r.grant_id
-		WHERE r.subject_id=$1 AND r.pool_id=$2 AND r.state IN ('RESERVED','COMMITTED')
-		  AND g.gpu_scope='tier_extra' AND g.revoked_at IS NULL AND g.valid_until <= now()
-		ORDER BY r.created_at, r.id`, owner, pool, pool)
-	if err != nil {
-		return false, err
-	}
-	type candidate struct {
-		id           uuid.UUID
-		cards, extra int
-	}
-	cands := []candidate{}
-	batchTotal, batchExtra, found := 0, 0, false
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.id, &c.cards, &c.extra); err != nil {
-			rows.Close()
-			return false, err
-		}
-		cands = append(cands, c)
-		batchTotal += c.cards
-		batchExtra += c.extra
-		if c.id == current {
-			found = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return false, err
-	}
-	rows.Close()
-	var total, extra int
-	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(SUM(CASE WHEN $3='gpu-premium' THEN gpu_premium ELSE gpu_standard END),0),
-		COALESCE(SUM(extra_gpu_cards),0) FROM reservations
-		WHERE subject_id=$1 AND pool_id=$2 AND state IN ('RESERVED','COMMITTED')`, owner, pool, pool).Scan(&total, &extra); err != nil {
-		return false, err
-	}
-	outsideBase := (total - batchTotal) - (extra - batchExtra)
-	if outsideBase < 0 {
-		outsideBase = 0
-	}
-	remaining := limit - outsideBase
-	if remaining < 0 {
-		remaining = 0
-	}
-	retained := false
-	for _, c := range cands {
-		if c.cards <= remaining {
-			remaining -= c.cards
-			if c.id == current {
-				retained = true
-			}
-		}
-	}
-	if !found {
-		return currentCards <= remaining, nil
-	}
-	return retained, nil
 }
