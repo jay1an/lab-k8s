@@ -9,10 +9,10 @@ function pct(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)}%` : "未知";
 }
 
-export function WorkspaceRuntime({ runtime, error, loading, inactive }: { runtime: WorkspaceRuntimeUsage | null; error: unknown; loading: boolean; inactive?: boolean }) {
+export function WorkspaceRuntime({ runtime, error, loading, inactive, outdated }: { runtime: WorkspaceRuntimeUsage | null; error: unknown; loading: boolean; inactive?: boolean; outdated?: boolean }) {
   if (inactive) return <p className="muted small">工作区已停止或未运行，不显示实时用量；历史上次样本以服务端观测为准。</p>;
   if (loading && !runtime) return <p className="muted small">正在读取本工作区运行用量…</p>;
-  if (error && !runtime) return <p className="muted small">运行用量暂未接入或不可用；不会用节点数据冒充工作区用量。</p>;
+  if (error && !runtime) return <p className="muted small">{outdated ? "当前构建使用旧模板，未返回 workspace_runtime_v1 实时采样；规格仍来自可信构建，请保存进度后自行择时更新。" : "暂无实时用量采样；不会用节点数据冒充工作区用量，也不显示为 0。"}</p>;
   if (!runtime) return <p className="muted small">运行用量暂未接入。</p>;
   const refreshFailed = Boolean(error);
   const stale = refreshFailed || runtime.status === "stale" || runtime.cpu.status === "stale" || runtime.memory.status === "stale";

@@ -330,6 +330,7 @@ function WorkspaceCard({
   const extraState = workspace.extra_state ?? (workspace.gpu_scope === 'tier_extra' ? 'active' : null)
   const extraLease = extraUntilRaw ? Date.parse(extraUntilRaw) : null
   const extraMinutes = extraLease === null || Number.isNaN(extraLease) ? null : Math.floor((extraLease - now) / 60000)
+  const runtimeUnavailable = Boolean(runtimeError) || runtime?.status === 'unavailable' || runtime?.cpu.status === 'unavailable'
   const coderHref = safeCoderHref(workspace.coder_url, policy)
 
   return (
@@ -360,8 +361,10 @@ function WorkspaceCard({
       </dl>
       <p className="muted small">CPU/内存配置，不代表当前实际使用量；停止后是否占用额度以账本和最新观测为准。</p>
       {workspace.template_outdated ? (
-        <Alert tone="info" title="有新版本可选">
-          当前工作区使用旧模板；需要的更新会由管理员提供入口。请自行保存 checkpoint 后择时停止并更新，门户不会自动重启或替换运行中的工作区。
+        <Alert tone="info" title={runtimeUnavailable ? "旧模板且暂无实时采样" : "有新版本可选"}>
+          {runtimeUnavailable
+            ? "当前构建落后活动模板，且未返回 workspace_runtime_v1 实时采样。可信规格仍显示在下方；请在 Coder 中保存进度后自行择时更新，门户不会自动重启或替换运行中的工作区。"
+            : "当前工作区使用旧模板；需要的更新会由管理员提供入口。请自行保存 checkpoint 后择时停止并更新，门户不会自动重启或替换运行中的工作区。"}
           {coderHref ? <a className="btn btn-small btn-ghost" href={coderHref} target="_blank" rel="noopener noreferrer">打开 Coder 安全入口</a> : null}
         </Alert>
       ) : null}
@@ -385,7 +388,7 @@ function WorkspaceCard({
 
       {open ? (
         <div className="connections">
-          <WorkspaceRuntime runtime={runtime} error={runtimeError} loading={runtimeLoading} inactive={workspace.status !== 'running' && workspace.status !== 'starting'} />
+          <WorkspaceRuntime runtime={runtime} error={runtimeError} loading={runtimeLoading} inactive={workspace.status !== 'running' && workspace.status !== 'starting'} outdated={Boolean(workspace.template_outdated)} />
           <h4>{copy.workspaces.connectionsTitle}</h4>
           <p className="muted small">{copy.workspaces.connectionsDesc}</p>
           {busy && !connections ? <Skeleton lines={3} /> : null}

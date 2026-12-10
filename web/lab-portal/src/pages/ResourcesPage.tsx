@@ -605,7 +605,7 @@ function GpuDetails({ node, now }: { node: ResourceNode; now: number }) {
                           ? copy.resources.allocationAllocated
                           : device.allocation === 'unallocated'
                             ? copy.resources.allocationUnallocated
-                            : copy.resources.allocationUnknown}
+                            : copy.resources.allocationUnconfirmed}
                       </Pill>
                       {device.allocation === 'allocated' && device.workspace_name ? <div className="cell-sub">工作区：{device.workspace_name}</div> : null}
                       </>

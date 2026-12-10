@@ -33,6 +33,14 @@ describe("R31 历史磁盘与工作区运行卡", () => {
     expect(screen.getByText(/GPU 采集不可用，未知；不代表 0/)).toBeInTheDocument();
   });
 
+  it("旧模板采样不可用与最新模板缺样提示分开，不把缺值显示为 0", () => {
+    const { rerender } = render(<WorkspaceRuntime runtime={null} error={new Error("unavailable")} loading={false} outdated />);
+    expect(screen.getByText(/旧模板，未返回 workspace_runtime_v1/)).toBeInTheDocument();
+    rerender(<WorkspaceRuntime runtime={null} error={new Error("unavailable")} loading={false} />);
+    expect(screen.getByText(/暂无实时用量采样/)).toBeInTheDocument();
+    expect(screen.queryByText(/0 vCPU/)).not.toBeInTheDocument();
+  });
+
   it("停止的工作区不显示实时用量", () => {
     render(<WorkspaceRuntime runtime={runtime} error={null} loading={false} inactive />);
     expect(screen.getByText(/已停止或未运行/)).toBeInTheDocument();
