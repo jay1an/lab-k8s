@@ -23,10 +23,10 @@
 
 ## 3. 验证
 
-- 新增旧模板/最新模板缺采样区分测试；
-- 全部 **145 passed / 17 skipped**；类型 0；`npm run check` 生产构建通过。
-- 为控制范围，本轮未新增逐卡两卡未知/单卡恢复的独立组件测试（页面逻辑复用已通过
-  的资源页状态判断）；W5 用现场脱敏样本核对 unknown→unallocated→allocated 变化。
+- 新增逐卡两卡未知/单卡恢复/全恢复测试，以及旧模板/最新模板缺采样区分测试；
+- 全部 **146 passed / 17 skipped**；类型 0；`npm run check` 生产构建通过。
+- 逐卡组件测试覆盖：两卡均 unknown、单卡 unknown 其余 allocated、全部恢复；
+  W5 继续用现场脱敏样本核对 unknown→unallocated→allocated 变化。
 - 生产构建配置沿用 `https://coder.lab.apple1ab.site`、
   `*.apps.lab.apple1ab.site`、`https://idp.lab.apple1ab.site/realms/lab-candidate`。
 - 未部署、未操作宿主机/旧工作区；隧道已断开，未重拍浏览器截图。
