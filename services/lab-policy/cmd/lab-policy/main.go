@@ -297,7 +297,7 @@ func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[
 			return nil, errors.New("LAB_POLICY_SERVICE_TOKENS entries must be role:<token>")
 		}
 		switch role {
-		case "runtime", "storage", "provisioner":
+		case "runtime", "storage", "provisioner", "pilot-expiry":
 		default:
 			return nil, errors.New("unknown service role " + role)
 		}
@@ -307,6 +307,15 @@ func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[
 	}
 	if len(out) == 0 {
 		return nil, errors.New("LAB_POLICY_SERVICE_TOKENS or per-role tokens are required")
+	}
+	hasPilot := false
+	for _, role := range out {
+		if role == "pilot-expiry" {
+			hasPilot = true
+		}
+	}
+	if hasPilot && len(os.Getenv("LAB_POLICY_PILOT_OWNERS")) == 0 {
+		return nil, errors.New("pilot-expiry token requires LAB_POLICY_PILOT_OWNERS")
 	}
 	return out, nil
 }

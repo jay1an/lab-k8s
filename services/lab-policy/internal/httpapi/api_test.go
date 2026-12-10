@@ -79,6 +79,7 @@ func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.
 }
 
 type env struct {
+	srv      *httpapi.Server
 	public   *httptest.Server
 	internal *httptest.Server
 	st       *store.PG
@@ -131,7 +132,7 @@ func newEnv(t *testing.T) *env {
 	intern := httptest.NewServer(s.InternalHandler())
 	t.Cleanup(pub.Close)
 	t.Cleanup(intern.Close)
-	return &env{public: pub, internal: intern, st: st, coder: fc, now: now}
+	return &env{srv: s, public: pub, internal: intern, st: st, coder: fc, now: now}
 }
 
 func (e *env) login(t *testing.T, u coder.User) string {

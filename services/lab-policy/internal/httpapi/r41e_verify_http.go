@@ -11,7 +11,7 @@ import (
 	"lab.internal/lab-policy/internal/store"
 )
 
-func (s *Server) handleExtraLeaseVerify(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+func (s *Server) handleExtraLeaseVerify(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	noStore(w)
 	var body struct {
 		OwnerID       uuid.UUID `json:"owner_id"`
@@ -27,7 +27,7 @@ func (s *Server) handleExtraLeaseVerify(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "owner_id, workspace_id and grant_id are required"))
 		return
 	}
-	if !s.pilotOwnerAllowed(body.OwnerID) {
+	if id.Service == "pilot-expiry" && !s.pilotOwnerAllowed(body.OwnerID) {
 		writeErr(w, r, model.NewError(model.CodeAccessDenied, "owner is outside the pilot scope"))
 		return
 	}

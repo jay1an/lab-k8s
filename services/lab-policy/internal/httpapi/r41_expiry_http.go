@@ -10,7 +10,7 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
-func (s *Server) handleExtraExpirations(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+func (s *Server) handleExtraExpirations(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	noStore(w)
 	before := s.now().UTC().Add(time.Hour)
 	if raw := r.URL.Query().Get("before"); raw != "" {
@@ -26,7 +26,7 @@ func (s *Server) handleExtraExpirations(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, err)
 		return
 	}
-	if len(s.PilotOwners) > 0 {
+	if id.Service == "pilot-expiry" {
 		filtered := items[:0]
 		for _, it := range items {
 			if s.pilotOwnerAllowed(it.OwnerID) {
