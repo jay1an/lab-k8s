@@ -81,7 +81,7 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
-**远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点 Tailscale 报在线且当前无健康告警，日志记录过 Headscale 中继连接成功及控制同步超时。普通 HTTPS 到 `8443` 可建立 TCP，但多次在 TLS 握手时被重置。`win-test` 离线且未回包，校外端到端未验证。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。三节点 Ready，控制节点到两计算节点和 NAS 短测无丢包。内网门户与身份发现接口均返回 HTTP 200，网关当前只监听 `192.168.1.205:443`，Coder 和 OIDC 仍使用 `.lab.internal` 域名。
+**远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。内网门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`，Coder 和 OIDC 仍使用 `.lab.internal` 域名。
 
 ## 现网基线
 
