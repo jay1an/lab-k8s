@@ -83,7 +83,11 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **工作区出网现场核对。** 当前运行的 `r22a` CPU 诊断工作区内有 `curl`、`git`、`codex`、`claude`、`dsh`。公网域名能解析，GitHub、npm 及三个 Agent API 的 HTTPS 连接均超时，Git HTTPS `ls-remote` 也超时。该命名空间网络规则只允许明确的内部出站，通用公网 HTTPS 尚未放行。控制节点直连 npm 200、DeepSeek 匿名请求 401，OpenAI 直连超时、Anthropic 匿名请求 403，放通后仍需分别实测各 Agent 的实际登录或调用。门户与 OIDC 发现接口返回 200，三节点 Ready，两个 Longhorn 备份目标均可用。本轮只读检查，未改网络策略。
 
-出网试点候选 `8621313` 已通过 [W5 独立预检](reports/W5-WORKSPACE-EGRESS.md)，规则仅命中唯一 CPU 测试 Pod，服务端试算通过且确认无对象创建。统筹在 `80b35a0` 修正探针使用工作区已有的系统 pip，六个单测通过。放行前复跑 DNS 成功，HTTPS 下载、Git 克隆、PyPI 下载仍失败，探针返回 1。证据 `target/review-workspace-egress/baseline-with-pip.json`。下一步在授权范围内仅对该 CPU 工作区临时放行公网 IPv4 HTTPS，再核对下载、Git、Agent 及隔离。现网规则尚未应用。
+出网试点候选 `8621313` 已通过 [W5 独立预检](reports/W5-WORKSPACE-EGRESS.md)，规则仅命中唯一 CPU 测试 Pod，服务端试算通过且确认无对象创建。统筹在 `80b35a0` 修正探针使用工作区已有的系统 pip，六个单测通过。放行前复跑 DNS 成功，HTTPS 下载、Git 克隆、PyPI 下载仍失败，探针返回 1。证据 `target/review-workspace-egress/baseline-with-pip.json`。
+
+**单工作区出网试点完成。** `r22a/blush-mollusk-13` 直连 `curl`、Git 浅克隆和 pip 下载均通过，试验规则已撤除，原网络策略核对一致。三个 Agent 可启动查看版本。OpenAI 端点直连超时，Anthropic 匿名 403，DeepSeek 匿名 401，实际模型调用待测试账号。现场无第二个运行工作区，其他工作区隔离通过策略检查。见 [试点报告](reports/COORDINATOR-WORKSPACE-EGRESS-LIVE.md)。
+
+**公网证书域名切换预检。** 新证书覆盖 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site` 和 `*.apps.lab.apple1ab.site`，现有 Coder 信任包可验证证书链。控制节点的 dnsmasq 可解析，现有工作区经 CoreDNS 尚不能解析新域。需要在身份切换前补 CoreDNS 转发，同时核对 Policy AllowedOrigins、应用域、Keycloak 回调及门户退出配置。配置变更已服务端试算，待宿主机 sudo 证书安装与网关接入。门户保持 R40 功能版本，VPS 控制面不在切换范围。
 
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。内网门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`，Coder 和 OIDC 仍使用 `.lab.internal` 域名。
 
