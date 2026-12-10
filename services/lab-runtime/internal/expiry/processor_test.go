@@ -77,7 +77,7 @@ func candidate(now time.Time) Candidate {
 func proc(now time.Time, src *fakeSource, coder *fakeCoder, obs *fakeObserver) *Processor {
 	return &Processor{Source: src, Coder: coder, Observer: obs,
 		Verifier: &fakeVerifier{decision: Verification{Action: "stop", Version: 1, ExpiresAt: now.Add(-time.Minute)}},
-		Enabled:  true, Now: func() time.Time { return now }}
+		Scope:    Scope{AllowAll: true}, Enabled: true, Now: func() time.Time { return now }}
 }
 
 func TestExpiredExtraStopsOnceAndObservability(t *testing.T) {
@@ -344,6 +344,29 @@ func TestStopRequiresBorrowConfirmationAndMatchingCount(t *testing.T) {
 			}
 			if coder.stops != 0 {
 				t.Fatalf("%s stop calls=%d want 0", tc.name, coder.stops)
+			}
+		})
+	}
+}
+
+func TestExpiryScopeExcludesOtherOwnerWorkspaceAndBuild(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for name, mutate := range map[string]func(*Candidate){
+		"other-owner":     func(c *Candidate) { c.OwnerID = "other-owner" },
+		"other-workspace": func(c *Candidate) { c.WorkspaceID = "other-ws" },
+		"other-build":     func(c *Candidate) { c.BuildID = "other-build" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := candidate(now)
+			mutate(&c)
+			coder := &fakeCoder{build: Build{ID: c.BuildID}}
+			p := proc(now, &fakeSource{snap: Snapshot{Version: 1, Candidates: []Candidate{c}}}, coder, &fakeObserver{gone: true})
+			p.Scope = NewScope([]string{"owner"}, []string{"ws"}, []string{"build-1"})
+			if _, err := p.Reconcile(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if coder.stops != 0 {
+				t.Fatalf("%s outside scope stopped", name)
 			}
 		})
 	}

@@ -71,6 +71,9 @@ type config struct {
 	expiryInterval    time.Duration
 	coderExpiryURL    string
 	coderExpiryToken  string
+	expiryOwners      string
+	expiryWorkspaces  string
+	expiryBuilds      string
 
 	allowHumanAdmins bool
 	debug            bool
@@ -116,11 +119,16 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("load Coder expiry write token: %w", err)
 		}
+		scope := expiry.NewScope(splitOwners(cfg.expiryOwners), splitOwners(cfg.expiryWorkspaces), splitOwners(cfg.expiryBuilds))
+		if len(scope.OwnerIDs) == 0 && len(scope.WorkspaceIDs) == 0 && len(scope.BuildIDs) == 0 {
+			return errors.New("expiry stopping is enabled without an owner/workspace/build scope")
+		}
 		expiryProcessor = &expiry.Processor{
 			Source:   expiry.NewHTTPCandidateSource(cfg.policyURL, token),
 			Coder:    expiry.NewCoderClient(cfg.coderExpiryURL, writeToken),
 			Verifier: expiry.NewHTTPVerifier(cfg.policyURL, token),
 			Observer: &expiry.KubeObserver{Client: client},
+			Scope:    scope,
 			Enabled:  true,
 			Now:      time.Now,
 		}
@@ -331,6 +339,9 @@ func parseFlags() config {
 	flag.DurationVar(&cfg.expiryInterval, "expiry-interval", 30*time.Second, "expired-lease reconcile interval")
 	flag.StringVar(&cfg.coderExpiryURL, "coder-expiry-url", envOr("LAB_CODER_INTERNAL_URL", ""), "Coder base URL for the expiry stop writer")
 	flag.StringVar(&cfg.coderExpiryToken, "coder-expiry-token-file", envOr("LAB_CODER_EXPIRY_TOKEN_FILE", ""), "file holding the Coder write token; read tokens must remain read-only")
+	flag.StringVar(&cfg.expiryOwners, "expiry-owners", envOr("LAB_RUNTIME_EXPIRY_OWNERS", ""), "comma separated owner UUIDs allowed to be stopped by the expiry loop")
+	flag.StringVar(&cfg.expiryWorkspaces, "expiry-workspaces", envOr("LAB_RUNTIME_EXPIRY_WORKSPACES", ""), "comma separated workspace UUIDs allowed to be stopped by the expiry loop")
+	flag.StringVar(&cfg.expiryBuilds, "expiry-builds", envOr("LAB_RUNTIME_EXPIRY_BUILDS", ""), "comma separated current build UUIDs allowed to be stopped by the expiry loop")
 	flag.BoolVar(&cfg.allowHumanAdmins, "allow-human-admins", false, "allow cluster administrators to create workloads in workspace namespaces")
 	flag.BoolVar(&cfg.debug, "debug", false, "debug logging")
 	flag.Parse()

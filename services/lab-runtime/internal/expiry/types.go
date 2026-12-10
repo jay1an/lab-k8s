@@ -123,6 +123,53 @@ func (v Verification) Validate(c Candidate) error {
 	return nil
 }
 
+// Scope limits expiry reads/stops to the named pilot resources. An empty
+// dimension is unconstrained; all dimensions empty (or AllowAll) is explicit.
+type Scope struct {
+	OwnerIDs     map[string]struct{}
+	WorkspaceIDs map[string]struct{}
+	BuildIDs     map[string]struct{}
+	AllowAll     bool
+}
+
+func NewScope(owners, workspaces, builds []string) Scope {
+	toSet := func(values []string) map[string]struct{} {
+		out := map[string]struct{}{}
+		for _, value := range values {
+			if value != "" {
+				out[value] = struct{}{}
+			}
+		}
+		return out
+	}
+	return Scope{OwnerIDs: toSet(owners), WorkspaceIDs: toSet(workspaces), BuildIDs: toSet(builds)}
+}
+
+func (s Scope) Allows(c Candidate) bool {
+	if s.AllowAll {
+		return true
+	}
+	if len(s.OwnerIDs) == 0 && len(s.WorkspaceIDs) == 0 && len(s.BuildIDs) == 0 {
+		return false
+	}
+	if len(s.OwnerIDs) > 0 {
+		if _, ok := s.OwnerIDs[c.OwnerID]; !ok {
+			return false
+		}
+	}
+	if len(s.WorkspaceIDs) > 0 {
+		if _, ok := s.WorkspaceIDs[c.WorkspaceID]; !ok {
+			return false
+		}
+	}
+	if len(s.BuildIDs) > 0 {
+		if _, ok := s.BuildIDs[c.BuildID]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // Build is the small Coder build shape needed for race checks.
 type Build struct {
 	ID          string `json:"id"`
@@ -180,6 +227,7 @@ type Processor struct {
 	Coder    Coder
 	Verifier Verifier
 	Observer Observer
+	Scope    Scope
 	Enabled  bool
 	Now      func() time.Time
 
@@ -245,6 +293,10 @@ func (p *Processor) Reconcile(ctx context.Context) ([]Status, error) {
 		}
 		if err := c.Validate(); err != nil {
 			p.setStatus(c, StateFailed, "", err)
+			continue
+		}
+		if !p.Scope.Allows(c) {
+			p.setStatus(c, StateSkipped, "", errors.New("candidate is outside the expiry pilot scope"))
 			continue
 		}
 		if p.isStopping(c) {

@@ -76,7 +76,7 @@ func TestActualFullVerdictDrivesExactlyOneStop(t *testing.T) {
 	coder := &fakeCoder{build: Build{ID: c.BuildID}}
 	p := &Processor{Source: &fakeSource{snap: snap}, Coder: coder,
 		Verifier: NewHTTPVerifier(srv.URL, "runtime"), Observer: &fakeObserver{gone: true},
-		Enabled: true, Now: func() time.Time { return c.ExpiresAt.Add(time.Minute) }}
+		Scope: Scope{AllowAll: true}, Enabled: true, Now: func() time.Time { return c.ExpiresAt.Add(time.Minute) }}
 	if _, err := p.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
