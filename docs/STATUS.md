@@ -83,6 +83,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R41O 单卡试点实卡通过。** W2 `fb7cf10` 实际启动拒绝七类非法账号范围，双账号 HTTP 复测确认专用凭据只读、核验测试账号。独立 Coder/Policy 在 `lab-t4-02` 上两次验证到期只停借卡工作区 B，基础卡工作区 A 的原构建和 Pod 继续运行。第二次采集确认 B 的 T4 已归还，A 同时仍持有原卡。试点资源已清理，现网仍使用原部署。见 [R41O 实卡报告](reports/COORDINATOR-R41O-PHYSICAL.md)。
 
+**R41 已合流并完成上线准备。** 候选 `86bddf1` 的两组补充实卡通过。双卡工作区到期后整体停止，一次 Coder stop，归还两张 T4。基础卡提前释放后，借卡工作区仍按原到期时间停止。两组均确认 Pod 退出后释放预留，试点清理后四张 T4 空闲。Policy、Runtime、Portal 镜像已构建，三个 Deployment 的镜像替换均通过服务端 dry-run。隔离数据库验证旧 Policy 可以在 schema 30 上回滚启动。现网镜像和自动停止开关仍保持原配置。见 [R41 实卡复验与上线准备](reports/COORDINATOR-R41-RELEASE-READINESS.md)。
+
 **R40 单卡准入与规格复核。** `r22b` 标准卡基础额度 1、已用和预留均为 0，R40 `basic` 仍要求批准。Coder 实际构建日志确认单卡请求（1 vCPU、2 GiB、1 卡）与双卡请求均为 `GRANT_EXPIRED`，R41 基础卡无需授权的 Engine 用例再次通过。未通过的构建未取得本次规格。已停止的 CPU 工作区上次成功启动记录仍有 8 vCPU、16 GiB，当前停止构建与启动构建 ID 不同，现网门户 `spec` 为空。产品待区分本次配置与上次确认的配置。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
