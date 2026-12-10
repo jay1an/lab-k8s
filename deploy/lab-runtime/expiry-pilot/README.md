@@ -89,3 +89,35 @@ only stops the expiry loop. The existing shared Runtime remains read-only.
   design, and duplicate stop writers are avoided by Recreate/replicas 1.
 - If the current build changes, update `--expiry-builds`/rerender; old build
   candidates are stale and never stopped.
+
+## W2 pilot credential binding
+
+The W2 pilot contract (`contracts/r41-pilot/policy-pilot.yaml`) provides a
+runtime credential Secret (for example `lab-policy-pilot-runtime`) whose
+candidate and verify endpoints are owner-scoped. W3 does not copy the token.
+Render with its actual URL and Secret name; copy/ExternalSecret the Secret into
+`lab-runtime-expiry-pilot` (Kubernetes Secrets cannot be mounted across
+namespaces):
+
+```sh
+python3 render.py ... \
+  --policy-url https://policy-pilot.example.invalid \
+  --policy-secret lab-policy-pilot-runtime \
+  --coder-secret lab-coder-expiry-write \
+  --credential-owner "$TEST_OWNER" \
+  --owner "$TEST_OWNER" --workspace "$TEST_WORKSPACE" --build "$CURRENT_BUILD" \
+  --image "$LAB_RUNTIME_IMAGE" --coder-url https://coder.example.invalid --out rendered
+```
+
+The renderer refuses `--credential-owner` != owner, missing owner/workspace/build,
+invalid UUIDs and wrong namespace. `pilot-metadata.json` records owner,
+workspace, current build, credential owner and both Secret references for the
+joint authorization record.
+
+The Coder write credential is issued for the dedicated test account with
+`user:read,template:read,workspace:read,workspace:update,workspace:stop`, short
+lifetime. A foreign workspace stop is expected 404; the W3 scope prevents the
+processor from attempting it at all. If either Secret is absent/invalid the Pod
+fails closed (no successful stop/release); there is no fallback to the shared
+read-only token. Revocation: scale to 0, delete pilot objects and both Secrets;
+the workspace and Home remain.

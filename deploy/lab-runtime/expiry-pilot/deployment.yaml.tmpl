@@ -68,10 +68,10 @@ spec:
       volumes:
         - name: policy-token
           secret:
-            secretName: lab-runtime-expiry-policy-token
+            secretName: __POLICY_SECRET__
         - name: coder-token
           secret:
-            secretName: lab-runtime-expiry-coder-token
+            secretName: __CODER_SECRET__
         - name: tmp
           emptyDir:
             sizeLimit: 8Mi
