@@ -83,7 +83,7 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **工作区出网现场核对。** 当前运行的 `r22a` CPU 诊断工作区内有 `curl`、`git`、`codex`、`claude`、`dsh`。公网域名能解析，GitHub、npm 及三个 Agent API 的 HTTPS 连接均超时，Git HTTPS `ls-remote` 也超时。该命名空间网络规则只允许明确的内部出站，通用公网 HTTPS 尚未放行。控制节点直连 npm 200、DeepSeek 匿名请求 401，OpenAI 直连超时、Anthropic 匿名请求 403，放通后仍需分别实测各 Agent 的实际登录或调用。门户与 OIDC 发现接口返回 200，三节点 Ready，两个 Longhorn 备份目标均可用。本轮只读检查，未改网络策略。
 
-出网试点的 W3 策略已合入 `f7834de`，精确命中唯一 CPU 测试 Pod，服务端试算通过。W1 探针 `441af7c` 的单测通过，统筹另复现下载、Git 和依赖全部失败却返回成功，以及代理模式仍强制直连。待 [W1 补修](coordination/workers/WORKSPACE-EGRESS-PILOT.md) 后固定 W5 验收版本。试点策略尚未应用。
+出网试点固定候选 `8621313`。W3 策略命中唯一 CPU 测试 Pod，服务端试算通过。W1 补修已合流，统筹补齐隔离用户配置、403 分类和实际 HTTP 路径，五个单测通过。在试点策略尚未应用时，CPU 工作区使用同一探针得到 DNS 成功、下载和依赖失败、Git 克隆超时，按预期返回 1。见 [W5 联验提示词](coordination/workers/WORKSPACE-EGRESS-PILOT.md) 和 `target/review-workspace-egress/baseline-direct.json`。
 
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。内网门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`，Coder 和 OIDC 仍使用 `.lab.internal` 域名。
 
