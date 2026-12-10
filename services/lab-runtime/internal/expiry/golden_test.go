@@ -36,7 +36,7 @@ func TestActualW2CandidateAndVerdictWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.Candidates) != 1 || snap.Candidates[0].GPUCards != 1 || snap.Candidates[0].BuildID == "" {
+	if len(snap.Candidates) != 1 || snap.Candidates[0].GPUCards != 1 || snap.Candidates[0].BorrowedCards != 1 || snap.Candidates[0].BuildID == "" {
 		t.Fatalf("snapshot=%+v", snap)
 	}
 	v := NewHTTPVerifier(srv.URL, "runtime")
@@ -73,8 +73,6 @@ func TestActualFullVerdictDrivesExactlyOneStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := snap.Candidates[0]
-	c.BorrowedCards = 1
-	snap.Candidates[0].BorrowedCards = 1
 	coder := &fakeCoder{build: Build{ID: c.BuildID}}
 	p := &Processor{Source: &fakeSource{snap: snap}, Coder: coder,
 		Verifier: NewHTTPVerifier(srv.URL, "runtime"), Observer: &fakeObserver{gone: true},

@@ -5,6 +5,7 @@ package expiry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -25,6 +26,23 @@ type Candidate struct {
 	ExpiresAt     time.Time `json:"expires_at"`
 	GPUCards      int       `json:"gpu_cards,omitempty"`
 	BorrowedCards int       `json:"borrowed_cards,omitempty"`
+}
+
+// UnmarshalJSON preserves the W2 candidate contract: gpu_cards is the actual
+// number of borrowed cards. borrowed_cards is accepted as an explicit alias in
+// newer fixtures, but must never leave BorrowedCards at zero when gpu_cards is
+// present.
+func (c *Candidate) UnmarshalJSON(data []byte) error {
+	type alias Candidate
+	var a alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	*c = Candidate(a)
+	if c.BorrowedCards == 0 {
+		c.BorrowedCards = c.GPUCards
+	}
+	return nil
 }
 
 func (c Candidate) Validate() error {
