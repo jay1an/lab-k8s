@@ -77,11 +77,11 @@ W2 `6523f0e` 修复 HTTP 503 和空节点误扣，W3 `9170933` 修复挂载来�
 
 **R41 需求已明确。** 2026-12-08 现场核对 `r22b` 上限 1、已用 1、获批 1、可用 0。用户要求基础额度可直接使用，审批发放额度之外的临时卡数。到期回收仍依赖临时额度的工作区，保留个人盘。[方案与派工](coordination/workers/ROUND41-EXTRA-GPU-LEASE.md)
 
-R41 新合流候选 `d63169f`。隔离 PostgreSQL、Policy HTTP 和 Runtime 核验通过。两个单卡同时到期只判停一个、单个混用双卡能由基础覆盖时保留、两个混用双卡同时到期只判停一个，均已复测。下一步 [W5 固定版本复验](coordination/workers/R41H-BATCH-EXPIRY.md)。现场自动停止和真实工作区仍待验，现网为 R40。
+R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期场景，交换候选顺序后保留对象一致。统筹将同批两个真实 Policy 响应送入 Runtime，模拟 Coder 仅收到一次停止，模拟 Pod 消失前为 `stopping`，消失后为 `stopped`。证据 `target/review-r41-coordinator/r41j-w5-runtime-batch.log`。真实 Coder 工作区启停、实际 Pod 与个人盘仍待现场验证。现网 Policy 和 Portal 仍为 R40，Runtime 自动停止关闭。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
 
-**远程入口盘点。** `apple1ab.site` 已由 DNSPod 权威解析，`hs.apple1ab.site` 指向 VPS。控制节点的 Tailscale 已启动，Headscale 配置为 `https://hs.apple1ab.site:8443`，但直连超时且无法同步网络状态，测试对端未回包。控制节点当前宣告 `192.168.1.0/24`，学生访问范围未验证。内网门户经 `.205:443` 实测 HTTP 200，新域名下的门户入口未验证。先从 VPS 确认 `8443` 的监听、云安全组及防火墙，再验证校外链路与访问范围。
+**远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点 Tailscale 报在线且当前无健康告警，日志记录过 Headscale 中继连接成功及控制同步超时。普通 HTTPS 到 `8443` 可建立 TCP，但多次在 TLS 握手时被重置。`win-test` 离线且未回包，校外端到端未验证。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。三节点 Ready，控制节点到两计算节点和 NAS 短测无丢包。内网门户与身份发现接口均返回 HTTP 200，网关当前只监听 `192.168.1.205:443`，Coder 和 OIDC 仍使用 `.lab.internal` 域名。
 
 ## 现网基线
 
