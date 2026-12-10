@@ -16,20 +16,19 @@ type WorkspaceExtraLease struct {
 	State      string
 }
 
-// WorkspaceExtraLease returns the GPU allocation attached to the current build,
-// split into base and borrowed cards. Base-only builds return Extra=0/nil until.
-func (s *PG) WorkspaceExtraLease(ctx context.Context, workspace, owner uuid.UUID, now time.Time) (*WorkspaceExtraLease, error) {
+// WorkspaceExtraLease reads the reservation for one verified build. Passing the
+// build keeps a workspace's old and new builds separate, and released rows stay
+// visible as history instead of being filtered out.
+func (s *PG) WorkspaceExtraLease(ctx context.Context, workspace, owner, buildID uuid.UUID, now time.Time) (*WorkspaceExtraLease, error) {
 	var out WorkspaceExtraLease
 	var total, extra int
 	var state string
 	var until *time.Time
 	err := s.pool.QueryRow(ctx, `SELECT r.gpu_standard+r.gpu_premium,r.extra_gpu_cards,r.state,g.valid_until
 		FROM reservations r
-		JOIN workspace_bindings b ON b.workspace_id=r.workspace_id AND b.coder_user_id=r.subject_id
-		  AND b.build_id=r.build_id
 		LEFT JOIN grants g ON g.id=r.grant_id AND g.gpu_scope='tier_extra'
-		WHERE r.workspace_id=$1 AND r.subject_id=$2 AND r.state IN ('RESERVED','COMMITTED')
-		ORDER BY b.spec_revision DESC, r.created_at DESC LIMIT 1`, workspace, owner).Scan(&total, &extra, &state, &until)
+		WHERE r.workspace_id=$1 AND r.subject_id=$2 AND r.build_id=$3
+		ORDER BY r.created_at DESC LIMIT 1`, workspace, owner, buildID).Scan(&total, &extra, &state, &until)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -39,7 +38,7 @@ func (s *PG) WorkspaceExtraLease(ctx context.Context, workspace, owner uuid.UUID
 	out.Cards, out.BaseCards, out.ValidUntil = extra, total-extra, until
 	if out.Cards > 0 {
 		switch {
-		case state != "RESERVED" && state != "COMMITTED":
+		case state == "RELEASED" || state == "EXPIRED":
 			out.State = "released"
 		case until != nil && now.Before(*until):
 			out.State = "active"

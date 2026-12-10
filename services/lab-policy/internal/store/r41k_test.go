@@ -67,7 +67,7 @@ func TestR41KMixedBuildStopsEvenWhenBaseFrees(t *testing.T) {
 	if c.Action != "stop" || !c.DependsOnExtra || c.GPUCards != 1 {
 		t.Fatalf("mixed build: %+v", c)
 	}
-	lease, err := st.WorkspaceExtraLease(ctx, b.WorkspaceID, u, now)
+	lease, err := st.WorkspaceExtraLease(ctx, b.WorkspaceID, u, *b.BuildID, now)
 	if err != nil || lease == nil || lease.BaseCards != 1 || lease.Cards != 1 || lease.State != "expired" {
 		t.Fatalf("workspace lease: %+v %v", lease, err)
 	}
