@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-03 Asia/Singapore",
+  "updated": "2026-12-10 Asia/Singapore",
   "lan": "192.168.1.0/24",
   "gateway": "192.168.1.1",
   "control_plane_endpoint": "lab-k8s-api:6443",
@@ -27,10 +27,10 @@
     }
   },
   "public_hosts": [
-    "coder-candidate.lab.internal",
-    "idp-candidate.lab.internal"
+    "coder.lab.apple1ab.site",
+    "idp.lab.apple1ab.site"
   ],
-  "app_wildcard": "*.apps.coder-candidate.lab.internal",
+  "app_wildcard": "*.apps.lab.apple1ab.site",
   "backup_target": "nfs://192.168.1.201:/nas/platform-backup/legacy-control-r34?nfsOptions=vers%3D4.1%2Ctimeo%3D600%2Cretrans%3D2%2Csoft%2Cretry%3D2",
   "home_backup_target": "nfs://192.168.1.201:/nas/longhorn-backup?nfsOptions=vers%3D4.1%2Ctimeo%3D600%2Cretrans%3D2%2Csoft%2Cretry%3D2",
   "legacy_nfs_compatibility": {
