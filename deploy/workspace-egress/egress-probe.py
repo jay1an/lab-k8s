@@ -200,10 +200,15 @@ def collect(args, tmp):
                                                     "-o", str(download), "https://example.com/"], env, args.timeout + 2)
     document["http"]["download"]["bytes"] = download.stat().st_size if download.exists() else 0
     dependency = tmp / "wheels"
-    document["dependency"]["pypi"] = command("python3", ["-m", "pip", "download", "--no-deps",
-                                                         "--no-cache-dir", "--index-url", "https://pypi.org/simple",
-                                                         "--dest", str(dependency), "six==1.16.0"],
-                                             env, args.timeout * 3)
+    pip_args = ["download", "--no-deps", "--no-cache-dir", "--retries", "0",
+                "--timeout", str(args.timeout), "--index-url", "https://pypi.org/simple",
+                "--dest", str(dependency), "six==1.16.0"]
+    pip_check = command("pip", pip_args, env, args.timeout * 3)
+    launcher = "pip"
+    if pip_check["status"] == "missing":
+        pip_check = command("python3", ["-m", "pip", *pip_args], env, args.timeout * 3)
+        launcher = "python3 -m pip"
+    document["dependency"]["pypi"] = {**pip_check, "launcher": launcher}
     document["dependency"]["bytes"] = sum(p.stat().st_size for p in dependency.glob("*") if p.is_file())
     document["http"]["download"]["path"] = "https://example.com/"
     document["dependency"]["path"] = "pypi:six==1.16.0"

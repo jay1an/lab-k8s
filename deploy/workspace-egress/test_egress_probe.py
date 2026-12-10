@@ -1,4 +1,5 @@
 import importlib.util, json, os, pathlib, subprocess, sys, tempfile, unittest
+from types import SimpleNamespace
 from unittest import mock
 HERE=pathlib.Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("probe", HERE/"egress-probe.py")
@@ -25,6 +26,22 @@ class Tests(unittest.TestCase):
         connection.close.assert_called_once()
         self.assertEqual(result["code"], 403)
         self.assertEqual(probe.classify_http(result), "http_reached_forbidden")
+
+    def test_dependency_prefers_installed_pip(self):
+        for pip_status, expected in (("ok", "pip"), ("missing", "python3 -m pip")):
+            with self.subTest(pip_status=pip_status):
+                def run_command(name, args, env, timeout):
+                    if name == "pip" and "download" in args:
+                        return {"status": pip_status}
+                    return {"status": "ok"}
+
+                observation = {"status": "ok"}
+                with (mock.patch.object(probe, "command", side_effect=run_command),
+                      mock.patch.object(probe, "dns", return_value=observation),
+                      mock.patch.object(probe, "tls", return_value=observation),
+                      mock.patch.object(probe, "http", return_value=observation)):
+                    result = probe.probe(SimpleNamespace(no_network=False, timeout=1))
+                self.assertEqual(result["dependency"]["pypi"]["launcher"], expected)
 
     def test_proxy_env_is_sanitized_and_cleared(self):
         env={"https_proxy":"http://user:secret@10.0.0.1:7890","HTTP_PROXY":"http://secret",

@@ -16,7 +16,8 @@ python3 egress-probe.py --timeout 8 --output /tmp/egress-$(date +%s).json
 - `--no-network` performs the tool/schema check only; network results are marked skipped.
 
 The **required field checks** are the small `curl` download, the shallow GitHub clone, and the
-trusted PyPI dependency download. Their statuses are in `summary` and the process exits non-zero
+trusted PyPI dependency download. The dependency check uses the installed `pip` command when
+available and records the launcher. Their statuses are in `summary` and the process exits non-zero
 if any of the three fails; each retains its own diagnostic. DNS/TLS/HTTP failures and
 401 (`http_reached_auth_required`) and 403 (`http_reached_forbidden`) are reported separately. An anonymous response is not a successful model
 call. Anonymous model endpoints are reachability checks only; actual Codex/Claude/dsh tasks use
