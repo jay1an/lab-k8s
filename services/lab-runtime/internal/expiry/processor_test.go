@@ -23,6 +23,9 @@ func (f *fakeVerifier) Verify(ctx context.Context, c Candidate) (Verification, e
 	d.SpecRevision, d.ExpiresAt = c.SpecRevision, c.ExpiresAt
 	if d.Action == "stop" {
 		d.DependsOnExtra = true
+		if d.ExtraCards == 0 {
+			d.ExtraCards = c.BorrowedCards
+		}
 	}
 	return d, nil
 }
@@ -303,16 +306,45 @@ func TestDuplicateCandidatesStopOnlyOnce(t *testing.T) {
 	}
 }
 
-func TestPolicyStopWithBaseFreeStillStops(t *testing.T) {
+func TestPolicyStopWithBaseFreeButBorrowedExtraStillStops(t *testing.T) {
 	now := time.Unix(1000, 0)
 	c := candidate(now)
 	coder := &fakeCoder{build: Build{ID: c.BuildID}}
 	p := proc(now, &fakeSource{snap: Snapshot{Version: 1, Candidates: []Candidate{c}}}, coder, &fakeObserver{gone: true})
-	p.Verifier = &fakeVerifier{decision: Verification{Action: "stop", Version: 1, ExpiresAt: c.ExpiresAt, DependsOnExtra: false, BaseUsedOther: 0}}
+	p.Verifier = &fakeVerifier{decision: Verification{Action: "stop", Version: 1, ExpiresAt: c.ExpiresAt, DependsOnExtra: true, ExtraCards: 1, BaseUsedOther: 0}}
 	if _, err := p.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if coder.stops != 1 {
 		t.Fatalf("Policy stop with free base was ignored; stops=%d", coder.stops)
+	}
+}
+
+func TestStopRequiresBorrowConfirmationAndMatchingCount(t *testing.T) {
+	now := time.Unix(1000, 0)
+	cases := []struct {
+		name     string
+		borrowed int
+		decision Verification
+	}{
+		{"depends-false", 1, Verification{Action: "stop", DependsOnExtra: false, ExtraCards: 1}},
+		{"missing-extra", 1, Verification{Action: "stop", DependsOnExtra: true, ExtraCards: 0}},
+		{"wrong-extra", 1, Verification{Action: "stop", DependsOnExtra: true, ExtraCards: 2}},
+		{"missing-borrowed", 0, Verification{Action: "stop", DependsOnExtra: true, ExtraCards: 0}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := candidate(now)
+			c.BorrowedCards = tc.borrowed
+			coder := &fakeCoder{build: Build{ID: c.BuildID}}
+			p := proc(now, &fakeSource{snap: Snapshot{Version: 1, Candidates: []Candidate{c}}}, coder, &fakeObserver{gone: true})
+			p.Verifier = &fakeVerifier{raw: true, decision: tc.decision}
+			if _, err := p.Reconcile(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if coder.stops != 0 {
+				t.Fatalf("%s stop calls=%d want 0", tc.name, coder.stops)
+			}
+		})
 	}
 }

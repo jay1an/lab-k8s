@@ -94,6 +94,14 @@ func (v Verification) Validate(c Candidate) error {
 	if !v.ExpiresAt.Equal(c.ExpiresAt) {
 		return errors.New("verification expiry does not match the candidate")
 	}
+	if v.Action == "stop" {
+		if !v.DependsOnExtra {
+			return errors.New("stop decision does not confirm borrowed extra GPU capacity")
+		}
+		if v.ExtraCards <= 0 || c.BorrowedCards <= 0 || v.ExtraCards != c.BorrowedCards {
+			return errors.New("stop decision borrowed card count is missing or does not match the candidate")
+		}
+	}
 	return nil
 }
 

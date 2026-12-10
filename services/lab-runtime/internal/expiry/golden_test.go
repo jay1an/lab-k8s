@@ -73,6 +73,8 @@ func TestActualFullVerdictDrivesExactlyOneStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := snap.Candidates[0]
+	c.BorrowedCards = 1
+	snap.Candidates[0].BorrowedCards = 1
 	coder := &fakeCoder{build: Build{ID: c.BuildID}}
 	p := &Processor{Source: &fakeSource{snap: snap}, Coder: coder,
 		Verifier: NewHTTPVerifier(srv.URL, "runtime"), Observer: &fakeObserver{gone: true},
@@ -81,6 +83,6 @@ func TestActualFullVerdictDrivesExactlyOneStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	if coder.stops != 1 {
-		t.Fatalf("actual full verdict stop calls=%d want 1", coder.stops)
+		t.Fatalf("actual full verdict stop calls=%d want 1 statuses=%+v", coder.stops, p.Statuses())
 	}
 }
