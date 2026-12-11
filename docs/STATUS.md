@@ -87,6 +87,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R41 已上线，自动停止仅限试点。** `86bddf1` 的 Policy、Runtime、Portal 已就绪。Policy schema 29 生产备份在独立 PostgreSQL 18 实际恢复成功，更新后 schema 30。生产 `r22b` 实卡复测中，到期只停借卡 B，基础 A 的原 Pod 持续运行，B 的账本和 T4 均释放。验收清理后四张 T4 空闲，现有 `r22a` CPU 工作区保持原构建。独立停止器仍只绑定本次试点构建。门户对已停止借卡工作区缺少「已释放」字段。见 [R41 上线记录](reports/COORDINATOR-R41-LIVE.md)。
 
+**R41P 修订复审待补。** W2 `1bf95c1` 的隔离用例通过，生产 Coder 只读采样的停止状态为外层 `stopped`、job 层 `succeeded`。按真实状态复跑列表仍无 `extra_state`。另需通过可信构建历史关联停止前的启动绑定。见 [W2 复审补项](coordination/workers/R41-RELEASED-LEASE-DISPLAY.md#复审补项--发给-w2)。
+
 **R40 单卡准入与规格复核。** `r22b` 标准卡基础额度 1、已用和预留均为 0，R40 `basic` 仍要求批准。Coder 实际构建日志确认单卡请求（1 vCPU、2 GiB、1 卡）与双卡请求均为 `GRANT_EXPIRED`，R41 基础卡无需授权的 Engine 用例再次通过。未通过的构建未取得本次规格。已停止的 CPU 工作区上次成功启动记录仍有 8 vCPU、16 GiB，当前停止构建与启动构建 ID 不同，现网门户 `spec` 为空。产品待区分本次配置与上次确认的配置。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
