@@ -1,0 +1,103 @@
+{
+  "lab-cpu-small": {
+    "active_version_id": "9d821070-0147-4519-b58e-527049e8a7cd",
+    "variables": {
+      "available_gpu_count": "0",
+      "available_gpu_model": "none",
+      "coder_access_host": "coder-candidate.lab.internal",
+      "coder_ca_config_map": "lab-coder-ca",
+      "default_cpu": "2",
+      "default_environment": "cpu-dev-diagnostics-r26",
+      "default_memory": "4",
+      "enable_jupyterlab": "false",
+      "enable_public_volumes": "false",
+      "enable_vscode_web": "true",
+      "gpu_pool": "gpu-standard",
+      "image_catalog": "{\"cpu-vscode-web-v4-145-2\": \"lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab\", \"cpu-dev-diagnostics-r26\": \"lab.local/cpu-dev-diag@sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a710a3d20ac0596a764737\"}",
+      "public_volume_claims": "{\"0a985f29-705f-46bb-bf6d-caf0e8915d62\":[\"models\",\"datasets\"],\"ad3c6499-6743-4726-b209-836922715c87\":[\"models\",\"datasets\"]}",
+      "workspace_image": "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"
+    },
+    "rich_options": {
+      "cpu": {
+        "default": "2",
+        "options": []
+      },
+      "environment": {
+        "default": "cpu-dev-diagnostics-r26",
+        "options": [
+          "cpu-dev-diagnostics-r26",
+          "cpu-vscode-web-v4-145-2"
+        ]
+      },
+      "memory": {
+        "default": "4",
+        "options": []
+      },
+      "host": {
+        "default": "auto",
+        "options": [
+          "auto",
+          "lab-t4-01",
+          "lab-t4-02"
+        ]
+      },
+      "gpu_count": {
+        "default": "0",
+        "options": [
+          "0"
+        ]
+      }
+    }
+  },
+  "lab-gpu-t4": {
+    "active_version_id": "f2a85a93-8470-45fc-b038-b0ac1d83bcec",
+    "variables": {
+      "available_gpu_count": "2",
+      "available_gpu_model": "Tesla-T4",
+      "coder_access_host": "coder-candidate.lab.internal",
+      "coder_ca_config_map": "lab-coder-ca",
+      "default_cpu": "1",
+      "default_environment": "gpu-t4-pytorch-r33",
+      "default_memory": "2",
+      "enable_jupyterlab": "true",
+      "enable_public_volumes": "false",
+      "enable_vscode_web": "true",
+      "gpu_pool": "gpu-standard",
+      "image_catalog": "{\"gpu-t4-pytorch-r33\":\"lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed\"}",
+      "public_volume_claims": "{\"0a985f29-705f-46bb-bf6d-caf0e8915d62\":[\"models\",\"datasets\"],\"ad3c6499-6743-4726-b209-836922715c87\":[\"models\",\"datasets\"]}",
+      "workspace_image": "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed"
+    },
+    "rich_options": {
+      "cpu": {
+        "default": "1",
+        "options": []
+      },
+      "environment": {
+        "default": "gpu-t4-pytorch-r33",
+        "options": [
+          "gpu-t4-pytorch-r33"
+        ]
+      },
+      "memory": {
+        "default": "2",
+        "options": []
+      },
+      "host": {
+        "default": "auto",
+        "options": [
+          "auto",
+          "lab-t4-01",
+          "lab-t4-02"
+        ]
+      },
+      "gpu_count": {
+        "default": "1",
+        "options": [
+          "0",
+          "1",
+          "2"
+        ]
+      }
+    }
+  }
+}

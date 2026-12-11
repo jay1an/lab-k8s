@@ -29,9 +29,10 @@ kubectl get pvc -n coder-u-0a985f29-705f-46bb-bf6d-caf0e8915d62 -o yaml
 ## 升级步骤（统筹在窗口执行）
 
 1. 保存上述 JSON/YAML 和 Home 标记读回。
-2. 在 Coder 官方工作区流程停止 `blush-mollusk-13`，等待 Pod 退出并确认 Policy 预留释放；不要 delete 工作区、PVC 或 Home。
-3. 导入两个 R42 模板版本，记录新 `lab-cpu-small` 版本 UUID；确认 Policy 环境/模板白名单接受该版本（错误版本必须在发布/启动前拒绝）。
-4. 用原 workspace ID 更新到新 CPU 版本（`coder update`/UI 的版本更新流程），再 start。
+2. **先**导入/发布两个 R42 模板新版本（不切换活动版本），记录实际 CPU/T4 version UUID，把 UUID 填入 live release map；确认 Policy 环境/模板白名单接受新版本，错误版本仍拒绝。
+3. 在 Coder 官方工作区流程停止 `blush-mollusk-13`，等待 Pod 退出并确认 Policy 预留释放；不要 delete 工作区、PVC 或 Home。
+4. 用原 workspace ID 更新到新 CPU 版本（`coder update`/UI 的版本更新流程），再 start。模板上传时显式传经过比对的变量文件，例如
+   `coder templates versions create lab-cpu-small --directory <unpacked> --variable-file <unpacked>/pilot.tfvars`；不要使用示例 release map 作为放行证据。
 5. 等待 Agent 连接，核对：
    - workspace ID 不变；Home PVC UID/PV 不变；
    - 新 Pod 的 hostAliases 为 `coder.lab.apple1ab.site`，无 `lab-coder-ca`/`/etc/coder-ca`；
@@ -45,7 +46,7 @@ kubectl get pvc -n coder-u-0a985f29-705f-46bb-bf6d-caf0e8915d62 -o yaml
 - `profiles/cpu-small.tfvars`、`profiles/gpu-t4-r33.tfvars` 未覆盖 host，因此会继承旧默认；旧活动版本仍使用旧 host 和 `lab-coder-ca` 挂载。
 - 新 profile `profiles/r42-cpu.tfvars`、`profiles/r42-gpu-t4.tfvars` 明确设置新 host 和 `coder_ca_config_map = ""`。
 - 旧活动版本的默认值/profile/release 输入仍是恢复旧链路的来源；回退时恢复旧 Coder template version，仍保留 `lab-coder-ca` 与旧 host。
-- 已停止的旧工作区下次启动仍按其模板版本使用旧 host/CA；若要迁移，逐工作区按上述步骤更新到新版本。旧 CA ConfigMap 不应由新版本挂载。
+- 已停止的旧工作区下次启动仍按其模板版本使用旧 host/CA；若要迁移，逐工作区按上述步骤更新到新版本。旧 CA ConfigMap 不应由新版本挂载。已停止旧工作区需单独排期，不能假设随模板新版本自动切换。
 
 ## 回退
 
