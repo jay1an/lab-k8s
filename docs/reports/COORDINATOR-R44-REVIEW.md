@@ -10,3 +10,13 @@
 | W4 | 指南及报告已合流，入口文案与现有实验室账号一致。合流后类型检查和指南测试通过。 |
 
 W2/W3 的最小候选通过复审后冻结 R44 给 W5。独立普通验收账号的现场开通继续采用用户已批准的顺序。W1 校外策略与 R45 Nextcloud 的准备可并行。Nextcloud 在用户确认的 `192.168.1.205:8080` 返回 34.0.6 状态，云盘入口和 NAS/身份方案见 [R45 派工](../coordination/workers/R45-NEXTCLOUD-SSO.md)。
+
+## 第二次复审
+
+W1 `5157d69`、W2 `8a3511a`、W3 `b7a026a`。W1 两项测试、W3 准入和清理用例、6 项出站探针测试及双工作区渲染均通过。统筹附加复测发现以下差异：
+
+- W1 已有 ACL 宽规则负例通过，但将宽权限放在 `grants` 字段仍会被接受，学生 VPN 候选继续等待有效权限验证。
+- W2 使用 fixture 模拟额度 PATCH 409，随后仍使用 `limits_applied=true` 成功退出。Storage 登记目前复用公共入口，需按实际内部监听核验。此前公共认证头及 Home `NOT_CONFIGURED` 的修订已具备。
+- W3 用假 `kubectl` 复现默认调用发送 PATCH、单独 `--dry-run` 无 API 请求、已应用对象的逆向回退判断为 `skip`。随后在本机模拟 API 捕获真实 `kubectl` 发送的 DELETE，发现 `delete -f` 请求体只含 `propagationPolicy`/`dryRun`，没有 UID 前置条件。未对现网运行这些操作。
+
+依次修正 W2/W3 的最小候选，再交 W5。全部用例及接线要求见 [第二次修订提示词](../coordination/workers/R44-REVIEW-FINAL-GATES.md)。本次收到的是 R44 修订，R45 工作树尚未出现可验收提交。
