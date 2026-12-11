@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
@@ -127,12 +128,30 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 			// still the stopped start build. Only expose released history when
 			// Coder confirms that exact stop and the binding belongs to the
 			// same owner/template; running/new builds stay unknown here.
-			if stateInfo, ok := s.Workspaces.(WorkspaceBuildStateReader); ok {
-				sid, stv, transition, status, serr := stateInfo.WorkspaceBuildStateOwn(r.Context(), id.SubjectID, it.ID)
-				if serr == nil && sid == buildID && stv == templateVersion && transition == "stop" && status == "succeeded" &&
-					b != nil && b.CoderUserID == id.SubjectID && b.BuildID != nil && b.TemplateVersionID == templateVersion {
-					if lease, lerr := s.Store.WorkspaceExtraLease(r.Context(), it.ID, id.SubjectID, *b.BuildID, s.now().UTC()); lerr == nil && lease != nil && lease.State == "released" {
-						applyWorkspaceLease(it, lease)
+			if historyReader, ok := s.Workspaces.(WorkspaceBuildHistoryReader); ok && b != nil && b.CoderUserID == id.SubjectID &&
+				b.BuildID != nil && b.TemplateVersionID == templateVersion {
+				builds, herr := historyReader.WorkspaceBuildHistoryOwn(r.Context(), id.SubjectID, it.ID)
+				if herr == nil {
+					var stop *coder.Build
+					for i := range builds {
+						if builds[i].ID == buildID {
+							stop = &builds[i]
+							break
+						}
+					}
+					if stop != nil && stop.Transition == "stop" && stop.Status == "stopped" &&
+						stop.Job.Status == "succeeded" && stop.TemplateVersionID == templateVersion {
+						var prev *coder.Build
+						for i := range builds {
+							if builds[i].BuildNumber < stop.BuildNumber && (prev == nil || builds[i].BuildNumber > prev.BuildNumber) {
+								prev = &builds[i]
+							}
+						}
+						if prev != nil && prev.ID == *b.BuildID && prev.TemplateVersionID == templateVersion {
+							if lease, lerr := s.Store.WorkspaceExtraLease(r.Context(), it.ID, id.SubjectID, *b.BuildID, s.now().UTC()); lerr == nil && lease != nil && lease.State == "released" {
+								applyWorkspaceLease(it, lease)
+							}
+						}
 					}
 				}
 			}

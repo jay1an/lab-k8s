@@ -41,6 +41,7 @@ type staticWorkspaces struct {
 	tvID       uuid.UUID
 	transition string
 	status     string
+	history    []coder.Build
 	outdated   *bool
 }
 
@@ -286,4 +287,8 @@ func (s staticWorkspaces) WorkspaceBuildInfoOwn(context.Context, uuid.UUID, uuid
 
 func (s staticWorkspaces) WorkspaceBuildStateOwn(context.Context, uuid.UUID, uuid.UUID) (uuid.UUID, uuid.UUID, string, string, error) {
 	return s.buildID, s.tvID, s.transition, s.status, nil
+}
+
+func (s staticWorkspaces) WorkspaceBuildHistoryOwn(context.Context, uuid.UUID, uuid.UUID) ([]coder.Build, error) {
+	return s.history, nil
 }

@@ -276,11 +276,15 @@ type coderResource struct {
 }
 
 type coderBuild struct {
-	ID                uuid.UUID       `json:"id"`
-	Transition        string          `json:"transition"`
-	TemplateVersionID uuid.UUID       `json:"template_version_id"`
-	Status            string          `json:"status"`
-	Resources         []coderResource `json:"resources"`
+	ID                uuid.UUID `json:"id"`
+	BuildNumber       int       `json:"build_number"`
+	Transition        string    `json:"transition"`
+	TemplateVersionID uuid.UUID `json:"template_version_id"`
+	Status            string    `json:"status"`
+	Job               struct {
+		Status string `json:"status"`
+	} `json:"job"`
+	Resources []coderResource `json:"resources"`
 }
 
 type coderWorkspace struct {

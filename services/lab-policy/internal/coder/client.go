@@ -31,7 +31,7 @@ type User struct {
 
 // Workspace is the subset of /api/v2/workspaces/{id}.
 type Workspace struct {
-	ID         uuid.UUID `json:"id"`
+	ID          uuid.UUID `json:"id"`
 	OwnerID     uuid.UUID `json:"owner_id"`
 	TemplateID  uuid.UUID `json:"template_id"`
 	Name        string    `json:"name"`
@@ -42,6 +42,7 @@ type Workspace struct {
 // Build is the subset of /api/v2/workspacebuilds/{id}.
 type Build struct {
 	ID                uuid.UUID `json:"id"`
+	BuildNumber       int       `json:"build_number"`
 	WorkspaceID       uuid.UUID `json:"workspace_id"`
 	WorkspaceOwnerID  uuid.UUID `json:"workspace_owner_id"`
 	TemplateVersionID uuid.UUID `json:"template_version_id"`

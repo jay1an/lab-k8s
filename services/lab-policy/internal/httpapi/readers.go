@@ -43,6 +43,10 @@ type WorkspaceBuildInfoReader interface {
 
 // WorkspaceBuildStateReader optionally exposes the latest Coder build's
 // transition/status so a confirmed stop can be mapped to its start binding.
+type WorkspaceBuildHistoryReader interface {
+	WorkspaceBuildHistoryOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) ([]coder.Build, error)
+}
+
 type WorkspaceBuildStateReader interface {
 	WorkspaceBuildStateOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (buildID, templateVersionID uuid.UUID, transition, status string, err error)
 }
