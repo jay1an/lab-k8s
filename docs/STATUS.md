@@ -122,6 +122,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R43 小范围开放验收包已合流。** 固定版 `3f4d42b` 的出站探针、两种渲染、服务端试算及 shell 检查通过。[统筹复测](reports/COORDINATOR-R43-REVIEW.md)与 [W5 验收提示词](coordination/workers/R43-W5-JOINT.md)。现场仍需记录桌面 VS Code 完成连接、真实校外 VPN、两计算节点受管出网、三个 Agent 的授权调用和证书续期机制。
 
-**R43 CPU 出网试点完成。** 独立复测固定版通过。`r22a/blush-mollusk-13` 在 `lab-t4-02` 放行期间通过 `curl`、Git 浅克隆及 pip 下载。试点已撤回，原规则及工作区 Pod 保持。GPU 工作区出站、Agent 实际调用和校外 `win-test` 仍待现场。见 [CPU 现场对照](reports/COORDINATOR-R43-REVIEW.md#cpu-工作区出网实测)。
+**R43 CPU 出网试点完成。** 独立复测固定版通过。`r22a/blush-mollusk-13` 在 `lab-t4-02` 放行期间通过 `curl`、Git 浅克隆及 pip 下载。试点已撤回，原规则及工作区 Pod 保持。GPU 工作区出站和 Agent 实际调用仍待现场。见 [CPU 现场对照](reports/COORDINATOR-R43-REVIEW.md#cpu-工作区出网实测)。
+
+**R43 `win-test` VPN 访问通过。** 开启 VPN 后门户、IdP 和应用通配域解析到 `.205`，系统 TLS 通过，`r22b` 登录后在网页终端和 VS Code Web 均实际执行 `pwd`。关闭 VPN 后三个域名均无法解析。见 [Windows VPN 和网页应用实测](reports/COORDINATOR-R43-REVIEW.md#windows-vpn-和网页应用实测)。
 
 统筹指导/审查/QA/已授权现场集成；worker不root不写现网。只测新增/受影响功能，不例行全SHA。缓存/大陆可信源优先、总下载限速5MB/s。小轮本地提交，大进展验收后推工作分支，main不自动更新。

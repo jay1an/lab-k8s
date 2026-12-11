@@ -29,6 +29,12 @@ W5 报告末尾引用的是 R42 联合窗口前的旧入口状态。当期两个
 | Git 浅克隆 | 超时 | 成功 | 超时 |
 | pip 下载 `six` | 超时 | 成功，11,053 B | 超时 |
 
-放行期间 OpenAI 超时，Anthropic 和 DeepSeek 的匿名请求分别为 403 和 401，实际账号调用仍待验。在放行前及放行期间，NAS HTTPS/NFS、Kubernetes API 和元数据地址的测试连接均超时，已有 `/datasets`、`/models` 继续为只读挂载。回收后 Policy UID/spec 与基线一致，试点对象查询为空。当前唯一运行的用户工作区是这台 CPU Pod，GPU 和另一账号的实流量对照待现场。校外 VPN 的 Windows 命令已发给用户，等待两个状态的结果。
+放行期间 OpenAI 超时，Anthropic 和 DeepSeek 的匿名请求分别为 403 和 401，实际账号调用仍待验。在放行前及放行期间，NAS HTTPS/NFS、Kubernetes API 和元数据地址的测试连接均超时，已有 `/datasets`、`/models` 继续为只读挂载。回收后 Policy UID/spec 与基线一致，试点对象查询为空。出网试点期间唯一运行的用户工作区是这台 CPU Pod，GPU 和另一账号的实流量对照待现场。
 
 现场证据位于 `target/r43-live.BnD3iulQ/`，重点为 `cpu-field-summary.json`、`cpu-policy-created.json` 和 `cpu-cleanup.json`。
+
+## Windows VPN 和网页应用实测
+
+用户回传 `win-test` 的 VPN 开关对照。VPN 开启时三个名称均解析到 `192.168.1.205`，curl 退出码均为 0，证书校验通过。门户与 OIDC discovery 返回 200，通配测试名 `check.apps.lab.apple1ab.site` 返回预期的 Coder 400。VPN 关闭时三个名称均解析失败，curl 退出码为 6。`100.64.0.1:443` 在两次测试均返回 `False`，该项记录为单独的 TCP 探测结果。门户实测的 HTTPS 终点是 `192.168.1.205:443`。
+
+`r22b` 登录后，在网页终端和 VS Code Web 的终端分别执行 `pwd`，均返回 `/home/r22b`。控制节点按工作区 ID `cf2f15ee-188d-4403-89c8-5fd185e9aad0` 读回同一 Pod 在 `lab-t4-01` 运行。VPN 开启后的门户、登录、工作区终端和 VS Code Web 应用均通过本次测试。
