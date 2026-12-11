@@ -10,6 +10,8 @@ import (
 type WorkspaceBuild struct {
 	BuildID           uuid.UUID
 	TemplateVersionID uuid.UUID
+	Transition        string
+	Status            string
 	Outdated          *bool
 }
 
@@ -24,7 +26,8 @@ func (c *Client) WorkspaceBuildOwn(ctx context.Context, ownerID, workspaceID uui
 	if ws.ID != workspaceID || ws.OwnerID != ownerID {
 		return nil, fmt.Errorf("%w: the workspace belongs to another owner", ErrUpstream)
 	}
-	return &WorkspaceBuild{BuildID: ws.LatestBuild.ID, TemplateVersionID: ws.LatestBuild.TemplateVersionID, Outdated: ws.Outdated}, nil
+	return &WorkspaceBuild{BuildID: ws.LatestBuild.ID, TemplateVersionID: ws.LatestBuild.TemplateVersionID,
+		Transition: ws.LatestBuild.Transition, Status: ws.LatestBuild.Status, Outdated: ws.Outdated}, nil
 }
 
 func (c *Client) WorkspaceBuildInfoOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (uuid.UUID, uuid.UUID, *bool, error) {
@@ -33,4 +36,12 @@ func (c *Client) WorkspaceBuildInfoOwn(ctx context.Context, ownerID, workspaceID
 		return uuid.Nil, uuid.Nil, nil, err
 	}
 	return b.BuildID, b.TemplateVersionID, b.Outdated, nil
+}
+
+func (c *Client) WorkspaceBuildStateOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (uuid.UUID, uuid.UUID, string, string, error) {
+	b, err := c.WorkspaceBuildOwn(ctx, ownerID, workspaceID)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", "", err
+	}
+	return b.BuildID, b.TemplateVersionID, b.Transition, b.Status, nil
 }

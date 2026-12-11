@@ -277,6 +277,7 @@ type coderResource struct {
 
 type coderBuild struct {
 	ID                uuid.UUID       `json:"id"`
+	Transition        string          `json:"transition"`
 	TemplateVersionID uuid.UUID       `json:"template_version_id"`
 	Status            string          `json:"status"`
 	Resources         []coderResource `json:"resources"`

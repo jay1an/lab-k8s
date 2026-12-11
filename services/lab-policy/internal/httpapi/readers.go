@@ -41,6 +41,12 @@ type WorkspaceBuildInfoReader interface {
 	WorkspaceBuildInfoOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (buildID, templateVersionID uuid.UUID, outdated *bool, err error)
 }
 
+// WorkspaceBuildStateReader optionally exposes the latest Coder build's
+// transition/status so a confirmed stop can be mapped to its start binding.
+type WorkspaceBuildStateReader interface {
+	WorkspaceBuildStateOwn(ctx context.Context, ownerID, workspaceID uuid.UUID) (buildID, templateVersionID uuid.UUID, transition, status string, err error)
+}
+
 const (
 	maxUpstreamBody = 2 << 20
 	// maxSafeInteger keeps every number inside the JavaScript safe range.

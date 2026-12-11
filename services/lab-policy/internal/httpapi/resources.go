@@ -11,6 +11,7 @@ import (
 
 	"lab.internal/lab-policy/internal/auth"
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
 )
 
 func modelNotFound() error {
@@ -122,19 +123,24 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 		b, err := s.Store.LatestBinding(r.Context(), it.ID)
 		if err != nil || b == nil || b.CoderUserID != id.SubjectID || b.BuildID == nil ||
 			*b.BuildID != buildID || b.TemplateVersionID != templateVersion {
+			// A Coder stop build has a new ID while the registered binding is
+			// still the stopped start build. Only expose released history when
+			// Coder confirms that exact stop and the binding belongs to the
+			// same owner/template; running/new builds stay unknown here.
+			if stateInfo, ok := s.Workspaces.(WorkspaceBuildStateReader); ok {
+				sid, stv, transition, status, serr := stateInfo.WorkspaceBuildStateOwn(r.Context(), id.SubjectID, it.ID)
+				if serr == nil && sid == buildID && stv == templateVersion && transition == "stop" && status == "succeeded" &&
+					b != nil && b.CoderUserID == id.SubjectID && b.BuildID != nil && b.TemplateVersionID == templateVersion {
+					if lease, lerr := s.Store.WorkspaceExtraLease(r.Context(), it.ID, id.SubjectID, *b.BuildID, s.now().UTC()); lerr == nil && lease != nil && lease.State == "released" {
+						applyWorkspaceLease(it, lease)
+					}
+				}
+			}
 			continue
 		}
 		it.Spec = &workspaceSpec{CPUMillicores: b.Spec.CPUMillicores, MemoryBytes: b.Spec.MemoryBytes}
 		if lease, err := s.Store.WorkspaceExtraLease(r.Context(), it.ID, id.SubjectID, buildID, s.now().UTC()); err == nil && lease != nil {
-			it.ReservationID = &lease.ReservationID
-			it.ExtraGrantID = lease.GrantID
-			it.BaseGPUCards = &lease.BaseCards
-			it.ExtraGPUCards = &lease.Cards
-			if lease.ValidUntil != nil {
-				v := lease.ValidUntil.UTC().Format(time.RFC3339)
-				it.ExtraValidUntil = &v
-			}
-			it.ExtraState = lease.State
+			applyWorkspaceLease(it, lease)
 		}
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -177,3 +183,15 @@ func (s *Server) handleWorkspaceConnections(w http.ResponseWriter, r *http.Reque
 }
 
 var _ = json.RawMessage{}
+
+func applyWorkspaceLease(it *workspaceSummary, lease *store.WorkspaceExtraLease) {
+	it.ReservationID = &lease.ReservationID
+	it.ExtraGrantID = lease.GrantID
+	it.BaseGPUCards = &lease.BaseCards
+	it.ExtraGPUCards = &lease.Cards
+	if lease.ValidUntil != nil {
+		v := lease.ValidUntil.UTC().Format(time.RFC3339)
+		it.ExtraValidUntil = &v
+	}
+	it.ExtraState = lease.State
+}
