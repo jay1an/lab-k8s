@@ -1,0 +1,10 @@
+{
+  "clientId": "coder",
+  "redirectUris": ["https://coder.lab.apple1ab.site/api/v2/users/oidc/callback"],
+  "webOrigins": ["https://coder.lab.apple1ab.site"],
+  "attributes": {
+    "realm_client": "false",
+    "post.logout.redirect.uris": "https://coder.lab.apple1ab.site/lab/signed-out"
+  },
+  "_note": "PUT only redirectUris, webOrigins and attributes onto the existing client id; preserve all other fields."
+}

@@ -1,0 +1,12 @@
+{
+  "clientId": "coder",
+  "redirectUris": [
+    "https://coder-candidate.lab.internal/api/v2/users/oidc/callback",
+    "https://coder.lab.apple1ab.site/api/v2/users/oidc/callback"
+  ],
+  "webOrigins": ["https://coder-candidate.lab.internal"],
+  "attributes": {
+    "realm_client": "false",
+    "post.logout.redirect.uris": "https://coder-candidate.lab.internal/lab/signed-out##https://coder.lab.apple1ab.site/lab/signed-out"
+  }
+}

@@ -1,0 +1,12 @@
+[
+  {"op":"test","path":"/spec/template/spec/hostAliases/0/hostnames/0","value":"idp-candidate.lab.internal"},
+  {"op":"test","path":"/spec/template/spec/hostAliases/0/hostnames/1","value":"coder-candidate.lab.internal"},
+  {"op":"remove","path":"/spec/template/spec/hostAliases"},
+  {"op":"test","path":"/spec/template/spec/containers/0/env/3/name","value":"SSL_CERT_FILE"},
+  {"op":"test","path":"/spec/template/spec/containers/0/env/3/value","value":"/etc/lab-candidate/ca-bundle.pem"},
+  {"op":"remove","path":"/spec/template/spec/containers/0/env/3"},
+  {"op":"test","path":"/spec/template/spec/containers/0/volumeMounts/3/name","value":"candidate-ca"},
+  {"op":"remove","path":"/spec/template/spec/containers/0/volumeMounts/3"},
+  {"op":"test","path":"/spec/template/spec/volumes/3/name","value":"candidate-ca"},
+  {"op":"remove","path":"/spec/template/spec/volumes/3"}
+]

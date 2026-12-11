@@ -1,0 +1,6 @@
+[
+  {"op":"add","path":"/spec/template/spec/hostAliases","value":[{"hostnames":["idp-candidate.lab.internal","coder-candidate.lab.internal"],"ip":"192.168.1.205"}]},
+  {"op":"add","path":"/spec/template/spec/containers/0/env/-","value":{"name":"SSL_CERT_FILE","value":"/etc/lab-candidate/ca-bundle.pem"}},
+  {"op":"add","path":"/spec/template/spec/containers/0/volumeMounts/-","value":{"mountPath":"/etc/lab-candidate","name":"candidate-ca","readOnly":true}},
+  {"op":"add","path":"/spec/template/spec/volumes/-","value":{"configMap":{"defaultMode":420,"name":"candidate-ca"},"name":"candidate-ca"}}
+]
