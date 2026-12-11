@@ -105,7 +105,7 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **旧域名复核。** 新入口证书链有效。旧候选域名仍由 DNS 和网关服务，Keycloak 保留旧回调，旧 CA 仍被集群信任。活动 CPU/GPU 模板以及运行中的 `blush-mollusk-13` 仍有旧主机配置。见 [退役核对](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
-**R42 首轮复审待两项修订。** W2 Coder 补丁通过服务端 dry-run。W1 网关健康检查失败时未恢复原入口，证书退役阶段也需调整。W3 两个模板归档的真实配置与现网存在差异，涉及 CPU 环境、T4 两卡和 NAS 声明。W1、W3 并行修订，合流后才交 W5。见 [复审及提示词](coordination/workers/R42-REVIEW-FIXES.md)。
+**R42 第二次复审。** W1 的重启失败、新入口 503 和 hosts 写入失败三项回退通过，旧专属路由仍会丢失主机限制后存活，证书归档遗漏现网 `.key` 配对。W3 生产环境目录、双卡和 NAS 绑定已恢复，待补 CPU 诊断镜像 JupyterLab 和 T4 节点池标签。W2 Coder 补丁通过服务端 dry-run。W1、W3 并行修订，合流后交 W5。见 [复审及提示词](coordination/workers/R42-REVIEW-FIXES.md)。
 
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。当时的门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`。
 

@@ -22,3 +22,21 @@
 - 加入从现网基线到最终 tar 的差异检查，验证新域和无私有 CA 的同时，校验两模板保留环境、GPU 数量、Public NAS 声明和可用用户。用明确支持的 Coder 命令和原工作区 ID 描述先上新模板、再于窗口迁移 `blush-mollusk-13`。已停止旧版本启动路径单列，由统筹排期处理。
 
 交修订提交与 `W3-R42.md`，说明判据、命令、通过/待现场以及模板归档。测试使用已有离线工具链，保持现有账号、工作区与集群状态。
+
+## 第二次复审 · 发给 W1
+
+沿用 `/home/jay1an/coder/worktrees/w1-platform-storage`，从 `f60a03e` 继续。6 项单测通过。统筹在临时文件系统中注入 systemd 重启失败、新入口 HTTP 503、hosts 写入失败，三次都恢复了原指向、原 hosts 并重启旧服务。请保留这些通过项，只修下面两个环节。本轮不实际切网关或处理实机私钥。
+
+- 删除旧专属 matcher 时，丢弃相应整条路由，混合匹配保留原先的新域和无关分支。现有 `prune_empty_routes` 把旧专属 `host+path` 变成仅 `path`，把旧专属 `host` 变成没有 matcher 的 handler。加上带真实 handler 的反例，断言这些路由从渲染结果消失，而不是仅断言没有 `host: []`。核对旧 SNI 与其他约束并存的情况。切换后新域 HTTP 探测必须用公共证书校验，旧 Coder、IdP 和通配符各有独立的停用检查。
+- 证书阶段只接受明确核定的旧证书及其配对私钥，来源是实配置中的 `load_files` 条目和退役清单。实机旧证书对是 `candidate.crt`、`candidate.key`，不能按 `.pem` 后缀猜配对。独立复跑表明旧入口撤除后可移除旧 TLS 条目，但现有归档只复制 `candidate.crt` 并报告成功，且 `strip_cert` 也接受移除无关站点的证书。加端到端正反例，覆盖先撤入口、从活动配置移除经批准的条目、完整归档证书和私钥、共享或未批准证书拒绝。保留实际旧私钥和旧证书到经核实的回退窗口结束。
+
+证据与可复用复现脚本在 `/home/jay1an/coder/development/target/review-r42b.6DWYCjsm/check-gateway.py` 和 `w1-independent-gateway.log`。交产品提交、更新报告、测试命令及结果。
+
+## 第二次复审 · 发给 W3
+
+沿用 `/home/jay1an/coder/worktrees/w3-round6-joint`，从 `ee73e8c` 继续。打包、release gate、两项域名 Terraform 测试已过。统筹重新查询两个活动版并用 Terraform 读取最终 tar 的 `pilot.tfvars`，确认环境目录及默认环境、T4 `0/1/2`、两账号 NAS 绑定与现网一致。请保留这些通过项。
+
+- CPU `environment_jupyterlab` 现网为 `cpu-dev-diagnostics-r26=true`、`cpu-vscode-web-v4-145-2=false`。归档未带该项，实际模板默认空映射，因此新版会关闭 diagnostics 的 JupyterLab。
+- T4 的现网 `pool_label_key=lab.example/pool`，归档删除了这一项并继承空默认值。域名迁移要保留现行节点池选择条件。
+
+修复上述两个字段。对照新鲜现场值，在最终归档上验证这些字段及对应 Terraform 行为，别只校验环境名及卡数。现场与归档的结构化证据在 `/home/jay1an/coder/development/target/review-r42b.6DWYCjsm/live-active-templates.json` 和 `w3-live-archive-comparison.json`。交产品提交、报告与归档复测结果。本轮不导入模板、不启停工作区。W1 与 W3 可继续并行。
