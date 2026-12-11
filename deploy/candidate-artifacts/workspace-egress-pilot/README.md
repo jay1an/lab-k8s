@@ -65,3 +65,24 @@ allow block.
   remains in force.
 - The rule allows every public IPv4 HTTPS destination; a later iteration may
   narrow it to Git/npm/model endpoints after endpoint acceptance.
+
+## R43 two test Pods (CPU + GPU)
+
+`render_pair.py` renders a Kubernetes `List` with two independent policies, one
+for the CPU test workspace and one for the GPU test workspace. Each selector is
+the exact owner/workspace/managed-Pod tuple; there is no shared wildcard.
+
+```sh
+python3 render_pair.py \
+  --cpu-owner "$CPU_OWNER" --cpu-workspace "$CPU_WORKSPACE" \
+  --gpu-owner "$GPU_OWNER" --gpu-workspace "$GPU_WORKSPACE" \
+  --write /tmp/r43-pair.json
+python3 test_render_pair.py
+kubectl apply --dry-run=server -f /tmp/r43-pair.json
+kubectl apply -f /tmp/r43-pair.json
+kubectl delete -f /tmp/r43-pair.json --ignore-not-found
+```
+
+The two targets must differ; invalid/empty UUIDs and `0.0.0.0/0` exclusions are
+rejected. Apply only in the authorized window; rollback deletes exactly the
+rendered List. The old single-workspace pilot policy must remain removed.
