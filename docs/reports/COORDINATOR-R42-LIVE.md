@@ -22,3 +22,10 @@
 ## 旧入口条件
 
 重读工作区清单，另有 8 个已停止、4 个失败的工作区仍引用旧版本，全部设为 `automatic_updates=never`。现有工作区设置、旧回调、Caddy 路由、DNS、私有 CA 仍维持。两个 Longhorn NAS 备份目标可用。先确认其余旧工作区的下次启动策略与桌面连接，再安排网关只读预检及旧入口退役。
+
+## 自动更新与退役前复测
+
+- 用户确认后，按上一轮清单使用 `r22a`、`r22b` 各自身份经 Coder `autoupdates` 接口将 12 个指定工作区设为 `always`。逐个读回成功，原构建 ID 和停止／失败状态保持。Coder 的 `resolve-autostart` 对 12 个工作区均未报告参数不匹配。见 `next-update-results.json`。
+- 新域重新验证公开 TLS、OIDC 登录、真实退出及回跳、再次登录、网页终端命令、VS Code Web 编辑器页面和 Coder SSH。独立 T4 测试使用新版模板和 `r22b` 基础额度，单卡 CUDA 实算成功，终端和 VS Code Web 返回 200。测试 Pod 退出、预留释放，随后仅删除本次新建的试验工作区，`r22b` 原 Home PVC UID 一致。见 `real-connections.json`、`legacy-gate-logout.json`、`real-ssh.json`、`t4-live-verification.json` 和 `t4-test-cleaned.json`。
+- Keycloak 当前 client 与已复审输入一致，Coder 旧别名与私有 CA 挂载的移除补丁通过服务端 dry-run，完整 Deployment 差异仅为目标字段。运行中仍引用旧 CA 的对象为现有 Coder Pod。控制节点 179 别名与路由不存在，兼容 unit 已 inactive/disabled，当前查不到旧存储挂载。两个现行 NAS 备份目标可用。
+- 旧入口维持当前，待获取真实 Caddy／DNS 的 sudo 只读预检与桌面 VS Code 实开结果。预检命令为 `sudo python3 /home/jay1an/coder/development/target/prepare-r42-window.t2AuS33L/preflight-legacy-host.py`，它只读取真实配置并验证候选，不修改服务。

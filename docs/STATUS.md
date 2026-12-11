@@ -105,7 +105,7 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **旧域名复核。** 新入口证书链有效。旧候选域名仍由 DNS 和网关服务，Keycloak 保留旧回调，旧 CA 仍被集群信任。活动 CPU/GPU 模板以及运行中的 `blush-mollusk-13` 仍有旧主机配置。见 [退役核对](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
-**R42 两套模板与 `blush-mollusk-13` 已迁至新域。** W5 对 `b18b356` 离线验收通过。T4 实际导入发现冻结包少了 6 项参数，改用原活动版本的源码，仅改域名和 CA 后通过完整核对并激活。原工作区和个人盘保留。实测新域登录、网页终端命令、VS Code Web 页面及 Coder SSH 通过。另有 12 个旧版工作区关闭自动更新，旧入口留待确认后退役。见 [现场记录](reports/COORDINATOR-R42-LIVE.md)。
+**R42 新域模板和运行工作区已迁移。** W5 对 `b18b356` 离线验收通过。T4 复用原活跃版本源码后通过完整核对并激活。`blush-mollusk-13` 原个人盘保留。另 12 个旧版工作区已开启下次启动自动更新，原构建和状态保持。真实 OIDC、网页终端、VS Code Web、Coder SSH 和新版 T4 单卡 CUDA 检查通过，试验卡已释放。旧入口退役待真实 Caddy／DNS sudo 预检与桌面 VS Code 实开确认。见 [现场记录](reports/COORDINATOR-R42-LIVE.md)。
 
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。当时的门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`。
 
