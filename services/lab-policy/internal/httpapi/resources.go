@@ -134,20 +134,23 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 				if herr == nil {
 					var stop *coder.Build
 					for i := range builds {
-						if builds[i].ID == buildID {
+						if stop == nil || builds[i].BuildNumber > stop.BuildNumber {
 							stop = &builds[i]
-							break
 						}
 					}
-					if stop != nil && stop.Transition == "stop" && stop.Status == "stopped" &&
-						stop.Job.Status == "succeeded" && stop.TemplateVersionID == templateVersion {
+					if stop != nil && stop.ID == buildID && stop.Transition == "stop" && stop.Status == "stopped" &&
+						stop.Job.Status == "succeeded" && stop.TemplateVersionID == templateVersion &&
+						stop.WorkspaceID == it.ID && stop.WorkspaceOwnerID == id.SubjectID {
 						var prev *coder.Build
 						for i := range builds {
-							if builds[i].BuildNumber < stop.BuildNumber && (prev == nil || builds[i].BuildNumber > prev.BuildNumber) {
+							if builds[i].BuildNumber == stop.BuildNumber-1 {
 								prev = &builds[i]
+								break
 							}
 						}
-						if prev != nil && prev.ID == *b.BuildID && prev.TemplateVersionID == templateVersion {
+						if prev != nil && prev.ID == *b.BuildID && prev.TemplateVersionID == templateVersion &&
+							prev.Transition == "start" && prev.Job.Status == "succeeded" &&
+							prev.WorkspaceID == it.ID && prev.WorkspaceOwnerID == id.SubjectID {
 							if lease, lerr := s.Store.WorkspaceExtraLease(r.Context(), it.ID, id.SubjectID, *b.BuildID, s.now().UTC()); lerr == nil && lease != nil && lease.State == "released" {
 								applyWorkspaceLease(it, lease)
 							}

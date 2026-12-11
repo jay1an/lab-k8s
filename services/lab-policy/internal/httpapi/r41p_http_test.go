@@ -18,8 +18,8 @@ func TestR41PStoppedBuildShowsReleasedLease(t *testing.T) {
 	list := fmt.Sprintf(`{"items":[{"id":%q,"owner_id":%q,"owner_name":"alice","name":"stopped","status":"stopped","agent_status":"disconnected","coder_url":"https://coder.lab.internal/workspaces/alice/stopped","observed_at":"2026-12-11T00:00:00Z"}],"next_cursor":null}`, ws, owner)
 	e, _ := r5Env(t, staticResources{raw: []byte(snapshotJSON)}, staticWorkspaces{list: []byte(list), buildID: stopBuild, tvID: tv, transition: "stop", status: "stopped",
 		history: []coder.Build{
-			{ID: stopBuild, BuildNumber: 2, TemplateVersionID: tv, Transition: "stop", Status: "stopped", Job: coder.Job{Status: "succeeded"}},
-			{ID: startBuild, BuildNumber: 1, TemplateVersionID: tv, Transition: "start", Status: "stopped", Job: coder.Job{Status: "succeeded"}},
+			{ID: stopBuild, BuildNumber: 2, WorkspaceID: ws, WorkspaceOwnerID: owner, TemplateVersionID: tv, Transition: "stop", Status: "stopped", Job: coder.Job{Status: "succeeded"}},
+			{ID: startBuild, BuildNumber: 1, WorkspaceID: ws, WorkspaceOwnerID: owner, TemplateVersionID: tv, Transition: "start", Status: "running", Job: coder.Job{Status: "succeeded"}},
 		}})
 	ctx := context.Background()
 	if _, err := e.st.EnsureSubject(ctx, owner, "alice", ""); err != nil {
