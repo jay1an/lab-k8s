@@ -120,4 +120,6 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 ## 协作
 
+**R43 小范围开放验收准备。** [W1 校外入口与证书续期](coordination/workers/R43-W1-REMOTE-TLS.md)和 [W3 工作区启停与开发出网](coordination/workers/R43-W3-WORKSPACE-CHECK.md)并行。统筹合流并给出固定版本后，[W5 联合验收](coordination/workers/R43-W5-JOINT.md)。现场仍需记录桌面 VS Code 完成连接、真实校外 VPN、两计算节点受管出网及三个 Agent 的授权调用。
+
 统筹指导/审查/QA/已授权现场集成；worker不root不写现网。只测新增/受影响功能，不例行全SHA。缓存/大陆可信源优先、总下载限速5MB/s。小轮本地提交，大进展验收后推工作分支，main不自动更新。
