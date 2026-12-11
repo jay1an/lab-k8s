@@ -138,4 +138,6 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R44 校内 CPU 候选已冻结给 W5。** `9c6e344` 包含 W2 开通和 W3 最小准入。合流版使用每字段的实际原值及 UID 回退，6 项开通测试、准入和操作模式回归、4 个现场对象服务端试算通过。首个独立普通账号的开通、个人盘、CPU 启停和释放在 W5 通过后进行。见 [固定版提示词](coordination/workers/R44-W5-TRIAL-ACCEPTANCE.md)及 [现场试算证据](reports/COORDINATOR-R44-REVIEW.md#首个-cpu-账号候选冻结)。
 
+**R44 普通成员现场验收通过。** W5 证据对应 `9c6e344`。`r44qaabf396` 实际 OIDC 登录、1 GiB Longhorn 盘开通、1 vCPU/2 GiB 工作区启停均通过。测试文件从 `lab-t4-01` 写入、在 `lab-t4-02` 重启后由同一 PVC 读回。最终两条预留均释放。高级 GPU 池仍因无登记设备而关闭，规则回归通过，实卡待接入。R45 可先发 W1/W2 并行准备。见 [R44 现场报告](reports/COORDINATOR-R44-LIVE.md)。
+
 统筹指导/审查/QA/已授权现场集成；worker不root不写现网。只测新增/受影响功能，不例行全SHA。缓存/大陆可信源优先、总下载限速5MB/s。小轮本地提交，大进展验收后推工作分支，main不自动更新。
