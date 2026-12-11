@@ -60,42 +60,48 @@ def old_embedded(node, path=()):
 
 
 def strip_old_hosts(node):
+    """Remove old host/sni values; if an old-exclusive match becomes empty, drop the whole route/policy."""
     removed = 0
     if isinstance(node, dict):
-        for key, value in node.items():
+        for key, value in list(node.items()):
             if key in ("host", "sni") and isinstance(value, list):
                 kept = [item for item in value if item not in OLD_HOSTS]
                 removed += len(value) - len(kept)
                 node[key] = kept
+                if value and not kept:
+                    node["__drop_route__"] = True
             else:
                 removed += strip_old_hosts(value)
+        if isinstance(node.get("match"), list):
+            node["match"] = [clause for clause in node["match"] if clause]
+            if not node["match"]:
+                node["__drop_route__"] = True
+        if any(isinstance(value, dict) and value.get("__drop_route__") for value in node.values()):
+            node["__drop_route__"] = True
     elif isinstance(node, list):
-        for value in node:
-            removed += strip_old_hosts(value)
+        kept = []
+        for item in node:
+            removed += strip_old_hosts(item)
+            if isinstance(item, dict) and item.pop("__drop_route__", False):
+                continue
+            kept.append(item)
+        node[:] = kept
     return removed
 
 
 def prune_empty_routes(node):
-    """Drop host/sni keys and match clauses left empty; never leave host: [] or sni: []."""
+    """Drop any empty host/sni keys or empty match clauses left outside route lists."""
     if isinstance(node, dict):
-        for key in list(node.keys()):
+        for key in list(node):
             prune_empty_routes(node[key])
         if isinstance(node.get("host"), list) and not node["host"]:
             node.pop("host")
         if isinstance(node.get("sni"), list) and not node["sni"]:
             node.pop("sni")
-        if isinstance(node.get("match"), list):
-            node["match"] = [item for item in node["match"] if not (isinstance(item, dict) and not item)]
-            if not node["match"]:
-                node.pop("match", None)
+        if isinstance(node.get("match"), list) and not node["match"]:
+            node.pop("match")
     elif isinstance(node, list):
-        keep = []
-        for item in node:
-            prune_empty_routes(item)
-            if isinstance(item, dict) and "match" in item and not item["match"]:
-                continue
-            keep.append(item)
-        node[:] = keep
+        node[:] = [item for item in node if not (isinstance(item, dict) and not item)]
     return node
 
 
@@ -222,16 +228,22 @@ def _link(target):
     link.replace(CURRENT)
 
 
-def _status(host, path):
-    return run(["curl", "--noproxy", "*", "-ksS", "-o", "/dev/null", "-w", "%{http_code}",
-                "--max-time", "5", "https://" + host + path]).stdout.strip()
+def _status(host, path, verify=True):
+    args = ["curl", "--noproxy", "*", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
+            "--max-time", "5"]
+    if not verify:
+        args.append("-k")
+    args.append("https://" + host + path)
+    return run(args).stdout.strip()
 
 
 def _verify_new():
-    return {"old": _status(OLD_HOSTS[0], "/lab/"),
-            "new": _status(NEW_HOSTS[0], "/lab/"),
-            "new_idp": _status(NEW_HOSTS[1], "/realms/lab-candidate/.well-known/openid-configuration"),
-            "new_apps": _status("check.apps.lab.apple1ab.site", "/")}
+    return {"old": _status(OLD_HOSTS[0], "/lab/", verify=False),
+            "old_idp": _status(OLD_HOSTS[1], "/realms/lab-candidate/.well-known/openid-configuration", verify=False),
+            "old_apps": _status("check.apps.coder-candidate.lab.internal", "/", verify=False),
+            "new": _status(NEW_HOSTS[0], "/lab/", verify=True),
+            "new_idp": _status(NEW_HOSTS[1], "/realms/lab-candidate/.well-known/openid-configuration", verify=True),
+            "new_apps": _status("check.apps.lab.apple1ab.site", "/", verify=True)}
 
 
 def _switch(base, dest, hosts_before, hosts_after):
@@ -239,8 +251,8 @@ def _switch(base, dest, hosts_before, hosts_after):
     if run(["systemctl", "restart", UNIT]).returncode != 0:
         raise SystemExit("gateway restart failed after switch")
     status = _verify_new()
-    if status["old"] == "200":
-        raise SystemExit("old host still served after switch")
+    if any(status[name] == "200" for name in ("old", "old_idp", "old_apps")):
+        raise SystemExit("old host still served after switch: " + json.dumps(status))
     if status["new"] != "200" or status["new_idp"] != "200" or status["new_apps"] != "200":
         raise SystemExit("new route health check failed: " + json.dumps(status))
     pathlib.Path(HOSTS).write_text(hosts_after)
@@ -275,13 +287,26 @@ def execute(args, config, plan, hosts_doc):
 
 
 
-def strip_cert(config, old_cert):
+APPROVED_OLD_CERT = "candidate.crt"
+APPROVED_OLD_KEY = "candidate.key"
+
+
+def old_cert_pair(old_cert):
     old = pathlib.Path(old_cert)
-    if old.is_symlink() or not old.is_file():
-        raise ValueError("old certificate path is missing/symlink")
+    if old.name != APPROVED_OLD_CERT or old.is_symlink() or not old.is_file():
+        raise ValueError("only the approved old certificate candidate.crt may be retired")
+    key = old.with_name(APPROVED_OLD_KEY)
+    if key.is_symlink() or not key.is_file():
+        raise ValueError("approved old key candidate.key is missing/symlink")
+    return old, key
+
+
+def strip_cert(config, old_cert):
+    old, key = old_cert_pair(old_cert)
     tls = config.setdefault("apps", {}).setdefault("tls", {})
     files = tls.setdefault("certificates", {}).setdefault("load_files", [])
-    matches = [entry for entry in files if pathlib.Path(entry.get("certificate", "")).resolve() == old.resolve()]
+    matches = [entry for entry in files if pathlib.Path(entry.get("certificate", "")).resolve() == old.resolve()
+               and pathlib.Path(entry.get("key", "")).resolve() == key.resolve()]
     if len(matches) != 1:
         raise ValueError("old certificate must match exactly one load_files entry")
     kept = [entry for entry in files if entry not in matches]
@@ -316,16 +341,13 @@ def archive_cert(args, config):
     evidence = evidence_ok(args.evidence) if args.evidence else {}
     if evidence.get("cert_no_consumers") is not True:
         raise SystemExit("cert_no_consumers evidence required")
-    old = pathlib.Path(args.old_cert)
-    if old.is_symlink() or not old.is_file():
-        raise SystemExit("old certificate path is missing/symlink")
+    old, key = old_cert_pair(args.old_cert)
     for entry in config.get("apps", {}).get("tls", {}).get("certificates", {}).get("load_files", []):
         if pathlib.Path(entry.get("certificate", "")).resolve() == old.resolve():
             raise SystemExit("old certificate is still referenced by Caddy")
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     target = pathlib.Path(BACKUP_ROOT) / ("certs-" + stamp)
     target.mkdir(parents=True, mode=0o700); os.chmod(target, 0o700)
-    key = pathlib.Path(str(old).replace(".pem", "-key.pem"))
     for path in (old, key):
         if path.is_file() and not path.is_symlink():
             shutil.copy2(path, target / path.name); os.chmod(target / path.name, 0o600)

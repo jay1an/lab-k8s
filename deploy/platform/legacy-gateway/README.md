@@ -133,3 +133,18 @@ leaves the active symlink on the failed stage.
   the joint window confirms no old route/export consumers. Do not batch-stop all `lab-*`.
 - Both NAS Longhorn backup targets (`longhorn-backup`, `platform-backup/legacy-control-r34`) and
   the migrated archive remain untouched.
+
+## Second review fixes (R42F)
+
+- An old-exclusive match is removed with its **entire route**: host-only, host+path and old-only
+  SNI connection policies disappear, including their handlers. Mixed host lists keep the new and
+  unrelated branches; no `host: []`/`sni: []` remains.
+- New-route verification uses the public trust store (no `-k`): new `/lab/`, new OIDC discovery
+  and new application wildcard. Old Coder, old IdP and old wildcard are each checked separately
+  (with the legacy CA) and must not return 200.
+- Certificate phases accept only the approved pair `candidate.crt` + `candidate.key` from the
+  active config's `load_files`. `remove-cert` removes exactly that pair; unrelated/shared
+  certificates are refused. `retire-cert` copies **both** certificate and private key to the
+  restricted backup and never prints key contents.
+- Order: stop legacy hosts → remove approved `load_files` pair → verify → archive pair after
+  `cert_no_consumers`. The rollback window retains the real old pair.
