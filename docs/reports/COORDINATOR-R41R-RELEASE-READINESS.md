@@ -12,4 +12,8 @@
 
 `target/prepare-policy-r41r-1d854ca.dvGuoUVX/`。仅含本轮需导入的 Policy 镜像 `localhost/lab-policy@sha256:ecdae6a84acf58fe4e312b0f31de3a3e9a31d1c5211856b5a765d5fc2d1b3238`。镜像从固定版本构建，UID 65532 启动访问 `/healthz` 200，独立库 schema 30。服务端 dry-run 对比完整 Deployment spec，唯一差异为 Policy 镜像。包内附导入、切换、就绪检查及反向镜像补丁。
 
-现网 Policy 仍为 `86bddf1` 对应镜像，1 个就绪副本。下一发布窗口先备份 Policy 库，再由控制节点导入一个镜像并更新 Policy。发布后使用原 `r22b` 已停止工作区核对门户状态，自动停止沿用已发布的试点范围。
+## 现场发布
+
+2026-12-11 13:45 SGT 完成 Policy 切换。上线前导出的数据库备份在隔离 PostgreSQL 18 成功恢复，schema 30。控制节点导入一个镜像，Deployment 只替换镜像，发布后一套 Policy 副本就绪，schema 仍为 30。两套 Runtime 部署代次与镜像一致，原有运行中工作区 Pod UID 和重启计数一致。
+
+`r22b` 通过新域名真实 OIDC 登录，生产门户工作区页和 Policy 列表均为 HTTP 200。试点借卡工作区 `r41-borrowed-1796963416` 仍停在同一个成功停止构建，列表从缺少 `extra_state` 变为 `released`。用该真实列表项驱动线上版本的门户工作区页面做 DOM 渲染，验证同一张工作区卡片显示「已停止」和「临时额度：已释放」。证据见上线包 `checks/live-released.json`、`portal-live-render.log` 和 `rollout-postconditions.json`。
