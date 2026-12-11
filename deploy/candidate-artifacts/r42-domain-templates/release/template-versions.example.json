@@ -1,0 +1,12 @@
+{
+  "lab-cpu-small": {
+    "allowed_versions": ["11111111-1111-4111-8111-111111111111"],
+    "access_host": "coder.lab.apple1ab.site",
+    "profile": "profiles/r42-cpu.tfvars"
+  },
+  "lab-gpu-t4": {
+    "allowed_versions": ["22222222-2222-4222-8222-222222222222"],
+    "access_host": "coder.lab.apple1ab.site",
+    "profile": "profiles/r42-gpu-t4.tfvars"
+  }
+}

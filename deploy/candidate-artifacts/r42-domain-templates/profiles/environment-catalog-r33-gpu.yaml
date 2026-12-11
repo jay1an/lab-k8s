@@ -1,0 +1,3 @@
+# Fill after W1 publishes/imports the CUDA/PyTorch image. Placeholder must not
+# be used for a real template version.
+gpu-t4-pytorch-r33: lab.local/gpu-t4-pytorch@sha256:0000000000000000000000000000000000000000000000000000000000000000
