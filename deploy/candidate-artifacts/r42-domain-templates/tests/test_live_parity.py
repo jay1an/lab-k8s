@@ -16,7 +16,9 @@ def main():
     assert 'coder_access_host   = "coder.lab.apple1ab.site"' in cpu and 'coder_ca_config_map = ""' in cpu
     assert re.search(r'^default_cpu\s*=\s*"2"', cpu, re.M) and re.search(r'^default_memory\s*=\s*"4"', cpu, re.M)
     assert re.search(r'^available_gpu_count\s*=\s*0', cpu, re.M)
+    assert "environment_jupyterlab" in cpu and '"cpu-dev-diagnostics-r26" = true' in cpu and '"cpu-vscode-web-v4-145-2" = false' in cpu
     assert re.search(r'^available_gpu_count\s*=\s*2', gpu, re.M)
+    assert re.search(r'^pool_label_key\s*=\s*"lab\.example/pool"', gpu, re.M)
     for key in ("0a985f29-705f-46bb-bf6d-caf0e8915d62","ad3c6499-6743-4726-b209-836922715c87"):
         assert key in gpu
     assert re.search(r'^default_environment\s*=\s*"gpu-t4-pytorch-r33"', gpu, re.M)

@@ -12,6 +12,10 @@ def main():
                 assert any(m.name=="." and m.isdir() for m in members)
                 assert 'coder_access_host' in text and '"coder.lab.apple1ab.site"' in text
                 assert 'coder_ca_config_map' in text and '= ""' in text
+                if name == "lab-cpu-small":
+                    assert "environment_jupyterlab" in text and '"cpu-dev-diagnostics-r26" = true' in text and '"cpu-vscode-web-v4-145-2" = false' in text
+                if name == "lab-gpu-t4":
+                    assert 'pool_label_key' in text and '"lab.example/pool"' in text
                 assert "coder-candidate.lab.internal" not in text
                 assert "lab-coder-ca" not in text
         print("R42 package OK: per-profile host/CA and unpackable directory entries")

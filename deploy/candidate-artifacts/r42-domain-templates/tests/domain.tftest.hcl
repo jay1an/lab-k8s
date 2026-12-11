@@ -44,6 +44,54 @@ run "cpu_new_host_system_ca" {
   }
 }
 
+run "cpu_jupyter_follows_environment_map" {
+  command = plan
+  variables {
+    image_catalog = {
+      "cpu-dev-diagnostics-r26" = "lab.local/cpu-dev-diag@sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a710a3d20ac0596a764737"
+      "cpu-vscode-web-v4-145-2" = "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"
+    }
+    default_environment = "cpu-dev-diagnostics-r26"
+    environment_jupyterlab = {
+      "cpu-dev-diagnostics-r26" = true
+      "cpu-vscode-web-v4-145-2" = false
+    }
+  }
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "cpu-dev-diagnostics-r26" }
+  }
+
+  assert {
+    condition     = length(coder_app.jupyterlab) == 1
+    error_message = "diagnostics environment must enable JupyterLab"
+  }
+}
+
+run "cpu_jupyter_off_for_web_environment" {
+  command = plan
+  variables {
+    image_catalog = {
+      "cpu-dev-diagnostics-r26" = "lab.local/cpu-dev-diag@sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a710a3d20ac0596a764737"
+      "cpu-vscode-web-v4-145-2" = "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"
+    }
+    default_environment = "cpu-vscode-web-v4-145-2"
+    environment_jupyterlab = {
+      "cpu-dev-diagnostics-r26" = true
+      "cpu-vscode-web-v4-145-2" = false
+    }
+  }
+  override_data {
+    target = data.coder_parameter.environment[0]
+    values = { value = "cpu-vscode-web-v4-145-2" }
+  }
+
+  assert {
+    condition     = length(coder_app.jupyterlab) == 0
+    error_message = "web environment must disable JupyterLab"
+  }
+}
+
 run "gpu_new_host_system_ca" {
   command = plan
   variables {

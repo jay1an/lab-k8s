@@ -7,7 +7,11 @@ image_catalog = {
   "cpu-vscode-web-v4-145-2" = "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"
   "cpu-dev-diagnostics-r26" = "lab.local/cpu-dev-diag@sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a710a3d20ac0596a764737"
 }
-default_environment   = "cpu-dev-diagnostics-r26"
+default_environment = "cpu-dev-diagnostics-r26"
+environment_jupyterlab = {
+  "cpu-dev-diagnostics-r26" = true
+  "cpu-vscode-web-v4-145-2" = false
+}
 enable_vscode_web     = true
 enable_jupyterlab     = false
 default_cpu           = "2"
