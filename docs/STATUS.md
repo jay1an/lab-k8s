@@ -128,4 +128,6 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R43 GPU 出网与账号对照通过。** `r22b` 单卡 CUDA 和临时放行期间的 `curl`、Git、pip 已实测，`r22a` 的出网保持受限。策略撤回、试验工作区删除、T4 释放均已确认。`dsh headless` 可用，DeepSeek 授权调用待测试 Key；Codex 和 Claude Code 代理暂缓。可准备内网小范围试用，首个新成员开通流程待实测。见 [GPU 现场对照与内测判断](reports/COORDINATOR-R43-REVIEW.md#gpu-工作区出网与隔离实测)。
 
+**R44 校内首个普通成员。** 只读核对当前 Runtime 和 5 个准入选择器均为相同的 4 个已登记 UUID，Coder 自注册关闭。合成第 5 个 UUID 的服务端试算通过，现场对象原样保留。真实成员开通、个人盘和 CPU 启停待验。先并行转发 [W1 运维与 VPN](coordination/workers/R44-W1-NETWORK-OPERATIONS.md)、[W2 成员开通](coordination/workers/R44-W2-MEMBER-ONBOARDING.md)、[W3 Runtime 与准入](coordination/workers/R44-W3-RUNTIME-ADMISSION.md)、[W4 内测界面](coordination/workers/R44-W4-TRIAL-UX.md)。W2/W3 最小候选合流后，再发 [W5 验收](coordination/workers/R44-W5-TRIAL-ACCEPTANCE.md)。
+
 统筹指导/审查/QA/已授权现场集成；worker不root不写现网。只测新增/受影响功能，不例行全SHA。缓存/大陆可信源优先、总下载限速5MB/s。小轮本地提交，大进展验收后推工作分支，main不自动更新。
