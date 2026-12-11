@@ -105,6 +105,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **旧域名复核。** 新入口证书链有效。旧候选域名仍由 DNS 和网关服务，Keycloak 保留旧回调，旧 CA 仍被集群信任。活动 CPU/GPU 模板以及运行中的 `blush-mollusk-13` 仍有旧主机配置。见 [退役核对](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
+**R42 已派工。** W1 准备宿主机和旧入口退役，W2 准备身份回调与信任清理，W3 准备两个活动模板及 `blush-mollusk-13` 的新域迁移，三项并行。固定合流版本由 W5 联验。现场先验证新域登录、终端和 IDE，再停用旧域及私有 CA。见 [模板迁移提示词](coordination/workers/R42-W3-TEMPLATE-DOMAIN.md)。
+
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。当时的门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`。
 
 ## 现网基线
