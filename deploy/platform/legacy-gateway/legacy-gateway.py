@@ -4,7 +4,7 @@
 Old exact hosts: coder-candidate.lab.internal, idp-candidate.lab.internal,
 *.apps.coder-candidate.lab.internal. Keep new hosts and all unrelated sites.
 """
-import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time
+import argparse, grp, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time
 
 OLD_HOSTS = ["coder-candidate.lab.internal", "idp-candidate.lab.internal",
              "*.apps.coder-candidate.lab.internal"]
@@ -75,6 +75,30 @@ def strip_old_hosts(node):
     return removed
 
 
+def prune_empty_routes(node):
+    """Drop host/sni keys and match clauses left empty; never leave host: [] or sni: []."""
+    if isinstance(node, dict):
+        for key in list(node.keys()):
+            prune_empty_routes(node[key])
+        if isinstance(node.get("host"), list) and not node["host"]:
+            node.pop("host")
+        if isinstance(node.get("sni"), list) and not node["sni"]:
+            node.pop("sni")
+        if isinstance(node.get("match"), list):
+            node["match"] = [item for item in node["match"] if not (isinstance(item, dict) and not item)]
+            if not node["match"]:
+                node.pop("match", None)
+    elif isinstance(node, list):
+        keep = []
+        for item in node:
+            prune_empty_routes(item)
+            if isinstance(item, dict) and "match" in item and not item["match"]:
+                continue
+            keep.append(item)
+        node[:] = keep
+    return node
+
+
 def caddy_plan(config, cert_paths):
     hosts = {}
     for host, path in host_literals(config):
@@ -90,6 +114,7 @@ def caddy_plan(config, cert_paths):
         raise ValueError("new host set is incomplete")
     rendered = json.loads(json.dumps(config))
     removed = strip_old_hosts(rendered)
+    prune_empty_routes(rendered)
     remaining = [host for host, _ in host_literals(rendered)]
     if any(host in OLD_HOSTS for host in remaining):
         raise ValueError("old host remains after render")
@@ -174,11 +199,52 @@ def stage(base, config, host_text):
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     dest = pathlib.Path(RELEASES) / ("lab-legacy-retire-" + stamp)
     dest.mkdir(mode=0o750)
+    gid = grp.getgrnam("lab-portal-gateway").gr_gid
+    os.chown(dest, 0, gid); os.chmod(dest, 0o750)
     for child in base.iterdir():
         if child.name != "caddy.json":
-            (dest / child.name).symlink_to(child)
-    (dest / "caddy.json").write_text(json.dumps(config, indent=2) + "\n")
+            link = dest / child.name
+            link.symlink_to(child)
+            os.lchown(link, 0, gid)
+    cfg = dest / "caddy.json"
+    cfg.write_text(json.dumps(config, indent=2) + "\n")
+    os.chown(cfg, 0, gid); os.chmod(cfg, 0o640)
+    result = run([str(base / "caddy"), "validate", "--config", str(cfg)])
+    if result.returncode != 0:
+        raise ValueError("staged Caddy config validation failed: " + result.stderr.strip()[:200])
     return dest
+
+
+def _link(target):
+    directory = pathlib.Path(tempfile.mkdtemp(dir=os.path.dirname(CURRENT), prefix=".legacy-switch-"))
+    link = directory / "gateway"
+    link.symlink_to(target)
+    link.replace(CURRENT)
+
+
+def _status(host, path):
+    return run(["curl", "--noproxy", "*", "-ksS", "-o", "/dev/null", "-w", "%{http_code}",
+                "--max-time", "5", "https://" + host + path]).stdout.strip()
+
+
+def _verify_new():
+    return {"old": _status(OLD_HOSTS[0], "/lab/"),
+            "new": _status(NEW_HOSTS[0], "/lab/"),
+            "new_idp": _status(NEW_HOSTS[1], "/realms/lab-candidate/.well-known/openid-configuration"),
+            "new_apps": _status("check.apps.lab.apple1ab.site", "/")}
+
+
+def _switch(base, dest, hosts_before, hosts_after):
+    _link(dest)
+    if run(["systemctl", "restart", UNIT]).returncode != 0:
+        raise SystemExit("gateway restart failed after switch")
+    status = _verify_new()
+    if status["old"] == "200":
+        raise SystemExit("old host still served after switch")
+    if status["new"] != "200" or status["new_idp"] != "200" or status["new_apps"] != "200":
+        raise SystemExit("new route health check failed: " + json.dumps(status))
+    pathlib.Path(HOSTS).write_text(hosts_after)
+    return status
 
 
 def execute(args, config, plan, hosts_doc):
@@ -193,31 +259,82 @@ def execute(args, config, plan, hosts_doc):
         raise SystemExit("hosts changed after plan; rerun")
     backup_dir = backup(base, current_hosts)
     dest = stage(base, plan["rendered"], hosts_doc["rendered"])
-    link = pathlib.Path(tempfile.mkdtemp(dir=os.path.dirname(CURRENT), prefix=".legacy-switch-"))
-    link = link / "gateway"; link.symlink_to(dest)
     try:
-        link.replace(CURRENT)
-        run(["systemctl", "restart", UNIT])
-        # Verify old hosts no longer served and new hosts still 200.
-        old = run(["curl", "--noproxy", "*", "-ksS", "-o", "/dev/null", "-w", "%{http_code}",
-                   "--max-time", "5", "https://" + OLD_HOSTS[0] + "/"]).stdout.strip()
-        new = run(["curl", "--noproxy", "*", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
-                   "--max-time", "5", "https://" + NEW_HOSTS[0] + "/"]).stdout.strip()
-        if old == "200":
-            raise SystemExit("old host still served after switch; rolling back")
-        if new != "200":
-            raise SystemExit("new host not healthy after switch; rolling back")
-        pathlib.Path(HOSTS).write_text(hosts_doc["rendered"])
-    except Exception:
-        link.replace(CURRENT) if link.exists() else None
-        run(["systemctl", "restart", UNIT])
+        status = _switch(base, dest, current_hosts, hosts_doc["rendered"])
+    except (Exception, SystemExit) as error:
+        # Recreate a new atomic symlink to the original release; the old temp link was consumed.
+        _link(base)
+        pathlib.Path(HOSTS).write_text(current_hosts)
+        if run(["systemctl", "restart", UNIT]).returncode != 0:
+            raise SystemExit("rollback restart failed: " + str(error))
+        recovered = _status(OLD_HOSTS[0], "/lab/")
+        if recovered != "200":
+            raise SystemExit("rollback old route not healthy: " + recovered)
         raise
-    return {"backup": str(backup_dir), "release": str(dest), "old_status": old, "new_status": new}
+    return {"backup": str(backup_dir), "release": str(dest), **status}
 
+
+
+def strip_cert(config, old_cert):
+    old = pathlib.Path(old_cert)
+    if old.is_symlink() or not old.is_file():
+        raise ValueError("old certificate path is missing/symlink")
+    tls = config.setdefault("apps", {}).setdefault("tls", {})
+    files = tls.setdefault("certificates", {}).setdefault("load_files", [])
+    matches = [entry for entry in files if pathlib.Path(entry.get("certificate", "")).resolve() == old.resolve()]
+    if len(matches) != 1:
+        raise ValueError("old certificate must match exactly one load_files entry")
+    kept = [entry for entry in files if entry not in matches]
+    if not any("lab-apple1ab" in entry.get("certificate", "") for entry in kept):
+        raise ValueError("new public certificate would be removed")
+    if len(kept) != len(files) - 1:
+        raise ValueError("other certificate set changed")
+    tls["certificates"]["load_files"] = kept
+    return config
+
+
+def remove_cert(args, config):
+    evidence = evidence_ok(args.evidence) if args.evidence else {}
+    if evidence.get("old_hosts_stopped") is not True or evidence.get("new_routes_verified") is not True:
+        raise SystemExit("cert removal requires old_hosts_stopped and new_routes_verified")
+    config = strip_cert(config, args.old_cert)
+    base = active_release()
+    hosts = pathlib.Path(HOSTS).read_text()
+    backup_dir = backup(base, hosts)
+    dest = stage(base, config, hosts)
+    try:
+        status = _switch(base, dest, hosts, hosts)
+    except (Exception, SystemExit):
+        _link(base); pathlib.Path(HOSTS).write_text(hosts)
+        if run(["systemctl", "restart", UNIT]).returncode != 0:
+            raise SystemExit("cert-removal rollback restart failed")
+        raise
+    return {"backup": str(backup_dir), "release": str(dest), **status}
+
+
+def archive_cert(args, config):
+    evidence = evidence_ok(args.evidence) if args.evidence else {}
+    if evidence.get("cert_no_consumers") is not True:
+        raise SystemExit("cert_no_consumers evidence required")
+    old = pathlib.Path(args.old_cert)
+    if old.is_symlink() or not old.is_file():
+        raise SystemExit("old certificate path is missing/symlink")
+    for entry in config.get("apps", {}).get("tls", {}).get("certificates", {}).get("load_files", []):
+        if pathlib.Path(entry.get("certificate", "")).resolve() == old.resolve():
+            raise SystemExit("old certificate is still referenced by Caddy")
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    target = pathlib.Path(BACKUP_ROOT) / ("certs-" + stamp)
+    target.mkdir(parents=True, mode=0o700); os.chmod(target, 0o700)
+    key = pathlib.Path(str(old).replace(".pem", "-key.pem"))
+    for path in (old, key):
+        if path.is_file() and not path.is_symlink():
+            shutil.copy2(path, target / path.name); os.chmod(target / path.name, 0o600)
+    return {"backup": str(target), "certificate": str(old),
+            "note": "source retained for rollback window; delete only by approved list"}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("plan", "apply", "retire-cert", "rollback"))
+    parser.add_argument("command", choices=("plan", "apply", "remove-cert", "retire-cert", "rollback"))
     parser.add_argument("--caddy", default="/etc/lab-portal/caddy.json")
     parser.add_argument("--hosts", default=HOSTS)
     parser.add_argument("--evidence")
@@ -226,6 +343,15 @@ def main():
     parser.add_argument("--backup")
     args = parser.parse_args()
     try:
+        if args.command in ("remove-cert", "retire-cert"):
+            if not args.old_cert:
+                raise SystemExit(args.command + " requires --old-cert")
+            config = load(args.caddy)
+            if args.command == "remove-cert":
+                print(json.dumps(remove_cert(args, config), indent=1))
+            else:
+                print(json.dumps(archive_cert(args, config), indent=1))
+            return 0
         if args.command == "rollback":
             if not args.backup:
                 raise SystemExit("rollback requires --backup")
@@ -244,28 +370,6 @@ def main():
         if args.command == "plan":
             print(json.dumps({"caddy": plan, "hosts": {k: hplan[k] for k in ("removed_block", "rendered")},
                               "evidence_required": EVIDENCE_KEYS}, indent=1))
-            return 0
-        if args.command == "retire-cert":
-            if not args.old_cert:
-                raise SystemExit("retire-cert requires --old-cert")
-            old = pathlib.Path(args.old_cert)
-            if not old.is_file() or old.is_symlink():
-                raise SystemExit("old certificate path is missing/symlink")
-            if any(old.name == pathlib.Path(cert).name for cert in cert_paths):
-                raise SystemExit("old certificate is still referenced by the Caddy plan/inventory")
-            evidence = evidence_ok(args.evidence) if args.evidence else {}
-            if evidence.get("cert_no_consumers") is not True:
-                raise SystemExit("cert_no_consumers evidence is required before cert retirement")
-            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-            target = pathlib.Path(BACKUP_ROOT) / ("certs-" + stamp)
-            target.mkdir(parents=True, mode=0o700)
-            os.chmod(target, 0o700)
-            for path in (old, pathlib.Path(str(old).replace(".pem", "-key.pem"))):
-                if path.is_file() and not path.is_symlink():
-                    shutil.copy2(path, target / path.name)
-                    os.chmod(target / path.name, 0o600)
-            print(json.dumps({"backup": str(target), "certificate": str(old),
-                              "note": "source retained for rollback window; delete only by approved list"}, indent=1))
             return 0
         if not args.execute:
             raise SystemExit("apply requires --execute; plan is default")

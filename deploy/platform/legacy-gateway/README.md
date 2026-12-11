@@ -95,3 +95,41 @@ python3 -m unittest test_legacy_gateway -v
 
 Synthetic tests cover host-only removal, unrelated-site preservation, incomplete/embedded old
 host refusal, and hosts marker-only removal. No real Caddy/DNS/certificate mutation was made.
+
+## Phase order after review (R42F)
+
+1. `plan` (old hosts still present) → stop old entry:
+   `sudo legacy-gateway.py apply --execute --evidence ...`
+   This removes old host/sni matches and the hosts block, keeps old TLS `load_files`.
+2. Verify old `/lab/` no longer 200 and **new** `/lab/`, new OIDC discovery (`/realms/lab-candidate/.well-known/openid-configuration`) and the new applications wildcard are 200. (`apply` performs this check; logs show `old`, `new`, `new_idp`, `new_apps`.)
+3. Remove the old TLS entry only after old hosts stopped:
+   `sudo legacy-gateway.py remove-cert --old-cert <old.pem> --evidence ...`
+   Requires `old_hosts_stopped` and `new_routes_verified`; removes exactly the whitelisted
+   `load_files` entry, retains the new `lab-apple1ab` certificate and other sites' certificates,
+   stages/validates/switches and verifies routes. It does not require old hosts to still exist.
+4. After W2/W3 trust-consumer checks:
+   `sudo legacy-gateway.py retire-cert --old-cert <old.pem> --evidence ...`
+   Requires `cert_no_consumers=true`, copies cert + matching key to a restricted backup; no
+   private-key output.
+5. Rollback: `rollback --backup ...` recreates an atomic symlink to the recorded previous
+   release, restores `/etc/hosts`, restarts the gateway and checks old `/lab/` returns 200.
+
+Empty `host: []` / `sni: []` branches are pruned; mixed new/other host lists, listeners and
+unrelated sites are unchanged. Stage runs as root and assigns the staged directory/config and
+symlinks to group `lab-portal-gateway` with 0750/0640, then runs the active release's Caddy
+`validate` before switching. Failure (restart, old/new check, hosts write) recreates a fresh
+atomic link to the old release, restores `/etc/hosts`, restarts and verifies old `/lab/`; it never
+leaves the active symlink on the failed stage.
+
+## DNS/unit retirement notes
+
+- Caddy source: active release `/etc/lab-portal/caddy.json` (root-only; plan run by coordinator).
+- LAN DNS source: `/etc/hosts` block `# BEGIN/END LAB-CANDIDATE-A1` (removed with `apply`).
+- Cluster CoreDNS: read-only `kubectl -n kube-system get configmap coredns -o yaml`; its existing
+  forwarding is retained.
+- Headscale/VPS split DNS and public DNS remain on the current configuration; no change here.
+- Stopped legacy 179 units: `lab-nas-legacy-address.service` on control and
+  `lab-nas-legacy-route.service` on compute. Inventory lists files; disable/mask/remove only after
+  the joint window confirms no old route/export consumers. Do not batch-stop all `lab-*`.
+- Both NAS Longhorn backup targets (`longhorn-backup`, `platform-backup/legacy-control-r34`) and
+  the migrated archive remain untouched.
