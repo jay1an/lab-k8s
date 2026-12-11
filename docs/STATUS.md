@@ -130,4 +130,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R44 校内首个普通成员。** 用户选定新建独立普通验收账号。只读核对当前 Runtime 和 5 个准入选择器均为相同的 4 个已登记 UUID，Coder 自注册关闭。合成第 5 个 UUID 服务端试算通过，首轮现场基线已记录 2 个现有工作区 Pod、7 个用户命名空间 PVC 和可用的 `nas-main`。用户并行转发 [W1 运维与 VPN](coordination/workers/R44-W1-NETWORK-OPERATIONS.md)、[W2 成员开通](coordination/workers/R44-W2-MEMBER-ONBOARDING.md)、[W3 Runtime 与准入](coordination/workers/R44-W3-RUNTIME-ADMISSION.md)、[W4 内测界面](coordination/workers/R44-W4-TRIAL-UX.md)。W2/W3 最小候选合流后，再发 [W5 验收](coordination/workers/R44-W5-TRIAL-ACCEPTANCE.md)。通过后由统筹建号，验证个人盘、CPU 启停、额度释放及重启读回；结束时停止验收工作区，保留账号和个人盘。
 
+**R44 复审。** W4 试用指南已合流。W2 开通状态机、W3 最小准入回退为首名普通成员的修订项；W1 学生 VPN 策略和备份检查并行修订。见 [复审证据](reports/COORDINATOR-R44-REVIEW.md)及 [直接转发的修订提示词](coordination/workers/R44-REVIEW-FIXES.md)。
+
+**R45 Nextcloud 统一入口。** 现有实例 `192.168.1.205:8080` 实测 34.0.6。拟用 `cloud.lab.apple1ab.site`、同一 Keycloak Realm 的独立 OIDC client，以及按角色开放的 NAS 公共子目录。见 [账号、权限、存储契约和派工](coordination/workers/R45-NEXTCLOUD-SSO.md)。
+
 统筹指导/审查/QA/已授权现场集成；worker不root不写现网。只测新增/受影响功能，不例行全SHA。缓存/大陆可信源优先、总下载限速5MB/s。小轮本地提交，大进展验收后推工作分支，main不自动更新。
