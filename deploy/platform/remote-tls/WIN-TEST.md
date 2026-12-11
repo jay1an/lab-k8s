@@ -1,57 +1,28 @@
 # win-test 校外自测操作单（W1 R43）
 
-用手机热点或任何非实验室网络；先关闭 VPN 跑一次，再接入既有 VPN 跑一次。两次都保存脚本输出，
-并填写浏览器/终端结果。不要把 Cookie、token、密码或私钥粘贴到记录中。
+将 `external-self-test.ps1` 放到桌面。在手机热点等校外网络，先关闭 VPN，再接入既有 VPN。使用同一测试账号和工作区。记录结果时保留状态、时间和脱敏错误。
 
-## A. 未接 VPN
+## A. VPN 关闭
 
-1. 确认 VPN 已断开，浏览器没有使用实验室代理。
-2. 在 PowerShell 中粘贴：
+在 PowerShell 运行以下命令。将应用地址设置为自己的测试应用根地址。没有试验应用时保留空值。
 
 ```powershell
-Set-Location $HOME\Desktop
-powershell -ExecutionPolicy Bypass -File .\external-self-test.ps1 -Vpn off `
-  -AppUrl 'https://<你的工作区前缀>.apps.lab.apple1ab.site/'
+Set-Location ([Environment]::GetFolderPath('Desktop'))
+$app = ''
+powershell -NoProfile -File .\external-self-test.ps1 -Vpn off -AppUrl $app
 ```
 
-   把 `<你的工作区前缀>` 换成实际工作区应用 URL；没有应用时保留默认占位符，脚本会跳过 app。
+未接 VPN 是访问范围的对照。记录实际解析结果和最早失败的层级。若此时出现可用的公网入口，记录实际地址和访问行为供统筹核对。
 
-3. 记录 PowerShell 输出的 `dns_servers`、三个 DNS 结果、`coder`/`idp`/`app` 的 `http` 与 `tls`、
-   `vpn_100_64_0_1` 的 `TcpTestSucceeded/PingSucceeded`。预期（需现场确认）：
-   - DNS：手机热点公共 DNS 应能解析三个新域；若失败记录实际 DNS 服务器。
-   - TLS：系统信任下 `policy_errors=None`，证书 subject 为对应域名，issuer 为 Let's Encrypt。
-   - HTTPS：`coder` 的 `/lab/` 200；`idp` discovery 200；app 200/登录跳转。
-4. 浏览器手动验收：
-   - 打开 `https://coder.lab.apple1ab.site/lab/`，完成普通学生登录；
-   - 打开/启动一个自己的 CPU 工作区，网页终端执行 `pwd; id`，记录输出；
-   - 打开实际工作区应用（至少一个）并确认 HTTPS 锁标识；
-   - 点击退出，确认回到新域登录页，再登录一次确认会话失效/重建。
-5. 隔离（普通学生权限，勿用管理员 token）：
-   - `curl.exe -sS -o NUL -w "%{http_code}" https://coder.lab.apple1ab.site/api/v2/users`
-     预期 401/403；
-   - 在本人工作区执行 `coder list --all`，尝试 `coder ssh <其他用户工作区>`，预期拒绝；
-   - 在本人工作区访问 NAS（`http://192.168.1.201/`）预期被拒绝/超时，不能出现目录。
-6. 将结果填写到脚本输出的 `browser` 字段（login/logout/web_terminal/app 改为 pass/fail + 备注）。
-
-## B. 接入既有 VPN
-
-1. 保持同一浏览器；连接 VPN，确认 `100.64.0.1` 可达（脚本的 `vpn_100_64_0_1`）。
-2. 重新执行：
+## B. VPN 已连接
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\external-self-test.ps1 -Vpn on `
-  -AppUrl 'https://<同一个工作区前缀>.apps.lab.apple1ab.site/'
+powershell -NoProfile -File .\external-self-test.ps1 -Vpn on -AppUrl $app
 ```
 
-3. 重复 A 的浏览器/终端/应用/隔离检查；特别记录 DNS 服务器是否变为 VPN 的 split DNS，
-   以及 `100.64.0.1` 的 TCP/Ping 是否与 A 不同。
-4. 若 VPN 下应用可用而未接 VPN 不可用，分别记录是 DNS 失败、TCP 超时、TLS 握手失败还是
-   HTTP 401/403；不要只写“打不开”。
+- 核对脚本中 `dns`、`curl_exit`、`tls_verified` 与 `http`。门户和 OIDC discovery 预期 HTTP 200，已启动的测试应用可返回登录跳转。VPN 的 `100.64.0.1` 单独记录，应用可用性以实际工作区访问为准。
+- 浏览器用普通测试成员登录门户，打开自己的测试工作区，在网页终端运行 `pwd; id`，打开一个实际应用，确认退出和再次登录。记录浏览器是否通过系统证书链校验。
+- 使用普通测试身份检查已指定的管理端点及隔离试验工作区。工作区访问 NAS 管理端点应保持原有拒绝边界，已批准的只读挂载应继续可用。记录 HTTP 拒绝、连接超时或意外到达。隔离试验目标由统筹提供。
+- 保存桌面的 VPN off/on 两份 JSON 和浏览器结果。若要分享代理、DNS 或错误信息，先检查其中的个人或凭据内容。
 
-## C. 判定
-
-- `coder.lab.apple1ab.site`：主站/登录。
-- `idp.lab.apple1ab.site`：IdP discovery/登录。
-- `*.apps.lab.apple1ab.site`：工作区应用；app 的 HTTPS/认证结果才算应用通过。
-- `100.64.0.1` 仅是 VPN 路径连通性，不等于 Coder/应用已可用。
-- 校外未接 VPN 与 VPN 两种状态分别判定；不能把 VPN 成功当作公开入口成功。
+校外浏览器、工作区启停和应用验收由用户与统筹完成。

@@ -73,16 +73,23 @@ for the CPU test workspace and one for the GPU test workspace. Each selector is
 the exact owner/workspace/managed-Pod tuple; there is no shared wildcard.
 
 ```sh
+run_dir=$(mktemp -d)
 python3 render_pair.py \
   --cpu-owner "$CPU_OWNER" --cpu-workspace "$CPU_WORKSPACE" \
   --gpu-owner "$GPU_OWNER" --gpu-workspace "$GPU_WORKSPACE" \
-  --write /tmp/r43-pair.json
+  --write "$run_dir/pair.json"
 python3 test_render_pair.py
-kubectl apply --dry-run=server -f /tmp/r43-pair.json
-kubectl apply -f /tmp/r43-pair.json
-kubectl delete -f /tmp/r43-pair.json --ignore-not-found
+kubectl create --dry-run=server -f "$run_dir/pair.json"
 ```
 
-The two targets must differ; invalid/empty UUIDs and `0.0.0.0/0` exclusions are
-rejected. Apply only in the authorized window; rollback deletes exactly the
-rendered List. The old single-workspace pilot policy must remain removed.
+Use the approved workspace IDs and confirm the live Pod selectors before any
+write. Names include full workspace UUIDs. The renderer refuses duplicate
+workspace IDs, an existing output file and exclusions that cover all IPv4.
+
+In the joint window, use `kubectl create` for each policy separately, recording
+the returned UID for each successful create. An existing policy gives
+`AlreadyExists` and remains untouched. If either creation fails, stop and
+roll back only the objects created in that run. Submit DELETE for each
+recorded name and namespace with its UID in `DeleteOptions.preconditions`;
+an object with another UID must remain. The whole List is useful for dry-run.
+Keep the earlier single-workspace pilot policy retired.

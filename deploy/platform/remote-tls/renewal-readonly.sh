@@ -11,7 +11,8 @@ echo "== renewal timers/services =="
 systemctl list-timers --all --no-pager 2>/dev/null | grep -Ei 'acme|certbot|renew|portal|caddy' || true
 systemctl list-units --all --no-pager 2>/dev/null | grep -Ei 'acme|certbot|renew|portal|caddy' || true
 echo "== cron =="
-crontab -l 2>/dev/null | grep -Ei 'acme|certbot|renew|caddy|portal' || true
+printf '%s\n' 'Matching entries in current crontab (count only):'
+crontab -l 2>/dev/null | grep -Eic 'acme|certbot|renew|caddy|portal' || true
 find /etc/cron.d /etc/cron.daily -maxdepth 1 -type f 2>/dev/null | grep -Ei 'acme|certbot|renew' || true
 echo "== config/renewal locations =="
 for d in /etc/letsencrypt /etc/acme.sh /root/.acme.sh /var/lib/acme /var/lib/caddy; do [ -e "$d" ] && ls -ld "$d"; done
