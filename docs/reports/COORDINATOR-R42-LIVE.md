@@ -29,3 +29,11 @@
 - 新域重新验证公开 TLS、OIDC 登录、真实退出及回跳、再次登录、网页终端命令、VS Code Web 编辑器页面和 Coder SSH。独立 T4 测试使用新版模板和 `r22b` 基础额度，单卡 CUDA 实算成功，终端和 VS Code Web 返回 200。测试 Pod 退出、预留释放，随后仅删除本次新建的试验工作区，`r22b` 原 Home PVC UID 一致。见 `real-connections.json`、`legacy-gate-logout.json`、`real-ssh.json`、`t4-live-verification.json` 和 `t4-test-cleaned.json`。
 - Keycloak 当前 client 与已复审输入一致，Coder 旧别名与私有 CA 挂载的移除补丁通过服务端 dry-run，完整 Deployment 差异仅为目标字段。运行中仍引用旧 CA 的对象为现有 Coder Pod。控制节点 179 别名与路由不存在，兼容 unit 已 inactive/disabled，当前查不到旧存储挂载。两个现行 NAS 备份目标可用。
 - 旧入口维持当前，待获取真实 Caddy／DNS 的 sudo 只读预检与桌面 VS Code 实开结果。预检命令为 `sudo python3 /home/jay1an/coder/development/target/prepare-r42-window.t2AuS33L/preflight-legacy-host.py`，它只读取真实配置并验证候选，不修改服务。
+
+## 旧入口退役完成
+
+- 用户在桌面 VS Code 打开新域工作区并看到 VS Code Server 开始下载，确认继续退役。只读网关预检验证了精确旧路由和证书的移除方案。Coder 第一次滚动更新时，HTTP 就绪早于 Agent 重连，连接复测触发自动回退。加上最多 95 秒的 Agent 重连等待后，同一项身份变更与连接复测通过，原工作区 Pod 持续运行。
+- Keycloak `coder` 客户端撤下旧登录、退出回调和 Web Origin。Coder 移除旧 hosts 别名及私有 CA 挂载。Policy 的 `LAB_POLICY_ALLOWED_ORIGINS` 去掉旧域，仅留新域，实测新 Origin 返回 200，旧 Origin 返回 403 `origin_not_allowed`。核对活动对象无引用后，归档并删除 5 份旧 CA ConfigMap。
+- 网关切换到 `/opt/lab-portal/releases/lab-legacy-retire-20261211T102643Z`。两个旧候选域名和旧应用通配域返回 NXDOMAIN，绕过 DNS 指向 `.205` 也无法建立旧 TLS。新门户和 OIDC discovery 返回 200，应用通配域使用公开证书并到达 Coder。使用无效应用名会返回 400，真实 VS Code Web 和 JupyterLab 路由返回 200。其他私有站点的路由与 DNS 保留。
+- 根据用户 sudo 回执，旧证书及私钥已从原发布目录移除，回退副本位于 `/var/backups/lab-legacy-gateway/gateway-r42-20261211T102643Z`，仅 root 可读。控制节点和两台计算节点上停用的 `10.0.0.179` 兼容服务文件已移除。活动 Kubernetes Deployment、StatefulSet、DaemonSet、Service、PV 和 Ingress 未发现上述旧地址或域名。两项 Longhorn NAS 备份目标均可用。
+- 清理后复测真实 OIDC 登录与退出、网页终端执行、Coder SSH、VS Code Web 和 JupyterLab 通过。桌面 VS Code 已确认开始下载服务端。只读核对 12 个工作区的自动更新仍为 `always`，构建与停止／失败状态均一致，未实际启动。`blush-mollusk-13` Pod 和个人盘 PVC UID 与清理前一致。证据见 `legacy-retirement-complete.json`、`identity-retired.json`、`policy-origin-retired.json` 和 `ca-configmaps-retired.json`。

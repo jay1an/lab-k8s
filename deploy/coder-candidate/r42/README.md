@@ -17,6 +17,12 @@ Read-only current state: Coder deployment has old `hostAliases`, `SSL_CERT_FILE=
 3. Leave ConfigMap `candidate-ca` in place this phase; remove only after Coder
    Pod no longer mounts it and W1 confirms no workspace recreation needs it.
 
+After the gateway retirement is verified, set `LAB_POLICY_ALLOWED_ORIGINS` on
+`lab-policy/lab-policy` to `https://coder.lab.apple1ab.site`. Verify an
+authenticated `GET /api/v2/lab/platform/me` with the public Origin returns 200
+and with the retired Origin returns 403 with `origin_not_allowed`. Record the
+prior value before changing it so the Policy setting can be restored separately.
+
 ## Verify
 
 - OIDC discovery issuer: `https://idp.lab.apple1ab.site/realms/lab-candidate`.

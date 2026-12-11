@@ -105,15 +105,15 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **旧域名复核。** 新入口证书链有效。旧候选域名仍由 DNS 和网关服务，Keycloak 保留旧回调，旧 CA 仍被集群信任。活动 CPU/GPU 模板以及运行中的 `blush-mollusk-13` 仍有旧主机配置。见 [退役核对](reports/COORDINATOR-PUBLIC-DOMAIN.md)。
 
-**R42 新域模板和运行工作区已迁移。** W5 对 `b18b356` 离线验收通过。T4 复用原活跃版本源码后通过完整核对并激活。`blush-mollusk-13` 原个人盘保留。另 12 个旧版工作区已开启下次启动自动更新，原构建和状态保持。真实 OIDC、网页终端、VS Code Web、Coder SSH 和新版 T4 单卡 CUDA 检查通过，试验卡已释放。旧入口退役待真实 Caddy／DNS sudo 预检与桌面 VS Code 实开确认。见 [现场记录](reports/COORDINATOR-R42-LIVE.md)。
+**R42 新域迁移与旧入口退役完成。** 两个活动模板已切换，`blush-mollusk-13` 的 Pod 和个人盘在旧入口撤除期间保持运行。12 个旧版工作区已开启下次启动自动更新，原构建和状态保持。新版 T4 单卡 CUDA 实测通过并释放试验卡。旧候选域名、私有证书、OIDC 回调、Policy Origin 和三台节点的 `10.0.0.179` 兼容服务已退役。新域登录、退出、网页终端、VS Code Web、JupyterLab 和 Coder SSH 在退役后均通过复测。桌面 VS Code 已开始下载服务端。见 [现场记录](reports/COORDINATOR-R42-LIVE.md)。
 
 **远程入口盘点。** `hs.apple1ab.site` 解析到 VPS。控制节点和 `win-test` 都在线，从控制节点到 `win-test` 的 Tailscale 直连实测回包 1 ms，校外反向连通待验。`8443` 在默认 Go TLS 下 `/health` 返回 200。OpenSSL 携带正确 SNI 时被重置，省略 SNI 且仍校验主机名及证书链时 `/health` 返回 200。Go 仅提供 X25519 时也出现重置。已定位到与握手内容相关，仍需 VPS 本机对照定位重置来源。控制节点仍宣告 `192.168.1.0/24`，学生实际访问范围待验。当时的门户与身份发现接口均返回 HTTP 200，网关只监听 `192.168.1.205:443`。
 
 ## 现网基线
 
-- 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。Coder 与身份服务主域名已切换为 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`，都指向 .205。用户入口为 https://coder.lab.apple1ab.site/lab/，旧候选域名为仍在运行的工作区提供兼容。
+- 官方 Coder 2.38.7/OIDC，独立持久 PG、Policy/Runtime/Resources 和中文门户。Coder 与身份服务使用 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`，均指向 `.205`。用户从 [实验室门户](https://coder.lab.apple1ab.site/lab/) 登录。
 - Policy `5040984a…`、Runtime `e0452aad…`、Portal `4fb5a70c…`（R41），Resources `47753f55…`、GPU collector `30bc454c…`（R36）。Policy schema 30，管理员盘已实际迁移并完成整卷备份。共享 Runtime 的自动停止关闭。
-- CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
+- 活动模板版本为 CPU `28edbfaf-bc09-44ac-8611-8ad4d84d432d`、T4 `28c86232-05e0-49d3-89a7-5e6ac77e898f`。12 个指定旧工作区下次启动时自动更新。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4。外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。个人盘备份目标 `nas-main` 实测可用，路径 `192.168.1.201:/nas/longhorn-backup`，已完成实际备份及独立恢复试验。`default` 指向同一 NAS 上的旧备份归档目录。现行地址见 `deploy/platform/network-current.json`。
 - CPU 按现有额度直接创建。标准 GPU 按等级、数量和时长审批。当前每台计算节点两张 T4，单工作区最多两张；`r22a`、`r22b` 的账号额度各为一张。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
