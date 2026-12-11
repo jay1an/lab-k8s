@@ -85,6 +85,8 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R41 已合流并完成上线准备。** 候选 `86bddf1` 的两组补充实卡通过。双卡工作区到期后整体停止，一次 Coder stop，归还两张 T4。基础卡提前释放后，借卡工作区仍按原到期时间停止。两组均确认 Pod 退出后释放预留，试点清理后四张 T4 空闲。Policy、Runtime、Portal 镜像已构建，三个 Deployment 的镜像替换均通过服务端 dry-run。隔离数据库验证旧 Policy 可以在 schema 30 上回滚启动。现网镜像和自动停止开关仍保持原配置。见 [R41 实卡复验与上线准备](reports/COORDINATOR-R41-RELEASE-READINESS.md)。
 
+**R41 已上线，自动停止仅限试点。** `86bddf1` 的 Policy、Runtime、Portal 已就绪。Policy schema 29 生产备份在独立 PostgreSQL 18 实际恢复成功，更新后 schema 30。生产 `r22b` 实卡复测中，到期只停借卡 B，基础 A 的原 Pod 持续运行，B 的账本和 T4 均释放。验收清理后四张 T4 空闲，现有 `r22a` CPU 工作区保持原构建。独立停止器仍只绑定本次试点构建。门户对已停止借卡工作区缺少「已释放」字段。见 [R41 上线记录](reports/COORDINATOR-R41-LIVE.md)。
+
 **R40 单卡准入与规格复核。** `r22b` 标准卡基础额度 1、已用和预留均为 0，R40 `basic` 仍要求批准。Coder 实际构建日志确认单卡请求（1 vCPU、2 GiB、1 卡）与双卡请求均为 `GRANT_EXPIRED`，R41 基础卡无需授权的 Engine 用例再次通过。未通过的构建未取得本次规格。已停止的 CPU 工作区上次成功启动记录仍有 8 vCPU、16 GiB，当前停止构建与启动构建 ID 不同，现网门户 `spec` 为空。产品待区分本次配置与上次确认的配置。
 
 局域网文件传输、校外可选 Tailscale 和跨工作区训练均已列入 [工作区连接与多卡训练需求](requirements/workspace-connectivity.md)。
@@ -106,7 +108,7 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 ## 现网基线
 
 - 官方Coder2.38.7/OIDC，独立持久PG、Policy/Runtime/Resources/中文Portal。Coder 与身份服务主域名已切换为 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`，都指向 .205。用户入口为 https://coder.lab.apple1ab.site/lab/，旧候选域名为仍在运行的工作区提供兼容。
-- Policy `961397ba…`、Portal `198c9538…`（R40），Resources `47753f55…`、GPU collector `30bc454c…`（R36），Runtime `c141cf37…`（R35H）。Policy schema 29，管理员盘已实际迁移并完成整卷备份。
+- Policy `5040984a…`、Runtime `e0452aad…`、Portal `4fb5a70c…`（R41），Resources `47753f55…`、GPU collector `30bc454c…`（R36）。Policy schema 30，管理员盘已实际迁移并完成整卷备份。共享 Runtime 的自动停止关闭。
 - CPU模板68050cc3-94a0-4f31-95ba-8cefacb957fd，发布版本9d821070-0147-4519-b58e-527049e8a7cd；用户实例是否更新需逐个观察，不自动重启。
 - r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
 - 三节点 Ready，两计算节点各 2 张 T4。外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。个人盘备份目标 `nas-main` 实测可用，路径 `192.168.1.201:/nas/longhorn-backup`，已完成实际备份及独立恢复试验。`default` 指向同一 NAS 上的旧备份归档目录。现行地址见 `deploy/platform/network-current.json`。
