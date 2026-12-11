@@ -1,8 +1,9 @@
 # 发给 W5 · 首名普通成员及扩围联合验收
 
-沿用现有 W5 工作树。等统筹合流 W2/W3 的最小开通候选并发出 R44 固定 ref 后开始。对照 `3b63ba93ef4a4236a518da975170ac6d6bf0a96a`、`docs/reports/COORDINATOR-R43-REVIEW.md`。W1 的 VPN/续期、W3 的出网/GPU 及 W4 的界面可按各自冻结版独立验收，不阻塞首轮校内 CPU 证据。
+沿用现有 W5 工作树。从中央 `/home/jay1an/coder/development` 取 **R44 固定版本 `9c6e3442734a562943e4ab850f28c735767dbcaf`**，验收范围是首个校内普通 CPU 账号。对照中央报告 `docs/reports/COORDINATOR-R44-REVIEW.md`。W2 开通与 W3 最小准入在固定版，现网只读和服务端试算可由统筹协助。校外 VPN、常态出网、临时 GPU、Nextcloud 另有独立现场范围。
 
-1. 验证一个新普通账号的同 UUID OIDC 登录、管理员权限拒绝、个人盘真实 READY、CPU 工作区创建、网页终端写入试验标记、停止后实际释放和重新启动文件读回。最后停止试验工作区，保留个人盘。核对原有账号、Pod、PVC、原准入范围和出网路径。补充混淆 UUID、空范围、重复开通、未就绪命名空间和回退的本地负例。
-2. 复核扩围各自的门槛。校外学生真机验 VPN 与允许范围。开发出网验获授权工作区和未获授权对照。临时 GPU 以实卡到期、实际释放与基础工作区仍运行作为门槛。证书与服务凭据验自动续期/轮换及回退。真实操作由统筹和用户执行。
+1. 在固定版本复跑 `python3 -m unittest discover -s deploy/coder-candidate/r44 -p 'test_*.py'`、`python3 deploy/candidate-artifacts/r44-member-admission/tests/test_member_increment.py`、`python3 deploy/candidate-artifacts/r44-member-admission/tests/test_apply_modes.py`。核对人用 session 与内部 Bearer 分开、公共与内部 URL 分开、额度 409 中止、CPU-only 预算、namespace readiness、个人盘申请与 API READY/PVC Bound 两级证据。
+2. 重点复测 3 个 webhook 和 2 个 VAP 中 owner 列表顺序与 Runtime 不同的场景。验证默认只读、服务端 `--dry-run`、反向 UID 前置条件、部分应用后按实际旧值回退，并核对统筹的真实 4 对象服务端试算与原配置回读证据。现场执行由统筹负责。
+3. 审查现场操作单。统筹在 W5 准备验收通过后才新建独立普通账号，验证同 UUID OIDC、普通成员权限、Longhorn Home Bound、CPU 启动、写测试文件、停止和释放、再启动读回。最后停止工作区，保留账号和个人盘。真实账号与工作区的证据在此阶段列为待现场。
 
-交付 `docs/reports/W5-R44.md`，记录固定 ref、实际命令、证据路径、通过／失败／待现场。分别判定校内 CPU 扩增、校外 VPN 扩围、开发出网及临时 GPU 扩围。
+交付 `docs/reports/W5-R44.md`，记录完整固定 ref、实际命令、结束状态和证据路径，给出是否可以开始首个真实 CPU 账号现场验收的结论。

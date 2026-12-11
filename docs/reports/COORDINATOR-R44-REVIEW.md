@@ -20,3 +20,11 @@ W1 `5157d69`、W2 `8a3511a`、W3 `b7a026a`。W1 两项测试、W3 准入和清�
 - W3 用假 `kubectl` 复现默认调用发送 PATCH、单独 `--dry-run` 无 API 请求、已应用对象的逆向回退判断为 `skip`。随后在本机模拟 API 捕获真实 `kubectl` 发送的 DELETE，发现 `delete -f` 请求体只含 `propagationPolicy`/`dryRun`，没有 UID 前置条件。未对现网运行这些操作。
 
 依次修正 W2/W3 的最小候选，再交 W5。全部用例及接线要求见 [第二次修订提示词](../coordination/workers/R44-REVIEW-FINAL-GATES.md)。本次收到的是 R44 修订，R45 工作树尚未出现可验收提交。
+
+## 首个 CPU 账号候选冻结
+
+固定验收版本 `9c6e3442734a562943e4ab850f28c735767dbcaf`，包含 W2 `19cf0f7` 的开通修订、W3 `003be01` 的最小准入候选和统筹现场接线修正。W2 公共与内部监听分开，额度冲突中止，明确 CPU 试用的零 GPU 与 Scratch。开通工具只报告 API READY，PVC Bound 另行验证。当前 6 项开通回归通过。
+
+W3 在现场试算时复现 5 个准入选择器的列表顺序与 Runtime 参数不同，原候选误判冲突，逆向补丁也会改变列表原有顺序。合流版从每个字段的实际 test/replace 值判定状态。逆向保留精确原值及 UID test。模拟应用并回退后，完整对象与基线一致。默认、服务端试算和显式执行三种模式测试通过。用合成第五个 UUID 对 4 个现网对象完成了服务端试算，回读的 4 个对象 UID 和配置均与基线一致。证据在 `target/r44-freeze-review.mvZfb7bD/` 的 `server-dry-run.log`、`dry-run-readback.json`。
+
+W1 `2f43312` 的两项测试通过。现网备份约 219 小时，超出候选 RPO。已知匹配学生的 `grants` 会拒绝，但附加夹具中的设备标签等未解析来源仍会通过，因此校外 VPN 候选继续单独验收。R43 出网渲染保持原版本，W3 的新出网和 GPU 扩围候选留待其各自联验。见 [W5 固定版提示词](../coordination/workers/R44-W5-TRIAL-ACCEPTANCE.md)。账号与个人盘现场开通在 W5 通过后执行。

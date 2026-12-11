@@ -136,4 +136,6 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R44 第二次复审。** W2 已补认证和 Home 状态流转，额度冲突处理和内部入口待补。W3 的默认脚本会发送补丁，服务端试算、回退与 UID 删除需按实际请求修订。W1 校外策略仍需覆盖 `grants`。见 [复审结果](reports/COORDINATOR-R44-REVIEW.md#第二次复审)和 [最后一轮修订](coordination/workers/R44-REVIEW-FINAL-GATES.md)。
 
+**R44 校内 CPU 候选已冻结给 W5。** `9c6e344` 包含 W2 开通和 W3 最小准入。合流版使用每字段的实际原值及 UID 回退，6 项开通测试、准入和操作模式回归、4 个现场对象服务端试算通过。首个独立普通账号的开通、个人盘、CPU 启停和释放在 W5 通过后进行。见 [固定版提示词](coordination/workers/R44-W5-TRIAL-ACCEPTANCE.md)及 [现场试算证据](reports/COORDINATOR-R44-REVIEW.md#首个-cpu-账号候选冻结)。
+
 统筹指导/审查/QA/已授权现场集成；worker不root不写现网。只测新增/受影响功能，不例行全SHA。缓存/大陆可信源优先、总下载限速5MB/s。小轮本地提交，大进展验收后推工作分支，main不自动更新。
