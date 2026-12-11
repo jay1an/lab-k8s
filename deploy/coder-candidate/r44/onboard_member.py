@@ -13,7 +13,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         raise SystemExit("redirect refused: service endpoints must not redirect")
 
-OPENER = urllib.request.build_opener(NoRedirect)
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 def call(base, method, path, token, body=None, expected=(200, 201, 202, 204, 409), bearer=True):
     data = json.dumps(body).encode() if body is not None else None
@@ -39,7 +39,8 @@ def validate_limits(limits):
     unknown = set(limits) - ALLOWED
     if unknown: fail("validate", "unknown limit fields: " + ",".join(sorted(unknown)))
     for k in ("gpu_standard", "gpu_premium", "scratch_bytes"):
-        if int(limits.get(k, 0)) != 0: fail("validate", f"first CPU member requires {k}=0")
+        if type(limits.get(k)) is not int or limits[k] != 0:
+            fail("validate", f"first CPU member requires an explicit {k}=0")
     if int(limits.get("cpu_millicores", 0)) <= 0 or int(limits.get("memory_bytes", 0)) <= 0:
         fail("validate", "CPU and memory limits are required")
     if int(limits.get("home_bytes", 0)) <= 0: fail("validate", "home_bytes is required")
@@ -49,7 +50,8 @@ def check_limits(got, want):
         if int(got.get(k, -1)) != int(v): fail("limits", f"readback mismatch for {k}")
 
 def main():
-    inp = json.load(open(sys.argv[1]))
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        inp = json.load(handle)
     owner = inp["coder_user_id"]; user = inp["username"]
     uid, gid = int(inp["linux_uid"]), int(inp["linux_gid"])
     if uid < 10000 or gid < 10000: fail("validate", "uid/gid must be >=10000")

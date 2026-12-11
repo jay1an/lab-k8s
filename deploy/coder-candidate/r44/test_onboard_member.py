@@ -51,6 +51,16 @@ class T(unittest.TestCase):
         self.assertEqual(self.f.calls[0][3], False)  # member uses Coder-Session-Token
         self.assertEqual(self.f.calls[2][3], False)  # admin uses session
         self.assertTrue(any(c[3] for c in self.f.calls if c[2].startswith("/internal/")))
+        self.assertTrue(any(c[:4] == ("http://i", "POST", "/internal/v1/storage/home/identities", True) for c in self.f.calls))
+        self.assertTrue(any(c[:4] == ("http://r", "GET", "/internal/v1/runtime/desired-state", True) for c in self.f.calls))
+    def test_cpu_only_limits_must_be_explicit(self):
+        spec = payload()
+        del spec["limits"]["gpu_standard"]
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(spec, handle)
+        with self.assertRaises(SystemExit):
+            self.runmain()
+        self.assertEqual(self.f.calls, [])
     def test_patch_409_stops_before_identity(self):
         self.f.patch=409; self.f.calls=[]
         # force PATCH path to 409
