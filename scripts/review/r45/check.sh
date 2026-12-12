@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Read a committed worker revision without changing its checkout or the active tests.
+set -euo pipefail
+here="$(cd -- "$(dirname -- "$0")" && pwd)"
+repo="$(git -C "$here" rev-parse --show-toplevel)"
+ref="$(git -C "$repo" rev-parse --verify "${2:-HEAD}^{commit}")"
+stage="$(mktemp -d "$repo/target/r45-test.XXXXXXXX")"
+trap 'rm -r -- "$stage"' EXIT
+export PATH="$repo/../tools/go/bin:$repo/../tools/bin:$PATH"
+echo "source $ref"
+case "${1:-}" in
+  home)
+    git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
+    cd "$stage/services/lab-runtime"
+    cp "$here/home_test.go.txt" internal/controller/review_r45_test.go
+    GOPROXY=off go test -count=1 -run '^Test(HomeRecurringJobFollowsSettings|R45HomeScheduleSelection)$' -v ./internal/controller
+    ;;
+  portal)
+    git -C "$repo" archive "$ref" web/lab-portal contracts | tar -x -C "$stage"
+    cd "$stage/web/lab-portal"
+    cmp package-lock.json "$repo/web/lab-portal/package-lock.json"
+    ln -s "$repo/web/lab-portal/node_modules" node_modules
+    cp "$here/portal.test.tsx" src/tests/review-r45.test.tsx
+    npm run test -- src/tests/{review-r45,guide,r26-pool}.test.tsx
+    ;;
+  *) echo "usage: $0 home|portal [committed revision]" >&2; exit 2 ;;
+esac

@@ -1,0 +1,62 @@
+package controller
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// All writes go to the controller package's fakeKube.
+// Start with a bound Home and Longhorn's default group, as observed on the trial volumes.
+func TestR45HomeScheduleSelection(t *testing.T) {
+	s := homeTaskState()
+	s.Users[0].Home.BackupEnabled = true
+	s.Users[0].Home.BackupFrequency = "daily"
+	base := "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/"
+	volume := base + "volumes/vol-home"
+	pvc := "/api/v1/namespaces/" + testNS + "/persistentvolumeclaims/" + s.Users[0].Home.Claim
+	objects := homeTaskObjects(testUser, 1<<30, "Bound")
+	objects[volume] = map[string]any{
+		"metadata": map[string]any{"name": "vol-home", "uid": "volume-uid", "labels": map[string]any{"recurring-job-group.longhorn.io/default": "enabled"}},
+		"spec":     map[string]any{"backupTargetName": "nas-main"},
+	}
+	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: objects}
+	ctrl := newController(t, api, &fakePolicy{state: s})
+	ctrl.LonghornNamespace = "longhorn-system"
+	statuses, err := ctrl.Reconcile(context.Background())
+	if err != nil || len(statuses) != 1 || !statuses[0].Ready {
+		t.Fatalf("unexpected reconcile %+v %v", statuses, err)
+	}
+
+	// A job may be selected directly or via a group. A PVC needs the source label.
+	labels := func(path string) map[string]any {
+		return nestedMap(nestedMap(api.applied(path), "metadata"), "labels")
+	}
+	selected := labels(volume)
+	if claim := labels(pvc); claim["recurring-job.longhorn.io/source"] == "enabled" {
+		selected = claim
+	}
+	var jobs int
+	for path, obj := range api.applies {
+		if !strings.HasPrefix(path, base+"recurringjobs/") {
+			continue
+		}
+		jobs++
+		name := strings.TrimPrefix(path, base+"recurringjobs/")
+		spec := nestedMap(obj, "spec")
+		groups, _ := spec["groups"].([]any)
+		match := selected["recurring-job.longhorn.io/"+name] == "enabled"
+		for _, group := range groups {
+			id, _ := group.(string)
+			if id != "default" && selected["recurring-job-group.longhorn.io/"+id] == "enabled" {
+				match = true
+			}
+		}
+		if !match {
+			t.Errorf("no owner-specific selector for %s (groups=%v) on bound PVC or vol-home", name, groups)
+		}
+	}
+	if jobs != 1 {
+		t.Fatalf("expected one personal job, got %d", jobs)
+	}
+}

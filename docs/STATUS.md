@@ -1,9 +1,16 @@
 # 当前状态
 
-更新 2026-12-11。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新 2026-12-12（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
-## 本轮核实
+## 当前优先级
+
+1. **普通成员首次使用。** [R44 现场验收](reports/COORDINATOR-R44-LIVE.md)已通过登录、CPU 启停、跨节点读回与额度归还。线上门户仍是 `86bddf1`，试用指南只在源码中。总览和申请页在个人盘未就绪时仍显示创建链接。W4 可独立修正引导和入口状态。保持当前界面，整体排版和视觉重设计留到功能验收之后。
+2. **个人盘备份。** 四块个人盘已绑定，两个卷没有最近成功时间，集群没有 Longhorn 定时任务。回环测试复现开启自动备份后仅创建任务、未选卷。W3 先修本人卷关联，现场验证仍需单独的试验卷。[W3/W4 任务与复现命令](coordination/workers/R45-STUDENT-READINESS.md)
+3. **R45 公共资料。** [最新复审](reports/COORDINATOR-R45-REVIEW.md#第三次复审)核对 W1 `ebb3682` 与 W2 `b283b4e`。现场 cloud TLS 握手失败，原群组白名单拒绝师生。两人并行补网关与登录授权。资料库入口继续关闭，W4 暂缓资料库接线，W5 等统筹合流固定版本。
+4. **扩大试用前。** 核实开发依赖下载权限与到期撤回、普通学生 VPN 访问范围、证书续期及 Policy 只读凭据轮换。R43 的临时出网规则已撤回。按学生任务分别验收，校内 CPU 与个人盘无需等待公共资料或高级 GPU。
+
+## 早期基础设施记录
 
 - 两计算节点均Ready，镜像清单均有 `lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed`，用户无需重复导入。证据target/prepare-gpu-r33l/checks/node-import-observed.json。缓存就绪不代表GPU工作区/CUDA已验。
 - 控制.205当前enp1s0/10Gbps/MAC7c:b6:11:15:af:06，Intel82599ES/ixgbe，旧enp2s0 down。PCIe Gen2 x4可容纳单10G带宽；计算节点25Gbps为用户先前观察，本次免密SSH不可用，未重新读其NIC。
@@ -112,15 +119,15 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 ## 现网基线
 
 - 官方 Coder 2.38.7/OIDC，独立持久 PG、Policy/Runtime/Resources 和中文门户。Coder 与身份服务使用 `coder.lab.apple1ab.site`、`idp.lab.apple1ab.site`，均指向 `.205`。用户从 [实验室门户](https://coder.lab.apple1ab.site/lab/) 登录。
-- Policy `5040984a…`、Runtime `e0452aad…`、Portal `4fb5a70c…`（R41），Resources `47753f55…`、GPU collector `30bc454c…`（R36）。Policy schema 30，管理员盘已实际迁移并完成整卷备份。共享 Runtime 的自动停止关闭。
+- Policy `ecdae6a8…`（R41R）、Runtime `e0452aad…`、Portal `4fb5a70c…`（R41），Resources `47753f55…`、GPU collector `30bc454c…`（R36）。Policy schema 30，管理员盘已实际迁移并完成整卷备份。共享 Runtime 的自动停止关闭。
 - 活动模板版本为 CPU `28edbfaf-bc09-44ac-8611-8ad4d84d432d`、T4 `28c86232-05e0-49d3-89a7-5e6ac77e898f`。12 个指定旧工作区下次启动时自动更新。
-- r8-admin UID10000/Home100GiB；r22a UID31011/Home1GiB；r22b UID31012/Home100GiB。Longhorn1.13 V1单副本RWX、Retain、可扩容，数据在计算/data/longhorn；Stop/Delete均保留个人盘。NAS公共/datasets、/models只读；无新Scratch。
+- 个人盘容量为 r8-admin（UID 10000）100 GiB、r22a（UID 31011）1 GiB、r22b（UID 31012）100 GiB、R44 普通验收账号 1 GiB。Longhorn 1.13 V1 单副本 RWX，Retain，可扩容，数据在计算节点的 `/data/longhorn`。停止或删除工作区均保留个人盘。NAS 公共目录 `/datasets` 和 `/models` 只读。Scratch 未启用。
 - 三节点 Ready，两计算节点各 2 张 T4。外部 NAS `.201`，NFSv4.1 `/nas`，实测约 28.61 TiB。个人盘备份目标 `nas-main` 实测可用，路径 `192.168.1.201:/nas/longhorn-backup`，已完成实际备份及独立恢复试验。`default` 指向同一 NAS 上的旧备份归档目录。现行地址见 `deploy/platform/network-current.json`。
-- CPU 按现有额度直接创建。标准 GPU 按等级、数量和时长审批。当前每台计算节点两张 T4，单工作区最多两张；`r22a`、`r22b` 的账号额度各为一张。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
+- CPU 按现有额度直接创建。标准 GPU 基础额度内直接使用，额外卡数按等级、数量和时长审批。到期自动停止仍限指定试点。当前每台计算节点两张 T4，单工作区最多两张。`r22a`、`r22b` 的账号额度各为一张。公网入口、Tailscale 自动接入及私有 registry 尚未部署。
 
 ## 协作
 
-**R43 小范围开放验收包已合流。** 固定版 `3f4d42b` 的出站探针、两种渲染、服务端试算及 shell 检查通过。[统筹复测](reports/COORDINATOR-R43-REVIEW.md)与 [W5 验收提示词](coordination/workers/R43-W5-JOINT.md)。现场仍需记录桌面 VS Code 完成连接、真实校外 VPN、两计算节点受管出网、三个 Agent 的授权调用和证书续期机制。
+**R43 小范围开放验收包已合流。** 固定版 `3f4d42b` 的出站探针、两种渲染、服务端试算及 shell 检查通过。[统筹复测](reports/COORDINATOR-R43-REVIEW.md)与 [W5 验收提示词](coordination/workers/R43-W5-JOINT.md)。后续 CPU、GPU 和 Windows VPN 现场对照见下文。
 
 **R43 CPU 出网试点完成。** 独立复测固定版通过。`r22a/blush-mollusk-13` 在 `lab-t4-02` 放行期间通过 `curl`、Git 浅克隆及 pip 下载。试点已撤回，原规则及工作区 Pod 保持。见 [CPU 现场对照](reports/COORDINATOR-R43-REVIEW.md#cpu-工作区出网实测)。
 
@@ -128,16 +135,6 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R43 GPU 出网与账号对照通过。** `r22b` 单卡 CUDA 和临时放行期间的 `curl`、Git、pip 已实测，`r22a` 的出网保持受限。策略撤回、试验工作区删除、T4 释放均已确认。`dsh headless` 可用，DeepSeek 授权调用待测试 Key；Codex 和 Claude Code 代理暂缓。可准备内网小范围试用，首个新成员开通流程待实测。见 [GPU 现场对照与内测判断](reports/COORDINATOR-R43-REVIEW.md#gpu-工作区出网与隔离实测)。
 
-**R44 校内首个普通成员。** 用户选定新建独立普通验收账号。只读核对当前 Runtime 和 5 个准入选择器均为相同的 4 个已登记 UUID，Coder 自注册关闭。合成第 5 个 UUID 服务端试算通过，首轮现场基线已记录 2 个现有工作区 Pod、7 个用户命名空间 PVC 和可用的 `nas-main`。用户并行转发 [W1 运维与 VPN](coordination/workers/R44-W1-NETWORK-OPERATIONS.md)、[W2 成员开通](coordination/workers/R44-W2-MEMBER-ONBOARDING.md)、[W3 Runtime 与准入](coordination/workers/R44-W3-RUNTIME-ADMISSION.md)、[W4 内测界面](coordination/workers/R44-W4-TRIAL-UX.md)。W2/W3 最小候选合流后，再发 [W5 验收](coordination/workers/R44-W5-TRIAL-ACCEPTANCE.md)。通过后由统筹建号，验证个人盘、CPU 启停、额度释放及重启读回；结束时停止验收工作区，保留账号和个人盘。
-
-**R44 复审。** W4 试用指南已合流。W2 开通状态机、W3 最小准入回退为首名普通成员的修订项；W1 学生 VPN 策略和备份检查并行修订。见 [复审证据](reports/COORDINATOR-R44-REVIEW.md)及 [直接转发的修订提示词](coordination/workers/R44-REVIEW-FIXES.md)。
-
-**R45 第二次复审。** W1 `03f7d93` 的 4 项单测通过，现场 cloud HTTPS 仍报 TLS alert 80，候选 CLI 接受无效证书且未输出完整网关配置。W2 `db1e955` 的配置 JSON 可解析，仍需修正群组标识及基础登录资格并实测。W4 `1fec303` 的 3 项用例和类型检查通过，入口保持关闭。W1/W2 并行收口，W4 暂停正式接线，W5 等合流固定版。见 [复审及修订提示词](reports/COORDINATOR-R45-REVIEW.md#第二次复审2026-12-12)。
-
-**R44 第二次复审。** W2 已补认证和 Home 状态流转，额度冲突处理和内部入口待补。W3 的默认脚本会发送补丁，服务端试算、回退与 UID 删除需按实际请求修订。W1 校外策略仍需覆盖 `grants`。见 [复审结果](reports/COORDINATOR-R44-REVIEW.md#第二次复审)和 [最后一轮修订](coordination/workers/R44-REVIEW-FINAL-GATES.md)。
-
-**R44 校内 CPU 候选已冻结给 W5。** `9c6e344` 包含 W2 开通和 W3 最小准入。合流版使用每字段的实际原值及 UID 回退，6 项开通测试、准入和操作模式回归、4 个现场对象服务端试算通过。首个独立普通账号的开通、个人盘、CPU 启停和释放在 W5 通过后进行。见 [固定版提示词](coordination/workers/R44-W5-TRIAL-ACCEPTANCE.md)及 [现场试算证据](reports/COORDINATOR-R44-REVIEW.md#首个-cpu-账号候选冻结)。
-
-**R44 普通成员现场验收通过。** W5 证据对应 `9c6e344`。`r44qaabf396` 实际 OIDC 登录、1 GiB Longhorn 盘开通、1 vCPU/2 GiB 工作区启停均通过。测试文件从 `lab-t4-01` 写入、在 `lab-t4-02` 重启后由同一 PVC 读回。最终两条预留均释放。高级 GPU 池仍因无登记设备而关闭，规则回归通过，实卡待接入。R45 可先发 W1/W2 并行准备。见 [R44 现场报告](reports/COORDINATOR-R44-LIVE.md)。
+**R44 普通成员现场验收通过。** W5 证据对应 `9c6e344`。`r44qaabf396` 实际 OIDC 登录、1 GiB Longhorn 盘开通、1 vCPU/2 GiB 工作区启停均通过。测试文件从 `lab-t4-01` 写入、在 `lab-t4-02` 重启后由同一 PVC 读回。最终两条预留均释放。高级 GPU 池仍因无登记设备而关闭，规则回归通过，实卡待接入。见 [R44 现场报告](reports/COORDINATOR-R44-LIVE.md)。
 
 统筹指导/审查/QA/已授权现场集成；worker不root不写现网。只测新增/受影响功能，不例行全SHA。缓存/大陆可信源优先、总下载限速5MB/s。小轮本地提交，大进展验收后推工作分支，main不自动更新。
