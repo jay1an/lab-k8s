@@ -132,7 +132,7 @@ R41 候选 `d63169f` 的 [W5 隔离验收](reports/W5-R41.md) 通过三种到期
 
 **R44 复审。** W4 试用指南已合流。W2 开通状态机、W3 最小准入回退为首名普通成员的修订项；W1 学生 VPN 策略和备份检查并行修订。见 [复审证据](reports/COORDINATOR-R44-REVIEW.md)及 [直接转发的修订提示词](coordination/workers/R44-REVIEW-FIXES.md)。
 
-**R45 入口与角色复审。** W1 `38797ad` 的 3 项网关测试通过，W2 `44176ee` 的 4 份 JSON 解析通过。现场 Nextcloud HTTP 健康，DNS 已解析到 `.205`，cloud HTTPS 握手仍失败。Nextcloud 实际角色映射与门控待测。W1/W2 可并行收口，W4 待接线条件确认，W5 待固定版。见 [复审及返修提示词](reports/COORDINATOR-R45-REVIEW.md)和 [W4 待发稿](coordination/workers/R45-W4-PORTAL-HANDOFF.md)。
+**R45 第二次复审。** W1 `03f7d93` 的 4 项单测通过，现场 cloud HTTPS 仍报 TLS alert 80，候选 CLI 接受无效证书且未输出完整网关配置。W2 `db1e955` 的配置 JSON 可解析，仍需修正群组标识及基础登录资格并实测。W4 `1fec303` 的 3 项用例和类型检查通过，入口保持关闭。W1/W2 并行收口，W4 暂停正式接线，W5 等合流固定版。见 [复审及修订提示词](reports/COORDINATOR-R45-REVIEW.md#第二次复审2026-12-12)。
 
 **R44 第二次复审。** W2 已补认证和 Home 状态流转，额度冲突处理和内部入口待补。W3 的默认脚本会发送补丁，服务端试算、回退与 UID 删除需按实际请求修订。W1 校外策略仍需覆盖 `grants`。见 [复审结果](reports/COORDINATOR-R44-REVIEW.md#第二次复审)和 [最后一轮修订](coordination/workers/R44-REVIEW-FINAL-GATES.md)。
 
