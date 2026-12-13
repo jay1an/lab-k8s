@@ -1,0 +1,22 @@
+{
+ "schema_version": 1,
+ "environment": "isolated Nextcloud 34.0.6.2, SQLite, loopback PHP, temporary CA-less local groups",
+ "mounts": [
+  {"name": "Public datasets", "backend": "local", "readonly": true, "applicable_group": "lab-students"},
+  {"name": "Public models", "backend": "local", "readonly": true, "applicable_group": "lab-students"},
+  {"name": "Curator datasets", "backend": "local", "readonly": false, "applicable_group": "lab-curators"}
+ ],
+ "checks": {
+  "student_public_datasets_read": 200,
+  "student_public_models_read": 200,
+  "student_public_datasets_write": 403,
+  "student_public_models_write": 403,
+  "curator_write": 201,
+  "curator_readback": "byte-identical",
+  "student_with_curator_public_read": 200,
+  "student_with_curator_curator_write": 201,
+  "scoped_scan_refresh_read": 200,
+  "backup_and_archive_paths": 404
+ },
+ "notes": "Local temporary dirs only; no NAS, real users, credentials, or production Nextcloud. Actual NAS export/group IDs remain field work."
+}
