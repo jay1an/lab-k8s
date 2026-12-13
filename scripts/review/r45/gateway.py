@@ -37,6 +37,18 @@ def probe(folder, planner, caddy):
             "-keyout", folder / "ca.key", "-out", ca, "-days", "2")
     old = issue(folder, "old", OLD)
     cloud = issue(folder, "cloud", [CLOUD])
+    intermediate = folder / "intermediate"
+    intermediate.mkdir()
+    policy = intermediate / "extensions"
+    policy.write_text("basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n")
+    openssl("req", "-new", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+            "-subj", "/CN=R45 Intermediate", "-keyout", intermediate / "ca.key", "-out", intermediate / "ca.csr")
+    openssl("x509", "-req", "-in", intermediate / "ca.csr", "-CA", ca, "-CAkey", folder / "ca.key",
+            "-CAcreateserial", "-extfile", policy, "-out", intermediate / "ca.pem", "-days", "1")
+    chain = issue(intermediate, "leaf", [CLOUD])
+    leaf = Path(chain["certificate"])
+    openssl("verify", "-CAfile", ca, "-untrusted", intermediate / "ca.pem", "-purpose", "sslserver", leaf)
+    leaf.write_bytes(leaf.read_bytes() + (intermediate / "ca.pem").read_bytes())
     overlap = issue(folder, "overlap", [CLOUD, OLD[0]])
     untrusted = issue(folder, "untrusted", [CLOUD], signed=False)
     # Trust only the generated CA inside this process tree.
@@ -48,7 +60,7 @@ def probe(folder, planner, caddy):
               for i, host in enumerate(OLD)]
     failures = []
     for name, listen, pair in [
-        ("target", ADDRESS, cloud), ("overlap", ADDRESS, overlap),
+        ("target", ADDRESS, cloud), ("fullchain", ADDRESS, chain), ("overlap", ADDRESS, overlap),
         ("untrusted", ADDRESS, untrusted), ("other_address", "192.168.2.205:443", cloud),
         ("other_port", "192.168.1.205:4430", cloud),
     ]:
@@ -64,7 +76,7 @@ def probe(folder, planner, caddy):
                                 capture_output=True, timeout=15, env=env)
         valid = result.returncode == 0 and output.is_file()
         safe = b"PRIVATE KEY" not in result.stdout + result.stderr and json.loads(path.read_text()) == original
-        if name == "target" and valid:
+        if name in ("target", "fullchain") and valid:
             rendered = json.loads(output.read_text())
             expected = copy.deepcopy(original)
             expected["apps"]["tls"]["certificates"]["load_files"].append(pair)
@@ -75,7 +87,7 @@ def probe(folder, planner, caddy):
             validation = subprocess.run([caddy, "validate", "--config", output], env=env,
                                         capture_output=True, timeout=15)
             safe = safe and validation.returncode == 0
-        ok = safe and (valid if name == "target" else result.returncode != 0 and not output.exists())
+        ok = safe and (valid if name in ("target", "fullchain") else result.returncode != 0 and not output.exists())
         print(f"{name}: return={result.returncode} output={output.exists()} {'PASS' if ok else 'FAIL'}")
         if not ok:
             failures.append(name)

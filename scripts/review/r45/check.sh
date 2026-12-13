@@ -13,7 +13,7 @@ case "${1:-}" in
     git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
     cd "$stage/services/lab-runtime"
     cp "$here/home_test.go.txt" internal/controller/review_r45_test.go
-    GOPROXY=off go test -count=1 -run '^Test(HomeRecurringJobFollowsSettings|R45HomeScheduleSelection)$' -v ./internal/controller
+    GOPROXY=off go test -count=1 -run '^Test(HomeRecurringJobFollowsSettings|R45HomeScheduleSelection|R45UnrelatedPrefix)$' -v ./internal/controller
     ;;
   portal)
     git -C "$repo" archive "$ref" web/lab-portal contracts | tar -x -C "$stage"

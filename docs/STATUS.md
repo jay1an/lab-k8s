@@ -1,13 +1,15 @@
 # 当前状态
 
-更新 2026-12-12（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新 2026-12-13（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
 ## 当前优先级
 
-1. **普通成员首次使用。** [R44 现场验收](reports/COORDINATOR-R44-LIVE.md)已通过登录、CPU 启停、跨节点读回与额度归还。线上门户仍是 `86bddf1`，试用指南只在源码中。总览和申请页在个人盘未就绪时仍显示创建链接。W4 可独立修正引导和入口状态。保持当前界面，整体排版和视觉重设计留到功能验收之后。
-2. **个人盘备份。** 四块个人盘已绑定，两个卷没有最近成功时间，集群没有 Longhorn 定时任务。回环测试复现开启自动备份后仅创建任务、未选卷。W3 先修本人卷关联，现场验证仍需单独的试验卷。[W3/W4 任务与复现命令](coordination/workers/R45-STUDENT-READINESS.md)
-3. **R45 公共资料。** [最新复审](reports/COORDINATOR-R45-REVIEW.md#第三次复审)核对 W1 `ebb3682` 与 W2 `b283b4e`。现场 cloud TLS 握手失败，原群组白名单拒绝师生。两人并行补网关与登录授权。资料库入口继续关闭，W4 暂缓资料库接线，W5 等统筹合流固定版本。
+[R45 第四次复审与四份独立任务](reports/COORDINATOR-R45-FOURTH.md)。原回归通过，新增用例仍有阻塞，未发布。W5 等中央固定提交。
+
+1. **普通成员首次使用。** [R44 现场验收](reports/COORDINATOR-R44-LIVE.md)已通过登录、CPU 启停、跨节点读回与额度归还。线上门户仍是 `86bddf1`。W4 `a14721a` 已修卡片，申请页下拉仍可跳转。优先单独验收，视觉改版后置。
+2. **个人盘备份。** W3 `1808e29` 正常选卷通过，回环测试复现误标同前缀的其他卷。先修选卷，再补定时结果回传与试验卷验收。
+3. **公共资料。** W1 `4b38f07` 拒绝有效中间链，W2 `1ef0479` 已修群组过滤，冲突工具仍可能漏报。上次现场 cloud TLS 失败，入口继续关闭。
 4. **扩大试用前。** 核实开发依赖下载权限与到期撤回、普通学生 VPN 访问范围、证书续期及 Policy 只读凭据轮换。R43 的临时出网规则已撤回。按学生任务分别验收，校内 CPU 与个人盘无需等待公共资料或高级 GPU。
 
 ## 早期基础设施记录

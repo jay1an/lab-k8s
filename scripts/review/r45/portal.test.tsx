@@ -25,3 +25,14 @@ for (const persona of ['basic', 'onboarding']) {
     })
   }
 }
+
+for (const persona of ['basic', 'onboarding']) {
+  it(`CPU selector for ${persona}`, async () => {
+    window.history.replaceState(null, '', `/lab/requests/new?mode=fixture&persona=${persona}`)
+    render(<App />)
+    const select = await screen.findByRole('combobox', { name: '工作区类型' })
+    const cpu = within(select).getByRole('option', { name: 'CPU 工作区' })
+    if (persona === 'basic') expect(cpu).toBeEnabled()
+    else expect(cpu).toBeDisabled()
+  })
+}

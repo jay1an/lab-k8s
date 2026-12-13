@@ -60,3 +60,28 @@ func TestR45HomeScheduleSelection(t *testing.T) {
 		t.Fatalf("expected one personal job, got %d", jobs)
 	}
 }
+
+// A short prefix by itself does not bind a volume to the current PVC.
+func TestR45UnrelatedPrefix(t *testing.T) {
+	const prefix = "vol-home"
+	const handle = prefix + "-missing"
+	u := homeTaskState().Users[0]
+	objects := homeTaskObjects(testUser, 1<<30, "Bound")
+	nestedMap(nestedMap(objects["pv/pv-home"], "spec"), "csi")["volumeHandle"] = handle
+	u.Home.BackupEnabled, u.Home.BackupFrequency = true, "daily"
+	base := "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/volumes"
+	other := map[string]any{
+		"metadata": map[string]any{"name": prefix, "uid": "unrelated"},
+		"status": map[string]any{"kubernetesStatus": map[string]any{
+			"namespace": "other", "pvcName": "another-claim", "pvName": "another-pv",
+		}},
+	}
+	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: objects,
+		objects: map[string][]map[string]any{base: {other}}}
+	ctrl := newController(t, api, &fakePolicy{})
+	ctrl.LonghornNamespace = "longhorn-system"
+	err := ctrl.syncHomeRecurringJob(context.Background(), u)
+	if err == nil || len(api.applies) != 0 {
+		t.Fatalf("unrelated volume accepted: err=%v, writes=%d, labelled=%t", err, len(api.applies), api.applied(base+"/"+prefix) != nil)
+	}
+}
