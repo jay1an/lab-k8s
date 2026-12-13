@@ -85,3 +85,56 @@ func TestR45UnrelatedPrefix(t *testing.T) {
 		t.Fatalf("unrelated volume accepted: err=%v, writes=%d, labelled=%t", err, len(api.applies), api.applied(base+"/"+prefix) != nil)
 	}
 }
+
+// A retained old volume still carries the selector written before the rebind.
+func TestR45RetainedVolume(t *testing.T) {
+	u := homeTaskState().Users[0]
+	u.Home.BackupEnabled, u.Home.BackupFrequency = true, "daily"
+	const base = "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/"
+	const volumes = base + "volumes/"
+	pvc := "/api/v1/namespaces/" + testNS + "/persistentvolumeclaims/" + u.Home.Claim
+	objects := homeTaskObjects(testUser, 1<<30, "Bound")
+	old := map[string]any{"metadata": map[string]any{"name": "vol-home", "uid": "old", "labels": map[string]any{}}}
+	objects[volumes+"vol-home"] = old
+	run := func(list []map[string]any) *fakeKube {
+		api := &fakeKube{applies: map[string]map[string]any{}, getObjects: objects,
+			objects: map[string][]map[string]any{base + "volumes": list}}
+		ctrl := newController(t, api, &fakePolicy{})
+		ctrl.LonghornNamespace = "longhorn-system"
+		if err := ctrl.syncHomeRecurringJob(context.Background(), u); err != nil {
+			t.Fatal(err)
+		}
+		return api
+	}
+	first := run([]map[string]any{old})
+	labels := nestedMap(nestedMap(first.applied(volumes+"vol-home"), "metadata"), "labels")
+	nestedMap(old, "metadata")["labels"] = labels
+	objects = homeTaskObjects(testUser, 1<<30, "Bound")
+	nestedMap(objects[pvc], "metadata")["uid"] = "new-pvc"
+	nestedMap(objects[pvc], "spec")["volumeName"] = "pv-new"
+	pv := objects["pv/pv-home"]
+	nestedMap(nestedMap(pv, "spec"), "claimRef")["uid"] = "new-pvc"
+	nestedMap(nestedMap(pv, "spec"), "csi")["volumeHandle"] = "vol-new"
+	objects["pv/pv-new"] = pv
+	delete(objects, "pv/pv-home")
+	current := map[string]any{"metadata": map[string]any{"name": "vol-new", "uid": "new", "labels": map[string]any{}}}
+	objects[volumes+"vol-home"], objects[volumes+"vol-new"] = old, current
+	second := run([]map[string]any{old, current})
+	if second.applied(volumes+"vol-home") != nil {
+		t.Fatal("retained volume should not be rewritten")
+	}
+	next := nestedMap(nestedMap(second.applied(volumes+"vol-new"), "metadata"), "labels")
+	for path, obj := range second.applies {
+		if strings.HasPrefix(path, base+"recurringjobs/") {
+			groups, _ := nestedMap(obj, "spec")["groups"].([]any)
+			for _, g := range groups {
+				key := "recurring-job-group.longhorn.io/" + g.(string)
+				if labels[key] == "enabled" && next[key] == "enabled" {
+					t.Fatalf("old and current volume both select %s", key)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("missing replacement job")
+}
