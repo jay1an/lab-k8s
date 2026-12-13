@@ -6,6 +6,7 @@ import type { AccessRequest, CreateRequest, PoolId, ResourceSpec } from '../api/
 import { usePortal } from '../portal/PortalProvider'
 import { Alert, ErrorState, Field, PageHeader, Pill, Section } from '../components/ui'
 import { formatBytes, formatDuration, poolLabel } from '../lib/format'
+import { cpuCreationBlocker } from '../lib/pool_access'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
 import type { CreateRequestWithTier } from '../api/gpu'
@@ -52,6 +53,8 @@ export function NewRequestPage() {
   const pools = me?.pools ?? []
   const initialPool = pools.some((pool) => pool.id === requestedPool) ? requestedPool : 'cpu'
   const selectingPool = !poolParam || !pools.some((pool) => pool.id === poolParam)
+  const cpuPool = pools.find((item) => item.id === 'cpu')
+  const cpuBlocker = cpuCreationBlocker(me, cpuPool)
 
   const [form, setForm] = useState<FormState>({ pool: initialPool, ...DEFAULTS[initialPool], reason: '' })
 
@@ -138,7 +141,7 @@ export function NewRequestPage() {
     const premium = pools.find((item) => item.id === 'gpu-premium')
     return (
       <>
-        <PageHeader title={copy.requestForm.title} description="选择工作区类型：CPU 在额度内直接创建；GPU 先按等级申请授权，再选择型号和兼容环境创建。" />
+        <PageHeader title={copy.requestForm.title} description="选择工作区类型：CPU 在额度内直接创建；基础 GPU 额度可直接使用，额外卡数需按等级申请审批。" />
         {me ? (
           <Section title="账号资源占用" description="CPU/内存剩余来自当前账本；GPU 授权不增加 CPU/内存额度。">
             <dl className="definitions definitions-wide">
@@ -148,13 +151,25 @@ export function NewRequestPage() {
           </Section>
         ) : null}
         <Section title="选择工作区类型" description="三档入口；高级 GPU 当前无登记硬件时暂不可用。">
-          <label className="field"><span className="field-label">工作区类型</span><select defaultValue="" onChange={(event) => { const value = event.target.value; if (value === 'cpu') window.location.assign('/templates'); else if (value) navigate(`/requests/new?pool=${encodeURIComponent(value)}`); }}><option value="">选择类型</option><option value="cpu">CPU 工作区</option><option value="gpu-standard">标准 GPU</option><option value="gpu-premium" disabled={!premium?.open}>高级 GPU</option></select></label>
+          <label className="field"><span className="field-label">工作区类型</span><select defaultValue="" onChange={(event) => { const value = event.target.value; if (value === 'cpu') { if (cpuBlocker) navigate('/requests/new?pool=cpu'); else window.location.assign('/templates'); } else if (value) navigate(`/requests/new?pool=${encodeURIComponent(value)}`); }}><option value="">选择类型</option><option value="cpu" disabled={Boolean(cpuBlocker)}>CPU 工作区</option><option value="gpu-standard">标准 GPU</option><option value="gpu-premium" disabled={!premium?.open}>高级 GPU</option></select></label>
           <div className="pool-grid">
-            <article className="pool-card"><h3>CPU 工作区</h3><p className="muted small">额度内直接创建，无需审批。</p><a className="btn btn-primary" href="/templates">创建工作区</a></article>
+            <article className="pool-card"><h3>CPU 工作区</h3><p className="muted small">额度内直接创建，无需审批。</p>{cpuBlocker ? <p className="pool-note" role="status">{cpuBlocker} <a href="/storage">查看个人磁盘</a></p> : <a className="btn btn-primary" href="/templates">创建工作区</a>}</article>
             <article className="pool-card"><h3>申请额外标准 GPU</h3><p className="muted small">基础额度可直接创建；额外卡数按等级、张数、时长申请，管理员可部分批准。</p>{standard?.open ? <><Link className="btn btn-primary" to="/workspaces/new?pool=gpu-standard">创建工作区</Link><Link className="btn btn-secondary" to="/requests/new?pool=gpu-standard">申请额外 GPU</Link></> : <button className="btn" disabled>暂未开放</button>}</article>
             <article className="pool-card"><h3>高级 GPU</h3><p className="muted small">当前无已登记可调度设备。</p>{premium?.open ? <Link className="btn btn-primary" to="/requests/new?pool=gpu-premium">填写 GPU 申请</Link> : <button className="btn" disabled>暂未开放</button>}</article>
           </div>
         </Section>
+      </>
+    )
+  }
+
+  if (form.pool === 'cpu' && pool?.open && !needsApproval && cpuBlocker) {
+    return (
+      <>
+        <PageHeader title={copy.requestForm.title} description="CPU 工作区当前暂不可创建。" actions={<Link className="btn btn-ghost" to="/workspaces">查看已有工作区</Link>} />
+        <Alert tone="warning" title="暂时无法创建 CPU 工作区">
+          {cpuBlocker} 已有工作区和连接不受影响；修复后刷新此页即可恢复创建。
+          <a className="btn btn-small btn-primary" href="/storage">查看个人磁盘</a>
+        </Alert>
       </>
     )
   }

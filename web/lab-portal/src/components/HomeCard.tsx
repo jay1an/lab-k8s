@@ -195,7 +195,7 @@ export function HomeCard({
   )
 }
 
-export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpuCreateHref, tierAvailability }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void; cpuCreateHref?: string; authorized?: boolean; gpuCreateHref?: string; tierAvailability?: { total?: number | null; available?: number | null; capacity_known?: boolean; registered_types?: number } }) {
+export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpuCreateHref, tierAvailability, cpuBlocker }: { pool: Pool; tier: Tier; onRequest: (pool: Pool) => void; cpuCreateHref?: string; authorized?: boolean; gpuCreateHref?: string; cpuBlocker?: string | null; tierAvailability?: { total?: number | null; available?: number | null; capacity_known?: boolean; registered_types?: number } }) {
   const requirement = describePoolRequirement(pool, tier)
   const closed = requirement === 'closed'
   const isCpu = pool.id === 'cpu'
@@ -242,7 +242,9 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpu
         </dl>
       ) : null}
       <div className="pool-actions">
-        {isCpu && !closed && requirement !== 'approval' && cpuCreateHref ? (
+        {isCpu && cpuBlocker ? (
+          <p className="pool-note" role="status">{cpuBlocker} <a href="/storage">查看个人磁盘</a></p>
+        ) : isCpu && !closed && requirement !== 'approval' && cpuCreateHref ? (
           <a className="btn btn-primary" href={cpuCreateHref}>{copy.pools.createWorkspace}</a>
         ) : !isCpu && !closed && authorized && gpuCreateHref ? (
           <>
