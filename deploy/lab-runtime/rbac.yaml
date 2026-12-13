@@ -70,7 +70,9 @@ rules:
   # Read-only: volumes are created/resized by the CSI driver, never by Runtime.
   - apiGroups: ["longhorn.io"]
     resources: ["volumes"]
-    verbs: ["get", "list", "watch"]
+    # Recurring backup selection labels the current owner's Volume CR; no
+    # create/delete of Longhorn volumes.
+    verbs: ["get", "list", "watch", "patch"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["create"]
