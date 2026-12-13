@@ -17,6 +17,7 @@ with TemporaryDirectory() as tmp:
         ("null-email", detail, "student", None, 2),
         ("null-name", detail, None, "b@example.invalid", 2),
         ("blank-email", detail, "student", "  ", 2),
+        ("uid-redaction", {"example-uid": "Local"}, "student", "a@example.invalid", 2),
         ("missing-info", {"local": "Local"}, "student", "a@example.invalid", None),
         ("empty-display", {"local": ""}, "student", "a@example.invalid", None),
     ]:
@@ -25,6 +26,9 @@ with TemporaryDirectory() as tmp:
         result = subprocess.run([sys.executable, sys.argv[1], nc, kc], capture_output=True, timeout=10)
         ok = result.returncode == expected if expected is not None else result.returncode != 0
         ok = ok and b"Traceback" not in result.stderr
+        if b"example-uid" in (result.stdout + result.stderr).lower():
+            print(title, "unredacted UID")
+            ok = False
         if expected == 1 and b"a@example.invalid" in (result.stdout + result.stderr).lower():
             print(title, "unredacted email")
             ok = False
