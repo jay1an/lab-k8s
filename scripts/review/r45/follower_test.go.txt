@@ -1,0 +1,57 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+var reviewConfig config
+var reviewParent context.Context
+var reviewAPI string
+
+func TestR45Follower(t *testing.T) {
+	path := t.TempDir() + "/synthetic"
+	if err := os.WriteFile(path, []byte("synthetic-review-only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enabled=%v", enabled), func(t *testing.T) {
+			var leases, reads atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/leases/lab-runtime"):
+					leases.Add(1)
+					fmt.Fprintf(w, `{"metadata":{"resourceVersion":"1"},"spec":{"holderIdentity":"other","renewTime":%q,"leaseDurationSeconds":30}}`, time.Now().UTC().Format(time.RFC3339Nano))
+				case r.URL.Path == "/internal/v1/runtime/desired-state":
+					reads.Add(1)
+					fmt.Fprint(w, `{"users":[]}`)
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					http.Error(w, "unexpected", 400)
+				}
+			}))
+			defer srv.Close()
+			reviewAPI = srv.URL
+			reviewConfig = config{mode: "all", listen: "127.0.0.1:0", namespace: "test", identity: "follower", leaseName: "lab-runtime", leaseDuration: 30 * time.Second,
+				policyURL: srv.URL, policyToken: path, storagePolicyURL: srv.URL, storageTokenFile: path,
+				homeBackupObserveEnable: enabled, homeBackupObserveOwners: "11111111-1111-4111-8111-111111111111", homeBackupObserveInterval: 50 * time.Millisecond}
+			ctx, cancel := context.WithTimeout(context.Background(), 320*time.Millisecond)
+			defer cancel()
+			reviewParent = ctx
+			if err := run(); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("lease reads=%d desired-state reads=%d", leases.Load(), reads.Load())
+			if leases.Load() == 0 || reads.Load() != 0 {
+				t.Fatal("expected follower to check Lease but never scan")
+			}
+		})
+	}
+}

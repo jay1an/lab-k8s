@@ -9,6 +9,27 @@ trap 'rm -r -- "$stage"' EXIT
 export PATH="$repo/../tools/go/bin:$repo/../tools/bin:$PATH"
 echo "source $ref"
 case "${1:-}" in
+  follower)
+    git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
+    cd "$stage/services/lab-runtime"
+    cp "$here/follower_test.go.txt" cmd/lab-runtime/review_follower_test.go
+    # Inject only test configuration, loopback API and parent cancellation in the archive.
+    python3 - <<'PYTHON'
+from pathlib import Path
+p = Path("cmd/lab-runtime/main.go")
+s = p.read_text()
+for old, new in [
+    ("cfg := parseFlags()", "cfg := reviewConfig"),
+    ("kube.InCluster()", 'kube.New(reviewAPI, "synthetic", nil)'),
+    ("signal.NotifyContext(context.Background(),", "signal.NotifyContext(reviewParent,"),
+]:
+    if s.count(old) != 1:
+        raise SystemExit("review fixture needs updating: " + old)
+    s = s.replace(old, new)
+p.write_text(s)
+PYTHON
+    GOPROXY=off go test -count=1 -timeout=15s -v -run '^TestR45Follower$' ./cmd/lab-runtime
+    ;;
   home)
     git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
     cd "$stage/services/lab-runtime"
@@ -40,5 +61,5 @@ case "${1:-}" in
     cp "$here/portal.test.tsx" src/tests/review-r45.test.tsx
     npm run test -- src/tests/{review-r45,guide,r26-pool,r45-cpu-entry,r45-readiness}.test.tsx
     ;;
-  *) echo "usage: $0 home|results|collector|portal|replay [committed revision] [contract revision for replay]" >&2; exit 2 ;;
+  *) echo "usage: $0 follower|home|results|collector|portal|replay [committed revision] [contract revision for replay]" >&2; exit 2 ;;
 esac
