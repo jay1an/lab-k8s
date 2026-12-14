@@ -40,7 +40,7 @@ def props(s, uid, folder):
     return 207, doc.findtext('.//{http://owncloud.org/ns}permissions')
 
 
-def verify(account, roles, before):
+def verify(account, roles, before, uploads=None):
     uid = pilot['mapped'](1, account['idp_user_id'])
     def inspect(s, user):
         check(user['id'] == uid and set(user['groups']) == roles, 'Subject or role mismatch')
@@ -57,23 +57,37 @@ def verify(account, roles, before):
             else:
                 check(code == 207 and permissions and 'G' in permissions and
                       not set(permissions).intersection('WCKDNV'), 'Expected read-only DAV folder')
+        if uploads:
+            visible = roles != {teacher} and uploads == 'ready'
+            for path in ('Library%20Uploads', 'Library%20Uploads/datasets', 'Library%20Uploads/models', 'Library%20Uploads/results'):
+                status, perms = props(s,uid,path)
+                check((status == 207 and perms and 'C' in perms) if visible else status == 404,
+                      'Unexpected upload folder scope for '+account['username']+' HTTP '+str(status))
+            print(account['username'], 'upload directories', 'ready' if visible else 'absent')
     result = pilot['login'](account,1,nc+'/apps/user_oidc/code',inspect)
     check(result is not None, 'OIDC login refused')
 
 
-def main(before):
+def main(before, uploads=None):
     check(os.geteuid() != 0,'Use the project owner for OIDC checks')
     socket.getaddrinfo = pilot['resolve']
-    for account,roles in accounts():
-        verify(account,roles,before)
-    print('PASS: checked four OIDC identities and both DAV paths', 'before grants' if before else 'after grants')
+    identities = list(accounts())
+    if uploads:
+        test = json.loads(pilot['ACCOUNT'].read_text())
+        check(test['username']==pilot['PILOT_NAME'], 'Unexpected acceptance identity')
+        identities.append((test,{student}))
+    for account,roles in identities:
+        verify(account,roles,before,uploads)
+    print('PASS: checked',len(identities),'OIDC identities and DAV paths')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--before',action='store_true')
+    parser.add_argument('--uploads',choices=('absent','ready'))
+    args = parser.parse_args()
     try:
-        main(parser.parse_args().before)
+        main(args.before,args.uploads)
     except RuntimeError as e:
         raise SystemExit(str(e)) from None
     except Exception as e:
