@@ -26,6 +26,7 @@ export function GuidePage() {
           <li>在“总览”或“个人磁盘”查看个人盘状态；只有显示“就绪”且容量已配置时才可创建工作区。</li>
           <li>显示“配置中/等待”时请等待，不要反复创建工作区；显示“失败”时联系管理员。</li>
           <li>个人文件放在 <code>/home/&lt;你的用户名&gt;</code>。该目录在停止、重新启动后保留。</li>
+          <li>“实验室网盘”（Nextcloud）是另一处个人文件空间，使用同一实验室账号登录；它不等同于工作区个人盘。工作区里的 <code>/datasets</code> 和 <code>/models</code> 是只读公共资源。</li>
         </ol>
       </Section>
 

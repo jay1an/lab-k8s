@@ -12,6 +12,7 @@ import type { Pool } from '../api/types'
 import { useAsync } from '../hooks/useAsync'
 import { r15Client } from '../api/r15-adapter'
 import { cpuCreationBlocker, poolAccess } from '../lib/pool_access'
+import { cloudDriveConfig } from '../lib/cloudDrive'
 
 export function OverviewPage() {
   const { me, reload, api } = usePortal()
@@ -47,6 +48,23 @@ export function OverviewPage() {
         <Alert tone="danger" title={copy.overview.suspendedTitle}>
           {copy.overview.suspendedBody}
         </Alert>
+      ) : null}
+
+      {cloudDriveConfig().enabled ? (
+        <Section title="实验室网盘" description="个人文件与公共资料使用同一实验室账号；不提供第二套密码，也不替换工作区个人盘。">
+          <div className="pool-grid">
+            <article className="pool-card">
+              <h3>实验室网盘</h3>
+              <p className="muted small">打开 Nextcloud 查看个人文件；无需再次登录。公共资料上传、毕业论文提交入口待后端开放后显示，本页不承诺尚未上线的功能。</p>
+              <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">打开实验室网盘</a>
+            </article>
+            <article className="pool-card">
+              <h3>与工作区个人盘的区别</h3>
+              <p className="muted small">工作区个人盘是 <code>/home/&lt;用户名&gt;</code>，用于工作区内的代码和数据，停止或重启工作区后保留；它不等同于实验室网盘的私人文件空间。</p>
+              <p className="muted small">工作区里的 <code>/datasets</code> 和 <code>/models</code> 是只读公共资源，不是个人上传目录。</p>
+            </article>
+          </div>
+        </Section>
       ) : null}
 
       <section className="identity-strip">

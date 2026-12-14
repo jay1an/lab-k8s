@@ -5,6 +5,7 @@ import { tierLabel } from '../lib/format'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
+import { cloudDriveConfig } from '../lib/cloudDrive'
 import { environmentLabel, IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
 
@@ -97,6 +98,16 @@ export function AppShell({ children }: { children?: ReactNode }) {
 
         <NavSection title={copy.nav.member} items={memberNav} />
         {isAdmin ? <NavSection title={copy.nav.admin} items={adminNav} /> : null}
+
+        {cloudDriveConfig().enabled ? (
+          <div className="nav-section">
+            <p className="nav-title">资料与网盘</p>
+            <a className="nav-link nav-link-external" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">
+              实验室网盘 <span aria-hidden="true">↗</span>
+            </a>
+            <p className="nav-hint">使用同一实验室账号，无需另设密码；与工作区个人盘不同。</p>
+          </div>
+        ) : null}
 
         <div className="nav-section">
           <p className="nav-title">{copy.nav.coder}</p>
