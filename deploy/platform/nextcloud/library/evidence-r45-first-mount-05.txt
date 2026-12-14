@@ -1,0 +1,11 @@
+== cloud-provision ==
+Ran 2 tests in 0.316s
+OK
+== test_provision ==
+Ran 6 tests in 0.063s
+OK
+== cloud-first-mount ==
+Interrupted GET member/nonmember [404, 404]
+After retry GET member/nonmember [200, 404]
+New mounts rolled back: True
+== provision integration ==

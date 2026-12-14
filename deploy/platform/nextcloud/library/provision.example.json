@@ -1,0 +1,9 @@
+{
+  "data_root": "/var/lib/nextcloud/data",
+  "nas_mount": "/mnt/nas",
+  "sources": {"datasets": "/mnt/nas/datasets", "models": "/mnt/nas/models"},
+  "occ": ["/usr/bin/php", "/var/www/nextcloud/occ"],
+  "submit_members_command": ["/usr/bin/php", "/var/www/nextcloud/occ", "group:list", "--output=json"],
+  "submit_group": "REPLACE_WITH_ACTUAL_LAB_STUDENTS_GROUP_ID",
+  "state_file": "/var/lib/lab-library/provision-state.json"
+}

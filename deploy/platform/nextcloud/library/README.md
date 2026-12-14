@@ -158,3 +158,71 @@ chunked upload, 100 MiB upload, publisher refresh failure/restart recovery, and 
 `filesystem_check_changes` is set to 0 in this test so the refresh path is exercised; production
 may use 1. Coder workspace physical read-only mounts remain a separate field check; the test
 verifies the public data path/permissions, not the Coder/NAS physical mount.
+
+## R45 cloud-03: result visibility, mount/upload provisioning and final test gates
+
+- Conflict/published outcomes are written only to the submitter's private Nextcloud folder
+  `Library Uploads/results/<library>/<relative>.json`. The payload contains only `library`,
+  the submitter's relative path, `status` and a generic message; it contains no NAS path, no
+  other user's identity and no file contents. The result path is outside the two publication
+  roots and is never published. A refresh/scan makes it visible in the uploader's UI.
+- Authorization failure or an empty/missing group stops **new** publication but does not skip a
+  previously queued refresh: pending refresh is still retried, and after success no idle refresh
+  runs. A long-lived publisher reloads state after acquiring the process lock, so a second
+  pre-built instance cannot overwrite a pending refresh with stale state.
+- `provision.py` is the default-preview mount/upload-folder candidate. It validates that the
+  public sources are exactly `<nas_mount>/datasets` and `<nas_mount>/models` (never the NAS root)
+  and uses the trusted group command for UIDs. `--apply` requires root and only creates/configures
+  the two public mounts, creates only the per-user `Library Uploads/{datasets,models}` folders
+  (owner matched to the user's `files` directory), and saves rollback state. `--rollback` removes
+  created mounts and only empty created folders; it never deletes user files. It does not create
+  a writable public mount. Preview is the default; see `provision.example.json`.
+- Real field requirements: caller supplies the actual `lab-students` group ID, NAS root/mount
+  paths, Nextcloud `occ`/PHP invocation and data root. Public mount options are read-only/no
+  sharing/change checking; the publisher service still needs the NAS write ACL only on staging
+  and the two approved library trees. No step relaxes the whole NAS or alters old mounts/archive.
+
+## R45 cloud-04: provisioning plan/apply consistency and real rollback
+
+- `provision.py` now uses one planned directory list for preview and apply: `Library Uploads`,
+  `Library Uploads/datasets`, `Library Uploads/models` per actual student. Existing directories
+  and files are left untouched; a path that is not a directory is refused.
+- Existing mounts are accepted only when their source matches exactly and their applicable
+  group is exactly the approved group (no other users/groups). Source or user-scope mismatch
+  stops the operation before any write.
+- Read-only is set and read back via `files_external:list` before sharing/change options and
+  before the approval group is granted. New mounts are created ungrouped, set read-only, read
+  back, then granted the approved group; a failure cannot expose a writable library to students.
+- Every create/ID lookup/option/group/scan/delete/rollback command return code is checked.
+  State is written atomically before mutations, preserves the original rollback record across
+  repeated or interrupted applies, and records created mounts/options/dirs. `--rollback` restores
+  recorded options, deletes only tool-created mounts and removes only empty created directories.
+- `provision.example.json` remains preview by default; `--apply` requires root. Use the real
+  `lab-students` group ID, NAS mount (`/mnt/nas` in the example) and Nextcloud OCC path.
+- Isolated 34.0.6 evidence: `provision_integration_test.py` sets the temporary public mounts to
+  writable/sharing/check=0, applies provisioning (actual OCC options become readonly/no sharing/
+  change-check=1, public write 403), then rolls back and confirms the original options return.
+  No sudo; patches only the root-operation guard and `chown` for the temp user. Evidence:
+  `evidence-r45-provision-04.json`.
+
+## R45 cloud-05: first-mount scope, interruption and verified rollback
+
+- A new public mount is created with `--applicable-group=<temporary empty group>` (unique
+  `lab-library-provision-*`). There is never an all-users mount. The temporary group is verified
+  empty, the mount is read back for the temporary group/source, read-only/no-sharing/change-check
+  are set and read back, then the approved group is added and read back. Only after the approved
+  group is confirmed present is the temporary group removed from the mount and deleted. If
+  interruption occurs before the approved group is added, both member and non-member requests
+  see no library; retry resumes idempotently from state.
+- State records created mount ID/source/library/temp group before/during creation. Apply can
+  resume an interrupted creation; a retry never creates a second mount for the same library.
+- Rollback validates every recorded created mount first: recorded ID must exist, name/source
+  must match, and a same-name different-ID object/unrecorded ID/source change aborts without
+  deleting anything. Only verified tool-created mounts are deleted with OCC's `--yes`; the mount
+  list is read back. Repeated rollback is idempotent, preserves user files and does not delete
+  replacement mounts. Changed options are restored only when the recorded object still matches.
+- Tests: `cloud-provision.py` 2 OK, `test_provision.py` 6 OK (adds replacement/source/unrecorded
+  ID rollback refusal and double rollback), `cloud-first-mount.py`:
+  `Interrupted GET member/nonmember [404, 404]`, after retry `[200, 404]`, rollback true.
+  Evidence: `evidence-r45-first-mount-05.txt`; actual provision options/rollback:
+  `evidence-r45-provision-04.json`.

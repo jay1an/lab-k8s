@@ -1,0 +1,80 @@
+{
+ "after": {
+  "datasets": {
+   "enable_sharing": false,
+   "filesystem_check_changes": 1,
+   "readonly": true
+  },
+  "models": {
+   "enable_sharing": false,
+   "filesystem_check_changes": 1,
+   "readonly": true
+  }
+ },
+ "applied": true,
+ "apply_sets_readonly": true,
+ "before": {
+  "datasets": {
+   "enable_sharing": true,
+   "filesystem_check_changes": 0,
+   "readonly": false
+  },
+  "models": {
+   "enable_sharing": true,
+   "filesystem_check_changes": 0,
+   "readonly": false
+  }
+ },
+ "public_write_after_apply": 403,
+ "restored": {
+  "datasets": {
+   "enable_sharing": true,
+   "filesystem_check_changes": 0,
+   "readonly": false
+  },
+  "models": {
+   "enable_sharing": true,
+   "filesystem_check_changes": 0,
+   "readonly": false
+  }
+ },
+ "rollback": {
+  "note": "only tool-created mounts/options/empty dirs rolled back; user files preserved",
+  "removed_empty_dirs": [],
+  "removed_mounts": [],
+  "restored_options": [
+   {
+    "mount_id": 1,
+    "option": "enable_sharing",
+    "value": "true"
+   },
+   {
+    "mount_id": 1,
+    "option": "filesystem_check_changes",
+    "value": 0
+   },
+   {
+    "mount_id": 1,
+    "option": "readonly",
+    "value": "false"
+   },
+   {
+    "mount_id": 2,
+    "option": "enable_sharing",
+    "value": "true"
+   },
+   {
+    "mount_id": 2,
+    "option": "filesystem_check_changes",
+    "value": 0
+   },
+   {
+    "mount_id": 2,
+    "option": "readonly",
+    "value": "false"
+   }
+  ]
+ },
+ "rollback_restores": true,
+ "state_created": true
+}
