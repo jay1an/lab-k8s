@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "assumptions": {
+    "nextcloud": "34.0.6", "groupfolders": "22.0.7", "user_oidc": "8.13.0",
+    "student_group": "/lab-students", "teacher_group": "/lab-teachers",
+    "teacher_gid": "provider-derived /lab-teachers GID",
+    "platform_admin": "not mapped unless explicitly in /lab-teachers"
+  },
+  "folders": [
+    {"owner_id":"synthetic-student-1","name":"thesis-<student-1-uuid>","groups":[
+      {"gid":"thesis-<student-1-uuid>","permissions":["write"]},
+      {"gid":"<teacher-gid>","permissions":[]}
+    ]},
+    {"owner_id":"synthetic-student-2","name":"thesis-<student-2-uuid>","groups":[
+      {"gid":"thesis-<student-2-uuid>","permissions":["write"]},
+      {"gid":"<teacher-gid>","permissions":[]}
+    ]}
+  ],
+  "rules": [
+    "one Nextcloud group per student; only that student is a member",
+    "one groupfolder per student; student group gets write but not delete or share",
+    "teacher group gets read on every thesis folder",
+    "students have no membership in another student's folder group",
+    "no share permission; sharing endpoint disabled",
+    "archive receive path is outside the public library and is not a groupfolder"
+  ]
+}

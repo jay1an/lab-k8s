@@ -7,6 +7,10 @@ trap 'rm -rf -- "$scratch"' EXIT
 cp "$src"/{nextcloud_thesis.py,run-nextcloud-integration.sh} "$scratch/"
 cat >> "$scratch/run-nextcloud-integration.sh" <<'CHECK'
 
+curl -fsS -u "s2:$p" -X PUT --data-binary student -o /dev/null "$base/s2/thesis-s2/MANIFEST.json"
+python3 "$HERE/nextcloud_thesis.py" --base "http://127.0.0.1:$port" --teacher teacher --password-file <(printf %s "$p") --owner s2 --receive-root "$receive" | grep -q reserved
+test ! -e "$receive/s2"
+if (python3 "$HERE/nextcloud_thesis.py" --base "http://127.0.0.1:$port" --teacher s1 --password-file <(printf %s "$p") --owner s1 --receive-root "$receive" || true) | grep -q permission; then :; else echo "student archive not denied" >&2; exit 1; fi
 $php occ group:adduser admin admin2 >/dev/null
 confirm() {
  python3 "$HERE/nextcloud_thesis.py" --base "http://127.0.0.1:$port" --teacher "$1" --password-file <(printf %s "$p") --owner s1 --receive-root "$d/$2"
