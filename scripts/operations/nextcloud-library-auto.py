@@ -133,6 +133,26 @@ def check_tree(users, fresh):
                 real(part)
 
 
+def direct_jobs(users, publisher, queue):
+    for part in (queue, queue/'jobs', queue/'chunks', queue/'files'):
+        real(part)
+        require(part.stat().st_uid == WORKER_UID and not part.stat().st_mode & 0o077,
+                'Private staging permission drift')
+    if not users:
+        return
+    empty = STATE/'no-personal-files'
+    empty.mkdir(mode=0o700,exist_ok=True)
+    real(empty)
+    require(not any(empty.iterdir()), 'Direct queue input must be empty')
+    job = publisher(empty,NAS,STAGE,STATE/'direct',users,
+                    staged_jobs_root=queue/'jobs',staged_files_root=queue/'files',
+                    refresh_command=['/usr/bin/touch',str(STATE/'refresh')], settle_seconds=0)
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = job.process()
+    require(not result['refresh_failed'], 'Refresh signal failed')
+    print('Direct queue published',result.get('jobs_published',0),'errors',result.get('jobs_error',0),flush=True)
+
+
 def worker(users, init, publisher):
     require(os.geteuid() == WORKER_UID and os.getegid()==99, 'Worker must use UID/GID 99')
     if init:
@@ -146,6 +166,15 @@ def worker(users, init, publisher):
         return
     real(STAGE)
     require(STAGE.stat().st_uid==WORKER_UID and STAGE.stat().st_mode & 0o077 == 0, 'Staging permissions changed')
+    plugin = HOME/'direct-publisher.py'
+    if plugin.is_file() and (HOME/'direct-enabled').is_file():
+        try:
+            direct_jobs(users,runpy.run_path(str(plugin))['Publisher'],DATA/'.lab-library-direct-r45')
+        except Exception as exc:
+            print('Direct queue failed:',type(exc).__name__,file=sys.stderr,flush=True)
+            (STATE/'direct-error').touch()
+        else:
+            (STATE/'direct-error').unlink(missing_ok=True)
     ready = []
     for uid in users:
         try:
@@ -195,6 +224,8 @@ def cycle(init=False):
                            cwd='/',env={'PATH':'/usr/bin:/bin'})
     require(child.returncode==0,'Publisher child stopped')
     refresh(users,init)
+    if (HOME/'direct-enabled').is_file():
+        require(not (STATE/'direct-error').exists(), 'Direct queue check failed')
 
 
 def install():

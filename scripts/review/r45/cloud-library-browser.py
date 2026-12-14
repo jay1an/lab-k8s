@@ -1,5 +1,7 @@
 """Run from W1 checkout. Isolated Chromium page upload and publication."""
 import json
+import os
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -57,7 +59,18 @@ def main():
             for _ in range(60):
                 if proc.poll() is not None: break
                 if any(json.loads(p.read_text())['status']=='ready' for p in (st/'jobs').glob('*.json')):
-                    app.run_publisher(c,st)
+                    if '--operator' in sys.argv:
+                        op=runpy.run_path(str(central/'scripts/operations/nextcloud-library-auto.py'))
+                        state=c.root/'local-state'
+                        state.mkdir()
+                        for part in [st,*[st/k for k in ['jobs','files','chunks']]]: part.chmod(0o700)
+                        op['direct_jobs'].__globals__.update(STATE=state, NAS=c.nas, STAGE=c.nas/'.staging', WORKER_UID=os.geteuid())
+                        pub=runpy.run_path(str(app.HERE/'publisher.py'))['Publisher']
+                        op['direct_jobs'](['student1'],pub,st)
+                        assert (state/'refresh').is_file()
+                        c.occ('files:scan','--path=student1/files/datasets')
+                    else:
+                        app.run_publisher(c,st)
                     break
                 time.sleep(.5)
             assert proc.wait(timeout=40)==0

@@ -40,7 +40,7 @@ def props(s, uid, folder):
     return 207, doc.findtext('.//{http://owncloud.org/ns}permissions')
 
 
-def verify(account, roles, before, uploads=None):
+def verify(account, roles, before, uploads=None, direct=False):
     uid = pilot['mapped'](1, account['idp_user_id'])
     def inspect(s, user):
         check(user['id'] == uid and set(user['groups']) == roles, 'Subject or role mismatch')
@@ -57,6 +57,15 @@ def verify(account, roles, before, uploads=None):
             else:
                 check(code == 207 and permissions and 'G' in permissions and
                       not set(permissions).intersection('WCKDNV'), 'Expected read-only DAV folder')
+            if direct:
+                url=nc+'/apps/lab_library/'+folder
+                response=s.get(url,timeout=20,allow_redirects=False)
+                allowed=roles != {teacher}
+                flag='data-allowed="1"' if allowed else 'data-allowed="0"'
+                check(response.status_code==200 and 'id="lab-library-app"' in response.text
+                      and flag in response.text and 'data-library="'+folder+'"' in response.text,
+                      'Unexpected direct page '+folder+' HTTP '+str(response.status_code))
+                print(account['username'],folder,'upload button enabled',allowed)
         if uploads:
             visible = roles != {teacher} and uploads == 'ready'
             for path in ('Library%20Uploads', 'Library%20Uploads/datasets', 'Library%20Uploads/models', 'Library%20Uploads/results'):
@@ -68,7 +77,7 @@ def verify(account, roles, before, uploads=None):
     check(result is not None, 'OIDC login refused')
 
 
-def main(before, uploads=None):
+def main(before, uploads=None, direct=False):
     check(os.geteuid() != 0,'Use the project owner for OIDC checks')
     socket.getaddrinfo = pilot['resolve']
     identities = list(accounts())
@@ -77,7 +86,7 @@ def main(before, uploads=None):
         check(test['username']==pilot['PILOT_NAME'], 'Unexpected acceptance identity')
         identities.append((test,{student}))
     for account,roles in identities:
-        verify(account,roles,before,uploads)
+        verify(account,roles,before,uploads,direct)
     print('PASS: checked',len(identities),'OIDC identities and DAV paths')
 
 
@@ -85,9 +94,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--before',action='store_true')
     parser.add_argument('--uploads',choices=('absent','ready'))
+    parser.add_argument('--direct',action='store_true')
     args = parser.parse_args()
     try:
-        main(args.before,args.uploads)
+        main(args.before,args.uploads,args.direct)
     except RuntimeError as e:
         raise SystemExit(str(e)) from None
     except Exception as e:
