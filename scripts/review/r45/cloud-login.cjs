@@ -14,9 +14,13 @@ let step = 'browser'
 function check(condition) { if (!condition) throw new Error('check failed') }
 
 async function verify() {
-  const account = JSON.parse(fs.readFileSync(path.resolve(__dirname,
-    '../../../target/r44-live.LoLYK9Ot/private/account.json')))
-  check(account.username === 'r44qaabf396')
+  const name=process.argv.find(arg=>arg.startsWith('--member='))?.slice(9) || 'r44qaabf396'
+  check(['r22a','r22b','r44qaabf396'].includes(name))
+  const file=name==='r44qaabf396'?'r44-live.LoLYK9Ot/private/account.json':'prepare-home-r22f/private/accounts.json'
+  const input=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../target',file)))
+  const account=input.accounts ? input.accounts.find(a=>a.username===name) : input
+  check(account.username===name && !account.is_admin)
+  check(name==='r44qaabf396' || !process.argv.includes('--trial-file'))
   const rules = origins.map(o => 'MAP ' + new URL(o).hostname + ' 192.168.1.205').join(',')
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=> !/^(all|https?)_proxy$/i.test(k)))
   const browser = await chromium.launch({executablePath: await chrome.executablePath(),env,
@@ -52,7 +56,7 @@ async function verify() {
       if (url.origin === idp && req.method() === 'POST') secondForm = true
       if (url.origin === cloud && url.pathname === '/apps/user_oidc/code' && url.searchParams.has('code')) callback = true
     })
-    await page.goto(cloud+'/apps/user_oidc/login/1',{waitUntil:'domcontentloaded'})
+    await page.goto(cloud+'/',{waitUntil:'domcontentloaded'})
     console.log('SSO redirects', {auth,callback,secondForm,cloud:new URL(page.url()).origin===cloud})
     check(auth && callback && !secondForm && new URL(page.url()).origin===cloud)
     step = 'Nextcloud identity'
