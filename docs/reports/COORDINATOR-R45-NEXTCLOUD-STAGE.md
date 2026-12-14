@@ -75,3 +75,11 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 用户同意排除 *.apple1ab.site。使用本版 Nextcloud 内置 Guzzle 实测，字面 *.apple1ab.site 不匹配，.apple1ab.site 可匹配 idp.lab 和 cloud.lab 两个子域名，不匹配裸域和相似域名。仅在新域名的 OIDC 登录、回调请求中给 Nextcloud proxyexclude 添加 .apple1ab.site，环境变量仍只补 IdP。按首个空闲索引合并数组，逗号字符串以数据形式转换。使用摘要比对旧值，不打印排除项。登录探测失败仍回退。
 
 8 项单测通过。隔离 Nextcloud 的稀疏数组、命名数组、逗号字符串、null、普通数组分别实测保留旧值和恢复发现请求，回环实例将后缀替换成测试主机 localhost。字符串场景另验登录 303、会话 200。待操作者复用原试点命令，尚未改变现场代理设置。
+
+## R44 现场统一登录试点通过
+
+操作者回传确认原排除列表是四项逗号字符串。仅在登录和回调请求中加入后缀，五项生效，应用发现 200，issuer 匹配。实际回调 https://cloud.lab.apple1ab.site/apps/user_oidc/code，PKCE S256。未分组时回调 403、会话 401；加入学生组后两次回调 303、会话 200，UID 相同、无管理权限。已只读复核客户端启用和唯一回调。请勿重跑首次配置脚本。
+
+统筹在控制节点通过离线 Playwright 和 Chromium 做两次真实浏览器验证。浏览器单独指定三个内网域名解析至 .205，排除了宿主代理环境。先通过 Coder 登录 R44，再进入 Nextcloud provider 1，浏览器完成授权码跳转，无第二次密码提交。Coder ID、Nextcloud 派生 UID、唯一学生组均核对成功。WebDAV PROPFIND 207，第二次使用 --trial-file，在验收账号根目录用随机文件名及 If-None-Match 创建 201，读回 200 内容一致，按 ETag 删除 204。未清空回收站。脚本 scripts/review/r45/cloud-login.cjs 从 target/sso-browser.VJsZ5H3b 运行。
+
+入口仍处于试点。Caddy 配置按 .205/32 放行，本机绑定 .205 和 172.30.10.1 时实测 200，绑定 100.64.0.1 时 403，未验证独立学生设备。公共资料、正式门户入口及多用户开放未验。旧 5 个本地账号和资料未清理。下一步在控制节点终端执行 sudo -v && /usr/bin/python3 -I scripts/operations/nextcloud-legacy-audit.py 只读核对本地管理员、外部挂载及共享文件夹授权范围，脚本已通过模拟数据测试。清理前核对共享归属及应急管理路径。
