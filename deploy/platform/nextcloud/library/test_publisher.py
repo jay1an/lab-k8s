@@ -153,8 +153,56 @@ sys.exit(int(len(p.read_text())==1))
         self.assertEqual(stat.S_IMODE(target.parent.stat().st_mode),0o755)
         self.assertEqual(target.read_bytes(),b"read")
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_pending_refresh_survives_auth_failure_and_empty_group(self):
+        f=Fixture(); f.put("u1","datasets","item",b"done")
+        first=f.make_publisher(["u1"],refresh_command=[sys.executable,"-c","import time; time.sleep(1)"],refresh_timeout=0.1)
+        first.process(); self.assertTrue(first.pending_refresh)
+        # empty group command: publishing stops, but pending refresh still runs and clears.
+        members=f.root/"members.json"; members.write_text("{}")
+        script=f.root/"members.py"; script.write_text("import json,sys;print(json.dumps(json.load(open(sys.argv[1]))))")
+        marker=f.root/"retry-ok"
+        second=f.make_publisher([],submit_members_command=[sys.executable,str(script),str(members)],submit_group="lab-students",
+                                refresh_command=[sys.executable,"-c","open(%r,'w').write('ok')"%str(marker)])
+        f.put("u1","datasets","blocked.bin",b"blocked")
+        result=second.process()
+        self.assertEqual(result["published"],0)
+        self.assertFalse((f.nas/"datasets"/"blocked.bin").exists())
+        self.assertEqual(marker.read_text(),"ok")
+        self.assertFalse(second.pending_refresh)
+        # recovery: membership returns, new upload publishes; successful refresh does not idle.
+        members.write_text(json.dumps({"lab-students":["u1"]}))
+        third=f.make_publisher([],submit_members_command=[sys.executable,str(script),str(members)],submit_group="lab-students",
+                               refresh_command=[sys.executable,"-c","open(%r,'a').write('x')"%str(marker)])
+        self.assertEqual(third.process()["published"],1)
+        self.assertEqual((f.nas/"datasets"/"blocked.bin").read_bytes(),b"blocked")
+        before=marker.read_text(); fourth=f.make_publisher([],submit_members_command=[sys.executable,str(script),str(members)],submit_group="lab-students",
+                                                              refresh_command=[sys.executable,"-c","open(%r,'a').write('x')"%str(marker)])
+        fourth.process(); self.assertEqual(marker.read_text(),before)
+
+    def test_stale_preconstructed_instance_reloads_pending_refresh(self):
+        f=Fixture(); f.put("u1","datasets","item",b"done")
+        marker=f.root/"attempts"
+        hook=[sys.executable,"-c","""
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); p.write_text((p.read_text() if p.exists() else '')+'x')
+sys.exit(int(len(p.read_text())==1))
+""",str(marker)]
+        first=f.make_publisher(["u1"],refresh_command=hook)
+        second=f.make_publisher(["u1"],refresh_command=hook)  # constructed before first writes state
+        first.process(); self.assertEqual(marker.read_text(),"x")
+        second.process(); self.assertEqual(marker.read_text(),"xx")
+        self.assertEqual((f.nas/"datasets"/"item").read_bytes(),b"done")
+
+    def test_conflict_result_is_private_and_contains_no_paths(self):
+        f=Fixture(); target=f.nas/"datasets"/"same.txt"; target.write_bytes(b"old")
+        source=f.put("u1","datasets","same.txt",b"new")
+        self.assertEqual(f.maker.process()["conflict"],1)
+        result=f.inbox/"u1"/"files"/"Library Uploads"/"results"/"datasets"/"same.txt.json"
+        doc=json.loads(result.read_text())
+        self.assertEqual(doc["status"],"conflict"); self.assertEqual(doc["path"],"same.txt")
+        self.assertNotIn(str(f.root),result.read_text()); self.assertNotIn("u2",result.read_text())
+        self.assertEqual(target.read_bytes(),b"old"); self.assertEqual(source.read_bytes(),b"new")
 
 if __name__ == "__main__":
     unittest.main()

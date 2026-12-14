@@ -167,6 +167,47 @@ class Publisher:
                     pass
             raise
 
+    def _write_result(self, uid, library, relative, status, message):
+        try:
+            root = self.inbox_root / uid / INBOX_REL / "results"
+            base = root / library / relative
+            target = base.with_name(base.name + ".json")
+            current = root
+            try:
+                info = os.lstat(current)
+            except FileNotFoundError:
+                os.mkdir(current)
+                os.chmod(current, self.dir_mode)
+                info = os.lstat(current)
+            if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                raise ValueError("result root is not a real directory")
+            for part in (library, *relative.parts[:-1]):
+                current = current / part
+                try:
+                    info = os.lstat(current)
+                except FileNotFoundError:
+                    try:
+                        os.mkdir(current)
+                    except FileExistsError:
+                        pass
+                    os.chmod(current, self.dir_mode)
+                    info = os.lstat(current)
+                if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                    raise ValueError("result parent is not a real directory")
+            payload = {"library": library, "path": str(relative), "status": status, "message": message}
+            with tempfile.NamedTemporaryFile(prefix="result-", dir=target.parent, delete=False) as handle:
+                temp = pathlib.Path(handle.name)
+                handle.write((json.dumps(payload, sort_keys=True) + "\n").encode())
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp, self.file_mode)
+            os.replace(temp, target)
+            if self.refresh_command:
+                self.pending_refresh["result:" + str(target)] = {"at": time.time(), "attempts": 0}
+            log("result", uid=uid, library=library, path=str(relative), status=status)
+        except Exception as error:
+            log("result_error", uid=uid, library=library, error=type(error).__name__)
+
     def publish(self, uid, library, relative, source):
         relative = self._validate_relative(relative)
         source_path = pathlib.Path(source)
@@ -184,6 +225,8 @@ class Publisher:
         if os.path.lexists(target):
             self.state[key] = {"status": "conflict", "source": identity, "target": str(target),
                                "at": time.time()}
+            self._write_result(uid, library, relative, "conflict",
+                               "A file with this name already exists; not published; your upload is retained.")
             self._save_state()
             log("conflict", uid=uid, target=str(target))
             return "conflict"
@@ -196,6 +239,8 @@ class Publisher:
             except FileExistsError:
                 self.state[key] = {"status": "conflict", "source": identity, "target": str(target),
                                    "at": time.time()}
+                self._write_result(uid, library, relative, "conflict",
+                                   "A file with this name already exists; not published; your upload is retained.")
                 self._save_state()
                 log("conflict", uid=uid, target=str(target))
                 return "conflict"
@@ -205,6 +250,8 @@ class Publisher:
                 raise OSError("published target size mismatch")
             self.state[key] = {"status": "published", "source": identity, "target": str(target),
                                "sha256": digest, "at": time.time()}
+            self._write_result(uid, library, relative, "published",
+                               "Published to the public library.")
             if self.refresh_command:
                 self.pending_refresh[str(target)] = {"at": time.time(), "attempts":
                                                      (self.pending_refresh.get(str(target), {}).get("attempts", 0))}
@@ -281,15 +328,16 @@ class Publisher:
                     fcntl.flock(lock_handle, fcntl.LOCK_UN)
 
     def _process_locked(self):
+        # The process lock is acquired before this method: discard state loaded by a possibly
+        # long-lived object and take the latest durable state written by another process.
+        self.state, self.pending_refresh = self._load_state()
         results = {"published": 0, "conflict": 0, "error": 0, "ignored": 0, "already-published": 0,
                     "refresh_pending": 0, "refresh_failed": 0}
         try:
             users = self._authorized_users()
         except Exception as error:
+            users = []
             log("authorized_members_error", error=type(error).__name__)
-            results["refresh_pending"] = len(self.pending_refresh)
-            results["refresh_failed"] = 1 if self.pending_refresh else 0
-            return results
         for uid in users:
             for library in LIBRARIES:
                 root = self.inbox_root / uid / INBOX_REL / library

@@ -188,6 +188,13 @@ raise SystemExit(subprocess.run(sys.argv[2:]).returncode)
         code, body = self.get("student2", "Tmp-Student2-9x", "/remote.php/dav/files/student2/datasets/new.txt")
         self.results["public_new_cross_user"] = code; self.results["public_new_cross_bytes"] = body == b"new-content\n"
         self.results["file_mode"] = oct((self.nas / "datasets" / "new.txt").stat().st_mode & 0o777)
+        # models path, same publisher and read
+        model_new = self.root / "model-new.txt"; model_new.write_text("model-new-content\n")
+        self.results["models_upload"] = self.upload("student1", "Tmp-Student1-9x", "models/model-new.txt", model_new)
+        mp = run([sys.executable, str(LIBRARY / "publisher.py"), "--config", str(self.config), "--once"], cwd=self.instance / "nextcloud")
+        self.results["models_publish_return"] = mp.returncode
+        mcode, mbody = self.get("student1", "Tmp-Student1-9x", "/remote.php/dav/files/student1/models/model-new.txt")
+        self.results["models_public_read"] = mcode; self.results["models_public_bytes"] = mbody == b"model-new-content\n"
         # conflict
         conflict = self.root / "conflict.txt"; conflict.write_text("newer-conflict\n")
         self.upload("student2", "Tmp-Student2-9x", "datasets/new.txt", conflict)
@@ -195,6 +202,15 @@ raise SystemExit(subprocess.run(sys.argv[2:]).returncode)
         self.results["conflict_publish_return"] = cf.returncode
         self.results["conflict_old_bytes_unchanged"] = (self.nas / "datasets" / "new.txt").read_bytes() == b"new-content\n"
         self.results["conflict_source_kept"] = (self.instance / "data/student2/files/Library Uploads/datasets/new.txt").read_bytes() == b"newer-conflict\n"
+        rc, rbody = self.get("student2", "Tmp-Student2-9x", "/remote.php/dav/files/student2/Library%20Uploads/results/datasets/new.txt.json")
+        self.results["conflict_result_code"] = rc
+        try:
+            result_doc = json.loads(rbody)
+        except Exception:
+            result_doc = {}
+        self.results["conflict_result_status"] = result_doc.get("status")
+        self.results["conflict_result_path"] = result_doc.get("path")
+        self.results["conflict_result_no_absolute_path"] = str(self.root) not in rbody.decode(errors="replace") and "student1" not in rbody.decode(errors="replace")
         # papers and partial ignored
         paper = self.root / "paper.txt"; paper.write_text("paper\n")
         self.dav("student1", "Tmp-Student1-9x", "MKCOL", "/remote.php/dav/files/student1/Library%20Uploads/papers")
@@ -220,6 +236,8 @@ raise SystemExit(subprocess.run(sys.argv[2:]).returncode)
         chunk_file = self.root / "chunk0"; chunk_file.write_bytes(chunk_data)
         interrupted_code = self.dav("student1", "Tmp-Student1-9x", "PUT", "/remote.php/dav/uploads/student1/%s/0" % uid, data=chunk_file)
         self.results["chunk_interrupted_put"] = interrupted_code
+        ip = run([sys.executable, str(LIBRARY / "publisher.py"), "--config", str(self.config), "--once"], cwd=self.instance / "nextcloud")
+        self.results["chunk_interrupted_publisher_return"] = ip.returncode
         self.results["chunk_interrupted_target_absent"] = not (self.nas / "datasets" / "chunked.bin").exists()
         self.chunked("student1", "Tmp-Student1-9x", "Library Uploads/datasets/chunked.bin", chunk_data + b"tail", 3, uid + "-done")
         self.results["chunk_move_ok"] = True
@@ -257,6 +275,38 @@ raise SystemExit(subprocess.run(sys.argv[2:]).returncode)
 LIBRARY = Path(__file__).resolve().parent
 
 
+def validate(results):
+    expected = {
+        "http_status": "200", "initial_public_read": 200,
+        "public_put_existing": 403, "public_delete": 403, "public_move": 403, "public_copy": 403,
+        "public_share_create_attempt": "403", "public_old_bytes": True,
+        "upload_new": 201, "public_new_read": 200, "public_new_cross_user": 200,
+        "public_new_cross_bytes": True, "file_mode": "0o644",
+        "models_upload": 201, "models_publish_return": 0, "models_public_read": 200,
+        "models_public_bytes": True, "conflict_publish_return": 0,
+        "conflict_old_bytes_unchanged": True, "conflict_source_kept": True,
+        "conflict_result_code": 200, "conflict_result_status": "conflict",
+        "conflict_result_path": "new.txt", "conflict_result_no_absolute_path": True,
+        "concurrent_conflict_observed": True, "papers_not_public": True, "partial_not_public": True,
+        "chunk_interrupted_target_absent": True, "chunk_interrupted_publisher_return": 0,
+        "chunk_move_ok": True, "chunk_public_read": 200, "chunk_public_bytes": True,
+        "large_upload": 201, "large_publish_return": 0, "large_public_read": 200,
+        "large_size": 104857600, "large_sha_match": True,
+        "refresh_attempts_after_failure": 1, "refresh_attempts_after_restart": 2,
+        "refresh_attempts_after_success": 2,
+        "revoked_publish_return": 0, "revoked_target_absent": True,
+        "concurrent_process_returns": [0, 0],
+    }
+    failures = []
+    for key, want in expected.items():
+        if results.get(key) != want:
+            failures.append("%s=%r (expected %r)" % (key, results.get(key), want))
+    if results.get("concurrent_target") not in ("race-a", "race-b"):
+        failures.append("concurrent_target=%r" % results.get("concurrent_target"))
+    if failures:
+        raise AssertionError("integration checks failed: " + "; ".join(failures))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--review-dir", default=DEFAULT_REVIEW)
@@ -269,6 +319,7 @@ def main():
         if args.output:
             Path(args.output).write_text(text)
         print(text)
+        validate(results)
     finally:
         case.cleanup()
 
