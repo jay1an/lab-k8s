@@ -51,16 +51,41 @@ export function OverviewPage() {
       ) : null}
 
       {cloudDriveConfig().enabled ? (
-        <Section title="实验室网盘" description="个人文件与公共资料使用同一实验室账号；不提供第二套密码，也不替换工作区个人盘。">
+        <Section title="资料与网盘" description="我的文件、公共数据集、公共模型与论文归档使用同一实验室账号；不提供第二套密码，也不替换工作区个人盘。">
           <div className="pool-grid">
             <article className="pool-card">
-              <h3>实验室网盘</h3>
-              <p className="muted small">打开 Nextcloud 查看个人文件；无需再次登录。公共资料上传、毕业论文提交入口待后端开放后显示，本页不承诺尚未上线的功能。</p>
-              <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">打开实验室网盘</a>
+              <h3>我的文件</h3>
+              <p className="muted small">打开 Nextcloud 查看个人文件；同一实验室账号，无需再次登录或另设密码。</p>
+              <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">打开我的文件</a>
+            </article>
+            <article className="pool-card">
+              <h3>公共数据集</h3>
+              {cloudDriveConfig().libraryEnabled ? (
+                <>
+                  <p className="muted small">在对应页面点“上传资料”；后台私有暂存、校验并自动发布。发布后在工作区 <code>/datasets</code> 只读使用，同名冲突保留原件。</p>
+                  <a className="btn btn-primary" href={cloudDriveConfig().datasetsUrl} target="_blank" rel="noopener noreferrer">打开公共数据集</a>
+                </>
+              ) : <p className="muted small">尚未开放；开放后在此显示入口，不提供死链。</p>}
+            </article>
+            <article className="pool-card">
+              <h3>公共模型</h3>
+              {cloudDriveConfig().libraryEnabled ? (
+                <>
+                  <p className="muted small">在对应页面点“上传资料”；后台私有暂存、校验并自动发布。发布后在工作区 <code>/models</code> 只读使用，同名冲突保留原件。</p>
+                  <a className="btn btn-primary" href={cloudDriveConfig().modelsUrl} target="_blank" rel="noopener noreferrer">打开公共模型</a>
+                </>
+              ) : <p className="muted small">尚未开放；开放后在此显示入口，不提供死链。</p>}
+            </article>
+            <article className="pool-card">
+              <h3>论文归档</h3>
+              <p className="muted small">包括毕业论文和已发表的期刊、会议等小论文；可按篇提交。学生只看自己的论文，教师确认归档；论文不进入公共库，学生提交不触发最终归档。</p>
+              {cloudDriveConfig().papersEnabled
+                ? <a className="btn btn-primary" href={cloudDriveConfig().papersUrl} target="_blank" rel="noopener noreferrer">打开论文归档</a>
+                : <p className="muted small">尚未开放；开放后在此显示入口。</p>}
             </article>
             <article className="pool-card">
               <h3>与工作区个人盘的区别</h3>
-              <p className="muted small">工作区个人盘是 <code>/home/&lt;用户名&gt;</code>，用于工作区内的代码和数据，停止或重启工作区后保留；它不等同于实验室网盘的私人文件空间。</p>
+              <p className="muted small">工作区个人盘是 <code>/home/&lt;用户名&gt;</code>，用于工作区内的代码和数据，停止或重启工作区后保留；它不等同于网盘的“我的文件”。</p>
               <p className="muted small">工作区里的 <code>/datasets</code> 和 <code>/models</code> 是只读公共资源，不是个人上传目录。</p>
             </article>
           </div>

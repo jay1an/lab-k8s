@@ -81,6 +81,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const isAdmin = Boolean(me?.subject.is_admin)
   const title = routeTitle(location.pathname)
   const loggingOut = logoutState.status === 'pending'
+  const cloud = cloudDriveConfig()
 
 
   return (
@@ -99,12 +100,21 @@ export function AppShell({ children }: { children?: ReactNode }) {
         <NavSection title={copy.nav.member} items={memberNav} />
         {isAdmin ? <NavSection title={copy.nav.admin} items={adminNav} /> : null}
 
-        {cloudDriveConfig().enabled ? (
+        {cloud.enabled ? (
           <div className="nav-section">
             <p className="nav-title">资料与网盘</p>
-            <a className="nav-link nav-link-external" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">
-              实验室网盘 <span aria-hidden="true">↗</span>
+            <a className="nav-link nav-link-external" href={cloud.url} target="_blank" rel="noopener noreferrer">
+              我的文件 <span aria-hidden="true">↗</span>
             </a>
+            {cloud.libraryEnabled ? (
+              <>
+                <a className="nav-link nav-link-external" href={cloud.datasetsUrl} target="_blank" rel="noopener noreferrer">公共数据集 <span aria-hidden="true">↗</span></a>
+                <a className="nav-link nav-link-external" href={cloud.modelsUrl} target="_blank" rel="noopener noreferrer">公共模型 <span aria-hidden="true">↗</span></a>
+              </>
+            ) : <p className="nav-hint">公共数据集、公共模型尚未开放</p>}
+            {cloud.papersEnabled ? (
+              <a className="nav-link nav-link-external" href={cloud.papersUrl} target="_blank" rel="noopener noreferrer">论文归档 <span aria-hidden="true">↗</span></a>
+            ) : <p className="nav-hint">论文归档尚未开放</p>}
             <p className="nav-hint">使用同一实验室账号，无需另设密码；与工作区个人盘不同。</p>
           </div>
         ) : null}
