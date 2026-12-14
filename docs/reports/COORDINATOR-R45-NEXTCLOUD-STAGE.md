@@ -67,3 +67,11 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 本次在隔离 Nextcloud 34.0.6 中分别仅设置不可达的 HTTPS_PROXY 和仅设置 Nextcloud proxy，两次均复现应用 curl 7、原生直连 200，加入限主机和登录路径的例外后应用恢复 200 并匹配 issuer。Nextcloud proxy 场景另做一次登录，回调 303、会话 200、学生组匹配。7 项单测通过。现场是否有这个代理问题待验证。
 
 复用原试点命令。先对照应用和原生直连。仅当应用 curl 7、有代理、允许本地请求且原生 HTTPS 直连 .205 成功并验证 issuer 时，给 cloud 域名的 OIDC login 与 code 请求追加 idp.lab.apple1ab.site 到代理排除列表。保留既有排除项与 TLS 校验。应用发现复查通过才继续，失败尝试撤回两份试点配置并停用插件。没有改动 Docker 全局代理、网关或 NAS。
+
+## 代理对照现场确认与排除列表修正
+
+现场 nc_proxy=1、env_proxy=0，Nextcloud 连接报 curl 7，同一容器原生直连 .205 返回 200 且 issuer 匹配。前版把排除项限定为从 0 连续编号的 PHP 数组，生成配置前就退出。实际类型尚待回读。插件已停用，Keycloak 客户端禁用、回调为空、五组无成员。
+
+用户同意排除 *.apple1ab.site。使用本版 Nextcloud 内置 Guzzle 实测，字面 *.apple1ab.site 不匹配，.apple1ab.site 可匹配 idp.lab 和 cloud.lab 两个子域名，不匹配裸域和相似域名。仅在新域名的 OIDC 登录、回调请求中给 Nextcloud proxyexclude 添加 .apple1ab.site，环境变量仍只补 IdP。按首个空闲索引合并数组，逗号字符串以数据形式转换。使用摘要比对旧值，不打印排除项。登录探测失败仍回退。
+
+8 项单测通过。隔离 Nextcloud 的稀疏数组、命名数组、逗号字符串、null、普通数组分别实测保留旧值和恢复发现请求，回环实例将后缀替换成测试主机 localhost。字符串场景另验登录 303、会话 200。待操作者复用原试点命令，尚未改变现场代理设置。

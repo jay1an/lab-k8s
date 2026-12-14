@@ -63,10 +63,17 @@ class Pilot(unittest.TestCase):
 
     def test_preserve_exclusions(self):
         config=pilot['direct_config'](dict(next_index=3))
-        self.assertIn(b"[3 => 'idp.lab.apple1ab.site']",config)
-        self.assertNotIn(b'__INDEX__',config)
+        self.assertIn(b"[3 => '.apple1ab.site']",config)
+        self.assertNotIn(b'__EXCLUSIONS__',config)
         with self.assertRaises(RuntimeError):
             pilot['direct_config'](dict(next_index=-1))
+
+    def test_csv_exclusions_are_data(self):
+        existing="localhost,internal.test,quote'and$"
+        config=pilot['direct_config'](dict(next_index=3,csv=existing))
+        self.assertNotIn(existing.encode(),config)
+        self.assertIn(base64.b64encode(existing.encode()),config)
+        self.assertIn(b"['.apple1ab.site']",config)
 
     def test_issuer_guard(self):
         response=Mock(status_code=302,is_redirect=True,headers={'Location':'https://other.invalid/'})

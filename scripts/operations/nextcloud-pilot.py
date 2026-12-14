@@ -180,7 +180,8 @@ $CONFIG = [];
 if (($_SERVER['HTTP_HOST'] ?? '') === 'cloud.lab.apple1ab.site'
     && preg_match('~^/(?:index[.]php/)?apps/user_oidc/(?:login/[0-9]+|code)$~D',
                   explode('?', $_SERVER['REQUEST_URI'] ?? '')[0])) {
-    $CONFIG['proxyexclude'] = [__INDEX__ => 'idp.lab.apple1ab.site'];
+    // Guzzle treats .example.org as subdomains only. A literal *. prefix fails.
+    $CONFIG['proxyexclude'] = __EXCLUSIONS__;
     // Guzzle consults $_SERVER. libcurl also reads the process environment.
     foreach (['NO_PROXY', 'no_proxy'] as $name) {
         $old = (string)($_SERVER[$name] ?? (getenv($name) ?: ''));
@@ -198,9 +199,17 @@ if (($_SERVER['HTTP_HOST'] ?? '') === 'cloud.lab.apple1ab.site'
 
 
 def direct_config(result):
-    index=result['next_index']
-    check(type(index) is int and 0<=index<100000,'Unexpected proxy exclusion list')
-    return DIRECT.replace('__INDEX__',str(index)).encode()
+    index=result.get('next_index')
+    check(type(index) is int and index>=0,'Unexpected proxy exclusion index')
+    # Only a string needs conversion. For arrays, Nextcloud recursively overlays
+    # the new numeric slot and leaves sparse and named entries in place.
+    if 'csv' in result:
+        encoded=base64.b64encode(result['csv'].encode()).decode('ascii')
+        existing=f"explode(',',base64_decode('{encoded}',true))"
+        value=f"array_merge({existing}, ['.apple1ab.site'])"
+    else:
+        value=f"[{index} => '.apple1ab.site']"
+    return DIRECT.replace('__EXCLUSIONS__',value).encode()
 
 
 def client_ok(result):
@@ -243,7 +252,19 @@ foreach (['HTTPS_PROXY','https_proxy','ALL_PROXY','all_proxy'] as $name) {
     if (!empty($_SERVER[$name]) || getenv($name)) $result['env_proxy']=1;
 }
 $exclude=$config->getSystemValue('proxyexclude',[]);
-$result['next_index']=is_array($exclude) && array_is_list($exclude) ? count($exclude) : -1;
+// Guzzle accepts a comma-separated string as well as arrays with arbitrary keys.
+if (is_string($exclude) && $exclude!=='') $result['csv']=$exclude;
+$entries=is_array($exclude) ? $exclude : (isset($result['csv']) ? explode(',',$exclude) : []);
+$result['next_index']=0;
+while (array_key_exists($result['next_index'],$entries)) $result['next_index']++;
+$result['exclude_count']=count($entries);
+$result['exclude_csv']=(int)isset($result['csv']);
+$result['exclude_sparse']=(int)(is_array($exclude) && !array_is_list($exclude));
+$result['previous_hash']=hash('sha256',serialize(array_values($entries)));
+if (end($entries)==='.apple1ab.site') {
+    array_pop($entries);
+    $result['before_suffix_hash']=hash('sha256',serialize(array_values($entries)));
+}
 if (isset($result['curl'])) {
     $c=curl_init($argv[3].'/.well-known/openid-configuration');
     curl_setopt_array($c,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_PROXY=>'',CURLOPT_TIMEOUT=>8,
@@ -266,7 +287,8 @@ def check_client(pid):
         result=json.loads(raw)
         print('Nextcloud HTTP client (CLI)',{k:result[k] for k in
               ('local','status','issuer','policy','curl','nc_proxy','env_proxy',
-               'direct_curl','direct_status','gateway','direct_issuer') if isinstance(result.get(k),int)},flush=True)
+               'direct_curl','direct_status','gateway','direct_issuer',
+               'exclude_count','exclude_csv','exclude_sparse') if isinstance(result.get(k),int)},flush=True)
         return result
     except Exception:
         print('Nextcloud HTTP client check unavailable')
@@ -421,7 +443,10 @@ def main(apply):
         if needs_direct(baseline):
             docker('sh','-ec','umask 027; set -C; cat > "$1"','sh',PROXY_DROP,data=direct_config(baseline))
             direct=True
-            check(client_ok(check_client(pid)), 'IdP-only proxy exclusion did not restore discovery')
+            after=check_client(pid)
+            check(client_ok(after),'OIDC proxy exclusion did not restore discovery')
+            check(after.get('before_suffix_hash')==baseline['previous_hash'],
+                  'Proxy exclusions changed unexpectedly')
             print('Verified direct IdP discovery on OIDC paths only.',flush=True)
         with session() as s:
             s.headers['Accept-Language']='en'
