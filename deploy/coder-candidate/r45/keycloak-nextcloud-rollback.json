@@ -1,0 +1,6 @@
+{
+  "clientId": "nextcloud",
+  "action": "delete only if this exact client was created by this rollout; otherwise restore the reviewed before snapshot",
+  "groups": "delete only the five groups created by this rollout after removing memberships",
+  "coder_client": "must remain unchanged"
+}

@@ -1,0 +1,7 @@
+{
+  "/lab-students": {"plugin_derived": true, "nextcloud_group": "lab-students", "access": "public read-only, own space"},
+  "/lab-teachers": {"plugin_derived": true, "nextcloud_group": "lab-teachers", "access": "public read-only, own space"},
+  "/lab-library-admins": {"plugin_derived": false, "nextcloud_group": "lab-library-admins", "explicit_local": true, "access": "approved public write path; requires /lab-students or /lab-teachers"},
+  "/lab-nextcloud-admins": {"plugin_derived": false, "nextcloud_group": "lab-nextcloud-admins", "explicit_local": true, "access": "eligibility only; actual Nextcloud admin group granted separately; requires student/teacher"},
+  "/lab-platform-admins": {"nextcloud_group": null, "access": "never Nextcloud login/admin"}
+}

@@ -1,0 +1,7 @@
+[
+  {"name":"lab-students","path":"/lab-students","description":"approved students"},
+  {"name":"lab-teachers","path":"/lab-teachers","description":"approved teachers"},
+  {"name":"lab-library-admins","path":"/lab-library-admins","description":"delegated public-data maintainers"},
+  {"name":"lab-nextcloud-admins","path":"/lab-nextcloud-admins","description":"Nextcloud site administrators"},
+  {"name":"lab-platform-admins","path":"/lab-platform-admins","description":"Lab Policy admins; not Nextcloud admins"}
+]
