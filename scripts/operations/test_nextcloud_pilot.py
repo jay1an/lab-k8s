@@ -1,0 +1,42 @@
+import runpy
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+import json
+
+pilot=runpy.run_path(str(Path(__file__).with_name('nextcloud-pilot.py')))
+scope=pilot['enable'].__globals__
+
+
+class Pilot(unittest.TestCase):
+    def test_mount_limits(self):
+        for users,groups in [([],[]),(['subject'],[]),([],['students'])]:
+            with self.assertRaises(RuntimeError):
+                pilot['mount_check']([dict(mount_id=1,applicable_users=users,applicable_groups=groups,
+                                           options={})],'subject','students')
+        pilot['mount_check']([dict(mount_id=1,applicable_users=['legacy'],applicable_groups=[],
+                                   options={})],'subject','students')
+
+    def test_revoke_on_unexpected_role(self):
+        account={'idp_user_id':'sub','username':'member','email':'m@example.invalid'}
+        callback=pilot['NC']+'/apps/user_oidc/code'
+        client={'id':'client','enabled':True,'publicClient':False,'redirectUris':[callback],
+                'attributes':{'pkce.code.challenge.method':'S256'}}
+        api=Mock(return_value=client)
+        login=Mock(side_effect=[None,{'id':pilot['mapped'](1,'sub'),'groups':['admin']}])
+        with patch.dict(scope,login=login,read=Mock(return_value=[])):
+            with self.assertRaisesRegex(RuntimeError,'identity or group'):
+                pilot['enable'](api,client,{'id':'students'},account,1,callback)
+        rollback,remove=api.call_args_list[-2:]
+        self.assertEqual(json.loads(rollback.args[2]),{'enabled':False,'redirectUris':[]})
+        self.assertEqual(remove.args,('DELETE',pilot['REALM']+'/users/sub/groups/students'))
+
+    def test_issuer_guard(self):
+        response=Mock(status_code=302,is_redirect=True,headers={'Location':'https://other.invalid/'})
+        with patch.dict(scope,request=Mock(return_value=response)):
+            with self.assertRaisesRegex(RuntimeError,'Keycloak redirect'):
+                pilot['begin'](Mock(),1)
+
+
+if __name__=='__main__':
+    unittest.main()

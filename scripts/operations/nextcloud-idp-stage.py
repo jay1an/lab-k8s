@@ -21,10 +21,7 @@ def fixture(name):
     return json.loads((CONFIG / ('keycloak-nextcloud-' + name + '.json')).read_text())
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--stage', action='store_true')
-    args = parser.parse_args()
+def admin_api():
     host = resource('service', 'keycloak')['spec']['clusterIP']
     credentials = resource('secret', 'lab-idp-admin')['data']
     form = urlencode(dict(client_id='admin-cli', grant_type='password',
@@ -38,7 +35,7 @@ def main():
             conn.request(method, path, body, headers)
             res = conn.getresponse()
             if res.status not in (200, 201, 204):
-                raise SystemExit(f'{method} {path}: {res.status}')
+                raise RuntimeError(f'{method} {path}: {res.status}')
             raw = res.read()
             return json.loads(raw) if raw else None
         finally:
@@ -47,6 +44,15 @@ def main():
     auth = call('POST', '/realms/master/protocol/openid-connect/token', form)
     headers = {'Authorization': 'Bearer ' + auth['access_token'],
                'Content-Type': 'application/json'}
+
+    return call
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--stage', action='store_true')
+    args = parser.parse_args()
+    call = admin_api()
 
     def clients():
         return {c['clientId']: c for c in call('GET', REALM + '/clients')}

@@ -41,3 +41,13 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 控制节点中央工作树执行 sudo /usr/bin/python3 -I scripts/operations/nextcloud-https.py --apply。使用已经签发的独立证书配置安装及续期回调。仅控制节点 192.168.1.205/32 可通过 Caddy 新域名访问，其他来源对该域名返回 403。原路由保持。Nextcloud 通过专用配置文件追加 trusted_domains，只在 cloud 主机上指定 HTTPS，保留其他主机协议。切换前验证 Caddy，重启后检查门户、IdP、容器发现服务、Nextcloud 状态、HTTPS 跳转和登录页及原后端。检查失败尝试回切并移除本次新增配置，证书保留。成功后从固定哈希离线包预装 user_oidc，检查签名，保持禁用。插件失败保留已验过的控制节点 HTTPS。此步不提供普通用户登录，不更改账号和共享数据。正式登录回调须在 provider 配置后按真实授权请求核对。
 
 隔离验证使用 34.0.6，模拟上游传入 HTTP 协议，localhost 保持 HTTP，新域名转向 https://cloud.lab.apple1ab.site/index.php/login 且登录页 200。缓存插件完整性检查通过。测试证书下的访问范围和模拟失败回退、IdP 脚本回归共 5 项通过。实机安装、Caddy 校验及后续续期尚未验证。
+
+## HTTPS 现场通过，准备单人登录
+
+控制节点执行回传确认独立证书安装和续期钩子登记，当前网关 nextcloud-idp-thfwfgcm，前版 nextcloud-idp-mj41hgsh。正常解析 IdP 成功。user_oidc 已预装，签名通过，保持禁用。统筹独立通过 TLS 复测根路径 302 至同域 HTTPS /login，登录页与状态页 200。真实续期、其他设备登录及 NAS 权限尚未验证。
+
+在中央目录用原用户执行 sudo -v && /usr/bin/python3 -I scripts/operations/nextcloud-pilot.py --apply。脚本只对容器内操作调用 sudo docker，Keycloak 使用当前用户已有的集群配置。默认不传 --apply 只检查。现网客户端禁用且无回调，已只读核实完整组路径、R44 账号及两个登录组为空。现有全员外部挂载会在变更前暂停试点，防止旧资料对新成员可见。未处理旧账号清理。
+
+试点启用插件，通过标准输入注入客户端密钥，按实际授权请求验证 S256 和唯一回调，再启用客户端。先验证无组时登录被拒且不建用户，只把 r44qaabf396 加入 lab-students。用两个独立会话验证对应同一 sub 派生 UID 且只有学生组。异常时尝试关闭客户端、撤销本次授权、停用插件并撤下试点配置。保留 provider 元数据与任何已创建资料。普通设备仍不能从新域名登录。
+
+隔离实测在 target/pilot-oidc.P2Tnrsw1 使用临时 CA、回环 Keycloak 26.8.2、Nextcloud 34.0.6、插件 8.13.0 和合成账号。首次发现 config 文件顺序会影响私有 IdP 访问，已修正为后加载，只匹配 cloud 主机的登录和回调路径。无组回调 403、会话 401，入组后两次 303、会话均 200，UID 与组通过。三项独立测试覆盖挂载范围、错误身份源和越权回退。真实账号尚未执行登录试点。
