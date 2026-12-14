@@ -1,0 +1,76 @@
+"""Run from W2 checkout. Real Nextcloud HTTP, disposable accounts and storage."""
+from pathlib import Path
+import sys, shutil, hashlib, re, json
+import requests
+
+central=Path(__file__).resolve().parents[3]
+sys.path.insert(0,str(central/'deploy/platform/nextcloud/library'))
+from integration_test import Case, DEFAULT_REVIEW
+
+def main():
+    c=Case(DEFAULT_REVIEW)
+    try:
+        c.setup()
+        src=Path('deploy/coder-candidate/r45/thesis/lab_papers')
+        shutil.copytree(src,c.instance/'nextcloud/apps/lab_papers')
+        c.occ('app:enable','lab_papers')
+        for role,user in [('students','student1'),('students','student2'),('teachers','admin')]:
+            gid=hashlib.sha256(('1_0_/lab-'+role).encode()).hexdigest()
+            if user!='student2': c.occ('group:add',gid)
+            c.occ('group:adduser',gid,user)
+        def login(user,pw):
+            s=requests.Session()
+            s.trust_env=False
+            s.headers['Origin']=c.base
+            r=s.get(c.base+'/login',timeout=15)
+            tok=re.search('data-requesttoken="([^"]+)"',r.text)[1]
+            s.post(c.base+'/login',data=dict(user=user,password=pw,requesttoken=tok),headers={'requesttoken':tok},timeout=20)
+            r=s.get(c.base+'/ocs/v2.php/cloud/user?format=json',headers={'OCS-APIRequest':'true'},timeout=15)
+            print(user,'authenticated',r.status_code,flush=True)
+            assert r.json()['ocs']['data']['id']==user
+            return s
+        path=c.base+'/index.php/apps/lab_papers/'
+        def page(s):
+            r=s.get(path,allow_redirects=False,timeout=15)
+            print('paper page',r.status_code,flush=True)
+            assert r.status_code==200 and '论文' in r.text
+            return r.text
+        def token(text):
+            return re.search(r'name="requesttoken" value="([^"]+)"',text)[1]
+        s=login('student1','Tmp-Student1-9x')
+        for category in ('journal','thesis'):
+            r=s.post(path+'submit',data=dict(title='同名论文',category=category,body='正文',requesttoken=token(page(s))),
+                     files={'attachment':('论文 #1.pdf',category.encode())},timeout=20)
+            assert '提交成功' in r.text
+        assert page(s).count('同名论文')>=2
+        assert '同名论文' not in page(login('student2','Tmp-Student2-9x'))
+        teacher=login('admin','R45-Library-Temp-9x')
+        html=page(teacher)
+        ids=set(re.findall(r'/confirm/([a-f0-9]{24})',html))
+        assert len(ids)==2
+        chosen=sorted(ids)[0]
+        for _ in range(2):
+            r=teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)
+            assert r.status_code==200
+            html=page(teacher)
+        receive=c.instance/'data/lab_papers/archive-receive'
+        assert {p.name for p in receive.iterdir()}=={chosen}
+        print('PASS two submissions, one delivery')
+        c.occ('group:removeuser',hashlib.sha256(b'1_0_/lab-students').hexdigest(),'student1')
+        revoked=s.get(path,timeout=15)
+        leaked='同名论文' in revoked.text
+        print('Revoked student still sees submissions:',leaked)
+        (receive/chosen).rename(c.root/'watcher-consumed')
+        teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)
+        again=(receive/chosen).exists()
+        print('Requeued after watcher consumed delivery:',again)
+        assert not leaked and not again
+    finally:
+        log=c.instance/'data/nextcloud.log'
+        if log.exists():
+            for line in log.read_text().splitlines()[-15:]:
+                e=json.loads(line).get('exception',{})
+                if e: print(str(e.get('Message',''))[:150])
+        c.cleanup()
+
+if __name__=='__main__': main()
