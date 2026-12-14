@@ -26,10 +26,10 @@ case "${1:-}" in
     cp -r "$stage/contracts/r45/samples" internal/homebackup/samples
     GOPROXY=off go test -count=1 -v -run '^TestR45ContractReplay$' ./internal/homebackup
     ;;
-  results)
+  results|collector)
     git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
     cd "$stage/services/lab-runtime"
-    cp "$here/results_test.go.txt" internal/homebackup/review_r45_test.go
+    cp "$here/$1_test.go.txt" internal/homebackup/review_r45_test.go
     GOPROXY=off go test -count=1 -v ./internal/homebackup
     ;;
   portal)
@@ -40,5 +40,5 @@ case "${1:-}" in
     cp "$here/portal.test.tsx" src/tests/review-r45.test.tsx
     npm run test -- src/tests/{review-r45,guide,r26-pool,r45-cpu-entry,r45-readiness}.test.tsx
     ;;
-  *) echo "usage: $0 home|results|portal|replay [committed revision] [contract revision for replay]" >&2; exit 2 ;;
+  *) echo "usage: $0 home|results|collector|portal|replay [committed revision] [contract revision for replay]" >&2; exit 2 ;;
 esac

@@ -22,12 +22,15 @@ with tempfile.TemporaryDirectory(dir=repo / "target", prefix="r45-joint-") as pa
     ]:
         sha = subprocess.check_output(["git", "rev-parse", "--verify", ref + "^{commit}"], cwd=repo, text=True).strip()
         print(service, sha, flush=True)
-        with subprocess.Popen(["git", "archive", sha, "services/" + service], cwd=repo, stdout=subprocess.PIPE) as src:
+        paths = ["services/" + service]
+        if service == "lab-policy":
+            paths.append("contracts/r45/samples")
+        with subprocess.Popen(["git", "archive", sha, *paths], cwd=repo, stdout=subprocess.PIPE) as src:
             subprocess.run(["tar", "-x", "-C", stage], stdin=src.stdout, check=True)
             if src.wait():
                 sys.exit("archive failed")
         shutil.copy(here / (probe + "_test.go.txt"), stage / "services" / service / "internal" / package / "r45_joint_test.go")
-    env = dict(os.environ, GOPROXY="off", GOTOOLCHAIN="local", R45_JSON=str(stage / "snapshots.json"))
+    env = dict(os.environ, GOPROXY="off", GOTOOLCHAIN="local", R45_JSON=str(stage / "snapshots.json"), R45_SAMPLES=str(stage / "contracts/r45/samples"))
     def check(service, targets, pattern):
         p = subprocess.run([go, "test", "-v", "-count=1", "-run", pattern, *targets],
                            cwd=stage / "services" / service, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)

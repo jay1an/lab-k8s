@@ -1,0 +1,69 @@
+package homebackup
+
+import (
+	"context"
+	"lab.example.org/lab-runtime/internal/kube"
+	"testing"
+	"time"
+)
+
+type reviewReader struct {
+	KubeReader
+	volumes []map[string]any
+}
+
+func (r reviewReader) ListObjects(ctx context.Context, res kube.Resource, ns, selector string) ([]map[string]any, error) {
+	if res == longhornVolResource {
+		return r.volumes, nil
+	}
+	return r.KubeReader.ListObjects(ctx, res, ns, selector)
+}
+
+func TestR45CollectorBinding(t *testing.T) {
+	const base = "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/"
+	for _, kind := range []string{"uniqueShort", "ambiguousShort", "partialContradiction", "missingItems", "emptyItems", "listFailure"} {
+		t.Run(kind, func(t *testing.T) {
+			objects := collectorObjects()
+			httpStatus := 0
+			var volumes []map[string]any
+			volume := objects[base+"volumes/"+testCR].(map[string]any)
+			switch kind {
+			case "uniqueShort", "ambiguousShort":
+				pv := objects["/api/v1/persistentvolumes/"+testPV].(map[string]any)
+				nestedStringMap(pv, "spec", "csi")["volumeHandle"] = testCR + "-long"
+				volumes = append(volumes, volume)
+				if kind == "ambiguousShort" {
+					extra := collectorObjects()[base+"volumes/"+testCR].(map[string]any)
+					nestedStringMap(extra, "metadata")["name"] = testCR + "-l"
+					nestedStringMap(extra, "metadata")["uid"] = "second"
+					volumes = append(volumes, extra)
+				}
+			case "partialContradiction":
+				binding := nestedStringMap(volume, "status", "kubernetesStatus")
+				delete(binding, "namespace")
+				binding["pvName"] = "another-pv"
+			case "missingItems":
+				delete(objects, base+"backups")
+			case "emptyItems":
+				objects[base+"backups"] = []any{}
+			case "listFailure":
+				httpStatus = 503
+			}
+			client, _ := newFakeKube(t, objects, httpStatus)
+			rec := &reportRecorder{}
+			c := Collector{Reader: reviewReader{client, volumes}, Reporter: rec}
+			obs, err := c.Scan(context.Background(), ScanTarget{OwnerID: testOwner, Namespace: testNS, Claim: testClaim, ObservedAt: time.Date(2026, 12, 14, 2, 0, 0, 0, time.UTC)})
+			if kind == "uniqueShort" || kind == "emptyItems" {
+				want := StateSuccess
+				if kind == "emptyItems" {
+					want = StateUnknown
+				}
+				if err != nil || rec.count() != 1 || obs.State != want {
+					t.Errorf("want one %s, got %s, err=%v", want, obs.State, err)
+				}
+			} else if err == nil || rec.count() != 0 {
+				t.Errorf("expected no report; got %d state=%s err=%v", rec.count(), obs.State, err)
+			}
+		})
+	}
+}
