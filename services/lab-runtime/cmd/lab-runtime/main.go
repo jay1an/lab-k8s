@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"lab.example.org/lab-runtime/internal/controller"
 	"lab.example.org/lab-runtime/internal/decision"
 	"lab.example.org/lab-runtime/internal/expiry"
+	"lab.example.org/lab-runtime/internal/homebackup"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/leader"
 	"lab.example.org/lab-runtime/internal/policy"
@@ -56,17 +58,20 @@ type config struct {
 	policyURL   string
 	policyToken string
 
-	leaseName              string
-	leaseDuration          time.Duration
-	identity               string
-	pilotOwners            string
-	ssdStorageClass        string
-	storagePolicyURL       string
-	storageTokenFile       string
-	workerID               string
-	longhornNamespace      string
-	homeInitImage          string
-	workspacePublicGateway string
+	leaseName                 string
+	leaseDuration             time.Duration
+	identity                  string
+	pilotOwners               string
+	ssdStorageClass           string
+	storagePolicyURL          string
+	storageTokenFile          string
+	homeBackupObserveEnable   bool
+	homeBackupObserveOwners   string
+	homeBackupObserveInterval time.Duration
+	workerID                  string
+	longhornNamespace         string
+	homeInitImage             string
+	workspacePublicGateway    string
 
 	expiryStopEnabled bool
 	expiryInterval    time.Duration
@@ -116,6 +121,23 @@ func run() error {
 			return fmt.Errorf("load storage token: %w", err)
 		}
 		storageClient = policy.New(storageURL, storageToken)
+	}
+
+	var observer *homebackup.Loop
+	if cfg.homeBackupObserveEnable {
+		owners, err := homeBackupObserverConfig(cfg, storageClient)
+		if err != nil {
+			return err
+		}
+		collector := &homebackup.Collector{
+			Reader:            client,
+			Reporter:          homebackup.HTTPReporter{BaseURL: storageClient.BaseURL, Token: storageClient.Token},
+			LonghornNamespace: cfg.longhornNamespace,
+		}
+		observer = &homebackup.Loop{Scanner: collector, Source: policyClient, Owners: owners,
+			Interval: cfg.homeBackupObserveInterval, OnError: func(err error) {
+				logger.Warn("home backup observation failed", "error", err)
+			}}
 	}
 
 	var expiryProcessor *expiry.Processor
@@ -173,12 +195,8 @@ func run() error {
 			RenewInterval: cfg.leaseDuration / 3,
 			Logger:        logger,
 		}
-		runLeader := ctrl.Run
-		if expiryProcessor != nil {
-			runLeader = func(ctx context.Context) error {
-				go expiryLoop(ctx, expiryProcessor, cfg.expiryInterval, logger)
-				return ctrl.Run(ctx)
-			}
+		runLeader := func(leaderCtx context.Context) error {
+			return runLeaderLoops(leaderCtx, observer, expiryProcessor, cfg.expiryInterval, logger, ctrl.Run)
 		}
 		go func() {
 			if err := elector.Run(ctx, runLeader); err != nil && !errors.Is(err, context.Canceled) {
@@ -216,6 +234,57 @@ func run() error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return server.Shutdown(shutdown)
+}
+
+// runLeaderLoops ties optional observer/expiry work to one lease callback. The
+// controller starts immediately; loops run beside it, and all are cancelled
+// before the callback returns so a re-acquired lease cannot create a second
+// observer alongside an old one.
+func runLeaderLoops(leaderCtx context.Context, observer *homebackup.Loop, expiryProcessor *expiry.Processor, expiryInterval time.Duration, logger *slog.Logger, run func(context.Context) error) error {
+	runCtx, cancel := context.WithCancel(leaderCtx)
+	var wg sync.WaitGroup
+	if observer != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := observer.Run(runCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("home backup observation stopped", "error", err)
+			}
+		}()
+	}
+	if expiryProcessor != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			expiryLoop(runCtx, expiryProcessor, expiryInterval, logger)
+		}()
+	}
+	err := run(leaderCtx)
+	cancel()
+	wg.Wait()
+	return err
+}
+
+// homeBackupObserverConfig validates the opt-in observation scope and storage
+// identity. Disabled observation has no requirements and starts no requests.
+func homeBackupObserverConfig(cfg config, storageClient *policy.Client) ([]string, error) {
+	if !cfg.homeBackupObserveEnable {
+		return nil, nil
+	}
+	if cfg.mode != "controller" && cfg.mode != "all" {
+		return nil, errors.New("Home backup observation is only available in controller/all mode")
+	}
+	if cfg.storagePolicyURL == "" || cfg.storageTokenFile == "" || storageClient == nil {
+		return nil, errors.New("Home backup observation requires storage policy URL and storage token")
+	}
+	owners := splitOwners(cfg.homeBackupObserveOwners)
+	if len(owners) == 0 {
+		return nil, errors.New("Home backup observation requires an owner UUID scope")
+	}
+	if cfg.homeBackupObserveInterval <= 0 {
+		return nil, errors.New("Home backup observation interval must be positive")
+	}
+	return owners, nil
 }
 
 // runExpiryOnly is the isolated pilot process. It never starts the shared
@@ -378,6 +447,9 @@ func parseFlags() config {
 	flag.StringVar(&cfg.expiryOwners, "expiry-owners", envOr("LAB_RUNTIME_EXPIRY_OWNERS", ""), "comma separated owner UUIDs allowed to be stopped by the expiry loop")
 	flag.StringVar(&cfg.expiryWorkspaces, "expiry-workspaces", envOr("LAB_RUNTIME_EXPIRY_WORKSPACES", ""), "comma separated workspace UUIDs allowed to be stopped by the expiry loop")
 	flag.StringVar(&cfg.expiryBuilds, "expiry-builds", envOr("LAB_RUNTIME_EXPIRY_BUILDS", ""), "comma separated current build UUIDs allowed to be stopped by the expiry loop")
+	flag.BoolVar(&cfg.homeBackupObserveEnable, "home-backup-observe-enabled", envOr("LAB_HOME_BACKUP_OBSERVE_ENABLED", "") == "1", "enable read-only periodic observation of scheduled Home backups (trial only)")
+	flag.StringVar(&cfg.homeBackupObserveOwners, "home-backup-observe-owners", envOr("LAB_HOME_BACKUP_OBSERVE_OWNERS", ""), "comma separated owner UUIDs observed by the scheduled-backup loop")
+	flag.DurationVar(&cfg.homeBackupObserveInterval, "home-backup-observe-interval", 5*time.Minute, "scheduled-backup observation interval")
 	flag.BoolVar(&cfg.allowHumanAdmins, "allow-human-admins", false, "allow cluster administrators to create workloads in workspace namespaces")
 	flag.BoolVar(&cfg.debug, "debug", false, "debug logging")
 	flag.Parse()

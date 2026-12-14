@@ -101,3 +101,29 @@ Collector binding rules:
   explicit empty array may produce an `unknown` snapshot.
 - The Status→PV/PVC matching is intentionally kept equivalent to the
   controller's Home recurring selection; controller tests remain unchanged.
+
+## Opt-in Runtime loop
+
+`Loop` observes only users in `Owners` whose Home is Ready, auto-backup is
+enabled, and frequency is not `manual`. It calls one `Collector.Scan` per owner
+per round; it never creates a task, changes a schedule or triggers a backup.
+
+Runtime flags (default off):
+
+```text
+--home-backup-observe-enabled=false
+--home-backup-observe-owners=<comma-separated owner UUIDs>
+--home-backup-observe-interval=5m
+# LAB_HOME_BACKUP_OBSERVE_ENABLED=1 enables observation.
+# LAB_HOME_BACKUP_OBSERVE_OWNERS supplies the scope. The interval is CLI-only.
+```
+
+Enabling requires controller/all mode, an explicit owner scope, a storage-only
+policy URL and storage token file. A missing/incomplete config refuses startup.
+Only the lease holder starts the loop. Losing the lease cancels the scan.
+The loop is independent of workspace reconcile and manual backup tasks, so a
+slow scan/409/503 cannot block start/stop or manual backup. It exits on context
+cancellation; scans are serial and cannot overlap. To disable observation, restart
+with --home-backup-observe-enabled=false. Clearing the scope while enabled
+prevents Runtime startup. Reader errors leave the last Policy snapshot intact
+and the loop retries on the next round.
