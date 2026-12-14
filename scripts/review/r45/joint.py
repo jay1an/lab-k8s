@@ -36,9 +36,17 @@ with tempfile.TemporaryDirectory(dir=repo / "target", prefix="r45-joint-") as pa
                            cwd=stage / "services" / service, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
         print(p.stdout, flush=True)
         return p.returncode or int("--- SKIP:" in p.stdout or "--- PASS:" not in p.stdout)
+    collector = stage / "services/lab-runtime/internal/homebackup"
+    scan = (collector / "collect.go").exists()
+    if scan:
+        shutil.copy(here / "scan_test.go.txt", collector / "r45_scan_test.go")
     failed = check("lab-runtime", ["./internal/homebackup"], "^TestR45Joint")
     if not (stage / "snapshots.json").exists():
         sys.exit("no Runtime output")
+    if scan:
+        env["R45_JSON"] += ".scan"
+        if not Path(env["R45_JSON"]).is_file():
+            sys.exit("missing collector HTTP payloads")
     with pg["isolated_postgres"](stage) as (base, _):
         env["LAB_POLICY_TEST_DSN"] = base + "postgres?sslmode=disable"
         failed |= check("lab-policy", ["./internal/httpapi", "./internal/store"], "R45|R21J|R22TwoNewMembers")

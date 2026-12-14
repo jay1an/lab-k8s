@@ -1,0 +1,73 @@
+package homebackup
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Use the actual reporter payloads for the Policy replay when the collector is present.
+func TestR45JointScan(t *testing.T) {
+	reports := make(chan json.RawMessage, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/internal/v1/storage/home/backups/observations" || r.Header.Get("Authorization") != "Bearer fixture-storage" {
+			w.WriteHeader(403)
+			return
+		}
+		var data json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		select {
+		case reports <- data:
+			w.WriteHeader(200)
+		default:
+			w.WriteHeader(409)
+		}
+	}))
+	defer srv.Close()
+	var rows []json.RawMessage
+	for i, state := range []string{"Completed", "Error", "NoNewData", "Skipped"} {
+		objects := collectorObjects()
+		items := objects["/apis/longhorn.io/v1beta2/namespaces/longhorn-system/backups"].([]any)
+		b := items[0].(map[string]any)
+		nestedStringMap(b, "metadata")["uid"] = "uid-" + state
+		nestedStringMap(b, "metadata")["name"] = "backup-" + state
+		status := nestedStringMap(b, "status")
+		status["state"] = state
+		if i > 0 {
+			delete(status, "backupCreatedAt")
+		}
+		if state == "Error" {
+			status["error"] = "redacted-internal-text"
+		}
+		reader, _ := newFakeKube(t, objects, 0)
+		c := Collector{Reader: reader, Reporter: HTTPReporter{BaseURL: srv.URL, Token: "fixture-storage", HTTP: srv.Client()}}
+		_, err := c.Scan(context.Background(), ScanTarget{OwnerID: testOwner, Namespace: testNS, Claim: testClaim, ObservedAt: time.Date(2026, 12, 14, 2, i, 0, 123456000, time.UTC)})
+		if err != nil || len(reports) != 1 {
+			t.Fatalf("scan %s reports=%d err=%v", state, len(reports), err)
+		}
+		data := <-reports
+		if strings.Contains(string(data), "redacted-internal-text") {
+			t.Fatal("raw collector error in POST")
+		}
+		var obs Observation
+		if err := json.Unmarshal(data, &obs); err != nil || obs.Volume != testPV || obs.PVCUID != "pvc-test-uid" || obs.OwnerID != testOwner {
+			t.Fatal("unexpected binding in POST")
+		}
+		rows = append(rows, data)
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("R45_JSON")+".scan", raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}

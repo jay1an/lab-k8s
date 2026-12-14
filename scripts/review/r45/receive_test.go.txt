@@ -31,7 +31,8 @@ func TestR45JointReceive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bind("pv-r45-joint", "pvc-r45-joint")
+	pv, pvc := rows[0]["volume"].(string), rows[0]["pvc_uid"].(string)
+	bind(pv, pvc)
 	session := e.login(t, coder.User{ID: member, Username: "r45joint", Status: "active"})
 	var views []json.RawMessage
 	read := func(state string, confirmed bool) {
@@ -46,7 +47,7 @@ func TestR45JointReceive(t *testing.T) {
 		if !ok || s["state"] != state || (s["last_success_at"] != nil) != confirmed || (data["last_confirmed_success_at"] != nil) != confirmed {
 			t.Errorf("want state=%s confirmed=%v; got scheduled=%v confirmed=%v", state, confirmed, s, data["last_confirmed_success_at"])
 		}
-		for _, field := range []string{"pv-r45-joint", "pvc-r45-joint", "backup_uid", "job_name", "redacted-internal-text"} {
+		for _, field := range []string{pv, pvc, "backup_uid", "job_name", "redacted-internal-text"} {
 			if strings.Contains(string(body), field) {
 				t.Errorf("internal field %s in settings", field)
 			}
@@ -80,7 +81,7 @@ func TestR45JointReceive(t *testing.T) {
 	rows[0]["observed_at"] = "2026-12-14T02:05:00Z"
 	post(rows[0], 200)
 	read("success", true)
-	bind("pv-r45-joint", "pvc-new")
+	bind(pv, "pvc-new")
 	read("unknown", false)
 	post(rows[0], 409)
 	bind("pv-new", "pvc-new")
@@ -102,7 +103,7 @@ func TestR45JointReceive(t *testing.T) {
 		bad["observed_at"] = []string{"2026-12-14T04:00:00Z", "2026-12-14T05:00:00Z", "2026-12-14T06:00:00Z"}[i]
 		bad["job_name"] = rows[0]["job_name"]
 		if i == 0 {
-			bad["job_name"] = "lab-home-11111111111141118111111111111111"
+			bad["job_name"] = "lab-home-" + strings.ReplaceAll(uuid.NewString(), "-", "")
 		} else if i == 2 {
 			bad["run_id"] = "scheduled:" + bad["job_name"].(string) + ":wrong-uid"
 		} else {
