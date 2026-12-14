@@ -33,3 +33,11 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 在中央工作树由操作者执行 sudo /usr/bin/python3 -I scripts/operations/nextcloud-idp-link.py --apply。去掉 --apply 可仅预检。脚本要求实际容器 IP 与连接源地址吻合，两个既有专用路由匹配，发现接口无匹配放行且存在 403 兜底。只克隆本 realm 的发现、证书、用户信息及令牌路由，来源限单个 /32。修改前比较 Compose 展开结果并验证 Caddy。备份旧 Compose、保留旧网关版本，切换会重启网关。指定地址确认 200 且 issuer 一致才更新 app 的 extra_hosts 和当前容器 hosts。重测失败尝试回切。无容器重建，不改 NAS、账号、证书或客户端。容器重建导致 IP 变化时应复核并替换旧 /32。正式接入前仍需处理 ra-web 转发协议、云盘证书安装续期、插件与登录验收。
 
 三项测试通过，含模拟网关失败、DNS 失败及成功，Compose 使用真实 docker compose config，未访问生产 Docker。另用历史隔离 Caddy 样本替换域名、监听地址验证渲染，PHP 探针通过语法检查。实机尚未执行。
+
+## IdP 连接现场通过，HTTPS 待执行
+
+操作员回传 ra-app 的 172.30.10.4/32 已获得两条限方法及路径的后端路由。指定地址由 403 变 200，普通解析由 curl 6 变 200，两次 issuer 均匹配，Coder 与 IdP 探针通过。原网关 lab-legacy-retire-20261211T102643Z，Compose 备份为 /opt/research-archive/docker-compose.yml.before-nextcloud-idp-mj41hgsh。容器地址改变后需要复核来源规则。此处只验证发现服务。
+
+控制节点中央工作树执行 sudo /usr/bin/python3 -I scripts/operations/nextcloud-https.py --apply。使用已经签发的独立证书配置安装及续期回调。仅控制节点 192.168.1.205/32 可通过 Caddy 新域名访问，其他来源对该域名返回 403。原路由保持。Nextcloud 通过专用配置文件追加 trusted_domains，只在 cloud 主机上指定 HTTPS，保留其他主机协议。切换前验证 Caddy，重启后检查门户、IdP、容器发现服务、Nextcloud 状态、HTTPS 跳转和登录页及原后端。检查失败尝试回切并移除本次新增配置，证书保留。成功后从固定哈希离线包预装 user_oidc，检查签名，保持禁用。插件失败保留已验过的控制节点 HTTPS。此步不提供普通用户登录，不更改账号和共享数据。正式登录回调须在 provider 配置后按真实授权请求核对。
+
+隔离验证使用 34.0.6，模拟上游传入 HTTP 协议，localhost 保持 HTTP，新域名转向 https://cloud.lab.apple1ab.site/index.php/login 且登录页 200。缓存插件完整性检查通过。测试证书下的访问范围和模拟失败回退、IdP 脚本回归共 5 项通过。实机安装、Caddy 校验及后续续期尚未验证。
