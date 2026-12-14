@@ -70,6 +70,7 @@ def settings():
 
 
 def restore():
+    require(not (home/'direct-only').exists(),'Roll back retirement first')
     require(backup.is_file() and hashlib.sha256(backup.read_bytes()).hexdigest()==old_digest,
             'No verified operator backup')
     if name in auto['occ']('app:list')['enabled']:

@@ -175,6 +175,9 @@ def worker(users, init, publisher):
             (STATE/'direct-error').touch()
         else:
             (STATE/'direct-error').unlink(missing_ok=True)
+    if (HOME/'direct-only').is_file():
+        require(plugin.is_file() and (HOME/'direct-enabled').is_file(), 'Direct publisher unavailable')
+        return
     ready = []
     for uid in users:
         try:
@@ -205,7 +208,7 @@ def refresh(users, init):
     for uid in users:
         # Only scan the two mounts and dedicated personal inbox, never historical folders.
         names = list(LIBS) if not init else []
-        if init or (inbox(uid).is_dir() and inbox(uid).resolve() == inbox(uid)):
+        if not (HOME/'direct-only').exists() and (init or (inbox(uid).is_dir() and inbox(uid).resolve() == inbox(uid))):
             names.append('Library Uploads')
         for name in names:
             run(*OCC,'files:scan','--path='+uid+'/files/'+name,timeout=1800)
@@ -217,7 +220,8 @@ def cycle(init=False):
     preflight()
     enrolled = json.loads((BASE/'r45-members.json').read_text())
     require(all(re.fullmatch('[0-9a-f]{64}',x) for x in enrolled),'Invalid enrollment')
-    users = sorted(set(enrolled) & set(eligible()))
+    current = eligible()
+    users = current if (HOME/'direct-only').is_file() else sorted(set(enrolled) & set(current))
     require(not init or users==enrolled, 'Membership changed')
     child = subprocess.run([PYTHON,'-IB',str(HOME/'operator.py'),'--init-child' if init else '--child'],
                            input=json.dumps(users), text=True, user=99, group=99, extra_groups=[],
