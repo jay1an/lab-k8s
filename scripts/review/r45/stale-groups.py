@@ -31,3 +31,11 @@ else:
     subprocess.run(["sh", helper], env=env, cwd=tmp, check=True)
     if sorted(json.loads(store.read_text())) != ["teacher", "unrelated-project"]:
         sys.exit("expected removal of the stale student membership only")
+    expected = store.read_bytes()
+    subprocess.run(["sh", helper], env=env, cwd=tmp, check=True)
+    assert store.read_bytes() == expected
+    for case in ({"UID_TO_FIX": "admin"}, {"MANAGED_GIDS": ""}, {"KEEP_GIDS": "outside"}):
+        result = subprocess.run(["sh", helper], env={**env, **case}, cwd=tmp, capture_output=True)
+        if result.returncode == 0 or store.read_bytes() != expected:
+            sys.exit("unsafe group scope accepted")
+    print("repeat, admin refusal, empty scope and invalid keep set PASS")

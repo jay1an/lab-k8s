@@ -23,3 +23,35 @@ func TestR45Evidence(t *testing.T) {
 		})
 	}
 }
+
+// Across different backup IDs a sync is not evidence of a new run.
+func TestR45RunOrder(t *testing.T) {
+	job, vol := base()
+	old := backup("old", "Completed")
+	later := backup("later", "Error")
+	later.BackupCreatedAt = ""
+	later.ObservedAt = "2026-12-14T00:15:00Z"
+	t.Run("failureWithoutCompletionTime", func(t *testing.T) {
+		got := Evaluate(job, vol, []Backup{old, later})
+		if got.State == StateSuccess {
+			t.Errorf("ambiguous run order reported success: %+v", got)
+		}
+	})
+	t.Run("syncIsNotRunTime", func(t *testing.T) {
+		synced := backup("sync-only", "Skipped")
+		synced.BackupCreatedAt = ""
+		synced.LastSyncedAt = "2026-12-15T00:00:00Z"
+		if got := Evaluate(job, vol, []Backup{old, synced}); got.BackupName == synced.Name {
+			t.Errorf("selected by sync time alone: %+v", got)
+		}
+	})
+	t.Run("tie", func(t *testing.T) {
+		failed := backup("failed", "Error")
+		for i := 0; i < 32; i++ {
+			pair := [][]Backup{{old, failed}, {failed, old}}[i%2]
+			if got := Evaluate(job, vol, pair); got.State == StateSuccess {
+				t.Fatalf("conflicting results at same instant reported success: %+v", got)
+			}
+		}
+	})
+}
