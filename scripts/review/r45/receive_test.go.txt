@@ -1,0 +1,99 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/coder"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestR45JointReceive(t *testing.T) {
+	raw, err := os.ReadFile(os.Getenv("R45_JSON"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != 4 {
+		t.Fatalf("invalid Runtime JSON: %v", err)
+	}
+	e := newEnv(t)
+	ctx := context.Background()
+	member := uuid.MustParse(rows[0]["owner_id"].(string))
+	if _, err := e.st.EnsureSubject(ctx, member, "r45joint", ""); err != nil {
+		t.Fatal(err)
+	}
+	readyHome(t, e.st, member)
+	bind := func(volume, pvc string) {
+		if _, err := e.st.Pool().Exec(ctx, `UPDATE homes SET status='READY',volume_name=$2,init_pvc_uid=$3 WHERE coder_user_id=$1`, member, volume, pvc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind("pv-r45-joint", "pvc-r45-joint")
+	session := e.login(t, coder.User{ID: member, Username: "r45joint", Status: "active"})
+	read := func(state string, confirmed bool) {
+		t.Helper()
+		code, body := e.userDo(t, "GET", "/api/v2/lab/platform/me/home/backup-settings", session, nil)
+		var data map[string]any
+		if code != 200 || json.Unmarshal(body, &data) != nil {
+			t.Fatalf("settings %d", code)
+		}
+		s, ok := data["scheduled"].(map[string]any)
+		if !ok || s["state"] != state || (s["last_success_at"] != nil) != confirmed || (data["last_confirmed_success_at"] != nil) != confirmed {
+			t.Errorf("want state=%s confirmed=%v; got scheduled=%v confirmed=%v", state, confirmed, s, data["last_confirmed_success_at"])
+		}
+		for _, field := range []string{"pv-r45-joint", "pvc-r45-joint", "backup_uid", "job_name", "redacted-internal-text"} {
+			if strings.Contains(string(body), field) {
+				t.Errorf("internal field %s in settings", field)
+			}
+		}
+		if data["last_success_at"] != nil || data["active"] != nil || data["latest"] != nil {
+			t.Error("manual fields changed")
+		}
+	}
+	post := func(row map[string]any, want int) {
+		t.Helper()
+		code, body := e.serviceDo(t, "POST", "/internal/v1/storage/home/backups/observations", storageToken, row)
+		if code != want {
+			t.Fatalf("POST %v: got %d want %d: %s", row["state"], code, want, body)
+		}
+	}
+	read("unknown", false)
+	for i, state := range []string{"success", "failed", "no_new_data", "unknown"} {
+		post(rows[i], 200)
+		post(rows[i], 200)
+		read(state, true)
+		t.Logf("Runtime -> Policy -> member %s", state)
+	}
+	post(rows[0], 409)
+	rows[0]["observed_at"] = "2026-12-14T02:05:00Z"
+	post(rows[0], 200)
+	read("success", true)
+	bind("pv-new", "pvc-new")
+	read("unknown", false)
+	post(rows[0], 409)
+	next := rows[1]
+	next["volume"] = "pv-new"
+	next["pvc_uid"] = "pvc-new"
+	next["observed_at"] = "2026-12-14T03:00:00Z"
+	post(next, 200)
+	read("failed", false)
+	for i, kind := range []string{"unrelated-job", "unknown-with-run-id"} {
+		bad := rows[3]
+		bad["volume"] = "pv-new"
+		bad["pvc_uid"] = "pvc-new"
+		bad["observed_at"] = []string{"2026-12-14T04:00:00Z", "2026-12-14T05:00:00Z"}[i]
+		bad["job_name"] = rows[0]["job_name"]
+		if i == 0 {
+			bad["job_name"] = "lab-home-11111111111141118111111111111111"
+		} else {
+			bad["run_id"] = "invented"
+		}
+		code, _ := e.serviceDo(t, "POST", "/internal/v1/storage/home/backups/observations", storageToken, bad)
+		if code < 400 || code >= 500 {
+			t.Errorf("%s: expected 4xx, got %d", kind, code)
+		}
+	}
+}

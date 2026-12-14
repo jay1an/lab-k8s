@@ -1,0 +1,77 @@
+package homebackup
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestR45JointEmit(t *testing.T) {
+	j, v := base()
+	j.OwnerID = "0a985f29-705f-46bb-bf6d-caf0e8915d62"
+	j.Name = "lab-home-" + strings.ReplaceAll(j.OwnerID, "-", "")
+	v.Binding.PVName = "pv-r45-joint"
+	v.Binding.PVCUID = "pvc-r45-joint"
+	digest := sha256.Sum256([]byte(v.Binding.PVCUID))
+	j.Groups = []string{fmt.Sprintf("%s-%x", j.Name, digest[:4])}
+	v.Labels = map[string]string{"recurring-job-group.longhorn.io/" + j.Groups[0]: "enabled", "lab.example/owner-id": j.OwnerID}
+	at := time.Date(2026, 12, 14, 2, 0, 0, 0, time.UTC)
+	var out []Observation
+	for i, state := range []string{"Completed", "Error", "NoNewData", "Skipped"} {
+		b := backup("backup-"+state, state)
+		b.OwnerID = j.OwnerID
+		b.SpecLabels = map[string]string{"RecurringJob": j.Name, "lab.example/owner-id": j.OwnerID}
+		if state == "Error" {
+			b.Error = "redacted-internal-text"
+		}
+		x, err := BuildObservation(j, v, []Backup{b}, at.Add(time.Duration(i)*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, x)
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "redacted-internal-text") {
+		t.Fatal("raw error leaked")
+	}
+	if err := os.WriteFile(os.Getenv("R45_JSON"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("fractional", func(t *testing.T) {
+		b := backup("precise", "Completed")
+		b.OwnerID = j.OwnerID
+		b.SpecLabels = map[string]string{"RecurringJob": j.Name, "lab.example/owner-id": j.OwnerID}
+		b.BackupCreatedAt = at.Add(100 * time.Millisecond).Format(time.RFC3339Nano)
+		x, err := BuildObservation(j, v, []Backup{b}, at.Add(200*time.Millisecond))
+		if err != nil || x.State != "success" {
+			t.Fatalf("valid snapshot lost: %v", err)
+		}
+		scan, err := time.Parse(time.RFC3339, x.ObservedAt)
+		if err != nil || scan.Before(at.Add(100*time.Millisecond)) {
+			t.Errorf("scan truncated before completion: %s", x.ObservedAt)
+		}
+	})
+	for _, kind := range []string{"binding", "owner", "group"} {
+		t.Run(kind, func(t *testing.T) {
+			bad := v
+			switch kind {
+			case "binding":
+				bad.Binding.Volume = "different"
+			case "owner":
+				bad.Labels = map[string]string{"lab.example/owner-id": "other", "recurring-job-group.longhorn.io/" + j.Groups[0]: "enabled"}
+			case "group":
+				bad.Labels = nil
+			}
+			if x, err := BuildObservation(j, bad, nil, at); err == nil {
+				t.Errorf("untrusted binding emitted state %s", x.State)
+			}
+		})
+	}
+}
