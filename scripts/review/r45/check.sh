@@ -15,6 +15,17 @@ case "${1:-}" in
     cp "$here/home_test.go.txt" internal/controller/review_r45_test.go
     GOPROXY=off go test -count=1 -run '^Test(HomeRecurringJobFollowsSettings|R45HomeScheduleSelection|R45UnrelatedPrefix|R45RetainedVolume)$' -v ./internal/controller
     ;;
+  replay)
+    contract="$(git -C "$repo" rev-parse --verify "${3:?pass contract revision}^{commit}")"
+    echo "contract $contract"
+    git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
+    git -C "$repo" archive "$contract" contracts/r45 | tar -x -C "$stage"
+    python3 -B -m unittest discover -s "$stage/contracts/r45" -p 'test_*.py'
+    cd "$stage/services/lab-runtime"
+    cp "$here/contract_test.go.txt" internal/homebackup/review_contract_test.go
+    cp -r "$stage/contracts/r45/samples" internal/homebackup/samples
+    GOPROXY=off go test -count=1 -v -run '^TestR45ContractReplay$' ./internal/homebackup
+    ;;
   results)
     git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
     cd "$stage/services/lab-runtime"
@@ -29,5 +40,5 @@ case "${1:-}" in
     cp "$here/portal.test.tsx" src/tests/review-r45.test.tsx
     npm run test -- src/tests/{review-r45,guide,r26-pool,r45-cpu-entry,r45-readiness}.test.tsx
     ;;
-  *) echo "usage: $0 home|results|portal [committed revision]" >&2; exit 2 ;;
+  *) echo "usage: $0 home|results|portal|replay [committed revision] [contract revision for replay]" >&2; exit 2 ;;
 esac

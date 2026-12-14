@@ -1,0 +1,57 @@
+package homebackup
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+// Replay the two W2 examples as one synthetic storage snapshot. This is not
+// an HTTP client. Policy may receive a resolved snapshot, not the raw events.
+func TestR45ContractReplay(t *testing.T) {
+	read := func(file string) map[string]string {
+		t.Helper()
+		raw, err := os.ReadFile("samples/" + file + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var x map[string]string
+		if err := json.Unmarshal(raw, &x); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	a, b := read("success"), read("failed")
+	for _, field := range []string{"owner_id", "job_name", "pvc_uid", "volume"} {
+		if a[field] == "" || a[field] != b[field] {
+			t.Fatalf("different or empty %s", field)
+		}
+	}
+	job := Job{Name: a["job_name"], OwnerID: a["owner_id"], Groups: []string{"fixture"}}
+	vol := Volume{Name: a["volume"], UID: "fixture", Labels: map[string]string{"recurring-job-group.longhorn.io/fixture": "enabled"},
+		Binding: Binding{Namespace: "fixture", PVCName: "home", PVName: "pv", PVCUID: a["pvc_uid"], Volume: a["volume"]}}
+	row := func(x map[string]string) Backup {
+		return Backup{Name: x["backup_name"], UID: x["backup_uid"], OwnerID: x["owner_id"], VolumeName: x["volume"],
+			SpecLabels: map[string]string{"RecurringJob": x["job_name"]}, State: x["state"], ObservedAt: x["observed_at"], BackupCreatedAt: x["completed_at"]}
+	}
+	success, failed := row(a), row(b)
+	for _, one := range []Backup{success, failed} {
+		if got := Evaluate(job, vol, []Backup{one}); got.State != one.State {
+			t.Fatalf("single %s: %+v", one.State, got)
+		}
+	}
+	left := Evaluate(job, vol, []Backup{failed, success})
+	right := Evaluate(job, vol, []Backup{success, failed})
+	if left != right {
+		t.Fatal("input order changed result")
+	}
+	t.Logf("combined state=%s reason=%s", left.State, left.Reason)
+	if failed.BackupCreatedAt == "" && left.State != StateUnknown {
+		t.Fatal("missing run time should remain ambiguous")
+	}
+	// Positive control: an independently confirmed earlier completion.
+	failed.BackupCreatedAt = "2026-12-13T23:59:00Z"
+	if got := Evaluate(job, vol, []Backup{success, failed}); got.State != StateSuccess {
+		t.Fatalf("known recovery: %+v", got)
+	}
+}
