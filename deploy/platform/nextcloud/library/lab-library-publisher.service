@@ -1,0 +1,22 @@
+[Unit]
+Description=Publish completed Nextcloud Library Uploads into read-only NAS libraries
+After=network-online.target nextcloud.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lab-library-publisher
+Group=lab-library-publisher
+ExecStart=/usr/bin/python3 /usr/local/lib/lab-library/publisher.py --config /etc/lab-library/publisher.json
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/lab-library/nas/.lab-library-staging /srv/lab-library/nas/datasets /srv/lab-library/nas/models /var/lib/lab-library
+ProtectHome=yes
+# The service account needs read access only to the approved upload subtree and
+# write access to the publisher NAS mount; configure ACLs for those paths.
+
+[Install]
+WantedBy=multi-user.target

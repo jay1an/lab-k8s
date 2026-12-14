@@ -1,0 +1,38 @@
+{
+  "environment": "isolated Nextcloud 34.0.6.2, SQLite, PHP 8.3, loopback HTTP; temporary local dirs and users",
+  "public_mounts": [
+    {"mount": "/datasets", "source": "temporary NAS-like dir", "readonly": true, "enable_sharing": false, "filesystem_check_changes": 1},
+    {"mount": "/models", "source": "temporary NAS-like dir", "readonly": true, "enable_sharing": false, "filesystem_check_changes": 1}
+  ],
+  "publisher": {
+    "mode": "one-shot against temporary inbox/nas/staging/state",
+    "only_roots": ["Library Uploads/datasets", "Library Uploads/models"],
+    "atomic": "staging copy fsync + link(2) no-overwrite"
+  },
+  "webdav": {
+    "public_read_student": 200,
+    "public_read_other_student": 200,
+    "public_existing_put": 403,
+    "public_existing_delete": 403,
+    "public_existing_move": 403,
+    "public_existing_copy": 403,
+    "upload_move_into_public": 403,
+    "other_students_upload_folder": 404,
+    "new_upload": 201,
+    "auto_visibility_after_publish_with_check_changes": 200,
+    "manual_scan_visibility": 200,
+    "large_file_bytes": 5242880,
+    "large_file_download_match": true
+  },
+  "publish": {
+    "published_new_nested_large": 3,
+    "conflict_same_name": 1,
+    "public_old_bytes_unchanged": true,
+    "conflict_source_kept": true,
+    "existing_model_unchanged": true,
+    "papers_ignored": true,
+    "partial_part_ignored": true,
+    "nested_directory_created": true
+  },
+  "evidence_cleanup": "temporary HTTP server, DB, users, local dirs removed after capture; no NAS or Coder workspace touched"
+}

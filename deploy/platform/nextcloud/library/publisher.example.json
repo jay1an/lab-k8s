@@ -1,0 +1,9 @@
+{
+  "inbox_root": "/var/lib/nextcloud/data",
+  "nas_root": "/srv/lab-library/nas",
+  "staging_root": "/srv/lab-library/nas/.lab-library-staging",
+  "state_dir": "/var/lib/lab-library/state",
+  "submit_members_command": ["/usr/bin/php", "/var/www/nextcloud/occ", "group:list", "--output=json"],
+  "submit_group": "REPLACE_WITH_ACTUAL_LAB_STUDENTS_GROUP_ID",
+  "settle_seconds": 10
+}
