@@ -312,7 +312,7 @@ def diagnose(pid,errors):
         print('Request diagnostics unavailable')
 
 
-def login(account,pid,callback):
+def login(account,pid,callback,verify_session=None):
     with session() as s:
         url,returned,state=begin(s,pid)
         check(returned==callback,'Callback changed')
@@ -334,7 +334,10 @@ def login(account,pid,callback):
             check(result.status_code==403 and info.status_code in (401,403), 'Unexpected denial response')
             return None
         check(result.status_code==303,'Unexpected successful login status')
-        return info.json()['ocs']['data']
+        user=info.json()["ocs"]["data"]
+        if verify_session is not None:
+            verify_session(s,user)
+        return user
 
 
 def mount_check(mounts,uid,gid):
