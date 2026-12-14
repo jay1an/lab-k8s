@@ -106,16 +106,12 @@ export function AppShell({ children }: { children?: ReactNode }) {
             <a className="nav-link nav-link-external" href={cloud.url} target="_blank" rel="noopener noreferrer">
               我的文件 <span aria-hidden="true">↗</span>
             </a>
-            {cloud.libraryEnabled ? (
-              <>
-                <a className="nav-link nav-link-external" href={cloud.datasetsUrl} target="_blank" rel="noopener noreferrer">公共数据集 <span aria-hidden="true">↗</span></a>
-                <a className="nav-link nav-link-external" href={cloud.modelsUrl} target="_blank" rel="noopener noreferrer">公共模型 <span aria-hidden="true">↗</span></a>
-              </>
-            ) : <p className="nav-hint">公共数据集、公共模型尚未开放</p>}
+            <a className="nav-link nav-link-external" href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} target="_blank" rel="noopener noreferrer">公共数据集 <span aria-hidden="true">↗</span></a>
+            <a className="nav-link nav-link-external" href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} target="_blank" rel="noopener noreferrer">公共模型 <span aria-hidden="true">↗</span></a>
             {cloud.papersEnabled ? (
               <a className="nav-link nav-link-external" href={cloud.papersUrl} target="_blank" rel="noopener noreferrer">论文归档 <span aria-hidden="true">↗</span></a>
-            ) : <p className="nav-hint">论文归档尚未开放</p>}
-            <p className="nav-hint">使用同一实验室账号，无需另设密码；与工作区个人盘不同。</p>
+            ) : <p className="nav-hint">论文归档尚未接入</p>}
+            {cloud.libraryEnabled ? <p className="nav-hint">我的文件使用同一实验室账号；与工作区个人盘不同。</p> : <p className="nav-hint">我的文件使用同一实验室账号；公共数据集/模型在“我的文件”中浏览，与工作区个人盘不同。</p>}
           </div>
         ) : null}
 

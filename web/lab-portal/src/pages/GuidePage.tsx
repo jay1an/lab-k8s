@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { Alert, PageHeader, Section } from "../components/ui";
+import { cloudDriveConfig } from "../lib/cloudDrive";
 
 export function GuidePage() {
   return (
@@ -58,10 +59,17 @@ export function GuidePage() {
 
       <Section title="6. 我的文件、公共数据集、公共模型与论文归档">
         <ol className="plain-list">
-          <li><strong>我的文件</strong>：总览或导航进入，使用同一实验室账号，无需另设密码。用于个人文件，不等同于工作区 <code>/home/&lt;用户名&gt;</code>。</li>
-          <li><strong>公共数据集 / 公共模型</strong>：功能开放后，在对应页面点“上传资料”选择文件；后台私有暂存、校验并自动发布。发布后在工作区 <code>/datasets</code>、<code>/models</code> 只读使用；同名冲突保留原件。未开放时页面会明确显示，不提供入口。</li>
-          <li><strong>论文归档</strong>：包括毕业论文和已发表的期刊、会议等小论文，可按篇提交；学生只看自己的论文，教师确认归档。学生提交不触发最终归档，论文不进入公共库。</li>
-          <li>门户不猜测 Nextcloud 身份，也不转发 token；实际读写和确认权限由网盘端裁决。</li>
+          <li><strong>我的文件</strong>：总览或导航进入，使用同一实验室账号。用于个人文件，不等同于工作区 <code>/home/&lt;用户名&gt;</code>。</li>
+          {cloudDriveConfig().libraryEnabled ? (
+            <li><strong>公共数据集 / 公共模型</strong>：在对应页面点“上传资料”；发布后在工作区 <code>/datasets</code>、<code>/models</code> 只读使用，同名冲突保留原件。上传即公开共享，论文请勿放入公共库。</li>
+          ) : (
+            <li><strong>公共数据集 / 公共模型</strong>：目录内上传页尚未切换。有权限的同学可在“我的文件”根目录的 <code>datasets</code>、<code>models</code> 浏览；上传位置是 <code>Library Uploads/datasets</code> 或 <code>Library Uploads/models</code>，回执在 <code>Library Uploads/results</code>。上传即公开共享，论文请勿放入。是否能访问以网盘内实际权限为准。</li>
+          )}
+          {cloudDriveConfig().papersEnabled ? (
+            <li><strong>论文归档</strong>：包括毕业论文和已发表的期刊、会议等小论文，可按篇提交；学生只看自己的论文，教师确认归档；论文不进入公共库。</li>
+          ) : (
+            <li><strong>论文归档</strong>：尚未接入，当前不能通过门户提交或确认论文；论文不要放入公共数据集或公共模型{cloudDriveConfig().libraryEnabled ? "。" : "或 Library Uploads。"}</li>
+          )}
         </ol>
       </Section>
 

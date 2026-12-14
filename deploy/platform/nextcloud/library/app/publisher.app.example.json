@@ -1,0 +1,12 @@
+{
+  "inbox_root": "/archive-store/nextcloud-data",
+  "nas_root": "/srv/lab-library/nas",
+  "staging_root": "/srv/lab-library/nas/.lab-library-staging",
+  "state_dir": "/var/lib/lab-library/state",
+  "staged_jobs_root": "/var/lib/lab-library-upload/jobs",
+  "staged_files_root": "/var/lib/lab-library-upload/files",
+  "job_ttl_hours": 24,
+  "submit_members_command": ["/usr/bin/php", "/var/www/nextcloud/occ", "group:list", "--output=json"],
+  "submit_group": "REPLACE_WITH_ACTUAL_LAB_STUDENTS_GROUP_ID",
+  "settle_seconds": 10
+}

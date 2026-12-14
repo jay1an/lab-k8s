@@ -1,0 +1,14 @@
+== browser conflict retry ==
+node_rc 0
+{"before":"同名冲突，未发布：conflict.txt（同名文件已存在，未发布；原件保留）重试","after":"同名冲突，未发布：conflict.txt（同名文件已存在，未发布；原件保留）重试","buttons":1}
+
+
+== browser Files/download/retry ==
+R GET /apps/lab_library/js/library.js 200
+R PROPFIND /remote.php/dav/files/student1/datasets/sub/ 207
+rows 2
+downloadEvent true url http://127.0.0.1:37959/index.php/apps/lab_library/datasets?path=sub
+{"datasetsHref":"/index.php/apps/lab_library/datasets?path=sub","modelsHref":"/index.php/apps/lab_library/models","privateLinkCount":0,"downloadBytes":14,"before":"同名冲突，未发布：conflict.txt（同名文件已存在，未发布；原件保留）重试","after":"同名冲突，未发布：conflict.txt（同名文件已存在，未发布；原件保留）重试","retryButtons":1}
+
+
+download_match True

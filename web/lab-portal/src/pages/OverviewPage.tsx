@@ -51,37 +51,51 @@ export function OverviewPage() {
       ) : null}
 
       {cloudDriveConfig().enabled ? (
-        <Section title="资料与网盘" description="我的文件、公共数据集、公共模型与论文归档使用同一实验室账号；不提供第二套密码，也不替换工作区个人盘。">
+        <Section title="资料与网盘" description="我的文件、公共数据集、公共模型与论文归档使用同一实验室账号；不替换工作区个人盘。">
           <div className="pool-grid">
             <article className="pool-card">
               <h3>我的文件</h3>
-              <p className="muted small">打开 Nextcloud 查看个人文件；同一实验室账号，无需再次登录或另设密码。</p>
+              <p className="muted small">打开 Nextcloud 查看个人文件；使用同一实验室账号。</p>
               <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">打开我的文件</a>
             </article>
             <article className="pool-card">
               <h3>公共数据集</h3>
               {cloudDriveConfig().libraryEnabled ? (
                 <>
-                  <p className="muted small">在对应页面点“上传资料”；后台私有暂存、校验并自动发布。发布后在工作区 <code>/datasets</code> 只读使用，同名冲突保留原件。</p>
+                  <p className="muted small">在公共数据集页面点“上传资料”。发布后在工作区 <code>/datasets</code> 只读使用；同名冲突保留原件。</p>
                   <a className="btn btn-primary" href={cloudDriveConfig().datasetsUrl} target="_blank" rel="noopener noreferrer">打开公共数据集</a>
                 </>
-              ) : <p className="muted small">尚未开放；开放后在此显示入口，不提供死链。</p>}
+              ) : (
+                <>
+                  <p className="muted small">目录内上传页尚未切换。有权限的同学可以在“我的文件”的 <code>datasets</code> 浏览；上传位置是 <code>Library Uploads/datasets</code>，回执在 <code>Library Uploads/results</code>。上传即公开共享，论文请勿放入。</p>
+                  <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">到我的文件浏览</a>
+                </>
+              )}
             </article>
             <article className="pool-card">
               <h3>公共模型</h3>
               {cloudDriveConfig().libraryEnabled ? (
                 <>
-                  <p className="muted small">在对应页面点“上传资料”；后台私有暂存、校验并自动发布。发布后在工作区 <code>/models</code> 只读使用，同名冲突保留原件。</p>
+                  <p className="muted small">在公共模型页面点“上传资料”。发布后在工作区 <code>/models</code> 只读使用；同名冲突保留原件。</p>
                   <a className="btn btn-primary" href={cloudDriveConfig().modelsUrl} target="_blank" rel="noopener noreferrer">打开公共模型</a>
                 </>
-              ) : <p className="muted small">尚未开放；开放后在此显示入口，不提供死链。</p>}
+              ) : (
+                <>
+                  <p className="muted small">目录内上传页尚未切换。有权限的同学可以在“我的文件”的 <code>models</code> 浏览；上传位置是 <code>Library Uploads/models</code>，回执在 <code>Library Uploads/results</code>。上传即公开共享，论文请勿放入。</p>
+                  <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">到我的文件浏览</a>
+                </>
+              )}
             </article>
             <article className="pool-card">
               <h3>论文归档</h3>
-              <p className="muted small">包括毕业论文和已发表的期刊、会议等小论文；可按篇提交。学生只看自己的论文，教师确认归档；论文不进入公共库，学生提交不触发最终归档。</p>
-              {cloudDriveConfig().papersEnabled
-                ? <a className="btn btn-primary" href={cloudDriveConfig().papersUrl} target="_blank" rel="noopener noreferrer">打开论文归档</a>
-                : <p className="muted small">尚未开放；开放后在此显示入口。</p>}
+              {cloudDriveConfig().papersEnabled ? (
+                <>
+                  <p className="muted small">包括毕业论文和已发表的期刊、会议等小论文，可按篇提交；学生只看自己的论文，教师确认归档；论文不进入公共库。</p>
+                  <a className="btn btn-primary" href={cloudDriveConfig().papersUrl} target="_blank" rel="noopener noreferrer">打开论文归档</a>
+                </>
+              ) : (
+                <p className="muted small">论文归档尚未接入；当前不能通过门户提交或确认论文。论文不要放入公共数据集或公共模型{cloudDriveConfig().libraryEnabled ? "。" : "或 Library Uploads。"}</p>
+              )}
             </article>
             <article className="pool-card">
               <h3>与工作区个人盘的区别</h3>

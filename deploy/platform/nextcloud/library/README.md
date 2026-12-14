@@ -226,3 +226,127 @@ verifies the public data path/permissions, not the Coder/NAS physical mount.
   `Interrupted GET member/nonmember [404, 404]`, after retry `[200, 404]`, rollback true.
   Evidence: `evidence-r45-first-mount-05.txt`; actual provision options/rollback:
   `evidence-r45-provision-04.json`.
+
+## R45 cloud-09: Nextcloud app direct upload and staged publisher
+
+### App
+
+`app/` is a standalone Nextcloud app `lab_library` (navigation: 公共数据集 / 公共模型):
+
+- Fixed routes `GET /apps/lab_library/datasets` and `GET /apps/lab_library/models` (Nextcloud
+  rewrite mode; with no rewrite use `/index.php/apps/...`). Navigation entries are in
+  `appinfo/info.xml`; a Files-app observer adds an "上传资料" link when browsing
+  `/datasets` or `/models` in Files, without changing Files read-only behavior.
+- Pages use the real Nextcloud login session; API requires the session CSRF token
+  (`requesttoken`). Server group checks use the configured student group
+  (default `sha256("1_0_/lab-students")` for provider 1) or `lab-library-admins`. Ordinary
+  teachers do not pass the check; local emergency admin is not automatically granted.
+- `POST /api/init`, `POST /api/chunk`, `POST /api/complete`, `GET /api/status`,
+  `POST /api/retry` implement chunked upload. The client never supplies UID or absolute path;
+  the library name is limited to `datasets|models` and relative paths are validated server-side.
+  Chunks and assembled source live under the configured private `staging_root` outside every
+  user's file tree. The web process never writes the public NAS library.
+- Success status, conflict status/message and retry are shown in the page; no server path or
+  other user's information is returned. Files and WebDAV browsing remain read-only.
+- Install/configure (root coordinator; no field change by worker):
+
+```sh
+cp -a app /var/www/nextcloud/apps/lab_library
+sudo -u www-data php /var/www/nextcloud/occ app:enable lab_library
+sudo -u www-data php /var/www/nextcloud/occ config:app:set lab_library staging_root --value=/var/lib/lab-library-upload
+sudo -u www-data php /var/www/nextcloud/occ config:app:set lab_library student_group --value=<actual provider student group ID>
+sudo -u www-data php /var/www/nextcloud/occ config:app:set lab_library admin_group --value=lab-library-admins
+```
+
+  `staging_root` must be private to the Nextcloud web identity (UID 99 in the current
+  deployment), outside `nextcloud-data/<uid>/files`, and readable by the publisher service.
+  The publisher needs no public NAS write through the web process; it reads staging and uses
+  its existing same-volume NAS staging and atomic link.
+
+### Publisher job protocol
+
+Add `staged_jobs_root` and `staged_files_root` (and optional `job_ttl_hours`) to the publisher
+config, for example `app/publisher.app.example.json`. The app writes a job JSON under
+`<staging>/jobs/<job-id>.json`, chunks under `<staging>/chunks/<id>/`, and the assembled upload
+under `<staging>/files/<id>`. Publisher processes only jobs whose status is `ready`, only for
+currently authorized group members. It revalidates the relative path, source size/SHA-256,
+publishes through the existing private same-volume staging + atomic link, reads back the target
+digest, and only then deletes the app staging source/chunks. Success/failure/conflict state is
+written back to the job JSON and read by the app status endpoint. Conflict retains the source
+and job for retry; failed/conflict jobs are not auto-deleted. Job JSON is server-side only;
+the app returns only status/message/received counts.
+
+Refresh visibility uses the existing `filesystem_check_changes`/refresh path; the app result is
+not placed in the browser-visible public library. App incomplete uploads older than
+`upload_ttl_seconds` (default 86400) are removed by the app on the next init for that user;
+publisher removes stale `uploading` staging jobs older than `job_ttl_hours` (default 24).
+Only system staging/chunks/jobs are removed, never a user's original files.
+
+### Old Library Uploads transition
+
+- New app uploads do not create or require old `Library Uploads` folders. Keep the existing
+  scheduled publisher and old upload folders during the transition; do not hide a directory that
+  is still publishing.
+- Before stopping the old entry: inventory old folders/results, drain pending jobs, stop the
+  old timer/publisher, confirm no non-empty old directories, then retire only with approval.
+  Never automatically delete non-empty `Library Uploads`, results, conflict sources, or user
+  files. Rollback re-enables the old publisher/config and retains both old and app staging; no
+  automatic deletion of published public files.
+- The app's navigation/Files links remain reachable only while the app is enabled; disabling the
+  app and restoring the previous config is the rollback for the UI.
+
+### App integration command
+
+```sh
+cd deploy/platform/nextcloud/library
+python3 -B app_integration_test.py
+python3 -B -m unittest test_publisher test_provision
+```
+
+`app_integration_test.py` uses the central 34.0.6 prep cache and a temporary SQLite/HTTP
+instance. It tests real app HTTP routes/API with login sessions and CSRF: student upload,
+publisher job handoff, target digest/cleanup, cross-user read, conflict/retry, teacher/revoked
+403, models path, interrupted chunks, 100 MiB (20 chunks), stale upload cleanup and public PUT
+403. A graphical browser binary (chromium/firefox) is not installed in this worker environment;
+the browser UI/JS click-through and real browser login session remain a field/QA check, not
+claimed as tested.
+
+## R45 cloud-10: browser CSRF headers, Files path tracking and retry feedback
+
+- `app/js/library.js` uses `document.head.dataset.requesttoken || OC.requestToken` as the
+  session token. It is sent only in the `requesttoken` header (never URL/log/cross-origin) and
+  the same-origin DAV PROPFIND also sends `X-Requested-With: XMLHttpRequest`; status GET and
+  all POSTs carry the token. CSRF checks and read-only authorization remain enabled.
+- The page reads an optional `?path=...` (safe relative components) from the library link, so a
+  Files subdirectory link opens the app at the same current directory. Downloads use the
+  authenticated same-origin DAV URL with `?download=1` and `download` attribute; the browser
+  session performs the authentication (no token in the URL).
+- `app/js/files.js` recomputes the current `/apps/files` directory on history/popstate/hash/URL
+  changes and periodically: datasets/models links update target and subpath; leaving those
+  mounts or opening a private folder removes the link. It never changes Files read-only
+  permissions.
+- Conflict/failed results attach a retry button that polls `/api/status` after `/api/retry`,
+  updates the displayed status and keeps a new retry button when still conflicting; it does not
+  merely say "requested".
+- Isolated Chromium evidence (central `/tmp/chromium` + Playwright):
+  - central `cloud-library-browser.py`: PROPFIND 207, init/chunk/complete/status 200, published
+    `browser.txt` visible and bytes `browser`.
+  - `browser_extra_test.py`: Files `datasets/sub` link `/index.php/apps/lab_library/datasets?path=sub`;
+    switching to `models` changes link to `/index.php/apps/lab_library/models`; private folder
+    link count 0; authenticated download event 14 bytes and bytes match; conflict retry result
+    remains `同名冲突...` with one retry button after click.
+  - `browser_conflict_test.py`: before/after retry both show conflict status and button remains.
+  Evidence: `evidence-r45-browser-10.txt`.
+- Test commands:
+
+```sh
+cd deploy/platform/nextcloud/library
+NO_PROXY=127.0.0.1 python3 -B browser_extra_test.py
+NO_PROXY=127.0.0.1 python3 -B browser_conflict_test.py
+NO_PROXY=127.0.0.1 python3 -IB /home/jay1an/coder/development/scripts/review/r45/cloud-library-browser.py
+```
+
+The browser scripts use only temporary instances and do not change old timers, field data or
+production configuration. The `browser_extra_test.py` download click uses a DOM click on the
+authenticated download anchor because Playwright's locator click waits on the Nextcloud download
+navigation; the observed browser download event and byte comparison are real.

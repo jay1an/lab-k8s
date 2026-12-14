@@ -37,7 +37,8 @@ def validate_tree(root):
 class Publisher:
     def __init__(self, inbox_root, nas_root, staging_root, state_dir, submit_users,
                  refresh_command=None, settle_seconds=10, refresh_timeout=300,
-                 file_mode=0o644, dir_mode=0o755, submit_members_command=None, submit_group=None):
+                 file_mode=0o644, dir_mode=0o755, submit_members_command=None, submit_group=None,
+                 staged_jobs_root=None, staged_files_root=None, job_ttl_hours=24):
         if file_mode & ~0o777 or dir_mode & ~0o777:
             raise ValueError("file_mode/dir_mode must be permission bits")
         self.inbox_root = validate_tree(inbox_root)
@@ -76,6 +77,11 @@ class Publisher:
         self.submit_group = submit_group
         if self.submit_group is not None and not safe_component(self.submit_group):
             raise ValueError("submit_group must be a safe group id")
+        self.staged_jobs_root = pathlib.Path(staged_jobs_root) if staged_jobs_root else None
+        self.staged_files_root = (pathlib.Path(staged_files_root) if staged_files_root else
+                                  (self.staged_jobs_root.parent / "files" if self.staged_jobs_root else None))
+        self.staged_chunks_root = (self.staged_jobs_root.parent / "chunks" if self.staged_jobs_root else None)
+        self.job_ttl_hours = float(job_ttl_hours)
         self._seen = {}
 
     def _load_state(self):
@@ -208,7 +214,7 @@ class Publisher:
         except Exception as error:
             log("result_error", uid=uid, library=library, error=type(error).__name__)
 
-    def publish(self, uid, library, relative, source):
+    def publish(self, uid, library, relative, source, write_result=True):
         relative = self._validate_relative(relative)
         source_path = pathlib.Path(source)
         source_info = os.lstat(source_path)
@@ -225,8 +231,10 @@ class Publisher:
         if os.path.lexists(target):
             self.state[key] = {"status": "conflict", "source": identity, "target": str(target),
                                "at": time.time()}
-            self._write_result(uid, library, relative, "conflict",
-                               "A file with this name already exists; not published; your upload is retained.")
+            if write_result:
+                if write_result:
+                    self._write_result(uid, library, relative, "conflict",
+                                       "A file with this name already exists; not published; your upload is retained.")
             self._save_state()
             log("conflict", uid=uid, target=str(target))
             return "conflict"
@@ -239,8 +247,9 @@ class Publisher:
             except FileExistsError:
                 self.state[key] = {"status": "conflict", "source": identity, "target": str(target),
                                    "at": time.time()}
-                self._write_result(uid, library, relative, "conflict",
-                                   "A file with this name already exists; not published; your upload is retained.")
+                if write_result:
+                    self._write_result(uid, library, relative, "conflict",
+                                       "A file with this name already exists; not published; your upload is retained.")
                 self._save_state()
                 log("conflict", uid=uid, target=str(target))
                 return "conflict"
@@ -250,8 +259,9 @@ class Publisher:
                 raise OSError("published target size mismatch")
             self.state[key] = {"status": "published", "source": identity, "target": str(target),
                                "sha256": digest, "at": time.time()}
-            self._write_result(uid, library, relative, "published",
-                               "Published to the public library.")
+            if write_result:
+                self._write_result(uid, library, relative, "published",
+                                   "Published to the public library.")
             if self.refresh_command:
                 self.pending_refresh[str(target)] = {"at": time.time(), "attempts":
                                                      (self.pending_refresh.get(str(target), {}).get("attempts", 0))}
@@ -317,6 +327,118 @@ class Publisher:
         log("refresh", returncode=0, pending=0)
         return True
 
+    @staticmethod
+    def _write_json(path, data):
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+
+    def _job_update(self, job_path, job, status, message):
+        job["status"] = status
+        job["message"] = message
+        job["updated_at"] = time.time()
+        self._write_json(job_path, job)
+
+    def _process_staged_jobs(self, users, results):
+        if not self.staged_jobs_root or not users or not self.staged_jobs_root.is_dir():
+            return
+        allowed = set(users)
+        for job_path in sorted(self.staged_jobs_root.iterdir()):
+            if not job_path.name.endswith(".json") or job_path.is_symlink() or not job_path.is_file():
+                continue
+            try:
+                job = json.loads(job_path.read_text())
+                job_id = job_path.name[:-5]
+                uid = job.get("uid")
+                if not isinstance(uid, str) or not safe_component(uid) or not isinstance(job_id, str) or not safe_component(job_id):
+                    continue
+                # Only the approved uploader can cause a staged job to be considered.
+                if uid not in allowed:
+                    continue
+                status = job.get("status")
+                age = time.time() - float(job.get("updated_at", job.get("created_at", 0)))
+                if status == "uploading" and age > self.job_ttl_hours * 3600:
+                    chunks = self.staged_chunks_root / job_id if self.staged_chunks_root else None
+                    if chunks and chunks.exists() and not chunks.is_symlink():
+                        shutil.rmtree(chunks, ignore_errors=True)
+                    source = self.staged_files_root / job_id if self.staged_files_root else None
+                    if source and (source.is_symlink() or source.is_file()):
+                        source.unlink(missing_ok=True)
+                    job_path.unlink(missing_ok=True)
+                    results["jobs_cleaned"] = results.get("jobs_cleaned", 0) + 1
+                    log("staged_job_cleaned", job_id=job_id)
+                    continue
+                if status != "ready":
+                    continue
+                library = job.get("library")
+                if library not in LIBRARIES:
+                    self._job_update(job_path, job, "failed", "invalid library")
+                    results["jobs_error"] = results.get("jobs_error", 0) + 1
+                    continue
+                directory = job.get("path") or ""
+                name = job.get("name") or ""
+                try:
+                    if not safe_component(name):
+                        raise ValueError("invalid filename")
+                    if directory:
+                        relative = self._validate_relative(pathlib.Path(directory) / name)
+                    else:
+                        relative = self._validate_relative(name)
+                except ValueError:
+                    self._job_update(job_path, job, "failed", "invalid path")
+                    results["jobs_error"] = results.get("jobs_error", 0) + 1
+                    continue
+                source = self.staged_files_root / job_id if self.staged_files_root else None
+                if not source or source.is_symlink() or not source.is_file():
+                    self._job_update(job_path, job, "failed", "staged upload is unavailable")
+                    results["jobs_error"] = results.get("jobs_error", 0) + 1
+                    continue
+                expected_sha = job.get("sha256")
+                digest = hashlib.sha256()
+                with open(source, "rb") as source_handle:
+                    for block in iter(lambda: source_handle.read(1024 * 1024), b""):
+                        digest.update(block)
+                digest = digest.hexdigest()
+                if not expected_sha or digest != expected_sha:
+                    self._job_update(job_path, job, "failed", "staged upload digest mismatch")
+                    results["jobs_error"] = results.get("jobs_error", 0) + 1
+                    continue
+                try:
+                    outcome = self.publish(uid, library, relative, source, write_result=False)
+                except Exception as error:
+                    self._job_update(job_path, job, "failed", "publication failed; retry is safe")
+                    results["jobs_error"] = results.get("jobs_error", 0) + 1
+                    log("staged_job_error", job_id=job_id, error=type(error).__name__)
+                    continue
+                target = self.nas_root / library / relative
+                if outcome in ("published", "already-published") and target.is_file():
+                    target_hash = hashlib.sha256()
+                    with open(target, "rb") as target_handle:
+                        for block in iter(lambda: target_handle.read(1024 * 1024), b""):
+                            target_hash.update(block)
+                    target_digest = target_hash.hexdigest()
+                    if target_digest == expected_sha:
+                        self._job_update(job_path, job, "published", "已发布")
+                        source.unlink(missing_ok=True)
+                        chunks = self.staged_chunks_root / job_id if self.staged_chunks_root else None
+                        if chunks and chunks.exists() and not chunks.is_symlink():
+                            shutil.rmtree(chunks, ignore_errors=True)
+                        results["jobs_published"] = results.get("jobs_published", 0) + 1
+                        log("staged_job_published", job_id=job_id)
+                    else:
+                        self._job_update(job_path, job, "failed", "target digest mismatch; staging retained")
+                        results["jobs_error"] = results.get("jobs_error", 0) + 1
+                elif outcome == "conflict":
+                    self._job_update(job_path, job, "conflict", "同名文件已存在，未发布；原件保留")
+                    results["jobs_conflict"] = results.get("jobs_conflict", 0) + 1
+                else:
+                    self._job_update(job_path, job, "failed", "publication did not complete")
+                    results["jobs_error"] = results.get("jobs_error", 0) + 1
+            except Exception:
+                log("staged_job_read_error", path=str(job_path))
+                continue
+
     def process(self):
         with _PROCESS_LOCK:
             lock_path = self.state_dir / "process.lock"
@@ -376,6 +498,7 @@ class Publisher:
                             log("error", uid=uid, path=str(source), error=type(error).__name__)
                             continue
                         results[outcome] = results.get(outcome, 0) + 1
+        self._process_staged_jobs(users, results)
         if self.pending_refresh:
             results["refresh_pending"] = len(self.pending_refresh)
             if not self._refresh():
@@ -393,6 +516,8 @@ def main():
     parser.add_argument("--submit-user", action="append")
     parser.add_argument("--submit-members-command", nargs="+")
     parser.add_argument("--submit-group")
+    parser.add_argument("--staged-jobs-root")
+    parser.add_argument("--staged-files-root")
     parser.add_argument("--refresh-command", nargs="+")
     parser.add_argument("--refresh-command-json", help="JSON argv list, avoiding --flags in argparse")
     parser.add_argument("--settle-seconds", type=float)
@@ -412,7 +537,9 @@ def main():
                                   config.get("refresh_command"), config.get("settle_seconds", 10),
                                   config.get("refresh_timeout", 300), int(config.get("file_mode", 0o644), 8) if isinstance(config.get("file_mode"), str) else config.get("file_mode", 0o644),
                                   config.get("dir_mode", 0o755),
-                                  config.get("submit_members_command"), config.get("submit_group"))
+                                  config.get("submit_members_command"), config.get("submit_group"),
+                                  config.get("staged_jobs_root"), config.get("staged_files_root"),
+                                  config.get("job_ttl_hours", 24))
         else:
             required = ["inbox_root", "nas_root", "staging_root", "state_dir"]
             missing = [key for key in required if not getattr(args, key)]
@@ -428,7 +555,8 @@ def main():
             publisher = Publisher(args.inbox_root, args.nas_root, args.staging_root, args.state_dir,
                                   args.submit_user or [], refresh,
                                   args.settle_seconds if args.settle_seconds is not None else 10,
-                                  300, 0o644, 0o755, args.submit_members_command, args.submit_group)
+                                  300, 0o644, 0o755, args.submit_members_command, args.submit_group,
+                                  args.staged_jobs_root, args.staged_files_root)
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
         raise SystemExit("configuration refused: " + str(error))
     if args.once:

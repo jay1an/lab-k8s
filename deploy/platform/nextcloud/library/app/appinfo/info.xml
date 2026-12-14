@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<info xmlns="http://owncloud.org/ns" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://owncloud.org/ns http://owncloud.org/ns/info.xsd">
+  <id>lab_library</id>
+  <name>公共资料库</name>
+  <summary>浏览公共数据集和模型并提交新资料</summary>
+  <description>Public datasets and models browser and upload entry point.</description>
+  <version>1.0.0</version>
+  <licence>AGPL</licence>
+  <author>Lab</author>
+  <namespace>LabLibrary</namespace>
+  <category>files</category>
+  <dependencies>
+    <nextcloud min-version="30" max-version="34"/>
+    <php min-version="8.2"/>
+  </dependencies>
+  <navigation>
+    <id>lab_library_datasets</id>
+    <name>公共数据集</name>
+    <route>lab_library.page.datasets</route>
+    <icon>dataset.svg</icon>
+    <type>link</type>
+    <order>20</order>
+  </navigation>
+  <navigation>
+    <id>lab_library_models</id>
+    <name>公共模型</name>
+    <route>lab_library.page.models</route>
+    <icon>model.svg</icon>
+    <type>link</type>
+    <order>21</order>
+  </navigation>
+</info>
