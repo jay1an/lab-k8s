@@ -55,3 +55,40 @@ func TestR45RunOrder(t *testing.T) {
 		}
 	})
 }
+
+// A conflict must be relevant to this binding and the newest observation.
+func TestR45SupersededConflict(t *testing.T) {
+	job, vol := base()
+	old := backup("old", "Completed")
+	failed := backup("failed", "Error")
+	current := backup("current", "Completed")
+	current.BackupCreatedAt = "2026-12-14T01:00:00Z"
+	check := func(t *testing.T, records []Backup) {
+		t.Helper()
+		got := Evaluate(job, vol, records)
+		if got.State != StateSuccess || got.BackupUID != current.UID {
+			t.Fatalf("unique latest completion was lost: state=%s reason=%s", got.State, got.Reason)
+		}
+	}
+	t.Run("olderTie", func(t *testing.T) {
+		for i := 0; i < 32; i++ {
+			check(t, []Backup{old, failed, current})
+			check(t, []Backup{current, failed, old})
+		}
+	})
+	t.Run("newerObservationOfSameUID", func(t *testing.T) {
+		a, b := old, failed
+		a.UID, b.UID = current.UID, current.UID
+		a.Name, b.Name = current.Name, current.Name
+		a.ObservedAt, b.ObservedAt = old.BackupCreatedAt, old.BackupCreatedAt
+		check(t, []Backup{current, a, b})
+		check(t, []Backup{a, b, current})
+	})
+	t.Run("unrelatedManualConflict", func(t *testing.T) {
+		a, b := old, failed
+		a.SpecLabels, b.SpecLabels = nil, nil
+		a.UID, b.UID = "manual-uid", "manual-uid"
+		a.Name, b.Name = "manual", "manual"
+		check(t, []Backup{a, b, current})
+	})
+}
