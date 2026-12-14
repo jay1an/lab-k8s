@@ -69,3 +69,35 @@ parser, decides whether a snapshot is stale/conflicting).
 `Binding.Volume == Volume.Name`, the current group selected, and a trusted owner;
 otherwise it returns an error and sends nothing. `observed_at`/`completed_at` use
 UTC microsecond precision; a completion later than the scan is not success.
+
+## Isolated collector (not wired)
+
+`Collector.Scan` reads the current PVC/PV/Longhorn volume/RecurringJob and lists
+Backup objects through a fakeable `KubeReader`. It derives the stable job name and
+the owner+PVC-UID group, requires the current volume to carry that group, then calls
+`BuildObservation` once and sends exactly one `Reporter` POST to
+`/internal/v1/storage/home/backups/observations`.
+
+- A read error, missing/inconsistent owner/PVC/PV/volume/job binding, or wrong
+  group returns an error and sends nothing, so a partial scan cannot overwrite the
+  last Policy snapshot.
+- A successfully read empty Backup list is a trusted scan and may produce an
+  `unknown` snapshot with no run identity.
+- Manual same-volume backups and old-volume records are filtered by the parser.
+- Retries reuse the caller's scan time; HTTP 409/503 is propagated, not swallowed.
+- `HTTPReporter` requires an explicit storage bearer token; it has no runtime-token
+  fallback and never logs response bodies.
+- The collector is exercised only with fake Kubernetes/loopback HTTP. It is not
+  installed in Reconcile and does not change RBAC, schedules, NAS or clusters.
+
+Collector binding rules:
+
+- Shortened Longhorn names are accepted only from exactly one candidate whose
+  `status.kubernetesStatus` namespace/PVC/PV all match the current binding.
+  Multiple candidates, or any provided binding field that contradicts the
+  current PVC/PV/namespace, abort the scan.
+- `ListObjectsPresent` distinguishes a successful empty `items: []` from
+  `items: null`/missing. The latter is a read failure and sends nothing; only an
+  explicit empty array may produce an `unknown` snapshot.
+- The Status→PV/PVC matching is intentionally kept equivalent to the
+  controller's Home recurring selection; controller tests remain unchanged.

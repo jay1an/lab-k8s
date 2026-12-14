@@ -296,6 +296,32 @@ func (c *Client) ListObjects(ctx context.Context, r Resource, namespace, labelSe
 	return list.Items, nil
 }
 
+// ListObjectsPresent distinguishes a missing/null items response from a
+// successfully read empty array. Callers must not treat absence as empty.
+func (c *Client) ListObjectsPresent(ctx context.Context, r Resource, namespace, labelSelector string) ([]map[string]any, bool, error) {
+	path := pathFor(r, namespace, "")
+	if labelSelector != "" {
+		path += "?labelSelector=" + url.QueryEscape(labelSelector)
+	}
+	status, data, err := c.do(ctx, http.MethodGet, path, "", nil)
+	if err != nil {
+		return nil, false, err
+	}
+	if status < 200 || status >= 300 {
+		return nil, false, statusError("GET", path, status, data)
+	}
+	var list struct {
+		Items *[]map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, false, fmt.Errorf("decode %s: %w", path, err)
+	}
+	if list.Items == nil {
+		return nil, false, nil
+	}
+	return *list.Items, true, nil
+}
+
 // PatchObject applies a JSON merge patch.
 func (c *Client) PatchObject(ctx context.Context, r Resource, namespace, name string, patch map[string]any) (map[string]any, error) {
 	body, err := json.Marshal(patch)
