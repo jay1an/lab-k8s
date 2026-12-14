@@ -1,5 +1,6 @@
 """Control-node-only OIDC pilot. Run as the project owner after sudo -v."""
 import argparse
+import base64
 import hashlib
 import html
 import json
@@ -90,10 +91,51 @@ def request(s,url,body=None):
     return response
 
 
+def advertised(page,pid):
+    # Only accept the two local route shapes. Never follow an arbitrary form URL.
+    candidates=[html.unescape(page)]
+    for v in re.findall(r'<input\b[^>]*\bid="initial-state-[^"]+"[^>]*\bvalue="([^"]+)"',page):
+        try:
+            candidates.append(base64.b64decode(v,validate=True).decode())
+        except ValueError:
+            continue
+    for item in candidates:
+        match=re.search(r'(/(?:index[.]php/)?apps/user_oidc/login/'+str(int(pid))+r')(?=[?"\s&]|$)',
+                        item.replace(r'\/','/'))
+        if match:
+            return match[1]
+    return None
+
+
+def failure_type(r):
+    body=html.unescape(r.text).lower()
+    if 'could not reach the openid connect provider' in body:
+        return 'discovery-unreachable'
+    if 'there is no such openid connect provider' in body:
+        return 'unknown-provider'
+    if 'page not found' in body or '未找到页面' in body:
+        return 'page-not-found'
+    return 'unclassified'
+
+
 def begin(s,pid):
+    page=request(s,NC+'/login')
+    path=advertised(page.text,pid) if page.status_code==200 else None
+    print('Login page HTTP',page.status_code,'advertised entry',path or 'not detected',flush=True)
+    paths=[path] if path else []
     for prefix in ('','/index.php'):
-        r=request(s,NC+prefix+'/apps/user_oidc/login/'+str(pid))
+        route=prefix+'/apps/user_oidc/login/'+str(pid)
+        if route not in paths:
+            paths.append(route)
+    errors=[]
+    for path in paths:
+        r=request(s,NC+path)
         if r.status_code==404:
+            reason=failure_type(r)
+            print('HTTP 404',path,reason,flush=True)
+            errors.append((reason,r.headers.get('X-Request-ID','')))
+            if reason in ('discovery-unreachable','unknown-provider'):
+                break
             continue
         url=r.headers.get('Location','')
         check(r.is_redirect and url.partition('?')[0]==ISS+'/protocol/openid-connect/auth',
@@ -105,7 +147,82 @@ def begin(s,pid):
         check(callback in (NC+'/apps/user_oidc/code',NC+'/index.php/apps/user_oidc/code'),
               'Unexpected callback')
         return url,callback,q['state']
-    raise RuntimeError('Login routes missing')
+    diagnose(pid,errors)
+    raise RuntimeError('OIDC redirect unavailable. See checks above.')
+
+
+# Classify only records for these requests inside ra-app. No log contents leave it.
+LOG_CHECK = r"""
+$ids=array_slice($argv,1);
+$file=getenv('NC_LOG_PATH');
+$fp=@fopen($file,'rb');
+if (!$fp) {echo "log-unavailable";exit;}
+if (fstat($fp)['size']>1048576) fseek($fp,-1048576,SEEK_END);
+$codes=[];
+while (($line=fgets($fp))!==false) {
+    $row=json_decode($line,true);
+    if (!in_array($row['reqId']??null,$ids,true)) continue;
+    $codes[]='matched';
+    if (str_contains($line,'LocalServerException')) $codes[]='local-address-policy';
+    if (str_contains($line,'Could not reach the provider')) $codes[]='discovery-failed';
+    if (preg_match('/cURL error ([0-9]{1,3})/i',$line,$m)) $codes[]='curl-'.$m[1];
+    if (preg_match('/\\b([45][0-9]{2}) (Forbidden|Not Found|Unauthorized|Bad Gateway)/i',$line,$m)) $codes[]='http-'.$m[1];
+    if (str_contains($line,'RouteNotFound')) $codes[]='route-missing';
+}
+echo implode(',',array_unique($codes)) ?: 'no-match';
+"""
+
+
+CLIENT_CHECK = r"""
+chdir('/var/www/html');
+$_SERVER['SCRIPT_FILENAME']=getcwd().'/occ';
+$_SERVER['SCRIPT_NAME']='/occ';
+$_SERVER['HTTP_HOST']=$argv[1];
+$_SERVER['REQUEST_URI']=$argv[2];
+define('OC_CONSOLE',true);
+require_once 'lib/base.php';
+$config=\OCP\Server::get(\OCP\IConfig::class);
+$result=['local'=>(int)$config->getSystemValueBool('allow_local_remote_servers',false)];
+try {
+    $h=\OCP\Server::get(\OCP\Http\Client\IClientService::class)->newClient();
+    $r=$h->get($argv[3].'/.well-known/openid-configuration',['timeout'=>8,'allow_redirects'=>false]);
+    $result['status']=$r->getStatusCode();
+    $result['issuer']=(int)((json_decode($r->getBody(),true)['issuer']??'')===$argv[3]);
+} catch (Throwable $e) {
+    $result['policy']=(int)($e instanceof \OCP\Http\Client\LocalServerException);
+    $result['status']=(int)$e->getCode();
+    if (preg_match('/cURL error ([0-9]{1,3})/i',$e->getMessage(),$m)) $result['curl']=(int)$m[1];
+}
+echo json_encode($result);
+"""
+
+
+def check_client(pid):
+    try:
+        raw=docker('php','-r',CLIENT_CHECK,urlsplit(NC).netloc,
+                   '/index.php/apps/user_oidc/login/'+str(int(pid)),ISS)
+        result=json.loads(raw)
+        print('Nextcloud HTTP client (CLI)',{k:result[k] for k in
+              ('local','status','issuer','policy','curl') if isinstance(result.get(k),int)},flush=True)
+    except Exception:
+        print('Nextcloud HTTP client check unavailable')
+
+
+def diagnose(pid,errors):
+    check_client(pid)
+    try:
+        routes=read('router:list','user_oidc')
+        print('Registered login route',any(row.get('route')=='user_oidc.login.login' for row in routes),
+              'provider id',pid,flush=True)
+        ids=[value for _,value in errors if re.fullmatch('[a-zA-Z0-9_-]{8,96}',value)]
+        if ids:
+            directory=occ('config:system:get','datadirectory')
+            log=occ('config:system:get','logfile','--default-value='+directory+'/nextcloud.log')
+            result=docker('sh','-ec','export NC_LOG_PATH="$1"; shift; exec php -r "$@"',
+                          'probe',log,LOG_CHECK,*ids)
+            print('Request diagnostics',result if re.fullmatch('[a-z0-9,-]{1,180}',result) else 'unavailable')
+    except Exception:
+        print('Request diagnostics unavailable')
 
 
 def login(account,pid,callback):
@@ -234,7 +351,9 @@ def main(apply):
               all(settings[k] is True for k in ('uniqueUid','groupProvisioning','restrictLoginToGroups',
                                                'forbidLoginWithoutGroup')), 'Unsafe provider mapping')
         pid=int(provider['id'])
+        print('Configured provider',pid,'app',read('app:list')['enabled'].get('user_oidc'),flush=True)
         with session() as s:
+            s.headers['Accept-Language']='en'
             _,callback,_=begin(s,pid)
         print('Verified callback',callback,'PKCE S256, provider',pid,flush=True)
         enable(api,client,groups[GROUP],account,pid,callback)
@@ -242,6 +361,8 @@ def main(apply):
         try:
             if enabled:
                 occ('app:disable','user_oidc')
+                check('user_oidc' in read('app:list')['disabled'],'Plugin rollback requires attention')
+                print('user_oidc disabled after unsuccessful pilot',flush=True)
         finally:
             if installed:
                 docker('unlink',DROP)

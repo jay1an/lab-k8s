@@ -1,3 +1,4 @@
+import base64
 import runpy
 import unittest
 from pathlib import Path
@@ -30,6 +31,25 @@ class Pilot(unittest.TestCase):
         rollback,remove=api.call_args_list[-2:]
         self.assertEqual(json.loads(rollback.args[2]),{'enabled':False,'redirectUris':[]})
         self.assertEqual(remove.args,('DELETE',pilot['REALM']+'/users/sub/groups/students'))
+
+    def test_advertised_entry(self):
+        entry='/index.php/apps/user_oidc/login/12'
+        state=base64.b64encode(json.dumps({'href':entry}).encode()).decode()
+        page=f'<input id="initial-state-core-login" value="{state}">'
+        self.assertEqual(pilot['advertised'](page,12),entry)
+        self.assertIsNone(pilot['advertised'](page,1))
+
+    def test_discovery_failure_is_not_missing_route(self):
+        page=Mock(status_code=200,text='<a href="/index.php/apps/user_oidc/login/1">')
+        error=Mock(status_code=404,text='Could not reach the OpenID Connect provider.',
+                   headers={'X-Request-ID':'testrequest'})
+        req=Mock(side_effect=[page,error])
+        diag=Mock()
+        with patch.dict(scope,request=req,diagnose=diag):
+            with self.assertRaisesRegex(RuntimeError,'OIDC redirect unavailable'):
+                pilot['begin'](Mock(),1)
+        self.assertEqual(req.call_args.args[1],pilot['NC']+'/index.php/apps/user_oidc/login/1')
+        diag.assert_called_once_with(1,[('discovery-unreachable','testrequest')])
 
     def test_issuer_guard(self):
         response=Mock(status_code=302,is_redirect=True,headers={'Location':'https://other.invalid/'})
