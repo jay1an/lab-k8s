@@ -25,3 +25,11 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 实机 ra-web 上游 app 对应 ra-app（UID 99，34.0.6，PostgreSQL）。5 个数据库账号、2 个用户目录、1 个全局外部挂载，groupfolders 已启用，user_oidc 未安装。数据位于可写 /archive-store/nextcloud-data，另有只读 /archive-ro。未删除账号或文件。
 
 容器 gethostbyname 原样返回 idp 域名，发现服务失败。内网 DNS .205 直查返回 .205，控制节点指定地址并校验 HTTPS 得到 200。已观察到签发进程运行后退出，结果待终端确认。新增 scripts/operations/nextcloud-link-check.sh 仅检查签发状态、代理头、Compose 和容器内 DNS 对照，不申请证书。Bash、PHP 与 Python 语法通过，待实机执行。cloud 网关尚未安装证书。
+
+## 证书已签发，准备修复 IdP 连接
+
+用户回传 cloud.lab.apple1ab.site 单域证书，叶证书链校验 OK，有效至 2027-03-14 05:40:57 UTC。尚未挂载至网关。ra-app 普通查询 curl=6，指定 192.168.1.205 后 TLS 通过但 HTTP 403。控制节点直连 IdP 仍为 200。历史 Caddy 有按源地址限制的 OIDC 专用路由与 403 兜底，实际生效配置需由控制节点核验。
+
+在中央工作树由操作者执行 sudo /usr/bin/python3 -I scripts/operations/nextcloud-idp-link.py --apply。去掉 --apply 可仅预检。脚本要求实际容器 IP 与连接源地址吻合，两个既有专用路由匹配，发现接口无匹配放行且存在 403 兜底。只克隆本 realm 的发现、证书、用户信息及令牌路由，来源限单个 /32。修改前比较 Compose 展开结果并验证 Caddy。备份旧 Compose、保留旧网关版本，切换会重启网关。指定地址确认 200 且 issuer 一致才更新 app 的 extra_hosts 和当前容器 hosts。重测失败尝试回切。无容器重建，不改 NAS、账号、证书或客户端。容器重建导致 IP 变化时应复核并替换旧 /32。正式接入前仍需处理 ra-web 转发协议、云盘证书安装续期、插件与登录验收。
+
+三项测试通过，含模拟网关失败、DNS 失败及成功，Compose 使用真实 docker compose config，未访问生产 Docker。另用历史隔离 Caddy 样本替换域名、监听地址验证渲染，PHP 探针通过语法检查。实机尚未执行。
