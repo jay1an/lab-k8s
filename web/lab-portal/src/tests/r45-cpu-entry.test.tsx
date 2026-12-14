@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../App";
 
@@ -17,7 +17,11 @@ describe("R45 CPU 首次创建入口", () => {
     enter("/lab/requests/new?pool=cpu&mode=fixture&persona=onboarding");
     render(<App />);
     expect(await screen.findByText("暂时无法创建 CPU 工作区")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "查看个人磁盘" })).toHaveAttribute("href", "/storage");
+    const storage = screen.getByRole("link", { name: "查看个人磁盘" });
+    expect(storage).toHaveAttribute("href", "/lab/storage");
+    fireEvent.click(storage);
+    expect((await screen.findAllByRole("heading", { name: /个人磁盘/ })).length).toBeGreaterThan(0);
+    expect(window.location.pathname).toBe("/lab/storage");
     expect(screen.queryByRole("link", { name: "创建工作区" })).not.toBeInTheDocument();
   });
 

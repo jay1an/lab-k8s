@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import type { Home, Pool, Tier } from '../api/types'
 import { describePoolRequirement } from '../api/client'
 import { formatBytes, formatDateTime, formatDuration, formatLimit, homeStatusLabel, poolLabel, UNKNOWN } from '../lib/format'
@@ -243,7 +244,7 @@ export function PoolCard({ pool, tier, onRequest, cpuCreateHref, authorized, gpu
       ) : null}
       <div className="pool-actions">
         {isCpu && cpuBlocker ? (
-          <p className="pool-note" role="status">{cpuBlocker} <a href="/storage">查看个人磁盘</a></p>
+          <p className="pool-note" role="status">{cpuBlocker} <Link to="/storage">查看个人磁盘</Link></p>
         ) : isCpu && !closed && requirement !== 'approval' && cpuCreateHref ? (
           <a className="btn btn-primary" href={cpuCreateHref}>{copy.pools.createWorkspace}</a>
         ) : !isCpu && !closed && authorized && gpuCreateHref ? (

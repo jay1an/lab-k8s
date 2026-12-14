@@ -1,5 +1,9 @@
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
+  return { ...actual, Link: ({ to, ...props }: { to: string } & Record<string, unknown>) => <a href={to} {...props} /> }
+})
 import { render, screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { PoolCard } from '../components/HomeCard'
 import type { Pool } from '../api/types'
 

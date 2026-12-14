@@ -63,3 +63,23 @@
 - 全部 **163 passed / 17 skipped**；类型 0；生产构建通过；
 - 中央 `check.sh portal d7bca93`：review-r45 6 项 + guide 1 项 + r26-pool 6 项，
   **13/13 通过**。
+
+## 第六次复审：个人磁盘路由（`f5be7186`）
+
+- 总览 CPU 卡、申请页 CPU 卡、`?pool=cpu` 直达提示的“查看个人磁盘”全部改为
+  门户 `<Link to="/storage">`，保留 basename `/lab`、返回历史与预览身份；
+- 删除 `submit()` 内误插入的重复“未就绪”区块；
+- 目标测试逐一点击并验证实际进入 `/lab/storage` 页面；
+- `/templates` 与 `/workspaces` 仍交官方 Coder，不改门户路径；
+- 保留实验室账号/VPN 指南原文，不带入资料库、不改视觉。
+
+验证：
+
+- Chromium 133.0.6943.0 中央浏览器脚本：
+  - disk `/` → `/lab/storage` PASS；
+  - disk `requests/new` → `/lab/storage` PASS；
+  - disk `requests/new?pool=cpu` → `/lab/storage` PASS；
+  - 键盘跳过 CPU 后进入标准 GPU；就绪夹具刷新后两处创建到拦截的 `/templates`；
+  - basic 键盘、指南、运行/停止夹具、连接面板、reload PASS。
+- 中央 `check.sh portal f5be7186`：5 个文件、**18/18 通过**；
+- 本地 **163 passed / 17 skipped**；typecheck 0；生产构建检查通过。
