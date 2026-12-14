@@ -13,6 +13,7 @@ for f in "$home/acme.sh" /etc/lab-net/dnspod.env; do
 done
 if ! test -s "$bundle/fullchain.cer"; then
     log=$(mktemp /root/nextcloud-issue.XXXXXXXX)
+    echo 'Requesting cloud certificate via DNSPod. Waiting for DNS validation; do not re-run.'
     if ! (
         set -a
         . /etc/lab-net/dnspod.env

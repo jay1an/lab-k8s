@@ -19,3 +19,9 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 操作者回传的 8080 入口为 ra-web，镜像 nginx:1.27-alpine。首次检查在代理层误用 www-data 失败，未执行 occ。修订后的 nextcloud-inspect.py 按 Nginx 上游、共享网络、别名和 PHP 文件选择容器，采用配置文件属主 UID。代理模拟测试通过，真实隔离 Nextcloud 34.0.6 的 occ 统计、配置和外部挂载命令通过。现网 PHP 容器与身份服务连通性仍待回传。
 
 操作者确认本机 acme.sh 使用 DNSPod DNS-01 和 Let's Encrypt，已核对 /etc/cron.d/lab-acme 每日 03:15 调用包装脚本。新增 nextcloud-cert-stage.sh 仅申请并校验独立 cloud 证书，遇已有完整链直接校验，不重签。脚本两层 Bash 语法通过，尚未执行签发。待网关接入时再配置证书安装、权限和续期钩子。现有门户与 VPS 不在修改范围。
+
+## 代理后端已定位
+
+实机 ra-web 上游 app 对应 ra-app（UID 99，34.0.6，PostgreSQL）。5 个数据库账号、2 个用户目录、1 个全局外部挂载，groupfolders 已启用，user_oidc 未安装。数据位于可写 /archive-store/nextcloud-data，另有只读 /archive-ro。未删除账号或文件。
+
+容器 gethostbyname 原样返回 idp 域名，发现服务失败。内网 DNS .205 直查返回 .205，控制节点指定地址并校验 HTTPS 得到 200。已观察到签发进程运行后退出，结果待终端确认。新增 scripts/operations/nextcloud-link-check.sh 仅检查签发状态、代理头、Compose 和容器内 DNS 对照，不申请证书。Bash、PHP 与 Python 语法通过，待实机执行。cloud 网关尚未安装证书。
