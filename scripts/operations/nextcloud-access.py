@@ -1,8 +1,7 @@
-"""Enable one lab browser for the existing student pilot. Never delete accounts or files."""
+"""Match the Coder LAN and Tailscale ranges for the existing student pilot. Never delete accounts or files."""
 import argparse
 import copy
 import fcntl
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -18,31 +17,61 @@ HOST, IP = cloud['CLOUD'], cloud['IP']
 ENTRY = '/apps/user_oidc/login/1'
 
 
-def device_range(value):
-    addr = ipaddress.IPv4Address(value)
-    check(any(addr in ipaddress.ip_network(n) for n in ('192.168.1.0/24','100.64.0.0/10'))
-          and str(addr) not in (IP,'192.168.1.0','192.168.1.1','192.168.1.255',
-                                '100.64.0.0','100.64.0.1','100.127.255.255'),
-          'Use the individual lab LAN or Tailscale IPv4 of the browser device')
-    return str(addr)+'/32'
+CODER = 'coder.lab.apple1ab.site'
+TAIL = '100.64.0.1'
 
 
-def render(original, device):
-    config=copy.deepcopy(original)
-    server,=[s for s in config['apps']['http']['servers'].values() if s.get('listen')==[IP+':443']]
-    route,deny=server['routes'][:2]
-    check(route=={**cloud['gateway']['cloud_route'](),
-                  'match':[{'host':[HOST],'remote_ip':{'ranges':[IP+'/32']}}]}
-          and deny=={'match':[{'host':[HOST]}],'terminal':True,
-                     'handle':[{'handler':'static_response','status_code':403}]},
+def portal_ranges(server):
+    # Only the web portal route, never the broader set of all gateway sources.
+    matches = [m for r in server['routes'] for m in r.get('match', [])
+               if CODER in m.get('host', []) and '/lab/*' in m.get('path', [])
+               and len(r.get('handle', [])) == 1 and r['handle'][0]['handler'] == 'reverse_proxy']
+    check(len(matches) == 1, 'Expected one Coder /lab/* reverse proxy match')
+    match = matches[0]
+    check(set(match) == {'host', 'path', 'remote_ip'} and set(match['remote_ip']) == {'ranges'},
+          'Review additional Coder portal conditions before rollout')
+    ranges = match['remote_ip']['ranges']
+    expected = {'192.168.1.0/24', '100.64.0.0/10'}
+    check(set(ranges) in (expected, expected | {IP+'/32'}), 'Unexpected Coder LAN/Tailscale ranges')
+    return list(ranges)
+
+
+def render(original):
+    config = copy.deepcopy(original)
+    server, = [s for s in config['apps']['http']['servers'].values() if s.get('listen') == [IP+':443']]
+    route, deny = server['routes'][:2]
+    check(route == {**cloud['gateway']['cloud_route'](),
+                   'match':[{'host':[HOST],'remote_ip':{'ranges':[IP+'/32']}}]}
+          and deny == {'match':[{'host':[HOST]}],'terminal':True,
+                       'handle':[{'handler':'static_response','status_code':403}]},
           'Cloud routes changed; no switch')
-    route['match'][0]['remote_ip']['ranges'].append(device_range(device))
-    # Redirect only the new HTTPS hostname. Local emergency login stays on .205.
-    server['routes'].insert(0,{'match':[{'host':[HOST],'method':['GET','HEAD'],
-        'path':['/login','/index.php/login'],'remote_ip':{'ranges':[device_range(device)]}}],
-        'handle':[{'handler':'static_response','status_code':302,'headers':{
-            'Location':[ENTRY], 'Cache-Control':['no-store']}}],'terminal':True})
+    ranges = portal_ranges(server)
+    route['match'][0]['remote_ip']['ranges'] = ranges
+    # Keep the emergency login form on the controller. The regular entry uses Keycloak.
+    local = {'remote_ip':{'ranges':[IP+'/32']}}
+    login = {'host':[HOST], 'path':['/login','/index.php/login']}
+    server['routes'][:0] = [
+        {'match':[{**login,'method':['GET','HEAD'],'remote_ip':{'ranges':ranges},
+                   'not':[{**local,'query':{'direct':['1']}}]}],
+         'handle':[{'handler':'static_response','status_code':302,
+                    'headers':{'Location':[ENTRY],'Cache-Control':['no-store']}}],'terminal':True},
+        {'match':[{**login,'method':['POST'],'not':[local]}],
+         'handle':[{'handler':'static_response','status_code':403}],'terminal':True},
+    ]
     return config
+
+
+def verify_access():
+    for source in (IP, TAIL):
+        for host, path, expected in ((CODER,'/lab/',200), (link['HOST'],link['DISCOVERY'],200),
+                                     (HOST,'/status.php',200), (HOST,'/login',302)):
+            reply = link['run']('curl','--noproxy','*','--max-time','8','-sS',
+                '--interface','host!'+source,'--resolve',host+':443:'+IP,'-o','/dev/null',
+                '-w','%{http_code}|%{redirect_url}','https://'+host+path)
+            code, target = reply.split('|',1)
+            check(code==str(expected) and (expected!=302 or target==cloud['URL']+ENTRY),
+                  f'{source} {host}{path} returned unexpected status or redirect: {code}')
+        print('PASS local source',source,'portal, IdP, cloud and login redirect',flush=True)
 
 
 def read(*args):
@@ -101,6 +130,7 @@ def apply(base,dest,members,admin,student):
         switched=True
         link['switch'](dest)
         verify()
+        verify_access()
     except BaseException:
         steps=[]
         if switched:
@@ -120,20 +150,20 @@ def main(args):
     current=link['CURRENT']
     base=current.resolve(strict=True)
     check(current.is_symlink() and base.parent==link['RELEASES'] and base.stat().st_uid==0,'Unexpected gateway')
-    cfg=render(json.loads((base/'caddy.json').read_text()),args.device)
+    cfg=render(json.loads((base/'caddy.json').read_text()))
     members,admin,student=inventory()
     cloud['verify']()
-    print('Verified pilot baseline. Plan: disable four local members, keep local admin, default OIDC, add',device_range(args.device),flush=True)
+    server, = [s for s in cfg['apps']['http']['servers'].values() if s.get('listen') == [IP+':443']]
+    print('Verified pilot. Disable four legacy members, retain admin, match Coder:',portal_ranges(server),flush=True)
     if args.apply:
         dest=link['stage'](base,cfg)
         print('Previous gateway',base,flush=True)
         apply(base,dest,members,admin,student)
-        print('PASS: four local members disabled, administrator and student retained, OIDC redirect and emergency form checked. Test from device.')
+        print('PASS: four local members disabled, administrator and student retained, OIDC redirect and emergency form checked. Test from the LAN and Tailscale.')
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--device',required=True)
     parser.add_argument('--apply',action='store_true')
     args=parser.parse_args()
     check(os.geteuid()==0,'Run from the host terminal with sudo')
