@@ -1,0 +1,25 @@
+package homebackup
+
+import "testing"
+
+func TestR45Evidence(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*Job, *Volume, *Backup)
+	}{
+		{"missingPVCUID", func(_ *Job, v *Volume, _ *Backup) { v.Binding.PVCUID = "" }},
+		{"wrongBoundVolume", func(_ *Job, v *Volume, _ *Backup) { v.Binding.Volume = "old" }},
+		{"missingOwner", func(j *Job, _ *Volume, _ *Backup) { j.OwnerID = "" }},
+		{"conflictingOwner", func(_ *Job, _ *Volume, b *Backup) { b.SpecLabels["lab.example/owner-id"] = "owner-b" }},
+		{"genericSkipped", func(_ *Job, _ *Volume, b *Backup) { b.State = "Skipped" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			job, vol := base()
+			b := backup("example", "Completed")
+			tc.edit(&job, &vol, &b)
+			if got := Evaluate(job, vol, []Backup{b}); got.State != StateUnknown {
+				t.Errorf("expected unknown, got %s", got.State)
+			}
+		})
+	}
+}

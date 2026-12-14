@@ -15,6 +15,12 @@ case "${1:-}" in
     cp "$here/home_test.go.txt" internal/controller/review_r45_test.go
     GOPROXY=off go test -count=1 -run '^Test(HomeRecurringJobFollowsSettings|R45HomeScheduleSelection|R45UnrelatedPrefix|R45RetainedVolume)$' -v ./internal/controller
     ;;
+  results)
+    git -C "$repo" archive "$ref" services/lab-runtime | tar -x -C "$stage"
+    cd "$stage/services/lab-runtime"
+    cp "$here/results_test.go.txt" internal/homebackup/review_r45_test.go
+    GOPROXY=off go test -count=1 -v ./internal/homebackup
+    ;;
   portal)
     git -C "$repo" archive "$ref" web/lab-portal contracts | tar -x -C "$stage"
     cd "$stage/web/lab-portal"
@@ -23,5 +29,5 @@ case "${1:-}" in
     cp "$here/portal.test.tsx" src/tests/review-r45.test.tsx
     npm run test -- src/tests/{review-r45,guide,r26-pool,r45-cpu-entry,r45-readiness}.test.tsx
     ;;
-  *) echo "usage: $0 home|portal [committed revision]" >&2; exit 2 ;;
+  *) echo "usage: $0 home|results|portal [committed revision]" >&2; exit 2 ;;
 esac
