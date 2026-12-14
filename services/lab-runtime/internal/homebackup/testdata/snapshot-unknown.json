@@ -1,0 +1,13 @@
+{
+  "owner_id": "0a985f29-705f-46bb-bf6d-caf0e8915d62",
+  "job_name": "lab-home-0a985f29705f46bbbf6dcaf0e8915d62",
+  "pvc_uid": "c982d44d-3c1f-4f5c-86bf-b2be0574947e",
+  "volume": "pv-home-real",
+  "state": "unknown",
+  "observed_at": "2026-12-14T02:00:00Z",
+  "completed_at": null,
+  "backup_uid": null,
+  "backup_name": null,
+  "reason_code": "unknown",
+  "run_id": ""
+}

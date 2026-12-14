@@ -1,9 +1,13 @@
 package homebackup
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func base() (Job, Volume) {
-	job := Job{Name: "lab-home-abc", OwnerID: "owner-a", Groups: []string{"lab-home-abc-pvc1"}}
+	owner := "11111111-1111-4111-8111-111111111111"
+	job := Job{Name: "lab-home-" + strings.ReplaceAll(owner, "-", ""), OwnerID: owner, Groups: []string{"lab-home-abc-pvc1"}}
 	vol := Volume{Name: "vol-current", UID: "vol-current-uid",
 		Labels:  map[string]string{"recurring-job-group.longhorn.io/lab-home-abc-pvc1": "enabled"},
 		Binding: Binding{Namespace: "coder-u-a", PVCName: "home-a", PVName: "pv-a", PVCUID: "pvc-1", Volume: "vol-current"}}
@@ -11,8 +15,8 @@ func base() (Job, Volume) {
 }
 
 func backup(name, state string) Backup {
-	return Backup{Name: name, UID: name + "-uid", OwnerID: "owner-a",
-		SpecLabels: map[string]string{"RecurringJob": "lab-home-abc"},
+	return Backup{Name: name, UID: name + "-uid", OwnerID: "11111111-1111-4111-8111-111111111111",
+		SpecLabels: map[string]string{"RecurringJob": "lab-home-11111111111141118111111111111111"},
 		VolumeName: "vol-current", State: state, BackupCreatedAt: "2026-12-14T00:00:00Z"}
 }
 

@@ -43,3 +43,29 @@ patch, or delete. Policy/controller wiring is not changed in this round.
 The parser is tested only with synthetic objects. Physical Longhorn 1.13 backup
 events, actual status label placement, and a real scheduled run require a trial
 volume before claiming backup success.
+
+## Resolved snapshot
+
+`BuildObservation(job, volume, backups, observedAt)` runs one `Evaluate` for
+the whole scan and returns exactly one `Observation`:
+
+- `owner_id`, `pvc_uid`, `volume` come from the immutable current binding;
+  `volume` is `Binding.PVName`, never the shortened Longhorn CR name.
+- `job_name` is the Runtime RecurringJob name; `run_id` is only
+  `scheduled:<job_name>:<backup_uid>` when a real backup UID exists.
+- `observed_at` is the scan time, not a completion time.
+- Success requires a backup UID/name and a valid completion time; otherwise it
+  degrades to `unknown` with no run identity.
+- Failed uses only `longhorn_backup_failed`, no raw error. No-new-data uses only
+  `longhorn_reports_no_new_data` and has no backup identity. Unknown has no run
+  identity and fixed reason `unknown`.
+- Unverifiable owner/binding returns an error and no observation.
+
+See `testdata/snapshot-success.json`, `snapshot-unknown.json`, and
+`snapshots-sequence.json` (multiple scans delivered in order; Policy, not this
+parser, decides whether a snapshot is stale/conflicting).
+
+`BuildObservation` also requires `job_name == lab-home-<owner UUID without dashes>`,
+`Binding.Volume == Volume.Name`, the current group selected, and a trusted owner;
+otherwise it returns an error and sends nothing. `observed_at`/`completed_at` use
+UTC microsecond precision; a completion later than the scan is not success.
