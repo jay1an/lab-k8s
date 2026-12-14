@@ -1,0 +1,25 @@
+import received from "./r45-settings.json";
+
+describe("R45 Policy response replay", () => {
+  for (const [index, label] of ["未知", "成功", "失败", "无新数据", "未知"].entries()) {
+    it("renders Policy settings " + index + " " + label, async () => {
+      state.api.getMyHomeBackupSettings.mockResolvedValue(received[index]);
+      render(<App />);
+      await screen.findByText("定时备份结果");
+      const section = document.querySelector(".backup-scheduled")!;
+      if (index > 0) {
+        expect(section.textContent).toContain(label);
+        const confirmed = new Date(received[index].last_confirmed_success_at!).toLocaleString("zh-CN", { timeZoneName: "short" });
+        expect(section.textContent).toContain(confirmed);
+      } else {
+        expect(section.textContent).not.toContain("最近一次：成功");
+      }
+    });
+  }
+  it("does not deny an existing manual success on legacy settings", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_success_at:"2026-12-12T00:00:00Z" });
+    render(<App />);
+    await screen.findByText("定时备份结果");
+    expect(screen.queryByText("尚无已确认成功")).not.toBeInTheDocument();
+  });
+});

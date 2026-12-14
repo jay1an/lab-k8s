@@ -11,8 +11,8 @@ here = Path(__file__).resolve().parent
 repo = here.parents[2]
 pg = runpy.run_path(str(here.parent / "r25-regressions/run-policy.py"))
 go = repo.parent / "tools/go/bin/go"
-if len(sys.argv) != 3:
-    sys.exit("usage: joint.py POLICY_REF RUNTIME_REF")
+if len(sys.argv) not in (3, 4):
+    sys.exit("usage: joint.py POLICY_REF RUNTIME_REF [PORTAL_REF]")
 
 with tempfile.TemporaryDirectory(dir=repo / "target", prefix="r45-joint-") as path:
     stage = Path(path)
@@ -39,4 +39,22 @@ with tempfile.TemporaryDirectory(dir=repo / "target", prefix="r45-joint-") as pa
     with pg["isolated_postgres"](stage) as (base, _):
         env["LAB_POLICY_TEST_DSN"] = base + "postgres?sslmode=disable"
         failed |= check("lab-policy", ["./internal/httpapi", "./internal/store"], "R45|R21J|R22TwoNewMembers")
+    if len(sys.argv) == 4:
+        sha = subprocess.check_output(["git", "rev-parse", "--verify", sys.argv[3] + "^{commit}"], cwd=repo, text=True).strip()
+        print("lab-portal", sha, flush=True)
+        with subprocess.Popen(["git", "archive", sha, "web/lab-portal", "contracts"], cwd=repo, stdout=subprocess.PIPE) as src:
+            subprocess.run(["tar", "-x", "-C", stage], stdin=src.stdout, check=True)
+            if src.wait():
+                sys.exit("archive failed")
+        portal = stage / "web/lab-portal"
+        if (portal / "package-lock.json").read_bytes() != (repo / "web/lab-portal/package-lock.json").read_bytes():
+            sys.exit("portal dependencies differ")
+        (portal / "node_modules").symlink_to(repo / "web/lab-portal/node_modules")
+        env["PATH"] = str(repo.parent / "tools/bin") + ":" + env["PATH"]
+        failed |= subprocess.run(["npm", "run", "typecheck"], cwd=portal, env=env, timeout=90).returncode
+        tests = portal / "src/tests"
+        shutil.copy(env["R45_JSON"] + ".views", tests / "r45-settings.json")
+        with (tests / "home-backup.test.tsx").open("a") as f:
+            f.write("\n" + (here / "display.test.tsx.txt").read_text())
+        failed |= subprocess.run(["npm", "run", "test", "--", "src/tests/home-backup.test.tsx"], cwd=portal, env=env, timeout=90).returncode
     sys.exit(failed)

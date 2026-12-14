@@ -33,6 +33,7 @@ func TestR45JointReceive(t *testing.T) {
 	}
 	bind("pv-r45-joint", "pvc-r45-joint")
 	session := e.login(t, coder.User{ID: member, Username: "r45joint", Status: "active"})
+	var views []json.RawMessage
 	read := func(state string, confirmed bool) {
 		t.Helper()
 		code, body := e.userDo(t, "GET", "/api/v2/lab/platform/me/home/backup-settings", session, nil)
@@ -40,6 +41,7 @@ func TestR45JointReceive(t *testing.T) {
 		if code != 200 || json.Unmarshal(body, &data) != nil {
 			t.Fatalf("settings %d", code)
 		}
+		views = append(views, json.RawMessage(body))
 		s, ok := data["scheduled"].(map[string]any)
 		if !ok || s["state"] != state || (s["last_success_at"] != nil) != confirmed || (data["last_confirmed_success_at"] != nil) != confirmed {
 			t.Errorf("want state=%s confirmed=%v; got scheduled=%v confirmed=%v", state, confirmed, s, data["last_confirmed_success_at"])
@@ -67,10 +69,20 @@ func TestR45JointReceive(t *testing.T) {
 		read(state, true)
 		t.Logf("Runtime -> Policy -> member %s", state)
 	}
+	payload, err := json.Marshal(views)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("R45_JSON")+".views", payload, 0600); err != nil {
+		t.Fatal(err)
+	}
 	post(rows[0], 409)
 	rows[0]["observed_at"] = "2026-12-14T02:05:00Z"
 	post(rows[0], 200)
 	read("success", true)
+	bind("pv-r45-joint", "pvc-new")
+	read("unknown", false)
+	post(rows[0], 409)
 	bind("pv-new", "pvc-new")
 	read("unknown", false)
 	post(rows[0], 409)
@@ -80,14 +92,19 @@ func TestR45JointReceive(t *testing.T) {
 	next["observed_at"] = "2026-12-14T03:00:00Z"
 	post(next, 200)
 	read("failed", false)
-	for i, kind := range []string{"unrelated-job", "unknown-with-run-id"} {
+	for i, kind := range []string{"unrelated-job", "unknown-with-run-id", "failed-mismatched-uid"} {
 		bad := rows[3]
+		if i == 2 {
+			bad = rows[1]
+		}
 		bad["volume"] = "pv-new"
 		bad["pvc_uid"] = "pvc-new"
-		bad["observed_at"] = []string{"2026-12-14T04:00:00Z", "2026-12-14T05:00:00Z"}[i]
+		bad["observed_at"] = []string{"2026-12-14T04:00:00Z", "2026-12-14T05:00:00Z", "2026-12-14T06:00:00Z"}[i]
 		bad["job_name"] = rows[0]["job_name"]
 		if i == 0 {
 			bad["job_name"] = "lab-home-11111111111141118111111111111111"
+		} else if i == 2 {
+			bad["run_id"] = "scheduled:" + bad["job_name"].(string) + ":wrong-uid"
 		} else {
 			bad["run_id"] = "invented"
 		}
