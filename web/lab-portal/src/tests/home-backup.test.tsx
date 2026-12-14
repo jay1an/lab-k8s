@@ -58,4 +58,82 @@ describe("个人空间 Home 备份", () => {
     expect(await screen.findByText("个人磁盘备份暂不可用")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "立即备份" })).not.toBeInTheDocument();
   });
+
+  it("定时无新数据不宣称成功，定时与整体确认时间分开", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_confirmed_success_at: "2026-12-14T00:58:00Z", scheduled: { state: "no_new_data", observed_at: "2026-12-14T02:00:00Z", completed_at: null, last_success_at: "2026-12-14T00:58:00Z", reason_code: "longhorn_reports_no_new_data" } });
+    render(<App />);
+    await screen.findByText(/定时备份结果/);
+    expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：无新数据");
+    expect(screen.getByText(/本次没有新数据/)).toBeInTheDocument();
+    expect(screen.getByText(/定时上次确认成功/)).toBeInTheDocument();
+    expect(screen.getByText(/整体上次确认成功/)).toBeInTheDocument();
+    expect(screen.queryByText(/本次备份成功/)).not.toBeInTheDocument();
+  });
+
+  it("定时失败保留上次成功；未知不推断成功", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_success_at: "2026-12-13T00:00:00Z", last_confirmed_success_at: "2026-12-13T00:00:00Z", scheduled: { state: "failed", observed_at: "2026-12-14T02:00:00Z", completed_at: null, last_success_at: "2026-12-13T00:00:00Z" } });
+    const first = render(<App />);
+    await screen.findByText(/定时备份结果/);
+    expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：失败");
+    expect(screen.getByText(/定时备份失败/)).toBeInTheDocument();
+    first.unmount();
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, scheduled: { state: "unknown", observed_at: "2026-12-14T02:00:00Z", completed_at: null, last_success_at: null } });
+    render(<App />);
+    await screen.findByText(/定时备份结果/);
+    expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：未知");
+    expect(screen.getByText(/不表示成功/)).toBeInTheDocument();
+  });
+
+  it("首次无结果和旧接口有清晰文案", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, scheduled: null });
+    const first = render(<App />);
+    expect(await screen.findByText(/尚未收到定时备份结果/)).toBeInTheDocument();
+    first.unmount();
+    state.api.getMyHomeBackupSettings.mockResolvedValue(settings);
+    render(<App />);
+    expect(await screen.findByText(/尚未提供定时备份结果（旧接口）/)).toBeInTheDocument();
+  });
+
+
+  it("刷新/换盘返回空结果时清空旧成功，失败后可恢复成功", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_confirmed_success_at: "2026-12-14T00:58:00Z", scheduled: { state: "success", observed_at: "2026-12-14T02:00:00Z", completed_at: "2026-12-14T01:59:00Z", last_success_at: "2026-12-14T01:59:00Z" } });
+    const first = render(<App />);
+    await screen.findByText(/定时备份结果/);
+    expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：成功");
+    first.unmount();
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_confirmed_success_at: null, scheduled: null });
+    render(<App />);
+    expect(await screen.findByText(/尚未收到定时备份结果/)).toBeInTheDocument();
+    expect(screen.queryByText(/最近一次：成功/)).not.toBeInTheDocument();
+    cleanup();
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, scheduled: { state: "success", observed_at: "2026-12-14T03:00:00Z", completed_at: "2026-12-14T02:59:00Z", last_success_at: "2026-12-14T02:59:00Z" } });
+    render(<App />);
+    await screen.findByText(/定时备份结果/);
+    expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：成功");
+  });
+
+  it("旧接口只有手动成功时不推断整体确认成功", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_success_at: "2026-12-12T00:00:00Z" });
+    render(<App />);
+    expect(await screen.findByText(/旧接口未提供/)).toBeInTheDocument();
+    expect(screen.queryByText("尚无已确认成功")).not.toBeInTheDocument();
+    expect(screen.getByText(/2026/)).toBeInTheDocument();
+  });
+
+  it("显式 null 的确认成功与有值区分", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_confirmed_success_at: null });
+    const first = render(<App />);
+    expect(await screen.findByText("尚无已确认成功")).toBeInTheDocument();
+    first.unmount();
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, last_confirmed_success_at: "2026-12-14T00:58:00Z", scheduled: null });
+    render(<App />);
+    expect(await screen.findByText(/2026/)).toBeInTheDocument();
+  });
+  it("自动备份关闭仍显示最近记录但不承诺新备份", async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, enabled: false, frequency: "manual", scheduled: { state: "success", observed_at: "2026-12-14T02:00:00Z", completed_at: "2026-12-14T01:59:00Z", last_success_at: "2026-12-14T01:59:00Z" } });
+    render(<App />);
+    await screen.findByText(/定时备份结果/);
+    expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：成功");
+    expect(screen.getByText(/自动备份当前关闭/)).toBeInTheDocument();
+  });
 });

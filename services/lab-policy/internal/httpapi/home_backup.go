@@ -85,9 +85,25 @@ func (s *Server) homeBackupSettingsView(r *http.Request, owner uuid.UUID) (map[s
 	if s.HomeBackupTarget != "" {
 		targetState = "READY"
 	}
+	scheduled, err := s.Store.HomeBackupScheduled(r.Context(), owner)
+	if err != nil {
+		return nil, err
+	}
+	scheduledView := map[string]any{"state": "unknown", "observed_at": nil, "completed_at": nil,
+		"last_success_at": nil, "reason_code": nil}
+	lastConfirmed := x.LastSuccessAt
+	if scheduled != nil {
+		scheduledView = map[string]any{"state": scheduled.State, "observed_at": scheduled.ObservedAt,
+			"completed_at": scheduled.CompletedAt, "last_success_at": scheduled.LastSuccessAt,
+			"reason_code": scheduled.ReasonCode}
+		if lastConfirmed == nil || (scheduled.LastSuccessAt != nil && scheduled.LastSuccessAt.After(*lastConfirmed)) {
+			lastConfirmed = scheduled.LastSuccessAt
+		}
+	}
 	return map[string]any{"owner_id": x.OwnerID, "enabled": x.Enabled,
 		"frequency": x.Frequency, "last_attempt_at": x.LastAttemptAt, "last_success_at": x.LastSuccessAt,
 		"target_configured": s.HomeBackupTarget != "", "target_state": targetState,
+		"scheduled": scheduledView, "last_confirmed_success_at": lastConfirmed,
 		"active": active, "latest": latest}, nil
 }
 

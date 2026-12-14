@@ -9,6 +9,15 @@ const FREQ: Array<{ value: HomeBackupFrequency; label: string }> = [
   { value: "manual", label: "仅手动" }, { value: "hourly", label: "每小时" },
   { value: "daily", label: "每天" }, { value: "weekly", label: "每周" },
 ];
+function scheduledLabel(state: string): string {
+  switch (state) {
+    case "success": return "成功";
+    case "failed": return "失败";
+    case "no_new_data": return "无新数据";
+    default: return "未知";
+  }
+}
+
 const STATE_LABEL: Record<string, string> = { PENDING: "排队中", LEASED: "执行中", RUNNING: "备份中", READY: "已完成", FAILED: "失败" };
 function stateLabel(status: string): string { return STATE_LABEL[status] ?? status; }
 function localTime(value?: string | null): string {
@@ -99,11 +108,38 @@ export function BackupSection() {
           {autoStopped ? <Alert tone="info" title="自动刷新已暂停">备份仍可能在后台运行；可手动刷新查看最新状态。<button type="button" className="btn btn-small btn-ghost" onClick={() => { setAutoStopped(false); status.reload(); settings.reload(); }}>手动刷新</button></Alert> : null}
           {error ? <ErrorState error={error} compact /> : null}
           <dl className="definitions definitions-wide">
-            <div className="definition"><dt>上次成功</dt><dd>{settings.data.last_success_at ? localTime(settings.data.last_success_at) : "尚未成功备份"}</dd></div>
+            <div className="definition"><dt>手动备份上次成功</dt><dd>{settings.data.last_success_at ? localTime(settings.data.last_success_at) : "尚未成功备份"}</dd></div>
+            {Object.prototype.hasOwnProperty.call(settings.data, "last_confirmed_success_at") ? (
+              <div className="definition"><dt>整体上次确认成功</dt><dd>{settings.data.last_confirmed_success_at ? localTime(settings.data.last_confirmed_success_at) : "尚无已确认成功"}</dd></div>
+            ) : (
+              <div className="definition"><dt>整体上次确认成功</dt><dd>旧接口未提供；仅显示手动备份记录</dd></div>
+            )}
             <div className="definition"><dt>当前状态</dt><dd>{active ? `${stateLabel(active.status)}（${active.trigger === "scheduled" ? "自动" : "手动"}${active.consistency_mode === "snapshot" ? " · 快照模式" : active.consistency_mode === "live_file_copy" ? " · 运行中文件复制" : ""}）` : latest ? `最近：${stateLabel(latest.status)}` : "无活动任务"}</dd></div>
             <div className="definition"><dt>提交时间</dt><dd>{localTime(shown?.created_at)}</dd></div>
             <div className="definition"><dt>快照时刻</dt><dd>{localTime(shown?.source_snapshot_at)}</dd></div>
           </dl>
+          <div className="backup-scheduled">
+            <h4>定时备份结果</h4>
+            {!Object.prototype.hasOwnProperty.call(settings.data, "scheduled") ? (
+              <p className="muted small">当前服务端尚未提供定时备份结果（旧接口）；计划开启不等于已有成功备份。</p>
+            ) : !settings.data.scheduled ? (
+              <p className="muted small">尚未收到定时备份结果；不会用计划或手动记录推断成功。</p>
+            ) : (
+              <>
+                <p className="muted small">
+                  最近一次：<strong>{scheduledLabel(settings.data.scheduled.state)}</strong>
+                  {settings.data.scheduled.observed_at ? ` · 检查于 ${localTime(settings.data.scheduled.observed_at)}` : ""}
+                  {settings.data.scheduled.completed_at ? ` · 完成于 ${localTime(settings.data.scheduled.completed_at)}` : ""}
+                </p>
+                <p className="muted small">定时上次确认成功：{settings.data.scheduled.last_success_at ? localTime(settings.data.scheduled.last_success_at) : "尚无"}</p>
+                {settings.data.scheduled.state === "failed" ? <Alert tone="danger" title="定时备份失败">上次确认成功时间保持不变，已有备份不会被删除；可稍后重试或立即手动备份。</Alert> : null}
+                {settings.data.scheduled.state === "no_new_data" ? <Alert tone="info" title="本次没有新数据">扫描未发现需要备份的新数据，不会产生新备份，也不更新确认成功时间。</Alert> : null}
+                {settings.data.scheduled.state === "unknown" ? <Alert tone="warning" title="定时结果未能确认">服务端无法确认本次运行的归属或结果；这不表示成功，也不清除上次确认成功。</Alert> : null}
+                {!effectiveEnabled ? <p className="muted small">自动备份当前关闭；上述是最近一次已记录结果，关闭不会删除历史备份。</p> : null}
+              </>
+            )}
+          </div>
+
           {active?.status === "FAILED" || (!active && latest?.status === "FAILED") ? (
             <Alert tone="danger" title="备份失败">上次成功时间保持不变，已有备份不会被删除，可重试。</Alert>
           ) : null}

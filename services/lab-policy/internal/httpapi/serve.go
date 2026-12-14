@@ -120,6 +120,7 @@ func (s *Server) InternalHandler() http.Handler {
 	mux.HandleFunc("POST /internal/v1/storage/home/identities", s.service("storage")(s.handleRegisterHomeIdentity))
 	mux.HandleFunc("POST /internal/v1/storage/home/observations", s.service("storage")(s.handleHomeObservation))
 	mux.HandleFunc("POST /internal/v1/storage/home/backups/claim", s.service("storage")(s.handleClaimHomeBackup))
+	mux.HandleFunc("POST /internal/v1/storage/home/backups/observations", s.service("storage")(s.handleRecordScheduledHomeBackup))
 	mux.HandleFunc("POST /internal/v1/storage/tasks/{task_id}/init", s.service("storage")(s.handleReportHomeInit))
 	mux.HandleFunc("POST /internal/v1/storage/home/backups/{backup_id}/report", s.service("storage")(s.handleReportHomeBackup))
 	mux.HandleFunc("GET /internal/v1/debug/healthz", s.service("runtime")(func(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {

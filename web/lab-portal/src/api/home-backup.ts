@@ -16,6 +16,14 @@ export interface HomeBackupTask {
   created_at?: string;
   updated_at?: string;
 }
+export type HomeScheduledState = "unknown" | "success" | "failed" | "no_new_data";
+export interface HomeScheduledBackup {
+  state: HomeScheduledState;
+  observed_at?: string | null;
+  completed_at?: string | null;
+  last_success_at?: string | null;
+  reason_code?: string | null;
+}
 export interface HomeBackupSettings {
   enabled: boolean;
   frequency: HomeBackupFrequency;
@@ -23,6 +31,8 @@ export interface HomeBackupSettings {
   target_state?: "READY" | "UNAVAILABLE" | string;
   last_attempt_at?: string | null;
   last_success_at?: string | null;
+  last_confirmed_success_at?: string | null;
+  scheduled?: HomeScheduledBackup | null;
   active?: HomeBackupTask | null;
   latest?: HomeBackupTask | null;
 }
