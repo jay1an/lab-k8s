@@ -173,6 +173,50 @@ echo implode(',',array_unique($codes)) ?: 'no-match';
 """
 
 
+PROXY_DROP = '/var/www/html/config/zzz-lab-oidc-direct.config.php'
+# Keep other hosts, paths, existing proxy settings and certificate checks intact.
+DIRECT = r"""<?php
+$CONFIG = [];
+if (($_SERVER['HTTP_HOST'] ?? '') === 'cloud.lab.apple1ab.site'
+    && preg_match('~^/(?:index[.]php/)?apps/user_oidc/(?:login/[0-9]+|code)$~D',
+                  explode('?', $_SERVER['REQUEST_URI'] ?? '')[0])) {
+    $CONFIG['proxyexclude'] = [__INDEX__ => 'idp.lab.apple1ab.site'];
+    // Guzzle consults $_SERVER. libcurl also reads the process environment.
+    foreach (['NO_PROXY', 'no_proxy'] as $name) {
+        $old = (string)($_SERVER[$name] ?? (getenv($name) ?: ''));
+        $list = array_filter(array_map('trim', explode(',', $old)), 'strlen');
+        $list[] = 'idp.lab.apple1ab.site';
+        $value = implode(',', array_unique($list));
+        $_SERVER[$name] = $value;
+        if (function_exists('putenv')) {
+            putenv($name.'='.$value);
+        }
+    }
+    unset($name, $old, $list, $value);
+}
+"""
+
+
+def direct_config(result):
+    index=result['next_index']
+    check(type(index) is int and 0<=index<100000,'Unexpected proxy exclusion list')
+    return DIRECT.replace('__INDEX__',str(index)).encode()
+
+
+def client_ok(result):
+    return result.get('status')==200 and result.get('issuer')==1
+
+
+def needs_direct(result):
+    if client_ok(result):
+        return False
+    check(result.get('curl')==7 and result.get('local')==1 and
+          (result.get('env_proxy') or result.get('nc_proxy')) and
+          result.get('direct_issuer')==1 and result.get('gateway')==1,
+          'Discovery failed without a confirmed working direct path and proxy. No proxy changes.')
+    return True
+
+
 CLIENT_CHECK = r"""
 chdir('/var/www/html');
 $_SERVER['SCRIPT_FILENAME']=getcwd().'/occ';
@@ -193,6 +237,24 @@ try {
     $result['status']=(int)$e->getCode();
     if (preg_match('/cURL error ([0-9]{1,3})/i',$e->getMessage(),$m)) $result['curl']=(int)$m[1];
 }
+$result['nc_proxy']=(int)($config->getSystemValueString('proxy','')!=='');
+$result['env_proxy']=0;
+foreach (['HTTPS_PROXY','https_proxy','ALL_PROXY','all_proxy'] as $name) {
+    if (!empty($_SERVER[$name]) || getenv($name)) $result['env_proxy']=1;
+}
+$exclude=$config->getSystemValue('proxyexclude',[]);
+$result['next_index']=is_array($exclude) && array_is_list($exclude) ? count($exclude) : -1;
+if (isset($result['curl'])) {
+    $c=curl_init($argv[3].'/.well-known/openid-configuration');
+    curl_setopt_array($c,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_PROXY=>'',CURLOPT_TIMEOUT=>8,
+        CURLOPT_FOLLOWLOCATION=>false,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_SSL_VERIFYPEER=>true]);
+    $body=curl_exec($c);
+    $result['direct_curl']=curl_errno($c);
+    $result['direct_status']=curl_getinfo($c,CURLINFO_HTTP_CODE);
+    $result['gateway']=(int)(curl_getinfo($c,CURLINFO_PRIMARY_IP)==='192.168.1.205');
+    $result['direct_issuer']=(int)($result['direct_status']===200 &&
+        (json_decode($body?:'{}',true)['issuer']??'')===$argv[3]);
+}
 echo json_encode($result);
 """
 
@@ -203,9 +265,12 @@ def check_client(pid):
                    '/index.php/apps/user_oidc/login/'+str(int(pid)),ISS)
         result=json.loads(raw)
         print('Nextcloud HTTP client (CLI)',{k:result[k] for k in
-              ('local','status','issuer','policy','curl') if isinstance(result.get(k),int)},flush=True)
+              ('local','status','issuer','policy','curl','nc_proxy','env_proxy',
+               'direct_curl','direct_status','gateway','direct_issuer') if isinstance(result.get(k),int)},flush=True)
+        return result
     except Exception:
         print('Nextcloud HTTP client check unavailable')
+        return {}
 
 
 def diagnose(pid,errors):
@@ -330,7 +395,7 @@ def main(apply):
     if not apply:
         return
     socket.getaddrinfo=resolve
-    installed=enabled=False
+    installed=enabled=direct=False
     try:
         docker('sh','-ec','umask 027; set -C; cat > "$1"','sh',DROP,data=CONF)
         installed=True
@@ -352,6 +417,12 @@ def main(apply):
                                                'forbidLoginWithoutGroup')), 'Unsafe provider mapping')
         pid=int(provider['id'])
         print('Configured provider',pid,'app',read('app:list')['enabled'].get('user_oidc'),flush=True)
+        baseline=check_client(pid)
+        if needs_direct(baseline):
+            docker('sh','-ec','umask 027; set -C; cat > "$1"','sh',PROXY_DROP,data=direct_config(baseline))
+            direct=True
+            check(client_ok(check_client(pid)), 'IdP-only proxy exclusion did not restore discovery')
+            print('Verified direct IdP discovery on OIDC paths only.',flush=True)
         with session() as s:
             s.headers['Accept-Language']='en'
             _,callback,_=begin(s,pid)
@@ -364,8 +435,12 @@ def main(apply):
                 check('user_oidc' in read('app:list')['disabled'],'Plugin rollback requires attention')
                 print('user_oidc disabled after unsuccessful pilot',flush=True)
         finally:
-            if installed:
-                docker('unlink',DROP)
+            try:
+                if direct:
+                    docker('unlink',PROXY_DROP)
+            finally:
+                if installed:
+                    docker('unlink',DROP)
         raise
     finally:
         socket.getaddrinfo=original_resolver

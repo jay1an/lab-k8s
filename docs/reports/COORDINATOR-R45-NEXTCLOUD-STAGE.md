@@ -59,3 +59,11 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 新版 nextcloud-pilot.py 先访问登录页，从页面或初始状态提取与本次 provider ID 一致的本地入口，保留原有 issuer、回调和 PKCE 检查。遇 404 时分别报告页面分类、插件路由注册、容器中 Nextcloud HTTP 客户端模拟登录路径的发现请求结果及按请求编号匹配的日志分类，不输出原始日志。若试点失败，回读插件禁用状态。沿用上一节命令，需要操作者在控制节点终端运行，勿在聊天中发送原始日志或凭据。
 
 5 项单测通过。回环实例从页面解析 /index.php/apps/user_oidc/login/1，模拟登录路径时 Nextcloud 客户端发现返回 200 且 issuer 匹配，普通路径对本地地址仍限制。历史失败样本按请求编号识别到 local-address-policy 和 discovery-failed。重复登录两次均 303、账号查询 200，身份和学生组一致。以上为隔离结果，不能据此判定现场 404 的根因。
+
+## 现场发现请求 curl 7
+
+用户回传确认 /apps/user_oidc/login/1 已注册，网页和 Nextcloud CLI 均报发现请求 curl 7。local=1、policy=0。现场已回退插件，已只读复核客户端仍禁用、回调为空、五个组没有成员。此前原生 PHP cURL 直连成功时显式禁用了代理，不能据此认定应用也能访问。
+
+本次在隔离 Nextcloud 34.0.6 中分别仅设置不可达的 HTTPS_PROXY 和仅设置 Nextcloud proxy，两次均复现应用 curl 7、原生直连 200，加入限主机和登录路径的例外后应用恢复 200 并匹配 issuer。Nextcloud proxy 场景另做一次登录，回调 303、会话 200、学生组匹配。7 项单测通过。现场是否有这个代理问题待验证。
+
+复用原试点命令。先对照应用和原生直连。仅当应用 curl 7、有代理、允许本地请求且原生 HTTPS 直连 .205 成功并验证 issuer 时，给 cloud 域名的 OIDC login 与 code 请求追加 idp.lab.apple1ab.site 到代理排除列表。保留既有排除项与 TLS 校验。应用发现复查通过才继续，失败尝试撤回两份试点配置并停用插件。没有改动 Docker 全局代理、网关或 NAS。

@@ -51,6 +51,23 @@ class Pilot(unittest.TestCase):
         self.assertEqual(req.call_args.args[1],pilot['NC']+'/index.php/apps/user_oidc/login/1')
         diag.assert_called_once_with(1,[('discovery-unreachable','testrequest')])
 
+    def test_direct_gate(self):
+        ok = dict(status=200,issuer=1)
+        self.assertFalse(pilot['needs_direct'](ok))
+        base = dict(local=1,curl=7,nc_proxy=0,env_proxy=1,gateway=1,direct_issuer=1)
+        self.assertTrue(pilot['needs_direct'](base))
+        self.assertTrue(pilot['needs_direct'](dict(base,env_proxy=0,nc_proxy=1)))
+        for k in ('local','gateway','direct_issuer','env_proxy','curl'):
+            with self.subTest(k=k), self.assertRaises(RuntimeError):
+                pilot['needs_direct'](dict(base,**{k:0}))
+
+    def test_preserve_exclusions(self):
+        config=pilot['direct_config'](dict(next_index=3))
+        self.assertIn(b"[3 => 'idp.lab.apple1ab.site']",config)
+        self.assertNotIn(b'__INDEX__',config)
+        with self.assertRaises(RuntimeError):
+            pilot['direct_config'](dict(next_index=-1))
+
     def test_issuer_guard(self):
         response=Mock(status_code=302,is_redirect=True,headers={'Location':'https://other.invalid/'})
         with patch.dict(scope,request=Mock(return_value=response)):
