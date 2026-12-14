@@ -13,3 +13,9 @@ Nextcloud 34.0.6 后端 /status.php 返回 200，维护关闭。内网 cloud.lab
 控制节点当前用户缺少 Docker socket 权限。由操作者在终端运行 python3 scripts/operations/nextcloud-inspect.py，脚本调用 sudo docker，按宿主机 8080 端口定位容器，输出挂载目标、账号统计、白名单配置项、应用状态和 IdP 连通性。端口选择已做合成测试，尚未在容器内执行。若 8080 指向代理，需另查实际 PHP 容器。独立 cloud 证书沿用现有签发渠道，私钥不进仓库或聊天。
 
 下一步按 deploy/platform/nextcloud/README.md 核验 HTTPS、实际代理来源及容器 DNS。接入 user_oidc 时以 issuer 和 sub 唯一绑定，禁止按邮箱合并。先确认应急管理通道与挂载边界，隔离旧本地身份，核对实际回调后仅开放一个精确地址。先以 R44 普通成员试验，复测同一账号重复登录、无资格拒绝、Coder 登录不变。完成应急管理和新账号验收后，按旧账号清单清理其本地资料，不递归删除存储目录。NAS 授权和门户入口另验。
+
+## 控制节点复核与下一步
+
+操作者回传的 8080 入口为 ra-web，镜像 nginx:1.27-alpine。首次检查在代理层误用 www-data 失败，未执行 occ。修订后的 nextcloud-inspect.py 按 Nginx 上游、共享网络、别名和 PHP 文件选择容器，采用配置文件属主 UID。代理模拟测试通过，真实隔离 Nextcloud 34.0.6 的 occ 统计、配置和外部挂载命令通过。现网 PHP 容器与身份服务连通性仍待回传。
+
+操作者确认本机 acme.sh 使用 DNSPod DNS-01 和 Let's Encrypt，已核对 /etc/cron.d/lab-acme 每日 03:15 调用包装脚本。新增 nextcloud-cert-stage.sh 仅申请并校验独立 cloud 证书，遇已有完整链直接校验，不重签。脚本两层 Bash 语法通过，尚未执行签发。待网关接入时再配置证书安装、权限和续期钩子。现有门户与 VPS 不在修改范围。
