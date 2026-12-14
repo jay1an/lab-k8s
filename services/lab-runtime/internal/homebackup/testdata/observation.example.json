@@ -1,0 +1,45 @@
+{
+  "job": {
+    "name": "lab-home-0a985f29705f46bbbf6dcaf0e8915d62",
+    "owner_id": "0a985f29-705f-46bb-bf6d-caf0e8915d62",
+    "groups": [
+      "lab-home-0a985f29705f46bbbf6dcaf0e8915d62-a4e0c2b0"
+    ],
+    "spec_labels": {
+      "lab.example/owner-id": "0a985f29-705f-46bb-bf6d-caf0e8915d62"
+    }
+  },
+  "volume": {
+    "name": "pvc-c982d44d-3c1f-4f5c-86bf-b2be0574947e",
+    "uid": "volume-uid",
+    "labels": {
+      "recurring-job-group.longhorn.io/lab-home-0a985f29705f46bbbf6dcaf0e8915d62-a4e0c2b0": "enabled",
+      "lab.example/owner-id": "0a985f29-705f-46bb-bf6d-caf0e8915d62"
+    },
+    "binding": {
+      "namespace": "coder-u-0a985f29-705f-46bb-bf6d-caf0e8915d62",
+      "pvc_name": "home-0a985f29705f46bbbf6dcaf0e8915d62",
+      "pv_name": "pvc-c982d44d-3c1f-4f5c-86bf-b2be0574947e",
+      "pvc_uid": "c982d44d-3c1f-4f5c-86bf-b2be0574947e",
+      "volume": "pvc-c982d44d-3c1f-4f5c-86bf-b2be0574947e"
+    }
+  },
+  "backups": [
+    {
+      "name": "backup-abc",
+      "uid": "backup-uid",
+      "spec_labels": {
+        "RecurringJob": "lab-home-0a985f29705f46bbbf6dcaf0e8915d62"
+      },
+      "volume_name": "pvc-c982d44d-3c1f-4f5c-86bf-b2be0574947e",
+      "snapshot_name": "snap-abc",
+      "state": "Completed",
+      "error": "",
+      "backup_created_at": "2026-12-14T00:00:00Z",
+      "last_synced_at": "2026-12-14T00:00:02Z",
+      "progress": 100,
+      "owner_id": "0a985f29-705f-46bb-bf6d-caf0e8915d62",
+      "observed_at": "2026-12-14T00:01:00Z"
+    }
+  ]
+}
