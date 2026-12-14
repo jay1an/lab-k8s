@@ -30,17 +30,23 @@ def main():
             assert r.json()['ocs']['data']['id']==user
             return s
         path=c.base+'/index.php/apps/lab_papers/'
-        def page(s):
-            r=s.get(path,allow_redirects=False,timeout=15)
+        def page(s,year=None):
+            r=s.get(path,params={'year':year},allow_redirects=False,timeout=15)
             print('paper page',r.status_code,flush=True)
             assert r.status_code==200 and '论文' in r.text
             return r.text
         def token(text):
             return re.search(r'name="requesttoken" value="([^"]+)"',text)[1]
         s=login('student1','Tmp-Student1-9x')
-        for category in ('journal','thesis'):
-            r=s.post(path+'submit',data=dict(title='同名论文',category=category,body='正文',requesttoken=token(page(s))),
-                     files={'attachment':('论文 #1.pdf',category.encode())},timeout=20)
+        first=page(s)
+        assert '毕业论文' not in first and 'name="category"' not in first and 'name="year"' in first, 'Expected publication year form'
+        for year in ('','20xx','9999'):
+            invalid=s.post(path+'submit',data=dict(title='无效年份',year=year,requesttoken=token(page(s))),
+                           files={'attachment':('invalid.pdf',b'invalid')},timeout=20)
+            assert invalid.status_code in (400,422)
+        for year in ('2024','2025'):
+            r=s.post(path+'submit',data=dict(title='同名论文',year=year,body='正文',requesttoken=token(page(s))),
+                     files={'attachment':('论文 #1.pdf',year.encode())},timeout=20)
             assert '提交成功' in r.text
         assert page(s).count('同名论文')>=2
         assert '同名论文' not in page(login('student2','Tmp-Student2-9x'))
@@ -48,14 +54,23 @@ def main():
         html=page(teacher)
         ids=set(re.findall(r'/confirm/([a-f0-9]{24})',html))
         assert len(ids)==2
-        chosen=sorted(ids)[0]
+        by_year={}
+        for year in ('2024','2025'):
+            matches=re.findall(r'/confirm/([a-f0-9]{24})',page(teacher,year))
+            assert len(matches)==1
+            by_year[year]=matches[0]
+        assert set(by_year.values())==ids
+        chosen=by_year['2024']
         for _ in range(2):
             r=teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)
             assert r.status_code==200
             html=page(teacher)
         receive=c.instance/'data/lab_papers/archive-receive'
         assert {p.name for p in receive.iterdir()}=={chosen}
-        print('PASS two submissions, one delivery')
+        record=json.loads((receive/chosen/'MANIFEST.json').read_text())
+        assert str(record['year'])=='2024' and record['submission_id']==chosen
+        assert (receive/chosen/'论文 #1.pdf').read_bytes()==b'2024'
+        print('PASS same title across two years, selected year delivered once')
         c.occ('group:removeuser',hashlib.sha256(b'1_0_/lab-students').hexdigest(),'student1')
         revoked=s.get(path,timeout=15)
         leaked='同名论文' in revoked.text
