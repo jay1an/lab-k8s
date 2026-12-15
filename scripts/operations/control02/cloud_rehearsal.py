@@ -33,12 +33,12 @@ def derive(master, stamp):
                 info=b'lab-cloud-rehearsal-v1').derive(master)
 
 
-def save(folder, key, label, stream):
+def save(folder, key, label, stream, limit=8 * 1024**3):
     digest = hashlib.sha256()
     size = 0
     for i, data in enumerate(iter(lambda: stream.read(chunk), b'')):
         size += len(data)
-        require(size <= 8*1024**3, 'archive exceeds rehearsal limit')
+        require(size <= limit, 'archive exceeds rehearsal limit')
         digest.update(data)
         path = folder/f'{label}-{i:05}.aes'
         b['atomic'](path, b['encrypt'](key, path.name, data))

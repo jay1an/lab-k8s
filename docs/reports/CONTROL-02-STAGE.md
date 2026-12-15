@@ -25,7 +25,7 @@
 
 01 现场清单显示 ra-db 为 PostgreSQL 16.16，数据库 29,703,191 字节。ra-app 的 /var/www/html、数据库、Redis 为本机卷。/archive-store 可写，/archive-ro、/datasets、/models 只读，均挂载 NAS。五个定时任务最近结果成功。网关有 7 个集群上游及 192.168.1.205:8080，后续需区分仍使用的路由和旧服务。未改路由。
 
-在 01 运行以下命令，需本机 sudo。此步骤尚待现场执行。
+在 01 运行以下命令，需本机 sudo。已执行并通过，结果见下。
 
 ```bash
 cd /home/jay1an/coder/development
@@ -35,3 +35,16 @@ sudo /usr/bin/python3 -IB scripts/operations/control02/cloud_rehearsal.py
 本次为在线演练。取 ra-db 同镜像，在无网络、不挂生产卷的临时容器恢复单库，核对表数、用户、存储、挂载、文件缓存计数。在线变动可能引起计数不同。应用卷与部分部署文件仅做加密回读和 tar 目录校验，未启动第二个 Nextcloud。NAS 用户文件及论文只统计用量，未复制。未覆盖 Redis、镜像导出和主机全部配置。正式切换仍需一致性备份与停写核验。
 
 加密目录为 /mnt/nas/platform-backup/lab-cloud-rehearsal-v1/时间戳。使用已纳入恢复密钥包的 etcd 备份主密钥，通过 cloud_rehearsal.py 的 derive 与目录时间戳派生独立密钥。须先验证 manifest.aes，再按文件名作为 AES-GCM 关联数据解密 db.aes 和 app 分块，核对清单哈希。应用树在 _data/ 下。缺清单的目录为未完成演练，不能据此切换。该脚本单次执行，无自动清理历史备份。
+
+## 网盘数据库演练通过，文件演练待执行
+
+20261215T151238860344 已通过隔离恢复。表、本地用户、存储、挂载、文件缓存计数依次为 145、5、16、31、560，临时数据库已清理。应用包 285123584 字节回读成功。用户数据约 477 MiB，归档约 3 MiB。旧脚本静态引用 pg_dump、rsync、tar 等，未据此推定其备份可恢复。
+
+在 01 以 jay1an 运行以下命令。脚本通过 SSH 对 02 做主机身份、容器运行时、NAS、端口及现有入口检查，再由本机 sudo 执行 cloud_files.py。SSH 检查失败时仍可独立演练文件恢复。
+
+```bash
+cd /home/jay1an/coder/development
+bash scripts/operations/control02/cloud_prepare.sh
+```
+
+单次文件备份位于 /mnt/nas/platform-backup/lab-cloud-files-v1/时间戳，密钥由 cloud_rehearsal.derive 使用同一恢复主密钥及 files- 加目录时间戳派生。先验证 manifest.aes，再按 files 分块编号解密并核对总长度、SHA-256。仅处理 research-archive 下 nextcloud-data、archive、inbox、review、manifests，不递归备份历史 backups，不复制公共库。限制 tar 大小 1536 MiB。临时恢复只验证普通文件内容并与源比对，未复建 ACL 或验证目标机写权限。备份与源在同一 NAS，无法抵御整机损坏。待正式停写时须同步核对数据库、文件、应用、上传队列和发布状态。不得直接将两次在线演练作为同一时点恢复集。
