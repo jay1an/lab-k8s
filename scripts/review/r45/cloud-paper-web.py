@@ -7,7 +7,7 @@ central=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(central/'deploy/platform/nextcloud/library'))
 from integration_test import Case, DEFAULT_REVIEW
 
-def main(recovery=False):
+def main(recovery=False, receipts=False):
     c=Case(DEFAULT_REVIEW)
     try:
         c.setup()
@@ -49,7 +49,8 @@ def main(recovery=False):
                      files={'attachment':('论文 #1.pdf',year.encode())},timeout=20)
             assert '提交成功' in r.text
         assert page(s).count('同名论文')>=2
-        assert '同名论文' not in page(login('student2','Tmp-Student2-9x'))
+        other=login('student2','Tmp-Student2-9x')
+        assert '同名论文' not in page(other)
         teacher=login('admin','R45-Library-Temp-9x')
         html=page(teacher)
         ids=set(re.findall(r'/confirm/([a-f0-9]{24})',html))
@@ -116,6 +117,36 @@ def main(recovery=False):
         assert str(record['year'])=='2024' and record['submission_id']==chosen
         assert (receive/chosen/'论文 #1.pdf').read_bytes()==b'2024'
         print('PASS same title across two years, selected year delivered once')
+        if receipts:
+            # Synthetic evidence only. The production app will see a read-only mount.
+            folder=c.root/'receipts'
+            folder.mkdir()
+            c.occ('config:app:set','lab_papers','receipt_root','--value='+str(folder))
+            proof=folder/(chosen+'.json')
+            def completed(user):
+                return '已归档' in page(user,'2024')
+            import datetime
+            good=dict(version=1,state='ARCHIVED',submission_id=chosen,owner_id=record['owner_id'],
+                      year=2024,sha256=hashlib.sha256(b'2024').hexdigest(),
+                      archived_at=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+            assert not completed(s)
+            proof.write_text('{')
+            assert not completed(teacher)
+            for key,bad in [('version',2),('state','PENDING'),('submission_id',by_year['2025']),
+                            ('owner_id','student2'),('year',2025),('sha256','0'*64),('archived_at','bad')]:
+                proof.write_text(json.dumps({**good,key:bad}))
+                assert not completed(s),key
+            proof.write_text(json.dumps(good))
+            assert completed(s) and completed(teacher), 'Expected matching final receipt'
+            assert not completed(other)
+            pending=by_year['2025']
+            (folder/(pending+'.json')).write_text(json.dumps(dict(good,submission_id=pending,year=2025,
+                                                  sha256=hashlib.sha256(b'2025').hexdigest())))
+            assert '已归档' not in page(teacher,'2025')
+            proof.unlink()
+            assert not completed(s)
+            proof.write_text(json.dumps(good))
+            print('PASS isolated final receipt and pending separation')
         c.occ('group:removeuser',hashlib.sha256(b'1_0_/lab-students').hexdigest(),'student1')
         revoked=s.get(path,timeout=15)
         leaked='同名论文' in revoked.text
@@ -134,4 +165,4 @@ def main(recovery=False):
         c.cleanup()
 
 if __name__=='__main__':
-    main('--recovery' in sys.argv)
+    main('--recovery' in sys.argv, '--receipts' in sys.argv)
