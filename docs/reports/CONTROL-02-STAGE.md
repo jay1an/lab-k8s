@@ -135,3 +135,20 @@ cd /home/jay1an/coder/development
 新选项复用两批隔离数据。在 02 临时挂载 research-archive，用 UID 99 对 nextcloud-data 和 archive 检查访问权限，并仅在 research-archive 顶层创建随机命名的 128 字节探针，写入、同步、回读、删除并卸载。该可写挂载不提供给应用。两个公共库临时只读挂载，在副本内验证 DAV 和上传入口。没有提交或发布文件。
 
 仅 --accept 模式在独立网络内增加至 01 网关 .205:443 的临时连接，IdP 域名映射只给副本，TLS 仍由应用验证。01 校验客户端、回调地址、PKCE 和 state，直接对 Keycloak 使用 r22b，授权回调和预期用户标识经 SSH 回传给副本，账号密码留在 01。无新增外部监听或长期路由。验收后清理临时网络、挂载和副本。正式挂载、发布和归档任务的迁移、停写同步与正式切换仍待完成。
+
+## 02 登录及 NAS 验收通过
+
+--accept 现场 UID 99 访问检查、NAS 临时文件写入回读删除与卸载通过。02 恢复副本上，r22b 经真实 Keycloak 登录并核对身份，回调 303、账号与 CSRF 接口 200、两个只读 DAV 目录 207、两个上传入口 200。匿名请求 401，Redis 数据命令 46 次，临时树已清理。未向公共库发布文件，未测试正式路由和真实工作区读取。当前生产仍在 01。
+
+### 运行环境预置
+
+计划用 02 现有 Kubernetes 管理网盘进程，避免在同机再引入 Docker 网络服务。01 的发布器通过 os.link 从 NAS 暂存目录原子发布，跨挂载点可能失败。保留 01 现有发布工作目录、队列状态和同一挂载内的发布机制。现有五个定时任务保持原样。切换前需将涉及本地 Docker、occ、数据库备份和扫描的步骤逐项对接新服务。不得同时启用两个发布器或归档器。
+
+在 01 使用以下命令。01 只读获取服务依赖、任务脚本关键字和定时任务结果，不打印配置值。02 在本地转存已验过的四个 linux/amd64 清单到 k8s.io，使用独立镜像名，校验清单摘要。在 /var/lib/lab-platform-02/cloud-nas 下建立 datasets、models、research-archive 三个只读 NFSv4.2 挂载，父目录限 root。挂载单元写入 /etc/systemd/system，成功后保持活动，暂不设置开机启动。临时无卷 Pod 仅执行版本命令，结束即删除。不启动生产网盘或更改网关。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_prepare_runtime.py --apply
+```
+
+39 项本地测试、三个 mount 单元的 systemd-analyze verify、集群 Pod 服务端预检和备份时效检查通过。尚未现场执行 --apply。正式切换仍需单写控制、最新一致性备份、数据同步、定时任务对接与实际上传验证。
