@@ -3,7 +3,7 @@
 更新 2026-12-15（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
-[2026-12-15 集群节点核验](reports/CONTROL-02-JOIN.md)。四节点 Ready，01 仍为唯一控制面，02 已作为普通节点加入并暂停调度。[Web 部署方案](design/CONTROL-02-WEB.html) 进入[迁移前备份验证](reports/CONTROL-02-BACKUP.md)。三库与 etcd 自动备份已启用，真实隔离恢复和 02 三库跨机演练均通过。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已完成。02 承载门户、Resources、Coder、Keycloak、Policy 和唯一生产 PostgreSQL，迁移后新备份双机恢复通过。禁止直接重启 01 旧库。网关、DNS、Tailscale、Nextcloud 和控制面仍在 01。网盘独立数据库已隔离恢复，应用包回读通过。NAS 文件演练 565 项通过。02 四个镜像、三域名临时映射及三处 NAS 只读访问已验证。网盘仍由 01 提供服务。02 已通过 PG16 和 Nextcloud 34.0.6 隔离恢复，10 个账号、565 个文件，隔离 Web、Redis 与匿名拒绝通过。02 的 r22b 登录、双库只读 DAV、上传页和 NAS 临时写入均通过。01 依赖清单已确认五个定时器及一项 cron，02 Kubernetes 离线镜像、只读挂载及实际启动检查尚待验收，正式写入和定时任务保留在 01。
+[2026-12-15 集群节点核验](reports/CONTROL-02-JOIN.md)。四节点 Ready，01 仍为唯一控制面，02 已作为普通节点加入并暂停调度。[Web 部署方案](design/CONTROL-02-WEB.html) 进入[迁移前备份验证](reports/CONTROL-02-BACKUP.md)。三库与 etcd 自动备份已启用，真实隔离恢复和 02 三库跨机演练均通过。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已完成。02 承载门户、Resources、Coder、Keycloak、Policy 和唯一生产 PostgreSQL，迁移后新备份双机恢复通过。禁止直接重启 01 旧库。网关、DNS、Tailscale、Nextcloud 和控制面仍在 01。网盘独立数据库已隔离恢复，应用包回读通过。NAS 文件演练 565 项通过。02 四个镜像、三域名临时映射及三处 NAS 只读访问已验证。网盘仍由 01 提供服务。02 已通过 PG16 和 Nextcloud 34.0.6 隔离恢复，10 个账号、565 个文件，隔离 Web、Redis 与匿名拒绝通过。02 的 r22b 登录、双库只读 DAV、上传页和 NAS 临时写入均通过。01 依赖清单已确认五个定时器及一项 cron，02 离线镜像、四个 Kubernetes 只读挂载、IdP 与集群内部入口、四容器测试数据联调通过。待 --prepare 准备空白本地卷并在 Kubernetes 内存卷复测真实备份。生产写入和定时任务仍在 01。
 
 ## 当前优先级
 

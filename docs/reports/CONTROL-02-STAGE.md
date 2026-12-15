@@ -167,3 +167,20 @@ cd /home/jay1an/coder/development
 | cron.php | 从旧容器调用切换到新应用，防止重复运行 |
 
 清单完成只表示第一阶段结束。随后是 SSH 登录 02 预置镜像和挂载，最后实际创建短时 Pod 检查四个镜像。server dry run 不会产生 Pod。
+
+## Kubernetes 预置和集群链路验证通过
+
+现场 cloud-image-check-9cea77b6 的四个版本命令均退出 0。已复查节点缓存及事件。02 上三个只读 NFS 挂载已活动，尚未启用开机挂载。新建 lab-cloud 命名空间，强制 restricted，网络默认拒绝。四对固定到 02 的 Retain PV/PVC 已绑定，仅映射 datasets、models、research-archive/nextcloud-data 和 research-archive/archive。1Gi 是用于静态绑定的容量字段，未对 NAS 设置配额。
+
+cloud_cluster.py 以 UID 99 核对四个容器挂载来源、NFSv4 和只读权限均通过。PHP 访问 IdP 发现端点得到 200 且 issuer 一致，01 请求 02 临时 ClusterIP 通过。cloud_kube_trial.py 使用测试数据在 02 运行 Nginx、Apache、Redis 和 PG16，PHP 通过 Unix 套接字实际查询数据库并读回缓存值。首次测试脚本的 http 命名冲突已修复，含文件流传输的复测通过。临时 Pod 与 Service 均已清理，保留卷和网络策略。42 项本地测试通过。
+
+### 下一步
+
+在 01 操作终端执行以下命令。先经 SSH 连接 02，再由 01 sudo 解密原有两个验收批次。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_kube_trial.py --prepare
+```
+
+02 在 /var/lib/lab-platform-02/cloud-state 下预备空白 app 和 db 目录，仅接受对应 UID 99、70 和私有权限。固定本地 Retain 卷的 10Gi、20Gi 为绑定声明值。各卷只做一次临时文件写入、读回和删除。拒绝复用非空目录。真实演练使用 01 私有 tmpfs 目录与 02 独立内存卷，生产数据目录不挂入恢复 Pod。公共库保持只读。使用本机端口转发复核 r22b OIDC 和 DAV 权限，结束清理临时资源。尚未现场执行。无需重新导入镜像，暂不切换网关、发布、归档、备份和 cron。正式迁移仍需单独完成一致性停写与任务适配。
