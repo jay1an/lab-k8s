@@ -20,3 +20,18 @@
 ## 后续
 
 在 01 用 sudo 运行 scripts/operations/control02/edge_inventory.py 核查网关上游、网盘容器和定时任务。Nextcloud 的独立数据库、配置与 NAS 文件尚需一致性备份及恢复演练。保留 01 入口直至 02 路径及内网和 Tailscale 验收通过。
+
+## 网盘检查与在线演练准备
+
+01 现场清单显示 ra-db 为 PostgreSQL 16.16，数据库 29,703,191 字节。ra-app 的 /var/www/html、数据库、Redis 为本机卷。/archive-store 可写，/archive-ro、/datasets、/models 只读，均挂载 NAS。五个定时任务最近结果成功。网关有 7 个集群上游及 192.168.1.205:8080，后续需区分仍使用的路由和旧服务。未改路由。
+
+在 01 运行以下命令，需本机 sudo。此步骤尚待现场执行。
+
+```bash
+cd /home/jay1an/coder/development
+sudo /usr/bin/python3 -IB scripts/operations/control02/cloud_rehearsal.py
+```
+
+本次为在线演练。取 ra-db 同镜像，在无网络、不挂生产卷的临时容器恢复单库，核对表数、用户、存储、挂载、文件缓存计数。在线变动可能引起计数不同。应用卷与部分部署文件仅做加密回读和 tar 目录校验，未启动第二个 Nextcloud。NAS 用户文件及论文只统计用量，未复制。未覆盖 Redis、镜像导出和主机全部配置。正式切换仍需一致性备份与停写核验。
+
+加密目录为 /mnt/nas/platform-backup/lab-cloud-rehearsal-v1/时间戳。使用已纳入恢复密钥包的 etcd 备份主密钥，通过 cloud_rehearsal.py 的 derive 与目录时间戳派生独立密钥。须先验证 manifest.aes，再按文件名作为 AES-GCM 关联数据解密 db.aes 和 app 分块，核对清单哈希。应用树在 _data/ 下。缺清单的目录为未完成演练，不能据此切换。该脚本单次执行，无自动清理历史备份。
