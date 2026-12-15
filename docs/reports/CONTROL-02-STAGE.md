@@ -36,7 +36,7 @@ sudo /usr/bin/python3 -IB scripts/operations/control02/cloud_rehearsal.py
 
 加密目录为 /mnt/nas/platform-backup/lab-cloud-rehearsal-v1/时间戳。使用已纳入恢复密钥包的 etcd 备份主密钥，通过 cloud_rehearsal.py 的 derive 与目录时间戳派生独立密钥。须先验证 manifest.aes，再按文件名作为 AES-GCM 关联数据解密 db.aes 和 app 分块，核对清单哈希。应用树在 _data/ 下。缺清单的目录为未完成演练，不能据此切换。该脚本单次执行，无自动清理历史备份。
 
-## 网盘数据库演练通过，文件演练待执行
+## 网盘数据库与文件分批演练通过
 
 20261215T151238860344 已通过隔离恢复。表、本地用户、存储、挂载、文件缓存计数依次为 145、5、16、31、560，临时数据库已清理。应用包 285123584 字节回读成功。用户数据约 477 MiB，归档约 3 MiB。旧脚本静态引用 pg_dump、rsync、tar 等，未据此推定其备份可恢复。
 
@@ -48,3 +48,18 @@ bash scripts/operations/control02/cloud_prepare.sh
 ```
 
 单次文件备份位于 /mnt/nas/platform-backup/lab-cloud-files-v1/时间戳，密钥由 cloud_rehearsal.derive 使用同一恢复主密钥及 files- 加目录时间戳派生。先验证 manifest.aes，再按 files 分块编号解密并核对总长度、SHA-256。仅处理 research-archive 下 nextcloud-data、archive、inbox、review、manifests，不递归备份历史 backups，不复制公共库。限制 tar 大小 1536 MiB。临时恢复只验证普通文件内容并与源比对，未复建 ACL 或验证目标机写权限。备份与源在同一 NAS，无法抵御整机损坏。待正式停写时须同步核对数据库、文件、应用、上传队列和发布状态。不得直接将两次在线演练作为同一时点恢复集。
+
+## 网盘文件及 02 主机准备
+
+文件批次 20261215T151611822500 完成加密回读、临时恢复与生产源比对，共 565 个文件，503648779 字节。发布中转目录为空，发布状态目录存在。02 使用 containerd.io 2.3.6，未装 Docker、Tailscale、NFS 用户态助手，未挂载 NAS。宿主机三个域名解析失败，先前 Pod 检查通过。01 的 DNS 对三个主机名均回答 .205。
+
+下一步在 01 以 jay1an 运行，依次需要 01 sudo、SSH 和 02 sudo。未现场执行。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_node.py
+```
+
+核对源容器和标签，镜像包经临时 SSH 连接复制，校验 SHA-256 后仅导入 lab-cloud-stage 命名空间，核对四个镜像配置摘要。保持 k8s.io 命名空间和现网工作负载不变。02 先用指定网关地址验证 TLS，再为无法解析的名字补 /etc/hosts，原件备份在 /var/backups/lab-cloud-02-hosts-*。若普通 HTTPS 复测失败则还原。成功后临时条目会保留至网关迁移，届时仅移除 lab-cloud-02-stage 标记行并复测，避免覆盖后来修改。若后续 NAS 测试失败，已验证的映射与镜像保留供重试。
+
+在私有挂载命名空间使用内核 NFSv4.2 对 research-archive、datasets 和 models 分别做只读探测，核对 UID 99，结束后卸载。不挂载 NAS 根目录，不写 fstab，不安装软件。临时探测参数不用于生产。尚需准备正式挂载、写权限和应用隔离演练。网关仍在 01，未变更 DNS 服务、Tailscale 或路由。
