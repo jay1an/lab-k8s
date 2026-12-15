@@ -49,6 +49,8 @@ proxy = web['proxy_conf'].replace('listen 127.0.0.1:8080;', '''listen 8080;
     proxy_buffering off;
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;''')
+proxy = proxy.replace('access_log off;', '''log_format status_only '$status $request_method';
+  access_log /dev/stdout status_only;''').replace('error_log stderr warn;', 'error_log stderr crit;')
 check('client_max_body_size 0;' in proxy,'proxy template changed')
 
 

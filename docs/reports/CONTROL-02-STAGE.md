@@ -214,3 +214,20 @@ cd /home/jay1an/coder/development
 cd /home/jay1an/coder/development
 /usr/bin/python3 -IB scripts/operations/control02/cloud_uploads.py --apply
 ```
+
+### Nextcloud 正式切换准备
+
+01 已确认 datasets 和 models 的 max_file_size 配置回读通过，保留 5 MiB 分片。02 的临时 Pod 用独立内存卷测试正式导入函数，54 张模拟表恢复后计数 54、1、2、3、4，数据库正常关闭，Pod 已删除。首次模拟的源库与目标同卷触发非空保护，现将模拟源库放在独立临时目录。网关仍指向 01。以下正式命令未运行。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_cutover.py --apply
+```
+
+由 jay1an 在 01 的交互终端执行。02 SSH 和 01 sudo 按提示输入。会启用 02 四个 NAS 开机挂载，仅 nextcloud-data 允许应用写入。停写前以只读方式校验挂载，确认目标卷空闲、上传队列无在途任务。若控制节点重启后 NAS 未就绪，应用启动检查会拒绝本地目录，先核实挂载再重建网盘 Pod。
+
+脚本保存原任务、网关路径和新任务运行文件到输出中的 /var/lib/lab-cloud-switch-* 目录，切换后不要清除此目录。暂停五个定时器和 cron，等待运行任务结束，禁用四个旧容器自启并排空请求。停写备份回读后导入 02，核对五项计数、r22b 登录、只读 DAV、上传配置、后台任务权限。切换 Caddy 会短暂重启网关。随后恢复任务，运行发布和备份服务并从 01 验证五个账号。原有 Docker 卷和 NAS 资料保留。实际切换后需以运行结果为准。
+
+出现故障时先看 routing 标记、网关当前链接、cloud-0 和四个旧容器的状态。网关尝试切换前的常规异常会尝试回退，02 曾启动时须先确认缩容到零且 Pod 消失。若出现 routing 标记或写入端不确定，保持旧容器停止，核查网关和 02 并向前修复。断电、强制结束或集群失联时不能保证自动恢复。非空卷不自动清理或覆盖。不要直接重跑旧 Compose。
+
+加密备份写入 /mnt/nas/platform-backup/lab-cloud-live-v1 下独立批次。使用 cloud_daily.derive 和已托管的 etcd 备份主密钥，先认证 manifest.aes 和 db.aes，再用 cloud_rehearsal.recover 依 manifest 中的 app 和 files 信息恢复两份 gzip tar 到空白隔离目录。停写包应用目录为 _data，日常包为应用根相对路径。PG16 先在隔离库以 cloud_owner 恢复，确认账号、文件与权限后再考虑恢复生产。日常备份是在线快照，保留最近 14 个完整日常批次，停写批次和旧备份独立保留。公共 datasets 和 models 实体不在网盘备份内。安全报告按保留的 Web 日志汇总状态码，最多取近七天十万条记录，不记录请求路径及查询参数。
