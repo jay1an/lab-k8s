@@ -42,9 +42,9 @@ def preflight():
             for c in node['status']['conditions']),'02 not the expected reserved node')
     require(any('public.ecr.aws/docker/library/postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42' in i['names']
                 for i in node['status']['images']),'02 needs PostgreSQL rehearsal')
-    pods=json.loads(out(['kubectl','get','pods','-A','--field-selector','spec.nodeName=lab-control-01','-o','json']))['items']
+    pods=json.loads(out(['kubectl','get','pods','-A','-o','json']))['items']
     for ns,image in images.items():
-        require(any(p['metadata']['namespace']==ns and p['status']['phase']=='Running' and
+        require(any(p['metadata']['namespace']==ns and p['spec'].get('nodeName') in ('lab-control-01',target) and p['status']['phase']=='Running' and
                 any(c['image']==image for c in p['spec']['containers']) for p in pods),'source changed: '+ns)
     for f in [pack,*pack.rglob('*')]:
         require(not f.is_symlink() and (f.is_dir() or f.is_file()) and f.stat().st_uid==0 and not f.stat().st_mode&0o022,'unexpected runtime pack')
@@ -58,6 +58,24 @@ def pipe(src,dst):
             producer.stdout.close()
             require(consumer.wait()==0,'target transfer failed')
         require(producer.wait()==0,'source transfer failed')
+
+
+def repair_aliases(remote):
+    # CRI canonicalizes short import aliases. Keep both spellings for existing cached images.
+    listing=out(remote(*ctr,'list'))
+    refs={row[0]:row[2] for row in (line.split() for line in listing.splitlines()) if len(row)>=3}
+    for ref in images.values():
+        digest=ref.split('@')[1]
+        require(refs.get(ref)==digest,'pinned image digest mismatch')
+        for alias,value in refs.items():
+            if not re.fullmatch(r'import-\d{4}-\d{2}-\d{2}@'+digest,alias):
+                continue
+            name='docker.io/library/'+alias
+            require(value==digest and refs.get(name,digest)==digest,'conflicting image alias')
+            if name not in refs:
+                out(remote(*ctr,'tag','--local',ref,name))
+                print('Added canonical containerd alias',ref.split('@')[0],flush=True)
+    require(set(images.values())<=set(out(remote(*ctr,'list','-q')).splitlines()),'pinned reference lost')
 
 
 def transfer(ssh):
@@ -79,12 +97,13 @@ def transfer(ssh):
         try:
             print('Exporting',len(todo),'pinned images',flush=True)
             out(ctr+['export','--local','--platform','linux/amd64','--skip-manifest-json',bundle,*todo])
-            pipe(sudo+['cat',bundle],remote(*ctr,'import','--local','--platform','linux/amd64','--digests','-'))
+            pipe(sudo+['cat',bundle],remote(*ctr,'import','--local','--platform','linux/amd64','--digests','--skip-digest-for-named','-'))
         finally:
             out(sudo+['rm','-f','--',bundle])
             out(sudo+['rmdir',tmp])
     present=set(out(remote(*ctr,'list','-q')).splitlines())
     require(set(images.values())<=present,'02 image cache incomplete')
+    repair_aliases(remote)
     print('PASS five pinned images on 02',flush=True)
     parent='/var/lib/lab-platform-02'
     final=parent+'/runtime-pack'

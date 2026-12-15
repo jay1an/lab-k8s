@@ -16,8 +16,8 @@ ns='lab-portal-candidate'
 k=['kubectl','-n',ns]
 
 
-def fetch(port,path):
-    client=http.client.HTTPConnection('127.0.0.1',port,timeout=6)
+def fetch(port,path,host='127.0.0.1'):
+    client=http.client.HTTPConnection(host,port,timeout=6)
     try:
         client.request('GET',path,headers={'Host':'coder.lab.apple1ab.site'})
         response=client.getresponse()
@@ -49,13 +49,20 @@ def probe(node):
     pod={'apiVersion':'v1','kind':'Pod','metadata':{'name':name,'labels':labels},'spec':spec}
     policy={'apiVersion':'networking.k8s.io/v1','kind':'NetworkPolicy','metadata':{'name':name},
             'spec':{'podSelector':{'matchLabels':labels},'policyTypes':['Ingress','Egress'],'ingress':[],'egress':[]}}
+    policy['spec']['ingress']=[{'from':[{'ipBlock':{'cidr':'192.168.1.205/32'}},{'ipBlock':{'cidr':'172.20.242.0/32'}}],
+                              'ports':[{'port':8080,'protocol':'TCP'}]}]
+    svc={'apiVersion':'v1','kind':'Service','metadata':{'name':name},
+         'spec':{'selector':labels,'ports':[{'port':8080,'targetPort':8080}]}}
     created=False
+    created_svc=False
     stage['out'](k+['create','-f','-'],input=json.dumps(policy))
     try:
         stage['out'](k+['create','-f','-'],input=json.dumps(pod))
         created=True
         stage['out'](k+['wait','--for=condition=Ready','pod/'+name,'--timeout=70s'])
         require(stage['out'](k+['get','pod',name,'-o','jsonpath={.spec.nodeName}'])==node,'wrong node')
+        cluster_ip=stage['out'](k+['create','-f','-','-o','jsonpath={.spec.clusterIP}'],input=json.dumps(svc))
+        created_svc=True
         with subprocess.Popen(k+['port-forward','--address=127.0.0.1','pod/'+name,':8080'],
                               stdout=subprocess.PIPE,text=True) as fw:
             try:
@@ -72,7 +79,14 @@ def probe(node):
                 print('PASS',node,'health, /lab/, JS SHA256',hashlib.sha256(body).hexdigest(),flush=True)
             finally:
                 fw.terminate()
+        import time
+        time.sleep(2)
+        require(fetch(8080,'/lab/',cluster_ip)==index,'service mismatch')
+        require(fetch(8080,js[1].decode(),cluster_ip)==body,'JS mismatch')
+        print('PASS 01 over ClusterIP with 01 LAN and tunnel IPs')
     finally:
+        if created_svc:
+            stage['out'](k+['delete','service',name,'--ignore-not-found'])
         if created:
             stage['out'](k+['delete','pod',name,'--ignore-not-found','--timeout=60s'])
         stage['out'](k+['delete','networkpolicy',name,'--ignore-not-found'])

@@ -1,22 +1,22 @@
-# 应用迁移第一阶段 · 2026-12-15
+# 02 应用迁移验收 · 2026-12-15 新加坡时间
 
-[备份与恢复](CONTROL-02-BACKUP.md) 已完成真实三库、etcd 和三库跨机恢复演练。01 仍是生产唯一写入端。02 保持 cordon 及预留污点，后续仅允许定向验证与指定应用。未迁移 etcd，未切 DNS、Tailscale、网关或网盘。
+**02 是三库唯一生产写入端。** 已完成本轮切换。01 的旧数据卷保留，禁止直接启用旧库或回滚到引用旧卷的 StatefulSet。发生故障先停止写入并保护 02 当前数据，再从最新一致副本恢复、核对增量和业务计数，确认单写后恢复客户端。
 
-## 离线预置
+## 当前部署
 
-中央完成源端脚本预检。01 现网 PostgreSQL 18.6 镜像已在 02 缓存。两台主机上容器镜像仓库均要求管理员权限，02 还需要操作者交互登录。使用以下命令复制 Coder、Keycloak、Policy、Resources 和当前线上门户五个固定摘要镜像及 629 MiB 只读运行时文件。使用现网版本，避免同时改变功能。运行时目标为 02 的 /var/lib/lab-platform-02/runtime-pack，源保留在 01 的 /data/lab-candidate-r8/runtime-pack。已存在的目标目录只核验，不覆盖。临时 SSH 连接会在命令结束后关闭。
+- 02 承载 PostgreSQL、Keycloak、Coder、Policy、Resources 和门户。保留 cordon 和预留污点，通过指定节点和容忍度运行。部署更新必须保留这些调度设置和新 PVC。保持原应用版本。
+- 02 本地 Retain 卷为 candidate-pg-data-02、candidate-pg-backups-02 和 lab-platform-runtime-02。数据库位于 /var/lib/lab-platform-02/postgres，运行包位于 /var/lib/lab-platform-02/runtime-pack，备份暂存目录位于 /data/lab-platform-02/postgres-backups。数据库仍是单实例。
+- 01 保留 Kubernetes 控制面和 etcd、Runtime、备份调度、Caddy、DNS、Tailscale 和 Nextcloud。现有域名、入口地址 .205、个人盘和计算节点不变。01 到 02 的网关流量经 Calico 隧道，按 172.20.242.0/32 分别放行门户、Policy、IdP 和 Coder 的服务端口。
 
-```bash
-cd /home/jay1an/coder/development
-python3 -IB scripts/operations/control02/stage.py --apply
-```
+## 现场证据
 
-## 隔离验证与切换边界
+[迁移前恢复验证](CONTROL-02-BACKUP.md) 通过。scripts/operations/control02 下的 stage.py 预置五个固定摘要镜像及运行包，补齐 containerd 规范名。portal_probe.py 校验隔离副本，move.py 滚动迁移门户与 Resources。volumes.py 准备独立卷。cutover.py 完成停写、无客户端核对和停库冷复制。这些为本次操作记录，不能在现网重复切换。
 
-中央已在 01 的临时副本核对 /healthz、/lab/ 和页面引用的 JS，SHA-256 为 7778b579121c9f0d7fcddb37d4b95cdf75b958ec7bf27340b291ede41041b27d。验证副本不匹配生产 Service，使用回环端口转发，已清理。预置结束后在 02 运行下列命令，比较两个结果。
+- 停写后加密快照 20261215T132444558541.aes。冷复制核对 3286 个文件摘要、页校验、数据库系统标识和 11 项业务计数。
+- Coder 启动期间重启两次，上次退出日志有 OIDC 502。恢复后六个 Pod 全部就绪，两工作区 Pod 未重启，两个代理均有近两分钟心跳。脚本现已调整为等待 IdP 和 Policy 就绪后再启动 Coder，未为验证此调整再次停服。
+- 02 上 links.py 检查 DNS、TLS、IdP discovery 和 Coder health 均通过。门户 JS 摘要仍为 7778b579121c9f0d7fcddb37d4b95cdf75b958ec7bf27340b291ede41041b27d。r22b 通过 Keycloak 登录 Coder，用户与平台 me 均返回 200。Nextcloud 五个身份的登录、双库 DAV 权限、上传入口和旧上传区退役复测通过。未从独立校外设备复测。
+- 切换后 15:01:57 三库新备份 20261215T150157163408.aes 已在 NAS 验证并分别在 01、02 隔离恢复，调度和时效检查通过。etcd 仍由 01 备份。临时 SSH 控制连接已失效。
 
-```bash
-python3 -IB scripts/operations/control02/portal_probe.py lab-control-02
-```
+## 后续
 
-后续先确认 02 数据盘与持久目录、容器 UID、独立 PV 和回退点。原库仍有在线连接，正式迁移须冻结相关写入后再次备份并验证，保证同一时间只有一端写入。未切换前旧服务继续运行；新端已接收写入后严禁直接回指旧库，需先对齐增量。下一步单独核验网络策略与网关来源地址，保留当前域名、账号和个人盘。Nextcloud 使用单独数据库及 NAS 文件，另行安排一致性备份与恢复验证。
+在 01 用 sudo 运行 scripts/operations/control02/edge_inventory.py 核查网关上游、网盘容器和定时任务。Nextcloud 的独立数据库、配置与 NAS 文件尚需一致性备份及恢复演练。保留 01 入口直至 02 路径及内网和 Tailscale 验收通过。
