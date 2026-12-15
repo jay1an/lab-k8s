@@ -1,6 +1,6 @@
 """Read-only evidence check on 01. Does not need the etcd private key."""
 import datetime as dt
-import os
+import json
 from pathlib import Path
 import runpy
 import subprocess
@@ -15,6 +15,24 @@ require=b['require']
 
 def system(*args):
     return subprocess.run(['/usr/bin/systemctl',*args],capture_output=True,text=True).stdout.strip()
+
+
+def etcd_evidence(unit, latest):
+    # One-shot units may be garbage-collected even while the timer remains active.
+    logs=subprocess.check_output(['/usr/bin/journalctl','--no-pager','-u',unit,
+                                  '--since','27 hours ago','-n','200','-o','json'],text=True)
+    runs={}
+    for row in logs.splitlines():
+        item=json.loads(row)
+        invocation=item.get('_SYSTEMD_INVOCATION_ID')
+        if invocation and item.get('_SYSTEMD_UNIT')==unit:
+            runs.setdefault(invocation,[]).append(item.get('MESSAGE',''))
+    for lines in runs.values():
+        if (any(line.startswith('etcd '+latest.name+' NAS authenticated readback ') for line in lines)
+                and any(line.startswith('RESTORED etcd isolated endpoint healthy,') for line in lines)
+                and 'PASS etcd test' in lines):
+            return True
+    return False
 
 
 def check():
@@ -44,8 +62,7 @@ def check():
                     system('is-active','lab-etcd-backup.timer')=='active','etcd timer missing')
             unit='lab-etcd-backup.service'
             require(system('show',unit,'-p','Result','--value')=='success','etcd job failed')
-            ended=int(system('show',unit,'-p','ExecMainExitTimestampMonotonic','--value'))
-            require(ended>0,'etcd job has not run since boot; consult journal')
+            require(etcd_evidence(unit,latest),'no successful isolated restore for this NAS snapshot in journal')
             require(any(b['BASE'].glob('lab-keyset-*.enc')),'encrypted recovery keyset missing')
         print(kind,'NAS latest SGT',stamp.isoformat(timespec='seconds'))
     print('Schedule and freshness checks passed. Confirm keyset recovery and service logs separately.')

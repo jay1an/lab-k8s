@@ -31,7 +31,7 @@ systemctl status lab-etcd-backup.timer --no-pager
 sudo journalctl -u lab-etcd-backup -n 20 --no-pager
 ```
 
-PG 日志在首次定时运行后生成。检查任务未接入外部告警。主机重启后若 etcd 本次开机还未执行，检查器会提示查日志。NAS 异常或缺失、密钥不匹配、最新文件解密失败时保留原备份，先调查再处理。若需停用，保留密钥和历史文件，仅移除 jay1an 用户 crontab 中以 lab-platform-backup-v1 标记的两行，执行 sudo systemctl disable --now lab-etcd-backup.timer。
+PG 日志在首次定时运行后生成。检查任务未接入外部告警。检查器按最近 27 小时内同一服务运行 ID 核对最新 NAS 快照名、隔离启动和恢复成功日志。日志轮转或重启导致证据丢失时需重新执行验证。NAS 异常或缺失、密钥不匹配、最新文件解密失败时保留原备份，先调查再处理。若需停用，保留密钥和历史文件，仅移除 jay1an 用户 crontab 中以 lab-platform-backup-v1 标记的两行，执行 sudo systemctl disable --now lab-etcd-backup.timer。
 
 ## 灾备与迁移边界
 

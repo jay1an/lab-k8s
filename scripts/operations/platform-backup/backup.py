@@ -143,13 +143,19 @@ def pg_parts(payload):
     return parts
 
 
-def pg_restore(payload):
+def pg_restore(payload, target='lab-control-01', pull=False):
+    require(target in ('lab-control-01','lab-control-02'),'unexpected restore target')
+    if target=='lab-control-02':
+        node=json.loads(run(K+['get','node',target,'-o','json']))
+        require(node['status']['nodeInfo']['machineID']=='06ad7c7d67d14b999bf0a196f0142435'
+                and {'type':'InternalIP','address':'192.168.1.206'} in node['status']['addresses'],
+                'unexpected target identity')
     parts=pg_parts(payload)
     name='pg-restore-'+secrets.token_hex(6)
     labels={'lab.example/restore-test':name}
     # No service, service-account token, host paths or production PVCs. Local socket only.
     pod={'apiVersion':'v1','kind':'Pod','metadata':{'name':name,'labels':labels},
-         'spec':{'nodeSelector':{'kubernetes.io/hostname':'lab-control-01'},
+         'spec':{'nodeSelector':{'kubernetes.io/hostname':target},
                  'tolerations':[{'key':'node-role.kubernetes.io/control-plane','operator':'Exists','effect':'NoSchedule'}],
                  'automountServiceAccountToken':False,'enableServiceLinks':False,'activeDeadlineSeconds':900,
                  'restartPolicy':'Never','terminationGracePeriodSeconds':3,
@@ -161,6 +167,12 @@ def pg_restore(payload):
                                                    'capabilities':{'drop':['ALL']}},
                                 'volumeMounts':[{'name':'isolated','mountPath':'/tmp'}]}],
                  'volumes':[{'name':'isolated','emptyDir':{'medium':'Memory','sizeLimit':'640Mi'}}]}}
+    if target=='lab-control-02':
+        pod['spec']['tolerations']=[
+            {'key':'node.kubernetes.io/unschedulable','operator':'Exists','effect':'NoSchedule'},
+            {'key':'lab.example/reserved','operator':'Equal','value':'pending','effect':'NoSchedule'}]
+        if pull:
+            pod['spec']['containers'][0]['imagePullPolicy']='IfNotPresent'
     policy={'apiVersion':'networking.k8s.io/v1','kind':'NetworkPolicy','metadata':{'name':name},
             'spec':{'podSelector':{'matchLabels':labels},'policyTypes':['Ingress','Egress'],'ingress':[],'egress':[]}}
     k=K+['-n',PG_NS]
@@ -172,6 +184,9 @@ def pg_restore(payload):
         run(k+['create','-f','-'],json.dumps(pod).encode())
         created=True
         run(k+['wait','--for=condition=Ready','pod/'+name,'--timeout=75s'])
+        actual=run(k+['get','pod',name,'-o','jsonpath={.spec.nodeName}']).decode()
+        require(actual==target,'restore landed on unexpected node')
+        print('Isolated PostgreSQL test on',actual,flush=True)
         execute('initdb','-D','/tmp/db','-U','restore_operator','--locale=en_US.utf8','--auth-local=trust','--auth-host=reject')
         execute('pg_ctl','-D','/tmp/db','-l','/tmp/pg.log','-o',"-c listen_addresses='' -k /tmp -c shared_buffers=32MB",'-w','start')
         execute('psql','-X','-v','ON_ERROR_STOP=1','-d','postgres',data=parts['globals.sql'])
