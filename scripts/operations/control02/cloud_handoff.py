@@ -94,6 +94,7 @@ def prepare_trial(pod):
     check(all(v['persistentVolumeClaim']['readOnly'] and v['name'] in ('datasets','models')
               for v in volumes.values() if 'persistentVolumeClaim' in v),'production mount in trial')
     roles={container['name']:container for container in spec['containers']}
+    release['candidate_apache'](roles)
     script=release['web']['db_script']
     counts=script[script.index('echo counts >'):]
     roles['db']['command'][-1]=('while [ ! -e /trial/input ]; do sleep 1; done\n'+
@@ -101,6 +102,14 @@ def prepare_trial(pod):
     roles['web']['command'][-1]=("cat >/tmp/nginx.conf <<'END'\n"+
         release['proxy'].replace('listen 8080;', 'listen 127.0.0.1:8080;')+
         "END\nexec nginx -c /tmp/nginx.conf")
+
+
+def configure_trial(name):
+    settings=runpy.run_path(str(here/'cloud_uploads.py'))
+    def occ(*args):
+        return release['trial']['execute'](name,'app',
+            ['env','PGHOST=/trial/socket','php','/var/www/html/occ',*args]).decode()
+    settings['configure'](occ)
 
 
 def upload(fetch,token):
@@ -115,6 +124,17 @@ def upload(fetch,token):
                               urlencode(data).encode() if form else data)
         check(status==200,'private upload failed HTTP '+str(status))
         return json.loads(result)
+    # Send only a small final part. Nothing in this job is ever published.
+    for library in ('datasets','models'):
+        chunk=5242880
+        index=2**40//chunk+1
+        size=index*chunk+13
+        init=post('init',dict(library=library,path='',name='large-'+secrets.token_hex(8)+'.bin',size=size))
+        job=init['job_id']
+        check(re.fullmatch('[a-f0-9]{32}',job) and init['chunk_size']==chunk,'invalid large job')
+        result=post('chunk?job_id='+job+'&index='+str(index),b'x'*13)
+        check(result.get('received')==1 and result.get('chunks')==index+1,'large offset rejected')
+        print('PASS',library,'over 1 TiB declared, 13 bytes sent at final offset',flush=True)
     for library,size in [('datasets',5*1024**2+13),('models',4097)]:
         body=secrets.token_bytes(size)
         init=post('init',dict(library=library,path='',name='isolated-'+secrets.token_hex(8)+'.bin',
@@ -130,7 +150,8 @@ def upload(fetch,token):
 
 def candidate_trial():
     conf=release['config']+"\n$CONFIG['appstoreenabled']=false;\n$CONFIG['updatechecker']=false;\n"
-    release['trial']['restored']({'prepare':prepare_trial,'config':conf,'upload':upload})
+    release['trial']['restored']({'prepare':prepare_trial,'config':conf,
+                                   'before_start':configure_trial,'upload':upload})
     print('PASS isolated role, web and upload checks. 01 is still authoritative.')
 
 

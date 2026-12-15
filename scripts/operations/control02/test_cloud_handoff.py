@@ -54,13 +54,18 @@ class Handoff(unittest.TestCase):
             elif '/chunk?' in path:
                 checks[-1][1].extend(body)
                 data={}
+                if len(body)==13 and 'index=209716' in path:
+                    data={'received':1,'chunks':209717}
             else:
                 form,content=checks[-1]
                 self.assertEqual(hashlib.sha256(content).hexdigest(),form['sha256'][0])
                 data={'status':'ready'}
             return 200,'',json.dumps(data)
         h['upload'](fetch,'csrf')
-        self.assertEqual([x[0]['library'][0] for x in checks],['datasets','models'])
+        self.assertEqual([x[0]['library'][0] for x in checks],['datasets','models']*2)
+        for form,body in checks[:2]:
+            self.assertGreater(int(form['size'][0]),2**40)
+            self.assertEqual(len(body),13)
 
     def test_cannot_run_upload_probe_on_live_data(self):
         pod=r['trial']['pod_spec']('test',True)
@@ -86,3 +91,35 @@ class Handoff(unittest.TestCase):
         for container in pod['containers']:
             self.assertIn('readinessProbe',container)
             subprocess.run(['sh','-n'],input=container['command'][-1].encode(),check=True)
+
+class UploadSettings(unittest.TestCase):
+    def test_size_and_rollback(self):
+        u=runpy.run_path(str(Path(__file__).with_name('cloud_uploads.py')))
+        record={'chunk_size':'5242880'}
+        writes=[]
+        def occ(action,app,*args):
+            if action=='config:list':
+                return json.dumps({'apps':{app:record}})
+            writes.append(action)
+            if action=='config:app:delete':
+                record.pop(args[0])
+            else:
+                record[args[0]]=args[1].split('=')[1]
+                if fail and record[args[0]]==u['maximum']:
+                    raise RuntimeError('injected failure')
+        fail=True
+        with self.assertRaises(RuntimeError):
+            u['configure'](occ)
+        self.assertNotIn(u['key'],record)
+        record[u['key']]='3000'
+        with self.assertRaises(RuntimeError):
+            u['configure'](occ)
+        self.assertEqual(record[u['key']],'3000')
+        fail=False
+        u['configure'](occ)
+        writes.clear()
+        u['configure'](occ)
+        self.assertEqual(writes,[])
+        self.assertEqual(record[u['key']],str(2**63-1))
+        self.assertIn('client_max_body_size 0;',r['proxy'])
+        self.assertIn('LimitRequestBody 0',r['apache'])

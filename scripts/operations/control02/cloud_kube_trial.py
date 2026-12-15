@@ -154,6 +154,8 @@ def populate(name,tmp,candidate=None):
     if tmp:
         check(counts.split()==[b'145',b'5',b'16',b'31',b'560'],'restored DB counts differ')
         print('PASS real database counts',flush=True)
+    if candidate and 'before_start' in candidate:
+        candidate['before_start'](name)
     execute(name,'app',['touch','/tmp/start'])
     with forward(name) as connect:
         check_http(connect,bool(tmp),candidate['upload'] if candidate else None)

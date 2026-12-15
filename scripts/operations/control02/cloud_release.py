@@ -42,14 +42,29 @@ $CONFIG = ['dbtype'=>'pgsql', 'dbhost'=>'/trial/socket', 'dbport'=>'5432',
  'datadirectory'=>'/archive-store/nextcloud-data', 'filelocking.enabled'=>true];
 """ + web['cache_config']
 proxy = web['proxy_conf'].replace('listen 127.0.0.1:8080;', '''listen 8080;
-    client_max_body_size 64m;
+    client_max_body_size 0;
     client_body_timeout 300s;
     proxy_http_version 1.1;
     proxy_request_buffering off;
     proxy_buffering off;
     proxy_read_timeout 3600s;
     proxy_send_timeout 3600s;''')
-check('client_max_body_size 64m;' in proxy,'proxy template changed')
+check('client_max_body_size 0;' in proxy,'proxy template changed')
+
+
+# Match the source PHP settings for ordinary forms. Library uploads send
+# individual 5 MiB requests regardless of the declared size of the file.
+apache = web['apache_conf'] + """LimitRequestBody 0
+php_admin_value memory_limit 1G
+php_admin_value upload_max_filesize 20G
+php_admin_value post_max_size 20G
+"""
+
+
+def candidate_apache(roles):
+    command = roles['app']['command']
+    check(command[-1].count(web['apache_conf']) == 1, 'unexpected Apache template')
+    command[-1] = command[-1].replace(web['apache_conf'], apache)
 
 
 def persistence(role):
@@ -92,7 +107,7 @@ test -f /archive-store/nextcloud-data/.ncdata || test -f /archive-store/nextclou
 test -f /var/www/html/config/config.php
 test -f /var/www/html/config/zzzzzz-lab-runtime.config.php
 cat >/tmp/apache.conf <<'END'
-"""+web['apache_conf']+"END\nexec /usr/sbin/apache2 -DFOREGROUND -f /tmp/apache.conf"
+"""+apache+"END\nexec /usr/sbin/apache2 -DFOREGROUND -f /tmp/apache.conf"
     app['readinessProbe']={'exec':{'command':['php','-r',
         """$c=curl_init('http://127.0.0.1:8081/status.php');
 curl_setopt_array($c,[CURLOPT_HTTPHEADER=>['Host: cloud.lab.apple1ab.site'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>4]);
@@ -167,6 +182,7 @@ def fixture():
     name='cloud-protocol-'+secrets.token_hex(4)
     spec=trial['pod_spec'](name,False)
     roles={x['name']:x for x in spec['spec']['containers']}
+    candidate_apache(roles)
     roles['db']['command'][-1]="(\n"+initialize+")\n"+'\n'+db_start
     roles['web']['command'][-1]="cat >/tmp/nginx.conf <<'END'\n"+proxy+"END\nexec nginx -c /tmp/nginx.conf"
     php=b"""<?php
@@ -181,7 +197,7 @@ echo json_encode([(int)$super,hash_file('sha256','php://input')]);
         k('wait','--for=condition=Ready','pod/'+name,'--timeout=60s')
         trial['execute'](name,'app',['sh','-ec','cat > /var/www/html/probe.php && touch /tmp/start'],php)
         with trial['forward'](name) as connect:
-            for size in (0,5*1024**2,32*1024**2):
+            for size in (0,5*1024**2,32*1024**2,65*1024**2):
                 payload=b'a'*size
                 for attempt in range(15):
                     conn=connect()
