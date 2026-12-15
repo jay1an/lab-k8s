@@ -53,7 +53,7 @@ bash scripts/operations/control02/cloud_prepare.sh
 
 文件批次 20261215T151611822500 完成加密回读、临时恢复与生产源比对，共 565 个文件，503648779 字节。发布中转目录为空，发布状态目录存在。02 使用 containerd.io 2.3.6，未装 Docker、Tailscale、NFS 用户态助手，未挂载 NAS。宿主机三个域名解析失败，先前 Pod 检查通过。01 的 DNS 对三个主机名均回答 .205。
 
-下一步在 01 以 jay1an 运行，依次需要 01 sudo、SSH 和 02 sudo。未现场执行。
+首次在 01 以 jay1an 执行下列命令，导入完成后校验中止。续验命令见末尾。
 
 ```bash
 cd /home/jay1an/coder/development
@@ -63,3 +63,16 @@ cd /home/jay1an/coder/development
 核对源容器和标签，镜像包经临时 SSH 连接复制，校验 SHA-256 后仅导入 lab-cloud-stage 命名空间，核对四个镜像配置摘要。保持 k8s.io 命名空间和现网工作负载不变。02 先用指定网关地址验证 TLS，再为无法解析的名字补 /etc/hosts，原件备份在 /var/backups/lab-cloud-02-hosts-*。若普通 HTTPS 复测失败则还原。成功后临时条目会保留至网关迁移，届时仅移除 lab-cloud-02-stage 标记行并复测，避免覆盖后来修改。若后续 NAS 测试失败，已验证的映射与镜像保留供重试。
 
 在私有挂载命名空间使用内核 NFSv4.2 对 research-archive、datasets 和 models 分别做只读探测，核对 UID 99，结束后卸载。不挂载 NAS 根目录，不写 fstab，不安装软件。临时探测参数不用于生产。尚需准备正式挂载、写权限和应用隔离演练。网关仍在 01，未变更 DNS 服务、Tailscale 或路由。
+
+## 02 镜像续验
+
+首次传输包摘要验证、临时命名空间导入成功，第一次对比时报 image mismatch。原脚本直接比较 Docker .Id 和 containerd 的 config.digest，缺少两端摘要，无法判定源 ID 对应层级或确认镜像相同。此次未执行 hosts 或 NAS 步骤。02 六个核心服务 Running，01 网盘状态返回 200。
+
+在 01 运行以下命令。仍需本机 sudo、02 SSH 和目标机 sudo。01 本地临时导出，直接复用 02 暂存，不重传。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_node.py --reuse
+```
+
+通过导出前后的容器与标签身份校验，从 manifest.json 取得 linux/amd64 配置原文并计算摘要。02 按内容地址核验索引、清单和配置，校验配置匹配及层存在性。通过后才检查网关和 NAS。14 项本地测试通过，尚未现场续验。
