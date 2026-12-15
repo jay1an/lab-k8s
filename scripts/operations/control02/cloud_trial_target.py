@@ -42,9 +42,65 @@ def receive(stream, dest):
     check(stream.read(5) == b'END\n', 'incomplete stream')
 
 
+def restore_links(dest, pending):
+    # No archive-controlled links exist while regular entries are being written.
+    # Resolve in a virtual tree so even link/../ sequences never touch the host.
+    links = {}
+    for name, hard, target in pending:
+        check(name not in links and len(name.parts) > 1 and not (dest/name).exists(),
+              'duplicate or overlapping application link')
+        check(target, 'empty application link')
+        path = Path(target)
+        if path.is_absolute():
+            check(not hard and path.is_relative_to('/var/www/html'),
+                  'link outside Nextcloud application')
+            path = Path('_data')/path.relative_to('/var/www/html')
+        elif not hard:
+            path = name.parent/path
+        check(path.parts and path.parts[0] == '_data', 'link outside application archive')
+        links[name] = (hard, path)
+    # Reserve all parents before creating any links. A link cannot be a parent.
+    for name in links:
+        check(not any(parent in links for parent in name.parents), 'link used as directory')
+        (dest/name).parent.mkdir(parents=True, exist_ok=True)
+    plan = []
+    for name, (hard, path) in links.items():
+        parts = list(reversed(path.parts[1:]))
+        current = Path('_data')
+        hops = 0
+        while parts:
+            part = parts.pop()
+            if part == '..':
+                check(current != Path('_data'), 'application link escapes root')
+                current = current.parent
+                continue
+            current /= part
+            if current in links:
+                hops += 1
+                check(hops <= 40, 'application link cycle or excessive depth')
+                nested_hard, nested = links[current]
+                check(not hard or nested_hard, 'hard link to symlink')
+                parts.extend(reversed(nested.parts[1:]))
+                current = Path('_data')
+            elif parts:
+                check((dest/current).is_dir(), 'application link traverses missing directory')
+        target = dest/current
+        check(target.is_file() or (not hard and target.is_dir()), 'missing application link target')
+        plan.append((dest/name, hard, target))
+    for link, hard, target in plan:
+        if hard:
+            os.link(target, link, follow_symlinks=False)
+        else:
+            link.symlink_to(os.path.relpath(target, link.parent))
+
+
 def unpack(source, dest, prefixes):
-    left = 1600*mib
-    count = 0
+    is_app = prefixes == {'_data'}
+    limit = (min(3000*mib, shutil.disk_usage(dest).free - 2048*mib)
+             if is_app else 1600*mib)
+    check(limit > 0, 'insufficient unpack space')
+    used = count = 0
+    pending = []
     with tarfile.open(source, mode='r|*') as archive:
         for item in archive:
             name = Path(item.name)
@@ -55,12 +111,23 @@ def unpack(source, dest, prefixes):
             if item.isdir():
                 path.mkdir(parents=True, exist_ok=True)
                 continue
-            check(item.isreg() and 0 <= item.size <= left, 'unsupported archive entry')
-            left -= item.size
+            if item.issym() or item.islnk():
+                check(is_app, 'link in user data')
+                pending.append((name, item.islnk(), item.linkname))
+                continue
+            check(item.isreg(), 'special archive entry type '+item.type.hex())
+            check(0 <= item.size <= limit-used,
+                  f'archive exceeds space budget at {used//mib} MiB, limit {limit//mib} MiB')
+            used += item.size
             path.parent.mkdir(parents=True, exist_ok=True)
             with archive.extractfile(item) as src, path.open('xb') as f:
                 shutil.copyfileobj(src, f, 1024*1024)
             count += 1
+    if is_app:
+        hard = sum(entry[1] for entry in pending)
+        print('Application files', count, 'MiB', used//mib,
+              'symlinks', len(pending)-hard, 'hard links', hard, flush=True)
+        restore_links(dest, pending)
     return count
 
 
@@ -149,7 +216,7 @@ def trial(tmp):
         f.write(override)
     for tree in (html, data):
         for item in [tree, *tree.rglob('*')]:
-            os.chown(item, 99, 99)
+            os.chown(item, 99, 99, follow_symlinks=False)
     db = tmp/'postgres'
     db.mkdir()
     (db/'socket').mkdir()
