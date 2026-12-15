@@ -62,7 +62,7 @@ def inventory():
     for unit in ['lab-library-r45']+['research-archive-'+x for x in ('watch','backup','verify','security')]:
         state=subprocess.check_output(['systemctl','show',unit+'.service','-p','Result','--value'],text=True)
         print(unit,state.strip())
-    print('PASS inventory only. No production changes.',flush=True)
+    print('PASS 1/3 inventory on 01. No production changes.',flush=True)
 
 
 def probe():
@@ -96,9 +96,12 @@ def validate(apply):
     subprocess.run(['sudo','/usr/bin/python3','-IB',str(Path(__file__).resolve()),'--inventory'],check=True)
     cmd = shlex.join(['sudo','-n','/usr/bin/python3','-IB','-c',
                       (here/'cloud_runtime_target.py').read_text()])
+    print('2/3 Connecting to 02. Enter the SSH password for jay1an@192.168.1.206 when prompted.',flush=True)
     status = subprocess.run(['ssh','-T','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=10',
                              'jay1an@192.168.1.206',cmd]).returncode
+    require(status!=255, 'SSH connection failed or expired. Wait for the shell prompt before retrying --apply.')
     require(status==0,'02 staging incomplete')
+    print('3/3 Running four offline image checks on 02.',flush=True)
     name = pod['metadata']['name']
     subprocess.run(k+['create','-f','-'],input=encoded,check=True)
     try:

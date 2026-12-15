@@ -152,3 +152,18 @@ cd /home/jay1an/coder/development
 ```
 
 39 项本地测试、三个 mount 单元的 systemd-analyze verify、集群 Pod 服务端预检和备份时效检查通过。尚未现场执行 --apply。正式切换仍需单写控制、最新一致性备份、数据同步、定时任务对接与实际上传验证。
+
+## 01 运行依赖清单
+
+现场清单通过。/archive-ro 对应 research-archive/archive。五个定时器上次结果均为 success。另有 /etc/cron.d/research-archive 每五分钟通过 docker exec 以 www-data 身份在 ra-app 调用 cron.php。切换停写和恢复时都要覆盖该任务，保证只有一个调度端。以下按静态引用记录，仍需在目标环境实测。
+
+| 任务 | 迁移依赖 |
+| --- | --- |
+| lab-library-r45 | 保留 01 同挂载点发布，调整 Docker 挂载检查及 occ 访问 |
+| archive-watch | groupfolders:scan 和 files:scan 改为新应用 |
+| backup | 替换 ra-db 的 pg_dump、docker cp 和 Compose 配置备份，保留 NAS 备份 |
+| verify-archive | 未发现 Docker 关键字，复核归档路径 |
+| security-report | 切换数据库、反向代理日志、occ 与配置查询 |
+| cron.php | 从旧容器调用切换到新应用，防止重复运行 |
+
+清单完成只表示第一阶段结束。随后是 SSH 登录 02 预置镜像和挂载，最后实际创建短时 Pod 检查四个镜像。server dry run 不会产生 Pod。
