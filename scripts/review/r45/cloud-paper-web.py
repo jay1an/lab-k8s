@@ -7,7 +7,7 @@ central=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(central/'deploy/platform/nextcloud/library'))
 from integration_test import Case, DEFAULT_REVIEW
 
-def main():
+def main(recovery=False):
     c=Case(DEFAULT_REVIEW)
     try:
         c.setup()
@@ -61,6 +61,27 @@ def main():
             by_year[year]=matches[0]
         assert set(by_year.values())==ids
         chosen=by_year['2024']
+        if recovery:
+            # A receiver can leave an incomplete batch even when its manifest looks plausible.
+            root=c.instance/'data/lab_papers'
+            dest=root/'archive-receive'/chosen
+            dest.mkdir(parents=True)
+            meta=json.loads((root/'papers'/(chosen+'.json')).read_text())
+            manifest=dict(submission_id=chosen,owner_id=meta['owner_id'],title=meta['title'],
+                          year=meta['year'],body=meta['body'],publication='',doi='',archived_by='admin',
+                          state='QUEUED_FOR_WATCHER',immutable_submission=False,
+                          files=[dict(name=meta['attachment'],sha256=meta['sha256'])])
+            for case in ('missing','changed','wrong-year'):
+                if case!='missing':
+                    (dest/meta['attachment']).write_bytes(b'2024' if case=='wrong-year' else b'bad')
+                if case=='wrong-year':
+                    manifest['year']=2025
+                (dest/'MANIFEST.json').write_text(json.dumps(manifest))
+                r=teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)
+                state=json.loads((root/'papers'/(chosen+'.json')).read_text())['state']
+                print('recovery',case,r.status_code,state,flush=True)
+                assert state=='PENDING' and r.status_code in (409,503)
+            return
         for _ in range(2):
             r=teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)
             assert r.status_code==200
@@ -88,4 +109,5 @@ def main():
                 if e: print(str(e.get('Message',''))[:150])
         c.cleanup()
 
-if __name__=='__main__': main()
+if __name__=='__main__':
+    main('--recovery' in sys.argv)
