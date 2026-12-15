@@ -3,7 +3,7 @@
 更新 2026-12-15（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
-[2026-12-15 集群节点核验](reports/CONTROL-02-JOIN.md)。四节点 Ready，01 仍为唯一控制面，02 已作为普通节点加入并暂停调度。[Web 部署方案](design/CONTROL-02-WEB.html) 进入[迁移前备份验证](reports/CONTROL-02-BACKUP.md)。三库与 etcd 自动备份已启用，真实隔离恢复和 02 三库跨机演练均通过。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已完成。02 承载门户、Resources、Coder、Keycloak、Policy 和唯一生产 PostgreSQL，迁移后新备份双机恢复通过。禁止直接重启 01 旧库。网关、DNS、Tailscale、Nextcloud 和控制面仍在 01。网盘独立数据库已隔离恢复，应用包回读通过。NAS 文件演练 565 项通过。02 四个镜像、三域名临时映射及三处 NAS 只读访问已验证。网盘仍由 01 提供服务。02 已通过 PG16 和 Nextcloud 34.0.6 隔离恢复，10 个账号、565 个文件，隔离 Web、Redis 与匿名拒绝通过。02 的 r22b 登录、双库只读 DAV、上传页和 NAS 临时写入均通过。01 依赖清单已确认五个定时器及一项 cron，02 离线镜像、四个 Kubernetes 只读挂载、IdP 与集群内部入口、四容器测试数据联调通过。02 两个空白本地卷已绑定，Kubernetes 内存卷真实备份、r22b 登录与双库权限复测通过。内部服务已预留。网关与部分任务候选、低权限恢复和双库分片上传已通过隔离验证。02 候选已通过 65 MiB 请求，01 已确认公共库使用 64 位整数最大值和 5 MiB 分片。02 通过临时 PG16 正式导入命令测试。首次切换因 02 数据库输入截断在网关切换前回退，01 五账号验收通过。02 为零副本，已验证传输修复，待按报告使用 --apply --retry。
+[四节点 Ready](reports/CONTROL-02-JOIN.md)。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已通过。02 承载门户、Resources、Coder、Keycloak、Policy、三库与 Nextcloud（独立 PG16）。01 保留控制面、etcd、正式 HTTPS、DNS、Tailscale、发布与归档任务。禁止重启 01 旧库或网盘容器。[备份](reports/CONTROL-02-BACKUP.md) 已启用，网盘迁移后首份日常备份在 02 隔离恢复通过。02 实验室域名改为内网 DNS 分流，Caddy 临时回环演练通过，Tailscale 客户端已安装未注册。入口仍为 .205。
 
 ## 当前优先级
 
@@ -11,7 +11,7 @@
 
 1. **普通成员首次使用。** 门户候选 `80940562` 已通过三处个人磁盘跳转、Chromium、16 项回归、生产构建及回环静态预检。上次记录线上仍是 `86bddf1`。可单独准备门户镜像与现场核验。视觉改版后置。
 2. **个人盘备份。** 周期观察已合入 `3c77b2e9`，默认关闭。备用副本零轮询、失租取消与重新获租、五组联合验收均通过。下一步核验试验账号、真实卷绑定和权限，再现场对照定时备份与成员门户结果。
-3. **Nextcloud 统一登录。** 内网和 Tailscale 网关已切换，旧 4 个普通账号停用，管理员和历史资料保留。r22a、r22b、R44、r45-teacher 和 r8-admin 统一登录通过。教师测试账号已开通，r8-admin 已复核网盘管理、资料管理及教师组。W4 网盘入口已合入 b32888fd，未发布。W1 初始化及回退 f7ed09c5、W2 论文候选 3e9ddd09 已合入。公共库只读浏览已上线，五身份及两个实际工作区只读挂载通过。自动发布已上线，跨学生读取与两个运行中工作区哈希核验通过。[第十一轮网盘复审](reports/COORDINATOR-R45-CLOUD-11.md) 三项修复已合入 3794fd33。[第十二轮现场验收](reports/COORDINATOR-R45-CLOUD-12.md) 直接上传已上线，浏览器双库发布、跨学生读取及两个工作区哈希通过。五账号已清理 318 个原版示例，保留两份不同文件。旧上传区已退役，新账号样例已关闭，退役后双库与工作区复测通过。[第十三轮](reports/COORDINATOR-R45-CLOUD-13.md) 仅按发表年份管理已发表的小论文，不纳入毕业论文。[复审](reports/COORDINATOR-R45-CLOUD-13-REVIEW.md) W4 直达入口已合入 c1696c2d。[第十四轮复审](reports/COORDINATOR-R45-CLOUD-14.md) W2 年份流程与恢复修复已合入，七种异常和完整批次恢复通过。[第十五轮](reports/COORDINATOR-R45-CLOUD-15.md) 旧服务引用共享目录，待核实按发表年落盘及接收规则。W2 补最终回执展示。论文及新版门户未上线。
+3. **Nextcloud 统一登录。** 内网和 Tailscale 网关已切换，旧 4 个普通账号停用，管理员和历史资料保留。r22a、r22b、R44、r45-teacher 和 r8-admin 统一登录通过。教师测试账号已开通，r8-admin 已复核网盘管理、资料管理及教师组。W4 网盘入口已合入 b32888fd，未发布。W1 初始化及回退 f7ed09c5、W2 论文候选 3e9ddd09 已合入。公共库只读浏览已上线，五身份及两个实际工作区只读挂载通过。自动发布已上线，跨学生读取与两个运行中工作区哈希核验通过。[第十一轮网盘复审](reports/COORDINATOR-R45-CLOUD-11.md) 三项修复已合入 3794fd33。[第十二轮现场验收](reports/COORDINATOR-R45-CLOUD-12.md) 直接上传已上线，浏览器双库发布、跨学生读取及两个工作区哈希通过。五账号已清理 318 个原版示例，保留两份不同文件。旧上传区已退役，新账号样例已关闭，退役后双库与工作区复测通过。[第十三轮](reports/COORDINATOR-R45-CLOUD-13.md) 仅按发表年份管理已发表的小论文，不纳入毕业论文。[复审](reports/COORDINATOR-R45-CLOUD-13-REVIEW.md) W4 直达入口已合入 c1696c2d。[第十四轮复审](reports/COORDINATOR-R45-CLOUD-14.md) W2 年份流程与恢复修复已合入，七种异常和完整批次恢复通过。[第十五轮](reports/COORDINATOR-R45-CLOUD-15.md) 已合入 W2 回执展示。旧归档仅识别文本中的 20xx 年份，已在隔离环境验证年份转换和模拟归档回执。实际私有接收和回执服务仍待接入。论文及新版门户未上线。
 4. **扩大试用前。** 核实开发依赖下载权限与到期撤回、普通学生 VPN 访问范围、证书续期及 Policy 只读凭据轮换。R43 的临时出网规则已撤回。按学生任务分别验收，校内 CPU 与个人盘无需等待公共资料或高级 GPU。
 
 ## 早期基础设施记录

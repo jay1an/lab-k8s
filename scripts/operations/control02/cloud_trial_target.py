@@ -98,7 +98,7 @@ def restore_links(dest, pending):
             link.symlink_to(os.path.relpath(target, link.parent))
 
 
-def unpack(source, dest, prefixes):
+def unpack(source, dest, prefixes, flat_app=False):
     is_app = prefixes == {'_data'}
     limit = (min(3000*mib, shutil.disk_usage(dest).free - 2048*mib)
              if is_app else 1600*mib)
@@ -108,6 +108,11 @@ def unpack(source, dest, prefixes):
     with tarfile.open(source, mode='r|*') as archive:
         for item in archive:
             name = Path(item.name)
+            if flat_app:
+                check(is_app and not name.is_absolute() and '..' not in name.parts, 'unsafe application path')
+                name=Path('_data')/name
+                if item.islnk():
+                    item.linkname=str(Path('_data')/item.linkname)
             check(name.parts and not name.is_absolute() and '..' not in name.parts, 'unsafe path')
             if name.parts[0] not in prefixes:
                 continue

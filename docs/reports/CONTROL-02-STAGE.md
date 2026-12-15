@@ -1,12 +1,12 @@
 # 02 应用迁移验收 · 2026-12-15 新加坡时间
 
-**02 是三库唯一生产写入端。** 已完成本轮切换。01 的旧数据卷保留，禁止直接启用旧库或回滚到引用旧卷的 StatefulSet。发生故障先停止写入并保护 02 当前数据，再从最新一致副本恢复、核对增量和业务计数，确认单写后恢复客户端。
+**02 是三库和 Nextcloud 的唯一生产写入端。** 已完成本轮切换。01 的旧数据卷保留，禁止直接启用旧库或回滚到引用旧卷的 StatefulSet。发生故障先停止写入并保护 02 当前数据，再从最新一致副本恢复、核对增量和业务计数，确认单写后恢复客户端。
 
 ## 当前部署
 
-- 02 承载 PostgreSQL、Keycloak、Coder、Policy、Resources 和门户。保留 cordon 和预留污点，通过指定节点和容忍度运行。部署更新必须保留这些调度设置和新 PVC。保持原应用版本。
+- 02 承载 PostgreSQL、Keycloak、Coder、Policy、Resources、门户和 Nextcloud。保留 cordon 和预留污点，通过指定节点和容忍度运行。部署更新必须保留这些调度设置和新 PVC。保持原应用版本。
 - 02 本地 Retain 卷为 candidate-pg-data-02、candidate-pg-backups-02 和 lab-platform-runtime-02。数据库位于 /var/lib/lab-platform-02/postgres，运行包位于 /var/lib/lab-platform-02/runtime-pack，备份暂存目录位于 /data/lab-platform-02/postgres-backups。数据库仍是单实例。
-- 01 保留 Kubernetes 控制面和 etcd、Runtime、备份调度、Caddy、DNS、Tailscale 和 Nextcloud。现有域名、入口地址 .205、个人盘和计算节点不变。01 到 02 的网关流量经 Calico 隧道，按 172.20.242.0/32 分别放行门户、Policy、IdP 和 Coder 的服务端口。
+- 01 保留 Kubernetes 控制面和 etcd、Runtime、备份调度、Caddy、DNS、Tailscale、网盘发布和归档任务。现有域名、入口地址 .205、个人盘和计算节点不变。01 到 02 的网关流量经 Calico 隧道，按 172.20.242.0/32 分别放行门户、Policy、IdP 和 Coder 的服务端口。
 
 ## 现场证据
 
@@ -17,9 +17,9 @@
 - 02 上 links.py 检查 DNS、TLS、IdP discovery 和 Coder health 均通过。门户 JS 摘要仍为 7778b579121c9f0d7fcddb37d4b95cdf75b958ec7bf27340b291ede41041b27d。r22b 通过 Keycloak 登录 Coder，用户与平台 me 均返回 200。Nextcloud 五个身份的登录、双库 DAV 权限、上传入口和旧上传区退役复测通过。未从独立校外设备复测。
 - 切换后 15:01:57 三库新备份 20261215T150157163408.aes 已在 NAS 验证并分别在 01、02 隔离恢复，调度和时效检查通过。etcd 仍由 01 备份。临时 SSH 控制连接已失效。
 
-## 后续
+## 网盘已切换，入口仍在 01
 
-在 01 用 sudo 运行 scripts/operations/control02/edge_inventory.py 核查网关上游、网盘容器和定时任务。Nextcloud 的独立数据库、配置与 NAS 文件尚需一致性备份及恢复演练。保留 01 入口直至 02 路径及内网和 Tailscale 验收通过。
+以下各阶段按时间记录。切换命令已经执行，禁止重跑。最新状态及后续工作见文末。
 
 ## 网盘检查与在线演练准备
 
@@ -246,3 +246,19 @@ cd /home/jay1an/coder/development
 ```
 
 先核对生产源、02 零副本对象 UID、版本和规格，确认失败目录标记后将其改名为 cloud-state-failed-20261215T223355033906 保留。01 继续在线时，解密认证该次 db.aes 并在 02 临时内存库导入。成功后才进入停写，正式迁移重新备份当时数据。不得将旧批次作为生产库重新上线。若 02 规格或写入状态变化，停止重试并查当前状态。
+
+## 正式切换与迁移后复验
+
+2026-12-15 23:22 新加坡时间，切换完成。停写备份 20261215T232133765683，首个在线批次 20261215T232249312981。01 的 /var/lib/lab-cloud-switch-b0y9hnx8 含任务运行文件，必须保留。已确认 complete 标志及 routing 指向当前 Caddy 版本。01 原 Nextcloud 四个 Docker 容器全部停止，restart 为 no。旧卷和 02 首次失败的离线副本保留。当前写入只在 02，严禁重启旧 Compose。
+
+- 02 的 lab-cloud/cloud-0 四容器均就绪，28 分钟零重启，Service 后端唯一。Nextcloud 34.0.6，非维护状态，无待升级。NAS 仅 nextcloud-data 可写，archive、datasets、models 均只读。网关仍在 01，经 172.21.145.177:8080 转发。
+- 五个身份验证通过，教师对两库 404 符合既定权限。01 发布、归档扫描、备份、安全报告及完整性检查在切换后均 success。cron 已指向 cloud-0，实测 lastcron 在五分钟内。旧监控脚本仅替换三个 occ 调用，其余内容逐字比对一致。
+- 已实跑 sudo /usr/bin/python3 -IB scripts/operations/control02/cloud_live_verify.py 20261215T232249312981。验证日备份存档根为应用目录本身的恢复路径。认证解密 4125871 字节数据库、29198 个应用文件、113 个软链接和 565 个 NAS 文件，PG16 计数 145/5/16/31/560。隔离副本通过 r22b 回调、双库只读及上传页、超过 1 TiB 的声明与末片、普通文件整份摘要。未实际传输 TiB 文件，未向生产库发布样本。临时 Pod 已清理。在线备份可能在并发写入时产生差异，恢复演练按清单严格核对。
+
+## 入口准备
+
+02 的 systemd-resolved 曾选择 223.5.5.5 导致通配工作区域名失败。已执行 edge_dns_target.py，/etc/systemd/resolved.conf.d/60-lab-portal.conf 将 ~lab.apple1ab.site 交给 192.168.1.205，恢复迁移前 hosts。独立随机子域名、三个主机名、HTTPS 及普通 DNS 均通过，kubelet 和 containerd PID 不变。
+
+edge_trial.py 以临时证书在 02 的 127.0.0.1:18443 验证 10 条请求，HTML、JS、CSS、发现端点、网盘状态正文与 01 一致，匿名拒绝、登录跳转与无效通配请求状态一致，额外来源被拒绝。已清理临时网关，未复制生产密钥。02 当前可直达五个上游。跨节点来源策略、真实证书续期、实际工作区终端与独立校外客户端仍需在正式切入口前验证。
+
+02 已安装经 APT 索引 SHA-256 核验的 Tailscale 1.106.4，Headscale /health TLS 成功。客户端 inactive、disabled，未复制 01 节点身份。下一步需在 Headscale 独立登记 02，不发布重复子网路由。01 持续通告 192.168.1.0/24。未调整 VPS、任何 DNS 记录或学生入口。临时 SSH 控制连接已关闭。

@@ -7,6 +7,46 @@ central=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(central/'deploy/platform/nextcloud/library'))
 from integration_test import Case, DEFAULT_REVIEW
 
+def simulated_archive(c,root,sid):
+    import runpy,datetime
+    bridge=runpy.run_path(str(central/'scripts/operations/nextcloud-paper-bridge.py'))
+    stage=c.root/'private-stage'
+    stage.mkdir()
+    queued=bridge['prepare'](root,sid,stage)
+    fields=dict(line.split('：',1) for line in (queued/'论文信息.txt').read_text().splitlines())
+    assert fields['年份']=='2024' and fields['标题']=='同名论文'
+    archive=c.root/'mock-archive'
+    year=archive/fields['年份']
+    year.mkdir(parents=True)
+    final=queued.rename(year/queued.name)
+    files=[dict(path=p.name,sha256=hashlib.sha256(p.read_bytes()).hexdigest(),size=p.stat().st_size)
+           for p in final.iterdir()]
+    total=sum(f['size'] for f in files)
+    meta=final/'_归档元数据.json'
+    meta.write_text(json.dumps(dict(files=files,file_count=len(files),total_bytes=total)))
+    (final/'_归档清单.txt').write_text('模拟清单')
+    event=dict(event='archive',year=fields['年份'],name=final.name,files=len(files),bytes=total,
+               archived_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+    def reject(e):
+        try:
+            bridge['receipt'](root,sid,archive,e)
+        except ValueError:
+            return
+        raise AssertionError('accepted incorrect archive')
+    reject(dict(event,year='2025'))
+    reject(dict(event,event='delete'))
+    attached=final/'attachment'
+    attached.write_bytes(b'9999')
+    reject(event)
+    attached.write_bytes(b'2024')
+    saved=meta.read_bytes()
+    meta.write_text(json.dumps(dict(files=files[:-1],file_count=len(files),total_bytes=total)))
+    reject(event)
+    meta.write_bytes(saved)
+    print('PASS simulated 2024 archive, wrong year, deletion, body and manifest changes rejected')
+    return bridge['receipt'](root,sid,archive,event)
+
+
 def main(recovery=False, receipts=False):
     c=Case(DEFAULT_REVIEW)
     try:
@@ -125,10 +165,7 @@ def main(recovery=False, receipts=False):
             proof=folder/(chosen+'.json')
             def completed(user):
                 return '已归档' in page(user,'2024')
-            import datetime
-            good=dict(version=1,state='ARCHIVED',submission_id=chosen,owner_id=record['owner_id'],
-                      year=2024,sha256=hashlib.sha256(b'2024').hexdigest(),
-                      archived_at=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+            good=simulated_archive(c,receive.parent,chosen)
             assert not completed(s)
             proof.write_text('{')
             assert not completed(teacher)

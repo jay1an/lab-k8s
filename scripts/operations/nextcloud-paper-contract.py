@@ -10,7 +10,7 @@ import tempfile
 BASE = Path('/opt/research-archive/scripts')
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = {
-    'archive-watch.sh': ('92f425ea56308208', ((8,21),(25,89),(94,190))),
+    'archive-watch.sh': ('baed838bbeefd8527b5483d55fb02953ab6dd1b6b17efbfc7ff1b09122e8eb7b', ((8,21),(25,89),(94,190))),
     'verify-archive.sh': ('0637556b5c34cf6a', ((5,8),(11,46))),
 }
 PRIVATE = re.compile(r'passw|passwd|secret|credential|token|api[_-]?key|authorization|webhook|smtp|'

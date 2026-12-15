@@ -136,10 +136,13 @@ def stream_tree(name, folder, dest):
 
 
 def populate(name,tmp,candidate=None):
-    execute(name,'db',['sh','-ec','umask 077; cat > /trial/staged; mv /trial/staged /trial/input'],
-            (tmp/'db').read_bytes() if tmp else b'fixture')
+    if tmp and candidate and 'transfer' in candidate:
+        candidate['transfer'](name,(tmp/'db').read_bytes())
+    else:
+        execute(name,'db',['sh','-ec','umask 077; cat > /trial/staged; mv /trial/staged /trial/input'],
+                (tmp/'db').read_bytes() if tmp else b'fixture')
     if tmp:
-        print('Streaming verified application and 565 restored files into temporary RAM volumes',flush=True)
+        print('Streaming verified application and restored files into temporary RAM volumes',flush=True)
         stream_tree(name,tmp/'_data','/var/www/html')
         stream_tree(name,tmp/'store','/archive-store')
     else:
@@ -152,8 +155,9 @@ def populate(name,tmp,candidate=None):
     counts=execute(name,'db',['sh','-ec',"""for i in $(seq 1 60); do
       if test -f /trial/counts; then cat /trial/counts; exit 0; fi; sleep 1; done; exit 1"""])
     if tmp:
-        check(counts.split()==[b'145',b'5',b'16',b'31',b'560'],'restored DB counts differ')
-        print('PASS real database counts',flush=True)
+        expected=(candidate or {}).get('counts',[145,5,16,31,560])
+        check([int(n) for n in counts.split()]==expected,'restored DB counts differ')
+        print('PASS real database counts',expected,flush=True)
     if candidate and 'before_start' in candidate:
         candidate['before_start'](name)
     execute(name,'app',['touch','/tmp/start'])
