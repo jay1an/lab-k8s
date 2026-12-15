@@ -17,7 +17,7 @@
 <?php foreach ($_['papers'] as $p): ?>
 <?php if ($last!==$p['year_label']): ?><li><strong>[<?php p($p['year_label']); ?>]</strong></li><?php $last=$p['year_label']; endif; ?>
 <li><strong><?php p($p['title']); ?></strong> — 提交人 <?php p($p['owner_name']); ?>；提交时间 <?php p($p['created_at']); ?>
-状态 <?php p(($p['state']??'PENDING')==='QUEUED_FOR_WATCHER'?'已交付，尚未完成最终归档':'待教师确认'); ?>
+状态 <?php if (($p['state']??'PENDING')!=='QUEUED_FOR_WATCHER') { p('待教师确认'); } elseif (($p['receipt_status']??'none')==='ok') { p('已归档'); } elseif (($p['receipt_status']??'none')==='invalid') { p('归档结果待核实'); } else { p('已交付，尚未完成最终归档'); } ?><?php if (($p['receipt_status']??'none')==='ok'): ?>（归档时间 <?php p($p['archived_at']); ?>）<?php endif; ?>
 <a href="<?php p($p['file_url']); ?>">下载附件</a>
 <?php if ($_['teacher'] && ($p['state']??'PENDING')!=='QUEUED_FOR_WATCHER'): ?><form method="post" action="<?php p($p['confirm_url']); ?>"><input type="hidden" name="requesttoken" value="<?php p($_['requesttoken']); ?>"><button>确认归档</button></form><?php endif; ?>
 </li><?php endforeach; ?></ul>

@@ -45,6 +45,30 @@ class PageController extends Controller {
         if ($u && $u->getDisplayName()!=='') return $u->getDisplayName();
         return '账号不可用';
     }
+    private function receipt(array $meta): array {
+        $root=trim((string)$this->config->getAppValue('lab_papers','receipt_root',''));
+        if ($root==='' ) return ['status'=>'none'];
+        if ($root[0]!=='/' || is_link($root)) return ['status'=>'invalid'];
+        $dir=realpath($root); $id=(string)($meta['id']??'');
+        if ($dir===false || !is_dir($dir) || !preg_match('/^[a-f0-9]{24}$/',$id)) return ['status'=>'invalid'];
+        $file=$dir.'/'.$id.'.json';
+        if (is_link($file)) return ['status'=>'invalid'];
+        if (!file_exists($file)) return ['status'=>'none'];
+        if (!is_file($file) || filesize($file)>16384) return ['status'=>'invalid'];
+        $raw=file_get_contents($file); if ($raw===false || strlen($raw)>16384) return ['status'=>'invalid'];
+        $r=json_decode($raw,true);
+        if (!is_array($r) || ($r['version']??null)!==1 || ($r['state']??null)!=='ARCHIVED'
+            || !is_int($r['year']??null) || !is_string($r['submission_id']??null)
+            || !is_string($r['owner_id']??null) || !is_string($r['sha256']??null)
+            || !is_string($r['archived_at']??null)) return ['status'=>'invalid'];
+        if ($r['submission_id']!==$id || (string)($r['owner_id']??'')!==(string)($meta['owner_id']??'')
+            || ($meta['year']??null)===null || $r['year']!==(int)$meta['year']
+            || !preg_match('/^[a-f0-9]{64}$/',$r['sha256']) || $r['sha256']!==(string)($meta['sha256']??'')
+            || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/',$r['archived_at'])) return ['status'=>'invalid'];
+        $dt=\DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z',$r['archived_at'],new \DateTimeZone('UTC'));
+        if ($dt===false || $dt->format('Y-m-d\TH:i:s\Z')!==$r['archived_at']) return ['status'=>'invalid'];
+        return ['status'=>'ok','archived_at'=>$r['archived_at']];
+    }
     private function render(string $msg='', int $status=200): TemplateResponse {
         $uid=$this->uid(); $teacher=$this->teacher(); $student=$this->student(); $papers=[]; $years=[]; $selected='';
         $reqYear=(string)$this->request->getParam('year','');
@@ -58,6 +82,10 @@ class PageController extends Controller {
                 $p['owner_name']=$teacher?$this->ownerName((string)($p['owner_id']??'')):'本人';
                 $p['file_url']=$this->url->linkToRoute('lab_papers.page.file',['id'=>$p['id']]);
                 $p['confirm_url']=$this->url->linkToRoute('lab_papers.page.confirm',['id'=>$p['id']]);
+                $p['receipt_status']='none'; $p['archived_at']='';
+                if (($p['state']??'PENDING')==='QUEUED_FOR_WATCHER') {
+                    $rr=$this->receipt($p); $p['receipt_status']=$rr['status']; $p['archived_at']=$rr['archived_at']??'';
+                }
                 if ($y!==null) $years[$y]=($years[$y]??0)+1;
                 if ($selected==='' || ($y!==null && (string)$y===$selected)) $papers[]=$p;
             }

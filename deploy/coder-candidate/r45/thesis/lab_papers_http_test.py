@@ -67,6 +67,22 @@ def main():
   assert r.status_code==200 and '幂等' in r.text or r.status_code==200
   assert json.loads((rootp/'papers'/(rid+'.json')).read_text())['state']=='QUEUED_FOR_WATCHER'
   assert json.loads((rootp/'papers'/(rid+'.json')).read_text()).get('archived_by')=='original-teacher'
+  # Receipt display: only queued records, configured absolute root, strict JSON.
+  folder=c.root/'receipts'; folder.mkdir(); c.occ('config:app:set','lab_papers','receipt_root','--value='+str(folder))
+  meta=json.loads((rootp/'papers'/(pid+'.json')).read_text())
+  import datetime
+  good={'version':1,'state':'ARCHIVED','submission_id':pid,'owner_id':meta['owner_id'],'year':meta['year'],'sha256':meta['sha256'],'archived_at':datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+  proof=folder/(pid+'.json'); proof.write_text(json.dumps(good))
+  assert '已归档' in page(s1).text and '已归档' in page(t).text
+  for content in ('{', json.dumps(good)+' ' * 20000, json.dumps(dict(good,owner_id='student2'))):
+   proof.write_text(content); h=page(s1).text
+   assert '已归档' not in h and ('待核实' in h or content=='{'), content[:20]
+  other=folder/'other.json'; other.write_text(json.dumps(good)); proof.unlink(); proof.symlink_to(other)
+  h=page(s1).text; assert '已归档' not in h and '待核实' in h
+  proof.unlink(); proof.write_text(json.dumps(good)); proof.unlink()
+  assert '已归档' not in page(s1).text
+  c.occ('group:removeuser',sg,'student1'); r=s1.get(base,timeout=15)
+  assert r.status_code==403 and '已归档' not in r.text
   print('lab_papers HTTP security/state PASS')
  finally: c.cleanup()
 if __name__=='__main__': main()
