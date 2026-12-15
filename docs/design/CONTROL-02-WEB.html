@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>实验室 · 02 Web 服务布局</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#192d45;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1080px;padding:36px 22px;margin:auto}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{font:600 12px monospace;letter-spacing:1.3px;color:#526984}h1{font-size:clamp(25px,4vw,36px);line-height:1.3;margin:22px 0 8px}h2,h3,p{margin:0}h2{font-size:19px}h3{font-size:16px}p{color:#51667c}nav{margin:24px 0 12px;justify-content:start;gap:6px}button{font:inherit;cursor:pointer;border:1px solid #cdd8e5;background:white;border-radius:9px;padding:9px 17px;color:#304661}button[aria-pressed=true]{background:#183654;color:white;border-color:#183654}button:hover{box-shadow:0 2px 6px #203b5422}small{font-size:13px;color:#536984}.panel{background:white;border:1px solid #dce4eb;border-radius:16px;padding:22px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.path{text-align:center;padding:12px 8px;border-radius:10px;background:#edf4fc;color:#254567}.flow{text-align:center;padding:6px 0;color:#607289;font-size:13px}.node{border-radius:12px;border:1px solid #cedce9;border-top:4px solid #426aab;padding:16px;min-width:0}.node:nth-child(2){border-top-color:#05867f}code{font:13px monospace}ul{padding:0;margin:14px 0 0;list-style:none}li{border-top:1px solid #e8edf4;padding:8px 0;line-height:1.5}li:last-child{padding-bottom:0}li b{display:inline-block;min-width:80px;font-weight:550;color:#365d94}.node:nth-child(2) li b{color:#06746e}.base{background:#f1f5f9;border-radius:10px;padding:13px 16px}.warning{background:#fff6e6;color:#784a15;border:1px solid #edcd98}.warning p{color:#784a15}.down{border-color:#be5919!important;background:#fff7ed}#impact{padding:14px 18px;border-radius:10px;margin:12px 0 24px}.minor button{padding:5px 12px;font-size:14px}.minor{margin:16px 0 8px}ol{padding-left:22px;margin-bottom:0}ol li{list-style:decimal;padding:10px 0}footer{padding:18px 0;color:#546b82;font-size:13px}@media(max-width:670px){.grid{grid-template-columns:1fr;gap:10px}main{padding:22px 12px}.panel{padding:13px}button{padding:7px 9px;font-size:14px}.line{gap:4px}.node{padding:12px}li b{min-width:72px}}
+</style>
+<main>
+<header><span>LAB / INFRASTRUCTURE</span><span>2026.12.15　·　设计预览，未切换</span></header>
+<h1>让 02 承担 Web 入口</h1>
+<p>保持同学们使用的域名和账号不变。切换方案，再选择一台机器离线，查看预计影响。</p>
+<nav id="plans"><button>现状 · 集中在 01</button><button>推荐 · 分开部署</button><button>全部 Web 放 02</button></nav>
+<section class="panel" aria-live="polite">
+<div class="path" id="entry"></div>
+<div class="flow" id="route"></div>
+<div class="grid">
+<div class="node" id="a"><div class="line"><h2>lab-control-01</h2><code>192.168.1.205</code></div><small id="roleA"></small><ul id="itemsA"></ul></div>
+<div class="node" id="b"><div class="line"><h2>lab-control-02</h2><code>192.168.1.206</code></div><small id="roleB"></small><ul id="itemsB"></ul></div>
+</div>
+<div class="flow">应用访问计算与存储资源 ↓</div>
+<div class="grid"><div class="base"><h3>计算节点　.210 / .211</h3><p>Coder 工作区、GPU、Longhorn 个人盘</p></div>
+<div class="base"><h3>NAS　.201</h3><p>网盘文件、公共数据集与模型、论文归档、备份</p></div></div>
+</section>
+<nav id="fault" class="minor"><strong>故障推演</strong><button>正常</button><button>01 离线</button><button>02 离线</button></nav>
+<div id="impact" aria-live="polite" class="base"></div>
+<section class="panel">
+<h2>建议实施顺序</h2>
+<ol>
+<li><strong>先验证 02 的入口。</strong>保留 01 的 DNS 和网关，02 单独加入同一 Tailscale 网络。只允许指定 Web 负载，暂不接管整个子网。先用测试客户端指定地址，核实证书、登录、工作区终端和网盘上传。</li>
+<li><strong>再切换门户与 Coder 的访问地址。</strong>同一域名下的 /lab/、Coder、API 与工作区通配域名一起验收。检查网关到应用的来源地址，按需更新当前仅允许 .205 的入口规则。01 保留旧网关作为手动回退。</li>
+<li><strong>网盘单独选维护窗口。</strong>先验证恢复演练和 NAS 权限。暂停写入、同步数据库与配置、切换应用及定时任务，确保任一时刻只有一套写入。核验账号映射、同名拒绝、上传回执及历史归档。切换后已有新写入时，回退需先对齐数据。</li>
+<li><strong>最后决定是否迁移子网路由。</strong>从真实校外客户端检查私有 DNS、内网服务与权限范围，验证备用路径后再调整 01 当前发布的 192.168.1.0/24 路由。保留 VPS 上的 Headscale。</li>
+</ol></section>
+<footer>两台主机各 12 逻辑 CPU、约 16 GB 内存、10 GbE。现场快照为 01 约 3% CPU / 37% 内存，02 约 0% / 3%。故障推演假定其他设备正常且没有自动浮动 IP。回退与迁移均为设计建议。</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const core=[['控制面','Kubernetes API、etcd'],['数据库','平台 PostgreSQL 与本地卷'],['平台服务','策略、资源与工作区管理']];
+const auth=['登录','Keycloak 统一身份'];
+const coder=['开发平台','Coder 服务与运行时包'];
+const web=['访问入口','Caddy HTTPS 网关、门户前端'];
+const files=['网盘','Nextcloud 应用及其数据库'];
+const jobs=['后台任务','公共库发布、论文归档与校验'];
+const vpn=['远程接入','Tailscale 子网路由、内网 DNS'];
+const scenarios=[
+{roles:['现有业务与集群管理','预留节点，暂不调度'],a:[...core,auth,coder,web,files,jobs,vpn],b:[['基础网络','Calico、kube-proxy']],route:'所有 Web 域名 → 01',entry:'内网直连　·　校外通过 01 的 Tailscale 子网路由接入',impact:['当前负载较低，运维简单。所有面向同学的服务集中在 01。','门户、登录、网盘及远程子网入口均受影响，集群控制面不可用。','现有业务不依赖 02。']},
+{roles:['集群管理、身份与核心服务','Web 主入口、网盘与后台任务'],a:[...core,auth,coder,vpn,['回退','保留原网关配置']],b:[web,files,jobs,['远程接入','独立 Tailscale 节点，暂不发布路由']],route:'门户、Coder、工作区域名、网盘 → 02　｜　登录域名 → 01',entry:'内网直连　·　校外暂经 01 到达 02　·　VPS 继续运行 Headscale',impact:['推荐目标。网盘文件传输从 01 分离，控制面与平台数据库保持原位。先迁入口，再迁网盘。','统一登录、Coder、内网 DNS 与校外子网访问受影响。02 上网盘进程可继续运行，但不保证用户能够访问或重新登录。','门户、Coder 入口及网盘中断。01 仍管理集群，可手动恢复旧门户和 Coder 入口。网盘恢复需另行处理数据。']},
+{roles:['集群管理与平台数据库','集中运行面向用户的服务'],a:[...core],b:[web,coder,auth,files,jobs,vpn],route:'全部 Web 域名和子网路由 → 02',entry:'内网直连　·　校外经 02 接入　·　VPS 继续运行 Headscale',impact:['可行，需要迁移 Coder 本地运行时卷，适配跨节点数据库和访问规则。02 维护会同时影响远程管理与所有 Web 服务。','平台数据库和控制面不可用。即使 02 网关正常，登录、Coder 和工作区管理仍受影响。','门户、Coder、登录、网盘和校外子网访问同时中断。需预留独立管理路径。']}];
+let selected=1,down=0;
+function render(){
+ const s=scenarios[selected];
+ ['plans','fault'].forEach((id,i)=>el(id).querySelectorAll('button').forEach((b,j)=>{b.setAttribute('aria-pressed',String((i?down:selected)===j));b.onclick=()=>{if(i)down=j;else selected=j;render()}}));
+ el('entry').textContent=s.entry;el('route').textContent=s.route;
+ ['a','b'].forEach((k,i)=>{el(k).classList.toggle('down',down===i+1);el('role'+k.toUpperCase()).textContent=(down===i+1?'模拟离线 · ':'')+s.roles[i];el('items'+k.toUpperCase()).innerHTML=s[k].map(([a,b])=>'<li><b>'+a+'</b>'+b+'</li>').join('')});
+ el('impact').className=down?'warning':'base';el('impact').textContent=s.impact[down]
+}
+render()
+</script></html>
