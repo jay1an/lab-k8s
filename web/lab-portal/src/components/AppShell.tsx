@@ -111,7 +111,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
             {cloud.papersEnabled ? (
               <a className="nav-link nav-link-external" href={cloud.papersUrl} target="_blank" rel="noopener noreferrer">论文归档 <span aria-hidden="true">↗</span></a>
             ) : <p className="nav-hint">论文归档尚未接入</p>}
-            {cloud.libraryEnabled ? <p className="nav-hint">我的文件使用同一实验室账号；与工作区个人盘不同。</p> : <p className="nav-hint">我的文件使用同一实验室账号；公共数据集/模型在“我的文件”中浏览，与工作区个人盘不同。</p>}
+            {cloud.libraryEnabled ? <p className="nav-hint">我的文件使用同一实验室账号；与工作区个人盘不同。</p> : <p className="nav-hint">公共库直达已关闭；请在“我的文件”内浏览有权限的目录。权限以网盘实际授权为准。</p>}
           </div>
         ) : null}
 

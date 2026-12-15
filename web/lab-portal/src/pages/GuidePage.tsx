@@ -61,14 +61,14 @@ export function GuidePage() {
         <ol className="plain-list">
           <li><strong>我的文件</strong>：总览或导航进入，使用同一实验室账号。用于个人文件，不等同于工作区 <code>/home/&lt;用户名&gt;</code>。</li>
           {cloudDriveConfig().libraryEnabled ? (
-            <li><strong>公共数据集 / 公共模型</strong>：在对应页面点“上传资料”；发布后在工作区 <code>/datasets</code>、<code>/models</code> 只读使用，同名冲突保留原件。上传即公开共享，论文请勿放入公共库。</li>
+            <li><strong>公共数据集 / 公共模型</strong>：在对应页面点“上传资料”；上传后自动发布，同名冲突拒绝覆盖，发布后在工作区 <code>/datasets</code>、<code>/models</code> 只读使用；论文请勿放入公共库。公共库权限以网盘实际授权为准，并非所有账号都可访问。</li>
           ) : (
-            <li><strong>公共数据集 / 公共模型</strong>：目录内上传页尚未切换。有权限的同学可在“我的文件”根目录的 <code>datasets</code>、<code>models</code> 浏览；上传位置是 <code>Library Uploads/datasets</code> 或 <code>Library Uploads/models</code>，回执在 <code>Library Uploads/results</code>。上传即公开共享，论文请勿放入。是否能访问以网盘内实际权限为准。</li>
+            <li><strong>公共数据集 / 公共模型</strong>：直达入口已关闭；请在“我的文件”内浏览有权限的目录。公共库权限以网盘实际授权为准，并非所有账号都可访问。</li>
           )}
           {cloudDriveConfig().papersEnabled ? (
-            <li><strong>论文归档</strong>：包括毕业论文和已发表的期刊、会议等小论文，可按篇提交；学生只看自己的论文，教师确认归档；论文不进入公共库。</li>
+            <li><strong>论文归档</strong>：仅用于已发表的小论文，按篇提交并选择发表年份；学生只看本人提交，教师按年管理和确认；论文不进入公共库。</li>
           ) : (
-            <li><strong>论文归档</strong>：尚未接入，当前不能通过门户提交或确认论文；论文不要放入公共数据集或公共模型{cloudDriveConfig().libraryEnabled ? "。" : "或 Library Uploads。"}</li>
+            <li><strong>论文归档</strong>：尚未接入，当前不能通过门户提交或确认论文；论文不要放入公共数据集或公共模型。</li>
           )}
         </ol>
       </Section>

@@ -22,7 +22,8 @@ function sameOriginUrl(origin: string, path: string): string {
 /**
  * 实验室网盘入口。
  * - 我的文件沿用现有网盘关闭开关 VITE_CLOUD_DRIVE_ENABLED=disabled；
- * - 公共数据集/模型、论文归档使用独立默认关闭开关；
+ * - 公共数据集/模型默认直达，显式 VITE_CLOUD_LIBRARY_ENABLED=disabled 关闭；
+ * - 论文归档独立默认关闭；
  * - 所有地址由可信 HTTPS 网盘根生成，不带 token/用户标识。
  */
 export function cloudDriveConfig(): CloudDriveConfig {
@@ -37,7 +38,7 @@ export function cloudDriveConfig(): CloudDriveConfig {
   }
   const enabled = import.meta.env.VITE_CLOUD_DRIVE_ENABLED !== "disabled";
   if (!enabled) return { enabled: false, libraryEnabled: false, papersEnabled: false, url: "", datasetsUrl: "", modelsUrl: "", papersUrl: "" };
-  const libraryEnabled = import.meta.env.VITE_CLOUD_LIBRARY_ENABLED === "enabled";
+  const libraryEnabled = import.meta.env.VITE_CLOUD_LIBRARY_ENABLED !== "disabled";
   const papersEnabled = import.meta.env.VITE_CLOUD_PAPERS_ENABLED === "enabled";
   return {
     enabled: true,
