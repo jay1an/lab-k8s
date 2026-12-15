@@ -1,4 +1,8 @@
-"""02 temporary CLI recovery only. Never start Apache, workers or a reachable DB."""
+"""02 isolated recovery. Optional web services have only a private loopback."""
+import contextlib
+import http.client
+import re
+import socket
 import hashlib
 import json
 import os
@@ -190,7 +194,7 @@ echo counts > /trial/step
 psql -XAtw -v ON_ERROR_STOP=1 -c "select count(*) from pg_tables where schemaname='public';
 select count(*) from oc_users; select count(*) from oc_storages; select count(*) from oc_mounts;
 select count(*) from oc_filecache;" > /trial/counts
-for i in $(seq 1 180); do test ! -f /trial/stop || exit 0; sleep 1; done
+for i in $(seq 1 360); do test ! -f /trial/stop || exit 0; sleep 1; done
 exit 2
 """
 override = """<?php
@@ -206,7 +210,167 @@ $CONFIG = [
 """
 
 
-def trial(tmp):
+redis = 'docker.io/library/redis:7-alpine'
+nginx = 'docker.io/library/nginx:1.27-alpine'
+web_roots = {
+    redis: 'sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe',
+    nginx: 'sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10',
+}
+host = 'cloud.lab.apple1ab.site'
+apache_conf = """ServerRoot /etc/apache2
+ServerName cloud.lab.apple1ab.site
+Listen 127.0.0.1:8081
+PidFile /tmp/apache.pid
+DefaultRuntimeDir /tmp
+ErrorLog /tmp/apache-error.log
+IncludeOptional /etc/apache2/mods-enabled/*.load
+TypesConfig /etc/mime.types
+User #99
+Group #99
+DocumentRoot /var/www/html
+DirectoryIndex index.php
+<Directory /var/www/html>
+  Options FollowSymLinks
+  AllowOverride All
+  Require all granted
+</Directory>
+<FilesMatch "[.]php$">
+  SetHandler application/x-httpd-php
+</FilesMatch>
+"""
+proxy_conf = """daemon off;
+pid /tmp/nginx.pid;
+error_log stderr warn;
+worker_processes 1;
+events { worker_connections 128; }
+http {
+  access_log off;
+  client_body_temp_path /tmp/body;
+  proxy_temp_path /tmp/proxy;
+  fastcgi_temp_path /tmp/fastcgi;
+  scgi_temp_path /tmp/scgi;
+  uwsgi_temp_path /tmp/uwsgi;
+  server {
+    listen 127.0.0.1:8080;
+    server_name cloud.lab.apple1ab.site;
+    location / {
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header X-Forwarded-For $remote_addr;
+      proxy_buffer_size 32k;
+      proxy_buffers 8 32k;
+      proxy_pass http://127.0.0.1:8081;
+    }
+  }
+}
+"""
+cache_config = r"""
+$CONFIG['memcache.local'] = '\OC\Memcache\APCu';
+$CONFIG['memcache.distributed'] = '\OC\Memcache\Redis';
+$CONFIG['memcache.locking'] = '\OC\Memcache\Redis';
+$CONFIG['filelocking.enabled'] = true;
+$CONFIG['redis'] = ['host'=>'127.0.0.1','port'=>6379,'password'=>'','dbindex'=>0];
+"""
+
+
+def redis_calls(port=6379):
+    with socket.create_connection(('127.0.0.1',port), timeout=4) as s:
+        s.sendall(b'*2\r\n$4\r\nINFO\r\n$12\r\ncommandstats\r\n')
+        with s.makefile('rb') as f:
+            size = f.readline(64)
+            check(size.startswith(b'$') and 0 < int(size[1:]) < 1024*1024, 'Redis INFO failed')
+            stats = f.read(int(size[1:]))
+    return sum(int(n) for n in re.findall(rb'cmdstat_(?:get|set|del|mget|setex|exists|eval|evalsha|incr|decr):calls=(\d+)', stats))
+
+
+def request(path, expected):
+    conn = http.client.HTTPConnection('127.0.0.1',8080,timeout=12)
+    try:
+        conn.request('GET',path,headers={'Host':host,'OCS-APIRequest':'true'} if path.startswith('/ocs/')
+                     else {'Host':host})
+        response = conn.getresponse()
+        print(path.split('?')[0], 'HTTP', response.status, flush=True)
+        check(response.status == expected, 'unexpected isolated HTTP response')
+        return response.read(2*1024*1024)
+    finally:
+        conn.close()
+
+
+@contextlib.contextmanager
+def service(tmp, uid, image, name, port, mounts, args):
+    ns = f'network:/proc/{os.getpid()}/ns/net'
+    flags = ['--with-ns',ns,'--mount','type=tmpfs,dst=/tmp,options=nosuid:nodev:mode=1777']
+    cmd = command(uid,image,name,flags+mounts,args)
+    print('Starting isolated',image,flush=True)
+    with tempfile.TemporaryFile(dir=tmp) as log, subprocess.Popen(
+            cmd,stdin=subprocess.DEVNULL,stdout=log,stderr=log) as proc:
+        try:
+            for _ in range(100):
+                if proc.poll() is not None:
+                    log.seek(0)
+                    print('Startup diagnostics', diagnostic(log.read()),flush=True)
+                    raise RuntimeError('service exited '+image)
+                try:
+                    with socket.create_connection(('127.0.0.1',port),timeout=1):
+                        break
+                except OSError:
+                    time.sleep(0.15)
+            else:
+                raise RuntimeError('service not ready '+image)
+            yield
+        finally:
+            for signal in ('SIGTERM','SIGKILL'):
+                if proc.poll() is not None:
+                    break
+                subprocess.run(ctr+['tasks','kill','--signal',signal,name],
+                               capture_output=True,timeout=10)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    continue
+            check(proc.poll() is not None,'temporary service did not exit')
+
+
+def web_trial(tmp, base, mounts, html):
+    # Switch only the SSH helper process. Its standard streams and the ctr Unix socket remain usable.
+    old = os.stat('/proc/self/ns/net').st_ino
+    os.unshare(os.CLONE_NEWNET)
+    check(os.stat('/proc/self/ns/net').st_ino != old, 'network isolation failed')
+    run(['ip','link','set','lo','up'])
+    check(socket.if_nameindex() == [(1,'lo')], 'unexpected network interface')
+    print('Private network verified, loopback only',flush=True)
+    with (html/'config/zzzzzz-lab-recovery.config.php').open('a') as f:
+        f.write(cache_config)
+    configs = tmp/'configs'
+    configs.mkdir()
+    for name, body in [('nginx.conf',proxy_conf),('apache.conf',apache_conf)]:
+        path = configs/name
+        path.write_text(body)
+        path.chmod(0o444)
+    configs.chmod(0o555)
+    conf = bind(configs,'/trial-config')
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(service(tmp,'999:999',redis,base+'-redis',6379,[],
+            ['redis-server','--bind','127.0.0.1','--port','6379','--dir','/tmp',
+             '--save','','--appendonly','no']))
+        before = redis_calls()
+        stack.enter_context(service(tmp,'99:99',nc,base+'-apache',8081, mounts+conf,
+            ['/usr/sbin/apache2','-DFOREGROUND','-f','/trial-config/apache.conf']))
+        stack.enter_context(service(tmp,'101:101',nginx,base+'-proxy',8080,conf,
+            ['nginx','-c','/trial-config/nginx.conf']))
+        status = json.loads(request('/status.php',200))
+        check(status['installed'] and not status['maintenance'] and not status['needsDbUpgrade']
+              and status['versionstring']=='34.0.6','unexpected HTTP status document')
+        login = request('/login?direct=1',200)
+        check(b'html' in login.lower() and b'nextcloud' in login.lower(),'unexpected login page')
+        request('/ocs/v2.php/cloud/user?format=json',401)
+        calls = redis_calls()-before
+        print('Redis data commands during Web checks',calls,flush=True)
+        check(calls > 0, 'Redis use not confirmed')
+    print('PASS isolated nginx, Apache, Redis, status, login and anonymous denial',flush=True)
+
+
+def trial(tmp, web=False):
     print('Receiving authenticated database, application and files in tmpfs', flush=True)
     receive(sys.stdin.buffer, tmp)
     html = tmp/'_data'
@@ -254,9 +418,9 @@ def trial(tmp):
                 time.sleep(1)
             check((db/'counts').read_text().split() == ['145','5','16','31','560'], 'DB counts differ')
             print('PASS PG16 restored, five counts match. Checking Nextcloud CLI', flush=True)
-            mounts = (['--env','PGHOST=/trial/socket']+bind(html,'/var/www/html','rw')+bind(data,'/archive-store','rw')+
-                      bind(db/'socket','/trial/socket')+
-                      ['--mount','type=tmpfs,dst=/tmp,options=nosuid:nodev:mode=1777'])
+            web_mounts = (['--env','PGHOST=/trial/socket']+bind(html,'/var/www/html','rw')+
+                          bind(data,'/archive-store','rw')+bind(db/'socket','/trial/socket'))
+            mounts = web_mounts+['--mount','type=tmpfs,dst=/tmp,options=nosuid:nodev:mode=1777']
             def occ(action):
                 print('Checking',action,flush=True)
                 args = ['php','-d','apc.enable_cli=1','/var/www/html/occ',action,'--output=json']
@@ -271,6 +435,8 @@ def trial(tmp):
             check(len(users) >= 5, 'missing users')
             print('PASS Nextcloud',status['versionstring'],'required apps enabled, accounts',len(users),
                   'files restored 565',flush=True)
+            if web:
+                web_trial(tmp, base, web_mounts, html)
         finally:
             (db/'stop').touch()
             try:
@@ -281,7 +447,7 @@ def trial(tmp):
         check(proc.returncode == 0, 'PG16 cleanup failed')
 
 
-def main():
+def main(web=False):
     check(os.geteuid() == 0 and os.uname().nodename == 'lab-control-02' and
           Path('/etc/machine-id').read_text().strip() == '06ad7c7d67d14b999bf0a196f0142435',
           'unexpected target')
@@ -290,15 +456,20 @@ def main():
     check(run(['findmnt','-n','-T','/dev/shm','-o','FSTYPE']).strip() == b'tmpfs'
           and shutil.disk_usage('/dev/shm').free > 4096*mib, 'insufficient tmpfs')
     check(not Path('/proc/swaps').read_text().splitlines()[1:], 'swap active')
+    if web:
+        roots.update(web_roots)
     prepare()
     with tempfile.TemporaryDirectory(dir='/dev/shm',prefix='cloud-trial-') as path:
-        trial(Path(path))
+        if web:
+            trial(Path(path), web=True)
+        else:
+            trial(Path(path))
     print('PASS temporary tree removed. No gateway, live database or NAS mount changes.')
 
 
 if __name__ == '__main__':
     try:
-        main()
+        main(sys.argv[1:] == ['--web'])
     except Exception as exc:
         import traceback
         lines = [frame.lineno for frame in traceback.extract_tb(exc.__traceback__) if frame.filename=='<string>']

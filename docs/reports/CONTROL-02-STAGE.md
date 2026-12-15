@@ -105,3 +105,18 @@ cd /home/jay1an/coder/development
 01 上 PostgreSQL 16.15 实测即使设置 PGDATABASE，原 pg_restore 命令仍报缺少 -d 或 -f。已显式加入 -w -d postgres，保留私有套接字与禁用 TCP 设置，新增命令可用性、输入可读性及执行阶段诊断。本地使用两套临时 PG16 数据目录及合成表，实测导出、执行修订后的恢复脚本、校验五个计数和停止实例。27 项测试通过。现网状态 HTTP 200。尚未在 02 用实际批次复测，01 保持生产服务。
 
 在 01 重跑 `/usr/bin/python3 -IB scripts/operations/control02/cloud_trial.py`，继续使用相同的两批加密备份。
+
+## 02 命令行恢复通过，下一步验证 Web
+
+现场 PG16 隔离恢复及五项计数均通过。Nextcloud 34.0.6 的 status、app:list 和 user:list 成功，关键应用已启用，列出 10 个账号，文件树还原 565 个文件。临时目录已清理。生产网盘仍在 01。
+
+在 01 以 jay1an 运行以下命令。沿用原来的两个加密批次和四个暂存镜像。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_trial.py --web
+```
+
+命令行恢复通过后，仅在 02 临时进程的私有网络命名空间启动回环 Redis、Apache 和 Nginx，启用副本 Redis 缓存与文件锁。检查状态文档、直接登录表单页、匿名账号查询拒绝、Redis 数据命令增量及临时服务退出。使用演练专用代理配置。此步骤不向真实 IdP 提交账号，不开放端口给局域网，不挂载生产 NAS，不测试真实上传与归档。
+
+本地 30 项测试通过。01 上额外用临时解包的 Nginx、Apache、Redis 及回环动态端口测试静态页转发和 Redis 命令计数，进程已退出，测试目录已移除。02 容器内的网页和缓存联调尚待现场验证。仍需后续生产路径、登录、上传和停写窗口验收。
