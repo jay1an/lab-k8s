@@ -1,6 +1,7 @@
 """Root-only cloud backup and security jobs for 01, after the pod handoff."""
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -45,6 +46,24 @@ def archive(cmd,folder,key,label,output=None):
     return info
 
 
+export_dump="""set -eu
+umask 077
+file=$(mktemp /trial/cloud-dump.XXXXXXXX)
+trap 'rm -f "$file"' EXIT
+pg_dump -Fc --lock-wait-timeout=10s "$@" -f "$file"
+pg_restore --list "$file" >/dev/null
+sha256sum "$file"
+cat "$file"
+"""
+
+
+def verified_dump(raw):
+    header,separator,dump=raw.partition(b'\n')
+    check(separator and header.split()[:1]==[hashlib.sha256(dump).hexdigest().encode()],
+          'incomplete database export')
+    return dump
+
+
 def snapshot(html=None,tmp=None):
     b['check_nas']()
     check(all((nas/r).is_dir() and (nas/r).resolve()==nas/r and
@@ -64,15 +83,13 @@ def snapshot(html=None,tmp=None):
         app=['tar','--one-file-system','-czf','-','-C',str(html.parent),'_data']
     else:
         raw=run(query+[cloud['sql']])
-        dump=run(jobs['db']+['pg_dump','-Fc','--lock-wait-timeout=10s',*pg])
+        dump=verified_dump(run(jobs['db']+['sh','-ec',export_dump,'backup',*pg]))
         app=jobs['app']+['tar','-czf','-','-C','/var/www/html','.']
     counts=cloud['counts'](raw)
     check(dump.startswith(b'PGDMP') and len(dump)<500*1024**2,'invalid database dump')
     b['atomic'](folder/'db.aes',b['encrypt'](key,'db.aes',dump))
     restored=b['decrypt'](key,folder/'db.aes')
     check(restored==dump,'DB readback failed')
-    if not html:
-        run(jobs['kubectl']+['exec','-i','cloud-0','-c','db','--','pg_restore','--list'],restored)
     meta={'stamp':stamp,'frozen':bool(html),'counts':counts}
     meta['app']=archive(app,folder,key,'app',tmp/'app' if html else None)
     meta['files']=archive(['tar','--one-file-system','--acls','--xattrs','--numeric-owner',

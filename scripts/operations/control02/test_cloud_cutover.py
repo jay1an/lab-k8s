@@ -69,3 +69,38 @@ class Cutover(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'unknown'):
                 f(Path('/tmp'),True)
             run.assert_not_called()
+
+    def test_export_truncation(self):
+        import hashlib
+        dump=b'PGDMP'+secrets.token_bytes(80000)
+        data=hashlib.sha256(dump).hexdigest().encode()+b'  /trial/file\n'+dump
+        verify=u['daily']['verified_dump']
+        self.assertEqual(verify(data),dump)
+        for bad in (data[:-1],data+b'x',b''):
+            with self.assertRaises(RuntimeError):
+                verify(bad)
+
+    def test_retry_scoped_to_inactive_generation(self):
+        code=u['remote'](True)
+        compile(code,'remote','exec')
+        self.assertIn('    preserve(base)\n    prepare(base)',code)
+        self.assertNotIn('preserve(base)',u['remote']())
+        for replicas,generation in ((1,1),(0,2)):
+            obj={'metadata':{'uid':u['retry']['uid'],'generation':generation},
+                 'spec':{'replicas':replicas},'status':{'replicas':replicas}}
+            with self.assertRaises(RuntimeError):
+                u['retry']['standby'](lambda *args:json.dumps(obj))
+
+    def test_incomplete_input_cannot_start_restore(self):
+        from unittest.mock import MagicMock
+        proc=MagicMock()
+        proc.__enter__.return_value=proc
+        proc.stdin.write.return_value=10
+        proc.stdout.readline.return_value=b'7 bad\n'
+        proc.wait.return_value=1
+        f=u['transfer']
+        with patch.object(u['subprocess'],'Popen',return_value=proc),patch.dict(
+                u['t'],execute=Mock(return_value=b'')):
+            with self.assertRaisesRegex(RuntimeError,'failed to confirm'):
+                f('test',b'PGDMP12345')
+        self.assertEqual(proc.wait.call_count,3)

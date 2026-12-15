@@ -217,7 +217,7 @@ cd /home/jay1an/coder/development
 
 ### Nextcloud 正式切换准备
 
-01 已确认 datasets 和 models 的 max_file_size 配置回读通过，保留 5 MiB 分片。02 的临时 Pod 用独立内存卷测试正式导入函数，54 张模拟表恢复后计数 54、1、2、3、4，数据库正常关闭，Pod 已删除。首次模拟的源库与目标同卷触发非空保护，现将模拟源库放在独立临时目录。网关仍指向 01。以下正式命令未运行。
+01 已确认 datasets 和 models 的 max_file_size 配置回读通过，保留 5 MiB 分片。02 的临时 Pod 用独立内存卷测试正式导入函数，54 张模拟表恢复后计数 54、1、2、3、4，数据库正常关闭，Pod 已删除。首次模拟的源库与目标同卷触发非空保护，现将模拟源库放在独立临时目录。网关仍指向 01。以下为首次执行记录，失败后请使用末尾的重试命令。
 
 ```bash
 cd /home/jay1an/coder/development
@@ -231,3 +231,18 @@ cd /home/jay1an/coder/development
 出现故障时先看 routing 标记、网关当前链接、cloud-0 和四个旧容器的状态。网关尝试切换前的常规异常会尝试回退，02 曾启动时须先确认缩容到零且 Pod 消失。若出现 routing 标记或写入端不确定，保持旧容器停止，核查网关和 02 并向前修复。断电、强制结束或集群失联时不能保证自动恢复。非空卷不自动清理或覆盖。不要直接重跑旧 Compose。
 
 加密备份写入 /mnt/nas/platform-backup/lab-cloud-live-v1 下独立批次。使用 cloud_daily.derive 和已托管的 etcd 备份主密钥，先认证 manifest.aes 和 db.aes，再用 cloud_rehearsal.recover 依 manifest 中的 app 和 files 信息恢复两份 gzip tar 到空白隔离目录。停写包应用目录为 _data，日常包为应用根相对路径。PG16 先在隔离库以 cloud_owner 恢复，确认账号、文件与权限后再考虑恢复生产。日常备份是在线快照，保留最近 14 个完整日常批次，停写批次和旧备份独立保留。公共 datasets 和 models 实体不在网盘备份内。安全报告按保留的 Web 日志汇总状态码，最多取近七天十万条记录，不记录请求路径及查询参数。
+
+### 2026-12-15 首次正式切换回退
+
+批次 20261215T223355033906 在网关变更前回退。01 网盘状态正常，五个任务定时器活动，五身份 OIDC、DAV 与上传入口权限复测通过。02 的 cloud StatefulSet 为零副本。用只读失败卷和内存 PG16 重现 pg_restore 意外 EOF。locale 提示来自 initdb。02 的 input 仅 360448 字节，01 NAS 上 db.aes 为 4097163 字节，去除加密开销后应为 4097135 字节。尚未解密核对该批次。未判定传输中断的底层原因。
+
+新流程在发送端等待接收回执，接收端按长度读取、校验 SHA-256 后改名，再通过独立命令回读摘要。日常导出先在数据库端检查目录再校验跨机摘要。02 隔离验证用 7123228 字节模拟库覆盖导出和导入，54 张表和四个业务计数匹配，临时 Pod 已清理。55 项自动化测试通过。
+
+仅适用于此次回退。由 jay1an 在 01 执行。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_cutover.py --apply --retry
+```
+
+先核对生产源、02 零副本对象 UID、版本和规格，确认失败目录标记后将其改名为 cloud-state-failed-20261215T223355033906 保留。01 继续在线时，解密认证该次 db.aes 并在 02 临时内存库导入。成功后才进入停写，正式迁移重新备份当时数据。不得将旧批次作为生产库重新上线。若 02 规格或写入状态变化，停止重试并查当前状态。

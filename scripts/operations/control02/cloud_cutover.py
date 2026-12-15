@@ -1,6 +1,8 @@
 """Run as jay1an on 01. The root phase owns the freeze until rollback or routing."""
 import argparse
 import fcntl
+import hashlib
+import threading
 import json
 import os
 from pathlib import Path
@@ -27,9 +29,14 @@ targets={'operator.py':j['publisher'],'research-archive.cron':Path('/etc/cron.d/
 cron='research-archive.cron'
 
 
-def remote():
+retry=runpy.run_path(str(here/'cloud_replay.py'))
+
+
+def remote(retrying=False):
     runtime=(here/'cloud_runtime_target.py').read_text().split("if __name__==")[0]
     state=(here/'cloud_state.py').read_text()
+    if retrying:
+        state=(here/'cloud_replay.py').read_text()+"\n"+state.replace('    prepare(base)','    preserve(base)\n    prepare(base)')
     return state+'\n'+runtime+'\n'+(here/'cloud_mount.py').read_text()+'\nenable()\n'
 
 
@@ -76,6 +83,52 @@ def empty_state(name):
                                 'guard',path,expected])
 
 
+def transfer(name,dump):
+    """Wait for a remote receipt before closing stdin on the exec stream."""
+    check(dump.startswith(b'PGDMP') and len(dump)<500*1024**2,'invalid seed input')
+    digest=hashlib.sha256(dump).hexdigest()
+    script="""set -eu
+umask 077
+test ! -e /trial/input
+head -c "$1" > /trial/incoming
+bytes=$(wc -c < /trial/incoming)
+sum=$(sha256sum /trial/incoming)
+echo "$bytes ${sum%% *}"
+test "$bytes" -eq "$1"
+test "${sum%% *}" = "$2"
+mv /trial/incoming /trial/input
+"""
+    cmd=t['kubectl']+['exec','-i',name,'-c','db','--','sh','-ec',script,'transfer',str(len(dump)),digest]
+    for attempt in range(3):
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL,bufsize=0) as p:
+            timer=threading.Timer(100,p.kill)
+            timer.start()
+            try:
+                left=memoryview(dump)
+                while left:
+                    n=p.stdin.write(left)
+                    if not n:
+                        break
+                    left=left[n:]
+                receipt=p.stdout.readline(160).split()
+                p.stdin.close()
+                ok=p.wait()==0 and receipt==[str(len(dump)).encode(),digest.encode()]
+            except BrokenPipeError:
+                ok=False
+            finally:
+                timer.cancel()
+        # Also handle a lost exec acknowledgement after successful rename.
+        check_cmd=['sh','-ec','test ! -e /trial/input || sha256sum /trial/input']
+        actual=t['execute'](name,'db',check_cmd).split()
+        if actual:
+            check(actual==[digest.encode(),b'/trial/input'],'database transfer mismatch')
+            print('PASS 02 dump SHA-256 and bytes',len(dump),'receipt',ok,flush=True)
+            return
+        print('Incomplete transfer, retry',attempt+1,flush=True)
+    raise RuntimeError('failed to confirm database transfer')
+
+
 def seed(name,dump,expected,tmp):
     execute=t['execute']
     empty_state(name)
@@ -84,7 +137,7 @@ def seed(name,dump,expected,tmp):
         stream.write(r['config'])
     t['stream_tree'](name,root,'/var/www/html')
     execute(name,'app',['php','-l','/var/www/html/config/zzzzzz-lab-runtime.config.php'])
-    execute(name,'db',['sh','-ec','umask 077; cat >/trial/input'],dump)
+    transfer(name,dump)
     command=r['restore']+'''
 psql -XAtw -v ON_ERROR_STOP=1 -d nextcloud -c "$1" >/trial/counts
 rm /trial/input
@@ -276,7 +329,7 @@ def freeze(base,folder,old,new,endpoint,html,name,tmp):
         raise
 
 
-def cutover():
+def cutover(retrying=False):
     check(os.geteuid()==0 and os.uname().nodename=='lab-control-01','wrong host')
     os.environ['KUBECONFIG']='/etc/kubernetes/admin.conf'
     os.umask(0o077)
@@ -293,6 +346,9 @@ def cutover():
                              'check','SELECT count(*) FROM public.oc_bruteforce_attempts'])
         quiet()
         verify_gateway()
+        if retrying:
+            retry['standby'](k)
+            retry['rehearse'](k,seed_spec,transfer,t['execute'],daily,r['restore'])
         check(run(['findmnt','-n','-T','/dev/shm','-o','FSTYPE']).strip()==b'tmpfs'
               and shutil.disk_usage('/dev/shm').free>4096*1024**2 and
               not Path('/proc/swaps').read_text().splitlines()[1:],'RAM workspace unavailable')
@@ -309,14 +365,18 @@ def cutover():
         c['ensure']('PersistentVolume',claim,pv)
         c['ensure']('PersistentVolumeClaim',claim,pvc)
         k('wait','--for=jsonpath={.status.phase}=Bound','pvc/'+claim,'--timeout=40s')
-        check(not k('get','sts','cloud','--ignore-not-found','-o','name'),'inspect previous attempt first')
+        if retrying:
+            retry['standby'](k)
+        else:
+            check(not k('get','sts','cloud','--ignore-not-found','-o','name'),'inspect previous attempt first')
         verify_mount(claim)
         name='cloud-seed-'+secrets.token_hex(4)
         k('create','-f','-',stdin=json.dumps(seed_spec(name)))
         try:
             k('wait','--for=condition=Ready','pod/'+name,'--timeout=90s')
             empty_state(name)
-            k('create','-f','-',stdin=json.dumps(r['production']()))
+            if not retrying:
+                k('create','-f','-',stdin=json.dumps(r['production']()))
             with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
                 freeze(base,folder,old,new,endpoint,html,name,Path(tmp))
         finally:
@@ -328,18 +388,30 @@ def main():
     mode=parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--apply',action='store_true')
     mode.add_argument('--local',action='store_true',help=argparse.SUPPRESS)
-    if parser.parse_args().local:
+    mode.add_argument('--check-source',action='store_true',help=argparse.SUPPRESS)
+    parser.add_argument('--retry',action='store_true')
+    args=parser.parse_args()
+    if args.check_source:
+        check(os.geteuid()==0 and os.uname().nodename=='lab-control-01','wrong source')
+        inspect(True)
+        verify_gateway()
+        return
+    if args.local:
         signal.signal(signal.SIGHUP,signal.SIG_IGN)
-        cutover()
+        cutover(args.retry)
         return
     check(os.getuid()==1000 and os.uname().nodename=='lab-control-01','run as jay1an on 01')
     runpy.run_path(str(here/'stage.py'))['preflight']()
     h['prepare_api']()
-    check(not k('get','sts','cloud','--ignore-not-found','-o','name'),'inspect previous attempt first')
+    if args.retry:
+        retry['standby'](k)
+        subprocess.run(['sudo','/usr/bin/python3','-IB',str(Path(__file__).resolve()),'--check-source'],check=True)
+    else:
+        check(not k('get','sts','cloud','--ignore-not-found','-o','name'),'inspect previous attempt first')
     subprocess.run(['ssh','-T','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=10',
                     'jay1an@192.168.1.206','sudo -n /usr/bin/python3 -IB -'],
-                   input=remote().encode(),check=True)
-    subprocess.run(['sudo','/usr/bin/python3','-IB',str(Path(__file__).resolve()),'--local'],check=True)
+                   input=remote(args.retry).encode(),check=True)
+    subprocess.run(['sudo','/usr/bin/python3','-IB',str(Path(__file__).resolve()),'--local']+(['--retry'] if args.retry else []),check=True)
     subprocess.run(['/usr/bin/python3','-IB',str(here.parent/'nextcloud-library-verify.py'),
                     '--uploads','absent','--direct'],check=True)
 

@@ -15,6 +15,8 @@ def main():
     obj=u['seed_spec'](name)
     spec=obj['spec']
     for vol in spec['volumes']:
+        if vol['name']=='db-tmp':
+            vol['emptyDir']['sizeLimit']='300Mi'
         if vol['name'] in ('html','db'):
             vol.pop('persistentVolumeClaim')
             vol['emptyDir']={'medium':'Memory','sizeLimit':'400Mi'}
@@ -28,12 +30,14 @@ export PGHOST=/trial/socket PGUSER=postgres PGDATABASE=postgres
 pg_ctl -D /tmp/source -o "-k /trial/socket -c listen_addresses='' -c shared_buffers=32MB" -w start >/dev/null
 trap 'pg_ctl -D /tmp/source -m fast -w stop >/dev/null' EXIT
 psql -XAtw -v ON_ERROR_STOP=1 -c "$1" >/dev/null
-pg_dump -Fc -w
+sh -ec "$2" backup -w -Z0
 """
         tables=['oc_users','oc_storages','oc_mounts','oc_filecache']+['extra'+str(n) for n in range(50)]
         sql=''.join('CREATE TABLE '+table+' AS SELECT generate_series(1,'+str(n)+') AS id;'
                     for n,table in enumerate(tables,1))
-        dump=execute(name,'db',['sh','-ec',cmd,'source',sql])
+        sql+="INSERT INTO extra49 SELECT generate_series(1,600000);"
+        dump=u['daily']['verified_dump'](execute(name,'db',['sh','-ec',cmd,'source',sql,u['daily']['export_dump']]))
+        u['check'](len(dump)>4097163,'seed too small for transport test')
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             (root/'_data/config').mkdir(parents=True)
