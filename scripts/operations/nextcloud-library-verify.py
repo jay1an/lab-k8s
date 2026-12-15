@@ -79,7 +79,8 @@ def verify(account, roles, before, uploads=None, direct=False):
 
 def main(before, uploads=None, direct=False):
     check(os.geteuid() != 0,'Use the project owner for OIDC checks')
-    socket.getaddrinfo = pilot['resolve']
+    for host in ('cloud.lab.apple1ab.site','idp.lab.apple1ab.site'):
+        check(socket.gethostbyname(host)=='192.168.1.206','Unexpected lab gateway')
     identities = list(accounts())
     if uploads:
         test = json.loads(pilot['ACCOUNT'].read_text())

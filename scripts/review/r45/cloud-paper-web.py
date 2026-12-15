@@ -165,7 +165,25 @@ def main(recovery=False, receipts=False):
             proof=folder/(chosen+'.json')
             def completed(user):
                 return '已归档' in page(user,'2024')
-            good=simulated_archive(c,receive.parent,chosen)
+            if '--receiver' in sys.argv:
+                import runpy
+                engine=runpy.run_path(str(central/'scripts/operations/nextcloud-paper-receiver.py'))
+                store=c.root/'private'
+                engine['cycle'](receive.parent,store)
+                engine['cycle'](receive.parent,store,True)
+                assert len(list((store/'by-year/2024').iterdir()))==1
+                folder=store/'receipts'
+                c.occ('config:app:set','lab_papers','receipt_root','--value='+str(folder))
+                proof=folder/(chosen+'.json')
+                good=json.loads(proof.read_bytes())
+                assert completed(s) and completed(teacher) and not completed(other)
+                proof.unlink()
+                engine['cycle'](receive.parent,store)
+                assert json.loads(proof.read_bytes())==good
+                proof.unlink()
+                print('PASS private year receiver, teacher confirmation and receipt recovery')
+            else:
+                good=simulated_archive(c,receive.parent,chosen)
             assert not completed(s)
             proof.write_text('{')
             assert not completed(teacher)

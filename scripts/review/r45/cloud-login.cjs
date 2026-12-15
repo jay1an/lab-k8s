@@ -21,10 +21,10 @@ async function verify() {
   const account=input.accounts ? input.accounts.find(a=>a.username===name) : input
   check(account.username===name && !account.is_admin)
   check(name==='r44qaabf396' || !process.argv.includes('--trial-file'))
-  const rules = origins.map(o => 'MAP ' + new URL(o).hostname + ' 192.168.1.205').join(',')
+  const rules = process.argv.includes('--dns') ? '' : origins.map(o => 'MAP ' + new URL(o).hostname + (process.argv.includes('--edge02') ? ' 192.168.1.206' : ' 192.168.1.205')).join(',')
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=> !/^(all|https?)_proxy$/i.test(k)))
   const browser = await chromium.launch({executablePath: await chrome.executablePath(),env,
-    args: ['--host-resolver-rules='+rules,'--no-proxy-server','--disable-quic',...chrome.args.filter(a=> !/insecure|disable-web-security|ignore-certificate/.test(a)),
+    args: [...(rules ? ['--host-resolver-rules='+rules] : []),'--no-proxy-server','--disable-quic',...chrome.args.filter(a=> !/insecure|disable-web-security|ignore-certificate/.test(a)),
       ]})
   try {
     const ctx = await browser.newContext({serviceWorkers:'block'})

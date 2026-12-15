@@ -17,9 +17,9 @@ try:
     subprocess.run(k+['exec','-i',name,'--','sh','-c','cat >/dev/shm/roots.pem'],input=Path('/etc/ssl/certs/ca-certificates.crt').read_bytes(),check=True)
     for host,path in [('idp.lab.apple1ab.site','/realms/lab-candidate/.well-known/openid-configuration'),('coder.lab.apple1ab.site','/healthz')]:
         cmd=k+['exec',name,'--','sh','-c',"""getent ahostsv4 "$1" |head -1
-printf 'GET %s HTTP/1.1\\r\\nHost: %s\\r\\nConnection: close\\r\\n\\r\\n' "$2" "$1" | timeout 8 openssl s_client -quiet -CAfile /dev/shm/roots.pem -connect 192.168.1.205:443 -servername "$1" -verify_hostname "$1" -verify_return_error |head -1""",'check',host,path]
+printf 'GET %s HTTP/1.1\\r\\nHost: %s\\r\\nConnection: close\\r\\n\\r\\n' "$2" "$1" | timeout 8 openssl s_client -quiet -CAfile /dev/shm/roots.pem -connect 192.168.1.206:443 -servername "$1" -verify_hostname "$1" -verify_return_error |head -1""",'check',host,path]
         lines=subprocess.check_output(cmd,text=True).splitlines()
-        if (len(lines)!=2 or lines[0].split()[:1]!=['192.168.1.205'] or
+        if (len(lines)!=2 or lines[0].split()[:1]!=['192.168.1.206'] or
                 lines[1].split()[:2]!=['HTTP/1.1','200']):
             raise SystemExit('Unexpected DNS or gateway response for '+host)
         print(host,'DNS and HTTPS 200')

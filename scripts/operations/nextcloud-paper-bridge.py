@@ -48,8 +48,8 @@ def inputs(root,sid):
     for k in ('owner_id','archived_by','title','body','doi','publication','year'):
         require(meta.get(k,'')==m[k])
     year=m['year']
-    # Legacy watcher falls back to the processing year outside 20xx. Never permit fallback.
-    require(type(year) is int and 2000<=year<=datetime.now(timezone.utc).year)
+    # The private receiver uses the submitted publication year directly.
+    require(type(year) is int and 1<=year<=datetime.now(timezone.utc).year)
     for k in ('owner_id','archived_by','title'):
         require(isinstance(m[k],str) and m[k].strip())
     name=meta['attachment']
@@ -66,7 +66,8 @@ def inputs(root,sid):
         v=' '.join(v.split())
         if v:
             # Keep generated CSV values and the watcher's one-key-per-line parser unambiguous.
-            require(v[0] not in '=+-@')
+            if v[0] in '=+-@':
+                v="'"+v
             lines.append(k+'：'+v)
     return m,batch/name,expected,{'论文信息.txt':('\n'.join(lines)+'\n').encode(),'MANIFEST.json':raw}
 
@@ -90,8 +91,8 @@ def receipt(root,sid,archive,event):
     require(digest(src)==expected)
     name='paper-'+sid
     year=m['year']
-    require(event['event']=='archive' and event['name']==name and event['year']==str(year))
-    folder=archive/str(year)/name
+    require(event['event']=='archive' and event['name']==name and event['year']==f'{year:04d}')
+    folder=archive/f'{year:04d}'/name
     require(folder.resolve(strict=True)==folder and folder.is_dir())
     require({p.name for p in folder.iterdir()}==set(docs)|{'attachment','_归档清单.txt','_归档元数据.json'})
     read(folder/'_归档清单.txt')
