@@ -76,3 +76,18 @@ cd /home/jay1an/coder/development
 ```
 
 通过导出前后的容器与标签身份校验，从 manifest.json 取得 linux/amd64 配置原文并计算摘要。02 按内容地址核验索引、清单和配置，校验配置匹配及层存在性。通过后才检查网关和 NAS。14 项本地测试通过，尚未现场续验。
+
+## 02 预置通过，待跨机隔离演练
+
+--reuse 确认四个源镜像 ID 均等于目标根摘要。Nextcloud 的根为单架构清单，另三个根为索引。四个 linux/amd64 配置摘要逐项一致。02 上的临时 hosts 映射将三个域名指向 .205，原件在 /var/backups/lab-cloud-02-hosts-8b78d7cba254aecf。固定地址和普通 HTTPS 均为 200。NFS 助手未安装，内核临时只读检查 research-archive、datasets、models 均通过，无常驻挂载。未切换入口。
+
+在 01 以 jay1an 执行下列命令。需要本机 sudo 和临时 SSH 登录，02 非交互 sudo 预检失败会在发送备份前停止。脚本不修改 sudo 配置。
+
+```bash
+cd /home/jay1an/coder/development
+/usr/bin/python3 -IB scripts/operations/control02/cloud_trial.py
+```
+
+只使用前述两个已验证的在线批次。01 验证和解密后通过 SSH 管道传输，恢复主密钥留在 01。02 在私有 tmpfs 临时目录校验内容，使用 lab-cloud-stage 下的 PG16 和 Nextcloud 镜像。仅通过私有 Unix 套接字连接临时库，使用临时配置关闭 Redis 缓存和文件锁。核对五项数据库计数、565 个文件、版本、维护与升级状态、OIDC、外部存储、共享文件夹插件和账号列表。正常结束应同时看到 PG16、Nextcloud、临时目录清理三项 PASS。镜像缓存可保留。
+
+本地 18 项测试与现网预检通过，02 真实恢复结果待回传。CLI 演练不覆盖 Web、Redis、OIDC 回调、正式挂载或上传归档任务。最终切换前须按同一停写点同步最新数据。
