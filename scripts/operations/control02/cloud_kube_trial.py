@@ -99,7 +99,7 @@ def forward(name):
             p.wait(timeout=10)
 
 
-def check_http(connect, real):
+def check_http(connect, real, after=None):
     for attempt in range(16):
         conn=connect()
         try:
@@ -119,7 +119,7 @@ def check_http(connect, real):
     if real:
         check(result['versionstring']=='34.0.6' and result['installed'] and
               not result['maintenance'] and not result['needsDbUpgrade'],'status failed')
-        web['signed_checks'](runpy.run_path(str(here/'cloud_accept.py'))['authorize'],connect)
+        web['signed_checks'](runpy.run_path(str(here/'cloud_accept.py'))['authorize'],connect,after)
     else:
         check(result in ([42,'ok'],['42','ok']),'fixture mismatch')
     print('PASS Kubernetes nginx, Apache PHP, PG16 socket and Redis',flush=True)
@@ -135,7 +135,7 @@ def stream_tree(name, folder, dest):
         check(p.wait(timeout=90)==0,'archive transfer failed')
 
 
-def populate(name,tmp):
+def populate(name,tmp,candidate=None):
     execute(name,'db',['sh','-ec','umask 077; cat > /trial/staged; mv /trial/staged /trial/input'],
             (tmp/'db').read_bytes() if tmp else b'fixture')
     if tmp:
@@ -156,21 +156,23 @@ def populate(name,tmp):
         print('PASS real database counts',flush=True)
     execute(name,'app',['touch','/tmp/start'])
     with forward(name) as connect:
-        check_http(connect,bool(tmp))
+        check_http(connect,bool(tmp),candidate['upload'] if candidate else None)
 
 
-def trial(tmp=None):
+def trial(tmp=None,candidate=None):
     name='cloud-kube-'+secrets.token_hex(4)
     policy={'podSelector':{'matchLabels':{'app':'cloud-kube-trial'}},'policyTypes':['Egress'],
             'egress':[{'to':[{'ipBlock':{'cidr':'192.168.1.205/32'}}],
                        'ports':[{'protocol':'TCP','port':443}]}]}
     cluster['ensure']('NetworkPolicy','cloud-kube-trial',policy,'networking.k8s.io/v1')
     pod=pod_spec(name,bool(tmp))
+    if candidate:
+        candidate['prepare'](pod)
     k('create','-f','-',stdin=json.dumps(pod))
     print('Created restricted temporary pod',name,flush=True)
     try:
         k('wait','--for=condition=Ready','pod/'+name,'--timeout=60s')
-        populate(name,tmp)
+        populate(name,tmp,candidate)
     except BaseException:
         state=json.loads(k('get','pod',name,'-o','json'))['status']
         for status in state.get('containerStatuses',[]):
@@ -237,7 +239,7 @@ test "$(cat "$f")" = check
         k('delete','pod',name,'--timeout=40s')
 
 
-def restored():
+def restored(candidate=None):
     check(os.getuid()==1000 and os.uname().nodename=='lab-control-01','use operator account on 01')
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE,(0,0))
@@ -257,8 +259,8 @@ def restored():
         check(web['unpack'](tmp/'files',store,{'nextcloud-data','archive','inbox','review','manifests'})==565,
               'file count mismatch')
         with (tmp/'_data/config/zzzzzz-lab-recovery.config.php').open('x') as f:
-            f.write(web['override']+web['cache_config'])
-        trial(tmp)
+            f.write(candidate['config'] if candidate else web['override']+web['cache_config'])
+        trial(tmp,candidate)
 
 
 if __name__=='__main__':

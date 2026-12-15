@@ -103,7 +103,7 @@ def browser_callback(url):
     return json.loads(sys.stdin.buffer.readline(32768))
 
 
-def signed_checks(authorize=browser_callback, connect=None):
+def signed_checks(authorize=browser_callback, connect=None, after=None):
     cookies = http.cookiejar.CookieJar()
     def fetch(path, method='GET', headers=None, body=None):
         req = urllib.request.Request('https://'+host+path)
@@ -142,3 +142,5 @@ def signed_checks(authorize=browser_callback, connect=None):
               'direct upload page mismatch')
         print('PASS read-only DAV and upload page',lib,flush=True)
     print('PASS r22b Keycloak callback and subject',flush=True)
+    if after is not None:
+        after(fetch,headers['requesttoken'])
