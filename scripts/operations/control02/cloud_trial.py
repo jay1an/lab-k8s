@@ -42,7 +42,15 @@ def send():
     out.flush()
 
 
-def main(web=False):
+def remote_script(accept):
+    code = (here/'cloud_trial_target.py').read_text()
+    if accept:
+        helpers = (here/'cloud_accept_target.py').read_text()
+        code = code.replace('# OPTIONAL_ACCEPTANCE', helpers)
+    return code
+
+
+def main(web=False, accept=False):
     runpy.run_path(str(here/'stage.py'))['preflight']()
     subprocess.run(['sudo','-v'], check=True)
     with tempfile.TemporaryDirectory(prefix='cloud-trial-') as tmp:
@@ -55,9 +63,12 @@ def main(web=False):
                                    'test "$(cat /etc/machine-id)" = 06ad7c7d67d14b999bf0a196f0142435 && '
                                    'sudo -n true'], check=True)
             cmd = shlex.join(['sudo','-n','/usr/bin/python3','-IB','-c',
-                              (here/'cloud_trial_target.py').read_text()]+(['--web'] if web else []))
+                              remote_script(accept)]+(['--accept'] if accept else ['--web'] if web else []))
             with subprocess.Popen(['sudo','-n','/usr/bin/python3','-IB',str(Path(__file__).resolve()),
                                    '--send'], stdout=subprocess.PIPE) as src:
+                if accept:
+                    runpy.run_path(str(here/'cloud_accept.py'))['exchange'](remote+[cmd],src)
+                    return
                 with subprocess.Popen(remote+[cmd], stdin=src.stdout) as dst:
                     src.stdout.close()
                     require(dst.wait() == 0, '02 rehearsal incomplete')
@@ -70,9 +81,9 @@ if __name__ == '__main__':
     try:
         if sys.argv[1:] == ['--send']:
             send()
-        elif sys.argv[1:] in ([], ['--web']):
-            main(bool(sys.argv[1:]))
+        elif sys.argv[1:] in ([], ['--web'], ['--accept']):
+            main(bool(sys.argv[1:]), sys.argv[1:] == ['--accept'])
         else:
-            raise SystemExit('Expected optional --web')
+            raise SystemExit('Expected --web or --accept')
     except Exception as exc:
         raise SystemExit(str(exc) if type(exc) == RuntimeError else type(exc).__name__) from None

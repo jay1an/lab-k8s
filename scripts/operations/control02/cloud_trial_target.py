@@ -43,7 +43,7 @@ def receive(stream, dest):
                 f.write(block)
                 left -= len(block)
         check(sha.hexdigest() == digest, 'invalid digest '+key)
-    check(stream.read(5) == b'END\n', 'incomplete stream')
+    check(stream.read(4) == b'END\n', 'incomplete stream')
 
 
 def restore_links(dest, pending):
@@ -331,7 +331,24 @@ def service(tmp, uid, image, name, port, mounts, args):
             check(proc.poll() is not None,'temporary service did not exit')
 
 
+# OPTIONAL_ACCEPTANCE
+acceptance = False
+
+
 def web_trial(tmp, base, mounts, html):
+    with contextlib.ExitStack() as scope:
+        pool = []
+        if acceptance:
+            nas_probe()
+            for lib in ('datasets','models'):
+                path = scope.enter_context(nas_subdir(lib))
+                mounts = mounts + bind(path,'/'+lib)
+            for _ in range(24):
+                pool.append(scope.enter_context(socket.socket()))
+        run_web(tmp,base,mounts,html,pool)
+
+
+def run_web(tmp,base,mounts,html,pool):
     # Switch only the SSH helper process. Its standard streams and the ctr Unix socket remain usable.
     old = os.stat('/proc/self/ns/net').st_ino
     os.unshare(os.CLONE_NEWNET)
@@ -350,6 +367,12 @@ def web_trial(tmp, base, mounts, html):
     configs.chmod(0o555)
     conf = bind(configs,'/trial-config')
     with contextlib.ExitStack() as stack:
+        if acceptance:
+            stack.enter_context(idp_path(pool))
+            hosts = configs/'hosts'
+            hosts.write_text('127.0.0.1 localhost\n192.168.1.205 idp.lab.apple1ab.site\n')
+            hosts.chmod(0o444)
+            mounts = mounts+bind(hosts,'/etc/hosts')
         stack.enter_context(service(tmp,'999:999',redis,base+'-redis',6379,[],
             ['redis-server','--bind','127.0.0.1','--port','6379','--dir','/tmp',
              '--save','','--appendonly','no']))
@@ -367,6 +390,8 @@ def web_trial(tmp, base, mounts, html):
         calls = redis_calls()-before
         print('Redis data commands during Web checks',calls,flush=True)
         check(calls > 0, 'Redis use not confirmed')
+        if acceptance:
+            signed_checks()
     print('PASS isolated nginx, Apache, Redis, status, login and anonymous denial',flush=True)
 
 
@@ -469,7 +494,8 @@ def main(web=False):
 
 if __name__ == '__main__':
     try:
-        main(sys.argv[1:] == ['--web'])
+        acceptance = sys.argv[1:] == ['--accept']
+        main(acceptance or sys.argv[1:] == ['--web'])
     except Exception as exc:
         import traceback
         lines = [frame.lineno for frame in traceback.extract_tb(exc.__traceback__) if frame.filename=='<string>']
