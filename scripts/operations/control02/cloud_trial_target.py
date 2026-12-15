@@ -174,11 +174,19 @@ def command(uid, image, name, mounts, args):
 db_script = """
 set -eu
 umask 077
+for tool in initdb pg_ctl pg_restore psql; do
+    command -v "$tool" >/dev/null || { echo "missing-$tool" > /trial/step; exit 1; }
+done
+test -r /trial/input || { echo missing-input > /trial/step; exit 1; }
+echo initdb > /trial/step
 initdb -U postgres -D /trial/data -A trust --no-locale -E UTF8 >/dev/null
+echo start > /trial/step
 pg_ctl -D /trial/data -o "-k /trial/socket -c listen_addresses='' -c shared_buffers=32MB" -w start >/dev/null
 trap 'pg_ctl -D /trial/data -m immediate stop >/dev/null' EXIT
 export PGHOST=/trial/socket PGDATABASE=postgres PGUSER=postgres
-pg_restore --exit-on-error --no-owner --no-privileges /trial/input
+echo restore > /trial/step
+pg_restore --exit-on-error --no-owner --no-privileges -w -d postgres /trial/input
+echo counts > /trial/step
 psql -XAtw -v ON_ERROR_STOP=1 -c "select count(*) from pg_tables where schemaname='public';
 select count(*) from oc_users; select count(*) from oc_storages; select count(*) from oc_mounts;
 select count(*) from oc_filecache;" > /trial/counts
@@ -236,7 +244,12 @@ def trial(tmp):
                     break
                 if proc.poll() is not None:
                     log.seek(0)
-                    print('PG16 diagnostics', diagnostic(log.read()), flush=True)
+                    step = db/'step'
+                    stage = step.read_text().strip() if step.is_file() else 'container'
+                    allowed = {'missing-initdb','missing-pg_ctl','missing-pg_restore','missing-psql',
+                               'missing-input','initdb','start','restore','counts','container'}
+                    print('PG16 step', stage if stage in allowed else 'unknown',
+                          'exit', proc.returncode, 'diagnostics', diagnostic(log.read()), flush=True)
                     raise RuntimeError('PG16 isolated restore exited')
                 time.sleep(1)
             check((db/'counts').read_text().split() == ['145','5','16','31','560'], 'DB counts differ')
