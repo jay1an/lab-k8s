@@ -1,0 +1,14 @@
+[Unit]
+Description=Encrypted etcd backup and isolated recovery check
+After=network-online.target kubelet.service
+RequiresMountsFor=/mnt/nas/platform-backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/lab-etcd-backup/backup.py etcd test
+TimeoutStartSec=15min
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+LimitCORE=0

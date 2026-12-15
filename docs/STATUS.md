@@ -3,7 +3,7 @@
 更新 2026-12-15（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
-[2026-12-15 集群节点核验](reports/CONTROL-02-JOIN.md)。四节点 Ready，01 仍为唯一控制面，02 已作为普通节点加入并暂停调度。[Web 部署方案对比](design/CONTROL-02-WEB.html) 供讨论，未切换线上服务。
+[2026-12-15 集群节点核验](reports/CONTROL-02-JOIN.md)。四节点 Ready，01 仍为唯一控制面，02 已作为普通节点加入并暂停调度。[Web 部署方案](design/CONTROL-02-WEB.html) 进入[迁移前备份验证](reports/CONTROL-02-BACKUP.md)。三库 NAS 自动备份已配置并完成隔离恢复，待 01 操作者启用并验证真实 etcd 备份。未开始迁移。
 
 ## 当前优先级
 

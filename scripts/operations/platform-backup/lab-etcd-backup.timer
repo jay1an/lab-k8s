@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up Kubernetes etcd at 03:17 Singapore time
+
+[Timer]
+OnCalendar=*-*-* 19:17:00 UTC
+Persistent=true
+Unit=lab-etcd-backup.service
+
+[Install]
+WantedBy=timers.target
