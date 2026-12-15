@@ -71,16 +71,40 @@ def main(recovery=False):
                           year=meta['year'],body=meta['body'],publication='',doi='',archived_by='admin',
                           state='QUEUED_FOR_WATCHER',immutable_submission=False,
                           files=[dict(name=meta['attachment'],sha256=meta['sha256'])])
-            for case in ('missing','changed','wrong-year'):
-                if case!='missing':
-                    (dest/meta['attachment']).write_bytes(b'2024' if case=='wrong-year' else b'bad')
+            for case in ('missing','changed','same-size','link','wrong-year','wrong-owner','wrong-id','valid'):
+                manifest.update(year=meta['year'],owner_id=meta['owner_id'],submission_id=chosen)
+                attachment=dest/meta['attachment']
+                attachment.unlink(missing_ok=True)
+                if case=='link':
+                    attachment.symlink_to(root/'files'/chosen/meta['attachment'])
+                elif case=='same-size':
+                    attachment.write_bytes(b'2023')
+                elif case!='missing':
+                    attachment.write_bytes(b'bad' if case=='changed' else b'2024')
+                if case=='wrong-owner':
+                    manifest['owner_id']='student2'
+                if case=='wrong-id':
+                    manifest['submission_id']='0'*24
+                if case=='valid':
+                    manifest['archived_by']='original-teacher'
                 if case=='wrong-year':
                     manifest['year']=2025
                 (dest/'MANIFEST.json').write_text(json.dumps(manifest))
                 r=teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)
                 state=json.loads((root/'papers'/(chosen+'.json')).read_text())['state']
                 print('recovery',case,r.status_code,state,flush=True)
-                assert state=='PENDING' and r.status_code in (409,503)
+                assert json.loads((dest/'MANIFEST.json').read_text())==manifest
+                if case!='valid':
+                    assert state=='PENDING' and r.status_code in (409,503)
+                    continue
+                assert r.status_code==200 and state=='QUEUED_FOR_WATCHER'
+                saved=(root/'papers'/(chosen+'.json')).read_bytes()
+                assert json.loads(saved)['archived_by']=='original-teacher'
+                dest.rename(c.root/'consumed')
+                retry=teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)
+                assert retry.status_code==200 and not dest.exists()
+                assert (root/'papers'/(chosen+'.json')).read_bytes()==saved
+                print('PASS recovered once, original approver retained')
             return
         for _ in range(2):
             r=teacher.post(path+'confirm/'+chosen,data={'requesttoken':token(html)},timeout=15)

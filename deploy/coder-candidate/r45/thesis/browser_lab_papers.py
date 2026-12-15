@@ -12,14 +12,21 @@ const {chromium}=require(process.argv[1]);
  async function ctx(cookies){const c=await b.newContext();await c.addCookies(cookies);const p=await c.newPage();return p;}
  try{
   const s=await ctx(x.student); await s.goto(x.base+'/index.php/apps/lab_papers/',{waitUntil:'domcontentloaded'});
-  await s.fill('input[name=title]','浏览器论文'); await s.selectOption('select[name=category]','journal');
-  await s.setInputFiles('input[name=attachment]',{name:'论文 #1.pdf',mimeType:'application/pdf',buffer:Buffer.from('browser-paper')});
-  await s.click('form[action*="/submit"] button'); await s.getByText('提交成功').first().waitFor({timeout:15000});
-  if(!(await s.locator('body').innerText()).includes('浏览器论文')) throw Error('student list missing');
+  async function submitPage(s,title,year){await s.fill('input[name=title]',title); await s.fill('input[name=year]',year);
+    await s.setInputFiles('input[name=attachment]',{name:'论文 #1.pdf',mimeType:'application/pdf',buffer:Buffer.from(title)});
+    await s.click('form[action*="/submit"] button'); await s.getByText('提交成功').first().waitFor({timeout:15000});}
+  await submitPage(s,'2025论文','2025');
+  if(!(await s.locator('body').innerText()).includes('2025论文')) throw Error('student list missing');
   const t=await ctx(x.teacher); await t.goto(x.base+'/index.php/apps/lab_papers/',{waitUntil:'domcontentloaded'});
+  const all=await t.locator('body').innerText();
+  if(!all.includes('年份待核实')||!all.includes('旧记录')) throw Error('legacy record missing');
+  await t.goto(x.base+'/index.php/apps/lab_papers/?year=2024',{waitUntil:'domcontentloaded'});
+  let y24=await t.locator('body').innerText(); if(!y24.includes('2024论文')||y24.includes('2025论文')) throw Error('2024 filter wrong');
+  await t.goto(x.base+'/index.php/apps/lab_papers/?year=2025',{waitUntil:'domcontentloaded'});
+  let y25=await t.locator('body').innerText(); if(!y25.includes('2025论文')||y25.includes('2024论文')) throw Error('2025 filter wrong');
   const confirm=t.locator('form[action*="/confirm/"] button').first(); await confirm.click();
-  await t.getByText('已交付 watcher 队列').first().waitFor({timeout:15000});
-  console.log('BROWSER PASS submit+confirm');
+  await t.getByText('已交付归档队列').first().waitFor({timeout:15000});
+  console.log('BROWSER PASS submit+year filter+confirm');
  } finally {await b.close()}
 })().catch(e=>{console.log(String(e).slice(0,500));process.exitCode=1})
 '''
@@ -28,6 +35,10 @@ def main():
  try:
   c.setup(); shutil.copytree('deploy/coder-candidate/r45/thesis/lab_papers',c.instance/'nextcloud/apps/lab_papers')
   c.occ('app:enable','lab_papers'); c.occ('app:disable','firstrunwizard')
+  root=c.instance/'data/lab_papers'; (root/'papers').mkdir(parents=True,exist_ok=True); (root/'files').mkdir(parents=True,exist_ok=True)
+  legacy='d0d0d0d0d0d0d0d0d0d0d0d0'; (root/'files'/legacy).mkdir(); (root/'files'/legacy/'old.pdf').write_bytes(b'old'); import hashlib as _h
+  (root/'papers'/(legacy+'.json')).write_text(json.dumps({'id':legacy,'owner_id':'student1','title':'旧记录','body':'old','attachment':'old.pdf','sha256':_h.sha256(b'old').hexdigest(),'bytes':3,'created_at':'2024-01-01T00:00:00Z','state':'PENDING'}))
+  y='b1b1b1b1b1b1b1b1b1b1b1b1'; (root/'files'/y).mkdir(); (root/'files'/y/'2024.pdf').write_bytes(b'2024'); (root/'papers'/(y+'.json')).write_text(json.dumps({'id':y,'owner_id':'student1','title':'2024论文','year':2024,'body':'x','attachment':'2024.pdf','sha256':_h.sha256(b'2024').hexdigest(),'bytes':4,'created_at':'2024-01-02T00:00:00Z','state':'PENDING'}))
   sg=hashlib.sha256(b'1_0_/lab-students').hexdigest(); tg=hashlib.sha256(b'1_0_/lab-teachers').hexdigest()
   for g in (sg,tg): c.occ('group:add',g)
   c.occ('group:adduser',sg,'student1'); c.occ('group:adduser',tg,'admin')

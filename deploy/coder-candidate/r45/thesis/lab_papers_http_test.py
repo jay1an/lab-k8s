@@ -23,8 +23,8 @@ def main():
   base=c.base+'/index.php/apps/lab_papers/'
   def page(s): return s.get(base,timeout=15)
   def token(x): return re.search(r'name="requesttoken" value="([^"]+)"',x).group(1)
-  def submit(title,cat='journal',pub='会议 A',doi='10.1/test',body=b'BODY'):
-   r=page(s1); r=s1.post(base+'submit',data={'title':title,'category':cat,'body':'正文BODY','publication':pub,'doi':doi,'requesttoken':token(r.text)},files={'attachment':('论文 #1.pdf',body)},timeout=20)
+  def submit(title,year='2025',pub='会议 A',doi='10.1/test',body=b'BODY'):
+   r=page(s1); r=s1.post(base+'submit',data={'title':title,'year':year,'body':'正文BODY','publication':pub,'doi':doi,'requesttoken':token(r.text)},files={'attachment':('论文 #1.pdf',body)},timeout=20)
    assert r.status_code==200 and '提交成功' in r.text,(r.status_code,r.text[:200])
   submit('并发论文'); h=page(s1).text; pid=sorted(set(re.findall(r'/file/([a-f0-9]{24})',h)))[0]
   # direct unauthorized download and missing auth
@@ -45,12 +45,28 @@ def main():
   assert all(r.status_code==200 for r in rs),[r.status_code for r in rs]
   assert (recv/pid).is_dir()
   m=json.loads((recv/pid/'MANIFEST.json').read_text())
-  assert m['title']=='并发论文' and m['body']=='正文BODY' and m['publication']=='会议 A' and m['doi']=='10.1/test'
+  assert m['title']=='并发论文' and str(m['year'])=='2025' and m['body']=='正文BODY' and m['publication']=='会议 A' and m['doi']=='10.1/test'
   # second paper same title is independent; only one delivery
   submit('并发论文')
   ids=sorted(set(re.findall(r'/confirm/([a-f0-9]{24})',page(t).text)))
   assert len(ids)==1, ids
   assert page(t).text.count('并发论文')>=2
+  # Pending recovery: complete valid batch recovers to queued; wrong id/owner rejected.
+  submit('恢复论文','2025',pub='期刊 B',doi='10.2/rec')
+  pendings=sorted(set(re.findall(r'/confirm/([a-f0-9]{24})',page(t).text)))
+  rid=pendings[0]
+  rootp=c.instance/'data/lab_papers'; rec=c.instance/'data/lab_papers/archive-receive'; md=json.loads((rootp/'papers'/(rid+'.json')).read_text())
+  rec.mkdir(parents=True,exist_ok=True); d=rec/rid; d.mkdir(); (d/md['attachment']).write_bytes(b'BODY')
+  good={'submission_id':rid,'owner_id':md['owner_id'],'title':md['title'],'year':md['year'],'body':md['body'],'publication':md['publication'],'doi':md['doi'],'files':[{'name':md['attachment'],'sha256':md['sha256']}],'archived_by':'original-teacher','state':'QUEUED_FOR_WATCHER','immutable_submission':False}
+  for field,val in [('submission_id','wrong-id'),('owner_id','wrong-owner')]:
+   bad=dict(good); bad[field]=val; (d/'MANIFEST.json').write_text(json.dumps(bad)); th=page(t).text
+   r=t.post(c.base+re.search(r'action="([^"]+/confirm/'+rid+r')"',th).group(1),data={'requesttoken':token(th)},timeout=15)
+   assert r.status_code==409 and json.loads((rootp/'papers'/(rid+'.json')).read_text())['state']=='PENDING'
+  (d/'MANIFEST.json').write_text(json.dumps(good)); th=page(t).text
+  r=t.post(c.base+re.search(r'action="([^"]+/confirm/'+rid+r')"',th).group(1),data={'requesttoken':token(th)},timeout=15)
+  assert r.status_code==200 and '幂等' in r.text or r.status_code==200
+  assert json.loads((rootp/'papers'/(rid+'.json')).read_text())['state']=='QUEUED_FOR_WATCHER'
+  assert json.loads((rootp/'papers'/(rid+'.json')).read_text()).get('archived_by')=='original-teacher'
   print('lab_papers HTTP security/state PASS')
  finally: c.cleanup()
 if __name__=='__main__': main()
