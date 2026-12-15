@@ -3,6 +3,8 @@
 更新 2026-12-15（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
+[2026-12-15 集群节点核验](reports/CONTROL-02-JOIN.md)。四节点 Ready，01 仍为唯一控制面，02 已作为普通节点加入并暂停调度，用途待定。
+
 ## 当前优先级
 
 [R45 第十六次复审](reports/COORDINATOR-R45-SIXTEENTH.md)。W3 选主修复已通过，未发布。[Nextcloud 统一登录现场试点](reports/COORDINATOR-R45-NEXTCLOUD-STAGE.md) 单人验收通过。
