@@ -7,7 +7,7 @@
 
 ## 当前优先级
 
-[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) [第三轮基础联调通过，追加验收未通过](reports/COORDINATOR-R46-PAPERS-03.md)，W3、W4 固定版本，W1、W2 待修复，产品增量尚未合入。现网仍为 R45 单附件版。只读核实 Documents 属于一个 OIDC 账号的个人根，数据位于 NAS 的 nextcloud-data，未发现同名独立挂载。
+[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) [第四轮合流与使用验收](reports/COORDINATOR-R46-PAPERS-04.md)。07847b69 已合流，22ac29d2 隔离联调 31 项通过。普通点击无法送审、上传丢备注、退回意见不可见，[W4 待修复](coordination/workers/r46-papers-05/W4.md)。现网仍为 R45 单附件版。Documents 属于账号个人空间，数据位于 NAS 的 nextcloud-data。
 
 [R45 第十六次复审](reports/COORDINATOR-R45-SIXTEENTH.md)。W3 选主修复已通过，未发布。[Nextcloud 统一登录现场试点](reports/COORDINATOR-R45-NEXTCLOUD-STAGE.md) 单人验收通过。
 
