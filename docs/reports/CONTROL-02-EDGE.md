@@ -16,34 +16,18 @@
 sudo /usr/bin/python3 -IB scripts/operations/control02/edge_switch.py --rollback
 ```
 
-## 子网路由交接待办
+## 子网路由已交接
 
-01 仍为 192.168.1.0/24 主路由，100.64.0.1。02 tailscaled 已启用，转发已开，状态 NeedsLogin。保留独立节点身份。VPS 管理员执行以下命令，密钥只在 02 交互提示中输入。
+Headscale 已批准节点 7。02（100.64.0.3）持有 192.168.1.0/24 主路由，转发已开。01（100.64.0.1）已撤销路由发布，保留客户端和 DNS。两台节点均在线且具有 lab-router 标签。01 默认不接收对端子网路由，避免覆盖本地 LAN。验收时临时仅让绑定 tailscale0 的请求走表 52，确认源地址 100.64.0.1，目标 .206，网盘状态、IdP 发现和 Coder 健康检查均为 HTTPS 200。临时规则已撤销。未从异地终端验证分流 DNS 或其他 LAN 目标。
 
-```bash
-sudo headscale preauthkeys create --tags tag:lab-router
-```
+若需回退，在 01 执行 `sudo tailscale set --advertise-routes=192.168.1.0/24`，通过 VPS 的 `sudo headscale nodes list-routes` 确认 01 已获批准并发布，再视需要撤销 02 发布，并确认 01 成为主路由。
 
-在 01 执行注册。
+## 论文归档已上线
 
-```bash
-ssh -t lab-control-02 'sudo /usr/local/sbin/lab-edge-enroll'
-```
+学生仅查看本人提交，教师和具教师组权限的管理员确认。按发表年份归档，不分期刊和会议，不处理毕业论文。私有接收位置为 NAS research-archive/manifests/lab-papers-v1，按 by-year/YYYY 分目录。原始提交位于 nextcloud-data/lab_papers，两处纳入现有备份范围。与旧共享归档分开。02 只读挂载 /paper-receipts。[论文归档入口](https://cloud.lab.apple1ab.site/apps/lab_papers/) 已开放。01 的接收服务每轮结束 45 秒后再次运行，审计每天 05:45 UTC 运行。两项服务已执行成功，两个定时器均已启用。隔离环境已验证跨年、重复处理、隐私及回执恢复。生产环境 r22a、r22b、r45-teacher、r8-admin 均经 OIDC 登录，页面返回 200，提交表单按学生组显示，匿名请求返回 401。生产未提交测试论文。
 
-在 VPS 执行 `sudo headscale nodes list-routes`，确认 02 的节点 ID、标签及路由。如未自动批准，使用 `sudo headscale nodes approve-routes --identifier <02数字ID> --routes 192.168.1.0/24`。如版本不支持该命令，先核对 headscale version 和对应帮助。
+上线后手动运行日常备份成功，加密快照 `20261216T115823861563` 的数据库、应用和 NAS 文件通过校验。此快照尚未单独演练恢复。
 
-确认 02 在线、路由已批准且独立客户端能访问 02 后，在保有内网管理通道的前提下于 01 执行 `sudo tailscale set --advertise-routes=`。核验 02 成为主路由，从异地客户端检查 DNS、门户、登录和网盘。如失败，立即在 01 恢复 `sudo tailscale set --advertise-routes=192.168.1.0/24`，复核批准状态。保留 01 客户端及 DNS 服务，检查远端 DNS 依赖。
-
-## 论文归档已预部署，待路由交接后开放
-
-学生仅查看本人提交，教师和具教师组权限的管理员确认。按发表年份归档，不分期刊和会议，不处理毕业论文。私有接收位置为 NAS research-archive/manifests/lab-papers-v1，按 by-year/YYYY 分目录。原始提交位于 nextcloud-data/lab_papers，两处纳入现有备份范围。与旧共享归档分开。02 只读挂载 /paper-receipts。应用当前禁用，四身份均返回 404。01 两个服务已用 UID 99 空队列运行成功，定时器未启用。隔离环境已验证跨年、重复处理、隐私及回执恢复，生产未提交测试论文。
-
-路由验收完成后在 01 的 development 目录执行以下命令，再核验定时器、接收日志及后续备份。
-
-```bash
-sudo /usr/bin/python3 -IB scripts/operations/control02/paper_jobs.py --enable &&
-/usr/bin/python3 -IB scripts/operations/control02/paper_release.py --enable &&
-/usr/bin/python3 -IB scripts/operations/control02/paper_verify.py --live
-```
+复测命令为 `/usr/bin/python3 -IB scripts/operations/control02/paper_verify.py --live`。
 
 若权限验收失败，执行 `kubectl -n lab-cloud exec cloud-0 -c app -- php occ app:disable lab_papers` 关闭入口，保留提交、事件和回执。不得将私有论文复制到公共资料库。
