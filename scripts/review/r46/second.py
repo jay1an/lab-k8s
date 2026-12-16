@@ -1,6 +1,16 @@
 """Second R46 acceptance. Only local fixtures, disposable SQLite and loopback HTTP."""
 import os, sys, requests, shutil, json, subprocess, re, hashlib
 from pathlib import Path
+import io
+import time
+import zipfile
+
+third = os.environ.get('R46_ROUND') == '3'
+audit = third and os.environ.get('R46_AUDIT') == '1'
+if audit:
+    import runpy
+    checks = runpy.run_path(str(Path(__file__).with_name('audit.py')))
+
 sys.path.insert(0, str(Path(os.environ['C']) / 'deploy/platform/nextcloud/library'))
 from integration_test import Case
 c = Case(os.environ['QA'])
@@ -67,12 +77,25 @@ try:
     req(a, '/assign', {'studentUid':'student1','advisorUids[]':'student2','reason':'QA'})
     r = s.get(c.base + "/index.php/apps/portal_link/", allow_redirects=False, timeout=20)
     expect("portal", r.status_code == 303 and r.headers.get("Location") == "https://coder.lab.apple1ab.site/lab/")
+    if audit:
+        c.occ('config:app:set','lab_papers','v2_failure_root','--value='+str(arc/'failures'))
+    if third:
+        personal = c.root/'import-personal.txt'
+        personal.write_text('personal-import')
+        dav = '/remote.php/dav/files/student1/Documents'
+        expect('personal folder', c.dav('student1','Tmp-Student1-9x','MKCOL',dav) in (201,405))
+        expect('personal file', c.dav('student1','Tmp-Student1-9x','PUT',dav+'/'+personal.name,data=personal) == 201)
+        worker = Path(os.environ['A']).resolve().parent/'tests/r46_api/bundle_export.py'
+        for key, value in [('v2_bundle_command', f'{sys.executable} -IB {worker}'),
+                           ('v2_archive_root', arc), ('v2_bundle_w1_source', Path.cwd())]:
+            c.occ('config:app:set','lab_papers',key,'--value='+str(value))
     browser = Path(os.environ['A']) / 'tests/r46_ui/real-ui.cjs'
     sessions = {k: session.cookies.get_dict() for k, session in [('student',s),('teacher',t),('admin',a)]}
     result = subprocess.run(['node', str(browser)], timeout=180, env=dict(os.environ, BASE=c.base,
         SHOTS=str(c.root/'shots'), COOKIES=json.dumps(sessions)))
     expect('browser', result.returncode == 0)
-    p = req(s, '/papers', {'notes':'数据和代码不适用','title': 'Sample', 'authors[]': 'Student One', 'advisorUid': 'student2'})
+    metadata = {'year':2024, 'publicationStatus':'published', 'publishedAt':'2024-07-01'} if audit else {}
+    p = req(s, '/papers', {**metadata, 'notes':'数据和代码不适用','title': 'Sample', 'authors[]': 'Student One', 'advisorUid': 'student2'})
     url = '/papers/' + p['id']
     data = b'QA-file'
     x = req(s, url + '/files/init', {'path': '01-论文材料/example.pdf', 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
@@ -88,7 +111,14 @@ try:
     req(s, url+'/submit', {'revision':p['revision']})
     print('notes-only HTTP', req.status)
     p = req(s, url+'/save', {'revision':p['revision'],'missingReasons[]':'数据和代码不适用'})
+    if third:
+        req(s, url+'/submit', {'revision':p['revision']})
+        expect('reject nonspecific reason', req.status == 400)
+        p = req(s, url+'/save', {'revision':p['revision'],
+                                 'missingReasons[]':['数据：理论研究未采集数据','代码：纯理论推导']})
     p = req(s, url+'/submit', {'revision':p['revision']})
+    if 'revision' not in p:
+        raise SystemExit('BLOCKED: submission failed before approval')
     expect('submit', p.get('state') == 'review')
     req(a, '/assign', {'studentUid':'student1','advisorUids':[],'reason':'reassign check'})
     req(t, url)
@@ -99,15 +129,36 @@ try:
     p = req(s,url)
     p = req(t, url+'/approve', {'revision':p['revision']})
     expect('queue', p['state'] == 'queued')
+    if audit:
+        checks['check_failure'](queue, arc, p, data, req, s, t, expect)
     subprocess.run([sys.executable,'deploy/platform/nextcloud/paper_archive/cli.py','--queue-root',
                     str(queue),'--archive-root',str(arc),'--cycle'],check=True)
     p = req(s,url)
     expect('archive', p['state']=='archived' and 'revise' in p['actions'])
+    if audit:
+        checks['check_reports'](p, req, a, base, expect)
     job = req(a,'/exports',{})
     status = req(a,'/exports/'+job['id'])
     print('export fields', sorted(status.keys()))
     r = a.get(base+'/api/v2/exports/'+job['id']+'/download',timeout=20)
     expect('ledger', r.status_code == 200 and r.content.startswith(b'PK'))
+    if third:
+        selection = [{'paperId':p['id'], 'version':p['version']}]
+        job = req(a,'/exports',{'type':'bundle','items':json.dumps(selection)})
+        endpoint = '/exports/'+job['id']
+        for _ in range(60):
+            job = req(a,endpoint)
+            if job['state'] in ('done','failed'):
+                break
+            time.sleep(0.5)
+        expect('bundle ready',job['state']=='done')
+        link = base+'/api/v2'+endpoint+'/download'
+        expect('student denied bundle',s.get(link,timeout=10).status_code==403)
+        package = a.get(link,timeout=30)
+        package.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(package.content)) as archive:
+            name = p['id']+'/v1/01-论文材料/example.pdf'
+            expect('bundle content',archive.read(name)==data and archive.testzip() is None)
     c.occ('group:removeuser','advisors','student2')
     req(t,url)
     expect('former advisor', req.status == 403)
