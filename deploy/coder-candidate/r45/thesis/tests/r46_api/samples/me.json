@@ -1,0 +1,1 @@
+{"data":{"profile":{"uid":"student1","name":"学生一","login":"student1","named":true,"student":true,"teacher":false,"admin":false,"active":true},"advisors":[{"uid":"advisor1","name":"导师一","login":"advisor1"}],"capabilities":{"student":true,"teacher":false,"admin":false,"active":true}}}

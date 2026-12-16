@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<info xmlns="http://nextcloud.org/ns" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://nextcloud.org/ns http://nextcloud.org/ns/appinfo/info.xsd">
+  <id>portal_link</id>
+  <name>实验室门户返回入口</name>
+  <summary>在 Nextcloud 全局导航返回实验室门户</summary>
+  <description>仅添加全局导航链接，不修改核心、不转发凭据。</description>
+  <version>0.1.1</version>
+  <licence>agpl</licence>
+  <author>Lab</author>
+  <namespace>PortalLink</namespace>
+  <dependencies><nextcloud min-version="34" max-version="34"/></dependencies>
+  <navigations>
+    <navigation>
+      <name>返回实验室门户</name>
+      <route>portal_link.page.redirect</route>
+      <icon>app.svg</icon>
+    </navigation>
+  </navigations>
+</info>

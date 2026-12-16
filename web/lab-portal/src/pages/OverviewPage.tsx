@@ -51,12 +51,12 @@ export function OverviewPage() {
       ) : null}
 
       {cloudDriveConfig().enabled ? (
-        <Section title="资料与网盘" description="我的文件、公共数据集、公共模型与论文归档使用同一实验室账号；公共库权限以网盘实际授权为准，并非所有账号都可访问。不替换工作区个人盘。">
+        <Section title="Nextcloud 网盘" description="Nextcloud 我的文件、公共数据集、公共模型与论文归档使用同一实验室账号；公共库权限以网盘实际授权为准，并非所有账号都可访问。不替换工作区个人盘。">
           <div className="pool-grid">
             <article className="pool-card">
               <h3>我的文件</h3>
-              <p className="muted small">打开 Nextcloud 查看个人文件；使用同一实验室账号。</p>
-              <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">打开我的文件</a>
+              <p className="muted small">打开 Nextcloud 查看“我的文件”；使用同一实验室账号。</p>
+              <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">打开 Nextcloud 网盘</a>
             </article>
             <article className="pool-card">
               <h3>公共数据集</h3>
@@ -67,7 +67,7 @@ export function OverviewPage() {
                 </>
               ) : (
                 <>
-                  <p className="muted small">公共库直达入口已关闭；请在“我的文件”内浏览有权限的目录。公共库权限以网盘实际授权为准，并非所有账号都可访问。</p>
+                  <p className="muted small">公共库直达入口已关闭；请在 Nextcloud 网盘内浏览有权限的目录。公共库权限以网盘实际授权为准，并非所有账号都可访问。</p>
                   <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">到我的文件浏览</a>
                 </>
               )}
@@ -81,7 +81,7 @@ export function OverviewPage() {
                 </>
               ) : (
                 <>
-                  <p className="muted small">公共库直达入口已关闭；请在“我的文件”内浏览有权限的目录。公共库权限以网盘实际授权为准，并非所有账号都可访问。</p>
+                  <p className="muted small">公共库直达入口已关闭；请在 Nextcloud 网盘内浏览有权限的目录。公共库权限以网盘实际授权为准，并非所有账号都可访问。</p>
                   <a className="btn btn-primary" href={cloudDriveConfig().url} target="_blank" rel="noopener noreferrer">到我的文件浏览</a>
                 </>
               )}
@@ -99,7 +99,7 @@ export function OverviewPage() {
             </article>
             <article className="pool-card">
               <h3>与工作区个人盘的区别</h3>
-              <p className="muted small">工作区个人盘是 <code>/home/&lt;用户名&gt;</code>，用于工作区内的代码和数据，停止或重启工作区后保留；它不等同于网盘的“我的文件”。</p>
+              <p className="muted small">工作区个人盘是 <code>/home/&lt;用户名&gt;</code>，用于工作区内的代码和数据，停止或重启工作区后保留；它不等同于 Nextcloud 网盘的“我的文件”。</p>
               <p className="muted small">工作区里的 <code>/datasets</code> 和 <code>/models</code> 是只读公共资源，不是个人上传目录。</p>
             </article>
           </div>

@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "paperId": "0123456789abcdef0123456789abcdef",
+  "version": 1,
+  "number": "LAB-2026-0001",
+  "archiveYear": 2026,
+  "owner": {"uid": "student-example", "name": "示例学生", "login": "student-example@example.invalid"},
+  "advisor": {"uid": "advisor-example", "name": "示例导师", "login": "advisor-example@example.invalid"},
+  "approvedBy": {"uid": "advisor-example", "name": "示例导师", "login": "advisor-example@example.invalid"},
+  "approvedAt": "2026-01-01T00:00:00+08:00",
+  "metadata": {"title": "无敏感内容示例论文"},
+  "files": [{"path": "01-论文材料/说明.txt", "size": 7, "sha256": "dummy"}]
+}

@@ -106,14 +106,36 @@ class PageController extends Controller {
         foreach ($papers as $p) if ($p['year_value']===null) $params['unknown_years']++;
         return new TemplateResponse('lab_papers','index',$params,'user',$status);
     }
+    private function v2Enabled(): bool { return in_array(strtolower((string)$this->config->getAppValue('lab_papers','v2_enabled','false')),['1','true','yes'],true); }
+    private function hasWorkspace(): bool { return $this->v2Enabled() && is_file(__DIR__.'/../../templates/workspace.php'); }
+    private function workspacePage(): TemplateResponse {
+        $base=$this->url->linkToRoute('lab_papers.v2.me'); if (str_ends_with($base,'/me')) $base=substr($base,0,-3);
+        $token=$this->csrf->getToken()->getEncryptedValue();
+        return new TemplateResponse('lab_papers','workspace',['apiBase'=>$base,'requestToken'=>$token,'requesttoken'=>$token],'user');
+    }
     #[NoAdminRequired]
     #[NoCSRFRequired]
     public function index(): TemplateResponse {
+        if ($this->hasWorkspace()) { if ($this->uid()===null) return $this->render('请先登录',403); return $this->workspacePage(); }
+        if (!$this->student() && !$this->teacher()) return $this->render('当前账号没有论文归档权限',403);
+        return $this->render();
+    }
+    #[NoAdminRequired]
+    #[NoCSRFRequired]
+    public function workspace(): TemplateResponse {
+        if ($this->uid()===null) return $this->render('请先登录',403);
+        if (!$this->hasWorkspace()) return $this->render('论文工作区模板尚未启用',503);
+        return $this->workspacePage();
+    }
+    #[NoAdminRequired]
+    #[NoCSRFRequired]
+    public function legacy(): TemplateResponse {
         if (!$this->student() && !$this->teacher()) return $this->render('当前账号没有论文归档权限',403);
         return $this->render();
     }
     #[NoAdminRequired]
     public function submit(string $title='', string $year='', string $body='', string $publication='', string $doi=''): TemplateResponse {
+        if ($this->v2Enabled()) return $this->render('旧接口已停用，请使用新论文工作流',403);
         $uid=$this->uid();
         if (!$uid || !$this->student()) return $this->render('只有学生组可以提交论文',403);
         $year=trim($year);
@@ -134,6 +156,7 @@ class PageController extends Controller {
     }
     #[NoAdminRequired]
     public function confirm(string $id): TemplateResponse {
+        if ($this->v2Enabled()) return $this->render('旧接口已停用，请使用新论文工作流',403);
         if (!$this->teacher()) return $this->render('只有教师组可以确认归档',403);
         $lock=$this->root().'/locks/'.$id.'.lock'; @mkdir(dirname($lock),0770,true);
         $lf=fopen($lock,'c'); if (!$lf || !flock($lf,LOCK_EX)) return $this->render('归档锁定失败，可重试',503);
@@ -184,10 +207,11 @@ class PageController extends Controller {
     #[NoAdminRequired]
     #[NoCSRFRequired]
     public function file(string $id): Response {
-        $uid=$this->uid();
-        if (!$uid || (!$this->student() && !$this->teacher())) return new JSONResponse(['error'=>'forbidden'],403);
-        $meta=$this->readPaper($id);
-        if (!$meta || (!$this->teacher() && ($meta['owner_id']??'')!==$uid)) return new JSONResponse(['error'=>'forbidden'],403);
+        $uid=$this->uid(); if (!$uid) return new JSONResponse(['error'=>'forbidden'],403);
+        $meta=$this->readPaper($id); if (!$meta) return new JSONResponse(['error'=>'forbidden'],403);
+        $isOwner=(($meta['owner_id']??'')===$uid); $isAdmin=false;
+        if (class_exists('OCA\\LabPapers\\Identity\\Directory')) { try { $d=\OC::$server->query('OCA\\LabPapers\\Identity\\Directory'); $pr=$d->profile($uid); $isAdmin=!empty($pr['admin'])&&!empty($pr['active']); } catch(\Throwable){} }
+        if (!$isOwner && !$isAdmin) return new JSONResponse(['error'=>'forbidden'],403);
         $path=$this->root().'/files/'.$id.'/'.$meta['attachment'];
         if (!is_file($path)) return new JSONResponse(['error'=>'not found'],404);
         return new DataDownloadResponse((string)file_get_contents($path),$meta['attachment'],'application/octet-stream');

@@ -1,0 +1,14 @@
+{
+  "schema": 2,
+  "paperId": "0123456789abcdef0123456789abcdef",
+  "version": 1,
+  "status": "failed",
+  "code": "archive_failed",
+  "message": "placeholder failure reason; not a real archive",
+  "reason": "placeholder failure reason; not a real archive",
+  "manifestSha256": null,
+  "attempts": 1,
+  "at": "2026-12-16T05:00:00.123456+00:00",
+  "number": null,
+  "retryable": true
+}

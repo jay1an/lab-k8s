@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "paperId": "0123456789abcdef0123456789abcdef",
+  "version": 1,
+  "number": "LAB-2026-0001",
+  "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "archivedAt": "2026-12-16T05:00:00.123456+00:00",
+  "fileCount": 1,
+  "totalBytes": 7,
+  "status": "archived"
+}
