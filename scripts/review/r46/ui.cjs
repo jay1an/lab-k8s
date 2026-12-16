@@ -1,0 +1,21 @@
+const {chromium}=require('playwright-core'),chrome=require('@sparticuz/chromium')
+;(async()=>{
+ const {base,cookies}=JSON.parse(require('fs').readFileSync(0,'utf8'))
+ const browser=await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args.filter(a=>!/disable-web-security|insecure|ignore-certificate/.test(a))})
+ try{
+ const ctx=await browser.newContext({serviceWorkers:'block'})
+ await ctx.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():r.abort())
+ await ctx.addCookies(Object.entries(cookies).map(([name,value])=>({name,value,url:new URL(base).origin})))
+ const page=await ctx.newPage()
+ page.on('pageerror',e=>console.log('JS error',e.message.slice(0,100)))
+ page.on('response',async r=>{if(r.url().endsWith('/api/v2/papers')&&r.request().method()==='POST'){let j=(await r.json()).data;console.log('browser created',r.status(),'advisor',!!j?.advisor,'authors',j?.authors?.length)}})
+ await page.goto(base+'/',{waitUntil:'domcontentloaded',timeout:30000})
+ await page.waitForTimeout(3200)
+ console.log('portal text',await page.getByText('返回实验室门户',{exact:true}).count(),'all portal links',await page.locator('a[href*=apple1ab]').count())
+ console.log('portal anchors',await page.locator('a[href="https://coder.lab.apple1ab.site/lab/"]').count(),'workspace', (await page.locator('#lab-papers-r46').innerText({timeout:3000})).slice(0,115))
+ await page.getByRole('button',{name:'新建论文'}).first().click({timeout:4000})
+ await page.locator('dialog input[name=title]').fill('Browser QA',{timeout:3000})
+ await page.locator('dialog button[type=submit]').click({timeout:3000})
+ await page.waitForTimeout(1500)
+ }finally{await browser.close()}
+})().catch(e=>{console.log('browser incomplete',e.message.slice(0,150));process.exitCode=1})
