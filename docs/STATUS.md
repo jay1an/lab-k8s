@@ -7,6 +7,8 @@
 
 ## 当前优先级
 
+[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) 已拆为 W1–W4 并行任务，待用户转发。现网仍为 R45 单附件版。只读核实 Documents 属于一个 OIDC 账号的个人根，数据位于 NAS 的 nextcloud-data，未发现同名独立挂载。
+
 [R45 第十六次复审](reports/COORDINATOR-R45-SIXTEENTH.md)。W3 选主修复已通过，未发布。[Nextcloud 统一登录现场试点](reports/COORDINATOR-R45-NEXTCLOUD-STAGE.md) 单人验收通过。
 
 1. **普通成员首次使用。** 门户候选 `80940562` 已通过三处个人磁盘跳转、Chromium、16 项回归、生产构建及回环静态预检。上次记录线上仍是 `86bddf1`。可单独准备门户镜像与现场核验。视觉改版后置。
