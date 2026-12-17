@@ -15,7 +15,7 @@ daily,t,check=u['daily'],u['t'],u['check']
 b=daily['b']
 
 
-def verify(stamp):
+def verify(stamp, candidate=None):
     check(os.geteuid()==0 and os.uname().nodename=='lab-control-01','run via sudo on 01')
     os.environ['KUBECONFIG']='/etc/kubernetes/admin.conf'
     os.umask(0o077)
@@ -48,8 +48,11 @@ def verify(stamp):
         def before(name):
             maximum=t['execute'](name,'app',['php','/var/www/html/occ','config:app:get','lab_library','max_file_size'])
             check(maximum.strip()==b'9223372036854775807','library setting lost')
-        t['trial'](tmp,{'prepare':u['h']['prepare_trial'],'counts':meta['counts'],'transfer':u['transfer'],
-                        'before_start':before,'upload':u['h']['upload']})
+        options = {"prepare":u["h"]["prepare_trial"], "counts":meta["counts"], "transfer":u["transfer"],
+                   "before_start":before, "upload":u["h"]["upload"]}
+        if candidate is not None:
+            candidate(tmp, options)
+        t["trial"](tmp, options)
     print('PASS daily snapshot',stamp,'isolated restore and cleanup')
 
 
