@@ -1,13 +1,13 @@
 # 当前状态
 
-更新 2026-12-16（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新 2026-12-17（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
 [四节点 Ready](reports/CONTROL-02-JOIN.md)。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已通过。02 承载门户、Resources、Coder、Keycloak、Policy、三库与 Nextcloud（独立 PG16）。[02 正式 Web 网关、路由与论文准备](reports/CONTROL-02-EDGE.md)。四组 Web 域名已切到 .206。01 保留控制面、etcd、DNS、ACME、兼容网关、Tailscale 客户端、发布与归档任务。02 已接管 Tailscale 子网主路由，论文归档已上线。禁止重启 01 旧库或网盘容器。[备份](reports/CONTROL-02-BACKUP.md) 已启用，网盘迁移后首份日常备份在 02 隔离恢复通过。
 
 ## 当前优先级
 
-[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) [第四轮合流与使用验收](reports/COORDINATOR-R46-PAPERS-04.md)。07847b69 已合流，22ac29d2 隔离联调 31 项通过。普通点击无法送审、上传丢备注、退回意见不可见，[W4 待修复](coordination/workers/r46-papers-05/W4.md)。现网仍为 R45 单附件版。Documents 属于账号个人空间，数据位于 NAS 的 nextcloud-data。
+[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) [第五轮使用验收](reports/COORDINATOR-R46-PAPERS-05.md)。W4 候选 31 项通过，上传初始化失败仍能漏件送审，队列跨稿显示，[W4 待修复](coordination/workers/r46-papers-06/W4.md)。第五轮未合入，现网仍为 R45 单附件版。Documents 属于账号个人空间，数据位于 NAS 的 nextcloud-data。
 
 [R45 第十六次复审](reports/COORDINATOR-R45-SIXTEENTH.md)。W3 选主修复已通过，未发布。[Nextcloud 统一登录现场试点](reports/COORDINATOR-R45-NEXTCLOUD-STAGE.md) 单人验收通过。
 
