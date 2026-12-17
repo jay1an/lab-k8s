@@ -77,7 +77,7 @@ def verify(account, roles, before, uploads=None, direct=False):
     check(result is not None, 'OIDC login refused')
 
 
-def main(before, uploads=None, direct=False):
+def main(before, uploads=None, direct=False, r46=False):
     check(os.geteuid() != 0,'Use the project owner for OIDC checks')
     for host in ('cloud.lab.apple1ab.site','idp.lab.apple1ab.site'):
         check(socket.gethostbyname(host)=='192.168.1.206','Unexpected lab gateway')
@@ -87,6 +87,9 @@ def main(before, uploads=None, direct=False):
         check(test['username']==pilot['PILOT_NAME'], 'Unexpected acceptance identity')
         identities.append((test,{student}))
     for account,roles in identities:
+        if r46 and 'admin' in roles:
+            check(account['username']=='r8-admin','unexpected archive administrator')
+            roles=roles|{'lab-papers-admins'}
         verify(account,roles,before,uploads,direct)
     print('PASS: checked',len(identities),'OIDC identities and DAV paths')
 
@@ -96,9 +99,10 @@ if __name__ == '__main__':
     parser.add_argument('--before',action='store_true')
     parser.add_argument('--uploads',choices=('absent','ready'))
     parser.add_argument('--direct',action='store_true')
+    parser.add_argument('--r46',action='store_true',help='require dedicated archive role on r8-admin')
     args = parser.parse_args()
     try:
-        main(args.before,args.uploads,args.direct)
+        main(args.before,args.uploads,args.direct,args.r46)
     except RuntimeError as e:
         raise SystemExit(str(e)) from None
     except Exception as e:

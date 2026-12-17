@@ -7,7 +7,7 @@
 
 ## 当前优先级
 
-[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) [第七轮合流验收](reports/COORDINATOR-R46-PAPERS-07.md)。c9e27de6 已合入 W4 第五至七轮，合流前后 31 项均通过，刷新后补交及导师下载核对通过。[现场准备](reports/COORDINATOR-R46-STAGE.md)已通过 01 真实 NAS 演练、02 只读挂载和回退版本核对，待 01 执行加密日备隔离恢复与新版登录验证。现网仍为 R45 单附件版。Documents 属于账号个人空间，数据位于 NAS 的 nextcloud-data。
+[R46 已上线](reports/COORDINATOR-R46-LIVE.md)。02 门户、Nextcloud 双向入口和旧版查看通过，01 新版接收与审计运行中。r22a、r22b 临时绑定 r45-teacher，r8-admin 可维护师生关系。待核验首篇正式归档回执、切换后日备和独立备份。Documents 位于 NAS 个人空间。
 
 [R45 第十六次复审](reports/COORDINATOR-R45-SIXTEENTH.md)。W3 选主修复已通过，未发布。[Nextcloud 统一登录现场试点](reports/COORDINATOR-R45-NEXTCLOUD-STAGE.md) 单人验收通过。
 
