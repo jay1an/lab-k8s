@@ -14,7 +14,7 @@ c=Case(QA)
 try:
     c.setup()
     stage=Path(tempfile.mkdtemp(dir=c.root))
-    for ref,path in [('e70e11a9','deploy/coder-candidate/r45/thesis/lab_papers'),('977de1d5','deploy/coder-candidate/r45/thesis/lab_papers/lib/Identity')]:
+    for ref,path in [('edf4186b','deploy/coder-candidate/r45/thesis/lab_papers')]:
         with subprocess.Popen(['git','archive',ref,path],cwd=C,stdout=subprocess.PIPE) as src:
             subprocess.run(['tar','-x','-C',str(stage)],stdin=src.stdout,check=True)
     app=c.instance/'nextcloud/apps/lab_papers'
@@ -50,7 +50,7 @@ try:
     assert rr.status_code in (302,303) and rr.headers.get('Location')=='https://coder.lab.apple1ab.site/lab/', ('portal redirect',rr.status_code,rr.headers.get('Location'))
     print('portal fixed redirect PASS',flush=True)
     cookies={k:s.cookies.get_dict() for k,s in [('student',student),('teacher',teacher),('admin',admin)]}
-    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), COOKIES=json.dumps(cookies), BASE=c.base, SHOTS='/home/jay1an/coder/target/r46-real', ADMIN_PASS='R45-Library-Temp-9x')
+    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), COOKIES=json.dumps(cookies), BASE=c.base, SHOTS='/home/jay1an/coder/target/r46-real', ADMIN_PASS='R45-Library-Temp-9x', STUDENT_PASS='Tmp-Student1-9x', TEACHER_PASS='Tmp-Student2-9x')
     rc=subprocess.run([str(C.parent/'tools/bin/node'),str(Path(__file__).with_name('real-ui.cjs'))],env=env,timeout=180).returncode
     raise SystemExit(rc)
 finally:
