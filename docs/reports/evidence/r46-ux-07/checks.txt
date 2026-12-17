@@ -1,0 +1,40 @@
+Testing joint R46 source c9e27de6dcea528e96c38432197c3652cc682c76
+PASS directory
+PASS portal
+PASS personal folder
+PASS personal file
+desktop student/teacher/admin flow PASS
+mobile create/upload/submit/detail/back/portal PASS
+reload pending reminder PASS
+personal DAV import PASS
+chunk resume after reload PASS
+complete response loss PASS
+reload reselect teacher sees both files PASS
+queue isolation/retry/abandon/slow-upload/DAV/download PASS
+PASS browser
+PASS private draft
+PASS reject nonspecific reason
+PASS submit
+PASS revoked binding
+PASS reject unbound advisor
+PASS queue
+PASS failure linked to manifest
+PASS failure visible
+PASS failure in review
+PASS archive
+PASS list pagination for current UI
+PASS second page
+PASS filter year
+PASS ledger year
+PASS filter publicationStatus
+PASS ledger publicationStatus
+PASS publication year in XLSX
+PASS ledger
+PASS bundle ready
+PASS student denied bundle
+PASS bundle content
+PASS former advisor
+PASS revise
+PASS 101 MiB digest
+PASS revoked student list
+PASS revoked student upload
