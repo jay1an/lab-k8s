@@ -7,7 +7,7 @@
 
 ## 当前优先级
 
-[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) [第五轮使用验收](reports/COORDINATOR-R46-PAPERS-05.md)。W4 候选 31 项通过，上传初始化失败仍能漏件送审，队列跨稿显示，[W4 待修复](coordination/workers/r46-papers-06/W4.md)。第五轮未合入，现网仍为 R45 单附件版。Documents 属于账号个人空间，数据位于 NAS 的 nextcloud-data。
+[R46 论文资料归档及门户互跳](coordination/workers/r46-papers/CONTRACT.md) [第六轮使用验收](reports/COORDINATOR-R46-PAPERS-06.md)。候选联调 31 项通过，刷新后仍可漏交附件，[W4 待修复](coordination/workers/r46-papers-07/W4.md)。第五、六轮未合入，现网仍为 R45 单附件版。Documents 属于账号个人空间，数据位于 NAS 的 nextcloud-data。
 
 [R45 第十六次复审](reports/COORDINATOR-R45-SIXTEENTH.md)。W3 选主修复已通过，未发布。[Nextcloud 统一登录现场试点](reports/COORDINATOR-R45-NEXTCLOUD-STAGE.md) 单人验收通过。
 
