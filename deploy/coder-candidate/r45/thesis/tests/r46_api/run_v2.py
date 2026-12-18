@@ -55,16 +55,32 @@ def main():
   assert s2.get(api+f'/papers/{pid}',timeout=15).status_code==403
   # submit, return with reason, revise, submit again
   r=post(s1,f'/papers/{pid}/submit',{'revision':rev}); assert r.status_code==200 and r.json()['data']['state']=='review',r.text
+  before=get(s1,f'/papers/{pid}').json()['data']; assert 'withdraw' in before['actions']
+  assert s2.post(api+f'/papers/{pid}/withdraw',data={'revision':before['revision'],'requesttoken':token(s2)},timeout=15).status_code==403
+  r=post(s1,f'/papers/{pid}/withdraw',{'revision':before['revision']}); assert r.status_code==200 and r.json()['data']['state']=='draft' and r.json()['data']['revision']==before['revision']+1,r.text
+  after=r.json()['data']; assert after['files']==before['files'] and after['version']==before['version'] and after['number']==before['number'] and after['advisor']==before['advisor'],after
+  assert after['history'][-1]['action']=='withdraw' and after['history'][-1]['actor']['uid']=='student1' and after['history'][-1]['at']
+  r=post(s1,f'/papers/{pid}/withdraw',{'revision':after['revision']}); assert r.status_code==409,r.text
+  r=post(admin,f'/papers/{pid}/approve',{'revision':before['revision']}); assert r.status_code==409,r.text
+  r=post(a1,f'/papers/{pid}/approve',{'revision':after['revision']}); assert r.status_code==409,r.text
+  assert a1.get(api+f'/papers/{pid}',timeout=15).status_code==403
+  assert a1.get(api+f'/papers/{pid}/download',params={'fileId':fid},timeout=15).status_code==403
+  r=post(s1,f'/papers/{pid}/save',{'revision':after['revision'],'notes':'撤回后补充'}); assert r.status_code==200 and r.json()['data']['state']=='draft',r.text; after=r.json()['data']
+  r=post(s1,f'/papers/{pid}/submit',{'revision':after['revision']}); assert r.status_code==200 and r.json()['data']['state']=='review',r.text
   r=post(admin,f'/papers/{pid}/return',{'revision':r.json()['data']['revision'],'reason':'请补充材料'}); assert r.status_code==200 and r.json()['data']['state']=='returned' and r.json()['data']['notifications'],r.text
+  assert post(s1,f'/papers/{pid}/withdraw',{'revision':r.json()['data']['revision']}).status_code==409
   r=post(s1,f'/papers/{pid}/revise',{'revision':r.json()['data']['revision']}); assert r.status_code==200 and r.json()['data']['version']==2 and r.json()['data']['state']=='draft',r.text
   rev=r.json()['data']['revision']
   r=post(s1,f'/papers/{pid}/submit',{'revision':rev}); assert r.json()['data']['state']=='review',r.text
   rev=r.json()['data']['revision']; r=post(admin,f'/papers/{pid}/approve',{'revision':rev}); assert r.status_code==200 and r.json()['data']['state']=='queued' and r.json()['data']['number'],r.text
   number=r.json()['data']['number']; ver=r.json()['data']['version']
+  qrev=r.json()['data']['revision']; assert post(s1,f'/papers/{pid}/withdraw',{'revision':qrev}).status_code==409
+  assert post(s1,f'/papers/{pid}/save',{'revision':qrev,'title':'x'}).status_code==409
+  assert post(s1,f'/papers/{pid}/files/init',{'path':'01-论文材料/x.pdf','size':1,'sha256':''}).status_code==403
   # idempotent repeat confirmation
   r=post(admin,f'/papers/{pid}/approve',{'revision':r.json()['data']['revision']}); assert r.status_code==200 and r.json()['data']['state']=='queued',r.text
   q=queue/pid/f'v{ver}'; manifest=json.loads((q/'manifest.json').read_text()); assert manifest['schema']==2 and manifest['number']==number and manifest['files'] and (q/'READY').read_text().strip()==hashlib.sha256((q/'manifest.json').read_bytes()).hexdigest()
-  faildir=c.root/'v2failures'/pid; faildir.mkdir(parents=True,exist_ok=True); failfile=faildir/f'v{ver}.json'; failfile.write_text(json.dumps({'schema':2,'paperId':pid,'version':ver,'manifestSha256':hashlib.sha256((q/'manifest.json').read_bytes()).hexdigest(),'status':'failed','reason':'模拟失败','at':''+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f+00:00')})); import os as _o,time as _t; _o.utime(failfile,(_t.time()+2,_t.time()+2)); r=get(s1,f'/papers/{pid}'); assert r.json()['data']['state']=='failed',r.text; listfail=get(admin,'/papers',params={'scope':'review','limit':100}).json()['data']; assert any(x['id']==pid for x in listfail['items']),listfail; r=post(admin,f'/papers/{pid}/approve',{'revision':r.json()['data']['revision']}); assert r.status_code==200 and r.json()['data']['state']=='failed' and r.json()['data']['number']==number,r.text; failfile.unlink()
+  faildir=c.root/'v2failures'/pid; faildir.mkdir(parents=True,exist_ok=True); failfile=faildir/f'v{ver}.json'; failfile.write_text(json.dumps({'schema':2,'paperId':pid,'version':ver,'manifestSha256':hashlib.sha256((q/'manifest.json').read_bytes()).hexdigest(),'status':'failed','reason':'模拟失败','at':''+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f+00:00')})); import os as _o,time as _t; _o.utime(failfile,(_t.time()+2,_t.time()+2)); r=get(s1,f'/papers/{pid}'); assert r.json()['data']['state']=='failed',r.text; frev=r.json()['data']['revision']; assert post(s1,f'/papers/{pid}/withdraw',{'revision':frev}).status_code==409; assert post(s1,f'/papers/{pid}/save',{'revision':frev,'title':'x'}).status_code==409; listfail=get(admin,'/papers',params={'scope':'review','limit':100}).json()['data']; assert any(x['id']==pid for x in listfail['items']),listfail; r=post(admin,f'/papers/{pid}/approve',{'revision':r.json()['data']['revision']}); assert r.status_code==200 and r.json()['data']['state']=='failed' and r.json()['data']['number']==number,r.text; failfile.unlink()
   # Real W1 (361658d8) consumer creates the receipt.
   import io, tarfile
   w1=c.root/'w1src'; w1.mkdir()
@@ -76,7 +92,7 @@ def main():
   assert rr.returncode==0,(rr.stdout,rr.stderr)
   c.occ('config:app:set','lab_papers','v2_receipt_root','--value='+str(archive/'receipts'))
   rec=archive/'receipts'/pid; rfile=rec/f'v{ver}.json'; assert rfile.is_file(),rr.stdout
-  good=json.loads(rfile.read_text()); r=get(s1,f'/papers/{pid}'); assert r.json()['data']['state']=='archived' and r.json()['data']['archivedAt'],r.text
+  good=json.loads(rfile.read_text()); r=get(s1,f'/papers/{pid}'); assert r.json()['data']['state']=='archived' and r.json()['data']['archivedAt'],r.text; arev=r.json()['data']['revision']; assert post(s1,f'/papers/{pid}/withdraw',{'revision':arev}).status_code==409; assert post(s1,f'/papers/{pid}/save',{'revision':arev,'title':'x'}).status_code==409
   import os as _os; _os.chmod(rfile,0o600)
   bad=dict(good); bad['manifestSha256']='0'*64; rfile.write_text(json.dumps(bad)); r=get(s1,f'/papers/{pid}'); assert r.json()['data']['state']=='queued',r.text
   rfile.write_text(json.dumps(good)); rr=get(s1,f'/papers/{pid}').json()['data']; assert 'revise' in rr['actions']

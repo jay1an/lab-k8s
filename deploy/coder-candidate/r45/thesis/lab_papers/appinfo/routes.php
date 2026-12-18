@@ -12,6 +12,7 @@ return ['routes' => [
   ['name' => 'v2#detail', 'url' => '/api/v2/papers/{id}', 'verb' => 'GET'],
   ['name' => 'v2#save', 'url' => '/api/v2/papers/{id}/save', 'verb' => 'POST'],
   ['name' => 'v2#submit', 'url' => '/api/v2/papers/{id}/submit', 'verb' => 'POST'],
+  ['name' => 'v2#withdraw', 'url' => '/api/v2/papers/{id}/withdraw', 'verb' => 'POST'],
   ['name' => 'v2#returnPaper', 'url' => '/api/v2/papers/{id}/return', 'verb' => 'POST'],
   ['name' => 'v2#approve', 'url' => '/api/v2/papers/{id}/approve', 'verb' => 'POST'],
   ['name' => 'v2#revise', 'url' => '/api/v2/papers/{id}/revise', 'verb' => 'POST'],

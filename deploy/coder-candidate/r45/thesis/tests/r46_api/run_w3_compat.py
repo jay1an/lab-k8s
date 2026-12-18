@@ -56,6 +56,7 @@ def main():
   assert t2.get(api+f'/papers/{pid}',timeout=15).status_code==200
   c.occ('group:removeuser','lab-teachers','t2'); assert t2.get(api+f'/papers/{pid}',timeout=15).status_code==403
   c.occ('group:removeuser','lab-students','s1'); r=s1.get(api+'/papers',params={'scope':'mine'},timeout=15); assert r.status_code==200 and not r.json()['data']['items'],r.text
+  rev=adm.get(api+f'/papers/{pid}',timeout=15).json()['data']['revision']; r=post(s1,f'/papers/{pid}/withdraw',{'revision':rev}); assert r.status_code==403,r.text
   c.occ('group:adduser','lab-students','s1')
   r=adm.get(api+'/directory',timeout=15); assert r.status_code==200 and r.json()['data']['total']>=4,r.text
   print('R46 W3 real Directory + W4 template compatibility PASS')

@@ -51,10 +51,10 @@ try:
     assert rr.status_code in (302,303) and rr.headers.get('Location')=='https://coder.lab.apple1ab.site/lab/', ('portal redirect',rr.status_code,rr.headers.get('Location'))
     print('portal fixed redirect PASS',flush=True)
     cookies={k:s.cookies.get_dict() for k,s in [('student',student),('teacher',teacher),('admin',admin)]}
-    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), COOKIES=json.dumps(cookies), BASE=c.base, SHOTS='/home/jay1an/coder/target/r47-02-real', ADMIN_PASS='R45-Library-Temp-9x', STUDENT_PASS='Tmp-Student1-9x', TEACHER_PASS='Tmp-Student2-9x')
+    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), COOKIES=json.dumps(cookies), BASE=c.base, SHOTS='/home/jay1an/coder/target/r48-papers', ADMIN_PASS='R45-Library-Temp-9x', STUDENT_PASS='Tmp-Student1-9x', TEACHER_PASS='Tmp-Student2-9x', W4_VISUAL='1')
     import time as _time
     _t0=_time.monotonic()
-    rc=subprocess.run([str(C.parent/'tools/bin/node'),str(Path(__file__).with_name('real-ui.cjs'))],env=env,timeout=180).returncode
+    rc=subprocess.run([str(C.parent/'tools/bin/node'),str(Path(__file__).with_name('real-ui.cjs'))],env=env,timeout=360).returncode
     print('real-ui elapsed %.1fs' % (_time.monotonic()-_t0),flush=True)
     raise SystemExit(rc)
 finally:

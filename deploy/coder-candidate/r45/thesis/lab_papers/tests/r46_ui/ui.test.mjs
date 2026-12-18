@@ -9,6 +9,7 @@ const read = (path) => readFileSync(resolve(app, path), 'utf8');
 const workspace = read('templates/workspace.php');
 const js = read('js/r46/workspace.js');
 const css = read('css/r46/workspace.css');
+const realPy = read('tests/r46_ui/real.py');
 
 assert.match(workspace, /Util::addStyle\('lab_papers', 'r46\/workspace'\)/);
 assert.match(workspace, /Util::addScript\('lab_papers', 'r46\/workspace'\)/);
@@ -81,4 +82,16 @@ assert.ok(realUi.includes('w4same') && realUi.includes('w4zero') && realUi.inclu
 assert.ok(js.includes('pending.length ? h(\'ul\', { class: \'lp-uploads\' }') && js.includes('lp-file-group-head') && js.includes('lp-file-full'), 'completed files are shown only in grouped list with inspectable full path');
 assert.ok(realUi.includes('stale edit cannot overwrite newer save') && realUi.includes('two-tab stale submit conflicts') && realUi.includes('busy step switch guard'), 'conflict regression success conditions');
 assert.ok(realUi.includes('step-2 save stale revision guard'), 'saveWizardMeta conflict regression');
+assert.ok(js.includes('saveDraftNow') && js.includes('保存草稿') && js.includes('保存并退出') && js.includes('lp-save-status'), 'R48 draft save controls and status');
+assert.ok(js.includes('saveState') && js.includes('保存失败') && js.includes('保存中…') && js.includes('未全部保存'), 'R48 save states and unresolved queue wording');
+assert.ok(js.includes('withdrawDialog') && js.includes('撤回并编辑') && js.includes('移出导师待审核') && js.includes('重新送审'), 'R48 withdraw confirmation UI');
+assert.ok(js.includes("if ($state==='review') $actions[]='withdraw'") === false, 'withdraw availability is driven by server actions, not duplicated client state');
+assert.ok(js.includes("actionNames.includes('withdraw')") && js.includes('ownerReview'), 'R48 only server-authorized withdraw action displays');
+assert.ok(realUi.includes('save draft states, retry, recovery and stale page') && realUi.includes('withdraw cancel/confirm/retain/edit/re-submit') && realUi.includes('withdraw 409 stale page') && realUi.includes('locked original controls'), 'R48 interaction regressions');
+assert.ok(realUi.includes("W4_VISUAL === '1'") && realUi.includes('r48-'), 'R48 visual matrix is opt-in for the local evidence run');
+assert.ok(realPy.includes('withdraw fixture protocol simulated') && realPy.includes("if 'function withdraw(' in ctext"), 'R48 W2 protocol fixture is explicit and self-disabling after merge');
+assert.match(css, /\.lp-save-status/);
+assert.match(css, /\.lp-save-failed/);
+assert.ok(realUi.includes('附件上传中') && realUi.includes('未全部保存'), 'R48 unresolved upload status coverage');
+assert.ok(realUi.includes('r48-withdraw-dark.png') && realUi.includes('r48-withdraw-mobile.png'), 'R48 light/dark/mobile withdraw screenshots');
 console.log('R47 lab_papers UI static/contract checks PASS');

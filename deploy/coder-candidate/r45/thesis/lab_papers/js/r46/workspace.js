@@ -71,7 +71,7 @@
     draft: '草稿', review: '待导师审核', returned: '已退回，待补交', queued: '审核通过，待接收', archived: '已归档', failed: '归档失败',
   };
   const ACTION_LABELS = {
-    create: '创建', save: '保存', submit: '提交审核', return: '退回', approve: '审核通过', revise: '创建新版本', reassign: '改派导师', retry: '重试归档', archive: '归档', restore: '恢复', import: '导入', complete: '上传完成',
+    create: '创建', save: '保存', submit: '提交审核', withdraw: '撤回', return: '退回', approve: '审核通过', revise: '创建新版本', reassign: '改派导师', retry: '重试归档', archive: '归档', restore: '恢复', import: '导入', complete: '上传完成',
   };
   const TEMPLATE_FOLDERS = ['01-论文材料', '02-原始数据', '03-处理后数据', '04-实验代码', '05-模型与参数', '06-实验结果', '07-投稿与录用材料', '08-其他材料'];
   const BACKUP = {
@@ -236,7 +236,11 @@
     const p = state.profile || {};
     if (state.detail) {
       const stateNow = state.detail.state;
-      if (stateNow === 'review') return p.teacher ? '审核中：先看材料、缺项说明和预览，再确认通过或退回。' : '论文已提交，等待导师审核；当前材料只读，不能修改。';
+      if (stateNow === 'review') {
+        if (p.teacher) return '审核中：先看材料、缺项说明和预览，再确认通过或退回。';
+        const actions = Array.isArray(state.detail.actions) ? state.detail.actions : [];
+        return actions.includes('withdraw') ? '论文已提交，等待导师审核；如需修改可“撤回并编辑”，撤回会移出待审并保留材料，修改后需重新送审。' : '论文已提交，等待导师审核；当前材料只读，不能修改。';
+      }
       if (stateNow === 'returned') return '导师已退回：查看意见，补交材料后重新提交。';
       if (stateNow === 'queued') return '审核已通过，等待接收端归档；当前材料只读。';
       if (stateNow === 'archived') return '已归档：材料只读；如需补交请创建新版本。';
@@ -507,6 +511,7 @@
     const editableNow = editable(p);
     const writable = canWrite(p) && !editableNow;
     const reviewMode = actionNames.includes('return') || actionNames.includes('approve');
+    const ownerReview = p.state === 'review' && actionNames.includes('withdraw');
     const archived = p.state === 'archived';
     const fileNode = filesSection(p, writable, { readonlyMessage: editableNow ? '请通过“继续编辑并提交”管理材料；此处仅查看。' : undefined });
     const actionBar = h('div', { class: 'lp-actions' },
@@ -516,6 +521,7 @@
       editableNow || archived ? null : actionButton('revise', '修订为新版本'),
       actionButton('return', '退回意见'),
       actionButton('approve', '确认通过', true),
+      actionButton('withdraw', '撤回并编辑'),
       actionButton('reassign', '改派导师'),
       state.capabilities.export ? h('a', { class: 'lp-btn', href: apiBase + '/export?paperId=' + encodeURIComponent(p.id), target: '_blank', rel: 'noopener' }, '单篇资料包') : null
     );
@@ -542,6 +548,7 @@
       returnAlert,
       missing.length ? h('div', { class: 'lp-banner lp-banner-warn', role: 'status' }, '缺项说明：' + missing.join('；')) : null,
       reviewMode ? h('div', { class: 'lp-banner lp-banner-info' }, '审核中：材料已冻结；导师请先查看材料、缺项说明和预览，再决定确认通过或退回。') : null,
+      ownerReview ? h('div', { class: 'lp-banner lp-banner-info' }, '等待导师审核；如需修改可“撤回并编辑”。撤回会移出待审并保留材料，修改后需重新送审；导师确认通过后将锁定。') : null,
       reviewMode ? fileNode : null,
       reviewMode ? actionBar : null,
       h('dl', { class: 'lp-meta-grid' },
@@ -894,7 +901,7 @@
     const existing = Boolean(paper);
     if (existing) { state.detail = paper; hydrateUploads(paper); }
     const fields = wizardFields(paper);
-    state.wizard = { paperId: paper ? paper.id : null, revision: paper ? paper.revision : 0, version: paper ? (paper.version || 1) : 1, ownCount: 0, ownInFlight: 0, reconcilePromise: null, conflict: false, step: step || 1, data: fields, missingData: fields.missingData || '', missingCode: fields.missingCode || '', otherReasons: fields.otherReasons || [], dirty: false, busy: false, error: '', category: state.uploadTarget || '01-论文材料', fileLimit: 50, confirmLimit: 5 };
+    state.wizard = { paperId: paper ? paper.id : null, revision: paper ? paper.revision : 0, version: paper ? (paper.version || 1) : 1, ownCount: 0, ownInFlight: 0, reconcilePromise: null, conflict: false, step: step || 1, data: fields, missingData: fields.missingData || '', missingCode: fields.missingCode || '', otherReasons: fields.otherReasons || [], dirty: false, busy: false, error: '', saveState: paper ? 'saved' : 'unsaved', saveError: '', category: state.uploadTarget || '01-论文材料', fileLimit: 50, confirmLimit: 5 };
     state.dialogKind = 'wizard';
     showWizardDialog();
   }
@@ -914,7 +921,15 @@
     if (node) node.remove();
   }
 
-  function updateWizardInput(w, e) { if (e.target && e.target.name) { w.data[e.target.name] = e.target.value; w.dirty = true; clearWizardError(w); } }
+  function markWizardDirty(w) {
+    if (!w) return;
+    w.dirty = true;
+    if (w.saveState !== 'failed' && w.saveState !== 'saving') w.saveState = 'unsaved';
+    w.saveError = '';
+    updateWizardSaveStatus(w);
+  }
+
+  function updateWizardInput(w, e) { if (e.target && e.target.name) { w.data[e.target.name] = e.target.value; markWizardDirty(w); clearWizardError(w); } }
 
   function readWizardForm(w) {
     const form = document.getElementById('lp-wizard-form');
@@ -1001,6 +1016,43 @@
     return [h('div', { class: 'lp-dialog-footer-note' }, note), h('div', { class: 'lp-dialog-actions' }, buttons)];
   }
 
+  function wizardUploadInfo(p) {
+    const pending = p ? pendingUploads(p) : [];
+    const active = pending.filter((u) => !['failed', 'needs-file'].includes(u.phase));
+    const failed = pending.filter((u) => u.phase === 'failed');
+    const needsFile = pending.filter((u) => u.phase === 'needs-file');
+    return { pending, active, failed, needsFile };
+  }
+
+  function wizardSavePresentation(w, p) {
+    const uploads = wizardUploadInfo(p);
+    let state = w.saveState || 'unsaved';
+    if (w.conflict) return { state: 'failed', label: '需重新核对（未保存/未提交）' };
+    if (w.dirty && state === 'saved') state = 'unsaved';
+    let label = state === 'saving' ? '保存中…' : state === 'saved' ? '已保存' : state === 'failed' ? '保存失败' : (w.paperId ? '有未保存修改' : '未保存');
+    if (state === 'unsaved' && w.paperId && !w.dirty) label = '未保存';
+    if (state === 'failed' && w.dirty) label += '（有未保存修改）';
+    const uploadText = [];
+    if (uploads.active.length) uploadText.push('附件上传中');
+    if (uploads.failed.length) uploadText.push('附件上传失败');
+    if (uploads.needsFile.length) uploadText.push('附件待恢复');
+    if (uploads.pending.length) label += '；' + uploadText.join('、') + '（未全部保存）';
+    return { state, label };
+  }
+
+  function wizardSaveStatusNode(w, p) {
+    const status = wizardSavePresentation(w, p);
+    return h('p', { class: 'lp-save-status lp-save-' + status.state, 'data-state': status.state, role: 'status', 'aria-live': 'polite' }, h('strong', null, status.label));
+  }
+
+  function updateWizardSaveStatus(w) {
+    if (!w || state.wizard !== w || state.dialogKind !== 'wizard') return;
+    const dialog = document.getElementById('lab-papers-dialog'); if (!dialog) return;
+    const current = dialog.querySelector('.lp-save-status'); if (!current) return;
+    const p = w.paperId && state.detail && state.detail.id === w.paperId ? state.detail : null;
+    current.replaceWith(wizardSaveStatusNode(w, p));
+  }
+
   function renderWizard() {
     const w = state.wizard; if (!w) return;
     const dialog = document.getElementById('lab-papers-dialog');
@@ -1012,14 +1064,15 @@
     const stepChanged = w.renderedStep !== w.step; w.renderedStep = w.step;
     const close = dialog.querySelector('.lp-dialog-close'); if (close) close.disabled = Boolean(w.busy);
     body.inert = Boolean(w.busy);
-    body.replaceChildren(...[wizardSteps(w.step), wizardErrorNode(w)].filter(Boolean));
+    const statusPaper = w.paperId && state.detail && state.detail.id === w.paperId ? state.detail : null;
+    body.replaceChildren(...[wizardSteps(w.step), wizardErrorNode(w), wizardSaveStatusNode(w, statusPaper)].filter(Boolean));
     if (stepChanged) body.scrollTop = 0;
     let note = '', buttons = [];
     if (w.step === 1) {
       if (w.paperId) body.append(h('p', { class: 'lp-meta lp-wizard-revision' }, '编辑绑定：版本 ' + (w.version || 1) + ' · 修订 ' + w.revision));
       body.append(wizardBasicNode(w, w.paperId ? state.detail : null));
-      note = '下一步会保存草稿，暂不送审。';
-      buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => closeDialog() }, '取消'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextBasic }, '下一步，上传材料')];
+      note = '保存草稿不会送审；下一步会保存草稿，暂不送审。';
+      buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => closeDialog() }, '取消'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict), onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextBasic }, '下一步，上传材料')];
     } else {
       const p = state.detail;
       if (!p) { body.append(h('div', { class: 'lp-banner lp-banner-error' }, '草稿尚未创建，请返回第一步。')); }
@@ -1027,11 +1080,11 @@
         body.append(wizardMaterialsNode(w, p));
         note = '审核通过后归档，不会公开到共享库。';
         const waiting = pendingUploads(p).length > 0;
-        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || waiting, onclick: () => { if (w.busy || pendingUploads(state.detail).length) return; readMaterialsFields(w); w.step = 1; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextMaterials }, '下一步，核对材料')];
+        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || waiting, onclick: () => { if (w.busy || pendingUploads(state.detail).length) return; readMaterialsFields(w); w.step = 1; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict) || wizardUploadInfo(p).active.length > 0, onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextMaterials }, '下一步，核对材料')];
       } else {
         body.append(wizardConfirmNode(w, p));
         note = '送审后将锁定当前版本。';
-        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => { if (w.busy) return; w.step = 2; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: submitWizard }, p.advisor ? '提交给' + personText(p.advisor, '导师') + '审核' : '提交审核')];
+        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => { if (w.busy) return; w.step = 2; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict), onclick: () => saveDraftNow(true) }, '保存并退出'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: submitWizard }, p.advisor ? '提交给' + personText(p.advisor, '导师') + '审核' : '提交审核')];
       }
     }
     footer.replaceChildren(...wizardFooter(w, note, buttons));
@@ -1039,10 +1092,10 @@
 
   function readMaterialsFields(w) {
     const d = document.getElementById('lp-missing-data'); const c = document.getElementById('lp-missing-code');
-    if (d) w.missingData = d.value; if (c) w.missingCode = c.value;
-    ['data', 'code'].forEach((k) => { w['missing' + k[0].toUpperCase() + k.slice(1)] = (k === 'data' ? (d ? d.value : w.missingData) : (c ? c.value : w.missingCode)); });
-    w.missingData = d ? d.value : w.missingData; w.missingCode = c ? c.value : w.missingCode;
-    if (d || c) w.dirty = true;
+    const beforeData = w.missingData || '', beforeCode = w.missingCode || '';
+    if (d) w.missingData = d.value;
+    if (c) w.missingCode = c.value;
+    if ((d && w.missingData !== beforeData) || (c && w.missingCode !== beforeCode)) markWizardDirty(w);
   }
 
   function categoryFiles(p, category) { return (p.files || []).filter((f) => !f.isDir && String(f.path || '').startsWith(category + '/')); }
@@ -1055,13 +1108,13 @@
     const allBytes = allFiles.reduce((sum, f) => sum + Number(f.size || 0), 0);
     const reasonNode = h('div', { class: 'lp-section' },
       h('h4', null, '缺项说明'),
-      dataFiles.length ? h('p', { class: 'lp-meta' }, '已附原始数据。') : h('label', { class: 'lp-field' }, h('span', null, '原始数据缺项说明 *'), h('textarea', { id: 'lp-missing-data', rows: '2', oninput: (e) => { w.missingData = e.target.value; w.dirty = true; clearWizardError(w); } }, w.missingData || '')),
-      codeFiles.length ? h('p', { class: 'lp-meta' }, '已附实验代码。') : h('label', { class: 'lp-field' }, h('span', null, '实验代码缺项说明 *'), h('textarea', { id: 'lp-missing-code', rows: '2', oninput: (e) => { w.missingCode = e.target.value; w.dirty = true; clearWizardError(w); } }, w.missingCode || '')),
+      dataFiles.length ? h('p', { class: 'lp-meta' }, '已附原始数据。') : h('label', { class: 'lp-field' }, h('span', null, '原始数据缺项说明 *'), h('textarea', { id: 'lp-missing-data', rows: '2', oninput: (e) => { w.missingData = e.target.value; markWizardDirty(w); clearWizardError(w); } }, w.missingData || '')),
+      codeFiles.length ? h('p', { class: 'lp-meta' }, '已附实验代码。') : h('label', { class: 'lp-field' }, h('span', null, '实验代码缺项说明 *'), h('textarea', { id: 'lp-missing-code', rows: '2', oninput: (e) => { w.missingCode = e.target.value; markWizardDirty(w); clearWizardError(w); } }, w.missingCode || '')),
       (w.otherReasons || []).length ? h('div', { class: 'lp-reason-box' }, h('strong', null, '既有其他说明（保留）'), h('div', null, w.otherReasons.join('；'))) : null,
       h('p', { class: 'lp-meta' }, '没有原始数据或实验代码时请分别说明原因，例如“理论研究无数据”“仅理论证明”；材料会随论文归档，不会公开到数据集或模型库。')
     );
     return h('div', null,
-      h('div', { class: 'lp-wizard-context' }, h('h3', null, p.title || '未命名论文'), h('span', { class: 'lp-meta lp-wizard-revision' }, '草稿已保存 · 版本 ' + (w.version || 1) + ' · 修订 ' + w.revision)),
+      h('div', { class: 'lp-wizard-context' }, h('h3', null, p.title || '未命名论文'), h('span', { class: 'lp-meta lp-wizard-revision' }, '版本 ' + (w.version || 1) + ' · 修订 ' + w.revision)),
       h('div', { class: 'lp-category-head' },
         h('label', { class: 'lp-field' }, h('span', null, '材料类别（上传到）'), h('select', { onchange: (e) => { readMaterialsFields(w); w.category = e.target.value; state.uploadTarget = e.target.value; renderWizard(); } }, categoryOptions))
       ),
@@ -1100,6 +1153,56 @@
     );
   }
 
+  function readCurrentWizardFields(w) {
+    if (w.step === 1) readWizardForm(w);
+    else if (w.step === 2) readMaterialsFields(w);
+  }
+
+  function validateDraftBasics(w) {
+    const authors = String(w.data.authors || '').split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean);
+    if (!String(w.data.title || '').trim()) { w.error = '保存草稿需要论文标题'; return false; }
+    if (!authors.length) { w.error = '保存草稿需要至少一位作者；按署名顺序填写，多个姓名用逗号分隔'; return false; }
+    return true;
+  }
+
+  async function saveDraftNow(exit) {
+    const w = state.wizard; if (!w || w.busy || w.conflict) return;
+    readCurrentWizardFields(w);
+    const p = w.paperId && state.detail && state.detail.id === w.paperId ? state.detail : null;
+    if (w.step === 2 && p && wizardUploadInfo(p).active.length) {
+      w.error = '附件仍在上传，请等待附件处理或重试/放弃失败项后再保存草稿。';
+      renderWizard();
+      return;
+    }
+    if (!validateDraftBasics(w)) { renderWizard(); return; }
+    w.busy = true; w.saveState = 'saving'; w.saveError = ''; w.error = ''; renderWizard();
+    try {
+      if (!(await awaitOwnWrites(w))) return;
+      const payload = wizardPayload(w);
+      if (!w.paperId) {
+        const created = await api('/papers', { method: 'POST', body: payload });
+        w.paperId = created.id; w.revision = created.revision; w.version = created.version || 1;
+        state.detail = created; state.scope = 'mine'; hydrateUploads(created);
+        if (payload.missingReasons.length) {
+          const saved = await api('/papers/' + created.id + '/save', { method: 'POST', body: { revision: created.revision, ...payload } });
+          w.revision = saved.revision; state.detail = saved;
+        }
+      } else {
+        const saved = await api('/papers/' + w.paperId + '/save', { method: 'POST', body: { revision: w.revision, ...payload } });
+        w.revision = saved.revision; state.detail = saved;
+      }
+      w.dirty = false; w.saveState = 'saved'; w.saveError = ''; w.busy = false; w.error = '';
+      await loadList();
+      if (exit) closeDialog(); else renderWizard();
+    } catch (e) {
+      if (isWizardConflict(e)) markWizardConflict(w, e.message);
+      else {
+        w.busy = false; w.saveState = 'failed'; w.saveError = e.message; w.error = '保存失败：' + e.message;
+        renderWizard();
+      }
+    }
+  }
+
   async function nextBasic() {
     const w = state.wizard; if (!w || w.busy || w.conflict) return;
     readWizardForm(w);
@@ -1107,7 +1210,7 @@
     if (!String(w.data.title || '').trim()) { w.error = '论文标题必填'; renderWizard(); return; }
     if (!authors.length) { w.error = '至少填写一位作者；按署名顺序填写，多个姓名用逗号分隔'; renderWizard(); return; }
     if (w.data.publicationStatus === 'published' && !/^\d{4}-\d{2}-\d{2}$/.test(String(w.data.publishedAt || ''))) { w.error = '已发表论文必须填写有效发表日期'; renderWizard(); return; }
-    w.busy = true; w.error = ''; renderWizard();
+    w.busy = true; w.saveState = 'saving'; w.saveError = ''; w.error = ''; renderWizard();
     try {
       if (!(await awaitOwnWrites(w))) return;
       const payload = wizardPayload(w);
@@ -1119,11 +1222,11 @@
         const saved = await api('/papers/' + w.paperId + '/save', { method: 'POST', body: { revision: w.revision, ...payload } });
         w.revision = saved.revision; state.detail = saved;
       }
-      w.step = 2; w.dirty = false; w.busy = false; w.error = '';
+      w.step = 2; w.dirty = false; w.saveState = 'saved'; w.saveError = ''; w.busy = false; w.error = '';
       await loadList(); renderWizard();
     } catch (e) {
       if (isWizardConflict(e)) markWizardConflict(w, e.message);
-      else { w.busy = false; w.error = e.message; renderWizard(); }
+      else { w.busy = false; w.saveState = 'failed'; w.saveError = e.message; w.error = e.message; renderWizard(); }
     }
   }
 
@@ -1148,11 +1251,11 @@
     if (!categoryFiles(p, '01-论文材料').length) { w.error = '送审前至少需要一份论文材料（论文正文）。'; renderWizard(); return; }
     if (!categoryFiles(p, '02-原始数据').length && !specificReasonValid(w.missingData)) { w.error = '未附原始数据，请填写具体的原始数据缺项说明（不能只写“无”）。'; renderWizard(); return; }
     if (!categoryFiles(p, '04-实验代码').length && !specificReasonValid(w.missingCode)) { w.error = '未附实验代码，请填写具体的实验代码缺项说明（不能只写“无”）。'; renderWizard(); return; }
-    w.busy = true; w.error = ''; renderWizard();
-    try { if (!(await awaitOwnWrites(w))) return; await saveWizardMeta(w); w.step = 3; w.busy = false; renderWizard(); }
+    w.busy = true; w.saveState = 'saving'; w.saveError = ''; w.error = ''; renderWizard();
+    try { if (!(await awaitOwnWrites(w))) return; await saveWizardMeta(w); w.step = 3; w.saveState = 'saved'; w.saveError = ''; w.busy = false; renderWizard(); }
     catch (e) {
       if (isWizardConflict(e)) markWizardConflict(w, e.message);
-      else { w.busy = false; w.error = e.message; renderWizard(); }
+      else { w.busy = false; w.saveState = 'failed'; w.saveError = e.message; w.error = e.message; renderWizard(); }
     }
   }
 
@@ -1187,6 +1290,37 @@
   }
 
 
+  function withdrawDialog(p) {
+    const form = h('form', { class: 'lp-form', onsubmit: async (e) => {
+      e.preventDefault();
+      const submit = e.target.querySelector('button[type=submit]');
+      if (submit) { submit.disabled = true; submit.textContent = '撤回中…'; }
+      try {
+        const latest = await api('/papers/' + p.id + '/withdraw', { method: 'POST', body: { revision: p.revision } });
+        closeDialog();
+        state.detail = latest;
+        await refresh();
+        openWizard(state.detail, 1);
+      } catch (err) {
+        closeDialog();
+        if (err.status === 409) {
+          await refresh();
+          setError('撤回未完成：论文的状态或修订已变化，已重新读取。请核对最新内容后再决定是否撤回，系统不会自动撤回或送审。');
+        } else {
+          setError('撤回失败：' + err.message);
+        }
+      }
+    } },
+      h('p', { class: 'lp-meta' }, '撤回后，论文会移出导师待审核；保留同一论文、版本、附件、元数据、导师和历史。撤回前材料保持只读；撤回后回到草稿，修改后需重新送审；导师确认通过后将锁定，不能原位修改。'),
+      h('p', { class: 'lp-meta' }, '当前论文：' + personText(p.title, '未命名论文') + ' · 版本 ' + (p.version || 1)),
+      h('div', { class: 'lp-dialog-actions' },
+        h('button', { type: 'button', class: 'lp-btn', onclick: closeDialog }, '暂不撤回'),
+        h('button', { type: 'submit', class: 'lp-btn lp-btn-primary' }, '确认撤回并编辑')
+      )
+    );
+    openDialog('撤回并编辑', form);
+  }
+
   function reasonDialog(title, labelText, onSubmit, required) {
     const must = required !== false;
     const form = h('form', { class: 'lp-form', onsubmit: (e) => { e.preventDefault(); const reason = String(new FormData(e.target).get('reason') || '').trim(); if (must && !reason) return; onSubmit(reason); } },
@@ -1199,6 +1333,7 @@
   async function runAction(name) {
     const p = state.detail;
     if (!p) return;
+    if (name === 'withdraw') { withdrawDialog(p); return; }
     if (name === 'reassign') {
       if (state.capabilities.directory && !state.people.length) await loadPeople();
       await reassignDialog(p);

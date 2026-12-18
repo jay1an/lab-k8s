@@ -136,6 +136,7 @@ class V2Controller extends Controller {
             if (in_array($state,['draft','returned'],true)) $actions[]='save';
             if (in_array($state,['draft','returned'],true)) $actions[]='submit';
             if (in_array($state,['returned','archived'],true)) $actions[]='revise';
+            if ($state==='review') $actions[]='withdraw';
         }
         if ($this->reviewAccess($p,$uid,$prof) && $state==='review') { $actions[]='return'; $actions[]='approve'; }
         if ($this->reviewAccess($p,$uid,$prof) && $state==='failed') { $actions[]='retry'; $actions[]='approve'; }
@@ -269,6 +270,18 @@ class V2Controller extends Controller {
         if(array_key_exists('authors',$params)||array_key_exists('authors[]',$params)) $p['authors']=$this->normalizeAuthors($params['authors']??($params['authors[]']??[]));
         $auid=$this->advisorUidParam($params); if($auid!=='') { $ap=$this->profile($auid); $allowed=[]; try { foreach($this->directory()->advisors((string)$this->uid()) as $a) $allowed[]=(string)($a['uid']??''); } catch(\Throwable){} if(!$ap||empty($ap['teacher'])||!in_array($auid,$allowed,true)) return $this->fail('advisor_required','请选择已绑定的导师',400); $p['advisor']=$ap; }
         $p['revision']=(int)$p['revision']+1; $p['updatedAt']=gmdate('c'); $this->history($p,'save'); $this->savePaper($p);
+        return $this->ok($this->dto($p,$prof));
+    }
+    #[NoAdminRequired]
+    public function withdraw(string $id): JSONResponse {
+        $uid=$this->uid(); if(!$uid) return $this->fail('unauthenticated','请先登录',401);
+        if(!$this->directory()) return $this->fail('v2_unavailable','论文工作流依赖未启用',503);
+        $prof=$this->profile($uid); if(!$prof||empty($prof['active'])||empty($prof['student'])) return $this->fail('forbidden','只有当前有效学生本人可以撤回',403);
+        $this->lockPaper($id); $p=$this->load($id); if(!$p) return $this->fail('not_found','论文不存在',404);
+        if(($p['owner']['uid']??'')!==$uid) return $this->fail('forbidden','只有论文本人可以撤回',403);
+        if(!$this->checkRevision($p)) return $this->fail('conflict','版本已变化，请刷新',409);
+        if($this->effectiveState($p)!=='review') return $this->fail('state_conflict','只有待审核论文可以撤回',409);
+        $p['state']='draft'; $p['revision']=(int)$p['revision']+1; $p['updatedAt']=gmdate('c'); $this->history($p,'withdraw'); $this->savePaper($p);
         return $this->ok($this->dto($p,$prof));
     }
     #[NoAdminRequired]
