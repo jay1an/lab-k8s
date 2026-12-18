@@ -1,4 +1,5 @@
 """Run from the combined candidate root. Only disposable local data."""
+import json
 import runpy
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from exchange import contract, verify, backup
 from identity.registry import Registry, BindingEvidence, RegistryError
 from access.contract import Binding, BindingRegistry, AccessDenied
 from access.store import ExchangeService, ExchangeStore
+from access.nextcloud import NextcloudAdapter, external_storage_plan
 from access.workspace import workspace_plan, ExplicitTransfer
 
 evidence = runpy.run_path(str(platform/'exchange/tests/test_exchange.py'))['evidence']
@@ -42,6 +44,7 @@ class Joint(unittest.TestCase):
         self.reg = BindingRegistry([a,b])
         self.store = ExchangeStore(self.base/'data')
         svc = ExchangeService(self.reg, self.store)
+        self.svc = svc
         self.ws = svc.workspace_session(a.coder_uuid)
         self.nc = svc.nextcloud_session(a.nc_uid)
         self.other = svc.workspace_session(b.coder_uuid)
@@ -110,6 +113,58 @@ class Joint(unittest.TestCase):
             self.assertFalse(self.nc.list())
         else:
             self.assertEqual(self.nc.read('data'),b'abc')
+
+    def test_incomplete_manifest(self):
+        self.ws.write('样本.csv',b'abc')
+        v=backup.Vault(self.base/'vault')
+        saved=v.backup(self.rows[0],self.store.storage_root(self.a.storage_id),'daily')
+        meta=Path(saved['manifest'])
+        manifest=json.loads(meta.read_text())
+        del manifest['files']
+        meta.write_text(json.dumps(manifest))
+        with self.assertRaises(contract.ExchangeError):
+            v.restore(self.rows[0],'daily',self.base/'restore')
+        self.assertFalse((self.base/'restore').exists())
+
+    def test_wrong_root(self):
+        with self.assertRaises((ValueError, PermissionError)):
+            external_storage_plan(self.a,base_url='https://dav.example.invalid',
+                credential_ref='fixture',root='/'+self.rows[1]['storage_id'],enabled=True)
+
+    def test_closed_adapter(self):
+        self.ws.write('sample',b'abc')
+        adapter=NextcloudAdapter(self.svc,base_url='https://dav.example.invalid',
+                                 credential_ref='fixture')
+        self.assertEqual(adapter.mount_plan(self.a.nc_uid)['mode'],'disabled')
+        with self.assertRaises(PermissionError):
+            adapter.session(self.a.nc_uid).read('sample')
+
+    def test_invalid_status(self):
+        self.db.set_active(issuer,'1',False,actor)
+        try:
+            self.db.set_active(issuer,'1','false',actor)
+        except (RegistryError, ValueError, TypeError):
+            pass
+        self.assertFalse(self.db.get(self.a.storage_id).enabled)
+
+    def test_lifecycle(self):
+        self.ws.write('inputs/实验.csv', b'v1')
+        v=backup.Vault(self.base/'vault')
+        source=self.store.storage_root(self.a.storage_id)
+        v.backup(self.rows[0],source,'day1')
+        self.nc.delete('inputs/实验.csv')
+        self.nc.write('inputs/实验.csv', b'v2')
+        v.backup(self.rows[0],source,'day2')
+        for day,data in [('day1',b'v1'),('day2',b'v2')]:
+            v.restore(self.rows[0],day,self.base/day)
+            self.assertEqual((self.base/day/'inputs/实验.csv').read_bytes(),data)
+        revoked=self.db.revoke(self.a.storage_id,actor)
+        self.reg.replace(Binding(**revoked.contract_dict()))
+        renewed=self.db.enable(self.a.storage_id,actor)
+        self.reg.replace(Binding(**renewed.contract_dict()))
+        with self.assertRaises(AccessDenied):
+            self.nc.list()
+        self.assertEqual(self.svc.nextcloud_session(self.a.nc_uid).read('inputs/实验.csv'),b'v2')
 
     def test_select(self):
         self.ws.write('data',b'abc')
