@@ -5,13 +5,13 @@
 
 [R47 第二轮验收](reports/COORDINATOR-R47-REVIEW-02.md) 论文界面 d4924c2e 与门户 b4ef5f23 已发布。工作区 503 已轮换只读凭据，两个学生账号现场复测 200。 [只读凭据自动续期](reports/CODER-READ-RENEW.md) 已在 01 启用。
 
-[R48 保存草稿与撤回](coordination/workers/r48-papers/CONTRACT.md) 已合流 cf4442ed，[隔离联调通过](reports/COORDINATOR-R48-PAPERS.md)，待发布。
+[R48 保存草稿和撤回已上线](reports/COORDINATOR-R48-LIVE.md)。[隔离联调](reports/COORDINATOR-R48-PAPERS.md)与正式环境只读验收通过。
 
 [四节点 Ready](reports/CONTROL-02-JOIN.md)。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已通过。02 承载门户、Resources、Coder、Keycloak、Policy、三库与 Nextcloud（独立 PG16）。[02 正式 Web 网关、路由与论文准备](reports/CONTROL-02-EDGE.md)。四组 Web 域名已切到 .206。01 保留控制面、etcd、DNS、ACME、兼容网关、Tailscale 客户端、发布与归档任务。02 已接管 Tailscale 子网主路由，论文归档已上线。禁止重启 01 旧库或网盘容器。[备份](reports/CONTROL-02-BACKUP.md) 已启用，网盘迁移后首份日常备份在 02 隔离恢复通过。
 
 ## 当前优先级
 
-[R47 已上线](reports/COORDINATOR-R47-LIVE.md)。02 门户、Nextcloud 双向入口和旧版查看通过，01 新版接收与审计运行中。r22a、r22b 临时绑定 r45-teacher，r8-admin 可维护师生关系。待核验首篇正式归档回执、切换后日备和独立备份。Documents 位于 NAS 个人空间。
+[R47 发布记录](reports/COORDINATOR-R47-LIVE.md)。02 门户、Nextcloud 双向入口和旧版查看通过，01 新版接收与审计运行中。r22a、r22b 临时绑定 r45-teacher，r8-admin 可维护师生关系。待核验首篇正式归档回执、切换后日备和独立备份。Documents 位于 NAS 个人空间。
 
 [R45 第十六次复审](reports/COORDINATOR-R45-SIXTEENTH.md)。W3 选主修复已通过，未发布。[Nextcloud 统一登录现场试点](reports/COORDINATOR-R45-NEXTCLOUD-STAGE.md) 单人验收通过。
 
