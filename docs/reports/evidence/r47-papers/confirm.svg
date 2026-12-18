@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="760" font-family="WenQuanYi Zen Hei,sans-serif">
+<rect x="0" y="0" width="800" height="760" rx="0" fill="#e9f1f7" stroke="none" stroke-dasharray="none"/>
+<rect x="40" y="36" width="720" height="696" rx="22" fill="#dae5ee" stroke="none" stroke-dasharray="none"/>
+<rect x="40" y="30" width="720" height="696" rx="22" fill="#ffffff" stroke="#dce6ed" stroke-dasharray="none"/>
+<text x="78" y="84" font-size="26" fill="#162637" font-weight="700" text-anchor="start">确认送审</text>
+<path d="M700 65l16 16m0 -16l-16 16" fill="none" stroke="#506479" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="78" y="115" width="28" height="28" rx="14" fill="#00679e" stroke="none" stroke-dasharray="none"/>
+<path d="M86 129l4 4 8 -9" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="117" y="135" font-size="16" fill="#00679e" font-weight="600" text-anchor="start">基本信息</text>
+<rect x="199" y="128" width="126" height="2" rx="10" fill="#00679e" stroke="none" stroke-dasharray="none"/>
+<rect x="342" y="115" width="28" height="28" rx="14" fill="#00679e" stroke="none" stroke-dasharray="none"/>
+<path d="M350 129l4 4 8 -9" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="381" y="135" font-size="16" fill="#00679e" font-weight="600" text-anchor="start">上传材料</text>
+<rect x="463" y="128" width="126" height="2" rx="10" fill="#00679e" stroke="none" stroke-dasharray="none"/>
+<rect x="606" y="115" width="28" height="28" rx="14" fill="#00679e" stroke="none" stroke-dasharray="none"/>
+<text x="620" y="134" font-size="15" fill="white" font-weight="600" text-anchor="middle">3</text>
+<text x="645" y="135" font-size="16" fill="#00679e" font-weight="600" text-anchor="start">确认送审</text>
+<text x="78" y="202" font-size="20" fill="#162637" font-weight="600" text-anchor="start">面向复杂场景的多模态目标检测研究</text>
+<text x="78" y="239" font-size="16" fill="#506479" font-weight="400" text-anchor="start">陈一宁，林知远     ·     准备投稿</text>
+<text x="78" y="293" font-size="15" fill="#506479" font-weight="400" text-anchor="start">审核导师</text>
+<text x="180" y="293" font-size="16" fill="#162637" font-weight="400" text-anchor="start">林知远</text>
+<rect x="78" y="323" width="644" height="1" rx="10" fill="#dce6ed" stroke="none" stroke-dasharray="none"/>
+<text x="78" y="368" font-size="18" fill="#162637" font-weight="600" text-anchor="start">归档清单</text>
+<text x="722" y="368" font-size="15" fill="#506479" font-weight="400" text-anchor="end">共 3 个文件 · 126 MB</text>
+<path d="M80 407l5 5 10 -11" fill="none" stroke="#00679e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="109" y="413" font-size="15" fill="#162637" font-weight="400" text-anchor="start">论文材料</text>
+<text x="208" y="413" font-size="15" fill="#506479" font-weight="400" text-anchor="start">论文初稿.pdf</text>
+<text x="722" y="413" font-size="15" fill="#506479" font-weight="400" text-anchor="end">2 MB</text>
+<path d="M80 453l5 5 10 -11" fill="none" stroke="#00679e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="109" y="459" font-size="15" fill="#162637" font-weight="400" text-anchor="start">原始数据</text>
+<text x="208" y="459" font-size="15" fill="#506479" font-weight="400" text-anchor="start">实验一 / 样本 A.csv、样本 B.csv</text>
+<text x="722" y="459" font-size="15" fill="#506479" font-weight="400" text-anchor="end">124 MB</text>
+<rect x="78" y="492" width="644" height="106" rx="12" fill="#f1f9ff" stroke="none" stroke-dasharray="none"/>
+<text x="98" y="527" font-size="16" fill="#162637" font-weight="600" text-anchor="start">未附实验代码</text>
+<text x="98" y="565" font-size="15" fill="#506479" font-weight="400" text-anchor="start">本研究使用图形化标注平台完成对比实验，未编写独立代码。</text>
+<rect x="40" y="631" width="720" height="1" rx="10" fill="#dce6ed" stroke="none" stroke-dasharray="none"/>
+<text x="78" y="685" font-size="14" fill="#506479" font-weight="400" text-anchor="start">送审后将锁定当前版本。</text>
+<rect x="452" y="657" width="92" height="42" rx="21" fill="#ffffff" stroke="#b9cad7" stroke-dasharray="none"/>
+<text x="498" y="684" font-size="15" fill="#162637" font-weight="600" text-anchor="middle">上一步</text>
+<rect x="556" y="657" width="166" height="42" rx="21" fill="#00679e" stroke="none" stroke-dasharray="none"/>
+<text x="639" y="684" font-size="15" fill="white" font-weight="600" text-anchor="middle">提交给林知远审核</text>
+</svg>

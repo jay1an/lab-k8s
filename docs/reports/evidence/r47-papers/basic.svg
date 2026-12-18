@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="760" font-family="WenQuanYi Zen Hei,sans-serif">
+<rect x="0" y="0" width="800" height="760" rx="0" fill="#10161d" stroke="none" stroke-dasharray="none"/>
+<rect x="40" y="36" width="720" height="696" rx="22" fill="#0b1118" stroke="none" stroke-dasharray="none"/>
+<rect x="40" y="30" width="720" height="696" rx="22" fill="#20272f" stroke="#38434f" stroke-dasharray="none"/>
+<text x="78" y="84" font-size="26" fill="#eff5fc" font-weight="700" text-anchor="start">新建论文</text>
+<path d="M700 65l16 16m0 -16l-16 16" fill="none" stroke="#b1bfce" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="78" y="115" width="28" height="28" rx="14" fill="#89d3ff" stroke="none" stroke-dasharray="none"/>
+<text x="92" y="134" font-size="15" fill="#09283a" font-weight="600" text-anchor="middle">1</text>
+<text x="117" y="135" font-size="16" fill="#89d3ff" font-weight="600" text-anchor="start">基本信息</text>
+<rect x="199" y="128" width="126" height="2" rx="10" fill="#38434f" stroke="none" stroke-dasharray="none"/>
+<rect x="342" y="115" width="28" height="28" rx="14" fill="#20272f" stroke="#475461" stroke-dasharray="none"/>
+<text x="356" y="134" font-size="15" fill="#b1bfce" font-weight="600" text-anchor="middle">2</text>
+<text x="381" y="135" font-size="16" fill="#b1bfce" font-weight="400" text-anchor="start">上传材料</text>
+<rect x="463" y="128" width="126" height="2" rx="10" fill="#38434f" stroke="none" stroke-dasharray="none"/>
+<rect x="606" y="115" width="28" height="28" rx="14" fill="#20272f" stroke="#475461" stroke-dasharray="none"/>
+<text x="620" y="134" font-size="15" fill="#b1bfce" font-weight="600" text-anchor="middle">3</text>
+<text x="645" y="135" font-size="16" fill="#b1bfce" font-weight="400" text-anchor="start">确认送审</text>
+<text x="78" y="196" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="start">论文标题</text>
+<rect x="78" y="209" width="644" height="72" rx="9" fill="#161d24" stroke="#475461" stroke-dasharray="none"/>
+<text x="93" y="238" font-size="16" fill="#eff5fc" font-weight="400" text-anchor="start">面向复杂场景的多模态目标检测研究</text>
+<text x="78" y="324" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="start">全部作者</text>
+<rect x="78" y="337" width="644" height="46" rx="9" fill="#161d24" stroke="#475461" stroke-dasharray="none"/>
+<text x="93" y="366" font-size="16" fill="#eff5fc" font-weight="400" text-anchor="start">陈一宁，林知远</text>
+<text x="78" y="408" font-size="14" fill="#b1bfce" font-weight="400" text-anchor="start">按署名顺序填写，多个姓名用逗号分隔。</text>
+<text x="78" y="458" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="start">发表状态</text>
+<rect x="78" y="471" width="307" height="46" rx="9" fill="#161d24" stroke="#475461" stroke-dasharray="none"/>
+<text x="93" y="500" font-size="16" fill="#eff5fc" font-weight="400" text-anchor="start">准备投稿</text>
+<path d="M354 492l6 6 6 -6" fill="none" stroke="#b1bfce" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="415" y="458" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="start">审核导师</text>
+<rect x="415" y="471" width="307" height="46" rx="9" fill="#1b3547" stroke="none" stroke-dasharray="none"/>
+<rect x="429" y="479" width="30" height="30" rx="15" fill="#89d3ff" stroke="none" stroke-dasharray="none"/>
+<text x="444" y="500" font-size="15" fill="#09283a" font-weight="600" text-anchor="middle">林</text>
+<text x="470" y="500" font-size="16" fill="#eff5fc" font-weight="400" text-anchor="start">林知远</text>
+<rect x="78" y="553" width="644" height="1" rx="10" fill="#38434f" stroke="none" stroke-dasharray="none"/>
+<path d="M82 584l5 5 -5 5" fill="none" stroke="#b1bfce" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="107" y="595" font-size="16" fill="#eff5fc" font-weight="600" text-anchor="start">补充信息</text>
+<text x="188" y="595" font-size="14" fill="#b1bfce" font-weight="400" text-anchor="start">选填 · 刊物、DOI、项目编号和备注</text>
+<rect x="40" y="631" width="720" height="1" rx="10" fill="#38434f" stroke="none" stroke-dasharray="none"/>
+<text x="78" y="685" font-size="14" fill="#b1bfce" font-weight="400" text-anchor="start">下一步会保存草稿，暂不送审。</text>
+<rect x="452" y="657" width="92" height="42" rx="21" fill="#20272f" stroke="#475461" stroke-dasharray="none"/>
+<text x="498" y="684" font-size="15" fill="#eff5fc" font-weight="600" text-anchor="middle">取消</text>
+<rect x="556" y="657" width="166" height="42" rx="21" fill="#89d3ff" stroke="none" stroke-dasharray="none"/>
+<text x="639" y="684" font-size="15" fill="#09283a" font-weight="600" text-anchor="middle">下一步，上传材料</text>
+</svg>
