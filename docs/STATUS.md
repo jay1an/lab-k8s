@@ -3,7 +3,7 @@
 更新 2026-12-18（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 
-[R47 第二轮验收](reports/COORDINATOR-R47-REVIEW-02.md) 论文界面 d4924c2e 与门户 b4ef5f23 已合流，线上仍为 R46。工作区 503 已轮换只读凭据，两个学生账号现场复测 200。
+[R47 第二轮验收](reports/COORDINATOR-R47-REVIEW-02.md) 论文界面 d4924c2e 与门户 b4ef5f23 已合流，线上仍为 R46。工作区 503 已轮换只读凭据，两个学生账号现场复测 200。 [只读凭据自动续期](reports/CODER-READ-RENEW.md) 已在 01 启用。
 
 [四节点 Ready](reports/CONTROL-02-JOIN.md)。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已通过。02 承载门户、Resources、Coder、Keycloak、Policy、三库与 Nextcloud（独立 PG16）。[02 正式 Web 网关、路由与论文准备](reports/CONTROL-02-EDGE.md)。四组 Web 域名已切到 .206。01 保留控制面、etcd、DNS、ACME、兼容网关、Tailscale 客户端、发布与归档任务。02 已接管 Tailscale 子网主路由，论文归档已上线。禁止重启 01 旧库或网盘容器。[备份](reports/CONTROL-02-BACKUP.md) 已启用，网盘迁移后首份日常备份在 02 隔离恢复通过。
 
