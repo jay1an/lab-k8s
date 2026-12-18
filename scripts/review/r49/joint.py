@@ -166,6 +166,44 @@ class Joint(unittest.TestCase):
             self.nc.list()
         self.assertEqual(self.svc.nextcloud_session(self.a.nc_uid).read('inputs/实验.csv'),b'v2')
 
+    def test_adapter_roundtrip(self):
+        adapter = NextcloudAdapter(self.svc, base_url='https://dav.example.invalid',
+                                   credential_ref='fixture', enabled=True)
+        first, second = self.rows
+        name = '成果/同名.csv'
+        a = adapter.session(first['nc_uid'])
+        b = adapter.session(second['nc_uid'])
+        for row, cloud, workspace, data in (
+                (first, a, self.ws, b'one'), (second, b, self.other, b'two')):
+            plan = adapter.mount_plan(row['nc_uid'])
+            self.assertEqual(plan['root'], '/' + row['storage_id'])
+            self.assertFalse(plan['enable_sharing'])
+            cloud.write(name, data, chunks=[data[:1], data[1:]])
+            self.assertEqual(workspace.read(name), data)
+        vault = backup.Vault(self.base/'vault')
+        vault.backup(first, self.store.storage_root(first['storage_id']), 'daily')
+        self.ws.delete(name)
+        self.assertEqual(a.refresh(), [])
+        self.assertEqual(b.read(name), b'two')
+        vault.restore(first, 'daily', self.base/'isolated')
+        self.assertEqual((self.base/'isolated'/name).read_bytes(), b'one')
+        self.reg.replace(Binding(**self.db.revoke(first['storage_id'], actor).contract_dict()))
+        with self.assertRaises(PermissionError):
+            a.refresh()
+        self.assertEqual(b.read(name), b'two')
+        adapter.enabled = False
+        adapter.enabled = True
+        with self.assertRaises(PermissionError):
+            b.read(name)
+        self.assertEqual(adapter.session(second['nc_uid']).read(name), b'two')
+
+    def test_nas_mapping_gate(self):
+        data = evidence(self.plan)
+        data['nas_export']['uid_preserved'] = False
+        data['identity_probe'].update(uid_a=99, uid_b=99, cross_read_denied=False,
+                                      cross_write_denied=False)
+        self.assertFalse(verify.verify(self.plan, data)['publishable'])
+
     def test_select(self):
         self.ws.write('data',b'abc')
         transfer=ExplicitTransfer(self.ws,self.base/'local')

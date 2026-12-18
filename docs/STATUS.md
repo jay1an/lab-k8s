@@ -6,7 +6,7 @@
 [R47 第二轮验收](reports/COORDINATOR-R47-REVIEW-02.md) 论文界面 d4924c2e 与门户 b4ef5f23 已发布。工作区 503 已轮换只读凭据，两个学生账号现场复测 200。 [只读凭据自动续期](reports/CODER-READ-RENEW.md) 已在 01 启用。
 
 [R48 保存草稿和撤回已上线](reports/COORDINATOR-R48-LIVE.md)。[隔离联调](reports/COORDINATOR-R48-PAPERS.md)与正式环境只读验收通过。
-[R49 个人存储方案](reports/COORDINATOR-R49-STORAGE.md) 已选 C。[4 卷日备与隔离恢复通过](reports/COORDINATOR-R49-HOME.md)，NAS 两个 UID 均映射到 99，暂不开放交换区。[W4 详情对齐已合流，W1–W3 联调暂缓](reports/COORDINATOR-R49-REVIEW.md)。[第二轮原问题已过，新增 4 项未通过](reports/COORDINATOR-R49-REVIEW-02.md)。尚未发布。
+[R49 个人存储方案](reports/COORDINATOR-R49-STORAGE.md) 已选 C。[4 卷日备和恢复](reports/COORDINATOR-R49-HOME.md)已验收。W4 详情对齐及 [W1–W3 交换区候选](reports/COORDINATOR-R49-REVIEW-03.md)已合流，35 项单测、17 项隔离联调通过。尚未发布。现有 NAS 将不同 UID 映射为 99，交换区保持关闭。
 
 [四节点 Ready](reports/CONTROL-02-JOIN.md)。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已通过。02 承载门户、Resources、Coder、Keycloak、Policy、三库与 Nextcloud（独立 PG16）。[02 正式 Web 网关、路由与论文准备](reports/CONTROL-02-EDGE.md)。四组 Web 域名已切到 .206。01 保留控制面、etcd、DNS、ACME、兼容网关、Tailscale 客户端、发布与归档任务。02 已接管 Tailscale 子网主路由，论文归档已上线。禁止重启 01 旧库或网盘容器。[备份](reports/CONTROL-02-BACKUP.md) 已启用，网盘迁移后首份日常备份在 02 隔离恢复通过。
 
