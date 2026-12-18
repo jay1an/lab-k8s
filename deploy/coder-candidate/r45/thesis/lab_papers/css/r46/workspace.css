@@ -109,3 +109,123 @@
   #lab-papers-r46 .lp-count { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { #lab-papers-r46 * { scroll-behavior: auto !important; } }
+
+/* Persistent, scoped dialog host. Dialog content lives outside #lab-papers-r46,
+   so styles are defined against this host rather than a body descendant rule. */
+.lp-dialog-host { color: var(--color-main-text); font-size: var(--default-font-size, 15px); line-height: 1.45; }
+.lp-dialog-host *, .lp-dialog-host *::before, .lp-dialog-host *::after { box-sizing: border-box; }
+.lp-dialog-host .lp-dialog { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); margin: auto; padding: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--color-border-dark, var(--color-border)); border-radius: var(--border-radius-large, 14px); background: var(--color-main-background); color: var(--color-main-text); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.28); }
+.lp-dialog-host .lp-dialog::backdrop { background: rgba(0, 0, 0, 0.48); }
+.lp-dialog-host .lp-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 24px 28px 8px; flex: 0 0 auto; }
+.lp-dialog-host .lp-dialog-head h2 { margin: 0; font-size: 1.45rem; line-height: 1.25; text-align: left; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-dialog-close { position: static; flex: 0 0 auto; min-width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: var(--border-radius, 8px); background: transparent; color: var(--color-main-text); font-size: 1.7rem; line-height: 1; cursor: pointer; }
+.lp-dialog-host .lp-dialog-close:hover { background: var(--color-background-hover); }
+.lp-dialog-host .lp-dialog-close:focus-visible, .lp-dialog-host button:focus-visible, .lp-dialog-host a:focus-visible, .lp-dialog-host input:focus-visible, .lp-dialog-host select:focus-visible, .lp-dialog-host textarea:focus-visible, .lp-dialog-host summary:focus-visible { outline: 3px solid var(--color-primary-element-light, var(--color-primary)); outline-offset: 2px; }
+.lp-dialog-host .lp-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 28px 24px; }
+.lp-dialog-host .lp-dialog-footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 28px; border-top: 1px solid var(--color-border); background: var(--color-main-background); }
+.lp-dialog-host .lp-dialog-footer-note { color: var(--color-text-maxcontrast); font-size: 0.86rem; }
+.lp-dialog-host .lp-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lp-dialog-host .lp-form { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.lp-dialog-host .lp-form label { display: flex; flex-direction: column; align-items: stretch; gap: 6px; font-weight: 500; }
+.lp-dialog-host .lp-form input, .lp-dialog-host .lp-form select, .lp-dialog-host .lp-form textarea, .lp-dialog-host input[type="text"], .lp-dialog-host input[type="date"], .lp-dialog-host input[type="number"], .lp-dialog-host input[type="search"], .lp-dialog-host select, .lp-dialog-host textarea { width: 100%; max-width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid var(--color-border-dark, var(--color-border)); border-radius: var(--border-radius, 8px); color: var(--color-main-text); background: var(--color-main-background); font: inherit; }
+.lp-dialog-host textarea { resize: vertical; }
+.lp-dialog-host .lp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 14px; border: 1px solid var(--color-border-dark, var(--color-border)); border-radius: var(--border-radius, 8px); background: var(--color-main-background); color: var(--color-main-text); cursor: pointer; font: inherit; text-decoration: none; }
+.lp-dialog-host .lp-btn:hover { background: var(--color-background-hover); }
+.lp-dialog-host .lp-btn-primary { background: var(--color-primary); color: var(--color-primary-text); border-color: var(--color-primary); }
+.lp-dialog-host .lp-btn-primary:hover { background: var(--color-primary-hover, var(--color-primary)); }
+.lp-dialog-host .lp-btn-small { min-height: 32px; padding: 4px 9px; font-size: 0.82rem; }
+.lp-dialog-host .lp-btn-danger { color: var(--color-error-text, var(--color-error)); }
+[data-theme-dark] .lp-dialog-host .lp-btn-danger { color: #ffb4ab; }
+.lp-dialog-host .lp-btn-quiet { border-color: transparent; background: transparent; color: var(--color-text-maxcontrast); padding-left: 0; padding-right: 0; }
+.lp-dialog-host .lp-btn-quiet:hover { color: var(--color-main-text); background: var(--color-background-hover); }
+.lp-dialog-host .lp-meta { margin: 2px 0; color: var(--color-text-maxcontrast); font-size: 0.86rem; }
+.lp-dialog-host .lp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lp-dialog-host .lp-field-inline { font-size: 0.85rem; color: var(--color-text-maxcontrast); }
+.lp-dialog-host .lp-banner { padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--border-radius, 8px); margin: 8px 0; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-banner-info { background: var(--color-primary-element-light, var(--color-background-hover)); }
+.lp-dialog-host .lp-banner-warn { background: var(--color-warning, var(--color-background-hover)); }
+.lp-dialog-host .lp-banner-error { background: var(--color-error, var(--color-background-hover)); color: var(--color-error-text, var(--color-main-text)); }
+.lp-dialog-host .lp-empty { color: var(--color-text-maxcontrast); padding: 10px 0; }
+.lp-dialog-host .lp-section { margin-top: 14px; }
+.lp-dialog-host .lp-readonly { color: var(--color-text-maxcontrast); margin: 4px 0 8px; }
+.lp-dialog-host .lp-drop { border: 2px dashed var(--color-border-dark, var(--color-border)); border-radius: var(--border-radius-large, 12px); padding: 22px 16px; margin: 10px 0 14px; text-align: center; background: var(--color-primary-element-light, var(--color-background-hover)); }
+.lp-dialog-host .lp-drop p { margin: 0 0 10px; color: var(--color-text-maxcontrast); }
+.lp-dialog-host .lp-upload-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.lp-dialog-host .lp-secondary-actions { display: flex; justify-content: flex-start; margin: 2px 0 10px; }
+.lp-dialog-host .lp-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.lp-dialog-host .lp-uploads, .lp-dialog-host .lp-files { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.lp-dialog-host .lp-uploads li, .lp-dialog-host .lp-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid var(--color-border); padding: 6px 0; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-upload-path { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-file-groups { margin-top: 12px; }
+.lp-dialog-host .lp-file-group { margin-top: 10px; }
+.lp-dialog-host .lp-file-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+.lp-dialog-host .lp-file-group-head .lp-meta { margin: 0; }
+.lp-dialog-host .lp-file-group .lp-files { margin-top: 0; }
+.lp-dialog-host .lp-files li.lp-file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px 12px; padding: 8px 0; }
+.lp-dialog-host .lp-file-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.lp-dialog-host .lp-file-name { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.lp-dialog-host .lp-file-size { color: var(--color-text-maxcontrast); font-size: 0.82rem; }
+.lp-dialog-host .lp-file-full { flex: 1 1 100%; font-size: 0.78rem; color: var(--color-text-maxcontrast); }
+.lp-dialog-host .lp-file-full > summary { cursor: pointer; width: fit-content; }
+.lp-dialog-host .lp-file-full code { display: block; margin-top: 3px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.lp-dialog-host .lp-file-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.lp-dialog-host .lp-materials-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 14px 0 0; }
+.lp-dialog-host .lp-materials-head h3 { margin: 0; font-size: 1rem; }
+.lp-dialog-host .lp-advisor-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lp-dialog-host .lp-conflict p { margin: 4px 0; }
+.lp-dialog-host .lp-file-path { flex: 1 1 220px; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-dav-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow: auto; }
+.lp-dialog-host .lp-dav-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid var(--color-border); padding: 6px 0; }
+.lp-dialog-host .lp-table { width: 100%; border-collapse: collapse; }
+.lp-dialog-host .lp-table th, .lp-dialog-host .lp-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.lp-dialog-host .lp-steps { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }
+.lp-dialog-host .lp-step { display: flex; align-items: center; gap: 8px; color: var(--color-text-maxcontrast); font-size: 0.92rem; white-space: nowrap; }
+.lp-dialog-host .lp-step-num { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--color-border-dark, var(--color-border)); background: var(--color-main-background); color: var(--color-main-text); font-weight: 600; }
+.lp-dialog-host .lp-step-check { position: relative; display: inline-block; width: 12px; height: 12px; }
+.lp-dialog-host .lp-step-check::after { content: ''; position: absolute; left: 3px; top: 0; width: 5px; height: 10px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.lp-dialog-host .lp-step-active { color: var(--color-main-text); font-weight: 600; }
+.lp-dialog-host .lp-step-active .lp-step-num, .lp-dialog-host .lp-step-done .lp-step-num { background: var(--color-primary); color: var(--color-primary-text); border-color: var(--color-primary); }
+.lp-dialog-host .lp-step-done { color: var(--color-main-text); }
+.lp-dialog-host .lp-step-line { flex: 1 1 auto; height: 1px; min-width: 20px; background: var(--color-border); }
+.lp-dialog-host .lp-step-line-done { background: var(--color-primary); }
+.lp-dialog-host .lp-wizard-context { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; }
+.lp-dialog-host .lp-wizard-context h3 { margin: 0; font-size: 1.08rem; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-wizard-context .lp-meta { margin: 0; }
+.lp-dialog-host .lp-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.lp-dialog-host .lp-more { border-top: 1px solid var(--color-border); padding-top: 12px; }
+.lp-dialog-host .lp-more > summary { cursor: pointer; color: var(--color-main-text); padding: 4px 0; }
+.lp-dialog-host .lp-more-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 12px; }
+.lp-dialog-host .lp-more-body label:last-child { grid-column: 1 / -1; }
+.lp-dialog-host .lp-advisor-single { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; border-radius: var(--border-radius, 8px); background: var(--color-primary-element-light, var(--color-background-hover)); color: var(--color-main-text); }
+.lp-dialog-host .lp-avatar { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--color-primary); color: var(--color-primary-text); font-size: 0.8rem; font-weight: 600; }
+.lp-dialog-host .lp-category-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lp-dialog-host .lp-category-head .lp-field { flex: 1 1 280px; }
+.lp-dialog-host .lp-category-summary { color: var(--color-text-maxcontrast); font-size: 0.86rem; margin: 6px 0 0; }
+.lp-dialog-host .lp-confirm-block { border-top: 1px solid var(--color-border); margin-top: 14px; padding-top: 14px; }
+.lp-dialog-host .lp-confirm-block h4 { margin: 0 0 8px; font-size: 1rem; }
+.lp-dialog-host .lp-confirm-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 10px 0; }
+.lp-dialog-host .lp-confirm-meta dt { color: var(--color-text-maxcontrast); font-size: 0.82rem; }
+.lp-dialog-host .lp-confirm-meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-cat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lp-dialog-host .lp-cat-list > li { display: flex; align-items: flex-start; gap: 8px; }
+.lp-dialog-host .lp-cat-name { flex: 0 0 150px; color: var(--color-text-maxcontrast); font-size: 0.86rem; }
+.lp-dialog-host .lp-cat-files { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-reason-box { padding: 10px 12px; border-radius: var(--border-radius, 8px); background: var(--color-primary-element-light, var(--color-background-hover)); margin-top: 8px; }
+.lp-dialog-host .lp-reason-box strong { display: block; margin-bottom: 4px; }
+@media (max-width: 600px) {
+  .lp-dialog-host .lp-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); margin: auto; }
+  .lp-dialog-host .lp-dialog-head { padding: 18px 16px 6px; }
+  .lp-dialog-host .lp-dialog-body { padding: 6px 16px 18px; }
+  .lp-dialog-host .lp-dialog-footer { padding: 12px 16px; flex-wrap: wrap; }
+  .lp-dialog-host .lp-dialog-footer-note { flex: 1 1 100%; }
+  .lp-dialog-host .lp-form-row, .lp-dialog-host .lp-more-body, .lp-dialog-host .lp-confirm-meta { grid-template-columns: 1fr; }
+  .lp-dialog-host .lp-more-body label:last-child { grid-column: auto; }
+  .lp-dialog-host input, .lp-dialog-host select, .lp-dialog-host textarea { font-size: 16px; }
+  .lp-dialog-host .lp-step { font-size: 0.82rem; gap: 5px; }
+  .lp-dialog-host .lp-step-num { width: 28px; height: 28px; }
+  .lp-dialog-host .lp-step-line { min-width: 8px; }
+  .lp-dialog-host .lp-cat-name { flex-basis: 100px; }
+  .lp-dialog-host .lp-files li.lp-file-row { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+  .lp-dialog-host .lp-file-actions { justify-content: flex-start; }
+  .lp-dialog-host .lp-file-main { width: 100%; }
+}

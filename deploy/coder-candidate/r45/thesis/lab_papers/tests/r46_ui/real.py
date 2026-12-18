@@ -28,6 +28,7 @@ try:
     c.occ('config:system:set','allow_user_to_change_display_name','--value=false','--type=boolean')
     for g in ('advisors','archives'): c.occ('group:add',g)
     c.occ('group:adduser','advisors','student2'); c.occ('group:adduser','archives','admin'); c.occ('group:removeuser','lab-students','student2')
+    c.occ('user:setting','student1','theming','enabled-themes','["default","dark"]')
     for u,n in [('student1','Student One'),('student2','Teacher Two'),('admin','Admin User')]:
         c.occ('user:setting',u,'settings','display_name',n)
         try: c.occ('user:profile',u,'displayname',n)
@@ -50,8 +51,11 @@ try:
     assert rr.status_code in (302,303) and rr.headers.get('Location')=='https://coder.lab.apple1ab.site/lab/', ('portal redirect',rr.status_code,rr.headers.get('Location'))
     print('portal fixed redirect PASS',flush=True)
     cookies={k:s.cookies.get_dict() for k,s in [('student',student),('teacher',teacher),('admin',admin)]}
-    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), COOKIES=json.dumps(cookies), BASE=c.base, SHOTS='/home/jay1an/coder/target/r46-real', ADMIN_PASS='R45-Library-Temp-9x', STUDENT_PASS='Tmp-Student1-9x', TEACHER_PASS='Tmp-Student2-9x')
+    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), COOKIES=json.dumps(cookies), BASE=c.base, SHOTS='/home/jay1an/coder/target/r47-02-real', ADMIN_PASS='R45-Library-Temp-9x', STUDENT_PASS='Tmp-Student1-9x', TEACHER_PASS='Tmp-Student2-9x')
+    import time as _time
+    _t0=_time.monotonic()
     rc=subprocess.run([str(C.parent/'tools/bin/node'),str(Path(__file__).with_name('real-ui.cjs'))],env=env,timeout=180).returncode
+    print('real-ui elapsed %.1fs' % (_time.monotonic()-_t0),flush=True)
     raise SystemExit(rc)
 finally:
     c.cleanup()

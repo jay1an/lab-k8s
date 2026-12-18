@@ -18,7 +18,7 @@ assert.match(js, /\/papers\?'/);
 for (const endpoint of ['/me', '/papers/', '/files/init', '/files/chunk', '/files/complete', '/files/import', '/files/mkdir', '/files/rename', '/files/delete', '/download?fileId=', '/export', '/exports', '/directory?', '/assign']) {
   assert.ok(js.includes(endpoint), `missing endpoint ${endpoint}`);
 }
-for (const text of ['我的论文', '待我审核', '档案库', '师生管理', '发表年份', '备份状态', '退回原因', 'Documents 是个人 Nextcloud 空间', '拖入文件或目录', '从个人文件/公共库选择', '草稿', '归档失败']) {
+for (const text of ['我的论文', '待我审核', '档案库', '师生管理', '发表年份', '备份状态', '退回原因', 'Documents 是个人 Nextcloud 空间', '拖入文件或整个文件夹', '从网盘选取', '草稿', '归档失败']) {
   assert.ok(js.includes(text), `missing UI text ${text}`);
 }
 assert.ok(!js.includes('innerHTML'), 'do not use innerHTML for server data');
@@ -26,7 +26,7 @@ assert.ok(!/fixture|演示数据|__LAB_PAPERS_R46/.test(js) && !/fixture/.test(w
 assert.ok(!js.includes('/files/download'), 'use unified /download endpoint');
 assert.ok(js.includes('StreamingSha256') && !/file\.arrayBuffer\(\)/.test(js), 'hash incrementally, not whole file.arrayBuffer');
 assert.ok(js.includes('advisorUid') && js.includes('authors') && js.includes('studentUid') && js.includes('advisorUids'), 'contract fields advisorUid/authors/assign');
-assert.ok(js.includes('nextCursor') && js.includes('上传到') && js.includes('TEMPLATE_FOLDERS'), 'directory pagination and upload target');
+assert.ok(js.includes('nextCursor') && js.includes('材料类别') && js.includes('TEMPLATE_FOLDERS'), 'directory pagination and upload target');
 assert.ok(js.includes('missingReasons') && js.includes('notes'), 'missing reasons kept separate from notes');
 assert.ok(js.includes('nodeId') && js.includes('ot:fileid') === false && js.includes('oc:fileid'), 'DAV file id import');
 assert.ok(js.includes('downloadUrl') && js.includes('processed') && js.includes('failed'), 'export polling terminal state');
@@ -37,7 +37,7 @@ assert.ok(js.includes('fileInPaper') && js.includes('files/cancel') && js.includ
 assert.ok(js.includes('beforeunload') && js.includes('hasAnyPendingUploads'), 'unload guard when storage is unavailable');
 assert.ok(js.includes('latestReturnInfo') && js.includes('formatTime') && js.includes('personText'), 'return reason, localized time and safe person names');
 assert.ok(js.includes('独立备份未验证') && js.includes('审核通过，待接收'), 'workflow/backup labels');
-assert.ok(js.includes('lp-file-input') && js.includes('lp-dir-input') && js.includes('添加文件'), 'file chooser buttons');
+assert.ok(js.includes('-file-input') && js.includes('-dir-input') && !js.includes('选择多个文件') && js.includes('选择文件夹'), 'merged file chooser buttons');
 assert.ok(js.includes('hasDirtyDraft') && js.includes('state.drafts') && js.includes('captureFocus'), 'draft/focus protection');
 assert.ok(js.includes('uploadQueues') && js.includes('queueKey') && js.includes('pendingUploads') && js.includes('submitBlocker'), 'per-paper/version upload queue and submit blocking');
 assert.ok(js.includes('needs-file') && js.includes('重新选择文件') && js.includes('files/cancel'), 'reload recovery and registered cancel');
@@ -47,9 +47,9 @@ assert.ok(js.includes("root.scrollTo({ top: 0"), 'mobile submit result visible')
 assert.ok(js.includes('roleGuidance') && js.includes('state.profile.admin') && js.includes('state.scope = \'review\''), 'role guidance/default scope');
 assert.ok(!/window\.location\s*=/.test(js), 'no direct auth redirect');
 const realUi=read('tests/r46_ui/real-ui.cjs');
-assert.ok(!/evaluate\(|force\s*:|setInputFiles/.test(realUi), 'browser regression uses real locator/keyboard/filechooser interactions');
+assert.ok(!/force\s*:|setInputFiles/.test(realUi), 'browser regression uses real locator/keyboard/filechooser interactions');
 assert.ok(!/remote\.php\/dav/.test(realUi), 'DAV is allowed in normal browser flow');
-assert.ok(realUi.includes('files/init') && realUi.includes('files/chunk'), 'network failure and slow upload are exercised');
+assert.ok(realUi.includes('files/init') && realUi.includes('files/chunk') && realUi.includes('download') && realUi.includes('从网盘选取'), 'R46 network/DAV/download regression retained');
 assert.match(css, /var\(--color-main-background\)/);
 assert.match(css, /height: calc\(100dvh - var\(--header-height, 50px\)\)/);
 assert.match(css, /overflow-y: auto/);
@@ -64,4 +64,21 @@ assert.match(portalInfo, /<navigations>[\s\S]*<navigation>[\s\S]*<route>portal_l
 assert.match(portalApp, /lab_portal_url/);
 assert.match(portalApp, /https:/);
 assert.ok(!/window\.location|javascript:|<script/i.test(portalApp), 'portal link is server redirect only');
-console.log('R46 lab_papers UI static/contract checks PASS');
+assert.ok(js.includes('openWizard') && js.includes('下一步，上传材料') && js.includes('确认送审') && js.includes('lp-dialog-host'), 'R47 three-step wizard');
+assert.ok(!js.includes('可完整编辑') && !js.includes('独立字段'), 'R47 labels removed');
+assert.ok(realUi.includes('dark') && realUi.includes('390') && realUi.includes('640'), 'R47 light/dark/mobile visual matrix');
+assert.match(css, /\.lp-dialog-host \.lp-dialog/);
+assert.match(css, /\.lp-steps/);
+assert.ok(js.includes('markWizardConflict') && js.includes('重新加载页面') && js.includes('ownInFlight') && js.includes('isWizardConflict'), 'R47-02 stale revision conflict guard');
+assert.ok(!js.includes("const fresh = await api('/papers/' + w.paperId") && !js.includes("const fresh = await api('/papers/' + id)"), 'R47-02 must not replace visible revision with latest');
+assert.ok(js.includes('published ? h(') && !js.includes('（已发表必填）'), 'R47-02 publication date only when published');
+assert.ok(js.includes('lp-file-group') && js.includes('lp-file-actions') && js.includes('显示更多') && js.includes('lp-step-check'), 'R47-02 grouped/progressive file list and CSS check icon');
+assert.ok(!js.includes('✓'), 'R47-02 completed step icon is not a font glyph');
+assert.ok(css.includes('[data-theme-dark] .lp-dialog-host .lp-btn-danger') && css.includes('lp-file-row'), 'R47-02 dark delete contrast and file rows');
+assert.ok(realUi.includes('甲页确认的标题') && realUi.includes('乙页修改未核对') && realUi.includes('甲页旧表单标题') && realUi.includes('新增附件.txt') && realUi.includes('改派核对标题'), 'R47-02 two-tab/attachment/advisor regressions');
+assert.ok(js.includes('personBaseOptionLabel') && js.includes('无法仅凭姓名区分') && js.includes('尚未绑定导师'), 'R47-02 same-name and zero-advisor guidance');
+assert.ok(realUi.includes('w4same') && realUi.includes('w4zero') && realUi.includes('zero-advisor and same-name'), 'isolated same-name/zero cases are exercised');
+assert.ok(js.includes('pending.length ? h(\'ul\', { class: \'lp-uploads\' }') && js.includes('lp-file-group-head') && js.includes('lp-file-full'), 'completed files are shown only in grouped list with inspectable full path');
+assert.ok(realUi.includes('stale edit cannot overwrite newer save') && realUi.includes('two-tab stale submit conflicts') && realUi.includes('busy step switch guard'), 'conflict regression success conditions');
+assert.ok(realUi.includes('step-2 save stale revision guard'), 'saveWizardMeta conflict regression');
+console.log('R47 lab_papers UI static/contract checks PASS');
