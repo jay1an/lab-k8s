@@ -108,9 +108,6 @@ export function AppShell({ children }: { children?: ReactNode }) {
             </a>
             <a className="nav-link nav-link-external" href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} target="_blank" rel="noopener noreferrer">公共数据集 <span aria-hidden="true">↗</span></a>
             <a className="nav-link nav-link-external" href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} target="_blank" rel="noopener noreferrer">公共模型 <span aria-hidden="true">↗</span></a>
-            {cloud.papersEnabled ? (
-              <a className="nav-link nav-link-external" href={cloud.papersUrl} target="_blank" rel="noopener noreferrer">论文归档 <span aria-hidden="true">↗</span></a>
-            ) : <p className="nav-hint">论文归档尚未接入</p>}
             {cloud.libraryEnabled ? <p className="nav-hint">Nextcloud 网盘使用同一实验室账号；与工作区个人盘不同。</p> : <p className="nav-hint">公共库直达已关闭；请在 Nextcloud 网盘内浏览有权限的目录。权限以网盘实际授权为准。</p>}
           </div>
         ) : null}

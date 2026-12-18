@@ -57,18 +57,13 @@ export function GuidePage() {
         </ol>
       </Section>
 
-      <Section title="6. Nextcloud 网盘、公共数据集、公共模型与论文归档">
+      <Section title="6. Nextcloud 网盘、公共数据集与公共模型">
         <ol className="plain-list">
           <li><strong>Nextcloud 网盘（我的文件）</strong>：总览或导航进入，使用同一实验室账号。用于个人文件，不等同于工作区 <code>/home/&lt;用户名&gt;</code>。</li>
           {cloudDriveConfig().libraryEnabled ? (
-            <li><strong>公共数据集 / 公共模型</strong>：在对应页面点“上传资料”；上传后自动发布，同名冲突拒绝覆盖，发布后在工作区 <code>/datasets</code>、<code>/models</code> 只读使用；论文请勿放入公共库。公共库权限以网盘实际授权为准，并非所有账号都可访问。</li>
+            <li><strong>公共数据集 / 公共模型</strong>：在对应页面点“上传资料”；上传后自动发布，同名冲突拒绝覆盖，发布后在工作区 <code>/datasets</code>、<code>/models</code> 只读使用。公共库权限以网盘实际授权为准，并非所有账号都可访问。</li>
           ) : (
             <li><strong>公共数据集 / 公共模型</strong>：直达入口已关闭；请在 Nextcloud 网盘内浏览有权限的目录。公共库权限以网盘实际授权为准，并非所有账号都可访问。</li>
-          )}
-          {cloudDriveConfig().papersEnabled ? (
-            <li><strong>论文归档</strong>：仅用于已发表的小论文，按篇提交并选择发表年份；学生只看本人提交，教师按年管理和确认；论文不进入公共库。</li>
-          ) : (
-            <li><strong>论文归档</strong>：尚未接入，当前不能通过门户提交或确认论文；论文不要放入公共数据集或公共模型。</li>
           )}
         </ol>
       </Section>
