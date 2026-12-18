@@ -1,0 +1,112 @@
+[
+  {
+    "binding": {
+      "storage_id": "11111111111111111111111111111111",
+      "coder_uuid": "00000000-0000-4000-8000-000000000001",
+      "nc_uid": "nc-1",
+      "posix_uid": 31011,
+      "enabled": true,
+      "generation": 1
+    },
+    "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+    "pending": {
+      "exchange": {
+        "storage_id": "11111111111111111111111111111111",
+        "claim": "exchange-11111111111111111111111111111111",
+        "posix_uid": 31011,
+        "capacity_bytes": 10737418240,
+        "generation": 1,
+        "phase": "pending",
+        "pvc_uid": "",
+        "volume_handle": ""
+      }
+    },
+    "ready": {
+      "exchange": {
+        "storage_id": "11111111111111111111111111111111",
+        "claim": "exchange-11111111111111111111111111111111",
+        "posix_uid": 31011,
+        "capacity_bytes": 10737418240,
+        "generation": 1,
+        "phase": "ready",
+        "pvc_uid": "00000000-0000-0000-0000-000000000065",
+        "volume_handle": "pvc-00000000-0000-0000-0000-000000000065"
+      }
+    },
+    "revoked": {
+      "exchange": {
+        "storage_id": "11111111111111111111111111111111",
+        "claim": "exchange-11111111111111111111111111111111",
+        "posix_uid": 31011,
+        "capacity_bytes": 10737418240,
+        "generation": 2,
+        "phase": "revoked",
+        "pvc_uid": "00000000-0000-0000-0000-000000000065",
+        "volume_handle": "pvc-00000000-0000-0000-0000-000000000065"
+      }
+    },
+    "revoked_binding": {
+      "storage_id": "11111111111111111111111111111111",
+      "coder_uuid": "00000000-0000-4000-8000-000000000001",
+      "nc_uid": "nc-1",
+      "posix_uid": 31011,
+      "enabled": false,
+      "generation": 2
+    }
+  },
+  {
+    "binding": {
+      "storage_id": "22222222222222222222222222222222",
+      "coder_uuid": "00000000-0000-4000-8000-000000000002",
+      "nc_uid": "nc-2",
+      "posix_uid": 31012,
+      "enabled": true,
+      "generation": 1
+    },
+    "namespace": "coder-u-00000000-0000-4000-8000-000000000002",
+    "pending": {
+      "exchange": {
+        "storage_id": "22222222222222222222222222222222",
+        "claim": "exchange-22222222222222222222222222222222",
+        "posix_uid": 31012,
+        "capacity_bytes": 10737418240,
+        "generation": 1,
+        "phase": "pending",
+        "pvc_uid": "",
+        "volume_handle": ""
+      }
+    },
+    "ready": {
+      "exchange": {
+        "storage_id": "22222222222222222222222222222222",
+        "claim": "exchange-22222222222222222222222222222222",
+        "posix_uid": 31012,
+        "capacity_bytes": 10737418240,
+        "generation": 1,
+        "phase": "ready",
+        "pvc_uid": "00000000-0000-0000-0000-000000000066",
+        "volume_handle": "pvc-00000000-0000-0000-0000-000000000066"
+      }
+    },
+    "revoked": {
+      "exchange": {
+        "storage_id": "22222222222222222222222222222222",
+        "claim": "exchange-22222222222222222222222222222222",
+        "posix_uid": 31012,
+        "capacity_bytes": 10737418240,
+        "generation": 2,
+        "phase": "revoked",
+        "pvc_uid": "00000000-0000-0000-0000-000000000066",
+        "volume_handle": "pvc-00000000-0000-0000-0000-000000000066"
+      }
+    },
+    "revoked_binding": {
+      "storage_id": "22222222222222222222222222222222",
+      "coder_uuid": "00000000-0000-4000-8000-000000000002",
+      "nc_uid": "nc-2",
+      "posix_uid": 31012,
+      "enabled": false,
+      "generation": 2
+    }
+  }
+]
