@@ -66,9 +66,12 @@
 #lab-papers-r46 .lp-chip { border: 1px solid var(--color-border); border-radius: 999px; padding: 3px 9px; font-size: 0.8rem; white-space: nowrap; }
 #lab-papers-r46 .lp-chip-state { border-color: var(--color-primary); }
 #lab-papers-r46 .lp-chip-backup { border-color: var(--color-warning, var(--color-border)); }
-#lab-papers-r46 .lp-meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; margin: 14px 0; }
-#lab-papers-r46 .lp-meta-grid dt { font-size: 0.78rem; color: var(--color-text-maxcontrast); }
-#lab-papers-r46 .lp-meta-grid dd { margin: 0; overflow-wrap: anywhere; }
+#lab-papers-r46 .lp-detail .lp-meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; margin: 14px 0; padding: 0; }
+#lab-papers-r46 .lp-detail .lp-meta-grid > div { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+#lab-papers-r46 .lp-detail .lp-meta-grid dt,
+#lab-papers-r46 .lp-detail .lp-meta-grid dd { display: block; width: auto; max-width: none; min-width: 0; padding: 0; margin: 0; float: none; text-align: left; white-space: normal; }
+#lab-papers-r46 .lp-detail .lp-meta-grid dt { font-size: 0.78rem; line-height: 1.35; color: var(--color-text-maxcontrast); }
+#lab-papers-r46 .lp-detail .lp-meta-grid dd { overflow-wrap: anywhere; word-break: break-word; line-height: 1.45; white-space: pre-wrap; }
 #lab-papers-r46 .lp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }
 #lab-papers-r46 .lp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 12px; border: 1px solid var(--color-border-dark, var(--color-border)); border-radius: var(--border-radius, 6px); background: var(--color-main-background); color: var(--color-main-text); cursor: pointer; font: inherit; text-decoration: none; }
 #lab-papers-r46 .lp-btn:hover { background: var(--color-background-hover); }

@@ -99,6 +99,15 @@ const fs=require('fs')
         return {status:response.status,text:await response.text()};
       },{method,path,fields});
     }
+    async function ensureDarkTheme(page) {
+      const current=async()=>await page.evaluate(()=> (document.body.getAttribute('data-themes')||'').includes('dark'));
+      if(await current()) return true;
+      const result=await adminRequest(page,'PUT','/ocs/v2.php/apps/theming/api/v1/theme/dark/enable',[]);
+      if(result.status!==200){ console.log('R49 dark theme enable failed',result.status,result.text.slice(0,120)); return false; }
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.getByRole('heading',{name:'论文归档'}).waitFor(); await page.getByRole('button',{name:'我的论文'}).waitFor();
+      return await current();
+    }
     async function ensureSameNameAndZeroFixtures(adminPage) {
       const users=[
         {uid:'w4zero',password:'Tmp-W4Zero-9x',name:'No Advisor',group:'lab-students'},
@@ -545,5 +554,63 @@ const fs=require('fs')
     assert.equal(await locked.getByRole('button',{name:'继续编辑并提交',exact:true}).count(),0,'locked original cannot enter edit')
     assert.equal(await locked.getByRole('button',{name:'编辑基本信息',exact:true}).count(),0,'locked original cannot edit basics')
     await locked.close(); console.log('locked original controls PASS')
+
+    // R49 layout: long author/DOI/project/notes and an empty venue, both roles,
+    // every width and theme. Measure first, screenshot, assert afterwards.
+    const layoutStudent=await newPageForApp(sctx)
+    if(!(await ensureDarkTheme(layoutStudent))) throw new Error('R49 dark theme unavailable for student fixture')
+    await layoutStudent.getByRole('button',{name:'新建论文'}).click()
+    await layoutStudent.locator('dialog textarea[name=title]').fill('布局长字段验收论文')
+    await layoutStudent.locator('dialog input[name=authors]').fill('张三，李四，王五，赵六，钱七，孙八，周九，吴十，郑十一，王十二，冯十三，陈十四')
+    await layoutStudent.locator('dialog select[name=publicationStatus]').selectOption('accepted')
+    await layoutStudent.locator('dialog details.lp-more summary').click()
+    await layoutStudent.locator('dialog input[name=doi]').fill('10.12345/r49-long-doi-identifier-for-layout-regression-2026-0001')
+    await layoutStudent.locator('dialog input[name=project]').fill('LAB-R49-LAYOUT-2026-0001-EXTREMELY-LONG-PROJECT-NUMBER')
+    await layoutStudent.locator('dialog textarea[name=notes]').fill('第一行备注：长字段布局回归\n第二行备注：保留换行与断行\n第三行备注：空值同排')
+    await nextBasic(layoutStudent)
+    await layoutStudent.locator('dialog select').first().selectOption('01-论文材料')
+    await addFile(layoutStudent,'layout.txt','layout')
+    await fillReasons(layoutStudent,'理论研究无数据','仅理论证明')
+    await nextConfirm(layoutStudent); await submitWizard(layoutStudent); await waitChip(layoutStudent,'待导师审核')
+    if(!(await ensureDarkTheme(tpage))) throw new Error('R49 dark theme unavailable for teacher fixture')
+    await openReview(tpage); await openPaper(tpage,'布局长字段验收论文')
+    async function measureMetaGrid(page){
+      return await page.evaluate(()=>{
+        const grid=document.querySelector('#lab-papers-r46 .lp-detail .lp-meta-grid');
+        if(!grid) return {missing:true};
+        const cells=[...grid.children].filter((cell)=>cell.querySelector('dt')&&cell.querySelector('dd')).map((cell,index)=>{
+          const dt=cell.querySelector('dt'),dd=cell.querySelector('dd');
+          const cr=cell.getBoundingClientRect(),lr=dt.getBoundingClientRect(),vr=dd.getBoundingClientRect();
+          return {index,label:dt.innerText.trim(),value:dd.innerText.trim(),cellTop:cr.top,cellLeft:cr.left,cellRight:cr.right,cellWidth:cr.width,labelTop:lr.top,labelLeft:lr.left,labelBottom:lr.bottom,valueTop:vr.top,valueLeft:vr.left,valueRight:vr.right,valueBottom:vr.bottom,valueWidth:vr.width,valueHeight:vr.height,valueOverflow:dd.scrollWidth-dd.clientWidth};
+        });
+        const rows=[];
+        cells.forEach((c)=>{ const row=rows.find((r)=>Math.abs(r.top-c.cellTop)<=2); if(row) row.cells.push(c); else rows.push({top:c.cellTop,cells:[c]}); });
+        const rowStats=rows.map((r)=>({cells:r.cells.length,labelSpread:Math.max(...r.cells.map((c)=>c.labelTop))-Math.min(...r.cells.map((c)=>c.labelTop)),valueSpread:Math.max(...r.cells.map((c)=>c.valueTop))-Math.min(...r.cells.map((c)=>c.valueTop)),mixed:r.cells.some((c)=>c.value==='—')&&r.cells.some((c)=>c.value!=='—')}));
+        const notes=cells.find((c)=>c.label==='备注');
+        const detail=document.querySelector('.lp-detail');
+        return {missing:false,cells,rows:rowStats,leftDelta:Math.max(...cells.map((c)=>Math.abs(c.valueLeft-c.labelLeft))),belowDelta:Math.min(...cells.map((c)=>c.valueTop-c.labelBottom)),valueOverflow:Math.max(...cells.map((c)=>c.valueOverflow)),gridOverflow:grid.scrollWidth-grid.clientWidth,detailOverflow:detail?detail.scrollWidth-detail.clientWidth:0,pageOverflow:document.documentElement.scrollWidth-innerWidth,notesHasNewline:Boolean(notes&&notes.value.includes('\n')),cellWidths:[...new Set(cells.map((c)=>Math.round(c.cellWidth)))],authorsHeight:cells.find((c)=>c.label==='作者')?.valueHeight||0,doiHeight:cells.find((c)=>c.label==='DOI')?.valueHeight||0,projectHeight:cells.find((c)=>c.label==='项目编号')?.valueHeight||0,notesHeight:cells.find((c)=>c.label==='备注')?.valueHeight||0};
+      });
+    }
+    const layoutPrefix=process.env.R49_PREFIX||'r49';
+    const layoutResults=[]
+    for(const [role,page] of [['student',layoutStudent],['teacher',tpage]]){
+      for(const width of [390,1100,1366,1536,1920]){
+        await page.setViewportSize({width,height:width===390?844:880})
+        for(const theme of ['light','dark']){
+          assert.equal(await setTheme(page,theme),true,'R49 theme '+theme+' available')
+          await page.locator('.lp-detail .lp-meta-grid').scrollIntoViewIfNeeded()
+          const measured=await measureMetaGrid(page)
+          const rowBad=measured.rows.some((row)=>row.labelSpread>2||row.valueSpread>2)
+          const bad=measured.missing||measured.leftDelta>2||rowBad||measured.belowDelta<0||measured.valueOverflow>1||measured.gridOverflow>1||measured.detailOverflow>1||measured.pageOverflow>1||!measured.notesHasNewline||measured.authorsHeight<28||measured.doiHeight<28||measured.projectHeight<28||measured.notesHeight<28
+          layoutResults.push({role,width,theme,measured,bad})
+          await page.screenshot({path:shots+'/'+layoutPrefix+'-'+role+'-'+width+'-'+theme+'.png'})
+        }
+      }
+    }
+    console.log('R49-MEASURE '+JSON.stringify(layoutResults.map((r)=>({role:r.role,width:r.width,theme:r.theme,leftDelta:r.measured.leftDelta,belowDelta:r.measured.belowDelta,rows:r.measured.rows,valueOverflow:r.measured.valueOverflow,gridOverflow:r.measured.gridOverflow,detailOverflow:r.measured.detailOverflow,pageOverflow:r.measured.pageOverflow,notesHasNewline:r.measured.notesHasNewline,cellWidths:r.measured.cellWidths,heights:{author:r.measured.authorsHeight,doi:r.measured.doiHeight,project:r.measured.projectHeight,notes:r.measured.notesHeight},offsets:r.measured.cells.map((c)=>({label:c.label,valueTop:c.valueTop,labelTop:c.labelTop,labelBottom:c.labelBottom}))}))))
+    const layoutFailures=layoutResults.filter((r)=>r.bad).map((r)=>r.role+'/'+r.width+'/'+r.theme)
+    assert.deepEqual(layoutFailures,[],'R49 layout failures: '+layoutFailures.join(', '))
+    assert.ok(layoutResults.some((r)=>r.measured.rows.some((row)=>row.mixed)),'R49 mixed empty/value rows covered')
+    await layoutStudent.close(); console.log('R49 student/teacher detail layout PASS')
   } finally { for(const b of browsers) await b.close() }
 })().catch(e=>{console.error(e.stack);process.exitCode=1})
