@@ -89,9 +89,11 @@ assert.ok(js.includes("if ($state==='review') $actions[]='withdraw'") === false,
 assert.ok(js.includes("actionNames.includes('withdraw')") && js.includes('ownerReview'), 'R48 only server-authorized withdraw action displays');
 assert.ok(realUi.includes('save draft states, retry, recovery and stale page') && realUi.includes('withdraw cancel/confirm/retain/edit/re-submit') && realUi.includes('withdraw 409 stale page') && realUi.includes('locked original controls'), 'R48 interaction regressions');
 assert.ok(realUi.includes("W4_VISUAL === '1'") && realUi.includes('r48-'), 'R48 visual matrix is opt-in for the local evidence run');
-assert.ok(realPy.includes('withdraw fixture protocol simulated') && realPy.includes("if 'function withdraw(' in ctext"), 'R48 W2 protocol fixture is explicit and self-disabling after merge');
+assert.ok(!realPy.includes('add_withdraw_fixture'), 'R48 uses the integrated backend');
+assert.ok(read('appinfo/routes.php').includes("'name' => 'v2#withdraw', 'url' => '/api/v2/papers/{id}/withdraw', 'verb' => 'POST'"), 'R48 withdrawal route registered');
+assert.ok(read('lib/Controller/V2Controller.php').includes('public function withdraw('), 'R48 withdrawal controller present');
 assert.match(css, /\.lp-save-status/);
 assert.match(css, /\.lp-save-failed/);
 assert.ok(realUi.includes('附件上传中') && realUi.includes('未全部保存'), 'R48 unresolved upload status coverage');
 assert.ok(realUi.includes('r48-withdraw-dark.png') && realUi.includes('r48-withdraw-mobile.png'), 'R48 light/dark/mobile withdraw screenshots');
-console.log('R47 lab_papers UI static/contract checks PASS');
+console.log('R48 lab_papers UI static/contract checks PASS');

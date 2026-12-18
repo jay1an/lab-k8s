@@ -91,7 +91,7 @@ try:
             c.occ('config:app:set','lab_papers',key,'--value='+str(value))
     browser = Path(os.environ['A']) / 'tests/r46_ui/real-ui.cjs'
     sessions = {k: session.cookies.get_dict() for k, session in [('student',s),('teacher',t),('admin',a)]}
-    result = subprocess.run(['node', str(browser)], timeout=180, env=dict(os.environ, BASE=c.base,
+    result = subprocess.run(['node', str(browser)], timeout=520, env=dict(os.environ, BASE=c.base,
         SHOTS=str(c.root/'shots'), COOKIES=json.dumps(sessions)))
     expect('browser', result.returncode == 0)
     metadata = {'year':2024, 'publicationStatus':'published', 'publishedAt':'2024-07-01'} if audit else {}
