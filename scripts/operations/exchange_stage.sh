@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+cd /home/jay1an/coder/development
+dir=$(mktemp -d)
+trap 'rm -rf -- "$dir"' EXIT
+refs=()
+for name in bootstrap dav; do
+  if [[ $name = bootstrap ]]; then
+    layout=target/r50-review-aa6/live09/boot-oci
+    pin=71f4eeb52f9aaeb7e7d223cc4a91df000aeb2089c2aed56d266eb06e2859ee0d
+  else
+    layout=target/r50-dav.AfUwUTP1/oci
+    pin=041b5ec5e5b01a5aab0e0828541930a0f830d1896c3deb6e9bf855cd0b7149a3
+  fi
+  ref=lab.local/lab-exchange-$name@sha256:$pin
+  refs+=("$ref")
+  python3 -IB - "$dir" "$layout" "$ref" <<'PY'
+from pathlib import Path
+import hashlib,json,sys
+dest,src=map(Path,sys.argv[1:3])
+ref=sys.argv[3]
+def blob(d):
+    key='blobs/sha256/'+d['digest'].split(':')[1]
+    raw=(src/key).read_bytes()
+    assert 'sha256:'+hashlib.sha256(raw).hexdigest()==d['digest'] and len(raw)==d['size']
+    (dest/key).parent.mkdir(parents=True,exist_ok=True)
+    (dest/key).write_bytes(raw)
+    return raw
+d=json.loads((src/'index.json').read_text())['manifests'][0]
+assert ref.split('@')[1]==d['digest']
+m=json.loads(blob(d))
+blob(m['config'])
+for entry in m['layers']: blob(entry)
+d['annotations']={'io.containerd.image.name':ref}
+p=dest/'index.json'
+index=json.loads(p.read_text()) if p.exists() else dict(schemaVersion=2,manifests=[])
+index['manifests'].append(d)
+p.write_text(json.dumps(index))
+(dest/'oci-layout').write_text('{"imageLayoutVersion":"1.0.0"}')
+print('Verified',ref)
+PY
+done
+tar -C "$dir" -cf "$dir/images.tar" index.json oci-layout blobs
+[[ ${1:-} = --stage ]] || exit 0
+for i in 1 2; do
+  host=jay1an@192.168.1.$((209+i))
+  sshcmd=(ssh -o StrictHostKeyChecking=yes -o ControlMaster=auto -o ControlPersist=45s -S "$dir/control$i")
+  [[ $("${sshcmd[@]}" "$host" hostname -s) = "lab-t4-0$i" ]]
+  file=$("${sshcmd[@]}" "$host" 'mktemp /var/tmp/lab-r50.XXXXXXXXXX')
+  [[ $file =~ ^/var/tmp/lab-r50[.][a-zA-Z0-9]{10}$ ]]
+  "${sshcmd[@]}" "$host" "cat > $file" < "$dir/images.tar"
+  hash=$(sha256sum "$dir/images.tar" | cut -d' ' -f1)
+  "${sshcmd[@]}" -tt "$host" "set -e; trap 'rm -f -- $file' EXIT; echo '$hash  $file' | sha256sum -c -; sudo -v; sudo -n /usr/bin/ctr -n k8s.io images import --local --platform linux/amd64 --digests $file; for ref in ${refs[*]}; do sudo -n /usr/bin/ctr -n k8s.io images list -q | grep -Fx \"\$ref\"; done"
+  "${sshcmd[@]}" -O exit "$host"
+  echo "PASS lab-t4-0$i"
+done
