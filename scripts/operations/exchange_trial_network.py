@@ -38,6 +38,20 @@ def peer(ns, labels):
                 podSelector={'matchLabels':labels})
 
 
+def client_spec():
+    return dict(automountServiceAccountToken=False,enableServiceLinks=False,restartPolicy='Never',
+              activeDeadlineSeconds=300,terminationGracePeriodSeconds=1,
+              nodeSelector={'kubernetes.io/hostname':'lab-control-02'},
+              tolerations=[dict(key='node.kubernetes.io/unschedulable',operator='Exists',effect='NoSchedule'),
+                           dict(key='lab.example/reserved',value='pending',operator='Equal',effect='NoSchedule')],
+              securityContext=dict(runAsNonRoot=True,runAsUser=99,runAsGroup=99,seccompProfile={'type':'RuntimeDefault'}),
+              containers=[dict(name='probe',image=IMAGE,imagePullPolicy='Never',command=['php','-r','sleep(290);'],
+                               securityContext=dict(allowPrivilegeEscalation=False,readOnlyRootFilesystem=True,
+                                                    capabilities={'drop':['ALL']}),
+                               volumeMounts=[dict(name='tmp',mountPath='/tmp')])],
+              volumes=[dict(name='tmp',emptyDir=dict(medium='Memory',sizeLimit='8Mi'))])
+
+
 def trial(stack, work, row, binary):
     check(re.fullmatch(r'ex50-[a-f0-9]{10}-0',row['name']) and row['uid']==31011,'trial only')
     check(get('pvc',row['name'])['spec']['volumeName']==row['handle'],'trial claim')
@@ -72,17 +86,7 @@ def trial(stack, work, row, binary):
           '--tls-key=/tmp/key','--expected-uid=31011','--expected-fstype=nfs4','--expected-source='+row['handle']]
     send(dav,'/tmp/args',json.dumps(args).encode())
     send(dav,'/tmp/go',b'1')
-    spec=dict(automountServiceAccountToken=False,enableServiceLinks=False,restartPolicy='Never',
-              activeDeadlineSeconds=300,terminationGracePeriodSeconds=1,
-              nodeSelector={'kubernetes.io/hostname':'lab-control-02'},
-              tolerations=[dict(key='node.kubernetes.io/unschedulable',operator='Exists',effect='NoSchedule'),
-                           dict(key='lab.example/reserved',value='pending',operator='Equal',effect='NoSchedule')],
-              securityContext=dict(runAsNonRoot=True,runAsUser=99,runAsGroup=99,seccompProfile={'type':'RuntimeDefault'}),
-              containers=[dict(name='probe',image=IMAGE,imagePullPolicy='Never',command=['php','-r','sleep(290);'],
-                               securityContext=dict(allowPrivilegeEscalation=False,readOnlyRootFilesystem=True,
-                                                    capabilities={'drop':['ALL']}),
-                               volumeMounts=[dict(name='tmp',mountPath='/tmp')])],
-              volumes=[dict(name='tmp',emptyDir=dict(medium='Memory',sizeLimit='8Mi'))])
+    spec=client_spec()
     create(stack,CLOUD,'Pod',name,spec)
     call(CLOUD,'wait','pod/'+name,'--for=condition=Ready','--timeout=90s')
     call(CLOUD,'exec','-i',name,'--','php','-r',"file_put_contents('/tmp/ca',stream_get_contents(STDIN));",
