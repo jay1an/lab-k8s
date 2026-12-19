@@ -1,0 +1,66 @@
+package admission
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/project"
+)
+
+func TestR50Pilot(t *testing.T) {
+	for _, kind := range []string{"PersistentVolumeClaim", "Pod", "Deployment"} {
+		t.Run(kind, func(t *testing.T) {
+			server, ns := newFakeAPI(t)
+			defer server.Close()
+			client, err := kube.New(server.URL, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &Handler{Client: client, Decisions: &fakeProvider{}, Namespace: "lab-runtime-system", ServiceAccount: "lab-runtime",
+				ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange",
+				ExchangeBootstrapImage: "lab.local/lab-exchange-bootstrap@sha256:" + strings.Repeat("a", 64),
+				ExchangeDAVImage:       "lab.local/lab-exchange-dav@sha256:" + strings.Repeat("b", 64)}
+			annotations := ns["metadata"].(map[string]any)["annotations"].(map[string]any)
+			if kind == "Deployment" {
+				annotations[project.ExchangePhaseAnno] = "ready"
+				annotations[project.ExchangePVCUIDAnno] = "00000000-0000-0000-0000-000000000065"
+				annotations[project.ExchangeVolumeHandleAnno] = "pvc-00000000-0000-0000-0000-000000000065"
+			}
+			raw, err := os.ReadFile(os.Getenv("R50_PILOT") + "/" + kind + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var obj map[string]any
+			if err := json.Unmarshal([]byte(strings.ReplaceAll(string(raw), "00000000-0000-4000-8000-000000000001", testOwner)), &obj); err != nil {
+				t.Fatal(err)
+			}
+			review := func(t *testing.T, want bool) {
+				req := requestFor(kind, obj, "system:serviceaccount:lab-publisher:exchange")
+				req.Name = obj["metadata"].(map[string]any)["name"].(string)
+				if kind != "Deployment" {
+					req.Kind.Group = ""
+				}
+				if resp := h.Review(context.Background(), req); resp.Allowed != want {
+					t.Errorf("want allowed=%t got %t: %+v", want, resp.Allowed, resp.Status)
+				}
+			}
+			review(t, true)
+			switch kind {
+			case "PersistentVolumeClaim":
+				t.Run("WrongGeneration", func(t *testing.T) {
+					obj["metadata"].(map[string]any)["annotations"].(map[string]any)["lab.example/generation"] = "2"
+					review(t, false)
+				})
+			case "Deployment":
+				t.Run("Unconfigured", func(t *testing.T) {
+					h.ExchangeDAVImage = ""
+					review(t, false)
+				})
+			}
+		})
+	}
+}
