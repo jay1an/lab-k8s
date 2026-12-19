@@ -162,7 +162,7 @@ with Path('/exchange/work.bin').open('xb') as f: f.write(p.read_bytes()[::-1])
     remove('pod','workspace',uid)
 
 
-def main():
+def main(exercise=verify):
     print('Disposable trial',NS)
     namespace=create(dict(apiVersion='v1',kind='Namespace',metadata=dict(name=NS,labels={
         **life.TRIAL,'pod-security.kubernetes.io/enforce':'restricted'})))
@@ -196,7 +196,7 @@ def main():
         print('PASS bootstrap verified 0700 UID 31011 and publisher revoked')
         with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
             pod,service = deploy(Path(tmp),claim,pv)
-            verify(pod,service,claim)
+            exercise(pod,service,claim)
     finally:
         try:
             remove('namespace',NS,namespace['metadata']['uid'])

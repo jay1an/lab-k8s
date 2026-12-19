@@ -1,0 +1,72 @@
+terraform {
+  required_providers {
+    coder = {source="coder/coder",version="2.20.0"}
+    kubernetes = {source="hashicorp/kubernetes",version="2.38.0"}
+  }
+}
+provider "kubernetes" {
+  host = "https://172.21.0.1:443"
+  token = file("/var/run/secrets/kubernetes.io/serviceaccount/token")
+  cluster_ca_certificate = file("/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+}
+data "coder_workspace" "me" {}
+resource "coder_agent" "dev" {
+  os = "linux"
+  arch = "amd64"
+  dir = "/exchange"
+}
+resource "kubernetes_pod_v1" "trial" {
+  count = data.coder_workspace.me.start_count
+  metadata {
+    name = "work"
+    namespace = "TRIAL_NS"
+    labels = {app="work"}
+  }
+  spec {
+    automount_service_account_token = false
+    enable_service_links = false
+    node_selector = {"lab.example/role"="compute"}
+    termination_grace_period_seconds = 2
+    security_context {
+      run_as_non_root = true
+      run_as_user = 31011
+      run_as_group = 31011
+      fs_group = 31011
+      seccomp_profile { type = "RuntimeDefault" }
+    }
+    container {
+      name = "workspace"
+      image = "TRIAL_IMAGE"
+      image_pull_policy = "Never"
+      command = ["sh","-c",coder_agent.dev.init_script]
+      env {
+        name = "CODER_AGENT_TOKEN"
+        value = coder_agent.dev.token
+      }
+      env {
+        name = "HOME"
+        value = "/tmp"
+      }
+      security_context {
+        allow_privilege_escalation = false
+        run_as_non_root = true
+        capabilities { drop = ["ALL"] }
+      }
+      volume_mount {
+        name = "exchange"
+        mount_path = "/exchange"
+        sub_path = "files"
+      }
+    }
+    volume {
+      name = "exchange"
+      persistent_volume_claim {
+        claim_name = "TRIAL_CLAIM"
+      }
+    }
+  }
+  timeouts {
+    create = "80s"
+    delete = "45s"
+  }
+}

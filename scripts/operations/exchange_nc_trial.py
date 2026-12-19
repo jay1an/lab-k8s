@@ -15,6 +15,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from exchange_revoke import revoke
 import exchange_trial as trial
 import exchange_trial_web as web
 from exchange_cache import DAV
@@ -71,7 +72,7 @@ def setup(stack,work,rows,ca):
     for r in rows:
         r['session']=stack.enter_context(login(case,r))
         visible(r,False)
-    print('PASS two cookie sessions, both roots initially without mount')
+    print('PASS cookie sessions with no initial mount',len(rows))
     return case, suite._occ(case)
 
 
@@ -88,6 +89,7 @@ def exercise(stack,work,rows,ca):
         web.send(r['ws'],'/exchange/same.bin',r['payload'])
         result=support.nc.apply_mount(occ,r['state'])
         check(result['user']==r['user'] and result['mount']==NAME,'binding')
+        r['mount_id']=result['mount_id']
         visible(r,True)
         if i==0:
             visible(b,False)
@@ -115,16 +117,38 @@ def exercise(stack,work,rows,ca):
             s.trust_env=False
             return s.get(endpoint,auth=(old['username'],old['password']),verify=str(ca),timeout=10).status_code
     check(direct()==200,'previous credential')
-    support.ctl.revoke_state(a['state'])
-    web.send(a['dav'],'/tmp/auth',(a['state']/'auth.json').read_bytes())
-    blocked=direct()
-    codes=[request(a,m,a['path']+'same.bin',data=b'invalid' if m=='PUT' else None).status_code
-           for m in ('GET','PUT')]
-    print('Disabled credential, existing session GET PUT',blocked,codes)
-    check(blocked in (401,403,503) and all(x in (401,403,404,405,423,500,503) for x in codes),'disabled')
-    check(support.nc.remove_mount(occ,a['state'])['removed'],'remove')
+    # Lose the first delete request and the second reply. Do not re-enable the credential.
+    def publish(auth):
+        web.remote(a['dav'],"""import sys,os,json
+p='/tmp/auth'
+old=json.load(open(p))
+data=json.load(sys.stdin)
+assert all(old[k]==data[k] for k in ('storage_id','nc_uid'))
+assert old==data or (old['enabled'] and old['generation']+1==data['generation'])
+os.umask(0o077)
+with open(p+'.new','w') as f: json.dump(data,f)
+os.replace(p+'.new',p)""",json.dumps(auth).encode())
+    calls=[]
+    def interrupted(args):
+        if args[0]=='files_external:delete':
+            calls.append(direct())
+            if len(calls)==1:
+                raise TimeoutError('request lost')
+            occ(args)
+            raise TimeoutError('reply lost')
+        return occ(args)
+    params=(a['state'],1,a['mount_id'],support.ctl,interrupted,publish,lambda:direct()==401)
+    try:
+        revoke(*params,delays=())
+    except RuntimeError as exc:
+        check('incomplete' in str(exc) and direct()==401,'retry exhausted')
+    else:
+        raise RuntimeError('missing failure alert')
+    job=revoke(*params)
+    check(job['attempts']==3 and job['phase']=='complete' and calls==[401,401],'resume')
+    check(revoke(*params)['phase']=='complete' and len(calls)==2,'repeat')
+    print('PASS failed delete, exhausted retry alert, resume, missing reply, idempotent cleanup')
     check(not support.nc.verify_mount(occ,a['state'])['mount_present'],'revoked')
-    check(not support.nc.remove_mount(occ,a['state'])['removed'],'repeat removal')
     visible(a,False)
     oldlink=a['path']+'same.bin'
     codes=[request(a,m,oldlink,data=b'invalid' if m=='PUT' else None).status_code for m in ('GET','PUT')]
