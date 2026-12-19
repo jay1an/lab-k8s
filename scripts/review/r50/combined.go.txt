@@ -1,0 +1,39 @@
+package admission
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+func TestR50Combined(t *testing.T) {
+	{
+		raw, err := os.ReadFile(os.Getenv("R50_DAV_JSON"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var obj map[string]any
+		if err = json.Unmarshal(raw, &obj); err != nil {
+			t.Fatal(err)
+		}
+		w, err := Parse("Deployment", obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := "11111111111111111111111111111111"
+		info := namespaceInfo{Owner: "00000000-0000-4000-8000-000000000001", ExchangeStorageID: id, ExchangeClaim: "exchange-" + id, ExchangePhase: "ready", ExchangeGeneration: 1, ExchangeUID: 31011}
+		h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange"}
+		req := &admissionRequest{Kind: groupVersionKind{Kind: "Deployment"}, Namespace: "coder-u-" + info.Owner, Operation: "CREATE", UserInfo: userInfo{Username: "system:serviceaccount:lab-publisher:exchange"}}
+		if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); !resp.Allowed {
+			t.Errorf("W4 deployment rejected: %+v", resp.Status)
+		}
+	}
+}
+func TestR50CombinedNoMount(t *testing.T) {
+	w := r50Workload(t, "ready", "/exchange", false, map[string]any{"lab.example/storage-id": "11111111111111111111111111111111", "lab.example/exchange-generation": "1"})
+	w.PodSpec.Containers[0].VolumeMounts = nil
+	if len(exchangeViolations(w, r50Constraints("ready"))) == 0 {
+		t.Error("missing mount not rejected")
+	}
+}
