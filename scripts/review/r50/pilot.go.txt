@@ -3,6 +3,8 @@ package admission
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -56,11 +58,70 @@ func TestR50Pilot(t *testing.T) {
 					review(t, false)
 				})
 			case "Deployment":
+				t.Run("ControllerChain", func(t *testing.T) { pilotChain(t, h, ns, obj) })
 				t.Run("Unconfigured", func(t *testing.T) {
 					h.ExchangeDAVImage = ""
 					review(t, false)
 				})
 			}
 		})
+	}
+}
+
+// Replay the controller descendants, keeping the W4 template and real owner chain.
+func pilotChain(t *testing.T, h *Handler, ns, dep map[string]any) {
+	ctx := context.Background()
+	meta := dep["metadata"].(map[string]any)
+	name := meta["name"].(string)
+	meta["uid"] = "00000000-0000-4000-8000-000000000011"
+	template := dep["spec"].(map[string]any)["template"].(map[string]any)
+	labels := template["metadata"].(map[string]any)["labels"]
+	descendant := func(kind, name, uid string, owner map[string]any, spec any) map[string]any {
+		parent := owner["metadata"].(map[string]any)
+		ref := map[string]any{"controller": true, "apiVersion": "apps/v1", "kind": owner["kind"], "uid": parent["uid"], "name": parent["name"]}
+		return map[string]any{"kind": kind, "metadata": map[string]any{"name": name, "namespace": testNamespace, "uid": uid, "labels": labels, "ownerReferences": []any{ref}}, "spec": spec}
+	}
+	rs := descendant("ReplicaSet", name+"-hash", "00000000-0000-4000-8000-000000000012", dep, map[string]any{"template": template, "replicas": 1})
+	pod := descendant("Pod", name+"-hash-pod", "00000000-0000-4000-8000-000000000013", rs, template["spec"])
+	base := "/apis/apps/v1/namespaces/" + testNamespace
+	objects := map[string]any{"/api/v1/namespaces/" + testNamespace: ns, base + "/deployments/" + name: dep, base + "/replicasets/" + name + "-hash": rs}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if value, ok := objects[r.URL.Path]; ok {
+			json.NewEncoder(w).Encode(value)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	prev := h.Client
+	defer func() { h.Client = prev }()
+	client, err := kube.New(server.URL, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Client = client
+	for _, step := range []struct {
+		obj     map[string]any
+		account string
+	}{{rs, "deployment-controller"}, {pod, "replicaset-controller"}} {
+		kind := step.obj["kind"].(string)
+		req := requestFor(kind, step.obj, "system:serviceaccount:kube-system:"+step.account)
+		req.Name = step.obj["metadata"].(map[string]any)["name"].(string)
+		if kind == "Pod" {
+			req.Kind.Group = ""
+		}
+		if out := h.Review(ctx, req); !out.Allowed {
+			t.Errorf("%s rejected: %+v", kind, out.Status)
+		}
+	}
+	bind := requestFor("Pod", pod, "system:kube-scheduler")
+	bind.SubResource = "binding"
+	bind.Name = name + "-hash-pod"
+	if !h.Review(ctx, bind).Allowed {
+		t.Error("scheduler rejected")
+	}
+	bind.UserInfo.Username = "system:serviceaccount:lab-publisher:exchange"
+	if h.Review(ctx, bind).Allowed {
+		t.Error("publisher bound pod")
 	}
 }

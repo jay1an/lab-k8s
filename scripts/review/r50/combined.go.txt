@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -22,8 +23,9 @@ func TestR50Combined(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := "11111111111111111111111111111111"
-		info := namespaceInfo{Owner: "00000000-0000-4000-8000-000000000001", ExchangeStorageID: id, ExchangeClaim: "exchange-" + id, ExchangePhase: "ready", ExchangeGeneration: 1, ExchangeUID: 31011}
-		h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange"}
+		info := namespaceInfo{Owner: "00000000-0000-4000-8000-000000000001", ExchangeStorageID: id, ExchangeClaim: "exchange-" + id, ExchangePhase: "ready", ExchangeGeneration: 1, ExchangeUID: 31011,
+			ExchangePVCUID: "00000000-0000-0000-0000-000000000065", ExchangeVolumeHandle: "pvc-00000000-0000-0000-0000-000000000065"}
+		h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange", ExchangeDAVImage: "lab.local/lab-exchange-dav@sha256:" + strings.Repeat("b", 64)}
 		req := &admissionRequest{Kind: groupVersionKind{Kind: "Deployment"}, Namespace: "coder-u-" + info.Owner, Operation: "CREATE", UserInfo: userInfo{Username: "system:serviceaccount:lab-publisher:exchange"}}
 		if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); !resp.Allowed {
 			t.Errorf("W4 deployment rejected: %+v", resp.Status)

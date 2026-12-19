@@ -12,7 +12,10 @@ import (
 	"lab.example.org/lab-runtime/internal/project"
 )
 
-var exchangeIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var (
+	exchangeIDPattern    = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	exchangeImagePattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
+)
 
 func isExchangeName(name string) bool { return strings.HasPrefix(name, "exchange-") }
 
@@ -29,6 +32,12 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 	}
 	if w.PodLabels[project.ExchangeGenerationLabel] != strconv.FormatInt(info.ExchangeGeneration, 10) {
 		return h.deny(resp, decision.CodeAccessDenied, "DAV exchange generation label does not match")
+	}
+	if h.ExchangeDAVImage == "" || !trustedExchangeImage(h.ExchangeDAVImage) {
+		return h.deny(resp, decision.CodePolicyUnavailable, "exchange DAV image is not configured with a trusted digest")
+	}
+	if err := h.verifyDAVTemplate(w, info, storageID); err != nil {
+		return h.deny(resp, decision.CodeAccessDenied, err.Error())
 	}
 	if w.Kind == "Deployment" {
 		if w.Name != "exchange-dav-"+storageID {
@@ -144,53 +153,320 @@ func (h *Handler) verifyDAVOwner(ctx context.Context, w *Workload, storageID str
 
 func mustJSON(obj map[string]any) json.RawMessage { b, _ := json.Marshal(obj); return b }
 
-// reviewExchangeVolume restricts creation of exchange PVC/PV objects to the
-// controlled storage publisher. Non-exchange claims keep legacy behaviour.
-func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionRequest, resp *admissionResponse) *admissionResponse {
+// reviewExchangeVolume identifies exchange objects by dedicated class,
+// claimRef and exact names. Dynamic PVs named pvc-<uuid> must not be skipped;
+// ordinary home volumes and the wider longhorn-system service-account family
+// must not be blocked or trusted.
+func decodeAdmissionObject(raw json.RawMessage) (map[string]any, bool) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil, false
+	}
 	obj := map[string]any{}
-	if len(req.Object) > 0 {
-		_ = json.Unmarshal(req.Object, &obj)
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
+		return nil, false
+	}
+	return obj, true
+}
+
+func exchangeVolumeCandidate(kind string, obj map[string]any) bool {
+	if obj == nil {
+		return false
 	}
 	meta := mapOf(obj, "metadata")
 	name := stringValue(meta["name"])
-	if !isExchangeName(name) {
+	spec := mapOf(obj, "spec")
+	class := stringValue(spec["storageClassName"])
+	if kind == "PersistentVolumeClaim" {
+		return exchangeName(name) || class == project.ExchangeStorageClass
+	}
+	if kind == "PersistentVolume" {
+		claimName := stringValue(mapOf(spec, "claimRef")["name"])
+		return class == project.ExchangeStorageClass || exchangeName(claimName) || exchangeName(name)
+	}
+	return false
+}
+
+func exchangePVIdentityValid(spec map[string]any, name, claimNS, claimName string) error {
+	if !strings.HasPrefix(name, "pvc-") || !exchangeName(claimName) {
+		return fmt.Errorf("exchange PV must be a dynamic pvc-* volume for exchange-<storage_id>")
+	}
+	claimRef := mapOf(spec, "claimRef")
+	if stringValue(claimRef["name"]) != claimName || stringValue(claimRef["namespace"]) != claimNS {
+		return fmt.Errorf("exchange PV claimRef does not match the exchange claim")
+	}
+	csi := mapOf(spec, "csi")
+	handle := stringValue(csi["volumeHandle"])
+	if stringValue(spec["storageClassName"]) != project.ExchangeStorageClass ||
+		stringValue(spec["persistentVolumeReclaimPolicy"]) != "Retain" ||
+		!containsString(spec["accessModes"], "ReadWriteMany") ||
+		stringValue(csi["driver"]) != "driver.longhorn.io" || !strings.HasPrefix(handle, "pvc-") ||
+		!validExchangeCapacity(spec) {
+		return fmt.Errorf("exchange PV must be Retain RWX Longhorn CSI with a pvc-* handle and 10Gi")
+	}
+	return nil
+}
+
+func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionRequest, resp *admissionResponse) *admissionResponse {
+	newObj, hasNew := decodeAdmissionObject(req.Object)
+	oldObj, hasOld := decodeAdmissionObject(req.OldObject)
+	kind := req.Kind.Kind
+	isPVC := kind == "PersistentVolumeClaim"
+	isPV := kind == "PersistentVolume"
+	if !isPVC && !isPV {
 		return resp
 	}
-	caller, _, err := h.classify(req.UserInfo)
-	if err != nil || (caller != "exchange-publisher" && caller != "runtime") {
-		// Longhorn's dynamic provisioner creates the PV after the controlled
-		// PVC; it is a trusted storage subsystem, not a workspace identity.
-		if req.Kind.Kind == "PersistentVolume" && strings.HasPrefix(req.UserInfo.Username, "system:serviceaccount:longhorn-system:") {
-			caller = "longhorn-provisioner"
-		} else {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange volumes are reserved for the controlled storage publisher")
-		}
+	newIs := hasNew && exchangeVolumeCandidate(kind, newObj)
+	oldIs := hasOld && exchangeVolumeCandidate(kind, oldObj)
+	// An UPDATE that moves an exchange object out of the dedicated class/claim
+	// must not slip through merely because the old object matched the webhook.
+	if req.Operation == "UPDATE" && hasOld && oldIs != newIs {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange volume class/claim transition is not allowed")
 	}
-	if req.Kind.Kind == "PersistentVolumeClaim" {
+	if req.Operation == "DELETE" {
+		if !oldIs && !newIs {
+			return resp
+		}
+		if !oldIs {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange volume delete has no trusted old object")
+		}
+	} else if !newIs {
+		return resp
+	}
+	obj := newObj
+	if req.Operation == "DELETE" {
+		obj = oldObj
+	} else if !hasNew {
+		return h.deny(resp, decision.CodeSecurityRule, "exchange volume request has no new object")
+	}
+	meta := mapOf(obj, "metadata")
+	name := stringValue(meta["name"])
+	spec := mapOf(obj, "spec")
+	class := stringValue(spec["storageClassName"])
+	claimRef := mapOf(spec, "claimRef")
+	claimName := stringValue(claimRef["name"])
+	claimNS := stringValue(claimRef["namespace"])
+	caller, _, callerErr := h.classify(req.UserInfo)
+	trustedController := isTrustedExchangeController(req.UserInfo.Username)
+	provisioner := h.isExchangeProvisioner(req.UserInfo.Username)
+
+	if isPVC {
+		storageID := strings.TrimPrefix(name, "exchange-")
+		if !exchangeName(name) {
+			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must be named exchange-<storage_id>")
+		}
 		info, managed, err := h.namespaceInfo(ctx, req.Namespace)
 		if err != nil || !managed {
 			return h.deny(resp, decision.CodeAccessDenied, "exchange claim namespace is not managed")
 		}
-		spec := mapOf(obj, "spec")
-		if spec["storageClassName"] != project.ExchangeStorageClass || !containsString(spec["accessModes"], "ReadWriteMany") {
-			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must be the Longhorn RWX class")
+		if info.ExchangePhase != "pending" || info.ExchangeStorageID != storageID || info.ExchangeClaim != name {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange claim does not match the pending namespace binding")
 		}
-		owner := stringValue(stringMap(meta["labels"])[project.OwnerIDLabel])
-		if owner != "" && owner != info.Owner {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange claim owner mismatch")
+		if err := validateExchangePVCIdentity(stringMap(meta["labels"]), stringMap(meta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange claim metadata: "+err.Error())
+		}
+		if class != project.ExchangeStorageClass || !containsString(spec["accessModes"], "ReadWriteMany") ||
+			(spec["volumeMode"] != nil && stringValue(spec["volumeMode"]) != "Filesystem") || spec["dataSource"] != nil || spec["selector"] != nil {
+			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must be the Longhorn RWX Filesystem class")
+		}
+		if !validExchangeCapacity(spec) {
+			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must request exactly 10Gi")
+		}
+		if req.Operation == "CREATE" {
+			if callerErr != nil || (caller != "exchange-publisher" && caller != "runtime") {
+				return h.deny(resp, decision.CodeAccessDenied, "exchange volumes are reserved for the controlled storage publisher")
+			}
+			if info.ExchangePVCUID != "" || info.ExchangeVolumeHandle != "" {
+				return h.deny(resp, decision.CodeAccessDenied, "exchange claim has stale PVC/handle evidence; same-name recreation is forbidden")
+			}
+			return resp
+		}
+		if !trustedController {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange claim updates/deletes are reserved for trusted cluster controllers")
+		}
+		// Trusted controller updates/deletes still carry the old/new exchange
+		// identity; validate the other side when present so a caller cannot
+		// launder an exchange object into/out of the binding.
+		other := newObj
+		if req.Operation == "DELETE" {
+			other = oldObj
+		}
+		otherMeta := mapOf(other, "metadata")
+		if stringValue(otherMeta["uid"]) != "" && stringValue(meta["uid"]) != "" &&
+			stringValue(otherMeta["uid"]) != stringValue(meta["uid"]) {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange claim UID changed")
 		}
 		return resp
 	}
-	spec := mapOf(obj, "spec")
-	if spec["storageClassName"] != project.ExchangeStorageClass || spec["persistentVolumeReclaimPolicy"] != "Retain" ||
-		!containsString(spec["accessModes"], "ReadWriteMany") {
-		return h.deny(resp, decision.CodeSecurityRule, "exchange PV must be Retain RWX Longhorn")
+	if !isPV {
+		return h.deny(resp, decision.CodeSecurityRule, "unsupported exchange volume kind")
 	}
-	csi := mapOf(spec, "csi")
-	if stringValue(csi["driver"]) != "driver.longhorn.io" || stringValue(csi["volumeHandle"]) == "" {
-		return h.deny(resp, decision.CodeSecurityRule, "exchange PV must carry a Longhorn CSI handle")
+	if req.Operation == "CREATE" {
+		if !provisioner {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PVs may only be created by the configured Longhorn CSI provisioner")
+		}
+	} else if !trustedController && !provisioner {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange PV updates/deletes are reserved for trusted controllers or the configured Longhorn CSI provisioner")
+	}
+	if err := exchangePVIdentityValid(spec, name, claimNS, claimName); err != nil {
+		return h.deny(resp, decision.CodeSecurityRule, err.Error())
+	}
+	info, managed, err := h.namespaceInfo(ctx, claimNS)
+	if err != nil || !managed {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange PV claim namespace is not managed")
+	}
+	storageID := strings.TrimPrefix(claimName, "exchange-")
+	if info.ExchangeStorageID != storageID || info.ExchangeClaim != claimName {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange PV claim does not match the namespace binding")
+	}
+	if req.Operation == "CREATE" {
+		if info.ExchangePhase != "pending" {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV claim is not pending")
+		}
+		if h.Client == nil {
+			return h.deny(resp, decision.CodePolicyUnavailable, "exchange PV cannot verify the bound PVC")
+		}
+		pvc, found, err := h.Client.GetObject(ctx, project.PVClaimResource, claimNS, claimName)
+		if err != nil || !found {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV cannot verify the actual PVC")
+		}
+		pvcMeta := mapOf(pvc, "metadata")
+		pvcUID := stringValue(pvcMeta["uid"])
+		if pvcUID == "" || stringValue(claimRef["uid"]) != pvcUID {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV claimRef.uid does not match the actual PVC UID")
+		}
+		if err := validateExchangePVCIdentity(stringMap(pvcMeta["labels"]), stringMap(pvcMeta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV PVC metadata: "+err.Error())
+		}
 	}
 	return resp
+}
+
+func validateExchangePVCIdentity(labels, annotations map[string]string, owner, storageID string, generation int64) error {
+	if labels[project.OwnerIDLabel] != owner {
+		return fmt.Errorf("exchange PVC owner misconfigured")
+	}
+	if annotations[project.ExchangeEnabledAnno] != "true" {
+		return fmt.Errorf("exchange PVC is not enabled")
+	}
+	if annotations[project.StorageIDLabel] != storageID || annotations[project.ExchangeStorageAnno] != storageID {
+		return fmt.Errorf("exchange PVC storage-id annotations differ")
+	}
+	if annotations[project.BootstrapGenerationLabel] != strconv.FormatInt(generation, 10) {
+		return fmt.Errorf("exchange PVC generation is stale")
+	}
+	return nil
+}
+
+func trustedExchangeImage(image string) bool {
+	return exchangeImagePattern.MatchString(image)
+}
+
+func exchangeName(name string) bool {
+	if !strings.HasPrefix(name, "exchange-") {
+		return false
+	}
+	return exchangeIDPattern.MatchString(strings.TrimPrefix(name, "exchange-"))
+}
+
+func (h *Handler) verifyDAVTemplate(w *Workload, info namespaceInfo, storageID string) error {
+	if len(w.PodSpec.InitContainers) != 0 || len(w.PodSpec.EphemeralContainers) != 0 || len(w.PodSpec.Containers) != 1 {
+		return fmt.Errorf("DAV must have one main container and no sidecars/init containers")
+	}
+	c := w.PodSpec.Containers[0]
+	if c.Name != "dav" || c.Image != h.ExchangeDAVImage || len(c.Command) != 0 {
+		return fmt.Errorf("DAV image, name or command is not the trusted configuration")
+	}
+	expectedArgs := []string{"--listen=:8443", "--data-dir=/data", "--auth-file=/run/exchange/auth/auth.json",
+		"--tls-cert=/run/exchange/tls/tls.crt", "--tls-key=/run/exchange/tls/tls.key",
+		"--expected-uid=" + strconv.FormatInt(info.ExchangeUID, 10), "--expected-fstype=nfs4",
+		"--expected-source=" + info.ExchangeVolumeHandle}
+	if len(c.Args) != len(expectedArgs) {
+		return fmt.Errorf("DAV args are not the trusted template")
+	}
+	for i := range expectedArgs {
+		if c.Args[i] != expectedArgs[i] {
+			return fmt.Errorf("DAV args are not the trusted template")
+		}
+	}
+	if info.ExchangeVolumeHandle == "" || info.ExchangePVCUID == "" {
+		return fmt.Errorf("DAV volume handle evidence is missing")
+	}
+	if w.PodSpec.AutomountServiceAccountToken == nil || *w.PodSpec.AutomountServiceAccountToken ||
+		w.PodSpec.EnableServiceLinks == nil || *w.PodSpec.EnableServiceLinks ||
+		w.PodSpec.NodeName != "" || w.PodSpec.NodeSelector["lab.example/role"] != "compute" ||
+		w.PodSpec.HostNetwork || w.PodSpec.HostPID || w.PodSpec.HostIPC {
+		return fmt.Errorf("DAV Pod scheduling or service-account isolation is invalid")
+	}
+	ps := w.PodSpec.SecurityContext
+	cs := c.SecurityContext
+	uid := info.ExchangeUID
+	if ps == nil || cs == nil || ps.RunAsNonRoot == nil || !*ps.RunAsNonRoot ||
+		ps.RunAsUser == nil || *ps.RunAsUser != uid || ps.RunAsGroup == nil || *ps.RunAsGroup != uid || ps.FSGroup == nil || *ps.FSGroup != uid {
+		return fmt.Errorf("DAV must use the owner non-root UID and restricted security context")
+	}
+	// Kubernetes inherits an unset container runAsUser/runAsGroup/runAsNonRoot
+	// from the pod security context. Explicit conflicts are denied; explicit
+	// redundant values are accepted only when they equal the bound identity.
+	if cs.RunAsUser != nil && *cs.RunAsUser != uid || cs.RunAsGroup != nil && *cs.RunAsGroup != uid {
+		return fmt.Errorf("DAV container explicit UID/GID conflicts with the binding")
+	}
+	if cs.RunAsNonRoot != nil && !*cs.RunAsNonRoot {
+		return fmt.Errorf("DAV container runAsNonRoot conflicts with the binding")
+	}
+	if cs.AllowPrivilegeEscalation == nil || *cs.AllowPrivilegeEscalation || (cs.Privileged != nil && *cs.Privileged) ||
+		cs.ReadOnlyRootFilesystem == nil || !*cs.ReadOnlyRootFilesystem {
+		return fmt.Errorf("DAV must use the owner non-root UID and restricted security context")
+	}
+	if len(w.PodSpec.Volumes) != 3 {
+		return fmt.Errorf("DAV must declare exactly exchange, auth and tls volumes")
+	}
+	wantVolumes := map[string]string{"exchange": info.ExchangeClaim,
+		"auth": "exchange-dav-auth-" + storageID, "tls": "exchange-dav-tls-" + storageID}
+	for _, v := range w.PodSpec.Volumes {
+		n := stringValue(v["name"])
+		expected, ok := wantVolumes[n]
+		if !ok {
+			return fmt.Errorf("DAV has an unexpected volume %q", n)
+		}
+		if n == "exchange" {
+			if stringValue(mapOf(v, "persistentVolumeClaim")["claimName"]) != expected {
+				return fmt.Errorf("DAV exchange volume claim does not match")
+			}
+		} else {
+			if stringValue(mapOf(v, "secret")["secretName"]) != expected {
+				return fmt.Errorf("DAV secret volume does not match this storage")
+			}
+			if _, host := v["hostPath"]; host {
+				return fmt.Errorf("DAV cannot use hostPath")
+			}
+		}
+	}
+	if len(c.VolumeMounts) != 3 {
+		return fmt.Errorf("DAV must mount exactly exchange, auth and tls")
+	}
+	wantMounts := map[string]struct {
+		path string
+		ro   bool
+		sub  string
+	}{
+		"exchange": {"/data", false, "files"}, "auth": {"/run/exchange/auth", true, ""}, "tls": {"/run/exchange/tls", true, ""},
+	}
+	for _, m := range c.VolumeMounts {
+		wm, ok := wantMounts[m.Name]
+		if !ok {
+			return fmt.Errorf("DAV has an unexpected mount %q", m.Name)
+		}
+		if m.MountPath != wm.path || m.ReadOnly != wm.ro || m.SubPath != wm.sub || m.SubPathExpr != "" {
+			return fmt.Errorf("DAV mount %q is not the trusted path/mode", m.Name)
+		}
+	}
+	if w.Kind == "Deployment" {
+		if w.Replicas == nil || *w.Replicas != 1 || w.Strategy != "Recreate" {
+			return fmt.Errorf("DAV Deployment must have one replica and Recreate strategy")
+		}
+	}
+	return nil
 }
 
 func stringValue(v any) string { s, _ := v.(string); return s }

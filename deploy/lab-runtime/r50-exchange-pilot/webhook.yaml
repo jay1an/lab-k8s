@@ -1,0 +1,85 @@
+# R50 exchange pilot candidate. NOT included in kustomization.yaml and
+# default disabled. The existing lab-runtime-workspace webhook handles
+# workloads; these two rules add only the PVC and PV surfaces.
+#
+# PVs are cluster-scoped, so the PV webhook deliberately has NO
+# namespaceSelector (Kubernetes rejects namespaceSelector on cluster-scoped
+# resources). It uses matchConditions for the exchange class / claimRef / name
+# and leaves ordinary home and public volumes alone.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: lab-runtime-exchange-pilot
+  labels:
+    app.kubernetes.io/name: lab-runtime
+    app.kubernetes.io/part-of: lab-coder
+webhooks:
+  - name: exchange-pv.lab-runtime.lab.example
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: lab-runtime
+        namespace: lab-runtime-system
+        path: /validate
+        port: 443
+      caBundle: ""
+    matchConditions:
+      - name: exchange-class-or-claim
+        expression: >-
+          (object != null && has(object.spec) && has(object.spec.storageClassName) &&
+           object.spec.storageClassName == 'lab-exchange-longhorn') ||
+          (object != null && has(object.spec) && has(object.spec.claimRef) &&
+           has(object.spec.claimRef.name) &&
+           object.spec.claimRef.name.startsWith('exchange-')) ||
+          (object != null && has(object.metadata) && has(object.metadata.name) &&
+           object.metadata.name.startsWith('exchange-')) ||
+          (oldObject != null && has(oldObject.spec) && has(oldObject.spec.storageClassName) &&
+           oldObject.spec.storageClassName == 'lab-exchange-longhorn') ||
+          (oldObject != null && has(oldObject.spec) && has(oldObject.spec.claimRef) &&
+           has(oldObject.spec.claimRef.name) &&
+           oldObject.spec.claimRef.name.startsWith('exchange-')) ||
+          (oldObject != null && has(oldObject.metadata) && has(oldObject.metadata.name) &&
+           oldObject.metadata.name.startsWith('exchange-'))
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["persistentvolumes"]
+        scope: Cluster
+  - name: exchange-pvc.lab-runtime.lab.example
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    matchPolicy: Equivalent
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: lab-runtime
+        namespace: lab-runtime-system
+        path: /validate
+        port: 443
+      caBundle: ""
+    matchConditions:
+      - name: exchange-class-or-name
+        expression: >-
+          (object != null && has(object.spec) && has(object.spec.storageClassName) &&
+           object.spec.storageClassName == 'lab-exchange-longhorn') ||
+          (object != null && has(object.metadata) && has(object.metadata.name) &&
+           object.metadata.name.startsWith('exchange-')) ||
+          (oldObject != null && has(oldObject.spec) && has(oldObject.spec.storageClassName) &&
+           oldObject.spec.storageClassName == 'lab-exchange-longhorn') ||
+          (oldObject != null && has(oldObject.metadata) && has(oldObject.metadata.name) &&
+           oldObject.metadata.name.startsWith('exchange-'))
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["persistentvolumeclaims"]
+        scope: Namespaced
+    namespaceSelector:
+      matchLabels:
+        lab.example/managed-by: lab-runtime

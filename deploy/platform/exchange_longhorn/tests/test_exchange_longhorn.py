@@ -175,12 +175,21 @@ class Tests(unittest.TestCase):
         os.unlink(root / "extra")
         # Pod plan requires pending candidate, real observation, non-root UID and root mount.
         c = contract.candidate(FIXTURES, True); row = FIXTURES[0]; obs = observation(row)
-        plan = bootstrap.pod_plan(row, c, obs)
+        image = "lab.local/lab-exchange-bootstrap@sha256:" + "a" * 64
+        plan = bootstrap.pod_plan(row, c, obs, image)
         pod = plan["pod"]
         self.assertEqual(pod["spec"]["securityContext"]["runAsUser"], 31011)
         self.assertTrue(pod["spec"]["securityContext"]["runAsNonRoot"])
         self.assertEqual(pod["spec"]["containers"][0]["volumeMounts"][0]["mountPath"], "/bootstrap")
         self.assertFalse(pod["spec"]["automountServiceAccountToken"])
+        self.assertFalse(pod["spec"]["enableServiceLinks"])
+        self.assertEqual(pod["spec"]["nodeSelector"], {"lab.example/role": "compute"})
+        self.assertNotIn("nodeName", pod["spec"])
+        self.assertEqual(pod["metadata"]["labels"]["lab.example/owner-id"], row["binding"]["coder_uuid"])
+        self.assertEqual(pod["spec"]["containers"][0]["resources"]["requests"]["ephemeral-storage"], "64Mi")
+        self.assertEqual(pod["spec"]["containers"][0]["resources"]["limits"]["ephemeral-storage"], "128Mi")
+        self.assertEqual(len(pod["spec"]["containers"][0]["args"]), 8)
+        self.assertNotIn("command", pod["spec"]["containers"][0])
         self.assertEqual(pod["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"], "exchange-" + "1" * 32)
         self.assertNotIn("publishable", plan["expected"])
         self.assertNotIn("ready", plan["expected"])
@@ -194,8 +203,23 @@ class Tests(unittest.TestCase):
             elif isinstance(o, list):
                 for v in o: replace_uid(v)
         replace_uid(wrong)
-        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(wrong, c, obs)
-        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(row, contract.candidate(FIXTURES, False), obs)
+        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(wrong, c, obs, image)
+        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(row, c, obs)
+        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(row, c, obs, "lab.local/lab-exchange-bootstrap:latest")
+        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(row, contract.candidate(FIXTURES, False), obs, image)
+        badpod = json.loads(json.dumps(plan["pod"])); badpod["spec"]["nodeSelector"] = {"lab.example/role": "control"}
+        with self.assertRaises(contract.ExchangeError): bootstrap.validate_pod_plan({"pod": badpod})
+        badpod = json.loads(json.dumps(plan["pod"])); badpod["spec"]["containers"][0]["command"] = ["sh"]
+        with self.assertRaises(contract.ExchangeError): bootstrap.validate_pod_plan({"pod": badpod})
+        # The image entrypoint and the tested initialization implementation are the same code.
+        env = os.environ.copy(); env["LAB_EXCHANGE_BOOTSTRAP_OFFLINE"] = "1"; env["LAB_EXCHANGE_BOOTSTRAP_ROOT"] = str(self.root / "entry-root")
+        eroot = self.root / "entry-root"; (eroot / "lost+found").mkdir(parents=True)
+        import subprocess
+        out = subprocess.check_output([sys.executable, "-IB", str(pathlib.Path(__file__).resolve().parents[1] / "bootstrap_entry.py"),
+                                       str(os.getuid()), str(os.getgid()), "1" * 32, "exchange-" + "1" * 32,
+                                       "00000000-0000-4000-8000-000000000001", "pvc-uid", "handle", "1"], env=env)
+        evidence = json.loads(out); self.assertTrue(evidence["verified"])
+        self.assertEqual((os.stat(eroot / "files").st_mode & 0o777), 0o700)
         no_boot = json.loads(json.dumps(obs)); del no_boot["bootstrap"]
         self.assertFalse(verify.verify(c, row["ready"], no_boot)["publishable"])
         bad = json.loads(json.dumps(obs)); bad["bootstrap"]["files"]["uid"] = 4

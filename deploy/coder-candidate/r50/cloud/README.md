@@ -35,6 +35,41 @@ https://exchange-dav-<storage_id>.<namespace>.svc:8443/<nc_uid>/<storage_id>/
 根。`host` 含 scheme，对应 R49 plan 的 `webdav` 风格；实际 Nextcloud backend 使用
 `dav`，plan 同时记录 `nextcloud_backend: dav`。
 
+### Nextcloud 生产接线（试点默认关闭）
+
+- **证书 SAN**：DAV 证书必须使用内网 CA 签发，并精确包含当前服务名
+  `exchange-dav-<storage_id>.<namespace>.svc` 的 DNS SAN。不能只给 IP、短名、
+  通配符或其它用户的服务名；`plan.nextcloud.host` 固定使用 `https://` 和这个服务名，
+  `root` 固定为 `/<storage_id>`，Nextcloud 必须保持 `secure=true`、
+  `tls_verify=true`。证书或 CA 变更后，先验证新 SAN 和信任链再切换。
+- **仅内网 CA 信任**：Nextcloud 的信任配置必须包含该内网 CA；不要把 `verify` 改为
+  false，不要以“先连通”为由加入宽泛或临时不受控 CA。若 Nextcloud 的公共信任
+  bundle 不能与 DAV 的内网信任隔离，应先建立单独的内部 CA bundle/受控配置并评审，
+  不得让 DAV 验证退化为不校验证书。
+- **代理例外**：只有生产 Nextcloud 已配置 HTTP 代理时，才在 `proxyexclude` 中追加
+  精确的 `exchange-dav-<storage_id>.<namespace>.svc`（保留已有条目）；不得写
+  `*`、整个 `.svc`、集群 CIDR 或关闭代理校验。没有代理时不要为绕过问题新增代理或
+  例外。代理例外不绕过下一条本地地址策略。
+- **本地地址策略**：Nextcloud 生产基线保持 `allow_local_remote_servers=false`。
+  `.svc` 解析到私有地址，Files External 的 DAV `fopen`/上传路径经过 Nextcloud 的
+  HTTP 客户端，会在没有例外时拒绝本地目标。**禁止**为了试点全局设置
+  `allow_local_remote_servers=true`、`verify=false` 或在所有请求上打开
+  `allow_local_address`；现有 OIDC 的条件例外也不能扩大到 DAV。生产启用前必须完成
+  一个经评审的**窄范围例外**：只对当前用户固定的 DAV 服务名、只对 Files External
+  的 DAV 请求传递 `allow_local_address`（或采用不经过客户端本地地址限制的等价受控
+  设计），并验证其它外部地址仍被拒绝。当前 Nextcloud 34 没有 per-mount/per-host
+  本地地址开关；在该窄范围能力落地并复测前，R50 保持关闭。
+- **密钥轮换与撤销**：TLS 密钥/证书轮换时，用同一内网 CA 重签包含精确 SAN 的新证书，
+  更新 TLS Secret 并滚动 DAV，确认 Nextcloud 只信任内网 CA；CA 轮换必须先安装新
+  内网 CA、验证新链，再移除旧 CA，不能关闭 TLS 校验。DAV Basic 凭据轮换使用
+  `exchange_ctl rotate` 推进 generation，再以受控 OCC 更新该用户 Nextcloud mount 的
+  凭据并回读验证，旧 generation 立即 401；撤销使用 `revoke`，移除 Nextcloud
+  mount、停止/删除 DAV Deployment/Service/NetworkPolicy，保留 PVC、`files` 数据和
+  备份。不要记录或放入模板、日志、计划文件、工作区的明文凭据。
+
+测试夹具为了回环 Nextcloud 临时设置 `allow_local_remote_servers=true`、临时 CA 和
+本地端口；这些设置只存在于隔离测试，不能复制到生产配置。
+
 ### 严格开关与默认关闭
 
 `enabled`、`tls_verify`、`enable_sharing`、`readonly` 必须是 JSON 布尔值，字符串
@@ -44,9 +79,18 @@ auth、Nextcloud 凭据和 manifest。`tls_verify` 必须 true、`enable_sharing
 整数 1（也接受 0/2，但本候选默认/样例为 1）。`cloud_pod_labels` 是必填的
 “已核对”标签集合，样例取中央只读脚本中的 `app: nextcloud`；发布前必须用
 `verify --cloud-pod-json` 或统筹现场 Pod 标签复核，不能把它当成已验证的集群事实。
+启用时必须包含 `app: nextcloud`，生成/核验的 cloud 与 DAV ingress selector 都使用
+该精确标签集合；不接受仅按 Namespace 或空 selector 放行。
 
-`examples/options.active.json` 的镜像摘要 `REPLACE_WITH_BUILT_IMAGE_DIGEST` 是占位符；
-受控发布器必须替换为实际非特权镜像摘要。样例 manifest 不得直接 apply。
+`examples/options.active.json` 使用明确的**合成测试摘要**
+`lab.local/lab-exchange-dav@sha256:bbbb…`（64 个小写 `b`）并设置
+`"image_test_only": true`；生成样例中的 `lab.example/image-test-only: "true"`
+注解同样标明仅供测试。受控发布器必须改用实际非特权镜像的 64 位摘要，否则
+`image_test_only` 必须为 false；占位符、浮动标签、非受控仓库、缺失/大写摘要均被拒绝。
+样例 manifest 不得直接 apply。
+
+Enabled manifest 的 Deployment Pod 模板必须显式设置
+`nodeSelector: {lab.example/role: compute}`，不用 `nodeName`，也不接受其他节点选择器。
 
 ## 服务安全边界
 
@@ -85,10 +129,13 @@ auth、Nextcloud 凭据和 manifest。`tls_verify` 必须 true、`enable_sharing
   `secure=true`、`tls_verify=true`，未提供关闭验证的配置。生产需要把站点/内部 CA
   放到 Nextcloud 证书信任和本 Service 的 TLS Secret 中；临时测试用一次性 CA，绝不
   使用真实凭据。
-- 服务无 outbound 需求；NetworkPolicy 对 DAV Pod 允许 cloud 源到 8443，并无 egress
-  规则。`lab-cloud` 侧只增加 cloud Pod 到特定 DAV Pod/8443 的 egress。两边的选择器
-  都包含 `app=lab-exchange-dav` 与 `lab.example/storage-id`/cloud 的实际标签。没有
-  修改任何既有 default-deny 或其他 policy。
+- DAV 服务无 outbound 需求；DAV NetworkPolicy 仍只允许 cloud 源到 8443 且
+  `egress: []`。`lab-cloud` 侧的生成对象只选中已配置的 Nextcloud 标签，egress 保留
+  到本用户 DAV Pod 的独立 TCP 8443 项，并追加独立 DNS 项：同一个 `to` peer 同时有
+  `namespaceSelector: kubernetes.io/metadata.name=kube-system` 与
+  `podSelector: k8s-app=kube-dns`，端口仅 UDP/TCP 53。没有放行全网、其他 Namespace、
+  DAV DNS 或其他 Pod；没有修改中央 default-deny 或既有 policy。`verify` 拒绝 DNS 项
+  丢失、peer 放宽、端口错误或 8443 选择器变化。
 
 ### 受控发布器边界
 
@@ -103,7 +150,8 @@ Service 选择器使用同一稳定标签；Pod 的额外 generation 标签不�
 requests 50m/64Mi/64Mi、limits 250m/256Mi/128Mi，单副本、Recreate，仅挂本人 PVC 和
 两个只读 Secret（auth/TLS）。W1 负责独立卷/绑定证据；W3 的准入必须使普通工作区不能
 创建同名 Service/带这些标签的 Pod、不能使用他人卷或读取 auth Secret；本模块不修改
-W3。当前没有真实集群标签验收，发布前需用提供的 Pod JSON 核验工具复核。
+W3。启用清单必须带上述 compute nodeSelector，镜像必须是指定仓库的不可变 `sha256:`
+摘要。当前没有真实集群标签验收，发布前需用提供的 Pod JSON 核验工具复核。
 
 ## 构建与启动
 
@@ -197,6 +245,10 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   上传；SIGKILL 中途关闭后重启无最终文件/无残留；generation 轮换时 in-flight 上传
   不发布；旧凭据 401；FIFO、跨根 symlink 拒绝；两服务/两账号隔离；默认挂载门拒绝
   非挂载目录。
+- 生成/核验测试覆盖：compute nodeSelector；受控不可变镜像摘要、占位符/浮动标签
+  拒绝、合成 `image_test_only` 标注；cloud NetworkPolicy 保留 8443 目标并新增
+  同 peer 的 kube-system + k8s-app=kube-dns UDP/TCP 53 规则，拒绝缺 DNS、宽泛
+  peer/Namespace、错误端口；DAV 仍无 egress。
 - Go 单测覆盖严格 auth JSON、generation、挂载解析、精确挂载点、COORDINATOR-R50-
   REVIEW-03 的两节点实测行（mount 点改为 `/data`）及卷根反例、`root=/`/`root=/files`
   两种等价格式、来源前后缀/路径混淆/重复 files/多一级/错目录/错 fstype/缺挂载/重复
@@ -210,7 +262,8 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   挂载后入口消失、PVC 数据保留；rollback 后重新挂载和读取。
   临时 Nextcloud 夹具只按测试目的启用 `allow_local_remote_servers`、导入临时 CA 到
   其信任存储、设置临时 `default_certificates_bundle_path`，并给 PHP 进程加
-  `curl.cainfo` 后重启；没有设置 `verify=false`，生产 CA 仍需现场配置。实测不在
+  `curl.cainfo` 后重启；没有设置 `verify=false`，生产 CA 仍需现场配置。该全局本地
+  地址例外只属于隔离夹具，生产必须按上文窄范围方案，不能照搬。实测不在
   手工 scan 前直接读 Nextcloud 已返回 200，随后 refresh 工具 `files:scan` 为
   0.25 秒（目标 30 秒）。
 - 当前测试没有真实集群、Longhorn NFS、真实 Nextcloud 数据库/凭据、真实 OIDC、

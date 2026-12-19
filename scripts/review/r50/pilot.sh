@@ -7,10 +7,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export R50_PILOT=$tmp
 if [[ ${1:-} == --central ]]; then
-  git archive HEAD services/lab-runtime deploy/platform/exchange_longhorn deploy/coder-candidate/r50/cloud | tar -xC "$tmp"
+  shift
+  git archive HEAD services/lab-runtime deploy/lab-runtime/r50-exchange-pilot deploy/platform/exchange_longhorn deploy/coder-candidate/r50/cloud | tar -xC "$tmp"
 else
   git -C ../worktrees/w1-platform-storage archive HEAD deploy/platform/exchange_longhorn | tar -xC "$tmp"
-  git -C ../worktrees/w3-round6-joint archive HEAD services/lab-runtime | tar -xC "$tmp"
+  git -C ../worktrees/w3-round6-joint archive HEAD services/lab-runtime deploy/lab-runtime/r50-exchange-pilot | tar -xC "$tmp"
   git -C ../worktrees/w4-round6-joint archive HEAD deploy/coder-candidate/r50/cloud | tar -xC "$tmp"
 fi
 cd "$tmp"
@@ -25,6 +26,27 @@ for obj in (contract.pending_pvc(row,True),json.loads((p/'bootstrap-pod.example.
             yaml.safe_load(Path('deploy/coder-candidate/r50/cloud/examples/fixture-nc-1/manifests/deployment.yaml').read_text())):
     Path(obj['kind']+'.json').write_text(json.dumps(obj))
 PY
+if [[ ${1:-} == --server-dry-run ]]; then
+  manifests=deploy/lab-runtime/r50-exchange-pilot
+  kubectl create --dry-run=server -f "$manifests/webhook.yaml"
+  sed 's/namespace: coder-u-00000000-0000-4000-8000-000000000001/namespace: lab-longhorn-nas-test/' "$manifests/rbac.yaml" |
+    kubectl -n lab-longhorn-nas-test create --dry-run=server -f -
+  kubectl -n lab-cloud create --dry-run=server -f deploy/coder-candidate/r50/cloud/examples/fixture-nc-1/manifests/networkpolicy-cloud.yaml
+  python3 -IB - <<'CHECK'
+import json, subprocess
+from pathlib import Path
+for kind in ('Pod','Deployment'):
+    path=Path(kind+'.json')
+    obj=json.loads(path.read_text())
+    ns=obj['metadata']['namespace']
+    obj['metadata']['namespace']='lab-longhorn-nas-test'
+    defaulted=json.loads(subprocess.check_output(
+        ['kubectl','-n','lab-longhorn-nas-test','create','--dry-run=server','-f','-','-o','json'],
+        text=True,input=json.dumps(obj),timeout=60))
+    defaulted['metadata']['namespace']=ns
+    path.write_text(json.dumps(defaulted))
+CHECK
+fi
 cd services/lab-runtime
 cp "$C/scripts/review/r50/pilot.go.txt" internal/admission/r50_pilot_test.go
 go test ./internal/admission -run '^TestR50Pilot$' -count=1 -v

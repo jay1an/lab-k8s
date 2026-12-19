@@ -52,13 +52,35 @@ func newFakeAPI(t *testing.T) (*httptest.Server, map[string]any) {
 				project.OwnerTierLabel: "gpu",
 			},
 			"annotations": map[string]any{
-				project.HomeClaimAnno:    "home-alice",
-				project.ScratchClassAnno: "scratch-local",
+				project.HomeClaimAnno:          "home-alice",
+				project.ScratchClassAnno:       "scratch-local",
+				project.ExchangeStorageAnno:    "11111111111111111111111111111111",
+				project.ExchangeClaimAnno:      "exchange-11111111111111111111111111111111",
+				project.ExchangePhaseAnno:      "pending",
+				project.ExchangeGenerationAnno: "1",
+				project.ExchangeUIDAnno:        "31011",
 			},
 		},
 	}
 	objects := map[string]map[string]any{
 		"/api/v1/namespaces/" + testNamespace: namespace,
+		"/api/v1/namespaces/" + testNamespace + "/persistentvolumeclaims/exchange-11111111111111111111111111111111": {
+			"metadata": map[string]any{"name": "exchange-11111111111111111111111111111111", "namespace": testNamespace,
+				"uid": "00000000-0000-0000-0000-000000000065", "labels": map[string]any{project.OwnerIDLabel: testOwner},
+				"annotations": map[string]any{project.ExchangeEnabledAnno: "true", project.StorageIDLabel: "11111111111111111111111111111111",
+					project.ExchangeStorageAnno: "11111111111111111111111111111111", project.BootstrapGenerationLabel: "1"}},
+			"spec": map[string]any{"storageClassName": project.ExchangeStorageClass, "accessModes": []any{"ReadWriteMany"},
+				"volumeName": "pvc-00000000-0000-0000-0000-000000000065",
+				"resources":  map[string]any{"requests": map[string]any{"storage": "10Gi"}}},
+			"status": map[string]any{"phase": "Bound"},
+		},
+		"/api/v1/persistentvolumes/pvc-00000000-0000-0000-0000-000000000065": {
+			"metadata": map[string]any{"name": "pvc-00000000-0000-0000-0000-000000000065"},
+			"spec": map[string]any{"storageClassName": project.ExchangeStorageClass, "persistentVolumeReclaimPolicy": "Retain",
+				"accessModes": []any{"ReadWriteMany"}, "capacity": map[string]any{"storage": "10Gi"},
+				"claimRef": map[string]any{"name": "exchange-11111111111111111111111111111111", "namespace": testNamespace, "uid": "00000000-0000-0000-0000-000000000065"},
+				"csi":      map[string]any{"driver": "driver.longhorn.io", "volumeHandle": "pvc-00000000-0000-0000-0000-000000000065"}},
+		},
 		"/api/v1/namespaces/" + testNamespace + "/persistentvolumeclaims/home-alice": {
 			"metadata": map[string]any{"name": "home-alice", "namespace": testNamespace, "uid": "pvc-current",
 				"labels": map[string]any{project.OwnerIDLabel: testOwner}},

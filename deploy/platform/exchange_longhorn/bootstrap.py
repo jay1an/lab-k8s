@@ -1,6 +1,6 @@
 """Non-root one-time initialization of the single per-person `files` subdirectory."""
 from __future__ import annotations
-import json, os, stat, pathlib
+import json, os, stat, pathlib, re
 try:
     from . import contract, verify
 except ImportError:
@@ -37,6 +37,34 @@ print(json.dumps({"verified": True, "source": "isolated-init-observation", "stor
                   "is_symlink": False}, "no_symlinks": True}))
 '''
 
+DIGEST_IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
+def validate_bootstrap_image(image):
+    contract.require(isinstance(image, str) and DIGEST_IMAGE.fullmatch(image),
+                     "bootstrap image must be an immutable @sha256:<64 lowercase hex> digest (no tag)")
+    return image
+
+def validate_pod_plan(plan):
+    contract.require(isinstance(plan, dict) and isinstance(plan.get("pod"), dict), "pod plan missing")
+    pod = plan["pod"]; spec = pod.get("spec", {})
+    contract.require(spec.get("nodeSelector") == {"lab.example/role": "compute"}, "nodeSelector must be compute")
+    contract.require("nodeName" not in spec, "nodeName is forbidden")
+    contract.require(pod.get("metadata", {}).get("labels", {}).get("lab.example/owner-id"), "owner-id label required")
+    containers = spec.get("containers", [])
+    contract.require(len(containers) == 1, "single bootstrap container required")
+    c = containers[0]
+    contract.require("command" not in c, "container command override is forbidden")
+    contract.require(isinstance(c.get("args"), list) and len(c["args"]) == 8 and all(isinstance(x, str) for x in c["args"]),
+                     "bootstrap args must be eight strings")
+    validate_bootstrap_image(c.get("image"))
+    contract.require(c.get("volumeMounts") == [{"name": "bootstrap", "mountPath": "/bootstrap"}], "only /bootstrap mount")
+    contract.require(spec.get("automountServiceAccountToken") is False and spec.get("enableServiceLinks") is False,
+                     "service token/links must be disabled")
+    contract.require(spec.get("securityContext", {}).get("runAsNonRoot") is True, "non-root required")
+    r = c.get("resources", {})
+    contract.require(r.get("requests", {}).get("ephemeral-storage") == "64Mi" and
+                     r.get("limits", {}).get("ephemeral-storage") == "128Mi", "ephemeral storage declaration required")
+    return plan
+
 def initialize(root, uid, gid, storage_id="", coder_uuid="", pvc_uid="", volume_handle="", generation=None, enforce_process=False):
     """Offline-testable core of the bootstrap command; never chmods recursively."""
     require = contract.require
@@ -68,10 +96,11 @@ def initialize(root, uid, gid, storage_id="", coder_uuid="", pvc_uid="", volume_
                            "is_dir": True, "is_symlink": False},
             "no_symlinks": True}
 
-def pod_plan(row, candidate, observation, image="lab-exchange/bootstrap:local"):
+def pod_plan(row, candidate, observation, image=None):
     """Only a pending-stage, enabled, preflight-verified binding gets a Pod plan."""
     b = contract.validate_pending_row(row)
     require = contract.require
+    validate_bootstrap_image(image)
     require(candidate.get("enabled") is True, "candidate is disabled; bootstrap not enabled")
     obj = next((o for o in candidate.get("objects", []) if o.get("binding", {}).get("storage_id") == b["storage_id"]), None)
     require(obj is not None, "candidate binding missing")
@@ -92,24 +121,27 @@ def pod_plan(row, candidate, observation, image="lab-exchange/bootstrap:local"):
     pod = {"apiVersion": "v1", "kind": "Pod",
            "metadata": {"name": "exchange-bootstrap-" + b["storage_id"], "namespace": ns,
                         "labels": {"app": "lab-exchange-bootstrap", "lab.example/storage-id": b["storage_id"],
-                                   "lab.example/generation": str(b["generation"])}},
-           "spec": {"automountServiceAccountToken": False, "restartPolicy": "Never",
+                                   "lab.example/generation": str(b["generation"]),
+                                   "lab.example/owner-id": b["coder_uuid"]}},
+           "spec": {"automountServiceAccountToken": False, "enableServiceLinks": False, "restartPolicy": "Never",
+                    "nodeSelector": {"lab.example/role": "compute"},
                     "securityContext": {"runAsNonRoot": True, "runAsUser": b["posix_uid"], "runAsGroup": b["posix_uid"],
                                         "fsGroup": b["posix_uid"], "seccompProfile": {"type": "RuntimeDefault"}},
                     "containers": [{"name": "bootstrap", "image": image, "imagePullPolicy": "Never",
-                                    "command": ["python3", "-IB", "-c", BOOTSTRAP_SCRIPT, str(b["posix_uid"]),
-                                                str(b["posix_uid"]), b["storage_id"], claim, b["coder_uuid"],
-                                                observation.get("pvc_uid", ""), observation.get("volume_handle", ""),
-                                                str(b["generation"])],
+                                    "args": [str(b["posix_uid"]), str(b["posix_uid"]), b["storage_id"], claim,
+                                             b["coder_uuid"], observation.get("pvc_uid", ""),
+                                             observation.get("volume_handle", ""), str(b["generation"])],
                                     "securityContext": {"runAsNonRoot": True, "runAsUser": b["posix_uid"],
                                                         "runAsGroup": b["posix_uid"], "allowPrivilegeEscalation": False,
                                                         "readOnlyRootFilesystem": True,
                                                         "capabilities": {"drop": ["ALL"]}},
-                                    "resources": {"requests": {"cpu": "50m", "memory": "64Mi"},
-                                                  "limits": {"cpu": "250m", "memory": "256Mi"}},
+                                    "resources": {"requests": {"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"},
+                                                  "limits": {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}},
                                     "volumeMounts": [{"name": "bootstrap", "mountPath": "/bootstrap"}]}],
                     "volumes": [{"name": "bootstrap", "persistentVolumeClaim": {"claimName": claim}}]}}
-    return {"schema": 1, "enabled": True, "pod": pod, "bootstrap_required": True,
-            "command": pod["spec"]["containers"][0]["command"],
+    plan = {"schema": 1, "enabled": True, "pod": pod, "bootstrap_required": True,
+            "args": pod["spec"]["containers"][0]["args"],
             "expected": {"preflight_ok": True, "problems": [], "bootstrap_required": True,
                          "note": "initialization preflight only; run formal verify with real bootstrap observation before ready"}}
+    validate_pod_plan(plan)
+    return plan

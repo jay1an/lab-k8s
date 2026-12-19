@@ -57,6 +57,16 @@ type Handler struct {
 	// operator identity allowed to create exchange DAV workloads and claims.
 	ExchangePublisherNamespace      string
 	ExchangePublisherServiceAccount string
+	// ExchangeBootstrapImage and ExchangeDAVImage are the only images allowed
+	// for the controlled bootstrap Pod and DAV Deployment. Empty keeps the
+	// legacy unit-test path narrow but is not a production configuration.
+	ExchangeBootstrapImage string
+	ExchangeDAVImage       string
+	// LonghornProvisionerNamespace/ServiceAccount identify the exact dynamic
+	// provisioner allowed to create/update exchange PVs. Empty uses the known
+	// longhorn-csi-service-account; other longhorn-system accounts are denied.
+	ExchangeProvisionerNamespace      string
+	ExchangeProvisionerServiceAccount string
 
 	// AllowHumanAdmins lets system:masters debug workloads, still validated.
 	AllowHumanAdmins bool
@@ -75,16 +85,18 @@ type namespaceEntry struct {
 }
 
 type namespaceInfo struct {
-	Owner              string
-	Tier               string
-	HomeClaim          string
-	ScratchClass       string
-	Suspended          bool
-	ExchangeStorageID  string
-	ExchangeClaim      string
-	ExchangePhase      string
-	ExchangeGeneration int64
-	ExchangeUID        int64
+	Owner                string
+	Tier                 string
+	HomeClaim            string
+	ScratchClass         string
+	Suspended            bool
+	ExchangeStorageID    string
+	ExchangeClaim        string
+	ExchangePhase        string
+	ExchangeGeneration   int64
+	ExchangeUID          int64
+	ExchangePVCUID       string
+	ExchangeVolumeHandle string
 }
 
 // Stats is a snapshot of webhook counters.
@@ -352,6 +364,9 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	}
 	resp.Warnings = append(resp.Warnings, warnings...)
 
+	if req.Kind.Kind == "Pod" && req.Operation == "DELETE" {
+		return h.reviewExchangePodDelete(ctx, req, resp)
+	}
 	workload, err := parseObject(req)
 	if err != nil {
 		return h.deny(resp, decision.CodeSecurityRule, err.Error())
@@ -363,6 +378,9 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 
 	if workload.PodLabels[project.DAVAppLabel] == project.DAVAppValue {
 		return h.reviewExchangeDAV(ctx, req, resp, workload, info, caller)
+	}
+	if workload.PodLabels[project.DAVAppLabel] == project.ExchangeBootstrapAppValue {
+		return h.reviewExchangeBootstrap(ctx, req, resp, workload, info, caller)
 	}
 	if workload.PodLabels["lab.example/home-init"] == "true" {
 		return h.reviewHomeInit(ctx, req, resp, workload, info, caller)
@@ -771,16 +789,18 @@ func (h *Handler) namespaceInfo(ctx context.Context, namespace string) (namespac
 		generation, _ := strconv.ParseInt(annotations[project.ExchangeGenerationAnno], 10, 64)
 		exchangeUID, _ := strconv.ParseInt(annotations[project.ExchangeUIDAnno], 10, 64)
 		entry.info = namespaceInfo{
-			Owner:              owner,
-			Tier:               labels[project.OwnerTierLabel],
-			HomeClaim:          annotations[project.HomeClaimAnno],
-			ScratchClass:       annotations[project.ScratchClassAnno],
-			Suspended:          labels[project.SuspendedLabel] == "true",
-			ExchangeStorageID:  annotations[project.ExchangeStorageAnno],
-			ExchangeClaim:      annotations[project.ExchangeClaimAnno],
-			ExchangePhase:      annotations[project.ExchangePhaseAnno],
-			ExchangeGeneration: generation,
-			ExchangeUID:        exchangeUID,
+			Owner:                owner,
+			Tier:                 labels[project.OwnerTierLabel],
+			HomeClaim:            annotations[project.HomeClaimAnno],
+			ScratchClass:         annotations[project.ScratchClassAnno],
+			Suspended:            labels[project.SuspendedLabel] == "true",
+			ExchangeStorageID:    annotations[project.ExchangeStorageAnno],
+			ExchangeClaim:        annotations[project.ExchangeClaimAnno],
+			ExchangePhase:        annotations[project.ExchangePhaseAnno],
+			ExchangeGeneration:   generation,
+			ExchangeUID:          exchangeUID,
+			ExchangePVCUID:       annotations[project.ExchangePVCUIDAnno],
+			ExchangeVolumeHandle: annotations[project.ExchangeVolumeHandleAnno],
 		}
 	}
 	h.store(namespace, entry)

@@ -37,12 +37,15 @@ type OwnerRef struct {
 // PodSpec is the subset of a PodSpec the policy needs.
 type PodSpec struct {
 	NodeName                     string              `json:"nodeName"`
+	RestartPolicy                string              `json:"restartPolicy"`
+	ImagePullSecrets             []map[string]any    `json:"imagePullSecrets"`
 	HostNetwork                  bool                `json:"hostNetwork"`
 	HostPID                      bool                `json:"hostPID"`
 	HostIPC                      bool                `json:"hostIPC"`
 	ShareProcessNamespace        *bool               `json:"shareProcessNamespace"`
 	AutomountServiceAccountToken *bool               `json:"automountServiceAccountToken"`
 	ServiceAccountName           string              `json:"serviceAccountName"`
+	EnableServiceLinks           *bool               `json:"enableServiceLinks"`
 	PriorityClassName            string              `json:"priorityClassName"`
 	RuntimeClassName             *string             `json:"runtimeClassName"`
 	NodeSelector                 map[string]string   `json:"nodeSelector"`
@@ -74,6 +77,9 @@ type Container struct {
 	SecurityContext *SecurityContext     `json:"securityContext"`
 	VolumeDevices   []map[string]any     `json:"volumeDevices"`
 	VolumeMounts    []VolumeMount        `json:"volumeMounts"`
+	Command         []string             `json:"command"`
+	Args            []string             `json:"args"`
+	Env             []map[string]any     `json:"env"`
 }
 
 // VolumeMount identifies a container mount for read-only public-volume checks.
@@ -177,7 +183,14 @@ func Parse(kind string, obj map[string]any) (*Workload, error) {
 	if err := remarshal(mapOf(template, "spec"), &w.PodSpec); err != nil {
 		return nil, fmt.Errorf("decode pod template: %w", err)
 	}
-	if replicas, ok := spec["replicas"].(float64); ok {
+	switch replicas := spec["replicas"].(type) {
+	case float64:
+		v := int(replicas)
+		w.Replicas = &v
+	case int:
+		v := replicas
+		w.Replicas = &v
+	case int64:
 		v := int(replicas)
 		w.Replicas = &v
 	}

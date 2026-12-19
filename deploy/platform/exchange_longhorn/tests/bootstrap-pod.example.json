@@ -1,0 +1,107 @@
+{
+ "schema": 1,
+ "enabled": true,
+ "pod": {
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+   "name": "exchange-bootstrap-11111111111111111111111111111111",
+   "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+   "labels": {
+    "app": "lab-exchange-bootstrap",
+    "lab.example/storage-id": "11111111111111111111111111111111",
+    "lab.example/generation": "1",
+    "lab.example/owner-id": "00000000-0000-4000-8000-000000000001"
+   }
+  },
+  "spec": {
+   "automountServiceAccountToken": false,
+   "enableServiceLinks": false,
+   "restartPolicy": "Never",
+   "nodeSelector": {
+    "lab.example/role": "compute"
+   },
+   "securityContext": {
+    "runAsNonRoot": true,
+    "runAsUser": 31011,
+    "runAsGroup": 31011,
+    "fsGroup": 31011,
+    "seccompProfile": {
+     "type": "RuntimeDefault"
+    }
+   },
+   "containers": [
+    {
+     "name": "bootstrap",
+     "image": "lab.local/lab-exchange-bootstrap@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "imagePullPolicy": "Never",
+     "args": [
+      "31011",
+      "31011",
+      "11111111111111111111111111111111",
+      "exchange-11111111111111111111111111111111",
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-0000-0000-000000000065",
+      "pvc-00000000-0000-0000-0000-000000000065",
+      "1"
+     ],
+     "securityContext": {
+      "runAsNonRoot": true,
+      "runAsUser": 31011,
+      "runAsGroup": 31011,
+      "allowPrivilegeEscalation": false,
+      "readOnlyRootFilesystem": true,
+      "capabilities": {
+       "drop": [
+        "ALL"
+       ]
+      }
+     },
+     "resources": {
+      "requests": {
+       "cpu": "50m",
+       "memory": "64Mi",
+       "ephemeral-storage": "64Mi"
+      },
+      "limits": {
+       "cpu": "250m",
+       "memory": "256Mi",
+       "ephemeral-storage": "128Mi"
+      }
+     },
+     "volumeMounts": [
+      {
+       "name": "bootstrap",
+       "mountPath": "/bootstrap"
+      }
+     ]
+    }
+   ],
+   "volumes": [
+    {
+     "name": "bootstrap",
+     "persistentVolumeClaim": {
+      "claimName": "exchange-11111111111111111111111111111111"
+     }
+    }
+   ]
+  }
+ },
+ "bootstrap_required": true,
+ "args": [
+  "31011",
+  "31011",
+  "11111111111111111111111111111111",
+  "exchange-11111111111111111111111111111111",
+  "00000000-0000-4000-8000-000000000001",
+  "00000000-0000-0000-0000-000000000065",
+  "pvc-00000000-0000-0000-0000-000000000065",
+  "1"
+ ],
+ "expected": {
+  "preflight_ok": true,
+  "problems": [],
+  "bootstrap_required": true,
+  "note": "initialization preflight only; run formal verify with real bootstrap observation before ready"
+ }
+}

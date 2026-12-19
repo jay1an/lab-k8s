@@ -117,3 +117,24 @@ backup is not accepted as this encrypted backup.
   management wiring listed above (mounts, restricted key/state, target, RBAC, alerts, off-site
   copy and coordinator authorization). A synthetic state-evidence sample is in
   `tests/state-evidence.example.json`.
+
+## R50-05 image and deployment handoff
+
+- `bootstrap.pod_plan` now follows the common interface: `nodeSelector:
+  {lab.example/role: compute}`, no `nodeName`, `enableServiceLinks: false`, owner-id label,
+  ephemeral-storage requests/limits 64Mi/128Mi, CPU/memory 50m/64Mi and 250m/256Mi, and only
+  the single PVC mount `/bootstrap`. It emits exactly eight positional args
+  (UID, GID, storage_id, claim, coder_uuid, pvc_uid, volume_handle, generation) and never
+  writes a `command` override; the image entrypoint runs the packaged initialization code.
+- The image must be supplied as an immutable `@sha256:<64 lowercase hex>` digest. Missing,
+  tagged or malformed images are refused. `image/Dockerfile` and `image/build_offline.sh` show
+  an offline build using an already-present trusted base digest; no network pull is performed.
+  `bootstrap_entry.py` is the image entrypoint and calls the same `bootstrap.initialize` used by
+  offline tests. `BOOTSTRAP_SCRIPT` remains as the coordinator trial-equivalent reference.
+- Synthetic Pod sample: `tests/bootstrap-pod.example.json`; generate for W3 with:
+  `python3 -IB cli.py bootstrap-plan --candidate <candidate.json> --row <pending-row.json>
+  --observation <observation.json> --image lab.local/lab-exchange-bootstrap@sha256:<64 a>`
+  (the 64-a image is test-only and must not be deployed).
+- `schedule/lab-exchange-backup.service` is aligned with central c32f1400, keeping the
+  coordinator Service section, `ProtectSystem=strict`, and only the dedicated target write
+  path. `systemd-analyze verify` was run on both service and timer; stderr was empty.

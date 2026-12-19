@@ -32,9 +32,20 @@ CAPACITY = 10737418240
 STORAGE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 CODER_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 NC_UID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+DAV_IMAGE_RE = re.compile(r"^lab\.local/lab-exchange-dav@sha256:[0-9a-f]{64}$")
+TEST_DAV_IMAGE = "lab.local/lab-exchange-dav@sha256:" + "b" * 64
+COMPUTE_NODE_SELECTOR = {"lab.example/role": "compute"}
+CLOUD_DNS_PEER = {
+    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+    "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+}
+CLOUD_DNS_PORTS = [
+    {"protocol": "UDP", "port": 53},
+    {"protocol": "TCP", "port": 53},
+]
 OPTION_KEYS = {
     "enabled", "tls_verify", "enable_sharing", "readonly", "filesystem_check_changes",
-    "cloud_namespace", "cloud_pod_labels", "image", "tls_secret", "auth_secret",
+    "cloud_namespace", "cloud_pod_labels", "image", "image_test_only", "tls_secret", "auth_secret",
     "expected_fstype", "expected_source", "test_nextcloud_base_url",
 }
 MANIFEST_NAMES = (
@@ -151,11 +162,23 @@ def load_options(path):
             raise ConfigError("verified cloud_pod_labels are required when enabled")
         if any(not isinstance(k, str) or not isinstance(v, str) or not k or not v for k, v in pod_labels.items()):
             raise ConfigError("cloud_pod_labels must map strings to strings")
+        if pod_labels.get("app") != "nextcloud":
+            raise ConfigError("cloud_pod_labels must target the configured app=nextcloud")
     else:
         pod_labels = pod_labels or {}
     image = raw.get("image")
+    image_test_only = _require_bool(raw.get("image_test_only", False), "image_test_only")
     if enabled:
         image = _string(image, "image")
+        if not DAV_IMAGE_RE.fullmatch(image):
+            raise ConfigError("image must be lab.local/lab-exchange-dav@sha256:<64 lowercase hex>")
+        if image == TEST_DAV_IMAGE and not image_test_only:
+            raise ConfigError("the synthetic 64-b test image requires image_test_only=true")
+        if image_test_only and image != TEST_DAV_IMAGE:
+            raise ConfigError("image_test_only=true is only allowed for the synthetic 64-b test image")
+    elif image_test_only:
+        if image != TEST_DAV_IMAGE:
+            raise ConfigError("image_test_only=true requires the synthetic test image")
     options = {
         "enabled": enabled,
         "tls_verify": tls_verify,
@@ -165,6 +188,7 @@ def load_options(path):
         "cloud_namespace": cloud_namespace,
         "cloud_pod_labels": pod_labels,
         "image": image,
+        "image_test_only": image_test_only,
     }
     # Secret names are filled from the binding below. Keep explicit values if supplied.
     if raw.get("tls_secret") is not None:
@@ -229,6 +253,9 @@ def _service_spec(fixture, options, names, generation):
         raise ConfigError("expected_source must be the bound exchange volume_handle")
     labels = {"app": "lab-exchange-dav", "lab.example/storage-id": sid}
     pod_labels = dict(labels, **{"lab.example/exchange-generation": str(generation)})
+    annotations = {"lab.example/exchange-generation": str(generation)}
+    if options.get("image_test_only"):
+        annotations["lab.example/image-test-only"] = "true"
     args = [
         "--listen=:8443", "--data-dir=/data",
         "--auth-file=/run/exchange/auth/auth.json",
@@ -243,17 +270,18 @@ def _service_spec(fixture, options, names, generation):
         "metadata": {
             "name": "exchange-dav-" + sid, "namespace": fixture["namespace"],
             "labels": dict(labels, **{"lab.example/managed": "exchange-dav"}),
-            "annotations": {"lab.example/exchange-generation": str(generation)},
+            "annotations": dict(annotations),
         },
         "spec": {
             "replicas": 1,
             "strategy": {"type": "Recreate"},
             "selector": {"matchLabels": labels},
             "template": {
-                "metadata": {"labels": pod_labels, "annotations": {"lab.example/exchange-generation": str(generation)}},
+                "metadata": {"labels": pod_labels, "annotations": dict(annotations)},
                 "spec": {
                     "automountServiceAccountToken": False,
                     "enableServiceLinks": False,
+                    "nodeSelector": dict(COMPUTE_NODE_SELECTOR),
                     "securityContext": {
                         "runAsNonRoot": True, "runAsUser": uid, "runAsGroup": uid,
                         "fsGroup": uid, "seccompProfile": {"type": "RuntimeDefault"},
@@ -336,6 +364,12 @@ def _service_spec(fixture, options, names, generation):
                     "podSelector": {"matchLabels": labels},
                 }],
                 "ports": [{"protocol": "TCP", "port": 8443}],
+            }, {
+                "to": [{
+                    "namespaceSelector": dict(CLOUD_DNS_PEER["namespaceSelector"]),
+                    "podSelector": dict(CLOUD_DNS_PEER["podSelector"]),
+                }],
+                "ports": [dict(port) for port in CLOUD_DNS_PORTS],
             }],
         },
     }
@@ -421,6 +455,8 @@ def _base_plan(fixture, options, generation):
             "prefix": "/" + binding["nc_uid"] + "/" + sid,
             "dav_url": "https://exchange-dav-%s.%s.svc:8443/%s/%s/" % (sid, fixture["namespace"], binding["nc_uid"], sid),
             "image": options["image"],
+            "image_test_only": options["image_test_only"],
+            "node_selector": dict(COMPUTE_NODE_SELECTOR),
             "uid": binding["posix_uid"],
             "replicas": 1,
             "labels": {"app": "lab-exchange-dav", "lab.example/storage-id": sid},
@@ -447,6 +483,7 @@ def _base_plan(fixture, options, generation):
         "generation": generation,
         "default_off": True,
         "test_only_backend": bool(options["test_nextcloud_base_url"]),
+        "image_test_only": options["image_test_only"],
     }
 
 
@@ -508,11 +545,29 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
         errors.append("deployment name/kind")
     if dep.get("metadata", {}).get("namespace") != expected_ns:
         errors.append("deployment namespace")
+    image = plan.get("service", {}).get("image")
+    if not isinstance(image, str) or not DAV_IMAGE_RE.fullmatch(image):
+        errors.append("Deployment image must be an immutable controlled digest")
+    image_test_only = plan.get("image_test_only")
+    if type(image_test_only) is not bool or plan.get("service", {}).get("image_test_only") is not image_test_only:
+        errors.append("Deployment test-image marker is inconsistent")
+    if image == TEST_DAV_IMAGE and image_test_only is not True:
+        errors.append("synthetic 64-b image must be marked test-only")
+    if image_test_only is True and image != TEST_DAV_IMAGE:
+        errors.append("test-only marker is only for the synthetic 64-b image")
+    if dep.get("metadata", {}).get("annotations", {}).get("lab.example/image-test-only") != ("true" if image_test_only else None):
+        errors.append("Deployment image-test-only annotation mismatch")
+    if template_meta.get("annotations", {}).get("lab.example/image-test-only") != ("true" if image_test_only else None):
+        errors.append("Pod template image-test-only annotation mismatch")
     pod = dep.get("spec", {}).get("template", {}).get("spec", {})
     if pod.get("automountServiceAccountToken") is not False:
         errors.append("Deployment must disable automountServiceAccountToken")
     if pod.get("hostNetwork") or pod.get("hostPID") or pod.get("hostIPC"):
         errors.append("Deployment must not use host namespaces")
+    if pod.get("nodeName"):
+        errors.append("Deployment must use nodeSelector, not nodeName")
+    if pod.get("nodeSelector") != COMPUTE_NODE_SELECTOR:
+        errors.append("Deployment nodeSelector must be lab.example/role=compute")
     if pod.get("securityContext", {}).get("runAsUser") != expected_uid:
         errors.append("Deployment UID mismatch")
     containers = pod.get("containers") or []
@@ -520,6 +575,8 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
         errors.append("exactly one DAV container is required")
     else:
         c = containers[0]
+        if c.get("image") != image:
+            errors.append("container image must equal the validated plan image")
         if c.get("securityContext", {}).get("privileged") is not False:
             errors.append("container privileged must be false")
         if c.get("securityContext", {}).get("readOnlyRootFilesystem") is not True:
@@ -612,8 +669,8 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
     if cspec.get("policyTypes") != ["Egress"]:
         errors.append("cloud policy must be egress-only")
     egress = cspec.get("egress") or []
-    if len(egress) != 1 or len(egress[0].get("to", [])) != 1:
-        errors.append("cloud policy must allow exactly one DAV destination")
+    if len(egress) != 2 or len(egress[0].get("to", [])) != 1:
+        errors.append("cloud policy must allow exactly the DAV 8443 destination and DNS 53")
     else:
         target = egress[0]["to"][0]
         if target.get("namespaceSelector", {}).get("matchLabels") != {"kubernetes.io/metadata.name": expected_ns}:
@@ -622,6 +679,13 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
             errors.append("cloud policy target labels mismatch")
         if egress[0].get("ports") != [{"protocol": "TCP", "port": 8443}]:
             errors.append("cloud policy target port mismatch")
+        dns = egress[1]
+        if dns.get("to") != [CLOUD_DNS_PEER]:
+            errors.append("cloud policy DNS peer must require kube-system and k8s-app=kube-dns")
+        if dns.get("ports") != CLOUD_DNS_PORTS:
+            errors.append("cloud policy DNS ports must be exactly UDP/TCP 53")
+        if set(dns) - {"to", "ports"}:
+            errors.append("cloud policy DNS rule has unexpected fields")
     return errors
 
 
@@ -683,6 +747,11 @@ def verify_state(state, fixture_path=None, pvc_path=None, pv_path=None, cloud_po
     want(plan.get("service", {}).get("uid") == plan["binding"]["posix_uid"], "service UID matches binding")
     want(plan.get("service", {}).get("port") == 8443, "service port 8443")
     want(plan.get("service", {}).get("replicas") == 1, "single DAV replica")
+    image = plan.get("service", {}).get("image")
+    want(isinstance(image, str) and bool(DAV_IMAGE_RE.fullmatch(image)), "service image is an immutable controlled digest")
+    want(type(plan.get("image_test_only")) is bool, "test-image marker is a boolean")
+    want(plan.get("service", {}).get("image_test_only") is plan.get("image_test_only"), "service test-image marker matches plan")
+    want(plan.get("service", {}).get("node_selector") == COMPUTE_NODE_SELECTOR, "service selects compute nodes by nodeSelector")
     mount_plan = plan.get("service", {}).get("mount", {})
     want(mount_plan.get("subPath") == "files", "DAV mount subPath=files")
     want(mount_plan.get("expected_fstype") == "nfs4", "DAV expected fstype nfs4")

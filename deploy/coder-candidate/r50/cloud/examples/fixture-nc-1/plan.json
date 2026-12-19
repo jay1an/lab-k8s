@@ -25,7 +25,11 @@
     "port": 8443,
     "prefix": "/nc-1/11111111111111111111111111111111",
     "dav_url": "https://exchange-dav-11111111111111111111111111111111.coder-u-00000000-0000-4000-8000-000000000001.svc:8443/nc-1/11111111111111111111111111111111/",
-    "image": "lab.local/lab-exchange-dav@sha256:REPLACE_WITH_BUILT_IMAGE_DIGEST",
+    "image": "lab.local/lab-exchange-dav@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "image_test_only": true,
+    "node_selector": {
+      "lab.example/role": "compute"
+    },
     "uid": 31011,
     "replicas": 1,
     "labels": {
@@ -70,6 +74,7 @@
   "generation": 1,
   "default_off": true,
   "test_only_backend": false,
+  "image_test_only": true,
   "enabled": true,
   "mode": "active",
   "auth": {

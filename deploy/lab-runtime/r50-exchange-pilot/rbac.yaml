@@ -1,0 +1,42 @@
+# Minimal R50 publisher RBAC example, default-disabled candidate.
+#
+# The bootstrap publisher gets only per-user-namespace PVC/Pod access for the
+# controlled exchange flow. It has NO delete permission on PVCs and can delete
+# only the rendered exchange-bootstrap-<storage_id> Pod; it cannot delete user
+# workspace/home Pods or claims. It has NO persistentvolumes permission: dynamic
+# PVs are created by the exact Longhorn CSI service account
+# (system:serviceaccount:longhorn-system:longhorn-csi-service-account), never
+# by this publisher. DAV publishing needs a separate controlled ServiceAccount
+# and minimal per-namespace Role; do not reuse this bootstrap role for it.
+# The scheduler, not the publisher, performs pod/binding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab-exchange-publisher
+  namespace: coder-u-00000000-0000-4000-8000-000000000001
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create"]
+  # Render this per owner/storage_id; it names only the controlled bootstrap Pod.
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: ["exchange-bootstrap-11111111111111111111111111111111"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab-exchange-publisher
+  namespace: coder-u-00000000-0000-4000-8000-000000000001
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lab-exchange-publisher
+subjects:
+  - kind: ServiceAccount
+    name: exchange
+    namespace: lab-publisher

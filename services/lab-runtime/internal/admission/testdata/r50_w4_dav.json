@@ -1,0 +1,163 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "exchange-dav-11111111111111111111111111111111",
+    "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+    "labels": {
+      "app": "lab-exchange-dav",
+      "lab.example/storage-id": "11111111111111111111111111111111",
+      "lab.example/managed": "exchange-dav"
+    },
+    "annotations": {
+      "lab.example/exchange-generation": "1",
+      "lab.example/image-test-only": "true"
+    }
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "lab-exchange-dav",
+        "lab.example/storage-id": "11111111111111111111111111111111"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "lab-exchange-dav",
+          "lab.example/storage-id": "11111111111111111111111111111111",
+          "lab.example/exchange-generation": "1"
+        },
+        "annotations": {
+          "lab.example/exchange-generation": "1",
+          "lab.example/image-test-only": "true"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "nodeSelector": {
+          "lab.example/role": "compute"
+        },
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 31011,
+          "runAsGroup": 31011,
+          "fsGroup": 31011,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "dav",
+            "image": "lab.local/lab-exchange-dav@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "imagePullPolicy": "IfNotPresent",
+            "args": [
+              "--listen=:8443",
+              "--data-dir=/data",
+              "--auth-file=/run/exchange/auth/auth.json",
+              "--tls-cert=/run/exchange/tls/tls.crt",
+              "--tls-key=/run/exchange/tls/tls.key",
+              "--expected-uid=31011",
+              "--expected-fstype=nfs4",
+              "--expected-source=pvc-00000000-0000-0000-0000-000000000065"
+            ],
+            "ports": [
+              {
+                "name": "https",
+                "containerPort": 8443,
+                "protocol": "TCP"
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "50m",
+                "memory": "64Mi",
+                "ephemeral-storage": "64Mi"
+              },
+              "limits": {
+                "cpu": "250m",
+                "memory": "256Mi",
+                "ephemeral-storage": "128Mi"
+              }
+            },
+            "securityContext": {
+              "privileged": false,
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "runAsNonRoot": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "readinessProbe": {
+              "httpGet": {
+                "scheme": "HTTPS",
+                "path": "/healthz",
+                "port": 8443
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 2,
+              "failureThreshold": 3
+            },
+            "livenessProbe": {
+              "httpGet": {
+                "scheme": "HTTPS",
+                "path": "/healthz",
+                "port": 8443
+              },
+              "periodSeconds": 20,
+              "timeoutSeconds": 2,
+              "failureThreshold": 3
+            },
+            "volumeMounts": [
+              {
+                "name": "exchange",
+                "mountPath": "/data",
+                "subPath": "files"
+              },
+              {
+                "name": "auth",
+                "mountPath": "/run/exchange/auth",
+                "readOnly": true
+              },
+              {
+                "name": "tls",
+                "mountPath": "/run/exchange/tls",
+                "readOnly": true
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "exchange",
+            "persistentVolumeClaim": {
+              "claimName": "exchange-11111111111111111111111111111111"
+            }
+          },
+          {
+            "name": "auth",
+            "secret": {
+              "secretName": "exchange-dav-auth-11111111111111111111111111111111"
+            }
+          },
+          {
+            "name": "tls",
+            "secret": {
+              "secretName": "exchange-dav-tls-11111111111111111111111111111111"
+            }
+          }
+        ],
+        "terminationGracePeriodSeconds": 5
+      }
+    }
+  }
+}

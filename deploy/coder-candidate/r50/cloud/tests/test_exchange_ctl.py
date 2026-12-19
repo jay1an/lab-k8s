@@ -50,6 +50,12 @@ class ExchangePlanTest(unittest.TestCase):
             lambda d: d.update(readonly=True),
             lambda d: d.update(filesystem_check_changes=True),
             lambda d: d.update(cloud_pod_labels=[]),
+            lambda d: d.update(cloud_pod_labels={"app": "other"}),
+            lambda d: d.update(image="lab.local/lab-exchange-dav@sha256:REPLACE_WITH_BUILT_IMAGE_DIGEST"),
+            lambda d: d.update(image="lab.local/lab-exchange-dav:latest"),
+            lambda d: d.update(image="lab.local/lab-exchange-dav@sha256:" + "B" * 64),
+            lambda d: d.update(image_test_only=False),
+            lambda d: d.update(image="lab.local/lab-exchange-dav@sha256:" + "a" * 64, image_test_only=True),
             lambda d: d.update(unknown_option=True),
         ]
         for mutate in bad:
@@ -101,6 +107,8 @@ class ExchangePlanTest(unittest.TestCase):
         self.assertEqual(pod_meta["labels"]["lab.example/exchange-generation"], "1")
         self.assertEqual(pod_meta["annotations"]["lab.example/exchange-generation"], "1")
         self.assertEqual(dep["metadata"]["annotations"]["lab.example/exchange-generation"], "1")
+        self.assertEqual(dep["metadata"]["annotations"]["lab.example/image-test-only"], "true")
+        self.assertEqual(pod_meta["annotations"]["lab.example/image-test-only"], "true")
         self.assertEqual(dep["spec"]["selector"]["matchLabels"],
                          {"app": "lab-exchange-dav", "lab.example/storage-id": ONE})
         self.assertNotIn("lab.example/exchange-generation", dep["spec"]["selector"]["matchLabels"])
@@ -108,9 +116,13 @@ class ExchangePlanTest(unittest.TestCase):
         self.assertEqual(dav["spec"]["podSelector"]["matchLabels"],
                          {"app": "lab-exchange-dav", "lab.example/storage-id": ONE})
         self.assertIs(pod["automountServiceAccountToken"], False)
+        self.assertEqual(pod["nodeSelector"], {"lab.example/role": "compute"})
+        self.assertNotIn("nodeName", pod)
         self.assertEqual(pod["securityContext"]["runAsUser"], 31011)
         self.assertEqual(pod["securityContext"]["runAsGroup"], 31011)
         c = pod["containers"][0]
+        self.assertEqual(c["image"], plan["service"]["image"])
+        self.assertTrue(c["image"].startswith("lab.local/lab-exchange-dav@sha256:"))
         exchange_mount = next(v for v in c["volumeMounts"] if v["name"] == "exchange")
         self.assertEqual(exchange_mount, {"name": "exchange", "mountPath": "/data", "subPath": "files"})
         for required_arg in (
@@ -144,8 +156,16 @@ class ExchangePlanTest(unittest.TestCase):
         self.assertEqual(dspec["ingress"][0]["ports"], [{"protocol": "TCP", "port": 8443}])
         cspec = cloud["spec"]
         self.assertEqual(cspec["policyTypes"], ["Egress"])
+        self.assertEqual(len(cspec["egress"]), 2)
         self.assertEqual(cspec["egress"][0]["ports"], [{"protocol": "TCP", "port": 8443}])
         self.assertEqual(cspec["egress"][0]["to"][0]["podSelector"], {"matchLabels": {"app": "lab-exchange-dav", "lab.example/storage-id": ONE}})
+        self.assertEqual(cspec["egress"][1], {
+            "to": [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+                "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+            }],
+            "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}],
+        })
 
     def test_rotation_updates_pod_label_but_not_selectors(self):
         plan, out = self.active_state()
@@ -184,6 +204,45 @@ class ExchangePlanTest(unittest.TestCase):
         result = ctl.verify_state(out, str(FIXTURES))
         self.assertFalse(result["ok"])
         self.assertTrue(any("subPath=files" in error for error in result["errors"]))
+
+    def test_manifest_verifier_rejects_missing_node_selector_and_floating_image(self):
+        plan, out = self.active_state()
+        path = out / "manifests/deployment.yaml"
+        original = path.read_text()
+        dep = yaml.safe_load(original)
+        dep["spec"]["template"]["spec"].pop("nodeSelector")
+        path.write_text(yaml.safe_dump(dep, sort_keys=False))
+        result = ctl.verify_state(out, str(FIXTURES))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("nodeSelector" in error for error in result["errors"]))
+        dep = yaml.safe_load(original)
+        dep["spec"]["template"]["spec"]["containers"][0]["image"] = "lab.local/lab-exchange-dav:latest"
+        path.write_text(yaml.safe_dump(dep, sort_keys=False))
+        result = ctl.verify_state(out, str(FIXTURES))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("image" in error for error in result["errors"]))
+
+    def test_manifest_verifier_rejects_broad_or_missing_dns_rule(self):
+        plan, out = self.active_state()
+        path = out / "manifests/networkpolicy-cloud.yaml"
+        original = path.read_text()
+
+        def reject(mutate, needle):
+            cloud = yaml.safe_load(original)
+            mutate(cloud)
+            path.write_text(yaml.safe_dump(cloud, sort_keys=False))
+            result = ctl.verify_state(out, str(FIXTURES))
+            self.assertFalse(result["ok"])
+            self.assertTrue(any(needle in error for error in result["errors"]), result["errors"])
+
+        reject(lambda cloud: cloud["spec"]["egress"].pop(1), "DNS 53")
+        reject(lambda cloud: cloud["spec"]["egress"][1]["to"][0].pop("podSelector"), "k8s-app=kube-dns")
+        reject(lambda cloud: cloud["spec"]["egress"][1]["to"][0]["namespaceSelector"].update(
+            matchLabels={"kubernetes.io/metadata.name": "kube-system", "extra": "broad"}), "kube-system")
+        reject(lambda cloud: cloud["spec"]["egress"][1].update(
+            ports=[{"protocol": "UDP", "port": 54}, {"protocol": "TCP", "port": 54}]), "UDP/TCP 53")
+        reject(lambda cloud: cloud["spec"]["egress"][1].update(
+            ports=[{"protocol": "UDP", "port": 53}]), "UDP/TCP 53")
 
     def test_volume_and_cloud_pod_verification(self):
         plan, out = self.active_state()
