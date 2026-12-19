@@ -58,20 +58,22 @@ type config struct {
 	policyURL   string
 	policyToken string
 
-	leaseName                 string
-	leaseDuration             time.Duration
-	identity                  string
-	pilotOwners               string
-	ssdStorageClass           string
-	storagePolicyURL          string
-	storageTokenFile          string
-	homeBackupObserveEnable   bool
-	homeBackupObserveOwners   string
-	homeBackupObserveInterval time.Duration
-	workerID                  string
-	longhornNamespace         string
-	homeInitImage             string
-	workspacePublicGateway    string
+	leaseName                       string
+	leaseDuration                   time.Duration
+	identity                        string
+	pilotOwners                     string
+	ssdStorageClass                 string
+	storagePolicyURL                string
+	storageTokenFile                string
+	homeBackupObserveEnable         bool
+	homeBackupObserveOwners         string
+	homeBackupObserveInterval       time.Duration
+	workerID                        string
+	longhornNamespace               string
+	homeInitImage                   string
+	workspacePublicGateway          string
+	exchangePublisherNamespace      string
+	exchangePublisherServiceAccount string
 
 	expiryStopEnabled bool
 	expiryInterval    time.Duration
@@ -344,6 +346,8 @@ func registerServices(mux *http.ServeMux, cfg config, client *kube.Client, token
 			Timeout: cfg.timeout, NamespaceTTL: 5 * time.Second, Namespace: cfg.namespace,
 			ServiceAccount: cfg.serviceAcc, ProvisionerNamespace: cfg.provisionerNamespace,
 			ProvisionerServiceAccount: cfg.provisionerSA, AllowHumanAdmins: cfg.allowHumanAdmins,
+			ExchangePublisherNamespace:      cfg.exchangePublisherNamespace,
+			ExchangePublisherServiceAccount: cfg.exchangePublisherServiceAccount,
 		}
 		mux.Handle("/validate", handler)
 		mux.Handle("/stats", handler)
@@ -436,6 +440,8 @@ func parseFlags() config {
 	flag.StringVar(&cfg.longhornNamespace, "longhorn-namespace", envOr("LONGHORN_NAMESPACE", "longhorn-system"), "Longhorn CR namespace")
 	flag.StringVar(&cfg.homeInitImage, "home-init-image", envOr("LAB_HOME_INIT_IMAGE", ""), "controlled Home initialization image")
 	flag.StringVar(&cfg.workspacePublicGateway, "workspace-public-gateway", envOr("LAB_WORKSPACE_PUBLIC_GATEWAY", ""), "single public Coder gateway IPv4 for workspace egress")
+	flag.StringVar(&cfg.exchangePublisherNamespace, "exchange-publisher-namespace", envOr("LAB_EXCHANGE_PUBLISHER_NAMESPACE", ""), "trusted service-account namespace for exchange volume/DAV publishing")
+	flag.StringVar(&cfg.exchangePublisherServiceAccount, "exchange-publisher-service-account", envOr("LAB_EXCHANGE_PUBLISHER_SERVICE_ACCOUNT", ""), "trusted service-account name for exchange volume/DAV publishing")
 	flag.StringVar(&cfg.ssdStorageClass, "ssd-storage-class", envOr("LAB_RUNTIME_SSD_STORAGE_CLASS", ""),
 		"StorageClass rendered into new SSD PV/PVC objects (empty keeps the legacy static class)")
 	flag.StringVar(&cfg.pilotOwners, "pilot-owners", envOr("LAB_RUNTIME_PILOT_OWNERS", ""),

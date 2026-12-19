@@ -65,6 +65,7 @@ func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request, _ *auth.Id
 			approved = []string{}
 		}
 		dec.Constraints.PublicVolumeClaims = approved
+		dec.Constraints.Exchange = s.effectiveExchange(dec.Constraints.Exchange)
 	}
 	resp := map[string]any{
 		"allow": dec.Allow, "decision_id": dec.DecisionID.String(),
@@ -91,6 +92,7 @@ func (s *Server) handleDesiredState(w http.ResponseWriter, r *http.Request, _ *a
 			approved = []string{}
 		}
 		ds.Users[i].PublicVolumeClaims = approved
+		ds.Users[i].Exchange = s.effectiveExchange(ds.Users[i].Exchange)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"api_version": "lab.internal/v1", "kind": "DesiredState", "version": 1,
@@ -306,11 +308,16 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 			"nominal_memory_bytes": saved.GPUNominalMemoryBytes, "whole_card": saved.GPUWholeCard,
 			"mixed_card_node": saved.GPUMixedCardNode}
 	}
+	exchange, err := s.exchangeProjectionForUser(r.Context(), body.CoderUserID)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"allow": true, "reservation": res, "spec_revision": saved.SpecRevision, "gpu": gpu, "ssd": ssd,
 		"build_id": body.BuildID, "namespace": model.NamespaceFor(body.CoderUserID),
 		"home_claim": model.HomeClaim(body.CoderUserID), "home_volume": home.VolumeName,
-		"uid": home.UID, "gid": home.GID, "warnings": decision.Warnings,
+		"uid": home.UID, "gid": home.GID, "warnings": decision.Warnings, "exchange": exchange,
 	})
 }
 

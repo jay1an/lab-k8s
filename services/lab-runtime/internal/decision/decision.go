@@ -74,6 +74,18 @@ type SSDMount struct {
 	Ready     bool   `json:"ready"`
 }
 
+// ExchangeMount is the trusted exchange allocation constraint.
+type ExchangeMount struct {
+	StorageID     string `json:"storage_id"`
+	Claim         string `json:"claim"`
+	PosixUID      int64  `json:"posix_uid"`
+	CapacityBytes int64  `json:"capacity_bytes"`
+	Generation    int64  `json:"generation"`
+	Phase         string `json:"phase"`
+	PVCUID        string `json:"pvc_uid"`
+	VolumeHandle  string `json:"volume_handle"`
+}
+
 // Constraints narrows what the admitted object may reference. An empty list
 // means "no additional constraint from the backend"; the static rules still
 // apply.
@@ -101,12 +113,14 @@ type Constraints struct {
 	HomeGID   int64  `json:"home_gid,omitempty"`
 	HomeClass string `json:"home_class,omitempty"`
 	// R16 SSD mount for the owner. Nil means no SSD is attached.
-	SSD             *SSDMount `json:"ssd,omitempty"`
-	Pools           []string  `json:"pools,omitempty"`
-	MaxCPU          int64     `json:"max_cpu_millicores,omitempty"`
-	MaxMemory       int64     `json:"max_memory_bytes,omitempty"`
-	MaxGPU          int       `json:"max_gpu,omitempty"`
-	ScratchMaxBytes int64     `json:"scratch_max_bytes,omitempty"`
+	SSD *SSDMount `json:"ssd,omitempty"`
+	// R50 exchange mount constraint. Nil means no exchange entitlement.
+	Exchange        *ExchangeMount `json:"exchange,omitempty"`
+	Pools           []string       `json:"pools,omitempty"`
+	MaxCPU          int64          `json:"max_cpu_millicores,omitempty"`
+	MaxMemory       int64          `json:"max_memory_bytes,omitempty"`
+	MaxGPU          int            `json:"max_gpu,omitempty"`
+	ScratchMaxBytes int64          `json:"scratch_max_bytes,omitempty"`
 	// Strict marks constraints that came from the trusted backend, where a
 	// zero is a real ceiling (no GPU, no scratch) rather than "unset". The
 	// webhook sets it; JSON never carries it.
@@ -122,10 +136,11 @@ type Decision struct {
 	Constraints Constraints `json:"constraints,omitempty"`
 	// Top-level Home facts from the v1.1 admit response. They are folded into
 	// Constraints so the webhook has one source of truth.
-	HomeClaim  string `json:"home_claim,omitempty"`
-	HomeVolume string `json:"home_volume,omitempty"`
-	UID        *int64 `json:"uid,omitempty"`
-	GID        *int64 `json:"gid,omitempty"`
+	HomeClaim  string         `json:"home_claim,omitempty"`
+	HomeVolume string         `json:"home_volume,omitempty"`
+	Exchange   *ExchangeMount `json:"exchange,omitempty"`
+	UID        *int64         `json:"uid,omitempty"`
+	GID        *int64         `json:"gid,omitempty"`
 }
 
 func (d Decision) Deny() bool { return !d.Allow }
@@ -211,6 +226,9 @@ func (p HTTPProvider) Decide(ctx context.Context, subject Subject, request Reque
 	}
 	if dec.GID != nil && dec.Constraints.HomeGID == 0 {
 		dec.Constraints.HomeGID = *dec.GID
+	}
+	if dec.Exchange != nil && dec.Constraints.Exchange == nil {
+		dec.Constraints.Exchange = dec.Exchange
 	}
 	if dec.Allow && dec.Code != "" {
 		return Decision{}, fmt.Errorf("policy backend: allow decision carries deny code %q", dec.Code)

@@ -1,0 +1,10 @@
+{
+  "cases": {
+    "no_binding": {"exchange_ready":"false","exchange_claim":"","exchange_storage_id":"","exchange_generation":""},
+    "pending": {"exchange_ready":"false","exchange_claim":"","exchange_storage_id":"","exchange_generation":""},
+    "ready": {"exchange_ready":"true","exchange_claim":"exchange-11111111111111111111111111111111","exchange_storage_id":"11111111111111111111111111111111","exchange_generation":"3"},
+    "revoked": {"exchange_ready":"false","exchange_claim":"","exchange_storage_id":"","exchange_generation":""},
+    "disabled_switch": {"exchange_ready":"false","exchange_claim":"","exchange_storage_id":"","exchange_generation":""},
+    "stale_generation": {"exchange_ready":"false","exchange_claim":"","exchange_storage_id":"","exchange_generation":""}
+  }
+}

@@ -1,0 +1,7 @@
+[Unit]
+Description=Disabled example timer for independent exchange encrypted backup
+[Timer]
+OnCalendar=*-*-* 03:10:00
+Persistent=true
+[Install]
+WantedBy=timers.target

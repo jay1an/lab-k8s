@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: exchange-dav-11111111111111111111111111111111
+  namespace: coder-u-00000000-0000-4000-8000-000000000001
+  labels: &id001
+    app: lab-exchange-dav
+    lab.example/storage-id: '11111111111111111111111111111111'
+spec:
+  type: ClusterIP
+  selector: *id001
+  ports:
+  - name: https
+    protocol: TCP
+    port: 8443
+    targetPort: 8443

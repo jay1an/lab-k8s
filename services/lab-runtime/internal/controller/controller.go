@@ -341,6 +341,26 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 	_ = current
 
 	projected := desiredUser(user)
+	if projected.Exchange != nil && projected.Exchange.Phase == "ready" {
+		if err := c.verifyExchange(ctx, user); err != nil {
+			status.Message = err.Error()
+			return status, err
+		}
+	}
+	exchangeBlocked := false
+	if projected.Exchange != nil && projected.Exchange.Phase == "revoked" {
+		state, err := c.exchangeMountState(ctx, user)
+		if err != nil {
+			state = "verification-blocked"
+			status.Message = "exchange revoked: old mount state could not be verified"
+		} else if state == "old-mount-present" {
+			status.Message = "exchange revoked: existing workspace mount must be stopped or rebuilt"
+		}
+		projected.ExchangeMountState = state
+		if state != "old-mount-absent" {
+			exchangeBlocked = true
+		}
+	}
 	ds := &desired.State{
 		Version:     1,
 		GeneratedAt: c.now(),
@@ -380,7 +400,7 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 	if err := c.reportSSDBinding(ctx, user, projected.SSD); err != nil {
 		return status, err
 	}
-	status.Ready = true
+	status.Ready = !exchangeBlocked
 	c.mu.Lock()
 	c.stats.Applied += int64(status.Applied)
 	c.mu.Unlock()
@@ -1221,6 +1241,107 @@ func (c *Controller) Ready(ctx context.Context) error {
 }
 
 // desiredUser maps the frozen projection onto the renderer's input.
+func desiredExchange(ex *policy.ExchangeProjection) *desired.Exchange {
+	if ex == nil {
+		return nil
+	}
+	return &desired.Exchange{StorageID: ex.StorageID, Claim: ex.Claim, PosixUID: ex.PosixUID,
+		CapacityBytes: ex.CapacityBytes, Generation: ex.Generation, Phase: ex.Phase,
+		PVCUID: ex.PVCUID, VolumeHandle: ex.VolumeHandle}
+}
+
+func (c *Controller) verifyExchange(ctx context.Context, user policy.User) error {
+	ex := user.Exchange
+	if ex == nil {
+		return nil
+	}
+	if user.Home.UID != nil && *user.Home.UID != ex.PosixUID {
+		return fmt.Errorf("exchange posix uid does not match the Home uid")
+	}
+	pvc, found, err := c.Client.GetObject(ctx, project.PVClaimResource, user.Namespace, ex.Claim)
+	if err != nil {
+		return fmt.Errorf("read exchange claim: %w", err)
+	}
+	if !found {
+		return fmt.Errorf("exchange claim %q is missing", ex.Claim)
+	}
+	if stringValue(nestedMap(pvc, "metadata")["uid"]) != ex.PVCUID {
+		return fmt.Errorf("exchange claim UID does not match the observed binding")
+	}
+	pvcMeta := nestedMap(pvc, "metadata")
+	if owner := stringValue(nestedMap(pvcMeta, "labels")[project.OwnerIDLabel]); owner != user.UserID {
+		return fmt.Errorf("exchange claim owner label does not match")
+	}
+	if storageID := stringValue(nestedMap(pvcMeta, "annotations")[project.ExchangeStorageAnno]); storageID != ex.StorageID {
+		return fmt.Errorf("exchange claim storage-id annotation does not match")
+	}
+	spec := nestedMap(pvc, "spec")
+	if stringValue(spec["storageClassName"]) != project.ExchangeStorageClass ||
+		!containsString(spec["accessModes"], "ReadWriteMany") {
+		return fmt.Errorf("exchange claim is not the Longhorn RWX class")
+	}
+	pvName := stringValue(spec["volumeName"])
+	if !strings.HasPrefix(pvName, "pvc-") {
+		return fmt.Errorf("exchange claim must bind a dynamic pvc-* PV")
+	}
+	if phase := stringValue(nestedMap(pvc, "status")["phase"]); phase != "Bound" {
+		return fmt.Errorf("exchange claim is not Bound")
+	}
+	resources := nestedMap(nestedMap(pvc, "spec"), "resources")
+	requests := nestedMap(resources, "requests")
+	capacityRaw := stringValue(requests["storage"])
+	if capacityRaw == "" {
+		return fmt.Errorf("exchange claim capacity is missing")
+	}
+	if capBytes, err := project.ParseMemoryBytes(capacityRaw); err != nil || capBytes != desired.ExchangeCapacityBytes {
+		return fmt.Errorf("exchange claim capacity is not %d bytes", desired.ExchangeCapacityBytes)
+	}
+	pv, found, err := c.Client.GetObject(ctx, project.PVResource, "", pvName)
+	if err != nil {
+		return fmt.Errorf("read exchange PV: %w", err)
+	}
+	if !found || stringValue(nestedMap(pv, "metadata")["name"]) != pvName {
+		return fmt.Errorf("exchange PV %q is missing", pvName)
+	}
+	pvSpec := nestedMap(pv, "spec")
+	claimRef := nestedMap(pvSpec, "claimRef")
+	if stringValue(claimRef["namespace"]) != user.Namespace || stringValue(claimRef["name"]) != ex.Claim ||
+		stringValue(claimRef["uid"]) != ex.PVCUID {
+		return fmt.Errorf("exchange PV claimRef does not match the current claim")
+	}
+	if stringValue(pvSpec["storageClassName"]) != project.ExchangeStorageClass ||
+		stringValue(pvSpec["persistentVolumeReclaimPolicy"]) != "Retain" ||
+		!containsString(pvSpec["accessModes"], "ReadWriteMany") {
+		return fmt.Errorf("exchange PV is not a Retain RWX exchange volume")
+	}
+	csi := nestedMap(pvSpec, "csi")
+	if stringValue(csi["driver"]) != "driver.longhorn.io" || stringValue(csi["volumeHandle"]) != ex.VolumeHandle {
+		return fmt.Errorf("exchange PV CSI binding does not match")
+	}
+	if capBytes, err := project.ParseMemoryBytes(stringValue(nestedMap(pvSpec, "capacity")["storage"])); err != nil || capBytes != desired.ExchangeCapacityBytes {
+		return fmt.Errorf("exchange PV capacity is not %d bytes", desired.ExchangeCapacityBytes)
+	}
+	return nil
+}
+
+func (c *Controller) exchangeMountState(ctx context.Context, user policy.User) (string, error) {
+	pods, err := c.Client.ListObjects(ctx, project.PodResource, user.Namespace, "")
+	if err != nil {
+		return "", err
+	}
+	for _, pod := range pods {
+		volumes, _ := nestedMap(pod, "spec")["volumes"].([]any)
+		for _, raw := range volumes {
+			volume, _ := raw.(map[string]any)
+			claimRef, _ := volume["persistentVolumeClaim"].(map[string]any)
+			if stringValue(claimRef["claimName"]) == user.Exchange.Claim {
+				return "old-mount-present", nil
+			}
+		}
+	}
+	return "old-mount-absent", nil
+}
+
 func desiredUser(user policy.User) desired.User {
 	q := user.Quota
 	return desired.User{
@@ -1247,6 +1368,7 @@ func desiredUser(user policy.User) desired.User {
 			BackupFrequency: user.Home.BackupFrequency},
 		Scratch:            desired.Scratch{StorageClass: user.Scratch.StorageClass, MaxGiB: user.Scratch.MaxGiB},
 		SSD:                desiredSSD(user.SSD),
+		Exchange:           desiredExchange(user.Exchange),
 		PublicVolumeClaims: user.PublicVolumeClaims,
 	}
 }

@@ -1,0 +1,234 @@
+# R50 W4 · 我的实验文件 WebDAV 服务
+
+这是 R50 个人实验文件试点的 W4 候选，**默认关闭**。它只新增本目录；没有论文、门户、
+工作区模板、NAS、Nextcloud 生产实例或线上配置改动。服务每人一个单副本 Pod，在本人
+`coder-u-<coder_uuid>` 命名空间挂载本人的 `exchange-<storage_id>` PVC 到 `/data`，
+只提供 HTTPS WebDAV。Nextcloud 只挂一个名为“我的实验文件”的 external storage。
+
+## 目录与接口
+
+- `cmd/exchange-dav/`：静态 Go HTTPS WebDAV 二进制，使用本地缓存的
+  `golang.org/x/net/webdav`，不手写 DAV 协议。
+- `internal/exchange/`：严格 Basic 凭据、generation 撤销、挂载门、文件系统限制、
+  临时文件原子发布和 HTTPS 服务。
+- `tools/exchange_ctl.py`：绑定/卷几何校验、默认关闭的 plan/credential 生成、
+  PVC/PV/Pod 观察核验、轮换、撤销和快照回滚。
+- `tools/nextcloud_external.py`：一次性临时 Nextcloud 的 `files_external` apply/
+  verify/refresh/remove；不记录明文凭据。
+- `test-local.sh`：依赖检查、Go 测试、构建、隔离协议与临时 Nextcloud 联调。
+- `tests/fixtures.json`：从共享的两人合成夹具复制；不改中央。
+- `examples/options.{active,disabled}.json` 与 `examples/fixture-nc-1/`：接口和候选
+  manifest 样例（样例没有凭据文件，必须由受控发布器生成）。
+
+### 固定 URL 与路径
+
+绑定 `storage_id`、`coder_uuid`、`nc_uid`、`posix_uid`、`enabled`、`generation`
+来自 W2。服务 URL 固定为：
+
+```
+https://exchange-dav-<storage_id>.<namespace>.svc:8443/<nc_uid>/<storage_id>/
+```
+
+`<namespace>` 固定为 `coder-u-<coder_uuid>`。Nextcloud plan 的 `host` 是
+`https://exchange-dav-…:8443/<nc_uid>`，`root` 是 `/<storage_id>`；`service.dav_url`
+与 `nextcloud.host/root` 都在 `verify` 中逐字节检查。不可传 `/`、别的用户根或多级
+根。`host` 含 scheme，对应 R49 plan 的 `webdav` 风格；实际 Nextcloud backend 使用
+`dav`，plan 同时记录 `nextcloud_backend: dav`。
+
+### 严格开关与默认关闭
+
+`enabled`、`tls_verify`、`enable_sharing`、`readonly` 必须是 JSON 布尔值，字符串
+`"true"`、整数和省略语义不会被当成 true。`enabled` 默认 false；只有显式 true 才生成
+auth、Nextcloud 凭据和 manifest。`tls_verify` 必须 true、`enable_sharing` 必须 false、
+`readonly` 必须 false，否则在有 `enabled` 时拒绝。`filesystem_check_changes` 必须是
+整数 1（也接受 0/2，但本候选默认/样例为 1）。`cloud_pod_labels` 是必填的
+“已核对”标签集合，样例取中央只读脚本中的 `app: nextcloud`；发布前必须用
+`verify --cloud-pod-json` 或统筹现场 Pod 标签复核，不能把它当成已验证的集群事实。
+
+`examples/options.active.json` 的镜像摘要 `REPLACE_WITH_BUILT_IMAGE_DIGEST` 是占位符；
+受控发布器必须替换为实际非特权镜像摘要。样例 manifest 不得直接 apply。
+
+## 服务安全边界
+
+- `/data` 必须是 `/proc/self/mountinfo` 中的**精确挂载点**，且为实际目录而不是
+  符号链接；`--expected-fstype`/`--expected-source` 可在 W1 证据明确时进一步约束。
+  启动会做写入探测；挂载门、写入探测、TLS 证书有效性和 SAN 校验任一失败即退出，
+  不监听端口。`--expected-uid` 在 manifest 中设置，和 Pod `runAsUser` 对齐。
+- 只能通过每个 Pod 自己的 auth 文件获得 Basic 凭据；auth 文件只存每次 generation
+  的 SHA-256，明文凭据只在控制端模式 0600 的 `nextcloud-credential.json`，随后交给
+  Nextcloud OCC。凭据不进入日志、用户工作区、plan、manifest 或业务模板。
+- 每个请求重新读取 auth 文件；generation 变化立即拒绝。上传流每读一块都检查，撤销
+  时 in-flight 上传以错误结束且不发布最终文件。`/healthz` 在 auth disabled 时返回
+  503，便于撤销核验。
+- 文件系统逐级 `Lstat`：拒绝路径 `..`、绝对/反斜杠/空段、保留临时名、任何符号链接
+  （包括跨根链接）和特殊文件（FIFO/socket/设备）。读目录时过滤隐藏临时文件和特殊项。
+- PUT/COPY 写入与目标同目录的隐藏 `.w4-exchange-upload-*.part`；只有完整 body、
+  Content-Length 匹配、请求 context 未取消且 generation 仍当前时才 `fsync` + 原子
+  rename。断线、处理中途关闭、关闭服务或启动残留都不得形成最终文件；启动会清理
+  隐藏残留。目录改名、MOVE Overwrite:F 冲突和并发同名的 DAV 临时锁冲突均按标准
+  WebDAV 返回 412/423。标准 PUT 对已存在文件是原子替换（Nextcloud 文件编辑所需）；
+  R49 Python 文件系统的 no-replace 建议不作为此真实 WebDAV 端点的协议语义，原子性、
+  无半文件和锁冲突由本轮测试覆盖。此差异在报告中单列。
+- TLS 最低 1.2；只加载显式证书文件，检查证书有效期和 SAN；Nextcloud plan
+  `secure=true`、`tls_verify=true`，未提供关闭验证的配置。生产需要把站点/内部 CA
+  放到 Nextcloud 证书信任和本 Service 的 TLS Secret 中；临时测试用一次性 CA，绝不
+  使用真实凭据。
+- 服务无 outbound 需求；NetworkPolicy 对 DAV Pod 允许 cloud 源到 8443，并无 egress
+  规则。`lab-cloud` 侧只增加 cloud Pod 到特定 DAV Pod/8443 的 egress。两边的选择器
+  都包含 `app=lab-exchange-dav` 与 `lab.example/storage-id`/cloud 的实际标签。没有
+  修改任何既有 default-deny 或其他 policy。
+
+### 受控发布器边界
+
+Deployment 名称必须是 `exchange-dav-<storage_id>`，Pod 标签固定为
+`app=lab-exchange-dav`、`lab.example/storage-id=<storage_id>`，并带当前可信
+`lab.example/exchange-generation=<十进制字符串>`；原 generation 注解保留。
+Deployment/Service/NetworkPolicy 的稳定选择器仍是前两个标签，代次不进入任何 selector，
+以便 Service/网络策略继续选中 Pod。`verify` 同时检查 Pod 模板标签、注解和选择器。
+Service 选择器使用同一稳定标签；Pod 的额外 generation 标签不影响匹配。
+`automountServiceAccountToken: false`，无 `hostPath`、无 hostNetwork、无 privileged，
+容器只 drop ALL、read-only root、非 root UID/GID=本人的 `posix_uid`，资源为
+requests 50m/64Mi/64Mi、limits 250m/256Mi/128Mi，单副本、Recreate，仅挂本人 PVC 和
+两个只读 Secret（auth/TLS）。W1 负责独立卷/绑定证据；W3 的准入必须使普通工作区不能
+创建同名 Service/带这些标签的 Pod、不能使用他人卷或读取 auth Secret；本模块不修改
+W3。当前没有真实集群标签验收，发布前需用提供的 Pod JSON 核验工具复核。
+
+## 构建与启动
+
+```bash
+export PATH=/home/jay1an/coder/tools/go/bin:/home/jay1an/coder/toolchain/bin:$PATH
+export GOPROXY=off GOTOOLCHAIN=local
+CGO_ENABLED=0 go build -trimpath -o bin/exchange-dav ./cmd/exchange-dav
+docker build -t lab.local/lab-exchange-dav:local .
+```
+
+`Dockerfile` 使用 `FROM scratch`，二进制静态编译，默认非 root UID 65532；Pod 的
+`securityContext.runAsUser/runAsGroup` 会覆盖为绑定本人的 POSIX UID。镜像构建前先
+核对本地 Go 缓存/架构；不下载镜像或依赖。无 shell、无包管理器、无 setuid。
+
+manifest 里以 `args` 传入：`--listen=:8443`、`--data-dir=/data`、auth/TLS 路径、
+`--expected-uid=<posix_uid>`。可选 `--expected-fstype`/`--expected-source` 只在 W1
+卷证据明确时设置。测试用 `--mountinfo-file` 必须显式设置
+`W4_EXCHANGE_TEST_MOUNTINFO=1`；生产 Deployment 不设置。
+
+## 生成、核验、撤销、回滚
+
+所有命令在云候选目录运行；`python3 -IB`。`C` 默认中央只读树，`QA_DIR` 为现有中央
+隔离 Nextcloud 缓存。
+
+```bash
+# 默认关闭：写禁用 plan，不生成 auth/manifest
+python3 -IB tools/exchange_ctl.py render --fixtures tests/fixtures.json \
+  --storage-id 11111111111111111111111111111111 \
+  --options examples/options.disabled.json --out /tmp/w4-disabled
+
+# 启用候选；options 必须 enabled/tls_verify 严格 true/false
+python3 -IB tools/exchange_ctl.py render --fixtures tests/fixtures.json \
+  --storage-id 11111111111111111111111111111111 \
+  --options examples/options.active.json --out /tmp/w4-state
+python3 -IB tools/exchange_ctl.py verify --state /tmp/w4-state \
+  --fixtures tests/fixtures.json \
+  [--pvc-json pvc.json --pv-json pv.json --cloud-pod-json cloud-pod.json]
+python3 -IB tools/exchange_ctl.py rotate --state /tmp/w4-state
+python3 -IB tools/exchange_ctl.py revoke --state /tmp/w4-state
+python3 -IB tools/exchange_ctl.py rollback --state /tmp/w4-state --to-generation 1
+```
+
+- `verify` 检查 fixture/ready、claim、UID、容量 10 GiB、canonical URL、root、TLS/共享/
+  readonly 布尔、auth 只有 hash、凭据文件 0600、manifest 的安全与最小资源；传 PVC/PV
+  时还必须核对 PVC UID、Bound、class、RWX、PV claimRef UID、`driver.longhorn.io`、
+  `volumeHandle`、Retain；传 Pod JSON 时核对实际 cloud 标签。
+- `revoke` 推进 generation、将 auth 置 disabled、移除控制端明文凭据、保留 PVC/数据，
+  写明确处置 action 和上一代快照；它不删除卷、不触碰 home/论文/公共库。Nextcloud
+  mount 以 `nextcloud_external.py remove` 删除；旧凭据、生成中的上传和运行中会话在
+  Go 侧立即拒绝/丢弃。`rollback` 显式恢复指定已保存 generation，不隐式恢复权限。
+- Nextcloud 操作（在受控 Nextcloud 服务器上）：
+
+```bash
+python3 -IB tools/nextcloud_external.py --php /path/php --occ /path/nextcloud/occ \
+  apply --state /tmp/w4-state
+# apply -> verify -> refresh -> remove
+python3 -IB tools/nextcloud_external.py ... verify --state /tmp/w4-state
+python3 -IB tools/nextcloud_external.py ... refresh --state /tmp/w4-state
+python3 -IB tools/nextcloud_external.py ... remove --state /tmp/w4-state
+```
+
+- mount 以系统 external storage 创建，`applicable_users` 恰好是绑定本人的 Nextcloud
+  UID，`applicable_groups=[]`，名称固定“我的实验文件”；不创建分享。apply 只把密码
+  作为受控 OCC 的瞬时参数，代码不打印/不写日志；随后设置 `readonly=false`、
+  `enable_sharing=false`、`filesystem_check_changes=1`，并执行一次 `files:scan`。
+- `verify` 回读 backend 为 DAV、password auth、host/root、HTTPS、share/readonly
+  选项、applicable 用户；`refresh` 执行一次受控 `files:scan` 并返回耗时。生产
+  Nextcloud 的 CA 信任需按站点配置，测试用临时 CA；不得关闭 TLS 验证。
+- 删除按“挂载名+绑定用户”定位，不误删其他用户的同名“我的实验文件”；删除后回读
+  确认不存在。若挂载存在但无法回读/定位，按失败处理，不把它当成已撤销。
+
+## 测试
+
+```bash
+cd deploy/coder-candidate/r50/cloud
+bash test-local.sh
+# 另按任务要求：
+go test ./... -count=1
+```
+
+`test-local.sh` 检查 Go、Python、PyYAML/requests、openssl、curl、临时 Nextcloud 缓存；
+离线 `GOPROXY=off GOTOOLCHAIN=local`；跑 Go 单测、构建，再跑 Python 单测/协议/临时
+Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、数据目录和 Pod 配置，
+`finally`/tearDown 清理，脚本退出时删除生成的二进制。未下载依赖。
+
+覆盖：
+
+- 真实 loopback HTTPS：OPTIONS、PROPFIND、GET、PUT、MOVE、DELETE；4 MiB 流式读写；
+  MOVE Overwrite:F 412、并发同名 DAV 临时锁 423 且最终文件完整；目录改名；断线半
+  上传；SIGKILL 中途关闭后重启无最终文件/无残留；generation 轮换时 in-flight 上传
+  不发布；旧凭据 401；FIFO、跨根 symlink 拒绝；两服务/两账号隔离；默认挂载门拒绝
+  非挂载目录。
+- Go 单测覆盖严格 auth JSON、generation、挂载解析/精确匹配、路径穿越、symlink、
+  FIFO、目录 rename、临时文件清理、半上传和撤销。
+- 临时 Nextcloud 34.0.6（central `integration_test.Case`，只读仓库/缓存，不改中央
+  文件）：创建 `nc-1`/`nc-2` 合成账号；用临时 CA、`curl.cainfo`、临时 SQLite；挂载
+  “我的实验文件”，验证只有绑定用户看见；workspace 写入 → OCC refresh → Nextcloud
+  读回（目标 <30 秒）；Nextcloud 写 → 工作区侧可见；撤销 generation 后旧挂载访问
+  被拒、health 503、删除挂载后入口消失、PVC 数据保留；rollback 后重新挂载和读取。
+  临时 Nextcloud 夹具只按测试目的启用 `allow_local_remote_servers`、导入临时 CA 到
+  其信任存储、设置临时 `default_certificates_bundle_path`，并给 PHP 进程加
+  `curl.cainfo` 后重启；没有设置 `verify=false`，生产 CA 仍需现场配置。实测不在
+  手工 scan 前直接读 Nextcloud 已返回 200，随后 refresh 工具 `files:scan` 为
+  0.25 秒（目标 30 秒）。
+- 当前测试没有真实集群、Longhorn NFS、真实 Nextcloud 数据库/凭据、真实 OIDC、
+  跨节点一致性、卷满、备份恢复或生产 CA；`--mountinfo-file` 成功路径是隔离
+  mountinfo 夹具；真实 NFS 挂载门和 W3 准入由统筹现场验收。
+
+## 依赖与失败边界
+
+- 依赖 W2 的身份/撤权（`fixtures.json` 的六字段、enabled、单调 generation）；W4
+  不自行创建绑定或读取学生自报。
+- 依赖 W1 的 `exchange-<storage_id>` PVC/PV（class `lab-exchange-longhorn`、两副本、
+  Retain、10 GiB、RWX、CSI `driver.longhorn.io`、真实 PVC UID/claimRef UID/
+  volumeHandle）。本模块只读观察并核验，不创建/删除卷；`verify` 的 PVC/PV 输入是
+  显式合成样例，真实对象由 W1 提供。
+- 依赖 W3 的配额、工作区 `/exchange` 挂载、准入与撤销动作；普通工作区不能伪造 DAV
+  标签/使用他人 PVC/读取 auth Secret。没有 W3 准入和真实卷证据时，本候选不能宣称
+  已完成生产接入。
+- 失败时：服务启动门失败不监听；TLS/挂载/证书错误退出；上传永不发布半文件；凭据
+  轮换/撤销旧请求被拒；Nextcloud 工具无法回读挂载即报错；`test-local.sh` 缺依赖或
+  隔离 Nextcloud 缓存时退出 2，不会把跳过当成通过。
+
+## 回退
+
+1. 停止写：先删除 Nextcloud external storage（`nextcloud_external.py remove`），
+   并将 auth 置 disabled/推进 generation（`exchange_ctl.py revoke`）；核验 Nextcloud
+   入口消失、旧访问 401、health 503。
+2. 受控删除该用户的 DAV Deployment/Service 与两个 NetworkPolicy；**保留** PVC、
+   PV、数据与备份，不改 home/Documents/论文/公共库。必要时回滚到上一代 auth/mount
+   快照（`rollback` + 重新 apply），但须按当前撤权状态显式决定，不能自动恢复权限。
+3. 该模块默认关闭，旧用户不生成 plan/manifest、不创建 mount；不存在全局开关或
+   跨用户总目录。W3 的删除/停机流程仍负责工作区侧 `/exchange` 挂载处理。
+
+## 未实测范围
+
+真实双节点 Longhorn RWX/NFS、跨节点一致性和刷新、真实 Kubernetes admission/RBAC、
+真实 cloud Pod 标签与 NetworkPolicy 生效、真实 Nextcloud CA/数据库/凭据、真实账号、
+生产卷满/备份恢复/凭据轮换/服务重建、其他 DAV 客户端与浏览器 UI 重排。以上由统筹
+现场验收，不以本模块的合成/回环证据声称通过。

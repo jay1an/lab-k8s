@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "tls_verify": true,
+  "enable_sharing": false,
+  "readonly": false,
+  "filesystem_check_changes": 1,
+  "cloud_namespace": "lab-cloud",
+  "cloud_pod_labels": {
+    "app": "nextcloud"
+  },
+  "image": "lab.local/lab-exchange-dav@sha256:REPLACE_WITH_BUILT_IMAGE_DIGEST"
+}

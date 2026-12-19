@@ -49,22 +49,35 @@ var (
 // ManagedByLabel+OwnerIDLabel together with the namespace-bound provisioner
 // RoleBinding; neither value is settable from a workspace template parameter.
 const (
-	ManagedByLabel   = "lab.example/managed-by"
-	ManagedByValue   = "lab-runtime"
-	OwnerIDLabel     = "lab.example/owner-id"
-	OwnerTierLabel   = "lab.example/owner-tier"
-	QuotaHashLabel   = "lab.example/quota-hash"
-	SuspendedLabel   = "lab.example/suspended"
-	RetiredLabel     = "lab.example/retired"
-	PartOfLabel      = "app.kubernetes.io/part-of"
-	PartOfValue      = "lab-coder"
-	WorkspaceIDLabel = "lab.example/workspace-id"
-	HomeClaimAnno    = "lab.example/home-claim"
-	ScratchClassAnno = "lab.example/scratch-storage-class"
-	WorkspaceIDsAnno = "lab.example/workspace-ids"
-	RevisionAnno     = "lab.example/revision"
-	HomeReadyAnno    = "lab.example/home-ready"
-	GeneratedAtAnno  = "lab.example/generated-at"
+	ManagedByLabel           = "lab.example/managed-by"
+	ManagedByValue           = "lab-runtime"
+	OwnerIDLabel             = "lab.example/owner-id"
+	OwnerTierLabel           = "lab.example/owner-tier"
+	QuotaHashLabel           = "lab.example/quota-hash"
+	SuspendedLabel           = "lab.example/suspended"
+	RetiredLabel             = "lab.example/retired"
+	PartOfLabel              = "app.kubernetes.io/part-of"
+	PartOfValue              = "lab-coder"
+	WorkspaceIDLabel         = "lab.example/workspace-id"
+	HomeClaimAnno            = "lab.example/home-claim"
+	ScratchClassAnno         = "lab.example/scratch-storage-class"
+	WorkspaceIDsAnno         = "lab.example/workspace-ids"
+	RevisionAnno             = "lab.example/revision"
+	HomeReadyAnno            = "lab.example/home-ready"
+	GeneratedAtAnno          = "lab.example/generated-at"
+	ExchangeStorageAnno      = "lab.example/exchange-storage-id"
+	ExchangeClaimAnno        = "lab.example/exchange-claim"
+	ExchangePhaseAnno        = "lab.example/exchange-phase"
+	ExchangeGenerationAnno   = "lab.example/exchange-generation"
+	ExchangeUIDAnno          = "lab.example/exchange-uid"
+	ExchangePVCUIDAnno       = "lab.example/exchange-pvc-uid"
+	ExchangeVolumeHandleAnno = "lab.example/exchange-volume-handle"
+	ExchangeMountStateAnno   = "lab.example/exchange-mount-state"
+	StorageIDLabel           = "lab.example/storage-id"
+	ExchangeGenerationLabel  = "lab.example/exchange-generation"
+	DAVAppLabel              = "app"
+	DAVAppValue              = "lab-exchange-dav"
+	ExchangeStorageClass     = "lab-exchange-longhorn"
 )
 
 // UserObjects returns every object that belongs to one user, in apply order.
@@ -97,6 +110,22 @@ func UserObjects(state *desired.State, user desired.User) []Object {
 	}
 	if ids := user.ActiveWorkspaceIDs(); len(ids) > 0 {
 		annotations[WorkspaceIDsAnno] = strings.Join(ids, ",")
+	}
+	if user.Exchange != nil {
+		annotations[ExchangeStorageAnno] = user.Exchange.StorageID
+		annotations[ExchangeClaimAnno] = user.Exchange.Claim
+		annotations[ExchangePhaseAnno] = user.Exchange.Phase
+		annotations[ExchangeGenerationAnno] = strconv.FormatInt(user.Exchange.Generation, 10)
+		annotations[ExchangeUIDAnno] = strconv.FormatInt(user.Exchange.PosixUID, 10)
+		if user.Exchange.PVCUID != "" {
+			annotations[ExchangePVCUIDAnno] = user.Exchange.PVCUID
+		}
+		if user.Exchange.VolumeHandle != "" {
+			annotations[ExchangeVolumeHandleAnno] = user.Exchange.VolumeHandle
+		}
+		if user.ExchangeMountState != "" {
+			annotations[ExchangeMountStateAnno] = user.ExchangeMountState
+		}
 	}
 
 	objects := []Object{{
@@ -245,16 +274,44 @@ func quotaObject(user desired.User) Object {
 		// A tiny management overhead lets the controlled Home init Pod run for
 		// an owner with no workspace entitlement. Ordinary pods still need a
 		// policy allow decision, so this does not grant user CPU/GPU.
-		hard["pods"] = strconv.Itoa(q.Pods)
+		pods := q.Pods
+		reqCPU, limCPU := q.CPUMillicores, q.CPUMillicores
+		reqMemory, limMemory := q.MemoryBytes, q.MemoryBytes
 		if user.Home.BackendKind == "longhorn" || user.Home.Enforce == "longhorn" {
 			// Management overhead only for the Longhorn init Pod. Ordinary
 			// workspace pods still need a policy allow decision.
-			hard["pods"] = strconv.Itoa(q.Pods + 1)
-			hard["requests.cpu"] = milliCPU(q.CPUMillicores + 50)
-			hard["limits.cpu"] = milliCPU(q.CPUMillicores + 50)
-			hard["requests.memory"] = bytesQuantity(q.MemoryBytes + (64 << 20))
-			hard["limits.memory"] = bytesQuantity(q.MemoryBytes + (64 << 20))
+			pods++
+			reqCPU += 50
+			limCPU += 50
+			reqMemory += 64 << 20
+			limMemory += 64 << 20
 		}
+		if user.Exchange != nil {
+			// One independent single-replica DAV Pod per owner. It is counted
+			// once even when the owner has several workspaces; the workspace
+			// container's own ephemeral request/limit are included in the
+			// ceiling so adding DAV cannot block the existing workload.
+			pods++
+			reqCPU += 50
+			limCPU += 250
+			reqMemory += 64 << 20
+			limMemory += 256 << 20
+			baseReqEph := q.ScratchBytes
+			if baseReqEph < 128<<20 {
+				baseReqEph = 128 << 20
+			}
+			baseLimEph := q.ScratchBytes
+			if baseLimEph < 1<<30 {
+				baseLimEph = 1 << 30
+			}
+			hard["requests.ephemeral-storage"] = bytesQuantity(baseReqEph + (64 << 20))
+			hard["limits.ephemeral-storage"] = bytesQuantity(baseLimEph + (128 << 20))
+		}
+		hard["pods"] = strconv.Itoa(pods)
+		hard["requests.cpu"] = milliCPU(reqCPU)
+		hard["limits.cpu"] = milliCPU(limCPU)
+		hard["requests.memory"] = bytesQuantity(reqMemory)
+		hard["limits.memory"] = bytesQuantity(limMemory)
 		// Home claim plus, when registered, the owner's one personal SSD claim.
 		// The quota counts both claims and the sum of both capacities; additional
 		// workspaces of the same owner never add another claim.
@@ -266,6 +323,10 @@ func quotaObject(user desired.User) Object {
 		if user.SSD != nil && user.SSD.CapacityBytes > 0 {
 			claims++
 			storage += user.SSD.CapacityBytes
+		}
+		if user.Exchange != nil {
+			claims++
+			storage += user.Exchange.CapacityBytes
 		}
 		// Server-approved public models/datasets each reserve one fixed 1Gi
 		// Kubernetes claim request. This is accounting only, not NAS capacity.
@@ -285,7 +346,7 @@ func quotaObject(user desired.User) Object {
 			hard["persistentvolumeclaims"] = "0"
 			hard["requests.storage"] = "0"
 		}
-		if q.ScratchBytes > 0 {
+		if q.ScratchBytes > 0 && user.Exchange == nil {
 			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes)
 		}
 	}

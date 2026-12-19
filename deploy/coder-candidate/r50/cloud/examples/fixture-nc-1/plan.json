@@ -1,0 +1,75 @@
+{
+  "schema": "w4.r50.exchange.plan.v1",
+  "storage_id": "11111111111111111111111111111111",
+  "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+  "binding": {
+    "storage_id": "11111111111111111111111111111111",
+    "coder_uuid": "00000000-0000-4000-8000-000000000001",
+    "nc_uid": "nc-1",
+    "posix_uid": 31011,
+    "enabled": true,
+    "generation": 1
+  },
+  "exchange": {
+    "storage_id": "11111111111111111111111111111111",
+    "claim": "exchange-11111111111111111111111111111111",
+    "posix_uid": 31011,
+    "capacity_bytes": 10737418240,
+    "generation": 1,
+    "phase": "ready",
+    "pvc_uid": "00000000-0000-0000-0000-000000000065",
+    "volume_handle": "pvc-00000000-0000-0000-0000-000000000065"
+  },
+  "service": {
+    "name": "exchange-dav-11111111111111111111111111111111",
+    "port": 8443,
+    "prefix": "/nc-1/11111111111111111111111111111111",
+    "dav_url": "https://exchange-dav-11111111111111111111111111111111.coder-u-00000000-0000-4000-8000-000000000001.svc:8443/nc-1/11111111111111111111111111111111/",
+    "image": "lab.local/lab-exchange-dav@sha256:REPLACE_WITH_BUILT_IMAGE_DIGEST",
+    "uid": 31011,
+    "replicas": 1,
+    "labels": {
+      "app": "lab-exchange-dav",
+      "lab.example/storage-id": "11111111111111111111111111111111"
+    },
+    "auth_secret": "exchange-dav-auth-11111111111111111111111111111111",
+    "tls_secret": "exchange-dav-tls-11111111111111111111111111111111"
+  },
+  "cloud": {
+    "namespace": "lab-cloud",
+    "pod_labels": {
+      "app": "nextcloud"
+    }
+  },
+  "nextcloud": {
+    "name": "我的实验文件",
+    "backend": "webdav",
+    "nextcloud_backend": "dav",
+    "host": "https://exchange-dav-11111111111111111111111111111111.coder-u-00000000-0000-4000-8000-000000000001.svc:8443/nc-1",
+    "root": "/11111111111111111111111111111111",
+    "url": "https://exchange-dav-11111111111111111111111111111111.coder-u-00000000-0000-4000-8000-000000000001.svc:8443/nc-1/11111111111111111111111111111111/",
+    "nc_uid": "nc-1",
+    "credential_ref": "nextcloud-files-external:exchange-dav-11111111111111111111111111111111:g1",
+    "generation": 1,
+    "readonly": false,
+    "enable_sharing": false,
+    "filesystem_check_changes": 1,
+    "secure": true,
+    "tls_verify": true,
+    "auth_mechanism": "server-held",
+    "share_disabled": true,
+    "client_credentials": false,
+    "canonical_base_url": "https://exchange-dav-11111111111111111111111111111111.coder-u-00000000-0000-4000-8000-000000000001.svc:8443/nc-1",
+    "test_only_loopback": false
+  },
+  "generation": 1,
+  "default_off": true,
+  "test_only_backend": false,
+  "enabled": true,
+  "mode": "active",
+  "auth": {
+    "secret": "exchange-dav-auth-11111111111111111111111111111111",
+    "path": "auth.json",
+    "hash_only": true
+  }
+}

@@ -47,6 +47,7 @@ type DesiredStateUser struct {
 	NamespaceReady     bool                `json:"namespace_ready"`
 	PublicVolumeClaims []string            `json:"public_volume_claims"`
 	SSD                *SSDProjection      `json:"ssd,omitempty"`
+	Exchange           *ExchangeProjection `json:"exchange,omitempty"`
 }
 
 type SSDProjection struct {
@@ -118,12 +119,14 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		       h.uid, h.gid, h.project_id, h.registered_at,
 		       h.initialized, COALESCE(bs.enabled,false), COALESCE(bs.frequency,'manual'), h.backend_kind, h.storage_class, h.csi_driver, COALESCE((SELECT t.quota_bytes FROM storage_tasks t WHERE t.coder_user_id=h.coder_user_id
 			   AND t.status IN ('PENDING','LEASED') ORDER BY t.created_at DESC LIMIT 1), h.requested_bytes), h.namespace, h.claim,
-		       COALESCE(ns.ready, false)
+		       COALESCE(ns.ready, false),
+		       e.storage_id, e.claim, e.posix_uid, e.capacity_bytes, e.generation, e.phase, e.pvc_uid, e.volume_handle, e.revision
 		FROM subjects s
 		JOIN budgets b USING (coder_user_id)
 		JOIN ledger l USING (coder_user_id)
 		JOIN homes h USING (coder_user_id)
 		LEFT JOIN namespace_status ns USING (coder_user_id)
+		LEFT JOIN exchange_bindings e ON e.coder_user_id = s.coder_user_id
 		LEFT JOIN home_backup_settings bs ON bs.owner_id = h.coder_user_id
 		ORDER BY s.created_at`)
 	if err != nil {
@@ -142,6 +145,8 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		var backupFrequency string
 		var backendKind, storageClass, csiDriver, homeNamespace, homeClaim string
 		var requestedBytes *int64
+		var exStorageID, exClaim, exPhase, exPVC, exHandle *string
+		var exPosix, exCapacity, exGen, exRev *int64
 		var hb model.Budget
 		if err := rows.Scan(&u.UserID, &u.Username, &u.Status, &u.Tier,
 			&hb.CPUMillicores, &hb.MemoryBytes, &hb.GPUStandard, &hb.GPUPremium, &hb.MaxWorkspaces,
@@ -149,7 +154,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
 			&homeUID, &homeGID, &homeProject, &homeRegistered,
 			&homeInitialized, &backupEnabled, &backupFrequency, &backendKind, &storageClass, &csiDriver, &requestedBytes, &homeNamespace, &homeClaim,
-			&u.NamespaceReady); err != nil {
+			&u.NamespaceReady, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{
@@ -241,6 +246,13 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		}
 		if found {
 			u.SSD = &ssd
+		}
+		if exStorageID != nil && *exStorageID != "" {
+			ex := &ExchangeProjection{StorageID: *exStorageID, Claim: derefString(exClaim), PosixUID: int(derefInt64(exPosix)), CapacityBytes: derefInt64(exCapacity), Generation: derefInt64(exGen), Phase: derefString(exPhase), PVCUID: derefString(exPVC), VolumeHandle: derefString(exHandle)}
+			u.Exchange = ex
+			if exRev != nil && *exRev > ds.Revision {
+				ds.Revision = *exRev
+			}
 		}
 		ds.Users = append(ds.Users, u)
 		if u.Revision > ds.Revision {
@@ -442,4 +454,17 @@ func intOrZero(v *int) int64 {
 		return 0
 	}
 	return int64(*v)
+}
+
+func derefString(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+func derefInt64(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+	return *v
 }

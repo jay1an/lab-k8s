@@ -1,0 +1,15 @@
+[Unit]
+Description=Encrypted daily backup for lab exchange Longhorn volumes (DISABLED example)
+After=network-online.target
+RequiresMountsFor=/mnt/backup
+
+[Service]
+Type=oneshot
+# Install only after approved key reference and independent backup target validation.
+# ExecStart=/usr/local/lib/lab-exchange/runner.py backup --root /mnt/backup/exchange --key-file /run/secrets/lab-exchange-backup.key
+ExecStart=/bin/false
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077

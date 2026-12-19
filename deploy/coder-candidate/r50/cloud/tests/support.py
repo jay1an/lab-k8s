@@ -1,0 +1,187 @@
+"""Shared isolated fixture helpers for the W4 R50 WebDAV and Nextcloud tests."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import pathlib
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import time
+
+import requests
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ctl = load_module("exchange_ctl", ROOT / "tools" / "exchange_ctl.py")
+nc = load_module("nextcloud_external", ROOT / "tools" / "nextcloud_external.py")
+
+
+def free_port():
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def make_certs(directory):
+    directory = pathlib.Path(directory)
+    subprocess.run([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(directory / "ca.key"), "-out", str(directory / "ca.crt"),
+        "-days", "2", "-subj", "/CN=W4 Exchange Test CA",
+        "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    config = directory / "server.cnf"
+    config.write_text(
+        "[req]\ndistinguished_name=dn\nreq_extensions=ext\nprompt=no\n"
+        "[dn]\nCN=localhost\n[ext]\nsubjectAltName=@alt\n"
+        "[alt]\nDNS.1=localhost\nIP.1=127.0.0.1\n"
+    )
+    subprocess.run([
+        "openssl", "req", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(directory / "server.key"), "-out", str(directory / "server.csr"),
+        "-config", str(config),
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([
+        "openssl", "x509", "-req", "-in", str(directory / "server.csr"),
+        "-CA", str(directory / "ca.crt"), "-CAkey", str(directory / "ca.key"),
+        "-CAcreateserial", "-out", str(directory / "server.crt"), "-days", "2",
+        "-extfile", str(config), "-extensions", "ext",
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return directory / "ca.crt", directory / "server.crt", directory / "server.key"
+
+
+def trust_bundle(ca_path, destination):
+    system = "/etc/ssl/certs/ca-certificates.crt"
+    if not pathlib.Path(system).is_file():
+        system = ssl.get_default_verify_paths().cafile
+    if not system or not pathlib.Path(system).is_file():
+        raise RuntimeError("system CA bundle is unavailable")
+    pathlib.Path(destination).write_bytes(pathlib.Path(system).read_bytes() + b"\n" + pathlib.Path(ca_path).read_bytes())
+    return pathlib.Path(destination)
+
+
+def mountinfo(data_dir, destination):
+    pathlib.Path(destination).write_text(
+        "100 1 0:50 / %s rw,relatime - nfs4 127.0.0.1:/pvc-w4-test rw\n" % data_dir
+    )
+    return pathlib.Path(destination)
+
+
+def make_state(workdir, fixture_path, storage_id, *, options_path=None, extra_options=None, test_base=None):
+    workdir = pathlib.Path(workdir)
+    base = json.loads((ROOT / "examples" / "options.active.json").read_text())
+    if options_path:
+        base = json.loads(pathlib.Path(options_path).read_text())
+    base.update(extra_options or {})
+    if test_base:
+        base["test_nextcloud_base_url"] = test_base
+    options = workdir / "options.json"
+    options.write_text(json.dumps(base))
+    state = workdir / "state"
+    previous = os.environ.get("W4_EXCHANGE_TEST_MODE")
+    if test_base:
+        os.environ["W4_EXCHANGE_TEST_MODE"] = "1"
+    try:
+        ctl.render_state(fixture_path, storage_id, options, state)
+    finally:
+        if test_base:
+            if previous is None:
+                os.environ.pop("W4_EXCHANGE_TEST_MODE", None)
+            else:
+                os.environ["W4_EXCHANGE_TEST_MODE"] = previous
+    return state
+
+
+class Service:
+    def __init__(self, workdir, state, data_dir, ca_path, cert_path, key_path, log_name="service.log", port=None):
+        self.workdir = pathlib.Path(workdir)
+        self.state = pathlib.Path(state)
+        self.data = pathlib.Path(data_dir)
+        self.ca = pathlib.Path(ca_path)
+        self.cert = pathlib.Path(cert_path)
+        self.key = pathlib.Path(key_path)
+        self.port = port or free_port()
+        self.log = self.workdir / log_name
+        self.proc = None
+        self._log_handle = None
+        self.prefix = "/" + json.loads((self.state / "auth.json").read_text())["nc_uid"] + "/" + json.loads((self.state / "auth.json").read_text())["storage_id"]
+        self.username = json.loads((self.state / "nextcloud-credential.json").read_text())["username"]
+        self.password = json.loads((self.state / "nextcloud-credential.json").read_text())["password"]
+        self.base = "https://127.0.0.1:%d" % self.port
+        self.base_url = self.base + self.prefix + "/"
+
+    def start(self, *, mountinfo_override=True):
+        self.data.mkdir(parents=True, exist_ok=True)
+        info = mountinfo(self.data, self.workdir / ("mountinfo-" + str(self.port)))
+        binary = pathlib.Path(os.environ.get("W4_EXCHANGE_BIN", str(ROOT / "bin" / "exchange-dav")))
+        env = dict(os.environ)
+        args = [
+            str(binary), "--listen=127.0.0.1:%d" % self.port,
+            "--data-dir=" + str(self.data), "--auth-file=" + str(self.state / "auth.json"),
+            "--tls-cert=" + str(self.cert), "--tls-key=" + str(self.key),
+            "--mountinfo-file=" + str(info),
+        ]
+        if mountinfo_override:
+            env["W4_EXCHANGE_TEST_MOUNTINFO"] = "1"
+        self._log_handle = self.log.open("ab")
+        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=self._log_handle, env=env)
+        for _ in range(150):
+            if self.proc.poll() is not None:
+                self._close_log()
+                raise RuntimeError("exchange-dav exited early: " + self.log.read_text(errors="replace")[-1000:])
+            try:
+                response = requests.get(self.base + "/healthz", verify=str(self.ca), timeout=1)
+                if response.status_code == 200:
+                    return self
+            except Exception:
+                pass
+            time.sleep(0.1)
+        self.stop(kill=True)
+        raise RuntimeError("exchange-dav did not become healthy")
+
+    def stop(self, kill=False):
+        if self.proc and self.proc.poll() is None:
+            if kill:
+                self.proc.kill()
+            else:
+                self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except Exception:
+                self.proc.kill()
+        self._close_log()
+        self.proc = None
+
+    def _close_log(self):
+        if self._log_handle is not None:
+            self._log_handle.close()
+            self._log_handle = None
+
+    def verify(self):
+        return str(self.ca)
+
+    def auth(self):
+        return (self.username, self.password)
+
+
+def temp_workspace(prefix="w4-r50-"):
+    return pathlib.Path(tempfile.mkdtemp(prefix=prefix))
+
+
+def cleanup(path):
+    shutil.rmtree(path, ignore_errors=True)

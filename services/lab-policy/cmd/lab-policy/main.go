@@ -147,6 +147,16 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	exchangeEnabled := false
+	if raw, ok := os.LookupEnv("LAB_POLICY_EXCHANGE_ENABLED"); ok && raw != "" {
+		switch raw {
+		case "true":
+			exchangeEnabled = true
+		case "false":
+		default:
+			return errors.New("LAB_POLICY_EXCHANGE_ENABLED must be strict true or false")
+		}
+	}
 	srv := &httpapi.Server{
 		Resources:             resourceReader,
 		Store:                 st,
@@ -167,6 +177,7 @@ func run(logger *slog.Logger) error {
 		CoderAppHostname:      os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
 		Workspaces:            workspaceReader,
 		Logger:                logger,
+		ExchangeEnabled:       exchangeEnabled,
 	}
 
 	if raw := os.Getenv("LAB_POLICY_SSD_SYNC_INTERVAL"); raw != "" {

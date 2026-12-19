@@ -65,16 +65,19 @@ type Coder struct {
 // namespace. HomeReady is reported separately from namespace readiness: a new
 // account gets a safe namespace and zero compute quota before any home exists.
 type User struct {
-	UserID             string      `json:"user_id"`
-	Username           string      `json:"username"`
-	Status             string      `json:"status"`
-	Tier               string      `json:"tier"`
-	Revision           int64       `json:"revision"`
-	HomeReady          bool        `json:"home_ready"`
-	Quota              Quota       `json:"quota"`
-	Home               Home        `json:"home"`
-	Scratch            Scratch     `json:"scratch"`
-	SSD                *SSD        `json:"ssd,omitempty"`
+	UserID    string    `json:"user_id"`
+	Username  string    `json:"username"`
+	Status    string    `json:"status"`
+	Tier      string    `json:"tier"`
+	Revision  int64     `json:"revision"`
+	HomeReady bool      `json:"home_ready"`
+	Quota     Quota     `json:"quota"`
+	Home      Home      `json:"home"`
+	Scratch   Scratch   `json:"scratch"`
+	SSD       *SSD      `json:"ssd,omitempty"`
+	Exchange  *Exchange `json:"exchange,omitempty"`
+	// ExchangeMountState is controller-observed, never from the wire.
+	ExchangeMountState string      `json:"-"`
 	Workspaces         []Workspace `json:"workspaces"`
 	PublicVolumeClaims []string    `json:"public_volume_claims,omitempty"`
 }
@@ -108,6 +111,71 @@ type Home struct {
 	Initialized     bool   `json:"initialized,omitempty"`
 	BackupEnabled   bool   `json:"backup_enabled,omitempty"`
 	BackupFrequency string `json:"backup_frequency,omitempty"`
+}
+
+// Exchange is the optional per-user Longhorn experiment exchange allocation.
+type Exchange struct {
+	StorageID     string `json:"storage_id"`
+	Claim         string `json:"claim"`
+	PosixUID      int64  `json:"posix_uid"`
+	CapacityBytes int64  `json:"capacity_bytes"`
+	Generation    int64  `json:"generation"`
+	Phase         string `json:"phase"`
+	PVCUID        string `json:"pvc_uid"`
+	VolumeHandle  string `json:"volume_handle"`
+}
+
+const ExchangeCapacityBytes int64 = 10 << 30
+
+// ValidateExchangeName checks the frozen storage/claim derivation.
+func ValidateExchangeName(storageID, claim string) error {
+	if len(storageID) != 32 {
+		return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
+	}
+	for _, c := range storageID {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
+		}
+	}
+	if claim != "exchange-"+storageID {
+		return fmt.Errorf("exchange claim must be exchange-%s", storageID)
+	}
+	return nil
+}
+
+func validateExchange(ex Exchange, u User) error {
+	if err := ValidateExchangeName(ex.StorageID, ex.Claim); err != nil {
+		return err
+	}
+	if ex.PosixUID < 1000 || ex.PosixUID > 2147483646 {
+		return fmt.Errorf("exchange posix_uid is out of range")
+	}
+	if u.Home.UID != 0 && u.Home.UID != ex.PosixUID {
+		return fmt.Errorf("exchange posix_uid does not match the Home uid")
+	}
+	if ex.CapacityBytes != ExchangeCapacityBytes {
+		return fmt.Errorf("exchange capacity_bytes must be %d", ExchangeCapacityBytes)
+	}
+	if ex.Generation < 1 {
+		return fmt.Errorf("exchange generation must be positive")
+	}
+	switch ex.Phase {
+	case "pending":
+		if ex.PVCUID != "" || ex.VolumeHandle != "" {
+			return fmt.Errorf("pending exchange must not carry pvc_uid or volume_handle")
+		}
+	case "ready":
+		if ex.PVCUID == "" || ex.VolumeHandle == "" {
+			return fmt.Errorf("ready exchange must carry pvc_uid and volume_handle")
+		}
+	case "revoked":
+		if (ex.PVCUID == "") != (ex.VolumeHandle == "") {
+			return fmt.Errorf("revoked exchange has partial volume evidence")
+		}
+	default:
+		return fmt.Errorf("unknown exchange phase %q", ex.Phase)
+	}
+	return nil
 }
 
 // SSD is the trusted per-owner SSD space projected for the controller.
@@ -184,6 +252,8 @@ func (s *State) Validate() error {
 	seenUsers := map[string]bool{}
 	seenNames := map[string]bool{}
 	seenClaims := map[string]bool{}
+	seenExchangeStorage := map[string]bool{}
+	seenExchangeClaims := map[string]bool{}
 	for i, u := range s.Users {
 		if err := u.Validate(); err != nil {
 			return fmt.Errorf("users[%d]: %w", i, err)
@@ -199,6 +269,16 @@ func (s *State) Validate() error {
 				return fmt.Errorf("duplicate home claim %q", u.Home.Claim)
 			}
 			seenClaims[u.Home.Claim] = true
+		}
+		if u.Exchange != nil {
+			if seenExchangeStorage[u.Exchange.StorageID] {
+				return fmt.Errorf("duplicate exchange storage_id %s", u.Exchange.StorageID)
+			}
+			if seenExchangeClaims[u.Exchange.Claim] {
+				return fmt.Errorf("duplicate exchange claim %s", u.Exchange.Claim)
+			}
+			seenExchangeStorage[u.Exchange.StorageID] = true
+			seenExchangeClaims[u.Exchange.Claim] = true
 		}
 		seenUsers[u.UserID] = true
 		seenNames[strings.ToLower(u.Username)] = true
@@ -247,6 +327,11 @@ func (u User) Validate() error {
 	if u.Revision < 0 {
 		return fmt.Errorf("revision must not be negative")
 	}
+	if u.Exchange != nil {
+		if err := validateExchange(*u.Exchange, u); err != nil {
+			return err
+		}
+	}
 	for _, w := range u.Workspaces {
 		if !uuidPattern.MatchString(w.ID) {
 			return fmt.Errorf("workspace id %q is not a canonical UUID", w.ID)
@@ -259,15 +344,16 @@ func (u User) Validate() error {
 // without writing a second copy of the business state into Kubernetes.
 func (u User) Hash() string {
 	projected := struct {
-		UserID    string  `json:"user_id"`
-		Status    string  `json:"status"`
-		Tier      string  `json:"tier"`
-		Revision  int64   `json:"revision"`
-		HomeReady bool    `json:"home_ready"`
-		Quota     Quota   `json:"quota"`
-		Home      Home    `json:"home"`
-		Scratch   Scratch `json:"scratch"`
-	}{u.UserID, u.Status, u.Tier, u.Revision, u.HomeReady, u.Quota, u.Home, u.Scratch}
+		UserID    string    `json:"user_id"`
+		Status    string    `json:"status"`
+		Tier      string    `json:"tier"`
+		Revision  int64     `json:"revision"`
+		HomeReady bool      `json:"home_ready"`
+		Quota     Quota     `json:"quota"`
+		Home      Home      `json:"home"`
+		Scratch   Scratch   `json:"scratch"`
+		Exchange  *Exchange `json:"exchange,omitempty"`
+	}{u.UserID, u.Status, u.Tier, u.Revision, u.HomeReady, u.Quota, u.Home, u.Scratch, u.Exchange}
 	raw, _ := json.Marshal(projected)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:8])

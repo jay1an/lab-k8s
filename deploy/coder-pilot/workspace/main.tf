@@ -219,6 +219,12 @@ variable "enable_ssd" {
   default     = false
 }
 
+variable "enable_exchange" {
+  description = "Mount the owner's server-bound R50 Longhorn exchange claim at /exchange. Requires ready trusted helper exchange fields."
+  type        = bool
+  default     = false
+}
+
 variable "jupyter_subdomain" {
   description = "Serve JupyterLab on a wildcard subdomain. The CPU pilot keeps this false and uses the same-origin path proxy."
   type        = bool
@@ -710,13 +716,20 @@ locals {
 
   # Trusted identity comes from the gate (the Lab API's Home registration), not
   # from a hand-maintained map. The map is only kept as a legacy cross-check.
-  home_claim     = local.template_preview ? "coder-template-preview-only" : try(local.gate.home_claim, null)
-  posix_id       = local.template_preview ? 10000 : try(tonumber(local.gate.uid), null)
-  posix_gid      = local.template_preview ? 10000 : try(tonumber(local.gate.gid), null)
-  home_volume    = local.template_preview ? "coder-template-preview-only" : try(local.gate.home_volume, null)
-  build_id       = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.build_id, "")
-  reservation_id = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.reservation_id, "")
-  spec_revision  = local.template_preview ? "1" : try(local.gate.spec_revision, "")
+  home_claim          = local.template_preview ? "coder-template-preview-only" : try(local.gate.home_claim, null)
+  posix_id            = local.template_preview ? 10000 : try(tonumber(local.gate.uid), null)
+  posix_gid           = local.template_preview ? 10000 : try(tonumber(local.gate.gid), null)
+  home_volume         = local.template_preview ? "coder-template-preview-only" : try(local.gate.home_volume, null)
+  build_id            = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.build_id, "")
+  reservation_id      = local.template_preview ? "00000000-0000-4000-8000-000000000000" : try(local.gate.reservation_id, "")
+  spec_revision       = local.template_preview ? "1" : try(local.gate.spec_revision, "")
+  exchange_raw        = local.gate == null ? {} : try(jsondecode(try(local.gate.exchange_json, "")), {})
+  exchange_expected   = var.enable_exchange && local.gate_enabled && !local.template_preview
+  exchange_ready      = local.exchange_expected && try(local.gate.exchange_ready, "false") == "true"
+  exchange_claim      = try(local.gate.exchange_claim, try(local.exchange_raw.claim, ""))
+  exchange_storage_id = try(local.gate.exchange_storage_id, try(local.exchange_raw.storage_id, ""))
+  exchange_generation = try(local.gate.exchange_generation, try(tostring(local.exchange_raw.generation), ""))
+  exchange_enabled    = local.exchange_expected && local.exchange_ready
   # Scratch is intentionally absent from the new-template UI and is always 0.
   # Existing e443 builds with scratch_gib=0 remain compatible; a non-zero old
   # build remains fail-closed under the old guard/Policy, never silently enabled.
@@ -753,7 +766,10 @@ locals {
     "lab.example/build-id"       = local.build_id
     "lab.example/reservation-id" = local.reservation_id
     "lab.example/spec-revision"  = local.spec_revision
-  })
+    }, local.exchange_enabled ? {
+    "lab.example/storage-id"          = local.exchange_storage_id
+    "lab.example/exchange-generation" = local.exchange_generation
+  } : {})
 
   compute = merge({
     cpu    = data.coder_parameter.cpu.value
@@ -830,6 +846,14 @@ resource "kubernetes_deployment_v1" "workspace" {
       condition     = local.template_preview || can(regex("^[A-Za-z0-9][A-Za-z0-9-]*$", local.username))
       error_message = "The Coder username cannot be used as a home directory."
     }
+    precondition {
+      condition = local.template_preview || !local.exchange_enabled || (
+        can(regex("^[0-9a-f]{32}$", local.exchange_storage_id)) &&
+        local.exchange_claim == "exchange-${local.exchange_storage_id}" &&
+        can(tonumber(local.exchange_generation)) && tonumber(local.exchange_generation) > 0
+      )
+      error_message = "Lab policy returned an invalid or non-owned exchange binding."
+    }
   }
 
   metadata {
@@ -857,6 +881,16 @@ resource "kubernetes_deployment_v1" "workspace" {
             name = "ssd"
             persistent_volume_claim {
               claim_name = local.ssd_claim
+              read_only  = false
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = local.exchange_enabled ? [1] : []
+          content {
+            name = "exchange"
+            persistent_volume_claim {
+              claim_name = local.exchange_claim
               read_only  = false
             }
           }
@@ -922,6 +956,14 @@ resource "kubernetes_deployment_v1" "workspace" {
             content {
               name       = "ssd"
               mount_path = "/work"
+              read_only  = false
+            }
+          }
+          dynamic "volume_mount" {
+            for_each = local.exchange_enabled ? [1] : []
+            content {
+              name       = "exchange"
+              mount_path = "/exchange"
               read_only  = false
             }
           }

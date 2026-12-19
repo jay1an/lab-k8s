@@ -42,6 +42,7 @@ const (
 	RulePool              = "pool"
 	RuleFractionalGPU     = "fractional-gpu"
 	RuleUnsupportedVolume = "unsupported-volume"
+	RuleExchangeBinding   = "exchange-binding"
 )
 
 const (
@@ -143,6 +144,9 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 	if c.SSD != nil && c.SSD.Claim != "" {
 		claimAllowlist[c.SSD.Claim] = true
 	}
+	if c.Exchange != nil && c.Exchange.Claim != "" {
+		claimAllowlist[c.Exchange.Claim] = true
+	}
 	classAllowlist := toSet(c.StorageClasses)
 	for i, volume := range spec.Volumes {
 		field := fmt.Sprintf("spec.volumes[%d]", i)
@@ -172,6 +176,10 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 				if !readOnly {
 					add(RuleVolumeClaim, field, "public claim %q must set persistentVolumeClaim.readOnly=true", claim)
 				}
+			}
+			if strings.HasPrefix(claim, "exchange-") && (c.Exchange == nil || c.Exchange.Claim != claim) {
+				add(RuleVolumeClaim, field, "exchange claim %q requires its server-bound exchange constraint", claim)
+				continue
 			}
 			if len(claimAllowlist) > 0 && !claimAllowlist[claim] {
 				add(RuleVolumeClaim, field, "claim %q is not bound to this workspace owner", claim)
@@ -408,6 +416,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 	if w.Replicas != nil && *w.Replicas > 1 {
 		add(RuleReplicaStrategy, "spec.replicas", "a workspace runs exactly one pod; replicas=%d would double-book the budget", *w.Replicas)
 	}
+	out = append(out, exchangeViolations(w, c)...)
 	if w.Kind == "Deployment" {
 		switch w.Strategy {
 		case "", "Recreate":

@@ -58,6 +58,19 @@ type HomeProjection struct {
 	BackupFrequency string `json:"backup_frequency,omitempty"`
 }
 
+// ExchangeProjection is the optional per-user Longhorn experiment-exchange
+// allocation. Absence means the legacy protocol and no exchange entitlement.
+type ExchangeProjection struct {
+	StorageID     string `json:"storage_id"`
+	Claim         string `json:"claim"`
+	PosixUID      int64  `json:"posix_uid"`
+	CapacityBytes int64  `json:"capacity_bytes"`
+	Generation    int64  `json:"generation"`
+	Phase         string `json:"phase"`
+	PVCUID        string `json:"pvc_uid"`
+	VolumeHandle  string `json:"volume_handle"`
+}
+
 // ScratchProjection is disabled until the supply chain is verified.
 type ScratchProjection struct {
 	Enabled      bool   `json:"enabled"`
@@ -112,6 +125,7 @@ type User struct {
 	Home               HomeProjection        `json:"home"`
 	Scratch            ScratchProjection     `json:"scratch"`
 	SSD                *SSDProjection        `json:"ssd,omitempty"`
+	Exchange           *ExchangeProjection   `json:"exchange,omitempty"`
 	Workspaces         []WorkspaceProjection `json:"workspaces"`
 	Revision           int64                 `json:"revision"`
 	PublicVolumeClaims []string              `json:"public_volume_claims,omitempty"`
@@ -635,12 +649,24 @@ func (s DesiredState) Validate() error {
 		return fmt.Errorf("desired state must name the coder service")
 	}
 	seen := map[string]bool{}
+	seenExchangeStorage := map[string]bool{}
+	seenExchangeClaims := map[string]bool{}
 	for i, user := range s.Users {
 		if err := user.Validate(); err != nil {
 			return fmt.Errorf("users[%d]: %w", i, err)
 		}
 		if seen[user.UserID] {
 			return fmt.Errorf("duplicate user %s", user.UserID)
+		}
+		if user.Exchange != nil {
+			if seenExchangeStorage[user.Exchange.StorageID] {
+				return fmt.Errorf("duplicate exchange storage_id %s", user.Exchange.StorageID)
+			}
+			if seenExchangeClaims[user.Exchange.Claim] {
+				return fmt.Errorf("duplicate exchange claim %s", user.Exchange.Claim)
+			}
+			seenExchangeStorage[user.Exchange.StorageID] = true
+			seenExchangeClaims[user.Exchange.Claim] = true
 		}
 		seen[user.UserID] = true
 	}
@@ -693,10 +719,68 @@ func (u User) Validate() error {
 	if u.Home.Claim != "" && u.Home.Claim != HomeClaimFor(u.UserID) {
 		return fmt.Errorf("home claim %q does not match the frozen rule", u.Home.Claim)
 	}
+	if u.Exchange != nil {
+		if err := validateExchange(*u.Exchange, u); err != nil {
+			return err
+		}
+	}
 	for _, ws := range u.Workspaces {
 		if ws.ID == "" {
 			return fmt.Errorf("workspace entries need an id")
 		}
+	}
+	return nil
+}
+
+const ExchangeCapacityBytes int64 = 10 << 30
+
+// ValidateExchangeName checks the frozen storage/claim derivation.
+func ValidateExchangeName(storageID, claim string) error {
+	if len(storageID) != 32 {
+		return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
+	}
+	for _, c := range storageID {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
+		}
+	}
+	if claim != "exchange-"+storageID {
+		return fmt.Errorf("exchange claim must be exchange-%s", storageID)
+	}
+	return nil
+}
+
+func validateExchange(ex ExchangeProjection, u User) error {
+	if err := ValidateExchangeName(ex.StorageID, ex.Claim); err != nil {
+		return err
+	}
+	if ex.PosixUID < 1000 || ex.PosixUID > 2147483646 {
+		return fmt.Errorf("exchange posix_uid is out of range")
+	}
+	if u.Home.UID != nil && *u.Home.UID != ex.PosixUID {
+		return fmt.Errorf("exchange posix_uid does not match the Home uid")
+	}
+	if ex.CapacityBytes != ExchangeCapacityBytes {
+		return fmt.Errorf("exchange capacity_bytes must be %d", ExchangeCapacityBytes)
+	}
+	if ex.Generation < 1 {
+		return fmt.Errorf("exchange generation must be positive")
+	}
+	switch ex.Phase {
+	case "pending":
+		if ex.PVCUID != "" || ex.VolumeHandle != "" {
+			return fmt.Errorf("pending exchange must not carry pvc_uid or volume_handle")
+		}
+	case "ready":
+		if ex.PVCUID == "" || ex.VolumeHandle == "" {
+			return fmt.Errorf("ready exchange must carry pvc_uid and volume_handle")
+		}
+	case "revoked":
+		if (ex.PVCUID == "") != (ex.VolumeHandle == "") {
+			return fmt.Errorf("revoked exchange has partial volume evidence")
+		}
+	default:
+		return fmt.Errorf("unknown exchange phase %q", ex.Phase)
 	}
 	return nil
 }

@@ -1,0 +1,56 @@
+{
+ "observed": true,
+ "source": "cluster",
+ "dry_run": false,
+ "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+ "claim": "exchange-11111111111111111111111111111111",
+ "pvc_uid": "00000000-0000-0000-0000-000000000065",
+ "volume_handle": "pvc-00000000-0000-0000-0000-000000000065",
+ "pvc": {
+  "uid": "00000000-0000-0000-0000-000000000065",
+  "phase": "Bound",
+  "storageClassName": "lab-exchange-longhorn",
+  "accessModes": [
+   "ReadWriteMany"
+  ],
+  "capacity": "10Gi"
+ },
+ "pv": {
+  "claimRef": {
+   "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+   "name": "exchange-11111111111111111111111111111111",
+   "uid": "00000000-0000-0000-0000-000000000065"
+  },
+  "reclaimPolicy": "Retain",
+  "storageClassName": "lab-exchange-longhorn",
+  "csi": {
+   "driver": "driver.longhorn.io",
+   "volumeHandle": "pvc-00000000-0000-0000-0000-000000000065"
+  }
+ },
+ "volume": {
+  "name": "pvc-00000000-0000-0000-0000-000000000065",
+  "robustness": "healthy",
+  "replicas": [
+   {
+    "node": "lab-t4-01",
+    "healthy": true
+   },
+   {
+    "node": "lab-t4-02",
+    "healthy": true
+   }
+  ]
+ },
+ "storageClass": {
+  "name": "lab-exchange-longhorn",
+  "parameters": {
+   "numberOfReplicas": "2",
+   "shareManagerNodeSelector": "lab.example/role:compute"
+  }
+ },
+ "shareManager": {
+  "node": "lab-t4-01",
+  "ready": true
+ }
+}

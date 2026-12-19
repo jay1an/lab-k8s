@@ -53,6 +53,10 @@ type Handler struct {
 	ProvisionerServiceAccount string
 	// HomeInitImage is the only image allowed for the controlled Home init Pod.
 	HomeInitImage string
+	// ExchangePublisherNamespace/ServiceAccount identify the controlled W1/W4
+	// operator identity allowed to create exchange DAV workloads and claims.
+	ExchangePublisherNamespace      string
+	ExchangePublisherServiceAccount string
 
 	// AllowHumanAdmins lets system:masters debug workloads, still validated.
 	AllowHumanAdmins bool
@@ -71,11 +75,16 @@ type namespaceEntry struct {
 }
 
 type namespaceInfo struct {
-	Owner        string
-	Tier         string
-	HomeClaim    string
-	ScratchClass string
-	Suspended    bool
+	Owner              string
+	Tier               string
+	HomeClaim          string
+	ScratchClass       string
+	Suspended          bool
+	ExchangeStorageID  string
+	ExchangeClaim      string
+	ExchangePhase      string
+	ExchangeGeneration int64
+	ExchangeUID        int64
 }
 
 // Stats is a snapshot of webhook counters.
@@ -314,6 +323,9 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	if req.SubResource != "" {
 		return h.reviewSubResource(req, resp)
 	}
+	if req.Kind.Kind == "PersistentVolumeClaim" || req.Kind.Kind == "PersistentVolume" {
+		return h.reviewExchangeVolume(ctx, req, resp)
+	}
 	if !workloadKinds[req.Kind.Kind] {
 		// The webhook is scoped to workload kinds; anything else is not ours.
 		return resp
@@ -349,6 +361,9 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 		return h.deny(resp, decision.CodeSecurityRule, "workload must have a stable name; generateName-only creation is not reviewable")
 	}
 
+	if workload.PodLabels[project.DAVAppLabel] == project.DAVAppValue {
+		return h.reviewExchangeDAV(ctx, req, resp, workload, info, caller)
+	}
 	if workload.PodLabels["lab.example/home-init"] == "true" {
 		return h.reviewHomeInit(ctx, req, resp, workload, info, caller)
 	}
@@ -707,6 +722,8 @@ func (h *Handler) classify(info userInfo) (string, []string, error) {
 			return "provisioner", nil, nil
 		case namespace == h.Namespace && account == h.ServiceAccount:
 			return "runtime", nil, nil
+		case h.ExchangePublisherNamespace != "" && namespace == h.ExchangePublisherNamespace && account == h.ExchangePublisherServiceAccount:
+			return "exchange-publisher", nil, nil
 		case namespace == "kube-system" && controllerAccounts[account] != "":
 			return "controller", nil, nil
 		default:
@@ -751,12 +768,19 @@ func (h *Handler) namespaceInfo(ctx context.Context, namespace string) (namespac
 			return namespaceInfo{}, false, fmt.Errorf("namespace %q does not belong to owner %q", namespace, owner)
 		}
 		annotations := stringMap(mapOf(obj, "metadata")["annotations"])
+		generation, _ := strconv.ParseInt(annotations[project.ExchangeGenerationAnno], 10, 64)
+		exchangeUID, _ := strconv.ParseInt(annotations[project.ExchangeUIDAnno], 10, 64)
 		entry.info = namespaceInfo{
-			Owner:        owner,
-			Tier:         labels[project.OwnerTierLabel],
-			HomeClaim:    annotations[project.HomeClaimAnno],
-			ScratchClass: annotations[project.ScratchClassAnno],
-			Suspended:    labels[project.SuspendedLabel] == "true",
+			Owner:              owner,
+			Tier:               labels[project.OwnerTierLabel],
+			HomeClaim:          annotations[project.HomeClaimAnno],
+			ScratchClass:       annotations[project.ScratchClassAnno],
+			Suspended:          labels[project.SuspendedLabel] == "true",
+			ExchangeStorageID:  annotations[project.ExchangeStorageAnno],
+			ExchangeClaim:      annotations[project.ExchangeClaimAnno],
+			ExchangePhase:      annotations[project.ExchangePhaseAnno],
+			ExchangeGeneration: generation,
+			ExchangeUID:        exchangeUID,
 		}
 	}
 	h.store(namespace, entry)

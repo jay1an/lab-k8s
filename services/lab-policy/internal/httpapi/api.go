@@ -63,6 +63,7 @@ type Server struct {
 	// for example "*.apps.lab.internal". It is never derived from a response.
 	CoderAppHostname string
 	Logger           *slog.Logger
+	ExchangeEnabled  bool
 	Now              func() time.Time
 }
 

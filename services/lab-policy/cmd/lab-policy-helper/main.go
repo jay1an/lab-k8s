@@ -62,6 +62,14 @@ type response struct {
 		UID     *int   `json:"uid"`
 		GID     *int   `json:"gid"`
 	} `json:"ssd"`
+	Exchange *struct {
+		StorageID     string `json:"storage_id"`
+		Claim         string `json:"claim"`
+		PosixUID      int    `json:"posix_uid"`
+		CapacityBytes int64  `json:"capacity_bytes"`
+		Generation    int64  `json:"generation"`
+		Phase         string `json:"phase"`
+	} `json:"exchange"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 	Reason  string `json:"reason"`
@@ -250,6 +258,13 @@ func run(ctx context.Context) error {
 			ssdGID = fmt.Sprintf("%d", *r.SSD.GID)
 		}
 	}
+	exReady, exClaim, exStorage, exGeneration := "false", "", "", ""
+	if r.Exchange != nil && r.Exchange.Phase == "ready" {
+		if !validExchangeStorage(r.Exchange.StorageID) || r.Exchange.Claim != "exchange-"+r.Exchange.StorageID || r.Exchange.Generation < 1 {
+			return fmt.Errorf("admission returned incomplete exchange constraints")
+		}
+		exReady, exClaim, exStorage, exGeneration = "true", r.Exchange.Claim, r.Exchange.StorageID, fmt.Sprintf("%d", r.Exchange.Generation)
+	}
 	result := map[string]string{
 		"allow":                    "true",
 		"reservation_id":           r.Reservation.ID,
@@ -272,9 +287,25 @@ func run(ctx context.Context) error {
 		"ssd_pv":                   ssdPV,
 		"ssd_uid":                  ssdUID,
 		"ssd_gid":                  ssdGID,
+		"exchange_ready":           exReady,
+		"exchange_claim":           exClaim,
+		"exchange_storage_id":      exStorage,
+		"exchange_generation":      exGeneration,
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
 		return err
 	}
 	return nil
+}
+
+func validExchangeStorage(v string) bool {
+	if len(v) != 32 {
+		return false
+	}
+	for _, c := range v {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }

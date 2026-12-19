@@ -23,26 +23,27 @@ type DecisionResult struct {
 
 // Constraints is what W3 must project for this object.
 type Constraints struct {
-	VolumeClaims          []string          `json:"volume_claims"`
-	PublicVolumeClaims    []string          `json:"public_volume_claims"`
-	HomeClaim             string            `json:"home_claim"`
-	HomeVolume            string            `json:"home_volume"`
-	HomeUID               int               `json:"home_uid"`
-	HomeGID               int               `json:"home_gid"`
-	HomeClass             string            `json:"home_class"`
-	StorageClasses        []string          `json:"storage_classes"`
-	GPUModels             []string          `json:"gpu_models"`
-	GPUTypeID             string            `json:"gpu_type_id,omitempty"`
-	GPUCount              int               `json:"gpu_count,omitempty"`
-	GPUNodeSelector       map[string]string `json:"gpu_node_selector,omitempty"`
-	GPUVisibleMemoryBytes int64             `json:"gpu_visible_memory_bytes,omitempty"`
-	GPUWholeCard          bool              `json:"gpu_whole_card,omitempty"`
-	SSD                   map[string]any    `json:"ssd,omitempty"`
-	Pools                 []model.PoolID    `json:"pools"`
-	MaxCPUMillicores      int64             `json:"max_cpu_millicores"`
-	MaxMemoryBytes        int64             `json:"max_memory_bytes"`
-	MaxGPU                int               `json:"max_gpu"`
-	ScratchMaxBytes       int64             `json:"scratch_max_bytes"`
+	VolumeClaims          []string            `json:"volume_claims"`
+	PublicVolumeClaims    []string            `json:"public_volume_claims"`
+	HomeClaim             string              `json:"home_claim"`
+	HomeVolume            string              `json:"home_volume"`
+	HomeUID               int                 `json:"home_uid"`
+	HomeGID               int                 `json:"home_gid"`
+	HomeClass             string              `json:"home_class"`
+	StorageClasses        []string            `json:"storage_classes"`
+	GPUModels             []string            `json:"gpu_models"`
+	GPUTypeID             string              `json:"gpu_type_id,omitempty"`
+	GPUCount              int                 `json:"gpu_count,omitempty"`
+	GPUNodeSelector       map[string]string   `json:"gpu_node_selector,omitempty"`
+	GPUVisibleMemoryBytes int64               `json:"gpu_visible_memory_bytes,omitempty"`
+	GPUWholeCard          bool                `json:"gpu_whole_card,omitempty"`
+	SSD                   map[string]any      `json:"ssd,omitempty"`
+	Pools                 []model.PoolID      `json:"pools"`
+	MaxCPUMillicores      int64               `json:"max_cpu_millicores"`
+	MaxMemoryBytes        int64               `json:"max_memory_bytes"`
+	MaxGPU                int                 `json:"max_gpu"`
+	ScratchMaxBytes       int64               `json:"scratch_max_bytes"`
+	Exchange              *ExchangeProjection `json:"exchange,omitempty"`
 }
 
 // DecideInput is one webhook question. It must never write.
@@ -288,6 +289,12 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 			"project_id": space.ProjectID, "effective_bytes": space.EffectiveBytes,
 			"revision": space.Revision}
 	}
+	var exchange *ExchangeProjection
+	if ex, exErr := s.exchangeByCoder(ctx, nil, in.SubjectID); exErr == nil && ex != nil {
+		exchange = &ExchangeProjection{StorageID: ex.StorageID, Claim: ex.Claim, PosixUID: ex.PosixUID, CapacityBytes: ExchangeCapacityBytes, Generation: ex.Generation, Phase: ex.Phase, PVCUID: ex.PVCUID, VolumeHandle: ex.VolumeHandle}
+	} else if exErr != nil {
+		return nil, exErr
+	}
 	dec.Allow = true
 	dec.Constraints = Constraints{
 		VolumeClaims: claims,
@@ -323,6 +330,7 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 		MaxMemoryBytes:   effective.Limits.MemoryBytesValue(),
 		MaxGPU:           int(effective.Limits.GPUValue()),
 		ScratchMaxBytes:  binding.Spec.ScratchBytes,
+		Exchange:         exchange,
 	}
 	return dec, nil
 }

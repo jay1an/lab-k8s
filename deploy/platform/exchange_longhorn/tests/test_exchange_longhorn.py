@@ -1,0 +1,151 @@
+import json, os, pathlib, sys, tempfile, time, unittest
+from unittest import mock
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from exchange_longhorn import contract, verify, vault as vault_mod
+
+FIXTURES = json.loads((pathlib.Path(__file__).parent / "fixtures.json").read_text())
+
+def observation(row):
+    e = row["ready"]["exchange"]
+    return {
+        "observed": True, "source": "cluster", "dry_run": False,
+        "namespace": row["namespace"], "claim": e["claim"],
+        "pvc_uid": e["pvc_uid"], "volume_handle": e["volume_handle"],
+        "pvc": {"uid": e["pvc_uid"], "phase": "Bound", "storageClassName": "lab-exchange-longhorn",
+                "accessModes": ["ReadWriteMany"], "capacity": "10Gi"},
+        "pv": {"claimRef": {"namespace": row["namespace"], "name": e["claim"], "uid": e["pvc_uid"]},
+               "reclaimPolicy": "Retain", "storageClassName": "lab-exchange-longhorn",
+               "csi": {"driver": "driver.longhorn.io", "volumeHandle": e["volume_handle"]}},
+        "volume": {"name": e["volume_handle"], "robustness": "healthy",
+                   "replicas": [{"node": "lab-t4-01", "healthy": True}, {"node": "lab-t4-02", "healthy": True}]},
+        "storageClass": {"name": "lab-exchange-longhorn", "parameters": {"numberOfReplicas": "2",
+                          "shareManagerNodeSelector": "lab.example/role:compute"}},
+        "shareManager": {"node": "lab-t4-01", "ready": True},
+    }
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="exchange-lh-"))
+        self.key = os.urandom(32)
+        self.binding = FIXTURES[0]["binding"]
+    def tearDown(self):
+        import shutil; shutil.rmtree(self.root, ignore_errors=True)
+    def test_static_class_pvc_pending_and_real_observation_gate(self):
+        c = contract.candidate(FIXTURES, enable=False)
+        self.assertFalse(c["enabled"]); self.assertFalse(c["defaultEnabled"])
+        sc = c["storageClass"]
+        self.assertEqual(sc["provisioner"], "driver.longhorn.io")
+        self.assertEqual(sc["reclaimPolicy"], "Retain")
+        self.assertEqual(sc["parameters"]["numberOfReplicas"], "2")
+        self.assertEqual(sc["parameters"]["shareManagerNodeSelector"], "lab.example/role:compute")
+        o = c["objects"][0]; pvc = o["pvc"]
+        self.assertEqual(pvc["metadata"]["name"], "exchange-" + FIXTURES[0]["binding"]["storage_id"])
+        self.assertEqual(pvc["metadata"]["namespace"], FIXTURES[0]["namespace"])
+        self.assertEqual(pvc["spec"]["accessModes"], ["ReadWriteMany"])
+        self.assertEqual(pvc["spec"]["resources"]["requests"]["storage"], "10Gi")
+        self.assertEqual(pvc["metadata"]["labels"]["lab.example/owner-id"], FIXTURES[0]["binding"]["coder_uuid"])
+        self.assertEqual(pvc["metadata"]["annotations"]["lab.example/exchange-storage-id"], FIXTURES[0]["binding"]["storage_id"])
+        self.assertEqual(o["pending"]["exchange"]["pvc_uid"], "")
+        enabled = contract.candidate(FIXTURES, enable=True)
+        ready = FIXTURES[0]["ready"]; obs = observation(FIXTURES[0])
+        ok = verify.verify(enabled, ready, obs)
+        self.assertTrue(ok["publishable"]); self.assertEqual(ok["ready"], ready)
+        self.assertEqual(ok["policy_observation"], {
+            "storage_id": FIXTURES[0]["binding"]["storage_id"],
+            "coder_uuid": FIXTURES[0]["binding"]["coder_uuid"],
+            "namespace": FIXTURES[0]["namespace"], "claim": ready["exchange"]["claim"],
+            "posix_uid": FIXTURES[0]["binding"]["posix_uid"], "capacity_bytes": contract.CAPACITY,
+            "generation": FIXTURES[0]["binding"]["generation"],
+            "pvc_uid": ready["exchange"]["pvc_uid"], "volume_handle": ready["exchange"]["volume_handle"]})
+        # pending-only rows generate candidates without future ready/revoked fields
+        pending_rows = [{k: r[k] for k in ("binding", "namespace", "pending")} for r in FIXTURES]
+        pending_c = contract.candidate(pending_rows, True)
+        self.assertEqual(pending_c["objects"][0]["pending"], FIXTURES[0]["pending"])
+        self.assertEqual(pending_c["objects"][0]["binding"]["enabled"], True)
+        ours = verify.verify(pending_c, ready, obs)
+        self.assertTrue(ours["publishable"])
+        bad_ready = json.loads(json.dumps(ready)); bad_ready["exchange"]["generation"] = 2
+        self.assertFalse(verify.verify(enabled, bad_ready, obs)["publishable"])
+        disabled = json.loads(json.dumps(enabled)); disabled["objects"][0]["binding"]["enabled"] = False
+        self.assertFalse(verify.verify(disabled, ready, obs)["publishable"])
+        wrong = json.loads(json.dumps(obs)); wrong["claim"] = "exchange-" + "f" * 32
+        self.assertFalse(verify.verify(enabled, ready, wrong)["publishable"])
+        self.assertFalse(verify.verify(enabled, FIXTURES[1]["ready"], obs)["publishable"])
+        self.assertFalse(verify.verify(c, ready, obs)["publishable"])
+        self.assertFalse(verify.verify(enabled, ready, {})["publishable"])
+        bad = json.loads(json.dumps(obs)); bad["dry_run"] = True
+        self.assertFalse(verify.verify(enabled, ready, bad)["publishable"])
+        bad = json.loads(json.dumps(obs)); bad["volume"]["replicas"][1]["node"] = "lab-t4-01"
+        self.assertFalse(verify.verify(enabled, ready, bad)["publishable"])
+        bad = json.loads(json.dumps(obs)); bad["pv"]["csi"]["volumeHandle"] = "other"
+        self.assertFalse(verify.verify(enabled, ready, bad)["publishable"])
+        bad = json.loads(json.dumps(obs)); bad["namespace"] = "coder-exchange"
+        self.assertFalse(verify.verify(enabled, ready, bad)["publishable"])
+        bad = json.loads(json.dumps(obs)); bad["shareManager"]["node"] = "lab-control-01"
+        self.assertFalse(verify.verify(enabled, ready, bad)["publishable"])
+        self.assertFalse(verify.verify(enabled, FIXTURES[0]["pending"], obs)["publishable"])
+    def test_encrypted_vault_two_days_manifest_name_wrong_person_history(self):
+        source = self.root / "source"; (source / "嵌套/中文").mkdir(parents=True)
+        (source / "嵌套/中文/数据.csv").write_bytes(b"v1")
+        (source / "backup-manifest.json").write_bytes(b"user-file")
+        v = vault_mod.Vault(self.root / "backup", self.key)
+        v.backup(self.binding, source, "day1", "stopped")
+        # no identity/user filename/content plaintext in the backup
+        blob = b"".join(p.read_bytes() for p in (self.root / "backup").rglob("*") if p.is_file())
+        self.assertNotIn(self.binding["nc_uid"].encode(), blob)
+        self.assertNotIn(self.binding["coder_uuid"].encode(), blob)
+        self.assertNotIn(b"backup-manifest.json", blob)
+        (source / "嵌套/中文/数据.csv").write_bytes(b"v2")
+        v.backup(self.binding, source, "day2", "stopped")
+        for day, val in (("day1", b"v1"), ("day2", b"v2")):
+            target = self.root / ("restore-" + day)
+            v.restore(self.binding, day, target)
+            self.assertEqual((target / "嵌套/中文/数据.csv").read_bytes(), val)
+            self.assertEqual((target / "backup-manifest.json").read_bytes(), b"user-file")
+        with self.assertRaises(contract.ExchangeError): v.restore(FIXTURES[1]["binding"], "day1", self.root / "wrong")
+        with self.assertRaises(contract.ExchangeError): v.restore(self.binding, "day1", self.root / "restore-day1")
+        # current disabled binding is not authorized
+        with self.assertRaises(contract.ExchangeError): v.restore(FIXTURES[0]["revoked_binding"], "day1", self.root / "disabled")
+        # generation history requires explicit+authorized
+        newer = dict(self.binding); newer["generation"] = 2
+        with self.assertRaises(contract.ExchangeError): v.restore(newer, "day1", self.root / "hist1")
+        v.restore(newer, "day1", self.root / "hist2", explicit=True, authorized=True)
+        self.assertEqual((self.root / "hist2/backup-manifest.json").read_bytes(), b"user-file")
+        st = v.status(self.binding["storage_id"], now=time.time() + 31 * 3600)
+        self.assertTrue(st["stale"]); self.assertFalse(st["verified"])
+    def test_failure_wrong_key_missing_corrupt_reorder_incomplete_and_retention(self):
+        source = self.root / "src"; source.mkdir(); (source / "a.bin").write_bytes(os.urandom(2 * 1024 * 1024))
+        v = vault_mod.Vault(self.root / "v", self.key); v.backup(self.binding, source, "s1")
+        bundle = self.root / "v" / self.binding["storage_id"] / "s1.bundle"
+        # wrong key
+        with self.assertRaises(contract.ExchangeError):
+            vault_mod.Vault(self.root / "v", os.urandom(32)).restore(self.binding, "s1", self.root / "wrongkey")
+        # missing chunk
+        chunks = list((bundle / "chunks").glob("*.chunk")); (chunks[0]).unlink()
+        with self.assertRaises(contract.ExchangeError): v.restore(self.binding, "s1", self.root / "missing")
+        # restore old snapshot remains; remove corrupt/extra test bundle by creating fresh vault
+        root2 = self.root / "v2"; v2 = vault_mod.Vault(root2, self.key); v2.backup(self.binding, source, "s1")
+        b2 = root2 / self.binding["storage_id"] / "s1.bundle"; chunks = sorted((b2 / "chunks").glob("*.chunk"))
+        self.assertGreaterEqual(len(chunks), 2)
+        chunks[0].chmod(0o640)
+        chunks[0].write_bytes(b"corrupt" + chunks[0].read_bytes()[7:])
+        with self.assertRaises(contract.ExchangeError): v2.restore(self.binding, "s1", self.root / "corrupt")
+        self.assertFalse((self.root / "corrupt").exists())
+        # reordering chunk bytes fails digest/authentication
+        v3 = vault_mod.Vault(self.root / "v3", self.key); v3.backup(self.binding, source, "s1")
+        b3 = self.root / "v3" / self.binding["storage_id"] / "s1.bundle"; ch = sorted((b3 / "chunks").glob("*.chunk"))
+        data = ch[0].read_bytes(); ch[0].chmod(0o640); ch[1].chmod(0o640); ch[0].write_bytes(ch[1].read_bytes()); ch[1].write_bytes(data)
+        with self.assertRaises(contract.ExchangeError): v3.restore(self.binding, "s1", self.root / "reorder")
+        # incomplete marker refuses backup
+        (source / "in-progress.part").write_bytes(b"x")
+        with self.assertRaises(contract.ExchangeError): v.backup(self.binding, source, "s2")
+        (source / "in-progress.part").unlink()
+        # write failure keeps old bundle and target hidden
+        with mock.patch.object(vault_mod.os, "rename", side_effect=OSError("ENOSPC")):
+            with self.assertRaises(OSError): v.backup(self.binding, source, "s3")
+        self.assertTrue(bundle.is_dir())
+        # retention keeps 14 and status stale when old
+        for i in range(16): v.backup(self.binding, source, "r%02d" % i)
+        self.assertEqual(len(list((self.root / "v" / self.binding["storage_id"]).glob("*.bundle"))), 14)
+
+if __name__ == "__main__": unittest.main()

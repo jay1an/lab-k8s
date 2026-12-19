@@ -1,0 +1,7 @@
+{
+  "enabled": false,
+  "tls_verify": true,
+  "enable_sharing": false,
+  "readonly": false,
+  "filesystem_check_changes": 1
+}
