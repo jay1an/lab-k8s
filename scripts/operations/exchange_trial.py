@@ -16,10 +16,11 @@ contract = runpy.run_path(str(ROOT/'deploy/platform/exchange_longhorn/contract.p
 nodes = ['lab-t4-01','lab-t4-02']
 
 
-def run(state):
+def run(state, exercise=None):
     check(NS=='lab-longhorn-nas-test' and get('networkpolicy','isolate-trial')['spec']
           ==dict(podSelector={},policyTypes=['Ingress','Egress']), 'isolation')
-    check(not state.exists() and not state.with_suffix('.done').exists(), 'use fresh state')
+    if exercise is None:
+        check(not state.exists() and not state.with_suffix('.done').exists(), 'use fresh state')
     tag='ex50-'+secrets.token_hex(5)
     print('Trial',tag,flush=True)
     with ExitStack() as stack:
@@ -76,12 +77,15 @@ def run(state):
                   sorted(a['spec']['nodeID'] for a in reps if a['status']['currentState']=='running')==nodes,'replicas')
             print('PASS',handle,vol['spec']['size'],nodes,flush=True)
         check(records[0]['handle']!=records[1]['handle'],'distinct volumes')
-        state.write_text(json.dumps(records))
-        for _ in range(1100):
-            if state.with_suffix('.done').exists():
-                break
-            time.sleep(1)
-        state.unlink()
+        if exercise is not None:
+            exercise(records)
+        else:
+            state.write_text(json.dumps(records))
+            for _ in range(1100):
+                if state.with_suffix('.done').exists():
+                    break
+                time.sleep(1)
+            state.unlink()
     print('Trial resources released',flush=True)
 
 
