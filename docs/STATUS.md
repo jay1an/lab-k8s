@@ -7,7 +7,7 @@
 
 [R48 保存草稿和撤回已上线](reports/COORDINATOR-R48-LIVE.md)。[隔离联调](reports/COORDINATOR-R48-PAPERS.md)与正式环境只读验收通过。
 [R49 个人存储方案](reports/COORDINATOR-R49-STORAGE.md) 已选 C。[4 卷日备和恢复](reports/COORDINATOR-R49-HOME.md)已验收。W4 详情对齐及 [W1–W3 交换区候选](reports/COORDINATOR-R49-REVIEW-03.md)已合流，35 项单测、17 项隔离联调通过。尚未发布。[现有 NAS 将不同 UID 映射为 99](reports/COORDINATOR-R49-NAS-UID.md)，交换区保持关闭。[调整稿](reports/COORDINATOR-R49-C-LONGHORN.md) 改用独立个人卷，NAS 配置不变，尚未实施。
-[R50 第六轮验收](reports/COORDINATOR-R50-REVIEW-06.md) 本地合流 796a0d17，组合 9/9，模拟完整准入与 Kubernetes 服务端预检通过。[隔离双节点读写恢复](reports/COORDINATOR-R50-REVIEW-04.md)与[网络试验](reports/COORDINATOR-R50-PREFLIGHT.md)已完成。[发布权限与卷生命周期演练](reports/COORDINATOR-R50-LIFECYCLE.md) 已验证真实隔离换节点、两版恢复及初始化权限回收。[第七轮](reports/COORDINATOR-R50-REVIEW-07.md) 卷更新和双身份分工通过，普通工作区准入仍需 W3 修订。未注册新 webhook，学生交换区及其日备仍关闭。
+[R50 第六轮验收](reports/COORDINATOR-R50-REVIEW-06.md) 本地合流 796a0d17，组合 9/9，模拟完整准入与 Kubernetes 服务端预检通过。[隔离双节点读写恢复](reports/COORDINATOR-R50-REVIEW-04.md)与[网络试验](reports/COORDINATOR-R50-PREFLIGHT.md)已完成。[发布权限与卷生命周期演练](reports/COORDINATOR-R50-LIFECYCLE.md) 已验证真实隔离换节点、两版恢复及初始化权限回收。[第八轮](reports/COORDINATOR-R50-REVIEW-08.md) 本地合流 c54b8a81，普通工作区身份隔离、卷更新、临时 RBAC 授权与撤权通过。下一步隔离验证实际 webhook 与发布链路。未注册新 webhook，学生交换区及其日备仍关闭。
 
 [四节点 Ready](reports/CONTROL-02-JOIN.md)。[应用迁移验收](reports/CONTROL-02-STAGE.md) 已通过。02 承载门户、Resources、Coder、Keycloak、Policy、三库与 Nextcloud（独立 PG16）。[02 正式 Web 网关、路由与论文准备](reports/CONTROL-02-EDGE.md)。四组 Web 域名已切到 .206。01 保留控制面、etcd、DNS、ACME、兼容网关、Tailscale 客户端、发布与归档任务。02 已接管 Tailscale 子网主路由，论文归档已上线。禁止重启 01 旧库或网盘容器。[备份](reports/CONTROL-02-BACKUP.md) 已启用，网盘迁移后首份日常备份在 02 隔离恢复通过。
 
