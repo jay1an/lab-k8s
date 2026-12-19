@@ -6,7 +6,9 @@ export PATH="$C/../tools/go/bin:$PATH" GOPROXY=off GOTOOLCHAIN=local
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export R50_PILOT=$tmp
+central=false
 if [[ ${1:-} == --central ]]; then
+    central=true
   shift
   git archive HEAD services/lab-runtime deploy/lab-runtime/r50-exchange-pilot deploy/platform/exchange_longhorn deploy/coder-candidate/r50/cloud | tar -xC "$tmp"
 else
@@ -48,9 +50,13 @@ for kind in ('Pod','Deployment'):
 CHECK
 fi
 cd services/lab-runtime
-cp "$C/scripts/review/r50/pilot.go.txt" internal/admission/r50_pilot_test.go
+fixture=pilot-split
+if [[ $central == true ]] && ! grep -q ExchangeDAVPublisherNamespace internal/admission/handler.go; then
+    fixture=pilot  # pre-split central revision only
+fi
+cp "$C/scripts/review/r50/$fixture.go.txt" internal/admission/r50_pilot_test.go
 if [[ ${1:-} == --lifecycle ]]; then
   cp "$C/scripts/review/r50/lifecycle.go.txt" internal/admission/r50_lifecycle_test.go
   exec go test ./internal/admission -run "^TestR50PilotClaimLifecycle$" -count=1 -v
 fi
-go test ./internal/admission -run '^TestR50Pilot$' -count=1 -v
+go test ./internal/admission -run '^TestR50Pilot(Workspace)?$' -count=1 -v

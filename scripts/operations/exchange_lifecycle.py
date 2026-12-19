@@ -43,31 +43,54 @@ def remove(kind,name,uid,actor=False):
     cmd('delete',kind,name,'--timeout=180s',actor=actor)
 
 
-def can(verb,resource,expected):
-    result=sp.run(['kubectl','-n',NS,'--as',SA,'auth','can-i',verb,resource],
+def can(verb,resource,expected,account=SA):
+    result=sp.run(['kubectl','-n',NS,'--as',account,'auth','can-i',verb,resource],
                   capture_output=True,timeout=20)
     check((result.returncode,result.stdout.strip())==((0,b'yes') if expected else (1,b'no')),
           'unexpected access '+verb+' '+resource)
 
 
-def permissions():
+def permissions(path=None):
     create(dict(apiVersion='networking.k8s.io/v1',kind='NetworkPolicy',metadata=dict(name='deny'),
                 spec=dict(podSelector={},policyTypes=['Ingress','Egress'])))
     create(dict(apiVersion='v1',kind='ServiceAccount',metadata=dict(name='exchange'),automountServiceAccountToken=False))
-    path=ROOT/'deploy/lab-runtime/r50-exchange-pilot/rbac.yaml'
-    role,rb=yaml.safe_load_all(path.read_text())
-    check(rb['subjects']==[dict(kind='ServiceAccount',name='exchange',namespace='lab-publisher')],'publisher identity')
-    rb['subjects'][0]['namespace']=NS
-    for obj in [role,rb]:
-        obj['metadata']['namespace']=NS
-        create(obj)
+    path=path or ROOT/'deploy/lab-runtime/r50-exchange-pilot/rbac.yaml'
+    docs=list(yaml.safe_load_all(path.read_text()))
+    check(len(docs) in (2,4),'publisher manifests')
+    bindings={}
+    for index,account in enumerate(['exchange','exchange-dav'][:len(docs)//2]):
+        role,rb=docs[2*index:2*index+2]
+        check(role['kind']=='Role' and rb['kind']=='RoleBinding' and
+              rb['roleRef']['kind']=='Role' and rb['roleRef']['name']==role['metadata']['name'],'local role')
+        check(rb['subjects']==[dict(kind='ServiceAccount',name=account,namespace='lab-publisher')],'publisher identity')
+        if index:
+            create(dict(apiVersion='v1',kind='ServiceAccount',metadata=dict(name=account),automountServiceAccountToken=False))
+        rb['subjects'][0]['namespace']=NS
+        for obj in [role,rb]:
+            obj['metadata']['namespace']=NS
+            create(obj)
+        bindings[account]=rb['metadata']['name']
     time.sleep(1)
     for verb,res,want in [('create','persistentvolumeclaims',True),('delete','persistentvolumeclaims',False),
                           ('delete','pods/'+BOOT['metadata']['name'],True),('delete','pods/workspace',False),
                           ('create','deployments.apps',False),('get','secrets',False),('create','persistentvolumes',False)]:
         can(verb,res,want)
     print('PASS bootstrap access; no workspace delete, claim delete, DAV deploy, Secret read or PV create')
-    return rb['metadata']['name']
+    if 'exchange-dav' in bindings:
+        dav=SA+'-dav'
+        name='deployments.apps/exchange-dav-'+BINDING['storage_id']
+        for verb,res,want in [('create','deployments.apps',True),('patch',name,True),('delete',name,True),
+                              ('patch','deployments.apps/workspace',False),('delete','deployments.apps/workspace',False),
+                              ('create','pods',False),('create','persistentvolumeclaims',False),('get','secrets',False),
+                              ('delete','persistentvolumeclaims',False),('create','persistentvolumes',False)]:
+            can(verb,res,want,dav)
+        print('PASS DAV role: named changes only, no Pod, Secret read, PV or PVC grants tested above')
+        rb=bindings['exchange-dav']
+        remove('rolebinding',rb,get('rolebinding',rb)['metadata']['uid'])
+        time.sleep(1)
+        can('create','deployments.apps',False,dav)
+        print('PASS DAV deployment create revoked')
+    return bindings['exchange']
 
 
 def provision():
@@ -189,13 +212,20 @@ def exercise(claim,pvname,rb):
         print('PASS both historical versions independently restored')
 
 
-def run():
+def run(rbac=None):
     print('Disposable trial',NS)
     namespace=create(dict(apiVersion='v1',kind='Namespace',metadata=dict(name=NS,labels={
         **TRIAL,'pod-security.kubernetes.io/enforce':'restricted'})))
     sc=None
     try:
-        rb=permissions()
+        rb=permissions(rbac)
+        if rbac:
+            remove('rolebinding',rb,get('rolebinding',rb)['metadata']['uid'])
+            time.sleep(1)
+            can('create','pods',False)
+            can('create','persistentvolumeclaims',False)
+            print('PASS bootstrap creation revoked')
+            return
         obj=contract['storage_class']()
         obj['metadata']=dict(name=NS,labels=TRIAL)
         obj['reclaimPolicy']='Delete'
@@ -213,4 +243,11 @@ def run():
 
 
 if __name__=='__main__':
-    run()
+    if sys.argv[1:]==['--rbac-only']:
+        path=ROOT/'deploy/lab-runtime/r50-exchange-pilot/rbac.yaml'
+        check(len(list(yaml.safe_load_all(path.read_text())))==4,'requires two role pairs')
+        run(path)
+    elif len(sys.argv)==1:
+        run()
+    else:
+        raise SystemExit('expected --rbac-only or no arguments')

@@ -1,0 +1,168 @@
+package admission
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"lab.example.org/lab-runtime/internal/decision"
+	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/project"
+)
+
+func TestR50Pilot(t *testing.T) {
+	for _, kind := range []string{"PersistentVolumeClaim", "Pod", "Deployment"} {
+		t.Run(kind, func(t *testing.T) {
+			server, ns := newFakeAPI(t)
+			defer server.Close()
+			client, err := kube.New(server.URL, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &Handler{Client: client, Decisions: &fakeProvider{}, Namespace: "lab-runtime-system", ServiceAccount: "lab-runtime",
+				ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange", ExchangeDAVPublisherNamespace: "lab-publisher", ExchangeDAVPublisherServiceAccount: "exchange-dav",
+				ExchangeBootstrapImage: "lab.local/lab-exchange-bootstrap@sha256:" + strings.Repeat("a", 64),
+				ExchangeDAVImage:       "lab.local/lab-exchange-dav@sha256:" + strings.Repeat("b", 64)}
+			annotations := ns["metadata"].(map[string]any)["annotations"].(map[string]any)
+			if kind == "Deployment" {
+				annotations[project.ExchangePhaseAnno] = "ready"
+				annotations[project.ExchangePVCUIDAnno] = "00000000-0000-0000-0000-000000000065"
+				annotations[project.ExchangeVolumeHandleAnno] = "pvc-00000000-0000-0000-0000-000000000065"
+			}
+			raw, err := os.ReadFile(os.Getenv("R50_PILOT") + "/" + kind + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var obj map[string]any
+			if err := json.Unmarshal([]byte(strings.ReplaceAll(string(raw), "00000000-0000-4000-8000-000000000001", testOwner)), &obj); err != nil {
+				t.Fatal(err)
+			}
+			actor, other := "system:serviceaccount:lab-publisher:exchange", "system:serviceaccount:lab-publisher:exchange-dav"
+			if kind == "Deployment" {
+				actor, other = other, actor
+			}
+			review := func(t *testing.T, want bool) {
+				req := requestFor(kind, obj, actor)
+				req.Name = obj["metadata"].(map[string]any)["name"].(string)
+				if kind != "Deployment" {
+					req.Kind.Group = ""
+				}
+				if resp := h.Review(context.Background(), req); resp.Allowed != want {
+					t.Errorf("want allowed=%t got %t: %+v", want, resp.Allowed, resp.Status)
+				}
+			}
+			review(t, true)
+			t.Run("OtherPublisher", func(t *testing.T) {
+				actor, other = other, actor
+				review(t, false)
+				actor, other = other, actor
+			})
+			switch kind {
+			case "PersistentVolumeClaim":
+				t.Run("WrongGeneration", func(t *testing.T) {
+					obj["metadata"].(map[string]any)["annotations"].(map[string]any)["lab.example/generation"] = "2"
+					review(t, false)
+				})
+			case "Deployment":
+				t.Run("ControllerChain", func(t *testing.T) { pilotChain(t, h, ns, obj) })
+				t.Run("Unconfigured", func(t *testing.T) {
+					h.ExchangeDAVImage = ""
+					review(t, false)
+				})
+			}
+		})
+	}
+}
+
+// Replay the controller descendants, keeping the W4 template and real owner chain.
+func pilotChain(t *testing.T, h *Handler, ns, dep map[string]any) {
+	ctx := context.Background()
+	meta := dep["metadata"].(map[string]any)
+	name := meta["name"].(string)
+	meta["uid"] = "00000000-0000-4000-8000-000000000011"
+	template := dep["spec"].(map[string]any)["template"].(map[string]any)
+	labels := template["metadata"].(map[string]any)["labels"]
+	descendant := func(kind, name, uid string, owner map[string]any, spec any) map[string]any {
+		parent := owner["metadata"].(map[string]any)
+		ref := map[string]any{"controller": true, "apiVersion": "apps/v1", "kind": owner["kind"], "uid": parent["uid"], "name": parent["name"]}
+		return map[string]any{"kind": kind, "metadata": map[string]any{"name": name, "namespace": testNamespace, "uid": uid, "labels": labels, "ownerReferences": []any{ref}}, "spec": spec}
+	}
+	rs := descendant("ReplicaSet", name+"-hash", "00000000-0000-4000-8000-000000000012", dep, map[string]any{"template": template, "replicas": 1})
+	pod := descendant("Pod", name+"-hash-pod", "00000000-0000-4000-8000-000000000013", rs, template["spec"])
+	base := "/apis/apps/v1/namespaces/" + testNamespace
+	objects := map[string]any{"/api/v1/namespaces/" + testNamespace: ns, base + "/deployments/" + name: dep, base + "/replicasets/" + name + "-hash": rs}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if value, ok := objects[r.URL.Path]; ok {
+			json.NewEncoder(w).Encode(value)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	prev := h.Client
+	defer func() { h.Client = prev }()
+	client, err := kube.New(server.URL, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Client = client
+	for _, step := range []struct {
+		obj     map[string]any
+		account string
+	}{{rs, "deployment-controller"}, {pod, "replicaset-controller"}} {
+		kind := step.obj["kind"].(string)
+		req := requestFor(kind, step.obj, "system:serviceaccount:kube-system:"+step.account)
+		req.Name = step.obj["metadata"].(map[string]any)["name"].(string)
+		if kind == "Pod" {
+			req.Kind.Group = ""
+		}
+		if out := h.Review(ctx, req); !out.Allowed {
+			t.Errorf("%s rejected: %+v", kind, out.Status)
+		}
+	}
+	bind := requestFor("Pod", pod, "system:kube-scheduler")
+	bind.SubResource = "binding"
+	bind.Name = name + "-hash-pod"
+	if !h.Review(ctx, bind).Allowed {
+		t.Error("scheduler rejected")
+	}
+	bind.UserInfo.Username = "system:serviceaccount:lab-publisher:exchange"
+	if h.Review(ctx, bind).Allowed {
+		t.Error("publisher bound pod")
+	}
+}
+
+// The normal workspace admission path must stay exclusive to its own callers,
+// even when a workspace would otherwise receive a positive policy decision.
+func TestR50PilotWorkspace(t *testing.T) {
+	for _, actor := range []string{provisioner, "system:serviceaccount:lab-publisher:exchange", "system:serviceaccount:lab-publisher:exchange-dav"} {
+		t.Run(actor, func(t *testing.T) {
+			p := &fakeProvider{verdict: decision.Decision{Allow: true, DecisionID: "dec-1"}}
+			h, server := newHandler(t, p)
+			defer server.Close()
+			h.ExchangePublisherNamespace, h.ExchangePublisherServiceAccount = "lab-publisher", "exchange"
+			h.ExchangeDAVPublisherNamespace, h.ExchangeDAVPublisherServiceAccount = "lab-publisher", "exchange-dav"
+			obj := deploymentObject()
+			kind := "Deployment"
+			if actor == "system:serviceaccount:lab-publisher:exchange" {
+				kind = "Pod"
+				obj = obj["spec"].(map[string]any)["template"].(map[string]any)
+				obj["metadata"].(map[string]any)["name"] = "ws"
+				obj["apiVersion"] = "v1"
+				obj["kind"] = kind
+			}
+			req := requestFor(kind, obj, actor)
+			if kind == "Pod" {
+				req.Kind.Group = ""
+			}
+			out := h.Review(context.Background(), req)
+			if out.Allowed != (actor == provisioner) || (actor != provisioner && p.called != 0) {
+				t.Errorf("workspace %s allowed=%t, policy calls=%d, status=%+v", kind, out.Allowed, p.called, out.Status)
+			}
+		})
+	}
+}

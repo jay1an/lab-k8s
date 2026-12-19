@@ -5,7 +5,9 @@ C=$PWD
 export PATH="$C/../tools/go/bin:$PATH" GOPROXY=off GOTOOLCHAIN=local
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+central=false
 if [[ ${1:-} == --central ]]; then
+    central=true
     shift
     git archive HEAD services/lab-policy services/lab-runtime deploy/coder-pilot/workspace \
         deploy/platform/exchange_longhorn deploy/coder-candidate/r50/cloud \
@@ -25,7 +27,11 @@ if [[ $# == 0 || $1 == Test* ]]; then
     export R50_DAV_JSON=$tmp/dav.json
     python3 -c 'import json,yaml,sys;print(json.dumps(yaml.safe_load(sys.stdin)))' < deploy/coder-candidate/r50/cloud/examples/fixture-nc-1/manifests/deployment.yaml >"$R50_DAV_JSON"
     cd services/lab-runtime
-    cp "$C/scripts/review/r50/combined.go.txt" internal/admission/r50_combined_test.go
+    fixture=combined-split
+    if [[ $central == true ]] && ! grep -q ExchangeDAVPublisherNamespace internal/admission/handler.go; then
+        fixture=combined  # pre-split central revision only
+    fi
+    cp "$C/scripts/review/r50/$fixture.go.txt" internal/admission/r50_combined_test.go
     go test ./internal/admission -run "${1:-TestR50Combined}" -count=1 -v || rc=1
 fi
 exit "$rc"
