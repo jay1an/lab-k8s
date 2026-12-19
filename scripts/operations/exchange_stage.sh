@@ -14,6 +14,7 @@ for name in bootstrap dav; do
   fi
   ref=lab.local/lab-exchange-$name@sha256:$pin
   refs+=("$ref")
+  if [[ ${1:-} == --repair ]]; then continue; fi
   python3 -IB - "$dir" "$layout" "$ref" <<'PY'
 from pathlib import Path
 import hashlib,json,sys
@@ -40,17 +41,46 @@ p.write_text(json.dumps(index))
 print('Verified',ref)
 PY
 done
-tar -C "$dir" -cf "$dir/images.tar" index.json oci-layout blobs
-[[ ${1:-} = --stage ]] || exit 0
+case ${1:-} in
+  --stage) tar -C "$dir" -cf "$dir/images.tar" index.json oci-layout blobs ;;
+  --repair) ;;
+  *) exit 0 ;;
+esac
 for i in 1 2; do
   host=jay1an@192.168.1.$((209+i))
   sshcmd=(ssh -o StrictHostKeyChecking=yes -o ControlMaster=auto -o ControlPersist=45s -S "$dir/control$i")
   [[ $("${sshcmd[@]}" "$host" hostname -s) = "lab-t4-0$i" ]]
+  if [[ $1 == --repair ]]; then
+    remote=$(cat <<'REMOTE'
+set -euo pipefail
+sudo -v
+images() { sudo -n /usr/bin/ctr -n k8s.io images "$@"; }
+digest() { images list | awk -v ref="$1" '$1==ref {print $3}'; }
+for ref in "$@"; do
+  pin=${ref##*@}
+  short=import-2026-12-19@$pin
+  full=docker.io/library/$short
+  [[ $(digest "$ref") == "$pin" && $(digest "$short") == "$pin" ]]
+  existing=$(digest "$full")
+  if [[ -z $existing ]]; then
+    images tag --local "$ref" "$full"
+  fi
+  [[ $(digest "$full") == "$pin" ]]
+  echo "Verified $full"
+done
+REMOTE
+)
+    printf -v quoted '%q' "$remote"
+    "${sshcmd[@]}" -tt "$host" "bash -c $quoted repair ${refs[*]}"
+    "${sshcmd[@]}" -O exit "$host"
+    echo "PASS aliases lab-t4-0$i"
+    continue
+  fi
   file=$("${sshcmd[@]}" "$host" 'mktemp /var/tmp/lab-r50.XXXXXXXXXX')
   [[ $file =~ ^/var/tmp/lab-r50[.][a-zA-Z0-9]{10}$ ]]
   "${sshcmd[@]}" "$host" "cat > $file" < "$dir/images.tar"
   hash=$(sha256sum "$dir/images.tar" | cut -d' ' -f1)
-  "${sshcmd[@]}" -tt "$host" "set -e; trap 'rm -f -- $file' EXIT; echo '$hash  $file' | sha256sum -c -; sudo -v; sudo -n /usr/bin/ctr -n k8s.io images import --local --platform linux/amd64 --digests $file; for ref in ${refs[*]}; do sudo -n /usr/bin/ctr -n k8s.io images list -q | grep -Fx \"\$ref\"; done"
+  "${sshcmd[@]}" -tt "$host" "set -e; trap 'rm -f -- $file' EXIT; echo '$hash  $file' | sha256sum -c -; sudo -v; sudo -n /usr/bin/ctr -n k8s.io images import --local --platform linux/amd64 --digests --skip-digest-for-named $file; for ref in ${refs[*]}; do sudo -n /usr/bin/ctr -n k8s.io images list -q | grep -Fx \"\$ref\"; done"
   "${sshcmd[@]}" -O exit "$host"
   echo "PASS lab-t4-0$i"
 done
