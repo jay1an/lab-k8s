@@ -53,10 +53,15 @@ type Handler struct {
 	ProvisionerServiceAccount string
 	// HomeInitImage is the only image allowed for the controlled Home init Pod.
 	HomeInitImage string
-	// ExchangePublisherNamespace/ServiceAccount identify the controlled W1/W4
-	// operator identity allowed to create exchange DAV workloads and claims.
+	// ExchangePublisherNamespace/ServiceAccount identify the controlled W1
+	// initialization identity (PVC and bootstrap Pod), never DAV.
 	ExchangePublisherNamespace      string
 	ExchangePublisherServiceAccount string
+	// ExchangeDAVPublisherNamespace/ServiceAccount identify the separate W4
+	// DAV publishing identity. Empty or equal to the bootstrap identity denies
+	// DAV publishing.
+	ExchangeDAVPublisherNamespace      string
+	ExchangeDAVPublisherServiceAccount string
 	// ExchangeBootstrapImage and ExchangeDAVImage are the only images allowed
 	// for the controlled bootstrap Pod and DAV Deployment. Empty keeps the
 	// legacy unit-test path narrow but is not a production configuration.
@@ -374,6 +379,23 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	workload.Namespace = req.Namespace
 	if workload.Name == "" {
 		return h.deny(resp, decision.CodeSecurityRule, "workload must have a stable name; generateName-only creation is not reviewable")
+	}
+
+	// Exchange publisher identities are not ordinary workspace callers. They
+	// may enter only their own controlled path; do this before binding,
+	// home-init, or any Policy decision so an ordinary workload can never be
+	// laundered through the normal workspace path.
+	switch caller {
+	case "exchange-publisher":
+		if workload.Kind == "Pod" && workload.PodLabels[project.DAVAppLabel] == project.ExchangeBootstrapAppValue {
+			return h.reviewExchangeBootstrap(ctx, req, resp, workload, info, caller)
+		}
+		return h.deny(resp, decision.CodeAccessDenied, "bootstrap publisher may only submit the controlled bootstrap Pod")
+	case "exchange-dav-publisher":
+		if workload.Kind == "Deployment" && workload.PodLabels[project.DAVAppLabel] == project.DAVAppValue {
+			return h.reviewExchangeDAV(ctx, req, resp, workload, info, caller)
+		}
+		return h.deny(resp, decision.CodeAccessDenied, "DAV publisher may only submit the controlled DAV Deployment")
 	}
 
 	if workload.PodLabels[project.DAVAppLabel] == project.DAVAppValue {
@@ -742,6 +764,8 @@ func (h *Handler) classify(info userInfo) (string, []string, error) {
 			return "runtime", nil, nil
 		case h.ExchangePublisherNamespace != "" && namespace == h.ExchangePublisherNamespace && account == h.ExchangePublisherServiceAccount:
 			return "exchange-publisher", nil, nil
+		case h.exchangeDAVPublisherConfigured() && namespace == h.ExchangeDAVPublisherNamespace && account == h.ExchangeDAVPublisherServiceAccount:
+			return "exchange-dav-publisher", nil, nil
 		case namespace == "kube-system" && controllerAccounts[account] != "":
 			return "controller", nil, nil
 		default:

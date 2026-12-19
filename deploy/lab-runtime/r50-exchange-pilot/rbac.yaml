@@ -40,3 +40,37 @@ subjects:
   - kind: ServiceAccount
     name: exchange
     namespace: lab-publisher
+---
+# Separate DAV publishing identity (default-disabled candidate).
+# `create` cannot be narrowed by resourceNames in Kubernetes RBAC; the
+# admission handler restricts this identity to a DAV Deployment with the exact
+# exchange-dav-<storage_id> name and trusted template. Update/patch/delete are
+# resourceNames-scoped. No Secret/PVC/PV/Pod write or read grant is given here:
+# the auth/TLS Secrets are prepared by the independent credential workflow.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab-exchange-dav-publisher
+  namespace: coder-u-00000000-0000-4000-8000-000000000001
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["exchange-dav-11111111111111111111111111111111"]
+    verbs: ["get", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab-exchange-dav-publisher
+  namespace: coder-u-00000000-0000-4000-8000-000000000001
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lab-exchange-dav-publisher
+subjects:
+  - kind: ServiceAccount
+    name: exchange-dav
+    namespace: lab-publisher

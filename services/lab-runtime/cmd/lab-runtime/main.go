@@ -58,26 +58,28 @@ type config struct {
 	policyURL   string
 	policyToken string
 
-	leaseName                         string
-	leaseDuration                     time.Duration
-	identity                          string
-	pilotOwners                       string
-	ssdStorageClass                   string
-	storagePolicyURL                  string
-	storageTokenFile                  string
-	homeBackupObserveEnable           bool
-	homeBackupObserveOwners           string
-	homeBackupObserveInterval         time.Duration
-	workerID                          string
-	longhornNamespace                 string
-	homeInitImage                     string
-	workspacePublicGateway            string
-	exchangePublisherNamespace        string
-	exchangePublisherServiceAccount   string
-	exchangeBootstrapImage            string
-	exchangeDAVImage                  string
-	exchangeProvisionerNamespace      string
-	exchangeProvisionerServiceAccount string
+	leaseName                          string
+	leaseDuration                      time.Duration
+	identity                           string
+	pilotOwners                        string
+	ssdStorageClass                    string
+	storagePolicyURL                   string
+	storageTokenFile                   string
+	homeBackupObserveEnable            bool
+	homeBackupObserveOwners            string
+	homeBackupObserveInterval          time.Duration
+	workerID                           string
+	longhornNamespace                  string
+	homeInitImage                      string
+	workspacePublicGateway             string
+	exchangePublisherNamespace         string
+	exchangePublisherServiceAccount    string
+	exchangeDAVPublisherNamespace      string
+	exchangeDAVPublisherServiceAccount string
+	exchangeBootstrapImage             string
+	exchangeDAVImage                   string
+	exchangeProvisionerNamespace       string
+	exchangeProvisionerServiceAccount  string
 
 	expiryStopEnabled bool
 	expiryInterval    time.Duration
@@ -350,12 +352,14 @@ func registerServices(mux *http.ServeMux, cfg config, client *kube.Client, token
 			Timeout: cfg.timeout, NamespaceTTL: 5 * time.Second, Namespace: cfg.namespace,
 			ServiceAccount: cfg.serviceAcc, ProvisionerNamespace: cfg.provisionerNamespace,
 			ProvisionerServiceAccount: cfg.provisionerSA, AllowHumanAdmins: cfg.allowHumanAdmins,
-			ExchangePublisherNamespace:        cfg.exchangePublisherNamespace,
-			ExchangePublisherServiceAccount:   cfg.exchangePublisherServiceAccount,
-			ExchangeBootstrapImage:            cfg.exchangeBootstrapImage,
-			ExchangeDAVImage:                  cfg.exchangeDAVImage,
-			ExchangeProvisionerNamespace:      cfg.exchangeProvisionerNamespace,
-			ExchangeProvisionerServiceAccount: cfg.exchangeProvisionerServiceAccount,
+			ExchangePublisherNamespace:         cfg.exchangePublisherNamespace,
+			ExchangePublisherServiceAccount:    cfg.exchangePublisherServiceAccount,
+			ExchangeDAVPublisherNamespace:      cfg.exchangeDAVPublisherNamespace,
+			ExchangeDAVPublisherServiceAccount: cfg.exchangeDAVPublisherServiceAccount,
+			ExchangeBootstrapImage:             cfg.exchangeBootstrapImage,
+			ExchangeDAVImage:                   cfg.exchangeDAVImage,
+			ExchangeProvisionerNamespace:       cfg.exchangeProvisionerNamespace,
+			ExchangeProvisionerServiceAccount:  cfg.exchangeProvisionerServiceAccount,
 		}
 		mux.Handle("/validate", handler)
 		mux.Handle("/stats", handler)
@@ -449,7 +453,9 @@ func parseFlags() config {
 	flag.StringVar(&cfg.homeInitImage, "home-init-image", envOr("LAB_HOME_INIT_IMAGE", ""), "controlled Home initialization image")
 	flag.StringVar(&cfg.workspacePublicGateway, "workspace-public-gateway", envOr("LAB_WORKSPACE_PUBLIC_GATEWAY", ""), "single public Coder gateway IPv4 for workspace egress")
 	flag.StringVar(&cfg.exchangePublisherNamespace, "exchange-publisher-namespace", envOr("LAB_EXCHANGE_PUBLISHER_NAMESPACE", ""), "trusted service-account namespace for exchange volume/DAV publishing")
-	flag.StringVar(&cfg.exchangePublisherServiceAccount, "exchange-publisher-service-account", envOr("LAB_EXCHANGE_PUBLISHER_SERVICE_ACCOUNT", ""), "trusted service-account name for exchange volume/DAV publishing")
+	flag.StringVar(&cfg.exchangePublisherServiceAccount, "exchange-publisher-service-account", envOr("LAB_EXCHANGE_PUBLISHER_SERVICE_ACCOUNT", ""), "trusted service-account name for exchange bootstrap/claim publishing")
+	flag.StringVar(&cfg.exchangeDAVPublisherNamespace, "exchange-dav-publisher-namespace", envOr("LAB_EXCHANGE_DAV_PUBLISHER_NAMESPACE", ""), "trusted service-account namespace for independent exchange DAV publishing")
+	flag.StringVar(&cfg.exchangeDAVPublisherServiceAccount, "exchange-dav-publisher-service-account", envOr("LAB_EXCHANGE_DAV_PUBLISHER_SERVICE_ACCOUNT", ""), "trusted service-account name for independent exchange DAV publishing")
 	flag.StringVar(&cfg.exchangeBootstrapImage, "exchange-bootstrap-image", envOr("LAB_EXCHANGE_BOOTSTRAP_IMAGE", ""), "only allowed controlled exchange bootstrap image")
 	flag.StringVar(&cfg.exchangeDAVImage, "exchange-dav-image", envOr("LAB_EXCHANGE_DAV_IMAGE", ""), "only allowed controlled exchange DAV image")
 	flag.StringVar(&cfg.exchangeProvisionerNamespace, "exchange-provisioner-namespace", envOr("LAB_EXCHANGE_PROVISIONER_NAMESPACE", ""), "exact Longhorn CSI provisioner namespace")

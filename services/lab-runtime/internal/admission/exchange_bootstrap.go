@@ -46,7 +46,7 @@ func isTrustedExchangeController(username string) bool {
 // caller must be the trusted publisher/runtime identity, the binding pending,
 // and the actual PVC/PV must prove the ready-to-initialize volume.
 func (h *Handler) reviewExchangeBootstrap(ctx context.Context, req *admissionRequest, resp *admissionResponse, w *Workload, info namespaceInfo, caller string) *admissionResponse {
-	if caller != "exchange-publisher" && caller != "runtime" {
+	if caller != "exchange-publisher" {
 		return h.deny(resp, decision.CodeAccessDenied, "exchange bootstrap is reserved for the controlled storage publisher")
 	}
 	if h.ExchangeBootstrapImage == "" || !trustedExchangeImage(h.ExchangeBootstrapImage) {
@@ -217,13 +217,15 @@ func (h *Handler) reviewExchangePodDelete(ctx context.Context, req *admissionReq
 		return h.deny(resp, decision.CodeAccessDenied, "only controlled exchange Pod deletion is allowed here")
 	}
 	caller, _, err := h.classify(req.UserInfo)
-	if err != nil || (caller != "exchange-publisher" && caller != "runtime" && caller != "controller") {
+	if err != nil {
 		return h.deny(resp, decision.CodeAccessDenied, "only the controlled exchange publisher/controller may delete exchange Pods")
 	}
-	if isDAV && caller == "exchange-publisher" {
-		// DAV cleanup belongs to its own controlled identity/controller; the
-		// storage bootstrap publisher may delete only the initialized Pod.
-		return h.deny(resp, decision.CodeAccessDenied, "DAV Pod deletion is not part of the bootstrap publisher role")
+	if isBootstrap {
+		if caller != "exchange-publisher" && caller != "controller" {
+			return h.deny(resp, decision.CodeAccessDenied, "bootstrap Pod deletion is reserved for the bootstrap publisher or controller")
+		}
+	} else if caller != "controller" {
+		return h.deny(resp, decision.CodeAccessDenied, "DAV Pod deletion is reserved for its controller")
 	}
 	return resp
 }

@@ -27,7 +27,9 @@ func TestR50ExchangeDynamicPVAndControllerUpdate(t *testing.T) {
 	if resp := h.Review(context.Background(), req); resp.Allowed {
 		t.Fatal("foreign longhorn-system account created exchange PV")
 	}
+	oldPV, _ := json.Marshal(pv)
 	req.Operation = "UPDATE"
+	req.OldObject = oldPV
 	req.UserInfo.Username = "system:serviceaccount:kube-system:persistent-volume-binder"
 	if resp := h.Review(context.Background(), req); !resp.Allowed {
 		t.Fatalf("controller update rejected: %+v", resp.Status)

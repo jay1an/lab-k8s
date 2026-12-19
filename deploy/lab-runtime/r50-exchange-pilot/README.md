@@ -9,18 +9,34 @@ binding rule. The PV webhook is cluster-scoped and therefore has **no
 namespaceSelector**; `matchConditions` restrict it to the dedicated class,
 `exchange-*` claimRef or name. Ordinary home/public PVs are not selected.
 
-`rbac.yaml` is the minimal publisher example: per-user namespace PVC and Pod
-lifecycle only. It grants no `persistentvolumes` write and no binding
-permission. Longhorn's PV creation remains with the exact CSI identity
+`rbac.yaml` contains two separate, default-disabled identities:
+
+- `lab-exchange-publisher` (`lab-publisher/exchange`) is the bootstrap/W1
+  identity: per-user namespace PVC create/read, Pod create/read, and delete
+  only the rendered `exchange-bootstrap-<storage_id>` Pod. It has no PVC
+  delete, no `persistentvolumes`, and no DAV Deployment access.
+- `lab-exchange-dav-publisher` (`lab-publisher/exchange-dav`) is the separate
+  DAV identity: it may create a Deployment (admission restricts type/name
+  `exchange-dav-<storage_id>`) and update/patch/delete only that named
+  Deployment. It has no PVC/PV writes, generic Pod write/delete, arbitrary
+  Secret reads, or user workspace permissions. Auth/TLS Secrets are prepared
+  by the independent credential-management workflow.
+
+Longhorn's PV creation remains with the exact CSI identity
 `system:serviceaccount:longhorn-system:longhorn-csi-service-account`.
 
 ## Runtime configuration required before enabling
 
-The admission handler defaults the exchange publisher and image settings to
-empty. Production must set all four explicitly (flags or environment):
+The admission handler defaults all exchange identity/image settings to empty.
+Production must set the two distinct publisher identities and both images
+explicitly (flags or environment); a missing, shared or unknown identity
+cannot gain DAV publishing, and an unconfigured DAV image denies DAV:
 
 - `LAB_EXCHANGE_PUBLISHER_NAMESPACE` / `LAB_EXCHANGE_PUBLISHER_SERVICE_ACCOUNT`
-  (synthetic tests use `lab-publisher` / `exchange`)
+  (synthetic bootstrap tests use `lab-publisher` / `exchange`)
+- `LAB_EXCHANGE_DAV_PUBLISHER_NAMESPACE` /
+  `LAB_EXCHANGE_DAV_PUBLISHER_SERVICE_ACCOUNT`
+  (synthetic DAV tests use `lab-publisher` / `exchange-dav`)
 - `LAB_EXCHANGE_BOOTSTRAP_IMAGE`
   (offline tests use `lab.local/lab-exchange-bootstrap@sha256:` + 64 `a`)
 - `LAB_EXCHANGE_DAV_IMAGE`
@@ -29,11 +45,11 @@ empty. Production must set all four explicitly (flags or environment):
   `LAB_EXCHANGE_PROVISIONER_SERVICE_ACCOUNT` to override the exact default
   `longhorn-system` / `longhorn-csi-service-account`
 
-The central `scripts/review/r50/combined.go.txt` must set `ExchangeDAVImage`
-(and the bootstrap image if it covers that path) when it is promoted from the
-single local fixture test; otherwise the image/args checks are intentionally
-skipped for legacy unit fixtures. Do not use the synthetic `a`/`b` digests in
-a real deployment.
+The bootstrap and DAV identities must be different ServiceAccounts; the
+runtime service account is never a regular exchange publisher. The central
+scripts that still use one synthetic identity must be switched by the
+coordinator before acceptance; do not use the synthetic `a`/`b` digests in a
+real deployment.
 
 ## R50-06 RBAC and webhook notes
 

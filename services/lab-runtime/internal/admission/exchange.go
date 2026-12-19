@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,8 +21,11 @@ var (
 func isExchangeName(name string) bool { return strings.HasPrefix(name, "exchange-") }
 
 func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, resp *admissionResponse, w *Workload, info namespaceInfo, caller string) *admissionResponse {
-	if caller != "exchange-publisher" && caller != "runtime" && caller != "controller" {
-		return h.deny(resp, decision.CodeAccessDenied, "exchange DAV workloads are reserved for the controlled publisher")
+	if caller != "exchange-dav-publisher" && caller != "controller" {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange DAV workloads are reserved for the independent DAV publisher or its controller chain")
+	}
+	if caller == "exchange-dav-publisher" && !h.exchangeDAVPublisherConfigured() {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange DAV publisher identity is not configured independently")
 	}
 	storageID := w.PodLabels[project.StorageIDLabel]
 	if !exchangeIDPattern.MatchString(storageID) || storageID != info.ExchangeStorageID {
@@ -40,6 +44,9 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 		return h.deny(resp, decision.CodeAccessDenied, err.Error())
 	}
 	if w.Kind == "Deployment" {
+		if caller != "exchange-dav-publisher" {
+			return h.deny(resp, decision.CodeAccessDenied, "only the independent DAV publisher may create a DAV Deployment")
+		}
 		if w.Name != "exchange-dav-"+storageID {
 			return h.deny(resp, decision.CodeAccessDenied, "DAV Deployment must be named exchange-dav-<storage_id>")
 		}
@@ -107,6 +114,17 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 	h.allowed++
 	h.mu.Unlock()
 	return resp
+}
+
+func (h *Handler) exchangeDAVPublisherConfigured() bool {
+	if h.ExchangeDAVPublisherNamespace == "" || h.ExchangeDAVPublisherServiceAccount == "" {
+		return false
+	}
+	if h.ExchangeDAVPublisherNamespace == h.ExchangePublisherNamespace &&
+		h.ExchangeDAVPublisherServiceAccount == h.ExchangePublisherServiceAccount {
+		return false
+	}
+	return true
 }
 
 func (h *Handler) verifyDAVOwner(ctx context.Context, w *Workload, storageID string) error {
@@ -207,6 +225,81 @@ func exchangePVIdentityValid(spec map[string]any, name, claimNS, claimName strin
 	return nil
 }
 
+func cloneSpecWithoutVolumeName(spec map[string]any) map[string]any {
+	out := make(map[string]any, len(spec))
+	for k, v := range spec {
+		if k != "volumeName" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func exchangePVCBindingUpdate(oldObj, newObj map[string]any, info namespaceInfo) error {
+	oldMeta, newMeta := mapOf(oldObj, "metadata"), mapOf(newObj, "metadata")
+	if stringValue(oldMeta["name"]) == "" || stringValue(oldMeta["name"]) != stringValue(newMeta["name"]) ||
+		stringValue(oldMeta["namespace"]) != stringValue(newMeta["namespace"]) {
+		return fmt.Errorf("exchange claim name/namespace changed")
+	}
+	oldUID, newUID := stringValue(oldMeta["uid"]), stringValue(newMeta["uid"])
+	if oldUID == "" || newUID == "" || oldUID != newUID {
+		return fmt.Errorf("exchange claim UID changed")
+	}
+	if info.ExchangePVCUID != "" && newUID != info.ExchangePVCUID {
+		return fmt.Errorf("exchange claim UID disagrees with the bound evidence")
+	}
+	if err := validateExchangePVCIdentity(stringMap(oldMeta["labels"]), stringMap(oldMeta["annotations"]), info.Owner, strings.TrimPrefix(stringValue(newMeta["name"]), "exchange-"), info.ExchangeGeneration); err != nil {
+		return fmt.Errorf("previous exchange claim metadata: %w", err)
+	}
+	oldSpec, newSpec := mapOf(oldObj, "spec"), mapOf(newObj, "spec")
+	oldVN, newVN := stringValue(oldSpec["volumeName"]), stringValue(newSpec["volumeName"])
+	if oldVN != "" && newVN != oldVN {
+		return fmt.Errorf("exchange claim bound volume changed")
+	}
+	if oldVN == "" && newVN != "" {
+		if !strings.HasPrefix(newVN, "pvc-") {
+			return fmt.Errorf("exchange claim bound volume is not pvc-*")
+		}
+		if info.ExchangeVolumeHandle != "" && newVN != info.ExchangeVolumeHandle {
+			return fmt.Errorf("exchange claim bound volume disagrees with handle evidence")
+		}
+	}
+	if !reflect.DeepEqual(cloneSpecWithoutVolumeName(oldSpec), cloneSpecWithoutVolumeName(newSpec)) {
+		return fmt.Errorf("exchange claim spec changed outside binding metadata")
+	}
+	return nil
+}
+
+func exchangePVTransition(oldObj, newObj map[string]any) error {
+	oldMeta, newMeta := mapOf(oldObj, "metadata"), mapOf(newObj, "metadata")
+	if stringValue(oldMeta["name"]) != stringValue(newMeta["name"]) || stringValue(oldMeta["name"]) == "" {
+		return fmt.Errorf("exchange PV name changed")
+	}
+	if oldUID, newUID := stringValue(oldMeta["uid"]), stringValue(newMeta["uid"]); oldUID != "" && newUID != "" && oldUID != newUID {
+		return fmt.Errorf("exchange PV UID changed")
+	}
+	oldSpec, newSpec := mapOf(oldObj, "spec"), mapOf(newObj, "spec")
+	oldRef, newRef := mapOf(oldSpec, "claimRef"), mapOf(newSpec, "claimRef")
+	for _, key := range []string{"name", "namespace", "uid"} {
+		oldV, newV := stringValue(oldRef[key]), stringValue(newRef[key])
+		if oldV != "" && newV != oldV {
+			return fmt.Errorf("exchange PV claimRef.%s changed", key)
+		}
+		if key == "uid" && oldV == "" && newV == "" {
+			return fmt.Errorf("exchange PV claimRef.uid is missing")
+		}
+	}
+	oldCSI, newCSI := mapOf(oldSpec, "csi"), mapOf(newSpec, "csi")
+	if stringValue(oldCSI["volumeHandle"]) != stringValue(newCSI["volumeHandle"]) ||
+		stringValue(oldSpec["storageClassName"]) != stringValue(newSpec["storageClassName"]) ||
+		stringValue(oldSpec["persistentVolumeReclaimPolicy"]) != stringValue(newSpec["persistentVolumeReclaimPolicy"]) ||
+		!reflect.DeepEqual(oldSpec["accessModes"], newSpec["accessModes"]) ||
+		!reflect.DeepEqual(oldSpec["capacity"], newSpec["capacity"]) {
+		return fmt.Errorf("exchange PV binding evidence changed")
+	}
+	return nil
+}
+
 func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionRequest, resp *admissionResponse) *admissionResponse {
 	newObj, hasNew := decodeAdmissionObject(req.Object)
 	oldObj, hasOld := decodeAdmissionObject(req.OldObject)
@@ -259,8 +352,8 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 		if err != nil || !managed {
 			return h.deny(resp, decision.CodeAccessDenied, "exchange claim namespace is not managed")
 		}
-		if info.ExchangePhase != "pending" || info.ExchangeStorageID != storageID || info.ExchangeClaim != name {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange claim does not match the pending namespace binding")
+		if info.ExchangeStorageID != storageID || info.ExchangeClaim != name {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange claim does not match the namespace binding")
 		}
 		if err := validateExchangePVCIdentity(stringMap(meta["labels"]), stringMap(meta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
 			return h.deny(resp, decision.CodeAccessDenied, "exchange claim metadata: "+err.Error())
@@ -272,41 +365,65 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 		if !validExchangeCapacity(spec) {
 			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must request exactly 10Gi")
 		}
-		if req.Operation == "CREATE" {
-			if callerErr != nil || (caller != "exchange-publisher" && caller != "runtime") {
+		switch req.Operation {
+		case "CREATE":
+			if info.ExchangePhase != "pending" {
+				return h.deny(resp, decision.CodeAccessDenied, "exchange claim can only be created while pending")
+			}
+			if callerErr != nil || caller != "exchange-publisher" {
 				return h.deny(resp, decision.CodeAccessDenied, "exchange volumes are reserved for the controlled storage publisher")
 			}
 			if info.ExchangePVCUID != "" || info.ExchangeVolumeHandle != "" {
 				return h.deny(resp, decision.CodeAccessDenied, "exchange claim has stale PVC/handle evidence; same-name recreation is forbidden")
 			}
 			return resp
+		case "UPDATE":
+			if !trustedController {
+				return h.deny(resp, decision.CodeAccessDenied, "exchange claim updates are reserved for trusted cluster controllers")
+			}
+			if info.ExchangePhase != "pending" && info.ExchangePhase != "ready" {
+				return h.deny(resp, decision.CodeAccessDenied, "exchange claim updates are not allowed while revoked or unbound")
+			}
+			if !hasOld || !hasNew || !oldIs {
+				return h.deny(resp, decision.CodeAccessDenied, "exchange claim update requires both old and new objects")
+			}
+			if err := validateExchangePVCIdentity(stringMap(mapOf(oldObj, "metadata")["labels"]), stringMap(mapOf(oldObj, "metadata")["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
+				return h.deny(resp, decision.CodeAccessDenied, "previous exchange claim metadata: "+err.Error())
+			}
+			if err := exchangePVCBindingUpdate(oldObj, newObj, info); err != nil {
+				return h.deny(resp, decision.CodeAccessDenied, err.Error())
+			}
+			return resp
+		case "DELETE":
+			if !trustedController {
+				return h.deny(resp, decision.CodeAccessDenied, "exchange claim deletes are reserved for trusted cluster controllers")
+			}
+			return resp
+		default:
+			return h.deny(resp, decision.CodeAccessDenied, "unsupported exchange claim operation")
 		}
-		if !trustedController {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange claim updates/deletes are reserved for trusted cluster controllers")
-		}
-		// Trusted controller updates/deletes still carry the old/new exchange
-		// identity; validate the other side when present so a caller cannot
-		// launder an exchange object into/out of the binding.
-		other := newObj
-		if req.Operation == "DELETE" {
-			other = oldObj
-		}
-		otherMeta := mapOf(other, "metadata")
-		if stringValue(otherMeta["uid"]) != "" && stringValue(meta["uid"]) != "" &&
-			stringValue(otherMeta["uid"]) != stringValue(meta["uid"]) {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange claim UID changed")
-		}
-		return resp
 	}
 	if !isPV {
 		return h.deny(resp, decision.CodeSecurityRule, "unsupported exchange volume kind")
 	}
-	if req.Operation == "CREATE" {
+	switch req.Operation {
+	case "CREATE":
 		if !provisioner {
 			return h.deny(resp, decision.CodeAccessDenied, "exchange PVs may only be created by the configured Longhorn CSI provisioner")
 		}
-	} else if !trustedController && !provisioner {
-		return h.deny(resp, decision.CodeAccessDenied, "exchange PV updates/deletes are reserved for trusted controllers or the configured Longhorn CSI provisioner")
+	case "UPDATE":
+		if !trustedController && !provisioner {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV updates are reserved for trusted controllers or the configured Longhorn CSI provisioner")
+		}
+		if !hasOld || !hasNew || !oldIs {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV update requires both old and new objects")
+		}
+	case "DELETE":
+		if !trustedController && !provisioner {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV deletes are reserved for trusted controllers or the configured Longhorn CSI provisioner")
+		}
+	default:
+		return h.deny(resp, decision.CodeAccessDenied, "unsupported exchange PV operation")
 	}
 	if err := exchangePVIdentityValid(spec, name, claimNS, claimName); err != nil {
 		return h.deny(resp, decision.CodeSecurityRule, err.Error())
@@ -319,25 +436,37 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 	if info.ExchangeStorageID != storageID || info.ExchangeClaim != claimName {
 		return h.deny(resp, decision.CodeAccessDenied, "exchange PV claim does not match the namespace binding")
 	}
-	if req.Operation == "CREATE" {
-		if info.ExchangePhase != "pending" {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange PV claim is not pending")
+	if req.Operation != "CREATE" && req.Operation != "UPDATE" {
+		return resp
+	}
+	if h.Client == nil {
+		return h.deny(resp, decision.CodePolicyUnavailable, "exchange PV cannot verify the bound PVC")
+	}
+	pvc, found, err := h.Client.GetObject(ctx, project.PVClaimResource, claimNS, claimName)
+	if err != nil || !found {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange PV cannot verify the actual PVC")
+	}
+	pvcMeta := mapOf(pvc, "metadata")
+	pvcUID := stringValue(pvcMeta["uid"])
+	if pvcUID == "" || stringValue(claimRef["uid"]) != pvcUID {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange PV claimRef.uid does not match the actual PVC UID")
+	}
+	if err := validateExchangePVCIdentity(stringMap(pvcMeta["labels"]), stringMap(pvcMeta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange PV PVC metadata: "+err.Error())
+	}
+	if req.Operation == "UPDATE" {
+		if info.ExchangePhase != "pending" && info.ExchangePhase != "ready" {
+			return h.deny(resp, decision.CodeAccessDenied, "exchange PV updates are not allowed while revoked or unbound")
 		}
-		if h.Client == nil {
-			return h.deny(resp, decision.CodePolicyUnavailable, "exchange PV cannot verify the bound PVC")
+		if err := exchangePVIdentityValid(mapOf(oldObj, "spec"), stringValue(mapOf(oldObj, "metadata")["name"]), stringValue(mapOf(mapOf(oldObj, "spec"), "claimRef")["namespace"]), stringValue(mapOf(mapOf(oldObj, "spec"), "claimRef")["name"])); err != nil {
+			return h.deny(resp, decision.CodeAccessDenied, "previous exchange PV identity: "+err.Error())
 		}
-		pvc, found, err := h.Client.GetObject(ctx, project.PVClaimResource, claimNS, claimName)
-		if err != nil || !found {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange PV cannot verify the actual PVC")
+		if err := exchangePVTransition(oldObj, obj); err != nil {
+			return h.deny(resp, decision.CodeAccessDenied, err.Error())
 		}
-		pvcMeta := mapOf(pvc, "metadata")
-		pvcUID := stringValue(pvcMeta["uid"])
-		if pvcUID == "" || stringValue(claimRef["uid"]) != pvcUID {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange PV claimRef.uid does not match the actual PVC UID")
-		}
-		if err := validateExchangePVCIdentity(stringMap(pvcMeta["labels"]), stringMap(pvcMeta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
-			return h.deny(resp, decision.CodeAccessDenied, "exchange PV PVC metadata: "+err.Error())
-		}
+	}
+	if req.Operation == "CREATE" && info.ExchangePhase != "pending" {
+		return h.deny(resp, decision.CodeAccessDenied, "exchange PV claim is not pending")
 	}
 	return resp
 }

@@ -47,36 +47,37 @@ func TestR50DAVFullTemplateAndImageChecks(t *testing.T) {
 	}
 	info := namespaceInfo{Owner: testOwner, ExchangeStorageID: id, ExchangeClaim: "exchange-" + id, ExchangePhase: "ready", ExchangeGeneration: 1, ExchangeUID: 31011,
 		ExchangePVCUID: "00000000-0000-0000-0000-000000000065", ExchangeVolumeHandle: "pvc-00000000-0000-0000-0000-000000000065"}
-	h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange", ExchangeDAVImage: image}
-	req := &admissionRequest{Kind: groupVersionKind{Kind: "Deployment"}, Namespace: testNamespace, Operation: "CREATE", UserInfo: userInfo{Username: "system:serviceaccount:lab-publisher:exchange"}}
-	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); !resp.Allowed {
+	h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange",
+		ExchangeDAVPublisherNamespace: "lab-publisher", ExchangeDAVPublisherServiceAccount: "exchange-dav", ExchangeDAVImage: image}
+	req := &admissionRequest{Kind: groupVersionKind{Kind: "Deployment"}, Namespace: testNamespace, Operation: "CREATE", UserInfo: userInfo{Username: "system:serviceaccount:lab-publisher:exchange-dav"}}
+	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); !resp.Allowed {
 		t.Fatalf("full DAV rejected: %+v", resp.Status)
 	}
 	// W4 omits container UID/GID and inherits the pod binding; that must be accepted.
 	w.PodSpec.Containers[0].SecurityContext.RunAsUser = nil
 	w.PodSpec.Containers[0].SecurityContext.RunAsGroup = nil
-	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); !resp.Allowed {
+	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); !resp.Allowed {
 		t.Fatalf("inherited DAV identity rejected: %+v", resp.Status)
 	}
 	conflict := int64(31012)
 	w.PodSpec.Containers[0].SecurityContext.RunAsUser = &conflict
-	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); resp.Allowed {
+	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); resp.Allowed {
 		t.Fatal("DAV explicit identity conflict accepted")
 	}
 	w.PodSpec.Containers[0].SecurityContext.RunAsUser = nil
 	h.ExchangeDAVImage = ""
-	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); resp.Allowed {
+	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); resp.Allowed {
 		t.Fatal("DAV unconfigured image accepted")
 	}
 	h.ExchangeDAVImage = image
 	// required checks for image and command replacement
 	w.PodSpec.Containers[0].Image = "other/image@sha256:" + strings.Repeat("b", 64)
-	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); resp.Allowed {
+	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); resp.Allowed {
 		t.Fatal("replaced DAV image accepted")
 	}
 	w.PodSpec.Containers[0].Image = image
 	w.PodSpec.Containers[0].Command = []string{"/bin/sh"}
-	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); resp.Allowed {
+	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); resp.Allowed {
 		t.Fatal("DAV command override accepted")
 	}
 }
