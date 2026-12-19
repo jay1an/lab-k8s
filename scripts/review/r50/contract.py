@@ -2,6 +2,8 @@
 import json
 import sys
 import unittest
+import subprocess
+import tempfile
 from pathlib import Path
 import yaml
 
@@ -33,6 +35,23 @@ class Joint(unittest.TestCase):
         self.assertTrue(result['publishable'])
         expected = load('services/lab-policy/internal/store/r50samples/r50_exchange_observation.json')
         self.assertEqual(result.get('policy_observation'), expected)
+
+    def test_pending_cli_to_policy_and_cloud(self):
+        cli = [sys.executable, '-IB', 'deploy/platform/exchange_longhorn/cli.py']
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = Path(tmp)/'rows.json'
+            pending = [{k: r[k] for k in ('binding', 'namespace', 'pending')} for r in self.rows]
+            rows.write_text(json.dumps(pending))
+            candidate = Path(tmp)/'candidate.json'
+            subprocess.check_output(cli+['candidate', '--rows', rows, '--enable', '--output', candidate])
+            output = json.loads(subprocess.check_output(cli+[
+                'verify', '--candidate', candidate, '--storage-id', self.row['binding']['storage_id'],
+                '--observation', 'deploy/platform/exchange_longhorn/tests/observation.example.json']))
+        self.assertTrue(output['publishable'])
+        self.assertEqual(output['policy_observation'], load(
+            'services/lab-policy/internal/store/r50samples/r50_exchange_observation.json'))
+        cloud = load('deploy/coder-candidate/r50/cloud/examples/fixture-nc-1/plan.json')
+        self.assertEqual(output['ready']['exchange'], cloud['exchange'])
 
     def test_helper_output_keys(self):
         # Static handoff smoke check. A real helper execution is also required.
