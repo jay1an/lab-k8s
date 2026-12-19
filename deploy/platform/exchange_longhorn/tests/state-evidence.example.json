@@ -1,0 +1,10 @@
+{
+ "verified": true,
+ "state": "stopped",
+ "collector": "coordinator",
+ "storage_id": "11111111111111111111111111111111",
+ "coder_uuid": "00000000-0000-4000-8000-000000000001",
+ "nc_uid": "nc-1",
+ "posix_uid": 31011,
+ "generation": 1
+}

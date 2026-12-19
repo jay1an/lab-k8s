@@ -1,4 +1,5 @@
 """Synthetic-only checks against four committed worker trees."""
+import configparser
 import json
 import sys
 import unittest
@@ -18,6 +19,16 @@ class Joint(unittest.TestCase):
         self.rows = load('docs/coordination/workers/r50-exchange/fixtures.json')
         self.row = self.rows[0]
         self.obs = load('deploy/platform/exchange_longhorn/tests/observation.example.json')
+
+    def test_backup_unit(self):
+        unit = configparser.ConfigParser(strict=False, interpolation=None)
+        unit.read('deploy/platform/exchange_longhorn/schedule/lab-exchange-backup.service')
+        service = unit['Service']
+        self.assertEqual(service['ProtectSystem'], 'strict')
+        self.assertEqual(service['ReadWritePaths'], '/var/lib/lab-exchange-backup')
+        self.assertEqual(service['ReadOnlyPaths'], '/var/lib/lab-exchange/current')
+        self.assertNotIn('ReadWritePaths', unit['Unit'])
+        self.assertNotIn('ReadOnlyPaths', unit['Unit'])
 
     def test_pending_only(self):
         pending = [{k: r[k] for k in ('binding', 'namespace', 'pending')} for r in self.rows]

@@ -15,6 +15,7 @@ import time
 import requests
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+NFS_HOST = "172.21.65.149"
 
 
 def load_module(name, path):
@@ -75,9 +76,9 @@ def trust_bundle(ca_path, destination):
     return pathlib.Path(destination)
 
 
-def mountinfo(data_dir, destination):
+def mountinfo(data_dir, destination, source, root="/"):
     pathlib.Path(destination).write_text(
-        "100 1 0:50 / %s rw,relatime - nfs4 127.0.0.1:/pvc-w4-test rw\n" % data_dir
+        "100 1 0:50 %s %s rw,relatime - nfs4 %s rw\n" % (root, data_dir, source)
     )
     return pathlib.Path(destination)
 
@@ -119,6 +120,8 @@ class Service:
         self.log = self.workdir / log_name
         self.proc = None
         self._log_handle = None
+        self.plan = json.loads((self.state / "plan.json").read_text())
+        self.volume_handle = self.plan["exchange"]["volume_handle"]
         self.prefix = "/" + json.loads((self.state / "auth.json").read_text())["nc_uid"] + "/" + json.loads((self.state / "auth.json").read_text())["storage_id"]
         self.username = json.loads((self.state / "nextcloud-credential.json").read_text())["username"]
         self.password = json.loads((self.state / "nextcloud-credential.json").read_text())["password"]
@@ -127,7 +130,11 @@ class Service:
 
     def start(self, *, mountinfo_override=True):
         self.data.mkdir(parents=True, exist_ok=True)
-        info = mountinfo(self.data, self.workdir / ("mountinfo-" + str(self.port)))
+        os.chmod(self.data, 0o700)
+        info = mountinfo(
+            self.data, self.workdir / ("mountinfo-" + str(self.port)),
+            NFS_HOST + ":/" + self.volume_handle + "/files", root="/",
+        )
         binary = pathlib.Path(os.environ.get("W4_EXCHANGE_BIN", str(ROOT / "bin" / "exchange-dav")))
         env = dict(os.environ)
         args = [
@@ -135,6 +142,8 @@ class Service:
             "--data-dir=" + str(self.data), "--auth-file=" + str(self.state / "auth.json"),
             "--tls-cert=" + str(self.cert), "--tls-key=" + str(self.key),
             "--mountinfo-file=" + str(info),
+            "--expected-fstype=nfs4", "--expected-source=" + self.volume_handle,
+            "--expected-uid=%d" % os.geteuid(),
         ]
         if mountinfo_override:
             env["W4_EXCHANGE_TEST_MOUNTINFO"] = "1"

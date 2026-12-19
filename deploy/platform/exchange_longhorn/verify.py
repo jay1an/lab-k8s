@@ -26,7 +26,7 @@ def ready_from_observation(candidate, observation, storage_id=None):
                          "generation": b["generation"], "phase": "ready",
                          "pvc_uid": observation.get("pvc_uid"), "volume_handle": observation.get("volume_handle")}}
 
-def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "lab-t4-02")):
+def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "lab-t4-02"), require_bootstrap=True):
     problems = []
     try:
         contract.validate_candidate(candidate)
@@ -89,6 +89,22 @@ def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "la
     _req(vol.get("name") == ready.get("volume_handle") and vol.get("robustness") == "healthy", problems, "Longhorn volume identity/health")
     sm = observation.get("shareManager") if isinstance(observation.get("shareManager"), dict) else {}
     _req(sm.get("ready") is True and sm.get("node") in compute_nodes, problems, "compute share manager")
+    if require_bootstrap:
+        boot = observation.get("bootstrap") if isinstance(observation.get("bootstrap"), dict) else {}
+        _req(boot.get("verified") is True and boot.get("source") == "isolated-init-observation",
+             problems, "missing/untrusted bootstrap observation")
+        for key, val in (("storage_id", b.get("storage_id")), ("coder_uuid", b.get("coder_uuid")),
+                         ("pvc_uid", ready.get("pvc_uid")), ("volume_handle", ready.get("volume_handle")),
+                         ("generation", b.get("generation"))):
+            _req(boot.get(key) == val, problems, "bootstrap identity mismatch: " + key)
+        files = boot.get("files") if isinstance(boot.get("files"), dict) else {}
+        _req(files.get("path") == "files" and files.get("exists") is True and
+             files.get("uid") == b.get("posix_uid") and files.get("gid") == b.get("posix_uid") and
+             files.get("mode") in ("0700", 0o700, 448), problems, "bootstrap files ownership/mode mismatch")
+        lf = boot.get("lost_found") if isinstance(boot.get("lost_found"), dict) else {}
+        _req(lf.get("path") == "lost+found" and lf.get("is_dir") is True and lf.get("is_symlink") is False,
+             problems, "bootstrap lost+found missing/unsafe")
+        _req(boot.get("no_symlinks") is True, problems, "bootstrap symlink evidence")
     if problems:
         return {"publishable": False, "ready": None, "policy_observation": None, "problems": problems}
     flat = {"storage_id": ready.get("storage_id"), "coder_uuid": b.get("coder_uuid"),

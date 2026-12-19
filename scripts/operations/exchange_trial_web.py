@@ -17,7 +17,7 @@ from exchange_trial import ROOT, NS, get, k, check, IMAGE
 sys.path[:0]=[str(ROOT/'deploy/coder-candidate/r50/cloud/tests'),str(ROOT/'deploy/platform')]
 import support
 import test_nextcloud as nc
-from exchange_longhorn.vault import Vault
+from exchange_longhorn.bootstrap import BOOTSTRAP_SCRIPT
 
 K=['kubectl','-n',NS]
 def remote(pod,code,data=b''):
@@ -62,12 +62,18 @@ def configure(stack,work,records,binary):
         check(re.fullmatch(r'ex50-[a-f0-9]{10}-'+str(i),r['name']) and r['uid']==31011+i,'trial name')
         old=r['name']+'-ws'
         check(get('pod',old)['metadata']['labels']['lab.example/trial']==old[:-5],'workspace label')
-        remote(old,"""import os,stat
-p='/exchange/files'
-if not os.path.exists(p):os.mkdir(p,0o700)
-s=os.lstat(p)
-assert stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid() and stat.S_IMODE(s.st_mode)==0o700
-print(s.st_uid)""")
+        claim=get('pvc',r['name'])
+        check(claim['spec']['volumeName']==r['handle'],'volume mismatch')
+        binding=json.loads(nc.FIXTURES.read_text())[i]['binding']
+        check(binding['posix_uid']==r['uid'],'bootstrap uid')
+        argv=[str(r['uid'])]*2+[binding['storage_id'],r['name'],binding['coder_uuid'],
+              claim['metadata']['uid'],r['handle'],str(binding['generation'])]
+        command=BOOTSTRAP_SCRIPT.replace('root="/bootstrap"', 'root="/exchange"')
+        for _ in range(2):
+            boot=json.loads(sp.check_output(K+['exec',old,'--','python3','-IB','-c',command,*argv],timeout=20))
+            check(boot['verified'] and boot['files']['uid']==r['uid'] and boot['files']['mode']=='0700'
+                  and boot['pvc_uid']==claim['metadata']['uid'] and boot['volume_handle']==r['handle'],'bootstrap')
+        print('PASS initialization twice',r['uid'])
         r['ws']=child(stack,r,'ws')
         r['dav']=child(stack,r,'dav')
         r['port']=support.free_port()
@@ -89,7 +95,8 @@ print(s.st_uid)""")
             old=r['name']+'-dav'
             install(old)
             p=sp.run(K+['exec',old,'--','timeout','3',*args],capture_output=True,timeout=10)
-            print('Root startup check',p.returncode,'lost+found' in str(p.stderr),p.stderr.decode()[-200:])
+            check(p.returncode==1 and b'startup refused' in p.stderr,'volume root not rejected')
+            print('PASS root rejected')
             remote(old,"import os;[os.unlink('/tmp/'+n) for n in ('dav','auth','crt','key')]")
         install(r['dav'])
         send(r['dav'],'/tmp/args',json.dumps(args).encode())

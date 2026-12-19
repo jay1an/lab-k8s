@@ -1,7 +1,7 @@
 import json, os, pathlib, sys, tempfile, time, unittest
 from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from exchange_longhorn import contract, verify, vault as vault_mod
+from exchange_longhorn import contract, verify, vault as vault_mod, bootstrap, execution
 
 FIXTURES = json.loads((pathlib.Path(__file__).parent / "fixtures.json").read_text())
 
@@ -21,6 +21,14 @@ def observation(row):
         "storageClass": {"name": "lab-exchange-longhorn", "parameters": {"numberOfReplicas": "2",
                           "shareManagerNodeSelector": "lab.example/role:compute"}},
         "shareManager": {"node": "lab-t4-01", "ready": True},
+        "bootstrap": {"verified": True, "source": "isolated-init-observation",
+                      "storage_id": e["storage_id"], "coder_uuid": row["binding"]["coder_uuid"],
+                      "pvc_uid": e["pvc_uid"], "volume_handle": e["volume_handle"],
+                      "generation": row["binding"]["generation"],
+                      "files": {"path": "files", "uid": row["binding"]["posix_uid"],
+                                "gid": row["binding"]["posix_uid"], "mode": "0700", "exists": True},
+                      "lost_found": {"path": "lost+found", "is_dir": True, "is_symlink": False},
+                      "no_symlinks": True},
     }
 
 class Tests(unittest.TestCase):
@@ -147,5 +155,111 @@ class Tests(unittest.TestCase):
         # retention keeps 14 and status stale when old
         for i in range(16): v.backup(self.binding, source, "r%02d" % i)
         self.assertEqual(len(list((self.root / "v" / self.binding["storage_id"]).glob("*.bundle"))), 14)
+
+
+    def test_bootstrap_initialize_and_pod_plan(self):
+        root = self.root / "vol"; (root / "lost+found").mkdir(parents=True)
+        uid, gid = os.getuid(), os.getgid()
+        os.chmod(root / "lost+found", 0o755)
+        ev = bootstrap.initialize(root, uid, gid, enforce_process=True)
+        self.assertTrue(ev["verified"]); self.assertEqual(ev["files"]["mode"], "0700")
+        self.assertEqual(ev["lost_found"]["mode"], "0755")
+        (root / "files" / "keep.txt").write_bytes(b"x"); os.chmod(root / "files/keep.txt", 0o644)
+        bootstrap.initialize(root, uid, gid, enforce_process=True)
+        self.assertEqual(os.stat(root / "files/keep.txt").st_mode & 0o777, 0o644)
+        with self.assertRaises(contract.ExchangeError): bootstrap.initialize(root, uid + 1, gid, enforce_process=False)
+        os.chmod(root / "files", 0o755)
+        with self.assertRaises(contract.ExchangeError): bootstrap.initialize(root, uid, gid, enforce_process=True)
+        os.chmod(root / "files", 0o700); (root / "extra").write_bytes(b"x")
+        with self.assertRaises(contract.ExchangeError): bootstrap.initialize(root, uid, gid, enforce_process=True)
+        os.unlink(root / "extra")
+        # Pod plan requires pending candidate, real observation, non-root UID and root mount.
+        c = contract.candidate(FIXTURES, True); row = FIXTURES[0]; obs = observation(row)
+        plan = bootstrap.pod_plan(row, c, obs)
+        pod = plan["pod"]
+        self.assertEqual(pod["spec"]["securityContext"]["runAsUser"], 31011)
+        self.assertTrue(pod["spec"]["securityContext"]["runAsNonRoot"])
+        self.assertEqual(pod["spec"]["containers"][0]["volumeMounts"][0]["mountPath"], "/bootstrap")
+        self.assertFalse(pod["spec"]["automountServiceAccountToken"])
+        self.assertEqual(pod["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"], "exchange-" + "1" * 32)
+        self.assertNotIn("publishable", plan["expected"])
+        self.assertNotIn("ready", plan["expected"])
+        self.assertNotIn("policy_observation", plan["expected"])
+        wrong = json.loads(json.dumps(row))
+        def replace_uid(o):
+            if isinstance(o, dict):
+                for k, v in list(o.items()):
+                    if k == "posix_uid": o[k] = 32000
+                    else: replace_uid(v)
+            elif isinstance(o, list):
+                for v in o: replace_uid(v)
+        replace_uid(wrong)
+        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(wrong, c, obs)
+        with self.assertRaises(contract.ExchangeError): bootstrap.pod_plan(row, contract.candidate(FIXTURES, False), obs)
+        no_boot = json.loads(json.dumps(obs)); del no_boot["bootstrap"]
+        self.assertFalse(verify.verify(c, row["ready"], no_boot)["publishable"])
+        bad = json.loads(json.dumps(obs)); bad["bootstrap"]["files"]["uid"] = 4
+        self.assertFalse(verify.verify(c, row["ready"], bad)["publishable"])
+    def test_backup_execution_restricted_key_state_and_isolated_restore(self):
+        binding = self.binding
+        volume = self.root / "volume"; (volume / "files").mkdir(parents=True); (volume / "other").write_bytes(b"no")
+        (volume / "files/a.txt").write_bytes(b"content")
+        key_file = self.root / "key"; key_file.write_bytes(self.key); os.chmod(key_file, 0o600)
+        state = {"verified": True, "state": "stopped", "collector": "coordinator", **{k: binding[k] for k in ("storage_id", "coder_uuid", "nc_uid", "posix_uid", "generation")}}
+        with self.assertRaises(contract.ExchangeError):
+            execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=False)
+        result = execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=True)
+        self.assertTrue(result["verified"])
+        with self.assertRaises(contract.ExchangeError):
+            execution.backup_once(binding, volume, "s2", self.root / "bk", key_file, {"verified": False, "state": "stopped"}, enabled=True)
+        for bad_state in ({"verified": True, "state": "stopped", "collector": "coordinator"},
+                          {**state, "collector": "student"}, {**state, "generation": 99},
+                          {**state, "storage_id": "f" * 32}):
+            with self.assertRaises(contract.ExchangeError):
+                execution.backup_once(binding, volume, "sbad", self.root / "bk", key_file, bad_state, enabled=True)
+        os.chmod(key_file, 0o644)
+        with self.assertRaises(contract.ExchangeError):
+            execution.backup_once(binding, volume, "s3", self.root / "bk", key_file, state, enabled=True)
+        with self.assertRaises(contract.ExchangeError):
+            execution.backup_once(binding, volume, "s3", self.root / "bk", self.root / "missing.key", state, enabled=True)
+        target_inside = volume / "restore"
+        with self.assertRaises(contract.ExchangeError):
+            execution.restore_isolated(binding, "s1", self.root / "bk", key_file, target_inside, volume)
+        os.chmod(key_file, 0o600)
+        target = self.root / "isolated-restore"
+        result = execution.restore_isolated(binding, "s1", self.root / "bk", key_file, target, volume)
+        self.assertTrue(result["verified"])
+        self.assertEqual((target / "a.txt").read_bytes(), b"content")
+        self.assertFalse((volume / "restore").exists())
+
+
+    def test_service_entry_two_auto_snapshots_same_target_key(self):
+        binding = self.binding
+        volume = self.root / "volume"; (volume / "files").mkdir(parents=True)
+        key_file = self.root / "key"; key_file.write_bytes(self.key); os.chmod(key_file, 0o600)
+        state = {"verified": True, "state": "stopped", "collector": "coordinator",
+                 **{k: binding[k] for k in ("storage_id", "coder_uuid", "nc_uid", "posix_uid", "generation")}}
+        bp = self.root / "binding.json"; bp.write_text(json.dumps(binding))
+        sp = self.root / "state.json"; sp.write_text(json.dumps(state))
+        entry = pathlib.Path(__file__).resolve().parents[1] / "schedule/backup_entry.py"
+        env = os.environ.copy(); env.update({"LAB_EXCHANGE_BACKUP_ENABLED": "true", "LAB_EXCHANGE_BINDING": str(bp),
+            "LAB_EXCHANGE_VOLUME_ROOT": str(volume), "LAB_EXCHANGE_BACKUP_ROOT": str(self.root / "bk"),
+            "LAB_EXCHANGE_KEY_FILE": str(key_file), "LAB_EXCHANGE_STATE_FILE": str(sp)})
+        import subprocess
+        ids = []
+        for val in (b"first", b"second"):
+            (volume / "files/input.txt").write_bytes(val)
+            out = subprocess.check_output([sys.executable, str(entry)], env=env)
+            data = json.loads(out); self.assertTrue(data["executed"]); ids.append(data["snapshot"])
+        self.assertEqual(len(set(ids)), 2)
+        for snapshot, val in zip(ids, (b"first", b"second")):
+            target = self.root / ("restore-" + snapshot); execution.restore_isolated(binding, snapshot, self.root / "bk", key_file, target, volume)
+            self.assertEqual((target / "input.txt").read_bytes(), val)
+        env["LAB_EXCHANGE_BACKUP_ENABLED"] = "false"
+        try:
+            subprocess.run([sys.executable, str(entry)], env=env, check=True, capture_output=True)
+            self.fail("disabled entry must exit nonzero")
+        except subprocess.CalledProcessError as exc:
+            self.assertNotEqual(exc.returncode, 0)
 
 if __name__ == "__main__": unittest.main()

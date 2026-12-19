@@ -235,9 +235,56 @@ class LoopbackHttpsTest(unittest.TestCase):
                 str(BINARY()), "--listen=127.0.0.1:%d" % support.free_port(),
                 "--data-dir=" + str(data), "--auth-file=" + str(self.service.state / "auth.json"),
                 "--tls-cert=" + str(self.ca), "--tls-key=" + str(self.key),
+                "--expected-uid=%d" % os.geteuid(), "--expected-fstype=nfs4",
+                "--expected-source=" + self.service.volume_handle,
             ], env=env, capture_output=True, text=True, timeout=15)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("not a mount point", result.stderr + result.stdout)
+
+            # The process also rejects a volume-root mount, wrong permissions
+            # and a local filesystem presented at the subPath.
+            def run_mount_case(data_dir, info_path, env_extra):
+                env2 = dict(os.environ)
+                env2.pop("W4_EXCHANGE_TEST_MOUNTINFO", None)
+                env2.update(env_extra)
+                return subprocess.run([
+                    str(BINARY()), "--listen=127.0.0.1:%d" % support.free_port(),
+                    "--data-dir=" + str(data_dir), "--auth-file=" + str(self.service.state / "auth.json"),
+                    "--tls-cert=" + str(self.ca), "--tls-key=" + str(self.key),
+                    "--mountinfo-file=" + str(info_path),
+                    "--expected-uid=%d" % os.geteuid(), "--expected-fstype=nfs4",
+                    "--expected-source=" + self.service.volume_handle,
+                ], env=env2, capture_output=True, text=True, timeout=15)
+
+            root_mount = pathlib.Path(tempfile.mkdtemp(dir=self.work, prefix="root-mount-"))
+            os.chmod(root_mount, 0o700)
+            root_info = support.mountinfo(root_mount, self.work / "root-mountinfo",
+                                          support.NFS_HOST + ":/" + self.service.volume_handle, root="/")
+            root_result = run_mount_case(root_mount, root_info,
+                                         {"W4_EXCHANGE_TEST_MOUNTINFO": "1"})
+            self.assertNotEqual(root_result.returncode, 0)
+            self.assertIn("volume root", root_result.stderr + root_result.stdout)
+
+            mode_mount = pathlib.Path(tempfile.mkdtemp(dir=self.work, prefix="mode-mount-"))
+            os.chmod(mode_mount, 0o755)
+            mode_info = support.mountinfo(mode_mount, self.work / "mode-mountinfo",
+                                          support.NFS_HOST + ":/" + self.service.volume_handle + "/files", root="/")
+            mode_result = run_mount_case(mode_mount, mode_info,
+                                         {"W4_EXCHANGE_TEST_MOUNTINFO": "1"})
+            self.assertNotEqual(mode_result.returncode, 0)
+            self.assertIn("0700", mode_result.stderr + mode_result.stdout)
+
+            local_mount = pathlib.Path(tempfile.mkdtemp(dir=self.work, prefix="local-mount-"))
+            os.chmod(local_mount, 0o700)
+            local_info = self.work / "local-mountinfo"
+            local_info.write_text(
+                "100 1 0:50 / %s rw,relatime - ext4 %s:/%s/files rw\n" %
+                (local_mount, support.NFS_HOST, self.service.volume_handle)
+            )
+            local_result = run_mount_case(local_mount, local_info,
+                                          {"W4_EXCHANGE_TEST_MOUNTINFO": "1"})
+            self.assertNotEqual(local_result.returncode, 0)
+            self.assertIn("fstype", local_result.stderr + local_result.stdout)
         finally:
             second.stop()
 

@@ -47,7 +47,7 @@ run "ready_exchange_mounts_at_exchange" {
   assert {
     condition = anytrue([
       for m in kubernetes_deployment_v1.workspace[0].spec[0].template[0].spec[0].container[0].volume_mount :
-      try(m.mount_path, "") == "/exchange" && m.read_only == false
+      try(m.mount_path, "") == "/exchange" && m.read_only == false && try(m.sub_path, "") == "files"
     ])
     error_message = "exchange must be mounted read-write at /exchange"
   }

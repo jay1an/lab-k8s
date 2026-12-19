@@ -1,13 +1,23 @@
 [Unit]
 Description=Encrypted daily backup for lab exchange Longhorn volumes (DISABLED example)
 After=network-online.target
-RequiresMountsFor=/mnt/backup
+RequiresMountsFor=/var/lib/lab-exchange /var/lib/lab-exchange-backup
 
 [Service]
+# ProtectSystem=strict: only the dedicated backup target is writable.
+ReadWritePaths=/var/lib/lab-exchange-backup
+ReadOnlyPaths=/var/lib/lab-exchange/current
+
 Type=oneshot
-# Install only after approved key reference and independent backup target validation.
-# ExecStart=/usr/local/lib/lab-exchange/runner.py backup --root /mnt/backup/exchange --key-file /run/secrets/lab-exchange-backup.key
-ExecStart=/bin/false
+# Default off. Coordinator must first provide mounts, restricted key/state files, and set
+# LAB_EXCHANGE_BACKUP_ENABLED=true only after key/target/lifecycle validation.
+Environment=LAB_EXCHANGE_BACKUP_ENABLED=false
+Environment=LAB_EXCHANGE_BINDING=/run/lab-exchange/binding.json
+Environment=LAB_EXCHANGE_VOLUME_ROOT=/var/lib/lab-exchange/current
+Environment=LAB_EXCHANGE_BACKUP_ROOT=/var/lib/lab-exchange-backup
+Environment=LAB_EXCHANGE_KEY_FILE=/run/lab-exchange-backup.key
+Environment=LAB_EXCHANGE_STATE_FILE=/run/lab-exchange/backup-state.json
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/lab-exchange/exchange_longhorn/schedule/backup_entry.py
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

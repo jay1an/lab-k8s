@@ -16,7 +16,7 @@ func r50Workload(t *testing.T, phase string, path string, readOnly bool, labels 
 	sc["runAsUser"] = int64(31011)
 	sc["runAsGroup"] = int64(31011)
 	container := containerOf(spec)
-	container["volumeMounts"] = []any{map[string]any{"name": "exchange", "mountPath": path, "readOnly": readOnly}}
+	container["volumeMounts"] = []any{map[string]any{"name": "exchange", "mountPath": path, "subPath": "files", "readOnly": readOnly}}
 	spec["volumes"] = []any{map[string]any{"name": "exchange", "persistentVolumeClaim": map[string]any{"claimName": "exchange-" + "11111111111111111111111111111111"}}}
 	obj := map[string]any{"apiVersion": "v1", "kind": "Pod", "metadata": map[string]any{"name": "ws",
 		"namespace": "coder-u-585608ca-cffb-4ccd-a426-cec3c4d5dd6e", "labels": labels}, "spec": spec}
@@ -92,13 +92,18 @@ func TestR50DAVRequiresTrustedPublisherAndReadyBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.PodSpec.Containers[0].VolumeMounts = []VolumeMount{{Name: "exchange", MountPath: "/data", ReadOnly: false}}
+	w.PodSpec.Containers[0].VolumeMounts = []VolumeMount{{Name: "exchange", MountPath: "/data", SubPath: "files", ReadOnly: false}}
 	info := namespaceInfo{Owner: testOwner, ExchangeStorageID: id, ExchangeClaim: "exchange-" + id, ExchangePhase: "ready", ExchangeGeneration: 1, ExchangeUID: 31011}
 	h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange"}
 	req := &admissionRequest{Kind: groupVersionKind{Kind: "Deployment"}, Namespace: testNamespace, Operation: "CREATE", UserInfo: userInfo{Username: "system:serviceaccount:lab-publisher:exchange"}}
 	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); !resp.Allowed {
 		t.Fatalf("trusted DAV rejected: %+v", resp.Status)
 	}
+	w.PodSpec.Containers[0].VolumeMounts = []VolumeMount{{Name: "exchange", MountPath: "/data", ReadOnly: false}}
+	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-publisher"); resp.Allowed {
+		t.Fatal("DAV missing subPath=files accepted")
+	}
+	w.PodSpec.Containers[0].VolumeMounts = []VolumeMount{{Name: "exchange", MountPath: "/data", SubPath: "files", ReadOnly: false}}
 	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "provisioner"); resp.Allowed {
 		t.Fatal("ordinary workspace caller created DAV")
 	}
@@ -144,8 +149,23 @@ func TestR50ExchangeRequiresOneMainContainerMount(t *testing.T) {
 		t.Fatal("init-only mount accepted")
 	}
 	duplicate := r50Workload(t, "ready", "/exchange", false, labels)
-	duplicate.PodSpec.Containers[0].VolumeMounts = append(duplicate.PodSpec.Containers[0].VolumeMounts, VolumeMount{Name: "exchange", MountPath: "/exchange"})
+	duplicate.PodSpec.Containers[0].VolumeMounts = append(duplicate.PodSpec.Containers[0].VolumeMounts, VolumeMount{Name: "exchange", MountPath: "/exchange", SubPath: "files"})
 	if len(exchangeViolations(duplicate, r50Constraints("ready"))) == 0 {
 		t.Fatal("duplicate mount accepted")
+	}
+	for name, mutate := range map[string]func(*Workload){
+		"empty-subpath": func(w *Workload) { w.PodSpec.Containers[0].VolumeMounts[0].SubPath = "" },
+		"wrong-subpath": func(w *Workload) { w.PodSpec.Containers[0].VolumeMounts[0].SubPath = "other" },
+		"subpath-expr":  func(w *Workload) { w.PodSpec.Containers[0].VolumeMounts[0].SubPathExpr = "files" },
+		"local-replace": func(w *Workload) {
+			w.PodSpec.Volumes = append(w.PodSpec.Volumes, map[string]any{"name": "local", "emptyDir": map[string]any{}})
+			w.PodSpec.Containers[0].VolumeMounts = append(w.PodSpec.Containers[0].VolumeMounts, VolumeMount{Name: "local", MountPath: "/exchange"})
+		},
+	} {
+		w := r50Workload(t, "ready", "/exchange", false, labels)
+		mutate(w)
+		if len(exchangeViolations(w, r50Constraints("ready"))) == 0 {
+			t.Errorf("%s accepted", name)
+		}
 	}
 }

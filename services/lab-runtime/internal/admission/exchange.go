@@ -58,6 +58,9 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 	regularMounts, otherMounts := 0, 0
 	for _, container := range w.PodSpec.Containers {
 		for _, mount := range container.VolumeMounts {
+			if mount.Name != volumeName && mount.MountPath == "/data" {
+				return h.deny(resp, decision.CodeAccessDenied, "another volume may not replace /data")
+			}
 			if mount.Name != volumeName {
 				continue
 			}
@@ -65,12 +68,15 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 			if mount.MountPath != "/data" || mount.ReadOnly {
 				return h.deny(resp, decision.CodeAccessDenied, "DAV exchange volume must be read-write at /data")
 			}
+			if mount.SubPath != "files" || mount.SubPathExpr != "" {
+				return h.deny(resp, decision.CodeAccessDenied, "DAV exchange volume must use subPath=files")
+			}
 		}
 	}
 	for _, group := range [][]Container{w.PodSpec.InitContainers, w.PodSpec.EphemeralContainers} {
 		for _, container := range group {
 			for _, mount := range container.VolumeMounts {
-				if mount.Name == volumeName {
+				if mount.Name == volumeName || mount.MountPath == "/data" {
 					otherMounts++
 				}
 			}

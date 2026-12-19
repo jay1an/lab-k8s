@@ -52,5 +52,27 @@
  "shareManager": {
   "node": "lab-t4-01",
   "ready": true
+ },
+ "bootstrap": {
+  "verified": true,
+  "source": "isolated-init-observation",
+  "storage_id": "11111111111111111111111111111111",
+  "coder_uuid": "00000000-0000-4000-8000-000000000001",
+  "pvc_uid": "00000000-0000-0000-0000-000000000065",
+  "volume_handle": "pvc-00000000-0000-0000-0000-000000000065",
+  "generation": 1,
+  "files": {
+   "path": "files",
+   "uid": 31011,
+   "gid": 31011,
+   "mode": "0700",
+   "exists": true
+  },
+  "lost_found": {
+   "path": "lost+found",
+   "is_dir": true,
+   "is_symlink": false
+  },
+  "no_symlinks": true
  }
 }

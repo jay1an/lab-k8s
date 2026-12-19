@@ -129,6 +129,17 @@ class NextcloudExchangeTest(unittest.TestCase):
             code, body = case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/" + quoted + "/workspace-refresh.txt")
             self.assertEqual((code, body), (200, b"refresh-content\n"))
 
+            # A short-lived writer represents the workspace side of the shared
+            # files subdirectory; after it exits the DAV/Nextcloud path remains.
+            last = self.data / "last.bin"
+            subprocess.run([
+                sys.executable, "-IB", "-c",
+                "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())",
+                str(last),
+            ], input=b"last-before-workspace-stop\n", check=True)
+            code, body = case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/" + quoted + "/last.bin")
+            self.assertEqual((code, body), (200, b"last-before-workspace-stop\n"))
+
             support.ctl.revoke_state(self.state)
             self.assertEqual(requests.get(self.service.base + "/healthz", verify=str(self.ca), timeout=3).status_code, 503)
             code, _ = case.get("nc-1", NC1, path)

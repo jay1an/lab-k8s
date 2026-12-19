@@ -111,6 +111,14 @@ class ExchangePlanTest(unittest.TestCase):
         self.assertEqual(pod["securityContext"]["runAsUser"], 31011)
         self.assertEqual(pod["securityContext"]["runAsGroup"], 31011)
         c = pod["containers"][0]
+        exchange_mount = next(v for v in c["volumeMounts"] if v["name"] == "exchange")
+        self.assertEqual(exchange_mount, {"name": "exchange", "mountPath": "/data", "subPath": "files"})
+        for required_arg in (
+            "--expected-fstype=nfs4",
+            "--expected-source=" + plan["exchange"]["volume_handle"],
+            "--expected-uid=31011",
+        ):
+            self.assertIn(required_arg, c["args"])
         self.assertIs(c["securityContext"]["privileged"], False)
         self.assertIs(c["securityContext"]["readOnlyRootFilesystem"], True)
         self.assertIs(c["securityContext"]["allowPrivilegeEscalation"], False)
@@ -165,6 +173,17 @@ class ExchangePlanTest(unittest.TestCase):
         result = ctl.verify_state(out, str(FIXTURES))
         self.assertFalse(result["ok"])
         self.assertTrue(any("generation label" in error for error in result["errors"]))
+
+    def test_manifest_verifier_rejects_missing_subpath(self):
+        plan, out = self.active_state()
+        path = out / "manifests/deployment.yaml"
+        dep = yaml.safe_load(path.read_text())
+        mount = dep["spec"]["template"]["spec"]["containers"][0]["volumeMounts"][0]
+        mount.pop("subPath", None)
+        path.write_text(yaml.safe_dump(dep, sort_keys=False))
+        result = ctl.verify_state(out, str(FIXTURES))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("subPath=files" in error for error in result["errors"]))
 
     def test_volume_and_cloud_pod_verification(self):
         plan, out = self.active_state()

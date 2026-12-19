@@ -26,9 +26,9 @@ func main() {
 		tlsCert        = flag.String("tls-cert", "/run/exchange/tls/tls.crt", "TLS certificate")
 		tlsKey         = flag.String("tls-key", "/run/exchange/tls/tls.key", "TLS private key")
 		mountInfoFile  = flag.String("mountinfo-file", "/proc/self/mountinfo", "Linux mount table; test override requires W4_EXCHANGE_TEST_MOUNTINFO=1")
-		expectedFSType = flag.String("expected-fstype", "", "optional expected data mount filesystem type")
-		expectedSource = flag.String("expected-source", "", "optional expected substring in data mount source")
-		expectedUID    = flag.Int("expected-uid", 0, "optional expected process UID")
+		expectedFSType = flag.String("expected-fstype", "", "required expected data mount filesystem type (Longhorn RWX uses nfs4)")
+		expectedSource = flag.String("expected-source", "", "required expected volume handle substring in the data mount source")
+		expectedUID    = flag.Int("expected-uid", 0, "required bound POSIX UID for the process and mounted files directory")
 	)
 	flag.Parse()
 
@@ -40,8 +40,17 @@ func main() {
 }
 
 func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSType, expectedSource string, expectedUID int) error {
-	if expectedUID > 0 && os.Geteuid() != expectedUID {
+	if os.Geteuid() == 0 {
+		return errors.New("refusing to run as root; run as the bound non-root UID")
+	}
+	if expectedUID <= 0 {
+		return errors.New("--expected-uid is required")
+	}
+	if os.Geteuid() != expectedUID {
 		return fmt.Errorf("process UID %d does not match required UID %d", os.Geteuid(), expectedUID)
+	}
+	if expectedFSType == "" || expectedSource == "" {
+		return errors.New("--expected-fstype and --expected-source are required")
 	}
 	if mountInfoFile != "/proc/self/mountinfo" && os.Getenv("W4_EXCHANGE_TEST_MOUNTINFO") != "1" {
 		return errors.New("mountinfo override is only allowed in isolated tests (W4_EXCHANGE_TEST_MOUNTINFO=1)")
@@ -62,6 +71,9 @@ func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSTy
 		return err
 	}
 	if err := exchange.VerifyMount(dataDir, mountInfoFile, expectedFSType, expectedSource); err != nil {
+		return err
+	}
+	if err := exchange.VerifyDataDirectory(dataDir, expectedUID); err != nil {
 		return err
 	}
 	if err := exchange.VerifyWritable(dataDir); err != nil {

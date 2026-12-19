@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 type MountEntry struct {
+	Root       string
 	MountPoint string
 	FSType     string
 	Source     string
@@ -51,6 +53,7 @@ func ParseMountInfo(raw string) ([]MountEntry, error) {
 			return nil, fmt.Errorf("malformed mountinfo line")
 		}
 		out = append(out, MountEntry{
+			Root:       unescapeMountField(fields[3]),
 			MountPoint: unescapeMountField(fields[4]),
 			FSType:     unescapeMountField(fields[sep+1]),
 			Source:     unescapeMountField(fields[sep+2]),
@@ -62,11 +65,37 @@ func ParseMountInfo(raw string) ([]MountEntry, error) {
 	return out, nil
 }
 
+func nfsSourcePath(source string) (string, error) {
+	idx := strings.Index(source, ":/")
+	if idx <= 0 {
+		return "", errors.New("NFS source must be host:/path")
+	}
+	host := source[:idx]
+	if strings.TrimSpace(host) == "" || strings.ContainsAny(host, " \t\r\n") {
+		return "", errors.New("NFS source host is invalid")
+	}
+	exportPath := source[idx+1:]
+	if !strings.HasPrefix(exportPath, "/") {
+		return "", errors.New("NFS source path must be absolute")
+	}
+	return exportPath, nil
+}
+
 // VerifyMount is deliberately a startup gate. A data directory that is merely
 // a subdirectory of the container root filesystem is not an acceptable PVC
-// mount, even if it is writable. The optional expected fstype/source checks are
-// supplied by the controlled publisher when the Longhorn evidence is known.
+// mount, even if it is writable. The expected fstype and volume handle are
+// supplied by the controlled publisher.
+//
+// Longhorn RWX NFSv4 has two observed subPath=files shapes:
+//   - kernel root "/" with export source host:/<handle>/files
+//   - kernel root "/files" with export source host:/<handle>
+//
+// Only the two exact shapes are accepted; a volume-root mount at "/" with
+// source host:/<handle> is rejected even if its directory happens to be 0700.
 func VerifyMount(dataDir, mountInfoPath, expectedFSType, expectedSource string) error {
+	if expectedFSType == "" || expectedSource == "" {
+		return errors.New("expected mount type and source handle are required")
+	}
 	abs, err := filepath.Abs(dataDir)
 	if err != nil {
 		return err
@@ -90,22 +119,74 @@ func VerifyMount(dataDir, mountInfoPath, expectedFSType, expectedSource string) 
 	if err != nil {
 		return err
 	}
-	found := false
+	var matches []MountEntry
 	for _, entry := range entries {
 		if filepath.Clean(entry.MountPoint) != abs {
 			continue
 		}
-		found = true
-		if expectedFSType != "" && entry.FSType != expectedFSType {
-			return fmt.Errorf("data mount fstype %q does not match %q", entry.FSType, expectedFSType)
-		}
-		if expectedSource != "" && !strings.Contains(entry.Source, expectedSource) {
-			return fmt.Errorf("data mount source does not contain expected handle")
-		}
-		break
+		matches = append(matches, entry)
 	}
-	if !found {
+	if len(matches) == 0 {
 		return fmt.Errorf("data directory %q is not a mount point", abs)
+	}
+	if len(matches) > 1 {
+		return fmt.Errorf("data directory has %d mount records; cannot uniquely identify subPath=files", len(matches))
+	}
+	entry := matches[0]
+	if entry.FSType != expectedFSType {
+		return fmt.Errorf("data mount fstype %q does not match %q", entry.FSType, expectedFSType)
+	}
+	exportPath, err := nfsSourcePath(entry.Source)
+	if err != nil {
+		return err
+	}
+	switch entry.Root {
+	case "/":
+		expectedPath := "/" + expectedSource + "/files"
+		if exportPath == "/"+expectedSource {
+			return fmt.Errorf("data mount is the volume root; expected NFS source path %q", expectedPath)
+		}
+		if exportPath != expectedPath {
+			return fmt.Errorf("data mount root / requires NFS source path %q, got %q", expectedPath, exportPath)
+		}
+	case "/files":
+		expectedPath := "/" + expectedSource
+		if exportPath != expectedPath {
+			return fmt.Errorf("data mount root /files requires NFS source path %q, got %q", expectedPath, exportPath)
+		}
+	default:
+		return fmt.Errorf("data mount root %q is neither / nor /files", entry.Root)
+	}
+	return nil
+}
+
+// VerifyDataDirectory enforces the W1 initialization contract for the mounted
+// files subdirectory. The directory must be the bound owner's 0700 directory;
+// in particular it must not be the shared volume root.
+func VerifyDataDirectory(dataDir string, expectedUID int) error {
+	if expectedUID <= 0 {
+		return errors.New("expected UID is required")
+	}
+	abs, err := filepath.Abs(dataDir)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(filepath.Clean(abs))
+	if err != nil {
+		return fmt.Errorf("data directory unavailable: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return errors.New("data directory must be a real directory, not a symlink")
+	}
+	sys, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return errors.New("data directory owner is unavailable")
+	}
+	if int(sys.Uid) != expectedUID {
+		return fmt.Errorf("data directory owner UID %d does not match required UID %d", sys.Uid, expectedUID)
+	}
+	if info.Mode()&(os.ModePerm|os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0o700 {
+		return fmt.Errorf("data directory mode %04o is not the required 0700", info.Mode().Perm())
 	}
 	return nil
 }

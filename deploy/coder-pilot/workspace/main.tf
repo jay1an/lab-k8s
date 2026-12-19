@@ -964,6 +964,7 @@ resource "kubernetes_deployment_v1" "workspace" {
             content {
               name       = "exchange"
               mount_path = "/exchange"
+              sub_path   = "files"
               read_only  = false
             }
           }

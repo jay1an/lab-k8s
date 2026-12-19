@@ -33,7 +33,12 @@
       "lab.example/storage-id": "11111111111111111111111111111111"
     },
     "auth_secret": "exchange-dav-auth-11111111111111111111111111111111",
-    "tls_secret": "exchange-dav-tls-11111111111111111111111111111111"
+    "tls_secret": "exchange-dav-tls-11111111111111111111111111111111",
+    "mount": {
+      "subPath": "files",
+      "expected_fstype": "nfs4",
+      "expected_source": "pvc-00000000-0000-0000-0000-000000000065"
+    }
   },
   "cloud": {
     "namespace": "lab-cloud",

@@ -47,3 +47,73 @@ NAS, cluster, key or user data are used. Real two-node Longhorn scheduling, cros
 consistency, quota, full-disk, share-manager, WebDAV/workspace integration, backup target and
 off-site independent protection remain field validation items. The Longhorn default plaintext
 backup is not accepted as this encrypted backup.
+
+## R50-02 handoff contract
+
+- `contract.candidate` accepts pending-only rows (`binding`, `namespace`, `pending`); legacy
+  full fixture rows remain accepted. It emits PVC `metadata.labels["lab.example/owner-id"]` and
+  `metadata.annotations["lab.example/exchange-storage-id"]` plus the existing storage-id and
+  generation annotations.
+- `verify.verify()` returns a flat nine-field `policy_observation` only when all checks pass:
+  storage_id, coder_uuid, namespace, claim, posix_uid, capacity_bytes, generation, pvc_uid,
+  volume_handle. On failure it returns `policy_observation: null`; pending/dry-run, disabled
+  bindings, stale generations, wrong persons and incomplete observations never produce a
+  submittable record.
+- `cli.py verify --candidate ... --observation ...` derives the prospective ready record from
+  the verified observation and pending candidate; `--storage-id` disambiguates multiple rows.
+  A preexisting `--ready` remains optional for legacy inspection. The helper never requires an
+  operator to invent future PVC UID/volume handle values.
+
+## R50-03 initialization and backup execution
+
+- The shared Longhorn volume layout is `files/` at the volume root, owned by the binding
+  `posix_uid`/GID with mode `0700`. Root-level `lost+found` and `files` are the only allowed
+  entries; the init path never changes permissions recursively.
+- `bootstrap.py` validates the pending candidate and real PVC/PV/CSI/Ready observation, then
+  emits a one-time **non-root** init Pod mounting the volume root at `/bootstrap` with the
+  binding UID/GID, no service-account token, dropped capabilities and no privilege escalation.
+  The Pod script creates `files` idempotently, refuses symlinks/wrong owner/wrong mode/unexpected
+  entries and records trusted init evidence. `cli.py bootstrap-plan` emits this manifest;
+  `cli.py bootstrap-init` is an offline-testable local implementation for isolated tests.
+  This is coordinator-only work: students must never receive volume-root mount permission.
+  `verify.verify()` now requires matching `observation.bootstrap` evidence and rejects missing,
+  wrong-owner, wrong-mode or mismatched PVC/generation evidence; its existing ready output and
+  nine-field `policy_observation` shape are unchanged.
+- `execution.py` is the default-disabled backup entry: backup requires explicit enablement,
+  verified stopped or snapshot state evidence, the volume's `files` subdirectory only, and a
+  restricted 32-byte key file (regular, not symlink, no group/other bits). Missing key/state or
+  wrong binding is refused. `restore_isolated` performs the authenticated restore to a new
+  target, compares every restored digest, and refuses a target inside the original volume
+  (never write back to the live volume). The old `Vault` API and encryption tests are retained.
+- `schedule/backup_entry.py` is the offline-testable scheduler wrapper; it is disabled unless
+  `LAB_EXCHANGE_BACKUP_ENABLED=true`. The service example sets that variable to false and still
+  requires management-side mounts/secret/state wiring before enabling. Real automation still
+  needs: PVC/PV attachment and stopped/snapshot proof, a secret-mounted restricted key file,
+  independent target mount and retention/off-site copy, scheduler RBAC/CronJob, failure/30h
+  alerts, and coordinator authorization for initialization and restore.
+
+## R50-04 identity, preflight and consecutive backups
+
+- `bootstrap.pod_plan` now requires the row and candidate to describe the exact same complete
+  trusted binding, namespace, pending exchange record, claim, UID/GID and generation. A row
+  edited to another UID can no longer produce a Pod against the original candidate; disabled,
+  revoked, mixed, mismatched or missing fields are refused. Pending-only rows still work.
+- Initialization preflight no longer returns a ready recommendation. `plan.expected` is only
+  `{preflight_ok, problems, bootstrap_required}` and contains no `publishable`, `ready` or
+  `policy_observation`. Only formal `verify` with matching real `observation.bootstrap`
+  (including actual `lost_found.mode` captured from stat) can recommend ready. The init script
+  reports the real `lost+found` mode instead of a hardcoded value.
+- `execution.backup_once` now requires state evidence with `verified=true`, state
+  `stopped`/`snapshot`, trusted `collector` (`coordinator`, `lab-control`, `lab-ops` or
+  `admin-console`), and exact storage_id/coder_uuid/nc_uid/posix_uid/generation matching the
+  binding. Missing fields, wrong person, old generation or untrusted collector are refused.
+- A fixed `daily` snapshot is gone: `--snapshot`/the service entry defaults to a per-run unique
+  ID; an explicit existing snapshot name is still refused rather than overwritten. The
+  service uses the same `schedule/backup_entry.py` and `execution.backup_once` path; tests run
+  two consecutive backups with the same target/key and restore each separately.
+- The service keeps `ProtectSystem=strict` and allows writes only to the dedicated
+  `/var/lib/lab-exchange-backup` target (`ReadWritePaths`), with the live source under
+  `ReadOnlyPaths`; it remains disabled by default. Real execution still requires the
+  management wiring listed above (mounts, restricted key/state, target, RBAC, alerts, off-site
+  copy and coordinator authorization). A synthetic state-evidence sample is in
+  `tests/state-evidence.example.json`.

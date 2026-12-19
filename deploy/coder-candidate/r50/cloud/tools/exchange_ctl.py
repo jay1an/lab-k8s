@@ -221,6 +221,12 @@ def _service_spec(fixture, options, names, generation):
     exchange = fixture["exchange"]
     sid = binding["storage_id"]
     uid = binding["posix_uid"]
+    expected_fstype = options.get("expected_fstype") or "nfs4"
+    expected_source = options.get("expected_source") or exchange["volume_handle"]
+    if expected_fstype != "nfs4":
+        raise ConfigError("expected_fstype must be nfs4 for the Longhorn RWX exchange volume")
+    if expected_source != exchange["volume_handle"]:
+        raise ConfigError("expected_source must be the bound exchange volume_handle")
     labels = {"app": "lab-exchange-dav", "lab.example/storage-id": sid}
     pod_labels = dict(labels, **{"lab.example/exchange-generation": str(generation)})
     args = [
@@ -229,11 +235,9 @@ def _service_spec(fixture, options, names, generation):
         "--tls-cert=/run/exchange/tls/tls.crt",
         "--tls-key=/run/exchange/tls/tls.key",
         "--expected-uid=%d" % uid,
+        "--expected-fstype=" + expected_fstype,
+        "--expected-source=" + expected_source,
     ]
-    if options.get("expected_fstype"):
-        args.append("--expected-fstype=" + options["expected_fstype"])
-    if options.get("expected_source"):
-        args.append("--expected-source=" + options["expected_source"])
     deployment = {
         "apiVersion": "apps/v1", "kind": "Deployment",
         "metadata": {
@@ -278,7 +282,7 @@ def _service_spec(fixture, options, names, generation):
                             "periodSeconds": 20, "timeoutSeconds": 2, "failureThreshold": 3,
                         },
                         "volumeMounts": [
-                            {"name": "exchange", "mountPath": "/data"},
+                            {"name": "exchange", "mountPath": "/data", "subPath": "files"},
                             {"name": "auth", "mountPath": "/run/exchange/auth", "readOnly": True},
                             {"name": "tls", "mountPath": "/run/exchange/tls", "readOnly": True},
                         ],
@@ -422,6 +426,11 @@ def _base_plan(fixture, options, generation):
             "labels": {"app": "lab-exchange-dav", "lab.example/storage-id": sid},
             "auth_secret": names["auth_secret"],
             "tls_secret": names["tls_secret"],
+            "mount": {
+                "subPath": "files",
+                "expected_fstype": options.get("expected_fstype") or "nfs4",
+                "expected_source": options.get("expected_source") or fixture["exchange"]["volume_handle"],
+            },
         },
         "cloud": {
             "namespace": options["cloud_namespace"],
@@ -527,6 +536,17 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
             errors.append("limit resources mismatch")
         if c.get("ports") != [{"name": "https", "containerPort": 8443, "protocol": "TCP"}]:
             errors.append("HTTPS container port mismatch")
+        expected_args = {
+            "--listen=:8443", "--data-dir=/data",
+            "--auth-file=/run/exchange/auth/auth.json",
+            "--tls-cert=/run/exchange/tls/tls.crt",
+            "--tls-key=/run/exchange/tls/tls.key",
+            "--expected-uid=%d" % expected_uid,
+            "--expected-fstype=nfs4",
+            "--expected-source=" + plan["exchange"]["volume_handle"],
+        }
+        if not expected_args.issubset(set(c.get("args") or [])):
+            errors.append("DAV args must include the mount, source, UID and generation-safe checks")
     volumes = pod.get("volumes") or []
     if len(volumes) != 3:
         errors.append("unexpected volumes")
@@ -540,6 +560,24 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
                 errors.append("unexpected secret volume")
         if "emptyDir" in volume:
             errors.append("exchange data must not use emptyDir")
+    if pod.get("initContainers") or pod.get("ephemeralContainers"):
+        errors.append("DAV pod must not add init/ephemeral mounts")
+    exchange_volume = next((v.get("name") for v in volumes if "persistentVolumeClaim" in v), None)
+    exchange_mounts = []
+    for container in containers:
+        for mount in container.get("volumeMounts") or []:
+            if mount.get("name") == exchange_volume:
+                exchange_mounts.append(mount)
+    if len(exchange_mounts) != 1:
+        errors.append("exchange volume must be mounted exactly once")
+    else:
+        mount = exchange_mounts[0]
+        if mount.get("mountPath") != "/data":
+            errors.append("exchange volume must be mounted at /data")
+        if mount.get("subPath") != "files" or mount.get("subPathExpr"):
+            errors.append("exchange volume must use subPath=files and never subPathExpr")
+        if mount.get("readOnly") is True:
+            errors.append("exchange volume must be read-write")
     if svc.get("kind") != "Service" or svc.get("spec", {}).get("type") != "ClusterIP":
         errors.append("Service must be ClusterIP")
     if svc.get("metadata", {}).get("name") != "exchange-dav-" + expected_sid:
@@ -645,6 +683,10 @@ def verify_state(state, fixture_path=None, pvc_path=None, pv_path=None, cloud_po
     want(plan.get("service", {}).get("uid") == plan["binding"]["posix_uid"], "service UID matches binding")
     want(plan.get("service", {}).get("port") == 8443, "service port 8443")
     want(plan.get("service", {}).get("replicas") == 1, "single DAV replica")
+    mount_plan = plan.get("service", {}).get("mount", {})
+    want(mount_plan.get("subPath") == "files", "DAV mount subPath=files")
+    want(mount_plan.get("expected_fstype") == "nfs4", "DAV expected fstype nfs4")
+    want(mount_plan.get("expected_source") == exchange.get("volume_handle"), "DAV expected source is the bound volume handle")
     nc = plan.get("nextcloud", {})
     want(nc.get("name") == MOUNT_NAME, "Nextcloud mount name")
     if NC_UID_RE.fullmatch(str(nc.get("nc_uid", ""))):

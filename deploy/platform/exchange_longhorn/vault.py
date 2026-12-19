@@ -84,7 +84,7 @@ class Vault:
     def backup(self, binding, source, snapshot, source_state="stopped"):
         contract.validate_binding(binding)
         require(binding["enabled"] is True, "disabled binding cannot create a backup")
-        require(source_state in ("readonly", "stopped"), "source must be a controlled read-only snapshot or explicitly stopped")
+        require(source_state in ("readonly", "stopped", "snapshot"), "source must be a controlled read-only snapshot or explicitly stopped")
         source = pathlib.Path(source)
         require(source.is_dir() and not source.is_symlink(), "source directory required")
         target = self._bundle(binding["storage_id"], snapshot)

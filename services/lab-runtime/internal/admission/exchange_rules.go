@@ -53,41 +53,49 @@ func exchangeViolations(w *Workload, c decision.Constraints) []Violation {
 		return out
 	}
 	volumeName := ""
-	found := false
+	found := 0
 	for i, volume := range w.PodSpec.Volumes {
 		pvc, _ := volume["persistentVolumeClaim"].(map[string]any)
 		claim, _ := pvc["claimName"].(string)
 		if claim != ex.Claim {
 			continue
 		}
-		found = true
+		found++
 		name, _ := volume["name"].(string)
 		if name != "exchange" {
 			add(RuleExchangeBinding, fmt.Sprintf("spec.volumes[%d].name", i), "exchange volume must be named exchange")
 		}
 		volumeName = name
 	}
-	if !found {
+	if found == 0 {
 		add(RuleVolumeClaim, "spec.volumes", "the ready exchange claim %q must be mounted", ex.Claim)
+	} else if found > 1 {
+		add(RuleVolumeClaim, "spec.volumes", "exchange claim must be declared exactly once")
 	} else {
 		regularMounts := 0
 		otherMounts := 0
 		for i, container := range w.PodSpec.Containers {
 			for j, mount := range container.VolumeMounts {
+				field := fmt.Sprintf("spec.containers[%d](%s).volumeMounts[%d]", i, container.Name, j)
+				if mount.Name != volumeName && mount.MountPath == "/exchange" {
+					add(RuleVolumeClaim, field, "another volume may not replace /exchange")
+				}
 				if mount.Name != volumeName {
 					continue
 				}
 				regularMounts++
-				field := fmt.Sprintf("spec.containers[%d](%s).volumeMounts[%d]", i, container.Name, j)
 				if mount.MountPath != "/exchange" || mount.ReadOnly {
 					add(RuleVolumeClaim, field, "exchange must be mounted read-write only at /exchange")
+				}
+				if mount.SubPath != "files" || mount.SubPathExpr != "" {
+					add(RuleVolumeClaim, field, "exchange must use subPath=files; subPathExpr and root mounts are forbidden")
 				}
 			}
 		}
 		for _, group := range [][]Container{w.PodSpec.InitContainers, w.PodSpec.EphemeralContainers} {
 			for i, container := range group {
 				for j, mount := range container.VolumeMounts {
-					if mount.Name == volumeName {
+					if mount.Name == volumeName || mount.MountPath == "/exchange" {
 						otherMounts++
 						add(RuleVolumeClaim, fmt.Sprintf("spec.initContainers[%d](%s).volumeMounts[%d]", i, container.Name, j), "exchange may only be mounted by a main container")
 					}

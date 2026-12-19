@@ -50,10 +50,22 @@ auth、Nextcloud 凭据和 manifest。`tls_verify` 必须 true、`enable_sharing
 
 ## 服务安全边界
 
-- `/data` 必须是 `/proc/self/mountinfo` 中的**精确挂载点**，且为实际目录而不是
-  符号链接；`--expected-fstype`/`--expected-source` 可在 W1 证据明确时进一步约束。
-  启动会做写入探测；挂载门、写入探测、TLS 证书有效性和 SAN 校验任一失败即退出，
-  不监听端口。`--expected-uid` 在 manifest 中设置，和 Pod `runAsUser` 对齐。
+- Deployment 的交换卷挂载固定为 `/data` 且 `subPath=files`；不得挂卷根。服务要求
+  `/data` 是 `/proc/self/mountinfo` 中的**精确挂载点**且只能有一条记录。Longhorn
+  NFSv4 实测有两种等价子目录表示，必须逐字节完整匹配：
+  - 内核 `root` 为 `/` 时，NFSv4 来源路径必须恰为 `/<volumeHandle>/files`；
+  - 内核 `root` 为 `/files` 时，NFSv4 来源路径必须恰为 `/<volumeHandle>`。
+
+  来源先拆分为 `host:/path`，server 非空、path 绝对；与期望路径做完整相等比较，不使用
+  `strings.Contains`。因此卷根 `root=/` + `host:/<handle>`、重复 `files`、前后缀碰撞、
+  `..`/`.`/重复斜杠、尾斜杠、多一级、错卷、错目录均被拒绝；多 mountinfo 记录无法
+  唯一确认也拒绝。`--expected-fstype=nfs4`、`--expected-source=<本人 volumeHandle>` 和
+  `--expected-uid=<posix_uid>` 在 manifest 中必填；服务拒绝本地文件系统替代、缺失
+  挂载、卷根、错误属主和非 0700 权限。`files` 目录必须由绑定 UID 所有、权限恰为
+  0700。启动还做写入探测；挂载/目录/写入/TLS 校验任一失败即退出，不监听端口。
+- 服务拒绝以 root 启动；`--expected-uid` 与进程 EUID、数据目录属主一致。清理遍历
+  不跳过 `lost+found` 或其他目录：卷根挂载会在清理前被拒绝，若 `files` 内存在
+  不可读目录则启动失败而不是放宽遍历。Longhorn RWX NFSv4 的 `files` 由 W1 初始化。
 - 只能通过每个 Pod 自己的 auth 文件获得 Basic 凭据；auth 文件只存每次 generation
   的 SHA-256，明文凭据只在控制端模式 0600 的 `nextcloud-credential.json`，随后交给
   Nextcloud OCC。凭据不进入日志、用户工作区、plan、manifest 或业务模板。
@@ -107,8 +119,9 @@ docker build -t lab.local/lab-exchange-dav:local .
 核对本地 Go 缓存/架构；不下载镜像或依赖。无 shell、无包管理器、无 setuid。
 
 manifest 里以 `args` 传入：`--listen=:8443`、`--data-dir=/data`、auth/TLS 路径、
-`--expected-uid=<posix_uid>`。可选 `--expected-fstype`/`--expected-source` 只在 W1
-卷证据明确时设置。测试用 `--mountinfo-file` 必须显式设置
+`--expected-uid=<posix_uid>`、`--expected-fstype=nfs4`、
+`--expected-source=<volume_handle>`。交换卷
+`volumeMount` 必须带 `subPath: files`。测试用 `--mountinfo-file` 必须显式设置
 `W4_EXCHANGE_TEST_MOUNTINFO=1`；生产 Deployment 不设置。
 
 ## 生成、核验、撤销、回滚
@@ -184,13 +197,17 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   上传；SIGKILL 中途关闭后重启无最终文件/无残留；generation 轮换时 in-flight 上传
   不发布；旧凭据 401；FIFO、跨根 symlink 拒绝；两服务/两账号隔离；默认挂载门拒绝
   非挂载目录。
-- Go 单测覆盖严格 auth JSON、generation、挂载解析/精确匹配、路径穿越、symlink、
-  FIFO、目录 rename、临时文件清理、半上传和撤销。
+- Go 单测覆盖严格 auth JSON、generation、挂载解析、精确挂载点、COORDINATOR-R50-
+  REVIEW-03 的两节点实测行（mount 点改为 `/data`）及卷根反例、`root=/`/`root=/files`
+  两种等价格式、来源前后缀/路径混淆/重复 files/多一级/错目录/错 fstype/缺挂载/重复
+  记录、数据目录 UID/0700、lost+found 不可读失败、路径穿越、symlink、FIFO、目录
+  rename、临时文件清理、半上传和撤销。
 - 临时 Nextcloud 34.0.6（central `integration_test.Case`，只读仓库/缓存，不改中央
   文件）：创建 `nc-1`/`nc-2` 合成账号；用临时 CA、`curl.cainfo`、临时 SQLite；挂载
   “我的实验文件”，验证只有绑定用户看见；workspace 写入 → OCC refresh → Nextcloud
-  读回（目标 <30 秒）；Nextcloud 写 → 工作区侧可见；撤销 generation 后旧挂载访问
-  被拒、health 503、删除挂载后入口消失、PVC 数据保留；rollback 后重新挂载和读取。
+  读回（目标 <30 秒）；Nextcloud 写 → 工作区侧可见；一个一次性工作区写入进程退出
+  后 Nextcloud 仍可读到最后文件；撤销 generation 后旧挂载访问被拒、health 503、删除
+  挂载后入口消失、PVC 数据保留；rollback 后重新挂载和读取。
   临时 Nextcloud 夹具只按测试目的启用 `allow_local_remote_servers`、导入临时 CA 到
   其信任存储、设置临时 `default_certificates_bundle_path`，并给 PHP 进程加
   `curl.cainfo` 后重启；没有设置 `verify=false`，生产 CA 仍需现场配置。实测不在
@@ -198,7 +215,9 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   0.25 秒（目标 30 秒）。
 - 当前测试没有真实集群、Longhorn NFS、真实 Nextcloud 数据库/凭据、真实 OIDC、
   跨节点一致性、卷满、备份恢复或生产 CA；`--mountinfo-file` 成功路径是隔离
-  mountinfo 夹具；真实 NFS 挂载门和 W3 准入由统筹现场验收。
+  mountinfo 夹具，但测试使用中央现场报告记录的两节点 `root=/` +
+  `host:/<handle>/files` 行（mount 点改为 `/data`）及其卷根反例。真实 NFS 挂载门、
+  目录属主/0700、W3 准入由统筹现场验收。
 
 ## 依赖与失败边界
 
@@ -206,8 +225,9 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   不自行创建绑定或读取学生自报。
 - 依赖 W1 的 `exchange-<storage_id>` PVC/PV（class `lab-exchange-longhorn`、两副本、
   Retain、10 GiB、RWX、CSI `driver.longhorn.io`、真实 PVC UID/claimRef UID/
-  volumeHandle）。本模块只读观察并核验，不创建/删除卷；`verify` 的 PVC/PV 输入是
-  显式合成样例，真实对象由 W1 提供。
+  volumeHandle）以及初始化后的 `files` 子目录（属主为绑定 UID、0700）。本模块只读
+  观察并核验，不创建/删除卷或初始化目录；`verify` 的 PVC/PV 输入是显式合成样例，
+  真实对象由 W1/统筹提供。
 - 依赖 W3 的配额、工作区 `/exchange` 挂载、准入与撤销动作；普通工作区不能伪造 DAV
   标签/使用他人 PVC/读取 auth Secret。没有 W3 准入和真实卷证据时，本候选不能宣称
   已完成生产接入。

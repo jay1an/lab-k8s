@@ -10,7 +10,9 @@ import sys
 import tempfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from exchange_trial_web import ROOT, NS, Vault, remote, send, check, get, k
+from exchange_trial_web import ROOT, remote, send, check, get, k
+
+from exchange_longhorn import execution
 
 def run(rows):
     check(subprocess.check_output(['findmnt','-no','SOURCE','/mnt/nas'],text=True).strip()
@@ -31,8 +33,9 @@ def run(rows):
             check(sorted(p['metadata']['name'] for p in users)==[sid+'-dav',sid+'-ws'] and
                   all(p['spec']['containers'][0]['command'][-1]=='import time;time.sleep(1450)'
                       for p in users),'writers still attached')
-            src=Path(tmp)/sid
-            src.mkdir()
+            volume=Path(tmp)/sid
+            src=volume/'files'
+            src.mkdir(parents=True)
             binding=fixtures[i]['binding']
             check(binding['posix_uid']==r['uid'],'identity mismatch')
             ws=sid+'-ws'
@@ -43,11 +46,23 @@ def run(rows):
                 check(len(data)==1048591+i,'size')
                 (src/name).write_bytes(data)
             check((src/files[0]).read_bytes()==(src/files[1]).read_bytes()[::-1],'two-way data')
-            vault=Vault(nas,keys[i])
-            vault.backup(binding,src,'test',source_state='stopped')
-            dest=Path(tmp)/(sid+'-recovery')
-            report=Vault(nas,keys[i]).restore(binding,'test',dest)
-            check(report['verified'] and report['files']==2,'restore')
+            key=Path(tmp)/(sid+'.key')
+            with key.open('xb') as f:
+                os.fchmod(f.fileno(),0o600)
+                f.write(keys[i])
+            state=dict(binding,verified=True,state='stopped',collector='coordinator')
+            snapshots=[]
+            for attempt in range(2):
+                result=execution.backup_once(binding,volume,None,nas,key,state,enabled=True)
+                check(result['verified'] and result['snapshot'] not in snapshots,'distinct backups')
+                snapshots.append(result['snapshot'])
+            for attempt,snapshot in enumerate(snapshots):
+                dest=Path(tmp)/(sid+'-recovery-'+str(attempt))
+                report=execution.restore_isolated(binding,snapshot,nas,key,dest,volume)
+                check(report['verified'] and report['files']==2,'restore')
+                for name in files:
+                    check((src/name).read_bytes()==(dest/name).read_bytes(),'restored content')
+            print('PASS two consecutive backups and independent restores',i)
             out='restore-'+secrets.token_hex(6)
             remote(ws,f"import os;os.mkdir('/exchange/{out}',0o700)")
             for name in files:

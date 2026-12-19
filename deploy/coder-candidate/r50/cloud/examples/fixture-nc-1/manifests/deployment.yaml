@@ -46,6 +46,8 @@ spec:
         - --tls-cert=/run/exchange/tls/tls.crt
         - --tls-key=/run/exchange/tls/tls.key
         - --expected-uid=31011
+        - --expected-fstype=nfs4
+        - --expected-source=pvc-00000000-0000-0000-0000-000000000065
         ports:
         - name: https
           containerPort: 8443
@@ -86,6 +88,7 @@ spec:
         volumeMounts:
         - name: exchange
           mountPath: /data
+          subPath: files
         - name: auth
           mountPath: /run/exchange/auth
           readOnly: true
