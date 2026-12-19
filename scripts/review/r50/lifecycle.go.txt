@@ -1,0 +1,65 @@
+package admission
+
+import (
+	"context"
+	"encoding/json"
+	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/project"
+	"testing"
+)
+
+// Exercise the ordinary PV binder's metadata-only reconciliation after the
+// initial CREATE. A namespace may advance while the PVC remains Bound.
+func TestR50PilotClaimLifecycle(t *testing.T) {
+	const uid = "00000000-0000-0000-0000-000000000065"
+	for _, tc := range []struct {
+		name, phase   string
+		changed, want bool
+	}{
+		{"Pending", "pending", false, true},
+		{"Ready", "ready", false, true},
+		{"UIDMismatch", "pending", true, false},
+		{"RevokedRecreate", "revoked", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, ns := newFakeAPI(t)
+			defer server.Close()
+			annotations := ns["metadata"].(map[string]any)["annotations"].(map[string]any)
+			annotations[project.ExchangePhaseAnno] = tc.phase
+			if tc.phase != "pending" {
+				annotations[project.ExchangePVCUIDAnno] = uid
+				annotations[project.ExchangeVolumeHandleAnno] = "pvc-" + uid
+			}
+			client, err := kube.New(server.URL, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &Handler{Client: client, Decisions: &fakeProvider{}, ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange"}
+			obj := r50PVC()
+			obj["spec"].(map[string]any)["volumeName"] = "pvc-" + uid
+			obj["status"] = map[string]any{"phase": "Bound"}
+			old, err := json.Marshal(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta := obj["metadata"].(map[string]any)
+			meta["annotations"].(map[string]any)["pv.kubernetes.io/bind-completed"] = "yes"
+			if tc.changed {
+				meta["uid"] = "00000000-0000-0000-0000-000000000066"
+			}
+			req := requestFor("PersistentVolumeClaim", obj, "system:serviceaccount:kube-system:persistent-volume-binder")
+			req.Kind.Group = ""
+			req.Name = meta["name"].(string)
+			req.Operation = "UPDATE"
+			req.OldObject = old
+			if tc.phase == "revoked" {
+				req = requestFor("PersistentVolumeClaim", r50PVC(), "system:serviceaccount:lab-publisher:exchange")
+				req.Kind.Group = ""
+				req.Name = meta["name"].(string)
+			}
+			if out := h.Review(context.Background(), req); out.Allowed != tc.want {
+				t.Errorf("want %t, got %t: %+v", tc.want, out.Allowed, out.Status)
+			}
+		})
+	}
+}

@@ -49,4 +49,8 @@ CHECK
 fi
 cd services/lab-runtime
 cp "$C/scripts/review/r50/pilot.go.txt" internal/admission/r50_pilot_test.go
+if [[ ${1:-} == --lifecycle ]]; then
+  cp "$C/scripts/review/r50/lifecycle.go.txt" internal/admission/r50_lifecycle_test.go
+  exec go test ./internal/admission -run "^TestR50PilotClaimLifecycle$" -count=1 -v
+fi
 go test ./internal/admission -run '^TestR50Pilot$' -count=1 -v
