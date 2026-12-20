@@ -531,9 +531,13 @@ func (e *Executor) verifyRealVolume(ctx context.Context, user policy.User, ex *p
 	}
 	if annotations[project.ExchangeEnabledAnno] != "true" ||
 		annotations[project.StorageIDLabel] != ex.StorageID ||
-		annotations[project.ExchangeStorageAnno] != ex.StorageID ||
-		annotations[project.BootstrapGenerationLabel] != strconv.FormatInt(ex.Generation, 10) {
+		annotations[project.ExchangeStorageAnno] != ex.StorageID {
 		return errors.New("real exchange PVC annotations disagree with the revocation binding")
+	}
+	creationRaw := annotations[project.BootstrapGenerationLabel]
+	creationGeneration, parseErr := strconv.ParseInt(creationRaw, 10, 64)
+	if parseErr != nil || creationGeneration < 1 || ex.Generation < 2 || creationGeneration >= ex.Generation {
+		return errors.New("real exchange PVC creation generation is future, missing, or not older than the revocation events")
 	}
 	if stringValue(spec["storageClassName"]) != project.ExchangeStorageClass ||
 		!containsString(spec["accessModes"], "ReadWriteMany") ||

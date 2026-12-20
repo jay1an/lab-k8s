@@ -166,7 +166,7 @@ func newFixture() (*Executor, *fakeKube, *fakeCoder, *fakePolicy, *MemoryStore) 
 		pvc: map[string]any{"metadata": map[string]any{"name": testClaim, "namespace": testNamespace, "uid": "00000000-0000-0000-0000-000000000065",
 			"labels": map[string]any{project.OwnerIDLabel: testOwner},
 			"annotations": map[string]any{project.ExchangeEnabledAnno: "true", project.StorageIDLabel: testStorage,
-				project.ExchangeStorageAnno: testStorage, project.BootstrapGenerationLabel: "2"}},
+				project.ExchangeStorageAnno: testStorage, project.BootstrapGenerationLabel: "1"}},
 			"spec": map[string]any{"storageClassName": project.ExchangeStorageClass, "volumeMode": "Filesystem",
 				"accessModes": []any{"ReadWriteMany"}, "volumeName": "pvc-00000000-0000-0000-0000-000000000065",
 				"resources": map[string]any{"requests": map[string]any{"storage": "10Gi"}}},
@@ -659,5 +659,62 @@ func TestOffboardRealW2ProjectionJSON(t *testing.T) {
 	}
 	if !sample.Users[0].Exchange.FullAccountDisabled {
 		t.Fatal("full_account_disabled not decoded")
+	}
+}
+
+func TestOffboardSeparatesVolumeCreationFromRevocationGeneration(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		current, creation     int64
+		wantStop, wantSuspend bool
+		fail                  bool
+	}{
+		{"created-1-revoked-2", 2, 1, true, false, false},
+		{"created-1-revoked-4", 4, 1, true, false, false},
+		{"created-2-revoked-3", 3, 2, true, false, false},
+		{"future-creation", 2, 3, false, false, true},
+		{"equal-creation", 2, 2, false, false, true},
+		{"zero-creation", 2, 0, false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, k, c, pol, _ := newFixture()
+			pol.state.Users[0].Exchange.Generation = tc.current
+			k.namespace["metadata"].(map[string]any)["annotations"].(map[string]any)[project.ExchangeGenerationAnno] = fmt.Sprint(tc.current)
+			k.pvc["metadata"].(map[string]any)["annotations"].(map[string]any)[project.BootstrapGenerationLabel] = fmt.Sprint(tc.creation)
+			if tc.creation == 0 {
+				delete(k.pvc["metadata"].(map[string]any)["annotations"].(map[string]any), project.BootstrapGenerationLabel)
+			}
+			c.afterStop = func(string) { k.pods = nil }
+			_, err := e.Reconcile(context.Background())
+			if tc.fail {
+				if err == nil {
+					t.Fatal("invalid creation generation accepted")
+				}
+				if c.stops != 0 || c.suspends != 0 {
+					t.Fatal("invalid creation generation wrote")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.stops != 1 || c.suspends != 0 {
+				t.Fatalf("stops=%d suspends=%d", c.stops, c.suspends)
+			}
+		})
+	}
+}
+
+func TestOffboardFullAccountDisableStopsAndSuspendsOnceAcrossReplay(t *testing.T) {
+	e, k, c, pol, _ := newFixture()
+	pol.state.Users[0].Exchange.FullAccountDisabled = true
+	c.afterStop = func(string) { k.pods = nil }
+	for i := 0; i < 2; i++ {
+		if _, err := e.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.stops != 1 || c.suspends != 1 {
+		t.Fatalf("replay stops=%d suspends=%d", c.stops, c.suspends)
 	}
 }
