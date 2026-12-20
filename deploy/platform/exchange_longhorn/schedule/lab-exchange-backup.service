@@ -17,6 +17,7 @@ Environment=LAB_EXCHANGE_VOLUME_ROOT=/var/lib/lab-exchange/current
 Environment=LAB_EXCHANGE_BACKUP_ROOT=/var/lib/lab-exchange-backup
 Environment=LAB_EXCHANGE_KEY_FILE=/run/lab-exchange-backup.key
 Environment=LAB_EXCHANGE_STATE_FILE=/run/lab-exchange/backup-state.json
+Environment=LAB_EXCHANGE_ANCHOR_FILE=/run/lab-exchange/volume-anchor.json
 ExecStart=/usr/bin/python3 -IB /usr/local/lib/lab-exchange/exchange_longhorn/schedule/backup_entry.py
 NoNewPrivileges=yes
 PrivateTmp=yes

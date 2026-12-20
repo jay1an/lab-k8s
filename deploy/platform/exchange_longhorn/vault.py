@@ -134,9 +134,9 @@ class Vault:
                 continue
             shutil.rmtree(old, ignore_errors=True)
 
-    def restore(self, binding, snapshot, target, explicit=False, authorized=False):
+    def restore(self, binding, snapshot, target, explicit=False, authorized=False, allow_disabled=False):
         contract.validate_binding(binding)
-        require(binding["enabled"] is True, "current binding is disabled/not authorized")
+        require(binding["enabled"] is True or allow_disabled is True, "current binding is disabled/not authorized")
         bundle = self._bundle(binding["storage_id"], snapshot)
         manifest = self._manifest(bundle)
         old = manifest.get("binding")

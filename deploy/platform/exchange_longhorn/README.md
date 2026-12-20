@@ -157,3 +157,23 @@ backup is not accepted as this encrypted backup.
   full stop evidence sample: `tests/state-evidence.example.json`. Actual scheduling still needs
   management-side observation collection, mounts, restricted key, RBAC, target/off-site copy and
   alert delivery; tests use temporary synthetic files only.
+
+## R50-10 independent volume anchor
+
+- `stop_evidence.validate(observation, binding, source_path, anchor)` now requires an
+  independent trusted anchor from `tests/anchor-ready.example.json` (Policy ready or controlled
+  single-account config) or `tests/anchor-retained.example.json` (Policy retained record).
+  The anchor fixes storage_id, coder_uuid, nc_uid, posix_uid, generation, namespace, claim,
+  pvc_uid and volume_handle; it is never read from the observation. Missing anchors, wrong
+  volume handles, or a same-name replacement whose entire observation (UIDs and handles) was
+  changed while the anchor stayed at the base volume are rejected. `source.read_only` and the
+  collector string are evidence claims, not proof of the mount: the caller must enforce the
+  trusted management collector boundary and the independent anchor. Daily backup never stops
+  a workspace or revokes access.
+- `backup_once(..., anchor=...)`, the scheduler (`LAB_EXCHANGE_ANCHOR_FILE`), CLI
+  `backup --anchor`, and isolated restore all require the anchor. A revoked retained binding
+  can be backed up and isolated-restored only with the retained anchor plus explicit+authorized
+  restore; a missing anchor is refused. New test call for the acceptance harness:
+  `stop_evidence.validate(obs, binding, path, json.loads(anchor_file.read_text()))`.
+  `tests/single-account-config.example.json` points to the independent anchor file and remains
+  default disabled.

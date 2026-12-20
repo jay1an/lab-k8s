@@ -12,5 +12,6 @@
  "key_file": "/run/lab-exchange-backup.key",
  "volume_root": "/var/lib/lab-exchange/current",
  "state_file": "/run/lab-exchange/backup-state.json",
- "schedule": "disabled-example"
+ "schedule": "disabled-example",
+ "anchor_file": "/run/lab-exchange/volume-anchor.json"
 }

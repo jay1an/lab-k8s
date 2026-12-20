@@ -55,6 +55,15 @@ def stop_state(binding, volume_root, row, phase="ready", state="stopped", **over
     data.update(overrides)
     return data
 
+def anchor_for(binding, row, phase="ready"):
+    e = row["ready"]["exchange"]
+    return {"schema": 1, "source": "policy-ready" if phase == "ready" else "policy-retained",
+            "phase": phase, "retained": phase == "revoked",
+            **{k: binding[k] for k in ("storage_id", "coder_uuid", "nc_uid", "posix_uid", "generation")},
+            "namespace": "coder-u-" + binding["coder_uuid"],
+            "claim": "exchange-" + binding["storage_id"],
+            "pvc_uid": e["pvc_uid"], "volume_handle": e["volume_handle"]}
+
 class Tests(unittest.TestCase):
     def setUp(self):
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="exchange-lh-"))
@@ -254,28 +263,29 @@ class Tests(unittest.TestCase):
         (volume / "files/a.txt").write_bytes(b"content")
         key_file = self.root / "key"; key_file.write_bytes(self.key); os.chmod(key_file, 0o600)
         state = stop_state(binding, volume, FIXTURES[0])
+        anchor = anchor_for(binding, FIXTURES[0])
         with self.assertRaises(contract.ExchangeError):
-            execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=False)
-        result = execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=True)
+            execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=False, anchor=anchor)
+        result = execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=True, anchor=anchor)
         self.assertTrue(result["verified"])
         with self.assertRaises(contract.ExchangeError):
-            execution.backup_once(binding, volume, "s2", self.root / "bk", key_file, {"verified": False, "state": "stopped"}, enabled=True)
+            execution.backup_once(binding, volume, "s2", self.root / "bk", key_file, {"verified": False, "state": "stopped"}, enabled=True, anchor=anchor)
         for bad_state in ({"verified": True, "state": "stopped", "collector": "coordinator"},
                           {**state, "collector": "student"}, {**state, "generation": 99},
                           {**state, "storage_id": "f" * 32}):
             with self.assertRaises(contract.ExchangeError):
-                execution.backup_once(binding, volume, "sbad", self.root / "bk", key_file, bad_state, enabled=True)
+                execution.backup_once(binding, volume, "sbad", self.root / "bk", key_file, bad_state, enabled=True, anchor=anchor)
         os.chmod(key_file, 0o644)
         with self.assertRaises(contract.ExchangeError):
-            execution.backup_once(binding, volume, "s3", self.root / "bk", key_file, state, enabled=True)
+            execution.backup_once(binding, volume, "s3", self.root / "bk", key_file, state, enabled=True, anchor=anchor)
         with self.assertRaises(contract.ExchangeError):
-            execution.backup_once(binding, volume, "s3", self.root / "bk", self.root / "missing.key", state, enabled=True)
+            execution.backup_once(binding, volume, "s3", self.root / "bk", self.root / "missing.key", state, enabled=True, anchor=anchor)
         target_inside = volume / "restore"
         with self.assertRaises(contract.ExchangeError):
-            execution.restore_isolated(binding, "s1", self.root / "bk", key_file, target_inside, volume)
+            execution.restore_isolated(binding, "s1", self.root / "bk", key_file, target_inside, volume, anchor=anchor)
         os.chmod(key_file, 0o600)
         target = self.root / "isolated-restore"
-        result = execution.restore_isolated(binding, "s1", self.root / "bk", key_file, target, volume)
+        result = execution.restore_isolated(binding, "s1", self.root / "bk", key_file, target, volume, anchor=anchor)
         self.assertTrue(result["verified"])
         self.assertEqual((target / "a.txt").read_bytes(), b"content")
         self.assertFalse((volume / "restore").exists())
@@ -286,12 +296,15 @@ class Tests(unittest.TestCase):
         volume = self.root / "volume"; (volume / "files").mkdir(parents=True)
         key_file = self.root / "key"; key_file.write_bytes(self.key); os.chmod(key_file, 0o600)
         state = stop_state(binding, volume, FIXTURES[0])
+        anchor = anchor_for(binding, FIXTURES[0])
         bp = self.root / "binding.json"; bp.write_text(json.dumps(binding))
         sp = self.root / "state.json"; sp.write_text(json.dumps(state))
+        ap = self.root / "anchor.json"; ap.write_text(json.dumps(anchor))
         entry = pathlib.Path(__file__).resolve().parents[1] / "schedule/backup_entry.py"
         env = os.environ.copy(); env.update({"LAB_EXCHANGE_BACKUP_ENABLED": "true", "LAB_EXCHANGE_BINDING": str(bp),
             "LAB_EXCHANGE_VOLUME_ROOT": str(volume), "LAB_EXCHANGE_BACKUP_ROOT": str(self.root / "bk"),
-            "LAB_EXCHANGE_KEY_FILE": str(key_file), "LAB_EXCHANGE_STATE_FILE": str(sp)})
+            "LAB_EXCHANGE_KEY_FILE": str(key_file), "LAB_EXCHANGE_STATE_FILE": str(sp),
+            "LAB_EXCHANGE_ANCHOR_FILE": str(ap)})
         import subprocess
         ids = []
         for val in (b"first", b"second"):
@@ -300,7 +313,7 @@ class Tests(unittest.TestCase):
             data = json.loads(out); self.assertTrue(data["executed"]); ids.append(data["snapshot"])
         self.assertEqual(len(set(ids)), 2)
         for snapshot, val in zip(ids, (b"first", b"second")):
-            target = self.root / ("restore-" + snapshot); execution.restore_isolated(binding, snapshot, self.root / "bk", key_file, target, volume)
+            target = self.root / ("restore-" + snapshot); execution.restore_isolated(binding, snapshot, self.root / "bk", key_file, target, volume, anchor=anchor)
             self.assertEqual((target / "input.txt").read_bytes(), val)
         env["LAB_EXCHANGE_BACKUP_ENABLED"] = "false"
         try:
@@ -321,7 +334,8 @@ class Tests(unittest.TestCase):
         (volume / "files/a.txt").write_bytes(b"delta")
         row = FIXTURES[0]
         base = stop_state(binding, volume, row)
-        stop_evidence.validate(base, binding, volume / "files")
+        anchor = anchor_for(binding, row)
+        stop_evidence.validate(base, binding, volume / "files", anchor)
         from datetime import datetime, timezone, timedelta
         mutations = [
             ("workspace", {"workload": {**base["workload"], "workspace_exists": True}}),
@@ -343,41 +357,65 @@ class Tests(unittest.TestCase):
         for name, patch in mutations:
             bad = json.loads(json.dumps(base)); bad.update(patch)
             with self.assertRaises(stop_evidence.StopEvidenceError, msg=name):
-                stop_evidence.validate(bad, binding, volume / "files")
+                stop_evidence.validate(bad, binding, volume / "files", anchor)
         # a workspace/DAV observation skips; a later stopped observation can be retried
         key = self.root / "key"; key.write_bytes(self.key); os.chmod(key, 0o600)
         skipped = json.loads(json.dumps(base)); skipped["workload"]["workspace_exists"] = True
         with self.assertRaises(stop_evidence.StopEvidenceError):
-            execution.backup_once(binding, volume, "skip", self.root / "bk", key, skipped, enabled=True)
+            execution.backup_once(binding, volume, "skip", self.root / "bk", key, skipped, enabled=True, anchor=anchor)
         self.assertTrue(execution.validate_single_account_config({
             "enabled": False, "binding": binding, "backup_root": "/tmp/backup", "key_file": "/run/key",
-            "volume_root": "/tmp/volume", "state_file": "/run/state.json"})["enabled"] is False)
+            "volume_root": "/tmp/volume", "state_file": "/run/state.json", "anchor_file": "/run/anchor.json"})["enabled"] is False)
+        self.assertTrue(execution.validate_single_account_config({
+            "enabled": False, "binding": binding, "backup_root": "/tmp/backup", "key_file": "/run/key",
+            "volume_root": "/tmp/volume", "state_file": "/run/state.json", "anchor_file": "/run/anchor.json"})["enabled"] is False)
         # read permission failure is explicit, never a successful backup
         (volume / "files/a.txt").chmod(0)
         with self.assertRaises(stop_evidence.StopEvidenceError):
-            execution.backup_once(binding, volume, "perm", self.root / "bk", key, base, enabled=True)
+            execution.backup_once(binding, volume, "perm", self.root / "bk", key, base, enabled=True, anchor=anchor)
         (volume / "files/a.txt").chmod(0o600)
         # retry after a stopped observation works; two snapshots restore separately
-        first = execution.backup_once(binding, volume, None, self.root / "bk", key, base, enabled=True)["snapshot"]
+        first = execution.backup_once(binding, volume, None, self.root / "bk", key, base, enabled=True, anchor=anchor)["snapshot"]
         (volume / "files/a.txt").write_bytes(b"second")
-        second = execution.backup_once(binding, volume, None, self.root / "bk", key, base, enabled=True)["snapshot"]
+        second = execution.backup_once(binding, volume, None, self.root / "bk", key, base, enabled=True, anchor=anchor)["snapshot"]
         self.assertNotEqual(first, second)
         for snap, val in ((first, b"delta"), (second, b"second")):
             target = self.root / ("restore-" + snap)
-            execution.restore_isolated(binding, snap, self.root / "bk", key, target, volume)
+            execution.restore_isolated(binding, snap, self.root / "bk", key, target, volume, anchor=anchor)
             self.assertEqual((target / "a.txt").read_bytes(), val)
         # revoked but retained volume can be backed up; current disabled restore remains refused
         revoked = dict(binding); revoked["enabled"] = False
         rev_state = stop_state(revoked, volume, row, phase="revoked")
-        result = execution.backup_once(revoked, volume, None, self.root / "bk", key, rev_state, enabled=True)
+        rev_anchor = anchor_for(revoked, row, "revoked")
+        result = execution.backup_once(revoked, volume, None, self.root / "bk", key, rev_state, enabled=True, anchor=rev_anchor)
         self.assertTrue(result["verified"])
         with self.assertRaises(contract.ExchangeError):
-            execution.restore_isolated(revoked, result["snapshot"], self.root / "bk", key, self.root / "rev-restore", volume)
+            execution.restore_isolated(revoked, result["snapshot"], self.root / "bk", key, self.root / "rev-restore", volume, anchor=rev_anchor)
+        execution.restore_isolated(revoked, result["snapshot"], self.root / "bk", key, self.root / "rev-ok", volume,
+                                   explicit=True, authorized=True, anchor=rev_anchor)
+        self.assertEqual((self.root / "rev-ok/a.txt").read_bytes(), b"second")
         # 30h alert reports last success and escalates on no recent success
         status = execution.backup_status(self.root / "bk", binding["storage_id"], key)
         self.assertFalse(status["alert"]); self.assertTrue(status["last_success_at"])
         import time
         late = execution.backup_status(self.root / "bk", binding["storage_id"], key, now=time.time() + 31 * 3600)
         self.assertTrue(late["alert"])
+
+
+    def test_independent_anchor_blocks_synchronized_volume_replacement(self):
+        binding = self.binding; row = FIXTURES[0]
+        volume = self.root / "volume"; (volume / "files").mkdir(parents=True)
+        obs = stop_state(binding, volume, row); anchor = anchor_for(binding, row)
+        stop_evidence.validate(obs, binding, volume / "files", anchor)
+        with self.assertRaises(stop_evidence.StopEvidenceError):
+            stop_evidence.validate(obs, binding, volume / "files")
+        # Same-name volume swapped everywhere in the observation, while the independent anchor stays.
+        replaced = json.loads(json.dumps(obs).replace("000000000065", "000000000099"))
+        with self.assertRaises(stop_evidence.StopEvidenceError):
+            stop_evidence.validate(replaced, binding, volume / "files", anchor)
+        wrong_anchor = json.loads(json.dumps(anchor)); wrong_anchor["pvc_uid"] = "00000000-0000-0000-0000-000000000099"
+        with self.assertRaises(stop_evidence.StopEvidenceError):
+            stop_evidence.validate(obs, binding, volume / "files", wrong_anchor)
+        # The independent anchor is trusted caller input; swapping only the observation is refused.
 
 if __name__ == "__main__": unittest.main()
