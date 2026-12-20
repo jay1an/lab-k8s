@@ -208,20 +208,6 @@ class TargetedNextcloudTest(unittest.TestCase):
         case.occ("config:system:set", "proxy", "--value", "")
         self._restart_nextcloud(case)
 
-        # Wrong certificate must fail closed even though the host is allowlisted.
-        self.service.stop()
-        bad_work = self.work / "bad-cert"
-        bad_work.mkdir()
-        bad_ca, bad_cert, bad_key = support.make_certs(bad_work, dns_names=[self.hostname])
-        self.bad = support.Service(
-            self.work, self.state, self.data, bad_ca, bad_cert, bad_key, port=8443,
-        )
-        self.bad.start()
-        code, _ = case.get("nc-1", NC1, path)
-        self.assertNotEqual(code, 200)
-        self.bad.stop()
-        self.bad = None
-
         # Invalid internal/non-target scopes are rejected by the app interface.
         for bad_args in (
             ("--user=nc-1", "--host-url=https://127.0.0.1:8443/nc-1", "--root=" + self.root),
@@ -232,6 +218,8 @@ class TargetedNextcloudTest(unittest.TestCase):
             code, _ = self._occ_code(case, "lab_exchange_dav:allow", *bad_args)
             self.assertNotEqual(code, 0)
 
+        # The generated nextcloud_remove path: revoke the plan and remove only
+        # the bound mount; Documents and the shared library must survive.
         support.ctl.revoke_state(self.state)
         removed = support.nc.remove_mount(occ, self.state)
         self.assertTrue(removed["removed"])
@@ -247,6 +235,51 @@ class TargetedNextcloudTest(unittest.TestCase):
         )
         self.assertEqual(case.get("nc-1", NC1, path)[0], 404)
         self.assertTrue((self.data / "from-workspace.txt").exists())
+        self.assertEqual(self._root_propfind(case, "nc-2", NC2).status_code, 207)
+
+        # Re-authorize the same state and use the exchange_revoke orchestrator
+        # for the second real Nextcloud removal path under global-local-off.
+        support.ctl.rollback_state(self.state, 1)
+        reapplied = support.nc.apply_mount(occ, self.state)
+        self.assertTrue(reapplied["ok"])
+
+        # Wrong certificate must fail closed even though the host is allowlisted.
+        self.service.stop()
+        bad_work = self.work / "bad-cert"
+        bad_work.mkdir()
+        bad_ca, bad_cert, bad_key = support.make_certs(bad_work, dns_names=[self.hostname])
+        self.bad = support.Service(
+            self.work, self.state, self.data, bad_ca, bad_cert, bad_key, port=8443,
+        )
+        self.bad.start()
+        code, _ = case.get("nc-1", NC1, path)
+        self.assertNotEqual(code, 200)
+        self.bad.stop()
+        self.bad = None
+
+        self.service.start()
+        adapters = support.LocalServiceAdapters(
+            self.service, occ=occ, probe_path="from-workspace.txt",
+        )
+        job = support.revoke.revoke(
+            self.state, 1, reapplied["mount_id"], adapters, support.ctl,
+            full_account=False, timeout=2.0, delays=(0,), sleep=lambda _: None,
+        )
+        self.assertEqual(job["phase"], "complete")
+        self.assertIsNone(self.service.proc)
+        self.assertEqual(json.loads(case.occ("lab_exchange_dav:list").stdout), [])
+        self.assertTrue(support.nc.verify_mount(occ, self.state)["ok"])
+        self.assertEqual(
+            case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/Documents/document.txt"),
+            (200, b"documents-content\n"),
+        )
+        self.assertEqual(
+            case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/datasets/existing.txt"),
+            (200, b"old-dataset\n"),
+        )
+        self.assertEqual(case.get("nc-1", NC1, path)[0], 404)
+        self.assertTrue((self.data / "from-workspace.txt").exists())
+        self.assertEqual(self._root_propfind(case, "nc-2", NC2).status_code, 207)
 
     def test_scope_commands_validate_exact_service(self):
         case = self._case()
@@ -262,6 +295,29 @@ class TargetedNextcloudTest(unittest.TestCase):
         self.assertEqual(self._occ_code(
             case, "lab_exchange_dav:revoke", "--user=nc-1", "--host-url=" + self.host, "--root=" + self.root,
         )[0], 0)
+        self.assertEqual(json.loads(case.occ("lab_exchange_dav:list").stdout), [])
+        # A remaining scoped mount for the same user owns the scope; deleting
+        # only the other mount must not revoke it.  The app listener performs
+        # this check because exchange_revoke deletes through plain OCC.
+        self.assertEqual(self._occ_code(
+            case, "lab_exchange_dav:allow", "--user=nc-1", "--host-url=" + self.host, "--root=" + self.root,
+        )[0], 0)
+        for name in ("我的实验文件", "我的实验文件-2"):
+            case.occ(
+                "files_external:create", name, "lab-exchange-dav", "password::password",
+                "--applicable-user=nc-1",
+                "--config", "host=" + self.host,
+                "--config", "root=" + self.root,
+                "--config", "secure=true",
+                "--config", "user=nc-1",
+                "--config", "password=x",
+            )
+        mounts = json.loads(case.occ("files_external:list", "--output=json").stdout)
+        first = next(m for m in mounts if m["mount_point"].strip("/") == "我的实验文件")
+        second = next(m for m in mounts if m["mount_point"].strip("/") == "我的实验文件-2")
+        case.occ("files_external:delete", str(first["mount_id"]), "--yes")
+        self.assertEqual(len(json.loads(case.occ("lab_exchange_dav:list").stdout)), 1)
+        case.occ("files_external:delete", str(second["mount_id"]), "--yes")
         self.assertEqual(json.loads(case.occ("lab_exchange_dav:list").stdout), [])
 
 

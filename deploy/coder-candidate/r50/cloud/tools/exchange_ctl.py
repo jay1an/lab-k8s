@@ -250,6 +250,7 @@ def _single_commands(state, record_path, expected_path, plan):
         "nextcloud_apply": py + q(nc) + " --php <NEXTCLOUD_PHP> --occ <NEXTCLOUD_OCC> apply --state " + q(str(state)),
         "nextcloud_verify": py + q(nc) + " --php <NEXTCLOUD_PHP> --occ <NEXTCLOUD_OCC> verify --state " + q(str(state)),
         "nextcloud_remove": py + q(nc) + " --php <NEXTCLOUD_PHP> --occ <NEXTCLOUD_OCC> remove --state " + q(str(state)),
+        "nextcloud_adopt": py + q(nc) + " --php <NEXTCLOUD_PHP> --occ <NEXTCLOUD_OCC> adopt --state " + q(str(state)) + " --mount-id <ACTUAL_MOUNT_ID>",
         "revoke": py + q(ctl) + " revoke --state " + q(str(state)),
     }
 

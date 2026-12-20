@@ -46,7 +46,10 @@ Validation is exact and fail-closed:
 `lab_exchange_dav:revoke` removes only an exact matching scope; if the user has a
 different scope, it reports a mismatch rather than deleting it. Deleting a Files
 External mount also dispatches `StorageDeletedEvent`, which revokes the matching
-scope automatically.
+scope automatically only when no remaining scoped mount can still use that user's
+scope (same user, global, or a group mount). This prevents deleting an old mount
+from revoking the scope of a replacement/new authorization; the controlled
+removal tool still checks the trusted mount binding before deleting anything.
 
 ## Storage and request boundary
 

@@ -10,7 +10,8 @@ ONE = "11111111111111111111111111111111"
 MOUNT = "我的实验文件"
 
 
-def mount(plan, mount_id, user="nc-1", host=None, root=None):
+def mount(plan, mount_id, user="nc-1", host=None, root=None,
+          storage="OCA\\Files_External\\Storage\\DAV"):
     return {
         "mount_id": mount_id,
         "mount_point": MOUNT,
@@ -21,7 +22,8 @@ def mount(plan, mount_id, user="nc-1", host=None, root=None):
             "root": root if root is not None else plan["nextcloud"]["root"],
             "secure": "true",
         },
-        "storage": "OCA\\Files_External\\Storage\\DAV",
+        "authentication_type": "password::password",
+        "storage": storage,
     }
 
 
@@ -49,6 +51,7 @@ class FakeAdapters:
         self.retire_calls = []
         self.retired_evidence = None
         self.retire_receipt_lost = 0
+        self.delete_receipt_lost = 0
 
     def publish_disabled(self, auth, *, timeout):
         self.events.append("publish")
@@ -99,6 +102,9 @@ class FakeAdapters:
         if "confirm_ok" not in self.events:
             self.deleted_before_confirmed = True
         self.mounts = [m for m in self.mounts if str(m["mount_id"]) != str(mount_id)]
+        if self.delete_receipt_lost:
+            self.delete_receipt_lost -= 1
+            raise TimeoutError("delete receipt lost")
         if self.rebuild_after_delete is not None:
             self.mounts.append(copy.deepcopy(self.rebuild_after_delete))
 
@@ -191,6 +197,21 @@ class ExchangeRevokeTest(unittest.TestCase):
         job = self.run_revoke(timeout=1.0)
         self.assertEqual(job["phase"], "complete")
         self.assertGreaterEqual(job["attempts"], 2)
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [42])
+
+    def test_old_journal_without_backend_field_resumes_same_grant(self):
+        self.adapters.confirm_not_ready = 100000
+        with self.assertRaises(support.revoke.RevokeIncomplete):
+            self.run_revoke(timeout=0.02)
+        journal = self.state / "exchange-revoke-1.json"
+        job = json.loads(journal.read_text())
+        job["grant"].pop("backend")
+        journal.write_text(json.dumps(job))
+        self.adapters.confirm_not_ready = 0
+        self.adapters.events.clear()
+        resumed = self.run_revoke(timeout=1.0)
+        self.assertEqual(resumed["phase"], "complete")
+        self.assertEqual(resumed["grant"]["backend"], "dav")
         self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [42])
 
     def test_same_name_rebuild_is_not_deleted_by_old_grant(self):
@@ -402,6 +423,110 @@ class ExchangeRevokeTest(unittest.TestCase):
         self.assertNotIn("publish", self.adapters.events)
         self.assertNotIn("delete", self.adapters.events)
         self.assertNotIn("retire", self.adapters.events)
+
+
+class SingleExchangeRevokeTest(unittest.TestCase):
+    def setUp(self):
+        self.work = support.temp_workspace("w4-r50-single-revoke.")
+        self.addCleanup(support.cleanup, self.work)
+        self.state = support.make_single_state(self.work)
+        self.plan = json.loads((self.state / "plan.json").read_text())
+        self.mount = mount(
+            self.plan, 41, storage="OCA\\LabExchangeDav\\Storage\\ExchangeDAV",
+        )
+        self.adapters = FakeAdapters(self.plan, [copy.deepcopy(self.mount)])
+        self.binding = support.nc.mount_binding.build(
+            self.state, self.plan, copy.deepcopy(self.mount),
+        )
+        support.nc.mount_binding.write(self.state, self.binding)
+
+    def run_revoke(self, **kw):
+        opts = {"timeout": 0.5, "poll": 0.01, "delays": (0,), "sleep": lambda _: None}
+        opts.update(kw)
+        return support.revoke.revoke(
+            self.state, 1, 41, self.adapters, support.ctl, **opts
+        )
+
+    def test_single_binding_positive_and_completed_replay(self):
+        job = self.run_revoke()
+        self.assertEqual(job["phase"], "complete")
+        self.assertEqual(self.adapters.mounts, [])
+        self.assertEqual(self.adapters.retire_calls[0]["backend"], "lab-exchange-dav")
+        self.adapters.events.clear()
+        replay = self.run_revoke()
+        self.assertEqual(replay["phase"], "complete")
+        self.assertNotIn("publish", self.adapters.events)
+        self.assertNotIn("delete", self.adapters.events)
+        self.assertNotIn("retire", self.adapters.events)
+
+    def test_single_missing_binding_blocks_before_adapters(self):
+        (self.state / "nextcloud-mount.json").unlink()
+        self.adapters.events.clear()
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual(self.adapters.events, [])
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [41])
+
+    def test_single_ordinary_dav_same_id_is_a_conflict(self):
+        self.adapters.mounts[0]["storage"] = "OCA\\Files_External\\Storage\\DAV"
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [41])
+        self.assertNotIn("delete", self.adapters.events)
+
+    def test_single_same_name_new_id_is_a_conflict(self):
+        self.adapters.mounts[0]["mount_id"] = 43
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [43])
+        self.assertNotIn("delete", self.adapters.events)
+
+    def test_single_duplicate_target_mount_is_a_conflict(self):
+        self.adapters.mounts.append(copy.deepcopy(self.adapters.mounts[0]))
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual(len(self.adapters.mounts), 2)
+        self.assertNotIn("delete", self.adapters.events)
+
+    def test_single_changed_user_group_is_a_conflict(self):
+        self.adapters.mounts[0]["applicable_groups"] = ["lab-students"]
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual(len(self.adapters.mounts), 1)
+        self.assertNotIn("delete", self.adapters.events)
+
+    def test_single_wrong_auth_or_secure_is_a_conflict(self):
+        original = copy.deepcopy(self.adapters.mounts[0])
+        for mutate in (
+            lambda m: m.update(authentication_type="none::none"),
+            lambda m: m["configuration"].update(secure="false"),
+        ):
+            with self.subTest(mutation=str(mutate)):
+                self.adapters.mounts[0] = copy.deepcopy(original)
+                mutate(self.adapters.mounts[0])
+                self.adapters.events.clear()
+                with self.assertRaises(support.revoke.Conflict):
+                    self.run_revoke()
+                self.assertNotIn("delete", self.adapters.events)
+
+    def test_single_new_authorization_blocks_old_grant(self):
+        support.ctl.revoke_state(self.state)
+        support.ctl.rollback_state(self.state, 1)
+        support.ctl.rotate_state(self.state)
+        self.adapters.events.clear()
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual(self.adapters.events, [])
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [41])
+
+    def test_single_lost_delete_receipt_retries_idempotently(self):
+        self.adapters.delete_receipt_lost = 1
+        job = self.run_revoke()
+        self.assertEqual(job["phase"], "complete")
+        self.assertEqual(self.adapters.mounts, [])
+        self.assertEqual(self.adapters.events.count("delete"), 1)
+        self.assertEqual(len(self.adapters.retire_calls), 1)
+        self.assertNotIn("conflict", [job["phase"]])
 
 
 if __name__ == "__main__":

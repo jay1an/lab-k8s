@@ -17,7 +17,10 @@
 - `tools/exchange_ctl.py`：绑定/卷几何校验、默认关闭的 plan/credential 生成、
   PVC/PV/Pod 观察核验、轮换、撤销和快照回滚。
 - `tools/nextcloud_external.py`：一次性临时 Nextcloud 的 `files_external` apply/
-  verify/refresh/remove；不记录明文凭据。
+  verify/refresh/remove/adopt；不记录明文凭据。
+- `tools/mount_binding.py`：创建成功时保存的受控 mount 绑定记录（mount ID、用户、
+  backend、host/root、计划/身份代次、可信 plan/卷记录和单账号 artifact 摘要）；
+  deletion authorization 只使用该绑定，不用挂载名猜对象。
 - `tools/exchange_revoke.py`：单账号交换区撤权与 DAV 清退编排器；不导入或调用中央
   现场脚本，通过可注入的发布、确认、挂载和 DAV 清退适配器执行重试与回读。
 - `nextcloud/apps/lab_exchange_dav/`：R50-12 的最小 Files External 后端应用，
@@ -124,6 +127,18 @@ python3 -IB tools/exchange_ctl.py verify-single \
   `verify_single`、`nextcloud_apply`、`nextcloud_verify`、`nextcloud_remove`、
   `revoke`、scope allow/revoke 和 app enable 指令。它不写 password；auth 与
   `nextcloud-credential.json` 仍只在 mode-0700 状态目录，凭据文件为 mode-0600。
+- 单账号/双账号的 `apply` 只有在 OCC 创建并回读到唯一真实 mount 后才写
+  `nextcloud-mount.json`（mode-0600）：包含受控 mount ID、用户、真实 storage 类型、
+  host/root、plan generation、binding generation、可信 plan 身份/卷记录以及
+  `single-account.json` 摘要。`nextcloud_external.py remove` 必须读到并核对这份绑定；
+  记录缺失、计划代次不符、host/root/backend/用户/组/auth/HTTPS 变化、同名同目标新 ID、
+  重复或新授权均拒绝 delete 和 scope revoke，并提示先核对/采用绑定。相同授权已
+  清理后的重放不写 OCC 对象。
+- 升级前已存在、但没有 `nextcloud-mount.json` 的旧 mount 不会被按名称猜测删除；核对
+  实际 ID 后使用 `nextcloud_external.py ... adopt --state <state> --mount-id <id>` 写入
+  同等绑定（只读回写绑定，不 delete/revoke），再执行 remove。没有绑定的旧单账号状态
+  会 fail closed；双人旧计划的 `exchange_revoke` 读取路径仍兼容缺省 `dav`，旧 journal
+  缺少 backend 字段时按当前 plan 补全后校验，但新代码不会再允许按旧名称删除新 mount。
 - 原有双人 `render`/`verify`/`rotate`/`revoke`/`rollback` 保留；单账号 plan 的
   `rotate` 保留 targeted backend，`revoke` 仍可生成禁用代次并由原有撤权接口使用。
 
@@ -155,13 +170,15 @@ occ lab_exchange_dav:revoke --user=nc-1 \
   `nextcloud.allow_local_address=true`，禁用重定向、固定使用实例证书 bundle 并保留
   主机名验证；其它 URL 直接抛错。PSR `sendRequest()` 在该包装上 fail closed，不提供
   绕过入口。代理环境下只排除这个精确服务名，保留其它代理配置。
-- 删除 Files External mount 时，应用监听 `StorageDeletedEvent` 自动撤销对应 scope；
+- 删除 Files External mount 时，应用监听 `StorageDeletedEvent`，**仅当没有剩余对该
+  用户生效的 scoped mount**（同用户、global 或组）时才撤销对应 scope；
   `lab_exchange_dav:revoke` 仍是显式可撤回接口。`nextcloud_external.py apply` 对
   `nextcloud_backend=lab-exchange-dav` 的 plan 先调用 allow、再创建 mount，创建失败
-  会尽力撤销 scope；`remove` 删除 mount 后再次 revoke（幂等）。应用或命令不存在、
-  scope 不匹配、创建/回读失败都会使 apply 失败，不会退回核心 `dav`。双人 plan 的
-  `nextcloud_backend=dav` 路径保持不变；`nextcloud_external.py verify` 对单账号
-  plan 还核对精确 scope 存在（revoked 时为空）。
+  只在没有其它同用户 mount 占用 scope 时撤销 scope；`remove` 只按可信 mount 绑定
+  删除精确 ID，删除后在没有其它同用户 mount 时再次 revoke（幂等）。应用或命令
+  不存在、scope 不匹配、创建/回读失败都会使 apply 失败，不会退回核心 `dav`。双人
+  plan 的 `nextcloud_backend=dav` 路径保持不变；`nextcloud_external.py verify` 对
+  单账号 plan 还核对绑定、可信 artifact 和精确 scope 存在（revoked 时为空）。
 - 隔离测试需要让精确 `.svc` 服务名在无集群 DNS 的临时 Nextcloud 中落到回环。测试
   专用包装设置 `W4_EXCHANGE_TEST_RESOLVE=<精确host>:8443:127.0.0.1`，应用只接受
   与当前 scope 的 host/port 完全一致且目标为 127.0.0.1 的值，并把它作为 cURL
@@ -321,17 +338,27 @@ python3 -IB tools/nextcloud_external.py --php /path/php --occ /path/nextcloud/oc
 python3 -IB tools/nextcloud_external.py ... verify --state /tmp/w4-state
 python3 -IB tools/nextcloud_external.py ... refresh --state /tmp/w4-state
 python3 -IB tools/nextcloud_external.py ... remove --state /tmp/w4-state
+# 旧状态只有实际回读、没有绑定记录时，显式核对 mount id 后采用；不删除/不撤 scope
+python3 -IB tools/nextcloud_external.py ... adopt --state /tmp/w4-state --mount-id 982
 ```
 
 - mount 以系统 external storage 创建，`applicable_users` 恰好是绑定本人的 Nextcloud
   UID，`applicable_groups=[]`，名称固定“我的实验文件”；不创建分享。apply 只把密码
   作为受控 OCC 的瞬时参数，代码不打印/不写日志；随后设置 `readonly=false`、
   `enable_sharing=false`、`filesystem_check_changes=1`，并执行一次 `files:scan`。
-- `verify` 回读 backend 为 DAV、password auth、host/root、HTTPS、share/readonly
-  选项、applicable 用户；`refresh` 执行一次受控 `files:scan` 并返回耗时。生产
+  创建回读成功后立即写 mode-0600 的 `nextcloud-mount.json`；若 OCC 创建回执丢失但
+  回读恰好出现唯一精确 mount，也按同一绑定采用，不重复创建。绑定中的 storage 必须是
+  实际 `OC\Files\Storage\DAV`、旧中央回读别名 `OCA\Files_External\Storage\DAV` 或
+  `OCA\LabExchangeDav\Storage\ExchangeDAV`，不再用字符串包含 `DAV` 判断。
+- `verify` 回读实际 storage 类型与 plan backend 一致、password auth、host/root、HTTPS、share/readonly
+  选项、applicable 用户；单账号还核对绑定和 `single-account.json`；`refresh` 执行
+  一次受控 `files:scan` 并返回耗时。生产
   Nextcloud 的 CA 信任需按站点配置，测试用临时 CA；不得关闭 TLS 验证。
-- 删除按“挂载名+绑定用户”定位，不误删其他用户的同名“我的实验文件”；删除后回读
-  确认不存在。若挂载存在但无法回读/定位，按失败处理，不把它当成已撤销。
+- 删除以 `nextcloud-mount.json` 的 mount ID、用户、无组、精确后端、host/root、HTTPS
+  和当前 plan generation 为授权；还必须不存在同名（含 global/组）的其他 mount。异常
+  时先回读，不发出 delete 或 `lab_exchange_dav:revoke`。删除成功/回执丢失后回读确认
+  目标 ID 不存在；若同用户仍有任何 scoped/新 mount，保留而不是撤销其 scope。旧状态
+  缺少绑定记录时不删除、不撤 scope，按上面的 `adopt` 显式建立绑定。
 
 ## 单账号撤权与 DAV 清退
 
@@ -366,8 +393,18 @@ python3 -IB tools/nextcloud_external.py ... remove --state /tmp/w4-state
 同名 job 按中央语义使用有界延迟重试（默认 `(0.25, 1, 3)` 秒），耗尽后保留
 `attention` 并抛出 `RevokeIncomplete`，不自动重新授权。任何 `storage_id`、
 `coder_uuid`、`nc_uid`、`posix_uid`、generation、claim、pvc_uid、volume_handle、
-namespace、host/root、mount id 或 full_account 变化都抛 `Conflict` 并停止对新对象
-的写操作；旧 job 不可作用于重新授权后的代次。`timeout` 和 `poll` 控制每步确认窗口。
+namespace、host/root、backend、mount id 或 full_account 变化都抛 `Conflict` 并停止
+对新对象的写操作；旧 job 不可作用于重新授权后的代次。`timeout` 和 `poll` 控制每步
+确认窗口。
+
+`_mount_state` 用实际 OCC 回读的 storage 类型精确区分 `lab-exchange-dav` 和原有普通
+DAV（不再做 `DAV` 子串包含），并核对专属用户、无组、password auth、HTTPS、
+host/root、auth 机制和 mount ID；同名新 ID、重复 ID、组变化、普通 DAV 替换定向
+后端、旧授权重放都停止。单账号 plan 必须有与 plan generation、可信 plan 记录、
+`single-account.json`、mount ID 和 backend 匹配的 `nextcloud-mount.json`；双人旧
+plan 缺省 `dav` 且没有绑定的旧状态继续兼容（若存在绑定也会校验）。R50-12 旧 journal
+缺少 `backend` 字段时按当前已核对 plan 补全后再做同一 grant 比较，已完成重放仍不
+重新发布/删除/清退。删除回执丢失的同一 grant 重试不重复 delete/retire。
 
 已完成事件的重复执行先校验锁内 plan/grant/generation/volume/journal 和当前
 read-only 状态（auth disabled、无活跃控制器凭据、mount 不存在、Deployment/Service/
@@ -431,6 +468,7 @@ python3 -IB -m unittest discover -s tests -p "test_http.py" -v
 python3 -IB -m unittest discover -s tests -p "test_nextcloud.py" -v
 python3 -IB -m unittest discover -s tests -p "test_nextcloud_targeted.py" -v
 python3 -IB -m unittest discover -s tests -p "test_single_account.py" -v
+python3 -IB -m unittest discover -s tests -p "test_mount_binding.py" -v
 ```
 
 ## 测试
@@ -464,6 +502,13 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   `test_http.py` 另验证编排器中断在途上传且无半成品并停止本地服务；
   `test_nextcloud.py` 用隔离 Nextcloud 验证挂载移除、Documents 保留、全账号停用后
   旧会话失效和另一用户仍可用。
+- `test_revoke.py` 新增单账号绑定撤权：普通 DAV 同 ID 替换、同名新 ID、重复挂载、
+  用户组变化、错误 auth/HTTPS、新授权、绑定缺失、旧 journal 缺 backend、删除回执
+  丢失重试、完成后重放；旧 journal 与旧双人无绑定路径仍兼容。
+- `test_mount_binding.py` 用合成 OCC 覆盖 `nextcloud_external.remove` 的正例和全部
+  异常（绑定缺失、普通 DAV 同 ID、同名新 ID、重复、组变化、新授权、剩余不同名
+  scope、删除/创建回执丢失、adopt、双人旧状态 adopt）；异常断言没有 delete 或
+  scope revoke。
 - `test_single_account.py` 覆盖单账号正例、fixture 单条兼容、CLI 输出无凭据、
   missing/multiple/revoked 记录、测试选项/禁用/非固定生产摘要、身份/namespace/
   卷/generation 漂移、`verify-single` 拒绝漂移，以及原有双人入口仍拒绝单条 fixture。
@@ -472,7 +517,9 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   “local access rules”拒绝，再安装并启用 `lab_exchange_dav`，以生产单账号 plan
   验证真实列目录、上传、下载、无关账号 `nc-2` 不看见、后台 `files:scan`、Web 页面
   和 WebDAV 请求、代理只排除精确 host、错误证书被拒、非目标地址/错误 port/root
-  被 app 拒绝、删除 mount 后 scope 为空，以及 Documents 和共享库仍可读。测试用临时
+  被 app 拒绝；先走 `nextcloud_external.remove`（旧 plan 撤销）再 rollback/重新
+  apply，走 `exchange_revoke`（含 app 监听自动 scope 清理、Documents 和共享库），
+  并验证删除一个仍有其它同用户 scoped mount 时保留 scope。测试用临时
   CA、临时 SQLite、临时 Nextcloud、临时数据目录；只存在测试专用
   `W4_EXCHANGE_TEST_RESOLVE` 精确 host→回环映射，生产不设置。
 - Go 单测覆盖严格 auth JSON、generation、挂载解析、精确挂载点、COORDINATOR-R50-

@@ -24,3 +24,8 @@ paired ready record and independent expected identity/namespace/volume examples.
 They are inputs to the explicit `render-single` / `verify-single` path; the
 default `render` path still requires the two-user fixture. Do not add passwords
 or other credential material to these examples or to generated manifests.
+
+The real apply target writes a mode-0600 `nextcloud-mount.json` in the state
+directory after OCC readback. Removal never guesses from the visible mount name;
+keep this binding with the state, and use `nextcloud_external.py adopt` only
+after manually reconciling a pre-upgrade state that lacks it.

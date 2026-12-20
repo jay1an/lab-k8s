@@ -16,9 +16,13 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mount_binding
 
 NAME = "我的实验文件"
 AUTH_KEYS = {
@@ -115,6 +119,7 @@ def _build_grant(plan, generation, mount_id, full_account):
         binding = plan["binding"]
         exchange = plan["exchange"]
         sid = plan["storage_id"]
+        backend = mount_binding.backend_for_plan(plan)
         grant = {
             "storage_id": sid,
             "coder_uuid": binding["coder_uuid"],
@@ -127,10 +132,11 @@ def _build_grant(plan, generation, mount_id, full_account):
             "namespace": plan["namespace"],
             "host": plan["nextcloud"]["host"],
             "root": plan["nextcloud"]["root"],
+            "backend": backend,
             "mount_id": str(mount_id),
             "full_account": full_account,
         }
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, mount_binding.BindingError):
         raise Conflict("revocation plan is missing pinned identity/volume fields") from None
     if binding.get("storage_id") != sid or exchange.get("storage_id") != sid:
         raise Conflict("plan storage_id differs from binding/exchange")
@@ -144,6 +150,8 @@ def _build_grant(plan, generation, mount_id, full_account):
         raise Conflict("plan UID is inconsistent")
     if plan["nextcloud"].get("root") != "/" + sid:
         raise Conflict("Nextcloud root is not the fixed storage root")
+    if plan.get("single_account") is True and backend != mount_binding.SCOPED_BACKEND:
+        raise Conflict("single-account plan does not use the targeted DAV backend")
     if plan.get("service", {}).get("name") != "exchange-dav-" + sid:
         raise Conflict("DAV Service name does not match the storage_id")
     if not isinstance(grant["pvc_uid"], str) or not grant["pvc_uid"]:
@@ -183,6 +191,7 @@ def _plan_matches(plan, grant):
         ("namespace", plan.get("namespace"), grant["namespace"]),
         ("nextcloud.host", plan.get("nextcloud", {}).get("host"), grant["host"]),
         ("nextcloud.root", plan.get("nextcloud", {}).get("root"), grant["root"]),
+        ("nextcloud.backend", plan.get("nextcloud", {}).get("nextcloud_backend") or "dav", grant["backend"]),
         ("service.name", plan.get("service", {}).get("name"), "exchange-dav-" + grant["storage_id"]),
     )
     for name, actual, expected in checks:
@@ -272,7 +281,16 @@ def _load_or_create_job(path, grant):
         job = json.loads(path.read_text())
     except Exception as exc:
         raise Conflict("revocation journal is unreadable: %s" % exc) from None
-    if not isinstance(job, dict) or job.get("grant") != grant:
+    if not isinstance(job, dict):
+        raise Conflict("revocation journal is malformed")
+    old_grant = job.get("grant")
+    if isinstance(old_grant, dict) and "backend" not in old_grant:
+        # R50-12 journals predate the explicit backend field; backend is
+        # derivable from the current plan and the grant is otherwise pinned.
+        completed = dict(old_grant)
+        completed["backend"] = grant["backend"]
+        job["grant"] = completed
+    if job.get("grant") != grant:
         raise Conflict("revocation journal belongs to a different grant")
     if not isinstance(job.get("confirmed"), list):
         raise Conflict("revocation journal is malformed")
@@ -344,6 +362,34 @@ def _check_account_evidence(evidence):
     return evidence
 
 
+def _mount_binding_check(state, plan, grant):
+    try:
+        binding = mount_binding.load(state)
+    except mount_binding.BindingError as exc:
+        raise Conflict("trusted Nextcloud mount binding is invalid: %s" % exc) from None
+    if binding is None:
+        if plan.get("single_account") is True:
+            raise Conflict("single-account trusted Nextcloud mount binding is missing")
+        return None
+    try:
+        mount_binding.plan_matches(state, plan, binding)
+    except mount_binding.BindingError as exc:
+        raise Conflict("Nextcloud mount binding does not match the plan: %s" % exc) from None
+    expected = {
+        "mount_id": grant["mount_id"],
+        "backend": grant["backend"],
+        "user": grant["nc_uid"],
+        "host": grant["host"],
+        "root": grant["root"],
+        "storage_id": grant["storage_id"],
+        "namespace": grant["namespace"],
+    }
+    for key, value in expected.items():
+        if str(binding.get(key)) != str(value):
+            raise Conflict("trusted Nextcloud mount binding %s differs from the grant" % key)
+    return binding
+
+
 def _mount_state(mounts, grant):
     if not isinstance(mounts, list):
         raise Conflict("Nextcloud mount list is not a list")
@@ -371,12 +417,14 @@ def _mount_state(mounts, grant):
                 raise Conflict("Nextcloud mount storage type is malformed")
             if (not named or users != [grant["nc_uid"]] or groups
                     or config.get("host") != grant["host"] or config.get("root") != grant["root"]
-                    or "DAV" not in str(mount.get("storage", ""))):
+                    or mount_binding.storage_kind(mount.get("storage")) != grant["backend"]
+                    or mount.get("authentication_type") != "password::password"
+                    or not mount_binding._true(config.get("secure"))):
                 raise Conflict("target mount identity/configuration changed")
             continue
         # A rebuild with the same visible name for this subject (or for all
         # users) is ambiguous.  Never delete it under the old grant.
-        if named and (not users or grant["nc_uid"] in users):
+        if named and (not users or grant["nc_uid"] in users or groups):
             raise Conflict("another 我的实验文件 mount exists for the pinned subject")
     if target_seen > 1:
         raise Conflict("duplicate target mount ids")
@@ -445,6 +493,7 @@ def revoke(state, generation, mount_id, adapters, ctl, *, full_account=False,
         raise Conflict("timeout and poll must be positive")
     plan = _load_plan(state)
     grant = _build_grant(plan, generation, mount_id, full_account)
+    _mount_binding_check(state, plan, grant)
 
     lock_path = state / ".exchange-revoke.lock"
     journal = _journal_path(state, grant)
@@ -455,6 +504,7 @@ def revoke(state, generation, mount_id, adapters, ctl, *, full_account=False,
             raise Conflict("another revocation is holding the exchange lock") from None
         plan = _load_plan(state)
         _plan_matches(plan, grant)
+        _mount_binding_check(state, plan, grant)
         job = _load_or_create_job(journal, grant)
         if job.get("phase") == "complete" and plan.get("mode") == "active":
             raise Conflict("completed revocation is stale against an active reauthorization")
