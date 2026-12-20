@@ -4,13 +4,17 @@ cd /home/jay1an/coder/development
 dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 refs=()
-for name in bootstrap dav; do
+names=(bootstrap dav)
+if [[ ${1:-} == --stage-dav ]]; then names=(dav); fi
+for name in "${names[@]}"; do
   if [[ $name = bootstrap ]]; then
     layout=target/r50-review-aa6/live09/boot-oci
     pin=71f4eeb52f9aaeb7e7d223cc4a91df000aeb2089c2aed56d266eb06e2859ee0d
   else
-    layout=target/r50-dav.AfUwUTP1/oci
-    pin=041b5ec5e5b01a5aab0e0828541930a0f830d1896c3deb6e9bf855cd0b7149a3
+    layout=target/r50-dav.rhq9XCFC/oci
+    pin=5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed
+    # Only the original December 19 import created these dated aliases.
+    if [[ ${1:-} == --repair ]]; then pin=041b5ec5e5b01a5aab0e0828541930a0f830d1896c3deb6e9bf855cd0b7149a3; fi
   fi
   ref=lab.local/lab-exchange-$name@sha256:$pin
   refs+=("$ref")
@@ -42,7 +46,7 @@ print('Verified',ref)
 PY
 done
 case ${1:-} in
-  --stage) tar -C "$dir" -cf "$dir/images.tar" index.json oci-layout blobs ;;
+  --stage|--stage-dav) tar -C "$dir" -cf "$dir/images.tar" index.json oci-layout blobs ;;
   --repair) ;;
   *) exit 0 ;;
 esac

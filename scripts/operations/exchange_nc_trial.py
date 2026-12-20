@@ -198,7 +198,7 @@ def run(rows):
 
 
 def binary():
-    root=trial.ROOT/'target/r50-dav.AfUwUTP1'
+    root=trial.ROOT/'target/r50-dav.rhq9XCFC'
     def blob(digest):
         p=root/'oci/blobs/sha256'/digest.split(':')[1]
         check('sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()==digest,'image digest')
