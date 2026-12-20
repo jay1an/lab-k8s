@@ -219,8 +219,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(pod["spec"]["nodeSelector"], {"lab.example/role": "compute"})
         self.assertNotIn("nodeName", pod["spec"])
         self.assertEqual(pod["metadata"]["labels"]["lab.example/owner-id"], row["binding"]["coder_uuid"])
-        self.assertEqual(pod["spec"]["containers"][0]["resources"]["requests"]["ephemeral-storage"], "64Mi")
-        self.assertEqual(pod["spec"]["containers"][0]["resources"]["limits"]["ephemeral-storage"], "128Mi")
+        self.assertEqual(pod["spec"]["containers"][0]["resources"]["requests"],
+                         {"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"})
+        self.assertEqual(pod["spec"]["containers"][0]["resources"]["limits"],
+                         {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"})
         self.assertEqual(len(pod["spec"]["containers"][0]["args"]), 8)
         self.assertNotIn("command", pod["spec"]["containers"][0])
         self.assertEqual(pod["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"], "exchange-" + "1" * 32)
@@ -244,6 +246,11 @@ class Tests(unittest.TestCase):
         with self.assertRaises(contract.ExchangeError): bootstrap.validate_pod_plan({"pod": badpod})
         badpod = json.loads(json.dumps(plan["pod"])); badpod["spec"]["containers"][0]["command"] = ["sh"]
         with self.assertRaises(contract.ExchangeError): bootstrap.validate_pod_plan({"pod": badpod})
+        for field, value in (("cpu", "50m"), ("memory", "64Mi")):
+            low = json.loads(json.dumps(plan["pod"])); low["spec"]["containers"][0]["resources"]["requests"][field] = value
+            with self.assertRaises(contract.ExchangeError): bootstrap.validate_pod_plan({"pod": low})
+        high = json.loads(json.dumps(plan["pod"])); high["spec"]["containers"][0]["resources"]["limits"]["cpu"] = "500m"
+        with self.assertRaises(contract.ExchangeError): bootstrap.validate_pod_plan({"pod": high})
         # The image entrypoint and the tested initialization implementation are the same code.
         env = os.environ.copy(); env["LAB_EXCHANGE_BOOTSTRAP_OFFLINE"] = "1"; env["LAB_EXCHANGE_BOOTSTRAP_ROOT"] = str(self.root / "entry-root")
         eroot = self.root / "entry-root"; (eroot / "lost+found").mkdir(parents=True)

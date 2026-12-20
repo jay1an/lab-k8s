@@ -122,7 +122,7 @@ backup is not accepted as this encrypted backup.
 
 - `bootstrap.pod_plan` now follows the common interface: `nodeSelector:
   {lab.example/role: compute}`, no `nodeName`, `enableServiceLinks: false`, owner-id label,
-  ephemeral-storage requests/limits 64Mi/128Mi, CPU/memory 50m/64Mi and 250m/256Mi, and only
+  ephemeral-storage requests/limits 64Mi/128Mi, CPU/memory 100m/128Mi and 250m/256Mi, and only
   the single PVC mount `/bootstrap`. It emits exactly eight positional args
   (UID, GID, storage_id, claim, coder_uuid, pvc_uid, volume_handle, generation) and never
   writes a `command` override; the image entrypoint runs the packaged initialization code.
@@ -177,3 +177,11 @@ backup is not accepted as this encrypted backup.
   `stop_evidence.validate(obs, binding, path, json.loads(anchor_file.read_text()))`.
   `tests/single-account-config.example.json` points to the independent anchor file and remains
   default disabled.
+
+## R50-14 pilot minimum resources
+
+The pilot LimitRange requires CPU 100m and memory 128Mi; the bootstrap Pod and its preflight
+validator now both use one shared specification: requests CPU 100m, memory 128Mi,
+ephemeral-storage 64Mi; limits CPU 250m, memory 256Mi, ephemeral-storage 128Mi. Lower requests
+or higher limits are refused by `validate_pod_plan`; no LimitRange, admission or permission is
+weakened. The bootstrap image and entrypoint script were not changed.

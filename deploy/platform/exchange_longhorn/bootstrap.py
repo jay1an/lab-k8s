@@ -38,6 +38,16 @@ print(json.dumps({"verified": True, "source": "isolated-init-observation", "stor
 '''
 
 DIGEST_IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
+RESOURCE_REQUESTS = {"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"}
+RESOURCE_LIMITS = {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}
+
+def resources_spec():
+    return {"requests": dict(RESOURCE_REQUESTS), "limits": dict(RESOURCE_LIMITS)}
+
+def validate_resources(resources):
+    contract.require(isinstance(resources, dict) and resources.get("requests") == RESOURCE_REQUESTS and
+                     resources.get("limits") == RESOURCE_LIMITS,
+                     "bootstrap requests must be exactly cpu 100m/memory 128Mi/ephemeral 64Mi and limits 250m/256Mi/128Mi")
 def validate_bootstrap_image(image):
     contract.require(isinstance(image, str) and DIGEST_IMAGE.fullmatch(image),
                      "bootstrap image must be an immutable @sha256:<64 lowercase hex> digest (no tag)")
@@ -60,9 +70,7 @@ def validate_pod_plan(plan):
     contract.require(spec.get("automountServiceAccountToken") is False and spec.get("enableServiceLinks") is False,
                      "service token/links must be disabled")
     contract.require(spec.get("securityContext", {}).get("runAsNonRoot") is True, "non-root required")
-    r = c.get("resources", {})
-    contract.require(r.get("requests", {}).get("ephemeral-storage") == "64Mi" and
-                     r.get("limits", {}).get("ephemeral-storage") == "128Mi", "ephemeral storage declaration required")
+    validate_resources(c.get("resources"))
     return plan
 
 def initialize(root, uid, gid, storage_id="", coder_uuid="", pvc_uid="", volume_handle="", generation=None, enforce_process=False):
@@ -135,8 +143,7 @@ def pod_plan(row, candidate, observation, image=None):
                                                         "runAsGroup": b["posix_uid"], "allowPrivilegeEscalation": False,
                                                         "readOnlyRootFilesystem": True,
                                                         "capabilities": {"drop": ["ALL"]}},
-                                    "resources": {"requests": {"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"},
-                                                  "limits": {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}},
+                                    "resources": resources_spec(),
                                     "volumeMounts": [{"name": "bootstrap", "mountPath": "/bootstrap"}]}],
                     "volumes": [{"name": "bootstrap", "persistentVolumeClaim": {"claimName": claim}}]}}
     plan = {"schema": 1, "enabled": True, "pod": pod, "bootstrap_required": True,
