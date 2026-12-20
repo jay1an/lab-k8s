@@ -273,10 +273,13 @@ Deployment/Service/NetworkPolicy 的稳定选择器仍是前两个标签，代�
 Service 选择器使用同一稳定标签；Pod 的额外 generation 标签不影响匹配。
 `automountServiceAccountToken: false`，无 `hostPath`、无 hostNetwork、无 privileged，
 容器只 drop ALL、read-only root、非 root UID/GID=本人的 `posix_uid`，资源为
-requests 50m/64Mi/64Mi、limits 250m/256Mi/128Mi，单副本、Recreate，仅挂本人 PVC 和
+requests 100m/128Mi/64Mi、limits 250m/256Mi/128Mi，单副本、Recreate，仅挂本人 PVC 和
 两个只读 Secret（auth/TLS）。W1 负责独立卷/绑定证据；W3 的准入必须使普通工作区不能
 创建同名 Service/带这些标签的 Pod、不能使用他人卷或读取 auth Secret；本模块不修改
-W3。启用清单必须带上述 compute nodeSelector，镜像必须是指定仓库的不可变 `sha256:`
+W3。R50-14 正式试点的 LimitRange 最低请求为 cpu 100m、memory 128Mi，DAV 请求固定
+在其最低值（再加 ephemeral-storage 64Mi）；旧的 50m/64Mi 请求和越界 limits 由
+`verify` 拒绝。bootstrap 容器属于 W1/Runtime 的允许范围，不在本模块修改范围。
+启用清单必须带上述 compute nodeSelector，镜像必须是指定仓库的不可变 `sha256:`
 摘要。当前没有真实集群标签验收，发布前需用提供的 Pod JSON 核验工具复核。
 
 ## 构建与启动

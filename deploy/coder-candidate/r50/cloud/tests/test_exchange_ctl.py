@@ -135,7 +135,7 @@ class ExchangePlanTest(unittest.TestCase):
         self.assertIs(c["securityContext"]["readOnlyRootFilesystem"], True)
         self.assertIs(c["securityContext"]["allowPrivilegeEscalation"], False)
         self.assertEqual(c["securityContext"]["capabilities"]["drop"], ["ALL"])
-        self.assertEqual(c["resources"]["requests"], {"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"})
+        self.assertEqual(c["resources"]["requests"], {"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"})
         self.assertEqual(c["resources"]["limits"], {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"})
         self.assertEqual(c["readinessProbe"]["httpGet"], {"scheme": "HTTPS", "path": "/readyz", "port": 8443})
         self.assertEqual(c["livenessProbe"]["httpGet"], {"scheme": "HTTPS", "path": "/livez", "port": 8443})
@@ -195,6 +195,43 @@ class ExchangePlanTest(unittest.TestCase):
         result = ctl.verify_state(out, str(FIXTURES))
         self.assertFalse(result["ok"])
         self.assertTrue(any("generation label" in error for error in result["errors"]))
+
+    def test_manifest_resources_match_pilot_limitrange_and_reject_bounds(self):
+        plan, out = self.active_state()
+        limitrange_min = {"cpu": "100m", "memory": "128Mi"}
+        for path in (
+            out / "manifests" / "deployment.yaml",
+            support.ROOT / "examples" / "fixture-nc-1" / "manifests" / "deployment.yaml",
+        ):
+            dep = yaml.safe_load(path.read_text())
+            resources = dep["spec"]["template"]["spec"]["containers"][0]["resources"]
+            self.assertEqual(resources["requests"], {**limitrange_min, "ephemeral-storage": "64Mi"})
+            self.assertEqual(resources["limits"], {
+                "cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi",
+            })
+        path = out / "manifests" / "deployment.yaml"
+        original = path.read_text()
+        cases = (
+            ({"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"}, None,
+             "request resources mismatch"),
+            ({"cpu": "99m", "memory": "128Mi", "ephemeral-storage": "64Mi"}, None,
+             "request resources mismatch"),
+            ({"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "63Mi"}, None,
+             "request resources mismatch"),
+            (None, {"cpu": "500m", "memory": "512Mi", "ephemeral-storage": "256Mi"},
+             "limit resources mismatch"),
+        )
+        for requests, limits, needle in cases:
+            dep = yaml.safe_load(original)
+            resources = dep["spec"]["template"]["spec"]["containers"][0]["resources"]
+            if requests is not None:
+                resources["requests"] = requests
+            if limits is not None:
+                resources["limits"] = limits
+            path.write_text(yaml.safe_dump(dep, sort_keys=False))
+            result = ctl.verify_state(out, str(FIXTURES))
+            self.assertFalse(result["ok"])
+            self.assertTrue(any(needle in error for error in result["errors"]), result["errors"])
 
     def test_manifest_verifier_rejects_missing_subpath(self):
         plan, out = self.active_state()

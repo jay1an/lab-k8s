@@ -45,6 +45,12 @@ SINGLE_PRODUCTION_IMAGE = (
     "lab.local/lab-exchange-dav@sha256:"
     "5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed"
 )
+# The formal pilot LimitRange minimum is cpu 100m and memory 128Mi.  DAV
+# requests sit at that minimum with its controlled ephemeral-storage request;
+# the limits remain the approved ceiling.
+PILOT_LIMITRANGE_MIN = {"cpu": "100m", "memory": "128Mi"}
+DAV_RESOURCE_REQUESTS = {**PILOT_LIMITRANGE_MIN, "ephemeral-storage": "64Mi"}
+DAV_RESOURCE_LIMITS = {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}
 COMPUTE_NODE_SELECTOR = {"lab.example/role": "compute"}
 CLOUD_DNS_PEER = {
     "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
@@ -435,8 +441,8 @@ def _service_spec(fixture, options, names, generation):
                         "args": args,
                         "ports": [{"name": "https", "containerPort": 8443, "protocol": "TCP"}],
                         "resources": {
-                            "requests": {"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"},
-                            "limits": {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"},
+                            "requests": dict(DAV_RESOURCE_REQUESTS),
+                            "limits": dict(DAV_RESOURCE_LIMITS),
                         },
                         "securityContext": {
                             "privileged": False, "allowPrivilegeEscalation": False,
@@ -822,9 +828,9 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
         if caps != ["ALL"]:
             errors.append("capabilities must drop ALL")
         res = c.get("resources", {})
-        if res.get("requests") != {"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"}:
+        if res.get("requests") != DAV_RESOURCE_REQUESTS:
             errors.append("request resources mismatch")
-        if res.get("limits") != {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}:
+        if res.get("limits") != DAV_RESOURCE_LIMITS:
             errors.append("limit resources mismatch")
         if c.get("ports") != [{"name": "https", "containerPort": 8443, "protocol": "TCP"}]:
             errors.append("HTTPS container port mismatch")

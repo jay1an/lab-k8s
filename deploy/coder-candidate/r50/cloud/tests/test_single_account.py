@@ -4,6 +4,7 @@ import json
 import unittest
 
 import support
+import yaml
 
 FIXTURES = support.ROOT / "tests" / "fixtures.json"
 ONE = "11111111111111111111111111111111"
@@ -57,6 +58,40 @@ class SingleAccountTest(unittest.TestCase):
         self.assertEqual(plan["binding"]["storage_id"], ONE)
         self.assertNotIn("revoked", plan)
         self.assertNotIn("pending", plan)
+
+    def test_single_manifest_resources_match_limitrange_and_reject_bounds(self):
+        state = self.work / "state"
+        support.ctl.render_single(RECORD, EXPECTED, PRODUCTION, state)
+        path = state / "manifests" / "deployment.yaml"
+        original = path.read_text()
+        dep = yaml.safe_load(original)
+        resources = dep["spec"]["template"]["spec"]["containers"][0]["resources"]
+        self.assertEqual(resources["requests"], {
+            "cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi",
+        })
+        self.assertEqual(resources["limits"], {
+            "cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi",
+        })
+        for requests, limits, needle in (
+            ({"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"}, None,
+             "request resources mismatch"),
+            ({"cpu": "99m", "memory": "128Mi", "ephemeral-storage": "64Mi"}, None,
+             "request resources mismatch"),
+            ({"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "63Mi"}, None,
+             "request resources mismatch"),
+            (None, {"cpu": "500m", "memory": "512Mi", "ephemeral-storage": "256Mi"},
+             "limit resources mismatch"),
+        ):
+            dep = yaml.safe_load(original)
+            resources = dep["spec"]["template"]["spec"]["containers"][0]["resources"]
+            if requests is not None:
+                resources["requests"] = requests
+            if limits is not None:
+                resources["limits"] = limits
+            path.write_text(yaml.safe_dump(dep, sort_keys=False))
+            result = support.ctl.verify_single(state, RECORD, EXPECTED)
+            self.assertFalse(result["ok"])
+            self.assertTrue(any(needle in error for error in result["errors"]), result["errors"])
 
     def test_cli_render_single_prints_commands_without_credential(self):
         state = self.work / "state"
