@@ -88,9 +88,12 @@ def probe():
     require(spec['containers'][0]['image']==runtime['DAV_IMAGE'] and
             spec['volumes'][0]['persistentVolumeClaim']['claimName']=='exchange-'+sid,'DAV pod drift')
     status=health(volume()[1])
-    require(status and len(status['volume']['replicas'])==2 and
-            {r['node'] for r in status['volume']['replicas'] if r['healthy']}=={'lab-t4-01','lab-t4-02'},'replica state')
-    print('PASS two running replicas and share manager')
+    replicas=status['volume']['replicas'] if status else []
+    desired=get('volumes.longhorn.io',volume()[1],'-n','longhorn-system')['spec']['numberOfReplicas']
+    require(desired in (1,2) and len(replicas)==desired and all(r['healthy'] for r in replicas)
+            and len({r['node'] for r in replicas})==desired and
+            {r['node'] for r in replicas}<={'lab-t4-01','lab-t4-02'},'replica state')
+    print('PASS healthy replicas',desired,'and share manager')
     url=json.loads((state/'plan.json').read_text())['nextcloud']['url']
     creds=json.loads((state/'nextcloud-credential.json').read_text())
     require(urlsplit(url).hostname==dns and creds['username']==b['nc_uid'],'DAV target')

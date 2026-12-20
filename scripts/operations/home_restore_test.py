@@ -54,7 +54,7 @@ def get(kind,name):
     return json.loads(k('get',kind,name,'-o','json'))
 
 
-def restore(s):
+def restore(s, *, uid=1000, reader=READ):
     name = 'home-check-'+secrets.token_hex(5)
     print(name,s['volumeName'],flush=True)
     with ExitStack() as stack:
@@ -78,7 +78,6 @@ def restore(s):
         handle=pv['csi']['volumeHandle']
         check(pv['storageClassName']==name and handle!=s['volumeName'] and
               daily['get']('volumes.longhorn.io',handle)['spec']['fromBackup']==s['url'],'restore source')
-        uid=1000
         for i in range(2):
             n=name+'-'+str(i)
             create('Pod',dict(automountServiceAccountToken=False,restartPolicy='Never',
@@ -86,7 +85,7 @@ def restore(s):
                 securityContext=dict(runAsUser=uid,runAsGroup=uid,runAsNonRoot=True,
                     seccompProfile={'type':'RuntimeDefault'}),
                 containers=[dict(name='check',image=IMAGE,imagePullPolicy='Never',
-                    command=['python3','-IB','-c',READ],
+                    command=['python3','-IB','-c',reader],
                     securityContext=dict(allowPrivilegeEscalation=False,readOnlyRootFilesystem=True,
                         capabilities={'drop':['ALL']}),
                     volumeMounts=[dict(name='copy',mountPath='/restore',readOnly=True)])],

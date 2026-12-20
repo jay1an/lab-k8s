@@ -8,7 +8,7 @@ NS = 'longhorn-system'
 JOB = 'coder-home-daily'
 LABEL = 'recurring-job-group.longhorn.io/coder-home'
 SPEC = dict(name=JOB, groups=['coder-home'], cron='5 18 * * *',
-            task='backup-force-create', retain=14, retentionPolicy='count-based',
+            task='backup-force-create', retain=7, retentionPolicy='count-based',
             concurrency=1, labels={'lab.example/purpose':'coder-home-daily'})
 
 
@@ -64,6 +64,13 @@ def enable(apply):
         k('create','-f','-',obj=dict(apiVersion='longhorn.io/v1beta2',kind='RecurringJob',
           metadata={'name':JOB,'namespace':NS},spec=SPEC))
     job=get('recurringjobs.longhorn.io',JOB)
+    if apply and job['spec'].get('retain')==14 and all(
+            job['spec'].get(a)==b for a,b in SPEC.items() if a!='retain'):
+        k('patch','recurringjobs.longhorn.io',JOB,'--type=json','-p',json.dumps([
+            dict(op='test',path='/metadata/uid',value=job['metadata']['uid']),
+            dict(op='test',path='/spec',value=job['spec']),
+            dict(op='replace',path='/spec/retain',value=SPEC['retain'])]))
+        job=get('recurringjobs.longhorn.io',JOB)
     check(all(job['spec'].get(a)==b for a,b in SPEC.items()), 'unexpected backup policy')
     for name,v in volumes.items():
         if v['metadata']['labels'].get(LABEL)!='enabled':
@@ -79,14 +86,14 @@ def enable(apply):
     return volumes
 
 
-def latest(volumes):
+def latest(volumes, job=JOB):
     from datetime import datetime, timezone
     result = {}
     for b in get('backups.longhorn.io')['items']:
         s = b.get('status', {})
         v = s.get('volumeName')
         if (s.get('state') != 'Completed' or v not in volumes or
-                (s.get('labels') or {}).get('RecurringJob') != JOB):
+                (s.get('labels') or {}).get('RecurringJob') != job):
             continue
         name = b['metadata']['name']
         check(s['backupTargetName']=='nas-main' and s['volumeSize']==volumes[v]['spec']['size']

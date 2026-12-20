@@ -105,7 +105,7 @@ def stage():
     print('PASS scoped backend enabled with empty allowlist, pilot CA and global local requests disabled')
 
 
-def test():
+def test(on_written=None, roundtrip=None):
     folder=external.MOUNT_NAME
     url=web['nc']+'/remote.php/dav/files/'+b['nc_uid']+'/'+folder+'/'
     plan=json.loads((state/'plan.json').read_text())
@@ -147,6 +147,10 @@ def test():
                 require(r.status_code==200 and r.content==data,'GET mismatch')
                 require(direct(filename)==[0,200,hashlib.sha256(data).hexdigest()],'backing file mismatch')
                 print('PASS DAV digest, OIDC PUT and GET',len(data),'bytes')
+                if on_written:
+                    on_written(filename,hashlib.sha256(data).hexdigest())
+                if roundtrip:
+                    roundtrip(filename,hashlib.sha256(data).hexdigest(),s,url)
             finally:
                 require(s.delete(obj,timeout=30,allow_redirects=False).status_code==204,'probe delete failed')
             require(direct(filename)[:2]==[0,404],'backing file remains')
