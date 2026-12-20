@@ -191,7 +191,7 @@ func bootstrapSecurityOK(w *Workload, c Container, uid int64) bool {
 	return true
 }
 
-func bootstrapResourcesOK(c Container) bool {
+func exchangeResourcesOK(c Container) bool {
 	req, lim := c.Resources.Requests, c.Resources.Limits
 	cpuR, e1 := cpuMillis(req["cpu"])
 	memR, e2 := memoryBytes(req["memory"])
@@ -199,9 +199,14 @@ func bootstrapResourcesOK(c Container) bool {
 	cpuL, e4 := cpuMillis(lim["cpu"])
 	memL, e5 := memoryBytes(lim["memory"])
 	ephL, e6 := memoryBytes(lim["ephemeral-storage"])
+	// The live workspace LimitRange requires at least 100m/128Mi per
+	// container; bootstrap and DAV share this exact management reservation.
 	return e1 == nil && e2 == nil && e3 == nil && e4 == nil && e5 == nil && e6 == nil &&
-		cpuR == 50 && memR == 64<<20 && ephR == 64<<20 && cpuL == 250 && memL == 256<<20 && ephL == 128<<20
+		cpuR == 100 && memR == 128<<20 && ephR == 64<<20 &&
+		cpuL == 250 && memL == 256<<20 && ephL == 128<<20
 }
+
+func bootstrapResourcesOK(c Container) bool { return exchangeResourcesOK(c) }
 
 func (h *Handler) reviewExchangePodDelete(ctx context.Context, req *admissionRequest, resp *admissionResponse) *admissionResponse {
 	// AdmissionReview uses both JSON null and an omitted field for a DELETE

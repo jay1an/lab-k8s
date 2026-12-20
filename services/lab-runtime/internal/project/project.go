@@ -295,9 +295,9 @@ func quotaObject(user desired.User) Object {
 			// container's own ephemeral request/limit are included in the
 			// ceiling so adding DAV cannot block the existing workload.
 			pods++
-			reqCPU += 50
+			reqCPU += 100
 			limCPU += 250
-			reqMemory += 64 << 20
+			reqMemory += 128 << 20
 			limMemory += 256 << 20
 			baseReqEph := q.ScratchBytes
 			if baseReqEph < 128<<20 {

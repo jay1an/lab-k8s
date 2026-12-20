@@ -506,6 +506,9 @@ func (h *Handler) verifyDAVTemplate(w *Workload, info namespaceInfo, storageID s
 	if c.Name != "dav" || c.Image != h.ExchangeDAVImage || len(c.Command) != 0 {
 		return fmt.Errorf("DAV image, name or command is not the trusted configuration")
 	}
+	if !exchangeResourcesOK(c) {
+		return fmt.Errorf("DAV resources must match the controlled 100m/128Mi request and 250m/256Mi limit")
+	}
 	expectedArgs := []string{"--listen=:8443", "--data-dir=/data", "--auth-file=/run/exchange/auth/auth.json",
 		"--tls-cert=/run/exchange/tls/tls.crt", "--tls-key=/run/exchange/tls/tls.key",
 		"--expected-uid=" + strconv.FormatInt(info.ExchangeUID, 10), "--expected-fstype=nfs4",

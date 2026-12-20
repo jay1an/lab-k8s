@@ -56,7 +56,7 @@ func bootstrapPod() map[string]any {
 			"containers": []any{map[string]any{"name": "bootstrap", "image": image,
 				"args":            []any{"31011", "31011", id, "exchange-" + id, testOwner, "00000000-0000-0000-0000-000000000065", "pvc-00000000-0000-0000-0000-000000000065", "1"},
 				"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": 31011, "runAsGroup": 31011, "allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": map[string]any{"drop": []any{"ALL"}}},
-				"resources":       map[string]any{"requests": map[string]any{"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"}, "limits": map[string]any{"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}},
+				"resources":       map[string]any{"requests": map[string]any{"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"}, "limits": map[string]any{"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}},
 				"volumeMounts":    []any{map[string]any{"name": "bootstrap", "mountPath": "/bootstrap"}}}},
 			"volumes": []any{map[string]any{"name": "bootstrap", "persistentVolumeClaim": map[string]any{"claimName": "exchange-" + id}}}}}
 }
@@ -74,6 +74,18 @@ func TestR50ExchangeBootstrapFullHandler(t *testing.T) {
 	bad["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["command"] = []any{"/bin/sh"}
 	if resp := h.Review(context.Background(), requestFor("Pod", bad, "system:serviceaccount:lab-publisher:exchange")); resp.Allowed {
 		t.Fatal("bootstrap command override accepted")
+	}
+	for name, resources := range map[string]map[string]any{
+		"below-limitrange": {"requests": map[string]any{"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"},
+			"limits": map[string]any{"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}},
+		"above-contract": {"requests": map[string]any{"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"},
+			"limits": map[string]any{"cpu": "500m", "memory": "512Mi", "ephemeral-storage": "256Mi"}},
+	} {
+		bad := bootstrapPod()
+		bad["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["resources"] = resources
+		if resp := h.Review(context.Background(), requestFor("Pod", bad, "system:serviceaccount:lab-publisher:exchange")); resp.Allowed {
+			t.Fatalf("bootstrap %s resources accepted", name)
+		}
 	}
 	// The scheduler may bind the controlled bootstrap Pod; an ordinary caller may not.
 	bind := &admissionRequest{Kind: groupVersionKind{Kind: "Pod"}, Namespace: testNamespace, Operation: "CREATE", SubResource: "binding",

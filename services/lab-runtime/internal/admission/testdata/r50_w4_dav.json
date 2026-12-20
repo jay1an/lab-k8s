@@ -76,8 +76,8 @@
             ],
             "resources": {
               "requests": {
-                "cpu": "50m",
-                "memory": "64Mi",
+                "cpu": "100m",
+                "memory": "128Mi",
                 "ephemeral-storage": "64Mi"
               },
               "limits": {

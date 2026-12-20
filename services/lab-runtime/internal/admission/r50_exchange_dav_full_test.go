@@ -35,6 +35,7 @@ func TestR50DAVFullTemplateAndImageChecks(t *testing.T) {
 	c["name"] = "dav"
 	c["image"] = image
 	c["args"] = []any{"--listen=:8443", "--data-dir=/data", "--auth-file=/run/exchange/auth/auth.json", "--tls-cert=/run/exchange/tls/tls.crt", "--tls-key=/run/exchange/tls/tls.key", "--expected-uid=31011", "--expected-fstype=nfs4", "--expected-source=pvc-00000000-0000-0000-0000-000000000065"}
+	c["resources"] = map[string]any{"requests": map[string]any{"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"}, "limits": map[string]any{"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}}
 	c["securityContext"] = map[string]any{"runAsNonRoot": true, "runAsUser": 31011, "runAsGroup": 31011, "allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": map[string]any{"drop": []any{"ALL"}}}
 	c["volumeMounts"] = []any{
 		map[string]any{"name": "exchange", "mountPath": "/data", "subPath": "files"},
@@ -65,6 +66,20 @@ func TestR50DAVFullTemplateAndImageChecks(t *testing.T) {
 		t.Fatal("DAV explicit identity conflict accepted")
 	}
 	w.PodSpec.Containers[0].SecurityContext.RunAsUser = nil
+	h.ExchangeDAVImage = image
+	for name, resources := range map[string]ResourceRequirements{
+		"below-limitrange": {Requests: map[string]string{"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"},
+			Limits: map[string]string{"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}},
+		"above-contract": {Requests: map[string]string{"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"},
+			Limits: map[string]string{"cpu": "500m", "memory": "512Mi", "ephemeral-storage": "256Mi"}},
+	} {
+		w.PodSpec.Containers[0].Resources = resources
+		if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); resp.Allowed {
+			t.Fatalf("DAV %s resources accepted", name)
+		}
+	}
+	w.PodSpec.Containers[0].Resources = ResourceRequirements{Requests: map[string]string{"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "64Mi"},
+		Limits: map[string]string{"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}}
 	h.ExchangeDAVImage = ""
 	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); resp.Allowed {
 		t.Fatal("DAV unconfigured image accepted")

@@ -100,3 +100,14 @@ Policy, the live admission annotations, and the real PVC/PV UID, claimRef,
 owner, generation and CSI handle, and refuses uncertain targets on any
 missing/conflicting evidence or lost lease. It still deletes no PVC/PV/Home or
 DAV/bootstrap objects.
+
+## Minimum LimitRange resources (R50-14)
+
+The live workspace LimitRange requires at least `cpu: 100m` and
+`memory: 128Mi` per container. Bootstrap and the single DAV Pod therefore use
+the same management reservation: requests `cpu 100m / memory 128Mi /
+ephemeral-storage 64Mi`, limits `cpu 250m / memory 256Mi /
+ephemeral-storage 128Mi`. The Runtime adds exactly one such management Pod to
+the owner's existing quota; it does not reduce the workspace/Home/GPU budget.
+Bootstrap must finish and its Pod be cleaned up before the DAV Pod is
+started, because the two share that one management slot.
