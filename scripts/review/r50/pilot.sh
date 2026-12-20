@@ -30,7 +30,10 @@ for obj in (contract.pending_pvc(row,True),json.loads((p/'bootstrap-pod.example.
 PY
 if [[ ${1:-} == --server-dry-run ]]; then
   manifests=deploy/lab-runtime/r50-exchange-pilot
-  kubectl create --dry-run=server -f "$manifests/webhook.yaml"
+  # The named webhook may already be installed. Validate a fresh name
+  # without replacing the live certificate or touching any live rules.
+  sed "s/^  name: lab-runtime-exchange-pilot$/  name: lab-runtime-exchange-dry-$$/" "$manifests/webhook.yaml" |
+    kubectl create --dry-run=server -f -
   sed 's/namespace: coder-u-00000000-0000-4000-8000-000000000001/namespace: lab-longhorn-nas-test/' "$manifests/rbac.yaml" |
     kubectl -n lab-longhorn-nas-test create --dry-run=server -f -
   kubectl -n lab-cloud create --dry-run=server -f deploy/coder-candidate/r50/cloud/examples/fixture-nc-1/manifests/networkpolicy-cloud.yaml

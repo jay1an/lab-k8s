@@ -2,7 +2,11 @@
 # Cache the two pinned control-plane images. No rollout, DB or RBAC changes.
 set -euo pipefail
 cd /home/jay1an/coder/development
-[[ ${1:---check} == --check || ${1:-} == --stage ]] || exit 2
+case ${1:-} in
+  --check-runtime|--stage-runtime) apps=(lab-runtime) ;;
+  --check|--stage|'') apps=(lab-runtime lab-policy) ;;
+  *) exit 2 ;;
+esac
 dir=$(mktemp -d)
 host=jay1an@192.168.1.206
 remote=(ssh -o StrictHostKeyChecking=yes -o ControlMaster=auto -o ControlPersist=60 -S "$dir/socket")
@@ -11,13 +15,17 @@ cleanup() {
   rm -rf -- "$dir"
 }
 trap cleanup EXIT
-python3 -IB - "$dir" <<'PY'
+python3 -IB - "$dir" "${apps[@]}" <<'PY'
 from pathlib import Path
 import hashlib,io,json,sys,tarfile
 dest=Path(sys.argv[1])
-for app,pin in [('lab-runtime','0f33ddc071ec67e69774c5eb6e1b11e19369c6d12bef2f1394f03086c1d4d391'),
+for app,pin in [('lab-runtime','8b29c0248e3b460b1884ca30198f45b5e4c693d36fee49b9ee3e106c095ddb01'),
                 ('lab-policy','ae4be608a64804246c62e3c87a231247cc7eba378ab6db7d5b3d38f712890886')]:
+    if app not in sys.argv[2:]:
+        continue
     base=Path('target/r50-control.l3yPd1h3')/app
+    if app=='lab-runtime':
+        base=Path('target/r50-control.dCE9y741')/app
     root=base/'oci'
     ref=f'localhost/{app}@sha256:{pin}'
     desc,=json.loads((root/'index.json').read_text())['manifests']
@@ -52,9 +60,11 @@ for app,pin in [('lab-runtime','0f33ddc071ec67e69774c5eb6e1b11e19369c6d12bef2f13
     (dest/(app+'.ref')).write_text(ref)
     print('Verified',ref)
 PY
-[[ ${1:-} == --stage ]] || exit 0
+[[ ${1:-} == --stage* ]] || exit 0
 [[ $(hostname -s) == lab-control-01 ]]
-[[ $("${remote[@]}" "$host" hostname -s) == lab-control-02 ]]
+if [[ $1 == --stage ]]; then
+  [[ $("${remote[@]}" "$host" hostname -s) == lab-control-02 ]]
+fi
 importer=$(cat <<'REMOTE'
 set -euo pipefail
 [[ $(hostname -s) == "$1" ]]
@@ -73,7 +83,7 @@ fi
 echo "PASS $1 $ref"
 REMOTE
 )
-for app in lab-runtime lab-policy; do
+for app in "${apps[@]}"; do
   ref=$(cat "$dir/$app.ref")
   archive=$dir/$app.tar
   hash=$(sha256sum "$archive"|cut -d' ' -f1)

@@ -8,7 +8,13 @@ echo "$out"
 rev=$(git rev-parse HEAD)
 git diff --quiet HEAD -- services/lab-policy services/lab-runtime
 b=(buildah --storage-driver vfs --root "$out/store" --runroot "$out/run")
-for app in lab-runtime lab-policy; do
+apps=(lab-runtime lab-policy)
+case ${1:-} in
+  --runtime-only) apps=(lab-runtime) ;;
+  '') ;;
+  *) exit 2 ;;
+esac
+for app in "${apps[@]}"; do
   if [[ $app == lab-runtime ]]; then
     src=target/prepare-r41-86bddf1.zWQWSb7z/images/lab-runtime.oci.tar
     old=e0452aad99c962df45414af2c821600190405eb0221d496ba15f61599222dde5

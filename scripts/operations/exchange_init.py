@@ -40,6 +40,7 @@ def run():
     render=render.replace('31011',str(b['posix_uid'])).replace('00000000-0000-0000-0000-000000000065',uid)
     pod=json.loads(render)['pod']
     pod['spec']['containers'][0]['image']=runtime['BOOTSTRAP_IMAGE']
+    bootstrap.validate_pod_plan(dict(pod=pod))
     name='exchange-bootstrap-'+sid
     require(pod['metadata']['name']==name and pod['metadata']['namespace']==ns,'pod identity')
     pvc=get('pvc',claim,'-n',ns)
@@ -54,7 +55,7 @@ def run():
         limits=get('limitrange','-n',ns)['items']
         rule,=[r for lim in limits for r in lim['spec']['limits'] if r['type']=='Container']
         res=pod['spec']['containers'][0]['resources']['requests']
-        res.update({key:rule['min'][key] for key in ('cpu','memory')})
+        require(all(res[key]==rule['min'][key] for key in ('cpu','memory')),'bootstrap request drift')
         print('Checking namespace minimum',res)
         with publisher() as actor:
             k(*actor,'create','--dry-run=server','-f','-',obj=pod)
