@@ -108,6 +108,18 @@ func (c *CoderClient) SuspendUser(ctx context.Context, userID string) (string, e
 	return out.Status, nil
 }
 
+// UserStatus reads back the account status after a suspend request. The
+// offboard executor requires the readback, not just the write response.
+func (c *CoderClient) UserStatus(ctx context.Context, userID string) (string, error) {
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v2/users/"+url.PathEscape(userID), nil, &out); err != nil {
+		return "", err
+	}
+	return out.Status, nil
+}
+
 // Stop submits the official stop transition. The expected build is checked by
 // the caller before this write; recording the returned stop build makes a
 // repeated delivery harmless.

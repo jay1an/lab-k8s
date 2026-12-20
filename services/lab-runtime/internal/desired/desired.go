@@ -115,14 +115,15 @@ type Home struct {
 
 // Exchange is the optional per-user Longhorn experiment exchange allocation.
 type Exchange struct {
-	StorageID     string `json:"storage_id"`
-	Claim         string `json:"claim"`
-	PosixUID      int64  `json:"posix_uid"`
-	CapacityBytes int64  `json:"capacity_bytes"`
-	Generation    int64  `json:"generation"`
-	Phase         string `json:"phase"`
-	PVCUID        string `json:"pvc_uid"`
-	VolumeHandle  string `json:"volume_handle"`
+	StorageID           string `json:"storage_id"`
+	Claim               string `json:"claim"`
+	PosixUID            int64  `json:"posix_uid"`
+	CapacityBytes       int64  `json:"capacity_bytes"`
+	Generation          int64  `json:"generation"`
+	Phase               string `json:"phase"`
+	PVCUID              string `json:"pvc_uid"`
+	VolumeHandle        string `json:"volume_handle"`
+	FullAccountDisabled bool   `json:"full_account_disabled,omitempty"`
 }
 
 const ExchangeCapacityBytes int64 = 10 << 30

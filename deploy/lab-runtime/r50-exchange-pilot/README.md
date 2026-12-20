@@ -92,3 +92,11 @@ Home, edit the shared builder RoleBinding, or suspend an account unless Policy
 reports the whole account suspended. DAV/bootstrap leftovers are reported,
 not stopped. Do not enable it for a production student account before the
 single dedicated pilot account has been approved and its token scope checked.
+
+The executor requires the Policy `exchange.full_account_disabled` boolean for
+account-wide suspension; user.status alone is reported as global-suspended and
+does not trigger a suspend call. Before every suspend/stop write it re-reads
+Policy, the live admission annotations, and the real PVC/PV UID, claimRef,
+owner, generation and CSI handle, and refuses uncertain targets on any
+missing/conflicting evidence or lost lease. It still deletes no PVC/PV/Home or
+DAV/bootstrap objects.

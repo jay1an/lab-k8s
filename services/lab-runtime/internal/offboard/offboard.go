@@ -51,6 +51,7 @@ type Coder interface {
 	Workspace(ctx context.Context, workspaceID string) (expiry.Workspace, error)
 	Stop(ctx context.Context, workspaceID, expectedBuildID string) (string, error)
 	SuspendUser(ctx context.Context, userID string) (string, error)
+	UserStatus(ctx context.Context, userID string) (string, error)
 }
 
 type Store interface {
@@ -83,46 +84,46 @@ type WorkspaceState struct {
 }
 
 type State struct {
-	Version    int                       `json:"version"`
-	OwnerID    string                    `json:"owner_id,omitempty"`
-	StorageID  string                    `json:"storage_id,omitempty"`
-	Claim      string                    `json:"claim,omitempty"`
-	Generation int64                     `json:"generation,omitempty"`
-	Phase      string                    `json:"phase,omitempty"`
-	LeaseUntil time.Time                 `json:"lease_until,omitempty"`
-	LeaseHolder string                   `json:"lease_holder,omitempty"`
-	Account    AccountState              `json:"account,omitempty"`
-	Workspaces map[string]WorkspaceState `json:"workspaces,omitempty"`
-	DAVLeftovers []string                `json:"dav_leftovers,omitempty"`
-	BootstrapLeftovers []string          `json:"bootstrap_leftovers,omitempty"`
-	UnknownLeftovers []string            `json:"unknown_leftovers,omitempty"`
-	LastError  string                    `json:"last_error,omitempty"`
-	UpdatedAt  time.Time                 `json:"updated_at,omitempty"`
+	Version            int                       `json:"version"`
+	OwnerID            string                    `json:"owner_id,omitempty"`
+	StorageID          string                    `json:"storage_id,omitempty"`
+	Claim              string                    `json:"claim,omitempty"`
+	Generation         int64                     `json:"generation,omitempty"`
+	Phase              string                    `json:"phase,omitempty"`
+	LeaseUntil         time.Time                 `json:"lease_until,omitempty"`
+	LeaseHolder        string                    `json:"lease_holder,omitempty"`
+	Account            AccountState              `json:"account,omitempty"`
+	Workspaces         map[string]WorkspaceState `json:"workspaces,omitempty"`
+	DAVLeftovers       []string                  `json:"dav_leftovers,omitempty"`
+	BootstrapLeftovers []string                  `json:"bootstrap_leftovers,omitempty"`
+	UnknownLeftovers   []string                  `json:"unknown_leftovers,omitempty"`
+	LastError          string                    `json:"last_error,omitempty"`
+	UpdatedAt          time.Time                 `json:"updated_at,omitempty"`
 }
 
 // Status is the visible result of one reconcile. Workspaces are sorted by
 // workspace/build; leftover lists name DAV/bootstrap/unknown objects that were
 // observed but deliberately not stopped.
 type Status struct {
-	OwnerID      string           `json:"owner_id"`
-	StorageID    string           `json:"storage_id"`
-	Generation   int64            `json:"generation,omitempty"`
-	Phase        string           `json:"phase,omitempty"`
-	State        string           `json:"state"`
-	Account      AccountState     `json:"account,omitempty"`
-	Workspaces   []WorkspaceState `json:"workspaces,omitempty"`
-	DAVLeftovers []string         `json:"dav_leftovers,omitempty"`
-	BootstrapLeftovers []string   `json:"bootstrap_leftovers,omitempty"`
-	UnknownLeftovers []string     `json:"unknown_leftovers,omitempty"`
-	LastError    string           `json:"last_error,omitempty"`
-	ObservedAt   time.Time        `json:"observed_at"`
+	OwnerID            string           `json:"owner_id"`
+	StorageID          string           `json:"storage_id"`
+	Generation         int64            `json:"generation,omitempty"`
+	Phase              string           `json:"phase,omitempty"`
+	State              string           `json:"state"`
+	Account            AccountState     `json:"account,omitempty"`
+	Workspaces         []WorkspaceState `json:"workspaces,omitempty"`
+	DAVLeftovers       []string         `json:"dav_leftovers,omitempty"`
+	BootstrapLeftovers []string         `json:"bootstrap_leftovers,omitempty"`
+	UnknownLeftovers   []string         `json:"unknown_leftovers,omitempty"`
+	LastError          string           `json:"last_error,omitempty"`
+	ObservedAt         time.Time        `json:"observed_at"`
 }
 
 type Executor struct {
-	Policy Policy
-	Kube   Kube
-	Coder  Coder
-	Store  Store
+	Policy  Policy
+	Kube    Kube
+	Coder   Coder
+	Store   Store
 	Enabled bool
 
 	// Single trusted binding. OwnerID and StorageID are required; Namespace,
@@ -230,10 +231,10 @@ func workspaceKey(workspaceID, buildID string) string { return workspaceID + "/"
 func (e *Executor) status(state State, kind, lastError string, now time.Time) Status {
 	st := Status{OwnerID: e.OwnerID, StorageID: e.StorageID, Generation: state.Generation,
 		Phase: state.Phase, State: kind, Account: state.Account,
-		DAVLeftovers: append([]string(nil), state.DAVLeftovers...),
+		DAVLeftovers:       append([]string(nil), state.DAVLeftovers...),
 		BootstrapLeftovers: append([]string(nil), state.BootstrapLeftovers...),
-		UnknownLeftovers: append([]string(nil), state.UnknownLeftovers...),
-		LastError: lastError, ObservedAt: now}
+		UnknownLeftovers:   append([]string(nil), state.UnknownLeftovers...),
+		LastError:          lastError, ObservedAt: now}
 	for _, ws := range state.Workspaces {
 		st.Workspaces = append(st.Workspaces, ws)
 	}
@@ -358,7 +359,7 @@ func (e *Executor) Reconcile(ctx context.Context) ([]Status, error) {
 	if !found {
 		return fail(errors.New("exchange offboard namespace is missing"))
 	}
-	if !namespaceRevoked(ns, ex) {
+	if !namespaceRevocationEffective(ns, ex) {
 		state.LastError = "revoked generation is not yet effective in namespace admission annotations"
 		state.UpdatedAt = now
 		if err := e.Store.Save(ctx, state); err != nil {
@@ -369,13 +370,19 @@ func (e *Executor) Reconcile(ctx context.Context) ([]Status, error) {
 		return []Status{st}, nil
 	}
 	state.LastError = ""
-	// Account-wide suspension is allowed only when Policy reports the test
-	// account itself suspended; exchange-only revocation never calls it.
-	if user.Status == "suspended" {
-		e.ensureAccountSuspended(ctx, &state, now)
-	} else {
-		state.Account.State = "not-disabled"
+	if err := bindingEvidencePresent(ex); err != nil {
+		return fail(err)
 	}
+	if err := namespaceVolumeEvidence(ns, ex); err != nil {
+		return fail(err)
+	}
+	if err := e.verifyRealVolume(ctx, user, ex); err != nil {
+		return fail(err)
+	}
+	// Account-wide suspension requires the explicit Policy fact and the
+	// independently re-checked same binding/volume. Global status alone never
+	// invents that fact; exchange-only revocation only stops workspaces.
+	e.ensureAccountSuspended(ctx, &state, user, ex, now)
 	pods, err := e.Kube.ListObjects(ctx, project.PodResource, user.Namespace, "")
 	if err != nil {
 		return fail(fmt.Errorf("list exchange namespace pods: %w", err))
@@ -404,7 +411,7 @@ func (e *Executor) Reconcile(ctx context.Context) ([]Status, error) {
 		return targets[i].BuildID < targets[j].BuildID
 	})
 	for _, target := range targets {
-		e.processTarget(ctx, &state, target, now)
+		e.processTarget(ctx, &state, target, now, ex)
 	}
 	state.UpdatedAt = now
 	state.LastError = ""
@@ -466,13 +473,167 @@ func findOwner(ds policy.DesiredState, ownerID string) (policy.User, bool, error
 	return found, count == 1, nil
 }
 
-func namespaceRevoked(ns map[string]any, ex *policy.ExchangeProjection) bool {
+func namespaceRevocationEffective(ns map[string]any, ex *policy.ExchangeProjection) bool {
 	meta := nestedMap(ns, "metadata")
 	ann := stringMap(meta["annotations"])
 	return ann[project.ExchangePhaseAnno] == "revoked" &&
 		ann[project.ExchangeStorageAnno] == ex.StorageID &&
 		ann[project.ExchangeClaimAnno] == ex.Claim &&
 		ann[project.ExchangeGenerationAnno] == strconv.FormatInt(ex.Generation, 10)
+}
+
+func namespaceVolumeEvidence(ns map[string]any, ex *policy.ExchangeProjection) error {
+	ann := stringMap(nestedMap(ns, "metadata")["annotations"])
+	if ann[project.ExchangePVCUIDAnno] == "" || ann[project.ExchangeVolumeHandleAnno] == "" {
+		return errors.New("namespace lacks PVC UID or volume handle evidence")
+	}
+	if ann[project.ExchangePVCUIDAnno] != ex.PVCUID || ann[project.ExchangeVolumeHandleAnno] != ex.VolumeHandle {
+		return errors.New("namespace PVC UID/volume handle disagrees with Policy evidence")
+	}
+	return nil
+}
+
+func namespaceRevoked(ns map[string]any, ex *policy.ExchangeProjection) bool {
+	return namespaceRevocationEffective(ns, ex) && namespaceVolumeEvidence(ns, ex) == nil
+}
+
+func bindingEvidencePresent(ex *policy.ExchangeProjection) error {
+	if ex == nil {
+		return errors.New("exchange binding is missing")
+	}
+	if ex.StorageID == "" || ex.Claim != "exchange-"+ex.StorageID || ex.Generation < 1 ||
+		!uuidPattern.MatchString(ex.PVCUID) || !strings.HasPrefix(ex.VolumeHandle, "pvc-") {
+		return errors.New("exchange binding lacks valid PVC UID or volume handle evidence")
+	}
+	return nil
+}
+
+func (e *Executor) verifyRealVolume(ctx context.Context, user policy.User, ex *policy.ExchangeProjection) error {
+	if err := bindingEvidencePresent(ex); err != nil {
+		return err
+	}
+	pvc, found, err := e.Kube.GetObject(ctx, project.PVClaimResource, user.Namespace, ex.Claim)
+	if err != nil {
+		return fmt.Errorf("read real exchange PVC: %w", err)
+	}
+	if !found {
+		return errors.New("real exchange PVC is missing")
+	}
+	meta := nestedMap(pvc, "metadata")
+	spec := nestedMap(pvc, "spec")
+	labels := stringMap(meta["labels"])
+	annotations := stringMap(meta["annotations"])
+	if stringValue(meta["uid"]) != ex.PVCUID {
+		return errors.New("real exchange PVC UID disagrees with Policy/namespace evidence")
+	}
+	if labels[project.OwnerIDLabel] != user.UserID {
+		return errors.New("real exchange PVC owner disagrees with the configured owner")
+	}
+	if annotations[project.ExchangeEnabledAnno] != "true" ||
+		annotations[project.StorageIDLabel] != ex.StorageID ||
+		annotations[project.ExchangeStorageAnno] != ex.StorageID ||
+		annotations[project.BootstrapGenerationLabel] != strconv.FormatInt(ex.Generation, 10) {
+		return errors.New("real exchange PVC annotations disagree with the revocation binding")
+	}
+	if stringValue(spec["storageClassName"]) != project.ExchangeStorageClass ||
+		!containsString(spec["accessModes"], "ReadWriteMany") ||
+		(spec["volumeMode"] != nil && stringValue(spec["volumeMode"]) != "Filesystem") ||
+		spec["dataSource"] != nil || spec["selector"] != nil || !exchangeCapacity(spec) {
+		return errors.New("real exchange PVC class/mode/capacity is not the trusted binding")
+	}
+	pvName := stringValue(spec["volumeName"])
+	if !strings.HasPrefix(pvName, "pvc-") {
+		return errors.New("real exchange PVC is not bound to a dynamic pvc-* PV")
+	}
+	pv, found, err := e.Kube.GetObject(ctx, project.PVResource, "", pvName)
+	if err != nil {
+		return fmt.Errorf("read real exchange PV: %w", err)
+	}
+	if !found {
+		return errors.New("real exchange PV is missing")
+	}
+	pvSpec := nestedMap(pv, "spec")
+	claimRef := nestedMap(pvSpec, "claimRef")
+	csi := nestedMap(pvSpec, "csi")
+	if stringValue(claimRef["namespace"]) != user.Namespace || stringValue(claimRef["name"]) != ex.Claim ||
+		stringValue(claimRef["uid"]) != ex.PVCUID {
+		return errors.New("real exchange PV claimRef UID/name/namespace disagrees with the binding")
+	}
+	if stringValue(pvSpec["storageClassName"]) != project.ExchangeStorageClass ||
+		stringValue(pvSpec["persistentVolumeReclaimPolicy"]) != "Retain" ||
+		!containsString(pvSpec["accessModes"], "ReadWriteMany") ||
+		stringValue(csi["driver"]) != "driver.longhorn.io" ||
+		stringValue(csi["volumeHandle"]) != ex.VolumeHandle ||
+		!exchangeCapacity(pvSpec) {
+		return errors.New("real exchange PV class/Retain/handle/capacity disagrees with the binding")
+	}
+	return nil
+}
+
+func exchangeCapacity(spec map[string]any) bool {
+	for _, m := range []map[string]any{
+		nestedMap(nestedMap(spec, "resources"), "requests"),
+		nestedMap(spec, "capacity"),
+	} {
+		if q := stringValue(m["storage"]); q != "" {
+			parsed, err := project.ParseMemoryBytes(q)
+			return err == nil && parsed == 10<<30
+		}
+	}
+	return false
+}
+
+func containsString(values any, want string) bool {
+	items, _ := values.([]any)
+	for _, item := range items {
+		if stringValue(item) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Executor) confirmWrite(ctx context.Context, state *State, expected *policy.ExchangeProjection, requireSuspend bool) error {
+	if e.Identity != "" && (state.LeaseHolder != e.Identity || !state.LeaseUntil.After(e.now())) {
+		return errors.New("exchange offboard state lease was lost")
+	}
+	ds, err := e.Policy.DesiredState(ctx, 0)
+	if err != nil {
+		return fmt.Errorf("re-read Policy before write: %w", err)
+	}
+	user, found, err := findOwner(ds, e.OwnerID)
+	if err != nil {
+		return err
+	}
+	if !found || user.Exchange == nil {
+		return errors.New("revocation binding disappeared before write")
+	}
+	current := user.Exchange
+	if current.StorageID != expected.StorageID || current.Claim != expected.Claim ||
+		current.Generation != expected.Generation || current.PVCUID != expected.PVCUID ||
+		current.VolumeHandle != expected.VolumeHandle || current.Phase != "revoked" {
+		return errors.New("revocation generation or binding changed before write")
+	}
+	if requireSuspend && !current.FullAccountDisabled {
+		return errors.New("full-account-disabled fact was withdrawn before account suspension")
+	}
+	if user.Namespace != "coder-u-"+e.OwnerID {
+		return errors.New("owner namespace changed before write")
+	}
+	ns, found, err := e.Kube.GetObject(ctx, project.NamespaceResource, "", user.Namespace)
+	if err != nil {
+		return fmt.Errorf("re-read namespace before write: %w", err)
+	}
+	if !found || !namespaceRevocationEffective(ns, current) {
+		return errors.New("revoked generation is not effective in admission annotations before write")
+	}
+	if err := namespaceVolumeEvidence(ns, current); err != nil {
+		return fmt.Errorf("namespace volume evidence before write: %w", err)
+	}
+	if err := e.verifyRealVolume(ctx, user, current); err != nil {
+		return fmt.Errorf("recheck volume evidence before write: %w", err)
+	}
+	return nil
 }
 
 type offboardTarget struct {
@@ -547,20 +708,48 @@ func (e *Executor) classifyPods(pods []map[string]any, user policy.User, ex *pol
 		sort.Strings(target.PodUIDs)
 		out = append(out, *target)
 	}
-	sort.Strings(dav); sort.Strings(bootstrap); sort.Strings(unknown)
+	sort.Strings(dav)
+	sort.Strings(bootstrap)
+	sort.Strings(unknown)
 	return out, dav, bootstrap, unknown
 }
 
-func (e *Executor) ensureAccountSuspended(ctx context.Context, state *State, now time.Time) {
+func (e *Executor) ensureAccountSuspended(ctx context.Context, state *State, user policy.User, ex *policy.ExchangeProjection, now time.Time) {
+	if !ex.FullAccountDisabled {
+		if user.Status == "suspended" {
+			// Preserve the independent global status without inventing the
+			// explicit Keycloak full-account-disabled fact.
+			state.Account.State = "global-suspended"
+		} else {
+			state.Account.State = "not-disabled"
+		}
+		return
+	}
 	if state.Account.State == "suspended" {
 		return
 	}
 	if state.Account.NextAttempt.After(now) {
 		return
 	}
+	if err := e.confirmWrite(ctx, state, ex, true); err != nil {
+		state.Account.Attempt++
+		state.Account.State = "failed"
+		state.Account.NextAttempt = e.backoff(state.Account.Attempt, now)
+		state.Account.LastError = err.Error()
+		state.Account.UpdatedAt = now
+		return
+	}
 	status, err := e.Coder.SuspendUser(ctx, e.OwnerID)
 	if err == nil && status != "suspended" {
 		err = fmt.Errorf("coder suspend returned status %q", status)
+	}
+	if err == nil {
+		readback, readErr := e.Coder.UserStatus(ctx, e.OwnerID)
+		if readErr != nil {
+			err = fmt.Errorf("read back Coder user status: %w", readErr)
+		} else if readback != "suspended" {
+			err = fmt.Errorf("Coder user status readback is %q", readback)
+		}
 	}
 	if err != nil {
 		state.Account.Attempt++
@@ -578,7 +767,9 @@ func (e *Executor) ensureAccountSuspended(ctx context.Context, state *State, now
 }
 
 func (e *Executor) workspaceState(key string, state *State) WorkspaceState {
-	if state.Workspaces == nil { state.Workspaces = map[string]WorkspaceState{} }
+	if state.Workspaces == nil {
+		state.Workspaces = map[string]WorkspaceState{}
+	}
 	ws, ok := state.Workspaces[key]
 	if !ok {
 		ws = WorkspaceState{WorkspaceID: strings.SplitN(key, "/", 2)[0], BuildID: strings.SplitN(key, "/", 2)[1]}
@@ -587,12 +778,14 @@ func (e *Executor) workspaceState(key string, state *State) WorkspaceState {
 }
 
 func (e *Executor) setWorkspace(state *State, ws WorkspaceState, now time.Time) {
-	if state.Workspaces == nil { state.Workspaces = map[string]WorkspaceState{} }
+	if state.Workspaces == nil {
+		state.Workspaces = map[string]WorkspaceState{}
+	}
 	ws.UpdatedAt = now
 	state.Workspaces[workspaceKey(ws.WorkspaceID, ws.BuildID)] = ws
 }
 
-func (e *Executor) processTarget(ctx context.Context, state *State, target offboardTarget, now time.Time) {
+func (e *Executor) processTarget(ctx context.Context, state *State, target offboardTarget, now time.Time, ex *policy.ExchangeProjection) {
 	key := workspaceKey(target.WorkspaceID, target.BuildID)
 	ws := e.workspaceState(key, state)
 	if ws.NextAttempt.After(now) {
@@ -643,6 +836,11 @@ func (e *Executor) processTarget(ctx context.Context, state *State, target offbo
 		// stop eligible
 	default:
 		e.blockWorkspace(&ws, now, "unknown Coder build status "+workspace.LatestBuild.Status)
+		e.setWorkspace(state, ws, now)
+		return
+	}
+	if err := e.confirmWrite(ctx, state, ex, false); err != nil {
+		e.failWorkspace(&ws, now, fmt.Errorf("pre-write recheck failed: %w", err))
 		e.setWorkspace(state, ws, now)
 		return
 	}
@@ -757,7 +955,9 @@ func (e *Executor) blockWorkspace(ws *WorkspaceState, now time.Time, msg string)
 func userNamespaceFor(owner string) string { return "coder-u-" + owner }
 
 func nestedMap(obj map[string]any, key string) map[string]any {
-	if v, ok := obj[key].(map[string]any); ok { return v }
+	if v, ok := obj[key].(map[string]any); ok {
+		return v
+	}
 	return map[string]any{}
 }
 
@@ -765,9 +965,13 @@ func stringValue(v any) string { s, _ := v.(string); return s }
 
 func stringMap(v any) map[string]string {
 	raw, ok := v.(map[string]any)
-	if !ok { return nil }
+	if !ok {
+		return nil
+	}
 	out := make(map[string]string, len(raw))
-	for k, value := range raw { out[k] = stringValue(value) }
+	for k, value := range raw {
+		out[k] = stringValue(value)
+	}
 	return out
 }
 
@@ -783,21 +987,37 @@ var configMapResource = kube.Resource{Version: "v1", Plural: "configmaps"}
 
 func (s ConfigMapStore) Load(ctx context.Context) (State, error) {
 	obj, found, err := s.Client.GetObject(ctx, configMapResource, s.Namespace, s.Name)
-	if err != nil { return State{}, err }
-	if !found { return State{Workspaces: map[string]WorkspaceState{}}, nil }
+	if err != nil {
+		return State{}, err
+	}
+	if !found {
+		return State{Workspaces: map[string]WorkspaceState{}}, nil
+	}
 	raw := ""
-	if data, ok := obj["data"].(map[string]any); ok { raw, _ = data["state.json"].(string) }
-	if raw == "" { return State{Workspaces: map[string]WorkspaceState{}}, nil }
+	if data, ok := obj["data"].(map[string]any); ok {
+		raw, _ = data["state.json"].(string)
+	}
+	if raw == "" {
+		return State{Workspaces: map[string]WorkspaceState{}}, nil
+	}
 	var state State
-	if err := json.Unmarshal([]byte(raw), &state); err != nil { return State{}, fmt.Errorf("decode offboard state: %w", err) }
-	if state.Workspaces == nil { state.Workspaces = map[string]WorkspaceState{} }
+	if err := json.Unmarshal([]byte(raw), &state); err != nil {
+		return State{}, fmt.Errorf("decode offboard state: %w", err)
+	}
+	if state.Workspaces == nil {
+		state.Workspaces = map[string]WorkspaceState{}
+	}
 	return state, nil
 }
 
 func (s ConfigMapStore) Save(ctx context.Context, state State) error {
-	if state.Workspaces == nil { state.Workspaces = map[string]WorkspaceState{} }
+	if state.Workspaces == nil {
+		state.Workspaces = map[string]WorkspaceState{}
+	}
 	raw, err := json.Marshal(state)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	obj := map[string]any{"apiVersion": "v1", "kind": "ConfigMap",
 		"metadata": map[string]any{"name": s.Name, "namespace": s.Namespace,
 			"labels": map[string]any{"app.kubernetes.io/name": "lab-runtime"}},
@@ -808,21 +1028,27 @@ func (s ConfigMapStore) Save(ctx context.Context, state State) error {
 
 // MemoryStore is the restart/replay test store.
 type MemoryStore struct {
-	mu sync.Mutex
+	mu    sync.Mutex
 	state State
 }
 
 func (m *MemoryStore) Load(context.Context) (State, error) {
-	m.mu.Lock(); defer m.mu.Unlock()
-	if m.state.Workspaces == nil { m.state.Workspaces = map[string]WorkspaceState{} }
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.Workspaces == nil {
+		m.state.Workspaces = map[string]WorkspaceState{}
+	}
 	out := m.state
 	out.Workspaces = make(map[string]WorkspaceState, len(m.state.Workspaces))
-	for k, v := range m.state.Workspaces { out.Workspaces[k] = v }
+	for k, v := range m.state.Workspaces {
+		out.Workspaces[k] = v
+	}
 	return out, nil
 }
 
 func (m *MemoryStore) Save(_ context.Context, state State) error {
-	m.mu.Lock(); defer m.mu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.state = state
 	return nil
 }

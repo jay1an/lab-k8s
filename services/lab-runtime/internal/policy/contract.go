@@ -69,6 +69,9 @@ type ExchangeProjection struct {
 	Phase         string `json:"phase"`
 	PVCUID        string `json:"pvc_uid"`
 	VolumeHandle  string `json:"volume_handle"`
+	// FullAccountDisabled is an explicit identity fact; absent/legacy remains
+	// false and must never be inferred from phase or group membership.
+	FullAccountDisabled bool `json:"full_account_disabled,omitempty"`
 }
 
 // ScratchProjection is disabled until the supply chain is verified.
