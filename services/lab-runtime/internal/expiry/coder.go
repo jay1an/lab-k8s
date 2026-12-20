@@ -67,18 +67,45 @@ func (c *CoderClient) do(ctx context.Context, method, path string, body any, out
 	return json.Unmarshal(data, out)
 }
 
-// LatestBuild returns the workspace's current/latest build.
-func (c *CoderClient) LatestBuild(ctx context.Context, workspaceID string) (Build, error) {
-	var ws struct {
-		LatestBuild *Build `json:"latest_build"`
-	}
+// Workspace returns the small ownership and latest-build shape needed to
+// prove that a stop targets the configured account and current build.
+type Workspace struct {
+	ID          string `json:"id"`
+	OwnerID     string `json:"owner_id"`
+	LatestBuild *Build `json:"latest_build"`
+}
+
+func (c *CoderClient) Workspace(ctx context.Context, workspaceID string) (Workspace, error) {
+	var ws Workspace
 	if err := c.do(ctx, http.MethodGet, "/api/v2/workspaces/"+url.PathEscape(workspaceID), nil, &ws); err != nil {
-		return Build{}, err
+		return Workspace{}, err
 	}
 	if ws.LatestBuild == nil {
-		return Build{}, fmt.Errorf("workspace %s has no latest build", workspaceID)
+		return Workspace{}, fmt.Errorf("workspace %s has no latest build", workspaceID)
+	}
+	return ws, nil
+}
+
+// LatestBuild returns the workspace's current/latest build.
+func (c *CoderClient) LatestBuild(ctx context.Context, workspaceID string) (Build, error) {
+	ws, err := c.Workspace(ctx, workspaceID)
+	if err != nil {
+		return Build{}, err
 	}
 	return *ws.LatestBuild, nil
+}
+
+// SuspendUser pauses a Coder account by its trusted UUID. It is only used by
+// the single-account offboard path after Policy reports the whole account
+// disabled; exchange-only revocation never calls it.
+func (c *CoderClient) SuspendUser(ctx context.Context, userID string) (string, error) {
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := c.do(ctx, http.MethodPut, "/api/v2/users/"+url.PathEscape(userID)+"/status/suspend", map[string]any{}, &out); err != nil {
+		return "", err
+	}
+	return out.Status, nil
 }
 
 // Stop submits the official stop transition. The expected build is checked by

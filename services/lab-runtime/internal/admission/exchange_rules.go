@@ -31,7 +31,10 @@ func exchangeViolations(w *Workload, c decision.Constraints) []Violation {
 		}
 	}
 	if c.Exchange == nil {
-		if hasClaim {
+		// PreSecurity runs before the trusted Policy decision. It must not
+		// invent an exchange constraint or deny every mount before Policy can
+		// supply the owner's binding; the post-decision pass enforces it.
+		if hasClaim && !c.PreSecurity {
 			add(RuleVolumeClaim, "spec.volumes", "an exchange claim requires a trusted exchange constraint")
 		}
 		return out

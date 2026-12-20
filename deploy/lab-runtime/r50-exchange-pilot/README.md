@@ -70,3 +70,25 @@ The PVC/PV `matchConditions` evaluate both `object` and `oldObject` for
 CREATE, UPDATE and DELETE. `oldObject` is essential for DELETE (and for an
 UPDATE that moves an exchange object); they intentionally use
 `object != null` / `oldObject != null` with `has()` only on fields.
+
+## Offboard executor wiring (default off)
+
+The single-account exchange revocation executor is off unless
+`LAB_EXCHANGE_OFFBOARD_ENABLED=1` (flag `--exchange-offboard-enabled`). Before
+enabling it, configure one owner and one storage binding plus a **dedicated**
+Coder write-token file; never use a builder, expiry, or shared admin token:
+
+- `LAB_EXCHANGE_OFFBOARD_OWNER` / `LAB_EXCHANGE_OFFBOARD_STORAGE_ID`
+- `LAB_EXCHANGE_OFFBOARD_CODER_URL`
+- `LAB_EXCHANGE_OFFBOARD_CODER_TOKEN_FILE`
+
+It runs only inside the existing controller leader loop (the existing Lease
+prevents overlapping writers across replicas) and persists retry/stopped
+state in ConfigMap `lab-runtime-exchange-offboard` in the runtime namespace.
+It needs only the existing runtime read access to namespaces/Pods and the
+existing configmap permissions, plus Coder's official workspace stop and
+UUID status-suspend API with the dedicated token. It does not delete PVC/PV/
+Home, edit the shared builder RoleBinding, or suspend an account unless Policy
+reports the whole account suspended. DAV/bootstrap leftovers are reported,
+not stopped. Do not enable it for a production student account before the
+single dedicated pilot account has been approved and its token scope checked.

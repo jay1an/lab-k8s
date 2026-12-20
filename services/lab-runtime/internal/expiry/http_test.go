@@ -75,3 +75,31 @@ func TestCoderWriteTokenScopeRejectsSecondWorkspace(t *testing.T) {
 		t.Fatalf("allowed stops=%d", allowedStops)
 	}
 }
+
+func TestCoderClientWorkspaceOwnerAndSuspendUser(t *testing.T) {
+	var suspendPath, suspendToken string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/workspaces/ws":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "ws", "owner_id": "owner-1",
+				"latest_build": map[string]any{"id": "build-1", "workspace_id": "ws", "status": "running"},
+			})
+		case "/api/v2/users/owner-1/status/suspend":
+			suspendPath, suspendToken = r.URL.Path, r.Header.Get("Coder-Session-Token")
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "suspended"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := NewCoderClient(srv.URL, "dedicated-offboard-token")
+	ws, err := c.Workspace(t.Context(), "ws")
+	if err != nil || ws.ID != "ws" || ws.OwnerID != "owner-1" || ws.LatestBuild == nil || ws.LatestBuild.ID != "build-1" {
+		t.Fatalf("workspace=%+v err=%v", ws, err)
+	}
+	status, err := c.SuspendUser(t.Context(), "owner-1")
+	if err != nil || status != "suspended" || suspendPath != "/api/v2/users/owner-1/status/suspend" || suspendToken != "dedicated-offboard-token" {
+		t.Fatalf("status=%q path=%q token=%q err=%v", status, suspendPath, suspendToken, err)
+	}
+}

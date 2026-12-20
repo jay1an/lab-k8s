@@ -177,7 +177,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 					add(RuleVolumeClaim, field, "public claim %q must set persistentVolumeClaim.readOnly=true", claim)
 				}
 			}
-			if strings.HasPrefix(claim, "exchange-") && (c.Exchange == nil || c.Exchange.Claim != claim) {
+			if !c.PreSecurity && strings.HasPrefix(claim, "exchange-") && (c.Exchange == nil || c.Exchange.Claim != claim) {
 				add(RuleVolumeClaim, field, "exchange claim %q requires its server-bound exchange constraint", claim)
 				continue
 			}

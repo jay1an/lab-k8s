@@ -20,6 +20,7 @@ import (
 	"lab.example.org/lab-runtime/internal/desired"
 	"lab.example.org/lab-runtime/internal/id"
 	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/offboard"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
 )
@@ -179,8 +180,11 @@ type Controller struct {
 	// controlled Home initialization Pod (registered UID/GID, no privilege).
 	HomeInitImage          string
 	WorkspacePublicGateway string
-	pendingHomeTask        *policy.HomeTask
-	pendingBackup          *policy.HomeBackupTask
+	// ExchangeOffboard is an explicit single-account opt-in executor. Nil keeps
+	// the default-off legacy controller behaviour.
+	ExchangeOffboard *offboard.Executor
+	pendingHomeTask  *policy.HomeTask
+	pendingBackup    *policy.HomeBackupTask
 
 	mu       sync.Mutex
 	stats    Stats
@@ -315,6 +319,11 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 	}
 	if err := c.processHomeBackupTask(ctx, state); err != nil {
 		errs = append(errs, err)
+	}
+	if c.ExchangeOffboard != nil {
+		if _, err := c.ExchangeOffboard.Reconcile(ctx); err != nil && !errors.Is(err, offboard.ErrDisabled) {
+			errs = append(errs, fmt.Errorf("exchange offboard: %w", err))
+		}
 	}
 	return statuses, errors.Join(errs...)
 }

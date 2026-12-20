@@ -32,6 +32,7 @@ import (
 	"lab.example.org/lab-runtime/internal/homebackup"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/leader"
+	"lab.example.org/lab-runtime/internal/offboard"
 	"lab.example.org/lab-runtime/internal/policy"
 )
 
@@ -80,6 +81,11 @@ type config struct {
 	exchangeDAVImage                   string
 	exchangeProvisionerNamespace       string
 	exchangeProvisionerServiceAccount  string
+	exchangeOffboardEnabled            bool
+	exchangeOffboardOwner              string
+	exchangeOffboardStorageID          string
+	exchangeOffboardCoderURL           string
+	exchangeOffboardCoderTokenFile     string
 
 	expiryStopEnabled bool
 	expiryInterval    time.Duration
@@ -148,6 +154,26 @@ func run() error {
 			}}
 	}
 
+	var offboardExecutor *offboard.Executor
+	if cfg.exchangeOffboardEnabled {
+		if cfg.mode != "controller" && cfg.mode != "all" {
+			return errors.New("exchange offboarding is only available in controller/all mode")
+		}
+		offboardToken, err := loadToken(cfg.exchangeOffboardCoderTokenFile)
+		if err != nil {
+			return fmt.Errorf("load exchange offboard Coder write token: %w", err)
+		}
+		offboardExecutor = &offboard.Executor{
+			Policy: policyClient, Kube: client, Coder: expiry.NewCoderClient(cfg.exchangeOffboardCoderURL, offboardToken),
+			Store:   &offboard.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-exchange-offboard"},
+			Enabled: true, OwnerID: cfg.exchangeOffboardOwner, StorageID: cfg.exchangeOffboardStorageID,
+			Identity: cfg.identity, Logger: logger,
+		}
+		if err := offboardExecutor.Validate(); err != nil {
+			return fmt.Errorf("exchange offboard configuration: %w", err)
+		}
+	}
+
 	var expiryProcessor *expiry.Processor
 	if cfg.expiryStopEnabled {
 		writeToken, err := loadToken(cfg.coderExpiryToken)
@@ -188,6 +214,7 @@ func run() error {
 		LonghornNamespace:      cfg.longhornNamespace,
 		HomeInitImage:          cfg.homeInitImage,
 		WorkspacePublicGateway: cfg.workspacePublicGateway,
+		ExchangeOffboard:       offboardExecutor,
 	}
 
 	if err := registerServices(mux, cfg, client, token, ctrl); err != nil {
@@ -460,6 +487,11 @@ func parseFlags() config {
 	flag.StringVar(&cfg.exchangeDAVImage, "exchange-dav-image", envOr("LAB_EXCHANGE_DAV_IMAGE", ""), "only allowed controlled exchange DAV image")
 	flag.StringVar(&cfg.exchangeProvisionerNamespace, "exchange-provisioner-namespace", envOr("LAB_EXCHANGE_PROVISIONER_NAMESPACE", ""), "exact Longhorn CSI provisioner namespace")
 	flag.StringVar(&cfg.exchangeProvisionerServiceAccount, "exchange-provisioner-service-account", envOr("LAB_EXCHANGE_PROVISIONER_SERVICE_ACCOUNT", ""), "exact Longhorn CSI provisioner service account")
+	flag.BoolVar(&cfg.exchangeOffboardEnabled, "exchange-offboard-enabled", envOr("LAB_EXCHANGE_OFFBOARD_ENABLED", "") == "1", "enable the default-off single-account exchange revocation executor")
+	flag.StringVar(&cfg.exchangeOffboardOwner, "exchange-offboard-owner", envOr("LAB_EXCHANGE_OFFBOARD_OWNER", ""), "single trusted Coder owner UUID for exchange offboarding")
+	flag.StringVar(&cfg.exchangeOffboardStorageID, "exchange-offboard-storage-id", envOr("LAB_EXCHANGE_OFFBOARD_STORAGE_ID", ""), "single trusted exchange storage_id for offboarding")
+	flag.StringVar(&cfg.exchangeOffboardCoderURL, "exchange-offboard-coder-url", envOr("LAB_EXCHANGE_OFFBOARD_CODER_URL", ""), "Coder base URL for the dedicated offboard write client")
+	flag.StringVar(&cfg.exchangeOffboardCoderTokenFile, "exchange-offboard-coder-token-file", envOr("LAB_EXCHANGE_OFFBOARD_CODER_TOKEN_FILE", ""), "file holding the dedicated Coder offboard write token")
 	flag.StringVar(&cfg.ssdStorageClass, "ssd-storage-class", envOr("LAB_RUNTIME_SSD_STORAGE_CLASS", ""),
 		"StorageClass rendered into new SSD PV/PVC objects (empty keeps the legacy static class)")
 	flag.StringVar(&cfg.pilotOwners, "pilot-owners", envOr("LAB_RUNTIME_PILOT_OWNERS", ""),
