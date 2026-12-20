@@ -137,6 +137,8 @@ class ExchangePlanTest(unittest.TestCase):
         self.assertEqual(c["securityContext"]["capabilities"]["drop"], ["ALL"])
         self.assertEqual(c["resources"]["requests"], {"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"})
         self.assertEqual(c["resources"]["limits"], {"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"})
+        self.assertEqual(c["readinessProbe"]["httpGet"], {"scheme": "HTTPS", "path": "/readyz", "port": 8443})
+        self.assertEqual(c["livenessProbe"]["httpGet"], {"scheme": "HTTPS", "path": "/livez", "port": 8443})
         volumes = pod["volumes"]
         self.assertEqual([v["name"] for v in volumes], ["exchange", "auth", "tls"])
         self.assertEqual(volumes[0]["persistentVolumeClaim"]["claimName"], "exchange-" + ONE)
@@ -221,6 +223,16 @@ class ExchangePlanTest(unittest.TestCase):
         result = ctl.verify_state(out, str(FIXTURES))
         self.assertFalse(result["ok"])
         self.assertTrue(any("image" in error for error in result["errors"]))
+
+    def test_manifest_verifier_rejects_removal_health_probe(self):
+        plan, out = self.active_state()
+        path = out / "manifests/deployment.yaml"
+        dep = yaml.safe_load(path.read_text())
+        dep["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]["httpGet"]["path"] = "/healthz"
+        path.write_text(yaml.safe_dump(dep, sort_keys=False))
+        result = ctl.verify_state(out, str(FIXTURES))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("readiness probe" in error for error in result["errors"]))
 
     def test_manifest_verifier_rejects_broad_or_missing_dns_rule(self):
         plan, out = self.active_state()

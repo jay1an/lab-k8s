@@ -15,6 +15,8 @@
   PVC/PV/Pod 观察核验、轮换、撤销和快照回滚。
 - `tools/nextcloud_external.py`：一次性临时 Nextcloud 的 `files_external` apply/
   verify/refresh/remove；不记录明文凭据。
+- `tools/exchange_revoke.py`：单账号交换区撤权与 DAV 清退编排器；不导入或调用中央
+  现场脚本，通过可注入的发布、确认、挂载和 DAV 清退适配器执行重试与回读。
 - `test-local.sh`：依赖检查、Go 测试、构建、隔离协议与临时 Nextcloud 联调。
 - `tests/fixtures.json`：从共享的两人合成夹具复制；不改中央。
 - `examples/options.{active,disabled}.json` 与 `examples/fixture-nc-1/`：接口和候选
@@ -115,7 +117,10 @@ Enabled manifest 的 Deployment Pod 模板必须显式设置
   Nextcloud OCC。凭据不进入日志、用户工作区、plan、manifest 或业务模板。
 - 每个请求重新读取 auth 文件；generation 变化立即拒绝。上传流每读一块都检查，撤销
   时 in-flight 上传以错误结束且不发布最终文件。`/healthz` 在 auth disabled 时返回
-  503，便于撤销核验。
+  503，便于撤销核验；Deployment 的 readiness/liveness 使用独立的 `/readyz` 与
+  `/livez`（`/readyz` 接受合法 disabled auth），这样撤权期间 Pod 不会被就绪探针
+  摘除或被 liveness 重启。编排器仍检查所有期望副本的旧凭据都被拒绝，不能只凭
+  Pod Ready 或 health 通过就卸载。
 - 文件系统逐级 `Lstat`：拒绝路径 `..`、绝对/反斜杠/空段、保留临时名、任何符号链接
   （包括跨根链接）和特殊文件（FIFO/socket/设备）。读目录时过滤隐藏临时文件和特殊项。
 - PUT/COPY 写入与目标同目录的隐藏 `.w4-exchange-upload-*.part`；只有完整 body、
@@ -224,6 +229,89 @@ python3 -IB tools/nextcloud_external.py ... remove --state /tmp/w4-state
 - 删除按“挂载名+绑定用户”定位，不误删其他用户的同名“我的实验文件”；删除后回读
   确认不存在。若挂载存在但无法回读/定位，按失败处理，不把它当成已撤销。
 
+## 单账号撤权与 DAV 清退
+
+`tools/exchange_revoke.py` 将现有 `exchange_ctl.py revoke` 接到一个可恢复的流程，
+不导入或执行中央 `scripts/operations/exchange_revoke.py`。调用方注入以下适配器
+（均必须带有界 `timeout`）：
+
+- `publish_disabled(auth)`：只 patch 本用户 `exchange-dav-auth-<sid>` Secret；
+  `confirm_disabled(expected, old_credential)` 回读 Secret 的 identity/generation/
+  hash，并确认**所有就绪 DAV 副本**都读取该禁用代次、原 Basic 凭据被拒绝。
+- `list_mounts`/`delete_mount`：Nextcloud OCC 精确读取和按 mount id 删除本用户
+  “我的实验文件”；同名但不同 mount id 的挂载视为重建冲突，不删除。
+- `disable_account`/`confirm_account_disabled`：只在显式 `full_account=true` 时
+  禁用绑定 `nc_uid`，并验证旧 Nextcloud 会话失效；默认 false，交换区单独撤销绝不
+  触碰账号、Documents 或其他 Nextcloud 功能。
+- `retire_dav`/`confirm_dav_retired`：按精确名称/UID 删除本用户 DAV Deployment、
+  Service 和 auth Secret，确认 Deployment/Service/Secret 均不再存在且没有 Pod 仍
+  挂载 `exchange-<storage_id>`；不删除 PVC、PV、home、数据或备份。
+
+流程顺序固定为：生成 revoked 代次并保存控制侧快照 → 仅全账号场景先停用 Nextcloud
+账号并确认旧会话 → 发布禁用 auth 并确认 Secret 与实际就绪副本均拒绝旧凭据 → 确认
+后立即删除精确 mount 并回读 → 清退 DAV/Secret → 确认服务不持卷、活跃凭据不存在。
+**不会先卸载再保留旧凭据**；交换区单独撤销的 500/错误窗口仅限于禁用代次被实际
+读到到 mount 被删除之间的有界确认时间，确认通过后不等待下一轮才删除。全账号禁用
+先使旧会话失效，再走同一 DAV 顺序。
+禁用 auth 后 `/healthz` 为 503，但 `/readyz` 和 `/livez` 保持 200，避免 readiness
+摘除 Pod 或 liveness 重启造成额外窗口；确认仍必须等待 Secret 投射到所有期望副本并
+逐一验证旧凭据被拒。
+
+编排器记录 `exchange-revoke-<generation>.json` 和 `.exchange-revoke.lock`，字段
+包含完整 grant、phase、attempts、confirmed steps、pending step 和最后错误；
+同名 job 按中央语义使用有界延迟重试（默认 `(0.25, 1, 3)` 秒），耗尽后保留
+`attention` 并抛出 `RevokeIncomplete`，不自动重新授权。任何 `storage_id`、
+`coder_uuid`、`nc_uid`、`posix_uid`、generation、claim、pvc_uid、volume_handle、
+namespace、host/root、mount id 或 full_account 变化都抛 `Conflict` 并停止对新对象
+的写操作；旧 job 不可作用于重新授权后的代次。`timeout` 和 `poll` 控制每步确认窗口。
+
+默认 `purge_old_credentials=false`，保留显式 generation 快照以支持受控回退；活跃
+`nextcloud-credential.json` 已由 `revoke_state` 删除，DAV auth Secret 由清退适配器
+删除。最终下线可显式传 `purge_old_credentials=true`，清掉快照中的旧
+`nextcloud-credential.json`/`auth.json`，此后旧代次不能恢复（不是默认自动行为）。
+
+### 适配器最小权限
+
+生产适配器应按本用户命名空间和精确对象授权，不得使用共享 builder、`cluster-admin`
+或整类资源权限。示例 K8s Role（namespace-scoped，`<sid>` 为本用户 storage_id）：
+
+```yaml
+kind: Role
+metadata:
+  namespace: coder-u-<coder_uuid>
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: ["exchange-dav-auth-<sid>"]
+  verbs: ["get", "patch", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  resourceNames: ["exchange-dav-<sid>"]
+  verbs: ["get", "delete"]
+- apiGroups: [""]
+  resources: ["services"]
+  resourceNames: ["exchange-dav-<sid>"]
+  verbs: ["get", "delete"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+```
+
+不授予 Secrets list/watch、Deployment/Service create/update、Pod exec、PVC/PV 写入或
+其他名字空间权限。Nextcloud 侧只用受控 OCC 对精确 mount id 做
+`files_external:list/delete`；`user:disable` 仅限 `full_account=true` 的绑定用户，
+不运行全局用户清理、共享 builder 降权或 `--all` 删除。Secret patch 必须带
+resourceVersion 条件；确认必须检查所有就绪副本，旧凭据未被拒绝、就绪副本未更新或
+Secret 尚未投射时只能重试/阻塞，不能卸载或清退。
+
+单测与隔离 Nextcloud 命令：
+
+```bash
+python3 -IB -m unittest discover -s tests -p "test_revoke.py" -v
+python3 -IB -m unittest discover -s tests -p "test_http.py" -v
+python3 -IB -m unittest discover -s tests -p "test_nextcloud.py" -v
+```
+
 ## 测试
 
 ```bash
@@ -249,6 +337,12 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   拒绝、合成 `image_test_only` 标注；cloud NetworkPolicy 保留 8443 目标并新增
   同 peer 的 kube-system + k8s-app=kube-dns UDP/TCP 53 规则，拒绝缺 DNS、宽泛
   peer/Namespace、错误端口；DAV 仍无 egress。
+- `test_revoke.py` 覆盖撤权编排：Secret/实际就绪副本旧凭据确认在卸载前完成、超时
+  重试与 attention 续作、同名重建冲突、过期代次/换卷/错误 Secret 身份冲突、全账号
+  开关只在显式 true 时停用、control 用户不可用即冲突、DAV 清退超时和重复幂等。
+  `test_http.py` 另验证编排器中断在途上传且无半成品并停止本地服务；
+  `test_nextcloud.py` 用隔离 Nextcloud 验证挂载移除、Documents 保留、全账号停用后
+  旧会话失效和另一用户仍可用。
 - Go 单测覆盖严格 auth JSON、generation、挂载解析、精确挂载点、COORDINATOR-R50-
   REVIEW-03 的两节点实测行（mount 点改为 `/data`）及卷根反例、`root=/`/`root=/files`
   两种等价格式、来源前后缀/路径混淆/重复 files/多一级/错目录/错 fstype/缺挂载/重复

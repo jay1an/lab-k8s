@@ -41,6 +41,23 @@ func (s *Server) Prefix() string { return s.prefix }
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.URL.Path == "/livez" || r.URL.Path == "/readyz" {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			if r.URL.Path == "/readyz" {
+				if err := s.auth.Ready(); err != nil {
+					http.Error(w, "exchange not ready", http.StatusServiceUnavailable)
+					return
+				}
+			}
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			if r.Method == http.MethodGet {
+				_, _ = io.WriteString(w, "ok\n")
+			}
+			return
+		}
 		if r.URL.Path == "/healthz" {
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				w.WriteHeader(http.StatusMethodNotAllowed)

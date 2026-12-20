@@ -1,6 +1,8 @@
+import html
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -78,6 +80,23 @@ class NextcloudExchangeTest(unittest.TestCase):
     def _occ(self, case):
         return lambda args: case.occ(*args)
 
+    def _login(self, case, uid, password):
+        session = requests.Session()
+        session.trust_env = False
+        page = session.get(case.base + "/login", timeout=15)
+        token = html.unescape(re.search(r'data-requesttoken="([^"]+)"', page.text)[1])
+        result = session.post(
+            case.base + "/login",
+            data={"user": uid, "password": password, "requesttoken": token},
+            headers={"Origin": case.base, "requesttoken": token},
+            timeout=15, allow_redirects=False,
+        )
+        self.assertIn(result.status_code, (301, 302, 303))
+        self.assertNotIn("login", result.headers.get("Location", ""))
+        csrf = session.get(case.base + "/csrftoken", timeout=10).json()["token"]
+        session.headers.update({"requesttoken": csrf, "OCS-APIRequest": "true"})
+        return session
+
     def _root_propfind(self, case, uid, password):
         session = requests.Session()
         session.trust_env = False
@@ -140,23 +159,95 @@ class NextcloudExchangeTest(unittest.TestCase):
             code, body = case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/" + quoted + "/last.bin")
             self.assertEqual((code, body), (200, b"last-before-workspace-stop\n"))
 
-            support.ctl.revoke_state(self.state)
-            self.assertEqual(requests.get(self.service.base + "/healthz", verify=str(self.ca), timeout=3).status_code, 503)
-            code, _ = case.get("nc-1", NC1, path)
-            self.assertNotEqual(code, 200)
-            removed = support.nc.remove_mount(occ, self.state)
-            self.assertTrue(removed["removed"])
+            self.assertIn(case.dav("nc-1", NC1, "MKCOL", "/remote.php/dav/files/nc-1/Documents"), (201, 405))
+            document = self.work / "keep.txt"
+            document.write_bytes(b"documents-content\n")
+            self.assertIn(case.dav(
+                "nc-1", NC1, "PUT", "/remote.php/dav/files/nc-1/Documents/keep.txt", data=document,
+            ), (201, 204))
+            self.assertEqual(
+                case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/Documents/keep.txt"),
+                (200, b"documents-content\n"),
+            )
+
+            # Use the revocation orchestrator. The local adapter still has to
+            # confirm the old DAV credential is rejected before deleting the
+            # mount, and it retires the local service only after the mount is gone.
+            adapters = support.LocalServiceAdapters(
+                self.service, occ=occ, probe_path="from-workspace.txt",
+            )
+            job = support.revoke.revoke(
+                self.state, 1, applied["mount_id"], adapters, support.ctl,
+                full_account=False, timeout=2.0, delays=(0,), sleep=lambda _: None,
+            )
+            self.assertEqual(job["phase"], "complete")
+            self.assertIsNone(self.service.proc)
             self.assertTrue(support.nc.verify_mount(occ, self.state)["ok"])
             self.assertNotIn("我的实验文件", urllib.parse.unquote(self._root_propfind(case, "nc-1", NC1).text))
+            self.assertEqual(
+                case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/Documents/keep.txt"),
+                (200, b"documents-content\n"),
+            )
+            self.assertEqual(case.get("nc-1", NC1, path)[0], 404)
+            self.assertFalse((self.state / "nextcloud-credential.json").exists())
             self.assertTrue((self.data / "from-workspace.txt").exists(), "revocation must retain the volume")
 
             support.ctl.rollback_state(self.state, 1)
+            previous_test_mode = os.environ.get("W4_EXCHANGE_TEST_MODE")
+            os.environ["W4_EXCHANGE_TEST_MODE"] = "1"
+            try:
+                support.ctl.rotate_state(self.state)
+            finally:
+                if previous_test_mode is None:
+                    os.environ.pop("W4_EXCHANGE_TEST_MODE", None)
+                else:
+                    os.environ["W4_EXCHANGE_TEST_MODE"] = previous_test_mode
+            self.service.password = json.loads(
+                (self.state / "nextcloud-credential.json").read_text())["password"]
+            self.service.start()
             reapplied = support.nc.apply_mount(occ, self.state)
             self.assertTrue(reapplied["ok"])
             code, body = case.get("nc-1", NC1, path)
             self.assertEqual((code, body), (200, b"workspace-content\n"))
             self.assertIn("我的实验文件", urllib.parse.unquote(self._root_propfind(case, "nc-1", NC1).text))
             self.assertTrue(support.nc.verify_mount(occ, self.state)["ok"])
+
+            old_session = self._login(case, "nc-1", NC1)
+            other_session = self._login(case, "nc-2", NC2)
+            self.assertEqual(
+                old_session.get(case.base + "/remote.php/dav/files/nc-1/Documents/keep.txt",
+                                allow_redirects=False, timeout=15).status_code,
+                200,
+            )
+            other_ok = other_session.request(
+                "PROPFIND", case.base + "/remote.php/dav/files/nc-2/",
+                headers={"Depth": "0"}, allow_redirects=False, timeout=15,
+            )
+            self.assertEqual(other_ok.status_code, 207)
+            full = support.LocalServiceAdapters(
+                self.service, occ=occ, probe_path="from-workspace.txt",
+                nextcloud_base=case.base, old_session=old_session, other_session=other_session,
+            )
+            job = support.revoke.revoke(
+                self.state, 2, reapplied["mount_id"], full, support.ctl,
+                full_account=True, timeout=2.0, delays=(0,), sleep=lambda _: None,
+            )
+            self.assertEqual(job["phase"], "complete")
+            self.assertIn("account_disabled", job["confirmed"])
+            old_status = old_session.get(
+                case.base + "/remote.php/dav/files/nc-1/Documents/keep.txt",
+                allow_redirects=False, timeout=15,
+            ).status_code
+            other_after = other_session.request(
+                "PROPFIND", case.base + "/remote.php/dav/files/nc-2/",
+                headers={"Depth": "0"}, allow_redirects=False, timeout=15,
+            )
+            self.assertIn(old_status, (401, 403))
+            self.assertEqual(other_after.status_code, 207)
+            self.assertTrue(support.nc.verify_mount(occ, self.state)["ok"])
+            self.assertFalse((self.state / "nextcloud-credential.json").exists())
+            self.assertIsNone(self.service.proc)
+            self.assertTrue((self.data / "from-workspace.txt").exists(), "revocation must retain the volume")
         finally:
             case.cleanup()
 

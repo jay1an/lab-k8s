@@ -76,7 +76,7 @@ spec:
         readinessProbe:
           httpGet:
             scheme: HTTPS
-            path: /healthz
+            path: /readyz
             port: 8443
           periodSeconds: 10
           timeoutSeconds: 2
@@ -84,7 +84,7 @@ spec:
         livenessProbe:
           httpGet:
             scheme: HTTPS
-            path: /healthz
+            path: /livez
             port: 8443
           periodSeconds: 20
           timeoutSeconds: 2

@@ -140,6 +140,24 @@ func (m *AuthManager) Current() (AuthConfig, error) {
 	return cfg, nil
 }
 
+// Ready reports whether the auth document is readable, valid and still bound
+// to the immutable identity. Unlike Current it deliberately accepts a valid
+// disabled document, so a revocation can keep the Pod routable while the
+// caller observes old credentials being rejected and removes the Cloud mount.
+func (m *AuthManager) Ready() error {
+	cfg, err := LoadAuthConfig(m.path)
+	if err != nil {
+		return err
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if cfg.NCUID+"\x00"+cfg.StorageID != m.identity {
+		return fmt.Errorf("%w: immutable identity changed", ErrAuthInvalid)
+	}
+	return nil
+}
+
 func (m *AuthManager) Verify(username, password string) (AuthConfig, error) {
 	cfg, err := m.Current()
 	if err != nil {

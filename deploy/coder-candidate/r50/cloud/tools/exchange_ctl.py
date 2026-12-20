@@ -302,11 +302,11 @@ def _service_spec(fixture, options, names, generation):
                             "capabilities": {"drop": ["ALL"]},
                         },
                         "readinessProbe": {
-                            "httpGet": {"scheme": "HTTPS", "path": "/healthz", "port": 8443},
+                            "httpGet": {"scheme": "HTTPS", "path": "/readyz", "port": 8443},
                             "periodSeconds": 10, "timeoutSeconds": 2, "failureThreshold": 3,
                         },
                         "livenessProbe": {
-                            "httpGet": {"scheme": "HTTPS", "path": "/healthz", "port": 8443},
+                            "httpGet": {"scheme": "HTTPS", "path": "/livez", "port": 8443},
                             "periodSeconds": 20, "timeoutSeconds": 2, "failureThreshold": 3,
                         },
                         "volumeMounts": [
@@ -593,6 +593,12 @@ def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
             errors.append("limit resources mismatch")
         if c.get("ports") != [{"name": "https", "containerPort": 8443, "protocol": "TCP"}]:
             errors.append("HTTPS container port mismatch")
+        readiness = c.get("readinessProbe", {}).get("httpGet", {})
+        liveness = c.get("livenessProbe", {}).get("httpGet", {})
+        if readiness.get("scheme") != "HTTPS" or readiness.get("path") != "/readyz" or readiness.get("port") != 8443:
+            errors.append("readiness probe must use HTTPS /readyz on 8443")
+        if liveness.get("scheme") != "HTTPS" or liveness.get("path") != "/livez" or liveness.get("port") != 8443:
+            errors.append("liveness probe must use HTTPS /livez on 8443")
         expected_args = {
             "--listen=:8443", "--data-dir=/data",
             "--auth-file=/run/exchange/auth/auth.json",

@@ -212,6 +212,42 @@ class LoopbackHttpsTest(unittest.TestCase):
         finally:
             second.stop()
 
+    def test_revoke_flow_aborts_inflight_upload_and_retires_service(self):
+        s = self.session(self.service)
+        self.assertEqual(s.put(self.service.base_url + "keep.txt", data=b"keep").status_code, 201)
+        conn = self.raw(self.service)
+        path = self.service.prefix + "/orchestrated-upload.bin"
+        conn.putrequest("PUT", path)
+        conn.putheader("Authorization", self.basic(self.service))
+        conn.putheader("Content-Length", "200000")
+        conn.endheaders()
+        conn.send(b"x" * 1000)
+
+        def finish():
+            time.sleep(0.2)
+            try:
+                conn.send(b"y" * 199000)
+            except (BrokenPipeError, ConnectionResetError, ssl.SSLError, OSError):
+                pass
+            finally:
+                conn.close()
+
+        uploader = threading.Thread(target=finish)
+        uploader.start()
+        adapters = support.LocalServiceAdapters(self.service, probe_path="keep.txt")
+        job = support.revoke.revoke(
+            self.service.state, 1, 41, adapters, support.ctl,
+            timeout=2.0, poll=0.01, delays=(0,), sleep=lambda _: None,
+        )
+        uploader.join(timeout=10)
+        self.assertEqual(job["phase"], "complete")
+        self.assertFalse((self.service.data / "orchestrated-upload.bin").exists())
+        leftovers = [p.name for p in self.service.data.iterdir()
+                     if p.name.startswith(".w4-exchange-upload-")]
+        self.assertEqual(leftovers, [])
+        self.assertEqual((self.service.data / "keep.txt").read_bytes(), b"keep")
+        self.assertIsNone(self.service.proc)
+
     def test_two_user_isolation_and_startup_mount_gate(self):
         second = self.make_service(TWO, "two")
         try:

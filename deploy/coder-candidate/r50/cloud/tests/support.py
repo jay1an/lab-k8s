@@ -27,6 +27,7 @@ def load_module(name, path):
 
 ctl = load_module("exchange_ctl", ROOT / "tools" / "exchange_ctl.py")
 nc = load_module("nextcloud_external", ROOT / "tools" / "nextcloud_external.py")
+revoke = load_module("exchange_revoke", ROOT / "tools" / "exchange_revoke.py")
 
 
 def free_port():
@@ -186,6 +187,83 @@ class Service:
 
     def auth(self):
         return (self.username, self.password)
+
+
+class LocalServiceAdapters:
+    """Loopback adapters for the revocation unit and isolated Nextcloud tests."""
+
+    def __init__(self, service, *, occ=None, probe_path="from-workspace.txt",
+                 nextcloud_base=None, old_session=None, other_session=None,
+                 other_user="nc-2", mounts=None):
+        self.service = service
+        self.occ = occ
+        self.probe_path = probe_path
+        self.nextcloud_base = nextcloud_base
+        self.old_session = old_session
+        self.other_session = other_session
+        self.other_user = other_user
+        self.mounts = list(mounts or [])
+
+    def publish_disabled(self, auth, *, timeout):
+        # The local service already reads state/auth.json, which ctl.revoke_state
+        # replaced atomically; production adapters patch the auth Secret here.
+        return None
+
+    def confirm_disabled(self, expected_auth, old_credential, *, timeout):
+        try:
+            secret_auth = json.loads((self.service.state / "auth.json").read_text())
+        except Exception:
+            return None
+        response = requests.get(
+            self.service.base_url + self.probe_path,
+            auth=(old_credential["username"], old_credential["password"]),
+            verify=str(self.service.ca), timeout=max(0.2, min(2.0, timeout)),
+        )
+        return {
+            "secret_auth": secret_auth,
+            "desired_replicas": 1,
+            "ready_replicas": 1,
+            "old_credential_statuses": [response.status_code],
+        }
+
+    def list_mounts(self, *, timeout):
+        if self.occ is None:
+            return list(self.mounts)
+        return json.loads(self.occ(["files_external:list", "--output=json"]).stdout)
+
+    def delete_mount(self, mount_id, *, timeout):
+        if self.occ is None:
+            self.mounts = [m for m in self.mounts if str(m.get("mount_id")) != str(mount_id)]
+            return
+        self.occ(["files_external:delete", str(mount_id), "--yes"])
+
+    def disable_account(self, user, *, timeout):
+        self.occ(["user:disable", user])
+
+    def confirm_account_disabled(self, user, *, timeout):
+        if self.occ is None or self.old_session is None or self.nextcloud_base is None:
+            return None
+        old = self.old_session.get(self.nextcloud_base + "/remote.php/dav/files/" + user + "/", timeout=20)
+        other = None
+        if self.other_session is not None:
+            other = self.other_session.get(
+                self.nextcloud_base + "/remote.php/dav/files/" + self.other_user + "/", timeout=20)
+        evidence = {"disabled": old.status_code in (401, 403),
+                    "old_session_statuses": [old.status_code]}
+        if other is not None:
+            evidence["other_session_status"] = other.status_code
+        return evidence if evidence["disabled"] else None
+
+    def retire_dav(self, grant, *, timeout):
+        self.service.stop()
+
+    def confirm_dav_retired(self, grant, *, timeout):
+        return {
+            "deployment_present": False,
+            "service_present": False,
+            "auth_secret_present": False,
+            "pods_holding_claim": 0,
+        }
 
 
 def temp_workspace(prefix="w4-r50-"):
