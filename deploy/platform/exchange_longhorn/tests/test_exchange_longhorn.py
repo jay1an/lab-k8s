@@ -1,7 +1,7 @@
 import json, os, pathlib, sys, tempfile, time, unittest
 from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
-from exchange_longhorn import contract, verify, vault as vault_mod, bootstrap, execution
+from exchange_longhorn import contract, verify, vault as vault_mod, bootstrap, execution, stop_evidence
 
 FIXTURES = json.loads((pathlib.Path(__file__).parent / "fixtures.json").read_text())
 
@@ -30,6 +30,30 @@ def observation(row):
                       "lost_found": {"path": "lost+found", "is_dir": True, "is_symlink": False},
                       "no_symlinks": True},
     }
+
+def stop_state(binding, volume_root, row, phase="ready", state="stopped", **overrides):
+    from datetime import datetime, timezone
+    e = row["ready"]["exchange"]
+    files = pathlib.Path(volume_root) / "files"
+    data = {"schema": 1, "verified": True, "state": state, "collector": "coordinator",
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+            **{k: binding[k] for k in ("storage_id", "coder_uuid", "nc_uid", "posix_uid", "generation")},
+            "namespace": "coder-u-" + binding["coder_uuid"], "phase": phase, "retained": phase == "revoked",
+            "pvc_uid": e["pvc_uid"], "volume_handle": e["volume_handle"],
+            "pvc": {"uid": e["pvc_uid"], "namespace": "coder-u-" + binding["coder_uuid"],
+                    "name": "exchange-" + binding["storage_id"], "phase": "Bound",
+                    "storageClassName": "lab-exchange-longhorn", "capacity_bytes": contract.CAPACITY},
+            "pv": {"claimRef": {"namespace": "coder-u-" + binding["coder_uuid"],
+                               "name": "exchange-" + binding["storage_id"], "uid": e["pvc_uid"]},
+                   "reclaimPolicy": "Retain", "csi": {"driver": "driver.longhorn.io", "volumeHandle": e["volume_handle"]}},
+            "volume": {"name": e["volume_handle"], "robustness": "healthy"},
+            "workload": {"workspace_exists": False, "active_pods": [], "dav_retired": True,
+                         "rebuild_blocked": True, "mounts": [], "orphan_writers": []},
+            "source": {"path": str(files.resolve()), "mount_root": "files", "read_only": True,
+                       "uid": binding["posix_uid"], "pvc_uid": e["pvc_uid"],
+                       "volume_handle": e["volume_handle"], "readable": True}}
+    data.update(overrides)
+    return data
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -229,7 +253,7 @@ class Tests(unittest.TestCase):
         volume = self.root / "volume"; (volume / "files").mkdir(parents=True); (volume / "other").write_bytes(b"no")
         (volume / "files/a.txt").write_bytes(b"content")
         key_file = self.root / "key"; key_file.write_bytes(self.key); os.chmod(key_file, 0o600)
-        state = {"verified": True, "state": "stopped", "collector": "coordinator", **{k: binding[k] for k in ("storage_id", "coder_uuid", "nc_uid", "posix_uid", "generation")}}
+        state = stop_state(binding, volume, FIXTURES[0])
         with self.assertRaises(contract.ExchangeError):
             execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=False)
         result = execution.backup_once(binding, volume, "s1", self.root / "bk", key_file, state, enabled=True)
@@ -261,8 +285,7 @@ class Tests(unittest.TestCase):
         binding = self.binding
         volume = self.root / "volume"; (volume / "files").mkdir(parents=True)
         key_file = self.root / "key"; key_file.write_bytes(self.key); os.chmod(key_file, 0o600)
-        state = {"verified": True, "state": "stopped", "collector": "coordinator",
-                 **{k: binding[k] for k in ("storage_id", "coder_uuid", "nc_uid", "posix_uid", "generation")}}
+        state = stop_state(binding, volume, FIXTURES[0])
         bp = self.root / "binding.json"; bp.write_text(json.dumps(binding))
         sp = self.root / "state.json"; sp.write_text(json.dumps(state))
         entry = pathlib.Path(__file__).resolve().parents[1] / "schedule/backup_entry.py"
@@ -285,5 +308,76 @@ class Tests(unittest.TestCase):
             self.fail("disabled entry must exit nonzero")
         except subprocess.CalledProcessError as exc:
             self.assertNotEqual(exc.returncode, 0)
+        bad = stop_state(binding, volume, FIXTURES[0]); bad["workload"]["workspace_exists"] = True
+        sp.write_text(json.dumps(bad)); env["LAB_EXCHANGE_BACKUP_ENABLED"] = "true"
+        proc = subprocess.run([sys.executable, str(entry)], env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 4); skipped = json.loads(proc.stdout)
+        self.assertEqual(skipped["status"], "skipped"); self.assertTrue(skipped["alert"])
+
+
+    def test_stop_evidence_blocks_unsafe_observations_and_retry_revoked(self):
+        binding = self.binding
+        volume = self.root / "volume"; (volume / "files").mkdir(parents=True)
+        (volume / "files/a.txt").write_bytes(b"delta")
+        row = FIXTURES[0]
+        base = stop_state(binding, volume, row)
+        stop_evidence.validate(base, binding, volume / "files")
+        from datetime import datetime, timezone, timedelta
+        mutations = [
+            ("workspace", {"workload": {**base["workload"], "workspace_exists": True}}),
+            ("active_pods", {"workload": {**base["workload"], "active_pods": ["work"]}}),
+            ("dav", {"workload": {**base["workload"], "dav_retired": False}}),
+            ("rebuild", {"workload": {**base["workload"], "rebuild_blocked": False}}),
+            ("orphan", {"workload": {**base["workload"], "orphan_writers": ["pulse"]}}),
+            ("writable_mount", {"workload": {**base["workload"], "mounts": [{"read_only": False, "mount_root": "files", "pvc_uid": base["pvc_uid"], "volume_handle": base["volume_handle"]}]}}),
+            ("stale", {"observed_at": (datetime.now(timezone.utc) - timedelta(seconds=301)).isoformat()}),
+            ("future", {"observed_at": (datetime.now(timezone.utc) + timedelta(seconds=120)).isoformat()}),
+            ("readonly", {"source": {**base["source"], "read_only": False}}),
+            ("root", {"source": {**base["source"], "mount_root": "volume-root"}}),
+            ("source_uid", {"source": {**base["source"], "uid": 4}}),
+            ("unreadable", {"source": {**base["source"], "readable": False}}),
+            ("volume_swap", {"pv": {**base["pv"], "csi": {**base["pv"]["csi"], "volumeHandle": "other"}}}),
+            ("pvc_swap", {"pvc": {**base["pvc"], "uid": "other"}}),
+            ("revoked_while_enabled", {"phase": "revoked"}),
+        ]
+        for name, patch in mutations:
+            bad = json.loads(json.dumps(base)); bad.update(patch)
+            with self.assertRaises(stop_evidence.StopEvidenceError, msg=name):
+                stop_evidence.validate(bad, binding, volume / "files")
+        # a workspace/DAV observation skips; a later stopped observation can be retried
+        key = self.root / "key"; key.write_bytes(self.key); os.chmod(key, 0o600)
+        skipped = json.loads(json.dumps(base)); skipped["workload"]["workspace_exists"] = True
+        with self.assertRaises(stop_evidence.StopEvidenceError):
+            execution.backup_once(binding, volume, "skip", self.root / "bk", key, skipped, enabled=True)
+        self.assertTrue(execution.validate_single_account_config({
+            "enabled": False, "binding": binding, "backup_root": "/tmp/backup", "key_file": "/run/key",
+            "volume_root": "/tmp/volume", "state_file": "/run/state.json"})["enabled"] is False)
+        # read permission failure is explicit, never a successful backup
+        (volume / "files/a.txt").chmod(0)
+        with self.assertRaises(stop_evidence.StopEvidenceError):
+            execution.backup_once(binding, volume, "perm", self.root / "bk", key, base, enabled=True)
+        (volume / "files/a.txt").chmod(0o600)
+        # retry after a stopped observation works; two snapshots restore separately
+        first = execution.backup_once(binding, volume, None, self.root / "bk", key, base, enabled=True)["snapshot"]
+        (volume / "files/a.txt").write_bytes(b"second")
+        second = execution.backup_once(binding, volume, None, self.root / "bk", key, base, enabled=True)["snapshot"]
+        self.assertNotEqual(first, second)
+        for snap, val in ((first, b"delta"), (second, b"second")):
+            target = self.root / ("restore-" + snap)
+            execution.restore_isolated(binding, snap, self.root / "bk", key, target, volume)
+            self.assertEqual((target / "a.txt").read_bytes(), val)
+        # revoked but retained volume can be backed up; current disabled restore remains refused
+        revoked = dict(binding); revoked["enabled"] = False
+        rev_state = stop_state(revoked, volume, row, phase="revoked")
+        result = execution.backup_once(revoked, volume, None, self.root / "bk", key, rev_state, enabled=True)
+        self.assertTrue(result["verified"])
+        with self.assertRaises(contract.ExchangeError):
+            execution.restore_isolated(revoked, result["snapshot"], self.root / "bk", key, self.root / "rev-restore", volume)
+        # 30h alert reports last success and escalates on no recent success
+        status = execution.backup_status(self.root / "bk", binding["storage_id"], key)
+        self.assertFalse(status["alert"]); self.assertTrue(status["last_success_at"])
+        import time
+        late = execution.backup_status(self.root / "bk", binding["storage_id"], key, now=time.time() + 31 * 3600)
+        self.assertTrue(late["alert"])
 
 if __name__ == "__main__": unittest.main()

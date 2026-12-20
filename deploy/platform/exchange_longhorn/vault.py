@@ -81,9 +81,9 @@ class Vault:
                 files.append((relpath, p))
         return sorted(files)
 
-    def backup(self, binding, source, snapshot, source_state="stopped"):
+    def backup(self, binding, source, snapshot, source_state="stopped", allow_disabled=False):
         contract.validate_binding(binding)
-        require(binding["enabled"] is True, "disabled binding cannot create a backup")
+        require(binding["enabled"] is True or allow_disabled is True, "disabled binding cannot create a backup without retained-volume evidence")
         require(source_state in ("readonly", "stopped", "snapshot"), "source must be a controlled read-only snapshot or explicitly stopped")
         source = pathlib.Path(source)
         require(source.is_dir() and not source.is_symlink(), "source directory required")
@@ -205,4 +205,5 @@ class Vault:
             return {"verified": False, "reason": "latest backup unreadable", "retained": len(bundles), "stale": True}
         return {"verified": age <= 30 * 3600, "stale": age > 30 * 3600, "retained": len(bundles),
                 "latest": latest.name, "age_hours": round(age / 3600, 2),
+                "last_success_at": datetime.fromtimestamp(latest.stat().st_mtime, timezone.utc).isoformat(timespec="seconds"),
                 "reason": "" if age <= 30 * 3600 else "older than 30 hours"}

@@ -1,0 +1,16 @@
+{
+ "enabled": false,
+ "binding": {
+  "storage_id": "11111111111111111111111111111111",
+  "coder_uuid": "00000000-0000-4000-8000-000000000001",
+  "nc_uid": "nc-1",
+  "posix_uid": 31011,
+  "enabled": true,
+  "generation": 1
+ },
+ "backup_root": "/var/lib/lab-exchange-backup",
+ "key_file": "/run/lab-exchange-backup.key",
+ "volume_root": "/var/lib/lab-exchange/current",
+ "state_file": "/run/lab-exchange/backup-state.json",
+ "schedule": "disabled-example"
+}

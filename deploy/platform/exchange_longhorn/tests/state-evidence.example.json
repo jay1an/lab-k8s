@@ -1,10 +1,58 @@
 {
+ "schema": 1,
  "verified": true,
  "state": "stopped",
  "collector": "coordinator",
+ "observed_at": "2026-12-20T03:37:30.561515+00:00",
  "storage_id": "11111111111111111111111111111111",
  "coder_uuid": "00000000-0000-4000-8000-000000000001",
  "nc_uid": "nc-1",
  "posix_uid": 31011,
- "generation": 1
+ "generation": 1,
+ "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+ "phase": "ready",
+ "retained": false,
+ "pvc_uid": "00000000-0000-0000-0000-000000000065",
+ "volume_handle": "pvc-00000000-0000-0000-0000-000000000065",
+ "pvc": {
+  "uid": "00000000-0000-0000-0000-000000000065",
+  "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+  "name": "exchange-11111111111111111111111111111111",
+  "phase": "Bound",
+  "storageClassName": "lab-exchange-longhorn",
+  "capacity_bytes": 10737418240
+ },
+ "pv": {
+  "claimRef": {
+   "namespace": "coder-u-00000000-0000-4000-8000-000000000001",
+   "name": "exchange-11111111111111111111111111111111",
+   "uid": "00000000-0000-0000-0000-000000000065"
+  },
+  "reclaimPolicy": "Retain",
+  "csi": {
+   "driver": "driver.longhorn.io",
+   "volumeHandle": "pvc-00000000-0000-0000-0000-000000000065"
+  }
+ },
+ "volume": {
+  "name": "pvc-00000000-0000-0000-0000-000000000065",
+  "robustness": "healthy"
+ },
+ "workload": {
+  "workspace_exists": false,
+  "active_pods": [],
+  "dav_retired": true,
+  "rebuild_blocked": true,
+  "mounts": [],
+  "orphan_writers": []
+ },
+ "source": {
+  "path": "/var/lib/lab-exchange/current/files",
+  "mount_root": "files",
+  "read_only": true,
+  "uid": 31011,
+  "pvc_uid": "00000000-0000-0000-0000-000000000065",
+  "volume_handle": "pvc-00000000-0000-0000-0000-000000000065",
+  "readable": true
+ }
 }

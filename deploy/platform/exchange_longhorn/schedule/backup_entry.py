@@ -3,10 +3,10 @@
 import json, os, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 try:
-    from exchange_longhorn import execution
+    from exchange_longhorn import execution, stop_evidence
 except ImportError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-    import execution
+    import execution, stop_evidence
 
 def main():
     if os.environ.get("LAB_EXCHANGE_BACKUP_ENABLED") != "true":
@@ -23,6 +23,8 @@ def main():
             os.environ["LAB_EXCHANGE_BACKUP_ROOT"], os.environ["LAB_EXCHANGE_KEY_FILE"],
             json.loads(pathlib.Path(os.environ["LAB_EXCHANGE_STATE_FILE"]).read_text()), enabled=True)
         print(json.dumps(result)); return 0
+    except stop_evidence.StopEvidenceError as exc:
+        print(json.dumps({"executed": False, "status": "skipped", "alert": True, "reason": str(exc)[:300]})); return 4
     except Exception as exc:
-        print(json.dumps({"executed": False, "error": str(exc)[:300]})); return 1
+        print(json.dumps({"executed": False, "status": "error", "alert": True, "error": str(exc)[:300]})); return 1
 if __name__ == "__main__": sys.exit(main())

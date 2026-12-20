@@ -138,3 +138,22 @@ backup is not accepted as this encrypted backup.
 - `schedule/lab-exchange-backup.service` is aligned with central c32f1400, keeping the
   coordinator Service section, `ProtectSystem=strict`, and only the dedicated target write
   path. `systemd-analyze verify` was run on both service and timer; stderr was empty.
+
+## R50-09 stop-write evidence and single-account backup
+
+- `stop_evidence.py` is a read-only adapter for fresh trusted management observations. It requires
+  schema/verified, `state=stopped|snapshot`, trusted `collector`, UTC `observed_at` within 300s,
+  exact six-field binding/generation, namespace, PVC/PV UID/claimRef/CSI/volumeHandle, healthy
+  volume, no workspace/active pods, DAV retired, rebuild blocked, no orphan writers, only
+  read-only `files` mounts, and a readable read-only `files` source matching UID/identity/path.
+  Missing, stale, wrong-person/generation, volume-swap, writer, unblocked rebuild, failed
+  observation or permission failures are refused. The adapter never stops/revokes anything.
+- `execution.backup_once` invokes this adapter before encryption. A revoked binding with
+  `phase=revoked` and `retained=true` may still be backed up with `allow_disabled`; current
+  disabled restore stays refused. On unsafe/missing evidence the schedule entry reports
+  `executed=false`, `status=skipped`, `alert=true` and exits nonzero without stopping workspace
+  or revoking access. `execution.backup_status` reports last success time and a 30-hour alert.
+- Default-off single-account sample: `tests/single-account-config.example.json` (`enabled=false`);
+  full stop evidence sample: `tests/state-evidence.example.json`. Actual scheduling still needs
+  management-side observation collection, mounts, restricted key, RBAC, target/off-site copy and
+  alert delivery; tests use temporary synthetic files only.
