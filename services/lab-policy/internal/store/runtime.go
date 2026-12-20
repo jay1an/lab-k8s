@@ -291,7 +291,7 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	}
 	var exchange *ExchangeProjection
 	if ex, exErr := s.exchangeByCoder(ctx, nil, in.SubjectID); exErr == nil && ex != nil {
-		exchange = &ExchangeProjection{StorageID: ex.StorageID, Claim: ex.Claim, PosixUID: ex.PosixUID, CapacityBytes: ExchangeCapacityBytes, Generation: ex.Generation, Phase: ex.Phase, PVCUID: ex.PVCUID, VolumeHandle: ex.VolumeHandle}
+		exchange = &ExchangeProjection{StorageID: ex.StorageID, Claim: ex.Claim, PosixUID: ex.PosixUID, CapacityBytes: ExchangeCapacityBytes, Generation: ex.Generation, Phase: ex.Phase, PVCUID: ex.PVCUID, VolumeHandle: ex.VolumeHandle, FullAccountDisabled: !ex.IdentityActive}
 	} else if exErr != nil {
 		return nil, exErr
 	}

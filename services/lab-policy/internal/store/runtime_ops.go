@@ -120,7 +120,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		       h.initialized, COALESCE(bs.enabled,false), COALESCE(bs.frequency,'manual'), h.backend_kind, h.storage_class, h.csi_driver, COALESCE((SELECT t.quota_bytes FROM storage_tasks t WHERE t.coder_user_id=h.coder_user_id
 			   AND t.status IN ('PENDING','LEASED') ORDER BY t.created_at DESC LIMIT 1), h.requested_bytes), h.namespace, h.claim,
 		       COALESCE(ns.ready, false),
-		       e.storage_id, e.claim, e.posix_uid, e.capacity_bytes, e.generation, e.phase, e.pvc_uid, e.volume_handle, e.revision
+		       e.storage_id, e.claim, e.posix_uid, e.capacity_bytes, e.generation, e.phase, e.pvc_uid, e.volume_handle, e.revision, e.identity_active
 		FROM subjects s
 		JOIN budgets b USING (coder_user_id)
 		JOIN ledger l USING (coder_user_id)
@@ -147,6 +147,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		var requestedBytes *int64
 		var exStorageID, exClaim, exPhase, exPVC, exHandle *string
 		var exPosix, exCapacity, exGen, exRev *int64
+		var exActive *bool
 		var hb model.Budget
 		if err := rows.Scan(&u.UserID, &u.Username, &u.Status, &u.Tier,
 			&hb.CPUMillicores, &hb.MemoryBytes, &hb.GPUStandard, &hb.GPUPremium, &hb.MaxWorkspaces,
@@ -154,7 +155,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
 			&homeUID, &homeGID, &homeProject, &homeRegistered,
 			&homeInitialized, &backupEnabled, &backupFrequency, &backendKind, &storageClass, &csiDriver, &requestedBytes, &homeNamespace, &homeClaim,
-			&u.NamespaceReady, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev); err != nil {
+			&u.NamespaceReady, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{
@@ -248,7 +249,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			u.SSD = &ssd
 		}
 		if exStorageID != nil && *exStorageID != "" {
-			ex := &ExchangeProjection{StorageID: *exStorageID, Claim: derefString(exClaim), PosixUID: int(derefInt64(exPosix)), CapacityBytes: derefInt64(exCapacity), Generation: derefInt64(exGen), Phase: derefString(exPhase), PVCUID: derefString(exPVC), VolumeHandle: derefString(exHandle)}
+			ex := &ExchangeProjection{StorageID: *exStorageID, Claim: derefString(exClaim), PosixUID: int(derefInt64(exPosix)), CapacityBytes: derefInt64(exCapacity), Generation: derefInt64(exGen), Phase: derefString(exPhase), PVCUID: derefString(exPVC), VolumeHandle: derefString(exHandle), FullAccountDisabled: exActive != nil && !*exActive}
 			u.Exchange = ex
 			if exRev != nil && *exRev > ds.Revision {
 				ds.Revision = *exRev

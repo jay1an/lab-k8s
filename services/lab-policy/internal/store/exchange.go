@@ -41,6 +41,10 @@ type ExchangeProjection struct {
 	Phase         string `json:"phase"`
 	PVCUID        string `json:"pvc_uid"`
 	VolumeHandle  string `json:"volume_handle"`
+	// FullAccountDisabled is the explicit inverse of the trusted identity_active
+	// flag. It is false when the fact is absent/unbound; never infer it from
+	// phase, group removal or manual exchange revocation.
+	FullAccountDisabled bool `json:"full_account_disabled"`
 }
 
 type ExchangeRecord struct {
