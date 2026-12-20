@@ -24,7 +24,12 @@ from exchange_lifecycle import NS, check, cmd, create, get, remove
 
 def deploy(work, claim, pv, rotatable=False):
     ca, cert, key = support.make_certs(work)
-    state = support.make_state(work, nc.FIXTURES, life.BINDING['storage_id'],
+    rows = json.loads(Path(nc.FIXTURES).read_text())
+    for phase in ('ready', 'revoked'):
+        rows[0][phase]['exchange'].update(pvc_uid=claim['uid'], volume_handle=pv)
+    fixture = work/'bound.json'
+    fixture.write_text(json.dumps(rows))
+    state = support.make_state(work, fixture, life.BINDING['storage_id'],
                                test_base='https://127.0.0.1:8443')
     ext = work/'ext'
     ext.write_text('subjectAltName=IP:127.0.0.1,DNS:'+NS+'-probe.'+NS+'.svc\n')
