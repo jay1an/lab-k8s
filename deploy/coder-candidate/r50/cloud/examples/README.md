@@ -15,3 +15,12 @@ deliberately omits `auth.json` and `nextcloud-credential.json`; the controlled
 publisher must generate those with `tools/exchange_ctl.py render` into a
 mode-0700 state directory and create the referenced Secrets. Never apply the
 test image or copy a credential into a manifest, user workspace, log, or Git.
+
+`options.production.json` is the reviewed single-account production shape. It
+uses the fixed non-test image digest
+`lab.local/lab-exchange-dav@sha256:5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed`
+and has no test marker. `single-record.json` and `single-expected.json` are the
+paired ready record and independent expected identity/namespace/volume examples.
+They are inputs to the explicit `render-single` / `verify-single` path; the
+default `render` path still requires the two-user fixture. Do not add passwords
+or other credential material to these examples or to generated manifests.

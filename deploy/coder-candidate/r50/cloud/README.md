@@ -4,6 +4,9 @@
 工作区模板、NAS、Nextcloud 生产实例或线上配置改动。服务每人一个单副本 Pod，在本人
 `coder-u-<coder_uuid>` 命名空间挂载本人的 `exchange-<storage_id>` PVC 到 `/data`，
 只提供 HTTPS WebDAV。Nextcloud 只挂一个名为“我的实验文件”的 external storage。
+除原来的双人合成测试入口外，R50-12 增加了显式、默认关闭的单账号 `render-single`/
+`verify-single` 入口，以及只允许精确服务范围的 Nextcloud 应用
+`nextcloud/apps/lab_exchange_dav`。
 
 ## 目录与接口
 
@@ -17,10 +20,16 @@
   verify/refresh/remove；不记录明文凭据。
 - `tools/exchange_revoke.py`：单账号交换区撤权与 DAV 清退编排器；不导入或调用中央
   现场脚本，通过可注入的发布、确认、挂载和 DAV 清退适配器执行重试与回读。
+- `nextcloud/apps/lab_exchange_dav/`：R50-12 的最小 Files External 后端应用，
+  默认关闭、不修改 Nextcloud 核心。它把“单个账号 + 精确服务名/8443/根路径”的
+  本地地址访问限定在受控挂载内；未安装或未添加 scope 时完全不生效。
 - `test-local.sh`：依赖检查、Go 测试、构建、隔离协议与临时 Nextcloud 联调。
 - `tests/fixtures.json`：从共享的两人合成夹具复制；不改中央。
 - `examples/options.{active,disabled}.json` 与 `examples/fixture-nc-1/`：接口和候选
   manifest 样例（样例没有凭据文件，必须由受控发布器生成）。
+- `examples/options.production.json`、`examples/single-record.json`、
+  `examples/single-expected.json`：单账号入口的生产摘要/ready 记录样例；只有
+  `options.production.json` 使用固定的生产镜像摘要，没有测试标记。
 
 ### 固定 URL 与路径
 
@@ -35,7 +44,8 @@ https://exchange-dav-<storage_id>.<namespace>.svc:8443/<nc_uid>/<storage_id>/
 `https://exchange-dav-…:8443/<nc_uid>`，`root` 是 `/<storage_id>`；`service.dav_url`
 与 `nextcloud.host/root` 都在 `verify` 中逐字节检查。不可传 `/`、别的用户根或多级
 根。`host` 含 scheme，对应 R49 plan 的 `webdav` 风格；实际 Nextcloud backend 使用
-`dav`，plan 同时记录 `nextcloud_backend: dav`。
+`dav`，plan 同时记录 `nextcloud_backend: dav`。单账号入口使用下文默认关闭的
+`nextcloud_backend: lab-exchange-dav`，不改变双人兼容入口。
 
 ### Nextcloud 生产接线（试点默认关闭）
 
@@ -59,8 +69,10 @@ https://exchange-dav-<storage_id>.<namespace>.svc:8443/<nc_uid>/<storage_id>/
   `allow_local_address`；现有 OIDC 的条件例外也不能扩大到 DAV。生产启用前必须完成
   一个经评审的**窄范围例外**：只对当前用户固定的 DAV 服务名、只对 Files External
   的 DAV 请求传递 `allow_local_address`（或采用不经过客户端本地地址限制的等价受控
-  设计），并验证其它外部地址仍被拒绝。当前 Nextcloud 34 没有 per-mount/per-host
-  本地地址开关；在该窄范围能力落地并复测前，R50 保持关闭。
+  设计），并验证其它外部地址仍被拒绝。Nextcloud 34 核心没有 per-mount/per-host
+  本地地址开关；R50-12 的最小受控实现是下文的 `lab-exchange-dav` 应用，它默认关闭、
+  只注册一个 Files External 后端、只对精确 allowlist 打开必要请求，不改核心。
+  在该应用未安装、未启用、scope 为空或 scope 不匹配时，R50 仍保持关闭。
 - **密钥轮换与撤销**：TLS 密钥/证书轮换时，用同一内网 CA 重签包含精确 SAN 的新证书，
   更新 TLS Secret 并滚动 DAV，确认 Nextcloud 只信任内网 CA；CA 轮换必须先安装新
   内网 CA、验证新链，再移除旧 CA，不能关闭 TLS 校验。DAV Basic 凭据轮换使用
@@ -71,6 +83,98 @@ https://exchange-dav-<storage_id>.<namespace>.svc:8443/<nc_uid>/<storage_id>/
 
 测试夹具为了回环 Nextcloud 临时设置 `allow_local_remote_servers=true`、临时 CA 和
 本地端口；这些设置只存在于隔离测试，不能复制到生产配置。
+
+### 单账号定点接入（R50-12，默认关闭）
+
+**先核实的 NC34 调用路径**：`OC\Files\Storage\DAV::init()` 用
+`Sabre\DAV\Client` 直接 cURL，供 `stat`/列目录/`mkdir`/`delete`/`move` 使用；
+这条 Sabre 路径没有 Nextcloud 的本地地址检查。`fopen()` 的 GET 和 `uploadFile()`
+的 PUT 则走 `IClientService`，由 `Client::preventLocalAddress()` 在全局
+`allow_local_remote_servers=false` 且没有 per-request
+`nextcloud.allow_local_address=true` 时拒绝本地目标。核心 DAV 后端没有 per-mount/
+per-host 本地地址开关；隔离测试用原生 `dav` 挂载到回环时，读文件直接得到
+`Host "127.0.0.1" violates local access rules`。这里没有可用的原生窄范围开关，
+所以交付最小的 Files External 应用，而不是全局放开。
+
+**显式入口**（只有显式命令才进入；默认 `render` 仍要求双人 fixture）：
+
+```bash
+cd deploy/coder-candidate/r50/cloud
+python3 -IB tools/exchange_ctl.py render-single \
+  --record examples/single-record.json \
+  --expected-binding examples/single-expected.json \
+  --options examples/options.production.json \
+  --out /path/to/private/single-state
+python3 -IB tools/exchange_ctl.py verify-single \
+  --state /path/to/private/single-state \
+  --record examples/single-record.json \
+  --expected-binding examples/single-expected.json
+```
+
+- `render-single` 只接受一份 ready 记录（单个对象或长度为 1 的 fixture 列表），以及
+  一份独立的 expected binding/namespace/exchange。记录/期望必须同时给出完整身份和
+  `pvc_uid`/`volume_handle` 可信卷锚点；空、多条、已撤销、disabled、测试选项、
+  `image_test_only=true`、`test_nextcloud_base_url`、非固定生产摘要、身份/namespace/
+  卷/generation 漂移全部拒绝。不会创建第二个用户，也不会在 plan 中预写未来的
+  pending/revoked 状态；`single-account.json` 只描述当前 active 单账号试点。
+- 单账号生产镜像固定为基础项目中的
+  `lab.local/lab-exchange-dav@sha256:5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed`。
+  只改摘要中的测试 `b…`、浮动 tag 或 `image_test_only` 都会拒绝。
+- `single-account.json` 输出 expected 身份/卷、生产 image、backend、host/root，以及
+  `verify_single`、`nextcloud_apply`、`nextcloud_verify`、`nextcloud_remove`、
+  `revoke`、scope allow/revoke 和 app enable 指令。它不写 password；auth 与
+  `nextcloud-credential.json` 仍只在 mode-0700 状态目录，凭据文件为 mode-0600。
+- 原有双人 `render`/`verify`/`rotate`/`revoke`/`rollback` 保留；单账号 plan 的
+  `rotate` 保留 targeted backend，`revoke` 仍可生成禁用代次并由原有撤权接口使用。
+
+**Nextcloud 应用与默认关闭**：
+
+- 安装仅复制本目录 `nextcloud/apps/lab_exchange_dav` 到 Nextcloud 的 `apps/` 目录，
+  并显式执行 `occ app:enable lab_exchange_dav`；`files_external` 必须已启用。
+  不修改 Nextcloud 核心，不新增路由，不改变 OIDC，不触碰其它应用。
+- 应用默认没有 allowlist（`lab_exchange_dav:list` 为 `[]`），后端 identifier 为
+  `lab-exchange-dav`，仅 Files External 管理员可见。scope 接口：
+
+```bash
+occ lab_exchange_dav:allow --user=nc-1 \
+  --host-url=https://exchange-dav-<sid>.coder-u-<uuid>.svc:8443/nc-1 \
+  --root=/<sid>
+occ lab_exchange_dav:list
+occ lab_exchange_dav:revoke --user=nc-1 \
+  --host-url=https://exchange-dav-<sid>.coder-u-<uuid>.svc:8443/nc-1 \
+  --root=/<sid>
+```
+
+- scope 精确限定：Nextcloud/DAV 用户相同、服务名严格匹配
+  `exchange-dav-<32hex>.coder-u-<uuid>.svc`、端口固定 8443、host path 恰为
+  `/<nc_uid>`、root 恰为 `/<storage_id>`；每个用户最多一个 scope，重复或不同 scope
+  报错。后端在存储构造时再次核对 owner、DAV 用户名、host、root；TLS 必须
+  `secure=true` 且 `verify=true`，不匹配即失败，不会回退到全局本地例外或原始 `dav`。
+- 存储的 Sabre 客户端禁用重定向，只把精确服务名加入 `CURLOPT_NOPROXY`；Nextcloud
+  HTTP 客户端包装只对精确 HTTPS host:8443 + 根路径的请求添加
+  `nextcloud.allow_local_address=true`，禁用重定向、固定使用实例证书 bundle 并保留
+  主机名验证；其它 URL 直接抛错。PSR `sendRequest()` 在该包装上 fail closed，不提供
+  绕过入口。代理环境下只排除这个精确服务名，保留其它代理配置。
+- 删除 Files External mount 时，应用监听 `StorageDeletedEvent` 自动撤销对应 scope；
+  `lab_exchange_dav:revoke` 仍是显式可撤回接口。`nextcloud_external.py apply` 对
+  `nextcloud_backend=lab-exchange-dav` 的 plan 先调用 allow、再创建 mount，创建失败
+  会尽力撤销 scope；`remove` 删除 mount 后再次 revoke（幂等）。应用或命令不存在、
+  scope 不匹配、创建/回读失败都会使 apply 失败，不会退回核心 `dav`。双人 plan 的
+  `nextcloud_backend=dav` 路径保持不变；`nextcloud_external.py verify` 对单账号
+  plan 还核对精确 scope 存在（revoked 时为空）。
+- 隔离测试需要让精确 `.svc` 服务名在无集群 DNS 的临时 Nextcloud 中落到回环。测试
+  专用包装设置 `W4_EXCHANGE_TEST_RESOLVE=<精确host>:8443:127.0.0.1`，应用只接受
+  与当前 scope 的 host/port 完全一致且目标为 127.0.0.1 的值，并把它作为 cURL
+  `CURLOPT_RESOLVE` 提供给 Sabre 和 Nextcloud 客户端。生产环境不得设置这个变量；
+  它不是部署接口，也不放宽 scope。除该隔离解析映射外，测试使用真实 Nextcloud
+  34、真实 Files External 应用、真实 TLS/DAV 与临时 CA，不使用 mock 代替 Nextcloud。
+
+**失败与回退**：安装但未 enable、enable 但 scope 为空、用户/服务/根不匹配、证书
+不受信任、代理错误、重定向或非目标地址均失败；不自动修改 `allow_local_remote_servers`
+或 `verify`。回退顺序为：删除该用户 mount（自动或显式 revoke scope）→ 验证
+`lab_exchange_dav:list` 为空 → 需要时 `occ app:disable lab_exchange_dav` 并移除应用
+目录 → 保留全局 `allow_local_remote_servers=false`。删除 DAV Deployment/Service 与
+PVC 由原有清退流程负责，本应用不删除任何卷或 Nextcloud 用户数据。
 
 ### 严格开关与默认关闭
 
@@ -325,6 +429,8 @@ Secret 尚未投射时只能重试/阻塞，不能卸载或清退。
 python3 -IB -m unittest discover -s tests -p "test_revoke.py" -v
 python3 -IB -m unittest discover -s tests -p "test_http.py" -v
 python3 -IB -m unittest discover -s tests -p "test_nextcloud.py" -v
+python3 -IB -m unittest discover -s tests -p "test_nextcloud_targeted.py" -v
+python3 -IB -m unittest discover -s tests -p "test_single_account.py" -v
 ```
 
 ## 测试
@@ -358,6 +464,17 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   `test_http.py` 另验证编排器中断在途上传且无半成品并停止本地服务；
   `test_nextcloud.py` 用隔离 Nextcloud 验证挂载移除、Documents 保留、全账号停用后
   旧会话失效和另一用户仍可用。
+- `test_single_account.py` 覆盖单账号正例、fixture 单条兼容、CLI 输出无凭据、
+  missing/multiple/revoked 记录、测试选项/禁用/非固定生产摘要、身份/namespace/
+  卷/generation 漂移、`verify-single` 拒绝漂移，以及原有双人入口仍拒绝单条 fixture。
+- `test_nextcloud_targeted.py` 在隔离 Nextcloud 34 中保持
+  `allow_local_remote_servers=false`、`verify=true`：先验证原生 `dav` 挂载被
+  “local access rules”拒绝，再安装并启用 `lab_exchange_dav`，以生产单账号 plan
+  验证真实列目录、上传、下载、无关账号 `nc-2` 不看见、后台 `files:scan`、Web 页面
+  和 WebDAV 请求、代理只排除精确 host、错误证书被拒、非目标地址/错误 port/root
+  被 app 拒绝、删除 mount 后 scope 为空，以及 Documents 和共享库仍可读。测试用临时
+  CA、临时 SQLite、临时 Nextcloud、临时数据目录；只存在测试专用
+  `W4_EXCHANGE_TEST_RESOLVE` 精确 host→回环映射，生产不设置。
 - Go 单测覆盖严格 auth JSON、generation、挂载解析、精确挂载点、COORDINATOR-R50-
   REVIEW-03 的两节点实测行（mount 点改为 `/data`）及卷根反例、`root=/`/`root=/files`
   两种等价格式、来源前后缀/路径混淆/重复 files/多一级/错目录/错 fstype/缺挂载/重复
@@ -369,12 +486,13 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
   读回（目标 <30 秒）；Nextcloud 写 → 工作区侧可见；一个一次性工作区写入进程退出
   后 Nextcloud 仍可读到最后文件；撤销 generation 后旧挂载访问被拒、health 503、删除
   挂载后入口消失、PVC 数据保留；rollback 后重新挂载和读取。
-  临时 Nextcloud 夹具只按测试目的启用 `allow_local_remote_servers`、导入临时 CA 到
-  其信任存储、设置临时 `default_certificates_bundle_path`，并给 PHP 进程加
+  原有双人 Nextcloud 夹具只按测试目的启用 `allow_local_remote_servers`、导入临时 CA
+  到其信任存储、设置临时 `default_certificates_bundle_path`，并给 PHP 进程加
   `curl.cainfo` 后重启；没有设置 `verify=false`，生产 CA 仍需现场配置。该全局本地
-  地址例外只属于隔离夹具，生产必须按上文窄范围方案，不能照搬。实测不在
-  手工 scan 前直接读 Nextcloud 已返回 200，随后 refresh 工具 `files:scan` 为
-  0.25 秒（目标 30 秒）。
+  地址例外只属于原有的双人兼容夹具；R50-12 的定点测试全程保持全局 false，验证的是
+  默认关闭应用和精确 scope，生产不能照搬任何测试全局开关。原有实测中手工 scan 前
+  直接读 Nextcloud 已返回 200，随后 refresh 工具 `files:scan` 为 0.25 秒（目标
+  30 秒）。
 - 当前测试没有真实集群、Longhorn NFS、真实 Nextcloud 数据库/凭据、真实 OIDC、
   跨节点一致性、卷满、备份恢复或生产 CA；`--mountinfo-file` 成功路径是隔离
   mountinfo 夹具，但测试使用中央现场报告记录的两节点 `root=/` +
@@ -407,10 +525,19 @@ Nextcloud 联调；所有测试创建自己的临时证书、SQLite/Nextcloud、
    快照（`rollback` + 重新 apply），但须按当前撤权状态显式决定，不能自动恢复权限。
 3. 该模块默认关闭，旧用户不生成 plan/manifest、不创建 mount；不存在全局开关或
    跨用户总目录。W3 的删除/停机流程仍负责工作区侧 `/exchange` 挂载处理。
+4. R50-12 的 Nextcloud 应用是独立的默认关闭层：先删除 mount 并确认
+   `lab_exchange_dav:list` 为空，再按需 `occ app:disable lab_exchange_dav` 移除应用；
+   始终保持 `allow_local_remote_servers=false`。该回退不删除交换卷、Documents、
+   共享库或 Nextcloud 账号。
 
 ## 未实测范围
 
 真实双节点 Longhorn RWX/NFS、跨节点一致性和刷新、真实 Kubernetes admission/RBAC、
 真实 cloud Pod 标签与 NetworkPolicy 生效、真实 Nextcloud CA/数据库/凭据、真实账号、
 生产卷满/备份恢复/凭据轮换/服务重建、其他 DAV 客户端与浏览器 UI 重排。以上由统筹
-现场验收，不以本模块的合成/回环证据声称通过。
+现场验收，不以本模块的合成/回环证据声称通过。R50-12 的 Nextcloud 应用已在临时
+Nextcloud 34 中真实安装/启用并完成文件操作，但未在真实生产 Nextcloud 上验证签名
+安装、真实集群 DNS、生产代理和真实证书轮换；重定向禁令由代码和 handler 设置保证，
+未在隔离测试中构造实际 302 响应；`sendRequest()` 明确 fail closed，Files External
+当前 GET/PUT 路径不使用它；`W4_EXCHANGE_TEST_RESOLVE` 只是隔离解析映射，生产必须
+为空。

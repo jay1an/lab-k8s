@@ -13,8 +13,10 @@ import os
 import pathlib
 import subprocess
 import time
+import urllib.parse
 
 MOUNT_NAME = "我的实验文件"
+SCOPED_BACKEND = "lab-exchange-dav"
 
 
 class OccError(RuntimeError):
@@ -47,6 +49,24 @@ def _find_for_user(mounts, name, user):
 
 def _global_mounts(occ):
     return _json(occ(["files_external:list", "--output=json"]))
+
+
+def _scopes(occ):
+    return _json(occ(["lab_exchange_dav:list"]))
+
+
+def _pinned_scope(plan, occ):
+    user = _user(plan)
+    host = urllib.parse.urlsplit(plan["nextcloud"]["host"])
+    expected_host = host.netloc + host.path
+    expected_root = plan["nextcloud"]["root"].rstrip("/") + "/"
+    matches = [
+        scope for scope in _scopes(occ)
+        if scope.get("user") == user
+        and scope.get("host") == expected_host
+        and scope.get("root") == expected_root
+    ]
+    return matches
 
 
 def _options(mount):
@@ -95,6 +115,26 @@ def _scan(occ, plan):
     occ(["files:scan", "--path=" + _mount_path(plan)])
 
 
+def _scope_allow(occ, plan):
+    nc = plan["nextcloud"]
+    occ([
+        "lab_exchange_dav:allow",
+        "--user=" + _user(plan),
+        "--host-url=" + nc["host"],
+        "--root=" + nc["root"],
+    ])
+
+
+def _scope_revoke(occ, plan):
+    nc = plan["nextcloud"]
+    occ([
+        "lab_exchange_dav:revoke",
+        "--user=" + _user(plan),
+        "--host-url=" + nc["host"],
+        "--root=" + nc["root"],
+    ])
+
+
 def apply_mount(occ, state):
     state, plan = _load_state(state)
     if plan.get("mode") != "active" or not plan.get("enabled"):
@@ -108,12 +148,17 @@ def apply_mount(occ, state):
         raise OccError("external mount 我的实验文件 already exists; verify or remove it explicitly")
     credential = _credential(state, plan["generation"])
     backend = nc.get("nextcloud_backend") or "dav"
+    scoped = backend == SCOPED_BACKEND
     host = nc.get("host")
     root = nc.get("root")
     if not host or root != "/" + plan["storage_id"]:
         raise OccError("plan host/root do not match the fixed exchange root")
     if nc.get("secure") is not True or nc.get("tls_verify") is not True:
         raise OccError("TLS verification must remain enabled")
+    if scoped:
+        if nc.get("local_access") != "targeted":
+            raise OccError("scoped Nextcloud backend requires targeted local-access plan")
+        _scope_allow(occ, plan)
     args = [
         "files_external:create", MOUNT_NAME, backend, "password::password",
         "--applicable-user=" + user,
@@ -125,7 +170,15 @@ def apply_mount(occ, state):
     ]
     # Do not print or persist this command: the password is an intentional
     # transient argument to the controlled server-side OCC process.
-    occ(args)
+    try:
+        occ(args)
+    except Exception:
+        if scoped:
+            try:
+                _scope_revoke(occ, plan)
+            except Exception:
+                pass
+        raise
     mount = _find_for_user(_global_mounts(occ), MOUNT_NAME, user)
     if not mount:
         raise OccError("created external mount was not found")
@@ -148,8 +201,12 @@ def verify_mount(occ, state):
         mount = _find_for_user(_global_mounts(occ), MOUNT_NAME, _user(plan))
         if mount:
             raise OccError("revoked exchange mount is still present")
+        if ((plan.get("nextcloud") or {}).get("nextcloud_backend") or "dav") == SCOPED_BACKEND:
+            if _pinned_scope(plan, occ):
+                raise OccError("revoked exchange DAV scope is still present")
         return {"ok": True, "mode": "revoked", "mount_present": False}
     user = _user(plan)
+    backend = (plan.get("nextcloud") or {}).get("nextcloud_backend") or "dav"
     mounts = _global_mounts(occ)
     matches = [m for m in mounts if (m.get("mount_point") or "").strip("/") == MOUNT_NAME
                and (m.get("applicable_users") or []) == [user]]
@@ -164,6 +221,12 @@ def verify_mount(occ, state):
         raise OccError("exchange mount must use server-held Basic credentials")
     if "DAV" not in str(mount.get("storage", "")):
         raise OccError("exchange mount must use the Nextcloud DAV storage backend")
+    if backend == SCOPED_BACKEND and "LabExchangeDav" not in str(mount.get("storage", "")):
+        raise OccError("exchange mount must use the scoped LabExchangeDav storage backend")
+    if backend != SCOPED_BACKEND and "LabExchangeDav" in str(mount.get("storage", "")):
+        raise OccError("non-single exchange mount unexpectedly uses the scoped backend")
+    if backend == SCOPED_BACKEND and len(_pinned_scope(plan, occ)) != 1:
+        raise OccError("exchange mount must have exactly one pinned app scope")
     config = mount.get("configuration") or {}
     if config.get("host") != plan["nextcloud"]["host"] or config.get("root") != plan["nextcloud"]["root"]:
         raise OccError("exchange mount host/root do not match the plan")
@@ -190,10 +253,15 @@ def refresh_mount(occ, state):
 
 def remove_mount(occ, state):
     state, plan = _load_state(state)
+    backend = (plan.get("nextcloud") or {}).get("nextcloud_backend") or "dav"
     mount = _find_for_user(_global_mounts(occ), MOUNT_NAME, _user(plan))
     if not mount:
+        if backend == SCOPED_BACKEND:
+            _scope_revoke(occ, plan)
         return {"ok": True, "mount_present": False, "removed": False}
     occ(["files_external:delete", str(mount["mount_id"]), "--yes"])
+    if backend == SCOPED_BACKEND:
+        _scope_revoke(occ, plan)
     if _find_for_user(_global_mounts(occ), MOUNT_NAME, _user(plan)):
         raise OccError("exchange mount is still present after delete")
     return {"ok": True, "mount_present": False, "removed": True}

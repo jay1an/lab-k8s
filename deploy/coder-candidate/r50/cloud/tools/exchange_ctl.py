@@ -16,6 +16,7 @@ import os
 import pathlib
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -27,13 +28,23 @@ except Exception as exc:  # pragma: no cover - dependency check is part of test-
     raise SystemExit("PyYAML is required for manifest rendering: %s" % exc)
 
 SCHEMA = "w4.r50.exchange.plan.v1"
+SINGLE_SCHEMA = "w4.r50.exchange.single-account.v1"
 MOUNT_NAME = "我的实验文件"
 CAPACITY = 10737418240
 STORAGE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 CODER_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 NC_UID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+BINDING_KEYS = {"storage_id", "coder_uuid", "nc_uid", "posix_uid", "enabled", "generation"}
+EXCHANGE_KEYS = {
+    "storage_id", "claim", "posix_uid", "capacity_bytes", "generation",
+    "phase", "pvc_uid", "volume_handle",
+}
 DAV_IMAGE_RE = re.compile(r"^lab\.local/lab-exchange-dav@sha256:[0-9a-f]{64}$")
 TEST_DAV_IMAGE = "lab.local/lab-exchange-dav@sha256:" + "b" * 64
+SINGLE_PRODUCTION_IMAGE = (
+    "lab.local/lab-exchange-dav@sha256:"
+    "5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed"
+)
 COMPUTE_NODE_SELECTOR = {"lab.example/role": "compute"}
 CLOUD_DNS_PEER = {
     "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
@@ -131,6 +142,136 @@ def validate_fixture(entry):
     if not isinstance(ready.get("volume_handle"), str) or not ready["volume_handle"]:
         raise ConfigError("ready.exchange.volume_handle is required for an active service")
     return {"binding": binding, "namespace": ns, "exchange": ready}
+
+
+def load_single_record(path):
+    """Load exactly one controlled ready record (not a two-user fixture)."""
+    try:
+        raw = json.loads(pathlib.Path(path).read_text())
+    except Exception as exc:
+        raise ConfigError("single-account record is unreadable: %s" % exc)
+    if isinstance(raw, list):
+        if len(raw) != 1:
+            raise ConfigError("single-account record must contain exactly one ready record")
+        entry = raw[0]
+    elif isinstance(raw, dict):
+        entry = raw
+    else:
+        raise ConfigError("single-account record must be one JSON object")
+    if not isinstance(entry, dict) or entry.get("mode") not in (None, "ready"):
+        raise ConfigError("single-account record must be a ready record, not a revoked plan")
+    if "revocation" in entry:
+        raise ConfigError("single-account record must not carry a revocation plan")
+    fixture = validate_fixture(entry)
+    if fixture["binding"].get("enabled") is not True:
+        raise ConfigError("single-account record must bind an enabled identity")
+    return fixture
+
+
+def load_expected_binding(path):
+    """Load the independent expected identity, namespace and trusted volume anchor."""
+    try:
+        raw = json.loads(pathlib.Path(path).read_text())
+    except Exception as exc:
+        raise ConfigError("expected binding is unreadable: %s" % exc)
+    if not isinstance(raw, dict):
+        raise ConfigError("expected binding must be one JSON object")
+    if "binding" in raw:
+        binding = raw["binding"]
+        namespace = raw.get("namespace")
+        exchange = raw.get("exchange")
+        if exchange is None and isinstance(raw.get("ready"), dict):
+            exchange = raw["ready"].get("exchange")
+    else:
+        binding = {key: raw.get(key) for key in BINDING_KEYS if key in raw}
+        namespace = raw.get("namespace")
+        exchange = raw.get("exchange")
+        if exchange is None and isinstance(raw.get("ready"), dict):
+            exchange = raw["ready"].get("exchange")
+    if not isinstance(binding, dict) or set(binding) != BINDING_KEYS:
+        raise ConfigError("expected binding must contain exactly the six binding fields")
+    if not isinstance(namespace, str) or not namespace:
+        raise ConfigError("expected binding requires an explicit namespace")
+    if not isinstance(exchange, dict) or set(exchange) != EXCHANGE_KEYS:
+        raise ConfigError("expected binding requires the full trusted ready exchange/volume record")
+    fixture = validate_fixture({"binding": binding, "namespace": namespace, "ready": {"exchange": exchange}})
+    if fixture["binding"].get("enabled") is not True:
+        raise ConfigError("expected binding must be enabled")
+    return fixture
+
+
+def _match_single(record, expected):
+    if record["binding"] != expected["binding"]:
+        raise ConfigError("single-account record binding does not match the independent expected binding")
+    if record["namespace"] != expected["namespace"]:
+        raise ConfigError("single-account record namespace does not match the expected namespace")
+    if record["exchange"] != expected["exchange"]:
+        raise ConfigError("single-account record volume/generation does not match the expected trusted volume")
+    return record
+
+
+def single_options(options_path):
+    options = load_options(options_path)
+    if options["enabled"] is not True:
+        raise ConfigError("single-account render requires options.enabled=true")
+    if options.get("image_test_only") is not False:
+        raise ConfigError("single-account render refuses image_test_only test options")
+    if options.get("test_nextcloud_base_url"):
+        raise ConfigError("single-account render refuses test_nextcloud_base_url")
+    if options.get("image") == TEST_DAV_IMAGE:
+        raise ConfigError("single-account render refuses the synthetic test image")
+    if options.get("image") != SINGLE_PRODUCTION_IMAGE:
+        raise ConfigError("single-account render requires the fixed production image digest")
+    return options
+
+
+def _single_commands(state, record_path, expected_path, plan):
+    tools = pathlib.Path(__file__).resolve().parent
+    state = pathlib.Path(state).resolve()
+    record = pathlib.Path(record_path).resolve()
+    expected = pathlib.Path(expected_path).resolve()
+    py = "python3 -IB "
+    ctl = str(tools / "exchange_ctl.py")
+    nc = str(tools / "nextcloud_external.py")
+    app = str(tools.parent / "nextcloud" / "apps" / "lab_exchange_dav")
+    q = shlex.quote
+    return {
+        "verify_single": py + q(ctl) + " verify-single --state " + q(str(state)) +
+                         " --record " + q(str(record)) + " --expected-binding " + q(str(expected)),
+        "nextcloud_app_install": "install " + q(app) + " as <NEXTCLOUD_ROOT>/apps/lab_exchange_dav, then " +
+                                 "occ app:enable lab_exchange_dav",
+        "nextcloud_app_enable": "occ app:enable lab_exchange_dav",
+        "nextcloud_scope_allow": "occ lab_exchange_dav:allow --user=" + q(plan["binding"]["nc_uid"]) +
+                                 " --host-url=" + q(plan["nextcloud"]["host"]) +
+                                 " --root=" + q(plan["nextcloud"]["root"]),
+        "nextcloud_scope_revoke": "occ lab_exchange_dav:revoke --user=" + q(plan["binding"]["nc_uid"]) +
+                                  " --host-url=" + q(plan["nextcloud"]["host"]) +
+                                  " --root=" + q(plan["nextcloud"]["root"]),
+        "nextcloud_apply": py + q(nc) + " --php <NEXTCLOUD_PHP> --occ <NEXTCLOUD_OCC> apply --state " + q(str(state)),
+        "nextcloud_verify": py + q(nc) + " --php <NEXTCLOUD_PHP> --occ <NEXTCLOUD_OCC> verify --state " + q(str(state)),
+        "nextcloud_remove": py + q(nc) + " --php <NEXTCLOUD_PHP> --occ <NEXTCLOUD_OCC> remove --state " + q(str(state)),
+        "revoke": py + q(ctl) + " revoke --state " + q(str(state)),
+    }
+
+
+def _single_artifact(state, plan, expected, options, record_path, expected_path):
+    return {
+        "schema": SINGLE_SCHEMA,
+        "mode": plan["mode"],
+        "single_account": True,
+        "storage_id": plan["storage_id"],
+        "nc_uid": plan["binding"]["nc_uid"],
+        "namespace": plan["namespace"],
+        "generation": expected["binding"]["generation"],
+        "expected_binding": expected["binding"],
+        "expected_exchange": expected["exchange"],
+        "image": options["image"],
+        "image_test_only": False,
+        "nextcloud_backend": plan["nextcloud"].get("nextcloud_backend"),
+        "nextcloud_host": plan["nextcloud"]["host"],
+        "nextcloud_root": plan["nextcloud"]["root"],
+        "commands": _single_commands(state, record_path, expected_path, plan),
+    }
 
 
 def load_options(path):
@@ -384,7 +525,7 @@ def _write_manifests(out, fixture, options, names, generation):
         (manifest_dir / name).write_text(yaml.safe_dump(obj, sort_keys=False, allow_unicode=True))
 
 
-def _nextcloud_plan(fixture, options, generation, names):
+def _nextcloud_plan(fixture, options, generation, names, single=False):
     binding = fixture["binding"]
     sid = binding["storage_id"]
     canonical_base = _canonical_base(sid, fixture["namespace"], binding["nc_uid"])
@@ -397,7 +538,8 @@ def _nextcloud_plan(fixture, options, generation, names):
     return {
         "name": MOUNT_NAME,
         "backend": "webdav",             # R49 plan vocabulary
-        "nextcloud_backend": "dav",      # installed files_external backend identifier
+        "nextcloud_backend": "lab-exchange-dav" if single else "dav",
+        "local_access": "targeted" if single else "legacy",
         "host": host,
         "root": root,
         "url": host + root + "/",
@@ -417,7 +559,7 @@ def _nextcloud_plan(fixture, options, generation, names):
     }
 
 
-def _write_active(out, fixture, options, names, generation, token):
+def _write_active(out, fixture, options, names, generation, token, single=False):
     _write_private(out / "auth.json", json.dumps({
         "enabled": True, "nc_uid": fixture["binding"]["nc_uid"],
         "storage_id": fixture["binding"]["storage_id"], "generation": generation,
@@ -427,16 +569,16 @@ def _write_active(out, fixture, options, names, generation, token):
         "username": fixture["binding"]["nc_uid"], "password": token, "generation": generation,
     }, indent=2) + "\n")
     _write_manifests(out, fixture, options, names, generation)
-    plan = _base_plan(fixture, options, generation)
+    plan = _base_plan(fixture, options, generation, single=single)
     plan.update({
         "enabled": True, "mode": "active",
         "auth": {"secret": names["auth_secret"], "path": "auth.json", "hash_only": True},
-        "nextcloud": _nextcloud_plan(fixture, options, generation, names),
+        "nextcloud": _nextcloud_plan(fixture, options, generation, names, single=single),
     })
     (out / "plan.json").write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n")
 
 
-def _base_plan(fixture, options, generation):
+def _base_plan(fixture, options, generation, single=False):
     binding = fixture["binding"]
     sid = binding["storage_id"]
     names = {
@@ -457,6 +599,7 @@ def _base_plan(fixture, options, generation):
             "image": options["image"],
             "image_test_only": options["image_test_only"],
             "node_selector": dict(COMPUTE_NODE_SELECTOR),
+            "single_account": single,
             "uid": binding["posix_uid"],
             "replicas": 1,
             "labels": {"app": "lab-exchange-dav", "lab.example/storage-id": sid},
@@ -474,7 +617,9 @@ def _base_plan(fixture, options, generation):
         },
         "nextcloud": {
             "name": MOUNT_NAME,
-            "backend": "webdav", "nextcloud_backend": "dav",
+            "backend": "webdav",
+            "nextcloud_backend": "lab-exchange-dav" if single else "dav",
+            "local_access": "targeted" if single else "legacy",
             "secure": True, "tls_verify": options["tls_verify"],
             "readonly": options["readonly"], "enable_sharing": options["enable_sharing"],
             "filesystem_check_changes": options["filesystem_check_changes"],
@@ -484,6 +629,7 @@ def _base_plan(fixture, options, generation):
         "default_off": True,
         "test_only_backend": bool(options["test_nextcloud_base_url"]),
         "image_test_only": options["image_test_only"],
+        "single_account": single,
     }
 
 
@@ -510,6 +656,94 @@ def render_state(fixture_path, storage_id, options_path, out):
         raise ConfigError("binding.enabled is false")
     _write_active(out, fixture, options, names, binding["generation"], _token())
     return json.loads((out / "plan.json").read_text())
+
+
+def render_single(record_path, expected_path, options_path, out):
+    """Render one explicitly confirmed, default-off single-account pilot state.
+
+    This path accepts exactly one ready record plus an independent expected
+    identity/namespace/volume anchor. It refuses test options, synthetic images,
+    multiple users and future revoked/pending records. No second user is
+    invented.
+    """
+    record = load_single_record(record_path)
+    expected = load_expected_binding(expected_path)
+    _match_single(record, expected)
+    options = single_options(options_path)
+    out = pathlib.Path(out)
+    if out.exists() and any(out.iterdir()):
+        raise ConfigError("state directory must be empty")
+    out.mkdir(parents=True, exist_ok=True, mode=0o700)
+    sid = record["binding"]["storage_id"]
+    names = {
+        "auth_secret": options.get("auth_secret") or ("exchange-dav-auth-" + sid),
+        "tls_secret": options.get("tls_secret") or ("exchange-dav-tls-" + sid),
+    }
+    (out / "options.json").write_text(json.dumps(options, indent=2, ensure_ascii=False) + "\n")
+    _write_active(out, record, options, names, record["binding"]["generation"], _token(), single=True)
+    plan = json.loads((out / "plan.json").read_text())
+    artifact = _single_artifact(out, plan, expected, options, record_path, expected_path)
+    artifact["state"] = str(out.resolve())
+    artifact["record"] = str(pathlib.Path(record_path).resolve())
+    artifact["expected_binding_file"] = str(pathlib.Path(expected_path).resolve())
+    _write_private(out / "single-account.json", json.dumps(artifact, indent=2, ensure_ascii=False) + "\n")
+    return plan
+
+
+def verify_single(state, record_path, expected_path):
+    state = pathlib.Path(state)
+    out = {"ok": False, "checks": [], "errors": []}
+
+    def want(cond, message):
+        if cond:
+            out["checks"].append(message)
+        else:
+            out["errors"].append(message)
+
+    try:
+        record = load_single_record(record_path)
+        expected = load_expected_binding(expected_path)
+        _match_single(record, expected)
+        want(True, "single ready record matches independent expected binding/volume")
+    except Exception as exc:
+        out["errors"].append("single input: " + str(exc))
+        return out
+    try:
+        plan = json.loads((state / "plan.json").read_text())
+        options = single_options(state / "options.json")
+        artifact = json.loads((state / "single-account.json").read_text())
+    except Exception as exc:
+        out["errors"].append("single state unreadable: " + str(exc))
+        return out
+    want(plan.get("single_account") is True, "plan is single-account mode")
+    want(plan.get("mode") in ("active", "revoked"), "single plan is active or revoked, not disabled")
+    want(plan.get("binding") == record["binding"], "plan binding matches the ready record")
+    want(plan.get("exchange") == record["exchange"], "plan exchange/volume matches the ready record")
+    want(plan.get("namespace") == record["namespace"], "plan namespace matches the ready record")
+    want(options.get("enabled") is True, "production options enabled")
+    want(options.get("image_test_only") is False, "production image is not test-marked")
+    want(not options.get("test_nextcloud_base_url"), "production options contain no loopback test base")
+    want(plan.get("service", {}).get("image") == options.get("image"), "plan image equals production options image")
+    want(plan.get("service", {}).get("image_test_only") is False, "plan image is production, not test-only")
+    want(plan.get("nextcloud", {}).get("nextcloud_backend") == "lab-exchange-dav",
+         "single plan selects the targeted Nextcloud backend")
+    want(plan.get("nextcloud", {}).get("local_access") == "targeted",
+         "single plan records targeted local access")
+    want(artifact.get("schema") == SINGLE_SCHEMA, "single-account artifact schema")
+    want(artifact.get("expected_binding") == expected["binding"], "artifact expected binding")
+    want(artifact.get("expected_exchange") == expected["exchange"], "artifact expected volume")
+    want(artifact.get("image") == options["image"], "artifact production image")
+    want(artifact.get("image_test_only") is False, "artifact is not test-only")
+    want("password" not in json.dumps(artifact), "no plaintext password in single-account artifact")
+    base = verify_state(state)
+    out["checks"].extend("state: " + item for item in base.get("checks", []))
+    out["errors"].extend("state: " + item for item in base.get("errors", []))
+    out["mode"] = plan.get("mode")
+    out["generation"] = plan.get("generation")
+    out["storage_id"] = plan.get("storage_id")
+    out["commands"] = artifact.get("commands", {})
+    out["ok"] = not out["errors"]
+    return out
 
 
 def _validate_manifests(out, plan, cloud_namespace, cloud_labels):
@@ -864,7 +1098,8 @@ def rotate_state(state):
     }
     _snapshot(state)
     names = {"auth_secret": plan["service"]["auth_secret"], "tls_secret": plan["service"]["tls_secret"]}
-    _write_active(state, fixture, options, names, generation, _token())
+    _write_active(state, fixture, options, names, generation, _token(),
+                  single=bool(plan.get("single_account")))
     return json.loads((state / "plan.json").read_text())
 
 
@@ -889,6 +1124,7 @@ def revoke_state(state):
         "binding": plan["binding"], "exchange": plan["exchange"],
         "generation": generation,
         "service": plan["service"], "nextcloud": {**plan["nextcloud"], "mode": "disabled", "credential_ref": ""},
+        "single_account": bool(plan.get("single_account")),
         "revocation": {
             "retain_claim": plan["exchange"]["claim"],
             "retain_volume": True,
@@ -938,12 +1174,21 @@ def main(argv=None):
     r.add_argument("--storage-id", required=True)
     r.add_argument("--options")
     r.add_argument("--out", required=True)
+    rs = sub.add_parser("render-single")
+    rs.add_argument("--record", required=True)
+    rs.add_argument("--expected-binding", required=True)
+    rs.add_argument("--options", required=True)
+    rs.add_argument("--out", required=True)
     v = sub.add_parser("verify")
     v.add_argument("--state", required=True)
     v.add_argument("--fixtures")
     v.add_argument("--pvc-json")
     v.add_argument("--pv-json")
     v.add_argument("--cloud-pod-json")
+    vs = sub.add_parser("verify-single")
+    vs.add_argument("--state", required=True)
+    vs.add_argument("--record", required=True)
+    vs.add_argument("--expected-binding", required=True)
     for name in ("rotate", "revoke"):
         p = sub.add_parser(name)
         p.add_argument("--state", required=True)
@@ -954,8 +1199,25 @@ def main(argv=None):
     try:
         if args.command == "render":
             result = render_state(args.fixtures, args.storage_id, args.options, args.out)
+        elif args.command == "render-single":
+            result = render_single(args.record, args.expected_binding, args.options, args.out)
+            artifact = json.loads((pathlib.Path(args.out) / "single-account.json").read_text())
+            print(json.dumps({
+                "ok": True,
+                "mode": result.get("mode"),
+                "generation": result.get("generation"),
+                "storage_id": result.get("storage_id"),
+                "state": artifact["state"],
+                "single_account": str((pathlib.Path(args.out) / "single-account.json").resolve()),
+                "commands": artifact["commands"],
+            }, indent=2, ensure_ascii=False))
+            return 0
         elif args.command == "verify":
             result = verify_state(args.state, args.fixtures, args.pvc_json, args.pv_json, args.cloud_pod_json)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if result["ok"] else 1
+        elif args.command == "verify-single":
+            result = verify_single(args.state, args.record, args.expected_binding)
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0 if result["ok"] else 1
         elif args.command == "rotate":

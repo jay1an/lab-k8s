@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+    <id>lab_exchange_dav</id>
+    <name>Lab Exchange DAV scope</name>
+    <summary>Scoped local-address access for one controlled exchange DAV mount</summary>
+    <description>Adds a default-off Files External WebDAV backend that permits local-address access only for one explicitly allowlisted account, exact exchange service DNS name, port 8443 and root path. It does not enable global local-address access and does not modify Nextcloud core.</description>
+    <version>1.0.0</version>
+    <licence>agpl</licence>
+    <author>Lab</author>
+    <namespace>LabExchangeDav</namespace>
+    <types>
+        <filesystem/>
+    </types>
+    <category>files</category>
+    <category>integration</category>
+    <dependencies>
+        <nextcloud min-version="34" max-version="34"/>
+    </dependencies>
+    <commands>
+        <command>OCA\LabExchangeDav\Command\AllowScope</command>
+        <command>OCA\LabExchangeDav\Command\RevokeScope</command>
+        <command>OCA\LabExchangeDav\Command\ListScopes</command>
+    </commands>
+</info>

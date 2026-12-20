@@ -38,7 +38,7 @@ def free_port():
     return port
 
 
-def make_certs(directory):
+def make_certs(directory, dns_names=()):
     directory = pathlib.Path(directory)
     subprocess.run([
         "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -48,10 +48,13 @@ def make_certs(directory):
         "-addext", "keyUsage=critical,keyCertSign,cRLSign",
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     config = directory / "server.cnf"
+    alt = ["DNS.1=localhost", "IP.1=127.0.0.1"] + [
+        "DNS.%d=%s" % (index + 2, name) for index, name in enumerate(dns_names)
+    ]
     config.write_text(
         "[req]\ndistinguished_name=dn\nreq_extensions=ext\nprompt=no\n"
         "[dn]\nCN=localhost\n[ext]\nsubjectAltName=@alt\n"
-        "[alt]\nDNS.1=localhost\nIP.1=127.0.0.1\n"
+        "[alt]\n" + "\n".join(alt) + "\n"
     )
     subprocess.run([
         "openssl", "req", "-newkey", "rsa:2048", "-nodes",
@@ -65,6 +68,29 @@ def make_certs(directory):
         "-extfile", str(config), "-extensions", "ext",
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return directory / "ca.crt", directory / "server.crt", directory / "server.key"
+
+
+def install_test_resolve(case, hostname):
+    php = case.instance / "php"
+    real = case.instance / "php.real"
+    if not real.exists():
+        php.rename(real)
+    php.write_text(
+        "#!/bin/bash\nset -eu\n"
+        'p=$(dirname "$(realpath "$0")")\n'
+        'export W4_EXCHANGE_TEST_RESOLVE=' + hostname + ':8443:127.0.0.1\n'
+        'exec "$p/php.real" "$@"\n'
+    )
+    php.chmod(0o755)
+
+
+def install_lab_exchange_app(case):
+    source = ROOT / "nextcloud" / "apps" / "lab_exchange_dav"
+    target = case.instance / "nextcloud" / "apps" / "lab_exchange_dav"
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+    case.occ("app:enable", "lab_exchange_dav")
 
 
 def trust_bundle(ca_path, destination):
@@ -106,6 +132,15 @@ def make_state(workdir, fixture_path, storage_id, *, options_path=None, extra_op
                 os.environ.pop("W4_EXCHANGE_TEST_MODE", None)
             else:
                 os.environ["W4_EXCHANGE_TEST_MODE"] = previous
+    return state
+
+
+def make_single_state(workdir, record_path=None, expected_path=None):
+    workdir = pathlib.Path(workdir)
+    record = record_path or (ROOT / "examples" / "single-record.json")
+    expected = expected_path or (ROOT / "examples" / "single-expected.json")
+    state = workdir / "state"
+    ctl.render_single(record, expected, ROOT / "examples" / "options.production.json", state)
     return state
 
 
