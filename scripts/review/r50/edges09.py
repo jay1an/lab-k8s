@@ -15,6 +15,7 @@ import test_revoke
 class Trial(unittest.TestCase):
     def test_replacement(self):
         binding=json.loads((platform/'tests/fixtures.json').read_text())[0]['binding']
+        anchor=json.loads((platform/'tests/anchor-ready.example.json').read_text())
         text=(platform/'tests/state-evidence.example.json').read_text()
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'files'
@@ -25,9 +26,9 @@ class Trial(unittest.TestCase):
                 obs['observed_at']=datetime.datetime.now(datetime.timezone.utc).isoformat()
                 if replacement:
                     with self.assertRaises(stop_evidence.StopEvidenceError):
-                        stop_evidence.validate(obs,binding,path)
+                        stop_evidence.validate(obs,binding,path,anchor=anchor)
                 else:
-                    stop_evidence.validate(obs,binding,path)
+                    stop_evidence.validate(obs,binding,path,anchor=anchor)
 
     def test_purged_replay(self):
         case=test_revoke.ExchangeRevokeTest()

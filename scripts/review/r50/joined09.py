@@ -41,6 +41,13 @@ with ExitStack() as stack:
     for disabled in [False,True,True]:
         sync(issuer,sub,'11111111-1111-4111-8111-111111111111','00000000-0000-0000-0000-000000000065',
              'pvc-00000000-0000-0000-0000-000000000065',observe(disabled))
+    import json
+    import runpy
+    platform=tree/'deploy/platform/exchange_longhorn'
+    fixture=json.loads((platform/'tests/fixtures.json').read_text())[0]
+    fixture['binding']['coder_uuid']='11111111-1111-4111-8111-111111111111'
+    claim=runpy.run_path(str(platform/'contract.py'))['pending_pvc'](fixture,True)
+    (work/'claim').write_text(json.dumps(claim))
     (work/'qa.txt').write_text('''package offboard
 import ("context";"encoding/json";"testing";"os")
 func TestJoinedReplacedVolume(t *testing.T) {
@@ -51,20 +58,34 @@ func TestJoinedReplacedVolume(t *testing.T) {
     _,_=e.Reconcile(context.Background())
     if c.stops!=0 || c.suspends!=0 { t.Errorf("replaced volume stops=%d suspends=%d",c.stops,c.suspends) }
 }
-func TestJoinedDisabled(t *testing.T) {
+func TestJoinedDisabled(t *testing.T) { runDisabled(t,false) }
+func TestJoinedBoundBeforeDisable(t *testing.T) { runDisabled(t,true) }
+func runDisabled(t *testing.T,bound bool) {
     e,k,c,p,_:=newFixture()
     b,err:=os.ReadFile(os.Getenv("JOINED"))
     if err!=nil {t.Fatal(err)}
     if err=json.Unmarshal(b,&p.state.Users[0]);err!=nil {t.Fatal(err)}
+    if bound {
+        pvc,err:=os.ReadFile(os.Getenv("CLAIM"))
+        if err!=nil { t.Fatal(err) }
+        var claim map[string]any
+        if err=json.Unmarshal(pvc,&claim);err!=nil { t.Fatal(err) }
+        meta:=claim["metadata"].(map[string]any)
+        meta["uid"]=p.state.Users[0].Exchange.PVCUID
+        claim["status"]=map[string]any{"phase":"Bound"}
+        claim["spec"].(map[string]any)["volumeName"]=p.state.Users[0].Exchange.VolumeHandle
+        k.pvc=claim
+        t.Log("PVC created at",meta["annotations"].(map[string]any)["lab.example/generation"],"policy now",p.state.Users[0].Exchange.Generation)
+    }
     c.afterStop=func(string){ k.pods=nil }
     statuses,err:=e.Reconcile(context.Background())
+    t.Log("result",err,"stops",c.stops,"suspends",c.suspends)
     if err!=nil {t.Fatal(err)}
-    t.Log("full_account_disabled=true",p.state.Users[0].Status,"stops",c.stops,"suspends",c.suspends,statuses[0].Account.State)
+    t.Log("policy status",p.state.Users[0].Status,"stops",c.stops,"suspends",c.suspends,statuses[0].Account.State)
     if c.suspends!=1 || c.stops!=1 {t.Error("missing account suspension or stop")}
 }''')
-    import json
     runtime=tree/'services/lab-runtime'
     overlay=work/'rt.json'
     overlay.write_text(json.dumps({'Replace':{str(runtime/'internal/offboard/joined_test.go'):str(work/'qa.txt')}}))
     sp.run([root.parent/'tools/go/bin/go','test','-overlay',overlay,'-run','TestJoined','-count=1','-v','./internal/offboard'],
-           cwd=runtime,env=dict(os.environ,JOINED=str(work/'row')),check=True)
+           cwd=runtime,env=dict(os.environ,JOINED=str(work/'row'),CLAIM=str(work/'claim')),check=True)
