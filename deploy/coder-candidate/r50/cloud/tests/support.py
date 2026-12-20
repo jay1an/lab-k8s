@@ -203,6 +203,7 @@ class LocalServiceAdapters:
         self.other_session = other_session
         self.other_user = other_user
         self.mounts = list(mounts or [])
+        self.retired = False
 
     def publish_disabled(self, auth, *, timeout):
         # The local service already reads state/auth.json, which ctl.revoke_state
@@ -256,8 +257,11 @@ class LocalServiceAdapters:
 
     def retire_dav(self, grant, *, timeout):
         self.service.stop()
+        self.retired = True
 
     def confirm_dav_retired(self, grant, *, timeout):
+        if not self.retired:
+            return None
         return {
             "deployment_present": False,
             "service_present": False,

@@ -265,6 +265,21 @@ python3 -IB tools/nextcloud_external.py ... remove --state /tmp/w4-state
 namespace、host/root、mount id 或 full_account 变化都抛 `Conflict` 并停止对新对象
 的写操作；旧 job 不可作用于重新授权后的代次。`timeout` 和 `poll` 控制每步确认窗口。
 
+已完成事件的重复执行先校验锁内 plan/grant/generation/volume/journal 和当前
+read-only 状态（auth disabled、无活跃控制器凭据、mount 不存在、Deployment/Service/
+auth Secret 均不存在且无 Pod 持卷），然后直接返回 complete：不重新发布 Secret、
+不重复删除 mount、不重复清退 DAV、不要求恢复旧密钥。因此即使
+`purge_old_credentials=true` 已清掉快照凭据，同一事件仍可安全重放。若旧凭据已清但
+journal 尚未写 complete（或 DAV 已实际清退而回执丢失），只有当前 DAV 退休证据严格
+成立且 mount 不存在时才从当前状态收尾；DAV 仍可能持卷而旧密钥缺失时抛 `Conflict`，
+不弱化未完成撤权的旧凭据失效证明。替换 mount 或重新授权同样只报冲突、不写新对象。
+
+观测校验同时要求类型严格：`confirm_dav_retired` 的三个存在标志必须是显式布尔
+`false`，`pods_holding_claim` 必须是非布尔整数 `0`；`confirm_disabled` 的副本计数
+必须是非布尔整数、旧凭据状态必须覆盖全部期望副本；`confirm_account_disabled` 的
+`disabled`、旧会话状态和对照状态也做严格类型/取值检查。缺失字段、`null`/未知值、
+额外未知字段、读取异常或超时都不能确认为完成。
+
 默认 `purge_old_credentials=false`，保留显式 generation 快照以支持受控回退；活跃
 `nextcloud-credential.json` 已由 `revoke_state` 删除，DAV auth Secret 由清退适配器
 删除。最终下线可显式传 `purge_old_credentials=true`，清掉快照中的旧

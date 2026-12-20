@@ -305,6 +305,8 @@ def _check_disabled_evidence(evidence, expected_auth):
         return None
     if not isinstance(evidence, dict):
         raise Conflict("published Secret evidence is malformed")
+    if set(evidence) - {"secret_auth", "desired_replicas", "ready_replicas", "old_credential_statuses"}:
+        return None
     secret_auth = evidence.get("secret_auth")
     if secret_auth is not None:
         if _identity_fields(secret_auth) != _identity_fields(expected_auth):
@@ -318,7 +320,7 @@ def _check_disabled_evidence(evidence, expected_auth):
         return None
     if ready != desired or not isinstance(statuses, list) or len(statuses) != ready:
         return None
-    if not all(status in (401, 403) for status in statuses):
+    if not all(type(status) is int and status in (401, 403) for status in statuses):
         return None
     return evidence
 
@@ -328,9 +330,15 @@ def _check_account_evidence(evidence):
         return None
     if not isinstance(evidence, dict) or evidence.get("disabled") is not True:
         return None
-    statuses = evidence.get("old_session_statuses")
-    if not isinstance(statuses, list) or not statuses or not all(status in (401, 403) for status in statuses):
+    if set(evidence) - {"disabled", "old_session_statuses", "other_session_status"}:
         return None
+    statuses = evidence.get("old_session_statuses")
+    if (not isinstance(statuses, list) or not statuses
+            or not all(type(status) is int and status in (401, 403) for status in statuses)):
+        return None
+    if "other_session_status" in evidence:
+        if type(evidence["other_session_status"]) is not int:
+            return None
     if "other_session_status" in evidence and evidence["other_session_status"] not in (200, 207):
         raise Conflict("control user/session was affected by account disable")
     return evidence
@@ -344,12 +352,23 @@ def _mount_state(mounts, grant):
         if not isinstance(mount, dict) or mount.get("mount_id") is None:
             raise Conflict("Nextcloud mount record is malformed")
         mount_id = str(mount["mount_id"])
-        named = str(mount.get("mount_point") or "").strip("/") == NAME
+        mount_point = mount.get("mount_point")
+        if not isinstance(mount_point, str):
+            raise Conflict("Nextcloud mount point is not a string")
+        named = mount_point.strip("/") == NAME
         users = mount.get("applicable_users") or []
         groups = mount.get("applicable_groups") or []
+        if not isinstance(users, list) or not isinstance(groups, list):
+            raise Conflict("Nextcloud mount users/groups are not lists")
+        if any(not isinstance(user, str) for user in users) or any(not isinstance(group, str) for group in groups):
+            raise Conflict("Nextcloud mount users/groups contain non-strings")
         if mount_id == grant["mount_id"]:
             target_seen += 1
-            config = mount.get("configuration") or {}
+            config = mount.get("configuration")
+            if not isinstance(config, dict):
+                raise Conflict("Nextcloud mount configuration is malformed")
+            if not isinstance(mount.get("storage"), str):
+                raise Conflict("Nextcloud mount storage type is malformed")
             if (not named or users != [grant["nc_uid"]] or groups
                     or config.get("host") != grant["host"] or config.get("root") != grant["root"]
                     or "DAV" not in str(mount.get("storage", ""))):
@@ -372,9 +391,11 @@ def _retired_evidence(evidence):
     required = ("deployment_present", "service_present", "auth_secret_present", "pods_holding_claim")
     if any(key not in evidence for key in required):
         return None
-    if evidence["deployment_present"] or evidence["service_present"] or evidence["auth_secret_present"]:
+    if set(evidence) - set(required):
         return None
-    if evidence["pods_holding_claim"] != 0:
+    if any(evidence[key] is not False for key in required[:3]):
+        return None
+    if type(evidence["pods_holding_claim"]) is not int or evidence["pods_holding_claim"] != 0:
         return None
     return evidence
 
@@ -434,7 +455,6 @@ def revoke(state, generation, mount_id, adapters, ctl, *, full_account=False,
             raise Conflict("another revocation is holding the exchange lock") from None
         plan = _load_plan(state)
         _plan_matches(plan, grant)
-        old = _load_old_credential(state, grant, old_credential)
         job = _load_or_create_job(journal, grant)
         if job.get("phase") == "complete" and plan.get("mode") == "active":
             raise Conflict("completed revocation is stale against an active reauthorization")
@@ -456,6 +476,91 @@ def revoke(state, generation, mount_id, adapters, ctl, *, full_account=False,
             _plan_matches(current, grant)
             return current
 
+        def current_mount():
+            return _mount_state(adapters.list_mounts(timeout=timeout), grant)
+
+        def current_retired():
+            return _retired_evidence(adapters.confirm_dav_retired(grant, timeout=timeout))
+
+        def wait_retired():
+            return _wait(
+                lambda remaining: _retired_evidence(
+                    adapters.confirm_dav_retired(grant, timeout=remaining)
+                ), timeout, poll, sleep)
+
+        def purge_credentials():
+            if (state / "nextcloud-credential.json").exists():
+                raise Conflict("active Nextcloud credential remains after retirement")
+            if purge_old_credentials:
+                job["credential_snapshots_purged"] = _purge_snapshot_credentials(state)
+            confirmed("credentials_cleared")
+
+        def account_if_required():
+            if not full_account:
+                return
+            if "account_disabled" in job["confirmed"]:
+                return
+            record("pending", "account_disable")
+            adapters.disable_account(grant["nc_uid"], timeout=timeout)
+            observed = _wait(
+                lambda remaining: _check_account_evidence(
+                    adapters.confirm_account_disabled(grant["nc_uid"], timeout=remaining)
+                ), timeout, poll, sleep)
+            if not _check_account_evidence(observed):
+                raise Conflict("account disable was not confirmed")
+            confirmed("account_disabled")
+
+        def finish_if_retired(current_plan):
+            if current_plan.get("mode") != "revoked":
+                return None
+            try:
+                mount_now = current_mount()
+                retired_now = current_retired()
+            except Conflict:
+                raise
+            except Exception:
+                return None
+            if mount_now != "absent" or not _retired_evidence(retired_now):
+                return None
+            _load_auth(state, grant)
+            if (state / "nextcloud-credential.json").exists():
+                raise Conflict("active Nextcloud credential remains after retirement")
+            account_if_required()
+            purge_credentials()
+            confirmed("mount_removed")
+            confirmed("dav_retired")
+            record("complete", "done")
+            return job
+
+        # A completed event is replayed from its journal and current read-only
+        # state.  Old controller credentials may already have been purged; no
+        # publish, delete or retire call and no old-secret requirement is made.
+        if job.get("phase") == "complete":
+            if plan.get("mode") != "revoked":
+                raise Conflict("completed revocation is not in the revoked state")
+            _load_auth(state, grant)
+            if (state / "nextcloud-credential.json").exists():
+                raise Conflict("active Nextcloud credential exists on a completed revocation")
+            if current_mount() != "absent":
+                raise Conflict("mount still present or replaced on a completed revocation")
+            try:
+                retired = wait_retired()
+            except Exception:
+                retired = None
+            if not _retired_evidence(retired):
+                raise Conflict("completed DAV retirement cannot be confirmed from current state")
+            if purge_old_credentials:
+                purge_credentials()
+            return job
+
+        # If DAV is already truly retired, an incomplete job can finish from
+        # current state without old credentials: no Service/Pod can accept them.
+        # This covers both a lost retirement receipt and a crash after purge.
+        finished = finish_if_retired(plan)
+        if finished is not None:
+            return finished
+        old = None
+
         for delay in (0, *delays):
             if delay:
                 sleep(delay)
@@ -471,6 +576,12 @@ def revoke(state, generation, mount_id, adapters, ctl, *, full_account=False,
                 auth = _load_auth(state, grant)
                 if (state / "nextcloud-credential.json").exists():
                     raise Conflict("active Nextcloud credential still exists after revoke")
+
+                finished = finish_if_retired(current)
+                if finished is not None:
+                    return finished
+                if old is None:
+                    old = _load_old_credential(state, grant, old_credential)
 
                 if full_account:
                     record("pending", "account_disable")

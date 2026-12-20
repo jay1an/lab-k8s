@@ -48,6 +48,7 @@ class FakeAdapters:
         self.retired = False
         self.retire_calls = []
         self.retired_evidence = None
+        self.retire_receipt_lost = 0
 
     def publish_disabled(self, auth, *, timeout):
         self.events.append("publish")
@@ -125,6 +126,9 @@ class FakeAdapters:
 
     def confirm_dav_retired(self, grant, *, timeout):
         self.events.append("confirm_retire")
+        if self.retire_receipt_lost > 0:
+            self.retire_receipt_lost -= 1
+            return None
         if self.retired_evidence is not None:
             return copy.deepcopy(self.retired_evidence)
         if not self.retired:
@@ -292,6 +296,112 @@ class ExchangeRevokeTest(unittest.TestCase):
         self.assertFalse((self.state / "snapshots" / "generation-1" / "nextcloud-credential.json").exists())
         self.assertFalse((self.state / "snapshots" / "generation-1" / "auth.json").exists())
         self.assertGreaterEqual(job.get("credential_snapshots_purged", 0), 2)
+
+    def test_purged_complete_replay_is_idempotent_without_old_key(self):
+        self.run_revoke(purge_old_credentials=True)
+        self.adapters.events.clear()
+        job = self.run_revoke(purge_old_credentials=True)
+        self.assertEqual(job["phase"], "complete")
+        self.assertEqual(len(self.adapters.retire_calls), 1)
+        self.assertNotIn("publish", self.adapters.events)
+        self.assertNotIn("delete", self.adapters.events)
+        self.assertNotIn("retire", self.adapters.events)
+
+    def test_incomplete_retired_job_finishes_after_purge_without_old_key(self):
+        self.run_revoke(purge_old_credentials=True)
+        journal = self.state / "exchange-revoke-1.json"
+        job = json.loads(journal.read_text())
+        job["phase"] = "pending"
+        job["pending_step"] = "credential_cleanup"
+        journal.write_text(json.dumps(job))
+        self.adapters.events.clear()
+        resumed = self.run_revoke(purge_old_credentials=True)
+        self.assertEqual(resumed["phase"], "complete")
+        self.assertEqual(len(self.adapters.retire_calls), 1)
+        self.assertNotIn("publish", self.adapters.events)
+        self.assertNotIn("delete", self.adapters.events)
+        self.assertNotIn("retire", self.adapters.events)
+
+    def test_lost_retirement_receipt_resumes_from_current_state(self):
+        self.adapters.retire_receipt_lost = 100000
+        with self.assertRaises(support.revoke.RevokeIncomplete):
+            self.run_revoke(timeout=0.02, delays=())
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [42])
+        self.assertEqual(len(self.adapters.retire_calls), 1)
+        self.adapters.retire_receipt_lost = 0
+        self.adapters.events.clear()
+        job = self.run_revoke()
+        self.assertEqual(job["phase"], "complete")
+        self.assertEqual(len(self.adapters.retire_calls), 1)
+        self.assertNotIn("publish", self.adapters.events)
+        self.assertNotIn("delete", self.adapters.events)
+        self.assertNotIn("retire", self.adapters.events)
+
+    def test_replaced_mount_after_complete_is_a_conflict_not_deleted(self):
+        self.run_revoke()
+        self.adapters.mounts.append(mount(self.plan, 43))
+        self.adapters.events.clear()
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [42, 43])
+        self.assertNotIn("delete", self.adapters.events)
+        self.assertNotIn("retire", self.adapters.events)
+
+    def test_unknown_retired_evidence_is_not_confirmed(self):
+        self.assertFalse(support.revoke._retired_evidence({
+            "deployment_present": None,
+            "service_present": None,
+            "auth_secret_present": None,
+            "pods_holding_claim": 0,
+        }))
+        self.assertFalse(support.revoke._retired_evidence({
+            "deployment_present": False,
+            "service_present": False,
+            "auth_secret_present": False,
+            "pods_holding_claim": False,
+        }))
+        self.assertFalse(support.revoke._retired_evidence({
+            "deployment_present": False,
+            "service_present": False,
+            "auth_secret_present": False,
+            "pods_holding_claim": 0,
+            "unknown": True,
+        }))
+
+    def test_unknown_or_boolean_evidence_is_not_confirmed(self):
+        self.assertIsNone(support.revoke._check_account_evidence({
+            "disabled": 1, "old_session_statuses": [401],
+        }))
+        self.assertIsNone(support.revoke._check_account_evidence({
+            "disabled": True, "old_session_statuses": [True],
+        }))
+        self.assertIsNone(support.revoke._check_account_evidence({
+            "disabled": True, "old_session_statuses": [401], "unknown": True,
+        }))
+
+    def test_completed_event_does_not_touch_reauthorization(self):
+        self.run_revoke()
+        support.ctl.rollback_state(self.state, 1)
+        support.ctl.rotate_state(self.state)
+        self.adapters.events.clear()
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke()
+        self.assertEqual(self.adapters.events, [])
+        self.assertEqual([m["mount_id"] for m in self.adapters.mounts], [42])
+
+    def test_purged_incomplete_with_live_dav_requires_proof(self):
+        self.run_revoke(purge_old_credentials=True)
+        journal = self.state / "exchange-revoke-1.json"
+        job = json.loads(journal.read_text())
+        job["phase"] = "pending"
+        journal.write_text(json.dumps(job))
+        self.adapters.retired = False
+        self.adapters.events.clear()
+        with self.assertRaises(support.revoke.Conflict):
+            self.run_revoke(purge_old_credentials=True)
+        self.assertNotIn("publish", self.adapters.events)
+        self.assertNotIn("delete", self.adapters.events)
+        self.assertNotIn("retire", self.adapters.events)
 
 
 if __name__ == "__main__":
