@@ -250,3 +250,50 @@ func exchangeProjectionJSON(p *store.ExchangeProjection) map[string]any {
 		"capacity_bytes": p.CapacityBytes, "generation": p.Generation, "phase": p.Phase,
 		"pvc_uid": p.PVCUID, "volume_handle": p.VolumeHandle}
 }
+
+type exchangeStateResponse struct {
+	StorageID      string                       `json:"storage_id"`
+	CoderUUID      string                       `json:"coder_uuid"`
+	Issuer         string                       `json:"issuer"`
+	Subject        string                       `json:"subject"`
+	NCUID          string                       `json:"nc_uid"`
+	PosixUID       int                          `json:"posix_uid"`
+	Enabled        bool                         `json:"enabled"`
+	Generation     int64                        `json:"generation"`
+	Phase          string                       `json:"phase"`
+	Claim          string                       `json:"claim"`
+	Namespace      string                       `json:"namespace"`
+	PVCUID         string                       `json:"pvc_uid"`
+	VolumeHandle   string                       `json:"volume_handle"`
+	IdentityActive bool                         `json:"identity_active"`
+	GroupPresent   bool                         `json:"group_present"`
+	ManualRevoked  bool                         `json:"manual_revoked"`
+	Revocation     store.ExchangeRevocationFact `json:"revocation"`
+}
+
+// handleExchangeState serves the permission-limited revocation fact and
+// readback state. Desired-state remains the source of delivery truth; this is
+// the same binding row with explicit account/group/manual facts.
+func (s *Server) handleExchangeState(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	storageID := r.PathValue("storage_id")
+	if !regexpStorageID(storageID) {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid storage_id"))
+		return
+	}
+	rec, err := s.Store.GetExchangeRecordByStorageID(r.Context(), storageID)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	if rec == nil {
+		writeErr(w, r, model.NewError(model.CodeNotFound, "exchange binding not found"))
+		return
+	}
+	writeJSON(w, http.StatusOK, exchangeStateResponse{
+		StorageID: rec.StorageID, CoderUUID: rec.CoderUUID.String(), Issuer: rec.Issuer, Subject: rec.Subject,
+		NCUID: rec.NCUID, PosixUID: rec.PosixUID, Enabled: rec.Enabled, Generation: rec.Generation, Phase: rec.Phase,
+		Claim: rec.Claim, Namespace: rec.Namespace, PVCUID: rec.PVCUID, VolumeHandle: rec.VolumeHandle,
+		IdentityActive: rec.IdentityActive, GroupPresent: rec.GroupPresent, ManualRevoked: rec.ManualRevoked,
+		Revocation: rec.Revocation(),
+	})
+}

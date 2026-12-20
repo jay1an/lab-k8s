@@ -111,6 +111,7 @@ func (s *Server) InternalHandler() http.Handler {
 	mux.HandleFunc("POST /internal/v1/runtime/observations", s.service("runtime", "storage")(s.handleObservations))
 	mux.HandleFunc("POST /internal/v1/storage/exchange/observations", s.service("storage")(s.handleExchangeObservation))
 	mux.HandleFunc("POST /internal/v1/storage/exchange/status", s.service("exchange-sync")(s.handleExchangeStatus))
+	mux.HandleFunc("GET /internal/v1/storage/exchange/bindings/{storage_id}", s.service("runtime", "storage", "exchange-sync")(s.handleExchangeState))
 	mux.HandleFunc("POST /internal/v1/storage/exchange/{storage_id}/restore", s.service("exchange-restore")(s.handleExchangeRestore))
 	mux.HandleFunc("POST /internal/v1/workspaces/admit", s.service("provisioner")(s.handleAdmit))
 	mux.HandleFunc("POST /internal/v1/workspaces/{workspace_id}/binding", s.service("provisioner")(s.handleRegisterBinding))

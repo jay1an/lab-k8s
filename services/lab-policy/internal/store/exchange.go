@@ -168,6 +168,63 @@ func (s *PG) GetExchangeRecord(ctx context.Context, id uuid.UUID) (*ExchangeReco
 	return s.exchangeByCoder(ctx, nil, id)
 }
 
+// GetExchangeRecordByStorageID returns the full server-side record. It is
+// used by the permission-limited revocation-fact reader and the single-account
+// synchronizer.
+func (s *PG) GetExchangeRecordByStorageID(ctx context.Context, storageID string) (*ExchangeRecord, error) {
+	if !exchangeStorageRE.MatchString(storageID) {
+		return nil, model.NewError(model.CodeValidationFailed, "storage_id must be 32 lowercase hex")
+	}
+	return s.exchangeByStorage(ctx, nil, storageID)
+}
+
+// GetExchangeRecordByIssuerSubject performs an exact trusted-issuer+subject
+// lookup. It is deliberately not a username/email search.
+func (s *PG) GetExchangeRecordByIssuerSubject(ctx context.Context, issuer, subject string) (*ExchangeRecord, error) {
+	if strings.TrimSpace(issuer) == "" || strings.TrimSpace(subject) == "" {
+		return nil, model.NewError(model.CodeValidationFailed, "issuer and subject are required")
+	}
+	return scanExchangeRecord(s.pool.QueryRow(ctx, `SELECT `+exchangeCols+` FROM exchange_bindings WHERE issuer=$1 AND subject=$2`, issuer, subject))
+}
+
+// ExchangeRevocationFact is the permission-limited, read-only fact consumed by
+// downstream workers. It is derived from the same binding row as desired-state.
+type ExchangeRevocationFact struct {
+	Revoked             bool   `json:"revoked"`
+	FullAccountDisabled bool   `json:"full_account_disabled"`
+	AccountDisabled     bool   `json:"account_disabled"`
+	GroupRemoved        bool   `json:"group_removed"`
+	ManualRevoked       bool   `json:"manual_revoked"`
+	Scope               string `json:"scope"`
+}
+
+// Revocation derives the fact without creating a second source of truth.
+func (r *ExchangeRecord) Revocation() ExchangeRevocationFact {
+	if r == nil {
+		return ExchangeRevocationFact{}
+	}
+	fact := ExchangeRevocationFact{
+		Revoked:             !r.Enabled || r.Phase == "revoked",
+		FullAccountDisabled: !r.IdentityActive,
+		AccountDisabled:     !r.IdentityActive,
+		GroupRemoved:        !r.GroupPresent,
+		ManualRevoked:       r.ManualRevoked,
+	}
+	switch {
+	case !r.IdentityActive:
+		fact.Scope = "full_account"
+	case !r.GroupPresent:
+		fact.Scope = "group"
+	case r.ManualRevoked:
+		fact.Scope = "manual"
+	case fact.Revoked:
+		fact.Scope = "revoked"
+	default:
+		fact.Scope = "none"
+	}
+	return fact
+}
+
 func (s *PG) ListExchangeBindings(ctx context.Context) ([]ExchangeBinding, error) {
 	rows, err := s.pool.Query(ctx, `SELECT storage_id,coder_user_id,nc_uid,posix_uid,enabled,generation FROM exchange_bindings ORDER BY storage_id`)
 	if err != nil {
