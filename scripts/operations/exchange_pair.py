@@ -22,7 +22,7 @@ from exchange_trial_web import nc, support
 from exchange_lifecycle import NS, check, cmd, create, get, remove
 
 
-def deploy(work, claim, pv):
+def deploy(work, claim, pv, rotatable=False):
     ca, cert, key = support.make_certs(work)
     state = support.make_state(work, nc.FIXTURES, life.BINDING['storage_id'],
                                test_base='https://127.0.0.1:8443')
@@ -40,7 +40,7 @@ def deploy(work, claim, pv):
     vol, auth, tls = spec['volumes']
     check(vol['persistentVolumeClaim']['claimName'] == claim['name'], 'claim')
     for v, files in [(auth, {'auth.json':state/'auth.json'}), (tls, {'tls.crt':cert,'tls.key':key})]:
-        secret = dict(apiVersion='v1',kind='Secret',immutable=True,
+        secret = dict(apiVersion='v1',kind='Secret',immutable=not (rotatable and v is auth),
                       metadata=dict(name=v['secret']['secretName'],namespace=NS),
                       stringData={k:p.read_text() for k,p in files.items()})
         result = sp.run(['kubectl','-n',NS,'create','-f','-'], input=json.dumps(secret).encode(),
@@ -162,7 +162,7 @@ with Path('/exchange/work.bin').open('xb') as f: f.write(p.read_bytes()[::-1])
     remove('pod','workspace',uid)
 
 
-def main(exercise=verify):
+def main(exercise=verify, rotatable=False):
     print('Disposable trial',NS)
     namespace=create(dict(apiVersion='v1',kind='Namespace',metadata=dict(name=NS,labels={
         **life.TRIAL,'pod-security.kubernetes.io/enforce':'restricted'})))
@@ -195,7 +195,7 @@ def main(exercise=verify):
         life.can('create','pods',False)
         print('PASS bootstrap verified 0700 UID 31011 and publisher revoked')
         with tempfile.TemporaryDirectory(dir='/dev/shm') as tmp:
-            pod,service = deploy(Path(tmp),claim,pv)
+            pod,service = deploy(Path(tmp),claim,pv,rotatable)
             exercise(pod,service,claim)
     finally:
         try:

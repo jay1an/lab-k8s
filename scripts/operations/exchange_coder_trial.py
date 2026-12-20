@@ -108,9 +108,9 @@ def server(stack):
     token=result.json()['session_token']
     s.headers['Coder-Session-Token']=token
     home=stack.enter_context(tempfile.TemporaryDirectory(dir='/dev/shm'))
-    def cli(*args):
+    def cli(*args,session=token):
         run=sp.run([PACK/'bin/coder',*args],env=dict(HOME=home,PATH='/usr/bin:/bin',CODER_URL=url,
-                   CODER_SESSION_TOKEN=token,NO_PROXY='*'),capture_output=True,text=True,timeout=155)
+                   CODER_SESSION_TOKEN=session,NO_PROXY='*'),capture_output=True,text=True,timeout=155)
         if run.returncode:
             raise RuntimeError('trial Coder CLI '+args[0])
     cli('list')
