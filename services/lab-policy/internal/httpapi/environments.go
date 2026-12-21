@@ -422,7 +422,7 @@ type versionCreate struct {
 func (s *Server) validateCreationOptions(ctx context.Context, opts []model.CreationOption) error {
 	seen := map[string]bool{}
 	for _, o := range opts {
-		if o.Pool != model.PoolGPUStandard && o.Pool != model.PoolGPUPremium {
+		if o.Pool != model.PoolCPU && o.Pool != model.PoolGPUStandard && o.Pool != model.PoolGPUPremium {
 			return fmt.Errorf("invalid creation pool")
 		}
 		if strings.TrimSpace(o.TemplateSlug) == "" || strings.TrimSpace(o.CoderEnvironmentValue) == "" {
