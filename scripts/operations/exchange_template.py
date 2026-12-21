@@ -44,7 +44,7 @@ def build():
     return out.getvalue()
 
 
-def stage(token,body,old=old,marker=marker,name='lab-cpu-small',prefix='r50-pilot-'):
+def stage(token,body,old=old,marker=marker,name='lab-cpu-small',prefix='r50-pilot-', existing_exchange=False):
     s=requests.Session()
     s.trust_env=False
     s.headers['Coder-Session-Token']=token
@@ -65,7 +65,7 @@ def stage(token,body,old=old,marker=marker,name='lab-cpu-small',prefix='r50-pilo
     vid=old['new_version']
     job=api('templateversions/'+vid)['job']
     inputs=values(vid)
-    require('enable_exchange' not in inputs and inputs['coder_access_host']=='coder.lab.apple1ab.site','baseline')
+    require(inputs.get('enable_exchange')==('true' if existing_exchange else None) and inputs['coder_access_host']=='coder.lab.apple1ab.site','baseline')
     inputs['enable_exchange']='true'
     sha=hashlib.sha256(body).hexdigest()
     if not marker.exists():

@@ -38,7 +38,7 @@ def transfer(remove=False):
 
 def terminal(s,b,action):
     agent,=[a for resource in b['resources'] for a in resource.get('agents') or [] if a['status']=='connected']
-    command=f"cd /exchange/{name} && echo '{digest(probe)}  probe.py' | sha256sum -c - && python -B probe.py {action} {name} {digest(wheel)}"
+    command=f"cd /exchange/{name} && echo '{digest(probe)}  {probe.name}' | sha256sum -c - && python -B {probe.name} {action} {name} {digest(wheel)}"
     query=urllib.parse.urlencode(dict(height='24',width='120',reconnect=str(uuid.uuid4()),command=command))
     cookie='; '.join(c.name+'='+c.value for c in s.cookies if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site'))
     req=dict(cookie=cookie,marker='R53_PASS_'+action,url='wss://coder.lab.apple1ab.site/api/v2/workspaceagents/'+agent['id']+'/pty?'+query)
@@ -63,28 +63,29 @@ def transition(s,b,mode):
         time.sleep(2)
     raise SystemExit('timeout')
 
-with w.login(w.a) as s:
-    s.headers['X-CSRF-Token']=w.unquote(next(c.value for c in s.cookies if c.name=='csrf_token'))
-    b=w.read(s)
-    require(b['template_version_id']==json.loads(r.marker(r.cpu).read_text())['id'],'template')
-    mode=sys.argv[1]
-    if mode=='seed':
-        require(not state.exists() and b['status']=='running','pilot')
-        record['id']=b['id']
-        record['pod']=w.pods()[0]['metadata']['uid']
-        state.write_text(json.dumps(record))
-        transfer()
-    require(b['id']==record['id'],'changed build')
-    if mode=='install':
-        terminal(s,b,mode)
-        transition(s,b,'stop')
-    if mode=='verify':
-        if b['status']=='stopped':
-            b=transition(s,b,'start')
-        require(w.pods()[0]['metadata']['uid']!=record['pod'],'same pod')
-        terminal(s,b,'recheck')
-        terminal(s,b,'clean')
-        transfer(True)
-        k('-n',w.ns,'exec',w.pods()[0]['metadata']['name'],'-c','dev','--','rmdir','/exchange/'+name)
-        transition(s,b,'stop')
-        state.rename(state.with_name(name+'-done.json'))
+if __name__=='__main__':
+    with w.login(w.a) as s:
+        s.headers['X-CSRF-Token']=w.unquote(next(c.value for c in s.cookies if c.name=='csrf_token'))
+        b=w.read(s)
+        require(b['template_version_id']==json.loads(r.marker(r.cpu).read_text())['id'],'template')
+        mode=sys.argv[1]
+        if mode=='seed':
+            require(not state.exists() and b['status']=='running','pilot')
+            record['id']=b['id']
+            record['pod']=w.pods()[0]['metadata']['uid']
+            state.write_text(json.dumps(record))
+            transfer()
+        require(b['id']==record['id'],'changed build')
+        if mode=='install':
+            terminal(s,b,mode)
+            transition(s,b,'stop')
+        if mode=='verify':
+            if b['status']=='stopped':
+                b=transition(s,b,'start')
+            require(w.pods()[0]['metadata']['uid']!=record['pod'],'same pod')
+            terminal(s,b,'recheck')
+            terminal(s,b,'clean')
+            transfer(True)
+            k('-n',w.ns,'exec',w.pods()[0]['metadata']['name'],'-c','dev','--','rmdir','/exchange/'+name)
+            transition(s,b,'stop')
+            state.rename(state.with_name(name+'-done.json'))

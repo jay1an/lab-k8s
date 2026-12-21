@@ -55,7 +55,7 @@ def quota(op,enable):
 def grant(s,admin):
     require(api(s,P+'/gpu-types')['tiers']['standard']['available']>=1,'busy')
     if 'request' not in state:
-        require(not api(s,P+'/me')['grants'],'unexpected existing grants')
+        require(all(row.get('revoked_at') or row.get('state')=='EXPIRED' for row in api(s,P+'/me')['grants']),'unexpected existing grants')
         req=post(s,P+'/requests',dict(pool='gpu-standard',gpu_tier='standard',gpu_count=1,duration_seconds=3600,reason=name))
         require(req['subject_id']==owner and req['spec']['gpu_standard']==1,'request')
         save(request=req['id'])

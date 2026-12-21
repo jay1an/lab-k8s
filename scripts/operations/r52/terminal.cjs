@@ -19,6 +19,7 @@ let output = '';
 const timer = setTimeout(() => { ws.terminate(); process.exitCode = 1; }, 90000);
 ws.on('message', data => {
   output = (output + data.toString()).slice(-8192);
+  const failure=output.match(/R53_ERROR_[a-z]+_[a-zA-Z]+/); if (failure) {console.error(failure[0]);clearTimeout(timer);process.exitCode=1;ws.terminate();return;}
   if (output.includes(input.marker)) {
     clearTimeout(timer);
     console.log(JSON.stringify({ pty_command_executed: true, home: input.home, tls_verified: true }));
