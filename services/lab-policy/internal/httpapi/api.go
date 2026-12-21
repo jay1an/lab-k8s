@@ -64,7 +64,11 @@ type Server struct {
 	CoderAppHostname string
 	Logger           *slog.Logger
 	ExchangeEnabled  bool
-	Now              func() time.Time
+	// WorkspaceImagesCatalog is the publish-stage-generated non-sensitive
+	// catalog input for GET /workspace-images. Empty falls back to the trusted
+	// Policy catalog plus public Coder parameters (no image addresses).
+	WorkspaceImagesCatalog string
+	Now                    func() time.Time
 }
 
 type ctxKey int

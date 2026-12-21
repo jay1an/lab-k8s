@@ -19,6 +19,28 @@ tags:
   - name: admin-image-requests
   - name: gpu-types
 paths:
+  /workspace-images:
+    get:
+      tags: [environments]
+      operationId: listWorkspaceImages
+      summary: Authenticated read-only approved base-image choices for workspace creation
+      description: |
+        Only approved, active template versions with digest-pinned audited image
+        mappings and public environment options are returned. The unique key is
+        template_slug + environment. This endpoint does not grant quota, reveal
+        image addresses, credentials, or template variable values.
+      responses:
+        '200':
+          description: Approved choices (empty items when none are available)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/WorkspaceImageOption' } }
+        '401': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
   /gpu-types:
     get:
       tags: [gpu-types]
@@ -263,6 +285,20 @@ components:
         message: { type: string }
         request_id: { type: string }
         details: { type: object, additionalProperties: true }
+    WorkspaceImageOption:
+      type: object
+      additionalProperties: false
+      required: [template_slug, template_version_id, environment, label, pool, default, jupyter, gpu_type_ids, max_gpu_cards]
+      properties:
+        template_slug: { type: string, minLength: 1, maxLength: 200 }
+        template_version_id: { type: string, format: uuid }
+        environment: { type: string, minLength: 1, maxLength: 200 }
+        label: { type: string, minLength: 1, maxLength: 80, description: Short Chinese display label }
+        pool: { type: string, enum: [cpu, gpu-standard, gpu-premium] }
+        default: { type: boolean }
+        jupyter: { type: boolean }
+        gpu_type_ids: { type: array, items: { type: string } }
+        max_gpu_cards: { type: integer, minimum: 0, maximum: 16 }
     GPUType:
       type: object
       required: [type_id, vendor, product_name, memory_bytes, whole_card, capacity_known, available]

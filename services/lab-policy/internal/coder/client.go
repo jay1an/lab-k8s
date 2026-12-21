@@ -62,6 +62,39 @@ type TemplateVersion struct {
 	TemplateID uuid.UUID `json:"template_id"`
 }
 
+// Template is the read-only template identity and its trusted active version.
+type Template struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	ActiveVersionID uuid.UUID `json:"active_version_id"`
+}
+
+// RichParameter is the public rich-parameter metadata. Options are values, not
+// template variables or credentials.
+type RichParameter struct {
+	Name         string   `json:"name"`
+	DisplayName  string   `json:"display_name"`
+	Type         string   `json:"type"`
+	DefaultValue string   `json:"default_value"`
+	Default      string   `json:"default"`
+	Options      []string `json:"options"`
+}
+
+// TemplateVariable is returned only to the publish-stage catalog generator. It
+// is not exposed by the member API.
+type TemplateVariable struct {
+	Name      string `json:"name"`
+	Value     string `json:"value"`
+	Sensitive bool   `json:"sensitive"`
+}
+
+// CatalogReader is an optional read-only Coder surface used by the workspace
+// image catalog. Keeping it separate preserves the older Verifier fakes.
+type CatalogReader interface {
+	Template(ctx context.Context, id uuid.UUID) (Template, error)
+	TemplateVersionRichParameters(ctx context.Context, id uuid.UUID) ([]RichParameter, error)
+}
+
 // Parameter is one resolved rich parameter of a build.
 type Parameter struct {
 	Name  string `json:"name"`
@@ -175,6 +208,70 @@ func (c *Client) TemplateVersion(ctx context.Context, id uuid.UUID) (TemplateVer
 		return TemplateVersion{}, err
 	}
 	return tv, nil
+}
+
+// Template reads the active version marker from Coder; it is read-only.
+func (c *Client) Template(ctx context.Context, id uuid.UUID) (Template, error) {
+	var t Template
+	if err := c.get(ctx, "/api/v2/templates/"+id.String(), c.serviceToken, &t); err != nil {
+		return Template{}, err
+	}
+	return t, nil
+}
+
+// TemplateVersionRichParameters reads public parameter metadata. It never
+// reads template variable values.
+func (c *Client) TemplateVersionRichParameters(ctx context.Context, id uuid.UUID) ([]RichParameter, error) {
+	var raw []struct {
+		Name         string          `json:"name"`
+		DisplayName  string          `json:"display_name"`
+		Type         string          `json:"type"`
+		DefaultValue string          `json:"default_value"`
+		Default      string          `json:"default"`
+		Options      json.RawMessage `json:"options"`
+	}
+	if err := c.get(ctx, "/api/v2/templateversions/"+id.String()+"/rich-parameters", c.serviceToken, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]RichParameter, 0, len(raw))
+	for _, r := range raw {
+		p := RichParameter{Name: r.Name, DisplayName: r.DisplayName, Type: r.Type, DefaultValue: r.DefaultValue, Default: r.Default}
+		if p.DefaultValue == "" {
+			p.DefaultValue = r.Default
+		}
+		if len(r.Options) > 0 && string(r.Options) != "null" {
+			var asStrings []string
+			if json.Unmarshal(r.Options, &asStrings) == nil {
+				p.Options = asStrings
+			} else {
+				var objs []struct {
+					Name  string `json:"name"`
+					Value string `json:"value"`
+				}
+				if json.Unmarshal(r.Options, &objs) == nil {
+					for _, o := range objs {
+						if o.Value != "" {
+							p.Options = append(p.Options, o.Value)
+						} else if o.Name != "" {
+							p.Options = append(p.Options, o.Name)
+						}
+					}
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// TemplateVersionVariables is used only by the publish-stage generator. The
+// caller must refuse sensitive entries; the member endpoint never calls it.
+func (c *Client) TemplateVersionVariables(ctx context.Context, id uuid.UUID) ([]TemplateVariable, error) {
+	var rows []TemplateVariable
+	if err := c.get(ctx, "/api/v2/templateversions/"+id.String()+"/variables", c.serviceToken, &rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // BuildParameters returns the resolved rich parameters of a build. The policy

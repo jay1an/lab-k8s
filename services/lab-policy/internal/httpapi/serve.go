@@ -45,6 +45,7 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("POST /api/v2/lab/platform/me/ssd/sync", s.public(s.handleRequestMySSDSync))
 	mux.HandleFunc("GET /api/v2/lab/platform/pools", s.public(s.handlePools))
 	mux.HandleFunc("GET /api/v2/lab/platform/gpu-types", s.public(s.handleListGPUTypes))
+	mux.HandleFunc("GET /api/v2/lab/platform/workspace-images", s.public(s.handleListWorkspaceImages))
 	mux.HandleFunc("GET /api/v2/lab/platform/environments", s.public(s.handleListEnvironments))
 	mux.HandleFunc("GET /api/v2/lab/platform/environments/{environment_id}", s.public(s.handleGetEnvironment))
 	mux.HandleFunc("GET /api/v2/lab/platform/image-requests", s.public(s.handleListMyImageRequests))

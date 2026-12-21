@@ -428,11 +428,20 @@ func (s *Server) validateCreationOptions(ctx context.Context, opts []model.Creat
 		if strings.TrimSpace(o.TemplateSlug) == "" || strings.TrimSpace(o.CoderEnvironmentValue) == "" {
 			return fmt.Errorf("template slug and coder environment value are required")
 		}
-		if len(o.GPUTypeIDs) == 0 {
-			return fmt.Errorf("creation option requires a GPU type")
-		}
-		if o.MaxGPUCards != nil && (*o.MaxGPUCards < 0 || *o.MaxGPUCards > 16) {
-			return fmt.Errorf("creation option max_gpu_cards out of range")
+		if o.Pool == model.PoolCPU {
+			if len(o.GPUTypeIDs) != 0 {
+				return fmt.Errorf("CPU creation option must not declare a GPU type")
+			}
+			if o.MaxGPUCards != nil && *o.MaxGPUCards != 0 {
+				return fmt.Errorf("CPU creation option max_gpu_cards must be zero")
+			}
+		} else {
+			if len(o.GPUTypeIDs) == 0 {
+				return fmt.Errorf("creation option requires a GPU type")
+			}
+			if o.MaxGPUCards != nil && (*o.MaxGPUCards < 0 || *o.MaxGPUCards > 16) {
+				return fmt.Errorf("creation option max_gpu_cards out of range")
+			}
 		}
 		key := string(o.Pool) + "/" + o.TemplateSlug
 		if seen[key] {

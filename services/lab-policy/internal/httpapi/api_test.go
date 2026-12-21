@@ -37,6 +37,13 @@ type fakeCoder struct {
 	builds    map[uuid.UUID]coder.Build
 	params    map[uuid.UUID][]coder.Parameter
 	templates map[uuid.UUID]coder.TemplateVersion
+	// R53: optional read-only catalog fixtures. Tests that do not set them
+	// keep all older fake behaviour unchanged.
+	templateCatalog map[uuid.UUID]coder.Template
+	richParams      map[uuid.UUID][]coder.RichParameter
+	templateVars    map[uuid.UUID][]coder.TemplateVariable
+	templateErrors  map[uuid.UUID]error
+	richErrors      map[uuid.UUID]error
 }
 
 func (f *fakeCoder) ValidateSession(ctx context.Context, token string) (coder.User, error) {
@@ -69,6 +76,37 @@ func (f *fakeCoder) TemplateVersion(ctx context.Context, id uuid.UUID) (coder.Te
 		return coder.TemplateVersion{}, coder.ErrNotFound
 	}
 	return tv, nil
+}
+func (f *fakeCoder) Template(ctx context.Context, id uuid.UUID) (coder.Template, error) {
+	if f.templateErrors != nil {
+		if err := f.templateErrors[id]; err != nil {
+			return coder.Template{}, err
+		}
+	}
+	if f.templateCatalog != nil {
+		if t, ok := f.templateCatalog[id]; ok {
+			return t, nil
+		}
+	}
+	for _, tv := range f.templates {
+		if tv.TemplateID == id {
+			return coder.Template{ID: id, ActiveVersionID: tv.ID}, nil
+		}
+	}
+	return coder.Template{}, coder.ErrNotFound
+}
+func (f *fakeCoder) TemplateVersionRichParameters(ctx context.Context, id uuid.UUID) ([]coder.RichParameter, error) {
+	if f.richErrors != nil {
+		if err := f.richErrors[id]; err != nil {
+			return nil, err
+		}
+	}
+	if f.richParams != nil {
+		if p, ok := f.richParams[id]; ok {
+			return p, nil
+		}
+	}
+	return []coder.RichParameter{}, nil
 }
 func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.Parameter, error) {
 	p, ok := f.params[id]
@@ -117,7 +155,9 @@ func newEnv(t *testing.T) *env {
 	}
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	fc := &fakeCoder{sessions: map[string]coder.User{}, ws: map[uuid.UUID]coder.Workspace{},
-		builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}, templates: map[uuid.UUID]coder.TemplateVersion{}}
+		builds: map[uuid.UUID]coder.Build{}, params: map[uuid.UUID][]coder.Parameter{}, templates: map[uuid.UUID]coder.TemplateVersion{},
+		templateCatalog: map[uuid.UUID]coder.Template{}, richParams: map[uuid.UUID][]coder.RichParameter{}, templateVars: map[uuid.UUID][]coder.TemplateVariable{},
+		templateErrors: map[uuid.UUID]error{}, richErrors: map[uuid.UUID]error{}}
 	s := &httpapi.Server{
 		Store: st, Coder: fc,
 		Tokens:                map[string]string{runtimeToken: "runtime", storageToken: "storage", provisionerToken: "provisioner"},
