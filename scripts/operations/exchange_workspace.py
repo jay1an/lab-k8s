@@ -85,7 +85,12 @@ def trial(s):
         for _ in range(85):
             current=read(s)
             require(current['id']==started['id'] and current['template_version_id']==version['id'],'changed build')
-            require(current['job']['status'] not in ('failed','canceled'),'start failed, inspect Coder job')
+            if current['job']['status'] in ('failed','canceled'):
+                print('Pilot build failed',started['id'])
+                logs=api(s,'/api/v2/workspacebuilds/'+started['id']+'/logs')
+                if any('volume-claim-binding' in line['output'] and claim in line['output'] for line in logs):
+                    raise SystemExit('Runtime denied the pilot exchange claim')
+                raise SystemExit('start failed, inspect Coder job')
             if current['status']=='running' and any(agent['status']=='connected'
                     for r in current['resources'] for agent in r.get('agents') or []):
                 pod,=pods()
@@ -96,7 +101,7 @@ def trial(s):
     finally:
         current=read(s)
         require(current['id']==started['id'],'another build has taken over')
-        if current['status']!='stopped' and (current['status']!='failed' or pods()):
+        if current['status']!='stopped':
             stop=api(s,route+'/builds',dict(transition='stop'))
             for _ in range(75):
                 current=read(s)
@@ -107,6 +112,15 @@ def trial(s):
                 time.sleep(2)
             else:
                 raise SystemExit('stop timeout')
+            for _ in range(40):
+                usage=api(s,'/api/v2/lab/platform/me')['usage']
+                if all(usage[row][key]==0 for row in ('usage','reserved')
+                       for key in ('cpu_millicores','memory_bytes','workspaces')):
+                    print('PASS pilot capacity released')
+                    break
+                time.sleep(3)
+            else:
+                raise SystemExit('pilot capacity not released after stop')
 
 
 if __name__=='__main__':

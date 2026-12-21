@@ -1,0 +1,47 @@
+package admission
+
+import (
+	"lab.example.org/lab-runtime/internal/decision"
+	"lab.example.org/lab-runtime/internal/project"
+	"testing"
+)
+
+func TestCentralHomeExchange17(t *testing.T) {
+	for _, mode := range []string{"ready", "ssd-enabled", "pending", "revoked", "missing", "wrong-generation", "foreign"} {
+		t.Run(mode, func(t *testing.T) {
+			c := r50Constraints("ready")
+			c.HomeClaim = "home-585608cacffb4ccda426cec3c4d5dd6e"
+			c.HomeUID, c.HomeGID = 31011, 31011
+			c.VolumeClaims = []string{c.HomeClaim}
+			c.PublicVolumeClaims = []string{"datasets", "models"}
+			w := r50Workload(t, "ready", "/exchange", false, map[string]any{
+				project.StorageIDLabel: c.Exchange.StorageID, project.ExchangeGenerationLabel: "1"})
+			w.Kind = "Deployment"
+			w.Strategy = "Recreate"
+			w.PodSpec.Volumes = append(w.PodSpec.Volumes, map[string]any{"name": "home", "persistentVolumeClaim": map[string]any{"claimName": c.HomeClaim}})
+			dev := &w.PodSpec.Containers[0]
+			dev.VolumeMounts = append(dev.VolumeMounts, VolumeMount{Name: "home", MountPath: "/home/dev"})
+			switch mode {
+			case "ssd-enabled":
+				c.SSD = &decision.SSDMount{Claim: "ssd-trial"}
+				c.VolumeClaims = append(c.VolumeClaims, c.SSD.Claim)
+			case "pending", "revoked":
+				c.Exchange.Phase = mode
+			case "wrong-generation":
+				c.Exchange.Generation++
+			case "missing":
+				c.Exchange = nil
+			case "foreign":
+				c.Exchange.Claim = "exchange-22222222222222222222222222222222"
+			}
+			v := StaticViolations(w, c)
+			if mode == "ready" || mode == "ssd-enabled" {
+				if len(v) > 0 {
+					t.Fatalf("valid combined request denied: %v", v)
+				}
+			} else if len(v) == 0 {
+				t.Fatal("unexpected allow")
+			}
+		})
+	}
+}
