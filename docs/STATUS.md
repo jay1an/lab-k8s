@@ -2,6 +2,7 @@
 
 更新 2026-12-21（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
+[R52 单卡实训](reports/COORDINATOR-R52-GPU.md) T4 训练、Cloud 下载、停机释放与模型恢复通过。首次 18.88 秒，重启 51.81 秒。公共库为空，NAS 训练和浏览器交互待验。
 [R51 启动优化](reports/COORDINATOR-R51-STARTUP.md) 已上线。最终 CPU 冷启动 20.29、21.45 秒。密集启停遇到存储退避时仍可能超过 30 秒。
 
 
