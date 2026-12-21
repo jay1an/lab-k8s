@@ -180,6 +180,9 @@ type Controller struct {
 	// controlled Home initialization Pod (registered UID/GID, no privilege).
 	HomeInitImage          string
 	WorkspacePublicGateway string
+	// ExchangeDAVImage is the trusted DAV image used by the never-created
+	// scan to prove a resident DAV chain. Empty disables this exclusion.
+	ExchangeDAVImage string
 	// ExchangeOffboard is an explicit single-account opt-in executor. Nil keeps
 	// the default-off legacy controller behaviour.
 	ExchangeOffboard *offboard.Executor
@@ -621,6 +624,13 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			managedNS[user.Namespace] = true
 		}
 	}
+	type unattributedObject struct {
+		kind      string
+		namespace string
+		object    map[string]any
+	}
+	var unattributed []unattributedObject
+	var managedDeployments, managedReplicasets []map[string]any
 	controllersByWS := map[string][]string{}
 	for _, kind := range controllerKinds {
 		objects, err := c.Client.ListObjects(ctx, kind.resource, "", "")
@@ -637,9 +647,15 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			if !managedNS[namespace] {
 				continue
 			}
+			if kind.label == "deployments" {
+				managedDeployments = append(managedDeployments, object)
+			}
+			if kind.label == "replicasets" {
+				managedReplicasets = append(managedReplicasets, object)
+			}
 			wsID := objectWorkspaceID(object)
 			if wsID == "" {
-				unattributedByNS[namespace]++
+				unattributed = append(unattributed, unattributedObject{kind: kind.label, namespace: namespace, object: object})
 				continue
 			}
 			controllersByWS[wsID] = append(controllersByWS[wsID], kind.label+"/"+name)
@@ -663,7 +679,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			}
 			wsID := objectWorkspaceID(object)
 			if wsID == "" {
-				unattributedByNS[namespace]++
+				unattributed = append(unattributed, unattributedObject{kind: kind.label, namespace: namespace, object: object})
 				continue
 			}
 			jobsByWS[wsID] = append(jobsByWS[wsID], kind.label+"/"+name)
@@ -682,8 +698,15 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 			if managed && c.isCompletedHomeInitPod(ctx, pod, user) {
 				continue
 			}
-			unattributedByNS[namespace]++
+			unattributed = append(unattributed, unattributedObject{kind: "pods", namespace: namespace, object: pod})
 		}
+	}
+	trustedDAV := c.trustedDAVObjects(namespaces, managedDeployments, managedReplicasets, pods)
+	for _, item := range unattributed {
+		if trustedDAV[davObjectKey(item.kind, item.namespace, item.object)] {
+			continue
+		}
+		unattributedByNS[item.namespace]++
 	}
 	for namespace, count := range unattributedByNS {
 		if count > 0 {

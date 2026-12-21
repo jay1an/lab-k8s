@@ -214,6 +214,7 @@ func run() error {
 		LonghornNamespace:      cfg.longhornNamespace,
 		HomeInitImage:          cfg.homeInitImage,
 		WorkspacePublicGateway: cfg.workspacePublicGateway,
+		ExchangeDAVImage:       cfg.exchangeDAVImage,
 		ExchangeOffboard:       offboardExecutor,
 	}
 

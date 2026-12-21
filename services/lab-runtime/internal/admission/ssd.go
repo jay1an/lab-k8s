@@ -47,16 +47,9 @@ func ssdViolations(w *Workload, c decision.Constraints) []Violation {
 				}
 				continue
 			}
-			allowed := false
-			for _, other := range c.VolumeClaims {
-				if claim == other {
-					allowed = true
-					break
-				}
-			}
-			if !allowed {
-				add(RuleVolumeClaim, field, "claim %q is not bound to this workspace", claim)
-			}
+			// Other approved claims (Home, Exchange, public) are checked by
+			// the centralized StaticViolations allowlist. Only SSD-specific
+			// rules run here.
 		}
 	}
 	if !viaSSD {

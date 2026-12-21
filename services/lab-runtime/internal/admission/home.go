@@ -23,24 +23,10 @@ func homeViolations(w *Workload, c decision.Constraints) []Violation {
 		if claim == c.HomeClaim {
 			found = true
 		}
-		if pvc != nil && claim != "" && claim != c.HomeClaim {
-			allowed := false
-			for _, other := range c.VolumeClaims {
-				if claim == other {
-					allowed = true
-				}
-			}
-			// Public datasets/models are approved through the separate
-			// server-controlled public_volume_claims, never the general list.
-			for _, other := range c.PublicVolumeClaims {
-				if claim == other {
-					allowed = true
-				}
-			}
-			if !allowed {
-				add(RuleVolumeClaim, fmt.Sprintf("spec.volumes[%d]", i), "claim %q is not bound to this workspace", claim)
-			}
-		}
+		// General exact-claim approval is centralized in StaticViolations,
+		// which includes Home, optional SSD, Exchange and public claims.
+		_ = i
+		_ = pvc
 	}
 	if !found {
 		add(RuleVolumeClaim, "spec.volumes", "the owner's Home claim %q must be mounted", c.HomeClaim)
