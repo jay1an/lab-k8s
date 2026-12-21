@@ -19,8 +19,9 @@ export function poolFromQuery(value: string | null): WorkspacePool {
   return value === 'cpu' || value === 'gpu-premium' ? value : 'gpu-standard'
 }
 
-function keyOf(templateSlug: string, environment: string): string {
-  return `${templateSlug}\u0000${environment}`
+/** Composite identity. The environment alone is not unique across templates. */
+export function choiceIdentity(templateSlug: string, environment: string): string {
+  return JSON.stringify([templateSlug, environment])
 }
 
 function validImage(item: WorkspaceImage): boolean {
@@ -42,7 +43,7 @@ export function dedupeWorkspaceImages(items: WorkspaceImage[]): WorkspaceImage[]
   const seen = new Map<string, WorkspaceImage>()
   for (const item of items) {
     if (!validImage(item)) continue
-    const key = keyOf(item.template_slug, item.environment)
+    const key = choiceIdentity(item.template_slug, item.environment)
     const previous = seen.get(key)
     if (!previous || (item.default && !previous.default)) seen.set(key, item)
   }
@@ -57,8 +58,8 @@ export function workspaceImageChoices(
   return dedupeWorkspaceImages(items)
     .filter((item) => item.pool === pool && (pool === 'cpu' || item.gpu_type_ids.includes(typeId)))
     .map((item) => ({
-      key: keyOf(item.template_slug, item.environment),
-      value: item.environment,
+      key: choiceIdentity(item.template_slug, item.environment),
+      value: choiceIdentity(item.template_slug, item.environment),
       pool,
       templateSlug: item.template_slug,
       environment: item.environment,
@@ -96,12 +97,12 @@ export function legacyChoices(
         if (option.pool !== pool) continue
         if (pool !== 'cpu' && !option.gpu_type_ids.includes(typeId)) continue
         if (!option.template_slug || !option.coder_environment_value) continue
-        const key = keyOf(option.template_slug, option.coder_environment_value)
+        const key = choiceIdentity(option.template_slug, option.coder_environment_value)
         const legacySingleCard = option.pool === 'gpu-standard' && option.template_slug === 'lab-gpu-t4'
         const maxGpuCards = option.max_gpu_cards ?? (legacySingleCard ? 1 : 0)
         const candidate: WorkspaceChoice = {
           key,
-          value: version.version_id,
+          value: key,
           pool,
           templateSlug: option.template_slug,
           environment: option.coder_environment_value,

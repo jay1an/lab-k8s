@@ -7,7 +7,7 @@ import type { Environment, GPUTierAvailability, GPUType, WorkspaceImage } from "
 import { r15Client } from "../api/r15-adapter";
 import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
-import { formatBytes, formatDateTime } from "../lib/format";
+import { formatBytes } from "../lib/format";
 import { cpuCreationBlocker, poolAccess } from "../lib/pool_access";
 import {
   buildWorkspaceUrl,
@@ -34,7 +34,7 @@ export function WorkspaceCreatePage() {
   const pool = poolFromQuery(params.get("pool"));
   const client = r15Client(api);
   const [typeId, setTypeId] = useState("");
-  const [environmentValue, setEnvironmentValue] = useState("");
+  const [choiceValue, setChoiceValue] = useState("");
   const [gpuCount, setGpuCount] = useState(1);
   const previousPool = useRef(pool);
 
@@ -115,7 +115,7 @@ export function WorkspaceCreatePage() {
     () => (pool === "cpu" ? choices : choices.filter((choice) => choice.maxGpuCards >= effectiveCount)),
     [choices, pool, effectiveCount],
   );
-  const selectedChoice = selectableChoices.find((choice) => choice.value === environmentValue) ?? null;
+  const selectedChoice = selectableChoices.find((choice) => choice.value === choiceValue) ?? null;
   const defaultChoices = selectableChoices.filter((choice) => choice.default);
   const autoChoice = selectableChoices.length === 1
     ? selectableChoices[0]
@@ -129,12 +129,17 @@ export function WorkspaceCreatePage() {
 
   const cpuPool = me?.pools.find((item) => item.id === "cpu");
   const cpuBlocker = pool === "cpu" ? cpuCreationBlocker(me, cpuPool) : null;
+  const cpuBlockerAction = cpuBlocker?.includes("个人盘")
+    ? <Link className="btn btn-small btn-secondary" to="/storage">查看个人磁盘</Link>
+    : cpuBlocker?.includes("审批")
+      ? <Link className="btn btn-small btn-secondary" to="/requests/new?pool=cpu">申请</Link>
+      : undefined;
 
   useEffect(() => {
     if (previousPool.current === pool) return;
     previousPool.current = pool;
     setTypeId("");
-    setEnvironmentValue("");
+    setChoiceValue("");
     setGpuCount(1);
   }, [pool]);
 
@@ -146,7 +151,7 @@ export function WorkspaceCreatePage() {
   }, [pool, modelSignature, autoModelId]);
 
   useEffect(() => {
-    setEnvironmentValue((current) => {
+    setChoiceValue((current) => {
       if (current && selectableChoices.some((choice) => choice.value === current)) return current;
       return autoValue;
     });
@@ -158,7 +163,7 @@ export function WorkspaceCreatePage() {
     nextParams.set("pool", next);
     setParams(nextParams, { replace: true });
     setTypeId("");
-    setEnvironmentValue("");
+    setChoiceValue("");
     setGpuCount(1);
   };
 
@@ -170,26 +175,26 @@ export function WorkspaceCreatePage() {
     const model = models.find((type) => type.type_id === value);
     if (value && (!model || blocked(model))) {
       setTypeId("");
-      setEnvironmentValue("");
+      setChoiceValue("");
       setGpuCount(1);
       return;
     }
     setTypeId(value);
-    setEnvironmentValue("");
+    setChoiceValue("");
     setGpuCount(1);
   };
 
-  const chooseEnvironment = (value: string) => {
+  const chooseChoice = (value: string) => {
     if (!value) {
-      setEnvironmentValue("");
+      setChoiceValue("");
       return;
     }
     const choice = choices.find((item) => item.value === value);
     if (!choice || (pool !== "cpu" && choice.maxGpuCards < effectiveCount)) {
-      setEnvironmentValue("");
+      setChoiceValue("");
       return;
     }
-    setEnvironmentValue(value);
+    setChoiceValue(value);
   };
 
   const canCreate = pool === "cpu"
@@ -256,7 +261,7 @@ export function WorkspaceCreatePage() {
     return (
       <>
         {header}
-        {cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区">{cpuBlocker}</Alert> : null}
+        {cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert> : null}
         {cpuBlocker ? <button className="btn btn-primary" disabled>在 Coder 中创建</button> : <a className="btn btn-primary" href="/templates">在 Coder 中创建</a>}
       </>
     );
@@ -266,21 +271,19 @@ export function WorkspaceCreatePage() {
     return (
       <>
         {header}
-        {cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区">{cpuBlocker}</Alert> : null}
+        {cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert> : null}
         <Section title="环境">
-          {choices.length === 0 ? <Alert tone="warning" title="没有可用基础环境">当前没有已审核的可用基础环境。</Alert> : null}
+          {choices.length === 0 ? <Alert tone="warning" title="没有可用基础环境">当前没有可用基础环境。</Alert> : null}
           <div className="form-grid">
             <Field label="基础环境" required>
-              <select value={selectedChoice?.value ?? ""} onChange={(event) => chooseEnvironment(event.target.value)} disabled={choices.length === 0}>
-                <option value="">{choices.length === 0 ? "没有可用基础环境" : "选择基础环境"}</option>
+              <select value={selectedChoice?.value ?? ""} onChange={(event) => chooseChoice(event.target.value)} disabled={choices.length === 0}>
+                <option value="">{choices.length === 0 ? "没有可用环境" : "选择基础环境"}</option>
                 {choices.map((choice) => <option key={choice.key} value={choice.value}>{choice.label}</option>)}
               </select>
             </Field>
           </div>
         </Section>
-        <Section title="账号额度">
-          <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
-        </Section>
+        <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
         {canCreate ? <a className="btn btn-primary" href={templateUrl}>在 Coder 中创建</a> : <button className="btn btn-primary" disabled>在 Coder 中创建</button>}
       </>
     );
@@ -290,8 +293,12 @@ export function WorkspaceCreatePage() {
     <>
       {header}
       {!allowed ? (
-        <Alert tone="warning" title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}>
-          {access.kind === "planned" ? "当前授权还未生效，请等待生效时间。" : access.kind === "expired" ? "授权已到期，请重新申请。" : "请先在资源池申请并等待管理员审批；未获授权的创建会被 Policy 拒绝。"}
+        <Alert
+          tone="warning"
+          title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}
+          action={access.kind === "planned" ? undefined : <Link className="btn btn-small btn-secondary" to={`/requests/new?pool=${encodeURIComponent(pool)}`}>{access.kind === "expired" ? "重新申请" : "申请"}</Link>}
+        >
+          {access.kind === "planned" ? "等待授权生效后即可创建。" : access.kind === "expired" ? "授权已到期。" : "当前账号还没有该等级授权。"}
         </Alert>
       ) : null}
       <Section title="GPU 配置">
@@ -303,29 +310,25 @@ export function WorkspaceCreatePage() {
             </select>
           </Field>
           <Field label="基础环境" required>
-            <select value={selectedChoice?.value ?? ""} onChange={(event) => chooseEnvironment(event.target.value)} disabled={!selected || choices.length === 0}>
-              <option value="">{!selected ? "先选择型号" : choices.length === 0 ? "没有兼容环境" : "选择基础环境"}</option>
+            <select value={selectedChoice?.value ?? ""} onChange={(event) => chooseChoice(event.target.value)} disabled={!selected || choices.length === 0}>
+              <option value="">{!selected ? "先选择型号" : choices.length === 0 ? "没有可用环境" : "选择基础环境"}</option>
               {choices.map((choice) => (
                 <option key={choice.key} value={choice.value} disabled={choice.maxGpuCards < effectiveCount}>{choice.label}</option>
               ))}
             </select>
           </Field>
-          <Field label="整卡数量" hint={`该池剩余 ${remainingCards} 张；型号跨节点可用 ${capacity ?? "未知"} 张，单节点最多 ${selected?.max_single_node ?? "未知"} 张，模板最多 ${templateMax} 张。`} required>
+          <Field label="整卡数量" required>
             <select value={effectiveCount} onChange={(event) => setGpuCount(Number(event.target.value))} disabled={!selected || maxCards === 0}>
               {Array.from({ length: maxCards }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} 张</option>)}
             </select>
           </Field>
         </div>
-        {selected ? <p className="muted small">{selected.product_name} · 显存 {selected.visible_memory_bytes ? formatBytes(selected.visible_memory_bytes) : selected.nominal_memory_bytes ? formatBytes(selected.nominal_memory_bytes) : "未提供"} · 整卡 1 张 · {selected.available} 张可用</p> : null}
-        {authz.data && remainingCards === 0 ? <Alert tone="warning" title="没有剩余卡额度">当前授权有效期内的卡已占满；停止工作区释放后刷新页面，或等待授权到期/重新申请。</Alert> : null}
-        {selected && choices.length === 0 ? <Alert tone="warning" title="没有兼容环境">该型号没有服务端登记的可创建环境版本；不会用名称猜测兼容性。</Alert> : null}
-        {selected && choices.length > 0 && selectableChoices.length === 0 ? <Alert tone="warning" title="没有匹配当前卡数的环境">当前卡数没有可用的基础环境。</Alert> : null}
+        {selected ? <p className="muted small">显存 {selected.visible_memory_bytes ? formatBytes(selected.visible_memory_bytes) : selected.nominal_memory_bytes ? formatBytes(selected.nominal_memory_bytes) : "未提供"}</p> : null}
+        {authz.data && remainingCards === 0 ? <Alert tone="warning" title="没有剩余卡额度" action={<Link className="btn btn-small btn-secondary" to="/workspaces">查看工作区</Link>}>当前授权已占满。</Alert> : null}
+        {selected && choices.length === 0 ? <Alert tone="warning" title="没有可用环境">当前型号暂无可创建环境。</Alert> : null}
+        {selected && choices.length > 0 && selectableChoices.length === 0 ? <Alert tone="warning" title="卡数不可用">当前卡数没有可用环境。</Alert> : null}
       </Section>
-      <Section title="账号额度">
-        <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
-        <p className="muted small">账号 GPU：基础 {poolView?.base_cards ?? poolView?.account_limit_cards ?? "未知"} 张 + 额外 {poolView?.extra_cards ?? 0} 张 = 有效上限 {poolView?.effective_limit_cards ?? poolView?.account_limit_cards ?? "未知"} 张 · 已占 {poolView ? poolView.account_used_cards + poolView.account_reserved_cards : "未知"} 张 · 可用 {poolView ? accountAvailable : "未知"} 张</p>
-        <p className="muted small">本等级授权：上限 {authItem?.allowed_cards ?? granted} 张 · 已占 {authItem?.used_cards ?? 0} 张 · 剩余 {remainingCards} 张{poolView?.extra_valid_until ?? authItem?.valid_until ? ` · 额外额度到期 ${formatDateTime(poolView?.extra_valid_until ?? authItem?.valid_until ?? "")}` : ""}</p>
-      </Section>
+      <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"} · GPU 可用 {remainingCards} 张{poolView ? `（基础 ${poolView.base_cards ?? poolView.account_limit_cards ?? "未知"} 张 + 额外 ${poolView.extra_cards ?? 0} 张）` : ""}</p>
       {canCreate ? <a className="btn btn-primary" href={templateUrl}>在 Coder 中创建</a> : <button className="btn btn-primary" disabled>在 Coder 中创建</button>}
     </>
   );

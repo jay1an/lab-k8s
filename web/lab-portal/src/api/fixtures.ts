@@ -756,6 +756,17 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
             max_gpu_cards: 0,
           },
           {
+            template_slug: 'lab-cpu-other',
+            template_version_id: '9914dd6c-0317-4dff-b499-7da3c4c962b9',
+            environment: 'cpu-dev-diagnostics-r26',
+            label: 'CPU 第二模板',
+            pool: 'cpu',
+            default: false,
+            jupyter: true,
+            gpu_type_ids: [],
+            max_gpu_cards: 0,
+          },
+          {
             template_slug: 'lab-cpu-small',
             template_version_id: '8b4e536d',
             environment: 'cpu-vscode-web-v4-145-2',

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import observed from "../fixtures/r13-observed-state.json";
+import { choiceIdentity } from "../lib/workspace_catalog";
 
 const state = vi.hoisted(() => ({ api: null as any }));
 vi.mock("../api", async () => {
@@ -15,6 +16,7 @@ const t4 = { type_id: "tesla-t4-16gb", product_name: "Tesla T4", tier: "standard
 const full = { ...t4, type_id: "tesla-t4-8gb", product_name: "T4 小显存", available: 0 };
 const version = { version_id: "v1", environment_id: "cuda-dev", version_label: "2026.12", status: "published", python_version: "3.13", cuda_version: "12.8", pytorch_version: "2.7", ide_version: "4.145", creation_options: [{ pool: "gpu-standard", template_slug: "lab-gpu-t4", gpu_type_ids: ["tesla-t4-16gb"], coder_environment_value: "gpu-t4-pytorch-r33", max_gpu_cards: 2 }] };
 const env = { environment_id: "cuda-dev", name: "CUDA 开发", series: "cuda-dev", versions: [version] };
+const legacyEnvironment = choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33");
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
@@ -32,7 +34,7 @@ describe("R38 GPU 创建页", () => {
     fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "tesla-t4-16gb" } });
     expect(screen.queryByRole("option", { name: /CPU-only environment/ })).not.toBeInTheDocument();
     const selects = screen.getAllByRole("combobox");
-    fireEvent.change(selects[1]!, { target: { value: "v1" } });
+    fireEvent.change(selects[1]!, { target: { value: legacyEnvironment } });
     const count = screen.getAllByRole("combobox")[2]!;
     fireEvent.change(count, { target: { value: "2" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_count=2")));
@@ -44,7 +46,7 @@ describe("R38 GPU 创建页", () => {
     const first = render(<App />);
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
-    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: legacyEnvironment } });
     expect(await screen.findByText("没有剩余卡额度")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
     first.unmount();
@@ -52,7 +54,7 @@ describe("R38 GPU 创建页", () => {
     render(<App />);
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
-    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: legacyEnvironment } });
     const link = await screen.findByRole("link", { name: "在 Coder 中创建" });
     expect(link).toHaveAttribute("href", expect.stringContaining("gpu_count=1"));
     expect(screen.getAllByRole("option", { name: /1 张/ }).length).toBeGreaterThan(0);
@@ -64,7 +66,7 @@ describe("R38 GPU 创建页", () => {
     const first = render(<App />);
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
-    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: legacyEnvironment } });
     expect(screen.queryByRole("option", { name: "2 张" })).not.toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_count=1"));
     first.unmount();
@@ -74,7 +76,7 @@ describe("R38 GPU 创建页", () => {
     render(<App />);
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
-    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: legacyEnvironment } });
     fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "4" } });
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_count=4"));
   });
@@ -86,7 +88,7 @@ describe("R38 GPU 创建页", () => {
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
     await screen.findByRole("option", { name: /CUDA 开发/ });
-    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: legacyEnvironment } });
     if (maxGpuCards === null) {
       expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_count=1"));
     } else {
@@ -95,7 +97,7 @@ describe("R38 GPU 创建页", () => {
     expect(screen.queryByRole("option", { name: "2 张" })).not.toBeInTheDocument();
   });
 
-  it("账号可用 4 与授权剩余 2 分开显示，可创建数受授权限制", async () => {
+  it("账号可用 4、授权剩余 2 时按授权限制可创建数", async () => {
     state.api.listGPUTypes = vi.fn(async () => ({ items: [{ ...t4, available: 4, max_single_node: 4 }] }));
     state.api.listEnvironments = vi.fn(async () => ({ items: [{ ...env, versions: [{ ...version, creation_options: [{ ...version.creation_options[0]!, max_gpu_cards: 4 }] }] }] }));
     state.api.getGpuAuthorizations = vi.fn(async () => ({ items: [{ pool: "gpu-standard", allowed_cards: 2, used_cards: 0, remaining_cards: 2, state: "ACTIVE", valid_from: "2026-01-01T00:00:00Z", valid_until: "2026-12-31T00:00:00Z" }], account_limit_cards: 4, account_used_cards: 0, account_remaining_cards: 4,
@@ -103,9 +105,8 @@ describe("R38 GPU 创建页", () => {
     render(<App />);
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
-    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: "v1" } });
-    expect(await screen.findByText(/账号 GPU：基础 4 张 \+ 额外 0 张 = 有效上限 4 张 · 已占 0 张 · 可用 4 张/)).toBeInTheDocument();
-    expect(screen.getByText(/本等级授权：上限 2 张 · 已占 0 张 · 剩余 2 张/)).toBeInTheDocument();
+    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: legacyEnvironment } });
+    expect(await screen.findByText(/GPU 可用 2 张（基础 4 张 \+ 额外 0 张）/)).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "3 张" })).not.toBeInTheDocument();
   });
 

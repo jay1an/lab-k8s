@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildWorkspaceUrl, dedupeWorkspaceImages, legacyChoices, type WorkspaceChoice } from "../lib/workspace_catalog";
+import { buildWorkspaceUrl, choiceIdentity, dedupeWorkspaceImages, legacyChoices, workspaceImageChoices, type WorkspaceChoice } from "../lib/workspace_catalog";
 
 const base: WorkspaceChoice = {
-  key: "lab-gpu-t4\u0000gpu-t4-pytorch-r33",
-  value: "gpu-t4-pytorch-r33",
+  key: choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"),
+  value: choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"),
   pool: "gpu-standard",
   templateSlug: "lab-gpu-t4",
   environment: "gpu-t4-pytorch-r33",
@@ -32,6 +32,18 @@ describe("R53 workspace catalog", () => {
     const version = { environment_id: "cuda-dev", version_id: "v1", version_label: "2026.10", status: "published" as const, published_at: "2026-10-01T00:00:00Z", creation_options: [option] };
     const choices = legacyChoices([{ environment_id: "cuda-dev", name: "CUDA 开发", series: "cuda-dev", versions: [version, { ...version, version_id: "v2", published_at: "2026-11-01T00:00:00Z" }] } as any], "gpu-standard", "tesla-t4-16gb");
     expect(choices).toHaveLength(1);
-    expect(choices[0]).toMatchObject({ value: "v2", environment: "gpu-t4-pytorch-r33", maxGpuCards: 2 });
+    expect(choices[0]).toMatchObject({ value: choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"), environment: "gpu-t4-pytorch-r33", maxGpuCards: 2 });
+  });
+
+  it("相同 environment 的不同模板保留不同选中身份，链接发送真实 environment", () => {
+    const item = { template_version_id: "v1", environment: "cpu-dev-diagnostics-r26", pool: "cpu" as const, default: false, jupyter: true, gpu_type_ids: [], max_gpu_cards: 0 };
+    const choices = workspaceImageChoices([
+      { ...item, template_slug: "lab-cpu-small", label: "CPU 通用", default: true },
+      { ...item, template_slug: "lab-cpu-other", label: "CPU 第二模板" },
+    ], "cpu", "");
+    expect(choices).toHaveLength(2);
+    expect(new Set(choices.map((choice) => choice.value)).size).toBe(2);
+    expect(choices.map((choice) => choice.environment)).toEqual(["cpu-dev-diagnostics-r26", "cpu-dev-diagnostics-r26"]);
+    expect(buildWorkspaceUrl(choices[1]!, "", 1)).toBe("/templates/lab-cpu-other/workspace?param.environment=cpu-dev-diagnostics-r26");
   });
 });

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
+import { choiceIdentity } from "../lib/workspace_catalog";
 import meBasic from "../fixtures/me/me-basic.json";
 
 const state = vi.hoisted(() => ({ api: null as any }));
@@ -27,6 +28,11 @@ const cpuImages = [
   { template_slug: "lab-cpu-small", template_version_id: "8b4e536d", environment: "cpu-vscode-web-v4-145-2", label: "CPU · VS Code", pool: "cpu", default: false, jupyter: false, gpu_type_ids: [], max_gpu_cards: 0 },
 ];
 const gpuImage = { template_slug: "lab-gpu-t4", template_version_id: "c6520313", environment: "gpu-t4-pytorch-r33", label: "GPU · PyTorch", pool: "gpu-standard", default: true, jupyter: true, gpu_type_ids: ["tesla-t4-16gb"], max_gpu_cards: 2 };
+
+function selectOption(name: string) {
+  const option = screen.getByRole("option", { name });
+  fireEvent.change(option.closest("select")!, { target: { value: (option as HTMLOptionElement).value } });
+}
 
 function installApi(overrides: Record<string, unknown> = {}) {
   state.api = {
@@ -58,8 +64,75 @@ describe("R53 学生选择基础环境", () => {
     expect(gpuTypes).not.toHaveBeenCalled();
     expect(gpuAuthz).not.toHaveBeenCalled();
     expect(screen.getByRole("option", { name: "CPU · VS Code" })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "cpu-vscode-web-v4-145-2" } });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: choiceIdentity("lab-cpu-small", "cpu-vscode-web-v4-145-2") } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-cpu-small/workspace?param.environment=cpu-vscode-web-v4-145-2"));
+  });
+
+  it("同名环境的第二个 CPU 模板准确跳转，默认仍选推荐模板", async () => {
+    const first = cpuImages[0]!;
+    const second = { ...first, template_slug: "lab-cpu-other", template_version_id: "9914dd6c-0317-4dff-b499-7da3c4c962b9", label: "CPU 第二模板", default: false };
+    installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [first, second] })) });
+    render(<App />);
+    expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-cpu-small/workspace?param.environment=cpu-dev-diagnostics-r26");
+    await screen.findByRole("option", { name: "CPU 第二模板" });
+    selectOption("CPU 第二模板");
+    await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-cpu-other/workspace?param.environment=cpu-dev-diagnostics-r26"));
+  });
+
+  it("同名环境第二个 CPU 模板的选择经过刷新仍保留", async () => {
+    const first = cpuImages[0]!;
+    const second = { ...first, template_slug: "lab-cpu-other", label: "CPU 第二模板", default: false };
+    installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [first, second] })) });
+    render(<App />);
+    await screen.findByRole("option", { name: "CPU 第二模板" });
+    selectOption("CPU 第二模板");
+    await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("/templates/lab-cpu-other/workspace")));
+    act(() => { window.dispatchEvent(new Event("lab-portal:refresh")); });
+    await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-cpu-other/workspace?param.environment=cpu-dev-diagnostics-r26"));
+  });
+
+  it("同名环境的第二个 GPU 模板带正确模板和 GPU 参数", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    const second = { ...gpuImage, template_slug: "lab-gpu-other", template_version_id: "9914dd6c-0317-4dff-b499-7da3c4c962b9", label: "GPU 第二模板", default: false };
+    installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [gpuImage, second] })) });
+    render(<App />);
+    await screen.findByRole("option", { name: "GPU 第二模板" });
+    selectOption("GPU 第二模板");
+    await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-gpu-other/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.environment=gpu-t4-pytorch-r33"));
+  });
+
+  it("旧环境回退中同名环境的不同模板也按复合身份选择", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    const optionA = { pool: "gpu-standard", template_slug: "lab-gpu-t4", gpu_type_ids: ["tesla-t4-16gb"], coder_environment_value: "gpu-t4-pytorch-r33", max_gpu_cards: 2 };
+    const optionB = { ...optionA, template_slug: "lab-gpu-other" };
+    const version = { environment_id: "cuda-dev", version_id: "same-version", version_label: "2026.11", status: "published", creation_options: [optionA] };
+    installApi({
+      listWorkspaceImages: undefined,
+      listEnvironments: vi.fn(async () => ({
+        items: [
+          { environment_id: "cuda-dev", name: "CUDA 开发", series: "cuda-dev", versions: [version] },
+          { environment_id: "cuda-dev-alt", name: "CUDA 备用", series: "cuda-dev", versions: [{ ...version, creation_options: [optionB] }] },
+        ],
+      })),
+    });
+    render(<App />);
+    await screen.findByRole("option", { name: "CUDA 备用" });
+    selectOption("CUDA 备用");
+    await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-gpu-other/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.environment=gpu-t4-pytorch-r33"));
+  });
+
+  it("同名环境不同模板时卡数按选中模板匹配", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    const one = { ...gpuImage, template_slug: "lab-gpu-one", label: "GPU 单卡", max_gpu_cards: 1, default: true };
+    const two = { ...gpuImage, template_slug: "lab-gpu-two", label: "GPU 双卡", max_gpu_cards: 2, default: false };
+    installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [one, two] })) });
+    render(<App />);
+    expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("/templates/lab-gpu-one/workspace"));
+    await screen.findByRole("option", { name: "GPU 双卡" });
+    selectOption("GPU 双卡");
+    await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("/templates/lab-gpu-two/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.environment=gpu-t4-pytorch-r33")));
+    fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "2" } });
+    await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-gpu-two/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=2&param.environment=gpu-t4-pytorch-r33"));
   });
 
   it("GPU 默认选择推荐基础环境并生成完整 Coder 参数", async () => {
@@ -67,7 +140,7 @@ describe("R53 学生选择基础环境", () => {
     render(<App />);
     const link = await screen.findByRole("link", { name: "在 Coder 中创建" });
     expect(link).toHaveAttribute("href", "/templates/lab-gpu-t4/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.environment=gpu-t4-pytorch-r33");
-    expect(screen.getAllByRole("combobox")[1]).toHaveValue("gpu-t4-pytorch-r33");
+    expect(screen.getAllByRole("combobox")[1]).toHaveValue(choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"));
   });
 
   it("同一模板/环境的历史版本只显示一次", async () => {
@@ -151,7 +224,30 @@ describe("R53 学生选择基础环境", () => {
     render(<App />);
     expect(await screen.findByText(/个人盘正在配置/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看个人磁盘" })).toHaveAttribute("href", "/lab/storage");
     expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();
+  });
+
+  it("无授权时给出简短申请入口且不会假创建", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    installApi({ getMe: vi.fn(async () => ({ ...me, grants: [] })) });
+    render(<App />);
+    expect(await screen.findByText("尚未获得该等级授权")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "申请" })).toHaveAttribute("href", "/lab/requests/new?pool=gpu-standard");
+    expect(screen.queryByText(/Policy/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();
+  });
+
+  it("创建页精简，不再显示内部口吻、固定单卡文案和三行额度", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    render(<App />);
+    await screen.findByRole("link", { name: "在 Coder 中创建" });
+    expect(screen.queryByText(/不会用名称猜测兼容性/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/整卡 1 张/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/本等级授权：/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/账号 GPU：/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "账号额度" })).not.toBeInTheDocument();
+    expect(screen.getByText(/GPU 可用 2 张/)).toBeInTheDocument();
   });
 
   it("型号无卡时不可创建", async () => {
@@ -185,7 +281,7 @@ describe("R53 学生选择基础环境", () => {
     installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [low, high] })) });
     render(<App />);
     await screen.findByRole("link", { name: "在 Coder 中创建" });
-    expect(screen.getAllByRole("combobox")[1]).toHaveValue("gpu-t4-one-card");
+    expect(screen.getAllByRole("combobox")[1]).toHaveValue(choiceIdentity("lab-gpu-t4", "gpu-t4-one-card"));
     fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "2" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("param.gpu_count=2&param.environment=gpu-t4-two-card")));
   });
