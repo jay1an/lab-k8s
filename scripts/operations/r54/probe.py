@@ -5,6 +5,11 @@ try:
     env=pathlib.Path(os.environ['VIRTUAL_ENV'])
     assert env.samefile(sys.prefix) and pathlib.Path(shutil.which('pip')).parent.samefile(env/'bin')
     assert os.environ['PIP_INDEX_URL']=='https://lab-python-index.lab-python-index.svc.cluster.local:8443/simple/'
+    if mode=='metadata':
+        assert os.path.ismount('/exchange')
+        subprocess.run(['pip','index','versions','boltons','--no-cache-dir','--retries','1','--timeout','12'],check=True,timeout=35)
+        print('R54_PASS_'+mode,flush=True)
+        sys.exit(0)
     if mode=='install':
         stage='pip'
         subprocess.run(['pip','install','boltons==24.0.0','python-slugify==8.0.4'],check=True,timeout=58)
