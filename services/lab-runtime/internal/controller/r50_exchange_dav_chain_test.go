@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -63,7 +64,14 @@ func davChainFixture(t *testing.T) (map[string]any, map[string]any, map[string]a
 			"ownerReferences": []any{map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": rsName, "uid": rsUID, "controller": true}}},
 		"spec": spec,
 	}
-	return dep, rs, pod
+	return davClone(dep), davClone(rs), davClone(pod)
+}
+
+func davClone(m map[string]any) map[string]any {
+	b, _ := json.Marshal(m)
+	var out map[string]any
+	_ = json.Unmarshal(b, &out)
+	return out
 }
 
 func davAPI(dep, rs, pod map[string]any) *fakeKube {
@@ -147,5 +155,93 @@ func TestR50DAVExclusionRequiresConfiguredImage(t *testing.T) {
 	}
 	if len(p.neverCreatedCalls) != 0 {
 		t.Fatal("DAV chain excluded without a trusted DAV image")
+	}
+}
+
+func TestR50ScheduledDAVPodIsTrustedButControllerNodeIsNot(t *testing.T) {
+	// The real scheduler adds nodeName only to the Pod; the controller
+	// templates must remain free of a pre-selected node.
+	for _, tc := range []struct {
+		name                string
+		scheduled, template bool
+		want                int
+	}{
+		{"scheduled", true, false, 1},
+		{"template-node", false, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dep, rs, pod := davChainFixture(t)
+			if tc.scheduled {
+				pod["spec"].(map[string]any)["nodeName"] = "lab-t4-01"
+			}
+			if tc.template {
+				dep["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["nodeName"] = "lab-t4-01"
+			}
+			p := &fakePolicy{state: r50ExchangeState("ready", "00000000-0000-0000-0000-000000000065", "pvc-00000000-0000-0000-0000-000000000065"), neverCreatedRelease: true}
+			ctrl := newController(t, davAPI(dep, rs, pod), p)
+			ctrl.ExchangeDAVImage = "lab.local/lab-exchange-dav@sha256:" + strings.Repeat("b", 64)
+			for i := 0; i < 3; i++ {
+				if _, err := ctrl.Reconcile(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(p.neverCreatedCalls) != tc.want {
+				t.Fatalf("release calls=%d want=%d", len(p.neverCreatedCalls), tc.want)
+			}
+		})
+	}
+}
+
+func TestR50DAVExtraContainersAreRejected(t *testing.T) {
+	for _, field := range []string{"initContainers", "ephemeralContainers"} {
+		t.Run(field, func(t *testing.T) {
+			dep, rs, pod := davChainFixture(t)
+			pod["spec"].(map[string]any)[field] = []any{map[string]any{"name": "other", "image": "other:1"}}
+			p := &fakePolicy{state: r50ExchangeState("ready", "00000000-0000-0000-0000-000000000065", "pvc-00000000-0000-0000-0000-000000000065"), neverCreatedRelease: true}
+			ctrl := newController(t, davAPI(dep, rs, pod), p)
+			ctrl.ExchangeDAVImage = "lab.local/lab-exchange-dav@sha256:" + strings.Repeat("b", 64)
+			for i := 0; i < 3; i++ {
+				if _, err := ctrl.Reconcile(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(p.neverCreatedCalls) != 0 {
+				t.Fatal("extra container was trusted")
+			}
+		})
+	}
+}
+
+func TestR50ScheduledDAVChainAllowsNormalWorkspaceStopRelease(t *testing.T) {
+	dep, rs, davPod := davChainFixture(t)
+	davPod["spec"].(map[string]any)["nodeName"] = "lab-t4-01"
+	workspacePod := map[string]any{
+		"metadata": map[string]any{"name": "ws-a", "namespace": testNS, "uid": testUID,
+			"labels": map[string]any{project.WorkspaceIDLabel: testWS,
+				"lab.example/build-id":       "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+				"lab.example/reservation-id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+				"lab.example/spec-revision":  "1"}},
+		"spec":   map[string]any{"containers": []any{map[string]any{"name": "dev"}}},
+		"status": map[string]any{"phase": "Running"},
+	}
+	api := davAPI(dep, rs, davPod)
+	api.pods = append(api.pods, workspacePod)
+	p := &fakePolicy{state: r50ExchangeState("ready", "00000000-0000-0000-0000-000000000065", "pvc-00000000-0000-0000-0000-000000000065")}
+	ctrl := newController(t, api, p)
+	ctrl.ExchangeDAVImage = "lab.local/lab-exchange-dav@sha256:" + strings.Repeat("b", 64)
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	api.pods = []map[string]any{davPod}
+	for i := 0; i < 2; i++ {
+		if _, err := ctrl.Reconcile(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(p.releases) != 1 || p.releases[0] != testWS {
+		t.Fatalf("normal stop release=%v; DAV chain should not block it", p.releases)
+	}
+	if len(p.neverCreatedCalls) != 0 {
+		t.Fatalf("normal stop used never-created release: %v", p.neverCreatedCalls)
 	}
 }

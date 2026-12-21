@@ -139,7 +139,7 @@ func davDeploymentValid(dep map[string]any, user policy.User, image string) bool
 	if !davLabelsValid(nestedMap(templateMeta, "labels"), user) {
 		return false
 	}
-	return davPodSpecValid(nestedMap(template, "spec"), user, image)
+	return davPodSpecValid(nestedMap(template, "spec"), user, image, false)
 }
 
 func davReplicaSetValid(rs map[string]any, user policy.User, image string) bool {
@@ -160,7 +160,7 @@ func davReplicaSetValid(rs map[string]any, user policy.User, image string) bool 
 	if !davLabelsValid(nestedMap(nestedMap(template, "metadata"), "labels"), user) {
 		return false
 	}
-	return davPodSpecValid(nestedMap(template, "spec"), user, image)
+	return davPodSpecValid(nestedMap(template, "spec"), user, image, false)
 }
 
 func davPodValid(pod map[string]any, user policy.User, image string) bool {
@@ -169,12 +169,18 @@ func davPodValid(pod map[string]any, user policy.User, image string) bool {
 		!davLabelsValid(davMap(meta["labels"]), user) {
 		return false
 	}
-	return davPodSpecValid(nestedMap(pod, "spec"), user, image)
+	// A real Pod may carry the scheduler's nodeName; its controller template
+	// must remain free of pre-placement.
+	return davPodSpecValid(nestedMap(pod, "spec"), user, image, true)
 }
 
-func davPodSpecValid(spec map[string]any, user policy.User, image string) bool {
+func davPodSpecValid(spec map[string]any, user policy.User, image string, allowScheduledNode bool) bool {
 	ex := user.Exchange
-	if spec["nodeName"] != nil || stringValue(nestedMap(spec, "nodeSelector")["lab.example/role"]) != "compute" {
+	if (!allowScheduledNode && spec["nodeName"] != nil) ||
+		stringValue(nestedMap(spec, "nodeSelector")["lab.example/role"]) != "compute" {
+		return false
+	}
+	if len(asSlice(spec["initContainers"])) != 0 || len(asSlice(spec["ephemeralContainers"])) != 0 {
 		return false
 	}
 	if boolValue(spec["hostNetwork"]) || boolValue(spec["hostPID"]) || boolValue(spec["hostIPC"]) {
