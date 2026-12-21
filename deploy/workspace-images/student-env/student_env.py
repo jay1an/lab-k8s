@@ -10,6 +10,7 @@ retained on every failure.
 from __future__ import annotations
 import argparse, fcntl, hashlib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -31,9 +32,15 @@ def validate_image_digest(value):
 
 def validate_pypi_url(value):
     if value is None or value == "": return None
-    if (not isinstance(value, str) or not value.startswith("https://") or not value.rstrip("/").endswith("/simple") or
-            "@" in value or any(c.isspace() or ord(c) < 32 for c in value)):
+    if not isinstance(value, str) or any(c.isspace() or ord(c) < 32 for c in value):
         raise EnvironmentError("LAB_PYPI_URL must be a credential-free HTTPS /simple/ URL", False)
+    try:
+        parts = urlsplit(value); port = parts.port
+    except ValueError:
+        raise EnvironmentError("LAB_PYPI_URL has an invalid port", False)
+    if (parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None or
+            parts.path.rstrip("/") != "/simple" or parts.query or parts.fragment or port == 0 or (port is not None and port > 65535)):
+        raise EnvironmentError("LAB_PYPI_URL must be a credential-free HTTPS /simple/ URL with a valid host/port", False)
     return value
 
 @dataclass
@@ -46,12 +53,31 @@ class EnvironmentInfo:
     jupyter: bool
     manifest: dict
 
+def find_base_python(home):
+    """Prefer the image interpreter behind a venv, never a personal env interpreter."""
+    home = pathlib.Path(home)
+    candidates = []
+    base = getattr(sys, "_base_executable", None)
+    if base: candidates.append(base)
+    base_prefix = getattr(sys, "base_prefix", sys.prefix)
+    for name in ("python3", "python"):
+        p = pathlib.Path(base_prefix) / "bin" / name
+        if p.is_file(): candidates.append(str(p))
+    for candidate in candidates:
+        try:
+            cp = pathlib.Path(candidate).resolve()
+            if cp.is_file() and not (home / ".lab-env") in cp.parents and cp != home / ".lab-env":
+                return str(candidate)
+        except Exception:
+            continue
+    return sys.executable
+
 class StudentEnvironment:
     def __init__(self, home, workspace_id, image_digest, base_python=None, pypi_url=None, root=None):
         self.home = pathlib.Path(home)
         self.workspace_id = validate_workspace_id(workspace_id)
         self.image_digest = validate_image_digest(image_digest)
-        self.base_python = str(base_python or sys.executable)
+        self.base_python = str(base_python or find_base_python(self.home))
         self.pypi_url = validate_pypi_url(pypi_url)
         self.root = pathlib.Path(root) if root else self.home / ".lab-env"
         self.abi = self._detect_abi()
@@ -133,7 +159,8 @@ class StudentEnvironment:
     def _pip_version(self, path):
         result = subprocess.run([str(path / "bin/python"), "-m", "pip", "--version"], env=self._offline_env(),
                                 capture_output=True, text=True, timeout=60)
-        return result.returncode == 0 and result.stdout.strip().startswith("pip ")
+        return (result.returncode == 0 and result.stdout.strip().startswith("pip ") and
+                str(path) in result.stdout)
 
     def _ensure_pip(self, path):
         if self._pip_version(path):
@@ -156,10 +183,10 @@ class StudentEnvironment:
             ok = False
             if entry.is_file() and os.access(entry, os.X_OK):
                 probe = subprocess.run([str(entry), "--version"], env=self._offline_env(), capture_output=True, text=True, timeout=60)
-                ok = probe.returncode == 0 and probe.stdout.strip().startswith("pip ")
+                ok = (probe.returncode == 0 and probe.stdout.strip().startswith("pip ") and str(path) in probe.stdout)
             if ok:
                 continue
-            if entry.exists() and not entry.is_symlink():
+            if entry.exists() or entry.is_symlink():
                 try: entry.rename(entry.with_name(name + ".broken-" + time.strftime("%Y%m%dT%H%M%S")))
                 except OSError: pass
             tmp = entry.with_name("." + name + ".tmp-" + uuid.uuid4().hex)

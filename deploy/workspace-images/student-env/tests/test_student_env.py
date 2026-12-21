@@ -29,7 +29,7 @@ class FakeEnvironment(se.StudentEnvironment):
         (site / "pip/__main__.py").write_text(
             "import sys,pathlib\n"
             "a=sys.argv[1:]\n"
-            "if a and a[0]=='--version': print('pip 0.0.test')\n"
+            "if a and a[0]=='--version': print('pip 0.0.test from', sys.prefix)\n"
             "elif a and a[0]=='freeze': print('mpmath==1.4.1')\n"
             "elif a and a[0]=='install': pathlib.Path(__file__).parent.parent.joinpath('pip-args.txt').write_text(' '.join(a))\n"
             "else: raise SystemExit(2)\n")
