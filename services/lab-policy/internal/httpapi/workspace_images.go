@@ -161,7 +161,8 @@ func (s *Server) buildWorkspaceImages(ctx context.Context) ([]workspaceImageOpti
 		failedTemplates = map[string]bool{}
 		candidates = s.resolveFileCandidates(ctx, *file, envs, reader, cache, poolOpen, failedTemplates)
 	} else {
-		candidates = s.resolveFallbackCandidates(ctx, envs, reader, cache, poolOpen)
+		failedTemplates = map[string]bool{}
+		candidates = s.resolveFallbackCandidates(ctx, envs, reader, cache, poolOpen, failedTemplates)
 	}
 	items := dedupeWorkspaceImages(candidates)
 	if len(items) == 0 && len(failedTemplates) > 0 {
@@ -353,7 +354,7 @@ func (s *Server) resolveFileEntry(ctx context.Context, t workspaceImagesTemplate
 	return workspaceImageCandidate{option: option, source: source, imageDigest: digest, fileDefault: e.Default, fileMax: e.MaxGPUCards, filePool: e.Pool, fileGPU: e.GPUTypeIDs, templateID: templateID, templateVer: tv, fromFile: true}, true
 }
 
-func (s *Server) resolveFallbackCandidates(ctx context.Context, envs []model.Environment, reader coder.CatalogReader, cache map[uuid.UUID]*workspaceImageTemplateCache, poolOpen map[model.PoolID]bool) []workspaceImageCandidate {
+func (s *Server) resolveFallbackCandidates(ctx context.Context, envs []model.Environment, reader coder.CatalogReader, cache map[uuid.UUID]*workspaceImageTemplateCache, poolOpen map[model.PoolID]bool, failed map[string]bool) []workspaceImageCandidate {
 	var out []workspaceImageCandidate
 	for _, env := range envs {
 		for _, v := range env.Versions {
@@ -364,7 +365,11 @@ func (s *Server) resolveFallbackCandidates(ctx context.Context, envs []model.Env
 				continue
 			}
 			ce := getTemplateCache(ctx, reader, cache, *v.CoderTemplateID)
-			if ce.err != nil || ce.template.ActiveVersionID == uuid.Nil || ce.template.ActiveVersionID != *v.CoderTemplateVersionID {
+			if ce.err != nil {
+				failed[v.CoderTemplateID.String()] = true
+				continue
+			}
+			if ce.template.ActiveVersionID == uuid.Nil || ce.template.ActiveVersionID != *v.CoderTemplateVersionID {
 				continue
 			}
 			slug := ce.template.Name

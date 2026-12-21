@@ -228,3 +228,14 @@ func TestR53WorkspaceImagesFileValidationJupyterDuplicateAndExpiry(t *testing.T)
 		t.Fatalf("CPU dependency on GPU: %d %s", code, raw)
 	}
 }
+
+func TestR53WorkspaceImagesFallbackAllTemplatesUnavailable(t *testing.T) {
+	e, _, _, _, cpu, gpu := imageEnv(t)
+	member := e.login(t, coder.User{ID: uuid.New(), Username: "r53-timeout", Status: "active"})
+	e.coder.templateErrors[cpu] = os.ErrDeadlineExceeded
+	e.coder.templateErrors[gpu] = os.ErrDeadlineExceeded
+	code, raw, _ := readWorkspaceImages(t, e, member)
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("all template reads timed out, expected 503; got %d %s", code, raw)
+	}
+}

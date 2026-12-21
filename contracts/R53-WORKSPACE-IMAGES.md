@@ -37,3 +37,32 @@ unpublished images and conflicts are not served.
 W4 should regenerate its TypeScript client from the updated central
 `contracts/R15-ENVIRONMENTS.openapi.yaml` using its existing openapi-typescript
 method; W2 does not modify the portal worktree.
+
+## Review, refresh and rollback
+
+1. Register/verify the current template version in Policy (`coder_template_id`,
+   `coder_template_version_id`), publish the environment version with its
+   digest-pinned image and approved creation option. Historical published
+   versions that do not match Coders current active version are skipped by the
+
+## Review, refresh and rollback
+
+1. Register/verify the current template version in Policy (`coder_template_id`,
+   `coder_template_version_id`), publish the environment version with its
+   digest-pinned image and approved creation option. Historical published
+   versions that do not match Coder's current active version are skipped by the
+   generator; they do not block a healthy current template.
+2. Run the generator above to a temporary path. If no current approved options
+   exist (for example only stale T4 records and no current CPU), the command
+   fails and leaves the existing catalog file untouched. Never replace a valid
+   catalog with an empty/stale result.
+3. Review the generated file (template/version IDs, environment options, labels,
+   default/Jupyter and digest-only mappings) and atomically install it at the
+   path configured by `LAB_POLICY_WORKSPACE_IMAGES_CATALOG`; the service reads
+   the file per request and verifies it against Coder active versions and public
+   parameters. Current conflicting keys are omitted; a broken template does not
+   block other healthy templates.
+4. Rollback: keep the previous generated file, restore it atomically, and leave
+   Policy environment/template records and Coder versions unchanged. If the
+   catalog file is removed, the endpoint falls back to Policy + Coder public
+   checks and refuses all items when those checks fail.
