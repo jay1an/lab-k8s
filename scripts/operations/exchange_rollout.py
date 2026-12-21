@@ -69,7 +69,7 @@ def body(name):
     return out.getvalue()
 
 
-def promote(token,rollback):
+def promote(token,rollback,*,body=body,marker=marker,old=old):
     s=requests.Session()
     s.trust_env=False
     s.headers['Coder-Session-Token']=token

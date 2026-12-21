@@ -9,8 +9,7 @@ import urllib.request
 import urllib.parse
 
 sa=Path('/var/run/secrets/kubernetes.io/serviceaccount')
-base='https://'+os.environ['KUBERNETES_SERVICE_HOST']+':443/apis/longhorn.io/v1beta2/namespaces/longhorn-system/'
-tls=ssl.create_default_context(cafile=str(sa/'ca.crt'))
+
 
 
 def request(path,patch=None):
@@ -23,11 +22,36 @@ def request(path,patch=None):
     return urllib.request.urlopen(req,context=tls,timeout=75)
 
 
+def requested(item,name):
+    if item['metadata']['name']!=name or item['spec']['volume']!=name:
+        raise ValueError('binding')
+    return not item['metadata'].get('deletionTimestamp') and any(
+        t.get('type')=='csi-attacher' and t.get('nodeID')
+        for t in (item['spec'].get('attachmentTickets') or {}).values())
+
+
+def current(name):
+    selector=urllib.parse.urlencode({'fieldSelector':'metadata.name='+name})
+    with request('volumeattachments?'+selector) as resp:
+        items=json.load(resp)['items']
+    return len(items)==1 and requested(items[0],name)
+
+
 def nudge(name):
     path='sharemanagers/'+name
     with request(path) as resp:
         obj=json.load(resp)
-    if obj['status']['state']!='stopped' or obj['metadata'].get('deletionTimestamp'):
+    # A CSI request arriving during shutdown need not be followed by
+    # another ticket event when the share manager finally stops.
+    for _ in range(25):
+        if obj['status']['state']!='stopping' or obj['metadata'].get('deletionTimestamp'):
+            break
+        time.sleep(1)
+        if not current(name):
+            return False
+        with request(path) as resp:
+            obj=json.load(resp)
+    if obj['status']['state']!='stopped' or obj['metadata'].get('deletionTimestamp') or not current(name):
         return False
     key='lab.example/home-wake'
     stamp=str(time.time_ns())
@@ -47,10 +71,7 @@ def watch(name):
     last=None
     def handle(item):
         nonlocal last
-        if item['metadata']['name']!=name or item['spec']['volume']!=name:
-            raise ValueError('binding')
-        active=any(t.get('type')=='csi-attacher' and t.get('nodeID') for t in
-                   (item['spec'].get('attachmentTickets') or {}).values())
+        active=requested(item,name)
         if not active:
             last=None
         elif last is None or time.monotonic()-last>10:
@@ -76,5 +97,8 @@ def watch(name):
             time.sleep(3)
 
 
-for volume in os.environ['HOME_VOLUMES'].split(','):
-    threading.Thread(target=watch,args=(volume,)).start()
+if __name__=='__main__':
+    base='https://'+os.environ['KUBERNETES_SERVICE_HOST']+':443/apis/longhorn.io/v1beta2/namespaces/longhorn-system/'
+    tls=ssl.create_default_context(cafile=str(sa/'ca.crt'))
+    for volume in os.environ['HOME_VOLUMES'].split(','):
+        threading.Thread(target=watch,args=(volume,)).start()

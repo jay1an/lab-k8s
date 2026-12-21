@@ -17,7 +17,12 @@ if __name__=='__main__':
     with w.login(w.a) as s:
         last=w.read(s)
         require(last['status']=='stopped' and not w.pods(),'pilot not stopped')
-        require(last['template_version_id']==w.version['id'],'template changed')
+        if last['template_version_id']!=w.version['id']:
+            sys.path.insert(0,str(Path(__file__).resolve().parent/'r54'))
+            import online
+            active=w.api(s,'/api/v2/templates/'+r.old[r.cpu]['template_id'])['active_version_id']
+            require(active==last['template_version_id']==online.version(r.cpu),'template changed')
+            w.version={'id':active}
         s.headers['X-CSRF-Token']=unquote(next(c.value for c in s.cookies if c.name=='csrf_token'))
         if sys.argv[1]=='--rapid':
             w.trial(s,normal_start=True,persistent=True,rapid_restart=True)
