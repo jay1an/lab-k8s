@@ -12,8 +12,8 @@ ops = root / 'scripts/operations'
 images = {
     'lab-policy': ('lab-policy', 'lab-control-02', 'ecdae6a84acf58fe4e312b0f31de3a3e9a31d1c5211856b5a765d5fc2d1b3238',
                    'ae4be608a64804246c62e3c87a231247cc7eba378ab6db7d5b3d38f712890886'),
-    'lab-runtime': ('lab-runtime-system', 'lab-control-01', '0f33ddc071ec67e69774c5eb6e1b11e19369c6d12bef2f1394f03086c1d4d391',
-                    '8b29c0248e3b460b1884ca30198f45b5e4c693d36fee49b9ee3e106c095ddb01')
+    'lab-runtime': ('lab-runtime-system', 'lab-control-01', '8b29c0248e3b460b1884ca30198f45b5e4c693d36fee49b9ee3e106c095ddb01',
+                    '22cf937fa53924a4c04ade9dde1b9b3782a13a26ea0f00755e56ce306b913a7b')
 }
 runtime = dict(PUBLISHER_NAMESPACE='lab-publisher', PUBLISHER_SERVICE_ACCOUNT='exchange',
                DAV_PUBLISHER_NAMESPACE='lab-publisher', DAV_PUBLISHER_SERVICE_ACCOUNT='exchange-dav',

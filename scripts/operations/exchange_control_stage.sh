@@ -19,13 +19,13 @@ python3 -IB - "$dir" "${apps[@]}" <<'PY'
 from pathlib import Path
 import hashlib,io,json,sys,tarfile
 dest=Path(sys.argv[1])
-for app,pin in [('lab-runtime','8b29c0248e3b460b1884ca30198f45b5e4c693d36fee49b9ee3e106c095ddb01'),
+for app,pin in [('lab-runtime','22cf937fa53924a4c04ade9dde1b9b3782a13a26ea0f00755e56ce306b913a7b'),
                 ('lab-policy','ae4be608a64804246c62e3c87a231247cc7eba378ab6db7d5b3d38f712890886')]:
     if app not in sys.argv[2:]:
         continue
     base=Path('target/r50-control.l3yPd1h3')/app
     if app=='lab-runtime':
-        base=Path('target/r50-control.dCE9y741')/app
+        base=Path('target/r50-control.WsGsk1IZ')/app
     root=base/'oci'
     ref=f'localhost/{app}@sha256:{pin}'
     desc,=json.loads((root/'index.json').read_text())['manifests']
