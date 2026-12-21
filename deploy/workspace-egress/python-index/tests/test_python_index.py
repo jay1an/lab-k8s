@@ -294,10 +294,62 @@ class ServiceUnitTests(unittest.TestCase):
             self.assertIn(base, (out / "Dockerfile").read_text())
             self.assertIn(app, (out / "manifests.yaml").read_text())
             self.assertTrue((out / "networkpolicies.yaml").is_file())
+            self.assertEqual((out / "service.py").read_bytes(), (ROOT / "service.py").read_bytes())
             with self.assertRaises(ValueError):
                 deploy_mod.render("REPLACE_WITH_VERIFIED_DIGEST", app, out)
             with self.assertRaises(ValueError):
                 deploy_mod.render(base, "sha256:" + "A" * 64, out)
+
+    def test_render_build_only_then_deploy_uses_new_empty_directories(self):
+        base = "sha256:" + "3" * 64
+        app = "sha256:" + "4" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            build_out = root / "build"
+            build = subprocess.run([sys.executable, str(ROOT / "render_deploy.py"),
+                                    "--base-image-digest", base, "--output-dir", str(build_out)],
+                                   text=True, capture_output=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            self.assertTrue((build_out / "Dockerfile").is_file())
+            self.assertEqual((build_out / "service.py").read_bytes(), (ROOT / "service.py").read_bytes())
+            self.assertIn("COPY service.py /app/service.py", (build_out / "Dockerfile").read_text())
+            self.assertIn(base, (build_out / "Dockerfile").read_text())
+            self.assertNotIn("REPLACE_WITH_VERIFIED_DIGEST", (build_out / "Dockerfile").read_text())
+            context = json.loads((build_out / "build-context.json").read_text())
+            self.assertEqual(context["mode"], "build")
+            self.assertEqual(context["context"], ".")
+            self.assertEqual(context["copy_sources"], ["service.py"])
+            self.assertFalse(context["deployment_manifests"])
+            self.assertFalse((build_out / "manifests.yaml").exists(), "build mode wrote a deployment manifest")
+            self.assertFalse((build_out / "networkpolicies.yaml").exists(), "build mode wrote a deployment policy")
+
+            # A deploy render uses a separate empty directory and both real digests.
+            deploy_out = root / "deploy"
+            deploy = subprocess.run([sys.executable, str(ROOT / "render_deploy.py"),
+                                     "--base-image-digest", base, "--app-image-digest", app,
+                                     "--output-dir", str(deploy_out)],
+                                    text=True, capture_output=True)
+            self.assertEqual(deploy.returncode, 0, deploy.stderr)
+            self.assertTrue((deploy_out / "manifests.yaml").is_file())
+            self.assertTrue((deploy_out / "networkpolicies.yaml").is_file())
+            self.assertEqual((deploy_out / "service.py").read_bytes(), (ROOT / "service.py").read_bytes())
+            self.assertIn(app, (deploy_out / "manifests.yaml").read_text())
+            self.assertNotIn("REPLACE_WITH_VERIFIED_DIGEST", (deploy_out / "manifests.yaml").read_text())
+
+        with tempfile.TemporaryDirectory() as directory:
+            out = pathlib.Path(directory)
+            missing = subprocess.run([sys.executable, str(ROOT / "render_deploy.py"),
+                                      "--base-image-digest", base, "--output-dir", str(out)],
+                                     text=True, capture_output=True)
+            self.assertEqual(missing.returncode, 0, missing.stderr)
+            self.assertFalse((out / "manifests.yaml").exists(), "only base digest must not produce deploy manifests")
+            invalid_app = subprocess.run([sys.executable, str(ROOT / "render_deploy.py"),
+                                          "--base-image-digest", base,
+                                          "--app-image-digest", "REPLACE_WITH_VERIFIED_DIGEST",
+                                          "--output-dir", str(out / "bad")],
+                                         text=True, capture_output=True)
+            self.assertNotEqual(invalid_app.returncode, 0)
+            self.assertFalse((out / "bad" / "manifests.yaml").exists(), "invalid app digest produced deploy manifests")
 
 
 

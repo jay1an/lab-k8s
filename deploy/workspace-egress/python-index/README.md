@@ -25,7 +25,7 @@ from that trusted page before it is served or cached.
 | `service.py` | TLS PEP 503 cache, upstream TLS/redirect/host/hash checks, retry, single-flight download, LRU cache. Standard library only. |
 | `Dockerfile` | Minimal runtime image template. The base digest is supplied by `render_deploy.py`. |
 | `manifests.yaml` | Namespace, service account, PVC, single-writer Deployment, and ClusterIP Service template. References a pre-created TLS Secret; contains no keys. |
-| `render_deploy.py` | Renders `Dockerfile`, `manifests.yaml`, and policy files using explicit `sha256:<64-lowercase-hex>` base/application digests; rejects placeholders and leaves no `REPLACE_WITH_VERIFIED_DIGEST`. |
+| `render_deploy.py` | Build mode renders a Dockerfile plus `service.py`/`build-context.json` from only a base digest. Deploy mode additionally requires an application digest and renders the deploy manifests and policies. Both reject placeholders and invalid digests. |
 | `networkpolicies.yaml` | Default-deny index namespace, ingress only from formal managed workspace labels, egress DNS and trusted-source HTTPS. |
 | `render_workspace_policy.py` | Renders one exact workspace egress policy; `--withdraw` prints the exact removal command without executing it. |
 | `render_trust.py` | Renders a public-CA-only ConfigMap for one workspace namespace. No private key or proxy credential is included. |
@@ -33,11 +33,37 @@ from that trusted page before it is served or cached.
 
 ## Build and deploy (operations only)
 
-1. Build `service.py` with the rendered Dockerfile on the approved builder, pin
-   the resulting digest, and render a review copy with real digests:
-   `python3 render_deploy.py --base-image-digest sha256:<base> --app-image-digest sha256:<built-app> --output-dir /path/to/rendered`.
-   It refuses placeholders and validates both full lowercase sha256 digests; do not
-   apply the template files with an unrendered image.
+Run these in order from this module directory. Use new empty output directories.
+The build stage does not need an application digest; the deploy stage does.
+
+```sh
+# 1. Build-only stage: supply the verified base digest and a new empty context.
+BASE="sha256:<64-lowercase-hex-base-image-digest>"
+BUILD_DIR="$(mktemp -d)"
+python3 render_deploy.py --base-image-digest "$BASE" --output-dir "$BUILD_DIR"
+# This directory contains Dockerfile, service.py and build-context.json only.
+# It deliberately contains no manifests.yaml or networkpolicies.yaml.
+docker build --pull=false --file "$BUILD_DIR/Dockerfile" \
+  --tag registry.lab.internal/lab-python-index:r53 "$BUILD_DIR"
+
+# 2. Pin the built application digest (from the builder/registry), then render
+#    the separate deployment bundle with BOTH real digests.
+APP="sha256:<64-lowercase-hex-built-app-digest>"
+DEPLOY_DIR="$(mktemp -d)"
+python3 render_deploy.py --base-image-digest "$BASE" --app-image-digest "$APP" \
+  --output-dir "$DEPLOY_DIR"
+# $DEPLOY_DIR now contains Dockerfile, service.py, manifests.yaml and
+# networkpolicies.yaml. Do not use a build-only directory as a deploy bundle.
+```
+
+`render_deploy.py` refuses placeholders, uppercase/short digests and invalid
+format; omitting `--app-image-digest` selects build-only mode and cannot create
+`manifests.yaml` or `networkpolicies.yaml`. Supplying an invalid or placeholder
+application digest in deploy mode exits nonzero before creating deployment
+files. Do not apply the template files with an unrendered image.
+
+1. Use `$BUILD_DIR` as the Docker build context; `COPY service.py` resolves to
+   its `service.py`. Pin the resulting digest and use `$DEPLOY_DIR` for review.
 2. Issue a TLS certificate whose SAN includes
    `lab-python-index.lab-python-index.svc.cluster.local` (and the short
    `lab-python-index.lab-python-index.svc` if used). Create
@@ -188,12 +214,14 @@ R53_PYTHON=/path/to/python-with-pip python3 -m unittest discover \
   -s deploy/workspace-egress/python-index/tests -p 'test_*.py' -v
 ```
 
-Coverage: 500-link batch metadata (one cold write, zero warm writes), cached
-page refresh/new-version discovery and stale-link pruning, offline fallback,
-cold cache and repeat hits, dependency resolution, version pin and platform
-matching, `--require-hashes`, an uncached clear failure, transient retry,
-concurrent single-flight and concurrent metadata merge, corrupt artifact
-rejection, capacity boundary, digest-rendered deployment files, TLS trust and
-untrusted redirect rejection, workspace/index selector separation, and
-withdrawal command output. No test contacts a real cluster or the public
-internet.
+Coverage: build-only rendering with a base digest (Dockerfile, service.py,
+build-context.json, no deploy manifests), separate deploy rendering with both
+digests, missing/invalid application digest rejection, 500-link batch metadata
+(one cold write, zero warm writes), cached page refresh/new-version discovery
+and stale-link pruning, offline fallback, cold cache and repeat hits,
+dependency resolution, version pin and platform matching, `--require-hashes`,
+an uncached clear failure, transient retry, concurrent single-flight and
+concurrent metadata merge, corrupt artifact rejection, capacity boundary,
+TLS trust and untrusted redirect rejection, workspace/index selector
+separation, and withdrawal command output. No test contacts a real cluster or
+the public internet.
