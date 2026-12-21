@@ -190,7 +190,7 @@ class StudentEnvironment:
                 try: entry.rename(entry.with_name(name + ".broken-" + time.strftime("%Y%m%dT%H%M%S")))
                 except OSError: pass
             tmp = entry.with_name("." + name + ".tmp-" + uuid.uuid4().hex)
-            tmp.write_text("#!/bin/sh\nexec " + shlex.quote(str(path / "bin/python")) + " -m pip \"$@\"\n")
+            tmp.write_text("#!/bin/sh\nexec \"$(dirname \"$0\")/python\" -m pip \"$@\"\n")
             os.chmod(tmp, 0o755); os.replace(tmp, entry)
         return True
 
