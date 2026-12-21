@@ -14,8 +14,8 @@ async function run(){
   if(u.origin!==host)return route.abort()
   if(preview){
    if(u.pathname==='/api/v2/lab/platform/workspace-images')return route.fulfill({json:{items}})
-   if(u.pathname==='/lab/workspaces/new')return route.fulfill({path:'target/r55/web/lab-portal/dist/index.html'})
-   if(/^\/lab\/assets\/index-[\w-]+\.(js|css)$/.test(u.pathname))return route.fulfill({path:'target/r55/web/lab-portal/dist/'+u.pathname.slice(5)})
+   if(u.pathname==='/lab/workspaces/new')return route.fulfill({path:'target/r55-merged/web/lab-portal/dist/index.html'})
+   if(/^\/lab\/assets\/index-[\w-]+\.(js|css)$/.test(u.pathname))return route.fulfill({path:'target/r55-merged/web/lab-portal/dist/'+u.pathname.slice(5)})
   }
   return route.continue()
  })
