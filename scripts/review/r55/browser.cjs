@@ -1,0 +1,55 @@
+const load=require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
+const {chromium}=load('playwright-core'),chrome=load('@sparticuz/chromium')
+const fs=require('node:fs'),assert=require('node:assert/strict')
+const {cookies,items}=JSON.parse(fs.readFileSync(0,'utf8'))
+const host='https://coder.lab.apple1ab.site'
+const preview=process.argv.includes('--preview')
+async function run(){
+ const browser=await chromium.launch({executablePath:await chrome.executablePath(),env:Object.fromEntries(Object.entries(process.env).filter(([k])=> !/(all|https?)_proxy$/i.test(k))),args:['--disable-http2','--host-resolver-rules=MAP coder.lab.apple1ab.site 192.168.1.206','--no-proxy-server','--disable-quic',...chrome.args.filter(a=>!/insecure|disable-web-security|ignore-certificate/.test(a))]})
+ try{
+ const ctx=await browser.newContext({serviceWorkers:'block'})
+ await ctx.addCookies(cookies)
+ await ctx.route('**/*',route=>{
+  const u=new URL(route.request().url())
+  if(u.origin!==host)return route.abort()
+  if(preview){
+   if(u.pathname==='/api/v2/lab/platform/workspace-images')return route.fulfill({json:{items}})
+   if(u.pathname==='/lab/workspaces/new')return route.fulfill({path:'target/r55/web/lab-portal/dist/index.html'})
+   if(/^\/lab\/assets\/index-[\w-]+\.(js|css)$/.test(u.pathname))return route.fulfill({path:'target/r55/web/lab-portal/dist/'+u.pathname.slice(5)})
+  }
+  return route.continue()
+ })
+ const page=await ctx.newPage()
+ page.setDefaultTimeout(15000)
+ await page.goto(host+'/lab/workspaces/new?pool=cpu')
+ const sel=page.getByRole('combobox')
+ await sel.waitFor()
+ for(const item of items.filter(x=>x.pool==='cpu')){
+   await sel.selectOption({label:item.label})
+   const href=await page.getByRole('link',{name:'在 Coder 中创建'}).getAttribute('href')
+   const u=new URL(href,host)
+   assert.equal(u.pathname,'/templates/lab-cpu-small/workspace')
+   assert.equal(u.searchParams.get('param.environment'),item.environment)
+   const coder=await ctx.newPage()
+   await coder.goto(u.href)
+   const selected=coder.locator('input[value="'+item.environment+'"]')
+   await selected.waitFor({state:'attached'})
+   assert.equal(await selected.isChecked(),true)
+   console.log('PASS Coder selection',item.environment)
+   if (process.argv.includes('--trial') && item.environment==='cpu-vscode-web-v4-145-2'){
+     const fields=coder.locator('input:not([type=radio]):not([type=hidden])')
+     assert.equal(await fields.count(),3)
+     await fields.nth(0).fill('r55-vscode-check')
+     await fields.nth(1).fill('1')
+     await fields.nth(2).fill('2')
+     assert(await selected.isChecked())
+     const response=coder.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/workspaces'))
+     await coder.locator('button[type=submit]').click()
+     assert.equal((await response).status(),201)
+     console.log('Created R44 trial')
+   }
+   await coder.close()
+ }
+ }finally{await browser.close()}
+}
+run().catch(err=>{console.error(err.name,err.message.slice(0,160));process.exitCode=1})
