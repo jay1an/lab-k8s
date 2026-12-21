@@ -2,6 +2,8 @@
 
 更新 2026-12-21（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
+[R51 启动优化](reports/COORDINATOR-R51-STARTUP.md) 已上线。最终 CPU 冷启动 20.29、21.45 秒。密集启停遇到存储退避时仍可能超过 30 秒。
+
 
 [R47 第二轮验收](reports/COORDINATOR-R47-REVIEW-02.md) 论文界面 d4924c2e 与门户 b4ef5f23 已发布。工作区 503 已轮换只读凭据，两个学生账号现场复测 200。 [只读凭据自动续期](reports/CODER-READ-RENEW.md) 已在 01 启用。
 

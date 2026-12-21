@@ -64,7 +64,7 @@ spec:
             - --policy-token-file=/etc/lab-runtime/policy/token
             - --provisioner-namespace=lab-coder-official
             - --lease-name=lab-runtime
-            - --interval=30s
+            - --interval=2s
             - --timeout=4s
             - --allow-human-admins=false
             - --workspace-public-gateway=192.168.1.205

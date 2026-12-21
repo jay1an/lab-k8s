@@ -76,7 +76,7 @@ def exchange(pod,persistent=False):
     cloud.test(roundtrip=roundtrip,persistent=persistent)
 
 
-def trial(s, normal_start=False,persistent=False):
+def trial(s, normal_start=False,persistent=False,rapid_restart=False):
     live=subprocess.check_output(['kubectl','-n','lab-coder-official','exec','deploy/coder','--','cat',helper],timeout=30)
     require(hashlib.sha256(live).hexdigest()==digest,'installed digest')
     body=dict(transition='start')
@@ -118,15 +118,16 @@ def trial(s, normal_start=False,persistent=False):
                 time.sleep(2)
             else:
                 raise SystemExit('stop timeout')
-            for _ in range(40):
-                usage=api(s,'/api/v2/lab/platform/me')['usage']
-                if all(usage[row][key]==0 for row in ('usage','reserved')
-                       for key in ('cpu_millicores','memory_bytes','workspaces')):
-                    print('PASS pilot capacity released')
-                    break
-                time.sleep(3)
-            else:
-                raise SystemExit('pilot capacity not released after stop')
+            if not rapid_restart or sys.exc_info()[0] is not None:
+                for _ in range(40):
+                    usage=api(s,'/api/v2/lab/platform/me')['usage']
+                    if all(usage[row][key]==0 for row in ('usage','reserved')
+                           for key in ('cpu_millicores','memory_bytes','workspaces')):
+                        print('PASS pilot capacity released')
+                        break
+                    time.sleep(3)
+                else:
+                    raise SystemExit('pilot capacity not released after stop')
 
 
 if __name__=='__main__':
