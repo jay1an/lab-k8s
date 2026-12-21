@@ -83,15 +83,16 @@ class Cache:
     the trusted upstream URL; it only forces a re-fetch (and re-hash) later.
     """
 
-    def __init__(self, root: str, capacity_bytes: int):
-        if capacity_bytes <= 0:
-            raise ValueError("cache capacity must be positive")
+    def __init__(self, root: str, capacity_bytes: int, max_urls: int = 200000):
+        if capacity_bytes <= 0 or max_urls <= 0:
+            raise ValueError("cache capacity and URL evidence limit must be positive")
         self.root = pathlib.Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / "pages").mkdir(exist_ok=True)
         (self.root / "files").mkdir(exist_ok=True)
         (self.root / "tmp").mkdir(exist_ok=True)
         self.capacity = capacity_bytes
+        self.max_urls = max_urls
         self.lock = threading.RLock()
         self.index_path = self.root / "index.json"
         self.urls_path = self.root / "urls.json"
@@ -116,11 +117,62 @@ class Cache:
         os.replace(tmp, path)
 
     def register_url(self, key: str, url: str, filename: str, sha256: str) -> None:
-        if not KEY_RE.fullmatch(key) or not SHA256_RE.fullmatch(sha256):
-            raise ServiceError(500, "invalid upstream file registration")
+        self.register_urls({key: {"url": url, "filename": filename, "sha256": sha256}})
+
+    def register_urls(self, evidence: dict[str, dict], project: str | None = None) -> None:
+        """Merge URL evidence in one atomic write, and prune stale project links.
+
+        A project page owns its current link set. Refreshing that page removes
+        evidence for links no longer offered by the trusted page. Unchanged
+        mappings cause no write at all, which is essential for 500-link pages
+        and repeated cache hits.
+        """
+        normalized: dict[str, dict] = {}
+        for key, entry in evidence.items():
+            if not KEY_RE.fullmatch(key) or not isinstance(entry, dict):
+                raise ServiceError(500, "invalid upstream file registration")
+            sha256, url, filename = entry.get("sha256"), entry.get("url"), entry.get("filename")
+            # URL trust is checked by the caller against the configured
+            # allowlist; this method validates shape and hash.
+            if not SHA256_RE.fullmatch(str(sha256)) or not filename or not isinstance(url, str):
+                raise ServiceError(500, "invalid upstream file registration")
+            normalized[key] = {"url": str(url), "filename": str(filename), "sha256": str(sha256)}
         with self.lock:
-            self.urls[key] = {"url": url, "filename": filename, "sha256": sha256}
-            self._write_json(self.urls_path, self.urls)
+            changed = False
+            if project is not None:
+                for existing_key in list(self.urls):
+                    existing = self.urls[existing_key]
+                    projects = set(existing.get("projects", []))
+                    if project in projects and existing_key not in normalized:
+                        projects.discard(project)
+                        if projects:
+                            existing["projects"] = sorted(projects)
+                        else:
+                            del self.urls[existing_key]
+                        changed = True
+            for key, entry in normalized.items():
+                projects = set(self.urls.get(key, {}).get("projects", []))
+                if project is not None:
+                    projects.add(project)
+                updated = dict(entry)
+                if projects:
+                    updated["projects"] = sorted(projects)
+                else:
+                    updated.pop("projects", None)
+                if self.urls.get(key) != updated:
+                    self.urls[key] = updated
+                    changed = True
+            while len(self.urls) > self.max_urls:
+                victim = next(iter(self.urls))
+                del self.urls[victim]
+                changed = True
+            if changed:
+                self._write_json(self.urls_path, self.urls)
+
+    def entry(self, key: str):
+        with self.lock:
+            value = self.index.get(key)
+            return dict(value) if value else None
 
     def url_for(self, key: str):
         with self.lock:
@@ -306,12 +358,15 @@ class Upstream:
 class LinkRewriter(HTMLParser):
     """Rewrite only trusted PEP 503 anchors; preserve text and safe attributes."""
 
-    def __init__(self, base_url: str, page_kind: str, allowed_hosts: set[str], cache: Cache):
+    def __init__(self, base_url: str, page_kind: str, allowed_hosts: set[str], cache: Cache,
+                 project: str | None = None):
         super().__init__(convert_charrefs=True)
         self.base_url = base_url
         self.page_kind = page_kind
         self.allowed_hosts = allowed_hosts
         self.cache = cache
+        self.project = project
+        self.pending: dict[str, dict] = {}
         self.out: list[str] = []
         self.skip_anchor = False
 
@@ -352,7 +407,7 @@ class LinkRewriter(HTMLParser):
                 self.skip_anchor = True
                 return
             key = hashlib.sha256(clean.encode()).hexdigest()
-            self.cache.register_url(key, clean, filename, sha256)
+            self.pending[key] = {"url": clean, "filename": filename, "sha256": sha256}
             new_href = f"/files/{key}/{urllib.parse.quote(filename)}#sha256={sha256}"
         parts = [f'<a href="{html.escape(new_href, quote=True)}"']
         for key, value in safe:
@@ -378,6 +433,15 @@ class LinkRewriter(HTMLParser):
         if not self.skip_anchor:
             self.out.append(html.escape(data))
 
+    def flush(self) -> None:
+        if self.pending:
+            self.cache.register_urls(self.pending, project=self.project)
+            self.pending = {}
+
+    def close(self):
+        super().close()
+        self.flush()
+
     def document(self, title: str) -> bytes:
         prefix = f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>{html.escape(title)}</title></head><body>\n'
         suffix = "\n</body></html>\n"
@@ -385,9 +449,12 @@ class LinkRewriter(HTMLParser):
 
 
 class IndexService:
-    def __init__(self, upstream: Upstream, cache: Cache):
+    def __init__(self, upstream: Upstream, cache: Cache, page_ttl: float = 300.0):
+        if page_ttl < 0:
+            raise ValueError("page TTL must not be negative")
         self.upstream = upstream
         self.cache = cache
+        self.page_ttl = page_ttl
         self.locks: dict[str, threading.Lock] = {}
         self.locks_guard = threading.Lock()
 
@@ -400,20 +467,32 @@ class IndexService:
         page_kind = "root" if project is None else "project"
         with self._project_lock(key):
             cached = self.cache.get_path(key)
-            if cached:
+            entry = self.cache.entry(key) or {}
+            now = time.time()
+            fresh = cached is not None and (now - float(entry.get("fetched_at", 0))) < self.page_ttl
+            base = entry.get("final_url") or self.upstream.root
+            if fresh:
                 body = cached.read_bytes()
-                entry = self.cache.index.get(key, {})
-                base = entry.get("final_url") or self.upstream.root
             else:
                 url = self.upstream.root if project is None else urllib.parse.urljoin(self.upstream.root, urllib.parse.quote(project) + "/")
-                body, base = self.upstream.fetch_page(url)
-                path = pathlib.Path("pages") / ("root.html" if project is None else f"{project}.html")
-                self.cache.put_bytes(key, body, "page", str(path))
-                # Store the upstream final URL as rewrite evidence for relative links.
-                with self.cache.lock:
-                    self.cache.index[key]["final_url"] = base
-                    self.cache._write_json(self.cache.index_path, self.cache.index)
-            rewriter = LinkRewriter(base, page_kind, self.upstream.allowed_hosts, self.cache)
+                try:
+                    body, base = self.upstream.fetch_page(url)
+                except ServiceError:
+                    if cached is None:
+                        raise
+                    # A previously verified cached page remains usable when the
+                    # trusted upstream is unavailable; artifact hashes still apply.
+                    body = cached.read_bytes()
+                else:
+                    path = pathlib.Path("pages") / ("root.html" if project is None else f"{project}.html")
+                    if cached is None or cached.read_bytes() != body or entry.get("final_url") != base:
+                        self.cache.put_bytes(key, body, "page", str(path))
+                    with self.cache.lock:
+                        if key in self.cache.index:
+                            self.cache.index[key]["final_url"] = base
+                            self.cache.index[key]["fetched_at"] = now
+                            self.cache._write_json(self.cache.index_path, self.cache.index)
+            rewriter = LinkRewriter(base, page_kind, self.upstream.allowed_hosts, self.cache, project=project)
             rewriter.feed(body.decode("utf-8", "strict"))
             rewriter.close()
             title = "Simple index" if project is None else f"Links for {project}"
@@ -554,6 +633,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--upstream-ca", default=os.environ.get("LAB_PYPI_UPSTREAM_CA", ""))
     parser.add_argument("--cache-dir", default=os.environ.get("LAB_PYPI_CACHE_DIR", "/var/cache/lab-python-index"))
     parser.add_argument("--capacity-bytes", type=int, default=int(os.environ.get("LAB_PYPI_CAPACITY_BYTES", str(20 * 1024 ** 3))))
+    parser.add_argument("--max-urls", type=int, default=int(os.environ.get("LAB_PYPI_MAX_URLS", "200000")))
+    parser.add_argument("--page-ttl", type=float, default=float(os.environ.get("LAB_PYPI_PAGE_TTL", "300")))
     parser.add_argument("--retries", type=int, default=int(os.environ.get("LAB_PYPI_RETRIES", "3")))
     parser.add_argument("--retry-delay", type=float, default=float(os.environ.get("LAB_PYPI_RETRY_DELAY", "0.5")))
     parser.add_argument("--timeout", type=float, default=float(os.environ.get("LAB_PYPI_TIMEOUT", "30")))
@@ -566,8 +647,8 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if not args.tls_cert or not args.tls_key:
         parser.error("TLS certificate and key are required; plaintext is not supported")
-    if args.capacity_bytes <= 0 or args.max_artifact_bytes <= 0 or args.retries < 0 or args.retry_delay < 0:
-        parser.error("invalid capacity/retry limits")
+    if args.capacity_bytes <= 0 or args.max_artifact_bytes <= 0 or args.max_urls <= 0 or args.page_ttl < 0 or args.retries < 0 or args.retry_delay < 0:
+        parser.error("invalid capacity/page/retry limits")
     return args
 
 
@@ -583,8 +664,8 @@ def make_service(args) -> IndexService:
     allowed.add(upstream_host)
     upstream = Upstream(root, allowed, args.upstream_ca or None, args.retries, args.retry_delay,
                         args.timeout, args.max_artifact_bytes)
-    cache = Cache(args.cache_dir, args.capacity_bytes)
-    return IndexService(upstream, cache)
+    cache = Cache(args.cache_dir, args.capacity_bytes, args.max_urls)
+    return IndexService(upstream, cache, args.page_ttl)
 
 
 def main(argv=None) -> int:

@@ -34,6 +34,7 @@ def load(name):
 service_mod = load("service")
 policy_mod = load("render_workspace_policy")
 trust_mod = load("render_trust")
+deploy_mod = load("render_deploy")
 
 
 def selector_matches(selector, labels):
@@ -118,6 +119,30 @@ class PolicyTests(unittest.TestCase):
             self.assertNotIn("PRIVATE KEY", config["data"]["ca.crt"])
 
 
+class FakeSource:
+    def __init__(self, page):
+        self.root = "https://packages.local/simple/"
+        self.allowed_hosts = {"packages.local"}
+        self.page = page
+        self.calls = 0
+        self.fail = False
+
+    def fetch_page(self, url):
+        self.calls += 1
+        if self.fail:
+            raise service_mod.ServiceError(502, "offline")
+        return self.page, url
+
+
+def page_links(versions):
+    links = []
+    for version in versions:
+        filename = f"demo-{version}.tar.gz"
+        href = "https://packages.local/files/" + filename + "#sha256=" + (version * 64)[:64]
+        links.append(f'<a href="{href}">x</a>')
+    return "".join(links).encode()
+
+
 class ServiceUnitTests(unittest.TestCase):
     def test_project_normalization_and_untrusted_urls(self):
         self.assertEqual(service_mod.normalize_project("Foo_Bar.baz"), "foo-bar-baz")
@@ -170,6 +195,110 @@ class ServiceUnitTests(unittest.TestCase):
             self.assertIsNone(cache.get_path("file:a"), "least-recently-used artifact should be evicted")
             self.assertIsNotNone(cache.get_path("file:c"))
             self.assertEqual(cache.urls["a" * 64]["filename"], "a.whl")
+
+    def test_500_links_batch_metadata_write_and_warm_hit_no_write(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = FakeSource(page_links(["a"]))
+            # Expand to 500 distinct trusted links, as in the central probe.
+            source.page = "".join(
+                f'<a href="https://packages.local/files/x-{i}.tar.gz#sha256={i:064x}">x</a>'
+                for i in range(500)
+            ).encode()
+            cache = service_mod.Cache(directory, 10485760)
+            service = service_mod.IndexService(source, cache)
+            old = cache._write_json
+            sizes = []
+            def measure(path, value):
+                old(path, value)
+                if path == cache.urls_path:
+                    sizes.append(path.stat().st_size)
+            cache._write_json = measure
+            service.simple_project("x")
+            self.assertEqual(len(sizes), 1, "500 new links must be merged into one atomic write")
+            self.assertLess(sum(sizes), 1024 * 1024)
+            self.assertEqual(len(cache.urls), 500)
+            self.assertEqual(source.calls, 1)
+            sizes.clear()
+            service.simple_project("x")
+            self.assertEqual(sizes, [], "unchanged cached page rewrote URL metadata")
+            self.assertEqual(source.calls, 1)
+            self.assertEqual(len(cache.urls), 500)
+
+    def test_page_refresh_adds_new_version_and_prunes_old_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = FakeSource(page_links(["a"]))
+            cache = service_mod.Cache(directory, 10485760)
+            service = service_mod.IndexService(source, cache, page_ttl=0.01)
+            first = service.simple_project("demo")
+            old_keys = set(cache.urls)
+            self.assertEqual(len(old_keys), 1)
+            time.sleep(0.02)
+            source.page = page_links(["b"])
+            second = service.simple_project("demo")
+            self.assertIn(b"/files/", second)
+            self.assertNotEqual(first, second)
+            self.assertEqual(len(cache.urls), 1)
+            self.assertTrue(old_keys.isdisjoint(set(cache.urls)), "old version URL metadata was not pruned")
+            self.assertEqual(source.calls, 2)
+
+    def test_stale_page_falls_back_to_verified_cache_when_upstream_is_offline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = FakeSource(page_links(["a"]))
+            cache = service_mod.Cache(directory, 10485760)
+            service = service_mod.IndexService(source, cache, page_ttl=0)
+            first = service.simple_project("demo")
+            source.fail = True
+            second = service.simple_project("demo")
+            self.assertEqual(first, second)
+            self.assertEqual(source.calls, 2)
+            self.assertEqual(len(cache.urls), 1)
+
+    def test_capacity_boundary_rejects_oversize_objects_and_keeps_under_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = service_mod.Cache(directory, 5)
+            with self.assertRaises(service_mod.ServiceError) as caught:
+                cache.put_bytes("page", b"123456", "page", "pages/p.html")
+            self.assertEqual(caught.exception.status, 507)
+            cache.put_bytes("page", b"12345", "page", "pages/p.html")
+            self.assertIsNotNone(cache.get_path("page"))
+
+    def test_concurrent_url_metadata_merge_is_atomic_and_lossless(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache = service_mod.Cache(directory, 10485760)
+            errors = []
+            def add(index):
+                try:
+                    key = f"{index:064x}"
+                    cache.register_urls({key: {"url": "https://pypi.org/files/" + key,
+                                               "filename": "x.tar.gz", "sha256": key}}, project=f"p{index}")
+                except Exception as exc:
+                    errors.append(exc)
+            threads = [threading.Thread(target=add, args=(i,)) for i in range(16)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(errors, [])
+            self.assertEqual(len(cache.urls), 16)
+            parsed = json.loads(cache.urls_path.read_text())
+            self.assertEqual(len(parsed), 16)
+
+    def test_render_deploy_requires_real_digests_and_no_placeholder(self):
+        base = "sha256:" + "1" * 64
+        app = "sha256:" + "2" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            out = pathlib.Path(directory)
+            deploy_mod.render(base, app, out)
+            self.assertNotIn("REPLACE_WITH_VERIFIED_DIGEST", (out / "Dockerfile").read_text())
+            self.assertNotIn("REPLACE_WITH_VERIFIED_DIGEST", (out / "manifests.yaml").read_text())
+            self.assertIn(base, (out / "Dockerfile").read_text())
+            self.assertIn(app, (out / "manifests.yaml").read_text())
+            self.assertTrue((out / "networkpolicies.yaml").is_file())
+            with self.assertRaises(ValueError):
+                deploy_mod.render("REPLACE_WITH_VERIFIED_DIGEST", app, out)
+            with self.assertRaises(ValueError):
+                deploy_mod.render(base, "sha256:" + "A" * 64, out)
+
 
 
 def free_port():

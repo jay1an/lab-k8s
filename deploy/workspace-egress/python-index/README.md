@@ -23,8 +23,9 @@ from that trusted page before it is served or cached.
 | File | Purpose |
 | --- | --- |
 | `service.py` | TLS PEP 503 cache, upstream TLS/redirect/host/hash checks, retry, single-flight download, LRU cache. Standard library only. |
-| `Dockerfile` | Minimal runtime image. The base digest and resulting image digest must be built and pinned by operations. |
-| `manifests.yaml` | Namespace, service account, PVC, single-writer Deployment, and ClusterIP Service. References a pre-created TLS Secret; contains no keys. |
+| `Dockerfile` | Minimal runtime image template. The base digest is supplied by `render_deploy.py`. |
+| `manifests.yaml` | Namespace, service account, PVC, single-writer Deployment, and ClusterIP Service template. References a pre-created TLS Secret; contains no keys. |
+| `render_deploy.py` | Renders `Dockerfile`, `manifests.yaml`, and policy files using explicit `sha256:<64-lowercase-hex>` base/application digests; rejects placeholders and leaves no `REPLACE_WITH_VERIFIED_DIGEST`. |
 | `networkpolicies.yaml` | Default-deny index namespace, ingress only from formal managed workspace labels, egress DNS and trusted-source HTTPS. |
 | `render_workspace_policy.py` | Renders one exact workspace egress policy; `--withdraw` prints the exact removal command without executing it. |
 | `render_trust.py` | Renders a public-CA-only ConfigMap for one workspace namespace. No private key or proxy credential is included. |
@@ -32,9 +33,11 @@ from that trusted page before it is served or cached.
 
 ## Build and deploy (operations only)
 
-1. Build `service.py` with the Dockerfile on the approved builder, pin the
-   resulting image digest, and replace `REPLACE_WITH_VERIFIED_DIGEST` in a
-   rendered copy of `manifests.yaml`. Do not apply this repository's placeholder.
+1. Build `service.py` with the rendered Dockerfile on the approved builder, pin
+   the resulting digest, and render a review copy with real digests:
+   `python3 render_deploy.py --base-image-digest sha256:<base> --app-image-digest sha256:<built-app> --output-dir /path/to/rendered`.
+   It refuses placeholders and validates both full lowercase sha256 digests; do not
+   apply the template files with an unrendered image.
 2. Issue a TLS certificate whose SAN includes
    `lab-python-index.lab-python-index.svc.cluster.local` (and the short
    `lab-python-index.lab-python-index.svc` if used). Create
@@ -154,11 +157,21 @@ by these instructions.
 - Cache capacity defaults to 20 GiB and evicts least-recently-used objects.
   URL evidence is retained so an evicted object can be re-fetched and re-hashed;
   a single object larger than the capacity is rejected rather than served
-  uncached. Cache is not multi-writer; use one replica.
+  uncached. Project-page URL evidence is batch-written: a page with 500 links
+  performs one mapping write, an unchanged cache hit performs none, and a
+  refreshed page prunes links no longer offered. A configurable `--max-urls`
+  bound (200,000 default) prevents unbounded evidence growth. Cache is not
+  multi-writer; use one replica.
+- Simple pages have a refresh TTL (`--page-ttl`, default 300 s). On expiry the
+  service asks the trusted upstream for a new page; a verified stale cached page
+  is used if that request fails. Link/evidence updates are atomic and preserve
+  sha256 validation, so a refresh cannot turn an unverified artifact into an
+  allowed one.
 - Failed upstream requests use bounded retries for transient network/5xx
   failures and never cache a failed or corrupt object. Concurrent requests for
-  one object share one download. Errors are JSON with HTTP status and a clear
-  message; a missing project with no cached page returns an upstream error.
+  one object share one download; URL metadata merges are locked and atomically
+  replaced. Errors are JSON with HTTP status and a clear message; a missing
+  project with no cached page returns an upstream error.
 - TLS is mandatory on both sides of this service. The local tests use
   self-signed certificate fixtures only; production must use the approved
   service certificate/CA and a trusted upstream.
@@ -175,9 +188,12 @@ R53_PYTHON=/path/to/python-with-pip python3 -m unittest discover \
   -s deploy/workspace-egress/python-index/tests -p 'test_*.py' -v
 ```
 
-Coverage: cold cache and repeat hits, dependency resolution, version pin and
-platform matching, `--require-hashes`, offline cache reuse, an uncached clear
-failure, transient retry, concurrent single-flight, corrupt artifact rejection,
-TLS trust and untrusted redirect rejection, workspace/index selector
-separation, and withdrawal command output. No test contacts a real cluster or
-the public internet.
+Coverage: 500-link batch metadata (one cold write, zero warm writes), cached
+page refresh/new-version discovery and stale-link pruning, offline fallback,
+cold cache and repeat hits, dependency resolution, version pin and platform
+matching, `--require-hashes`, an uncached clear failure, transient retry,
+concurrent single-flight and concurrent metadata merge, corrupt artifact
+rejection, capacity boundary, digest-rendered deployment files, TLS trust and
+untrusted redirect rejection, workspace/index selector separation, and
+withdrawal command output. No test contacts a real cluster or the public
+internet.

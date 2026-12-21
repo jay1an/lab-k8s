@@ -86,6 +86,10 @@ spec:
               value: /var/cache/lab-python-index
             - name: LAB_PYPI_CAPACITY_BYTES
               value: "21474836480"
+            - name: LAB_PYPI_PAGE_TTL
+              value: "300"
+            - name: LAB_PYPI_MAX_URLS
+              value: "200000"
             - name: LAB_PYPI_RETRIES
               value: "3"
             - name: LAB_PYPI_RETRY_DELAY
