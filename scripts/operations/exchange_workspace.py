@@ -48,7 +48,7 @@ def pods():
     return get('pods','-n',ns,'-l','lab.example/workspace-id='+wid)['items']
 
 
-def exchange(pod):
+def exchange(pod,persistent=False):
     spec=pod['spec']
     dev,=[c for c in spec['containers'] if c['name']=='dev']
     mount,=[m for m in dev['volumeMounts'] if m['mountPath']=='/exchange']
@@ -73,10 +73,10 @@ def exchange(pod):
             print('PASS /exchange and 我的实验文件 in both directions')
         finally:
             run('import os,sys,hashlib;p="/exchange/"+sys.argv[1];assert hashlib.sha256(open(p,"rb").read()).hexdigest()==sys.argv[2];os.unlink(p)',back,sha)
-    cloud.test(roundtrip=roundtrip)
+    cloud.test(roundtrip=roundtrip,persistent=persistent)
 
 
-def trial(s, normal_start=False):
+def trial(s, normal_start=False,persistent=False):
     live=subprocess.check_output(['kubectl','-n','lab-coder-official','exec','deploy/coder','--','cat',helper],timeout=30)
     require(hashlib.sha256(live).hexdigest()==digest,'installed digest')
     body=dict(transition='start')
@@ -100,7 +100,7 @@ def trial(s, normal_start=False):
             if current['status']=='running' and any(agent['status']=='connected'
                     for r in current['resources'] for agent in r.get('agents') or []):
                 pod,=pods()
-                exchange(pod)
+                exchange(pod,persistent)
                 return
             time.sleep(2)
         raise SystemExit('agent timeout')

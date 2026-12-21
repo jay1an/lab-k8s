@@ -34,7 +34,13 @@ def policy(anchor,apply=False):
     check(target['status']['available'] and target['spec']['backupTargetURL'].split('?')[0]
           =='nfs://192.168.1.201:/nas/longhorn-backup','NAS')
     vols={v['metadata']['name']:v for v in get(VOL)['items']}
-    check(all(n==name or v['metadata']['labels'].get(LABEL)!='enabled' for n,v in vols.items()),'foreign member')
+    root=Path(__file__).resolve().parents[2]/'target'
+    known={name}
+    for folder in ('r50-acceptance','r50-r22a','r50-r22b'):
+        file=root/folder/'volume.json'
+        if file.exists():
+            known.add(json.loads(file.read_text())['volume_handle'])
+    check(all(n in known or v['metadata']['labels'].get(LABEL)!='enabled' for n,v in vols.items()),'foreign member')
     v=vols[name]
     status=v['status']['kubernetesStatus']
     check(status['namespace']==ref['namespace'] and status['pvcName']==ref['name'] and
@@ -122,6 +128,10 @@ if __name__=='__main__':
         trial(json.loads((directory/'volume.json').read_text()))
     else:
         check(sys.argv[1:]==['--fresh'],'expected --fresh or --trial')
-        vols=policy(json.loads((Path(__file__).resolve().parents[2]/'target/r50-acceptance/volume.json').read_text()))
+        vols={}
+        for name in ('acceptance','r22a','r22b'):
+            path=Path(__file__).resolve().parents[2]/'target'/('r50-'+name)/'volume.json'
+            vols.update(policy(json.loads(path.read_text())))
+        check(len(vols)==3,'missing student volume')
         check(set(lh.latest(vols,JOB))==set(vols),'missing exchange backup within 30h')
-        print('PASS pilot backup fresh')
+        print('PASS three exchange backups fresh')

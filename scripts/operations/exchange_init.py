@@ -22,7 +22,8 @@ def health(handle):
                 shareManager=dict(ready=True,node=sm['spec']['nodeName']))
 
 
-def run():
+def run(args=None):
+    args=sys.argv[1:] if args is None else args
     require(phase()=='pending','not pending')
     uid,handle=volume()
     directory=path.parent
@@ -51,7 +52,7 @@ def run():
                       capacity=pvc['status']['capacity']['storage'],storageClassName=pvc['spec']['storageClassName']),
              pv=dict(pv,reclaimPolicy=pv['persistentVolumeReclaimPolicy']),
              storageClass=dict(name=sc['metadata']['name'],parameters=sc['parameters']))
-    if sys.argv[1:] == ['--check-minimum']:
+    if args == ['--check-minimum']:
         limits=get('limitrange','-n',ns)['items']
         rule,=[r for lim in limits for r in lim['spec']['limits'] if r['type']=='Container']
         res=pod['spec']['containers'][0]['resources']['requests']
@@ -61,7 +62,7 @@ def run():
             k(*actor,'create','--dry-run=server','-f','-',obj=pod)
         print('PASS minimum dry-run only')
         return
-    require(len(sys.argv)==1,'unknown arguments')
+    require(not args,'unknown arguments')
     with publisher() as actor:
         require(phase()=='pending' and volume()==(uid,handle),'state changed')
         k(*actor,'create','--dry-run=server','-f','-',obj=pod)

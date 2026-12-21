@@ -44,7 +44,7 @@ def build():
     return out.getvalue()
 
 
-def stage(token,body):
+def stage(token,body,old=old,marker=marker,name='lab-cpu-small',prefix='r50-pilot-'):
     s=requests.Session()
     s.trust_env=False
     s.headers['Coder-Session-Token']=token
@@ -59,7 +59,7 @@ def stage(token,body):
         return {r['name']:r['value'] for r in rows}
     def active():
         t=api('templates/'+old['template_id'])
-        require(t['name']=='lab-cpu-small' and t['active_version_id']==old['new_version'],'active CPU changed')
+        require(t['name']==name and t['active_version_id']==old['new_version'],'active CPU changed')
     require(any(r['name']=='owner' for r in api('users/me')['roles']),'maintenance identity')
     active()
     vid=old['new_version']
@@ -71,7 +71,7 @@ def stage(token,body):
     if not marker.exists():
         file=str(uuid.UUID(api('files',201)['hash']))
         result=api('organizations/'+job['organization_id']+'/templateversions',201,
-            dict(template_id=old['template_id'],name='r50-pilot-'+sha[:10],storage_method='file',
+            dict(template_id=old['template_id'],name=prefix+sha[:10],storage_method='file',
                  file_id=file,provisioner='terraform',tags=job['tags'],
                  user_variable_values=[dict(name=k,value=v) for k,v in inputs.items()]))
         with marker.open('x') as f:
@@ -90,8 +90,8 @@ def stage(token,body):
     require(values(new)==inputs,'variables changed')
     for ident in (new,vid):
         require({r['name'] for r in api('templateversions/'+ident+'/rich-parameters')}==
-                {'cpu','environment','gpu_count','memory','host'},'parameter change')
-    print('PASS inactive CPU version. Existing template unchanged.')
+                ({'cpu','environment','gpu_count','memory','host'} | ({'gpu_type_id'} if name=='lab-gpu-t4' else set())),'parameter change')
+    print('PASS inactive '+name+' version. Existing template unchanged.')
 
 
 if __name__=='__main__':

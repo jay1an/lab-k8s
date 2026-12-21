@@ -58,12 +58,17 @@ def api(session,route,body=None):
 
 def binding(apply=False):
     a,ns=pilot()
+    student_rollout=a['username'] in ('r22a','r22b')
     me=nc['mapped'](1,a['idp_user_id'])
     cloud['verify'](a,{cloud['student']},False,'absent',True)
     with login(a) as s:
         work=api(s,'/api/v2/workspaces?q=owner:me')
         print('pilot workspace states',[w['latest_build']['status'] for w in work['workspaces']])
-        require(all(w['latest_build']['status']=='stopped' for w in work['workspaces']),'pilot active')
+        if student_rollout:
+            subject=api(s,platform+'/me')['subject']
+            require(subject['status']=='active' and not subject['is_admin'],'inactive or privileged')
+        else:
+            require(all(w['latest_build']['status']=='stopped' for w in work['workspaces']),'pilot active')
     admin=next(acc for acc,roles in cloud['accounts']() if 'admin' in roles)
     require(admin['username']=='r8-admin','operator identity')
     with login(admin) as s:
@@ -77,8 +82,10 @@ def binding(apply=False):
                  coder_uuid=a['coder_user_id'],nc_uid=me,posix_uid=a['posix'],enabled=True,generation=1)
         require(not prior or prior==obj,'pilot identity drift')
         rows=current.get('items')
-        require(isinstance(rows,list) and rows in ([],[obj]),'unexpected bindings')
-        if rows:
+        require(isinstance(rows,list) and not current.get('next_cursor'),'incomplete bindings')
+        matches=[r for r in rows if any(r[key]==obj[key] for key in ('storage_id','coder_uuid','nc_uid','posix_uid'))]
+        require(matches in ([],[obj]),'binding conflict')
+        if matches:
             print('PASS existing pilot binding')
             return
         if not apply:
@@ -91,7 +98,7 @@ def binding(apply=False):
                 os.fsync(f.fileno())
         body=dict(issuer=nc['ISS'],subject=a['idp_user_id'],active=True,group_present=True,expected_generation=1,binding=obj)
         require(api(s,route+'/bindings',body)==obj,'binding response')
-        require(api(s,route)['items']==[obj],'binding readback')
+        require(api(s,route)['items'].count(obj)==1,'binding readback')
         print('PASS one pilot imported, pending')
 
 

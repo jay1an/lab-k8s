@@ -26,9 +26,18 @@ def create(obj):
         require(all(old['metadata'].get('labels',{}).get(a)==b for a,b in obj['metadata'].get('labels',{}).items()),'label mismatch')
 
 
+selected_student=None
+
+
 def pilot():
+    if selected_student is not None:
+        return owned_namespace(selected_student)
     a=json.loads((root/'target/r44-live.LoLYK9Ot/private/account.json').read_text())
     require(a['username']=='r44qaabf396','pilot')
+    return owned_namespace(a)
+
+
+def owned_namespace(a):
     ns='coder-u-'+a['coder_user_id']
     meta=get('ns',ns)['metadata']
     require(meta['labels']['lab.example/managed-by']=='lab-runtime' and

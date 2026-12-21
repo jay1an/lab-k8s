@@ -89,6 +89,10 @@ def stage():
     if app not in json.loads(occ(['app:list','--output=json']).stdout)['enabled']:
         occ(['app:enable',app])
     require(not json.loads(occ([app+':list']).stdout),'scopes already present')
+    install_ca()
+
+
+def install_ca():
     cert='exchange-'+sid+'.crt'
     if cert not in occ(['security:certificates']).stdout:
         result=php('''
@@ -102,10 +106,10 @@ def stage():
             $_SERVER["argc"]=$argc=count($argv);require "console.php";''',[cert,(tls/'ca.pem').read_text()])
         require(result.returncode==0,'certificate import failed')
     require(cert in occ(['security:certificates']).stdout,'CA absent')
-    print('PASS scoped backend enabled with empty allowlist, pilot CA and global local requests disabled')
+    print('PASS exchange CA registered')
 
 
-def test(on_written=None, roundtrip=None):
+def test(on_written=None, roundtrip=None, persistent=False):
     folder=external.MOUNT_NAME
     url=web['nc']+'/remote.php/dav/files/'+b['nc_uid']+'/'+folder+'/'
     plan=json.loads((state/'plan.json').read_text())
@@ -130,12 +134,15 @@ def test(on_written=None, roundtrip=None):
             code,perms=web['props'](s,user['id'],folder)
             print('OIDC folder',code,perms)
             require(code==want and (want!=207 or 'C' in (perms or '')),'folder unexpected')
-        status(404)
+        if persistent:
+            require(external.verify_mount(occ,state)['user']==b['nc_uid'],'wrong user')
+        else:
+            status(404)
         try:
-            # NC 34 Apache caches app configuration for 3 seconds separately from CLI.
-            external._scope_allow(occ,plan)
-            time.sleep(4)
-            external.apply_mount(occ,state)
+            if not persistent:
+                external._scope_allow(occ,plan)
+                time.sleep(4)
+                external.apply_mount(occ,state)
             status(207)
             filename='r50-pilot-'+secrets.token_hex(12)+'.bin'
             obj=url+filename
@@ -156,13 +163,14 @@ def test(on_written=None, roundtrip=None):
             require(direct(filename)[:2]==[0,404],'backing file remains')
             print('PASS backing probe file absent')
         finally:
-            if external.mount_binding.load(state):
-                external.remove_mount(occ,state)
-            elif not external._named_for_user(external._global_mounts(occ),b['nc_uid']):
-                external._scope_revoke(occ,plan)
-            require(not json.loads(occ([app+':list']).stdout),'scope remains')
-            status(404)
-            print('PASS temporary mount and scope retired')
+            if not persistent:
+                if external.mount_binding.load(state):
+                    external.remove_mount(occ,state)
+                elif not external._named_for_user(external._global_mounts(occ),b['nc_uid']):
+                    external._scope_revoke(occ,plan)
+                require(not external._pinned_scope(plan,occ),'scope remains')
+                status(404)
+                print('PASS temporary mount and scope retired')
     require(nc['login'](a,1,web['nc']+'/apps/user_oidc/code',inspect) is not None,'OIDC login failed')
 
 
