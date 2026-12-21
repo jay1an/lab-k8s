@@ -703,19 +703,81 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
 
     async getGpuAuthorizations(): Promise<import('./gpu').GPUAuthorizationView> {
       await sleep()
-      return { items: [], account_limit_cards: 2, account_used_cards: 0, account_remaining_cards: 2 }
+      const grant = state.grants.find((item) => item.spec.pool === 'gpu-standard' && item.state === 'ACTIVE')
+      const cards = grant ? Math.max(1, (grant.spec.max_spec.gpu_standard ?? 0) + (grant.spec.max_spec.gpu_premium ?? 0)) : 0
+      return {
+        items: [],
+        account_limit_cards: cards,
+        account_used_cards: 0,
+        account_remaining_cards: cards,
+        pools: {
+          'gpu-standard': {
+            pool: 'gpu-standard',
+            direct_eligible: false,
+            account_limit_cards: cards,
+            account_used_cards: 0,
+            account_reserved_cards: 0,
+            remaining_cards: cards,
+            request_max_cards: cards,
+            base_cards: cards,
+            extra_cards: 0,
+            effective_limit_cards: cards,
+          },
+        },
+      }
     },
 
     async listGPUTypes(): Promise<{ items: import('./environments').GPUType[]; tiers: Record<string, import('./environments').GPUTierAvailability> }> {
       await sleep()
       return {
         items: [
-          { type_id: 'tesla-t4-16gb', vendor: 'NVIDIA', product_name: 'Tesla T4', memory_bytes: 16 * 1024 ** 3, visible_memory_bytes: 15 * 1024 ** 3, tier: 'standard', whole_card: true, schedulable: true, mixed_card_node: false, capacity_known: true, total: 4, available: 4 },
+          { type_id: 'tesla-t4-16gb', vendor: 'NVIDIA', product_name: 'Tesla T4', memory_bytes: 16 * 1024 ** 3, visible_memory_bytes: 15 * 1024 ** 3, tier: 'standard', whole_card: true, schedulable: true, mixed_card_node: false, capacity_known: true, total: 4, available: 4, max_single_node: 1 },
         ],
         tiers: {
           standard: { registered_types: 1, capacity_known: true, total: 4, available: 4 },
           premium: { registered_types: 0, capacity_known: false, total: null, available: null },
         },
+      }
+    },
+
+    async listWorkspaceImages(): Promise<{ items: import('./environments').WorkspaceImage[] }> {
+      await sleep()
+      return {
+        items: [
+          {
+            template_slug: 'lab-cpu-small',
+            template_version_id: '9dac2333',
+            environment: 'cpu-dev-diagnostics-r26',
+            label: 'CPU 通用',
+            pool: 'cpu',
+            default: true,
+            jupyter: true,
+            gpu_type_ids: [],
+            max_gpu_cards: 0,
+          },
+          {
+            template_slug: 'lab-cpu-small',
+            template_version_id: '8b4e536d',
+            environment: 'cpu-vscode-web-v4-145-2',
+            label: 'CPU · VS Code',
+            pool: 'cpu',
+            default: false,
+            jupyter: false,
+            gpu_type_ids: [],
+            max_gpu_cards: 0,
+          },
+          {
+            template_slug: 'lab-gpu-t4',
+            template_version_id: 'c6520313',
+            environment: 'gpu-t4-pytorch-r33',
+            label: 'GPU · PyTorch',
+            pool: 'gpu-standard',
+            default: true,
+            jupyter: true,
+            gpu_type_ids: ['tesla-t4-16gb'],
+            max_gpu_cards: 1,
+          },
+        ],
       }
     },
 

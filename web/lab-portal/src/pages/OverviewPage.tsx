@@ -144,7 +144,7 @@ export function OverviewPage() {
       <Section title={copy.overview.poolsTitle} description={copy.overview.poolsDesc}>
         <div className="pool-grid">
           {pools.map((pool) => (
-            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} cpuCreateHref={pool.id === 'cpu' ? '/templates' : undefined} cpuBlocker={pool.id === 'cpu' ? cpuCreationBlocker(me, pool) : null} authorized={poolAccess(me, pool.id).allowed} gpuCreateHref={`/workspaces/new?pool=${encodeURIComponent(pool.id)}`} tierAvailability={pool.id === 'gpu-standard' ? gpuTypes.data?.tiers?.standard : pool.id === 'gpu-premium' ? gpuTypes.data?.tiers?.premium : undefined} />
+            <PoolCard key={pool.id} pool={pool} tier={subject.tier} onRequest={requestForPool} cpuCreateHref={pool.id === 'cpu' ? '/workspaces/new?pool=cpu' : undefined} cpuBlocker={pool.id === 'cpu' ? cpuCreationBlocker(me, pool) : null} authorized={poolAccess(me, pool.id).allowed} gpuCreateHref={`/workspaces/new?pool=${encodeURIComponent(pool.id)}`} tierAvailability={pool.id === 'gpu-standard' ? gpuTypes.data?.tiers?.standard : pool.id === 'gpu-premium' ? gpuTypes.data?.tiers?.premium : undefined} />
           ))}
         </div>
       </Section>

@@ -7,6 +7,7 @@ import type { ImageRequestCreate } from "./environments";
 export function r15Client(api: PortalApi) {
   return {
     listGPUTypes: () => api.listGPUTypes?.() ?? environmentsApi.listGPUTypes(),
+    listWorkspaceImages: () => api.listWorkspaceImages?.() ?? Promise.resolve(null),
     listEnvironments: () => api.listEnvironments?.() ?? environmentsApi.listEnvironments(),
     getEnvironment: (id: string) => api.getEnvironment?.(id) ?? environmentsApi.getEnvironment(id),
     listMyImageRequests: () => api.listMyImageRequests?.() ?? environmentsApi.listMyImageRequests(),

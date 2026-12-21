@@ -45,6 +45,18 @@ export interface GPUType {
 }
 export type EnvironmentVersionStatus = "draft" | "testing" | "published" | "deprecated" | "revoked";
 export interface CreationOption { pool: string; template_slug: string; gpu_type_ids: string[]; coder_environment_value: string; max_gpu_cards?: number | null }
+export type WorkspaceImagePool = "cpu" | "gpu-standard" | "gpu-premium";
+export interface WorkspaceImage {
+  template_slug: string;
+  template_version_id: string;
+  environment: string;
+  label: string;
+  pool: WorkspaceImagePool;
+  default: boolean;
+  jupyter: boolean;
+  gpu_type_ids: string[];
+  max_gpu_cards: number;
+}
 export interface EnvironmentVersion {
   version_id: string;
   environment_id: string;

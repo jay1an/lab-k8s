@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { buildWorkspaceUrl, dedupeWorkspaceImages, legacyChoices, type WorkspaceChoice } from "../lib/workspace_catalog";
+
+const base: WorkspaceChoice = {
+  key: "lab-gpu-t4\u0000gpu-t4-pytorch-r33",
+  value: "gpu-t4-pytorch-r33",
+  pool: "gpu-standard",
+  templateSlug: "lab-gpu-t4",
+  environment: "gpu-t4-pytorch-r33",
+  label: "GPU · PyTorch",
+  gpuTypeIds: ["tesla-t4-16gb"],
+  maxGpuCards: 2,
+  default: true,
+  jupyter: true,
+};
+
+describe("R53 workspace catalog", () => {
+  it("生成 Coder 已有创建链接并对参数和模板路径编码", () => {
+    expect(buildWorkspaceUrl({ ...base, templateSlug: "lab gpu/x", environment: "gpu env &/?", gpuTypeIds: ["t4 / 16"] }, "t4 / 16", 2))
+      .toBe("/templates/lab%20gpu%2Fx/workspace?param.gpu_type_id=t4%20%2F%2016&param.gpu_count=2&param.environment=gpu%20env%20%26%2F%3F");
+    expect(buildWorkspaceUrl({ ...base, pool: "cpu", templateSlug: "lab-cpu-small", environment: "cpu dev", gpuTypeIds: [], maxGpuCards: 0 }, "", 1))
+      .toBe("/templates/lab-cpu-small/workspace?param.environment=cpu%20dev");
+  });
+
+  it("同模板/环境的重复项优先保留服务端默认项", () => {
+    const item = { template_slug: "lab-gpu-t4", template_version_id: "v1", environment: "gpu-t4-pytorch-r33", label: "GPU · PyTorch", pool: "gpu-standard" as const, default: false, jupyter: true, gpu_type_ids: ["tesla-t4-16gb"], max_gpu_cards: 2 };
+    expect(dedupeWorkspaceImages([item, { ...item, template_version_id: "v2", default: true }])).toEqual([{ ...item, template_version_id: "v2", default: true }]);
+  });
+
+  it("旧环境目录中同环境历史版本去重并保留最新发布版本", () => {
+    const option = { pool: "gpu-standard", template_slug: "lab-gpu-t4", gpu_type_ids: ["tesla-t4-16gb"], coder_environment_value: "gpu-t4-pytorch-r33", max_gpu_cards: 2 };
+    const version = { environment_id: "cuda-dev", version_id: "v1", version_label: "2026.10", status: "published" as const, published_at: "2026-10-01T00:00:00Z", creation_options: [option] };
+    const choices = legacyChoices([{ environment_id: "cuda-dev", name: "CUDA 开发", series: "cuda-dev", versions: [version, { ...version, version_id: "v2", published_at: "2026-11-01T00:00:00Z" }] } as any], "gpu-standard", "tesla-t4-16gb");
+    expect(choices).toHaveLength(1);
+    expect(choices[0]).toMatchObject({ value: "v2", environment: "gpu-t4-pytorch-r33", maxGpuCards: 2 });
+  });
+});
