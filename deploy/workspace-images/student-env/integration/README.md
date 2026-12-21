@@ -18,3 +18,19 @@ is not overridden.
 the profile marker evaluates it for new login shells, and the same interpreter is recorded for
 VS Code settings and the optional Jupyter `python3` kernel alias. If the base image has no
 `ipykernel`, no kernel is created and `jupyter=false` is recorded; no Jupyter support is faked.
+
+
+## Coder process startup order (R53-02)
+
+`startup-fragment.sh` now evaluates `student_env.py shell` in the startup process, so the
+current startup shell and any children inherit the environment. A child's export cannot reach
+the Coder agent, SSH server, JupyterLab process, or code-server after they have started; the
+template must also inject the per-workspace environment at container level using
+`template-env.tf` (`LAB_ENV_WORKSPACE_ID`, actual digest, `VIRTUAL_ENV`, `PATH`,
+`JUPYTER_PATH`). Login shells use the dynamic marker in `.profile`; non-login shells inherit
+the container environment; code-server uses the container-local user-data-dir setting; the
+Jupyter script starts with `JUPYTER_PATH` and the same environment Python. The fragment never
+edits a shared `.bashrc` or writes a hardcoded parallel-workspace path. If the image has no
+`ipykernel`, no kernel is advertised; if it does, the `python3` alias and kernel argv use the
+same interpreter as the terminal. Existing user interpreter/project-venv selections are
+preserved. No template is modified by this repository.

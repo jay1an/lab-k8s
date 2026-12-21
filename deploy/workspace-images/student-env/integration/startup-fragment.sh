@@ -1,6 +1,7 @@
 # Append to the workspace startup script after container identity is available.
 # Runs only inside this workspace container; never edit a shared .bashrc.
 python3 /opt/lab-student-env/student_env.py ensure
+eval "$(python3 /opt/lab-student-env/student_env.py shell)"
 python3 /opt/lab-student-env/student_env.py profile --profile "$HOME/.profile" \
   --tool-python /opt/lab-student-env/student_env.py
 # code-server is started with a container-local --user-data-dir in the workspace template.

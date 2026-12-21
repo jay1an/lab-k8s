@@ -8,7 +8,7 @@ network operations while creating an environment. Existing/quarantined environme
 retained on every failure.
 """
 from __future__ import annotations
-import argparse, fcntl, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, uuid
+import argparse, fcntl, hashlib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
 from dataclasses import dataclass
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -31,7 +31,8 @@ def validate_image_digest(value):
 
 def validate_pypi_url(value):
     if value is None or value == "": return None
-    if not isinstance(value, str) or not value.startswith("https://") or not value.rstrip("/").endswith("/simple") or "@" in value:
+    if (not isinstance(value, str) or not value.startswith("https://") or not value.rstrip("/").endswith("/simple") or
+            "@" in value or any(c.isspace() or ord(c) < 32 for c in value)):
         raise EnvironmentError("LAB_PYPI_URL must be a credential-free HTTPS /simple/ URL", False)
     return value
 
@@ -135,11 +136,36 @@ class StudentEnvironment:
         return result.returncode == 0 and result.stdout.strip().startswith("pip ")
 
     def _ensure_pip(self, path):
-        if self._pip_version(path): return
+        if self._pip_version(path):
+            self._repair_pip_entry(path); return
         ensure = subprocess.run([str(path / "bin/python"), "-m", "ensurepip", "--upgrade"], env=self._offline_env(),
                                 capture_output=True, text=True, timeout=180)
         if ensure.returncode != 0 or not self._pip_version(path):
             raise EnvironmentError("environment has no pip/ensurepip; refusing system pip fallback", True)
+
+    def _repair_pip_entry(self, path):
+        """Restore only the environment's console entrypoints from its working python -m pip.
+
+        Existing packages/site-packages are untouched. A moved/broken console script is retained
+        as *.broken-* before installing a wrapper that execs this environment's Python.
+        """
+        if not self._pip_version(path):
+            return False
+        for name in ("pip", "pip3"):
+            entry = path / "bin" / name
+            ok = False
+            if entry.is_file() and os.access(entry, os.X_OK):
+                probe = subprocess.run([str(entry), "--version"], env=self._offline_env(), capture_output=True, text=True, timeout=60)
+                ok = probe.returncode == 0 and probe.stdout.strip().startswith("pip ")
+            if ok:
+                continue
+            if entry.exists() and not entry.is_symlink():
+                try: entry.rename(entry.with_name(name + ".broken-" + time.strftime("%Y%m%dT%H%M%S")))
+                except OSError: pass
+            tmp = entry.with_name("." + name + ".tmp-" + uuid.uuid4().hex)
+            tmp.write_text("#!/bin/sh\nexec " + shlex.quote(str(path / "bin/python")) + " -m pip \"$@\"\n")
+            os.chmod(tmp, 0o755); os.replace(tmp, entry)
+        return True
 
     def _site_packages(self, path):
         candidates = sorted((path / "lib").glob("python*/site-packages"))
@@ -190,6 +216,7 @@ class StudentEnvironment:
                                    env=self._offline_env(), capture_output=True, timeout=30)
             if probe.returncode != 0: return False
             if not self._pip_version(self.path): return False
+            if not self._repair_pip_entry(self.path): return False
             if manifest.get("jupyter") and not (self.path / "share/jupyter/kernels" / manifest.get("kernel", "missing") / "kernel.json").is_file():
                 return False
             return True
@@ -232,9 +259,12 @@ class StudentEnvironment:
 
     def shell_export(self, env=None):
         env = env or self.path
-        return ("export VIRTUAL_ENV='" + str(env) + "'\nexport PATH='" + str(env / "bin") + "':$PATH\n"
-                "export JUPYTER_PATH='" + str(env / "share/jupyter") + "'" +
-                ("\nexport PIP_INDEX_URL='" + self.pypi_url + "'" if self.pypi_url else "") + "\n")
+        lines = ["export VIRTUAL_ENV=" + shlex.quote(str(env)),
+                 "export PATH=" + shlex.quote(str(env / "bin")) + ":$PATH",
+                 "export JUPYTER_PATH=" + shlex.quote(str(env / "share/jupyter"))]
+        if self.pypi_url:
+            lines.append("export PIP_INDEX_URL=" + shlex.quote(self.pypi_url))
+        return "\n".join(lines) + "\n"
 
     def execute(self, code):
         return subprocess.run([str(self.path / "bin/python"), "-c", code], env=self._offline_env(),
@@ -303,7 +333,7 @@ def install_profile(profile, tool_python, workspace_env="LAB_ENV_WORKSPACE_ID"):
     marker = "# >>> lab student environment >>>"
     block = (marker + "\n"
              "if [ -n \"${LAB_ENV_WORKSPACE_ID:-}\" ] && [ -n \"${LAB_ENV_IMAGE_DIGEST:-}\" ]; then\n"
-             "  if [ -f " + str(tool_python) + " ]; then eval \"$(python3 " + str(tool_python) + " shell 2>/dev/null)\"; fi\n"
+             "  if [ -f " + shlex.quote(str(tool_python)) + " ]; then eval \"$(python3 " + shlex.quote(str(tool_python)) + " shell 2>/dev/null)\"; fi\n"
              "fi\n# <<< lab student environment <<<\n")
     lock = pathlib.Path(str(profile) + ".lab-env.lock")
     with open(lock, "a+") as f:

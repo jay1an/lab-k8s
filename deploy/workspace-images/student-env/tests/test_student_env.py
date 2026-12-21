@@ -73,6 +73,16 @@ class Tests(unittest.TestCase):
         # no kernel when the base lacks ipykernel
         self.assertFalse(info.jupyter)
         self.assertFalse((e.path / "share/jupyter/kernels/python3").exists())
+        # shell export is safe to eval and activates children (including non-login shells)
+        out = subprocess.check_output(["/bin/sh", "-ec", e.shell_export() + 'python -c "import sys;print(sys.prefix)"'], text=True)
+        self.assertEqual(out.strip(), str(e.path))
+        # a moved console entrypoint is repaired in place without rebuilding/losing packages
+        pip = e.path / "bin/pip"; pip.rename(e.path / "bin/pip.old")
+        self.assertTrue(e.ensure().reused)
+        self.assertTrue(pip.is_file() and os.access(pip, os.X_OK))
+        self.assertIn("mpmath", pathlib.Path(e.export_manifest()["requirements"]).read_text())
+        self.assertTrue((e.path / "bin/pip.old").exists())
+        self.assertIn("personal", e.execute("import mpmath;print(mpmath.VALUE)").stdout)
     def test_jupyter_kernel_and_actual_interpreter_execution(self):
         base = pathlib.Path(tempfile.mkdtemp(prefix="base-")); (base / "ipykernel.py").write_text("")
         home, e = fixture_env(base); e.jupyter = True; info = e.ensure()
@@ -127,6 +137,13 @@ class Tests(unittest.TestCase):
         with self.assertRaises(se.EnvironmentError): se.validate_image_digest("sha256:ABC")
         with self.assertRaises(se.EnvironmentError): se.validate_pypi_url("http://host/simple/")
         with self.assertRaises(se.EnvironmentError): se.validate_pypi_url("https://user:pw@host/simple/")
+        with self.assertRaises(se.EnvironmentError): se.validate_pypi_url("https://host/simple/\nmalicious")
+        home = pathlib.Path(tempfile.mkdtemp(prefix="lab'quote-"))
+        e = FakeEnvironment(home, "00000000-0000-4000-8000-000000000001", "sha256:" + "1" * 64); e.ensure()
+        injected = home / "injected"
+        script = e.shell_export() + "touch " + repr(str(injected))
+        subprocess.run(["/bin/sh", "-ec", script], check=True)
+        self.assertTrue(injected.exists())
         home = pathlib.Path(tempfile.mkdtemp(prefix="profile-")); profile = home / ".profile"; profile.write_text("existing=1\n")
         tool = pathlib.Path(se.__file__); se.install_profile(profile, tool); se.install_profile(profile, tool)
         text = profile.read_text(); self.assertTrue(text.startswith("existing=1")); self.assertEqual(text.count("# >>> lab student environment >>>"), 1)
