@@ -1,0 +1,81 @@
+# The index namespace is default-deny. Workspaces get only their own additive
+# egress rule (render_workspace_policy.py); no workspace public-443 rule is
+# introduced by R53. The index itself may fetch only HTTPS from its configured
+# trusted source, enforced again at the application host allowlist.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-python-index-default-deny
+  namespace: lab-python-index
+  labels:
+    app.kubernetes.io/part-of: lab-python-index
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-python-index
+  namespace: lab-python-index
+  labels:
+    app.kubernetes.io/part-of: lab-python-index
+spec:
+  podSelector:
+    matchLabels:
+      app: lab-python-index
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              lab.example/managed-by: lab-runtime
+          podSelector:
+            matchLabels:
+              app: coder-workspace
+              lab.example/managed-by: lab-runtime
+            matchExpressions:
+              - key: lab.example/workspace-id
+                operator: Exists
+              - key: lab.example/owner-id
+                operator: Exists
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Trusted package source. IPv6 remains denied by default-deny; an operator
+    # whose trusted source is IPv6-only must add an explicit reviewed rule.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.88.99.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports:
+        - protocol: TCP
+          port: 443
