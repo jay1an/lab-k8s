@@ -76,10 +76,16 @@ def exchange(pod):
     cloud.test(roundtrip=roundtrip)
 
 
-def trial(s):
+def trial(s, normal_start=False):
     live=subprocess.check_output(['kubectl','-n','lab-coder-official','exec','deploy/coder','--','cat',helper],timeout=30)
     require(hashlib.sha256(live).hexdigest()==digest,'installed digest')
-    started=api(s,route+'/builds',dict(transition='start',template_version_id=version['id']))
+    body=dict(transition='start')
+    if normal_start:
+        require(read(s)['template_version_id']==version['id'],'last version is not the pilot')
+        print('Checking ordinary start without a version override')
+    else:
+        body['template_version_id']=version['id']
+    started=api(s,route+'/builds',body)
     print('Pilot start requested')
     try:
         for _ in range(85):
@@ -124,11 +130,11 @@ def trial(s):
 
 
 if __name__=='__main__':
-    require(sys.argv[1:] in (['--check'],['--trial']),'select --check or --trial')
+    require(sys.argv[1:] in (['--check'],['--trial'],['--normal']),'select --check, --trial or --normal')
     binding()
     prepare()
     cloud.probe()
     with login(a) as s:
         preflight(s)
-        if sys.argv[1]=='--trial':
-            trial(s)
+        if sys.argv[1]!='--check':
+            trial(s, normal_start=sys.argv[1]=='--normal')
