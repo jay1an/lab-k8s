@@ -2,7 +2,7 @@
 
 更新 2026-12-22（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
-[R57 第五轮验收](reports/COORDINATOR-R57-REVIEW-05.md) 原六例通过。containerd 输出、CRI 配置摘要和缺省命名空间仍阻断 W1 合流及试点。[W1 第六轮](coordination/workers/r57-06/W1.md)。
+[R57 第六轮验收](reports/COORDINATOR-R57-REVIEW-06.md) W1 已合流 fbe55c4f，十项隔离联调通过。试点账号身份已核验，待两台 T4 真实导入检查，入口未开放。
 [R56 学生验收](reports/COORDINATOR-R56-STUDENT.md) T4 实训、Cloud 交换、重启恢复、回收通过。公共库发布和论文归档写入在隔离环境通过。环境申请表必填标识和版本解析待修，尚无学生自助镜像导入。
 [R55 已上线](reports/COORDINATOR-R55-REVIEW.md) 三个基础环境已发布，r22a、r22b 和 R44 读取通过。正式门户 VS Code 实建、连接、删除和额度释放通过。T4 选项和受限账号拦截通过，未实建 GPU。
 [R54 存量升级](reports/COORDINATOR-R54-EXISTING.md) 现有 14 个工作区已全部使用最新版，1 运行、13 停止。门户镜像目录接口现场 404，待上线。GPU 重启调优留到最后。
