@@ -2,12 +2,26 @@ import hashlib, io, json, os, pathlib, subprocess, sys, tarfile, tempfile, unitt
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import oci, runtime, executors
 
-def archive(home, arch="amd64", symlink=False):
+def archive(home, arch="amd64", symlink=False, entries=None):
     layer = io.BytesIO()
     with tarfile.open(fileobj=layer, mode="w") as tf:
-        info = tarfile.TarInfo("etc/hello"); data = b"hello"; info.size = len(data); tf.addfile(info, io.BytesIO(data))
-        if symlink:
-            li = tarfile.TarInfo("etc/link"); li.type = tarfile.SYMTYPE; li.linkname = "/etc/passwd"; tf.addfile(li)
+        if entries is None:
+            info = tarfile.TarInfo("etc/hello"); data = b"hello"; info.size = len(data); tf.addfile(info, io.BytesIO(data))
+            if symlink:
+                li = tarfile.TarInfo("etc/link"); li.type = tarfile.SYMTYPE; li.linkname = "../../outside"; tf.addfile(li)
+        else:
+            for name, kind, value in entries:
+                info = tarfile.TarInfo(name)
+                if kind == "file":
+                    info.size = len(value); tf.addfile(info, io.BytesIO(value))
+                elif kind == "symlink":
+                    info.type = tarfile.SYMTYPE; info.linkname = value; tf.addfile(info)
+                elif kind == "hardlink":
+                    info.type = tarfile.LNKTYPE; info.linkname = value; tf.addfile(info)
+                elif kind == "dir":
+                    info.type = tarfile.DIRTYPE; tf.addfile(info)
+                elif kind == "device":
+                    info.type = tarfile.CHRTYPE; info.devmajor = 1; info.devminor = 1; tf.addfile(info)
     layer_raw = layer.getvalue(); layer_digest = "sha256:" + hashlib.sha256(layer_raw).hexdigest()
     config_raw = json.dumps({"architecture": arch, "os": "linux", "rootfs": {"type": "layers", "diff_ids": [layer_digest]}}, separators=(",", ":")).encode()
     config_digest = "sha256:" + hashlib.sha256(config_raw).hexdigest()
@@ -230,5 +244,30 @@ class Tests(unittest.TestCase):
             pathlib.Path(downloaded).unlink()
         finally:
             srv.shutdown(); srv.server_close()
+
+
+    def test_layer_link_safety_positive_and_negative(self):
+        valid = [("usr/lib/os-release", "file", b"id"), ("etc/os-release", "symlink", "../usr/lib/os-release"),
+                 ("bin", "symlink", "usr/bin"), ("usr/bin/dash", "file", b"sh"), ("usr/bin/sh", "symlink", "dash"),
+                 ("usr/bin/tool", "file", b"tool"), ("usr/bin/tool2", "hardlink", "usr/bin/tool"),
+                 ("abs", "symlink", "/usr/bin/dash")]
+        path, digest = archive(self.dir, entries=valid)
+        self.assertEqual(oci.verify_archive(path, digest)["architecture"], "amd64")
+        positive = [(".", "dir", b""), ("./bin/sh", "file", b"sh"), ("./usr", "dir", b""), ("./usr/bin/sh", "file", b"sh2")]
+        root_path, root_digest = archive(self.dir, entries=positive)
+        self.assertEqual(oci.verify_archive(root_path, root_digest)["architecture"], "amd64")
+        for name, entries in [
+            ("escape", [("etc/bad", "symlink", "../../outside")]),
+            ("cycle", [("a", "symlink", "b"), ("b", "symlink", "a")]),
+            ("hard-escape", [("usr/bin/tool", "file", b"x"), ("usr/bin/tool2", "hardlink", "../outside")]),
+            ("special", [("dev/null", "device", b"")]),
+            ("absolute-escape", [("x", "symlink", "/../../outside")]),
+            ("root-file", [(".", "file", b"x")]),
+            ("root-link", [(".", "symlink", "usr")]),
+            ("duplicate-path", [("a", "file", b"x"), ("./a", "file", b"y")]),
+            ("double-slash", [("a//b", "file", b"x")]),
+        ]:
+            bad, bad_digest = archive(self.dir, entries=entries)
+            with self.assertRaises(oci.ImageError, msg=name): oci.verify_archive(bad, bad_digest)
 
 if __name__ == "__main__": unittest.main()

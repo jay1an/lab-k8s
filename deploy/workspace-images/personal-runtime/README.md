@@ -139,3 +139,23 @@ not modified.
 - Helper tests use stateful list/import doubles (cold cache, existing wrong target, duplicate
   rows, tree/inspect not JSON), strict target/CRI checks, config digest and two independent
   node helper endpoints/W3 pull.
+
+## R57-07 Linux layer links
+
+- Layer validation now permits safe image-internal links while validating them against a virtual
+  image root: relative symlinks (`etc/os-release -> ../usr/lib/os-release`), absolute symlinks
+  interpreted at image root (`bin -> /usr/bin`), root-internal hardlinks, merged-/usr layouts and
+  legal directories. Path/link targets that ascend above the root, symlink/hardlink cycles,
+  escaping hardlinks, and device/FIFO special members are rejected. No host path resolution or
+  extraction occurs; outer OCI archive members still must be regular/dir and never symlinks.
+  Manifest/config/layer digests, gzip diff IDs, config architecture and resource-bounded streaming
+  remain enforced.
+
+## R57-08 Linux layer root entries
+
+- Layer member names now normalize legal relative prefixes (`./bin/sh`) and a directory named
+  `.`/`./` represents the image root. Only a directory may represent root; root as a regular
+  file/symlink, empty names, absolute paths, `..` traversal, `//`/illegal variants, duplicate
+  normalized paths and special devices are rejected. Link indexes use the normalized names;
+  all prior safe-link/escape/cycle and digest/diff-id checks remain. Outer OCI archive name
+  constraints are unchanged. The official normalized archive passes joint runtime checks.

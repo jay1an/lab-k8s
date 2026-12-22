@@ -34,14 +34,91 @@ def _spool_archive(path, work):
                     dst.write(block); h.update(block); size+=len(block)
             members[name]=(out,size,"sha256:"+h.hexdigest())
     return members
+def _layer_path(parts, base=None):
+    """Normalize a virtual image-root path; reject any ascent above root."""
+    stack=list(base or [])
+    for part in parts:
+        if part in ("", "."): continue
+        if part == "..":
+            if not stack: raise ImageError("layer link escapes image root")
+            stack.pop()
+        else:
+            stack.append(part)
+    return tuple(stack)
+
+def _layer_name(name, is_dir):
+    """Normalize a layer member path; only a directory may denote the image root."""
+    if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
+        raise ImageError("unsafe layer member name")
+    if name.startswith("/"):
+        raise ImageError("absolute layer member name")
+    trailing = name.endswith("/")
+    if trailing and not is_dir:
+        raise ImageError("non-directory has directory suffix")
+    parts = name.split("/")
+    if trailing: parts = parts[:-1]
+    if any(part == "" for part in parts):
+        raise ImageError("empty layer path component")
+    if any(part == ".." for part in parts):
+        raise ImageError("layer member escapes image root")
+    parts = [part for part in parts if part != "."]
+    if not parts:
+        if not is_dir: raise ImageError("only a directory may represent image root")
+        return ()
+    return tuple(parts)
+
+def _validate_layer_members(target):
+    links = {}; seen = {}
+    try:
+        with tarfile.open(target, mode="r:") as tf:
+            for m in tf:
+                if m.isdir(): kind = "dir"
+                elif m.issym(): kind = "sym"
+                elif m.islnk(): kind = "hard"
+                elif m.isreg(): kind = "file"
+                else: raise ImageError("unsafe layer member type")
+                path = _layer_name(m.name, kind == "dir")
+                if path in seen:
+                    raise ImageError("conflicting/duplicate layer path: " + "/".join(path or (".",)))
+                seen[path] = kind
+                if kind == "sym":
+                    if not m.linkname: raise ImageError("empty symlink target")
+                    links[path] = (m.linkname, "sym")
+                elif kind == "hard":
+                    if not m.linkname: raise ImageError("empty hardlink target")
+                    links[path] = (m.linkname, "hard")
+    except ImageError:
+        raise
+    except Exception:
+        raise ImageError("unsafe/invalid layer tar")
+    def resolve_symlink(member, target):
+        base = list(member[:-1])
+        if target.startswith("/"):
+            return _layer_path(target[1:].split("/"))
+        return _layer_path(target.split("/"), base)
+    def resolve_hardlink(member, target):
+        if target.startswith("/"):
+            return _layer_path(target[1:].split("/"))
+        return _layer_path(target.split("/"))
+    def follow(path, seen_links):
+        if path in seen_links: raise ImageError("layer link cycle")
+        if path not in links: return path
+        target, kind = links[path]
+        seen_links = set(seen_links); seen_links.add(path)
+        if kind == "sym":
+            nxt = resolve_symlink(path, target)
+        else:
+            nxt = resolve_hardlink(path, target)
+            if nxt == path: raise ImageError("hardlink cycle")
+        return follow(nxt, seen_links)
+    for member in links:
+        follow(member, set())
+
 def _layer_diff(path, media_type):
-    raw=open(path,"rb").read(0) if False else None
-    # stream-decompress if gzip, otherwise stream the tar; compute uncompressed diff_id and validate members
     with open(path,"rb") as probe: magic=probe.read(2)
     if "gzip" in (media_type or "") or magic==b"\x1f\x8b":
         import gzip
-        un=path.with_name(path.name+".raw")
-        h=hashlib.sha256()
+        un=path.with_name(path.name+".raw"); h=hashlib.sha256()
         with gzip.open(path,"rb") as src, open(un,"wb") as dst:
             while True:
                 block=src.read(1024*1024)
@@ -51,12 +128,7 @@ def _layer_diff(path, media_type):
     else:
         diff=_hash_file(path); target=path
     try:
-        with tarfile.open(target, mode="r:") as tf:
-            for m in tf:
-                _safe_name(m.name)
-                require(not m.issym() and not m.islnk() and not m.isdev(), "unsafe layer member")
-    except ImageError: raise
-    except Exception: raise ImageError("unsafe/invalid layer tar")
+        _validate_layer_members(target)
     finally:
         if target!=path:
             try: target.unlink()
