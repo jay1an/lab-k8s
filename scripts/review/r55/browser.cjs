@@ -50,6 +50,29 @@ async function run(){
    }
    await coder.close()
  }
+ if(process.argv.includes('--request-form')){
+   let sent
+   await ctx.route('**/api/v2/lab/platform/image-requests*',route=>{
+     if(route.request().method()==='GET')return route.fallback()
+     sent=route.request().postDataJSON()
+     return route.abort()
+   })
+   await page.goto(host+'/lab/environments/request')
+   const submit=page.getByRole('button',{name:'提交需求'})
+   await submit.waitFor()
+   assert.equal(await page.locator('input[type=file]').count(),0)
+   await page.getByRole('textbox').nth(0).fill('R56')
+   await page.getByRole('textbox').nth(1).fill('numpy==1.26.4')
+   await submit.click()
+   console.log('Empty base',await page.locator('.field-error').innerText())
+   assert(!sent)
+   await page.getByRole('textbox').nth(2).fill('CPU 通用')
+   const post=page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname.endsWith('/image-requests'))
+   await submit.click()
+   await post
+   await page.waitForTimeout(200)
+   console.log('Intercepted locally',JSON.stringify(sent.packages))
+ }
  if(process.argv.includes('--gpu')){
    assert(!process.argv.includes('--trial'))
    await page.goto(host+'/lab/workspaces/new?pool=gpu-standard')
@@ -67,6 +90,7 @@ async function run(){
      assert.equal(url.searchParams.get('param.gpu_type_id'),'tesla-t4-16gb')
      console.log('PASS T4 PyTorch creation link')
    }else{
+     assert(!process.argv.includes('--require-link'),'missing authorized creation link')
      assert(await page.getByRole('button',{name:'在 Coder 中创建'}).isDisabled())
      assert(await page.getByText(/尚未获得该等级授权|授权已到期|授权尚未生效|没有剩余卡额度/).count())
      console.log('PASS T4 PyTorch selection, grant or quota required')
