@@ -27,10 +27,21 @@ def fixture(path, case):
             m=tarfile.TarInfo(name)
             m.type,m.linkname=kind,dest
             t.addfile(m)
+        if case=='root-dir':
+            directory=tarfile.TarInfo('.')
+            directory.type=tarfile.DIRTYPE
+            directory.mode=0o755
+            t.addfile(directory)
+        if case=='root-file':
+            add('.')
+        if case=='root-link':
+            link('.', 'bin/sh')
         if case=='merged':
             link('bin','usr/bin')
             add('usr/bin/dash')
             link('usr/bin/sh','dash')
+        elif case=='dot-prefix':
+            add('./bin/sh')
         else:
             add('bin/sh')
         if case=='relative':
@@ -64,7 +75,7 @@ def check(case,d):
         oci.verify_archive(path,digest)
 
 failures=0
-for case in ['plain','simple','hard','relative','merged','escape']+(['official'] if args.official else []):
+for case in ['plain','simple','hard','relative','merged','escape','root-dir','dot-prefix','root-file','root-link']+(['official'] if args.official else []):
     with tempfile.TemporaryDirectory() as tmp:
         try:
             check(case,Path(tmp))
@@ -74,7 +85,7 @@ for case in ['plain','simple','hard','relative','merged','escape']+(['official']
         else:
             rejected=False
             detail='accepted'
-        ok=rejected==(case=='escape')
+        ok=rejected==(case in ('escape','root-file','root-link'))
         failures+=int(not ok)
         print('PASS' if ok else 'FAIL',args.part,case,detail,flush=True)
 sys.exit(int(failures>0))

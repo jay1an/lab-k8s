@@ -2,6 +2,7 @@
 
 更新 2026-12-22（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
+[R57 第七轮验收](reports/COORDINATOR-R57-REVIEW-07.md) W3 已合入，官方镜像接收通过，W1 对层内根目录记录误拒，试点未开启。[W1](coordination/workers/r57-08/W1.md)。
 [R57 单账号准备](reports/COORDINATOR-R57-PILOT-01.md) 两台 T4 导入通过，真实 CPU 镜像的 Linux 链接兼容性阻断试点。[W1](coordination/workers/r57-07/W1.md) · [W3](coordination/workers/r57-07/W3.md)。
 [R57 第六轮验收](reports/COORDINATOR-R57-REVIEW-06.md) W1 已合流 fbe55c4f，十项隔离联调通过。试点账号身份已核验，详见上方试点进度。
 [R56 学生验收](reports/COORDINATOR-R56-STUDENT.md) T4 实训、Cloud 交换、重启恢复、回收通过。公共库发布和论文归档写入在隔离环境通过。环境申请表必填标识和版本解析待修，尚无学生自助镜像导入。
