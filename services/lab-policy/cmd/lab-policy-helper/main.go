@@ -62,7 +62,10 @@ type response struct {
 		UID     *int   `json:"uid"`
 		GID     *int   `json:"gid"`
 	} `json:"ssd"`
-	Exchange *struct {
+	PersonalImageID      string `json:"personal_image_id"`
+	PersonalImageRef     string `json:"personal_image_ref"`
+	PersonalImageJupyter bool   `json:"personal_image_jupyter"`
+	Exchange             *struct {
 		StorageID     string `json:"storage_id"`
 		Claim         string `json:"claim"`
 		PosixUID      int    `json:"posix_uid"`
@@ -265,6 +268,9 @@ func run(ctx context.Context) error {
 		}
 		exReady, exClaim, exStorage, exGeneration = "true", r.Exchange.Claim, r.Exchange.StorageID, fmt.Sprintf("%d", r.Exchange.Generation)
 	}
+	if r.PersonalImageID != "" && r.PersonalImageRef == "" {
+		return fmt.Errorf("admission returned personal image id without trusted image reference")
+	}
 	result := map[string]string{
 		"allow":                    "true",
 		"reservation_id":           r.Reservation.ID,
@@ -291,6 +297,9 @@ func run(ctx context.Context) error {
 		"exchange_claim":           exClaim,
 		"exchange_storage_id":      exStorage,
 		"exchange_generation":      exGeneration,
+		"personal_image_id":        r.PersonalImageID,
+		"personal_image_ref":       r.PersonalImageRef,
+		"personal_image_jupyter":   fmt.Sprintf("%t", r.PersonalImageJupyter),
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
 		return err

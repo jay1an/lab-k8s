@@ -28,6 +28,9 @@ type workspaceImageOption struct {
 	Jupyter           bool     `json:"jupyter"`
 	GPUTypeIDs        []string `json:"gpu_type_ids"`
 	MaxGPUCards       int      `json:"max_gpu_cards"`
+	Kind              string   `json:"kind,omitempty"`
+	PersonalImageID   string   `json:"personal_image_id,omitempty"`
+	Visibility        string   `json:"visibility,omitempty"`
 }
 
 type workspaceImagesFile struct {
@@ -93,7 +96,7 @@ func (s *Server) handleListWorkspaceImages(w http.ResponseWriter, r *http.Reques
 		writeErr(w, r, model.NewError(model.CodeUnauthenticated, "a Coder session is required"))
 		return
 	}
-	options, err := s.buildWorkspaceImages(r.Context())
+	options, err := s.buildWorkspaceImages(r.Context(), id.SubjectID)
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -104,7 +107,7 @@ func (s *Server) handleListWorkspaceImages(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, 200, map[string]any{"items": options})
 }
 
-func (s *Server) buildWorkspaceImages(ctx context.Context) ([]workspaceImageOption, error) {
+func (s *Server) buildWorkspaceImages(ctx context.Context, viewer uuid.UUID) ([]workspaceImageOption, error) {
 	envs, err := s.Store.ListEnvironments(ctx, false)
 	if err != nil {
 		return nil, err
@@ -168,7 +171,89 @@ func (s *Server) buildWorkspaceImages(ctx context.Context) ([]workspaceImageOpti
 	if len(items) == 0 && len(failedTemplates) > 0 {
 		return nil, model.NewError(model.CodeUnavailable, "Coder template catalog is unavailable").WithRetryable()
 	}
+	items = s.appendPersonalWorkspaceImages(ctx, viewer, items)
 	return items, nil
+}
+
+func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.UUID, official []workspaceImageOption) []workspaceImageOption {
+	if !s.PersonalImagesEnabled {
+		return official
+	}
+	all, err := s.Store.ListPersonalImages(ctx, nil, true)
+	if err != nil {
+		return official
+	}
+	var reader coder.CatalogReader
+	if s.Coder != nil {
+		reader, _ = s.Coder.(coder.CatalogReader)
+	}
+	if reader == nil {
+		return official
+	}
+	support := map[string]bool{}
+	params := map[string][]coder.RichParameter{}
+	var out []workspaceImageOption
+	for i := range all {
+		p := all[i]
+		if p.Status != "ready" || (p.OwnerID != viewer && p.Visibility != "public") {
+			continue
+		}
+		if !personalDigestRE.MatchString(p.Digest) || p.ImageRef != "lab.local/personal@"+p.Digest {
+			continue
+		}
+		var template workspaceImageOption
+		found := false
+		for _, off := range official {
+			if off.Pool == string(p.Pool) && off.Kind == "" {
+				template = off
+				found = true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		key := template.TemplateSlug + "/" + template.TemplateVersionID
+		ok, seen := support[key]
+		if !seen {
+			pp, err := reader.TemplateVersionRichParameters(ctx, uuid.MustParse(template.TemplateVersionID))
+			params[key] = pp
+			if err == nil {
+				for _, par := range pp {
+					if par.Name == "personal_image_id" && par.Type == "string" {
+						ok = true
+					}
+				}
+			}
+			support[key] = ok
+		}
+		if !ok {
+			continue
+		}
+		label := strings.TrimSpace(p.Name)
+		if label == "" || len([]rune(label)) > 80 {
+			label = "个人镜像"
+		}
+		env := "pi-" + strings.ReplaceAll(p.ID.String(), "-", "")
+		out = append(out, workspaceImageOption{TemplateSlug: template.TemplateSlug, TemplateVersionID: template.TemplateVersionID,
+			Environment: env, Label: label, Pool: string(p.Pool), Default: false, Jupyter: p.Jupyter,
+			GPUTypeIDs: append([]string{}, template.GPUTypeIDs...), MaxGPUCards: template.MaxGPUCards,
+			Kind: "personal", PersonalImageID: p.ID.String(), Visibility: p.Visibility})
+	}
+	if len(out) == 0 {
+		return official
+	}
+	combined := append(append([]workspaceImageOption(nil), official...), out...)
+	sort.SliceStable(combined, func(i, j int) bool {
+		if combined[i].TemplateSlug != combined[j].TemplateSlug {
+			return combined[i].TemplateSlug < combined[j].TemplateSlug
+		}
+		if combined[i].Default != combined[j].Default {
+			return combined[i].Default
+		}
+		return combined[i].Environment < combined[j].Environment
+	})
+	return combined
 }
 
 func templatesFromItems(items []workspaceImageOption) []workspaceImagesTemplate {

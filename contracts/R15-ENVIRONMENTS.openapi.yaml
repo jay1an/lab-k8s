@@ -299,6 +299,9 @@ components:
         jupyter: { type: boolean }
         gpu_type_ids: { type: array, items: { type: string } }
         max_gpu_cards: { type: integer, minimum: 0, maximum: 16 }
+        kind: { type: string, enum: [personal] }
+        personal_image_id: { type: string, format: uuid }
+        visibility: { type: string, enum: [private, public] }
     GPUType:
       type: object
       required: [type_id, vendor, product_name, memory_bytes, whole_card, capacity_known, available]

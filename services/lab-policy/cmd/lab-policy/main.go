@@ -47,7 +47,11 @@ func run(logger *slog.Logger) error {
 	if coderToken == "" {
 		return errors.New("LAB_POLICY_CODER_TOKEN is required")
 	}
-	tokens, err := parseTokens(os.Getenv("LAB_POLICY_SERVICE_TOKENS"),
+	serviceTokens := strings.TrimSpace(os.Getenv("LAB_POLICY_SERVICE_TOKENS"))
+	if token := strings.TrimSpace(os.Getenv("LAB_POLICY_PERSONAL_IMAGE_W1_TOKEN")); token != "" {
+		serviceTokens = strings.TrimSpace(serviceTokens + ",personal-image-w1:" + token)
+	}
+	tokens, err := parseTokens(serviceTokens,
 		os.Getenv("LAB_POLICY_RUNTIME_TOKEN"), os.Getenv("LAB_POLICY_STORAGE_TOKEN"),
 		os.Getenv("LAB_POLICY_PROVISIONER_TOKEN"))
 	if err != nil {
@@ -147,6 +151,16 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	personalImagesEnabled := false
+	if raw, ok := os.LookupEnv("LAB_POLICY_PERSONAL_IMAGES_ENABLED"); ok && raw != "" {
+		switch raw {
+		case "true":
+			personalImagesEnabled = true
+		case "false":
+		default:
+			return errors.New("LAB_POLICY_PERSONAL_IMAGES_ENABLED must be strict true or false")
+		}
+	}
 	exchangeEnabled := false
 	if raw, ok := os.LookupEnv("LAB_POLICY_EXCHANGE_ENABLED"); ok && raw != "" {
 		switch raw {
@@ -158,27 +172,32 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	srv := &httpapi.Server{
-		Resources:              resourceReader,
-		Store:                  st,
-		Coder:                  coder.New(coderURL, coderToken),
-		Tokens:                 tokens,
-		CSRFKey:                csrfKey,
-		AllowedOrigins:         origins,
-		CoderNamespace:         envOr("LAB_POLICY_CODER_NAMESPACE", "lab-coder-official"),
-		CoderService:           envOr("LAB_POLICY_CODER_SERVICE", "coder"),
-		CoderServicePort:       envInt("LAB_POLICY_CODER_PORT", 8080),
-		ProvisionerNamespace:   envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
-		ProvisionerSA:          envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
-		CoderAccessURL:         parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
-		HomeBackupTarget:       os.Getenv("LAB_HOME_BACKUP_TARGET"),
-		ApprovedOfflineImages:  approvedOfflineImages,
-		PilotOwners:            pilotOwners,
-		PublicVolumeClaims:     publicClaims,
-		CoderAppHostname:       os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
-		Workspaces:             workspaceReader,
-		Logger:                 logger,
-		ExchangeEnabled:        exchangeEnabled,
-		WorkspaceImagesCatalog: os.Getenv("LAB_POLICY_WORKSPACE_IMAGES_CATALOG"),
+		Resources:                resourceReader,
+		Store:                    st,
+		Coder:                    coder.New(coderURL, coderToken),
+		Tokens:                   tokens,
+		CSRFKey:                  csrfKey,
+		AllowedOrigins:           origins,
+		CoderNamespace:           envOr("LAB_POLICY_CODER_NAMESPACE", "lab-coder-official"),
+		CoderService:             envOr("LAB_POLICY_CODER_SERVICE", "coder"),
+		CoderServicePort:         envInt("LAB_POLICY_CODER_PORT", 8080),
+		ProvisionerNamespace:     envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
+		ProvisionerSA:            envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
+		CoderAccessURL:           parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
+		HomeBackupTarget:         os.Getenv("LAB_HOME_BACKUP_TARGET"),
+		ApprovedOfflineImages:    approvedOfflineImages,
+		PilotOwners:              pilotOwners,
+		PublicVolumeClaims:       publicClaims,
+		CoderAppHostname:         os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
+		Workspaces:               workspaceReader,
+		Logger:                   logger,
+		ExchangeEnabled:          exchangeEnabled,
+		WorkspaceImagesCatalog:   os.Getenv("LAB_POLICY_WORKSPACE_IMAGES_CATALOG"),
+		PersonalImagesEnabled:    personalImagesEnabled,
+		PersonalImagesW3URL:      os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL"),
+		PersonalImagesW3Token:    os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN"),
+		PersonalImagesRegistries: splitNonempty(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_REGISTRIES")),
+		PersonalImagesMaxBytes:   envInt64("LAB_POLICY_PERSONAL_IMAGES_MAX_BYTES", 2<<30),
 	}
 
 	if raw := os.Getenv("LAB_POLICY_SSD_SYNC_INTERVAL"); raw != "" {
@@ -318,7 +337,7 @@ func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[
 			return nil, errors.New("LAB_POLICY_SERVICE_TOKENS entries must be role:<token>")
 		}
 		switch role {
-		case "runtime", "storage", "provisioner", "pilot-expiry":
+		case "runtime", "storage", "provisioner", "pilot-expiry", "personal-image-w1":
 		default:
 			return nil, errors.New("unknown service role " + role)
 		}
@@ -420,4 +439,22 @@ func parsePilotOwners(raw string) ([]uuid.UUID, error) {
 		out = append(out, id)
 	}
 	return out, nil
+}
+
+func splitNonempty(raw string) []string {
+	out := []string{}
+	for _, part := range strings.Split(raw, ",") {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+func envInt64(name string, def int64) int64 {
+	if raw := strings.TrimSpace(os.Getenv(name)); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v > 0 {
+			return v
+		}
+	}
+	return def
 }

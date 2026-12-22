@@ -1,0 +1,21 @@
+{
+  "request": {
+    "gpu_count": 1,
+    "valid_from": "2026-12-22T00:00:00Z",
+    "valid_until": "2026-12-22T01:00:00Z",
+    "reason": "one T4 for one hour",
+    "gpu_limit_change": {"pool": "gpu-standard", "expected": 0, "desired": 1}
+  },
+  "conflict_required": {
+    "code": "CONFLICT",
+    "message": "GPU account limit is insufficient; explicitly adjust the limit before approval",
+    "request_id": "synthetic",
+    "details": {"reason": "gpu_limit_required", "pool": "gpu-standard", "current": 0, "required": 1}
+  },
+  "conflict_stale": {
+    "code": "CONFLICT",
+    "message": "GPU account limit changed concurrently",
+    "request_id": "synthetic",
+    "details": {"reason": "gpu_limit_changed", "pool": "gpu-standard", "current": 1, "required": 1}
+  }
+}

@@ -1,0 +1,134 @@
+openapi: 3.1.0
+info:
+  title: Lab R57 personal images (incremental)
+  version: 1.0.0
+  description: Incremental authenticated same-origin personal image API. W2 owns state; W3 owns artifact bytes.
+servers:
+  - url: /api/v2/lab/platform
+paths:
+  /personal-images/capabilities:
+    get:
+      summary: Personal image feature capabilities
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, chunk_bytes, max_bytes, registries]
+                properties:
+                  enabled: { type: boolean }
+                  chunk_bytes: { type: integer, const: 8388608 }
+                  max_bytes: { type: integer }
+                  registries: { type: array, items: { type: string } }
+        default: { $ref: '#/components/responses/Error' }
+  /personal-images:
+    post:
+      summary: Create an owned personal image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Create' }
+      responses:
+        '201': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      summary: Own personal images
+      responses:
+        '200': { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Item' } } } } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /personal-images/{id}:
+    get:
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /personal-images/{id}/chunks:
+    put:
+      summary: Upload one sequential 8 MiB chunk
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody: { required: true, content: { application/octet-stream: {} } }
+      responses:
+        '200': { content: { application/json: { schema: { type: object, required: [offset], properties: { offset: { type: integer } } } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+  /personal-images/{id}/complete:
+    post:
+      summary: Complete upload; W3 validates real size and digest
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /personal-images/{id}/retry:
+    post:
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /personal-images/{id}/revoke:
+    post:
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/personal-images:
+    get:
+      responses:
+        '200': { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/AdminItem' } } } } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/personal-images/{id}/{action}:
+    post:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: action, in: path, required: true, schema: { type: string, enum: [approve, reject, publish, revoke] } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { digest: { type: string }, reason: { type: string } } } } }
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/AdminItem' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  responses:
+    Error:
+      description: Existing Lab error envelope
+      content: { application/json: { schema: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string }, request_id: { type: string }, details: { type: object } } } } }
+  schemas:
+    Create:
+      type: object
+      required: [name, pool, source]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        pool: { type: string, enum: [cpu, gpu-standard] }
+        source: { type: string, enum: [upload, registry] }
+        size_bytes: { type: integer, minimum: 1 }
+        reference: { type: string }
+        allow_public: { type: boolean, default: false }
+    Item:
+      type: object
+      required: [id, name, pool, source, status, visibility, offset, size_bytes, created_at, allow_public]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        pool: { type: string, enum: [cpu, gpu-standard] }
+        source: { type: string, enum: [upload, registry] }
+        status: { type: string, enum: [uploading, checking, pending, preparing, ready, failed, rejected, revoked] }
+        visibility: { type: string, enum: [private, public] }
+        offset: { type: integer, minimum: 0 }
+        size_bytes: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        digest: { type: string }
+        reason: { type: string }
+        jupyter: { type: boolean }
+        environment: { type: string }
+        allow_public: { type: boolean }
+        chunk_hashes: { type: array, items: { type: string } }
+    AdminItem:
+      allOf:
+        - $ref: '#/components/schemas/Item'
+        - type: object
+          properties:
+            owner_id: { type: string, format: uuid }
+            owner_label: { type: string }
+            checks: { type: array, items: { type: object, required: [name, ok, message], properties: { name: { type: string }, ok: { type: boolean }, message: { type: string } } } }

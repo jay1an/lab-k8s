@@ -68,7 +68,14 @@ type Server struct {
 	// catalog input for GET /workspace-images. Empty falls back to the trusted
 	// Policy catalog plus public Coder parameters (no image addresses).
 	WorkspaceImagesCatalog string
-	Now                    func() time.Time
+	// R57 personal images are default-disabled. W3 owns artifact content; W2
+	// stores metadata and forwards bounded chunks/actions through this URL.
+	PersonalImagesEnabled    bool
+	PersonalImagesW3URL      string
+	PersonalImagesW3Token    string
+	PersonalImagesRegistries []string
+	PersonalImagesMaxBytes   int64
+	Now                      func() time.Time
 }
 
 type ctxKey int

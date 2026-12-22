@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -217,8 +218,12 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 		return
 	}
 	pairs := make([]struct{ Name, Value string }, 0, len(cparams))
+	personalImageID := ""
 	for _, p := range cparams {
 		pairs = append(pairs, struct{ Name, Value string }{p.Name, p.Value})
+		if p.Name == "personal_image_id" {
+			personalImageID = strings.TrimSpace(p.Value)
+		}
 	}
 	spec, err := params.Spec(pairs)
 	if err != nil {
@@ -243,6 +248,51 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 	if !decision.Allow {
 		writeErr(w, r, decision.Err)
 		return
+	}
+	var personal *model.PersonalImage
+	if personalImageID != "" {
+		deny := func(msg string) {
+			_, _ = s.Store.ReleaseReservation(r.Context(), res.ID, model.ReleaseBuildFailed, s.now())
+			writeErr(w, r, model.NewError(model.CodeAccessDenied, "%s", msg).WithDetail("reason", "personal_image_invalid"))
+		}
+		if !s.PersonalImagesEnabled {
+			deny("personal images are disabled")
+			return
+		}
+		pid, perr := uuid.Parse(personalImageID)
+		if perr != nil {
+			deny("personal image id is invalid")
+			return
+		}
+		personal, perr = s.Store.GetPersonalImage(r.Context(), pid)
+		if perr != nil || personal == nil || personal.Status != "ready" {
+			deny("personal image is not ready")
+			return
+		}
+		if personal.OwnerID != body.CoderUserID && personal.Visibility != "public" {
+			deny("personal image is not visible to this owner")
+			return
+		}
+		if personal.Pool != res.Pool || !personalDigestRE.MatchString(personal.Digest) ||
+			personal.ImageRef != "lab.local/personal@"+personal.Digest {
+			deny("personal image does not match the workspace template/pool")
+			return
+		}
+		if personal.Pool == model.PoolCPU && res.Spec.GPUStandard+res.Spec.GPUPremium != 0 {
+			deny("CPU personal image cannot request GPU")
+			return
+		}
+		if personal.Pool == model.PoolGPUStandard {
+			if res.Spec.GPUStandard+res.Spec.GPUPremium < 1 || res.Spec.GPUTypeID == "" {
+				deny("GPU personal image requires a GPU type and card count")
+				return
+			}
+			gt, gerr := s.Store.GetGPUType(r.Context(), res.Spec.GPUTypeID)
+			if gerr != nil || gt.Tier != "standard" {
+				deny("GPU personal image type does not match its pool")
+				return
+			}
+		}
 	}
 	// A replay of the same build must use the already persisted binding. A
 	// later catalog change must not alter the response, re-freeze a different
@@ -313,11 +363,16 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 		writeErr(w, r, err)
 		return
 	}
+	personalRef, personalJupyter := "", false
+	if personal != nil {
+		personalRef, personalJupyter = personal.ImageRef, personal.Jupyter
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"allow": true, "reservation": res, "spec_revision": saved.SpecRevision, "gpu": gpu, "ssd": ssd,
 		"build_id": body.BuildID, "namespace": model.NamespaceFor(body.CoderUserID),
 		"home_claim": model.HomeClaim(body.CoderUserID), "home_volume": home.VolumeName,
 		"uid": home.UID, "gid": home.GID, "warnings": decision.Warnings, "exchange": exchange,
+		"personal_image_id": personalImageID, "personal_image_ref": personalRef, "personal_image_jupyter": personalJupyter,
 	})
 }
 
