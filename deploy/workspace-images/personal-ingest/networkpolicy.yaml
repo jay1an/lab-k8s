@@ -1,0 +1,73 @@
+# Default-deny and caller namespace isolation. Namespace labels are deliberate:
+# operations labels only the W2 service namespace and the W1 job namespace with
+# lab.example/r57-personal-ingest-caller=true. Workspace, DAV, archive and
+# student namespaces must not carry this label. Service token credentials are
+# still required for every API call.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-personal-ingest-default-deny
+  namespace: lab-personal-ingest
+  labels:
+    app.kubernetes.io/part-of: lab-coder
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-personal-ingest
+  namespace: lab-personal-ingest
+  labels:
+    app.kubernetes.io/part-of: lab-coder
+spec:
+  podSelector:
+    matchLabels:
+      app: lab-personal-ingest
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              lab.example/r57-personal-ingest-caller: "true"
+      ports:
+        - protocol: TCP
+          port: 9443
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The resolver restricts destinations to configured HTTPS registry hosts.
+    # This rule adds no workspace or student egress.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.88.99.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports:
+        - protocol: TCP
+          port: 443

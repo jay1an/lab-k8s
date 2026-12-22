@@ -5,6 +5,7 @@ import { ApiError } from "../api/client";
 import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from "../components/ui";
 import { copy } from "../i18n/zh";
 import { usePortal } from "../portal/PortalProvider";
+import { PersonalImagesSection } from "../components/PersonalImagesSection";
 
 
 export function EnvironmentsPage() {
@@ -21,6 +22,7 @@ export function EnvironmentsPage() {
         description={copy.environments.subtitle}
         actions={<Link className="btn btn-primary" to="/environments/request">{copy.environments.requestNew}</Link>}
       />
+      <PersonalImagesSection />
       {env.mode === 'fixture' || unavailable ? (
         <Alert tone="info" title={copy.environments.pendingTitle}>{copy.environments.pendingBody}</Alert>
       ) : null}

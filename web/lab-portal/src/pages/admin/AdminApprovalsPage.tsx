@@ -12,6 +12,7 @@ import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Section,
 import { formatDateTime, formatDuration, poolLabel } from '../../lib/format'
 import { copy } from '../../i18n/zh'
 import { refreshPortalData } from '../../lib/refresh'
+import { AdminPersonalImagesSection } from '../../components/AdminPersonalImagesSection'
 
 type Mode = 'approve' | 'reject'
 
@@ -207,6 +208,8 @@ export function AdminApprovalsPage() {
           </div>
         ) : null}
       </Section>
+
+      <AdminPersonalImagesSection />
 
       {selected ? (
         <Modal

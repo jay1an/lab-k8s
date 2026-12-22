@@ -56,6 +56,9 @@ export interface WorkspaceImage {
   jupyter: boolean;
   gpu_type_ids: string[];
   max_gpu_cards: number;
+  kind?: "official" | "personal";
+  personal_image_id?: string;
+  visibility?: "private" | "public";
 }
 export interface EnvironmentVersion {
   version_id: string;

@@ -32,11 +32,17 @@ export function WorkspaceCreatePage() {
   const { api, me } = usePortal();
   const [params, setParams] = useSearchParams();
   const pool = poolFromQuery(params.get("pool"));
+  const requestedPersonalId = (params.get("personal_image_id") ?? "").trim();
   const client = r15Client(api);
   const [typeId, setTypeId] = useState("");
   const [choiceValue, setChoiceValue] = useState("");
   const [gpuCount, setGpuCount] = useState(1);
+  const [selectionLost, setSelectionLost] = useState(false);
+  const [lostReason, setLostReason] = useState<"intent-missing" | "intent-model" | "intent-count" | null>(null);
+  const [intentActive, setIntentActive] = useState(Boolean(requestedPersonalId));
   const previousPool = useRef(pool);
+  const autoEnvContext = `${pool}|${typeId}|${gpuCount}`;
+  const lastAutoContext = useRef(autoEnvContext);
 
   const workspaceImages = useAsync<ImagesState>(async () => {
     let response: { items: WorkspaceImage[] } | null;
@@ -78,12 +84,24 @@ export function WorkspaceCreatePage() {
     return mode === "legacy" ? legacyChoices(envs.data?.items ?? [], pool, typeId) : [];
   }, [pool, mode, workspaceImages.data, envs.data, typeId]);
 
+  const intendedImage = useMemo(() => {
+    if (!intentActive || workspaceImages.data?.mode !== "new") return null;
+    return workspaceImages.data.items.find((item) => item.kind === "personal" && item.personal_image_id === requestedPersonalId && item.pool === pool) ?? null;
+  }, [intentActive, pool, requestedPersonalId, workspaceImages.data]);
+
   const tier = pool === "gpu-premium" ? "premium" : "standard";
   const models = (types.data?.items ?? []).filter((type) => type.tier === tier);
   const selected = models.find((type) => type.type_id === typeId) ?? null;
   const blocked = (type: GPUType) => !type.schedulable || !type.capacity_known || !type.whole_card || type.mixed_card_node || type.available === null || type.available <= 0;
   const selectableModels = models.filter((type) => !blocked(type));
-  const autoModelId = selectableModels.length === 1 ? selectableModels[0].type_id : "";
+  const intendedModel = intendedImage && intendedImage.pool === pool
+    ? models.find((type) => !blocked(type) && intendedImage.gpu_type_ids.includes(type.type_id)) ?? null
+    : null;
+  const autoModelId = intendedModel
+    ? intendedModel.type_id
+    : selectableModels.length === 1
+      ? selectableModels[0].type_id
+      : "";
   const modelSignature = models.map((type) => `${type.type_id}:${blocked(type) ? 1 : 0}`).join("|");
 
   const access = poolAccess(me, pool);
@@ -117,14 +135,22 @@ export function WorkspaceCreatePage() {
   );
   const selectedChoice = selectableChoices.find((choice) => choice.value === choiceValue) ?? null;
   const defaultChoices = selectableChoices.filter((choice) => choice.default);
-  const autoChoice = selectableChoices.length === 1
-    ? selectableChoices[0]
-    : defaultChoices.length === 1
-      ? defaultChoices[0]
-      : null;
+  const officialChoices = selectableChoices.filter((choice) => choice.kind !== "personal");
+  const officialDefaults = officialChoices.filter((choice) => choice.default);
+  const autoChoice = officialChoices.length > 0
+    ? officialChoices.length === 1
+      ? officialChoices[0]
+      : officialDefaults.length === 1
+        ? officialDefaults[0]
+        : null
+    : selectableChoices.length === 1
+      ? selectableChoices[0]
+      : defaultChoices.length === 1
+        ? defaultChoices[0]
+        : null;
   const autoValue = autoChoice?.value ?? "";
   const choiceSignature = selectableChoices
-    .map((choice) => `${choice.value}:${choice.templateSlug}:${choice.environment}:${choice.maxGpuCards}:${choice.default ? 1 : 0}:${choice.label}`)
+    .map((choice) => `${choice.value}:${choice.templateSlug}:${choice.environment}:${choice.maxGpuCards}:${choice.default ? 1 : 0}:${choice.label}:${choice.kind}:${choice.personalImageId ?? ""}`)
     .join("|");
 
   const cpuPool = me?.pools.find((item) => item.id === "cpu");
@@ -141,6 +167,8 @@ export function WorkspaceCreatePage() {
     setTypeId("");
     setChoiceValue("");
     setGpuCount(1);
+    setSelectionLost(false);
+    setLostReason(null);
   }, [pool]);
 
   useEffect(() => {
@@ -151,11 +179,69 @@ export function WorkspaceCreatePage() {
   }, [pool, modelSignature, autoModelId]);
 
   useEffect(() => {
-    setChoiceValue((current) => {
-      if (current && selectableChoices.some((choice) => choice.value === current)) return current;
-      return autoValue;
-    });
-  }, [pool, typeId, effectiveCount, choiceSignature, autoValue]);
+    if (intentActive) return;
+    const contextChanged = lastAutoContext.current !== autoEnvContext;
+    lastAutoContext.current = autoEnvContext;
+    if (choiceValue && selectableChoices.some((choice) => choice.value === choiceValue)) {
+      if (selectionLost) setSelectionLost(false);
+      return;
+    }
+    if (choiceValue && !contextChanged) {
+      setSelectionLost(true);
+      setChoiceValue("");
+      return;
+    }
+    if (!contextChanged && selectionLost) return;
+    setSelectionLost(false);
+    setChoiceValue(autoValue);
+  }, [autoEnvContext, choiceSignature, autoValue, choiceValue, selectionLost, intentActive]);
+
+  useEffect(() => {
+    if (!intentActive) return;
+    if (workspaceImages.error || workspaceImages.loading || mode === undefined) return;
+    if (pool !== "cpu") {
+      if (types.error || authz.error || (mode === "legacy" && envs.error)) return;
+      if (types.loading || authz.loading || (mode === "legacy" && envs.loading)) return;
+    }
+    const fail = (reason: "intent-missing" | "intent-model" | "intent-count") => {
+      setChoiceValue((value) => (value ? "" : value));
+      setSelectionLost(true);
+      setLostReason((current) => (current === reason ? current : reason));
+    };
+    if (mode !== "new" || !intendedImage || intendedImage.pool !== pool) {
+      fail("intent-missing");
+      return;
+    }
+    if (pool !== "cpu") {
+      const targetModels = models.filter((type) => !blocked(type) && intendedImage.gpu_type_ids.includes(type.type_id));
+      if (targetModels.length === 0) {
+        fail("intent-model");
+        return;
+      }
+      if (!typeId) {
+        if (autoModelId && targetModels.some((type) => type.type_id === autoModelId)) return;
+        fail("intent-model");
+        return;
+      }
+      if (!targetModels.some((type) => type.type_id === typeId)) {
+        fail("intent-model");
+        return;
+      }
+    }
+    const targetBase = choices.find((choice) => choice.kind === "personal" && choice.personalImageId === requestedPersonalId);
+    if (!targetBase) {
+      fail("intent-missing");
+      return;
+    }
+    const targetSelectable = selectableChoices.find((choice) => choice.kind === "personal" && choice.personalImageId === requestedPersonalId);
+    if (!targetSelectable) {
+      fail("intent-count");
+      return;
+    }
+    if (choiceValue !== targetSelectable.value) setChoiceValue(targetSelectable.value);
+    setSelectionLost(false);
+    setLostReason(null);
+  }, [intentActive, requestedPersonalId, workspaceImages.error, workspaceImages.loading, workspaceImages.data, mode, pool, envs.loading, envs.error, types.loading, types.error, authz.loading, authz.error, intendedImage, autoModelId, typeId, choices, selectableChoices, choiceValue, modelSignature]);
 
   const choosePool = (next: WorkspacePool) => {
     if (next === pool) return;
@@ -165,6 +251,8 @@ export function WorkspaceCreatePage() {
     setTypeId("");
     setChoiceValue("");
     setGpuCount(1);
+    setSelectionLost(false);
+    setLostReason(null);
   };
 
   const chooseGpu = () => {
@@ -177,24 +265,47 @@ export function WorkspaceCreatePage() {
       setTypeId("");
       setChoiceValue("");
       setGpuCount(1);
+      setSelectionLost(false);
+      setLostReason(null);
       return;
     }
     setTypeId(value);
     setChoiceValue("");
     setGpuCount(1);
+    setSelectionLost(false);
+    setLostReason(null);
   };
 
   const chooseChoice = (value: string) => {
+    setLostReason(null);
+    const nextParams = new URLSearchParams(params);
     if (!value) {
+      setIntentActive(false);
+      nextParams.delete("personal_image_id");
+      setParams(nextParams, { replace: true });
       setChoiceValue("");
+      setSelectionLost(false);
       return;
     }
     const choice = choices.find((item) => item.value === value);
     if (!choice || (pool !== "cpu" && choice.maxGpuCards < effectiveCount)) {
+      setIntentActive(false);
+      nextParams.delete("personal_image_id");
+      setParams(nextParams, { replace: true });
       setChoiceValue("");
+      setSelectionLost(false);
       return;
     }
+    if (choice.kind === "personal" && choice.personalImageId) {
+      nextParams.set("personal_image_id", choice.personalImageId);
+      setIntentActive(true);
+    } else {
+      nextParams.delete("personal_image_id");
+      setIntentActive(false);
+    }
+    setParams(nextParams, { replace: true });
     setChoiceValue(value);
+    setSelectionLost(false);
   };
 
   const canCreate = pool === "cpu"
@@ -202,6 +313,15 @@ export function WorkspaceCreatePage() {
     : allowed && selected !== null && selectedChoice !== null && maxCards > 0 && capacity !== null && capacity >= effectiveCount;
   const templateUrl = selectedChoice ? buildWorkspaceUrl(selectedChoice, typeId, effectiveCount) : "";
   const title = pool === "cpu" ? "创建 CPU 工作区" : `创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`;
+  const selectionLostAlert = selectionLost
+    ? lostReason === "intent-missing"
+      ? { title: "该个人镜像不可用", body: "它可能已撤销、已不可见，或当前账号无权使用。请手动选择其他镜像；不会自动改用官方镜像。" }
+      : lostReason === "intent-model"
+        ? { title: "当前型号不支持该镜像", body: "请切换型号，或手动选择其他镜像；不会自动改用官方镜像。" }
+        : lostReason === "intent-count"
+          ? { title: "当前卡数不支持该镜像", body: "请调整整卡数量，或手动选择其他镜像；不会自动改用官方镜像。" }
+          : { title: "所选环境已不可用", body: "请重新选择；不会自动改用其他镜像。" }
+    : null;
 
   const header = (
     <>
@@ -216,6 +336,7 @@ export function WorkspaceCreatePage() {
           <button type="button" className={`chip${pool === "gpu-premium" ? " chip-active" : ""}`} aria-pressed={pool === "gpu-premium"} onClick={() => choosePool("gpu-premium")}>高级</button>
         </div>
       ) : null}
+      {selectionLostAlert ? <Alert tone="warning" title={selectionLostAlert.title}>{selectionLostAlert.body}</Alert> : null}
     </>
   );
 
@@ -261,8 +382,8 @@ export function WorkspaceCreatePage() {
     return (
       <>
         {header}
-        {cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert> : null}
-        {cpuBlocker ? <button className="btn btn-primary" disabled>在 Coder 中创建</button> : <a className="btn btn-primary" href="/templates">在 Coder 中创建</a>}
+        {!intentActive && cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert> : null}
+        {intentActive ? null : cpuBlocker ? <button className="btn btn-primary" disabled>在 Coder 中创建</button> : <a className="btn btn-primary" href="/templates">在 Coder 中创建</a>}
       </>
     );
   }

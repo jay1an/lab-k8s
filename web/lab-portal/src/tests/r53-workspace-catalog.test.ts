@@ -4,6 +4,7 @@ import { buildWorkspaceUrl, choiceIdentity, dedupeWorkspaceImages, legacyChoices
 const base: WorkspaceChoice = {
   key: choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"),
   value: choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"),
+  kind: "official",
   pool: "gpu-standard",
   templateSlug: "lab-gpu-t4",
   environment: "gpu-t4-pytorch-r33",
@@ -35,6 +36,15 @@ describe("R53 workspace catalog", () => {
     expect(choices[0]).toMatchObject({ value: choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"), environment: "gpu-t4-pytorch-r33", maxGpuCards: 2 });
   });
 
+  it("CPU 的空型号数组可进入目录，异常 null 条目不进入可创建目录", () => {
+    const cpu = { template_slug: "lab-cpu-small", template_version_id: "v1", environment: "cpu-dev-diagnostics-r26", label: "CPU 通用", pool: "cpu" as const, default: true, jupyter: true, gpu_type_ids: [], max_gpu_cards: 0 };
+    const bad = { ...cpu, template_version_id: "bad", environment: "cpu-null", label: "CPU 异常", gpu_type_ids: null as unknown as string[] };
+    const personal = { ...cpu, template_version_id: "p1", environment: "pi-1111", label: "我的 CPU 镜像", kind: "personal" as const, personal_image_id: "11111111-1111-4111-8111-111111111111" };
+    const choices = workspaceImageChoices([cpu, bad, personal], "cpu", "");
+    expect(choices.map((choice) => choice.label)).toEqual(["CPU 通用", "我的 CPU 镜像"]);
+    expect(choices.some((choice) => choice.label === "CPU 异常")).toBe(false);
+  });
+
   it("相同 environment 的不同模板保留不同选中身份，链接发送真实 environment", () => {
     const item = { template_version_id: "v1", environment: "cpu-dev-diagnostics-r26", pool: "cpu" as const, default: false, jupyter: true, gpu_type_ids: [], max_gpu_cards: 0 };
     const choices = workspaceImageChoices([
@@ -45,5 +55,12 @@ describe("R53 workspace catalog", () => {
     expect(new Set(choices.map((choice) => choice.value)).size).toBe(2);
     expect(choices.map((choice) => choice.environment)).toEqual(["cpu-dev-diagnostics-r26", "cpu-dev-diagnostics-r26"]);
     expect(buildWorkspaceUrl(choices[1]!, "", 1)).toBe("/templates/lab-cpu-other/workspace?param.environment=cpu-dev-diagnostics-r26");
+  });
+
+  it("个人镜像链接只带 personal_image_id 和 GPU 参数", () => {
+    const cpu = { ...base, kind: "personal" as const, pool: "cpu" as const, templateSlug: "lab-cpu-small", environment: "pi-1111", personalImageId: "11111111-1111-4111-8111-111111111111", gpuTypeIds: [], maxGpuCards: 0 };
+    expect(buildWorkspaceUrl(cpu, "", 1)).toBe("/templates/lab-cpu-small/workspace?param.personal_image_id=11111111-1111-4111-8111-111111111111");
+    expect(buildWorkspaceUrl({ ...base, kind: "personal", personalImageId: "11111111-1111-4111-8111-111111111111" }, "tesla-t4-16gb", 2))
+      .toBe("/templates/lab-gpu-t4/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=2&param.personal_image_id=11111111-1111-4111-8111-111111111111");
   });
 });

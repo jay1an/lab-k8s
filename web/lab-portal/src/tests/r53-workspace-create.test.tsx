@@ -298,7 +298,7 @@ describe("R53 学生选择基础环境", () => {
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("lab-cpu-small"));
   });
 
-  it("模板漂移后链接使用新模板，不缓存旧入口", async () => {
+  it("模板漂移后不自动改用新模板，重新选择后才生成新链接", async () => {
     const images = vi.fn(async () => ({ items: [{ ...cpuImages[0], template_slug: "lab-cpu-old" }, cpuImages[1]] }));
     installApi({ listWorkspaceImages: images });
     render(<App />);
@@ -306,6 +306,9 @@ describe("R53 学生选择基础环境", () => {
     expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("/templates/lab-cpu-old/workspace"));
     images.mockResolvedValue({ items: [{ ...cpuImages[0], template_slug: "lab-cpu-next" }, cpuImages[1]] });
     act(() => { window.dispatchEvent(new Event("lab-portal:refresh")); });
+    expect(await screen.findByText("所选环境已不可用")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
+    selectOption("CPU 通用");
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("/templates/lab-cpu-next/workspace")));
   });
 });

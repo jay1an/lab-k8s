@@ -1,0 +1,273 @@
+{
+  "description": "W3 internal artifact API examples for W2/W1 contract work. Content bodies are illustrative; IDs and digests are fixture values.",
+  "authentication": {
+    "write_credential": "Bearer <protected W2 write token>; PUT/GET artifact, PUT chunks, POST complete/retry/revoke",
+    "read_credential": "Bearer <protected W1 read token>; GET /v1/artifacts/{id}/content?digest=... (object id and digest both required)"
+  },
+  "examples": [
+    {
+      "name": "create-upload-201",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333",
+        "credential": "write",
+        "body": {
+          "owner_id": "11111111-1111-4111-8111-111111111111",
+          "pool": "cpu",
+          "source": "upload",
+          "size_bytes": 20480
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "status": "uploading",
+          "offset": 0,
+          "size_bytes": 20480
+        }
+      }
+    },
+    {
+      "name": "create-registry-201",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/artifacts/44444444-4444-4444-8444-444444444444",
+        "credential": "write",
+        "body": {
+          "owner_id": "11111111-1111-4111-8111-111111111111",
+          "pool": "cpu",
+          "source": "registry",
+          "reference": "registry.example/approved/demo:latest"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "status": "checking",
+          "offset": 0,
+          "size_bytes": 0
+        }
+      }
+    },
+    {
+      "name": "registry-auto-final-without-complete",
+      "request": {
+        "method": "GET",
+        "path": "/v1/artifacts/44444444-4444-4444-8444-444444444444",
+        "credential": "write"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "status": "verified",
+          "offset": 0,
+          "size_bytes": 20480,
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "checks": [
+            {
+              "name": "architecture",
+              "ok": true,
+              "message": "linux/amd64"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "upload-chunk-200",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333/chunks?offset=0",
+        "credential": "write",
+        "headers": {
+          "X-Chunk-SHA256": "<lowercase sha256 of this chunk>",
+          "Content-Type": "application/octet-stream"
+        },
+        "body": "<<= 8 MiB chunk bytes>"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "offset": 20480
+        }
+      }
+    },
+    {
+      "name": "progress-with-chunk-hashes",
+      "request": {
+        "method": "GET",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333",
+        "credential": "write"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "status": "uploading",
+          "offset": 20480,
+          "size_bytes": 20480,
+          "chunk_hashes": [
+            "<lowercase sha256 of chunk 0>"
+          ]
+        }
+      }
+    },
+    {
+      "name": "complete-async-checking",
+      "request": {
+        "method": "POST",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333/complete",
+        "credential": "write",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "status": "checking",
+          "offset": 20480,
+          "size_bytes": 20480
+        }
+      }
+    },
+    {
+      "name": "get-verified-after-async-check",
+      "request": {
+        "method": "GET",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333",
+        "credential": "write"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "status": "verified",
+          "offset": 20480,
+          "size_bytes": 20480,
+          "digest": "sha256:a9235e615d97c1fcbbb9374c0a9c80bdd7d855c425f1638ff078b750381be67b",
+          "checks": [
+            {
+              "name": "architecture",
+              "ok": true,
+              "message": "linux/amd64"
+            }
+          ],
+          "jupyter": false
+        }
+      }
+    },
+    {
+      "name": "failed-image-retry-async",
+      "request": {
+        "method": "POST",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333/retry",
+        "credential": "write",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "status": "checking",
+          "offset": 20480,
+          "size_bytes": 20480
+        }
+      }
+    },
+    {
+      "name": "retry-final-failed",
+      "request": {
+        "method": "GET",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333",
+        "credential": "write"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "status": "failed",
+          "offset": 20480,
+          "size_bytes": 20480,
+          "checks": [
+            {
+              "name": "image",
+              "ok": false,
+              "message": "archive is not a readable tar"
+            }
+          ],
+          "reason": "archive is not a readable tar"
+        }
+      }
+    },
+    {
+      "name": "chunk-conflict-409",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333/chunks?offset=4096",
+        "credential": "write"
+      },
+      "response": {
+        "status": 409,
+        "body": {
+          "error": "offset conflict",
+          "offset": 20480
+        }
+      }
+    },
+    {
+      "name": "revoked",
+      "request": {
+        "method": "POST",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333/revoke",
+        "credential": "write",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "status": "revoked",
+          "offset": 20480,
+          "size_bytes": 20480,
+          "reason": "revoked"
+        }
+      }
+    },
+    {
+      "name": "content-read-only",
+      "request": {
+        "method": "GET",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333/content?digest=sha256:a9235e615d97c1fcbbb9374c0a9c80bdd7d855c425f1638ff078b750381be67b",
+        "credential": "read"
+      },
+      "response": {
+        "status": 200,
+        "content_type": "application/vnd.oci.image.layout.v1+tar",
+        "body": "<normalized OCI archive bytes>"
+      }
+    },
+    {
+      "name": "unauthorized-read-denied",
+      "request": {
+        "method": "GET",
+        "path": "/v1/artifacts/33333333-3333-4333-8333-333333333333/content?digest=sha256:a9235e615d97c1fcbbb9374c0a9c80bdd7d855c425f1638ff078b750381be67b",
+        "credential": "write"
+      },
+      "response": {
+        "status": 403,
+        "body": {
+          "error": "read credential required"
+        }
+      }
+    }
+  ],
+  "retry_rules": {
+    "registry_failed": "POST /v1/artifacts/{id}/retry uses the pinned first-resolved manifest digest; later tag changes do not drift.",
+    "upload_failed": "retry revalidates the same immutable upload; it never changes content or owner.",
+    "revoked": "retry and chunks are rejected; content is unavailable unless another verified object owns the same shared digest.",
+    "upload_complete": "POST complete and retry return checking; GET observes the eventual final state. Registry PUT auto-schedules checking; no complete is required."
+  }
+}

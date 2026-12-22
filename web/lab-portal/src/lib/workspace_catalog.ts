@@ -5,6 +5,8 @@ export type WorkspacePool = 'cpu' | 'gpu-standard' | 'gpu-premium'
 export interface WorkspaceChoice {
   key: string
   value: string
+  kind: 'official' | 'personal'
+  personalImageId?: string
   pool: WorkspacePool
   templateSlug: string
   environment: string
@@ -28,6 +30,8 @@ function validImage(item: WorkspaceImage): boolean {
   if (!item || typeof item !== 'object') return false
   if (typeof item.template_slug !== 'string' || !item.template_slug) return false
   if (typeof item.template_version_id !== 'string' || !item.template_version_id) return false
+  if (item.kind != null && item.kind !== 'official' && item.kind !== 'personal') return false
+  if (item.kind === 'personal' && (typeof item.personal_image_id !== 'string' || !item.personal_image_id)) return false
   if (typeof item.environment !== 'string' || !item.environment) return false
   if (typeof item.label !== 'string' || !item.label.trim()) return false
   if (item.pool !== 'cpu' && item.pool !== 'gpu-standard' && item.pool !== 'gpu-premium') return false
@@ -60,6 +64,8 @@ export function workspaceImageChoices(
     .map((item) => ({
       key: choiceIdentity(item.template_slug, item.environment),
       value: choiceIdentity(item.template_slug, item.environment),
+      kind: item.kind === 'personal' ? 'personal' : 'official',
+      personalImageId: item.personal_image_id,
       pool,
       templateSlug: item.template_slug,
       environment: item.environment,
@@ -103,6 +109,7 @@ export function legacyChoices(
         const candidate: WorkspaceChoice = {
           key,
           value: key,
+          kind: 'official',
           pool,
           templateSlug: option.template_slug,
           environment: option.coder_environment_value,
@@ -128,6 +135,10 @@ export function buildWorkspaceUrl(choice: WorkspaceChoice, typeId: string, gpuCo
     params.push(`param.gpu_type_id=${encodeURIComponent(typeId)}`)
     params.push(`param.gpu_count=${encodeURIComponent(String(gpuCount))}`)
   }
-  params.push(`param.environment=${encodeURIComponent(choice.environment)}`)
+  if (choice.kind === 'personal' && choice.personalImageId) {
+    params.push(`param.personal_image_id=${encodeURIComponent(choice.personalImageId)}`)
+  } else {
+    params.push(`param.environment=${encodeURIComponent(choice.environment)}`)
+  }
   return `${path}?${params.join('&')}`
 }

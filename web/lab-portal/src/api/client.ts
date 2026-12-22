@@ -14,6 +14,13 @@ import type { GPUAuthorizationView } from './gpu'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
 import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
 import type {
+  PersonalImage,
+  PersonalImageAdminAction,
+  PersonalImageCapabilities,
+  PersonalImageChunkResponse,
+  PersonalImageCreate,
+} from './personal_images'
+import type {
   AccessRequest,
   AdminRequestListParams,
   AdminUser,
@@ -107,6 +114,16 @@ export interface PortalApi {
   getGpuAuthorizations?(): Promise<GPUAuthorizationView>
   listGPUTypes?(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }>
   listWorkspaceImages?(): Promise<{ items: WorkspaceImage[] }>
+  listPersonalImageCapabilities?(): Promise<PersonalImageCapabilities>
+  listMyPersonalImages?(): Promise<{ items: PersonalImage[] }>
+  getPersonalImage?(id: string): Promise<PersonalImage>
+  createPersonalImage?(body: PersonalImageCreate, idempotencyKey: string): Promise<PersonalImage>
+  uploadPersonalImageChunk?(id: string, offset: number, chunk: Blob, sha256: string, idempotencyKey: string, signal?: AbortSignal): Promise<PersonalImageChunkResponse>
+  completePersonalImage?(id: string, idempotencyKey: string): Promise<PersonalImage>
+  retryPersonalImage?(id: string, idempotencyKey: string): Promise<PersonalImage>
+  revokePersonalImage?(id: string, idempotencyKey: string): Promise<PersonalImage>
+  adminListPersonalImages?(): Promise<{ items: PersonalImage[] }>
+  adminPersonalImageAction?(id: string, action: PersonalImageAdminAction, body: { digest: string; reason: string }, idempotencyKey: string): Promise<PersonalImage>
   listEnvironments?(): Promise<{ items: Environment[] }>
   getEnvironment?(id: string): Promise<Environment>
   listMyImageRequests?(): Promise<{ items: ImageRequest[] }>
@@ -174,12 +191,21 @@ export class LiveApi implements PortalApi {
     options: {
       query?: Record<string, QueryValue>
       body?: unknown
+      rawBody?: BodyInit
+      contentType?: string
+      extraHeaders?: Record<string, string>
       idempotencyKey?: string
       csrf?: boolean
+      signal?: AbortSignal
     } = {},
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' }
-    if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+    if (options.rawBody !== undefined) {
+      if (options.contentType) headers['Content-Type'] = options.contentType
+      Object.assign(headers, options.extraHeaders)
+    } else if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json'
+    }
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
     if (options.csrf) {
       if (!this.csrfToken) {
@@ -201,7 +227,8 @@ export class LiveApi implements PortalApi {
         method,
         credentials: 'include',
         headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body: options.rawBody !== undefined ? options.rawBody : options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: options.signal,
       })
     } catch {
       throw new ApiError({
@@ -401,6 +428,36 @@ export class LiveApi implements PortalApi {
 
   listGPUTypes(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }> { return this.request('GET', '/gpu-types') }
   listWorkspaceImages(): Promise<{ items: WorkspaceImage[] }> { return this.request('GET', '/workspace-images') }
+  listPersonalImageCapabilities(): Promise<PersonalImageCapabilities> { return this.request('GET', '/personal-images/capabilities') }
+  listMyPersonalImages(): Promise<{ items: PersonalImage[] }> { return this.request('GET', '/personal-images') }
+  getPersonalImage(id: string): Promise<PersonalImage> { return this.request('GET', `/personal-images/${encodeURIComponent(id)}`) }
+  createPersonalImage(body: PersonalImageCreate, idempotencyKey: string): Promise<PersonalImage> {
+    return this.request('POST', '/personal-images', { body, idempotencyKey, csrf: true })
+  }
+  uploadPersonalImageChunk(id: string, offset: number, chunk: Blob, sha256: string, idempotencyKey: string, signal?: AbortSignal): Promise<PersonalImageChunkResponse> {
+    return this.request('PUT', `/personal-images/${encodeURIComponent(id)}/chunks`, {
+      query: { offset },
+      rawBody: chunk,
+      contentType: 'application/octet-stream',
+      extraHeaders: { 'X-Chunk-SHA256': sha256 },
+      idempotencyKey,
+      csrf: true,
+      signal,
+    })
+  }
+  completePersonalImage(id: string, idempotencyKey: string): Promise<PersonalImage> {
+    return this.request('POST', `/personal-images/${encodeURIComponent(id)}/complete`, { body: {}, idempotencyKey, csrf: true })
+  }
+  retryPersonalImage(id: string, idempotencyKey: string): Promise<PersonalImage> {
+    return this.request('POST', `/personal-images/${encodeURIComponent(id)}/retry`, { body: {}, idempotencyKey, csrf: true })
+  }
+  revokePersonalImage(id: string, idempotencyKey: string): Promise<PersonalImage> {
+    return this.request('POST', `/personal-images/${encodeURIComponent(id)}/revoke`, { body: {}, idempotencyKey, csrf: true })
+  }
+  adminListPersonalImages(): Promise<{ items: PersonalImage[] }> { return this.request('GET', '/admin/personal-images') }
+  adminPersonalImageAction(id: string, action: PersonalImageAdminAction, body: { digest: string; reason: string }, idempotencyKey: string): Promise<PersonalImage> {
+    return this.request('POST', `/admin/personal-images/${encodeURIComponent(id)}/${action}`, { body, idempotencyKey, csrf: true })
+  }
   listEnvironments(): Promise<{ items: Environment[] }> { return this.request('GET', '/environments') }
   getEnvironment(id: string): Promise<Environment> { return this.request('GET', `/environments/${encodeURIComponent(id)}`) }
   listMyImageRequests(): Promise<{ items: ImageRequest[] }> { return this.request('GET', '/image-requests') }

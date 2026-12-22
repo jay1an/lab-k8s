@@ -953,6 +953,31 @@ textarea {
   margin-top: 3px;
 }
 
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 14px;
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.dropzone-active {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+.upload-progress {
+  width: min(260px, 100%);
+}
+
+.digest .mono {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 .request-summary {
   margin: 16px 0;
   padding: 12px 14px;

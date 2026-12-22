@@ -1,0 +1,173 @@
+# Internal W3 personal-image artifact service (R57). Apply only after building
+# and pinning the image and creating the TLS and token Secrets. No keys or
+# tokens are stored in this repository.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-personal-ingest
+  labels:
+    app.kubernetes.io/part-of: lab-coder
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-personal-ingest
+  namespace: lab-personal-ingest
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lab-personal-ingest-data
+  namespace: lab-personal-ingest
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: lab-home-longhorn
+  resources:
+    requests:
+      storage: 25Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-personal-ingest
+  namespace: lab-personal-ingest
+  labels:
+    app: lab-personal-ingest
+    app.kubernetes.io/part-of: lab-coder
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: lab-personal-ingest
+  template:
+    metadata:
+      labels:
+        app: lab-personal-ingest
+        app.kubernetes.io/part-of: lab-coder
+    spec:
+      serviceAccountName: lab-personal-ingest
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ingest
+          image: registry.lab.internal/lab-personal-ingest@sha256:REPLACE_WITH_VERIFIED_DIGEST
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "/app/service.py"]
+          args:
+            - --listen=0.0.0.0
+            - --port=9443
+            - --storage-dir=/var/lib/lab-personal-ingest
+            - --write-token-file=/etc/lab-personal-ingest-tokens/write.token
+            - --read-token-file=/etc/lab-personal-ingest-tokens/read.token
+            - --tls-cert=/etc/lab-personal-ingest-tls/tls.crt
+            - --tls-key=/etc/lab-personal-ingest-tls/tls.key
+            - --max-object-bytes=2147483648
+            - --max-owner-bytes=5368709120
+            - --max-total-bytes=21474836480
+            - --max-unpacked-bytes=4294967296
+            - --max-layer-bytes=2147483648
+            - --max-files=100000
+            - --max-layers=512
+            - --upload-ttl=86400
+            - --failed-ttl=86400
+            - --rate-limit=0
+            - --rate-burst=1
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            # Set to the reviewed public/private-mirror repository prefixes.
+            # Empty is safer: registry-source objects fail until configured.
+            - name: PERSONAL_INGEST_REGISTRY_ALLOWLIST
+              value: ""
+            - name: PERSONAL_INGEST_REGISTRY_CA_FILE
+              value: ""
+          ports:
+            - name: https
+              containerPort: 9443
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+              ephemeral-storage: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/lab-personal-ingest
+            - name: tokens
+              mountPath: /etc/lab-personal-ingest-tokens
+              readOnly: true
+            - name: tls
+              mountPath: /etc/lab-personal-ingest-tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: lab-personal-ingest-data
+        - name: tokens
+          secret:
+            secretName: lab-personal-ingest-tokens
+            defaultMode: 0440
+        - name: tls
+          secret:
+            secretName: lab-personal-ingest-tls
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-personal-ingest
+  namespace: lab-personal-ingest
+  labels:
+    app: lab-personal-ingest
+spec:
+  type: ClusterIP
+  selector:
+    app: lab-personal-ingest
+  ports:
+    - name: https
+      port: 9443
+      targetPort: https
+      protocol: TCP
