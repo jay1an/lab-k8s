@@ -50,6 +50,28 @@ async function run(){
    }
    await coder.close()
  }
+ if(process.argv.includes('--gpu')){
+   assert(!process.argv.includes('--trial'))
+   await page.goto(host+'/lab/workspaces/new?pool=gpu-standard')
+   const model=page.locator('option[value="tesla-t4-16gb"]')
+   await model.waitFor({state:'attached'})
+   assert.equal(await model.isDisabled(),false)
+   await sel.nth(0).selectOption('tesla-t4-16gb')
+   await sel.nth(1).selectOption({label:'GPU · PyTorch'})
+   const link=page.getByRole('link',{name:'在 Coder 中创建'})
+   if(await link.count()){
+     const url=new URL(await link.getAttribute('href'),host)
+     assert.equal(url.pathname,'/templates/lab-gpu-t4/workspace')
+     assert.equal(url.searchParams.get('param.environment'),'gpu-t4-pytorch-r33')
+     assert.equal(url.searchParams.get('param.gpu_count'),'1')
+     assert.equal(url.searchParams.get('param.gpu_type_id'),'tesla-t4-16gb')
+     console.log('PASS T4 PyTorch creation link')
+   }else{
+     assert(await page.getByRole('button',{name:'在 Coder 中创建'}).isDisabled())
+     assert(await page.getByText(/尚未获得该等级授权|授权已到期|授权尚未生效|没有剩余卡额度/).count())
+     console.log('PASS T4 PyTorch selection, grant or quota required')
+   }
+ }
  }finally{await browser.close()}
 }
 run().catch(err=>{console.error(err.name,err.message.slice(0,160));process.exitCode=1})

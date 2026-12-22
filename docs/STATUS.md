@@ -1,8 +1,8 @@
 # 当前状态
 
-更新 2026-12-21（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新 2026-12-22（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
-[R55 合流验收](reports/COORDINATOR-R55-REVIEW.md) CPU 登记修复已合流，真实 VS Code 创建和清理通过。待 02 导入 Policy 镜像，尚未切换门户。
+[R55 已上线](reports/COORDINATOR-R55-REVIEW.md) 三个基础环境已发布，r22a、r22b 和 R44 读取通过。正式门户 VS Code 实建、连接、删除和额度释放通过。T4 选项和受限账号拦截通过，未实建 GPU。
 [R54 存量升级](reports/COORDINATOR-R54-EXISTING.md) 现有 14 个工作区已全部使用最新版，1 运行、13 停止。门户镜像目录接口现场 404，待上线。GPU 重启调优留到最后。
 [R54 在线包源和重启](reports/COORDINATOR-R54-ONLINE.md) 已切换 CPU、T4 模板。r22a、r22b 新版工作区可直接 pip install。R44 CPU 和 T4 在线安装、重启验证通过。唤醒调整后 CPU 冷启动 19.76 秒、连续重启 12.57 秒。
 [R53 单账号现场验收](reports/COORDINATOR-R53-PILOT.md) CPU 与 T4 离线安装、Jupyter 和重启持久化通过，显卡已释放。重启 38.80 / 49.54 秒。后续发布见 R54。[合流记录](reports/COORDINATOR-R53-REVIEW-03.md)。
