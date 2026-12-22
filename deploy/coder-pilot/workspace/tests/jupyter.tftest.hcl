@@ -48,6 +48,11 @@ override_data {
   values = { value = "0" }
 }
 
+override_data {
+  target = data.coder_parameter.personal_image_id
+  values = { value = "" }
+}
+
 run "cpu_jupyter_uses_same_origin_path" {
   command = plan
   assert {

@@ -42,6 +42,11 @@ override_data {
   values = { value = "1" }
 }
 
+override_data {
+  target = data.coder_parameter.personal_image_id
+  values = { value = "" }
+}
+
 run "trusted_gpu_binding_reaches_the_pod" {
   command = plan
   assert {

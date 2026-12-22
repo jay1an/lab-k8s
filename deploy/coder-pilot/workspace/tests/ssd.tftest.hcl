@@ -43,6 +43,11 @@ override_data {
   values = { value = "0" }
 }
 
+override_data {
+  target = data.coder_parameter.personal_image_id
+  values = { value = "" }
+}
+
 run "ssd_mount_reaches_work" {
   command = plan
   assert {

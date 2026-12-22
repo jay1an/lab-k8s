@@ -7,7 +7,7 @@ class TemplateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tf = (pathlib.Path(__file__).resolve().parents[1] / "integration/template-env.tf").read_text()
-        assert 'element(split("@sha256:", local.workspace_image), 1)' in cls.tf
+        assert 'element(split("@sha256:", local.effective_image), 1)' in cls.tf
         assert 'local.lab_env_image_digest' in cls.tf
         assert 'local.lab_env_current' in cls.tf
         assert 'local.home_path' in cls.tf

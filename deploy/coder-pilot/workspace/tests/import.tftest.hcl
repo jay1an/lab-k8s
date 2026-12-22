@@ -45,6 +45,11 @@ override_data {
   values = { value = "0" }
 }
 
+override_data {
+  target = data.coder_parameter.personal_image_id
+  values = { value = "" }
+}
+
 run "template_import_plan_skips_the_gate" {
   command = plan
   override_data {

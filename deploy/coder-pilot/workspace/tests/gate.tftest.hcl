@@ -26,6 +26,11 @@ override_data {
   target = data.coder_parameter.gpu_count
   values = { value = "0" }
 }
+override_data {
+  target = data.coder_parameter.personal_image_id
+  values = { value = "" }
+}
+
 run "new_account_without_legacy_map" {
   command = plan
   assert {

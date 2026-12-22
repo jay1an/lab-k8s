@@ -324,6 +324,14 @@ data "coder_parameter" "environment" {
   }
 }
 
+data "coder_parameter" "personal_image_id" {
+  name         = "personal_image_id"
+  display_name = "个人镜像 ID"
+  description  = "由受信控制面传入的个人镜像 UUID；空值保持官方环境。镜像引用、摘要和 Jupyter 只从受信 helper 读取，不能由学生填写。"
+  default      = ""
+  mutable      = false
+}
+
 data "coder_parameter" "memory" {
   name         = "memory"
   display_name = "内存（GiB）"
@@ -453,6 +461,16 @@ resource "coder_agent" "workspace" {
       SCRIPT
       interval     = 10
       timeout      = 5
+    }
+  }
+}
+
+resource "terraform_data" "personal_image_gate" {
+  count = local.personal_image_expected && local.gate_enabled ? 1 : 0
+  lifecycle {
+    precondition {
+      condition     = local.personal_image_valid
+      error_message = "Personal image requires a trusted helper response with matching personal_image_id, digest-pinned personal_image_ref and boolean personal_image_jupyter."
     }
   }
 }
@@ -628,8 +646,20 @@ resource "coder_app" "vscode_web" {
 # the Lab API: releasing capacity is the runtime's job, driven by observations.
 # ---------------------------------------------------------------------------
 locals {
-  environment      = length(var.image_catalog) > 0 ? coalesce(try(one(data.coder_parameter.environment[*].value), null), var.default_environment) : ""
-  workspace_image  = length(var.image_catalog) > 0 ? lookup(var.image_catalog, local.environment, "") : var.workspace_image
+  environment                = length(var.image_catalog) > 0 ? coalesce(try(one(data.coder_parameter.environment[*].value), null), var.default_environment) : ""
+  workspace_image            = length(var.image_catalog) > 0 ? lookup(var.image_catalog, local.environment, "") : var.workspace_image
+  personal_image_id          = trimspace(try(data.coder_parameter.personal_image_id.value, ""))
+  personal_image_expected    = local.personal_image_id != ""
+  personal_image_helper_id   = try(data.external.lab_policy_admit[0].result.personal_image_id, "")
+  personal_image_ref         = try(data.external.lab_policy_admit[0].result.personal_image_ref, "")
+  personal_image_jupyter_raw = try(data.external.lab_policy_admit[0].result.personal_image_jupyter, "")
+  personal_image_valid = !local.personal_image_expected || (
+    local.gate_enabled && local.gate != null &&
+    local.personal_image_helper_id == local.personal_image_id &&
+    can(regex("@sha256:[0-9a-f]{64}$", local.personal_image_ref)) &&
+    contains(["true", "false"], local.personal_image_jupyter_raw)
+  )
+  effective_image  = local.personal_image_expected ? local.personal_image_ref : local.workspace_image
   gate_transitions = ["start", "create", "update", "restart"]
   # A template import runs a simulated start plan with no workspace or owner
   # identity. That is not a user build: only a real build has both ids.
@@ -666,9 +696,10 @@ locals {
   ssd_ready   = local.ssd_enabled && try(data.external.lab_policy_admit[0].result.ssd_ready, "") == "true"
   # Environment-aware capability: catalog environments require an explicit
   # admin entry; only the legacy no-catalog path falls back to the old toggle.
-  jupyterlab_enabled = length(var.image_catalog) > 0 ? try(var.environment_jupyterlab[local.environment], false) : var.enable_jupyterlab
-  jupyter_app_path   = var.jupyter_subdomain ? "" : "/@${local.username}/${data.coder_workspace.current.name}.workspace/apps/jupyterlab"
-  jupyter_app_url    = "http://127.0.0.1:18888${local.jupyter_app_path}"
+  official_jupyterlab_enabled = length(var.image_catalog) > 0 ? try(var.environment_jupyterlab[local.environment], false) : var.enable_jupyterlab
+  jupyterlab_enabled          = local.personal_image_expected && local.personal_image_valid ? (local.personal_image_jupyter_raw == "true") : local.official_jupyterlab_enabled
+  jupyter_app_path            = var.jupyter_subdomain ? "" : "/@${local.username}/${data.coder_workspace.current.name}.workspace/apps/jupyterlab"
+  jupyter_app_url             = "http://127.0.0.1:18888${local.jupyter_app_path}"
 }
 
 data "external" "lab_policy_admit" {
@@ -794,7 +825,7 @@ resource "kubernetes_service_v1" "workspace" {
   count = data.coder_workspace.current.start_count
   # The SSD readiness guard is evaluated before the workload too; with
   # enable_ssd=false it has count 0 and the edge is inert.
-  depends_on = [terraform_data.lab_policy_gate, terraform_data.ssd_binding]
+  depends_on = [terraform_data.lab_policy_gate, terraform_data.personal_image_gate, terraform_data.ssd_binding]
 
   metadata {
     name      = local.workspace_name
@@ -816,16 +847,16 @@ resource "kubernetes_deployment_v1" "workspace" {
   count = data.coder_workspace.current.start_count
   # The SSD readiness guard is evaluated before the workload too; with
   # enable_ssd=false it has count 0 and the edge is inert.
-  depends_on = [terraform_data.lab_policy_gate, terraform_data.ssd_binding]
+  depends_on = [terraform_data.lab_policy_gate, terraform_data.personal_image_gate, terraform_data.ssd_binding]
 
   lifecycle {
     precondition {
-      condition     = length(var.image_catalog) == 0 || contains(keys(var.image_catalog), local.environment)
+      condition     = local.personal_image_expected || length(var.image_catalog) == 0 || contains(keys(var.image_catalog), local.environment)
       error_message = "The selected environment version is not in the approved catalog."
     }
     precondition {
-      condition     = length(var.image_catalog) == 0 || can(regex("@sha256:[0-9a-f]{64}$", local.workspace_image))
-      error_message = "The approved environment image must be digest-pinned."
+      condition     = can(regex("@sha256:[0-9a-f]{64}$", local.effective_image))
+      error_message = "The approved or personal environment image must be digest-pinned."
     }
     precondition {
       condition     = local.template_preview || (local.namespace != "" && local.home_claim != null && local.posix_id != null)
@@ -948,7 +979,7 @@ resource "kubernetes_deployment_v1" "workspace" {
         }
         container {
           name              = "dev"
-          image             = local.workspace_image
+          image             = local.effective_image
           image_pull_policy = "IfNotPresent"
           working_dir       = local.home_path
           dynamic "volume_mount" {
@@ -981,6 +1012,14 @@ resource "kubernetes_deployment_v1" "workspace" {
           env {
             name  = "CODER_WORKSPACE_ID"
             value = data.coder_workspace.current.id
+          }
+          env {
+            name  = "LAB_ENV_PERSONAL_IMAGE_ID"
+            value = local.personal_image_id
+          }
+          env {
+            name  = "LAB_ENV_IMAGE_JUPYTER"
+            value = tostring(local.jupyterlab_enabled)
           }
           env {
             name  = "EXPECTED_GPUS"

@@ -1,8 +1,8 @@
 # Paste the locals into the template's existing locals blocks (or a new locals block).
-# local.workspace_image is the selected catalog/workspace image (full @sha256 reference).
+# local.effective_image is the selected catalog/workspace image or trusted personal image (full @sha256 reference).
 locals {
   lab_env_workspace    = data.coder_workspace.current.id
-  lab_env_digest_hex   = element(split("@sha256:", local.workspace_image), 1)
+  lab_env_digest_hex   = element(split("@sha256:", local.effective_image), 1)
   lab_env_image_digest = "sha256:${local.lab_env_digest_hex}"
   lab_env_current      = "${local.home_path}/.lab-env/workspaces/${local.lab_env_workspace}/${local.lab_env_digest_hex}/current"
   # Existing image PATH entries are preserved after the workspace environment bin.

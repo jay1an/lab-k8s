@@ -35,6 +35,11 @@ override_data {
   values = { value = "0" }
 }
 
+override_data {
+  target = data.coder_parameter.personal_image_id
+  values = { value = "" }
+}
+
 run "ready_exchange_mounts_at_exchange" {
   command = plan
   assert {

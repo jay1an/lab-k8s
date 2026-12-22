@@ -39,6 +39,11 @@ override_data {
   values = { value = "0" }
 }
 
+override_data {
+  target = data.coder_parameter.personal_image_id
+  values = { value = "" }
+}
+
 run "selects_default_environment" {
   command = plan
   override_data {
