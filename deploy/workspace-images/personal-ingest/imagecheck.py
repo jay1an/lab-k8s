@@ -219,12 +219,89 @@ def _uncompressed_layer(path: pathlib.Path, work: pathlib.Path, limits: Limits, 
     return target, "sha256:" + digest.hexdigest()
 
 
-def _validate_layer_tar(path: pathlib.Path, limits: Limits, seen_paths: set[str], total_before: int) -> tuple[list[tuple[str, str]], int]:
+def _normalize_link_target(link_name: str, target: str, *, hardlink: bool) -> str:
+    """Resolve a tar link target lexically inside the virtual image root.
+
+    Symlinks are relative to their parent directory unless absolute; hardlink
+    names are archive-root relative (with an optional leading slash). No host
+    path, cwd, or host symlink is consulted.
+    """
+    if target.startswith("/"):
+        stack: list[str] = []
+    elif hardlink:
+        stack = []
+    else:
+        parent = link_name.rsplit("/", 1)[0] if "/" in link_name else ""
+        stack = [part for part in parent.split("/") if part]
+    for part in target.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not stack:
+                raise ImageError("layer contains a dangerous hard link" if hardlink else "layer contains a dangerous symlink")
+            stack.pop()
+        else:
+            stack.append(part)
+    return "/".join(stack)
+
+
+def _resolve_virtual(rootfs: dict[str, tuple[str, str]], path: str, *, require_file: bool = False) -> str | None:
+    """Resolve a path through symlinks/hardlinks using only image-root data."""
+    parts = [part for part in path.split("/") if part not in ("", ".")]
+    prefix: list[str] = []
+    index = 0
+    links = 0
+    seen_links: set[str] = set()
+    while index < len(parts):
+        part = parts[index]
+        if part == "..":
+            if not prefix:
+                raise ImageError("layer link escapes the image root")
+            prefix.pop()
+            index += 1
+            continue
+        candidate = "/".join(prefix + [part])
+        entry = rootfs.get(candidate)
+        if entry is None:
+            # Tar layers often omit explicit directory entries. A missing
+            # intermediate component is still a virtual directory if a deeper
+            # image-root entry exists; the final component must exist.
+            if index == len(parts) - 1:
+                return None
+            prefix.append(part)
+            index += 1
+            continue
+        kind, target = entry
+        if kind in ("symlink", "hardlink"):
+            links += 1
+            if links > 40 or candidate in seen_links:
+                raise ImageError("layer link cycle detected")
+            seen_links.add(candidate)
+            # Targets were normalized to an image-root path during layer
+            # validation. Rebuild the remaining component stack from the root.
+            parts = [item for item in target.split("/") if item] + parts[index + 1:]
+            prefix = []
+            index = 0
+            continue
+        prefix.append(part)
+        index += 1
+    resolved = "/".join(prefix)
+    if not resolved:
+        return None
+    entry = rootfs.get(resolved)
+    if entry is None:
+        return None
+    if require_file and entry[0] != "file":
+        return None
+    return resolved
+
+
+def _validate_layer_tar(path: pathlib.Path, limits: Limits, total_before: int) -> tuple[list[tuple[str, str, str]], int]:
     try:
         tf = tarfile.open(path, mode="r:")
     except (tarfile.TarError, OSError):
         raise ImageError("layer is not a readable tar")
-    entries: list[tuple[str, str]] = []
+    entries: list[tuple[str, str, str]] = []
     seen: set[str] = set()
     total = total_before
     try:
@@ -238,26 +315,28 @@ def _validate_layer_tar(path: pathlib.Path, limits: Limits, seen_paths: set[str]
                 raise ImageError("layer contains ambiguous duplicate paths")
             seen.add(name)
             if member.isdir():
-                entries.append((name, "dir"))
+                entries.append((name, "dir", ""))
             elif member.isreg():
                 if member.size < 0 or total + member.size > limits.max_unpacked_bytes:
                     raise ImageError("layer exceeds the unpacked resource limit")
                 total += member.size
-                entries.append((name, "file"))
+                entries.append((name, "file", ""))
             elif member.issym():
                 target = member.linkname
                 if not isinstance(target, str) or not target or "\x00" in target:
                     raise ImageError("layer contains a dangerous symlink")
-                if any(part == ".." for part in target.split("/")):
+                normalized = _normalize_link_target(name, target, hardlink=False)
+                if not normalized:
                     raise ImageError("layer contains a dangerous symlink")
-                entries.append((name, "symlink"))
+                entries.append((name, "symlink", normalized))
             elif member.islnk():
                 target = member.linkname
-                if not isinstance(target, str) or not target or target.startswith("/") or "\x00" in target:
+                if not isinstance(target, str) or not target or "\x00" in target:
                     raise ImageError("layer contains a dangerous hard link")
-                if any(part == ".." for part in target.split("/")):
+                normalized = _normalize_link_target(name, target, hardlink=True)
+                if not normalized:
                     raise ImageError("layer contains a dangerous hard link")
-                entries.append((name, "hardlink"))
+                entries.append((name, "hardlink", normalized))
             else:
                 # Character/block devices, fifos, sockets and unknown types.
                 raise ImageError("layer contains a special device or unsupported member")
@@ -268,23 +347,23 @@ def _validate_layer_tar(path: pathlib.Path, limits: Limits, seen_paths: set[str]
     return entries, total
 
 
-def _apply_rootfs(rootfs: set[str], entries: list[tuple[str, str]]) -> None:
-    for name, kind in entries:
+def _apply_rootfs(rootfs: dict[str, tuple[str, str]], entries: list[tuple[str, str, str]]) -> None:
+    for name, kind, target in entries:
         base = name.rsplit("/", 1)[-1]
         parent = name.rsplit("/", 1)[0] if "/" in name else ""
         if base == ".wh..wh..opq":
             prefix = parent + "/" if parent else ""
             for existing in list(rootfs):
                 if existing.startswith(prefix):
-                    rootfs.discard(existing)
+                    rootfs.pop(existing, None)
             continue
         if base.startswith(".wh."):
             target = (parent + "/" if parent else "") + base[4:]
             for existing in list(rootfs):
                 if existing == target or existing.startswith(target + "/"):
-                    rootfs.discard(existing)
+                    rootfs.pop(existing, None)
             continue
-        rootfs.add(name)
+        rootfs[name] = (kind, target)
 
 
 def _validate_config(config: dict, limits: Limits) -> tuple[list[str], dict]:
@@ -413,25 +492,39 @@ def normalize_components(config_path: pathlib.Path, layer_paths: list[pathlib.Pa
     canonical_config.write_bytes(json.dumps(config, separators=(",", ":"), sort_keys=True).encode())
     config_path = canonical_config
     config_digest, config_size = sha256_file(config_path)
-    uncompressed_paths: list[pathlib.Path] = []
     diff_digests: list[str] = []
     layer_media: list[str] = []
     layer_digests: list[str] = []
-    rootfs: set[str] = set()
+    rootfs: dict[str, tuple[str, str]] = {}
     total = 0
     for index, path in enumerate(layer_paths):
         media = _detect_layer_media(path)
         uncompressed, diff = _uncompressed_layer(path, work, limits, index)
-        if diff != diff_ids[index]:
-            raise ImageError("layer diff id mismatch")
-        entries, total = _validate_layer_tar(uncompressed, limits, rootfs, total)
-        _apply_rootfs(rootfs, entries)
+        try:
+            if diff != diff_ids[index]:
+                raise ImageError("layer diff id mismatch")
+            entries, total = _validate_layer_tar(uncompressed, limits, total)
+            _apply_rootfs(rootfs, entries)
+        finally:
+            # Keep only the original compressed layer for normalized output;
+            # deleting the temporary uncompressed layer per iteration bounds
+            # temporary disk use instead of holding every layer at once.
+            if uncompressed != path:
+                try:
+                    uncompressed.unlink()
+                except FileNotFoundError:
+                    pass
         layer_digest, _ = sha256_file(path)
-        uncompressed_paths.append(uncompressed)
         diff_digests.append(diff)
         layer_media.append(media)
         layer_digests.append(layer_digest)
-    if "bin/sh" not in rootfs:
+    # Validate all symlink/hardlink edges for escape/cycle, and resolve the
+    # required /bin/sh through image-internal links (merged-/usr, dash, etc.).
+    for link_path, (kind, _target) in rootfs.items():
+        if kind in ("symlink", "hardlink"):
+            _resolve_virtual(rootfs, link_path, require_file=False)
+    resolved_shell = _resolve_virtual(rootfs, "bin/sh", require_file=True)
+    if resolved_shell is None:
         raise ImageError("required file /bin/sh is missing")
     output = output or (work / "normalized.oci.tar")
     manifest_digest, archive_size, _ = _write_oci_archive(

@@ -234,6 +234,61 @@ class ImageValidationTests(unittest.TestCase):
             self.assertNotIn("REPLACE_WITH_VERIFIED_DIGEST", (out / "manifests.yaml").read_text())
             self.assertTrue((out / "service.py").is_file())
 
+    def test_image_root_relative_absolute_hardlink_and_merged_usr_across_layers(self):
+        def layer(members):
+            out = io.BytesIO()
+            with tarfile.open(fileobj=out, mode="w") as archive:
+                for name, kind, value in members:
+                    if kind == "file":
+                        sample_image._tar_add(archive, name, value, 0o755)
+                    else:
+                        info = tarfile.TarInfo(name)
+                        info.type = tarfile.SYMTYPE if kind == "sym" else tarfile.LNKTYPE
+                        info.linkname = value
+                        archive.addfile(info)
+            return out.getvalue()
+
+        def archive(name, layers):
+            config = sample_image.image_config(layers)
+            path = self.dir / f"{name}.tar"
+            imagecheck.make_oci_archive(path, config, [(f"layer-{i}", layer_bytes) for i, layer_bytes in enumerate(layers)])
+            return path
+
+        merged = layer([("bin", "sym", "usr/bin"), ("usr/bin/dash", "file", b"#!/bin/sh\n"),
+                        ("usr/bin/sh", "sym", "dash")])
+        relative = layer([("bin/sh", "file", b"#!/bin/sh\n"), ("usr/lib/os-release", "file", b"id=lab\n"),
+                          ("etc/os-release", "sym", "../usr/lib/os-release")])
+        hardlinked = layer([("bin/sh", "file", b"#!/bin/sh\n"), ("usr/bin/tool", "file", b"tool"),
+                            ("usr/bin/tool2", "lnk", "usr/bin/tool")])
+        absolute = layer([("usr/bin/dash", "file", b"#!/bin/sh\n"), ("bin/sh", "sym", "/usr/bin/dash")])
+        for name, layer_bytes in (("merged", merged), ("relative", relative), ("hard", hardlinked), ("absolute", absolute)):
+            self.assertIsNotNone(self.validate(archive(name, [layer_bytes])), name)
+        # Upper layer supplies a link target and a whiteout removes an old path.
+        lower = layer([("bin", "sym", "usr/bin"), ("usr/bin/noop", "file", b"x")])
+        upper = layer([("usr/bin/sh", "file", b"#!/bin/sh\n"), ("usr/bin/.wh.noop", "file", b"")])
+        self.assertIsNotNone(self.validate(archive("cross-layer", [lower, upper])))
+        removed = layer([("bin/sh", "file", b"#!/bin/sh\n"), ("bin/.wh.sh", "file", b"")])
+        with self.assertRaisesRegex(imagecheck.ImageError, "required file"):
+            self.validate(archive("whiteout-shell", [removed]))
+
+        cyclic = layer([("bin/sh", "sym", "/usr/bin/sh"), ("usr/bin/sh", "sym", "/bin/sh")])
+        with self.assertRaisesRegex(imagecheck.ImageError, "cycle"):
+            self.validate(archive("cycle", [cyclic]))
+        escaping_hardlink = layer([("bin/sh", "file", b"#!/bin/sh\n"), ("escape", "lnk", "../../outside")])
+        with self.assertRaisesRegex(imagecheck.ImageError, "dangerous hard link"):
+            self.validate(archive("hard-escape", [escaping_hardlink]))
+
+        # Outer packaging links are rejected even if the inner image is valid.
+        outer = self.dir / "outer-link.tar"
+        with tarfile.open(outer, "w") as archive_file:
+            sample_image._tar_add(archive_file, "oci-layout", b'{"imageLayoutVersion":"1.0.0"}')
+            info = tarfile.TarInfo("evil")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "outside"
+            archive_file.addfile(info)
+        with self.assertRaisesRegex(imagecheck.ImageError, "unsafe link"):
+            self.validate(outer)
+
     def test_rejects_unpacked_resource_limit(self):
         path = self.dir / "big-layer.tar"
         sample_image.write_oci(path, padding=4096)
