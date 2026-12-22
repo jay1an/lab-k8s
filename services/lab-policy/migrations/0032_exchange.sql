@@ -2,7 +2,7 @@
 -- per-user Longhorn exchange volume. The six external fields are storage_id,
 -- coder_uuid, nc_uid, posix_uid, enabled, generation; phase/pvc evidence is
 -- server-side only and drives desired/constraints projections.
-CREATE TABLE exchange_bindings (
+CREATE TABLE IF NOT EXISTS exchange_bindings (
     storage_id text PRIMARY KEY CHECK (storage_id ~ '^[0-9a-f]{32}$'),
     issuer text NOT NULL CHECK (length(issuer) > 0),
     subject text NOT NULL CHECK (length(subject) > 0),
@@ -28,4 +28,4 @@ CREATE TABLE exchange_bindings (
     CHECK (phase <> 'pending' OR (pvc_uid = '' AND volume_handle = '')),
     CHECK (phase <> 'ready' OR (pvc_uid <> '' AND volume_handle <> ''))
 );
-CREATE INDEX exchange_bindings_phase_idx ON exchange_bindings(phase);
+CREATE INDEX IF NOT EXISTS exchange_bindings_phase_idx ON exchange_bindings(phase);

@@ -36,6 +36,7 @@ export function AdminApprovalsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [adjustLimit, setAdjustLimit] = useState(false)
 
   const open = (request: AccessRequest, nextMode: Mode) => {
     setSelected(request)
@@ -47,6 +48,7 @@ export function AdminApprovalsPage() {
     setValidFrom(localInput(start))
     setValidUntil(localInput(end))
     setApproveCount(requestGpuCount(request))
+    setAdjustLimit(false)
   }
 
   const close = () => {
@@ -76,9 +78,20 @@ export function AdminApprovalsPage() {
   const extraRequest = selected ? (selected as AccessRequest & { gpu_scope?: string }).gpu_scope === 'tier_extra' : false
   const accountLimit = requester ? (selected?.pool === 'gpu-premium' ? requester.limits.gpu_premium : requester.limits.gpu_standard) : null
   const limitKnown = requester !== null && accountLimit != null
-  const maxApprove = extraRequest ? (selected ? requestGpuCount(selected) : 1) : limitKnown ? Math.max(0, Math.min(requestGpuCount(selected!), accountLimit!)) : selected ? requestGpuCount(selected) : 1
+  const requestCount = selected ? requestGpuCount(selected) : 1
+  const maxApprove = Math.max(1, requestCount)
   const countValid = Number.isInteger(approveCount) && approveCount >= 1 && approveCount <= maxApprove
-  const approvalEligible = extraRequest ? countValid : !tierRequest || (limitKnown && countValid)
+  const needsLimitChange = !extraRequest && tierRequest && limitKnown && accountLimit != null && approveCount > accountLimit
+  const approvalEligible = extraRequest ? countValid : !tierRequest || (limitKnown && countValid && (!needsLimitChange || adjustLimit))
+  const validityText = validUntil && !Number.isNaN(Date.parse(validUntil)) ? formatDateTime(new Date(validUntil).toISOString()) : '期限未填写'
+  const errorDetails = error instanceof ApiError
+    ? (error.details ?? (error.body as { details?: Record<string, unknown> } | null)?.details) as { reason?: string; current?: number; required?: number; pool?: string } | undefined
+    : undefined
+  const limitError = error instanceof ApiError && error.status === 409 && (errorDetails?.reason === 'gpu_limit_required' || errorDetails?.reason === 'gpu_limit_changed')
+
+  useEffect(() => {
+    if (!needsLimitChange) setAdjustLimit(false)
+  }, [needsLimitChange])
 
   const submit = async () => {
     if (!selected) return
@@ -99,6 +112,9 @@ export function AdminApprovalsPage() {
             valid_until: new Date(validUntil).toISOString(),
             reason: reason.trim(),
             ...(tierRequest ? { gpu_count: approveCount } : {}),
+            ...(needsLimitChange && adjustLimit && accountLimit != null
+              ? { gpu_limit_change: { pool: selected.pool as string, expected: accountLimit, desired: approveCount } }
+              : {}),
           },
           crypto.randomUUID(),
         )
@@ -113,7 +129,13 @@ export function AdminApprovalsPage() {
       refreshPortalData()
     } catch (reason) {
       setError(reason)
-      if (reason instanceof ApiError && reason.code === 'QUOTA_EXCEEDED' && (reason.details as { reason?: string } | null)?.reason === 'approved_gpu_count_exceeds_account_limit' && selected) {
+      const details = reason instanceof ApiError
+        ? (reason.details ?? (reason.body as { details?: Record<string, unknown> } | null)?.details) as { reason?: string } | undefined
+        : undefined
+      const oldLimitError = reason instanceof ApiError && reason.code === 'QUOTA_EXCEEDED' && details?.reason === 'approved_gpu_count_exceeds_account_limit'
+      const limitConflict = reason instanceof ApiError && reason.status === 409 && (details?.reason === 'gpu_limit_required' || details?.reason === 'gpu_limit_changed')
+      if ((oldLimitError || limitConflict) && selected) {
+        setAdjustLimit(false)
         state.reload()
         setRequester(null)
         setRequesterLoading(true)
@@ -238,14 +260,50 @@ export function AdminApprovalsPage() {
                 </Field>
               </div>
               {(selected.pool === 'gpu-standard' || selected.pool === 'gpu-premium') ? (
-                <Field label="批准 GPU 卡数" hint={extraRequest ? `本次申请额外 ${requestGpuCount(selected)} 张；可批准更小数量，基础额度不占此数。` : limitKnown ? `申请 ${requestGpuCount(selected)} 张 · 账号上限 ${accountLimit} 张；可批准更小数量。` : `申请 ${requestGpuCount(selected)} 张；账号上限无法核实，后端会再次校验。`} required>
-                  <input type="number" min={1} max={limitKnown ? maxApprove : requestGpuCount(selected)} value={approveCount} onChange={(event) => setApproveCount(Number(event.target.value))} disabled={requesterError != null} />
-                </Field>
+                <>
+                  <Field label="批准 GPU 卡数" hint={extraRequest ? `本次申请额外 ${requestGpuCount(selected)} 张；可批准更小数量，基础额度不占此数。` : `本次申请 ${requestGpuCount(selected)} 张；可批准更小数量。`} required>
+                    <input
+                      type="number"
+                      min={1}
+                      max={maxApprove}
+                      value={approveCount}
+                      onChange={(event) => {
+                        const next = Number(event.target.value)
+                        setApproveCount(next)
+                        if (!limitKnown || next <= accountLimit!) setAdjustLimit(false)
+                      }}
+                      disabled={requesterError != null}
+                    />
+                  </Field>
+                  <div className="alert alert-info" role="status">
+                    <div className="alert-body">
+                      <strong className="alert-title">账号上限与授权期限</strong>
+                      <div className="alert-text">
+                        <p>当前上限：{limitKnown ? `${accountLimit} 张` : '正在核实'} · {extraRequest ? `本次额外：${approveCount} 张` : `本次所需上限：${approveCount} 张`} · 授权到：{validityText}</p>
+                        {!extraRequest && limitKnown && needsLimitChange ? (
+                          <>
+                            <label className="checkbox-row">
+                              <input
+                                type="checkbox"
+                                checked={adjustLimit}
+                                onChange={(event) => setAdjustLimit(event.target.checked)}
+                                disabled={requesterLoading || requesterError != null || busy}
+                              />
+                              同时将账号上限提高到 {approveCount} 张
+                            </label>
+                            <p>提高后会保持；本次授权会到期，到期后授权归还。</p>
+                            {!adjustLimit ? <p>账号上限不足，勾选同步调整后才能批准。</p> : null}
+                          </>
+                        ) : (
+                          <p>账号上限保持{limitKnown ? ` ${accountLimit} 张` : '不变'}；本次授权会到期。</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </>
               ) : null}
-              {extraRequest ? <Alert tone="info" title={`基础 ${requester?.limits.gpu_standard ?? '未知'} 张 + 本次额外 ${requestGpuCount(selected)} 张 = 有效期共 ${(requester?.limits.gpu_standard ?? 0) + requestGpuCount(selected)} 张`}>额外额度到期归还；基础额度仍可直接创建。</Alert> : null}
               {requesterLoading ? <Alert tone="info" title="正在核实账号上限">读取申请人账号额度期间不能批准。</Alert> : null}
               {requesterError ? <Alert tone="warning" title="无法核实账号上限">管理员用户详情读取失败；不能批准，后端并发变化时以 409 为准。</Alert> : null}
-              {!extraRequest && tierRequest && limitKnown && requestGpuCount(selected) > accountLimit! ? <Alert tone="warning" title={`账号上限 ${accountLimit} 张`}>当前最多批准 {maxApprove} 张；请明确选择部分批准数量。</Alert> : null}
               <Alert tone="info" title={copy.admin.approveInfoTitle}>
                 {copy.admin.approveInfoBody}
               </Alert>
@@ -262,7 +320,12 @@ export function AdminApprovalsPage() {
             <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
           {error instanceof ApiError && error.code === 'QUOTA_EXCEEDED' && (error.details as { reason?: string } | null)?.reason === 'approved_gpu_count_exceeds_account_limit' ? <Alert tone="warning" title="批准数量超过账号上限">账号上限 {(error.details as { account_limit_cards?: number }).account_limit_cards ?? '未知'} 张；请调整账号额度或减少批准数量。</Alert> : null}
-          {error ? <ErrorState error={error} compact /> : null}
+          {limitError ? <Alert tone="warning" title={errorDetails?.reason === 'gpu_limit_changed' ? '账号上限已变化' : '账号上限不足'}>
+            {errorDetails?.reason === 'gpu_limit_changed'
+              ? '已刷新当前上限，请重新确认本次调整后再批准。'
+              : `当前上限 ${errorDetails?.current ?? (limitKnown ? accountLimit : '未知')} 张，本次需要 ${errorDetails?.required ?? approveCount} 张；请勾选同步调整后再批准。`}
+          </Alert> : null}
+          {error && !limitError ? <ErrorState error={error} compact /> : null}
         </Modal>
       ) : null}
     </>

@@ -1,1 +1,1 @@
-ALTER TABLE reservations ADD COLUMN extra_gpu_cards integer NOT NULL DEFAULT 0;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS extra_gpu_cards integer NOT NULL DEFAULT 0;

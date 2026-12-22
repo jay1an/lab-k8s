@@ -214,14 +214,21 @@ func (s *PG) CancelRequest(ctx context.Context, id, subject uuid.UUID, reason st
 }
 
 // ApproveInput is an administrator decision.
+type GPULimitChange struct {
+	Pool     model.PoolID
+	Expected int
+	Desired  int
+}
+
 type ApproveInput struct {
-	RequestID  uuid.UUID
-	GPUCount   int
-	ActorID    uuid.UUID
-	ValidFrom  time.Time
-	ValidUntil time.Time
-	Reason     string
-	Now        time.Time
+	RequestID      uuid.UUID
+	GPUCount       int
+	ActorID        uuid.UUID
+	ValidFrom      time.Time
+	ValidUntil     time.Time
+	Reason         string
+	Now            time.Time
+	GPULimitChange *GPULimitChange
 }
 
 // ApproveRequest issues a grant in one transaction. Concurrent duplicate
@@ -252,6 +259,68 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	if err := tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, r.SubjectID).
 		Scan(&subject.CoderUserID, &subject.Username, &subject.DisplayName, &subject.Tier, &subject.IsAdmin, &subject.Status); err != nil {
 		return nil, nil, err
+	}
+	required := in.GPUCount
+	if required == 0 {
+		required = r.Spec.GPUStandard + r.Spec.GPUPremium
+	}
+	gpuRequest := r.Spec.GPUStandard+r.Spec.GPUPremium > 0 || r.Pool == model.PoolGPUStandard || r.Pool == model.PoolGPUPremium
+	tierRequest := r.GPUScope == "tier"
+	needsLimit := tierRequest || in.GPULimitChange != nil
+	var currentLimit int
+	limitColumn := ""
+	if gpuRequest && needsLimit {
+		switch r.Pool {
+		case model.PoolGPUStandard:
+			limitColumn = "gpu_standard"
+		case model.PoolGPUPremium:
+			limitColumn = "gpu_premium"
+		}
+		if limitColumn == "" {
+			return nil, nil, model.NewError(model.CodeValidationFailed, "GPU request has an invalid pool")
+		}
+		if err := tx.QueryRow(ctx, `SELECT `+limitColumn+` FROM budgets WHERE coder_user_id=$1 FOR UPDATE`, r.SubjectID).Scan(&currentLimit); err != nil {
+			return nil, nil, err
+		}
+	}
+	if in.GPULimitChange != nil {
+		ch := in.GPULimitChange
+		if !gpuRequest || ch.Pool != r.Pool || (ch.Pool != model.PoolGPUStandard && ch.Pool != model.PoolGPUPremium) {
+			return nil, nil, model.NewError(model.CodeValidationFailed, "gpu_limit_change pool does not match this GPU request")
+		}
+		needed := currentLimit
+		if required > needed {
+			needed = required
+		}
+		if ch.Expected != currentLimit {
+			return nil, nil, model.NewError(model.CodeConflict, "GPU account limit changed concurrently").
+				WithDetail("reason", "gpu_limit_changed").WithDetail("pool", string(r.Pool)).
+				WithDetail("current", currentLimit).WithDetail("required", required)
+		}
+		if ch.Desired > model.MaxGPUCount || ch.Desired < 0 {
+			return nil, nil, model.NewError(model.CodeValidationFailed, "gpu_limit_change desired is out of range")
+		}
+		if ch.Desired != needed {
+			return nil, nil, model.NewError(model.CodeConflict, "gpu_limit_change must select the minimal legal new limit").
+				WithDetail("reason", "gpu_limit_required").WithDetail("pool", string(r.Pool)).
+				WithDetail("current", currentLimit).WithDetail("required", required).WithDetail("desired", ch.Desired)
+		}
+		if ch.Desired < currentLimit {
+			return nil, nil, model.NewError(model.CodeConflict, "GPU account limit cannot be lowered by approval").
+				WithDetail("reason", "gpu_limit_changed").WithDetail("pool", string(r.Pool)).
+				WithDetail("current", currentLimit).WithDetail("required", required)
+		}
+		if ch.Desired != currentLimit {
+			if _, err := tx.Exec(ctx, `UPDATE budgets SET `+limitColumn+`=$2, updated_at=$3 WHERE coder_user_id=$1`, r.SubjectID, ch.Desired, in.Now); err != nil {
+				return nil, nil, err
+			}
+		}
+	} else if tierRequest && gpuRequest && required > currentLimit {
+		return nil, nil, model.NewError(model.CodeConflict, "GPU account limit is insufficient; explicitly adjust the limit before approval").
+			WithDetail("reason", "gpu_limit_required").WithDetail("pool", string(r.Pool)).
+			WithDetail("current", currentLimit).WithDetail("required", required).
+			WithDetail("account_limit_cards", currentLimit).WithDetail("approved_gpu_count", required).
+			WithDetail("legacy_reason", "approved_gpu_count_exceeds_account_limit")
 	}
 	if r.GPUScope == "tier_extra" {
 		var existing int
@@ -347,6 +416,18 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	if _, err := tx.Exec(ctx, `UPDATE ledger SET revision=revision+1, updated_at=$2
 		WHERE coder_user_id=$1`, r.SubjectID, in.Now); err != nil {
 		return nil, nil, err
+	}
+	if in.GPULimitChange != nil && in.GPULimitChange.Desired != currentLimit {
+		if err := appendAuditTx(ctx, tx, model.AuditEvent{
+			Action: "user.gpu_limit.update", ActorID: in.ActorID, SubjectID: &r.SubjectID,
+			ResourceType: "budget", ResourceID: string(r.Pool), Decision: "allow", Reason: in.Reason,
+			OldState: map[string]any{"pool": string(r.Pool), "limit": currentLimit},
+			NewState: map[string]any{"pool": string(r.Pool), "limit": in.GPULimitChange.Desired, "required": required,
+				"valid_until": g.ValidUntil},
+			OccurredAt: in.Now,
+		}); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "request.approve", ActorID: in.ActorID, SubjectID: &r.SubjectID, ResourceType: "access_request",

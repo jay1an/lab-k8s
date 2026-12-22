@@ -1,16 +1,18 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Section, Skeleton } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
 import { r15Client } from "../api/r15-adapter";
 import { ApiError } from "../api/client";
 import { copy } from "../i18n/zh";
 import { usePortal } from "../portal/PortalProvider";
+import { parseImagePackages } from "../lib/image_request_packages";
 
 
 export function ImageRequestPage() {
   const { api, env } = usePortal();
   const client = r15Client(api);
+  const [search] = useSearchParams();
   const [purpose, setPurpose] = useState("");
   const [software, setSoftware] = useState("");
   const [base, setBase] = useState("");
@@ -20,10 +22,25 @@ export function ImageRequestPage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const requests = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : client.listMyImageRequests(), [env.mode]);
+  const catalog = useAsync(() => env.mode === 'fixture' ? Promise.resolve({ items: [] }) : client.listEnvironments(), [env.mode]);
+  const baseOptions = useMemo(() => (catalog.data?.items ?? []).filter((environment) => environment.versions.some((version) => version.status === "published")), [catalog.data]);
+  const requestedBase = search.get("environment") ?? search.get("environment_id") ?? search.get("related_environment_id") ?? "";
+  const parsed = useMemo(() => parseImagePackages(software), [software]);
+
+  useEffect(() => {
+    if (baseOptions.length === 0) return;
+    if (base && baseOptions.some((option) => option.environment_id === base)) return;
+    const preferred = baseOptions.find((option) => option.environment_id === requestedBase) ?? baseOptions[0];
+    if (preferred && base !== preferred.environment_id) setBase(preferred.environment_id);
+  }, [baseOptions, requestedBase, base]);
 
   const submit = async () => {
     if (!purpose.trim() || !software.trim() || !base.trim()) {
       setError(new Error(!base.trim() ? copy.environments.baseRequired : copy.environments.required));
+      return;
+    }
+    if (parsed.error) {
+      setError(null);
       return;
     }
     setBusy(true);
@@ -34,12 +51,16 @@ export function ImageRequestPage() {
       return;
     }
     try {
-      const packages = software.split(/[\n,]/).map((item) => item.trim()).filter(Boolean).map((item) => {
-        const [name, version] = item.split(/\s+/, 2);
-        return { name, version };
-      });
       const fullPurpose = notes.trim() ? `${purpose.trim()}\n\n${copy.environments.notes}：${notes.trim()}` : purpose.trim();
-      await client.createImageRequest({ purpose: fullPurpose, base_environment: base.trim(), packages, gpu_required: gpu, nvcc_required: nvcc }, crypto.randomUUID());
+      const selectedBase = baseOptions.find((option) => option.environment_id === base);
+      await client.createImageRequest({
+        purpose: fullPurpose,
+        base_environment: selectedBase ? selectedBase.environment_id : base.trim(),
+        packages: parsed.packages,
+        gpu_required: gpu,
+        nvcc_required: nvcc,
+        ...(selectedBase ? { related_environment_id: selectedBase.environment_id } : {}),
+      }, crypto.randomUUID());
       setPurpose(""); setSoftware(""); setBase(""); setNotes(""); setGpu(false); setNvcc(false);
       requests.reload();
     } catch (reason) {
@@ -63,10 +84,17 @@ export function ImageRequestPage() {
             <input value={purpose} onChange={(event) => setPurpose(event.target.value)} maxLength={500} />
           </Field>
           <Field label={copy.environments.software} required>
-            <textarea value={software} onChange={(event) => setSoftware(event.target.value)} rows={3} placeholder="pytorch 2.6.0" />
+            <textarea value={software} onChange={(event) => setSoftware(event.target.value)} rows={3} placeholder="numpy==1.26.4 或 numpy 1.26.4" />
+            {parsed.error ? <span className="field-hint field-error" role="alert">{parsed.error}</span> : null}
           </Field>
-          <Field label={copy.environments.base}>
-            <input value={base} onChange={(event) => setBase(event.target.value)} maxLength={200} />
+          <Field label={copy.environments.base} required>
+            {baseOptions.length > 0 ? (
+              <select value={base} onChange={(event) => setBase(event.target.value)}>
+                {baseOptions.map((environment) => <option key={environment.environment_id} value={environment.environment_id}>{environment.name}</option>)}
+              </select>
+            ) : (
+              <input value={base} onChange={(event) => setBase(event.target.value)} maxLength={200} placeholder="例如 cpu-dev" />
+            )}
           </Field>
           <Field label={copy.environments.notes}>
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} rows={3} />

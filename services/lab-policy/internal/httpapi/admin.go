@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,10 +64,15 @@ func (s *Server) handleAdminListRequests(w http.ResponseWriter, r *http.Request,
 }
 
 type approveBody struct {
-	GPUCount   int    `json:"gpu_count"`
-	ValidFrom  string `json:"valid_from"`
-	ValidUntil string `json:"valid_until"`
-	Reason     string `json:"reason"`
+	GPUCount       int    `json:"gpu_count"`
+	ValidFrom      string `json:"valid_from"`
+	ValidUntil     string `json:"valid_until"`
+	Reason         string `json:"reason"`
+	GPULimitChange *struct {
+		Pool     string `json:"pool"`
+		Expected *int   `json:"expected"`
+		Desired  *int   `json:"desired"`
+	} `json:"gpu_limit_change"`
 }
 
 func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -110,9 +116,17 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		writeErr(w, r, model.NewError(model.CodeConflict, "a GPU request has no tier or type"))
 		return
 	}
+	var change *store.GPULimitChange
+	if body.GPULimitChange != nil {
+		if strings.TrimSpace(body.GPULimitChange.Pool) == "" || body.GPULimitChange.Expected == nil || body.GPULimitChange.Desired == nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_limit_change requires pool, expected and desired"))
+			return
+		}
+		change = &store.GPULimitChange{Pool: model.PoolID(body.GPULimitChange.Pool), Expected: *body.GPULimitChange.Expected, Desired: *body.GPULimitChange.Desired}
+	}
 	req, grant, err := s.Store.ApproveRequest(r.Context(), store.ApproveInput{
 		RequestID: reqID, GPUCount: body.GPUCount, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,
-		Reason: body.Reason, Now: s.now(),
+		Reason: body.Reason, Now: s.now(), GPULimitChange: change,
 	})
 	if err != nil {
 		writeErr(w, r, err)

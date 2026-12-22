@@ -24,7 +24,8 @@ export type GrantSpec = Schemas['GrantSpec']
 export type Grant = Schemas['Grant'] & { used_cards?: number | null; remaining_cards?: number | null }
 export type AccessRequest = Schemas['AccessRequest']
 export type CreateRequest = Schemas['CreateRequest']
-export type ApproveRequest = Schemas['ApproveRequest']
+export interface GPULimitChange { pool: string; expected: number; desired: number }
+export type ApproveRequest = Schemas["ApproveRequest"] & { gpu_count?: number; gpu_limit_change?: GPULimitChange }
 export type ApprovalResult = Schemas['ApprovalResult']
 export type HomeQuota = Schemas['HomeQuota'] & {
   usage_status?: 'fresh' | 'stale' | 'unavailable'

@@ -14,7 +14,7 @@ describe("环境目录空状态与需求表单", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "环境目录" })).toBeInTheDocument();
     expect(await screen.findByText("暂无已发布环境")).toBeInTheDocument();
-    expect(await screen.findByText("环境目录接口待接入")).toBeInTheDocument();
+    expect(await screen.findByText("环境目录暂不可用")).toBeInTheDocument();
     expect(screen.queryByText("cpu-dev")).not.toBeInTheDocument();
     expect(screen.queryByText("pytorch-gpu")).not.toBeInTheDocument();
   });
@@ -27,7 +27,7 @@ describe("环境目录空状态与需求表单", () => {
     fireEvent.change(screen.getByLabelText(/软件与版本/), { target: { value: "pytorch 2.6" } });
     fireEvent.change(screen.getByLabelText(/参考基础环境/), { target: { value: "cpu-dev" } });
     fireEvent.click(screen.getByRole("button", { name: "提交需求" }));
-    expect(await screen.findByText(/提交接口待 W2 契约接入/)).toBeInTheDocument();
+    expect(await screen.findByText(/当前为演示模式，内容已保留，未提交/)).toBeInTheDocument();
     expect((screen.getByLabelText(/用途/) as HTMLInputElement).value).toBe("训练环境");
   });
 });
