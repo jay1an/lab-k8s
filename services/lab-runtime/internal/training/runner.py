@@ -56,11 +56,14 @@ def folder(root, path, create=False):
         os.close(fd)
 
 
-def regular(fd):
-    info = os.fstat(fd)
+def regular_info(info):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise Reject('unsafe_file')
     return info
+
+
+def regular(fd):
+    return regular_info(os.fstat(fd))
 
 
 def child_file(root, relative):
@@ -73,11 +76,53 @@ def child_file(root, relative):
     return os.fdopen(fd, 'rb')
 
 
+def input_slot(spec):
+    """Only a strict descendant may replace a directory in the project copy."""
+    source = spec.get('input', '')
+    prefix = spec['project'] + '/'
+    if not source.startswith(prefix):
+        return None
+    relative = source[len(prefix):]
+    parts(relative)
+    if spec['script'] == relative or spec['script'].startswith(relative + '/'):
+        raise Reject('bad_path')
+    return 'project/' + relative
+
+
+def check_mount(fd):
+    # Never run against an empty placeholder or writable copy. The Job
+    # must expose the same directory read-only at both mount points.
+    original = os.open('/input', D_FLAGS)
+    try:
+        if (not os.path.samestat(os.fstat(original), os.fstat(fd)) or
+                not all(os.fstatvfs(n).f_flag & os.ST_RDONLY for n in (original, fd))):
+            raise Reject('project_changed')
+    finally:
+        os.close(original)
+
+
 class Tree:
-    def __init__(self):
+    def __init__(self, slot=None, *, preflight_script=None):
         self.files = 0
         self.bytes = 0
         self.digest = hashlib.sha256()
+        self.slot = slot
+        self.found_input = False
+        self.preflight = preflight_script is not None
+        self.entry = 'project/' + preflight_script if self.preflight else None
+        self.found_entry = False
+
+    def project(self, src, dst=None):
+        self.walk(src, dst, 'project')
+        if self.slot and not self.found_input:
+            raise Reject('bad_path')
+        if self.preflight and not self.found_entry:
+            raise Reject('script_missing')
+
+    def count(self, info, dependencies):
+        self.bytes += info.st_size
+        if self.bytes > (1024 if dependencies else 512) * (1 << 20):
+            raise Reject('project_too_large')
 
     def walk(self, src, dst, prefix, dependencies=False, depth=0):
         if depth > 30:
@@ -86,7 +131,7 @@ class Tree:
         with os.scandir(src) as stream:
             for entry in stream:
                 name = entry.name
-                if dst is not None and not dependencies and (name.startswith('.') or name in EXCLUDED):
+                if (self.preflight or dst is not None) and not dependencies and (name.startswith('.') or name in EXCLUDED):
                     continue
                 if not name.isprintable() or '/' in name or '\\' in name or (not dependencies and PRIVATE.search(name)):
                     raise Reject('unsafe_file')
@@ -96,12 +141,23 @@ class Tree:
                 entries.append(name)
         for name in sorted(entries):
             path = prefix + '/' + name
-            mode = os.stat(name, dir_fd=src, follow_symlinks=False).st_mode
+            info = os.stat(name, dir_fd=src, follow_symlinks=False)
+            mode = info.st_mode
             if stat.S_ISDIR(mode):
                 with contextlib.ExitStack() as stack:
                     fd = os.open(name, D_FLAGS, dir_fd=src)
                     stack.callback(os.close, fd)
-                    if dst is not None and not dependencies:
+                    if path == self.slot:
+                        # Keep just the mount point. Never enumerate or hash
+                        # the input, even when validating the mounted copy.
+                        if dst is not None:
+                            os.mkdir(name, 0o700, dir_fd=dst)
+                        elif not self.preflight:
+                            check_mount(fd)
+                        self.digest.update(b'I\x00' + path.encode() + b'\x00')
+                        self.found_input = True
+                        continue
+                    if (self.preflight or dst is not None) and not dependencies:
                         try:
                             os.stat('pyvenv.cfg', dir_fd=fd, follow_symlinks=False)
                             continue
@@ -114,6 +170,10 @@ class Tree:
                         stack.callback(os.close, out)
                     self.digest.update(b'D\x00'+path.encode()+b'\x00')
                     self.walk(fd, out, path, dependencies, depth+1)
+            elif self.preflight:
+                self.count(regular_info(info), dependencies)
+                if path == self.entry:
+                    self.found_entry = True
             elif stat.S_ISREG(mode):
                 self.copy_one(src, dst, name, path, dependencies)
             else:
@@ -123,9 +183,7 @@ class Tree:
         with contextlib.ExitStack() as stack:
             file = stack.enter_context(os.fdopen(os.open(name, F_FLAGS, dir_fd=src), 'rb'))
             info = regular(file.fileno())
-            self.bytes += info.st_size
-            if self.bytes > (1024 if dependencies else 512) * (1 << 20):
-                raise Reject('project_too_large')
+            self.count(info, dependencies)
             self.digest.update(b'F\x00'+path.encode()+b'\x00'+str(info.st_size).encode()+b'\x00')
             if dst is not None:
                 out = stack.enter_context(os.fdopen(os.open(name, NEW_FILE, 0o700 if info.st_mode & 0o100 else 0o600, dir_fd=dst), 'wb'))
@@ -191,6 +249,14 @@ def install(project, run, tree):
                 os.close(src)
 
 
+def check_script(project, script):
+    try:
+        with child_file(project, script) as entry:
+            regular(entry.fileno())
+    except (FileNotFoundError, IsADirectoryError):
+        raise Reject('script_missing') from None
+
+
 def prepare(spec, task, root='/source'):
     home = os.open(root, D_FLAGS)
     try:
@@ -199,19 +265,20 @@ def prepare(spec, task, root='/source'):
         if spec.get('input'):
             with folder(home, spec['input']):
                 pass
-        try:
-            os.mkdir('LabRuns', 0o700, dir_fd=home)
-        except FileExistsError:
-            pass
-        with folder(home, spec['project']) as src, folder(home, 'LabRuns') as parent, folder(parent, task, True) as run:
-            with folder(run, 'project', True) as dest:
-                tree = Tree()
-                tree.walk(src,dest,'project')
-                try:
-                    with child_file(dest, spec['script']) as entry:
-                        regular(entry.fileno())
-                except FileNotFoundError:
-                    raise Reject('script_missing')
+        slot = input_slot(spec)
+        with folder(home, spec['project']) as src:
+            # Reject invalid projects before allocating any persistent space.
+            # The metadata pass never reads file bodies or executes user code.
+            check_script(src, spec['script'])
+            if spec.get('requirements'):
+                packages(src)
+            Tree(slot, preflight_script=spec['script']).project(src)
+            with contextlib.suppress(FileExistsError):
+                os.mkdir('LabRuns', 0o700, dir_fd=home)
+            with folder(home, 'LabRuns') as parent, folder(parent, task, True) as run, folder(run, 'project', True) as dest:
+                tree = Tree(slot)
+                tree.project(src, dest)
+                check_script(dest, spec['script'])
                 if spec.get('requirements'):
                     install(dest,run,tree)
                 return tree.digest.hexdigest()
@@ -222,9 +289,9 @@ def prepare(spec, task, root='/source'):
 def verify(spec, contract, root='/run/lab'):
     run = os.open(root, D_FLAGS)
     try:
-        tree = Tree()
+        tree = Tree(input_slot(spec))
         with folder(run, 'project') as src:
-            tree.walk(src,None,'project')
+            tree.project(src)
         if spec.get('requirements'):
             with folder(run, 'packages') as src:
                 tree.walk(src,None,'packages',True)

@@ -128,6 +128,12 @@ func Build(p Plan, suspend bool) (obj, error) {
 		mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab", "subPath": "LabRuns/" + p.ID})
 		if p.Spec.Input != "" {
 			mounts = append(mounts, obj{"name": "home", "mountPath": "/input", "readOnly": true, "subPath": p.Spec.Input})
+			// Preparation leaves an empty directory for an input inside the
+			// project. Keep relative paths working without snapshotting data.
+			if relative, nested := strings.CutPrefix(p.Spec.Input, p.Spec.Project+"/"); nested {
+				mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab/project/" + relative,
+					"readOnly": true, "subPath": p.Spec.Input})
+			}
 		}
 		for _, c := range p.Claims {
 			mounts = append(mounts, obj{"name": c, "mountPath": "/" + c, "readOnly": true})

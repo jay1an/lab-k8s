@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import uuid
 
 src=Path(__file__).resolve().parents[3]/'services/lab-runtime/internal/training/runner.py'
@@ -45,6 +46,99 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(runner.Reject,'project_changed'):
             runner.verify(self.spec,digest,self.output)
 
+    def test_nested_data_is_never_copied_or_used_for_the_code_digest(self):
+        data = self.project / '样本' / 'train 1'
+        data.mkdir(parents=True)
+        self.spec['input'] = str(data.relative_to(self.home))
+        with (data / 'large').open('wb') as f:
+            f.truncate(600 << 20)
+        # Same prefix and sibling directory, but this belongs to the project.
+        sibling = data.with_name('train 10')
+        sibling.mkdir()
+        (sibling / 'v').write_text('small')
+        digest = self.prepare()
+        alias = self.output / 'project' / '样本' / 'train 1'
+        self.assertEqual(list(alias.iterdir()), [])
+        self.assertEqual((alias.with_name('train 10') / 'v').read_text(), 'small')
+        (data / 'new').write_text('x')
+        again = runner.prepare(self.spec, str(uuid.uuid4()), self.home)
+        self.assertEqual(digest, again)
+        # The live Pod mount is checked separately on both nodes. Emulate only
+        # the mount predicate here, including no reads below the alias.
+        (alias / 'large').touch()
+        with mock.patch.object(runner, 'check_mount') as guard:
+            runner.verify(self.spec, digest, self.output)
+            guard.assert_called_once()
+            (alias.with_name('train 10') / 'v').write_text('changed')
+            with self.assertRaisesRegex(runner.Reject, 'project_changed'):
+                runner.verify(self.spec, digest, self.output)
+
+    def test_both_paths_must_be_the_same_read_only_directory(self):
+        data = self.project / 'samples'
+        data.mkdir()
+        fd = os.open(data, runner.D_FLAGS)
+        self.addCleanup(os.close, fd)
+        for same, first, second in [(False, True, True), (True, False, True), (True, True, False), (True, True, True)]:
+            with self.subTest(same=same, first=first, second=second):
+                origin = os.open(data if same else self.project, runner.D_FLAGS)
+                flags = [mock.Mock(f_flag=os.ST_RDONLY if v else 0) for v in (first, second)]
+                with mock.patch.object(os, 'open', return_value=origin) as op, mock.patch.object(os, 'fstatvfs', side_effect=flags):
+                    if same and first and second:
+                        runner.check_mount(fd)
+                    else:
+                        with self.assertRaisesRegex(runner.Reject, 'project_changed'):
+                            runner.check_mount(fd)
+                    op.assert_called_once_with('/input', runner.D_FLAGS)
+
+    def test_invalid_input_or_project_leaves_no_snapshot(self):
+        for issue in ['script_missing', 'requirements_missing', 'bad_requirements', 'project_too_large', 'bad_path']:
+            with self.subTest(issue=issue):
+                spec = dict(self.spec)
+                if issue == 'script_missing':
+                    spec['script'] = 'unknown.py'
+                elif issue in ('requirements_missing', 'bad_requirements'):
+                    spec['requirements'] = True
+                    if issue == 'bad_requirements':
+                        (self.project / 'requirements.txt').write_text('bad==name==123')
+                elif issue == 'project_too_large':
+                    with (self.project / 'huge').open('wb') as f:
+                        f.truncate((512 << 20) + 1)
+                else:
+                    (self.project / 'src').mkdir()
+                    (self.project / 'src' / 'main.py').write_text('print(1)')
+                    spec.update(input='模型 1/src', script='src/main.py')
+                with self.assertRaisesRegex(runner.Reject, issue):
+                    runner.prepare(spec, self.task, self.home)
+                self.assertFalse((self.home / 'LabRuns').exists())
+                for name in ('huge', 'requirements.txt'):
+                    (self.project / name).unlink(missing_ok=True)
+
+    def test_external_input_keeps_a_similarly_named_folder(self):
+        for name in ('模型 1a/data', '模型 1/data'):
+            d = self.home / name
+            d.mkdir(parents=True)
+            (d / 'label').write_text(name)
+        self.spec['input'] = '模型 1a/data'
+        digest = self.prepare()
+        runner.verify(self.spec, digest, self.output)
+        self.assertEqual((self.output / 'project/data/label').read_text(), '模型 1/data')
+
+    def test_ignored_environment_is_not_an_entrypoint(self):
+        folder = self.project / 'env2'
+        folder.mkdir()
+        (folder / 'pyvenv.cfg').touch()
+        (folder / 'main.py').touch()
+        with self.assertRaisesRegex(runner.Reject, 'script_missing'):
+            runner.prepare(dict(self.spec, script='env2/main.py'), self.task, self.home)
+        self.assertFalse((self.home / 'LabRuns').exists())
+
+    def test_unselected_input_is_an_ordinary_copy(self):
+        (self.project / 'input').mkdir()
+        (self.project / 'input' / 'x').write_bytes(b'test')
+        digest = self.prepare()
+        runner.verify(self.spec, digest, self.output)
+        self.assertEqual((self.output / 'project/input/x').read_bytes(), b'test')
+
     def test_private(self):
         for name in ('id_rsa','credentials.json','test.pem','sample.key','link','pipe','hardlink'):
             self.task=str(uuid.uuid4())
@@ -59,6 +153,7 @@ class RunTest(unittest.TestCase):
                 entry.write_text('ignore')
             with self.assertRaisesRegex(runner.Reject,'unsafe_file'):
                 self.prepare()
+            self.assertFalse((self.home/'LabRuns').exists())
             entry.unlink()
 
     def test_namespace(self):

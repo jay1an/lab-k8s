@@ -129,6 +129,72 @@ func TestTrainingJobContract(t *testing.T) {
 	}
 }
 
+func TestTrainingNestedInput(t *testing.T) {
+	for _, input := range []string{"my model/图像/train samples", "my model/data", "my model", "my model-2/data", "other/data", ""} {
+		t.Run(input, func(t *testing.T) {
+			p := plan()
+			p.JobUID, p.Spec.Input = testJob, input
+			pod := fixturePod(p)
+			if err := MatchPod(p, pod, false); err != nil {
+				t.Fatal(err)
+			}
+			container := field(pod, "spec")["containers"].([]any)[0].(obj)
+			mounts := container["volumeMounts"].([]any)
+			want := map[string]bool{}
+			if input != "" {
+				want["/input"] = true
+			}
+			switch input {
+			case "my model/data":
+				want["/run/lab/project/data"] = true
+			case "my model/图像/train samples":
+				want["/run/lab/project/图像/train samples"] = true
+			}
+			var nested obj
+			for _, raw := range mounts {
+				m := raw.(obj)
+				if m["name"] != "home" {
+					continue
+				}
+				dst := str(m, "mountPath")
+				if dst == "/run/lab" && m["subPath"] == "LabRuns/"+p.ID {
+					continue
+				}
+				if !want[dst] || m["subPath"] != input || m["readOnly"] != true {
+					t.Fatalf("unexpected input mount %v", m)
+				}
+				delete(want, dst)
+				if dst != "/input" {
+					nested = m
+				}
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v", want)
+			}
+			if nested != nil {
+				nested["readOnly"] = false
+				if MatchPod(p, pod, false) == nil {
+					t.Fatal("writable nested input accepted")
+				}
+				nested["readOnly"] = true
+				nested["subPath"] = "other/data"
+				if MatchPod(p, pod, false) == nil {
+					t.Fatal("incorrect nested input accepted")
+				}
+			}
+			p.Status, p.Phase, p.Claims, p.Seconds = "preparing", "prepare", nil, 300
+			prepare := fixturePod(p)
+			c := field(prepare, "spec")["containers"].([]any)[0].(obj)
+			for _, raw := range c["volumeMounts"].([]any) {
+				m := raw.(obj)
+				if m["name"] == "home" && m["mountPath"] != "/source" {
+					t.Fatal("input alias during preparation")
+				}
+			}
+		})
+	}
+}
+
 type broker struct {
 	p      Plan
 	events []string
