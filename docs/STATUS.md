@@ -1,8 +1,8 @@
 # 当前状态
 
-更新 2026-12-22（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
+更新 2026-12-23（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
-[R57 探测重试](reports/COORDINATOR-R57-PROBE-01.md) 已复核并重新排队，待 01 清理旧探测现场和复测。[R58 GPU 任务](coordination/R58-GPU-JOBS.md) 已完成方案与服务端预检，未上线。
+[R57 探测恢复](reports/COORDINATOR-R57-PROBE-02.md) 额外引用保留，9 项清理测试及真实读回通过，仍待 01 sudo 复测。[R58 GPU 任务](coordination/R58-GPU-JOBS.md) 已完成方案与服务端预检，未上线。
 [R57 第八轮验收](reports/COORDINATOR-R57-REVIEW-08.md) W1 已合流 73103019，真实 CPU 归档通过。r44qaabf396 独立试点上传、重启读回通过，待 01 运行时检查，未开放现网入口。
 [R57 第七轮验收](reports/COORDINATOR-R57-REVIEW-07.md) W3 已合入，官方镜像接收通过，W1 对层内根目录记录误拒，试点未开启。[W1](coordination/workers/r57-08/W1.md)。
 [R57 单账号准备](reports/COORDINATOR-R57-PILOT-01.md) 两台 T4 导入通过，真实 CPU 镜像的 Linux 链接兼容性阻断试点。[W1](coordination/workers/r57-07/W1.md) · [W3](coordination/workers/r57-07/W3.md)。

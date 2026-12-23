@@ -244,8 +244,7 @@ exit "$rc"
             if (d/'steps').exists(): print((d/'steps').read_text().strip())
             if (d/'errors').exists():print((d/'errors').read_text()[-400:])
             try:
-                cleanup.clean(ns,item['id'],pin)
-                record.unlink(missing_ok=True)
+                cleanup.finish(record,item['id'],pin)
             except Exception as error:
                 print('Cleanup incomplete',ns,str(error)[:240],file=sys.stderr)
                 if original is None:
