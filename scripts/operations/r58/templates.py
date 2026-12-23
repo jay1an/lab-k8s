@@ -71,7 +71,8 @@ def render(tf,name):
 
 def build(name):
     old=src.build(name)
-    tool=helper.read_bytes()
+    # Reproduce the original R58 bundle even when the current CLI has moved on.
+    tool=subprocess.check_output(['git','show','0fc29e2e63a72ab3e82bf4fcadb9aa504f684db3:'+str(helper.relative_to(root))],cwd=root)
     require(digest(old)==pins[name] and digest(tool)==tool_sha,'unverified template or helper')
     result=io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(old)) as f,tarfile.open(fileobj=result,mode='w') as dst:

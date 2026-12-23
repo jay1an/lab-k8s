@@ -1,4 +1,4 @@
-"""Ordered, reversible release of GPU task support for the exchange volume.
+"""Ordered, reversible release of exchange training and CPU student setup.
 
 Only adjacent steps are allowed. Disable the admission flag before reverting
 the Policy binary, and wait for all training to drain before either downgrade.
@@ -20,6 +20,8 @@ import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
+MANAGED = 'LAB_RUNTIME_MANAGED_STUDENTS'
+ENROLL = 'LAB_POLICY_STUDENT_ENROLLMENT'
 SOURCE = 'd95b8a010b30fcddc6b3c35946c60bb218d38d38'
 DIRECTORY = OPS.parents[1] / 'target/r71'
 
@@ -35,6 +37,7 @@ class State:
     controller: Version
     api: Version
     enabled: bool = False
+    enrollment: bool = False
 
     def binary(self, app):
         return {runtime: self.controller, policy: self.api}[app]
@@ -46,11 +49,17 @@ LEGACY_API = Version('8f6ed23e9f183f8e4834152e2e583f4711ff7602',
                      'd77fc9a8b6adf5dfa6477f966b8bf5224ecb55c04443c4d7564395b751fba057')
 CONTROLLER = Version(SOURCE, 'dace523283003d343fb615f927dfa7a8eac8e37fe707445b4f0195f77d02a325')
 API = Version(SOURCE, 'a65a80e8f8ea674b8bd1805222a7d60bf8b0e8e121a2173cd2c4a5acb5ff23c2')
+ENROLL_SOURCE = 'd058b4f54cebda5976c696ad418d7f237a5b8595'
+STUDENT_CONTROLLER = Version(ENROLL_SOURCE, '2ff008f337523dc31c3a9486a93aafde0fca3bf51ceb5e4e7008ff6270cd86f8')
+STUDENT_API = Version(ENROLL_SOURCE, '5208c2fc7a6916f68fe7f214c0208f3603fe7c6d1ab6d4ceeb1fd5d8011439d1')
 STATES = {
     'initial': State(LEGACY_CONTROLLER, LEGACY_API),
     'runtime': State(CONTROLLER, LEGACY_API),
     'policy': State(CONTROLLER, API),
     'enabled': State(CONTROLLER, API, True),
+    'student-runtime': State(STUDENT_CONTROLLER, API, True),
+    'student-api': State(STUDENT_CONTROLLER, STUDENT_API, True),
+    'enrolled': State(STUDENT_CONTROLLER, STUDENT_API, True, True),
 }
 
 
@@ -75,7 +84,9 @@ def step(templates):
     require(setting(api, 'LAB_POLICY_GPU_REFRESH_INTERVAL') == '10', 'inventory refresh changed')
     for name, state in STATES.items():
         if all(t['metadata']['annotations'][versionKey] == state.binary(app).digest for app, t in templates.items()):
-            if setting(api, FLAG) == ('true' if state.enabled else None):
+            if (setting(api, FLAG) == ('true' if state.enabled else None) and
+                    setting(controls, MANAGED) == ('true' if state.controller == STUDENT_CONTROLLER else None) and
+                    setting(api, ENROLL) == ('true' if state.enrollment else None)):
                 return name
     raise RuntimeError('unrecognized pair of service versions or flag')
 
@@ -121,7 +132,7 @@ def bindings():
     return snapshot
 
 
-def verify_api(state, *, idle=False):
+def verify_api(state, *, idle=False, require_empty=False):
     """Read only assignment metadata and status. Do not display commands or logs."""
     identity = svc.p.identity
     base = svc.p.platform
@@ -136,6 +147,21 @@ def verify_api(state, *, idle=False):
                 return identity.api(session, base + path)
 
             require(get('/me')['subject']['coder_user_id'] == owner, 'unexpected owner')
+            if state.api == STUDENT_API:
+                suffix = '/admin/users/' + svc.owner + '/onboarding'
+                if actor['username'] == 'r8-admin':
+                    require(get(suffix) == dict(stage='blocked', reason='existing_setup'),
+                            'existing QA account must not be re-enrolled')
+                    if require_empty:
+                        users = get('/admin/users?limit=100')
+                        require(users['items'] and not users.get('next_cursor'), 'cannot verify entire roster')
+                        for user in users['items']:
+                            uid = user['subject']['coder_user_id']
+                            setup = get('/admin/users/' + uid + '/onboarding')
+                            require(not setup.get('profile'), 'keep the enrolled CPU accounts managed')
+                else:
+                    r = session.get(identity.base + base + suffix, timeout=12, allow_redirects=False)
+                    require(r.status_code == 403, 'student must not receive setup information')
             caps = get('/training/capabilities')
             require(caps['enabled'] is enabled and caps.get('exchange', False) is (enabled and state.enabled),
                     'training capabilities changed')
@@ -179,6 +205,15 @@ def transition(before, after):
     return runtime if left.controller != right.controller else policy
 
 
+def toggle(env, key, enable):
+    entry = dict(name=key, value='true')
+    if enable:
+        require(not any(item['name'] == key for item in env), 'duplicate flag')
+        env.append(entry)
+    else:
+        env.remove(entry)
+
+
 def run(action, target):
     baseline = preflight()
     templates = both()
@@ -194,20 +229,20 @@ def run(action, target):
     old = templates[app]
     left, right = STATES[start], STATES[target]
     previous, upcoming = left.binary(app), right.binary(app)
-    changing_flag = left.enabled != right.enabled
+    changing_flag = previous == upcoming
     dry = action == 'check'
     if changing_flag:
         new = copy.deepcopy(old)
         env = new['spec']['containers'][0]['env']
-        if right.enabled:
-            env.append(dict(name=FLAG, value='true'))
-        else:
-            env.remove(dict(name=FLAG, value='true'))
+        change = (FLAG, right.enabled) if left.enabled != right.enabled else (ENROLL, right.enrollment)
+        toggle(env, *change)
     else:
         bundle, actual, new, installed = svc.prepare(app, upcoming.source,
                                                     previous=previous.digest, digest=upcoming.digest)
         require(old == actual and installed == previous.digest and old['spec']['containers'] == new['spec']['containers'],
                 'environment or service drift')
+        if app == runtime and STUDENT_CONTROLLER in (previous, upcoming):
+            toggle(new['spec']['containers'][0]['env'], MANAGED, upcoming == STUDENT_CONTROLLER)
         bundle.install(dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 
@@ -226,8 +261,8 @@ def run(action, target):
     svc.gateway_ready(left.api.digest)
     svc.runtime_health(left.controller.digest)
     # Turning admission off never changes how accepted tasks are served.
-    if not (changing_flag and left.enabled):
-        verify_api(left, idle=True)
+    if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment)):
+        verify_api(left, idle=True, require_empty=left.api == STUDENT_API and right.api != STUDENT_API)
     require(templates == both() and bindings() == baseline, 'concurrent change')
     svc.deploy(ns[app], app, old, new, check)
     print('PASS release', start, '->', target)

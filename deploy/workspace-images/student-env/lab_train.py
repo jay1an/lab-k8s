@@ -10,6 +10,7 @@ import sys
 import unicodedata
 
 URL = 'https://coder.lab.apple1ab.site/lab/training/new#train='
+EXCHANGE = Path('/exchange')
 PRIVATE = re.compile(r'(?:^|[-_.])(?:password|passwd|token|secret|api[-_]?key|access[-_]?key|private[-_]?key)(?:$|[=:])', re.I)
 
 
@@ -28,15 +29,23 @@ def relative(root, name, label, *, file=False):
             or not valid_text(str(rel)) or len(os.fsencode(rel)) > 384
             or any(p[0] in '.-~' or p != p.strip() or ':' in p or '\\' in p or len(os.fsencode(p)) > 160
                    for p in rel.parts)):
-        raise ValueError(label + '路径无效。请在个人盘内的项目文件夹中运行。')
+        raise ValueError(label + '路径无效。请在个人盘或“我的实验文件”的项目文件夹中运行。')
     if not (path.is_file() if file else path.is_dir()) or path.resolve(strict=True) != path:
         raise ValueError(label + '不存在或包含符号链接。')
     return rel.as_posix()
 
 
+def drive_path(home, name, label):
+    # Keep the original CLI convention: a relative --input is rooted at Home.
+    path = Path(name).expanduser()
+    if EXCHANGE in path.parents or path == EXCHANGE:
+        return relative(EXCHANGE, path, label), 'exchange'
+    return relative(home, path, label), None
+
+
 def build(args):
     home, project = Path.home().resolve(strict=True), Path.cwd()
-    folder = relative(home, project, '项目目录')
+    folder, project_source = drive_path(home, project, '项目目录')
     command = args.command
     if command[:1] == ['--']:
         command = command[1:]
@@ -60,10 +69,22 @@ def build(args):
         relative(project, 'requirements.txt', 'requirements.txt', file=True)
     spec = dict(project=folder, script=script, args=values, requirements=use_requirements,
                 minutes=args.minutes, cpu=args.cpu, memory_gib=args.memory)
+    if project_source:
+        spec['project_source'] = project_source
     if args.input:
-        spec['input'] = relative(home, args.input, '数据目录')
+        data, input_source = drive_path(home, args.input, '数据目录')
+        if input_source == project_source and data.startswith(folder + '/'):
+            entry = folder + '/' + script
+            if entry == data or entry.startswith(data + '/'):
+                raise ValueError('运行脚本在只读数据目录内，请将脚本放在数据目录外。')
+        spec['input'] = data
+        if input_source:
+            spec['input_source'] = input_source
     data = json.dumps(spec, ensure_ascii=False, separators=(',', ':')).encode()
-    return URL + base64.urlsafe_b64encode(data).decode().rstrip('=')
+    link = URL + base64.urlsafe_b64encode(data).decode().rstrip('=')
+    if len(link.split('#', 1)[1]) + 1 > 14000:
+        raise ValueError('参数编码后过长，请减少命令参数。')
+    return link
 
 
 def main(argv):
@@ -75,7 +96,7 @@ def main(argv):
     p.add_argument('--minutes', type=int, default=60, help='最长运行分钟数（默认 60）')
     p.add_argument('--cpu', type=int, default=1, help='CPU 核数（默认 1）')
     p.add_argument('--memory', '--memory-gib', dest='memory', type=int, default=2, help='内存 GiB（默认 2）')
-    p.add_argument('--input', help='相对于个人盘根目录的文件夹，在任务中只读挂载到 /input')
+    p.add_argument('--input', help='只读挂载到 /input。可填个人盘相对目录或 /exchange/ 下的完整目录')
     flags = p.add_mutually_exclusive_group()
     flags.add_argument('--requirements', action='store_true', default=None, help='安装项目 requirements.txt（检测到时默认启用）')
     flags.add_argument('--no-requirements', action='store_false', dest='requirements', help='跳过安装')
