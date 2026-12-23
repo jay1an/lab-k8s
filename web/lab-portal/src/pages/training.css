@@ -118,3 +118,12 @@ a.task-line:hover { background: var(--surface-hover,var(--accent-weak)); text-de
   .task-input-path { grid-template-columns: minmax(0, 1fr); }
   .task-input-path select { font-size: 16px; min-height: 42px; }
 }
+
+.nav-link .task-activity { margin-left: auto; color: var(--accent-strong); font-size: 12px; }
+.task-finished {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px 8px 16px;
+  margin: 0 0 16px; color: var(--text); font-size: 14px; background: var(--accent-weak); border-radius: 10px;
+}
+.task-finished > svg { color: var(--accent-strong); }
+.task-finished > a { font-weight: 600; color: var(--accent-strong); }
+.task-finished .shell-icon { margin-inline-start: auto; }

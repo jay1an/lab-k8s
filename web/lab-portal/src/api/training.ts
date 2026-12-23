@@ -43,7 +43,7 @@ export interface TrainingHistory {
   next_cursor?: string | null
 }
 
-export function isRunningJob(job: TrainingJob): boolean {
+export function isRunningJob(job: Pick<TrainingJob, 'status'>): boolean {
   return ['submitted', 'preparing', 'queued', 'starting', 'running', 'stopping'].includes(job.status)
 }
 

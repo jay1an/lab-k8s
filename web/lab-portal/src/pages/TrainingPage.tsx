@@ -11,7 +11,8 @@ import { useTrainingAccess } from '../portal/TrainingAccess'
 import { usePortal } from '../portal/PortalProvider'
 import { useAsync } from '../hooks/useAsync'
 import { displayProject, draftFor, initialDraft, prefilled, showCommand, showScript } from '../lib/trainingInput'
-import { refreshPortalData } from '../lib/refresh'
+import { useTrackJob } from '../portal/TrainingProgress'
+import { TaskBell } from '../components/TaskAlerts'
 import { trainingCapacity } from '../lib/trainingCapacity'
 import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
@@ -64,6 +65,7 @@ function TaskList() {
   const list = useTrainingHistory()
   const jobs = list.data?.items ?? []
   const active = jobs.find(isRunningJob)
+  useTrackJob(list.error ? null : active ?? jobs[0])
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
@@ -156,15 +158,8 @@ function TaskDetail({ id }: { id: string }) {
   const [error, setError] = useState<unknown>(null)
   const job = item.data
   const active = !!job && isRunningJob(job)
-  const tracked = useRef(false)
-  useEffect(() => {
-    if (!job) return
-    if (tracked.current && !active) {
-      setConfirm(false)
-      refreshPortalData()
-    }
-    tracked.current = active
-  }, [active, job])
+  useTrackJob(item.error ? null : job)
+  useEffect(() => { if (!active) setConfirm(false) }, [active])
   useVisiblePoll(item.reload, active || (item.error && !job) ? (item.error ? 10000 : 2400) : 0, item.loading)
   const close = useCallback(() => { if (!saving) setConfirm(false) }, [saving])
   async function cancel() {
@@ -188,6 +183,7 @@ function TaskDetail({ id }: { id: string }) {
     <Link className="task-back" to={base}><ChevronLeft />GPU 任务</Link>
     <PageHeader title={displayProject(spec)} actions={<>
       <span aria-live="polite"><Status job={job} /></span>
+      {active && job.status !== 'stopping' && <TaskBell id={id} />}
       {active ? <button className="btn btn-secondary" type="button" disabled={job.status === 'stopping'} onClick={() => setConfirm(true)}>取消任务</button>
         : <Link className="btn btn-primary" to={createPath + '?from=' + id}>再次运行</Link>}
     </>} />

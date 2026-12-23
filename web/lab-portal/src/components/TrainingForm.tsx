@@ -9,6 +9,7 @@ import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import { useTrackJob, useTrainingProgress } from '../portal/TrainingProgress'
 import { displayProject, draftFor, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
@@ -42,6 +43,8 @@ export function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue
   const [reuse, setReuse] = useState(false)
   const recent = list.error ? [] : list.data?.items.filter(job => !isRunningJob(job)) ?? []
   const active = list.data?.items.find(isRunningJob)
+  const { observe } = useTrainingProgress()
+  useTrackJob(list.error ? null : active ?? list.data?.items[0])
   useVisiblePoll(list.reload, active ? 4000 : 30000, list.loading)
   if (!me) return null
   const username = me.subject.username
@@ -69,6 +72,7 @@ export function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue
       const job = await api.submitTraining!(spec, attempt.current.key)
       if (!job || !trainingID.test(job.id)) throw Error()
       if (live.current) {
+        observe(job)
         navigate(base + '/' + job.id, { replace: true })
         refreshPortalData()
       }

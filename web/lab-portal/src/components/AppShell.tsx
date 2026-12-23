@@ -6,6 +6,9 @@ import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import { useTrainingProgress } from '../portal/TrainingProgress'
+import { trainingStatus } from '../api/training'
+import { TaskActivity, TaskFinished } from './TaskAlerts'
 import { usePortal } from '../portal/PortalProvider'
 import { tierLabel } from '../lib/format'
 import type { Persona } from '../api/fixtures'
@@ -68,6 +71,7 @@ function NavItemLink({ item: { to, icon: Icon, label, end } }: { item: NavItem }
   return (
     <NavLink to={to} end={end} className={({ isActive }) => 'nav-link' + (isActive ? ' nav-link-active' : '')}>
       <Icon aria-hidden="true" />{label}
+      {to === gpuTask.to && <TaskActivity />}
     </NavLink>
   )
 }
@@ -179,11 +183,16 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const active = [...work, gpuTask, ...quota, ...adminNav, guide].find(item => item.to === location.pathname ||
     (item.to !== '/' && location.pathname.startsWith(item.to + '/')))
   const title = active?.label || copy.app.name
+  const { running, finished } = useTrainingProgress()
+  const activity = (finished ?? running)?.status
   useEffect(() => {
-    document.title = title === copy.app.name ? title : title + ' · ' + copy.app.name
+    const name = title === copy.app.name ? title : title + ' · ' + copy.app.name
+    document.title = (activity ? 'GPU ' + trainingStatus[activity] + ' · ' : '') + name
+  }, [activity, title])
+  useEffect(() => {
     if (dialog.current?.open) dialog.current.close()
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
-  }, [location.pathname, title])
+  }, [location.pathname])
   return (
     <div className="shell">
       <a className="skip-nav" href="#main">跳到正文</a>
@@ -236,7 +245,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
             </span>
           </div>
         ) : null}
-        <div className="main-inner">{children ?? <Outlet />}</div>
+        <div className="main-inner"><TaskFinished />{children ?? <Outlet />}</div>
       </main>
     </div>
   )

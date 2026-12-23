@@ -1,4 +1,3 @@
-import { displayProject } from '../lib/trainingInput'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -7,6 +6,7 @@ import {
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import { useTrackJob } from '../portal/TrainingProgress'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useAsync } from '../hooks/useAsync'
 import { r15Client } from '../api/r15-adapter'
@@ -20,7 +20,7 @@ import { WorkspaceShortcuts } from '../components/WorkspaceShortcuts'
 import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import { trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
-import { initialDraft } from '../lib/trainingInput'
+import { displayProject, initialDraft } from '../lib/trainingInput'
 import { CopyButton } from '../components/CopyButton'
 import { Alert, PageHeader, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
@@ -129,6 +129,7 @@ function Compute({ me }: { me: Me }) {
   const jobs = useAsync(() => enabled ? api.listTrainingJobs!({ limit: 1 }) : Promise.resolve(null), [api, enabled, id], id)
   const active = enabled && !jobs.error ? jobs.data?.items.find(isRunningJob) : undefined
   const recent = active ?? (enabled && !jobs.error ? jobs.data?.items[0] : undefined)
+  useTrackJob(recent)
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState !== 'visible') return
