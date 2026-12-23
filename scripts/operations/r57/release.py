@@ -70,6 +70,11 @@ def main(mode):
     require(k('config','current-context')=='kubernetes-admin@lab-gpu-cloud','wrong context')
     require(tpl.checked_version(tpl.build()),'missing template')
     if mode=='--verify':
+        if any(e['name']=='LAB_POLICY_PERSONAL_IMAGE_PILOT_VERSION'
+               for e in current(app,app)['spec']['containers'][0]['env']):
+            sys.path.insert(0,str(here))
+            import pin
+            return pin.verify()
         return verify()
     owner()
     check_catalog()
