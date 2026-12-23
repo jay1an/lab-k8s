@@ -393,3 +393,23 @@ it("撤销已就绪的镜像必须明确确认，返回保留原镜像", async (
   fireEvent.click(screen.getByRole("button",{name:"确认撤销"}));
   await waitFor(()=>expect(revokePersonalImage).toHaveBeenCalledTimes(1));
 });
+
+it("公开过的镜像不重复公开，列表变化后不能继续确认旧镜像",async()=>{
+  const image=item({ name:"共享练习镜像", status:"ready", visibility:"public", allow_public:true });
+  let status="ready";
+  state.api=adminApi({adminListPersonalImages:vi.fn(async()=>({items:[{...image,status}]}))});
+  window.history.replaceState({},"","/lab/admin/approvals");
+  render(<App/>);
+  const card=(await screen.findByRole("heading",{name:image.name})).closest("article")!;
+  expect(within(card).queryByRole("button",{name:"公开"})).not.toBeInTheDocument();
+  fireEvent.click(within(card).getByRole("button",{name:"撤销"}));
+  const dialog=within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText(/原因/),{target:{value:"停止提供"}});
+  const confirm=dialog.getByRole("button",{name:"确认撤销"});
+  expect(confirm).toBeEnabled();
+  status="revoked";
+  fireEvent(window,new Event("lab-portal:refresh"));
+  await dialog.findByText("镜像状态已变化");
+  expect(confirm).toBeDisabled();
+  expect(state.api.adminPersonalImageAction).not.toHaveBeenCalled();
+});

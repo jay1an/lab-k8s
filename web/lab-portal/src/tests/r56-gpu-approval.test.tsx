@@ -108,3 +108,74 @@ describe("R56 GPU 审批上限", () => {
     expect(state.api.adminGetUser).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("审批只使用当前申请所需的条件", () => {
+  it.each([false,true])("拒绝不要求提高上限或读取成功，读取失败 %s", async (failed) => {
+    const reject = vi.fn(async () => ({ ...request,status:"REJECTED" }));
+    installApi({ rejectRequest:reject, ...(failed ? {adminGetUser:vi.fn().mockRejectedValue(new Error("offline"))} : {}) });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", {name:"审批"}));
+    if (!failed) await screen.findByRole("checkbox");
+    fireEvent.click(screen.getByRole("button",{name:"改为拒绝"}));
+    fireEvent.change(screen.getByLabelText(/决定说明/), { target:{ value:"  请先确认训练时间  " } });
+    const button = screen.getByRole("button",{name:"拒绝申请"});
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(reject).toHaveBeenCalledTimes(1));
+    expect(reject).toHaveBeenCalledWith(request.id,"请先确认训练时间",expect.any(String));
+    expect(state.api.approveRequest).not.toHaveBeenCalled();
+    expect(state.api.adminUpdateUser).not.toHaveBeenCalled();
+  });
+
+  it("只批 1 张额外卡，按点击时间签发完整时长，不调整基础上限", async () => {
+    const more = {...request,gpu_scope:"tier_extra"};
+    installApi({adminListRequests:vi.fn(async () => ({items:[more]})),adminGetUser:vi.fn(async()=>({...requester,limits:{...requester.limits,gpu_standard:1}}))});
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button",{name:"审批"}));
+    const field = await screen.findByLabelText(/批准 GPU 卡数/);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    fireEvent.change(field,{target:{value:"1"}});
+    fireEvent.change(screen.getByLabelText(/决定说明/),{target:{value:"训练一小时"}});
+    const before=Date.now();
+    fireEvent.click(screen.getByRole("button",{name:"批准并签发授权"}));
+    await waitFor(()=>expect(state.api.approveRequest).toHaveBeenCalledTimes(1));
+    const body=state.api.approveRequest.mock.calls[0][1];
+    expect(body).toMatchObject({gpu_count:1});
+    expect(body).not.toHaveProperty("gpu_limit_change");
+    expect(Date.parse(body.valid_from)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(body.valid_until)-Date.parse(body.valid_from)).toBe(3600000);
+  });
+
+  it("缩短授权时按北京时间提交，拒绝无效或超过申请时长的区间", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button",{name:"审批"}));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button",{name:"自定义时段"}));
+    fireEvent.change(screen.getByLabelText(/决定说明/),{target:{value:"预约练习"}});
+    const go=screen.getByRole("button",{name:"批准并签发授权"});
+    const from=screen.getByLabelText(/生效时间/), until=screen.getByLabelText(/到期时间/);
+    for(const [a,b] of [["2000-01-01T12:00","2000-01-01T12:45"],["2099-01-01T12:00","2099-01-01T13:01"],["2099-01-01T12:00","2099-01-01T11:58"],["2099-01-01T12:00",""]]) {
+      fireEvent.change(from,{target:{value:a}});
+      fireEvent.change(until,{target:{value:b}});
+      expect(go).toBeDisabled();
+    }
+    expect(state.api.approveRequest).not.toHaveBeenCalled();
+    fireEvent.change(until,{target:{value:"2099-01-01T12:45"}});
+    fireEvent.click(go);
+    await waitFor(()=>expect(state.api.approveRequest).toHaveBeenCalledTimes(1));
+    expect(state.api.approveRequest.mock.calls[0][1]).toMatchObject({valid_from:"2099-01-01T04:00:00.000Z", valid_until:"2099-01-01T04:45:00.000Z"});
+  });
+
+  it("切换或重填张数后不能沿用先前上限确认", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button",{name:"审批"}));
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText(/批准 GPU 卡数/),{target:{value:"1"}});
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button",{name:"改为拒绝"}));
+    fireEvent.click(screen.getByRole("button",{name:"改为批准"}));
+    expect(await screen.findByRole("checkbox")).not.toBeChecked();
+  });
+});
