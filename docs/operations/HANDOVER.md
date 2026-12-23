@@ -48,7 +48,7 @@
 | 网盘“我的实验文件”和 `/exchange` | 另一块个人卷的两个入口。修改、删除立即影响同一份内容 | [卷](../../services/lab-runtime/internal/exchangevolume/) · [网盘适配](../../services/lab-runtime/internal/controller/exchange_dav.go) |
 | 网盘 Documents | 个人 Nextcloud 文件，数据在 NAS。工作区默认不挂这个目录 | [Cloud 迁移记录](../reports/CONTROL-02-STAGE.md) |
 | datasets 与 models | 上传分块先暂存，后台在 NAS 发布，同名冲突不覆盖。计算端按授权只读 | [公共库与发布器](../../deploy/platform/nextcloud/library/) |
-| 论文 | 只在网盘提交。学生有草稿和附件，导师按绑定查看送审版本，通过后自动送入归档队列 | [论文应用](../../deploy/coder-candidate/r45/thesis/lab_papers/) · [接收与校验](../../deploy/platform/nextcloud/paper_archive/) |
+| 论文 | 只在网盘提交。学生有草稿和附件，导师按绑定查看送审版本，通过后自动送入归档队列 | [论文应用](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md) · [接收与校验](../../deploy/platform/nextcloud/paper_archive/) |
 
 本地网盘账号、OIDC 标识、Coder UUID、Linux UID 是不同标识。不能按同名目录猜测用户归属。公共数据、交换文件和论文送审的授权互相独立。
 

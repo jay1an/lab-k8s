@@ -1,0 +1,36 @@
+# 论文归档应用
+
+学生在 [Nextcloud](https://cloud.lab.apple1ab.site/apps/lab_papers/) 准备正文、数据和代码。导师审核具体修订，归档服务在 NAS 按年保存。学生操作见[送审指南](../../../../../docs/STUDENT.md)。这里记录维护时容易混淆的边界。
+
+## 从一个请求读起
+
+[页面控制器](lib/Controller/PageController.php) 选择页面或历史入口。[工作台模板](templates/workspace.php) 加载 [界面](js/r46/workspace.js) 和 [样式](css/r46/workspace.css)。在 [路由表](appinfo/routes.php) 搜索 `v2#` 后面的方法名即可定位后端。目录名 r45、r46 沿用旧路径，当前部署版本看[版本清单](../../../../../scripts/operations/r71/versions.py)。
+
+| 想修改的内容 | 先读 | 约束 |
+| --- | --- | --- |
+| 草稿、保存、撤回、送审 | [V2Controller](lib/Controller/V2Controller.php) | 写入须在同一论文锁下重新加载并核对当前修订 |
+| 个人列表、搜索、详情与回执 | [ReadsPapers](lib/Controller/ReadsPapers.php) | 展示和导出取有效状态，归档需要当前版本和清单对应的回执 |
+| 目录、导入、上传与下载 | [ManagesMaterials](lib/Controller/ManagesMaterials.php) | 附件正文按 `fileId` 存放，显示路径随目录一起修改，不能覆盖同名文件或直接删除非空目录 |
+| 绑定、改派、退回、通过与新版本 | [ReviewsPapers](lib/Controller/ReviewsPapers.php)、[账号目录](lib/Identity/Directory.php) | 审核以当前有效关系、具体导师和被审版本为准。创建新版本前先保存完整快照 |
+| 单篇 ZIP、台账、导出任务 | [ExportsPapers](lib/Controller/ExportsPapers.php) | 一次性文件在请求结束后清理。管理员任务文件按原有到期规则回收 |
+| 接收、核验、重试 | [NAS 接收器](../../../../platform/nextcloud/paper_archive/README.md) | 以论文编号、版本、文件清单和回执核对，避免重复入库 |
+
+四个 PHP trait 被组合到同一控制器内，共用当前请求、用户、配置和锁。不要单独实例化。接口由 Nextcloud 登录保护，学生、导师与管理员的具体权限由各操作检查。改动路由时同步检查 PHP 属性、请求方法和路径参数。
+
+## 追踪一次送审
+
+- `version` 是归档版本，`revision` 用于识别并发修改。上传材料也会增加修订。浏览器里的 `runOwnFileMutation` 和 `tryReconcileOwn` 核对自己发出的操作，不能用新读到的修订号替用户批准过期页面。
+- 草稿 `draft` 或退回 `returned` 可编辑。送审后是 `review`。导师作决定之前，学生可以撤回到草稿。改派后原导师不再拥有该次审核权。导师通过后，原版本只读。
+- `queued` 表示已交给接收器。`effectiveState` 读取当前版本回执或失败记录。遇到长时间等待先查接收器、清单和回执。不要修改状态 JSON、重造 `READY` 或手工移动归档文件。
+- 已归档后，补材料应创建新版本。历史文件和元数据都成功保存后才推进版本号。如果提示未能完整保存，先核对材料是否能读取和 NAS 剩余空间。已有历史目录要保留，先排查上一次写入结果。
+- 学生在 `wizardMaterialsNode` 选择材料位置。`materialDestination` 负责类别和子目录，`editMaterial` 负责移动、重命名与删除。上传位置属于当前草稿。附件不会发布到实验室公共库。
+
+## 如何验证
+
+在仓库根目录执行下方命令，依赖准备见[本地验证](../../../../../scripts/review/README.md)。
+
+```bash
+python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
+```
+
+[路由检查](../../../../../scripts/review/r71/paper_routes.php) 无须安装 Nextcloud。[临时实例](../../../../../scripts/review/local/paper_flow.py) 用五个合成身份测试权限、版本竞争、缺件恢复、导出和回执。[浏览器测试](../../../../../scripts/review/local/papers.cjs) 覆盖窄屏、深色和桌面。真实网盘的检查只读。部署与回退见[运维入口](../../../../../scripts/operations/README.md)。

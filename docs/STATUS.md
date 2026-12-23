@@ -10,7 +10,7 @@
 - 新学生首次登录后，平台管理员可在“用户与额度”选择入门开发或日常科研。学生页自动显示进度。已有账号不覆盖。开通包括 CPU、内存、并发名额、个人盘和现有 Longhorn 日备分组。计算端公共卷、GPU、独立训练、交换盘及论文导师另行授权。
 - [基础环境](reports/COORDINATOR-R55-REVIEW.md)支持 JupyterLab、VS Code 和交互式 T4 PyTorch，可用 [pip 安装依赖](reports/COORDINATOR-R54-ONLINE.md)。[最新模板](reports/COORDINATOR-R71-TEMPLATES.md)已激活，未强制重建旧工作区。[个人镜像](reports/COORDINATOR-R57-LIVE.md)仅保留验收账号的一份已审核 CPU 镜像，新上传关闭。
 - [独立 GPU 任务](https://coder.lab.apple1ab.site/lab/training)和“我的实验文件”已对 `r22a`、`r22b`、`r44qaabf396` 开放。可选网盘项目和一个只读数据目录，也可从新版工作区运行 `lab train`。每人同时一项，任务使用单张 T4，与工作区共用额度。审批不占卡，任务完成后回收。见[临时授权](reports/COORDINATOR-R68-TRAINING.md)、[项目内输入](reports/COORDINATOR-R69-TRAINING.md)和[容量统计](reports/COORDINATOR-R70-CAPACITY.md)。
-- [论文归档](https://cloud.lab.apple1ab.site/apps/lab_papers/)仅在网盘办理。学生可保存草稿、提交材料、在审核决定前撤回。导师通过后自动进入按年归档的队列，收到有效回执后显示已归档。管理员可代审。通过及归档版本只读。`r22a`、`r22b` 暂时绑定 `r45-teacher`，`r8-admin` 是平台管理员。见[保存与撤回](reports/COORDINATOR-R48-LIVE.md)、[论文与公共资料](reports/COORDINATOR-R59-CLOUD.md)。
+- [论文归档](https://cloud.lab.apple1ab.site/apps/lab_papers/)仅在网盘办理。学生可保存草稿、按类别组织子目录、从网盘导入或移动材料，在审核决定前撤回。见[应用维护说明](../deploy/coder-candidate/r45/thesis/lab_papers/README.md)。导师通过后自动进入按年归档的队列，收到有效回执后显示已归档。管理员可代审。通过及归档版本只读。`r22a`、`r22b` 暂时绑定 `r45-teacher`，`r8-admin` 是平台管理员。见[保存与撤回](reports/COORDINATOR-R48-LIVE.md)、[论文与公共资料](reports/COORDINATOR-R59-CLOUD.md)。
 
 ## 集群和数据
 

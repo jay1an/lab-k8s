@@ -24,10 +24,24 @@
 | 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |
 | 工作区模板 | [workspaces.py](r71/workspaces.py) `verify` | 核对 CPU、编辑器、GPU 三次试点的现有回执。`stage` 创建未激活版本，`test` 会实际创建验收工作区 |
 | 环境目录 | [catalog_release.py](r71/catalog_release.py) `verify` | 校验固定目录、模板登记、账号范围和运行工作区。`prepare` 用于旧模板仍活跃的发布前阶段。回退目录前必须先暂停新生开通 |
-| 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前和备用文件，`stage` 暂存，`release` 原子切换，`restore` 换回上一版。默认 `--step papers`。仅在论文界面已退回前一版时才适用更早的 `--step picker` |
+| 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前与备用文件，`stage` 暂存，`release` 原子切换，`restore` 回退一步。默认 `--step materials` |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
 
 发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。锁被占用时先确认已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
+
+### 论文应用的版本顺序
+
+日常核对使用 `python3 -IB scripts/operations/r71/cloud_picker.py verify`。脚本通过验收账号查看新建页，按 Git 固定版本核对浏览器实际下载的文件，不创建论文。`inspect` 会校验相邻版本的摘要，只适用于目前所在的切换步骤。
+
+| 发布顺序 | `--step` | 改动 |
+| --- | --- | --- |
+| 1 | `picker` | 网盘项目选择器 |
+| 2 | `papers` | 论文表单对齐和送审文案 |
+| 3 | `paper-files` | 增加四个 PHP 文件，原控制器仍在工作 |
+| 4 | `paper-api` | 控制器开始使用以上文件，支持子目录改名和临时下载清理 |
+| 5 | `materials` | 开放分类与子目录选择、移动和改名 |
+
+出现问题时只回退受影响的步骤，按倒序逐步处理。先确认 `inspect`，使用相同步骤的 `restore`。回退后等 PHP 缓存重新校验，再用前一步的 `verify` 核对。若从 `paper-api` 退回 `paper-files`，保留四个依赖文件，让旧请求能正常结束。回到第 2 步前至少等 65 秒。切换代码不会回滚用户数据、导师绑定或 NAS 归档。
 
 ## 专项资料
 
