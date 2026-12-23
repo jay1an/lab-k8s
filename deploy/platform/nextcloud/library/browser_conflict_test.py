@@ -17,7 +17,7 @@ const {chromium}=require(process.argv[1]);
   await chooser.setFiles({name:'conflict.txt',mimeType:'text/plain',buffer:Buffer.from('browser-conflict')});
   await page.locator('#lab-library-results').getByText(/同名冲突/).first().waitFor({timeout:30000});
   const before=await page.locator('#lab-library-results').innerText();
-  await page.locator('#lab-library-results button').first().click();
+  await page.locator('#lab-library-results').getByRole('button',{name:'重试',exact:true}).click();
   await page.waitForTimeout(3500);
   const after=await page.locator('#lab-library-results').innerText();
   const buttons=await page.locator('#lab-library-results button').count();

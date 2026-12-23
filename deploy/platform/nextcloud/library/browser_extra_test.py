@@ -47,7 +47,7 @@ const fs=require('fs');
   await chooser.setFiles({name:'conflict.txt',mimeType:'text/plain',buffer:Buffer.from('browser-conflict')});
   await page2.locator('#lab-library-results').getByText(/同名冲突/).first().waitFor({timeout:30000});
   const before=await page2.locator('#lab-library-results').innerText();
-  await page2.locator('#lab-library-results button').first().click();
+  await page2.locator('#lab-library-results').getByRole('button',{name:'重试',exact:true}).click();
   await page.waitForTimeout(3500);
   const after=await page2.locator('#lab-library-results').innerText();
   const retryButtons=await page2.locator('#lab-library-results button').count();
