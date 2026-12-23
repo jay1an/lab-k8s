@@ -15,6 +15,9 @@ import subprocess
 import sys
 
 OPS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(OPS / 'r71'))
+import readiness
+from versions import CATALOG, TEMPLATES
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
@@ -115,6 +118,31 @@ def preflight():
     return bindings()
 
 
+def enrollment_ready(templates):
+    check = readiness
+    prereqs = (
+        check.home_class(read('sc', check.HOME_CLASS)),
+        check.initializer(read('nodes')['items'], setting(templates[runtime], 'LAB_HOME_INIT_IMAGE')),
+        check.home_disks(read('nodes.longhorn.io', '-n', 'longhorn-system')['items']),
+        check.index_ready(read('endpointslices', '-n', check.INDEX)['items']),
+    )
+    for item in prereqs:
+        require(item.ok, item.problem)
+        print('PASS', item.title)
+    spec = templates[policy]['spec']
+    require(any(v['name'] == CATALOG and v.get('configMap', {}).get('name') == CATALOG
+                for v in spec['volumes']) and any(
+                    m['mountPath'] == '/etc/lab-images' and m['name'] == CATALOG and m.get('readOnly')
+                    for m in spec['containers'][0]['volumeMounts']), 'new workspace catalog not mounted')
+    api = svc.tpl.w
+    with api.login(api.a) as session:
+        for name, version in TEMPLATES.items():
+            template = api.api(session, '/api/v2/templates/' + svc.tpl.r.old[name]['template_id'])
+            require(template['name'] == name and template['active_version_id'] == version,
+                    'template activation required before enrollment')
+    svc.pin.verify(TEMPLATES)
+
+
 def bindings():
     snapshot = {}
     for owner in members:
@@ -190,7 +218,10 @@ def verify_api(state, *, idle=False, require_empty=False):
 
 def verify(name, baseline):
     state = STATES[name]
-    require(step(both()) == name, 'unexpected release')
+    templates = both()
+    require(step(templates) == name, 'unexpected release')
+    if state.enrollment:
+        enrollment_ready(templates)
     svc.runtime_health(state.controller.digest)
     svc.gateway_ready(state.api.digest)
     verify_api(state)
@@ -229,6 +260,8 @@ def run(action, target):
     old = templates[app]
     left, right = STATES[start], STATES[target]
     previous, upcoming = left.binary(app), right.binary(app)
+    if right.enrollment:
+        enrollment_ready(templates)
     changing_flag = previous == upcoming
     dry = action == 'check'
     if changing_flag:

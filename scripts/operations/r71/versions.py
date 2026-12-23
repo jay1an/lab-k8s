@@ -4,3 +4,4 @@ TEMPLATES = {
     "lab-gpu-t4": "7cc07e0c-789a-4d69-a3c3-c0df5b5cb3a7",
 }
 PREVIOUS_CATALOG = 'workspace-images-03e1bfc01dd6'
+CATALOG = 'workspace-images-e31e4d257a68'
