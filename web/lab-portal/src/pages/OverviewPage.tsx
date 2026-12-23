@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowUpRight, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw,
-  SquareTerminal, Terminal, TriangleAlert,
+  Cpu, SquareTerminal, Terminal, TriangleAlert,
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
@@ -14,6 +14,12 @@ import { isRunningJob, trainingStatus } from '../api/training'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { quotaRows } from '../components/QuotaGrid'
 import { HomeCard } from '../components/HomeCard'
+import { WorkspaceAction } from '../components/WorkspaceAction'
+import { WorkspaceShortcuts } from '../components/WorkspaceShortcuts'
+import { safeCoderHref } from '../lib/safeLink'
+import { resolveLinkPolicy } from '../lib/linkPolicy'
+import { trainingCapacity } from '../lib/trainingCapacity'
+import { initialDraft } from '../lib/trainingInput'
 import { CopyButton } from '../components/CopyButton'
 import { Alert, PageHeader, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
@@ -33,6 +39,7 @@ function Retry({ onRetry, children }: { onRetry: () => void; children: string })
 }
 
 function AccountBudget({ usage, premium }: { usage: UsageView; premium: boolean }) {
+  const { releasing } = usePortal()
   const rows = quotaRows(usage).filter(row => row.key !== 'gpu-premium' || premium || row.used || row.reserved)
   const measured = usage.usage_source !== 'unknown'
   return <section className="desk-panel desk-budget">
@@ -59,29 +66,50 @@ function AccountBudget({ usage, premium }: { usage: UsageView; premium: boolean 
         </div>
       })}
     </dl>
-    <p className="desk-note">已占用 / 个人上限</p>
+    <p className="desk-note" role="status">{releasing?.length ? "正在核对额度…" : "已占用 / 个人上限"}</p>
   </section>
 }
 
 function Work() {
-  const list = useWorkspaceList()
+  const { env } = usePortal()
+  const [focus, setFocus] = useState('')
+  const list = useWorkspaceList(focus)
   const items = list.items.slice(0, 4)
+  const policy = resolveLinkPolicy(env?.mode)
   return <section className="desk-panel desk-work">
     <header><h2>我的工作区</h2><Link to="/workspaces">全部工作区<ChevronRight /></Link></header>
     {list.error ? <Retry onRetry={list.refresh}>暂时无法读取工作区</Retry> :
       list.loading && !items.length ? <Skeleton lines={3} /> :
       items.length ? <div className="desk-lines">
-        {items.map(({ row: ws, snapshot }) => {
-          const spec = ws.spec
-          const status = workspaceStatusZh(ws.status)
-          return <Link key={ws.id} className="desk-row" to={'/workspaces?selected=' + encodeURIComponent(ws.id)}>
-            <span className={'desk-glyph ' + (ws.status === 'running' ? 'active' : '')}><SquareTerminal /></span>
-            <span className="desk-row-text"><strong>{ws.name}</strong>
-              {spec ? <small>{spec.cpu_millicores / 1000} 核 · {formatBytes(spec.memory_bytes)}{ws.base_gpu_cards ? ' · GPU × ' + ws.base_gpu_cards : ''}</small> : snapshot ? <small>{snapshot.slug === 'lab-gpu-t4' ? 'GPU · Tesla T4' : snapshot.slug === 'lab-cpu-small' ? 'CPU' : snapshot.slug}</small> : null}
-            </span>
-            <span className={'desk-state is-' + ws.status}>{status}</span>
-            <ChevronRight className="desk-next" />
-          </Link>
+        {items.map(({ row, snapshot }) => {
+          const spec = row.spec
+          const total = (row.base_gpu_cards ?? 0) + (row.extra_gpu_cards ?? row.gpu_extra_cards ?? 0)
+          const gpu = total > 0 || snapshot?.slug === 'lab-gpu-t4'
+          const running = row.status === 'running'
+          const ready = running && row.agent_status === 'connected'
+          const pending = list.waiting === row.id
+          const status = pending ? '已提交' : running && !ready ?
+            row.agent_status === 'disconnected' ? '连接中断' : '正在连接' : workspaceStatusZh(row.status)
+          const label = spec ? spec.cpu_millicores / 1000 + ' 核 · ' + formatBytes(spec.memory_bytes)
+            + (total ? ' · T4 × ' + total : '') : snapshot?.personal ? '个人镜像' : gpu ? 'GPU · T4' :
+              snapshot?.slug === 'lab-cpu-small' ? 'CPU' : ''
+          const to = '/workspaces?selected=' + encodeURIComponent(row.id)
+          return <article key={row.id} className="desk-workspace">
+            <div className="desk-identity">
+              <Link className="desk-work-open" to={to}>
+                <span className={'desk-glyph' + (ready ? ' active' : '')}>{gpu ? <Cpu /> : <SquareTerminal />}</span>
+                <span className="desk-row-text"><strong>{row.name}</strong>
+                  <small><span className={'desk-state is-' + (pending || running && !ready ? 'starting' : row.status)}>{status}</span>
+                    {label && <span>{label}</span>}</small>
+                  {snapshot?.autoStopAt && <small className="ws-deadline">预计停止 {formatDateTime(snapshot.autoStopAt)}</small>}
+                </span>
+              </Link>
+              {!pending && snapshot && <WorkspaceAction key={snapshot.build} row={snapshot}
+                changed={id => { setFocus(id); list.changed(id) }} coderHref={safeCoderHref(row.coder_url, policy)} />}
+              <Link to={to} className="desk-detail" aria-label={row.name + ' 工作区详情'}><ChevronRight /></Link>
+            </div>
+            {ready && !pending && <WorkspaceShortcuts key={[row.owner_id, row.id, snapshot?.build].join('/')} row={row} to={to} />}
+          </article>
         })}
       </div> : <div className="desk-empty"><Terminal aria-hidden="true" />还没有工作区</div>}
   </section>
@@ -91,7 +119,11 @@ function Compute({ me }: { me: Me }) {
   const { api } = usePortal()
   const { enabled } = useTrainingAccess()
   const id = me.subject.coder_user_id
-  const cards = useAsync(() => r15Client(api).listGPUTypes(), [api, id], id)
+  const { usage, reserved } = me.usage
+  const cards = useAsync(() => r15Client(api).listGPUTypes(),
+    [api, id, usage.gpu_standard, reserved.gpu_standard], id)
+  const quota = useAsync(() => api.getGpuAuthorizations?.() ?? Promise.resolve(null),
+    [api, id, usage.gpu_standard, reserved.gpu_standard], id)
   const jobs = useAsync(() => enabled ? api.listTrainingJobs!() : Promise.resolve(null), [api, enabled, id], id)
   const active = enabled && !jobs.error ? jobs.data?.items.find(isRunningJob) : undefined
   const recent = active ?? (enabled && !jobs.error ? jobs.data?.items[0] : undefined)
@@ -99,6 +131,7 @@ function Compute({ me }: { me: Me }) {
     const refresh = () => {
       if (document.visibilityState !== 'visible') return
       cards.reload()
+      quota.reload()
       if (enabled) jobs.reload()
     }
     const timer = window.setInterval(refresh, active ? 7000 : 30000)
@@ -107,33 +140,36 @@ function Compute({ me }: { me: Me }) {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [active?.id, cards.reload, enabled, jobs.reload])
+  }, [active?.id, cards.reload, enabled, jobs.reload, quota.reload])
   const tier = cards.error ? undefined : cards.data?.tiers?.standard
   const total = tier?.total ?? -1
   const free = tier?.available ?? -1
   const known = tier?.capacity_known && Number.isInteger(total) && total > 0 && Number.isInteger(free) && free >= 0 && free <= total
   const open = me.pools.find(p => p.id === 'gpu-standard')?.open
   const title = enabled ? 'GPU 任务' : '集群 GPU'
+  const pool = !quota.error ? quota.data?.pools?.['gpu-standard'] : undefined
+  const mine = pool?.remaining_cards
+  const personal = typeof mine === 'number' && Number.isSafeInteger(mine) && mine >= 0
+  const grant = trainingCapacity(me, initialDraft).needsGrant
   return <section className="desk-panel desk-compute">
     <header><h2>{title}</h2>
       {enabled ? <Link to="/training">全部任务<ChevronRight /></Link> : <Link to="/resources">集群资源<ChevronRight /></Link>}
     </header>
     <div className="desk-capacity">
-      <Link className="desk-capacity-link" to="/resources">
-        <div>
-          <span>标准 GPU · 集群可用</span>
+      <div className="desk-availability">
+        <Link to="/grants">
+          <span>个人可用</span>
+          <div className="desk-figure">{!open ? '未开放' : personal ? <><strong>{mine}</strong> 张</> : '待确认'}</div>
+        </Link>
+        <Link to="/resources">
+          <span>集群空闲</span>
           <div className="desk-figure">{open ? known ? <><strong>{free}</strong> / {total} 张</> : '暂未获取' : '未开放'}</div>
-        </div>
-        {open && known && total <= 12 ? <div className="card-slots" aria-hidden="true">
-          {Array.from({ length: total }, (_, i) => <svg key={i} className={i < free ? 'free' : ''} viewBox="0 0 30 52" fill="none">
-            <path d="M8 46v4h5v-4m3 0v4h7v-4" stroke="currentColor" strokeWidth="1.4" />
-            <rect x="1.5" y="2" width="27" height="44" rx="4" fill="currentColor" fillOpacity=".1" stroke="currentColor" strokeWidth="1.5" />
-            {[9, 13, 17, 21, 25, 29].map(y => <path key={y} d={'M8 ' + y + 'h14'} stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />)}
-            <circle cx="21" cy="38.5" r="2" fill="currentColor" />
-          </svg>)}
-        </div> : null}
-      </Link>
-      {open && enabled && !active ? <Link className="btn btn-secondary" to="/training/new"><Plus />新建任务</Link> : null}
+        </Link>
+      </div>
+      {open && enabled && !active && !jobs.error && jobs.data ?
+        <Link className="btn btn-secondary" to={grant ? standard : '/training/new'}>
+          <Plus />{grant ? '申请 GPU' : '新建任务'}
+        </Link> : null}
     </div>
     {jobs.error && enabled ? <Retry onRetry={jobs.reload}>任务状态暂不可用</Retry> : recent ? (
       <Link className="desk-row desk-current" to={'/training/' + recent.id}>
@@ -142,7 +178,7 @@ function Compute({ me }: { me: Me }) {
         </span>
         <span className={'desk-state is-' + recent.status}>{trainingStatus[recent.status]}</span><ChevronRight className="desk-next" />
       </Link>
-    ) : enabled ? <p className="desk-note">任务独立运行，结束后自动释放显卡。</p> : null}
+    ) : enabled ? <p className="desk-note">提交后可关闭工作区，任务结束自动释放显卡。</p> : null}
   </section>
 }
 
@@ -197,7 +233,6 @@ export function OverviewPage() {
     <div className="desk-grid">
       <div className="desk-col">
         {active ? <><Work /><Compute me={me} /></> : null}
-        <Files />
       </div>
       <div className="desk-col">
         <AccountBudget usage={usage} premium={!!pools.find(p => p.id === 'gpu-premium')?.open} />
@@ -216,6 +251,7 @@ export function OverviewPage() {
           <code>{subject.coder_user_id}</code> <CopyButton value={subject.coder_user_id} />
         </details>
       </div>
+      <Files />
     </div>
   </div>
 }

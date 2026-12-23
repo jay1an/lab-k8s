@@ -20,8 +20,8 @@ import {
 } from "../lib/workspace_catalog";
 import { usePortal } from "../portal/PortalProvider";
 
-import { ArrowUpRight, ChevronLeft, ChevronRight, Cpu, ListChecks, LoaderCircle, Play, Shuffle, SquareTerminal } from 'lucide-react'
-import { actionError, createWorkspace, nameProblem, sameSiteCoder, specProblem } from '../api/coderWorkspaces'
+import { ArrowUpRight, ChevronLeft, Cpu, ListChecks, LoaderCircle, Play, Shuffle, SquareTerminal } from 'lucide-react'
+import { actionError, autoStopOptions, createWorkspace, nameProblem, sameSiteCoder, specProblem } from '../api/coderWorkspaces'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import './setup.css'
 
@@ -39,7 +39,7 @@ function isMissingEndpoint(error: unknown): boolean {
 }
 
 export function WorkspaceCreatePage() {
-  const { api, me, reload } = usePortal();
+  const { api, me, reload, releasing } = usePortal();
   const training = useTrainingAccess();
   const navigate = useNavigate();
   const [name, setName] = useState(suggestName);
@@ -56,6 +56,8 @@ export function WorkspaceCreatePage() {
   const [typeId, setTypeId] = useState("");
   const [choiceValue, setChoiceValue] = useState("");
   const [gpuCount, setGpuCount] = useState(1);
+  const [stopHours, setStopHours] = useState(0);
+  useEffect(() => { setStopHours(0) }, [pool]);
   const [selectionLost, setSelectionLost] = useState(false);
   const [lostReason, setLostReason] = useState<"intent-missing" | "intent-model" | "intent-count" | null>(null);
   const intentActive = hasLaunch(params);
@@ -321,7 +323,7 @@ export function WorkspaceCreatePage() {
     setSelectionLost(false);
   };
 
-  useEffect(() => { setFailure("") }, [cpu, memory, name, pool, typeId, gpuCount, choiceValue]);
+  useEffect(() => { setFailure("") }, [cpu, memory, name, pool, typeId, gpuCount, choiceValue, stopHours]);
   const canCreate = pool === "cpu"
     ? mode === "new" && !cpuBlocker && selectedChoice !== null
     : allowed && selected !== null && selectedChoice !== null && maxCards > 0 && capacity !== null && capacity >= effectiveCount;
@@ -368,9 +370,12 @@ export function WorkspaceCreatePage() {
     try {
       const workspace = await createWorkspace(api, owner, {
         name, image, cpu, memory, count: gpu ? effectiveCount : 0, typeId: gpu ? typeId : "",
+        autoStopHours: pool === "gpu-standard" ? stopHours : 0,
       }, ctrl.signal);
       if (!ctrl.signal.aborted) {
-        navigate("/workspaces?selected=" + workspace.id, { replace: true, state: { creating: workspace.id } });
+        navigate("/workspaces?selected=" + workspace.id, { replace: true, state: {
+          creating: workspace.id, scheduleUnconfirmed: workspace.scheduleUnconfirmed,
+        } });
         reload();
       }
     } catch (e) {
@@ -383,10 +388,10 @@ export function WorkspaceCreatePage() {
   };
   const approvedPool = me?.pools.find(item => item.id === pool);
   const premium = me?.pools.find(item => item.id === "gpu-premium");
-  const jobs = training.enabled && gpu;
+  const jobs = training.enabled;
   const fallbackUrl = !gpu && legacy ? "/templates" : templateUrl;
   const legacyCpu = legacy && !gpu;
-  const showOfficial = !pending && !selectionLost && (legacyCpu ? !intentActive && !cpuBlocker : canCreate &&
+  const showOfficial = !(pool === "gpu-standard" && stopHours) && !pending && !selectionLost && (legacyCpu ? !intentActive && !cpuBlocker : canCreate &&
     (!intentActive || matchesChoice(selectedChoice, intendedImage)));
   const emptyModels = gpu && models.length === 0;
   const noFree = gpu && !emptyModels && !selectableModels.length;
@@ -395,9 +400,17 @@ export function WorkspaceCreatePage() {
     <PageHeader title={title} />
     <div className="setup-grid">
       <div className="desk-panel setup-form">
-        <div role="group" aria-label="工作区类型" className="setup-kind">
-          <button type="button" aria-pressed={!gpu} disabled={pending} onClick={() => choosePool("cpu")}><SquareTerminal /> CPU</button>
-          <button type="button" aria-pressed={gpu} disabled={pending} onClick={chooseGpu}><Cpu /> GPU</button>
+        <div role="group" aria-label="工作区类型" className={'setup-kind' + (jobs ? ' with-jobs' : '')}>
+          <button type="button" aria-label="CPU" aria-pressed={!gpu} disabled={pending} onClick={() => choosePool("cpu")}>
+            <SquareTerminal /><span>CPU 工作区<small>日常开发</small></span>
+          </button>
+          {jobs && <Link to="/training/new" aria-disabled={pending} tabIndex={pending ? -1 : 0}
+            onClick={e => { if (pending) e.preventDefault() }}>
+            <ListChecks /><span>GPU 任务<small>跑完即释放</small></span>
+          </Link>}
+          <button type="button" aria-label="GPU" aria-pressed={gpu} disabled={pending} onClick={chooseGpu}>
+            <Cpu /><span>GPU 工作区<small>独占显卡</small></span>
+          </button>
         </div>
         {gpu && (premium?.open || pool === "gpu-premium") && <div className="chip-row" role="group" aria-label="GPU 池">
           <button type="button" disabled={pending} className={`chip${pool === "gpu-standard" ? " chip-active" : ""}`}
@@ -425,14 +438,24 @@ export function WorkspaceCreatePage() {
             </div>
             {nameIssue && <small className="danger-text">{nameIssue}</small>}
           </div>}
-          {gpu && <Field label="显卡型号">
-            <select aria-label="显卡型号" value={typeId} onChange={e => chooseModel(e.target.value)} disabled={pending || emptyModels}>
-              <option value="">{emptyModels ? "暂无型号" : "选择型号"}</option>
-              {models.map(type => <option key={type.type_id} value={type.type_id} disabled={blocked(type)}>
-                {type.product_name}{blocked(type) ? " · 暂不可用" : ""}
-              </option>)}
-            </select>
-          </Field>}
+          {gpu && <div className="setup-resources setup-cards">
+            <Field label="显卡型号">
+              <select aria-label="显卡型号" value={typeId} onChange={e => chooseModel(e.target.value)} disabled={pending || emptyModels}>
+                <option value="">{emptyModels ? "暂无型号" : "选择型号"}</option>
+                {models.map(type => <option key={type.type_id} value={type.type_id} disabled={blocked(type)}>
+                  {type.product_name}{blocked(type) ? " · 暂不可用" : ""}
+                </option>)}
+              </select>
+            </Field>
+            <Field label="整卡数量" hint={selected && selected.visible_memory_bytes
+              ? "每张可见显存 " + formatBytes(selected.visible_memory_bytes) : undefined}>
+              <select aria-label="整卡数量" value={effectiveCount} onChange={e => setGpuCount(Number(e.target.value))}
+                disabled={pending || !selected || !maxCards}>
+                {!maxCards && <option value="">无可用额度</option>}
+                {Array.from({ length: maxCards }, (_, i) => i + 1).map(count => <option key={count} value={count}>{count} 张</option>)}
+              </select>
+            </Field>
+          </div>}
           {!legacyCpu && <Field label="基础环境">
             <select aria-label="基础环境" value={selectedChoice?.value ?? ""} onChange={e => chooseChoice(e.target.value)}
                 disabled={pending || (gpu && !selected) || !choices.length}>
@@ -440,14 +463,6 @@ export function WorkspaceCreatePage() {
               {choices.map(choice => <option key={choice.key} value={choice.value} disabled={gpu && choice.maxGpuCards < effectiveCount}>
                 {choice.label}
               </option>)}
-            </select>
-          </Field>}
-          {gpu && <Field label="整卡数量" hint={selected && selected.visible_memory_bytes
-            ? "每张可见显存 " + formatBytes(selected.visible_memory_bytes) : undefined}>
-            <select aria-label="整卡数量" value={effectiveCount} onChange={e => setGpuCount(Number(e.target.value))}
-              disabled={pending || !selected || !maxCards}>
-              {!maxCards && <option value="">无可用额度</option>}
-              {Array.from({ length: maxCards }, (_, i) => i + 1).map(count => <option key={count} value={count}>{count} 张</option>)}
             </select>
           </Field>}
           {gpu && approvedPool?.open && allowed && remainingCards === 0 ? <Alert tone="warning" title="没有剩余卡额度"
@@ -461,7 +476,15 @@ export function WorkspaceCreatePage() {
             <Field label="内存（GiB）"><input aria-label="内存（GiB）" type="number" min={0.001} step={0.001} disabled={pending}
               value={memory} onChange={e => setMemory(e.target.value)} /></Field>
           </div>}
-          {sizeIssue && <Alert tone="warning" action={sizeIssue.includes("停止") || sizeIssue.includes("不足") ?
+          {permitted && pool === "gpu-standard" && allowed && <Field label="自动停止"
+            hint={stopHours ? '使用中可能顺延。仅运行后台脚本时，到点会中断。' : undefined}>
+            <select aria-label="自动停止" value={stopHours} disabled={pending} onChange={e => setStopHours(Number(e.target.value))}>
+              <option value="0">手动停止</option>
+              {autoStopOptions.map(h => <option key={h} value={h}>启动 {h} 小时后</option>)}
+            </select>
+          </Field>}
+          {sizeIssue && releasing?.length ? <small role="status">正在核对额度…</small> :
+            sizeIssue && <Alert tone="warning" action={sizeIssue.includes("停止") || sizeIssue.includes("不足") ?
             <Link to="/workspaces">查看工作区</Link> : null}>{sizeIssue}</Alert>}
         </>}
       </div>
@@ -483,9 +506,6 @@ export function WorkspaceCreatePage() {
               : !permitted && <button type="button" disabled className="btn btn-primary">在 Coder 中创建</button>}
           </div>}
         </section>
-        {jobs && <Link className="setup-task" to="/training/new">
-          <ListChecks /><span>只运行训练脚本？<strong>提交 GPU 任务</strong></span><ChevronRight />
-        </Link>}
       </aside>
     </div>
   </div>;

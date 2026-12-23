@@ -131,7 +131,7 @@ describe("R53 学生选择基础环境", () => {
     await screen.findByRole("option", { name: "GPU 双卡" });
     selectOption("GPU 双卡");
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("/templates/lab-gpu-two/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.environment=gpu-t4-pytorch-r33")));
-    fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "2" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-gpu-two/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=2&param.environment=gpu-t4-pytorch-r33"));
   });
 
@@ -140,7 +140,7 @@ describe("R53 学生选择基础环境", () => {
     render(<App />);
     const link = await screen.findByRole("link", { name: "在 Coder 中创建" });
     expect(link).toHaveAttribute("href", "/templates/lab-gpu-t4/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.environment=gpu-t4-pytorch-r33");
-    expect(screen.getAllByRole("combobox")[1]).toHaveValue(choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"));
+    expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", "gpu-t4-pytorch-r33"));
   });
 
   it("同一模板/环境的历史版本只显示一次", async () => {
@@ -267,9 +267,9 @@ describe("R53 学生选择基础环境", () => {
     });
     render(<App />);
     await screen.findByRole("option", { name: /T4 小显存/ });
-    fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
+    fireEvent.change(screen.getByLabelText("显卡型号"), { target: { value: "tesla-t4-16gb" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("param.environment=gpu-t4-pytorch-r33")));
-    fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-8gb" } });
+    fireEvent.change(screen.getByLabelText("显卡型号"), { target: { value: "tesla-t4-8gb" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("param.environment=gpu-t4-pytorch-small")));
     expect(screen.queryByRole("option", { name: "GPU · PyTorch" })).not.toBeInTheDocument();
   });
@@ -281,8 +281,8 @@ describe("R53 学生选择基础环境", () => {
     installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [low, high] })) });
     render(<App />);
     await screen.findByRole("link", { name: "在 Coder 中创建" });
-    expect(screen.getAllByRole("combobox")[1]).toHaveValue(choiceIdentity("lab-gpu-t4", "gpu-t4-one-card"));
-    fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "2" } });
+    expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", "gpu-t4-one-card"));
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "2" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("param.gpu_count=2&param.environment=gpu-t4-two-card")));
   });
 

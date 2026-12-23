@@ -11,7 +11,7 @@ export function WorkspaceAction({ row, changed, coderHref }: {
   changed: (id: string) => void
   coderHref: string | null
 }) {
-  const { api, me } = usePortal()
+  const { api, me, noteStop } = usePortal()
   const owner = me?.subject.coder_user_id ?? ''
   const [confirm, setConfirm] = useState(false)
   const [plan, setPlan] = useState<StartPlan | null>(null)
@@ -45,6 +45,7 @@ export function WorkspaceAction({ row, changed, coderHref }: {
       const move = await changeWorkspace(api, owner, row, stopping ? 'stop' : update ? 'update' : 'start', ctrl.signal)
       if (!ctrl.signal.aborted) {
         setConfirm(false)
+        if (move.transition === 'stop') noteStop(move.id)
         changed(move.id)
       }
     } catch (e) {

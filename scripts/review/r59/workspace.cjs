@@ -2,7 +2,7 @@
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict')
 const tools=require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium}=tools('playwright-core'), chrome=tools('@sparticuz/chromium')
-const {preview,folder,cookies,action,name,owner,version,wid,parameters,image,watch}=JSON.parse(fs.readFileSync(0,'utf8'))
+const {preview,folder,cookies,action,name,owner,version,wid,parameters,image,watch,home,autoStop=0}=JSON.parse(fs.readFileSync(0,'utf8'))
 const origin='https://coder.lab.apple1ab.site'
 const base='/api/v2/'
 const creating=action==='create'
@@ -43,6 +43,8 @@ async function run(){
   assert.equal(owner,'5453e237-fd55-41db-9610-4eb255ae3283')
   assert(/^r59-[a-f0-9]{10}$/.test(name)&&['create','stop','start'].includes(action))
   assert(creating?!wid:/^[a-f0-9-]{36}$/.test(wid))
+  assert(!home||!creating)
+  assert(autoStop===0||parameters.gpu_count==='1'&&[1,2,4,8].includes(autoStop))
   const browser=await chromium.launch({executablePath:await chrome.executablePath(),
     env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(all|https?)_proxy$/i.test(k))),
       FONTCONFIG_PATH:process.cwd()+'/target/review-fonts'},
@@ -63,7 +65,8 @@ async function run(){
           if(creating){
             assert.equal(body.rich_parameter_values.length,Object.keys(parameters).length)
             assert.deepEqual(Object.fromEntries(body.rich_parameter_values.map(v=>[v.name,v.value])),parameters)
-            assert.deepEqual(body,{name,template_version_id:version,rich_parameter_values:body.rich_parameter_values})
+            assert.deepEqual(body,{name,template_version_id:version,rich_parameter_values:body.rich_parameter_values,
+              ...(autoStop?{ttl_ms:autoStop*3600000}:{})})
           }else{
             assert.deepEqual(body,action==='start'?{transition:'start',template_version_id:version}:{transition:'stop'})
           }
@@ -91,11 +94,18 @@ async function run(){
     page.on('pageerror',e=>failures.push(e.name))
     page.on('response',r=>{
       if(r.status()>=400 && r.url().startsWith(origin+base))console.log('HTTP',r.status(),r.request().method(),new URL(r.url()).pathname.split('/').pop())
+      if(home && parameters.gpu_count==='1' && /\/me(\/usage)?$/.test(new URL(r.url()).pathname) && r.ok()){
+        r.json().then(raw=>{
+          const snapshot=raw.subject?raw.usage:raw
+          if(snapshot?.usage && snapshot?.reserved)console.log('Observed GPU usage + reservations',
+            snapshot.usage.gpu_standard,snapshot.reserved.gpu_standard)
+        }).catch(()=>{})
+      }
     })
     const route=creating?'/new'+(image?'?pool=cpu&personal_image_id='+image:''):'?selected='+wid
-    await page.goto(origin+'/lab/workspaces'+route,{waitUntil:'domcontentloaded'})
+    await page.goto(home?origin+'/lab/':origin+'/lab/workspaces'+route,{waitUntil:'domcontentloaded'})
     const button=(node,label)=>node.getByRole('button',{name:label,exact:true})
-    const row=page.locator('article.workspace-card').filter({has:page.getByText(name,{exact:true})})
+    const row=page.locator(home?'article.desk-workspace':'article.workspace-card').filter({has:page.getByText(name,{exact:true})})
     let submit
     if(creating){
       if(parameters.gpu_count==='1'){
@@ -116,7 +126,15 @@ async function run(){
       assert.equal(handoff.pathname,'/templates/'+(parameters.gpu_count==='1'?'lab-gpu-t4':'lab-cpu-small')+'/workspace')
       if(image)assert.equal(handoff.searchParams.get('param.personal_image_id'),image)
       else assert.equal(handoff.searchParams.get('param.environment'),parameters.environment)
+      if(autoStop){
+        const schedule=page.getByLabel('自动停止',{exact:true})
+        assert.equal(await schedule.inputValue(),'0')
+        await schedule.selectOption(String(autoStop))
+        await link.waitFor({state:'hidden'})
+        await page.screenshot({path:path.join(folder,name+'-schedule.png'),fullPage:true})
+      }
     }else if(action==='stop'){
+      if(autoStop)await row.getByText(/^预计停止 /).waitFor()
       await button(row,'停止').click()
       const dialog=page.getByRole('dialog')
       await dialog.waitFor()
@@ -147,11 +165,15 @@ async function run(){
     if(creating)await page.waitForURL(origin+'/lab/workspaces?selected='+item.id)
     if(action==='stop'){
       await row.getByText('已停止',{exact:true}).waitFor({timeout:135000})
+      assert.equal(await row.getByText(/^预计停止 /).count(),0)
+      assert.equal(await row.getByText('网页终端',{exact:true}).count(),0)
       console.log('PASS browser stopped',Date.now()-clock,'ms')
     }else{
       await row.getByText('运行中',{exact:true}).waitFor({timeout:180000})
       await row.getByText('网页终端',{exact:true}).waitFor({timeout:38000})
-      const terminal=row.locator('li').filter({hasText:'网页终端'}).getByRole('link',{name:'打开',exact:true})
+      if(autoStop)await row.getByText(/^预计停止 /).waitFor()
+      const terminal=home?row.getByRole('link',{name:'网页终端',exact:true}):
+        row.locator('li').filter({hasText:'网页终端'}).getByRole('link',{name:'打开',exact:true})
       await terminal.waitFor({timeout:18000})
       assert.equal(new URL(await terminal.getAttribute('href')).origin,origin)
       await button(row,'复制 SSH 命令').waitFor()
@@ -162,6 +184,16 @@ async function run(){
       console.log('Workspace notifications received',events)
       assert.equal(watched,'/api/v2/workspaces/'+build.workspace_id+'/watch-ws')
       assert(events>0)
+    }
+    if(home&&parameters.gpu_count==='1'){
+      const running=action==='start'
+      const remaining=running?'0':'1'
+      const used=running?'1':'0'
+      const mine=page.locator('.desk-availability a').filter({hasText:'个人可用'}).locator('strong')
+      const budget=page.locator('.desk-meter').filter({hasText:'标准 GPU'}).locator('dd strong')
+      await mine.filter({hasText:new RegExp('^'+remaining+'$')}).waitFor({timeout:14000})
+      await budget.filter({hasText:new RegExp('^'+used+' 张$')}).waitFor({timeout:14000})
+      console.log('PASS refreshed GPU balance',remaining,'available',used,'used')
     }
     assert.equal(sent,1)
     assert.deepEqual(failures,[])

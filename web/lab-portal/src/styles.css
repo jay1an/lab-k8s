@@ -197,6 +197,12 @@ a {
   font-size: 0.86rem;
 }
 
+/* Clipboard fallback stays available until explicitly dismissed. */
+.copy-manual { display:flex; flex:1 1 100%; min-width:0; align-items:center; gap:4px; }
+.copy-manual textarea { min-width:0; padding:8px; width:100%; flex:1; resize:vertical; min-height:60px; font:13px/1.5 ui-monospace,monospace; color:var(--text); background:var(--panel); border:1px solid var(--border-strong); border-radius:8px; }
+.copy-manual .icon-button { flex:none; }
+.connection-action:has(.copy-manual) { flex:1 1 100%; flex-wrap:wrap; }
+
 /* ---------- buttons ---------- */
 
 .btn {

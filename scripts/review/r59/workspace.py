@@ -1,5 +1,6 @@
 """Real browser exercise. All transitions limited to a single new, journalled R44 workspace."""
 import argparse
+from datetime import datetime
 import fcntl
 import json
 import os
@@ -43,10 +44,14 @@ def initialize(s,options):
         g.state={}
         name='r59-'+secrets.token_hex(5)
         require(not any(w['name']==name for w in t.api(s,'/api/v2/workspaces?q=owner:me')['workspaces']),'name in use')
-        g.save(name=name,vid=t4 if options.gpu else private if options.personal else version,steps=[],proof=secrets.token_hex(8))
+        g.save(name=name,vid=t4 if options.gpu else private if options.personal else version,steps=[],proof=secrets.token_hex(8),
+               auto_stop=options.auto_stop)
     g.name=g.state['name']
     g.version=g.state['vid']
     require(re.fullmatch(r'r59-[a-f0-9]{10}',g.name) and g.version in (version,private,t4),'unexpected state')
+    if options.action=='run':
+        require((g.version==t4)==options.gpu and (g.version==private)==options.personal and
+                g.state.get('auto_stop',0)==options.auto_stop,'trial plan changed')
     if g.version==t4:
         require(not options.personal and options.action in ('run','status','retire'),'GPU scope')
         g.template=t.svc.tpl.r.old[gpu]['template_id']
@@ -86,6 +91,7 @@ def browser(s,action,options):
                 httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in s.cookies
                 if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
     payload=dict(preview=options.preview,folder=str(folder),cookies=cookies,action=action,name=g.name,owner=account,watch=options.watch,
+                 home=options.home and action!='create',autoStop=g.state.get('auto_stop',0),
                  version=g.version,wid=g.state.get('wid'),parameters=params,image=params.get('personal_image_id'))
     begin=time.monotonic()
     try:
@@ -100,6 +106,15 @@ def browser(s,action,options):
         g.release(s)
         return
     require(b['status']=='running','not running')
+    if g.state.get('auto_stop'):
+        hours=g.state['auto_stop']
+        detail=t.api(s,'/api/v2/workspaces/'+g.state['wid'])
+        latest=detail['latest_build']
+        require(detail['owner_id']==account and detail['ttl_ms']==hours*3600000 and latest['id']==b['id'],
+                'schedule or latest build mismatch')
+        elapsed=(datetime.fromisoformat(latest['deadline'])-datetime.fromisoformat(latest['created_at'])).total_seconds()
+        require(hours*3600-5 <= elapsed <= hours*3600+180,'unexpected deadline')
+        print('PASS Coder saved',hours,'h auto-stop and scheduled the current build')
     pod,=g.pods()
     dev,=[c for c in pod['spec']['containers'] if c['name']=='dev']
     require(dev['resources']['limits'].get('nvidia.com/gpu','0')==params['gpu_count'],'unexpected GPU')
@@ -196,9 +211,13 @@ if __name__=='__main__':
     mode.add_argument('--personal',action='store_true')
     mode.add_argument('--gpu',action='store_true')
     p.add_argument('--restart-gpu',action='store_true',help='exercise one more T4 start and stop within the existing temporary QA budget')
+    p.add_argument('--home',action='store_true',help='restart and stop from the overview')
+    p.add_argument('--auto-stop',type=int,choices=[1,2,4,8],default=0)
     p.add_argument('--preview',type=lambda x:str(Path(x).resolve(strict=True)))
     p.add_argument('--watch',action='store_true',help='require a same-origin Coder notification on each transition')
     opts=p.parse_args()
     if opts.restart_gpu and not (opts.action=='run' and opts.gpu):
         p.error('--restart-gpu requires run --gpu')
+    if opts.auto_stop and not (opts.action=='run' and opts.gpu):
+        p.error('--auto-stop requires run --gpu')
     main(opts)

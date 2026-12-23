@@ -9,6 +9,7 @@ import { CopyButton } from '../components/CopyButton'
 import { WorkspaceRuntime } from '../components/WorkspaceRuntime'
 import { WorkspaceGpuLease } from '../components/WorkspaceGpuLease'
 import { WorkspaceAction } from '../components/WorkspaceAction'
+import { useWorkspaceConnections } from '../hooks/useWorkspaceConnections'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { useAsync } from '../hooks/useAsync'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
@@ -66,6 +67,9 @@ export function WorkspacesPage() {
       </button>
       {ready && <Link className="btn btn-primary" to="/workspaces/new"><Plus />新建工作区</Link>}
     </>} />
+    {selected && location.state?.creating === selected && location.state?.scheduleUnconfirmed &&
+      !list.items.some(i => i.row.id === selected && (i.snapshot?.autoStopAt || i.row.status === 'stopped')) ?
+      <Alert tone="warning">工作区已创建。自动停止时间尚未确认，请在 Coder 中核对。</Alert> : null}
     {me?.home && !ready ? <Alert tone="warning" action={<Link to="/storage">查看个人盘</Link>}>
       {me.subject.status === 'active' ? '个人盘尚未就绪，暂时无法新建工作区。' : '此账号已停用。'}
     </Alert> : null}
@@ -111,7 +115,7 @@ function WorkspaceCard({ row, snapshot, open, onToggle, pending, changed, stale 
   changed: (id: string) => void
   stale: boolean
 }) {
-  const { env } = usePortal()
+  const { env, releasing } = usePortal()
   const [now, setNow] = useState(Date.now)
   const policy = resolveLinkPolicy(env?.mode)
   const coderHref = safeCoderHref(row.coder_url, policy)
@@ -143,6 +147,8 @@ function WorkspaceCard({ row, snapshot, open, onToggle, pending, changed, stale 
             <span className="ws-long-date"> · 上次使用 {used}</span>
             <span className="ws-short-date"> · {used.split(' ')[0]}</span>
           </>}</small>}
+          {row.status === 'stopped' && releasing?.includes(row.id) && <small role="status">正在核对额度…</small>}
+          {snapshot?.autoStopAt && <small className="ws-deadline">预计停止 {formatDateTime(snapshot.autoStopAt)}</small>}
         </span>
       </button>
       <div className="workspace-badges">
@@ -205,33 +211,16 @@ function Stored({ snapshot }: { snapshot?: Snapshot }) {
 function Access({ row }: { row: WorkspaceSummary }) {
   const { api, env } = usePortal()
   const policy = resolveLinkPolicy(env?.mode)
-  const connection = useAsync(async () => {
-    const value = await api.getWorkspaceConnections(row.id)
-    if (value.workspace_id !== row.id || value.workspace_status !== row.status) throw new Error('workspace changed')
-    return { value, asOf: Date.now() }
-  }, [api, row.id, row.status])
+  const connection = useWorkspaceConnections(row)
   const runtime = useAsync(async () => {
     if (!api.getWorkspaceUsage) return null
     const value = await api.getWorkspaceUsage(row.id)
     if (value.workspace_id !== row.id || (value.owner_id && value.owner_id !== row.owner_id)) throw new Error('workspace changed')
     return value
   }, [api, row.id, row.owner_id])
-  const [expired, setExpired] = useState(false)
-  const asOf = connection.data?.asOf
-  useEffect(() => {
-    setExpired(false)
-    if (!asOf) return
-    const timeout = window.setTimeout(() => setExpired(true), Math.max(0, asOf + 60000 - Date.now()))
-    return () => window.clearTimeout(timeout)
-  }, [asOf])
   useEffect(() => {
     const resume = () => {
-      if (document.visibilityState !== 'visible') return
-      runtime.reload()
-      if (asOf && Date.now() - asOf >= 60000 && !connection.error) {
-        setExpired(true)
-        connection.reload()
-      }
+      if (document.visibilityState === 'visible') runtime.reload()
     }
     const timer = window.setInterval(resume, 15000)
     document.addEventListener('visibilitychange', resume)
@@ -239,8 +228,7 @@ function Access({ row }: { row: WorkspaceSummary }) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', resume)
     }
-  }, [connection.reload, connection.error, runtime.reload, asOf])
-  const current = connection.data && !connection.error && !connection.loading && !expired && Date.now() < connection.data.asOf + 60000
+  }, [runtime.reload])
   return <>
     <div className="ws-access-head">
       <h4>{copy.workspaces.connectionsTitle}</h4>
@@ -249,8 +237,8 @@ function Access({ row }: { row: WorkspaceSummary }) {
     </div>
     {connection.error ? <ErrorState error={connection.error} compact onRetry={connection.reload} /> :
       connection.loading ? <Skeleton lines={2} /> :
-      current ? <ul className="connection-list">
-        {connection.data!.value.items.map(item => <ConnectionRow key={item.kind} item={item} policy={policy}
+      connection.current ? <ul className="connection-list">
+        {connection.current.items.map(item => <ConnectionRow key={item.kind} item={item} policy={policy}
           enabled={row.status === 'running' && row.agent_status === 'connected'} />)}
       </ul> : <p className="muted">连接信息已过期，请重新读取。</p>}
     <WorkspaceRuntime runtime={runtime.data} error={runtime.error} loading={runtime.loading} outdated={!!row.template_outdated} />

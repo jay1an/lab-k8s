@@ -106,8 +106,8 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     await act(async () => { types.resolve({ items: [t4] }); });
     const link = await screen.findByRole("link", { name: "在 Coder 中创建" });
     expect(link).toHaveAttribute("href", `/templates/lab-gpu-t4/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.personal_image_id=${gpuId}`);
-    expect(screen.getAllByRole("combobox")[0]).toHaveValue("tesla-t4-16gb");
-    expect(screen.getAllByRole("combobox")[1]).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment));
+    expect(screen.getByLabelText("显卡型号")).toHaveValue("tesla-t4-16gb");
+    expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment));
   });
 
   it("双账号旧链接不会被同名条目或官方条目替代，手动选择后才生成官方链接", async () => {
@@ -148,10 +148,10 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     window.history.replaceState({}, "", `/lab/workspaces/new?pool=gpu-standard&personal_image_id=${gpuId}`);
     render(<App />);
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining(`param.personal_image_id=${gpuId}`));
-    fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-8gb" } });
+    fireEvent.change(screen.getByLabelText("显卡型号"), { target: { value: "tesla-t4-8gb" } });
     expect(await screen.findByText("当前型号不支持该镜像")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
-    fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: choiceIdentity("lab-gpu-t4", "gpu-t4-small-r33") } });
+    fireEvent.change(screen.getByLabelText("基础环境"), { target: { value: choiceIdentity("lab-gpu-t4", "gpu-t4-small-r33") } });
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-gpu-t4/workspace?param.gpu_type_id=tesla-t4-8gb&param.gpu_count=1&param.environment=gpu-t4-small-r33");
   });
 
@@ -162,10 +162,10 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     window.history.replaceState({}, "", `/lab/workspaces/new?pool=gpu-standard&personal_image_id=${gpuId}`);
     render(<App />);
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining(`param.personal_image_id=${gpuId}`));
-    fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "2" } });
     expect(await screen.findByText("当前卡数不支持该镜像")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
-    fireEvent.change(screen.getAllByRole("combobox")[2]!, { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "1" } });
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining(`param.personal_image_id=${gpuId}`));
   });
 
@@ -196,6 +196,6 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     render(<App />);
     expect(await screen.findByText("尚未获得该等级授权")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("combobox")[1]).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment));
+    expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment));
   });
 });

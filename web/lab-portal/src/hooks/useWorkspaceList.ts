@@ -17,7 +17,7 @@ export function workRank(ws: WorkspaceSummary) {
 }
 
 export function useWorkspaceList(focusId = '', creating = false) {
-  const { api, me } = usePortal()
+  const { api, me, reload } = usePortal()
   const id = me?.subject.coder_user_id ?? ''
   const [data, setData] = useState<{ owner: string; items: WorkspaceSummary[]; snapshots: Map<string, Snapshot>; next: string | null }>()
   const [loading, setLoading] = useState(true)
@@ -91,6 +91,14 @@ export function useWorkspaceList(focusId = '', creating = false) {
   const unsettled = waiting && (!accepted || tracked?.row.status === 'unknown' ||
     (tracked?.row.status === 'running' && tracked.row.agent_status !== 'connected'))
   const frequency = moving || unsettled ? 2500 : 30000
+  // Refresh the budget once, after both sources see the new build finish.
+  const completed = !!(accepted && tracked && !unsettled && !error &&
+    ['running', 'stopped', 'failed'].includes(tracked.row.status))
+  useEffect(() => {
+    if (!completed) return
+    setWaiting(undefined)
+    reload()
+  }, [completed, reload])
   // One visible, in-flight action at most. Never subscribe using an ID
   // from the query string alone, or when the owner's list is stale.
   const watched = !error && tracked && (unsettled || workRank(tracked.row) === 1) ? tracked.row.id : ''

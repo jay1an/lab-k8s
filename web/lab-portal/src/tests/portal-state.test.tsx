@@ -14,7 +14,7 @@ vi.mock('../portal/PortalProvider', () => ({ usePortal: () => holder.value }))
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 function context(api: Partial<PortalApi>) {
-  holder.value = { api, me: { subject: { coder_user_id: '11111111-1111-4111-8111-111111111111' } } }
+  holder.value = { api, me: { subject: { status: 'active', coder_user_id: '11111111-1111-4111-8111-111111111111' } } }
 }
 
 beforeEach(() => {

@@ -127,8 +127,8 @@ describe('R59 工作区操作', () => {
     await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/额度/)
     expect(log).toHaveLength(0)
   })
-  it('显卡额度变化时拒绝启动，即便集群总量充足', async () => {
-    const { api, views, log } = harness()
+  function gpuHarness() {
+    const { api, views, log, writes } = harness()
     const gpu: WorkspaceImage = { ...image, template_slug: 'lab-gpu-t4', pool: 'gpu-standard', gpu_type_ids: ['tesla-t4-16gb'], max_gpu_cards: 2 }
     api.listWorkspaceImages.mockResolvedValue({ items: [gpu] })
     views['templates/' + id(1)] = { id: id(1), name: gpu.template_slug, active_version_id: id(2) }
@@ -137,11 +137,45 @@ describe('R59 工作区操作', () => {
       getGpuAuthorizations: async () => ({ pools: { 'gpu-standard': { remaining_cards: 1 } } }),
     } as unknown as PortalApi
     const task = { ...spec, typeId: 'tesla-t4-16gb', image: gpu }
+    return { pilot, task, views, log, writes }
+  }
+  it('显卡额度变化时拒绝启动，即便集群总量充足', async () => {
+    const { pilot, task, log } = gpuHarness()
     await expect(createWorkspace(pilot, owner, { ...task, count: 2 })).rejects.toThrow(/GPU 额度/)
     expect(log).toHaveLength(0)
     await createWorkspace(pilot, owner, { ...task, count: 1 })
+    expect(log[0].data).not.toHaveProperty('ttl_ms')
     expect(log[0].data.rich_parameter_values).toContainEqual({ name: 'gpu_count', value: '1' })
     expect(log[0].data.rich_parameter_values).toContainEqual({ name: 'gpu_type_id', value: 'tesla-t4-16gb' })
+  })
+  it('自动停止须本人选择且模板允许，拒绝错误时长和非 GPU 模板', async () => {
+    const { pilot, task, views, log, writes } = gpuHarness()
+    const pick = { ...task, count: 1, autoStopHours: 2 }
+    await expect(createWorkspace(pilot, owner, pick)).rejects.toThrow(/模板暂不支持/)
+    Object.assign(views['templates/' + id(1)] as object, { allow_user_autostop: true })
+    for (const autoStopHours of [-1, 0.1, 9, NaN]) {
+      await expect(createWorkspace(pilot, owner, { ...pick, autoStopHours })).rejects.toThrow(/有效的自动停止/)
+    }
+    await expect(createWorkspace(pilot, owner, { ...spec, autoStopHours: 1 })).rejects.toThrow(/有效的自动停止/)
+    expect(log).toHaveLength(0)
+    const result = await createWorkspace(pilot, owner, pick)
+    expect(result.scheduleUnconfirmed).toBe(true)
+    expect(log).toHaveLength(1)
+    expect(log[0].data.ttl_ms).toBe(7_200_000)
+    writes.mockReturnValueOnce({ ...workspace, latest_build: { ...build, transition: 'start' }, ttl_ms: 7_200_000 })
+    expect((await createWorkspace(pilot, owner, pick)).scheduleUnconfirmed).toBeUndefined()
+  })
+  it('只有运行中且带有有效截止时间的工作区显示预计停止', async () => {
+    const { api, views } = harness()
+    const deadline = '2026-12-24T16:40:10Z'
+    const asOf = async (status: string, date: string) => {
+      views['workspaces?q=owner:me&limit=100'] = { workspaces: [{ ...workspace, latest_build: { ...build, status, deadline: date } }] }
+      return (await listSnapshots(api, owner)).get(workspace.id)?.autoStopAt
+    }
+    expect(await asOf('running', deadline)).toBe(deadline)
+    expect(await asOf('running', '0001-01-01T00:00:00Z')).toBeUndefined()
+    expect(await asOf('stopped', deadline)).toBeUndefined()
+    expect(await asOf('running', 'invalid-date')).toBeUndefined()
   })
   it('清单只匹配本人同名同状态构建，迟到的停止请求不生效', async () => {
     const { api, views, log } = harness()

@@ -9,6 +9,7 @@ import type { WorkspaceImage } from './environments'
 type UserApi = Pick<PortalApi, 'mode' | 'getMe' | 'listWorkspaceImages' | 'getGpuAuthorizations' | 'listGPUTypes'>
 type Intent = 'start' | 'stop' | 'update'
 type Build = {
+  deadline?: string | null
   id: string
   workspace_id: string
   workspace_owner_id: string
@@ -19,6 +20,7 @@ type Build = {
   job: { status: string }
 }
 type Official = {
+  ttl_ms?: number | null
   id: string
   name: string
   owner_id: string
@@ -33,6 +35,7 @@ type Official = {
   last_used_at: string
 }
 export type Snapshot = {
+  autoStopAt?: string
   id: string
   name: string
   owner: string
@@ -58,6 +61,7 @@ export type StartPlan = {
   personalId: string
 }
 export interface NewWorkspace {
+  autoStopHours?: number
   name: string
   image: WorkspaceImage
   cpu: string
@@ -65,7 +69,8 @@ export interface NewWorkspace {
   count: number
   typeId: string
 }
-export type Move = { id: string; build: string; version: string; transition: 'start' | 'stop'; owner: string; name: string }
+export type Move = { id: string; build: string; version: string; transition: 'start' | 'stop'; owner: string; name: string; scheduleUnconfirmed?: boolean }
+export const autoStopOptions = [1, 2, 4, 8] as const
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(value)
 const changed = '工作区已变化，请刷新后再操作。'
@@ -182,6 +187,7 @@ function snapshot(item: Official, owner: string): Snapshot {
     outdated: item.outdated,
     needsUpdate: item.outdated && (item.automatic_updates === 'always' || item.template_require_active_version),
     lastUsed: Date.parse(item.last_used_at) || 0,
+    autoStopAt: b.status === 'running' && b.deadline && Date.parse(b.deadline) > 0 ? b.deadline : undefined,
     canChange: !item.dormant_at && b.job?.status === 'succeeded' && official.includes(item.template_name)
       && ['never', 'always'].includes(item.automatic_updates) && uuid(item.template_active_version_id),
   }
@@ -285,9 +291,10 @@ async function approved(api: UserApi, slug: string, version: string, plan: Start
   const info = await request<{ id: string; template_id: string; job: { status: string }; archived: boolean }>(root, undefined, signal)
   check(info.id === version && uuid(info.template_id) && (!template || template === info.template_id) &&
     !info.archived && info.job?.status === 'succeeded', stale)
-  const published = await request<{ id: string; name: string; active_version_id: string }>('templates/' + info.template_id, undefined, signal)
+  const published = await request<{ id: string; name: string; active_version_id: string; allow_user_autostop?: boolean }>('templates/' + info.template_id, undefined, signal)
   check(published.id === info.template_id && published.name === slug &&
     (plan.personalId || published.active_version_id === version), stale)
+  return published
 }
 
 async function allowStart(api: UserApi, me: Me, plan: StartPlan) {
@@ -332,6 +339,8 @@ export async function changeWorkspace(api: UserApi, owner: string, seen: Snapsho
 
 export async function createWorkspace(api: UserApi, owner: string, spec: NewWorkspace, signal?: AbortSignal) {
   const { image, name, cpu, memory, typeId, count } = spec
+  const hours = spec.autoStopHours ?? 0
+  check(hours === 0 || (image.pool === 'gpu-standard' && autoStopOptions.some(n => hours === n)), '请选择有效的自动停止时间。')
   const personal = image.kind === 'personal'
   const problem = nameProblem(name)
   check(!problem, problem)
@@ -341,7 +350,8 @@ export async function createWorkspace(api: UserApi, owner: string, spec: NewWork
     image.pool === 'gpu-standard' && image.template_slug === 'lab-gpu-t4' && count >= 1 && count <= 2 && typeId === 'tesla-t4-16gb'), unsupported)
   const { me, csrf } = await identity(api, owner, signal)
   const plan = { cpu, memory, typeId, count, environment: image.environment, host: 'auto', personalId: image.personal_image_id ?? '' }
-  await Promise.all([approved(api, image.template_slug, image.template_version_id, plan, undefined, signal), allowStart(api, me, plan)])
+  const [template] = await Promise.all([approved(api, image.template_slug, image.template_version_id, plan, undefined, signal), allowStart(api, me, plan)])
+  check(!hours || template.allow_user_autostop === true, '这个模板暂不支持自动停止，请选择手动停止。')
   const values: Record<string, string> = { cpu, memory, gpu_count: String(count), host: 'auto', environment: image.environment }
   if (typeId) values.gpu_type_id = typeId
   if (personal) {
@@ -352,10 +362,14 @@ export async function createWorkspace(api: UserApi, owner: string, spec: NewWork
     values.personal_image_id = plan.personalId
   }
   const payload = { name, template_version_id: image.template_version_id,
+    ...(hours ? { ttl_ms: hours * 3600000 } : {}),
     rich_parameter_values: Object.entries(values).map(([name, value]) => ({ name, value })) }
   const created = await request<Official>('users/' + owner + '/workspaces', { csrf, payload }, signal)
   check(created.name === name && created.owner_id === owner && created.latest_build, uncertain)
-  return move(created.latest_build, created.id, owner, name, image.template_version_id, 'start')
+  const result = move(created.latest_build, created.id, owner, name, image.template_version_id, 'start')
+  // A successful create must never lead to a duplicate retry if the schedule was not echoed.
+  if (hours && created.ttl_ms !== hours * 3600000) result.scheduleUnconfirmed = true
+  return result
 }
 
 export type VersionBinding = {

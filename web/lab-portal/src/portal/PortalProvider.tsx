@@ -8,6 +8,7 @@ import type { PortalApi } from '../api'
 import { ApiError } from '../api/client'
 import type { Me } from '../api/types'
 import { LoadingPage } from '../components/ui'
+import { useWorkspaceReleases } from '../hooks/useWorkspaceReleases'
 
 interface PortalContextValue {
   api: PortalApi
@@ -16,6 +17,8 @@ interface PortalContextValue {
   loading: boolean
   error: unknown
   reload: () => void
+  noteStop: (id: string) => void
+  releasing?: string[]
   logoutLocal: () => void
   startLogout: () => void
   logoutState: { status: 'idle' | 'pending' | 'error'; stage?: LogoutStage; message?: string }
@@ -286,9 +289,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   const sessionExpired = authExpired || Boolean(me === null && error && (error as { status?: number }).status === 401)
 
+  const refreshBudget = useCallback(() => setNonce(value => value + 1), [])
+  const { noteStop, releasing } = useWorkspaceReleases(guardedApi, me, refreshBudget)
   const value = useMemo<PortalContextValue>(
-    () => ({ api: (guardedApi ?? api)!, env, me, loading, error, reload, logoutLocal, startLogout, logoutState, sessionExpired }),
-    [guardedApi, api, env, me, loading, error, reload, logoutLocal, startLogout, logoutState, sessionExpired],
+    () => ({ api: (guardedApi ?? api)!, env, me, loading, error, reload, logoutLocal, startLogout, logoutState, sessionExpired, noteStop, releasing }),
+    [guardedApi, api, env, me, loading, error, reload, logoutLocal, startLogout, logoutState, sessionExpired, noteStop, releasing],
   )
 
   if (!api || !guardedApi) return <LoadingPage label="正在初始化门户…" />
