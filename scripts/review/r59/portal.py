@@ -33,6 +33,7 @@ if __name__=='__main__':
     parser.add_argument('--user',choices=accounts,default='b')
     parser.add_argument('--widths',nargs='+',type=int,default=[1360,390])
     parser.add_argument('--pages',nargs='+')
+    parser.add_argument('--example-revision',default='HEAD',help='Git revision for the student example download')
     parser.add_argument('--label',default='live')
     parser.add_argument('--dark',action='store_true')
     parser.add_argument('--scale',type=float,choices=[.6,.75,1],default=1)

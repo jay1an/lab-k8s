@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronDown, Download, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -28,22 +29,30 @@ function Example({command}:{command:string}) {
 const exampleUrl = 'data:text/plain;charset=utf-8,' + encodeURIComponent(exampleScript)
 
 function TrainingGuide({ exchangeUrl }: { exchangeUrl?: string }) {
+  const [workspace, setWorkspace] = useState(false)
+  const fromCloud = !!exchangeUrl && !workspace
   return <>
-    <p>用 PyTorch 拟合一条直线。示例自带数据，跑完后能在日志里看到误差和模型文件的位置。</p>
+    <p>用 PyTorch 拟合一条直线。示例会生成训练数据，日志里可以看到误差逐步下降。</p>
     <div className="help-example">
       <a className="btn btn-small btn-secondary" href={exampleUrl} download="train.py">
         <Download aria-hidden="true" />下载 train.py
       </a>
       <CopyButton label="复制代码" value={exampleScript} />
     </div>
-    {exchangeUrl && <p><strong>从网盘提交</strong>　在
-      <a href={exchangeUrl} target="_blank" rel="noopener noreferrer">我的实验文件</a>
-      新建文件夹，上传脚本。打开<Link to="/training/new">新建 GPU 任务</Link>，点“从网盘选”，选择这个文件夹。</p>}
-    <p><strong>从工作区提交</strong>　把脚本保存为 <code>train.py</code>，在同一目录运行下面的命令，再打开终端给出的链接确认。</p>
-    <Example command="lab train python train.py --epochs 20" />
-    {!exchangeUrl && <p>也可以在<Link to="/training/new">新建 GPU 任务</Link>里指定个人盘的项目目录。</p>}
-    <p>提交后可以停止 CPU 工作区。训练结束自动释放显卡，在<Link to="/training">GPU 任务</Link>查看日志和结果目录。需要逐行调试时可<Link to="/workspaces/new?pool=gpu-standard">创建 GPU 工作区</Link>。</p>
-    <p>换成自己的项目时，额外依赖写入 <code>requirements.txt</code>。数据在项目的 <code>data</code> 里时，选“项目内”并填 <code>data</code>，脚本可沿用原相对路径。请勿在命令中填写密码或密钥。</p>
+    {exchangeUrl && <div className="help-method" role="group" aria-label="提交方式">
+      <button type="button" aria-pressed={fromCloud} onClick={() => setWorkspace(false)}>从网盘提交</button>
+      <button type="button" aria-pressed={!fromCloud} onClick={() => setWorkspace(true)}>从工作区提交</button>
+    </div>}
+    {fromCloud ? <ol>
+      <li>在<a href={exchangeUrl} target="_blank" rel="noopener noreferrer">我的实验文件</a>新建空文件夹，上传 <code>train.py</code>。</li>
+      <li>打开<Link to="/training/new">新建 GPU 任务</Link>，点“从网盘选”，选择这个文件夹。</li>
+      <li>保留默认命令 <code>python train.py</code>，确认额度后提交。全程无需启动工作区。</li>
+    </ol> : <>
+      <p>把脚本保存为个人盘项目里的 <code>train.py</code>。在项目目录运行下面的命令，用终端返回的链接确认提交。</p>
+      <Example command="lab train python train.py --epochs 20" />
+      <p>旧工作区也可直接<Link to="/training/new">新建 GPU 任务</Link>。提交后可停 CPU 工作区。</p>
+    </>}
+    <p>任务结束会释放显卡。在<Link to="/training">GPU 任务</Link>里打开结果目录，模型保存在 <code>outputs/</code>。</p>
   </>
 }
 
@@ -55,9 +64,14 @@ export function GuidePage() {
   const showTraining = training.enabled && search.get('topic') === 'training'
   const exchangeUrl = cloud.enabled && training.exchange && !!access?.exchange_bytes
     ? cloudFilesUrl(cloud, true) : undefined
+  const tutorial = training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
+    <TrainingGuide exchangeUrl={exchangeUrl} />
+  </Question>
   return <div className="desk help">
-    <PageHeader title="使用指南" actions={<Link className="btn btn-primary" to="/workspaces/new?pool=cpu">创建工作区</Link>} />
+    <PageHeader title="使用指南" actions={!showTraining &&
+      <Link className="btn btn-primary" to="/workspaces/new?pool=cpu">创建工作区</Link>} />
     <section aria-label="常用操作" className="desk-panel">
+      {showTraining && tutorial}
       <Question title="第一次使用工作区" icon={Terminal} initial={!showTraining}>
         <p>在实验室内网或 Tailscale 上，用同一个实验室账号登录门户、Coder 和网盘。</p>
         <ol>
@@ -82,8 +96,11 @@ export function GuidePage() {
           {access?.datasets && <>工作区可从 <code>/datasets</code> 读取数据集。</>}
           {access?.models && <>模型保存在 <code>/models</code>。</>}</p>}
       </Question>
-      {training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
-        <TrainingGuide exchangeUrl={exchangeUrl} />
+      {!showTraining && tutorial}
+      {training.enabled && <Question title="训练自己的项目" icon={FolderOpen}>
+        <p>额外依赖写入 <code>requirements.txt</code>，提交时勾选安装依赖。请勿在命令中填写密码或密钥。</p>
+        <p>数据在项目的 <code>data</code> 里时，选“项目内”并填 <code>data</code>。脚本可沿用原相对路径，数据只读且无需复制。</p>
+        <p>需要逐行调试时可<Link to="/workspaces/new?pool=gpu-standard">创建 GPU 工作区</Link>。</p>
       </Question>}
     </section>
   </div>

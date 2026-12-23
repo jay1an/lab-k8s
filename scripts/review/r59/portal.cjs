@@ -1,6 +1,6 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
-const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens,scale} = JSON.parse(fs.readFileSync(0,'utf8'))
+const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens,scale,example_revision} = JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
 const student={home:'',work:'workspaces',new:'workspaces/new',env:'environments',resources:'resources',storage:'storage',
   requests:'requests',apply:'requests/new?pool=gpu-standard',grants:'grants',guide:'guide',image:'environments/request'}
@@ -9,6 +9,7 @@ const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grant
 const routes={...student,...(user==='admin'? admin:member)}
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
+if(user==='qa'&&pages?.includes('example'))routes.example='guide?topic=training'
 if(user==='qa'&&pages?.includes('completion')){
   const {last,tasks}=JSON.parse(fs.readFileSync('target/r71/trial.json','utf8'))
   assert(/^[a-f0-9-]{36}$/.test(last)&&tasks[last]==='ok')
@@ -211,6 +212,7 @@ async function run(){
           assert.equal(await page.getByRole('button',{name:'提交申请'}).count(),0)
           assert.equal(await page.getByRole('link',{name:'创建工作区',exact:true}).getAttribute('href'),'/lab/workspaces/new?pool=cpu')
         }
+        if(key==='example') await require('../r71/guide.cjs')(page,example_revision)
         if(key==='guide') {
           await page.getByText('第一次使用工作区',{exact:true}).waitFor()
           const help=page.locator('main .help')
@@ -219,6 +221,8 @@ async function run(){
           if(user!=='admin'){
             await help.getByText('/exchange',{exact:true}).waitFor()
             await help.getByText('让 GPU 在后台跑训练',{exact:true}).click()
+            const workspace=help.getByRole('button',{name:'从工作区提交'})
+            if(await workspace.count())await workspace.click()
             await help.getByText('lab train python train.py --epochs 20',{exact:true}).waitFor()
             assert.equal(await help.getByText('/datasets',{exact:true}).count(),user==='qa'?0:1)
           }else{

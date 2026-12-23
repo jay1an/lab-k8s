@@ -15,7 +15,6 @@ import { OverviewPage } from './pages/OverviewPage'
 import { StoragePage } from './pages/StoragePage'
 import { ResourcesPage } from './pages/ResourcesPage'
 import { WorkspacesPage } from './pages/WorkspacesPage'
-import { GuidePage } from './pages/GuidePage'
 import { WorkspaceCreatePage } from './pages/WorkspaceCreatePage'
 import { SignedOutPage } from './pages/SignedOutPage'
 import { SignInPage } from './pages/SignInPage'
@@ -35,6 +34,7 @@ function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>
   })
 }
 
+const GuidePage = lazyPage(() => import('./pages/GuidePage'), 'GuidePage')
 const management = () => import('./pages/groups/management')
 const AdminApprovalsPage = lazyPage(management, 'AdminApprovalsPage')
 const AdminUsersPage = lazyPage(management, 'AdminUsersPage')
