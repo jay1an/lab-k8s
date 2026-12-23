@@ -108,7 +108,7 @@ for name, (old,new,files) in plan.items():
     a,b=parent/name,dest/name
     live = digest(a)
     if not files:
-        require(live==old==new,'portal return link changed')
+        require(live==old==new,'companion app changed '+name)
         print(name,'unchanged',len(old))
         continue
     if mode=='stage' and not os.path.lexists(b):
@@ -166,8 +166,8 @@ def current():
     return pod['metadata']['uid']
 
 
-def apply(mode, payload):
-    subprocess.run(app+['python3','-IB','-c',operation,mode,release[:12]],
+def apply(mode, payload, *, revision=release):
+    subprocess.run(app+['python3','-IB','-c',operation,mode,revision[:12]],
                    input=payload, check=True,timeout=50)
     if mode in ('switch','restore'):
         subprocess.run(app+['php','occ','config:app:set','theming','cachebuster','--value='+str(int(time.time()))],
