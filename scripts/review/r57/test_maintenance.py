@@ -8,7 +8,7 @@ import time
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'operations/r57'))
 import maintenance as m
 h=m.host
@@ -119,14 +119,100 @@ class Maintenance(unittest.TestCase):
         def active(name,action):
             self.assertIn(name,opened)
             return name.encode()
-        with patch.object(m.sp,'run',side_effect=window),patch.object(m,'request',side_effect=active):
+        with tempfile.TemporaryDirectory() as d,patch.object(m,'base',Path(d)), \
+             patch.object(m,'windows',return_value=opened),patch.object(m,'token',return_value=n), \
+             patch.object(m.sp,'run',side_effect=window),patch.object(m,'request',side_effect=active):
             m.connect_all()
         self.assertEqual(opened,list(m.nodes))
 
     def test_failed_login(self):
-        with patch.object(m.sp,'run'),patch.object(m.sp,'check_output',return_value='preflight'), \
+        with patch.object(m,'token',return_value=n),patch.object(m.sp,'run'), \
+             patch.object(m.sp,'check_output',return_value='preflight'), \
              patch.object(m,'request',side_effect=OSError),self.assertRaises(RuntimeError):
             m.connect_all()
+
+    def test_authentication_has_no_forwarded_requests(self):
+        name='lab-t4-01'
+        with tempfile.TemporaryDirectory() as d,patch.object(m,'base',Path(d)), \
+             patch.object(m,'token',return_value=n),patch.dict(os.environ,TMUX_PANE='%3'), \
+             patch.object(m.sp,'check_output',side_effect=['',h.ready_title(name,'lab-r57-'+n)]), \
+             patch.object(m.time,'sleep'),patch.object(m.socket,'socket') as channel:
+            m.waiting(name,n).touch()
+            for action in ('status','check','close'):
+                with self.assertRaises(ConnectionError):
+                    m.request(name,action)
+            channel.assert_not_called()
+            m.await_listener(name,n,Mock(poll=Mock(return_value=None)))
+            self.assertFalse(m.waiting(name,n).exists())
+
+    def test_resume_skips_connected_hosts(self):
+        opened=['lab-control-01','lab-control-02']
+        def start_window(cmd,**kw):
+            if 'new-window' in cmd:
+                self.assertNotIn(cmd[-1],opened)
+                opened.append(cmd[-1])
+        with tempfile.TemporaryDirectory() as d,patch.object(m,'base',Path(d)), \
+             patch.object(m,'token',return_value=n),patch.object(m,'windows',return_value=opened), \
+             patch.object(m.sp,'run',side_effect=start_window),patch.object(m,'request',side_effect=lambda name,action:name.encode()):
+            m.connect_all()
+        self.assertEqual(opened,list(m.nodes))
+
+    def test_stale_forward_only(self):
+        name='lab-t4-01'
+        with tempfile.TemporaryDirectory() as d,patch.object(m,'base',Path(d)):
+            path=Path(m.channel(name,n))
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(str(path))
+                listener.listen()
+                with self.assertRaises(RuntimeError):
+                    m.clear_disconnected(name,n)
+                self.assertTrue(path.exists())
+            m.clear_disconnected(name,n)
+            self.assertFalse(path.exists())
+            path.touch()
+            with self.assertRaises(RuntimeError):
+                m.clear_disconnected(name,n)
+            self.assertTrue(path.exists())
+
+    def test_version_pinned_to_exact_script(self):
+        with patch.object(h,'PROBE',m.probe_source()),patch.object(m,'request',
+                side_effect=lambda name,key:h.dispatch(name,'lab-r57-'+n,key,None)):
+            self.assertTrue(m.current_probe())
+            with patch.object(h,'PROBE','old version'):
+                self.assertFalse(m.current_probe())
+
+    def test_skip_refresh_or_keep_when_not_interactive(self):
+        with patch.object(m,'windows',return_value=list(m.nodes)),patch.object(m,'request') as request:
+            with patch.object(m,'current_probe',return_value=True):
+                m.refresh_if_needed()
+            with patch.object(m,'current_probe',return_value=False), \
+                 patch.object(m.sys.stdin,'isatty',return_value=False),self.assertRaises(SystemExit):
+                m.refresh_if_needed()
+            request.assert_not_called()
+
+    def test_refresh_one_when_idle(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(m,'root',Path(d)), \
+             patch.object(m,'current_probe',return_value=False),patch.object(m.sys.stdin,'isatty',return_value=True), \
+             patch.object(m,'request',return_value=b'closed') as request:
+            path=m.root/'target/r57-live/cpu01/runner.lock'
+            path.parent.mkdir(parents=True)
+            with path.open('a') as active,patch.object(m,'windows',return_value=list(m.nodes)):
+                m.fcntl.flock(active,m.fcntl.LOCK_EX)
+                with self.assertRaises(SystemExit):
+                    m.refresh_if_needed()
+                request.assert_not_called()
+            with patch.object(m,'windows',side_effect=[list(m.nodes),list(m.nodes),list(m.nodes)[1:]]):
+                m.refresh_if_needed()
+            request.assert_called_once_with(m.local,'close')
+
+    def test_busy_probe_is_reported_separately(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(m,'base',Path(d)), \
+             patch.object(m,'connect_all'),patch.object(m,'request',return_value=b'ok'), \
+             patch.object(m.sp,'run',return_value=m.sp.CompletedProcess([],75)):
+            m.preflight()
+            output=(Path(d)/'preflight.log').read_text()
+            self.assertIn('Pilot already running',output)
+            self.assertNotIn('pilot exit',output)
 
     def test_preflight(self):
         with tempfile.TemporaryDirectory() as d,patch.object(m,'base',Path(d)), \

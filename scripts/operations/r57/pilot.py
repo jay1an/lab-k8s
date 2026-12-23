@@ -144,6 +144,25 @@ def upload(api):
         time.sleep(2)
     sys.exit('static validation still pending')
 
+def report_checks(path):
+    """Only report known boolean checks from the isolated probe."""
+    if not path.is_file() or path.stat().st_size>8192:
+        return
+    try:
+        rows=[line.split(':',1)[1] for line in path.read_text().splitlines()
+              if line.startswith('R57_PROBE_JSON:')]
+        if len(rows)!=1:
+            return
+        result=json.loads(rows[0])
+        checks=result['checks']
+        keys=('shell','python','pip','venv','coder_tini')
+        if isinstance(checks,dict):
+            print('CPU runtime checks', {k:checks.get(k) is True for k in keys},
+                  'Jupyter',result.get('jupyter') is True)
+    except (ValueError,KeyError,TypeError,OSError):
+        return
+
+
 def probe(api,path,env,read,lease,execute):
     item=api(path)
     require(item['id']=='9e51f69c-f8f8-4299-91a6-53177352001b' and item['digest']==pin,'unexpected pilot image')
@@ -193,7 +212,15 @@ case "$3 $4" in
 esac
 echo "$SECONDS start $3 $4" >> "{d}/steps"
 rc=0
-/usr/bin/timeout --foreground -k 4 48 {shlex.join(cleanup.SUDO)} "$@" </dev/null 2>>"{d}/errors" || rc=$?
+run_probe_command() {{
+    /usr/bin/timeout --foreground -k 4 48 {shlex.join(cleanup.SUDO)} "$@" </dev/null 2>>"{d}/errors"
+}}
+if [[ $3 == run ]]; then
+    run_probe_command "$@" > "{d}/probe-result" || rc=$?
+    /usr/bin/cat "{d}/probe-result"
+else
+    run_probe_command "$@" || rc=$?
+fi
 echo "$SECONDS seconds $3 $4 exit=$rc" >> "{d}/steps"
 exit "$rc"
 ''',True)
@@ -253,6 +280,7 @@ exit "$rc"
                     'probe incomplete; approval blocked')
         finally:
             original=sys.exc_info()[1]
+            report_checks(d/'probe-result')
             if (d/'steps').exists(): print((d/'steps').read_text().strip())
             if (d/'errors').exists():print((d/'errors').read_text()[-400:])
             try:
@@ -265,7 +293,13 @@ exit "$rc"
 
 def main():
     lock=(state/'runner.lock').open('a')
-    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    try:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:
+        if sys.argv[1:]==['--probe'] and os.environ.get('LAB_R57_CONSOLE'):
+            print('Pilot already running. No second probe started.')
+            return 75
+        raise
     require(os.geteuid()!=0,'Run as jay1an after sudo -v')
     require(sys.argv[1:] in (['--upload'],['--check'],['--retry'],['--probe']),'expected --upload, --check, --retry or --probe')
     require(w.a['username']==student and w.a['coder_user_id']==w.b['coder_uuid'],'pilot drift')
@@ -279,4 +313,4 @@ def main():
             if sys.argv[1]!='--upload':
                 probe(api,path,env,read,lease,sys.argv[1]=='--probe')
 
-if __name__=='__main__': main()
+if __name__=='__main__': sys.exit(main())

@@ -86,6 +86,8 @@ def dispatch(host, ns, action, conn):
         return inspect(host)
     if host != 'lab-control-01':
         raise ValueError('read-only host')
+    if action == 'probe-version':
+        return hashlib.sha256(PROBE.encode()).hexdigest().encode()
     for i, candidate in enumerate(slots(ns)):
         if action.startswith(str(i)+'/'):
             ns,action=candidate,action[2:]
@@ -142,6 +144,10 @@ def serve(host, nonce):
     listen(host,ns,path,uid)
 
 
+def ready_title(host, ns):
+    return 'R57-ready-'+host+'-'+ns
+
+
 def listen(host,ns,path,uid):
     with socket.socket(socket.AF_UNIX) as server:
         server.bind(str(path))
@@ -149,6 +155,10 @@ def listen(host,ns,path,uid):
             path.chmod(0o600)
             os.chown(path,uid,-1)
             server.listen(4)
+            # A terminal title is an availability hint only. The client still
+            # checks the authenticated socket's actual host before advancing.
+            if sys.stdout.isatty():
+                print('\033]2;'+ready_title(host,ns)+'\007',end='',flush=True)
             print(host,'R57 session active. Ctrl+C to end this host.',flush=True)
             server.settimeout(10)
             last=time.monotonic()

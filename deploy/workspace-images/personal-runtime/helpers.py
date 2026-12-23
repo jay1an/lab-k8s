@@ -13,7 +13,33 @@ except ImportError:
 
 PROBE_SCRIPT = r'''sh_ok=false; command -v /bin/sh >/dev/null 2>&1 && sh_ok=true
 py=false; pip=false; venv=false; tini=false; jup=false; cuda=false; torch=false; cuda_compute=false
-if command -v python3 >/dev/null 2>&1; then py=true; python3 -m pip --version >/dev/null 2>&1 && pip=true; python3 -m venv --help >/dev/null 2>&1 && venv=true; python3 -c "import torch; print(torch.__version__)" >/dev/null 2>&1 && torch=true; python3 -c "import torch; assert torch.cuda.is_available(); x=torch.tensor([1.0],device='cuda'); assert (x+1).item()==2.0" >/dev/null 2>&1 && cuda_compute=true; fi
+if command -v python3 >/dev/null 2>&1; then
+    py=true
+    # PATH can select the Jupyter server venv. Students install packages
+    # into a new venv created with the underlying image interpreter.
+    capability=$(python3 -IB - 2>/dev/null <<'R57_VENV'
+import os, pathlib, subprocess, sys, tempfile
+base = getattr(sys, "_base_executable", None) or sys.executable
+env = dict(os.environ, PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1",
+           PYTHONNOUSERSITE="1", PIP_NO_CACHE_DIR="1", PIP_CONFIG_FILE=os.devnull)
+with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+    subprocess.run([base, "-m", "venv", folder], env=env, check=True,
+                   stdout=subprocess.DEVNULL, timeout=22)
+    python = pathlib.Path(folder)/"bin"/"python"
+    pip = subprocess.run([python, "-m", "pip", "--version"], env=env,
+                         stdout=subprocess.PIPE, text=True, timeout=8)
+    valid = (pip.returncode==0 and pip.stdout.startswith("pip ") and
+             " from "+folder+"/" in pip.stdout and (python.parent/"pip").is_file())
+print("pip" if valid else "venv")
+R57_VENV
+    ) || capability=failed
+    case "$capability" in
+        pip) venv=true; pip=true ;;
+        venv) venv=true ;;
+    esac
+    python3 -c "import torch; print(torch.__version__)" >/dev/null 2>&1 && torch=true
+    python3 -c "import torch; assert torch.cuda.is_available(); x=torch.tensor([1.0],device='cuda'); assert (x+1).item()==2.0" >/dev/null 2>&1 && cuda_compute=true
+fi
 command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 && cuda=true
 test -x /usr/bin/tini && tini=true
 test -d /opt/jupyterlab && jup=true

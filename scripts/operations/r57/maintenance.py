@@ -1,6 +1,8 @@
 #!/usr/bin/python3 -IB
 """Project-scoped foreground consoles. No saved password, keys, sudoers or boot service."""
 import ast
+import errno
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -27,7 +29,7 @@ ssh=['/usr/bin/ssh','-tt','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=
 
 def probe_source():
     data=(root/'deploy/workspace-images/personal-runtime/helpers.py').read_bytes()
-    if hashlib.sha256(data).hexdigest()!='884dd08f6ea82e4dc3206cd231403fe755ac38ebd2d16f0d9ddfe9709a90f4f8':
+    if hashlib.sha256(data).hexdigest()!='3d2c59d08897597ad2fff1f08e891db40056e1197d916afaab05fb5a28506c8a':
         raise ValueError('review changed probe first')
     assignment,=[n for n in ast.parse(data).body if isinstance(n,ast.Assign)
                  and getattr(n.targets[0],'id',None)=='PROBE_SCRIPT']
@@ -56,10 +58,17 @@ def launch(name,n):
         'test "$(hostname -s)" = '+name+' && exec '+shlex.join(command)]
 
 
+def waiting(name,n):
+    return base/('waiting-'+name+'-'+n)
+
+
 def request(name,action,archive=None):
+    n=token()
+    if name!=local and waiting(name,n).exists():
+        raise ConnectionError('waiting for host authentication')
     with socket.socket(socket.AF_UNIX) as conn:
-        conn.settimeout(5 if action in ('status','close') else 370)
-        conn.connect(channel(name,token()))
+        conn.settimeout(5 if action in ('status','close','probe-version') else 370)
+        conn.connect(channel(name,n))
         conn.sendall(action.encode()+b'\n')
         if archive:
             with archive.open('rb') as f:
@@ -88,12 +97,22 @@ def ctr(args):
 def status():
     active=set()
     for name in nodes:
+        label='offline'
         try:
             if request(name,'status').decode()==name:
                 active.add(name)
+                label='active'
+        except TimeoutError:
+            label='busy or not responding'
         except (OSError,RuntimeError):
             pass
-        print(name,'active' if name in active else 'offline')
+        if (base/'id').exists() and waiting(name,token()).exists():
+            try:
+                if name in windows():
+                    label='waiting for authentication'
+            except sp.CalledProcessError:
+                pass
+        print(name,label)
     return active
 
 
@@ -115,19 +134,85 @@ def start():
     attach()
 
 
+def windows():
+    return sp.check_output(tmux+['list-windows','-t','r57','-F','#{window_name}'],text=True,stderr=sp.DEVNULL).splitlines()
+
+
+def current_probe():
+    expected=hashlib.sha256(probe_source().encode()).hexdigest().encode()
+    try:
+        return request(local,'probe-version')==expected
+    except RuntimeError as exc:
+        # First-release consoles have no version verb.
+        if str(exc)!="operation failed: b'ValueError'":
+            raise
+        return False
+
+
+def refresh_if_needed():
+    if local not in windows() or current_probe():
+        return
+    if not sys.stdin.isatty():
+        raise SystemExit('Run --resume from the 01 terminal to load the reviewed probe')
+    with (root/'target/r57-live/cpu01/runner.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Pilot busy. Keeping all sessions.')
+        if len(set(windows()) & set(nodes))<2:
+            raise SystemExit('Only one console remains. Reconnect another host before refreshing.')
+        print('仅更新 01 的镜像检查程序，其他三台保持连接。请在 01 窗口按提示完成 sudo 认证。',flush=True)
+        if request(local,'close')!=b'closed':
+            raise RuntimeError('local console did not close')
+        for _ in range(50):
+            if local not in windows():
+                return
+            time.sleep(.1)
+        raise RuntimeError('waiting for previous 01 console to exit')
+
+
+def resume():
+    token()
+    if 'preflight' in windows():
+        raise SystemExit('A connection check is already running')
+    refresh_if_needed()
+    sp.run(tmux+['new-window','-t','r57:','-n','preflight',sys.executable,'-IBu',
+                 str(Path(__file__).resolve()),'--preflight'],check=True)
+    if not sp.check_output(tmux+['list-clients','-t','r57']).strip():
+        attach()
+
+
+def clear_disconnected(name,n):
+    # OpenSSH may leave the local forwarding socket after an interrupted login.
+    path=Path(channel(name,n))
+    if name==local or not os.path.lexists(path):
+        return
+    if path.is_symlink() or not path.is_socket() or path.stat().st_uid!=os.getuid():
+        raise RuntimeError('unexpected forwarding path')
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(2)
+        if client.connect_ex(str(path))!=errno.ECONNREFUSED:
+            raise RuntimeError('previous forwarding socket may be active')
+    path.unlink()
+
+
 def connect_all():
     # Only one login prompt at a time. Never read a terminal or send keystrokes.
+    n=token()
     for name in nodes:
-        cmd=[sys.executable,'-IBu',str(Path(__file__).resolve()),'--console',name]
-        sp.run(tmux+['new-window','-t','r57:','-n',name,*cmd],check=True)
+        if name not in windows():
+            clear_disconnected(name,n)
+            if name!=local:
+                waiting(name,n).touch(mode=0o600)
+            cmd=[sys.executable,'-IBu',str(Path(__file__).resolve()),'--console',name]
+            sp.run(tmux+['new-window','-t','r57:','-n',name,*cmd],check=True)
         while True:
             try:
                 if request(name,'status').decode()==name:
                     break
             except (OSError,RuntimeError):
                 pass
-            windows=sp.check_output(tmux+['list-windows','-t','r57','-F','#{window_name}'],text=True)
-            if name not in windows.splitlines():
+            if name not in windows():
                 raise RuntimeError(name+' disconnected before verification')
             time.sleep(2)
     sp.run(tmux+['select-window','-t','r57:preflight'],check=True)
@@ -144,10 +229,13 @@ def preflight():
                 print(name,request(name,'check').decode().strip(),file=log,flush=True)
             result=sp.run([sys.executable,'-IBu',str(Path(__file__).resolve()),'--probe'],
                           stdout=log,stderr=sp.STDOUT)
-            print('pilot exit',result.returncode,file=log,flush=True)
+            if result.returncode==75:
+                print('Pilot already running. No second probe started.',file=log,flush=True)
+            else:
+                print('pilot exit',result.returncode,file=log,flush=True)
         except (OSError,RuntimeError,sp.SubprocessError) as e:
             print('Preflight stopped',str(e)[:160],file=log,flush=True)
-            print('检查中止，请用 --status 查看连接状态。可用 --stop 关闭本次连接后重新开始。',flush=True)
+            print('检查中止，请用 --status 查看状态，--resume 继续连接剩余主机。',flush=True)
             return
 
 
@@ -174,11 +262,26 @@ def stop():
         raise SystemExit('Some consoles are still accepting requests')
     for name in nodes:
         if name!=local:
+            waiting(name,n).unlink(missing_ok=True)
             Path(channel(name,n)).unlink(missing_ok=True)
     (base/'id').unlink()
     if closed!=set(nodes):
         raise SystemExit('No reachable project sessions. Closure not confirmed on '+', '.join(sorted(set(nodes)-closed)))
     print('PASS four close acknowledgements, all project consoles offline')
+
+
+def await_listener(name,n,child):
+    # SSH binds its local socket before remote sudo has even prompted. Do not
+    # open forwarding channels until the remote listener announces readiness.
+    if name==local:
+        return
+    while child.poll() is None:
+        title=sp.check_output(tmux+['display-message','-p','-t',os.environ['TMUX_PANE'],
+                                    '#{pane_title}'],text=True).strip()
+        if title==host.ready_title(name,'lab-r57-'+n):
+            waiting(name,n).unlink(missing_ok=True)
+            return
+        time.sleep(.4)
 
 
 def main(args):
@@ -190,6 +293,8 @@ def main(args):
         raise SystemExit('unsafe console directory')
     if args==['--start']:
         start()
+    elif args==['--resume']:
+        resume()
     elif args==['--attach']:
         attach()
     elif args==['--stop']:
@@ -198,17 +303,22 @@ def main(args):
         else:
             print('No window record')
     elif args==['--status']:
-        status()
+        active=status()
+        if local in active and not current_probe():
+            print('01 仍在使用旧版检查程序，请在 01 终端用 --resume 更新。')
         report=base/'preflight.log'
         if report.exists():
+            print('最近一次自动预检记录')
             for line in report.read_text(errors='replace').splitlines():
-                if line.startswith(('lab-control-', 'lab-t4-', 'PASS ', 'CPU status', 'pilot exit','Preflight stopped')):
+                if line.startswith(('lab-control-', 'lab-t4-', 'PASS ', 'CPU status','CPU runtime checks','pilot exit','Pilot already running','Preflight stopped')):
                     print(line[:200])
     elif len(args)==2 and args[0]=='--console' and args[1] in nodes:
         print(args[1], '· 请按系统提示认证，通过后自动进入下一步。',flush=True)
-        cmd=launch(args[1],token())
+        n=token()
+        cmd=launch(args[1],n)
         # Maintain liveness while this specific foreground console is running.
         with sp.Popen(cmd) as child:
+            await_listener(args[1],n,child)
             while child.poll() is None:
                 try:
                     child.wait(timeout=15)
@@ -229,10 +339,12 @@ def main(args):
     elif args==['--probe']:
         if request(local,'status').decode()!=local:
             raise SystemExit('01 offline')
+        if not current_probe():
+            raise SystemExit('Run --resume to load the updated 01 probe')
         env=dict(os.environ,LAB_R57_CONSOLE=token())
         os.execve(sys.executable,[sys.executable,'-IBu',str(here/'pilot.py'),'--probe'],env)
     else:
-        raise SystemExit('--start | --attach | --status | --check | --probe | --stop')
+        raise SystemExit('--start | --resume | --attach | --status | --check | --probe | --stop')
 
 
 if __name__=='__main__':
