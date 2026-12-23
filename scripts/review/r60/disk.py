@@ -1,5 +1,6 @@
 """Short-lived RWX timing trial. Only dynamically provisioned blank claims, no user mounts."""
 import argparse
+from contextlib import contextmanager
 import json
 import secrets
 import subprocess
@@ -111,9 +112,8 @@ def mark(vol):
     return share.get('status',{}).get('state'),details.get('uid','')[:10],bool(details.get('deletionTimestamp')),types
 
 
-def experiment(node,move):
-    target=NODES[1-NODES.index(node)] if move else node
-    print('disposable',ns,'compute',node,'to',target,'no mounts inside helper')
+@contextmanager
+def blank_volume(capacity="128Mi"):
     sc=space=vol=None
     try:
         check(subprocess.check_output(['kubectl','config','current-context'],text=True).strip()==ctx,'wrong context')
@@ -124,12 +124,25 @@ def experiment(node,move):
         sc=created('StorageClass',ns,api='storage.k8s.io/v1',provisioner='driver.longhorn.io',
                    parameters=params,reclaimPolicy='Delete',volumeBindingMode='Immediate')
         claim=created('PersistentVolumeClaim','blank',dict(storageClassName=ns,accessModes=['ReadWriteMany'],
-                        resources={'requests':{'storage':'128Mi'}}))
+                        resources={'requests':{'storage':capacity}}))
         vol=wait_until(lambda:get('pvc','blank')['spec'].get('volumeName'),35)
         pv=get('pv',vol,None)
         check(pv['spec']['claimRef']['uid']==claim['uid'] and pv['spec']['persistentVolumeReclaimPolicy']=='Delete'
               and pv['spec']['storageClassName']==ns and pv['spec']['csi']['driver']=='driver.longhorn.io','expected ephemeral binding')
         print('new volume',vol)
+        yield vol
+    finally:
+        if space:remove('namespace',space,None)
+        if sc:remove('storageclass',sc,None)
+        if vol:
+            wait_until(lambda:not get('pv',vol,None) and not get('volume.longhorn.io',vol,'longhorn-system'),100)
+            print('PASS PV and Longhorn resources gone')
+
+
+def experiment(node,move):
+    target=NODES[1-NODES.index(node)] if move else node
+    print('disposable',ns,'compute',node,'to',target,'no mounts inside helper')
+    with blank_volume() as vol:
         owner=pod('client',node)
         prior=mark(vol)
         check(prior[0]=='running' and prior[1] and not prior[2],'not running')
@@ -156,12 +169,6 @@ def experiment(node,move):
         remove('pod',nxt,wait=False)
         wait_until(lambda:mark(vol)[0]=='stopped',110)
         print('PASS natural cleanup of the empty test volume, reuse',stable)
-    finally:
-        if space:remove('namespace',space,None)
-        if sc:remove('storageclass',sc,None)
-        if vol:
-            wait_until(lambda:not get('pv',vol,None) and not get('volume.longhorn.io',vol,'longhorn-system'),100)
-            print('PASS PV and Longhorn resources gone')
 
 
 if __name__=='__main__':
