@@ -12,9 +12,17 @@ class Prerequisites(unittest.TestCase):
     def test_pinned_release_order_and_downgrade(self):
         states = versions.STATES
         self.assertEqual(versions.transition('stable', 'daily'), 'lab-runtime')
-        self.assertEqual(versions.transition('daily', 'paused'), 'lab-policy')
+        self.assertEqual(versions.transition('daily', 'workspace'), 'lab-runtime')
+        self.assertEqual(versions.transition('daily-paused', 'paused'), 'lab-runtime')
+        self.assertEqual(versions.transition('workspace', 'paused'), 'lab-policy')
+        self.assertEqual(versions.transition('daily', 'daily-paused'), 'lab-policy')
         self.assertTrue(versions.requires_empty_roster(states['daily'], states['stable']))
-        self.assertFalse(versions.requires_empty_roster(states['daily'], states['paused']))
+        self.assertFalse(versions.requires_empty_roster(states['workspace'], states['daily']))
+        self.assertFalse(versions.requires_empty_roster(states['workspace'], states['paused']))
+        self.assertTrue(all(states[name].daily_homes and states[name].manages_students
+                            for name in ('workspace', 'daily', 'paused', 'daily-paused')))
+        with self.assertRaises(ValueError):
+            versions.transition('workspace', 'daily-paused')
         self.assertTrue(versions.requires_empty_roster(states['student-api'], states['student-runtime']))
         with self.assertRaises(ValueError):
             versions.transition('daily', 'initial')

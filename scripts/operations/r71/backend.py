@@ -16,7 +16,7 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
 import readiness
-from versions import (CATALOG, DAILY_CONTROLLER, ENROLL, FLAG, MANAGED, STATES, STUDENT_API,
+from versions import (CATALOG, ENROLL, FLAG, MANAGED, STATES, STUDENT_API,
                       TEMPLATES, requires_empty_roster, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
@@ -179,7 +179,7 @@ def verify(name, baseline):
     state = STATES[name]
     templates = both()
     require(step(templates) == name, 'unexpected release')
-    if state.controller == DAILY_CONTROLLER and state.enrollment:
+    if state.daily_homes and state.enrollment:
         verify_daily(templates[runtime])
     if state.enrollment:
         enrollment_ready(templates)
@@ -226,7 +226,7 @@ def run(action, target):
     old = templates[app]
     left, right = STATES[start], STATES[target]
     previous, upcoming = left.binary(app), right.binary(app)
-    if right.controller == DAILY_CONTROLLER and right.enrollment:
+    if right.daily_homes and right.enrollment:
         verify_daily(templates[runtime])
     if right.enrollment:
         enrollment_ready(templates)

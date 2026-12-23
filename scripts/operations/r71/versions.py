@@ -35,7 +35,11 @@ class State:
 
     @property
     def manages_students(self):
-        return self.controller in (STUDENT_CONTROLLER, STABLE_CONTROLLER, DAILY_CONTROLLER)
+        return self.controller in (STUDENT_CONTROLLER, STABLE_CONTROLLER) or self.daily_homes
+
+    @property
+    def daily_homes(self):
+        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -51,6 +55,8 @@ STABLE_CONTROLLER = Version('4a80b8b31f4efd7f55c9f3fe8e4e93f415ffb259',
                             '26b526c9aeb1cd2c2210cabeb04c227e795fefcb24e9006397457619b7743f32')
 DAILY_CONTROLLER = Version('99ae5ace63df41a5ca59616b70daa9e71dd3432d',
                            'e4b2559477a9559e49a175784895a744e7705dead94ea39028a4cd105ecc1f37')
+WORKSPACE_CONTROLLER = Version('c4e643fbd77a6e8261b7993e19d10c0630ce6ed7',
+                               'bb4911aa17a95b2adce94b5e97949f4643f594f61d969a8306e0f5b5e1ac544f')
 
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
@@ -64,15 +70,19 @@ STATES = {
     'enrolled': State(STUDENT_CONTROLLER, STUDENT_API, True, True),
     'stable': State(STABLE_CONTROLLER, STUDENT_API, True, True),
     'daily': State(DAILY_CONTROLLER, STUDENT_API, True, True),
-    'paused': State(DAILY_CONTROLLER, STUDENT_API, True),
+    'workspace': State(WORKSPACE_CONTROLLER, STUDENT_API, True, True),
+    'paused': State(WORKSPACE_CONTROLLER, STUDENT_API, True),
+    'daily-paused': State(DAILY_CONTROLLER, STUDENT_API, True),
 }
-CURRENT = STATES['daily']
+CURRENT = STATES['workspace']
 
 
 def transition(before, after):
     """Only one verified binary or admission switch can change at a time."""
     names = list(STATES)
-    if abs(names.index(before) - names.index(after)) != 1:
+    # Both the current and previous controller can pause intake in place.
+    pause_previous = {before, after} == {'daily', 'daily-paused'}
+    if not pause_previous and abs(names.index(before) - names.index(after)) != 1:
         raise ValueError('select the adjacent release step')
     left, right = STATES[before], STATES[after]
     return 'lab-runtime' if left.controller != right.controller else 'lab-policy'
@@ -81,4 +91,4 @@ def transition(before, after):
 def requires_empty_roster(left, right):
     # The previous controllers do not own all of the new PVC selections.
     return ((left.api == STUDENT_API and right.api != STUDENT_API)
-            or (left.controller == DAILY_CONTROLLER and right.controller != DAILY_CONTROLLER))
+            or (left.daily_homes and not right.daily_homes))
