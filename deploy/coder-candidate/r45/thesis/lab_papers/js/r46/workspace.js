@@ -1142,8 +1142,18 @@
         buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || waiting, onclick: () => { if (w.busy || pendingUploads(state.detail).length) return; readMaterialsFields(w); w.step = 1; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict) || wizardUploadInfo(p).active.length > 0, onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextMaterials, 'aria-label': '下一步，核对材料' }, '下一步')];
       } else {
         body.append(wizardConfirmNode(w, p));
-        note = '送审后将锁定当前版本。';
-        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => { if (w.busy) return; w.step = 2; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict), onclick: () => saveDraftNow(true) }, '保存并退出'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: submitWizard }, p.advisor ? '提交给' + personText(p.advisor, '导师') + '审核' : '提交审核')];
+        note = '审核前可撤回修改，通过后只读。';
+        const disabled = w.busy || Boolean(w.conflict);
+        buttons = [
+          h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => {
+            if (w.busy) return;
+            w.step = 2;
+            w.error = '';
+            renderWizard();
+          } }, '上一步'),
+          h('button', { type: 'button', class: 'lp-btn', disabled, onclick: () => saveDraftNow(true) }, '保存并退出'),
+          h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled, onclick: submitWizard }, '提交审核')
+        ];
       }
     }
     footer.replaceChildren(...wizardFooter(w, note, buttons));
@@ -1370,7 +1380,7 @@
         }
       }
     } },
-      h('p', { class: 'lp-meta' }, '撤回后，论文会移出导师待审核；保留同一论文、版本、附件、元数据、导师和历史。撤回前材料保持只读；撤回后回到草稿，修改后需重新送审；导师确认通过后将锁定，不能原位修改。'),
+      h('p', { class: 'lp-meta' }, '论文将移出导师待审核列表，回到草稿。版本和附件都会保留，修改后请重新送审。'),
       h('p', { class: 'lp-meta' }, '当前论文：' + personText(p.title, '未命名论文') + ' · 版本 ' + (p.version || 1)),
       h('div', { class: 'lp-dialog-actions' },
         h('button', { type: 'button', class: 'lp-btn', onclick: closeDialog }, '暂不撤回'),
