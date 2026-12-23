@@ -1,0 +1,245 @@
+"""Ordered, reversible release of GPU task support for the exchange volume.
+
+Only adjacent steps are allowed. Disable the admission flag before reverting
+the Policy binary, and wait for all training to drain before either downgrade.
+No change to account scopes, existing Pod images, limits or disk sizes.
+"""
+import argparse
+import copy
+from dataclasses import dataclass
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+OPS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(OPS / 'r58'))
+import services as svc
+from services import current, k, members, ns, policy, require, runtime, versionKey
+
+FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
+SOURCE = 'd95b8a010b30fcddc6b3c35946c60bb218d38d38'
+DIRECTORY = OPS.parents[1] / 'target/r71'
+
+
+@dataclass(frozen=True)
+class Version:
+    source: str
+    digest: str
+
+
+@dataclass(frozen=True)
+class State:
+    controller: Version
+    api: Version
+    enabled: bool = False
+
+    def binary(self, app):
+        return {runtime: self.controller, policy: self.api}[app]
+
+
+LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
+                            '5d2d186f0c9e45a750b3428d34fb8bd510fa23b97580f11e6c564db0ef94e684')
+LEGACY_API = Version('8f6ed23e9f183f8e4834152e2e583f4711ff7602',
+                     'd77fc9a8b6adf5dfa6477f966b8bf5224ecb55c04443c4d7564395b751fba057')
+CONTROLLER = Version(SOURCE, 'dace523283003d343fb615f927dfa7a8eac8e37fe707445b4f0195f77d02a325')
+API = Version(SOURCE, 'a65a80e8f8ea674b8bd1805222a7d60bf8b0e8e121a2173cd2c4a5acb5ff23c2')
+STATES = {
+    'initial': State(LEGACY_CONTROLLER, LEGACY_API),
+    'runtime': State(CONTROLLER, LEGACY_API),
+    'policy': State(CONTROLLER, API),
+    'enabled': State(CONTROLLER, API, True),
+}
+
+
+def read(*args):
+    return json.loads(k('get', *args, '-o', 'json'))
+
+
+def setting(template, name):
+    container, = template['spec']['containers']
+    values = [item['value'] for item in container['env'] if item['name'] == name]
+    require(len(values) <= 1, 'duplicate setting ' + name)
+    return values[0] if values else None
+
+
+def step(templates):
+    controls = templates[runtime]
+    api = templates[policy]
+    for app, template in templates.items():
+        require(setting(template, svc.scope[app]) == ','.join(members), 'training owner scope drift')
+    require(setting(controls, 'LAB_RUNTIME_HOME_GRACE_OWNERS') == ','.join(members), 'storage scope drift')
+    require(setting(api, 'LAB_POLICY_EXCHANGE_ENABLED') == 'true', 'exchange not enabled')
+    require(setting(api, 'LAB_POLICY_GPU_REFRESH_INTERVAL') == '10', 'inventory refresh changed')
+    for name, state in STATES.items():
+        if all(t['metadata']['annotations'][versionKey] == state.binary(app).digest for app, t in templates.items()):
+            if setting(api, FLAG) == ('true' if state.enabled else None):
+                return name
+    raise RuntimeError('unrecognized pair of service versions or flag')
+
+
+def both():
+    return {app: current(ns[app], app) for app in (runtime, policy)}
+
+
+def preflight():
+    require(k('config', 'current-context') == 'kubernetes-admin@lab-gpu-cloud', 'cluster context')
+    priority = read('priorityclass', 'lab-batch')
+    require(priority['value'] == -10 and priority['preemptionPolicy'] == 'Never', 'batch priority changed')
+    nodes = read('nodes')['items']
+    ready = {n['metadata']['name'] for n in nodes if
+             any(c['type'] == 'Ready' and c['status'] == 'True' for c in n['status']['conditions'])}
+    require({'lab-control-01', 'lab-control-02', 'lab-t4-01', 'lab-t4-02'} <= ready, 'node unavailable')
+    # 02 is intentionally reserved for pinned platform services. It rejects
+    # unpinned workloads even while healthy. Never uncordon it to deploy.
+    blocked = {n['metadata']['name'] for n in nodes if n['spec'].get('unschedulable')}
+    require(not blocked.intersection({'lab-control-01', 'lab-t4-01', 'lab-t4-02'}), 'node cordoned')
+    if 'lab-control-02' in blocked:
+        template = current(ns[policy], policy)['spec']
+        tolerations = {x['key'] for x in template['tolerations'] if x.get('effect') == 'NoSchedule'}
+        require(template['nodeSelector'].get('kubernetes.io/hostname') == 'lab-control-02' and
+                {'lab.example/reserved', 'node.kubernetes.io/unschedulable'} <= tolerations, 'reserved node policy')
+    return bindings()
+
+
+def bindings():
+    snapshot = {}
+    for owner in members:
+        namespace = 'coder-u-' + owner
+        claims = read('pvc', '-n', namespace)['items']
+        snapshot[owner] = {'hard': read('quota', 'lab-runtime-budget', '-n', namespace)['spec']['hard']}
+        for kind in ('home', 'exchange'):
+            claim, = [p for p in claims if p['spec'].get('storageClassName') == 'lab-' + kind + '-longhorn']
+            meta, spec = claim['metadata'], claim['spec']
+            require(meta['labels']['lab.example/owner-id'] == owner and not meta.get('deletionTimestamp') and
+                    spec['accessModes'] == ['ReadWriteMany'] and spec['volumeName'] == 'pvc-' + meta['uid'] and
+                    claim['status']['phase'] == 'Bound', 'claim drift')
+            snapshot[owner][kind] = (meta['uid'], spec['resources'], claim['status']['capacity'])
+    print('PASS verified claims and quotas for', len(members), 'owners')
+    return snapshot
+
+
+def verify_api(state, *, idle=False):
+    """Read only assignment metadata and status. Do not display commands or logs."""
+    identity = svc.p.identity
+    base = svc.p.platform
+    actors = [svc.tpl.w.a] + [a for a, _ in identity.cloud['accounts']() if a['username'] in ('r22a', 'r22b', 'r8-admin')]
+    require(len(actors) == 4 and {a['coder_user_id'] for a in actors if a['username'] != 'r8-admin'} ==
+            set(members), 'unexpected test identities')
+    for actor in actors:
+        owner = actor['coder_user_id']
+        enabled = owner in members
+        with svc.tpl.w.login(actor) as session:
+            def get(path):
+                return identity.api(session, base + path)
+
+            require(get('/me')['subject']['coder_user_id'] == owner, 'unexpected owner')
+            caps = get('/training/capabilities')
+            require(caps['enabled'] is enabled and caps.get('exchange', False) is (enabled and state.enabled),
+                    'training capabilities changed')
+            access = get('/me/storage-access')
+            require(access['exchange_bytes'] == (10 << 30 if enabled else 0) and
+                    access['datasets'] is (actor['username'] in ('r22a', 'r22b')) and
+                    access['models'] is access['datasets'], 'unexpected storage access')
+            if owner == svc.owner:
+                require(get('/gpu-types')['tiers']['standard'].get('available') is not None, 'GPU inventory stale')
+                get('/workspaces')
+                get('/resources/snapshot')
+            r = session.get(identity.base + base + '/training/jobs?limit=1', timeout=12, allow_redirects=False)
+            require(r.status_code == (200 if enabled else 404), 'training history scope')
+            if enabled:
+                records = r.json()['items']
+                require(len(records) <= 1 and all(not ({'owner_id', 'exchange_ref', 'log_tail'} & row.keys())
+                                                  for row in records), 'training history shape')
+                if idle:
+                    require(all(row['status'] in ('succeeded', 'failed', 'timed_out', 'cancelled') for row in records),
+                            'wait for queued or active tasks')
+    if idle:
+        for kind in ('jobs', 'pods'):
+            require(not read(kind, '-A', '-l', 'lab.example/training-id')['items'], 'wait for task cleanup')
+    print('PASS portal APIs, training and volume scopes, exchange admission', state.enabled, 'checked idle', idle)
+
+
+def verify(name, baseline):
+    state = STATES[name]
+    require(step(both()) == name, 'unexpected release')
+    svc.runtime_health(state.controller.digest)
+    svc.gateway_ready(state.api.digest)
+    verify_api(state)
+    require(bindings() == baseline, 'storage or quota changed')
+    print('PASS verified step', name)
+
+
+def transition(before, after):
+    names = list(STATES)
+    require(abs(names.index(before) - names.index(after)) == 1, 'select the adjacent release step')
+    left, right = STATES[before], STATES[after]
+    return runtime if left.controller != right.controller else policy
+
+
+def run(action, target):
+    baseline = preflight()
+    templates = both()
+    start = step(templates)
+    print('Current release step', start)
+    if action == 'verify':
+        require(not target or target == start, 'unexpected release')
+        return verify(start, baseline)
+    require(target, 'specify the intended step')
+    if target == start:
+        return verify(start, baseline)
+    app = transition(start, target)
+    old = templates[app]
+    left, right = STATES[start], STATES[target]
+    previous, upcoming = left.binary(app), right.binary(app)
+    changing_flag = left.enabled != right.enabled
+    dry = action == 'check'
+    if changing_flag:
+        new = copy.deepcopy(old)
+        env = new['spec']['containers'][0]['env']
+        if right.enabled:
+            env.append(dict(name=FLAG, value='true'))
+        else:
+            env.remove(dict(name=FLAG, value='true'))
+    else:
+        bundle, actual, new, installed = svc.prepare(app, upcoming.source,
+                                                    previous=previous.digest, digest=upcoming.digest)
+        require(old == actual and installed == previous.digest and old['spec']['containers'] == new['spec']['containers'],
+                'environment or service drift')
+        bundle.install(dry=dry)
+    require(step({**templates, app: new}) == target, 'candidate does not match target')
+
+    def check():
+        verify(target, baseline)
+
+    svc.deploy(ns[app], app, old, new, check, dry=True)
+    if dry:
+        return
+    if not changing_flag:
+        svc.smoke(app, bundle, new)
+    if action == 'stage':
+        return
+    if not changing_flag:
+        subprocess.run([sys.executable, '-IB', OPS / 'platform-backup/check.py'], check=True, timeout=100)
+    svc.gateway_ready(left.api.digest)
+    svc.runtime_health(left.controller.digest)
+    # Turning admission off never changes how accepted tasks are served.
+    if not (changing_flag and left.enabled):
+        verify_api(left, idle=True)
+    require(templates == both() and bindings() == baseline, 'concurrent change')
+    svc.deploy(ns[app], app, old, new, check)
+    print('PASS release', start, '->', target)
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('check', 'stage', 'release', 'verify'))
+    parser.add_argument('target', nargs='?', choices=list(STATES))
+    args = parser.parse_args()
+    DIRECTORY.mkdir(parents=True, exist_ok=True)
+    with (DIRECTORY / 'backend.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        run(args.action, args.target)
