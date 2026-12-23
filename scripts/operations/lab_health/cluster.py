@@ -3,8 +3,8 @@ import json
 import subprocess
 
 from r71 import readiness
-from r71.versions import CATALOG, ENROLL, FLAG, MANAGED
-from . import CURRENT, PORTAL, Result, age_seconds, check, observe
+from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, MANAGED
+from . import PORTAL, Result, age_seconds, check, observe
 from .storage import storage
 from . import control
 

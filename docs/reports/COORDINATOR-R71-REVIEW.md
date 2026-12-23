@@ -43,7 +43,7 @@
 | 17 | 导师通过后锁定，接收回执与导出一致 | 隔离 Nextcloud 与正式接收器代码。缺件时压缩包和修订均失败，原记录保持不变。恢复后按年归档，重复处理不改回执。两版 ZIP 正文、数据、代码逐字节比对，台账、审核历程和文件索引可读 |
 | 18 | 现有七块个人卷与交换卷均在日备范围 | 现网。4 块个人盘与 3 块交换盘按卷核对近期成功记录。重用两组 Longhorn 日备，各保留 7 点 |
 | 19 | 接手人能从已提交源码独立运行验证 | 提交 `64816da7` 用 Git 归档另解到空目录，使用已装工具和离线依赖，完整本地验证通过，耗时 214 秒。后续改动另测，见下方记录 |
-| 20 | 独立校外客户端经 Tailscale 完成实际访问 | 待验。已核对 02 的路由交接和本地入口。同网段的 01 未接收该子网路由，不能替代外部客户端 |
+| 20 | 独立校外客户端经 Tailscale 完成实际访问 | 待验。已核对 02 的路由交接和本地入口。同网段的 01 未接收该子网路由，不能替代外部客户端。见[校外验收方法](../operations/RUNBOOK.md) |
 
 ## 第一次训练
 
@@ -79,6 +79,8 @@
 - 门户更新后常规巡检 43 项通过。学生命名空间内 5 个 Pod 的身份、容器和重启计数，11 块卷的身份、容量与绑定，5 份配额及其使用量在切换前后相同。巡检会分别指出首页与线上清单不一致、现场与本地目标版本不同。检查时最新的 Coder 读取回执为 06:53，接口 HTTP 200。
 - 门户按功能拆出公共样式，分离任务表单、文件选择、进度和草稿。公共页面组件和管理页面分开加载，保留上一版的静态资源。新增[组件导读](../../web/lab-portal/README.md)、[Policy 导读](../../services/lab-policy/README.md)与 [Runtime 导读](../../services/lab-runtime/README.md)。
 
+- [单文件入口检查](../../scripts/operations/package_access.py)复用日常命令的访问逻辑。01 内网环境用空目录、禁用第三方包运行，12 项 JSON 结果与仓库版相同。模拟解析、证书、拒绝连接和超时四种失败，均按服务给出相应原因。未在其他操作系统实测。
+
 ## 复验
 
 按[本地说明](../../scripts/review/README.md)准备依赖，使用普通开发账号执行。测试不会使用真实集群或登录学生账号。
@@ -103,6 +105,8 @@ python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud
 | GPU 创建页 | `choice-trace-03.log`、`choice-trace-08.log`、`calendar-newyear-final.log`、`choice-check.log`、`choice-release.log`、`choice-rollback.log`、`choice-compare.log`、`choice-doctor.log`、`choice-control-new.log` |
 | 工作区申请与返回 | `choice-browser-detour-pre.log`、`detour-check-2.log`、`detour-release.log`、`detour-rollback.log`、`detour-results.log`、`detour-doctor.log`、`detour-control.log`、`r71-detour-roundtrip.log`、`r71-detour-night.log` |
 | 空目录复验 | `data-io06.log`，截图和子项日志在 `target/committed-8w6mu5qj/`。`data-io07.log` 记录模板选择问题，修复后 `f6b8f4c9` 通过文档、门户、运维和接口测试，见 `data-io08.log` |
+| 工作区申请复验 | `data-io09.log`。从 `c36f380b` 解到空目录，文档、运维、431 个门户测试及 25 个 HTTP 测试通过。浏览器覆盖模拟开通、工作区申请与隔离服务新生开通，保留 68 张截图。见 `target/committed-f51r35hk/` |
+| 校外验收准备 | `standalone-access.log`、`access-check-compare.log`、`check-access-package.log`、`final-doctor.log`、`final-control.log`。应用检查和单文件工具在 01 上执行 |
 | 联调和浏览器 | `localcheck-auto-03.log`、`r71-finish.log`、`paper-release01.log`、`r71-paper-live.log` |
 
 ## 尚未覆盖的实际使用条件

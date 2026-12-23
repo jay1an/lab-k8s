@@ -114,3 +114,14 @@ def access():
     for key, title, read in [('portal', '门户', portal), ('coder', 'Coder', coder),
                              ('cloud', '网盘', cloud), ('idp', '统一登录', identity)]:
         yield from observe(key + '_connection', title, read, connection_hint)
+
+
+def main():
+    """Entry point for the standalone client. No Kubernetes or local host checks."""
+    import argparse
+    from .report import output
+
+    parser = argparse.ArgumentParser(description=f'实验室入口检查 · {PORTAL}。只读，不登录，不上传结果。')
+    parser.add_argument('--json', action='store_true', help='输出便于比较的 JSON')
+    args = parser.parse_args()
+    return output(list(access()), args.json)

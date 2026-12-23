@@ -14,6 +14,14 @@
 
 `labctl.py` 使用 Python 标准库。`doctor` 和 `control` 还需要 `kubectl` 指向 `lab-gpu-cloud`。`doctor` 检查本地挂载、系统服务和运维账号的任务。不要改用没有相同用户环境的 root。普通巡检不登录学生账号、不改集群、不读取 Pod 日志。只有 `control` 读取上述日志，输出不包含原文。用 `--json` 可获取结构化结果。健康检查返回码 `0` 全部通过，`1` 有留意项，`2` 有异常或参数错误。请保留原退出码。
 
+### 在没有仓库的电脑上检查入口
+
+值班人员用当前发布对应的源码执行 `python3 -IB scripts/operations/package_access.py`。[打包工具](package_access.py)会输出一个带门户版本号的 `.pyz` 文件。文件内只有入口检查、输出格式和门户版本信息。工具沿用 [access](lab_health/edge.py) 的固定地址、系统 DNS 和证书验证，不使用账号、浏览器 Cookie、代理或集群配置。
+
+客户端需要 Python 3.10 或以上。在校外网络接入实验室 Tailscale 后，用 `python3 -IB 文件名.pyz` 运行。Windows 可用 `py -3 -IB 文件名.pyz`。用实际文件名替换示例中的文件名。加 `--json` 可输出结构化结果。Linux 上已用独立目录核对单文件和仓库命令的 12 项结果一致。
+
+门户发布后重新生成文件。若拿旧版本复验，可能只有前端版本不匹配。测试不登录、不自动发回结果，也不判断当前设备是否真的在校外。远程验收还需要按[值班手册](../../docs/operations/RUNBOOK.md)确认浏览器操作。
+
 ## 正式发布与核对
 
 这些是本次发行的专用入口。`check` 可能构建候选文件或调用服务端预检。`verify` 可能登录授权验收账号、核对模板回执、执行浏览器和目录检查。两者都比日常巡检更深入。`stage`、`prepare`、`release`、`test`、`cleanup`、`move`、`restore`、`rollback` 等动作可能写数据或改变线上状态。先核对具体脚本和当前版本。
