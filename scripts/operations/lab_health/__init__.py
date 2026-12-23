@@ -33,10 +33,12 @@ def age_seconds(iso, now=None):
         return float('inf')
 
 
-def observe(key: str, label: str, inspect: Callable[[], Iterable[Result]], hint: str):
+def observe(key: str, label: str, inspect: Callable[[], Iterable[Result]],
+            hint: str | Callable[[Exception], str]):
     """Partial failure in one service must not hide the other results."""
     try:
         yield from inspect()
     except Exception as error:
         # CLI errors may include private filesystem paths or live objects.
-        yield Result(key, label, 'fail', f'{hint}（{type(error).__name__}）')
+        message = hint(error) if callable(hint) else hint
+        yield Result(key, label, 'fail', f'{message}（{type(error).__name__}）')

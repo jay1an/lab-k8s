@@ -125,9 +125,15 @@ def releases(kube):
                                                 '.spec.template.spec.volumes[*].configMap.name')
     shell, = deployment('lab-portal-candidate', 'lab-portal-candidate',
                         '.spec.template.spec.containers[0].volumeMounts[?(@.subPath=="index.html")].name')
-    yield check('versions', '线上版本', shell == PORTAL and CATALOG in catalog.split() and
-                api == CURRENT.api.digest and control == CURRENT.controller.digest,
-                '门户、镜像目录、Policy、Runtime 匹配', '对照版本记录检查正在进行的发布或回退')
+    matches = {
+        '门户': shell == PORTAL,
+        '镜像目录': CATALOG in catalog.split(),
+        'Policy': api == CURRENT.api.digest,
+        'Runtime': control == CURRENT.controller.digest,
+    }
+    different = '、'.join(name for name, ok in matches.items() if not ok)
+    yield check('versions', '线上版本', not different, '门户、镜像目录、Policy、Runtime 匹配',
+                f'{different} 与本地目标版本不同，请核对正在进行的发布或回退')
     yield check('features', '开通与任务范围', managed == enroll == exchange == 'true',
                 '开通和网盘任务功能已启用，仍需账号授权', '核对是否暂停了学生开通或网盘任务', warning=True)
 

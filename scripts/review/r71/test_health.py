@@ -1,14 +1,17 @@
 """Read-only diagnostics must distinguish expected dormancy from real failure."""
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import io
 import json
 from pathlib import Path
+import socket
+import ssl
 import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
 import labctl
@@ -50,14 +53,48 @@ class Health(unittest.TestCase):
         self.assertTrue(all(r.status == 'fail' and 'internal' not in r.detail for r in rows))
 
     def test_partial_frontend_rollout(self):
-        import hashlib
         manifest = json.dumps({'source_ref': edge.PORTAL_REVISION, 'files': [
             dict(path='index.html', sha256='0' * 64)]}).encode()
         def response(blob):
             return 200, blob, edge.ENTRY, time.time() + 30 * 86400
         with patch.object(edge, 'get', side_effect=[response(b'/lab/assets/a'), response(manifest)]), \
-             patch.object(edge, 'PORTAL_HASH', hashlib.sha256(manifest).hexdigest()):
+             patch.object(edge, 'PORTAL_HASH', sha256(manifest).hexdigest()):
             self.assertEqual(list(edge.portal())[-1].status, 'fail')
+
+    def test_version_difference_and_torn_release_require_different_actions(self):
+        page = b'/lab/assets/prior.js'
+        index = {'path':'index.html', 'sha256':sha256(page).hexdigest()}
+        prior = json.dumps({'source_ref':'private metadata', 'files':[index]}).encode()
+        ok, detail = edge.release_status(page, 200, prior)
+        self.assertFalse(ok)
+        self.assertIn('符合线上清单', detail)
+        self.assertNotIn('private', detail)
+        self.assertIn('清单与首页不匹配', edge.release_status(b'partial', 200, prior)[1])
+        self.assertIn('HTTP 503', edge.release_status(page, 503, prior)[1])
+        for body in [b'not JSON', b'[]', json.dumps({'files':[index,index]}).encode()]:
+            self.assertIn('格式异常', edge.release_status(page, 200, body)[1])
+        with patch.object(edge, 'PORTAL_HASH', sha256(prior).hexdigest()):
+            self.assertIn('源码版本', edge.release_status(page, 200, prior)[1])
+
+    def test_entrypoint_error_hints_do_not_expose_exception_details(self):
+        for error, hint in [(socket.gaierror, '域名解析'), (ssl.SSLCertVerificationError, '证书校验'),
+                            (TimeoutError, '超时'), (ConnectionRefusedError, '连接被拒绝'),
+                            (ValueError, '格式异常'), (ssl.SSLError, 'HTTPS 握手')]:
+            with self.subTest(error=error), patch.object(edge, 'get', side_effect=error('private diagnostic')):
+                row = next(edge.access())
+                self.assertEqual(row.status, 'fail')
+                self.assertIn(hint, row.detail)
+                self.assertNotIn('private', row.detail)
+
+    def test_release_drift_names_only_affected_components(self):
+        kube = Mock()
+        kube.get.side_effect = [cluster.CURRENT.controller.digest + '\ttrue',
+                                'old\ttrue\ttrue\t' + cluster.CATALOG, 'old-portal']
+        release, flags = cluster.releases(kube)
+        self.assertEqual((release.status, flags.status), ('fail', 'ok'))
+        self.assertIn('门户、Policy', release.detail)
+        self.assertNotIn('Runtime', release.detail)
+        self.assertNotIn('镜像目录', release.detail)
 
     def test_expected_cordon_only_on_control02(self):
         conditions = [{'type': name, 'status': 'True' if name == 'Ready' else 'False'}
