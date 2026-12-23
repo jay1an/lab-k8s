@@ -99,6 +99,14 @@ func (x *trainingTest) queue() {
 	r.Contract = strings.Repeat("a", 64)
 	x.report(r)
 	x.poll("stopping")
+	current, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	x.check(err)
+	history, err := x.st.TrainingHistory(x.ctx, x.owner)
+	x.check(err)
+	if current.Status != "preparing" || current.ExitCode != nil || current.Deadline != nil || current.LogTail != "loss=1.5" ||
+		len(history) != 1 || history[0].Status != current.Status || history[0].LogTail != "" {
+		x.Fatal("preparation handoff leaked internal cleanup or log", current, history)
+	}
 	x.balance(500, 0, 1)
 	r.Event = "retired"
 	p := x.report(r)

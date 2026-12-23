@@ -55,6 +55,21 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 	return nil
 }
 
+// Releasing the CPU preparation Pod is part of preparation. Only show
+// "stopping" when no subsequent phase will start. Keep the training time
+// limit and exit code independent of the preparation container.
+func publicTraining(p *model.TrainingPlan) *model.TrainingJob {
+	result := p.TrainingJob
+	if p.Phase == "prepare" {
+		result.Deadline = nil
+		if p.Outcome == "queued" {
+			result.Status = "preparing"
+			result.ExitCode = nil
+		}
+	}
+	return &result
+}
+
 func (s *PG) TrainingHistory(ctx context.Context, owner uuid.UUID) ([]model.TrainingJob, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT 40`, owner)
 	if err != nil {
@@ -68,7 +83,7 @@ func (s *PG) TrainingHistory(ctx context.Context, owner uuid.UUID) ([]model.Trai
 			return nil, err
 		}
 		p.LogTail = ""
-		jobs = append(jobs, p.TrainingJob)
+		jobs = append(jobs, *publicTraining(p))
 	}
 	return jobs, rows.Err()
 }
@@ -78,7 +93,7 @@ func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.Trai
 	if err != nil {
 		return nil, err
 	}
-	return &p.TrainingJob, nil
+	return publicTraining(p), nil
 }
 
 type trainingEnv struct {
@@ -187,7 +202,7 @@ func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 		if !reflect.DeepEqual(spec, existing.Spec) {
 			return nil, model.NewError(model.CodeConflict, "training request changed")
 		}
-		return &existing.TrainingJob, nil
+		return publicTraining(existing), nil
 	}
 	if !errors.Is(err, ErrNotFound) {
 		return nil, err
@@ -210,7 +225,7 @@ func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 	if err := trainingAudit(ctx, tx, p, now); err != nil {
 		return nil, err
 	}
-	return &p.TrainingJob, tx.Commit(ctx)
+	return publicTraining(p), tx.Commit(ctx)
 }
 
 func stopTraining(p *model.TrainingPlan, result, reason string, now time.Time) {
@@ -244,7 +259,7 @@ func (s *PG) CancelTraining(ctx context.Context, owner, id uuid.UUID, now time.T
 	if err := saveTraining(ctx, tx, &old, p, now); err != nil {
 		return nil, err
 	}
-	return &p.TrainingJob, tx.Commit(ctx)
+	return publicTraining(p), tx.Commit(ctx)
 }
 
 type TrainingScope struct {
