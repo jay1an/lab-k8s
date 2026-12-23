@@ -203,7 +203,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		}
 		for _, g := range grants {
 			var current bool
-			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND grant_id=$2 AND state IN ('RESERVED','COMMITTED'))`, u.UserID, g.ID).Scan(&current); err != nil {
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM live_card_holds WHERE subject_id=$1 AND grant_id=$2)`, u.UserID, g.ID).Scan(&current); err != nil {
 				return nil, err
 			}
 			if g.GPUScope == "tier" {

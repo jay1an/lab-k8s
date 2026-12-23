@@ -161,6 +161,14 @@ func run(logger *slog.Logger) error {
 			return errors.New("LAB_POLICY_PERSONAL_IMAGES_ENABLED must be strict true or false")
 		}
 	}
+	trainingIDs, err := parsePilotOwners(os.Getenv("LAB_POLICY_TRAINING_OWNERS"))
+	if err != nil {
+		return fmt.Errorf("LAB_POLICY_TRAINING_OWNERS requires a distinct list of owner UUIDs")
+	}
+	trainingOwners := make(map[uuid.UUID]bool)
+	for _, owner := range trainingIDs {
+		trainingOwners[owner] = true
+	}
 	personalPilot, err := personalImagePilot(os.LookupEnv("LAB_POLICY_PERSONAL_IMAGE_PILOT_OWNER"))
 	if err != nil {
 		return err
@@ -195,6 +203,7 @@ func run(logger *slog.Logger) error {
 		HomeBackupTarget:          os.Getenv("LAB_HOME_BACKUP_TARGET"),
 		ApprovedOfflineImages:     approvedOfflineImages,
 		PilotOwners:               pilotOwners,
+		TrainingOwners:            trainingOwners,
 		PublicVolumeClaims:        publicClaims,
 		CoderAppHostname:          os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
 		Workspaces:                workspaceReader,

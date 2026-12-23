@@ -165,29 +165,11 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		WHERE workspace_id=$1`, in.WorkspaceID).Scan(&nextRevision); err != nil {
 		return nil, engine.Decision{}, err
 	}
-	if in.Spec.GPUStandard+in.Spec.GPUPremium > 0 {
-		count := in.Spec.GPUStandard + in.Spec.GPUPremium
-		var available *int
-		var known, schedulable, whole, mixed, verified bool
-		var tier string
-		var selector []byte
-		var observedAt *time.Time
-		err := tx.QueryRow(ctx, `SELECT available, capacity_known, schedulable, whole_card, tier,
-			mixed_card_node, node_selectors_verified, node_selector, observed_at FROM gpu_types
-			WHERE type_id=$1 FOR UPDATE`, in.Spec.GPUTypeID).
-			Scan(&available, &known, &schedulable, &whole, &tier, &mixed, &verified, &selector, &observedAt)
-		if err != nil || !known || !schedulable || !whole || mixed || !verified ||
-			observedAt == nil || observedAt.After(in.Now.Add(2*time.Minute)) || in.Now.Sub(*observedAt) > 10*time.Minute ||
-			len(selector) <= 2 || available == nil || *available < count ||
-			(poolID == model.PoolGPUPremium) != (tier == "premium") {
-			return nil, engine.Decision{Allow: false, Err: model.NewError(model.CodeQuotaExceeded,
-				"the exact GPU type has no trusted available capacity").
-				WithDetail("reason", "gpu_capacity_unavailable").WithDetail("gpu_type_id", in.Spec.GPUTypeID)}, nil
+	if err := takeGPUTypeTx(ctx, tx, in.Spec, poolID, in.Now); err != nil {
+		if e, ok := err.(*model.Error); ok {
+			return nil, engine.Decision{Err: e}, nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE gpu_types SET available=available-$2, updated_at=$3
-			WHERE type_id=$1`, in.Spec.GPUTypeID, count, in.Now); err != nil {
-			return nil, engine.Decision{}, err
-		}
+		return nil, engine.Decision{}, err
 	}
 	extraCards := 0
 	if decision.GrantID != nil {
@@ -209,12 +191,9 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 				used = int(acct.Usage.GPUStandard + acct.Reserved.GPUStandard)
 			}
 			var priorExtra int
-			if poolID == model.PoolGPUPremium {
-				_ = tx.QueryRow(ctx, `SELECT COALESCE(SUM(extra_gpu_cards),0) FROM reservations
-					WHERE subject_id=$1 AND pool_id=$2 AND state IN ('RESERVED','COMMITTED')`, in.SubjectID, poolID).Scan(&priorExtra)
-			} else {
-				_ = tx.QueryRow(ctx, `SELECT COALESCE(SUM(extra_gpu_cards),0) FROM reservations
-					WHERE subject_id=$1 AND pool_id=$2 AND state IN ('RESERVED','COMMITTED')`, in.SubjectID, poolID).Scan(&priorExtra)
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(extra_gpu_cards),0) FROM live_card_holds
+				WHERE subject_id=$1 AND pool_id=$2`, in.SubjectID, poolID).Scan(&priorExtra); err != nil {
+				return nil, engine.Decision{}, err
 			}
 			baseUsed := used - priorExtra
 			if baseUsed < 0 {
@@ -512,8 +491,8 @@ func loadGrantsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]model.Grant, 
 }
 
 func loadGrantLiveCardsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := tx.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM reservations
-		WHERE subject_id=$1 AND grant_id IS NOT NULL AND state IN ('RESERVED','COMMITTED')
+	rows, err := tx.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM live_card_holds
+		WHERE subject_id=$1 AND grant_id IS NOT NULL
 		GROUP BY grant_id`, id)
 	if err != nil {
 		return nil, err
@@ -532,8 +511,8 @@ func loadGrantLiveCardsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uui
 }
 
 func loadGrantLiveTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := tx.Query(ctx, `SELECT grant_id, count(*) FROM reservations
-		WHERE subject_id=$1 AND grant_id IS NOT NULL AND state IN ('RESERVED','COMMITTED')
+	rows, err := tx.Query(ctx, `SELECT grant_id, count(*) FROM live_card_holds
+		WHERE subject_id=$1 AND grant_id IS NOT NULL
 		GROUP BY grant_id`, id)
 	if err != nil {
 		return nil, err
@@ -604,8 +583,8 @@ func releaseGPUTypeTx(ctx context.Context, tx pgx.Tx, spec model.Spec) error {
 		return err
 	}
 	var active int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(gpu_standard+gpu_premium),0) FROM reservations
-		WHERE gpu_type_id=$1 AND state IN ('RESERVED','COMMITTED')`, spec.GPUTypeID).Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(gpu_standard+gpu_premium),0) FROM live_card_holds
+		WHERE gpu_type_id=$1`, spec.GPUTypeID).Scan(&active); err != nil {
 		return err
 	}
 	var available *int
@@ -622,4 +601,36 @@ func releaseGPUTypeTx(ctx context.Context, tx pgx.Tx, spec model.Spec) error {
 	_, err := tx.Exec(ctx, `UPDATE gpu_types SET available=$2, updated_at=now()
 		WHERE type_id=$1`, spec.GPUTypeID, available)
 	return err
+}
+
+// The card counter is shared by interactive workspaces and batch jobs.
+func takeGPUTypeTx(ctx context.Context, tx pgx.Tx, spec model.Spec, poolID model.PoolID, now time.Time) error {
+	if spec.GPUStandard+spec.GPUPremium > 0 {
+		count := spec.GPUStandard + spec.GPUPremium
+		var available *int
+		var known, schedulable, whole, mixed, verified bool
+		var tier string
+		var selector []byte
+		var observedAt *time.Time
+		err := tx.QueryRow(ctx, `SELECT available, capacity_known, schedulable, whole_card, tier,
+			mixed_card_node, node_selectors_verified, node_selector, observed_at FROM gpu_types
+			WHERE type_id=$1 FOR UPDATE`, spec.GPUTypeID).
+			Scan(&available, &known, &schedulable, &whole, &tier, &mixed, &verified, &selector, &observedAt)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err != nil || !known || !schedulable || !whole || mixed || !verified ||
+			observedAt == nil || observedAt.After(now.Add(2*time.Minute)) || now.Sub(*observedAt) > 10*time.Minute ||
+			len(selector) <= 2 || available == nil || *available < count ||
+			(poolID == model.PoolGPUPremium) != (tier == "premium") {
+			return model.NewError(model.CodeQuotaExceeded,
+				"the exact GPU type has no trusted available capacity").
+				WithDetail("reason", "gpu_capacity_unavailable").WithDetail("gpu_type_id", spec.GPUTypeID)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE gpu_types SET available=available-$2, updated_at=$3
+			WHERE type_id=$1`, spec.GPUTypeID, count, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }

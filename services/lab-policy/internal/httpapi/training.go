@@ -1,0 +1,134 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"github.com/google/uuid"
+	"io"
+	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
+	"net/http"
+	"strings"
+)
+
+func (s *Server) trainingScope() store.TrainingScope {
+	return store.TrainingScope{Owners: s.TrainingOwners, Claims: s.PublicVolumeClaims}
+}
+
+func readTraining(w http.ResponseWriter, r *http.Request, target any, size int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, size))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil || decoder.Decode(new(any)) != io.EOF {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid training JSON"))
+		return false
+	}
+	return true
+}
+
+func trainingID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	raw := r.PathValue("id")
+	id, err := uuid.Parse(raw)
+	if err != nil || id == uuid.Nil || id.String() != raw {
+		writeErr(w, r, store.ErrNotFound)
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (s *Server) registerTraining(mux *http.ServeMux) {
+	const base = "/api/v2/lab/platform/training/"
+	mux.HandleFunc("GET "+base+"capabilities", s.public(func(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		writeJSON(w, 200, map[string]any{"enabled": s.TrainingOwners[id.SubjectID], "gpu_type": model.TrainingGPU, "gpu_count": 1, "max_minutes": 1440, "max_active": 1})
+	}))
+	for _, route := range []string{"GET " + base + "jobs", "GET " + base + "jobs/{id}", "POST " + base + "jobs", "POST " + base + "jobs/{id}/cancel"} {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "private, no-store")
+			r.Body = http.MaxBytesReader(w, r.Body, 32768)
+			s.public(s.training)(w, r)
+		})
+	}
+}
+
+func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth.Identity) {
+	owner := identity.SubjectID
+	if !s.TrainingOwners[owner] {
+		writeErr(w, r, store.ErrNotFound)
+		return
+	}
+	if _, ok := s.subject(w, r, identity); !ok {
+		return
+	}
+	var result any
+	var err error
+	status := http.StatusOK
+	switch {
+	case r.PathValue("id") != "":
+		id, ok := trainingID(w, r)
+		if !ok {
+			return
+		}
+		if r.Method == http.MethodPost {
+			result, err = s.Store.CancelTraining(r.Context(), owner, id, s.now())
+		} else {
+			result, err = s.Store.TrainingByID(r.Context(), owner, id)
+		}
+	case r.Method == http.MethodPost:
+		key, e := uuid.Parse(r.Header.Get("Idempotency-Key"))
+		if e != nil || key == uuid.Nil {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "a UUID Idempotency-Key is required"))
+			return
+		}
+		var spec model.TrainingSpec
+		if !readTraining(w, r, &spec, 32768) {
+			return
+		}
+		result, err = s.Store.SubmitTraining(r.Context(), owner, key, spec, s.now())
+		status = http.StatusCreated
+	default:
+		jobs, e := s.Store.TrainingHistory(r.Context(), owner)
+		result, err = map[string]any{"items": jobs}, e
+	}
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, status, result)
+}
+
+func (s *Server) registerTrainingRuntime(mux *http.ServeMux) {
+	const base = "/internal/v1/training/"
+	for _, route := range []string{"POST " + base + "poll", "GET " + base + "jobs/{id}", "POST " + base + "jobs/{id}/report"} {
+		mux.HandleFunc(route, s.service("runtime")(s.trainingRuntime))
+	}
+}
+
+func (s *Server) trainingRuntime(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+	w.Header().Set("Cache-Control", "no-store")
+	var result any
+	var err error
+	scope := s.trainingScope()
+	if strings.HasSuffix(r.URL.Path, "/poll") {
+		plans, e := s.Store.PollTraining(r.Context(), scope, s.now())
+		result, err = map[string]any{"items": plans}, e
+	} else {
+		id, ok := trainingID(w, r)
+		if !ok {
+			return
+		}
+		if r.Method == http.MethodPost {
+			var report model.TrainingReport
+			if !readTraining(w, r, &report, 131072) {
+				return
+			}
+			result, err = s.Store.ReportTraining(r.Context(), id, scope, report, s.now())
+		} else {
+			result, err = s.Store.TrainingPlan(r.Context(), id, scope, s.now())
+		}
+	}
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}

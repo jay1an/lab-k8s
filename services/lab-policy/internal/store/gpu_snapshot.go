@@ -33,6 +33,7 @@ type resourceSnapshot struct {
 			GPUCards int `json:"gpu_cards"`
 		} `json:"allocatable"`
 		GPUPods []struct {
+			TrainingID    string `json:"training_id"`
 			Node          string `json:"node"`
 			PodUID        string `json:"pod_uid"`
 			Namespace     string `json:"namespace"`
@@ -206,10 +207,38 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 		return nil, err
 	}
 	rows.Close()
+	// A label alone cannot discount an external card. The owner namespace,
+	// training ID and the runtime-attested Pod UID must all match.
+	type task struct{ id, owner, pod uuid.UUID }
+	active := map[string]task{}
+	rows, err = s.pool.Query(ctx, `SELECT id,owner_id,pod_uid FROM training_jobs WHERE phase='train' AND pod_uid IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var t task
+		if err := rows.Scan(&t.id, &t.owner, &t.pod); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		active[t.id.String()] = t
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	matched := map[string]int{}
 	for _, n := range snap.Nodes {
 		for _, p := range n.GPUPods {
 			if p.PodUID == "" || p.Node == "" || p.Node != n.Name || p.GPUCards <= 0 {
+				continue
+			}
+			if p.TrainingID != "" {
+				t, ok := active[p.TrainingID]
+				if ok && p.PodUID == t.pod.String() && p.GPUCards == 1 && p.Namespace == model.NamespaceFor(t.owner) && p.WorkspaceID == "" && countedNode[model.TrainingGPU][n.Name] {
+					external[model.TrainingGPU]--
+					delete(active, p.TrainingID)
+				}
 				continue
 			}
 			for _, c := range committed {

@@ -159,6 +159,13 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 				continue
 			}
 			l := item.Metadata.Labels
+			if l["lab.example/managed-by"] == "lab-runtime" && item.Metadata.UID != "" &&
+				l["app"] == "lab-training" && l["lab.example/training-phase"] == "train" && l["lab.example/training-id"] != "" && l["lab.example/workspace-id"] == "" {
+				gpuPods[item.Spec.NodeName] = append(gpuPods[item.Spec.NodeName], GPUAllocation{
+					Node: item.Spec.NodeName, PodUID: item.Metadata.UID, Namespace: item.Metadata.Namespace,
+					TrainingID: l["lab.example/training-id"], GPUCards: requests.GPU})
+				continue
+			}
 			if l["lab.example/managed-by"] != "lab-runtime" || item.Metadata.UID == "" ||
 				l["lab.example/workspace-id"] == "" || l["lab.example/build-id"] == "" ||
 				l["lab.example/reservation-id"] == "" || l["lab.example/spec-revision"] == "" {

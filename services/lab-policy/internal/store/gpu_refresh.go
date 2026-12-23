@@ -69,8 +69,8 @@ func (s *PG) refreshGPUType(ctx context.Context, typeID string, total *int, know
 		return s.GetGPUType(ctx, typeID)
 	}
 	var active int
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(gpu_standard+gpu_premium),0) FROM reservations
-		WHERE gpu_type_id=$1 AND state IN ('RESERVED','COMMITTED')`, typeID).Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(gpu_standard+gpu_premium),0) FROM live_card_holds
+		WHERE gpu_type_id=$1`, typeID).Scan(&active); err != nil {
 		return nil, err
 	}
 	var external int

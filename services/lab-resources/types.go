@@ -14,6 +14,7 @@ type Usage struct {
 }
 
 type GPUAllocation struct {
+	TrainingID    string `json:"training_id,omitempty"`
 	Node          string `json:"node"`
 	PodUID        string `json:"pod_uid"`
 	Namespace     string `json:"namespace"`

@@ -1,0 +1,81 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	"io"
+	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
+	"net/http"
+	"testing"
+)
+
+func TestTrainingHTTP(t *testing.T) {
+	e := newEnv(t)
+	owner, other := uuid.New(), uuid.New()
+	token := e.login(t, coder.User{ID: owner, Username: "r58-owner", Status: "active"})
+	second := e.login(t, coder.User{ID: other, Username: "r58-other", Status: "active"})
+	jobs := "/api/v2/lab/platform/training/jobs"
+	if status, _ := e.userDo(t, "GET", jobs, token, nil); status != 404 {
+		t.Fatalf("disabled %d", status)
+	}
+	e.srv.TrainingOwners = map[uuid.UUID]bool{owner: true, other: true}
+	if status, _ := e.userDo(t, "GET", jobs, token, nil); status != 200 {
+		t.Fatal(status)
+	}
+	readyHome(t, e.st, owner)
+	ctx := context.Background()
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE homes SET uid=10001,gid=10001,initialized=true,backend_kind='longhorn',storage_class='lab-home-longhorn',csi_driver='driver.longhorn.io',namespace=$2,claim=$3,volume_name=$4,enforce='longhorn' WHERE coder_user_id=$1`, owner, model.NamespaceFor(owner), model.HomeClaim(owner), "pvc-"+uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE budgets SET gpu_standard=1 WHERE coder_user_id=$1`, owner); err != nil {
+		t.Fatal(err)
+	}
+	spec := map[string]any{"project": "vision", "script": "train.py", "minutes": 15, "cpu": 1, "memory_gib": 2, "args": []string{"--epochs", "5"}}
+	key := uuid.NewString()
+	post := func(body map[string]any, want int) []byte {
+		b, _ := json.Marshal(body)
+		req, _ := http.NewRequest("POST", e.public.URL+jobs, bytes.NewReader(b))
+		req.Header.Set("Coder-Session-Token", token)
+		req.Header.Set("Idempotency-Key", key)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		out, _ := io.ReadAll(res.Body)
+		if res.StatusCode != want {
+			t.Fatalf("expected %d got %d %s", want, res.StatusCode, out)
+		}
+		return out
+	}
+	var j model.TrainingJob
+	first := post(spec, 201)
+	if json.Unmarshal(first, &j) != nil || j.ID == uuid.Nil || j.Status != "submitted" || bytes.Contains(first, []byte("volume")) {
+		t.Fatal(string(first))
+	}
+	var replay model.TrainingJob
+	if json.Unmarshal(post(spec, 201), &replay) != nil || replay.ID != j.ID || replay.Status != j.Status {
+		t.Fatal("duplicate")
+	}
+	e.srv.TrainingOwners[owner] = false
+	post(spec, 404)
+	e.srv.TrainingOwners[owner] = true
+	key = uuid.NewString()
+	spec["image"] = "some-user-input"
+	post(spec, 400)
+	if status, _ := e.userDo(t, "GET", jobs+"/"+j.ID.String(), second, nil); status != 404 {
+		t.Fatal(status)
+	}
+	if status, _ := e.userDo(t, "POST", jobs+"/"+j.ID.String()+"/cancel", second, nil); status != 404 {
+		t.Fatal(status)
+	}
+	if status, _ := e.serviceDo(t, "POST", "/internal/v1/training/poll", runtimeToken, nil); status != 200 {
+		t.Fatal(status)
+	}
+	if status, out := e.userDo(t, "POST", jobs+"/"+j.ID.String()+"/cancel", token, nil); status != 200 || !bytes.Contains(out, []byte("stopping")) {
+		t.Fatal(status, string(out))
+	}
+}

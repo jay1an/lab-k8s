@@ -1,0 +1,263 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"lab.internal/lab-policy/internal/engine"
+	"lab.internal/lab-policy/internal/model"
+)
+
+const trainingColumns = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
+ contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,log_tail`
+
+func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
+	var p model.TrainingPlan
+	err := row.Scan(&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
+		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.LogTail)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.Output = "LabRuns/" + p.ID.String()
+	return &p, nil
+}
+
+func trainingAudit(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, now time.Time) error {
+	return appendAuditTx(ctx, tx, model.AuditEvent{Action: "training." + p.Status, ActorID: p.Owner, SubjectID: &p.Owner,
+		ResourceType: "training", ResourceID: p.ID.String(), Decision: "info", Reason: p.Reason,
+		NewState: map[string]any{"phase": p.Phase, "status": p.Status, "outcome": p.Outcome, "exit_code": p.ExitCode}, OccurredAt: now})
+}
+
+func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, now time.Time) error {
+	if reflect.DeepEqual(old, p) {
+		return nil
+	}
+	p.UpdatedAt = now
+	_, err := tx.Exec(ctx, `UPDATE training_jobs SET status=$2,reason=$3,phase=$4,outcome=$5,grant_id=$6,extra_gpu_cards=$7,
+  contract=$8,public_claims=$9,job_uid=$10,pod_uid=$11,deadline=$12,phase_seconds=$13,updated_at=$14,
+  ready_at=$15,started_at=$16,finished_at=$17,exit_code=$18,log_tail=$19 WHERE id=$1`,
+		p.ID, p.Status, p.Reason, p.Phase, p.Outcome, p.GrantID, p.Extra, p.Contract, p.Claims, p.JobUID, p.PodUID, p.Deadline, p.PhaseSeconds,
+		now, p.ReadyAt, p.StartedAt, p.FinishedAt, p.ExitCode, p.LogTail)
+	if err != nil {
+		return err
+	}
+	if old.Status != p.Status || old.Outcome != p.Outcome {
+		return trainingAudit(ctx, tx, p, now)
+	}
+	return nil
+}
+
+func (s *PG) TrainingHistory(ctx context.Context, owner uuid.UUID) ([]model.TrainingJob, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT 40`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	jobs := []model.TrainingJob{}
+	for rows.Next() {
+		p, err := scanTraining(rows)
+		if err != nil {
+			return nil, err
+		}
+		p.LogTail = ""
+		jobs = append(jobs, p.TrainingJob)
+	}
+	return jobs, rows.Err()
+}
+
+func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.TrainingJob, error) {
+	p, err := scanTraining(s.pool.QueryRow(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE id=$1 AND owner_id=$2`, id, owner))
+	if err != nil {
+		return nil, err
+	}
+	return &p.TrainingJob, nil
+}
+
+type trainingEnv struct {
+	subject     model.Subject
+	home        *model.Home
+	account     *engine.Account
+	grants      []model.Grant
+	pools       map[model.PoolID]model.Pool
+	live, cards map[uuid.UUID]int
+	ready       bool
+}
+
+// Serialize grants, usage and reservations with the Coder admission transaction.
+// Hold the owner before the task row. Never infer the claim from a username.
+func trainingOwner(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*trainingEnv, error) {
+	var env trainingEnv
+	subj, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, owner))
+	if err != nil {
+		return nil, err
+	}
+	env.subject = *subj
+	if env.account, err = loadAccountTx(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	if env.home, err = loadHomeTx(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	if env.grants, err = loadGrantsTx(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	if env.pools, err = loadPoolsTx(ctx, tx); err != nil {
+		return nil, err
+	}
+	if env.live, err = loadGrantLiveTx(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	if env.cards, err = loadGrantLiveCardsTx(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	err = tx.QueryRow(ctx, `SELECT initialized AND NOT EXISTS(SELECT 1 FROM home_migrations WHERE owner_id=$1 AND state='COPYING')
+  AND NOT EXISTS(SELECT 1 FROM exchange_bindings WHERE coder_user_id=$1 AND NOT identity_active)
+  FROM homes WHERE coder_user_id=$1`, owner).Scan(&env.ready)
+	return &env, err
+}
+
+func (e *trainingEnv) allowed() *model.Error {
+	h := e.home
+	if e.subject.Status != model.AccountActive {
+		return model.NewError(model.CodeAccessDenied, "inactive owner")
+	}
+	if !e.ready || h.Status != model.HomeReady || h.HardLimitBytes == nil || *h.HardLimitBytes <= 0 || h.UID == nil || h.GID == nil ||
+		*h.UID < 1000 || *h.UID != *h.GID || h.VolumeName == "" || h.BackendKind != "longhorn" || h.StorageClass != "lab-home-longhorn" ||
+		h.CSIDriver != "driver.longhorn.io" || h.Namespace != model.NamespaceFor(e.subject.CoderUserID) || h.Claim != model.HomeClaim(e.subject.CoderUserID) {
+		return model.NewError(model.CodeHomeNotReady, "training requires a ready personal volume")
+	}
+	return nil
+}
+
+func (e *trainingEnv) evaluate(spec model.Spec, now time.Time, idle bool) engine.Decision {
+	pool := model.PoolGPUStandard
+	if spec.GPUStandard == 0 {
+		pool = model.PoolCPU
+	}
+	acct := e.account
+	live, cards := e.live, e.cards
+	if idle {
+		acct = &engine.Account{Limits: e.account.Limits}
+		live = nil
+		cards = nil
+	}
+	grants := make([]model.Grant, 0, len(e.grants))
+	for _, g := range e.grants {
+		if g.WorkspaceID == nil && g.Pool == pool {
+			grants = append(grants, g)
+		}
+	}
+	return engine.Evaluate(engine.AdmissionInput{Subject: e.subject, Home: *e.home, Account: acct,
+		Pools: e.pools, Grants: grants, TemplatePool: pool, TemplateOK: true, Spec: spec,
+		AddsWorkspace: false, GrantLive: live, GrantLiveCards: cards, Now: now})
+}
+
+func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec model.TrainingSpec, now time.Time) (*model.TrainingJob, error) {
+	if key == uuid.Nil || owner == uuid.Nil {
+		return nil, model.NewError(model.CodeValidationFailed, "request key required")
+	}
+	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	if spec.Args == nil {
+		spec.Args = []string{}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	env, err := trainingOwner(ctx, tx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if e := env.allowed(); e != nil {
+		return nil, e
+	}
+	existing, err := scanTraining(tx.QueryRow(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE owner_id=$1 AND request_key=$2`, owner, key))
+	if err == nil {
+		if !reflect.DeepEqual(spec, existing.Spec) {
+			return nil, model.NewError(model.CodeConflict, "training request changed")
+		}
+		return &existing.TrainingJob, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	// Validate even if all current resources are in use. Actual dispatch always
+	// re-evaluates against the live ledger and available capacity.
+	for _, phase := range []string{"prepare", "train"} {
+		if d := env.evaluate(spec.Resources(phase), now, true); !d.Allow {
+			return nil, d.Err
+		}
+	}
+	p, err := scanTraining(tx.QueryRow(ctx, `INSERT INTO training_jobs(id,owner_id,request_key,spec,posix_uid,volume_name,status,created_at,updated_at)
+   VALUES($1,$2,$3,$4,$5,$6,'submitted',$7,$7) RETURNING `+trainingColumns, uuid.New(), owner, key, spec, *env.home.UID, env.home.VolumeName, now))
+	if isUniqueViolation(err) {
+		return nil, model.NewError(model.CodeConflict, "wait for the active training job to finish").WithDetail("reason", "training_active")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := trainingAudit(ctx, tx, p, now); err != nil {
+		return nil, err
+	}
+	return &p.TrainingJob, tx.Commit(ctx)
+}
+
+func stopTraining(p *model.TrainingPlan, result, reason string, now time.Time) {
+	if p.FinishedAt != nil {
+		return
+	}
+	p.Reason = reason
+	if p.Phase == "" {
+		p.Status = result
+		p.FinishedAt = &now
+		return
+	}
+	p.Status = "stopping"
+	p.Outcome = result
+}
+
+func (s *PG) CancelTraining(ctx context.Context, owner, id uuid.UUID, now time.Time) (*model.TrainingJob, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	p, err := scanTraining(tx.QueryRow(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE id=$1 AND owner_id=$2 FOR UPDATE`, id, owner))
+	if err != nil {
+		return nil, err
+	}
+	old := *p
+	if p.Status != "stopping" || p.Outcome == "queued" {
+		stopTraining(p, "cancelled", "user_cancelled", now)
+	}
+	if err := saveTraining(ctx, tx, &old, p, now); err != nil {
+		return nil, err
+	}
+	return &p.TrainingJob, tx.Commit(ctx)
+}
+
+type TrainingScope struct {
+	Owners map[uuid.UUID]bool
+	Claims map[uuid.UUID][]string
+}
+
+func (s TrainingScope) claims(id uuid.UUID) []string {
+	claims := []string{}
+	for _, name := range []string{"datasets", "models"} {
+		if slices.Contains(s.Claims[id], name) {
+			claims = append(claims, name)
+		}
+	}
+	return claims
+}

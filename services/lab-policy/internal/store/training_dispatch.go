@@ -1,0 +1,308 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"lab.internal/lab-policy/internal/model"
+)
+
+// Admission, scheduling and reconciliation read the same plan. A read never
+// grants a new charge. A missing observer or a stale report never refunds one.
+func (s *PG) PollTraining(ctx context.Context, scope TrainingScope, now time.Time) ([]model.TrainingPlan, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM training_jobs WHERE finished_at IS NULL
+ ORDER BY CASE WHEN phase<>'' THEN 0 WHEN status='queued' THEN 1 ELSE 2 END,ready_at,created_at,id`)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	out := []model.TrainingPlan{}
+	var firstErr error
+	for _, id := range ids {
+		p, err := s.advanceTraining(ctx, id, scope, true, nil, now)
+		if err != nil {
+			if firstErr == nil && !errors.Is(err, ErrNotFound) {
+				firstErr = err
+			}
+			continue
+		}
+		if p.Phase != "" {
+			out = append(out, *p)
+		}
+	}
+	if len(out) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+func (s *PG) TrainingPlan(ctx context.Context, id uuid.UUID, scope TrainingScope, now time.Time) (*model.TrainingPlan, error) {
+	return s.advanceTraining(ctx, id, scope, false, nil, now)
+}
+
+func (s *PG) ReportTraining(ctx context.Context, id uuid.UUID, scope TrainingScope, r model.TrainingReport, now time.Time) (*model.TrainingPlan, error) {
+	return s.advanceTraining(ctx, id, scope, false, &r, now)
+}
+
+func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingScope, dispatch bool, r *model.TrainingReport, now time.Time) (*model.TrainingPlan, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var owner uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT owner_id FROM training_jobs WHERE id=$1`, id).Scan(&owner); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	env, err := trainingOwner(ctx, tx, owner)
+	if err != nil {
+		return nil, err
+	}
+	p, err := scanTraining(tx.QueryRow(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE id=$1 AND owner_id=$2 FOR UPDATE`, id, owner))
+	if err != nil {
+		return nil, err
+	}
+	if p.FinishedAt != nil {
+		return p, nil
+	}
+	old := *p
+	if p.Status != "stopping" || p.Outcome == "queued" {
+		switch {
+		case !scope.Owners[owner] || env.allowed() != nil || *env.home.UID != p.UID || env.home.VolumeName != p.Volume:
+			stopTraining(p, "cancelled", "access_changed", now)
+		case p.Deadline != nil && !now.Before(*p.Deadline):
+			stopTraining(p, "timed_out", "deadline", now)
+		case p.Phase == "train" && (!env.authorized(p, now) || !slices.Equal(scope.claims(owner), p.Claims)):
+			stopTraining(p, "cancelled", "access_changed", now)
+		case p.Phase == "" && now.Sub(p.CreatedAt) >= 24*time.Hour:
+			stopTraining(p, "timed_out", "queue_timeout", now)
+		case p.Phase == "" && dispatch:
+			if err := env.dispatch(ctx, tx, p, scope, now); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if r != nil {
+		if err := env.report(ctx, tx, p, *r, now); err != nil {
+			return nil, err
+		}
+	}
+	if err := saveTraining(ctx, tx, &old, p, now); err != nil {
+		return nil, err
+	}
+	return p, tx.Commit(ctx)
+}
+
+func (e *trainingEnv) authorized(p *model.TrainingPlan, now time.Time) bool {
+	if !e.pools[model.PoolGPUStandard].Open {
+		return false
+	}
+	if p.GrantID != nil {
+		for _, g := range e.grants {
+			if *p.GrantID == g.ID {
+				if g.Pool != model.PoolGPUStandard || g.WorkspaceID != nil || !grantTimeValid(g, now) {
+					return false
+				}
+				if g.GPUScope == "tier" && (e.account.Limits.GPUStandard == nil || *e.account.Limits.GPUStandard < 1) {
+					return false
+				}
+				return true
+			}
+		}
+		return false
+	}
+	return e.account.Limits.GPUStandard != nil && *e.account.Limits.GPUStandard >= 1
+}
+
+func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, scope TrainingScope, now time.Time) error {
+	phase := "prepare"
+	seconds := 300
+	if p.Status == "queued" {
+		phase = "train"
+		seconds = p.Spec.Minutes * 60
+	}
+	spec := p.Spec.Resources(phase)
+	if d := e.evaluate(p.Spec.Resources("train"), now, true); !d.Allow {
+		stopTraining(p, "cancelled", "access_changed", now)
+		return nil
+	}
+	d := e.evaluate(spec, now, false)
+	if !d.Allow {
+		p.Reason = "waiting_for_quota"
+		return nil
+	}
+	var extra int
+	if phase == "train" {
+		if d.GrantID != nil {
+			var until time.Time
+			var kind string
+			if err := tx.QueryRow(ctx, `SELECT valid_until,gpu_scope FROM grants WHERE id=$1 AND subject_id=$2
+     AND revoked_at IS NULL AND valid_from<=$3 AND valid_until>$3 AND workspace_id IS NULL FOR UPDATE`, *d.GrantID, p.Owner, now).Scan(&until, &kind); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					stopTraining(p, "cancelled", "access_changed", now)
+					return nil
+				}
+				return err
+			}
+			seconds = min(seconds, int(until.Sub(now).Seconds()))
+			if seconds < 30 {
+				stopTraining(p, "cancelled", "grant_ending", now)
+				return nil
+			}
+			if kind == "tier_extra" {
+				extra = 1
+			}
+		}
+		if err := takeGPUTypeTx(ctx, tx, spec, model.PoolGPUStandard, now); err != nil {
+			if x, ok := err.(*model.Error); ok && x.Code == model.CodeQuotaExceeded {
+				p.Reason = "waiting_for_gpu"
+				return nil
+			}
+			return err
+		}
+		p.Claims = scope.claims(p.Owner)
+	}
+	// A dispatch immediately holds the resources. These charges do not count
+	// as workspaces and never expire without an independent retirement report.
+	if x := d.Effective.Reserve(spec, false); x != nil {
+		return x
+	}
+	if x := d.Effective.Commit(spec, false); x != nil {
+		return x
+	}
+	if err := writeAccountTx(ctx, tx, p.Owner, d.Effective); err != nil {
+		return err
+	}
+	if d.GrantID != nil {
+		if _, err := tx.Exec(ctx, `UPDATE grants SET uses_consumed=uses_consumed+1 WHERE id=$1`, *d.GrantID); err != nil {
+			return err
+		}
+	}
+	deadline := now.Add(time.Duration(seconds) * time.Second)
+	p.Phase, p.Deadline, p.PhaseSeconds, p.Reason = phase, &deadline, seconds, ""
+	p.Extra, p.GrantID = extra, d.GrantID
+	if phase == "prepare" {
+		p.Status = "preparing"
+	} else {
+		p.Status = "starting"
+	}
+	return nil
+}
+
+var trainingDigest = regexp.MustCompile("^[0-9a-f]{64}$")
+var trainingReason = regexp.MustCompile("^[a-z][a-z0-9_]{0,55}$")
+
+func (e *trainingEnv) report(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, r model.TrainingReport, now time.Time) error {
+	conflict := model.NewError(model.CodeConflict, "training phase or execution identity changed")
+	invalid := model.NewError(model.CodeValidationFailed, "invalid training report")
+	if r.Phase == "" || r.Phase != p.Phase {
+		return conflict
+	}
+	if (r.JobUID != nil && *r.JobUID == uuid.Nil) || (r.PodUID != nil && *r.PodUID == uuid.Nil) ||
+		(r.PodUID != nil && r.JobUID == nil) || len(r.LogTail) > 16384 || strings.ContainsRune(r.LogTail, 0) ||
+		(r.ExitCode != nil && (*r.ExitCode < 0 || *r.ExitCode > 255)) || (r.Reason != "" && !trainingReason.MatchString(r.Reason)) {
+		return invalid
+	}
+	if p.JobUID != nil && (r.JobUID == nil || *p.JobUID != *r.JobUID) ||
+		p.PodUID != nil && (r.PodUID == nil || *p.PodUID != *r.PodUID) {
+		return conflict
+	}
+	if r.Event == "retired" {
+		if p.Status != "stopping" || p.Outcome == "" || !sameUUID(p.JobUID, r.JobUID) || !sameUUID(p.PodUID, r.PodUID) {
+			return conflict
+		}
+		spec := p.Spec.Resources(p.Phase)
+		if err := e.account.ReleaseUsage(spec, false); err != nil {
+			return err
+		}
+		if err := writeAccountTx(ctx, tx, p.Owner, e.account); err != nil {
+			return err
+		}
+		if err := releaseGPUTypeTx(ctx, tx, spec); err != nil {
+			return err
+		}
+		p.Phase, p.Status, p.Outcome = "", p.Outcome, ""
+		p.Deadline, p.PhaseSeconds = nil, 0
+		if p.Status == "queued" {
+			p.ReadyAt = &now
+			p.JobUID, p.PodUID, p.GrantID, p.ExitCode = nil, nil, nil, nil
+			p.LogTail = ""
+		} else {
+			p.FinishedAt = &now
+		}
+		return nil
+	}
+	if r.Event == "bound" {
+		if r.JobUID == nil || r.PodUID != nil {
+			return invalid
+		}
+		p.JobUID = r.JobUID
+		return nil
+	}
+	if r.Event != "failed" && (r.PodUID == nil || p.JobUID == nil) {
+		return conflict
+	}
+	if r.JobUID != nil && p.JobUID == nil {
+		return conflict
+	}
+	if r.PodUID != nil {
+		p.PodUID = r.PodUID
+	}
+	if r.LogTail != "" {
+		p.LogTail = r.LogTail
+	}
+	if p.Status == "stopping" {
+		return nil
+	}
+	switch r.Event {
+	case "observed":
+	case "running":
+		if p.Phase == "train" && p.StartedAt == nil {
+			p.StartedAt = &now
+			p.Status = "running"
+		}
+	case "completed":
+		if r.ExitCode == nil || *r.ExitCode != 0 {
+			return invalid
+		}
+		p.ExitCode = r.ExitCode
+		if p.Phase == "prepare" {
+			if !trainingDigest.MatchString(r.Contract) {
+				return invalid
+			}
+			p.Contract = r.Contract
+			stopTraining(p, "queued", "", now)
+		} else {
+			stopTraining(p, "succeeded", "", now)
+		}
+	case "failed":
+		if r.Reason == "" {
+			return invalid
+		}
+		p.ExitCode = r.ExitCode
+		end := "failed"
+		if r.Reason == "deadline" {
+			end = "timed_out"
+		}
+		stopTraining(p, end, r.Reason, now)
+	default:
+		return invalid
+	}
+	return nil
+}
+
+func sameUUID(a, b *uuid.UUID) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}

@@ -29,6 +29,7 @@ const (
 // gateway may expose.
 func (s *Server) PublicHandler() http.Handler {
 	mux := http.NewServeMux()
+	s.registerTraining(mux)
 	mux.HandleFunc("GET /api/v2/lab/platform/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/v2/lab/platform/me", s.public(s.handleMe))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/usage", s.public(s.handleMyUsage))
@@ -114,6 +115,7 @@ func (s *Server) PublicHandler() http.Handler {
 // the public gateway cannot reach.
 func (s *Server) InternalHandler() http.Handler {
 	mux := http.NewServeMux()
+	s.registerTrainingRuntime(mux)
 	mux.HandleFunc("POST /internal/v1/admission/decide", s.service("runtime")(s.handleDecide))
 	mux.HandleFunc("GET /internal/v1/runtime/desired-state", s.service("runtime")(s.handleDesiredState))
 	mux.HandleFunc("GET /internal/v1/workspaces/{workspace_id}/active-pods", s.service("runtime")(s.handleActivePods))
@@ -218,6 +220,10 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			return
 		}
 		// Check the current owner scope before returning an idempotent replay.
+		if strings.HasPrefix(r.Pattern, "POST /api/v2/lab/platform/training/") && !s.TrainingOwners[user.ID] {
+			writeErr(w, r, model.NewError(model.CodeNotFound, "object not found"))
+			return
+		}
 		if ownerRoute && !s.personalOwnerEnabled(user.ID) {
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled for this account"))
 			return
