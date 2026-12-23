@@ -5,8 +5,9 @@ const root = path.resolve(__dirname,'../../..')
 const load = require('node:module').createRequire(root+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
 const host = 'https://coder.lab.apple1ab.site', base = host+'/lab/', api = host+'/api/v2/lab/platform'
-const nested = process.argv[2] === '--project-input'
-const folder = root+(nested?'/target/r69':'/target/r68'), label = '新建 GPU 任务'
+const capacity = process.argv[2] === '--capacity'
+const nested = capacity || process.argv[2] === '--project-input'
+const folder = root+(capacity?'/target/r70':nested?'/target/r69':'/target/r68'), label = '新建 GPU 任务'
 let step = 'initial'
 const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const read = async () => JSON.parse((await input.next()).value)

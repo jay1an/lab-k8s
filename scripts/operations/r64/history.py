@@ -11,6 +11,9 @@ from services import k, p, policy, require
 
 revision = '8adc37717798d8c2feeb972953272df8d7cbb449'
 digest = 'c7da77c38f5fd93a4d92120d7ad2355e75c8aab04cf02f937e5cb3c2f795e3da'
+# The R70 inventory change retains the same history and access contracts.
+inventory_digest = 'd77fc9a8b6adf5dfa6477f966b8bf5224ecb55c04443c4d7564395b751fba057'
+compatible = (digest, inventory_digest)
 
 
 def verify_history():
@@ -44,8 +47,14 @@ def verify_history():
         print('PASS newest job, QA history pages, no list logs and no missing rows', len(expected))
 
 
-def verify():
-    svc.gateway_ready(digest)
+def check_gateway(expected=None):
+    installed = svc.current(policy, policy)['metadata']['annotations'].get(svc.versionKey)
+    require(installed in compatible and (expected is None or expected == installed), 'unexpected history service')
+    svc.gateway_ready(installed)
+
+
+def verify(*, expected=digest):
+    check_gateway(expected)
     verify_history()
     svc.health(True)
     grants.verify_grants()

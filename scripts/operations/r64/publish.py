@@ -16,7 +16,7 @@ prior = 'portal-r62-ae275d20f7c4'
 
 def verify(*preview):
     # Confirm the compatible list API before checking the real task pages.
-    history.svc.gateway_ready(history.digest)
+    history.check_gateway()
     history.verify_history()
     portal.verify(*preview)
     subprocess.run([sys.executable, '-IBu', portal.root / 'scripts/review/r59/portal.py', *preview,

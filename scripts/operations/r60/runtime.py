@@ -96,9 +96,10 @@ def verify(owners,projected=None,*,binary=digest):
     # Runtime is unchanged across the Policy history rollout. Verify the exact
     # companion release, including all its checks, also after a rollback.
     version=svc.current(ns[svc.policy],svc.policy)['metadata']['annotations'].get(svc.versionKey)
-    require(version in (grants.digest,history_release.digest),'unexpected companion Policy release')
-    if version==history_release.digest:
-        history_release.run('--verify')
+    require(version in (grants.digest,*history_release.compatible),'unexpected companion Policy release')
+    if version in history_release.compatible:
+        require(svc.configured(svc.policy)==members,'training owners changed')
+        history_release.verify(expected=version)
     else:
         grants.verify()
 

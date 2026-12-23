@@ -12,8 +12,9 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
-NESTED = sys.argv[1:2] == ['--project-input']
-OUT = ROOT / ('target/r69' if NESTED else 'target/r68')
+CAPACITY = sys.argv[1:2] == ['--capacity']
+NESTED = CAPACITY or sys.argv[1:2] == ['--project-input']
+OUT = ROOT / ('target/r70' if CAPACITY else 'target/r69' if NESTED else 'target/r68')
 sys.path.insert(0, str(ROOT / 'scripts/operations/r58'))
 import trial as t
 
@@ -148,7 +149,7 @@ def browser(s, preview):
                    preview=preview, request=state.get('request'), allowance=state.get('grant'))
     cmd = ['node', Path(__file__).with_name('request.cjs')]
     if NESTED:
-        cmd.append('--project-input')
+        cmd.append('--capacity' if CAPACITY else '--project-input')
     proc = sp.Popen(cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
     def timeout(*_):
@@ -206,7 +207,14 @@ def finish(s):
     if not state.get('independent'):
         check(not g.pods(), 'CPU workspace still running')
         def observe(job):
-            if job['status'] != 'running' or state.get('card_checked'):
+            if job['status'] != 'running':
+                return False
+            if CAPACITY:
+                usage = api(s, P+'/me')['usage']
+                sample = [usage[k]['gpu_standard'] for k in ('usage', 'reserved')] + [free_cards(s)]
+                g.save(capacity_samples=state.get('capacity_samples', []) + [sample])
+                print('Observed GPU usage, reserved, standard available', sample)
+            if state.get('card_checked'):
                 return False
             pods = g.get('pods', '-n',t.w.ns,'-l','app=lab-training')['items']
             if len(pods)==1:
@@ -246,7 +254,14 @@ def finish(s):
     check(not any(x['id']==state['wid'] for x in api(s,'/api/v2/workspaces?q=owner:me')['workspaces']), 'temporary workspace')
     identity(s)
     released(s)
-    print('PASS verified output, project and input removed, original workspace stopped, available', free_cards(s))
+    available = free_cards(s)
+    print('PASS verified output, project and input removed, original workspace stopped, available', available)
+    if CAPACITY:
+        # Evaluate samples after cleanup so a capacity discrepancy never strands the grant.
+        samples = state.get('capacity_samples', [])
+        check(state['available'] == available == 4 and state.get('card_checked') and [1,0,3] in samples
+              and all(v == [1,0,3] or v == [0,0,4] for v in samples), 'check capacity samples and activity')
+        print('PASS observed one charged card and three available, then all four released')
 
 
 def main():
