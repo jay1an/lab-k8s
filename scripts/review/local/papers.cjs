@@ -1,0 +1,113 @@
+// Screenshot and exercise the same local PHP app used by paper_flow.py.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { launchPreview } = require('./browser/launch.cjs')
+
+const output = process.argv[2]
+const fixture = JSON.parse(fs.readFileSync(0, 'utf8'))
+assert.match(fixture.base, /^http:\/\/127\.0\.0\.1:\d+$/)
+
+async function screenshot(page, step, width) {
+  await page.evaluate(() => document.fonts.ready)
+  const overflowing = await page.evaluate(() => {
+    const candidates = [document.documentElement, ...document.querySelectorAll(
+      '#lab-papers-r46, .lp-detail, .lp-dialog-body, .lp-dialog-footer, .lp-dialog-actions, dialog[open]',
+    )]
+    return candidates.filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+      .map(el => el.tagName + '.' + el.className)
+  })
+  await page.screenshot({ path: path.join(output, 'papers-' + step + '-' + width + '.png') })
+  assert.deepEqual(overflowing, [], 'horizontal overflow in ' + step + ' at ' + width + ': ' + overflowing)
+}
+
+async function checkLabels(page, selector, count) {
+  const pairs = await page.locator(selector + ' > div').evaluateAll(items => items.map(item => {
+    const label = item.querySelector('dt').getBoundingClientRect()
+    const value = item.querySelector('dd').getBoundingClientRect()
+    return label.width > 0 && Math.abs(label.left - value.left) <= 1 && label.bottom <= value.top + 1
+  }))
+  assert.ok(pairs.length === count && pairs.every(Boolean), 'label alignment in ' + selector + ' at ' + page.viewportSize().width)
+}
+
+async function visit(browser, width, colorScheme) {
+  const mobile = width < 600
+  const context = await browser.newContext({
+    viewport: { width, height: width === 320 ? 640 : 865 }, hasTouch: mobile,
+    isMobile: mobile, colorScheme, serviceWorkers: 'block',
+  })
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url())
+    return url.origin === fixture.base ? route.continue() : route.abort()
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(18000)
+  try {
+    await page.goto(fixture.base + '/login', { waitUntil: 'domcontentloaded' })
+    await page.locator('input[name=user]').fill('student')
+    await page.locator('input[name=password]').fill(fixture.password)
+    await page.locator('button[type=submit]').click()
+    await page.waitForURL(url => !url.pathname.endsWith('/login'), { waitUntil: 'domcontentloaded' })
+    const papers = fixture.base + '/index.php/apps/lab_papers/'
+    await page.goto(papers, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('heading', { name: '论文归档' }).waitFor()
+    await page.locator('.lp-item').filter({ hasText: '训练数据对模型结果的影响' }).click()
+    await page.locator('.lp-detail .lp-chip-state[data-phase="archived"]').waitFor()
+    await screenshot(page, 'archived', width)
+    await checkLabels(page, '.lp-meta-grid', 7)
+
+    await page.getByRole('button', { name: '新建论文' }).click()
+    const dialog = page.locator('dialog[open]')
+    const title = '深度学习实验的可复现性研究 · ' + width
+    await dialog.locator('textarea[name=title]').fill(title)
+    await screenshot(page, 'create', width)
+    await dialog.getByRole('button', { name: '保存草稿' }).click()
+    await dialog.locator('.lp-save-status[data-state=saved]').waitFor()
+    await dialog.getByRole('button', { name: '下一步，上传材料' }).click()
+    await dialog.getByRole('heading', { name: '上传论文材料' }).waitFor()
+    await screenshot(page, 'upload', width)
+    const chooser = page.waitForEvent('filechooser')
+    await dialog.getByRole('button', { name: '选择文件', exact: true }).click()
+    const attachment = '会议论文初稿.txt'
+    await (await chooser).setFiles({ name: attachment, mimeType: 'text/plain', buffer: Buffer.from(title) })
+    await dialog.locator('.lp-files li', { hasText: attachment }).last().waitFor()
+    await dialog.locator('#lp-missing-data').fill('理论研究，无实验数据')
+    await dialog.locator('#lp-missing-code').fill('理论推导，无需代码')
+    await dialog.getByRole('button', { name: '下一步，核对材料' }).click()
+    await dialog.getByRole('heading', { name: '确认送审' }).waitFor()
+    await screenshot(page, 'confirm', width)
+    await checkLabels(page, '.lp-confirm-meta', 2)
+    await dialog.getByText(/可撤回修改.*只读/).waitFor()
+    await dialog.getByRole('button', { name: '提交审核', exact: true }).click()
+    await page.locator('.lp-detail .lp-chip-state[data-phase="review"]').waitFor()
+    await page.getByRole('button', { name: '撤回并编辑', exact: true }).click()
+    await dialog.getByText(/回到草稿.*附件.*保留/).waitFor()
+    await screenshot(page, 'withdraw', width)
+    await dialog.getByRole('button', { name: '确认撤回并编辑' }).click()
+    await dialog.getByRole('heading', { name: '编辑论文' }).waitFor()
+    assert.equal(await dialog.locator('textarea[name=title]').inputValue(), title)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const item = page.locator('.lp-item').filter({ hasText: title })
+    await item.filter({ hasText: '草稿' }).click()
+    await page.locator('.lp-detail .lp-files li', { hasText: attachment }).last().waitFor()
+    console.log('PASS Nextcloud student ' + width + ' ' + colorScheme + ', aligned fields, draft, submit, withdraw and reload')
+  } finally {
+    await context.close()
+  }
+}
+
+async function main() {
+  const browser = await launchPreview({ loopback: true })
+  try {
+    for (const [width, theme] of [[320, 'light'], [390, 'dark'], [1360, 'light']]) {
+      await visit(browser, width, theme)
+    }
+  } finally {
+    await browser.close()
+  }
+}
+
+main().catch(error => {
+  console.error(error.name, String(error.message).replaceAll(fixture.password, '[hidden]'))
+  process.exitCode = 1
+})
