@@ -181,13 +181,13 @@ def routes(kube):
     yield check('packages', index.title, index.ok, '8443 端点就绪', index.problem)
 
 
-def cluster(*, control_only=False):
+def cluster(*, control_only=False, disk=False):
     try:
         kube = Cluster()
     except Exception:
         yield Result('context', '集群连接', 'fail', '核对 kubectl 和当前上下文，目标集群为 lab-gpu-cloud')
         return
-    yield from control.health(kube, details=control_only)
+    yield from control.health(kube, details=control_only, disk=disk)
     if control_only:
         return
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),

@@ -128,11 +128,12 @@ def _event(raw):
     return _timestamp(row['ts']), row['msg'], row.get('took')
 
 
-def etcd_summary(lines, now=None):
+def etcd_summary(lines, now=None, *, disk=False):
     """Report timings and counts only. Never emit raw log lines or request fields."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=WINDOW)
     sync, retry, apply, transport = Delays(), Delays(), Delays(), Delays()
+    sync_times = []
     parsed = 0
     first = last = None
     for raw in lines:
@@ -148,6 +149,8 @@ def etcd_summary(lines, now=None):
         last = max(last or stamp, stamp)
         if message == 'slow fdatasync':
             sync.add(stamp, cutoff, duration_ms(took))
+            if disk:
+                sync_times.append(stamp)
         elif message == 'waiting for ReadIndex response took too long, retrying':
             retry.add(stamp, cutoff)
         elif message == 'apply request took too long':
@@ -175,12 +178,15 @@ def etcd_summary(lines, now=None):
                  f'应用请求延迟 {apply.total} 次{apply.timing()}{apply.durations()}。一次停顿可产生多条记录')
     yield Result('etcd.transport', 'etcd 连接', 'warn' if transport.total else 'ok',
                  f'gRPC 连接告警 {transport.total} 条' + transport.timing())
+    if disk:
+        from .disk import summary
+        yield summary(NODE, first, now, sync_times)
 
 
-def health(kube, *, details=False):
+def health(kube, *, details=False, disk=False):
     for key, label, inspect in [('ready', 'Kubernetes API', ready), ('pods', '控制面组件', components),
                                 ('probes', 'API 探针记录', probes)]:
         yield from observe('control.' + key, label, lambda: inspect(kube), '检查控制面服务和读取权限')
     if details:
-        yield from observe('etcd.sample', 'etcd 样本', lambda: etcd_summary(kube.etcd_lines(LOG_LIMIT)),
+        yield from observe('etcd.sample', 'etcd 样本', lambda: etcd_summary(kube.etcd_lines(LOG_LIMIT), disk=disk),
                            '检查 01 的 etcd 容器及日志读取权限')

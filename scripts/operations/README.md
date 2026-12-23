@@ -10,6 +10,7 @@
 | `python3 -IB scripts/operations/labctl.py access` | 实际访问平台的客户端 | DNS、证书、门户、Coder、网盘、统一登录及匿名请求边界 |
 | `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、GPU、存储、备份、01 的常驻和定时服务 |
 | `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 只看控制面，额外从当前 etcd 容器近 24 小时日志提取延迟统计，最多 2 万行 |
+| `python3 -IB scripts/operations/labctl.py control --disk` | 01，已有 sysstat 记录 | 在控制面检查上增加[磁盘采样对照](lab_health/disk.py)。用慢同步时间匹配已有记录，不运行压测 |
 | `python3 -IB scripts/operations/platform-backup/check.py` | 01 的原部署账号 | 平台三库、etcd 定时计划、快照近期时间和已有的恢复记录 |
 
 `labctl.py` 使用 Python 标准库。`doctor` 和 `control` 还需要 `kubectl` 指向 `lab-gpu-cloud`。`doctor` 检查本地挂载、系统服务和运维账号的任务。不要改用没有相同用户环境的 root。普通巡检不登录学生账号、不改集群、不读取 Pod 日志。只有 `control` 读取上述日志，输出不包含原文。用 `--json` 可获取结构化结果。健康检查返回码 `0` 全部通过，`1` 有留意项，`2` 有异常或参数错误。请保留原退出码。

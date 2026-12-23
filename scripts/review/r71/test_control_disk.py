@@ -1,0 +1,79 @@
+"""Existing sysstat samples compared against synthetic etcd events. No host access."""
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+from lab_health import control, disk
+
+END = datetime(2026, 12, 23, 0, 10, tzinfo=timezone.utc)
+STEP = timedelta(minutes=10)
+HEADER = '# hostname;interval;timestamp;DEV;wkB/s;await\n'
+
+
+def row(seconds='600', host=control.NODE, dev='nvme0n1', rate='2048', wait='5.1', end=END):
+    return f'{host};{seconds};{end:%Y-%m-%d %H:%M:%S} UTC;{dev};{rate};{wait}\n'
+
+
+class DiskComparison(unittest.TestCase):
+    def test_local_utc_records_only_for_the_etcd_device(self):
+        records = HEADER + row() + row(host='other') + row(dev='sda') + row(wait='inf') + row(rate='-1')
+        records += row(seconds='0') + row(seconds='bad') + row().replace('UTC', 'local') + row(wait='nan')
+        records += row().replace(';5.1', '')
+        sample, = disk.samples(records, control.NODE, 'nvme0n1')
+        self.assertEqual(sample, disk.Sample(END, 600, 2, 5.1))
+        self.assertEqual(sample.start, END - STEP)
+
+    def test_use_interval_ends_and_count_a_sample_once_across_several_syncs(self):
+        quiet = disk.Sample(END + STEP, 600, 0.5, 0.9)
+        first = disk.Sample(END, 600, 10, 5.03)
+        later = disk.Sample(END + 2 * STEP, 600, 4, 6.40)
+        syncs = [END - timedelta(seconds=1), END, END, later.end]
+        state, text = disk.compare([later, quiet, first, first], syncs, 'test-disk')
+        self.assertEqual(state, 'ok')
+        self.assertIn('4/4', text)
+        self.assertIn('有慢同步的 2 段，写入 7.00 MiB/s，等待 5.715 ms', text)
+        self.assertIn('未记录慢同步的 1 段，写入 0.50 MiB/s', text)
+
+    def test_no_imputed_slow_sync_in_a_gap_or_after_last_sample(self):
+        first = disk.Sample(END, 600, 1, 1)
+        last = disk.Sample(END + 2 * STEP, 600, 2, 2)
+        state, text = disk.compare([first, last], [first.start, END, END + STEP, END + 3 * STEP], 'disk')
+        self.assertEqual(state, 'warn')
+        self.assertIn('1/4', text)
+        self.assertEqual(disk.compare([], [], 'disk')[0], 'warn')
+        self.assertIn('日志未记录慢同步', disk.compare([first], [], 'disk')[1])
+
+    def test_only_full_intervals_from_both_days(self):
+        text = HEADER + row(end=END - STEP) + row() + row(end=END + STEP)
+        with patch.object(Path, 'is_file', return_value=True), patch.object(disk.subprocess, 'check_output', return_value=text) as read:
+            records = list(disk.history(control.NODE, 'nvme0n1', END - STEP - timedelta(seconds=5), END))
+        self.assertEqual({call.args[0][2] for call in read.call_args_list},
+                         {'/var/log/sysstat/sa22', '/var/log/sysstat/sa23'})
+        self.assertEqual({s.end for s in records}, {END})
+
+    def test_only_opt_in_reads_disk_and_only_sync_times_are_sent(self):
+        lines = [
+            json.dumps({'ts': (END - STEP).isoformat(), 'msg': 'apply request took too long'}),
+            json.dumps({'ts': END.isoformat(), 'msg': 'slow fdatasync', 'took': '2s', 'detail': 'omitted'}),
+        ]
+        with patch.object(disk, 'summary') as summary:
+            normal = list(control.etcd_summary(lines, END))
+            summary.assert_not_called()
+            extended = list(control.etcd_summary(lines, END, disk=True))
+            summary.assert_called_once_with(control.NODE, END - STEP, END, [END])
+        self.assertEqual(extended[:-1], normal)
+        self.assertNotIn('omitted', str(extended))
+
+    def test_missing_tools_or_wrong_host_do_not_hide_service_results(self):
+        with patch.object(disk.socket, 'gethostname', return_value='other'), patch.object(disk, 'device') as device:
+            self.assertEqual(disk.summary(control.NODE, END, END, []).status, 'warn')
+            device.assert_not_called()
+        with patch.object(disk.socket, 'gethostname', return_value=control.NODE), \
+                patch.object(disk, 'device', side_effect=OSError('private details')):
+            result = disk.summary(control.NODE, END, END, [])
+            self.assertEqual(result.status, 'warn')
+            self.assertNotIn('private details', str(result))
