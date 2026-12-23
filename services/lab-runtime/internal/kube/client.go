@@ -388,11 +388,21 @@ func (c *Client) ServerVersion(ctx context.Context) (string, error) {
 // DeleteOwnedObject atomically pins deletion to the object observed by the
 // controller. Foreground deletion keeps the parent until dependents retire.
 func (c *Client) DeleteOwnedObject(ctx context.Context, r Resource, namespace, name, uid string) error {
+	return c.deleteUID(ctx, r, namespace, name, uid, "Foreground")
+}
+
+// DeleteDependentPod leaves the Pod's normal preStop and termination grace
+// intact, without requiring an update to remove a foreground finalizer.
+func (c *Client) DeleteDependentPod(ctx context.Context, namespace, name, uid string) error {
+	return c.deleteUID(ctx, Core("pods"), namespace, name, uid, "Background")
+}
+
+func (c *Client) deleteUID(ctx context.Context, r Resource, namespace, name, uid, propagation string) error {
 	if uid == "" || name == "" || namespace == "" {
 		return fmt.Errorf("missing deletion identity")
 	}
 	path := pathFor(r, namespace, name)
-	body, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Foreground", "preconditions": map[string]string{"uid": uid}})
+	body, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": propagation, "preconditions": map[string]string{"uid": uid}})
 	if err != nil {
 		return err
 	}

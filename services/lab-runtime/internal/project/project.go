@@ -285,14 +285,22 @@ func quotaObject(user desired.User) Object {
 		}
 		reqCPU, limCPU := q.CPUMillicores, q.CPUMillicores
 		reqMemory, limMemory := q.MemoryBytes, q.MemoryBytes
+		var graceDisk int64
 		if user.Home.BackendKind == "longhorn" || user.Home.Enforce == "longhorn" {
-			// Management overhead only for the Longhorn init Pod. Ordinary
-			// workspace pods still need a policy allow decision.
+			// After initialization reuse the same management slot. The
+			// optional grace Pod must fit LimitRange even at full usage.
 			pods++
 			reqCPU += 50
 			limCPU += 50
 			reqMemory += 64 << 20
 			limMemory += 64 << 20
+			if q.HomeGrace && user.Home.Initialized && user.Home.Ready {
+				reqCPU += 50
+				limCPU += 50
+				reqMemory += 64 << 20
+				limMemory += 64 << 20
+				graceDisk = 1 << 20
+			}
 		}
 		if user.Exchange != nil {
 			// One independent single-replica DAV Pod per owner. It is counted
@@ -316,8 +324,8 @@ func quotaObject(user desired.User) Object {
 				baseReqEph += 128 << 20
 				baseLimEph += 1 << 30
 			}
-			hard["requests.ephemeral-storage"] = bytesQuantity(baseReqEph + (64 << 20))
-			hard["limits.ephemeral-storage"] = bytesQuantity(baseLimEph + (128 << 20))
+			hard["requests.ephemeral-storage"] = bytesQuantity(baseReqEph + (64 << 20) + graceDisk)
+			hard["limits.ephemeral-storage"] = bytesQuantity(baseLimEph + (128 << 20) + graceDisk)
 		}
 		hard["pods"] = strconv.Itoa(pods)
 		hard["requests.cpu"] = milliCPU(reqCPU)
@@ -359,9 +367,9 @@ func quotaObject(user desired.User) Object {
 			hard["requests.storage"] = "0"
 		}
 		if q.Training && user.Exchange == nil {
-			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes + (128 << 20))
+			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes + (128 << 20) + graceDisk)
 		} else if q.ScratchBytes > 0 && user.Exchange == nil {
-			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes)
+			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes + graceDisk)
 		}
 	}
 	return Object{

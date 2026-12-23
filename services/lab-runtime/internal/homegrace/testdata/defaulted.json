@@ -1,0 +1,112 @@
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+    "name": "lab-home-grace",
+    "namespace": "coder-u-11111111-1111-4111-8111-111111111111",
+    "labels": {
+      "lab.example/home-grace": "true",
+      "lab.example/pvc-uid": "33333333-3333-4333-8333-333333333333",
+      "lab.example/owner-id": "11111111-1111-4111-8111-111111111111",
+      "lab.example/managed-by": "lab-runtime"
+    },
+    "ownerReferences": [
+      {
+        "name": "coder-22222222-2222-4222-8222-222222222222-559b79bbf9-brkn4",
+        "uid": "abcdef01-2345-6789-abcd-ef0123456789",
+        "apiVersion": "v1",
+        "kind": "Pod"
+      }
+    ]
+  },
+  "spec": {
+    "activeDeadlineSeconds": 86400,
+    "automountServiceAccountToken": false,
+    "containers": [
+      {
+        "command": [
+          "/usr/bin/sleep",
+          "2147483647"
+        ],
+        "image": "lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76",
+        "imagePullPolicy": "Never",
+        "lifecycle": {
+          "preStop": {
+            "sleep": {
+              "seconds": 25
+            }
+          }
+        },
+        "name": "grace",
+        "resources": {
+          "limits": {
+            "cpu": "100m",
+            "ephemeral-storage": "1Mi",
+            "memory": "128Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "ephemeral-storage": "1Mi",
+            "memory": "128Mi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "readOnlyRootFilesystem": true
+        },
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File"
+      }
+    ],
+    "dnsPolicy": "ClusterFirst",
+    "enableServiceLinks": false,
+    "nodeSelector": {
+      "kubernetes.io/hostname": "lab-t4-01",
+      "lab.example/role": "compute"
+    },
+    "preemptionPolicy": "Never",
+    "priority": -10,
+    "priorityClassName": "lab-batch",
+    "restartPolicy": "Never",
+    "schedulerName": "default-scheduler",
+    "securityContext": {
+      "runAsGroup": 65532,
+      "runAsNonRoot": true,
+      "runAsUser": 65532,
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    },
+    "serviceAccount": "default",
+    "serviceAccountName": "default",
+    "terminationGracePeriodSeconds": 29,
+    "tolerations": [
+      {
+        "effect": "NoExecute",
+        "key": "node.kubernetes.io/not-ready",
+        "operator": "Exists",
+        "tolerationSeconds": 300
+      },
+      {
+        "effect": "NoExecute",
+        "key": "node.kubernetes.io/unreachable",
+        "operator": "Exists",
+        "tolerationSeconds": 300
+      }
+    ],
+    "volumes": [
+      {
+        "name": "home",
+        "persistentVolumeClaim": {
+          "claimName": "home-11111111111141118111111111111111",
+          "readOnly": true
+        }
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"lab.example.org/lab-runtime/internal/id"
 	"lab.example.org/lab-runtime/internal/policy"
 )
 
@@ -33,11 +34,10 @@ type obj = map[string]any
 type Plan = policy.TrainingPlan
 type Report = policy.TrainingReport
 
-var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-func ValidID(id string) bool {
-	return uuid.MatchString(id) && id != "00000000-0000-0000-0000-000000000000"
+func ValidID(value string) bool {
+	return id.Valid(value)
 }
 func Name(p Plan) string      { return "lab-" + p.Phase + "-" + p.ID }
 func Namespace(p Plan) string { return policy.NamespaceFor(p.Owner) }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"lab.example.org/lab-runtime/internal/decision"
 	"lab.example.org/lab-runtime/internal/desired"
+	"lab.example.org/lab-runtime/internal/homegrace"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -39,14 +41,15 @@ var controllerAccounts = map[string]string{
 
 // Handler is the validating admission webhook.
 type Handler struct {
-	TrainingOwners []string
-	TrainingPolicy *policy.Client
-	Client         *kube.Client
-	Decisions      decision.Provider
-	Timeout        time.Duration
-	NamespaceTTL   time.Duration
-	Logger         *slog.Logger
-	Now            func() time.Time
+	TrainingOwners  []string
+	HomeGraceOwners []string
+	TrainingPolicy  *policy.Client
+	Client          *kube.Client
+	Decisions       decision.Provider
+	Timeout         time.Duration
+	NamespaceTTL    time.Duration
+	Logger          *slog.Logger
+	Now             func() time.Time
 
 	// Namespace and ServiceAccount identify the webhook itself.
 	Namespace      string
@@ -96,6 +99,7 @@ type namespaceInfo struct {
 	Owner                string
 	Tier                 string
 	HomeClaim            string
+	HomeReady            bool
 	ScratchClass         string
 	Suspended            bool
 	ExchangeStorageID    string
@@ -428,6 +432,21 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 		return h.deny(resp, decision.CodeSecurityRule, err.Error())
 	}
 	workload.Namespace = req.Namespace
+	if workload.Name == homegrace.Name || workload.PodLabels[homegrace.Label] != "" || req.Name == homegrace.Name {
+		if req.Operation != "CREATE" || caller != "runtime" || h.Namespace == "" || h.ServiceAccount == "" ||
+			req.Kind.Kind != "Pod" || req.Kind.Group != "" || req.Kind.Version != "v1" ||
+			req.Resource.Group != "" || req.Resource.Version != "v1" || req.Resource.Resource != "pods" ||
+			(req.Name != "" && req.Name != homegrace.Name) || !slices.Contains(h.HomeGraceOwners, info.Owner) ||
+			!info.HomeReady || info.HomeClaim != policy.HomeClaimFor(info.Owner) {
+			return h.deny(resp, decision.CodeAccessDenied, "only Runtime may create an enabled home grace Pod")
+		}
+		raw, _ := decodeAdmissionObject(req.Object)
+		binding, ok := homegrace.Match(raw, info.Owner, false)
+		if !ok || binding.Check(ctx, h.Client) != nil {
+			return h.deny(resp, decision.CodeSecurityRule, "home grace requires the exact Pod, live workspace, and bound personal volume")
+		}
+		return resp
+	}
 	if workload.Name == "" {
 		return h.deny(resp, decision.CodeSecurityRule, "workload must have a stable name; generateName-only creation is not reviewable")
 	}
@@ -867,6 +886,7 @@ func (h *Handler) namespaceInfo(ctx context.Context, namespace string) (namespac
 			Owner:                owner,
 			Tier:                 labels[project.OwnerTierLabel],
 			HomeClaim:            annotations[project.HomeClaimAnno],
+			HomeReady:            annotations[project.HomeReadyAnno] == "true",
 			ScratchClass:         annotations[project.ScratchClassAnno],
 			Suspended:            labels[project.SuspendedLabel] == "true",
 			ExchangeStorageID:    annotations[project.ExchangeStorageAnno],

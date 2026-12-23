@@ -4,7 +4,15 @@ package id
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"regexp"
 )
+
+var canonical = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// Valid accepts canonical, non-nil UUIDs for cluster and Policy identities.
+func Valid(value string) bool {
+	return canonical.MatchString(value) && value != "00000000-0000-0000-0000-000000000000"
+}
 
 // New returns a random version-4 UUID in canonical form.
 func New() string {

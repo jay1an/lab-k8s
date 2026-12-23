@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"lab.example.org/lab-runtime/internal/desired"
+	"lab.example.org/lab-runtime/internal/homegrace"
 	"lab.example.org/lab-runtime/internal/id"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/offboard"
@@ -154,13 +155,14 @@ func (m *MemoryStore) Save(_ context.Context, state State) error {
 
 // Controller is the projection loop.
 type Controller struct {
-	TrainingOwners []string
-	Client         *kube.Client
-	Policy         *policy.Client
-	Store          StateStore
-	Logger         *slog.Logger
-	Now            func() time.Time
-	Interval       time.Duration
+	TrainingOwners  []string
+	HomeGraceOwners []string
+	Client          *kube.Client
+	Policy          *policy.Client
+	Store           StateStore
+	Logger          *slog.Logger
+	Now             func() time.Time
+	Interval        time.Duration
 	// ReleaseAfterMisses is how many consecutive successful listings without a
 	// pod are required before a previously observed workspace is released.
 	ReleaseAfterMisses int
@@ -357,6 +359,7 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 
 	projected := desiredUser(user)
 	projected.Quota.Training = slices.Contains(c.TrainingOwners, user.UserID)
+	projected.Quota.HomeGrace = slices.Contains(c.HomeGraceOwners, user.UserID) && homegrace.Eligible(user)
 	if projected.Exchange != nil && projected.Exchange.Phase == "ready" {
 		if err := c.verifyExchange(ctx, user); err != nil {
 			status.Message = err.Error()
@@ -690,11 +693,23 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		}
 	}
 	podsByWS := map[string][]string{}
+	gracePods := map[string][]map[string]any{}
 	for _, pod := range pods {
 		meta := nestedMap(pod, "metadata")
 		labels := nestedMap(meta, "labels")
 		wsID, _ := labels[project.WorkspaceIDLabel].(string)
 		name, _ := meta["name"].(string)
+		ns, _ := meta["namespace"].(string)
+		if u, ok := namespaces[ns]; ok && (name == homegrace.Name || slices.Contains(c.HomeGraceOwners, u.UserID)) {
+			gracePods[ns] = append(gracePods[ns], pod)
+			if name == homegrace.Name {
+				// Ignore only the complete, non-mounting management shape.
+				// Keep corrupt or unrelated objects in the normal release checks.
+				if b, valid := homegrace.Match(pod, u.UserID, true); valid && u.Home.Volume == "pvc-"+b.PVCUID {
+					continue
+				}
+			}
+		}
 		if wsID != "" {
 			podsByWS[wsID] = append(podsByWS[wsID], name)
 		} else if namespace, _ := meta["namespace"].(string); managedNS[namespace] {
@@ -1056,6 +1071,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		c.stats.Releases++
 		c.mu.Unlock()
 	}
+	c.syncHomeGrace(ctx, namespaces, gracePods)
 	return nil
 }
 
