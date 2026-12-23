@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from release_bundle import k,sha,require,deploy,current
@@ -46,7 +47,8 @@ def build(folder,revision,expected):
 
 
 def fetch(path):
-    return subprocess.check_output(['curl','--noproxy','*','--max-time','12','--fail','--silent',
+    return subprocess.check_output(['curl','--noproxy','*','--max-time','12','--retry','4',
+        '--retry-delay','1','--retry-max-time','15','--fail','--silent',
         '--show-error','--header','Cache-Control: no-cache',portal+('' if path=='index.html' else path)])
 
 
@@ -66,7 +68,20 @@ def publish(folder,revision,digest,series,prior,check,mode):
     previous=existing['index.html']['name']
     require(previous in {label,prior} and existing[metadata]['name']==previous
             and existing['identity-config.json']['name']=='portal-identity','portal configuration changed')
+    def wait_for_pods(expected):
+        # A completed rollout may include old terminating pods. The gateway
+        # can still be reusing a connection to one for the 5s drain period.
+        for _ in range(30):
+            pods=json.loads(k('-n',ns,'get','pods','-l','app.kubernetes.io/name='+ns,'-o','json'))['items']
+            if pods and all(not pod['metadata'].get('deletionTimestamp') and
+                all(next((m['name'] for m in pod['spec']['containers'][0]['volumeMounts']
+                          if m['mountPath']==prefix+key),None)==value for key,value in expected.items())
+                for pod in pods):
+                return
+            time.sleep(1)
+        raise RuntimeError('portal drain incomplete')
     def verify():
+        wait_for_pods({path:label for path in base_files})
         for path,content in files.items():
             require(fetch(path)==content.encode(),'live asset mismatch '+path)
         print('PASS served portal and asset hashes',label)
@@ -85,13 +100,46 @@ def publish(folder,revision,digest,series,prior,check,mode):
             require(fetch(path)==content.encode(),'asset name collision')
         else:
             mounts.append(dict(name=label,mountPath=prefix+path,subPath=Path(path).name,readOnly=True))
-    spec['volumes'].append(dict(name=label,configMap=dict(name=label)))
+    same=[v for v in spec['volumes'] if v['name']==label]
+    if same:
+        require(len(same)==1 and same[0].get('configMap',{}).get('name')==label,'portal volume drift')
+    else:
+        spec['volumes'].append(dict(name=label,configMap=dict(name=label)))
+    # Allow EndpointSlice updates to drain the previous HTTP backend before SIGTERM.
+    lifecycle=dict(preStop=dict(sleep=dict(seconds=5)))
+    require(c.get('lifecycle',lifecycle)==lifecycle,'unexpected lifecycle')
+    c['lifecycle']=lifecycle
     saved=k('-n',ns,'get','cm',label,'--ignore-not-found','-o','json')
     if not saved:
         saved=k('create','--dry-run='+('server' if mode=='--check' else 'none'),'-f','-','-o','json',obj=body)
     created=json.loads(saved)
     require(created['immutable'] and created['data']==data and not created.get('binaryData'),'config map drift')
     print('PASS verified immutable assets',label)
+    # The first rollout makes new hashed assets available to every replica.
+    # Switch HTML only once this is true. On failure the previous HTML keeps
+    # working and both sets of hashed assets remain addressable.
+    stage=copy.deepcopy(after)
+    for m in stage['spec']['containers'][0]['volumeMounts']:
+        if m['mountPath'] in {prefix+path for path in base_files}:
+            m['name']=previous
+    def verify_stage():
+        wait_for_pods({path:previous for path in base_files})
+        for path,content in files.items():
+            expected=old['data'][path] if path in base_files else content
+            require(fetch(path)==expected.encode(),'staged asset mismatch '+path)
+        print('PASS previous HTML and all incoming assets')
     deploy(ns,ns,before,after,verify,dry=True)
+    if stage!=before:
+        deploy(ns,ns,before,stage,verify_stage,dry=True)
     if mode=='--release':
-        deploy(ns,ns,before,after,verify)
+        if stage!=before:
+            deploy(ns,ns,before,stage,verify_stage)
+            staged=current(ns,ns)
+            # API defaulting adds file modes on newly mounted ConfigMaps.
+            for v in stage['spec']['volumes']:
+                if v['name']==label:
+                    v['configMap'].setdefault('defaultMode',420)
+            require(staged==stage,'unexpected stage change')
+        else:
+            verify_stage()
+        deploy(ns,ns,stage,after,verify)
