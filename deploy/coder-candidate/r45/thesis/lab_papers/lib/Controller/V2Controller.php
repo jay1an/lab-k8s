@@ -138,10 +138,9 @@ class V2Controller extends Controller
         @mkdir($this->papersDir(), 0770, true);
         $f = $this->papersDir() . '/' . $p['id'] . '.json';
         $t = $f . '.tmp';
-        if (
-            file_put_contents($t, json_encode($p, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX) === false
-            || !rename($t, $f)
-        ) {
+        $json = json_encode($p, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (file_put_contents($t, $json, LOCK_EX) !== strlen($json) || !rename($t, $f)) {
+            @unlink($t);
             throw new \RuntimeException('paper metadata write failed');
         }
     }

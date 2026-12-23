@@ -156,14 +156,14 @@ trait ReviewsPapers
                 }
                 $dst = $tmp . '/files/' . $rel;
                 @mkdir(dirname($dst), 0770, true);
-                if (!copy($src, $dst)) {
+                if (!copy($src, $dst) || hash_file('sha256', $dst) !== $f['sha256']) {
                     $this->removeTree($tmp);
                     return $this->fail('queue_failed', '归档暂存失败，请重试', 503);
                 }
                 $manifest['files'][] = [
                     'path' => $rel,
                     'size' => (int) filesize($dst),
-                    'sha256' => hash_file('sha256', $dst),
+                    'sha256' => $f['sha256'],
                 ];
             }
             if (empty($manifest['files'])) {
@@ -175,7 +175,7 @@ trait ReviewsPapers
                 $this->removeTree($tmp);
                 return $this->fail('queue_failed', '清单生成失败', 503);
             }
-            if (file_put_contents($tmp . '/manifest.json', $json, LOCK_EX) === false) {
+            if (file_put_contents($tmp . '/manifest.json', $json, LOCK_EX) !== strlen($json)) {
                 $this->removeTree($tmp);
                 return $this->fail('queue_failed', '清单写入失败', 503);
             }
@@ -183,7 +183,7 @@ trait ReviewsPapers
             $p['manifestSha256'] = $hash;
             $p['manifestFileCount'] = count($manifest['files']);
             $p['manifestTotalBytes'] = array_sum(array_map(fn($f) => (int) ($f['size'] ?? 0), $manifest['files']));
-            if (file_put_contents($tmp . '/READY', $hash . "\n", LOCK_EX) === false) {
+            if (file_put_contents($tmp . '/READY', $hash . "\n", LOCK_EX) !== strlen($hash) + 1) {
                 $this->removeTree($tmp);
                 return $this->fail('queue_failed', 'READY 写入失败', 503);
             }
@@ -217,6 +217,44 @@ trait ReviewsPapers
         }
     }
 
+    // A revision needs a complete, independent copy of the previous version.
+    // Publish only a verified snapshot. Older exports use this same layout.
+    private function snapshotVersion(array $paper, string $destination): void
+    {
+        $stage = $destination . '.tmp-' . bin2hex(random_bytes(8));
+        if (file_exists($destination) || !mkdir($stage, 0770, true)) {
+            throw new \RuntimeException('cannot prepare version directory');
+        }
+        try {
+            foreach ($paper['files'] ?? [] as $entry) {
+                if ($entry['isDir'] ?? false) {
+                    continue;
+                }
+                $name = (string) $entry['path'];
+                if ($name === 'snapshot.json' || $this->cleanPath($name) !== $name) {
+                    throw new \RuntimeException('invalid version path');
+                }
+                $source = $this->filesDir($paper['id']) . '/' . $entry['fileId'];
+                $target = $stage . '/' . $name;
+                if (!is_dir(dirname($target)) && !mkdir(dirname($target), 0770, true)) {
+                    throw new \RuntimeException('cannot prepare material directory');
+                }
+                if (
+                    !is_file($source) || file_exists($target) || !copy($source, $target)
+                    || hash_file('sha256', $target) !== ($entry['sha256'] ?? '')
+                ) {
+                    throw new \RuntimeException('incomplete version material');
+                }
+            }
+            $json = json_encode($paper, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if (file_put_contents($stage . '/snapshot.json', $json) !== strlen($json) || !rename($stage, $destination)) {
+                throw new \RuntimeException('cannot publish version');
+            }
+        } finally {
+            $this->removeTree($stage);
+        }
+    }
+
     #[NoAdminRequired]
     public function revise(string $id): JSONResponse
     {
@@ -242,28 +280,24 @@ trait ReviewsPapers
             'revisedAt' => gmdate('c'),
             'files' => $p['files'] ?? [],
         ];
-        @mkdir($this->root() . '/versions/' . $p['id'] . '/v' . $old, 0770, true);
-        foreach ($p['files'] ?? [] as $f) {
-            if (!($f['isDir'] ?? false)) {
-                $src = $this->filesDir($p['id']) . '/' . $f['fileId'];
-                @mkdir(
-                    dirname($this->root() . '/versions/' . $p['id'] . '/v' . $old . '/' . $f['path']),
-                    0770,
-                    true
-                );
-                @copy($src, $this->root() . '/versions/' . $p['id'] . '/v' . $old . '/' . $f['path']);
-            }
+        $snapshot = $this->root() . '/versions/' . $p['id'] . '/v' . $old;
+        try {
+            $this->snapshotVersion($p, $snapshot);
+        } catch (\Throwable) {
+            return $this->fail('snapshot_failed', '原版本材料未能完整保存，请稍后重试', 503);
         }
-        file_put_contents(
-            $this->root() . '/versions/' . $p['id'] . '/v' . $old . '/snapshot.json',
-            json_encode($p, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-        );
-        $p['version'] = (int) $p['version'] + 1;
-        $p['revision'] = (int) $p['revision'] + 1;
-        $p['state'] = 'draft';
-        $p['updatedAt'] = gmdate('c');
-        $this->history($p, 'revise');
-        $this->savePaper($p);
+        try {
+            $p['version'] = (int) $p['version'] + 1;
+            $p['revision'] = (int) $p['revision'] + 1;
+            $p['state'] = 'draft';
+            $p['updatedAt'] = gmdate('c');
+            $this->history($p, 'revise');
+            $this->savePaper($p);
+        } catch (\Throwable) {
+            // The live record still names the old version. Only remove our own copy.
+            $this->removeTree($snapshot);
+            return $this->fail('revision_failed', '未能创建新版本，原版本已保留', 503);
+        }
         return $this->ok($this->dto($p, $prof));
     }
 

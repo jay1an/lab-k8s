@@ -130,12 +130,20 @@ def edit_files(student, url, app):
 def verify_exports(app, paper, admin, student, peer):
     selection = {'paperId': paper['id'], 'version': paper['version']}
     peer.call('/export', params=selection, status=403)
-    data = student.call('/export', params=selection, download=True)
-    with ZipFile(BytesIO(data)) as bundle:
-        check(set(bundle.namelist()) == {'paper.json', *FILES}, 'unexpected ZIP entries')
-        check(json.loads(bundle.read('paper.json'))['number'] == paper['number'], 'wrong ZIP metadata')
-        for path, content in FILES.items():
-            check(bundle.read(path) == content, f'ZIP byte mismatch for {path}')
+
+    def check_zip(version):
+        data = student.call('/export', params={**selection, 'version': version}, download=True)
+        with ZipFile(BytesIO(data)) as bundle:
+            check(set(bundle.namelist()) == {'paper.json', *FILES}, 'unexpected ZIP entries')
+            metadata = json.loads(bundle.read('paper.json'))
+            check(metadata['version'] == version, 'wrong ZIP version')
+            if version == paper['version']:
+                check(metadata['number'] == paper['number'], 'wrong ZIP number')
+            for path, content in FILES.items():
+                check(bundle.read(path) == content, f'ZIP byte mismatch for {path}')
+
+    check_zip(paper['version'])
+    check_zip(paper['version'] - 1)
 
     def sheet(data, expected):
         with ZipFile(BytesIO(data)) as workbook:
@@ -152,9 +160,33 @@ def verify_exports(app, paper, admin, student, peer):
     check(admin.call(url)['status'] == 'done', 'export incomplete')
     student.call(url, status=403)
     student.call(url + '/download', status=403)
-    sheet(admin.call(url + '/download', download=True), FILES)
+    result = admin.call(url + '/download', download=True)
+    sheet(result, FILES)
+    check(admin.call(url + '/download', download=True) == result, 'admin download lost on repeat')
     leftovers = [path for prefix in ('labzip', 'labxlsx') for path in app.root.glob(prefix + '*')]
-    print('PASS student ZIP, ledger, review history and admin file index. Transient files left', len(leftovers))
+    check(not leftovers, f'one-off downloads left {len(leftovers)} temporary files')
+    print('PASS current + historical ZIP, ledger, review history, repeatable admin index and temp cleanup')
+
+
+def simulate_unavailable_material(app, student, paper):
+    """Temporarily move one fixture file out of a local returned draft."""
+    root = app.root / 'papers'
+    pid = paper['id']
+    url = '/papers/' + pid
+    metadata = root / 'papers' / (pid + '.json')
+    before = metadata.read_bytes()
+    entry = next(f for f in paper['files'] if f['path'].endswith('train.py'))
+    source = root / 'files' / pid / entry['fileId']
+    parked = source.rename(app.root / 'temporary-missing-code')
+    try:
+        student.call('/export', params={'paperId': pid}, status=503)
+        student.call(url + '/revise', {'revision': paper['revision']}, status=503)
+        check(metadata.read_bytes() == before, 'failed snapshot advanced the paper')
+        check(not list((root / 'versions' / pid).glob('v*')), 'incomplete version left on disk')
+    finally:
+        parked.rename(source)
+    student.compare(student.call(url))
+    print('PASS unavailable material blocks partial exports and revisions without changing the original')
 
 
 def receive(app, paper):
@@ -223,6 +255,7 @@ def verify(app):
         advisor.call(url, status=403)
         returned = coadvisor.act(review, 'return', 'returned', reason='请补充实验条件')
         revised = student.act(returned, 'save', 'returned', notes='实验条件已补充')
+        simulate_unavailable_material(app, student, revised)
         previous = revised['version']
         revised = student.act(revised, 'revise', 'draft')
         check(revised['version'] == previous + 1, 'missing new version')

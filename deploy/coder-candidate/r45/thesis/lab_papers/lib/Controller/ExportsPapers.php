@@ -13,30 +13,52 @@ use OCP\AppFramework\Http\StreamResponse;
 /** Visible-paper indexes, asynchronous archive exports and their downloads. */
 trait ExportsPapers
 {
-    private function safeCell($v): string
+    private function safeCell($value): string
     {
-        $s = (string) $v;
-        if (
-            $s !== ''
-            && in_array(
-                $s[0],
-                [
-                    '=',
-                    '+',
-                    '-',
-                    '@',
-                    '\t',
-                    '\r',
-                ],
-                true
-            )
-        ) {
-            return "'" . $s;
+        $text = (string) $value;
+        if ($text !== '' && in_array($text[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'" . $text;
         }
-        return $s;
+        return $text;
     }
 
-    private function xlsx(array $rows, array $columns): string
+    private function temporaryDownload(string $prefix): string
+    {
+        $path = tempnam(sys_get_temp_dir(), $prefix);
+        if ($path === false) {
+            throw new \RuntimeException('cannot create download');
+        }
+        // StreamResponse opens the path after this action returns. Delete only
+        // this request's scratch file, never the durable export job or source.
+        register_shutdown_function(static function () use ($path): void {
+            @unlink($path);
+        });
+        return $path;
+    }
+
+    private function writeZip(string $path, array $contents, array $files = []): void
+    {
+        $zip = new \ZipArchive();
+        if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            throw new \RuntimeException('cannot create ZIP');
+        }
+        foreach ($contents as $name => $content) {
+            if (!$zip->addFromString($name, $content)) {
+                throw new \RuntimeException('cannot write ZIP entry');
+            }
+        }
+        foreach ($files as $name => $source) {
+            if (isset($contents[$name]) || !$zip->addFile($source, (string) $name)) {
+                throw new \RuntimeException('cannot include paper file');
+            }
+        }
+        // libzip reads file contents at close time and may still report a failure.
+        if (!$zip->close()) {
+            throw new \RuntimeException('cannot finish ZIP');
+        }
+    }
+
+    private function writeWorkbook(string $path, array $rows, array $columns): void
     {
         $letters = [];
         $n = count($columns);
@@ -73,32 +95,34 @@ trait ExportsPapers
             $xml .= '</row>';
         }
         $xml .= '</sheetData></worksheet>';
-        $tmp = tempnam(sys_get_temp_dir(), 'labxlsx');
-        $zip = new \ZipArchive();
-        if ($zip->open($tmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            throw new \RuntimeException('xlsx create failed');
-        }
-        $zip->addFromString(
-            '[Content_Types].xml',
-            '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'
-        );
-        $zip->addFromString(
-            '_rels/.rels',
-            '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
-        );
-        $zip->addFromString(
-            'xl/workbook.xml',
-            '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="papers" sheetId="1" r:id="rId1"/></sheets></workbook>'
-        );
-        $zip->addFromString(
-            'xl/_rels/workbook.xml.rels',
-            '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'
-        );
-        $zip->addFromString('xl/worksheets/sheet1.xml', $xml);
-        $zip->close();
-        $bytes = file_get_contents($tmp);
-        @unlink($tmp);
-        return ($bytes === false) ? '' : $bytes;
+        $this->writeZip($path, [
+            '[Content_Types].xml' =>
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                . '<Default Extension="xml" ContentType="application/xml"/>'
+                . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                . '</Types>',
+            '_rels/.rels' =>
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+                . '</Relationships>',
+            'xl/workbook.xml' =>
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                . '<sheets>'
+                . '<sheet name="papers" sheetId="1" r:id="rId1"/>'
+                . '</sheets>'
+                . '</workbook>',
+            'xl/_rels/workbook.xml.rels' =>
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+                . '</Relationships>',
+            'xl/worksheets/sheet1.xml' => $xml,
+        ]);
     }
 
     private function accessibleAll(string $uid, array $prof): array
@@ -247,45 +271,40 @@ trait ExportsPapers
                 return $this->fail('forbidden', '无权导出', 403);
             }
             $verReq = (int) ($params['version'] ?? 0);
-            $hist = null;
-            $baseFiles = [];
-            $metaOut = $this->dto($p, $prof);
+            $meta = $this->dto($p, $prof);
+            $snapshot = null;
             if ($verReq > 0 && $verReq !== (int) $p['version']) {
-                $snap = $this->root() . '/versions/' . $p['id'] . '/v' . $verReq . '/snapshot.json';
-                if (!is_file($snap)) {
-                    return $this->fail('not_found', '历史版本不存在', 404);
-                }
-                $hist = json_decode((string) file_get_contents($snap), true);
-                if (!is_array($hist)) {
+                $snapshot = $this->root() . '/versions/' . $p['id'] . '/v' . $verReq;
+                $meta = json_decode((string) @file_get_contents($snapshot . '/snapshot.json'), true);
+                if (!is_array($meta) || (int) ($meta['version'] ?? 0) !== $verReq) {
                     return $this->fail('not_found', '历史版本不可读', 404);
                 }
-                $metaOut = $hist;
-                foreach ($hist['files'] ?? [] as $f) {
-                    if (!($f['isDir'] ?? false)) {
-                        $baseFiles[] = [
-                            $this->root() . '/versions/' . $p['id'] . '/v' . $verReq . '/' . (string) $f['path'],
-                            (string) $f['path'],
-                        ];
-                    }
-                }
-            } else {
-                foreach ($p['files'] ?? [] as $f) {
-                    if (!($f['isDir'] ?? false)) {
-                        $src = $this->filesDir($p['id']) . '/' . $f['fileId'];
-                        if (is_file($src)) {
-                            $baseFiles[] = [$src, (string) $f['path']];
-                        }
-                    }
-                }
             }
-            $tmp = tempnam(sys_get_temp_dir(), 'labzip');
-            $zip = new \ZipArchive();
-            $zip->open($tmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
-            $zip->addFromString('paper.json', json_encode($metaOut, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            foreach ($baseFiles as [$src, $name]) {
-                $zip->addFile($src, $name);
+            $files = [];
+            foreach ($meta['files'] ?? [] as $entry) {
+                if ($entry['isDir'] ?? false) {
+                    continue;
+                }
+                $name = (string) $entry['path'];
+                $source = $snapshot === null
+                    ? $this->filesDir($p['id']) . '/' . $entry['fileId']
+                    : $snapshot . '/' . $name;
+                if (
+                    !is_file($source) || !is_readable($source) || isset($files[$name])
+                    || (isset($entry['size']) && filesize($source) !== (int) $entry['size'])
+                ) {
+                    return $this->fail('material_unavailable', '部分材料暂时无法读取，未生成压缩包', 503);
+                }
+                $files[$name] = $source;
             }
-            $zip->close();
+            try {
+                $tmp = $this->temporaryDownload('labzip');
+                $json = json_encode($meta, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $this->writeZip($tmp, ['paper.json' => $json], $files);
+            } catch (\Throwable) {
+                return $this->fail('export_failed', '未能完整打包材料，请重试', 503);
+            }
+
             return new StreamResponse(
                 $tmp,
                 200,
@@ -301,16 +320,20 @@ trait ExportsPapers
         }
         $items = $this->filterItems($this->accessibleAll((string) $this->uid(), $prof), $params);
         [$rows, $cols] = $this->exportRows($type, $items);
-        $bytes = $this->xlsx($rows, $cols);
-        $tmp = tempnam(sys_get_temp_dir(), 'labxlsx');
-        file_put_contents($tmp, $bytes);
+        try {
+            $tmp = $this->temporaryDownload('labxlsx');
+            $this->writeWorkbook($tmp, $rows, $cols);
+        } catch (\Throwable) {
+            return $this->fail('export_failed', '未能生成表格，请重试', 503);
+        }
+
         return new StreamResponse(
             $tmp,
             200,
             [
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition' => 'attachment; filename="lab-papers-' . $type . '.xlsx"',
-                'Content-Length' => (string) strlen($bytes),
+                'Content-Length' => (string) filesize($tmp),
             ]
         );
     }
@@ -436,10 +459,8 @@ trait ExportsPapers
         $items = $this->filterItems($this->accessibleAll((string) $this->uid(), $prof), $params);
         [$rows, $cols] = $this->exportRows($type, $items);
         try {
-            $bytes = $this->xlsx($rows, $cols);
-            if ($bytes === '' || file_put_contents($files . '/' . $id . '.xlsx', $bytes) === false) {
-                throw new \RuntimeException('write');
-            }
+            $this->writeWorkbook($files . '/' . $id . '.xlsx', $rows, $cols);
+
             $job = [
                 'id' => $id,
                 'type' => $type,
@@ -460,6 +481,8 @@ trait ExportsPapers
                 throw new \RuntimeException('job');
             }
         } catch (\Throwable) {
+            @unlink($files . '/' . $id . '.xlsx');
+            @unlink($dir . '/' . $id . '.json');
             return $this->fail('export_failed', '导出文件生成失败，请重试', 503);
         }
         return $this->ok($job, 202);
