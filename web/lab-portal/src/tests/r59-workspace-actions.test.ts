@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  changeWorkspace, createWorkspace, listSnapshots, matchedSnapshot, nameProblem, sameSiteCoder, specProblem,
+  changeWorkspace, checkSize, createWorkspace, listSnapshots, matchedSnapshot, nameProblem, sameSiteCoder, specProblem,
 } from '../api/coderWorkspaces'
 import type { NewWorkspace } from '../api/coderWorkspaces'
 import type { PortalApi } from '../api/client'
@@ -113,6 +113,17 @@ describe('R59 工作区操作', () => {
     views['users/me'] = { id: id(7) }
     await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/账号/)
     expect(log).toHaveLength(0)
+  })
+  it('仅在已使用的资源可弥补缺口时提供停止入口', () => {
+    const { me } = harness()
+    Object.assign(me.usage.effective, { cpu_millicores: 0, memory_bytes: 2 ** 30 })
+    Object.assign(me.usage.usage, { cpu_millicores: 1000, memory_bytes: 2 ** 30, workspaces: 1 })
+    expect(checkSize('1','2',me)).toEqual({message: expect.stringContaining('CPU、内存'), occupied: true})
+    expect(checkSize('1','3',me).occupied).toBe(false)
+    expect(checkSize('2','1',me).occupied).toBe(false)
+    expect(checkSize('0','2',me).occupied).toBeFalsy()
+    me.usage.usage.workspaces = 0
+    expect(checkSize('1','2',me).occupied).toBe(false)
   })
   it('超出当前额度、无可信用量或无个人盘都不启动', async () => {
     const { api, me, log } = harness()

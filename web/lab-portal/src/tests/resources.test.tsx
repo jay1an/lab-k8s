@@ -28,7 +28,10 @@ describe('集群资源页面', () => {
 
     expect(screen.getByText('compute-demo-01')).toBeInTheDocument()
     expect(screen.getByText('compute-demo-02')).toBeInTheDocument()
-    expect(screen.getByText('control-demo-01')).toBeInTheDocument()
+    const control = screen.getByText('control-demo-01')
+    expect(control.closest('.machine-others')).not.toHaveAttribute('open')
+    fireEvent.click(screen.getByText(/其他节点（/))
+    expect(control).toBeVisible()
     expect(screen.getAllByText(/不接收普通工作区/).length).toBeGreaterThan(0)
 
     const node = screen.getByText('compute-demo-02').closest('.node-card') as HTMLElement
@@ -51,7 +54,7 @@ describe('集群资源页面', () => {
     await screen.findByText('compute-demo-01')
     fireEvent.change(screen.getByLabelText('角色'), { target: { value: 'control' } })
     expect(screen.queryByText('compute-demo-01')).not.toBeInTheDocument()
-    expect(screen.getByText('control-demo-01')).toBeInTheDocument()
+    expect(screen.getByText('control-demo-01')).toBeVisible()
   })
 
   it('部分来源故障时不把健康节点的用量当成完整汇总', async () => {

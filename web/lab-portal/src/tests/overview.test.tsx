@@ -92,7 +92,10 @@ describe('live 失败处理', () => {
     )
     render(<App />)
 
-    expect(await screen.findByText('无法连接 Lab API')).toBeInTheDocument()
+    expect(await screen.findByText('无法连接门户')).toBeVisible()
+    expect(screen.getByText(/请检查实验室网络或 Tailscale 连接/)).toBeVisible()
+    expect(screen.getByText('技术详情').closest('details')).not.toHaveAttribute('open')
+    expect(screen.queryByText(/Lab API/)).toBeNull()
     expect(screen.queryByText('演示模式：合成数据。')).not.toBeInTheDocument()
     expect(screen.queryByText('Demo basic')).not.toBeInTheDocument()
   })

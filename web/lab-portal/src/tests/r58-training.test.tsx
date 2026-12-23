@@ -6,6 +6,10 @@ import { LiveApi } from '../api/client'
 import { isRunningJob, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import App from '../App'
+import { outputHref } from '../components/TrainingOutput'
+import { DEMO_LINK_POLICY } from '../lib/linkPolicy'
+import workspaces from '../fixtures/resources/workspaces-own-synthetic.json'
+import connections from '../fixtures/resources/connections-synthetic.json'
 
 const state = vi.hoisted(() => ({ api: null as any }))
 vi.mock('../api', async () => {
@@ -118,6 +122,28 @@ describe('GPU task screens', () => {
     fireEvent.click(screen.getByRole('button',{name:'确认取消'}))
     await waitFor(() => expect(state.api.cancelTraining).toHaveBeenCalledWith(task,expect.any(String)))
   })
+  it.each(['CPU','GPU'])('排队等 %s 额度仅列出本人占用该资源的工作区，不自动停机', async kind => {
+    go('/' + task)
+    const mine = { ...workspaces.items[0], owner_id: me.subject.coder_user_id }
+    const cpu = { ...mine, id: 'cpu-only', name: 'dev-cpu', base_gpu_cards: 0, extra_gpu_cards: 0 }
+    state.api.getMe.mockResolvedValue({ ...me, usage: { ...me.usage,
+      usage:{ ...me.usage.usage, workspaces:2, gpu_standard:1 },
+      effective:{ ...me.usage.effective, cpu_millicores:kind==='CPU'?0:4000 },
+    } })
+    state.api.getTrainingJob.mockResolvedValue({ ...job, status:'queued', reason:'waiting_for_quota' })
+    state.api.listMyWorkspaces = vi.fn().mockResolvedValue({ items: [
+      mine, cpu, { ...mine, id:'foreign', name:'other', owner_id:'unrelated' },
+      { ...mine, id:'stopped', name:'idle', status:'stopped' },
+    ] })
+    render(<App />)
+    await screen.findByText(mine.name)
+    expect(!!screen.queryByText(cpu.name)).toBe(kind==='CPU')
+    expect(screen.queryByText('other')).toBeNull()
+    expect(screen.queryByText('idle')).toBeNull()
+    expect(screen.queryByRole('button', {name:'停止'})).toBeNull()
+    expect(state.api.cancelTraining).not.toHaveBeenCalled()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
   it('does not create a second job while one is queued', async () => {
     const queued = { ...job, status:'queued', reason:'waiting_for_quota' } as const
     expect(isRunningJob(queued)).toBe(true)
@@ -176,5 +202,82 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     render(<App/>)
     await screen.findByRole('link',{name:'新建任务'})
     expect(document.querySelectorAll('main a[href="/lab/training/new"]')).toHaveLength(1)
+  })
+})
+
+
+describe('任务记录与输出', () => {
+  const done = { ...job, status: 'succeeded', finished_at: job.updated_at }
+  const older = { ...done, id: 'fc73c711-e6ae-442b-bcee-49e99cfbf56d', status: 'timed_out',
+    spec: { ...spec, project: 'previous', args: ['--lr', '1e-4'] } }
+  it('加载更早记录后本地筛选状态和命令，刷新不丢选项', async () => {
+    go('')
+    const latest = { items: [done], next_cursor: 'later' }
+    state.api.listTrainingJobs.mockResolvedValue(latest).mockResolvedValueOnce(latest)
+      .mockResolvedValueOnce({ items: [older], next_cursor: null })
+    render(<App />)
+    await screen.findByText(spec.project)
+    fireEvent.click(screen.getByText('加载更早的任务'))
+    await screen.findByText('previous')
+    expect(state.api.listTrainingJobs).toHaveBeenNthCalledWith(2, { limit: 20, cursor: 'later' })
+    fireEvent.click(screen.getByRole('button', { name: '失败或超时' }))
+    expect(screen.queryByText(spec.project)).toBeNull()
+    expect(screen.getByText('previous')).toBeVisible()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '1E-4' } })
+    expect(screen.getByText('previous')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    await waitFor(() => expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(3))
+    expect(screen.getAllByText('previous')).toHaveLength(1)
+    expect(window.location.href).not.toContain('1E-4')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'different' } })
+    fireEvent.click(screen.getByRole('button', { name: '清空筛选' }))
+    expect(screen.getByText(spec.project)).toBeVisible()
+    expect(screen.getByText('previous')).toBeVisible()
+  })
+  it('最近任务只有主动选择才替换草稿，保留参数且不提交', async () => {
+    state.api.listTrainingJobs.mockResolvedValue({ items: [done] })
+    render(<App />)
+    const project = await screen.findByLabelText('项目目录')
+    fireEvent.change(project, { target: { value: 'new-project' } })
+    fireEvent.click(await screen.findByRole('button', { name: '复用参数' }))
+    expect(project).toHaveValue('new-project')
+    fireEvent.click(screen.getByText('填入'))
+    expect(project).toHaveValue(spec.project)
+    expect(screen.getByLabelText('运行命令')).toHaveValue(showCommand(spec))
+    expect(screen.getByLabelText('只读数据目录')).toHaveValue(spec.input)
+    expect(screen.getByRole('checkbox')).toBeChecked()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+  it('申请显卡保留当前表单，只显示自己可用的公共目录', async () => {
+    state.api.getMe.mockResolvedValue({ ...meBasic, grants: [], csrf_token: 'qa' })
+    state.api.getStorageAccess = vi.fn().mockResolvedValue({ exchange_bytes: 0, models: true, datasets: false })
+    render(<App />)
+    expect(await screen.findByText('/models')).toBeVisible()
+    expect(screen.queryByText('/datasets')).toBeNull()
+    expect(screen.getByRole('link', { name: '申请 GPU' })).toHaveAttribute('target', '_blank')
+  })
+  it('只有本人的已有连接才能打开固定结果目录', async () => {
+    go('/' + task)
+    const mine = { ...workspaces.items[0], owner_id: me.subject.coder_user_id }
+    const foreign = { ...mine, owner_id: 'unrelated', id: 'other-workspace' }
+    state.api.listMyWorkspaces = vi.fn().mockResolvedValue({ items: [foreign, { ...mine, id: 'off', status: 'stopped' }, mine] })
+    state.api.getWorkspaceConnections = vi.fn().mockResolvedValue(connections)
+    state.api.getTrainingJob.mockResolvedValue(done)
+    render(<App />)
+    expect(await screen.findByRole('link', { name: '在 JupyterLab 打开' })).toHaveAttribute('href',
+      connections.items[1].href+'lab/tree/LabRuns/'+task+'/project')
+    expect(state.api.getWorkspaceConnections).toHaveBeenCalledWith(mine.id)
+    expect(state.api.getWorkspaceConnections).toHaveBeenCalledTimes(1)
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+  it('只接受已校验的 JupyterLab 根目录', () => {
+    const url = 'https://coder.example.invalid/@student/demo.workspace/apps/jupyterlab/'
+    expect(outputHref(url, DEMO_LINK_POLICY, task)).toBe(url + 'lab/tree/LabRuns/'+task+'/project')
+    for (const candidate of [url + '?extra=foo', url + '#test', url.replace('jupyterlab','other'),
+      'https://other.apps.example.invalid/', 'https://jupyterlab--demo.unrelated.invalid/']) {
+      expect(outputHref(candidate, DEMO_LINK_POLICY, task)).toBeNull()
+    }
+    expect(outputHref(url, DEMO_LINK_POLICY, 'other')).toBeNull()
+    expect(outputHref(url, null, task)).toBeNull()
   })
 })

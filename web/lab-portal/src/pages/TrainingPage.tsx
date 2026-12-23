@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, History, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { useTrainingHistory } from '../hooks/useTrainingHistory'
+import { useStorageAccess } from '../hooks/useStorageAccess'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api'
 import { isRunningJob, trainingID, trainingReason, trainingStatus } from '../api/training'
@@ -8,13 +11,15 @@ import { useTrainingAccess } from '../portal/TrainingAccess'
 import { usePortal } from '../portal/PortalProvider'
 import { useAsync } from '../hooks/useAsync'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import { draftFor, initialDraft, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
+import { draftFor, initialDraft, prefilled, showCommand, showScript, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
 import { trainingCapacity } from '../lib/trainingCapacity'
 import { formatDateTime } from '../lib/format'
 import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
+import { TrainingOutput } from '../components/TrainingOutput'
+import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import './training.css'
 
 const base = '/training'
@@ -63,48 +68,74 @@ function duration(job: TrainingJob): string {
   return Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒'
 }
 
+const filters = [
+  ['all', '全部'], ['active', '进行中'], ['succeeded', '已完成'], ['failed', '失败或超时'], ['cancelled', '已取消'],
+] as const
+
 function TaskList() {
-  const { api } = usePortal()
-  const list = useAsync(() => api.listTrainingJobs!(), [api])
+  const list = useTrainingHistory()
   const jobs = list.data?.items ?? []
   const active = jobs.find(isRunningJob)
-  usePoll(list.reload, active ? 3500 : 30000, list.loading)
   const [filter, setFilter] = useState('all')
-  const visible = jobs.filter(j => filter === 'all' || (filter === 'active' ? isRunningJob(j) : !isRunningJob(j)))
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLocaleLowerCase()
+  const visible = jobs.filter(j => {
+    if (filter !== 'all' && !(filter === 'active' ? isRunningJob(j)
+      : filter === 'failed' ? ['failed', 'timed_out'].includes(j.status) : j.status === filter)) return false
+    return !query || [j.spec.project, showCommand(j.spec)].some(v => v.toLocaleLowerCase().includes(query))
+  })
+  const clear = () => { setFilter('all'); setSearch('') }
   return (
     <div className="tasks">
-      <PageHeader title="GPU 任务" actions={active
-        ? <Link className="btn btn-secondary" to={base + '/' + active.id}>查看当前任务</Link>
-        : jobs.length ? <Link className="btn btn-primary" to={createPath}>新建任务</Link> : null} />
+      <PageHeader title="GPU 任务" actions={<>
+        {jobs.length > 0 && <button type="button" className="btn btn-ghost icon-button" title="刷新" aria-label="刷新"
+          onClick={list.reload} disabled={list.loading}><RefreshCw /></button>}
+        {active ? <Link className="btn btn-secondary" to={base + '/' + active.id}>查看当前任务</Link>
+          : jobs.length ? <Link className="btn btn-primary" to={createPath}><Plus />新建任务</Link> : null}
+      </>} />
       {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : null}
       {!list.data && list.loading ? <Skeleton /> : null}
       {jobs.length ? <section className="task-sheet" aria-label="最近任务">
         <div className="task-toolbar">
           <div className="task-filters" role="group" aria-label="任务状态">
-            {([['all', '全部'], ['active', '进行中'], ['done', '已结束']] as const).map(([value, label]) =>
+            {filters.map(([value, label]) =>
               <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
           </div>
-          <button type="button" className="btn btn-ghost btn-small" onClick={list.reload}>刷新</button>
+          <select className="task-select" value={filter} aria-label="任务状态" onChange={e => setFilter(e.target.value)}>
+            {filters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <div className="ws-search">
+            <Search aria-hidden="true" />
+            <input type="search" value={search} placeholder="项目、脚本或参数" aria-label="搜索任务" onChange={e => setSearch(e.target.value)} />
+            {search && <button type="button" aria-label="清空搜索" className="icon-button" onClick={() => setSearch('')}><X /></button>}
+          </div>
         </div>
         {visible.length ? <>
           <div className="task-line task-legend" aria-hidden="true"><span>项目与脚本</span><span>状态</span><span>提交时间</span><span>运行时长</span><span /></div>
           {visible.map(job => <Link className="task-line" key={job.id} to={base + '/' + job.id}>
-            <span className="task-file"><strong>{job.spec.project}</strong><span>{job.spec.script}</span></span>
+            <span className="task-file"><strong>{job.spec.project}</strong><span>{showScript(job.spec)}</span></span>
             <span><Status job={job} /></span>
             <time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time>
             <span className="task-time">{duration(job)}</span>
-            <span className="task-arrow" aria-hidden="true">›</span>
+            <ChevronRight className="task-arrow" aria-hidden="true" />
           </Link>)}
-        </> : <EmptyState title="没有符合条件的任务" />}
+        </> : <EmptyState title="没有符合条件的任务"
+          action={<button type="button" className="btn btn-secondary" onClick={clear}>清空筛选</button>} />}
+        {list.loadMore && <div className="task-older">
+          <span className="muted small" role="status">{filter !== 'all' || query ? `已加载的 ${jobs.length} 条中匹配 ${visible.length} 条` : `已加载 ${jobs.length} 条`}</span>
+          <button type="button" disabled={list.loading} className="btn btn-small btn-secondary" onClick={list.loadMore}>
+            {list.more ? '加载中…' : '加载更早的任务'}
+          </button>
+        </div>}
       </section> : !list.error && list.data ? <section className="task-sheet task-welcome">
         <svg width="54" height="54" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
           <rect x="9" y="9" width="30" height="30" rx="7" />
           <path d="M16 9V5M24 9V5M32 9V5M16 39v4M24 39v4M32 39v4M5 16h4M5 24h4M5 32h4m30-16h4m-4 8h4m-4 8h4" />
           <path d="m21 18 9 6-9 6z" fill="currentColor" strokeLinejoin="round" />
         </svg>
-        <h2>在工作区写代码，按需用 GPU 训练</h2>
-        <p>提交个人盘里的 Python 脚本。关掉工作区后任务继续运行，结束时自动释放显卡。</p>
-        <Link className="btn btn-primary" to={createPath}>新建任务</Link>
+        <h2>还没有 GPU 任务</h2>
+        <p>提交个人盘里的 Python 脚本，训练结束自动释放显卡。</p>
+        <Link className="btn btn-primary" to={createPath}><Plus />新建任务</Link>
       </section> : null}
     </div>
   )
@@ -126,8 +157,12 @@ function Logs({ job }: { job: TrainingJob }) {
 }
 
 function TaskDetail({ id }: { id: string }) {
-  const { api } = usePortal()
-  const item = useAsync(() => api.getTrainingJob!(id), [api, id], id)
+  const { api, me, releasing } = usePortal()
+  const item = useAsync(async () => {
+    const value = await api.getTrainingJob!(id)
+    if (value.id !== id) throw Error('任务记录不匹配')
+    return value
+  }, [api, id], id)
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -157,19 +192,25 @@ function TaskDetail({ id }: { id: string }) {
   if (item.error instanceof ApiError && [403, 404].includes(item.error.status)) return <NotFound />
   if (!job) return item.error ? <ErrorState error={item.error} onRetry={item.reload} /> : <Skeleton />
   const explanation = trainingReason(job)
-  const result = '~/LabRuns/' + id
   const canViewOutput = !!job.started_at || job.status === 'succeeded' || ['script_error','oom'].includes(job.reason ?? '')
   const spec = job.spec
+  const quotaBlocked = active && job.reason === 'waiting_for_quota' && !item.error
+  const missing = quotaBlocked && me ? trainingCapacity(me, draftFor(spec)).waiting : []
   return <div className="tasks">
-    <Link className="task-back" to={base}>‹ GPU 任务</Link>
+    <Link className="task-back" to={base}><ChevronLeft />GPU 任务</Link>
     <PageHeader title={spec.project} actions={<>
       <span aria-live="polite"><Status job={job} /></span>
       {active ? <button className="btn btn-secondary" type="button" disabled={job.status === 'stopping'} onClick={() => setConfirm(true)}>取消任务</button>
         : <Link className="btn btn-primary" to={createPath + '?from=' + id}>再次运行</Link>}
     </>} />
     {item.error ? <ErrorState error={item.error} onRetry={item.reload} compact /> : null}
-    {explanation ? <Alert tone={job.status === 'failed' ? 'danger' : 'info'} action={job.reason === 'waiting_for_quota'
-        ? <Link to="/workspaces">管理工作区</Link> : null}>{explanation}</Alert> : null}
+    {quotaBlocked ? <>
+      <Alert action={<Link to="/workspaces" target="_blank" rel="noopener noreferrer">管理工作区</Link>}>
+        {releasing?.length ? '正在核对额度…' : missing.length
+          ? '正在等待 ' + missing.join('、') + ' 额度，释放后自动继续。' : '正在等待可用额度，释放后自动继续。'}
+      </Alert>
+      {!!missing.length && <OccupiedWorkspaces gpuOnly={missing.length === 1 && missing[0] === 'GPU'} />}
+    </> : explanation ? <Alert tone={job.status === 'failed' ? 'danger' : 'info'}>{explanation}</Alert> : null}
     <section className="task-sheet task-info">
       <div className="task-command"><code>{showCommand(spec)}</code><CopyButton label="复制命令" value={showCommand(spec)} /></div>
       <dl>
@@ -183,11 +224,7 @@ function TaskDetail({ id }: { id: string }) {
       </dl>
     </section>
     <Logs job={job} />
-    {canViewOutput ? <section className="task-sheet task-location">
-      <div><h2>个人盘中的输出</h2><code>{result}/project</code></div>
-      <CopyButton value={result + '/project'} label="复制目录" />
-      <Link className="btn btn-secondary" to="/workspaces">我的工作区</Link>
-    </section> : null}
+    {canViewOutput && !item.error ? <TrainingOutput id={id} /> : null}
     {confirm && active ? <Modal title="取消这次 GPU 任务？" onClose={close} footer={<>
       <button className="btn btn-secondary" type="button" disabled={saving} onClick={close}>继续运行</button>
       <button className="btn btn-danger" type="button" disabled={saving} onClick={cancel}>{saving ? '正在取消…' : '确认取消'}</button>
@@ -205,7 +242,10 @@ function NewTask() {
   const from = query.get('from')
   const previous = useAsync(() => from && trainingID.test(from) ? api.getTrainingJob!(from) : Promise.resolve(null), [api, from], from ?? '')
   if (from && previous.loading && !previous.data) return <Skeleton />
-  if (from && (!previous.data || previous.error instanceof ApiError && [403, 404].includes(previous.error.status))) return <NotFound />
+  if (from && previous.error && !(previous.error instanceof ApiError && [403,404].includes(previous.error.status))) {
+    return <ErrorState error={previous.error} onRetry={previous.reload} />
+  }
+  if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />
   let draft = previous.data ? draftFor(previous.data.spec) : initialDraft
   let issue = ''
   if (hash && !from) {
@@ -230,9 +270,12 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
     return () => { live.current = false }
   }, [])
   useVisibleMeRefresh(20_000)
-  const list = useAsync(() => api.listTrainingJobs!(), [api])
+  const list = useAsync(() => api.listTrainingJobs!({ limit: 12 }), [api, me?.subject.coder_user_id], me?.subject.coder_user_id)
+  const { access } = useStorageAccess()
+  const [reuse, setReuse] = useState(false)
+  const recent = list.error ? [] : list.data?.items.filter(job => !isRunningJob(job)) ?? []
   const active = list.data?.items.find(isRunningJob)
-  usePoll(list.reload, active ? 4000 : 0, list.loading)
+  usePoll(list.reload, active ? 4000 : 30000, list.loading)
   if (!me) return null
   const username = me.subject.username
   const { needsGrant, lowQuota, waiting, expires } = trainingCapacity(me,draft)
@@ -273,25 +316,34 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
     }
   }
   return <div className="tasks">
-    <Link className="task-back" to={base}>‹ GPU 任务</Link>
+    <Link className="task-back" to={base}><ChevronLeft />GPU 任务</Link>
     <PageHeader title="新建 GPU 任务" />
     <form className="task-compose" onSubmit={submit}>
       <section className="task-sheet task-form">
-        <h2>运行项目</h2>
-        <Field label="项目目录" hint="工作区个人盘中的文件夹">
+        <div className="task-form-heading">
+          <h2>运行项目</h2>
+          {!!recent.length && <button className="btn btn-ghost btn-small" type="button" disabled={pending}
+            onClick={() => setReuse(true)}><History />复用参数</button>}
+        </div>
+        <Field label="项目目录" hint="个人盘里的代码文件夹，最多 512 MiB。">
           <input autoComplete="off" spellCheck={false} aria-label="项目目录" value={draft.project} placeholder="例如 projects/resnet"
             onChange={e => update({ project: e.target.value })} required disabled={pending} />
         </Field>
-        <Field label="运行命令" hint="在项目副本中执行，相对路径的输出会保存在副本里。">
+        <Field label="运行命令" hint="在项目副本中运行，原文件保留。">
           <input className="task-code" aria-label="运行命令" value={draft.command} onChange={e => update({ command: e.target.value })}
             placeholder="python train.py --epochs 20" spellCheck={false} autoComplete="off" required disabled={pending} />
         </Field>
         <label className="task-check"><input type="checkbox" checked={draft.requirements} disabled={pending}
           onChange={e => update({ requirements: e.target.checked })} />安装项目里的 requirements.txt</label>
-        <Field label="只读数据目录（可选）" hint={draft.input.trim() ? '脚本可从 /input 读取数据。' : '大文件可单独挂载，不占用项目副本空间。'}>
+        <Field label="只读数据目录（可选）" hint="个人盘里的数据文件夹，脚本通过 /input 读取。">
           <input autoComplete="off" aria-label="只读数据目录" value={draft.input} placeholder="例如 data/flowers" spellCheck={false}
             onChange={e => update({ input: e.target.value })} disabled={pending} />
         </Field>
+        {(access?.datasets || access?.models) && <div className="task-public">
+          <span>公共只读目录</span>
+          {access.datasets && <code>/datasets</code>}
+          {access.models && <code>/models</code>}
+        </div>}
       </section>
       <section className="task-sheet task-form">
         <h2>训练资源</h2>
@@ -318,11 +370,26 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
         {validation ? <Alert tone="danger">{validation}</Alert> : null}
         {error && !active ? <ErrorState error={error} compact /> : null}
         <div className="task-submit">
-          {needsGrant && !active && !closed && !blocked ? <Link className="btn btn-primary" to={requestPath}>申请 GPU</Link>
+          {needsGrant && !active && !closed && !blocked ? <Link className="btn btn-primary" to={requestPath} target="_blank" rel="noopener noreferrer">申请 GPU<ArrowUpRight /></Link>
             : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : '提交任务'}</button>}
           <Link className="btn btn-ghost" to={base}>取消</Link>
         </div>
       </section>
     </form>
+    {reuse && !!recent.length && <Modal title="复用任务参数" onClose={() => setReuse(false)} footer={
+      <button type="button" className="btn btn-secondary" onClick={() => setReuse(false)}>取消</button>
+    }>
+      <div className="task-recent">
+        {recent.map(job => <button type="button" key={job.id} onClick={() => {
+          update(draftFor(job.spec))
+          setReuse(false)
+        }}>
+          <span className="task-file"><strong>{job.spec.project}</strong><span>{showCommand(job.spec)}</span>
+            <small>{formatDateTime(job.created_at)} · {job.spec.minutes} 分钟</small>
+          </span>
+          <span>填入</span>
+        </button>)}
+      </div>
+    </Modal>}
   </div>
 }

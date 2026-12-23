@@ -20,7 +20,7 @@ describe("个人磁盘用量", () => {
     const { rerender } = render(<HomeCard home={homeWithDisk({ status: "stale", total_bytes: 1024 ** 3, used_bytes: 1, available_bytes: 1024 ** 3 - 1, observed_at: "2026-11-26T01:00:00Z" })} limitBytes={1024 ** 3} />);
     expect(screen.getByText(/已过期/)).toBeInTheDocument();
     rerender(<HomeCard home={homeWithDisk({ status: "unavailable", total_bytes: null, used_bytes: null, available_bytes: null, observed_at: null })} limitBytes={1024 ** 3} />);
-    expect(screen.getByText(/尚无有效用量记录/)).toBeInTheDocument();
+    expect(screen.getByText(/暂时无法获取磁盘用量/)).toBeInTheDocument();
     expect(screen.queryByText(/0 B/)).not.toBeInTheDocument();
   });
 });

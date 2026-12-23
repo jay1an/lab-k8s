@@ -10,7 +10,7 @@ import type {
   WorkspaceListParams,
 } from './resources-types'
 import type { Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate, GPUType, GPUTierAvailability, WorkspaceImage } from './environments'
-import type { TrainingJob, TrainingCapabilities, TrainingSpec } from './training'
+import type { TrainingHistory, TrainingJob, TrainingCapabilities, TrainingSpec } from './training'
 import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
@@ -118,7 +118,7 @@ export interface PortalApi {
   listGPUTypes?(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }>
   listWorkspaceImages?(): Promise<{ items: WorkspaceImage[] }>
   trainingCapabilities?(): Promise<TrainingCapabilities>
-  listTrainingJobs?(): Promise<{ items: TrainingJob[] }>
+  listTrainingJobs?(params?: { limit?: number; cursor?: string }): Promise<TrainingHistory>
   getTrainingJob?(id: string): Promise<TrainingJob>
   submitTraining?(body: TrainingSpec, idempotencyKey: string): Promise<TrainingJob>
   cancelTraining?(id: string, idempotencyKey: string): Promise<TrainingJob>
@@ -441,7 +441,9 @@ export class LiveApi implements PortalApi {
   listGPUTypes(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }> { return this.request('GET', '/gpu-types') }
   listWorkspaceImages(): Promise<{ items: WorkspaceImage[] }> { return this.request('GET', '/workspace-images') }
   trainingCapabilities(): Promise<TrainingCapabilities> { return this.request('GET', '/training/capabilities') }
-  listTrainingJobs(): Promise<{ items: TrainingJob[] }> { return this.request('GET', '/training/jobs') }
+  listTrainingJobs(params: { limit?: number; cursor?: string } = {}): Promise<TrainingHistory> {
+    return this.request('GET', '/training/jobs', { query: queryFromParams(params) })
+  }
   getTrainingJob(id: string): Promise<TrainingJob> {
     return this.request('GET', `/training/jobs/${encodeURIComponent(id)}`)
   }

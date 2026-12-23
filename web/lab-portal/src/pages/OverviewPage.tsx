@@ -124,7 +124,7 @@ function Compute({ me }: { me: Me }) {
     [api, id, usage.gpu_standard, reserved.gpu_standard], id)
   const quota = useAsync(() => api.getGpuAuthorizations?.() ?? Promise.resolve(null),
     [api, id, usage.gpu_standard, reserved.gpu_standard], id)
-  const jobs = useAsync(() => enabled ? api.listTrainingJobs!() : Promise.resolve(null), [api, enabled, id], id)
+  const jobs = useAsync(() => enabled ? api.listTrainingJobs!({ limit: 1 }) : Promise.resolve(null), [api, enabled, id], id)
   const active = enabled && !jobs.error ? jobs.data?.items.find(isRunningJob) : undefined
   const recent = active ?? (enabled && !jobs.error ? jobs.data?.items[0] : undefined)
   useEffect(() => {

@@ -35,6 +35,11 @@ export interface TrainingJob {
   log_tail?: string
 }
 
+export interface TrainingHistory {
+  items: TrainingJob[]
+  next_cursor?: string | null
+}
+
 export function isRunningJob(job: TrainingJob): boolean {
   return ['submitted', 'preparing', 'queued', 'starting', 'running', 'stopping'].includes(job.status)
 }

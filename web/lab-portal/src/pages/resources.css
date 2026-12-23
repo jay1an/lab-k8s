@@ -28,6 +28,8 @@
 .machine-filter[hidden] { display:none; }
 .machine-filter > :is(input, select) { width:100%; min-width:0; }
 .machine-list { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+.machine-others { margin-top:20px; }
+.machine-others > summary { width:fit-content; padding-block:10px; }
 .machine > header > span { font-size:13px; display:flex; align-items:center; gap:6px; }
 .machine > header > span::before { content:''; background:currentColor; width:7px; height:7px; border-radius:50%; }
 .machine-ok { color:var(--ok); }

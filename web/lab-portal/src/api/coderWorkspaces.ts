@@ -248,17 +248,29 @@ export function nameProblem(name: string) {
   return ''
 }
 
-export function specProblem(cpu: string, memory: string, me: Me) {
-  if (!validSize(cpu) || !validSize(memory)) return 'CPU 和内存请填正数，最多三位小数。'
-  if (me.home.status !== 'READY' || !me.home.quota.configured) return '个人盘尚未就绪。'
-  if (me.usage.usage_source === 'unknown') return '暂时无法确认可用额度。'
+export function checkSize(cpu: string, memory: string, me: Me): { message: string; occupied?: boolean } {
+  if (!validSize(cpu) || !validSize(memory)) return { message: 'CPU 和内存请填正数，最多三位小数。' }
+  if (me.home.status !== 'READY' || !me.home.quota.configured) return { message: '个人盘尚未就绪。' }
+  if (me.usage.usage_source === 'unknown') return { message: '暂时无法确认可用额度。' }
   const available = me.usage.effective
   if (available.workspaces == null || available.memory_bytes == null || available.cpu_millicores == null)
-    return '暂时无法确认可用额度。'
-  if (available.workspaces < 1) return '同时运行的工作区数量已达上限，请先停止一个工作区。'
-  if (Math.round(Number(cpu) * 1000) > available.cpu_millicores || Math.ceil(Number(memory) * 2 ** 30) > available.memory_bytes)
-    return '剩余 CPU 或内存不足，请先释放资源或调整规格。'
-  return ''
+    return { message: '暂时无法确认可用额度。' }
+  const cores = Math.round(Number(cpu) * 1000)
+  const bytes = Math.ceil(Number(memory) * 2 ** 30)
+  const used = me.usage.usage
+  const fits = cores <= available.cpu_millicores + (used.cpu_millicores ?? 0) &&
+    bytes <= available.memory_bytes + (used.memory_bytes ?? 0)
+  const occupied = fits && (used.workspaces ?? 0) > 0
+  if (available.workspaces < 1) return { message: '同时运行的工作区数量已达上限。', occupied }
+  if (cores > available.cpu_millicores || bytes > available.memory_bytes) {
+    const missing = [cores > available.cpu_millicores && 'CPU', bytes > available.memory_bytes && '内存'].filter(Boolean)
+    return { message: missing.join('、') + ' 不足，请调整规格' + (occupied ? '或停止不用的工作区。' : '。'), occupied }
+  }
+  return { message: '' }
+}
+
+export function specProblem(cpu: string, memory: string, me: Me) {
+  return checkSize(cpu, memory, me).message
 }
 
 export async function savedPlan(api: UserApi, owner: string, row: Snapshot, signal?: AbortSignal): Promise<StartPlan> {

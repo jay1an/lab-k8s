@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUpRight, Box, Boxes, CircleHelp, ClipboardPen, Cloud, Cpu, Database, HardDrive, Inbox, KeyRound,
   Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
   Server, ShieldCheck, SquareTerminal, Sun, Users, X } from 'lucide-react'
@@ -81,9 +81,12 @@ function NavSection({ title, items }: { title: string; items: NavItem[] }) {
   )
 }
 
-function NavExternal({ href, icon: Icon, label, newTab }: { href: string; icon: LucideIcon; label: string; newTab?: boolean }) {
+function NavExternal({ href, icon: Icon, label, context, newTab }: {
+  href: string; icon: LucideIcon; label: string; context?: string; newTab?: boolean
+}) {
   return <a className="nav-link" href={href} target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined}>
-    <Icon aria-hidden="true" />{label}<ArrowUpRight className="exit-arrow" aria-hidden="true" />
+    <Icon aria-hidden="true" />{label}{context && <span className="sr-only"> · {context}</span>}
+    <ArrowUpRight className="exit-arrow" aria-hidden="true" />
   </a>
 }
 
@@ -96,7 +99,7 @@ function ThemeButton() {
     } catch { /* browser storage is optional */ }
     return 'auto'
   })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const system = window.matchMedia?.('(prefers-color-scheme: dark)')
     const apply = () => {
       document.documentElement.dataset.theme = scheme === 'auto' ? (system?.matches ? 'dark' : 'light') : scheme
@@ -139,13 +142,13 @@ function Sidebar() {
       {me?.subject.is_admin && <NavSection title={copy.nav.admin} items={adminNav} />}
       {cloud.enabled ? <nav className="nav-section" aria-label="Nextcloud 网盘">
         <p className="nav-title">Nextcloud 网盘</p>
-        <NavExternal href={cloud.url} icon={Cloud} label="打开 Nextcloud 网盘" newTab />
+        <NavExternal href={cloud.url} icon={Cloud} label="网盘首页" context="打开 Nextcloud 网盘" newTab />
         <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />
         <NavExternal href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} icon={Boxes} label="公共模型" newTab />
       </nav> : null}
       <nav className="nav-section" aria-label={copy.nav.coder}>
         <p className="nav-title">{copy.nav.coder}</p>
-        <NavExternal href="/workspaces" icon={PanelsTopLeft} label={copy.nav.coderWorkspaces} />
+        <NavExternal href="/workspaces" icon={PanelsTopLeft} label="工作区管理" context={copy.nav.coderWorkspaces} />
         <NavExternal href="/templates" icon={LayoutTemplate} label={copy.nav.templates} />
       </nav>
     </div>

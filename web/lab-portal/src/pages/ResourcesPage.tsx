@@ -111,7 +111,7 @@ function gpuTelemetryText(status: Effective): string {
   }
 }
 
-export function ResourcesPage() {
+export function ResourcesPage({ showAll = false }: { showAll?: boolean }) {
   const state = useResourceSnapshot()
   const [role, setRole] = useState<RoleFilter>('all')
   const [model, setModel] = useState('all')
@@ -187,6 +187,13 @@ export function ResourcesPage() {
 
   const summary = snapshot?.summary
   const applied = role !== 'all' || model !== 'all' || allocation !== 'all' || query.trim() !== ''
+  const group = !applied && !showAll && nodes.some(n => n.role === 'compute')
+  const primary = group ? nodes.filter(n => n.role === 'compute') : nodes
+  const others = group ? nodes.filter(n => n.role !== 'compute') : []
+  const cards = (items: ResourceNode[]) => <div className="machine-list">
+    {items.map(n => <NodeCard node={n} key={n.name} now={now} open={!!expanded[n.name]}
+      onToggle={()=>setExpanded(prev=>({...prev,[n.name]:!prev[n.name]}))} />)}
+  </div>
   return <div className="desk machines">
     <PageHeader title={copy.resources.title} actions={<>
       {snapshot?.generated_at && <span className="machine-asof">{formatDateTime(snapshot.generated_at)} 更新</span>}
@@ -231,7 +238,7 @@ export function ResourcesPage() {
         </div>
       </section>
       <section className="machine-nodes">
-        <header><h2>节点 <small>{nodes.length}</small></h2>
+        <header><h2>{group ? '计算节点' : '节点'} <small>{primary.length}</small></h2>
           <button type="button" className="btn btn-small btn-ghost" aria-expanded={filters} onClick={()=>setFilters(v=>!v)}>
             <SlidersHorizontal />{applied ? '已筛选' : '筛选'}</button></header>
         <div className="machine-filter" hidden={!filters}>
@@ -251,10 +258,11 @@ export function ResourcesPage() {
           <button type="button" className="btn btn-ghost btn-small" onClick={()=>{setRole('all'); setModel('all'); setAllocation('all'); setQuery('')}}>重置</button>
         </div>
         {!nodes.length && <EmptyState title={copy.resources.emptyTitle} hint={copy.resources.emptyHint} />}
-        <div className="machine-list">
-          {nodes.map(n => <NodeCard node={n} key={n.name} now={now} open={!!expanded[n.name]}
-            onToggle={()=>setExpanded(prev=>({...prev,[n.name]:!prev[n.name]}))} />)}
-        </div>
+        {cards(primary)}
+        {!!others.length && <details className="machine-others">
+          <summary>其他节点（{others.length}）</summary>
+          {cards(others)}
+        </details>}
       </section>
     </div>}
   </div>

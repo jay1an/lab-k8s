@@ -81,7 +81,7 @@ function AppRoutes() {
           </div>
         ) : null}
         <div className="standalone-card standalone-wide">
-          <PageHeader title={copy.app.name} description="本页需要 Coder 会话，并需要 Lab API 可用。" />
+          <PageHeader title={copy.app.name} />
           <ErrorState error={error} onRetry={reload} />
         </div>
       </div>
@@ -92,7 +92,7 @@ function AppRoutes() {
     <Routes>
       <Route element={<TrainingAccess><AppShell /></TrainingAccess>}>
         <Route index element={<OverviewPage />} />
-        <Route path="resources" element={<ResourcesPage />} />
+        <Route path="resources" element={<ResourcesPage showAll={me.subject.is_admin} />} />
         <Route path="workspaces" element={<WorkspacesPage />} />
         <Route path="training" element={<TrainingPage />} />
         <Route path="training/new" element={<TrainingPage create />} />

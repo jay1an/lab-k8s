@@ -57,13 +57,13 @@ export function WorkspaceGpuLease({
       {borrowed && !released ? (
         <div className={`alert alert-${effectivelyExpired || urgency === "5 分钟内" ? "danger" : "warning"}`}>
           {reclaiming ? (
-            <><strong>临时额度到期，回收处理中。</strong> 停止完成并观测到 Pod 退出前仍计入占用，请勿重复操作。</>
+            <><strong>临时额度到期，回收处理中。</strong> 工作区停止后，额度会自动更新。</>
           ) : effectivelyExpired ? (
-            <><strong>临时额度已到期。</strong> 新启动会被拒绝；若自动回收已开启，工作区将停止，请保存进度并联系管理员续期。</>
+            <><strong>临时额度已到期。</strong> 请先保存进度。继续使用前，请重新申请额度。</>
           ) : (
-            <><strong>{urgency ? `临时额度将在${urgency}到期，请及时保存进度。` : "请及时保存进度。"}</strong> 启用自动回收后，临时额度到期会停止整个工作区（同一 Pod 的所有 GPU 一起停止）；工作区定义和个人盘保留。</>
+            <><strong>{urgency ? `临时额度将在${urgency}到期，请及时保存进度。` : "请及时保存进度。"}</strong> 自动回收会停止整个工作区，已保存的文件会保留。</>
           )}
-          {coderHref ? <a className="btn btn-small btn-ghost" href={coderHref} target="_blank" rel="noopener noreferrer">打开 Coder 保存/更新</a> : null}
+          {coderHref ? <a className="btn btn-small btn-ghost" href={coderHref} target="_blank" rel="noopener noreferrer">打开 Coder</a> : null}
         </div>
       ) : null}
     </div>

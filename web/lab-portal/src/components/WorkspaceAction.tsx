@@ -6,10 +6,11 @@ import type { Snapshot, StartPlan } from '../api/coderWorkspaces'
 import { usePortal } from '../portal/PortalProvider'
 import { Modal } from './ui'
 
-export function WorkspaceAction({ row, changed, coderHref }: {
+export function WorkspaceAction({ row, changed, coderHref, explicitStop = false }: {
   row: Snapshot
   changed: (id: string) => void
   coderHref: string | null
+  explicitStop?: boolean
 }) {
   const { api, me, noteStop } = usePortal()
   const owner = me?.subject.coder_user_id ?? ''
@@ -82,7 +83,7 @@ export function WorkspaceAction({ row, changed, coderHref }: {
   return <>
     <button className={'btn btn-small ' + (stopping ? 'btn-ghost' : 'btn-secondary')} type="button"
       onClick={() => void review()} disabled={pending}>
-      {stopping ? <Square /> : update ? <ArrowUpCircle /> : <Play />}{label}
+      {stopping ? <Square /> : update ? <ArrowUpCircle /> : <Play />}{label}{stopping && explicitStop && '工作区'}
     </button>
     {confirm ? <Modal title={label + '工作区'} onClose={close} footer={<>
       <button className="btn btn-secondary" type="button" disabled={pending} onClick={close}>{problem ? '关闭' : '取消'}</button>

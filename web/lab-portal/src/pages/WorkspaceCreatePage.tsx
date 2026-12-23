@@ -7,6 +7,7 @@ import type { Environment, GPUTierAvailability, GPUType, WorkspaceImage } from "
 import { r15Client } from "../api/r15-adapter";
 import { Alert, ErrorState, Field, PageHeader, Skeleton } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
+import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
 import { formatBytes } from "../lib/format";
 import { cpuCreationBlocker, poolAccess } from "../lib/pool_access";
 import {
@@ -21,7 +22,8 @@ import {
 import { usePortal } from "../portal/PortalProvider";
 
 import { ArrowUpRight, ChevronLeft, Cpu, ListChecks, LoaderCircle, Play, Shuffle, SquareTerminal } from 'lucide-react'
-import { actionError, autoStopOptions, createWorkspace, nameProblem, sameSiteCoder, specProblem } from '../api/coderWorkspaces'
+import { actionError, autoStopOptions, checkSize, createWorkspace, nameProblem, sameSiteCoder } from '../api/coderWorkspaces'
+import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import './setup.css'
 
@@ -40,6 +42,7 @@ function isMissingEndpoint(error: unknown): boolean {
 
 export function WorkspaceCreatePage() {
   const { api, me, reload, releasing } = usePortal();
+  useVisibleMeRefresh();
   const training = useTrainingAccess();
   const navigate = useNavigate();
   const [name, setName] = useState(suggestName);
@@ -77,11 +80,12 @@ export function WorkspaceCreatePage() {
     return { mode: "new", items: dedupeWorkspaceImages(Array.isArray(response.items) ? response.items : []) };
   }, [api]);
   const mode = workspaceImages.data?.mode;
+  const cards = pool === 'gpu-standard' ? me?.usage.effective.gpu_standard : pool === 'gpu-premium' ? me?.usage.effective.gpu_premium : 0;
 
   const types = useAsync<GPUTypeList>(() => {
     if (pool === "cpu" || workspaceImages.error || mode === undefined) return Promise.resolve({ items: [], tiers: {} });
     return client.listGPUTypes();
-  }, [api, pool, mode, workspaceImages.error]);
+  }, [api, pool, mode, workspaceImages.error, cards]);
 
   const envs = useAsync<EnvironmentList>(() => {
     if (mode !== "legacy" || pool === "cpu" || workspaceImages.error) return Promise.resolve({ items: [] });
@@ -91,7 +95,7 @@ export function WorkspaceCreatePage() {
   const authz = useAsync<GPUAuthorizationView | null>(() => {
     if (pool === "cpu" || workspaceImages.error) return Promise.resolve(null);
     return api.getGpuAuthorizations ? api.getGpuAuthorizations() : Promise.resolve(null);
-  }, [api, pool, workspaceImages.error]);
+  }, [api, pool, workspaceImages.error, cards]);
 
   const choices = useMemo<WorkspaceChoice[]>(() => {
     if (pool === "cpu") {
@@ -350,7 +354,8 @@ export function WorkspaceCreatePage() {
         item.environment === selectedChoice.environment && item.pool === pool &&
         item.personal_image_id === selectedChoice.personalImageId)
     : undefined;
-  const sizeIssue = me && permitted && !cpuBlocker && (!gpu || allowed) ? specProblem(cpu, memory, me) : "";
+  const size = me && permitted && !cpuBlocker && (!gpu || allowed) ? checkSize(cpu, memory, me) : undefined;
+  const sizeIssue = size?.message;
   const nameIssue = nameProblem(name);
   const ready = !pending && canCreate && image && !nameIssue && !sizeIssue && !selectionLost &&
     (!intentActive || image === intendedImage);
@@ -391,7 +396,7 @@ export function WorkspaceCreatePage() {
   const jobs = training.enabled;
   const fallbackUrl = !gpu && legacy ? "/templates" : templateUrl;
   const legacyCpu = legacy && !gpu;
-  const showOfficial = !(pool === "gpu-standard" && stopHours) && !pending && !selectionLost && (legacyCpu ? !intentActive && !cpuBlocker : canCreate &&
+  const showOfficial = !sizeIssue && !(pool === "gpu-standard" && stopHours) && !pending && !selectionLost && (legacyCpu ? !intentActive && !cpuBlocker : canCreate &&
     (!intentActive || matchesChoice(selectedChoice, intendedImage)));
   const emptyModels = gpu && models.length === 0;
   const noFree = gpu && !emptyModels && !selectableModels.length;
@@ -465,9 +470,14 @@ export function WorkspaceCreatePage() {
               </option>)}
             </select>
           </Field>}
-          {gpu && approvedPool?.open && allowed && remainingCards === 0 ? <Alert tone="warning" title="没有剩余卡额度"
-              action={<Link to="/workspaces">查看工作区</Link>} /> :
-            noFree && allowed ? <Alert>暂时没有空闲显卡。</Alert> :
+          {gpu && approvedPool?.open && allowed && remainingCards === 0 ? <>
+              <Alert tone="warning" title="没有剩余卡额度"
+                action={<Link to="/workspaces" target="_blank" rel="noopener noreferrer">查看工作区</Link>} />
+              {!size?.occupied && <OccupiedWorkspaces gpuOnly />}
+            </> : noFree && allowed ? <Alert action={jobs && pool === 'gpu-standard' ?
+                <Link to="/training/new">提交排队任务</Link> :
+                <button type="button" className="btn btn-small" onClick={types.reload}>刷新</button>}>
+              暂时没有空闲显卡。</Alert> :
             !legacyCpu && (!gpu || selected) && !choices.length ? <Alert tone="warning" title="没有可用基础环境" /> :
             gpu && selected && choices.length > 0 && !selectableChoices.length ? <Alert tone="warning" title="卡数不可用" /> : null}
           {permitted && <div className="setup-resources">
@@ -484,8 +494,11 @@ export function WorkspaceCreatePage() {
             </select>
           </Field>}
           {sizeIssue && releasing?.length ? <small role="status">正在核对额度…</small> :
-            sizeIssue && <Alert tone="warning" action={sizeIssue.includes("停止") || sizeIssue.includes("不足") ?
-            <Link to="/workspaces">查看工作区</Link> : null}>{sizeIssue}</Alert>}
+            sizeIssue && <>
+              <Alert tone="warning" action={size?.occupied ?
+                <Link to="/workspaces" target="_blank" rel="noopener noreferrer">全部工作区</Link> : null}>{sizeIssue}</Alert>
+              {size?.occupied && <OccupiedWorkspaces />}
+            </>}
         </>}
       </div>
       <aside className="setup-side">

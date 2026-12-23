@@ -29,8 +29,8 @@ describe("个人磁盘存储位置与采样", () => {
 
   it("无用量/位置时明确未知而非 0，stale 标注非实时", () => {
     const { rerender } = render(<HomeCard home={home({ quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: null, enforce: "unknown" }, storage_location: { status: "unavailable", kind: "nfs", nodes: [], observed_at: null } })} limitBytes={100 * 1024 ** 3} />);
-    expect(screen.getByText(/尚无有效用量记录/)).toBeInTheDocument();
-    expect(screen.getByText(/尚无有效位置观测/)).toBeInTheDocument();
+    expect(screen.getByText(/暂时无法获取磁盘用量/)).toBeInTheDocument();
+    expect(screen.getByText(/等待更新存储位置/)).toBeInTheDocument();
     expect(screen.queryByText("0 B")).not.toBeInTheDocument();
     rerender(<HomeCard home={home({ quota: { configured: true, hard_limit_bytes: 100 * 1024 ** 3, used_bytes: 5 * 1024 ** 2, enforce: "project_quota", usage_observed_at: "2026-11-29T09:00:00Z", usage_status: "stale", usage_source: "project_quota" }, storage_location: { ...nfs, status: "stale" } })} limitBytes={100 * 1024 ** 3} />);
     expect(screen.getByText(/上次用量采样/)).toBeInTheDocument();

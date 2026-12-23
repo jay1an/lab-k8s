@@ -83,8 +83,12 @@ export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
   }
 }
 
+export function showScript(spec: Pick<TrainingSpec, 'script' | 'args'>): string {
+  return [spec.script, ...(spec.args ?? [])].map(s => /^[\p{L}\p{N}._=:+/@-]+$/u.test(s) ? s : JSON.stringify(s)).join(' ')
+}
+
 export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args'>): string {
-  return ['python', spec.script, ...spec.args].map(s => /^[\p{L}\p{N}._=:+/@-]+$/u.test(s) ? s : JSON.stringify(s)).join(' ')
+  return 'python ' + showScript(spec)
 }
 
 export function draftFor(spec: TrainingSpec): TrainingDraft {

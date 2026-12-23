@@ -157,7 +157,7 @@ export function HomeCard({
 
       <p className="muted small">
         {usageUsed !== null && usageObservedAt ? `${usageStale ? '上次用量采样' : '用量采样于'} ${formatDateTime(usageObservedAt)}${usageStale ? '（非实时，已过期）' : ''}` : null}
-        {usageUsed === null ? '尚无有效用量记录；不代表 0，也不表示盘故障。' : null}
+        {usageUsed === null ? '暂时无法获取磁盘用量。' : null}
         {usageSource ? ` · 来源：${usageSource === 'project_quota' ? '内核项目配额' : usageSource === 'filesystem_quota' ? '文件系统配额' : usageSource === 'coder_agent' ? '工作区 Agent 文件系统采样' : usageSource}` : ''}
         {diskAvailable !== null ? ` · 可用 ${formatBytes(diskAvailable)}` : ''}
       </p>
@@ -165,7 +165,7 @@ export function HomeCard({
       {diskStale ? (
         <p className="quota-footnote">
           历史样本：总量 {disk?.total_bytes != null ? formatBytes(disk.total_bytes) : '未知'} · 可用 {disk?.available_bytes != null ? formatBytes(disk.available_bytes) : '未知'}。
-          当前可用等待新采样；不把历史可用或目标容量减历史已用当作当前磁盘。
+          当前可用等待新采样。
           {disk?.total_bytes != null && actual != null && disk.total_bytes < actual * 0.9 ? ' 历史样本总量明显小于当前配置容量，可能是扩容前旧样本。' : ''}
         </p>
       ) : null}
@@ -173,13 +173,13 @@ export function HomeCard({
       <div className="home-location">
         <p className="muted small"><strong>存储类型：</strong>{location?.kind === 'longhorn' ? 'Longhorn（RWX 共享卷）' : location?.kind === 'nfs' ? 'NFS（旧版兼容存储）' : '未知'}</p>
         <p className="muted small"><strong>数据位置：</strong>
-          {location?.nodes && location.nodes.length > 0 ? location.nodes.map((node) => `${node.name ?? '未知节点'} · ${node.disk_path ?? '路径未知'}`).join('；') : '未知（尚未观测到副本/服务端位置）'}
+          {location?.nodes && location.nodes.length > 0 ? location.nodes.map((node) => `${node.name ?? '未知节点'} · ${node.disk_path ?? '路径未知'}`).join('；') : '暂未获取'}
         </p>
         <p className="muted small">
-          {location?.observed_at ? `${location.status === 'stale' ? '上次位置观测' : '位置观测于'} ${formatDateTime(location.observed_at)}${location.status === 'stale' ? '（可能已变化）' : ''}` : '尚无有效位置观测'}
+          {location?.observed_at ? `${location.status === 'stale' ? '上次位置观测' : '位置观测于'} ${formatDateTime(location.observed_at)}${location.status === 'stale' ? '（可能已变化）' : ''}` : '等待更新存储位置'}
           {location?.status === 'unavailable' ? '；位置不可用' : ''}
         </p>
-        <p className="muted small">NAS 仅作为整卷快照备份目标，不代表当前数据位置；备份与副本位置分别观测。</p>
+        <p className="muted small">个人盘的备份保存在 NAS。</p>
       </div>
 
       {isAdmin && !storageReady && onProvision ? (

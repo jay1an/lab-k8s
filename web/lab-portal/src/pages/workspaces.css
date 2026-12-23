@@ -7,8 +7,8 @@
 .ws-tools [role=group] button[aria-pressed=true] { background:var(--accent-weak); color:var(--accent-strong); }
 .ws-search { background:var(--panel); border:1px solid var(--border); color:var(--muted); display:flex; align-items:center; padding:0 12px; justify-content:space-between; gap:8px; border-radius:10px; height:40px; }
 .ws-search:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-weak); }
-.ws .ws-search input[type=search] { background:none; border:0; width:180px; font:inherit; color:var(--text); padding:4px 0; min-height:auto; }
-.ws .ws-search input[type=search]:focus-visible { outline:none; box-shadow:none; }
+:is(.ws,.tasks) .ws-search input[type=search] { background:none; border:0; width:180px; font:inherit; color:var(--text); padding:4px 0; min-height:auto; }
+:is(.ws,.tasks) .ws-search input[type=search]:focus-visible { outline:none; box-shadow:none; }
 .ws-search input::-webkit-search-cancel-button { appearance:none; }
 .ws-search button { margin-right:-8px; }
 .workspace-list { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); }
@@ -65,7 +65,7 @@
 @media (max-width:580px) {
   .ws-tools { flex-direction:column-reverse; align-items:stretch; }
   .ws-tools [role=group] button { flex:1; min-width:max-content; padding-inline:6px; gap:4px; font-size:13px; }
-  .ws .ws-search input[type=search] { flex:1; min-width:0; width:100%; font-size:16px; }
+  :is(.ws,.tasks) .ws-search input[type=search] { flex:1; min-width:0; width:100%; font-size:16px; }
   .ws-search { height:44px; }
   .ws .workspace-actions .btn { min-height:40px; }
   .ws-identity small { font-size:12px; }
