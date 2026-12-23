@@ -85,7 +85,7 @@ def browser(s,action,options):
     cookies=[dict(name=c.name,value=c.value,url='https://coder.lab.apple1ab.site',secure=True,
                 httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in s.cookies
                 if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
-    payload=dict(preview=options.preview,folder=str(folder),cookies=cookies,action=action,name=g.name,owner=account,
+    payload=dict(preview=options.preview,folder=str(folder),cookies=cookies,action=action,name=g.name,owner=account,watch=options.watch,
                  version=g.version,wid=g.state.get('wid'),parameters=params,image=params.get('personal_image_id'))
     begin=time.monotonic()
     try:
@@ -197,6 +197,7 @@ if __name__=='__main__':
     mode.add_argument('--gpu',action='store_true')
     p.add_argument('--restart-gpu',action='store_true',help='exercise one more T4 start and stop within the existing temporary QA budget')
     p.add_argument('--preview',type=lambda x:str(Path(x).resolve(strict=True)))
+    p.add_argument('--watch',action='store_true',help='require a same-origin Coder notification on each transition')
     opts=p.parse_args()
     if opts.restart_gpu and not (opts.action=='run' and opts.gpu):
         p.error('--restart-gpu requires run --gpu')

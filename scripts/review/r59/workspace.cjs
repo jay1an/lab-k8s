@@ -2,7 +2,7 @@
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict')
 const tools=require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium}=tools('playwright-core'), chrome=tools('@sparticuz/chromium')
-const {preview,folder,cookies,action,name,owner,version,wid,parameters,image}=JSON.parse(fs.readFileSync(0,'utf8'))
+const {preview,folder,cookies,action,name,owner,version,wid,parameters,image,watch}=JSON.parse(fs.readFileSync(0,'utf8'))
 const origin='https://coder.lab.apple1ab.site'
 const base='/api/v2/'
 const creating=action==='create'
@@ -80,6 +80,14 @@ async function run(){
     page=await ctx.newPage()
     page.setDefaultTimeout(18000)
     const failures=[]
+    let watched='',events=0
+    page.on('websocket',socket=>{
+      const dest=new URL(socket.url())
+      if(!dest.pathname.endsWith('/watch-ws'))return
+      if(dest.origin!=='wss://coder.lab.apple1ab.site'||dest.search||dest.username||dest.password)failures.push('unexpected watch destination')
+      watched=dest.pathname
+      socket.on('framereceived',()=>events++)
+    })
     page.on('pageerror',e=>failures.push(e.name))
     page.on('response',r=>{
       if(r.status()>=400 && r.url().startsWith(origin+base))console.log('HTTP',r.status(),r.request().method(),new URL(r.url()).pathname.split('/').pop())
@@ -149,6 +157,11 @@ async function run(){
       await button(row,'复制 SSH 命令').waitFor()
       console.log('PASS browser running, web terminal link and SSH',Date.now()-clock,'ms')
       await browserTerminal(ctx,terminal,clock)
+    }
+    if(watch){
+      console.log('Workspace notifications received',events)
+      assert.equal(watched,'/api/v2/workspaces/'+build.workspace_id+'/watch-ws')
+      assert(events>0)
     }
     assert.equal(sent,1)
     assert.deepEqual(failures,[])

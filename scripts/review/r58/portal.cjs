@@ -1,7 +1,7 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const load = require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
-const {cookies,preview,name,proof,mode,link}=JSON.parse(fs.readFileSync(0,'utf8'))
+const {cookies,preview,name,proof,mode,link,previous}=JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
 const jobs='/api/v2/lab/platform/training/jobs'
 const output='target/r58/'
@@ -96,13 +96,23 @@ async function run(){
       assert.equal(submissions,1)
     }else{
       await page.getByRole('link',{name:'取消',exact:true}).click()
-      await page.locator('.task-line[href]').first().click()
+      assert(/^[a-f0-9-]{36}$/.test(previous.id))
+      const task=page.locator('.task-line[href="/lab/training/'+previous.id+'"]')
+      await task.getByText(name,{exact:true}).click()
+      await page.waitForURL(host+'/lab/training/'+previous.id)
       await page.getByRole('link',{name:'再次运行'}).waitFor()
     }
     await capture('result')
     await page.getByRole('link',{name:'再次运行'}).click()
     await page.getByLabel('项目目录',{exact:true}).waitFor()
     assert.equal(await page.getByLabel('项目目录',{exact:true}).inputValue(),name)
+    if(!mode){
+      assert.equal(new URL(page.url()).searchParams.get('from'),previous.id)
+      assert.equal(await page.getByLabel('只读数据目录',{exact:true}).inputValue(),previous.spec.input)
+      assert.equal(await page.getByLabel('最长运行时间（分钟）').inputValue(),String(previous.spec.minutes))
+      assert.equal(await page.getByRole('checkbox',{name:/requirements/}).isChecked(),previous.spec.requirements)
+      assert.equal(submissions,0)
+    }
     assert.deepEqual(failures,[])
     console.log('PASS task list, form, result, rerun prefill',mode||'read only')
   } finally { await browser.close() }

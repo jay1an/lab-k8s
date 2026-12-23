@@ -52,13 +52,20 @@ def run(s,preview=None,mode=None,cli=False):
     name=state['name']
     items=t.api(s,t.jobs)['items']
     old={j['id'] for j in items}
+    previous=None
+    if not mode:
+        known=next((j for j in items if j['id'] in state['tasks'] and j['status']=='succeeded'
+                    and j['spec']['project']==name and j['spec']['script']=='train.py'
+                    and j['spec']['input']==name+'-input'),None)
+        t.require(known is not None,'no successful journalled task for the browser check')
+        previous=dict(id=known['id'],spec=known['spec'])
     if mode:
         t.require(state.get('installed') and not state.get('revoked') and not state.get('deleted'),'no active pilot')
         t.require(all(j['status'] in t.finished for j in items),'pending task')
     cookies=[dict(name=c.name,value=c.value,url='https://coder.lab.apple1ab.site',secure=True,
                   httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in s.cookies
              if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
-    args=dict(cookies=cookies,preview=preview,name=name,proof=state['proof'],mode=mode,link=terminal_link(s,state) if cli else None)
+    args=dict(cookies=cookies,preview=preview,name=name,proof=state['proof'],mode=mode,previous=previous,link=terminal_link(s,state) if cli else None)
     try:
         subprocess.run(['node',Path(__file__).with_suffix('.cjs')],input=json.dumps(args),text=True,cwd=root,check=True,timeout=145)
     finally:
