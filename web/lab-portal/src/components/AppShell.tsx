@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useTrainingAccess } from '../portal/TrainingAccess'
 import { usePortal } from '../portal/PortalProvider'
 import { tierLabel } from '../lib/format'
 import type { Persona } from '../api/fixtures'
@@ -78,6 +79,8 @@ function NavSection({ title, items }: { title: string; items: NavItem[] }) {
 export function AppShell({ children }: { children?: ReactNode }) {
   const { me, env, startLogout, logoutState } = usePortal()
   const location = useLocation()
+  const training = useTrainingAccess()
+  const memberItems = training.enabled ? [...memberNav.slice(0,3), { to:'/training',label:'GPU 任务' }, ...memberNav.slice(3)] : memberNav
   const isAdmin = Boolean(me?.subject.is_admin)
   const title = routeTitle(location.pathname)
   const loggingOut = logoutState.status === 'pending'
@@ -97,7 +100,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
           </span>
         </div>
 
-        <NavSection title={copy.nav.member} items={memberNav} />
+        <NavSection title={copy.nav.member} items={memberItems} />
         {isAdmin ? <NavSection title={copy.nav.admin} items={adminNav} /> : null}
 
         {cloud.enabled ? (
@@ -199,6 +202,7 @@ function routeTitle(pathname: string): string {
   if (pathname.startsWith('/admin')) return copy.nav.admin
   if (pathname.startsWith('/resources')) return copy.nav.resources
   if (pathname.startsWith('/workspaces')) return copy.nav.workspaces
+  if (pathname.startsWith('/training')) return 'GPU 任务'
   if (pathname.startsWith('/guide')) return copy.nav.guide
   if (pathname.startsWith('/requests')) return copy.nav.requests
   if (pathname.startsWith('/grants')) return copy.nav.grants

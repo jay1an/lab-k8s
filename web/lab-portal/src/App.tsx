@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { PortalProvider, usePortal } from './portal/PortalProvider'
+import { TrainingAccess } from './portal/TrainingAccess'
+import { TrainingPage } from './pages/TrainingPage'
 import { AppShell } from './components/AppShell'
 import { Alert, ErrorState, LoadingPage, PageHeader } from './components/ui'
 import { copy } from './i18n/zh'
@@ -88,10 +90,13 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route element={<TrainingAccess><AppShell /></TrainingAccess>}>
         <Route index element={<OverviewPage />} />
         <Route path="resources" element={<ResourcesPage />} />
         <Route path="workspaces" element={<WorkspacesPage />} />
+        <Route path="training" element={<TrainingPage />} />
+        <Route path="training/new" element={<TrainingPage create />} />
+        <Route path="training/:id" element={<TrainingPage />} />
         <Route path="guide" element={<GuidePage />} />
         <Route path="workspaces/new" element={<WorkspaceCreatePage />} />
         <Route path="environments" element={<EnvironmentsPage />} />

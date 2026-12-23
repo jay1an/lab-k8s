@@ -9,6 +9,7 @@ import type {
   WorkspaceListParams,
 } from './resources-types'
 import type { Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate, GPUType, GPUTierAvailability, WorkspaceImage } from './environments'
+import type { TrainingJob, TrainingCapabilities, TrainingSpec } from './training'
 import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
@@ -114,6 +115,11 @@ export interface PortalApi {
   getGpuAuthorizations?(): Promise<GPUAuthorizationView>
   listGPUTypes?(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }>
   listWorkspaceImages?(): Promise<{ items: WorkspaceImage[] }>
+  trainingCapabilities?(): Promise<TrainingCapabilities>
+  listTrainingJobs?(): Promise<{ items: TrainingJob[] }>
+  getTrainingJob?(id: string): Promise<TrainingJob>
+  submitTraining?(body: TrainingSpec, idempotencyKey: string): Promise<TrainingJob>
+  cancelTraining?(id: string, idempotencyKey: string): Promise<TrainingJob>
   listPersonalImageCapabilities?(): Promise<PersonalImageCapabilities>
   listMyPersonalImages?(): Promise<{ items: PersonalImage[] }>
   getPersonalImage?(id: string): Promise<PersonalImage>
@@ -428,6 +434,18 @@ export class LiveApi implements PortalApi {
 
   listGPUTypes(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }> { return this.request('GET', '/gpu-types') }
   listWorkspaceImages(): Promise<{ items: WorkspaceImage[] }> { return this.request('GET', '/workspace-images') }
+  trainingCapabilities(): Promise<TrainingCapabilities> { return this.request('GET', '/training/capabilities') }
+  listTrainingJobs(): Promise<{ items: TrainingJob[] }> { return this.request('GET', '/training/jobs') }
+  getTrainingJob(id: string): Promise<TrainingJob> {
+    return this.request('GET', `/training/jobs/${encodeURIComponent(id)}`)
+  }
+  submitTraining(body: TrainingSpec, idempotencyKey: string): Promise<TrainingJob> {
+    return this.request('POST', '/training/jobs', { body, idempotencyKey, csrf: true })
+  }
+  cancelTraining(id: string, idempotencyKey: string): Promise<TrainingJob> {
+    return this.request('POST', `/training/jobs/${encodeURIComponent(id)}/cancel`, { body: {}, idempotencyKey, csrf: true })
+  }
+
   listPersonalImageCapabilities(): Promise<PersonalImageCapabilities> { return this.request('GET', '/personal-images/capabilities') }
   listMyPersonalImages(): Promise<{ items: PersonalImage[] }> { return this.request('GET', '/personal-images') }
   getPersonalImage(id: string): Promise<PersonalImage> { return this.request('GET', `/personal-images/${encodeURIComponent(id)}`) }

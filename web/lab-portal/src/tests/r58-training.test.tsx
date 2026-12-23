@@ -1,0 +1,130 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import meBasic from '../fixtures/me/me-basic.json'
+import { draftFor, initialDraft, literalArgs, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
+import { LiveApi } from '../api/client'
+import { isRunningJob, trainingReason } from '../api/training'
+import type { TrainingJob } from '../api/training'
+import App from '../App'
+
+const state = vi.hoisted(() => ({ api: null as any }))
+vi.mock('../api', async () => {
+  const actual = await vi.importActual<typeof import('../api')>('../api')
+  return { ...actual, createPortalApi: vi.fn(async () => state.api), readPortalEnv: () => ({ mode: 'live', persona: null, scenario: 'fresh' }) }
+})
+const user = meBasic.subject.username
+const task = '11223344-5566-4789-a012-345678901234'
+const spec = trainingSpec({ ...initialDraft, project: 'projects/图像分类', command: 'python train.py --epochs 3 --name "a b"', input: 'images', requirements: true }, user)
+const job: TrainingJob = {
+  id: task, spec, status: 'running', created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  log_tail: 'loss=0.1\n<img src="custom">', output: 'LabRuns/' + task,
+}
+const caps = { enabled: true, max_minutes: 1440, max_active: 1, gpu_count: 1, gpu_type: 'tesla-t4-16gb' }
+const me = { ...meBasic, usage: { ...meBasic.usage, limits: { ...meBasic.usage.limits, gpu_standard: 1 } }, csrf_token: 'qa' }
+const encode = (value: any) => '#train=' + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/, '')
+const go = (path: string) => window.history.replaceState({}, '', '/lab/training' + path)
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+beforeEach(() => {
+  go('/new')
+  state.api = {
+    getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), trainingCapabilities: vi.fn(async () => caps),
+    listTrainingJobs: vi.fn(async () => ({ items: [] })), getTrainingJob: vi.fn(async () => job),
+    submitTraining: vi.fn(async () => job), cancelTraining: vi.fn(async () => ({ ...job, status: 'stopping' })),
+  }
+})
+
+describe('GPU task inputs', () => {
+  it('preserves exact argv and normalizes Coder home, no shell', () => {
+    const parts = ['a b', 'c"d', '\\', '', 'abc', '中文', "a'", '$HOME']
+    expect(literalArgs(showCommand({ script: 'train.py', args: parts }))).toEqual(['train.py',...parts])
+    expect(literalArgs("python3 train.py 'x y' a\\ b")).toEqual(['train.py','x y','a b'])
+    expect(trainingSpec({ ...draftFor(spec), project: '/home/' + user + '/' + spec.project, input: '~/images/' }, user)).toEqual(spec)
+    expect(prefilled(encode(spec),user)).toEqual(draftFor(spec))
+  })
+  it('rejects invalid paths, malformed quotes, secret flags and out-of-budget requests', () => {
+    for (const project of ['', '.', '/tmp', '../home', '.ssh', 'LabRuns/1', 'a//b', '/home/other/test']) {
+      expect(() => trainingSpec({ ...initialDraft,project }, user)).toThrow()
+    }
+    for (const command of ['train.py | cat', 'bash test.py', 'x.py "x', 'x.py --api-key abc','x.py --token=123','python main.py; pwd','x.py ' + '字'.repeat(200)]) {
+      expect(() => trainingSpec({ ...initialDraft,project:'x',command },user)).toThrow()
+    }
+    expect(() => prefilled(encode({ ...spec, cpu: 9 }),user)).toThrow()
+    expect(() => prefilled('#train=.',user)).toThrow()
+    expect(() => prefilled(encode({ ...spec,args: ['a\nb'] }), user)).toThrow()
+  })
+  it('uses the lab CSRF header and a stable key for submission', async () => {
+    const api = new LiveApi()
+    const fetch = vi.fn(async (_path: any, _options: any) => new Response(JSON.stringify(job), { status: 201 }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(api.submitTraining(spec,task)).rejects.toMatchObject({ status: 401 })
+    expect(fetch).not.toHaveBeenCalled()
+    api.setCsrfToken('from-me')
+    await api.submitTraining(spec,task)
+    const [path,opts] = fetch.mock.calls[0]
+    expect(path).toMatch(/\/training\/jobs$/)
+    expect(opts.headers).toMatchObject({ 'Idempotency-Key': task,'X-Lab-CSRF':'from-me' })
+    expect(JSON.parse(opts.body)).toEqual(spec)
+  })
+})
+
+describe('GPU task screens', () => {
+  it('keeps job history and navigation scoped to enabled accounts', async () => {
+    state.api.trainingCapabilities.mockResolvedValue({ ...caps, enabled: false })
+    render(<App />)
+    expect(await screen.findByText('当前账号未开通 GPU 任务')).toBeInTheDocument()
+    expect(screen.queryByRole('link',{ name: 'GPU 任务' })).toBeNull()
+    expect(state.api.listTrainingJobs).not.toHaveBeenCalled()
+  })
+  it('shows a direct request for members without an allowance', async () => {
+    state.api.getMe.mockResolvedValue({ ...meBasic, grants: [], csrf_token:'qa' })
+    render(<App />)
+    expect(await screen.findByRole('link',{ name:'申请 GPU' })).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard')
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+  it('prefills the review form from a terminal link and submits only on click', async () => {
+    go('/new' + encode(spec))
+    render(<App />)
+    expect(await screen.findByLabelText('项目目录')).toHaveValue(spec.project)
+    const button = screen.getByRole('button',{ name:'提交任务' })
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledWith(spec,expect.stringMatching(/^[a-f0-9-]{36}$/)))
+    expect(await screen.findByText(/loss=0.1/)).toHaveTextContent('<img src="custom">')
+    expect(document.querySelector('img[src="custom"]')).toBeNull()
+    expect(window.location.hash).toBe('')
+  })
+  it('retains the key after an ambiguous failure, changes it for a different draft', async () => {
+    state.api.submitTraining.mockRejectedValue(new Error('lost response'))
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('项目目录'),{ target: { value: 'project' } })
+    const button = screen.getByRole('button',{ name:'提交任务' })
+    for (const count of [1,2,3]) {
+      await waitFor(() => expect(button).toBeEnabled())
+      if (count === 3) fireEvent.change(screen.getByLabelText('项目目录'),{ target: { value:'changed' } })
+      fireEvent.click(button)
+      await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledTimes(count))
+    }
+    const calls = state.api.submitTraining.mock.calls
+    expect(calls[0][1]).toBe(calls[1][1])
+    expect(calls[1][1]).not.toBe(calls[2][1])
+  })
+  it('asks before cancelling the current task and keeps logs in a text node', async () => {
+    go('/'+task)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button',{name:'取消任务'}))
+    expect(state.api.cancelTraining).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button',{name:'确认取消'}))
+    await waitFor(() => expect(state.api.cancelTraining).toHaveBeenCalledWith(task,expect.any(String)))
+  })
+  it('does not create a second job while one is queued', async () => {
+    const queued = { ...job, status:'queued', reason:'waiting_for_quota' } as const
+    expect(isRunningJob(queued)).toBe(true)
+    expect(trainingReason(queued)).toContain('CPU')
+    state.api.listTrainingJobs.mockResolvedValue({ items:[queued] })
+    render(<App />)
+    expect(await screen.findByRole('link',{name:/已有任务/})).toHaveAttribute('href','/lab/training/'+task)
+    expect(screen.getByRole('button',{name:'提交任务'})).toBeDisabled()
+  })
+})

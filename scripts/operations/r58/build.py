@@ -11,10 +11,13 @@ import tempfile
 root=Path(__file__).resolve().parents[3]
 target=root/'target/r58'
 revision='6a2c9627daba7b016d342e617eeed189bb5bbfd9'
+revisions={'lab-policy':'64ea7612a966ed08e8460f35fc4f5c0d9477cd3c',
+           'lab-runtime':'46a4b09ac918de8c4b16263f7d257094b016e016'}
 services={'lab-runtime':'./cmd/lab-runtime','lab-policy':'./cmd/lab-policy','lab-resources':'.'}
 
 
-def build(app,rev=revision):
+def build(app,rev=None):
+    rev=rev or revisions.get(app,revision)
     if app not in services or not re.fullmatch('[a-f0-9]{40}',rev):
         raise ValueError('unknown service or revision')
     target.mkdir(mode=0o700,exist_ok=True)

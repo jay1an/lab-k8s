@@ -18,11 +18,11 @@ runtime='lab-runtime'
 resources='lab-resources'
 services=[resources,policy,runtime]
 binaries={
-    runtime:'4def556e3cc2013a6978c20757e01d60f1296c8edb6804c8982e4338879c478b',
-    policy:'2b76baf4e44e1667e7e18bc03a40bb9b49df4d01766afd82504e0a4a1d99d1a8',
+    runtime:'5d2b33dbdc75d85c36ec3e52cea3a6b90d97f2e662cd422837c3d200389bb619',
+    policy:'2226abeef596ea887d188a1bdc4cafd3d6f40b862d16e79d34f92a59882f44fd',
     resources:'3e4179f74b17b73731619701cb4204ffccb9db27bf34b209876c2c22bc7b0aa8'}
 versionKey='lab.example/binary-sha256'
-prior={resources:None,policy:pin.digest,runtime:None}
+prior={resources:None,policy:'2b76baf4e44e1667e7e18bc03a40bb9b49df4d01766afd82504e0a4a1d99d1a8',runtime:'4def556e3cc2013a6978c20757e01d60f1296c8edb6804c8982e4338879c478b'}
 bases={
     policy:'localhost/lab-policy@sha256:10bc5df1a39b5283cbcda23bb8a6835f08d761384d77b11b489630b4648bfcec',
     runtime:'localhost/lab-runtime@sha256:22cf937fa53924a4c04ade9dde1b9b3782a13a26ea0f00755e56ce306b913a7b',
@@ -35,7 +35,8 @@ studentNS='coder-u-'+owner
 require(owner=='5453e237-fd55-41db-9610-4eb255ae3283' and tpl.w.a['username']=='r44qaabf396','QA identity')
 
 
-def prepare(app,rev=build.revision):
+def prepare(app,rev=None):
+    rev=rev or build.revisions.get(app,build.revision)
     before=current(ns[app],app)
     c,=before['spec']['containers']
     node=before['spec']['nodeSelector']['kubernetes.io/hostname']
@@ -94,11 +95,15 @@ def health(training=False):
 
 
 def runtime_health():
-    for _ in range(30):
+    for _ in range(42):
         lease=json.loads(k('-n',ns[runtime],'get','lease','lab-runtime','-o','json'))['spec']
         renew=datetime.fromisoformat(lease['renewTime'].replace('Z','+00:00'))
         hard=json.loads(k('-n',studentNS,'get','quota','lab-runtime-budget','-o','json'))['spec']['hard']
-        if (datetime.now(timezone.utc)-renew).total_seconds()<15 and int(hard['pods'])==4:
+        leader=lease.get('holderIdentity','')
+        row=k('-n',ns[runtime],'get','pod',leader,'--ignore-not-found','-o','json') if leader.startswith('lab-runtime-') else ''
+        meta=json.loads(row)['metadata'] if row else {}
+        if (not meta.get('deletionTimestamp') and meta.get('annotations',{}).get(versionKey)==binaries[runtime] and
+            (datetime.now(timezone.utc)-renew).total_seconds()<15 and int(hard['pods'])==4):
             print('PASS active controller, one extra task Pod in QA namespace')
             break
         time.sleep(2)

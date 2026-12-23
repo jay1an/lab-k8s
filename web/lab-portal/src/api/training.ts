@@ -1,0 +1,83 @@
+export interface TrainingCapabilities {
+  enabled: boolean
+  gpu_type: string
+  gpu_count: number
+  max_minutes: number
+  max_active: number
+}
+
+export interface TrainingSpec {
+  project: string
+  script: string
+  args: string[]
+  input?: string
+  requirements?: boolean
+  minutes: number
+  cpu: number
+  memory_gib: number
+}
+
+export type TrainingStatus = 'submitted' | 'preparing' | 'queued' | 'starting' | 'running' | 'stopping'
+  | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
+
+export interface TrainingJob {
+  id: string
+  spec: TrainingSpec
+  status: TrainingStatus
+  reason?: string
+  output: string
+  created_at: string
+  updated_at: string
+  started_at?: string
+  finished_at?: string
+  deadline?: string
+  exit_code?: number
+  log_tail?: string
+}
+
+export function isRunningJob(job: TrainingJob): boolean {
+  return ['submitted', 'preparing', 'queued', 'starting', 'running', 'stopping'].includes(job.status)
+}
+
+export const trainingID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+export const trainingStatus: Record<TrainingStatus, string> = {
+  submitted: '已提交', preparing: '准备项目', queued: '排队中', starting: '正在启动',
+  running: '运行中', stopping: '正在收尾', succeeded: '已完成', failed: '失败',
+  cancelled: '已取消', timed_out: '已超时',
+}
+
+const reasons: Record<string, string> = {
+  waiting_for_quota: 'CPU 或内存额度暂时不足。可以先停止不用的工作区，任务会自动继续。',
+  waiting_for_gpu: '正在等待空闲显卡，暂不占用资源。',
+  script_missing: '找不到入口脚本，请检查项目目录和脚本名称。',
+  directory_missing: '未找到项目或输入目录，请检查个人盘中的路径。',
+  bad_path: '请使用个人盘中的普通目录，去掉路径里的特殊字符。',
+  unsafe_file: '项目中有链接、密钥或特殊文件。请只保留训练所需的普通文件。',
+  project_too_large: '项目副本过大。请把大文件移到独立目录，用只读输入挂载。',
+  project_changed: '排队时项目副本发生了变化，请重新提交。',
+  requirements_missing: '没有找到 requirements.txt，请补上文件或关闭依赖安装。',
+  bad_requirements: '请在 requirements.txt 中每行填写一个包名或固定版本，例如 numpy==2.2.6。',
+  incompatible_base: '依赖与内置 PyTorch 或 CUDA 版本冲突，请移除重复的框架依赖。',
+  dependency_failed: '依赖安装失败，请根据日志检查包名和版本。',
+  storage_full: '个人盘空间不足。请腾出空间后重新提交。',
+  output_exists: '任务目录已存在。为保护已有文件，本次没有覆盖它。',
+  storage_error: '读写个人盘失败，请检查项目文件后重试。',
+  prepare_error: '项目准备失败，请查看日志。',
+  script_error: '训练脚本异常退出，具体错误见日志。',
+  oom: '内存不足，请减小批量大小或提高任务内存。',
+  job_lost: '训练任务意外中止，请确认已保存的输出。',
+  pod_lost: '训练进程意外中止，请确认已保存的输出。',
+  pod_failed: '训练容器未正常完成，请查看日志。',
+  schedule_failed: '训练节点暂时不可用，请稍后重新提交。',
+  deadline: '已到运行时限或授权截止时间。',
+  queue_timeout: '等待超过 24 小时，请重新提交。',
+  user_cancelled: '你取消了这次任务。',
+  access_changed: '账号、个人盘或资源授权发生变化，任务已停止。',
+  grant_ending: '剩余授权时间不足，请先申请 GPU。',
+}
+
+export function trainingReason(job: TrainingJob): string {
+  if (job.reason && Object.hasOwn(reasons, job.reason)) return reasons[job.reason]
+  return job.status === 'failed' ? '任务未能完成，请检查输出和运行日志。' : ''
+}
