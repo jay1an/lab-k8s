@@ -1,5 +1,8 @@
 """Browser checks for the R58 pilot. With --submit use only the enrolled synthetic project."""
 import argparse
+import base64
+import hashlib
+import secrets
 import fcntl
 import json
 import os
@@ -12,7 +15,39 @@ sys.path.insert(0,str(root/'scripts/operations/r58'))
 import trial as t
 
 
-def run(s,preview=None,mode=None):
+def terminal_link(s,state):
+    t.require(state.get('installed') and not state.get('deleted') and not state.get('clean'),'no CPU fixture')
+    project=state['name']
+    spec=dict(project=project,script='train.py',args=['--epochs','20','--name','实验 A'],
+              requirements=True,minutes=30,cpu=1,memory_gib=2,input=project+'-input')
+    json_bytes=json.dumps(spec,ensure_ascii=False,separators=(',',':')).encode()
+    url='https://coder.lab.apple1ab.site/lab/training/new#train='+base64.urlsafe_b64encode(json_bytes).decode().rstrip('=')
+    helper=(root/'deploy/workspace-images/student-env/lab_train.py').read_text()
+    work='/tmp/lab-training-'+secrets.token_hex(10)
+    dest=work+'/lab'
+    t.terminal(s,f"Path({work!r}).mkdir(mode=0o700)")
+    try:
+        for start in range(0,len(helper),1600):
+            t.terminal(s,f"""
+p=Path({dest!r})
+assert not p.is_symlink() and (not p.exists() or p.is_file())
+with p.open('a') as f:
+    f.write({helper[start:start+1600]!r})
+""")
+        t.terminal(s,f"""
+import subprocess,sys
+assert hashlib.sha256(Path({dest!r}).read_bytes()).hexdigest()=={hashlib.sha256(helper.encode()).hexdigest()!r}
+p=subprocess.run([sys.executable,'-IB',{dest!r},'train','--minutes','30','--input',{spec['input']!r},
+                  'python','train.py','--epochs','20','--name','实验 A'],cwd={project!r},capture_output=True,text=True,check=True)
+assert p.stdout.strip()=={url!r}
+""")
+    finally:
+        t.terminal(s,f"Path({dest!r}).unlink(missing_ok=True);Path({work!r}).rmdir()")
+    print('PASS terminal link on actual project')
+    return url
+
+
+def run(s,preview=None,mode=None,cli=False):
     state=t.g.state
     name=state['name']
     items=t.api(s,t.jobs)['items']
@@ -23,7 +58,7 @@ def run(s,preview=None,mode=None):
     cookies=[dict(name=c.name,value=c.value,url='https://coder.lab.apple1ab.site',secure=True,
                   httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in s.cookies
              if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
-    args=dict(cookies=cookies,preview=preview,name=name,proof=state['proof'],mode=mode)
+    args=dict(cookies=cookies,preview=preview,name=name,proof=state['proof'],mode=mode,link=terminal_link(s,state) if cli else None)
     try:
         subprocess.run(['node',Path(__file__).with_suffix('.cjs')],input=json.dumps(args),text=True,cwd=root,check=True,timeout=145)
     finally:
@@ -42,9 +77,11 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--preview',type=lambda x:str(Path(x).resolve(strict=True)))
     parser.add_argument('--submit',choices=['ok','cancel'])
+    parser.add_argument('--cli',action='store_true')
     opts=parser.parse_args()
+    t.require(not (opts.cli and opts.submit),'no automatic submission from terminal link')
     with (t.folder/'trial.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         t.init('status')
         with t.w.login(t.w.a) as session:
-            run(session,opts.preview,opts.submit)
+            run(session,opts.preview,opts.submit,opts.cli)

@@ -1,7 +1,7 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const load = require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
-const {cookies,preview,name,proof,mode}=JSON.parse(fs.readFileSync(0,'utf8'))
+const {cookies,preview,name,proof,mode,link}=JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
 const jobs='/api/v2/lab/platform/training/jobs'
 const output='target/r58/'
@@ -51,6 +51,17 @@ async function run(){
         console.log(key,width,'overflow',overflow)
         assert(overflow<=1)
       }
+    }
+    if(link) {
+      assert(link.startsWith(host+'/lab/training/new#train='))
+      await page.goto(link)
+      assert.equal(await page.getByLabel('项目目录',{exact:true}).inputValue(),name)
+      assert.equal(await page.getByLabel('只读数据目录',{exact:true}).inputValue(),name+'-input')
+      assert.equal(await page.getByLabel('运行命令',{exact:true}).inputValue(),'python train.py --epochs 20 --name "实验 A"')
+      assert.equal(await page.getByLabel('最长运行时间（分钟）').inputValue(),'30')
+      assert(await page.getByRole('checkbox',{name:/requirements/}).isChecked())
+      assert.equal(submissions,0)
+      console.log('PASS terminal prefill including UTF-8, no automatic submission')
     }
     await page.goto(host+'/lab/training')
     await page.getByRole('heading',{name:'GPU 任务',exact:true}).waitFor()
