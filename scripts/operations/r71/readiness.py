@@ -24,6 +24,17 @@ def home_class(sc):
                  '核对 Longhorn、即时绑定和扩容设置')
 
 
+def home_daily(job, cron):
+    rule, schedule = job.get('spec', {}), cron.get('spec', {})
+    return Check('个人盘日备分组', rule.get('task') == 'backup-force-create'
+                 and rule.get('name') == rule.get('labels', {}).get('lab.example/purpose') == 'coder-home-daily'
+                 and rule.get('groups') == ['coder-home'] and rule.get('retain') == 7
+                 and rule.get('cron') == schedule.get('schedule') == '5 18 * * *'
+                 and not schedule.get('suspend') and not schedule.get('timeZone')
+                 and not any(obj.get('metadata', {}).get('deletionTimestamp') for obj in (job, cron)),
+                 '检查 coder-home-daily 的日备分组、执行时间与保留点')
+
+
 def initializer(nodes, image):
     ready = {
         n['metadata']['name'] for n in nodes

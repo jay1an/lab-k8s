@@ -1,5 +1,6 @@
 """Correlate current claims with volume health and the two existing backup groups."""
 from collections import Counter
+import json
 
 from r71 import readiness
 from . import age_seconds, check
@@ -16,15 +17,44 @@ def schedules(recurring, jobs, now=None):
     issues = []
     for name, group in DAILY.items():
         rule, job = configured.get(name, {}), actual.get(name, {})
+        expected = '5 18 * * *' if group == 'coder-home' else '35 18 * * *'
         if (rule.get('task') != 'backup-force-create' or rule.get('groups') != [group] or rule.get('retain') != 7
-                or job.get('spec', {}).get('suspend')
+                or rule.get('labels', {}).get('lab.example/purpose') != name
+                or rule.get('cron') != expected or job.get('spec', {}).get('schedule') != expected
+                or job.get('spec', {}).get('suspend') or job.get('spec', {}).get('timeZone')
                 or age_seconds(job.get('status', {}).get('lastSuccessfulTime'), now) > MAX_AGE):
             issues.append(name)
     return check('storage_tasks', 'Longhorn 日备', not issues, '两组均已运行，分别保留 7 点',
                  '核对执行时间、分组和保留设置 ' + ', '.join(issues))
 
 
-def volume_checks(claims, volumes, now=None):
+def recent_daily(backups, now):
+    """Match both recorded bindings. A recent manual copy cannot mask a missed daily backup."""
+    recent = set()
+    for backup in backups:
+        meta = backup.get('metadata', {})
+        spec, status = backup.get('spec', {}), backup.get('status', {})
+        labels, original = status.get('labels') or {}, spec.get('labels') or {}
+        job = labels.get('RecurringJob')
+        if (job not in DAILY or meta.get('deletionTimestamp') or status.get('backupTargetName') != 'nas-main'
+                or status.get('state') != 'Completed' or status.get('progress') != 100
+                or not spec.get('snapshotName') or status.get('snapshotName') != spec['snapshotName']
+                or age_seconds(status.get('snapshotCreatedAt'), now) > MAX_AGE
+                or any(row.get('RecurringJob') != job or row.get('lab.example/purpose') != job
+                       for row in (labels, original))):
+            continue
+        try:
+            current, saved = [json.loads(row.get('KubernetesStatus', '')) for row in (labels, original)]
+            binding = tuple(current[k] for k in ('namespace', 'pvcName', 'pvName'))
+            if all(isinstance(s, str) and s for s in binding) and binding == (
+                    saved['namespace'], saved['pvcName'], saved['pvName']):
+                recent.add((DAILY[job], status.get('volumeName'), *binding))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return recent
+
+
+def volume_checks(claims, volumes, backups, now=None):
     # Detached volumes often have unknown robustness. Their last backup
     # and binding still matter. Ignore unrelated PVCs (e.g. the pip cache).
     eligible = [row for row in claims if row[0].startswith('coder-u-') and row[2] in GROUPS]
@@ -34,6 +64,7 @@ def volume_checks(claims, volumes, now=None):
         key = (binding.get('namespace'), binding.get('pvcName'), binding.get('pvName'))
         index.setdefault(key, []).append(volume)
     counts = Counter()
+    recent = recent_daily(backups, now)
     for namespace, name, driver, pv, phase in eligible:
         current = index.get((namespace, name, pv), [])
         if not pv or phase != 'Bound' or len(current) != 1:
@@ -53,7 +84,7 @@ def volume_checks(claims, volumes, now=None):
         key = 'recurring-job-group.longhorn.io/' + GROUPS[driver]
         if meta.get('labels', {}).get(key) != 'enabled':
             counts['uncovered'] += 1
-        elif age_seconds(status.get('lastBackupAt'), now) <= MAX_AGE:
+        elif (GROUPS[driver], meta.get('name'), namespace, name, pv) in recent:
             counts['fresh'] += 1
         elif not status.get('lastBackupAt') and age_seconds(meta.get('creationTimestamp'), now) < MAX_AGE:
             counts['new'] += 1
@@ -81,7 +112,14 @@ def storage(kube):
                        ['.metadata.namespace', '.metadata.name', '.spec.storageClassName',
                         '.spec.volumeName', '.status.phase'])
     volumes = kube.get('volumes.longhorn.io', '-n', LONGHORN)['items']
-    yield from volume_checks(claims, volumes)
+    backups = kube.get('backups.longhorn.io', '-n', LONGHORN)['items']
+    yield from volume_checks(claims, volumes, backups)
+    target = kube.get('backuptargets.longhorn.io', 'nas-main', '-n', LONGHORN)['status']
+    detached = kube.get('settings.longhorn.io', 'allow-recurring-job-while-volume-detached', '-n', LONGHORN)
+    yield check('backup_target', 'Longhorn 备份目标',
+                target.get('available') is True and age_seconds(target.get('lastSyncedAt')) <= 3600
+                and detached.get('value') == 'true',
+                'NAS 可用，停机卷也能日备', '检查 NAS、目标同步和停机卷日备设置')
     jobs = kube.get('cronjobs', '-n', LONGHORN)['items']
     recurring = kube.get('recurringjobs.longhorn.io', '-n', LONGHORN)['items']
     yield schedules(recurring, jobs)

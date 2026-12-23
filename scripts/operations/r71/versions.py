@@ -35,7 +35,7 @@ class State:
 
     @property
     def manages_students(self):
-        return self.controller in (STUDENT_CONTROLLER, STABLE_CONTROLLER)
+        return self.controller in (STUDENT_CONTROLLER, STABLE_CONTROLLER, DAILY_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -49,6 +49,8 @@ STUDENT_CONTROLLER = Version(ENROLL_SOURCE, '2ff008f337523dc31c3a9486a93aafde0fc
 STUDENT_API = Version(ENROLL_SOURCE, '5208c2fc7a6916f68fe7f214c0208f3603fe7c6d1ab6d4ceeb1fd5d8011439d1')
 STABLE_CONTROLLER = Version('4a80b8b31f4efd7f55c9f3fe8e4e93f415ffb259',
                             '26b526c9aeb1cd2c2210cabeb04c227e795fefcb24e9006397457619b7743f32')
+DAILY_CONTROLLER = Version('99ae5ace63df41a5ca59616b70daa9e71dd3432d',
+                           'e4b2559477a9559e49a175784895a744e7705dead94ea39028a4cd105ecc1f37')
 
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
@@ -61,5 +63,22 @@ STATES = {
     'student-api': State(STUDENT_CONTROLLER, STUDENT_API, True),
     'enrolled': State(STUDENT_CONTROLLER, STUDENT_API, True, True),
     'stable': State(STABLE_CONTROLLER, STUDENT_API, True, True),
-    'paused': State(STABLE_CONTROLLER, STUDENT_API, True),
+    'daily': State(DAILY_CONTROLLER, STUDENT_API, True, True),
+    'paused': State(DAILY_CONTROLLER, STUDENT_API, True),
 }
+CURRENT = STATES['daily']
+
+
+def transition(before, after):
+    """Only one verified binary or admission switch can change at a time."""
+    names = list(STATES)
+    if abs(names.index(before) - names.index(after)) != 1:
+        raise ValueError('select the adjacent release step')
+    left, right = STATES[before], STATES[after]
+    return 'lab-runtime' if left.controller != right.controller else 'lab-policy'
+
+
+def requires_empty_roster(left, right):
+    # The previous controllers do not own all of the new PVC selections.
+    return ((left.api == STUDENT_API and right.api != STUDENT_API)
+            or (left.controller == DAILY_CONTROLLER and right.controller != DAILY_CONTROLLER))

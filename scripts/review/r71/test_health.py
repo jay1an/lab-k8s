@@ -121,14 +121,21 @@ class StudentStorage(unittest.TestCase):
     def setUp(self):
         self.claims = [('coder-u-test', 'pvc', 'lab-home-longhorn', 'pv', 'Bound'),
                        ('lab-python-index', 'cache', 'lab-home-longhorn', 'tmp', 'Bound')]
-        meta = {'labels': {'recurring-job-group.longhorn.io/coder-home': 'enabled'}}
+        meta = {'name': 'vol1', 'labels': {'recurring-job-group.longhorn.io/coder-home': 'enabled'}}
         self.now = datetime.now(timezone.utc)
         status = dict(state='detached', robustness='unknown', lastBackupAt=self.now.isoformat(),
                       kubernetesStatus=dict(namespace='coder-u-test', pvcName='pvc', pvName='pv'))
         self.volume = dict(metadata=meta, status=status)
+        labels = {'RecurringJob': 'coder-home-daily', 'lab.example/purpose': 'coder-home-daily',
+                  'KubernetesStatus': json.dumps(status['kubernetesStatus'])}
+        self.backup = dict(spec=dict(snapshotName='snap', labels=labels.copy()),
+                           status=dict(state='Completed', progress=100, labels=labels, snapshotName='snap',
+                                       snapshotCreatedAt=self.now.isoformat(), volumeName='vol1',
+                                       backupTargetName='nas-main'))
+        self.backups = [self.backup]
 
     def failed(self):
-        results = storage.volume_checks(self.claims, [self.volume], self.now)
+        results = storage.volume_checks(self.claims, [self.volume], self.backups, self.now)
         return [r.key for r in results if r.status == 'fail']
 
     def test_dormant_disks_and_failure(self):
@@ -142,6 +149,7 @@ class StudentStorage(unittest.TestCase):
 
     def test_binding_and_backup(self):
         del self.volume['status']['lastBackupAt']
+        self.backups = []
         self.assertEqual(self.failed(), ['backup_coverage'])
         self.volume['metadata']['creationTimestamp'] = self.now.isoformat()
         self.assertEqual(self.failed(), [])
@@ -149,6 +157,35 @@ class StudentStorage(unittest.TestCase):
         self.assertEqual(self.failed(), ['backup_coverage'])
         self.volume['status']['kubernetesStatus']['pvName'] = 'previous'
         self.assertEqual(self.failed(), ['volumes', 'backup_coverage'])
+
+    def test_manual_copy_or_old_binding_is_not_daily_evidence(self):
+        self.assertEqual(self.failed(), [])
+        for key, value in (
+            ('state', 'Pending'), ('progress', 90), ('snapshotName', 'other'), ('backupTargetName', 'default'),
+            ('volumeName', 'other'), ('snapshotCreatedAt', (self.now - timedelta(hours=28)).isoformat()),
+            ('labels', {'RecurringJob': 'manual'}), ('labels', None),
+        ):
+            with self.subTest(key=key), patch.dict(self.backup['status'], {key: value}):
+                self.assertEqual(self.failed(), ['backup_coverage'])
+        labels = self.backup['spec']['labels']
+        for raw in ('', '{}', 'null', '[]', '{"namespace":"previous","pvcName":"pvc","pvName":"pv"}'):
+            with patch.dict(labels, KubernetesStatus=raw):
+                self.assertEqual(self.failed(), ['backup_coverage'])
+        self.assertEqual(self.failed(), [])
+
+    def test_schedule_requires_real_execution(self):
+        rules, jobs = [], []
+        for name, group in storage.DAILY.items():
+            cron = '5 18 * * *' if group == 'coder-home' else '35 18 * * *'
+            rules.append(dict(metadata=dict(name=name), spec=dict(
+                cron=cron, groups=[group], task='backup-force-create', retain=7,
+                labels={'lab.example/purpose': name})))
+            jobs.append(dict(metadata=dict(name=name), spec=dict(schedule=cron),
+                             status=dict(lastSuccessfulTime=self.now.isoformat())))
+        self.assertEqual(storage.schedules(rules, jobs, self.now).status, 'ok')
+        jobs[1]['spec']['suspend'] = True
+        self.assertEqual(storage.schedules(rules, jobs, self.now).status, 'fail')
+        self.assertEqual(storage.schedules(rules, jobs[:1], self.now).status, 'fail')
 
 
 if __name__ == '__main__':

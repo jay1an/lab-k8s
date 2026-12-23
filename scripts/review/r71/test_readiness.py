@@ -5,9 +5,35 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations/r71'))
 import readiness as check
+import versions
 
 
 class Prerequisites(unittest.TestCase):
+    def test_pinned_release_order_and_downgrade(self):
+        states = versions.STATES
+        self.assertEqual(versions.transition('stable', 'daily'), 'lab-runtime')
+        self.assertEqual(versions.transition('daily', 'paused'), 'lab-policy')
+        self.assertTrue(versions.requires_empty_roster(states['daily'], states['stable']))
+        self.assertFalse(versions.requires_empty_roster(states['daily'], states['paused']))
+        self.assertTrue(versions.requires_empty_roster(states['student-api'], states['student-runtime']))
+        with self.assertRaises(ValueError):
+            versions.transition('daily', 'initial')
+        for before, after in zip(states.values(), list(states.values())[1:]):
+            self.assertEqual(sum([before.api != after.api, before.controller != after.controller,
+                                  before.enabled != after.enabled, before.enrollment != after.enrollment]), 1)
+
+    def test_shared_home_policy(self):
+        name = 'coder-home-daily'
+        cron = dict(spec=dict(schedule='5 18 * * *'))
+        job = dict(spec=dict(name=name, cron='5 18 * * *', groups=['coder-home'], retain=7,
+                             task='backup-force-create', labels={'lab.example/purpose': name}))
+        self.assertTrue(check.home_daily(job, cron).ok)
+        self.assertFalse(check.home_daily(job, {}).ok)
+        for key, value in [('retain', 14), ('groups', ['default']), ('name', 'other'), ('cron', '* * * * *')]:
+            modified = {**job, 'spec': {**job['spec'], key: value}}
+            self.assertFalse(check.home_daily(modified, cron).ok)
+        self.assertFalse(check.home_daily(job, dict(spec={**cron['spec'], 'suspend': True})).ok)
+
     def test_missing_or_wrong_sc(self):
         self.assertFalse(check.home_class({}).ok)
         good = dict(provisioner='driver.longhorn.io', allowVolumeExpansion=True, volumeBindingMode='Immediate')

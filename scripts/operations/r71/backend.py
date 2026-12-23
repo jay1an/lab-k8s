@@ -16,7 +16,8 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
 import readiness
-from versions import CATALOG, ENROLL, FLAG, MANAGED, STATES, STUDENT_API, TEMPLATES
+from versions import (CATALOG, DAILY_CONTROLLER, ENROLL, FLAG, MANAGED, STATES, STUDENT_API,
+                      TEMPLATES, requires_empty_roster, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
@@ -178,6 +179,8 @@ def verify(name, baseline):
     state = STATES[name]
     templates = both()
     require(step(templates) == name, 'unexpected release')
+    if state.controller == DAILY_CONTROLLER and state.enrollment:
+        verify_daily(templates[runtime])
     if state.enrollment:
         enrollment_ready(templates)
     svc.runtime_health(state.controller.digest)
@@ -187,11 +190,16 @@ def verify(name, baseline):
     print('PASS verified step', name)
 
 
-def transition(before, after):
-    names = list(STATES)
-    require(abs(names.index(before) - names.index(after)) == 1, 'select the adjacent release step')
-    left, right = STATES[before], STATES[after]
-    return runtime if left.controller != right.controller else policy
+def verify_daily(template):
+    for key in ('LAB_HOME_BACKUP_OBSERVE_ENABLED', 'LAB_HOME_BACKUP_OBSERVE_DAILY'):
+        require(setting(template, key) == '1', 'shared backup reporting is off')
+    scope = setting(template, 'LAB_HOME_BACKUP_OBSERVE_OWNERS')
+    require(scope and set(members).issubset(scope.split(',')), 'existing daily reporting scope changed')
+    job = read('recurringjobs.longhorn.io', 'coder-home-daily', '-n', 'longhorn-system')
+    cron = read('cronjob', 'coder-home-daily', '-n', 'longhorn-system')
+    check = readiness.home_daily(job, cron)
+    require(check.ok, check.problem)
+    print('PASS existing daily Home group and observer settings')
 
 
 def toggle(env, key, enable):
@@ -218,6 +226,8 @@ def run(action, target):
     old = templates[app]
     left, right = STATES[start], STATES[target]
     previous, upcoming = left.binary(app), right.binary(app)
+    if right.controller == DAILY_CONTROLLER and right.enrollment:
+        verify_daily(templates[runtime])
     if right.enrollment:
         enrollment_ready(templates)
     changing_flag = previous == upcoming
@@ -253,7 +263,7 @@ def run(action, target):
     svc.runtime_health(left.controller.digest)
     # Turning admission off never changes how accepted tasks are served.
     if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment)):
-        verify_api(left, idle=True, require_empty=left.api == STUDENT_API and right.api != STUDENT_API)
+        verify_api(left, idle=True, require_empty=requires_empty_roster(left, right))
     require(templates == both() and bindings() == baseline, 'concurrent change')
     svc.deploy(ns[app], app, old, new, check)
     print('PASS release', start, '->', target)
