@@ -84,6 +84,7 @@ type User struct {
 
 // Quota is the per-user budget in the units fixed by CONTRACT.md.
 type Quota struct {
+	Training      bool  `json:"training,omitempty"`
 	CPUMillicores int64 `json:"cpu_millicores"`
 	MemoryBytes   int64 `json:"memory_bytes"`
 	GPUTotal      int   `json:"gpu_total"`

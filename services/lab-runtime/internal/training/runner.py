@@ -1,0 +1,297 @@
+"""Executed by the fixed image with python -I -B, never imported from Home.
+
+Preparation is CPU-only and never imports project modules. The training Pod
+only sees the dedicated copy, optional read-only inputs and private scratch.
+"""
+import base64
+import contextlib
+import errno
+import hashlib
+import importlib.metadata
+import json
+import os
+import re
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+D_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+F_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+EXCLUDED = {'__pycache__', 'node_modules', 'venv', 'env', 'LabRuns'}
+PRIVATE = re.compile(r'(^id_(rsa|ed25519|ecdsa|dsa)$|[.](pem|p12|pfx|key|kubeconfig)$|^(credentials|secrets?|kubeconfig)([.].*)?$)', re.I)
+PACKAGE = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}(?:==[A-Za-z0-9][A-Za-z0-9.+!_-]{0,80})?')
+INDEX = 'https://lab-python-index.lab-python-index.svc.cluster.local:8443/simple/'
+MAX_FILES = 50000
+
+
+class Reject(Exception):
+    pass
+
+
+def parts(relative):
+    names = relative.split('/')
+    if len(names) > 12 or any(not s or s[0] in '.-~' or os.fsencode(s).decode() != s
+                              or '\\' in s or ':' in s or not s.isprintable() for s in names):
+        raise Reject('bad_path')
+    return names
+
+
+@contextlib.contextmanager
+def folder(root, path, create=False):
+    fd = os.dup(root)
+    try:
+        for child in parts(path):
+            if create:
+                os.mkdir(child, 0o700, dir_fd=fd)
+            other = os.open(child, D_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = other
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def regular(fd):
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise Reject('unsafe_file')
+    return info
+
+
+def child_file(root, relative):
+    names = parts(relative)
+    if len(names) == 1:
+        fd = os.open(names[0], F_FLAGS, dir_fd=root)
+    else:
+        with folder(root, '/'.join(names[:-1])) as parent:
+            fd = os.open(names[-1], F_FLAGS, dir_fd=parent)
+    return os.fdopen(fd, 'rb')
+
+
+class Tree:
+    def __init__(self):
+        self.files = 0
+        self.bytes = 0
+        self.digest = hashlib.sha256()
+
+    def walk(self, src, dst, prefix, dependencies=False, depth=0):
+        if depth > 30:
+            raise Reject('project_too_large')
+        entries = []
+        with os.scandir(src) as stream:
+            for entry in stream:
+                name = entry.name
+                if dst is not None and not dependencies and (name.startswith('.') or name in EXCLUDED):
+                    continue
+                if not name.isprintable() or '/' in name or '\\' in name or (not dependencies and PRIVATE.search(name)):
+                    raise Reject('unsafe_file')
+                self.files += 1
+                if self.files > MAX_FILES:
+                    raise Reject('project_too_large')
+                entries.append(name)
+        for name in sorted(entries):
+            path = prefix + '/' + name
+            mode = os.stat(name, dir_fd=src, follow_symlinks=False).st_mode
+            if stat.S_ISDIR(mode):
+                with contextlib.ExitStack() as stack:
+                    fd = os.open(name, D_FLAGS, dir_fd=src)
+                    stack.callback(os.close, fd)
+                    if dst is not None and not dependencies:
+                        try:
+                            os.stat('pyvenv.cfg', dir_fd=fd, follow_symlinks=False)
+                            continue
+                        except FileNotFoundError:
+                            pass
+                    out = None
+                    if dst is not None:
+                        os.mkdir(name, 0o700, dir_fd=dst)
+                        out = os.open(name, D_FLAGS, dir_fd=dst)
+                        stack.callback(os.close, out)
+                    self.digest.update(b'D\x00'+path.encode()+b'\x00')
+                    self.walk(fd, out, path, dependencies, depth+1)
+            elif stat.S_ISREG(mode):
+                self.copy_one(src, dst, name, path, dependencies)
+            else:
+                raise Reject('unsafe_file')
+
+    def copy_one(self, src, dst, name, path, dependencies):
+        with contextlib.ExitStack() as stack:
+            file = stack.enter_context(os.fdopen(os.open(name, F_FLAGS, dir_fd=src), 'rb'))
+            info = regular(file.fileno())
+            self.bytes += info.st_size
+            if self.bytes > (1024 if dependencies else 512) * (1 << 20):
+                raise Reject('project_too_large')
+            self.digest.update(b'F\x00'+path.encode()+b'\x00'+str(info.st_size).encode()+b'\x00')
+            if dst is not None:
+                out = stack.enter_context(os.fdopen(os.open(name, NEW_FILE, 0o700 if info.st_mode & 0o100 else 0o600, dir_fd=dst), 'wb'))
+            left = info.st_size
+            while left:
+                block = file.read(min(1 << 20, left))
+                if not block:
+                    raise Reject('project_changed')
+                if dst is not None:
+                    out.write(block)
+                self.digest.update(block)
+                left -= len(block)
+            if file.read(1) or os.fstat(file.fileno()).st_mtime_ns != info.st_mtime_ns:
+                raise Reject('project_changed')
+
+
+def packages(project):
+    try:
+        with child_file(project, 'requirements.txt') as f:
+            regular(f.fileno())
+            data = f.read(16385)
+    except FileNotFoundError:
+        raise Reject('requirements_missing')
+    if len(data) > 16384:
+        raise Reject('bad_requirements')
+    wanted = []
+    for line in data.decode().splitlines():
+        line = line.split('#')[0].strip()
+        if not line:
+            continue
+        if not PACKAGE.fullmatch(line) or len(wanted) >= 80:
+            raise Reject('bad_requirements')
+        key, _, version = line.partition('==')
+        try:
+            if importlib.metadata.version(key) == version or not version:
+                continue
+        except importlib.metadata.PackageNotFoundError:
+            pass
+        if key.lower() in ('torch','torchvision','torchaudio','triton') or key.lower().startswith('nvidia-'):
+            raise Reject('incompatible_base')
+        wanted.append(line)
+    return wanted
+
+
+def install(project, run, tree):
+    wanted = packages(project)
+    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+        if wanted:
+            print('正在准备训练依赖', flush=True)
+            cmd = [sys.executable, '-I', '-B', '-m', 'pip', '--isolated', '--disable-pip-version-check',
+                   'install', '--target', tmp, '--only-binary=:all:', '--no-compile', '--no-cache-dir',
+                   '--index-url', INDEX, '--cert', '/etc/lab-index/ca.crt', '--retries', '1',
+                   '--timeout', '20', *wanted]
+            try:
+                subprocess.run(cmd, cwd='/tmp', timeout=225, check=True)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                raise Reject('dependency_failed')
+        with folder(run,'packages',True) as dest:
+            src = os.open(tmp,D_FLAGS)
+            try:
+                tree.walk(src,dest,'packages',True)
+            finally:
+                os.close(src)
+
+
+def prepare(spec, task, root='/source'):
+    home = os.open(root, D_FLAGS)
+    try:
+        if not str(uuid.UUID(task)) == task:
+            raise Reject('bad_path')
+        if spec.get('input'):
+            with folder(home, spec['input']):
+                pass
+        try:
+            os.mkdir('LabRuns', 0o700, dir_fd=home)
+        except FileExistsError:
+            pass
+        with folder(home, spec['project']) as src, folder(home, 'LabRuns') as parent, folder(parent, task, True) as run:
+            with folder(run, 'project', True) as dest:
+                tree = Tree()
+                tree.walk(src,dest,'project')
+                try:
+                    with child_file(dest, spec['script']) as entry:
+                        regular(entry.fileno())
+                except FileNotFoundError:
+                    raise Reject('script_missing')
+                if spec.get('requirements'):
+                    install(dest,run,tree)
+                return tree.digest.hexdigest()
+    finally:
+        os.close(home)
+
+
+def verify(spec, contract, root='/run/lab'):
+    run = os.open(root, D_FLAGS)
+    try:
+        tree = Tree()
+        with folder(run, 'project') as src:
+            tree.walk(src,None,'project')
+        if spec.get('requirements'):
+            with folder(run, 'packages') as src:
+                tree.walk(src,None,'packages',True)
+        if contract != tree.digest.hexdigest():
+            raise Reject('project_changed')
+    finally:
+        os.close(run)
+
+
+def train(spec, contract, root='/run/lab'):
+    verify(spec,contract,root)
+    env = dict(os.environ, HOME='/tmp', PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1')
+    if spec.get('requirements'):
+        env['PYTHONPATH'] = root+'/packages'
+    command = [sys.executable,'-u','-B',spec['script'],*spec['args']]
+    with os.fdopen(os.open(root+'/console.log', NEW_FILE, 0o600),'wb',buffering=0) as log:
+        process = subprocess.Popen(command, cwd=root+'/project', env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+        def stop(*_):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+        signal.signal(signal.SIGTERM,stop)
+        try:
+            for block in iter(lambda: process.stdout.read1(32768),b''):
+                log.write(block)
+                sys.stdout.buffer.write(block)
+                sys.stdout.buffer.flush()
+            code = process.wait()
+        finally:
+            process.stdout.close()
+            if process.poll() is None:
+                stop()
+        return code if code >= 0 else 128-code
+
+
+def main():
+    os.umask(0o077)
+    args = json.loads(base64.b64decode(sys.argv[1], validate=True))
+    phase, spec = args['phase'],args['spec']
+    remaining = int(args['deadline'] - time.time())
+    if remaining <= 0:
+        return 124
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(124))
+    signal.alarm(remaining)
+    try:
+        if phase == 'prepare':
+            contract = prepare(spec,args['id'])
+            with open('/dev/termination-log','w') as out:
+                out.write(contract)
+            print('已准备项目副本', flush=True)
+            return 0
+        if phase == 'train':
+            return train(spec,args['contract'])
+        raise Reject('bad_phase')
+    except Reject as e:
+        reason = str(e)
+    except OSError as e:
+        reason = {errno.ENOENT:'directory_missing', errno.ELOOP:'unsafe_file', errno.ENOTDIR:'unsafe_file',
+                   errno.ENOSPC:'storage_full', errno.EDQUOT:'storage_full',errno.EEXIST:'output_exists'}.get(e.errno,'storage_error')
+    except (ValueError, UnicodeError):
+        reason = 'bad_path'
+    # Only trusted preparation exit diagnostics are consumed by the controller.
+    with open('/dev/termination-log','w') as out:
+        out.write(reason)
+    print('准备任务失败',reason,flush=True)
+    return 65
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

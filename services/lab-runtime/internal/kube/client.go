@@ -136,7 +136,11 @@ func (c *Client) do(ctx context.Context, method, path, contentType string, body 
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Accept", "application/json")
+	if strings.Contains(path, "/log?container=task&") {
+		req.Header.Set("Accept", "text/plain")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -377,4 +381,45 @@ func (c *Client) ServerVersion(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("decode version: %w", err)
 	}
 	return v.GitVersion, nil
+}
+
+// DeleteOwnedObject atomically pins deletion to the object observed by the
+// controller. Foreground deletion keeps the parent until dependents retire.
+func (c *Client) DeleteOwnedObject(ctx context.Context, r Resource, namespace, name, uid string) error {
+	if uid == "" || name == "" || namespace == "" {
+		return fmt.Errorf("missing deletion identity")
+	}
+	path := pathFor(r, namespace, name)
+	body, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Foreground", "preconditions": map[string]string{"uid": uid}})
+	if err != nil {
+		return err
+	}
+	status, data, err := c.do(ctx, http.MethodDelete, path, "application/json", body)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusNotFound {
+		return nil
+	}
+	if status < 200 || status >= 300 {
+		return statusError("DELETE", path, status, data)
+	}
+	return nil
+}
+
+// TrainingLog returns only a bounded snippet. The caller must verify the
+// execution identity both before and after this name-based read.
+func (c *Client) TrainingLog(ctx context.Context, namespace, name string) (string, error) {
+	if namespace == "" || name == "" {
+		return "", fmt.Errorf("missing training log identity")
+	}
+	path := pathFor(Core("pods"), namespace, name) + "/log?container=task&tailLines=100&limitBytes=12288"
+	status, data, err := c.do(ctx, http.MethodGet, path, "", nil)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK || len(data) > 12288 {
+		return "", fmt.Errorf("training log unavailable")
+	}
+	return string(data), nil
 }

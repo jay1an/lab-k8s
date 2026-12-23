@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"lab.example.org/lab-runtime/internal/offboard"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
+	"lab.example.org/lab-runtime/internal/training"
 )
 
 // StateStore persists the last applied revision and the UIDs already observed,
@@ -152,12 +154,13 @@ func (m *MemoryStore) Save(_ context.Context, state State) error {
 
 // Controller is the projection loop.
 type Controller struct {
-	Client   *kube.Client
-	Policy   *policy.Client
-	Store    StateStore
-	Logger   *slog.Logger
-	Now      func() time.Time
-	Interval time.Duration
+	TrainingOwners []string
+	Client         *kube.Client
+	Policy         *policy.Client
+	Store          StateStore
+	Logger         *slog.Logger
+	Now            func() time.Time
+	Interval       time.Duration
 	// ReleaseAfterMisses is how many consecutive successful listings without a
 	// pod are required before a previously observed workspace is released.
 	ReleaseAfterMisses int
@@ -353,6 +356,7 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 	_ = current
 
 	projected := desiredUser(user)
+	projected.Quota.Training = slices.Contains(c.TrainingOwners, user.UserID)
 	if projected.Exchange != nil && projected.Exchange.Phase == "ready" {
 		if err := c.verifyExchange(ctx, user); err != nil {
 			status.Message = err.Error()
@@ -702,7 +706,35 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		}
 	}
 	trustedDAV := c.trustedDAVObjects(namespaces, managedDeployments, managedReplicasets, pods)
+	// Only discount independently attested training objects. Incomplete
+	// observations continue to hold workspace releases.
+	plans := map[string]policy.TrainingPlan{}
+	trustedJobs := map[string]bool{}
 	for _, item := range unattributed {
+		if item.kind != "jobs" || c.Policy == nil {
+			continue
+		}
+		owner := namespaces[item.namespace].UserID
+		id := training.ID(item.object)
+		if !slices.Contains(c.TrainingOwners, owner) || !training.ValidID(id) {
+			continue
+		}
+		plan, err := c.Policy.TrainingPlan(ctx, id)
+		if err != nil || plan.ID != id || plan.Owner != owner || plan.JobUID == "" || training.MatchJob(plan, training.FromList(item.object, "jobs")) != nil {
+			continue
+		}
+		plans[id] = plan
+		trustedJobs[davObjectKey("jobs", item.namespace, item.object)] = true
+	}
+	for _, item := range unattributed {
+		if trustedJobs[davObjectKey(item.kind, item.namespace, item.object)] {
+			continue
+		}
+		if item.kind == "pods" {
+			if p, ok := plans[training.ID(item.object)]; ok && p.PodUID != "" && training.MatchPod(p, training.FromList(item.object, "pods"), true) == nil {
+				continue
+			}
+		}
 		if trustedDAV[davObjectKey(item.kind, item.namespace, item.object)] {
 			continue
 		}

@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -34,6 +35,7 @@ import (
 	"lab.example.org/lab-runtime/internal/leader"
 	"lab.example.org/lab-runtime/internal/offboard"
 	"lab.example.org/lab-runtime/internal/policy"
+	"lab.example.org/lab-runtime/internal/training"
 )
 
 func main() {
@@ -44,14 +46,15 @@ func main() {
 }
 
 type config struct {
-	mode       string
-	listen     string
-	tlsCert    string
-	tlsKey     string
-	interval   time.Duration
-	timeout    time.Duration
-	namespace  string
-	serviceAcc string
+	trainingOwners string
+	mode           string
+	listen         string
+	tlsCert        string
+	tlsKey         string
+	interval       time.Duration
+	timeout        time.Duration
+	namespace      string
+	serviceAcc     string
 
 	provisionerNamespace string
 	provisionerSA        string
@@ -101,6 +104,12 @@ type config struct {
 
 func run() error {
 	cfg := parseFlags()
+	trainingOwners := splitOwners(cfg.trainingOwners)
+	for i, id := range trainingOwners {
+		if !training.ValidID(id) || slices.Contains(trainingOwners[:i], id) || !slices.Contains(splitOwners(cfg.pilotOwners), id) {
+			return errors.New("training scope must contain distinct managed owner IDs")
+		}
+	}
 	level := slog.LevelInfo
 	if cfg.debug {
 		level = slog.LevelDebug
@@ -201,6 +210,7 @@ func run() error {
 	})
 
 	ctrl := &controller.Controller{
+		TrainingOwners:         trainingOwners,
 		Client:                 client,
 		Policy:                 policyClient,
 		Store:                  controller.ConfigMapStore{Client: client, Namespace: cfg.namespace, Name: "lab-runtime-state"},
@@ -232,7 +242,20 @@ func run() error {
 			Logger:        logger,
 		}
 		runLeader := func(leaderCtx context.Context) error {
-			return runLeaderLoops(leaderCtx, observer, expiryProcessor, cfg.expiryInterval, logger, ctrl.Run)
+			run := ctrl.Run
+			if len(trainingOwners) > 0 {
+				tasks := &training.Controller{Kube: client, API: policyClient, Owners: trainingOwners, Logger: logger}
+				run = func(ctx context.Context) error {
+					child, cancel := context.WithCancel(ctx)
+					done := make(chan struct{})
+					go func() { defer close(done); tasks.Run(child) }()
+					err := ctrl.Run(child)
+					cancel()
+					<-done
+					return err
+				}
+			}
+			return runLeaderLoops(leaderCtx, observer, expiryProcessor, cfg.expiryInterval, logger, run)
 		}
 		go func() {
 			if err := elector.Run(ctx, runLeader); err != nil && !errors.Is(err, context.Canceled) {
@@ -376,6 +399,7 @@ func registerServices(mux *http.ServeMux, cfg config, client *kube.Client, token
 	var handler *admission.Handler
 	if cfg.mode == "all" || cfg.mode == "admission" {
 		handler = &admission.Handler{
+			TrainingOwners: splitOwners(cfg.trainingOwners), TrainingPolicy: policy.New(cfg.policyURL, token),
 			Client: client, HomeInitImage: cfg.homeInitImage, Decisions: decision.StrictProvider{Inner: decision.HTTPProvider{BaseURL: cfg.policyURL, Token: token}},
 			Timeout: cfg.timeout, NamespaceTTL: 5 * time.Second, Namespace: cfg.namespace,
 			ServiceAccount: cfg.serviceAcc, ProvisionerNamespace: cfg.provisionerNamespace,
@@ -495,6 +519,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.exchangeOffboardCoderTokenFile, "exchange-offboard-coder-token-file", envOr("LAB_EXCHANGE_OFFBOARD_CODER_TOKEN_FILE", ""), "file holding the dedicated Coder offboard write token")
 	flag.StringVar(&cfg.ssdStorageClass, "ssd-storage-class", envOr("LAB_RUNTIME_SSD_STORAGE_CLASS", ""),
 		"StorageClass rendered into new SSD PV/PVC objects (empty keeps the legacy static class)")
+	flag.StringVar(&cfg.trainingOwners, "training-owners", envOr("LAB_RUNTIME_TRAINING_OWNERS", ""), "batch training owner UUIDs, disabled when empty")
 	flag.StringVar(&cfg.pilotOwners, "pilot-owners", envOr("LAB_RUNTIME_PILOT_OWNERS", ""),
 		"comma separated Coder user ids the controller and admission manage (empty keeps legacy all-users)")
 	flag.BoolVar(&cfg.expiryStopEnabled, "expiry-stop-enabled", envOr("LAB_RUNTIME_EXPIRY_STOP_ENABLED", "") == "1", "enable automatic stop of expired extra-GPU leases (trial only)")

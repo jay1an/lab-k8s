@@ -278,6 +278,11 @@ func quotaObject(user desired.User) Object {
 		// an owner with no workspace entitlement. Ordinary pods still need a
 		// policy allow decision, so this does not grant user CPU/GPU.
 		pods := q.Pods
+		// One batch Pod can coexist with the workspace. It is charged
+		// against the unchanged CPU, memory and GPU limits by Policy.
+		if q.Training {
+			pods++
+		}
 		reqCPU, limCPU := q.CPUMillicores, q.CPUMillicores
 		reqMemory, limMemory := q.MemoryBytes, q.MemoryBytes
 		if user.Home.BackendKind == "longhorn" || user.Home.Enforce == "longhorn" {
@@ -306,6 +311,10 @@ func quotaObject(user desired.User) Object {
 			baseLimEph := q.ScratchBytes
 			if baseLimEph < 1<<30 {
 				baseLimEph = 1 << 30
+			}
+			if q.Training {
+				baseReqEph += 128 << 20
+				baseLimEph += 1 << 30
 			}
 			hard["requests.ephemeral-storage"] = bytesQuantity(baseReqEph + (64 << 20))
 			hard["limits.ephemeral-storage"] = bytesQuantity(baseLimEph + (128 << 20))
@@ -349,7 +358,9 @@ func quotaObject(user desired.User) Object {
 			hard["persistentvolumeclaims"] = "0"
 			hard["requests.storage"] = "0"
 		}
-		if q.ScratchBytes > 0 && user.Exchange == nil {
+		if q.Training && user.Exchange == nil {
+			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes + (128 << 20))
+		} else if q.ScratchBytes > 0 && user.Exchange == nil {
 			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes)
 		}
 	}

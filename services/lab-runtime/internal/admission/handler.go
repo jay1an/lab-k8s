@@ -19,6 +19,7 @@ import (
 	"lab.example.org/lab-runtime/internal/decision"
 	"lab.example.org/lab-runtime/internal/desired"
 	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
 )
 
@@ -38,12 +39,14 @@ var controllerAccounts = map[string]string{
 
 // Handler is the validating admission webhook.
 type Handler struct {
-	Client       *kube.Client
-	Decisions    decision.Provider
-	Timeout      time.Duration
-	NamespaceTTL time.Duration
-	Logger       *slog.Logger
-	Now          func() time.Time
+	TrainingOwners []string
+	TrainingPolicy *policy.Client
+	Client         *kube.Client
+	Decisions      decision.Provider
+	Timeout        time.Duration
+	NamespaceTTL   time.Duration
+	Logger         *slog.Logger
+	Now            func() time.Time
 
 	// Namespace and ServiceAccount identify the webhook itself.
 	Namespace      string
@@ -398,6 +401,9 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 	}
 	if !managed {
 		return resp
+	}
+	if reply := h.trainingReview(ctx, req, resp, info); reply != nil {
+		return reply
 	}
 	// Kubernetes foreground deletion is a metadata-only Update by the
 	// garbage collector. This narrowly-scoped path precedes provider/quote

@@ -1,0 +1,162 @@
+// Package training builds the same fixed Job in the leader and validating webhook.
+package training
+
+import (
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"lab.example.org/lab-runtime/internal/policy"
+)
+
+const (
+	Image       = "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed"
+	Priority    = "lab-batch"
+	IndexConfig = "lab-training-index-83e417b355d4"
+	App         = "lab-training"
+	Label       = "lab.example/training-id"
+	Phase       = "lab.example/training-phase"
+	Owner       = "lab.example/owner-id"
+	Managed     = "lab.example/managed-by"
+)
+
+//go:embed runner.py
+var runner string
+
+type obj = map[string]any
+type Plan = policy.TrainingPlan
+type Report = policy.TrainingReport
+
+var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+func ValidID(id string) bool {
+	return uuid.MatchString(id) && id != "00000000-0000-0000-0000-000000000000"
+}
+func Name(p Plan) string      { return "lab-" + p.Phase + "-" + p.ID }
+func Namespace(p Plan) string { return policy.NamespaceFor(p.Owner) }
+func pathAllowed(path string) bool {
+	if len(path) > 384 || strings.ContainsAny(path, "\\:") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return false
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) > 12 || strings.EqualFold(parts[0], "LabRuns") {
+		return false
+	}
+	for _, c := range parts {
+		if c == "" || len(c) > 160 || strings.TrimSpace(c) != c || strings.ContainsAny(c[:1], ".-~") {
+			return false
+		}
+	}
+	return true
+}
+func Valid(p Plan) bool {
+	if !ValidID(p.ID) || !ValidID(p.Owner) || p.UID < 1000 || p.UID > 2147483646 || !strings.HasPrefix(p.Volume, "pvc-") ||
+		!ValidID(strings.TrimPrefix(p.Volume, "pvc-")) || (p.JobUID != "" && !ValidID(p.JobUID)) || (p.PodUID != "" && (!ValidID(p.PodUID) || p.JobUID == "")) ||
+		p.Seconds <= 0 || p.Deadline.IsZero() {
+		return false
+	}
+	s := p.Spec
+	if !pathAllowed(s.Project) || !pathAllowed(s.Script) || !strings.HasSuffix(s.Script, ".py") || (s.Input != "" && !pathAllowed(s.Input)) ||
+		s.Minutes < 1 || s.Minutes > 1440 || s.CPU < 1 || s.CPU > 8 || s.MemoryGiB < 2 || s.MemoryGiB > 32 || len(s.Args) > 64 {
+		return false
+	}
+	n := 0
+	for _, arg := range s.Args {
+		if len(arg) > 512 || strings.IndexFunc(arg, unicode.IsControl) >= 0 {
+			return false
+		}
+		n += len(arg)
+	}
+	if n > 4096 {
+		return false
+	}
+	for i, claim := range p.Claims {
+		if claim != "datasets" && claim != "models" || slices.Contains(p.Claims[:i], claim) {
+			return false
+		}
+	}
+	switch p.Phase {
+	case "prepare":
+		return len(p.Claims) == 0 && p.Seconds <= 300 && (p.Status == "preparing" || p.Status == "stopping")
+	case "train":
+		return p.Seconds <= s.Minutes*60 && digest.MatchString(p.Contract) &&
+			(p.Status == "starting" || p.Status == "running" || p.Status == "stopping")
+	}
+	return false
+}
+
+func Build(p Plan, suspend bool) (obj, error) {
+	if !Valid(p) {
+		return nil, fmt.Errorf("invalid training contract")
+	}
+	labels := obj{"app": App, Managed: "lab-runtime", Owner: p.Owner, Label: p.ID, Phase: p.Phase}
+	home := policy.HomeClaimFor(p.Owner)
+	spec := obj{"automountServiceAccountToken": false, "enableServiceLinks": false, "restartPolicy": "Never",
+		"priorityClassName": Priority, "terminationGracePeriodSeconds": 10, "activeDeadlineSeconds": p.Seconds,
+		"nodeSelector":    obj{"lab.example/role": "compute", "lab.example/pool": "gpu-standard", "lab.example/gpu-model": "Tesla-T4"},
+		"securityContext": obj{"runAsNonRoot": true, "runAsUser": p.UID, "runAsGroup": p.UID, "seccompProfile": obj{"type": "RuntimeDefault"}}}
+	volumes := []obj{{"name": "tmp", "emptyDir": obj{"sizeLimit": "768Mi"}},
+		{"name": "home", "persistentVolumeClaim": obj{"claimName": home}}}
+	mounts := []obj{{"name": "tmp", "mountPath": "/tmp"}}
+	controls := obj{"phase": p.Phase, "id": p.ID, "deadline": p.Deadline.Unix(), "spec": p.Spec}
+	resources := obj{"cpu": "500m", "memory": "512Mi"}
+	env := []obj{{"name": "HOME", "value": "/tmp"}, {"name": "PYTHONNOUSERSITE", "value": "1"}}
+	if p.Phase == "prepare" {
+		env = append(env, obj{"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"})
+		mounts = append(mounts, obj{"name": "home", "mountPath": "/source"})
+		if p.Spec.Requirements {
+			mounts = append(mounts, obj{"name": "index-ca", "mountPath": "/etc/lab-index", "readOnly": true})
+			volumes = append(volumes, obj{"name": "index-ca", "configMap": obj{"name": IndexConfig, "defaultMode": 292}})
+		}
+	} else {
+		controls["contract"] = p.Contract
+		resources["cpu"] = strconv.Itoa(p.Spec.CPU)
+		resources["memory"] = strconv.Itoa(p.Spec.MemoryGiB) + "Gi"
+		resources["nvidia.com/gpu"] = "1"
+		spec["runtimeClassName"] = "lab-nvidia-workspace"
+		mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab", "subPath": "LabRuns/" + p.ID})
+		if p.Spec.Input != "" {
+			mounts = append(mounts, obj{"name": "home", "mountPath": "/input", "readOnly": true, "subPath": p.Spec.Input})
+		}
+		for _, c := range p.Claims {
+			mounts = append(mounts, obj{"name": c, "mountPath": "/" + c, "readOnly": true})
+			volumes = append(volumes, obj{"name": c, "persistentVolumeClaim": obj{"claimName": c, "readOnly": true}})
+		}
+		volumes = append(volumes, obj{"name": "shm", "emptyDir": obj{"medium": "Memory", "sizeLimit": "512Mi"}})
+		mounts = append(mounts, obj{"name": "shm", "mountPath": "/dev/shm"})
+	}
+	data, err := json.Marshal(controls)
+	if err != nil {
+		return nil, err
+	}
+	requests := obj{"ephemeral-storage": "128Mi"}
+	for k, v := range resources {
+		requests[k] = v
+	}
+	resources["ephemeral-storage"] = "1Gi"
+	spec["volumes"] = volumes
+	spec["containers"] = []obj{{"name": "task", "image": Image, "imagePullPolicy": "Never",
+		"command": []string{"/opt/py313/bin/python", "-I", "-B", "-c", runner, base64.StdEncoding.EncodeToString(data)},
+		"env":     env, "workingDir": "/tmp", "resources": obj{"requests": requests, "limits": resources},
+		"securityContext": obj{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": obj{"drop": []string{"ALL"}}},
+		"volumeMounts":    mounts}}
+	job := obj{"apiVersion": "batch/v1", "kind": "Job", "metadata": obj{"namespace": Namespace(p), "name": Name(p), "labels": labels},
+		"spec": obj{"parallelism": 1, "completions": 1, "completionMode": "NonIndexed", "backoffLimit": 0, "podReplacementPolicy": "Failed",
+			"suspend": suspend, "activeDeadlineSeconds": p.Seconds, "ttlSecondsAfterFinished": 3600,
+			"template": obj{"metadata": obj{"labels": labels}, "spec": spec}}}
+	// Kubernetes JSON and AdmissionReview use float64, []any and map[string]any.
+	raw, err := json.Marshal(job)
+	if err != nil {
+		return nil, err
+	}
+	var result obj
+	err = json.Unmarshal(raw, &result)
+	return result, err
+}

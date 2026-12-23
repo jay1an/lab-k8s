@@ -1,0 +1,23 @@
+// Render a synthetic dispatch for schema checks. No cluster connection.
+package main
+
+import (
+	"encoding/json"
+	"lab.example.org/lab-runtime/internal/policy"
+	"lab.example.org/lab-runtime/internal/training"
+	"os"
+)
+
+func main() {
+	var p policy.TrainingPlan
+	if err := json.NewDecoder(os.Stdin).Decode(&p); err != nil {
+		panic(err)
+	}
+	job, err := training.Build(p, true)
+	if err != nil {
+		panic(err)
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(job); err != nil {
+		panic(err)
+	}
+}

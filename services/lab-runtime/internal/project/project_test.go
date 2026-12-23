@@ -211,3 +211,23 @@ func TestWorkspaceGatewayMustBeOneControlledIPv4(t *testing.T) {
 		}
 	}
 }
+
+func TestTrainingQuotaDoesNotAddCompute(t *testing.T) {
+	u := state().Users[0]
+	hard := func() map[string]any { return quotaObject(u).Body["spec"].(map[string]any)["hard"].(map[string]any) }
+	prior := hard()
+	u.Quota.Training = true
+	active := hard()
+	for _, k := range []string{"requests.cpu", "limits.cpu", "requests.memory", "limits.memory", "requests.nvidia.com/gpu", "limits.nvidia.com/gpu", "persistentvolumeclaims", "requests.storage"} {
+		if active[k] != prior[k] {
+			t.Fatal("changed quota", k)
+		}
+	}
+	if active["pods"] != "5" || prior["pods"] != "4" {
+		t.Fatal("expected one task Pod")
+	}
+	u.Status = "suspended"
+	if hard()["pods"] != "0" {
+		t.Fatal("disabled account")
+	}
+}
