@@ -1,0 +1,79 @@
+.machines .desk-panel { background:var(--panel); border-radius:var(--radius); margin:0; padding:20px var(--inset); }
+.machines .page-actions { align-items:center; }
+.machine-asof, .machines small, .machine-count, .machine-info { font-size:13px; font-weight:400; color:var(--muted); }
+.machine-count b { font-weight:500; color:var(--secondary); margin-right:4px; }
+.machine-totals, .machine-filter, .machine-list { display:grid; gap:16px; }
+.machine-totals { grid-template-columns:repeat(3,minmax(0,1fr)); margin:16px 0; gap:36px; }
+.machine-totals > div > span { display:flex; align-items:center; gap:8px; color:var(--secondary); font-size:14px; }
+.machine-totals svg { color:var(--accent); }
+.machine-number { display:flex; gap:6px; flex-wrap:wrap; align-items:baseline; margin:8px 0 12px; }
+.machine-number strong { font-size:24px; font-weight:600; }
+.machines progress { width:100%; height:6px; display:block; appearance:none; background:var(--border); border-radius:4px; border:0; overflow:hidden; }
+.machines progress::-webkit-progress-bar { background:var(--border); }
+.machines progress::-webkit-progress-value { background:var(--accent); }
+.machines progress::-moz-progress-bar { background:var(--accent); }
+.machine-info,.machine-nodes > header { display:flex; align-items:center; gap:6px 16px; flex-wrap:wrap; }
+.machine-info details { margin-left:auto; }
+.machine-info details[open] { flex:1 0 100%; }
+.machines summary { color:var(--secondary); cursor:pointer; min-height:28px; padding-block:4px; font-size:13px; }
+.machines summary:hover { color:var(--accent); }
+.machine-more { min-width:0; margin:8px 0 0; font-size:13px; }
+.machine-more > div:not(.machine-sources) { display:flex; align-items:baseline; gap:4px 12px; flex-wrap:wrap; margin:6px 0; color:var(--muted); }
+.machine-more b { font-weight:500; color:var(--text); }
+.machine-sources { display:grid; gap:8px; margin-top:12px; }
+.machines .source-chip { border:none; display:flex; align-items:center; padding:0; background:none; gap:6px; flex-wrap:wrap; }
+.machine-nodes > header { justify-content:space-between; margin-bottom:12px; }
+.machine-nodes > header h2 { font-size:17px; font-weight:600; }
+.machine-filter:not([hidden]) { display:grid; grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr)) auto; gap:8px; align-items:center; margin-bottom:16px; }
+.machine-filter[hidden] { display:none; }
+.machine-filter > :is(input, select) { width:100%; min-width:0; }
+.machine-list { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+.machine > header > span { font-size:13px; display:flex; align-items:center; gap:6px; }
+.machine > header > span::before { content:''; background:currentColor; width:7px; height:7px; border-radius:50%; }
+.machine-ok { color:var(--ok); }
+.machine-warn { color:var(--warn); }
+.machine h3 { font-size:16px; font-weight:600; overflow-wrap:anywhere; }
+.machine-grid { margin-top:16px; display:grid; gap:10px; }
+.machine-line { display:grid; grid-template-columns:minmax(48px,1fr) minmax(140px,2.2fr) minmax(82px,1fr); align-items:baseline; gap:4px 8px; font-size:14px; }
+.machine-line > :last-child { text-align:right; overflow-wrap:anywhere; }
+.machine-line b { font-weight:500; }
+.machine-labels { color:var(--muted); font-size:12px; }
+
+.machine-footer { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:4px; margin:16px 0 -8px; padding-top:10px; border-top:1px solid var(--border); }
+.machine-footer details[open] { flex:1 0 100%; }
+.machine-footer .btn { color:var(--accent); margin:-2px -8px 0 auto; }
+.machine-footer [aria-expanded=true] svg { transform:rotate(180deg); }
+.machine-devices { margin:16px 0 0; font-size:13px; }
+.machine-devices h4,.machine-device > div { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; gap:6px; }
+.machine-devices h4 { font-weight:500; }
+.machine-device { margin-top:12px; padding:12px; border-radius:9px; background:var(--surface-soft); display:grid; gap:8px; overflow-wrap:anywhere; }
+.machine-ident small { margin-left:auto; }
+.machine-device strong { font-weight:500; }
+.machine-telemetry { font-size:12px; }
+@media (max-width:1060px) {
+  .machine-list { grid-template-columns:1fr; }
+  .machine-filter:not([hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .machine-totals { gap:16px; }
+  .machine-number strong { font-size:20px; }
+}
+@media (max-width:740px) {
+  .machine-asof { display:none; }
+  .machines .desk-panel { padding-block:16px; }
+  .machine-totals { grid-template-columns:1fr; gap:12px; margin-block:16px 12px; }
+  .machine-totals > div { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:4px; }
+  .machine-number { margin:0; justify-content:flex-end; }
+  .machine-number strong { font-size:17px; }
+  .machine-totals progress { grid-column:1/-1; margin-top:4px; }
+  .machine-line { grid-template-columns:minmax(38px,1fr) minmax(114px,3.5fr) minmax(65px,2fr); font-size:13px; }
+  .machine-line small, .machine-line.machine-labels { font-size:12px; }
+  .machines summary { padding-block:8px; }
+  .machine-footer .btn { min-height:40px; }
+}
+@media (max-width:375px) {
+  .machine-line { gap:4px; font-size:12px; }
+  .machine-line small { font-size:11px; }
+  .machine-line { grid-template-columns:36px minmax(0,1fr) 64px; }
+  .machine-number { column-gap:4px; }
+  .machine-number strong { font-size:15px; }
+  .machine-filter:not([hidden]) { grid-template-columns:1fr; }
+}

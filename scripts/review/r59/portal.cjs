@@ -37,9 +37,9 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
@@ -54,6 +54,17 @@ async function run(){
             await page.locator('main .desk-grid').waitFor()
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
+        }
+        if(key==='device') {
+          const cards=page.locator('.machine-list article')
+          assert.equal(await cards.count(),4)
+          await page.getByRole('button',{name:'筛选',exact:true}).click()
+          await page.getByLabel('角色',{exact:true}).selectOption('compute')
+          await page.getByLabel('GPU 型号',{exact:true}).selectOption({index:1})
+          assert.equal(await cards.count(),2)
+          await page.getByRole('button',{name:'展开逐卡详情'}).first().click()
+          assert.equal(await page.locator('.machine-device').count(),2)
+          assert.equal(await page.getByRole('progressbar',{name:'GPU 余量'}).count(),1)
         }
         if(key==='catalog') {
           const rows=page.locator('.env-row')
