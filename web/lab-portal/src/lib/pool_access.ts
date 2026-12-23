@@ -27,15 +27,22 @@ export function awaitingFirstHome(me: Me | null): boolean {
     && ["NOT_CONFIGURED", "PROVISIONING", "FAILED"].includes(me.home.status)
 }
 
-/** CPU 创建工作区统一入口条件；返回 null 表示允许进入官方模板，否则给成员具体原因。 */
-export function cpuCreationBlocker(me: Me | null, pool: { open: boolean; requires_approval_for: string[] } | undefined): string | null {
-  if (!me) return "账号信息尚未加载，请刷新后重试。";
-  if (me.subject.status !== "active") return "账号已停用，请联系管理员恢复。";
-  if (!pool) return "暂时无法读取 CPU 资源，请刷新后重试。";
-  if (!pool.open) return "CPU 资源池当前未开放。";
-  if (pool.requires_approval_for.includes(me.subject.tier)) return "创建 CPU 工作区仍需审批。";
-  if (me.home.status === "PROVISIONING") return "个人盘正在配置，完成后即可创建工作区。";
-  if (me.home.status === "FAILED") return "个人盘配置失败，请联系管理员。";
-  if (me.home.status !== "READY" || !me.home.quota.configured) return "个人盘尚未就绪，请检查容量和状态。";
+type CPUAccess = { open: boolean; requires_approval_for: string[] } | undefined;
+type CPUIssue = { message: string; action?: "apply" | "storage" };
+
+/** 入口按原因提供下一步操作，避免依赖中文提示的具体措辞。 */
+export function cpuCreationIssue(me: Me | null, pool: CPUAccess): CPUIssue | null {
+  if (!me) return { message: "账号信息尚未加载，请刷新后重试。" };
+  if (me.subject.status !== "active") return { message: "账号已停用，请联系管理员恢复。" };
+  if (!pool) return { message: "暂时无法读取 CPU 资源，请刷新后重试。" };
+  if (!pool.open) return { message: "CPU 资源池当前未开放。" };
+  if (pool.requires_approval_for.includes(me.subject.tier)) return { action: "apply", message: "创建 CPU 工作区仍需审批。" };
+  if (me.home.status === "PROVISIONING") return { action: "storage", message: "个人盘正在配置，完成后即可创建工作区。" };
+  if (me.home.status === "FAILED") return { action: "storage", message: "个人盘配置失败，请联系管理员。" };
+  if (me.home.status !== "READY" || !me.home.quota.configured) return { action: "storage", message: "个人盘尚未就绪，请检查容量和状态。" };
   return null;
+}
+
+export function cpuCreationBlocker(me: Me | null, pool: CPUAccess): string | null {
+  return cpuCreationIssue(me, pool)?.message ?? null;
 }

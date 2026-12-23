@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
+import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { canUseTrainingGrant } from '../lib/trainingCapacity'
 import { ActivityList } from '../components/ActivityList'
@@ -13,6 +14,7 @@ export function GrantsPage() {
   const { api, me } = usePortal()
   const types = useGPUTypes()
   const training = useTrainingAccess()
+  const setup = useWorkspaceReturn()
   const row = (item:Grant) => {
     const workspace = item.workspace_id
     return <GrantActivity item={item} types={types}>
@@ -21,7 +23,8 @@ export function GrantsPage() {
         {me && training.enabled && !training.error && canUseTrainingGrant(me,item) &&
           <Link className="btn btn-small btn-primary" to="/training/new">新建 GPU 任务</Link>}
         {grantActive(item) && !workspace && item.remaining_cards !== 0 && <Link className="btn btn-small btn-secondary"
-          to={'/workspaces/new?pool=' + item.spec.pool}>创建工作区<ArrowUpRight /></Link>}
+          {...(setup?.fields.pool === item.spec.pool ? setup.link : { to: '/workspaces/new?pool=' + item.spec.pool })}>
+          {setup?.fields.pool === item.spec.pool ? '继续创建工作区' : '创建工作区'}<ArrowUpRight /></Link>}
     </GrantActivity>
   }
   return <ActivityList<Grant, GrantState> key={me?.subject.coder_user_id}

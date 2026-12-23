@@ -7,6 +7,7 @@ import { requestTierView, tierLabel } from '../lib/gpu_display'
 import { useGPUTypes } from '../hooks/useGPUTypes'
 import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
+import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { canUseTrainingGrant } from '../lib/trainingCapacity'
 import { grantTone, requestTone } from '../components/tables'
@@ -27,6 +28,7 @@ export function RequestDetailPage() {
 function RequestDetail({ id }: { id: string }) {
   const { api, me } = usePortal()
   const fromGrants = useLocation().state?.fromGrants === true
+  const workspace = useWorkspaceReturn()
   const owner = me?.subject.coder_user_id
   const training = useTrainingAccess()
   const gpuTypes = useGPUTypes()
@@ -78,9 +80,11 @@ function RequestDetail({ id }: { id: string }) {
   }
 
   return <div className="desk activity-detail">
-    <Link className="activity-back" to={fromGrants ? '/grants' : '/requests'}>
-      <ChevronLeft />{fromGrants ? copy.grants.title : copy.requests.title}
-    </Link>
+    {workspace && request?.pool === workspace.fields.pool && !request.workspace_id
+      ? <Link className="activity-back" {...workspace.link}><ChevronLeft />返回创建工作区</Link>
+      : <Link className="activity-back" to={fromGrants ? '/grants' : '/requests'}>
+          <ChevronLeft />{fromGrants ? copy.grants.title : copy.requests.title}
+        </Link>}
     <PageHeader title={labels.title}
       actions={pending && <>
         <button type="button" className="btn btn-ghost icon-button" aria-label="刷新申请" title="刷新申请"

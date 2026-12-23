@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api";
 import type { GPUAuthorizationView } from "../api/gpu";
@@ -9,7 +10,7 @@ import { useAsync } from "../hooks/useAsync";
 import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
 import { formatBytes } from "../lib/format";
 import { refreshPortalData } from "../lib/refresh";
-import { cpuCreationBlocker } from "../lib/pool_access";
+import { cpuCreationIssue } from "../lib/pool_access";
 import { gpuAllowance, singleNodeCards } from "../lib/workspace_capacity";
 import {
   buildWorkspaceUrl, clearLaunch, hasLaunch, matchesChoice, requestedImage,
@@ -22,10 +23,12 @@ import {
 } from "../lib/workspace_catalog";
 import { reconcileSelection, selectEnvironment, selectionFromLink } from "../lib/workspace_selection";
 import { usePortal } from "../portal/PortalProvider";
+import { useWorkspaceDraft } from "../portal/WorkspaceDraft";
 
 import { ArrowUpRight, ChevronLeft, Cpu, ListChecks, LoaderCircle, Play, RefreshCw, Shuffle, SquareTerminal } from 'lucide-react'
 import { actionError, checkSize, createWorkspace, nameProblem, sameSiteCoder, supportsPortalHardware } from '../api/coderWorkspaces'
 import { AutoStopField } from '../components/WorkspaceSchedule'
+import { WorkspaceApplication } from '../components/WorkspaceApplication'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import './setup.css'
@@ -52,9 +55,10 @@ export function WorkspaceCreatePage() {
   useVisibleMeRefresh();
   const training = useTrainingAccess();
   const navigate = useNavigate();
-  const [name, setName] = useState(suggestName);
-  const [cpu, setCpu] = useState("1");
-  const [memory, setMemory] = useState("2");
+  const { initial, remember } = useWorkspaceDraft();
+  const [name, setName] = useState(() => initial?.name ?? suggestName());
+  const [cpu, setCpu] = useState(initial?.cpu ?? "1");
+  const [memory, setMemory] = useState(initial?.memory ?? "2");
   const [failure, setFailure] = useState("");
   const [pending, setPending] = useState(false);
   const inflight = useRef<AbortController | null>(null);
@@ -63,12 +67,12 @@ export function WorkspaceCreatePage() {
   const pool = poolFromQuery(params.get("pool"));
   const requestedPersonalId = (params.get("personal_image_id") ?? "").trim();
   const client = r15Client(api);
-  const [typeId, setTypeId] = useState("");
-  const [selection, setSelection] = useState(() => selectEnvironment());
+  const [typeId, setTypeId] = useState(initial?.typeId ?? "");
+  const [selection, setSelection] = useState(() => initial?.selection ?? selectEnvironment());
   const { value: choiceValue, problem: lostReason } = selection;
   const selectionLost = lostReason !== null;
-  const [gpuCount, setGpuCount] = useState(1);
-  const [stopHours, setStopHours] = useState(0);
+  const [gpuCount, setGpuCount] = useState(initial?.gpuCount ?? 1);
+  const [stopHours, setStopHours] = useState(initial?.stopHours ?? 0);
   const intentActive = hasLaunch(params);
   const previousPool = useRef(pool);
   const autoEnvContext = `${pool}|${typeId}|${gpuCount}`;
@@ -155,13 +159,12 @@ export function WorkspaceCreatePage() {
   );
   const selectedChoice = selectableChoices.find((choice) => choice.value === choiceValue) ?? null;
 
+  const keepSetup = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (pending) return event.preventDefault();
+    remember(event, { pool, name, cpu, memory, typeId, selection, gpuCount, stopHours });
+  };
   const cpuPool = me?.pools.find((item) => item.id === "cpu");
-  const cpuBlocker = pool === "cpu" ? cpuCreationBlocker(me, cpuPool) : null;
-  const cpuBlockerAction = cpuBlocker?.includes("个人盘")
-    ? <Link className="btn btn-small btn-secondary" to="/storage">查看个人磁盘</Link>
-    : cpuBlocker?.includes("审批")
-      ? <Link className="btn btn-small btn-secondary" to="/requests/new?pool=cpu">申请</Link>
-      : undefined;
+  const cpuBlocker = pool === "cpu" ? cpuCreationIssue(me, cpuPool) : null;
 
   // Pool, model and image must agree before the fields become interactive.
   // A passive effect may run after a student's first change and overwrite it.
@@ -309,7 +312,7 @@ export function WorkspaceCreatePage() {
   );
   return <div className="setup">
     <Link className="setup-back" to="/workspaces"><ChevronLeft />我的工作区</Link>
-    <PageHeader title={title} actions={gpu && allowed && !capacityWarning && !loading && !error ? refreshCapacity : null} />
+    <PageHeader title={title} actions={gpu && approvedPool?.open && !capacityWarning && !loading && !error ? refreshCapacity : null} />
     <div className="setup-grid">
       <div className="desk-panel setup-form">
         <div role="group" aria-label="工作区类型" className={'setup-kind' + (jobs ? ' with-jobs' : '')}>
@@ -332,13 +335,16 @@ export function WorkspaceCreatePage() {
         </div>}
         {selectionLostAlert && <Alert tone="warning" title={selectionLostAlert.title}>{selectionLostAlert.body}</Alert>}
         {error ? <ErrorState error={error} onRetry={retry} /> : loading ? <Skeleton lines={4} /> : <>
-          {cpuBlocker && <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert>}
-          {gpu && !approvedPool?.open ? <Alert tone="warning" title="该资源池暂未开放" /> :
-            gpu && !allowed ? <Alert tone="warning"
-              title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}
-              action={access.kind === "planned" ? undefined : <Link className="btn btn-small btn-secondary"
-                to={`/requests/new?pool=${encodeURIComponent(pool)}`}>{access.kind === "expired" ? "重新申请" : "申请"}</Link>}
-            /> : null}
+          {cpuBlocker && (cpuBlocker.action === "apply" ?
+            <WorkspaceApplication pool="cpu" title={cpuBlocker.message} onLeave={keepSetup} /> :
+            <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlocker.action === "storage" &&
+              <Link className="btn btn-small btn-secondary" to="/storage" onClick={keepSetup}>查看个人磁盘</Link>}>
+              {cpuBlocker.message}
+            </Alert>)}
+          {gpu && !allowed && (!approvedPool?.open ? <Alert tone="warning" title="该资源池暂未开放" /> :
+            access.kind === "planned" ? <Alert tone="warning" title="授权尚未生效" /> :
+            <WorkspaceApplication key={pool} pool={pool} onLeave={keepSetup} expired={access.kind === "expired"}
+              title={access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"} />)}
           {permitted && <div className="field">
             <label className="field-label" htmlFor="setup-name">工作区名称</label>
             <div className="setup-name">

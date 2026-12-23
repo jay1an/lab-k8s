@@ -1,5 +1,7 @@
-import { ArrowUpRight, Boxes, Database, FolderOpen, FolderSync, HardDrive, RefreshCw } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowUpRight, Boxes, ChevronLeft, Database, FolderOpen, FolderSync, HardDrive, RefreshCw } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
+import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { HomeCard } from '../components/HomeCard'
@@ -64,10 +66,12 @@ function Locations() {
 
 export function StoragePage() {
   const { me } = usePortal()
+  const workspace = useWorkspaceReturn()
   useVisibleMeRefresh()
   if (!me) return null
   const ready = me.home.status === 'READY' && me.home.quota.configured
   return <div className="desk storage">
+    {workspace && <Link className="setup-back" {...workspace.link}><ChevronLeft />返回创建工作区</Link>}
     <PageHeader title="个人磁盘" actions={<button className="btn btn-ghost icon-button" title="刷新" aria-label="刷新" onClick={refreshPortalData}><RefreshCw /></button>} />
     <div className="desk-grid">
       <div className="desk-col">

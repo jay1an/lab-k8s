@@ -5,10 +5,11 @@ import { ApiError } from '../api'
 import { formatSpec } from '../api/client'
 import type { AccessRequest, Me, ResourceSpec } from '../api/types'
 import { usePortal } from '../portal/PortalProvider'
+import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { hasStandardTaskAccess, trainingPool } from '../lib/trainingCapacity'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import { useAsync } from '../hooks/useAsync'
+import { usePendingRequest } from '../hooks/usePendingRequest'
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Pill, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, formatDuration } from '../lib/format'
 import { cpuCreationBlocker } from '../lib/pool_access'
@@ -28,6 +29,7 @@ const names = { 'gpu-standard': '标准 GPU', 'gpu-premium': '高级 GPU', cpu: 
 export function NewRequestPage() {
   const { me } = usePortal()
   const training = useTrainingAccess()
+  const workspace = useWorkspaceReturn()
   const [params, setParams] = useSearchParams()
   if (!me) return null
   const task = params.get('pool') === trainingPool && params.get('for') === 'training'
@@ -59,7 +61,9 @@ export function NewRequestPage() {
     </select>
   </Field>
   return <div className="setup application">
-    <Link className="setup-back" to="/requests"><ChevronLeft />我的申请</Link>
+    {workspace && !task
+      ? <Link className="setup-back" {...workspace.link}><ChevronLeft />返回创建工作区</Link>
+      : <Link className="setup-back" to="/requests"><ChevronLeft />我的申请</Link>}
     <PageHeader title={task ? '申请 GPU 任务额度' : labels.title} />
     {!pool || !pool.open ? <section className="desk-panel setup-form">
       {selector}
@@ -120,17 +124,15 @@ function Application({ me, pool, maxHours, selector, taskHours }: {
   const { api } = usePortal()
   const cpu = pool === 'cpu'
   const task = taskHours != null && pool === trainingPool
+  const workspace = useWorkspaceReturn()
+  const setup = !task && workspace?.fields.pool === pool ? workspace.fields : null
   const base = pool === 'gpu-premium' ? me.usage.limits?.gpu_premium : me.usage.limits?.gpu_standard
   const owner = me.subject.coder_user_id
-  const pending = useAsync(async () => {
-    if (!api.listMyRequests) return null
-    const result = await api.listMyRequests({pool, status:['PENDING'], limit:12})
-    return result.items.find(row => row.subject_id === owner && row.pool === pool && row.status === 'PENDING') ?? null
-  },[api, pool, owner])
+  const pending = usePendingRequest(pool)
   const [hours, setHours] = useState(String(Math.min(maxHours, taskHours ?? (cpu ? 24 : pool === 'gpu-premium' ? 4 : 6))))
-  const [gpu, setGpu] = useState('1')
-  const [vcpu, setVcpu] = useState('2')
-  const [memory, setMemory] = useState('8')
+  const [gpu, setGpu] = useState(String(setup?.gpuCount ?? 1))
+  const [vcpu, setVcpu] = useState(setup?.cpu ?? '2')
+  const [memory, setMemory] = useState(setup?.memory ?? '8')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [attempted, setAttempted] = useState(false)
@@ -249,7 +251,7 @@ function Application({ me, pool, maxHours, selector, taskHours }: {
       {validTime && (cpu || validCount) && <span aria-live="polite">
         {cpu ? formatSpec(spec) : '额外 ' + cards + ' 张'} · {formatDuration(Math.round(+hours * 3600))}
       </span>}
-      <Link className="btn btn-ghost" to={task ? '/training' : '/requests'}>{copy.common.cancel}</Link>
+      <Link className="btn btn-ghost" {...(workspace && !task ? workspace.link : { to: task ? '/training' : '/requests' })}>{copy.common.cancel}</Link>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? labels.submitting : labels.submit}</button>
     </footer>
   </form>

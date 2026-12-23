@@ -269,6 +269,58 @@ describe("R53 学生选择基础环境", () => {
     expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();
   });
 
+  it("个人盘就绪后返回创建页，保留手选环境并重新核对账号", async () => {
+    let ready = false;
+    installApi({ getMe: vi.fn(async () => ready ? me : { ...me, home: { ...me.home, status: "PROVISIONING" } }) });
+    render(<App />);
+    const storage = await screen.findByRole("link", { name: "查看个人磁盘" });
+    selectOption("CPU · VS Code");
+    fireEvent.click(storage);
+    const back = await screen.findByRole("link", { name: "返回创建工作区" });
+    ready = true;
+    fireEvent.click(back);
+    expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href",
+      expect.stringContaining("param.environment=cpu-vscode-web-v4-145-2"));
+    expect(screen.queryByRole("link", { name: "查看个人磁盘" })).toBeNull();
+  });
+
+  it("暂时查不到申请时可重试，忽略其他人、其他池和已撤回的记录", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    const other = { id: "existing", status: "PENDING", subject_id: me.subject.coder_user_id, pool: "gpu-standard" };
+    const list = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ items: [
+      { ...other, subject_id: "other" }, { ...other, pool: "gpu-premium" }, { ...other, status: "CANCELLED" },
+    ] });
+    installApi({ getMe: vi.fn(async () => ({ ...me, grants: [] })), listMyRequests: list });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("link", { name: "申请" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "查看申请" })).toBeNull();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("授权到期后从原表单重新申请，提交后返回只显示已提交的那一份", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    const record = {
+      id: "requested", status: "PENDING", subject_id: me.subject.coder_user_id, pool: "gpu-standard",
+      duration_seconds: 21600, created_at: new Date().toISOString(), spec: { gpu_standard: 1 },
+    };
+    const create = vi.fn(async () => record);
+    const expired = { ...grant, state: "EXPIRED", valid_until: new Date(Date.now() - 60_000).toISOString() };
+    installApi({
+      getMe: vi.fn(async () => ({ ...me, grants: [expired] })), createRequest: create,
+      listMyRequests: vi.fn(async () => ({ items: create.mock.calls.length ? [record] : [] })),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("link", { name: "重新申请" }));
+    fireEvent.change(await screen.findByLabelText(/申请用途/), { target: { value: "训练" } });
+    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
+    await screen.findByText("申请已提交");
+    fireEvent.click(screen.getByRole("link", { name: "返回创建工作区" }));
+    expect(await screen.findByRole("link", { name: "查看申请" })).toHaveAttribute("href", "/lab/requests/requested");
+    expect(screen.queryByRole("link", { name: "重新申请" })).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("无授权时给出简短申请入口且不会假创建", async () => {
     window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
     installApi({ getMe: vi.fn(async () => ({ ...me, grants: [] })) });

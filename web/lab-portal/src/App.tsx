@@ -5,6 +5,7 @@ import { PortalProvider, usePortal } from './portal/PortalProvider'
 import { clearTrainingEntry } from './lib/trainingEntry'
 import { TrainingAccess } from './portal/TrainingAccess'
 import { StorageAccess } from './portal/StorageAccess'
+import { WorkspaceDraftScope } from './portal/WorkspaceDraft'
 import { TrainingPage } from './pages/TrainingPage'
 import { AppShell } from './components/AppShell'
 import { Alert, ErrorState, LoadingPage, PageHeader } from './components/ui'
@@ -127,15 +128,17 @@ function AppRoutes() {
         <Route path="training/new" element={<TrainingPage create />} />
         <Route path="training/:id" element={<TrainingPage />} />
         <Route path="guide" element={<GuidePage />} />
-        <Route path="workspaces/new" element={<WorkspaceCreatePage />} />
         <Route path="environments" element={<EnvironmentsPage />} />
         <Route path="environments/request" element={<ImageRequestPage />} />
         <Route path="environments/:environmentId" element={<EnvironmentDetailPage />} />
-        <Route path="requests" element={<RequestsPage />} />
-        <Route path="requests/new" element={<NewRequestPage />} />
-        <Route path="requests/:requestId" element={<RequestDetailPage />} />
-        <Route path="grants" element={<GrantsPage />} />
-        <Route path="storage" element={<StoragePage />} />
+        <Route element={<WorkspaceDraftScope key={me.subject.coder_user_id} />}>
+          <Route path="workspaces/new" element={<WorkspaceCreatePage />} />
+          <Route path="requests" element={<RequestsPage />} />
+          <Route path="requests/new" element={<NewRequestPage />} />
+          <Route path="requests/:requestId" element={<RequestDetailPage />} />
+          <Route path="grants" element={<GrantsPage />} />
+          <Route path="storage" element={<StoragePage />} />
+        </Route>
         <Route path="ssd" element={<StoragePage />} />
         <Route path="admin" element={<AdminGuard />}>
           <Route index element={<Navigate to="/admin/approvals" replace />} />
