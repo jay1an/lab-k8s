@@ -52,6 +52,10 @@ func (c *Controller) processHomeTask(ctx context.Context, state policy.DesiredSt
 		report.ErrorCode, report.ErrorMessage = "owner_missing", "the owner is not in the desired state"
 		return c.reportHomeTask(ctx, report)
 	}
+	if !c.managesUser(*user) || user.Status == "suspended" || (task.Namespace != "" && task.Namespace != user.Namespace) {
+		report.ErrorCode, report.ErrorMessage, report.Retryable = "owner_inactive", "home owner is not active in this controller", true
+		return c.reportHomeTask(ctx, report)
+	}
 	uid, gid := int64(0), int64(0)
 	if user.Home.UID != nil {
 		uid = *user.Home.UID

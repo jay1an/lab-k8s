@@ -92,7 +92,7 @@ func (s *PG) ClaimStorageTaskKind(ctx context.Context, workerID, backendKind str
 		JOIN homes h USING (coder_user_id)
 		JOIN namespace_status ns USING (coder_user_id)
 		WHERE (t.status='PENDING' OR (t.status='LEASED' AND t.lease_until < $1))
-		  AND ns.ready = true
+		  AND ns.ready = true AND s.status='active' AND NOT ns.suspended
 		  AND t.namespace = 'coder-u-' || t.coder_user_id::text
 		  AND (($2 = '' AND h.backend_kind <> 'longhorn') OR ($2 <> '' AND h.backend_kind = $2))
 		ORDER BY t.created_at
@@ -501,7 +501,15 @@ func validateLonghornReady(ctx context.Context, tx pgx.Tx, userID uuid.UUID, quo
 		return model.NewError(model.CodeValidationFailed, "the Longhorn enforcement marker is not supported")
 	}
 	var initPVCUID string
-	_ = tx.QueryRow(ctx, `SELECT init_pvc_uid FROM homes WHERE coder_user_id=$1`, userID).Scan(&initPVCUID)
+	var managed, initialized bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(init_pvc_uid,''), initialized,
+		EXISTS (SELECT FROM student_enrollments WHERE owner_id=$1) FROM homes WHERE coder_user_id=$1`,
+		userID).Scan(&initPVCUID, &initialized, &managed); err != nil {
+		return err
+	}
+	if managed && (!initialized || initPVCUID == "" || r.Longhorn == nil || r.Volume != r.Longhorn.PVName) {
+		return model.NewError(model.CodeConflict, "registered home initialization evidence is required")
+	}
 	if initPVCUID != "" && r.Longhorn != nil && r.Longhorn.PVCUID != initPVCUID {
 		return model.NewError(model.CodeConflict, "the Longhorn PVC instance does not match the initialized claim")
 	}

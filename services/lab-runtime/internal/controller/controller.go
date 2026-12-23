@@ -172,6 +172,8 @@ type Controller struct {
 	// PilotOwners limits the controller to the listed Coder user ids. Empty
 	// keeps the legacy "manage every desired user" behaviour for tests.
 	PilotOwners []string
+	// A second, explicit scope. It does not enable training, exchange or backup.
+	ManagedStudents bool
 	// SSDStorageClass is the admin-selected class rendered into new SSD
 	// PV/PVC objects. Empty keeps the legacy empty-class static volume.
 	SSDStorageClass string
@@ -229,6 +231,10 @@ func (c *Controller) manages(userID string) bool {
 		}
 	}
 	return false
+}
+
+func (c *Controller) managesUser(u policy.User) bool {
+	return c.manages(u.UserID) || (c.ManagedStudents && u.ManagedStudent)
 }
 
 func (c *Controller) Stats() Stats {
@@ -289,7 +295,7 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 	var errs []error
 	managed := 0
 	for _, user := range state.Users {
-		if !c.manages(user.UserID) {
+		if !c.managesUser(user) {
 			continue
 		}
 		managed++
@@ -545,7 +551,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	namespaces := map[string]policy.User{}
 	ownerOf := map[string]policy.User{}
 	for _, user := range state.Users {
-		if !c.manages(user.UserID) {
+		if !c.managesUser(user) {
 			continue
 		}
 		namespaces[user.Namespace] = user
@@ -561,7 +567,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	// not grant release; it keeps the reservation held for retry.
 	recoveryBlocked := map[string]bool{}
 	for _, user := range state.Users {
-		if !c.manages(user.UserID) {
+		if !c.managesUser(user) {
 			continue
 		}
 		for _, ws := range user.Workspaces {
@@ -628,7 +634,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	unattributedByNS := map[string]int{}
 	managedNS := map[string]bool{}
 	for _, user := range state.Users {
-		if c.manages(user.UserID) {
+		if c.managesUser(user) {
 			managedNS[user.Namespace] = true
 		}
 	}
@@ -883,7 +889,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 
 	// Workspaces the backend knows about but which have no pod in this scan.
 	for _, user := range state.Users {
-		if !c.manages(user.UserID) {
+		if !c.managesUser(user) {
 			continue
 		}
 		for _, ws := range user.Workspaces {
@@ -987,7 +993,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	// object and the Policy identity recovery did not fail.
 	ready := map[string]bool{}
 	for _, user := range state.Users {
-		if !c.manages(user.UserID) {
+		if !c.managesUser(user) {
 			continue
 		}
 		for _, ws := range user.Workspaces {
@@ -1363,12 +1369,13 @@ func (c *Controller) exchangeMountState(ctx context.Context, user policy.User) (
 func desiredUser(user policy.User) desired.User {
 	q := user.Quota
 	return desired.User{
-		UserID:    user.UserID,
-		Username:  user.Username,
-		Status:    user.Status,
-		Tier:      user.Tier,
-		Revision:  user.Revision,
-		HomeReady: user.Home.Ready,
+		ManagedStudent: user.ManagedStudent,
+		UserID:         user.UserID,
+		Username:       user.Username,
+		Status:         user.Status,
+		Tier:           user.Tier,
+		Revision:       user.Revision,
+		HomeReady:      user.Home.Ready,
 		Quota: desired.Quota{
 			CPUMillicores:    q.CPUMillicores,
 			MemoryBytes:      q.MemoryBytes,

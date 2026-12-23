@@ -374,6 +374,18 @@ func (s *Server) handleAdminProvisionHome(w http.ResponseWriter, r *http.Request
 	if !readAdminObject(w, r, &body) {
 		return
 	}
+	if s.StudentEnrollment {
+		current, err := s.Store.GetHome(r.Context(), uid)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		if current.Status == model.HomeNotConfigured {
+			writeErr(w, r, model.NewError(model.CodeConflict, "use student onboarding to provision an initial home").
+				WithDetail("reason", "onboarding_required"))
+			return
+		}
+	}
 	home, err := s.Store.RequestHomeProvisionKind(r.Context(), uid, id.SubjectID, body.RequestedBytes, body.BackendKind, s.now())
 	if err != nil {
 		writeErr(w, r, err)

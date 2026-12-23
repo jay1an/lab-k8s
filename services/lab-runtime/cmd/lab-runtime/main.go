@@ -106,6 +106,13 @@ type config struct {
 
 func run() error {
 	cfg := parseFlags()
+	managedStudents := os.Getenv("LAB_RUNTIME_MANAGED_STUDENTS")
+	if managedStudents != "" && managedStudents != "true" && managedStudents != "false" {
+		return errors.New("LAB_RUNTIME_MANAGED_STUDENTS must be true or false")
+	}
+	if managedStudents == "true" && (len(splitOwners(cfg.pilotOwners)) == 0 || cfg.homeInitImage == "" || cfg.storagePolicyURL == "") {
+		return errors.New("student enrollment requires a scoped controller with a configured Home initializer and storage service")
+	}
 	trainingOwners := splitOwners(cfg.trainingOwners)
 	graceOwners := splitOwners(cfg.homeGraceOwners)
 	for i, owner := range graceOwners {
@@ -227,6 +234,7 @@ func run() error {
 		Namespace:              cfg.namespace,
 		Logger:                 logger,
 		PilotOwners:            splitOwners(cfg.pilotOwners),
+		ManagedStudents:        managedStudents == "true",
 		SSDStorageClass:        cfg.ssdStorageClass,
 		StoragePolicy:          storageClient,
 		WorkerID:               cfg.workerID,

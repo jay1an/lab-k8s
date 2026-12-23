@@ -97,6 +97,8 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/users/{coder_user_id}/ssd/provision", s.public(s.handleAdminProvisionSSD))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/ssd/tasks", s.public(s.handleAdminListSSDTasks))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/users/{coder_user_id}/home", s.public(s.handleAdminProvisionHome))
+	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}/onboarding", s.public(s.handleStudentSetup))
+	mux.HandleFunc("POST /api/v2/lab/platform/admin/users/{coder_user_id}/onboarding", s.public(s.handleStudentSetup))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/audit", s.public(s.handleAdminAudit))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/exchange", s.public(s.handleAdminListExchange))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/exchange/bindings", s.public(s.handleAdminImportExchange))
@@ -229,7 +231,8 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled for this account"))
 			return
 		}
-		if _, err := s.Store.EnsureSubject(r.Context(), user.ID, user.Username, ""); err != nil {
+		sub, err := s.Store.EnsureSubject(r.Context(), user.ID, user.Username, "")
+		if err != nil {
 			writeErr(w, r, err)
 			return
 		}
@@ -237,6 +240,15 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 		if err != nil {
 			writeErr(w, r, err)
 			return
+		}
+		// Check admin membership before looking up a previously accepted write.
+		if strings.HasPrefix(r.URL.Path, "/api/v2/lab/platform/admin/") && (!isAdmin || sub.Status != model.AccountActive) {
+			writeErr(w, r, model.NewError(model.CodeAccessDenied, "active platform administrator required").WithDetail("reason", "not_admin"))
+			return
+		}
+		if strings.HasSuffix(r.Pattern, "/onboarding") || strings.HasSuffix(r.Pattern, "/{coder_user_id}/home") {
+			w.Header().Set("Cache-Control", "no-store")
+			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		}
 		s.idempotent(h)(w, r, &auth.Identity{SubjectID: user.ID, SubjectName: user.Username, IsAdmin: isAdmin,
 			CSRF: s.csrfToken(token)})

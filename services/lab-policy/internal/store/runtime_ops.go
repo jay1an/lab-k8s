@@ -35,6 +35,7 @@ type HomeProjection struct {
 
 type DesiredStateUser struct {
 	UserID             uuid.UUID           `json:"user_id"`
+	ManagedStudent     bool                `json:"managed_student,omitempty"`
 	Username           string              `json:"username"`
 	Status             model.AccountStatus `json:"status"`
 	Tier               model.Tier          `json:"tier"`
@@ -119,7 +120,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		       h.uid, h.gid, h.project_id, h.registered_at,
 		       h.initialized, COALESCE(bs.enabled,false), COALESCE(bs.frequency,'manual'), h.backend_kind, h.storage_class, h.csi_driver, COALESCE((SELECT t.quota_bytes FROM storage_tasks t WHERE t.coder_user_id=h.coder_user_id
 			   AND t.status IN ('PENDING','LEASED') ORDER BY t.created_at DESC LIMIT 1), h.requested_bytes), h.namespace, h.claim,
-		       COALESCE(ns.ready, false),
+		       COALESCE(ns.ready, false), EXISTS (SELECT FROM student_enrollments se WHERE se.owner_id=s.coder_user_id),
 		       e.storage_id, e.claim, e.posix_uid, e.capacity_bytes, e.generation, e.phase, e.pvc_uid, e.volume_handle, e.revision, e.identity_active
 		FROM subjects s
 		JOIN budgets b USING (coder_user_id)
@@ -155,7 +156,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
 			&homeUID, &homeGID, &homeProject, &homeRegistered,
 			&homeInitialized, &backupEnabled, &backupFrequency, &backendKind, &storageClass, &csiDriver, &requestedBytes, &homeNamespace, &homeClaim,
-			&u.NamespaceReady, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
+			&u.NamespaceReady, &u.ManagedStudent, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{

@@ -554,7 +554,44 @@ func networkPolicies(state *desired.State, user desired.User) []Object {
 		allowed.Body["spec"].(map[string]any)["egress"] = append(
 			allowed.Body["spec"].(map[string]any)["egress"].([]any), rule)
 	}
-	return []Object{deny, allowed}
+	rules := []Object{deny, allowed}
+	if user.ManagedStudent {
+		rules = append(rules, studentPackages(user))
+	}
+	return rules
+}
+
+// New students use the same internal Python index as the initial cohort.
+// Keep this separate from DNS/Coder rules: the selector must match a real
+// workspace for this owner, never an initialization or training Pod.
+func studentPackages(user desired.User) Object {
+	const name = "lab-runtime-python-index"
+	ns := desired.Namespace(user.UserID)
+	egress := []any{}
+	if user.Status == desired.StatusActive {
+		egress = append(egress, map[string]any{
+			"to": []any{map[string]any{
+				"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "lab-python-index"}},
+				"podSelector":       map[string]any{"matchLabels": map[string]any{"app": "lab-python-index"}},
+			}},
+			"ports": []any{map[string]any{"protocol": "TCP", "port": 8443}},
+		})
+	}
+	return Object{
+		Resource: NetworkPolicyRes, Namespace: ns, Name: name,
+		Body: map[string]any{
+			"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+			"metadata": map[string]any{"name": name, "namespace": ns,
+				"labels": map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue, OwnerIDLabel: user.UserID}},
+			"spec": map[string]any{
+				"policyTypes": []any{"Egress"}, "egress": egress,
+				"podSelector": map[string]any{
+					"matchLabels":      map[string]any{"app": "coder-workspace", ManagedByLabel: ManagedByValue, OwnerIDLabel: user.UserID},
+					"matchExpressions": []any{map[string]any{"key": "lab.example/workspace-id", "operator": "Exists"}},
+				},
+			},
+		},
+	}
 }
 
 // ParseMilliCPU converts a Kubernetes CPU quantity into millicores.

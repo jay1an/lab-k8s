@@ -178,6 +178,10 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	trainingExchange := os.Getenv("LAB_POLICY_TRAINING_EXCHANGE")
+	enroll := os.Getenv("LAB_POLICY_STUDENT_ENROLLMENT")
+	if enroll != "" && enroll != "true" && enroll != "false" {
+		return errors.New("LAB_POLICY_STUDENT_ENROLLMENT must be true or false")
+	}
 	if trainingExchange != "" && trainingExchange != "true" && trainingExchange != "false" {
 		return errors.New("LAB_POLICY_TRAINING_EXCHANGE must be true or false")
 	}
@@ -209,6 +213,7 @@ func run(logger *slog.Logger) error {
 		PilotOwners:               pilotOwners,
 		TrainingOwners:            trainingOwners,
 		TrainingExchange:          trainingExchange == "true",
+		StudentEnrollment:         enroll == "true",
 		PublicVolumeClaims:        publicClaims,
 		CoderAppHostname:          os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
 		Workspaces:                workspaceReader,

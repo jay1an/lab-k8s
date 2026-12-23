@@ -67,7 +67,9 @@ type Server struct {
 	TrainingOwners   map[uuid.UUID]bool
 	// Gates new submissions only, so the previous release can drain cleanly.
 	TrainingExchange bool
-	gpuRefresh       chan<- struct{}
+	// Gates new students only. Existing enrollment records remain managed.
+	StudentEnrollment bool
+	gpuRefresh        chan<- struct{}
 	// WorkspaceImagesCatalog is the publish-stage-generated non-sensitive
 	// catalog input for GET /workspace-images. Empty falls back to the trusted
 	// Policy catalog plus public Coder parameters (no image addresses).

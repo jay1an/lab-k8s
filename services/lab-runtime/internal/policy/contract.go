@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"lab.example.org/lab-runtime/internal/id"
 )
 
 // APIVersion and Kind are the frozen envelope values.
@@ -41,6 +43,7 @@ type QuotaProjection struct {
 
 // HomeProjection is the trusted home claim and its readiness.
 type HomeProjection struct {
+	Namespace       string `json:"namespace,omitempty"`
 	Claim           string `json:"claim"`
 	Volume          string `json:"volume"`
 	Ready           bool   `json:"ready"`
@@ -118,6 +121,7 @@ type SSDProjection struct {
 
 // User is one account in the bulk snapshot.
 type User struct {
+	ManagedStudent     bool                  `json:"managed_student,omitempty"`
 	UserID             string                `json:"user_id"`
 	Username           string                `json:"username"`
 	Status             string                `json:"status"`
@@ -683,6 +687,16 @@ func (u User) Validate() error {
 	}
 	if expected := NamespaceFor(u.UserID); u.Namespace != expected {
 		return fmt.Errorf("namespace %q does not match the frozen derivation %q", u.Namespace, expected)
+	}
+	if u.ManagedStudent {
+		h := u.Home
+		if !id.Valid(u.UserID) || h.Namespace != u.Namespace || h.Claim != HomeClaimFor(u.UserID) ||
+			h.BackendKind != "longhorn" || h.StorageClass != "lab-home-longhorn" || h.CSIDriver != "driver.longhorn.io" ||
+			h.UID == nil || h.GID == nil || *h.UID < 200000 || *h.UID > 999999 || *h.GID != *h.UID ||
+			h.RequestedBytes == nil || *h.RequestedBytes <= 0 || u.Quota.HomeStorageBytes < *h.RequestedBytes ||
+			(h.Ready && (!h.Initialized || h.Volume == "")) {
+			return fmt.Errorf("managed student is missing the registered Home binding")
+		}
 	}
 	if u.SSD != nil {
 		if u.SSD.OwnerID != "" && u.SSD.OwnerID != u.UserID {
