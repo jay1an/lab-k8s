@@ -259,6 +259,7 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		}
 		home.Status = model.HomeReady
 		home.HardLimitBytes = r.HardLimitBytes
+		home.RequestedBytes = &quota
 		home.Enforce = r.Enforce
 		home.VolumeName = r.Volume
 		home.UID, home.GID, home.ProjectID = r.UID, r.GID, r.ProjectID
@@ -288,16 +289,19 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 	if _, err := tx.Exec(ctx, `UPDATE homes SET status=$2, hard_limit_bytes=$3, used_bytes=$4,
 		enforce=$5, volume_name=$6, uid=$7, gid=$8, project_id=$9, last_error_code=$10,
 		last_error_msg=$11, last_error_retryable=$12, backend_kind=$14, namespace=$15, claim=$16,
-		storage_class=$17, csi_driver=$18, updated_at=$13 WHERE coder_user_id=$1`,
+		storage_class=$17, csi_driver=$18, requested_bytes=$19, updated_at=$13 WHERE coder_user_id=$1`,
 		userID, home.Status, home.HardLimitBytes, home.UsedBytes, home.Enforce, home.VolumeName,
 		home.UID, home.GID, home.ProjectID, home.LastErrorCode, home.LastErrorMsg,
 		home.LastErrorRetry, now, home.BackendKind, home.Namespace, home.Claim, home.StorageClass,
-		home.CSIDriver); err != nil {
+		home.CSIDriver, home.RequestedBytes); err != nil {
 		return nil, err
 	}
 	action := "home.provision.ready"
 	if operation == "resize" {
 		action = "home.resize.ready"
+	}
+	if r.Status == "FAILED" {
+		action = "home." + operation + ".fail"
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: action, ActorID: uuid.Nil, SubjectID: &userID, ResourceType: "home",
@@ -379,143 +383,68 @@ func (s *PG) RequestHomeProvision(ctx context.Context, id, actor uuid.UUID, requ
 }
 
 func (s *PG) RequestHomeProvisionKind(ctx context.Context, id, actor uuid.UUID, requested *int64, backendKind string, now time.Time) (*model.Home, error) {
+	if backendKind != "" && backendKind != "nfs" && backendKind != "longhorn" {
+		return nil, model.NewError(model.CodeValidationFailed, "unsupported home backend")
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	home, err := loadHomeTx(ctx, tx, id)
-	if err != nil {
+	if _, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, id)); err != nil {
 		return nil, err
 	}
 	acct, err := loadAccountTx(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
+	home, err := loadHomeTx(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if backendKind != "" && (home.BackendKind != "" && backendKind != home.BackendKind ||
+		home.BackendKind == "" && home.VolumeName != "" && backendKind == "longhorn") {
+		return nil, model.NewError(model.CodeConflict, "cannot switch the backend of an existing home")
+	}
+	if home.Status == model.HomeReady && requested == nil {
+		return home, tx.Commit(ctx)
+	}
 	limit := acct.Limits.HomeBytes
 	if requested != nil {
 		limit = requested
 	}
 	if limit == nil || *limit <= 0 {
-		return nil, model.NewError(model.CodeValidationFailed,
-			"home_bytes is not configured for this user").
+		return nil, model.NewError(model.CodeValidationFailed, "home_bytes is not configured for this user").
 			WithDetail("reason", "quota_not_configured")
 	}
-	var idUID, idGID int
-	var linuxName string
-	if err := tx.QueryRow(ctx, `SELECT uid,gid,linux_username FROM home_identities WHERE owner_id=$1`, id).Scan(&idUID, &idGID, &linuxName); err == nil {
-		if home.UID == nil {
-			home.UID = &idUID
-		}
-		if home.GID == nil {
-			home.GID = &idGID
-		}
-		if _, err := tx.Exec(ctx, `UPDATE homes SET uid=$2,gid=$3 WHERE coder_user_id=$1`, id, idUID, idGID); err != nil {
+	if home.Status == model.HomeReady && home.HardLimitBytes != nil && *limit < *home.HardLimitBytes {
+		return nil, homeShrinkConflict()
+	}
+	if home.Status == model.HomeNotConfigured {
+		if err := setHomeBackendTx(ctx, tx, home, backendKind); err != nil {
 			return nil, err
 		}
 	}
-	if backendKind != "" && home.BackendKind == "" {
-		home.BackendKind = backendKind
-		home.Namespace = model.NamespaceFor(id)
-		home.Claim = model.HomeClaim(id)
-		if backendKind == "longhorn" {
-			home.StorageClass, home.CSIDriver = "lab-home-longhorn", "driver.longhorn.io"
-		}
-		if _, err := tx.Exec(ctx, `UPDATE homes SET backend_kind=$2, namespace=$3, claim=$4, storage_class=$5, csi_driver=$6 WHERE coder_user_id=$1`,
-			id, home.BackendKind, home.Namespace, home.Claim, home.StorageClass, home.CSIDriver); err != nil {
-			return nil, err
-		}
-	}
-	if home.Status == model.HomeReady {
-		if requested == nil || (home.HardLimitBytes != nil && *requested == *home.HardLimitBytes) {
-			return home, tx.Commit(ctx)
-		}
-		if home.HardLimitBytes != nil && *requested < *home.HardLimitBytes {
-			return nil, model.NewError(model.CodeConflict, "home shrink is not supported")
-		}
-		if *requested%1048576 != 0 {
-			return nil, model.NewError(model.CodeValidationFailed, "requested_bytes must be MiB aligned")
-		}
-		var openID uuid.UUID
-		var openStatus string
-		var openQuota int64
-		err := tx.QueryRow(ctx, `SELECT task_id,status,quota_bytes FROM storage_tasks WHERE coder_user_id=$1
-			AND status IN ('PENDING','LEASED') FOR UPDATE`, id).Scan(&openID, &openStatus, &openQuota)
-		if err == nil {
-			if openStatus == "LEASED" {
-				return nil, model.NewError(model.CodeConflict, "a home adjustment is already running")
-			}
-			if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET quota_bytes=$2,operation='resize',previous_quota_bytes=$3,updated_at=$4 WHERE task_id=$1`,
-				openID, *requested, home.HardLimitBytes, now); err != nil {
-				return nil, err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE homes SET status='PROVISIONING',requested_bytes=$2,provision_task_id=$3,updated_at=$4 WHERE coder_user_id=$1`,
-				id, *requested, openID, now); err != nil {
-				return nil, err
-			}
-			if err := tx.Commit(ctx); err != nil {
-				return nil, err
-			}
-			return s.GetHome(ctx, id)
-		}
-		task := uuid.New()
-		if _, err := tx.Exec(ctx, `INSERT INTO storage_tasks (task_id,coder_user_id,namespace,quota_bytes,operation,previous_quota_bytes,status,created_at,updated_at)
-			VALUES ($1,$2,$3,$4,'resize',$5,'PENDING',$6,$6)`, task, id, model.NamespaceFor(id), *requested, home.HardLimitBytes, now); err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE homes SET status='PROVISIONING',requested_bytes=$2,provision_task_id=$3,updated_at=$4 WHERE coder_user_id=$1`,
-			id, *requested, task, now); err != nil {
-			return nil, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return nil, err
-		}
-		return s.GetHome(ctx, id)
-	}
-	task := uuid.New()
-	var openID uuid.UUID
-	var openStatus string
-	var openQuota int64
-	var openOperation string
-	err = tx.QueryRow(ctx, `SELECT task_id, status, quota_bytes, COALESCE(operation,'provision')
-		FROM storage_tasks
-		WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED') FOR UPDATE`, id).
-		Scan(&openID, &openStatus, &openQuota, &openOperation)
-	switch {
-	case err == nil:
-		task = openID
-		if openStatus == "LEASED" && openQuota != *limit {
-			return nil, model.NewError(model.CodeConflict,
-				"a provisioning attempt is in progress; retry after it finishes").
-				WithDetail("reason", "provisioning_in_progress")
-		}
-		if openStatus == "PENDING" && openQuota != *limit {
-			if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET quota_bytes=$2, updated_at=$3
-				WHERE task_id=$1`, task, *limit, now); err != nil {
-				return nil, err
-			}
-		}
-	case errors.Is(err, pgx.ErrNoRows):
-		// A terminal FAILED task is history; a retry always gets a new
-		// generation that the executor can actually claim.
-		if _, err := tx.Exec(ctx, `INSERT INTO storage_tasks
-			(task_id, coder_user_id, namespace, quota_bytes, operation, status, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,'provision','PENDING',$5,$5)`,
-			task, id, model.NamespaceFor(id), *limit, now); err != nil {
-			return nil, err
-		}
-	default:
+	task, err := scheduleHomeTx(ctx, tx, home, limit, true, now)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE homes SET status='PROVISIONING',
-		provision_task_id=$2, requested_bytes=$4, last_error_code='', last_error_msg='', updated_at=$3
-		WHERE coder_user_id=$1`, id, task, now, *limit); err != nil {
-		return nil, err
+	if task == nil {
+		return home, tx.Commit(ctx)
+	}
+	if acct.Limits.HomeBytes == nil || *acct.Limits.HomeBytes != *limit {
+		if _, err := tx.Exec(ctx, `UPDATE budgets SET home_bytes=$2, updated_at=$3 WHERE coder_user_id=$1`,
+			id, *limit, now); err != nil {
+			return nil, err
+		}
+		if err := writeAccountTx(ctx, tx, id, acct); err != nil {
+			return nil, err
+		}
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "home.provision.request", ActorID: actor, SubjectID: &id, ResourceType: "home",
 		ResourceID: id.String(), Decision: "info",
-		NewState:   map[string]any{"status": "PROVISIONING", "target_home_bytes": *limit, "task_id": task},
+		NewState:   map[string]any{"status": "PROVISIONING", "target_home_bytes": *limit, "task_id": *task},
 		OccurredAt: now,
 	}); err != nil {
 		return nil, err
@@ -524,6 +453,33 @@ func (s *PG) RequestHomeProvisionKind(ctx context.Context, id, actor uuid.UUID, 
 		return nil, err
 	}
 	return s.GetHome(ctx, id)
+}
+
+// setHomeBackendTx attaches the registered identity to a new disk. Reseating a
+// live disk, including changing its identity, requires an explicit migration.
+func setHomeBackendTx(ctx context.Context, tx pgx.Tx, home *model.Home, kind string) error {
+	id := home.CoderUserID
+	var uid, gid int
+	err := tx.QueryRow(ctx, `SELECT uid, gid FROM home_identities WHERE owner_id=$1`, id).Scan(&uid, &gid)
+	switch {
+	case err == nil:
+		if home.UID != nil && *home.UID != uid || home.GID != nil && *home.GID != gid {
+			return model.NewError(model.CodeConflict, "home identity differs from registration")
+		}
+		home.UID, home.GID = &uid, &gid
+	case !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
+	if kind != "" {
+		home.BackendKind, home.Namespace, home.Claim = kind, model.NamespaceFor(id), model.HomeClaim(id)
+		if kind == "longhorn" {
+			home.StorageClass, home.CSIDriver = "lab-home-longhorn", "driver.longhorn.io"
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE homes SET uid=$2, gid=$3, backend_kind=$4,
+		namespace=$5, claim=$6, storage_class=$7, csi_driver=$8 WHERE coder_user_id=$1`,
+		id, home.UID, home.GID, home.BackendKind, home.Namespace, home.Claim, home.StorageClass, home.CSIDriver)
+	return err
 }
 
 func validateLonghornReady(ctx context.Context, tx pgx.Tx, userID uuid.UUID, quota int64,

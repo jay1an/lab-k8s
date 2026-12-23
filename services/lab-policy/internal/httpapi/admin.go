@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -370,13 +371,25 @@ func (s *Server) handleAdminProvisionHome(w http.ResponseWriter, r *http.Request
 		RequestedBytes *int64 `json:"requested_bytes"`
 		BackendKind    string `json:"backend_kind"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if !readAdminObject(w, r, &body) {
+		return
+	}
 	home, err := s.Store.RequestHomeProvisionKind(r.Context(), uid, id.SubjectID, body.RequestedBytes, body.BackendKind, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, homeView(*home))
+}
+
+// A truncated request must never turn into a request for the default disk.
+func readAdminObject(w http.ResponseWriter, r *http.Request, dst any) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil || !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") || decodeStrict(raw, dst) != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request body"))
+		return false
+	}
+	return true
 }
 
 func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
