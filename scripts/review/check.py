@@ -98,7 +98,7 @@ class Checks:
             self.run('folders', [php, HERE / 'r71/folders.php'])
             self.unit('library', CLOUD / 'library')
             self.unit('papers', CLOUD / 'paper_archive/tests')
-            self.run('paper-routes', [php, '-l', PAPERS / 'lib/Controller/V2Controller.php'])
+            self.run('paper-routes', [php, HERE / 'r71/paper_routes.php', PAPERS])
             self.run('paper-ui', ['node', PAPERS / 'tests/r46_ui/ui.test.mjs'])
             if self.options.nextcloud:
                 screens = ['--screenshots', self.logs] if self.options.browser else []

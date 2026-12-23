@@ -45,7 +45,8 @@ class Instance:
         self.env = dict(environment(), HOME=str(private), TMPDIR=str(private))
         self.php = [str(php_path()), '-d', 'session.save_path=' + str(private / 'sessions'),
                     '-d', 'memory_limit=512M', '-d', 'opcache.enable_cli=0']
-        self.passwords = {name: secrets.token_urlsafe(24) + 'Q!9a' for name in ('admin', 'student', 'advisor', 'peer')}
+        users = ('admin', 'student', 'advisor', 'coadvisor', 'peer')
+        self.passwords = {name: secrets.token_urlsafe(24) + 'Q!9a' for name in users}
 
     def unpack(self):
         with bundle().open('rb') as source:
@@ -81,6 +82,7 @@ class Instance:
         self.occ('group:adduser', 'archives', 'admin')
         for user, label, group in [('student', 'Student One', 'lab-students'),
                                    ('advisor', 'Teacher Two', 'advisors'),
+                                   ('coadvisor', 'Teacher Three', 'advisors'),
                                    ('peer', 'Other Student', 'lab-students')]:
             self.occ('user:add', '--password-from-env', '--display-name', label, '--group', group, user,
                      password=self.passwords[user])

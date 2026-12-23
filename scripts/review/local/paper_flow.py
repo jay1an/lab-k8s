@@ -1,10 +1,13 @@
 """Exercise current PHP routes and the real queue receiver on synthetic documents."""
 from contextlib import ExitStack
 from hashlib import sha256
+from io import BytesIO
 import json
 import re
 import subprocess
 import sys
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import requests
 
@@ -86,6 +89,74 @@ class Papers:
             check(actual == content, f'download mismatch for {path}')
 
 
+def edit_files(student, url, app):
+    files = url + '/files'
+    student.call(files + '/mkdir', {'path': '实验记录'})
+    folders = student.call(files)['items']
+    folder = next(f['fileId'] for f in folders if f['path'] == '实验记录' and f['isDir'])
+    student.call(files + '/rename', {'fileId': folder, 'path': '原始记录'})
+    updated = student.call(files)['items']
+    check(any(f['fileId'] == folder and f['path'] == '原始记录' for f in updated), 'folder rename missing')
+    student.call(files + '/delete', {'fileId': folder})
+
+    content = b'run,accuracy\n1,0.95\n'
+    upload = student.call(files + '/init', {'path': 'partial.csv', 'size': len(content),
+                                            'sha256': sha256(content).hexdigest()})
+    key = {'uploadId': upload['uploadId']}
+    student.call(files + '/chunk', content[:5], params={**key, 'offset': 0})
+    result = student.call(files + '/cancel', key)
+    check(result['cancelled'] == key['uploadId'], 'partial file not cancelled')
+    student.call(files + '/complete', key, status=404)
+
+    # Import the student's own file from a real (temporary, loopback-only) Files home.
+    dav = app.base + '/remote.php/dav/files/student/experiment.csv'
+    response = student.web.put(dav, data=content, timeout=20, allow_redirects=False)
+    check(response.status_code == 201, f'missing DAV fixture ({response.status_code})')
+    props = student.web.request('PROPFIND', dav, timeout=20, allow_redirects=False,
+                                data=b'<propfind xmlns="DAV:" xmlns:oc="http://owncloud.org/ns">'
+                                     b'<prop><oc:fileid/></prop></propfind>',
+                                headers={'Depth': '0', 'Content-Type': 'application/xml'})
+    check(props.status_code == 207, f'missing DAV metadata ({props.status_code})')
+    node = int(ElementTree.fromstring(props.content).findtext('.//{http://owncloud.org/ns}fileid'))
+    imported = student.call(files + '/import', {'nodeId': node, 'path': 'experiment.csv'})
+    file_id = {'fileId': imported['fileId']}
+    check(student.call(url + '/download', params=file_id, download=True) == content, 'import changed bytes')
+    student.call(files + '/delete', file_id)
+    check(not any(f['path'] in ('experiment.csv', 'partial.csv', '原始记录') for f in student.call(files)['items']),
+          'draft cleanup incomplete')
+    print('PASS directory creation, rename, cancel, Files import, download and removal')
+
+
+def verify_exports(app, paper, admin, student, peer):
+    selection = {'paperId': paper['id'], 'version': paper['version']}
+    peer.call('/export', params=selection, status=403)
+    data = student.call('/export', params=selection, download=True)
+    with ZipFile(BytesIO(data)) as bundle:
+        check(set(bundle.namelist()) == {'paper.json', *FILES}, 'unexpected ZIP entries')
+        check(json.loads(bundle.read('paper.json'))['number'] == paper['number'], 'wrong ZIP metadata')
+        for path, content in FILES.items():
+            check(bundle.read(path) == content, f'ZIP byte mismatch for {path}')
+
+    def sheet(data, expected):
+        with ZipFile(BytesIO(data)) as workbook:
+            tree = ElementTree.fromstring(workbook.read('xl/worksheets/sheet1.xml'))
+            cells = set(tree.itertext())
+            check(cells >= set(expected), 'missing worksheet values')
+
+    student.call('/export', params={'type': 'ledger'}, status=403)
+    student.call('/exports', {'type': 'files'}, status=403)
+    sheet(admin.call('/export', params={'type': 'ledger'}, download=True), [paper['title'], 'archived'])
+    sheet(admin.call('/export', params={'type': 'audit'}, download=True), ['withdraw', 'approve'])
+    job = admin.call('/exports', {'type': 'files'}, status=202)
+    url = '/exports/' + job['id']
+    check(admin.call(url)['status'] == 'done', 'export incomplete')
+    student.call(url, status=403)
+    student.call(url + '/download', status=403)
+    sheet(admin.call(url + '/download', download=True), FILES)
+    leftovers = [path for prefix in ('labzip', 'labxlsx') for path in app.root.glob(prefix + '*')]
+    print('PASS student ZIP, ledger, review history and admin file index. Transient files left', len(leftovers))
+
+
 def receive(app, paper):
     def cli(*args):
         command = [sys.executable, '-IB', CLOUD / 'paper_archive/cli.py',
@@ -120,14 +191,19 @@ def receive(app, paper):
 
 def verify(app):
     with ExitStack() as sessions:
-        admin, student, advisor, peer = (Papers(app, user, sessions) for user in ('admin', 'student', 'advisor', 'peer'))
-        admin.call('/assign', {'studentUid': 'student', 'advisorUids[]': ['advisor'], 'reason': '本地验收'})
+        names = ('admin', 'student', 'advisor', 'coadvisor', 'peer')
+        admin, student, advisor, coadvisor, peer = (Papers(app, user, sessions) for user in names)
+        admin.call('/assign', {'studentUid': 'student', 'advisorUids[]': ['advisor', 'coadvisor'], 'reason': '本地验收'})
+        student.call('/directory', status=403)
+        check(any(p['uid'] == 'student' for p in admin.call('/directory')['items']), 'directory missing student')
+        check({a['uid'] for a in student.call('/me')['advisors']} == {'advisor', 'coadvisor'}, 'bad advisors')
         paper = student.call('/papers', {'title': '训练数据对模型结果的影响', 'authors[]': 'Student One',
                                          'advisor': 'advisor'}, status=201)
         url = '/papers/' + paper['id']
         check(paper['state'] == 'draft', 'draft missing')
         for role in (peer, advisor):
             role.call(url, status=403)
+        edit_files(student, url, app)
         for path, content in FILES.items():
             student.upload(url, path, content)
         draft = student.call(url)
@@ -139,16 +215,23 @@ def verify(app):
         advisor.compare(advisor.call(url))
         withdrawn = student.act(review, 'withdraw', 'draft')
         student.compare(withdrawn)
+        advisor.call(url, status=403)
         advisor.call(url + '/approve', {'revision': review['revision']}, status=409)
         revised = student.act(withdrawn, 'save', 'draft', notes='已核对实验原始数据')
         review = student.act(revised, 'submit', 'review')
-        returned = advisor.act(review, 'return', 'returned', reason='请补充实验条件')
+        review = admin.act(review, 'reassign', 'review', advisorUid='coadvisor', reason='换导师审核')
+        advisor.call(url, status=403)
+        returned = coadvisor.act(review, 'return', 'returned', reason='请补充实验条件')
         revised = student.act(returned, 'save', 'returned', notes='实验条件已补充')
+        previous = revised['version']
+        revised = student.act(revised, 'revise', 'draft')
+        check(revised['version'] == previous + 1, 'missing new version')
         review = student.act(revised, 'submit', 'review')
-        print('PASS withdraw, saved revision, advisor return and resubmission')
+        print('PASS withdraw, saved revision, advisor reassignment, return and new version')
 
-        queued = advisor.act(review, 'approve', 'queued')
+        queued = coadvisor.act(review, 'approve', 'queued')
         check(queued['number'], 'archive number missing')
+        student.call(url + '/withdraw', {'revision': review['revision']}, status=409)
         for action in ('withdraw', 'save'):
             student.call(url + '/' + action, {'revision': queued['revision']}, status=409)
         receive(app, queued)
@@ -159,3 +242,7 @@ def verify(app):
         student.call(url + '/save', {'revision': archived['revision'], 'notes': 'after'}, status=409)
         peer.call(url, status=403)
         print('PASS advisor approval, receipt, replay, read-only archive and exact export of three files')
+        query = {'scope': 'mine', 'workflow': 'archived', 'search': '模型结果'}
+        check([p['id'] for p in student.call('/papers', params=query)['items']] == [paper['id']], 'bad search')
+        verify_exports(app, archived, admin, student, peer)
+        admin.call('/assign', {'studentUid': 'student', 'advisorUids[]': ['coadvisor'], 'reason': '保留现导师'})
