@@ -9,6 +9,11 @@ const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
+if(user==='qa'&&pages?.includes('completion')){
+  const {last,tasks}=JSON.parse(fs.readFileSync('target/r71/trial.json','utf8'))
+  assert(/^[a-f0-9-]{36}$/.test(last)&&tasks[last]==='ok')
+  routes.completion='training/'+last
+}
 if(user==='qa'&&pages?.includes('nested'))routes.nested='training/new'
 if(user==='qa'&&pages?.includes('taskapply'))routes.taskapply='requests/new?pool=gpu-standard&for=training&hours=2'
 if(user==='qa'&&pages?.includes('taskpast')){
@@ -66,6 +71,27 @@ async function run(){
             await page.locator('main .desk-grid').waitFor()
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
+          if(key==='completion'){
+            // A separate read-only session observes the QA task. Its original
+            // client must keep measuring card use and clean up independently.
+            const active=page.locator('.task-activity')
+            await active.waitFor()
+            assert.match(await page.title(),/^GPU /)
+            await page.getByRole('link',{name:'环境与镜像',exact:true}).click()
+            await page.waitForURL(host+'/lab/environments')
+            await active.waitFor()
+            const notice=page.locator('.task-finished')
+            await notice.waitFor({timeout:90000})
+            assert.match(await notice.innerText(),/GPU 任务已完成/)
+            assert.equal(await active.count(),0)
+            // Keep the completion cue in a background tab until acknowledged.
+            assert.match(await page.title(),/^GPU 已完成 · 环境与镜像/)
+            await notice.getByRole('link',{name:'查看结果'}).click()
+            await page.waitForURL(uri)
+            await notice.waitFor({state:'hidden'})
+            await page.waitForFunction(()=>document.title.startsWith('GPU 任务 · '))
+            console.log('PASS sidebar, title, background completion and return to same result')
+          }
           if(key==='nested'){
             const input=page.getByLabel('只读数据目录',{exact:true})
             const from=page.getByLabel('数据目录位置',{exact:true})
