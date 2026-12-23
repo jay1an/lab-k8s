@@ -351,7 +351,7 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 		Suspended: user.Status == "suspended",
 		Revision:  user.Revision,
 	}
-	stale, current, err := c.staleRevision(ctx, user.Namespace, user.Revision)
+	stale, namespace, err := c.staleRevision(ctx, user.Namespace, user.Revision)
 	if err != nil {
 		return status, err
 	}
@@ -362,8 +362,6 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 		c.mu.Unlock()
 		return status, nil
 	}
-	_ = current
-
 	projected := desiredUser(user)
 	projected.Quota.Training = slices.Contains(c.TrainingOwners, user.UserID)
 	projected.Quota.HomeGrace = slices.Contains(c.HomeGraceOwners, user.UserID) && homegrace.Eligible(user)
@@ -404,6 +402,9 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 		return status, err
 	}
 	for _, obj := range project.UserObjects(ds, projected) {
+		if obj.Resource == project.NamespaceResource {
+			preserveProjectionTime(namespace, obj.Body, ds.GeneratedAt)
+		}
 		if skipPV && obj.Resource.Plural == "persistentvolumes" {
 			continue
 		}
@@ -434,24 +435,24 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 }
 
 // staleRevision refuses a per-user snapshot older than what the namespace
-// already records.
-func (c *Controller) staleRevision(ctx context.Context, namespace string, revision int64) (bool, int64, error) {
+// already records. Reuse this same read to avoid clock-only writes.
+func (c *Controller) staleRevision(ctx context.Context, namespace string, revision int64) (bool, map[string]any, error) {
 	obj, found, err := c.Client.GetObject(ctx, project.NamespaceResource, "", namespace)
 	if err != nil {
-		return false, 0, fmt.Errorf("read namespace: %w", err)
+		return false, nil, fmt.Errorf("read namespace: %w", err)
 	}
 	if !found {
-		return false, 0, nil
+		return false, nil, nil
 	}
 	raw, _ := nestedMap(nestedMap(obj, "metadata"), "annotations")[project.RevisionAnno].(string)
 	if raw == "" {
-		return false, 0, nil
+		return false, obj, nil
 	}
 	current, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
-		return false, 0, fmt.Errorf("namespace %s has an unreadable revision %q", namespace, raw)
+		return false, nil, fmt.Errorf("namespace %s has an unreadable revision %q", namespace, raw)
 	}
-	return revision < current, current, nil
+	return revision < current, obj, nil
 }
 
 // isCompletedHomeInitPod recognizes the controller's own completed, identity-
