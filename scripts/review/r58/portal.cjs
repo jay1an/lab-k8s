@@ -1,7 +1,7 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const load = require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
-const {cookies,preview,name,proof,mode,link,previous}=JSON.parse(fs.readFileSync(0,'utf8'))
+const {cookies,preview,name,proof,mode,link,previous,queue}=JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
 const jobs='/api/v2/lab/platform/training/jobs'
 const output='target/r58/'
@@ -15,11 +15,13 @@ async function run(){
     const ctx=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',timezoneId:'Asia/Shanghai'})
     await ctx.addCookies(cookies)
     let submissions=0, created=''
+    const release=queue&&require('../r64/queue.cjs')({host,name,queue,mode,preview})
     await ctx.route('**/*',route=>{
       const req=route.request(),u=new URL(req.url())
       if(u.origin!==host)return route.abort()
       if(!['GET','HEAD'].includes(req.method())){
         if(req.method()!=='POST'|| !mode)return route.abort()
+        if(release && release.allowed(req,u,created))return route.continue()
         if(u.pathname===jobs){
           const spec=req.postDataJSON()
           assert.equal(spec.project,name)
@@ -27,7 +29,7 @@ async function run(){
           assert.equal(spec.script,'train.py')
           assert.deepEqual(spec.args,[mode,proof])
           assert.equal(spec.requirements,true)
-          assert.equal(spec.cpu,1)
+          assert.equal(spec.cpu,queue?2:1)
           assert.equal(spec.memory_gib,2)
           assert.equal(spec.minutes,5)
           assert.equal(++submissions,1)
@@ -73,6 +75,7 @@ async function run(){
     await page.getByLabel('运行命令',{exact:true}).fill(mode?'python train.py '+mode+' '+proof:'python train.py --epochs 20')
     await page.getByLabel('最长运行时间（分钟）').fill('5')
     await page.getByRole('checkbox',{name:/requirements/}).check()
+    if(queue)await page.getByRole('spinbutton',{name:/CPU/}).fill('2')
     await capture('submit')
     if(mode){
       const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===jobs)
@@ -83,6 +86,7 @@ async function run(){
       created=body.id
       assert(/^[a-f0-9-]{36}$/.test(created))
       await page.waitForURL(host+'/lab/training/'+created)
+      if(release)await release.stop(page,created)
       if(mode==='cancel'){
         await page.locator('pre').filter({hasText:'R58_TRAINED'}).waitFor({timeout:88000})
         await page.getByRole('button',{name:'取消任务'}).click()
@@ -98,6 +102,13 @@ async function run(){
       await page.getByRole('link',{name:'取消',exact:true}).click()
       assert(/^[a-f0-9-]{36}$/.test(previous.id))
       const task=page.locator('.task-line[href="/lab/training/'+previous.id+'"]')
+      const older=page.getByRole('button',{name:'加载更早的任务'})
+      for(let n=0;n<4 && !await task.count() && await older.count();n++){
+        const rows=page.locator('.task-line[href]')
+        const seen=await rows.count()
+        await older.click()
+        await rows.nth(seen).waitFor()
+      }
       await task.getByText(name,{exact:true}).click()
       await page.waitForURL(host+'/lab/training/'+previous.id)
       await page.getByRole('link',{name:'再次运行'}).waitFor()

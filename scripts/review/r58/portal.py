@@ -47,7 +47,7 @@ assert p.stdout.strip()=={url!r}
     return url
 
 
-def run(s,preview=None,mode=None,cli=False):
+def run(s,preview=None,mode=None,cli=False,*,check_queue=False):
     state=t.g.state
     name=state['name']
     items=t.api(s,t.jobs)['items']
@@ -66,16 +66,41 @@ def run(s,preview=None,mode=None,cli=False):
                   httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in s.cookies
              if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
     args=dict(cookies=cookies,preview=preview,name=name,proof=state['proof'],mode=mode,previous=previous,link=terminal_link(s,state) if cli else None)
+    if check_queue:
+        t.require(mode=='ok' and not cli and t.store==root/'target/r60/batch.json' and
+                  t.w.a['username']=='r44qaabf396' and not state['tasks'] and
+                  t.owner==t.api(s,'/api/v2/users/me')['id']==t.api(s,t.P+'/me')['subject']['coder_user_id'],
+                  'not the synthetic queue trial')
+        build=t.ws.check_item(t.api(s,t.ws.path(state)),state)
+        t.require(build['status']=='running' and build['transition']=='start','CPU not running')
+        args['queue']=dict(owner=t.owner,wid=state['wid'],version=state['vid'])
     try:
-        subprocess.run(['node',Path(__file__).with_suffix('.cjs')],input=json.dumps(args),text=True,cwd=root,check=True,timeout=145)
+        subprocess.run(['node',Path(__file__).with_suffix('.cjs')],input=json.dumps(args),text=True,cwd=root,check=True,
+                       timeout=210 if check_queue else 145)
     finally:
         if mode:
             new=[j for j in t.api(s,t.jobs)['items'] if j['id'] not in old and j['spec']['project']==name and
                 j['spec']['script']=='train.py' and j['spec']['args']==[mode,state['proof']]]
             for j in new:
                 t.g.save(tasks={**state['tasks'],j['id']:mode},last=j['id'])
+            if check_queue and len(new)==1:
+                after=t.api(s,t.ws.path(state))
+                b=after['latest_build']
+                if b['id']!=state['build']:
+                    t.ws.check_item(after,dict(state,build=b['id']))
+                    t.require(b['transition']=='stop' and b['build_number']==build['build_number']+1 and
+                              b['workspace_id']==state['wid'] and b['workspace_owner_id']==t.owner and
+                              new[0]['spec']['cpu']==2,'unexpected workspace build')
+                    t.g.save(build=b['id'],queue_release=new[0]['id'])
     if mode:
         j,=new
+        if check_queue:
+            t.require(state.get('queue_release')==j['id'] and j['status']=='succeeded' and
+                      t.ws.check_item(t.api(s,t.ws.path(state)),state)['status']=='stopped',
+                      'queue did not complete with CPU workspace stopped')
+            t.ws.released(s,state)
+            t.ws.transition(s,state,'start')
+            print('PASS same GPU job finished after the CPU quota was returned')
         t.validate(s,t.check(s,j['id']),mode)
 
 

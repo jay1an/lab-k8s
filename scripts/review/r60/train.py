@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
+import subprocess
 import sys
 import time
 
@@ -35,9 +37,24 @@ def wait_for_handoff(session,task,pod):
     raise RuntimeError('training did not take over storage')
 
 
-def main(mode):
-    t.require(mode in ('setup','status','hold','start','inspect','close','stop-task','run','handoff','cancel-run'),'test action')
-    full=mode in ('run','cancel-run')
+def open_output(session,preview):
+    state=t.g.state
+    task=state['last']
+    t.require(state.get('verified',{}).get(task)=='hold' and state.get('independent') and
+              not state.get('clean') and not state.get('deleted'),'no verified output')
+    t.require(t.check(session,task)['status']=='succeeded' and len(t.g.pods())==1,'test workspace')
+    cookies=[dict(name=c.name,value=c.value,url='https://coder.lab.apple1ab.site',secure=True,
+                  httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in session.cookies
+             if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
+    data=dict(preview=preview,task=task,owner=t.owner,name=t.g.name,cookies=cookies)
+    subprocess.run(['node',root/'scripts/review/r64/output.cjs'],input=json.dumps(data),text=True,
+                   check=True,cwd=root,timeout=160)
+
+
+def main(mode,preview=None):
+    t.require(mode in ('setup','status','hold','start','inspect','close','stop-task','run','handoff','cancel-run',
+                       'browser-run','open-output','browser-submit','finish-hold','queue-run','queue-submit'),'test action')
+    full=mode in ('run','cancel-run','browser-run','queue-run')
     t.require(t.svc.k('config','current-context')=='kubernetes-admin@lab-gpu-cloud','wrong cluster')
     os.umask(0o077)
     t.store=root/'target/r60/batch.json'
@@ -73,8 +90,33 @@ def main(mode):
                 t.require(t.api(s,t.P+'/gpu-types')['tiers']['standard']['available']>=2,'T4 busy')
                 t.require(t.api(s,'/api/v2/templates/'+t.g.template)['active_version_id']==t.g.version,'CPU drift')
             steps=['setup','hold','handoff','close'] if mode=='cancel-run' else ['setup','hold','close']
+            if mode in ('browser-run','queue-run'):
+                submit='queue-submit' if mode=='queue-run' else 'browser-submit'
+                steps=['setup',submit,'hold','open-output','close']
             for step in (steps if full else [mode]):
-                if step=='handoff':
+                if step=='finish-hold':
+                    state=t.g.state
+                    task=state['last']
+                    t.require(state.get('independent') and state['tasks'].get(task)=='hold' and
+                              task not in state.get('verified',{}) and not state.get('clean') and
+                              not state.get('deleted') and state.get('pending') is None,
+                              'expected interrupted independent task')
+                    job=t.wait(s,task)
+                    t.require(job['status']=='succeeded','expected successful independent task')
+                    b=t.ws.check_item(t.api(s,t.ws.path(state)),state)
+                    if b['status']=='stopped':
+                        t.ws.released(s,state)
+                        t.ws.transition(s,state,'start')
+                    else:
+                        t.require(b['status']=='running','unexpected workspace state')
+                    t.validate(s,job,'hold')
+                elif step in ('browser-submit','queue-submit'):
+                    t.require(not t.g.state['tasks'] and t.g.state.get('installed'),'fresh browser test only')
+                    runpy.run_path(str(root/'scripts/review/r58/portal.py'))['run'](
+                        s,preview,'ok',False,check_queue=step=='queue-submit')
+                elif step=='open-output':
+                    open_output(s,preview)
+                elif step=='handoff':
                     t.require(t.g.state.get('independent') and 'hold' in t.g.state.get('verified',{}).values()
                               and 'cancel' not in t.g.state['tasks'].values(),'unexpected cancellation test')
                     t.advanced(s,'cancel',before_cancel=wait_for_handoff)
@@ -83,4 +125,9 @@ def main(mode):
 
 
 if __name__=='__main__':
-    main(sys.argv[1])
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('mode')
+    parser.add_argument('--preview',type=lambda v:str(Path(v).resolve(strict=True)))
+    args=parser.parse_args()
+    main(args.mode,args.preview)

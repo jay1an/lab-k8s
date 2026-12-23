@@ -8,6 +8,7 @@ const student={home:'',work:'workspaces',new:'workspaces/new',env:'environments'
 const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
+if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 const native={coder:'/workspaces',cpu:'/templates/lab-cpu-small/workspace',gpu:'/templates/lab-gpu-t4/workspace'}
 async function run(){
   const browser=await chromium.launch({executablePath:await chrome.executablePath(),
@@ -55,6 +56,7 @@ async function run(){
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
         }
+        if(key==='jobflow')await require('../r64/taskflow.cjs').flow(page,{folder:no_screens?null:folder,width,dark})
         if(key==='grantfilters'||key==='requestdetail'){
           assert.equal(user,'b')
           const rows=page.locator('.activity-list article')
@@ -214,7 +216,18 @@ async function run(){
         if(key==='device') {
           const cards=page.locator('.machine-list article')
           assert.equal(await cards.count(),4)
+          const other=page.locator('.machine-others')
+          if(user==='admin'){
+            assert.equal(await other.count(),0)
+          }else{
+            assert.equal(await page.locator('.machine-list article:visible').count(),2)
+            await other.locator(':scope > summary').click()
+            assert.equal(await page.locator('.machine-list article:visible').count(),4)
+          }
           await page.getByRole('button',{name:'筛选',exact:true}).click()
+          await page.getByLabel('搜索节点名称').fill('lab-control')
+          assert.equal(await page.locator('.machine-list article:visible').count(),2)
+          await page.getByLabel('搜索节点名称').fill('')
           await page.getByLabel('角色',{exact:true}).selectOption('compute')
           await page.getByLabel('GPU 型号',{exact:true}).selectOption({index:1})
           assert.equal(await cards.count(),2)
