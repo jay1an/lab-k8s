@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Skeleton } from './ui'
 import { ArrowUpRight, Box, Boxes, CircleHelp, ClipboardPen, Cloud, Cpu, Database, HardDrive, Inbox, KeyRound,
   Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
   Server, ShieldCheck, SquareTerminal, Sun, Users, X } from 'lucide-react'
@@ -250,7 +251,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
             </span>
           </div>
         ) : null}
-        <div className="main-inner"><TaskFinished />{children ?? <Outlet />}</div>
+        <div className="main-inner">
+          <TaskFinished />
+          <Suspense fallback={<Skeleton lines={5} />}>{children ?? <Outlet />}</Suspense>
+        </div>
       </main>
     </div>
   )

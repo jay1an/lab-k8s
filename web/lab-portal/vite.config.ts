@@ -10,6 +10,16 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    // Admin, request and environment routes load on demand. A single small
+    // stylesheet preserves the cascade across direct links and navigation.
+    cssCodeSplit: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+        },
+      },
+    },
   },
   server: {
     host: '127.0.0.1',

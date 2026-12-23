@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { useLayoutEffect, useRef } from 'react'
+import type { ComponentType, ReactNode } from 'react'
+import { lazy, useLayoutEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { PortalProvider, usePortal } from './portal/PortalProvider'
 import { clearTrainingEntry } from './lib/trainingEntry'
@@ -11,28 +11,48 @@ import { copy } from './i18n/zh'
 import { coderLoginHref } from './lib/session'
 import { IS_IDENTITY } from './lib/environment'
 import { OverviewPage } from './pages/OverviewPage'
-import { RequestsPage } from './pages/RequestsPage'
-import { NewRequestPage } from './pages/NewRequestPage'
-import { RequestDetailPage } from './pages/RequestDetailPage'
-import { GrantsPage } from './pages/GrantsPage'
 import { StoragePage } from './pages/StoragePage'
 import { ResourcesPage } from './pages/ResourcesPage'
 import { WorkspacesPage } from './pages/WorkspacesPage'
 import { GuidePage } from './pages/GuidePage'
 import { WorkspaceCreatePage } from './pages/WorkspaceCreatePage'
-import { EnvironmentsPage } from './pages/EnvironmentsPage'
-import { ImageRequestPage } from './pages/ImageRequestPage'
-import { EnvironmentDetailPage } from './pages/EnvironmentDetailPage'
-import { AdminApprovalsPage } from './pages/admin/AdminApprovalsPage'
-import { AdminUsersPage } from './pages/admin/AdminUsersPage'
-import { AdminUserPage } from './pages/admin/AdminUserPage'
-import { AdminGrantsPage } from './pages/admin/AdminGrantsPage'
-import { AdminAuditPage } from './pages/admin/AdminAuditPage'
-import { AdminImageRequestsPage } from './pages/admin/AdminImageRequestsPage'
-import { AdminEnvironmentsPage } from './pages/admin/AdminEnvironmentsPage'
 import { SignedOutPage } from './pages/SignedOutPage'
 import { SignInPage } from './pages/SignInPage'
 import { LogoutErrorPage } from './components/LogoutErrorPage'
+
+// Keep the route table in one place. Only fetch a secondary section when
+// its first page is rendered. AdminGuard runs before the management import.
+function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>>, key: K) {
+  return lazy(async () => {
+    try {
+      return { default: (await load())[key] }
+    } catch {
+      // A dropped connection must leave the sidebar and active task intact.
+      return { default: () => <Alert tone="danger" title="页面加载失败"
+        action={<button className="btn btn-secondary" onClick={() => window.location.reload()}>重新加载</button>} /> }
+    }
+  })
+}
+
+const management = () => import('./pages/groups/management')
+const AdminApprovalsPage = lazyPage(management, 'AdminApprovalsPage')
+const AdminUsersPage = lazyPage(management, 'AdminUsersPage')
+const AdminUserPage = lazyPage(management, 'AdminUserPage')
+const AdminGrantsPage = lazyPage(management, 'AdminGrantsPage')
+const AdminAuditPage = lazyPage(management, 'AdminAuditPage')
+const AdminImageRequestsPage = lazyPage(management, 'AdminImageRequestsPage')
+const AdminEnvironmentsPage = lazyPage(management, 'AdminEnvironmentsPage')
+
+const requests = () => import('./pages/groups/requests')
+const RequestsPage = lazyPage(requests, 'RequestsPage')
+const NewRequestPage = lazyPage(requests, 'NewRequestPage')
+const RequestDetailPage = lazyPage(requests, 'RequestDetailPage')
+const GrantsPage = lazyPage(requests, 'GrantsPage')
+
+const environments = () => import('./pages/groups/environments')
+const EnvironmentsPage = lazyPage(environments, 'EnvironmentsPage')
+const ImageRequestPage = lazyPage(environments, 'ImageRequestPage')
+const EnvironmentDetailPage = lazyPage(environments, 'EnvironmentDetailPage')
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
 

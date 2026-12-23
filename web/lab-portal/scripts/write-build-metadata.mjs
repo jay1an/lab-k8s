@@ -90,6 +90,10 @@ const files = walk(dist)
     return { path: relative(dist, path).split('\\').join('/'), bytes: body.length, sha256: createHash('sha256').update(body).digest('hex') }
   })
 
+// A release can be rebuilt from the original commit after a handover.
+// Local builds without a supplied epoch keep their actual wall clock.
+const epoch = process.env.SOURCE_DATE_EPOCH
+if (epoch !== undefined && !/^\d{1,11}$/.test(epoch)) fail('SOURCE_DATE_EPOCH 必须是 Unix 秒数')
 const metadata = {
   schema_version: 1,
   product: 'lab-portal',
@@ -97,7 +101,7 @@ const metadata = {
   git_available: Boolean(gitRoot),
   source_verified: sourceVerified,
   dirty,
-  built_at: new Date().toISOString(),
+  built_at: (epoch === undefined ? new Date() : new Date(Number(epoch) * 1000)).toISOString(),
   environment,
   fixture_allowed: fixtureAllowed,
   config: {
