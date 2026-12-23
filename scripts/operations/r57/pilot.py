@@ -17,6 +17,8 @@ images=root/'deploy/workspace-images'
 sys.path[:0]=[str(root/'scripts/operations/r54'),str(images/'personal-ingest')]
 import service
 assert Path(service.__file__).resolve()==images/"personal-ingest/service.py"
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import probe_cleanup as cleanup
 from online import w,require
 import exchange_pilot as identity
 official=root/'target/prepare-development-r26/compute-r26/images/cpu-dev-diag.oci.tar'
@@ -108,11 +110,19 @@ def upload(api):
     name='R57 CPU · '+student
     items=api()['items']
     if not items:
+        require(sys.argv[1]=='--upload','missing pilot record')
         item=api('','POST',json=dict(name=name,pool='cpu',source='upload',size_bytes=official.stat().st_size,allow_public=False))
     else:
         item,=items
     require(item['name']==name and item['visibility']=='private' and item['size_bytes']==official.stat().st_size,'pilot drift')
     path='/'+str(uuid.UUID(item['id']))
+    if item['status']=='failed':
+        require(sys.argv[1]!='--upload','image already uploaded, use --probe')
+        require(item.get('digest')==pin and item['id']=='9e51f69c-f8f8-4299-91a6-53177352001b','unexpected failed image')
+        if sys.argv[1]=='--retry':
+            require(api(path+'/retry','POST',json={})['status']=='checking','retry rejected')
+        else:
+            return path
     if item['status']=='uploading':
         with official.open('rb') as f:
             off=item['offset']
@@ -136,15 +146,22 @@ def upload(api):
 
 def probe(api,path,env,read,lease,execute):
     item=api(path)
+    require(item['id']=='9e51f69c-f8f8-4299-91a6-53177352001b' and item['digest']==pin,'unexpected pilot image')
+    if execute:
+        require(socket.gethostname().split('.')[0]=='lab-control-01','wrong host')
+        record=cleanup.recover(state,item['id'],pin)
     if item['status']=='pending':
         print('Already awaiting approval')
         return
-    require(item['status']=='checking' and item['digest']==pin and item['pool']=='cpu','not a CPU probe')
+    require(item['status'] in ('checking','failed') and item['pool']=='cpu','not a CPU probe')
     runtime=images/'personal-runtime'
     blob=state/'artifacts/blobs'/(pin[7:]+'.oci')
     archive_sha='60894c526e88f718be7aade3572634746b1f51f53911ebda3ed6888ba5135c15'
     with blob.open('rb') as f:
         require(hashlib.file_digest(f,'sha256').hexdigest()==archive_sha,'normalized file changed')
+    if item['status']=='failed' and execute:
+        item=api(path+'/retry','POST',json={})
+        require(item['status']=='checking' and item.get('digest')==pin,'retry rejected')
     with tempfile.TemporaryDirectory(dir=state) as tmp:
         d=Path(tmp)
         ns='lab-r57-'+secrets.token_hex(8)
@@ -158,17 +175,20 @@ def probe(api,path,env,read,lease,execute):
 set -euo pipefail
 [[ $1 == --namespace && $2 == {ns} ]]
 case "$3 $4" in
-  "images import") echo "{archive_sha}  ${{!#}}" | /usr/bin/sha256sum --status -c - ;;
+  "images import") exit 2 ;;
   "images list"|"containers delete"|"run --read-only") ;;
   *) exit 2 ;;
 esac
-echo "$3 $4" >> "{d}/steps"
-exec /usr/bin/sudo -n /usr/bin/ctr "$@" 2>>"{d}/errors"
+echo "$SECONDS start $3 $4" >> "{d}/steps"
+rc=0
+/usr/bin/timeout --foreground -k 4 48 /usr/bin/sudo -n /usr/bin/ctr "$@" </dev/null 2>>"{d}/errors" || rc=$?
+echo "$SECONDS seconds $3 $4 exit=$rc" >> "{d}/steps"
+exit "$rc"
 ''',True)
         sp.run(['/bin/bash','-n',ctrl],check=True)
         token=write('lease',lease)
         internal='http://'+env['LAB_POLICY_INTERNAL_LISTEN']
-        cfg=dict(ctr=ctrl,namespace=ns,w2_url=internal,w2_token_file=token,workspace_uid=1000,workspace_gid=1000)
+        cfg=dict(ctr=ctrl,namespace=ns,timeout=56,w2_url=internal,w2_token_file=token,workspace_uid=1000,workspace_gid=1000)
         nodes=['lab-t4-01','lab-t4-02']
         stop=write('no-prepare','#!/bin/sh\nexit 1\n',True)
         settings=dict(env,PATH='/usr/bin:/bin',TMPDIR=tmp,LAB_POLICY_PERSONAL_IMAGE_JOB_ONCE='true',
@@ -187,7 +207,7 @@ exec /usr/bin/sudo -n /usr/bin/ctr "$@" 2>>"{d}/errors"
                              env={'LD_LIBRARY_PATH':str(pg/'x86_64-linux-gnu')},text=True).splitlines()
         require(len(rows)==1 and rows[0].split('|')[:2]==[item['id'],'probe'] and rows[0].endswith('|'+pin),'unexpected queue')
         print('PASS persisted single CPU probe, file checksum and queue',rows[0].split('|')[2])
-        require(rows[0].split('|')[2]=='pending','queue not claimable')
+        require(rows[0].split('|')[2]==('failed' if item['status']=='failed' else 'pending'),'unexpected queue status')
         if not execute:
             with requests.Session() as reader:
                 reader.trust_env=False
@@ -200,31 +220,43 @@ exec /usr/bin/sudo -n /usr/bin/ctr "$@" 2>>"{d}/errors"
                     require(h.hexdigest()==archive_sha,'W3 download digest mismatch')
             print('PASS read-only W3 artifact download')
             return
-        require(socket.gethostname().split('.')[0]=='lab-control-01','wrong host')
-        ctr=['/usr/bin/sudo','-n','/usr/bin/ctr']
-        sp.run(ctr+['namespaces','create',ns],check=True)
+        cleanup.ctr('','namespaces','create',ns)
         try:
-            print('Testing the verified CPU environment in',ns)
+            record.write_text(json.dumps(dict(namespace=ns,image=item['id'],digest=pin)))
+            started=time.monotonic()
+            print('Importing verified artifact before the probe timer starts',ns)
+            cleanup.ctr(ns,'images','import','--base-name','lab.local/personal','--digests',
+                        '--platform','linux/amd64',str(blob),timeout=360)
+            ref='lab.local/personal@'+pin
+            matches=[r.split()[2] for r in cleanup.ctr(ns,'images','list').splitlines()
+                     if r.split() and r.split()[0]==ref]
+            require(matches==[pin],'import did not provide the pinned reference')
+            print('PASS import',round(time.monotonic()-started,1),'seconds')
+            started=time.monotonic()
             sp.run([base/'lab-policy-personal-job'],env=settings,check=True,timeout=340)
             result=api(path)
-            print('CPU status',result['status'],'Jupyter',result.get('jupyter'))
+            print('CPU status',result['status'],'Jupyter',result.get('jupyter'),
+                  'job seconds',round(time.monotonic()-started,1))
             require(result['status']=='pending' and result['digest']==pin and result['visibility']=='private',
                     'probe incomplete; approval blocked')
         finally:
+            original=sys.exc_info()[1]
             if (d/'steps').exists(): print((d/'steps').read_text().strip())
             if (d/'errors').exists():print((d/'errors').read_text()[-400:])
-            local=ctr+['--namespace',ns]
-            refs=sp.check_output(local+['images','list','-q'],text=True).splitlines()
-            ref='lab.local/personal@'+pin
-            if ref in refs:sp.run(local+['images','rm',ref],check=True)
-            sp.run(ctr+['namespaces','rm',ns],check=True)
+            try:
+                cleanup.clean(ns,item['id'],pin)
+                record.unlink(missing_ok=True)
+            except Exception as error:
+                print('Cleanup incomplete',ns,str(error)[:240],file=sys.stderr)
+                if original is None:
+                    raise
         print('PASS runtime probe. Awaiting approval, no workspace started.')
 
 def main():
     lock=(state/'runner.lock').open('a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     require(os.geteuid()!=0,'Run as jay1an after sudo -v')
-    require(sys.argv[1:] in (['--upload'],['--check'],['--probe']),'expected --upload, --check or --probe')
+    require(sys.argv[1:] in (['--upload'],['--check'],['--retry'],['--probe']),'expected --upload, --check, --retry or --probe')
     require(w.a['username']==student and w.a['coder_user_id']==w.b['coder_uuid'],'pilot drift')
     require(shutil.disk_usage(state).free>24<<30,'disk budget')
     with official.open('rb') as f:
