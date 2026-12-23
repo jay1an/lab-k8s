@@ -53,6 +53,8 @@ async function run(){
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
         const sample=key==='disk'&&page.waitForResponse(r=>r.url()===host+'/api/v2/lab/platform/me'&&r.ok())
+        const catalog=['register','versions'].includes(key)&&page.waitForResponse(
+          r=>r.url()===host+'/api/v2/lab/platform/admin/environments'&&r.ok())
         await page.goto(uri,{waitUntil:'domcontentloaded'})
         if(!upstream)await page.locator('main h1').first().waitFor()
         await page.waitForLoadState('networkidle',{timeout:5200}).catch(()=>{})
@@ -220,8 +222,17 @@ async function run(){
           const rows=page.locator('.environment-release')
           await rows.first().waitFor()
           assert.equal(await rows.count(),3)
-          assert.equal(await rows.locator('.release').count(),8)
-          assert.equal(await rows.getByText('当前可创建',{exact:true}).count(),3)
+          // Releases accumulate over time. Verify every version within its
+          // own environment, including the collapsed historical versions.
+          const {items}=await (await catalog).json()
+          assert.equal(items.length,3)
+          for(const [index,environment] of items.entries()){
+            const row=rows.nth(index)
+            assert.equal(await row.locator('h2').innerText(),environment.name)
+            const labels=await row.locator('.release > summary > strong').allTextContents()
+            assert.deepEqual(labels.sort(),environment.versions.map(v=>v.version_label).sort())
+            assert.equal(await row.getByText('当前可创建',{exact:true}).count(),1)
+          }
           if(key==='register'){
             await page.getByRole('button',{name:'新建环境'}).click()
             const dialog=page.getByRole('dialog')
