@@ -17,6 +17,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 场景 | 从页面跟到请求 |
 | --- | --- |
 | 登录、导航、账号变化 | [启动](src/main.tsx) → [路由](src/App.tsx) → [页面框架](src/components/AppShell.tsx) · [会话和数据](src/portal/PortalProvider.tsx) |
+| 第一次跑单卡训练 | [指南](src/pages/GuidePage.tsx)按需载入 [train.py](src/examples/train.py)，复制与下载共用同一份源文件。网盘方式还会核对任务和存储两处授权。见[浏览器下载检查](../../scripts/review/r71/guide.cjs) |
 | 学生等开通、管理员开通 | [概览](src/pages/OverviewPage.tsx) · [开通面板](src/pages/admin/StudentSetupPanel.tsx) → [开通接口](src/api/studentSetup.ts) |
 | 创建、连接、停止工作区 | [新建](src/pages/WorkspaceCreatePage.tsx) · [列表](src/pages/WorkspacesPage.tsx) → [环境目录](src/lib/workspace_catalog.ts) · [Coder 客户端](src/api/coderWorkspaces.ts) |
 | 额度申请和资源 | [可用范围](src/lib/pool_access.ts) · [新申请](src/pages/NewRequestPage.tsx) · [资源页](src/pages/ResourcesPage.tsx) |
