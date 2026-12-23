@@ -11,9 +11,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts/review'))
+from local.scratch import temporary
+
 APP = Path('web/lab-portal')
 BUILD_ENV = {
     'VITE_PORTAL_ENV': 'production',
@@ -49,7 +53,10 @@ def build(revision, destination, expected=None):
         raise FileExistsError(destination)
     clean_env = {k: v for k, v in os.environ.items() if not k.startswith(('VITE_', 'PORTAL_'))}
     clean_env.update(BUILD_ENV, PORTAL_SOURCE_REF=revision, SOURCE_DATE_EPOCH=git('show', '-s', '--format=%ct', revision))
-    with tempfile.TemporaryDirectory(prefix='portal-build-', dir=destination.parent) as tmp:
+    # Keep the large, disposable checkout and node_modules off the etcd disk
+    # on control-01. Only the much smaller output needs an atomic local rename.
+    with temporary('portal-build-') as tmp, tempfile.TemporaryDirectory(
+            prefix='portal-output-', dir=destination.parent) as staging:
         checkout = Path(tmp) / 'src'
         git('worktree', 'add', '--quiet', '--detach', str(checkout), revision)
         try:
@@ -65,10 +72,10 @@ def build(revision, destination, expected=None):
             print('Portal manifest', digest)
             if expected and digest != expected:
                 raise ValueError('unexpected release manifest')
-            shutil.copytree(dist, Path(tmp) / 'output')
+            shutil.copytree(dist, Path(staging) / 'output')
         finally:
             git('worktree', 'remove', str(checkout))
-        (Path(tmp) / 'output').rename(destination)
+        (Path(staging) / 'output').rename(destination)
 
 
 if __name__ == '__main__':
