@@ -1,5 +1,10 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowUpRight, Box, Boxes, CircleHelp, ClipboardPen, Cloud, Cpu, Database, HardDrive, Inbox, KeyRound,
+  Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
+  Server, ShieldCheck, SquareTerminal, Sun, Users, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { usePortal } from '../portal/PortalProvider'
 import { tierLabel } from '../lib/format'
@@ -7,34 +12,8 @@ import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
 import { cloudDriveConfig } from '../lib/cloudDrive'
-import { environmentLabel, IS_IDENTITY, IS_REVIEW } from '../lib/environment'
+import { IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
-
-interface NavItem {
-  to: string
-  label: string
-  end?: boolean
-}
-
-const memberNav: NavItem[] = [
-  { to: '/', label: copy.nav.overview, end: true },
-  { to: '/resources', label: copy.nav.resources },
-  { to: '/workspaces', label: copy.nav.workspaces },
-  { to: '/requests', label: copy.nav.requests },
-  { to: '/grants', label: copy.nav.grants },
-  { to: '/guide', label: copy.nav.guide },
-  { to: '/storage', label: '个人磁盘' },
-
-]
-
-const adminNav: NavItem[] = [
-  { to: '/admin/approvals', label: copy.nav.approvals },
-  { to: '/admin/users', label: copy.nav.users },
-  { to: '/admin/grants', label: copy.nav.adminGrants },
-  { to: '/admin/audit', label: copy.nav.audit },
-  { to: '/admin/image-requests', label: copy.environments.adminTitle },
-  { to: '/admin/environments', label: '环境与版本' },
-]
 
 const personaZh: Record<Persona, string> = {
   basic: '基础成员',
@@ -56,107 +35,175 @@ const scenarioZh: Record<ResourceScenario, string> = {
   stopped: copy.preview.scenarioStopped,
 }
 
-function NavSection({ title, items }: { title: string; items: NavItem[] }) {
+interface NavItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  end?: boolean
+}
+
+const work: NavItem[] = [
+  { to: '/', label: copy.nav.overview, icon: LayoutDashboard, end: true },
+  { to: '/workspaces', label: copy.nav.workspaces, icon: SquareTerminal },
+  { to: '/environments', label: '环境与镜像', icon: Box },
+  { to: '/storage', label: '个人磁盘', icon: HardDrive },
+]
+const quota: NavItem[] = [
+  { to: '/resources', label: copy.nav.resources, icon: Server },
+  { to: '/requests', label: copy.nav.requests, icon: ClipboardPen },
+  { to: '/grants', label: copy.nav.grants, icon: KeyRound },
+]
+const adminNav: NavItem[] = [
+  { to: '/admin/approvals', label: copy.nav.approvals, icon: ListChecks },
+  { to: '/admin/users', label: copy.nav.users, icon: Users },
+  { to: '/admin/grants', label: copy.nav.adminGrants, icon: ShieldCheck },
+  { to: '/admin/audit', label: copy.nav.audit, icon: ScrollText },
+  { to: '/admin/image-requests', label: copy.environments.adminTitle, icon: Inbox },
+  { to: '/admin/environments', label: '环境与版本', icon: Layers },
+]
+const gpuTask: NavItem = { to: '/training', label: 'GPU 任务', icon: Cpu }
+const guide: NavItem = { to: '/guide', label: copy.nav.guide, icon: CircleHelp }
+
+function NavItemLink({ item: { to, icon: Icon, label, end } }: { item: NavItem }) {
   return (
-    <div className="nav-section">
-      <p className="nav-title">{title}</p>
-      <nav aria-label={title}>
-        {items.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `nav-link${isActive ? ' nav-link-active' : ''}`}
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
-    </div>
+    <NavLink to={to} end={end} className={({ isActive }) => 'nav-link' + (isActive ? ' nav-link-active' : '')}>
+      <Icon aria-hidden="true" />{label}
+    </NavLink>
   )
 }
 
-export function AppShell({ children }: { children?: ReactNode }) {
-  const { me, env, startLogout, logoutState } = usePortal()
-  const location = useLocation()
-  const training = useTrainingAccess()
-  const memberItems = training.enabled ? [...memberNav.slice(0,3), { to:'/training',label:'GPU 任务' }, ...memberNav.slice(3)] : memberNav
-  const isAdmin = Boolean(me?.subject.is_admin)
-  const title = routeTitle(location.pathname)
-  const loggingOut = logoutState.status === 'pending'
+function NavSection({ title, items }: { title: string; items: NavItem[] }) {
+  return (
+    <nav aria-label={title} className="nav-section">
+      <p className="nav-title">{title}</p>
+      {items.map(item => <NavItemLink key={item.to} item={item} />)}
+    </nav>
+  )
+}
+
+function NavExternal({ href, icon: Icon, label, newTab }: { href: string; icon: LucideIcon; label: string; newTab?: boolean }) {
+  return <a className="nav-link" href={href} target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined}>
+    <Icon aria-hidden="true" />{label}<ArrowUpRight className="exit-arrow" aria-hidden="true" />
+  </a>
+}
+
+type Scheme = 'auto' | 'light' | 'dark'
+function ThemeButton() {
+  const [scheme, setScheme] = useState<Scheme>(() => {
+    try {
+      const value = localStorage.getItem('lab-portal.theme')
+      if (value === 'dark' || value === 'light') return value
+    } catch { /* browser storage is optional */ }
+    return 'auto'
+  })
+  useEffect(() => {
+    const system = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const apply = () => {
+      document.documentElement.dataset.theme = scheme === 'auto' ? (system?.matches ? 'dark' : 'light') : scheme
+    }
+    apply()
+    system?.addEventListener?.('change', apply)
+    try { localStorage.setItem('lab-portal.theme', scheme) } catch { /* session only */ }
+    return () => system?.removeEventListener?.('change', apply)
+  }, [scheme])
+  const label = { auto:'跟随系统', light:'浅色', dark:'深色' }
+  const Icon = { auto: Monitor, light: Sun, dark: Moon }[scheme]
+  const next = ({ auto:'light', light:'dark', dark:'auto' } as const)[scheme]
+  const title = '当前' + label[scheme] + '，切换至' + label[next]
+  return <button type="button" className="shell-icon" title={title} aria-label={title} onClick={() => setScheme(next)}>
+    <Icon aria-hidden="true" />
+  </button>
+}
+
+function Brand() {
+  return <Link to="/" className="brand">
+    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
+      <path d="M3 6.5 15.5 1v6.5L3 13zm14.5 2L29 3.5V10l-11.5 5zm-14.5 7 12.5-5.6v6.6L3 22zm14.5 2L29 12.4V19l-11.5 5zM3 24.4l12.5-5.5v6.6L3 31z" />
+    </svg>
+    <strong>{copy.app.name}</strong>
+  </Link>
+}
+
+function Sidebar() {
+  const { me, startLogout, logoutState } = usePortal()
+  const { enabled } = useTrainingAccess()
   const cloud = cloudDriveConfig()
+  const loggingOut = logoutState.status === 'pending'
+  const display = me?.subject.display_name || me?.subject.username || ''
+  return <>
+    <div className="sidebar-scroll">
+      <nav className="nav-section" aria-label="工作台">
+        {[...work.slice(0,2), ...enabled ? [gpuTask] : [], ...work.slice(2)].map(item => <NavItemLink key={item.to} item={item} />)}
+      </nav>
+      <NavSection title="计算资源" items={quota} />
+      {me?.subject.is_admin && <NavSection title={copy.nav.admin} items={adminNav} />}
+      {cloud.enabled ? <nav className="nav-section" aria-label="Nextcloud 网盘">
+        <p className="nav-title">Nextcloud 网盘</p>
+        <NavExternal href={cloud.url} icon={Cloud} label="打开 Nextcloud 网盘" newTab />
+        <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />
+        <NavExternal href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} icon={Boxes} label="公共模型" newTab />
+      </nav> : null}
+      <nav className="nav-section" aria-label={copy.nav.coder}>
+        <p className="nav-title">{copy.nav.coder}</p>
+        <NavExternal href="/workspaces" icon={PanelsTopLeft} label={copy.nav.coderWorkspaces} />
+        <NavExternal href="/templates" icon={LayoutTemplate} label={copy.nav.templates} />
+      </nav>
+    </div>
+    <div className="sidebar-footer">
+      <NavItemLink item={guide} />
+      {me ? <div className="identity-chip">
+        <span className="avatar" aria-hidden="true">{initials(display)}</span>
+        <span className="identity-text">
+          <strong title={display}>{display}</strong>
+          <span className="muted small">{me.subject.is_admin ? '平台管理员' : tierLabel(me.subject.tier)}</span>
+        </span>
+        <button type="button" className="shell-icon" title={copy.app.logout} onClick={startLogout} disabled={loggingOut}
+          aria-label={loggingOut ? copy.app.loggingOut : copy.app.logout}><LogOut aria-hidden="true" /></button>
+      </div> : null}
+    </div>
+  </>
+}
 
-
+export function AppShell({ children }: { children?: ReactNode }) {
+  const { env } = usePortal()
+  const location = useLocation()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const compact = useSyncExternalStore(watchWidth, compactWidth, () => false)
+  const active = [...work, gpuTask, ...quota, ...adminNav, guide].find(item => item.to === location.pathname ||
+    (item.to !== '/' && location.pathname.startsWith(item.to + '/')))
+  const title = active?.label || copy.app.name
+  useEffect(() => {
+    document.title = title === copy.app.name ? title : title + ' · ' + copy.app.name
+    if (dialog.current?.open) dialog.current.close()
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0
+  }, [location.pathname, title])
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            实
-          </span>
-          <span>
-            <strong>{copy.app.name}</strong>
-            <span className="brand-sub">{copy.app.pilot}</span>
-          </span>
-        </div>
-
-        <NavSection title={copy.nav.member} items={memberItems} />
-        {isAdmin ? <NavSection title={copy.nav.admin} items={adminNav} /> : null}
-
-        {cloud.enabled ? (
-          <div className="nav-section">
-            <p className="nav-title">Nextcloud 网盘</p>
-            <a className="nav-link nav-link-external" href={cloud.url} target="_blank" rel="noopener noreferrer">
-              打开 Nextcloud 网盘 <span aria-hidden="true">↗</span>
-            </a>
-            <a className="nav-link nav-link-external" href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} target="_blank" rel="noopener noreferrer">公共数据集 <span aria-hidden="true">↗</span></a>
-            <a className="nav-link nav-link-external" href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} target="_blank" rel="noopener noreferrer">公共模型 <span aria-hidden="true">↗</span></a>
-            {cloud.libraryEnabled ? <p className="nav-hint">Nextcloud 网盘使用同一实验室账号；与工作区个人盘不同。</p> : <p className="nav-hint">公共库直达已关闭；请在 Nextcloud 网盘内浏览有权限的目录。权限以网盘实际授权为准。</p>}
-          </div>
-        ) : null}
-
-        <div className="nav-section">
-          <p className="nav-title">{copy.nav.coder}</p>
-          <a className="nav-link nav-link-external" href="/workspaces">
-            {copy.nav.coderWorkspaces} <span aria-hidden="true">↗</span>
-          </a>
-          <a className="nav-link nav-link-external" href="/templates">
-            {copy.nav.templates} <span aria-hidden="true">↗</span>
-          </a>
-          <p className="nav-hint">{copy.nav.coderHint}</p>
-        </div>
-
-        <div className="sidebar-footer">
-          {me ? (
-            <div className="identity-chip">
-              <span className="avatar" aria-hidden="true">
-                {initials(me.subject.display_name ?? me.subject.username)}
-              </span>
-              <span className="identity-text">
-                <strong>{me.subject.display_name ?? me.subject.username}</strong>
-                <span className="muted small">
-                  {tierLabel(me.subject.tier)}
-                  {me.subject.is_admin ? ' · 平台管理员' : ''}
-                </span>
-              </span>
+      <a className="skip-nav" href="#main">跳到正文</a>
+      {compact ? <>
+        <header className="compact-bar">
+          <button type="button" className="shell-icon" onClick={() => dialog.current?.showModal()}
+            aria-label="打开导航" aria-haspopup="dialog"><Menu aria-hidden="true" /></button>
+          <Brand /><ThemeButton />
+        </header>
+        <dialog className="mobile-nav" aria-label="导航" ref={dialog}
+          onClick={event => {
+            if ((event.target as Element).closest('a')) dialog.current?.close()
+            if (event.target === dialog.current && event.clientX > event.currentTarget.getBoundingClientRect().right) dialog.current?.close()
+          }}>
+          <div className="sidebar">
+            <div className="sidebar-top"><Brand />
+              <button type="button" className="shell-icon" aria-label="关闭导航" onClick={() => dialog.current?.close()}><X aria-hidden="true" /></button>
             </div>
-          ) : null}
-          {me ? (
-            <button className="btn btn-secondary logout-button" type="button" onClick={startLogout} disabled={loggingOut}>
-              {loggingOut ? copy.app.loggingOut : copy.app.logout}
-            </button>
-          ) : null}
-          <p className="sidebar-meta">
-            {copy.app.version}
-            <br />
-            {env.mode === 'fixture' ? copy.app.disconnected : copy.app.connected}
-            <br />
-            {environmentLabel()} · {title}
-          </p>
-        </div>
-      </aside>
+            <Sidebar />
+          </div>
+        </dialog>
+      </> : <aside className="sidebar">
+        <div className="sidebar-top"><Brand /><ThemeButton /></div>
+        <Sidebar />
+      </aside>}
 
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1}>
         {IS_IDENTITY ? (
           <div className="preview-banner" role="status">
             <strong>{copy.app.identityBannerTitle}</strong> {copy.app.identityBannerBody}
@@ -194,18 +241,13 @@ function initials(name: string): string {
   return (parts[0]?.[0] ?? '?').toUpperCase() + (parts[1]?.[0]?.toUpperCase() ?? '')
 }
 
-function routeTitle(pathname: string): string {
-  if (pathname.startsWith('/admin/approvals')) return copy.nav.approvals
-  if (pathname.startsWith('/admin/users')) return copy.nav.users
-  if (pathname.startsWith('/admin/grants')) return copy.nav.adminGrants
-  if (pathname.startsWith('/admin/audit')) return copy.nav.audit
-  if (pathname.startsWith('/admin')) return copy.nav.admin
-  if (pathname.startsWith('/resources')) return copy.nav.resources
-  if (pathname.startsWith('/workspaces')) return copy.nav.workspaces
-  if (pathname.startsWith('/training')) return 'GPU 任务'
-  if (pathname.startsWith('/guide')) return copy.nav.guide
-  if (pathname.startsWith('/requests')) return copy.nav.requests
-  if (pathname.startsWith('/grants')) return copy.nav.grants
-  if (pathname.startsWith('/storage') || pathname.startsWith('/ssd')) return '个人磁盘'
-  return copy.nav.overview
+function compactWidth() {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches
+}
+
+function watchWidth(change: () => void) {
+  if (typeof window.matchMedia !== 'function') return () => {}
+  const query = window.matchMedia('(max-width: 900px)')
+  query.addEventListener?.('change', change)
+  return () => query.removeEventListener?.('change', change)
 }
