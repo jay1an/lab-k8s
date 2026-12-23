@@ -1,110 +1,172 @@
-import { useState } from "react";
-import { Alert, EmptyState, ErrorState, Field, PageHeader, Pill, Section, Skeleton } from "../../components/ui";
-import { useAsync } from "../../hooks/useAsync";
-import { usePortal } from "../../portal/PortalProvider";
-import { r15Client } from "../../api/r15-adapter";
-import type { Environment, EnvironmentVersion } from "../../api/environments";
+import { useState } from 'react'
+import { ChevronDown, Cpu, Gpu, Plus, RefreshCw } from 'lucide-react'
+import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Skeleton, type Tone } from '../../components/ui'
+import { useAsync } from '../../hooks/useAsync'
+import { usePortal } from '../../portal/PortalProvider'
+import { r15Client } from '../../api/r15-adapter'
+import type { Environment, EnvironmentVersion, EnvironmentVersionStatus, WorkspaceImage } from '../../api/environments'
+import { currentBuild, tools, useOfficialImages } from '../../hooks/useOfficialImages'
+import { useActivityRefresh } from '../../components/ActivityList'
+import { formatDateTime } from '../../lib/format'
+import { refreshPortalData } from '../../lib/refresh'
+import { NewEnvironment, RegisterVersion, publicationReady, useEnvironmentChange } from './EnvironmentEditor'
+import '../overview.css'
+import './admin.css'
+
+const states:Record<EnvironmentVersionStatus,[string,Tone]> = {
+  draft:['草稿','neutral'],testing:['测试中','info'],published:['已发布','success'],
+  deprecated:['已弃用','warning'],revoked:['已撤销','danger'],
+}
+const names = {publish:'发布',deprecated:'弃用',revoked:'撤销'}
+type Action = keyof typeof names
+type Target = {env:Environment;version:EnvironmentVersion;action:Action}
+const active = (v:EnvironmentVersion,list:WorkspaceImage[]) => list.some(img=>currentBuild(v,img))
+
+function ChangeStatus({target,current,live,close}:{
+  target: Target
+  current: boolean
+  live: boolean
+  close: (message?:string)=>void
+}) {
+  const {api} = usePortal()
+  const change = useEnvironmentChange(close)
+  const [reason,setReason] = useState('')
+  const {env,version,action} = target
+  const text = names[action]
+  const blocked = !current || change.busy || !reason.trim()
+  function submit() {
+    if (blocked) return
+    const client = r15Client(api)
+    const key = crypto.randomUUID()
+    void change.save(async()=>{
+      const v = action==='publish'
+        ? await client.adminPublish(env.environment_id,version.version_id,reason.trim(),key)
+        : await client.adminStatus(env.environment_id,version.version_id,action,reason.trim(),key)
+      return v.environment_id===env.environment_id && v.version_id===version.version_id &&
+        v.status===(action==='publish' ? 'published' : action)
+    },'已'+text+' '+env.name+' · '+version.version_label)
+  }
+  return <Modal title={text+'版本'} description={env.name+' · '+version.version_label} onClose={change.cancel} footer={<>
+    <button className="btn btn-ghost" onClick={change.cancel} disabled={change.busy}>取消</button>
+    <button className={action==='publish' ? 'btn btn-primary' : 'btn btn-danger'} disabled={blocked}
+      onClick={submit}>{change.busy ? '处理中…' : '确认'+text}</button>
+  </>}>
+    <div className="decision-body">
+      {!current && <Alert tone="warning" title="版本状态已变化">请返回列表重新查看。</Alert>}
+      {action==='publish' ? <p>发布后，系统会核对当前模板和镜像，再决定是否显示创建入口。</p>
+        : <Alert tone="warning" title={live ? '当前创建入口正在使用这个版本' : '修改版本状态'}>
+          {live ? '此操作会影响新建和重启。' : ''}运行中的工作区会继续运行。{action==='revoked' ? '撤销后不能重新发布此版本。' : '弃用后不能恢复为已发布。'}
+        </Alert>}
+      {version.image_ref && <p className="mono small decision-purpose">{version.image_ref}</p>}
+      <Field label="操作理由" required>
+        <textarea value={reason} onChange={e=>setReason(e.target.value)} rows={3} maxLength={2000} disabled={change.busy}/>
+      </Field>
+      {change.failure}
+    </div>
+  </Modal>
+}
+
+function Release({v,live,choose}:{v:EnvironmentVersion;live:boolean;choose:(action:Action)=>void}) {
+  const [status,tone] = states[v.status] ?? ['状态未知','neutral']
+  const canPublish = v.status==='draft' || v.status==='testing'
+  const details = [
+    ['发布时间',v.published_at && formatDateTime(v.published_at)], ['环境 ID',v.environment_id], ['版本 ID',v.version_id],
+    ['镜像',v.image_ref], ['模板 ID',v.coder_template_id], ['模板版本',v.coder_template_version_id],
+    ['构建记录',v.build_evidence], ['启动验证',v.verification_evidence], ['变更说明',v.status_reason],
+  ].filter(([,value])=>value)
+  return <details className="release">
+    <summary>
+      <strong>{v.version_label}</strong>
+      <span className="release-tools">{tools(v) || (v.published_at ? formatDateTime(v.published_at) : '')}</span>
+      <Pill tone={live ? 'info' : tone}>{live ? '当前可创建' : status}</Pill>
+      <ChevronDown aria-hidden="true"/>
+    </summary>
+    <div className="release-body">
+      <dl className="audit-info">
+        {details.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
+        {v.creation_options?.map(o=><div key={o.template_slug+'/'+o.pool}>
+          <dt>环境入口</dt><dd>{o.template_slug} · {o.coder_environment_value}{o.max_gpu_cards ? ' · 最多 '+o.max_gpu_cards+' 张卡' : ''}</dd>
+        </div>)}
+      </dl>
+      {canPublish && !publicationReady(v) && <p className="muted small">发布资料不完整，请核对镜像、模板和验证记录后重新登记。</p>}
+      <div className="review-actions">
+        {canPublish && publicationReady(v) && <button className="btn btn-small btn-primary" onClick={()=>choose('publish')}>发布</button>}
+        {v.status==='published' && <button className="btn btn-small btn-secondary" onClick={()=>choose('deprecated')}>弃用</button>}
+        {(v.status==='published' || v.status==='deprecated') &&
+          <button className="btn btn-small btn-ghost" onClick={()=>choose('revoked')}>撤销</button>}
+      </div>
+    </div>
+  </details>
+}
 
 export function AdminEnvironmentsPage() {
-  const { api } = usePortal();
-  const client = r15Client(api);
-  const state = useAsync(() => client.adminListEnvironments(), []);
-  const [error, setError] = useState<unknown>(null);
-  const [envId, setEnvId] = useState("");
-  const [name, setName] = useState("");
-  const [series, setSeries] = useState("cpu-dev");
-  const [description, setDescription] = useState("");
-  const [selected, setSelected] = useState("");
-  const [versionLabel, setVersionLabel] = useState("");
-  const [imageRef, setImageRef] = useState("");
-  const [python, setPython] = useState("");
-  const [cuda, setCuda] = useState("");
-  const [pytorch, setPytorch] = useState("");
-  const [ide, setIde] = useState("");
-  const [buildEvidence, setBuildEvidence] = useState("");
-  const [verifyEvidence, setVerifyEvidence] = useState("");
-  const [templateId, setTemplateId] = useState("");
-  const [templateVersionId, setTemplateVersionId] = useState("");
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-
-  const run = async (fn: () => Promise<unknown>, reset?: () => void) => {
-    setBusy(true); setError(null);
-    try { await fn(); reset?.(); state.reload(); } catch (failure) { setError(failure); } finally { setBusy(false); }
-  };
-
-  return (
-    <>
-      <PageHeader title="环境与版本管理" description="仅 Lab 管理员；人工登记不可变版本，发布前必须有真实构建/启动证据与 Coder 模板绑定。" />
-      {error ? <ErrorState error={error} compact /> : null}
-      <Section title="新建环境" description="环境 ID 为稳定标识；同一环境下的版本不可变。">
-        <div className="form-grid">
-          <Field label="环境 ID" required><input value={envId} onChange={(e) => setEnvId(e.target.value)} placeholder="cpu-dev" /></Field>
-          <Field label="中文名称" required><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="系列" required>
-            <select value={series} onChange={(e) => setSeries(e.target.value)}>
-              <option value="cpu-dev">cpu-dev</option><option value="cuda-dev">cuda-dev</option><option value="pytorch-gpu">pytorch-gpu</option>
-            </select>
-          </Field>
-          <Field label="说明"><input value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-        </div>
-        <div className="form-actions">
-          <button type="button" className="btn btn-primary" disabled={busy || !envId.trim() || !name.trim()} onClick={() => run(() => client.adminCreateEnvironment({ environment_id: envId.trim(), name: name.trim(), series, description: description.trim() || undefined }, crypto.randomUUID()), () => { setEnvId(""); setName(""); setDescription(""); })}>创建环境</button>
-        </div>
-      </Section>
-
-      <Section title="登记新版本" description="draft/testing 阶段可先不填镜像；publish 需绑定已构建摘要与模板版本。">
-        <div className="form-grid">
-          <Field label="环境" required>
-            <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-              <option value="">选择环境</option>
-              {state.data?.items.map((environment) => <option key={environment.environment_id} value={environment.environment_id}>{environment.name}</option>)}
-            </select>
-          </Field>
-          <Field label="版本标签" required><input value={versionLabel} onChange={(e) => setVersionLabel(e.target.value)} placeholder="2026.11-r1" /></Field>
-          <Field label="镜像 digest（可后填）"><input value={imageRef} onChange={(e) => setImageRef(e.target.value)} placeholder="registry/...@sha256:..." /></Field>
-          <Field label="Python"><input value={python} onChange={(e) => setPython(e.target.value)} /></Field>
-          <Field label="CUDA"><input value={cuda} onChange={(e) => setCuda(e.target.value)} /></Field>
-          <Field label="PyTorch"><input value={pytorch} onChange={(e) => setPytorch(e.target.value)} /></Field>
-          <Field label="IDE 版本"><input value={ide} onChange={(e) => setIde(e.target.value)} /></Field>
-          <Field label="构建证据"><input value={buildEvidence} onChange={(e) => setBuildEvidence(e.target.value)} /></Field>
-          <Field label="启动验证证据"><input value={verifyEvidence} onChange={(e) => setVerifyEvidence(e.target.value)} /></Field>
-          <Field label="Coder 模板 ID"><input value={templateId} onChange={(e) => setTemplateId(e.target.value)} /></Field>
-          <Field label="Coder 模板版本 ID"><input value={templateVersionId} onChange={(e) => setTemplateVersionId(e.target.value)} /></Field>
-        </div>
-        <div className="form-actions">
-          <button type="button" className="btn btn-primary" disabled={busy || !selected || !versionLabel.trim()} onClick={() => run(() => client.adminCreateVersion(selected, { version_label: versionLabel.trim(), image_ref: imageRef.trim() || undefined, python_version: python.trim() || undefined, cuda_version: cuda.trim() || undefined, pytorch_version: pytorch.trim() || undefined, ide_version: ide.trim() || undefined, build_evidence: buildEvidence.trim() || undefined, verification_evidence: verifyEvidence.trim() || undefined, coder_template_id: templateId.trim() || undefined, coder_template_version_id: templateVersionId.trim() || undefined }, crypto.randomUUID()), () => setVersionLabel(""))}>登记版本</button>
-        </div>
-      </Section>
-
-      <Section title="版本生命周期" description="发布前校验真实证据；弃用/撤销不删除镜像，也不自动替换运行中的工作区。">
-        {state.loading ? <Skeleton lines={4} /> : null}
-        {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-        {state.data?.items.length === 0 ? <EmptyState title="还没有环境" hint="先创建环境并登记版本。" /> : null}
-        {state.data?.items.map((environment: Environment) => (
-          <article className="node-card" key={environment.environment_id}>
-            <header className="node-head"><div><h3>{environment.name}</h3><p className="muted small">{environment.environment_id} · {environment.series}</p></div></header>
-            {environment.versions.length === 0 ? <p className="muted">暂无版本。</p> : environment.versions.map((version: EnvironmentVersion) => (
-              <div key={version.version_id} className="form-actions">
-                <strong>{version.version_label}</strong>
-                <Pill tone={version.status === "published" ? "success" : version.status === "revoked" ? "danger" : "neutral"}>{version.status}</Pill>
-                <span className="muted small">Python {version.python_version ?? "—"} · CUDA {version.cuda_version ?? "—"} · PyTorch {version.pytorch_version ?? "—"}</span>
-                <input value={reasons[version.version_id] ?? ""} onChange={(e) => setReasons((prev) => ({ ...prev, [version.version_id]: e.target.value }))} placeholder="操作理由（发布/弃用/撤销必填）" maxLength={2000} />
-                {version.status !== "published" && version.status !== "revoked" ? (
-                  <button type="button" className="btn btn-small btn-primary" disabled={busy || !(reasons[version.version_id] ?? "").trim()} onClick={() => run(() => client.adminPublish(environment.environment_id, version.version_id, reasons[version.version_id], crypto.randomUUID()))}>发布</button>
-                ) : null}
-                {version.status === "published" ? (
-                  <button type="button" className="btn btn-small btn-secondary" disabled={busy || !(reasons[version.version_id] ?? "").trim()} onClick={() => run(() => client.adminStatus(environment.environment_id, version.version_id, "deprecated", reasons[version.version_id], crypto.randomUUID()))}>弃用</button>
-                ) : null}
-                {version.status !== "revoked" ? (
-                  <button type="button" className="btn btn-small btn-ghost" disabled={busy || !(reasons[version.version_id] ?? "").trim()} onClick={() => run(() => client.adminStatus(environment.environment_id, version.version_id, "revoked", reasons[version.version_id], crypto.randomUUID()))}>撤销</button>
-                ) : null}
-              </div>
-            ))}
-          </article>
-        ))}
-      </Section>
-      <Alert tone="info" title="人工处理">发布不会自动构建镜像；撤销只阻止新建/重启，既有运行进程由管理员协调。</Alert>
-    </>
-  );
+  const {api,me} = usePortal()
+  const owner=me?.subject.coder_user_id
+  const query = useAsync(()=>r15Client(api).adminListEnvironments(),[api,owner],owner)
+  const images = useOfficialImages()
+  useActivityRefresh(query.reload)
+  useActivityRefresh(images.reload)
+  const [create,setCreate] = useState(false)
+  const [register,setRegister] = useState<string>()
+  const [target,setTarget] = useState<Target>()
+  const [notice,setNotice] = useState('')
+  const rows = query.error ? [] : query.data?.items ?? []
+  const currentImages = !images.error && images.data ? images.data : []
+  const lookup = (id:string) => rows.find(item=>item.environment_id===id)
+  const selected = register && lookup(register)
+  function close(message?:string) {
+    setCreate(false)
+    setRegister(undefined)
+    setTarget(undefined)
+    if (message) {
+      setNotice(message)
+      refreshPortalData()
+    }
+  }
+  return <div className="desk manage">
+    <PageHeader title="环境与版本" actions={<>
+      <button className="btn btn-ghost" onClick={refreshPortalData}><RefreshCw/>刷新</button>
+      <button className="btn btn-primary" onClick={()=>{setNotice('');setCreate(true)}} disabled={!query.data || !!query.error}>
+        <Plus/>新建环境
+      </button>
+    </>}/>
+    {notice && <Alert tone="success" title={notice}/>}
+    {query.loading && !query.data && <Skeleton lines={4}/>}
+    {query.error ? <ErrorState error={query.error} onRetry={query.reload}/> : null}
+    {images.error ? <ErrorState compact error={images.error} onRetry={images.reload}/> : null}
+    {!query.error && query.data && !rows.length && <EmptyState title="还没有环境"/>}
+    <div className="release-list">
+      {rows.map(env=>{
+        const versions = [...(env.versions || [])].sort((a,b)=>String(b.published_at || b.created_at || '').localeCompare(
+          String(a.published_at || a.created_at || '')))
+        const live = versions.filter(v=>active(v,currentImages))
+        const recent = versions.filter(v=>v.status==='draft' || v.status==='testing')
+        const history = versions.filter(v=>!recent.includes(v) && !live.includes(v))
+        const Icon=env.series==='cpu-dev'?Cpu:Gpu
+        const render=(v:EnvironmentVersion)=><Release key={v.version_id} v={v} live={live.includes(v)}
+          choose={action=>{setTarget({env,version:v,action});setNotice('')}}/>
+        return <article className="desk-panel environment-release" key={env.environment_id}>
+          <header>
+            <span className="desk-glyph"><Icon/></span>
+            <div><h2>{env.name}</h2><p>{versions.length ? versions.length+' 个版本' : env.environment_id}</p></div>
+            <button className="btn btn-secondary btn-small" onClick={()=>{setNotice('');setRegister(env.environment_id)}}>
+              登记新版本
+            </button>
+          </header>
+          {live.map(render)}
+          {recent.map(render)}
+          {!versions.length && <p className="muted">还没有登记版本</p>}
+          {!!history.length && <details className="release-history">
+            <summary>{live.length ? '其他版本' : '已登记版本'} · {history.length}</summary>
+            {history.map(render)}
+          </details>}
+        </article>
+      })}
+    </div>
+    {create && <NewEnvironment items={rows} close={close}/>}
+    {selected && <RegisterVersion env={selected} close={close}/>}
+    {target && <ChangeStatus target={target} close={close}
+      live={active(target.version,currentImages)}
+      current={!!lookup(target.env.environment_id)?.versions?.some(v=>v.version_id===target.version.version_id && v.status===target.version.status)}/>}
+  </div>
 }

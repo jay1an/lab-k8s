@@ -37,9 +37,9 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest','useredit','history','grantadmin'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest','useredit','history','grantadmin','register'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({grantadmin:'admin/grants',history:'admin/audit',useredit:'admin/users',cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({register:'admin/environments',grantadmin:'admin/grants',history:'admin/audit',useredit:'admin/users',cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
@@ -131,6 +131,45 @@ async function run(){
           await page.waitForLoadState('networkidle',{timeout:3000}).catch(()=>{})
           assert.equal(await page.getByLabel(/个人磁盘容量/).inputValue(),'1')
           console.log('PASS account state, search and limits without changing settings')
+        }
+        if(key==='register'||key==='versions'){
+          assert.equal(user,'admin')
+          const rows=page.locator('.environment-release')
+          await rows.first().waitFor()
+          assert.equal(await rows.count(),3)
+          assert.equal(await rows.locator('.release').count(),8)
+          assert.equal(await rows.getByText('当前可创建',{exact:true}).count(),3)
+          if(key==='register'){
+            await page.getByRole('button',{name:'新建环境'}).click()
+            const dialog=page.getByRole('dialog')
+            await dialog.getByLabel('环境名称').pressSequentially('r59')
+            assert.equal(await dialog.getByLabel('环境名称').inputValue(),'r59')
+            await dialog.getByLabel('环境 ID').fill('cpu-dev-diagnostics-r26')
+            await dialog.getByText('这个环境 ID 已被使用',{exact:true}).waitFor()
+            await page.keyboard.press('Escape')
+            for(const index of [0,2]){
+              const row=rows.nth(index)
+              const version=row.locator('.release').first()
+              await version.locator('summary').click()
+              const info=await version.locator('.audit-info > div').filter({has:page.getByText('模板版本',{exact:true})}).locator('dd').innerText()
+              await version.getByRole('button',{name:'弃用',exact:true}).click()
+              await dialog.getByText('当前创建入口正在使用这个版本').waitFor()
+              assert(await dialog.getByRole('button',{name:'确认弃用'}).isDisabled())
+              await dialog.getByRole('button',{name:'取消'}).click()
+              await version.locator('summary').click()
+              await row.getByRole('button',{name:'登记新版本'}).click()
+              await dialog.getByLabel('Coder 模板版本 ID').fill(info)
+              await dialog.getByRole('button',{name:'核对模板'}).click()
+              await dialog.getByText(/当前模板版本/).waitFor()
+              assert.equal(await dialog.getByLabel('环境参数').inputValue(),index?'gpu-t4-pytorch-r33':'cpu-dev-diagnostics-r26')
+              assert.equal(await dialog.getByLabel('最多使用显卡').inputValue(),index?'2':'0')
+              assert(await dialog.getByRole('button',{name:'登记版本',exact:true}).isDisabled())
+              if(index)assert.equal(await dialog.getByLabel('显卡型号').inputValue(),'tesla-t4-16gb')
+              else await dialog.getByRole('button',{name:'取消'}).click()
+            }
+            assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+            console.log('PASS duplicate environment, cancel deprecation, CPU and GPU template prefill, no writes')
+          }
         }
         if(key==='history'){
           const rows=page.locator('.audit-events details')

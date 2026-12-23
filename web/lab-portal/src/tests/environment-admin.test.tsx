@@ -90,3 +90,120 @@ describe('镜像需求',()=>{
     await waitFor(()=>expect(state.api.adminProgressImageRequest).toHaveBeenCalledWith('r2','building','依赖源已恢复',null,expect.any(String)))
   })
 })
+
+const template='11111111-1111-4111-8111-111111111111'
+const digest='registry.lab.internal/course/python@sha256:'+'a'.repeat(64)
+function stubVersion(invalid=false) {
+  const read=vi.fn(async(input:string)=>{
+    const data=input.endsWith('/rich-parameters') ? [
+      {name:'environment',options:[{value:'py3'}]},
+      {name:'gpu_count',options:[{value:'0'}]},
+    ] : input.startsWith('/api/v2/templates/') ? {id:template,name:'lab-cpu',active_version_id:templateVersion}
+      : {id:templateVersion,template_id:template,archived:invalid,job:{status:'succeeded'}}
+    return new Response(JSON.stringify(data),{status:200})
+  })
+  vi.stubGlobal('fetch',read)
+  return read
+}
+describe('环境版本管理',()=>{
+  beforeEach(()=>{
+    window.history.replaceState({},'','/lab/admin/environments')
+    Object.assign(state.api,{
+      adminCreateEnvironment:vi.fn(async(body)=>({...body,versions:[]})),
+      adminCreateEnvironmentVersion:vi.fn(async(id,body)=>({...body,environment_id:id,status:'draft'})),
+      adminSetEnvironmentVersionStatus:vi.fn(async(_,id,status)=>({...current,version_id:id,status})),
+      adminPublishEnvironmentVersion:vi.fn(async(_,id)=>({...current,version_id:id})),
+    })
+  })
+  afterEach(()=>vi.unstubAllGlobals())
+  it('分清创建入口、历史发布与旧草稿，取消弃用后不更新状态',async()=>{
+    render(<App/>)
+    const live=(await screen.findByText('当前可创建')).closest('details')!
+    expect(live).toHaveTextContent('v3')
+    expect(screen.getByText('v2').closest('details')).toHaveTextContent('已发布')
+    expect(screen.getByText('v4').closest('details')).toHaveTextContent('发布资料不完整')
+    expect(within(screen.getByText('v4').closest('details')!).queryByRole('button')).not.toBeInTheDocument()
+    fireEvent.click(live.querySelector('summary')!)
+    fireEvent.click(within(live).getByRole('button',{name:'弃用'}))
+    expect(screen.getByText('当前创建入口正在使用这个版本')).toBeInTheDocument()
+    expect(screen.getByRole('button',{name:'确认弃用'})).toBeDisabled()
+    click('取消')
+    expect(state.api.adminSetEnvironmentVersionStatus).not.toHaveBeenCalled()
+    fireEvent.click(within(live).getByRole('button',{name:'撤销'}))
+    fill(/操作理由/,' 回退到旧环境 ')
+    click('确认撤销')
+    await waitFor(()=>expect(state.api.adminSetEnvironmentVersionStatus).toHaveBeenCalledWith('cpu-dev','b1','revoked','回退到旧环境',expect.any(String)))
+  })
+  it('完整草稿可以单独确认发布，弃用后只能撤销',async()=>{
+    const draft={...current,status:'draft',image_ref:digest,coder_template_id:template,build_evidence:'build #1',verification_evidence:'lab #2'}
+    state.api.adminListEnvironments=vi.fn(async()=>({items:[{...catalog,versions:[draft,{...current,version_id:'b0',version_label:'v1',status:'deprecated'}]}]}))
+    render(<App/>)
+    const v=(await screen.findByText('草稿')).closest('details')!
+    fireEvent.click(v.querySelector('summary')!)
+    fireEvent.click(within(v).getByRole('button',{name:'发布'}))
+    expect(screen.getByRole('button',{name:'确认发布'})).toBeDisabled()
+    fill(/操作理由/,'已验证')
+    click('确认发布')
+    await waitFor(()=>expect(state.api.adminPublishEnvironmentVersion).toHaveBeenCalledWith('cpu-dev','b1','已验证',expect.any(String)))
+    expect(screen.getByText('v1').closest('details')).not.toHaveTextContent('发布')
+  })
+  it('不发送格式错误、重复 ID 或服务端长度超限的名称',async()=>{
+    render(<App/>)
+    await screen.findByText('当前可创建')
+    click('新建环境')
+    const button=screen.getByRole('button',{name:'创建环境'})
+    fill(/环境名称/,'新环境')
+    for(const id of ['cpu-dev','Bad id','a','a@b']){
+      fill(/环境 ID/,id)
+      expect(button).toBeDisabled()
+    }
+    fill(/环境 ID/,'cpu-new')
+    fill(/环境名称/,'长'.repeat(75))
+    expect(button).toBeDisabled()
+    fill(/环境名称/,' 参考环境 ')
+    fireEvent.click(button)
+    await waitFor(()=>expect(state.api.adminCreateEnvironment).toHaveBeenCalledWith(
+      {environment_id:'cpu-new',name:'参考环境',series:'cpu-dev',description:undefined},expect.any(String)))
+  })
+  it('不可变记录要求固定镜像、真实模板绑定和两项记录。修改版本会撤销上次匹配',async()=>{
+    const read=stubVersion()
+    render(<App/>)
+    fireEvent.click(await screen.findByRole('button',{name:'登记新版本'}))
+    const submit=screen.getByRole('button',{name:'登记版本'})
+    fill(/版本标签/,'v5')
+    fill(/镜像完整地址/,'registry.lab.internal/course/python:latest')
+    fill(/Coder 模板版本 ID/,templateVersion)
+    click('核对模板')
+    await screen.findByText(/当前模板版本/)
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(submit).toBeDisabled()
+    fill(/构建记录/,'build #1')
+    fill(/启动验证记录/,'lab #2')
+    expect(submit).toBeDisabled()
+    fill(/镜像完整地址/,digest)
+    expect(submit).toBeEnabled()
+    fill(/Coder 模板版本 ID/,'bad')
+    expect(submit).toBeDisabled()
+    fill(/Coder 模板版本 ID/,templateVersion)
+    click('核对模板')
+    await screen.findByText(/当前模板版本/)
+    fireEvent.click(submit)
+    fireEvent.click(submit)
+    await waitFor(()=>expect(state.api.adminCreateEnvironmentVersion).toHaveBeenCalledTimes(1))
+    expect(state.api.adminCreateEnvironmentVersion).toHaveBeenCalledWith('cpu-dev',{
+      version_label:'v5',image_ref:digest,coder_template_id:template,coder_template_version_id:templateVersion,
+      creation_options:[mapping],build_evidence:'build #1',verification_evidence:'lab #2',
+    },expect.any(String))
+    expect(state.api.adminPublishEnvironmentVersion).not.toHaveBeenCalled()
+  })
+  it('已归档的模板版本不能登记',async()=>{
+    const read=stubVersion(true)
+    render(<App/>)
+    fireEvent.click(await screen.findByRole('button',{name:'登记新版本'}))
+    fill(/Coder 模板版本 ID/,templateVersion)
+    click('核对模板')
+    await screen.findByText(/模板版本已归档/)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button',{name:'登记版本'})).toBeDisabled()
+  })
+})

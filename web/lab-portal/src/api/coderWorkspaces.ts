@@ -307,3 +307,38 @@ export async function createWorkspace(api: UserApi, owner: string, spec: NewWork
   check(created.name === name && created.owner_id === owner && created.latest_build, uncertain)
   return move(created.latest_build, created.id, owner, name, image.template_version_id, 'start')
 }
+
+export type VersionBinding = {
+  templateId: string
+  versionId: string
+  slug: string
+  current: boolean
+  environments: string[]
+  counts: number[]
+}
+
+/** Read the same Coder version and parameters that students will actually receive. */
+export async function lookupVersionBinding(version: string, signal?: AbortSignal): Promise<VersionBinding> {
+  check(uuid(version), '请填写完整的 Coder 模板版本 ID')
+  const root = 'templateversions/' + version
+  const info = await request<{id:string;template_id:string;archived:boolean;job:{status:string}}>(root,undefined,signal)
+  check(info.id === version && uuid(info.template_id) && !info.archived && info.job?.status === 'succeeded',
+    '模板版本已归档或尚未构建成功')
+  const [template, params] = await Promise.all([
+    request<{id:string;name:string;active_version_id:string}>('templates/' + info.template_id,undefined,signal),
+    request<{name:string;options?:{value:string}[];default_value:string}[]>(root + '/rich-parameters',undefined,signal),
+  ])
+  check(template.id === info.template_id && !!template.name?.trim() && Array.isArray(params),'无法核对模板')
+  const options = (name:string) => {
+    const param = params.find(p => p.name === name)
+    const values = param?.options?.length ? param.options.map(opt=>opt.value) : param?.default_value ? [param.default_value] : []
+    return [...new Set(values.filter(v => typeof v === 'string' && v.trim() !== ''))]
+  }
+  const environments = options('environment')
+  check(environments.length, '模板没有可用的基础环境选项')
+  const values = options('gpu_count')
+  const counts = values.length ? values.map(Number).filter(n => Number.isSafeInteger(n) && n >= 0 && n <= 16) : [0]
+  check(counts.length, '无法核对模板允许的显卡数量')
+  return {templateId:template.id,versionId:version,slug:template.name,
+    current:template.active_version_id===version,environments,counts:counts.sort((a,b)=>a-b)}
+}
