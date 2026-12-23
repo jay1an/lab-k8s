@@ -1,4 +1,14 @@
-# 本轮接口入口
+# 接口契约
+
+| 用途 | 入口 |
+| --- | --- |
+| 门户公开接口、资源和连接 | [公开接口](portal-public.v1.1.openapi.yaml) · [资源与连接](portal-resources-access.v1.2.openapi.json) |
+| 平台内部请求与响应 | [内部接口](lab-platform.v1.1.openapi.yaml) · [语义约定](lab-platform.v1.1-semantics.md) |
+| 工作区观测、存储回执 | [Runtime](runtime-evidence.v1.1.schema.json) · [Storage](storage-wire.v1.1.schema.json) |
+
+这些固定版本只覆盖约定的字段和路由。查后续扩展时对照 [Policy 路由](../services/lab-policy/internal/httpapi/serve.go)、[门户客户端](../web/lab-portal/src/api/)和 [Runtime 接收端](../services/lab-runtime/internal/policy/)。从[本地验证](../scripts/review/README.md)运行契约与跨组件测试。
+
+## 历史冻结记录
 
 最新结果：[R5J本机集成验收通过](../docs/reports/COORDINATOR-R5J.md)，定位 `coordination-round5-integrated-v1`。v1.1与v1.2冻结schema未改变，实际Resources/Policy/PG/LiveApi在模拟Kube/Coder上游下通过成功/拒绝/来源故障路径；不等同真实官方Coder/集群/IDE或NAS验收。当前进入用户网页反馈，以下阶段说明作为历史保留。
 

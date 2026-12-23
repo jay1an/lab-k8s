@@ -1,4 +1,8 @@
-# lab-storage executor (W1)
+# lab-storage
+
+当前新生个人盘由 [Policy](../lab-policy/README.md) 生成任务，[Runtime](../lab-runtime/README.md) 处理 Longhorn 卷、初始化和回执。先查[值班手册](../../docs/operations/RUNBOOK.md)确定卷和操作范围。这里的执行器与本地配额说明保留给早期存储后端和兼容测试，不能直接套用到现网 Longhorn 卷。
+
+## Earlier executor design
 
 Narrow, idempotent Home provisioning for the lab Coder platform. This service
 owns exactly one thing: turning a trusted task (Coder user UUID + desired

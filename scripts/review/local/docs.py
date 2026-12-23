@@ -1,0 +1,52 @@
+"""Verify the current reading path offline. Historical reports stay historical."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[3]
+GUIDES = (
+    'README.md', 'CONTRIBUTING.md', 'docs/STATUS.md', 'docs/STUDENT.md',
+    'docs/operations/HANDOVER.md', 'docs/operations/RUNBOOK.md',
+    'scripts/operations/README.md', 'scripts/review/README.md',
+    'web/lab-portal/README.md', 'services/lab-policy/README.md', 'services/lab-runtime/README.md',
+)
+LINK = re.compile(r'\[[^\]\n]+\]\(([^()\s]+)\)')
+
+
+def links(file):
+    for n, line in enumerate(file.read_text().splitlines(), start=1):
+        for raw in LINK.findall(line):
+            url = urlsplit(raw)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            target = (file.parent / unquote(url.path)).resolve()
+            if not target.is_relative_to(ROOT) or not target.exists():
+                raise ValueError(f'{file.relative_to(ROOT)}:{n} missing repository path {url.path}')
+            yield target
+
+
+def main():
+    # The top-level README selects the current report. Do not require old
+    # deployment reports to track current binaries or moved historical files.
+    reports = [path for path in links(ROOT / 'README.md') if path.parent == ROOT / 'docs/reports']
+    if len(reports) != 1:
+        raise ValueError('README must point to the current acceptance report')
+    guides = [ROOT / name for name in GUIDES] + reports
+    count = sum(1 for guide in guides for _ in links(guide))
+    print(f'PASS {len(guides)} current guides and {count} local references')
+    pins = json.loads(subprocess.check_output(
+        [sys.executable, '-IB', ROOT / 'scripts/operations/labctl.py', 'versions', '--json']))
+    report = reports[0].read_text()
+    for expected in (pins['portal']['release'], pins['catalog'], pins['policy']['digest'][:12],
+                     pins['runtime']['digest'][:12], *pins['templates'].values(),
+                     *(revision[:8] for revision in pins['cloud_apps'].values())):
+        if expected not in report:
+            raise ValueError(f'Update {reports[0].name} for the release pin {expected}')
+    print('PASS acceptance report matches local service, catalog, portal and template versions')
+
+
+if __name__ == '__main__':
+    main()

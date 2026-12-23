@@ -1,0 +1,62 @@
+# 接手实验室算力平台
+
+先看[现网范围](../STATUS.md)，再按[学生指南](../STUDENT.md)走一遍。日常检查、故障和回退见[值班手册](RUNBOOK.md)。时间统一用北京时间（UTC+8），系统日志可能使用 UTC。
+
+## 第一小时
+
+| 目标 | 做法 | 完成标志 |
+| --- | --- | --- |
+| 看清手上的版本 | 在仓库根目录运行 `git status --short --branch`、`git log -1 --oneline` 和 `python3 -IB scripts/operations/labctl.py versions` | 能区分当前代码提交、已发布组件、远端分支 |
+| 跑一个不需要集群的检查 | `python3 -IBu scripts/review/check.py --only docs ops` | 所有选中组通过，找到对应日志目录 |
+| 看见学生和管理员正在用的界面 | 按[本地验证](../../scripts/review/README.md)启动临时门户，两个浏览器配置文件分别登录 | 能从管理员开通操作跟到学生页自动更新，理解模拟环境停在哪里 |
+| 跟进一次真实问题 | 在已授权的 01 运行 `python3 -IB scripts/operations/labctl.py doctor`，对照下方请求路径 | 能指出负责的服务、第一处可核对的证据和可能影响的人 |
+
+中央目录是多人留下的集成工作树。按[协作方式](../../CONTRIBUTING.md)准备独立目录，确认需要的提交实际可用。只取默认分支不保证得到当前线上版本。开发接手先使用临时环境，日常开发不依赖生产账号。没有外部工具缓存的电脑可按验证说明安装依赖。
+
+## 机器各自做什么
+
+| 主机 | 日常职责 | 先注意什么 |
+| --- | --- | --- |
+| `lab-control-01` · `192.168.1.205` | Kubernetes 控制面、etcd、Runtime、内部 DNS、证书签发和分发、兼容网关、归档和备份任务 | 控制面和这些后台任务仍依赖 01。网关迁走不代表能关机 |
+| `lab-control-02` · `192.168.1.206` | HTTPS 主入口、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、服务数据库、Nextcloud | 保留给平台服务。`SchedulingDisabled` 是预期配置。生产网盘是 `lab-cloud/cloud-0`，01 的旧 Compose 保持停写 |
+| `lab-t4-01` · `192.168.1.210` 和 `lab-t4-02` · `192.168.1.211` | 各两张 T4，承载学生计算和 Longhorn | 先确认运行的 Pod 和卷实际副本位置。个人盘为单副本，不能把两个节点当成两份数据 |
+| NAS · `192.168.1.201` | 网盘个人文件、公共库、论文、备份目标 | 独立设备，存在 UID 99 映射。只挂授权子目录，禁止把 NAS 根交给工作区 |
+
+主入口均指向 `.206`。浏览器访问[门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/)和[网盘](https://cloud.lab.apple1ab.site/)，登录走 `idp.lab.apple1ab.site`。带有 `candidate` 或 `pilot` 的命名空间中有正式服务，用[巡检清单](../../scripts/operations/lab_health/cluster.py)确认用途。不要按年代或命名清理资源。
+
+## 按学生的动作读代码
+
+### 从第一次登录到开出第一个工作区
+
+1. Keycloak 管统一登录。Coder 创建或识别账号。资源按不可变的 Coder 用户 UUID 归属，短用户名用于展示和工作目录。平台管理员由 Policy 登记，不能只看 Coder 的角色。
+2. [门户](../../web/lab-portal/README.md)显示当前状态，管理员在“用户与额度”打开成员页。[Policy](../../services/lab-policy/README.md)检查开通资格，接受档位后原子登记额度、身份和建盘任务。账号已有配置时不能重复覆盖。
+3. [Runtime](../../services/lab-runtime/README.md)核对命名空间、领取任务、初始化个人盘、上报回执。新盘进入已有 Longhorn 日备组。第一次日备回执与开发就绪是两个独立状态。
+4. 学生选择环境，门户把选择传给 Coder 的活动模板。官方 Coder 管理构建、代理连接、终端、SSH 和应用。Runtime 负责资源准入与状态回报，Policy 记录占用和释放。
+5. 从新模板打开的工作区包含[环境与训练命令](../../deploy/workspace-images/student-env/)。基础镜像、每个工作区的 Python 环境、共享个人目录和 GPU 任务的运行环境分别维护。升级模板不会替已运行的工作区自动换环境。
+
+### 从网盘选项目到取回结果
+
+[目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人“我的实验文件”返回选择。门户提交相对路径和来源，Policy 在提交和调度时核对账号、授权、交换卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)创建单卡 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`，运行日志在同级的 `console.log`。
+
+大数据目录以只读方式挂载，训练无需保留 CPU 工作区。代码副本与输入数据分开处理。独立任务和交互式 GPU 工作区共用容量。卡已分配但暂时没在计算时仍计占用。平台在任务终止且确认资源释放后归还额度。
+
+### 分清学生文件的保存位置
+
+| 学生看到的对象 | 存放与读写 | 常查代码 |
+| --- | --- | --- |
+| 个人盘 `~` | 每人一卷，本人工作区共享，停止或删工作区后保留 | [个人盘任务](../../services/lab-runtime/internal/controller/home_task.go) |
+| 网盘“我的实验文件”和 `/exchange` | 另一块个人卷的两个入口。修改、删除立即影响同一份内容 | [卷](../../services/lab-runtime/internal/exchangevolume/) · [网盘适配](../../services/lab-runtime/internal/controller/exchange_dav.go) |
+| 网盘 Documents | 个人 Nextcloud 文件，数据在 NAS。工作区默认不挂这个目录 | [Cloud 迁移记录](../reports/CONTROL-02-STAGE.md) |
+| datasets 与 models | 上传分块先暂存，后台在 NAS 发布，同名冲突不覆盖。计算端按授权只读 | [公共库与发布器](../../deploy/platform/nextcloud/library/) |
+| 论文 | 只在网盘提交。学生有草稿和附件，导师按绑定查看送审版本，通过后自动送入归档队列 | [论文应用](../../deploy/coder-candidate/r45/thesis/lab_papers/) · [接收与校验](../../deploy/platform/nextcloud/paper_archive/) |
+
+本地网盘账号、OIDC 标识、Coder UUID、Linux UID 是不同标识。不能按同名目录猜测用户归属。公共数据、交换文件和论文送审的授权互相独立。
+
+## 新同学要改一处功能时
+
+- 先写一条可观察的用户结果。例如学生刷新后仍能找回论文附件，或停止工作区后额度能回来。按[本地验证](../../scripts/review/README.md)选择组件。
+- 接口同时看发送方和接收方。[协议](../../contracts/)包含早期冻结版本，近期开通、独立训练等扩展还要对照实际路由和消费者测试。
+- 交接代码时说明涉及的组件、数据格式、所需权限、验证范围、恢复方式以及哪些步骤只在隔离环境执行过。提交与上线分开记录。
+- 正式运维需要另一套准备。Git 不包含用户资料、凭据、恢复口令、离线镜像、历史发布目录或 `target/` 下的试点回执。缺少这些材料时先在原控制机核对保管位置，不能伪造回执、重复开通或重跑历史迁移。
+
+[运维工具索引](../../scripts/operations/README.md) · [本次验收](../reports/COORDINATOR-R71-REVIEW.md) · [架构决策](../coordination/ADR-002-OFFICIAL-CODER.md)

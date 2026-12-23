@@ -1,0 +1,38 @@
+# 运维工具索引
+
+普通开发看[本地验证](../review/README.md)。值班先读[接手指南](../../docs/operations/HANDOVER.md)和[常见故障](../../docs/operations/RUNBOOK.md)。以下命令从仓库根目录执行。脚本按当时环境保留，不能按目录编号从头重跑。
+
+## 日常检查
+
+| 命令 | 执行位置 | 读取内容 |
+| --- | --- | --- |
+| `python3 -IB scripts/operations/labctl.py versions` | 有当前代码的电脑 | [目标版本](r71/versions.py)，无需网络 |
+| `python3 -IB scripts/operations/labctl.py access` | 实际访问平台的客户端 | DNS、证书、门户、Coder、网盘、统一登录及匿名请求边界 |
+| `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、GPU、存储、备份、01 的常驻和定时服务 |
+| `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 只看控制面，额外从当前 etcd 容器近 24 小时日志提取延迟统计，最多 2 万行 |
+| `python3 -IB scripts/operations/platform-backup/check.py` | 01 的原部署账号 | 平台三库、etcd 定时计划、快照近期时间和已有的恢复记录 |
+
+`labctl.py` 使用 Python 标准库。`doctor` 和 `control` 还需要 `kubectl` 指向 `lab-gpu-cloud`。`doctor` 检查本地挂载、系统服务和运维账号的任务。不要改用没有相同用户环境的 root。普通巡检不登录学生账号、不改集群、不读取 Pod 日志。只有 `control` 读取上述日志，输出不包含原文。用 `--json` 可获取结构化结果。健康检查返回码 `0` 全部通过，`1` 有留意项，`2` 有异常或参数错误。请保留原退出码。
+
+## 正式发布与核对
+
+这些是本次发行的专用入口。`check` 可能构建候选文件或调用服务端预检。`verify` 可能登录授权验收账号、核对模板回执、执行浏览器和目录检查。两者都比日常巡检更深入。`stage`、`prepare`、`release`、`test`、`cleanup`、`move`、`restore`、`rollback` 等动作可能写数据或改变线上状态。先核对具体脚本和当前版本。
+
+| 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
+| --- | --- | --- |
+| 后端 | [backend.py](r71/backend.py) `verify workspace` | `check 目标` → `stage 目标` → `release 目标`。一次变一个组件或开关。`paused` 暂停新开通，`workspace` 恢复接收。回到 `daily` 会退到前一控制器 |
+| 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |
+| 工作区模板 | [workspaces.py](r71/workspaces.py) `verify` | 核对 CPU、编辑器、GPU 三次试点的现有回执。`stage` 创建未激活版本，`test` 会实际创建验收工作区 |
+| 环境目录 | [catalog_release.py](r71/catalog_release.py) `verify` | 校验固定目录、模板登记、账号范围和运行工作区。`prepare` 用于旧模板仍活跃的发布前阶段。回退目录前必须先暂停新生开通 |
+| 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前和备用文件，`stage` 暂存，`release` 原子切换，`restore` 换回上一版。默认 `--step papers`。仅在论文界面已退回前一版时才适用更早的 `--step picker` |
+| 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
+
+发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。锁被占用时先确认已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
+
+## 专项资料
+
+- [平台三库与 etcd](platform-backup/README.md) · [控制节点迁移](../../docs/reports/CONTROL-02-STAGE.md) · [网关与 Tailscale](../../docs/reports/CONTROL-02-EDGE.md)
+- [工作区读取凭据续期](../../docs/reports/CODER-READ-RENEW.md) · [个人盘](../../docs/reports/COORDINATOR-R49-HOME.md) · [交换盘与停用流程](../../docs/reports/COORDINATOR-R50-LIFECYCLE.md)
+- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R71-REVIEW.md)
+
+早期 `control02/` 是迁移记录。旧 Docker 容器和迁移前的 Nextcloud 脚本不能作为生产重启入口。R57 的[临时维护会话](../../docs/reports/COORDINATOR-R57-MAINTENANCE.md)已经结束。

@@ -1,0 +1,40 @@
+# Lab Policy
+
+Policy 负责回答三个问题。当前是谁，这个账号可以申请什么，哪些额度现在仍被占用。业务状态持久化在 PostgreSQL，实际创建和停止工作负载由 Coder 与 [Runtime](../lab-runtime/README.md) 负责。
+
+## 从入口跟一次请求
+
+1. [主程序](cmd/lab-policy/)组装依赖。[路由](internal/httpapi/serve.go)分开对用户和对平台组件的接口。用户请求通过[身份校验](internal/auth/)关联不可变的 Coder 用户 UUID。用户改名时不能重建资源归属。管理员权限由平台登记决定。
+2. [API 处理](internal/httpapi/api.go)结合[严格输入解析](internal/httpapi/readers.go)处理请求。[公开视图](internal/httpapi/publicview.go)只返回调用方需要的字段。不要把内部存储记录、鉴权头或上游错误全文返回前端。
+3. [规则计算](internal/engine/)和[事务存储](internal/store/)共同决定是否接受请求。修改额度要连同并发、重复请求、申请取消以及审计一起验证。
+4. Runtime 通过[内部接口](internal/httpapi/internal.go)取期望状态并回报实际结果。平台保留额度直到有足够证据表明工作负载已退出。门户上的请求成功与 Kubernetes 已完成操作是两个时间点。
+
+## 常改路径
+
+| 问题 | 入口和状态变化 |
+| --- | --- |
+| 新生首次开通 | [HTTP](internal/httpapi/enrollment.go) → [资格、档位和事务](internal/store/enrollment.go) → [存储任务](internal/store/storage_tasks.go) → [个人盘初始化](internal/store/home_init.go) |
+| 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |
+| 工作区已经停止，额度还没回来 | [工作区证据](internal/store/evidence.go) · [控制器操作](internal/store/runtime_ops.go) · [停止](internal/store/stop.go) |
+| GPU 任务还在排队或未释放 | [请求](internal/httpapi/training.go) → [训练计划](internal/store/training.go) → [调度、复核和回报](internal/store/training_dispatch.go) |
+| 从网盘选项目、收回实验盘权限 | [存储可见性](internal/httpapi/storage_access.go) · [交换盘](internal/store/exchange.go) · [训练目录绑定](internal/store/training_exchange.go) |
+| 读取 Coder 数据和连接入口 | [Coder 客户端](internal/coder/) · [工作区读取](internal/coderaccess/) · [资源服务](internal/resources/) |
+
+## 修改前先确定边界
+
+- 开通只适用于符合条件的未配置账号。相同请求重放不能多领额度、分配第二个 UID 或再建一个盘。已配置的用户走现有管理功能。开通与授予 GPU、交换盘或论文导师是不同操作。
+- 独立训练从提交到调度需要再次核对当前可用权限。指定交换盘时绑定本次选中的盘，撤权后排队中的任务不能转到别的盘上执行。
+- 交互式 GPU 和任务共用额度。不能根据 GPU 利用率推断卡已空闲，不能根据某次上游调用超时释放已经登记的资源。
+- 变更持久化结构在 [migrations](migrations/) 追加迁移，通过[迁移加载器](internal/store/migrations.go)执行。已生效的迁移保留。当前训练、实验盘与入门开通分别见 [0034](migrations/0034_training_jobs.sql)、[0035](migrations/0035_training_exchange.sql)、[0036](migrations/0036_student_enrollment.sql)。
+- 对外协议见[契约](../../contracts/)。新增扩展要同步[门户](../../web/lab-portal/README.md)和真实消费者的兼容测试。旧版 schema 只覆盖它规定的那部分接口。
+
+## 本地验证
+
+在仓库根目录执行，Go 版本以 [go.mod](go.mod) 为准。
+
+```bash
+python3 -IBu scripts/review/check.py --only policy student --race
+python3 -IBu scripts/review/check.py --only http portal --browser
+```
+
+第一条用临时 PostgreSQL 执行数据库测试，还会跑[新生开通和两次工作区启停](../../scripts/review/r71/student_home.py)的跨组件验证。第二条验证公开响应、客户端和页面。详见[本地验证](../../scripts/review/README.md)。`cmd/` 还有离线管理工具和部署辅助程序，请在理解作用范围后使用。

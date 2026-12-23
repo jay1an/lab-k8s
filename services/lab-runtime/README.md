@@ -1,61 +1,41 @@
-# lab-runtime
+# Lab Runtime
 
-每用户 Namespace、配额投影与工作区准入的执行组件。只依赖 Go 标准库（现场无外网、无模块缓存），
-可离线构建与测试。
+Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernetes，再把实际观测结果传回 Policy。查问题时先分清三个阶段。服务端是否接受，集群是否已经执行，执行结果是否已确认。
 
-## 职责
+## 从一次调和开始
 
-| 角色 | 说明 |
+从[主程序](cmd/lab-runtime/)进入，[主实例租约](internal/leader/)决定哪个实例可以写。读 [controller.go](internal/controller/controller.go) 的 `Run`、`Reconcile` 和 `reconcileUser`，再按下表跟踪具体资源。
+
+| 场景 | 对应的代码 |
 | --- | --- |
-| `controller` | 从 W2 的期望状态快照投影 Namespace、ResourceQuota、LimitRange、RoleBinding、NetworkPolicy，并向 W2 回报实际状态；只打标签、从不删除 Namespace 或 PVC |
-| `admission` | 校验受管 Namespace 内的 Pod / Deployment / ReplicaSet / StatefulSet / DaemonSet / Job 及 `pods/binding`、`*/scale`、`pods/ephemeralcontainers` 子资源；固定规则本地判定，动态授权查 W2，失败即拒绝 |
-| `all` | 两种角色同进程运行（试点默认） |
+| 接收期望状态 | [内部协议](internal/policy/contract.go)与[工作区资源解析](internal/policy/workspace.go)。保留旧资源字段和嵌套 `spec` 的兼容性 |
+| 确定哪个账号受管 | 在 `controller.go` 检查显式范围。既有试点与新生范围分别判断。新生开通只扩展基础管理范围 |
+| 更新命名空间和配额 | [生成对象](internal/controller/projection.go) · [保留首次时间](internal/controller/namespace.go) · [目标资源](internal/desired/) |
+| 个人盘创建与初始化 | [领取任务](internal/controller/home_task.go) → [初始化 Pod](internal/controller/home_init.go) → [核对结果](internal/controller/home_init_observation.go) |
+| 备份和实验文件 | [Longhorn 日备分组](internal/controller/home_recurring.go) · [备份回报](internal/homebackup/) · [交换卷](internal/exchangevolume/) · [DAV 服务](internal/controller/exchange_dav.go) · [回收](internal/offboard/) |
+| 工作区创建 | [准入](internal/admission/) · [判定](internal/decision/) · [集群访问](internal/kube/) |
+| 独立训练 | [任务控制器](internal/training/controller.go) → [校验](internal/training/validate.go) → [存储](internal/training/storage.go) → [Job](internal/training/job.go) → [容器内执行](internal/training/runner.py) |
 
-## 构建与测试
+### 工作区已经停了，为什么还在占额度
 
-```sh
-go vet ./...
-go test ./... -count=1
-go build ./cmd/lab-runtime
+1. [inventory.go](internal/controller/inventory.go) 收集完整工作负载清单。某种清单读取失败时，不能把没读到当作不存在。
+2. [instances.go](internal/controller/instances.go) 识别同一工作区的不同实例，[pod_fields.go](internal/controller/pod_fields.go) 解出身份与资源。新旧实例交替时不能只看名称。
+3. [observe.go](internal/controller/observe.go) 组织回报，[state.go](internal/controller/state.go) 保存跨进程状态。只收到部分确认时保留待确认的记录。
+4. [release.go](internal/controller/release.go) 区分曾运行的实例和从未创建的实例。前者要跨多轮成功观测确认消失，再由 Policy 核对并释放。排查时同时看控制器租约、完整清单、实例和服务端回报。
+
+### 维护时保留的行为
+
+- 服务端确认的资源变化要生效。没有业务变化时不因本轮时间戳改变就反复写命名空间。
+- 新个人盘只有在卷、初始化任务和身份都符合预期后才能就绪。加入已有日备分组和收到首份成功回执分别判断。备份设置异常单独报告。
+- 只读训练输入可来自个人盘或已授权的交换盘。项目内输入保留原相对位置，另提供 `/input`。不要复制整个数据目录或向训练容器公开其他人的卷。
+- 暂停新开通仍需继续管理已经接收的学生。退到不能识别新登记记录或备份分组的版本前，先执行[发布检查](../../scripts/operations/README.md)。
+
+## 本地验证
+
+从仓库根目录执行。Runtime 的 Go 版本见 [go.mod](go.mod)，联合检查使用满足 Policy 要求的 Go 工具链。
+
+```bash
+python3 -IBu scripts/review/check.py --only runtime student --race
 ```
 
-不需要网络；`GOPROXY=off` 即可。
-
-## 运行
-
-```sh
-lab-runtime --mode=all --listen=:9443 \
-  --tls-cert=/var/run/lab-runtime/tls.crt --tls-key=/var/run/lab-runtime/tls.key \
-  --state-url=http://lab-policy.../internal/v1/runtime/desired-state \
-  --decision-url=http://lab-policy...
-```
-
-参数见 `cmd/lab-runtime/main.go`。`--allow-human-admins` 默认关闭；打开后 `system:masters` 仍要通过
-全部静态规则与后端判定，只用于排障。
-
-`LAB_RUNTIME_FIXTURE_ALLOW=1` 仅在本地隔离测试中使用，会把决策提供者标记为 `static-fixture`。
-
-## 期望状态
-
-见 `deploy/lab-runtime/samples/desired-state.example.json`。关键点：
-
-- `user_id` 是 Coder 不可变 UUID，Namespace 由它派生为 `coder-u-<uuid>`，不接受外部传入。
-- 单位：CPU 为整数 millicores，内存/存储为整数 bytes，GPU 为整卡。
-- `quota.gpu_total` 必须等于 `gpu_standard + gpu_premium`；Kubernetes ResourceQuota 只能表达总数，
-  分池额度由准入按 W2 判定执行。
-- `home.claim`、`home.uid` 由 W1 登记，模板只引用。
-
-## 准入规则
-
-固定规则（`internal/admission/static.go`，均有单元测试）：
-
-- 禁止 `spec.nodeName`、`metadata.name` 节点亲和、控制面/管理节点选择。
-- 禁止 hostNetwork / hostPID / hostIPC / shareProcessNamespace / hostPort / hostPath / 其它卷类型。
-- 禁止 privileged、特权提升、可写根、root、额外 capability、非 RuntimeDefault seccomp、raw block device、不安全 sysctl。
-- 禁止 Kubernetes API Token（`automountServiceAccountToken=false`，仅默认 ServiceAccount）。
-- 只允许整卡 GPU、已知扩展资源、requests ≤ limits、整卡型号与 `runtimeClassName: nvidia` 一致。
-- toleration 只允许 `lab.example/pool` + `Equal` + `NoSchedule`，且值必须等于请求池；禁止通配与控制面 taint。
-- Deployment 必须 `replicas ≤ 1`，且不允许 RollingUpdate 产生 maxSurge。
-- 卷只允许 PVC/emptyDir/configMap/secret/downwardAPI/projected/ephemeral；PVC 与 StorageClass 由 W2 约束白名单校验。
-
-动态规则：owner、workspace、pool、GPU 型号、额度、Grant 均由 W2 决策接口判定；准入只读、不扣减。
+`runtime` 执行代码检查和 Go 测试。`student` 还会用临时数据库和两个组件的实际代码检查开通、存储回执、CPU 工作区启停和跨进程恢复。模拟的集群无法证明物理 GPU、网络和挂载可用。现场记录见 [R71 验收](../../docs/reports/COORDINATOR-R71-REVIEW.md)，早期实现见[初版 README](README-INITIAL.md)。

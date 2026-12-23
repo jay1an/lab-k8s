@@ -1,13 +1,13 @@
 """Current development checks. No kubeconfig, sudo, live login or deployments.
 
 Use --only to select components. --browser adds a Chromium enrollment walk
-against the private HTTP stack. --race adds Go's race detector.
+against the private HTTP stack. --race adds Go's race detector. --nextcloud
+runs a disposable copy of Nextcloud against the paper archive receiver.
 """
 import argparse
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,18 +16,19 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from local.isolated import ROOT, environment, postgres
+from local.cloud_instance import CLOUD, PAPERS, php_path
+from local.scratch import temporary
 
 PYTHON = [sys.executable, '-IBu']
 WEB = ROOT / 'web/lab-portal'
-CLOUD = ROOT / 'deploy/platform/nextcloud'
-GROUPS = ('ops', 'student', 'portal', 'http', 'policy', 'runtime', 'resources', 'storage', 'cloud')
+GROUPS = ('docs', 'ops', 'student', 'portal', 'http', 'policy', 'runtime', 'resources', 'storage', 'cloud')
 
 
 class Checks:
     def __init__(self, options, work):
         self.options = options
         self.env = {**environment(), 'TMPDIR': work}
-        for key in ('LAB_TEST_PG_BIN', 'LAB_TEST_PG_LIB', 'LAB_BROWSER_DEPS'):
+        for key in ('LAB_TEST_PG_BIN', 'LAB_TEST_PG_LIB', 'LAB_BROWSER_DEPS', 'LAB_TEST_PHP', 'LAB_TEST_NEXTCLOUD'):
             if os.environ.get(key):
                 self.env[key] = str(Path(os.environ[key]).resolve())
         target = ROOT / 'target'
@@ -50,7 +51,7 @@ class Checks:
         summary = re.search(r'Ran (\d+) tests|Tests\s+(\d+) passed', body)
         passed = ' ' + (summary[1] or summary[2]) + ' tests' if summary else ''
         print(f' PASS{passed} ({time.monotonic() - start:.1f}s)', flush=True)
-        if name in ('http', 'enrollment'):
+        if name in ('http', 'enrollment', 'paper-flow', 'docs'):
             for line in body.splitlines():
                 if line.startswith(('PASS ', 'Results ')):
                     print('   ', line)
@@ -71,7 +72,9 @@ class Checks:
             self.run(name, command, cwd=folder)
 
     def check(self, group):
-        if group == 'portal':
+        if group == 'docs':
+            self.run('docs', [*PYTHON, HERE / 'local/docs.py'])
+        elif group == 'portal':
             for script in ('check:contract', 'check:resources-contract', 'typecheck'):
                 self.run(script.replace(':', '-'), ['npm', 'run', script], cwd=WEB)
             for script in ('r24-theme-check', 'r25-resource-theme-check', 'r26-regressions/standalone-theme-check'):
@@ -91,12 +94,15 @@ class Checks:
         elif group == 'storage':
             self.unit('storage', ROOT / 'services/lab-storage/tests')
         elif group == 'cloud':
-            php = os.environ.get('LAB_TEST_PHP') or shutil.which('php') or ROOT / 'target/tools/php'
-            if not os.access(php, os.X_OK):
-                raise SystemExit('Install PHP CLI or set LAB_TEST_PHP to a local PHP executable.')
-            self.run('folders', [Path(php).resolve(), HERE / 'r71/folders.php'])
+            php = php_path()
+            self.run('folders', [php, HERE / 'r71/folders.php'])
             self.unit('library', CLOUD / 'library')
             self.unit('papers', CLOUD / 'paper_archive/tests')
+            self.run('paper-routes', [php, '-l', PAPERS / 'lib/Controller/V2Controller.php'])
+            self.run('paper-ui', ['node', PAPERS / 'tests/r46_ui/ui.test.mjs'])
+            if self.options.nextcloud:
+                screens = ['--screenshots', self.logs] if self.options.browser else []
+                self.run('paper-flow', [*PYTHON, HERE / 'nextcloud.py', *screens])
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')
         else:
@@ -108,11 +114,15 @@ def main():
     parser.add_argument('--only', choices=GROUPS, nargs='+')
     parser.add_argument('--race', action='store_true')
     parser.add_argument('--browser', action='store_true')
+    parser.add_argument('--nextcloud', action='store_true')
     args = parser.parse_args()
-    if args.browser and args.only and 'http' not in args.only:
-        parser.error('--browser uses the http group')
+    if args.nextcloud and args.only and 'cloud' not in args.only:
+        parser.error('--nextcloud requires the cloud group')
+    if args.browser and args.only and 'http' not in args.only and not args.nextcloud:
+        parser.error('--browser requires http or cloud with --nextcloud')
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix='lab-check-') as work:
+    with temporary('lab-check-') as work:
+        print('Temporary files under', Path(work).parent, flush=True)
         checks = Checks(args, work)
         for group in dict.fromkeys(args.only or GROUPS):
             checks.check(group)
