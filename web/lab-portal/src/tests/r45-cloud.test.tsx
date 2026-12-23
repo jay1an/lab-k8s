@@ -86,7 +86,7 @@ describe("R47 Cloud 通用入口", () => {
     enter("/lab/guide?mode=fixture&persona=basic");
     render(<App />);
     expect(await screen.findByText(/在对应页面点“上传资料”/)).toBeInTheDocument();
-    expect(screen.getByText(/同名冲突拒绝覆盖/)).toBeInTheDocument();
+    expect(screen.getByText(/同名文件不会被覆盖/)).toBeInTheDocument();
     expect(screen.queryByText(/论文|lab_papers|尚未接入|Library Uploads|results|毕业论文|期刊|会议/)).not.toBeInTheDocument();
   });
 });

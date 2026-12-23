@@ -60,7 +60,7 @@ export const copy = {
     overview: '总览',
     requests: '我的申请',
     grants: '我的授权',
-    guide: '试用指南',
+    guide: '使用指南',
     storage: '存储',
     resources: '集群资源',
     workspaces: '我的工作区',

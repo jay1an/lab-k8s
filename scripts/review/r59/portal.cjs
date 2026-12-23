@@ -99,6 +99,22 @@ async function run(){
           assert.equal(await page.getByRole('button',{name:'提交申请'}).count(),0)
           assert.equal(await page.getByRole('link',{name:'创建工作区',exact:true}).getAttribute('href'),'/lab/workspaces/new?pool=cpu')
         }
+        if(key==='guide') {
+          await page.getByText('第一次使用工作区',{exact:true}).waitFor()
+          const help=page.locator('main .help')
+          assert.equal(await help.locator('details[open]').count(),1)
+          await help.getByText('在网盘和工作区之间传文件',{exact:true}).click()
+          if(user!=='admin'){
+            await help.getByText('/exchange',{exact:true}).waitFor()
+            await help.getByText('让 GPU 在后台跑训练',{exact:true}).click()
+            await help.getByText('lab train python train.py --epochs 20',{exact:true}).waitFor()
+            assert.equal(await help.getByText('/datasets',{exact:true}).count(),user==='qa'?0:1)
+          }else{
+            assert.equal(await help.getByText('/exchange',{exact:true}).count(),0)
+            assert.equal(await help.getByText('让 GPU 在后台跑训练',{exact:true}).count(),0)
+          }
+          assert.equal(await help.getByRole('link',{name:/论文/}).count(),0)
+        }
         if(key==='device') {
           const cards=page.locator('.machine-list article')
           assert.equal(await cards.count(),4)

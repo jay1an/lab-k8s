@@ -1,0 +1,23 @@
+.help { max-width:840px; }
+.help .desk-panel { padding-block:4px; }
+.help details + details { border-top:1px solid var(--border); }
+.help summary { display:flex; align-items:center; gap:12px; min-height:64px; padding-block:16px; list-style:none; font-size:16px; font-weight:600; cursor:pointer; }
+.help summary::-webkit-details-marker { display:none; }
+.help summary svg { color:var(--muted); }
+.help summary:hover, .help summary:hover svg, .help details[open] svg:first-child { color:var(--accent); }
+.help summary svg:last-child { margin-left:auto; }
+.help details[open] svg:last-child { transform:rotate(180deg); }
+.help-body { padding:0 32px 20px; line-height:1.85; color:var(--secondary); }
+.help-body a { margin-inline:3px; }
+.help-body p, .help-body ol { margin:0; }
+.help-body ol { padding-left:1.5em; }
+.help-body > * + * { margin-top:12px; }
+.help-body li + li { margin-top:8px; }
+.help-body li::marker { font-variant-numeric:tabular-nums; color:var(--muted); }
+.help-body code { color:var(--text); font-size:.94em; overflow-wrap:anywhere; }
+.help-example { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; background:var(--surface-soft); padding:8px 12px; border-radius:8px; }
+.help-example button { margin-left:auto; }
+@media(max-width:560px) {
+  .help summary { font-size:15px; gap:8px; }
+  .help-body { padding-inline:0; font-size:14px; }
+}

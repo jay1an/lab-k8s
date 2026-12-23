@@ -1,80 +1,66 @@
-import { Link } from "react-router-dom";
-import { Alert, PageHeader, Section } from "../components/ui";
-import { cloudDriveConfig } from "../lib/cloudDrive";
+import { Link } from 'react-router-dom'
+import { ChevronDown, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { CopyButton } from '../components/CopyButton'
+import { PageHeader } from '../components/ui'
+import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
+import { useStorageAccess } from '../hooks/useStorageAccess'
+import { useTrainingAccess } from '../portal/TrainingAccess'
+import './overview.css'
+import './guide.css'
+
+function Question({ title, icon:Icon, children, initial=false }: {
+  title:string; icon:LucideIcon; children:React.ReactNode; initial?:boolean
+}) {
+  return <details open={initial}>
+    <summary><Icon />{title}<ChevronDown /></summary>
+    <div className="help-body">{children}</div>
+  </details>
+}
+
+function Example({command}:{command:string}) {
+  return <div className="help-example"><code>{command}</code>
+    <CopyButton label="复制命令" value={command} /></div>
+}
 
 export function GuidePage() {
-  return (
-    <>
-      <PageHeader
-        title="校内试用指南"
-        description="普通成员首次使用：登录、个人盘、CPU 工作区、终端/VS Code、停止与再次启动。"
-        actions={<Link className="btn btn-ghost" to="/">返回总览</Link>}
-      />
-      <Alert tone="info" title="适用范围">
-        本指南面向受邀的校内普通成员。首轮使用管理员配置的默认出网权限；不自行更改网络策略。GPU 临时额度仍属试点，到期回收是否自动执行以页面状态和管理员说明为准。
-      </Alert>
-
-      <Section title="1. 首次登录">
-        <ol className="plain-list">
-          <li>在校园网内打开门户，使用实验室账号登录。已开通校外访问的成员可按管理员说明接入 VPN。</li>
-          <li>登录后进入“总览”，确认姓名、成员等级和账号状态；首次登录可能需要等待管理员登记。</li>
-          <li>如页面提示个人盘未配置/配置中/失败、账号未登记或额度未就绪，请按提示前往个人磁盘或联系管理员，不要反复点击创建。</li>
+  const cloud = cloudDriveConfig()
+  const { access } = useStorageAccess()
+  const training = useTrainingAccess()
+  return <div className="desk help">
+    <PageHeader title="使用指南" actions={<Link className="btn btn-primary" to="/workspaces/new?pool=cpu">创建工作区</Link>} />
+    <section aria-label="常用操作" className="desk-panel">
+      <Question title="第一次使用工作区" icon={Terminal} initial>
+        <p>在实验室内网或 Tailscale 上，用同一个实验室账号登录门户、Coder 和网盘。</p>
+        <ol>
+          <li>确认<Link to="/storage">个人盘</Link>已就绪，选择 CPU 和基础环境，给工作区起个名字。</li>
+          <li>在<Link to="/workspaces">我的工作区</Link>点“连接”，打开终端或当前环境提供的编辑器。</li>
+          <li>保存文件后点“停止”。下次启动同一个工作区，就能继续使用个人盘里的文件。</li>
         </ol>
-      </Section>
-
-      <Section title="2. 等待个人盘就绪">
-        <ol className="plain-list">
-          <li>在“总览”或“个人磁盘”查看个人盘状态；只有显示“就绪”且容量已配置时才可创建工作区。</li>
-          <li>显示“配置中/等待”时请等待，不要反复创建工作区；显示“失败”时联系管理员。</li>
-          <li>个人文件放在 <code>/home/&lt;你的用户名&gt;</code>。该目录在停止、重新启动后保留。</li>
-          <li>“我的文件”（实验室网盘 Nextcloud）是另一处个人文件空间，使用同一实验室账号登录；它不等同于工作区个人盘。</li>
-        </ol>
-      </Section>
-
-      <Section title="3. 创建 CPU 工作区">
-        <ol className="plain-list">
-          <li>在“总览”找到“CPU 池”卡片（申请页对应“CPU 工作区”），确认个人盘就绪且额度内可直接创建后点击“创建工作区”。</li>
-          <li>在官方 Coder 页面选择 CPU 模板，按账号剩余额度填写 CPU/内存；不需要 GPU 时不要选择 GPU 规格。</li>
-          <li>点击创建并等待状态变为运行中。首次启动可能需要几十秒；不要连续重复点击。</li>
-        </ol>
-      </Section>
-
-      <Section title="4. 进入终端与 VS Code Web">
-        <ol className="plain-list">
-          <li>打开“我的工作区”，找到运行中的工作区，点击“查看连接方式”。</li>
-          <li>“网页终端”在浏览器中直接打开终端；“VS Code Web”打开浏览器版编辑器。</li>
-          <li>两者都以你的个人盘为工作目录；可在终端执行 <code>pwd</code> 确认位于 <code>/home/&lt;用户名&gt;</code>。</li>
-          <li>SSH/桌面 VS Code 如未配置，按页面提示前往 Coder；门户不会代替客户端执行命令。</li>
-        </ol>
-      </Section>
-
-      <Section title="5. 停止与再次启动">
-        <ol className="plain-list">
-          <li>先保存文件到个人盘，关闭正在运行的长任务；在官方 Coder 工作区页面点击停止。</li>
-          <li>停止后个人文件保留；CPU/内存/GPU 额度在实际停止并由系统确认回收后释放，界面短暂显示占用是正常的。</li>
-          <li>需要继续时，在 Coder 中选择同一工作区启动；不要删除工作区，删除不会保留运行环境。</li>
-          <li>临时 GPU 额度到期后，仅依赖临时额度的工作区可能被停止或拒绝重启；请按工作区详情提示保存进度并联系管理员续期。</li>
-        </ol>
-      </Section>
-
-      <Section title="6. Nextcloud 网盘、公共数据集与公共模型">
-        <ol className="plain-list">
-          <li><strong>Nextcloud 网盘（我的文件）</strong>：总览或导航进入，使用同一实验室账号。用于个人文件，不等同于工作区 <code>/home/&lt;用户名&gt;</code>。</li>
-          {cloudDriveConfig().libraryEnabled ? (
-            <li><strong>公共数据集 / 公共模型</strong>：在对应页面点“上传资料”；上传后自动发布，同名冲突拒绝覆盖，发布后在工作区 <code>/datasets</code>、<code>/models</code> 只读使用。公共库权限以网盘实际授权为准，并非所有账号都可访问。</li>
-          ) : (
-            <li><strong>公共数据集 / 公共模型</strong>：直达入口已关闭；请在 Nextcloud 网盘内浏览有权限的目录。公共库权限以网盘实际授权为准，并非所有账号都可访问。</li>
-          )}
-        </ol>
-      </Section>
-
-      <Section title="遇到问题时">
-        <ul className="plain-list">
-          <li>个人盘未就绪、容量不足、账号停用或额度不正确：联系管理员，不要自行删除 PVC 或个人文件。</li>
-          <li>连接失败：先确认工作区为运行中，再刷新页面；仍失败时提供工作区名称、时间和页面错误截图。</li>
-          <li>需要出网/安装软件：先按校内默认权限尝试；确实需要额外网络时联系管理员，不要尝试绕过网络策略。</li>
-        </ul>
-      </Section>
-    </>
-  );
+      </Question>
+      <Question title="安装 Python 依赖" icon={Package}>
+        <p>在工作区终端运行安装命令。例如安装指定版本的 boltons。</p>
+        <Example command="pip install boltons==24.0.0" />
+        <p>同一工作区使用相同基础镜像时，重启后仍可使用已装的包。换镜像前，把项目依赖写进 <code>requirements.txt</code>。</p>
+        <p>需要更换 CUDA 或系统库时，可选用<Link to="/environments">其他基础环境</Link>，或<Link to="/environments/request">申请新环境</Link>。</p>
+      </Question>
+      <Question title="在网盘和工作区之间传文件" icon={FolderOpen}>
+        <p>代码、训练输出和依赖保存在工作区个人盘 <code>~</code> 下。
+          {cloud.enabled && <>网盘的<a href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer">我的文件</a>是独立的个人空间。</>}</p>
+        {cloud.enabled && !!access?.exchange_bytes && <p>把文件拖进网盘的
+          <a href={cloudFilesUrl(cloud,true)} target="_blank" rel="noopener noreferrer">我的实验文件</a>，
+          在工作区打开 <code>/exchange</code>。在这个目录保存的文件也会出现在网盘。</p>}
+        {cloud.enabled && cloud.libraryEnabled && <p>要给全组共享数据集或模型，在对应页面点“上传资料”。同名文件不会被覆盖。
+          {access?.datasets && <>工作区可从 <code>/datasets</code> 读取数据集。</>}
+          {access?.models && <>模型保存在 <code>/models</code>。</>}</p>}
+      </Question>
+      {training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu}>
+        <p>先把项目放到个人盘。在项目目录里，按实际脚本名和参数修改下面的命令。</p>
+        <Example command="lab train python train.py --epochs 20" />
+        <p>打开终端给出的链接，确认参数后点“提交任务”。也可以直接在<Link to="/training/new">新建 GPU 任务</Link>填写项目路径和命令。不要在参数里放密码或密钥。</p>
+        <p>任务使用独立的 PyTorch 环境。把额外依赖写入项目的 <code>requirements.txt</code>。大型数据单独选作只读输入，脚本从 <code>/input</code> 读取。</p>
+        <p>提交后可以停止 CPU 工作区。训练结束自动释放显卡，在<Link to="/training">GPU 任务</Link>里查看日志和结果目录。要逐行调试时，可以直接<Link to="/workspaces/new?pool=gpu-standard">创建 GPU 工作区</Link>。</p>
+      </Question>}
+    </section>
+  </div>
 }
