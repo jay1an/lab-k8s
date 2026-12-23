@@ -175,6 +175,9 @@ def main(options):
                         g.quota(admin,True)
                     browser(s,'create',options)
                     browser(s,'stop',options)
+                    if options.restart_gpu:
+                        browser(s,'start',options)
+                        browser(s,'stop',options)
                 finally:
                     retire(s)
                 return
@@ -192,5 +195,9 @@ if __name__=='__main__':
     mode=p.add_mutually_exclusive_group()
     mode.add_argument('--personal',action='store_true')
     mode.add_argument('--gpu',action='store_true')
+    p.add_argument('--restart-gpu',action='store_true',help='exercise one more T4 start and stop within the existing temporary QA budget')
     p.add_argument('--preview',type=lambda x:str(Path(x).resolve(strict=True)))
-    main(p.parse_args())
+    opts=p.parse_args()
+    if opts.restart_gpu and not (opts.action=='run' and opts.gpu):
+        p.error('--restart-gpu requires run --gpu')
+    main(opts)
