@@ -102,12 +102,33 @@ print("""+repr(marker)+""",flush=True)
     g.terminal(s,"python -B -c \"import zlib,base64;exec(zlib.decompress(base64.b64decode('"+encoded+"')))\"",marker)
 
 
-def install(s):
+relative_sample = '训练 样本'
+
+
+def entrypoint(nested):
     body=(here/'train.py').read_text()
+    if nested:
+        body=f"""
+import os,sys
+from pathlib import Path
+data=Path({relative_sample!r})
+assert data.samefile('/input') and os.statvfs(data).f_flag & os.ST_RDONLY
+assert (data/'proof.txt').read_text()==sys.argv[2]
+print('R69_RELATIVE_PASS',flush=True)
+""" + body
+    return body
+
+
+def trial_input(nested):
+    return g.name + ('/' + relative_sample if nested else '-input')
+
+
+def install(s,*,nested=False):
+    body=entrypoint(nested)
     require('proof' in g.state,'proof')
     terminal(s,f"""
 for directory,files in [({g.name!r},{{'train.py':{body!r},'requirements.txt':'boltons==24.0.0\\n'}}),
-                         ({g.name+'-input'!r},{{'proof.txt':{g.state['proof']!r}}})]:
+                         ({trial_input(nested)!r},{{'proof.txt':{g.state['proof']!r}}})]:
     p=Path(directory)
     if not p.exists():
         p.mkdir(mode=0o700)
@@ -223,7 +244,7 @@ def revoke(op):
     g.save(revoked=True)
 
 
-def cleanup_cpu(s,verified_mode):
+def cleanup_cpu(s,verified_mode,*,nested=False):
     state=g.state
     require(verified_mode in ('ok','hold'),'expected successful training mode')
     require(state.get('wid') and state.get('tasks') and not state.get('pending'),'incomplete trial')
@@ -239,9 +260,10 @@ def cleanup_cpu(s,verified_mode):
         terminal(s,f"""
 import shutil
 project=Path({g.name!r})
-inputs=Path({g.name+'-input'!r})
+inputs=Path({trial_input(nested)!r})
 proof={g.state['proof']!r}
-script={hashlib.sha256((here/'train.py').read_bytes()).hexdigest()!r}
+script={hashlib.sha256(entrypoint(nested).encode()).hexdigest()!r}
+extra={repr({relative_sample}) if nested else 'set()'}
 def check_dir(p):
     assert p.is_dir() and not p.is_symlink()
 def check_project(p):
@@ -259,18 +281,24 @@ for item in {list(state['tasks'])!r}:
     assert set(f.name for f in p.iterdir())<={{'project','console.log','packages'}}
     copy=p/'project'
     check_project(copy)
-    assert set(f.name for f in copy.iterdir())<={{'train.py','requirements.txt','result.pt','result.json'}}
+    assert set(f.name for f in copy.iterdir())<={{'train.py','requirements.txt','result.pt','result.json'}}|extra
+    for name in extra:
+        check_dir(copy/name)
+        assert not list((copy/name).iterdir())
     if (copy/'result.json').exists():
         assert not (copy/'result.json').is_symlink() and json.loads((copy/'result.json').read_text())['proof']==proof
     todelete.append(p)
 if project.exists():
     check_project(project)
-    assert set(f.name for f in project.iterdir())=={{'train.py','requirements.txt'}}
+    assert set(f.name for f in project.iterdir())=={{'train.py','requirements.txt'}}|extra
+    if extra:
+        check_dir(inputs)
     todelete.append(project)
 if inputs.exists():
     check_dir(inputs)
     assert set(f.name for f in inputs.iterdir())=={{'proof.txt'}} and not (inputs/'proof.txt').is_symlink() and (inputs/'proof.txt').read_text()==proof
-    todelete.append(inputs)
+    if not extra:
+        todelete.append(inputs)
 assert shutil.rmtree.avoids_symlink_attacks
 for p in todelete:
     shutil.rmtree(p)

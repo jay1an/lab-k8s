@@ -1,8 +1,9 @@
 // Isolated visual regression checks after the live QA grant has been retired.
 // There is no real identity or backend. Every browser request is answered locally.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
-const root=path.resolve(__dirname,'../../..'), out=root+'/target/r68'
+const root=path.resolve(__dirname,'../../..')
 const bundle=fs.realpathSync(process.argv[2])
+const out=bundle.startsWith(root+'/target/r69/')?root+'/target/r69':root+'/target/r68'
 const load=require('node:module').createRequire(root+'/target/sso-browser.VJsZ5H3b/package.json')
 const { chromium }=load('playwright-core'), chrome=load('@sparticuz/chromium')
 const me=require('../../../web/lab-portal/src/fixtures/me/me-basic.json')

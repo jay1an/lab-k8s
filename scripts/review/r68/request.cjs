@@ -5,7 +5,8 @@ const root = path.resolve(__dirname,'../../..')
 const load = require('node:module').createRequire(root+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
 const host = 'https://coder.lab.apple1ab.site', base = host+'/lab/', api = host+'/api/v2/lab/platform'
-const folder = root+'/target/r68', label = '新建 GPU 任务'
+const nested = process.argv[2] === '--project-input'
+const folder = root+(nested?'/target/r69':'/target/r68'), label = '新建 GPU 任务'
 let step = 'initial'
 const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const read = async () => JSON.parse((await input.next()).value)
@@ -19,7 +20,7 @@ async function accept() {
   assert.equal(owner,'5453e237-fd55-41db-9610-4eb255ae3283')
   assert(/^r58-[0-9a-f]{10}$/.test(project) && /^[a-f0-9]{24}$/.test(proof))
   assert(!preview || fs.realpathSync(preview).startsWith(folder+'/'))
-  const spec = {project, script:'train.py', args:['ok',proof], input:project+'-input', cpu:1, memory_gib:2,
+  const spec = {project, script:'train.py', args:['ok',proof], input:project+(nested?'/训练 样本':'-input'), cpu:1, memory_gib:2,
     minutes:5, requirements:true}
   const encoded = Buffer.from(JSON.stringify(spec)).toString('base64url')
   const browser = await chromium.launch({executablePath:await chrome.executablePath(),
@@ -67,6 +68,16 @@ async function accept() {
     const projectField=field(form,'项目目录')
     assert.equal(await projectField.inputValue(),project)
     assert.equal(await form.evaluate(async()=> (await (await fetch('/api/v2/users/me')).json()).id),owner)
+    if(nested) {
+      const origin = field(form,'数据目录位置'), relative = field(form,'只读数据目录')
+      assert.equal(await origin.inputValue(),'project')
+      assert.equal(await relative.inputValue(),'训练 样本')
+      await origin.selectOption('home')
+      assert.equal(await form.locator('#task-input-location bdi').textContent(),'~/训练 样本')
+      await origin.selectOption('project')
+      assert.equal(await form.locator('#task-input-location bdi').textContent(),'~/'+spec.input)
+      console.log('PASS terminal prefill and project path selector')
+    }
     let row = request
     if(!request) {
       step='request tab'
@@ -132,7 +143,8 @@ async function accept() {
     await button(form,'提交任务').waitFor({timeout:32000})
     assert.equal(await projectField.inputValue(),project)
     assert.equal(await field(form,'运行命令').inputValue(),'python train.py ok '+proof)
-    assert.equal(await field(form,'只读数据目录').inputValue(),spec.input)
+    assert.equal(await field(form,'只读数据目录').inputValue(),nested?'训练 样本':spec.input)
+    if(nested)assert.equal(await field(form,'数据目录位置').inputValue(),'project')
     assert(await form.getByRole('checkbox',{name:/requirements/}).isChecked())
     assert.equal(await field(form,'最长运行时间（分钟）').inputValue(),'5')
     console.log('PASS ready with project, argument list, input, requirements and time retained')

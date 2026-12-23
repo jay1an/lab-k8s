@@ -12,7 +12,8 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
-OUT = ROOT / 'target/r68'
+NESTED = sys.argv[1:2] == ['--project-input']
+OUT = ROOT / ('target/r69' if NESTED else 'target/r68')
 sys.path.insert(0, str(ROOT / 'scripts/operations/r58'))
 import trial as t
 
@@ -53,7 +54,7 @@ def prepare(s):
         check(not os.path.lexists(OUT / 'done'), 'already closed')
         g.save(available=free_cards(s), why='单卡图像模型训练验收 ' + g.name)
     t.setup_cpu(s)
-    t.install(s)
+    t.install(s, nested=NESTED)
     t.ws.transition(s, state, 'stop')
     t.ws.released(s, state)
     identity(s)
@@ -107,7 +108,7 @@ def register(s, task):
     spec = row['spec']
     check(spec['script'] == 'train.py' and spec['args'] == ['ok', g.state['proof']] and
           spec['cpu'] == 1 and spec['minutes'] == 5 and spec['memory_gib'] == 2 and
-          spec['requirements'] and spec['input'] == g.name + '-input', 'wrong QA task')
+          spec['requirements'] and spec['input'] == t.trial_input(NESTED), 'wrong QA task')
     check(not g.state['tasks'] or g.state['tasks'] == {task:'ok'}, 'duplicate submit')
     g.save(tasks={task:'ok'}, last=task)
 
@@ -145,7 +146,10 @@ def browser(s, preview):
                for c in s.cookies if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
     payload = dict(cookies=cookies, owner=QA, why=state['why'], project=g.name, proof=state['proof'],
                    preview=preview, request=state.get('request'), allowance=state.get('grant'))
-    proc = sp.Popen(['node', Path(__file__).with_name('request.cjs')], cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+    cmd = ['node', Path(__file__).with_name('request.cjs')]
+    if NESTED:
+        cmd.append('--project-input')
+    proc = sp.Popen(cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
     def timeout(*_):
         raise RuntimeError('browser timeout, check existing request')
@@ -209,12 +213,21 @@ def finish(s):
                 pod=pods[0]
                 check(pod['metadata']['name'].startswith('lab-train-'+task+'-') and
                       pod['spec']['containers'][0]['resources']['limits']['nvidia.com/gpu']=='1', 'unexpected Pod')
+                if NESTED:
+                    mounts = {item['mountPath']: item for item in pod['spec']['containers'][0]['volumeMounts']}
+                    for dest in ('/input', '/run/lab/project/' + t.relative_sample):
+                        m = mounts[dest]
+                        check(m['readOnly'] and m['name']=='home' and m['subPath']==t.trial_input(True),
+                              'wrong input mount')
+                    print('PASS relative and /input use the same read-only subdirectory')
                 check(not g.pods(), 'workspace start')
                 g.save(card_checked=True)
                 print('PASS one T4 under temporary grant, CPU stopped, available',free_cards(s))
             return False
         job = t.wait(s, task, observe)
         check(job['status']=='succeeded' and 'R58_FINISHED ok' in job.get('log_tail',''), 'training did not succeed')
+        if NESTED:
+            check('R69_RELATIVE_PASS' in job.get('log_tail',''), 'relative path failed')
         g.release(s)
         released(s)
         identity(s)
@@ -227,7 +240,9 @@ def finish(s):
         else:
             check(status == 'running', 'unexpected status')
         t.validate(s, t.check(s,task), 'ok')
-    t.cleanup_cpu(s,'ok')
+    t.cleanup_cpu(s,'ok',nested=NESTED)
+    if NESTED:
+        print('PASS original proof intact, data mount point empty, no extra copies')
     check(not any(x['id']==state['wid'] for x in api(s,'/api/v2/workspaces?q=owner:me')['workspaces']), 'temporary workspace')
     identity(s)
     released(s)
@@ -236,10 +251,11 @@ def finish(s):
 
 def main():
     os.umask(0o077)
-    check(len(sys.argv) in (2,3) and t.svc.k('config','current-context')=='kubernetes-admin@lab-gpu-cloud', 'scope')
-    mode = sys.argv[1]
+    args = sys.argv[2:] if NESTED else sys.argv[1:]
+    check(len(args) in (1,2) and t.svc.k('config','current-context')=='kubernetes-admin@lab-gpu-cloud', 'scope')
+    mode = args[0]
     check(mode in ('prepare','run','status','finish'), 'mode')
-    preview = str(Path(sys.argv[2]).resolve(strict=True)) if len(sys.argv) == 3 else None
+    preview = str(Path(args[1]).resolve(strict=True)) if len(args) == 2 else None
     if preview:
         check(mode == 'run' and Path(preview).is_relative_to(OUT), 'preview')
     OUT.mkdir(mode=0o700,exist_ok=True)

@@ -38,7 +38,7 @@ async function check() {
   assert(Object.hasOwn(targets, target))
   if (preview) {
     const bundle = path.relative(root, fs.realpathSync(preview))
-    assert(/^target\/(?:r66\/preview-\d+|r(?:66|68)\/portal-[0-9a-f]{40}\/web\/lab-portal\/dist)$/.test(bundle))
+    assert(/^target\/(?:r66\/preview-\d+|r(?:66|68|69)\/portal-[0-9a-f]{40}\/web\/lab-portal\/dist)$/.test(bundle))
   }
   const account = JSON.parse(fs.readFileSync(path.join(root, 'target/r44-live.LoLYK9Ot/private/account.json')))
   assert(account.username === 'r44qaabf396' && !account.is_admin &&

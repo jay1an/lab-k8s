@@ -9,6 +9,7 @@ const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
+if(user==='qa'&&pages?.includes('nested'))routes.nested='training/new'
 if(user==='qa'&&pages?.includes('taskapply'))routes.taskapply='requests/new?pool=gpu-standard&for=training&hours=2'
 if(user==='qa'&&pages?.includes('taskpast')){
   const closed=JSON.parse(fs.readFileSync('target/r68/trial.json','utf8'))
@@ -63,6 +64,25 @@ async function run(){
             await page.locator('main .desk-grid').waitFor()
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
+          if(key==='nested'){
+            const input=page.getByLabel('只读数据目录',{exact:true})
+            const from=page.getByLabel('数据目录位置',{exact:true})
+            const project=page.getByLabel('项目目录',{exact:true})
+            const hint=page.locator('#task-input-location')
+            assert.equal(await from.inputValue(),'home')
+            await project.fill('projects/resnet')
+            await input.fill('samples/train')
+            assert.equal(await hint.locator('bdi').textContent(),'~/samples/train')
+            await from.selectOption('project')
+            assert.equal(await hint.locator('bdi').textContent(),'~/projects/resnet/samples/train')
+            await input.fill('实验数据/'+'datafolder'.repeat(9))
+            assert(await hint.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+            await input.fill('data/train')
+            await page.getByLabel('运行命令',{exact:true}).fill('python train.py --epochs 10')
+            await page.getByRole('checkbox',{name:/requirements/}).check()
+            assert.equal(await hint.locator('bdi').textContent(),'~/projects/resnet/data/train')
+            await page.getByRole('heading',{name:'运行项目'}).click()
+          }
           if(key==='taskpast'){
             await page.getByText('已批准',{exact:true}).waitFor()
             await page.getByText('已撤销',{exact:true}).waitFor()
