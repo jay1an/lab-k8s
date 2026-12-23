@@ -4,6 +4,7 @@ import { clearPreviewMode, createPortalApi, readPortalEnv, type PortalEnv } from
 import { coderCsrfToken } from '../lib/session'
 import { clearTrainingEntry } from '../lib/trainingEntry'
 import { PORTAL_REFRESH_EVENT, refreshPortalData } from '../lib/refresh'
+import { pollVisible, setupInterval, setupStage } from '../lib/visibleRefresh'
 import { endSessionHref, loadIdentityRuntimeConfig, LogoutError, type LogoutStage } from '../lib/identityConfig'
 import type { PortalApi } from '../api'
 import { ApiError } from '../api/client'
@@ -140,40 +141,34 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(PORTAL_REFRESH_EVENT, refresh)
   }, [])
 
-  // Home 在 PROVISIONING 时做有界轮询；READY/FAILED 后停止并同步其他页面。
+  // Follow the first enrollment and Home initialization without dropping the
+  // current screen on a transient read failure. Only one poll owns /me.
+  const setup = setupStage(me)
   useEffect(() => {
-    if (!api || !me || me.home.status !== 'PROVISIONING') return
+    if (!api || !me || !setup) return
     const userId = me.subject.coder_user_id
     const pollGeneration = generationRef.current
     let active = true
-    let ticks = 0
-    const timer = setInterval(async () => {
-      if (!active) return
-      ticks += 1
-      if (ticks > 60) {
-        clearInterval(timer)
-        return
-      }
+    const current = () => active && pollGeneration === generationRef.current && !expiredRef.current
+    const stop = pollVisible(async () => {
+      if (!current()) return
       try {
         const session = await api.getMe()
-        if (!active || pollGeneration !== generationRef.current || session.subject.coder_user_id !== userId) return
+        if (!current()) return
+        if (session.subject.coder_user_id !== userId) return invalidate()
         api.setCsrfToken?.(session.csrf_token)
         setMe(session)
-        if (session.home.status !== 'PROVISIONING') {
-          clearInterval(timer)
-          refreshPortalData()
-        }
+        if (!setupStage(session)) refreshPortalData()
       } catch (reason) {
-        if (!active) return
+        if (!current()) return
         if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) invalidate()
-        // 5xx/网络错误保留处理中状态，下个周期重试；不伪造成功。
       }
-    }, 5000)
+    }, attempts => setupInterval(setup, attempts))
     return () => {
       active = false
-      clearInterval(timer)
+      stop()
     }
-  }, [api, me?.subject.coder_user_id, me?.home.status, invalidate, nonce])
+  }, [api, me?.subject.coder_user_id, setup, invalidate, nonce])
 
   const reload = useCallback(() => {
     generationRef.current += 1

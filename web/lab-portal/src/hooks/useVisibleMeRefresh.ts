@@ -1,43 +1,14 @@
-import { useEffect } from "react";
-import { usePortal } from "../portal/PortalProvider";
+import { useEffect } from 'react'
+import { pollVisible, setupStage } from '../lib/visibleRefresh'
+import { usePortal } from '../portal/PortalProvider'
 
-/** 仅在页面可见时温和刷新本人 /me；隐藏页停止，恢复可见/焦点时立即刷新一次。 */
 export function useVisibleMeRefresh(intervalMs = 60_000): void {
-  const { reload } = usePortal();
+  const { me, reload } = usePortal()
+  const setup = setupStage(me)
+  const owner = me?.subject.coder_user_id
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    let lastRefresh = 0;
-    const tick = () => {
-      if (document.visibilityState !== "visible") return;
-      const now = Date.now();
-      if (now - lastRefresh < 5000) return;
-      lastRefresh = now;
-      reload();
-    };
-    const start = () => {
-      if (timer !== null) return;
-      timer = setInterval(tick, intervalMs);
-    };
-    const stop = () => {
-      if (timer !== null) clearInterval(timer);
-      timer = null;
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        tick();
-        start();
-      } else {
-        stop();
-      }
-    };
-    if (document.visibilityState === "visible") start();
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("focus", tick);
-    return () => {
-      stop();
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("focus", tick);
-    };
-  }, [reload, intervalMs]);
+    // PortalProvider follows setup across routes. Do not also reload /me here.
+    if (!owner || setup) return
+    return pollVisible(reload, () => intervalMs)
+  }, [owner, reload, intervalMs, setup])
 }

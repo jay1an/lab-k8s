@@ -40,11 +40,13 @@ async function run(browser) {
   const result = await post
   assert.deepEqual(result.request().postDataJSON(), { username: 'alice', profile: 'research' })
   assert.equal(result.status(), 202)
+  const acceptedAt = Date.now()
   await admin.locator('[aria-current=step]').filter({ hasText: '配置工作区' }).waitFor()
   await inspect(admin, 'accepted')
-  await student.bringToFront()
+  if (await student.evaluate(() => document.hidden)) await student.bringToFront()
   // The status must advance without a click on "刷新状态".
-  await student.getByRole('heading', { name: '正在准备个人盘' }).waitFor({ timeout: 70_000 })
+  await student.getByRole('heading', { name: '正在准备个人盘' }).waitFor({ timeout: 18_000 })
+  console.log('PASS automatic enrollment status after', Date.now() - acceptedAt, 'ms')
   // No Runtime is attached here. Never issue a synthetic ready receipt.
   assert.equal(await student.getByRole('link', { name: '新建工作区' }).count(), 0)
   await inspect(student, 'provisioning')
