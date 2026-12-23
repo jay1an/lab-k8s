@@ -25,6 +25,9 @@ func TestTrainingHTTP(t *testing.T) {
 	if status, _ := e.userDo(t, "GET", jobs, token, nil); status != 200 {
 		t.Fatal(status)
 	}
+	if status, _ := e.userDo(t, "GET", jobs+"?cursor=incomplete", token, nil); status != 400 {
+		t.Fatalf("bad cursor status %d", status)
+	}
 	readyHome(t, e.st, owner)
 	ctx := context.Background()
 	if _, err := e.st.Pool().Exec(ctx, `UPDATE homes SET uid=10001,gid=10001,initialized=true,backend_kind='longhorn',storage_class='lab-home-longhorn',csi_driver='driver.longhorn.io',namespace=$2,claim=$3,volume_name=$4,enforce='longhorn' WHERE coder_user_id=$1`, owner, model.NamespaceFor(owner), model.HomeClaim(owner), "pvc-"+uuid.NewString()); err != nil {
@@ -59,6 +62,17 @@ func TestTrainingHTTP(t *testing.T) {
 	var replay model.TrainingJob
 	if json.Unmarshal(post(spec, 201), &replay) != nil || replay.ID != j.ID || replay.Status != j.Status {
 		t.Fatal("duplicate")
+	}
+	for actor, expected := range map[string]int{token: 1, second: 0} {
+		status, data := e.userDo(t, "GET", jobs+"?limit=1", actor, nil)
+		var page struct {
+			Items []model.TrainingJob `json:"items"`
+			Next  json.RawMessage     `json:"next_cursor"`
+		}
+		if status != 200 || json.Unmarshal(data, &page) != nil || len(page.Items) != expected ||
+			string(page.Next) != "null" || bytes.Contains(data, []byte("log_tail")) {
+			t.Fatal(status, string(data))
+		}
 	}
 	e.srv.TrainingOwners[owner] = false
 	post(spec, 404)

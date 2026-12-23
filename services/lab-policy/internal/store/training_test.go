@@ -75,6 +75,57 @@ func (x *trainingTest) poll(status string) *model.TrainingPlan {
 	return &plans[0]
 }
 
+func TestTrainingHistoryPages(t *testing.T) {
+	x := training(t)
+	want := make(map[uuid.UUID]bool)
+	for i := 0; i < 85; i++ {
+		if i == 46 {
+			x.now = x.now.Add(time.Second)
+		}
+		x.submit()
+		_, err := x.st.CancelTraining(x.ctx, x.owner, x.id, x.now)
+		x.check(err)
+		want[x.id] = true
+	}
+	x.sql(`UPDATE training_jobs SET log_tail='omitted from lists' WHERE owner_id=$1`, x.owner)
+	var last model.TrainingJob
+	cursor := ""
+	for index, n := range []int{40, 40, 5} {
+		page, next, err := x.st.TrainingHistoryPage(x.ctx, x.owner, 500, cursor)
+		x.check(err)
+		if len(page) != n || (next == "") != (index == 2) {
+			t.Fatalf("page %d length %d next %q", index, len(page), next)
+		}
+		for _, j := range page {
+			if !want[j.ID] || j.LogTail != "" || j.Status != "cancelled" ||
+				(!last.CreatedAt.IsZero() && (j.CreatedAt.After(last.CreatedAt) ||
+					j.CreatedAt.Equal(last.CreatedAt) && j.ID.String() <= last.ID.String())) {
+				t.Fatalf("unexpected job %s", j.ID)
+			}
+			last = j
+			delete(want, j.ID)
+		}
+		cursor = next
+		if index == 0 {
+			other, token, err := x.st.TrainingHistoryPage(x.ctx, uuid.New(), 1, cursor)
+			x.check(err)
+			if len(other) != 0 || token != "" {
+				t.Fatal("cursor must not change the owner")
+			}
+			x.now = x.now.Add(time.Second)
+			x.submit()
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing %d jobs", len(want))
+	}
+	top, next, err := x.st.TrainingHistoryPage(x.ctx, x.owner, 1, "")
+	x.check(err)
+	if len(top) != 1 || top[0].ID != x.id || next == "" {
+		t.Fatal("latest task not returned")
+	}
+}
+
 func (x *trainingTest) report(r model.TrainingReport) *model.TrainingPlan {
 	x.Helper()
 	p, err := x.st.ReportTraining(x.ctx, x.id, x.scope, r, x.now)

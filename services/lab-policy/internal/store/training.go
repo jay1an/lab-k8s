@@ -13,8 +13,9 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
-const trainingColumns = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
- contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,log_tail`
+const trainingFields = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
+ contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code`
+const trainingColumns = trainingFields + `,log_tail`
 
 func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
 	var p model.TrainingPlan
@@ -71,21 +72,47 @@ func publicTraining(p *model.TrainingPlan) *model.TrainingJob {
 }
 
 func (s *PG) TrainingHistory(ctx context.Context, owner uuid.UUID) ([]model.TrainingJob, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT 40`, owner)
+	jobs, _, err := s.TrainingHistoryPage(ctx, owner, 0, "")
+	return jobs, err
+}
+
+// TrainingHistoryPage preserves the original (newest first, UUID ascending)
+// order. The cursor is only a position, never an identity or permission.
+func (s *PG) TrainingHistoryPage(ctx context.Context, owner uuid.UUID, limit int, cursor string) ([]model.TrainingJob, string, error) {
+	if limit <= 0 || limit > 40 {
+		limit = 40
+	}
+	query := `SELECT ` + trainingFields + `,''::text FROM training_jobs WHERE owner_id=$1`
+	args := []any{owner, limit + 1}
+	if cursor != "" {
+		t, id, err := decodeCursor(cursor)
+		if err != nil || id == uuid.Nil || encodeCursor(t, id) != cursor {
+			return nil, "", model.NewError(model.CodeValidationFailed, "invalid cursor")
+		}
+		query += ` AND (created_at < $3 OR (created_at = $3 AND id > $4))`
+		args = append(args, t, id)
+	}
+	rows, err := s.pool.Query(ctx, query+` ORDER BY created_at DESC,id LIMIT $2`, args...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	jobs := []model.TrainingJob{}
 	for rows.Next() {
 		p, err := scanTraining(rows)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		p.LogTail = ""
 		jobs = append(jobs, *publicTraining(p))
 	}
-	return jobs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	if len(jobs) > limit {
+		last := jobs[limit-1]
+		return jobs[:limit], encodeCursor(last.CreatedAt, last.ID), nil
+	}
+	return jobs, "", nil
 }
 
 func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.TrainingJob, error) {

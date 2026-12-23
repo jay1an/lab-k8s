@@ -86,8 +86,9 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 		result, err = s.Store.SubmitTraining(r.Context(), owner, key, spec, s.now())
 		status = http.StatusCreated
 	default:
-		jobs, e := s.Store.TrainingHistory(r.Context(), owner)
-		result, err = map[string]any{"items": jobs}, e
+		limit, cursor := limitCursor(r)
+		jobs, next, e := s.Store.TrainingHistoryPage(r.Context(), owner, limit, cursor)
+		result, err = page(jobs, next), e
 	}
 	if err != nil {
 		writeErr(w, r, err)
