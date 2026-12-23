@@ -7,6 +7,7 @@ export interface WorkspaceChoice {
   value: string
   kind: 'official' | 'personal'
   personalImageId?: string
+  pinnedVersionId?: string
   pool: WorkspacePool
   templateSlug: string
   environment: string
@@ -29,6 +30,7 @@ export function choiceIdentity(templateSlug: string, environment: string): strin
 function validImage(item: WorkspaceImage): boolean {
   if (!item || typeof item !== 'object') return false
   if (typeof item.template_slug !== 'string' || !item.template_slug) return false
+  if (item.pin_version && (item.kind !== 'personal' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(item.template_version_id))) return false
   if (typeof item.template_version_id !== 'string' || !item.template_version_id) return false
   if (item.kind != null && item.kind !== 'official' && item.kind !== 'personal') return false
   if (item.kind === 'personal' && (typeof item.personal_image_id !== 'string' || !item.personal_image_id)) return false
@@ -66,6 +68,7 @@ export function workspaceImageChoices(
       value: choiceIdentity(item.template_slug, item.environment),
       kind: item.kind === 'personal' ? 'personal' : 'official',
       personalImageId: item.personal_image_id,
+      pinnedVersionId: item.pin_version ? item.template_version_id : undefined,
       pool,
       templateSlug: item.template_slug,
       environment: item.environment,
@@ -136,6 +139,7 @@ export function buildWorkspaceUrl(choice: WorkspaceChoice, typeId: string, gpuCo
     params.push(`param.gpu_count=${encodeURIComponent(String(gpuCount))}`)
   }
   if (choice.kind === 'personal' && choice.personalImageId) {
+    if (choice.pinnedVersionId) params.push(`version=${encodeURIComponent(choice.pinnedVersionId)}`)
     params.push(`param.personal_image_id=${encodeURIComponent(choice.personalImageId)}`)
   } else {
     params.push(`param.environment=${encodeURIComponent(choice.environment)}`)

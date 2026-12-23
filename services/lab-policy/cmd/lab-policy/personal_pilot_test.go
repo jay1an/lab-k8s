@@ -20,3 +20,20 @@ func TestPersonalImagePilotScope(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalImagePilotVersion(t *testing.T) {
+	id := uuid.New()
+	for _, tc := range []struct {
+		owner uuid.UUID
+		raw   string
+		valid bool
+	}{
+		{uuid.Nil, id.String(), false}, {uuid.New(), "", false}, {uuid.New(), uuid.Nil.String(), false},
+		{uuid.New(), "pilot", false}, {uuid.New(), id.String(), true},
+	} {
+		got, err := pilotVersion(tc.owner, func(string) (string, bool) { return tc.raw, true })
+		if (err == nil) != tc.valid || (tc.valid && got != id) {
+			t.Fatal(tc, err)
+		}
+	}
+}

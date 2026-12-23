@@ -70,13 +70,14 @@ type Server struct {
 	WorkspaceImagesCatalog string
 	// R57 personal images are default-disabled. W3 owns artifact content; W2
 	// stores metadata and forwards bounded chunks/actions through this URL.
-	PersonalImagesEnabled    bool
-	PersonalImagePilotOwner  uuid.UUID
-	PersonalImagesW3URL      string
-	PersonalImagesW3Token    string
-	PersonalImagesRegistries []string
-	PersonalImagesMaxBytes   int64
-	Now                      func() time.Time
+	PersonalImagesEnabled     bool
+	PersonalImagePilotOwner   uuid.UUID
+	PersonalImagePilotVersion uuid.UUID
+	PersonalImagesW3URL       string
+	PersonalImagesW3Token     string
+	PersonalImagesRegistries  []string
+	PersonalImagesMaxBytes    int64
+	Now                       func() time.Time
 }
 
 type ctxKey int

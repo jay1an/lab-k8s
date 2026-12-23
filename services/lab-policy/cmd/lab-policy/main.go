@@ -165,6 +165,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	personalVersion, err := pilotVersion(personalPilot, os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	exchangeEnabled := false
 	if raw, ok := os.LookupEnv("LAB_POLICY_EXCHANGE_ENABLED"); ok && raw != "" {
 		switch raw {
@@ -176,33 +180,34 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	srv := &httpapi.Server{
-		Resources:                resourceReader,
-		Store:                    st,
-		Coder:                    coder.New(coderURL, coderToken),
-		Tokens:                   tokens,
-		CSRFKey:                  csrfKey,
-		AllowedOrigins:           origins,
-		CoderNamespace:           envOr("LAB_POLICY_CODER_NAMESPACE", "lab-coder-official"),
-		CoderService:             envOr("LAB_POLICY_CODER_SERVICE", "coder"),
-		CoderServicePort:         envInt("LAB_POLICY_CODER_PORT", 8080),
-		ProvisionerNamespace:     envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
-		ProvisionerSA:            envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
-		CoderAccessURL:           parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
-		HomeBackupTarget:         os.Getenv("LAB_HOME_BACKUP_TARGET"),
-		ApprovedOfflineImages:    approvedOfflineImages,
-		PilotOwners:              pilotOwners,
-		PublicVolumeClaims:       publicClaims,
-		CoderAppHostname:         os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
-		Workspaces:               workspaceReader,
-		Logger:                   logger,
-		ExchangeEnabled:          exchangeEnabled,
-		WorkspaceImagesCatalog:   os.Getenv("LAB_POLICY_WORKSPACE_IMAGES_CATALOG"),
-		PersonalImagesEnabled:    personalImagesEnabled,
-		PersonalImagePilotOwner:  personalPilot,
-		PersonalImagesW3URL:      os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL"),
-		PersonalImagesW3Token:    os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN"),
-		PersonalImagesRegistries: splitNonempty(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_REGISTRIES")),
-		PersonalImagesMaxBytes:   envInt64("LAB_POLICY_PERSONAL_IMAGES_MAX_BYTES", 2<<30),
+		Resources:                 resourceReader,
+		Store:                     st,
+		Coder:                     coder.New(coderURL, coderToken),
+		Tokens:                    tokens,
+		CSRFKey:                   csrfKey,
+		AllowedOrigins:            origins,
+		CoderNamespace:            envOr("LAB_POLICY_CODER_NAMESPACE", "lab-coder-official"),
+		CoderService:              envOr("LAB_POLICY_CODER_SERVICE", "coder"),
+		CoderServicePort:          envInt("LAB_POLICY_CODER_PORT", 8080),
+		ProvisionerNamespace:      envOr("LAB_POLICY_PROVISIONER_NAMESPACE", "lab-coder-official"),
+		ProvisionerSA:             envOr("LAB_POLICY_PROVISIONER_SA", "coder"),
+		CoderAccessURL:            parseAccessURL(os.Getenv("LAB_POLICY_CODER_ACCESS_URL")),
+		HomeBackupTarget:          os.Getenv("LAB_HOME_BACKUP_TARGET"),
+		ApprovedOfflineImages:     approvedOfflineImages,
+		PilotOwners:               pilotOwners,
+		PublicVolumeClaims:        publicClaims,
+		CoderAppHostname:          os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
+		Workspaces:                workspaceReader,
+		Logger:                    logger,
+		ExchangeEnabled:           exchangeEnabled,
+		WorkspaceImagesCatalog:    os.Getenv("LAB_POLICY_WORKSPACE_IMAGES_CATALOG"),
+		PersonalImagesEnabled:     personalImagesEnabled,
+		PersonalImagePilotOwner:   personalPilot,
+		PersonalImagePilotVersion: personalVersion,
+		PersonalImagesW3URL:       os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL"),
+		PersonalImagesW3Token:     os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN"),
+		PersonalImagesRegistries:  splitNonempty(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_REGISTRIES")),
+		PersonalImagesMaxBytes:    envInt64("LAB_POLICY_PERSONAL_IMAGES_MAX_BYTES", 2<<30),
 	}
 
 	if raw := os.Getenv("LAB_POLICY_SSD_SYNC_INTERVAL"); raw != "" {
@@ -473,6 +478,19 @@ func personalImagePilot(value string, present bool) (uuid.UUID, error) {
 	id, err := uuid.Parse(value)
 	if err != nil || id == uuid.Nil || id.String() != value {
 		return uuid.Nil, errors.New("LAB_POLICY_PERSONAL_IMAGE_PILOT_OWNER requires one canonical non-nil UUID")
+	}
+	return id, nil
+}
+
+// A candidate version may only be pinned for the restricted private CPU pilot.
+func pilotVersion(owner uuid.UUID, lookup func(string) (string, bool)) (uuid.UUID, error) {
+	val, present := lookup("LAB_POLICY_PERSONAL_IMAGE_PILOT_VERSION")
+	if !present {
+		return uuid.Nil, nil
+	}
+	id, err := uuid.Parse(val)
+	if owner == uuid.Nil || err != nil || id == uuid.Nil || id.String() != val {
+		return uuid.Nil, errors.New("a private template version requires the pilot owner and one canonical non-nil version UUID")
 	}
 	return id, nil
 }

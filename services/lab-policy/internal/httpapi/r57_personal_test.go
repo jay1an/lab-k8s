@@ -194,6 +194,26 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 		t.Fatalf("ready image unavailable with storage offline: %d %s", code, raw)
 	}
 	e.srv.PersonalImagesW3URL = storageURL
+	candidate := uuid.New()
+	e.srv.PersonalImagePilotVersion = candidate
+	code, raw = admitPersonal(created.ID)
+	if code != 403 {
+		t.Fatalf("non-pilot template version: %d %s", code, raw)
+	}
+	e.coder.templates[cpu.tplVersion] = coder.TemplateVersion{ID: cpu.tplVersion, TemplateID: cpu.tplID}
+	e.coder.templates[candidate] = coder.TemplateVersion{ID: candidate, TemplateID: uuid.New()}
+	e.coder.richParams[candidate] = e.coder.richParams[cpu.tplVersion]
+	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/workspace-images", memberTok, nil)
+	if code != 200 || strings.Contains(string(raw), created.ID) {
+		t.Fatalf("unrelated version: %d %s", code, raw)
+	}
+	e.coder.templates[candidate] = coder.TemplateVersion{ID: candidate, TemplateID: cpu.tplID}
+	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/workspace-images", memberTok, nil)
+	if code != 200 || !strings.Contains(string(raw), created.ID) || !strings.Contains(string(raw), candidate.String()) ||
+		!strings.Contains(string(raw), `"pin_version":true`) {
+		t.Fatalf("pilot version: %d %s", code, raw)
+	}
+	e.srv.PersonalImagePilotVersion = uuid.Nil
 	code, raw = e.userDo(t, http.MethodPost, "/api/v2/lab/platform/admin/personal-images/"+created.ID+"/publish", adminTok, map[string]any{"digest": digest, "reason": "publish"})
 	if code != http.StatusForbidden {
 		t.Fatalf("personal pilot published: %d %s", code, raw)

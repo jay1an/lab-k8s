@@ -231,7 +231,8 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 			WithDetail("reason", "unparseable_parameters"))
 		return
 	}
-	if personalImageID != "" && !s.personalOwnerEnabled(ws.OwnerID) {
+	if personalImageID != "" && (!s.personalOwnerEnabled(ws.OwnerID) ||
+		(s.PersonalImagePilotVersion != uuid.Nil && build.TemplateVersionID != s.PersonalImagePilotVersion)) {
 		writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled for this account").WithDetail("reason", "personal_image_invalid"))
 		return
 	}

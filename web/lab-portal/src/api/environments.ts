@@ -58,6 +58,7 @@ export interface WorkspaceImage {
   max_gpu_cards: number;
   kind?: "official" | "personal";
   personal_image_id?: string;
+  pin_version?: boolean;
   visibility?: "private" | "public";
 }
 export interface EnvironmentVersion {

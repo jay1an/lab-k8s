@@ -31,6 +31,7 @@ type workspaceImageOption struct {
 	Kind              string   `json:"kind,omitempty"`
 	PersonalImageID   string   `json:"personal_image_id,omitempty"`
 	Visibility        string   `json:"visibility,omitempty"`
+	PinVersion        bool     `json:"pin_version,omitempty"`
 }
 
 type workspaceImagesFile struct {
@@ -191,7 +192,17 @@ func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.
 		return official
 	}
 	support := map[string]bool{}
-	params := map[string][]coder.RichParameter{}
+	pin := s.PersonalImagePilotVersion
+	candidate := coder.TemplateVersion{}
+	if pin != uuid.Nil {
+		if viewer != s.PersonalImagePilotOwner {
+			return official
+		}
+		candidate, err = s.Coder.TemplateVersion(ctx, pin)
+		if err != nil || candidate.ID != pin || candidate.TemplateID == uuid.Nil {
+			return official
+		}
+	}
 	var out []workspaceImageOption
 	for i := range all {
 		p := all[i]
@@ -213,11 +224,21 @@ func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.
 		if !found {
 			continue
 		}
+		if pin != uuid.Nil {
+			activeID, parseErr := uuid.Parse(template.TemplateVersionID)
+			if parseErr != nil {
+				continue
+			}
+			active, lookupErr := s.Coder.TemplateVersion(ctx, activeID)
+			if lookupErr != nil || active.ID != activeID || active.TemplateID != candidate.TemplateID {
+				continue
+			}
+			template.TemplateVersionID = pin.String()
+		}
 		key := template.TemplateSlug + "/" + template.TemplateVersionID
 		ok, seen := support[key]
 		if !seen {
 			pp, err := reader.TemplateVersionRichParameters(ctx, uuid.MustParse(template.TemplateVersionID))
-			params[key] = pp
 			if err == nil {
 				for _, par := range pp {
 					if par.Name == "personal_image_id" && par.Type == "string" {
@@ -238,7 +259,7 @@ func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.
 		out = append(out, workspaceImageOption{TemplateSlug: template.TemplateSlug, TemplateVersionID: template.TemplateVersionID,
 			Environment: env, Label: label, Pool: string(p.Pool), Default: false, Jupyter: p.Jupyter,
 			GPUTypeIDs: append([]string{}, template.GPUTypeIDs...), MaxGPUCards: template.MaxGPUCards,
-			Kind: "personal", PersonalImageID: p.ID.String(), Visibility: p.Visibility})
+			Kind: "personal", PersonalImageID: p.ID.String(), Visibility: p.Visibility, PinVersion: pin != uuid.Nil})
 	}
 	if len(out) == 0 {
 		return official

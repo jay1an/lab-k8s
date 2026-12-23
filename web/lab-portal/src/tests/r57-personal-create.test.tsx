@@ -39,6 +39,14 @@ beforeEach(() => { window.history.replaceState({}, "", "/lab/workspaces/new?pool
 afterEach(cleanup);
 
 describe("R57 创建页个人镜像", () => {
+  it("试点只使用服务端核验的版本，忽略地址中的版本参数", async () => {
+    const approved = "12345678-beef-42df-b123-e348d6acaa55";
+    window.history.replaceState({}, "", `/lab/workspaces/new?pool=cpu&personal_image_id=${personalId}&version=other`);
+    installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [officialCpu, { ...personalCpu, template_version_id: approved, pin_version: true }] })) });
+    render(<App />);
+    expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", `/templates/lab-cpu-small/workspace?version=${approved}&param.personal_image_id=${personalId}`);
+  });
+
   it("CPU 默认仍是官方环境，选择个人镜像只发送 UUID 参数", async () => {
     render(<App />);
     expect(await screen.findByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", "/templates/lab-cpu-small/workspace?param.environment=cpu-dev-diagnostics-r26");
