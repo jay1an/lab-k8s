@@ -17,10 +17,8 @@ sys.path[:0] = [str(OPS), str(OPS / 'r71')]
 import portal_assets
 import portal_build
 from release_bundle import context, k, require
+from versions import PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION
 
-REVISION = '0c5f38fe7f605b6a174c34f1b849c29d05bdf24a'
-DIGEST = 'manifest:bc8c67a1ae44d381b23feae95137d8dcacb7bab2a5d0fc5dbaae8bccf710e894'
-PRIOR = 'portal-r69-993ac4d25888'
 DIST = ROOT / 'target/portal-builds' / REVISION / 'dist'
 
 

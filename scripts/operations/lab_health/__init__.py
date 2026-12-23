@@ -1,0 +1,43 @@
+"""Read-only, independent observations. Never print exception bodies or identities."""
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Callable, Iterable, Literal
+
+from r71.versions import PORTAL_DIGEST, PORTAL_REVISION, STATES
+
+CURRENT = STATES['stable']
+PORTAL_HASH = PORTAL_DIGEST.removeprefix('manifest:')
+PORTAL = 'portal-r71-' + PORTAL_HASH[:12]
+
+
+@dataclass(frozen=True)
+class Result:
+    key: str
+    label: str
+    status: Literal['ok', 'warn', 'fail']
+    detail: str
+
+
+def check(key, label, condition, success, problem, *, warning=False):
+    if condition:
+        return Result(key, label, 'ok', success)
+    return Result(key, label, 'warn' if warning else 'fail', problem)
+
+
+def age_seconds(iso, now=None):
+    """Reject missing, invalid and future times instead of reporting freshness."""
+    try:
+        stamp = datetime.fromisoformat(iso.replace('Z', '+00:00'))
+        age = ((now or datetime.now(timezone.utc)) - stamp).total_seconds()
+        return age if age >= -5 else float('inf')
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        return float('inf')
+
+
+def observe(key: str, label: str, inspect: Callable[[], Iterable[Result]], hint: str):
+    """Partial failure in one service must not hide the other results."""
+    try:
+        yield from inspect()
+    except Exception as error:
+        # CLI errors may include private filesystem paths or live objects.
+        yield Result(key, label, 'fail', f'{hint}（{type(error).__name__}）')

@@ -1,0 +1,155 @@
+"""Read-only diagnostics must distinguish expected dormancy from real failure."""
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+import labctl
+from lab_health import Result, age_seconds, cluster, edge, local, observe, storage
+
+
+class Health(unittest.TestCase):
+    def test_summary_and_exit_code(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(labctl.output([Result('x', '测试', 'ok', '')], False), 0)
+            self.assertEqual(labctl.output([Result('x', '测试', 'warn', '')], False), 1)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(labctl.output([Result('x', '测试', 'fail', '')], True), 2)
+        self.assertEqual(json.loads(out.getvalue())['counts'], {'ok': 0, 'warn': 0, 'fail': 1})
+
+    def test_no_private_error_output(self):
+        def failing():
+            raise RuntimeError('private host response')
+        result, = observe('case', '业务', failing, '核查')
+        self.assertEqual(result.status, 'fail')
+        self.assertNotIn('private', result.detail)
+
+    def test_timestamps(self):
+        now = datetime.now(timezone.utc)
+        self.assertLess(age_seconds(now.isoformat(), now), 1)
+        for raw in ('missing', None, '2026-10-01', (now + timedelta(hours=1)).isoformat()):
+            self.assertGreater(age_seconds(raw, now), 1e9)
+
+    def test_offline_addresses_and_near_expiry(self):
+        problems = list(edge.certificate('a', '入口', '192.168.1.205', time.time() + 3600))
+        self.assertEqual([p.status for p in problems], ['warn', 'warn'])
+
+    def test_bad_connection_does_not_hide_other_services(self):
+        with patch.object(edge, 'get', side_effect=TimeoutError('internal private message')):
+            rows = list(edge.access())
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(r.status == 'fail' and 'internal' not in r.detail for r in rows))
+
+    def test_partial_frontend_rollout(self):
+        import hashlib
+        manifest = json.dumps({'source_ref': edge.PORTAL_REVISION, 'files': [
+            dict(path='index.html', sha256='0' * 64)]}).encode()
+        def response(blob):
+            return 200, blob, edge.ENTRY, time.time() + 30 * 86400
+        with patch.object(edge, 'get', side_effect=[response(b'/lab/assets/a'), response(manifest)]), \
+             patch.object(edge, 'PORTAL_HASH', hashlib.sha256(manifest).hexdigest()):
+            self.assertEqual(list(edge.portal())[-1].status, 'fail')
+
+    def test_expected_cordon_only_on_control02(self):
+        conditions = [{'type': name, 'status': 'True' if name == 'Ready' else 'False'}
+                      for name in ['Ready', 'MemoryPressure', 'DiskPressure', 'PIDPressure']]
+        items = [dict(metadata=dict(name=name), spec={'unschedulable': name == 'lab-control-02'},
+                      status={'conditions': conditions, 'allocatable': {'nvidia.com/gpu': '2'}})
+                 for name in ['lab-control-01', 'lab-control-02', 'lab-t4-01', 'lab-t4-02']]
+        self.assertTrue(all(r.status == 'ok' for r in cluster.nodes(items)))
+        items[2]['status']['allocatable']['nvidia.com/gpu'] = '1'
+        items[3]['status']['allocatable']['nvidia.com/gpu'] = '3'
+        self.assertEqual([r.key for r in cluster.nodes(items) if r.status == 'fail'], ['cards'])
+        items[1]['spec']['unschedulable'] = False
+        items[2]['status']['allocatable'] = {}
+        self.assertEqual([r.key for r in cluster.nodes(items) if r.status == 'fail'], ['scheduling', 'cards'])
+
+    def test_partial_rollout(self):
+        rows = [[ns, name, node, *(['1'] * 6)] for (ns, name), node in cluster.SERVICES.items()]
+        self.assertEqual(next(cluster.workloads(rows)).status, 'ok')
+        rows[-1][-1] = '0'
+        self.assertEqual(next(cluster.workloads(rows)).status, 'fail')
+        self.assertEqual(next(cluster.workloads(rows[:-1])).status, 'fail')
+
+    def test_context_mismatch_never_reads_resources(self):
+        with patch.object(cluster, 'command', return_value='stage\tother-cluster') as mock:
+            self.assertEqual(next(cluster.cluster()).status, 'fail')
+        self.assertEqual(mock.call_count, 1)
+        self.assertEqual(mock.call_args.args[0], 'config')
+
+    def test_backup_marker_skips_partial_files_and_links(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            stamp = '20261220T141501234567'
+            sample = root / stamp
+            sample.mkdir()
+            (sample / 'manifest.aes').write_bytes(b'fixture')
+            (root / '20261221T141501234567').mkdir()
+            (root / '20261222T141501234567').symlink_to(sample, target_is_directory=True)
+            self.assertEqual(local.last_marker(root, True).strftime('%Y%m%dT%H%M%S%f'), stamp)
+            self.assertIsNone(local.last_marker(root, False))
+
+    def test_timer_status(self):
+        units = {s + '.service': dict(LoadState='loaded', UnitFileState='enabled', ActiveState='active',
+                                       ExecMainStatus='0', Result='success') for s in local.ALWAYS + local.TIMERS}
+        for timer in local.TIMERS:
+            units[timer + '.timer'] = units[timer + '.service'].copy()
+            units[timer + '.service']['ActiveState'] = 'inactive'
+        self.assertTrue(all(v.status == 'ok' for v in local.unit_checks(units)))
+        units['lab-paper-v2.service']['Result'] = 'exit-code'
+        self.assertIn('lab-paper-v2', list(local.unit_checks(units))[-1].detail)
+
+    def test_capacity_uses_df_rounding_and_free_space(self):
+        for free, expected in [(210, 'ok'), (209, 'warn'), (109, 'fail')]:
+            with patch.object(local.shutil, 'disk_usage', return_value=(1050 << 30, (1000-free) << 30, free << 30)):
+                check = local.disk('/', 'root', '系统盘')
+                self.assertEqual(check.status, expected)
+        with patch.object(local.shutil, 'disk_usage', return_value=(30 << 30, 20 << 30, 10 << 30)):
+            self.assertEqual(local.disk('/', 'root', '系统盘').status, 'fail')
+
+
+class StudentStorage(unittest.TestCase):
+    def setUp(self):
+        self.claims = [('coder-u-test', 'pvc', 'lab-home-longhorn', 'pv', 'Bound'),
+                       ('lab-python-index', 'cache', 'lab-home-longhorn', 'tmp', 'Bound')]
+        meta = {'labels': {'recurring-job-group.longhorn.io/coder-home': 'enabled'}}
+        self.now = datetime.now(timezone.utc)
+        status = dict(state='detached', robustness='unknown', lastBackupAt=self.now.isoformat(),
+                      kubernetesStatus=dict(namespace='coder-u-test', pvcName='pvc', pvName='pv'))
+        self.volume = dict(metadata=meta, status=status)
+
+    def failed(self):
+        results = storage.volume_checks(self.claims, [self.volume], self.now)
+        return [r.key for r in results if r.status == 'fail']
+
+    def test_dormant_disks_and_failure(self):
+        self.assertEqual(self.failed(), [])
+        self.volume['status']['state'] = 'attached'
+        self.assertEqual(self.failed(), ['volumes'])
+        self.volume['status']['robustness'] = 'healthy'
+        self.assertEqual(self.failed(), [])
+        self.volume['status']['robustness'] = 'faulted'
+        self.assertEqual(self.failed(), ['volumes'])
+
+    def test_binding_and_backup(self):
+        del self.volume['status']['lastBackupAt']
+        self.assertEqual(self.failed(), ['backup_coverage'])
+        self.volume['metadata']['creationTimestamp'] = self.now.isoformat()
+        self.assertEqual(self.failed(), [])
+        self.volume['metadata']['labels'] = {}
+        self.assertEqual(self.failed(), ['backup_coverage'])
+        self.volume['status']['kubernetesStatus']['pvName'] = 'previous'
+        self.assertEqual(self.failed(), ['volumes', 'backup_coverage'])
+
+
+if __name__ == '__main__':
+    unittest.main()

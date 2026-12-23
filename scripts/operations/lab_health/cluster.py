@@ -1,0 +1,177 @@
+"""Health checks for the current lab context. No cluster writes, logs or logins."""
+import json
+import subprocess
+
+from r71 import readiness
+from r71.versions import CATALOG, ENROLL, FLAG, MANAGED
+from . import CURRENT, PORTAL, Result, age_seconds, check, observe
+from .storage import storage
+
+SERVICES = {
+    ('lab-portal-candidate', 'lab-portal-candidate'): 'lab-control-02',
+    ('lab-coder-official', 'coder'): 'lab-control-02',
+    ('lab-idp-candidate', 'keycloak'): 'lab-control-02',
+    ('lab-candidate-r8', 'postgres'): 'lab-control-02',
+    ('lab-cloud', 'cloud'): 'lab-control-02',
+    ('lab-policy', 'lab-policy'): 'lab-control-02',
+    ('lab-resources', 'lab-resources'): 'lab-control-02',
+    ('lab-home-wake', 'lab-home-wake'): 'lab-control-02',
+    ('lab-python-index', 'lab-python-index'): None,
+    ('lab-runtime-system', 'lab-runtime'): 'lab-control-01',
+    ('lab-runtime-expiry-pilot', 'lab-runtime-expiry-pilot'): 'lab-control-01',
+    **{('lab-gpu-telemetry', 'gpu-collector-' + n): n for n in readiness.COMPUTE},
+}
+NS_RUNTIME = 'lab-runtime-system'
+
+
+def command(*args):
+    return subprocess.run(['kubectl', '--request-timeout=7s', *args],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          check=True, text=True, timeout=12).stdout
+
+
+class Cluster:
+    def __init__(self):
+        config = command('config', 'view', '--minify', '-o',
+                         'jsonpath={.current-context}{"\\t"}{.contexts[0].context.cluster}')
+        self.context, cluster = config.split('\t')
+        if cluster != 'lab-gpu-cloud':
+            raise ValueError('different cluster')
+
+    def get(self, *resource, output='json'):
+        result = command('--context', self.context, 'get', *resource, '-o', output)
+        return json.loads(result) if output == 'json' else result
+
+    def rows(self, resource, fields):
+        # Project only status and release metadata. Keep raw specs out of this process.
+        fmt = 'jsonpath={range .items[*]}' + '{"\\t"}'.join('{' + f + '}' for f in fields) + '{"\\n"}{end}'
+        return [line.split('\t') for line in self.get(resource, '-A', output=fmt).splitlines()]
+
+    def get_init_image(self):
+        path = '.spec.template.spec.containers[0].env[?(@.name=="LAB_HOME_INIT_IMAGE")].value'
+        return self.get('deployment', 'lab-runtime', '-n', NS_RUNTIME, output='jsonpath={' + path + '}')
+
+
+def nodes(items):
+    table = {n['metadata']['name']: n for n in items}
+    expected = {'lab-control-01', 'lab-control-02'} | readiness.COMPUTE
+    unhealthy, sched, cards = [], [], {}
+    for name in sorted(expected):
+        row = table.get(name)
+        if not row:
+            unhealthy.append(name)
+            continue
+        conditions = {v['type']: v['status'] for v in row['status'].get('conditions', [])}
+        if (conditions.get('Ready') != 'True' or
+                any(conditions.get(k) != 'False' for k in ('DiskPressure', 'MemoryPressure', 'PIDPressure')) or
+                conditions.get('NetworkUnavailable') == 'True'):
+            unhealthy.append(name)
+        if bool(row['spec'].get('unschedulable')) != (name == 'lab-control-02'):
+            sched.append(name)
+        if name in readiness.COMPUTE:
+            cards[name] = int(row['status'].get('allocatable', {}).get('nvidia.com/gpu', 0))
+    yield check('nodes', '节点状态', not unhealthy, '4 台就绪，无资源压力', '请检查 ' + ', '.join(unhealthy))
+    yield check('scheduling', '调度状态', not sched, '02 保留给平台服务', '与布局不符，请核对 ' + ', '.join(sched))
+    detail = '，'.join(f'{name} 上报 {cards.get(name, 0)} 张' for name in sorted(readiness.COMPUTE))
+    yield check('cards', '集群显卡容量', cards == dict.fromkeys(readiness.COMPUTE, 2),
+                '两台计算节点各 2 张，含已占用', detail + '，请检查设备插件')
+
+
+def workloads(rows):
+    active = {(ns, name): (node, wanted, ready, updated, available, gen, seen)
+              for ns, name, node, wanted, ready, updated, available, gen, seen in rows}
+    failed = []
+    for key, node in SERVICES.items():
+        status = active.get(key)
+        if status is None:
+            failed.append(key[1])
+            continue
+        actual, wanted, ready, updated, available, gen, seen = status
+        if (node and node != actual) or not (int(wanted) > 0 and wanted == ready == updated == available and gen == seen):
+            failed.append(key[1])
+    yield check('workloads', '平台服务', not failed, f'{len(SERVICES)} 项就绪', '核对副本和位置 ' + ', '.join(failed))
+
+
+def services(kube):
+    fields = ['.metadata.namespace', '.metadata.name', r'.spec.template.spec.nodeSelector.kubernetes\.io/hostname',
+              '.spec.replicas', '.status.readyReplicas', '.status.updatedReplicas', '.status.availableReplicas',
+              '.metadata.generation', '.status.observedGeneration']
+    yield from workloads(kube.rows('deployments.apps,statefulsets.apps', fields))
+    lease = kube.get('lease', 'lab-runtime', '-n', NS_RUNTIME)['spec']
+    age = age_seconds(lease.get('renewTime'))
+    yield check('controller', '工作区控制器', bool(lease.get('holderIdentity')) and age < min(30, lease['leaseDurationSeconds']),
+                f'最近续约 {age:.0f} 秒前', '核对 lab-runtime 的主实例和租约')
+
+
+def releases(kube):
+    def deployment(ns, name, *fields):
+        fmt = 'jsonpath=' + '{"\\t"}'.join('{' + f + '}' for f in fields)
+        return kube.get('deployment', name, '-n', ns, output=fmt).split('\t')
+
+    def flag(env):
+        return f'.spec.template.spec.containers[0].env[?(@.name=="{env}")].value'
+
+    digest = r'.spec.template.metadata.annotations.lab\.example/binary-sha256'
+    control, managed = deployment(NS_RUNTIME, 'lab-runtime', digest, flag(MANAGED))
+    api, enroll, exchange, catalog = deployment('lab-policy', 'lab-policy', digest, flag(ENROLL), flag(FLAG),
+                                                '.spec.template.spec.volumes[*].configMap.name')
+    shell, = deployment('lab-portal-candidate', 'lab-portal-candidate',
+                        '.spec.template.spec.containers[0].volumeMounts[?(@.subPath=="index.html")].name')
+    yield check('versions', '线上版本', shell == PORTAL and CATALOG in catalog.split() and
+                api == CURRENT.api.digest and control == CURRENT.controller.digest,
+                '门户、镜像目录、Policy、Runtime 匹配', '对照版本记录检查正在进行的发布或回退')
+    yield check('features', '开通与任务范围', managed == enroll == exchange == 'true',
+                '开通和网盘任务功能已启用，仍需账号授权', '核对是否暂停了学生开通或网盘任务', warning=True)
+
+
+def capacity(kube):
+    items = kube.get('nodes')['items']
+    yield from nodes(items)
+    total = sum(int(n['status'].get('allocatable', {}).get('nvidia.com/gpu', 0)) for n in items
+                if n['metadata']['name'] in readiness.COMPUTE)
+    rows = kube.rows('resourcequotas', ['.metadata.name', r'.status.used.requests\.nvidia\.com/gpu'])
+    current = [amount for name, amount in rows if name == 'lab-runtime-budget']
+    known = current and all(value.isdigit() for value in current)
+    allocated = sum(map(int, current)) if known else -1
+    yield check('gpu_usage', '工作区和任务用卡', 0 <= allocated <= total,
+                f'命名空间配额计入 {allocated} 张，实时可申请量见门户', '核对资源配额上报和设备状态')
+    cache = readiness.initializer(items, kube.get_init_image())
+    yield check('initializer', cache.title, cache.ok, '两台计算节点已缓存', cache.problem, warning=True)
+
+
+def routes(kube):
+    expected = {
+        ('lab-portal-candidate', 'lab-portal-candidate'): 8080,
+        ('lab-coder-official', 'coder'): 3000,
+        ('lab-idp-candidate', 'keycloak'): 8080,
+        ('lab-cloud', 'cloud'): 8080,
+        ('lab-runtime-system', 'lab-runtime'): 9443,
+        ('lab-policy', 'lab-policy-public'): 8099,
+        ('lab-policy', 'lab-policy-internal'): 8100,
+        ('lab-resources', 'lab-resources'): 18710,
+        ('lab-candidate-r8', 'postgres'): 5432,
+    }
+    slices = kube.get('endpointslices', '-A')['items']
+    for item in slices:
+        meta = item['metadata']
+        key = (meta['namespace'], meta.get('labels', {}).get('kubernetes.io/service-name'))
+        if key in expected and expected[key] in {p.get('port') for p in item.get('ports') or []}:
+            if any(ep.get('conditions', {}).get('ready') and not ep['conditions'].get('terminating')
+                   for ep in item.get('endpoints') or []):
+                del expected[key]
+    yield check('routes', '内部服务', not expected, '平台和数据库均有就绪端点',
+                '检查服务端点 ' + ', '.join(name for _, name in expected))
+    index = readiness.index_ready([s for s in slices if s['metadata']['namespace'] == readiness.INDEX])
+    yield check('packages', index.title, index.ok, '8443 端点就绪', index.problem)
+
+
+def cluster():
+    try:
+        kube = Cluster()
+    except Exception:
+        yield Result('context', '集群连接', 'fail', '核对 kubectl 和当前上下文，目标集群为 lab-gpu-cloud')
+        return
+    for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
+                                ('routing', '内部服务', routes), ('deployment', '线上版本', releases),
+                                ('storage', '个人卷与备份', storage)]:
+        yield from observe(key, title, lambda: inspect(kube), '检查集群连通性、读取权限和资源格式')
