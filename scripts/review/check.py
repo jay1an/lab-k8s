@@ -28,7 +28,8 @@ class Checks:
     def __init__(self, options, work):
         self.options = options
         self.env = {**environment(), 'TMPDIR': work}
-        for key in ('LAB_TEST_PG_BIN', 'LAB_TEST_PG_LIB', 'LAB_BROWSER_DEPS', 'LAB_TEST_PHP', 'LAB_TEST_NEXTCLOUD'):
+        for key in ('LAB_TEST_PG_BIN', 'LAB_TEST_PG_LIB', 'LAB_BROWSER_DEPS', 'LAB_TEST_PHP',
+                    'LAB_TEST_NEXTCLOUD', 'LAB_TEST_CJK_FONT'):
             if os.environ.get(key):
                 self.env[key] = str(Path(os.environ[key]).resolve())
         target = ROOT / 'target'
@@ -115,12 +116,17 @@ def main():
     parser.add_argument('--race', action='store_true')
     parser.add_argument('--browser', action='store_true')
     parser.add_argument('--nextcloud', action='store_true')
+    parser.add_argument('--committed', action='store_true', help='test HEAD in a clean folder with offline dependencies')
     args = parser.parse_args()
     if args.nextcloud and args.only and 'cloud' not in args.only:
         parser.error('--nextcloud requires the cloud group')
     if args.browser and args.only and 'http' not in args.only and not args.nextcloud:
         parser.error('--browser requires http or cloud with --nextcloud')
     os.umask(0o077)
+    if args.committed:
+        from local import committed
+        committed.run(args, args.only or GROUPS)
+        return
     with temporary('lab-check-') as work:
         print('Temporary files under', Path(work).parent, flush=True)
         checks = Checks(args, work)

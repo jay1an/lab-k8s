@@ -21,7 +21,7 @@ async function launchPreview({ loopback = false } = {}) {
   const { chromium, chrome } = browserTools()
   const fonts = path.resolve(__dirname, '../../../../target/review-fonts')
   const env = { ...process.env }
-  if (fs.existsSync(path.join(fonts, 'fonts.conf'))) env.FONTCONFIG_PATH = fonts
+  if (!env.FONTCONFIG_FILE && fs.existsSync(path.join(fonts, 'fonts.conf'))) env.FONTCONFIG_PATH = fonts
   const exclude = loopback ? ',EXCLUDE 127.0.0.1' : ''
   return chromium.launch({
     executablePath: await chrome.executablePath(),
@@ -33,4 +33,25 @@ async function launchPreview({ loopback = false } = {}) {
   })
 }
 
-module.exports = { launchPreview, browserTools }
+async function checkChinese(page) {
+  // DOM text and widths can look valid even if all Chinese characters become squares.
+  const distinct = await page.evaluate(async () => {
+    await document.fonts.ready
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 48
+    const ctx = canvas.getContext('2d')
+    ctx.font = '32px sans-serif'
+    function glyph(text) {
+      ctx.clearRect(0, 0, 48, 48)
+      ctx.fillText(text, 1, 36)
+      return canvas.toDataURL()
+    }
+    return new Set(['论', '文', '网', '盘'].map(glyph)).size === 4
+  })
+  if (distinct) return
+  const message = 'Missing Chinese glyphs. Set LAB_TEST_CJK_FONT to a local CJK font or supply LAB_TEST_NEXTCLOUD.'
+  if (process.env.LAB_BROWSER_CJK) throw new Error(message)
+  console.warn(message)
+}
+
+module.exports = { launchPreview, browserTools, checkChinese }

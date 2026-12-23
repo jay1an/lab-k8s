@@ -8,7 +8,7 @@
 python3 -IBu scripts/review/check.py --only ops
 ```
 
-默认使用 Linux 普通用户。完整验证在 Python 3.12、Go 1.26、Node.js 22.20、PostgreSQL 16、PHP 8.3 CLI 上通过。Go 竞态检查另需 C 编译器。浏览器测试使用 Linux 版 Chromium，截图要有中文字体。
+默认使用 Linux 普通用户。完整验证在 Python 3.12、Go 1.26、Node.js 22.20、PostgreSQL 16、PHP 8.3 CLI 上通过。Go 竞态检查另需 C 编译器。浏览器测试使用 Linux 版 Chromium。
 
 ## 按改动选择范围
 
@@ -49,7 +49,7 @@ python3 -IBu scripts/review/check.py --browser --race
 
 ## 在临时网盘里走完论文流程
 
-`cloud` 默认执行快速检查。追加 `--nextcloud` 后，还会启动独立 Nextcloud，创建合成的学生、同学、导师和管理员，在临时目录里走完上传、续传、撤回、退回、重交、审核、归档、回执和导出。退出时清理临时库和文件。这个测试覆盖当前 PHP 应用和 Python 接收器，未使用真实统一登录、生产 PostgreSQL、NAS 权限或独立备份。
+`cloud` 默认执行快速检查。追加 `--nextcloud` 后，还会启动独立 Nextcloud，使用临时账号模拟学生本人、同学、两位导师和管理员，在临时目录里走完导入、续传、撤回、改派、退回、缺件重试、审核、归档、回执、ZIP 和表格导出。退出时清理临时库和文件。这个测试覆盖当前 PHP 应用和 Python 接收器，未使用真实统一登录、生产 PostgreSQL、NAS 权限或独立备份。
 
 准备好 Python 的 Requests、PHP 8.3 CLI（含 SQLite、mbstring、XML、curl、zip、gd、intl 等 Nextcloud 依赖）和离线安装包。将 `nextcloud-34.0.6.tar.bz2` 放到 `target/tools/`，或用 `LAB_TEST_NEXTCLOUD` 指向已有文件。[测试实例](local/cloud_instance.py)核对摘要后才会解包，使用独立 SQLite，监听本机临时端口。
 
@@ -57,7 +57,17 @@ python3 -IBu scripts/review/check.py --browser --race
 python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 ```
 
-去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、上传、送审、撤回以及刷新后找回附件，截图与日志一起保存在本次检查目录。全部本地验证可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
+去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件，截图与日志一起保存在本次检查目录。全部本地验证可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
+
+## 交接前从空目录复验
+
+```bash
+python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud
+```
+
+`--committed` 使用当前 Git 的 `HEAD`，未提交的改动不会进入验收。先提交到本地分支即可，无须推送。它会把提交解到空目录，按锁文件从本机 npm 缓存安装所需依赖，在新的进程中运行这份代码自己的检查。原目录里的 `node_modules`、脚本生成物和测试数据不会复制进去。日志与截图回收到 `target/committed-*/`。依赖缺失时按上方准备步骤补齐缓存。也可把范围缩到 `--committed --only docs ops`。
+
+浏览器优先用 `LAB_TEST_CJK_FONT` 指定的本地中文字体，否则复用已核验 Nextcloud 安装包中的 Noto Sans SC。仅测门户且缺少该安装包时使用系统字体。浏览器会实际比较中文字形，出现缺字提示时不要据此判断页面排版。字体和缓存仅在临时目录使用，退出即清理。
 
 ## 临时文件与控制节点
 

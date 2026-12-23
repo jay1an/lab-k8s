@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { launchPreview } = require('./browser/launch.cjs')
+const { launchPreview, checkChinese } = require('./browser/launch.cjs')
 
 const output = process.argv[2]
 const fixture = JSON.parse(fs.readFileSync(0, 'utf8'))
@@ -95,6 +95,7 @@ async function visit(browser, width, colorScheme) {
     const papers = fixture.base + '/index.php/apps/lab_papers/'
     await page.goto(papers, { waitUntil: 'domcontentloaded' })
     await page.getByRole('heading', { name: '论文归档' }).waitFor()
+    await checkChinese(page)
     await page.locator('.lp-item').filter({ hasText: '训练数据对模型结果的影响' }).click()
     await page.locator('.lp-detail .lp-chip-state[data-phase="archived"]').waitFor()
     await screenshot(page, 'archived', width)

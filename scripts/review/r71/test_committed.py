@@ -1,0 +1,49 @@
+"""Offline handover checks should be reproducible with no existing target directory."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from local import browser_env, committed
+
+
+class HandoverTests(unittest.TestCase):
+    def test_documentation_only_needs_no_database_browser_or_cloud(self):
+        options = SimpleNamespace(nextcloud=False, browser=False)
+        with patch.dict(os.environ, LAB_TEST_NEXTCLOUD='/missing', LAB_TEST_CJK_FONT='/absent'):
+            env = committed.tools({'docs'}, options)
+        self.assertFalse(any(name.startswith('LAB_') for name in env))
+
+    def test_just_screenshots_and_logs_survive_the_temporary_tree(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            output = root / 'out'
+            output.mkdir()
+            report = root / 'target/local-check-abc'
+            report.mkdir(parents=True)
+            for name in ('view.png', 'test.log', 'browser.json', 'state.db'):
+                (report / name).write_bytes(b'fixture')
+            (report / 'alias.log').symlink_to(report / 'test.log')
+            (root / 'target/lab-cross-link').symlink_to(report, target_is_directory=True)
+            (root / 'target/unrelated.log').write_bytes(b'ignore')
+            committed.retain_results(root, output)
+            self.assertEqual(sorted(p.relative_to(output).as_posix() for p in output.rglob('*') if p.is_file()),
+                             ['local-check-abc/test.log', 'local-check-abc/view.png'])
+
+    def test_local_font_and_cache_disappear_after_browser_exit(self):
+        with tempfile.TemporaryDirectory() as work:
+            font = Path(work) / 'Test Font.ttf'
+            font.write_bytes(b'fixture')
+            with patch.dict(os.environ, LAB_TEST_CJK_FONT=str(font)):
+                with browser_env.browser_environment({}) as env:
+                    config = Path(env['FONTCONFIG_FILE'])
+                    self.assertEqual(env['LAB_BROWSER_CJK'], '1')
+                    folder = Path(ElementTree.parse(config).findtext('dir'))
+                    self.assertEqual((folder / font.name).resolve(), font)
+                self.assertFalse(config.exists())
+                self.assertTrue(font.exists())

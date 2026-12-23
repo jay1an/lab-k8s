@@ -2,7 +2,7 @@
 // nodes are fixtures. No component in this preview may reach a cluster.
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { launchPreview } = require('./browser/launch.cjs')
+const { launchPreview, checkChinese } = require('./browser/launch.cjs')
 const [origin, folder] = process.argv.slice(2)
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 
@@ -14,6 +14,7 @@ async function open(browser, name, width) {
     ? route.continue() : route.abort())
   await page.goto(origin + '/lab/?token=' + name)
   await page.locator('main h1').first().waitFor()
+  await checkChinese(page)
   return page
 }
 

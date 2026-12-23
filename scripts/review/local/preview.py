@@ -7,6 +7,7 @@ import subprocess
 import time
 
 from . import sources
+from .browser_env import browser_environment
 from .isolated import ROOT, environment
 from .services import PORTAL, service
 
@@ -27,11 +28,9 @@ def serve(stack, port, *, browser=False):
     origin = f'http://127.0.0.1:{port}'
     with service('portal-proxy', command, env, origin, stack.output) as proxy:
         if browser:
-            browser_env = environment()
-            if os.environ.get('LAB_BROWSER_DEPS'):
-                browser_env['LAB_BROWSER_DEPS'] = str(Path(os.environ['LAB_BROWSER_DEPS']).resolve())
-            subprocess.run(['node', Path(__file__).with_name('enrollment.cjs'), origin, stack.output],
-                           env=browser_env, check=True, cwd=ROOT, timeout=120)
+            with browser_environment(environment()) as browser_env:
+                subprocess.run(['node', Path(__file__).with_name('enrollment.cjs'), origin, stack.output],
+                               env=browser_env, check=True, cwd=ROOT, timeout=120)
             return
         address = origin + '/lab/?token=member'
         metadata = {'pid': os.getpid(), 'portal': address, 'api': stack.base,

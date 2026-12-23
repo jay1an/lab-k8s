@@ -29,6 +29,15 @@ def bundle():
     return path.resolve()
 
 
+@contextmanager
+def verified_bundle():
+    with bundle().open('rb') as source:
+        if hashlib.file_digest(source, 'sha256').hexdigest() != PACKAGE_SHA:
+            raise ValueError('Nextcloud archive differs from the pinned local test version')
+        source.seek(0)
+        yield source
+
+
 def php_path():
     php = Path(os.environ.get('LAB_TEST_PHP') or shutil.which('php') or ROOT / 'target/tools/php')
     if not php.is_file() or not os.access(php, os.X_OK):
@@ -49,12 +58,8 @@ class Instance:
         self.passwords = {name: secrets.token_urlsafe(24) + 'Q!9a' for name in users}
 
     def unpack(self):
-        with bundle().open('rb') as source:
-            if hashlib.file_digest(source, 'sha256').hexdigest() != PACKAGE_SHA:
-                raise ValueError('Nextcloud archive differs from the pinned local test version')
-            source.seek(0)
-            with tarfile.open(fileobj=source, mode='r:bz2') as package:
-                package.extractall(self.root, filter='data')
+        with verified_bundle() as source, tarfile.open(fileobj=source, mode='r:bz2') as package:
+            package.extractall(self.root, filter='data')
         for folder in ('sessions', 'data', 'archive', 'queue', 'papers'):
             (self.root / folder).mkdir(mode=0o700)
         for app in (PAPERS, CLOUD / 'portal_link'):
