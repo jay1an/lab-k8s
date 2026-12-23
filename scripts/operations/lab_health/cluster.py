@@ -47,8 +47,10 @@ class Cluster:
         return command('--context', self.context, 'get', '--raw', path)
 
     def etcd_lines(self, limit):
+        # Older gRPC warnings use local text timestamps without a time zone.
+        # Ask the container runtime for a separate, unambiguous timestamp.
         return command('--context', self.context, '-n', 'kube-system', 'logs', 'etcd-' + control.NODE,
-                       '--since=24h', '--tail=' + str(limit)).splitlines()
+                       '--timestamps=true', '--since=24h', '--tail=' + str(limit)).splitlines()
 
     def rows(self, resource, fields, *scope):
         # Project only status and release metadata. Keep raw specs out of this process.

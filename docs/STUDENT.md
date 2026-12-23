@@ -27,6 +27,8 @@
 
 交互调试需要持续操作 GPU 时，可选 T4 工作区。脚本能独立运行时，用[GPU 任务](https://coder.lab.apple1ab.site/lab/training)更省卡。账号需已开通任务功能并有可用额度。批准临时额度后仍由你决定何时提交。
 
+开双卡工作区时，两张卡要在同一台机器上。账号额度足够但“本次可选 GPU”只有一张时，可以改选单卡，或稍后点“刷新余量”。刷新会保留你填写的参数。
+
 第一次可以用[门户里的训练示例](https://coder.lab.apple1ab.site/lab/guide?topic=training)。下载或复制 [train.py](../web/lab-portal/src/examples/train.py)，单独放进一个新文件夹。使用默认命令 `python train.py` 即可，数据目录留空，无需安装额外依赖。打开“运行日志”可以看到 20 轮训练的误差变化。输出目录下的 `outputs/` 里会多一份模型权重。下载脚本不会提交任务。
 
 换成自己的项目时，假设目录中有 `train.py` 和 `data/train`。两种提交方式任选一种。

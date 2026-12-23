@@ -8,7 +8,7 @@
 
 | 组件 | 已核对的版本 |
 | --- | --- |
-| 门户 | `portal-r71-ee391c6399fa`，源码 `501b4854`，前一代 `portal-r71-766dfb4ae178`。保留旧标签页使用的资源，核对 49 个资源文件，回退通过服务端预检 |
+| 门户 | `portal-r71-4d14bf71eb92`，源码 `80079192`，前一代 `portal-r71-ee391c6399fa`。保留旧标签页使用的资源，核对 57 个资源文件，回退通过服务端预检 |
 | Policy | 源码 `d058b4f5`，镜像摘要前缀 `5208c2fc7a69`，迁移到 `0036` |
 | Runtime | 源码 `c4e643fb`，镜像摘要前缀 `bb4911aa17a9`，当前步骤 `workspace` |
 | 环境目录 | `workspace-images-e31e4d257a68` |
@@ -51,6 +51,13 @@
 
 现网验收浏览器下载的脚本共 1816 字节，与已提交源码、T4 测试输入逐字节一致。独立的临时任务使用正式训练镜像和一张 T4，在无网络、无学生存储的环境中运行 20 轮。误差从 8.408386 降到 0.000607，保存的权重能在 CPU 上重新加载。退出后确认临时用卡归零、Pod 和命名空间已删除。表中第 11 项另走真实门户与网盘流程。
 
+## 工作区创建
+
+- `9b420872` 在空目录验收时有一项门户用例失败。模拟浏览器绘制后立刻操作，旧版 8 次都把第二个同名环境的模板覆盖成默认模板。修复后相同操作连续 120 次保留手选项。现网当前只登记了一套 T4 模板，第二套来自隔离测试。
+- [环境选择](../../web/lab-portal/src/lib/workspace_selection.ts)和[单机可分配卡数](../../web/lab-portal/src/lib/workspace_capacity.ts)单独维护。页面刷新保留学生原选择。卡数不足时不替学生改成单卡，型号不可用时也不改选其他型号。容量未知显示待确认。
+- [浏览器测试](../../scripts/review/r71/workspace.cjs)在 320、390、768、1360 像素下各测深浅色，使用正式构建与模拟数据。额度还有两张时，分别模拟空闲一张、未知、全占与恢复。检查工作区名称、内存、自动停止、备用模板跳转、两处创建入口和排队链接，没有实际创建工作区。现网另用授权到期的验收账号核对重新申请入口。
+- 模拟日期为 2027 年 1 月 8 日时，旧的示例授权和工作区提醒因固定日期过期。改用相对时间，保留到期拒绝测试。新日期下门户 428 个本地测试通过。
+
 ## 运维和代码
 
 - [论文后端](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md)按查询、材料、审核、导出拆分。先比对 74 个方法的解析结果，再修正目录改名、导出和快照失败路径。接口声明由[路由检查](../../scripts/review/r71/paper_routes.php)覆盖。临时导出文件原先在一次 ZIP、两份表格下载后残留 3 份，修正后为 0，管理员持久任务仍可重复下载。
@@ -59,8 +66,8 @@
 
 - Runtime 按清单、实例跟踪、状态持久化、释放核对分开维护。五个命名空间各做 60 秒采样。仅时间戳改变的重复写入合计从 150 次降至 0 次。保留实际偏差校正，另测清单缺失、部分确认及进程重启。
 - 01 的三份旧离线构建包共约 28.7 GiB，经校验迁入独立数据盘，旧路径以链接保留。系统盘使用率从 81% 降至 77%。没有移动运行镜像、正式数据库或用户材料。
-- 12 月 24 日 05:54 的统计窗口内，当前 etcd 容器近 24 小时记录里有 34 次慢同步，最长 5.182 秒。最近的慢同步为 04:50:52，最近的读索引重试为 04:50:55。API 曾短暂返回 500，检查时已恢复。近一小时仍有 5 条应用请求延迟。多条日志可能属于同一次停顿，未认定为单一原因。
-- 联调和门户构建的临时文件优先落在数据盘，临时 PostgreSQL 和网盘在余量足够时使用内存目录。105 秒网盘测试期间出现 1 条应用请求延迟。214 秒完整验证和 8.73 秒最后一次门户构建期间，未观察到新增慢同步、读索引重试或应用延迟。用 `labctl.py control` 对比后续负载。
+- 12 月 24 日 06:37 的检查覆盖当前 etcd 容器约 24 小时、10349 条日志。34 条慢同步最长 5.182 秒，另有 147 条读索引重试、31 条 gRPC 连接告警。三类记录近一小时均为零，最近一次为 04:50:55。同期 6 条应用请求延迟中最长 536 毫秒。API 曾短暂返回 500，检查时已恢复。多条日志可能属于同一次停顿，未认定为单一原因。
+- 联调和门户构建的临时文件优先落在数据盘，临时 PostgreSQL 和网盘在余量足够时使用内存目录。105 秒网盘测试期间出现 1 条应用请求延迟。214 秒完整验证和 8.63 秒的门户构建期间，未观察到新增慢同步、读索引重试或应用延迟。用 `labctl.py control` 对比后续负载。
 - 门户更新后常规巡检 43 项通过。学生命名空间内 5 个 Pod 的身份、容器和重启计数，11 块卷的身份、容量与绑定，5 份配额及其使用量在切换前后相同。巡检会分别指出首页与线上清单不一致、现场与本地目标版本不同。检查时最新的 Coder 读取回执为 05:53，接口 HTTP 200。
 - 门户按功能拆出公共样式，分离任务表单、文件选择、进度和草稿。公共页面组件和管理页面分开加载，保留上一版的静态资源。新增[组件导读](../../web/lab-portal/README.md)、[Policy 导读](../../services/lab-policy/README.md)与 [Runtime 导读](../../services/lab-runtime/README.md)。
 
@@ -85,7 +92,8 @@ python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud
 | 控制面 | `runtime-clock-before.log`、`protocol-clock.log`、`handover-control-extra.log`、`handover-doctor-release.log`、`data-iobuild-example02.log` |
 | 论文发布和验收 | `paper-files-release.log`、`paper-api-release.log`、`paper-materials-release.log`、`r71-materials-live.log`、`data-io05g.log` |
 | 测试稳定性 | `data-io04d.log`、`data-io04e.log`、`data-io04f.log` |
-| 空目录复验 | `data-io06.log`，截图和子项日志在 `target/committed-8w6mu5qj/` |
+| GPU 创建页 | `choice-trace-03.log`、`choice-trace-08.log`、`calendar-newyear-final.log`、`choice-check.log`、`choice-release.log`、`choice-rollback.log`、`choice-compare.log`、`choice-doctor.log`、`choice-control-new.log` |
+| 空目录复验 | `data-io06.log`，截图和子项日志在 `target/committed-8w6mu5qj/`。`data-io07.log` 记录上面的模板选择问题 |
 | 联调和浏览器 | `localcheck-auto-03.log`、`r71-finish.log`、`paper-release01.log`、`r71-paper-live.log` |
 
 ## 尚未覆盖的实际使用条件

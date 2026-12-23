@@ -12,6 +12,7 @@ COMPONENTS = ('kube-apiserver', 'kube-controller-manager', 'kube-scheduler', 'et
 WINDOW = 3600
 LOG_LIMIT = 20000
 LOCAL = timezone(timedelta(hours=8))
+GRPC_WARNING = re.compile(r'^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(?:\.\d+)?\s+WARNING:\s+\[core\]\s')
 
 
 def _rows(kube, resource, selector, fields):
@@ -75,13 +76,31 @@ class Delays:
     total: int = 0
     recent: int = 0
     latest: datetime | None = None
+    measured: int = 0
+    longest: float | None = None
+    recent_longest: float | None = None
 
-    def add(self, stamp, cutoff):
+    def add(self, stamp, cutoff, duration=None):
         self.total += 1
+        if duration is not None:
+            self.measured += 1
+            self.longest = max(self.longest or 0, duration)
         if stamp >= cutoff:
             self.recent += 1
+            if duration is not None:
+                self.recent_longest = max(self.recent_longest or 0, duration)
         if self.latest is None or stamp > self.latest:
             self.latest = stamp
+
+    def durations(self):
+        parts = []
+        if self.longest is not None:
+            parts.append(f'最慢 {self.longest:.0f} ms')
+        if self.recent_longest is not None and self.total > self.recent:
+            parts.append(f'近一小时最慢 {self.recent_longest:.0f} ms')
+        if self.measured < self.total:
+            parts.append('部分耗时无法解析')
+        return ''.join('，' + part for part in parts)
 
     def timing(self):
         if self.latest is None:
@@ -90,35 +109,51 @@ class Delays:
         return f'（近一小时 {self.recent} 次，最近 {latest} UTC+8）'
 
 
+def _timestamp(value):
+    stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if stamp.tzinfo is None:
+        raise ValueError('missing time zone')
+    return stamp
+
+
+def _event(raw):
+    """Retain only event type, time and duration. Do not return request text."""
+    line = raw.lstrip()
+    if not line.startswith('{'):
+        prefix, _, line = line.partition(' ')
+        container_time = _timestamp(prefix)
+        if GRPC_WARNING.match(line) and 'grpc:' in line and 'connection error' in line:
+            return container_time, 'grpc connection warning', None
+    row = json.loads(line)
+    return _timestamp(row['ts']), row['msg'], row.get('took')
+
+
 def etcd_summary(lines, now=None):
     """Report timings and counts only. Never emit raw log lines or request fields."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=WINDOW)
-    sync, retry, apply = Delays(), Delays(), Delays()
-    times = []
+    sync, retry, apply, transport = Delays(), Delays(), Delays(), Delays()
     parsed = 0
     first = last = None
     for raw in lines:
         try:
-            row = json.loads(raw)
-            stamp = datetime.fromisoformat(row['ts'].replace('Z', '+00:00'))
-            if stamp.tzinfo is None or (stamp - now).total_seconds() > 5:
+            stamp, message, took = _event(raw)
+            age = (now - stamp).total_seconds()
+            if age < -5 or age > 86400:
                 continue
-            message = row['msg']
         except (ValueError, KeyError, AttributeError, TypeError):
             continue
         parsed += 1
         first = min(first or stamp, stamp)
         last = max(last or stamp, stamp)
         if message == 'slow fdatasync':
-            sync.add(stamp, cutoff)
-            duration = duration_ms(row.get('took'))
-            if duration is not None:
-                times.append(duration)
+            sync.add(stamp, cutoff, duration_ms(took))
         elif message == 'waiting for ReadIndex response took too long, retrying':
             retry.add(stamp, cutoff)
         elif message == 'apply request took too long':
-            apply.add(stamp, cutoff)
+            apply.add(stamp, cutoff, duration_ms(took))
+        elif message == 'grpc connection warning':
+            transport.add(stamp, cutoff)
     if not parsed:
         yield Result('etcd.sample', 'etcd 时间范围', 'warn', '当前日志没有可识别的时间记录')
         return
@@ -129,17 +164,17 @@ def etcd_summary(lines, now=None):
         span += f'，跳过 {len(lines) - parsed} 行格式或时间异常的记录'
     if len(lines) >= LOG_LIMIT:
         span += f'，只读取最近 {LOG_LIMIT} 行'
-    partial = len(lines) >= LOG_LIMIT or parsed < len(lines)
+    if parsed == transport.total:
+        span += '，缺少 etcd 结构化日志'
+    partial = len(lines) >= LOG_LIMIT or parsed < len(lines) or parsed == transport.total
     yield Result('etcd.sample', 'etcd 样本', 'warn' if partial else 'ok', span)
-    detail = f'慢同步 {sync.total} 次'
-    if times:
-        detail += f'，最慢 {max(times):.0f} ms'
-    if len(times) != sync.total:
-        detail += '，部分耗时无法解析'
-    yield Result('etcd.sync', 'etcd 写盘', 'warn' if sync.total else 'ok', detail + sync.timing())
+    yield Result('etcd.sync', 'etcd 写盘', 'warn' if sync.total else 'ok',
+                 f'慢同步 {sync.total} 次' + sync.durations() + sync.timing())
     yield Result('etcd.latency', 'etcd 读写延迟', 'warn' if retry.total or apply.total else 'ok',
                  f'读索引超时重试 {retry.total} 次{retry.timing()}，'
-                 f'应用请求延迟 {apply.total} 次{apply.timing()}。一次停顿可产生多条记录')
+                 f'应用请求延迟 {apply.total} 次{apply.timing()}{apply.durations()}。一次停顿可产生多条记录')
+    yield Result('etcd.transport', 'etcd 连接', 'warn' if transport.total else 'ok',
+                 f'gRPC 连接告警 {transport.total} 条' + transport.timing())
 
 
 def health(kube, *, details=False):

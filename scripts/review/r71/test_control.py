@@ -72,7 +72,8 @@ class Readiness(unittest.TestCase):
             json.dumps(dict(ts=earlier, msg='slow fdatasync', took='unknown')),
             'not JSON, private line',
         ]
-        sample, sync, delay = list(control.health(kube, details=True))[-3:]
+        sample, sync, delay, transport = list(control.health(kube, details=True))[-4:]
+        self.assertEqual(transport.status, 'ok')
         kube.etcd_lines.assert_called_once_with(control.LOG_LIMIT)
         self.assertNotIn('private', str([sample, sync, delay]))
         self.assertEqual((sample.status, sync.status, delay.status), ('warn', 'warn', 'warn'))
@@ -90,13 +91,13 @@ class Readiness(unittest.TestCase):
             json.dumps(dict(ts=OLD, msg='slow fdatasync', took='1.2s')),
             json.dumps(dict(ts=OLD, msg='apply request took too long')),
         ]
-        sample, sync, latency = control.etcd_summary(rows, NOW)
+        sample, sync, latency, _ = control.etcd_summary(rows, NOW)
         self.assertEqual(sample.status, 'ok')
         self.assertIn('最慢 1200 ms', sync.detail)
         self.assertIn('近一小时 2 次，最近 12-24 04:42:00 UTC+8', sync.detail)
         self.assertIn('读索引超时重试 0 次，应用请求延迟 1 次（近一小时 0 次', latency.detail)
         # The recent count must decay even with no newer routine log entry.
-        _, quiet, _ = control.etcd_summary(rows, NOW + timedelta(hours=2))
+        _, quiet, _, _ = control.etcd_summary(rows, NOW + timedelta(hours=2))
         self.assertIn('近一小时 0 次', quiet.detail)
         self.assertEqual(quiet.status, 'warn')
 
@@ -106,10 +107,40 @@ class Readiness(unittest.TestCase):
             json.dumps(dict(ts=(NOW + timedelta(minutes=2)).isoformat(), msg='slow fdatasync')),
             json.dumps(dict(ts=NOW.replace(tzinfo=None).isoformat(), msg='slow fdatasync')),
         ]
-        sample, sync, _ = control.etcd_summary(rows, NOW)
+        sample, sync, _, _ = control.etcd_summary(rows, NOW)
         self.assertEqual(sample.status, 'warn')
         self.assertIn('跳过 2 行', sample.detail)
         self.assertEqual(sync.detail, '慢同步 0 次')
+
+    def test_mixed_formats_use_container_time_for_grpc_without_disclosing_messages(self):
+        warning = '2026/12/23 04:12:09 WARNING: [core] grpc: transport failed, connection error private text'
+        rows = [
+            OLD + ' ' + json.dumps(dict(ts=OLD, msg='apply request took too long', took='3s')),
+            RECENT + ' ' + json.dumps(dict(ts=RECENT, msg='apply request took too long', took='230ms')),
+            OLD + ' ' + warning,
+            '2026-12-23T20:42:00.000001247Z ' + warning,
+        ]
+        results = list(control.etcd_summary(rows, NOW))
+        sample, _, delay, transport = results
+        self.assertEqual(sample.status, 'ok')
+        self.assertIn('4 条有效记录', sample.detail)
+        self.assertNotIn('private', str(results))
+        self.assertIn('最慢 3000 ms，近一小时最慢 230 ms', delay.detail)
+        self.assertEqual(transport.status, 'warn')
+        self.assertIn('连接告警 2 条（近一小时 1 次，最近 12-24 04:42:00 UTC+8', transport.detail)
+        self.assertEqual(next(control.etcd_summary(rows[-1:], NOW)).status, 'warn')
+
+    def test_old_rows_and_ambiguous_text_are_not_silently_assigned_a_time_zone(self):
+        old = (NOW - timedelta(hours=25)).isoformat()
+        rows = [
+            json.dumps(dict(ts=RECENT, msg='routine')),
+            json.dumps(dict(ts=old, msg='slow fdatasync', took='9s')),
+            '2026/12/23 04:12:09 WARNING: [core] grpc: transport connection error',
+            RECENT + ' 2026/12/23 04:12:09 WARNING: [core] unrelated warning',
+        ]
+        sample, sync, _, transport = control.etcd_summary(rows, NOW)
+        self.assertIn('跳过 3 行', sample.detail)
+        self.assertEqual((sync.status, transport.status), ('ok', 'ok'))
 
     def test_empty_sample_and_duration_units(self):
         self.assertEqual(next(control.etcd_summary([])).status, 'warn')
