@@ -16,7 +16,7 @@ sys.path.insert(0, str(OPS))
 sys.path.insert(0, str(OPS / "r61"))
 import header
 from header import cloud, require, root
-from r71.versions import CLOUD_PAPERS, CLOUD_PICKER
+from r71.versions import CLOUD_PAPERS, CLOUD_PAPER_API, CLOUD_PAPER_LIB, CLOUD_PAPER_UI, CLOUD_PICKER
 
 
 @dataclass(frozen=True)
@@ -26,13 +26,30 @@ class Change:
     app: str
     paths: frozenset[str]
 
+    @property
+    def paper_assets(self):
+        return self.app == 'lab_papers' and any(path.endswith(('.js', '.css')) for path in self.paths)
+
 
 CHANGES = {
     "picker": Change(header.revision, CLOUD_PICKER, "portal_link", frozenset({
         "appinfo/info.xml", "appinfo/routes.php", "css/r71/picker.css", "js/r71/picker.js",
         "templates/picker.php", "lib/Controller/PickerController.php", "lib/Service/ExperimentFolders.php",
     })),
-    "papers": Change(CLOUD_PICKER, CLOUD_PAPERS, "lab_papers", frozenset({
+    "papers": Change(CLOUD_PICKER, CLOUD_PAPER_UI, "lab_papers", frozenset({
+        "css/r46/workspace.css", "js/r46/workspace.js",
+    })),
+    # Publish the PHP dependencies first. Both sides of a controller rollback
+    # must include the traits until Apache has revalidated all cached scripts.
+    "paper-files": Change(CLOUD_PAPER_UI, CLOUD_PAPER_LIB, "lab_papers", frozenset({
+        "lib/Controller/ExportsPapers.php", "lib/Controller/ManagesMaterials.php",
+        "lib/Controller/ReadsPapers.php", "lib/Controller/ReviewsPapers.php",
+    })),
+    "paper-api": Change(CLOUD_PAPER_LIB, CLOUD_PAPER_API, "lab_papers", frozenset({
+        "lib/Controller/ExportsPapers.php", "lib/Controller/ManagesMaterials.php",
+        "lib/Controller/ReviewsPapers.php", "lib/Controller/V2Controller.php",
+    })),
+    "materials": Change(CLOUD_PAPER_API, CLOUD_PAPERS, "lab_papers", frozenset({
         "css/r46/workspace.css", "js/r46/workspace.js",
     })),
 }
@@ -91,13 +108,14 @@ def check_roles():
         require(web["pilot"]["login"](actor, 1, base + "/apps/user_oidc/code", check) is not None, "Cloud login")
 
 
-def check_dialog(*, preview=False):
+def check_dialog(*, preview=False, revision=None):
     # Open an empty form as the QA user. All browser requests are read-only.
+    flags = ["--preview"] if preview else ["--assets", "--paper-revision", revision]
     subprocess.run([
         sys.executable, "-IBu", cloud.review / "cloud.py", "--user", "qa",
         "--pages", "add", "--widths", "320", "360", "390", "420", "421", "1360",
         "--strict", "--no-screens", "--label", "r71-paper-check",
-        "--preview" if preview else "--assets",
+        *flags,
     ], cwd=root, check=True, timeout=100)
 
 
@@ -114,13 +132,13 @@ def main(mode, change):
         apply("verify")
         check_roles()
         if change.app == "lab_papers":
-            check_dialog()
+            check_dialog(revision=change.after)
         cloud.inventory()
         apply("verify")
 
     cloud.inventory()
     if mode == "release":
-        if change.app == "lab_papers":
+        if change.paper_assets:
             require(all((root / cloud.apps[change.app][0] / path).read_bytes() == base64.b64decode(data)
                         for path, data in json.loads(payload)[change.app][2].items()),
                     "local paper preview differs from the release")
@@ -148,7 +166,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=("inspect", "stage", "verify", "release", "restore"))
-    p.add_argument("--step", choices=CHANGES, default="papers", help="adjacent Cloud application update")
+    p.add_argument("--step", choices=CHANGES, default="materials", help="adjacent Cloud application update")
     args = p.parse_args()
     directory = root / "target/r71"
     directory.mkdir(exist_ok=True, parents=True)

@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -62,10 +63,14 @@ if __name__=='__main__':
     parser.add_argument('--preview',action='store_true',help='Replace only the paper app CSS/JS in the local browser')
     parser.add_argument('--strict',action='store_true')
     parser.add_argument('--assets',action='store_true',help='Check the actual network responses against the reviewed JS and CSS')
+    parser.add_argument('--paper-revision', help='Compare live paper assets with a pinned commit during a phased release')
     parser.add_argument('--scale',type=float,choices=[0.5,0.6,0.8,1],default=1)
     args=parser.parse_args()
     t.require(args.label.replace('-','').isalnum() and all(310<=w<=2200 for w in args.widths),'options')
     t.require(('detail' not in args.pages or args.user in ('b','teacher','admin')) and
               ('people' not in args.pages or args.user=='admin'),'choose an account with records')
     t.require(not (args.assets and args.preview),'assets check requires a live server')
+    if args.paper_revision is not None:
+        t.require(args.assets and re.fullmatch(r'[a-f0-9]{40}', args.paper_revision),
+                  'checking a paper revision requires --assets and a full Git commit')
     check(args)

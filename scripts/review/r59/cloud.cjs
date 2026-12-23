@@ -1,11 +1,21 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
-const {cookies,base,mount,preview,user,folder,pages,widths,dark,no_screens,scale,strict,assets} = JSON.parse(fs.readFileSync(0,'utf8'))
+const {cookies,base,mount,preview,user,folder,pages,widths,dark,no_screens,scale,strict,assets,paper_revision} = JSON.parse(fs.readFileSync(0,'utf8'))
 const routes={exchange:'/apps/files/files?dir='+encodeURIComponent('/'+mount), papers:'/apps/lab_papers/',add:'/apps/lab_papers/',
   detail:'/apps/lab_papers/',people:'/apps/lab_papers/',fromfiles:'/apps/files/files?dir=%2Fdatasets',
   datasets:'/apps/lab_library/datasets',models:'/apps/lab_library/models',files:'/apps/files/files'}
 const paperDir='deploy/coder-candidate/r45/thesis/lab_papers'
 const appDirs={lab_papers:paperDir,lab_library:'deploy/platform/nextcloud/library/app'}
+function expectedAsset(app, parts) {
+  const file = path.join(appDirs[app], ...parts)
+  // PHP and browser code roll out independently, so the current checkout
+  // may already have a newer UI than the PHP-only step being verified.
+  if (app === 'lab_papers' && paper_revision) {
+    assert.match(paper_revision, /^[a-f0-9]{40}$/)
+    return require('node:child_process').execFileSync('git', ['show', paper_revision + ':' + file])
+  }
+  return fs.readFileSync(file)
+}
 const expectAssets=new Set()
 if(pages.some(key=>['papers','add','detail','people'].includes(key))) {
   expectAssets.add('lab_papers/css/r46/workspace.css').add('lab_papers/js/r46/workspace.js')
@@ -71,7 +81,7 @@ async function run(){
       if(!expectAssets.has(name))return
       const [app,...parts]=name.split('/')
       reads.push(r.body().then(data=>{
-        if(!fs.readFileSync(path.resolve(appDirs[app],...parts)).equals(data))failures.push([name,'asset mismatch'])
+        if(!expectedAsset(app,parts).equals(data))failures.push([name,'asset mismatch'])
         expectAssets.delete(name)
       }).catch(()=>failures.push([name,'asset unreadable'])))
     })
