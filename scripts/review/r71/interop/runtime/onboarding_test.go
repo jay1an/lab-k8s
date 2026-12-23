@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -83,4 +86,95 @@ func TestStudentContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestManagedWorkspace is invoked by the Policy test for a single scan. Its
+// Policy endpoint is the local Go test server. Only Kubernetes is simulated.
+func TestManagedWorkspace(t *testing.T) {
+	ctx := t.Context()
+	url := os.Getenv("LAB_TEST_API")
+	if !strings.HasPrefix(url, "http://127.0.0.1:") {
+		t.Fatal("expected a loopback test server")
+	}
+	api := &fakeKube{applies: map[string]map[string]any{}}
+	ctrl := newController(t, api, &fakePolicy{})
+	ctrl.Policy = policy.New(url, os.Getenv("LAB_TEST_ROLE"))
+	ctrl.PilotOwners = []string{"22222222-2222-4222-8222-222222222222"}
+	ctrl.ManagedStudents = true
+	ctrl.ReleaseAfterMisses = 2
+	ctrl.Now = time.Now
+
+	stage := os.Getenv("LAB_TEST_STAGE")
+	switch stage {
+	case "running":
+		state, err := ctrl.Policy.DesiredState(ctx, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		api.pods = []map[string]any{studentPod(t, state)}
+	case "first-miss", "confirmed":
+		data, err := os.ReadFile("controller.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var state State
+		if err = json.Unmarshal(data, &state); err != nil {
+			t.Fatal(err)
+		}
+		if err = ctrl.Store.Save(ctx, state); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("unexpected scan %q", stage)
+	}
+	status, err := ctrl.Reconcile(ctx)
+	if err != nil || len(status) != 1 || !status[0].Ready {
+		t.Fatalf("student namespace %v, %v", status, err)
+	}
+	stats := ctrl.Stats()
+	var expectedReleases int64
+	if stage == "confirmed" {
+		expectedReleases = 1
+	}
+	if stats.Releases != expectedReleases || stats.UnconfirmedReleases != 0 || stats.ListFailures != 0 || stats.StaleSkipped != 0 {
+		t.Fatalf("unexpected %s scan: %+v", stage, stats)
+	}
+	saved, err := ctrl.Store.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile("controller.json", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func studentPod(t *testing.T, state policy.DesiredState) map[string]any {
+	t.Helper()
+	for _, user := range state.Users {
+		if !user.ManagedStudent {
+			continue
+		}
+		if !user.Home.Ready || user.Exchange != nil || user.SSD != nil || len(user.Workspaces) != 1 {
+			t.Fatal("unexpected workspace visibility")
+		}
+		ws := user.Workspaces[0]
+		if ws.ID != os.Getenv("LAB_TEST_WORKSPACE") || ws.ReservationID != os.Getenv("LAB_TEST_RESERVATION") ||
+			ws.BuildID == "" || ws.Pool != "cpu" || ws.CPUMillicores != 1000 || ws.MemoryBytes != 2<<30 || ws.GPUStandard+ws.GPUPremium != 0 {
+			t.Fatalf("unexpected build %+v", ws)
+		}
+		return map[string]any{
+			"metadata": map[string]any{"name": "first", "namespace": user.Namespace, "uid": ws.BuildID,
+				"labels": map[string]any{project.WorkspaceIDLabel: ws.ID, "lab.example/build-id": ws.BuildID,
+					"lab.example/reservation-id": ws.ReservationID, "lab.example/spec-revision": strconv.FormatInt(ws.SpecRevision, 10)}},
+			"spec": map[string]any{"containers": []any{map[string]any{"name": "dev", "resources": map[string]any{
+				"requests": map[string]any{"cpu": "1", "memory": "2Gi"}}}}},
+			"status": map[string]any{"phase": "Running"},
+		}
+	}
+	t.Fatal("managed student missing from running state")
+	return nil
 }

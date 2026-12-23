@@ -50,7 +50,7 @@ class Checks:
         summary = re.search(r'Ran (\d+) tests|Tests\s+(\d+) passed', body)
         passed = ' ' + (summary[1] or summary[2]) + ' tests' if summary else ''
         print(f' PASS{passed} ({time.monotonic() - start:.1f}s)', flush=True)
-        if name == 'http':
+        if name in ('http', 'enrollment'):
             for line in body.splitlines():
                 if line.startswith(('PASS ', 'Results ')):
                     print('   ', line)
@@ -84,7 +84,8 @@ class Checks:
             self.go(group)
         elif group == 'student':
             self.unit('environment', ROOT / 'deploy/workspace-images/student-env/tests')
-            self.run('enrollment', [*PYTHON, HERE / 'r71/student_home.py'])
+            race = ['--race'] if self.options.race else []
+            self.run('enrollment', [*PYTHON, HERE / 'r71/student_home.py', *race])
         elif group == 'storage':
             self.unit('storage', ROOT / 'services/lab-storage/tests')
         elif group == 'cloud':
