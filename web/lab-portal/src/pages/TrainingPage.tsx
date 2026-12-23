@@ -15,6 +15,7 @@ import { draftFor, initialDraft, prefilled, showCommand, showScript, trainingSpe
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
 import { trainingCapacity } from '../lib/trainingCapacity'
+import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
 import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
@@ -30,6 +31,9 @@ export function TrainingPage({ create = false }: { create?: boolean }) {
   const access = useTrainingAccess()
   const { id } = useParams()
   const location = useLocation()
+  useEffect(() => {
+    if (!access.pending && !access.enabled && !access.error) clearTrainingEntry()
+  }, [access.enabled, access.pending, access.error])
   if (access.pending) return <Skeleton />
   if (!access.enabled && access.error) return <ErrorState error={access.error} onRetry={access.retry} />
   if (!access.enabled) return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/workspaces">我的工作区</Link>} />
@@ -240,14 +244,17 @@ function NewTask() {
   const [query] = useSearchParams()
   const { hash } = useLocation()
   const from = query.get('from')
+  const returned = query.get('draft')
+  const [terminal] = useState(() => returned && !hash && !from && me ? readTrainingEntry(returned, me.subject.username) : null)
+  useEffect(() => { clearTrainingEntry() }, [])
   const previous = useAsync(() => from && trainingID.test(from) ? api.getTrainingJob!(from) : Promise.resolve(null), [api, from], from ?? '')
   if (from && previous.loading && !previous.data) return <Skeleton />
   if (from && previous.error && !(previous.error instanceof ApiError && [403,404].includes(previous.error.status))) {
     return <ErrorState error={previous.error} onRetry={previous.reload} />
   }
   if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />
-  let draft = previous.data ? draftFor(previous.data.spec) : initialDraft
-  let issue = ''
+  let draft = previous.data ? draftFor(previous.data.spec) : terminal ?? initialDraft
+  let issue = returned && !terminal && !from && !hash ? '未能恢复训练参数，请重新打开终端链接或手动填写。' : ''
   if (hash && !from) {
     try { draft = prefilled(hash, me!.subject.username) }
     catch { issue = '终端传来的参数不完整，请重新填写。' }

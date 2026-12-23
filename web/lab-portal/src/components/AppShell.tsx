@@ -91,7 +91,7 @@ function NavExternal({ href, icon: Icon, label, context, newTab }: {
 }
 
 type Scheme = 'auto' | 'light' | 'dark'
-function ThemeButton() {
+export function ThemeButton() {
   const [scheme, setScheme] = useState<Scheme>(() => {
     try {
       const value = localStorage.getItem('lab-portal.theme')
@@ -118,11 +118,15 @@ function ThemeButton() {
   </button>
 }
 
+export function BrandMark() {
+  return <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
+      <path d="M3 6.5 15.5 1v6.5L3 13zm14.5 2L29 3.5V10l-11.5 5zm-14.5 7 12.5-5.6v6.6L3 22zm14.5 2L29 12.4V19l-11.5 5zM3 24.4l12.5-5.5v6.6L3 31z" />
+  </svg>
+}
+
 function Brand() {
   return <Link to="/" className="brand">
-    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true" fill="currentColor">
-      <path d="M3 6.5 15.5 1v6.5L3 13zm14.5 2L29 3.5V10l-11.5 5zm-14.5 7 12.5-5.6v6.6L3 22zm14.5 2L29 12.4V19l-11.5 5zM3 24.4l12.5-5.5v6.6L3 31z" />
-    </svg>
+    <BrandMark />
     <strong>{copy.app.name}</strong>
   </Link>
 }

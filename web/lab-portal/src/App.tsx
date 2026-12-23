@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { PortalProvider, usePortal } from './portal/PortalProvider'
+import { clearTrainingEntry } from './lib/trainingEntry'
 import { TrainingAccess } from './portal/TrainingAccess'
 import { TrainingPage } from './pages/TrainingPage'
 import { AppShell } from './components/AppShell'
@@ -29,6 +31,7 @@ import { AdminAuditPage } from './pages/admin/AdminAuditPage'
 import { AdminImageRequestsPage } from './pages/admin/AdminImageRequestsPage'
 import { AdminEnvironmentsPage } from './pages/admin/AdminEnvironmentsPage'
 import { SignedOutPage } from './pages/SignedOutPage'
+import { SignInPage } from './pages/SignInPage'
 import { LogoutErrorPage } from './components/LogoutErrorPage'
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
@@ -46,6 +49,14 @@ export default function App() {
 function AppRoutes() {
   const { me, loading, error, sessionExpired, reload, logoutState, startLogout } = usePortal()
   const location = useLocation()
+  const hadSession = useRef(false)
+  useLayoutEffect(() => {
+    if (!me) return
+    hadSession.current = true
+    if (location.pathname !== '/training/new' || !new URLSearchParams(location.search).has('draft')) {
+      clearTrainingEntry()
+    }
+  }, [me, location.pathname, location.search])
 
   if (logoutState.status === 'error') {
     return <LogoutErrorPage stage={logoutState.stage} message={logoutState.message} onRetry={startLogout} />
@@ -54,19 +65,16 @@ function AppRoutes() {
   if (loading) return <LoadingPage label="正在加载实验室访问信息…" />
 
   if (sessionExpired) {
+    if (!IS_IDENTITY) return <SignInPage expired={hadSession.current} />
     return (
       <div className="standalone">
-        {IS_IDENTITY ? (
-          <div className="preview-banner" role="status">
-            <strong>{copy.app.identityBannerTitle}</strong> {copy.app.identityBannerBody}
-          </div>
-        ) : null}
+        <div className="preview-banner" role="status">
+          <strong>{copy.app.identityBannerTitle}</strong> {copy.app.identityBannerBody}
+        </div>
         <div className="standalone-card">
-          <h1>{IS_IDENTITY ? copy.app.identitySessionTitle : copy.errors.session}</h1>
-          <p>{IS_IDENTITY ? copy.app.identitySessionBody : copy.errors.sessionBody}</p>
-          <a className="btn btn-primary" href={coderLoginHref()}>
-            {IS_IDENTITY ? copy.app.identitySignIn : copy.errors.signIn}
-          </a>
+          <h1>{copy.app.identitySessionTitle}</h1>
+          <p>{copy.app.identitySessionBody}</p>
+          <a className="btn btn-primary" href={coderLoginHref()}>{copy.app.identitySignIn}</a>
         </div>
       </div>
     )

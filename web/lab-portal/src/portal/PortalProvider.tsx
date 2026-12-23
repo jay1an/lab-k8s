@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react'
 import { clearPreviewMode, createPortalApi, readPortalEnv, type PortalEnv } from '../api'
 import { coderCsrfToken } from '../lib/session'
+import { clearTrainingEntry } from '../lib/trainingEntry'
 import { PORTAL_REFRESH_EVENT, refreshPortalData } from '../lib/refresh'
 import { endSessionHref, loadIdentityRuntimeConfig, LogoutError, type LogoutStage } from '../lib/identityConfig'
 import type { PortalApi } from '../api'
@@ -64,6 +65,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   /** 任一接口返回 401，立即清空身份，后续页面随路由卸载并丢失旧缓存。 */
   const invalidate = useCallback(() => {
+    clearTrainingEntry()
     expiredRef.current = true
     setAuthExpired(true)
     setMe(null)
@@ -183,6 +185,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   /** 退出时清空门户身份/CSRF/预览缓存，并通知同浏览器其他标签页。 */
   const logoutLocal = useCallback(() => {
+    clearTrainingEntry()
     generationRef.current += 1
     expiredRef.current = true
     setAuthExpired(true)
@@ -204,6 +207,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onLogout = () => {
+      clearTrainingEntry()
       generationRef.current += 1
       expiredRef.current = true
       setAuthExpired(true)

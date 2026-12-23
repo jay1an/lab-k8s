@@ -146,7 +146,12 @@ describe("个人盘和实验文件", () => {
       scheduled:{state:"success",platform_daily:true,observed_at:now,last_success_at:now}});
     render(<App />);
     const link=await screen.findByRole("link",{name:"打开我的实验文件"});
-    expect(new URL(link.getAttribute("href")!).searchParams.get("dir")).toBe("/我的实验文件");
+    const route = new URL(link.getAttribute("href")!);
+    expect(route.pathname).toBe("/apps/user_oidc/login/1");
+    const target = new URL(route.searchParams.get("redirectUrl")!, route.origin);
+    expect(target.origin).toBe(route.origin);
+    expect(target.pathname).toBe("/apps/files/files");
+    expect(target.searchParams.get("dir")).toBe("/我的实验文件");
     expect(screen.getByText("/exchange")).toBeInTheDocument();
     expect(screen.getByText("/datasets")).toBeInTheDocument();
     expect(screen.queryByText("/models")).toBeNull();

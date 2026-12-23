@@ -1,0 +1,37 @@
+.entry-page {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.entry-sheet {
+  width: min(448px, 100%);
+  min-width: 0;
+  padding: 32px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+.entry-sheet header { display: flex; align-items: center; gap: 12px; }
+.entry-sheet .brand-mark { width: 32px; height: 32px; flex: none; color: var(--accent); }
+.entry-sheet h1 { flex: 1; margin: 0; font-size: 24px; font-weight: 600; line-height: 1.4; }
+.entry-sheet p { text-align: center; color: var(--secondary); margin: 0 0 16px; font-size: 14px; }
+.entry-surface { display: block; width: 100%; margin-block: 36px; color: var(--accent); }
+.entry-surface polygon { fill: var(--panel); }
+.entry-sheet .btn { display: flex; width: 100%; min-height: 48px; gap: 12px; font-size: 16px; }
+.entry-sheet .btn svg.lucide { width: 20px; height: 20px; }
+@media(max-width: 500px) {
+  .entry-page { padding: 16px; }
+  .entry-sheet { padding: 24px; border-radius: 16px; }
+  .entry-sheet h1 { font-size: 20px; }
+  .entry-sheet .brand-mark { width: 28px; height: 28px; }
+  .entry-sheet header { gap: 8px; }
+  .entry-surface { margin-block: 28px; }
+}
+@media(max-height: 440px) and (min-width: 501px) {
+  .entry-page { padding: 12px; }
+  .entry-sheet { padding: 20px 28px; }
+  .entry-surface { max-height: 104px; margin-block: 16px; }
+}

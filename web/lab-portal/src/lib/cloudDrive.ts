@@ -7,10 +7,25 @@ export interface CloudDriveConfig {
 }
 
 const CLOUD_ROOT = "https://cloud.lab.apple1ab.site/";
+const files = '/apps/files/files'
+const destinations = {
+  files,
+  exchange: files + '?dir=' + encodeURIComponent('/我的实验文件'),
+  datasets: '/apps/lab_library/datasets',
+  models: '/apps/lab_library/models',
+}
 
-function sameOriginUrl(origin: string, path: string): string {
+// The lab gateway's generic /login redirect omits the destination. The lab
+// provider accepts the same internal path with or without a Cloud session.
+// These are fixed routes. Never forward a URL supplied by a visitor.
+function destination(origin: string, key: keyof typeof destinations): string {
   try {
-    const url = new URL(path, origin);
+    const url = new URL(destinations[key], origin);
+    if (origin === CLOUD_ROOT) {
+      const entry = new URL('/apps/user_oidc/login/1', origin)
+      entry.searchParams.set('redirectUrl', url.pathname + url.search)
+      return entry.href
+    }
     return url.origin === new URL(origin).origin ? url.toString() : "";
   } catch {
     return "";
@@ -40,13 +55,12 @@ export function cloudDriveConfig(): CloudDriveConfig {
     enabled: true,
     libraryEnabled,
     url: origin,
-    datasetsUrl: libraryEnabled ? sameOriginUrl(origin, "/apps/lab_library/datasets") : "",
-    modelsUrl: libraryEnabled ? sameOriginUrl(origin, "/apps/lab_library/models") : "",
+    datasetsUrl: libraryEnabled ? destination(origin, "datasets") : "",
+    modelsUrl: libraryEnabled ? destination(origin, "models") : "",
   };
 }
 
 export function cloudFilesUrl(cloud: CloudDriveConfig, exchange = false): string {
   if (!cloud.enabled) return ''
-  const path = '/apps/files/files' + (exchange ? '?dir=' + encodeURIComponent('/我的实验文件') : '')
-  return sameOriginUrl(cloud.url, path)
+  return destination(cloud.url, exchange ? 'exchange' : 'files')
 }
