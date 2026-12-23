@@ -7,6 +7,7 @@ import socket
 import subprocess
 
 from . import Result, age_seconds, check, observe
+from .coder_access import reader
 
 NAS = Path('/mnt/nas')
 SGT = timezone(timedelta(hours=8))
@@ -103,4 +104,5 @@ def local():
     yield disk('/', 'root', '01 系统盘')
     yield disk('/data', 'data', '01 数据盘')
     yield from observe('system', '01 服务', timers, '请检查本机 systemd 服务')
+    yield from reader()
     yield from observe('backup', 'NAS 备份时间', snapshots, '请核对挂载和目录读取权限')
