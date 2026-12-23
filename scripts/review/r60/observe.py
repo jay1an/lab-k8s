@@ -21,7 +21,7 @@ def require(cond,message):
         raise RuntimeError(message)
 
 
-def run(scope,timeout):
+def run(scope,timeout,training=False):
     pvc=read(ns,'pvc',home)
     volume=pvc['spec']['volumeName']
     require(volume=='pvc-'+pvc['metadata']['uid'] and pvc['spec']['storageClassName']=='lab-home-longhorn','Home drift')
@@ -31,6 +31,7 @@ def run(scope,timeout):
     helpers=set()
     owners=set()
     seen=set()
+    tasks=set()
     previous=None
     last_stop=None
     while clock()-before<timeout:
@@ -39,6 +40,7 @@ def run(scope,timeout):
         sm=share.get('metadata',{})
         manager=sm.get('uid','')
         active=[]
+        running=[]
         helper=None
         for p in pods:
             m,s=p['metadata'],p['spec']
@@ -51,6 +53,16 @@ def run(scope,timeout):
                     require(manager and not sm.get('deletionTimestamp'),'missing live share')
                     sessions.add(manager)
                     seen.add(uid)
+            elif m.get('labels',{}).get('lab.example/training-phase')=='train':
+                require(training,'unexpected training activity in QA')
+                uid=m['uid']
+                if p['status']['phase']=='Running' and any(c['type']=='Ready' and c['status']=='True' for c in p['status'].get('conditions',[])):
+                    require(manager and not sm.get('deletionTimestamp') and
+                            sum(int(c['resources']['limits'].get('nvidia.com/gpu',0)) for c in s['containers'])==1,'unexpected training hardware')
+                    tasks.add(uid)
+                    running.append(uid)
+                    clients[uid]=s['nodeName']
+                    sessions.add(manager)
             elif m['name']==name:
                 helper=p
         state='absent'
@@ -74,19 +86,22 @@ def run(scope,timeout):
             if state=='Running':
                 helpers.add(m['uid'])
                 owners.add(owner)
-        sig=(tuple(sorted(x[:7] for x in active)),state,manager[:7],bool(sm.get('deletionTimestamp')))
+        sig=(tuple(sorted(x[:7] for x in active)),tuple(sorted(x[:7] for x in running)),state,manager[:7],bool(sm.get('deletionTimestamp')))
         if sig!=previous:
-            print('elapsed',round(clock()-before,2),'workspaces, helper, share, closing',sig)
+            print('elapsed',round(clock()-before,2),'workspaces, training, helper, share, closing',sig)
             previous=sig
-        if len(seen)>=scope and not active:
+        if len(seen)>=scope and not active and not running:
             if last_stop is None:
                 last_stop=clock()
             if (not helper and not manager and
                     read('longhorn-system','sharemanager.longhorn.io',volume)['status']['state']=='stopped' and
                     read('longhorn-system','volume.longhorn.io',volume)['status']['state']=='detached'):
                 print('final storage release after',round(clock()-last_stop,2),'seconds')
-                require(len(sessions)==1 and owners and owners<=seen and len(seen)==scope,
+                require(len(sessions)==1 and owners and owners<=seen|tasks and len(seen)==scope,
                         'share session changed or missing helper')
+                if training:
+                    require(len(tasks)==1 and tasks<=owners,'training handoff not confirmed')
+                    print('PASS running T4 job held the handoff between CPU sessions')
                 print('PASS observed',len(seen),'ready clients,',len(helpers),'helpers, one share and natural release')
                 return
         time.sleep(.7)
@@ -97,5 +112,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--clients',type=int,choices=[1,2,3],default=2)
     parser.add_argument('--timeout',type=int,default=230)
+    parser.add_argument('--training',action='store_true')
     a=parser.parse_args()
-    run(a.clients,a.timeout)
+    run(a.clients,a.timeout,a.training)

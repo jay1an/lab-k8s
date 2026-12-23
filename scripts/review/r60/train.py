@@ -1,7 +1,9 @@
 """Bounded, journalled R44 batch regression against the active CPU template."""
 import fcntl
+import json
 import os
 from pathlib import Path
+import re
 import sys
 
 root=Path(__file__).resolve().parents[3]
@@ -22,6 +24,16 @@ def main(mode):
                 fcntl.flock(file,fcntl.LOCK_EX|fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SystemExit('已有工作区验收正在运行')
+        if mode=='run' and t.store.exists():
+            # Preserve each closed trial. Never start over a partial teardown.
+            old=json.loads(t.store.read_text())
+            t.require(re.fullmatch(r'r58-[0-9a-f]{10}',old.get('name','')) and
+                      all(old.get(k) is True for k in ('clean','deleted','revoked','restored','independent','installed')) and
+                      old.get('pending') is None and old.get('pending_spec') is None and
+                      old.get('verified',{}).get(old.get('last'))=='hold','resume the existing journal')
+            archive=t.store.with_name('batch-'+old['name']+'-closed.json')
+            t.require(not os.path.lexists(archive),'duplicate journal')
+            t.store.rename(archive)
         fresh=mode in ('setup','run') and not t.store.exists()
         t.require(mode!='run' or fresh,'resume the existing journal')
         t.init('setup' if fresh else mode,current_cpu=True)
