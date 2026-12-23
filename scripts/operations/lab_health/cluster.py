@@ -1,4 +1,4 @@
-"""Health checks for the current lab context. No cluster writes, logs or logins."""
+"""Read-only checks for the lab context. The default doctor does not read pod logs."""
 import json
 import subprocess
 
@@ -6,6 +6,7 @@ from r71 import readiness
 from r71.versions import CATALOG, ENROLL, FLAG, MANAGED
 from . import CURRENT, PORTAL, Result, age_seconds, check, observe
 from .storage import storage
+from . import control
 
 SERVICES = {
     ('lab-portal-candidate', 'lab-portal-candidate'): 'lab-control-02',
@@ -42,10 +43,17 @@ class Cluster:
         result = command('--context', self.context, 'get', *resource, '-o', output)
         return json.loads(result) if output == 'json' else result
 
-    def rows(self, resource, fields):
+    def raw(self, path):
+        return command('--context', self.context, 'get', '--raw', path)
+
+    def etcd_lines(self, limit):
+        return command('--context', self.context, '-n', 'kube-system', 'logs', 'etcd-' + control.NODE,
+                       '--since=24h', '--tail=' + str(limit)).splitlines()
+
+    def rows(self, resource, fields, *scope):
         # Project only status and release metadata. Keep raw specs out of this process.
         fmt = 'jsonpath={range .items[*]}' + '{"\\t"}'.join('{' + f + '}' for f in fields) + '{"\\n"}{end}'
-        return [line.split('\t') for line in self.get(resource, '-A', output=fmt).splitlines()]
+        return [line.split('\t') for line in self.get(resource, *(scope or ('-A',)), output=fmt).splitlines()]
 
     def get_init_image(self):
         path = '.spec.template.spec.containers[0].env[?(@.name=="LAB_HOME_INIT_IMAGE")].value'
@@ -165,11 +173,14 @@ def routes(kube):
     yield check('packages', index.title, index.ok, '8443 端点就绪', index.problem)
 
 
-def cluster():
+def cluster(*, control_only=False):
     try:
         kube = Cluster()
     except Exception:
         yield Result('context', '集群连接', 'fail', '核对 kubectl 和当前上下文，目标集群为 lab-gpu-cloud')
+        return
+    yield from control.health(kube, details=control_only)
+    if control_only:
         return
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
                                 ('routing', '内部服务', routes), ('deployment', '线上版本', releases),

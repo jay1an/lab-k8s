@@ -1,0 +1,89 @@
+"""Status-only control-plane tests, with synthetic times and local fixtures."""
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+from lab_health import control
+
+NOW = datetime(2026, 12, 23, 21, 5, tzinfo=timezone.utc)
+RECENT = (NOW - timedelta(minutes=23)).isoformat()
+OLD = (NOW - timedelta(hours=5)).isoformat()
+
+
+def nodes():
+    return [[c + '-' + control.NODE, 'true', ''] for c in control.COMPONENTS]
+
+
+class Readiness(unittest.TestCase):
+    def test_complete_current_status_does_not_clear_recent_warning(self):
+        kube = Mock()
+        kube.rows.return_value = nodes()
+        kube.rows.return_value[2][2] = RECENT
+        live, restarts = control.components(kube, NOW)
+        self.assertEqual((live.status, restarts.status), ('ok', 'warn'))
+        self.assertIn('kube-scheduler', restarts.detail)
+        kube.rows.return_value[2][2] = OLD
+        self.assertEqual(list(control.components(kube, NOW))[1].status, 'ok')
+
+    def test_missing_or_not_ready(self):
+        kube = Mock()
+        kube.rows.return_value = nodes()[1:]
+        kube.rows.return_value[-1][1] = 'false'
+        state, = control.components(kube, NOW)
+        self.assertEqual(state.status, 'fail')
+        self.assertIn('etcd', state.detail)
+        self.assertIn('kube-apiserver', state.detail)
+
+    def test_aggregate_and_legacy_event_times(self):
+        kube = Mock()
+        for row in ([RECENT, OLD, OLD, OLD], ['', RECENT, OLD, OLD], ['', '', RECENT, OLD]):
+            kube.rows.return_value = [row]
+            event, = control.probes(kube, NOW)
+            self.assertEqual(event.status, 'warn')
+            self.assertIn('23 分钟', event.detail)
+        kube.rows.return_value = [['', OLD, '', OLD]]
+        self.assertEqual(next(control.probes(kube, NOW)).status, 'ok')
+        kube.rows.return_value = [['', 'broken', '', '']]
+        self.assertEqual(next(control.probes(kube, NOW)).status, 'warn')
+
+    def test_doctor_reads_no_logs_and_survives_failed_readyz(self):
+        kube = Mock()
+        kube.raw.side_effect = RuntimeError('sensitive diagnostic detail')
+        kube.rows.side_effect = [nodes(), []]
+        results = list(control.health(kube))
+        self.assertEqual([r.status for r in results], ['fail', 'ok', 'ok', 'ok'])
+        self.assertNotIn('sensitive', str(results))
+        kube.etcd_lines.assert_not_called()
+
+    def test_log_summary_is_bounded_to_numbers_and_times(self):
+        kube = Mock()
+        kube.rows.side_effect = [nodes(), []]
+        kube.raw.return_value = 'ok'
+        kube.etcd_lines.return_value = [
+            json.dumps(dict(ts=RECENT, msg='slow fdatasync', took='2.15s', field='private line')),
+            json.dumps(dict(ts=RECENT, msg='apply request took too long', request='private request')),
+            json.dumps(dict(ts=OLD, msg='waiting for ReadIndex response took too long, retrying')),
+            json.dumps(dict(ts=OLD, msg='slow fdatasync', took='unknown')),
+            'not JSON, private line',
+        ]
+        sample, sync, delay = list(control.health(kube, details=True))[-3:]
+        kube.etcd_lines.assert_called_once_with(control.LOG_LIMIT)
+        self.assertNotIn('private', str([sample, sync, delay]))
+        self.assertEqual((sample.status, sync.status, delay.status), ('warn', 'warn', 'warn'))
+        self.assertIn('跳过 1 行', sample.detail)
+        self.assertIn('慢同步 2 次，最慢 2150 ms', sync.detail)
+        self.assertIn('无法解析', sync.detail)
+        self.assertIn('重试 1 次', delay.detail)
+        self.assertIn('延迟 1 次', delay.detail)
+
+    def test_empty_sample_and_duration_units(self):
+        self.assertEqual(next(control.etcd_summary([])).status, 'warn')
+        self.assertEqual(control.duration_ms('1.3ms'), 1.3)
+        self.assertEqual(control.duration_ms('1300µs'), 1.3)
+        self.assertIsNone(control.duration_ms(None))
+        rows = [json.dumps(dict(ts=OLD, msg='routine'))]
+        self.assertEqual({r.status for r in control.etcd_summary(rows)}, {'ok'})

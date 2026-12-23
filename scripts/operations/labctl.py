@@ -42,13 +42,15 @@ def output(items, machine):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['doctor', 'access', 'versions'],
-                        help='doctor 在 01 上执行完整检查，access 仅验证客户端入口，versions 打印当前代码对应的目标版本')
+    parser.add_argument('mode', choices=['doctor', 'access', 'control', 'versions'],
+                        help='doctor 在 01 上巡检，access 验证客户端入口，control 汇总控制面和 etcd 延迟，versions 打印目标版本')
     parser.add_argument('--json', action='store_true', help='输出便于比较的 JSON')
     args = parser.parse_args()
     if args.mode == 'versions':
         print(json.dumps(versions(), ensure_ascii=False, indent=None if args.json else 2))
         return 0
+    if args.mode == 'control':
+        return output(list(cluster(control_only=True)), args.json)
     report = list(access())
     if args.mode == 'doctor':
         report.extend(cluster())
