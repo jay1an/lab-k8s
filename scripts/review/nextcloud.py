@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -22,6 +23,8 @@ def main():
         if args.screenshots:
             args.screenshots.mkdir(parents=True, exist_ok=True)
             env = app.env.copy()
+            # The Cloud fixture can be on a noexec tmpfs. Chromium needs an executable directory.
+            env['TMPDIR'] = tempfile.gettempdir()
             if os.environ.get('LAB_BROWSER_DEPS'):
                 env['LAB_BROWSER_DEPS'] = str(Path(os.environ['LAB_BROWSER_DEPS']).resolve())
             fixture = {'base': app.base, 'password': app.passwords['student']}

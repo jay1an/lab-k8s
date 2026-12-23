@@ -9,11 +9,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 from local.isolated import ROOT, environment, postgres
+from local.scratch import temporary
 
 
 def require(condition, why):
@@ -45,13 +45,13 @@ def main():
     parser.add_argument('--race', action='store_true')
     options = parser.parse_args()
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix='r71-projection-') as private:
+    with temporary('r71-projection-') as private:
         folder = Path(private)
         # Go's internal packages stay inside their own modules. The controller
         # process talks to the Policy test server only over its loopback URL.
-        run_test('runtime', 'internal/controller', folder, environment(), build=True, race=options.race)
+        run_test('runtime', 'internal/controller', folder, dict(environment(), TMPDIR=private), build=True, race=options.race)
         with postgres() as env:
-            run_test('policy', 'internal/httpapi', folder, env, race=options.race)
+            run_test('policy', 'internal/httpapi', folder, dict(env, TMPDIR=private), race=options.race)
         home, _ = project(folder)
         print('PASS isolated enrollment, repeat, storage task and Runtime projection for 20 GiB Home')
         print('PASS first CPU build and restart, controller restart, usage and confirmed release')

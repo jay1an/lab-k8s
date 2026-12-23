@@ -7,7 +7,6 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
-import tempfile
 import threading
 import time
 import urllib.error
@@ -15,6 +14,7 @@ import urllib.request
 
 from . import sources
 from .isolated import ROOT, environment, postgres
+from .scratch import temporary
 
 PORTAL = ROOT / 'web/lab-portal'
 CLIENT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -116,14 +116,14 @@ def service(name, command, env, url, output):
 def build(folder):
     for name, pkg in [('lab-resources', '.'), ('lab-policy', './cmd/lab-policy')]:
         subprocess.run(['go', 'build', '-o', folder / name, pkg], cwd=ROOT / 'services' / name,
-                       env=environment(), check=True, timeout=180)
+                       env=dict(environment(), TMPDIR=str(folder)), check=True, timeout=180)
 
 
 @contextmanager
 def running(output, preview_port=None):
     sources.STATE.update(telemetry=True, cpu='125000000n', workspace='running')
     with ExitStack() as stack:
-        folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='lab-services-')))
+        folder = Path(stack.enter_context(temporary('lab-services-')))
         build(folder)
         pg = stack.enter_context(postgres())
         kube = stack.enter_context(source(sources.Kube))

@@ -8,6 +8,8 @@ import tempfile
 import time
 from urllib.parse import urlencode
 
+from .scratch import temporary
+
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT.parent / 'tools'
 NODE = TOOLS / 'node/node-v22.20.0-linux-x64/bin'
@@ -48,14 +50,15 @@ def postgres_bin(env):
 def postgres():
     env = environment()
     binary = postgres_bin(env)
-    with tempfile.TemporaryDirectory(prefix='r71-pg-', dir='/tmp') as private:
-        data = Path(private) / 'data'
+    # Only the socket needs a short path. Database files can be much larger.
+    with tempfile.TemporaryDirectory(prefix='lab-pg-', dir='/tmp') as private, temporary('lab-db-') as work:
+        data = Path(work) / 'data'
         dsn = 'postgres://labpolicy@/postgres?' + urlencode({'host': private, 'sslmode': 'disable'})
         env.update(LAB_POLICY_TEST_DSN=dsn, PATH=str(binary) + os.pathsep + env['PATH'])
         subprocess.run([binary / 'initdb', '-D', data, '-U', 'labpolicy', '--encoding=UTF8', '--locale=C',
                         '--auth-local=trust', '--auth-host=reject', '--no-sync'],
                        env=env, stdout=subprocess.DEVNULL, check=True, timeout=40)
-        with (Path(private) / 'startup.log').open('w') as log:
+        with (Path(work) / 'startup.log').open('w') as log:
             process = subprocess.Popen([binary / 'postgres', '-D', data, '-h', '', '-k', private],
                                        env=env, stdout=log, stderr=subprocess.STDOUT)
             try:

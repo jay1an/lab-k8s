@@ -1,0 +1,73 @@
+"""Keep disposable test I/O away from the control node's etcd device when possible."""
+import os
+from pathlib import Path
+import shutil
+import socket
+import tempfile
+
+DATA_DISK = Path('/data/lab-assets')
+RAM = Path('/dev/shm')
+GIB = 1024**3
+MIN_FREE = 20 * GIB
+
+
+def data_disk_available(folder):
+    try:
+        info = folder.stat()
+        return (
+            folder.is_dir()
+            and folder.resolve() == folder
+            and info.st_uid == os.geteuid()
+            and not info.st_mode & 0o022
+            and os.access(folder, os.W_OK | os.X_OK)
+            and info.st_dev != Path('/').stat().st_dev
+            and folder.parent.is_mount()
+            and shutil.disk_usage(folder).free >= MIN_FREE
+        )
+    except OSError:
+        return False
+
+
+def scratch_parent():
+    # Keep an explicit caller's choice, including the private directory inherited
+    # from check.py. Never create a replacement for a missing /data mount.
+    if any(os.environ.get(name) for name in ('TMPDIR', 'TEMP', 'TMP')):
+        return None
+    if socket.gethostname() == 'lab-control-01' and data_disk_available(DATA_DISK):
+        return DATA_DISK
+    return None
+
+
+def temporary(prefix):
+    return tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_parent())
+
+
+def memory_headroom():
+    available = next(int(row.split()[1]) * 1024 for row in Path('/proc/meminfo').read_text().splitlines()
+                     if row.startswith('MemAvailable:'))
+    # Limit the fixture by both the host and the current cgroup's ancestors.
+    root = Path('/sys/fs/cgroup')
+    group = next(row[3:] for row in Path('/proc/self/cgroup').read_text().splitlines()
+                 if row.startswith('0::/'))
+    current = (root / group.lstrip('/')).resolve()
+    if not current.is_relative_to(root):
+        return 0
+    while current != root:
+        limit = (current / 'memory.max').read_text().strip()
+        if limit != 'max':
+            available = min(available, int(limit) - int((current / 'memory.current').read_text()))
+        current = current.parent
+    return available
+
+
+def cloud_parent():
+    # The fixed local Cloud archive contains thousands of small files. SQLite
+    # syncs on a rotating disk can stall a login while these files are flushed.
+    if socket.gethostname() == 'lab-control-01':
+        try:
+            if (RAM.is_mount() and RAM.resolve() == RAM and os.access(RAM, os.W_OK | os.X_OK)
+                    and shutil.disk_usage(RAM).free >= 4 * GIB and memory_headroom() >= 8 * GIB):
+                return RAM
+        except (OSError, ValueError, StopIteration, IndexError):
+            pass
+    return scratch_parent()

@@ -40,7 +40,7 @@ class Papers:
         csrf = token(self.web.get(login, timeout=15, allow_redirects=False))
         response = self.web.post(login, data={'user': user, 'password': app.passwords[user],
                                  'requesttoken': csrf}, headers={'requesttoken': csrf},
-                                 timeout=20, allow_redirects=False)
+                                 timeout=60, allow_redirects=False)
         check(response.status_code in (302, 303), f'login failed for local {user} ({response.status_code})')
         self.web.headers['requesttoken'] = token(self.web.get(page, timeout=15, allow_redirects=False))
 
