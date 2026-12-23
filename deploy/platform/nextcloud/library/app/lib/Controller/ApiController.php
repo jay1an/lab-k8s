@@ -61,24 +61,45 @@ class ApiController extends Controller {
         return implode('/', $parts);
     }
 
+    private function validName(mixed $name): bool {
+        return is_string($name) && trim($name) !== '' && $this->safeRelative($name, false) !== null
+            && !str_contains($name, '/') && !str_ends_with($name, '.part');
+    }
+
     private function writeJob(string $id, array $job): void {
         $dir = $this->staging . '/jobs';
         $path = $dir . '/' . $id . '.json';
         $tmp = $path . '.tmp';
         $json = json_encode($job, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
-        if (file_put_contents($tmp, $json, LOCK_EX) === false || !rename($tmp, $path)) {
+        if (file_put_contents($tmp, $json, LOCK_EX) !== strlen($json) || !rename($tmp, $path)) {
             throw new \RuntimeException('cannot write job');
         }
         @chmod($path, 0600);
     }
 
     private function readJob(string $uid, string $id): ?array {
-        if ($id === '' || !preg_match('/^[a-f0-9]{32}$/', $id)) return null;
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) return null;
         $path = $this->staging . '/jobs/' . $id . '.json';
         if (is_link($path) || !is_file($path)) return null;
         $job = json_decode((string) file_get_contents($path), true);
-        if (!is_array($job) || ($job['uid'] ?? null) !== $uid) return null;
+        if (!is_array($job) || ($job['uid'] ?? null) !== $uid || ($job['job_id'] ?? null) !== $id) return null;
         return $job;
+    }
+
+    // The caller holds the old inode until it returns. A writer that lost the
+    // race to replace it must recheck the new version before doing any work.
+    private function lockJob(string $uid, string $id, &$lock): array|JSONResponse {
+        if ($this->readJob($uid, $id) === null) return new JSONResponse(['error' => '任务不存在'], 404);
+        $path = $this->staging . '/jobs/' . $id . '.json';
+        $lock = @fopen($path, 'r+');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+            return new JSONResponse(['error' => '任务处理中，请稍后重试'], 409);
+        }
+        clearstatcache(true, $path);
+        if (fstat($lock)['ino'] !== @fileinode($path)) {
+            return new JSONResponse(['error' => '任务已更新，请刷新进度'], 409);
+        }
+        return $this->readJob($uid, $id) ?? new JSONResponse(['error' => '任务不存在'], 404);
     }
 
     private function removeTree(string $path): void {
@@ -117,8 +138,8 @@ class ApiController extends Controller {
         $library = (string) $this->request->getParam('library', '');
         if (!in_array($library, ['datasets', 'models'], true)) return new JSONResponse(['error' => '无效的公共库'], 400);
         $path = $this->safeRelative((string) $this->request->getParam('path', ''));
-        $name = $this->safeRelative((string) $this->request->getParam('name', ''), false);
-        if ($path === null || $name === null || str_contains($name, '/') || str_starts_with($name, '.') || str_ends_with($name, '.part')) return new JSONResponse(['error' => '无效的文件路径'], 400);
+        $name = $this->request->getParam('name', '');
+        if ($path === null || !$this->validName($name)) return new JSONResponse(['error' => '无效的文件路径'], 400);
         $size = $this->request->getParam('size');
         $max = (int) $this->config->getAppValue('lab_library', 'max_file_size', (string) (10 * 1024 * 1024 * 1024));
         if (!is_numeric($size) || (int) $size < 1 || (int) $size > $max) return new JSONResponse(['error' => '文件大小无效'], 400);
@@ -142,8 +163,8 @@ class ApiController extends Controller {
         $uid = (string) $this->uid();
         $id = (string) $this->request->getParam('job_id', '');
         $index = $this->request->getParam('index');
-        $job = $this->readJob($uid, $id);
-        if ($job === null) return new JSONResponse(['error' => '任务不存在'], 404);
+        $job = $this->lockJob($uid, $id, $lock);
+        if ($job instanceof JSONResponse) return $job;
         if (($job['status'] ?? '') !== 'uploading') return new JSONResponse(['error' => '任务状态无效'], 409);
         if (!is_numeric($index) || (int) $index < 0) return new JSONResponse(['error' => '分片序号无效'], 400);
         $index = (int) $index;
@@ -153,14 +174,14 @@ class ApiController extends Controller {
         $body = file_get_contents('php://input');
         if (!is_string($body)) $body = '';
         $limit = $index === $expectedChunks - 1 ? $job['size'] - $index * $chunkSize : $chunkSize;
-        if (strlen($body) > $limit) return new JSONResponse(['error' => '分片过大'], 400);
+        if (strlen($body) !== $limit) return new JSONResponse(['error' => '分片长度不符'], 400);
         $dir = $this->staging . '/chunks/' . $id;
         if (!is_dir($dir) && !@mkdir($dir, 0700, true)) return new JSONResponse(['error' => '暂存目录不可用'], 503);
         $part = $dir . '/' . $index . '.part';
-        if (file_put_contents($part, $body, LOCK_EX) === false) return new JSONResponse(['error' => '暂存写入失败'], 503);
+        if (file_put_contents($part, $body, LOCK_EX) !== $limit) return new JSONResponse(['error' => '暂存写入失败'], 503);
         @chmod($part, 0600);
-        $received = array_values(array_unique(array_merge($job['received'] ?? [], [$index])));
-        sort($received);
+        $received = $job['received'] ?? [];
+        if (!in_array($index, $received, true)) $received[] = $index;
         $job['received'] = $received;
         $job['updated_at'] = time();
         $this->writeJob($id, $job);
@@ -172,8 +193,8 @@ class ApiController extends Controller {
         if (($denied = $this->authorize()) !== null) return $denied;
         $uid = (string) $this->uid();
         $id = (string) $this->request->getParam('job_id', '');
-        $job = $this->readJob($uid, $id);
-        if ($job === null) return new JSONResponse(['error' => '任务不存在'], 404);
+        $job = $this->lockJob($uid, $id, $lock);
+        if ($job instanceof JSONResponse) return $job;
         if (($job['status'] ?? '') !== 'uploading') return new JSONResponse(['error' => '任务状态无效'], 409);
         $chunkSize = (int) $job['chunk_size'];
         $expectedChunks = (int) ceil($job['size'] / $chunkSize);
@@ -195,14 +216,16 @@ class ApiController extends Controller {
                 while (!feof($in)) {
                     $buf = fread($in, 1024 * 1024);
                     if ($buf === false) throw new \RuntimeException('read chunk');
+                    if ($buf === false || ($buf === '' && !feof($in))) throw new \RuntimeException('read failed');
                     $written += strlen($buf);
                     hash_update($hash, $buf);
-                    fwrite($out, $buf);
+                    if (fwrite($out, $buf) !== strlen($buf)) throw new \RuntimeException('write failed');
                 }
                 fclose($in);
                 $limit = $i === $expectedChunks - 1 ? $job['size'] - $i * $chunkSize : $chunkSize;
-                if ($written > $limit) throw new \RuntimeException('chunk too large');
+                if ($written !== $limit) throw new \RuntimeException('wrong chunk length');
             }
+            if (!fflush($out)) throw new \RuntimeException('flush failed');
             $digest = hash_final($hash);
             $actual = filesize($source);
             $declared = (int) $job['size'];
@@ -226,20 +249,39 @@ class ApiController extends Controller {
         }
     }
 
+    private function summary(array $job): array {
+        return [
+            'job_id' => $job['job_id'],
+            'library' => $job['library'],
+            'path' => $job['path'],
+            'name' => $job['name'],
+            'size' => $job['size'],
+            'status' => $job['status'] ?? 'unknown',
+            'message' => $job['message'] ?? '',
+            'received' => count($job['received'] ?? []),
+        ];
+    }
+
     #[NoAdminRequired]
     public function status(): JSONResponse {
         $uid = $this->uid();
         if ($uid === null) return new JSONResponse(['error' => '需要登录'], 401);
         if (!$this->canUse($uid)) return new JSONResponse(['error' => '没有公共库权限'], 403);
-        $id = (string) $this->request->getParam('job_id', '');
-        $job = $this->readJob($uid, $id);
+        $batch = $this->request->getParam('ids');
+        if ($batch !== null) {
+            if (!is_string($batch) || !preg_match('/^[a-f0-9]{32}(,[a-f0-9]{32}){0,39}$/D', $batch)) {
+                return new JSONResponse(['error' => '任务列表无效'], 400);
+            }
+            $items = [];
+            foreach (array_unique(explode(',', $batch)) as $id) {
+                $job = $this->readJob($uid, $id);
+                if ($job !== null) $items[] = $this->summary($job);
+            }
+            return new JSONResponse(['items' => $items]);
+        }
+        $job = $this->readJob($uid, (string) $this->request->getParam('job_id', ''));
         if ($job === null) return new JSONResponse(['error' => '任务不存在'], 404);
-        return new JSONResponse([
-            'job_id' => $id,
-            'status' => $job['status'] ?? 'unknown',
-            'message' => $job['message'] ?? '',
-            'received' => count($job['received'] ?? []),
-        ]);
+        return new JSONResponse($this->summary($job));
     }
 
     #[NoAdminRequired]
@@ -247,14 +289,21 @@ class ApiController extends Controller {
         if (($denied = $this->authorize()) !== null) return $denied;
         $uid = (string) $this->uid();
         $id = (string) $this->request->getParam('job_id', '');
-        $job = $this->readJob($uid, $id);
-        if ($job === null) return new JSONResponse(['error' => '任务不存在'], 404);
+        $job = $this->lockJob($uid, $id, $lock);
+        if ($job instanceof JSONResponse) return $job;
         if (!in_array($job['status'] ?? '', ['failed', 'conflict'], true)) return new JSONResponse(['error' => '当前状态不可重试'], 409);
+        $name = $this->request->getParam('name');
+        if ($name !== null) {
+            if ($job['status'] !== 'conflict') return new JSONResponse(['error' => '只有同名冲突的暂存文件可以换名'], 409);
+            if (!$this->validName($name) || $name === $job['name']) return new JSONResponse(['error' => '请填写有效的新文件名'], 400);
+            if ($this->request->getParam('previous_name') !== $job['name']) return new JSONResponse(['error' => '文件名已更新，请刷新进度'], 409);
+            $job['name'] = $name;
+        }
         if (!is_file($this->staging . '/files/' . $id)) return new JSONResponse(['error' => '暂存源已清理'], 410);
         $job['status'] = 'ready';
         $job['message'] = '';
         $job['updated_at'] = time();
         $this->writeJob($id, $job);
-        return new JSONResponse(['job_id' => $id, 'status' => 'ready']);
+        return new JSONResponse($this->summary($job));
     }
 }

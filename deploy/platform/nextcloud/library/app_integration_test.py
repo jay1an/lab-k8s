@@ -105,6 +105,29 @@ def main():
         results["conflict_retry_status"]=retry.status_code
         run_publisher(case,staging)
         results["conflict_retry_public_old_kept"]=case.get("student1","Tmp-Student1-9x","/remote.php/dav/files/student1/datasets/app-upload.txt")[1]==content
+        api = base + "/index.php/apps/lab_library/api/"
+        def rename(name, previous="app-upload.txt", session=s2, key=token2):
+            return session.post(api+"retry",data={"job_id":job2, "name":name, "previous_name":previous},
+                                headers={"requesttoken":key}, timeout=10).status_code
+        def jobs(session, key, ids):
+            return session.get(api+"status",params={"ids":",".join(ids)},headers={"requesttoken":key},timeout=10)
+        assert [v["job_id"] for v in jobs(s,token,[job,job2,job]).json()["items"]] == [job]
+        assert jobs(s2,token2,[job2]*41).status_code == 400
+        assert jobs(ts,ttoken,[job2]).status_code == 403
+        assert rename("other.txt",session=s,key=token) == 404
+        for invalid in ("", ".", "a/b", ".other", "bad.part", "a\\b", "app-upload.txt", "字"*90):
+            assert rename(invalid) == 400
+        assert rename("换名.txt",previous="stale.txt") == 409
+        assert rename("换名.txt") == 200
+        assert rename("其他.txt") == 409
+        run_publisher(case,staging)
+        new = jobs(s2,token2,[job,job2]).json()["items"]
+        assert len(new) == 1 and new[0]["job_id"] == job2 and new[0]["status"] == "published"
+        assert new[0]["name"] == "换名.txt" and new[0]["library"] == "datasets" and new[0]["path"] == ""
+        assert (case.nas/"datasets"/"换名.txt").read_bytes() == b"conflict\n"
+        assert (case.nas/"datasets"/"app-upload.txt").read_bytes() == content
+        assert rename("其他.txt",previous="换名.txt") == 409
+        results["conflict_rename_without_resend"] = True
         # stale incomplete upload cleanup: TTL 0 then init another job triggers app cleanup of the old job.
         case.occ("config:app:set","lab_library","upload_ttl_seconds","--value=0")
         old_job,_=upload(s,base,token,"datasets","","stale-app.bin",b"stale",5242880,only_chunks=set())
@@ -136,6 +159,8 @@ def main():
         case.occ("group:removeuser","lab-students","student2")
         denied2=s2.post(base+"/index.php/apps/lab_library/api/init",data={"library":"datasets","path":"","name":"revoked.txt","size":1},headers={"requesttoken":token2})
         results["revoked_init_status"]=denied2.status_code
+        assert jobs(s2,token2,[job2]).status_code == 403
+        assert rename("new.txt") == 403
         print(json.dumps(results,indent=1,sort_keys=True))
         expected={"page_status":200,"nav_status":200,"page_has_app":True,"nav_has_datasets":True,"nav_has_models":True,
                   "teacher_init_status":403,"pre_status":"ready","post_status":"published","public_bytes":True,
