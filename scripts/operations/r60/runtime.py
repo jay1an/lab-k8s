@@ -13,6 +13,8 @@ sys.path.insert(0,str(here.parent/'r59'))
 import grants
 from grants import daily,svc
 from services import k,require,runtime,ns
+sys.path.insert(0,str(here.parent/'r64'))
+import history as history_release
 
 revision='5aa251e6736bb2ad57be165f83a123ccba1ccd63'
 digest='f72317e99af61b4edd1d3772837c4c66ba75a1cb7dcba9efc08ebc74de5eda9d'
@@ -91,7 +93,14 @@ def verify(owners,projected=None):
         else:
             raise RuntimeError('unexpected quota change')
     print('PASS Runtime scope',len(owners),'management allowance and owner isolation')
-    grants.verify()
+    # Runtime is unchanged across the Policy history rollout. Verify the exact
+    # companion release, including all its checks, also after a rollback.
+    version=svc.current(ns[svc.policy],svc.policy)['metadata']['annotations'].get(svc.versionKey)
+    require(version in (grants.digest,history_release.digest),'unexpected companion Policy release')
+    if version==history_release.digest:
+        history_release.run('--verify')
+    else:
+        grants.verify()
 
 
 def idle(recovery):
