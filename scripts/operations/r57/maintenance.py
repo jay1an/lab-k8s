@@ -47,9 +47,12 @@ def channel(name,n):
     return '/run/lab-r57-'+n+'.sock' if name==local else str(base/(name+'-'+n))
 
 
-def launch(name,n):
+def launch(name,n,staging=False):
     script=(here/'maintenance_host.py').read_text()
-    script+='\nPROBE='+repr(probe_source())+'\nserve('+repr(name)+','+repr(n)+')\n'
+    if staging and name not in host.TARGETS:
+        raise ValueError('wrong cache host')
+    script+='\nSTAGING='+repr(staging)+'\nPROBE='+repr(probe_source() if name==local else None)
+    script+='\nserve('+repr(name)+','+repr(n)+')\n'
     compile(script,'maintenance_host','exec')
     command=['/usr/bin/sudo','-k','--','/usr/bin/python3','-IBu','-c',script]
     if name==local:
@@ -62,12 +65,12 @@ def waiting(name,n):
     return base/('waiting-'+name+'-'+n)
 
 
-def request(name,action,archive=None):
-    n=token()
+def request(name,action,archive=None,*,stage_id=None):
+    n=stage_id or token()
     if name!=local and waiting(name,n).exists():
         raise ConnectionError('waiting for host authentication')
     with socket.socket(socket.AF_UNIX) as conn:
-        conn.settimeout(5 if action in ('status','close','probe-version') else 370)
+        conn.settimeout(5 if action in ('status','close','probe-version') else (520 if stage_id else 370))
         conn.connect(channel(name,n))
         conn.sendall(action.encode()+b'\n')
         if archive:
@@ -308,9 +311,15 @@ def main(args):
             print('01 仍在使用旧版检查程序，请在 01 终端用 --resume 更新。')
         report=base/'preflight.log'
         if report.exists():
-            print('最近一次自动预检记录')
+            print('历史预检记录（仅表示检查完成时的状态）')
             for line in report.read_text(errors='replace').splitlines():
                 if line.startswith(('lab-control-', 'lab-t4-', 'PASS ', 'CPU status','CPU runtime checks','pilot exit','Pilot already running','Preflight stopped')):
+                    print(line[:200])
+        prep=base/'prepare.log'
+        if prep.exists():
+            print('最近一次计算节点准备记录')
+            for line in prep.read_text(errors='replace').splitlines():
+                if line.startswith(('PASS lab-t4-', 'PASS owner reads ', 'Private pilot prepare completed ', 'prepare exit ', 'prepare stopped')):
                     print(line[:200])
     elif len(args)==2 and args[0]=='--console' and args[1] in nodes:
         print(args[1], '· 请按系统提示认证，通过后自动进入下一步。',flush=True)

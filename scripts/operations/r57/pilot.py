@@ -3,7 +3,6 @@ import contextlib, hashlib, http.server, json, os, secrets, shutil, socket
 import subprocess as sp, sys, tempfile, threading, time, uuid, shlex
 from pathlib import Path
 import requests
-import fcntl
 
 os.umask(0o077)
 root=Path(__file__).resolve().parents[3]
@@ -19,6 +18,7 @@ import service
 assert Path(service.__file__).resolve()==images/"personal-ingest/service.py"
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import probe_cleanup as cleanup
+from runner_lock import single_runner
 from online import w,require
 import exchange_pilot as identity
 official=root/'target/prepare-development-r26/compute-r26/images/cpu-dev-diag.oci.tar'
@@ -40,17 +40,34 @@ def run_pg(command,*args):
            env={'LD_LIBRARY_PATH':str(pg/'x86_64-linux-gnu'),'PATH':'/usr/bin:/bin','LANG':'C'},
            check=True,stdout=sp.DEVNULL)
 
+def session_token(session):
+    value,=(c.value for c in session.cookies if c.name=='coder_session_token')
+    require(bool(value),'missing Coder identity')
+    return value
+
+
 @contextlib.contextmanager
-def servers(session):
-    token=next(c.value for c in session.cookies if c.name=='coder_session_token')
+def servers(session,reviewer=None):
+    token=session_token(session)
+    actors=[(token,session,w.b['coder_uuid'],student)]
+    if reviewer is not None:
+        me=identity.api(reviewer,platform+'/me')['subject']
+        user=identity.api(reviewer,'/api/v2/users/me')
+        require(me['is_admin'] is True and me['status']=='active' and user['username']=='r8-admin' and
+                user['id']==me['coder_user_id']!=w.b['coder_uuid'],'reviewer is not the platform administrator')
+        admin_id=str(uuid.UUID(user['id']))
+        actors.append((session_token(reviewer),reviewer,admin_id,user['username']))
     class Coder(http.server.BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_GET(self):
-            if self.path!='/api/v2/users/me' or not secrets.compare_digest(self.headers.get('Coder-Session-Token',''),token):
+            presented=self.headers.get('Coder-Session-Token','')
+            matches=[a for a in actors if secrets.compare_digest(presented,a[0])]
+            if self.path!='/api/v2/users/me' or len(matches)!=1:
                 self.send_error(403)
                 return
-            result=session.get(identity.base+self.path,timeout=6,allow_redirects=False)
-            if result.status_code!=200 or result.json()['id']!=w.b['coder_uuid'] or result.json()['username']!=student:
+            _,actor,uid,username=matches[0]
+            result=actor.get(identity.base+self.path,timeout=6,allow_redirects=False)
+            if result.status_code!=200 or result.json()['id']!=uid or result.json()['username']!=username:
                 self.send_error(403)
                 return
             self.send_response(200)
@@ -79,6 +96,9 @@ def servers(session):
                  CODER_TOKEN=key(),CSRF_KEY=key(),PERSONAL_IMAGE_W1_TOKEN=lease,
                  PERSONAL_IMAGES_ENABLED='true',PERSONAL_IMAGES_W3_URL=w3,PERSONAL_IMAGES_W3_TOKEN=write,
                  PUBLIC_LISTEN=pub,INTERNAL_LISTEN=internal,ALLOWED_ORIGINS=identity.base)
+        if reviewer is not None:
+            # Mirror only a verified existing platform administrator in the isolated pilot DB.
+            cfg['BOOTSTRAP_ADMIN']=admin_id
         env={'LAB_POLICY_'+k:v for k,v in cfg.items()}
         log=stack.enter_context((state/'policy.log').open('ab'))
         proc=sp.Popen([base/'lab-policy'],env=env,stdout=log,stderr=log)
@@ -166,6 +186,11 @@ def report_checks(path):
 def probe(api,path,env,read,lease,execute):
     item=api(path)
     require(item['id']=='9e51f69c-f8f8-4299-91a6-53177352001b' and item['digest']==pin,'unexpected pilot image')
+    if item['status'] in ('pending','preparing','ready') and not (state/'probe-namespace.json').exists():
+        print({'pending':'运行检查已通过，无需重复检测。',
+               'preparing':'已审核，正在准备计算节点，无需重复检测。',
+               'ready':'个人镜像已就绪，无需重复检测。'}[item['status']])
+        return
     session_id=os.environ.get('LAB_R57_CONSOLE')
     allowed=None
     ns='lab-r57-'+secrets.token_hex(8)
@@ -178,12 +203,12 @@ def probe(api,path,env,read,lease,execute):
     if execute:
         require(socket.gethostname().split('.')[0]=='lab-control-01','wrong host')
         record=cleanup.recover(state,item['id'],pin,allowed)
-        if session_id and item['status']!='pending':
+        if session_id and item['status'] in ('checking','failed'):
             used=set(cleanup.ctr('','namespaces','list','-q').split())
             ns=next((value for value in slots if value not in used),None)
             require(ns,'all probe namespaces retained; review before continuing')
-    if item['status']=='pending':
-        print('Already awaiting approval')
+    if item['status'] in ('pending','preparing','ready'):
+        print('Runtime probe already complete')
         return
     require(item['status'] in ('checking','failed') and item['pool']=='cpu','not a CPU probe')
     runtime=images/'personal-runtime'
@@ -292,15 +317,12 @@ exit "$rc"
         print('PASS runtime probe. Awaiting approval, no workspace started.')
 
 def main():
-    lock=(state/'runner.lock').open('a')
-    try:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    except BlockingIOError:
-        if sys.argv[1:]==['--probe'] and os.environ.get('LAB_R57_CONSOLE'):
-            print('Pilot already running. No second probe started.')
-            return 75
-        raise
-    require(os.geteuid()!=0,'Run as jay1an after sudo -v')
+    with single_runner(state,'probe'):
+        run()
+
+
+def run():
+    require(os.geteuid()!=0,'Run as jay1an')
     require(sys.argv[1:] in (['--upload'],['--check'],['--retry'],['--probe']),'expected --upload, --check, --retry or --probe')
     require(w.a['username']==student and w.a['coder_user_id']==w.b['coder_uuid'],'pilot drift')
     require(shutil.disk_usage(state).free>24<<30,'disk budget')

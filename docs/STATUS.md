@@ -2,12 +2,8 @@
 
 更新 2026-12-23（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
-[R57 临时维护](reports/COORDINATOR-R57-MAINTENANCE.md) 四台已连接，认证刷屏已修复。旧版误查 Jupyter 的 pip，修订后两个 T4 节点的隔离 CPU 测试均通过。01 需用 --resume 更新检查后复测上传归档，尚未批准。项目结束时执行 maintenance.py --stop 并核对四台回执。
+[R57 单账号 CPU 镜像](reports/COORDINATOR-R57-READY.md) r44qaabf396 上传、审核、双节点就绪和 Jupyter 内核已验证。试点库隔离，尚未开放正式入口。[临时维护](reports/COORDINATOR-R57-MAINTENANCE.md) 四台原连接仍在，项目结束时执行 maintenance.py --stop 并核对四台回执。
 [R58 GPU 任务](coordination/R58-GPU-JOBS.md) 已完成方案与服务端预检，未上线。
-[R57 第八轮验收](reports/COORDINATOR-R57-REVIEW-08.md) W1 已合流 73103019，真实 CPU 归档通过。r44qaabf396 独立试点上传、重启读回通过，待 01 运行时检查，未开放现网入口。
-[R57 第七轮验收](reports/COORDINATOR-R57-REVIEW-07.md) W3 已合入，官方镜像接收通过，W1 对层内根目录记录误拒，试点未开启。[W1](coordination/workers/r57-08/W1.md)。
-[R57 单账号准备](reports/COORDINATOR-R57-PILOT-01.md) 两台 T4 导入通过，真实 CPU 镜像的 Linux 链接兼容性阻断试点。[W1](coordination/workers/r57-07/W1.md) · [W3](coordination/workers/r57-07/W3.md)。
-[R57 第六轮验收](reports/COORDINATOR-R57-REVIEW-06.md) W1 已合流 fbe55c4f，十项隔离联调通过。试点账号身份已核验，详见上方试点进度。
 [R56 学生验收](reports/COORDINATOR-R56-STUDENT.md) T4 实训、Cloud 交换、重启恢复、回收通过。公共库发布和论文归档写入在隔离环境通过。环境申请表必填标识和版本解析待修，尚无学生自助镜像导入。
 [R55 已上线](reports/COORDINATOR-R55-REVIEW.md) 三个基础环境已发布，r22a、r22b 和 R44 读取通过。正式门户 VS Code 实建、连接、删除和额度释放通过。T4 选项和受限账号拦截通过，未实建 GPU。
 [R54 存量升级](reports/COORDINATOR-R54-EXISTING.md) 现有 14 个工作区已全部使用最新版，1 运行、13 停止。门户镜像目录接口现场 404，待上线。GPU 重启调优留到最后。

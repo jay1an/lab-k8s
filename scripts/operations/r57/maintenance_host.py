@@ -1,5 +1,8 @@
 """Foreground maintenance session. Only fixed named operations, no command arguments."""
+import contextlib
 import hashlib
+import json
+import shutil
 import os
 import pwd
 import signal
@@ -23,6 +26,11 @@ CPU = 'lab.local/cpu-dev-diag@sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a
 GPU = 'lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed'
 # The launcher supplies the exact reviewed probe at start, never from a request.
 PROBE = None
+STAGING = False
+INDEX = 'sha256:5b360a1b8168f3454d9caff3fed2929e76c2f75505d9d652571e34cae15f4798'
+CONFIG = 'sha256:fcef0464b89f092c68636a1f44954ae130220ea7a2fd37f31d970f45ea52d4fd'
+MANIFEST_TYPE = 'application/vnd.oci.image.manifest.v1+json'
+TARGETS = ('lab-t4-01','lab-t4-02')
 
 
 def slots(ns):
@@ -79,11 +87,82 @@ def inspect(host):
     return call(['/usr/bin/ctr','version']).splitlines()[0]
 
 
+@contextlib.contextmanager
+def verified_copy(conn):
+    # Never open a user-controlled path as root. Hash the private copy before use.
+    with tempfile.TemporaryDirectory(dir='/var/tmp') as tmp:
+        path = str(Path(tmp)/'approved.oci')
+        digest = hashlib.sha256()
+        remaining = ARCHIVE_SIZE
+        with open(path,'xb') as out:
+            while remaining:
+                part = conn.recv(min(remaining, 1 << 20))
+                if not part:
+                    raise ValueError('short archive')
+                out.write(part)
+                digest.update(part)
+                remaining -= len(part)
+        if digest.hexdigest() != ARCHIVE_SHA:
+            raise ValueError('archive mismatch')
+        yield path
+
+
+def cached_manifest():
+    raw=call(['/usr/bin/ctr','--namespace','k8s.io','images','list']).decode().splitlines()
+    if not raw or raw[0].split()[:3]!=['REF','TYPE','DIGEST']:
+        raise ValueError('invalid image list')
+    targets={REF:(MANIFEST_TYPE,PIN),
+             'lab.local/personal@'+INDEX:('application/vnd.oci.image.index.v1+json',INDEX)}
+    seen=set()
+    for line in raw[1:]:
+        if not line.strip():
+            continue
+        name,media,digest,*_=line.split()
+        if name in targets:
+            if name in seen or (media,digest)!=targets[name]:
+                raise ValueError('cache target changed')
+            seen.add(name)
+    return REF in seen
+
+
+def node_action(action,conn):
+    # This one-shot role has no run/delete verbs and cannot choose an image.
+    if action=='cache-list':
+        return b'REF TYPE DIGEST\n'+((REF+' '+MANIFEST_TYPE+' '+PIN+'\n').encode() if cached_manifest() else b'')
+    if action=='cache-import':
+        if shutil.disk_usage('/var/tmp').free < 8<<30:
+            raise ValueError('insufficient staging space')
+        with verified_copy(conn) as path:
+            if not cached_manifest():
+                call(['/usr/bin/ctr','--namespace','k8s.io','images','import',
+                      '--base-name','lab.local/personal','--digests','--platform','linux/amd64',path],330)
+            if not cached_manifest():
+                raise ValueError('import did not create reviewed reference')
+        return b'cached'
+    if action=='cache-cri' and cached_manifest():
+        for _ in range(12):
+            try:
+                raw=call(['/usr/bin/crictl','--runtime-endpoint','unix:///run/containerd/containerd.sock',
+                          'inspecti','--output','json',REF],10)
+                status=json.loads(raw)['status']
+                if status.get('id')!=CONFIG:
+                    raise ValueError('unexpected CRI config')
+                if REF in status.get('repoDigests',[]):
+                    return json.dumps(dict(status=dict(id=status['id'],repoDigests=[REF]))).encode()
+            except sp.CalledProcessError:
+                pass
+            time.sleep(1)
+        raise ValueError('CRI ref not ready')
+    raise ValueError('unknown node action or image not cached')
+
+
 def dispatch(host, ns, action, conn):
     if action == 'status':
         return host.encode()
     if action == 'check':
         return inspect(host)
+    if STAGING and host in TARGETS:
+        return node_action(action,conn)
     if host != 'lab-control-01':
         raise ValueError('read-only host')
     if action == 'probe-version':
@@ -93,21 +172,7 @@ def dispatch(host, ns, action, conn):
             ns,action=candidate,action[2:]
             break
     if action == 'import':
-        # Never open a user-controlled path as root. Hash the private copy before use.
-        with tempfile.TemporaryDirectory(dir='/var/tmp') as tmp:
-            path = str(Path(tmp)/'approved.oci')
-            digest = hashlib.sha256()
-            remaining = ARCHIVE_SIZE
-            with open(path,'xb') as out:
-                while remaining:
-                    part = conn.recv(min(remaining, 1 << 20))
-                    if not part:
-                        raise ValueError('short archive')
-                    out.write(part)
-                    digest.update(part)
-                    remaining -= len(part)
-            if digest.hexdigest() != ARCHIVE_SHA:
-                raise ValueError('archive mismatch')
+        with verified_copy(conn) as path:
             call(['/usr/bin/ctr',*commands(ns,path,PROBE)['import']], 330)
             return b'import verified'
     actions = commands(ns, '', PROBE)
@@ -132,6 +197,8 @@ def serve(host, nonce):
             len(nonce)!=16 or not all(c in '0123456789abcdef' for c in nonce) or
             not sys.stdin.isatty()):
         sys.exit('wrong operator, host or terminal')
+    if STAGING and host not in TARGETS:
+        sys.exit('wrong cache host')
     uid=pwd.getpwnam('jay1an').pw_uid
     ns='lab-r57-'+nonce
     path=Path('/run/lab-r57-'+nonce+'.sock')
@@ -162,7 +229,8 @@ def listen(host,ns,path,uid):
             print(host,'R57 session active. Ctrl+C to end this host.',flush=True)
             server.settimeout(10)
             last=time.monotonic()
-            while time.monotonic()-last<120:
+            started=last
+            while time.monotonic()-last<120 and (not STAGING or time.monotonic()-started<1200):
                 try:
                     conn,_=server.accept()
                 except socket.timeout:
