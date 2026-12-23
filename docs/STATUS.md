@@ -3,7 +3,7 @@
 更新 2026-12-23（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
 [R57 正式单账号](reports/COORDINATOR-R57-LIVE.md) [双节点准备](reports/COORDINATOR-R57-READY.md)后，正式 Policy、r44qaabf396 个人镜像、门户和 Coder 浏览器实建通过（24.3 秒），终端与 Jupyter 都能复用依赖，试点工作区已清理。先保留原活动模板，新上传未开放，连续重启 52.5 秒。[临时维护](reports/COORDINATOR-R57-MAINTENANCE.md) 四台原连接仍在，项目结束时执行 maintenance.py --stop 并核对四台回执。
-[R58 GPU 任务](coordination/R58-GPU-JOBS.md) 已完成方案与服务端预检，未上线。
+[R58 GPU 任务](reports/COORDINATOR-R58-LIVE.md) 已向 R44、r22a、r22b 上线。门户和新模板中的 `lab train` 可提交单卡 T4 任务，CPU 工作区可独立停机。实测撤权、超时、取消、成功与失败均回收。13 个学生工作区保持原状。
 [R56 学生验收](reports/COORDINATOR-R56-STUDENT.md) T4 实训、Cloud 交换、重启恢复、回收通过。公共库发布和论文归档写入在隔离环境通过。环境申请表必填标识和版本解析待修，尚无学生自助镜像导入。
 [R55 已上线](reports/COORDINATOR-R55-REVIEW.md) 三个基础环境已发布，r22a、r22b 和 R44 读取通过。正式门户 VS Code 实建、连接、删除和额度释放通过。T4 选项和受限账号拦截通过，未实建 GPU。
 [R54 存量升级](reports/COORDINATOR-R54-EXISTING.md) 现有 14 个工作区已全部使用最新版，1 运行、13 停止。门户镜像目录接口现场 404，待上线。GPU 重启调优留到最后。

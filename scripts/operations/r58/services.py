@@ -61,7 +61,7 @@ def prepare(app,rev=None):
         env=after['spec']['containers'][0]['env']
         owners=[e for e in env if e['name']==scope[app]]
         if owners:
-            require(owners==[dict(name=scope[app],value=owner)],'different pilot owners')
+            require(owners==[dict(name=scope[app],value=','.join(configured(app)))],'different pilot owners')
         else:
             env.append(dict(name=scope[app],value=owner))
     return pack,before,after,installed
@@ -78,6 +78,26 @@ def smoke(app,pack,after):
     pack.smoke(smoke,cmd)
 
 
+members=tpl.src.owners
+require(len(members)==3 and owner==members[0] and len(set(members))==3,'training users')
+versions={tpl.r.cpu:'6eb57ab3-1256-4636-9d99-79ee2390c16d',tpl.r.gpu:'7697f150-f2a9-489a-a19e-8914176da394'}
+
+
+def configured(app):
+    env=current(ns[app],app)['spec']['containers'][0]['env']
+    row,=[v for v in env if v['name']==scope[app]]
+    ids=row['value'].split(',')
+    require(ids in ([owner],members),'unknown training membership')
+    return ids
+
+
+def catalogs():
+    with tpl.w.login(tpl.w.a) as s:
+        active={n:tpl.w.api(s,'/api/v2/templates/'+tpl.r.old[n]['template_id'])['active_version_id'] for n in versions}
+    require(active in (versions,{n:tpl.src.version(n) for n in versions}),'active template drift')
+    pin.verify(active)
+
+
 def health(training=False):
     with tpl.w.login(tpl.w.a) as s:
         for path in ('/workspaces','/resources/snapshot','/gpu-types'):
@@ -91,12 +111,18 @@ def health(training=False):
             require(caps['enabled'] and caps['gpu_type']=='tesla-t4-16gb','training capabilities')
             require(isinstance(p.identity.api(s,p.platform+'/training/jobs')['items'],list),'training history')
     if training:
-        other,=[u for u,_ in p.identity.cloud['accounts']() if u['username']=='r22b']
-        with tpl.w.login(other) as s:
-            require(p.identity.api(s,p.platform+'/training/capabilities')['enabled'] is False,'training scope')
-            require(s.get(p.identity.base+p.platform+'/training/jobs',timeout=10,allow_redirects=False).status_code==404,
-                    'unexpected training access')
-            print('PASS scoped pilot only')
+        active=configured(policy)
+        rows=[u for u,_ in p.identity.cloud['accounts']() if u['username'] in ('r22a','r22b','r8-admin')]
+        require(len(rows)==3 and {u['coder_user_id'] for u in rows if u['username']!='r8-admin'}==set(members[1:]),'check identities')
+        for user in rows:
+            with tpl.w.login(user) as s:
+                enabled=user['coder_user_id'] in active
+                require(p.identity.api(s,p.platform+'/training/capabilities')['enabled'] is enabled,'training scope')
+                res=s.get(p.identity.base+p.platform+'/training/jobs',timeout=10,allow_redirects=False)
+                require(res.status_code==(200 if enabled else 404),'task list visibility')
+                if enabled:
+                    require(isinstance(res.json()['items'],list),'task list format')
+                print('PASS training',user['username'],'enabled',enabled)
 
 
 def runtime_health():
@@ -120,6 +146,19 @@ def runtime_health():
 def gateway_ready():
     # Rollout status may precede edge convergence. Check an idempotent, anonymous
     # request only. Never retry operations that create credentials or other writes.
+    # A Ready replica is not sufficient while the old gateway connection can
+    # still reuse a terminating pod during preStop.
+    expected=','.join(configured(policy))
+    for _ in range(42):
+        rows=json.loads(k('-n',policy,'get','pods','-l','app.kubernetes.io/name=lab-policy','-o','json'))['items']
+        if rows and all(not pod['metadata'].get('deletionTimestamp') and
+            pod['metadata']['annotations'].get(versionKey)==binaries[policy] and
+            [v.get('value') for v in pod['spec']['containers'][0]['env'] if v['name']==scope[policy]]==[expected] and
+            any(c['type']=='Ready' and c['status']=='True' for c in pod['status']['conditions']) for pod in rows):
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError('older Policy replica has not drained')
     good=0
     for _ in range(16):
         r=subprocess.run(['curl','--noproxy','*','--silent','--max-time','3','--output','/dev/null',
@@ -141,7 +180,7 @@ def release(app,mode):
         if app==runtime:
             runtime_health()
         health(app!=resources)
-        pin.verify()
+        catalogs()
     if installed==binaries[app]:
         print('Already running',app)
         if mode=='--release':
@@ -164,7 +203,7 @@ if __name__=='__main__':
     require(k('config','current-context')=='kubernetes-admin@lab-gpu-cloud','context')
     if mode=='--verify':
         health(True)
-        pin.verify()
+        catalogs()
         runtime_health()
     else:
         if mode=='--release':

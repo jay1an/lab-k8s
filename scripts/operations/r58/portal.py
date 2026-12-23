@@ -14,7 +14,7 @@ digest='4e40caddae07f5c2316cc7e8ad9322281c400e4d2cfd4dd7f39da985d9bcaa2e'
 
 def verify(*args):
     services.health(True)
-    services.pin.verify()
+    services.catalogs()
     for suite in ('r57/browser.py','r58/portal.py'):
         subprocess.run([sys.executable,'-IBu',services.build.root/'scripts/review'/suite,*args],timeout=180,check=True)
 

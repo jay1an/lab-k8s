@@ -30,7 +30,7 @@ def login(account):
         response=nc['request'](session,url)
         if not response.is_redirect and not posted:
             match=re.search(r'<form[^>]*action="([^"]+)"',response.text)
-            require(match and url.startswith(nc['ISS']+'/'),'IdP login form missing')
+            require(match and url.startswith(nc['ISS']+'/'),'IdP login form missing, HTTP '+str(response.status_code)+' on '+('Coder' if url.startswith(base+'/') else 'IdP'))
             action=html.unescape(match[1])
             require(action.startswith(nc['ISS']+'/login-actions/'),'invalid form')
             response=nc['request'](session,action,dict(username=account['username'],password=account['password'],credentialId=''))

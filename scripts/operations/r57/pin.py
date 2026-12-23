@@ -13,8 +13,8 @@ digest='fdedb8509790989dd72f0ab150a849bc4914ee3e88b436800530290a3545d480'
 version='d0067b25-5eeb-412c-ae81-6278f49f1830'
 
 
-def verify():
-    expected=catalog.public_items(catalog.catalog())
+def verify(versions=None):
+    expected=catalog.public_items(catalog.catalog(versions))
     require(len(expected)==3,'official image count changed')
     others=[a for a,_ in p.identity.cloud['accounts']() if a['username'] in ('r22a','r22b','r8-admin')]
     require(len(others)==3,'QA accounts')

@@ -46,7 +46,7 @@ def objects(user):
         subjects=[dict(kind='ServiceAccount',name='lab-runtime',namespace='lab-runtime-system')])
 
 
-def install(user,dry):
+def install(user,dry,verify=False):
     ns='coder-u-'+user
     labels=json.loads(k('get','namespace',ns,'-o','json'))['metadata']['labels']
     require(labels['lab.example/owner-id']==user and labels['lab.example/managed-by']=='lab-runtime'
@@ -59,6 +59,7 @@ def install(user,dry):
         scope=['-n',meta['namespace']] if 'namespace' in meta else []
         current=k(*scope,'get',item['kind'],meta['name'],'--ignore-not-found','-o','json')
         if not current:
+            require(not verify,"missing "+item["kind"])
             current=k('create','--dry-run='+('server' if dry else 'none'),'-f','-','-o','json',obj=item)
         got=json.loads(current)
         if item['kind']=='PriorityClass':

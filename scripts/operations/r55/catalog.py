@@ -14,7 +14,7 @@ refs={
 labels=['CPU 通用 · JupyterLab','CPU · VS Code','GPU · PyTorch']
 P=g.P
 admin=P+'/admin/environments'
-def catalog():
+def catalog(versions=None):
     token=base64.b64decode(json.loads(k('-n','lab-policy','get','secret','lab-policy-coder-read','-o','json'))['data']['token']).decode()
     session=requests.Session()
     session.trust_env=False
@@ -27,7 +27,7 @@ def catalog():
     for name in r.pins:
         cpu=name==r.cpu
         tid=r.old[name]['template_id']
-        vid=version(name)
+        vid=version(name) if versions is None else versions[name]
         tpl=read('templates/'+tid)
         require(tpl['active_version_id']==vid and tpl['name']==name,'active version changed')
         path='templateversions/'+vid
@@ -51,7 +51,8 @@ def catalog():
     session.close()
     return dict(version=1,templates=templates)
 
-def register(cat):
+def register(cat,release='r55'):
+    require(release in ('r55','r58'),'unknown release')
     a,=[x for x,roles in g.p.cloud['accounts']() if x['username']=='r8-admin' and 'admin' in roles]
     with w.login(a) as s:
         s.headers['X-CSRF-Token']=w.unquote(next(c.value for c in s.cookies if c.name=='csrf_token'))
@@ -69,16 +70,18 @@ def register(cat):
                 route=admin+'/'+eid+'/versions'
                 opt=dict(template_slug=tpl['template_slug'],coder_environment_value=key,
                          **{k:item[k] for k in ('pool','gpu_type_ids','max_gpu_cards')})
-                data=dict(version_label='r55-'+tpl['template_version_id'][:8],image_ref=refs[key],
+                data=dict(version_label=release+'-'+tpl['template_version_id'][:8],image_ref=refs[key],
                           build_evidence='Coder '+tpl['template_version_id']+' image_catalog '+key,
                           verification_evidence='docs/reports/COORDINATOR-R55-PREFLIGHT.md' if not item['jupyter'] else 'docs/reports/COORDINATOR-R54-ONLINE.md',
                           coder_template_id=tpl['template_id'],coder_template_version_id=tpl['template_version_id'],creation_options=[opt])
+                if release=='r58':
+                    data['verification_evidence']='docs/reports/COORDINATOR-R58-LIVE.md'
                 if not cpu:data.update(pytorch_version='2.7.1+cu128',cuda_version='12.8')
                 found=[v for v in envs[eid].get('versions') or [] if v['version_label']==data['version_label']]
                 v=found[0] if found else g.post(s,route,data)
                 require(all(v.get(k)==data[k] for k in ('image_ref','coder_template_id','coder_template_version_id','creation_options')),'draft conflict')
                 if v['status']=='draft':
-                    v=g.post(s,route+'/'+v['version_id']+'/publish',dict(reason='R55 reviewed R54 template'))
+                    v=g.post(s,route+'/'+v['version_id']+'/publish',dict(reason='R55 reviewed R54 template' if release=='r55' else 'R58 verified CLI and template'))
                 require(v['status']=='published','publish failed')
                 print('Published',key)
 def public_items(cat):
