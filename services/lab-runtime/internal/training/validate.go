@@ -99,7 +99,9 @@ func MatchJob(p Plan, job obj) error {
 	return compare(spec, job["spec"], "job.spec")
 }
 
-func MatchPod(p Plan, pod obj, allowScheduled bool) error {
+// A finalized workload can outlive its policy record. Check the immutable
+// job/child relationship independently of any permission to run a new Pod.
+func matchPodIdentity(p Plan, pod obj) error {
 	m := metadata(pod)
 	name := str(m, "name")
 	if pod["kind"] != "Pod" || pod["apiVersion"] != "v1" || m["namespace"] != Namespace(p) ||
@@ -116,6 +118,27 @@ func MatchPod(p Plan, pod obj, allowScheduled bool) error {
 		ref["controller"] != true || ref["blockOwnerDeletion"] != true {
 		return fmt.Errorf("training parent identity mismatch")
 	}
+	return nil
+}
+
+// ManagedPod identifies a Job child for the sole purpose of Kubernetes
+// finalizer removal. No scheduling decision may rely on this check.
+func ManagedPod(pod obj, owner string) bool {
+	labels := field(metadata(pod), "labels")
+	p := Plan{ID: ID(pod), Owner: owner, Phase: str(labels, Phase), JobUID: str(labels, "batch.kubernetes.io/controller-uid")}
+	if !ValidID(p.ID) || !ValidID(owner) || !ValidID(p.JobUID) || (p.Phase != "train" && p.Phase != "prepare") || matchPodIdentity(p, pod) != nil {
+		return false
+	}
+	expected := taskLabels(p)
+	childLabels(expected, Name(p), p.JobUID)
+	return compare(expected, labels, "pod.labels") == nil
+}
+
+func MatchPod(p Plan, pod obj, allowScheduled bool) error {
+	if err := matchPodIdentity(p, pod); err != nil {
+		return err
+	}
+	m := metadata(pod)
 	want, err := Build(p, false)
 	if err != nil {
 		return err

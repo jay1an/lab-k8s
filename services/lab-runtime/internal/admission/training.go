@@ -20,10 +20,18 @@ const jobController = "system:serviceaccount:kube-system:job-controller"
 func taskTrackingRemoval(old, obj map[string]any) bool {
 	a, b := cloneMap(old), cloneMap(obj)
 	ma, mb := mapOf(a, "metadata"), mapOf(b, "metadata")
-	if ma == nil || mb == nil || !training.ValidID(training.UID(old)) || !reflect.DeepEqual(ma["finalizers"], []any{"batch.kubernetes.io/job-tracking"}) {
+	if ma == nil || mb == nil || !training.ValidID(training.UID(old)) {
 		return false
 	}
-	if mb["finalizers"] != nil && !reflect.DeepEqual(mb["finalizers"], []any{}) {
+	const tracking = "batch.kubernetes.io/job-tracking"
+	if reflect.DeepEqual(ma["finalizers"], []any{tracking}) {
+		if mb["finalizers"] != nil && !reflect.DeepEqual(mb["finalizers"], []any{}) {
+			return false
+		}
+	} else if ma["deletionTimestamp"] == nil ||
+		!(reflect.DeepEqual(ma["finalizers"], []any{tracking, "foregroundDeletion"}) ||
+			reflect.DeepEqual(ma["finalizers"], []any{"foregroundDeletion", tracking})) ||
+		!reflect.DeepEqual(mb["finalizers"], []any{"foregroundDeletion"}) {
 		return false
 	}
 	for _, meta := range []map[string]any{ma, mb} {
@@ -65,10 +73,18 @@ func (h *Handler) trainingReview(ctx context.Context, req *admissionRequest, res
 			return deny("training is restricted to Runtime")
 		}
 	} else {
-		if req.Kind.Group != "" || req.Resource.Resource != "pods" || req.Resource.Group != "" || caller != jobController {
+		if req.Kind.Group != "" || req.Resource.Resource != "pods" || req.Resource.Group != "" {
+			return deny("invalid training Pod resource")
+		}
+		if req.Operation == "UPDATE" && caller == gcUsername && training.ManagedPod(old, info.Owner) {
+			// A training Pod can now have a dependent storage handoff. GC
+			// removes only its foreground finalizer, even after suspension.
+			return h.reviewGCUpdate(req, resp)
+		}
+		if caller != jobController {
 			return deny("training Pod requires the Job controller")
 		}
-		if req.Operation == "UPDATE" && taskTrackingRemoval(old, obj) {
+		if req.Operation == "UPDATE" && training.ManagedPod(old, info.Owner) && taskTrackingRemoval(old, obj) {
 			return resp
 		}
 		if req.Operation != "CREATE" {

@@ -92,11 +92,15 @@ func Valid(p Plan) bool {
 	return false
 }
 
+func taskLabels(p Plan) obj {
+	return obj{"app": App, Managed: "lab-runtime", Owner: p.Owner, Label: p.ID, Phase: p.Phase}
+}
+
 func Build(p Plan, suspend bool) (obj, error) {
 	if !Valid(p) {
 		return nil, fmt.Errorf("invalid training contract")
 	}
-	labels := obj{"app": App, Managed: "lab-runtime", Owner: p.Owner, Label: p.ID, Phase: p.Phase}
+	labels := taskLabels(p)
 	home := policy.HomeClaimFor(p.Owner)
 	spec := obj{"automountServiceAccountToken": false, "enableServiceLinks": false, "restartPolicy": "Never",
 		"priorityClassName": Priority, "terminationGracePeriodSeconds": 10, "activeDeadlineSeconds": p.Seconds,
