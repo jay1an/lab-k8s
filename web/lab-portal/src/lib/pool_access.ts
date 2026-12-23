@@ -19,6 +19,14 @@ export function poolAccess(me: Me | null, poolId: PoolId): { allowed: boolean; k
   return { allowed: false, kind: "none" };
 }
 
+/** Keep the welcome page and its navigation in sync. Existing disks under
+ * maintenance must keep their usual shortcuts, grants and history. */
+export function awaitingFirstHome(me: Me | null): boolean {
+  return !!me && me.subject.status === "active" && me.subject.tier === "basic" && !me.subject.is_admin
+    && me.home.quota.hard_limit_bytes == null
+    && ["NOT_CONFIGURED", "PROVISIONING", "FAILED"].includes(me.home.status)
+}
+
 /** CPU 创建工作区统一入口条件；返回 null 表示允许进入官方模板，否则给成员具体原因。 */
 export function cpuCreationBlocker(me: Me | null, pool: { open: boolean; requires_approval_for: string[] } | undefined): string | null {
   if (!me) return "账号信息尚未加载，请刷新后重试。";

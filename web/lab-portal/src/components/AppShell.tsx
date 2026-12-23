@@ -11,6 +11,7 @@ import { trainingStatus } from '../api/training'
 import { TaskActivity, TaskFinished } from './TaskAlerts'
 import { usePortal } from '../portal/PortalProvider'
 import { tierLabel } from '../lib/format'
+import { awaitingFirstHome } from '../lib/pool_access'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
@@ -140,25 +141,29 @@ function Sidebar() {
   const { enabled } = useTrainingAccess()
   const cloud = cloudDriveConfig()
   const loggingOut = logoutState.status === 'pending'
+  const waiting = awaitingFirstHome(me)
+  const workLinks = waiting ? [work[0]] : enabled ? [...work.slice(0, 2), gpuTask, ...work.slice(2)] : work
   const display = me?.subject.display_name || me?.subject.username || ''
   return <>
     <div className="sidebar-scroll">
       <nav className="nav-section" aria-label="工作台">
-        {[...work.slice(0,2), ...enabled ? [gpuTask] : [], ...work.slice(2)].map(item => <NavItemLink key={item.to} item={item} />)}
+        {workLinks.map(item => <NavItemLink key={item.to} item={item} />)}
       </nav>
-      <NavSection title="计算资源" items={quota} />
+      {!waiting && <NavSection title="计算资源" items={quota} />}
       {me?.subject.is_admin && <NavSection title={copy.nav.admin} items={adminNav} />}
       {cloud.enabled ? <nav className="nav-section" aria-label="Nextcloud 网盘">
         <p className="nav-title">Nextcloud 网盘</p>
         <NavExternal href={cloud.url} icon={Cloud} label="网盘首页" context="打开 Nextcloud 网盘" newTab />
-        <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />
-        <NavExternal href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} icon={Boxes} label="公共模型" newTab />
+        {!waiting && <>
+          <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />
+          <NavExternal href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} icon={Boxes} label="公共模型" newTab />
+        </>}
       </nav> : null}
-      <nav className="nav-section" aria-label={copy.nav.coder}>
+      {!waiting && <nav className="nav-section" aria-label={copy.nav.coder}>
         <p className="nav-title">{copy.nav.coder}</p>
         <NavExternal href="/workspaces" icon={PanelsTopLeft} label="工作区管理" context={copy.nav.coderWorkspaces} />
         <NavExternal href="/templates" icon={LayoutTemplate} label={copy.nav.templates} />
-      </nav>
+      </nav>}
     </div>
     <div className="sidebar-footer">
       <NavItemLink item={guide} />

@@ -26,7 +26,7 @@ import { Alert, PageHeader, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
-import { cpuCreationBlocker } from '../lib/pool_access'
+import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
 import { useStorageAccess } from '../hooks/useStorageAccess'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
@@ -247,8 +247,7 @@ export function OverviewPage() {
   const closed = cpuCreationBlocker(me, pools.find(p => p.id === 'cpu'))
   const ready = home.status === 'READY' && home.quota.configured
   const active = subject.status === 'active'
-  if (active && subject.tier === 'basic' && !subject.is_admin && home.quota.hard_limit_bytes == null
-      && ['NOT_CONFIGURED', 'PROVISIONING', 'FAILED'].includes(home.status)) {
+  if (awaitingFirstHome(me)) {
     return <div className="desk">
       <PageHeader title={copy.overview.title} actions={
         <button type="button" className="btn btn-secondary" onClick={refreshPortalData}><RefreshCw />刷新状态</button>
