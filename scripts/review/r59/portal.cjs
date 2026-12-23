@@ -9,6 +9,7 @@ const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grant
 const routes={...student,...(user==='admin'? admin:member)}
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
+if(user==='qa'&&pages?.includes('setupreturn'))routes.setupreturn='workspaces/new?pool=gpu-standard'
 if(user==='qa'&&pages?.includes('example'))routes.example='guide?topic=training'
 if(user==='qa'&&pages?.includes('completion')){
   const {last,tasks}=JSON.parse(fs.readFileSync('target/r71/trial.json','utf8'))
@@ -94,6 +95,7 @@ async function run(){
             console.log('PASS sidebar, title, background completion and return to same result')
           }
           if(key==='draft')await require('../r71/draft.cjs')(page)
+          if(key==='setupreturn')await require('../r71/setup_return.cjs')(page)
           if(key==='nested'){
             const input=page.getByLabel('只读数据目录',{exact:true})
             const from=page.getByLabel('数据目录位置',{exact:true})
