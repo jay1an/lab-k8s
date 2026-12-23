@@ -1,0 +1,77 @@
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
+const load = require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
+const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
+const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens} = JSON.parse(fs.readFileSync(0,'utf8'))
+const host='https://coder.lab.apple1ab.site'
+const student={home:'',work:'workspaces',new:'workspaces/new',env:'environments',resources:'resources',storage:'storage',
+  requests:'requests',apply:'requests/new?pool=gpu-standard',grants:'grants',guide:'guide',image:'environments/request'}
+const member={training:'training',submit:'training/new'}
+const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
+const routes={...student,...(user==='admin'? admin:member)}
+const native={coder:'/workspaces',cpu:'/templates/lab-cpu-small/workspace',gpu:'/templates/lab-gpu-t4/workspace'}
+async function run(){
+  const browser=await chromium.launch({executablePath:await chrome.executablePath(),
+    env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(all|https?)_proxy$/i.test(k))),
+      ...(fs.existsSync('target/review-fonts/fonts.conf') ? {FONTCONFIG_PATH:process.cwd()+'/target/review-fonts'} : {})},
+    args:['--disable-http2','--host-resolver-rules=MAP coder.lab.apple1ab.site 192.168.1.206','--no-proxy-server','--disable-quic',
+      ...chrome.args.filter(a=>!/insecure|disable-web-security|ignore-certificate/.test(a))]})
+  try{
+    const ctx=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',timezoneId:'Asia/Shanghai',
+      reducedMotion:'reduce',colorScheme:dark?'dark':'light'})
+    await ctx.addCookies(cookies)
+    const failures=[]
+    await ctx.route('**/*',route=>{
+      const req=route.request(),u=new URL(req.url())
+      if(u.origin!==host)return route.abort()
+      if(!['GET','HEAD'].includes(req.method()) && !(u.pathname==='/api/v2/authcheck'&&req.method()==='POST'))return route.abort()
+      if(preview){
+        if(req.resourceType()==='document'&&u.pathname.startsWith('/lab/'))return route.fulfill({path:path.join(preview,'index.html')})
+        if(/^\/lab\/assets\/[\w-]+\.(js|css|woff2|svg)$/.test(u.pathname))return route.fulfill({path:path.join(preview,u.pathname.slice(5))})
+      }
+      return route.continue()
+    })
+    const page=await ctx.newPage()
+    page.on('pageerror',err=>failures.push(err.name))
+    page.on('response',res=>{
+      if(res.status()>=400&&new URL(res.url()).pathname.startsWith('/api/v2/lab/platform/'))failures.push('API '+res.status())
+    })
+    page.setDefaultTimeout(14000)
+    for(const key of pages||Object.keys(routes)){
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key))
+      const upstream=Object.hasOwn(native,key)
+      const uri=host+(upstream?native[key]:'/lab/'+routes[key])
+      for(const width of widths) {
+        const height=width<=500?844:928
+        await page.setViewportSize({width,height})
+        await page.goto(uri,{waitUntil:'domcontentloaded'})
+        if(!upstream)await page.locator('main h1').first().waitFor()
+        await page.waitForLoadState('networkidle',{timeout:5200}).catch(()=>{})
+        await page.evaluate(()=>document.fonts.ready)
+        const metrics=await page.evaluate(()=>{
+          const width=document.documentElement.scrollWidth-innerWidth
+          const h=document.documentElement.scrollHeight
+          const main=document.querySelector('main')||document.body
+          const overflow=Array.from(main.querySelectorAll('button,a,h1,h2,p,dt,dd,.btn'))
+            .filter(el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth+2 && getComputedStyle(el).overflowX==='visible')
+            .map(el=>el.tagName+'.'+el.className).slice(0,4)
+          return [width,h,main.innerText.length,overflow]
+        })
+        console.log(user,key,width,'overflow',metrics[0],'height',metrics[1],'chars',metrics[2],metrics[3].join(','))
+        if(!no_screens)await page.screenshot({path:path.join(folder,key+'-'+width+'.png'),fullPage:!viewport,animations:'disabled'})
+        if(!upstream&&metrics[0]>1)failures.push(key+' page overflow '+width)
+        if(key==='home'&&width<=500) {
+          await page.getByRole('button',{name:'打开导航'}).click()
+          const drawer=page.getByRole('dialog',{name:'导航'})
+          await drawer.waitFor()
+          if(!no_screens)await page.screenshot({path:path.join(folder,'drawer-'+width+'.png'),animations:'disabled'})
+          assert.equal(await drawer.getByRole('link',{name:'GPU 任务'}).count(),user==='admin'?0:1)
+          await page.keyboard.press('Escape')
+          await drawer.waitFor({state:'hidden'})
+        }
+      }
+    }
+    if(failures.length)console.log('Issues',JSON.stringify(failures))
+    if(strict)assert.deepEqual(failures,[])
+  }finally{await browser.close()}
+}
+run().catch(err=>{console.error(err.name,err.message.slice(0,140));process.exitCode=1})

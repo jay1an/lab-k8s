@@ -13,9 +13,11 @@ describe("R47 Cloud 通用入口", () => {
     expect(within(section).getByRole("link", { name: "打开 Nextcloud 网盘" })).toHaveAttribute("href", "https://cloud.lab.apple1ab.site/");
     expect(within(section).getByRole("link", { name: "打开公共数据集" })).toHaveAttribute("href", "https://cloud.lab.apple1ab.site/apps/lab_library/datasets");
     expect(within(section).getByRole("link", { name: "打开公共模型" })).toHaveAttribute("href", "https://cloud.lab.apple1ab.site/apps/lab_library/models");
-    expect(within(section).getAllByText(/点“上传资料”/)).toHaveLength(2);
-    expect(section.textContent).toContain("同名冲突拒绝覆盖");
-    expect(section.textContent).toContain("并非所有账号都可访问");
+    for (const link of within(section).getAllByRole("link")) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    }
+    expect(section.textContent).not.toMatch(/点“上传资料”|同名冲突拒绝覆盖|并非所有账号都可访问/);
     expect(section.textContent).not.toMatch(/论文|lab_papers|Library Uploads|results|毕业论文|期刊|会议|尚未接入/);
     expect(section.textContent).not.toMatch(/尚未接入/);
     expect(screen.queryByRole("link", { name: /论文/ })).not.toBeInTheDocument();

@@ -15,7 +15,7 @@ interface QuotaRow {
   formatLimit: (value: number | null | undefined) => string
 }
 
-function rowsFor(view: UsageView): QuotaRow[] {
+export function quotaRows(view: UsageView): QuotaRow[] {
   const { limits, usage, reserved, effective } = view
   return [
     {
@@ -87,7 +87,7 @@ function suffix(row: QuotaRow): string | null {
 }
 
 export function QuotaGrid({ view }: { view: UsageView }) {
-  const rows = rowsFor(view)
+  const rows = quotaRows(view)
   const unknownUsage = view.usage_source === 'unknown'
   const mixed = view.usage_source === 'mixed'
 
