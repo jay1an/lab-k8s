@@ -224,7 +224,7 @@ function TaskDetail({ id }: { id: string }) {
       </dl>
     </section>
     <Logs job={job} />
-    {canViewOutput && !item.error ? <TrainingOutput id={id} /> : null}
+    {canViewOutput && !item.error ? <TrainingOutput id={id} finished={!active} /> : null}
     {confirm && active ? <Modal title="取消这次 GPU 任务？" onClose={close} footer={<>
       <button className="btn btn-secondary" type="button" disabled={saving} onClick={close}>继续运行</button>
       <button className="btn btn-danger" type="button" disabled={saving} onClick={cancel}>{saving ? '正在取消…' : '确认取消'}</button>

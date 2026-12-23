@@ -9,6 +9,7 @@ import { CopyButton } from '../components/CopyButton'
 import { WorkspaceRuntime } from '../components/WorkspaceRuntime'
 import { WorkspaceGpuLease } from '../components/WorkspaceGpuLease'
 import { WorkspaceAction } from '../components/WorkspaceAction'
+import { WorkspaceSchedule } from '../components/WorkspaceSchedule'
 import { useWorkspaceConnections } from '../hooks/useWorkspaceConnections'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { useAsync } from '../hooks/useAsync'
@@ -204,6 +205,7 @@ function Stored({ snapshot }: { snapshot?: Snapshot }) {
     <div><dt>内存</dt><dd>{data.memory} GiB</dd></div>
     {data.count > 0 ? <div><dt>GPU</dt><dd>T4 × {data.count}</dd></div> : null}
     <div><dt>计算节点</dt><dd>{data.host === 'auto' ? '自动分配' : data.host}</dd></div>
+    {data.count > 0 && snapshot && <WorkspaceSchedule key={snapshot.build} row={snapshot} />}
   </dl>
 }
 

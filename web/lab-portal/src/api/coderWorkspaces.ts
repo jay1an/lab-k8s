@@ -36,6 +36,7 @@ type Official = {
 }
 export type Snapshot = {
   autoStopAt?: string
+  ttlMs?: number
   id: string
   name: string
   owner: string
@@ -146,7 +147,8 @@ export function watchWorkspaceChange(api: Pick<UserApi, 'mode'>, owner: string, 
 }
 
 // Coder's normal browser session and CSRF protection. No session keys, API tokens or write retries.
-async function request<T>(path: string, write?: { csrf: string; payload: object }, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, write?: { csrf: string; payload: object; schedule?: true }, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) throw new WorkspaceProblem(changed)
   const headers = new Headers({ Accept: 'application/json' })
   if (write) {
     headers.set('Content-Type', 'application/json')
@@ -160,13 +162,18 @@ async function request<T>(path: string, write?: { csrf: string; payload: object 
     if (signal?.aborted) throw new WorkspaceProblem(changed)
     const response = await fetch('/api/v2/' + path, {
       credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
-      headers, method: write ? 'POST' : 'GET', body: write ? JSON.stringify(write.payload) : undefined,
+      headers, method: write?.schedule ? 'PUT' : write ? 'POST' : 'GET', body: write ? JSON.stringify(write.payload) : undefined,
     })
     if (response.status === 401) throw new WorkspaceProblem('登录已过期，请重新登录。')
     if (response.status === 403) throw new WorkspaceProblem('当前账号没有操作权限，请刷新后检查。')
     if (response.status === 409) throw new WorkspaceProblem(path.endsWith('/workspaces') ? '已存在同名工作区，请换个名称。' : changed)
-    if (response.status === 400 || response.status === 422) throw new WorkspaceProblem('配置未通过检查，请核对名称、规格和环境。')
+    if (response.status === 400 || response.status === 422)
+      throw new WorkspaceProblem(write?.schedule ? '无法保存自动停止时间，请刷新后核对设置。' : '配置未通过检查，请核对名称、规格和环境。')
     if (!response.ok) throw new WorkspaceProblem(write ? uncertain : '暂时无法读取 Coder 信息。')
+    if (write?.schedule) {
+      check(response.status === 204, uncertain)
+      return undefined as T
+    }
     return await response.json() as T
   } catch (error) {
     if (write && !(error instanceof WorkspaceProblem)) throw new WorkspaceProblem(uncertain)
@@ -187,6 +194,7 @@ function snapshot(item: Official, owner: string): Snapshot {
     outdated: item.outdated,
     needsUpdate: item.outdated && (item.automatic_updates === 'always' || item.template_require_active_version),
     lastUsed: Date.parse(item.last_used_at) || 0,
+    ttlMs: item.ttl_ms == null ? 0 : Number.isSafeInteger(item.ttl_ms) && item.ttl_ms >= 0 ? item.ttl_ms : undefined,
     autoStopAt: b.status === 'running' && b.deadline && Date.parse(b.deadline) > 0 ? b.deadline : undefined,
     canChange: !item.dormant_at && b.job?.status === 'succeeded' && official.includes(item.template_name)
       && ['never', 'always'].includes(item.automatic_updates) && uuid(item.template_active_version_id),
@@ -273,6 +281,26 @@ export function specProblem(cpu: string, memory: string, me: Me) {
   return checkSize(cpu, memory, me).message
 }
 
+// Coder applies a new TTL on the next start. Editing only a stopped GPU
+// workspace avoids implying that saving this will stop a running process.
+export async function saveGpuSchedule(api: UserApi, owner: string, seen: Snapshot, hours: number, signal?: AbortSignal) {
+  check(seen.owner === owner && seen.slug === 'lab-gpu-t4' && seen.status === 'stopped' &&
+    seen.canChange && !seen.personal && seen.ttlMs !== undefined && uuid(seen.template), unsupported)
+  check(hours === 0 || autoStopOptions.some(n => n === hours), '请选择有效的自动停止时间。')
+  const { csrf } = await identity(api, owner, signal)
+  const tpl = await request<{ id: string; name: string; active_version_id: string; allow_user_autostop: boolean }>(
+    'templates/' + seen.template, undefined, signal)
+  check(tpl.id === seen.template && tpl.name === seen.slug && tpl.active_version_id === seen.activeVersion, changed)
+  check(tpl.allow_user_autostop === true, '这个模板暂不支持修改自动停止时间。')
+  const before = await current(api, owner, seen, signal)
+  check(before.ttlMs === seen.ttlMs, '自动停止时间已变化，请刷新后确认。')
+  const ttl = hours * 3600000
+  if (ttl === before.ttlMs) return
+  await request<void>('workspaces/' + seen.id + '/ttl', { csrf, payload: { ttl_ms: ttl || null }, schedule: true }, signal)
+  const saved = await current(api, owner, seen, signal).catch(() => null)
+  check(saved?.ttlMs === ttl, '未能确认自动停止时间，请刷新工作区列表核对。')
+}
+
 export async function savedPlan(api: UserApi, owner: string, row: Snapshot, signal?: AbortSignal): Promise<StartPlan> {
   check(sameSiteCoder(api, owner) && owner === row.owner && uuid(row.build), session)
   const params = await request<{ name: string; value: string }[]>('workspacebuilds/' + row.build + '/parameters', undefined, signal)
@@ -291,12 +319,25 @@ export async function savedPlan(api: UserApi, owner: string, row: Snapshot, sign
   return { cpu: cpu.endsWith('m') ? String(parseInt(cpu, 10) / 1000) : cpu, memory, count: Number(count), typeId, host, environment, personalId }
 }
 
-async function approved(api: UserApi, slug: string, version: string, plan: StartPlan, template?: string, signal?: AbortSignal) {
-  check(uuid(version) && api.listWorkspaceImages && official.includes(slug), unsupported)
-  const list = await api.listWorkspaceImages()
-  const image = list.items.find(i => i.template_slug === slug && i.template_version_id === version &&
+function matchingImage(items: WorkspaceImage[], slug: string, version: string, plan: StartPlan) {
+  return items.find(i => i.template_slug === slug && i.template_version_id === version &&
     (plan.personalId ? i.kind === 'personal' && i.personal_image_id === plan.personalId && !!i.pin_version :
       (!i.kind || i.kind === 'official') && !i.personal_image_id && i.environment === plan.environment))
+}
+
+export function cpuNotebook(seen: Snapshot, plan: StartPlan, items: WorkspaceImage[]) {
+  if (seen.slug !== 'lab-cpu-small' || seen.status !== 'stopped' || !seen.canChange || plan.count !== 0 || plan.typeId ||
+      !!seen.personal !== !!plan.personalId || (plan.personalId && seen.needsUpdate)) return null
+  const update = seen.outdated && !plan.personalId
+  const image = matchingImage(items, seen.slug, update ? seen.activeVersion : seen.version, plan)
+  return image?.pool === 'cpu' && image.jupyter === true ? { image, update } : null
+}
+
+async function approved(api: UserApi, slug: string, version: string, plan: StartPlan, template?: string, signal?: AbortSignal, notebook?: Snapshot) {
+  check(uuid(version) && api.listWorkspaceImages && official.includes(slug), unsupported)
+  const list = await api.listWorkspaceImages()
+  if (notebook) check(cpuNotebook(notebook, plan, list.items), stale)
+  const image = matchingImage(list.items, slug, version, plan)
   check(image && (plan.count > 0 ? image.pool === 'gpu-standard' && image.gpu_type_ids.includes(plan.typeId) && plan.count <= image.max_gpu_cards :
     image.pool === 'cpu' && !plan.typeId), stale)
   const root = 'templateversions/' + version
@@ -331,8 +372,12 @@ function move(build: Build, id: string, owner: string, name: string, version: st
   return { build: build.id, id, name, owner, version, transition }
 }
 
-export async function changeWorkspace(api: UserApi, owner: string, seen: Snapshot, intent: Intent, signal?: AbortSignal) {
+export async function changeWorkspace(api: UserApi, owner: string, seen: Snapshot, intent: Intent, signal?: AbortSignal, viewerPlan?: StartPlan) {
   check(intent === 'start' || intent === 'update' || intent === 'stop', unsupported)
+  if (viewerPlan) {
+    check(seen.slug === 'lab-cpu-small' && viewerPlan.count === 0 && !viewerPlan.typeId &&
+      intent === (seen.outdated && !viewerPlan.personalId ? 'update' : 'start'), unsupported)
+  }
   const { me, csrf } = await identity(api, owner, signal)
   check(seen.owner === owner && seen.status === (intent === 'stop' ? 'running' : 'stopped'))
   const transition = intent === 'stop' ? 'stop' : 'start'
@@ -341,9 +386,11 @@ export async function changeWorkspace(api: UserApi, owner: string, seen: Snapsho
     check(intent === 'update' ? seen.outdated : !seen.needsUpdate)
     const plan = await savedPlan(api, owner, seen, signal)
     check(intent !== 'update' || !plan.personalId, '个人镜像工作区请在 Coder 中确认版本。')
-    await Promise.all([approved(api, seen.slug, version, plan, seen.template, signal), allowStart(api, me, plan)])
+    if (viewerPlan) check((Object.keys(plan) as Array<keyof StartPlan>).every(key => plan[key] === viewerPlan[key]))
+    await Promise.all([approved(api, seen.slug, version, plan, seen.template, signal, viewerPlan && seen), allowStart(api, me, plan)])
   }
-  await current(api, owner, seen, signal)
+  const latest = await current(api, owner, seen, signal)
+  if (transition === 'start' && latest.slug === 'lab-gpu-t4') check(latest.ttlMs === seen.ttlMs, '自动停止时间已变化，请刷新后确认。')
   const payload = transition === 'stop' ? { transition } : { transition, template_version_id: version }
   const result = await request<Build>('workspaces/' + seen.id + '/builds', { csrf, payload }, signal)
   return move(result, seen.id, owner, seen.name, version, transition)

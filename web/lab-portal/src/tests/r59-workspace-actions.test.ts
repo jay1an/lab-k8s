@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  changeWorkspace, checkSize, createWorkspace, listSnapshots, matchedSnapshot, nameProblem, sameSiteCoder, specProblem,
+  changeWorkspace, checkSize, cpuNotebook, createWorkspace, listSnapshots, matchedSnapshot, nameProblem, sameSiteCoder, savedPlan, saveGpuSchedule, specProblem,
 } from '../api/coderWorkspaces'
 import type { NewWorkspace } from '../api/coderWorkspaces'
 import type { PortalApi } from '../api/client'
@@ -59,6 +59,15 @@ function harness() {
       if (!views[url]) throw new Error('unexpected path ' + url)
       return Response.json(views[url])
     }
+    if (init.method === 'PUT') {
+      expect(url).toBe('workspaces/' + workspace.id + '/ttl')
+      expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('test-page-value')
+      const data = JSON.parse(String(init.body))
+      log.push({ path, data })
+      const target = views['workspaces/' + workspace.id] as typeof workspace & { ttl_ms?: number }
+      if (!Object.isFrozen(target)) target.ttl_ms = data.ttl_ms
+      return new Response(null, { status: 204 })
+    }
     expect(init.method).toEqual('POST')
     expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('test-page-value')
     const data = JSON.parse(String(init.body))
@@ -71,6 +80,53 @@ function harness() {
 
 beforeEach(() => vi.stubGlobal('location', new URL('https://coder.example.invalid/lab/')))
 afterEach(() => vi.unstubAllGlobals())
+
+async function scheduled() {
+  const context = harness()
+  const stopped = { ...workspace, template_name: 'lab-gpu-t4', ttl_ms: 7200000 }
+  const template = { id: id(1), name: 'lab-gpu-t4', active_version_id: id(2), allow_user_autostop: true }
+  const { views, api } = context
+  views['templates/'+id(1)] = template
+  views['workspaces/'+workspace.id] = stopped
+  views['workspaces?q=owner:me&limit=100'] = { workspaces: [stopped] }
+  const read = async () => (await listSnapshots(api, owner)).get(workspace.id)!
+  const row = await read()
+  return { ...context, read, row, template, stopped }
+}
+
+describe('已停止的 GPU 工作区自动停止计划', () => {
+  it('保存后回读，原值不重复提交，取消自动停止使用 null', async () => {
+    const { api, log, row, read } = await scheduled()
+    expect(row.ttlMs).toBe(7200000)
+    await saveGpuSchedule(api, owner, row, 2)
+    expect(log).toEqual([])
+    await saveGpuSchedule(api, owner, row, 4)
+    expect((await read()).ttlMs).toBe(14400000)
+    await saveGpuSchedule(api, owner, await read(), 0)
+    expect((await read()).ttlMs).toBe(0)
+    expect(log.map(e => e.data)).toEqual([{ ttl_ms:14400000 },{ ttl_ms:null }])
+  })
+  it('不改正在运行、他人、CPU、切换过模板或不允许修改的工作区', async () => {
+    const { api, log, row, template, stopped } = await scheduled()
+    for (const bad of [{ status:'running' },{ owner:id(8) },{ slug:'lab-cpu-small' },{ canChange:false },
+      { personal:true },{ ttlMs:undefined },{ activeVersion:id(5) }]) {
+      await expect(saveGpuSchedule(api,owner,{ ...row, ...bad },4)).rejects.toThrow()
+    }
+    for (const n of [-1,0.1,20,NaN]) await expect(saveGpuSchedule(api,owner,row,n)).rejects.toThrow()
+    template.allow_user_autostop=false
+    await expect(saveGpuSchedule(api,owner,row,4)).rejects.toThrow(/模板/)
+    template.allow_user_autostop=true
+    stopped.ttl_ms=3600000
+    await expect(saveGpuSchedule(api,owner,row,4)).rejects.toThrow(/变化/)
+    expect(log).toEqual([])
+  })
+  it('服务端没有回显已保存的值，提示核对且不重复写入', async () => {
+    const { api, log, row, stopped } = await scheduled()
+    Object.freeze(stopped)
+    await expect(saveGpuSchedule(api,owner,row,4)).rejects.toThrow(/未能确认/)
+    expect(log).toHaveLength(1)
+  })
+})
 
 describe('R59 工作区操作', () => {
   it('默认 CPU，明确选 GPU 才分配显卡', () => {
@@ -219,5 +275,40 @@ describe('R59 工作区操作', () => {
     writes.mockImplementation(() => { throw new Error('lost response') })
     await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/刷新工作区列表/)
     expect(log).toHaveLength(1)
+  })
+  it('打开输出只可确认启动原 CPU 工作区，拒绝变更的规格或缺少 JupyterLab 的镜像', async () => {
+    const { api, log } = harness()
+    const row = (await listSnapshots(api, owner)).get(workspace.id)!
+    const spec = await savedPlan(api, owner, row)
+    expect(cpuNotebook(row, spec, [image])).toEqual({ image, update: false })
+    expect(cpuNotebook({ ...row, slug: 'lab-gpu-t4' }, spec, [image])).toBeNull()
+    expect(cpuNotebook(row, { ...spec, count: 1 }, [image])).toBeNull()
+    expect(cpuNotebook(row, spec, [{ ...image, pool: 'gpu-standard' }])).toBeNull()
+    expect(cpuNotebook(row, spec, [{ ...image, jupyter: false }])).toBeNull()
+    await expect(changeWorkspace(api, owner, row, 'stop', undefined, spec)).rejects.toThrow()
+    await expect(changeWorkspace(api, owner, row, 'start', undefined, { ...spec, memory: '6' })).rejects.toThrow()
+    api.listWorkspaceImages.mockResolvedValueOnce({ items: [{ ...image, jupyter: false }] })
+    await expect(changeWorkspace(api, owner, row, 'start', undefined, spec)).rejects.toThrow()
+    expect(log).toHaveLength(0)
+    await changeWorkspace(api, owner, row, 'start', undefined, spec)
+    expect(log).toEqual([{ path: '/api/v2/workspaces/'+workspace.id+'/builds',
+      data: { transition: 'start', template_version_id: image.template_version_id } }])
+  })
+  it('旧版 CPU 须确认更新，个人镜像只按本人仍可用的指定版本启动', async () => {
+    const { api, log } = harness()
+    const row = (await listSnapshots(api, owner)).get(workspace.id)!
+    const spec = await savedPlan(api, owner, row)
+    const old = { ...row, outdated: true, version: id(6) }
+    expect(cpuNotebook(old, spec, [image])?.update).toBe(true)
+    await expect(changeWorkspace(api, owner, old, 'start', undefined, spec)).rejects.toThrow()
+    const pin = { ...image, kind: 'personal' as const, personal_image_id: id(8), template_version_id: old.version, pin_version: true }
+    const pinned = { ...old, personal: true }
+    const original = { ...spec, personalId: id(8) }
+    expect(cpuNotebook(pinned, original, [pin])?.update).toBe(false)
+    expect(cpuNotebook(pinned, original, [image])).toBeNull()
+    expect(cpuNotebook({ ...pinned, needsUpdate: true }, original, [pin])).toBeNull()
+    expect(cpuNotebook(pinned, { ...original, personalId: id(4) }, [pin])).toBeNull()
+    await expect(changeWorkspace(api, owner, pinned, 'update', undefined, original)).rejects.toThrow()
+    expect(log).toHaveLength(0)
   })
 })

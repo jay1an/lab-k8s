@@ -1,10 +1,12 @@
-import { useEffect } from 'react'
-import { ArrowUpRight } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowUpRight, FolderOpen, LoaderCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { trainingID } from '../api/training'
 import type { WorkspaceSummary } from '../api/resources-types'
 import { usePortal } from '../portal/PortalProvider'
-import { useAsync } from '../hooks/useAsync'
+import { useWorkspaceList } from '../hooks/useWorkspaceList'
+import type { Move } from '../api/coderWorkspaces'
+import { ResumeNotebook } from './ResumeNotebook'
 import { useWorkspaceConnections } from '../hooks/useWorkspaceConnections'
 import { resolveLinkPolicy, type LinkPolicy } from '../lib/linkPolicy'
 import { safeCoderHref } from '../lib/safeLink'
@@ -27,43 +29,74 @@ function OpenWorkspace() {
   return <Link className="btn btn-secondary" to="/workspaces">我的工作区</Link>
 }
 
-function Notebook({ rows, id }: { rows: WorkspaceSummary[]; id: string }) {
+function Notebook({ rows, id, fallback, starting }: {
+  rows: WorkspaceSummary[]; id: string; fallback: ReactNode; starting?: boolean
+}) {
   const { env } = usePortal()
-  const { current } = useWorkspaceConnections(rows[0])
+  const { current, loading } = useWorkspaceConnections(rows[0])
   const app = current?.items.find(item =>
     item.kind === 'jupyterlab' && item.status === 'ready' && item.access_mode === 'direct')
   const href = outputHref(app?.href, resolveLinkPolicy(env?.mode), id)
   if (href) return <a href={href} title={rows[0].name} target="_blank" rel="noopener noreferrer"
     className="btn btn-secondary">在 JupyterLab 打开<ArrowUpRight aria-hidden="true" /></a>
   // A VS Code-only workspace may precede a Jupyter-capable workspace.
-  if (current && rows.length > 1) return <Notebook key={rows[1].id} rows={rows.slice(1)} id={id} />
-  return <OpenWorkspace />
+  if (current && rows.length > 1) return <Notebook key={rows[1].id} rows={rows.slice(1)} id={id} fallback={fallback} />
+  if (loading || current?.items.some(item => item.kind === 'jupyterlab' &&
+    (item.status === 'starting' || item.reason_code === 'app_unhealthy'))) {
+    return starting ? <Link className="btn btn-secondary" to={'/workspaces?selected=' + rows[0].id}>
+      <LoaderCircle className="spinning" aria-hidden="true" />正在启动 JupyterLab
+    </Link> : <OpenWorkspace />
+  }
+  if (!current && !starting) return <OpenWorkspace />
+  return fallback
 }
 
-export function TrainingOutput({ id }: { id: string }) {
-  const { api, me } = usePortal()
-  const owner = me?.subject.status === 'active' ? me.subject.coder_user_id : ''
-  const query = useAsync(async () => {
-    if (!owner || !api.listMyWorkspaces) return null
-    const { items } = await api.listMyWorkspaces({ limit: 20 })
-    const rows: WorkspaceSummary[] = items.filter(row =>
-      row.owner_id === owner && row.status === 'running' && row.agent_status === 'connected')
-    rows.sort((a, b) => (a.base_gpu_cards ?? 0) - (b.base_gpu_cards ?? 0))
-    return { owner, rows: rows.slice(0, 3) }
-  }, [api, owner], owner)
+function Viewer({ id, finished }: { id: string; finished: boolean }) {
+  const { me } = usePortal()
+  const list = useWorkspaceList()
+  const [choosing, setChoosing] = useState(false)
+  const [move, setMove] = useState<Move>()
   useEffect(() => {
-    function resume() {
-      if (document.visibilityState === 'visible') query.reload()
-    }
-    document.addEventListener('visibilitychange', resume)
-    return () => document.removeEventListener('visibilitychange', resume)
-  }, [query.reload])
+    if (!move) return
+    const timeout = setTimeout(() => setMove(undefined), 120_000)
+    return () => clearTimeout(timeout)
+  }, [move])
+  if (list.error || !me || me.subject.status !== 'active') return <OpenWorkspace />
+  const items = list.items.filter(({ row }) => row.owner_id === me.subject.coder_user_id)
+  const ready = items.filter(({ row }) => row.status === 'running' && row.agent_status === 'connected')
+  const target = move && items.find(item => item.row.id === move.id)
+  const connected = move && ready.find(item => item.snapshot?.build === move.build && item.row.id === move.id)
+  const progress = move && <Link to={'/workspaces?selected=' + move.id} className="btn btn-secondary">
+    {target?.row.status === 'failed' ? '查看启动详情' : connected ? '查看工作区' :
+      <><LoaderCircle className="spinning" />正在启动 {move.name}</>}
+  </Link>
+  if (move && !connected) return progress
+  const choices = finished && !move && me.home.status === 'READY' && me.pools.some(p => p.id === 'cpu' && p.open) &&
+    !items.some(({ row }) => row.status === 'starting' || row.status === 'running' && row.agent_status === 'connecting')
+    ? items.flatMap(({ snapshot: s }) => s?.slug === 'lab-cpu-small' && s.canChange && s.status === 'stopped' &&
+      !(s.personal && s.needsUpdate) ? [s] : []) : []
+  const fallback = progress || (choices.length ?
+    <button type="button" className="btn btn-secondary" onClick={() => setChoosing(true)}><FolderOpen />用 CPU 查看</button> :
+    <OpenWorkspace />)
+  const rows = connected ? [connected] : ready.sort((a, b) =>
+    (a.row.base_gpu_cards ?? 0) - (b.row.base_gpu_cards ?? 0)).slice(0, 3)
+  return <>
+    {rows.length ? <Notebook rows={rows.map(item => item.row)} id={id} key={rows[0].snapshot?.build ?? rows[0].row.id}
+      starting={!!connected} fallback={fallback} /> : fallback}
+    {choosing && <ResumeNotebook choices={choices} onClose={() => setChoosing(false)} onStarted={result => {
+      setChoosing(false)
+      setMove(result)
+      list.changed(result.id)
+    }} />}
+  </>
+}
 
-  const rows = owner && query.data?.owner === owner && !query.error ? query.data.rows : []
+export function TrainingOutput({ id, finished }: { id: string; finished: boolean }) {
+  const { me } = usePortal()
   const folder = '~/LabRuns/' + id + '/project'
   return <section className="task-sheet task-location">
     <div><h2>个人盘中的输出</h2><code>{folder}</code></div>
     <CopyButton value={folder} label="复制目录" />
-    {rows.length ? <Notebook rows={rows} id={id} key={rows[0].id} /> : <OpenWorkspace />}
+    <Viewer id={id} finished={finished} key={me?.subject.coder_user_id} />
   </section>
 }

@@ -32,6 +32,12 @@ a.task-line:hover { background: var(--surface-hover,var(--accent-weak)); text-de
 .task-location, .task-info { padding: var(--task-gap); }
 .task-location > div { flex: 1; }
 .task-location h2 { margin-bottom: 7px; }
+.task-location .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.task-viewer { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.task-viewer label { display: grid; gap: 6px; min-width: 0; }
+.task-viewer select { width: 100%; min-width: 0; font-size: 16px; }
+.task-viewer p { margin: 0; }
+.task-viewer p:not(.danger-text) { color: var(--muted); }
 .task-info dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px,100%),1fr)); gap: 18px; margin: 18px 0 0; }
 .task-info dt { color: var(--muted); font-size: 12px; margin-bottom: 5px; }
 .task-info dd { margin: 0; font-weight: 550; font-size: 14px; }

@@ -22,7 +22,8 @@ import {
 import { usePortal } from "../portal/PortalProvider";
 
 import { ArrowUpRight, ChevronLeft, Cpu, ListChecks, LoaderCircle, Play, Shuffle, SquareTerminal } from 'lucide-react'
-import { actionError, autoStopOptions, checkSize, createWorkspace, nameProblem, sameSiteCoder } from '../api/coderWorkspaces'
+import { actionError, checkSize, createWorkspace, nameProblem, sameSiteCoder } from '../api/coderWorkspaces'
+import { AutoStopField } from '../components/WorkspaceSchedule'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import './setup.css'
@@ -486,13 +487,8 @@ export function WorkspaceCreatePage() {
             <Field label="内存（GiB）"><input aria-label="内存（GiB）" type="number" min={0.001} step={0.001} disabled={pending}
               value={memory} onChange={e => setMemory(e.target.value)} /></Field>
           </div>}
-          {permitted && pool === "gpu-standard" && allowed && <Field label="自动停止"
-            hint={stopHours ? '使用中可能顺延。仅运行后台脚本时，到点会中断。' : undefined}>
-            <select aria-label="自动停止" value={stopHours} disabled={pending} onChange={e => setStopHours(Number(e.target.value))}>
-              <option value="0">手动停止</option>
-              {autoStopOptions.map(h => <option key={h} value={h}>启动 {h} 小时后</option>)}
-            </select>
-          </Field>}
+          {permitted && pool === "gpu-standard" && allowed &&
+            <AutoStopField hours={stopHours} setHours={setStopHours} disabled={pending} />}
           {sizeIssue && releasing?.length ? <small role="status">正在核对额度…</small> :
             sizeIssue && <>
               <Alert tone="warning" action={size?.occupied ?
