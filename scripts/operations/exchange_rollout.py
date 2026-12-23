@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 import tarfile
 import uuid
 
@@ -36,7 +37,8 @@ def source(name):
 def body(name):
     with source(cpu) as f:
         base=f.extractfile('main.tf').read().decode().splitlines(True)
-    delta=(t.root/'deploy/coder-pilot/workspace/main.tf').read_bytes()
+    # Use the reviewed R50 bytes even after later changes to the working tree.
+    delta=subprocess.check_output(['git','show','310ce76b:deploy/coder-pilot/workspace/main.tf'],cwd=t.root)
     require(hashlib.sha256(delta).hexdigest()=='b09eb72e29dda68248a764ec972a3f160ed4af7cd59ef7c76df3a6096f4b972e','delta drift')
     new=delta.decode().splitlines(True)
     owners=[]

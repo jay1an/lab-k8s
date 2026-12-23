@@ -63,6 +63,15 @@ type personalImageView struct {
 	Checks      []model.PersonalImageCheck `json:"checks,omitempty"`
 }
 
+func (s *Server) personalOwnerEnabled(owner uuid.UUID) bool {
+	return s.PersonalImagesEnabled && (s.PersonalImagePilotOwner == uuid.Nil || owner == s.PersonalImagePilotOwner)
+}
+
+func (s *Server) personalInScope(p *model.PersonalImage) bool {
+	return s.personalOwnerEnabled(p.OwnerID) && (s.PersonalImagePilotOwner == uuid.Nil ||
+		(p.Pool == model.PoolCPU && p.Visibility == "private" && p.Source == "upload"))
+}
+
 func (s *Server) personalImagesEnabled(w http.ResponseWriter, r *http.Request) bool {
 	if !s.PersonalImagesEnabled {
 		writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled").WithDetail("reason", "personal_images_disabled"))
@@ -79,6 +88,9 @@ func (s *Server) personalItemView(p *model.PersonalImage, admin bool) personalIm
 	v := personalImageView{ID: p.ID.String(), Name: p.Name, Pool: string(p.Pool), Source: p.Source, Status: p.Status,
 		Visibility: p.Visibility, Offset: p.Offset, SizeBytes: p.SizeBytes, CreatedAt: p.CreatedAt.UTC().Format(time.RFC3339),
 		Digest: p.Digest, Reason: p.Reason, Environment: p.Environment, AllowPublic: p.AllowPublic}
+	if p.Status == "pending" && p.ApprovedAt != nil {
+		v.Status = "preparing"
+	}
 	if p.Status == "ready" || p.Jupyter {
 		v.Jupyter = &p.Jupyter
 	}
@@ -95,10 +107,14 @@ func (s *Server) personalItemView(p *model.PersonalImage, admin bool) personalIm
 
 func (s *Server) handlePersonalCapabilities(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	reg := s.PersonalImagesRegistries
-	if reg == nil {
+	if reg == nil || s.PersonalImagePilotOwner != uuid.Nil {
 		reg = []string{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.PersonalImagesEnabled, "chunk_bytes": int64(8 << 20),
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.personalOwnerEnabled(id.SubjectID),
+		"review_enabled": s.PersonalImagesEnabled && id.IsAdmin,
+		"upload_enabled": s.personalOwnerEnabled(id.SubjectID) && strings.TrimSpace(s.PersonalImagesW3URL) != "",
+		"private_only":   s.PersonalImagePilotOwner != uuid.Nil,
+		"cpu_only":       s.PersonalImagePilotOwner != uuid.Nil, "chunk_bytes": int64(8 << 20),
 		"max_bytes": s.PersonalImagesMaxBytes, "registries": reg})
 }
 
@@ -126,6 +142,10 @@ func (s *Server) handleCreatePersonalImage(w http.ResponseWriter, r *http.Reques
 	body.Name = strings.TrimSpace(body.Name)
 	if body.Name == "" || len(body.Name) > 200 {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "name is required (max 200)"))
+		return
+	}
+	if s.PersonalImagePilotOwner != uuid.Nil && (body.AllowPublic || body.Pool != string(model.PoolCPU) || body.Source != "upload") {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "pilot accepts private CPU uploads only"))
 		return
 	}
 	if body.Pool != string(model.PoolCPU) && body.Pool != string(model.PoolGPUStandard) {
@@ -185,9 +205,14 @@ func (s *Server) handleListMyPersonalImages(w http.ResponseWriter, r *http.Reque
 	out := make([]personalImageView, 0, len(items))
 	for i := range items {
 		p := &items[i]
+		if !s.personalInScope(p) {
+			continue
+		}
 		if s.PersonalImagesW3URL != "" {
 			if remote, e := s.personalW3Get(r.Context(), p.ID); e == nil {
-				p, _ = s.syncPersonalFromW3(r.Context(), p, remote)
+				if synced, err := s.syncPersonalFromW3(r.Context(), p, remote); err == nil && synced != nil {
+					p = synced
+				}
 			}
 		}
 		out = append(out, s.personalItemView(p, false))
@@ -210,13 +235,15 @@ func (s *Server) handleGetPersonalImage(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, err)
 		return
 	}
-	if p == nil {
+	if p == nil || !s.personalInScope(p) {
 		writeErr(w, r, model.NewError(model.CodeNotFound, "personal image not found"))
 		return
 	}
 	if s.PersonalImagesW3URL != "" {
 		if remote, e := s.personalW3Get(r.Context(), p.ID); e == nil {
-			p, _ = s.syncPersonalFromW3(r.Context(), p, remote)
+			if synced, err := s.syncPersonalFromW3(r.Context(), p, remote); err == nil && synced != nil {
+				p = synced
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, s.personalItemView(p, false))
@@ -236,7 +263,7 @@ func (s *Server) handlePersonalChunk(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, err)
 		return
 	}
-	if p == nil {
+	if p == nil || !s.personalInScope(p) {
 		writeErr(w, r, model.NewError(model.CodeNotFound, "personal image not found"))
 		return
 	}
@@ -335,7 +362,7 @@ func (s *Server) handlePersonalComplete(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, err)
 		return
 	}
-	if p == nil {
+	if p == nil || !s.personalInScope(p) {
 		writeErr(w, r, model.NewError(model.CodeNotFound, "personal image not found"))
 		return
 	}
@@ -378,7 +405,7 @@ func (s *Server) handlePersonalRetry(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, err)
 		return
 	}
-	if p == nil {
+	if p == nil || !s.personalInScope(p) {
 		writeErr(w, r, model.NewError(model.CodeNotFound, "personal image not found"))
 		return
 	}
@@ -431,7 +458,8 @@ func (s *Server) handlePersonalRetry(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) handlePersonalRevoke(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
-	if !s.personalImagesEnabled(w, r) {
+	if !s.personalOwnerEnabled(id.SubjectID) {
+		writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled"))
 		return
 	}
 	imageID, err := uuid.Parse(r.PathValue("id"))
@@ -444,7 +472,7 @@ func (s *Server) handlePersonalRevoke(w http.ResponseWriter, r *http.Request, id
 		writeErr(w, r, err)
 		return
 	}
-	if p == nil {
+	if p == nil || !s.personalInScope(p) {
 		writeErr(w, r, model.NewError(model.CodeNotFound, "personal image not found"))
 		return
 	}
@@ -456,7 +484,9 @@ func (s *Server) handlePersonalRevoke(w http.ResponseWriter, r *http.Request, id
 		writeErr(w, r, model.NewError(model.CodeConflict, "public images are revoked by an administrator"))
 		return
 	}
-	_, _ = s.personalW3Action(r.Context(), p.ID, "revoke", nil)
+	if strings.TrimSpace(s.PersonalImagesW3URL) != "" {
+		_, _ = s.personalW3Action(r.Context(), p.ID, "revoke", nil)
+	}
 	if ok, err := s.Store.UpdatePersonalImageIf(r.Context(), p.ID, p.Status, map[string]any{"status": "revoked", "reason": "revoked_by_owner", "revoked_at": s.now(), "updated_at": s.now()}); err != nil {
 		writeErr(w, r, err)
 		return
@@ -484,6 +514,9 @@ func (s *Server) handleAdminListPersonalImages(w http.ResponseWriter, r *http.Re
 	out := make([]personalImageView, 0, len(items))
 	for i := range items {
 		p := &items[i]
+		if !s.personalInScope(p) {
+			continue
+		}
 		if sub, err := s.Store.GetSubject(r.Context(), p.OwnerID); err == nil && sub != nil {
 			p.OwnerLabel = sub.DisplayName
 			if p.OwnerLabel == "" {
@@ -500,7 +533,8 @@ func (s *Server) handleAdminPersonalAction(action string) func(http.ResponseWrit
 		if !s.requireAdmin(w, r, id) {
 			return
 		}
-		if !s.personalImagesEnabled(w, r) {
+		if !s.PersonalImagesEnabled || (action != "revoke" && strings.TrimSpace(s.PersonalImagesW3URL) == "") {
+			s.personalImagesEnabled(w, r)
 			return
 		}
 		imageID, err := uuid.Parse(r.PathValue("id"))
@@ -515,6 +549,10 @@ func (s *Server) handleAdminPersonalAction(action string) func(http.ResponseWrit
 		}
 		if p == nil {
 			writeErr(w, r, model.NewError(model.CodeNotFound, "personal image not found"))
+			return
+		}
+		if !s.personalInScope(p) || (s.PersonalImagePilotOwner != uuid.Nil && action == "publish") {
+			writeErr(w, r, model.NewError(model.CodeAccessDenied, "outside private pilot scope"))
 			return
 		}
 		var body personalImageAction
@@ -554,7 +592,9 @@ func (s *Server) handleAdminPersonalAction(action string) func(http.ResponseWrit
 				writeErr(w, r, model.NewError(model.CodeConflict, "image cannot be rejected"))
 				return
 			}
-			_, _ = s.personalW3Action(r.Context(), p.ID, "revoke", nil)
+			if strings.TrimSpace(s.PersonalImagesW3URL) != "" {
+				_, _ = s.personalW3Action(r.Context(), p.ID, "revoke", nil)
+			}
 			if ok, err := s.Store.UpdatePersonalImageIf(r.Context(), p.ID, p.Status, map[string]any{"status": "rejected", "reason": body.Reason, "updated_at": s.now()}); err != nil {
 				writeErr(w, r, err)
 				return
@@ -588,7 +628,9 @@ func (s *Server) handleAdminPersonalAction(action string) func(http.ResponseWrit
 				writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
 				return
 			}
-			_, _ = s.personalW3Action(r.Context(), p.ID, "revoke", nil)
+			if strings.TrimSpace(s.PersonalImagesW3URL) != "" {
+				_, _ = s.personalW3Action(r.Context(), p.ID, "revoke", nil)
+			}
 			if ok, err := s.Store.UpdatePersonalImageIf(r.Context(), p.ID, p.Status, map[string]any{"status": "revoked", "reason": body.Reason, "revoked_at": s.now(), "updated_at": s.now(), "visibility": "private"}); err != nil {
 				writeErr(w, r, err)
 				return

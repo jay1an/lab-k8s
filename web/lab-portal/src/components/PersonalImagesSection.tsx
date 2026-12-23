@@ -56,6 +56,7 @@ export function PersonalImagesSection() {
   }, [enabled, hasUpdating, images.reload]);
 
   if (!enabled) return null;
+  const canUpload = capabilities.data?.upload_enabled !== false;
 
   const runAction = async (item: PersonalImage, action: () => Promise<unknown>) => {
     setBusyId(item.id);
@@ -72,14 +73,14 @@ export function PersonalImagesSection() {
 
   return (
     <>
-      <Section title="我的镜像" actions={<button type="button" className="btn btn-primary btn-small" onClick={() => setTarget({ kind: "new" })}>导入镜像</button>}>
+      <Section title="我的镜像" actions={canUpload && <button type="button" className="btn btn-primary btn-small" onClick={() => setTarget({ kind: "new" })}>导入镜像</button>}>
         {actionError ? <Alert tone="danger" title="操作未完成">{personalImageErrorMessage(actionError)}</Alert> : null}
         {images.loading && !images.data ? <Skeleton lines={3} /> : null}
         {images.error ? <ErrorState error={images.error} onRetry={images.reload} /> : null}
-        {images.data && items.length === 0 ? <EmptyState title="还没有个人镜像" hint="导入后需检查和审核，可用后才能创建。" /> : null}
+        {images.data && items.length === 0 ? <EmptyState title="还没有个人镜像" hint={canUpload ? "导入后由管理员审核。" : undefined} /> : null}
         {items.map((item) => {
           const canCreate = personalImageCanCreate(item.status);
-          const open = item.status === "uploading";
+          const open = canUpload && item.status === "uploading";
           const known = ["uploading", "checking", "pending", "preparing", "ready", "failed", "rejected"].includes(item.status);
           const cancelable = known && item.visibility !== "public" && item.status !== "revoked" && Boolean(api.revokePersonalImage);
           const step = nextStep(item);
@@ -104,11 +105,11 @@ export function PersonalImagesSection() {
                     {cancelable ? <button type="button" className="btn btn-small btn-secondary" disabled={busyId === item.id} onClick={() => runAction(item, () => api.revokePersonalImage!(item.id, crypto.randomUUID()))}>取消</button> : null}
                   </>
                 ) : null}
-                {item.status === "failed" && api.retryPersonalImage ? (
+                {canUpload && item.status === "failed" && api.retryPersonalImage ? (
                   <button type="button" className="btn btn-small btn-primary" disabled={busyId === item.id} onClick={() => runAction(item, () => api.retryPersonalImage!(item.id, crypto.randomUUID()))}>重试</button>
                 ) : null}
                 {canCreate ? <Link className="btn btn-small btn-primary" to={`/workspaces/new?pool=${encodeURIComponent(item.pool)}&personal_image_id=${encodeURIComponent(item.id)}`}>创建工作区</Link> : null}
-                {item.status === "rejected" || item.status === "revoked" ? (
+                {canUpload && (item.status === "rejected" || item.status === "revoked") ? (
                   <button type="button" className="btn btn-small btn-secondary" onClick={() => setTarget({ kind: "new" })}>重新导入</button>
                 ) : null}
                 {!open && item.status !== "rejected" && item.status !== "revoked" && cancelable && (item.status !== "failed" || api.revokePersonalImage) ? (
@@ -119,7 +120,7 @@ export function PersonalImagesSection() {
           );
         })}
       </Section>
-      {target ? (
+      {target && canUpload ? (
         <PersonalImageImportModal
           key={target.kind === "resume" ? target.item.id : "new"}
           capabilities={capabilities.data!}

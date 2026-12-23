@@ -50,7 +50,7 @@ export function AdminPersonalImagesSection() {
     () => api.listPersonalImageCapabilities ? api.listPersonalImageCapabilities() : Promise.resolve(null),
     [api],
   );
-  const enabled = capabilities.data?.enabled === true && Boolean(api.adminListPersonalImages) && Boolean(api.adminPersonalImageAction);
+  const enabled = (capabilities.data?.review_enabled ?? capabilities.data?.enabled) === true && Boolean(api.adminListPersonalImages) && Boolean(api.adminPersonalImageAction);
   const images = useAsync<{ items: PersonalImage[] }>(
     () => enabled && api.adminListPersonalImages ? api.adminListPersonalImages() : Promise.resolve({ items: [] }),
     [api, enabled],
@@ -134,8 +134,8 @@ export function AdminPersonalImagesSection() {
               <div className="form-actions">
                 {item.status === "pending" && item.visibility === "private" && !checksFailed && Boolean(item.checks?.length) ? <button type="button" className="btn btn-small btn-primary" onClick={() => open(item, "approve")}>批准</button> : null}
                 {item.status === "pending" ? <button type="button" className="btn btn-small btn-danger" onClick={() => open(item, "reject")}>拒绝</button> : null}
-                {item.status === "ready" && item.allow_public === true ? <button type="button" className="btn btn-small btn-primary" onClick={() => open(item, "publish")}>公开</button> : null}
-                {item.status === "ready" && item.allow_public !== true ? <span className="muted small">上传者未同意公开，不能公开。</span> : null}
+                {!capabilities.data?.private_only && item.status === "ready" && item.allow_public === true ? <button type="button" className="btn btn-small btn-primary" onClick={() => open(item, "publish")}>公开</button> : null}
+                {!capabilities.data?.private_only && item.status === "ready" && item.allow_public !== true ? <span className="muted small">上传者未同意公开，不能公开。</span> : null}
                 {item.status !== "revoked" ? <button type="button" className="btn btn-small btn-ghost" onClick={() => open(item, "revoke")}>撤销</button> : null}
               </div>
             </article>

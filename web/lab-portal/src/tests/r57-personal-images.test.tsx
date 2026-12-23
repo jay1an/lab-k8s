@@ -72,6 +72,43 @@ afterEach(() => {
 });
 
 describe("R57 我的镜像", () => {
+  it("暂停接收新上传时，已就绪的私有镜像仍可创建工作区", async () => {
+    state.api = memberApi({
+      listPersonalImageCapabilities: vi.fn(async () => ({ ...capabilities, upload_enabled: false })),
+      listMyPersonalImages: vi.fn(async () => ({ items: [item({ status: "ready" })] })),
+    });
+    render(<App />);
+    expect(await screen.findByRole("link", { name: "创建工作区" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "导入镜像" })).not.toBeInTheDocument();
+  });
+
+  it("CPU 私有试点只提供已开通的导入选项", async () => {
+    state.api = memberApi({
+      listPersonalImageCapabilities: vi.fn(async () => ({ ...capabilities, private_only: true, cpu_only: true, registries: [] })),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "导入镜像" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("option", { name: "CPU" })).toBeInTheDocument();
+    expect(dialog.queryByRole("option", { name: "标准 GPU" })).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText(/允许管理员公开/)).not.toBeInTheDocument();
+  });
+
+  it("仅有审核权限的管理员能查看准备状态，不会重复审批或公开试点镜像", async () => {
+    window.history.replaceState({}, "", "/lab/admin/approvals");
+    state.api = adminApi({
+      listPersonalImageCapabilities: vi.fn(async () => ({ ...capabilities, enabled: false, review_enabled: true, private_only: true })),
+      adminListPersonalImages: vi.fn(async () => ({ items: [
+        item({ status: "preparing" }),
+        item({ id: "8fd77a16-833f-4a90-817c-b746d9bfe799", name: "已就绪的镜像", status: "ready", allow_public: true }),
+      ] })),
+    });
+    render(<App />);
+    expect(await screen.findByText("节点准备中")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "批准" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "公开" })).not.toBeInTheDocument();
+  });
+
   it("capabilities 关闭时不显示新入口，原环境页保留", async () => {
     state.api = memberApi({ listPersonalImageCapabilities: vi.fn(async () => ({ ...capabilities, enabled: false })) });
     render(<App />);

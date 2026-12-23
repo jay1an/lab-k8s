@@ -148,7 +148,7 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	}
 	digest := img.Digest
 	code, raw = e.userDo(t, http.MethodPost, "/api/v2/lab/platform/admin/personal-images/"+created.ID+"/approve", adminTok, map[string]any{"digest": digest, "reason": "reviewed"})
-	if code != 200 {
+	if code != 200 || !strings.Contains(string(raw), `"status":"preparing"`) {
 		t.Fatalf("approve: %d %s", code, raw)
 	}
 	lease, _ = e.st.ClaimPersonalImageJob(context.Background(), "r57-test", time.Minute, e.now)
@@ -173,6 +173,31 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 		e.coder.params[build] = []coder.Parameter{{Name: "cpu", Value: "1"}, {Name: "memory", Value: "2"}, {Name: "gpu_count", Value: "0"}, {Name: "scratch_gib", Value: "0"}, {Name: "personal_image_id", Value: personalID}}
 		return e.serviceDo(t, http.MethodPost, "/internal/v1/workspaces/admit", provisionerToken, map[string]any{"api_version": "lab.internal/v1", "kind": "WorkspaceAdmitRequest", "coder_user_id": member, "workspace_id": ws, "template_id": tpl, "template_version_id": buildObj.TemplateVersionID, "build_id": build, "transition": "start"})
 	}
+	e.srv.PersonalImagePilotOwner = other
+	code, raw = admitPersonal(created.ID)
+	if code != http.StatusForbidden {
+		t.Fatalf("pilot admitted out-of-scope workspace: %d %s", code, raw)
+	}
+	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/workspace-images", memberTok, nil)
+	if code != 200 || strings.Contains(string(raw), created.ID) {
+		t.Fatalf("pilot leaked owner catalog: %d %s", code, raw)
+	}
+	e.srv.PersonalImagePilotOwner = member
+	storageURL := e.srv.PersonalImagesW3URL
+	e.srv.PersonalImagesW3URL = ""
+	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/personal-images/capabilities", memberTok, nil)
+	if code != 200 || !strings.Contains(string(raw), `"upload_enabled":false`) {
+		t.Fatalf("missing read-only capability: %d %s", code, raw)
+	}
+	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/personal-images", memberTok, nil)
+	if code != 200 || !strings.Contains(string(raw), created.ID) {
+		t.Fatalf("ready image unavailable with storage offline: %d %s", code, raw)
+	}
+	e.srv.PersonalImagesW3URL = storageURL
+	code, raw = e.userDo(t, http.MethodPost, "/api/v2/lab/platform/admin/personal-images/"+created.ID+"/publish", adminTok, map[string]any{"digest": digest, "reason": "publish"})
+	if code != http.StatusForbidden {
+		t.Fatalf("personal pilot published: %d %s", code, raw)
+	}
 	code, raw = admitPersonal(created.ID)
 	if code != http.StatusOK || !strings.Contains(string(raw), `"personal_image_id":"`+created.ID+`"`) || !strings.Contains(string(raw), `"personal_image_ref":"lab.local/personal@sha256:`) || !strings.Contains(string(raw), `"personal_image_jupyter":true`) {
 		t.Fatalf("admission personal: %d %s", code, raw)
@@ -181,6 +206,7 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	if code != 200 || !strings.Contains(string(raw), `"kind":"personal"`) || !strings.Contains(string(raw), `"personal_image_id":"`+created.ID+`"`) || !strings.Contains(string(raw), `"environment":"pi-`+strings.ReplaceAll(created.ID, "-", "")+`"`) {
 		t.Fatalf("personal visible to other after public? %d %s", code, raw)
 	}
+	e.srv.PersonalImagePilotOwner = uuid.Nil
 	// Publish only after ready; then another member sees it.
 	code, raw = e.userDo(t, http.MethodPost, "/api/v2/lab/platform/admin/personal-images/"+created.ID+"/publish", adminTok, map[string]any{"digest": digest, "reason": "publish"})
 	if code != 200 || !strings.Contains(string(raw), `"visibility":"public"`) {

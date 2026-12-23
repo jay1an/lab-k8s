@@ -71,6 +71,7 @@ type Server struct {
 	// R57 personal images are default-disabled. W3 owns artifact content; W2
 	// stores metadata and forwards bounded chunks/actions through this URL.
 	PersonalImagesEnabled    bool
+	PersonalImagePilotOwner  uuid.UUID
 	PersonalImagesW3URL      string
 	PersonalImagesW3Token    string
 	PersonalImagesRegistries []string

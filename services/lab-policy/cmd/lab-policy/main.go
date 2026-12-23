@@ -161,6 +161,10 @@ func run(logger *slog.Logger) error {
 			return errors.New("LAB_POLICY_PERSONAL_IMAGES_ENABLED must be strict true or false")
 		}
 	}
+	personalPilot, err := personalImagePilot(os.LookupEnv("LAB_POLICY_PERSONAL_IMAGE_PILOT_OWNER"))
+	if err != nil {
+		return err
+	}
 	exchangeEnabled := false
 	if raw, ok := os.LookupEnv("LAB_POLICY_EXCHANGE_ENABLED"); ok && raw != "" {
 		switch raw {
@@ -194,6 +198,7 @@ func run(logger *slog.Logger) error {
 		ExchangeEnabled:          exchangeEnabled,
 		WorkspaceImagesCatalog:   os.Getenv("LAB_POLICY_WORKSPACE_IMAGES_CATALOG"),
 		PersonalImagesEnabled:    personalImagesEnabled,
+		PersonalImagePilotOwner:  personalPilot,
 		PersonalImagesW3URL:      os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL"),
 		PersonalImagesW3Token:    os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN"),
 		PersonalImagesRegistries: splitNonempty(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_REGISTRIES")),
@@ -457,4 +462,17 @@ func envInt64(name string, def int64) int64 {
 		}
 	}
 	return def
+}
+
+// An omitted owner preserves the existing rollout setting. Reject a malformed
+// or accidentally blank configured value instead of expanding the pilot.
+func personalImagePilot(value string, present bool) (uuid.UUID, error) {
+	if !present {
+		return uuid.Nil, nil
+	}
+	id, err := uuid.Parse(value)
+	if err != nil || id == uuid.Nil || id.String() != value {
+		return uuid.Nil, errors.New("LAB_POLICY_PERSONAL_IMAGE_PILOT_OWNER requires one canonical non-nil UUID")
+	}
+	return id, nil
 }

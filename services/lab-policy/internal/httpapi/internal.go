@@ -231,6 +231,10 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 			WithDetail("reason", "unparseable_parameters"))
 		return
 	}
+	if personalImageID != "" && !s.personalOwnerEnabled(ws.OwnerID) {
+		writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled for this account").WithDetail("reason", "personal_image_invalid"))
+		return
+	}
 	// The intent is derived server side from the build id, so a client cannot
 	// make two different builds share a reservation.
 	intent := uuid.NewSHA1(uuid.NameSpaceOID, []byte("lab-policy/build/"+body.BuildID.String()))
@@ -255,10 +259,6 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 			_, _ = s.Store.ReleaseReservation(r.Context(), res.ID, model.ReleaseBuildFailed, s.now())
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "%s", msg).WithDetail("reason", "personal_image_invalid"))
 		}
-		if !s.PersonalImagesEnabled {
-			deny("personal images are disabled")
-			return
-		}
 		pid, perr := uuid.Parse(personalImageID)
 		if perr != nil {
 			deny("personal image id is invalid")
@@ -269,7 +269,7 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 			deny("personal image is not ready")
 			return
 		}
-		if personal.OwnerID != body.CoderUserID && personal.Visibility != "public" {
+		if !s.personalInScope(personal) || (personal.OwnerID != body.CoderUserID && personal.Visibility != "public") {
 			deny("personal image is not visible to this owner")
 			return
 		}

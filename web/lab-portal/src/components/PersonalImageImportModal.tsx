@@ -75,7 +75,7 @@ export function PersonalImageImportModal({
           if (!validRegistryReference(reference.trim(), registries)) throw new Error("请填写允许列表中的公开仓库引用。");
           if (!api.createPersonalImage) throw new Error("当前环境不支持个人镜像导入。");
           setBusy(true);
-          current = await api.createPersonalImage({ name: name.trim(), pool, source: "registry", reference: reference.trim(), allow_public: allowPublic }, crypto.randomUUID());
+          current = await api.createPersonalImage({ name: name.trim(), pool, source: "registry", reference: reference.trim(), allow_public: !capabilities.private_only && allowPublic }, crypto.randomUUID());
           setItem(current);
           setDone(true);
           setBusy(false);
@@ -88,7 +88,7 @@ export function PersonalImageImportModal({
         if (selectedFile.size > capabilities.max_bytes) throw new Error(`文件超过上限 ${formatBytes(capabilities.max_bytes)}。`);
         if (!api.createPersonalImage) throw new Error("当前环境不支持个人镜像导入。");
         setBusy(true);
-        current = await api.createPersonalImage({ name: name.trim(), pool, source: "upload", size_bytes: selectedFile.size, allow_public: allowPublic }, crypto.randomUUID());
+        current = await api.createPersonalImage({ name: name.trim(), pool, source: "upload", size_bytes: selectedFile.size, allow_public: !capabilities.private_only && allowPublic }, crypto.randomUUID());
         setItem(current);
         setProgress({ offset: current.offset, total: current.size_bytes ?? selectedFile.size });
       }
@@ -145,7 +145,7 @@ export function PersonalImageImportModal({
   return (
     <Modal
       title={title}
-      description="上传 Docker save tar / OCI archive，或填写允许的公开仓库引用。"
+      description={canRegistry ? "上传镜像文件或从仓库导入。" : undefined}
       onClose={close}
       footer={<>
         <button type="button" className="btn btn-ghost" onClick={close} disabled={busy}>{done || item ? "关闭" : "取消"}</button>
@@ -161,7 +161,7 @@ export function PersonalImageImportModal({
         <Field label="资源池" required>
           <select value={pool} onChange={(event) => setPool(event.target.value as PersonalImagePool)} disabled={locked}>
             <option value="cpu">CPU</option>
-            <option value="gpu-standard">标准 GPU</option>
+            {!capabilities.cpu_only && <option value="gpu-standard">标准 GPU</option>}
           </select>
         </Field>
         {!resuming ? (
@@ -196,10 +196,10 @@ export function PersonalImageImportModal({
           <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="registry.example/public/team/image:tag" disabled={locked} />
         </Field>
       )}
-      <label className="checkbox-row">
+      {!capabilities.private_only ? <label className="checkbox-row">
         <input type="checkbox" checked={allowPublic} onChange={(event) => setAllowPublic(event.target.checked)} disabled={locked} />
         允许管理员公开此镜像（默认关闭；公开前管理员还会确认）
-      </label>
+      </label> : null}
       {item ? (
         <div className="form-actions">
           <Pill tone={personalImageStatusTone(item.status)}>{personalImageStatusLabel(item.status)}</Pill>

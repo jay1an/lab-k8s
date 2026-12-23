@@ -1,5 +1,5 @@
 """Build a non-default R53 candidate gated to the R44 acceptance account."""
-import sys,os,json,tarfile,io,hashlib,uuid
+import sys,os,json,tarfile,io,hashlib,uuid,subprocess
 from pathlib import Path
 root=Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(root/'scripts/operations'))
@@ -17,7 +17,8 @@ def candidate(name):
     require(w.a['username']=='r44qaabf396','pilot')
     base=root/'deploy/workspace-images/student-env'
     tool=(base/'student_env.py').read_bytes()
-    fragment=(base/'integration/template-env.tf').read_text()
+    # Later template revisions use different Terraform locals.
+    fragment=subprocess.check_output(['git','show','310ce76b:deploy/workspace-images/student-env/integration/template-env.tf'],cwd=root,text=True)
     part=fragment[fragment.index('locals {'):fragment.index('# Add these')]
     # Preserve vendor PATH (including CUDA) and avoid shared profile edits.
     script='''            if [ "$CODER_OWNER_ID" = "OWNER" ]; then

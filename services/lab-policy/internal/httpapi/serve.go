@@ -47,13 +47,13 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("GET /api/v2/lab/platform/gpu-types", s.public(s.handleListGPUTypes))
 	mux.HandleFunc("GET /api/v2/lab/platform/workspace-images", s.public(s.handleListWorkspaceImages))
 	mux.HandleFunc("GET /api/v2/lab/platform/personal-images/capabilities", s.public(s.handlePersonalCapabilities))
-	mux.HandleFunc("POST /api/v2/lab/platform/personal-images", s.public(s.handleCreatePersonalImage))
-	mux.HandleFunc("GET /api/v2/lab/platform/personal-images", s.public(s.handleListMyPersonalImages))
-	mux.HandleFunc("GET /api/v2/lab/platform/personal-images/{id}", s.public(s.handleGetPersonalImage))
-	mux.HandleFunc("PUT /api/v2/lab/platform/personal-images/{id}/chunks", s.public(s.handlePersonalChunk))
-	mux.HandleFunc("POST /api/v2/lab/platform/personal-images/{id}/complete", s.public(s.handlePersonalComplete))
-	mux.HandleFunc("POST /api/v2/lab/platform/personal-images/{id}/retry", s.public(s.handlePersonalRetry))
-	mux.HandleFunc("POST /api/v2/lab/platform/personal-images/{id}/revoke", s.public(s.handlePersonalRevoke))
+	mux.HandleFunc("POST /api/v2/lab/platform/personal-images", s.personalOwner(s.handleCreatePersonalImage))
+	mux.HandleFunc("GET /api/v2/lab/platform/personal-images", s.personalOwner(s.handleListMyPersonalImages))
+	mux.HandleFunc("GET /api/v2/lab/platform/personal-images/{id}", s.personalOwner(s.handleGetPersonalImage))
+	mux.HandleFunc("PUT /api/v2/lab/platform/personal-images/{id}/chunks", s.personalOwner(s.handlePersonalChunk))
+	mux.HandleFunc("POST /api/v2/lab/platform/personal-images/{id}/complete", s.personalOwner(s.handlePersonalComplete))
+	mux.HandleFunc("POST /api/v2/lab/platform/personal-images/{id}/retry", s.personalOwner(s.handlePersonalRetry))
+	mux.HandleFunc("POST /api/v2/lab/platform/personal-images/{id}/revoke", s.personalOwner(s.handlePersonalRevoke))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/personal-images", s.public(s.handleAdminListPersonalImages))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/personal-images/{id}/approve", s.public(s.handleAdminPersonalAction("approve")))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/personal-images/{id}/reject", s.public(s.handleAdminPersonalAction("reject")))
@@ -154,6 +154,14 @@ func (s *Server) InternalHandler() http.Handler {
 
 // public authenticates a Coder session and resolves the Lab-side admin flag.
 func (s *Server) public(h func(http.ResponseWriter, *http.Request, *auth.Identity)) http.HandlerFunc {
+	return s.authenticated(h, false)
+}
+
+func (s *Server) personalOwner(h func(http.ResponseWriter, *http.Request, *auth.Identity)) http.HandlerFunc {
+	return s.authenticated(h, true)
+}
+
+func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.Identity), ownerRoute bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		headerTok := strings.TrimSpace(r.Header.Get(SessionTokenHeader))
 		cookieTok := ""
@@ -207,6 +215,11 @@ func (s *Server) public(h func(http.ResponseWriter, *http.Request, *auth.Identit
 		if user.Status != "" && user.Status != "active" {
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "the account is not active").
 				WithDetail("reason", "account_not_active"))
+			return
+		}
+		// Check the current owner scope before returning an idempotent replay.
+		if ownerRoute && !s.personalOwnerEnabled(user.ID) {
+			writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled for this account"))
 			return
 		}
 		if _, err := s.Store.EnsureSubject(r.Context(), user.ID, user.Username, ""); err != nil {

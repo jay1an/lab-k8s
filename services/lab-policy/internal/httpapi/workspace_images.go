@@ -176,7 +176,7 @@ func (s *Server) buildWorkspaceImages(ctx context.Context, viewer uuid.UUID) ([]
 }
 
 func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.UUID, official []workspaceImageOption) []workspaceImageOption {
-	if !s.PersonalImagesEnabled {
+	if !s.personalOwnerEnabled(viewer) {
 		return official
 	}
 	all, err := s.Store.ListPersonalImages(ctx, nil, true)
@@ -195,7 +195,7 @@ func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.
 	var out []workspaceImageOption
 	for i := range all {
 		p := all[i]
-		if p.Status != "ready" || (p.OwnerID != viewer && p.Visibility != "public") {
+		if !s.personalInScope(&p) || p.Status != "ready" || (p.OwnerID != viewer && p.Visibility != "public") {
 			continue
 		}
 		if !personalDigestRE.MatchString(p.Digest) || p.ImageRef != "lab.local/personal@"+p.Digest {

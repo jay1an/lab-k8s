@@ -32,6 +32,10 @@ export interface PersonalImage {
 
 export interface PersonalImageCapabilities {
   enabled: boolean
+  review_enabled?: boolean
+  private_only?: boolean
+  cpu_only?: boolean
+  upload_enabled?: boolean
   chunk_bytes: number
   max_bytes: number
   registries: string[]
