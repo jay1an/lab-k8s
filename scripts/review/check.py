@@ -1,7 +1,7 @@
 """Current development checks. No kubeconfig, sudo, live login or deployments.
 
-Use --only to select components. --browser adds a Chromium enrollment walk
-against the private HTTP stack. --race adds Go's race detector. --nextcloud
+Use --only to select components. --browser covers workspace setup with local
+fixtures and enrollment against the private HTTP stack. --race adds Go's race detector. --nextcloud
 runs a disposable copy of Nextcloud against the paper archive receiver.
 """
 import argparse
@@ -14,7 +14,7 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parent / 'operations')]
 from local.isolated import ROOT, environment, postgres
 from local.cloud_instance import CLOUD, PAPERS, php_path
 from local.scratch import temporary
@@ -60,6 +60,20 @@ class Checks:
     def unit(self, name, tests):
         self.run(name, [*PYTHON, '-m', 'unittest', 'discover', '-s', tests, '-p', 'test_*.py'])
 
+    def portal_browser(self):
+        from local.browser_env import browser_environment
+        from portal_build import BUILD_ENV
+
+        # Creation is only visible with the production flags. Chromium serves
+        # the bundle and synthetic API replies locally, with no network fallback.
+        dist = Path(self.env['TMPDIR']) / 'portal-dist'
+        self.run('portal-browser-build', ['node_modules/.bin/vite', 'build', '--outDir', dist],
+                 cwd=WEB, env={**self.env, **BUILD_ENV})
+        with browser_environment(self.env) as browser:
+            for scenario in ('onboarding', 'workspace'):
+                self.run('portal-' + scenario,
+                         ['node', HERE / 'r71' / (scenario + '.cjs'), dist, self.logs], env=browser)
+
     def go(self, name):
         folder = ROOT / 'services' / ('lab-' + name)
         self.run(name + '-vet', ['go', 'vet', './...'], cwd=folder)
@@ -83,6 +97,8 @@ class Checks:
             # The two HTTP suites are run in the http group, with a new database.
             self.run('portal', ['npm', 'test', '--', '--maxWorkers=4', '--minWorkers=1',
                                 '--exclude', 'src/tests/live-*.integration.test.ts'], cwd=WEB)
+            if self.options.browser:
+                self.portal_browser()
         elif group == 'http':
             browser = ['--browser'] if self.options.browser else []
             self.run('http', [*PYTHON, HERE / 'r5-cross-service.py', '--portal-tests', *browser])
@@ -120,8 +136,8 @@ def main():
     args = parser.parse_args()
     if args.nextcloud and args.only and 'cloud' not in args.only:
         parser.error('--nextcloud requires the cloud group')
-    if args.browser and args.only and 'http' not in args.only and not args.nextcloud:
-        parser.error('--browser requires http or cloud with --nextcloud')
+    if args.browser and args.only and not {'portal', 'http'}.intersection(args.only) and not args.nextcloud:
+        parser.error('--browser requires portal, http or cloud with --nextcloud')
     os.umask(0o077)
     if args.committed:
         from local import committed

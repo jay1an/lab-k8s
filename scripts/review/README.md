@@ -16,7 +16,7 @@ python3 -IBu scripts/review/check.py --only ops
 | --- | --- | --- |
 | `docs` | 当前入口文档的相对路径、文件与发布记录 | Python |
 | `ops` | 健康判断、发布顺序、文件归位、工作区读取续期 | Python |
-| `portal` | API 类型、主题对比度、TypeScript、组件和页面 | Node.js ≥ 22.12、前端依赖 |
+| `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
 | `student` | 工作区命令、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
 | `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
@@ -39,6 +39,7 @@ done
 使用虚拟环境时，以下命令中的 `python3` 改用 `target/review-env/bin/python`。`-I` 不加载用户级 site-packages。依赖备好后，验证器默认关闭 Go 和 npm 联网下载。`--browser` 才需要单独的浏览器依赖。
 
 ```bash
+python3 -IBu scripts/review/check.py --only portal --browser
 python3 -IBu scripts/review/check.py --only portal http --browser
 python3 -IBu scripts/review/check.py --only policy runtime student --race
 python3 -IBu scripts/review/check.py --only storage cloud
@@ -46,6 +47,8 @@ python3 -IBu scripts/review/check.py --browser --race
 ```
 
 没有指定 `--only` 时运行全部组。每次输出 `target/local-check-*/` 路径，每组一个日志。看到 `PASS selected local checks` 后核对实际组名。`portal` 跳过的两组真实 HTTP 测试由 `http` 在服务启动后执行，另测观测服务降级，程序会核对测试总数及跳过数。
+
+只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应由[账号开通场景](r71/onboarding.cjs)和[工作区场景](r71/workspace.cjs)提供。检查目录中有两组日志和明暗主题截图。测试覆盖等待审批、返回表单、显卡余量变化、原环境下线和账号切换。需要验证服务端行为时加上 `http`。
 
 ## 在临时网盘里走完论文流程
 
