@@ -1,73 +1,152 @@
-import { useState } from "react";
-import { Alert, EmptyState, ErrorState, PageHeader, Section, Skeleton } from "../../components/ui";
-import { useAsync } from "../../hooks/useAsync";
-import { r15Client } from "../../api/r15-adapter";
-import type { Environment, ImageRequest } from "../../api/environments";
-import { copy } from "../../i18n/zh";
-import { usePortal } from "../../portal/PortalProvider";
+import { useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { RefreshCw } from 'lucide-react'
+import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Section, Skeleton } from '../../components/ui'
+import { EnvironmentRequest } from '../../components/EnvironmentRequest'
+import { useActivityRefresh } from '../../components/ActivityList'
+import { useAsync } from '../../hooks/useAsync'
+import { useMemberDirectory } from '../../hooks/useMemberDirectory'
+import { currentBuild, useOfficialImages } from '../../hooks/useOfficialImages'
+import { r15Client } from '../../api/r15-adapter'
+import type { Environment, ImageRequest, ImageRequestStatus } from '../../api/environments'
+import { copy } from '../../i18n/zh'
+import { usePortal } from '../../portal/PortalProvider'
+import { refreshPortalData } from '../../lib/refresh'
+import '../application.css'
+import './admin.css'
+
+const transitions = {
+  approve: ['批准需求', 'approved'],
+  reject: ['拒绝需求', 'rejected'],
+  building: ['记录开始构建', 'building'],
+  testing: ['记录开始测试', 'testing'],
+  failed: ['记录失败', 'failed'],
+  available: ['交付版本', 'available'],
+} as const
+
+type Action = keyof typeof transitions
+const actions: Partial<Record<ImageRequestStatus,Action[]>> = {
+  pending:['approve','reject'], reviewing:['approve','reject'], approved:['building','failed'],
+  building:['testing','failed'], testing:['available','failed'], failed:['building'],
+}
+
+function RequestDecision({ item, action, requester, current, catalog, close, reload }: {
+  item: ImageRequest
+  action: Action
+  requester: string
+  current: boolean
+  catalog: Environment[]
+  close: (message?: string)=>void
+  reload: () => void
+}) {
+  const { api } = usePortal()
+  const client = r15Client(api)
+  const [reason,setReason] = useState('')
+  const [delivery,setDelivery] = useState('')
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState<unknown>(null)
+  const lock = useRef(false)
+  const [title,expected] = transitions[action]
+  const images = useOfficialImages()
+  const base = catalog.find(env => env.environment_id === item.base_environment)
+  const choices = (base?.versions ?? []).filter(v => images.data?.some(img => currentBuild(v,img) &&
+    (!item.gpu_required || img.pool !== 'cpu')))
+  const delivering = action === 'available'
+  const validVersion = !images.error && !images.loading && choices.some(v => v.version_id === delivery)
+  const blocked = !current || busy || !reason.trim() || (delivering && !validVersion)
+
+  async function submit() {
+    if (lock.current || blocked) return
+    lock.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      const key = crypto.randomUUID()
+      const result = action === 'approve' || action === 'reject'
+        ? await client.adminReview(item.request_id,action,reason.trim(),key)
+        : await client.adminProgress(item.request_id,action,reason.trim(),delivering ? delivery : null,key)
+      if (result.request_id !== item.request_id || result.status !== expected ||
+          (delivering && result.delivered_environment_version_id !== delivery)) throw new Error('请刷新列表，核对处理结果')
+      close('已更新 ' + requester + ' 的需求')
+      refreshPortalData()
+    } catch (e) {
+      setError(e)
+      reload()
+      if (delivering) images.reload()
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+
+  return <Modal title={title} description={requester + ' · ' + (base?.name || item.base_environment)}
+    onClose={()=>{ if (!lock.current) close() }}
+    footer={<>
+      <button className="btn btn-ghost" disabled={busy} onClick={()=>close()}>取消</button>
+      <button className={'btn ' + (action==='reject' || action==='failed' ? 'btn-danger' : 'btn-primary')}
+        onClick={submit} disabled={blocked}>{busy ? '保存中…' : '确认' + title}</button>
+    </>}>
+    <div className="decision-body">
+      <p className="decision-purpose">{item.purpose}</p>
+      {!current && <Alert title="需求状态已变化" tone="warning">请返回列表重新查看。</Alert>}
+      {delivering && (images.loading ? <Skeleton lines={1}/> : images.error ? <ErrorState compact error={images.error} onRetry={images.reload}/>
+        : choices.length ? <Field label="交付版本" required>
+          <select disabled={busy} value={validVersion ? delivery : ''} onChange={e=>setDelivery(e.target.value)}>
+            <option value="">选择当前可创建的版本</option>
+            {choices.map(v=><option key={v.version_id} value={v.version_id}>{v.version_label}</option>)}
+          </select>
+        </Field> : <Alert tone="warning" title="这个基础环境还没有可交付的版本">
+          <Link to="/admin/environments">查看环境与版本</Link>
+        </Alert>)}
+      <Field label={action==='approve' || action==='reject' ? '审核意见' : '处理说明'} required>
+        <textarea value={reason} onChange={e=>setReason(e.target.value)} rows={3} maxLength={2000} disabled={busy}/>
+      </Field>
+      {error ? <ErrorState error={error} compact/> : null}
+    </div>
+  </Modal>
+}
 
 export function AdminImageRequestsPage() {
-  const { api, env } = usePortal();
-  const client = r15Client(api);
-  const state = useAsync(() => env.mode === "fixture" ? Promise.resolve({ items: [] }) : client.adminListImageRequests(), [env.mode]);
-  const catalog = useAsync(() => env.mode === "fixture" ? Promise.resolve({ items: [] }) : client.adminListEnvironments(), [env.mode]);
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [deliveries, setDeliveries] = useState<Record<string, string>>({});
-  const [error, setError] = useState<unknown>(null);
-  const reason = (id: string) => reasons[id]?.trim() ?? "";
-  const versions = (catalog.data?.items ?? []).flatMap((environment: Environment) =>
-    environment.versions.filter((version) => version.status === "published").map((version) => ({ environment, version })),
-  );
-  const act = async (requestId: string, fn: () => Promise<ImageRequest>) => {
-    if (!reason(requestId)) {
-      setError(new Error(copy.environments.reasonRequired));
-      return;
-    }
-    setError(null);
-    try { await fn(); state.reload(); } catch (failure) { setError(failure); }
-  };
-  return (
-    <>
-      <PageHeader title={copy.environments.adminTitle} description={copy.environments.adminDesc} />
-      <Alert tone="info" title={copy.environments.manualNote}>{copy.environments.manualProcess}</Alert>
-      {error instanceof Error ? <p className="field-error" role="alert">{error.message}</p> : error ? <ErrorState error={error} compact /> : null}
-      <Section title={copy.environments.adminListTitle} description={copy.environments.adminListDesc}>
-        {state.loading ? <Skeleton lines={4} /> : null}
-        {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-        {state.data?.items.length === 0 ? <EmptyState title={copy.environments.adminEmpty} hint={copy.environments.adminEmptyHint} /> : null}
-        {state.data?.items.map((request) => (
-          <article className="node-card" key={request.request_id}>
-            <header className="node-head"><div><h3>{request.purpose}</h3><p className="muted small">{request.status} · {request.base_environment || "—"}</p></div></header>
-            <p className="muted small">{request.packages.map((pkg) => `${pkg.name} ${pkg.version ?? ""}`).join(" · ")}</p>
-            <label className="field">
-              <span className="field-label">{copy.environments.reviewReason} *</span>
-              <input value={reasons[request.request_id] ?? ""} onChange={(event) => setReasons((prev) => ({ ...prev, [request.request_id]: event.target.value }))} maxLength={2000} />
-            </label>
-            <div className="form-actions">
-              {request.status === "pending" || request.status === "reviewing" ? (
-                <>
-                  <button type="button" className="btn btn-small btn-primary" onClick={() => act(request.request_id, () => client.adminReview(request.request_id, "approve", reason(request.request_id), crypto.randomUUID()))}>{copy.environments.approve}</button>
-                  <button type="button" className="btn btn-small btn-secondary" onClick={() => act(request.request_id, () => client.adminReview(request.request_id, "reject", reason(request.request_id), crypto.randomUUID()))}>{copy.environments.reject}</button>
-                </>
-              ) : null}
-              {request.status === "approved" ? <button type="button" className="btn btn-small" onClick={() => act(request.request_id, () => client.adminProgress(request.request_id, "building", reason(request.request_id), null, crypto.randomUUID()))}>{copy.environments.startBuild}</button> : null}
-              {request.status === "building" ? <button type="button" className="btn btn-small" onClick={() => act(request.request_id, () => client.adminProgress(request.request_id, "testing", reason(request.request_id), null, crypto.randomUUID()))}>{copy.environments.startTest}</button> : null}
-              {request.status === "testing" ? (
-                <>
-                  <select value={deliveries[request.request_id] ?? ""} onChange={(event) => setDeliveries((prev) => ({ ...prev, [request.request_id]: event.target.value }))}>
-                    <option value="">{copy.environments.selectVersion}</option>
-                    {versions.filter(({ environment }) => environment.environment_id === request.base_environment).map(({ environment, version }) => (
-                      <option key={version.version_id} value={version.version_id}>{environment.name} / {version.version_label}</option>
-                    ))}
-                  </select>
-                  <button type="button" className="btn btn-small btn-primary" disabled={!deliveries[request.request_id]} onClick={() => act(request.request_id, () => client.adminProgress(request.request_id, "available", reason(request.request_id), deliveries[request.request_id], crypto.randomUUID()))}>{copy.environments.markAvailable}</button>
-                </>
-              ) : null}
-              {request.status === "testing" && versions.length === 0 ? <span className="muted small">{copy.environments.noPublishedVersions}</span> : null}
-            </div>
-          </article>
-        ))}
-      </Section>
-    </>
-  );
+  const { api, env, me } = usePortal()
+  const client = r15Client(api)
+  const owner = me?.subject.coder_user_id
+  const members = useMemberDirectory()
+  const state = useAsync(async () => env.mode === 'fixture' ? {items:[] as ImageRequest[]} : client.adminListImageRequests(),
+    [api,env.mode,owner],owner)
+  const catalog = useAsync(async () => env.mode === 'fixture' ? {items:[] as Environment[]} : client.adminListEnvironments(),
+    [api,env.mode,owner],owner)
+  const [target,setTarget] = useState<{item:ImageRequest; action:Action}>()
+  const [notice,setNotice] = useState('')
+  useActivityRefresh(state.reload)
+  useActivityRefresh(catalog.reload)
+  const list = state.error ? [] : state.data?.items ?? []
+  const versions = catalog.error ? [] : catalog.data?.items ?? []
+  const active = list.filter(item=>actions[item.status])
+  const done = list.filter(item=>!actions[item.status])
+  function row(item:ImageRequest) {
+    return <EnvironmentRequest key={item.request_id} item={item} catalog={versions} requester={members.label(item.requester_id)}
+      actions={actions[item.status] && <div className="review-actions">
+        {actions[item.status]?.map((action,index) => <button type="button" key={action}
+          className={'btn btn-small ' + (index ? 'btn-ghost' : 'btn-primary')}
+          onClick={()=>{setNotice(''); setTarget({item,action})}}>
+          {item.status === 'failed' ? '记录重新构建' : transitions[action][0]}
+        </button>)}
+      </div>} />
+  }
+  return <>
+    <PageHeader title={copy.environments.adminTitle} actions={
+      <button type="button" className="btn btn-ghost" onClick={refreshPortalData}><RefreshCw/>刷新</button>}/>
+    {notice && <Alert tone="success" title={notice}/>}
+    {catalog.error ? <ErrorState error={catalog.error} onRetry={catalog.reload} compact/> : null}
+    <Section title="待处理" actions={<Link to="/admin/environments">环境与版本</Link>}>
+      {state.loading && !state.data && <Skeleton lines={3}/>}
+      {state.error ? <ErrorState error={state.error} onRetry={state.reload}/>
+        : state.data && !active.length ? <EmptyState title={copy.environments.adminEmpty}/> : active.map(row)}
+    </Section>
+    {done.length > 0 && <Section title="已结束">{done.map(row)}</Section>}
+    {target && <RequestDecision item={target.item} action={target.action} catalog={versions}
+      requester={members.label(target.item.requester_id)}
+      current={active.some(r=>r.request_id===target.item.request_id && r.status===target.item.status && r.updated_at===target.item.updated_at)}
+      close={message=>{ setTarget(undefined); if (message) setNotice(message) }} reload={state.reload} />}
+  </>
 }

@@ -6,7 +6,7 @@ import { usePortal } from '../portal/PortalProvider'
 import { r15Client } from '../api/r15-adapter'
 import { copy } from '../i18n/zh'
 import { formatDateTime } from '../lib/format'
-import { currentBuild, tools, useOfficialImages } from './EnvironmentsPage'
+import { currentBuild, tools, useOfficialImages } from '../hooks/useOfficialImages'
 import { environmentLaunch } from '../lib/workspace_catalog'
 
 const statuses = { draft:'草稿', testing:'测试中', published:'已发布', deprecated:'已停用', revoked:'已撤回' }

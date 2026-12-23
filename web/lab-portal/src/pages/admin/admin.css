@@ -161,3 +161,7 @@
   .decision-row > div { grid-column:1/-1; }
   .decision-time { font-size:13px; }
 }
+
+.review-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:4px; }
+.env-request-item details { font-size:14px; color:var(--secondary); }
+.env-request-item summary { cursor:pointer; }

@@ -14,9 +14,10 @@ export function EnvironmentRequestStatus({status}:{status:ImageRequestStatus}) {
   return <Pill tone={tone}>{title}</Pill>
 }
 
-export function EnvironmentRequest({item, catalog, actions}: {
+export function EnvironmentRequest({item, catalog, actions, requester}: {
   item:ImageRequest
   catalog:Environment[]
+  requester?:string
   actions?:React.ReactNode
 }) {
   const name = catalog.find(env => env.environment_id === item.base_environment)?.name
@@ -26,12 +27,16 @@ export function EnvironmentRequest({item, catalog, actions}: {
   const [purpose,...notes] = item.purpose.split('\n')
   return <article className="env-request-item">
     <header><h3>{purpose}</h3><EnvironmentRequestStatus status={item.status} /></header>
-    <p className="muted small">{[base,item.gpu_required && 'GPU',item.nvcc_required && 'nvcc',
+    <p className="muted small">{[requester,base,item.gpu_required && 'GPU',item.nvcc_required && 'nvcc',
       item.created_at && formatDateTime(item.created_at)].filter(Boolean).join(' · ')}</p>
     {notes.length > 0 && <p>{notes.join('\n').trim()}</p>}
     {item.packages?.length > 0 && <ul>
       {item.packages.map((pkg,index) => <li key={index}>{pkg.name}{pkg.version && ' ' + pkg.version}</li>)}
     </ul>}
+    {!!item.reference_urls?.length && <details>
+      <summary>参考资料 · {item.reference_urls.length}</summary>
+      {item.reference_urls.map((url,index) => <p key={index}>{url}</p>)}
+    </details>}
     {item.admin_reason && <p>审核意见　{item.admin_reason}</p>}
     {item.status === 'available' && <Link to={delivery ? '/environments/'+encodeURIComponent(delivery.env.environment_id) : '/environments'}>
       {delivery ? delivery.env.name + ' · ' + delivery.version.version_label : '查看环境目录'}</Link>}
