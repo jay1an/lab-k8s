@@ -13,8 +13,9 @@ import grants
 from grants import daily,svc
 from services import k,require,runtime,ns
 
-revision='853bcdd2bca31e66473ccfc92abb1cec0a363c7c'
-digest='fee7473dd3bdb19370d4b6bfd5dd5b8efe22345b9859f091c7b60a66f9af075f'
+revision='f8dd685d67d41fb24120a7e038313432d6d6b66c'
+digest='2422bcf655d0887c17bba3495be420b780d0f1babd28a61155c995217836e501'
+prior_grace='fee7473dd3bdb19370d4b6bfd5dd5b8efe22345b9859f091c7b60a66f9af075f'
 previous=daily.digests[runtime]
 image='lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76'
 flag='LAB_RUNTIME_HOME_GRACE_OWNERS'
@@ -98,19 +99,26 @@ def main(mode):
     owners=scope(current)
     if mode=='verify':
         return verify(owners)
-    bundle,before,after,installed=svc.prepare(runtime,revision,previous=previous,digest=digest)
+    prior=current['metadata']['annotations'].get(svc.versionKey)
+    bundle,before,after,installed=svc.prepare(runtime,revision,previous=prior_grace if prior==prior_grace else previous,digest=digest)
     require(current==before and before['spec']['containers'][0]['env']==after['spec']['containers'][0]['env'],'unexpected configuration change')
-    require(installed==digest or owners==[],'existing scope')
+    require(installed in (digest,prior_grace) or owners==[],'existing scope')
     wanted={'expand':members,'disable':[]}.get(mode,pilot)
+    if mode=='upgrade':
+        require(owners==members and installed in (prior_grace,digest),'missing active grace deployment')
+    if mode in ('check','stage','upgrade') and owners:
+        wanted=owners
     if installed==digest and wanted==owners:
         return verify(owners)
     require(mode!='expand' or (owners==pilot and installed==digest),'QA pilot required first')
-    require(mode=='disable' or owners!=members,'use disable to turn off')
+    require(mode=='disable' or owners!=members or wanted==owners,'use disable to turn off')
     c,=after['spec']['containers']
     c['env']=[x for x in c['env'] if x['name']!=flag]
     if wanted:
         c['env'].append(dict(name=flag,value=','.join(wanted)))
     require(scope(after)==wanted,'target scope')
+    if mode=='upgrade':
+        require(c['env']==before['spec']['containers'][0]['env'],'upgrade must preserve all settings')
     if installed==digest:
         # Later changes affect only the allowlist and leave the binary in place.
         after=copy.deepcopy(before)
@@ -139,5 +147,5 @@ def main(mode):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('mode',choices=['check','stage','pilot','expand','disable','verify'])
+    parser.add_argument('mode',choices=['check','stage','pilot','expand','upgrade','disable','verify'])
     main(parser.parse_args().mode)
