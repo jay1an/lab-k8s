@@ -1,7 +1,7 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const load = require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
-const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens} = JSON.parse(fs.readFileSync(0,'utf8'))
+const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens,scale} = JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
 const student={home:'',work:'workspaces',new:'workspaces/new',env:'environments',resources:'resources',storage:'storage',
   requests:'requests',apply:'requests/new?pool=gpu-standard',grants:'grants',guide:'guide',image:'environments/request'}
@@ -16,7 +16,7 @@ async function run(){
     args:['--disable-http2','--host-resolver-rules=MAP coder.lab.apple1ab.site 192.168.1.206','--no-proxy-server','--disable-quic',
       ...chrome.args.filter(a=>!/insecure|disable-web-security|ignore-certificate/.test(a))]})
   try{
-    const ctx=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',timezoneId:'Asia/Shanghai',
+    const ctx=await browser.newContext({serviceWorkers:'block',deviceScaleFactor:scale||1,locale:'zh-CN',timezoneId:'Asia/Shanghai',
       reducedMotion:'reduce',colorScheme:dark?'dark':'light'})
     await ctx.addCookies(cookies)
     const failures=[]
@@ -37,9 +37,9 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
@@ -54,6 +54,35 @@ async function run(){
             await page.locator('main .desk-grid').waitFor()
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
+        }
+        if(key==='grantfilters'||key==='requestdetail'){
+          assert.equal(user,'b')
+          const rows=page.locator('.activity-list article')
+          assert.equal(await rows.count(),4)
+          const filter=async(name,count)=>{
+            const btn=page.getByRole('button',{name,exact:true})
+            await btn.click()
+            await page.locator('section.activity-list').waitFor()
+            assert.equal(await btn.getAttribute('aria-pressed'),'true')
+            assert.equal(await rows.count(),count)
+            for(const pill of await rows.locator('.pill').allTextContents())assert.equal(pill,name)
+          }
+          if(key==='grantfilters'){
+            await filter('生效中',0)
+            await filter('已撤销',1)
+            await filter('已过期',3)
+            await rows.first().getByRole('link',{name:'查看申请'}).click()
+          }else{
+            await filter('待审批',0)
+            await filter('已批准',4)
+            await rows.first().getByRole('link').click()
+          }
+          await page.getByRole('heading',{name:'申请详情',exact:true}).waitFor()
+          await page.getByRole('heading',{name:'临时授权',exact:true}).waitFor()
+          assert.deepEqual(await page.locator('.activity-detail .pill').allTextContents(),['已批准','已过期'])
+          assert.equal(await page.getByRole('button',{name:'撤回申请'}).count(),0)
+          assert.equal(await page.locator('.activity-detail details[open]').count(),0)
+          console.log('PASS '+key+' historical approval and expired grant')
         }
         if(key==='device') {
           const cards=page.locator('.machine-list article')

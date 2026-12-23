@@ -1,10 +1,13 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAsync } from '../hooks/useAsync'
+import { ChevronRight, Cpu, Gpu } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
-import { RequestTable } from '../components/tables'
-import { ErrorState, PageHeader, Section, Skeleton } from '../components/ui'
-import type { RequestStatus } from '../api/types'
+import { requestTone } from '../components/tables'
+import { Pill } from '../components/ui'
+import { ActivityList } from '../components/ActivityList'
+import { formatSpec } from '../api/client'
+import { requestTierView, tierLabel } from '../lib/gpu_display'
+import { formatDateTime, formatDuration, requestStatusLabel } from '../lib/format'
+import type { AccessRequest, RequestStatus } from '../api/types'
 import { copy } from '../i18n/zh'
 
 const FILTERS: Array<{ label: string; value: RequestStatus | 'ALL' }> = [
@@ -16,51 +19,26 @@ const FILTERS: Array<{ label: string; value: RequestStatus | 'ALL' }> = [
   { label: copy.requests.filterExpired, value: 'EXPIRED' },
 ]
 
+function RequestRow({item}: {item: AccessRequest}) {
+  const tier = requestTierView(item)
+  return <Link to={'/requests/' + item.id} className="activity-row">
+    <span className="desk-glyph">{!(item.spec.gpu_standard + item.spec.gpu_premium) ? <Cpu/> : <Gpu/>}</span>
+    <div className="activity-main">
+      <h2>{tier ? tierLabel(tier) : formatSpec(item.spec)}<span>{formatDuration(item.duration_seconds)}</span></h2>
+      {item.reason && <p>{item.reason}</p>}
+    </div>
+    <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time>
+    <Pill tone={requestTone(item.status)}>{requestStatusLabel(item.status)}</Pill>
+    <ChevronRight />
+  </Link>
+}
+
 export function RequestsPage() {
-  const { api } = usePortal()
-  const [filter, setFilter] = useState<RequestStatus | 'ALL'>('ALL')
-  const state = useAsync(
-    () => api.listMyRequests({ status: filter === 'ALL' ? undefined : [filter], limit: 100 }),
-    [api, filter],
-  )
-
-  return (
-    <>
-      <PageHeader
-        title={copy.requests.title}
-        description={copy.requests.subtitle}
-        actions={
-          <Link className="btn btn-primary" to="/requests/new">
-            {copy.requests.new}
-          </Link>
-        }
-      />
-
-      <div className="filter-row" role="group" aria-label="按状态筛选申请">
-        {FILTERS.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            className={`chip${filter === item.value ? ' chip-active' : ''}`}
-            aria-pressed={filter === item.value}
-            onClick={() => setFilter(item.value)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      <Section title={copy.requests.listTitle} description={copy.requests.listDesc}>
-        {state.loading ? <Skeleton lines={4} /> : null}
-        {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-        {state.data ? (
-          <RequestTable
-            items={state.data.items}
-            empty={filter === 'ALL' ? copy.requests.empty : `没有${FILTERS.find((item) => item.value === filter)?.label ?? ''}的申请。`}
-            emptyHint={filter === 'ALL' ? copy.requests.emptyHint : undefined}
-          />
-        ) : null}
-      </Section>
-    </>
-  )
+  const { api, me } = usePortal()
+  return <ActivityList<AccessRequest, RequestStatus> key={me?.subject.coder_user_id}
+    title={copy.requests.title} action={copy.requests.new} filters={FILTERS} group="按状态筛选申请"
+    empty="还没有资源申请"
+    load={(status,cursor)=>api.listMyRequests({status:status ? [status] : undefined, cursor, limit:12})}
+    matches={(item,status)=>item.status === status}
+    row={item=><RequestRow item={item}/>} />
 }

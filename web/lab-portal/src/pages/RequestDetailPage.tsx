@@ -1,167 +1,137 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatSpec } from '../api/client'
 import { gpuRequestLabel, requestGPUType } from '../api/gpu'
 import { requestTierView, tierLabel } from '../lib/gpu_display'
 import { useGPUTypes } from '../hooks/useGPUTypes'
 import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
-import { requestTone } from '../components/tables'
-import { Alert, ErrorState, Field, Modal, PageHeader, Pill, Section, Skeleton } from '../components/ui'
-import { formatDateTime, formatDuration, poolLabel, requestStatusLabel } from '../lib/format'
+import { grantTone, requestTone } from '../components/tables'
+import { useActivityRefresh } from '../components/ActivityList'
+import { ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
+import { formatDateTime, formatDuration, grantStateLabel, requestStatusLabel } from '../lib/format'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
 
+const labels = copy.requestDetail
+
 export function RequestDetailPage() {
-  const { requestId } = useParams<{ requestId: string }>()
-  const { api } = usePortal()
+  const { requestId = '' } = useParams<{ requestId: string }>()
+  const { me } = usePortal()
+  return <RequestDetail key={JSON.stringify([me?.subject.coder_user_id,requestId])} id={requestId} />
+}
+
+function RequestDetail({ id }: { id: string }) {
+  const { api, me } = usePortal()
+  const fromGrants = useLocation().state?.fromGrants === true
+  const owner = me?.subject.coder_user_id
   const gpuTypes = useGPUTypes()
-  const state = useAsync(() => api.getRequest(requestId ?? ''), [api, requestId])
+  const state = useAsync(async () => {
+    const request = await api.getRequest(id)
+    if (!owner || request.subject_id !== owner || request.id !== id) throw new Error('无法确认当前用户的申请')
+    // Approval is historical. The related grant may have expired or been revoked since.
+    const current = request.grant_id ? await api.getMe() : null
+    const access = current && current.subject.coder_user_id === owner
+      ? current.grants.find(g => g.subject_id === owner && g.id === request.grant_id && g.request_id === request.id) : undefined
+    return { request, access }
+  }, [api, owner, id])
+  useActivityRefresh(state.reload)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const [withdrawn, setWithdrawn] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const attempt = useRef<{ reason: string; key: string }>()
+  const inFlight = useRef(false)
 
+  const request = !state.error ? state.data?.request : undefined
+  const access = state.data?.access
+  const pending = request?.status === 'PENDING' && !withdrawn
+  const tier = request && requestTierView(request)
+  const gpu = request && requestGPUType(request)
   const cancel = async () => {
-    if (!state.data) return
+    if (!pending || inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setError(null)
     try {
-      await api.cancelRequest(state.data.id, reason, crypto.randomUUID())
-      refreshPortalData()
+      const message = reason.trim()
+      if (attempt.current?.reason !== message) attempt.current = { reason: message, key: crypto.randomUUID() }
+      const result = await api.cancelRequest(id, message, attempt.current.key)
+      if (result.id !== id || result.subject_id !== owner || result.status !== 'CANCELLED') {
+        throw new Error('未能确认申请已撤回')
+      }
+      setWithdrawn(true)
       setCancelOpen(false)
-      setReason('')
+      refreshPortalData()
+    } catch (failure) {
+      setError(failure)
       state.reload()
-    } catch (reason) {
-      setError(reason)
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
 
-  return (
-    <>
-      <PageHeader
-        title={copy.requestDetail.title}
-        description={copy.requestDetail.subtitle}
-        actions={
-          <Link className="btn btn-ghost" to="/requests">
-            {copy.common.backToRequests}
-          </Link>
-        }
-      />
-
-      {state.loading ? <Skeleton lines={5} /> : null}
-      {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-
-      {state.data ? (
-        <>
-          <Section
-            title={copy.requestDetail.requestTitle(`${state.data.id.slice(0, 8)}…`)}
-            actions={<Pill tone={requestTone(state.data.status)}>{requestStatusLabel(state.data.status)}</Pill>}
-          >
-            <dl className="definitions definitions-wide">
-              <div className="definition">
-                <dt>{copy.requestDetail.pool}</dt>
-                <dd>{poolLabel(state.data.pool)}</dd>
-              </div>
-              <div className="definition">
-                <dt>{copy.requestDetail.spec}</dt>
-                <dd>{requestTierView(state.data) ? <>{tierLabel(requestTierView(state.data)!)}<div className="cell-sub">型号在创建时选择</div></> : formatSpec(state.data.spec)}</dd>
-              </div>
-              {state.data.spec.gpu_standard + state.data.spec.gpu_premium > 0 ? (
-                <div className="definition">
-                  <dt>GPU 型号</dt>
-                  <dd>{gpuRequestLabel(requestGPUType(state.data), state.data.spec.gpu_standard + state.data.spec.gpu_premium, gpuTypes.get(requestGPUType(state.data) ?? ''))}</dd>
-                </div>
-              ) : null}
-              <div className="definition">
-                <dt>{copy.requestDetail.duration}</dt>
-                <dd>{formatDuration(state.data.duration_seconds)}</dd>
-              </div>
-              <div className="definition">
-                <dt>{copy.requestDetail.submitted}</dt>
-                <dd>{formatDateTime(state.data.created_at)}</dd>
-              </div>
-              <div className="definition">
-                <dt>{copy.requestDetail.updated}</dt>
-                <dd>{formatDateTime(state.data.updated_at)}</dd>
-              </div>
-              <div className="definition">
-                <dt>{copy.requestDetail.workspace}</dt>
-                <dd>{state.data.workspace_id ? <span className="mono">{state.data.workspace_id}</span> : copy.requestDetail.notBound}</dd>
-              </div>
-              <div className="definition definition-full">
-                <dt>{copy.requestDetail.purpose}</dt>
-                <dd>{state.data.reason || '—'}</dd>
-              </div>
-            </dl>
-          </Section>
-
-          {state.data.decision ? (
-            <Section title={copy.requestDetail.decisionTitle}>
-              <dl className="definitions">
-                <div className="definition">
-                  <dt>{copy.requestDetail.decision}</dt>
-                  <dd>{requestStatusLabel(state.data.status)}</dd>
-                </div>
-                <div className="definition">
-                  <dt>{copy.requestDetail.decidedAt}</dt>
-                  <dd>{formatDateTime(state.data.decision.decided_at)}</dd>
-                </div>
-                <div className="definition definition-full">
-                  <dt>{copy.requestDetail.reason}</dt>
-                  <dd>{state.data.decision.reason || '—'}</dd>
-                </div>
-              </dl>
-            </Section>
-          ) : null}
-
-          <Section title={copy.requestDetail.accessTitle} description={copy.requestDetail.accessDesc}>
-            {state.data.grant_id ? (
-              <Alert tone="info" title={copy.requestDetail.grantIssued}>
-                {copy.requestDetail.grantIssuedBody}（{copy.grants.colGrant} <span className="mono">{state.data.grant_id}</span>）
-              </Alert>
-            ) : (
-              <p className="muted">{copy.requestDetail.noGrant}</p>
-            )}
-            <p className="quota-footnote">{copy.requestDetail.expiryNote}</p>
-          </Section>
-
-          {state.data.status === 'PENDING' ? (
-            <Section title={copy.requestDetail.withdrawTitle} description={copy.requestDetail.withdrawDesc}>
-              {error ? <ErrorState error={error} compact /> : null}
-              <div className="form-actions">
-                <button type="button" className="btn btn-danger" onClick={() => setCancelOpen(true)}>
-                  {copy.requestDetail.withdraw}
-                </button>
-              </div>
-            </Section>
-          ) : null}
-
-          {cancelOpen ? (
-            <Modal
-              title={copy.requestDetail.withdrawConfirmTitle}
-              description={copy.requestDetail.withdrawConfirmBody}
-              onClose={() => setCancelOpen(false)}
-              footer={
-                <>
-                  <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)} disabled={busy}>
-                    {copy.requestDetail.keepPending}
-                  </button>
-                  <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy}>
-                    {busy ? copy.requestDetail.withdrawing : copy.requestDetail.withdraw}
-                  </button>
-                </>
-              }
-            >
-              <Field label={copy.requestDetail.withdrawReason} hint={copy.requestDetail.withdrawReasonHint}>
-                <textarea rows={3} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
-              </Field>
-            </Modal>
-          ) : null}
-        </>
-      ) : null}
-    </>
-  )
+  return <div className="desk activity-detail">
+    <Link className="activity-back" to={fromGrants ? '/grants' : '/requests'}>
+      <ChevronLeft />{fromGrants ? copy.grants.title : copy.requests.title}
+    </Link>
+    <PageHeader title={labels.title}
+      actions={pending && <button className="btn btn-secondary" onClick={() => setCancelOpen(true)}>{labels.withdraw}</button>} />
+    {!state.data && state.loading && <Skeleton lines={5} />}
+    {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
+    {request && <section className="desk-panel">
+      <header>
+        <h2>{tier ? tierLabel(tier) : formatSpec(request.spec)}</h2>
+        <Pill tone={requestTone(withdrawn ? 'CANCELLED' : request.status)}>
+          {withdrawn ? labels.withdrawn : requestStatusLabel(request.status)}
+        </Pill>
+      </header>
+      <dl>
+        {gpu && <div><dt>GPU 型号</dt><dd>{gpuRequestLabel(gpu,
+          request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(gpu))}</dd></div>}
+        <div><dt>{labels.duration}</dt><dd>{formatDuration(request.duration_seconds)}</dd></div>
+        <div><dt>{labels.submitted}</dt><dd>{formatDateTime(request.created_at)}</dd></div>
+        {request.workspace_id && <div><dt>{labels.workspace}</dt><dd>
+          <Link to={'/workspaces?selected=' + request.workspace_id}>查看工作区</Link>
+        </dd></div>}
+        <div><dt>{labels.purpose}</dt><dd>{request.reason || '—'}</dd></div>
+        {request.decision && <>
+          <div><dt>{request.status === 'CANCELLED' ? '撤回时间' : '审批时间'}</dt><dd>{formatDateTime(request.decision.decided_at)}</dd></div>
+          {request.decision.reason && <div><dt>{request.status === 'CANCELLED' ? '撤回说明' : '审批意见'}</dt><dd>{request.decision.reason}</dd></div>}
+        </>}
+      </dl>
+      {request.grant_id && <>
+        <header className="activity-access">
+          <h2>临时授权</h2>
+          <Link to="/grants">我的授权<ChevronRight /></Link>
+        </header>
+        {access ? <dl>
+          <div><dt>当前状态</dt><dd><Pill tone={grantTone(access.state)}>{grantStateLabel(access.state)}</Pill></dd></div>
+          <div><dt>有效期</dt><dd>{formatDateTime(access.valid_from)} 至 {formatDateTime(access.valid_until)}</dd></div>
+          {access.state === 'REVOKED' && access.revoke_reason && <div><dt>撤销原因</dt><dd>{access.revoke_reason}</dd></div>}
+        </dl> : <p className="muted">当前授权状态暂不可用</p>}
+      </>}
+      <details><summary>记录信息</summary>
+        <dl>
+          <div><dt>申请编号</dt><dd>{request.id}</dd></div>
+          {request.grant_id && <div><dt>授权编号</dt><dd>{request.grant_id}</dd></div>}
+          <div><dt>{labels.updated}</dt><dd>{formatDateTime(request.updated_at)}</dd></div>
+        </dl>
+      </details>
+    </section>}
+    {cancelOpen && pending && <Modal title={labels.withdrawConfirmTitle} description={labels.withdrawConfirmBody}
+      onClose={() => { if (!busy) setCancelOpen(false) }}
+      footer={<>
+        <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)} disabled={busy}>{labels.keepPending}</button>
+        <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy}>{busy ? labels.withdrawing : labels.withdraw}</button>
+      </>}>
+      <Field label={labels.withdrawReason} hint={labels.withdrawReasonHint}>
+        <textarea rows={3} maxLength={500} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} />
+      </Field>
+      {error ? <ErrorState error={error} compact /> : null}
+    </Modal>}
+  </div>
 }

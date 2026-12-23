@@ -35,6 +35,7 @@ if __name__=='__main__':
     parser.add_argument('--pages',nargs='+')
     parser.add_argument('--label',default='live')
     parser.add_argument('--dark',action='store_true')
+    parser.add_argument('--scale',type=float,choices=[.6,.75,1],default=1)
     parser.add_argument('--strict',action='store_true')
     parser.add_argument('--viewport',action='store_true')
     parser.add_argument('--no-screens',action='store_true')
