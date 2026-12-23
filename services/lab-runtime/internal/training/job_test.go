@@ -153,7 +153,7 @@ func (b *broker) ReportTraining(_ context.Context, _ string, r Report) (Plan, er
 func TestTrainingRestartAndRetirement(t *testing.T) {
 	b := &broker{p: plan()}
 	var job, pod obj
-	var created, deleted int
+	var created, deleted, patched int
 	var incomplete bool
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
@@ -183,6 +183,16 @@ func TestTrainingRestartAndRetirement(t *testing.T) {
 				}
 				created++
 			case "PATCH":
+				patched++
+				if patched == 1 {
+					metadata(job)["resourceVersion"] = "124"
+					w.WriteHeader(http.StatusConflict)
+					return
+				}
+				var patch obj
+				if err := json.NewDecoder(r.Body).Decode(&patch); err != nil || metadata(patch)["resourceVersion"] != "124" || UID(patch) != testJob {
+					t.Error("stale or unbound Job patch")
+				}
 				if b.p.JobUID != testJob {
 					t.Error("unbound start")
 				}
@@ -228,7 +238,7 @@ func TestTrainingRestartAndRetirement(t *testing.T) {
 	}
 	must()
 	must()
-	if created != 1 {
+	if created != 1 || patched != 2 || suspended(job) {
 		t.Fatal("duplicate Job")
 	}
 	pod = fixturePod(b.p)
@@ -252,5 +262,51 @@ func TestTrainingRestartAndRetirement(t *testing.T) {
 	must()
 	if !reflect.DeepEqual(b.events, []string{"bound", "running", "completed", "retired"}) {
 		t.Fatal(b.events)
+	}
+}
+
+func TestTrainingLogContract(t *testing.T) {
+	p := plan()
+	p.JobUID, p.PodUID = testJob, testPod
+	pod := fixturePod(p)
+	other := fixturePod(p)
+	metadata(other)["uid"] = testPVC
+	for _, tc := range []struct {
+		name       string
+		readback   obj
+		code       int
+		text, want string
+	}{
+		{"success", pod, 200, "\x1b[1m训练\x1b[0m loss\t1.0\u202e\n", "训练 loss\t1.0\n"},
+		{"partial rune", pod, 200, "a\xe5\xae", "a"},
+		{"new identity", other, 200, "stale content", ""},
+		{"failure", pod, 403, "server error", ""},
+		{"generous proxy", pod, 200, strings.Repeat("x", 12289), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/log") {
+					q := r.URL.Query()
+					if r.Header.Get("Accept") != "*/*" || q.Get("container") != "task" || q.Get("tailLines") != "100" || q.Get("limitBytes") != "12288" {
+						t.Error("unbounded or unsupported log request")
+						w.WriteHeader(406)
+						return
+					}
+					w.WriteHeader(tc.code)
+					io.WriteString(w, tc.text)
+					return
+				}
+				json.NewEncoder(w).Encode(tc.readback)
+			}))
+			defer api.Close()
+			client, err := kube.New(api.URL, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := Controller{Kube: client}
+			if got := c.tail(context.Background(), p, pod); got != tc.want {
+				t.Fatalf("unexpected log length %d", len(got))
+			}
+		})
 	}
 }

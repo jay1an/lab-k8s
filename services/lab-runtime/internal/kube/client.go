@@ -137,7 +137,9 @@ func (c *Client) do(ctx context.Context, method, path, contentType string, body 
 		return 0, nil, err
 	}
 	if strings.Contains(path, "/log?container=task&") {
-		req.Header.Set("Accept", "text/plain")
+		// Kubernetes negotiates the logs endpoint before returning the
+		// stream. A plain-text-only Accept header returns 406 on our API.
+		req.Header.Set("Accept", "*/*")
 	} else {
 		req.Header.Set("Accept", "application/json")
 	}

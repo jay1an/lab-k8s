@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/project"
@@ -120,7 +119,7 @@ var ansi = regexp.MustCompile("\\x1b\\[[0-9;?]*[ -/]*[@-~]")
 func (c *Controller) tail(ctx context.Context, p Plan, pod obj) string {
 	name := str(metadata(pod), "name")
 	raw, err := c.Kube.TrainingLog(ctx, Namespace(p), name)
-	if err != nil || !utf8.ValidString(raw) {
+	if err != nil || raw == "" {
 		return ""
 	}
 	live, found, err := c.Kube.GetObject(ctx, project.PodResource, Namespace(p), name)
@@ -135,7 +134,7 @@ func (c *Controller) tail(ctx context.Context, p Plan, pod obj) string {
 			return -1
 		}
 		return r
-	}, ansi.ReplaceAllString(raw, ""))
+	}, ansi.ReplaceAllString(strings.ToValidUTF8(raw, ""), ""))
 }
 
 func (c *Controller) step(ctx context.Context, p Plan) error {
@@ -223,11 +222,27 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 		if err := CheckHome(ctx, c.Kube, p); err != nil {
 			return err
 		}
-		patch := obj{"metadata": obj{"uid": p.JobUID, "resourceVersion": metadata(job)["resourceVersion"]}, "spec": obj{"suspend": false}}
-		if _, err := c.Kube.PatchObject(ctx, project.JobResource, ns, name, patch); err != nil {
-			return fmt.Errorf("Job start not confirmed")
+		// Publishing the initial Suspended status can race the first
+		// optimistic patch. Reload and attest the same Job before retrying.
+		for attempt := 0; attempt < 2; attempt++ {
+			patch := obj{"metadata": obj{"uid": p.JobUID, "resourceVersion": metadata(job)["resourceVersion"]}, "spec": obj{"suspend": false}}
+			_, err := c.Kube.PatchObject(ctx, project.JobResource, ns, name, patch)
+			if err == nil {
+				return nil
+			}
+			if attempt != 0 || !kube.IsAlreadyExists(err) {
+				break
+			}
+			fresh, exists, err := c.Kube.GetObject(ctx, project.JobResource, ns, name)
+			if err != nil || !exists || metadata(fresh)["deletionTimestamp"] != nil || MatchJob(p, fresh) != nil {
+				break
+			}
+			if !suspended(fresh) {
+				return nil
+			}
+			job = fresh
 		}
-		return nil
+		return fmt.Errorf("Job start not confirmed")
 	}
 	age := time.Since(p.Deadline.Add(-time.Duration(p.Seconds) * time.Second))
 	if pod == nil {
