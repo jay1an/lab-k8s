@@ -94,9 +94,22 @@ def edit_files(student, url, app):
     student.call(files + '/mkdir', {'path': '实验记录'})
     folders = student.call(files)['items']
     folder = next(f['fileId'] for f in folders if f['path'] == '实验记录' and f['isDir'])
+    nested = '实验记录/第一轮/说明.txt'
+    sample = '一次训练'.encode()
+    student.upload(url, nested, sample)
+    child = next(f for f in student.call(files)['items'] if f['path'] == nested)
+    student.call(files + '/delete', {'fileId': folder}, status=409)
+    student.call(files + '/rename', {'fileId': folder, 'path': '实验记录/归档'}, status=400)
+    student.call(files + '/rename', {'fileId': folder, 'path': '01-论文材料'}, status=409)
+    student.call(files + '/init', {'path': nested, 'size': len(sample)}, status=409)
     student.call(files + '/rename', {'fileId': folder, 'path': '原始记录'})
     updated = student.call(files)['items']
     check(any(f['fileId'] == folder and f['path'] == '原始记录' for f in updated), 'folder rename missing')
+    key = {'fileId': child['fileId']}
+    check(any(f['fileId'] == child['fileId'] and f['path'] == '原始记录/第一轮/说明.txt' for f in updated),
+          'nested file did not move with its folder')
+    check(student.call(url + '/download', params=key, download=True) == sample, 'folder rename changed content')
+    student.call(files + '/delete', key)
     student.call(files + '/delete', {'fileId': folder})
 
     content = b'run,accuracy\n1,0.95\n'
@@ -124,7 +137,7 @@ def edit_files(student, url, app):
     student.call(files + '/delete', file_id)
     check(not any(f['path'] in ('experiment.csv', 'partial.csv', '原始记录') for f in student.call(files)['items']),
           'draft cleanup incomplete')
-    print('PASS directory creation, rename, cancel, Files import, download and removal')
+    print('PASS nested move, duplicate and nonempty folder checks, cancel, Files import, download and removal')
 
 
 def verify_exports(app, paper, admin, student, peer):

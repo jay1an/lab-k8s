@@ -27,6 +27,32 @@ trait ManagesMaterials
         return $path;
     }
 
+    private function material(array $files, string $id): ?array
+    {
+        foreach ($files as $entry) {
+            if ($entry['fileId'] === $id) {
+                return $entry;
+            }
+        }
+        return null;
+    }
+
+    // A directory can also exist implicitly after a file-tree upload.
+    private function pathInUse(array $files, string $path): bool
+    {
+        foreach ($files as $entry) {
+            $existing = $entry['path'];
+            if (
+                $existing === $path
+                || str_starts_with($existing, $path . '/')
+                || (!($entry['isDir'] ?? false) && str_starts_with($path, $existing . '/'))
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     #[NoAdminRequired]
     #[NoCSRFRequired]
     public function files(string $id): JSONResponse
@@ -70,25 +96,22 @@ trait ManagesMaterials
         ) {
             return $this->fail('forbidden', '当前状态不可编辑文件', 403);
         }
-        return [$p, $prof];
+        return $p;
     }
 
     #[NoAdminRequired]
     public function mkdirFile(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $path = $this->cleanPath((string) $this->request->getParam('path', ''));
         if (!$path) {
             return $this->fail('validation_failed', '目录路径无效', 400);
         }
-        foreach ($p['files'] ?? [] as $f) {
-            if (($f['path'] ?? '') === $path) {
-                return $this->fail('exists', '目录已存在', 409);
-            }
+        if ($this->pathInUse($p['files'], $path)) {
+            return $this->fail('exists', '已有同名文件或目录', 409);
         }
         $p['files'][] = [
             'fileId' => bin2hex(random_bytes(8)),
@@ -107,33 +130,39 @@ trait ManagesMaterials
     #[NoAdminRequired]
     public function renameFile(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $fid = (string) $this->request->getParam('fileId', '');
         $path = $this->cleanPath((string) $this->request->getParam('path', ''));
         if (!$path) {
             return $this->fail('validation_failed', '新路径无效', 400);
         }
-        $ok = false;
-        foreach ($p['files'] as &$f) {
-            if (($f['fileId'] ?? '') === $fid) {
-                foreach ($p['files'] as $g) {
-                    if (($g['path'] ?? '') === $path && ($g['fileId'] ?? '') !== $fid) {
-                        unset($f);
-                        return $this->fail('exists', '目标路径已存在', 409);
-                    }
-                }
-                $f['path'] = $path;
-                $ok = true;
-                break;
+        $item = $this->material($p['files'], $fid);
+        if (!$item) {
+            return $this->fail('not_found', '文件不存在', 404);
+        }
+        $old = $item['path'];
+        if ($old === $path) {
+            return $this->ok(['fileId' => $fid, 'path' => $path]);
+        }
+        if ($item['isDir'] && str_starts_with($path, $old . '/')) {
+            return $this->fail('validation_failed', '不能把目录移到它自己的子目录中', 400);
+        }
+
+        // Content is keyed by fileId. Rename all path labels in one revision,
+        // preserving the ordering and the IDs of every file in this subtree.
+        $others = [];
+        foreach ($p['files'] as $i => $entry) {
+            if ($entry['fileId'] === $fid || ($item['isDir'] && str_starts_with($entry['path'], $old . '/'))) {
+                $p['files'][$i]['path'] = $path . substr($entry['path'], strlen($old));
+            } else {
+                $others[] = $entry;
             }
         }
-        unset($f);
-        if (!$ok) {
-            return $this->fail('not_found', '文件不存在', 404);
+        if ($this->pathInUse($others, $path)) {
+            return $this->fail('exists', '目标位置已有同名文件或目录', 409);
         }
         $p['revision'] = (int) $p['revision'] + 1;
         $p['updatedAt'] = gmdate('c');
@@ -145,43 +174,40 @@ trait ManagesMaterials
     #[NoAdminRequired]
     public function deleteFile(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $fid = (string) $this->request->getParam('fileId', '');
-        $found = false;
-        $next = [];
-        foreach ($p['files'] ?? [] as $f) {
-            if (($f['fileId'] ?? '') === $fid) {
-                $found = true;
-                if (!($f['isDir'] ?? false)) {
-                    @unlink($this->filesDir($id) . '/' . $f['fileId']);
-                }
-            } else {
-                $next[] = $f;
-            }
-        }
-        if (!$found) {
+        $item = $this->material($p['files'], $fid);
+        if (!$item) {
             return $this->fail('not_found', '文件不存在', 404);
         }
-        $p['files'] = $next;
+        if ($item['isDir']) {
+            foreach ($p['files'] as $entry) {
+                if (str_starts_with($entry['path'], $item['path'] . '/')) {
+                    return $this->fail('not_empty', '目录中还有材料，请先移出或删除其中的文件', 409);
+                }
+            }
+        }
+        $p['files'] = array_values(array_filter($p['files'], fn($entry) => $entry['fileId'] !== $fid));
         $p['revision'] = (int) $p['revision'] + 1;
         $p['updatedAt'] = gmdate('c');
         $this->history($p, 'delete');
         $this->savePaper($p);
+        if (!$item['isDir']) {
+            @unlink($this->filesDir($id) . '/' . $fid);
+        }
         return $this->ok(['deleted' => $fid]);
     }
 
     #[NoAdminRequired]
     public function importFile(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $nodeId = (int) $this->request->getParam('nodeId', 0);
         if ($nodeId <= 0) {
             return $this->fail('node_required', '请选择有权读取的 Nextcloud 文件', 400);
@@ -201,25 +227,33 @@ trait ManagesMaterials
             if (!$path) {
                 return $this->fail('validation_failed', '目标路径无效', 400);
             }
-            $tmp = $this->root() . '/uploads/.import-' . bin2hex(random_bytes(6));
-            @mkdir($this->root() . '/uploads', 0770, true);
-            $in = $node->fopen('rb');
-            $out = fopen($tmp, 'wb');
-            if (!$in || !$out) {
-                if (is_resource($in)) {
-                    fclose($in);
-                }
-                if (is_resource($out)) {
-                    fclose($out);
-                }
-                @unlink($tmp);
-                return $this->fail('write_failed', '文件导入失败', 503);
+            if ($this->pathInUse($p['files'], $path)) {
+                return $this->fail('exists', '已有同名文件或目录，请先改名', 409);
             }
-            stream_copy_to_stream($in, $out);
-            fclose($in);
-            fclose($out);
+            $size = $node->getSize();
         } catch (\Throwable) {
             return $this->fail('forbidden', '文件不可读', 403);
+        }
+        $tmp = $this->root() . '/uploads/.import-' . bin2hex(random_bytes(6));
+        @mkdir($this->root() . '/uploads', 0770, true);
+        $in = $out = null;
+        try {
+            $in = $node->fopen('rb');
+            $out = fopen($tmp, 'wb');
+            $written = $in && $out ? stream_copy_to_stream($in, $out) : false;
+            if ($written === false || ($size >= 0 && $written !== $size) || !fflush($out)) {
+                throw new \RuntimeException('incomplete import');
+            }
+        } catch (\Throwable) {
+            @unlink($tmp);
+            return $this->fail('write_failed', '文件未能完整导入，请重试', 503);
+        } finally {
+            if (is_resource($in)) {
+                fclose($in);
+            }
+            if (is_resource($out)) {
+                fclose($out);
+            }
         }
         return $this->storePath($p, $path, $tmp, 'import');
     }
@@ -227,14 +261,16 @@ trait ManagesMaterials
     #[NoAdminRequired]
     public function initUpload(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $path = $this->cleanPath((string) $this->request->getParam('path', ''));
         if (!$path || strlen($path) > 1024) {
             return $this->fail('validation_failed', '上传路径无效', 400);
+        }
+        if ($this->pathInUse($p['files'], $path)) {
+            return $this->fail('exists', '已有同名文件或目录，请先改名', 409);
         }
         $size = (int) $this->request->getParam('size', 0);
         if ($size < 0) {
@@ -283,11 +319,10 @@ trait ManagesMaterials
     #[NoAdminRequired]
     public function chunk(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $uploadId = (string) $this->request->getParam('uploadId', '');
         $offset = (int) $this->request->getParam('offset', -1);
         if (!preg_match('/^[a-f0-9]{32}$/', $uploadId) || $offset < 0) {
@@ -343,11 +378,10 @@ trait ManagesMaterials
     #[NoAdminRequired]
     public function complete(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $uploadId = (string) $this->request->getParam('uploadId', '');
         $f = $this->root() . '/uploads/' . $uploadId . '.json';
         $u = json_decode((string) @file_get_contents($f), true);
@@ -403,49 +437,20 @@ trait ManagesMaterials
             return $this->fail('checksum_mismatch', '上传摘要不一致', 409);
         }
         $res = $this->storePath($p, (string) $u['path'], $combined, 'complete');
-        if ($res instanceof JSONResponse && $res->getStatus() === 200) {
+        if ($res->getStatus() === 200) {
             @unlink($f);
             $this->removeTree($this->root() . '/uploads/' . $uploadId);
         }
         return $res;
     }
 
-    private function storeFile(array $p, array $prof, string $path, string $content, string $action): JSONResponse
-    {
-        foreach ($p['files'] ?? [] as $f) {
-            if (($f['path'] ?? '') === $path) {
-                return $this->fail('exists', '文件已存在', 409);
-            }
-        }
-        $fid = bin2hex(random_bytes(8));
-        @mkdir($this->filesDir($p['id']), 0770, true);
-        $dst = $this->filesDir($p['id']) . '/' . $fid;
-        if (file_put_contents($dst, $content, LOCK_EX) === false) {
-            return $this->fail('write_failed', '文件写入失败', 503);
-        }
-        $entry = [
-            'fileId' => $fid,
-            'path' => $path,
-            'size' => strlen($content),
-            'sha256' => hash('sha256', $content),
-            'isDir' => false,
-        ];
-        $p['files'][] = $entry;
-        $p['revision'] = (int) $p['revision'] + 1;
-        $p['updatedAt'] = gmdate('c');
-        $this->history($p, $action);
-        $this->savePaper($p);
-        return $this->ok($entry, 200);
-    }
-
     #[NoAdminRequired]
     public function cancelUpload(string $id): JSONResponse
     {
-        $x = $this->editablePaper($id);
-        if ($x instanceof JSONResponse) {
-            return $x;
+        $p = $this->editablePaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
-        [$p, $prof] = $x;
         $uploadId = (string) $this->request->getParam('uploadId', '');
         if (!preg_match('/^[a-f0-9]{32}$/', $uploadId)) {
             return $this->fail('validation_failed', '上传标识无效', 400);
@@ -467,24 +472,28 @@ trait ManagesMaterials
 
     private function storePath(array $p, string $path, string $tmp, string $action): JSONResponse
     {
-        foreach ($p['files'] ?? [] as $f) {
-            if (($f['path'] ?? '') === $path) {
-                @unlink($tmp);
-                return $this->fail('exists', '文件已存在', 409);
-            }
+        if ($this->pathInUse($p['files'], $path)) {
+            @unlink($tmp);
+            return $this->fail('exists', '已有同名文件或目录，请先改名', 409);
         }
+        $expectedSize = filesize($tmp);
         $fid = bin2hex(random_bytes(8));
         @mkdir($this->filesDir($p['id']), 0770, true);
         $dst = $this->filesDir($p['id']) . '/' . $fid;
         if (!@rename($tmp, $dst)) {
             if (!copy($tmp, $dst)) {
                 @unlink($tmp);
+                @unlink($dst);
                 return $this->fail('write_failed', '文件写入失败', 503);
             }
             @unlink($tmp);
         }
         $size = filesize($dst);
         $sha = hash_file('sha256', $dst);
+        if ($size === false || $size !== $expectedSize || $sha === false) {
+            @unlink($dst);
+            return $this->fail('write_failed', '材料未能完整写入，请重试', 503);
+        }
         $entry = [
             'fileId' => $fid,
             'path' => $path,
@@ -495,8 +504,13 @@ trait ManagesMaterials
         $p['files'][] = $entry;
         $p['revision'] = (int) $p['revision'] + 1;
         $p['updatedAt'] = gmdate('c');
-        $this->history($p, $action);
-        $this->savePaper($p);
+        try {
+            $this->history($p, $action);
+            $this->savePaper($p);
+        } catch (\Throwable) {
+            @unlink($dst);
+            return $this->fail('write_failed', '未能保存材料记录，请重试', 503);
+        }
         return $this->ok($entry, 200);
     }
 
