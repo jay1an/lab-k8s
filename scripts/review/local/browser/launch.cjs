@@ -1,21 +1,24 @@
-// Only used with local previews. Avoid platform DNS and proxy settings even if
-// a fixture accidentally links to a real login page.
+// Test and acceptance scripts use the same locked Chromium dependencies.
 const fs = require('node:fs')
 const path = require('node:path')
 const { createRequire } = require('node:module')
 
-async function launchPreview({ loopback = false } = {}) {
+function browserTools() {
   const directory = process.env.LAB_BROWSER_DEPS || __dirname
   const deps = createRequire(path.resolve(directory, 'package.json'))
   for (const name of ['playwright-core', '@sparticuz/chromium']) {
     try {
       deps.resolve(name)
     } catch {
-      throw new Error('Run npm ci --prefix scripts/review/local/browser before --browser')
+      throw new Error('Run npm ci --prefix scripts/review/local/browser --ignore-scripts first')
     }
   }
-  const { chromium } = deps('playwright-core')
-  const chrome = deps('@sparticuz/chromium')
+  return { chromium: deps('playwright-core').chromium, chrome: deps('@sparticuz/chromium') }
+}
+
+// Only for local previews. Prevent a fixture from following an external login link.
+async function launchPreview({ loopback = false } = {}) {
+  const { chromium, chrome } = browserTools()
   const fonts = path.resolve(__dirname, '../../../../target/review-fonts')
   const env = { ...process.env }
   if (fs.existsSync(path.join(fonts, 'fonts.conf'))) env.FONTCONFIG_PATH = fonts
@@ -30,4 +33,4 @@ async function launchPreview({ loopback = false } = {}) {
   })
 }
 
-module.exports = { launchPreview }
+module.exports = { launchPreview, browserTools }

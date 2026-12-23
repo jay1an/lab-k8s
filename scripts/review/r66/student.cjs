@@ -5,8 +5,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const root = path.resolve(__dirname, '../../..')
-const load = require('node:module').createRequire(path.join(root, 'target/sso-browser.VJsZ5H3b/package.json'))
-const { chromium } = load('playwright-core'), chrome = load('@sparticuz/chromium')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
 const coder = 'https://coder.lab.apple1ab.site'
 const idp = 'https://idp.lab.apple1ab.site'
 const cloud = 'https://cloud.lab.apple1ab.site'

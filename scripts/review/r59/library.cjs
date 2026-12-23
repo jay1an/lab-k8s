@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const load = require('node:module').createRequire(process.cwd() + '/target/sso-browser.VJsZ5H3b/package.json')
-const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
 const reader = require('node:readline').createInterface({input:process.stdin})
 const stream = reader[Symbol.asyncIterator]()
 async function publish() {

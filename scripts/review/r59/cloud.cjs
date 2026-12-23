@@ -1,6 +1,5 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
-const load = require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
-const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
 const {cookies,base,mount,preview,user,folder,pages,widths,dark,no_screens,scale,strict,assets} = JSON.parse(fs.readFileSync(0,'utf8'))
 const routes={exchange:'/apps/files/files?dir='+encodeURIComponent('/'+mount), papers:'/apps/lab_papers/',add:'/apps/lab_papers/',
   detail:'/apps/lab_papers/',people:'/apps/lab_papers/',fromfiles:'/apps/files/files?dir=%2Fdatasets',
@@ -97,7 +96,10 @@ async function run(){
         }else assert.equal(await page.locator('#lab-library-files-link').count(),0)
       }else if(['add','papers','detail','people'].includes(key)){
         await page.getByText('论文归档',{exact:true}).last().waitFor({state:'visible'})
-        if(key==='add')await page.getByRole('button',{name:'新建论文'}).first().click()
+        if (key === 'add') {
+          await page.getByRole('button', { name: '新建论文' }).first().click()
+          await page.locator('dialog[open] .lp-step').nth(2).waitFor()
+        }
         if(key==='detail')await checkDetail(page)
         if(key==='people')await page.getByRole('button',{name:'师生管理',exact:true}).click()
         if(strict) {
@@ -118,8 +120,14 @@ async function run(){
       }
       await page.evaluate(()=>document.fonts.ready)
       await page.waitForTimeout(730)
-      const overflow=await page.evaluate(()=>Math.max(document.body.scrollWidth-innerWidth,document.documentElement.scrollWidth-innerWidth,
-        ...Array.from(document.querySelectorAll('#lab-library-app,#lab-papers-r46,.lp-detail,.lp-meta-grid,.ll-wrap,.lp-columns'),el=>el.scrollWidth-el.clientWidth)))
+      const overflow = await page.evaluate(() => {
+        const panels = document.querySelectorAll(
+          '#lab-library-app, #lab-papers-r46, .lp-detail, .lp-meta-grid, .ll-wrap, .lp-columns, ' +
+          'dialog[open], .lp-dialog-body, .lp-dialog-footer, .lp-dialog-actions',
+        )
+        return Math.max(document.body.scrollWidth - innerWidth, document.documentElement.scrollWidth - innerWidth,
+          ...Array.from(panels, el => el.scrollWidth - el.clientWidth))
+      })
       console.log(user,key,width,'overflow',overflow)
       if(overflow>1)failures.push([key,width,'width'])
       if(!no_screens&&!folderView&&user==='qa')await page.screenshot({path:path.join(folder,key+'-'+width+'.png')})

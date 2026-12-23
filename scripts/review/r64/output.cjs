@@ -1,7 +1,6 @@
 // Exercise only the current synthetic task and its journalled CPU workspace.
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict')
-const load=require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
-const {chromium}=load('playwright-core'), chrome=load('@sparticuz/chromium')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
 const {preview,task,name,owner,cookies,resume}=JSON.parse(fs.readFileSync(0,'utf8'))
 const base='https://coder.lab.apple1ab.site'
 const username='r44qaabf396'

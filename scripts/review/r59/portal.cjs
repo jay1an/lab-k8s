@@ -1,6 +1,5 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
-const load = require('node:module').createRequire(path.resolve(process.env.LAB_BROWSER_DEPS || 'target/sso-browser.VJsZ5H3b', 'package.json'))
-const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
 const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens,scale} = JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
 const student={home:'',work:'workspaces',new:'workspaces/new',env:'environments',resources:'resources',storage:'storage',

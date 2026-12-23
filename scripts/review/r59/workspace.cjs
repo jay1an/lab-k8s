@@ -1,7 +1,6 @@
 /* Only the controlled R44 identity and a fresh r59 workspace can submit a browser write. */
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict')
-const tools=require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
-const {chromium}=tools('playwright-core'), chrome=tools('@sparticuz/chromium')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
 const {preview,folder,cookies,action,name,owner,version,wid,parameters,image,watch,home,autoStop=0}=JSON.parse(fs.readFileSync(0,'utf8'))
 const origin='https://coder.lab.apple1ab.site'
 const base='/api/v2/'
