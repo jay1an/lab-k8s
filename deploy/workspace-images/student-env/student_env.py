@@ -15,6 +15,12 @@ from urllib.parse import urlsplit
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 SCHEMA = 1
+PIP_WHEEL = pathlib.Path("/usr/share/python-wheels/pip-25.1.1-py3-none-any.whl")
+PINNED_BASES = frozenset({
+    "sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a710a3d20ac0596a764737",
+    "sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab",
+    "sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed",
+})
 
 class EnvironmentError(RuntimeError):
     def __init__(self, message, retryable=True):
@@ -151,10 +157,36 @@ class StudentEnvironment:
         return False
 
     def _create_venv(self, path):
-        result = subprocess.run([self.base_python, "-m", "venv", str(path)], env=self._offline_env(),
+        # These three read-only images ship the same pip wheel as ensurepip. Avoid
+        # compiling hundreds of .pyc files over RWX during the first launch.
+        seed = (self.image_digest in PINNED_BASES and self.abi == "cpython3.13"
+                and PIP_WHEEL.is_file() and not PIP_WHEEL.is_symlink())
+        cmd = [self.base_python, "-I", "-m", "venv"]
+        if seed:
+            cmd.append("--without-pip")
+        result = subprocess.run([*cmd, str(path)], env=self._offline_env(),
                                 capture_output=True, text=True, timeout=180)
         if result.returncode != 0:
             raise EnvironmentError("venv creation failed: " + (result.stderr or result.stdout)[-300:], True)
+        if seed:
+            # Launch the wheel inside the empty venv, with no system pip, config
+            # or package index. Keep the regular, independently upgradable pip.
+            script = """
+import os, runpy, sys
+path, wheel = sys.argv[1:]
+if sys.prefix == sys.base_prefix or not os.path.samefile(sys.prefix, path):
+    raise SystemExit("unexpected venv")
+sys.path.insert(0, wheel)
+sys.argv = ["pip", "install", "--no-index", "--no-deps", "--no-compile",
+            "--ignore-installed", "--no-cache-dir", "--disable-pip-version-check", wheel]
+runpy.run_module("pip", run_name="__main__", alter_sys=True)
+"""
+            result = subprocess.run([str(path / "bin/python"), "-IB", "-c", script, str(path), str(PIP_WHEEL)],
+                                    env={**{k: v for k, v in os.environ.items() if not k.startswith("PIP_")},
+                                         "PIP_CONFIG_FILE": os.devnull},
+                                    capture_output=True, text=True, timeout=180)
+            if result.returncode != 0:
+                raise EnvironmentError("offline pip installation failed: " + (result.stderr or result.stdout)[-300:], True)
 
     def _pip_version(self, path):
         result = subprocess.run([str(path / "bin/python"), "-m", "pip", "--version"], env=self._offline_env(),
@@ -163,11 +195,11 @@ class StudentEnvironment:
                 str(path) in result.stdout)
 
     def _ensure_pip(self, path):
-        if self._pip_version(path):
-            self._repair_pip_entry(path); return
+        if self._repair_pip_entry(path):
+            return
         ensure = subprocess.run([str(path / "bin/python"), "-m", "ensurepip", "--upgrade"], env=self._offline_env(),
                                 capture_output=True, text=True, timeout=180)
-        if ensure.returncode != 0 or not self._pip_version(path):
+        if ensure.returncode != 0 or not self._repair_pip_entry(path):
             raise EnvironmentError("environment has no pip/ensurepip; refusing system pip fallback", True)
 
     def _repair_pip_entry(self, path):
@@ -242,7 +274,6 @@ class StudentEnvironment:
             probe = subprocess.run([str(self.path / "bin/python"), "-c", "import sys;assert sys.prefix==sys.argv[1]", str(self.path)],
                                    env=self._offline_env(), capture_output=True, timeout=30)
             if probe.returncode != 0: return False
-            if not self._pip_version(self.path): return False
             if not self._repair_pip_entry(self.path): return False
             if manifest.get("jupyter") and not (self.path / "share/jupyter/kernels" / manifest.get("kernel", "missing") / "kernel.json").is_file():
                 return False
