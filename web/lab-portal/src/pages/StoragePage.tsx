@@ -8,7 +8,8 @@ import { CopyButton } from '../components/CopyButton'
 import { PageHeader } from '../components/ui'
 import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
 import { refreshPortalData } from '../lib/refresh'
-import { formatBytes, formatDateTime } from '../lib/format'
+import { formatBytes } from '../lib/format'
+import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import type { Home } from '../api/types'
 import './overview.css'
 import './storage.css'
@@ -18,20 +19,11 @@ function Path({ value }: { value: string }) {
 }
 
 function Space({ home, username }: { home: Home; username: string }) {
-  const disk = home.disk_usage
   const capacity = home.quota.hard_limit_bytes
-  const used = disk?.status === 'fresh' ? disk.used_bytes : undefined
-  const total = disk?.status === 'fresh' && disk.total_bytes ? disk.total_bytes : capacity
-  const free = disk?.status === 'fresh' ? disk.available_bytes : undefined
   return <section className="desk-panel disk-main">
     <header><h2><HardDrive />工作区个人盘</h2><strong>{formatBytes(capacity)}</strong></header>
     <Path value={'/home/' + username} />
-    <div className="disk-space">
-      <span>已用 <b>{used == null ? '未知' : formatBytes(used)}</b></span>
-      {free != null && <span>可用 <b>{formatBytes(free)}</b></span>}
-      {disk?.observed_at && <span>{disk.status === 'fresh' ? '更新于' : '上次测量'} {formatDateTime(disk.observed_at)}</span>}
-    </div>
-    {total != null && total > 0 && used != null && <meter aria-label="个人盘使用量" value={Math.min(total, used)} max={total} high={total * .9} optimum={0} />}
+    <PersonalDiskUsage disk={home.disk_usage} />
     <p>你的工作区共用这块盘。停止或删除工作区后，文件仍会保留。</p>
   </section>
 }

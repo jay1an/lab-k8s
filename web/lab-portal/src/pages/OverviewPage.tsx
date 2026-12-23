@@ -27,6 +27,7 @@ import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { cpuCreationBlocker } from '../lib/pool_access'
 import { useStorageAccess } from '../hooks/useStorageAccess'
+import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
 import './overview.css'
 
@@ -202,12 +203,11 @@ function Files() {
 
 function Disk({ me }: { me: Me }) {
   const { disk_usage: disk, quota }: Home = me.home
-  const current = disk?.status === 'fresh' && disk.used_bytes != null
-  const capacity = formatBytes(quota.hard_limit_bytes ?? me.usage.limits.home_bytes)
+  const capacity = quota.hard_limit_bytes ?? me.usage.limits.home_bytes
   return <Link to="/storage" className="desk-panel desk-disk">
     <span className="desk-glyph"><HardDrive /></span>
     <span className="desk-row-text"><strong>工作区个人盘</strong>
-      <small>{current ? formatBytes(disk.used_bytes) + ' / ' + capacity : '容量 ' + capacity}</small>
+      <PersonalDiskUsage compact disk={disk} capacity={capacity} />
     </span>
     <ChevronRight className="desk-next" />
   </Link>

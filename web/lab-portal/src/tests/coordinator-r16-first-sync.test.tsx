@@ -24,7 +24,8 @@ describe("个人磁盘", () => {
   it("共享容量、未知已用、未成功同步与排队状态如实显示", async () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "个人磁盘", level: 1 })).toBeInTheDocument();
-    expect((await screen.findAllByText("未知")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("暂无用量记录")).toBeVisible();
+    expect(screen.queryByRole("meter", { name: "个人盘使用量" })).toBeNull();
     expect(screen.getByText(/你的工作区共用这块盘/)).toBeInTheDocument();
     expect(await screen.findByText("尚未成功备份")).toBeInTheDocument();
     expect(screen.getByText(/排队中/)).toBeInTheDocument();
