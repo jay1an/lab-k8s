@@ -8,11 +8,12 @@ import (
 	"lab.example.org/lab-runtime/internal/homegrace"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
+	"lab.example.org/lab-runtime/internal/training"
 )
 
 // Optional latency optimization. Run after accounting, use only complete
 // lists, and bound the total API time. A miss falls back to normal CSI startup.
-func (c *Controller) syncHomeGrace(ctx context.Context, users map[string]policy.User, byNS map[string][]map[string]any) {
+func (c *Controller) syncHomeGrace(ctx context.Context, users map[string]policy.User, byNS map[string][]map[string]any, plans map[string]policy.TrainingPlan) {
 	if len(byNS) == 0 {
 		return
 	}
@@ -23,13 +24,13 @@ func (c *Controller) syncHomeGrace(ctx context.Context, users map[string]policy.
 			return
 		}
 		u := users[ns]
-		if err := c.ensureHomeGrace(ctx, u, pods); err != nil {
+		if err := c.ensureHomeGrace(ctx, u, pods, plans); err != nil {
 			c.logger().Warn("home grace deferred", "namespace", ns)
 		}
 	}
 }
 
-func (c *Controller) ensureHomeGrace(ctx context.Context, u policy.User, pods []map[string]any) error {
+func (c *Controller) ensureHomeGrace(ctx context.Context, u policy.User, pods []map[string]any, plans map[string]policy.TrainingPlan) error {
 	enabled := slices.Contains(c.HomeGraceOwners, u.UserID) && homegrace.Eligible(u)
 	var candidate homegrace.Binding
 	for _, pod := range pods {
@@ -40,8 +41,18 @@ func (c *Controller) ensureHomeGrace(ctx context.Context, u policy.User, pods []
 				return nil
 			}
 			status := nestedMap(pod, "status")
-			expired := status["phase"] == "Failed" && status["reason"] == "DeadlineExceeded"
-			if !enabled || expired || u.Home.Volume != "pvc-"+binding.PVCUID {
+			expired := status["phase"] == "Failed" || status["phase"] == "Succeeded"
+			// Completed Pods can be retained for job history. Do not let that
+			// retention prolong the disk connection beyond the training run.
+			if binding.TaskID() != "" && !slices.ContainsFunc(pods, func(p map[string]any) bool {
+				owner := nestedMap(p, "metadata")
+				return owner["name"] == binding.Parent && owner["uid"] == binding.UID && owner["deletionTimestamp"] == nil &&
+					nestedMap(p, "status")["phase"] == "Running"
+			}) {
+				expired = true
+			}
+			if !enabled || expired || u.Home.Volume != "pvc-"+binding.PVCUID ||
+				(binding.TaskID() != "" && !slices.Contains(c.TrainingOwners, u.UserID)) {
 				return c.Client.DeleteDependentPod(ctx, u.Namespace, homegrace.Name, stringOf(m["uid"]))
 			}
 			// A non-blocking owner reference handles ordinary workspace stops
@@ -51,7 +62,11 @@ func (c *Controller) ensureHomeGrace(ctx context.Context, u policy.User, pods []
 		if !enabled {
 			continue
 		}
-		if b, ok := homegrace.Candidate(u, pod); ok && (candidate.UID == "" || b.UID < candidate.UID) {
+		b, ok := homegrace.Candidate(u, pod)
+		if plan, known := plans[training.ID(pod)]; !ok && known && slices.Contains(c.TrainingOwners, u.UserID) {
+			b, ok = homegrace.TaskCandidate(u, pod, plan)
+		}
+		if ok && (candidate.UID == "" || b.UID < candidate.UID) {
 			candidate = b
 		}
 	}
@@ -62,7 +77,7 @@ func (c *Controller) ensureHomeGrace(ctx context.Context, u policy.User, pods []
 	if err != nil || stale {
 		return err
 	}
-	if err := candidate.Check(ctx, c.Client); err != nil {
+	if err := candidate.Check(ctx, c.Client, c.Policy); err != nil {
 		return err
 	}
 	_, err = c.Client.CreateObject(ctx, project.PodResource, u.Namespace, candidate.Pod())

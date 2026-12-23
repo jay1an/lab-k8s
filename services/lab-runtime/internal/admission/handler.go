@@ -442,8 +442,9 @@ func (h *Handler) Review(ctx context.Context, req *admissionRequest) *admissionR
 		}
 		raw, _ := decodeAdmissionObject(req.Object)
 		binding, ok := homegrace.Match(raw, info.Owner, false)
-		if !ok || binding.Check(ctx, h.Client) != nil {
-			return h.deny(resp, decision.CodeSecurityRule, "home grace requires the exact Pod, live workspace, and bound personal volume")
+		if !ok || (binding.TaskID() != "" && !slices.Contains(h.TrainingOwners, info.Owner)) ||
+			binding.Check(ctx, h.Client, h.TrainingPolicy) != nil {
+			return h.deny(resp, decision.CodeSecurityRule, "home grace requires the exact Pod, live workload, and bound personal volume")
 		}
 		return resp
 	}

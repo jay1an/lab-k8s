@@ -1071,7 +1071,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		c.stats.Releases++
 		c.mu.Unlock()
 	}
-	c.syncHomeGrace(ctx, namespaces, gracePods)
+	c.syncHomeGrace(ctx, namespaces, gracePods, plans)
 	return nil
 }
 

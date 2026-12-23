@@ -1,6 +1,6 @@
 // Package homegrace keeps the existing CSI connection alive for a short
 // restart. The Pod refers to the owner's PVC but no container can mount it.
-// Its workspace Pod is its only GC owner and never waits for its deletion.
+// One workspace or training Pod owns it without waiting for its deletion.
 package homegrace
 
 import (
@@ -10,11 +10,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"lab.example.org/lab-runtime/internal/id"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
+	"lab.example.org/lab-runtime/internal/training"
 )
 
 const (
@@ -36,10 +38,18 @@ type Binding struct {
 }
 
 var workspaceName = regexp.MustCompile(`^coder-([0-9a-f-]{36})-[a-z0-9]{1,10}-[a-z0-9]{5}$`)
+var trainingName = regexp.MustCompile(`^lab-train-([0-9a-f-]{36})-[a-z0-9]{5}$`)
+
+func (b Binding) TaskID() string {
+	if task := trainingName.FindStringSubmatch(b.Parent); task != nil && id.Valid(task[1]) {
+		return task[1]
+	}
+	return ""
+}
 
 func (b Binding) valid() bool {
 	m := workspaceName.FindStringSubmatch(b.Parent)
-	return id.Valid(b.Owner) && id.Valid(b.PVCUID) && id.Valid(b.UID) && m != nil && id.Valid(m[1]) &&
+	return id.Valid(b.Owner) && id.Valid(b.PVCUID) && id.Valid(b.UID) && (m != nil && id.Valid(m[1]) || b.TaskID() != "") &&
 		(b.Node == "lab-t4-01" || b.Node == "lab-t4-02")
 }
 
@@ -56,7 +66,7 @@ func Eligible(user policy.User) bool {
 func (b Binding) hasParent(p object) bool {
 	meta, spec, status := obj(p, "metadata"), obj(p, "spec"), obj(p, "status")
 	labels := obj(meta, "labels")
-	if !b.valid() || meta["namespace"] != policy.NamespaceFor(b.Owner) || meta["name"] != b.Parent ||
+	if !b.valid() || b.TaskID() != "" || meta["namespace"] != policy.NamespaceFor(b.Owner) || meta["name"] != b.Parent ||
 		meta["uid"] != b.UID || meta["deletionTimestamp"] != nil || status["phase"] != "Running" ||
 		spec["nodeName"] != b.Node || obj(spec, "nodeSelector")["lab.example/role"] != "compute" ||
 		labels["app"] != "coder-workspace" || labels[project.ManagedByLabel] != project.ManagedByValue ||
@@ -102,7 +112,38 @@ func Candidate(user policy.User, p object) (Binding, bool) {
 	return Binding{}, false
 }
 
-func (b Binding) Check(ctx context.Context, client *kube.Client) error {
+// Only the live training phase can hold a handoff. Require the same complete
+// Job/Pod contract that protects training accounting, including both UIDs.
+func (b Binding) hasTask(p object, plan policy.TrainingPlan) bool {
+	meta, status := obj(p, "metadata"), obj(p, "status")
+	if !b.valid() || plan.Phase != "train" || plan.Status != "running" || !plan.Deadline.After(time.Now()) || b.TaskID() != plan.ID ||
+		plan.Owner != b.Owner || plan.Volume != "pvc-"+b.PVCUID || plan.PodUID != b.UID ||
+		meta["name"] != b.Parent || meta["deletionTimestamp"] != nil || obj(p, "spec")["nodeName"] != b.Node ||
+		status["phase"] != "Running" || training.MatchPod(plan, training.FromList(p, "pods"), true) != nil {
+		return false
+	}
+	for _, item := range list(status, "conditions") {
+		c, _ := item.(object)
+		if c["type"] == "Ready" && c["status"] == "True" {
+			return true
+		}
+	}
+	return false
+}
+
+func TaskCandidate(u policy.User, p object, plan policy.TrainingPlan) (Binding, bool) {
+	if !Eligible(u) || plan.Owner != u.UserID || plan.Volume != u.Home.Volume {
+		return Binding{}, false
+	}
+	meta := obj(p, "metadata")
+	b := Binding{u.UserID, strings.TrimPrefix(u.Home.Volume, "pvc-"), str(meta, "name"), str(meta, "uid"), str(obj(p, "spec"), "nodeName")}
+	if !b.hasTask(p, plan) {
+		return Binding{}, false
+	}
+	return b, true
+}
+
+func (b Binding) Check(ctx context.Context, client *kube.Client, plans *policy.Client) error {
 	if client == nil || !b.valid() {
 		return fmt.Errorf("invalid home grace binding")
 	}
@@ -121,7 +162,22 @@ func (b Binding) Check(ctx context.Context, client *kube.Client) error {
 		return fmt.Errorf("home grace claim changed")
 	}
 	p, found, err := client.GetObject(ctx, project.PodResource, ns, b.Parent)
-	if err != nil || !found || !b.hasParent(p) {
+	if err != nil || !found {
+		return fmt.Errorf("home grace parent missing")
+	}
+	if task := b.TaskID(); task != "" {
+		if plans == nil {
+			return fmt.Errorf("no training scope")
+		}
+		plan, err := plans.TrainingPlan(ctx, task)
+		if err != nil || !b.hasTask(p, plan) {
+			return fmt.Errorf("home grace training Pod changed")
+		}
+		job, found, err := client.GetObject(ctx, project.JobResource, ns, training.Name(plan))
+		if err != nil || !found || obj(job, "metadata")["deletionTimestamp"] != nil || obj(job, "spec")["suspend"] == true || training.MatchJob(plan, job) != nil {
+			return fmt.Errorf("home grace training Job changed")
+		}
+	} else if !b.hasParent(p) {
 		return fmt.Errorf("home grace workspace changed")
 	}
 	return nil

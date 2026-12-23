@@ -140,7 +140,7 @@ func TestGraceLifecycle(t *testing.T) {
 	c := Controller{Client: client}
 	run := func(user policy.User, ps []graceObj, n, d int32) {
 		t.Helper()
-		if err := c.ensureHomeGrace(context.Background(), user, ps); err != nil {
+		if err := c.ensureHomeGrace(context.Background(), user, ps, nil); err != nil {
 			t.Fatal(err)
 		}
 		if creates.Load() != n || deletes.Load() != d {
@@ -155,6 +155,19 @@ func TestGraceLifecycle(t *testing.T) {
 	run(u, []graceObj{parent}, 1, 0)
 	run(u, []graceObj{parent, pod}, 1, 0)
 	run(u, []graceObj{pod}, 1, 0)
+	_, _, taskGrace := graceFixture(t)
+	ref := nestedMap(taskGrace, "metadata")["ownerReferences"].([]any)[0].(graceObj)
+	ref["name"] = "lab-train-" + testUID + "-abcde"
+	jobPod := graceObj{"metadata": graceObj{"uid": ref["uid"], "name": ref["name"]}, "status": graceObj{"phase": "Running"}}
+	c.TrainingOwners = []string{testUser}
+	run(u, []graceObj{taskGrace, jobPod}, 1, 0)
+	nestedMap(jobPod, "status")["phase"] = "Succeeded"
+	run(u, []graceObj{jobPod, taskGrace}, 1, 1)
+	run(u, []graceObj{taskGrace}, 1, 2)
+	nestedMap(jobPod, "status")["phase"] = "Running"
+	c.TrainingOwners = nil
+	run(u, []graceObj{taskGrace, jobPod}, 1, 3)
+	deletes.Store(0)
 	u.Status = "suspended"
 	run(u, []graceObj{pod}, 1, 1)
 	u.Status = "active"
