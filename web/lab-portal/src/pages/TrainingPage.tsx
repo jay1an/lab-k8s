@@ -14,7 +14,7 @@ import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { draftFor, initialDraft, prefilled, showCommand, showScript, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
-import { trainingCapacity } from '../lib/trainingCapacity'
+import { trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
 import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
 import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
@@ -25,7 +25,6 @@ import './training.css'
 
 const base = '/training'
 const createPath = '/training/new'
-const requestPath = '/requests/new?pool=gpu-standard'
 
 export function TrainingPage({ create = false }: { create?: boolean }) {
   const access = useTrainingAccess()
@@ -377,7 +376,7 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
         {validation ? <Alert tone="danger">{validation}</Alert> : null}
         {error && !active ? <ErrorState error={error} compact /> : null}
         <div className="task-submit">
-          {needsGrant && !active && !closed && !blocked ? <Link className="btn btn-primary" to={requestPath} target="_blank" rel="noopener noreferrer">申请 GPU<ArrowUpRight /></Link>
+          {needsGrant && !active && !closed && !blocked ? <Link className="btn btn-primary" to={trainingRequest(draft.minutes)} target="_blank" rel="noopener noreferrer">申请 GPU<ArrowUpRight /></Link>
             : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : '提交任务'}</button>}
           <Link className="btn btn-ghost" to={base}>取消</Link>
         </div>

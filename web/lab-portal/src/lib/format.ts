@@ -61,6 +61,15 @@ export function formatDateTime(iso: string | null | undefined): string {
   }).format(date)
 }
 
+/** Same-day grants only need one date. Keep the time with its date on small screens. */
+export function formatGrantPeriod(from: string, until: string): string {
+  const start = formatDateTime(from)
+  const end = formatDateTime(until)
+  const date = start.match(/^\d{4}\/\d\d\/\d\d\s/)?.[0]
+  const finish = date && end.startsWith(date) ? end.slice(date.length) : end
+  return start.replace(/\s/g, '\u00a0') + ' 至 ' + finish.replace(/\s/g, '\u00a0')
+}
+
 export function formatTime(iso: string | null | undefined): string {
   if (!iso) return UNKNOWN
   const date = new Date(iso)

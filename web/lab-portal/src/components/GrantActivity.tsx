@@ -4,7 +4,7 @@ import { Pill } from './ui'
 import { formatSpec } from '../api/client'
 import { grantGPUType, gpuRequestLabel } from '../api/gpu'
 import { grantTierView, tierLabel } from '../lib/gpu_display'
-import { formatDateTime, grantStateLabel } from '../lib/format'
+import { formatGrantPeriod, grantStateLabel } from '../lib/format'
 import type { GPUType } from '../api/environments'
 import type { Grant, GrantState } from '../api/types'
 import { copy } from '../i18n/zh'
@@ -42,7 +42,7 @@ export function GrantActivity({item,types,member,children}:{
       <div className="activity-main">
         {member}
         <h2>{grantSummary(item)}</h2>
-        <p>{formatDateTime(item.valid_from)} 至 {formatDateTime(item.valid_until)}</p>
+        <p>{formatGrantPeriod(item.valid_from, item.valid_until)}</p>
         {gpu && <p>{gpuRequestLabel(gpu, spec.gpu_standard + spec.gpu_premium, types.get(gpu))}</p>}
         {!tier && <p>{copy.grants.uses(item.uses_consumed,item.spec.max_uses)} · {copy.grants.concurrent(item.spec.max_concurrent)}</p>}
         {active && tier?.extra && item.remaining_cards != null && <p>剩余 {item.remaining_cards} 张</p>}

@@ -75,6 +75,13 @@ a.activity-row p { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; 
 .activity-detail dt { color:var(--muted); }
 .activity-detail dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .activity-access, .activity-detail details { border-top:1px solid var(--border); padding-top:20px; margin-top:20px; }
+.activity-detail dl + .btn-primary { margin-top:16px; }
+@media(max-width:760px) {
+  .access-row .activity-links:has(.btn-primary) { gap:6px 8px; margin-block:4px; }
+  .access-row .activity-links:has(.btn-primary) a:not(.btn) { flex:1 0 100%; }
+  .access-row .activity-links:has(.btn-primary) .btn { flex:1; min-height:40px; padding-inline:6px; }
+  .activity-detail dl + .btn-primary { width:100%; }
+}
 .activity-detail details { font-size:13px; color:var(--muted); padding-top:12px; margin-bottom:-8px; }
 .activity-detail summary { cursor:pointer; padding:8px 0; }
 .activity-detail details dl { margin-block:12px; }

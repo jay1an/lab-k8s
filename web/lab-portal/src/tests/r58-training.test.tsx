@@ -83,7 +83,7 @@ describe('GPU task screens', () => {
   it('shows a direct request for members without an allowance', async () => {
     state.api.getMe.mockResolvedValue({ ...meBasic, grants: [], csrf_token:'qa' })
     render(<App />)
-    expect(await screen.findByRole('link',{ name:'申请 GPU' })).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard')
+    expect(await screen.findByRole('link',{ name:'申请 GPU' })).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&hours=2')
     expect(state.api.submitTraining).not.toHaveBeenCalled()
   })
   it('prefills the review form from a terminal link and submits only on click', async () => {

@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
+import { useTrainingAccess } from '../portal/TrainingAccess'
+import { canUseTrainingGrant } from '../lib/trainingCapacity'
 import { ActivityList } from '../components/ActivityList'
 import { GrantActivity, grantFilters, grantActive } from '../components/GrantActivity'
 import { useGPUTypes } from '../hooks/useGPUTypes'
@@ -10,11 +12,14 @@ import { copy } from '../i18n/zh'
 export function GrantsPage() {
   const { api, me } = usePortal()
   const types = useGPUTypes()
+  const training = useTrainingAccess()
   const row = (item:Grant) => {
     const workspace = item.workspace_id
     return <GrantActivity item={item} types={types}>
         {item.request_id && <Link to={'/requests/' + item.request_id} state={{fromGrants:true}}>查看申请</Link>}
         {workspace && <Link to={'/workspaces?selected=' + workspace}>查看工作区</Link>}
+        {me && training.enabled && !training.error && canUseTrainingGrant(me,item) &&
+          <Link className="btn btn-small btn-primary" to="/training/new">新建 GPU 任务</Link>}
         {grantActive(item) && !workspace && item.remaining_cards !== 0 && <Link className="btn btn-small btn-secondary"
           to={'/workspaces/new?pool=' + item.spec.pool}>创建工作区<ArrowUpRight /></Link>}
     </GrantActivity>

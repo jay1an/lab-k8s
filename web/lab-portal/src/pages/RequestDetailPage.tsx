@@ -1,16 +1,18 @@
 import { useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { formatSpec } from '../api/client'
 import { gpuRequestLabel, requestGPUType } from '../api/gpu'
 import { requestTierView, tierLabel } from '../lib/gpu_display'
 import { useGPUTypes } from '../hooks/useGPUTypes'
 import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
+import { useTrainingAccess } from '../portal/TrainingAccess'
+import { canUseTrainingGrant } from '../lib/trainingCapacity'
 import { grantTone, requestTone } from '../components/tables'
 import { useActivityRefresh } from '../components/ActivityList'
 import { ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
-import { formatDateTime, formatDuration, grantStateLabel, requestStatusLabel } from '../lib/format'
+import { formatDateTime, formatDuration, formatGrantPeriod, grantStateLabel, requestStatusLabel } from '../lib/format'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
 
@@ -26,6 +28,7 @@ function RequestDetail({ id }: { id: string }) {
   const { api, me } = usePortal()
   const fromGrants = useLocation().state?.fromGrants === true
   const owner = me?.subject.coder_user_id
+  const training = useTrainingAccess()
   const gpuTypes = useGPUTypes()
   const state = useAsync(async () => {
     const request = await api.getRequest(id)
@@ -79,7 +82,11 @@ function RequestDetail({ id }: { id: string }) {
       <ChevronLeft />{fromGrants ? copy.grants.title : copy.requests.title}
     </Link>
     <PageHeader title={labels.title}
-      actions={pending && <button className="btn btn-secondary" onClick={() => setCancelOpen(true)}>{labels.withdraw}</button>} />
+      actions={pending && <>
+        <button type="button" className="btn btn-ghost icon-button" aria-label="刷新申请" title="刷新申请"
+          disabled={state.loading || busy} onClick={state.reload}><RefreshCw /></button>
+        <button className="btn btn-secondary" onClick={() => setCancelOpen(true)}>{labels.withdraw}</button>
+      </>} />
     {!state.data && state.loading && <Skeleton lines={5} />}
     {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
     {request && <section className="desk-panel">
@@ -110,9 +117,12 @@ function RequestDetail({ id }: { id: string }) {
         </header>
         {access ? <dl>
           <div><dt>当前状态</dt><dd><Pill tone={grantTone(access.state)}>{grantStateLabel(access.state)}</Pill></dd></div>
-          <div><dt>有效期</dt><dd>{formatDateTime(access.valid_from)} 至 {formatDateTime(access.valid_until)}</dd></div>
+          <div><dt>有效期</dt><dd>{formatGrantPeriod(access.valid_from, access.valid_until)}</dd></div>
           {access.state === 'REVOKED' && access.revoke_reason && <div><dt>撤销原因</dt><dd>{access.revoke_reason}</dd></div>}
         </dl> : <p className="muted">当前授权状态暂不可用</p>}
+        {request.status === 'APPROVED' && training.enabled && !training.error && !state.loading &&
+          me && access && !request.workspace_id && canUseTrainingGrant(me, access) &&
+          <Link className="btn btn-primary" to="/training/new">新建 GPU 任务</Link>}
       </>}
       <details><summary>记录信息</summary>
         <dl>

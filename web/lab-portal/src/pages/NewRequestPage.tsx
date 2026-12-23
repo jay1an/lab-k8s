@@ -5,8 +5,11 @@ import { ApiError } from '../api'
 import { formatSpec } from '../api/client'
 import type { AccessRequest, Me, ResourceSpec } from '../api/types'
 import { usePortal } from '../portal/PortalProvider'
+import { useTrainingAccess } from '../portal/TrainingAccess'
+import { hasStandardTaskAccess, trainingPool } from '../lib/trainingCapacity'
+import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useAsync } from '../hooks/useAsync'
-import { Alert, ErrorState, Field, PageHeader, Pill } from '../components/ui'
+import { Alert, EmptyState, ErrorState, Field, PageHeader, Pill, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, formatDuration } from '../lib/format'
 import { cpuCreationBlocker } from '../lib/pool_access'
 import { requestTierView, tierLabel } from '../lib/gpu_display'
@@ -24,12 +27,24 @@ const names = { 'gpu-standard': '标准 GPU', 'gpu-premium': '高级 GPU', cpu: 
 
 export function NewRequestPage() {
   const { me } = usePortal()
+  const training = useTrainingAccess()
   const [params, setParams] = useSearchParams()
   if (!me) return null
+  const task = params.get('pool') === trainingPool && params.get('for') === 'training'
+  const hours = Number(params.get('hours'))
+  const suggestion = Number.isInteger(hours) && hours >= 1 && hours <= 25 ? hours : 2
+  if (task) {
+    if (training.pending) return <Skeleton />
+    if (training.error) return <ErrorState error={training.error} onRetry={training.retry} />
+    if (!training.enabled) return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/requests">我的申请</Link>} />
+    if (!me.pools.some(p=>p.id === trainingPool && p.open) || !me.pools.some(p=>p.id === 'cpu' && p.open))
+      return <EmptyState title="训练资源暂未开放" action={<Link to="/training">GPU 任务</Link>} />
+  }
   const available = pools.filter(value => me.pools.some(item => item.id === value))
   const pick = available.find(value => value === params.get('pool')) ??
     available.find(value => me.pools.some(item => item.id === value && item.open)) ?? available[0]
   const [pool] = me.pools.filter(item => item.id === pick)
+  const maxHours = pool?.max_lease_seconds ? Math.min(720, Math.floor(pool.max_lease_seconds / 3600)) : 720
   const cpu = me.pools.find(item => item.id === 'cpu')
   const cpuDirect = cpu?.open && !cpu.requires_approval_for.includes(me.subject.tier)
   const blocker = cpuDirect ? cpuCreationBlocker(me, cpu) : null
@@ -45,7 +60,7 @@ export function NewRequestPage() {
   </Field>
   return <div className="setup application">
     <Link className="setup-back" to="/requests"><ChevronLeft />我的申请</Link>
-    <PageHeader title={labels.title} />
+    <PageHeader title={task ? '申请 GPU 任务额度' : labels.title} />
     {!pool || !pool.open ? <section className="desk-panel setup-form">
       {selector}
       <Alert tone="warning" title="该资源池未开放">{pool?.closed_reason || '当前没有可申请的资源。'}</Alert>
@@ -54,10 +69,21 @@ export function NewRequestPage() {
       {blocker ? <><Alert tone="warning" title="暂时无法创建 CPU 工作区">{blocker}</Alert>
         <div><Link className="btn btn-secondary" to="/storage">查看个人磁盘</Link></div></> :
         <CpuAccess me={me} />}
-    </section> : <Application key={me.subject.coder_user_id + '/' + pick} me={me} pool={pick}
-      maxHours={pool.max_lease_seconds ? Math.min(720, Math.floor(pool.max_lease_seconds / 3600)) : 720}
-      selector={selector} />}
+    </section> : task ? <TrainingApplication me={me} hours={suggestion} maxHours={maxHours} /> :
+      <Application key={me.subject.coder_user_id + '/' + pick} me={me} pool={pick} maxHours={maxHours} selector={selector} />}
   </div>
+}
+
+function TrainingApplication({me, hours, maxHours}: {me:Me; hours:number; maxHours:number}) {
+  useVisibleMeRefresh(30_000)
+  if (hasStandardTaskAccess(me)) return <section className="desk-panel setup-form">
+    <h2>已有标准 GPU 额度</h2>
+    <div className="application-actions">
+      <Link className="btn btn-ghost" to="/grants">我的授权</Link>
+      <Link className="btn btn-primary" to="/training/new">新建 GPU 任务</Link>
+    </div>
+  </section>
+  return <Application key={me.subject.coder_user_id} me={me} pool={trainingPool} maxHours={maxHours} taskHours={hours} selector={null} />
 }
 
 function CpuAccess({me}: {me:Me}) {
@@ -84,14 +110,16 @@ function CpuAccess({me}: {me:Me}) {
   </>
 }
 
-function Application({ me, pool, maxHours, selector }: {
+function Application({ me, pool, maxHours, selector, taskHours }: {
   me: Me
+  taskHours?: number
   pool: Choice
   maxHours: number
   selector: React.ReactNode
 }) {
   const { api } = usePortal()
   const cpu = pool === 'cpu'
+  const task = taskHours != null && pool === trainingPool
   const base = pool === 'gpu-premium' ? me.usage.limits?.gpu_premium : me.usage.limits?.gpu_standard
   const owner = me.subject.coder_user_id
   const pending = useAsync(async () => {
@@ -99,7 +127,7 @@ function Application({ me, pool, maxHours, selector }: {
     const result = await api.listMyRequests({pool, status:['PENDING'], limit:12})
     return result.items.find(row => row.subject_id === owner && row.pool === pool && row.status === 'PENDING') ?? null
   },[api, pool, owner])
-  const [hours, setHours] = useState(String(Math.min(maxHours, cpu ? 24 : pool === 'gpu-premium' ? 4 : 6)))
+  const [hours, setHours] = useState(String(Math.min(maxHours, taskHours ?? (cpu ? 24 : pool === 'gpu-premium' ? 4 : 6))))
   const [gpu, setGpu] = useState('1')
   const [vcpu, setVcpu] = useState('2')
   const [memory, setMemory] = useState('8')
@@ -113,7 +141,7 @@ function Application({ me, pool, maxHours, selector }: {
   const inFlight = useRef(false)
   const spec:ResourceSpec = { cpu_millicores:Math.round(Number(vcpu)*1000), memory_bytes:Math.round(Number(memory)*1024**3),
     gpu_standard:0, gpu_premium:0 }
-  const cards = Number(gpu)
+  const cards = task ? 1 : Number(gpu)
   const validCount = Number.isInteger(cards) && cards >= 1 && cards <= 16
   const validTime = Number.isFinite(+hours) && +hours >= 1 && +hours <= maxHours
   const message = reason.trim()
@@ -125,7 +153,7 @@ function Application({ me, pool, maxHours, selector }: {
     : new TextEncoder().encode(message).length > 2000 ? '用途过长，请缩短到约 660 个汉字或 2000 个英文字母。' : null
 
   const submit = async () => {
-    if (inFlight.current || (pending.data && !pending.error) || direct || result) return
+    if (inFlight.current || (pending.data && !pending.error) || direct || result || (task && (pending.loading || pending.error))) return
     setAttempted(true)
     if (validation) return
     inFlight.current = true
@@ -164,20 +192,25 @@ function Application({ me, pool, maxHours, selector }: {
 
   const receipt = result ?? (pending.data && !busy && !pending.error ? {record:pending.data,existing:true} : undefined)
   if (receipt) return <Receipt record={receipt.record} existing={receipt.existing} selector={receipt.existing ? selector : null} />
+  if (task && !busy && pending.error) return <ErrorState error={pending.error} onRetry={pending.reload} />
+  if (task && !busy && pending.loading) return <Skeleton />
   if (direct) return <section className="desk-panel setup-form">
-    <h2>该资源可直接使用</h2><div><Link className="btn btn-primary" to={'/workspaces/new?pool='+pool}>创建工作区</Link></div>
+    <h2>该资源可直接使用</h2>
+    <div>{task ? <Link className="btn btn-primary" to="/training/new">新建 GPU 任务</Link> :
+      <Link className="btn btn-primary" to={'/workspaces/new?pool='+pool}>创建工作区</Link>}</div>
   </section>
 
   return <form className="desk-panel setup-form" noValidate onSubmit={event=>{event.preventDefault(); void submit()}}
     onChange={()=>setError(null)}>
-    <header><h2>{cpu ? '申请 CPU' : '申请额外 GPU'}</h2>
-      {!cpu && base != null && <span className="muted small">基础额度 {base} 张</span>}
+    <header><h2>{task ? '标准 GPU · 1 张' : cpu ? '申请 CPU' : '申请额外 GPU'}</h2>
+      {task ? <span className="muted small">NVIDIA T4 · 16 GB</span> :
+        !cpu && base != null && <span className="muted small">基础额度 {base} 张</span>}
     </header>
     {me.home.status !== 'READY' || !me.home.quota.configured ?
       <Alert tone="warning" title="个人盘尚未就绪">可以先提交申请，启动工作区前请检查<Link to="/storage">个人磁盘</Link>。</Alert> : null}
     <fieldset disabled={busy}>
       <div className="application-pair">{selector}
-        {cpu ? null : <div className="field">
+        {cpu || task ? null : <div className="field">
           <label className="field-label" htmlFor="card-count">额外整卡数</label>
           <div className="card-quantity">
             <button type="button" className="btn btn-ghost" aria-label="减少一张" disabled={!validCount || cards <= 1}
@@ -196,16 +229,17 @@ function Application({ me, pool, maxHours, selector }: {
           onChange={event=>setMemory(event.target.value)} /></Field>
       </div>}
       <div className="field">
-        <label htmlFor="request-hours" className="field-label">时长（小时）</label>
+        <label htmlFor="request-hours" className="field-label">{task ? '授权时长（小时）' : '时长（小时）'}</label>
         <div className="application-hours">
           <input id="request-hours" type="number" min={1} max={maxHours} step="any" value={hours}
             aria-invalid={attempted && !validTime} onChange={event=>setHours(event.target.value)} />
-          <div role="group" aria-label="常用时长">{[1,6,12,24,72].filter(n=>n<=maxHours).map(n=>
+          <div role="group" aria-label="常用时长">{(task ? [1,2,4,8] : [1,6,12,24,72]).filter(n=>n<=maxHours).map(n=>
             <button type="button" key={n} aria-pressed={+hours===n} onClick={()=>{setHours(String(n)); setError(null)}}>{n} 小时</button>)}</div>
         </div>
+        {task && <span className="muted small">批准后计时，训练结束自动释放显卡。</span>}
       </div>
       <Field label="申请用途" required>
-        <textarea value={reason} maxLength={2000} rows={4} placeholder="填写实验内容和需要这些资源的原因"
+        <textarea value={reason} maxLength={2000} rows={4} placeholder={task ? '例如，训练图像分类模型' : '填写实验内容和需要这些资源的原因'}
           onChange={event=>setReason(event.target.value)} />
       </Field>
     </fieldset>
@@ -215,7 +249,7 @@ function Application({ me, pool, maxHours, selector }: {
       {validTime && (cpu || validCount) && <span aria-live="polite">
         {cpu ? formatSpec(spec) : '额外 ' + cards + ' 张'} · {formatDuration(Math.round(+hours * 3600))}
       </span>}
-      <Link className="btn btn-ghost" to="/requests">{copy.common.cancel}</Link>
+      <Link className="btn btn-ghost" to={task ? '/training' : '/requests'}>{copy.common.cancel}</Link>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? labels.submitting : labels.submit}</button>
     </footer>
   </form>

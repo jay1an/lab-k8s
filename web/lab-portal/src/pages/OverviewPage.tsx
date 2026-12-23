@@ -18,7 +18,7 @@ import { WorkspaceAction } from '../components/WorkspaceAction'
 import { WorkspaceShortcuts } from '../components/WorkspaceShortcuts'
 import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
-import { trainingCapacity } from '../lib/trainingCapacity'
+import { trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
 import { initialDraft } from '../lib/trainingInput'
 import { CopyButton } from '../components/CopyButton'
 import { Alert, PageHeader, Skeleton } from '../components/ui'
@@ -168,7 +168,7 @@ function Compute({ me }: { me: Me }) {
         </Link>
       </div>
       {open && enabled && !active && !jobs.error && jobs.data ?
-        <Link className="btn btn-secondary" to={grant ? standard : '/training/new'}>
+        <Link className="btn btn-secondary" to={grant ? trainingRequest() : '/training/new'}>
           <Plus />{grant ? '申请 GPU' : '新建任务'}
         </Link> : null}
     </div>
