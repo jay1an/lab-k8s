@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import uuid
 
 here=Path(__file__).resolve().parent
 sys.path.insert(0,str(here.parent/'r59'))
@@ -13,9 +14,9 @@ import grants
 from grants import daily,svc
 from services import k,require,runtime,ns
 
-revision='f8dd685d67d41fb24120a7e038313432d6d6b66c'
-digest='2422bcf655d0887c17bba3495be420b780d0f1babd28a61155c995217836e501'
-prior_grace='fee7473dd3bdb19370d4b6bfd5dd5b8efe22345b9859f091c7b60a66f9af075f'
+revision='5aa251e6736bb2ad57be165f83a123ccba1ccd63'
+digest='f72317e99af61b4edd1d3772837c4c66ba75a1cb7dcba9efc08ebc74de5eda9d'
+prior_grace='2422bcf655d0887c17bba3495be420b780d0f1babd28a61155c995217836e501'
 previous=daily.digests[runtime]
 image='lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76'
 flag='LAB_RUNTIME_HOME_GRACE_OWNERS'
@@ -93,6 +94,35 @@ def verify(owners,projected=None):
     grants.verify()
 
 
+def idle(recovery):
+    # During a repair, only the completed R44 trial may still be waiting
+    # for the Kubernetes collector. Never edit the Job, Pod or finalizers.
+    pods=read('pods','-A','-l','lab.example/training-id')['items']
+    jobs=read('jobs','-A','-l','lab.example/training-id')['items']
+    if not recovery:
+        require(not pods and not jobs,'training in progress')
+        return
+    trial=json.loads((here.parents[2]/'target/r60/batch.json').read_text())
+    uid=str(uuid.UUID(trial['last']))
+    require(trial.get('independent') and trial['tasks']=={uid:'hold'} and
+            not trial.get('deleted') and not trial.get('pending'),'not a completed GPU trial')
+    require(len(pods)==len(jobs)==1,'expected a single retiring trial')
+    job,pod=jobs[0],pods[0]
+    name='lab-train-'+uid
+    for resource in (job,pod):
+        m=resource['metadata']
+        labels=m['labels']
+        require(m['namespace']==svc.studentNS and m.get('deletionTimestamp') and m.get('finalizers')==['foregroundDeletion']
+                and labels['lab.example/training-id']==uid and labels['lab.example/training-phase']=='train'
+                and labels['lab.example/owner-id']==svc.owner and labels['lab.example/managed-by']=='lab-runtime','trial identity drift')
+    parent,=pod['metadata']['ownerReferences']
+    require(job['metadata']['name']==name and parent['name']==name and parent['kind']=='Job' and
+            parent['uid']==job['metadata']['uid'] and job['status'].get('succeeded')==1 and not job['status'].get('active')
+            and pod['status']['phase']=='Succeeded' and
+            all(x['state']['terminated']['exitCode']==0 for x in pod['status']['containerStatuses']),'unfinished training')
+    print('PASS only the finished R44 batch is awaiting foreground collection')
+
+
 def main(mode):
     preflight()
     current=svc.current(ns[runtime],runtime)
@@ -104,9 +134,9 @@ def main(mode):
     require(current==before and before['spec']['containers'][0]['env']==after['spec']['containers'][0]['env'],'unexpected configuration change')
     require(installed in (digest,prior_grace) or owners==[],'existing scope')
     wanted={'expand':members,'disable':[]}.get(mode,pilot)
-    if mode=='upgrade':
+    if mode in ('upgrade','recover'):
         require(owners==members and installed in (prior_grace,digest),'missing active grace deployment')
-    if mode in ('check','stage','upgrade') and owners:
+    if mode in ('check','stage','upgrade','recover') and owners:
         wanted=owners
     if installed==digest and wanted==owners:
         return verify(owners)
@@ -117,7 +147,7 @@ def main(mode):
     if wanted:
         c['env'].append(dict(name=flag,value=','.join(wanted)))
     require(scope(after)==wanted,'target scope')
-    if mode=='upgrade':
+    if mode in ('upgrade','recover'):
         require(c['env']==before['spec']['containers'][0]['env'],'upgrade must preserve all settings')
     if installed==digest:
         # Later changes affect only the allowlist and leave the binary in place.
@@ -137,15 +167,16 @@ def main(mode):
         svc.smoke(runtime,bundle,after)
     if mode=='stage':
         return
-    require(not read('pods','-A','-l','lab.example/training-id')['items'],'training in progress')
+    idle(mode=='recover')
     require(not read('pods','-n',svc.studentNS,'-l','lab.example/workspace-id')['items'],'QA workspace active')
     subprocess.run([sys.executable,'-IB',here.parent/'platform-backup/check.py'],check=True)
     svc.health(True)
     require(budgets()==baseline,'concurrent budget edit')
+    idle(mode=='recover')
     svc.deploy(ns[runtime],runtime,before,after,check)
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('mode',choices=['check','stage','pilot','expand','upgrade','disable','verify'])
+    parser.add_argument('mode',choices=['check','stage','pilot','expand','upgrade','recover','disable','verify'])
     main(parser.parse_args().mode)
