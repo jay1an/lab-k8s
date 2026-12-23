@@ -349,7 +349,7 @@ function DeviceList({node,known,allocation,telemetry}:{node:ResourceNode;known:b
         </div>
         <div>
           <Pill tone={allocated === 'allocated' ? 'warning' : allocated === 'unallocated' ? 'success' : 'neutral'}>
-            {allocated === 'allocated' ? '已分配' : allocated === 'unallocated' ? '未分配' : '未知'}</Pill>
+            {allocated === 'allocated' ? '已分配' : allocated === 'unallocated' ? '未分配' : copy.resources.allocationUnconfirmed}</Pill>
           {allocated === 'allocated' && device.workspace_name && <small>工作区：{device.workspace_name}</small>}
         </div>
         <div className="machine-telemetry">

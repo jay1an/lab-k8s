@@ -40,7 +40,7 @@ describe('过期、会话与连接状态', () => {
 
     clock += 180_000
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
-    await screen.findByText('当前显示的是上次成功获取的数据，可能已过期。')
+    await screen.findByText('更新失败，显示上次获取的数据')
     expect(screen.queryAllByText('最新')).toHaveLength(0)
     // 过期后当前值按契约显示未知，不继续展示旧分配数
     expect(screen.getAllByText('未知').length).toBeGreaterThan(0)

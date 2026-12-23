@@ -1,9 +1,17 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { clearPreviewMode } from "../api";
 
+// Fixtures now include published templates. Supply actual empty and unavailable catalogs separately.
+const catalog = vi.hoisted(() => vi.fn());
+vi.mock(import("../api/r15-adapter"), async (importOriginal) => {
+  const original = await importOriginal();
+  return { r15Client: (api) => ({ ...original.r15Client(api), listWorkspaceImages: catalog }) };
+});
+
 beforeEach(() => {
+  catalog.mockReset().mockResolvedValue({ items: [] });
   clearPreviewMode();
   window.sessionStorage.clear();
 });
@@ -13,10 +21,20 @@ describe("环境目录空状态与需求表单", () => {
     window.history.replaceState({}, "", "/lab/environments?mode=fixture&persona=basic");
     render(<App />);
     expect(await screen.findByRole("heading", { name: "环境目录" })).toBeInTheDocument();
-    expect(await screen.findByText("暂无已发布环境")).toBeInTheDocument();
-    expect(await screen.findByText("环境目录暂不可用")).toBeInTheDocument();
+    expect(await screen.findByText("暂无可用的基础环境")).toBeInTheDocument();
+    expect(screen.queryByText("环境目录暂不可用")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "申请新环境" })).toBeInTheDocument();
     expect(screen.queryByText("cpu-dev")).not.toBeInTheDocument();
     expect(screen.queryByText("pytorch-gpu")).not.toBeInTheDocument();
+  });
+
+  it("目录未接入时与空目录区分", async () => {
+    catalog.mockResolvedValue(null);
+    window.history.replaceState({}, "", "/lab/environments?mode=fixture&persona=basic");
+    render(<App />);
+    expect(await screen.findByText("环境目录暂不可用")).toBeInTheDocument();
+    expect(screen.queryByText("暂无可用的基础环境")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "申请新环境" })).toBeInTheDocument();
   });
 
   it("需求提交待接入时保留表单输入", async () => {
