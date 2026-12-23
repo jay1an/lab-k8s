@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { clearPreviewMode } from '../api'
@@ -30,14 +30,16 @@ describe('中文界面与权限', () => {
     expect(screen.queryByText('平台管理员')).not.toBeInTheDocument()
   })
 
-  it('Home 未配置时给出中文阻止原因与未知用量', async () => {
+  it('首次登录只展示真实开通进度、账号和可用操作', async () => {
     enter('/lab/?mode=fixture&persona=onboarding')
     render(<App />)
 
-    expect(await screen.findByText('工作区启动被阻止')).toBeInTheDocument()
-    const home = document.querySelector('.home-card') as HTMLElement
-    expect(within(home).getAllByText('未配置').length).toBeGreaterThan(0)
-    expect(within(home).getAllByText('未知').length).toBeGreaterThan(0)
+    expect(await screen.findByRole('heading', { name: '等待管理员开通开发环境' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '复制账号' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '刷新状态' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: '新建工作区' })).toBeNull()
+    expect(screen.queryByText('未知')).toBeNull()
+    expect(screen.queryByRole('heading', { name: '额度' })).toBeNull()
   })
 
   it('Scratch 不再作为额度业务入口显示', async () => {

@@ -39,6 +39,7 @@ import {
 } from './resources-fixtures'
 import type { ResourceSnapshot, WorkspaceConnections, WorkspaceList, WorkspaceListParams } from './resources-types'
 import type { PersonalImage, PersonalImageAdminAction, PersonalImageCapabilities, PersonalImageCreate } from './personal_images'
+import type { ProfileKey, StudentProfile, StudentSetup } from './studentSetup'
 import meAdmin from '../fixtures/me/me-admin.json'
 import meAdvanced from '../fixtures/me/me-advanced.json'
 import meBasic from '../fixtures/me/me-basic.json'
@@ -405,8 +406,15 @@ function adminUserFromMe(me: Me, grants: Grant[]): AdminUser {
   }
 }
 
+
+const profiles: StudentProfile[] = [
+  { key: 'starter', cores: 2, memory_gib: 8, home_gib: 20, workspaces: 1 },
+  { key: 'research', cores: 4, memory_gib: 16, home_gib: 50, workspaces: 2 },
+]
+
 export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 'fresh'): PortalApi {
   const state = buildState(persona)
+  const enrolled = new Map<string, ProfileKey>()
   let pending = 0
   let resourceCalls = 0
   let workspaceCalls = 0
@@ -744,6 +752,34 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       const user = state.users.find((item) => item.subject.coder_user_id === coderUserId)
       if (!user) fail(404, 'NOT_FOUND', 'User not found.')
       return clone(user.home)
+    },
+
+    async adminStudentSetup(id): Promise<StudentSetup> {
+      const user = await this.adminGetUser(id)
+      if (user.subject.status === 'suspended') return { stage: 'blocked', reason: 'suspended' }
+      const profile = enrolled.get(id)
+      if (profile) return { stage: 'storage', profile }
+      if (user.home.status !== 'NOT_CONFIGURED' || user.subject.tier !== 'basic' || user.subject.is_admin) {
+        return { stage: 'blocked', reason: 'existing_setup' }
+      }
+      return { stage: 'available', options: clone(profiles) }
+    },
+
+    async adminEnrollStudent(id, username, key): Promise<StudentSetup> {
+      const view = await this.adminStudentSetup(id)
+      const user = state.users.find(item => item.subject.coder_user_id === id)
+      const profile = profiles.find(item => item.key === key)
+      if (!user || !profile || view.stage !== 'available' || user.subject.username !== username) {
+        fail(409, 'CONFLICT', 'Account changed.')
+      }
+      user.limits = {
+        cpu_millicores: profile.cores * 1000, memory_bytes: profile.memory_gib * 2 ** 30,
+        max_workspaces: profile.workspaces, home_bytes: profile.home_gib * 2 ** 30,
+        gpu_standard: 0, gpu_premium: 0, scratch_bytes: 0,
+      }
+      user.home.status = 'PROVISIONING'
+      enrolled.set(id, key)
+      return { stage: 'storage', profile: key }
     },
 
     async adminProvisionHome(coderUserId: string, requestedBytes: number | null, _idempotencyKey: string): Promise<Home> {

@@ -13,6 +13,7 @@ import type { Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate,
 import type { TrainingHistory, TrainingJob, TrainingCapabilities, TrainingSpec } from './training'
 import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
+import { studentSetup, type ProfileKey, type StudentSetup } from './studentSetup'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
 import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
 import type {
@@ -109,6 +110,8 @@ export interface PortalApi {
   adminUpdateUser(coderUserId: string, body: UpdateUser, idempotencyKey: string): Promise<AdminUser>
   adminGetHome(coderUserId: string): Promise<Home>
   adminProvisionHome(coderUserId: string, requestedBytes: number | null, idempotencyKey: string): Promise<Home>
+  adminStudentSetup(coderUserId: string): Promise<StudentSetup>
+  adminEnrollStudent(coderUserId: string, username: string, profile: ProfileKey, idempotencyKey: string): Promise<StudentSetup>
   adminListAudit(params?: AuditListParams): Promise<AuditList>
   getResourceSnapshot(): Promise<ResourceSnapshot>
   listMyWorkspaces(params?: WorkspaceListParams): Promise<WorkspaceList>
@@ -406,6 +409,16 @@ export class LiveApi implements PortalApi {
 
   adminGetHome(coderUserId: string): Promise<Home> {
     return this.request<Home>('GET', `/admin/users/${encodeURIComponent(coderUserId)}/home`)
+  }
+
+  async adminStudentSetup(coderUserId: string) {
+    return studentSetup(await this.request('GET', `/admin/users/${encodeURIComponent(coderUserId)}/onboarding`))
+  }
+
+  async adminEnrollStudent(coderUserId: string, username: string, profile: ProfileKey, idempotencyKey: string) {
+    return studentSetup(await this.request('POST', `/admin/users/${encodeURIComponent(coderUserId)}/onboarding`, {
+      body: { username, profile }, idempotencyKey, csrf: true,
+    }))
   }
 
   adminProvisionHome(coderUserId: string, requestedBytes: number | null, idempotencyKey: string): Promise<Home> {

@@ -53,7 +53,7 @@ export function HomeCard({
   const targetSet = typeof target === 'number' && target > 0
   const mismatch = hasHome && target !== null && actual !== null && target !== actual
   const storageReady = home.status === 'READY' && actual !== null && target !== null && actual === target
-  const adjusting = home.status === 'PROVISIONING' && hasHome
+  const adjusting = home.status === 'PROVISIONING' && actual !== null
   const reason =
     home.status === 'PROVISIONING'
       ? mismatch
@@ -139,7 +139,7 @@ export function HomeCard({
               ? copy.home.projectQuota
               : home.quota.enforce === 'filesystem_quota'
                 ? copy.home.fsQuota
-                : (home.quota.enforce as string) === 'longhorn'
+                : home.quota.enforce === 'longhorn'
                   ? 'Longhorn 文件系统（快照备份）'
                   : home.quota.enforce === 'unknown'
                     ? copy.home.enforceUnknown

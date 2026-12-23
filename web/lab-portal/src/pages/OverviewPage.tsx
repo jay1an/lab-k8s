@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowUpRight, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw,
+  ArrowUpRight, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw, Clock3,
   Cpu, SquareTerminal, Terminal, TriangleAlert,
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
@@ -215,6 +215,30 @@ function Disk({ me }: { me: Me }) {
   </Link>
 }
 
+function PendingSetup({ me }: { me: Me }) {
+  const { username } = me.subject
+  const failed = me.home.status === 'FAILED'
+  const waiting = me.home.status === 'NOT_CONFIGURED'
+  const cloud = cloudDriveConfig()
+  const title = waiting ? '等待管理员开通开发环境' : failed ? '个人盘准备失败' : '正在准备个人盘'
+  return <section className="desk-panel desk-welcome">
+    <div className="welcome-status" role="status">
+      {waiting ? <Clock3 aria-hidden /> : <HardDrive aria-hidden />}
+      <div><h2>{title}</h2>
+        <p>{failed ? '请联系管理员重试，已有账号无需重新注册。'
+          : '开通后即可新建工作区。本页会自动更新。'}</p>
+      </div>
+    </div>
+    <div className="welcome-account">
+      <span>@{username}</span>
+      <CopyButton value={username} label="复制账号" />
+    </div>
+    {cloud.enabled && <a className="welcome-cloud" href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer">
+      <FolderOpen aria-hidden />打开 Nextcloud 网盘<ArrowUpRight aria-hidden />
+    </a>}
+  </section>
+}
+
 export function OverviewPage() {
   const { me } = usePortal()
   useVisibleMeRefresh()
@@ -223,6 +247,15 @@ export function OverviewPage() {
   const closed = cpuCreationBlocker(me, pools.find(p => p.id === 'cpu'))
   const ready = home.status === 'READY' && home.quota.configured
   const active = subject.status === 'active'
+  if (active && subject.tier === 'basic' && !subject.is_admin && home.quota.hard_limit_bytes == null
+      && ['NOT_CONFIGURED', 'PROVISIONING', 'FAILED'].includes(home.status)) {
+    return <div className="desk">
+      <PageHeader title={copy.overview.title} actions={
+        <button type="button" className="btn btn-secondary" onClick={refreshPortalData}><RefreshCw />刷新状态</button>
+      } />
+      <PendingSetup me={me} />
+    </div>
+  }
   const current = grants.filter(g => ['ACTIVE', 'SCHEDULED'].includes(g.state) && Date.parse(g.valid_until) > Date.now())
   return <div className="desk">
     <PageHeader title={copy.overview.title} actions={<>

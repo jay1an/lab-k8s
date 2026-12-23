@@ -27,7 +27,8 @@ export type CreateRequest = Schemas['CreateRequest']
 export interface GPULimitChange { pool: string; expected: number; desired: number }
 export type ApproveRequest = Schemas["ApproveRequest"] & { gpu_count?: number; gpu_limit_change?: GPULimitChange }
 export type ApprovalResult = Schemas['ApprovalResult']
-export type HomeQuota = Schemas['HomeQuota'] & {
+export type HomeQuota = Omit<Schemas['HomeQuota'], 'enforce'> & {
+  enforce?: Schemas['HomeQuota']['enforce'] | 'longhorn'
   usage_status?: 'fresh' | 'stale' | 'unavailable'
   usage_observed_at?: string | null
   usage_source?: 'project_quota' | 'filesystem_quota' | 'coder_agent' | string
@@ -47,7 +48,9 @@ export interface HomeStorageLocation {
   nodes?: Array<{ name?: string; disk_path?: string }>
   observed_at?: string | null
 }
-export type Home = Omit<Schemas['Home'], 'quota'> & {
+type HomeBackend = NonNullable<Schemas['Home']['backend']>
+export type Home = Omit<Schemas['Home'], 'quota' | 'backend'> & {
+  backend?: Omit<HomeBackend, 'kind'> & { kind?: HomeBackend['kind'] | 'longhorn' }
   quota: HomeQuota
   disk_usage?: HomeDiskUsage
   storage_location?: HomeStorageLocation
@@ -58,7 +61,7 @@ export type GrantList = Schemas['GrantList']
 export type AuditEvent = Schemas['AuditEvent']
 export type AuditList = Schemas['AuditList']
 export type AdminUser = Omit<Schemas['AdminUser'], 'home'> & { home: Home }
-export type UserList = Schemas['UserList']
+export type UserList = Omit<Schemas['UserList'], 'items'> & { items: AdminUser[] }
 export type UpdateUser = Schemas['UpdateUser']
 export type ApiErrorBody = Schemas['Error']
 export type ErrorCode = Schemas['ErrorCode']

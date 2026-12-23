@@ -471,7 +471,7 @@ export const copy = {
     homeActualHint: '当前实际生效容量',
     homeCannotUnset: '已创建的 Home 不能通过留空或 0 解除硬限制；请设置正数目标。',
     homeBelowUsed: '目标上限不能小于 Home 已用容量；请先清理或选择更大的容量。',
-    homeBusy: '当前有工作区使用或已有调整任务，需先停止相关工作区；以后端结果为准。',
+    homeBusy: '请先停止工作区，等待排队或运行中的训练、磁盘调整结束后再试。',
     homeTargetSaved: '目标已保存，Home 尚未创建；存储未发生变更。',
     homeAdjusting: '已提交容量调整，处理中；完成前不会显示已生效。',
     saveFailed: '保存失败，请保留输入并重试。',

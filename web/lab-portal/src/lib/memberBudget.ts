@@ -45,6 +45,10 @@ export function memberPatch(user:AdminUser, draft:MemberSettings, reason:string)
       if (user.home.status !== 'NOT_CONFIGURED' && value === 0) throw new Error(copy.admin.homeCannotUnset)
       const used = user.home.disk_usage?.status === 'fresh' ? user.home.disk_usage.used_bytes : user.home.quota.used_bytes
       if (used != null && value < used) throw new Error(copy.admin.homeBelowUsed)
+      const { backend, quota, storage_location: location } = user.home
+      const growOnly = backend?.kind === 'longhorn' || location?.kind === 'longhorn' || quota.enforce === 'longhorn'
+      const minimum = Math.max(quota.hard_limit_bytes ?? 0, quota.requested_bytes ?? 0)
+      if (growOnly && value < minimum) throw new Error('个人盘只能扩容，不能调低已申请的容量。')
     }
     const next = text ? value : null
     if (next !== (user.limits[key] ?? null)) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft, RefreshCw } from 'lucide-react'
 import { useAsync } from '../../hooks/useAsync'
@@ -12,6 +12,7 @@ import type { AdminUser, Tier } from '../../api/types'
 import { copy } from '../../i18n/zh'
 import { ApiError } from '../../api/client'
 import { refreshPortalData } from '../../lib/refresh'
+import { StudentSetupPanel } from './StudentSetupPanel'
 import '../overview.css'
 import '../setup.css'
 import './admin.css'
@@ -35,6 +36,8 @@ function Member({ userId }: {userId:string}) {
   // Display the confirmed server response while the subsequent GET is in flight.
   const user = update && state.data === update.source ? update.response : state.data
   const { reload } = state
+  const firstDisk = user?.subject.status === 'active' && !user.subject.is_admin && user.subject.tier === 'basic' &&
+    (user.home.status === 'NOT_CONFIGURED' || (user.home.status === 'PROVISIONING' && user.home.quota.hard_limit_bytes == null))
 
   useEffect(() => {
     if (user?.home.status !== 'PROVISIONING') return
@@ -59,7 +62,8 @@ function Member({ userId }: {userId:string}) {
         <summary>@{user.subject.username} · {tierLabel(user.subject.tier)}</summary>
         <code>{userId}</code><CopyButton value={userId} />
       </details>
-      <div className="member-body">
+      {firstDisk && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
+      <MemberDetails compact={firstDisk}>
         <UserEditor user={user} unavailable={!!state.error}
           onSaved={response=>{if(state.data)setUpdate({source:state.data,response})}} />
         <div className="desk-col">
@@ -73,11 +77,17 @@ function Member({ userId }: {userId:string}) {
               <div><dt>工作区</dt><dd>{user.usage.workspaces ?? '未知'}</dd></div>
             </dl>
           </section>
-          <HomeSection user={user} unavailable={!!state.error} />
+          {user.home.status !== 'NOT_CONFIGURED' && <HomeSection user={user} unavailable={!!state.error} />}
         </div>
-      </div>
+      </MemberDetails>
     </>}
   </div>
+}
+
+function MemberDetails({ compact, children }: { compact: boolean; children: ReactNode }) {
+  const body = <div className="member-body">{children}</div>
+  if (!compact) return body
+  return <details className="student-manual"><summary>账号与额度设置</summary>{body}</details>
 }
 
 function UserEditor({ user, unavailable, onSaved }: { user: AdminUser; unavailable:boolean; onSaved:(response:AdminUser)=>void }) {
@@ -125,8 +135,11 @@ function UserEditor({ user, unavailable, onSaved }: { user: AdminUser; unavailab
       setConfirm(false)
       refreshPortalData()
     } catch (failure) {
-      setError(failure instanceof ApiError && failure.status === 409 && draft.limits.home_bytes !== current.limits.home_bytes
-        ? new Error(labels.homeBusy) : failure)
+      if (failure instanceof ApiError && failure.status === 409 && draft.limits.home_bytes !== current.limits.home_bytes) {
+        const reason = failure.details?.reason
+        setError(new Error(reason === 'home_shrink_unsupported' ? '个人盘只能扩容，不能调低已申请的容量。'
+          : reason === 'below_used_bytes' ? labels.homeBelowUsed : labels.homeBusy))
+      } else setError(failure)
     } finally {
       lock.current = false
       setBusy(false)
@@ -212,7 +225,8 @@ function HomeSection({ user, unavailable }: { user: AdminUser; unavailable:boole
     }
   }
 
-  const info=<HomeCard home={home} limitBytes={user.limits.home_bytes} isAdmin onProvision={provision}
+  const info=<HomeCard home={home} limitBytes={user.limits.home_bytes} isAdmin
+    onProvision={home.status === 'FAILED' && user.subject.status === 'active' ? provision : undefined}
     busy={busy || unavailable} />
   return <section className="desk-panel member-disk-state">
     <header><h2>{labels.storageTitle}</h2>{ready && <Pill tone="success">已就绪</Pill>}</header>

@@ -60,6 +60,7 @@ export function AdminUsersPage() {
         {page.items.map(({subject:s,limits,home})=>{
           const name = s.display_name?.trim() || s.username
           const ready = home.status === 'READY'
+          const pending = s.status === 'active' && s.tier === 'basic' && !s.is_admin && home.status === 'NOT_CONFIGURED'
           const actual = home.quota?.hard_limit_bytes
           const count = (value:number|null|undefined,suffix:string) => value == null ? '未配置' : value + suffix
           const gpu = count(limits.gpu_standard,' 张标准 GPU')
@@ -73,8 +74,10 @@ export function AdminUsersPage() {
               <small>{gpu}{premium} · {count(limits.max_workspaces,' 个工作区')}</small></span>
             <span className="member-disk">
               <span className="mobile-key">个人盘　</span>
-              {ready && actual != null ? formatLimit(actual) : homeStatusLabel(home.status)}
-              <small>{ready && actual === limits.home_bytes ? '已就绪' : '目标 ' + formatLimit(limits.home_bytes)}</small>
+              {pending ? <span className="member-pending">待开通</span> : <>
+                {ready && actual != null ? formatLimit(actual) : homeStatusLabel(home.status)}
+                <small>{ready && actual === limits.home_bytes ? '已就绪' : '目标 ' + formatLimit(limits.home_bytes)}</small>
+              </>}
             </span>
             <Pill tone={s.status==='active'?'success':'danger'}>{s.status==='active' ? labels.active : labels.suspended}</Pill>
             <ChevronRight aria-hidden="true" />

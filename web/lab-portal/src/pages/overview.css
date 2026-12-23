@@ -131,3 +131,14 @@
   .desk-budget dl { column-gap:10px; }
   .desk-meter dd { font-size:12px; }
 }
+
+.desk-welcome { max-width:680px; margin:26px auto 0; padding:clamp(18px,3vw,32px); }
+.welcome-status, .welcome-account, .welcome-cloud { display:flex; align-items:center; gap:14px; }
+.welcome-status { align-items:flex-start; }
+.welcome-status > svg { flex:none; padding:10px; width:44px; height:44px; color:var(--accent); background:var(--accent-weak); border-radius:12px; }
+.welcome-status h2 { font-size:19px; font-weight:600; margin:0; }
+.welcome-status p { margin:6px 0 0; color:var(--muted); line-height:1.6; }
+.welcome-account { flex-wrap:wrap; justify-content:space-between; margin-top:22px; padding:10px 16px; border-radius:10px; background:var(--surface-soft); overflow-wrap:anywhere; }
+.welcome-cloud { width:fit-content; gap:7px; margin-top:18px; min-height:36px; font-weight:500; color:var(--accent); text-decoration:none; }
+.welcome-cloud:hover { text-decoration:underline; }
+.welcome-cloud svg { width:18px; height:18px; }
