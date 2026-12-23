@@ -153,8 +153,7 @@ export function resourceSnapshot(scenario: ResourceScenario, now: number = Date.
 const workspaceBase = clone(rawWorkspaces) as WorkspaceList
 const connectionBase = clone(rawConnections) as WorkspaceConnections
 
-function workspace(overrides: Partial<WorkspaceSummary> & Pick<WorkspaceSummary, 'id' | 'name' | 'status'>): WorkspaceSummary {
-  const now = Date.now()
+function workspace(now: number, overrides: Partial<WorkspaceSummary> & Pick<WorkspaceSummary, 'id' | 'name' | 'status'>): WorkspaceSummary {
   return {
     owner_id: '11111111-1111-4111-8111-111111111111',
     owner_name: 'demo-member',
@@ -174,14 +173,16 @@ export function workspaceList(now: number = Date.now(), stopped = false): Worksp
         status: stopped ? 'stopped' : running.status,
         agent_status: stopped ? 'disconnected' : running.agent_status,
         observed_at: iso(-25_000, now),
+        extra_valid_until: iso(3_600_000, now),
+        extra_state: stopped ? 'released' : 'active',
       },
-      workspace({
+      workspace(now, {
         id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         name: 'demo-paused',
         status: 'stopped',
         agent_status: 'disconnected',
       }),
-      workspace({
+      workspace(now, {
         id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
         name: 'demo-starting',
         status: 'starting',

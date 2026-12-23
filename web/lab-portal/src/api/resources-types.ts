@@ -31,7 +31,7 @@ export type WorkspaceSummary = Schemas['WorkspaceSummary'] & {
   gpu_extra_cards?: number | null
   gpu_extra_valid_until?: string | null
 }
-export type WorkspaceList = Schemas['WorkspaceList']
+export type WorkspaceList = Omit<Schemas['WorkspaceList'], 'items'> & { items: WorkspaceSummary[] }
 export type Connection = Schemas['Connection']
 export type WorkspaceConnections = Schemas['WorkspaceConnections']
 export type ConnectionKind = Connection['kind']

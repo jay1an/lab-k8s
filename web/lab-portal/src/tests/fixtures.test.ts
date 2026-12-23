@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import { createFixtureApi } from '../api/fixtures'
+import { workspaceList } from '../api/resources-fixtures'
 
 describe('fixture adapter', () => {
+  it('uses the scenario clock for all observations and for the temporary GPU lease', () => {
+    const now = Date.parse('2028-02-29T23:40:00Z')
+    const { items } = workspaceList(now)
+    for (const row of items) expect(Date.parse(row.observed_at!)).toBe(now - 25_000)
+    expect(items[0].extra_state).toBe('active')
+    expect(Date.parse(items[0].extra_valid_until!)).toBe(now + 3_600_000)
+    expect(workspaceList(now, true).items[0].extra_state).toBe('released')
+  })
+
   it('models the three member tiers plus an independent admin', async () => {
     const basic = await createFixtureApi('basic').getMe()
     expect(basic.subject.tier).toBe('basic')
