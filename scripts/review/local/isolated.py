@@ -19,7 +19,7 @@ def environment():
     keys = ('HOME', 'PATH', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'GOCACHE', 'GOPATH', 'GOMODCACHE')
     env = {key: os.environ[key] for key in keys if key in os.environ}
     bins = [str(path) for path in (TOOLS / 'go/bin', NODE) if path.is_dir()]
-    env.update(PATH=os.pathsep.join(bins + [os.environ['PATH']]), GOPROXY='off',
+    env.update(PATH=os.pathsep.join(bins + [os.environ['PATH']]), GOPROXY='off', GOMAXPROCS='4', GOENV='off',
                GOTOOLCHAIN='local', NO_PROXY='localhost,127.0.0.1', npm_config_offline='true')
     return env
 
@@ -32,7 +32,7 @@ def postgres_bin(env):
     elif (cached / 'postgres').is_file():
         env['LD_LIBRARY_PATH'] = str(PG_CACHE / 'x86_64-linux-gnu')
         folder = cached
-    elif shutil.which('pg_config'):
+    elif shutil.which('pg_config', path=env['PATH']):
         folder = Path(subprocess.check_output(['pg_config', '--bindir'], env=env, text=True).strip())
     else:
         raise RuntimeError('install PostgreSQL 16 or point LAB_TEST_PG_BIN at its bin directory')

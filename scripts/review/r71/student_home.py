@@ -12,8 +12,8 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-from isolated import ROOT, environment, postgres
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+from local.isolated import ROOT, environment, postgres
 
 
 def require(condition, why):
