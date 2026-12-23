@@ -38,6 +38,20 @@ func TestR50ExchangeHTTPStrictStatusAndObservation(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("import: %d %s", code, raw)
 	}
+	// The self-service view is consumer-facing. No binding identifiers or
+	// other users' paths, including for administrators.
+	self := e.login(t, coder.User{ID: target, Username: "exchange-target", Status: "active"})
+	e.srv.PublicVolumeClaims = map[uuid.UUID][]string{target: {"models"}, admin: {"datasets"}}
+	checkPaths := func(session string, bytes float64, models bool) {
+		t.Helper()
+		status, body := e.userDo(t, http.MethodGet, "/api/v2/lab/platform/me/storage-access", session, nil)
+		var got map[string]any
+		if status != http.StatusOK || json.Unmarshal(body, &got) != nil || len(got) != 3 ||
+			got["exchange_bytes"] != bytes || got["models"] != models || got["datasets"] != !models {
+			t.Fatalf("storage access %d %s", status, body)
+		}
+	}
+	checkPaths(self, 0, true) // pending observation
 	// JSON string "false" must not be coerced to a boolean.
 	bad := map[string]any{"issuer": "https://idp.example.invalid/realms/lab", "subject": "sub-x", "storage_id": storage, "coder_uuid": target.String(), "nc_uid": "nc-x", "posix_uid": 31041, "active": "false", "group_present": true}
 	if code, _ := e.userDo(t, http.MethodPost, "/api/v2/lab/platform/admin/exchange/bindings", tok, bad); code != http.StatusBadRequest {
@@ -71,9 +85,12 @@ func TestR50ExchangeHTTPStrictStatusAndObservation(t *testing.T) {
 	if !found {
 		t.Fatalf("ready exchange missing from desired state: %s", raw)
 	}
+	checkPaths(self, 10737418240, true)
+	checkPaths(tok, 0, false)
 	// Switching the pilot off must not keep advertising ready mounts, while
 	// the admin revocation path remains available.
 	e.srv.ExchangeEnabled = false
+	checkPaths(self, 0, true)
 	code, raw = e.serviceDo(t, http.MethodGet, "/internal/v1/runtime/desired-state", "runtime-token-0000000000000001", nil)
 	if code != http.StatusOK {
 		t.Fatalf("desired off: %d", code)
@@ -103,6 +120,7 @@ func TestR50ExchangeHTTPStrictStatusAndObservation(t *testing.T) {
 		t.Fatalf("revoke while disabled: %d %s", code, raw)
 	}
 	e.srv.ExchangeEnabled = true
+	checkPaths(self, 0, true) // revoked
 	statusBody := map[string]any{"storage_id": storage, "active": true, "group_present": true, "expected_generation": 2}
 	if code, _ := e.serviceDo(t, http.MethodPost, "/internal/v1/storage/exchange/status", "sync-token", map[string]any{"storage_id": storage, "active": "true", "group_present": true}); code != http.StatusBadRequest {
 		t.Fatalf("string status accepted: %d", code)
