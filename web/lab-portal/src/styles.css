@@ -1614,3 +1614,17 @@ html:has(.mobile-nav[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Keep dialog controls usable with narrow screens and an open mobile keyboard. */
+.modal-backdrop { grid-template-columns:minmax(0,1fr); }
+.modal { min-width:0; max-height:min(90dvh,calc(100% - 8px)); overflow-wrap:anywhere; }
+.modal-head > div { min-width:0; }
+.modal-head .icon-button { flex:none; }
+.modal-body :is(.field,input,select,textarea) { min-width:0; max-width:100%; }
+@media(max-width:560px) {
+  .modal-backdrop { padding:8px; }
+  .modal-head,.modal-body,.modal-footer { padding:12px 16px; }
+  .modal-footer { gap:4px; }
+  .modal-footer .btn { padding-inline:12px; font-size:14px; }
+  .modal-body :is(input,select,textarea) { font-size:16px; }
+}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { ApiError } from '../api'
 import { copy, errorCopy } from '../i18n/zh'
 import { coderLoginHref } from '../lib/session'
@@ -164,6 +164,9 @@ export function Modal({
   footer?: ReactNode
 }) {
   const dialogRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  // A controlled input can change onClose on every keypress. Only focus on mount.
+  useLayoutEffect(() => { closeRef.current = onClose }, [onClose])
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
@@ -177,12 +180,14 @@ export function Modal({
           'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ) ?? [],
       )
-    const first = focusables()[0]
-    ;(first ?? node)?.focus()
+    const first = focusables()[0] ?? node
+    first?.focus()
 
     const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return
       if (event.key === 'Escape') {
-        onClose()
+        event.preventDefault()
+        closeRef.current()
         return
       }
       if (event.key !== 'Tab') return
@@ -190,7 +195,11 @@ export function Modal({
       if (items.length === 0) return
       const firstItem = items[0]!
       const lastItem = items[items.length - 1]!
-      if (event.shiftKey && document.activeElement === firstItem) {
+      if (!node?.contains(document.activeElement)) {
+        event.preventDefault()
+        if (event.shiftKey) lastItem.focus()
+        else firstItem.focus()
+      } else if (event.shiftKey && document.activeElement === firstItem) {
         event.preventDefault()
         lastItem.focus()
       } else if (!event.shiftKey && document.activeElement === lastItem) {
@@ -204,7 +213,7 @@ export function Modal({
       document.body.style.overflow = overflow
       previous?.focus?.()
     }
-  }, [onClose])
+  }, [])
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
