@@ -19,10 +19,10 @@ resources='lab-resources'
 services=[resources,policy,runtime]
 binaries={
     runtime:'5d2b33dbdc75d85c36ec3e52cea3a6b90d97f2e662cd422837c3d200389bb619',
-    policy:'2226abeef596ea887d188a1bdc4cafd3d6f40b862d16e79d34f92a59882f44fd',
+    policy:'7ef26d8b440fbeaf93e11e948ec063d2cdb5a49abf019bc94f45aa863fd759ce',
     resources:'3e4179f74b17b73731619701cb4204ffccb9db27bf34b209876c2c22bc7b0aa8'}
 versionKey='lab.example/binary-sha256'
-prior={resources:None,policy:'2b76baf4e44e1667e7e18bc03a40bb9b49df4d01766afd82504e0a4a1d99d1a8',runtime:'4def556e3cc2013a6978c20757e01d60f1296c8edb6804c8982e4338879c478b'}
+prior={resources:None,policy:'2226abeef596ea887d188a1bdc4cafd3d6f40b862d16e79d34f92a59882f44fd',runtime:'4def556e3cc2013a6978c20757e01d60f1296c8edb6804c8982e4338879c478b'}
 bases={
     policy:'localhost/lab-policy@sha256:10bc5df1a39b5283cbcda23bb8a6835f08d761384d77b11b489630b4648bfcec',
     runtime:'localhost/lab-runtime@sha256:22cf937fa53924a4c04ade9dde1b9b3782a13a26ea0f00755e56ce306b913a7b',
@@ -52,6 +52,11 @@ def prepare(app,rev=None):
     # offline, non-root install step even if the target image is distroless.
     init,=[x for x in after['spec']['initContainers'] if x['name']=='install-release']
     init['image']=base01 if app==runtime else bases[policy]
+    if app==policy:
+        serving=after['spec']['containers'][0]
+        drain=dict(preStop=dict(sleep=dict(seconds=5)))
+        require(serving.get('lifecycle',drain)==drain,'unexpected Policy lifecycle')
+        serving['lifecycle']=drain
     if app in scope:
         env=after['spec']['containers'][0]['env']
         owners=[e for e in env if e['name']==scope[app]]
@@ -112,9 +117,27 @@ def runtime_health():
     subprocess.run([sys.executable,'-IB',build.root/'scripts/review/r58/job_check.py'],check=True)
 
 
+def gateway_ready():
+    # Rollout status may precede edge convergence. Check an idempotent, anonymous
+    # request only. Never retry operations that create credentials or other writes.
+    good=0
+    for _ in range(16):
+        r=subprocess.run(['curl','--noproxy','*','--silent','--max-time','3','--output','/dev/null',
+            '--write-out','%{http_code}',p.identity.base+p.platform+'/me'],capture_output=True,text=True)
+        require(r.stdout in ('000','401','502','503','504'),'unexpected anonymous Policy response')
+        good=good+1 if r.returncode==0 and r.stdout=='401' else 0
+        if good>=3:
+            print('PASS gateway reaches Policy, anonymous access denied')
+            return
+        time.sleep(1)
+    raise RuntimeError('Policy gateway unavailable')
+
+
 def release(app,mode):
     pack,before,after,installed=prepare(app)
     def verify():
+        if app==policy:
+            gateway_ready()
         if app==runtime:
             runtime_health()
         health(app!=resources)

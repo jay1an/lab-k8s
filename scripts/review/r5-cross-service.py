@@ -11,6 +11,7 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,8 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
+PG_ARGS = ["127.0.0.1", "-p", "55432"]
+PG_DSN = "postgres://labpolicy@127.0.0.1:55432/{database}?sslmode=disable"
 OUT = ROOT / "target/review-round5/cross-service"
 GO = "/home/jay1an/coder/tools/go/bin/go"
 NODE = "/home/jay1an/coder/tools/node/node-v22.20.0-linux-x64/bin/node"
@@ -51,7 +54,7 @@ def port():
 
 def psql(sql, database="postgres"):
     env = dict(os.environ, LD_LIBRARY_PATH=LIB)
-    return subprocess.run([str(PG / "psql"), "-h", "127.0.0.1", "-p", "55432", "-U", "labpolicy",
+    return subprocess.run([str(PG / "psql"), "-h", *PG_ARGS, "-U", "labpolicy",
                            "-d", database, "-tAc", sql], env=env, check=True, capture_output=True)
 
 
@@ -145,12 +148,35 @@ def get(url, auth=None, internal=False):
 
 
 def main():
-    global ACCESS_URL, APP_HOSTNAME
+    global PG_ARGS, PG_DSN, OUT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portal-tests", action="store_true", help="Run worker LiveApi suites over actual HTTP")
     parser.add_argument("--serve", action="store_true", help="Keep the isolated stack and Chinese review portal running")
     parser.add_argument("--port", type=int, default=4186, help="Loopback review portal port")
+    parser.add_argument("--isolated", action="store_true", help="Use a disposable PostgreSQL 16 server on a private Unix socket")
     args = parser.parse_args()
+    if not args.isolated:
+        return run(args)
+    with tempfile.TemporaryDirectory(prefix="lab-cross-", dir="/tmp") as directory:
+        data = Path(directory) / "pg"
+        env = dict(os.environ, LD_LIBRARY_PATH=LIB)
+        subprocess.run([PG/"initdb", "-D", data, "-U", "labpolicy", "-A", "trust", "-E", "UTF8"],
+                       env=env, check=True, stdout=subprocess.DEVNULL)
+        ctl = [PG/"pg_ctl", "-D", data, "-s", "-w"]
+        subprocess.run([*ctl, "-o", f"-c listen_addresses='' -k {directory}", "-l", Path(directory)/"log", "start"],
+                       env=env, check=True)
+        try:
+            PG_ARGS = [directory, "-p", "5432"]
+            PG_DSN = "postgres://labpolicy@/{database}?host=" + directory + "&port=5432"
+            OUT = ROOT / "target" / Path(directory).name
+            print("Results", OUT.relative_to(ROOT), flush=True)
+            return run(args)
+        finally:
+            subprocess.run([*ctl, "-m", "fast", "stop"], env=env, check=True)
+
+
+def run(args):
+    global ACCESS_URL, APP_HOSTNAME
     if args.serve:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", args.port))
@@ -176,7 +202,7 @@ def main():
             LAB_RESOURCES_READ_TOKEN=READ_TOKEN, KUBERNETES_API=f"http://127.0.0.1:{kube_port}",
             KUBERNETES_TOKEN_FILE=str(token_file), KUBERNETES_CA_FILE="/etc/ssl/certs/ca-certificates.crt",
             LAB_RESOURCES_STANDARD_MODELS="Tesla-T4", LAB_RESOURCES_PERMISSION_LABELS=json.dumps({"compute-review-01": "标准"}))
-        policy_env = dict(os.environ, LAB_POLICY_DATABASE_URL=f"postgres://labpolicy@127.0.0.1:55432/{database}?sslmode=disable",
+        policy_env = dict(os.environ, LAB_POLICY_DATABASE_URL=PG_DSN.format(database=database),
             LAB_POLICY_PUBLIC_LISTEN=f"127.0.0.1:{public_port}", LAB_POLICY_INTERNAL_LISTEN=f"127.0.0.1:{internal_port}",
             LAB_POLICY_CODER_URL=f"http://127.0.0.1:{coder_port}", LAB_POLICY_CODER_TOKEN=SESSION,
             LAB_POLICY_CODER_ACCESS_URL=ACCESS_URL, LAB_POLICY_CODER_APP_HOSTNAME=APP_HOSTNAME,

@@ -22,6 +22,9 @@ const adminToken = process.env.LAB_PORTAL_LIVE_ADMIN_TOKEN ?? ''
 const advancedToken = process.env.LAB_PORTAL_LIVE_ADVANCED_TOKEN ?? ''
 const enabled = Boolean(base && memberToken && adminToken && advancedToken)
 
+// Use the same tier selection as the student form. Whole-card requests
+// without a tier or a GPU type are rejected before reaching approval.
+const standardGPU = { gpu_tier: 'standard', gpu_scope: 'tier_extra', gpu_count: 1 } as const
 const session = { token: memberToken }
 let realFetch: typeof fetch
 let memberApi: LiveApi
@@ -81,6 +84,7 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
     session.token = memberToken
     const body = {
       pool: 'gpu-standard' as const,
+      ...standardGPU,
       spec: { cpu_millicores: 2000, memory_bytes: 4 * 1024 ** 3, gpu_standard: 1, gpu_premium: 0 },
       duration_seconds: 3600,
       reason: 'W4 round-four public API round trip',
@@ -179,6 +183,7 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
     const own = await adminApi.createRequest(
       {
         pool: 'gpu-standard',
+        ...standardGPU,
         spec: { cpu_millicores: 1000, memory_bytes: 2 * 1024 ** 3, gpu_standard: 1, gpu_premium: 0 },
         duration_seconds: 600,
         reason: 'W4 self-approval probe',

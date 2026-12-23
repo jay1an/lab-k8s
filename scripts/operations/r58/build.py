@@ -11,7 +11,7 @@ import tempfile
 root=Path(__file__).resolve().parents[3]
 target=root/'target/r58'
 revision='6a2c9627daba7b016d342e617eeed189bb5bbfd9'
-revisions={'lab-policy':'64ea7612a966ed08e8460f35fc4f5c0d9477cd3c',
+revisions={'lab-policy':'676d1b8088abf19a5438fb84c6ffc83e16c9d6de',
            'lab-runtime':'46a4b09ac918de8c4b16263f7d257094b016e016'}
 services={'lab-runtime':'./cmd/lab-runtime','lab-policy':'./cmd/lab-policy','lab-resources':'.'}
 
