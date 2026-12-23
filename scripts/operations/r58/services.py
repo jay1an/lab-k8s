@@ -35,18 +35,20 @@ studentNS='coder-u-'+owner
 require(owner=='5453e237-fd55-41db-9610-4eb255ae3283' and tpl.w.a['username']=='r44qaabf396','QA identity')
 
 
-def prepare(app,rev=None):
+def prepare(app,rev=None,*,previous=None,digest=None):
+    previous=previous or prior[app]
+    digest=digest or binaries[app]
     rev=rev or build.revisions.get(app,build.revision)
     before=current(ns[app],app)
     c,=before['spec']['containers']
     node=before['spec']['nodeSelector']['kubernetes.io/hostname']
     require(c['image']==bases[app] and node==('lab-control-01' if app==runtime else 'lab-control-02'),'base drift')
     installed=before['metadata'].get('annotations',{}).get(versionKey)
-    require(installed in (prior[app],binaries[app]),'unknown release '+app)
+    require(installed in (previous,digest),'unknown release '+app)
     exe=build.target/(app+'-'+rev[:12])
     if not exe.exists():
         build.build(app,rev)
-    pack=Release(ns[app],app,exe.read_bytes(),binaries[app])
+    pack=Release(ns[app],app,exe.read_bytes(),digest)
     after=pack.template(before)
     # Use each host's existing immutable shell-equipped Policy base for the
     # offline, non-root install step even if the target image is distroless.
@@ -143,7 +145,8 @@ def runtime_health():
     subprocess.run([sys.executable,'-IB',build.root/'scripts/review/r58/job_check.py'],check=True)
 
 
-def gateway_ready():
+def gateway_ready(digest=None):
+    digest=digest or binaries[policy]
     # Rollout status may precede edge convergence. Check an idempotent, anonymous
     # request only. Never retry operations that create credentials or other writes.
     # A Ready replica is not sufficient while the old gateway connection can
@@ -152,7 +155,7 @@ def gateway_ready():
     for _ in range(42):
         rows=json.loads(k('-n',policy,'get','pods','-l','app.kubernetes.io/name=lab-policy','-o','json'))['items']
         if rows and all(not pod['metadata'].get('deletionTimestamp') and
-            pod['metadata']['annotations'].get(versionKey)==binaries[policy] and
+            pod['metadata']['annotations'].get(versionKey)==digest and
             [v.get('value') for v in pod['spec']['containers'][0]['env'] if v['name']==scope[policy]]==[expected] and
             any(c['type']=='Ready' and c['status']=='True' for c in pod['status']['conditions']) for pod in rows):
             break
