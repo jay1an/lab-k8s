@@ -27,13 +27,20 @@ type Observation struct {
 // PV name rather than Longhorn CR name, fixed reason codes, no fabricated run
 // ID, no raw error, and no success without completion/backup identity.
 func BuildObservation(job Job, volume Volume, backups []Backup, observedAt time.Time) (Observation, error) {
+	return buildObservation(job, volume, backups, observedAt, false)
+}
+func buildObservation(job Job, volume Volume, backups []Backup, observedAt time.Time, daily bool) (Observation, error) {
 	if observedAt.IsZero() {
 		return Observation{}, fmt.Errorf("observed_at is required")
 	}
 	if job.Name == "" || job.OwnerID == "" {
 		return Observation{}, fmt.Errorf("job name/owner is incomplete")
 	}
-	if job.Name != JobNameForOwner(job.OwnerID) {
+	expected := JobNameForOwner(job.OwnerID)
+	if daily {
+		expected = dailyJob
+	}
+	if job.Name != expected {
 		return Observation{}, fmt.Errorf("job name does not match owner")
 	}
 	if volume.Binding.Namespace == "" || volume.Binding.PVCName == "" || volume.Binding.PVName == "" || volume.Binding.PVCUID == "" || volume.Binding.Volume == "" {

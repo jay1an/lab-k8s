@@ -37,7 +37,7 @@ type Reporter interface {
 }
 
 // Collector reads the current Home binding and sends at most one observation per
-// scan. It is not wired into the control loop.
+// scan. It runs only in the opt-in leader loop.
 type Collector struct {
 	Reader            KubeReader
 	Reporter          Reporter
@@ -46,10 +46,11 @@ type Collector struct {
 
 // ScanTarget is one trusted current Home binding.
 type ScanTarget struct {
-	OwnerID    string
-	Namespace  string
-	Claim      string
-	ObservedAt time.Time
+	PlatformDaily bool
+	OwnerID       string
+	Namespace     string
+	Claim         string
+	ObservedAt    time.Time
 }
 
 // Scan collects one Home binding. Any read error, missing/inconsistent binding,
@@ -107,6 +108,9 @@ func (c *Collector) Scan(ctx context.Context, target ScanTarget) (Observation, e
 	}
 	jobName := JobNameForOwner(target.OwnerID)
 	group := GroupName(target.OwnerID, pvcUID)
+	if target.PlatformDaily {
+		jobName, group = dailyJob, dailyGroup
+	}
 	job, ok, err := c.Reader.GetObject(ctx, longhornJobResource, cns, jobName)
 	if err != nil {
 		return Observation{}, fmt.Errorf("read RecurringJob: %w", err)
@@ -116,6 +120,11 @@ func (c *Collector) Scan(ctx context.Context, target ScanTarget) (Observation, e
 	}
 	if owner := stringAt(job, "metadata", "labels", project.OwnerIDLabel); owner != "" && owner != target.OwnerID {
 		return Observation{}, fmt.Errorf("RecurringJob owner mismatch")
+	}
+	if target.PlatformDaily {
+		if err := checkDailyBinding(target, pvc, pv, volume, job); err != nil {
+			return Observation{}, err
+		}
 	}
 	if !groupsContain(job, group) {
 		return Observation{}, fmt.Errorf("RecurringJob does not select the current binding group")
@@ -133,14 +142,24 @@ func (c *Collector) Scan(ctx context.Context, target ScanTarget) (Observation, e
 	}
 	records := make([]Backup, 0, len(backups))
 	for _, obj := range backups {
-		records = append(records, longhornBackup(obj, target.ObservedAt))
+		if target.PlatformDaily {
+			b, ok, err := dailyBackup(obj, volume, target, pvName)
+			if err != nil {
+				return Observation{}, err
+			}
+			if ok {
+				records = append(records, b)
+			}
+		} else {
+			records = append(records, longhornBackup(obj, target.ObservedAt))
+		}
 	}
 	j := Job{Name: jobName, OwnerID: target.OwnerID, Groups: []string{group},
 		SpecLabels: stringMapAt(job, "spec", "labels")}
 	v := Volume{Name: volumeName, UID: stringAt(volume, "metadata", "uid"), Labels: volLabels,
 		Binding: Binding{Namespace: target.Namespace, PVCName: target.Claim, PVName: pvName,
 			PVCUID: pvcUID, Volume: volumeName}}
-	obs, err := BuildObservation(j, v, records, target.ObservedAt)
+	obs, err := buildObservation(j, v, records, target.ObservedAt, target.PlatformDaily)
 	if err != nil {
 		return Observation{}, err
 	}

@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	PlatformDailyJob     = "coder-home-daily"
 	BackupReasonSuccess  = "longhorn_backup_completed"
 	BackupReasonFailed   = "longhorn_backup_failed"
 	BackupReasonNoChange = "longhorn_reports_no_new_data"
@@ -84,7 +85,7 @@ func (s *PG) RecordHomeBackupSnapshot(ctx context.Context, in HomeBackupSnapshot
 	if in.JobName == "" || in.PVCUID == "" || in.Volume == "" || in.ObservedAt.IsZero() {
 		return nil, false, model.NewError(model.CodeValidationFailed, "job_name, pvc_uid, volume and observed_at are required")
 	}
-	if in.JobName != "lab-home-"+strings.ReplaceAll(in.OwnerID.String(), "-", "") {
+	if in.JobName != PlatformDailyJob && in.JobName != "lab-home-"+strings.ReplaceAll(in.OwnerID.String(), "-", "") {
 		return nil, false, model.NewError(model.CodeValidationFailed, "job_name does not match the owner Home task").WithDetail("reason", "job_owner_mismatch")
 	}
 	if in.State == "success" {
@@ -123,13 +124,16 @@ func (s *PG) RecordHomeBackupSnapshot(ctx context.Context, in HomeBackupSnapshot
 		return nil, false, err
 	}
 	defer tx.Rollback(ctx)
-	var status, volume, initPVC string
-	if err := tx.QueryRow(ctx, `SELECT status,volume_name,COALESCE(init_pvc_uid,'') FROM homes WHERE coder_user_id=$1 FOR UPDATE`, in.OwnerID).
-		Scan(&status, &volume, &initPVC); err != nil {
+	var status, volume, initPVC, backend string
+	if err := tx.QueryRow(ctx, `SELECT status,volume_name,COALESCE(init_pvc_uid,''),COALESCE(backend_kind,'') FROM homes WHERE coder_user_id=$1 FOR UPDATE`, in.OwnerID).
+		Scan(&status, &volume, &initPVC, &backend); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, false, model.NewError(model.CodeNotFound, "Home not found")
 		}
 		return nil, false, err
+	}
+	if in.JobName == PlatformDailyJob && backend != "longhorn" {
+		return nil, false, model.NewError(model.CodeConflict, "platform schedule requires a Longhorn Home")
 	}
 	if status != "READY" {
 		return nil, false, model.NewError(model.CodeConflict, "Home is not ready").WithDetail("reason", "home_not_ready")
@@ -166,7 +170,7 @@ func (s *PG) RecordHomeBackupSnapshot(ctx context.Context, in HomeBackupSnapshot
 		return nil, false, model.NewError(model.CodeConflict, "conflicting snapshots at the same observed_at").WithDetail("reason", "conflicting_observation")
 	}
 	var lastSuccess *time.Time
-	if old != nil {
+	if old != nil && old.JobName == in.JobName {
 		lastSuccess = old.LastSuccessAt
 	}
 	if in.State == "success" && (lastSuccess == nil || in.CompletedAt.After(*lastSuccess)) {

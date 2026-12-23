@@ -70,6 +70,7 @@ type config struct {
 	storagePolicyURL                   string
 	storageTokenFile                   string
 	homeBackupObserveEnable            bool
+	homeBackupObserveDaily             bool
 	homeBackupObserveOwners            string
 	homeBackupObserveInterval          time.Duration
 	workerID                           string
@@ -157,7 +158,7 @@ func run() error {
 			Reporter:          homebackup.HTTPReporter{BaseURL: storageClient.BaseURL, Token: storageClient.Token},
 			LonghornNamespace: cfg.longhornNamespace,
 		}
-		observer = &homebackup.Loop{Scanner: collector, Source: policyClient, Owners: owners,
+		observer = &homebackup.Loop{ObserveDaily: cfg.homeBackupObserveDaily, Scanner: collector, Source: policyClient, Owners: owners,
 			Interval: cfg.homeBackupObserveInterval, OnError: func(err error) {
 				logger.Warn("home backup observation failed", "error", err)
 			}}
@@ -529,6 +530,7 @@ func parseFlags() config {
 	flag.StringVar(&cfg.expiryOwners, "expiry-owners", envOr("LAB_RUNTIME_EXPIRY_OWNERS", ""), "comma separated owner UUIDs allowed to be stopped by the expiry loop")
 	flag.StringVar(&cfg.expiryWorkspaces, "expiry-workspaces", envOr("LAB_RUNTIME_EXPIRY_WORKSPACES", ""), "comma separated workspace UUIDs allowed to be stopped by the expiry loop")
 	flag.StringVar(&cfg.expiryBuilds, "expiry-builds", envOr("LAB_RUNTIME_EXPIRY_BUILDS", ""), "comma separated current build UUIDs allowed to be stopped by the expiry loop")
+	flag.BoolVar(&cfg.homeBackupObserveDaily, "home-backup-observe-daily", envOr("LAB_HOME_BACKUP_OBSERVE_DAILY", "") == "1", "include platform daily Home snapshots when no per-owner schedule is enabled")
 	flag.BoolVar(&cfg.homeBackupObserveEnable, "home-backup-observe-enabled", envOr("LAB_HOME_BACKUP_OBSERVE_ENABLED", "") == "1", "enable read-only periodic observation of scheduled Home backups (trial only)")
 	flag.StringVar(&cfg.homeBackupObserveOwners, "home-backup-observe-owners", envOr("LAB_HOME_BACKUP_OBSERVE_OWNERS", ""), "comma separated owner UUIDs observed by the scheduled-backup loop")
 	flag.DurationVar(&cfg.homeBackupObserveInterval, "home-backup-observe-interval", 5*time.Minute, "scheduled-backup observation interval")

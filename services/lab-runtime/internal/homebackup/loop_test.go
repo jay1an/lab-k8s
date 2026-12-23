@@ -117,3 +117,18 @@ func TestLoopErrorsContinueAndEmptyScopeRejected(t *testing.T) {
 		t.Fatal("empty scope started")
 	}
 }
+
+func TestLabDailyObserverOnlyWhenScopedAndNoPersonalSchedule(t *testing.T) {
+	src := &fakeSource{state: stateWith(
+		policy.User{UserID: testOwner, Home: policy.HomeProjection{Ready: true, Claim: "first", BackupFrequency: "manual"}},
+		policy.User{UserID: "outsider", Home: policy.HomeProjection{Ready: true, Claim: "second"}},
+		policy.User{UserID: "pending", Home: policy.HomeProjection{Claim: "pending"}},
+		policy.User{UserID: "custom", Home: policy.HomeProjection{Ready: true, Claim: "third", BackupEnabled: true, BackupFrequency: "weekly"}},
+	)}
+	scanner := &fakeScanner{}
+	observer := Loop{Scanner: scanner, Source: src, ObserveDaily: true}
+	observer.scan(context.Background(), map[string]bool{testOwner: true, "pending": true, "custom": true}, time.Now)
+	if len(scanner.targets) != 2 || !scanner.targets[0].PlatformDaily || scanner.targets[0].OwnerID != testOwner || scanner.targets[1].PlatformDaily || scanner.targets[1].OwnerID != "custom" {
+		t.Fatal("daily observer selected the wrong scope or schedule")
+	}
+}

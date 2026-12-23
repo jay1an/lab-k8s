@@ -22,12 +22,13 @@ type Scanner interface {
 // tasks, changes a schedule or triggers a backup. Scans are serial, so a slow
 // report cannot overlap the next scan.
 type Loop struct {
-	Scanner  Scanner
-	Source   StateSource
-	Owners   []string
-	Interval time.Duration
-	Now      func() time.Time
-	OnError  func(error)
+	ObserveDaily bool
+	Scanner      Scanner
+	Source       StateSource
+	Owners       []string
+	Interval     time.Duration
+	Now          func() time.Time
+	OnError      func(error)
 }
 
 // Run blocks until ctx is cancelled. A loop with no scope is not started by the
@@ -80,13 +81,16 @@ func (l *Loop) scan(ctx context.Context, scope map[string]bool, now func() time.
 			continue
 		}
 		seen[user.UserID] = true
-		if !user.Home.Ready || !user.Home.BackupEnabled || user.Home.BackupFrequency == "" || user.Home.BackupFrequency == "manual" {
+		// The lab schedule runs independently. Prefer a configured personal
+		// schedule when present. Never start a second task for the observer.
+		personal := user.Home.BackupEnabled && user.Home.BackupFrequency != "" && user.Home.BackupFrequency != "manual"
+		if !user.Home.Ready || (!personal && !l.ObserveDaily) {
 			continue
 		}
 		if user.Home.Claim == "" {
 			continue
 		}
-		_, err := l.Scanner.Scan(ctx, ScanTarget{OwnerID: user.UserID, Namespace: user.Namespace, Claim: user.Home.Claim, ObservedAt: now()})
+		_, err := l.Scanner.Scan(ctx, ScanTarget{PlatformDaily: !personal, OwnerID: user.UserID, Namespace: user.Namespace, Claim: user.Home.Claim, ObservedAt: now()})
 		if err != nil {
 			l.fail(err)
 		}

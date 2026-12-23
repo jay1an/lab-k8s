@@ -54,3 +54,41 @@ func TestR45ScheduledBackupHTTP(t *testing.T) {
 		t.Fatalf("reason enum: %d", code)
 	}
 }
+
+func TestPlatformDailyUsesCurrentLonghornHomeOnly(t *testing.T) {
+	e := newEnv(t)
+	member := uuid.New()
+	if _, err := e.st.EnsureSubject(context.Background(), member, "daily-home", ""); err != nil {
+		t.Fatal(err)
+	}
+	readyHome(t, e.st, member)
+	if _, err := e.st.Pool().Exec(context.Background(), "UPDATE homes SET backend_kind='longhorn',volume_name='pv-daily',init_pvc_uid='pvc-daily' WHERE coder_user_id=$1", member); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	obs := map[string]any{"owner_id": member, "job_name": "coder-home-daily", "run_id": "scheduled:coder-home-daily:backupuid",
+		"pvc_uid": "old-uid", "volume": "pv-daily", "state": "success", "reason_code": "longhorn_backup_completed",
+		"observed_at": now.Format(time.RFC3339), "completed_at": now.Add(-time.Minute).Format(time.RFC3339),
+		"backup_uid": "backupuid", "backup_name": "backup-home"}
+	check := func(want int) {
+		t.Helper()
+		code, body := e.serviceDo(t, "POST", "/internal/v1/storage/home/backups/observations", storageToken, obs)
+		if code != want {
+			t.Fatalf("record %d %s", code, body)
+		}
+	}
+	check(409)
+	obs["pvc_uid"] = "pvc-daily"
+	obs["volume"] = "other-pv"
+	check(409)
+	obs["volume"] = "pv-daily"
+	obs["job_name"] = "foreign-daily"
+	check(400)
+	obs["job_name"] = "coder-home-daily"
+	check(200)
+	session := e.login(t, coder.User{ID: member, Username: "daily-home", Status: "active"})
+	code, body := e.userDo(t, "GET", "/api/v2/lab/platform/me/home/backup-settings", session, nil)
+	if code != 200 || !strings.Contains(string(body), `"platform_daily":true`) || !strings.Contains(string(body), `"state":"success"`) || strings.Contains(string(body), "backupuid") {
+		t.Fatalf("daily view %d %s", code, body)
+	}
+}

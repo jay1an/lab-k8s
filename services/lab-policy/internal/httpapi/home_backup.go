@@ -95,7 +95,7 @@ func (s *Server) homeBackupSettingsView(r *http.Request, owner uuid.UUID) (map[s
 	if scheduled != nil {
 		scheduledView = map[string]any{"state": scheduled.State, "observed_at": scheduled.ObservedAt,
 			"completed_at": scheduled.CompletedAt, "last_success_at": scheduled.LastSuccessAt,
-			"reason_code": scheduled.ReasonCode}
+			"reason_code": scheduled.ReasonCode, "platform_daily": scheduled.JobName == store.PlatformDailyJob}
 		if lastConfirmed == nil || (scheduled.LastSuccessAt != nil && scheduled.LastSuccessAt.After(*lastConfirmed)) {
 			lastConfirmed = scheduled.LastSuccessAt
 		}

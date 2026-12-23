@@ -127,3 +127,19 @@ cancellation; scans are serial and cannot overlap. To disable observation, resta
 with --home-backup-observe-enabled=false. Clearing the scope while enabled
 prevents Runtime startup. Reader errors leave the last Policy snapshot intact
 and the loop retries on the next round.
+
+## Lab-wide daily schedule
+
+For explicitly scoped, ready users with no custom automatic schedule, the leader
+can observe the existing `coder-home-daily` group via
+`LAB_HOME_BACKUP_OBSERVE_DAILY=1` and the existing observer switch and owner
+list. A custom schedule keeps the original per-owner reporting path. The
+observer only reads. It cannot enqueue, enable, disable or change backups.
+
+The shared job name does not identify the owner. A record must match the live
+claim owner, claim UID, PV and CSI handle, the lab Home storage class, NAS
+target, volume binding, group and both copies of KubernetesStatus in the
+backup. The PV name sent to Policy can differ from the Longhorn handle. Policy
+rechecks the current volume and initialized claim UID before publishing a
+result. A completed snapshot also needs full progress, matching sizes and
+consistent times. A missing or ambiguous record cannot confirm a backup.
