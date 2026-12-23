@@ -48,7 +48,7 @@ export const trainingStatus: Record<TrainingStatus, string> = {
 }
 
 const reasons: Record<string, string> = {
-  waiting_for_quota: 'CPU 或内存额度暂时不足。可以先停止不用的工作区，任务会自动继续。',
+  waiting_for_quota: '正在等待 CPU、内存或 GPU 额度释放。可以先停止不用的工作区。',
   waiting_for_gpu: '正在等待空闲显卡，暂不占用资源。',
   script_missing: '找不到入口脚本，请检查项目目录和脚本名称。',
   directory_missing: '未找到项目或输入目录，请检查个人盘中的路径。',

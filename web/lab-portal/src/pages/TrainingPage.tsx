@@ -11,6 +11,7 @@ import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { draftFor, initialDraft, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
+import { trainingCapacity } from '../lib/trainingCapacity'
 import { formatDateTime } from '../lib/format'
 import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
@@ -74,7 +75,7 @@ function TaskList() {
     <div className="tasks">
       <PageHeader title="GPU 任务" actions={active
         ? <Link className="btn btn-secondary" to={base + '/' + active.id}>查看当前任务</Link>
-        : <Link className="btn btn-primary" to={createPath}>新建任务</Link>} />
+        : jobs.length ? <Link className="btn btn-primary" to={createPath}>新建任务</Link> : null} />
       {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : null}
       {!list.data && list.loading ? <Skeleton /> : null}
       {jobs.length ? <section className="task-sheet" aria-label="最近任务">
@@ -103,7 +104,7 @@ function TaskList() {
         </svg>
         <h2>在工作区写代码，按需用 GPU 训练</h2>
         <p>提交个人盘里的 Python 脚本。关掉工作区后任务继续运行，结束时自动释放显卡。</p>
-        <Link className="btn btn-primary" to={createPath}>提交第一次训练</Link>
+        <Link className="btn btn-primary" to={createPath}>新建任务</Link>
       </section> : null}
     </div>
   )
@@ -228,22 +229,15 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
     live.current = true
     return () => { live.current = false }
   }, [])
-  useVisibleMeRefresh()
+  useVisibleMeRefresh(20_000)
   const list = useAsync(() => api.listTrainingJobs!(), [api])
   const active = list.data?.items.find(isRunningJob)
   usePoll(list.reload, active ? 4000 : 0, list.loading)
   if (!me) return null
   const username = me.subject.username
-  const quota = me.usage.limits
-  const available = me.usage.effective
-  const grant = me.grants.find(g => g.spec.pool === 'gpu-standard' && g.state === 'ACTIVE' && Date.parse(g.valid_until) > Date.now())
-  const needsGrant = quota.gpu_standard === 0 && !grant
+  const { needsGrant, lowQuota, waiting, expires } = trainingCapacity(me,draft)
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', 'gpu-standard'].some(pool => !me.pools.find(p => p.id === pool)?.open)
-  const lowQuota = (quota.cpu_millicores != null && draft.cpu * 1000 > quota.cpu_millicores) ||
-    (quota.memory_bytes != null && draft.memory_gib * 2 ** 30 > quota.memory_bytes)
-  const waiting = (available.cpu_millicores != null && draft.cpu * 1000 > available.cpu_millicores) ||
-    (available.memory_bytes != null && draft.memory_gib * 2 ** 30 > available.memory_bytes)
   const disabled = pending || !!active || !list.data || !!list.error || needsGrant || blocked || closed || lowQuota
   function update(change: Partial<TrainingDraft>) {
     setDraft(last => ({ ...last, ...change }))
@@ -308,7 +302,7 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
           <Field label="内存（GiB）"><input type="number" min="2" max="32" required value={draft.memory_gib || ''} disabled={pending}
             onChange={e => update({ memory_gib: Number(e.target.value) })} /></Field>
         </div>
-        <Field label="最长运行时间（分钟）" hint={grant ? '本次授权至 ' + formatDateTime(grant.valid_until) : '训练结束或达到时限后自动释放显卡。'}>
+        <Field label="最长运行时间（分钟）" hint={expires ? '临时授权至 ' + formatDateTime(expires) + '，到期会停止训练。' : '训练结束或达到时限后自动释放显卡。'}>
           <input type="number" aria-label="最长运行时间（分钟）" value={draft.minutes || ''} min="1" max="1440"
             onChange={e => update({ minutes: Number(e.target.value) })} disabled={pending} required />
         </Field>
@@ -318,7 +312,9 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
           closed ? <Alert>训练资源暂未开放。</Alert> :
           needsGrant ? <Alert>还没有可用的 GPU 授权。</Alert> :
           lowQuota ? <Alert tone="warning">所选配置超出账号额度，请减少核数或内存。</Alert> :
-          waiting ? <Alert>当前 CPU 或内存不足，提交后将等待资源释放。</Alert> : null}
+          waiting.length ? <Alert action={<Link to="/workspaces" target="_blank" rel="noopener">管理工作区</Link>}>
+            {waiting.join('、')} 额度已占用，提交后将排队等待释放。
+          </Alert> : null}
         {validation ? <Alert tone="danger">{validation}</Alert> : null}
         {error && !active ? <ErrorState error={error} compact /> : null}
         <div className="task-submit">

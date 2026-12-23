@@ -128,3 +128,53 @@ describe('GPU task screens', () => {
     expect(screen.getByRole('button',{name:'提交任务'})).toBeDisabled()
   })
 })
+
+describe('GPU task allowance, including a busy interactive workspace',()=>{
+  const qty={...me.usage.limits,gpu_standard:0}
+  const allowance={
+    subject_id:me.subject.coder_user_id,valid_from:new Date(Date.now()-60_000).toISOString(),
+    valid_until:new Date(Date.now()+3600_000).toISOString(),id:'g1',state:'ACTIVE',uses_consumed:0,
+    spec:{pool:'gpu-standard',gpu_scope:'tier_extra',max_uses:5,max_concurrent:1,
+      max_spec:{gpu_standard:1,gpu_premium:0,cpu_millicores:2000,memory_bytes:4*2**30,gpu_type_id:'tesla-t4-16gb'}},
+  }
+  it.each([
+    {workspace_id:task}, {subject_id:'someone-else'}, {valid_from:allowance.valid_until}, {valid_until:allowance.valid_from},
+    {revoked_at:allowance.valid_from}, {uses_consumed:5},
+    {spec:{...allowance.spec,gpu_scope:'tier'}},
+    {spec:{...allowance.spec,gpu_scope:'type',max_spec:{...allowance.spec.max_spec,gpu_type_id:'other'}}},
+    {spec:{...allowance.spec,gpu_scope:'type',max_spec:{...allowance.spec.max_spec,cpu_millicores:500}}},
+  ])('does not offer T4 submission on an inapplicable grant %#',async patch=>{
+    state.api.getMe.mockResolvedValue({...me,usage:{...me.usage,limits:qty},grants:[{...allowance,...patch}]})
+    render(<App/>)
+    await screen.findByRole('link',{name:'申请 GPU'})
+    expect(screen.queryByRole('button',{name:'提交任务'})).not.toBeInTheDocument()
+  })
+  it('warns about held CPU, RAM and T4 but permits queuing',async()=>{
+    state.api.getMe.mockResolvedValue({...me, usage:{...me.usage,
+      usage:{...me.usage.usage,gpu_standard:1}, effective:{...me.usage.effective,cpu_millicores:0,memory_bytes:0,gpu_standard:0}}})
+    render(<App/>)
+    await screen.findByText(/CPU、内存、GPU 额度已占用/)
+    expect(screen.getByRole('link',{name:'管理工作区'})).toHaveAttribute('href','/lab/workspaces')
+    await waitFor(()=>expect(screen.getByRole('button',{name:'提交任务'})).toBeEnabled())
+  })
+  it('does not claim a temporary expiry when the account still has a base card',async()=>{
+    state.api.getMe.mockResolvedValue({...me,grants:[allowance],usage:{...me.usage,effective:{...me.usage.effective,gpu_standard:1}}})
+    render(<App/>)
+    await screen.findByText(/训练结束或达到时限/)
+    expect(screen.queryByText(/临时授权至/)).not.toBeInTheDocument()
+  })
+  it.each(['tier_extra','type'])('allows the applicable %s grant and shows its expiry',async scope=>{
+    state.api.getMe.mockResolvedValue({...me,usage:{...me.usage,limits:qty},grants:[
+      {...allowance,spec:{...allowance.spec,gpu_scope:scope}}]})
+    render(<App/>)
+    await screen.findByText(/临时授权至/)
+    expect(screen.queryByText(/额度已占用/)).not.toBeInTheDocument()
+    await waitFor(()=>expect(screen.getByRole('button',{name:'提交任务'})).toBeEnabled())
+  })
+  it('offers just one create action when empty',async()=>{
+    go('')
+    render(<App/>)
+    await screen.findByRole('link',{name:'新建任务'})
+    expect(document.querySelectorAll('main a[href="/lab/training/new"]')).toHaveLength(1)
+  })
+})
