@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Skeleton } from './ui'
 import { ArrowUpRight, Box, Boxes, CircleHelp, ClipboardPen, Cloud, Cpu, Database, HardDrive, Inbox, KeyRound,
-  Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
+  FolderSync, Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
   Server, ShieldCheck, SquareTerminal, Sun, Users, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -16,7 +16,8 @@ import { awaitingFirstHome } from '../lib/pool_access'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
-import { cloudDriveConfig } from '../lib/cloudDrive'
+import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
+import { useStorageAccess } from '../portal/StorageAccess'
 import { IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
 
@@ -140,6 +141,7 @@ function Brand() {
 function Sidebar() {
   const { me, startLogout, logoutState } = usePortal()
   const { enabled } = useTrainingAccess()
+  const { access } = useStorageAccess()
   const cloud = cloudDriveConfig()
   const loggingOut = logoutState.status === 'pending'
   const waiting = awaitingFirstHome(me)
@@ -155,6 +157,8 @@ function Sidebar() {
       {cloud.enabled ? <nav className="nav-section" aria-label="Nextcloud 网盘">
         <p className="nav-title">Nextcloud 网盘</p>
         <NavExternal href={cloud.url} icon={Cloud} label="网盘首页" context="打开 Nextcloud 网盘" newTab />
+        {!!access?.exchange_bytes && <NavExternal href={cloudFilesUrl(cloud, true)} icon={FolderSync}
+          label="我的实验文件" context="在 Nextcloud 中打开" newTab />}
         {!waiting && <>
           <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />
           <NavExternal href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} icon={Boxes} label="公共模型" newTab />

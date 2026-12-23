@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowUpRight, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw, Clock3,
-  Cpu, SquareTerminal, Terminal, TriangleAlert,
+  Cpu, Pencil, SquareTerminal, Terminal, TriangleAlert,
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import { useHasTaskDraft } from '../portal/TaskDraft'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useAsync } from '../hooks/useAsync'
@@ -27,7 +28,7 @@ import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
-import { useStorageAccess } from '../hooks/useStorageAccess'
+import { useStorageAccess } from '../portal/StorageAccess'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
 import './overview.css'
@@ -120,6 +121,7 @@ function Work() {
 function Compute({ me }: { me: Me }) {
   const { api } = usePortal()
   const { enabled } = useTrainingAccess()
+  const saved = useHasTaskDraft()
   const id = me.subject.coder_user_id
   const { usage, reserved } = me.usage
   const cards = useAsync(() => r15Client(api).listGPUTypes(),
@@ -170,8 +172,8 @@ function Compute({ me }: { me: Me }) {
         </Link>
       </div>
       {open && enabled && !active && !jobs.error && jobs.data ?
-        <Link className="btn btn-secondary" to={grant ? trainingRequest() : '/training/new'}>
-          <Plus />{grant ? '申请 GPU' : '新建任务'}
+        <Link className="btn btn-secondary" to={grant && !saved ? trainingRequest() : '/training/new'}>
+          {saved ? <><Pencil />继续填写</> : <><Plus />{grant ? '申请 GPU' : '新建任务'}</>}
         </Link> : null}
     </div>
     {jobs.error && enabled ? <Retry onRetry={jobs.reload}>任务状态暂不可用</Retry> : recent ? (

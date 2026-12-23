@@ -4,11 +4,12 @@ import { ArrowUpRight, ChevronLeft, History } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { isRunningJob, trainingID } from '../api/training'
 import { useAsync } from '../hooks/useAsync'
-import { useStorageAccess } from '../hooks/useStorageAccess'
+import { useStorageAccess } from '../portal/StorageAccess'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import { useTaskDraft } from '../portal/TaskDraft'
 import { useTrackJob, useTrainingProgress } from '../portal/TrainingProgress'
 import { displayProject, draftFor, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
@@ -20,15 +21,13 @@ import { TrainingFiles } from './TrainingFiles'
 
 const base = '/training'
 
-export function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: string }) {
+export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraft; issue: string; resume: boolean }) {
   const { api, me } = usePortal()
   const navigate = useNavigate()
-  const [draft, setDraft] = useState(initial)
-  const [pending, setPending] = useState(false)
-  const [validation, setValidation] = useState(issue)
+  const { draft, resumed, pending, change, start, finish, discard } = useTaskDraft(initial, resume)
+  const [validation, setValidation] = useState(resumed ? '' : issue)
   const [error, setError] = useState<unknown>(null)
   const lock = useRef(false)
-  const attempt = useRef({ payload: '', key: '' })
   const live = useRef(true)
   useEffect(() => {
     live.current = true
@@ -52,8 +51,8 @@ export function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', 'gpu-standard'].some(pool => !me.pools.find(p => p.id === pool)?.open)
   const disabled = unavailable || pending || !!active || !list.data || !!list.error || needsGrant || blocked || closed || lowQuota
-  function update(change: Partial<TrainingDraft>) {
-    setDraft(last => ({ ...last, ...change }))
+  function update(patch: Partial<TrainingDraft>) {
+    change(patch)
     setValidation('')
     setError(null)
   }
@@ -64,26 +63,26 @@ export function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue
     try { spec = trainingSpec(draft, username) }
     catch (e) { setValidation(e instanceof Error ? e.message : '请检查任务参数。'); return }
     lock.current = true
-    setPending(true)
     setError(null)
+    let key = ''
     try {
-      const payload = JSON.stringify(spec)
-      if (attempt.current.payload !== payload) attempt.current = { payload, key: crypto.randomUUID() }
-      const job = await api.submitTraining!(spec, attempt.current.key)
+      key = start(JSON.stringify(spec))
+      const job = await api.submitTraining!(spec, key)
       if (!job || !trainingID.test(job.id)) throw Error()
+      finish(key, true)
+      observe(job)
       if (live.current) {
-        observe(job)
         navigate(base + '/' + job.id, { replace: true })
-        refreshPortalData()
       }
+      refreshPortalData()
     } catch (e) {
+      if (key) finish(key, false)
       if (live.current) {
         setError(e)
         list.reload()
       }
     } finally {
       lock.current = false
-      if (live.current) setPending(false)
     }
   }
   return <div className="tasks">
@@ -135,7 +134,10 @@ export function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue
         <div className="task-submit">
           {needsGrant && !active && !closed && !blocked ? <Link className="btn btn-primary" to={trainingRequest(draft.minutes)} target="_blank" rel="noopener noreferrer">申请 GPU<ArrowUpRight /></Link>
             : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : '提交任务'}</button>}
-          <Link className="btn btn-ghost" to={base}>取消</Link>
+          <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => {
+            discard()
+            navigate(base)
+          }}>取消</button>
         </div>
       </section>
     </form>

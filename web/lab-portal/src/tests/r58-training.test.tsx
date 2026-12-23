@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { refreshPortalData } from '../lib/refresh'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import meBasic from '../fixtures/me/me-basic.json'
 import { draftFor, initialDraft, literalArgs, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
@@ -92,6 +93,81 @@ describe('GPU task inputs', () => {
     expect(path).toMatch(/\/training\/jobs$/)
     expect(opts.headers).toMatchObject({ 'Idempotency-Key': task,'X-Lab-CSRF':'from-me' })
     expect(JSON.parse(opts.body)).toEqual(spec)
+  })
+})
+
+describe('one draft per signed-in tab', () => {
+  const command = 'python run.py --name "实验七"'
+  const path = '还未提交/试验七'
+  async function edit() {
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: path } })
+    fireEvent.change(screen.getByLabelText('运行命令'), { target: { value: command } })
+    await waitFor(() => expect(screen.getByRole('button', { name: '提交任务' })).toBeEnabled())
+  }
+  async function leave() {
+    fireEvent.click(document.querySelector('.task-back')!)
+    return screen.findByRole('link', { name: '继续填写' })
+  }
+  it('keeps edits across sections, never writes them to storage, discards on Cancel', async () => {
+    await edit()
+    fireEvent.click(await leave())
+    expect(await screen.findByLabelText('项目目录')).toHaveValue(path)
+    expect(screen.getByLabelText('运行命令')).toHaveValue(command)
+    for (const storage of [localStorage, sessionStorage]) {
+      expect(JSON.stringify(storage)).not.toMatch(/还未提交|实验七|run\.py/)
+    }
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(await screen.findByRole('link', { name: '新建任务' }))
+    expect(await screen.findByLabelText('项目目录')).toHaveValue('')
+    expect(screen.getByLabelText('运行命令')).toHaveValue(initialDraft.command)
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+  it('keeps the retry key during navigation when no response arrived', async () => {
+    state.api.submitTraining.mockRejectedValue(new Error('response lost'))
+    await edit()
+    const submit = () => screen.getByRole('button', { name: '提交任务' })
+    fireEvent.click(submit())
+    await waitFor(() => expect(submit()).toBeEnabled())
+    fireEvent.click(await leave())
+    await waitFor(() => expect(submit()).toBeEnabled())
+    fireEvent.click(submit())
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledTimes(2))
+    const [first, second] = state.api.submitTraining.mock.calls
+    expect(first[1]).toBeTruthy()
+    expect(second).toEqual(first)
+  })
+  it('prevents duplicate submissions across navigation and clears on late success', async () => {
+    let accept!: (value: TrainingJob) => void
+    state.api.submitTraining.mockReturnValue(new Promise(resolve => { accept = resolve }))
+    await edit()
+    fireEvent.click(screen.getByRole('button', { name: '提交任务' }))
+    fireEvent.click(await leave())
+    expect(await screen.findByRole('button', { name: '提交中…' })).toBeDisabled()
+    expect(screen.getByLabelText('项目目录')).toBeDisabled()
+    await leave()
+    await act(async () => accept(job))
+    expect(await screen.findByRole('link', { name: '新建任务' })).toBeVisible()
+    expect(state.api.submitTraining).toHaveBeenCalledOnce()
+  })
+  it('clears the previous draft on account change', async () => {
+    await edit()
+    state.api.getMe.mockResolvedValue({ ...me, subject: { ...me.subject,
+      coder_user_id: '22222222-2222-4222-8222-222222222222', username: 'other' } })
+    act(() => refreshPortalData())
+    await waitFor(() => expect(screen.getByLabelText('项目目录')).toHaveValue(''))
+    expect(screen.getByLabelText('运行命令')).toHaveValue(initialDraft.command)
+  })
+  it('shows explicit parameters on a new run and keeps previous edits until changed', async () => {
+    await edit()
+    await leave()
+    act(() => {
+      window.history.pushState({ key: 'retry' }, '', '/lab/training/new?from=' + task)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    expect(await screen.findByLabelText('项目目录')).toHaveValue(spec.project)
+    fireEvent.click(await leave())
+    expect(await screen.findByLabelText('项目目录')).toHaveValue(path)
   })
 })
 

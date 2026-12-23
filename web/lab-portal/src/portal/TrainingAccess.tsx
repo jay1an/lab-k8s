@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import type { ReactNode } from 'react'
 import { usePortal } from './PortalProvider'
 import { TrainingProgress } from './TrainingProgress'
+import { TaskDraft } from './TaskDraft'
 import { useAsync } from '../hooks/useAsync'
 import type { TrainingCapabilities } from '../api/training'
 
@@ -30,7 +31,9 @@ function OwnerAccess({ available, children }: { available: boolean; children: Re
     caps.data.gpu_type === 'tesla-t4-16gb' && caps.data.max_active === 1 && caps.data.max_minutes === 1440)
   return <TrainingContext.Provider value={{ enabled, exchange: enabled && caps.data?.exchange === true,
     pending: available && !caps.data && caps.loading, error: caps.error, retry: caps.reload }}>
-    <TrainingProgress enabled={enabled}>{children}</TrainingProgress>
+    <TaskDraft enabled={enabled}>
+      <TrainingProgress enabled={enabled}>{children}</TrainingProgress>
+    </TaskDraft>
   </TrainingContext.Provider>
 }
 

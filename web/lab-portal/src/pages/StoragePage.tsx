@@ -1,7 +1,7 @@
 import { ArrowUpRight, Boxes, Database, FolderOpen, FolderSync, HardDrive, RefreshCw } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import { useStorageAccess } from '../hooks/useStorageAccess'
+import { useStorageAccess } from '../portal/StorageAccess'
 import { HomeCard } from '../components/HomeCard'
 import { BackupSection } from '../components/BackupSection'
 import { CopyButton } from '../components/CopyButton'

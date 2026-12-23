@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import { PortalProvider, usePortal } from './portal/PortalProvider'
 import { clearTrainingEntry } from './lib/trainingEntry'
 import { TrainingAccess } from './portal/TrainingAccess'
+import { StorageAccess } from './portal/StorageAccess'
 import { TrainingPage } from './pages/TrainingPage'
 import { AppShell } from './components/AppShell'
 import { Alert, ErrorState, LoadingPage, PageHeader } from './components/ui'
@@ -118,7 +119,7 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route element={<TrainingAccess><AppShell /></TrainingAccess>}>
+      <Route element={<TrainingAccess><StorageAccess><AppShell /></StorageAccess></TrainingAccess>}>
         <Route index element={<OverviewPage />} />
         <Route path="resources" element={<ResourcesPage showAll={me.subject.is_admin} />} />
         <Route path="workspaces" element={<WorkspacesPage />} />

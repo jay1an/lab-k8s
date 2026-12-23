@@ -122,6 +122,16 @@ describe('网盘与门户间的选择', () => {
       script: '入口 文件.py', requirements: false, args: ['--lr', '0.01'],
     }), expect.any(String)))
   })
+  it.each(['plain', 'prefilled'])('preserves resource edits while selecting a folder from a %s draft', async mode => {
+    if (mode === 'prefilled') window.history.replaceState({}, '', formPath + encode(trainingSpec(project, username)))
+    render(<App />)
+    await screen.findByRole('button', { name: '从网盘选择项目目录' })
+    const projectChoice = choose('project')
+    fireEvent.change(screen.getByLabelText('最长运行时间（分钟）'), { target: { value: '43' } })
+    respond({ ...projectChoice, ...folder })
+    expect(screen.getByLabelText('最长运行时间（分钟）')).toHaveValue(43)
+    expect(screen.getByLabelText('项目目录')).toHaveValue('项目 A')
+  })
   it('rejects a stale tab, an invalid path, an account switch and a cancellation without changing a draft', async () => {
     render(<App />)
     await screen.findByRole('button', { name: '从网盘选择项目目录' })

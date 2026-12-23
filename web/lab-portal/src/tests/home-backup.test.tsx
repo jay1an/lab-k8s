@@ -146,6 +146,8 @@ describe("个人盘和实验文件", () => {
       scheduled:{state:"success",platform_daily:true,observed_at:now,last_success_at:now}});
     render(<App />);
     const link=await screen.findByRole("link",{name:"打开我的实验文件"});
+    expect(screen.getByRole("link", {name: /我的实验文件.*Nextcloud/})).toHaveAttribute("href", link.getAttribute("href"));
+    expect(state.api.getStorageAccess).toHaveBeenCalledTimes(1);
     const route = new URL(link.getAttribute("href")!);
     expect(route.pathname).toBe("/apps/user_oidc/login/1");
     const target = new URL(route.searchParams.get("redirectUrl")!, route.origin);
@@ -171,6 +173,7 @@ describe("个人盘和实验文件", () => {
     fireEvent.click(screen.getByRole("button",{name:"刷新"}));
     await waitFor(()=>expect(screen.queryByText("/exchange")).toBeNull());
     expect(screen.queryByText("打开我的实验文件")).toBeNull();
+    expect(screen.queryByRole("link", {name: /我的实验文件.*Nextcloud/})).toBeNull();
     expect(screen.queryByText("/datasets")).toBeNull();
     expect(screen.queryByText("/models")).toBeNull();
     expect(state.api.requestMyHomeBackup).not.toHaveBeenCalled();

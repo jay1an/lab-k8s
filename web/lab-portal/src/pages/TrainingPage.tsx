@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { useTrainingHistory } from '../hooks/useTrainingHistory'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { TrainingForm } from '../components/TrainingForm'
@@ -8,6 +8,7 @@ import { ApiError } from '../api'
 import { isRunningJob, trainingID, trainingReason, trainingStatus } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import { useHasTaskDraft } from '../portal/TaskDraft'
 import { usePortal } from '../portal/PortalProvider'
 import { useAsync } from '../hooks/useAsync'
 import { displayProject, draftFor, initialDraft, prefilled, showCommand, showScript } from '../lib/trainingInput'
@@ -63,6 +64,10 @@ const filters = [
 
 function TaskList() {
   const list = useTrainingHistory()
+  const saved = useHasTaskDraft()
+  const create = <Link className="btn btn-primary" to={createPath}>
+    {saved ? <><Pencil />继续填写</> : <><Plus />新建任务</>}
+  </Link>
   const jobs = list.data?.items ?? []
   const active = jobs.find(isRunningJob)
   useTrackJob(list.error ? null : active ?? jobs[0])
@@ -81,7 +86,7 @@ function TaskList() {
         {jobs.length > 0 && <button type="button" className="btn btn-ghost icon-button" title="刷新" aria-label="刷新"
           onClick={list.reload} disabled={list.loading}><RefreshCw /></button>}
         {active ? <Link className="btn btn-secondary" to={base + '/' + active.id}>查看当前任务</Link>
-          : jobs.length ? <Link className="btn btn-primary" to={createPath}><Plus />新建任务</Link> : null}
+          : jobs.length ? create : null}
       </>} />
       {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : null}
       {!list.data && list.loading ? <Skeleton /> : null}
@@ -123,9 +128,9 @@ function TaskList() {
           <path d="M16 9V5M24 9V5M32 9V5M16 39v4M24 39v4M32 39v4M5 16h4M5 24h4M5 32h4m30-16h4m-4 8h4m-4 8h4" />
           <path d="m21 18 9 6-9 6z" fill="currentColor" strokeLinejoin="round" />
         </svg>
-        <h2>还没有 GPU 任务</h2>
-        <p>提交个人盘里的 Python 脚本，训练结束自动释放显卡。</p>
-        <Link className="btn btn-primary" to={createPath}><Plus />新建任务</Link>
+        <h2>{saved ? '有一个任务尚未提交' : '还没有 GPU 任务'}</h2>
+        {!saved && <p>提交 Python 脚本，训练结束自动释放显卡。</p>}
+        {create}
       </section> : null}
     </div>
   )
@@ -239,5 +244,5 @@ function NewTask() {
     try { draft = prefilled(hash, me!.subject.username) }
     catch { issue = '终端传来的参数不完整，请重新填写。' }
   }
-  return <TrainingForm initial={draft} issue={issue} />
+  return <TrainingForm initial={draft} issue={issue} resume={!from && !returned && !hash} />
 }
