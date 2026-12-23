@@ -16,7 +16,10 @@ const ws = new WebSocket(target, {
   }
 });
 let output = '';
-const timer = setTimeout(() => { ws.terminate(); process.exitCode = 1; }, 90000);
+const started = Date.now();
+let opened = false, timedOut = false;
+ws.on('open', () => { opened = true; });
+const timer = setTimeout(() => { timedOut = true; ws.terminate(); process.exitCode = 1; }, 90000);
 ws.on('message', data => {
   output = (output + data.toString()).slice(-8192);
   const failure=output.match(/R53_ERROR_[a-z]+_[a-zA-Z]+/); if (failure) {console.error(failure[0]);clearTimeout(timer);process.exitCode=1;ws.terminate();return;}
@@ -40,7 +43,11 @@ ws.on('error', error => {
     process.exitCode = 1;
   }
 });
-ws.on('close', () => {
+ws.on('close', code => {
   clearTimeout(timer);
-  if (!output.includes(input.marker)) process.exitCode = 1;
+  if (!output.includes(input.marker)) {
+    // Counters only. Never log the URL, command, cookies or terminal contents.
+    console.error('PTY closed before completion', { code, opened, timedOut, received: !!output, elapsedMs: Date.now() - started });
+    process.exitCode = 1;
+  }
 });

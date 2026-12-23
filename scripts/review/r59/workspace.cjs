@@ -8,6 +8,37 @@ const base='/api/v2/'
 const creating=action==='create'
 const endpoint=creating?base+'users/'+owner+'/workspaces':base+'workspaces/'+wid+'/builds'
 
+// Exercise Coder's own xterm. A rendered link or a connected agent alone
+// doesn't demonstrate that the person can actually execute a shell command.
+async function browserTerminal(ctx,terminal,clock){
+  const target=new URL(await terminal.getAttribute('href'),origin)
+  const parts=decodeURIComponent(target.pathname).split('/')
+  assert.equal(target.origin,origin)
+  assert(!target.search&&!target.hash&&!target.username&&!target.password)
+  assert.equal(parts.length,4)
+  assert.equal(parts[1],'@r44qaabf396')
+  assert.equal(parts[2].split('.')[0],name)
+  assert.equal(parts[3],'terminal')
+  const [tab]=await Promise.all([ctx.waitForEvent('page',{timeout:12000}),terminal.click()])
+  try {
+    await tab.locator('[data-status="connected"]').waitFor({timeout:30000})
+    const active=new URL(tab.url())
+    assert.equal(active.origin,origin)
+    assert.equal(decodeURIComponent(active.pathname),decodeURIComponent(target.pathname))
+    const rows=tab.locator('div.xterm-rows')
+    await rows.waitFor({timeout:10000})
+    await rows.click()
+    const suffix=require('node:crypto').randomBytes(6).toString('hex')
+    await tab.keyboard.type("printf '%s%s\\n' LAB_PTY_ "+suffix)
+    await tab.keyboard.press("Enter")
+    // Separate literals prevent matching the echo of the command itself.
+    await rows.getByText('LAB_PTY_'+suffix,{exact:true}).first().waitFor({timeout:12000})
+    console.log('PASS click to interactive Coder shell with visible command output',Date.now()-clock,'ms')
+    await tab.keyboard.type('exit')
+    await tab.keyboard.press("Enter")
+  } finally {await tab.close()}
+}
+
 async function run(){
   assert.equal(owner,'5453e237-fd55-41db-9610-4eb255ae3283')
   assert(/^r59-[a-f0-9]{10}$/.test(name)&&['create','stop','start'].includes(action))
@@ -117,6 +148,7 @@ async function run(){
       assert.equal(new URL(await terminal.getAttribute('href')).origin,origin)
       await button(row,'复制 SSH 命令').waitFor()
       console.log('PASS browser running, web terminal link and SSH',Date.now()-clock,'ms')
+      await browserTerminal(ctx,terminal,clock)
     }
     assert.equal(sent,1)
     assert.deepEqual(failures,[])
