@@ -17,4 +17,4 @@
 2. R67 先在隔离的同版 Keycloak 中验证主题、本地化和两种回退。上线时只提交两项外观与中英文各三条文案，复查其余 realm 设置及部署代次不变。验证中英文、明暗外观、键盘、显示密码、重置页及返回。用专用账号再做真实登录和网盘跳转。网盘五个身份、114 组顶栏与 38 组业务页面复查通过，未写入正式论文或公共资料。
 3. 登录复查用 `scripts/operations/r67/publish.py --verify`。以后邮件服务开通、确认可用后，用 `--remove-mail-note` 仅移除这六条文案。`--restore` 同时恢复原显示名和主题。若运维人员已手动编辑，程序会停止。无需覆盖整个 realm 或重启服务。依据为 [Keycloak 主题](https://www.keycloak.org/ui-customization/themes)、[本地化](https://www.keycloak.org/ui-customization/localization)、[管理 API](https://www.keycloak.org/docs-api/latest/rest-api/index.html)和[在用版本的配置更新逻辑](https://github.com/keycloak/keycloak/blob/26.8.2/model/storage-private/src/main/java/org/keycloak/storage/datastore/DefaultExportImportManager.java#L740-L832)。
 
-证据保留在本机 `target/r66/{before01,all02,publish-live01,live-datasets,live-files,live-models}.log`、`target/r67/{trial-05,live01,cloud-identity01}.log`、`target/r60/r67-identity01.log`。正式版本继续用 R68 检查入口，历史发布脚本不对新版本执行切换。
+证据保留在本机 `target/r66/{before01,all02,publish-live01,live-datasets,live-files,live-models}.log`、`target/r67/{trial-05,live01,cloud-identity01}.log`、`target/r60/r67-identity01.log`。正式版本的检查入口见[当前状态](../STATUS.md)，历史发布脚本不对新版本执行切换。

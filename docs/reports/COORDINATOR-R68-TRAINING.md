@@ -26,7 +26,7 @@
 
 - 上述试验后调整了间距、同日时间和授权生效后返回申请页的入口。独立样例覆盖六种屏宽的有效授权和审批详情，另在真实已撤销授权页核对历史审批仍为“已批准”、当前授权为“已撤销”。没有再申请显卡。
 - `b6030ad5` 通过类型检查、384 项常规测试。17 项需要服务的测试另跑，三组服务联调分别通过 9、8、8 项。正式构建元数据可核验，无演示数据。单个 JS 513.76 kB，gzip 后 160.71 kB，超过构建器 500 kB 建议值。保留当前原子发布和回退方式。
-- `d04f2096` 包含现场验证和发布程序。`portal-r68-0e112b4c139b` 已替换 `portal-r66-853100d9ad83`，保留旧版资源。切换前验证老页面和新资源共存，切换后核对正式 HTML、脚本和样式摘要、角色边界、真实登录与网盘跳转。当前版本只读复查入口为 `scripts/operations/r68/publish.py --verify`。`scripts/review/r68/accept.py` 属于一次性实卡验证，不用它做常规健康检查。
+- `d04f2096` 包含现场验证和发布程序。`portal-r68-0e112b4c139b` 已替换 `portal-r66-853100d9ad83`，保留旧版资源。切换前验证老页面和新资源共存，切换后核对正式 HTML、脚本和样式摘要、角色边界、真实登录与网盘跳转。该版只读复查入口为 `scripts/operations/r68/publish.py --verify`。`scripts/review/r68/accept.py` 属于一次性实卡验证，不用它做常规健康检查。
 - 正式入口再次检查 320、390、1360 像素的任务、申请、授权、总览，15 组无横向溢出。四个网盘目标均验证全新登录和已有会话。LAN 从 .205 到 .206 的门户、工作区、GPU 任务、Keycloak、Nextcloud 和 Coder TLS 均正常。两台 Tailscale 节点在线，02 为子网主路由。01 与 02 在同一内网，01 不接收该子网路由，绑定 01 的 Tailscale 源地址直连 .206 超时，未改路由。没有用校外客户端复验登录。
 
 本机验收日志为 `target/r68/{prep1,accept01,all03,publish-live01,read-final-live,entry-lan-final,fleetfinal}.log`、`target/r68/cloud-*.log`、`target/r59/r68-cross2.log` 和 `target/lab-cross-a50j84rw/portal-v*.log`。正式页面截图在 `target/r59/r68-final-live/`。`target/r68/sample-*.png` 只用于排版检查。

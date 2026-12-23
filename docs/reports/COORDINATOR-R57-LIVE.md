@@ -17,7 +17,7 @@
 
 ## 回退与复查
 
-`scripts/operations/r57/release.py --verify` 检查原活动模板、试点权限及官方环境。`workspace.py --status` 读取受控试点状态。回退应先核对个人镜像工作区已停、模板仍是原版本，核对 Deployment 历史再回滚至原 R55 版本。保留两张表和已验证的原始文件，不重放试点历史。临时维护通道待整个项目结束后关闭。
+`scripts/operations/r57/release.py --verify` 检查原活动模板、试点权限及官方环境。`workspace.py --status` 读取受控试点状态。回退应先核对个人镜像工作区已停、模板仍是原版本，核对 Deployment 历史再回滚至原 R55 版本。保留两张表和已验证的原始文件，不重放试点历史。四台主机的[临时维护通道](COORDINATOR-R57-MAINTENANCE.md)已在 R70 验收后统一关闭。
 
 ## 门户和真实浏览器复验
 
