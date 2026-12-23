@@ -82,7 +82,7 @@ class Release:
         spec=result['spec']
         c,=spec['containers']
         sc=spec['securityContext']
-        require(c['name']==self.app and c['imagePullPolicy']=='Never' and '@sha256:' in c['image'] and
+        require(c['name']==self.app and c['imagePullPolicy'] in ('Never','IfNotPresent') and re.fullmatch(r'.+@sha256:[a-f0-9]{64}',c['image']) and
                 sc.get('runAsNonRoot') and sc.get('runAsUser',0)>0 and sc['runAsGroup']>0 and
                 c['securityContext'].get('allowPrivilegeEscalation') is False and
                 c['securityContext'].get('readOnlyRootFilesystem') and

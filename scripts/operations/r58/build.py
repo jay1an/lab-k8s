@@ -1,0 +1,35 @@
+"""Build the exact offline service sources from Git without embedding worktree data."""
+import hashlib
+import io
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+
+root=Path(__file__).resolve().parents[3]
+target=root/'target/r58'
+revision='6a2c9627daba7b016d342e617eeed189bb5bbfd9'
+services={'lab-runtime':'./cmd/lab-runtime','lab-policy':'./cmd/lab-policy','lab-resources':'.'}
+
+
+def build(app,rev=revision):
+    if app not in services or not re.fullmatch('[a-f0-9]{40}',rev):
+        raise ValueError('unknown service or revision')
+    target.mkdir(mode=0o700,exist_ok=True)
+    output=target/(app+'-'+rev[:12])
+    with tempfile.TemporaryDirectory(dir=target) as path:
+        archive=subprocess.check_output(['git','archive',rev,'services/'+app],cwd=root)
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tf:
+            tf.extractall(path,filter='data')
+        subprocess.run([root.parent/'tools/go/bin/go','build','-buildvcs=false','-trimpath','-ldflags=-s -w',
+            '-o',output,services[app]],cwd=Path(path)/'services'/app,
+            env=dict(os.environ,GOPROXY='off',GOTOOLCHAIN='local',CGO_ENABLED='0'),check=True)
+    print(app,hashlib.sha256(output.read_bytes()).hexdigest())
+    return output
+
+
+if __name__=='__main__':
+    for service in services:
+        build(service)
