@@ -1,11 +1,12 @@
-import { Link } from 'react-router-dom'
-import { ChevronDown, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ChevronDown, Download, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { CopyButton } from '../components/CopyButton'
 import { PageHeader } from '../components/ui'
 import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import exampleScript from '../examples/train.py?raw'
 import './overview.css'
 import './guide.css'
 
@@ -23,14 +24,41 @@ function Example({command}:{command:string}) {
     <CopyButton label="复制命令" value={command} /></div>
 }
 
+// Only the bundled tutorial is downloadable. No project or account data is included.
+const exampleUrl = 'data:text/plain;charset=utf-8,' + encodeURIComponent(exampleScript)
+
+function TrainingGuide({ exchangeUrl }: { exchangeUrl?: string }) {
+  return <>
+    <p>用 PyTorch 拟合一条直线。示例自带数据，跑完后能在日志里看到误差和模型文件的位置。</p>
+    <div className="help-example">
+      <a className="btn btn-small btn-secondary" href={exampleUrl} download="train.py">
+        <Download aria-hidden="true" />下载 train.py
+      </a>
+      <CopyButton label="复制代码" value={exampleScript} />
+    </div>
+    {exchangeUrl && <p><strong>从网盘提交</strong>　在
+      <a href={exchangeUrl} target="_blank" rel="noopener noreferrer">我的实验文件</a>
+      新建文件夹，上传脚本。打开<Link to="/training/new">新建 GPU 任务</Link>，点“从网盘选”，选择这个文件夹。</p>}
+    <p><strong>从工作区提交</strong>　把脚本保存为 <code>train.py</code>，在同一目录运行下面的命令，再打开终端给出的链接确认。</p>
+    <Example command="lab train python train.py --epochs 20" />
+    {!exchangeUrl && <p>也可以在<Link to="/training/new">新建 GPU 任务</Link>里指定个人盘的项目目录。</p>}
+    <p>提交后可以停止 CPU 工作区。训练结束自动释放显卡，在<Link to="/training">GPU 任务</Link>查看日志和结果目录。需要逐行调试时可<Link to="/workspaces/new?pool=gpu-standard">创建 GPU 工作区</Link>。</p>
+    <p>换成自己的项目时，额外依赖写入 <code>requirements.txt</code>。数据在项目的 <code>data</code> 里时，选“项目内”并填 <code>data</code>，脚本可沿用原相对路径。请勿在命令中填写密码或密钥。</p>
+  </>
+}
+
 export function GuidePage() {
   const cloud = cloudDriveConfig()
   const { access } = useStorageAccess()
   const training = useTrainingAccess()
+  const [search] = useSearchParams()
+  const showTraining = training.enabled && search.get('topic') === 'training'
+  const exchangeUrl = cloud.enabled && training.exchange && !!access?.exchange_bytes
+    ? cloudFilesUrl(cloud, true) : undefined
   return <div className="desk help">
     <PageHeader title="使用指南" actions={<Link className="btn btn-primary" to="/workspaces/new?pool=cpu">创建工作区</Link>} />
     <section aria-label="常用操作" className="desk-panel">
-      <Question title="第一次使用工作区" icon={Terminal} initial>
+      <Question title="第一次使用工作区" icon={Terminal} initial={!showTraining}>
         <p>在实验室内网或 Tailscale 上，用同一个实验室账号登录门户、Coder 和网盘。</p>
         <ol>
           <li>确认<Link to="/storage">个人盘</Link>已就绪，选择 CPU 和基础环境，给工作区起个名字。</li>
@@ -54,12 +82,8 @@ export function GuidePage() {
           {access?.datasets && <>工作区可从 <code>/datasets</code> 读取数据集。</>}
           {access?.models && <>模型保存在 <code>/models</code>。</>}</p>}
       </Question>
-      {training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu}>
-        <p>先把项目放到个人盘。在项目目录里，按实际脚本名和参数修改下面的命令。</p>
-        <Example command="lab train python train.py --epochs 20" />
-        <p>打开终端给出的链接，确认参数后点“提交任务”。也可以直接在<Link to="/training/new">新建 GPU 任务</Link>填写项目路径和命令。不要在参数里放密码或密钥。</p>
-        <p>任务使用独立的 PyTorch 环境。把额外依赖写入项目的 <code>requirements.txt</code>。数据在项目的 <code>data</code> 里时，选“项目内”并填 <code>data</code>，脚本可以继续用相对路径读取。只读数据不会复制到任务目录。</p>
-        <p>提交后可以停止 CPU 工作区。训练结束自动释放显卡，在<Link to="/training">GPU 任务</Link>里查看日志和结果目录。要逐行调试时，可以直接<Link to="/workspaces/new?pool=gpu-standard">创建 GPU 工作区</Link>。</p>
+      {training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
+        <TrainingGuide exchangeUrl={exchangeUrl} />
       </Question>}
     </section>
   </div>

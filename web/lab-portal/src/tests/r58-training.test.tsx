@@ -7,6 +7,7 @@ import { LiveApi } from '../api/client'
 import { isRunningJob, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import App from '../App'
+import exampleScript from '../examples/train.py?raw'
 import { outputHref } from '../components/TrainingOutput'
 import { DEMO_LINK_POLICY } from '../lib/linkPolicy'
 import workspaces from '../fixtures/resources/workspaces-own-synthetic.json'
@@ -37,6 +38,41 @@ beforeEach(() => {
     listTrainingJobs: vi.fn(async () => ({ items: [] })), getTrainingJob: vi.fn(async () => job),
     submitTraining: vi.fn(async () => job), cancelTraining: vi.fn(async () => ({ ...job, status: 'stopping' })),
   }
+})
+
+describe('First GPU training example', () => {
+  it('opens the tutorial from empty history with the actual script, without a submission', async () => {
+    go('')
+    state.api.trainingCapabilities.mockResolvedValue({ ...caps, exchange: true })
+    state.api.getStorageAccess = vi.fn().mockResolvedValue({ exchange_bytes: 1000, models: false, datasets: false })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('link', { name:'用示例跑第一次训练' }))
+    const download = await screen.findByRole('link', { name:'下载 train.py' })
+    expect(download).toBeVisible()
+    expect(download).toHaveAttribute('download', 'train.py')
+    expect(decodeURIComponent(download.getAttribute('href')!.split(',')[1])).toBe(exampleScript)
+    expect(document.querySelectorAll('details[open]')).toHaveLength(1)
+    expect(screen.getByText('从网盘提交')).toBeVisible()
+    expect(screen.getByText('lab train python train.py --epochs 20')).toBeVisible()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+
+  it('keeps the Home instructions when training has no Exchange access', async () => {
+    window.history.replaceState(null, '', '/lab/guide?topic=training')
+    state.api.getStorageAccess = vi.fn().mockResolvedValue({ exchange_bytes: 1000, models: false, datasets: false })
+    render(<App />)
+    expect(await screen.findByText('从工作区提交')).toBeVisible()
+    expect(screen.queryByText('从网盘提交')).toBeNull()
+    expect(screen.getByText('新建 GPU 任务')).toHaveAttribute('href','/lab/training/new')
+  })
+
+  it('does not open a disabled training section via a bookmarked link', async () => {
+    window.history.replaceState(null, '', '/lab/guide?topic=training')
+    state.api.trainingCapabilities.mockResolvedValue({ ...caps, enabled:false })
+    render(<App />)
+    expect(await screen.findByText(/同一个实验室账号登录/)).toBeVisible()
+    expect(screen.queryByText('下载 train.py')).toBeNull()
+  })
 })
 
 describe('GPU task inputs', () => {

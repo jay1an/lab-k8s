@@ -131,6 +131,7 @@ function TaskList() {
         <h2>{saved ? '有一个任务尚未提交' : '还没有 GPU 任务'}</h2>
         {!saved && <p>提交 Python 脚本，训练结束自动释放显卡。</p>}
         {create}
+        {!saved && <Link to="/guide?topic=training">用示例跑第一次训练</Link>}
       </section> : null}
     </div>
   )
