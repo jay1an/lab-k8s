@@ -171,17 +171,32 @@ func (s *Server) handleMyUsage(w http.ResponseWriter, r *http.Request, id *auth.
 }
 
 func (s *Server) handleMyGrants(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
-	grants, err := s.Store.GrantsForSubject(r.Context(), id.SubjectID)
+	s.listGrants(w, r, store.GrantFilter{SubjectID: &id.SubjectID})
+}
+
+func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, f store.GrantFilter) {
+	noStore(w)
+	f.Limit, f.Cursor = limitCursor(r)
+	f.At = s.now()
+	for _, v := range r.URL.Query()["state"] {
+		switch st := model.GrantState(v); st {
+		case model.GrantActive, model.GrantExpired, model.GrantRevoked, model.GrantScheduled, model.GrantExhausted:
+			f.States = append(f.States, st)
+		default:
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid grant state"))
+			return
+		}
+	}
+	grants, next, err := s.Store.ListGrants(r.Context(), f)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	now := s.now()
 	out := make([]PublicGrant, 0, len(grants))
 	for _, g := range grants {
-		out = append(out, grantView(g, now))
+		out = append(out, grantView(g, f.At))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	writeJSON(w, http.StatusOK, page(out, next))
 }
 
 func (s *Server) handleMyHome(w http.ResponseWriter, r *http.Request, id *auth.Identity) {

@@ -567,13 +567,14 @@ func (s *PG) IdempotencyStore(ctx context.Context, key, method, path, bodyHash s
 
 // GrantFilter narrows a grant list.
 type GrantFilter struct {
+	At time.Time
 	ListFilter
 	SubjectID *uuid.UUID
 	States    []model.GrantState
 }
 
-// ListGrants returns grants, optionally for one subject. State filtering is
-// applied in memory because state is derived from the clock.
+// ListGrants returns grants, optionally for one subject. Filter before slicing
+// the page, using the same instant and precedence as model.Grant.StateAt.
 func (s *PG) ListGrants(ctx context.Context, f GrantFilter) ([]model.Grant, string, error) {
 	limit := clampLimit(f.Limit)
 	args := []any{}
@@ -581,6 +582,19 @@ func (s *PG) ListGrants(ctx context.Context, f GrantFilter) ([]model.Grant, stri
 	add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	if f.SubjectID != nil {
 		where = append(where, "subject_id = "+add(*f.SubjectID))
+	}
+	if len(f.States) > 0 {
+		if f.At.IsZero() {
+			f.At = time.Now().UTC()
+		}
+		states := make([]string, 0, len(f.States))
+		for _, v := range f.States {
+			states = append(states, string(v))
+		}
+		at := add(f.At)
+		where = append(where, "(CASE WHEN revoked_at IS NOT NULL THEN 'REVOKED' "+
+			"WHEN valid_from > "+at+" THEN 'SCHEDULED' WHEN valid_until <= "+at+" THEN 'EXPIRED' "+
+			"WHEN uses_consumed >= max_uses THEN 'EXHAUSTED' ELSE 'ACTIVE' END) = ANY("+add(states)+"::text[])")
 	}
 	if f.Cursor != "" {
 		t, id, err := decodeCursor(f.Cursor)
@@ -601,19 +615,6 @@ func (s *PG) ListGrants(ctx context.Context, f GrantFilter) ([]model.Grant, stri
 	out, err := scanGrants(rows)
 	if err != nil {
 		return nil, "", err
-	}
-	now := time.Now().UTC()
-	if len(f.States) > 0 {
-		filtered := out[:0]
-		for _, g := range out {
-			for _, st := range f.States {
-				if g.StateAt(now) == st {
-					filtered = append(filtered, g)
-					break
-				}
-			}
-		}
-		out = filtered
 	}
 	next := ""
 	if len(out) > limit {

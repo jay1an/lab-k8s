@@ -166,7 +166,6 @@ func (s *Server) handleAdminListGrants(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	f := store.GrantFilter{}
-	f.Limit, f.Cursor = limitCursor(r)
 	if v := r.URL.Query().Get("subject_id"); v != "" {
 		sid, err := uuid.Parse(v)
 		if err != nil {
@@ -175,19 +174,7 @@ func (s *Server) handleAdminListGrants(w http.ResponseWriter, r *http.Request, i
 		}
 		f.SubjectID = &sid
 	}
-	for _, v := range r.URL.Query()["state"] {
-		f.States = append(f.States, model.GrantState(v))
-	}
-	items, next, err := s.Store.ListGrants(r.Context(), f)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	views := make([]PublicGrant, 0, len(items))
-	for _, g := range items {
-		views = append(views, grantView(g, s.now()))
-	}
-	writeJSON(w, http.StatusOK, page(views, next))
+	s.listGrants(w, r, f)
 }
 
 func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
