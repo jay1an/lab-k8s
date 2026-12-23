@@ -1,6 +1,7 @@
-"""Narrow update of portal_link. Run inspect before release and verify afterwards."""
+"""Deploy one reviewed Nextcloud change, retaining the prior application for restore."""
 import argparse
 import base64
+from dataclasses import dataclass
 import fcntl
 import json
 import os
@@ -11,30 +12,47 @@ import time
 import uuid
 
 OPS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(OPS))
 sys.path.insert(0, str(OPS / "r61"))
 import header
 from header import cloud, require, root
+from r71.versions import CLOUD_PAPERS, CLOUD_PICKER
 
-REVISION = '1da2813e03c03cd0555ae26ee4d577e044aa556a'
-DELTA = {
-    "appinfo/info.xml", "appinfo/routes.php", "css/r71/picker.css", "js/r71/picker.js",
-    "templates/picker.php", "lib/Controller/PickerController.php", "lib/Service/ExperimentFolders.php",
+
+@dataclass(frozen=True)
+class Change:
+    before: str
+    after: str
+    app: str
+    paths: frozenset[str]
+
+
+CHANGES = {
+    "picker": Change(header.revision, CLOUD_PICKER, "portal_link", frozenset({
+        "appinfo/info.xml", "appinfo/routes.php", "css/r71/picker.css", "js/r71/picker.js",
+        "templates/picker.php", "lib/Controller/PickerController.php", "lib/Service/ExperimentFolders.php",
+    })),
+    "papers": Change(CLOUD_PICKER, CLOUD_PAPERS, "lab_papers", frozenset({
+        "css/r46/workspace.css", "js/r46/workspace.js",
+    })),
 }
 
 
-def plan():
+def plan(change):
     result = {}
     for name, (prefix, _, _) in cloud.apps.items():
-        before = cloud.tree(header.revision, prefix)
-        after = cloud.tree(REVISION, prefix)
+        before = cloud.tree(change.before, prefix)
+        after = cloud.tree(change.after, prefix)
         require(before.keys() <= after.keys(), "unexpected app deletion")
         if name == "lab_library":
             old = cloud.tree(cloud.baseline, prefix)
             for key in cloud.legacy_static:
+                require(key not in before and key not in after, "unexpected legacy asset conflict")
                 before[key] = after[key] = old[key]
         files = {key: base64.b64encode(data).decode() for key, data in after.items() if before.get(key) != data}
-        require(files.keys() == (DELTA if name == "portal_link" else set()), "unexpected delta for " + name)
+        require(files.keys() == (change.paths if name == change.app else set()), "unexpected delta for " + name)
         result[name] = [cloud.digests(before), cloud.digests(after), files]
+    require(change.app in result, "unknown app")
     return json.dumps(result).encode()
 
 
@@ -73,44 +91,67 @@ def check_roles():
         require(web["pilot"]["login"](actor, 1, base + "/apps/user_oidc/code", check) is not None, "Cloud login")
 
 
-def main(mode):
+def check_dialog(*, preview=False):
+    # Open an empty form as the QA user. All browser requests are read-only.
+    subprocess.run([
+        sys.executable, "-IBu", cloud.review / "cloud.py", "--user", "qa",
+        "--pages", "add", "--widths", "320", "360", "390", "420", "421", "1360",
+        "--strict", "--no-screens", "--label", "r71-paper-check",
+        "--preview" if preview else "--assets",
+    ], cwd=root, check=True, timeout=100)
+
+
+def main(mode, change):
     require(subprocess.check_output(["kubectl", "config", "current-context"], text=True).strip() == cloud.ctx, "cluster")
     uid = cloud.current()
-    payload = plan()
+    payload = plan(change)
 
     def apply(phase):
         require(cloud.current() == uid, "Cloud Pod changed")
-        cloud.apply(phase, payload, revision=REVISION)
+        cloud.apply(phase, payload, revision=change.after)
+
+    def verify():
+        apply("verify")
+        check_roles()
+        if change.app == "lab_papers":
+            check_dialog()
+        cloud.inventory()
+        apply("verify")
 
     cloud.inventory()
     if mode == "release":
+        if change.app == "lab_papers":
+            require(all((root / cloud.apps[change.app][0] / path).read_bytes() == base64.b64decode(data)
+                        for path, data in json.loads(payload)[change.app][2].items()),
+                    "local paper preview differs from the release")
+            check_dialog(preview=True)
         apply("stage")
         try:
             apply("switch")
-            apply("verify")
-            # Apache on this installation caches PHP for up to one minute.
-            time.sleep(65)
-            check_roles()
-            cloud.inventory()
-            apply("verify")
+            if any(path.endswith(".php") for path in change.paths):
+                # Apache on this installation caches PHP for up to one minute.
+                time.sleep(65)
+            verify()
         except BaseException:
             apply("restore")
+            apply("inspect")
             raise
+    elif mode == "verify":
+        verify()
     else:
         apply(mode)
-        if mode == "verify":
-            check_roles()
     require(cloud.current() == uid, "Cloud Pod changed")
-    print("PASS", mode, "Cloud picker, previous apps and same running instance")
+    print("PASS", mode, change.app, "and same running instance")
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=("inspect", "stage", "verify", "release", "restore"))
+    p.add_argument("--step", choices=CHANGES, default="papers", help="adjacent Cloud application update")
     args = p.parse_args()
     directory = root / "target/r71"
     directory.mkdir(exist_ok=True, parents=True)
     with (directory / "cloud.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
-        main(args.mode)
+        main(args.mode, CHANGES[args.step])

@@ -12,7 +12,7 @@ from lab_health import CURRENT, PORTAL, PORTAL_REVISION
 from lab_health.cluster import cluster
 from lab_health.edge import access
 from lab_health.local import local
-from r71.versions import CATALOG, TEMPLATES
+from r71.versions import CATALOG, CLOUD_PAPERS, CLOUD_PICKER, TEMPLATES
 
 
 def versions():
@@ -22,6 +22,7 @@ def versions():
         'runtime': asdict(CURRENT.controller),
         'catalog': CATALOG,
         'templates': TEMPLATES,
+        'cloud_apps': {'portal_link': CLOUD_PICKER, 'lab_papers': CLOUD_PAPERS},
     }
 
 
