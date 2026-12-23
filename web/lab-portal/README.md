@@ -19,7 +19,8 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 登录、导航、账号变化 | [启动](src/main.tsx) → [路由](src/App.tsx) → [页面框架](src/components/AppShell.tsx) · [会话和数据](src/portal/PortalProvider.tsx) |
 | 第一次跑单卡训练 | [指南](src/pages/GuidePage.tsx)按需载入 [train.py](src/examples/train.py)，复制与下载共用同一份源文件。网盘方式还会核对任务和存储两处授权。见[浏览器下载检查](../../scripts/review/r71/guide.cjs) |
 | 学生等开通、管理员开通 | [概览](src/pages/OverviewPage.tsx) · [开通面板](src/pages/admin/StudentSetupPanel.tsx) → [开通接口](src/api/studentSetup.ts) |
-| 创建、连接、停止工作区 | [新建](src/pages/WorkspaceCreatePage.tsx) · [列表](src/pages/WorkspacesPage.tsx) → [环境目录](src/lib/workspace_catalog.ts) · [Coder 客户端](src/api/coderWorkspaces.ts) |
+| 选择工作区环境 | [新建](src/pages/WorkspaceCreatePage.tsx) → [环境目录和链接](src/lib/workspace_catalog.ts) · [默认、手选与失效处理](src/lib/workspace_selection.ts) |
+| 创建、连接、停止工作区 | [列表](src/pages/WorkspacesPage.tsx) · [单机余量和账号额度](src/lib/workspace_capacity.ts) · [Coder 客户端](src/api/coderWorkspaces.ts) |
 | 额度申请和资源 | [可用范围](src/lib/pool_access.ts) · [新申请](src/pages/NewRequestPage.tsx) · [资源页](src/pages/ResourcesPage.tsx) |
 | 训练项目、输入和提交 | [任务页](src/pages/TrainingPage.tsx) → [表单](src/components/TrainingForm.tsx) · [文件选择](src/components/TrainingFiles.tsx) → [任务接口](src/api/training.ts) |
 | 某次训练的进度和结果 | [进度](src/portal/TrainingProgress.tsx) · [结果](src/components/TrainingOutput.tsx) · [可选提醒](src/components/TaskAlerts.tsx) |
@@ -30,6 +31,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 ## 修改交互时的约定
 
 - 学生页优先展示下一步操作。用实际授权和服务状态决定可用按钮。资源观测暂时不可读时保留工作区、文件和任务入口，不用 0 冒充未知容量。
+- 环境选择用模板名和环境名一起识别。初始化要在控件可操作前完成，避免迟到的默认值覆盖选择。页面刷新保留型号和卡数，提交前再读单机余量。见[快速选择回归](src/tests/r53-workspace-create.test.tsx)和[断网浏览器验收](../../scripts/review/r71/workspace.cjs)。
 - [可见性刷新](src/lib/visibleRefresh.ts)处理前后台切换。轮询失败时降低频率，离开页面或切换账号时丢弃旧结果。提交结果不确定时复用原请求标识。
 - [任务草稿](src/portal/TaskDraft.tsx)只留在当前标签页内存。工作区链接由 [trainingEntry.ts](src/lib/trainingEntry.ts) 解析，普通表单和链接共用[输入校验](src/lib/trainingInput.ts)。[目录选择](src/lib/trainingPicker.ts)只接收对应账号当前这次选择的结果。
 - 页面私有样式放在 `src/pages/` 相邻文件。公共样式由 [styles.css](src/styles.css) 按层叠顺序引入[九个文件](src/styles/)。改布局要检查最窄 320 像素、中等宽度和桌面，同时检查深浅色、长名称和触屏操作。

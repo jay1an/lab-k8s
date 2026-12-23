@@ -1,6 +1,7 @@
 import { PORTAL_ENVIRONMENT } from '../lib/environment'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import { coderCsrfToken } from '../lib/session'
+import { singleNodeCards } from '../lib/workspace_capacity'
 import type { PortalApi } from './client'
 import type { Me } from './types'
 import type { WorkspaceSummary } from './resources-types'
@@ -360,8 +361,7 @@ async function allowStart(api: UserApi, me: Me, plan: StartPlan) {
     const model = types?.items.find(item => item.type_id === plan.typeId && item.tier === 'standard')
     const quota = auth?.pools?.[pool]
     check(quota && quota.remaining_cards >= plan.count, 'GPU 额度不足，请先释放显卡或申请临时额度。')
-    check(model?.capacity_known && model.schedulable && model.whole_card && !model.mixed_card_node &&
-      (model.available ?? 0) >= plan.count && (model.max_single_node ?? 1) >= plan.count,
+    check((singleNodeCards(model) ?? 0) >= plan.count,
       '暂时没有足够的可用显卡，可改用排队的 GPU 任务。')
   }
 }
@@ -396,6 +396,14 @@ export async function changeWorkspace(api: UserApi, owner: string, seen: Snapsho
   return move(result, seen.id, owner, seen.name, version, transition)
 }
 
+/** Other published templates still have their own creation form in Coder. */
+export function supportsPortalHardware(image: WorkspaceImage, typeId: string, count: number): boolean {
+  if (!Number.isInteger(count)) return false
+  if (image.pool === 'cpu') return image.template_slug === 'lab-cpu-small' && count === 0 && !typeId
+  return image.pool === 'gpu-standard' && image.template_slug === 'lab-gpu-t4' &&
+    typeId === 'tesla-t4-16gb' && count >= 1 && count <= 2
+}
+
 export async function createWorkspace(api: UserApi, owner: string, spec: NewWorkspace, signal?: AbortSignal) {
   const { image, name, cpu, memory, typeId, count } = spec
   const hours = spec.autoStopHours ?? 0
@@ -404,9 +412,7 @@ export async function createWorkspace(api: UserApi, owner: string, spec: NewWork
   const problem = nameProblem(name)
   check(!problem, problem)
   check(personal ? uuid(image.personal_image_id) && image.pin_version && image.pool === 'cpu' : !image.personal_image_id, stale)
-  check(Number.isInteger(count) && (image.pool === 'cpu' ?
-    image.template_slug === 'lab-cpu-small' && count === 0 && !typeId :
-    image.pool === 'gpu-standard' && image.template_slug === 'lab-gpu-t4' && count >= 1 && count <= 2 && typeId === 'tesla-t4-16gb'), unsupported)
+  check(supportsPortalHardware(image, typeId, count), unsupported)
   const { me, csrf } = await identity(api, owner, signal)
   const plan = { cpu, memory, typeId, count, environment: image.environment, host: 'auto', personalId: image.personal_image_id ?? '' }
   const [template] = await Promise.all([approved(api, image.template_slug, image.template_version_id, plan, undefined, signal), allowStart(api, me, plan)])

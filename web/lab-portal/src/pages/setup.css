@@ -5,6 +5,9 @@
 .setup-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(296px,1fr); align-items:start; gap:20px; }
 .setup-form { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; padding-block:24px; }
 .setup-form .alert, .setup-actions .alert { margin:0; }
+.setup-form .alert { align-items:center; }
+.setup .page-header .icon-button { min-width:40px; min-height:40px; }
+.setup-form select[aria-invalid="true"] { border-color:var(--warn); }
 .setup-form input:not([type="checkbox"]), .setup-form select { min-height:44px; padding:8px 12px; }
 .setup .field { min-width:0; margin:0; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 .setup .field-label { margin:0; font-size:14px; color:var(--text); font-weight:500; }

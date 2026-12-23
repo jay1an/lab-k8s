@@ -215,6 +215,25 @@ describe('R59 工作区操作', () => {
     expect(log[0].data.rich_parameter_values).toContainEqual({ name: 'gpu_count', value: '1' })
     expect(log[0].data.rich_parameter_values).toContainEqual({ name: 'gpu_type_id', value: 'tesla-t4-16gb' })
   })
+  it('提交前重新核对单机余量，不能将两台机器各空一张合成双卡工作区', async () => {
+    const { pilot, task, log } = gpuHarness()
+    const types = await pilot.listGPUTypes!()
+    const quota = await pilot.getGpuAuthorizations!()
+    quota.pools!['gpu-standard'].remaining_cards = 2
+    pilot.getGpuAuthorizations = async () => quota
+    pilot.listGPUTypes = async () => types
+    const pick = { ...task, count: 2 }
+    types.items[0].max_single_node = 1
+    await expect(createWorkspace(pilot, owner, pick)).rejects.toThrow(/可用显卡/)
+    types.items[0].max_single_node = 2
+    types.items[0].capacity_known = false
+    await expect(createWorkspace(pilot, owner, pick)).rejects.toThrow(/可用显卡/)
+    expect(log).toHaveLength(0)
+    types.items[0].capacity_known = true
+    await createWorkspace(pilot, owner, pick)
+    expect(log).toHaveLength(1)
+    expect(log[0].data.rich_parameter_values).toContainEqual({ name: 'gpu_count', value: '2' })
+  })
   it('自动停止须本人选择且模板允许，拒绝错误时长和非 GPU 模板', async () => {
     const { pilot, task, views, log, writes } = gpuHarness()
     const pick = { ...task, count: 1, autoStopHours: 2 }

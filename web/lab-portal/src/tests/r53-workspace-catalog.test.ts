@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { reconcileSelection, selectEnvironment } from "../lib/workspace_selection";
 import { buildWorkspaceUrl, choiceIdentity, dedupeWorkspaceImages, legacyChoices, workspaceImageChoices, type WorkspaceChoice } from "../lib/workspace_catalog";
 
 const base: WorkspaceChoice = {
@@ -14,6 +15,27 @@ const base: WorkspaceChoice = {
   default: true,
   jupyter: true,
 };
+
+describe("环境选择与刷新", () => {
+  const other = { ...base, value: "other" };
+  const personal = { ...base, value: "personal", kind: "personal" as const };
+
+  it("优先选唯一的官方推荐项，有多个推荐时留给学生选", () => {
+    const empty = selectEnvironment();
+    expect(reconcileSelection(empty, [personal, base], false)).toEqual(selectEnvironment(base.value));
+    expect(reconcileSelection(empty, [base, other], false)).toEqual(empty);
+    expect(reconcileSelection(empty, [personal], false)).toEqual(selectEnvironment(personal.value));
+  });
+
+  it("同一硬件刷新时不换掉手选项，即使消失的模板稍后又回来也要确认", () => {
+    const manual = selectEnvironment(other.value);
+    expect(reconcileSelection(manual, [base, { ...other, default: false }], false)).toEqual(manual);
+    const removed = reconcileSelection(manual, [base], false);
+    expect(removed).toEqual({ value: "", problem: "unavailable" });
+    expect(reconcileSelection(removed, [other], false)).toEqual(removed);
+    expect(reconcileSelection(removed, [base], true)).toEqual(selectEnvironment(base.value));
+  });
+});
 
 describe("R53 workspace catalog", () => {
   it("生成 Coder 已有创建链接并对参数和模板路径编码", () => {

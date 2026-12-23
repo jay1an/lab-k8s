@@ -43,7 +43,7 @@ def browser(user, pages, *, preview=False):
 
 
 def verify_routes(*, preview=False):
-    browser('qa', 'home new training nested submit draft taskapply env storage example', preview=preview)
+    browser('qa', 'home new gpuform training nested submit draft taskapply env storage example', preview=preview)
     browser('admin', 'users versions', preview=preview)
 
 
@@ -53,8 +53,9 @@ def before_release():
     require(backend.STATES[backend.step(backend.both())].enrollment, 'verify R71 backend prerequisites')
     subprocess.run([sys.executable, '-IBu', OPS / 'r71/cloud_picker.py', 'verify'],
                    cwd=ROOT, check=True, timeout=130)
-    subprocess.run(['node', ROOT / 'scripts/review/r71/onboarding.cjs', DIST, WORK / 'portal-trial'],
-                   cwd=ROOT, check=True, timeout=90)
+    for scenario in ('onboarding', 'workspace'):
+        subprocess.run(['node', ROOT / f'scripts/review/r71/{scenario}.cjs', DIST, WORK / 'portal-trial'],
+                       cwd=ROOT, check=True, timeout=90)
     verify_routes(preview=True)
 
 

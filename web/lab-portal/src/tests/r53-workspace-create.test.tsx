@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import { choiceIdentity } from "../lib/workspace_catalog";
@@ -53,6 +54,46 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("R53 学生选择基础环境", () => {
+  it.each([
+    { from: "CPU 创建页", first: cpuImages[0], deepLink: false },
+    { from: "GPU 创建页", first: gpuImage, deepLink: false },
+    { from: "指定环境链接", first: cpuImages[0], deepLink: true },
+  ])("从$from 进入，选项出现即改选，保留手动选择和对应的创建链接", async ({ first, deepLink }) => {
+    const second = { ...first, template_slug: "lab-other", label: "另一套模板", default: false };
+    const query = new URLSearchParams({ pool: first.pool });
+    if (deepLink) {
+      query.set("template", first.template_slug);
+      query.set("environment", first.environment);
+      query.set("revision", first.template_version_id);
+    }
+    window.history.replaceState({}, "", "/lab/workspaces/new?" + query);
+    installApi({ listWorkspaceImages: vi.fn(async () => ({ items: [first, second] })) });
+
+    // 在首次能选时模拟这一帧已用完。下一个输入可在 React 的普通 effect 之前到达。
+    const target = choiceIdentity(second.template_slug, second.environment);
+    const now = performance.now.bind(performance);
+    let elapsed = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + elapsed);
+    function onRender() {
+      if (elapsed) return;
+      const select = document.querySelector<HTMLSelectElement>('select[aria-label="基础环境"]');
+      if (!select || select.disabled || ![...select.options].some(o => o.value === target)) return;
+      elapsed = 20;
+      queueMicrotask(() => fireEvent.change(select, { target: { value: target } }));
+    }
+    try {
+      render(<Profiler id="create" onRender={onRender}><App /></Profiler>);
+      await waitFor(() => {
+        expect(screen.getByLabelText("基础环境")).toHaveValue(target);
+        expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute(
+          "href", expect.stringContaining("/templates/lab-other/workspace?"),
+        );
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("CPU 可独立创建并带入 Coder，不依赖 GPU 目录或授权", async () => {
     const gpuTypes = vi.fn(async () => { throw new Error("GPU 目录不应在 CPU 流程中调用"); });
     const gpuAuthz = vi.fn(async () => { throw new Error("GPU 授权不应在 CPU 流程中调用"); });
@@ -256,6 +297,49 @@ describe("R53 学生选择基础环境", () => {
     render(<App />);
     await screen.findByRole("option", { name: /Tesla T4/ });
     expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();
+  });
+
+  it("刷新时两张卡变成只剩一张，不替学生改卡数，重选一张后才可创建", async () => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    const types = vi.fn(async () => ({ items: [t4] }));
+    installApi({ listGPUTypes: types });
+    render(<App />);
+    await screen.findByRole("option", { name: "2 张" });
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "2" } });
+    const link = { name: "在 Coder 中创建" };
+    expect(await screen.findByRole("link", link)).toHaveAttribute("href", expect.stringContaining("gpu_count=2"));
+
+    types.mockResolvedValue({ items: [{ ...t4, available: 1, max_single_node: 1 }] });
+    fireEvent.click(screen.getByRole("button", { name: "刷新余量" }));
+    await screen.findByText(/当前最多可选 1 张/);
+    expect(screen.getByLabelText("整卡数量")).toHaveValue("2");
+    expect(screen.getByRole("option", { name: "2 张（暂不可用）" })).toBeDisabled();
+    expect(screen.queryByRole("link", link)).toBeNull();
+    fireEvent.change(screen.getByLabelText("整卡数量"), { target: { value: "1" } });
+    expect(await screen.findByRole("link", link)).toHaveAttribute("href", expect.stringContaining("gpu_count=1"));
+    types.mockResolvedValue({ items: [t4] });
+    fireEvent.click(screen.getByRole("button", { name: "刷新余量" }));
+    await screen.findByRole("option", { name: "2 张" });
+    expect(screen.getByLabelText("整卡数量")).toHaveValue("1");
+  });
+
+  it.each(["占满", "下线"])("原型号%s后仍需学生亲自切换到其他显卡", async change => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
+    const types = vi.fn(async () => ({ items: [t4, t4Small] }));
+    const image = { ...gpuImage, gpu_type_ids: [t4.type_id, t4Small.type_id] };
+    installApi({ listGPUTypes: types, listWorkspaceImages: vi.fn(async () => ({ items: [image] })) });
+    render(<App />);
+    await screen.findByRole("option", { name: "Tesla T4" });
+    fireEvent.change(screen.getByLabelText("显卡型号"), { target: { value: t4.type_id } });
+    const link = { name: "在 Coder 中创建" };
+    expect(await screen.findByRole("link", link)).toHaveAttribute("href", expect.stringContaining(t4.type_id));
+    types.mockResolvedValue({ items: change === "占满" ? [{ ...t4, available: 0 }, t4Small] : [t4Small] });
+    fireEvent.click(screen.getByRole("button", { name: "刷新余量" }));
+    await screen.findByText(/所选型号暂不可用/);
+    expect(screen.getByLabelText("显卡型号")).toHaveValue(t4.type_id);
+    expect(screen.queryByRole("link", link)).toBeNull();
+    fireEvent.change(screen.getByLabelText("显卡型号"), { target: { value: t4Small.type_id } });
+    expect(await screen.findByRole("link", link)).toHaveAttribute("href", expect.stringContaining(t4Small.type_id));
   });
 
   it("切换型号会清掉不兼容的环境并选中新环境", async () => {
