@@ -62,6 +62,8 @@ func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request,
 	// GPU capacity accounting; the public page returns only node aggregates.
 	s.decorateGPUAssignments(r.Context(), &snap, id)
 	for i := range snap.Nodes {
+		// Scheduling labels are used for internal inventory validation only.
+		snap.Nodes[i].Labels = nil
 		snap.Nodes[i].GPUPods = nil
 		snap.Nodes[i].GPUAssignment = nil
 	}

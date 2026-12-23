@@ -204,7 +204,7 @@ type sources struct {
 
 type gpuDevice struct {
 	Index              int      `json:"index"`
-	UUID               *string  `json:"uuid"`
+	UUID               *string  `json:"uuid,omitempty"`
 	WorkspaceName      *string  `json:"workspace_name,omitempty"`
 	Model              *string  `json:"model"`
 	MemoryTotalBytes   *int64   `json:"memory_total_bytes"`
@@ -217,7 +217,7 @@ type gpuDevice struct {
 
 type resourceNode struct {
 	Name               string            `json:"name"`
-	Labels             map[string]string `json:"labels"`
+	Labels             map[string]string `json:"labels,omitempty"`
 	Role               string            `json:"role"`
 	RoleNote           *string           `json:"role_note"`
 	Ready              *bool             `json:"ready"`
