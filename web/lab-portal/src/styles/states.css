@@ -1,0 +1,131 @@
+/* ---------- states ---------- */
+
+.empty {
+  padding: 30px 16px;
+  text-align: center;
+}
+
+.empty-title {
+  font-weight: 600;
+}
+
+.empty-hint {
+  max-width: 52ch;
+  margin: 4px auto 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.empty-action {
+  margin-top: 12px;
+}
+
+.loading-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 60vh;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.skeleton-stack {
+  display: grid;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.skeleton {
+  height: 14px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+}
+
+.skeleton-line-1 {
+  width: 42%;
+}
+
+.skeleton-line-2 {
+  width: 86%;
+}
+
+.skeleton-line-3 {
+  width: 68%;
+}
+
+.error-state {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--danger-weak);
+}
+
+.error-state-compact {
+  margin: 12px 0;
+}
+
+.error-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--danger-weak);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.error-title {
+  font-weight: 600;
+}
+
+.error-message {
+  margin-top: 2px;
+  font-size: 14px;
+}
+
+.error-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0;
+  font-size: 0.78rem;
+}
+
+.error-meta dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.error-meta dd {
+  margin: 0;
+}
+
+.error-body { min-width:0; overflow-wrap:anywhere; }
+.error-body > .btn { margin-top:10px; }
+.error-details summary { cursor:pointer; width:fit-content; }
+.error-details {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}

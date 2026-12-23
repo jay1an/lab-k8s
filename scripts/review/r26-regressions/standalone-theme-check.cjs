@@ -1,9 +1,9 @@
 // Resource-page regression from the R25 user screenshot; not a browser screenshot.
-const fs = require('node:fs');
+const portalStyles = require('../local/portal-styles.cjs');
 const path = require('node:path');
 const source = path.resolve(process.argv[2]);
 const { JSDOM } = require(path.join(source, 'web/lab-portal/node_modules/jsdom'));
-const css = fs.readFileSync(path.join(source, 'web/lab-portal/src/styles.css'), 'utf8');
+const css = portalStyles(source);
 const dom = new JSDOM(`<html><head><style>${css}</style></head><body><div class="standalone"><div class="standalone-card"><h1>已退出登录</h1><p>请重新登录</p></div></div></body></html>`);
 const win = dom.window;
 const root = win.getComputedStyle(win.document.documentElement);

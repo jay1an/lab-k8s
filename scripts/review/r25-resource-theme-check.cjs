@@ -1,9 +1,9 @@
 // Resource-page regression from the R25 user screenshot; not a browser screenshot.
-const fs = require('node:fs');
+const portalStyles = require('./local/portal-styles.cjs');
 const path = require('node:path');
 const source = path.resolve(process.argv[2]);
 const { JSDOM } = require(path.join(source, 'web/lab-portal/node_modules/jsdom'));
-const css = fs.readFileSync(path.join(source, 'web/lab-portal/src/styles.css'), 'utf8');
+const css = portalStyles(source);
 const dom = new JSDOM(`<html><head><style>${css}</style></head><body>
 <div class="summary-card"><span class="summary-label">GPU 总览</span><p class="summary-value">4 张</p></div>
 <div class="node-metric"><span class="summary-label">CPU</span><dl class="summary-rows"><div><dt>容量</dt><dd>12 vCPU</dd></div></dl></div>

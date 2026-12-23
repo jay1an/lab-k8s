@@ -1,0 +1,125 @@
+/* Direction and spacing adapted from unslop by Damir Sokolovsky, CC BY 4.0. */
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --panel: #fff;
+  --sidebar: #fff;
+  --surface-soft: #f6f8fa;
+  --surface-hover: #eef1f5;
+  --border: #e1e5eb;
+  --border-strong: #c5cdd8;
+  --text: #192331;
+  --secondary: #415168;
+  --muted: #5c6b7e;
+  --accent: #165dcb;
+  --accent-strong: #124ca8;
+  --accent-weak: #e9f2ff;
+  --action: #165dcb;
+  --action-hover: #124ca8;
+  --action-text: #fff;
+  --ok: #107452;
+  --ok-weak: #e5f6ef;
+  --warn: #865400;
+  --warn-weak: #fdf1d7;
+  --danger: #ad3438;
+  --danger-weak: #fff0ef;
+  --radius: 14px;
+  --shadow: 0 1px 3px rgb(20 36 52 / 3%);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101317;
+  --panel: #191e25;
+  --sidebar: #15191f;
+  --surface-soft: #14191f;
+  --surface-hover: #222934;
+  --border: #2b333e;
+  --border-strong: #414d5e;
+  --text: #edf1f6;
+  --secondary: #c1cad7;
+  --muted: #9caabc;
+  --accent: #84baff;
+  --accent-strong: #a3caff;
+  --accent-weak: #20344e;
+  --action: #92c2ff;
+  --action-hover: #b2d3ff;
+  --action-text: #102640;
+  --ok: #74d7b1;
+  --ok-weak: #15392f;
+  --warn: #efc678;
+  --warn-weak: #3d301c;
+  --danger: #ff9b96;
+  --danger-weak: #432427;
+  --shadow: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', Roboto, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.25;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86em;
+  word-break: break-all;
+}
+
+.small {
+  font-size: 0.82rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.link {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}

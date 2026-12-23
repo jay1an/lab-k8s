@@ -1,0 +1,243 @@
+/* ---------- 资源看板 ---------- */
+
+.resource-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.summary-card {
+  padding: 12px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.summary-card-wide {
+  grid-column: span 2;
+}
+
+.summary-label {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.summary-value {
+  margin-top: 4px;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.summary-rows {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  font-size: 0.8rem;
+}
+
+.summary-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.summary-rows dt {
+  color: var(--muted);
+}
+
+.summary-rows dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.source-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.resources-filters {
+  align-items: center;
+}
+
+.node-list {
+  display: grid;
+  gap: 12px;
+}
+
+.node-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  padding: 14px 16px;
+}
+
+.node-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.node-head h3 {
+  font-size: 1rem;
+}
+
+.node-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.node-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.node-metric {
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.gpu-details {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.gpu-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.gpu-head h4 {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.gpu-table {
+  min-width: 720px;
+}
+
+.danger-text {
+  color: var(--danger);
+}
+
+@media (max-width: 720px) {
+  .summary-card-wide {
+    grid-column: span 1;
+  }
+
+}
+
+.logout-button {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 36px;
+}
+
+.logout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* R12 资源/额度进度条 */
+.meter {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.meter-compact {
+  margin-top: 0;
+  min-width: 110px;
+}
+
+.meter-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.meter-track {
+  height: 7px;
+  overflow: hidden;
+  background: var(--surface-hover);
+  border-radius: 999px;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--action);
+  border-radius: 999px;
+
+}
+
+.quota-meter {
+  display: flex;
+  height: 8px;
+  margin: 8px 0 2px;
+  overflow: hidden;
+  background: var(--surface-hover);
+  border-radius: 999px;
+}
+
+.quota-meter-used {
+  height: 100%;
+  background: var(--action);
+}
+
+.quota-meter-reserved {
+  height: 100%;
+  background: #e4a11b;
+}
+
+.quota-meter-unknown {
+  display: block;
+  height: 8px;
+  border: 1px dashed #c7ccd8;
+  background: transparent;
+}
+
+.quota-meter-pending {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: repeating-linear-gradient(135deg, var(--border-strong), var(--border-strong) 4px, var(--surface-hover) 4px, var(--surface-hover) 8px);
+}
+
+.node-metric .meter + .meter {
+  margin-top: 8px;
+}
+
+.field-error {
+  margin: 8px 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+}

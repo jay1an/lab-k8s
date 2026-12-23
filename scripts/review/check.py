@@ -74,6 +74,8 @@ class Checks:
         if group == 'portal':
             for script in ('check:contract', 'check:resources-contract', 'typecheck'):
                 self.run(script.replace(':', '-'), ['npm', 'run', script], cwd=WEB)
+            for script in ('r24-theme-check', 'r25-resource-theme-check', 'r26-regressions/standalone-theme-check'):
+                self.run(Path(script).name, ['node', HERE / (script + '.cjs'), ROOT])
             # The two HTTP suites are run in the http group, with a new database.
             self.run('portal', ['npm', 'test', '--', '--maxWorkers=4', '--minWorkers=1',
                                 '--exclude', 'src/tests/live-*.integration.test.ts'], cwd=WEB)

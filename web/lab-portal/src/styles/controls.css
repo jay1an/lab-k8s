@@ -1,0 +1,237 @@
+/* ---------- shell ---------- */
+
+.preview-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 36px;
+  background: var(--warn-weak);
+  border-bottom: 1px solid #f0dcae;
+  color: var(--warn);
+  font-size: 0.84rem;
+}
+
+/* ---------- page header ---------- */
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.page-header h1 {
+  font-size: 26px;
+  letter-spacing: -0.01em;
+}
+
+.page-subtitle {
+  max-width: 66ch;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- panels ---------- */
+
+.panel {
+  margin-bottom: 20px;
+  padding: 20px 24px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.panel-head h2 {
+  font-size: 1.08rem;
+}
+
+.panel-subtitle {
+  max-width: 72ch;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+/* Clipboard fallback stays available until explicitly dismissed. */
+.copy-manual { display:flex; flex:1 1 100%; min-width:0; align-items:center; gap:4px; }
+.copy-manual textarea { min-width:0; padding:8px; width:100%; flex:1; resize:vertical; min-height:60px; font:13px/1.5 ui-monospace,monospace; color:var(--text); background:var(--panel); border:1px solid var(--border-strong); border-radius:8px; }
+.copy-manual .icon-button { flex:none; }
+.connection-action:has(.copy-manual) { flex:1 1 100%; flex-wrap:wrap; }
+
+/* ---------- buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  min-height: 38px;
+  line-height: 20px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--action);
+  color: var(--action-text);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--action-hover);
+}
+
+.btn-secondary {
+  background: var(--panel);
+  border-color: var(--border-strong);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.btn-ghost {
+  color: var(--muted);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.btn-danger {
+  background: var(--panel);
+  border-color: var(--border-strong);
+  color: var(--danger);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-weak);
+}
+
+.btn-small {
+  padding: 4px 12px;
+  min-height: 32px;
+  font-size: 0.82rem;
+}
+
+/* ---------- pills / alerts ---------- */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill-neutral {
+  background: var(--surface-hover);
+  color: var(--secondary);
+}
+
+.pill-info {
+  background: var(--accent-weak);
+  color: var(--accent-strong);
+}
+
+.pill-success {
+  background: var(--ok-weak);
+  color: var(--ok);
+}
+
+.pill-warning {
+  background: var(--warn-weak);
+  color: var(--warn);
+}
+
+.pill-danger {
+  background: var(--danger-weak);
+  color: var(--danger);
+}
+
+.alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  font-size: 14px;
+}
+
+.alert-info {
+  background: var(--accent-weak);
+  border-color: var(--accent-weak);
+}
+
+.alert-success {
+  background: var(--ok-weak);
+  border-color: var(--ok-weak);
+}
+
+.alert-warning {
+  background: var(--warn-weak);
+  border-color: var(--warn-weak);
+}
+
+.alert-danger {
+  background: var(--danger-weak);
+  border-color: var(--border);
+}
+
+.alert-title {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.alert-text {
+  color: var(--text);
+}
+
+.alert-text p + p {
+  margin-top: 6px;
+}
+
+.block-gap {
+  display: block;
+  margin-top: 6px;
+}

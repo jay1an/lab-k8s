@@ -1,0 +1,65 @@
+/* ---------- responsive ---------- */
+
+@media (max-width: 560px) {
+  .page-header h1 {
+    font-size: 1.36rem;
+  }
+
+  .panel,
+  .home-card,
+  .identity-strip {
+    padding: 16px;
+  }
+
+  .quota-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+
+
+
+  .page-actions .btn {
+    flex: 0 1 auto;
+  }
+
+  .definitions {
+    grid-template-columns: 1fr;
+  }
+
+  .identity-strip {
+    align-items: flex-start;
+  }
+}
+
+/* ---------- account details ---------- */
+
+.identity-details {
+  margin: -10px 0 18px;
+}
+
+.identity-details summary {
+  width: max-content;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.identity-details summary:hover {
+  color: var(--text);
+}
+
+.identity-details-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+}
+
+.identity-uuid {
+  word-break: break-all;
+}
