@@ -9,6 +9,12 @@ const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
+if(user==='qa'&&pages?.includes('taskapply'))routes.taskapply='requests/new?pool=gpu-standard&for=training&hours=2'
+if(user==='qa'&&pages?.includes('taskpast')){
+  const closed=JSON.parse(fs.readFileSync('target/r68/trial.json','utf8'))
+  assert(closed.deleted&&closed.clean&&closed.revoked&&/^[a-f0-9-]{36}$/.test(closed.request))
+  routes.taskpast='requests/'+closed.request
+}
 if(pages?.includes('disk'))routes.disk='storage'
 const native={coder:'/workspaces',cpu:'/templates/lab-cpu-small/workspace',gpu:'/templates/lab-gpu-t4/workspace'}
 async function run(){
@@ -57,6 +63,21 @@ async function run(){
             await page.locator('main .desk-grid').waitFor()
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
+          if(key==='taskpast'){
+            await page.getByText('已批准',{exact:true}).waitFor()
+            await page.getByText('已撤销',{exact:true}).waitFor()
+            assert.equal(await page.getByRole('link',{name:'新建 GPU 任务',exact:true}).count(),0)
+          }
+          if(key==='taskapply'){
+            assert.equal(title,'申请 GPU 任务额度')
+            const hours=page.getByLabel('授权时长（小时）')
+            assert.equal(await hours.inputValue(),'2')
+            assert.equal(await page.getByLabel('整卡数量').count(),0)
+            assert.equal(await page.getByLabel('工作区类型').count(),0)
+            await page.getByRole('button',{name:'4 小时',exact:true}).click()
+            assert.equal(await hours.inputValue(),'4')
+            await page.getByRole('button',{name:'2 小时',exact:true}).click()
+          }
         }
         if(sample){
           const disk=(await (await sample).json()).home.disk_usage

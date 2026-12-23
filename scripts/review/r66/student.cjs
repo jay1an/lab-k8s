@@ -35,7 +35,11 @@ let step = 'initial'
 async function check() {
   process.umask(0o077)
   fs.mkdirSync(output, { recursive: true, mode: 0o700 })
-  assert(Object.hasOwn(targets, target) && (!preview || fs.realpathSync(preview).startsWith(output + '/')))
+  assert(Object.hasOwn(targets, target))
+  if (preview) {
+    const bundle = path.relative(root, fs.realpathSync(preview))
+    assert(/^target\/(?:r66\/preview-\d+|r(?:66|68)\/portal-[0-9a-f]{40}\/web\/lab-portal\/dist)$/.test(bundle))
+  }
   const account = JSON.parse(fs.readFileSync(path.join(root, 'target/r44-live.LoLYK9Ot/private/account.json')))
   assert(account.username === 'r44qaabf396' && !account.is_admin &&
     account.coder_user_id === '5453e237-fd55-41db-9610-4eb255ae3283')

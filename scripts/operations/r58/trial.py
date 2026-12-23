@@ -61,6 +61,15 @@ def setup(s):
         require(ws.clean(s),'unrelated usage')
         with operator() as admin:
             g.grant(s,admin)
+    setup_cpu(s)
+
+
+def setup_cpu(s):
+    """Create only the test CPU workspace. No quota or grant writes here."""
+    state=g.state
+    require(not state.get('deleted'),'retired pilot')
+    if 'wid' not in state:
+        require(ws.clean(s),'unrelated usage')
         require(api(s,'/api/v2/templates/'+g.template)['active_version_id']==g.version,'active template drift')
         opts={key:value for key,value in ws.params.items() if key!='personal_image_id'}
         require(opts['gpu_count']=='0' and opts['environment']=='cpu-dev-diagnostics-r26','unexpected environment')
@@ -214,14 +223,15 @@ def revoke(op):
     g.save(revoked=True)
 
 
-def cleanup(s):
+def cleanup_cpu(s,verified_mode):
     state=g.state
+    require(verified_mode in ('ok','hold'),'expected successful training mode')
     require(state.get('wid') and state.get('tasks') and not state.get('pending'),'incomplete trial')
     for task in state['tasks']:
         require(check(s,task)['status'] in finished,'unfinished task')
     require(not any(j['status'] not in finished for j in api(s,jobs)['items']),'another QA task')
     if not state.get('clean'):
-        require(state.get('installed') and 'hold' in state.get('verified',{}).values() and state.get('independent'),
+        require(state.get('installed') and verified_mode in state.get('verified',{}).values() and state.get('independent'),
                 'unverified run')
         if ws.check_item(api(s,ws.path(state)),state)['status']=='stopped':
             ws.transition(s,state,'start')
@@ -276,6 +286,11 @@ for p in todelete:
         ws.transition(s,state,'delete')
         ws.released(s,state)
         g.save(deleted=True)
+
+
+def cleanup(s):
+    state=g.state
+    cleanup_cpu(s,'hold')
     with operator() as op:
         g.close(s,op)
     require(w.read(s)['status']=='stopped','original workspace state')
