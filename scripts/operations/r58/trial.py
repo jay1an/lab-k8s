@@ -282,8 +282,9 @@ for p in todelete:
     require(not any(x['id']==state['wid'] for x in api(s,'/api/v2/workspaces?q=owner:me')['workspaces']),'workspace remains')
 
 
-def advanced(s,mode):
+def advanced(s,mode,*,before_cancel=None):
     state=g.state
+    require(before_cancel is None or mode=='cancel','unexpected checkpoint')
     if mode=='close':
         return cleanup(s)
     if mode=='start':
@@ -316,7 +317,7 @@ def advanced(s,mode):
         with w.login(other) as foreign:
             require(foreign.get(auth.base+jobs+'/'+task,timeout=10,allow_redirects=False).status_code==404,'job visibility')
         print('PASS separate student cannot see QA run or logs')
-        if mode=='hold':
+        if mode=='hold' or before_cancel:
             ws.transition(s,state,'stop')
             for _ in range(42):
                 used=api(s,P+'/me')['usage']['usage']
@@ -329,16 +330,20 @@ def advanced(s,mode):
             current=api(s,P+'/gpu-types')['tiers']['standard']
             print('PASS independent job still running with CPU workspace stopped, cards',current)
             require(current.get('available')==3,'GPU count drift')
-            g.save(independent=True)
-        elif mode=='cancel':
+            if before_cancel:
+                before_cancel(s,task,pod)
+            else:
+                g.save(independent=True)
+        if mode=='cancel':
             for _ in range(2):
                 g.post(s,jobs+'/'+task+'/cancel',{})
         elif mode=='revoke':
             with operator() as op:
                 revoke(op)
     job=wait(s,task)
-    if mode=='hold':
-        require(job['status']=='succeeded' and not g.pods(),'training did not outlive CPU')
+    if mode=='hold' or before_cancel:
+        expected='cancelled' if before_cancel else 'succeeded'
+        require(job['status']==expected and not g.pods(),'training did not outlive CPU')
         ws.released(s,state)
         ws.transition(s,state,'start')
     if mode=='revoke':
