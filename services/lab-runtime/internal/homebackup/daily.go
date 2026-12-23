@@ -9,8 +9,8 @@ import (
 	"lab.example.org/lab-runtime/internal/project"
 )
 
-const dailyJob = "coder-home-daily"
-const dailyGroup = "coder-home"
+const dailyGroup = project.HomeDailyGroup
+const dailyJob = dailyGroup + "-daily"
 
 // The lab-wide job uses one group across users. Its name is NOT evidence
 // of ownership. Check both ends of the live binding and require the exact

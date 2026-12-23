@@ -19,6 +19,14 @@ import (
 // FieldManager is the server-side apply owner used for every projected object.
 const FieldManager = "lab-runtime"
 
+// The shared job is installed separately. A new student's Home opts in via
+// its PVC, so Runtime need not change Longhorn volumes or create a schedule.
+const (
+	HomeDailyGroup  = "coder-home"
+	HomeDailyLabel  = "recurring-job-group.longhorn.io/" + HomeDailyGroup
+	RecurringSource = "recurring-job.longhorn.io/source"
+)
+
 // Object is one reconciled resource.
 type Object struct {
 	Resource  kube.Resource
@@ -174,6 +182,10 @@ func homeObjects(user desired.User) []Object {
 	}
 	labels := map[string]any{PartOfLabel: PartOfValue, ManagedByLabel: ManagedByValue,
 		OwnerIDLabel: user.UserID, "lab.example/home-backend": "longhorn"}
+	if user.ManagedStudent && class == "lab-home-longhorn" {
+		labels[RecurringSource] = "enabled"
+		labels[HomeDailyLabel] = "enabled"
+	}
 	return []Object{{
 		Resource:  PVClaimResource,
 		Namespace: namespace,

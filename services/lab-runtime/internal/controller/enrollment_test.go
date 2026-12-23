@@ -55,6 +55,11 @@ func TestStudentEnrollmentRequiresBothScopes(t *testing.T) {
 			if nestedMap(disk, "spec")["storageClassName"] != "lab-home-longhorn" {
 				t.Fatalf("home %+v", disk)
 			}
+			labels := nestedMap(nestedMap(disk, "metadata"), "labels")
+			if labels["recurring-job.longhorn.io/source"] != "enabled" ||
+				labels["recurring-job-group.longhorn.io/coder-home"] != "enabled" {
+				t.Fatalf("student Home is not in the shared daily group: %+v", labels)
+			}
 			net := api.applied("/apis/networking.k8s.io/v1/namespaces/" + testNS + "/networkpolicies/lab-runtime-python-index")
 			var want map[string]any
 			if err := json.Unmarshal([]byte(`{

@@ -112,14 +112,8 @@ func TestR45BackendShortenedVolumeAndPVCExistingLabels(t *testing.T) {
 	if err := ctrl.syncHomeRecurringJob(context.Background(), u); err != nil {
 		t.Fatal(err)
 	}
-	if api.applied(base+"volumes/"+short) == nil {
-		t.Fatalf("shortened volume was not labelled: applies=%v", func() []string {
-			var k []string
-			for x := range api.applies {
-				k = append(k, x)
-			}
-			return k
-		}())
+	if api.applied(base+"volumes/"+short) != nil {
+		t.Fatal("source PVC must be the only writer of volume selection")
 	}
 	body := api.applied("/api/v1/namespaces/" + ns + "/persistentvolumeclaims/" + claim)
 	labels := nestedMap(nestedMap(body, "metadata"), "labels")

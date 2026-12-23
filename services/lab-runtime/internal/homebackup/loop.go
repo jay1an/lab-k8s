@@ -22,13 +22,14 @@ type Scanner interface {
 // tasks, changes a schedule or triggers a backup. Scans are serial, so a slow
 // report cannot overlap the next scan.
 type Loop struct {
-	ObserveDaily bool
-	Scanner      Scanner
-	Source       StateSource
-	Owners       []string
-	Interval     time.Duration
-	Now          func() time.Time
-	OnError      func(error)
+	ObserveDaily    bool
+	ManagedStudents bool
+	Scanner         Scanner
+	Source          StateSource
+	Owners          []string
+	Interval        time.Duration
+	Now             func() time.Time
+	OnError         func(error)
 }
 
 // Run blocks until ctx is cancelled. A loop with no scope is not started by the
@@ -75,10 +76,28 @@ func (l *Loop) scan(ctx context.Context, scope map[string]bool, now func() time.
 		l.fail(err)
 		return
 	}
+	// All students share one listing per pass. PVC, PV and volume ownership
+	// checks still use the current binding for each student.
+	scanner := l.Scanner
+	if collector, ok := scanner.(*Collector); ok {
+		scanner = collector.startRound(ctx)
+	}
 	seen := map[string]bool{}
 	for _, user := range state.Users {
-		if !scope[user.UserID] || seen[user.UserID] {
+		if seen[user.UserID] {
 			continue
+		}
+		if !scope[user.UserID] {
+			if !l.ObserveDaily || !l.ManagedStudents || !user.ManagedStudent {
+				continue
+			}
+			if err := user.Validate(); err != nil {
+				l.fail(fmt.Errorf("invalid enrollment binding: %w", err))
+				continue
+			}
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		seen[user.UserID] = true
 		// The lab schedule runs independently. Prefer a configured personal
@@ -90,7 +109,7 @@ func (l *Loop) scan(ctx context.Context, scope map[string]bool, now func() time.
 		if user.Home.Claim == "" {
 			continue
 		}
-		_, err := l.Scanner.Scan(ctx, ScanTarget{PlatformDaily: !personal, OwnerID: user.UserID, Namespace: user.Namespace, Claim: user.Home.Claim, ObservedAt: now()})
+		_, err := scanner.Scan(ctx, ScanTarget{PlatformDaily: !personal, OwnerID: user.UserID, Namespace: user.Namespace, Claim: user.Home.Claim, ObservedAt: now()})
 		if err != nil {
 			l.fail(err)
 		}

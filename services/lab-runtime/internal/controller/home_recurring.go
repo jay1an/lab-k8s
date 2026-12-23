@@ -2,11 +2,10 @@ package controller
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
+	"lab.example.org/lab-runtime/internal/homebackup"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -18,8 +17,7 @@ var longhornRecurringJobResource = kube.GroupVersion("longhorn.io", "v1beta2", "
 // Longhorn RecurringJob. Disabling removes only the schedule, never backups.
 func (c *Controller) syncHomeRecurringJob(ctx context.Context, user policy.User) error {
 	if !user.Home.BackupEnabled || user.Home.BackupFrequency == "" || user.Home.BackupFrequency == "manual" {
-		return c.Client.DeleteObject(ctx, longhornRecurringJobResource,
-			c.longhornNamespace(), "lab-home-"+plainUUID(user.UserID))
+		return c.removePersonalSchedule(ctx, user.UserID)
 	}
 	cron := map[string]string{"hourly": "0 * * * *", "daily": "0 0 * * *", "weekly": "0 0 * * 0"}[user.Home.BackupFrequency]
 	if cron == "" {
@@ -72,27 +70,11 @@ func (c *Controller) syncHomeRecurringJob(ctx context.Context, user policy.User)
 	// The group name includes an immutable binding identifier (PVC UID), so a
 	// retained old volume keeps its old group and cannot be selected after a
 	// PVC/PV rebind. The RecurringJob name stays stable per owner.
-	bindingSum := sha256.Sum256([]byte(pvcUID))
-	group := "lab-home-" + plainUUID(user.UserID) + "-" + hex.EncodeToString(bindingSum[:4])
-	groupLabel := "recurring-job-group.longhorn.io/" + group
-	volumeLabels := cloneMap(nestedMap(volumeMeta, "labels"))
-	if stringValue(volumeLabels[groupLabel]) != "enabled" {
-		volumeLabels[groupLabel] = "enabled"
-		volumePatch := labelPatch(volumeMeta, groupLabel)
-		if _, err := c.Client.PatchObject(ctx, longhornVolumeResource, namespace, volumeName, volumePatch); err != nil {
-			return fmt.Errorf("label owner Longhorn volume: %w", err)
-		}
+	group := homebackup.GroupName(user.UserID, pvcUID)
+	if err := c.selectHomeSchedule(ctx, user.Namespace, claim, pvcMeta, volumeMeta, group); err != nil {
+		return err
 	}
-	// Longhorn may select the PVC directly when the source label is enabled.
-	pvcLabelsCopy := cloneMap(pvcLabels)
-	if stringValue(pvcLabels["recurring-job.longhorn.io/source"]) == "enabled" {
-		pvcLabelsCopy[groupLabel] = "enabled"
-		pvcPatch := labelPatch(pvcMeta, groupLabel)
-		if _, err := c.Client.PatchObject(ctx, project.PVClaimResource, user.Namespace, claim, pvcPatch); err != nil {
-			return fmt.Errorf("label owner Home PVC for recurring backup: %w", err)
-		}
-	}
-	name := "lab-home-" + plainUUID(user.UserID)
+	name := homebackup.JobNameForOwner(user.UserID)
 	job := map[string]any{"apiVersion": "longhorn.io/v1beta2", "kind": "RecurringJob",
 		"metadata": map[string]any{"name": name, "namespace": namespace,
 			"labels": map[string]any{"lab.example/owner-id": user.UserID, "lab.example/home-backup": "true"}},
@@ -143,8 +125,8 @@ func (c *Controller) findHomeLonghornVolume(ctx context.Context, namespace, name
 	return matches[0], nil
 }
 
-// labelPatch is a narrow merge patch: only UID/resourceVersion and the one
-// new group label are submitted. Existing labels are merged by the API; spec,
+// labelPatch is a narrow merge patch on UID/resourceVersion and selection
+// labels only. Existing labels are merged by the API. Spec,
 // status, managedFields and unrelated labels are never owned or replaced.
 func labelPatch(meta map[string]any, groupLabel string) map[string]any {
 	m := map[string]any{"labels": map[string]any{groupLabel: "enabled"}}
@@ -156,20 +138,66 @@ func labelPatch(meta map[string]any, groupLabel string) map[string]any {
 	return map[string]any{"metadata": m}
 }
 
-func cloneMap(in map[string]any) map[string]any {
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		out[k] = v
+// removePersonalSchedule never issues a delete for an absent, unrelated or
+// replaced schedule. In particular, it never changes the shared daily job.
+func (c *Controller) removePersonalSchedule(ctx context.Context, owner string) error {
+	name := homebackup.JobNameForOwner(owner)
+	ns := c.longhornNamespace()
+	obj, found, err := c.Client.GetObject(ctx, longhornRecurringJobResource, ns, name)
+	if err != nil || !found {
+		return err
 	}
-	return out
+	meta := nestedMap(obj, "metadata")
+	labels := nestedMap(meta, "labels")
+	uid := stringValue(meta["uid"])
+	if uid == "" || labels[project.OwnerIDLabel] != owner || labels["lab.example/home-backup"] != "true" {
+		return fmt.Errorf("unrecognized personal backup schedule")
+	}
+	return c.Client.DeleteOwnedObject(ctx, longhornRecurringJobResource, ns, name, uid)
 }
 
-func shallowCopy(in map[string]any) map[string]any {
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		out[k] = v
+// selectHomeSchedule updates only the authoritative side. Longhorn copies
+// selections from a source PVC, so patching the volume as well can race with
+// its controller and requires privileges the lab Runtime does not have.
+func (c *Controller) selectHomeSchedule(ctx context.Context, ns, claim string, pvc, volume map[string]any, group string) error {
+	key := "recurring-job-group.longhorn.io/" + group
+	labels := nestedMap(pvc, "labels")
+	selected := nestedMap(volume, "labels")
+	if labels[project.RecurringSource] == "enabled" {
+		if labels[key] == "enabled" {
+			return nil
+		}
+		_, err := c.Client.PatchObject(ctx, project.PVClaimResource, ns, claim, labelPatch(pvc, key))
+		return err
 	}
-	return out
+	if selected[key] == "enabled" {
+		return nil
+	}
+	if selected[project.HomeDailyLabel] == "enabled" {
+		// Older lab Homes have their daily selection on the volume. Only
+		// move it to the PVC if the owner opts in to an extra schedule,
+		// preserving every existing selection. Never guess custom rules.
+		patch := labelPatch(pvc, key)
+		add := nestedMap(nestedMap(patch, "metadata"), "labels")
+		add[project.RecurringSource] = "enabled"
+		for _, source := range []map[string]any{labels, selected} {
+			for k, v := range source {
+				if !strings.HasPrefix(k, "recurring-job.longhorn.io/") && !strings.HasPrefix(k, "recurring-job-group.longhorn.io/") {
+					continue
+				}
+				if (k != project.HomeDailyLabel && k != "recurring-job-group.longhorn.io/default" && k != key) || v != "enabled" {
+					return fmt.Errorf("unexpected existing Home backup selection")
+				}
+				add[k] = "enabled"
+			}
+		}
+		_, err := c.Client.PatchObject(ctx, project.PVClaimResource, ns, claim, patch)
+		return err
+	}
+	// Compatibility with deployments managing selections on volumes directly.
+	_, err := c.Client.PatchObject(ctx, longhornVolumeResource, c.longhornNamespace(),
+		stringValue(volume["name"]), labelPatch(volume, key))
+	return err
 }
 
 func (c *Controller) longhornNamespace() string {

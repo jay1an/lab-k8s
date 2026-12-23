@@ -45,6 +45,13 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 		switch {
 		case r.Method == http.MethodGet && f.getObjects[r.URL.Path] != nil:
 			_ = json.NewEncoder(w).Encode(f.getObjects[r.URL.Path])
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/recurringjobs/"):
+			http.NotFound(w, r)
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/recurringjobs/"):
+			body := map[string]any{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			f.applies["DELETE "+r.URL.Path] = body
+			_, _ = w.Write([]byte(`{}`))
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/apis/"):
 			if f.failListFor[r.URL.Path] {
 				w.WriteHeader(http.StatusInternalServerError)

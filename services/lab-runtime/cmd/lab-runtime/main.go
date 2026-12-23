@@ -172,7 +172,8 @@ func run() error {
 			Reporter:          homebackup.HTTPReporter{BaseURL: storageClient.BaseURL, Token: storageClient.Token},
 			LonghornNamespace: cfg.longhornNamespace,
 		}
-		observer = &homebackup.Loop{ObserveDaily: cfg.homeBackupObserveDaily, Scanner: collector, Source: policyClient, Owners: owners,
+		observer = &homebackup.Loop{ObserveDaily: cfg.homeBackupObserveDaily, ManagedStudents: managedStudents == "true",
+			Scanner: collector, Source: policyClient, Owners: owners,
 			Interval: cfg.homeBackupObserveInterval, OnError: func(err error) {
 				logger.Warn("home backup observation failed", "error", err)
 			}}

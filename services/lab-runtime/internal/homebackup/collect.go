@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"lab.example.org/lab-runtime/internal/kube"
@@ -42,6 +43,38 @@ type Collector struct {
 	Reader            KubeReader
 	Reporter          Reporter
 	LonghornNamespace string
+	roundBackups      func() ([]map[string]any, error)
+}
+
+func (c *Collector) namespace() string {
+	if c.LonghornNamespace == "" {
+		return "longhorn-system"
+	}
+	return c.LonghornNamespace
+}
+
+// startRound returns a private copy for one observer pass. Never cache across
+// passes. This also prevents repeated list attempts during a storage outage.
+func (c *Collector) startRound(ctx context.Context) *Collector {
+	round := *c
+	round.roundBackups = sync.OnceValues(func() ([]map[string]any, error) {
+		return c.backups(ctx)
+	})
+	return &round
+}
+
+func (c *Collector) backups(ctx context.Context) ([]map[string]any, error) {
+	if c.roundBackups != nil {
+		return c.roundBackups()
+	}
+	items, present, err := c.Reader.ListObjectsPresent(ctx, longhornBackupRes, c.namespace(), "")
+	if err != nil {
+		return nil, fmt.Errorf("list Longhorn backups: %w", err)
+	}
+	if !present {
+		return nil, fmt.Errorf("Longhorn backups list is missing or null")
+	}
+	return items, nil
 }
 
 // ScanTarget is one trusted current Home binding.
@@ -63,10 +96,7 @@ func (c *Collector) Scan(ctx context.Context, target ScanTarget) (Observation, e
 	if target.ObservedAt.IsZero() {
 		return Observation{}, fmt.Errorf("scan observed_at is required")
 	}
-	cns := c.LonghornNamespace
-	if cns == "" {
-		cns = "longhorn-system"
-	}
+	cns := c.namespace()
 	pvc, ok, err := c.Reader.GetObject(ctx, homePVCResource, target.Namespace, target.Claim)
 	if err != nil {
 		return Observation{}, fmt.Errorf("read Home PVC: %w", err)
@@ -133,12 +163,9 @@ func (c *Collector) Scan(ctx context.Context, target ScanTarget) (Observation, e
 	if volLabels["recurring-job-group.longhorn.io/"+group] != "enabled" {
 		return Observation{}, fmt.Errorf("current volume is not selected by the binding group")
 	}
-	backups, present, err := c.Reader.ListObjectsPresent(ctx, longhornBackupRes, cns, "")
+	backups, err := c.backups(ctx)
 	if err != nil {
-		return Observation{}, fmt.Errorf("list Longhorn backups: %w", err)
-	}
-	if !present {
-		return Observation{}, fmt.Errorf("Longhorn backups list is missing or null")
+		return Observation{}, err
 	}
 	records := make([]Backup, 0, len(backups))
 	for _, obj := range backups {

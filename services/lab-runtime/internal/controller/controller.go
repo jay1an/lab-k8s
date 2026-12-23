@@ -303,6 +303,12 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 		if err != nil {
 			status.Message = err.Error()
 			errs = append(errs, fmt.Errorf("user %s: %w", user.UserID, err))
+		} else if status.Applied > 0 {
+			// An optional backup setting cannot invalidate a healthy namespace.
+			// Skip stale projections and still surface failures to the operator.
+			if err := c.syncHomeRecurringJob(ctx, user); err != nil {
+				errs = append(errs, fmt.Errorf("user %s backup settings: %w", user.UserID, err))
+			}
 		}
 		statuses = append(statuses, status)
 	}
@@ -415,9 +421,6 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 			return status, fmt.Errorf("apply %s/%s: %w", obj.Resource.Plural, obj.Name, err)
 		}
 		status.Applied++
-	}
-	if err := c.syncHomeRecurringJob(ctx, user); err != nil {
-		return status, err
 	}
 	if _, err := c.Client.PatchObject(ctx, project.ServiceAccountRes, user.Namespace, "default", map[string]any{
 		"automountServiceAccountToken": false,
