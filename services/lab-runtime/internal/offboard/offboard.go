@@ -203,15 +203,16 @@ func (e *Executor) validate() error {
 	if e.Namespace != "" && e.Namespace != expected {
 		return fmt.Errorf("exchange offboard namespace must be %s", expected)
 	}
-	if e.LeaseDuration <= 0 {
-		e.LeaseDuration = 2 * time.Minute
-	}
 	return nil
 }
 
 func (e *Executor) applyLease(state *State, now time.Time) {
 	if e.Identity != "" {
-		state.LeaseHolder, state.LeaseUntil = e.Identity, now.Add(e.LeaseDuration)
+		duration := e.LeaseDuration
+		if duration <= 0 {
+			duration = 2 * time.Minute
+		}
+		state.LeaseHolder, state.LeaseUntil = e.Identity, now.Add(duration)
 	}
 }
 
@@ -291,9 +292,7 @@ func (e *Executor) Reconcile(ctx context.Context) ([]Status, error) {
 		e.logStatus(st)
 		return []Status{st}, nil
 	}
-	if e.Identity != "" {
-		state.LeaseHolder, state.LeaseUntil = e.Identity, now.Add(e.LeaseDuration)
-	}
+	e.applyLease(&state, now)
 	fail := func(err error) ([]Status, error) {
 		state.LastError = err.Error()
 		state.UpdatedAt = now

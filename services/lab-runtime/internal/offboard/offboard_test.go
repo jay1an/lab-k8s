@@ -185,6 +185,16 @@ func newFixture() (*Executor, *fakeKube, *fakeCoder, *fakePolicy, *MemoryStore) 
 	return e, kube, coder, pol, store
 }
 
+// A restarted process shares external state but never the executor's mutex.
+func restartedFixture(e *Executor) *Executor {
+	return &Executor{
+		Policy: e.Policy, Kube: e.Kube, Coder: e.Coder, Store: e.Store, Enabled: e.Enabled,
+		OwnerID: e.OwnerID, StorageID: e.StorageID, Namespace: e.Namespace,
+		Identity: e.Identity, LeaseDuration: e.LeaseDuration, Now: e.Now,
+		BaseBackoff: e.BaseBackoff, MaxBackoff: e.MaxBackoff, Logger: e.Logger,
+	}
+}
+
 func TestOffboardStopsAndVerifiesOneRevokedWorkspace(t *testing.T) {
 	e, kube, coder, _, _ := newFixture()
 	var stopped bool
@@ -363,7 +373,7 @@ func TestOffboardRestartResumeAndConcurrentReplay(t *testing.T) {
 		t.Fatalf("stops=%d", coder.stops)
 	}
 	// A new process with the same persisted state resumes and observes.
-	e2 := *e
+	e2 := restartedFixture(e)
 	e2.Store = store
 	e2.Now = func() time.Time { return time.Date(2026, 12, 20, 0, 5, 0, 0, time.UTC) }
 	if _, err := e2.Reconcile(context.Background()); err != nil {
@@ -390,7 +400,7 @@ func TestOffboardLeasePreventsSecondHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := coder.stops
-	e2 := *e
+	e2 := restartedFixture(e)
 	e2.Identity = "holder-b"
 	statuses, err := e2.Reconcile(context.Background())
 	if err != nil {
@@ -478,6 +488,19 @@ func TestOffboardMountRebuildIsStoppedAgain(t *testing.T) {
 	}
 }
 
+func TestOffboardDefaultLeaseKeepsConfigurationImmutable(t *testing.T) {
+	e, _, _, _, _ := newFixture()
+	e.Identity = "primary"
+	if err := e.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	var state State
+	e.applyLease(&state, e.now())
+	if e.LeaseDuration != 0 || state.LeaseHolder != e.Identity || state.LeaseUntil.Sub(e.now()) != 2*time.Minute {
+		t.Fatal("unexpected default lease")
+	}
+}
+
 func TestOffboardConcurrentReplayStopsOnce(t *testing.T) {
 	e, kube, coder, _, _ := newFixture()
 	coder.afterStop = func(string) { kube.pods = nil }
@@ -548,8 +571,8 @@ func TestOffboardValidateRequiresSingleTrustedBindingAndClients(t *testing.T) {
 		"missing-store":   func(x *Executor) { x.Store = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := *e
-			mutate(&c)
+			c, _, _, _, _ := newFixture()
+			mutate(c)
 			if err := c.Validate(); err == nil {
 				t.Fatal("invalid offboard config accepted")
 			}
