@@ -5,9 +5,11 @@ const root = path.resolve(__dirname,'../../..')
 const load = require('node:module').createRequire(root+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
 const host = 'https://coder.lab.apple1ab.site', base = host+'/lab/', api = host+'/api/v2/lab/platform'
-const capacity = process.argv[2] === '--capacity'
+const exchange = process.argv[2] === '--exchange'
+const picker = exchange && require('../r71/picker.cjs')
+const capacity = exchange || process.argv[2] === '--capacity'
 const nested = capacity || process.argv[2] === '--project-input'
-const folder = root+(capacity?'/target/r70':nested?'/target/r69':'/target/r68'), label = '新建 GPU 任务'
+const folder = root+(exchange?'/target/r71':capacity?'/target/r70':nested?'/target/r69':'/target/r68'), label = '新建 GPU 任务'
 let step = 'initial'
 const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const read = async () => JSON.parse((await input.next()).value)
@@ -17,12 +19,13 @@ const field = (page,name) => page.getByLabel(name,{exact:true})
 
 async function accept() {
   process.umask(0o077)
-  const {cookies,preview,project,proof,owner,why,allowance,request} = await read()
+  const {cookies,preview,project,proof,owner,why,allowance,request,pickerOnly} = await read()
   assert.equal(owner,'5453e237-fd55-41db-9610-4eb255ae3283')
   assert(/^r58-[0-9a-f]{10}$/.test(project) && /^[a-f0-9]{24}$/.test(proof))
   assert(!preview || fs.realpathSync(preview).startsWith(folder+'/'))
   const spec = {project, script:'train.py', args:['ok',proof], input:project+(nested?'/训练 样本':'-input'), cpu:1, memory_gib:2,
     minutes:5, requirements:true}
+  if(exchange) Object.assign(spec,{project_source:'exchange', input_source:'exchange'})
   const encoded = Buffer.from(JSON.stringify(spec)).toString('base64url')
   const browser = await chromium.launch({executablePath:await chrome.executablePath(),
     env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(all|https?)_proxy$/i.test(k))),
@@ -37,9 +40,10 @@ async function accept() {
     await ctx.addCookies(cookies)
     await ctx.route('**/*',route=>{
       const r=route.request(), u=new URL(r.url())
-      if(u.origin!==host)return route.abort()
+      if(u.origin!==host)return exchange ? picker.routeCloud(route,u) : route.abort()
       if(!['GET','HEAD'].includes(r.method())) {
         if(r.method()!=='POST')return route.abort()
+        if(pickerOnly && u.pathname!=='/api/v2/authcheck')return route.abort()
         if(u.href===api+'/requests' && !requested && !approved) {
           assert.deepEqual(r.postDataJSON(), {pool:'gpu-standard',duration_seconds:3600,reason:why,
             gpu_tier:'standard',gpu_scope:'tier_extra',gpu_count:1})
@@ -65,11 +69,16 @@ async function accept() {
     }
     const form=await ctx.newPage()
     step='task prefill'
-    await form.goto(base+'training/new#train='+encoded,{waitUntil:'domcontentloaded'})
+    await form.goto(base+'training/new'+(exchange?'':'#train='+encoded),{waitUntil:'domcontentloaded'})
     const projectField=field(form,'项目目录')
-    assert.equal(await projectField.inputValue(),project)
     assert.equal(await form.evaluate(async()=> (await (await fetch('/api/v2/users/me')).json()).id),owner)
-    if(nested) {
+    if(exchange) {
+      step='Cloud project and input'
+      await picker.choose({ctx,form,project,proof,view,spec})
+      if(pickerOnly)return
+    }
+    assert.equal(await projectField.inputValue(),project)
+    if(nested && !exchange) {
       const origin = field(form,'数据目录位置'), relative = field(form,'只读数据目录')
       assert.equal(await origin.inputValue(),'project')
       assert.equal(await relative.inputValue(),'训练 样本')

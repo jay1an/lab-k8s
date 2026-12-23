@@ -244,12 +244,14 @@ def revoke(op):
     g.save(revoked=True)
 
 
-def cleanup_cpu(s,verified_mode,*,nested=False):
+def cleanup_cpu(s,verified_mode,*,nested=False,exchange=False):
     state=g.state
     require(verified_mode in ('ok','hold'),'expected successful training mode')
     require(state.get('wid') and state.get('tasks') and not state.get('pending'),'incomplete trial')
     for task in state['tasks']:
-        require(check(s,task)['status'] in finished,'unfinished task')
+        checked = check(s,task)
+        require(checked['status'] in finished,'unfinished task')
+        require(checked['spec'].get('project_source') == ('exchange' if exchange else None), 'unexpected source')
     require(not any(j['status'] not in finished for j in api(s,jobs)['items']),'another QA task')
     if not state.get('clean'):
         require(state.get('installed') and verified_mode in state.get('verified',{}).values() and state.get('independent'),
@@ -288,13 +290,17 @@ for item in {list(state['tasks'])!r}:
     if (copy/'result.json').exists():
         assert not (copy/'result.json').is_symlink() and json.loads((copy/'result.json').read_text())['proof']==proof
     todelete.append(p)
-if project.exists():
+if {exchange!r}:
+    # This test never installs a Home project or Home input folder.
+    # An unrelated directory of the same name must never be removed.
+    assert not os.path.lexists(project) and not os.path.lexists(inputs)
+elif project.exists():
     check_project(project)
     assert set(f.name for f in project.iterdir())=={{'train.py','requirements.txt'}}|extra
     if extra:
         check_dir(inputs)
     todelete.append(project)
-if inputs.exists():
+if not {exchange!r} and inputs.exists():
     check_dir(inputs)
     assert set(f.name for f in inputs.iterdir())=={{'proof.txt'}} and not (inputs/'proof.txt').is_symlink() and (inputs/'proof.txt').read_text()==proof
     if not extra:

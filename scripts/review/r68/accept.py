@@ -12,9 +12,13 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
-CAPACITY = sys.argv[1:2] == ['--capacity']
+EXCHANGE = sys.argv[1:2] == ['--exchange']
+CAPACITY = EXCHANGE or sys.argv[1:2] == ['--capacity']
 NESTED = CAPACITY or sys.argv[1:2] == ['--project-input']
-OUT = ROOT / ('target/r70' if CAPACITY else 'target/r69' if NESTED else 'target/r68')
+OUT = ROOT / ('target/r71' if EXCHANGE else 'target/r70' if CAPACITY else 'target/r69' if NESTED else 'target/r68')
+if EXCHANGE:
+    sys.path.insert(0, str(ROOT / 'scripts/review/r71'))
+    import cloud_sample
 sys.path.insert(0, str(ROOT / 'scripts/operations/r58'))
 import trial as t
 
@@ -28,6 +32,11 @@ def identity(s):
     check(me['subject']['coder_user_id'] == QA and not me['subject']['is_admin'] and me['usage']['limits'] == t.baseline,
           'account limits changed')
     return me
+
+
+def workspace_pods():
+    # A Cloud-originated job does not require a Coder workspace at all.
+    return g.get('pods', '-n', t.w.ns, '-l', 'lab.example/workspace-id')['items']
 
 
 def released(s):
@@ -54,6 +63,10 @@ def prepare(s):
         check(not api(s, P + '/requests?status=PENDING&limit=12')['items'], 'pending request')
         check(not os.path.lexists(OUT / 'done'), 'already closed')
         g.save(available=free_cards(s), why='单卡图像模型训练验收 ' + g.name)
+    if EXCHANGE:
+        check(api(s, P + '/training/capabilities')['exchange'], 'exchange admission closed')
+        cloud_sample.sample(t)
+        return
     t.setup_cpu(s)
     t.install(s, nested=NESTED)
     t.ws.transition(s, state, 'stop')
@@ -107,6 +120,8 @@ def approve(s):
 def register(s, task):
     row = t.check(s, task)
     spec = row['spec']
+    for name in ('project_source', 'input_source'):
+        check(spec.get(name) == ('exchange' if EXCHANGE else None), 'wrong source drive')
     check(spec['script'] == 'train.py' and spec['args'] == ['ok', g.state['proof']] and
           spec['cpu'] == 1 and spec['minutes'] == 5 and spec['memory_gib'] == 2 and
           spec['requirements'] and spec['input'] == t.trial_input(NESTED), 'wrong QA task')
@@ -132,23 +147,32 @@ def discover(s):
     print('QA request', bool(matches), 'grant', bool(state.get('grant')), 'task',
           jobs[0]['status'] if jobs else 'not sent')
 
-def browser(s, preview):
+def browser(s, preview, *, picker_only=False, cloud_cookies=None):
     state = g.state
     check(state.get('installed') and not state.get('clean') and not state.get('revoked'), 'need prepared project')
+    if EXCHANGE and cloud_cookies is None:
+        return cloud_sample.with_browser(t, lambda cookies: browser(
+            s, preview, picker_only=picker_only, cloud_cookies=cookies))
     discover(s)
     check(not state.get('tasks') and not state.get('attempted') or
           (state.get('request') and not state.get('tasks')), 'first check the original submission')
     released(s)
-    check(t.ws.check_item(api(s, t.ws.path(state)), state)['status'] == 'stopped', 'unexpected CPU workspace')
+    if EXCHANGE:
+        check(not state.get('wid') and not workspace_pods(), 'CPU workspace in use')
+    else:
+        check(t.ws.check_item(api(s, t.ws.path(state)), state)['status'] == 'stopped', 'unexpected CPU workspace')
     free_cards(s)
-    if 'request' in state:
+    if 'request' in state and not picker_only:
         approve(s)
     cookies = [dict(name=c.name, value=c.value, url=t.auth.base, secure=True, httpOnly=c.has_nonstandard_attr('HttpOnly'))
                for c in s.cookies if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
-    payload = dict(cookies=cookies, owner=QA, why=state['why'], project=g.name, proof=state['proof'],
+    payload = dict(cookies=cookies + (cloud_cookies or []), pickerOnly=picker_only,
+                   owner=QA, why=state['why'], project=g.name, proof=state['proof'],
                    preview=preview, request=state.get('request'), allowance=state.get('grant'))
     cmd = ['node', Path(__file__).with_name('request.cjs')]
-    if NESTED:
+    if EXCHANGE:
+        cmd.append('--exchange')
+    elif NESTED:
         cmd.append('--capacity' if CAPACITY else '--project-input')
     proc = sp.Popen(cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
 
@@ -157,24 +181,28 @@ def browser(s, preview):
     signal.signal(signal.SIGALRM, timeout)
     signal.alarm(125)
     try:
-        g.save(attempted=True)
+        if not picker_only:
+            g.save(attempted=True)
         print(json.dumps(payload), file=proc.stdin, flush=True)
         for line in proc.stdout:
             step, _, key = line.strip().partition(' ')
             if step == 'REQUEST':
+                check(not picker_only, 'read-only check')
                 check(not state.get('request') and str(uuid.UUID(key)) == key, 'unexpected request ID')
                 g.save(request=key)
                 check(own_request(s,key)['status'] == 'PENDING', 'not pending')
             elif step == 'READY':
+                check(not picker_only, 'read-only check')
                 check(key == state['request'] and not state.get('grant'), 'invalid handoff')
                 approve(s)
                 print(json.dumps({'approved':key}), file=proc.stdin, flush=True)
             elif step == 'JOB':
+                check(not picker_only, 'read-only check')
                 register(s, key)
                 print('PASS submitted one 5 minute maximum training task')
             else:
                 print(line.strip())
-        check(proc.wait(timeout=6) == 0 and state.get('last'), 'browser run incomplete, inspect original request')
+        check(proc.wait(timeout=6) == 0 and (picker_only or state.get('last')), 'browser run incomplete, inspect original request')
     finally:
         signal.alarm(0)
         proc.stdin.close()
@@ -205,7 +233,7 @@ def finish(s):
     task = state['last']
     check(state['tasks'] == {task:'ok'}, 'wrong trial')
     if not state.get('independent'):
-        check(not g.pods(), 'CPU workspace still running')
+        check(not workspace_pods(), 'CPU workspace still running')
         def observe(job):
             if job['status'] != 'running':
                 return False
@@ -225,10 +253,13 @@ def finish(s):
                     mounts = {item['mountPath']: item for item in pod['spec']['containers'][0]['volumeMounts']}
                     for dest in ('/input', '/run/lab/project/' + t.relative_sample):
                         m = mounts[dest]
-                        check(m['readOnly'] and m['name']=='home' and m['subPath']==t.trial_input(True),
+                        drive, prefix = ('exchange', 'files/') if EXCHANGE else ('home', '')
+                        check(m['readOnly'] and m['name']==drive and m['subPath']==prefix+t.trial_input(True),
                               'wrong input mount')
+                    if EXCHANGE:
+                        check('/exchange' not in mounts, 'unexpected entire exchange volume')
                     print('PASS relative and /input use the same read-only subdirectory')
-                check(not g.pods(), 'workspace start')
+                check(not workspace_pods(), 'workspace start')
                 g.save(card_checked=True)
                 print('PASS one T4 under temporary grant, CPU stopped, available',free_cards(s))
             return False
@@ -236,19 +267,29 @@ def finish(s):
         check(job['status']=='succeeded' and 'R58_FINISHED ok' in job.get('log_tail',''), 'training did not succeed')
         if NESTED:
             check('R69_RELATIVE_PASS' in job.get('log_tail',''), 'relative path failed')
-        g.release(s)
+        for _ in range(55):
+            if not workspace_pods() and t.ws.clean(s):
+                print('PASS no workspace pod, usage and reservations zero')
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError('release pending')
         released(s)
         identity(s)
         g.save(independent=True)
     retire(s)
     if not state.get('clean'):
+        if EXCHANGE and not state.get('wid'):
+            t.setup_cpu(s)
         status = t.ws.check_item(api(s,t.ws.path(state)),state)['status']
         if status == 'stopped':
             t.ws.transition(s,state,'start')
         else:
             check(status == 'running', 'unexpected status')
         t.validate(s, t.check(s,task), 'ok')
-    t.cleanup_cpu(s,'ok',nested=NESTED)
+    if EXCHANGE and not state.get('cloud_removed'):
+        cloud_sample.sample(t, cleanup=True)
+    t.cleanup_cpu(s,'ok',nested=NESTED,exchange=EXCHANGE)
     if NESTED:
         print('PASS original proof intact, data mount point empty, no extra copies')
     check(not any(x['id']==state['wid'] for x in api(s,'/api/v2/workspaces?q=owner:me')['workspaces']), 'temporary workspace')
@@ -269,16 +310,18 @@ def main():
     args = sys.argv[2:] if NESTED else sys.argv[1:]
     check(len(args) in (1,2) and t.svc.k('config','current-context')=='kubernetes-admin@lab-gpu-cloud', 'scope')
     mode = args[0]
-    check(mode in ('prepare','run','status','finish'), 'mode')
+    check(mode in ('prepare','run','status','finish') or (EXCHANGE and mode == 'pick'), 'mode')
     preview = str(Path(args[1]).resolve(strict=True)) if len(args) == 2 else None
     if preview:
-        check(mode == 'run' and Path(preview).is_relative_to(OUT), 'preview')
+        check(mode in ('run', 'pick') and Path(preview).is_relative_to(OUT), 'preview')
     OUT.mkdir(mode=0o700,exist_ok=True)
     t.store = OUT / 'trial.json'
     with ExitStack() as stack:
         for file in (t.folder/'trial.lock', ROOT/'target/r59/browser/lock'):
             guard = stack.enter_context(file.open('a'))
             fcntl.flock(guard, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        if EXCHANGE and mode == 'prepare':
+            cloud_sample.archive_completed(t.store)
         t.init('setup' if mode=='prepare' else mode, current_cpu=True)
         with t.w.login(t.w.a) as s:
             s.headers['X-CSRF-Token'] = t.w.unquote(next(c.value for c in s.cookies if c.name=='csrf_token'))
@@ -287,6 +330,8 @@ def main():
                 prepare(s)
             if mode == 'status':
                 discover(s)
+            if mode == 'pick':
+                browser(s, preview, picker_only=True)
             if mode == 'run':
                 browser(s, preview)
             if mode in ('run','finish'):
