@@ -1,3 +1,4 @@
+import zlib
 import sys,json,time,datetime,urllib.parse,subprocess,os,uuid,base64
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -10,7 +11,7 @@ g.state=json.loads(g.file.read_text()) if g.file.exists() else dict(name='r54-'+
 g.name=g.state['name']
 def terminal(s,b,mode,gpu):
     probe=(Path(__file__).with_name('probe.py')).read_bytes()
-    command='python -B -c "import base64;exec(base64.b64decode(\''+base64.b64encode(probe).decode()+'\'))" '+mode+' '+str(int(gpu))
+    command='python -B -c "import base64,zlib;exec(zlib.decompress(base64.b64decode(\''+base64.b64encode(zlib.compress(probe)).decode()+'\')))" '+mode+' '+str(int(gpu))
     agent,=[a for resource in b['resources'] for a in resource.get('agents') or [] if a['status']=='connected']
     query=urllib.parse.urlencode(dict(height='24',width='120',reconnect=str(uuid.uuid4()),command=command))
     cookie='; '.join(c.name+'='+c.value for c in s.cookies if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site'))
