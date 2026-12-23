@@ -37,9 +37,9 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest','useredit'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest','useredit','history','grantadmin'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({useredit:'admin/users',cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({grantadmin:'admin/grants',history:'admin/audit',useredit:'admin/users',cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
@@ -131,6 +131,46 @@ async function run(){
           await page.waitForLoadState('networkidle',{timeout:3000}).catch(()=>{})
           assert.equal(await page.getByLabel(/个人磁盘容量/).inputValue(),'1')
           console.log('PASS account state, search and limits without changing settings')
+        }
+        if(key==='history'){
+          const rows=page.locator('.audit-events details')
+          await rows.first().waitFor()
+          const first=await rows.first().locator('time').getAttribute('datetime')
+          const ids=await rows.locator('dd:last-child').allTextContents()
+          assert.equal(await rows.count(),16)
+          await page.getByRole('button',{name:'下一页'}).click()
+          await rows.first().waitFor()
+          await page.getByText('第 2 页',{exact:true}).waitFor()
+          assert(!(await rows.locator('dl > div:last-child dd').allTextContents()).some(id=>ids.includes(id)))
+          await page.getByRole('button',{name:'上一页'}).click()
+          await rows.first().waitFor()
+          assert.equal(await rows.first().locator('time').getAttribute('datetime'),first)
+          await page.getByLabel('按动作筛选').selectOption('training.succeeded')
+          await rows.first().waitFor()
+          const event=await rows.first().locator('time').getAttribute('datetime')
+          const day=new Date(Date.parse(event)+8*3600000).toISOString().slice(0,10)
+          await page.getByLabel('按日期筛选（北京时间）').fill(day)
+          await rows.first().waitFor()
+          const selected=await rows.locator('summary strong').allTextContents()
+          assert(selected.length>0&&selected.every(x=>x==='GPU 任务 · 已完成'))
+          assert((await rows.locator('time').allTextContents()).every(x=>x.startsWith(day.replaceAll('-','/'))))
+          await rows.first().locator('summary').click()
+          await rows.first().getByText('事件编号',{exact:true}).waitFor()
+          console.log('PASS audit paging, date and GPU completion filter')
+        }
+        if(key==='grantadmin'){
+          const rows=page.locator('.activity-list article')
+          await page.getByLabel('按成员筛选').selectOption({label:'r22b'})
+          await page.locator('section.activity-list').waitFor()
+          assert.equal(await rows.count(),0)
+          for (const [name, count] of [['已撤销',1],['已过期',3],['全部',4]]) {
+            await page.getByRole('button',{name,exact:true}).click()
+            await page.locator('section.activity-list').waitFor()
+            assert.equal(await rows.count(),count)
+            assert.equal(await rows.locator('.grant-owner').filter({hasText:'r22b'}).count(),count)
+            assert.equal(await rows.getByRole('button',{name:'撤销'}).count(),0)
+          }
+          console.log('PASS admin grant ownership and state filters')
         }
         if(key==='device') {
           const cards=page.locator('.machine-list article')

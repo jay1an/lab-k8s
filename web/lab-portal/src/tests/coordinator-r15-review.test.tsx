@@ -58,7 +58,11 @@ describe('R15 real application request workflow', () => {
   it('does not display an API-not-connected banner when live API requests work', async () => {
     render(<App />)
     await screen.findByRole('heading', {name:'申请新环境或升级'})
-    await screen.findByText('还没有环境需求')
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url,init]) =>
+      String(url).endsWith('/image-requests') && (!init?.method || init.method === 'GET'))).toBe(true))
+    await waitFor(() => expect(document.querySelector('.env-requests')).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button',{name:'提交需求'})).toBeEnabled()
     expect(screen.queryByText(/W2 的 R15-ENVIRONMENTS 契约尚未落地/)).not.toBeInTheDocument()
   })
 })
