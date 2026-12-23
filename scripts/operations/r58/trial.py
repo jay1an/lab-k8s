@@ -367,12 +367,12 @@ def exercise(s,mode):
         advanced(s,mode)
 
 
-def init(mode):
+def init(mode,*,current_cpu=False):
     folder.mkdir(mode=0o700,parents=True,exist_ok=True)
     g.file=ws.store=store
     g.quota=quota
     g.template=svc.tpl.template_id
-    g.version=svc.tpl.initial
+    g.version=svc.versions[svc.tpl.r.cpu] if current_cpu else svc.tpl.initial
     require(g.owner==owner==w.b['coder_uuid'] and svc.studentNS==w.ns,'QA scope')
     if not store.exists():
         require(mode=='setup','no active trial')
