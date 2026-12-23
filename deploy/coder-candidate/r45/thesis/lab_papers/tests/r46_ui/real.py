@@ -1,5 +1,5 @@
 """Isolated Nextcloud 34 + Chromium check for W4 R46. Uses git-archived W2/W3 test refs only."""
-import os, sys, shutil, subprocess, re, json, tempfile, requests
+import os, sys, shutil, subprocess, re, tempfile, requests
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[7]
 C=Path(os.environ.get('C', str(ROOT)))
@@ -50,8 +50,7 @@ try:
     rr=student.get(c.base+'/index.php/apps/portal_link/',allow_redirects=False,timeout=20)
     assert rr.status_code in (302,303) and rr.headers.get('Location')=='https://coder.lab.apple1ab.site/lab/', ('portal redirect',rr.status_code,rr.headers.get('Location'))
     print('portal fixed redirect PASS',flush=True)
-    cookies={k:s.cookies.get_dict() for k,s in [('student',student),('teacher',teacher),('admin',admin)]}
-    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), COOKIES=json.dumps(cookies), BASE=c.base, SHOTS='/home/jay1an/coder/target/r48-papers', ADMIN_PASS='R45-Library-Temp-9x', STUDENT_PASS='Tmp-Student1-9x', TEACHER_PASS='Tmp-Student2-9x', W4_VISUAL='1')
+    env=dict(os.environ, NODE_PATH=str(C/'target/sso-browser.VJsZ5H3b/node_modules'), BASE=c.base, SHOTS=os.environ.get('SHOTS',str(C/'target/r48-papers')), ADMIN_PASS='R45-Library-Temp-9x', STUDENT_PASS='Tmp-Student1-9x', TEACHER_PASS='Tmp-Student2-9x', W4_VISUAL='1')
     import time as _time
     _t0=_time.monotonic()
     rc=subprocess.run([str(C.parent/'tools/bin/node'),str(Path(__file__).with_name('real-ui.cjs'))],env=env,timeout=360).returncode

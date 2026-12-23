@@ -14,11 +14,12 @@
     papers: [],
     detail: null,
     scope: 'mine',
+    filtersOpen: false,
     search: '',
     year: '',
     publication: '',
     workflow: '',
-    loading: false,
+    loading: true,
     error: '',
     people: [],
     peopleNext: null,
@@ -226,53 +227,38 @@
 
   function statusLine(paper) {
     return h('div', { class: 'lp-statuses' },
-      h('span', { class: 'lp-chip' }, '发表：' + label(paper.publicationStatus, PUBLICATION)),
-      h('span', { class: 'lp-chip lp-chip-state' }, '流程：' + label(paper.state, WORKFLOW)),
-      h('span', { class: 'lp-chip lp-chip-backup' }, '备份：' + label(paper.backupStatus, BACKUP))
+      h('span', { class: 'lp-chip lp-chip-state', 'data-phase': paper.state }, label(paper.state, WORKFLOW))
     );
   }
 
   function roleGuidance() {
-    const p = state.profile || {};
-    if (state.detail) {
-      const stateNow = state.detail.state;
-      if (stateNow === 'review') {
-        if (p.teacher) return '审核中：先看材料、缺项说明和预览，再确认通过或退回。';
-        const actions = Array.isArray(state.detail.actions) ? state.detail.actions : [];
-        return actions.includes('withdraw') ? '论文已提交，等待导师审核；如需修改可“撤回并编辑”，撤回会移出待审并保留材料，修改后需重新送审。' : '论文已提交，等待导师审核；当前材料只读，不能修改。';
-      }
-      if (stateNow === 'returned') return '导师已退回：查看意见，补交材料后重新提交。';
-      if (stateNow === 'queued') return '审核已通过，等待接收端归档；当前材料只读。';
-      if (stateNow === 'archived') return '已归档：材料只读；如需补交请创建新版本。';
-      if (stateNow === 'failed') return '归档失败：查看原因并等待重试或联系管理员，当前材料只读。';
-      if (stateNow === 'draft') return p.student ? '继续完善草稿，补齐材料与缺项说明，然后提交给导师审核。' : '查看草稿内容。';
-      return '查看当前论文的材料与历史。';
-    }
-    if (p.teacher) return '下一步：打开“待我审核”，查看材料、缺项说明和退回历史，再确认通过或退回。';
-    if (p.student) return '下一步：打开草稿或新建论文，补齐材料与缺项说明，然后提交给导师审核。';
-    if (p.admin) return '下一步：在“档案库”按筛选查看全部论文，按需导出或改派；论文提交由学生完成。';
-    return '请使用实验室账号登录。';
+    const canCreate = state.profile && state.profile.student && state.capabilities.create !== false;
+    if (state.scope === 'review') return ['没有待审核的论文', '学生送审后，材料会显示在这里。'];
+    if (state.scope === 'all') return ['档案库暂无记录', '收到论文后，可以按年份查询。'];
+    return ['还没有论文', canCreate ? '先保存草稿，备齐论文、数据和代码后再送审。' : '你提交的论文会显示在这里。'];
   }
 
   function renderHeader() {
     const p = state.profile || {};
-    const missingName = !p.named || (state.advisors || []).some((a) => !a.name);
+    const missingName = p.student && (!p.named || (state.advisors || []).some(a => !a.name));
+    const canExport = state.capabilities.export && state.scope !== 'people' && state.papers.length;
     return h('header', { class: 'lp-header' },
-      h('div', null,
-        h('h1', null, '论文归档'),
-        h('p', { class: 'lp-subtitle' }, '准备投稿与已发表的小论文均可提交：学生送审，导师确认，管理员归档。'),
-        h('p', { class: 'lp-next' }, roleGuidance())
-      ),
+      h('h1', null, '论文归档'),
       h('div', { class: 'lp-header-actions' },
-        p.student && (state.capabilities.create !== false) ? h('button', { type: 'button', class: 'lp-btn lp-btn-primary', onclick: openCreate }, '新建论文') : null,
-        state.capabilities.export ? h('button', { type: 'button', class: 'lp-btn', onclick: () => startExport('ledger') }, '导出台账') : null,
-        state.capabilities.export ? h('button', { type: 'button', class: 'lp-btn', onclick: () => startExport('audit') }, '审核记录') : null,
-        state.capabilities.export ? h('button', { type: 'button', class: 'lp-btn', onclick: () => startExport('files') }, '文件清单') : null,
-        state.capabilities.export ? h('button', { type: 'button', class: 'lp-btn', onclick: () => startExport('bundle') }, '批量资料包') : null
+        canExport ? h('details', { class: 'lp-export-menu' },
+          h('summary', { class: 'lp-btn' }, state.selected.length ? '导出 · 已选 ' + state.selected.length + ' 篇' : '导出'),
+          h('div', null,
+            [['ledger','导出台账'], ['audit','审核记录'], ['files','文件清单'], ['bundle','批量资料包']].map(([type, name]) =>
+              h('button', { type: 'button', class: 'lp-btn', onclick: (e) => {
+                e.currentTarget.closest('details').open = false; startExport(type);
+              } }, name)),
+            state.selected.length ? h('button', { type: 'button', class: 'lp-btn', onclick: () => { state.selected = []; render(); } }, '清空选择') : null)
+        ) : null,
+        p.student && state.capabilities.create !== false ? h('button', { type: 'button', class: 'lp-btn lp-btn-primary', onclick: openCreate }, '新建论文') : null
       ),
-      missingName ? h('div', { class: 'lp-banner lp-banner-warn', role: 'status' }, '姓名资料不完整：草稿可继续编辑，正式送审前请先补齐提交人和导师姓名；界面会显示可用的登录账号。') : null,
+      missingName ? h('div', { class: 'lp-banner lp-banner-warn', role: 'status' }, '送审前请补全提交人和导师的姓名。现在可以先保存草稿。') : null,
       state.error ? h('div', { class: 'lp-banner lp-banner-error', role: 'alert' }, state.error) : null,
-      state.storageWarning ? h('div', { class: 'lp-banner lp-banner-error', role: 'alert' }, '浏览器无法保存未完成上传提醒：请现在不要刷新或关闭页面，先完成或放弃待上传文件。') : null
+      state.storageWarning ? h('div', { class: 'lp-banner lp-banner-error', role: 'alert' }, '无法保存上传进度。请先完成上传，再关闭或刷新页面。') : null
     );
   }
 
@@ -282,9 +268,25 @@
     if (p.teacher || p.admin || state.capabilities.review) tabs.push({ id: 'review', label: '待我审核' });
     if (p.admin || state.capabilities.manage) tabs.push({ id: 'all', label: '档案库' });
     if (p.admin || state.capabilities.directory) tabs.push({ id: 'people', label: '师生管理' });
-    return h('nav', { class: 'lp-tabs', 'aria-label': '论文范围' }, tabs.map((tab) =>
-      h('button', { type: 'button', class: 'lp-tab' + (state.scope === tab.id ? ' lp-tab-active' : ''), 'aria-pressed': String(state.scope === tab.id), onclick: () => switchScope(tab.id) }, tab.label)
-    ));
+    return h('nav', { class: 'lp-tabs', 'aria-label': '论文范围' },
+      tabs.map(tab => h('button', {
+        type: 'button', class: 'lp-tab' + (state.scope === tab.id ? ' lp-tab-active' : ''),
+        'aria-pressed': String(state.scope === tab.id),
+        onclick: () => state.scope === tab.id ? refresh() : switchScope(tab.id)
+      }, tab.label)),
+      h('button', { type: 'button', class: 'lp-refresh', disabled: state.loading,
+        title: '刷新当前列表', onclick: refresh }, '刷新')
+    );
+  }
+
+  function resetFilters() {
+    state.search = state.year = state.workflow = state.publication = '';
+    state.filtersOpen = state.composing = false;
+  }
+
+  function recordCount() {
+    const matches = filteredPapers().length;
+    return matches === state.papers.length ? '共 ' + matches + ' 篇' : matches + ' / ' + state.papers.length + ' 篇';
   }
 
   function filters() {
@@ -300,17 +302,28 @@
     const pubSelect = h('select', { onchange: (e) => { state.publication = e.target.value; renderListOnly(); } });
     pubSelect.append(h('option', { value: '' }, '全部发表状态'));
     pubs.forEach((s) => { const o = h('option', { value: s }, PUBLICATION[s]); o.selected = state.publication === s; pubSelect.append(o); });
-    return h('div', { class: 'lp-filters' },
-      h('label', { class: 'lp-field lp-field-inline' }, h('span', null, '年份'), yearSelect),
-      h('label', { class: 'lp-field lp-field-inline' }, h('span', null, '流程'), stateSelect),
-      h('label', { class: 'lp-field lp-field-inline' }, h('span', null, '发表'), pubSelect),
-      h('label', { class: 'lp-field lp-field-inline' }, h('span', null, '搜索'),
-        h('input', { id: 'lp-search', type: 'search', placeholder: '标题或作者', value: state.search,
+    const active = () => [state.workflow, state.publication, state.year].filter(Boolean).length;
+    return h('div', { class: 'lp-library-tools' },
+      h('div', { class: 'lp-search-row' },
+        h('input', { id: 'lp-search', type: 'search', placeholder: '搜索标题或作者', value: state.search,
+          'aria-label': '搜索标题或作者',
           oncompositionstart: () => { state.composing = true; },
-          oncompositionend: (e) => { state.composing = false; state.search = e.target.value; renderListOnly(); },
-          oninput: (e) => { if (state.composing) return; state.search = e.target.value; renderListOnly(); } })
+          oncompositionend: e => { state.composing = false; state.search = e.target.value; renderListOnly(); },
+          oninput: e => { if (state.composing) return; state.search = e.target.value; renderListOnly(); } }),
+        h('button', { id: 'lp-filter-button', type: 'button', class: 'lp-btn', 'aria-controls': 'lp-filter-fields',
+          'aria-expanded': String(state.filtersOpen), onclick: () => {
+            state.filtersOpen = !state.filtersOpen;
+            document.getElementById('lp-filter-button').setAttribute('aria-expanded', String(state.filtersOpen));
+            document.getElementById('lp-filter-fields').hidden = !state.filtersOpen;
+          } }, '筛选', h('span', { id: 'lp-filter-count' }, active() ? ' ' + active() : '')),
+        h('span', { id: 'lp-paper-count', class: 'lp-count', 'aria-live': 'polite' }, recordCount())
       ),
-      h('span', { id: 'lp-paper-count', class: 'lp-count' }, '共 ' + state.papers.length + ' 篇')
+      h('div', { class: 'lp-filters', id: 'lp-filter-fields', hidden: !state.filtersOpen },
+        h('label', { class: 'lp-field' }, h('span', null, '年份'), yearSelect),
+        h('label', { class: 'lp-field' }, h('span', null, '流程'), stateSelect),
+        h('label', { class: 'lp-field' }, h('span', null, '发表'), pubSelect),
+        h('button', { type: 'button', class: 'lp-btn', onclick: () => { resetFilters(); render(); } }, '清空筛选')
+      )
     );
   }
 
@@ -326,17 +339,17 @@
     });
   }
 
-  function emptyListMessage() {
-    if (state.search || state.year || state.workflow || state.publication) return '没有符合当前筛选的论文。清空筛选后可查看全部结果。';
-    if (state.scope === 'review') return '当前没有待你审核的论文。';
-    if (state.scope === 'all') return '档案库暂无符合筛选的论文。';
-    if (state.capabilities.create === false) return '当前身份没有个人论文；请打开有权限的标签查看。';
-    return '还没有论文。点击“新建论文”开始；准备投稿和已发表均可创建。';
+  function emptyLibrary() {
+    const [title, note] = roleGuidance();
+    return h('section', { class: 'lp-no-items' },
+      h('div', { class: 'lp-paper-icon', 'aria-hidden': 'true' }),
+      h('h2', null, title), h('p', null, note));
   }
 
   function listBodyNode() {
     const papers = filteredPapers();
-    if (!papers.length) return h('div', { class: 'lp-empty' }, emptyListMessage());
+    if (!papers.length) return h('div', { class: 'lp-no-match' }, '没有符合条件的论文',
+      h('button', { type: 'button', class: 'lp-btn', onclick: () => { resetFilters(); render(); } }, '查看全部'));
     return h('ul', { class: 'lp-list' }, papers.map((p) => h('li', null,
       state.capabilities.export ? h('input', { type: 'checkbox', 'aria-label': '选择 ' + (p.title || '论文'), checked: state.selected.includes(p.id) ? true : undefined, onchange: (e) => { if (e.target.checked) { if (!state.selected.includes(p.id)) state.selected.push(p.id); } else state.selected = state.selected.filter((id) => id !== p.id); render(); } }) : null,
       h('button', { type: 'button', class: 'lp-item' + (state.detail && state.detail.id === p.id ? ' lp-item-active' : ''), onclick: () => selectPaper(p.id) },
@@ -351,7 +364,10 @@
     const host = document.getElementById('lp-list-body');
     if (host) host.replaceChildren(listBodyNode());
     const count = document.getElementById('lp-paper-count');
-    if (count) count.textContent = '共 ' + filteredPapers().length + ' 篇（共加载 ' + state.papers.length + ' 篇）';
+    if (count) count.textContent = recordCount();
+    const active = [state.workflow, state.publication, state.year].filter(Boolean).length;
+    const badge = document.getElementById('lp-filter-count');
+    if (badge) badge.textContent = active ? ' ' + active : '';
   }
 
   function listNode() {
@@ -495,7 +511,7 @@
   }
 
   function detailNode() {
-    if (!state.detail) return h('div', { class: 'lp-empty' }, state.profile && state.profile.teacher ? '从“待我审核”或左侧列表选择论文查看材料。' : '选择左侧论文查看详情、文件与审核历史。');
+    if (!state.detail) return null;
     const p = state.detail;
     const advisor = p.advisor || {};
     const actions = Array.isArray(p.actions) ? p.actions : [];
@@ -504,7 +520,6 @@
       if (!actionNames.includes(name)) return null;
       return h('button', { type: 'button', class: 'lp-btn' + (primary ? ' lp-btn-primary' : ''), onclick: () => runAction(name) }, text);
     };
-    const files = Array.isArray(p.files) ? p.files : [];
     const history = Array.isArray(p.history) ? p.history : [];
     const missing = Array.isArray(p.missingReasons) ? p.missingReasons : [];
     const returnInfo = latestReturnInfo(p);
@@ -513,7 +528,7 @@
     const reviewMode = actionNames.includes('return') || actionNames.includes('approve');
     const ownerReview = p.state === 'review' && actionNames.includes('withdraw');
     const archived = p.state === 'archived';
-    const fileNode = filesSection(p, writable, { readonlyMessage: editableNow ? '请通过“继续编辑并提交”管理材料；此处仅查看。' : undefined });
+    const fileNode = filesSection(p, writable, { readonlyMessage: null });
     const actionBar = h('div', { class: 'lp-actions' },
       editableNow && p.state === 'draft' ? h('button', { type: 'button', class: 'lp-btn lp-btn-primary', onclick: () => openWizard(p, 1) }, '继续编辑并提交') : null,
       editableNow && p.state === 'returned' ? h('button', { type: 'button', class: 'lp-btn', onclick: () => openWizard(p, 1) }, '编辑基本信息') : null,
@@ -521,7 +536,7 @@
       editableNow || archived ? null : actionButton('revise', '修订为新版本'),
       actionButton('return', '退回意见'),
       actionButton('approve', '确认通过', true),
-      actionButton('withdraw', '撤回并编辑'),
+      actionButton('withdraw', '撤回并编辑', true),
       actionButton('reassign', '改派导师'),
       state.capabilities.export ? h('a', { class: 'lp-btn', href: apiBase + '/export?paperId=' + encodeURIComponent(p.id), target: '_blank', rel: 'noopener' }, '单篇资料包') : null
     );
@@ -536,19 +551,25 @@
       return h('li', { class: item.action === 'return' ? 'lp-history-return' : '' }, [formatTime(item.at), personText(item.actor), actionText(item.action), item.version ? '版本 ' + item.version : '', reason].filter(Boolean).join(' · '));
     })) : h('p', { class: 'lp-empty' }, '暂无历史记录。');
     return h('article', { class: 'lp-detail', 'aria-label': '论文详情' },
-      h('button', { type: 'button', class: 'lp-back', onclick: () => { state.detail = null; render(); } }, '← 返回论文列表'),
+      h('button', { type: 'button', class: 'lp-back', onclick: closeDetail }, '返回论文列表'),
       h('div', { class: 'lp-detail-head' },
         h('div', null,
-          h('h2', null, draftValue(p, 'title', p.title || '未命名论文')),
-          h('p', { class: 'lp-meta' }, [p.number || '归档编号待确认', p.version ? '版本 ' + p.version : '', p.revision ? '修订 ' + p.revision : ''].filter(Boolean).join(' · ')),
-          h('p', { class: 'lp-meta' }, '提交人：' + personText(p.owner, '账号不可用') + ' · 审核人：' + personText(advisor, '待确认'))
+          h('h2', { tabindex: '-1' }, draftValue(p, 'title', p.title || '未命名论文')),
+          h('p', { class: 'lp-meta' }, [
+            '提交人 ' + personText(p.owner, '账号不可用'), '导师 ' + personText(advisor, '待确认'),
+            p.number || '', p.version ? '版本 ' + p.version : ''
+          ].filter(Boolean).join(' · '))
         ),
         statusLine(p)
       ),
       returnAlert,
-      missing.length ? h('div', { class: 'lp-banner lp-banner-warn', role: 'status' }, '缺项说明：' + missing.join('；')) : null,
-      reviewMode ? h('div', { class: 'lp-banner lp-banner-info' }, '审核中：材料已冻结；导师请先查看材料、缺项说明和预览，再决定确认通过或退回。') : null,
-      ownerReview ? h('div', { class: 'lp-banner lp-banner-info' }, '等待导师审核；如需修改可“撤回并编辑”。撤回会移出待审并保留材料，修改后需重新送审；导师确认通过后将锁定。') : null,
+      !reviewMode && actionBar.childElementCount ? actionBar : null,
+      ownerReview ? h('p', { class: 'lp-readonly' }, '审核通过前可撤回，已上传的材料会保留。') : null,
+      archived && actionNames.includes('revise') ? h('p', { class: 'lp-readonly' }, '已归档的版本只读。补充材料请创建新版本。') : null,
+      p.state === 'queued' ? h('p', { class: 'lp-readonly' }, '导师已通过，正在等待归档。') : null,
+      missing.length ? h('div', { class: 'lp-missing', role: 'status' },
+        h('strong', null, '缺项说明'), h('span', null, missing.join('、'))
+      ) : null,
       reviewMode ? fileNode : null,
       reviewMode ? actionBar : null,
       h('dl', { class: 'lp-meta-grid' },
@@ -558,11 +579,8 @@
         h('div', null, h('dt', null, 'DOI'), h('dd', null, p.doi || '—')),
         h('div', null, h('dt', null, '项目编号'), h('dd', null, p.project || '—')),
         h('div', null, h('dt', null, '备注'), h('dd', null, p.notes || '—')),
-        h('div', null, h('dt', null, '备份状态'), h('dd', null, label(p.backupStatus, BACKUP))))
-      ,
-      archived ? h('div', { class: 'lp-banner lp-banner-info' }, '已归档：材料和档案只读；如需补交请点“创建新版本”，不会覆盖现有档案。') : null,
-      p.state === 'queued' ? h('div', { class: 'lp-banner lp-banner-info' }, '审核已通过，等待接收端处理；归档接收完成前不会显示为已归档。') : null,
-      !reviewMode ? actionBar : null,
+        archived ? h('div', null, h('dt', null, '备份状态'), h('dd', null, label(p.backupStatus, BACKUP))) : null
+      ),
       !reviewMode ? fileNode : null,
       p.archiveFailure ? h('div', { class: 'lp-banner lp-banner-error' }, '归档失败：' + (p.archiveFailure.reason || '原因未记录') + ' · ' + formatTime(p.archiveFailure.at)) : null,
       h('section', { class: 'lp-section' },
@@ -619,6 +637,9 @@
   async function startExport(type) {
     stopExportPolling();
     if (type === 'bundle' && !state.selected.length) { setError('请先勾选要导出的论文'); return; }
+    if (type === 'bundle' && state.selected.some(id => !state.papers.find(p => p.id === id))) {
+      setError('列表已更新，请重新选择论文'); return;
+    }
     const items = state.selected.map((id) => { const p = state.papers.find((x) => x.id === id); return { paperId: id, version: p && p.version ? p.version : 1 }; });
     const body = {
       type, scope: state.scope, search: state.search, year: state.year ? Number(state.year) : null,
@@ -648,14 +669,14 @@
     } else if (state.loading && !state.papers.length) {
       content = h('div', { class: 'lp-empty' }, '正在读取论文…');
     } else {
-      content = h('div', { class: 'lp-columns' },
-        h('section', { class: 'lp-list-pane', 'aria-label': '论文列表' }, listNode()),
-        h('section', { class: 'lp-detail-pane' }, detailNode())
+      const pane = state.papers.length ? h('section', { class: 'lp-list-pane', 'aria-label': '论文列表' }, listNode()) : null;
+      content = !pane && !state.detail ? (state.error ? null : emptyLibrary()) : h('div', { class: 'lp-columns' },
+        pane, state.detail ? h('section', { class: 'lp-detail-pane' }, detailNode()) : null
       );
     }
     const nodes = [header, tabs, content];
     if (state.exportJob) nodes.push(exportStatusNode());
-    root.replaceChildren(...nodes);
+    root.replaceChildren(...nodes.filter(Boolean));
     restoreFocus(focus);
     if (state.wizard) renderWizard();
   }
@@ -671,46 +692,85 @@
     else if (state.profile.teacher && state.capabilities.create !== true) state.scope = 'review';
   }
 
+  let listSequence = 0, detailSequence = 0, peopleSequence = 0;
   async function loadList() {
+    const request = ++listSequence;
+    const scope = state.scope;
     state.loading = true; state.error = '';
     render();
     try {
       const all = []; let cursor = ''; let pages = 0;
       do {
-        const params = ['scope=' + encodeURIComponent(state.scope), 'limit=100'];
+        const params = ['scope=' + encodeURIComponent(scope), 'limit=100'];
         if (cursor) params.push('cursor=' + encodeURIComponent(cursor));
         const data = await api('/papers?' + params.join('&'));
+        if (request !== listSequence || scope !== state.scope) return false;
         const items = Array.isArray(data.items) ? data.items : Array.isArray(data) ? data : [];
         all.push(...items); cursor = data.nextCursor || ''; pages += 1;
       } while (cursor && pages < 50);
       state.papers = all;
       state.total = all.length;
-    } catch (e) { state.error = e.message; state.papers = []; }
-    finally { state.loading = false; render(); }
+      state.selected = state.selected.filter(id => all.some(p => p.id === id));
+      return true;
+    } catch (e) {
+      if (request === listSequence && scope === state.scope) state.error = e.message;
+      return false;
+    } finally {
+      if (request === listSequence && scope === state.scope) { state.loading = false; render(); }
+    }
   }
 
   async function refresh() {
     if (state.scope === 'people') { await loadPeople(); return; }
-    await loadList();
-    if (state.detail) await selectPaper(state.detail.id, true);
+    const seq = detailSequence;
+    if (await loadList() && state.detail && detailSequence === seq) await selectPaper(state.detail.id, true);
   }
 
   async function selectPaper(id, silent) {
     if (state.detail && state.detail.id !== id && hasDirtyDraft() && !window.confirm('当前论文有未保存的修改。切换论文会保留这份草稿但不会提交，确定继续？')) return;
+    const request = ++detailSequence;
+    const scope = state.scope;
+    const revision = state.detail && state.detail.revision;
+    const activeRequest = () => request === detailSequence && scope === state.scope
+      && (!state.detail || state.detail.revision === revision);
     try {
-      state.detail = await api('/papers/' + encodeURIComponent(id));
+      const response = await api('/papers/' + encodeURIComponent(id));
+      if (!activeRequest()) return;
+      state.detail = response;
       const w = wizardForPaper(state.detail);
       if (w && (state.detail.revision !== w.revision || (state.detail.version || 1) !== (w.version || 1))) markWizardConflict(w);
       hydrateUploads(state.detail);
       state.error = '';
-    } catch (e) { state.error = e.message; }
+    } catch (e) {
+      if (!activeRequest()) return;
+      state.error = e.message;
+    }
     render();
+    if (!silent && state.detail && state.detail.id === id) {
+      root.scrollTo({ top: 0, behavior: 'instant' });
+      root.querySelector('.lp-detail h2')?.focus({preventScroll:true});
+    }
+  }
+
+  function closeDetail() {
+    const selected = state.detail?.id;
+    detailSequence++;
+    state.detail = null;
+    render();
+    const index = filteredPapers().findIndex(p => p.id === selected);
+    const item = root.querySelectorAll('.lp-item')[index];
+    if (item) item.focus();
+    else root.querySelector('#lp-search')?.focus();
   }
 
   function switchScope(scope) {
     if (state.scope === scope) return;
     if (hasDirtyDraft() && !window.confirm('当前论文有未保存的修改。切换范围会保留这份草稿，确定继续？')) return;
+    listSequence++; detailSequence++; peopleSequence++;
     state.scope = scope; state.detail = null;
+    state.selected = []; state.papers = []; state.total = 0;
+    state.directoryQuery = ''; state.error = '';
+    resetFilters();
     if (scope === 'people') { loadPeople(); } else { loadList(); }
   }
 
@@ -953,7 +1013,7 @@
 
   function wizardAdvisorNode(w, p) {
     const list = wizardAdvisors(p);
-    if (!list.length) return h('div', { class: 'lp-banner lp-banner-warn' }, '尚未绑定导师：请联系管理员完成师生绑定。可以先保存草稿，正式送审前必须绑定导师。');
+    if (!list.length) return h('div', { class: 'lp-banner lp-banner-warn' }, '尚未绑定导师。可先保存草稿，送审前请联系管理员绑定。');
     if (list.length === 1) {
       const a = list[0];
       w.data.advisorUid = a.uid;
@@ -978,7 +1038,7 @@
     return h('form', { id: 'lp-wizard-form', class: 'lp-form', inert: w.busy ? '' : null, onsubmit: (e) => { e.preventDefault(); nextBasic(); } },
       h('label', null, '论文标题 *', h('textarea', { name: 'title', rows: '2', required: true, oninput: (e) => updateWizardInput(w, e) }, w.data.title || '')),
       h('label', null, '全部作者 *', h('input', { name: 'authors', required: true, value: w.data.authors || '', oninput: (e) => updateWizardInput(w, e) })),
-      h('p', { class: 'lp-meta' }, '按署名顺序填写，多个姓名用逗号分隔。'),
+      h('p', { class: 'lp-meta' }, '按署名顺序填写，用逗号分隔。'),
       h('div', { class: 'lp-form-row' },
         h('label', null, '发表状态 *', pub),
         h('label', null, '审核导师', wizardAdvisorNode(w, p))
@@ -1013,7 +1073,7 @@
   }
 
   function wizardFooter(w, note, buttons) {
-    return [h('div', { class: 'lp-dialog-footer-note' }, note), h('div', { class: 'lp-dialog-actions' }, buttons)];
+    return [h('div', { class: 'lp-dialog-footer-note' }, note), h('div', { class: 'lp-dialog-actions', 'data-step': w.step }, buttons)];
   }
 
   function wizardUploadInfo(p) {
@@ -1042,7 +1102,7 @@
 
   function wizardSaveStatusNode(w, p) {
     const status = wizardSavePresentation(w, p);
-    return h('p', { class: 'lp-save-status lp-save-' + status.state, 'data-state': status.state, role: 'status', 'aria-live': 'polite' }, h('strong', null, status.label));
+    return h('p', { class: 'lp-save-status lp-save-' + status.state, 'data-state': status.state, role: 'status', 'aria-live': 'polite' }, h('strong', null, status.label), p ? h('span', { class: 'lp-save-version' }, '版本 ' + (p.version || 1)) : null);
   }
 
   function updateWizardSaveStatus(w) {
@@ -1069,18 +1129,17 @@
     if (stepChanged) body.scrollTop = 0;
     let note = '', buttons = [];
     if (w.step === 1) {
-      if (w.paperId) body.append(h('p', { class: 'lp-meta lp-wizard-revision' }, '编辑绑定：版本 ' + (w.version || 1) + ' · 修订 ' + w.revision));
       body.append(wizardBasicNode(w, w.paperId ? state.detail : null));
-      note = '保存草稿不会送审；下一步会保存草稿，暂不送审。';
-      buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => closeDialog() }, '取消'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict), onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextBasic }, '下一步，上传材料')];
+      note = '下一步会保存草稿。';
+      buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => closeDialog() }, '取消'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict), onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextBasic, 'aria-label': '下一步，上传材料' }, '下一步')];
     } else {
       const p = state.detail;
       if (!p) { body.append(h('div', { class: 'lp-banner lp-banner-error' }, '草稿尚未创建，请返回第一步。')); }
       else if (w.step === 2) {
         body.append(wizardMaterialsNode(w, p));
-        note = '审核通过后归档，不会公开到共享库。';
+        note = '论文材料不会发布到公共库。';
         const waiting = pendingUploads(p).length > 0;
-        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || waiting, onclick: () => { if (w.busy || pendingUploads(state.detail).length) return; readMaterialsFields(w); w.step = 1; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict) || wizardUploadInfo(p).active.length > 0, onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextMaterials }, '下一步，核对材料')];
+        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || waiting, onclick: () => { if (w.busy || pendingUploads(state.detail).length) return; readMaterialsFields(w); w.step = 1; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict) || wizardUploadInfo(p).active.length > 0, onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextMaterials, 'aria-label': '下一步，核对材料' }, '下一步')];
       } else {
         body.append(wizardConfirmNode(w, p));
         note = '送审后将锁定当前版本。';
@@ -1269,7 +1328,7 @@
     const p = state.detail; if (!p) { w.error = '草稿尚未创建'; renderWizard(); return; }
     const pending = submitBlocker(p); if (pending) { w.error = pending; renderWizard(); return; }
     if (!categoryFiles(p, '01-论文材料').length) { w.error = '送审前至少需要一份论文材料（论文正文）。'; renderWizard(); return; }
-    if (!p.advisor || !p.advisor.uid) { w.error = '尚未绑定导师，请先在第一步选择/联系管理员绑定导师后再送审。'; renderWizard(); return; }
+    if (!p.advisor || !p.advisor.uid) { w.error = '尚未绑定导师。请返回第一步选择导师，或联系管理员绑定。'; renderWizard(); return; }
     const dataFiles = categoryFiles(p, '02-原始数据'), codeFiles = categoryFiles(p, '04-实验代码');
     if (!dataFiles.length && !specificReasonValid(w.missingData)) { w.error = '未附原始数据，请填写具体的原始数据缺项说明。'; renderWizard(); return; }
     if (!codeFiles.length && !specificReasonValid(w.missingCode)) { w.error = '未附实验代码，请填写具体的实验代码缺项说明。'; renderWizard(); return; }
@@ -1763,19 +1822,24 @@
   }
 
   async function loadPeople(append) {
+    const request = ++peopleSequence;
     state.loading = true; render();
     try {
       const params = ['limit=50'];
       if (state.directoryQuery) params.push('query=' + encodeURIComponent(state.directoryQuery));
       if (append && state.peopleNext) params.push('cursor=' + encodeURIComponent(state.peopleNext));
       const data = await api('/directory?' + params.join('&'));
+      if (request !== peopleSequence) return;
       const items = Array.isArray(data.items) ? data.items : Array.isArray(data) ? data : [];
       state.people = append ? state.people.concat(items) : items;
       state.peopleTotal = Number(data.total || state.people.length);
       state.peopleNext = data.nextCursor || null;
       state.error = '';
-    } catch (e) { state.error = e.message; state.people = []; state.peopleNext = null; }
-    finally { state.loading = false; render(); }
+    } catch (e) {
+      if (request === peopleSequence) { state.error = e.message; state.people = []; state.peopleNext = null; }
+    } finally {
+      if (request === peopleSequence) { state.loading = false; render(); }
+    }
   }
 
   function peopleNode() {

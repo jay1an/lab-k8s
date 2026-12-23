@@ -51,8 +51,11 @@ const fs=require('fs')
     async function nextConfirm(page){ await page.locator('dialog').getByRole('button',{name:'下一步，核对材料'}).click(); await page.locator('dialog .lp-dialog-head h2').filter({hasText:'确认送审'}).waitFor() }
     async function submitWizard(page){ const btn=page.locator('dialog').getByRole('button',{name:/提交给|提交审核/}); await btn.click(); await page.locator('dialog').waitFor({state:'detached'}) }
     async function settleList(page){
-      await page.locator('.lp-list-pane').waitFor();
-      await page.waitForFunction(()=>{ const p=document.querySelector('.lp-list-pane'); return Boolean(p && !(p.textContent||'').includes('正在读取论文')); });
+      await page.locator('#lab-papers-r46 .lp-refresh:enabled').waitFor()
+      await page.locator('.lp-list-pane,.lp-no-items').first().waitFor()
+      if (await page.locator('.lp-no-items').count()) {
+        assert.equal(await page.locator('.lp-list-pane, .lp-detail-pane, #lp-filter-button').count(),0,'empty state hides list and filters')
+      }
     }
     async function openReview(page){
       await page.getByRole('button',{name:'我的论文'}).click(); await settleList(page);
@@ -251,8 +254,16 @@ const fs=require('fs')
     await sp.goto(base+'/index.php/apps/lab_papers/',{waitUntil:'domcontentloaded',timeout:30000}); await sp.getByRole('button',{name:'我的论文'}).waitFor()
     const search=sp.locator('#lp-search'); await search.click(); await search.pressSequentially('abc'); assert.equal(await search.inputValue(),'abc'); await search.fill('论文'); assert.equal(await search.inputValue(),'论文'); await sp.locator('.lp-item').first().waitFor()
     console.log('search abc/中文 PASS')
+    await sp.locator('#lp-filter-button').click()
+    await sp.locator('#lp-filter-fields select').nth(1).selectOption('failed')
+    await sp.getByRole('button',{name:'查看全部',exact:true}).click()
+    await sp.locator('.lp-item').first().waitFor()
+    assert.equal(await sp.locator('#lp-search').inputValue(),'')
+    assert.equal(await sp.locator('#lp-filter-button').getAttribute('aria-expanded'),'false')
+    console.log('reset empty filter PASS')
     // Admin export link
     const admin=await login('admin',adminPass,false,'light'); const ap=admin.page
+    await ap.locator('.lp-export-menu summary').click()
     await ap.getByRole('button',{name:'导出台账'}).click(); const dl=ap.getByRole('link',{name:'下载导出文件'}); await dl.waitFor();
     assert.ok((await dl.getAttribute('href')).startsWith('/')); const [download]=await Promise.all([ap.waitForEvent('download'),dl.click()]); assert(fs.statSync(await download.path()).size>0)
     console.log('admin export PASS')
@@ -600,6 +611,15 @@ const fs=require('fs')
           assert.equal(await setTheme(page,theme),true,'R49 theme '+theme+' available')
           await page.locator('.lp-detail .lp-meta-grid').scrollIntoViewIfNeeded()
           const measured=await measureMetaGrid(page)
+          const fileGaps=await page.locator('.lp-detail .lp-file-group').first().evaluate(group=>{
+            function apart(left,right){
+              const a=group.querySelector(left).getBoundingClientRect(), b=group.querySelector(right).getBoundingClientRect()
+              return Math.max(b.left-a.right,b.top-a.bottom)
+            }
+            return [apart('.lp-file-group-head strong','.lp-file-group-head .lp-meta'),
+              apart('.lp-file-name','.lp-file-size'),apart('.lp-file-actions button','.lp-file-actions a')]
+          })
+          assert(fileGaps.every(gap=>gap>=3),role+' '+width+' names, sizes and actions must be separated '+fileGaps)
           const rowBad=measured.rows.some((row)=>row.labelSpread>2||row.valueSpread>2)
           const bad=measured.missing||measured.leftDelta>2||rowBad||measured.belowDelta<0||measured.valueOverflow>1||measured.gridOverflow>1||measured.detailOverflow>1||measured.pageOverflow>1||!measured.notesHasNewline||measured.authorsHeight<28||measured.doiHeight<28||measured.projectHeight<28||measured.notesHeight<28
           layoutResults.push({role,width,theme,measured,bad})
