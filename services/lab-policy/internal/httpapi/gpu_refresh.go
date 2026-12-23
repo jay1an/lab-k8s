@@ -50,6 +50,10 @@ func (s *Server) StartGPURefresh(ctx context.Context, interval time.Duration) {
 			s.Logger.Warn("gpu inventory refresh rejected", "err", err)
 		}
 	}
+	// Set up before serving requests. Keep one pending refresh, including if
+	// attestation arrives while the previous inventory read is in flight.
+	wake := make(chan struct{}, 1)
+	s.gpuRefresh = wake
 	go func() {
 		run()
 		ticker := time.NewTicker(interval)
@@ -59,8 +63,10 @@ func (s *Server) StartGPURefresh(ctx context.Context, interval time.Duration) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				run()
+			case <-wake:
+				ticker.Reset(interval)
 			}
+			run()
 		}
 	}()
 }

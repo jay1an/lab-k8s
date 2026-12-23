@@ -101,6 +101,8 @@ type TrainingPlan struct {
 	Claims       []string   `json:"claims"`
 	PhaseSeconds int        `json:"phase_seconds"`
 	ReadyAt      *time.Time `json:"-"`
+	// Only for the local caller of ReportTraining, never persisted or sent.
+	GPUPodChanged bool `json:"-"`
 }
 
 type TrainingReport struct {

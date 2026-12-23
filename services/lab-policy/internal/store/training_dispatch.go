@@ -102,7 +102,15 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 	if err := saveTraining(ctx, tx, &old, p, now); err != nil {
 		return nil, err
 	}
-	return p, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	// A snapshot can see a scheduled Pod before Runtime confirms its UID.
+	// Request fresh evidence after the first binding and final retirement,
+	// never on CPU preparation, a log update, or an uncommitted report.
+	p.GPUPodChanged = r != nil && old.Phase == "train" &&
+		((old.PodUID == nil && p.PodUID != nil) || p.Phase == "")
+	return p, nil
 }
 
 func (e *trainingEnv) authorized(p *model.TrainingPlan, now time.Time) bool {

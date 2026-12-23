@@ -122,7 +122,15 @@ func (s *Server) trainingRuntime(w http.ResponseWriter, r *http.Request, _ *auth
 			if !readTraining(w, r, &report, 131072) {
 				return
 			}
-			result, err = s.Store.ReportTraining(r.Context(), id, scope, report, s.now())
+			plan, e := s.Store.ReportTraining(r.Context(), id, scope, report, s.now())
+			if e == nil && plan.GPUPodChanged {
+				// Never delay Runtime or refund a card on a report alone.
+				select {
+				case s.gpuRefresh <- struct{}{}:
+				default:
+				}
+			}
+			result, err = plan, e
 		} else {
 			result, err = s.Store.TrainingPlan(r.Context(), id, scope, s.now())
 		}
