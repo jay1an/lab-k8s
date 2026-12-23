@@ -37,9 +37,9 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
@@ -54,6 +54,33 @@ async function run(){
             await page.locator('main .desk-grid').waitFor()
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
+        }
+        if(key==='catalog') {
+          const rows=page.locator('.env-row')
+          assert.equal(await rows.count(),3)
+          for(const row of await rows.all()){
+            const open=row.getByRole('link',{name:/创建工作区/})
+            const launch=new URL(await open.getAttribute('href'),host)
+            const history=new URL(await row.getByRole('link',{name:/版本记录/}).getAttribute('href'),host)
+            assert.equal(launch.origin,host)
+            assert.equal(history.origin,host)
+            const template=launch.searchParams.get('template'), environment=launch.searchParams.get('environment')
+            assert(template&&environment&&launch.searchParams.get('revision'))
+            await open.click()
+            await page.waitForFunction(([template,env])=>document.querySelector('select[aria-label="基础环境"]')?.value===JSON.stringify([template,env]),[template,environment])
+            await page.goto(history.href)
+            await page.getByText('当前版本',{exact:true}).waitFor()
+            assert.equal(new URL(await page.getByRole('link',{name:'创建工作区',exact:true}).getAttribute('href'),host).href,launch.href)
+            await page.goto(uri)
+            await rows.nth(2).waitFor()
+          }
+          if(user==='qa'){
+            await page.getByRole('button',{name:'撤销',exact:true}).click()
+            const confirm=page.getByRole('dialog',{name:'撤销个人镜像'})
+            await confirm.getByRole('button',{name:'返回',exact:true}).click()
+            await confirm.waitFor({state:'detached'})
+          }
+          console.log('PASS three official choices and current versions, no writes')
         }
         if(['open','confirm'].includes(key)) {
           const row=page.locator('.workspace-card').first()

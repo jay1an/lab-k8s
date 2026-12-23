@@ -373,3 +373,23 @@ describe("R57 管理员个人镜像审核", () => {
     await waitFor(() => expect(state.api.adminPersonalImageAction).toHaveBeenCalledWith(ready.id, "revoke", { digest: ready.digest, reason: "内容不再使用" }, expect.any(String)));
   });
 });
+
+it("撤销已就绪的镜像必须明确确认，返回保留原镜像", async () => {
+  const revokePersonalImage = vi.fn(async () => item({ status: "revoked" }));
+  state.api = memberApi({
+    listPersonalImageCapabilities: vi.fn(async () => ({ ...capabilities, upload_enabled: false })),
+    listMyPersonalImages: vi.fn(async () => ({ items: [item({ status: "ready" })] })),
+    revokePersonalImage,
+  });
+  render(<App />);
+  const button=await screen.findByRole("button",{name:"撤销"});
+  fireEvent.click(button);
+  const dialog=screen.getByRole("dialog",{name:"撤销个人镜像"});
+  expect(dialog.textContent).toContain(item().name);
+  expect(dialog.textContent).toContain("未开放重新导入");
+  fireEvent.click(within(dialog).getByRole("button",{name:"返回"}));
+  expect(revokePersonalImage).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  fireEvent.click(screen.getByRole("button",{name:"确认撤销"}));
+  await waitFor(()=>expect(revokePersonalImage).toHaveBeenCalledTimes(1));
+});

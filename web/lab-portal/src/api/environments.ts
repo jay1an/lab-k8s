@@ -62,6 +62,7 @@ export interface WorkspaceImage {
   visibility?: "private" | "public";
 }
 export interface EnvironmentVersion {
+  coder_template_version_id?: string;
   version_id: string;
   environment_id: string;
   version_label: string;

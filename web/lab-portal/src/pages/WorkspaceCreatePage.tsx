@@ -10,7 +10,7 @@ import { useAsync } from "../hooks/useAsync";
 import { formatBytes } from "../lib/format";
 import { cpuCreationBlocker, poolAccess } from "../lib/pool_access";
 import {
-  buildWorkspaceUrl,
+  buildWorkspaceUrl, clearLaunch, hasLaunch, matchesChoice, requestedImage,
   dedupeWorkspaceImages,
   legacyChoices,
   poolFromQuery,
@@ -58,7 +58,7 @@ export function WorkspaceCreatePage() {
   const [gpuCount, setGpuCount] = useState(1);
   const [selectionLost, setSelectionLost] = useState(false);
   const [lostReason, setLostReason] = useState<"intent-missing" | "intent-model" | "intent-count" | null>(null);
-  const [intentActive, setIntentActive] = useState(Boolean(requestedPersonalId));
+  const intentActive = hasLaunch(params);
   const previousPool = useRef(pool);
   const autoEnvContext = `${pool}|${typeId}|${gpuCount}`;
   const lastAutoContext = useRef(autoEnvContext);
@@ -105,8 +105,8 @@ export function WorkspaceCreatePage() {
 
   const intendedImage = useMemo(() => {
     if (!intentActive || workspaceImages.data?.mode !== "new") return null;
-    return workspaceImages.data.items.find((item) => item.kind === "personal" && item.personal_image_id === requestedPersonalId && item.pool === pool) ?? null;
-  }, [intentActive, pool, requestedPersonalId, workspaceImages.data]);
+    return requestedImage(params, workspaceImages.data.items);
+  }, [intentActive, params, workspaceImages.data]);
 
   const tier = pool === "gpu-premium" ? "premium" : "standard";
   const models = (types.data?.items ?? []).filter((type) => type.tier === tier);
@@ -247,12 +247,12 @@ export function WorkspaceCreatePage() {
         return;
       }
     }
-    const targetBase = choices.find((choice) => choice.kind === "personal" && choice.personalImageId === requestedPersonalId);
+    const targetBase = choices.find((choice) => matchesChoice(choice, intendedImage));
     if (!targetBase) {
       fail("intent-missing");
       return;
     }
-    const targetSelectable = selectableChoices.find((choice) => choice.kind === "personal" && choice.personalImageId === requestedPersonalId);
+    const targetSelectable = selectableChoices.find((choice) => matchesChoice(choice, intendedImage));
     if (!targetSelectable) {
       fail("intent-count");
       return;
@@ -266,6 +266,7 @@ export function WorkspaceCreatePage() {
     if (next === pool) return;
     const nextParams = new URLSearchParams(params);
     nextParams.set("pool", next);
+    if (!requestedPersonalId) clearLaunch(nextParams);
     setParams(nextParams, { replace: true });
     setTypeId("");
     setChoiceValue("");
@@ -298,9 +299,8 @@ export function WorkspaceCreatePage() {
   const chooseChoice = (value: string) => {
     setLostReason(null);
     const nextParams = new URLSearchParams(params);
+    clearLaunch(nextParams);
     if (!value) {
-      setIntentActive(false);
-      nextParams.delete("personal_image_id");
       setParams(nextParams, { replace: true });
       setChoiceValue("");
       setSelectionLost(false);
@@ -308,8 +308,6 @@ export function WorkspaceCreatePage() {
     }
     const choice = choices.find((item) => item.value === value);
     if (!choice || (pool !== "cpu" && choice.maxGpuCards < effectiveCount)) {
-      setIntentActive(false);
-      nextParams.delete("personal_image_id");
       setParams(nextParams, { replace: true });
       setChoiceValue("");
       setSelectionLost(false);
@@ -317,10 +315,6 @@ export function WorkspaceCreatePage() {
     }
     if (choice.kind === "personal" && choice.personalImageId) {
       nextParams.set("personal_image_id", choice.personalImageId);
-      setIntentActive(true);
-    } else {
-      nextParams.delete("personal_image_id");
-      setIntentActive(false);
     }
     setParams(nextParams, { replace: true });
     setChoiceValue(value);
@@ -335,7 +329,7 @@ export function WorkspaceCreatePage() {
   const title = pool === "cpu" ? "创建 CPU 工作区" : `创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`;
   const selectionLostAlert = selectionLost
     ? lostReason === "intent-missing"
-      ? { title: "该个人镜像不可用", body: "请选择其他镜像。" }
+      ? { title: requestedPersonalId ? "该个人镜像不可用" : "所选环境已更新或下线", body: "请选择其他镜像。" }
       : lostReason === "intent-model"
         ? { title: "当前型号不支持该镜像", body: "请切换型号或镜像。" }
         : lostReason === "intent-count"
@@ -357,7 +351,7 @@ export function WorkspaceCreatePage() {
   const sizeIssue = me && permitted && !cpuBlocker && (!gpu || allowed) ? specProblem(cpu, memory, me) : "";
   const nameIssue = nameProblem(name);
   const ready = !pending && canCreate && image && !nameIssue && !sizeIssue && !selectionLost &&
-    (!intentActive || image.personal_image_id === requestedPersonalId);
+    (!intentActive || image === intendedImage);
   const maySubmit = permitted && ready;
   const gpuError = !gpu ? null : types.error ?? (legacy ? envs.error : null) ?? authz.error;
   const error = workspaceImages.error ?? gpuError;
@@ -393,7 +387,7 @@ export function WorkspaceCreatePage() {
   const fallbackUrl = !gpu && legacy ? "/templates" : templateUrl;
   const legacyCpu = legacy && !gpu;
   const showOfficial = !pending && !selectionLost && (legacyCpu ? !intentActive && !cpuBlocker : canCreate &&
-    (!intentActive || selectedChoice?.personalImageId === requestedPersonalId));
+    (!intentActive || matchesChoice(selectedChoice, intendedImage)));
   const emptyModels = gpu && models.length === 0;
   const noFree = gpu && !emptyModels && !selectableModels.length;
   return <div className="setup">

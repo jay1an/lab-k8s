@@ -1,32 +1,46 @@
-import { Link, useParams } from "react-router-dom";
-import { Alert, EmptyState, ErrorState, PageHeader, Pill, Section, Skeleton } from "../components/ui";
-import { useAsync } from "../hooks/useAsync";
-import { usePortal } from "../portal/PortalProvider";
-import { r15Client } from "../api/r15-adapter";
-import { copy } from "../i18n/zh";
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
+import { EmptyState, ErrorState, PageHeader, Pill, Skeleton } from '../components/ui'
+import { useAsync } from '../hooks/useAsync'
+import { usePortal } from '../portal/PortalProvider'
+import { r15Client } from '../api/r15-adapter'
+import { copy } from '../i18n/zh'
+import { formatDateTime } from '../lib/format'
+import { currentBuild, tools, useOfficialImages } from './EnvironmentsPage'
+import { environmentLaunch } from '../lib/workspace_catalog'
+
+const statuses = { draft:'草稿', testing:'测试中', published:'已发布', deprecated:'已停用', revoked:'已撤回' }
 
 export function EnvironmentDetailPage() {
-  const { environmentId } = useParams<{ environmentId: string }>();
-  const { api, env } = usePortal();
-  const client = r15Client(api);
-  const state = useAsync(() => env.mode === "fixture" ? Promise.resolve(null) : client.getEnvironment(environmentId ?? ""), [env.mode, environmentId]);
-  return (
-    <>
-      <PageHeader title={state.data?.name ?? copy.environments.detailTitle} description={state.data?.description ?? copy.environments.detailDesc} actions={<Link className="btn btn-ghost" to="/environments">{copy.environments.backCatalog}</Link>} />
-      <Section title={copy.environments.versionsTitle} description={copy.environments.versionsDesc}>
-        {state.loading ? <Skeleton lines={3} /> : null}
-        {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-        {!state.loading && !state.error && !state.data ? <EmptyState title={copy.environments.emptyTitle} hint={copy.environments.emptyHint} /> : null}
-        {state.data?.versions.map((version) => (
-          <article className="node-card" key={version.version_id}>
-            <header className="node-head"><div><h3>{version.version_label}</h3><p className="muted small">{version.status}</p></div><Pill tone={version.status === "published" ? "success" : version.status === "revoked" ? "danger" : "neutral"}>{version.status}</Pill></header>
-            <p>Python {version.python_version ?? "—"} · CUDA {version.cuda_version ?? "—"} · PyTorch {version.pytorch_version ?? "—"} · IDE {version.ide_version ?? "—"}</p>
-            {version.agent_versions ? <p className="muted small">{Object.entries(version.agent_versions).map(([k, v]) => `${k} ${v}`).join(" · ")}</p> : null}
-            <p className="muted small">{copy.environments.publishedAt}：{version.published_at ?? "—"}</p>
-          </article>
-        ))}
-      </Section>
-      <Alert tone="info" title={copy.environments.upgradeTitle}>{copy.environments.upgradeBody}</Alert>
-    </>
-  );
+  const { environmentId } = useParams<{ environmentId: string }>()
+  const { api, env } = usePortal()
+  const catalog = useOfficialImages()
+  const state = useAsync(() => env.mode === 'fixture' ? Promise.resolve(null)
+    : r15Client(api).getEnvironment(environmentId ?? ''), [api, env.mode, environmentId], environmentId)
+  const versions = [...(state.data?.versions ?? [])].sort((a,b) =>
+    (b.published_at ?? b.created_at ?? '').localeCompare(a.published_at ?? a.created_at ?? ''))
+  return <div className="desk environments">
+    <PageHeader title={state.data?.name ?? copy.environments.detailTitle}
+      actions={<Link className="btn btn-ghost" to="/environments"><ArrowLeft />环境目录</Link>} />
+    <section className="desk-panel env-panel">
+      <header><h2>版本记录</h2></header>
+      {state.loading && <Skeleton lines={3} />}
+      {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
+      {!state.loading && !state.error && !versions.length && <EmptyState title="暂无版本记录" />}
+      {versions.map(version => {
+        const usable = !catalog.error && catalog.data?.find(item => currentBuild(version, item))
+        const toolsText = tools(version)
+        const agents = Object.entries(version.agent_versions ?? {}).map(([k,v]) => k + ' ' + v).join(' · ')
+        return <article key={version.version_id} className="env-row">
+          <div className="env-stack">
+            <h3>{version.version_label}<Pill tone={usable ? 'success' : 'neutral'}>{usable ? '当前版本' : statuses[version.status] || '未知'}</Pill></h3>
+            {version.published_at && <p>{formatDateTime(version.published_at)}</p>}
+            {toolsText && <p>{toolsText}</p>}
+            {agents && <p>{agents}</p>}
+          </div>
+          {usable && <Link className="btn btn-secondary" to={environmentLaunch(usable)}>创建工作区</Link>}
+        </article>
+      })}
+    </section>
+  </div>
 }

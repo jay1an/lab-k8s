@@ -1,0 +1,22 @@
+.env-panel > header { padding-bottom:4px; }
+.env-row { display:flex; align-items:center; gap:16px; min-width:0; padding:24px 0; }
+.env-row + .env-row { border-top:1px solid var(--border); }
+.env-row:last-child { padding-bottom:8px; }
+.env-row .desk-glyph { background:var(--accent-weak); border:none; color:var(--accent); width:44px; height:44px; border-radius:12px; }
+.env-row .desk-glyph svg.lucide { width:22px; height:22px; }
+.env-stack { flex:1; min-width:0; overflow-wrap:anywhere; }
+.env-stack h3 { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:16px; font-weight:600; }
+.env-stack p { margin:5px 0 0; font-size:13px; line-height:1.65; color:var(--muted); }
+.env-actions, .env-history-link { display:flex; align-items:center; gap:12px; }
+.env-history-link { padding-block:12px; }
+.environments .panel { margin:0; padding:20px var(--inset); }
+.environments .node-card { margin-top:12px; }
+@media (max-width:960px) {
+  .env-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:12px; padding:16px 0; }
+  .env-actions { grid-column:1/-1; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+  .env-row .desk-glyph { width:36px; height:36px; border-radius:9px; }
+  .env-row .desk-glyph svg.lucide { width:18px; height:18px; }
+  .env-row > .env-stack:first-child { grid-column:1/-1; }
+  .env-row > .btn { grid-column:1/-1; justify-self:end; }
+  .env-row:last-child { padding-bottom:0; }
+}

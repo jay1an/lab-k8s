@@ -5,7 +5,7 @@ import { useAsync } from "../hooks/useAsync";
 import { formatBytes } from "../lib/format";
 import { personalImageErrorMessage } from "../lib/personal_image_upload";
 import { usePortal } from "../portal/PortalProvider";
-import { Alert, EmptyState, ErrorState, Pill, Section, Skeleton } from "./ui";
+import { Alert, EmptyState, ErrorState, Modal, Pill, Section, Skeleton } from "./ui";
 import { PersonalImageImportModal, type PersonalImageImportTarget } from "./PersonalImageImportModal";
 
 function sourceLabel(source: string): string {
@@ -43,6 +43,7 @@ export function PersonalImagesSection() {
     () => enabled && api.listMyPersonalImages ? api.listMyPersonalImages() : Promise.resolve({ items: [] }),
     [api, enabled],
   );
+  const [revoke, setRevoke] = useState<PersonalImage | null>(null);
   const [target, setTarget] = useState<PersonalImageImportTarget | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -56,6 +57,8 @@ export function PersonalImagesSection() {
   }, [enabled, hasUpdating, images.reload]);
 
   if (!enabled) return null;
+  const confirmed = revoke && items.find(item => item.id === revoke.id && item.status === revoke.status &&
+    item.visibility === revoke.visibility && item.visibility !== 'public' && item.name === revoke.name);
   const canUpload = capabilities.data?.upload_enabled !== false;
 
   const runAction = async (item: PersonalImage, action: () => Promise<unknown>) => {
@@ -113,13 +116,24 @@ export function PersonalImagesSection() {
                   <button type="button" className="btn btn-small btn-secondary" onClick={() => setTarget({ kind: "new" })}>重新导入</button>
                 ) : null}
                 {!open && item.status !== "rejected" && item.status !== "revoked" && cancelable && (item.status !== "failed" || api.revokePersonalImage) ? (
-                  <button type="button" className="btn btn-small btn-ghost" disabled={busyId === item.id} onClick={() => runAction(item, () => api.revokePersonalImage!(item.id, crypto.randomUUID()))}>{item.status === "ready" ? "撤销" : "取消"}</button>
+                  <button type="button" className="btn btn-small btn-ghost" disabled={Boolean(busyId)} onClick={() => setRevoke(item)}>{item.status === "ready" ? "撤销" : "取消"}</button>
                 ) : null}
               </div>
             </article>
           );
         })}
       </Section>
+      {confirmed && api.revokePersonalImage && <Modal title={confirmed.status === "ready" ? "撤销个人镜像" : "取消镜像处理"}
+        onClose={() => setRevoke(null)} footer={<>
+          <button className="btn btn-ghost" type="button" onClick={() => setRevoke(null)}>返回</button>
+          <button className="btn btn-danger" type="button" disabled={Boolean(busyId)} onClick={() => {
+            setRevoke(null);
+            void runAction(confirmed, () => api.revokePersonalImage!(confirmed.id, crypto.randomUUID()));
+          }}>{confirmed.status === "ready" ? "确认撤销" : "确认取消"}</button>
+        </>}>
+        <p>撤销后将无法再用「{confirmed.name}」创建工作区。</p>
+        {confirmed.status === "ready" && !canUpload && <p>当前未开放重新导入。</p>}
+      </Modal>}
       {target && canUpload ? (
         <PersonalImageImportModal
           key={target.kind === "resume" ? target.item.id : "new"}

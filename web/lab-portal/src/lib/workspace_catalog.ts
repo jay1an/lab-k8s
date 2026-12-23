@@ -146,3 +146,48 @@ export function buildWorkspaceUrl(choice: WorkspaceChoice, typeId: string, gpuCo
   }
   return `${path}?${params.join('&')}`
 }
+
+const officialParams = ['template', 'environment', 'revision'] as const
+
+export function environmentLaunch(image: WorkspaceImage) {
+  const params = new URLSearchParams({ pool: image.pool })
+  if (image.kind === 'personal') {
+    params.set('personal_image_id', image.personal_image_id ?? '')
+  } else {
+    params.set('template', image.template_slug)
+    params.set('environment', image.environment)
+    params.set('revision', image.template_version_id)
+  }
+  return '/workspaces/new?' + params.toString()
+}
+
+export function clearLaunch(params: URLSearchParams) {
+  for (const name of officialParams) params.delete(name)
+  params.delete('personal_image_id')
+}
+
+export function hasLaunch(params: URLSearchParams) {
+  return params.has('personal_image_id') || officialParams.some(key => params.has(key))
+}
+
+// URL parameters select exactly one server-provided entry. None of the URL
+// values are passed to Coder as launch settings.
+export function requestedImage(params: URLSearchParams, images: WorkspaceImage[]) {
+  const pool = poolFromQuery(params.get('pool'))
+  const personal = params.has('personal_image_id')
+  const official = officialParams.some(key => params.has(key))
+  if (personal === official || ['pool', 'personal_image_id', ...officialParams].some(k => params.getAll(k).length > 1)) return null
+  if (params.has('pool') && params.get('pool') !== pool) return null
+  const found = images.filter(item => item.pool === pool && (personal
+    ? item.kind === 'personal' && item.personal_image_id === params.get('personal_image_id')?.trim()
+    : item.kind !== 'personal' && item.template_slug === params.get('template') &&
+      item.environment === params.get('environment') && item.template_version_id === params.get('revision')))
+  return found.length === 1 ? found[0] : null
+}
+
+export function matchesChoice(choice: WorkspaceChoice | null, image: WorkspaceImage | null) {
+  if (!choice || !image) return false
+  return choice.pool === image.pool && choice.templateSlug === image.template_slug &&
+    choice.environment === image.environment && choice.kind === (image.kind ?? 'official') &&
+    choice.personalImageId === image.personal_image_id
+}

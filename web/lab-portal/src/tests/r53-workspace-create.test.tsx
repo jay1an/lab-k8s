@@ -312,3 +312,23 @@ describe("R53 学生选择基础环境", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("/templates/lab-cpu-next/workspace")));
   });
 });
+
+describe("从基础环境直接创建", () => {
+  it("选择 VS Code 后保留选择和官方链接，进入页面只选中不创建",async()=>{
+    window.history.replaceState({}, "", "/lab/environments");
+    render(<App />);
+    const entry=await screen.findByRole('link',{ name: "使用 CPU · VS Code 创建工作区" });
+    fireEvent.click(entry);
+    const link=await screen.findByRole("link",{name:"在 Coder 中创建"});
+    expect(link.getAttribute("href")).toContain("param.environment=cpu-vscode-web-v4-145-2");
+    expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-cpu-small","cpu-vscode-web-v4-145-2"));
+  });
+  it.each(["revision=old","revision=8b4e536d&personal_image_id=ambiguous","revision=8b4e536d&pool=cpu"])("过期或不明确的意图不会自动改用默认项 %s", async (revision)=>{
+    window.history.replaceState({}, "", "/lab/workspaces/new?pool=cpu&template=lab-cpu-small&environment=cpu-vscode-web-v4-145-2&"+revision);
+    render(<App />);
+    expect(await screen.findByText(/该个人镜像不可用|所选环境已更新或下线/)).toBeInTheDocument();
+    expect(screen.queryByRole("link",{name:"在 Coder 中创建"})).toBeNull();
+    fireEvent.change(screen.getByLabelText("基础环境"),{target:{value:choiceIdentity("lab-cpu-small","cpu-dev-diagnostics-r26")}});
+    expect(await screen.findByRole("link",{name:"在 Coder 中创建"})).toHaveAttribute("href","/templates/lab-cpu-small/workspace?param.environment=cpu-dev-diagnostics-r26");
+  });
+});
