@@ -2,7 +2,7 @@
 
 更新 2026-12-23（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
-[R59 Cloud](reports/COORDINATOR-R59-CLOUD.md) 已上线目录上传、重试和论文详情排版，五账号现网回查通过。论文与公共库写入在隔离环境验收。
+[R61 网盘导航](reports/COORDINATOR-R61-CLOUD-NAV.md) 已上线，文件、公共库和论文归档可从顶栏返回实验室门户。五账号 114 组布局和跳转检查通过。[R59 Cloud](reports/COORDINATOR-R59-CLOUD.md) 目录上传、重试、论文详情对齐和角色回归通过。论文与公共库写入在隔离环境验收。
 [R59 门户与个人存储展示](reports/COORDINATOR-R59-PORTAL.md) 已上线。四个角色账号完成 182 组页面检查，正式页已实建 CPU、启停和验证持久化。冷启动 23.77 秒，立即重启 52.42 秒，待优化。
 [R57 正式单账号](reports/COORDINATOR-R57-LIVE.md) [双节点准备](reports/COORDINATOR-R57-READY.md)后，正式 Policy、r44qaabf396 个人镜像、门户和 Coder 浏览器实建通过（24.3 秒），终端与 Jupyter 都能复用依赖，试点工作区已清理。先保留原活动模板，新上传未开放，连续重启 52.5 秒。[临时维护](reports/COORDINATOR-R57-MAINTENANCE.md) 四台原连接仍在，项目结束时执行 maintenance.py --stop 并核对四台回执。
 [R58 GPU 任务](reports/COORDINATOR-R58-LIVE.md) 已向 R44、r22a、r22b 上线。门户和新模板中的 `lab train` 可提交单卡 T4 任务，CPU 工作区可独立停机。实测撤权、超时、取消、成功与失败均回收。13 个学生工作区保持原状。
