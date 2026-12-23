@@ -25,7 +25,6 @@
     peopleNext: null,
     peopleTotal: 0,
     directoryQuery: '',
-    uploadTarget: '01-论文材料',
     exportJob: null,
     exportTimer: null,
     selected: [],
@@ -204,7 +203,18 @@
   function persistItem(item) {
     if (!item || !state.profile || !state.profile.uid) return;
     const records = readUploadRecords().filter((r) => r.id !== item.id);
-    records.push({ id: item.id, paperId: item.paperId, version: item.version, targetPath: item.targetPath, name: item.name || item.targetPath.split('/').pop(), size: item.size || (item.file && item.file.size) || 0, sha256: item.sha256 || item.expectedSha || '', uploadId: item.uploadId || item.priorUploadId || '', offset: item.offset || 0, registered: Boolean(item.registered || item.priorUploadId) });
+    records.push({
+      id: item.id,
+      paperId: item.paperId,
+      version: item.version,
+      targetPath: item.targetPath,
+      name: item.name || item.targetPath.split('/').pop(),
+      size: item.size || (item.file && item.file.size) || 0,
+      sha256: item.sha256 || item.expectedSha || '',
+      uploadId: item.uploadId || item.priorUploadId || '',
+      offset: item.offset || 0,
+      registered: Boolean(item.registered || item.priorUploadId)
+    });
     writeUploadRecords(records);
   }
   function removePersisted(id) {
@@ -351,7 +361,12 @@
     if (!papers.length) return h('div', { class: 'lp-no-match' }, '没有符合条件的论文',
       h('button', { type: 'button', class: 'lp-btn', onclick: () => { resetFilters(); render(); } }, '查看全部'));
     return h('ul', { class: 'lp-list' }, papers.map((p) => h('li', null,
-      state.capabilities.export ? h('input', { type: 'checkbox', 'aria-label': '选择 ' + (p.title || '论文'), checked: state.selected.includes(p.id) ? true : undefined, onchange: (e) => { if (e.target.checked) { if (!state.selected.includes(p.id)) state.selected.push(p.id); } else state.selected = state.selected.filter((id) => id !== p.id); render(); } }) : null,
+      state.capabilities.export ? h('input', {
+        type: 'checkbox',
+        'aria-label': '选择 ' + (p.title || '论文'),
+        checked: state.selected.includes(p.id) ? true : undefined,
+        onchange: (e) => { if (e.target.checked) { if (!state.selected.includes(p.id)) state.selected.push(p.id); } else state.selected = state.selected.filter((id) => id !== p.id); render(); }
+      }) : null,
       h('button', { type: 'button', class: 'lp-item' + (state.detail && state.detail.id === p.id ? ' lp-item-active' : ''), onclick: () => selectPaper(p.id) },
         h('span', { class: 'lp-item-title' }, p.title || '未命名论文'),
         h('span', { class: 'lp-item-meta' }, [personText(p.owner, ''), (p.publishedAt || '').slice(0, 4) || (p.year ? String(p.year) : ''), WORKFLOW[p.state] || p.state].filter(Boolean).join(' · ')),
@@ -436,8 +451,8 @@
     const buttons = [];
     if (actions && !f.isDir) buttons.push(h('button', { type: 'button', class: 'lp-btn lp-btn-small', onclick: () => openFile(p, f) }, '预览'));
     if (actions && !f.isDir) buttons.push(h('a', { class: 'lp-btn lp-btn-small', href: downloadUrl(p, f), download: (full || 'download').split('/').pop(), rel: 'noopener' }, '下载'));
-    if (actions && writable) buttons.push(h('button', { type: 'button', class: 'lp-btn lp-btn-small', onclick: () => renameFile(p, f) }, '重命名'));
-    if (actions && writable) buttons.push(h('button', { type: 'button', class: 'lp-btn lp-btn-small lp-btn-danger', onclick: () => deleteFile(p, f) }, '删除'));
+    if (actions && writable) buttons.push(h('button', { type: 'button', class: 'lp-btn lp-btn-small', onclick: () => editMaterial(p, 'rename', f) }, '移动或重命名'));
+    if (actions && writable) buttons.push(h('button', { type: 'button', class: 'lp-btn lp-btn-small lp-btn-danger', onclick: () => editMaterial(p, 'delete', f) }, '删除'));
     return h('li', { class: 'lp-file-row' + (f.isDir ? ' lp-file-dir' : '') },
       h('div', { class: 'lp-file-main' },
         h('span', { class: 'lp-file-name', title: full }, (f.isDir ? '目录：' : '') + short),
@@ -469,7 +484,15 @@
     }
     const totalEntries = groups.reduce((sum, g) => sum + g.entries.length, 0);
     const fileInput = h('input', { id: prefix + '-file-input', type: 'file', multiple: true, class: 'lp-sr-only', onchange: (e) => handleInput(e.target, false) });
-    const dirInput = h('input', { id: prefix + '-dir-input', type: 'file', multiple: true, webkitdirectory: true, directory: true, class: 'lp-sr-only', onchange: (e) => handleInput(e.target, true) });
+    const dirInput = h('input', {
+      id: prefix + '-dir-input',
+      type: 'file',
+      multiple: true,
+      webkitdirectory: true,
+      directory: true,
+      class: 'lp-sr-only',
+      onchange: (e) => handleInput(e.target, true)
+    });
     const restoreInput = h('input', { id: prefix + '-restore-input', type: 'file', class: 'lp-sr-only', onchange: (e) => handleRestoreInput(e.target) });
     const more = totalEntries > shownEntries ? h('button', { type: 'button', class: 'lp-btn lp-btn-small', onclick: () => {
       if (typeof o.onMore === 'function') o.onMore();
@@ -488,8 +511,8 @@
           h('button', { type: 'button', class: 'lp-btn', onclick: openImport }, '从网盘选取')
         ),
         fileInput, dirInput, restoreInput
-      ) : (o.readonlyMessage === null ? null : h('p', { class: 'lp-readonly' }, o.readonlyMessage || '当前状态材料只读：审核、退回待补交和已归档期间不能改写材料。已归档请先创建新版本，再补交材料。')),
-      writable ? h('div', { class: 'lp-secondary-actions' }, h('button', { type: 'button', class: 'lp-btn lp-btn-small lp-btn-quiet', onclick: createDirectory }, '新建目录')) : null,
+      ) : (o.readonlyMessage === null ? null : h('p', { class: 'lp-readonly' }, o.readonlyMessage || '当前版本只读。')),
+      writable ? h('div', { class: 'lp-secondary-actions' }, h('button', { type: 'button', class: 'lp-btn lp-btn-small lp-btn-quiet', onclick: () => editMaterial(p, 'mkdir') }, '新建目录')) : null,
       pending.length ? h('div', { class: 'lp-banner lp-banner-warn', role: 'alert' }, submitBlocker(p)) : null,
       pending.length ? h('ul', { class: 'lp-uploads' }, pending.map((u) => h('li', null,
         h('span', { class: 'lp-upload-path', title: u.targetPath }, shortUploadPath(u.targetPath) + ' · ' + uploadLabel(u) + (u.phase === 'failed' && u.registered ? ' · 已登记服务端，将取消服务端上传后放弃' : '')),
@@ -650,7 +673,14 @@
       const created = await api('/exports', { method: 'POST', body });
       const id = created.id || created.exportId;
       if (!id) throw new Error('导出任务缺少编号');
-      state.exportJob = { id, state: created.state || created.status || 'queued', count: created.count, processed: created.processed || 0, downloadUrl: created.downloadUrl || '', message: created.message || '' };
+      state.exportJob = {
+        id,
+        state: created.state || created.status || 'queued',
+        count: created.count,
+        processed: created.processed || 0,
+        downloadUrl: created.downloadUrl || '',
+        message: created.message || ''
+      };
       render();
       if (['done', 'failed'].includes(state.exportJob.state)) return;
       state.exportTimer = setTimeout(() => { void pollExport(id); }, 1000);
@@ -886,9 +916,34 @@
   }
 
   function wizardFields(p) {
-    if (!p) return { title: '', authors: state.profile ? personText(state.profile, '') : '', publicationStatus: 'planned', advisorUid: state.advisors.length === 1 ? state.advisors[0].uid : '', year: String(new Date().getFullYear()), publishedAt: '', venue: '', doi: '', project: '', notes: '' };
+    if (!p) return {
+      title: '',
+      authors: state.profile ? personText(state.profile, '') : '',
+      publicationStatus: 'planned',
+      advisorUid: state.advisors.length === 1 ? state.advisors[0].uid : '',
+      year: String(new Date().getFullYear()),
+      publishedAt: '',
+      venue: '',
+      doi: '',
+      project: '',
+      notes: ''
+    };
     const parsed = parseReasons(p.missingReasons || []);
-    return { title: p.title || '', authors: (p.authors || []).join('，'), publicationStatus: p.publicationStatus || 'planned', advisorUid: p.advisor && p.advisor.uid || '', year: String(p.year || (p.publishedAt ? p.publishedAt.slice(0, 4) : new Date().getFullYear())), publishedAt: (p.publishedAt || '').slice(0, 10), venue: p.venue || '', doi: p.doi || '', project: p.project || '', notes: p.notes || '', missingData: parsed.data, missingCode: parsed.code, otherReasons: parsed.others };
+    return {
+      title: p.title || '',
+      authors: (p.authors || []).join('，'),
+      publicationStatus: p.publicationStatus || 'planned',
+      advisorUid: p.advisor && p.advisor.uid || '',
+      year: String(p.year || (p.publishedAt ? p.publishedAt.slice(0, 4) : new Date().getFullYear())),
+      publishedAt: (p.publishedAt || '').slice(0, 10),
+      venue: p.venue || '',
+      doi: p.doi || '',
+      project: p.project || '',
+      notes: p.notes || '',
+      missingData: parsed.data,
+      missingCode: parsed.code,
+      otherReasons: parsed.others
+    };
   }
 
   function ensureDialogHost() {
@@ -920,6 +975,7 @@
   function closeDialog(force) {
     const dialog = document.getElementById('lab-papers-dialog');
     const kind = state.dialogKind;
+    if (!force && dialog?.getAttribute('aria-busy') === 'true') return false;
     if (kind === 'wizard' && state.wizard && state.wizard.busy && !force) return false;
     if (kind === 'wizard' && !force && state.wizard && state.wizard.dirty) {
       if (!window.confirm('还有未保存的内容，确定关闭？草稿中已保存的材料不会丢失。')) return false;
@@ -961,7 +1017,18 @@
     const existing = Boolean(paper);
     if (existing) { state.detail = paper; hydrateUploads(paper); }
     const fields = wizardFields(paper);
-    state.wizard = { paperId: paper ? paper.id : null, revision: paper ? paper.revision : 0, version: paper ? (paper.version || 1) : 1, ownCount: 0, ownInFlight: 0, reconcilePromise: null, conflict: false, step: step || 1, data: fields, missingData: fields.missingData || '', missingCode: fields.missingCode || '', otherReasons: fields.otherReasons || [], dirty: false, busy: false, error: '', saveState: paper ? 'saved' : 'unsaved', saveError: '', category: state.uploadTarget || '01-论文材料', fileLimit: 50, confirmLimit: 5 };
+    state.wizard = {
+      paperId: paper ? paper.id : null,
+      revision: paper ? paper.revision : 0,
+      version: paper ? (paper.version || 1) : 1,
+      ownCount: 0, ownInFlight: 0, reconcilePromise: null, conflict: false,
+      step: step || 1, data: fields,
+      missingData: fields.missingData || '', missingCode: fields.missingCode || '',
+      otherReasons: fields.otherReasons || [],
+      dirty: false, busy: false, error: '',
+      saveState: paper ? 'saved' : 'unsaved', saveError: '',
+      target: TEMPLATE_FOLDERS[0], fileLimit: 50, confirmLimit: 5,
+    };
     state.dialogKind = 'wizard';
     showWizardDialog();
   }
@@ -971,7 +1038,19 @@
   function wizardPayload(w) {
     const authors = String(w.data.authors || '').split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean);
     const year = Number(w.data.year) || (w.data.publishedAt ? Number(String(w.data.publishedAt).slice(0, 4)) : new Date().getFullYear());
-    return { title: String(w.data.title || '').trim(), authors, advisorUid: String(w.data.advisorUid || ''), publicationStatus: String(w.data.publicationStatus || 'planned'), year, publishedAt: String(w.data.publishedAt || '') || null, venue: String(w.data.venue || ''), doi: String(w.data.doi || ''), project: String(w.data.project || ''), notes: String(w.data.notes || ''), missingReasons: buildReasons(w) };
+    return {
+      title: String(w.data.title || '').trim(),
+      authors,
+      advisorUid: String(w.data.advisorUid || ''),
+      publicationStatus: String(w.data.publicationStatus || 'planned'),
+      year,
+      publishedAt: String(w.data.publishedAt || '') || null,
+      venue: String(w.data.venue || ''),
+      doi: String(w.data.doi || ''),
+      project: String(w.data.project || ''),
+      notes: String(w.data.notes || ''),
+      missingReasons: buildReasons(w)
+    };
   }
 
   function clearWizardError(w) {
@@ -1131,7 +1210,11 @@
     if (w.step === 1) {
       body.append(wizardBasicNode(w, w.paperId ? state.detail : null));
       note = '下一步会保存草稿。';
-      buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => closeDialog() }, '取消'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict), onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextBasic, 'aria-label': '下一步，上传材料' }, '下一步')];
+      buttons = [
+        h('button', { type: 'button', class: 'lp-btn', disabled: w.busy, onclick: () => closeDialog() }, '取消'),
+        h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict), onclick: () => saveDraftNow(false) }, '保存草稿'),
+        h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextBasic, 'aria-label': '下一步，上传材料' }, '下一步')
+      ];
     } else {
       const p = state.detail;
       if (!p) { body.append(h('div', { class: 'lp-banner lp-banner-error' }, '草稿尚未创建，请返回第一步。')); }
@@ -1139,7 +1222,20 @@
         body.append(wizardMaterialsNode(w, p));
         note = '论文材料不会发布到公共库。';
         const waiting = pendingUploads(p).length > 0;
-        buttons = [h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || waiting, onclick: () => { if (w.busy || pendingUploads(state.detail).length) return; readMaterialsFields(w); w.step = 1; w.error = ''; renderWizard(); } }, '上一步'), h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict) || wizardUploadInfo(p).active.length > 0, onclick: () => saveDraftNow(false) }, '保存草稿'), h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextMaterials, 'aria-label': '下一步，核对材料' }, '下一步')];
+        buttons = [
+          h('button', {
+            type: 'button', class: 'lp-btn', disabled: w.busy || waiting,
+            onclick: () => {
+              if (w.busy || pendingUploads(state.detail).length) return;
+              readMaterialsFields(w);
+              w.step = 1;
+              w.error = '';
+              renderWizard();
+            }
+          }, '上一步'),
+          h('button', { type: 'button', class: 'lp-btn', disabled: w.busy || Boolean(w.conflict) || wizardUploadInfo(p).active.length > 0, onclick: () => saveDraftNow(false) }, '保存草稿'),
+          h('button', { type: 'button', class: 'lp-btn lp-btn-primary', disabled: w.busy || Boolean(w.conflict), onclick: nextMaterials, 'aria-label': '下一步，核对材料' }, '下一步')
+        ];
       } else {
         body.append(wizardConfirmNode(w, p));
         note = '审核前可撤回修改，通过后只读。';
@@ -1169,9 +1265,64 @@
 
   function categoryFiles(p, category) { return (p.files || []).filter((f) => !f.isDir && String(f.path || '').startsWith(category + '/')); }
 
+  // File pickers, local uploads and folder creation share one destination per draft.
+  function uploadTarget(p) {
+    return wizardForPaper(p)?.target || TEMPLATE_FOLDERS[0];
+  }
+
+  function materialDestination(p, target, onChange, moving, labelText) {
+    const folders = new Set(TEMPLATE_FOLDERS);
+    const counts = new Map();
+    for (const file of p.files || []) {
+      const path = file.path;
+      if (!path) continue;
+      const top = path.split('/')[0];
+      if (!file.isDir) counts.set(top, (counts.get(top) || 0) + 1);
+      if (moving?.isDir && (path === moving.path || path.startsWith(moving.path + '/'))) continue;
+      // A dropped folder may have child files without a separate directory entry.
+      const parts = path.split('/');
+      if (!file.isDir) parts.pop();
+      for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join('/'));
+    }
+
+    const category = h('select', { name: 'category' });
+    const subdir = h('select', { name: 'folder' });
+    const location = h('label', { class: 'lp-field' }, h('span', null, '子目录'), subdir);
+    const top = target.split('/')[0];
+    const categories = TEMPLATE_FOLDERS.slice();
+    // Older records occasionally hold a file outside the eight categories.
+    if (!categories.includes(top)) categories.push('');
+    for (const dir of categories) {
+      const name = dir ? CATEGORY_LABELS[dir] : '其他';
+      const count = !moving && labelText ? '（' + (counts.get(dir) || 0) + '）' : '';
+      category.append(h('option', { value: dir }, name + count));
+    }
+    category.value = TEMPLATE_FOLDERS.includes(top) ? top : '';
+
+    function populate(preferred) {
+      const base = category.value;
+      const options = [...folders].filter(path => base
+        ? path.startsWith(base + '/')
+        : !TEMPLATE_FOLDERS.includes(path.split('/')[0]));
+      subdir.replaceChildren(h('option', { value: base }, '当前分类下'));
+      for (const path of options.sort((a, b) => a.localeCompare(b, 'zh-CN'))) {
+        subdir.append(h('option', { value: path }, relativeFilePath(path, base)));
+      }
+      location.hidden = options.length === 0;
+      subdir.value = options.includes(preferred) ? preferred : base;
+      onChange(subdir.value);
+    }
+
+    category.addEventListener('change', () => populate(category.value));
+    subdir.addEventListener('change', () => onChange(subdir.value));
+    populate(target);
+    return h('div', { class: 'lp-category-head' },
+      h('label', { class: 'lp-field' }, h('span', null, labelText || '材料类别'), category),
+      location
+    );
+  }
+
   function wizardMaterialsNode(w, p) {
-    const category = w.category || '01-论文材料';
-    const categoryOptions = TEMPLATE_FOLDERS.map((folder) => { const o = h('option', { value: folder }, CATEGORY_LABELS[folder] + '（' + (p.files || []).filter((f) => !f.isDir && String(f.path || '').startsWith(folder + '/')).length + '）'); o.selected = category === folder; return o; });
     const dataFiles = categoryFiles(p, '02-原始数据'); const codeFiles = categoryFiles(p, '04-实验代码');
     const allFiles = (p.files || []).filter((f) => !f.isDir);
     const allBytes = allFiles.reduce((sum, f) => sum + Number(f.size || 0), 0);
@@ -1184,9 +1335,7 @@
     );
     return h('div', null,
       h('div', { class: 'lp-wizard-context' }, h('h3', null, p.title || '未命名论文'), h('span', { class: 'lp-meta lp-wizard-revision' }, '版本 ' + (w.version || 1) + ' · 修订 ' + w.revision)),
-      h('div', { class: 'lp-category-head' },
-        h('label', { class: 'lp-field' }, h('span', null, '材料类别（上传到）'), h('select', { onchange: (e) => { readMaterialsFields(w); w.category = e.target.value; state.uploadTarget = e.target.value; renderWizard(); } }, categoryOptions))
-      ),
+      materialDestination(p, w.target, value => { w.target = value; }, null, '材料类别（上传到）'),
       h('div', { class: 'lp-materials-head' }, h('h3', null, '已添加'), h('span', { class: 'lp-meta' }, '共 ' + allFiles.length + ' 个文件' + (allFiles.length ? ' · ' + fileSize(allBytes) : ''))),
       filesSection(p, true, { prefix: 'lpw', showTitle: false, limit: w.fileLimit || 50, onMore: () => { w.fileLimit = Number(w.fileLimit || 50) + 50; renderWizard(); } }),
       reasonNode
@@ -1215,7 +1364,14 @@
         ),
         h('div', { class: 'lp-confirm-block' },
           h('h4', null, '材料清单'),
-          filesSection(p, false, { prefix: 'lpc', showTitle: false, actions: false, readonlyMessage: null, limit: w.confirmLimit || 5, onMore: () => { w.confirmLimit = Number(w.confirmLimit || 5) + 20; renderWizard(); } })
+          filesSection(p, false, {
+            prefix: 'lpc',
+            showTitle: false,
+            actions: false,
+            readonlyMessage: null,
+            limit: w.confirmLimit || 5,
+            onMore: () => { w.confirmLimit = Number(w.confirmLimit || 5) + 20; renderWizard(); }
+          })
         ),
         reasonBoxes.length ? h('div', { class: 'lp-confirm-block' }, h('h4', null, '缺项说明'), reasonBoxes) : null
       )
@@ -1458,22 +1614,87 @@
     window.open(url, '_blank', 'noopener');
   }
 
-  async function createDirectory() {
-    const p = state.detail; if (!p || !canWrite(p)) { setError('当前状态材料只读'); return; }
-    const path = window.prompt('新目录名称（可包含父目录）'); if (!path) return;
-    try { await runOwnFileMutation(p, () => api('/papers/' + p.id + '/files/mkdir', { method: 'POST', body: { path } })); } catch (e) { setError(e.message); }
-  }
+  function editMaterial(p, action, item) {
+    if (!canWrite(p)) { setError('当前材料只读'); return; }
+    const wizard = wizardForPaper(p);
+    if (wizard) readMaterialsFields(wizard);
+    const deleting = action === 'delete';
+    const kind = !item || item.isDir ? '目录' : '文件';
+    const title = deleting ? '删除' + kind : item ? '移动或重命名' : '新建目录';
+    const original = item ? item.path : '';
+    const parts = original.split('/');
+    const basename = parts.pop();
+    let target = item ? parts.join('/') : uploadTarget(p);
+    const name = h('input', { type: 'text', name: 'name', value: basename, required: true, autocomplete: 'off' });
+    const message = h('div', { class: 'lp-banner lp-banner-error', role: 'alert', hidden: true });
+    const cancel = h('button', { type: 'button', class: 'lp-btn', onclick: () => closeDialog() }, '取消');
+    const submit = h('button', {
+      type: 'submit', class: 'lp-btn ' + (deleting ? 'lp-btn-danger' : 'lp-btn-primary')
+    }, deleting ? '删除' : item ? '保存' : '创建');
+    const form = h('form', { class: 'lp-form' },
+      deleting ? h('p', { class: 'lp-remove-path' }, shortUploadPath(original)) : [
+        h('label', { class: 'lp-field' }, h('span', null, kind + '名'), name),
+        materialDestination(p, target, value => { target = value; }, item)
+      ],
+      message,
+      h('div', { class: 'lp-dialog-actions' }, cancel, submit)
+    );
+    const dialog = openDialog(title, form, { class: 'lp-material-editor' });
+    const close = dialog.querySelector('.lp-dialog-close');
+    dialog.setAttribute('aria-label', title);
+    if (deleting) cancel.focus();
+    else {
+      name.focus();
+      const dot = basename.lastIndexOf('.');
+      name.setSelectionRange(0, item && !item.isDir && dot > 0 ? dot : basename.length);
+    }
 
-  async function renameFile(p, f) {
-    if (!canWrite(p)) { setError('当前状态材料只读'); return; }
-    const path = window.prompt('新路径', f.path || ''); if (!path || path === f.path) return;
-    try { await runOwnFileMutation(p, () => api('/papers/' + p.id + '/files/rename', { method: 'POST', body: { fileId: f.fileId, path } })); } catch (e) { setError(e.message); }
-  }
+    function error(text) {
+      message.textContent = text;
+      message.hidden = false;
+    }
 
-  async function deleteFile(p, f) {
-    if (!canWrite(p)) { setError('当前状态材料只读'); return; }
-    if (!window.confirm('删除文件：' + (f.path || ''))) return;
-    try { await runOwnFileMutation(p, () => api('/papers/' + p.id + '/files/delete', { method: 'POST', body: { fileId: f.fileId } })); } catch (e) { setError(e.message); }
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const value = name.value.trim();
+      const path = target ? target + '/' + value : value;
+      if (!deleting) {
+        if (!value || value.includes('/') || value.includes('..') || value === '.') {
+          error('请填写单个名称，位置可在下方选择。');
+          name.focus();
+          return;
+        }
+        if (path === original) { closeDialog(); return; }
+      }
+
+      const body = item ? { fileId: item.fileId } : {};
+      if (!deleting) body.path = path;
+      if (item?.isDir && pendingUploads(p).some(upload => upload.targetPath?.startsWith(original + '/'))) {
+        error('目录中还有未完成的上传，请先完成或取消上传。');
+        return;
+      }
+      const routes = { mkdir: '/files/mkdir', rename: '/files/rename', delete: '/files/delete' };
+      const activeTarget = uploadTarget(p);
+      close.disabled = cancel.disabled = submit.disabled = true;
+      message.hidden = true;
+      dialog.setAttribute('aria-busy', 'true');
+      try {
+        await runOwnFileMutation(p, () => api('/papers/' + p.id + routes[action], { method: 'POST', body }));
+        if (wizard && wizard === state.wizard) {
+          if (!item) wizard.target = path;
+          else if (item.isDir && (activeTarget === original || activeTarget.startsWith(original + '/'))) {
+            wizard.target = deleting ? target : path + activeTarget.slice(original.length);
+          }
+        }
+        if (dialog.isConnected) closeDialog(true);
+      } catch (err) {
+        error(err.message);
+      } finally {
+        close.disabled = cancel.disabled = submit.disabled = false;
+        dialog.removeAttribute('aria-busy');
+      }
+    });
   }
 
   function davUrl(path) {
@@ -1493,7 +1714,7 @@
     let rel = entry.path;
     if (rel === root) rel = '';
     else if (rel.startsWith(root + '/')) rel = rel.slice(root.length + 1);
-    return state.uploadTarget + (rel ? '/' + rel : '/' + (entry.name || 'imported'));
+    return uploadTarget(state.detail) + (rel ? '/' + rel : '/' + (entry.name || 'imported'));
   }
 
   function davParse(xml, path) {
@@ -1520,7 +1741,12 @@
 
   async function davList(path) {
     const body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:getcontentlength/><oc:fileid/></d:prop></d:propfind>';
-    const res = await fetch(davUrl(path), { method: 'PROPFIND', credentials: 'same-origin', headers: { Depth: '1', 'Content-Type': 'application/xml', ...(requestToken ? { requesttoken: requestToken } : {}) }, body });
+    const res = await fetch(davUrl(path), {
+      method: 'PROPFIND',
+      credentials: 'same-origin',
+      headers: { Depth: '1', 'Content-Type': 'application/xml', ...(requestToken ? { requesttoken: requestToken } : {}) },
+      body
+    });
     if (!res.ok) throw new Error('无法读取目录（' + res.status + '），请确认已登录且有权限');
     const xml = new DOMParser().parseFromString(await res.text(), 'application/xml');
     return davParse(xml, path);
@@ -1685,13 +1911,33 @@
   function enqueueUploads(entries) {
     const p = state.detail; if (!p || !entries.length) return;
     if (!canWrite(p)) { setError('当前状态材料只读'); return; }
-    const targetDir = state.uploadTarget;
+    const targetDir = uploadTarget(p);
     const queue = currentUploads(p);
     const items = entries.map((entry) => {
       const name = (entry.file && entry.file.name) || (entry.path || 'upload').split('/').pop();
       const relative = entry.path || name;
       const targetPath = targetDir && !relative.startsWith(targetDir + '/') ? targetDir + '/' + relative : relative;
-      return { id: uploadId(), paperId: p.id, version: p.version || 1, targetPath, name, size: (entry.file && entry.file.size) || 0, file: entry.file, phase: 'queued', status: '排队中', registered: false, uploadId: null, priorUploadId: null, chunkSize: null, offset: 0, sha256: null, expectedSha: null, error: '', abandoned: false, needsFile: false };
+      return {
+        id: uploadId(),
+        paperId: p.id,
+        version: p.version || 1,
+        targetPath,
+        name,
+        size: (entry.file && entry.file.size) || 0,
+        file: entry.file,
+        phase: 'queued',
+        status: '排队中',
+        registered: false,
+        uploadId: null,
+        priorUploadId: null,
+        chunkSize: null,
+        offset: 0,
+        sha256: null,
+        expectedSha: null,
+        error: '',
+        abandoned: false,
+        needsFile: false
+      };
     });
     queue.push(...items);
     for (const item of items) persistItem(item);
@@ -1705,7 +1951,26 @@
     for (const record of recordsFor(p)) {
       if (queue.some((x) => x.id === record.id)) continue;
       if (fileInPaper(p, { targetPath: record.targetPath, size: record.size, sha256: record.sha256, expectedSha: record.sha256 })) { removePersisted(record.id); continue; }
-      queue.push({ id: record.id, paperId: p.id, version: p.version || 1, targetPath: record.targetPath, name: record.name || record.targetPath.split('/').pop(), size: Number(record.size || 0), sha256: record.sha256 || null, expectedSha: record.sha256 || null, uploadId: null, priorUploadId: record.uploadId || null, offset: Number(record.offset || 0), registered: Boolean(record.uploadId), phase: 'needs-file', status: record.uploadId ? '待恢复：已登记服务端，请重新选择同一文件以续传' : '待恢复：请重新选择同一文件', file: null, needsFile: true, error: '', abandoned: false });
+      queue.push({
+        id: record.id,
+        paperId: p.id,
+        version: p.version || 1,
+        targetPath: record.targetPath,
+        name: record.name || record.targetPath.split('/').pop(),
+        size: Number(record.size || 0),
+        sha256: record.sha256 || null,
+        expectedSha: record.sha256 || null,
+        uploadId: null,
+        priorUploadId: record.uploadId || null,
+        offset: Number(record.offset || 0),
+        registered: Boolean(record.uploadId),
+        phase: 'needs-file',
+        status: record.uploadId ? '待恢复：已登记服务端，请重新选择同一文件以续传' : '待恢复：请重新选择同一文件',
+        file: null,
+        needsFile: true,
+        error: '',
+        abandoned: false
+      });
     }
   }
 
@@ -1855,7 +2120,12 @@
   function peopleNode() {
     const search = h('div', { class: 'lp-filters' },
       h('label', { class: 'lp-field lp-field-inline' }, h('span', null, '搜索姓名或登录名'),
-        h('input', { type: 'search', value: state.directoryQuery, onkeydown: (e) => { if (e.key === 'Enter') { state.directoryQuery = e.target.value; loadPeople(); } }, onchange: (e) => { state.directoryQuery = e.target.value; loadPeople(); } })
+        h('input', {
+          type: 'search',
+          value: state.directoryQuery,
+          onkeydown: (e) => { if (e.key === 'Enter') { state.directoryQuery = e.target.value; loadPeople(); } },
+          onchange: (e) => { state.directoryQuery = e.target.value; loadPeople(); }
+        })
       ),
       h('button', { type: 'button', class: 'lp-btn', onclick: () => loadPeople() }, '筛选'),
       h('span', { class: 'lp-count' }, '共 ' + (state.peopleTotal || state.people.length) + ' 个账号')

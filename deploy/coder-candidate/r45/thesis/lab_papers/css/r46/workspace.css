@@ -347,7 +347,14 @@
 .lp-dialog-host .lp-advisor-single { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; border-radius: var(--border-radius, 8px); background: var(--color-primary-element-light, var(--color-background-hover)); color: var(--color-main-text); }
 .lp-dialog-host .lp-avatar { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--color-primary); color: var(--color-primary-text); font-size: 0.8rem; font-weight: 600; }
 .lp-dialog-host .lp-category-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.lp-dialog-host .lp-category-head .lp-field { flex: 1 1 280px; }
+.lp-dialog-host .lp-category-head .lp-field { flex: 1 1 260px; min-width: 0; }
+.lp-dialog-host .lp-category-head .lp-field[hidden],
+.lp-dialog-host .lp-material-editor [hidden] { display: none; }
+.lp-dialog-host .lp-category-head select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.lp-dialog-host .lp-dialog.lp-material-editor { max-width: min(444px, calc(100vw - 28px)); }
+.lp-dialog-host .lp-material-editor .lp-remove-path { margin: 0; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-material-editor .lp-dialog-actions { gap: 10px; margin-top: 6px; }
+.lp-dialog-host .lp-material-editor .lp-dialog-actions .lp-btn { min-width: 88px; border-radius: var(--border-radius-pill, 100px); }
 .lp-dialog-host .lp-category-summary { color: var(--color-text-maxcontrast); font-size: 0.86rem; margin: 6px 0 0; }
 .lp-dialog-host .lp-confirm-block { border-top: 1px solid var(--color-border); margin-top: 14px; padding-top: 14px; }
 .lp-dialog-host .lp-confirm-block h4 { margin: 0 0 8px; font-size: 1rem; }

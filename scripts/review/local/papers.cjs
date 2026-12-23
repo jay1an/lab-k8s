@@ -30,6 +30,50 @@ async function checkLabels(page, selector, count) {
   assert.ok(pairs.length === count && pairs.every(Boolean), 'label alignment in ' + selector + ' at ' + page.viewportSize().width)
 }
 
+async function createDestination(page, dialog, width) {
+  const category = dialog.locator('select[name=category]')
+  assert.equal(await category.inputValue(), '01-论文材料')
+  await dialog.locator('#lp-missing-data').fill('理论研究，无实验数据')
+  await dialog.getByRole('button', { name: '新建目录', exact: true }).click()
+  await dialog.getByLabel('目录名').fill('第一轮实验')
+  await screenshot(page, 'folder', width)
+  await dialog.getByRole('button', { name: '创建', exact: true }).click()
+  await dialog.getByRole('heading', { name: '上传论文材料' }).waitFor()
+  assert.equal(await dialog.locator('select[name=folder]').inputValue(), '01-论文材料/第一轮实验')
+  assert.equal(await dialog.locator('#lp-missing-data').inputValue(), '理论研究，无实验数据')
+}
+
+async function moveAttachment(page, dialog, width, attachment) {
+  const folder = dialog.locator('.lp-file-dir').filter({ hasText: '第一轮实验' })
+  const document = dialog.locator('.lp-file-row:not(.lp-file-dir)').filter({ hasText: attachment })
+  await document.getByText('第一轮实验/' + attachment, { exact: true }).waitFor()
+  await screenshot(page, 'contents', width)
+  await folder.getByRole('button', { name: '移动或重命名' }).click()
+  await dialog.getByLabel('目录名').fill('投稿初稿')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await document.getByText('投稿初稿/' + attachment, { exact: true }).waitFor()
+  await dialog.locator('.lp-file-dir').filter({ hasText: '投稿初稿' })
+    .getByRole('button', { name: '删除', exact: true }).click()
+  await dialog.getByRole('button', { name: '删除', exact: true }).click()
+  await dialog.getByRole('alert').filter({ hasText: '目录中还有材料' }).waitFor()
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await document.getByRole('button', { name: '移动或重命名' }).click()
+  assert.equal(await dialog.getByLabel('文件名').inputValue(), attachment)
+  await screenshot(page, 'move', width)
+  await dialog.locator('select[name=folder]').selectOption('01-论文材料')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await document.getByText(attachment, { exact: true }).waitFor()
+
+  const empty = dialog.locator('.lp-file-dir').filter({ hasText: '投稿初稿' })
+  await empty.getByRole('button', { name: '删除', exact: true }).click()
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await empty.getByRole('button', { name: '删除', exact: true }).click()
+  await dialog.getByRole('button', { name: '删除', exact: true }).click()
+  await dialog.getByRole('heading', { name: '上传论文材料' }).waitFor()
+  assert.equal(await empty.count(), 0)
+  assert.equal(await dialog.locator('#lp-missing-data').inputValue(), '理论研究，无实验数据')
+}
+
 async function visit(browser, width, colorScheme) {
   const mobile = width < 600
   const context = await browser.newContext({
@@ -66,11 +110,13 @@ async function visit(browser, width, colorScheme) {
     await dialog.getByRole('button', { name: '下一步，上传材料' }).click()
     await dialog.getByRole('heading', { name: '上传论文材料' }).waitFor()
     await screenshot(page, 'upload', width)
+    await createDestination(page, dialog, width)
     const chooser = page.waitForEvent('filechooser')
     await dialog.getByRole('button', { name: '选择文件', exact: true }).click()
     const attachment = '会议论文初稿.txt'
     await (await chooser).setFiles({ name: attachment, mimeType: 'text/plain', buffer: Buffer.from(title) })
     await dialog.locator('.lp-files li', { hasText: attachment }).last().waitFor()
+    await moveAttachment(page, dialog, width, attachment)
     await dialog.locator('#lp-missing-data').fill('理论研究，无实验数据')
     await dialog.locator('#lp-missing-code').fill('理论推导，无需代码')
     await dialog.getByRole('button', { name: '下一步，核对材料' }).click()
@@ -90,7 +136,7 @@ async function visit(browser, width, colorScheme) {
     const item = page.locator('.lp-item').filter({ hasText: title })
     await item.filter({ hasText: '草稿' }).click()
     await page.locator('.lp-detail .lp-files li', { hasText: attachment }).last().waitFor()
-    console.log('PASS Nextcloud student ' + width + ' ' + colorScheme + ', aligned fields, draft, submit, withdraw and reload')
+    console.log('PASS Nextcloud student ' + width + ' ' + colorScheme + ', aligned fields, folder, move, draft, submit, withdraw and reload')
   } finally {
     await context.close()
   }
