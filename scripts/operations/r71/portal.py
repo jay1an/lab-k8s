@@ -35,13 +35,15 @@ def browser(user, pages, *, preview=False):
            '--strict', '--no-screens', '--label', 'r71-verify-' + user]
     if preview:
         cmd.extend(['--preview', DIST])
+    if 'example' in pages.split():
+        cmd.extend(['--example-revision', REVISION])
     if user == 'admin':
         cmd.append('--dark')
     subprocess.run(cmd, cwd=ROOT, check=True, timeout=230)
 
 
 def verify_routes(*, preview=False):
-    browser('qa', 'home new training nested submit draft taskapply env storage', preview=preview)
+    browser('qa', 'home new training nested submit draft taskapply env storage example', preview=preview)
     browser('admin', 'users versions', preview=preview)
 
 
