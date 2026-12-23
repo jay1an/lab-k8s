@@ -1,0 +1,54 @@
+#lab-picker {
+  --line: var(--color-border, #dae1e7);
+  --muted: var(--color-text-maxcontrast, #586779);
+  --brand: var(--color-primary-element, #00679d);
+  --hover: var(--color-background-hover, #eef4f8);
+  background: var(--color-main-background, #fff);
+  color: var(--color-main-text, #20242a);
+  border-radius: var(--border-radius-large, 12px);
+  width: 100%;
+  height: calc(100dvh - var(--header-height, 50px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#lab-picker * { box-sizing: border-box; }
+#lab-picker [hidden] { display: none; }
+#lab-picker .pick-body { margin: 0 auto; padding: 32px; max-width: 840px; }
+#lab-picker :is(header, footer, .pick-row, .pick-tools, nav) {
+  display: flex; align-items: center; gap: 8px;
+}
+#lab-picker :is(header, footer, .pick-row) { justify-content: space-between; }
+#lab-picker h2 { padding: 0; margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
+#lab-picker .pick-tools { margin-top: 24px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+#lab-picker nav { flex: 1; flex-wrap: wrap; min-width: 0; gap: 4px; color: var(--muted); }
+#lab-picker :is(input, button, a) {
+  background: var(--hover); color: inherit; margin: 0; min-width: 0; max-width: 100%; min-height: 40px;
+  font: inherit; font-weight: 500; line-height: 1.4; padding: 8px 16px; border: 0;
+  border-radius: var(--border-radius-pill, 100px); display: inline-flex; align-items: center;
+  justify-content: center; gap: 12px; cursor: pointer; overflow-wrap: anywhere;
+}
+#lab-picker input { width: 200px; cursor: text; }
+#lab-picker :is(button, input, a):focus-visible { outline: solid 2px var(--brand); outline-offset: 2px; }
+#lab-picker :is(button:not(:disabled), a):hover { box-shadow: inset 0 0 0 1px currentColor; }
+#lab-picker svg { width: 20px; height: 20px; stroke-width: 1.8; fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; flex: none; }
+#lab-picker nav button, #lab-picker #pick-reload { padding: 8px; background: none; }
+#lab-picker nav button[aria-current] { color: var(--color-main-text); font-weight: 600; }
+#lab-picker .pick-row { min-height: 60px; border-bottom: 1px solid var(--line); padding: 4px; }
+#lab-picker .pick-row:hover { background: var(--hover); }
+#lab-picker button.pick-open { text-align: start; justify-content: flex-start; flex: 1; background: none; padding: 12px 8px; border-radius: 8px; }
+#lab-picker button.pick-open:hover { box-shadow: none; }
+#lab-picker .pick-open svg { color: var(--brand); }
+#lab-picker .pick-row span { color: var(--muted); font-size: 24px; padding: 0 12px; }
+#lab-picker .pick-use { flex: none; }
+#lab-picker .primary { color: var(--color-primary-element-text, white); background: var(--brand); }
+#lab-picker button:disabled { cursor: default; opacity: .55; }
+#lab-picker #pick-state { color: var(--muted); line-height: 1.6; min-height: 24px; margin: 16px 0; overflow-wrap: anywhere; }
+#lab-picker footer { background: var(--color-main-background); position: sticky; bottom: 0; padding: 16px 0; }
+#lab-picker #pick-more { margin-top: 16px; }
+@media (max-width: 600px) {
+  #lab-picker .pick-body { padding: 16px; }
+  #lab-picker .pick-tools { margin-top: 12px; flex-wrap: wrap; }
+  #lab-picker input { width: 100%; }
+  #lab-picker h2 { font-size: 20px; }
+  #lab-picker footer :is(button, a) { padding-inline: 12px; }
+}
