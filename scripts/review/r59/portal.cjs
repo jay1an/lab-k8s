@@ -37,9 +37,9 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
@@ -83,6 +83,21 @@ async function run(){
           assert.equal(await page.getByRole('button',{name:'撤回申请'}).count(),0)
           assert.equal(await page.locator('.activity-detail details[open]').count(),0)
           console.log('PASS '+key+' historical approval and expired grant')
+        }
+        if(key==='adjust'){
+          const quantity=page.getByLabel('整卡数量')
+          await quantity.waitFor()
+          assert.equal(await quantity.inputValue(),'1')
+          await page.getByRole('button',{name:'增加一张'}).click()
+          assert.equal(await quantity.inputValue(),'2')
+          await page.getByRole('button',{name:'12 小时',exact:true}).click()
+          await page.locator('form footer').getByText('额外 2 张 · 12 小时').waitFor()
+          assert.equal(await page.getByRole('button',{name:'提交申请'}).count(),1)
+        }
+        if(key==='cpurequest'){
+          await page.getByText('CPU 池无需审批').waitFor()
+          assert.equal(await page.getByRole('button',{name:'提交申请'}).count(),0)
+          assert.equal(await page.getByRole('link',{name:'创建工作区',exact:true}).getAttribute('href'),'/lab/workspaces/new?pool=cpu')
         }
         if(key==='device') {
           const cards=page.locator('.machine-list article')

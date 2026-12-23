@@ -1,0 +1,32 @@
+.setup.application { max-width:760px; }
+.application fieldset { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; min-width:0; padding:0; margin:0; border:none; }
+.application-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:16px; }
+.application-pair:empty { display:none; }
+.application-hours { display:flex; gap:12px; align-items:center; }
+.application-hours input { flex:0 0 96px; width:96px; text-align:center; }
+.application-hours > div { display:flex; gap:4px; flex-wrap:wrap; }
+.application-hours button { color:var(--secondary); background:none; border:1px solid transparent; padding:8px 12px; font:inherit; font-size:14px; border-radius:8px; min-height:40px; cursor:pointer; }
+.application-hours button:hover { background:var(--surface-soft); }
+.application-hours button[aria-pressed=true] { background:var(--accent-weak); color:var(--accent); border-color:currentColor; }
+.card-quantity { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:8px; }
+.card-quantity .btn { border:1px solid var(--border); padding:0; }
+.card-quantity input { text-align:center; appearance:textfield; }
+.card-quantity input::-webkit-inner-spin-button, .card-quantity input::-webkit-outer-spin-button { appearance:none; margin:0; }
+.application :is(input,textarea)[aria-invalid=true] { border-color:var(--danger); }
+.application textarea { resize:vertical; padding:12px; line-height:1.65; }
+.application-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; border-top:1px solid var(--border); padding-top:16px; }
+.application-actions > span { font-size:14px; font-weight:500; margin-inline-end:auto; }
+.application-purpose { white-space:pre-wrap; margin-block:16px 0; }
+.application .allocation-table { font-size:14px; width:100%; border-collapse:collapse; }
+.application .allocation-table caption { text-align:left; font-weight:500; margin-bottom:12px; }
+.application .allocation-table :is(th,td) { text-align:end; padding:8px; white-space:normal; font-variant-numeric:tabular-nums; }
+.application .allocation-table th:first-child { text-align:left; padding-left:0; }
+@media(max-width:620px) {
+  .application-pair { grid-template-columns:minmax(0,1fr); }
+  .application-hours { display:grid; gap:8px; }
+  .application-hours input { width:100%; text-align:left; }
+  .application-hours button { flex:1; padding:4px; white-space:nowrap; }
+  .application-actions > span { width:100%; margin-bottom:4px; }
+  .application .allocation-table :is(th,td) { font-size:13px; padding-inline:4px; }
+  .application .allocation-table th:first-child { width:44px; }
+}

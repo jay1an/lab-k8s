@@ -1,418 +1,239 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ChevronLeft, Minus, Plus } from 'lucide-react'
 import { ApiError } from '../api'
 import { formatSpec } from '../api/client'
-import type { AccessRequest, CreateRequest, PoolId, ResourceSpec } from '../api/types'
+import type { AccessRequest, Me, ResourceSpec } from '../api/types'
 import { usePortal } from '../portal/PortalProvider'
-import { Alert, ErrorState, Field, PageHeader, Pill, Section } from '../components/ui'
-import { formatBytes, formatDuration, poolLabel } from '../lib/format'
+import { useAsync } from '../hooks/useAsync'
+import { Alert, ErrorState, Field, PageHeader, Pill } from '../components/ui'
+import { formatBytes, formatDateTime, formatDuration } from '../lib/format'
 import { cpuCreationBlocker } from '../lib/pool_access'
+import { requestTierView, tierLabel } from '../lib/gpu_display'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
 import type { CreateRequestWithTier } from '../api/gpu'
+import './overview.css'
+import './setup.css'
+import './application.css'
 
-interface FormState {
-  pool: PoolId
-  vcpu: string
-  memoryGib: string
-  gpu: string
-  hours: string
-  reason: string
-}
-
-const DEFAULTS: Record<PoolId, Omit<FormState, 'pool' | 'reason'>> = {
-  cpu: { vcpu: '2', memoryGib: '8', gpu: '0', hours: '24' },
-  'gpu-standard': { vcpu: '4', memoryGib: '16', gpu: '1', hours: '6' },
-  'gpu-premium': { vcpu: '8', memoryGib: '32', gpu: '1', hours: '4' },
-  system: { vcpu: '2', memoryGib: '8', gpu: '0', hours: '24' },
-}
-
-const DURATION_PRESETS = [
-  { label: '1 小时', hours: 1 },
-  { label: '6 小时', hours: 6 },
-  { label: '12 小时', hours: 12 },
-  { label: '24 小时', hours: 24 },
-  { label: '72 小时', hours: 72 },
-]
-
-function requestSummary(pool: PoolId, spec: ResourceSpec, count = 1, extra = false): string {
-  if (pool === 'cpu') return formatSpec(spec)
-  return `${pool === 'gpu-premium' ? '高级' : '标准'} GPU · ${extra ? '额外 ' : ''}${count} 张`
-}
-
-function newIdempotencyKey(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `lab-${Date.now()}-${Math.random()}`
-}
+const labels = copy.requestForm
+const pools = ['gpu-standard', 'gpu-premium', 'cpu'] as const
+type Choice = (typeof pools)[number]
+const names = { 'gpu-standard': '标准 GPU', 'gpu-premium': '高级 GPU', cpu: 'CPU 工作区' }
 
 export function NewRequestPage() {
-  const { me, api } = usePortal()
-  const [search] = useSearchParams()
-  const navigate = useNavigate()
-  const poolParam = search.get('pool')
-  const requestedPool = (poolParam ?? 'cpu') as PoolId
-  const pools = me?.pools ?? []
-  const initialPool = pools.some((pool) => pool.id === requestedPool) ? requestedPool : 'cpu'
-  const selectingPool = !poolParam || !pools.some((pool) => pool.id === poolParam)
-  const cpuPool = pools.find((item) => item.id === 'cpu')
-  const cpuBlocker = cpuCreationBlocker(me, cpuPool)
+  const { me } = usePortal()
+  const [params, setParams] = useSearchParams()
+  if (!me) return null
+  const available = pools.filter(value => me.pools.some(item => item.id === value))
+  const pick = available.find(value => value === params.get('pool')) ??
+    available.find(value => me.pools.some(item => item.id === value && item.open)) ?? available[0]
+  const [pool] = me.pools.filter(item => item.id === pick)
+  const cpu = me.pools.find(item => item.id === 'cpu')
+  const cpuDirect = cpu?.open && !cpu.requires_approval_for.includes(me.subject.tier)
+  const blocker = cpuDirect ? cpuCreationBlocker(me, cpu) : null
+  const selector = available.length > 1 && <Field label="工作区类型">
+    <select aria-label="工作区类型" value={pick} onChange={event => setParams({pool: event.target.value}, {replace:true})}>
+      {available.map(value => {
+        const target = me.pools.find(item => item.id === value)
+        return <option key={value} value={value} disabled={!target?.open || (value === 'cpu' && !!blocker)}>
+          {names[value]}{!target?.open ? '（未开放）' : ''}
+        </option>
+      })}
+    </select>
+  </Field>
+  return <div className="setup application">
+    <Link className="setup-back" to="/requests"><ChevronLeft />我的申请</Link>
+    <PageHeader title={labels.title} />
+    {!pool || !pool.open ? <section className="desk-panel setup-form">
+      {selector}
+      <Alert tone="warning" title="该资源池未开放">{pool?.closed_reason || '当前没有可申请的资源。'}</Alert>
+    </section> : pick === 'cpu' && cpuDirect ? <section className="desk-panel setup-form">
+      {selector}
+      {blocker ? <><Alert tone="warning" title="暂时无法创建 CPU 工作区">{blocker}</Alert>
+        <div><Link className="btn btn-secondary" to="/storage">查看个人磁盘</Link></div></> :
+        <CpuAccess me={me} />}
+    </section> : <Application key={me.subject.coder_user_id + '/' + pick} me={me} pool={pick}
+      maxHours={pool.max_lease_seconds ? Math.min(720, Math.floor(pool.max_lease_seconds / 3600)) : 720}
+      selector={selector} />}
+  </div>
+}
 
-  const [form, setForm] = useState<FormState>({ pool: initialPool, ...DEFAULTS[initialPool], reason: '' })
+function CpuAccess({me}: {me:Me}) {
+  const { limits, usage, reserved, effective } = me.usage
+  const cpu = (v?: number | null) => v == null ? '未知' : v / 1000 + ' vCPU'
+  const occupied = (a?:number | null, b?:number | null) => a == null || b == null ? null : a+b
+  return <>
+    <header><h2>CPU 池无需审批</h2></header>
+    <table className="allocation-table">
+      <caption>账号资源占用</caption>
+      <thead><tr><th>资源</th><th>总额</th><th>已占</th><th>可用</th></tr></thead>
+      <tbody>
+        <tr><th>CPU</th><td>{cpu(limits?.cpu_millicores)}</td><td>{cpu(occupied(usage?.cpu_millicores, reserved?.cpu_millicores))}</td>
+          <td>{cpu(effective?.cpu_millicores)}</td></tr>
+        <tr><th>内存</th><td>{formatBytes(limits?.memory_bytes)}</td><td>{formatBytes(occupied(usage?.memory_bytes, reserved?.memory_bytes))}</td>
+          <td>{formatBytes(effective?.memory_bytes)}</td></tr>
+      </tbody>
+    </table>
+    <span className="muted small">停止空闲工作区可释放占用。单个工作区超出总额时，请联系管理员提额。</span>
+    <div className="application-actions">
+      <Link to="/workspaces" className="btn btn-secondary">前往工作区</Link>
+      <Link to="/workspaces/new?pool=cpu" className="btn btn-primary">创建工作区</Link>
+    </div>
+  </>
+}
 
-  // 查询参数变化（通用页点击/选择器/浏览器返回）必须切换表单，而不是保留首次 CPU 状态。
-  useEffect(() => {
-    setForm((current) => current.pool === initialPool ? current : { pool: initialPool, ...DEFAULTS[initialPool], reason: current.reason })
-  }, [initialPool])
+function Application({ me, pool, maxHours, selector }: {
+  me: Me
+  pool: Choice
+  maxHours: number
+  selector: React.ReactNode
+}) {
+  const { api } = usePortal()
+  const cpu = pool === 'cpu'
+  const base = pool === 'gpu-premium' ? me.usage.limits?.gpu_premium : me.usage.limits?.gpu_standard
+  const owner = me.subject.coder_user_id
+  const pending = useAsync(async () => {
+    if (!api.listMyRequests) return null
+    const result = await api.listMyRequests({pool, status:['PENDING'], limit:12})
+    return result.items.find(row => row.subject_id === owner && row.pool === pool && row.status === 'PENDING') ?? null
+  },[api, pool, owner])
+  const [hours, setHours] = useState(String(Math.min(maxHours, cpu ? 24 : pool === 'gpu-premium' ? 4 : 6)))
+  const [gpu, setGpu] = useState('1')
+  const [vcpu, setVcpu] = useState('2')
+  const [memory, setMemory] = useState('8')
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const [created, setCreated] = useState<AccessRequest | null>(null)
-  const [replayed, setReplayed] = useState(false)
-  const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey)
-  const [directNotice, setDirectNotice] = useState(false)
-
-  const pool = useMemo(() => pools.find((item) => item.id === form.pool), [pools, form.pool])
-  const maxHours = pool ? Math.max(1, Math.floor((pool.max_lease_seconds ?? 0) / 3600)) : 72
-  const closed = pool ? !pool.open : true
-  const needsApproval = Boolean(pool && me && pool.requires_approval_for.includes(me.subject.tier))
-  const homeReady = Boolean(me && me.home.status === 'READY' && me.home.quota.configured)
-  const cpuOccupiedKnown = me?.usage?.usage?.cpu_millicores != null && me?.usage?.reserved?.cpu_millicores != null
-  const memOccupiedKnown = me?.usage?.usage?.memory_bytes != null && me?.usage?.reserved?.memory_bytes != null
-
-  const update = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }))
-
-  const selectPool = (poolId: PoolId) => {
-    update({ pool: poolId, ...DEFAULTS[poolId] })
-  }
-
-  const spec: ResourceSpec = form.pool === 'cpu'
-    ? {
-        cpu_millicores: Math.round(Number(form.vcpu || 0) * 1000),
-        memory_bytes: Math.round(Number(form.memoryGib || 0) * 1024 ** 3),
-        gpu_standard: 0,
-        gpu_premium: 0,
-      }
-    : { cpu_millicores: 1000, memory_bytes: 2 * 1024 ** 3, gpu_standard: 0, gpu_premium: 0 }
-
-  const validation = validate(form, spec, maxHours, closed)
+  const [direct, setDirect] = useState(false)
+  const [result, setResult] = useState<{ record:AccessRequest; existing:boolean }>()
+  const attempt = useRef<{ body:string; key:string }>()
+  const inFlight = useRef(false)
+  const spec:ResourceSpec = { cpu_millicores:Math.round(Number(vcpu)*1000), memory_bytes:Math.round(Number(memory)*1024**3),
+    gpu_standard:0, gpu_premium:0 }
+  const cards = Number(gpu)
+  const validCount = Number.isInteger(cards) && cards >= 1 && cards <= 16
+  const validTime = Number.isFinite(+hours) && +hours >= 1 && +hours <= maxHours
+  const message = reason.trim()
+  const validation = !cpu && !validCount ? '请输入 1 至 16 之间的整卡数。'
+    : cpu && !(+vcpu >= 0.25 && +vcpu <= 64) ? 'CPU 需在 0.25 至 64 vCPU 之间。'
+    : cpu && !(+memory >= 0.5 && +memory <= 512) ? '内存需在 0.5 至 512 GiB 之间。'
+    : !validTime ? '时长需在 1 至 ' + maxHours + ' 小时之间。'
+    : !message ? '请填写申请用途。'
+    : new TextEncoder().encode(message).length > 2000 ? '用途过长，请缩短到约 660 个汉字或 2000 个英文字母。' : null
 
   const submit = async () => {
+    if (inFlight.current || (pending.data && !pending.error) || direct || result) return
     setAttempted(true)
-    setDirectNotice(false)
     if (validation) return
-  if (form.pool === 'cpu' && pool?.open && !needsApproval) {
-      setDirectNotice(true)
-      return
-    }
+    inFlight.current = true
     setBusy(true)
     setError(null)
-    const gpuTier = form.pool === 'gpu-premium' ? 'premium' : form.pool === 'gpu-standard' ? 'standard' : undefined
-    const body = (gpuTier
-      ? { pool: form.pool, gpu_tier: gpuTier, gpu_scope: 'tier_extra', gpu_count: Math.max(1, Math.min(16, Number(form.gpu) || 1)), duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }
-      : { pool: form.pool, spec, duration_seconds: Math.round(Number(form.hours) * 3600), reason: form.reason.trim() }) as CreateRequestWithTier
+    const body = {
+      pool, duration_seconds:Math.round(+hours * 3600), reason:message,
+      ...(cpu ? {spec} : {gpu_tier:pool === 'gpu-premium' ? 'premium' : 'standard', gpu_scope:'tier_extra', gpu_count:cards}),
+    }
     try {
-      const request = await api.createRequest(body as CreateRequest, idempotencyKey)
-      setCreated(request)
+      const data = JSON.stringify(body)
+      if (attempt.current?.body !== data) attempt.current = { body:data, key:crypto.randomUUID() }
+      const record = await api.createRequest(body as CreateRequestWithTier, attempt.current.key)
+      setResult({record, existing:false})
       refreshPortalData()
-      setReplayed(false)
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 409) {
-        const details = (reason.details ?? (reason.body as { details?: Record<string, unknown> } | null)?.details) as { reason?: string } | undefined
-        if (details?.reason === 'approval_not_required') {
-          setDirectNotice(true)
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 409) {
+        const record = failure.body as Partial<AccessRequest> | null
+        if (failure.details?.reason === 'approval_not_required') {
+          setDirect(true)
           return
         }
-        const existing = reason.body as AccessRequest | null
-        if (existing && typeof existing === 'object' && 'id' in existing && 'status' in existing) {
-          setCreated(existing)
-          setReplayed(true)
-        } else {
-          setError(reason)
+        // The API returns any pending request in the same pool, even if the new quantity differs.
+        if (record?.id && record.subject_id === owner && (!record.pool || record.pool === pool) &&
+            record.spec && record.status?.toUpperCase() === 'PENDING' && record.duration_seconds) {
+          setResult({record:record as AccessRequest, existing:true})
+          return
         }
-      } else {
-        setError(reason)
       }
+      setError(failure)
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
 
-  if (selectingPool) {
-    const standard = pools.find((item) => item.id === 'gpu-standard')
-    const premium = pools.find((item) => item.id === 'gpu-premium')
-    return (
-      <>
-        <PageHeader title={copy.requestForm.title} description="选择工作区类型：CPU 在额度内直接创建；基础 GPU 额度可直接使用，额外卡数需按等级申请审批。" />
-        {me ? (
-          <Section title="账号资源占用" description="CPU/内存剩余来自当前账本；GPU 授权不增加 CPU/内存额度。">
-            <dl className="definitions definitions-wide">
-              <div className="definition"><dt>CPU 可用</dt><dd>{me.usage.effective?.cpu_millicores != null ? `${((me.usage.effective.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU` : "未知"}</dd></div>
-              <div className="definition"><dt>内存可用</dt><dd>{me.usage.effective?.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes ?? 0) : "未知"}</dd></div>
-            </dl>
-          </Section>
-        ) : null}
-        <Section title="选择工作区类型" description="三档入口；高级 GPU 当前无登记硬件时暂不可用。">
-          <label className="field"><span className="field-label">工作区类型</span><select defaultValue="" onChange={(event) => { const value = event.target.value; if (value === 'cpu') { if (cpuBlocker) navigate('/requests/new?pool=cpu'); else navigate('/workspaces/new?pool=cpu'); } else if (value) navigate(`/requests/new?pool=${encodeURIComponent(value)}`); }}><option value="">选择类型</option><option value="cpu" disabled={Boolean(cpuBlocker)}>CPU 工作区</option><option value="gpu-standard">标准 GPU</option><option value="gpu-premium" disabled={!premium?.open}>高级 GPU</option></select></label>
-          <div className="pool-grid">
-            <article className="pool-card"><h3>CPU 工作区</h3><p className="muted small">额度内直接创建，无需审批。</p>{cpuBlocker ? <p className="pool-note" role="status">{cpuBlocker} <Link to="/storage">查看个人磁盘</Link></p> : <a className="btn btn-primary" href="/workspaces/new?pool=cpu">创建工作区</a>}</article>
-            <article className="pool-card"><h3>申请额外标准 GPU</h3><p className="muted small">基础额度可直接创建；额外卡数按等级、张数、时长申请，管理员可部分批准。</p>{standard?.open ? <><Link className="btn btn-primary" to="/workspaces/new?pool=gpu-standard">创建工作区</Link><Link className="btn btn-secondary" to="/requests/new?pool=gpu-standard">申请额外 GPU</Link></> : <button className="btn" disabled>暂未开放</button>}</article>
-            <article className="pool-card"><h3>高级 GPU</h3><p className="muted small">当前无已登记可调度设备。</p>{premium?.open ? <Link className="btn btn-primary" to="/requests/new?pool=gpu-premium">填写 GPU 申请</Link> : <button className="btn" disabled>暂未开放</button>}</article>
+  const receipt = result ?? (pending.data && !busy && !pending.error ? {record:pending.data,existing:true} : undefined)
+  if (receipt) return <Receipt record={receipt.record} existing={receipt.existing} selector={receipt.existing ? selector : null} />
+  if (direct) return <section className="desk-panel setup-form">
+    <h2>该资源可直接使用</h2><div><Link className="btn btn-primary" to={'/workspaces/new?pool='+pool}>创建工作区</Link></div>
+  </section>
+
+  return <form className="desk-panel setup-form" noValidate onSubmit={event=>{event.preventDefault(); void submit()}}
+    onChange={()=>setError(null)}>
+    <header><h2>{cpu ? '申请 CPU' : '申请额外 GPU'}</h2>
+      {!cpu && base != null && <span className="muted small">基础额度 {base} 张</span>}
+    </header>
+    {me.home.status !== 'READY' || !me.home.quota.configured ?
+      <Alert tone="warning" title="个人盘尚未就绪">可以先提交申请，启动工作区前请检查<Link to="/storage">个人磁盘</Link>。</Alert> : null}
+    <fieldset disabled={busy}>
+      <div className="application-pair">{selector}
+        {cpu ? null : <div className="field">
+          <label className="field-label" htmlFor="card-count">额外整卡数</label>
+          <div className="card-quantity">
+            <button type="button" className="btn btn-ghost" aria-label="减少一张" disabled={!validCount || cards <= 1}
+              onClick={() => { setError(null); setGpu(String(cards-1)) }}><Minus /></button>
+            <input id="card-count" type="number" aria-label="整卡数量" value={gpu} min={1} max={16} step={1}
+              aria-invalid={attempted && !validCount} onChange={event=>setGpu(event.target.value)} />
+            <button type="button" className="btn btn-ghost" aria-label="增加一张" disabled={!validCount || cards >= 16}
+              onClick={() => { setError(null); setGpu(String(cards+1)) }}><Plus /></button>
           </div>
-        </Section>
-      </>
-    )
-  }
-
-  if (form.pool === 'cpu' && pool?.open && !needsApproval && cpuBlocker) {
-    return (
-      <>
-        <PageHeader title={copy.requestForm.title} description="CPU 工作区当前暂不可创建。" actions={<Link className="btn btn-ghost" to="/workspaces">查看已有工作区</Link>} />
-        <Alert tone="warning" title="暂时无法创建 CPU 工作区">
-          {cpuBlocker} 已有工作区和连接不受影响；修复后刷新此页即可恢复创建。
-          <Link className="btn btn-small btn-primary" to="/storage">查看个人磁盘</Link>
-        </Alert>
-      </>
-    )
-  }
-
-  if (form.pool === 'cpu' && pool?.open && !needsApproval) {
-    return (
-      <>
-        <PageHeader
-          title={copy.requestForm.title}
-          description="CPU 池当前等级可直接使用，无需提交开通审批。"
-          actions={<Link className="btn btn-ghost" to="/workspaces">前往工作区</Link>}
-        />
-        {me ? (
-          <Section title="账号资源占用" description="总量、已占与剩余来自当前账本；停止其它工作区只释放占用，不会提高总额度。">
-            <dl className="definitions definitions-wide">
-              <div className="definition"><dt>CPU 总预算</dt><dd>{(me.usage.limits?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.limits?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
-              <div className="definition"><dt>CPU 已占</dt><dd>{cpuOccupiedKnown ? `${(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU` : "未知"}</dd></div>
-              <div className="definition"><dt>CPU 可用</dt><dd>{(me.usage.effective?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.effective?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
-              <div className="definition"><dt>内存总预算</dt><dd>{(me.usage.limits?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.limits?.memory_bytes ?? 0)}</dd></div>
-              <div className="definition"><dt>内存已占</dt><dd>{memOccupiedKnown ? formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0)) : "未知"}</dd></div>
-              <div className="definition"><dt>内存可用</dt><dd>{(me.usage.effective?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.effective?.memory_bytes ?? 0)}</dd></div>
-            </dl>
-          </Section>
-        ) : null}
-        <Alert tone="info" title="CPU 池无需审批">
-          直接前往工作区创建即可。已占满时停止其它工作区只释放占用；所需规格超过总预算需联系管理员提额，门户不会自动增加预算。
-          <Link className="btn btn-small btn-primary" to="/workspaces">前往工作区</Link>
-        </Alert>
-      </>
-    )
-  }
-
-  if (created) {
-    return (
-      <>
-        <PageHeader title={copy.requestForm.submittedTitle} description={copy.requestForm.submittedDesc} />
-        <Alert tone={replayed ? 'info' : 'success'} title={replayed ? copy.requestForm.replayTitle : copy.requestForm.receivedTitle}>
-          {replayed ? copy.requestForm.replayBody : copy.requestForm.receivedBody}
-        </Alert>
-        <Section title={`申请 ${created.id.slice(0, 8)}…`}>
-          <dl className="definitions">
-            <div className="definition">
-              <dt>{copy.requestForm.pool}</dt>
-              <dd>{poolLabel(created.pool)}</dd>
-            </div>
-            <div className="definition">
-              <dt>{copy.requestForm.summaryLabel}</dt>
-              <dd>{requestSummary(created.pool ?? 'cpu', created.spec, (created.spec.gpu_standard ?? 0) + (created.spec.gpu_premium ?? 0) || 1, (created as AccessRequest & { gpu_scope?: string }).gpu_scope === 'tier_extra')}</dd>
-            </div>
-            <div className="definition">
-              <dt>{copy.requestForm.duration}</dt>
-              <dd>{formatDuration(created.duration_seconds)}</dd>
-            </div>
-            <div className="definition">
-              <dt>{copy.requests.colStatus}</dt>
-              <dd>
-                <Pill tone="warning">{copy.requestForm.statusPending}</Pill>
-              </dd>
-            </div>
-          </dl>
-          <div className="form-actions">
-            <Link className="btn btn-primary" to={`/requests/${created.id}`}>
-              {copy.requestForm.viewRequest}
-            </Link>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                setCreated(null)
-                setReplayed(false)
-                setAttempted(false)
-                setIdempotencyKey(newIdempotencyKey())
-                update({ reason: '' })
-              }}
-            >
-              {copy.requestForm.submitAnother}
-            </button>
-            <a className="btn btn-ghost" href="/workspaces">
-              {copy.requestForm.openCoder}
-            </a>
-          </div>
-        </Section>
-      </>
-    )
-  }
-
-  return (
-    <>
-      <PageHeader
-        title={copy.requestForm.title}
-        description={copy.requestForm.subtitle}
-        actions={
-          <Link className="btn btn-ghost" to="/requests">
-            {copy.common.backToRequests}
-          </Link>
-        }
-      />
-
-      {!homeReady ? (
-        <Alert tone="warning" title={copy.requestForm.homeWarnTitle}>
-          {copy.requestForm.homeWarnBody}
-        </Alert>
-      ) : null}
-
-      {form.pool === 'cpu' && me && me.usage ? (
-        <Section title="账号资源占用" description="总量、已占与剩余来自当前账本；停止其它工作区只释放占用，不会提高总额度。">
-          <dl className="definitions definitions-wide">
-            <div className="definition"><dt>CPU 总预算</dt><dd>{(me.usage.limits?.cpu_millicores ?? null) === null ? "未配置" : `${((me.usage.limits?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
-            <div className="definition"><dt>CPU 已占</dt><dd>{cpuOccupiedKnown ? `${(((me.usage.usage?.cpu_millicores ?? 0) + (me.usage.reserved?.cpu_millicores ?? 0)) / 1000).toFixed(2)} vCPU` : "未知"}</dd></div>
-            <div className="definition"><dt>CPU 可用</dt><dd>{(me.usage.effective?.cpu_millicores ?? null) === null ? "未知" : `${((me.usage.effective?.cpu_millicores ?? 0) / 1000).toFixed(2)} vCPU`}</dd></div>
-            <div className="definition"><dt>内存总预算</dt><dd>{(me.usage.limits?.memory_bytes ?? null) === null ? "未配置" : formatBytes(me.usage.limits?.memory_bytes)}</dd></div>
-            <div className="definition"><dt>内存已占</dt><dd>{memOccupiedKnown ? formatBytes((me.usage.usage?.memory_bytes ?? 0) + (me.usage.reserved?.memory_bytes ?? 0)) : "未知"}</dd></div>
-            <div className="definition"><dt>内存可用</dt><dd>{(me.usage.effective?.memory_bytes ?? null) === null ? "未知" : formatBytes(me.usage.effective?.memory_bytes)}</dd></div>
-          </dl>
-          <p className="quota-footnote">申请规格超过总预算时，需联系管理员提额；停止工作区只释放当前占用。</p>
-        </Section>
-      ) : null}
-
-      {directNotice ? (
-        <Alert tone="info" title="CPU 池无需审批">
-          当前等级可直接使用 CPU 池，不需要提交开通审批；请前往工作区按总预算创建。若所需规格超过总预算，请联系管理员提高额度；停止其它工作区只能释放占用。
-          <Link className="btn btn-small btn-primary" to="/workspaces">前往工作区</Link>
-        </Alert>
-      ) : null}
-
-      <Section title={copy.requestForm.sectionTitle} description={copy.requestForm.sectionDesc}>
-        <div className="form-grid">
-          <Field label={copy.requestForm.pool} required>
-            <select value={form.pool} onChange={(event) => selectPool(event.target.value as PoolId)}>
-              {pools.map((item) => (
-                <option key={item.id} value={item.id} disabled={!item.open}>
-                  {poolLabel(item.id)}
-                  {item.open ? '' : ` — ${item.closed_reason ?? '未开放'}`}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label={copy.requestForm.duration} hint={copy.requestForm.durationHint(maxHours)} required>
-            <div className="duration-row">
-              <input
-                type="number"
-                min={1}
-                max={maxHours}
-                step={1}
-                value={form.hours}
-                onChange={(event) => update({ hours: event.target.value })}
-                aria-label="申请时长（小时）"
-              />
-              <span className="muted">{copy.common.hours}</span>
-            </div>
-            <div className="chip-row">
-              {DURATION_PRESETS.filter((preset) => preset.hours <= maxHours).map((preset) => (
-                <button
-                  key={preset.hours}
-                  type="button"
-                  className={`chip${Number(form.hours) === preset.hours ? ' chip-active' : ''}`}
-                  onClick={() => update({ hours: String(preset.hours) })}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </Field>
-
-          {form.pool !== 'cpu' ? (
-            <Field label="额外整卡数" hint="在账号基础额度之外临时增加的整卡数；到期归还。">
-              <input type="number" min={1} max={16} step={1} value={form.gpu} onChange={(event) => update({ gpu: event.target.value })} aria-label="整卡数量" />
-            </Field>
-          ) : null}
-          {form.pool === 'cpu' ? (
-            <>
-              <Field label={copy.requestForm.cpu} hint={copy.requestForm.cpuHint} required>
-                <input type="number" min={0.25} max={64} step={0.5} value={form.vcpu} onChange={(event) => update({ vcpu: event.target.value })} />
-              </Field>
-              <Field label={copy.requestForm.memory} hint={copy.requestForm.memoryHint} required>
-                <input type="number" min={0.5} max={512} step={0.5} value={form.memoryGib} onChange={(event) => update({ memoryGib: event.target.value })} />
-              </Field>
-            </>
-          ) : (
-            <Alert tone="info" title="申请额外 GPU">
-              额外整卡数 1–16 张，按服务端校验范围；基础额度仍可直接创建。无需选择型号/vCPU/内存，型号与兼容环境在获授权后的创建工作区页选择，CPU/内存从账号现有额度分配。
-            </Alert>
-          )}
-
+        </div>}
+      </div>
+      {cpu && <div className="application-pair">
+        <Field label="CPU（vCPU）"><input type="number" min={0.25} max={64} step={0.25} value={vcpu}
+          onChange={event=>setVcpu(event.target.value)} /></Field>
+        <Field label="内存（GiB）"><input type="number" min={0.5} max={512} step={0.5} value={memory}
+          onChange={event=>setMemory(event.target.value)} /></Field>
+      </div>}
+      <div className="field">
+        <label htmlFor="request-hours" className="field-label">时长（小时）</label>
+        <div className="application-hours">
+          <input id="request-hours" type="number" min={1} max={maxHours} step="any" value={hours}
+            aria-invalid={attempted && !validTime} onChange={event=>setHours(event.target.value)} />
+          <div role="group" aria-label="常用时长">{[1,6,12,24,72].filter(n=>n<=maxHours).map(n=>
+            <button type="button" key={n} aria-pressed={+hours===n} onClick={()=>{setHours(String(n)); setError(null)}}>{n} 小时</button>)}</div>
         </div>
-
-        <Field label={copy.requestForm.reason} hint={copy.requestForm.reasonHint} required>
-          <textarea
-            rows={4}
-            maxLength={2000}
-            value={form.reason}
-            onChange={(event) => update({ reason: event.target.value })}
-            placeholder={copy.requestForm.reasonPlaceholder}
-          />
-        </Field>
-
-        <div className="request-summary">
-          <div>
-            <span className="muted small">{copy.requestForm.summaryLabel}</span>
-            <p className="summary-value">{requestSummary(form.pool, spec, Number(form.gpu) || 1, true)}</p>
-            <p className="muted small">
-              {poolLabel(form.pool)} · {form.hours || '0'} 小时
-              {needsApproval ? ` · ${copy.requestForm.approvalNeeded}` : ` · ${copy.requestForm.direct}`}
-              {closed ? ` · ${copy.requestForm.poolClosed}` : ''}
-            </p>
-          </div>
-        </div>
-
-        {closed && pool ? (
-          <Alert tone="warning" title="该资源池未开放">
-            {pool.closed_reason ?? '当前不可提交该资源池的申请。'}
-          </Alert>
-        ) : null}
-        {attempted && validation ? <Alert tone="info" title={copy.requestForm.checkForm}>{validation}</Alert> : null}
-        {error ? <ErrorState error={error} compact /> : null}
-
-        <div className="form-actions">
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={busy || closed}>
-            {busy ? copy.requestForm.submitting : copy.requestForm.submit}
-          </button>
-          <Link className="btn btn-ghost" to="/requests">
-            {copy.common.cancel}
-          </Link>
-          <span className="muted small">{copy.requestForm.duplicateNote}</span>
-        </div>
-      </Section>
-    </>
-  )
+      </div>
+      <Field label="申请用途" required>
+        <textarea value={reason} maxLength={2000} rows={4} placeholder="填写实验内容和需要这些资源的原因"
+          onChange={event=>setReason(event.target.value)} />
+      </Field>
+    </fieldset>
+    {attempted && validation && <div role="alert" className="field-error">{validation}</div>}
+    {error ? <ErrorState error={error} compact /> : null}
+    <footer className="application-actions">
+      {validTime && (cpu || validCount) && <span aria-live="polite">
+        {cpu ? formatSpec(spec) : '额外 ' + cards + ' 张'} · {formatDuration(Math.round(+hours * 3600))}
+      </span>}
+      <Link className="btn btn-ghost" to="/requests">{copy.common.cancel}</Link>
+      <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? labels.submitting : labels.submit}</button>
+    </footer>
+  </form>
 }
 
-function validate(form: FormState, spec: ResourceSpec, maxHours: number, closed: boolean): string | null {
-  if (closed) return '请选择已开放的资源池。'
-  if (!form.reason.trim()) return '请填写申请用途。'
-  if (form.reason.length > 2000) return '用途不能超过 2000 个字符。'
-  if (!Number.isFinite(spec.cpu_millicores) || spec.cpu_millicores < 250 || spec.cpu_millicores > 64000) {
-    return 'CPU 需在 0.25 至 64 vCPU 之间。'
-  }
-  if (!Number.isFinite(spec.memory_bytes) || spec.memory_bytes < 512 * 1024 ** 2 || spec.memory_bytes > 512 * 1024 ** 3) {
-    return '内存需在 0.5 至 512 GiB 之间。'
-  }
-  const hours = Number(form.hours)
-  if (!Number.isFinite(hours) || hours < 1 || hours > maxHours) return `时长需在 1 至 ${maxHours} 小时之间。`
-  // GPU 按等级申请：不在申请表选型号/卡数；创建页再选型号与环境。
-  return null
+function Receipt({record, existing, selector}: { record:AccessRequest; existing:boolean; selector:React.ReactNode }) {
+  const tier = requestTierView(record)
+  return <section className="desk-panel setup-form">
+    {selector}
+    <header><h2>{existing ? '该资源池已有待审批申请' : labels.submittedTitle}</h2><Pill tone="warning">{labels.statusPending}</Pill></header>
+    <div>
+      <strong>{tier ? tierLabel(tier) : formatSpec(record.spec)} · {formatDuration(record.duration_seconds)}</strong>
+      <div className="muted small">{formatDateTime(record.created_at)}</div>
+      {record.reason && <p className="application-purpose">{record.reason}</p>}
+    </div>
+    <div className="application-actions">
+      <Link className="btn btn-secondary" to="/requests">我的申请</Link>
+      <Link className="btn btn-primary" to={'/requests/' + record.id}>{labels.viewRequest}</Link>
+    </div>
+  </section>
 }

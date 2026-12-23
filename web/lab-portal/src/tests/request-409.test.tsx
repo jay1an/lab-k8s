@@ -42,7 +42,51 @@ describe("需审批场景的 409", () => {
     render(<App />);
     await fill();
     fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
-    await waitFor(() => expect(screen.getByText("已存在等价的待审批申请")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("该资源池已有待审批申请")).toBeInTheDocument());
     expect(state.api.createRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("额外 GPU 申请防误填", () => {
+  it.each(["0","17","1.5",""])("不自动修正数量 %s，也不提交", async count => {
+    render(<App />);
+    await fill();
+    fireEvent.change(screen.getByLabelText("整卡数量"), {target:{value:count}});
+    fireEvent.click(screen.getByRole("button", {name:"提交申请"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("1 至 16");
+    expect(state.api.createRequest).not.toHaveBeenCalled();
+  });
+  it("按后端限制校验中文的字节长度", async () => {
+    render(<App />);
+    await fill();
+    fireEvent.change(screen.getByLabelText(/申请用途/), {target:{value:"验".repeat(670)}});
+    fireEvent.click(screen.getByRole("button", {name:"提交申请"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("用途过长");
+    expect(state.api.createRequest).not.toHaveBeenCalled();
+  });
+  it("已有申请时显示实际申请值，避免重复提交", async () => {
+    state.api.listMyRequests = vi.fn(async () => ({items:[{...existing, status:"PENDING", pool:"gpu-standard",
+      gpu_scope:"tier_extra", spec:{...existing.spec, gpu_standard:3, gpu_type_id:null}}]}));
+    render(<App />);
+    expect(await screen.findByText(/额外 3 张/)).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"提交申请"})).toBeNull();
+    expect(screen.getByRole("link",{name:"查看申请"})).toHaveAttribute("href","/lab/requests/old-request");
+    expect(state.api.createRequest).not.toHaveBeenCalled();
+  });
+  it("重试相同内容沿用原编号，更改卡数后生成新编号", async () => {
+    state.api.createRequest.mockRejectedValue(new Error("network"));
+    render(<App />);
+    await fill();
+    const submit = screen.getByRole("button", {name:"提交申请"});
+    for (let i = 0; i < 3; i++) {
+      if (i === 2) fireEvent.click(screen.getByRole("button", {name:"增加一张"}));
+      fireEvent.click(submit);
+      await waitFor(() => expect(submit).toBeEnabled());
+    }
+    const [[,a],[,b],[body,c]] = state.api.createRequest.mock.calls;
+    expect(a).toBeTruthy();
+    expect(a).toEqual(b);
+    expect(a).not.toEqual(c);
+    expect(body).toMatchObject({gpu_scope:"tier_extra",gpu_count:2});
   });
 });
