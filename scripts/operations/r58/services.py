@@ -127,7 +127,8 @@ def health(training=False):
                 print('PASS training',user['username'],'enabled',enabled)
 
 
-def runtime_health():
+def runtime_health(digest=None):
+    digest=digest or binaries[runtime]
     for _ in range(42):
         lease=json.loads(k('-n',ns[runtime],'get','lease','lab-runtime','-o','json'))['spec']
         renew=datetime.fromisoformat(lease['renewTime'].replace('Z','+00:00'))
@@ -135,7 +136,7 @@ def runtime_health():
         leader=lease.get('holderIdentity','')
         row=k('-n',ns[runtime],'get','pod',leader,'--ignore-not-found','-o','json') if leader.startswith('lab-runtime-') else ''
         meta=json.loads(row)['metadata'] if row else {}
-        if (not meta.get('deletionTimestamp') and meta.get('annotations',{}).get(versionKey)==binaries[runtime] and
+        if (not meta.get('deletionTimestamp') and meta.get('annotations',{}).get(versionKey)==digest and
             (datetime.now(timezone.utc)-renew).total_seconds()<15 and int(hard['pods'])==4):
             print('PASS active controller, one extra task Pod in QA namespace')
             break
