@@ -3,11 +3,12 @@ package httpapi_test
 import (
 	"context"
 	"io"
-	"lab.internal/lab-policy/internal/httpapi"
 	"log/slog"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"lab.internal/lab-policy/internal/httpapi"
 )
 
 func TestCoordinatorR15PRefreshHTTPUsesObservedTime(t *testing.T) {
@@ -17,6 +18,13 @@ func TestCoordinatorR15PRefreshHTTPUsesObservedTime(t *testing.T) {
 	t.Cleanup(srv.Close)
 	e.internal = srv
 	stamp := clock.Add(-2 * time.Second)
+	// A freshly seeded GPU can have a newer timestamp than this delayed
+	// observation. Establish the source ordering even when run in isolation.
+	if _, err := e.st.Pool().Exec(t.Context(),
+		`UPDATE gpu_types SET observed_at=$1 WHERE type_id='test-t4-16gb'`,
+		stamp.Add(-2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	send := func(at time.Time, total int) int {
 		code, _ := e.serviceDo(t, "PUT", "/internal/v1/gpu-types/test-t4-16gb", runtimeToken, map[string]any{
 			"total": total, "capacity_known": true, "observed_at": at.Format(time.RFC3339),

@@ -60,9 +60,10 @@ def memory_headroom():
     return available
 
 
-def cloud_parent():
-    # The fixed local Cloud archive contains thousands of small files. SQLite
-    # syncs on a rotating disk can stall a login while these files are flushed.
+def fixture_parent():
+    # Only the small disposable databases and local Nextcloud tree use RAM.
+    # Synchronous SQLite and Postgres writes can stall on the rotating disk.
+    # Build outputs and executables must stay off the noexec RAM mount.
     if socket.gethostname() == 'lab-control-01':
         try:
             if (RAM.is_mount() and RAM.resolve() == RAM and os.access(RAM, os.W_OK | os.X_OK)

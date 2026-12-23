@@ -80,12 +80,15 @@ func DSN(t *testing.T) string {
 // Truncate clears this schema so each test starts from an empty ledger.
 func Truncate(t *testing.T, st *store.PG) {
 	t.Helper()
-	for _, name := range []string{"ssd_tasks", "ssd_spaces", "ssd_sync_settings", "ssd_identities", "ssd_backends",
-		"usage_reports", "workspace_bindings", "reservations", "grants",
-		"access_requests", "idempotency_keys", "audit_events", "homes", "ledger", "budgets",
-		"subjects", "pool_templates", "resource_pools"} {
-		if _, e := st.Pool().Exec(context.Background(), "TRUNCATE "+name+" CASCADE"); e != nil {
-			t.Fatalf("truncate %s: %v", name, e)
-		}
+	// A single commit also avoids repeatedly truncating the same dependent
+	// tables via CASCADE, which is particularly slow on rotating disks.
+	const reset = `TRUNCATE
+		ssd_tasks, ssd_spaces, ssd_sync_settings, ssd_identities, ssd_backends,
+		usage_reports, workspace_bindings, reservations, grants,
+		access_requests, idempotency_keys, audit_events, homes, ledger, budgets,
+		subjects, pool_templates, resource_pools
+		CASCADE`
+	if _, err := st.Pool().Exec(context.Background(), reset); err != nil {
+		t.Fatalf("truncate test ledger: %v", err)
 	}
 }

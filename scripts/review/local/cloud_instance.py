@@ -14,7 +14,7 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
 from .isolated import ROOT, environment
-from .scratch import cloud_parent
+from .scratch import fixture_parent
 
 PAPERS = ROOT / 'deploy/coder-candidate/r45/thesis/lab_papers'
 CLOUD = ROOT / 'deploy/platform/nextcloud'
@@ -114,7 +114,7 @@ class Instance:
 def test_cloud():
     if os.geteuid() == 0:
         raise RuntimeError('run test Cloud as an ordinary local user')
-    with tempfile.TemporaryDirectory(prefix='lab-cloud-', dir=cloud_parent()) as private:
+    with tempfile.TemporaryDirectory(prefix='lab-cloud-', dir=fixture_parent()) as private:
         print('Isolated Cloud under', Path(private).parent, flush=True)
         app = Instance(Path(private))
         app.setup()
