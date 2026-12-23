@@ -91,3 +91,51 @@ describe("R56 环境需求表单", () => {
     await waitFor(() => expect(screen.getByLabelText(/参考基础环境/)).toHaveValue("cpu-env"));
   });
 });
+
+describe("环境需求与历史版本", () => {
+  it("指定已下架的环境时不默认切换", async () => {
+    window.history.replaceState({}, "", "/lab/environments/request?environment=removed");
+    render(<App />);
+    const base=await screen.findByRole("combobox",{name:/参考基础环境/});
+    expect(base).toHaveValue("");
+    fireEvent.change(screen.getByLabelText(/用途/),{target:{value:"大型计算"}});
+    fireEvent.change(screen.getByLabelText(/软件与版本/),{target:{value:"numpy"}});
+    fireEvent.click(screen.getByRole("button",{name:"提交需求"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/参考基础环境/);
+    expect(state.api.createImageRequest).not.toHaveBeenCalled();
+  });
+
+  it("已交付的需求使用可读环境名和版本，隐藏内部编号", async () => {
+    installApi({listMyImageRequests:vi.fn(async()=>({items:[
+      {request_id:'mine',status:'available',purpose:'复现训练',base_environment:'gpu-env',packages:[],
+       delivered_environment_version_id:'v2'},
+      {request_id:'else',requester_id:'foreign',status:'pending',purpose:'其他成员',packages:[]},
+    ]}))});
+    render(<App />);
+    const delivery=await screen.findByRole("link",{name:"GPU PyTorch · 2026.12"});
+    expect(delivery).toHaveAttribute("href","/lab/environments/gpu-env");
+    expect(screen.getByText("已交付")).toBeInTheDocument();
+    expect(screen.queryByText("其他成员")).toBeNull();
+  });
+
+  it("取消前确认，网络失败给出重试，成功后不再显示取消入口", async () => {
+    let status='pending';
+    const cancelImageRequest=vi.fn().mockRejectedValueOnce(new Error("network")).mockImplementationOnce(async()=>{
+      status="cancelled";
+      return {request_id:'mine',status};
+    });
+    installApi({cancelImageRequest,listMyImageRequests:vi.fn(async()=>({items:[
+      {request_id:'mine',purpose:'实验环境',status,base_environment:'gpu-env',packages:[]},
+    ]}))});
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button",{name:"取消待审需求"}));
+    expect(cancelImageRequest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"确认取消"}));
+    await screen.findByRole("alert");
+    await waitFor(()=>expect(screen.getByRole("button",{name:"确认取消"})).toBeEnabled());
+    fireEvent.click(screen.getByRole("button",{name:"确认取消"}));
+    expect(await screen.findByText("已取消")).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"取消待审需求"})).toBeNull();
+    expect(cancelImageRequest).toHaveBeenCalledTimes(2);
+  });
+});

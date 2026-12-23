@@ -126,6 +126,10 @@ async function run(){
             await page.goto(history.href)
             await page.getByText('当前版本',{exact:true}).waitFor()
             assert.equal(new URL(await page.getByRole('link',{name:'创建工作区',exact:true}).getAttribute('href'),host).href,launch.href)
+            await page.getByRole('link',{name:'申请升级',exact:true}).click()
+            const preset=page.getByRole('combobox',{name:/参考基础环境/})
+            await preset.waitFor()
+            assert.equal(await preset.inputValue(),history.pathname.split('/').at(-1))
             await page.goto(uri)
             await rows.nth(2).waitFor()
           }

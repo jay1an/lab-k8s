@@ -30,3 +30,15 @@
   .application .allocation-table :is(th,td) { font-size:13px; padding-inline:4px; }
   .application .allocation-table th:first-child { width:44px; }
 }
+
+.environment-flags { display:flex; align-items:center; flex-wrap:wrap; gap:8px 24px; }
+.environment-flags label { display:inline-flex; min-height:36px; align-items:center; gap:8px; font-size:14px; cursor:pointer; }
+.environment-flags input { margin:0; width:18px; height:18px; accent-color:var(--accent); }
+.env-request-item { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding-top:16px; overflow-wrap:anywhere; }
+.env-request-item + .env-request-item { border-top:1px solid var(--border); margin-top:16px; }
+.env-request-item header { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.env-request-item header h3 { font-size:15px; margin:0; line-height:1.6; font-weight:600; }
+.env-request-item p { white-space:pre-wrap; margin:0; }
+.env-request-item ul { display:flex; flex-wrap:wrap; list-style:none; padding:0; gap:8px; margin:4px 0; }
+.env-request-item li { background:var(--surface-soft); border:1px solid var(--border); padding:4px 8px; border-radius:6px; font-size:13px; }
+.env-request-item > button { justify-self:start; }

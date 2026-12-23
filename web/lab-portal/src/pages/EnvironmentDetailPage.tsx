@@ -23,7 +23,10 @@ export function EnvironmentDetailPage() {
     <PageHeader title={state.data?.name ?? copy.environments.detailTitle}
       actions={<Link className="btn btn-ghost" to="/environments"><ArrowLeft />环境目录</Link>} />
     <section className="desk-panel env-panel">
-      <header><h2>版本记录</h2></header>
+      <header><h2>版本记录</h2>
+        {versions.some(v=>v.status==='published') && state.data && !state.error &&
+          <Link to={'/environments/request?environment=' + encodeURIComponent(state.data.environment_id)}>申请升级</Link>}
+      </header>
       {state.loading && <Skeleton lines={3} />}
       {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
       {!state.loading && !state.error && !versions.length && <EmptyState title="暂无版本记录" />}

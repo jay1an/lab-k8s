@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, ChevronRight, CodeXml, Gpu, NotebookPen, Plus, RefreshCw, Terminal } from 'lucide-react'
+import { EnvironmentRequest } from '../components/EnvironmentRequest'
 import { useAsync } from '../hooks/useAsync'
 import { r15Client } from '../api/r15-adapter'
 import { ApiError } from '../api/client'
@@ -13,6 +14,7 @@ import { dedupeWorkspaceImages, environmentLaunch } from '../lib/workspace_catal
 import { PersonalImagesSection } from '../components/PersonalImagesSection'
 import './overview.css'
 import './environments.css'
+import './application.css'
 
 export function currentBuild(version: EnvironmentVersion, image: WorkspaceImage) {
   return version.status === 'published' && image.kind !== 'personal' &&
@@ -64,11 +66,17 @@ function EnvironmentRow({ image, records }: { image: WorkspaceImage; records: En
 }
 
 export function EnvironmentsPage() {
-  const { api, env } = usePortal()
+  const { api, env, me } = usePortal()
   const training = useTrainingAccess()
   const catalog = useOfficialImages()
   const records = useAsync(() => env.mode === 'fixture'
     ? Promise.resolve({ items: [] as Environment[] }) : r15Client(api).listEnvironments(), [api, env.mode])
+  const owner = me?.subject.coder_user_id
+  const requests = useAsync(async () => {
+    if (env.mode === 'fixture' || !api.listMyImageRequests) return []
+    const page = await api.listMyImageRequests()
+    return page.items.filter(row => !row.requester_id || row.requester_id === owner)
+  }, [api, env.mode, owner], owner)
   const unsupported = catalog.error instanceof ApiError && [404,501].includes(catalog.error.status)
   const legacy = unsupported || (!catalog.error && !catalog.loading && catalog.data == null)
   const items = catalog.error ? [] : catalog.data ?? []
@@ -91,6 +99,12 @@ export function EnvironmentsPage() {
         {records.error ? <ErrorState compact error={records.error} onRetry={records.reload} /> : null}
       </section>
       <PersonalImagesSection />
+      {requests.data?.length && !requests.error ? <section className="desk-panel env-requests">
+        <header><h2>{copy.environments.myRequestsTitle}</h2>
+          <Link to="/environments/request">查看全部<ChevronRight /></Link></header>
+        {requests.data.slice(0,3).map(item => <EnvironmentRequest item={item} catalog={records.data?.items ?? []}
+          key={item.request_id} />)}
+      </section> : null}
     </div>
   </div>
 }
