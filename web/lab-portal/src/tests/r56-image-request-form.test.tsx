@@ -34,6 +34,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("R56 环境需求表单", () => {
+  it("等待目录时可先填用途，目录返回后保留输入并选中原环境", async () => {
+    let resolve!: (data: { items: typeof environments }) => void;
+    const catalog = new Promise<{ items: typeof environments }>(done => { resolve = done; });
+    installApi({ listEnvironments: vi.fn(() => catalog) });
+    render(<App />);
+    const purpose = await screen.findByLabelText(/用途/);
+    fireEvent.change(purpose, { target: { value: "复现浮点计算" } });
+    fireEvent.change(screen.getByLabelText(/软件与版本/), { target: { value: "numpy" } });
+    const submit = screen.getByRole("button", { name: "提交需求" });
+    expect(screen.getByLabelText(/参考基础环境/)).toBeDisabled();
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(state.api.createImageRequest).not.toHaveBeenCalled();
+    resolve({ items: environments });
+    expect(await screen.findByRole("combobox", { name: /参考基础环境/ })).toHaveValue("gpu-env");
+    expect(screen.getByLabelText(/用途/)).toHaveValue("复现浮点计算");
+    expect(screen.getByLabelText(/软件与版本/)).toHaveValue("numpy");
+    expect(submit).toBeEnabled();
+  });
+
   it("默认使用当前环境，解析包并发送真实 name/version JSON", async () => {
     render(<App />);
     await screen.findByRole("heading", { name: "申请新环境或升级" });
@@ -61,7 +81,8 @@ describe("R56 环境需求表单", () => {
     installApi({ listEnvironments: vi.fn(async () => ({ items: [] })) });
     render(<App />);
     await screen.findByRole("heading", { name: "申请新环境或升级" });
-    await waitFor(() => expect(screen.queryByRole("combobox", { name: /参考基础环境/ })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("textbox", { name: /参考基础环境/ })).toBeEnabled());
+    expect(screen.queryByRole("combobox", { name: /参考基础环境/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/用途/), { target: { value: "补充依赖" } });
     fireEvent.change(screen.getByLabelText(/软件与版本/), { target: { value: "numpy" } });
     fireEvent.change(screen.getByLabelText(/参考基础环境/), { target: { value: "cpu-dev" } });

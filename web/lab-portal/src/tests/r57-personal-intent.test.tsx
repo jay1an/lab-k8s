@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import { choiceIdentity } from "../lib/workspace_catalog";
@@ -196,6 +196,7 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     render(<App />);
     expect(await screen.findByText("尚未获得该等级授权")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment));
+    await waitFor(() => expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment)));
+    expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
   });
 });

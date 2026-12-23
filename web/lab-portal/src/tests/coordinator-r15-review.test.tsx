@@ -36,6 +36,7 @@ describe('R15 real application request workflow', () => {
   it('submits the supplemental requirements instead of silently dropping them', async () => {
     render(<App />)
     await screen.findByRole('heading', {name:'申请新环境或升级'})
+    await waitFor(() => expect(screen.getByLabelText(/参考基础环境/)).toBeEnabled())
     fireEvent.change(screen.getByLabelText(/用途/), {target:{value:'CUDA build'}})
     fireEvent.change(screen.getByLabelText(/软件与版本/), {target:{value:'python 3.13'}})
     fireEvent.change(screen.getByLabelText(/参考基础环境/), {target:{value:'cpu-dev'}})
@@ -48,6 +49,7 @@ describe('R15 real application request workflow', () => {
   it('explains the required base before sending a predictably invalid request', async () => {
     render(<App />)
     await screen.findByRole('heading', {name:'申请新环境或升级'})
+    await waitFor(() => expect(screen.getByRole('button', {name:'提交需求'})).toBeEnabled())
     fireEvent.change(screen.getByLabelText(/用途/), {target:{value:'CPU development'}})
     fireEvent.change(screen.getByLabelText(/软件与版本/), {target:{value:'python 3.13'}})
     fireEvent.click(screen.getByRole('button', {name:'提交需求'}))

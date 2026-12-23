@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { clearPreviewMode } from "../api";
@@ -41,6 +41,7 @@ describe("环境目录空状态与需求表单", () => {
     window.history.replaceState({}, "", "/lab/environments/request?mode=fixture&persona=basic");
     render(<App />);
     expect(await screen.findByRole("heading", { name: "申请新环境或升级" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText(/参考基础环境/)).toBeEnabled());
     fireEvent.change(screen.getByLabelText(/用途/), { target: { value: "训练环境" } });
     fireEvent.change(screen.getByLabelText(/软件与版本/), { target: { value: "pytorch 2.6" } });
     fireEvent.change(screen.getByLabelText(/参考基础环境/), { target: { value: "cpu-dev" } });
