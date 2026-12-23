@@ -1,12 +1,8 @@
 // The HTTP services are real. Only their upstream identities and compute
 // nodes are fixtures. No component in this preview may reach a cluster.
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
 const path = require('node:path')
-const deps = require('node:module').createRequire(path.resolve(
-  process.env.LAB_BROWSER_DEPS || 'target/sso-browser.VJsZ5H3b', 'package.json'))
-const { chromium } = deps('playwright-core')
-const chrome = deps('@sparticuz/chromium')
+const { launchPreview } = require('./browser/launch.cjs')
 const [origin, folder] = process.argv.slice(2)
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 
@@ -56,12 +52,7 @@ async function run(browser) {
 }
 
 async function main() {
-  const fonts = path.resolve('target/review-fonts')
-  const env = { ...process.env }
-  if (fs.existsSync(path.join(fonts, 'fonts.conf'))) env.FONTCONFIG_PATH = fonts
-  const browser = await chromium.launch({ executablePath: await chrome.executablePath(), env,
-    args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1',
-      ...chrome.args.filter(a => !/single-process|insecure|disable-web-security|ignore-certificate/.test(a))] })
+  const browser = await launchPreview({ loopback: true })
   try {
     await run(browser)
   } catch (error) {

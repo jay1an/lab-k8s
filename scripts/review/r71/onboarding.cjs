@@ -6,10 +6,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
-const deps = require('node:module').createRequire(path.resolve(
-  process.env.LAB_BROWSER_DEPS || 'target/sso-browser.VJsZ5H3b', 'package.json'))
-const { chromium } = deps('playwright-core')
-const chrome = deps('@sparticuz/chromium')
+const { launchPreview } = require('../local/browser/launch.cjs')
 
 const [preview, folder] = process.argv.slice(2)
 assert(fs.existsSync(path.join(preview, 'index.html')))
@@ -141,12 +138,7 @@ async function verify(browser, width, scheme) {
 }
 
 async function main() {
-  const browser = await chromium.launch({
-    executablePath: await chrome.executablePath(),
-    env: { ...process.env, FONTCONFIG_PATH: path.resolve('target/review-fonts') },
-    args: ['--host-resolver-rules=MAP * ~NOTFOUND',
-      ...chrome.args.filter(a => !/single-process|insecure|disable-web-security|ignore-certificate/.test(a))],
-  })
+  const browser = await launchPreview()
   try {
     for (const width of [1360, 390, 320]) {
       for (const scheme of ['light', 'dark']) await verify(browser, width, scheme)

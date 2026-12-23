@@ -1,0 +1,13 @@
+{
+  "name": "lab-review-browser",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local Chromium for the isolated student and administrator walks",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "133.0.0",
+    "playwright-core": "1.50.1"
+  }
+}

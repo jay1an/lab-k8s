@@ -27,7 +27,7 @@ class Checks:
     def __init__(self, options, work):
         self.options = options
         self.env = {**environment(), 'TMPDIR': work}
-        for key in ('LAB_TEST_PG_BIN', 'LAB_BROWSER_DEPS'):
+        for key in ('LAB_TEST_PG_BIN', 'LAB_TEST_PG_LIB', 'LAB_BROWSER_DEPS'):
             if os.environ.get(key):
                 self.env[key] = str(Path(os.environ[key]).resolve())
         target = ROOT / 'target'
@@ -89,7 +89,7 @@ class Checks:
         elif group == 'storage':
             self.unit('storage', ROOT / 'services/lab-storage/tests')
         elif group == 'cloud':
-            php = os.environ.get('LAB_TEST_PHP') or shutil.which('php') or ROOT / 'target/review-r45.Q8MXYK2w/php'
+            php = os.environ.get('LAB_TEST_PHP') or shutil.which('php') or ROOT / 'target/tools/php'
             if not os.access(php, os.X_OK):
                 raise SystemExit('Install PHP CLI or set LAB_TEST_PHP to a local PHP executable.')
             self.run('folders', [Path(php).resolve(), HERE / 'r71/folders.php'])

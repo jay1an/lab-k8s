@@ -29,6 +29,8 @@ def postgres_bin(env):
     cached = PG_CACHE / 'postgresql/16/bin'
     if custom:
         folder = Path(custom).resolve()
+        if library := os.environ.get('LAB_TEST_PG_LIB'):
+            env['LD_LIBRARY_PATH'] = str(Path(library).resolve())
     elif (cached / 'postgres').is_file():
         env['LD_LIBRARY_PATH'] = str(PG_CACHE / 'x86_64-linux-gnu')
         folder = cached
