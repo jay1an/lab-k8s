@@ -11,7 +11,7 @@ import { useAsync } from '../hooks/useAsync'
 import { r15Client } from '../api/r15-adapter'
 import type { Home, Me, UsageView } from '../api/types'
 import { isRunningJob, trainingStatus } from '../api/training'
-import type { WorkspaceSummary } from '../api/resources-types'
+import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { quotaRows } from '../components/QuotaGrid'
 import { HomeCard } from '../components/HomeCard'
 import { CopyButton } from '../components/CopyButton'
@@ -62,39 +62,21 @@ function AccountBudget({ usage, premium }: { usage: UsageView; premium: boolean 
   </section>
 }
 
-function workRank(ws: WorkspaceSummary) {
-  return ws.status === 'running' ? 0 : ws.status === 'starting' || ws.status === 'stopping' ? 1 : ws.status === 'failed' ? 2 : 3
-}
-
-function Work({ me }: { me: Me }) {
-  const { api } = usePortal()
-  const id = me.subject.coder_user_id
-  const list = useAsync(() => api.listMyWorkspaces({ limit: 20 }), [api, id], id)
-  const all = (list.data?.items ?? []).filter(w => w.owner_id === id && w.status !== 'deleted')
-  const items = all.sort((a, b) => workRank(a) - workRank(b)).slice(0, 4)
-  const changing = items.some(w => workRank(w) === 1)
-  useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible') list.reload() }
-    const timer = window.setInterval(refresh, changing ? 5000 : 30000)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [list.reload, changing])
+function Work() {
+  const list = useWorkspaceList()
+  const items = list.items.slice(0, 4)
   return <section className="desk-panel desk-work">
     <header><h2>我的工作区</h2><Link to="/workspaces">全部工作区<ChevronRight /></Link></header>
-    {list.error ? <Retry onRetry={list.reload}>暂时无法读取工作区</Retry> :
-      !list.data ? <Skeleton lines={3} /> :
+    {list.error ? <Retry onRetry={list.refresh}>暂时无法读取工作区</Retry> :
+      list.loading && !items.length ? <Skeleton lines={3} /> :
       items.length ? <div className="desk-lines">
-        {items.map(ws => {
-          const item: WorkspaceSummary = ws
-          const spec = item.spec
+        {items.map(({ row: ws, snapshot }) => {
+          const spec = ws.spec
           const status = workspaceStatusZh(ws.status)
           return <Link key={ws.id} className="desk-row" to={'/workspaces?selected=' + encodeURIComponent(ws.id)}>
             <span className={'desk-glyph ' + (ws.status === 'running' ? 'active' : '')}><SquareTerminal /></span>
             <span className="desk-row-text"><strong>{ws.name}</strong>
-              {spec ? <small>{spec.cpu_millicores / 1000} 核 · {formatBytes(spec.memory_bytes)}{item.base_gpu_cards ? ' · GPU × ' + item.base_gpu_cards : ''}</small> : null}
+              {spec ? <small>{spec.cpu_millicores / 1000} 核 · {formatBytes(spec.memory_bytes)}{ws.base_gpu_cards ? ' · GPU × ' + ws.base_gpu_cards : ''}</small> : snapshot ? <small>{snapshot.slug === 'lab-gpu-t4' ? 'GPU · Tesla T4' : snapshot.slug === 'lab-cpu-small' ? 'CPU' : snapshot.slug}</small> : null}
             </span>
             <span className={'desk-state is-' + ws.status}>{status}</span>
             <ChevronRight className="desk-next" />
@@ -210,7 +192,7 @@ export function OverviewPage() {
       closed && active ? <Alert tone="warning">{closed}</Alert> : null}
     <div className="desk-grid">
       <div className="desk-col">
-        {active ? <><Work me={me} /><Compute me={me} /></> : null}
+        {active ? <><Work /><Compute me={me} /></> : null}
         <Files />
       </div>
       <div className="desk-col">

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api";
 import { activeGrantCount } from "../api/gpu";
 import type { GPUAuthorizationView } from "../api/gpu";
 import type { Environment, GPUTierAvailability, GPUType, WorkspaceImage } from "../api/environments";
 import { r15Client } from "../api/r15-adapter";
-import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from "../components/ui";
+import { Alert, ErrorState, Field, PageHeader, Skeleton } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
 import { formatBytes } from "../lib/format";
 import { cpuCreationBlocker, poolAccess } from "../lib/pool_access";
@@ -20,6 +20,16 @@ import {
 } from "../lib/workspace_catalog";
 import { usePortal } from "../portal/PortalProvider";
 
+import { ArrowUpRight, ChevronLeft, ChevronRight, Cpu, ListChecks, LoaderCircle, Play, Shuffle, SquareTerminal } from 'lucide-react'
+import { actionError, createWorkspace, nameProblem, sameSiteCoder, specProblem } from '../api/coderWorkspaces'
+import { useTrainingAccess } from '../portal/TrainingAccess'
+import './setup.css'
+
+function suggestName() {
+  const random = window.crypto.getRandomValues(new Uint8Array(3))
+  return 'dev-' + Array.from(random, n => n.toString(16).padStart(2, '0')).join('')
+}
+
 type ImagesState = { mode: "new"; items: WorkspaceImage[] } | { mode: "legacy" };
 type GPUTypeList = { items: GPUType[]; tiers?: Record<string, GPUTierAvailability> };
 type EnvironmentList = { items: Environment[] };
@@ -29,7 +39,16 @@ function isMissingEndpoint(error: unknown): boolean {
 }
 
 export function WorkspaceCreatePage() {
-  const { api, me } = usePortal();
+  const { api, me, reload } = usePortal();
+  const training = useTrainingAccess();
+  const navigate = useNavigate();
+  const [name, setName] = useState(suggestName);
+  const [cpu, setCpu] = useState("1");
+  const [memory, setMemory] = useState("2");
+  const [failure, setFailure] = useState("");
+  const [pending, setPending] = useState(false);
+  const inflight = useRef<AbortController | null>(null);
+  useEffect(() => () => inflight.current?.abort(), [api, me?.subject.coder_user_id]);
   const [params, setParams] = useSearchParams();
   const pool = poolFromQuery(params.get("pool"));
   const requestedPersonalId = (params.get("personal_image_id") ?? "").trim();
@@ -127,7 +146,7 @@ export function WorkspaceCreatePage() {
   const maxCards = Math.max(0, Math.min(capacity ?? 0, nodeMax, remainingCards, accountAvailable, templateMax));
   const effectiveCount = Math.min(Math.max(1, gpuCount), Math.max(1, maxCards));
   const baseAllowed = (poolView?.base_cards ?? 0) > 0;
-  const allowed = access.allowed || baseAllowed;
+  const allowed = !!me?.pools.find(item => item.id === pool && item.open) && me.subject.status === "active" && (access.allowed || baseAllowed);
 
   const selectableChoices = useMemo(
     () => (pool === "cpu" ? choices : choices.filter((choice) => choice.maxGpuCards >= effectiveCount)),
@@ -308,6 +327,7 @@ export function WorkspaceCreatePage() {
     setSelectionLost(false);
   };
 
+  useEffect(() => { setFailure("") }, [cpu, memory, name, pool, typeId, gpuCount, choiceValue]);
   const canCreate = pool === "cpu"
     ? mode === "new" && !cpuBlocker && selectedChoice !== null
     : allowed && selected !== null && selectedChoice !== null && maxCards > 0 && capacity !== null && capacity >= effectiveCount;
@@ -315,142 +335,164 @@ export function WorkspaceCreatePage() {
   const title = pool === "cpu" ? "创建 CPU 工作区" : `创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`;
   const selectionLostAlert = selectionLost
     ? lostReason === "intent-missing"
-      ? { title: "该个人镜像不可用", body: "它可能已撤销、已不可见，或当前账号无权使用。请手动选择其他镜像；不会自动改用官方镜像。" }
+      ? { title: "该个人镜像不可用", body: "请选择其他镜像。" }
       : lostReason === "intent-model"
-        ? { title: "当前型号不支持该镜像", body: "请切换型号，或手动选择其他镜像；不会自动改用官方镜像。" }
+        ? { title: "当前型号不支持该镜像", body: "请切换型号或镜像。" }
         : lostReason === "intent-count"
-          ? { title: "当前卡数不支持该镜像", body: "请调整整卡数量，或手动选择其他镜像；不会自动改用官方镜像。" }
-          : { title: "所选环境已不可用", body: "请重新选择；不会自动改用其他镜像。" }
+          ? { title: "当前卡数不支持该镜像", body: "请调整整卡数量或镜像。" }
+          : { title: "所选环境已不可用", body: "请重新选择。" }
     : null;
 
-  const header = (
-    <>
-      <PageHeader title={title} actions={<Link className="btn btn-ghost" to="/">返回总览</Link>} />
-      <div className="chip-row" role="group" aria-label="工作区类型">
-        <button type="button" className={`chip${pool === "cpu" ? " chip-active" : ""}`} aria-pressed={pool === "cpu"} onClick={() => choosePool("cpu")}>CPU</button>
-        <button type="button" className={`chip${pool !== "cpu" ? " chip-active" : ""}`} aria-pressed={pool !== "cpu"} onClick={chooseGpu}>GPU</button>
+
+  const owner = me?.subject.coder_user_id ?? "";
+  const gpu = pool !== "cpu";
+  const legacy = mode === "legacy";
+  const available = me?.usage.effective;
+  const permitted = sameSiteCoder(api, owner) && pool !== "gpu-premium" && !legacy;
+  const image = workspaceImages.data?.mode === "new" && selectedChoice
+    ? workspaceImages.data.items.find(item => item.template_slug === selectedChoice.templateSlug &&
+        item.environment === selectedChoice.environment && item.pool === pool &&
+        item.personal_image_id === selectedChoice.personalImageId)
+    : undefined;
+  const sizeIssue = me && permitted && !cpuBlocker && (!gpu || allowed) ? specProblem(cpu, memory, me) : "";
+  const nameIssue = nameProblem(name);
+  const ready = !pending && canCreate && image && !nameIssue && !sizeIssue && !selectionLost &&
+    (!intentActive || image.personal_image_id === requestedPersonalId);
+  const maySubmit = permitted && ready;
+  const gpuError = !gpu ? null : types.error ?? (legacy ? envs.error : null) ?? authz.error;
+  const error = workspaceImages.error ?? gpuError;
+  const retry = workspaceImages.error ? workspaceImages.reload : types.error ? types.reload : legacy && envs.error ? envs.reload : authz.reload;
+  const loading = workspaceImages.loading || !mode || (gpu && (types.loading || (legacy && envs.loading) || authz.loading));
+  const maxCPU = available?.cpu_millicores == null ? "未知" : available.cpu_millicores / 1000 + " 核";
+  const maxMemory = available?.memory_bytes == null ? "未知" : available.memory_bytes === 0 ? "0 GiB" : formatBytes(available.memory_bytes);
+  const publish = async () => {
+    if (!maySubmit || !image || inflight.current || error || loading) return;
+    const ctrl = new AbortController();
+    inflight.current = ctrl;
+    setPending(true);
+    setFailure("");
+    try {
+      const workspace = await createWorkspace(api, owner, {
+        name, image, cpu, memory, count: gpu ? effectiveCount : 0, typeId: gpu ? typeId : "",
+      }, ctrl.signal);
+      if (!ctrl.signal.aborted) {
+        navigate("/workspaces?selected=" + workspace.id, { replace: true, state: { creating: workspace.id } });
+        reload();
+      }
+    } catch (e) {
+      if (!ctrl.signal.aborted) {
+        setFailure(actionError(e));
+        setPending(false);
+        inflight.current = null;
+      }
+    }
+  };
+  const approvedPool = me?.pools.find(item => item.id === pool);
+  const premium = me?.pools.find(item => item.id === "gpu-premium");
+  const jobs = training.enabled && gpu;
+  const fallbackUrl = !gpu && legacy ? "/templates" : templateUrl;
+  const legacyCpu = legacy && !gpu;
+  const showOfficial = !pending && !selectionLost && (legacyCpu ? !intentActive && !cpuBlocker : canCreate &&
+    (!intentActive || selectedChoice?.personalImageId === requestedPersonalId));
+  const emptyModels = gpu && models.length === 0;
+  const noFree = gpu && !emptyModels && !selectableModels.length;
+  return <div className="setup">
+    <Link className="setup-back" to="/workspaces"><ChevronLeft />我的工作区</Link>
+    <PageHeader title={title} />
+    <div className="setup-grid">
+      <div className="desk-panel setup-form">
+        <div role="group" aria-label="工作区类型" className="setup-kind">
+          <button type="button" aria-pressed={!gpu} disabled={pending} onClick={() => choosePool("cpu")}><SquareTerminal /> CPU</button>
+          <button type="button" aria-pressed={gpu} disabled={pending} onClick={chooseGpu}><Cpu /> GPU</button>
+        </div>
+        {gpu && (premium?.open || pool === "gpu-premium") && <div className="chip-row" role="group" aria-label="GPU 池">
+          <button type="button" disabled={pending} className={`chip${pool === "gpu-standard" ? " chip-active" : ""}`}
+             aria-pressed={pool === "gpu-standard"} onClick={() => choosePool("gpu-standard")}>标准</button>
+          <button type="button" disabled={pending} className={`chip${pool === "gpu-premium" ? " chip-active" : ""}`}
+             aria-pressed={pool === "gpu-premium"} onClick={() => choosePool("gpu-premium")}>高级</button>
+        </div>}
+        {selectionLostAlert && <Alert tone="warning" title={selectionLostAlert.title}>{selectionLostAlert.body}</Alert>}
+        {error ? <ErrorState error={error} onRetry={retry} /> : loading ? <Skeleton lines={4} /> : <>
+          {cpuBlocker && <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert>}
+          {gpu && !approvedPool?.open ? <Alert tone="warning" title="该资源池暂未开放" /> :
+            gpu && !allowed ? <Alert tone="warning"
+              title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}
+              action={access.kind === "planned" ? undefined : <Link className="btn btn-small btn-secondary"
+                to={`/requests/new?pool=${encodeURIComponent(pool)}`}>{access.kind === "expired" ? "重新申请" : "申请"}</Link>}
+            /> : null}
+          {permitted && <div className="field">
+            <label className="field-label" htmlFor="setup-name">工作区名称</label>
+            <div className="setup-name">
+              <input id="setup-name" autoCapitalize="none" autoComplete="off" spellCheck="false" maxLength={32} value={name}
+                onFocus={e => e.currentTarget.select()} disabled={pending} aria-invalid={!!nameIssue}
+                onChange={e => setName(e.target.value)} />
+              <button type="button" className="btn btn-secondary" aria-label="换个名称" title="换个名称" disabled={pending}
+                onClick={() => setName(suggestName())}><Shuffle /></button>
+            </div>
+            {nameIssue && <small className="danger-text">{nameIssue}</small>}
+          </div>}
+          {gpu && <Field label="显卡型号">
+            <select aria-label="显卡型号" value={typeId} onChange={e => chooseModel(e.target.value)} disabled={pending || emptyModels}>
+              <option value="">{emptyModels ? "暂无型号" : "选择型号"}</option>
+              {models.map(type => <option key={type.type_id} value={type.type_id} disabled={blocked(type)}>
+                {type.product_name}{blocked(type) ? " · 暂不可用" : ""}
+              </option>)}
+            </select>
+          </Field>}
+          {!legacyCpu && <Field label="基础环境">
+            <select aria-label="基础环境" value={selectedChoice?.value ?? ""} onChange={e => chooseChoice(e.target.value)}
+                disabled={pending || (gpu && !selected) || !choices.length}>
+              <option value="">{gpu && !selected ? "先选择型号" : choices.length ? "选择基础环境" : "没有可用环境"}</option>
+              {choices.map(choice => <option key={choice.key} value={choice.value} disabled={gpu && choice.maxGpuCards < effectiveCount}>
+                {choice.label}
+              </option>)}
+            </select>
+          </Field>}
+          {gpu && <Field label="整卡数量" hint={selected && selected.visible_memory_bytes
+            ? "每张可见显存 " + formatBytes(selected.visible_memory_bytes) : undefined}>
+            <select aria-label="整卡数量" value={effectiveCount} onChange={e => setGpuCount(Number(e.target.value))}
+              disabled={pending || !selected || !maxCards}>
+              {!maxCards && <option value="">无可用额度</option>}
+              {Array.from({ length: maxCards }, (_, i) => i + 1).map(count => <option key={count} value={count}>{count} 张</option>)}
+            </select>
+          </Field>}
+          {gpu && approvedPool?.open && allowed && remainingCards === 0 ? <Alert tone="warning" title="没有剩余卡额度"
+              action={<Link to="/workspaces">查看工作区</Link>} /> :
+            noFree && allowed ? <Alert>暂时没有空闲显卡。</Alert> :
+            !legacyCpu && (!gpu || selected) && !choices.length ? <Alert tone="warning" title="没有可用基础环境" /> :
+            gpu && selected && choices.length > 0 && !selectableChoices.length ? <Alert tone="warning" title="卡数不可用" /> : null}
+          {permitted && <div className="setup-resources">
+            <Field label="CPU（核）"><input aria-label="CPU（核）" type="number" min={0.001} step={0.001} disabled={pending}
+              value={cpu} onChange={e => setCpu(e.target.value)} /></Field>
+            <Field label="内存（GiB）"><input aria-label="内存（GiB）" type="number" min={0.001} step={0.001} disabled={pending}
+              value={memory} onChange={e => setMemory(e.target.value)} /></Field>
+          </div>}
+          {sizeIssue && <Alert tone="warning" action={sizeIssue.includes("停止") || sizeIssue.includes("不足") ?
+            <Link to="/workspaces">查看工作区</Link> : null}>{sizeIssue}</Alert>}
+        </>}
       </div>
-      {pool !== "cpu" ? (
-        <div className="chip-row" role="group" aria-label="GPU 池">
-          <button type="button" className={`chip${pool === "gpu-standard" ? " chip-active" : ""}`} aria-pressed={pool === "gpu-standard"} onClick={() => choosePool("gpu-standard")}>标准</button>
-          <button type="button" className={`chip${pool === "gpu-premium" ? " chip-active" : ""}`} aria-pressed={pool === "gpu-premium"} onClick={() => choosePool("gpu-premium")}>高级</button>
-        </div>
-      ) : null}
-      {selectionLostAlert ? <Alert tone="warning" title={selectionLostAlert.title}>{selectionLostAlert.body}</Alert> : null}
-    </>
-  );
-
-  if (workspaceImages.error) {
-    return (
-      <>
-        {header}
-        <ErrorState error={workspaceImages.error} onRetry={workspaceImages.reload} />
-      </>
-    );
-  }
-
-  if (workspaceImages.loading || mode === undefined) {
-    return (
-      <>
-        {header}
-        <Skeleton lines={4} />
-      </>
-    );
-  }
-
-  const gpuError = pool === "cpu" ? null : types.error ?? (mode === "legacy" ? envs.error : null) ?? authz.error;
-  if (gpuError) {
-    const retry = types.error ? types.reload : mode === "legacy" && envs.error ? envs.reload : authz.reload;
-    return (
-      <>
-        {header}
-        <ErrorState error={gpuError} onRetry={retry} />
-      </>
-    );
-  }
-
-  if (pool !== "cpu" && (types.loading || (mode === "legacy" && envs.loading) || authz.loading)) {
-    return (
-      <>
-        {header}
-        <Skeleton lines={5} />
-      </>
-    );
-  }
-
-  if (mode === "legacy" && pool === "cpu") {
-    return (
-      <>
-        {header}
-        {!intentActive && cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert> : null}
-        {intentActive ? null : cpuBlocker ? <button className="btn btn-primary" disabled>在 Coder 中创建</button> : <a className="btn btn-primary" href="/templates">在 Coder 中创建</a>}
-      </>
-    );
-  }
-
-  if (pool === "cpu") {
-    return (
-      <>
-        {header}
-        {cpuBlocker ? <Alert tone="warning" title="暂时无法创建 CPU 工作区" action={cpuBlockerAction}>{cpuBlocker}</Alert> : null}
-        <Section title="环境">
-          {choices.length === 0 ? <Alert tone="warning" title="没有可用基础环境">当前没有可用基础环境。</Alert> : null}
-          <div className="form-grid">
-            <Field label="基础环境" required>
-              <select value={selectedChoice?.value ?? ""} onChange={(event) => chooseChoice(event.target.value)} disabled={choices.length === 0}>
-                <option value="">{choices.length === 0 ? "没有可用环境" : "选择基础环境"}</option>
-                {choices.map((choice) => <option key={choice.key} value={choice.value}>{choice.label}</option>)}
-              </select>
-            </Field>
-          </div>
-        </Section>
-        <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"}</p>
-        {canCreate ? <a className="btn btn-primary" href={templateUrl}>在 Coder 中创建</a> : <button className="btn btn-primary" disabled>在 Coder 中创建</button>}
-      </>
-    );
-  }
-
-  return (
-    <>
-      {header}
-      {!allowed ? (
-        <Alert
-          tone="warning"
-          title={access.kind === "planned" ? "授权尚未生效" : access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"}
-          action={access.kind === "planned" ? undefined : <Link className="btn btn-small btn-secondary" to={`/requests/new?pool=${encodeURIComponent(pool)}`}>{access.kind === "expired" ? "重新申请" : "申请"}</Link>}
-        >
-          {access.kind === "planned" ? "等待授权生效后即可创建。" : access.kind === "expired" ? "授权已到期。" : "当前账号还没有该等级授权。"}
-        </Alert>
-      ) : null}
-      <Section title="GPU 配置">
-        <div className="form-grid">
-          <Field label="型号" required>
-            <select value={typeId} onChange={(event) => chooseModel(event.target.value)} disabled={models.length === 0}>
-              <option value="">选择型号</option>
-              {models.map((type) => <option key={type.type_id} value={type.type_id} disabled={blocked(type)}>{type.product_name}{type.available != null ? ` · 可用 ${type.available}` : " · 容量未知"}</option>)}
-            </select>
-          </Field>
-          <Field label="基础环境" required>
-            <select value={selectedChoice?.value ?? ""} onChange={(event) => chooseChoice(event.target.value)} disabled={!selected || choices.length === 0}>
-              <option value="">{!selected ? "先选择型号" : choices.length === 0 ? "没有可用环境" : "选择基础环境"}</option>
-              {choices.map((choice) => (
-                <option key={choice.key} value={choice.value} disabled={choice.maxGpuCards < effectiveCount}>{choice.label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="整卡数量" required>
-            <select value={effectiveCount} onChange={(event) => setGpuCount(Number(event.target.value))} disabled={!selected || maxCards === 0}>
-              {Array.from({ length: maxCards }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} 张</option>)}
-            </select>
-          </Field>
-        </div>
-        {selected ? <p className="muted small">显存 {selected.visible_memory_bytes ? formatBytes(selected.visible_memory_bytes) : selected.nominal_memory_bytes ? formatBytes(selected.nominal_memory_bytes) : "未提供"}</p> : null}
-        {authz.data && remainingCards === 0 ? <Alert tone="warning" title="没有剩余卡额度" action={<Link className="btn btn-small btn-secondary" to="/workspaces">查看工作区</Link>}>当前授权已占满。</Alert> : null}
-        {selected && choices.length === 0 ? <Alert tone="warning" title="没有可用环境">当前型号暂无可创建环境。</Alert> : null}
-        {selected && choices.length > 0 && selectableChoices.length === 0 ? <Alert tone="warning" title="卡数不可用">当前卡数没有可用环境。</Alert> : null}
-      </Section>
-      <p className="muted small">账号 CPU 可用 {me?.usage.effective.cpu_millicores != null ? `${(me.usage.effective.cpu_millicores / 1000).toFixed(2)} vCPU` : "未知"} · 内存可用 {me?.usage.effective.memory_bytes != null ? formatBytes(me.usage.effective.memory_bytes) : "未知"} · GPU 可用 {remainingCards} 张{poolView ? `（基础 ${poolView.base_cards ?? poolView.account_limit_cards ?? "未知"} 张 + 额外 ${poolView.extra_cards ?? 0} 张）` : ""}</p>
-      {canCreate ? <a className="btn btn-primary" href={templateUrl}>在 Coder 中创建</a> : <button className="btn btn-primary" disabled>在 Coder 中创建</button>}
-    </>
-  );
+      <aside className="setup-side">
+        <section className="desk-panel">
+          <h2>当前可用</h2>
+          <dl>
+            <div><dt>CPU</dt><dd>{maxCPU}</dd></div>
+            <div><dt>内存</dt><dd>{maxMemory}</dd></div>
+            {gpu && !error && !loading && <div><dt>GPU</dt><dd title={poolView ? `基础 ${poolView.base_cards ?? poolView.account_limit_cards ?? "未知"} 张 + 额外 ${poolView.extra_cards ?? 0} 张` : undefined}>{remainingCards} 张</dd></div>}
+            {me?.home?.quota.configured && <div><dt>个人盘总容量</dt><dd>{formatBytes(me.home.quota.hard_limit_bytes ?? me.usage.limits.home_bytes)}</dd></div>}
+          </dl>
+          {!error && !loading && <div className="setup-actions">
+            {failure && <Alert tone="danger" action={<Link to="/workspaces">查看工作区</Link>}>{failure}</Alert>}
+            {permitted && <button type="button" className="btn btn-primary" disabled={!maySubmit} onClick={() => void publish()}>
+              {pending ? <><LoaderCircle className="spinning" />正在提交</> : <><Play />创建并启动</>}
+            </button>}
+            {showOfficial ? <a href={fallbackUrl} className={permitted ? "btn btn-ghost" : "btn btn-primary"}>在 Coder 中创建<ArrowUpRight /></a>
+              : !permitted && <button type="button" disabled className="btn btn-primary">在 Coder 中创建</button>}
+          </div>}
+        </section>
+        {jobs && <Link className="setup-task" to="/training/new">
+          <ListChecks /><span>只运行训练脚本？<strong>提交 GPU 任务</strong></span><ChevronRight />
+        </Link>}
+      </aside>
+    </div>
+  </div>;
 }

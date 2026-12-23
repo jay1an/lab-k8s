@@ -247,7 +247,7 @@ describe("R53 学生选择基础环境", () => {
     expect(screen.queryByText(/本等级授权：/)).not.toBeInTheDocument();
     expect(screen.queryByText(/账号 GPU：/)).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "账号额度" })).not.toBeInTheDocument();
-    expect(screen.getByText(/GPU 可用 2 张/)).toBeInTheDocument();
+    expect(screen.getByText("2 张", { selector: "dd" })).toBeInTheDocument();
   });
 
   it("型号无卡时不可创建", async () => {

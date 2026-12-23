@@ -1038,7 +1038,8 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       if (scenario === 'session' && workspaceCalls > 1) {
         fail(401, 'UNAUTHENTICATED', '演示：会话已过期。')
       }
-      return workspaceList(Date.now(), scenario === 'stopped' && workspaceCalls > 1)
+      const result = workspaceList(Date.now(), scenario === 'stopped' && workspaceCalls > 1)
+      return { ...result, items: result.items.map(item => ({ ...item, owner_id: ownerId })) }
     },
 
     async getWorkspaceUsage(workspaceId: string): Promise<import('./runtime').WorkspaceRuntimeUsage> {
@@ -1050,7 +1051,7 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       return {
         schema_version: 1,
         workspace_id: workspaceId,
-        owner_id: item.owner_id,
+        owner_id: ownerId,
         build_id: 'fixture-build',
         collected_at: new Date().toISOString(),
         cpu: { status: 'fresh', limit_vcpu: 2, usage_vcpu: first ? 0.8 : 0.2, usage_percent_of_limit: first ? 40 : 10 },

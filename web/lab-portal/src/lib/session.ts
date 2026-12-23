@@ -13,9 +13,9 @@ export function oidcLoginHref(returnTo?: string): string {
 export const coderLoginHref = oidcLoginHref
 
 
-/** 从同源官方 Coder 页面读取 CSRF meta；CSRF 不是会话 token，仅用于本次注销请求。 */
-export async function coderCsrfToken(): Promise<string> {
-  const response = await fetch('/', { credentials: 'same-origin', cache: 'no-store' })
+/** 从同源官方 Coder 页面读取 CSRF meta；CSRF 不是会话 token，用于同源的单次操作。 */
+export async function coderCsrfToken(signal?: AbortSignal): Promise<string> {
+  const response = await fetch('/', { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal })
   if (!response.ok) throw new Error(`Coder 页面 HTTP ${response.status}`)
   const html = await response.text()
   const patterns = [

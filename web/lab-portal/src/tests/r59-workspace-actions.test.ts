@@ -1,0 +1,178 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  changeWorkspace, createWorkspace, listSnapshots, matchedSnapshot, nameProblem, sameSiteCoder, specProblem,
+} from '../api/coderWorkspaces'
+import type { NewWorkspace } from '../api/coderWorkspaces'
+import type { PortalApi } from '../api/client'
+import type { WorkspaceImage } from '../api/environments'
+import type { Me } from '../api/types'
+import type { WorkspaceSummary } from '../api/resources-types'
+import sample from '../fixtures/me/me-basic.json'
+import { poolAccess } from '../lib/pool_access'
+import { poolFromQuery } from '../lib/workspace_catalog'
+
+const id = (i: number) => `aaaaaaaa-a111-4000-abab-${String(i).padStart(12, '0')}`
+const owner = sample.subject.coder_user_id
+const name = 'sample'
+const image: WorkspaceImage = {
+  template_slug: 'lab-cpu-small', template_version_id: id(2), pool: 'cpu', environment: 'cpu-dev-diagnostics-r26',
+  label: 'JupyterLab', default: true, jupyter: true, gpu_type_ids: [], max_gpu_cards: 0,
+}
+const spec: NewWorkspace = { name, cpu: '1', memory: '2', image, count: 0, typeId: '' }
+const config = { cpu: '1', memory: '2', gpu_count: '0', host: 'auto', environment: image.environment }
+const build = {
+  id: id(4), status: 'stopped', job: { status: 'succeeded' }, transition: 'stop',
+  workspace_owner_id: owner, workspace_id: id(3), workspace_name: name, template_version_id: id(2),
+}
+const workspace = {
+  id: id(3), name, owner_id: owner, latest_build: build, template_id: id(1), template_name: image.template_slug,
+  template_active_version_id: id(2), automatic_updates: 'never', outdated: false,
+}
+
+function harness() {
+  const me = structuredClone(sample) as unknown as Me
+  const log: Array<{ path: string; data: Record<string, any> }> = []
+  const views: Record<string, unknown> = {
+    'users/me': { id: owner },
+    ['templateversions/' + id(2)]: { id: id(2), template_id: id(1), job: { status: 'succeeded' }, archived: false },
+    ['templates/' + id(1)]: { id: id(1), name: image.template_slug, active_version_id: id(2) },
+    'workspaces?q=owner:me&limit=100': { workspaces: [workspace] },
+    ['workspaces/' + workspace.id]: workspace,
+    ['workspacebuilds/' + build.id + '/parameters']: Object.entries(config).map(([name, value]) => ({ name, value })),
+  }
+  const api = {
+    mode: 'live',
+    getMe: vi.fn(async () => me),
+    listWorkspaceImages: vi.fn(async () => ({ items: [image] })),
+  } as const
+  const writes = vi.fn((_url: string, payload: any): unknown => {
+    const next = { ...build, transition: payload.transition ?? 'start', id: id(8), status: 'pending' }
+    return payload.name ? { ...workspace, latest_build: next } : next
+  })
+  const fetcher = vi.fn(async (path: string, init: RequestInit) => {
+    expect(init.redirect).toBe('error')
+    expect(init.cache).toBe('no-store')
+    expect(init.credentials).toBe('same-origin')
+    if (path === '/') return new Response('<meta property="csrf-token" content="test-page-value">')
+    const url = path.replace(/^\/api\/v2\//, '')
+    if (init.method === 'GET') {
+      if (!views[url]) throw new Error('unexpected path ' + url)
+      return Response.json(views[url])
+    }
+    expect(init.method).toEqual('POST')
+    expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('test-page-value')
+    const data = JSON.parse(String(init.body))
+    log.push({ data, path })
+    return Response.json(writes(url, data), { status: 201 })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  return { api, me, log, fetcher, views, writes }
+}
+
+beforeEach(() => vi.stubGlobal('location', new URL('https://coder.example.invalid/lab/')))
+afterEach(() => vi.unstubAllGlobals())
+
+describe('R59 工作区操作', () => {
+  it('默认 CPU，明确选 GPU 才分配显卡', () => {
+    expect(poolFromQuery(null)).toBe('cpu')
+    expect(poolFromQuery('other')).toBe('cpu')
+    expect(poolFromQuery('gpu-standard')).toBe('gpu-standard')
+  })
+  it('基础整卡直接可用，同时遵守停用与资源池关闭', () => {
+    const { me } = harness()
+    me.usage.limits.gpu_standard = 1
+    const pool = me.pools.find(p => p.id === 'gpu-standard')!
+    pool.requires_approval_for = ['basic']
+    expect(poolAccess(me, 'gpu-standard')).toEqual({ allowed: true, kind: 'direct' })
+    pool.open = false
+    expect(poolAccess(me, 'gpu-standard').allowed).toBe(false)
+    pool.open = true
+    me.subject.status = 'suspended'
+    expect(poolAccess(me, 'gpu-standard').allowed).toBe(false)
+  })
+  it('只允许使用配置的同源站点和正式账号', async () => {
+    const { api, fetcher } = harness()
+    expect(sameSiteCoder({ mode: 'fixture' }, owner)).toBe(false)
+    vi.stubGlobal('location', new URL('https://preview.example.invalid/'))
+    expect((await listSnapshots(api, owner)).size).toBe(0)
+    await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/账号/)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+  it('本人自选规格，只发一次创建请求，版本与环境准确', async () => {
+    const { api, log } = harness()
+    expect(log).toHaveLength(0)
+    const result = await createWorkspace(api, owner, spec)
+    expect(result.id).toBe(workspace.id)
+    expect(log).toEqual([{ path: '/api/v2/users/' + owner + '/workspaces',
+      data: { name, template_version_id: id(2), rich_parameter_values: Object.entries(config).map(([name, value]) => ({ name, value })) } }])
+  })
+  it('不提交过期目录或切换账号前留下的操作', async () => {
+    const { api, views, log } = harness()
+    api.listWorkspaceImages.mockResolvedValueOnce({ items: [{ ...image, template_version_id: id(8) }] })
+    await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/基础环境/)
+    views['users/me'] = { id: id(7) }
+    await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/账号/)
+    expect(log).toHaveLength(0)
+  })
+  it('超出当前额度、无可信用量或无个人盘都不启动', async () => {
+    const { api, me, log } = harness()
+    expect(nameProblem('bad name')).toBeTruthy()
+    expect(nameProblem('dev-091')).toBe('')
+    expect(specProblem('1.0001', '2', me)).toBeTruthy()
+    await expect(createWorkspace(api, owner, { ...spec, memory: '999' })).rejects.toThrow(/不足/)
+    me.home.quota.configured = false
+    await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/个人盘/)
+    me.home.quota.configured = true
+    me.usage.usage_source = 'unknown'
+    await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/额度/)
+    expect(log).toHaveLength(0)
+  })
+  it('显卡额度变化时拒绝启动，即便集群总量充足', async () => {
+    const { api, views, log } = harness()
+    const gpu: WorkspaceImage = { ...image, template_slug: 'lab-gpu-t4', pool: 'gpu-standard', gpu_type_ids: ['tesla-t4-16gb'], max_gpu_cards: 2 }
+    api.listWorkspaceImages.mockResolvedValue({ items: [gpu] })
+    views['templates/' + id(1)] = { id: id(1), name: gpu.template_slug, active_version_id: id(2) }
+    const pilot = { ...api, listGPUTypes: async () => ({ items: [{ type_id: 'tesla-t4-16gb', tier: 'standard',
+      available: 4, max_single_node: 2, capacity_known: true, schedulable: true, mixed_card_node: false, whole_card: true }] }),
+      getGpuAuthorizations: async () => ({ pools: { 'gpu-standard': { remaining_cards: 1 } } }),
+    } as unknown as PortalApi
+    const task = { ...spec, typeId: 'tesla-t4-16gb', image: gpu }
+    await expect(createWorkspace(pilot, owner, { ...task, count: 2 })).rejects.toThrow(/GPU 额度/)
+    expect(log).toHaveLength(0)
+    await createWorkspace(pilot, owner, { ...task, count: 1 })
+    expect(log[0].data.rich_parameter_values).toContainEqual({ name: 'gpu_count', value: '1' })
+    expect(log[0].data.rich_parameter_values).toContainEqual({ name: 'gpu_type_id', value: 'tesla-t4-16gb' })
+  })
+  it('清单只匹配本人同名同状态构建，迟到的停止请求不生效', async () => {
+    const { api, views, log } = harness()
+    const catalog = await listSnapshots(api, owner)
+    const matched = matchedSnapshot({ ...workspace, status: 'stopped' } as unknown as WorkspaceSummary, catalog)!
+    expect(matched.build).toEqual(build.id)
+    expect(matchedSnapshot({ ...workspace, owner_id: id(5), status: 'stopped' } as unknown as WorkspaceSummary, catalog)).toBeUndefined()
+    await expect(changeWorkspace(api, owner, matched, 'stop')).rejects.toThrow(/变化/)
+    views['workspaces/' + workspace.id] = { ...workspace, latest_build: { ...build, id: id(9) } }
+    await expect(changeWorkspace(api, owner, matched, 'start')).rejects.toThrow(/变化/)
+    expect(log).toHaveLength(0)
+  })
+  it('更新只能由明确的更新操作发起，停止不修改模板', async () => {
+    const { api, views, log } = harness()
+    const old = { ...workspace, outdated: true, automatic_updates: 'always', latest_build: { ...build, template_version_id: id(5) } }
+    views['workspaces/' + workspace.id] = old
+    views['workspaces?q=owner:me&limit=100'] = { workspaces: [old] }
+    const row = (await listSnapshots(api, owner)).get(workspace.id)!
+    await expect(changeWorkspace(api, owner, row, 'start')).rejects.toThrow(/变化/)
+    expect(log).toHaveLength(0)
+    await changeWorkspace(api, owner, row, 'update')
+    expect(log[0].data).toEqual({ transition: 'start', template_version_id: id(2) })
+    views['workspaces/' + workspace.id] = { ...workspace, latest_build: { ...build, transition: 'start', status: 'running' } }
+    views['workspaces?q=owner:me&limit=100'] = { workspaces: [views['workspaces/' + workspace.id]] }
+    await changeWorkspace(api, owner, (await listSnapshots(api, owner)).get(workspace.id)!, 'stop')
+    expect(log[1].data).toEqual({ transition: 'stop' })
+  })
+  it('提交后响应不明时不自动重复提交', async () => {
+    const { api, log, writes } = harness()
+    writes.mockImplementation(() => { throw new Error('lost response') })
+    await expect(createWorkspace(api, owner, spec)).rejects.toThrow(/刷新工作区列表/)
+    expect(log).toHaveLength(1)
+  })
+})

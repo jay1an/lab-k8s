@@ -20,19 +20,21 @@ describe('我的工作区与连接入口', () => {
     expect(await screen.findByRole('heading', { name: '我的工作区' })).toBeInTheDocument()
     const running = (await screen.findByText('demo-training')).closest('.workspace-card') as HTMLElement
     expect(within(running).getByText('运行中')).toBeInTheDocument()
-    expect(within(running).getByText('资源配置')).toBeInTheDocument()
+    expect(within(running).queryByText('资源配置')).not.toBeInTheDocument()
     expect(within(running).queryByText('已分配')).not.toBeInTheDocument()
-    expect(within(running).getByText(/不代表当前实际使用量/)).toBeInTheDocument()
-    expect(within(running).getByText('连接服务在线')).toBeInTheDocument()
+    expect(within(running).queryByText('运行用量')).not.toBeInTheDocument()
+    expect(within(running).queryByText('连接服务在线')).not.toBeInTheDocument()
     expect(running.querySelector('.workspace-gpu-lease p')!.textContent).toContain('临时 1 张')
     expect(within(running).getByText(/请及时保存进度/)).toBeInTheDocument()
-    expect(screen.getByText(/连接服务负责工作区终端/)).toBeInTheDocument()
+    expect(screen.queryByText(/连接服务负责工作区终端/)).not.toBeInTheDocument()
     expect(screen.getByText('demo-paused')).toBeInTheDocument()
     expect(screen.getByText('demo-starting')).toBeInTheDocument()
 
     fireEvent.click(within(running).getByRole('button', { name: '查看连接方式' }))
     expect(await within(running).findByText('网页终端')).toBeInTheDocument()
 
+    expect(within(running).getByText('连接服务在线')).toBeInTheDocument()
+    expect(await within(running).findByText('运行用量')).toBeInTheDocument()
     const list = within(running).getByRole('list')
     expect(within(list).getAllByRole('listitem')).toHaveLength(6)
     const openLinks = within(running).getAllByRole('link', { name: '打开' })
@@ -51,11 +53,11 @@ describe('我的工作区与连接入口', () => {
 
     const paused = (await screen.findByText('demo-paused')).closest('.workspace-card') as HTMLElement
     fireEvent.click(within(paused).getByRole('button', { name: '查看连接方式' }))
-    expect((await within(paused).findAllByText('工作区已停止')).length).toBeGreaterThan(0)
+    expect(await within(paused).findByText(/工作区已停止，启动后可连接/)).toBeInTheDocument()
     expect(within(paused).queryByRole('link', { name: '打开' })).not.toBeInTheDocument()
-    const stoppedButtons = within(paused).getAllByRole('button', { name: '工作区已停止' })
-    expect(stoppedButtons).toHaveLength(6)
-    expect(stoppedButtons.every((button) => (button as HTMLButtonElement).disabled)).toBe(true)
+    expect(within(paused).queryByRole('button', { name: /启动/ })).not.toBeInTheDocument()
+    expect(within(paused).queryByRole('list')).not.toBeInTheDocument()
+    expect(within(paused).queryByRole('button', { name: '复制 SSH 命令' })).not.toBeInTheDocument()
   })
 
   it('SSH 只复制命令并提示已复制，不声称已连接', async () => {

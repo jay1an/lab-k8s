@@ -112,7 +112,9 @@ export function ErrorState({ error, onRetry, compact = false }: { error: unknown
         <p className="error-title">{text.title}</p>
         <p className="error-message">{text.body}</p>
         {detail ? (
-          <dl className="error-meta">
+          <details className="error-details">
+            <summary>技术详情</summary>
+            <dl className="error-meta">
             {text.code ? (
               <>
                 <dt>{copy.errors.code}</dt>
@@ -132,8 +134,8 @@ export function ErrorState({ error, onRetry, compact = false }: { error: unknown
               </>
             ) : null}
           </dl>
+          </details>
         ) : null}
-        <p className="error-hint">{detail?.retryable ? copy.errors.retryHint : text.body}</p>
         {isSession ? (
           <a className="btn btn-secondary" href={coderLoginHref()}>
             {copy.errors.signIn}

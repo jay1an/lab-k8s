@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PortalApi } from '../api/client'
@@ -48,7 +49,7 @@ describe('过期、会话与连接状态', () => {
   it('工作区列表有下一页时提供继续读取入口', async () => {
     const listMyWorkspaces = vi.fn().mockResolvedValue({ ...clone(rawWorkspaces), next_cursor: 'next-own-page' })
     context({ listMyWorkspaces })
-    render(<WorkspacesPage />)
+    render(<MemoryRouter><WorkspacesPage /></MemoryRouter>)
     await screen.findByText('demo-training')
     expect(screen.queryByRole('button', { name: /更多|下一页|下一批/ })).not.toBeNull()
   })
@@ -59,7 +60,7 @@ describe('过期、会话与连接状态', () => {
       .mockRejectedValueOnce(new Error('synthetic first failure'))
       .mockResolvedValue(clone(rawConnections))
     context({ listMyWorkspaces: vi.fn().mockResolvedValue(clone(rawWorkspaces)), getWorkspaceConnections })
-    render(<WorkspacesPage />)
+    render(<MemoryRouter><WorkspacesPage /></MemoryRouter>)
     await screen.findByText('demo-training')
     fireEvent.click(screen.getByRole('button', { name: '查看连接方式' }))
     fireEvent.click(await screen.findByRole('button', { name: '重试' }))
@@ -72,7 +73,7 @@ describe('过期、会话与连接状态', () => {
       .mockResolvedValueOnce(clone(rawWorkspaces))
       .mockRejectedValue(new ApiError({ status: 401, code: 'UNAUTHENTICATED', message: 'synthetic expired session' }))
     context({ listMyWorkspaces })
-    render(<WorkspacesPage />)
+    render(<MemoryRouter><WorkspacesPage /></MemoryRouter>)
     await screen.findByText('demo-training')
     fireEvent.click(screen.getByRole('button', { name: /刷新/ }))
     await waitFor(() => expect(listMyWorkspaces).toHaveBeenCalledTimes(2))
@@ -85,7 +86,7 @@ describe('过期、会话与连接状态', () => {
     stopped.items[0].agent_status = 'disconnected'
     const listMyWorkspaces = vi.fn().mockResolvedValueOnce(clone(rawWorkspaces)).mockResolvedValue(stopped)
     context({ listMyWorkspaces, getWorkspaceConnections: vi.fn().mockResolvedValue(clone(rawConnections)) })
-    render(<WorkspacesPage />)
+    render(<MemoryRouter><WorkspacesPage /></MemoryRouter>)
     await screen.findByText('demo-training')
     fireEvent.click(screen.getByRole('button', { name: '查看连接方式' }))
     await screen.findByText('网页终端')
@@ -104,7 +105,7 @@ describe('过期、会话与连接状态', () => {
   it('连接成功后可用“重新读取”重新核验', async () => {
     const getWorkspaceConnections = vi.fn().mockResolvedValue(clone(rawConnections))
     context({ listMyWorkspaces: vi.fn().mockResolvedValue(clone(rawWorkspaces)), getWorkspaceConnections })
-    render(<WorkspacesPage />)
+    render(<MemoryRouter><WorkspacesPage /></MemoryRouter>)
     await screen.findByText('demo-training')
     fireEvent.click(screen.getByRole('button', { name: '查看连接方式' }))
     await screen.findByText('网页终端')

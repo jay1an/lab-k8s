@@ -37,15 +37,22 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+routes[key])
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]||({confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
         await page.goto(uri,{waitUntil:'domcontentloaded'})
         if(!upstream)await page.locator('main h1').first().waitFor()
         await page.waitForLoadState('networkidle',{timeout:5200}).catch(()=>{})
+        if(['open','confirm'].includes(key)) {
+          const row=page.locator('.workspace-card').first()
+          await row.getByRole('button',{name:key==='confirm'?(user==='a'?'停止':'更新并启动'):'查看连接方式',exact:true}).click()
+          if(key==='confirm')await page.getByRole('dialog').waitFor()
+          else await row.locator('.ws-trace').waitFor()
+          await page.waitForLoadState('networkidle',{timeout:3000}).catch(()=>{})
+        }
         await page.evaluate(()=>document.fonts.ready)
         const metrics=await page.evaluate(()=>{
           const width=document.documentElement.scrollWidth-innerWidth

@@ -38,7 +38,7 @@ describe("R38 GPU 创建页", () => {
     const count = screen.getAllByRole("combobox")[2]!;
     fireEvent.change(count, { target: { value: "2" } });
     await waitFor(() => expect(screen.getByRole("link", { name: "在 Coder 中创建" })).toHaveAttribute("href", expect.stringContaining("gpu_count=2")));
-    expect(screen.getByText(/CPU 可用 7.00 vCPU/)).toBeInTheDocument();
+    expect(screen.getByText("7 核", { selector: "dd" })).toBeInTheDocument();
   });
 
   it("有效剩余为 0 时不可创建，剩余 1 时只可选 1 张", async () => {
@@ -106,7 +106,7 @@ describe("R38 GPU 创建页", () => {
     await screen.findByRole("option", { name: /Tesla T4/ });
     fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "tesla-t4-16gb" } });
     fireEvent.change(screen.getAllByRole("combobox")[1]!, { target: { value: legacyEnvironment } });
-    expect(await screen.findByText(/GPU 可用 2 张（基础 4 张 \+ 额外 0 张）/)).toBeInTheDocument();
+    expect(await screen.findByText("2 张",{ selector: "dd" })).toHaveAttribute("title", "基础 4 张 + 额外 0 张");
     expect(screen.queryByRole("option", { name: "3 张" })).not.toBeInTheDocument();
   });
 

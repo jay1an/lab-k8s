@@ -19,7 +19,7 @@ export interface WorkspaceChoice {
 }
 
 export function poolFromQuery(value: string | null): WorkspacePool {
-  return value === 'cpu' || value === 'gpu-premium' ? value : 'gpu-standard'
+  return value === 'gpu-standard' || value === 'gpu-premium' ? value : 'cpu'
 }
 
 /** Composite identity. The environment alone is not unique across templates. */

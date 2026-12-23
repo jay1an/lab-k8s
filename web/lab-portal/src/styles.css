@@ -1076,7 +1076,10 @@ textarea {
   margin: 0;
 }
 
-.error-hint {
+.error-body { min-width:0; overflow-wrap:anywhere; }
+.error-body > .btn { margin-top:10px; }
+.error-details summary { cursor:pointer; width:fit-content; }
+.error-details {
   margin: 4px 0 10px;
   color: var(--muted);
   font-size: 0.82rem;
@@ -1416,99 +1419,6 @@ textarea {
   min-width: 720px;
 }
 
-/* ---------- 工作区与连接 ---------- */
-
-.workspace-list {
-  display: grid;
-  gap: 12px;
-}
-
-.workspace-card {
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-soft);
-}
-
-.workspace-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.workspace-head h3 {
-  font-size: 1rem;
-}
-
-.workspace-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.workspace-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.connections {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px dashed var(--border);
-}
-
-.connections h4 {
-  margin: 0 0 4px;
-  font-size: 0.94rem;
-}
-
-.connection-list {
-  display: grid;
-  gap: 8px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.connection-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.connection-main {
-  min-width: 0;
-  flex: 1 1 260px;
-}
-
-.connection-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.connection-note {
-  margin-top: 4px;
-  font-size: 0.82rem;
-}
-
-.connection-action {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .danger-text {
   color: var(--danger);
 }
@@ -1518,15 +1428,7 @@ textarea {
     grid-column: span 1;
   }
 
-  .connection-action {
-    width: 100%;
-  }
-
-  .connection-action .btn {
-    width: 100%;
-  }
 }
-
 
 .logout-button {
   width: 100%;
