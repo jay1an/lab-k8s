@@ -10,7 +10,7 @@ describe("R47 Cloud 通用入口", () => {
     enter();
     render(<App />);
     const section = (await screen.findByRole("heading", { name: "Nextcloud 网盘" })).closest("section") as HTMLElement;
-    expect(within(section).getByRole("link", { name: "打开 Nextcloud 网盘" })).toHaveAttribute("href", "https://cloud.lab.apple1ab.site/");
+    expect(within(section).getByRole("link", { name: "打开 Nextcloud 网盘" })).toHaveAttribute("href", "https://cloud.lab.apple1ab.site/apps/files/files");
     expect(within(section).getByRole("link", { name: "打开公共数据集" })).toHaveAttribute("href", "https://cloud.lab.apple1ab.site/apps/lab_library/datasets");
     expect(within(section).getByRole("link", { name: "打开公共模型" })).toHaveAttribute("href", "https://cloud.lab.apple1ab.site/apps/lab_library/models");
     for (const link of within(section).getAllByRole("link")) {

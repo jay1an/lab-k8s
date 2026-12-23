@@ -1,58 +1,92 @@
-import { Link } from "react-router-dom";
-import { usePortal } from "../portal/PortalProvider";
-import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
-import { HomeCard } from "../components/HomeCard";
-import { BackupSection } from "../components/BackupSection";
-import { PageHeader, Section } from "../components/ui";
-import { copy } from "../i18n/zh";
+import { ArrowUpRight, Boxes, Database, FolderOpen, FolderSync, HardDrive, RefreshCw } from 'lucide-react'
+import { usePortal } from '../portal/PortalProvider'
+import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
+import { useStorageAccess } from '../hooks/useStorageAccess'
+import { HomeCard } from '../components/HomeCard'
+import { BackupSection } from '../components/BackupSection'
+import { CopyButton } from '../components/CopyButton'
+import { PageHeader } from '../components/ui'
+import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
+import { refreshPortalData } from '../lib/refresh'
+import { formatBytes, formatDateTime } from '../lib/format'
+import type { Home } from '../api/types'
+import './overview.css'
+import './storage.css'
+
+function Path({ value }: { value: string }) {
+  return <div className="disk-path"><code>{value}</code><CopyButton value={value} label="复制路径" /></div>
+}
+
+function Space({ home, username }: { home: Home; username: string }) {
+  const disk = home.disk_usage
+  const capacity = home.quota.hard_limit_bytes
+  const used = disk?.status === 'fresh' ? disk.used_bytes : undefined
+  const total = disk?.status === 'fresh' && disk.total_bytes ? disk.total_bytes : capacity
+  const free = disk?.status === 'fresh' ? disk.available_bytes : undefined
+  return <section className="desk-panel disk-main">
+    <header><h2><HardDrive />工作区个人盘</h2><strong>{formatBytes(capacity)}</strong></header>
+    <Path value={'/home/' + username} />
+    <div className="disk-space">
+      <span>已用 <b>{used == null ? '未知' : formatBytes(used)}</b></span>
+      {free != null && <span>可用 <b>{formatBytes(free)}</b></span>}
+      {disk?.observed_at && <span>{disk.status === 'fresh' ? '更新于' : '上次测量'} {formatDateTime(disk.observed_at)}</span>}
+    </div>
+    {total != null && total > 0 && used != null && <meter aria-label="个人盘使用量" value={Math.min(total, used)} max={total} high={total * .9} optimum={0} />}
+    <p>你的工作区共用这块盘。停止或删除工作区后，文件仍会保留。</p>
+  </section>
+}
+
+function Locations() {
+  const cloud = cloudDriveConfig()
+  const { access, error, retry } = useStorageAccess()
+  const libraries = [
+    { key:'datasets', Icon: Database, label:'公共数据集', url:cloud.datasetsUrl },
+    { key:'models', Icon: Boxes, label:'公共模型', url:cloud.modelsUrl },
+  ] as const
+  const hasLibraries = cloud.libraryEnabled || access?.datasets || access?.models
+  return <div className="desk-col">
+    {Boolean(error) && <section className="desk-panel">暂时无法读取挂载路径。<button className="btn btn-small btn-ghost" onClick={retry}>重试</button></section>}
+    {(cloud.enabled || Boolean(access?.exchange_bytes)) && <section className="desk-panel disk-links">
+      <header><h2>个人文件</h2></header>
+      {access?.exchange_bytes ? <div className="disk-dir">
+        <h3><FolderSync />我的实验文件</h3>
+        <p>{formatBytes(access.exchange_bytes)} · 在工作区和网盘间传文件</p>
+        <Path value="/exchange" />
+        {cloud.enabled && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer">打开我的实验文件<ArrowUpRight /></a>}
+      </div> : null}
+      {cloud.enabled && <div className="disk-dir">
+        <h3><FolderOpen />Nextcloud 网盘</h3>
+        <p>Documents 是你的个人目录，保存在 NAS 上。</p>
+        <a href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer">打开我的文件<ArrowUpRight /></a>
+      </div>}
+    </section>}
+    {hasLibraries && <section className="desk-panel disk-links">
+      <header><h2>公共库</h2>{(access?.datasets || access?.models) && <small>工作区内只读</small>}</header>
+      {libraries.map(({ key, label, Icon, url }) => (url || access?.[key]) && <div className="disk-dir" key={key}>
+        <h3><Icon />{url ? <a href={url} target="_blank" rel="noopener noreferrer">{label}<ArrowUpRight /></a> : label}</h3>
+        {access?.[key] && <Path value={'/' + key} />}
+      </div>)}
+    </section>}
+  </div>
+}
 
 export function StoragePage() {
-  const { me } = usePortal();
-  useVisibleMeRefresh();
-  if (!me) return null;
-  const username = me.subject.username;
-  return (
-    <>
-      <PageHeader
-        title="个人磁盘"
-        description="个人磁盘挂载在 /home/<用户名>；本人多个工作区共用一份容量，停止或删除工作区不会删除文件。审批、实际容量与备份状态都在本页。"
-        actions={<Link className="btn btn-ghost" to="/">{copy.common.backToOverview}</Link>}
-      />
-      <Section title="路径" description="短用户名由服务端登记；显示名变化不会自动迁移路径。">
-        <p className="mono">/home/{username}</p>
-        <p className="muted small">不另发 /work；Home 不是 Scratch。CPU/GPU 资源与连接入口保持独立。</p>
-      </Section>
-
-      <HomeCard home={me.home} limitBytes={me.usage?.limits?.home_bytes ?? null} isAdmin={false} />
-      <BackupSection />
-
-      <Section title="公共数据" description="公共模型/数据目录是只读共享资源，不计入个人空间容量。">
-        <dl className="definitions">
-          <div className="definition"><dt>路径</dt><dd className="mono">/models · /datasets</dd></div>
-          <div className="definition"><dt>访问</dt><dd>{copy.storage.readOnly}</dd></div>
-          <div className="definition"><dt>版本</dt><dd>{copy.storage.versioningBody}</dd></div>
-        </dl>
-        <p className="quota-footnote">{copy.storage.sharedNote}</p>
-      </Section>
-
-      <Section title="停止/删除与数据" description="仅释放计算资源，个人空间文件保留。">
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead><tr><th scope="col">{copy.storage.colAction}</th><th scope="col">个人空间</th><th scope="col">公共数据</th></tr></thead>
-            <tbody>
-              <tr><td>{copy.storage.stop}</td><td>{copy.storage.kept}</td><td>{copy.storage.unchanged}</td></tr>
-              <tr><td>{copy.storage.delete}</td><td>{copy.storage.kept}</td><td>{copy.storage.unchanged}</td></tr>
-              <tr><td>{copy.storage.otherNode}</td><td>同一份 Home</td><td>{copy.storage.sameVersion}</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <ul className="plain-list">
-          <li><strong>停止工作区：</strong>释放 CPU/内存/GPU，保留工作区定义，可再次启动。</li>
-          <li><strong>删除工作区：</strong>移除工作区记录与配置、释放计算资源，个人磁盘文件保留。</li>
-          <li><strong>删除个人磁盘：</strong>独立的高风险操作，会删除个人文件；门户当前不提供该操作，也不会由工作区操作触发。</li>
-        </ul>
-        <p className="quota-footnote">RAM、运行进程和容器可写层不承诺保留；升级/重建前请自行保存 checkpoint。个人磁盘文件保留。</p>
-      </Section>
-    </>
-  );
+  const { me } = usePortal()
+  useVisibleMeRefresh()
+  if (!me) return null
+  const ready = me.home.status === 'READY' && me.home.quota.configured
+  return <div className="desk storage">
+    <PageHeader title="个人磁盘" actions={<button className="btn btn-ghost icon-button" title="刷新" aria-label="刷新" onClick={refreshPortalData}><RefreshCw /></button>} />
+    <div className="desk-grid">
+      <div className="desk-col">
+        {ready ? <Space home={me.home} username={me.subject.username} /> :
+          <>
+            <HomeCard home={me.home} limitBytes={me.usage?.limits?.home_bytes ?? null} isAdmin={false} />
+            <p className="muted small">个人盘就绪后，你的工作区共用这块盘。</p>
+          </>}
+        <BackupSection key={me.subject.coder_user_id} />
+      </div>
+      <Locations />
+    </div>
+  </div>
 }

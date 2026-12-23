@@ -18,6 +18,7 @@ export interface HomeBackupTask {
 }
 export type HomeScheduledState = "unknown" | "success" | "failed" | "no_new_data";
 export interface HomeScheduledBackup {
+  platform_daily?: boolean;
   state: HomeScheduledState;
   observed_at?: string | null;
   completed_at?: string | null;

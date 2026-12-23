@@ -44,3 +44,9 @@ export function cloudDriveConfig(): CloudDriveConfig {
     modelsUrl: libraryEnabled ? sameOriginUrl(origin, "/apps/lab_library/models") : "",
   };
 }
+
+export function cloudFilesUrl(cloud: CloudDriveConfig, exchange = false): string {
+  if (!cloud.enabled) return ''
+  const path = '/apps/files/files' + (exchange ? '?dir=' + encodeURIComponent('/我的实验文件') : '')
+  return sameOriginUrl(cloud.url, path)
+}

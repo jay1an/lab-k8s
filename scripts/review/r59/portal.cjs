@@ -39,13 +39,22 @@ async function run(){
     for(const key of pages||Object.keys(routes)){
       assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]||({confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
         await page.goto(uri,{waitUntil:'domcontentloaded'})
         if(!upstream)await page.locator('main h1').first().waitFor()
         await page.waitForLoadState('networkidle',{timeout:5200}).catch(()=>{})
+        if(!upstream) {
+          const title=await page.locator('main h1').first().innerText()
+          if(!title.trim()||/不存在|无权|权限不足|无法访问|访问受限|加载失败/.test(title))failures.push(key+' route unavailable')
+          if(key==='home'){
+            assert.equal(title,'总览')
+            await page.locator('main .desk-grid').waitFor()
+          }
+          if(key==='storage')await page.locator('main .disk-backup').waitFor()
+        }
         if(['open','confirm'].includes(key)) {
           const row=page.locator('.workspace-card').first()
           await row.getByRole('button',{name:key==='confirm'?(user==='a'?'停止':'更新并启动'):'查看连接方式',exact:true}).click()

@@ -100,3 +100,9 @@ export interface AuditListParams extends ListParams {
   from?: string
   to?: string
 }
+
+export type StorageAccess = {
+  exchange_bytes: number
+  models: boolean
+  datasets: boolean
+}

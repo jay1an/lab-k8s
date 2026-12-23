@@ -66,7 +66,7 @@ describe("个人空间 Home 备份", () => {
     expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：无新数据");
     expect(screen.getByText(/本次没有新数据/)).toBeInTheDocument();
     expect(screen.getByText(/定时上次确认成功/)).toBeInTheDocument();
-    expect(screen.getByText(/整体上次确认成功/)).toBeInTheDocument();
+    expect(screen.getByText(/^上次成功 /)).toBeInTheDocument();
     expect(screen.queryByText(/本次备份成功/)).not.toBeInTheDocument();
   });
 
@@ -135,5 +135,39 @@ describe("个人空间 Home 备份", () => {
     await screen.findByText(/定时备份结果/);
     expect(document.querySelector(".backup-scheduled p")!.textContent).toContain("最近一次：成功");
     expect(screen.getByText(/自动备份当前关闭/)).toBeInTheDocument();
+  });
+});
+
+describe("个人盘和实验文件", () => {
+  it("只显示当前绑定的实验目录与公共挂载，日备和额外备份设置互相独立", async () => {
+    const now = new Date().toISOString();
+    state.api.getStorageAccess = vi.fn(async () => ({exchange_bytes:10 * 1024 ** 3,datasets:true,models:false}));
+    state.api.getMyHomeBackupSettings.mockResolvedValue({...settings,enabled:false,frequency:"manual",last_confirmed_success_at:now,
+      scheduled:{state:"success",platform_daily:true,observed_at:now,last_success_at:now}});
+    render(<App />);
+    const link=await screen.findByRole("link",{name:"打开我的实验文件"});
+    expect(new URL(link.getAttribute("href")!).searchParams.get("dir")).toBe("/我的实验文件");
+    expect(screen.getByText("/exchange")).toBeInTheDocument();
+    expect(screen.getByText("/datasets")).toBeInTheDocument();
+    expect(screen.queryByText("/models")).toBeNull();
+    expect(await screen.findByText("平台每日备份 · NAS")).toBeInTheDocument();
+    expect(screen.queryByText(/自动备份当前关闭/)).toBeNull();
+    fireEvent.click(screen.getByText("额外备份设置"));
+    fireEvent.change(screen.getByLabelText("备份频率"),{target:{value:"weekly"}});
+    expect(state.api.updateMyHomeBackupSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"保存备份设置"}));
+    await waitFor(()=>expect(state.api.updateMyHomeBackupSettings).toHaveBeenCalledWith({frequency:"weekly",enabled:true},expect.any(String)));
+  });
+  it("撤权后刷新立即清除路径和直达入口，不会因为公共库能在 Cloud 打开而显示挂载",async()=>{
+    state.api.getStorageAccess=vi.fn().mockResolvedValueOnce({exchange_bytes:10 * 1024 ** 3,datasets:true,models:true})
+      .mockResolvedValue({exchange_bytes:0,datasets:false,models:false});
+    render(<App />);
+    expect(await screen.findByText("/exchange")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"刷新"}));
+    await waitFor(()=>expect(screen.queryByText("/exchange")).toBeNull());
+    expect(screen.queryByText("打开我的实验文件")).toBeNull();
+    expect(screen.queryByText("/datasets")).toBeNull();
+    expect(screen.queryByText("/models")).toBeNull();
+    expect(state.api.requestMyHomeBackup).not.toHaveBeenCalled();
   });
 });

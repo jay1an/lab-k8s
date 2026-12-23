@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowUpRight, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw,
+  ArrowUpRight, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw,
   SquareTerminal, Terminal, TriangleAlert,
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
@@ -20,7 +20,8 @@ import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { cpuCreationBlocker } from '../lib/pool_access'
-import { cloudDriveConfig } from '../lib/cloudDrive'
+import { useStorageAccess } from '../hooks/useStorageAccess'
+import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
 import './overview.css'
 
 const standard = '/requests/new?pool=gpu-standard'
@@ -146,12 +147,15 @@ function Compute({ me }: { me: Me }) {
 }
 
 function Files() {
+  const { access } = useStorageAccess()
+  const exchange = Boolean(access?.exchange_bytes)
   const cloud = cloudDriveConfig()
   if (!cloud.enabled) return null
   return <section className="desk-panel desk-files">
     <header><h2>Nextcloud 网盘</h2></header>
-    <div className="desk-shortcuts">
-      <a href={cloud.url} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>
+    <div className={exchange ? "desk-shortcuts desk-shortcuts-paired" : "desk-shortcuts"}>
+      <a href={cloudFilesUrl(cloud)} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>
+      {exchange && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer"><FolderSync />我的实验文件<ArrowUpRight /></a>}
       {cloud.libraryEnabled ? <>
         <a href={cloud.datasetsUrl} aria-label="打开公共数据集" target="_blank" rel="noopener noreferrer"><Database />公共数据集<ArrowUpRight /></a>
         <a href={cloud.modelsUrl} aria-label="打开公共模型" target="_blank" rel="noopener noreferrer"><Boxes />公共模型<ArrowUpRight /></a>

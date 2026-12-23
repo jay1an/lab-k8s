@@ -1,3 +1,4 @@
+import type { StorageAccess } from './types'
 // Typed adapter for the frozen public contract
 // (contracts/portal-public.v1.1.openapi.yaml). It never reads or stores the
 // Coder session cookie: the browser sends it, the server validates it, and the
@@ -91,6 +92,7 @@ export interface PortalApi {
   getMyUsage(): Promise<UsageView>
   listMyGrants(params?: GrantListParams): Promise<GrantList>
   getMyHome(): Promise<Home>
+  getStorageAccess?(): Promise<StorageAccess>
   listPools(): Promise<PoolList>
   listMyRequests(params?: RequestListParams): Promise<RequestList>
   createRequest(body: CreateRequest, idempotencyKey: string): Promise<AccessRequest>
@@ -315,6 +317,10 @@ export class LiveApi implements PortalApi {
 
   listMyGrants(params: GrantListParams = {}): Promise<GrantList> {
     return this.request<GrantList>('GET', '/me/grants', { query: queryFromParams(params) })
+  }
+
+  getStorageAccess(): Promise<StorageAccess> {
+    return this.request<StorageAccess>('GET', '/me/storage-access')
   }
 
   getMyHome(): Promise<Home> {
