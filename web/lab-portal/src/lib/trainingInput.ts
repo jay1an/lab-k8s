@@ -4,6 +4,7 @@ export interface TrainingDraft {
   project: string
   command: string
   input: string
+  inputBase: 'home' | 'project'
   requirements: boolean
   minutes: number
   cpu: number
@@ -11,7 +12,7 @@ export interface TrainingDraft {
 }
 
 export const initialDraft: TrainingDraft = {
-  project: '', command: 'python train.py', input: '', requirements: false, minutes: 60, cpu: 1, memory_gib: 2,
+  project: '', command: 'python train.py', input: '', inputBase: 'home', requirements: false, minutes: 60, cpu: 1, memory_gib: 2,
 }
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
@@ -70,15 +71,36 @@ function relative(path: string, label: string, user?: string): string {
   return value
 }
 
-export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
+// Both modes submit the existing Home-relative input path. The origin
+// selector is local to the form, including drafts restored from a CLI link.
+export function trainingPaths(d: TrainingDraft, user: string) {
   const project = relative(d.project, '项目目录', user)
+  if (!d.input.trim()) return { project, input: '', nested: '' }
+  let value = d.input.trim()
+  if (d.inputBase === 'project') {
+    value = value.replace(/^(\.\/)+/, '')
+    if (!value || /^(?:\/|~|\$HOME(?:\/|$))/.test(value)) {
+      throw Error('请填写项目下的文件夹，例如 data/train。')
+    }
+    value = project + '/' + value
+  }
+  const input = relative(value, '数据目录', user)
+  return { project, input, nested: input.startsWith(project + '/') ? input.slice(project.length + 1) : '' }
+}
+
+export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
+  const { project, input, nested } = trainingPaths(d, user)
   const [script, ...args] = literalArgs(d.command)
+  const entry = relative(script, '脚本')
+  if (nested && (entry === nested || entry.startsWith(nested + '/'))) {
+    throw Error('运行脚本在只读数据目录内。请把脚本放在数据目录外，或重新选择数据目录。')
+  }
   for (const [value, min, max, label] of [[d.cpu, 1, 8, 'CPU 核数'], [d.memory_gib, 2, 32, '内存'], [d.minutes, 1, 1440, '运行时长']] as const) {
     if (!Number.isInteger(value) || value < min || value > max) throw Error(label + '应在 ' + min + ' 到 ' + max + ' 之间。')
   }
   return {
-    project, script: relative(script, '脚本'), args,
-    ...(d.input.trim() ? { input: relative(d.input, '数据目录', user) } : {}),
+    project, script: entry, args,
+    ...(input ? { input } : {}),
     requirements: d.requirements, cpu: d.cpu, memory_gib: d.memory_gib, minutes: d.minutes,
   }
 }
@@ -92,8 +114,11 @@ export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args'>): string
 }
 
 export function draftFor(spec: TrainingSpec): TrainingDraft {
+  const input = spec.input ?? ''
+  const nested = input.startsWith(spec.project + '/') && input.length > spec.project.length + 1
   return {
-    project: spec.project, command: showCommand(spec), input: spec.input ?? '', requirements: !!spec.requirements,
+    project: spec.project, command: showCommand(spec), requirements: !!spec.requirements,
+    inputBase: nested ? 'project' : 'home', input: nested ? input.slice(spec.project.length + 1) : input,
     minutes: spec.minutes, cpu: spec.cpu, memory_gib: spec.memory_gib,
   }
 }

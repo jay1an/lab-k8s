@@ -58,7 +58,7 @@ export function GuidePage() {
         <p>先把项目放到个人盘。在项目目录里，按实际脚本名和参数修改下面的命令。</p>
         <Example command="lab train python train.py --epochs 20" />
         <p>打开终端给出的链接，确认参数后点“提交任务”。也可以直接在<Link to="/training/new">新建 GPU 任务</Link>填写项目路径和命令。不要在参数里放密码或密钥。</p>
-        <p>任务使用独立的 PyTorch 环境。把额外依赖写入项目的 <code>requirements.txt</code>。大型数据单独选作只读输入，脚本从 <code>/input</code> 读取。</p>
+        <p>任务使用独立的 PyTorch 环境。把额外依赖写入项目的 <code>requirements.txt</code>。数据在项目的 <code>data</code> 里时，选“项目内”并填 <code>data</code>，脚本可以继续用相对路径读取。只读数据不会复制到任务目录。</p>
         <p>提交后可以停止 CPU 工作区。训练结束自动释放显卡，在<Link to="/training">GPU 任务</Link>里查看日志和结果目录。要逐行调试时，可以直接<Link to="/workspaces/new?pool=gpu-standard">创建 GPU 工作区</Link>。</p>
       </Question>}
     </section>

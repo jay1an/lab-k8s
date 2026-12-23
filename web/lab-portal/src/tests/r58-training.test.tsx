@@ -39,6 +39,29 @@ beforeEach(() => {
 })
 
 describe('GPU task inputs', () => {
+  it('round-trips an input under the project from a terminal link and from a previous task', () => {
+    const data = { ...spec, input: spec.project + '/数据/训练 样本' }
+    for (const d of [prefilled(encode(data), user), draftFor(data)]) {
+      expect(d).toMatchObject({ inputBase: 'project', input: '数据/训练 样本' })
+      expect(trainingSpec(d, user)).toEqual(data)
+      expect(trainingSpec({ ...d, project: '~/项目2', input: './数据/训练 样本/' }, user).input).toBe('项目2/数据/训练 样本')
+    }
+    const other = { ...spec, input: spec.project + '-2/数据' }
+    expect(draftFor(other)).toMatchObject({ inputBase:'home', input:other.input })
+    expect(trainingSpec(draftFor(other), user)).toEqual(other)
+    expect(trainingSpec({ ...draftFor(data), input:'' }, user)).not.toHaveProperty('input')
+  })
+  it('validates the final combined path and keeps the script in the code copy', () => {
+    const local = { ...initialDraft, project:'demo', inputBase:'project' as const }
+    for (const input of ['/tmp', '$HOME/data', '~/data', './', '../data', 'a//b', 'x/'.repeat(11)+'data']) {
+      expect(() => trainingSpec({ ...local, input }, user)).toThrow()
+    }
+    for (const d of [
+      { ...local, input:'data', command:'python ./data/train.py' },
+      { ...local, inputBase:'home' as const, input:'~/demo/data/',command:'python data/train.py' },
+    ]) expect(() => trainingSpec(d, user)).toThrow('运行脚本在只读数据目录内')
+    expect(trainingSpec({ ...local, input:'data', command:'python data2/train.py' }, user).input).toBe('demo/data')
+  })
   it('preserves exact argv and normalizes Coder home, no shell', () => {
     const parts = ['a b', 'c"d', '\\', '', 'abc', '中文', "a'", '$HOME']
     expect(literalArgs(showCommand({ script: 'train.py', args: parts }))).toEqual(['train.py',...parts])
@@ -73,6 +96,43 @@ describe('GPU task inputs', () => {
 })
 
 describe('GPU task screens', () => {
+  it('switches input roots while showing the full path, preserving the existing API contract', async () => {
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: '~/实验一' } })
+    const source = screen.getByLabelText('数据目录位置')
+    expect(source).toHaveValue('home')
+    const path = screen.getByLabelText('只读数据目录')
+    fireEvent.change(path, { target: { value: 'data' } })
+    expect(screen.getByText('~/data')).toBeVisible()
+    fireEvent.change(source, { target: { value: 'project' } })
+    expect(screen.getByText('~/实验一/data')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('项目目录'), {target:{value:'实验二'}})
+    expect(screen.getByText('~/实验二/data')).toBeVisible()
+    const submit = screen.getByRole('button', { name:'提交任务' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.change(screen.getByLabelText('运行命令'), {target:{value:'python data/train.py'}})
+    fireEvent.click(submit)
+    expect(await screen.findByText(/运行脚本在只读数据目录内/)).toBeVisible()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('运行命令'), {target:{value:'python train.py'}})
+    fireEvent.click(submit)
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledWith({
+      project:'实验二', input:'实验二/data', script:'train.py', args:[], requirements:false, cpu:1, memory_gib:2, minutes:60,
+    }, expect.any(String)))
+  })
+  it('shows the in-project folder when reusing parameters, and resets it for an external input', async () => {
+    const nested = {...spec, input:spec.project+'/data'}
+    go('/new' + encode(nested))
+    state.api.listTrainingJobs.mockResolvedValue({items:[{ ...job, status:'succeeded' }]})
+    render(<App />)
+    expect(await screen.findByLabelText('数据目录位置')).toHaveValue('project')
+    expect(screen.getByLabelText('只读数据目录')).toHaveValue('data')
+    fireEvent.click(await screen.findByRole('button',{ name:'复用参数' }))
+    fireEvent.click(await screen.findByText('填入'))
+    expect(screen.getByLabelText('数据目录位置')).toHaveValue('home')
+    expect(screen.getByLabelText('只读数据目录')).toHaveValue(spec.input)
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
   it('keeps job history and navigation scoped to enabled accounts', async () => {
     state.api.trainingCapabilities.mockResolvedValue({ ...caps, enabled: false })
     render(<App />)

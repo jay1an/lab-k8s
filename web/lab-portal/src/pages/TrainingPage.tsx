@@ -11,7 +11,7 @@ import { useTrainingAccess } from '../portal/TrainingAccess'
 import { usePortal } from '../portal/PortalProvider'
 import { useAsync } from '../hooks/useAsync'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import { draftFor, initialDraft, prefilled, showCommand, showScript, trainingSpec } from '../lib/trainingInput'
+import { draftFor, initialDraft, prefilled, showCommand, showScript, trainingPaths, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
 import { trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
@@ -261,6 +261,18 @@ function NewTask() {
   return <TrainingForm initial={draft} issue={issue} />
 }
 
+function InputLocation({ draft, user }: { draft: TrainingDraft; user: string }) {
+  if (draft.input.trim() && draft.project.trim()) {
+    try {
+      const { input, nested } = trainingPaths(draft, user)
+      return <><bdi>~/{input}</bdi>{nested ? ' · 可用相对路径或 /input，不复制数据。' : ' · 通过 /input 读取。'}</>
+    } catch (error) {
+      if (error instanceof Error) return <span className="field-error">{error.message}</span>
+    }
+  }
+  return draft.inputBase === 'project' ? '可用相对路径或 /input 读取。' : '训练时通过 /input 读取。'
+}
+
 function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: string }) {
   const { api, me } = usePortal()
   const navigate = useNavigate()
@@ -331,7 +343,7 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
           {!!recent.length && <button className="btn btn-ghost btn-small" type="button" disabled={pending}
             onClick={() => setReuse(true)}><History />复用参数</button>}
         </div>
-        <Field label="项目目录" hint="个人盘里的代码文件夹，最多 512 MiB。">
+        <Field label="项目目录" hint="个人盘里的项目，代码限 512 MiB。">
           <input autoComplete="off" spellCheck={false} aria-label="项目目录" value={draft.project} placeholder="例如 projects/resnet"
             onChange={e => update({ project: e.target.value })} required disabled={pending} />
         </Field>
@@ -341,10 +353,20 @@ function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: strin
         </Field>
         <label className="task-check"><input type="checkbox" checked={draft.requirements} disabled={pending}
           onChange={e => update({ requirements: e.target.checked })} />安装项目里的 requirements.txt</label>
-        <Field label="只读数据目录（可选）" hint="个人盘里的数据文件夹，脚本通过 /input 读取。">
-          <input autoComplete="off" aria-label="只读数据目录" value={draft.input} placeholder="例如 data/flowers" spellCheck={false}
-            onChange={e => update({ input: e.target.value })} disabled={pending} />
-        </Field>
+        <div className="field">
+          <label className="field-label" htmlFor="task-input">只读数据目录（可选）</label>
+          <div className="task-input-path">
+            <select aria-label="数据目录位置" value={draft.inputBase} disabled={pending}
+              onChange={e => update({ inputBase: e.target.value === 'project' ? 'project' : 'home' })}>
+              <option value="home">个人盘</option>
+              <option value="project">项目内</option>
+            </select>
+            <input id="task-input" autoComplete="off" aria-label="只读数据目录" aria-describedby="task-input-location"
+              value={draft.input} placeholder={draft.inputBase === 'project' ? '例如 data' : '例如 data/flowers'}
+              spellCheck={false} onChange={e => update({ input: e.target.value })} disabled={pending} />
+          </div>
+          <div id="task-input-location" className="field-hint"><InputLocation draft={draft} user={username} /></div>
+        </div>
         {(access?.datasets || access?.models) && <div className="task-public">
           <span>公共只读目录</span>
           {access.datasets && <code>/datasets</code>}

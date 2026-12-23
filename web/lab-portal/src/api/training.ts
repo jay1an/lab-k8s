@@ -59,7 +59,7 @@ const reasons: Record<string, string> = {
   directory_missing: '未找到项目或输入目录，请检查个人盘中的路径。',
   bad_path: '请使用个人盘中的普通目录，去掉路径里的特殊字符。',
   unsafe_file: '项目中有链接、密钥或特殊文件。请只保留训练所需的普通文件。',
-  project_too_large: '项目副本过大。请把大文件移到独立目录，用只读输入挂载。',
+  project_too_large: '项目副本过大。再次运行时，将存放大文件的文件夹选为只读数据目录。',
   project_changed: '排队时项目副本发生了变化，请重新提交。',
   requirements_missing: '没有找到 requirements.txt，请补上文件或关闭依赖安装。',
   bad_requirements: '请在 requirements.txt 中每行填写一个包名或固定版本，例如 numpy==2.2.6。',

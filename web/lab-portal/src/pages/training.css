@@ -55,6 +55,9 @@ a.task-line:hover { background: var(--surface-hover,var(--accent-weak)); text-de
 .task-form .field { margin: 0; min-width: 0; }
 .task-form .field-hint { margin-top: 6px; font-size: 13px; }
 .task-form input:not([type=checkbox]) { min-height: 42px; }
+.task-input-path { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 8px; }
+.task-input-path select { min-width: 94px; padding-inline: 9px; }
+.task-form .field-hint bdi { color: var(--text); overflow-wrap: anywhere; }
 .task-check { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 .task-check input[type=checkbox] { width: 17px; height: 17px; flex-shrink: 0; margin: 0; accent-color: var(--accent); }
 .task-hardware { background: var(--surface-soft,var(--bg)); border-radius: 9px; padding: 12px 14px; gap: 6px; }
