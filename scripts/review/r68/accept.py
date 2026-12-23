@@ -17,6 +17,8 @@ CAPACITY = EXCHANGE or sys.argv[1:2] == ['--capacity']
 NESTED = CAPACITY or sys.argv[1:2] == ['--project-input']
 OUT = ROOT / ('target/r71' if EXCHANGE else 'target/r70' if CAPACITY else 'target/r69' if NESTED else 'target/r68')
 if EXCHANGE:
+    sys.path.insert(0, str(ROOT / 'scripts/operations/r71'))
+    from versions import TEMPLATES
     sys.path.insert(0, str(ROOT / 'scripts/review/r71'))
     import cloud_sample
 sys.path.insert(0, str(ROOT / 'scripts/operations/r58'))
@@ -322,7 +324,8 @@ def main():
             fcntl.flock(guard, fcntl.LOCK_NB | fcntl.LOCK_EX)
         if EXCHANGE and mode == 'prepare':
             cloud_sample.archive_completed(t.store)
-        t.init('setup' if mode=='prepare' else mode, current_cpu=True)
+        target = TEMPLATES['lab-cpu-small'] if EXCHANGE else None
+        t.init('setup' if mode=='prepare' else mode, current_cpu=True, expected_cpu=target)
         with t.w.login(t.w.a) as s:
             s.headers['X-CSRF-Token'] = t.w.unquote(next(c.value for c in s.cookies if c.name=='csrf_token'))
             identity(s)

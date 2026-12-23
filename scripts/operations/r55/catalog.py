@@ -51,8 +51,11 @@ def catalog(versions=None):
     session.close()
     return dict(version=1,templates=templates)
 
-def register(cat,release='r55'):
-    require(release in ('r55','r58'),'unknown release')
+def register(cat,release='r55',*,verify_only=False):
+    """Publish after the corresponding template trials or verify without writes."""
+    reasons = {'r55': 'R55 reviewed R54 template', 'r58': 'R58 verified CLI and template',
+               'r71': 'R71 verified Python activation and experiment file selection'}
+    require(release in reasons,'unknown release')
     a,=[x for x,roles in g.p.cloud['accounts']() if x['username']=='r8-admin' and 'admin' in roles]
     with w.login(a) as s:
         s.headers['X-CSRF-Token']=w.unquote(next(c.value for c in s.cookies if c.name=='csrf_token'))
@@ -64,7 +67,7 @@ def register(cat,release='r55'):
                 eid=key if cpu else 'gpu-t4-pytorch'
                 series='cpu-dev' if cpu else 'pytorch-gpu'
                 if eid not in envs:
-                    require(cpu,'missing GPU series')
+                    require(cpu and not verify_only and release != 'r71','missing environment series')
                     envs[eid]=g.post(s,admin,dict(environment_id=eid,series=series,name=item['label']))
                 require(envs[eid]['series']==series,'series conflict')
                 route=admin+'/'+eid+'/versions'
@@ -76,14 +79,18 @@ def register(cat,release='r55'):
                           coder_template_id=tpl['template_id'],coder_template_version_id=tpl['template_version_id'],creation_options=[opt])
                 if release=='r58':
                     data['verification_evidence']='docs/reports/COORDINATOR-R58-LIVE.md'
+                if release=='r71':
+                    data['verification_evidence']='docs/reports/COORDINATOR-R71-TEMPLATES.md'
                 if not cpu:data.update(pytorch_version='2.7.1+cu128',cuda_version='12.8')
                 found=[v for v in envs[eid].get('versions') or [] if v['version_label']==data['version_label']]
+                require(len(found)<=1 and (not verify_only or (found and found[0]['status']=='published')),
+                        'no unique published version for '+key)
                 v=found[0] if found else g.post(s,route,data)
                 require(all(v.get(k)==data[k] for k in ('image_ref','coder_template_id','coder_template_version_id','creation_options')),'draft conflict')
                 if v['status']=='draft':
-                    v=g.post(s,route+'/'+v['version_id']+'/publish',dict(reason='R55 reviewed R54 template' if release=='r55' else 'R58 verified CLI and template'))
+                    v=g.post(s,route+'/'+v['version_id']+'/publish',dict(reason=reasons[release]))
                 require(v['status']=='published','publish failed')
-                print('Published',key)
+                print('Verified published version',key)
 def public_items(cat):
     return [dict(template_slug=t['template_slug'],template_version_id=t['template_version_id'],
                    **{k:v for k,v in item.items() if k!='image_digest'}) for t in cat['templates'] for item in t['environments']]
