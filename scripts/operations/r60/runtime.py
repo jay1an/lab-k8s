@@ -81,10 +81,10 @@ def expected(baseline,before,after):
     return out
 
 
-def verify(owners,projected=None):
+def verify(owners,projected=None,*,binary=digest):
     t=svc.current(ns[runtime],runtime)
-    require(t['metadata']['annotations'][svc.versionKey]==digest and scope(t)==owners,'runtime version or scope')
-    svc.runtime_health(digest)
+    require(t['metadata']['annotations'][svc.versionKey]==binary and scope(t)==owners,'runtime version or scope')
+    svc.runtime_health(binary)
     if projected:
         for _ in range(12):
             if budgets()==projected:
