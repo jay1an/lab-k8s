@@ -2,6 +2,7 @@
 
 更新 2026-12-23（新加坡时间）。中央 `/home/jay1an/coder/development`，分支 `integration/review-round6-closeout`。
 旧状态全文：[历史归档](coordination/history/STATUS-before-r34j.md)。历史“本地密码/emptyDir/Scratch”不是现网。
+[R62 连接体验](reports/COORDINATOR-R62-PORTAL.md) 已上线。实测点击到终端执行命令，CPU 首开 25.63 秒、重开 13.56 秒，独占 T4 首开 32.80 秒、重开 21.66 秒。
 [R61 网盘导航](reports/COORDINATOR-R61-CLOUD-NAV.md) 已上线，文件、公共库和论文归档可从顶栏返回实验室门户。五账号 114 组布局和跳转检查通过。[R59 Cloud](reports/COORDINATOR-R59-CLOUD.md) 目录上传、重试、论文详情对齐和角色回归通过。论文与公共库写入在隔离环境验收。
 [R60 连续启动和训练交接](reports/COORDINATOR-R60-RESTART.md) 三账号启用。标准 CPU、个人镜像、独占 T4 连续启动到可见入口实测 21.26、13.75、11.27 秒。独立训练收卡后重开 12.1 秒。冷启动遇到存储退出窗口仍有超过 30 秒的个例。
 [R59 门户与个人存储展示](reports/COORDINATOR-R59-PORTAL.md) 已上线。四个账号完成 182 组页面检查，正式页已实建 CPU、启停和验证持久化。
