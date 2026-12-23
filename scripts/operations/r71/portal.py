@@ -50,7 +50,7 @@ def verify_routes(*, preview=False):
 def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     import backend
-    require(backend.step(backend.both()) == 'enrolled', 'verify R71 backend prerequisites')
+    require(backend.STATES[backend.step(backend.both())].enrollment, 'verify R71 backend prerequisites')
     subprocess.run([sys.executable, '-IBu', OPS / 'r71/cloud_picker.py', 'verify'],
                    cwd=ROOT, check=True, timeout=130)
     subprocess.run(['node', ROOT / 'scripts/review/r71/onboarding.cjs', DIST, WORK / 'portal-trial'],

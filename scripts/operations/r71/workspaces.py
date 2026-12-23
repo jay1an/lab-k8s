@@ -135,7 +135,7 @@ def main():
         if args.action == 'build':
             return
         backend.preflight()
-        require(backend.step(backend.both()) in ('student-api', 'enrolled'), 'backend version')
+        require(backend.STATES[backend.step(backend.both())].api == backend.STUDENT_API, 'backend version')
         if args.action == 'stage':
             stage()
         elif args.action == 'test':

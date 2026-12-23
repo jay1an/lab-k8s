@@ -6,7 +6,6 @@ No change to account scopes, existing Pod images, limits or disk sizes.
 """
 import argparse
 import copy
-from dataclasses import dataclass
 import fcntl
 import json
 import os
@@ -17,53 +16,12 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
 import readiness
-from versions import CATALOG, TEMPLATES
+from versions import CATALOG, ENROLL, FLAG, MANAGED, STATES, STUDENT_API, TEMPLATES
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
 
-FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
-MANAGED = 'LAB_RUNTIME_MANAGED_STUDENTS'
-ENROLL = 'LAB_POLICY_STUDENT_ENROLLMENT'
-SOURCE = 'd95b8a010b30fcddc6b3c35946c60bb218d38d38'
 DIRECTORY = OPS.parents[1] / 'target/r71'
-
-
-@dataclass(frozen=True)
-class Version:
-    source: str
-    digest: str
-
-
-@dataclass(frozen=True)
-class State:
-    controller: Version
-    api: Version
-    enabled: bool = False
-    enrollment: bool = False
-
-    def binary(self, app):
-        return {runtime: self.controller, policy: self.api}[app]
-
-
-LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
-                            '5d2d186f0c9e45a750b3428d34fb8bd510fa23b97580f11e6c564db0ef94e684')
-LEGACY_API = Version('8f6ed23e9f183f8e4834152e2e583f4711ff7602',
-                     'd77fc9a8b6adf5dfa6477f966b8bf5224ecb55c04443c4d7564395b751fba057')
-CONTROLLER = Version(SOURCE, 'dace523283003d343fb615f927dfa7a8eac8e37fe707445b4f0195f77d02a325')
-API = Version(SOURCE, 'a65a80e8f8ea674b8bd1805222a7d60bf8b0e8e121a2173cd2c4a5acb5ff23c2')
-ENROLL_SOURCE = 'd058b4f54cebda5976c696ad418d7f237a5b8595'
-STUDENT_CONTROLLER = Version(ENROLL_SOURCE, '2ff008f337523dc31c3a9486a93aafde0fca3bf51ceb5e4e7008ff6270cd86f8')
-STUDENT_API = Version(ENROLL_SOURCE, '5208c2fc7a6916f68fe7f214c0208f3603fe7c6d1ab6d4ceeb1fd5d8011439d1')
-STATES = {
-    'initial': State(LEGACY_CONTROLLER, LEGACY_API),
-    'runtime': State(CONTROLLER, LEGACY_API),
-    'policy': State(CONTROLLER, API),
-    'enabled': State(CONTROLLER, API, True),
-    'student-runtime': State(STUDENT_CONTROLLER, API, True),
-    'student-api': State(STUDENT_CONTROLLER, STUDENT_API, True),
-    'enrolled': State(STUDENT_CONTROLLER, STUDENT_API, True, True),
-}
 
 
 def read(*args):
@@ -88,7 +46,7 @@ def step(templates):
     for name, state in STATES.items():
         if all(t['metadata']['annotations'][versionKey] == state.binary(app).digest for app, t in templates.items()):
             if (setting(api, FLAG) == ('true' if state.enabled else None) and
-                    setting(controls, MANAGED) == ('true' if state.controller == STUDENT_CONTROLLER else None) and
+                    setting(controls, MANAGED) == ('true' if state.manages_students else None) and
                     setting(api, ENROLL) == ('true' if state.enrollment else None)):
                 return name
     raise RuntimeError('unrecognized pair of service versions or flag')
@@ -274,8 +232,8 @@ def run(action, target):
                                                     previous=previous.digest, digest=upcoming.digest)
         require(old == actual and installed == previous.digest and old['spec']['containers'] == new['spec']['containers'],
                 'environment or service drift')
-        if app == runtime and STUDENT_CONTROLLER in (previous, upcoming):
-            toggle(new['spec']['containers'][0]['env'], MANAGED, upcoming == STUDENT_CONTROLLER)
+        if app == runtime and left.manages_students != right.manages_students:
+            toggle(new['spec']['containers'][0]['env'], MANAGED, right.manages_students)
         bundle.install(dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 

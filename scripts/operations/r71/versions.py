@@ -1,7 +1,62 @@
 """Non-secret immutable release identifiers for verification and restoration."""
+from dataclasses import dataclass
+
 TEMPLATES = {
     "lab-cpu-small": "6e1c61ce-11db-4d58-bd5d-5c578d6e75d5",
     "lab-gpu-t4": "7cc07e0c-789a-4d69-a3c3-c0df5b5cb3a7",
 }
 PREVIOUS_CATALOG = 'workspace-images-03e1bfc01dd6'
 CATALOG = 'workspace-images-e31e4d257a68'
+
+FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
+MANAGED = 'LAB_RUNTIME_MANAGED_STUDENTS'
+ENROLL = 'LAB_POLICY_STUDENT_ENROLLMENT'
+SOURCE = 'd95b8a010b30fcddc6b3c35946c60bb218d38d38'
+
+
+@dataclass(frozen=True)
+class Version:
+    source: str
+    digest: str
+
+
+@dataclass(frozen=True)
+class State:
+    controller: Version
+    api: Version
+    enabled: bool = False
+    enrollment: bool = False
+
+    def binary(self, app):
+        return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
+
+    @property
+    def manages_students(self):
+        return self.controller in (STUDENT_CONTROLLER, STABLE_CONTROLLER)
+
+
+LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
+                            '5d2d186f0c9e45a750b3428d34fb8bd510fa23b97580f11e6c564db0ef94e684')
+LEGACY_API = Version('8f6ed23e9f183f8e4834152e2e583f4711ff7602',
+                     'd77fc9a8b6adf5dfa6477f966b8bf5224ecb55c04443c4d7564395b751fba057')
+CONTROLLER = Version(SOURCE, 'dace523283003d343fb615f927dfa7a8eac8e37fe707445b4f0195f77d02a325')
+API = Version(SOURCE, 'a65a80e8f8ea674b8bd1805222a7d60bf8b0e8e121a2173cd2c4a5acb5ff23c2')
+ENROLL_SOURCE = 'd058b4f54cebda5976c696ad418d7f237a5b8595'
+STUDENT_CONTROLLER = Version(ENROLL_SOURCE, '2ff008f337523dc31c3a9486a93aafde0fca3bf51ceb5e4e7008ff6270cd86f8')
+STUDENT_API = Version(ENROLL_SOURCE, '5208c2fc7a6916f68fe7f214c0208f3603fe7c6d1ab6d4ceeb1fd5d8011439d1')
+STABLE_CONTROLLER = Version('4a80b8b31f4efd7f55c9f3fe8e4e93f415ffb259',
+                            '26b526c9aeb1cd2c2210cabeb04c227e795fefcb24e9006397457619b7743f32')
+
+# Adjacent states change exactly one service or admission flag. Pausing new
+# enrollments keeps all already accepted accounts under active management.
+STATES = {
+    'initial': State(LEGACY_CONTROLLER, LEGACY_API),
+    'runtime': State(CONTROLLER, LEGACY_API),
+    'policy': State(CONTROLLER, API),
+    'enabled': State(CONTROLLER, API, True),
+    'student-runtime': State(STUDENT_CONTROLLER, API, True),
+    'student-api': State(STUDENT_CONTROLLER, STUDENT_API, True),
+    'enrolled': State(STUDENT_CONTROLLER, STUDENT_API, True, True),
+    'stable': State(STABLE_CONTROLLER, STUDENT_API, True, True),
+    'paused': State(STABLE_CONTROLLER, STUDENT_API, True),
+}
