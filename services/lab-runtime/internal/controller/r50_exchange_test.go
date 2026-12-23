@@ -67,6 +67,18 @@ func TestR50ReadyExchangeVerifiedBeforeProjection(t *testing.T) {
 
 }
 
+func TestReadyExchangeRejectsForeignOwner(t *testing.T) {
+	claim := "exchange-" + strings.Repeat("1", 32)
+	objects := r50ExchangeObjects(claim, "pvc-uid", "volume-handle")
+	pvc := objects["/api/v1/namespaces/"+testNS+"/persistentvolumeclaims/"+claim]
+	nestedMap(nestedMap(pvc, "metadata"), "labels")[project.OwnerIDLabel] = "other"
+	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: objects}
+	ctrl := newController(t, api, &fakePolicy{state: r50ExchangeState("ready", "pvc-uid", "volume-handle")})
+	if _, err := ctrl.Reconcile(context.Background()); err == nil {
+		t.Fatal("foreign owner accepted")
+	}
+}
+
 func TestR50ReadyExchangeRejectsWrongBinding(t *testing.T) {
 	claim := "exchange-" + strings.Repeat("1", 32)
 	objects := r50ExchangeObjects(claim, "pvc-uid", "different-handle")

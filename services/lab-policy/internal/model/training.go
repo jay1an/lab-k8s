@@ -10,16 +10,20 @@ import (
 )
 
 const TrainingGPU = "tesla-t4-16gb"
+const TrainingExchange = "exchange"
 
 type TrainingSpec struct {
-	Project      string   `json:"project"`
-	Script       string   `json:"script"`
-	Args         []string `json:"args"`
-	Input        string   `json:"input,omitempty"`
-	Requirements bool     `json:"requirements,omitempty"`
-	Minutes      int      `json:"minutes"`
-	CPU          int      `json:"cpu"`
-	MemoryGiB    int      `json:"memory_gib"`
+	// An omitted source keeps the original Home-relative API.
+	ProjectSource string   `json:"project_source,omitempty"`
+	InputSource   string   `json:"input_source,omitempty"`
+	Project       string   `json:"project"`
+	Script        string   `json:"script"`
+	Args          []string `json:"args"`
+	Input         string   `json:"input,omitempty"`
+	Requirements  bool     `json:"requirements,omitempty"`
+	Minutes       int      `json:"minutes"`
+	CPU           int      `json:"cpu"`
+	MemoryGiB     int      `json:"memory_gib"`
 }
 
 func trainingPath(value string) bool {
@@ -41,10 +45,24 @@ func trainingPath(value string) bool {
 
 var privateArg = regexp.MustCompile(`(?i)(^|[-_.])(password|passwd|token|secret|api[-_]?key|access[-_]?key|private[-_]?key)($|[=:])`)
 
+func (s TrainingSpec) UsesExchange() bool {
+	return s.ProjectSource == TrainingExchange || s.InputSource == TrainingExchange
+}
+
 func (s TrainingSpec) Validate() *Error {
+	if (s.ProjectSource != "" && s.ProjectSource != TrainingExchange) ||
+		(s.InputSource != "" && (s.InputSource != TrainingExchange || s.Input == "")) {
+		return NewError(CodeValidationFailed, "invalid file source").WithDetail("reason", "training_source")
+	}
 	if !trainingPath(s.Project) || !trainingPath(s.Script) || !strings.HasSuffix(s.Script, ".py") ||
 		(s.Input != "" && !trainingPath(s.Input)) {
-		return NewError(CodeValidationFailed, "use a project folder, Python script and optional input folder relative to Home").WithDetail("reason", "training_path")
+		return NewError(CodeValidationFailed, "use relative paths for the project, Python script and optional input").WithDetail("reason", "training_path")
+	}
+	if s.ProjectSource == s.InputSource && strings.HasPrefix(s.Input, s.Project+"/") {
+		script := s.Project + "/" + s.Script
+		if script == s.Input || strings.HasPrefix(script, s.Input+"/") {
+			return NewError(CodeValidationFailed, "the input cannot contain the script").WithDetail("reason", "training_input_overlaps_script")
+		}
 	}
 	if s.Minutes < 1 || s.Minutes > 1440 || s.CPU < 1 || s.CPU > 8 || s.MemoryGiB < 2 || s.MemoryGiB > 32 {
 		return NewError(CodeValidationFailed, "invalid training duration, CPU or memory").WithDetail("reason", "training_limits")
@@ -85,22 +103,32 @@ type TrainingJob struct {
 	LogTail    string       `json:"log_tail,omitempty"`
 }
 
+// TrainingExchangeRef is captured by Policy, never accepted in a public
+// request or returned in job history. No Nextcloud credentials are needed.
+type TrainingExchangeRef struct {
+	StorageID    string `json:"storage_id"`
+	Generation   int64  `json:"generation"`
+	PVCUID       string `json:"pvc_uid"`
+	VolumeHandle string `json:"volume_handle"`
+}
+
 // Only the authenticated Runtime sees the immutable execution contract.
 type TrainingPlan struct {
 	TrainingJob
-	Owner        uuid.UUID  `json:"owner"`
-	UID          int        `json:"uid"`
-	Volume       string     `json:"volume"`
-	Phase        string     `json:"phase"`
-	Outcome      string     `json:"outcome,omitempty"`
-	JobUID       *uuid.UUID `json:"job_uid,omitempty"`
-	PodUID       *uuid.UUID `json:"pod_uid,omitempty"`
-	GrantID      *uuid.UUID `json:"-"`
-	Extra        int        `json:"-"`
-	Contract     string     `json:"contract,omitempty"`
-	Claims       []string   `json:"claims"`
-	PhaseSeconds int        `json:"phase_seconds"`
-	ReadyAt      *time.Time `json:"-"`
+	Exchange     *TrainingExchangeRef `json:"exchange,omitempty"`
+	Owner        uuid.UUID            `json:"owner"`
+	UID          int                  `json:"uid"`
+	Volume       string               `json:"volume"`
+	Phase        string               `json:"phase"`
+	Outcome      string               `json:"outcome,omitempty"`
+	JobUID       *uuid.UUID           `json:"job_uid,omitempty"`
+	PodUID       *uuid.UUID           `json:"pod_uid,omitempty"`
+	GrantID      *uuid.UUID           `json:"-"`
+	Extra        int                  `json:"-"`
+	Contract     string               `json:"contract,omitempty"`
+	Claims       []string             `json:"claims"`
+	PhaseSeconds int                  `json:"phase_seconds"`
+	ReadyAt      *time.Time           `json:"-"`
 	// Only for the local caller of ReportTraining, never persisted or sent.
 	GPUPodChanged bool `json:"-"`
 }

@@ -63,7 +63,7 @@ print('PASS large input excluded, no extra top-level paths, source intact')
 """
 
 
-def render():
+def render(exchange=False):
     runner = runpy.run_path(str(SERVICE / 'internal/training/runner.py'))
     with tempfile.TemporaryDirectory() as tmp:
         original = os.getcwd()
@@ -76,6 +76,13 @@ def render():
     data = dict(id=TASK, owner=str(uuid.uuid4()), uid=31101, spec=SPEC, phase_seconds=255,
                 volume='pvc-' + str(uuid.uuid4()),
                 deadline=(datetime.now(timezone.utc) + timedelta(minutes=4)).isoformat())
+    if exchange:
+        # The content digest is independent of the source disk. Seed the
+        # same bytes in an entirely separate, read-only volume in the Pod.
+        pvc = str(uuid.uuid4())
+        data.update(spec=dict(SPEC, project_source='exchange', input_source='exchange'),
+                    exchange=dict(storage_id=uuid.uuid4().hex, generation=1,
+                                  pvc_uid=pvc, volume_handle='pvc-' + pvc))
     result = []
     for phase, status, contract in [('prepare', 'preparing', ''), ('train', 'starting', digest)]:
         plan = dict(data, phase=phase, status=status, contract=contract)
@@ -86,7 +93,7 @@ def render():
     return result
 
 
-def test(scope, node, prepare, train):
+def test(scope, node, prepare, train, *, exchange=False):
     def container(name, cmd, mounts):
         return dict(name=name, image=prepare['image'], imagePullPolicy='Never', command=cmd,
                     env=[dict(name='NVIDIA_VISIBLE_DEVICES', value='void'), dict(name='HOME', value='/tmp')],
@@ -94,6 +101,15 @@ def test(scope, node, prepare, train):
                     securityContext=prepare['securityContext'], volumeMounts=mounts)
 
     raw = [dict(name='home', mountPath='/source')]
+    populate = "import os; os.chdir('/source')\n" + POPULATE
+    verify = VERIFY
+    if exchange:
+        raw.append(dict(name='exchange', mountPath='/seed'))
+        populate = "import os; os.mkdir('/seed/files'); os.chdir('/seed/files')\n" + POPULATE
+        verify = VERIFY.replace("{'LabRuns', '演示'}", "{'LabRuns'}").replace(
+            "root / '演示/", "Path('/seed/files') / '演示/")
+        verify += "\nassert not Path('/seed/files/LabRuns').exists()\n"
+        assert all(m['mountPath'] != '/exchange' for m in train['volumeMounts'])
     cmd = prepare['command'][:4]
     spec = dict(automountServiceAccountToken=False, enableServiceLinks=False, restartPolicy='Never',
                 priorityClassName='lab-batch', activeDeadlineSeconds=74,
@@ -101,10 +117,12 @@ def test(scope, node, prepare, train):
                                      seccompProfile=dict(type='RuntimeDefault')),
                 nodeSelector={'kubernetes.io/hostname': node, 'lab.example/role': 'compute'},
                 volumes=[dict(name=name, emptyDir=dict(medium='Memory', sizeLimit='32Mi')) for name in ('home', 'tmp')],
-                initContainers=[container('seed', cmd + ["import os; os.chdir('/source')\n" + POPULATE], raw),
+                initContainers=[container('seed', cmd + [populate], raw),
                                 container('prepare', prepare['command'], prepare['volumeMounts']),
                                 container('train', train['command'], train['volumeMounts'])],
-                containers=[container('verify', cmd + [VERIFY], raw)])
+                containers=[container('verify', cmd + [verify], raw)])
+    if exchange:
+        spec['volumes'].append(dict(name='exchange', emptyDir=dict(medium='Memory', sizeLimit='32Mi')))
     spec['volumes'].append(dict(name='shm', emptyDir=dict(medium='Memory', sizeLimit='8Mi')))
     t.add(scope, 'Pod', node, ns=t.tag, spec=spec)
 
@@ -127,9 +145,10 @@ def test(scope, node, prepare, train):
 
 
 if __name__ == '__main__':
-    t.check(sys.argv[1:] == ['--verify'] and t.kub('config', 'current-context').decode().strip() ==
+    t.check(sys.argv[1:] in (['--verify'], ['--verify','--exchange']) and t.kub('config', 'current-context').decode().strip() ==
             'kubernetes-admin@lab-gpu-cloud', 'mode or context')
-    commands = render()
+    experimental = '--exchange' in sys.argv
+    commands = render(experimental)
     t.check(commands[0]['image'] == commands[1]['image'] and
             commands[0]['image'] == 'lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed',
             'unknown image')
@@ -139,5 +158,5 @@ if __name__ == '__main__':
         t.add(scope, 'NetworkPolicy', 'deny', 'networking.k8s.io/v1', t.tag,
               spec=dict(podSelector={}, policyTypes=['Ingress', 'Egress']))
         for node in ('lab-t4-01', 'lab-t4-02'):
-            test(scope, node, *commands)
+            test(scope, node, *commands, exchange=experimental)
     print('PASS both nodes, temporary namespace removed. No claim, GPU or user data.')

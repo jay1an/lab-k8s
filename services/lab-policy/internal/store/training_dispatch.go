@@ -79,8 +79,12 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 	}
 	old := *p
 	if p.Status != "stopping" || p.Outcome == "queued" {
+		allowed, err := exchangeStillAllowed(ctx, tx, p, scope)
+		if err != nil {
+			return nil, err
+		}
 		switch {
-		case !scope.Owners[owner] || env.allowed() != nil || *env.home.UID != p.UID || env.home.VolumeName != p.Volume:
+		case !allowed || !scope.Owners[owner] || env.allowed() != nil || *env.home.UID != p.UID || env.home.VolumeName != p.Volume:
 			stopTraining(p, "cancelled", "access_changed", now)
 		case p.Deadline != nil && !now.Before(*p.Deadline):
 			stopTraining(p, "timed_out", "deadline", now)

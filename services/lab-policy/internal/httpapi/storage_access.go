@@ -29,8 +29,7 @@ func (s *Server) handleMyStorageAccess(w http.ResponseWriter, r *http.Request, i
 			writeErr(w, r, err)
 			return
 		}
-		if rec != nil && rec.IdentityActive && rec.GroupPresent && rec.Enabled &&
-			!rec.ManualRevoked && rec.Phase == "ready" && rec.PVCUID != "" && rec.VolumeHandle != "" {
+		if rec.ReadyForUse() {
 			view.ExchangeBytes = store.ExchangeCapacityBytes
 		}
 	}

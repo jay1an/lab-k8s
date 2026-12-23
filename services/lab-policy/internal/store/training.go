@@ -14,13 +14,13 @@ import (
 )
 
 const trainingFields = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
- contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code`
+ contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref`
 const trainingColumns = trainingFields + `,log_tail`
 
 func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
 	var p model.TrainingPlan
 	err := row.Scan(&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
-		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.LogTail)
+		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.LogTail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -241,8 +241,18 @@ func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 			return nil, d.Err
 		}
 	}
-	p, err := scanTraining(tx.QueryRow(ctx, `INSERT INTO training_jobs(id,owner_id,request_key,spec,posix_uid,volume_name,status,created_at,updated_at)
-   VALUES($1,$2,$3,$4,$5,$6,'submitted',$7,$7) RETURNING `+trainingColumns, uuid.New(), owner, key, spec, *env.home.UID, env.home.VolumeName, now))
+	var ref *model.TrainingExchangeRef
+	if spec.UsesExchange() {
+		ref, err = trainingExchange(ctx, tx, owner, *env.home.UID)
+		if err != nil {
+			return nil, err
+		}
+		if ref == nil {
+			return nil, model.NewError(model.CodeAccessDenied, "experiment files unavailable").WithDetail("reason", "training_exchange_unavailable")
+		}
+	}
+	p, err := scanTraining(tx.QueryRow(ctx, `INSERT INTO training_jobs(id,owner_id,request_key,spec,posix_uid,volume_name,status,created_at,updated_at,exchange_ref)
+   VALUES($1,$2,$3,$4,$5,$6,'submitted',$7,$7,$8) RETURNING `+trainingColumns, uuid.New(), owner, key, spec, *env.home.UID, env.home.VolumeName, now, ref))
 	if isUniqueViolation(err) {
 		return nil, model.NewError(model.CodeConflict, "wait for the active training job to finish").WithDetail("reason", "training_active")
 	}
@@ -290,8 +300,9 @@ func (s *PG) CancelTraining(ctx context.Context, owner, id uuid.UUID, now time.T
 }
 
 type TrainingScope struct {
-	Owners map[uuid.UUID]bool
-	Claims map[uuid.UUID][]string
+	ExchangeEnabled bool
+	Owners          map[uuid.UUID]bool
+	Claims          map[uuid.UUID][]string
 }
 
 func (s TrainingScope) claims(id uuid.UUID) []string {

@@ -3,11 +3,35 @@ package training
 import (
 	"context"
 	"fmt"
+	"strings"
+
+	"lab.example.org/lab-runtime/internal/exchangevolume"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 )
 
-// Pin the observed PVC identity as well as the deterministic claim name.
+func validSources(p Plan) bool {
+	s := p.Spec
+	if (s.ProjectSource != "" && s.ProjectSource != policy.ExchangeSource) ||
+		(s.InputSource != "" && (s.InputSource != policy.ExchangeSource || s.Input == "")) {
+		return false
+	}
+	if strings.HasPrefix(s.Input, s.Project+"/") && s.InputSource == s.ProjectSource {
+		entry := s.Project + "/" + s.Script
+		if entry == s.Input || strings.HasPrefix(entry, s.Input+"/") {
+			return false
+		}
+	}
+	if s.InputSource == "" && s.ProjectSource == "" {
+		return p.Exchange == nil
+	}
+	e := p.Exchange
+	return e != nil && policy.ValidateExchangeName(e.StorageID, e.Claim()) == nil &&
+		e.Generation > 0 && ValidID(e.PVCUID) && e.VolumeHandle == "pvc-"+e.PVCUID && e.VolumeHandle != p.Volume
+}
+
+// CheckHome pins the Home PVC and, when requested, the approved exchange
+// volume. Rechecked at Job creation, unsuspension and Pod admission.
 func CheckHome(ctx context.Context, c *kube.Client, p Plan) error {
 	if !Valid(p) {
 		return fmt.Errorf("invalid training identity")
@@ -23,6 +47,12 @@ func CheckHome(ctx context.Context, c *kube.Client, p Plan) error {
 		spec["storageClassName"] != "lab-home-longhorn" || spec["volumeName"] != p.Volume || "pvc-"+UID(claim) != p.Volume ||
 		field(claim, "status")["phase"] != "Bound" || len(modes) != 1 || modes[0] != "ReadWriteMany" {
 		return fmt.Errorf("personal volume changed")
+	}
+	if e := p.Exchange; e != nil {
+		return exchangevolume.Verify(ctx, c, Namespace(p), p.Owner, &policy.ExchangeProjection{
+			Phase: "ready", StorageID: e.StorageID, Claim: e.Claim(), PVCUID: e.PVCUID, VolumeHandle: e.VolumeHandle,
+			Generation: e.Generation, PosixUID: int64(p.UID), CapacityBytes: policy.ExchangeCapacityBytes,
+		})
 	}
 	return nil
 }

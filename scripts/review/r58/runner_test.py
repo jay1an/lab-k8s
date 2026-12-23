@@ -46,6 +46,40 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(runner.Reject,'project_changed'):
             runner.verify(self.spec,digest,self.output)
 
+    def test_exchange_project_and_nested_input(self):
+        cloud = self.home / 'exchange'
+        cloud.mkdir()
+        self.project.rename(cloud / self.project.name)
+        data = cloud / self.project.name / '图像'
+        data.mkdir()
+        with (data / 'sample').open('wb') as stream:
+            stream.truncate(600 << 20)
+        spec = dict(self.spec, project_source='exchange', input='模型 1/图像', input_source='exchange')
+        with self.assertRaisesRegex(runner.Reject, 'unsafe_file'):
+            runner.prepare(spec, self.task, self.home, cloud)
+        readonly = mock.Mock(f_flag=os.ST_RDONLY)
+        with mock.patch.object(os, 'fstatvfs', side_effect=[readonly, os.statvfs(self.home)]):
+            runner.prepare(spec, self.task, self.home, cloud)
+        self.assertFalse((cloud / 'LabRuns').exists())
+        self.assertTrue((self.output / 'project/train.py').is_file())
+        self.assertEqual(list((self.output / 'project/图像').iterdir()), [])
+
+    def test_exchange_input_preserves_similarly_named_home_code(self):
+        cloud = self.home / 'exchange'
+        (cloud / '模型 1/data').mkdir(parents=True)
+        (self.project / 'data').mkdir()
+        (self.project / 'data/model.py').write_text('print(1)')
+        spec = dict(self.spec, input_source='exchange', input='模型 1/data')
+        with mock.patch.object(os, 'fstatvfs', side_effect=[mock.Mock(f_flag=os.ST_RDONLY), os.statvfs(self.home)]):
+            runner.prepare(spec, self.task, self.home, cloud)
+        self.assertEqual((self.output / 'project/data/model.py').read_text(), 'print(1)')
+
+    def test_capacity_rejection_before_copy(self):
+        with mock.patch.object(os, 'fstatvfs', return_value=mock.Mock(f_bavail=0, f_frsize=4096)):
+            with self.assertRaisesRegex(runner.Reject, 'storage_full'):
+                self.prepare()
+        self.assertFalse(self.output.exists())
+
     def test_nested_data_is_never_copied_or_used_for_the_code_digest(self):
         data = self.project / '样本' / 'train 1'
         data.mkdir(parents=True)

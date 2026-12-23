@@ -7,31 +7,45 @@ import (
 	"time"
 )
 
-// TrainingPlan comes only from the internal, role-restricted listener.
+const ExchangeSource = "exchange"
+
 type TrainingSpec struct {
-	Project      string   `json:"project"`
-	Script       string   `json:"script"`
-	Args         []string `json:"args"`
-	Input        string   `json:"input,omitempty"`
-	Requirements bool     `json:"requirements,omitempty"`
-	Minutes      int      `json:"minutes"`
-	CPU          int      `json:"cpu"`
-	MemoryGiB    int      `json:"memory_gib"`
+	ProjectSource string   `json:"project_source,omitempty"`
+	InputSource   string   `json:"input_source,omitempty"`
+	Project       string   `json:"project"`
+	Script        string   `json:"script"`
+	Args          []string `json:"args"`
+	Input         string   `json:"input,omitempty"`
+	Requirements  bool     `json:"requirements,omitempty"`
+	Minutes       int      `json:"minutes"`
+	CPU           int      `json:"cpu"`
+	MemoryGiB     int      `json:"memory_gib"`
 }
+type TrainingExchangeRef struct {
+	StorageID    string `json:"storage_id"`
+	Generation   int64  `json:"generation"`
+	PVCUID       string `json:"pvc_uid"`
+	VolumeHandle string `json:"volume_handle"`
+}
+
+func (ref TrainingExchangeRef) Claim() string { return "exchange-" + ref.StorageID }
+
+// TrainingPlan comes only from the internal, role-restricted listener.
 type TrainingPlan struct {
-	ID       string       `json:"id"`
-	Owner    string       `json:"owner"`
-	Spec     TrainingSpec `json:"spec"`
-	Phase    string       `json:"phase"`
-	Status   string       `json:"status"`
-	UID      int          `json:"uid"`
-	Volume   string       `json:"volume"`
-	Contract string       `json:"contract"`
-	Claims   []string     `json:"claims"`
-	JobUID   string       `json:"job_uid"`
-	PodUID   string       `json:"pod_uid"`
-	Deadline time.Time    `json:"deadline"`
-	Seconds  int          `json:"phase_seconds"`
+	Exchange *TrainingExchangeRef `json:"exchange,omitempty"`
+	ID       string               `json:"id"`
+	Owner    string               `json:"owner"`
+	Spec     TrainingSpec         `json:"spec"`
+	Phase    string               `json:"phase"`
+	Status   string               `json:"status"`
+	UID      int                  `json:"uid"`
+	Volume   string               `json:"volume"`
+	Contract string               `json:"contract"`
+	Claims   []string             `json:"claims"`
+	JobUID   string               `json:"job_uid"`
+	PodUID   string               `json:"pod_uid"`
+	Deadline time.Time            `json:"deadline"`
+	Seconds  int                  `json:"phase_seconds"`
 }
 type TrainingReport struct {
 	Phase    string `json:"phase"`

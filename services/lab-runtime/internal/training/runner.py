@@ -78,6 +78,8 @@ def child_file(root, relative):
 
 def input_slot(spec):
     """Only a strict descendant may replace a directory in the project copy."""
+    if spec.get('project_source', '') != spec.get('input_source', ''):
+        return None
     source = spec.get('input', '')
     prefix = spec['project'] + '/'
     if not source.startswith(prefix):
@@ -257,22 +259,43 @@ def check_script(project, script):
         raise Reject('script_missing') from None
 
 
-def prepare(spec, task, root='/source'):
-    home = os.open(root, D_FLAGS)
-    try:
+def source_roots(stack, spec, root, exchange):
+    """Never infer a root from user text or fall back to another volume."""
+    sources = {spec.get(key, '') for key in ('project_source', 'input_source')}
+    if not sources <= {'', 'exchange'}:
+        raise Reject('bad_path')
+    roots = {'': os.open(root, D_FLAGS)}
+    stack.callback(os.close, roots[''])
+    if 'exchange' in sources:
+        fd = os.open(exchange, D_FLAGS)
+        stack.callback(os.close, fd)
+        if not os.fstatvfs(fd).f_flag & os.ST_RDONLY:
+            raise Reject('unsafe_file')
+        roots['exchange'] = fd
+    return roots
+
+
+def prepare(spec, task, root='/source', exchange='/exchange'):
+    with contextlib.ExitStack() as stack:
+        roots = source_roots(stack, spec, root, exchange)
+        home = roots['']
         if not str(uuid.UUID(task)) == task:
             raise Reject('bad_path')
         if spec.get('input'):
-            with folder(home, spec['input']):
+            with folder(roots[spec.get('input_source', '')], spec['input']):
                 pass
         slot = input_slot(spec)
-        with folder(home, spec['project']) as src:
+        with folder(roots[spec.get('project_source', '')], spec['project']) as src:
             # Reject invalid projects before allocating any persistent space.
             # The metadata pass never reads file bodies or executes user code.
             check_script(src, spec['script'])
             if spec.get('requirements'):
                 packages(src)
-            Tree(slot, preflight_script=spec['script']).project(src)
+            preview = Tree(slot, preflight_script=spec['script'])
+            preview.project(src)
+            space = os.fstatvfs(home)
+            if preview.bytes > space.f_bavail * space.f_frsize:
+                raise Reject('storage_full')
             with contextlib.suppress(FileExistsError):
                 os.mkdir('LabRuns', 0o700, dir_fd=home)
             with folder(home, 'LabRuns') as parent, folder(parent, task, True) as run, folder(run, 'project', True) as dest:
@@ -282,8 +305,6 @@ def prepare(spec, task, root='/source'):
                 if spec.get('requirements'):
                     install(dest,run,tree)
                 return tree.digest.hexdigest()
-    finally:
-        os.close(home)
 
 
 def verify(spec, contract, root='/run/lab'):
@@ -302,6 +323,15 @@ def verify(spec, contract, root='/run/lab'):
 
 
 def train(spec, contract, root='/run/lab'):
+    if spec.get('input'):
+        # The user program sees only the selected directory, even if the
+        # project came from a different disk. Refuse a writable substitute.
+        fd = os.open('/input', D_FLAGS)
+        try:
+            if not os.fstatvfs(fd).f_flag & os.ST_RDONLY:
+                raise Reject('project_changed')
+        finally:
+            os.close(fd)
     verify(spec,contract,root)
     env = dict(os.environ, HOME='/tmp', PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1')
     if spec.get('requirements'):

@@ -55,6 +55,17 @@ func TestTrainingHTTP(t *testing.T) {
 		return out
 	}
 	var j model.TrainingJob
+	spec["project_source"] = "exchange"
+	post(spec, 403)
+	e.srv.ExchangeEnabled, e.srv.TrainingExchange = true, true
+	key = uuid.NewString()
+	post(spec, 403) // no matching exchange binding
+	delete(spec, "project_source")
+	spec["exchange"] = map[string]any{"storage_id": "untrusted"}
+	key = uuid.NewString()
+	post(spec, 400)
+	delete(spec, "exchange")
+	key = uuid.NewString()
 	first := post(spec, 201)
 	if json.Unmarshal(first, &j) != nil || j.ID == uuid.Nil || j.Status != "submitted" || bytes.Contains(first, []byte("volume")) {
 		t.Fatal(string(first))

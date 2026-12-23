@@ -63,6 +63,9 @@ func Valid(p Plan) bool {
 		return false
 	}
 	s := p.Spec
+	if !validSources(p) {
+		return false
+	}
 	if !pathAllowed(s.Project) || !pathAllowed(s.Script) || !strings.HasSuffix(s.Script, ".py") || (s.Input != "" && !pathAllowed(s.Input)) ||
 		s.Minutes < 1 || s.Minutes > 1440 || s.CPU < 1 || s.CPU > 8 || s.MemoryGiB < 2 || s.MemoryGiB > 32 || len(s.Args) > 64 {
 		return false
@@ -112,9 +115,18 @@ func Build(p Plan, suspend bool) (obj, error) {
 	controls := obj{"phase": p.Phase, "id": p.ID, "deadline": p.Deadline.Unix(), "spec": p.Spec}
 	resources := obj{"cpu": "500m", "memory": "512Mi"}
 	env := []obj{{"name": "HOME", "value": "/tmp"}, {"name": "PYTHONNOUSERSITE", "value": "1"}}
+	if p.Exchange != nil && (p.Phase == "prepare" || p.Spec.InputSource == policy.ExchangeSource) {
+		volumes = append(volumes, obj{"name": "exchange", "persistentVolumeClaim": obj{
+			"claimName": p.Exchange.Claim(), "readOnly": true,
+		}})
+	}
 	if p.Phase == "prepare" {
 		env = append(env, obj{"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"})
 		mounts = append(mounts, obj{"name": "home", "mountPath": "/source"})
+		if p.Exchange != nil {
+			// Only the trusted copier can inspect the user's file tree.
+			mounts = append(mounts, obj{"name": "exchange", "mountPath": "/exchange", "subPath": "files", "readOnly": true})
+		}
 		if p.Spec.Requirements {
 			mounts = append(mounts, obj{"name": "index-ca", "mountPath": "/etc/lab-index", "readOnly": true})
 			volumes = append(volumes, obj{"name": "index-ca", "configMap": obj{"name": IndexConfig, "defaultMode": 292}})
@@ -127,12 +139,16 @@ func Build(p Plan, suspend bool) (obj, error) {
 		spec["runtimeClassName"] = "lab-nvidia-workspace"
 		mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab", "subPath": "LabRuns/" + p.ID})
 		if p.Spec.Input != "" {
-			mounts = append(mounts, obj{"name": "home", "mountPath": "/input", "readOnly": true, "subPath": p.Spec.Input})
+			name, path := "home", p.Spec.Input
+			if p.Spec.InputSource == policy.ExchangeSource {
+				name, path = "exchange", "files/"+p.Spec.Input
+			}
+			mounts = append(mounts, obj{"name": name, "mountPath": "/input", "readOnly": true, "subPath": path})
 			// Preparation leaves an empty directory for an input inside the
 			// project. Keep relative paths working without snapshotting data.
-			if relative, nested := strings.CutPrefix(p.Spec.Input, p.Spec.Project+"/"); nested {
-				mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab/project/" + relative,
-					"readOnly": true, "subPath": p.Spec.Input})
+			if relative, nested := strings.CutPrefix(p.Spec.Input, p.Spec.Project+"/"); nested && p.Spec.InputSource == p.Spec.ProjectSource {
+				mounts = append(mounts, obj{"name": name, "mountPath": "/run/lab/project/" + relative,
+					"readOnly": true, "subPath": path})
 			}
 		}
 		for _, c := range p.Claims {

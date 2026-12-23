@@ -12,7 +12,7 @@ import (
 )
 
 func (s *Server) trainingScope() store.TrainingScope {
-	return store.TrainingScope{Owners: s.TrainingOwners, Claims: s.PublicVolumeClaims}
+	return store.TrainingScope{Owners: s.TrainingOwners, Claims: s.PublicVolumeClaims, ExchangeEnabled: s.ExchangeEnabled}
 }
 
 func readTraining(w http.ResponseWriter, r *http.Request, target any, size int64) bool {
@@ -39,7 +39,12 @@ func (s *Server) registerTraining(mux *http.ServeMux) {
 	const base = "/api/v2/lab/platform/training/"
 	mux.HandleFunc("GET "+base+"capabilities", s.public(func(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 		w.Header().Set("Cache-Control", "private, no-store")
-		writeJSON(w, 200, map[string]any{"enabled": s.TrainingOwners[id.SubjectID], "gpu_type": model.TrainingGPU, "gpu_count": 1, "max_minutes": 1440, "max_active": 1})
+		enabled := s.TrainingOwners[id.SubjectID]
+		writeJSON(w, 200, map[string]any{
+			"enabled": enabled, "gpu_type": model.TrainingGPU, "gpu_count": 1,
+			"max_minutes": 1440, "max_active": 1,
+			"exchange": enabled && s.ExchangeEnabled && s.TrainingExchange,
+		})
 	}))
 	for _, route := range []string{"GET " + base + "jobs", "GET " + base + "jobs/{id}", "POST " + base + "jobs", "POST " + base + "jobs/{id}/cancel"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +86,10 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 		}
 		var spec model.TrainingSpec
 		if !readTraining(w, r, &spec, 32768) {
+			return
+		}
+		if spec.UsesExchange() && (!s.ExchangeEnabled || !s.TrainingExchange) {
+			writeErr(w, r, model.NewError(model.CodeAccessDenied, "experiment files unavailable").WithDetail("reason", "training_exchange_unavailable"))
 			return
 		}
 		result, err = s.Store.SubmitTraining(r.Context(), owner, key, spec, s.now())

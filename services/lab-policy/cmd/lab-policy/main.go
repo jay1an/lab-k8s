@@ -177,6 +177,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	trainingExchange := os.Getenv("LAB_POLICY_TRAINING_EXCHANGE")
+	if trainingExchange != "" && trainingExchange != "true" && trainingExchange != "false" {
+		return errors.New("LAB_POLICY_TRAINING_EXCHANGE must be true or false")
+	}
 	exchangeEnabled := false
 	if raw, ok := os.LookupEnv("LAB_POLICY_EXCHANGE_ENABLED"); ok && raw != "" {
 		switch raw {
@@ -204,6 +208,7 @@ func run(logger *slog.Logger) error {
 		ApprovedOfflineImages:     approvedOfflineImages,
 		PilotOwners:               pilotOwners,
 		TrainingOwners:            trainingOwners,
+		TrainingExchange:          trainingExchange == "true",
 		PublicVolumeClaims:        publicClaims,
 		CoderAppHostname:          os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),
 		Workspaces:                workspaceReader,

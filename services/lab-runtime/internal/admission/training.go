@@ -107,6 +107,11 @@ func (h *Handler) trainingReview(ctx context.Context, req *admissionRequest, res
 		p.PodUID != "" {
 		return deny("training plan is not eligible")
 	}
+	if e := p.Exchange; e != nil && (info.ExchangePhase != "ready" || info.ExchangeStorageID != e.StorageID ||
+		info.ExchangeGeneration != e.Generation || info.ExchangeUID != int64(p.UID) || info.ExchangeClaim != e.Claim() ||
+		info.ExchangePVCUID != e.PVCUID || info.ExchangeVolumeHandle != e.VolumeHandle) {
+		return deny("training exchange binding changed")
+	}
 	if err := training.CheckHome(ctx, h.Client, p); err != nil {
 		return deny(err.Error())
 	}

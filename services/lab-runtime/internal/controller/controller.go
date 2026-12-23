@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"lab.example.org/lab-runtime/internal/desired"
+	"lab.example.org/lab-runtime/internal/exchangevolume"
 	"lab.example.org/lab-runtime/internal/homegrace"
 	"lab.example.org/lab-runtime/internal/id"
 	"lab.example.org/lab-runtime/internal/kube"
@@ -1338,70 +1339,7 @@ func (c *Controller) verifyExchange(ctx context.Context, user policy.User) error
 	if user.Home.UID != nil && *user.Home.UID != ex.PosixUID {
 		return fmt.Errorf("exchange posix uid does not match the Home uid")
 	}
-	pvc, found, err := c.Client.GetObject(ctx, project.PVClaimResource, user.Namespace, ex.Claim)
-	if err != nil {
-		return fmt.Errorf("read exchange claim: %w", err)
-	}
-	if !found {
-		return fmt.Errorf("exchange claim %q is missing", ex.Claim)
-	}
-	if stringValue(nestedMap(pvc, "metadata")["uid"]) != ex.PVCUID {
-		return fmt.Errorf("exchange claim UID does not match the observed binding")
-	}
-	pvcMeta := nestedMap(pvc, "metadata")
-	if owner := stringValue(nestedMap(pvcMeta, "labels")[project.OwnerIDLabel]); owner != user.UserID {
-		return fmt.Errorf("exchange claim owner label does not match")
-	}
-	if storageID := stringValue(nestedMap(pvcMeta, "annotations")[project.ExchangeStorageAnno]); storageID != ex.StorageID {
-		return fmt.Errorf("exchange claim storage-id annotation does not match")
-	}
-	spec := nestedMap(pvc, "spec")
-	if stringValue(spec["storageClassName"]) != project.ExchangeStorageClass ||
-		!containsString(spec["accessModes"], "ReadWriteMany") {
-		return fmt.Errorf("exchange claim is not the Longhorn RWX class")
-	}
-	pvName := stringValue(spec["volumeName"])
-	if !strings.HasPrefix(pvName, "pvc-") {
-		return fmt.Errorf("exchange claim must bind a dynamic pvc-* PV")
-	}
-	if phase := stringValue(nestedMap(pvc, "status")["phase"]); phase != "Bound" {
-		return fmt.Errorf("exchange claim is not Bound")
-	}
-	resources := nestedMap(nestedMap(pvc, "spec"), "resources")
-	requests := nestedMap(resources, "requests")
-	capacityRaw := stringValue(requests["storage"])
-	if capacityRaw == "" {
-		return fmt.Errorf("exchange claim capacity is missing")
-	}
-	if capBytes, err := project.ParseMemoryBytes(capacityRaw); err != nil || capBytes != desired.ExchangeCapacityBytes {
-		return fmt.Errorf("exchange claim capacity is not %d bytes", desired.ExchangeCapacityBytes)
-	}
-	pv, found, err := c.Client.GetObject(ctx, project.PVResource, "", pvName)
-	if err != nil {
-		return fmt.Errorf("read exchange PV: %w", err)
-	}
-	if !found || stringValue(nestedMap(pv, "metadata")["name"]) != pvName {
-		return fmt.Errorf("exchange PV %q is missing", pvName)
-	}
-	pvSpec := nestedMap(pv, "spec")
-	claimRef := nestedMap(pvSpec, "claimRef")
-	if stringValue(claimRef["namespace"]) != user.Namespace || stringValue(claimRef["name"]) != ex.Claim ||
-		stringValue(claimRef["uid"]) != ex.PVCUID {
-		return fmt.Errorf("exchange PV claimRef does not match the current claim")
-	}
-	if stringValue(pvSpec["storageClassName"]) != project.ExchangeStorageClass ||
-		stringValue(pvSpec["persistentVolumeReclaimPolicy"]) != "Retain" ||
-		!containsString(pvSpec["accessModes"], "ReadWriteMany") {
-		return fmt.Errorf("exchange PV is not a Retain RWX exchange volume")
-	}
-	csi := nestedMap(pvSpec, "csi")
-	if stringValue(csi["driver"]) != "driver.longhorn.io" || stringValue(csi["volumeHandle"]) != ex.VolumeHandle {
-		return fmt.Errorf("exchange PV CSI binding does not match")
-	}
-	if capBytes, err := project.ParseMemoryBytes(stringValue(nestedMap(pvSpec, "capacity")["storage"])); err != nil || capBytes != desired.ExchangeCapacityBytes {
-		return fmt.Errorf("exchange PV capacity is not %d bytes", desired.ExchangeCapacityBytes)
-	}
-	return nil
+	return exchangevolume.Verify(ctx, c.Client, user.Namespace, user.UserID, ex)
 }
 
 func (c *Controller) exchangeMountState(ctx context.Context, user policy.User) (string, error) {
