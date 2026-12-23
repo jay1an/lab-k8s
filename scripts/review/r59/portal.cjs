@@ -1,5 +1,5 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
-const load = require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
+const load = require('node:module').createRequire(path.resolve(process.env.LAB_BROWSER_DEPS || 'target/sso-browser.VJsZ5H3b', 'package.json'))
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
 const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens,scale} = JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
@@ -9,6 +9,7 @@ const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
+if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
 if(user==='qa'&&pages?.includes('completion')){
   const {last,tasks}=JSON.parse(fs.readFileSync('target/r71/trial.json','utf8'))
   assert(/^[a-f0-9-]{36}$/.test(last)&&tasks[last]==='ok')
@@ -92,6 +93,7 @@ async function run(){
             await page.waitForFunction(()=>document.title.startsWith('GPU 任务 · '))
             console.log('PASS sidebar, title, background completion and return to same result')
           }
+          if(key==='draft')await require('../r71/draft.cjs')(page)
           if(key==='nested'){
             const input=page.getByLabel('只读数据目录',{exact:true})
             const from=page.getByLabel('数据目录位置',{exact:true})

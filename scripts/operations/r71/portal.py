@@ -41,7 +41,7 @@ def browser(user, pages, *, preview=False):
 
 
 def verify_routes(*, preview=False):
-    browser('qa', 'home new training nested submit taskapply env storage', preview=preview)
+    browser('qa', 'home new training nested submit draft taskapply env storage', preview=preview)
     browser('admin', 'users versions', preview=preview)
 
 

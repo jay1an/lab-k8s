@@ -112,6 +112,20 @@ class Switch(unittest.TestCase):
         self.assertEqual(self.deployments, [OLD, NEW, OLD])
         self.assertEqual(layout(self.active).assets, {CSS: HISTORY, JS: OLD, NEXT: NEW, SECTION: NEW})
 
+    def test_second_compact_release_reuses_chunks_and_rolls_back(self):
+        self.run_mode('release')
+        third = 'portal-r71-' + portal.sha(b'third')[:12]
+        entry = 'index-abcdabcd.js'
+        self.files.update({'build-metadata.json': 'third', 'index.html': 'third',
+                           'assets/' + entry: 'updated'})
+        del self.files['assets/' + NEXT]
+        for action in ('--check', '--release', '--verify', '--check-rollback', '--rollback'):
+            portal.publish(None, '', '', 'r71', NEW, lambda: None, action)
+        self.assertEqual(self.deployments, [OLD, NEW, NEW, third, NEW])
+        self.assertEqual(layout(self.active), Layout(NEW, {
+            CSS: HISTORY, JS: OLD, NEXT: NEW, SECTION: NEW, entry: third}))
+        self.assertEqual(len(self.active['spec']['volumes']), 3)
+
     def test_failed_browser_trial_restores_entry_with_both_generations(self):
         def broken():
             raise RuntimeError('trial failed')
