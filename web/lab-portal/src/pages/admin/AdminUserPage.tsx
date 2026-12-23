@@ -1,316 +1,231 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { ChevronLeft, RefreshCw } from 'lucide-react'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
 import { HomeCard } from '../../components/HomeCard'
 import { CopyButton } from '../../components/CopyButton'
-import { Alert, ErrorState, Field, PageHeader, Section, Skeleton } from '../../components/ui'
+import { Alert, ErrorState, Field, Modal, Pill, Skeleton } from '../../components/ui'
 import { formatCpu, formatBytes, formatLimit, tierLabel } from '../../lib/format'
-import type { AdminUser, Budget, Tier } from '../../api/types'
+import { memberPatch, memberSettings, quotaFields, type MemberSettings } from '../../lib/memberBudget'
+import type { AdminUser, Tier } from '../../api/types'
 import { copy } from '../../i18n/zh'
 import { ApiError } from '../../api/client'
 import { refreshPortalData } from '../../lib/refresh'
+import '../overview.css'
+import '../setup.css'
+import './admin.css'
+
+const labels = copy.admin
 
 export function AdminUserPage() {
-  const { userId } = useParams<{ userId: string }>()
+  const { userId = '' } = useParams<{ userId: string }>()
+  const { me } = usePortal()
+  return <Member key={JSON.stringify([me?.subject.coder_user_id,userId])} userId={userId} />
+}
+
+function Member({ userId }: {userId:string}) {
   const { api } = usePortal()
-  const state = useAsync(() => api.adminGetUser(userId ?? ''), [api, userId])
+  const state = useAsync(async () => {
+    const item = await api.adminGetUser(userId)
+    if (item.subject.coder_user_id !== userId) throw new Error('加载成员失败')
+    return item
+  }, [api,userId])
+  const [update, setUpdate] = useState<{source:AdminUser; response:AdminUser}>()
+  // Display the confirmed server response while the subsequent GET is in flight.
+  const user = update && state.data === update.source ? update.response : state.data
+  const { reload } = state
 
   useEffect(() => {
-    if (state.data?.home.status !== 'PROVISIONING') return
+    if (user?.home.status !== 'PROVISIONING') return
     let ticks = 0
-    const timer = setInterval(() => {
-      ticks += 1
-      if (ticks > 60) {
-        clearInterval(timer)
-        return
-      }
-      state.reload()
-    }, 5000)
+    const timer = setInterval(() => ++ticks > 60 ? clearInterval(timer) : reload(), 5000)
     return () => clearInterval(timer)
-  }, [state.data?.home.status, state.reload, userId])
+  }, [user?.home.status,reload])
 
-  return (
-    <>
-      <PageHeader
-        title={copy.admin.manageTitle}
-        description={copy.admin.manageDesc}
-        actions={
-          <Link className="btn btn-ghost" to="/admin/users">
-            {copy.common.backToUsers}
-          </Link>
-        }
-      />
-
-      {state.loading ? <Skeleton lines={6} /> : null}
-      {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
-
-      {state.data ? (
-        <>
-          <section className="identity-strip">
-            <div className="identity-main">
-              <span className="avatar avatar-large" aria-hidden="true">
-                {(state.data.subject.display_name ?? state.data.subject.username).slice(0, 1).toUpperCase()}
-              </span>
-              <div>
-                <h2 className="identity-name">{state.data.subject.display_name ?? state.data.subject.username}</h2>
-                <p className="muted">
-                  @{state.data.subject.username} · {tierLabel(state.data.subject.tier)}
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <details className="identity-details">
-            <summary>{copy.overview.accountDetails}</summary>
-            <div className="identity-details-body">
-              <span className="muted small">{copy.overview.stableId}</span>
-              <code className="mono identity-uuid">{state.data.subject.coder_user_id}</code>
-              <CopyButton value={state.data.subject.coder_user_id} />
-            </div>
-          </details>
-
-          <UserEditor user={state.data} onSaved={state.reload} />
-
-          <Section title={copy.admin.currentUse} description={copy.admin.currentUseDesc}>
-            <dl className="definitions definitions-wide">
-              <div className="definition">
-                <dt>已用 CPU</dt>
-                <dd>{formatCpu(state.data.usage.cpu_millicores)}</dd>
-              </div>
-              <div className="definition">
-                <dt>已用内存</dt>
-                <dd>{formatBytes(state.data.usage.memory_bytes)}</dd>
-              </div>
-              <div className="definition">
-                <dt>已用标准 GPU</dt>
-                <dd>{state.data.usage.gpu_standard ?? '未知'}</dd>
-              </div>
-              <div className="definition">
-                <dt>工作区数量</dt>
-                <dd>{state.data.usage.workspaces ?? '未知'}</dd>
-              </div>
+  return <div className="desk manage member-edit">
+    <div className="member-nav">
+      <Link className="setup-back" to="/admin/users"><ChevronLeft />{labels.usersTitle}</Link>
+      <button className="btn btn-ghost icon-button" disabled={state.loading} onClick={reload} aria-label="刷新成员"><RefreshCw /></button>
+    </div>
+    {!user && state.loading && <Skeleton lines={6} />}
+    {state.error ? <ErrorState error={state.error} onRetry={reload} /> : null}
+    {user && <>
+      <header className="member-title">
+        <h1>{user.subject.display_name?.trim() || user.subject.username}</h1>
+        <Pill tone={user.subject.status === 'active' ? 'success' : 'danger'}>{user.subject.status === 'active' ? labels.active : labels.suspended}</Pill>
+      </header>
+      <details className="member-id">
+        <summary>@{user.subject.username} · {tierLabel(user.subject.tier)}</summary>
+        <code>{userId}</code><CopyButton value={userId} />
+      </details>
+      <div className="member-body">
+        <UserEditor user={user} unavailable={!!state.error}
+          onSaved={response=>{if(state.data)setUpdate({source:state.data,response})}} />
+        <div className="desk-col">
+          <section className="desk-panel">
+            <header><h2>{labels.currentUse}</h2></header>
+            <dl className="member-usage">
+              <div><dt>CPU</dt><dd>{formatCpu(user.usage.cpu_millicores)}</dd></div>
+              <div><dt>内存</dt><dd>{formatBytes(user.usage.memory_bytes)}</dd></div>
+              <div><dt>标准 GPU</dt><dd>{user.usage.gpu_standard ?? '未知'}</dd></div>
+              <div><dt>高级 GPU</dt><dd>{user.usage.gpu_premium ?? '未知'}</dd></div>
+              <div><dt>工作区</dt><dd>{user.usage.workspaces ?? '未知'}</dd></div>
             </dl>
-          </Section>
-
-          <HomeSection user={state.data} onChanged={state.reload} />
-        </>
-      ) : null}
-    </>
-  )
+          </section>
+          <HomeSection user={user} unavailable={!!state.error} />
+        </div>
+      </div>
+    </>}
+  </div>
 }
 
-function toGib(bytes: number | null): string {
-  if (bytes === null) return ''
-  return String(Math.round((bytes / 1024 ** 2) * 1000) / 1000 / 1024)
-}
-
-function fromGib(value: string): number | null {
-  if (value.trim() === '') return null
-  const gib = Number(value)
-  if (!Number.isFinite(gib) || gib < 0) return null
-  // 目标允许 MiB 对齐的小数 GiB；不把 0.1 等输入悄悄舍入成整 GiB。
-  return Math.round(gib * 1024) * 1024 ** 2
-}
-
-function numOrNull(value: string): number | null {
-  if (value.trim() === '') return null
-  const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : null
-}
-
-function UserEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void }) {
+function UserEditor({ user, unavailable, onSaved }: { user: AdminUser; unavailable:boolean; onSaved:(response:AdminUser)=>void }) {
   const { api } = usePortal()
-  const [tier, setTier] = useState<Tier>(user.subject.tier)
-  const [status, setStatus] = useState(user.subject.status)
-  const [cpu, setCpu] = useState(user.limits.cpu_millicores === null ? '' : String((user.limits.cpu_millicores ?? 0) / 1000))
-  const [memory, setMemory] = useState(toGib(user.limits.memory_bytes ?? null))
-  const [gpuStandard, setGpuStandard] = useState(user.limits.gpu_standard === null ? '' : String(user.limits.gpu_standard ?? 0))
-  const [gpuPremium, setGpuPremium] = useState(user.limits.gpu_premium === null ? '' : String(user.limits.gpu_premium ?? 0))
-  const [workspaces, setWorkspaces] = useState(user.limits.max_workspaces === null ? '' : String(user.limits.max_workspaces ?? 0))
-  const [home, setHome] = useState(toGib(user.limits.home_bytes ?? null))
+  const current = memberSettings(user)
+  const version = JSON.stringify([current,user.limits.scratch_bytes])
+  const [edit, setEdit] = useState<{original:string; draft:MemberSettings}>()
+  const draft = edit?.draft ?? current
+  const changed = !!edit && version !== edit.original
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const [saveState, setSaveState] = useState<'idle' | 'target' | 'adjusting' | 'effective'>('idle')
-
-  useEffect(() => {
-    if (saveState === 'idle') return
-    const target = user.limits.home_bytes ?? null
-    const actual = user.home.quota.hard_limit_bytes ?? null
-    if (user.home.status === 'PROVISIONING') setSaveState('adjusting')
-    else if (user.home.status === 'READY' && actual !== null && target !== null && actual === target) setSaveState('effective')
-    else if (user.home.status === 'NOT_CONFIGURED') setSaveState('target')
-  }, [saveState, user.home.status, user.home.quota.hard_limit_bytes, user.limits.home_bytes])
-
-  const applyUser = (value: AdminUser) => {
-    setTier(value.subject.tier)
-    setStatus(value.subject.status)
-    setCpu(value.limits.cpu_millicores === null ? '' : String((value.limits.cpu_millicores ?? 0) / 1000))
-    setMemory(toGib(value.limits.memory_bytes ?? null))
-    setGpuStandard(value.limits.gpu_standard === null ? '' : String(value.limits.gpu_standard ?? 0))
-    setGpuPremium(value.limits.gpu_premium === null ? '' : String(value.limits.gpu_premium ?? 0))
-    setWorkspaces(value.limits.max_workspaces === null ? '' : String(value.limits.max_workspaces ?? 0))
-    setHome(toGib(value.limits.home_bytes ?? null))
-  }
-
-  const save = async () => {
-    setBusy(true)
+  const [confirm, setConfirm] = useState(false)
+  const [saved, setSaved] = useState<AdminUser>()
+  const lock = useRef(false)
+  const form = useRef<HTMLFormElement>(null)
+  const update = (patch:Partial<MemberSettings>) => {
+    setSaved(undefined)
     setError(null)
-    setSaveState('idle')
+    setEdit({original:edit?.original ?? version,draft:{...draft,...patch}})
+  }
+  const statusChanged = draft.status !== current.status
+  const disabling = draft.status === 'suspended'
+  const save = async (confirmed=false) => {
+    if (unavailable || changed || lock.current) return
+    setError(null)
+    setSaved(undefined)
     try {
-      if (!reason.trim()) throw new Error('reason required')
-      const limits: Budget = {
-        cpu_millicores: cpu.trim() === '' ? null : Math.round(Number(cpu) * 1000),
-        memory_bytes: fromGib(memory),
-        gpu_standard: numOrNull(gpuStandard),
-        gpu_premium: numOrNull(gpuPremium),
-        max_workspaces: numOrNull(workspaces),
-        home_bytes: fromGib(home),
-        scratch_bytes: user.limits.scratch_bytes ?? null,
+      if (form.current && Array.from(form.current.querySelectorAll('input')).some(input=>input.validity.badInput)) {
+        throw new Error('请检查额度中的数值。')
       }
-      if (user.home.status !== 'NOT_CONFIGURED' && (limits.home_bytes === null || limits.home_bytes === 0)) {
-        throw new Error(copy.admin.homeCannotUnset)
+      const patch = memberPatch(user,draft,reason)
+      if (statusChanged && !confirmed) {
+        setConfirm(true)
+        return
       }
-      const targetBytes = limits.home_bytes ?? null
-      const usedBytes = user.home.quota.used_bytes ?? null
-      if (targetBytes !== null && usedBytes !== null && targetBytes < usedBytes) {
-        throw new Error(copy.admin.homeBelowUsed)
-      }
-      const updated = await api.adminUpdateUser(user.subject.coder_user_id, { tier, status, limits, reason: reason.trim() }, crypto.randomUUID())
-      applyUser(updated)
-      const target = updated.limits.home_bytes
-      const actual = updated.home.quota.hard_limit_bytes
-      if (updated.home.status === 'PROVISIONING') setSaveState('adjusting')
-      else if (updated.home.status === 'NOT_CONFIGURED') setSaveState('target')
-      else if (actual !== null && target !== null && actual === target) setSaveState('effective')
-      else setSaveState('target')
+      lock.current = true
+      setBusy(true)
+      const updated = await api.adminUpdateUser(user.subject.coder_user_id, patch, crypto.randomUUID())
+      if (updated.subject.coder_user_id !== user.subject.coder_user_id) throw new Error('未能确认保存结果，请刷新成员。')
+      onSaved(updated)
+      setSaved(updated)
+      setEdit(undefined)
       setReason('')
-      onSaved()
+      setConfirm(false)
       refreshPortalData()
-    } catch (reason) {
-      if (reason instanceof ApiError && reason.status === 409) {
-        setError(new Error(copy.admin.homeBusy))
-      } else {
-        setError(reason)
-      }
+    } catch (failure) {
+      setError(failure instanceof ApiError && failure.status === 409 && draft.limits.home_bytes !== current.limits.home_bytes
+        ? new Error(labels.homeBusy) : failure)
     } finally {
+      lock.current = false
       setBusy(false)
     }
   }
-
-  return (
-    <Section title={copy.admin.tierTitle} description={copy.admin.tierDesc}>
-      {saveState !== 'idle' ? (
-        <Alert
-          tone={saveState === 'effective' ? 'success' : 'info'}
-          title={
-            saveState === 'effective'
-              ? copy.home.effectiveTitle
-              : saveState === 'adjusting'
-                ? copy.home.adjustingTitle
-                : copy.home.targetSaved
-          }
-        >
-          {saveState === 'effective'
-            ? copy.home.effectiveBody
-            : saveState === 'adjusting'
-              ? copy.admin.homeAdjusting
-              : copy.admin.homeTargetSaved}
-        </Alert>
-      ) : null}
-      <div className="form-grid">
-        <Field label={copy.admin.tier} hint={copy.admin.tierHint} required>
-          <select value={tier} onChange={(event) => setTier(event.target.value as Tier)}>
-            <option value="basic">基础成员</option>
-            <option value="gpu">GPU 成员</option>
-            <option value="advanced">全池成员</option>
-          </select>
-        </Field>
-        <Field label={copy.admin.accountStatus} required>
-          <select value={status} onChange={(event) => setStatus(event.target.value as 'active' | 'suspended')}>
-            <option value="active">{copy.admin.active}</option>
-            <option value="suspended">{copy.admin.suspended}</option>
-          </select>
-        </Field>
-        <Field label={copy.admin.cpuLimit} hint={copy.admin.cpuLimitHint}>
-          <input type="number" min={0} step={0.5} value={cpu} onChange={(event) => setCpu(event.target.value)} />
-        </Field>
-        <Field label={copy.admin.memoryLimit} hint="单位 GiB。">
-          <input type="number" min={0} step={0.5} value={memory} onChange={(event) => setMemory(event.target.value)} />
-        </Field>
-        <Field label={copy.admin.gpuStandardLimit}>
-          <input type="number" min={0} step={1} value={gpuStandard} onChange={(event) => setGpuStandard(event.target.value)} />
-        </Field>
-        <Field label={copy.admin.gpuPremiumLimit} hint={copy.admin.gpuPremiumHint}>
-          <input type="number" min={0} step={1} value={gpuPremium} onChange={(event) => setGpuPremium(event.target.value)} />
-        </Field>
-        <Field label={copy.admin.workspaceLimit}>
-          <input type="number" min={0} step={1} value={workspaces} onChange={(event) => setWorkspaces(event.target.value)} />
-        </Field>
-        <Field label={copy.admin.homeCapacity} hint={copy.admin.homeCapacityHint}>
-          <input type="number" min={0} step={0.001} value={home} onChange={(event) => setHome(event.target.value)} />
-          <p className="muted small">
-            {copy.admin.homeActualHint}：
-            {user.home.quota.hard_limit_bytes !== null
-              ? formatLimit(user.home.quota.hard_limit_bytes)
-              : copy.home.actualUnknown}
-          </p>
-        </Field>
-      </div>
-      <Field label={copy.admin.changeReason} hint={copy.admin.changeReasonHint} required>
-        <input type="text" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+  const message = error ? error instanceof ApiError ? <ErrorState error={error} compact /> :
+    <p className="field-error" role="alert">{error instanceof Error ? error.message : labels.saveFailed}</p> : null
+  return <form className="desk-panel member-settings" ref={form} noValidate onSubmit={event=>{event.preventDefault();void save()}}>
+    <header><h2>{labels.tierTitle}</h2></header>
+    {saved && <SaveNotice saved={saved} user={user} />}
+    {changed && <Alert tone="warning" title="成员设置已更新" action={
+      <button type="button" className="btn btn-secondary" onClick={()=>{setEdit(undefined);setConfirm(false);setReason('');setError(null)}}>载入新设置</button>
+    }>请核对最新值后再编辑。</Alert>}
+    <fieldset disabled={unavailable || busy || changed}>
+      <Field label={labels.tier}>
+        <select value={draft.tier} onChange={event=>update({tier:event.target.value as Tier})}>
+          <option value="basic">基础成员</option><option value="gpu">GPU 成员</option><option value="advanced">全池成员</option>
+        </select>
       </Field>
-      {error ? (
-        error instanceof ApiError ? (
-          <ErrorState error={error} compact />
-        ) : (
-          <p className="field-error" role="alert">
-            {error instanceof Error ? error.message : copy.admin.saveFailed}
-          </p>
-        )
-      ) : null}
-      <div className="form-actions">
-        <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>
-          {busy ? copy.admin.submitting : copy.admin.saveEntitlement}
-        </button>
-        <span className="muted small">{copy.admin.downgradeNote}</span>
+      <Field label="门户账号状态">
+        <select value={draft.status} onChange={event=>update({status:event.target.value as MemberSettings['status']})}>
+          <option value="active">{labels.active}</option><option value="suspended">{labels.suspended}</option>
+        </select>
+      </Field>
+      {quotaFields.map(([key,label,scale])=><Field key={key} label={label}>
+        <input type="number" min={0} step={scale===1 ? 1 : 'any'} value={draft.limits[key]} placeholder="未配置"
+          onChange={event=>update({limits:{...draft.limits,[key]:event.target.value}})} />
+      </Field>)}
+      <div className="member-reason">
+        <Field label={labels.changeReason} required>
+          <input type="text" maxLength={500} value={reason} onChange={event=>{setReason(event.target.value);setError(null);setSaved(undefined)}}/>
+        </Field>
       </div>
-    </Section>
-  )
+    </fieldset>
+    {!confirm && message}
+    <div className="member-save">
+      <span className="muted small">留空表示未配置。调整等级会保留已签发的授权。</span>
+      <button type="submit" className="btn btn-primary" disabled={unavailable || changed || busy}>
+        {busy ? labels.submitting : labels.saveEntitlement}
+      </button>
+    </div>
+    {confirm && !changed && <Modal title={disabling ? '确认停用门户账号？' : '确认恢复门户账号？'}
+      onClose={()=>{if(!busy)setConfirm(false)}} footer={<>
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>setConfirm(false)}>返回</button>
+        <button type="button" className={'btn ' + (disabling ? 'btn-danger' : 'btn-primary')} disabled={unavailable || busy}
+          onClick={()=>save(true)}>{disabling ? '确认停用' : '确认恢复'}</button>
+      </>}>
+      <p>账号　<strong>{user.subject.username}</strong></p>
+      {disabling && <p>该成员将无法新建或启动工作区。已有任务和网盘授权请分别核对。</p>}
+      <p>变更原因　{reason}</p>
+      {message}
+    </Modal>}
+  </form>
 }
 
-function HomeSection({ user, onChanged }: { user: AdminUser; onChanged: () => void }) {
+function SaveNotice({saved,user}:{saved:AdminUser;user:AdminUser}) {
+  const target = saved.limits.home_bytes
+  if (saved.home.status !== 'PROVISIONING') return <Alert tone="success" title={labels.saved} />
+  const actual = user.home.quota.hard_limit_bytes
+  const ready = user.home.status==='READY' && target != null && actual===target && user.limits.home_bytes===target
+  if (user.home.status==='FAILED') return <Alert tone="danger" title="个人磁盘调整失败" />
+  return <Alert tone={ready ? 'success':'info'} title={ready ? copy.home.effectiveTitle : copy.home.adjustingTitle} />
+}
+
+function HomeSection({ user, unavailable }: { user: AdminUser; unavailable:boolean }) {
   const { api } = usePortal()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-
+  const home=user.home
+  const actual=home.quota.hard_limit_bytes
+  const ready=home.status==='READY' && actual != null && user.limits.home_bytes===actual
   const provision = async () => {
+    if (busy || unavailable) return
     setBusy(true)
     setError(null)
     try {
-      await api.adminProvisionHome(user.subject.coder_user_id, null, crypto.randomUUID())
-      onChanged()
+      await api.adminProvisionHome(user.subject.coder_user_id,null,crypto.randomUUID())
       refreshPortalData()
-    } catch (reason) {
-      setError(reason)
+    } catch (failure) {
+      setError(failure)
     } finally {
       setBusy(false)
     }
   }
 
-  return (
-    <Section title={copy.admin.storageTitle} description={copy.admin.storageDesc}>
-      {error ? <ErrorState error={error} compact /> : null}
-      <HomeCard home={user.home} limitBytes={user.limits.home_bytes} isAdmin onProvision={provision} busy={busy} />
-      {user.home.provision_task_id && user.home.status !== 'PROVISIONING' ? (
-        <details className="identity-details">
-          <summary>历史配置任务</summary>
-          <p className="quota-footnote">
-            任务 ID：<span className="mono">{user.home.provision_task_id}</span>（仅历史记录，不是当前任务）
-          </p>
-        </details>
-      ) : null}
-    </Section>
-  )
+  const info=<HomeCard home={home} limitBytes={user.limits.home_bytes} isAdmin onProvision={provision}
+    busy={busy || unavailable} />
+  return <section className="desk-panel member-disk-state">
+    <header><h2>{labels.storageTitle}</h2>{ready && <Pill tone="success">已就绪</Pill>}</header>
+    {error ? <ErrorState error={error} compact /> : null}
+    {ready ? <>
+      <dl className="member-usage">
+        <div><dt>实际容量</dt><dd>{formatLimit(actual)}</dd></div>
+        <div><dt>已用</dt><dd>{home.disk_usage?.status === 'fresh' ? formatBytes(home.disk_usage.used_bytes) : '暂无最新读数'}</dd></div>
+      </dl>
+      <details><summary>存储详情</summary>{info}</details>
+    </> : info}
+    {home.provision_task_id && home.status!=='PROVISIONING' && <details>
+      <summary>历史配置任务</summary><code>{home.provision_task_id}</code>
+    </details>}
+  </section>
 }

@@ -37,9 +37,9 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest','useredit'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({useredit:'admin/users',cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
@@ -114,6 +114,23 @@ async function run(){
             assert.equal(await help.getByText('让 GPU 在后台跑训练',{exact:true}).count(),0)
           }
           assert.equal(await help.getByRole('link',{name:/论文/}).count(),0)
+        }
+        if(key==='useredit') {
+          assert.equal(user,'admin')
+          const members=page.locator('.member-row')
+          assert((await members.count())>=6)
+          await page.getByLabel('按账号状态筛选').selectOption('suspended')
+          await page.locator('.member-row').first().waitFor()
+          assert((await members.locator('.pill').allTextContents()).every(x=>x==='停用'))
+          await page.getByLabel('按账号状态筛选').selectOption('active')
+          await page.getByLabel('搜索姓名或用户名').fill('r44qaabf396')
+          await page.getByRole('button',{name:'搜索',exact:true}).click()
+          await page.waitForFunction(()=>document.querySelectorAll('.member-row').length===1 && document.querySelector('.member-name b')?.textContent==='r44qaabf396')
+          await members.first().click()
+          await page.getByRole('button',{name:'保存额度',exact:true}).waitFor()
+          await page.waitForLoadState('networkidle',{timeout:3000}).catch(()=>{})
+          assert.equal(await page.getByLabel(/个人磁盘容量/).inputValue(),'1')
+          console.log('PASS account state, search and limits without changing settings')
         }
         if(key==='device') {
           const cards=page.locator('.machine-list article')

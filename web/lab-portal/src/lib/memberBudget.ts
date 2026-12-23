@@ -1,0 +1,57 @@
+import type { AdminUser, Budget, UpdateUser } from '../api/types'
+import { copy } from '../i18n/zh'
+
+const GiB = 2 ** 30
+const MiB = 2 ** 20
+export const quotaFields = [
+  ['cpu_millicores', 'CPU 上限（vCPU）', 1000],
+  ['memory_bytes', '内存上限（GiB）', GiB],
+  ['gpu_standard', '标准 GPU 上限（张）', 1],
+  ['gpu_premium', '高级 GPU 上限（张）', 1],
+  ['max_workspaces', '并发工作区数', 1],
+  ['home_bytes', '个人磁盘容量（GiB）', GiB],
+] as const
+export type LimitKey = typeof quotaFields[number][0]
+export function quotaText(budget:Budget, field:LimitKey, scale:number) {
+  const value=budget[field]
+  return value == null ? '' : String(value/scale)
+}
+export function memberSettings(user:AdminUser) {
+  return {
+    tier:user.subject.tier,
+    status:user.subject.status,
+    limits:Object.fromEntries(quotaFields.map(([key,,scale])=>[key,quotaText(user.limits,key,scale)])) as Record<LimitKey,string>,
+  }
+}
+
+export type MemberSettings = ReturnType<typeof memberSettings>
+
+export function memberPatch(user:AdminUser, draft:MemberSettings, reason:string):UpdateUser {
+  if (!reason.trim()) throw new Error('请填写变更原因。')
+  const patch:UpdateUser = {reason:reason.trim()}
+  if (draft.status !== user.subject.status) patch.status = draft.status
+  if (draft.tier !== user.subject.tier) patch.tier = draft.tier
+  // A budget update replaces the whole budget. Preserve hidden and unchanged limits exactly.
+  const limits = {...user.limits}
+  for (const [key,label,scale] of quotaFields) {
+    const text = draft.limits[key].trim()
+    if (text === quotaText(user.limits,key,scale)) continue
+    const value = Number(text) * scale
+    if (value < 0 || !Number.isSafeInteger(value)) {
+      throw new Error(label + (scale === 1 ? '须为非负整数。' : '的数值或精度无效。'))
+    }
+    if (key === 'home_bytes') {
+      if (value % MiB !== 0) throw new Error('个人磁盘容量需精确到整 MiB，例如 1.5 GiB。')
+      if (user.home.status !== 'NOT_CONFIGURED' && value === 0) throw new Error(copy.admin.homeCannotUnset)
+      const used = user.home.disk_usage?.status === 'fresh' ? user.home.disk_usage.used_bytes : user.home.quota.used_bytes
+      if (used != null && value < used) throw new Error(copy.admin.homeBelowUsed)
+    }
+    const next = text ? value : null
+    if (next !== (user.limits[key] ?? null)) {
+      limits[key] = next
+      patch.limits = limits
+    }
+  }
+  if (!patch.tier && !patch.status && !patch.limits) throw new Error('当前设置没有变化。')
+  return patch
+}

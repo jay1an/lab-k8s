@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
-import { useAsync } from '../hooks/useAsync'
+import { Plus, RefreshCw } from 'lucide-react'
+import { usePage } from './PageControls'
 import { usePortal } from '../portal/PortalProvider'
 import { EmptyState, ErrorState, PageHeader, Skeleton } from './ui'
 import '../pages/overview.css'
@@ -31,24 +31,18 @@ export function ActivityList<T extends Entry, S extends string>({
   matches: (entry: T, state: S) => boolean
   row: (entry: T) => ReactNode
 }) {
-  const { api, me } = usePortal()
+  const { me } = usePortal()
   const [params,setParams] = useSearchParams()
   const selected = filters.find(f => f.value === params.get('status')) ?? filters[0]
   const filter = selected.value
-  const [history,setHistory] = useState<string[]>([])
-  const cursor = history.at(-1)
   const owner = me?.subject.coder_user_id
-  const key = JSON.stringify([owner, filter, cursor])
-  const query = useAsync(async () => {
+  const query = usePage<T>({title,filter}, async cursor => {
     const page = await load(filter === 'ALL' ? undefined : filter, cursor)
     if (!owner || page.items.some(item => item.subject_id !== owner)) throw new Error('记录与当前用户不匹配')
-    return { ...page, key }
-  }, [api, key], key)
-  // Avoid showing a previous account, filter or page while a request resolves.
-  const page = !query.error && query.data?.key === key ? query.data : undefined
+    return page
+  })
+  const {page,reload} = query
   const items = page?.items.filter(item => filter === 'ALL' || matches(item, filter))
-  const next = page?.next_cursor
-  const { reload } = query
   useActivityRefresh(reload)
   return <div className="desk activity">
     <PageHeader title={title} actions={<>
@@ -57,7 +51,7 @@ export function ActivityList<T extends Entry, S extends string>({
     </>} />
     <div className="activity-tabs" role="group" aria-label={group}>
       {filters.map(({label,value}) => <button type="button" key={value} aria-pressed={value===filter}
-        onClick={()=>{setHistory([]);setParams(value === 'ALL' ? {} : {status:value},{replace:true})}}>{label}</button>)}
+        onClick={()=>{setParams(value === 'ALL' ? {} : {status:value},{replace:true})}}>{label}</button>)}
     </div>
     {query.error ? <ErrorState error={query.error} onRetry={reload}/> : null}
     {!page && query.loading && <Skeleton lines={4} />}
@@ -65,12 +59,6 @@ export function ActivityList<T extends Entry, S extends string>({
       {items.length ? items.map(item => <article key={item.id}>{row(item)}</article>) :
         <EmptyState title={filter === 'ALL' ? empty : '暂无' + selected.label + '记录'} />}
     </section>}
-    {(history.length > 0 || next) && <div className="activity-pager">
-      <button className="btn btn-small btn-ghost" type="button" disabled={!history.length || query.loading}
-        onClick={()=>setHistory(old=>old.slice(0,-1))}><ChevronLeft />上一页</button>
-      <span>第 {history.length+1} 页</span>
-      <button className="btn btn-small btn-ghost" type="button" disabled={!next || history.includes(next) || query.loading}
-        onClick={()=>next && setHistory(old=>[...old,next])}>下一页<ChevronRight /></button>
-    </div>}
+    {query.pager}
   </div>
 }

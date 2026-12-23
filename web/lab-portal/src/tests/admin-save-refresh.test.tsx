@@ -51,3 +51,59 @@ describe("真实保存后刷新显示服务端归一化值", () => {
     }
   });
 });
+
+describe('管理员只提交有意修改的字段', () => {
+  const editor = async () => {
+    state.api = {
+      getMe:vi.fn(async()=>me), setCsrfToken:vi.fn(), getMeta:vi.fn(),
+      adminGetUser:vi.fn(async()=>member), adminUpdateUser:vi.fn(async()=>member)
+    }
+    const view=render(<App/>)
+    fireEvent.change(await view.findByLabelText(/变更原因/),{target:{value:'测试修改'}})
+    return view
+  }
+  it('停用前可取消，只调整状态时不覆盖额度', async () => {
+    const view=await editor()
+    fireEvent.change(view.getByLabelText(/门户账号状态/),{target:{value:'suspended'}})
+    const save=view.getByRole('button',{name:'保存额度'})
+    fireEvent.click(save)
+    const modal=await view.findByRole('dialog')
+    expect(modal).toHaveTextContent(member.subject.username)
+    expect(state.api.adminUpdateUser).not.toHaveBeenCalled()
+    fireEvent.click(view.getByRole('button',{name:'返回'}))
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(state.api.adminUpdateUser).not.toHaveBeenCalled()
+    fireEvent.click(save)
+    fireEvent.click(await view.findByRole('button',{name:'确认停用'}))
+    await waitFor(()=>expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1))
+    expect(state.api.adminUpdateUser.mock.calls[0][1]).toEqual({status:'suspended',reason:'测试修改'})
+  })
+  it('仅提交预算，保留未编辑的字段，不虚构账号状态调整', async () => {
+    const view=await editor()
+    fireEvent.change(view.getByLabelText(/CPU 上限/),{target:{value:'1.25'}})
+    fireEvent.click(view.getByRole('button',{name:'保存额度'}))
+    await waitFor(()=>expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1))
+    expect(state.api.adminUpdateUser.mock.calls[0][1]).toEqual({
+      limits:{...member.limits,cpu_millicores:1250},reason:'测试修改'
+    })
+  })
+  it.each([[/标准 GPU 上限/,'0.5'],[/并发工作区数/,'-1'],[/个人磁盘容量/,'100.0001']])('拒绝无效的数值 %s', async (field,value) => {
+    const view=await editor()
+    fireEvent.change(view.getByLabelText(field),{target:{value}})
+    fireEvent.click(view.getByRole('button',{name:'保存额度'}))
+    await view.findByRole('alert')
+    expect(state.api.adminUpdateUser).not.toHaveBeenCalled()
+  })
+  it('刷新遇到别处更新的预算时，保留未保存草稿但不允许直接覆盖', async () => {
+    const view=await editor()
+    fireEvent.change(view.getByLabelText(/CPU 上限/),{target:{value:'4'}})
+    state.api.adminGetUser.mockResolvedValue(normalized)
+    fireEvent.click(view.getByRole('button',{name:'刷新成员'}))
+    await view.findByText('成员设置已更新')
+    expect(view.getByLabelText(/CPU 上限/)).toHaveValue(4)
+    expect(view.getByRole('button',{name:'保存额度'})).toBeDisabled()
+    fireEvent.click(view.getByRole('button',{name:'载入新设置'}))
+    expect(view.getByLabelText(/CPU 上限/)).toHaveValue(12.5)
+    expect(state.api.adminUpdateUser).not.toHaveBeenCalled()
+  })
+})
