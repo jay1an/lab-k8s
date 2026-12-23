@@ -10,7 +10,11 @@
     const sub = parts.slice(1).join('/');
     return {library, sub, href: OC.generateUrl('/apps/lab_library/' + library) + (sub ? '?path=' + encodeURIComponent(sub) : '')};
   }
+  let last = '';
   function inject() {
+    if (!document.body || !window.OC) return;
+    if (location.href === last) return;
+    last = location.href;
     const wanted = target();
     const existing = document.getElementById('lab-library-files-link');
     if (!wanted) {
@@ -22,7 +26,9 @@
       link.id = 'lab-library-files-link';
       link.className = 'button primary';
       link.textContent = '上传资料';
-      link.style.position = 'fixed'; link.style.right = '24px'; link.style.bottom = '24px'; link.style.zIndex = '1000';
+      Object.assign(link.style, {position:'fixed',right:'max(20px, env(safe-area-inset-right))',
+        bottom:'max(20px, env(safe-area-inset-bottom))',zIndex:'100',minHeight:'42px',display:'inline-flex',
+        alignItems:'center',gap:'7px',borderRadius:'100px',padding:'8px 18px',boxShadow:'0 2px 8px rgb(0 0 0 / .13)'});
       document.body.appendChild(link);
     }
     const link = document.getElementById('lab-library-files-link');
@@ -42,7 +48,7 @@
   wrapHistory();
   window.addEventListener('popstate', inject);
   window.addEventListener('hashchange', inject);
+  window.addEventListener('pageshow', inject);
   document.addEventListener('DOMContentLoaded', inject);
-  new MutationObserver(inject).observe(document.documentElement, {childList: true, subtree: true});
-  setInterval(inject, 750);
+  inject();
 })();

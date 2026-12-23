@@ -36,7 +36,7 @@ const {chromium}=require(process.argv[1]);
       page.locator('#lab-library-upload').click({timeout:9000})]);
    await chooser.setFiles({name,mimeType:'text/plain',buffer:Buffer.from(lib+' '+name+'\n')});
    console.log(lib,'file selected');
-   await page.locator('#lab-library-results').getByText('已发布：'+name).first().waitFor({timeout:140000});
+   await page.locator('#lab-library-results [data-state="published"]').getByText(name,{exact:true}).waitFor({timeout:140000});
    console.log(lib,'published');
   }));
   for(const r of results) if(r.status==='rejected'){console.log(r.reason.name,String(r.reason).match(/net::[A-Z_]+/)?.[0]||String(r.reason).split(' ')[0]);process.exitCode=1}

@@ -350,3 +350,25 @@ The browser scripts use only temporary instances and do not change old timers, f
 production configuration. The `browser_extra_test.py` download click uses a DOM click on the
 authenticated download anchor because Playwright's locator click waits on the Nextcloud download
 navigation; the observed browser download event and byte comparison are real.
+
+## R59 public library
+
+Use `app/js/r59/library.js` and `app/css/r59/library.css` with the matching template.
+The release keeps the two previous static paths for older cached templates.
+The Files action follows folder changes without polling. The download link points
+to the regular authenticated DAV resource and uses the browser download attribute.
+
+The picker captures the current directory and any explicit subdirectory once.
+Selecting a folder shows a file list, size and exclusions before submission. Hidden
+paths, empty files and partial upload names are excluded. Each file is finalised
+individually. A complete batch is not atomic. Only the publisher can place bytes
+in the shared read-only mounts. An interrupted file can be resumed in the open
+tab. Reloading the tab restores publication checks for completed transfers using
+the owner's job IDs. An incomplete byte transfer needs a fresh file selection
+after reload. A conflict can be retried under a new name with the same staged
+source, same user, path, library and digest. No public file is renamed.
+
+The isolated checks are `app_integration_test.py` and
+`scripts/review/r59/library.py` from the repository root. Both use an ephemeral
+Nextcloud, test accounts and a separate storage tree. They do not require access
+to the production NAS.

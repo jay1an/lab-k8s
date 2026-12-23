@@ -1,6 +1,6 @@
 <?php
-script('lab_library', 'library');
-style('lab_library', 'library');
+script('lab_library', 'r59/library');
+style('lab_library', 'r59/library');
 $allowed = $_['allowed'] ? '1' : '0';
 ?>
 <div id="lab-library-app" data-library="<?php p($_['library']); ?>" data-allowed="<?php p($allowed); ?>" data-title="<?php p($_['title']); ?>">
