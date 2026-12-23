@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
-import { listSnapshots, matchedSnapshot } from '../api/coderWorkspaces'
+import { listSnapshots, matchedSnapshot, watchWorkspaceChange } from '../api/coderWorkspaces'
 import type { Snapshot } from '../api/coderWorkspaces'
 import type { WorkspaceSummary } from '../api/resources-types'
 import { usePortal } from '../portal/PortalProvider'
@@ -24,6 +24,7 @@ export function useWorkspaceList(focusId = '', creating = false) {
   const [error, setError] = useState<unknown>(null)
   const [more, setMore] = useState(false)
   const [waiting, setWaiting] = useState<{ id: string; started: number; previous?: string }>()
+  const [hint, setHint] = useState('')
   const initial = useRef(creating ? focusId : '')
   const pages = useRef(1)
   const generation = useRef(0)
@@ -87,8 +88,35 @@ export function useWorkspaceList(focusId = '', creating = false) {
     (row.status === 'running' && row.agent_status === 'connecting'))
   const tracked = waiting && items.find(i => i.row.id === waiting.id)
   const accepted = tracked && tracked.snapshot && tracked.snapshot.build !== waiting?.previous
-  const frequency = moving || (waiting && (!accepted || tracked?.row.status === 'unknown' ||
-    (tracked?.row.status === 'running' && tracked.row.agent_status !== 'connected'))) ? 2500 : 30000
+  const unsettled = waiting && (!accepted || tracked?.row.status === 'unknown' ||
+    (tracked?.row.status === 'running' && tracked.row.agent_status !== 'connected'))
+  const frequency = moving || unsettled ? 2500 : 30000
+  // One visible, in-flight action at most. Never subscribe using an ID
+  // from the query string alone, or when the owner's list is stale.
+  const watched = !error && tracked && (unsettled || workRank(tracked.row) === 1) ? tracked.row.id : ''
+  useEffect(() => {
+    if (!watched) return
+    let close: (() => void) | undefined
+    const sync = () => {
+      close?.()
+      close = document.visibilityState === 'visible'
+        ? watchWorkspaceChange(api, id, watched, () => setHint(watched))
+        : undefined
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      document.removeEventListener('visibilitychange', sync)
+      close?.()
+    }
+  }, [api, id, watched])
+
+  useEffect(() => {
+    if (!hint || loading) return
+    setHint('')
+    if (hint === watched && document.visibilityState === 'visible') void load()
+  }, [hint, watched, loading, load])
+
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === 'visible' && !loading) void load()

@@ -90,6 +90,56 @@ export function sameSiteCoder(api: Pick<UserApi, 'mode'>, owner: string) {
     !!policy && location.protocol === 'https:' && location.origin === new URL(policy.accessUrl).origin
 }
 
+// Use Coder's read-only workspace events as a hint to re-read the Policy
+// list. Neither access links nor workspace details come from this socket.
+export function watchWorkspaceChange(api: Pick<UserApi, 'mode'>, owner: string, id: string, changed: () => void) {
+  if (!uuid(id) || !sameSiteCoder(api, owner) || typeof WebSocket !== 'function') return
+  let socket: WebSocket
+  try {
+    socket = new WebSocket('wss://' + location.host + '/api/v2/workspaces/' + id + '/watch-ws')
+  } catch {
+    return
+  }
+  let previous = ''
+  let pending = 0
+  let next = 0
+  let closed = false
+  const stop = () => {
+    if (closed) return
+    closed = true
+    window.clearTimeout(pending)
+    socket.onmessage = socket.onclose = socket.onerror = null
+    socket.close()
+  }
+  socket.onmessage = ({ data }) => {
+    if (closed || typeof data !== 'string' || data.length > 1024 * 1024) return
+    try {
+      const event = JSON.parse(data)
+      if (event?.type !== 'data') return
+      const row = event.data
+      const b = row?.latest_build
+      if (row?.id !== id || row.owner_id !== owner || b?.workspace_id !== id || b.workspace_owner_id !== owner ||
+          !uuid(b.id) || typeof b.status !== 'string') return
+      const agents = b.resources?.flatMap((r: { agents?: { status: string; lifecycle_state: string }[] }) =>
+        r.agents?.map(a => [a.status, a.lifecycle_state]) ?? [])
+      const state = JSON.stringify([b.id, b.status, agents])
+      if (previous === state) return
+      previous = state
+      if (!pending) {
+        pending = window.setTimeout(() => {
+          pending = 0
+          next = Date.now() + 750
+          if (!closed) changed()
+        }, Math.max(90, next - Date.now()))
+      }
+    } catch {
+      // Keep the normal refresh path for old servers or malformed events.
+    }
+  }
+  socket.onclose = socket.onerror = stop
+  return stop
+}
+
 // Coder's normal browser session and CSRF protection. No session keys, API tokens or write retries.
 async function request<T>(path: string, write?: { csrf: string; payload: object }, signal?: AbortSignal): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
