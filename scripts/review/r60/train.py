@@ -37,24 +37,70 @@ def wait_for_handoff(session,task,pod):
     raise RuntimeError('training did not take over storage')
 
 
-def open_output(session,preview):
+def pause_viewer(session):
+    state=t.g.state
+    t.require(state.get('verified',{}).get(state['last'])=='hold' and state.get('independent') and
+              not state.get('clean') and not state.get('deleted') and state['wid']!=t.w.wid,'verified QA run only')
+    t.require(t.check(session,state['last'])['status']=='succeeded' and
+              all(j['status'] in t.finished for j in t.api(session,t.jobs)['items']),'QA task running')
+    current=t.ws.check_item(t.api(session,t.ws.path(state)),state)
+    if current['status']=='running':
+        t.ws.transition(session,state,'stop')
+    stopped=t.ws.check_item(t.api(session,t.ws.path(state)),state)
+    t.require(stopped['status']=='stopped' and stopped['transition']=='stop','QA workspace not stopped')
+    t.ws.released(session,state)
+    return stopped
+
+
+def open_output(session,preview,resume=False):
     state=t.g.state
     task=state['last']
     t.require(state.get('verified',{}).get(task)=='hold' and state.get('independent') and
               not state.get('clean') and not state.get('deleted'),'no verified output')
-    t.require(t.check(session,task)['status']=='succeeded' and len(t.g.pods())==1,'test workspace')
+    if resume:
+        before=pause_viewer(session)
+        t.require(t.api(session,'/api/v2/users/me')['id']==t.owner==t.api(session,t.P+'/me')['subject']['coder_user_id']
+                  and t.api(session,'/api/v2/templates/'+t.g.template)['active_version_id']==state['vid'],'QA identity or version')
+        (root/'target/r65').mkdir(mode=0o700,exist_ok=True)
+    else:
+        t.require(t.check(session,task)['status']=='succeeded' and len(t.g.pods())==1,'test workspace')
     cookies=[dict(name=c.name,value=c.value,url='https://coder.lab.apple1ab.site',secure=True,
                   httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in session.cookies
              if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
     data=dict(preview=preview,task=task,owner=t.owner,name=t.g.name,cookies=cookies)
-    subprocess.run(['node',root/'scripts/review/r64/output.cjs'],input=json.dumps(data),text=True,
-                   check=True,cwd=root,timeout=160)
+    if resume:
+        data['resume']=dict(wid=state['wid'],version=state['vid'])
+    try:
+        subprocess.run(['node',root/'scripts/review/r64/output.cjs'],input=json.dumps(data),text=True,
+                       check=True,cwd=root,timeout=250 if resume else 160)
+    finally:
+        # If the browser exits after the single write, resume using its actual
+        # build. Never guess a different workspace or send a second start.
+        if resume:
+            after=t.api(session,t.ws.path(state))
+            b=after['latest_build']
+            if b['id']!=before['id']:
+                t.ws.check_item(after,dict(state,build=b['id']))
+                t.require(b['transition']=='start' and b['build_number']==before['build_number']+1 and
+                          b['workspace_id']==state['wid'] and b['workspace_owner_id']==t.owner and
+                          b['initiator_id']==t.owner,'unexpected build after output check')
+                t.g.save(build=b['id'])
+    if resume:
+        t.require(state['build']!=before['id'] and t.ws.wait(session,state)['status']=='running','CPU not ready')
+        pod,=t.g.pods()
+        t.require(all('nvidia.com/gpu' not in c['resources'].get('limits',{}) for c in pod['spec']['containers']),
+                  'viewer consumed GPU')
+        t.validate(session,t.check(session,task),'hold')
+        print('PASS fresh browser start on CPU only. Original training output intact.')
 
 
 def main(mode,preview=None):
     t.require(mode in ('setup','status','hold','start','inspect','close','stop-task','run','handoff','cancel-run',
-                       'browser-run','open-output','browser-submit','finish-hold','queue-run','queue-submit'),'test action')
-    full=mode in ('run','cancel-run','browser-run','queue-run')
+                       'browser-run','open-output','browser-submit','finish-hold','queue-run','queue-submit',
+                       'view-stage','view-output','pause-viewer'),'test action')
+    full=mode in ('run','cancel-run','browser-run','queue-run','view-stage')
+    if mode=='view-stage':
+        t.require(preview,'preview required')
     t.require(t.svc.k('config','current-context')=='kubernetes-admin@lab-gpu-cloud','wrong cluster')
     os.umask(0o077)
     t.store=root/'target/r60/batch.json'
@@ -90,6 +136,8 @@ def main(mode,preview=None):
                 t.require(t.api(s,t.P+'/gpu-types')['tiers']['standard']['available']>=2,'T4 busy')
                 t.require(t.api(s,'/api/v2/templates/'+t.g.template)['active_version_id']==t.g.version,'CPU drift')
             steps=['setup','hold','handoff','close'] if mode=='cancel-run' else ['setup','hold','close']
+            if mode=='view-stage':
+                steps=['setup','hold','view-output','pause-viewer']
             if mode in ('browser-run','queue-run'):
                 submit='queue-submit' if mode=='queue-run' else 'browser-submit'
                 steps=['setup',submit,'hold','open-output','close']
@@ -114,8 +162,10 @@ def main(mode,preview=None):
                     t.require(not t.g.state['tasks'] and t.g.state.get('installed'),'fresh browser test only')
                     runpy.run_path(str(root/'scripts/review/r58/portal.py'))['run'](
                         s,preview,'ok',False,check_queue=step=='queue-submit')
-                elif step=='open-output':
-                    open_output(s,preview)
+                elif step in ('open-output','view-output'):
+                    open_output(s,preview,resume=step=='view-output')
+                elif step=='pause-viewer':
+                    pause_viewer(s)
                 elif step=='handoff':
                     t.require(t.g.state.get('independent') and 'hold' in t.g.state.get('verified',{}).values()
                               and 'cancel' not in t.g.state['tasks'].values(),'unexpected cancellation test')

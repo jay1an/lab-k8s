@@ -1,13 +1,13 @@
-// Exercise only the current synthetic task and its already-running CPU workspace.
+// Exercise only the current synthetic task and its journalled CPU workspace.
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict')
 const load=require('node:module').createRequire(process.cwd()+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium}=load('playwright-core'), chrome=load('@sparticuz/chromium')
-const {preview,task,name,owner,cookies}=JSON.parse(fs.readFileSync(0,'utf8'))
+const {preview,task,name,owner,cookies,resume}=JSON.parse(fs.readFileSync(0,'utf8'))
 const base='https://coder.lab.apple1ab.site'
 const username='r44qaabf396'
 const route='/lab/training/'+task
 const dir='LabRuns/'+task+'/project'
-const output=process.cwd()+'/target/r64/'
+const output=process.cwd()+(resume?'/target/r65/':'/target/r64/')
 const label=preview?'preview':'live'
 
 async function run(){
@@ -23,11 +23,20 @@ async function run(){
     const ctx=await browser.newContext({serviceWorkers:'block',locale:'zh-CN',timezoneId:'Asia/Shanghai',
       viewport:{width:1360,height:900},reducedMotion:'reduce'})
     await ctx.addCookies(cookies)
-    let application=''
+    let application='', armed=false, sent=false
+    const endpoint=resume && base+'/api/v2/workspaces/'+resume.wid+'/builds'
     const permitted=new Set([base, ...['','workspace--'].map(a=>'https://jupyterlab--'+a+name+'--'+username+'.apps.lab.apple1ab.site')])
     await ctx.route('**/*',async r=>{
       const req=r.request(),u=new URL(req.url())
-      if(!permitted.has(u.origin)||![base,application].includes(u.origin)||!['GET','HEAD'].includes(req.method()))return r.abort()
+      if(!permitted.has(u.origin)||![base,application].includes(u.origin))return r.abort()
+      if(!['GET','HEAD'].includes(req.method())){
+        if(!resume||!armed||sent||u.href!==endpoint||req.method()!=='POST')return r.abort()
+        try{
+          assert(req.headers()['x-csrf-token'])
+          assert.deepEqual(req.postDataJSON(),{transition:'start',template_version_id:resume.version})
+        }catch{return r.abort()}
+        sent=true
+      }
       if(preview&&u.origin===base){
         if(req.resourceType()==='document'&&u.pathname.startsWith('/lab/'))return r.fulfill({path:path.join(preview,'index.html')})
         if(/^\/lab\/assets\/[\w-]+\.(js|css|woff2|svg)$/.test(u.pathname))return r.fulfill({path:path.join(preview,u.pathname.slice(5))})
@@ -44,8 +53,28 @@ async function run(){
     await page.getByText('已完成',{exact:true}).waitFor()
     await page.getByText('~/'+dir,{exact:true}).waitFor()
     await page.locator('pre').filter({hasText:'R58_FINISHED hold'}).waitFor()
+    if(resume){
+      assert(/^[a-f0-9-]{36}$/.test(resume.wid) && /^[a-f0-9-]{36}$/.test(resume.version))
+      const chooser=require('../r65/resume.cjs')
+      await page.setViewportSize({width:390,height:844})
+      await chooser.cancel(page,output+label+'-select.png',name)
+      assert(!sent)
+      await page.setViewportSize({width:1360,height:900})
+      const start=await chooser.pick(page,name)
+      const response=page.waitForResponse(r=>r.url()===endpoint&&r.request().method()==='POST')
+      armed=true
+      await start.click()
+      const r=await response
+      armed=false
+      assert.equal(r.status(),201)
+      const build=await r.json()
+      assert(build.workspace_id===resume.wid&&build.workspace_name===name&&build.workspace_owner_id===owner)
+      assert(build.transition==='start'&&build.template_version_id===resume.version&&sent)
+      assert.equal(page.url(),base+route)
+      console.log('PASS selected exact CPU workspace. One start from the task page.')
+    }
     const launch=page.getByRole('link',{name:'在 JupyterLab 打开'})
-    await launch.waitFor({timeout:55000})
+    await launch.waitFor({timeout:resume?135000:55000})
     const url=new URL(await launch.getAttribute('href'))
     assert(!url.search&&!url.hash&&!url.username&&!url.password)
     assert(permitted.has(url.origin))
@@ -70,6 +99,7 @@ async function run(){
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await page.screenshot({path:output+label+'-job-mobile.png',fullPage:true})
   }catch(e){
+    if(resume)console.log('Viewer check failed',e.name,e.stack?.match(/resume\.cjs:(\d+)/)?.[1]||'')
     if(tab&&!tab.isClosed()){
       // Never report query strings or browser session values.
       console.log('Output check',apiRead?'folder loaded':'folder not loaded','file items',await tab.locator('.jp-DirListing-itemText').count())

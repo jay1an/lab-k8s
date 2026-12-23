@@ -57,6 +57,8 @@ async function flow(page,{folder,width,dark}){
   const primary=dark?'dark':'light',other=dark?'light':'dark'
   for(const scheme of [primary,other,primary])await checkTheme(page,scheme)
   if(folder)await page.screenshot({path:path.join(folder,'jobdetail-'+width+'.png'),fullPage:true})
+  if(await page.getByRole('button',{name:'用 CPU 查看',exact:true}).count())
+    await require('../r65/resume.cjs').cancel(page,folder&&path.join(folder,'resume-'+width+'.png'))
   await page.locator('.task-back').click()
   await page.getByRole('link',{name:'新建任务'}).click()
   await page.getByRole('button',{name:'复用参数'}).click()

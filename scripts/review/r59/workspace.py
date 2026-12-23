@@ -145,6 +145,59 @@ else:
     print('PASS browser and terminal, persistent home',action,pod['spec']['nodeName'])
 
 
+def test_schedule(s,options):
+    """Only the newly created R44 workspace can receive the short canary TTL."""
+    state=g.state
+    b=discover(s)
+    require(g.version==t4 and state['auto_stop']==2 and b['status']=='stopped' and b['transition']=='stop'
+            and b['job']['status']=='succeeded' and state['wid']!=w.wid and t.ws.clean(s),'stopped QA GPU scope')
+    path=t.ws.path(state)
+    (root/'target/r65').mkdir(mode=0o700,exist_ok=True)
+    cookies=[dict(name=c.name,value=c.value,url='https://coder.lab.apple1ab.site',secure=True,
+                  httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in s.cookies
+             if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site')]
+    args=dict(preview=options.preview,cookies=cookies,name=g.name,owner=account,wid=state['wid'],build=b['id'])
+    subprocess.run(['node',root/'scripts/review/r65/schedule.cjs'],input=json.dumps(args),text=True,cwd=root,
+                   timeout=135,check=True)
+    item=t.api(s,path)
+    require(item['owner_id']==account and item['id']==state['wid'] and item['ttl_ms']==3600000 and
+            item['latest_build']['id']==b['id'] and discover(s)['status']=='stopped' and t.ws.clean(s),'schedule drift')
+    # No active browser, SSH or terminal during the one-minute canary. These
+    # would count as interactive activity and extend the deadline.
+    response=s.put(t.auth.base+path+'/ttl',json=dict(ttl_ms=60000),timeout=15,allow_redirects=False)
+    require(response.status_code==204 and t.api(s,path)['ttl_ms']==60000 and
+            discover(s)['id']==b['id'],'short QA-only schedule not applied')
+    start=w.api(s,path+'/builds',dict(transition='start',template_version_id=t4))
+    require(start['workspace_id']==state['wid'] and start['workspace_owner_id']==account and
+            start['template_version_id']==t4 and start['transition']=='start' and
+            start['build_number']==b['build_number']+1,'unexpected GPU build')
+    g.save(build=start['id'],canary=start['id'])
+    ready=t.ws.wait(s,state)
+    require(ready['status']=='running' and ready['deadline'],'GPU not running')
+    deadline=datetime.fromisoformat(ready['deadline'])
+    pod,=g.pods()
+    dev,=[c for c in pod['spec']['containers'] if c['name']=='dev']
+    require(dev['resources']['limits'].get('nvidia.com/gpu')=='1' and
+            dev['image']==t.svc.pin.catalog.refs[params['environment']],'wrong GPU or image')
+    stamp=time.monotonic()
+    print('PASS one T4 started, waiting for Coder auto-stop, without a connected client')
+    while time.monotonic()-stamp<165:
+        latest=t.api(s,path)['latest_build']
+        if latest['id']!=start['id']:
+            require(latest['workspace_id']==state['wid'] and latest['workspace_owner_id']==account and
+                    latest['transition']=='stop' and latest['template_version_id']==t4 and
+                    latest['build_number']==start['build_number']+1 and latest['reason']=='autostop',
+                    'unexpected build at deadline')
+            g.save(build=latest['id'],auto_stopped=latest['id'])
+            require(t.ws.wait(s,state)['status']=='stopped','auto-stop incomplete')
+            g.release(s)
+            delay=(datetime.fromisoformat(latest['created_at'])-deadline).total_seconds()
+            print('PASS automatic stop, seconds from expected deadline',round(delay,1))
+            return
+        time.sleep(3)
+    raise RuntimeError('short automatic stop not observed; retire manually')
+
+
 def retire(s):
     if not g.state.get('wid') and not discover(s,False):
         require(t.ws.clean(s),'unexpected usage')
@@ -190,6 +243,8 @@ def main(options):
                         g.quota(admin,True)
                     browser(s,'create',options)
                     browser(s,'stop',options)
+                    if options.schedule_check:
+                        test_schedule(s,options)
                     if options.restart_gpu:
                         browser(s,'start',options)
                         browser(s,'stop',options)
@@ -213,6 +268,7 @@ if __name__=='__main__':
     p.add_argument('--restart-gpu',action='store_true',help='exercise one more T4 start and stop within the existing temporary QA budget')
     p.add_argument('--home',action='store_true',help='restart and stop from the overview')
     p.add_argument('--auto-stop',type=int,choices=[1,2,4,8],default=0)
+    p.add_argument('--schedule-check',action='store_true',help='save a stopped schedule in the portal, then wait for a short QA-only Coder TTL')
     p.add_argument('--preview',type=lambda x:str(Path(x).resolve(strict=True)))
     p.add_argument('--watch',action='store_true',help='require a same-origin Coder notification on each transition')
     opts=p.parse_args()
@@ -220,4 +276,6 @@ if __name__=='__main__':
         p.error('--restart-gpu requires run --gpu')
     if opts.auto_stop and not (opts.action=='run' and opts.gpu):
         p.error('--auto-stop requires run --gpu')
+    if opts.schedule_check and not (opts.action=='run' and opts.gpu and not opts.restart_gpu and opts.auto_stop==2):
+        p.error('--schedule-check requires run --gpu --auto-stop 2, without --restart-gpu')
     main(opts)

@@ -9,6 +9,7 @@ const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
+if(pages?.includes('disk'))routes.disk='storage'
 const native={coder:'/workspaces',cpu:'/templates/lab-cpu-small/workspace',gpu:'/templates/lab-gpu-t4/workspace'}
 async function run(){
   const browser=await chromium.launch({executablePath:await chrome.executablePath(),
@@ -38,12 +39,13 @@ async function run(){
     })
     page.setDefaultTimeout(14000)
     for(const key of pages||Object.keys(routes)){
-      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest','useredit','history','grantadmin','register'].includes(key))
+      assert(Object.hasOwn(routes,key)||Object.hasOwn(native,key)||['open','confirm','schedule','gpuform','catalog','device','grantfilters','requestdetail','adjust','cpurequest','useredit','history','grantadmin','register'].includes(key))
       const upstream=Object.hasOwn(native,key)
-      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({register:'admin/environments',grantadmin:'admin/grants',history:'admin/audit',useredit:'admin/users',cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
+      const uri=host+(upstream?native[key]:'/lab/'+(routes[key]??({schedule:'workspaces',register:'admin/environments',grantadmin:'admin/grants',history:'admin/audit',useredit:'admin/users',cpurequest:'requests/new?pool=cpu',adjust:'requests/new',grantfilters:'grants',requestdetail:'requests',device:'resources',catalog:'environments',confirm:'workspaces',open:'workspaces',gpuform:'workspaces/new?pool=gpu-standard'})[key]))
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
+        const sample=key==='disk'&&page.waitForResponse(r=>r.url()===host+'/api/v2/lab/platform/me'&&r.ok())
         await page.goto(uri,{waitUntil:'domcontentloaded'})
         if(!upstream)await page.locator('main h1').first().waitFor()
         await page.waitForLoadState('networkidle',{timeout:5200}).catch(()=>{})
@@ -55,6 +57,44 @@ async function run(){
             await page.locator('main .desk-grid').waitFor()
           }
           if(key==='storage')await page.locator('main .disk-backup').waitFor()
+        }
+        if(sample){
+          const disk=(await (await sample).json()).home.disk_usage
+          const metrics=page.locator('.disk-main .disk-space')
+          const usage=page.getByRole('meter',{name:'个人盘使用量',exact:true})
+          if(disk?.status==='fresh'){
+            await usage.waitFor()
+            assert.equal(Number(await usage.getAttribute('value')),disk.used_bytes)
+            assert.equal(Number(await usage.getAttribute('max')),disk.total_bytes)
+            assert.match(await metrics.innerText(),/可用/)
+          }else{
+            if(disk?.status==='stale')assert.match(await metrics.innerText(),/上次已用[\s\S]+测量于/)
+            else assert.equal(await metrics.innerText(),'暂无用量记录')
+            assert.doesNotMatch(await metrics.innerText(),/可用|未知/)
+            assert.equal(await usage.count(),0)
+          }
+          console.log('PASS disk measurement',disk?.status||'absent')
+        }
+        if(key==='schedule'){
+          assert.equal(user,'b')
+          const row=page.locator('.workspace-card').filter({hasText:/T4/}).filter({hasText:'已停止'}).first()
+          await row.getByRole('button',{name:'查看连接方式',exact:true}).click()
+          const edit=row.getByRole('button',{name:/^修改自动停止时间/})
+          await edit.click()
+          const dialog=page.getByRole('dialog',{name:'修改自动停止时间'})
+          const field=dialog.getByRole('combobox',{name:'自动停止'})
+          const original=await field.inputValue()
+          await field.selectOption(original==='2'?'4':'2')
+          await dialog.getByText(/使用中可能顺延/).waitFor()
+          assert(await dialog.getByRole('button',{name:'保存'}).isEnabled())
+          assert(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.getBoundingClientRect().bottom<=innerHeight))
+          if(!no_screens)await page.screenshot({path:path.join(folder,'ttl-'+width+'.png')})
+          await page.keyboard.press('Escape')
+          await dialog.waitFor({state:'hidden'})
+          await edit.click()
+          assert.equal(await field.inputValue(),original)
+          await dialog.getByRole('button',{name:'取消'}).click()
+          console.log('PASS old GPU template and abandoned edit unchanged')
         }
         if(key==='jobflow')await require('../r64/taskflow.cjs').flow(page,{folder:no_screens?null:folder,width,dark})
         if(key==='grantfilters'||key==='requestdetail'){
