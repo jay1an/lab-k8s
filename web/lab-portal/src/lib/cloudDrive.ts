@@ -64,3 +64,16 @@ export function cloudFilesUrl(cloud: CloudDriveConfig, exchange = false): string
   if (!cloud.enabled) return ''
   return destination(cloud.url, exchange ? 'exchange' : 'files')
 }
+
+export function cloudFolderPickerEnabled(): boolean {
+  const config = cloudDriveConfig()
+  return config.enabled && config.url === CLOUD_ROOT && typeof BroadcastChannel !== 'undefined'
+}
+
+export function cloudFolderPickerUrl(purpose: 'project' | 'input', ticket: string): string {
+  if (!cloudFolderPickerEnabled() || !['project', 'input'].includes(purpose) ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(ticket)) throw Error('网盘选择器不可用。')
+  const entry = new URL('/apps/user_oidc/login/1', CLOUD_ROOT)
+  entry.searchParams.set('redirectUrl', '/apps/portal_link/pick/' + purpose + '/' + ticket)
+  return entry.href
+}

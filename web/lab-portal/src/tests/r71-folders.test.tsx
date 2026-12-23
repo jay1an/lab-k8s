@@ -1,0 +1,150 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { draftFor, initialDraft, prefilled, trainingSpec } from '../lib/trainingInput'
+import { returnFolder } from '../lib/trainingPicker'
+import meBasic from '../fixtures/me/me-basic.json'
+import App from '../App'
+
+const state = vi.hoisted(() => ({ api: null as any }))
+vi.mock('../api', async () => ({
+  ...await vi.importActual<typeof import('../api')>('../api'),
+  createPortalApi: vi.fn(async () => state.api),
+  readPortalEnv: () => ({ mode: 'live', persona: null, scenario: 'fresh' }),
+}))
+
+const { username, coder_user_id: owner } = meBasic.subject
+const project = { ...initialDraft, project: '项目', projectBase: 'exchange' as const, input: '项目/数据' }
+const folder = { owner, path: '项目 A', script: '入口 文件.py', requirements: true }
+const encode = (value: unknown) => '#train=' + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value))))
+const setup = () => {
+  state.api = {
+    getMe: vi.fn(async () => ({ ...meBasic, usage: { ...meBasic.usage, limits: { ...meBasic.usage.limits, gpu_standard: 1 } }, csrf_token: 'test' })),
+    setCsrfToken: vi.fn(), trainingCapabilities: vi.fn(async () => ({ enabled: true, max_minutes: 1440, max_active: 1,
+      gpu_count: 1, gpu_type: 'tesla-t4-16gb', exchange: true })),
+    getStorageAccess: vi.fn(async () => ({ exchange_bytes: 2 ** 30, datasets: true, models: true })),
+    listTrainingJobs: vi.fn(async () => ({ items: [] })), getTrainingJob: vi.fn(), submitTraining: vi.fn(), cancelTraining: vi.fn(),
+  }
+}
+
+describe('实验文件参数', () => {
+  it('distinguishes identical directory names on different volumes, including on a second run', () => {
+    const spec = trainingSpec({ ...project, command: 'python 数据/train.py' }, username)
+    expect(spec).toMatchObject({ project_source: 'exchange', project: '项目', input: '项目/数据' })
+    expect(spec).not.toHaveProperty('input_source')
+    expect(draftFor(spec)).toMatchObject({ projectBase: 'exchange', inputBase: 'home', input: '项目/数据' })
+    expect(trainingSpec(draftFor(spec), username)).toEqual(spec)
+    expect(() => trainingSpec({ ...draftFor(spec), inputBase: 'exchange' }, username)).toThrow('只读数据')
+    expect(trainingSpec({ ...initialDraft, project: '项目', inputBase: 'exchange', input: '/exchange/项目/数据' }, username))
+      .toMatchObject({ input: '项目/数据', input_source: 'exchange' })
+  })
+  it('encodes a nested dataset on the same volume and round-trips through a terminal link', () => {
+    const draft = { ...project, inputBase: 'project' as const, input: '数据' }
+    const spec = trainingSpec(draft, username)
+    expect(spec).toMatchObject({ project_source: 'exchange', input_source: 'exchange', input: '项目/数据' })
+    expect(prefilled(encode(spec), username)).toEqual(draft)
+    expect(trainingSpec({ ...draft, input: '' }, username)).not.toHaveProperty('input_source')
+    for (const change of [{ input_source: 'home' }, { input: '' }, { project_source: '/tmp' }, { project: '~/x' }]) {
+      expect(() => prefilled(encode({ ...spec, ...change }), username)).toThrow()
+    }
+  })
+})
+
+class Channel {
+  static all = new Set<Channel>()
+  static pickers() { return [...Channel.all].filter(c => c.name.startsWith('lab.training.picker.')) }
+  onmessage?: (e: { data: unknown }) => void
+  constructor(public name: string) { Channel.all.add(this) }
+  close() { Channel.all.delete(this) }
+  postMessage(data: unknown) {
+    for (const c of Channel.all) {
+      if (c !== this && c.name === this.name) c.onmessage?.({ data })
+    }
+  }
+}
+
+const opened = vi.fn()
+const finish = vi.fn()
+const formPath = '/lab/training/new'
+function choose(kind: 'project' | 'input') {
+  fireEvent.click(screen.getByRole('button', { name: kind === 'project' ? '从网盘选择项目目录' : '从网盘选择只读数据目录' }))
+  const [url, target, rel] = opened.mock.calls.at(-1)!
+  const entry = new URL(url)
+  expect(target).toBe('_blank')
+  expect(rel).toContain('noopener')
+  expect(entry.origin + entry.pathname).toBe('https://cloud.lab.apple1ab.site/apps/user_oidc/login/1')
+  const redirect = entry.searchParams.get('redirectUrl')!
+  const ticket = redirect.split('/').at(-1)!
+  expect(redirect).toBe('/apps/portal_link/pick/' + kind + '/' + ticket)
+  expect(url).not.toContain(owner)
+  return { purpose: kind, ticket }
+}
+
+function respond(result: unknown) {
+  const root = document.createElement('div')
+  window.history.replaceState({}, '', formPath + '#picked=' + encodeURIComponent(JSON.stringify(result)))
+  act(() => { expect(returnFolder(root)).toBe(true) })
+  expect(location.hash).toBe('')
+  return root
+}
+
+describe('网盘与门户间的选择', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', formPath)
+    setup()
+    vi.stubGlobal('BroadcastChannel', Channel)
+    vi.stubGlobal('open', opened.mockClear())
+    vi.stubGlobal('close', finish.mockClear())
+  })
+  afterEach(() => {
+    cleanup()
+    Channel.all.clear()
+    vi.unstubAllGlobals()
+  })
+  it('preserves arguments, leaves installation and submission to the user, and closes both channels', async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: '从网盘选择项目目录' })
+    fireEvent.change(screen.getByLabelText('运行命令'), { target: { value: 'python t.py --lr 0.01' } })
+    respond({ ...choose('project'), ...folder })
+    expect(screen.getByLabelText('项目目录')).toHaveValue('项目 A')
+    expect(screen.getByLabelText('项目目录位置')).toHaveValue('exchange')
+    expect(screen.getByLabelText('运行命令')).toHaveValue('python "入口 文件.py" --lr 0.01')
+    expect(screen.getByRole('checkbox', { name: /安装项目/ })).not.toBeChecked()
+    respond({ ...choose('input'), ...folder, path: '项目 A/图像', script: '', requirements: false })
+    expect(screen.getByLabelText('数据目录位置')).toHaveValue('project')
+    expect(screen.getByLabelText('只读数据目录')).toHaveValue('图像')
+    expect(screen.getByText('/exchange/项目 A/图像')).toBeVisible()
+    expect(Channel.pickers()).toHaveLength(0)
+    expect(finish).toHaveBeenCalledTimes(2)
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '提交任务' }))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledWith(expect.objectContaining({
+      project_source: 'exchange', project: '项目 A', input_source: 'exchange', input: '项目 A/图像',
+      script: '入口 文件.py', requirements: false, args: ['--lr', '0.01'],
+    }), expect.any(String)))
+  })
+  it('rejects a stale tab, an invalid path, an account switch and a cancellation without changing a draft', async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: '从网盘选择项目目录' })
+    const first = choose('project')
+    fireEvent.change(screen.getByLabelText('项目目录'), { target: { value: 'demo' } })
+    expect(Channel.pickers()).toHaveLength(0)
+    respond({ ...first, ...folder })
+    const second = choose('project')
+    respond({ ...second, ...folder, path: '../wrong' })
+    respond({ ...second, ...folder, owner: '22222222-2222-4222-8222-222222222222' })
+    expect(screen.getByText(/登录的账号不同/)).toBeVisible()
+    respond(choose('project'))
+    expect(screen.getByLabelText('项目目录')).toHaveValue('demo')
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+    expect(finish).toHaveBeenCalledTimes(2)
+  })
+  it('prevents silent fallback to Home if exchange access has disappeared since the last run', async () => {
+    state.api.getStorageAccess.mockResolvedValue({ exchange_bytes: 0, datasets: true, models: false })
+    window.history.replaceState({}, '', formPath + encode(trainingSpec(project, username)))
+    render(<App />)
+    expect(await screen.findByText(/暂时无法使用/)).toBeVisible()
+    expect(screen.queryByText('从网盘选')).toBeNull()
+    expect(screen.getByLabelText('项目目录位置')).toHaveValue('exchange')
+    expect(screen.getByRole('button', { name: '提交任务' })).toBeDisabled()
+  })
+})

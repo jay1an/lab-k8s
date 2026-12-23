@@ -1,5 +1,6 @@
 export interface TrainingCapabilities {
   enabled: boolean
+  exchange?: boolean
   gpu_type: string
   gpu_count: number
   max_minutes: number
@@ -8,9 +9,11 @@ export interface TrainingCapabilities {
 
 export interface TrainingSpec {
   project: string
+  project_source?: 'exchange'
   script: string
   args: string[]
   input?: string
+  input_source?: 'exchange'
   requirements?: boolean
   minutes: number
   cpu: number
@@ -56,8 +59,8 @@ const reasons: Record<string, string> = {
   waiting_for_quota: '正在等待 CPU、内存或 GPU 额度释放。可以先停止不用的工作区。',
   waiting_for_gpu: '正在等待空闲显卡，暂不占用资源。',
   script_missing: '找不到入口脚本，请检查项目目录和脚本名称。',
-  directory_missing: '未找到项目或输入目录，请检查个人盘中的路径。',
-  bad_path: '请使用个人盘中的普通目录，去掉路径里的特殊字符。',
+  directory_missing: '找不到目录，请检查项目和数据分别选在哪个盘、路径是否正确。',
+  bad_path: '请使用普通目录，去掉路径里的特殊字符。',
   unsafe_file: '项目中有链接、密钥或特殊文件。请只保留训练所需的普通文件。',
   project_too_large: '项目副本过大。再次运行时，将存放大文件的文件夹选为只读数据目录。',
   project_changed: '排队时项目副本发生了变化，请重新提交。',
@@ -67,7 +70,7 @@ const reasons: Record<string, string> = {
   dependency_failed: '依赖安装失败，请根据日志检查包名和版本。',
   storage_full: '个人盘空间不足。请腾出空间后重新提交。',
   output_exists: '任务目录已存在。为保护已有文件，本次没有覆盖它。',
-  storage_error: '读写个人盘失败，请检查项目文件后重试。',
+  storage_error: '读写文件失败，请检查项目目录后重试。',
   prepare_error: '项目准备失败，请查看日志。',
   script_error: '训练脚本异常退出，具体错误见日志。',
   oom: '内存不足，请减小批量大小或提高任务内存。',
@@ -78,7 +81,7 @@ const reasons: Record<string, string> = {
   deadline: '已到运行时限或授权截止时间。',
   queue_timeout: '等待超过 24 小时，请重新提交。',
   user_cancelled: '你取消了这次任务。',
-  access_changed: '账号、个人盘或资源授权发生变化，任务已停止。',
+  access_changed: '账号、存储或资源授权发生变化，任务已停止。',
   grant_ending: '剩余授权时间不足，请先申请 GPU。',
 }
 

@@ -16,6 +16,7 @@ export function useStorageAccess() {
   }, [api, me], owner)
   return {
     access: !query.error && query.data?.owner === owner ? query.data?.access : undefined,
+    loading: query.loading,
     error: query.error,
     retry: query.reload,
   }

@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { ArrowUpRight, ChevronLeft, History } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { isRunningJob, trainingID } from '../api/training'
+import { useAsync } from '../hooks/useAsync'
+import { useStorageAccess } from '../hooks/useStorageAccess'
+import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
+import { useVisiblePoll } from '../hooks/useVisiblePoll'
+import { usePortal } from '../portal/PortalProvider'
+import { useTrainingAccess } from '../portal/TrainingAccess'
+import { displayProject, draftFor, showCommand, trainingSpec } from '../lib/trainingInput'
+import type { TrainingDraft } from '../lib/trainingInput'
+import { refreshPortalData } from '../lib/refresh'
+import { trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
+import { formatDateTime } from '../lib/format'
+import { Alert, ErrorState, Field, Modal, PageHeader } from './ui'
+import { TrainingFiles } from './TrainingFiles'
+
+const base = '/training'
+
+export function TrainingForm({ initial, issue }: { initial: TrainingDraft; issue: string }) {
+  const { api, me } = usePortal()
+  const navigate = useNavigate()
+  const [draft, setDraft] = useState(initial)
+  const [pending, setPending] = useState(false)
+  const [validation, setValidation] = useState(issue)
+  const [error, setError] = useState<unknown>(null)
+  const lock = useRef(false)
+  const attempt = useRef({ payload: '', key: '' })
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => { live.current = false }
+  }, [])
+  useVisibleMeRefresh(20_000)
+  const list = useAsync(() => api.listTrainingJobs!({ limit: 12 }), [api, me?.subject.coder_user_id], me?.subject.coder_user_id)
+  const storage = useStorageAccess()
+  const { access } = storage
+  const exchange = useTrainingAccess().exchange && !!access?.exchange_bytes
+  const unavailable = !exchange && (draft.projectBase === 'exchange' || (draft.inputBase === 'exchange' && !!draft.input.trim()))
+  const [reuse, setReuse] = useState(false)
+  const recent = list.error ? [] : list.data?.items.filter(job => !isRunningJob(job)) ?? []
+  const active = list.data?.items.find(isRunningJob)
+  useVisiblePoll(list.reload, active ? 4000 : 30000, list.loading)
+  if (!me) return null
+  const username = me.subject.username
+  const { needsGrant, lowQuota, waiting, expires } = trainingCapacity(me,draft)
+  const blocked = me.home.status !== 'READY' || !me.home.quota.configured
+  const closed = ['cpu', 'gpu-standard'].some(pool => !me.pools.find(p => p.id === pool)?.open)
+  const disabled = unavailable || pending || !!active || !list.data || !!list.error || needsGrant || blocked || closed || lowQuota
+  function update(change: Partial<TrainingDraft>) {
+    setDraft(last => ({ ...last, ...change }))
+    setValidation('')
+    setError(null)
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (lock.current || disabled) return
+    let spec
+    try { spec = trainingSpec(draft, username) }
+    catch (e) { setValidation(e instanceof Error ? e.message : '请检查任务参数。'); return }
+    lock.current = true
+    setPending(true)
+    setError(null)
+    try {
+      const payload = JSON.stringify(spec)
+      if (attempt.current.payload !== payload) attempt.current = { payload, key: crypto.randomUUID() }
+      const job = await api.submitTraining!(spec, attempt.current.key)
+      if (!job || !trainingID.test(job.id)) throw Error()
+      if (live.current) {
+        navigate(base + '/' + job.id, { replace: true })
+        refreshPortalData()
+      }
+    } catch (e) {
+      if (live.current) {
+        setError(e)
+        list.reload()
+      }
+    } finally {
+      lock.current = false
+      if (live.current) setPending(false)
+    }
+  }
+  return <div className="tasks">
+    <Link className="task-back" to={base}><ChevronLeft />GPU 任务</Link>
+    <PageHeader title="新建 GPU 任务" />
+    <form className="task-compose" onSubmit={submit}>
+      <section className="task-sheet task-form">
+        <div className="task-form-heading">
+          <h2>运行项目</h2>
+          {!!recent.length && <button className="btn btn-ghost btn-small" type="button" disabled={pending}
+            onClick={() => setReuse(true)}><History />复用参数</button>}
+        </div>
+        <TrainingFiles draft={draft} update={update} pending={pending} exchange={exchange}
+          owner={me.subject.coder_user_id} user={username} />
+        {unavailable && <Alert tone="warning" action={storage.error ?
+          <button type="button" className="btn btn-small btn-secondary" onClick={storage.retry}>重试</button> : null}>
+          {storage.loading ? '正在确认网盘权限…' : '暂时无法使用“我的实验文件”。请检查网盘连接或改用个人盘。'}
+        </Alert>}
+        {(access?.datasets || access?.models) && <div className="task-public">
+          <span>公共只读目录</span>
+          {access.datasets && <code>/datasets</code>}
+          {access.models && <code>/models</code>}
+        </div>}
+      </section>
+      <section className="task-sheet task-form">
+        <h2>训练资源</h2>
+        <div className="task-hardware"><strong>NVIDIA T4 · 16 GB</strong><span>1 张 · PyTorch</span></div>
+        <div className="task-fields">
+          <Field label="CPU（核）"><input type="number" min="1" max="8" required value={draft.cpu || ''} disabled={pending}
+            onChange={e => update({ cpu: Number(e.target.value) })} /></Field>
+          <Field label="内存（GiB）"><input type="number" min="2" max="32" required value={draft.memory_gib || ''} disabled={pending}
+            onChange={e => update({ memory_gib: Number(e.target.value) })} /></Field>
+        </div>
+        <Field label="最长运行时间（分钟）" hint={expires ? '临时授权至 ' + formatDateTime(expires) + '，到期会停止训练。' : '训练结束或达到时限后自动释放显卡。'}>
+          <input type="number" aria-label="最长运行时间（分钟）" value={draft.minutes || ''} min="1" max="1440"
+            onChange={e => update({ minutes: Number(e.target.value) })} disabled={pending} required />
+        </Field>
+        {list.error ? <ErrorState error={list.error} onRetry={list.reload} compact /> :
+          active ? <Alert><Link to={base + '/' + active.id}>已有任务进行中，查看进度</Link></Alert> :
+          blocked ? <Alert><Link to="/storage">个人盘还未就绪，查看状态</Link></Alert> :
+          closed ? <Alert>训练资源暂未开放。</Alert> :
+          needsGrant ? <Alert>还没有可用的 GPU 授权。</Alert> :
+          lowQuota ? <Alert tone="warning">所选配置超出账号额度，请减少核数或内存。</Alert> :
+          waiting.length ? <Alert action={<Link to="/workspaces" target="_blank" rel="noopener">管理工作区</Link>}>
+            {waiting.join('、')} 额度已占用，提交后将排队等待释放。
+          </Alert> : null}
+        {validation ? <Alert tone="danger">{validation}</Alert> : null}
+        {error && !active ? <ErrorState error={error} compact /> : null}
+        <div className="task-submit">
+          {needsGrant && !active && !closed && !blocked ? <Link className="btn btn-primary" to={trainingRequest(draft.minutes)} target="_blank" rel="noopener noreferrer">申请 GPU<ArrowUpRight /></Link>
+            : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : '提交任务'}</button>}
+          <Link className="btn btn-ghost" to={base}>取消</Link>
+        </div>
+      </section>
+    </form>
+    {reuse && !!recent.length && <Modal title="复用任务参数" onClose={() => setReuse(false)} footer={
+      <button type="button" className="btn btn-secondary" onClick={() => setReuse(false)}>取消</button>
+    }>
+      <div className="task-recent">
+        {recent.map(job => <button type="button" key={job.id} onClick={() => {
+          update(draftFor(job.spec))
+          setReuse(false)
+        }}>
+          <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showCommand(job.spec)}</span>
+            <small>{formatDateTime(job.created_at)} · {job.spec.minutes} 分钟</small>
+          </span>
+          <span>填入</span>
+        </button>)}
+      </div>
+    </Modal>}
+  </div>
+}

@@ -1,3 +1,4 @@
+import { displayProject } from '../lib/trainingInput'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -174,7 +175,7 @@ function Compute({ me }: { me: Me }) {
     </div>
     {jobs.error && enabled ? <Retry onRetry={jobs.reload}>任务状态暂不可用</Retry> : recent ? (
       <Link className="desk-row desk-current" to={'/training/' + recent.id}>
-        <span className="desk-row-text"><strong>{recent.spec.project} / {recent.spec.script}</strong>
+        <span className="desk-row-text"><strong>{displayProject(recent.spec)} / {recent.spec.script}</strong>
           <small>{formatDateTime(recent.created_at)}</small>
         </span>
         <span className={'desk-state is-' + recent.status}>{trainingStatus[recent.status]}</span><ChevronRight className="desk-next" />

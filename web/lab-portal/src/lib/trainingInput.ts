@@ -1,10 +1,13 @@
 import type { TrainingSpec } from '../api/training'
 
+export type TrainingDrive = 'home' | 'exchange'
+
 export interface TrainingDraft {
   project: string
+  projectBase: TrainingDrive
   command: string
   input: string
-  inputBase: 'home' | 'project'
+  inputBase: TrainingDrive | 'project'
   requirements: boolean
   minutes: number
   cpu: number
@@ -12,7 +15,8 @@ export interface TrainingDraft {
 }
 
 export const initialDraft: TrainingDraft = {
-  project: '', command: 'python train.py', input: '', inputBase: 'home', requirements: false, minutes: 60, cpu: 1, memory_gib: 2,
+  project: '', projectBase: 'home', command: 'python train.py', input: '', inputBase: 'home', requirements: false,
+  minutes: 60, cpu: 1, memory_gib: 2,
 }
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
@@ -71,11 +75,32 @@ function relative(path: string, label: string, user?: string): string {
   return value
 }
 
-// Both modes submit the existing Home-relative input path. The origin
-// selector is local to the form, including drafts restored from a CLI link.
+export function exchangePath(path: string) {
+  try {
+    return relative(path, '实验文件') === path
+  } catch {
+    return false
+  }
+}
+
+export function displayProject(spec: TrainingSpec) {
+  return spec.project_source === 'exchange' ? '/exchange/' + spec.project : spec.project
+}
+
+function onDrive(value: string, drive: TrainingDrive, label: string, user: string) {
+  if (drive === 'home') return relative(value, label, user)
+  if (drive !== 'exchange') throw Error('请选择目录所在的盘。')
+  const path = value.trim().replace(/^\/exchange\//, '').replace(/\/+$/, '')
+  if (!exchangePath(path)) throw Error(label + '应是“我的实验文件”内的子目录。')
+  return path
+}
+
+// Identical paths on different drives refer to unrelated files. Only an
+// input inside the same project can also be addressed by a relative path.
 export function trainingPaths(d: TrainingDraft, user: string) {
-  const project = relative(d.project, '项目目录', user)
-  if (!d.input.trim()) return { project, input: '', nested: '' }
+  const project = onDrive(d.project, d.projectBase, '项目目录', user)
+  const drive = d.inputBase === 'project' ? d.projectBase : d.inputBase
+  if (!d.input.trim()) return { project, input: '', nested: '', drive }
   let value = d.input.trim()
   if (d.inputBase === 'project') {
     value = value.replace(/^(\.\/)+/, '')
@@ -84,12 +109,13 @@ export function trainingPaths(d: TrainingDraft, user: string) {
     }
     value = project + '/' + value
   }
-  const input = relative(value, '数据目录', user)
-  return { project, input, nested: input.startsWith(project + '/') ? input.slice(project.length + 1) : '' }
+  const input = onDrive(value, drive, '数据目录', user)
+  const nested = drive === d.projectBase && input.startsWith(project + '/') ? input.slice(project.length + 1) : ''
+  return { project, input, nested, drive }
 }
 
 export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
-  const { project, input, nested } = trainingPaths(d, user)
+  const { project, input, nested, drive } = trainingPaths(d, user)
   const [script, ...args] = literalArgs(d.command)
   const entry = relative(script, '脚本')
   if (nested && (entry === nested || entry.startsWith(nested + '/'))) {
@@ -100,7 +126,9 @@ export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
   }
   return {
     project, script: entry, args,
+    ...(d.projectBase === 'exchange' ? { project_source: 'exchange' } : {}),
     ...(input ? { input } : {}),
+    ...(input && drive === 'exchange' ? { input_source: 'exchange' } : {}),
     requirements: d.requirements, cpu: d.cpu, memory_gib: d.memory_gib, minutes: d.minutes,
   }
 }
@@ -115,10 +143,10 @@ export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args'>): string
 
 export function draftFor(spec: TrainingSpec): TrainingDraft {
   const input = spec.input ?? ''
-  const nested = input.startsWith(spec.project + '/') && input.length > spec.project.length + 1
+  const nested = spec.project_source === spec.input_source && input.startsWith(spec.project + '/') && input.length > spec.project.length + 1
   return {
-    project: spec.project, command: showCommand(spec), requirements: !!spec.requirements,
-    inputBase: nested ? 'project' : 'home', input: nested ? input.slice(spec.project.length + 1) : input,
+    project: spec.project, projectBase: spec.project_source ?? 'home', command: showCommand(spec), requirements: !!spec.requirements,
+    inputBase: nested ? 'project' : spec.input_source ?? 'home', input: nested ? input.slice(spec.project.length + 1) : input,
     minutes: spec.minutes, cpu: spec.cpu, memory_gib: spec.memory_gib,
   }
 }
@@ -130,6 +158,8 @@ export function prefilled(hash: string, username: string): TrainingDraft {
   try {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(encoded), c => c.charCodeAt(0))))
     if (!data || typeof data.project !== 'string' || typeof data.script !== 'string' || !Array.isArray(data.args)
+      || (data.project_source !== undefined && data.project_source !== 'exchange')
+      || (data.input_source !== undefined && (data.input_source !== 'exchange' || !data.input?.trim()))
       || !data.args.every((a: unknown) => typeof a === 'string')
       || (data.input !== undefined && typeof data.input !== 'string') || typeof data.requirements !== 'boolean') throw Error()
     const d = draftFor(data)
