@@ -63,11 +63,13 @@ class Readiness(unittest.TestCase):
         kube = Mock()
         kube.rows.side_effect = [nodes(), []]
         kube.raw.return_value = 'ok'
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        earlier = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
         kube.etcd_lines.return_value = [
-            json.dumps(dict(ts=RECENT, msg='slow fdatasync', took='2.15s', field='private line')),
-            json.dumps(dict(ts=RECENT, msg='apply request took too long', request='private request')),
-            json.dumps(dict(ts=OLD, msg='waiting for ReadIndex response took too long, retrying')),
-            json.dumps(dict(ts=OLD, msg='slow fdatasync', took='unknown')),
+            json.dumps(dict(ts=recent, msg='slow fdatasync', took='2.15s', field='private line')),
+            json.dumps(dict(ts=recent, msg='apply request took too long', request='private request')),
+            json.dumps(dict(ts=earlier, msg='waiting for ReadIndex response took too long, retrying')),
+            json.dumps(dict(ts=earlier, msg='slow fdatasync', took='unknown')),
             'not JSON, private line',
         ]
         sample, sync, delay = list(control.health(kube, details=True))[-3:]
@@ -80,10 +82,39 @@ class Readiness(unittest.TestCase):
         self.assertIn('重试 1 次', delay.detail)
         self.assertIn('延迟 1 次', delay.detail)
 
+    def test_latest_delays_use_check_time_and_local_zone(self):
+        cutoff = (NOW - timedelta(hours=1)).isoformat()
+        rows = [
+            json.dumps(dict(ts=RECENT, msg='slow fdatasync', took='160ms')),
+            json.dumps(dict(ts=cutoff, msg='slow fdatasync', took='100ms')),
+            json.dumps(dict(ts=OLD, msg='slow fdatasync', took='1.2s')),
+            json.dumps(dict(ts=OLD, msg='apply request took too long')),
+        ]
+        sample, sync, latency = control.etcd_summary(rows, NOW)
+        self.assertEqual(sample.status, 'ok')
+        self.assertIn('最慢 1200 ms', sync.detail)
+        self.assertIn('近一小时 2 次，最近 12-24 04:42:00 UTC+8', sync.detail)
+        self.assertIn('读索引超时重试 0 次，应用请求延迟 1 次（近一小时 0 次', latency.detail)
+        # The recent count must decay even with no newer routine log entry.
+        _, quiet, _ = control.etcd_summary(rows, NOW + timedelta(hours=2))
+        self.assertIn('近一小时 0 次', quiet.detail)
+        self.assertEqual(quiet.status, 'warn')
+
+    def test_unknown_or_future_timestamps_are_not_recent(self):
+        rows = [
+            json.dumps(dict(ts=OLD, msg='routine')),
+            json.dumps(dict(ts=(NOW + timedelta(minutes=2)).isoformat(), msg='slow fdatasync')),
+            json.dumps(dict(ts=NOW.replace(tzinfo=None).isoformat(), msg='slow fdatasync')),
+        ]
+        sample, sync, _ = control.etcd_summary(rows, NOW)
+        self.assertEqual(sample.status, 'warn')
+        self.assertIn('跳过 2 行', sample.detail)
+        self.assertEqual(sync.detail, '慢同步 0 次')
+
     def test_empty_sample_and_duration_units(self):
         self.assertEqual(next(control.etcd_summary([])).status, 'warn')
         self.assertEqual(control.duration_ms('1.3ms'), 1.3)
         self.assertEqual(control.duration_ms('1300µs'), 1.3)
         self.assertIsNone(control.duration_ms(None))
         rows = [json.dumps(dict(ts=OLD, msg='routine'))]
-        self.assertEqual({r.status for r in control.etcd_summary(rows)}, {'ok'})
+        self.assertEqual({r.status for r in control.etcd_summary(rows, NOW)}, {'ok'})
