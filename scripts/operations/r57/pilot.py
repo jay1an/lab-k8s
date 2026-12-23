@@ -1,6 +1,6 @@
 """One real student and one pinned CPU archive. Private PG and loopback listeners only."""
 import contextlib, hashlib, http.server, json, os, secrets, shutil, socket
-import subprocess as sp, sys, tempfile, threading, time, uuid
+import subprocess as sp, sys, tempfile, threading, time, uuid, shlex
 from pathlib import Path
 import requests
 import fcntl
@@ -147,9 +147,22 @@ def upload(api):
 def probe(api,path,env,read,lease,execute):
     item=api(path)
     require(item['id']=='9e51f69c-f8f8-4299-91a6-53177352001b' and item['digest']==pin,'unexpected pilot image')
+    session_id=os.environ.get('LAB_R57_CONSOLE')
+    allowed=None
+    ns='lab-r57-'+secrets.token_hex(8)
+    if session_id:
+        import maintenance
+        require(session_id==maintenance.token(),'maintenance console changed')
+        slots=maintenance.host.slots('lab-r57-'+session_id)
+        allowed={cleanup.OLD,maintenance.host.PREVIOUS,*slots}
+        cleanup.SUDO=['/usr/bin/python3','-IB',str(maintenance.here/'maintenance.py'),'--ctr']
     if execute:
         require(socket.gethostname().split('.')[0]=='lab-control-01','wrong host')
-        record=cleanup.recover(state,item['id'],pin)
+        record=cleanup.recover(state,item['id'],pin,allowed)
+        if session_id and item['status']!='pending':
+            used=set(cleanup.ctr('','namespaces','list','-q').split())
+            ns=next((value for value in slots if value not in used),None)
+            require(ns,'all probe namespaces retained; review before continuing')
     if item['status']=='pending':
         print('Already awaiting approval')
         return
@@ -164,7 +177,6 @@ def probe(api,path,env,read,lease,execute):
         require(item['status']=='checking' and item.get('digest')==pin,'retry rejected')
     with tempfile.TemporaryDirectory(dir=state) as tmp:
         d=Path(tmp)
-        ns='lab-r57-'+secrets.token_hex(8)
         def write(name,data,executable=False):
             p=d/name
             p.write_text(data)
@@ -181,7 +193,7 @@ case "$3 $4" in
 esac
 echo "$SECONDS start $3 $4" >> "{d}/steps"
 rc=0
-/usr/bin/timeout --foreground -k 4 48 /usr/bin/sudo -n /usr/bin/ctr "$@" </dev/null 2>>"{d}/errors" || rc=$?
+/usr/bin/timeout --foreground -k 4 48 {shlex.join(cleanup.SUDO)} "$@" </dev/null 2>>"{d}/errors" || rc=$?
 echo "$SECONDS seconds $3 $4 exit=$rc" >> "{d}/steps"
 exit "$rc"
 ''',True)

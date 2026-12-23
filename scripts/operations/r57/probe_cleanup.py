@@ -81,10 +81,13 @@ def finish(record, image_id, digest):
         record.replace(record.with_name('retained-' + ns + '.json'))
 
 
-def recover(state, image_id, digest):
+def recover(state, image_id, digest, allowed=None):
     record = state / 'probe-namespace.json'
     clean(OLD, image_id, digest)
     for prior in sorted(state.glob('retained-lab-r57-*.json')):
+        if allowed is not None and prior.stem.removeprefix('retained-') not in allowed:
+            print('Preserved retained record outside this console')
+            continue
         finish(prior, image_id, digest)
     if record.exists():
         finish(record, image_id, digest)
