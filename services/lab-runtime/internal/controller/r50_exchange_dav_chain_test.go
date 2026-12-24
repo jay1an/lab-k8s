@@ -118,6 +118,14 @@ func TestR50TrustedDAVChainDoesNotBlockNeverCreatedRelease(t *testing.T) {
 
 func TestR50DAVChainForgeryOrRevocationStillBlocks(t *testing.T) {
 	cases := map[string]func(*map[string]any, *map[string]any, *map[string]any, *policy.DesiredState){
+		"zero-target-still-running": func(_ *map[string]any, rs *map[string]any, _ *map[string]any, _ *policy.DesiredState) {
+			davMap((*rs)["spec"])["replicas"] = 0
+			(*rs)["status"] = map[string]any{"replicas": 1}
+		},
+		"zero-target-with-pod": func(_ *map[string]any, rs *map[string]any, _ *map[string]any, _ *policy.DesiredState) {
+			davMap((*rs)["spec"])["replicas"] = 0
+			(*rs)["status"] = map[string]any{"replicas": 0}
+		},
 		"orphan-pod": func(_ *map[string]any, _ *map[string]any, pod *map[string]any, _ *policy.DesiredState) {
 			delete((*pod)["metadata"].(map[string]any), "ownerReferences")
 		},
@@ -237,6 +245,14 @@ func TestR50ScheduledDAVChainAllowsNormalWorkspaceStopRelease(t *testing.T) {
 		"status": map[string]any{"phase": "Running"},
 	}
 	api := davAPI(dep, rs, davPod)
+	// A normal Recreate rollout retains the old DAV ReplicaSet for rollback.
+	history := davClone(rs)
+	meta := davMap(history["metadata"])
+	meta["uid"], meta["name"] = "00000000-0000-0000-0000-000000000099", "previous-dav"
+	davMap(history["spec"])["replicas"] = 0
+	history["status"] = map[string]any{"replicas": 0}
+	path := "/apis/apps/v1/replicasets"
+	api.objects[path] = append(api.objects[path], history)
 	api.pods = append(api.pods, workspacePod)
 	p := &fakePolicy{state: r50ExchangeState("ready", "00000000-0000-0000-0000-000000000065", "pvc-00000000-0000-0000-0000-000000000065")}
 	ctrl := newController(t, api, p)

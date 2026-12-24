@@ -43,6 +43,10 @@ func (c *Controller) trustedDAVObjects(namespaces map[string]policy.User, deploy
 			}
 			rsName, rsUID := stringValue(rsMeta["name"]), stringValue(rsMeta["uid"])
 			trusted[davObjectKey("replicasets", namespace, rs)] = true
+			// An idle history record cannot vouch for a running Pod.
+			if desired, _ := numberValue(nestedMap(rs, "spec")["replicas"]); desired == 0 {
+				continue
+			}
 			for _, pod := range pods {
 				podMeta := nestedMap(pod, "metadata")
 				if stringValue(podMeta["namespace"]) != namespace {
@@ -153,8 +157,17 @@ func davReplicaSetValid(rs map[string]any, user policy.User, image string) bool 
 		return false
 	}
 	spec := nestedMap(rs, "spec")
-	if replicas, ok := numberValue(spec["replicas"]); ok && replicas != 1 {
+	replicas, ok := numberValue(spec["replicas"])
+	if !ok || (replicas != 0 && replicas != 1) {
 		return false
+	}
+	if replicas == 0 {
+		// Deployment keeps its prior templates for rollback. Validate the
+		// owner and full template even when both replica counts are zero.
+		current, known := numberValue(nestedMap(rs, "status")["replicas"])
+		if !known || current != 0 {
+			return false
+		}
 	}
 	template := davMap(spec["template"])
 	if !davLabelsValid(nestedMap(nestedMap(template, "metadata"), "labels"), user) {
