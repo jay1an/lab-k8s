@@ -10,6 +10,8 @@
 
 在工作区终端安装依赖，例如 `python -m pip install numpy`。同一工作区和基础环境下重启可继续使用。换镜像、换工作区或提交独立训练时，保留项目自己的 `requirements.txt` 方便重建依赖。
 
+交互式 CPU 和 GPU 工作区可以通过 HTTP 和 HTTPS 访问公网。拉取代码时选仓库的 HTTPS 地址。独立 GPU 任务沿用原网络范围，离线训练需要的模型和数据请提前放进项目或只读数据目录。
+
 要看这个工作区用了多少资源，在网页终端运行 `workspace-status`。画面每两秒刷新，按 `m` 看最占内存的进程，按 `c` 按 CPU 用量排序，按 `q` 退出。在 Notebook 单元格运行 `!workspace-status`，会显示一次用量，单元格随即结束。
 
 这里的 CPU 和内存按当前工作区的额度计算，个人盘显示本人各工作区共用的空间。CPU 工作区显示“GPU 未分配”时，另行提交的训练仍可在 [GPU 任务](https://coder.lab.apple1ab.site/lab/training)里查看。

@@ -17,7 +17,7 @@ OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
 import readiness
 from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, STATES,
-                      TEMPLATES, requires_empty_roster, transition)
+                      TEMPLATES, WEB, requires_empty_roster, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
@@ -49,6 +49,7 @@ def step(templates):
             if (setting(api, FLAG) == ('true' if state.enabled else None) and
                     setting(api, HARDWARE) == ('true' if state.hardware else None) and
                     setting(controls, MANAGED) == ('true' if state.manages_students else None) and
+                    setting(controls, WEB) == ('true' if state.web else None) and
                     setting(api, ENROLL) == ('true' if state.enrollment else None)):
                 return name
     raise RuntimeError('unrecognized pair of service versions or flag')
@@ -256,7 +257,7 @@ def run(action, target):
         new = copy.deepcopy(old)
         env = new['spec']['containers'][0]['env']
         changes = [(FLAG, left.enabled, right.enabled), (ENROLL, left.enrollment, right.enrollment),
-                   (HARDWARE, left.hardware, right.hardware)]
+                   (HARDWARE, left.hardware, right.hardware), (WEB, left.web, right.web)]
         change, = [(key, new_value) for key, value, new_value in changes if value != new_value]
         toggle(env, *change)
     else:

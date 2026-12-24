@@ -3,7 +3,7 @@ import json
 import subprocess
 
 from r71 import readiness
-from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, HARDWARE, MANAGED
+from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, WEB
 from . import PORTAL, Result, age_seconds, check, observe
 from .storage import storage
 from .gpu import telemetry
@@ -123,7 +123,7 @@ def releases(kube):
         return f'.spec.template.spec.containers[0].env[?(@.name=="{env}")].value'
 
     digest = r'.spec.template.metadata.annotations.lab\.example/binary-sha256'
-    control, managed = deployment(NS_RUNTIME, 'lab-runtime', digest, flag(MANAGED))
+    control, managed, web = deployment(NS_RUNTIME, 'lab-runtime', digest, flag(MANAGED), flag(WEB))
     api, enroll, exchange, hardware, catalog = deployment(
         'lab-policy', 'lab-policy', digest, flag(ENROLL), flag(FLAG), flag(HARDWARE),
         '.spec.template.spec.volumes[*].configMap.name')
@@ -138,8 +138,8 @@ def releases(kube):
     different = '、'.join(name for name, ok in matches.items() if not ok)
     yield check('versions', '线上版本', not different, '门户、镜像目录、Policy、Runtime 匹配',
                 f'{different} 与本地目标版本不同，请核对正在进行的发布或回退')
-    yield check('features', '开通与任务范围', managed == enroll == exchange == hardware == 'true',
-                '学生开通、网盘任务和选卡已启用，仍需账号授权', '核对是否暂停了学生开通、网盘任务或选卡', warning=True)
+    yield check('features', '开通与任务范围', managed == enroll == exchange == hardware == web == 'true',
+                '学生开通、网盘任务、选卡和工作区网页访问已启用', '核对学生开通、网盘任务、选卡或工作区联网开关', warning=True)
 
 
 def capacity(kube):

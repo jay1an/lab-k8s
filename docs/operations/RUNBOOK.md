@@ -54,6 +54,10 @@ df -h / /data
 - 持续就绪失败时暂停发布。检查 01 空间、设备错误、控制面组件状态和最近备份，保留只读证据。恢复演练使用独立实例。不得用生产控制面试恢复。
 - 01 上三份旧离线构建包已迁至 `/data/lab-assets/offline-builds`。旧入口是链接。空间不足先按[工具索引](../../scripts/operations/README.md)核对真实位置，避免清空共享缓存与 `target/` 下的部署证据。
 
+## 交互式工作区联网
+
+用 `python3 -IBu scripts/operations/r74/workspace_web.py verify` 只读核对所有账号的生效规则、节点地址和默认隔离。新开通账号由 Runtime 自动同步。需要暂停或恢复时，先核对[当前版本与操作顺序](../reports/COORDINATOR-R74-WEB.md)，再核对服务和真实规则。仅变更出口时不用重建工作区。
+
 ## 学生成员管理
 
 ### 账号、计算等级和论文角色

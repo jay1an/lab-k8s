@@ -28,6 +28,7 @@ PORTAL_PREVIOUS = 'portal-r71-951f7b7435eb'
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
 MANAGED = 'LAB_RUNTIME_MANAGED_STUDENTS'
+WEB = 'LAB_RUNTIME_WORKSPACE_WEB'
 ENROLL = 'LAB_POLICY_STUDENT_ENROLLMENT'
 SOURCE = 'd95b8a010b30fcddc6b3c35946c60bb218d38d38'
 
@@ -45,6 +46,7 @@ class State:
     enabled: bool = False
     enrollment: bool = False
     hardware: bool = False
+    web: bool = False
 
     @property
     def supports_students(self):
@@ -59,7 +61,7 @@ class State:
 
     @property
     def daily_homes(self):
-        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER)
+        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -82,6 +84,9 @@ GPU_SOURCE = '4f32e7e11de453b33f3556566a3d3d14b18a4089'
 GPU_CONTROLLER = Version(GPU_SOURCE, 'f23019156fddc28ee6ff72103162c67307853f0216729fbe9b4f167634eab309')
 GPU_API = Version(GPU_SOURCE, 'bbe44986db0472ffe3e7a36e810bd9e65d8fd121c3fa4f9bdcde470376a32ddd')
 
+WEB_CONTROLLER = Version('745899f2af5942bbcdde769e3dbe6246287ac30e',
+                         'fdfd47b1757c3c8639fb1e82e85431220de1ddb6fcb0a3caf5b50d2cc0f15e26')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -101,8 +106,10 @@ STATES = {
     'gpu-api': State(GPU_CONTROLLER, GPU_API, True, True),
     'gpu': State(GPU_CONTROLLER, GPU_API, True, True, True),
     'gpu-paused': State(GPU_CONTROLLER, GPU_API, True, False, True),
+    'web-off': State(WEB_CONTROLLER, GPU_API, True, True, True),
+    'web': State(WEB_CONTROLLER, GPU_API, True, True, True, web=True),
 }
-CURRENT = STATES['gpu']
+CURRENT = STATES['web']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.
@@ -111,6 +118,7 @@ PATHS = (
      'enrolled', 'stable', 'daily', 'workspace', 'gpu-runtime', 'gpu-api', 'gpu'),
     ('daily', 'daily-paused', 'paused', 'workspace'),
     ('gpu', 'gpu-paused'),
+    ('gpu', 'web-off', 'web'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 
@@ -120,7 +128,7 @@ def transition(before, after):
     if frozenset((before, after)) not in EDGES:
         raise ValueError('select the adjacent release step')
     left, right = STATES[before], STATES[after]
-    return 'lab-runtime' if left.controller != right.controller else 'lab-policy'
+    return 'lab-runtime' if left.controller != right.controller or left.web != right.web else 'lab-policy'
 
 
 def requires_empty_roster(left, right):

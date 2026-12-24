@@ -30,6 +30,13 @@ class Prerequisites(unittest.TestCase):
         self.assertEqual(versions.transition('gpu-runtime', 'gpu-api'), 'lab-policy')
         self.assertEqual(versions.transition('gpu', 'gpu-api'), 'lab-policy')
         self.assertEqual(versions.transition('gpu', 'gpu-paused'), 'lab-policy')
+        self.assertEqual(versions.transition('gpu', 'web-off'), 'lab-runtime')
+        self.assertEqual(versions.transition('web-off', 'web'), 'lab-runtime')
+        self.assertEqual(versions.transition('web', 'web-off'), 'lab-runtime')
+        self.assertFalse(states['web-off'].web)
+        self.assertTrue(states['web'].web)
+        with self.assertRaises(ValueError):
+            versions.transition('gpu', 'web')
         self.assertFalse(versions.requires_empty_roster(states['gpu-runtime'], states['gpu-api']))
         with self.assertRaises(ValueError):
             versions.transition('gpu', 'workspace')
@@ -40,7 +47,7 @@ class Prerequisites(unittest.TestCase):
             before, after = states[left], states[right]
             self.assertEqual(sum([before.api != after.api, before.controller != after.controller,
                                   before.enabled != after.enabled, before.enrollment != after.enrollment,
-                                  before.hardware != after.hardware]), 1)
+                                  before.hardware != after.hardware, before.web != after.web]), 1)
 
     def test_shared_home_policy(self):
         name = 'coder-home-daily'
