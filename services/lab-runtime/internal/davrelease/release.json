@@ -1,7 +1,7 @@
 {
-  "source": "c1ffa7bd4cea7c4b7e49f89812031bd6d501d00b",
-  "digest": "0ad86318e2c379cc694efcc9167fa881bb6530b802e2fe8ff9d31d8d64bb3b19",
-  "packed": "38d338887b752fe8833333ae53222b08415339a44abbeaa035b7fbb7e4a5a13c",
+  "source": "94216205f9b5c921e2f9ba13375111535e36660c",
+  "digest": "0514f62e2a67c0a5bf07aedbcbf9b2c7e64bcf0d6d2cb59da19f95c2deab03d7",
+  "packed": "a4990b31298f84810f7db0290c8601a5d5e536a7c37f3752cd28063600e693ee",
   "command": [
     "/opt/lab-release/app"
   ],
@@ -14,8 +14,8 @@
       "-ec",
       "set -eu\numask 077\ncat /parts/chunk-* > /out/app.gz\nprintf '%s  %s\\n' \"$1\" /out/app.gz | sha256sum -c -\ngzip -dc /out/app.gz > /out/app\nrm /out/app.gz\nprintf '%s  %s\\n' \"$2\" /out/app | sha256sum -c -\nchmod 500 /out/app\n",
       "install",
-      "38d338887b752fe8833333ae53222b08415339a44abbeaa035b7fbb7e4a5a13c",
-      "0ad86318e2c379cc694efcc9167fa881bb6530b802e2fe8ff9d31d8d64bb3b19"
+      "a4990b31298f84810f7db0290c8601a5d5e536a7c37f3752cd28063600e693ee",
+      "0514f62e2a67c0a5bf07aedbcbf9b2c7e64bcf0d6d2cb59da19f95c2deab03d7"
     ],
     "terminationMessagePath": "/dev/termination-log",
     "terminationMessagePolicy": "File",
@@ -62,22 +62,22 @@
         "sources": [
           {
             "configMap": {
-              "name": "dav-38d338887b752f-00"
+              "name": "dav-a4990b31298f84-00"
             }
           },
           {
             "configMap": {
-              "name": "dav-38d338887b752f-01"
+              "name": "dav-a4990b31298f84-01"
             }
           },
           {
             "configMap": {
-              "name": "dav-38d338887b752f-02"
+              "name": "dav-a4990b31298f84-02"
             }
           },
           {
             "configMap": {
-              "name": "dav-38d338887b752f-03"
+              "name": "dav-a4990b31298f84-03"
             }
           }
         ]
