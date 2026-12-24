@@ -56,11 +56,13 @@ def sign_in(issuer, coder, public, cases):
                    text=True, env=environment())
 
 
-def run(include_cloud):
+def run(include_cloud, portal_dist):
+    if portal_dist and not (portal_dist / 'index.html').is_file():
+        raise RuntimeError('Expected a local release build of the portal')
     if include_cloud:
         from cloud import cloud_fixture, configure
     fixture = cloud_fixture() if include_cloud else nullcontext()
-    with fixture as cloud, services() as (work, issuer, api, coder, token, org), postgres() as db:
+    with fixture as cloud, services() as (work, issuer, api, coder, token, owner), postgres() as db:
         if cloud:
             configure(cloud, issuer, api)
         current = login.before(api)
@@ -85,7 +87,16 @@ def run(include_cloud):
                 password = secrets.token_hex(12)
                 entry = dict(username=name, role=role, display_name='' if index==0 else '王老师' if index==1 else '林同学',
                              profile=plan, request_id=str(uuid.uuid4()), password=password)
-                assert members('POST',entry,201)['stage']=='waiting'
+                if portal_dist and index == 0:
+                    browser_input = dict(api=public, coder=coder, owner=owner, dist=str(portal_dist.resolve()),
+                                         student=dict(username=name, password=password))
+                    subprocess.run(['node', ROOT/'scripts/review/r77/submit.cjs'], check=True,
+                                   input=json.dumps(browser_input), text=True, env=environment(), timeout=45)
+                    created, = members('GET')['items']
+                    assert created['stage'] == 'waiting' and created['username'] == name
+                    entry['request_id'] = created['request_id']
+                else:
+                    assert members('POST',entry,201)['stage']=='waiting'
                 assert members('POST',dict(entry,password=secrets.token_hex(8)))['replayed']
                 assert members('POST',dict(entry,request_id=str(uuid.uuid4())),409)['details']['reason']=='taken'
                 if role=='teacher':
@@ -123,4 +134,6 @@ if __name__=='__main__':
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cloud', action='store_true', help='also enter through local Nextcloud first')
-    run(parser.parse_args().cloud)
+    parser.add_argument('--portal-dist', type=Path, help='submit the first account through a local release build')
+    args = parser.parse_args()
+    run(args.cloud, args.portal_dist)

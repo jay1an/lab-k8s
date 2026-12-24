@@ -131,9 +131,9 @@ def coderd(stack, work, env, url, issuer, client_secret):
              CODER_OIDC_ISSUER_URL=issuer+'/realms/lab-candidate'), url, '/api/v2/buildinfo'))
     password = secrets.token_hex(20)+'T!'
     credentials = dict(email='fixture@users.coder.invalid', password=password)
-    first = call(url, 'POST', '/api/v2/users/first', dict(credentials, username='local-owner'))
+    call(url, 'POST', '/api/v2/users/first', dict(credentials, username='local-owner'))
     token = call(url, 'POST', '/api/v2/users/login', credentials)['session_token']
-    return token, first['organization_id']
+    return token, credentials
 
 
 @contextmanager
@@ -146,5 +146,5 @@ def services():
         secret = secrets.token_hex(24)
         issuer, coder = free_url(), free_url()
         api = keycloak(stack, work, env, issuer, coder, secret)
-        token, org = coderd(stack, work, env, coder, issuer, secret)
-        yield work, issuer, api, coder, token, org
+        token, owner = coderd(stack, work, env, coder, issuer, secret)
+        yield work, issuer, api, coder, token, owner

@@ -61,6 +61,7 @@ python3 -IBu scripts/review/r77/integration.py --cloud
 
 - 依赖本地安装包与浏览器，详见[程序路径](r77/services.py)。默认从 `target/review-round6-joint/auth5-inputs/unpacked/` 读取 `jdk-25.0.5.0.2+1` 与 `keycloak-26.8.2`，从 `../snapshot-2026-11-13/server/coder-2.38.7/binaries/coder` 启动测试 Coder。数据库、Go、浏览器依赖见上文。
 - `--cloud` 另需下节的 PHP 和 Nextcloud 安装包，以及 `LAB_TEST_USER_OIDC` 指向的 `user_oidc` 8.13.0 安装包。控制机有缓存时使用[默认路径和校验值](r77/cloud.py)。只使用本地包，不依赖线上数据。去掉此选项可单独验证门户入口。
+- 可追加 `--portal-dist` 和本机构建的门户 `dist` 目录。[浏览器](r77/submit.cjs)将用临时管理员实际登录，只填写学号和初始密码，经真实 HTTP 接口创建第一名学生。仅静态页面和资源走本地文件。脚本只接受本机回环地址，不记录表单内容。
 - 预期 4 个独立成员，只有两个开通学生产生建盘任务。登录前重置老师密码，首次关联后重置一名学生密码，再次登录必须仍为同一成员。每次并发读取 6 次门户身份。这里只创建测试数据库中的任务，真实存储控制器与卷的验收独立进行。
 
 ## 在临时网盘里验证个人目录和论文归档
