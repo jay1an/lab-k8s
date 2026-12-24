@@ -1,12 +1,20 @@
 """Non-secret immutable release identifiers for verification and restoration."""
 from dataclasses import dataclass
 
-TEMPLATES = {
+R71_TEMPLATES = {
     "lab-cpu-small": "6e1c61ce-11db-4d58-bd5d-5c578d6e75d5",
     "lab-gpu-t4": "7cc07e0c-789a-4d69-a3c3-c0df5b5cb3a7",
 }
 PREVIOUS_CATALOG = 'workspace-images-03e1bfc01dd6'
-CATALOG = 'workspace-images-e31e4d257a68'
+R71_CATALOG = 'workspace-images-e31e4d257a68'
+R73_TEMPLATES = {
+    "lab-cpu-small": "aa0f6561-9ab4-4b77-833e-0ef3b5916d00",
+    "lab-gpu-t4": "0e453bc9-9a85-4fd5-9dc1-f17fc11fd76b",
+}
+R73_CATALOG = 'workspace-images-10ccaacee2c5'
+TEMPLATES = R71_TEMPLATES
+CATALOG = R71_CATALOG
+CLOUD_EXCHANGE = "222dc4f2c5e7348ee4b3ff58e30d6a6d88cb50f2"
 CLOUD_PICKER = '1da2813e03c03cd0555ae26ee4d577e044aa556a'
 CLOUD_PAPER_UI = 'bb10a827977e808ea7fc9e31006a8b11e03fc3c0'
 CLOUD_PAPER_LIB = '280825b5f016775c1a6fceb8c2a7eb29454381be'

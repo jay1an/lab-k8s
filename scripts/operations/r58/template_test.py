@@ -1,6 +1,7 @@
 """Acceptance on the QA account only, on inactive versions. Keep all student workspaces unchanged."""
 import fcntl
 from dataclasses import dataclass
+from collections.abc import Callable
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ class Candidate:
     receipt: Path
     label: str
     exchange: bool = False
+    extra_check: Callable | None = None
 
 
 def receipt(env):
@@ -111,6 +113,8 @@ with tempfile.TemporaryDirectory(dir='/exchange', prefix='r71-cli-') as folder:
         print('PASS exchange CLI project, nested Unicode data and script')
     if env=='gpu':
         t.terminal(s,"import torch;assert torch.cuda.is_available() and torch.cuda.device_count()==1 and (torch.arange(8,device='cuda').sum().item()==28)")
+    if candidate and candidate.extra_check:
+        candidate.extra_check(s, env)
     times=t.api(s,'/api/v2/workspacebuilds/'+b['id']+'/timings')
     def stamp(a):
         return g.datetime.datetime.fromisoformat(a.replace('Z','+00:00')).timestamp()

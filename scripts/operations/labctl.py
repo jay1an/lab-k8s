@@ -13,7 +13,7 @@ from lab_health.edge import access
 from lab_health.local import local
 from lab_health.report import output
 from r72 import hardware
-from r71.versions import CURRENT, CATALOG, CLOUD_PAPERS, CLOUD_PICKER, TEMPLATES
+from r71.versions import CURRENT, CATALOG, CLOUD_EXCHANGE, CLOUD_PAPERS, CLOUD_PICKER, TEMPLATES
 
 
 def versions():
@@ -24,7 +24,7 @@ def versions():
         'gpu_telemetry': {'source': hardware.REVISION, 'collector': hardware.SENSOR, 'reader': hardware.READER},
         'catalog': CATALOG,
         'templates': TEMPLATES,
-        'cloud_apps': {'portal_link': CLOUD_PICKER, 'lab_papers': CLOUD_PAPERS},
+        'cloud_apps': {'portal_link': CLOUD_PICKER, 'lab_papers': CLOUD_PAPERS, 'lab_exchange_dav': CLOUD_EXCHANGE},
     }
 
 

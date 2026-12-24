@@ -2,35 +2,58 @@
 
 Only the previous and candidate pairs are included in the new catalog. Keep
 the original immutable catalog intact. A template rollback uses the same
-catalog since it already includes both known-good R58 versions.
+catalog since it already includes the two prior active versions.
 """
 import argparse
 from contextlib import ExitStack
 import copy
+from dataclasses import dataclass
 import fcntl
 import json
 import os
 from pathlib import Path
 import sys
+from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workspaces as ws
-from versions import PREVIOUS_CATALOG, TEMPLATES
+from versions import PREVIOUS_CATALOG, R71_CATALOG, R71_TEMPLATES, R73_CATALOG, R73_TEMPLATES
 from backend import DIRECTORY, STATES, bindings, both, k, policy, preflight, read, require, step, svc, verify_api
 
 
-def catalog():
-    current = read('configmap', PREVIOUS_CATALOG, '-n', policy)
+@dataclass(frozen=True)
+class Release:
+    series: str
+    tools: ModuleType
+    catalog: str
+    expected_catalog: str
+    previous: dict
+    target: dict
+
+
+def release_plan(series):
+    if series == 'r71':
+        return Release(series, ws, PREVIOUS_CATALOG, R71_CATALOG, svc.versions, R71_TEMPLATES)
+    if series == 'r73':
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'r73'))
+        import status_templates
+        return Release(series, status_templates, R71_CATALOG, R73_CATALOG, R71_TEMPLATES, R73_TEMPLATES)
+    raise ValueError('unrecognized workspace release')
+
+
+def catalog(release):
+    current = read('configmap', release.catalog, '-n', policy)
     raw = current['data']['images.json']
-    require(current['immutable'] and 'workspace-images-' + ws.bundle.digest(raw.encode())[:12] == PREVIOUS_CATALOG,
+    require(current['immutable'] and 'workspace-images-' + ws.bundle.digest(raw.encode())[:12] == release.catalog,
             'unexpected prior catalog content')
     doc = json.loads(raw)
-    rows = [t for t in doc['templates'] if t['template_version_id'] == svc.versions[t['template_slug']]]
-    require(doc['version'] == 1 and len(rows) == len(TEMPLATES) and {t['template_slug'] for t in rows} == set(TEMPLATES),
+    rows = [t for t in doc['templates'] if t['template_version_id'] == release.previous[t['template_slug']]]
+    require(doc['version'] == 1 and len(rows) == len(release.target) and {t['template_slug'] for t in rows} == set(release.target),
             'catalog missing active template')
-    new = [dict(t, template_version_id=TEMPLATES[t['template_slug']]) for t in rows]
+    new = [dict(t, template_version_id=release.target[t['template_slug']]) for t in rows]
     value = json.dumps(dict(version=1, templates=rows + new), sort_keys=True)
     name = 'workspace-images-' + ws.bundle.digest(value.encode())[:12]
+    require(name == release.expected_catalog, 'candidate catalog digest mismatch')
     return dict(apiVersion='v1', kind='ConfigMap', metadata=dict(name=name, namespace=policy),
                 immutable=True, data={'images.json': value})
 
@@ -46,19 +69,19 @@ def ensure_catalog(doc, action):
     return name
 
 
-def register_versions(doc, *, verify_only):
+def register_versions(release, doc, *, verify_only):
     rows = [row for row in json.loads(doc['data']['images.json'])['templates']
-            if row['template_version_id'] == TEMPLATES[row['template_slug']]]
+            if row['template_version_id'] == release.target[row['template_slug']]]
     entries = [item for row in rows for item in row['environments']]
     refs = svc.pin.catalog.refs
     require(len(rows) == 2 and len(entries) == 3 and {item['environment'] for item in entries} == set(refs),
             'unexpected candidate environments')
     for item in entries:
         require(refs[item['environment']].endswith('@' + item['image_digest']), 'image digest mismatch')
-    svc.pin.catalog.register(dict(version=1, templates=rows), 'r71', verify_only=verify_only)
+    svc.pin.catalog.register(dict(version=1, templates=rows), release.series, verify_only=verify_only)
 
 
-def prepare(before, name, dry, verify):
+def prepare(release, before, name, dry, verify):
     updated = copy.deepcopy(before)
     container, = updated['spec']['containers']
     vol, = [v for v in updated['spec']['volumes'] if v['name'].startswith('workspace-images-')]
@@ -66,7 +89,7 @@ def prepare(before, name, dry, verify):
     require(vol['name'] == mount['name'] == vol['configMap']['name'] and mount['readOnly'], 'unexpected catalog mount')
     if vol['name'] == name:
         return
-    require(vol['name'] == PREVIOUS_CATALOG, 'unrecognized catalog')
+    require(vol['name'] == release.catalog, 'unrecognized catalog')
     mount['name'] = vol['name'] = vol['configMap']['name'] = name
     svc.deploy(policy, policy, before, updated, verify, dry=True)
     if not dry:
@@ -82,12 +105,13 @@ def running():
     return result
 
 
-def promote(rollback, verify):
-    before, target = (TEMPLATES, svc.versions) if rollback else (svc.versions, TEMPLATES)
+def promote(release, rollback, verify):
+    before, target = (release.target, release.previous) if rollback else (release.previous, release.target)
     if ws.active() == target:
         return verify(target)
     require(ws.active() == before, 'template change in progress')
-    inputs = dict(body=ws.archive, marker=ws.marker, old=ws.source_versions())
+    tools = release.tools
+    inputs = dict(body=tools.archive, marker=tools.marker, old=tools.source_versions())
     with ws.previous.maintenance() as admin:
         ws.previous.r.promote(admin, rollback, **inputs)
         try:
@@ -98,19 +122,22 @@ def promote(rollback, verify):
             raise
 
 
-def run(action):
+def run(action, release):
     baseline = preflight()
     before = both()
     state = STATES[step(before)]
-    require(state.api == STATES['student-api'].api, 'unknown backend release')
-    require(ws.versions() == TEMPLATES, 'candidate version changed')
-    require(not (state.enrollment and action == 'rollback'), 'disable new enrollments first')
-    for name in TEMPLATES:
-        ws.archive(name)
+    if release.series == 'r73':
+        require(state == STATES['gpu'], 'unexpected backend state')
+    else:
+        require(state.api == STATES['student-api'].api, 'unknown backend release')
+        require(not (state.enrollment and action == 'rollback'), 'disable new enrollments first')
+    require(release.tools.versions() == release.target, 'candidate version changed')
+    for name in release.target:
+        release.tools.archive(name)
     for env in ws.trial.choices:
-        ws.check_receipt(env)
+        release.tools.check_receipt(env)
     existing = running()
-    document = catalog()
+    document = catalog(release)
     name = ensure_catalog(document, action)
 
     def check(expected):
@@ -123,30 +150,31 @@ def run(action):
         print('PASS catalog, API, access and stable workspace pods', len(existing))
 
     if action in ('check', 'prepare'):
-        require(ws.active() == svc.versions, 'prepare requires current R58 templates')
+        require(ws.active() == release.previous, 'prepare requires the previous active templates')
         if action == 'prepare':
-            register_versions(document, verify_only=False)
-            register_versions(document, verify_only=True)
-        prepare(before[policy], name, action == 'check', lambda: check(svc.versions))
+            register_versions(release, document, verify_only=False)
+            register_versions(release, document, verify_only=True)
+        prepare(release, before[policy], name, action == 'check', lambda: check(release.previous))
     else:
         require(any(v['name'] == name and v['configMap']['name'] == name for v in before[policy]['spec']['volumes']),
                 'catalog not mounted')
         if action != 'rollback':
-            register_versions(document, verify_only=True)
+            register_versions(release, document, verify_only=True)
         if action == 'verify':
-            check(TEMPLATES)
+            check(release.target)
         else:
-            promote(action == 'rollback', check)
+            promote(release, action == 'rollback', check)
     print('PASS', action, name)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('check', 'prepare', 'release', 'verify', 'rollback'))
+    parser.add_argument('--series', choices=('r71', 'r73'), default='r71')
     args = parser.parse_args()
     os.umask(0o077)
     with ExitStack() as stack:
         for path in [DIRECTORY / 'backend.lock', svc.build.target / 'trial.lock']:
             handle = stack.enter_context(path.open('a'))
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        run(args.action)
+        run(args.action, release_plan(args.series))

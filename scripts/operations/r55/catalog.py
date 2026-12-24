@@ -54,7 +54,8 @@ def catalog(versions=None):
 def register(cat,release='r55',*,verify_only=False):
     """Publish after the corresponding template trials or verify without writes."""
     reasons = {'r55': 'R55 reviewed R54 template', 'r58': 'R58 verified CLI and template',
-               'r71': 'R71 verified Python activation and experiment file selection'}
+               'r71': 'R71 verified Python activation and experiment file selection',
+               'r73': 'R73 verified workspace status in Jupyter, VS Code and GPU terminals'}
     require(release in reasons,'unknown release')
     a,=[x for x,roles in g.p.cloud['accounts']() if x['username']=='r8-admin' and 'admin' in roles]
     with w.login(a) as s:
@@ -67,7 +68,7 @@ def register(cat,release='r55',*,verify_only=False):
                 eid=key if cpu else 'gpu-t4-pytorch'
                 series='cpu-dev' if cpu else 'pytorch-gpu'
                 if eid not in envs:
-                    require(cpu and not verify_only and release != 'r71','missing environment series')
+                    require(cpu and not verify_only and release in ('r55', 'r58'),'missing environment series')
                     envs[eid]=g.post(s,admin,dict(environment_id=eid,series=series,name=item['label']))
                 require(envs[eid]['series']==series,'series conflict')
                 route=admin+'/'+eid+'/versions'
@@ -79,8 +80,8 @@ def register(cat,release='r55',*,verify_only=False):
                           coder_template_id=tpl['template_id'],coder_template_version_id=tpl['template_version_id'],creation_options=[opt])
                 if release=='r58':
                     data['verification_evidence']='docs/reports/COORDINATOR-R58-LIVE.md'
-                if release=='r71':
-                    data['verification_evidence']='docs/reports/COORDINATOR-R71-TEMPLATES.md'
+                if release in ('r71', 'r73'):
+                    data['verification_evidence']=f'docs/reports/COORDINATOR-{release.upper()}-TEMPLATES.md'
                 if not cpu:data.update(pytorch_version='2.7.1+cu128',cuda_version='12.8')
                 found=[v for v in envs[eid].get('versions') or [] if v['version_label']==data['version_label']]
                 require(len(found)<=1 and (not verify_only or (found and found[0]['status']=='published')),
