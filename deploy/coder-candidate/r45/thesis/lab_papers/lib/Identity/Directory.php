@@ -90,6 +90,24 @@ final class Directory {
         }
     }
 
+    /** Only the signed-in teacher's current students, including those without a submission. */
+    public function myStudents(): array {
+        $teacher = $this->sessionUid();
+        if (!$teacher || !$this->profile($teacher)['teacher']) return [];
+        $state = $this->readState();
+        $names = [];
+        foreach ($state['bindings'] as $uid => $row) {
+            $uid = (string)$uid;
+            if ($uid === $teacher || !is_array($row['advisors'] ?? null) ||
+                !in_array($teacher, $row['advisors'], true) || !$this->bindingCurrent($uid, $row)) continue;
+            $student = $this->profile($uid);
+            if (!$student['student']) continue;
+            $names[] = $student['named'] ? $student['name'] : '姓名待确认';
+        }
+        sort($names, SORT_STRING);
+        return $names;
+    }
+
     /** Whether actor may review this owner's paper as the assigned advisor/admin. */
     public function canReview(string $actorUid, string $ownerUid, string $advisorUid): bool {
         try {

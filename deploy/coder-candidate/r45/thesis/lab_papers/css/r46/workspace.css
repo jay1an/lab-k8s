@@ -91,6 +91,8 @@
 #lab-papers-r46 .lp-detail, #lab-papers-r46 .lp-detail-pane, #lab-papers-r46 .lp-list-pane { min-width: 0; }
 #lab-papers-r46 .lp-detail { padding: 0; }
 #lab-papers-r46 .lp-section { padding: 18px 0; border-top: 1px solid var(--color-border); }
+#lab-papers-r46 .lp-students { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 0 24px; margin: 12px 0; padding: 0; list-style: none; }
+#lab-papers-r46 .lp-students li { padding: 14px 4px; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
 #lab-papers-r46 .lp-people { max-width: 100%; }
 #lab-papers-r46 .lp-library-tools { margin-bottom: 10px; }
 #lab-papers-r46 .lp-search-row { display: flex; gap: 10px; align-items: center; }

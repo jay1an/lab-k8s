@@ -274,8 +274,9 @@
 
   function scopeTabs() {
     const p = state.profile || {};
-    const tabs = [{ id: 'mine', label: '我的论文' }];
+    const tabs = p.teacher && !p.student ? [] : [{ id: 'mine', label: '我的论文' }];
     if (p.teacher || p.admin || state.capabilities.review) tabs.push({ id: 'review', label: '待我审核' });
+    if (p.teacher) tabs.push({ id: 'students', label: '我的学生' });
     if (p.admin || state.capabilities.manage) tabs.push({ id: 'all', label: '档案库' });
     if (p.admin || state.capabilities.directory) tabs.push({ id: 'people', label: '师生管理' });
     return h('nav', { class: 'lp-tabs', 'aria-label': '论文范围' },
@@ -694,7 +695,15 @@
     const header = renderHeader();
     const tabs = scopeTabs();
     let content;
-    if (state.scope === 'people') {
+    if (state.scope === 'students') {
+      const names = state.students;
+      content = state.loading ? h('p', { class: 'lp-meta' }, '正在读取学生名单…') :
+        !names ? h('p', { class: 'lp-meta' }, '暂时无法读取学生名单，请刷新。') :
+        !names.length ? h('p', { class: 'lp-meta' }, '还没有绑定学生。') :
+        h('section', { 'aria-label': '我的学生' },
+          h('p', { class: 'lp-meta' }, '共 ' + names.length + ' 人'),
+          h('ul', { class: 'lp-students' }, names.map(name => h('li', null, name))));
+    } else if (state.scope === 'people') {
       content = h('section', { class: 'lp-section' }, h('h2', null, '师生管理'), peopleNode());
     } else if (state.loading && !state.papers.length) {
       content = h('div', { class: 'lp-empty' }, '正在读取论文…');
@@ -718,7 +727,11 @@
     state.profile = me.profile || {};
     state.advisors = me.advisors || [];
     state.capabilities = me.capabilities || {};
-    if (state.profile.admin) state.scope = 'all';
+    const target = new URLSearchParams(window.location.search).get('view');
+    if (target === 'students' && state.profile.teacher) state.scope = 'students';
+    else if (target === 'review' && state.capabilities.review) state.scope = 'review';
+    else if (target === 'mine' && state.profile.student) state.scope = 'mine';
+    else if (state.profile.admin) state.scope = 'all';
     else if (state.profile.teacher && state.capabilities.create !== true) state.scope = 'review';
   }
 
@@ -729,6 +742,13 @@
     state.loading = true; state.error = '';
     render();
     try {
+      if (scope === 'students') {
+        state.students = null;
+        const me = await api('/me');
+        if (request !== listSequence || state.scope !== scope) return false;
+        state.students = me.profile?.teacher && Array.isArray(me.students) ? me.students : null;
+        return true;
+      }
       const all = []; let cursor = ''; let pages = 0;
       do {
         const params = ['scope=' + encodeURIComponent(scope), 'limit=100'];

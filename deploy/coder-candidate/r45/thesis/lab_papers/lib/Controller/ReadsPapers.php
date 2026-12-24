@@ -357,7 +357,16 @@ trait ReadsPapers
             'admin' => !empty($p['admin']),
             'active' => $active,
         ];
-        return $this->ok(['profile' => $p, 'advisors' => $advisors, 'capabilities' => $cap]);
+        $view = ['profile' => $p, 'advisors' => $advisors, 'capabilities' => $cap];
+        if ($active && $cap['teacher']) {
+            try {
+                $view['students'] = $this->directory()->myStudents();
+            } catch (\Throwable) {
+                // A temporary directory failure must not look like an empty roster.
+                $view['students'] = null;
+            }
+        }
+        return $this->ok($view);
     }
 
     #[NoAdminRequired]

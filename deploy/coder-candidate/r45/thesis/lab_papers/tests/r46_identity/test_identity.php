@@ -77,13 +77,17 @@ ok(count($audit) >= 4 && $audit[0]['actor'] === 'archive-admin', 'admin audit re
 
 // Multiple advisors, cross-advisor rejection, self-review and teacher scope.
 actor($session, $users, 's1');
+ok($dir->myStudents() === [], 'student has no teacher roster');
 $s1Advisors = $dir->advisors('s1');
 ok(count($s1Advisors) === 2 && $s1Advisors[0]['uid'] !== $s1Advisors[1]['uid'], 'multiple advisors visible to owner');
 actor($session, $users, 't1');
 ok($dir->canReview('t1', 's1', 't1') === true, 'assigned advisor can review');
 ok(count($dir->advisors('s1')) === 2, 'assigned teacher can resolve co-advisors');
+$names = $dir->myStudents();
+ok(count($names) === 3 && count(array_keys($names, '张伟', true)) === 2, 'current names only, preserve same-name students');
 actor($session, $users, 't3');
 ok($dir->advisors('s1') === [], 'unassigned teacher cannot list advisors');
+ok($dir->myStudents() === [], 'unbound teacher receives no student names');
 actor($session, $users, 't1');
 ok($dir->canReview('t1', 's1', 't2') === false, 'advisor argument must match actor');
 ok($dir->canReview('t3', 's1', 't3') === false, 'unassigned teacher rejected');
@@ -111,6 +115,7 @@ actor($session, $users, 'archive-admin');
 $dir->revoke('archive-admin', 's1', 't1', 'advisor changed');
 actor($session, $users, 't1');
 ok($dir->canReview('t1', 's1', 't1') === false, 'revoked session denied');
+ok(count($dir->myStudents()) === 2, 'revoked name removed in the same session');
 ok($dir->advisors('s1') === [], 'unrelated user cannot see advisors after revoke');
 actor($session, $users, 's1');
 ok(count($dir->advisors('s1')) === 1 && $dir->advisors('s1')[0]['uid'] === 't2', 'owner sees remaining advisor');
