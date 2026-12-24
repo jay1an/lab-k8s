@@ -44,6 +44,7 @@ type Controller struct {
 	PilotOwners []string
 	// A second, explicit scope. It does not enable training, exchange or backup.
 	ManagedStudents bool
+	WorkspaceWeb    bool
 	// SSDStorageClass is the admin-selected class rendered into new SSD
 	// PV/PVC objects. Empty keeps the legacy empty-class static volume.
 	SSDStorageClass string
@@ -277,7 +278,9 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 	if err != nil {
 		return status, err
 	}
-	for _, obj := range project.UserObjects(ds, projected) {
+	objects := project.UserObjects(ds, projected)
+	objects = append(objects, project.PublicWeb(projected, c.WorkspaceWeb))
+	for _, obj := range objects {
 		if obj.Resource == project.NamespaceResource {
 			preserveProjectionTime(namespace, obj.Body, ds.GeneratedAt)
 		}

@@ -106,6 +106,10 @@ type config struct {
 
 func run() error {
 	cfg := parseFlags()
+	workspaceWeb := os.Getenv("LAB_RUNTIME_WORKSPACE_WEB")
+	if workspaceWeb != "" && workspaceWeb != "true" && workspaceWeb != "false" {
+		return errors.New("LAB_RUNTIME_WORKSPACE_WEB must be true or false")
+	}
 	managedStudents := os.Getenv("LAB_RUNTIME_MANAGED_STUDENTS")
 	if managedStudents != "" && managedStudents != "true" && managedStudents != "false" {
 		return errors.New("LAB_RUNTIME_MANAGED_STUDENTS must be true or false")
@@ -236,6 +240,7 @@ func run() error {
 		Logger:                 logger,
 		PilotOwners:            splitOwners(cfg.pilotOwners),
 		ManagedStudents:        managedStudents == "true",
+		WorkspaceWeb:           workspaceWeb == "true",
 		SSDStorageClass:        cfg.ssdStorageClass,
 		StoragePolicy:          storageClient,
 		WorkerID:               cfg.workerID,

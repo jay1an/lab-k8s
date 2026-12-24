@@ -7,6 +7,8 @@
 package project
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"net"
 	"strconv"
@@ -578,7 +580,6 @@ func networkPolicies(state *desired.State, user desired.User) []Object {
 // workspace for this owner, never an initialization or training Pod.
 func studentPackages(user desired.User) Object {
 	const name = "lab-runtime-python-index"
-	ns := desired.Namespace(user.UserID)
 	egress := []any{}
 	if user.Status == desired.StatusActive {
 		egress = append(egress, map[string]any{
@@ -589,6 +590,44 @@ func studentPackages(user desired.User) Object {
 			"ports": []any{map[string]any{"protocol": "TCP", "port": 8443}},
 		})
 	}
+	return workspaceEgress(user, name, egress)
+}
+
+// Exclude special IPv4 networks, including Pod/Service ranges, and the
+// lab's public VPN control host. The QA trial uses the same list.
+//
+//go:embed web_exceptions.json
+var webExceptionsJSON []byte
+
+var webExceptions = func() []string {
+	var ranges []string
+	if err := json.Unmarshal(webExceptionsJSON, &ranges); err != nil || len(ranges) == 0 {
+		panic("invalid embedded web exceptions")
+	}
+	return ranges
+}()
+
+// PublicWeb owns a separate policy so disabling outbound web never removes
+// DNS, Coder, package access or existing training policy. Always reconcile
+// an empty grant on suspension or shutdown to withdraw a previous grant.
+func PublicWeb(user desired.User, enabled bool) Object {
+	egress := []any{}
+	if enabled && user.Status == desired.StatusActive {
+		egress = append(egress, map[string]any{
+			"to": []any{map[string]any{"ipBlock": map[string]any{
+				"cidr": "0.0.0.0/0", "except": webExceptions,
+			}}},
+			"ports": []any{
+				map[string]any{"protocol": "TCP", "port": 80},
+				map[string]any{"protocol": "TCP", "port": 443},
+			},
+		})
+	}
+	return workspaceEgress(user, "lab-runtime-public-web", egress)
+}
+
+func workspaceEgress(user desired.User, name string, egress []any) Object {
+	ns := desired.Namespace(user.UserID)
 	return Object{
 		Resource: NetworkPolicyRes, Namespace: ns, Name: name,
 		Body: map[string]any{
