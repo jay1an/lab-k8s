@@ -14,6 +14,7 @@ import type { TrainingHistory, TrainingJob, TrainingCapabilities, TrainingSpec }
 import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
 import { studentSetup, type ProfileKey, type StudentSetup } from './studentSetup'
+import { creationResult, memberDirectory, type MemberDirectory, type MemberDraft, type CreatedMember } from './members'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
 import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
 import type {
@@ -105,6 +106,9 @@ export interface PortalApi {
   adminListGrants(params?: GrantListParams): Promise<GrantList>
   /** First phase has no forced-stop path; stop_running is intentionally not sent. */
   revokeGrant(id: string, reason: string, idempotencyKey: string): Promise<Grant>
+  adminMembers?(): Promise<MemberDirectory>
+  adminCreateMember?(draft: MemberDraft, password: string): Promise<CreatedMember>
+  adminResetMember?(target: CreatedMember, password: string): Promise<void>
   adminListUsers(params?: UserListParams): Promise<UserList>
   adminGetUser(coderUserId: string): Promise<AdminUser>
   adminUpdateUser(coderUserId: string, body: UpdateUser, idempotencyKey: string): Promise<AdminUser>
@@ -207,6 +211,7 @@ export class LiveApi implements PortalApi {
       extraHeaders?: Record<string, string>
       idempotencyKey?: string
       csrf?: boolean
+      sensitive?: boolean
       signal?: AbortSignal
     } = {},
   ): Promise<T> {
@@ -237,6 +242,7 @@ export class LiveApi implements PortalApi {
       response = await fetch(buildUrl(this.base, path, options.query), {
         method,
         credentials: 'include',
+        ...(options.sensitive && { mode: 'same-origin' as const, redirect: 'error' as const, cache: 'no-store' as const }),
         headers,
         body: options.rawBody !== undefined ? options.rawBody : options.body === undefined ? undefined : JSON.stringify(options.body),
         signal: options.signal,
@@ -389,6 +395,25 @@ export class LiveApi implements PortalApi {
       idempotencyKey,
       csrf: true,
     })
+  }
+
+  async adminMembers() {
+    return memberDirectory(await this.request('GET', '/admin/members'))
+  }
+
+  async adminCreateMember(draft: MemberDraft, password: string) {
+    const data = await this.request('POST', '/admin/members', {
+      body: { ...draft, password }, csrf: true, sensitive: true,
+    })
+    return creationResult(data, draft)
+  }
+
+  async adminResetMember(target: CreatedMember, password: string) {
+    const data = await this.request<{change_required: boolean}>('POST',
+      '/admin/members/' + encodeURIComponent(target.request_id) + '/password', {
+        body: { username: target.username, password }, csrf: true, sensitive: true,
+      })
+    if (data?.change_required !== true) throw new Error('无法确认密码重置结果。')
   }
 
   adminListUsers(params: UserListParams = {}): Promise<UserList> {

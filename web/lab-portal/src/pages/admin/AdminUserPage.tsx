@@ -13,6 +13,8 @@ import { copy } from '../../i18n/zh'
 import { ApiError } from '../../api/client'
 import { refreshPortalData } from '../../lib/refresh'
 import { StudentSetupPanel } from './StudentSetupPanel'
+import { MemberDialog, roles } from './MemberDialog'
+import { useMembers } from './useMembers'
 import '../overview.css'
 import '../setup.css'
 import './admin.css'
@@ -36,6 +38,10 @@ function Member({ userId }: {userId:string}) {
   // Display the confirmed server response while the subsequent GET is in flight.
   const user = update && state.data === update.source ? update.response : state.data
   const { reload } = state
+  const members = useMembers(reload)
+  const account = members.data?.items.find(item=>item.stage === 'linked' && item.coder_user_id === userId
+    && item.username === user?.subject.username)
+  const role = user?.subject.academic_role
   const firstDisk = user?.subject.status === 'active' && !user.subject.is_admin && user.subject.tier === 'basic' &&
     (user.home.status === 'NOT_CONFIGURED' || (user.home.status === 'PROVISIONING' && user.home.quota.hard_limit_bytes == null))
 
@@ -49,20 +55,25 @@ function Member({ userId }: {userId:string}) {
   return <div className="desk manage member-edit">
     <div className="member-nav">
       <Link className="setup-back" to="/admin/users"><ChevronLeft />{labels.usersTitle}</Link>
-      <button className="btn btn-ghost icon-button" disabled={state.loading} onClick={reload} aria-label="刷新成员"><RefreshCw /></button>
+      <button className="btn btn-ghost icon-button" disabled={state.loading} onClick={members.refresh} aria-label="刷新成员"><RefreshCw /></button>
     </div>
+    {members.dialogProps && <MemberDialog {...members.dialogProps}/>}
+    {members.notice && <Alert tone="success">{members.notice}</Alert>}
     {!user && state.loading && <Skeleton lines={6} />}
     {state.error ? <ErrorState error={state.error} onRetry={reload} /> : null}
     {user && <>
       <header className="member-title">
         <h1>{user.subject.display_name?.trim() || user.subject.username}</h1>
         <Pill tone={user.subject.status === 'active' ? 'success' : 'danger'}>{user.subject.status === 'active' ? labels.active : labels.suspended}</Pill>
+        {account && !user.subject.is_admin && user.subject.status==='active' &&
+          <button type="button" className="btn btn-secondary btn-small member-reset" disabled={!!state.error}
+            onClick={()=>members.open(account)}>重置密码</button>}
       </header>
       <details className="member-id">
-        <summary>@{user.subject.username} · {tierLabel(user.subject.tier)}</summary>
+        <summary>@{user.subject.username} · {role && roles[role]+' · '}{tierLabel(user.subject.tier)}</summary>
         <code>{userId}</code><CopyButton value={userId} />
       </details>
-      {firstDisk && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
+      {firstDisk && role !== 'teacher' && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
       <MemberDetails compact={firstDisk}>
         <UserEditor user={user} unavailable={!!state.error}
           onSaved={response=>{if(state.data)setUpdate({source:state.data,response})}} />

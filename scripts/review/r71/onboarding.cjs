@@ -57,6 +57,7 @@ async function pageFor(browser, test, admin, width, scheme) {
         '/me/storage-access': { datasets: false, models: false, exchange_bytes: 0 },
         '/training/capabilities': { enabled: false },
         ...(admin ? { [memberPath]: test.member,
+          '/admin/members': { enabled: false, items: [], profiles: [] },
           [memberPath + '/onboarding']: test.stage === 'available'
             ? { stage: 'available', options } : { stage: test.stage, profile: 'research' } } : {}),
       }

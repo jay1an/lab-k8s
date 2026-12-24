@@ -19,6 +19,8 @@ const events:Record<string,string> = {
   'reservation.expire':'预留到期','reservation.release.never_created':'释放未启动工作区的预留',
   'user.tier.update':'变更成员等级', 'user.budget.update':'变更额度','user.gpu_limit.update':'变更显卡额度',
   'user.status.update':'变更账号状态', 'user.admin.grant':'授予管理权限','user.admin.revoke':'撤销管理权限',
+  'member.create':'创建账号', 'member.link':'首次登录门户',
+  'member.password.request':'申请重置密码', 'member.password.reset':'重置成员密码',
   'home.provision.request':'配置个人盘','home.provision.ready':'个人盘就绪', 'home.provision.fail':'个人盘配置失败',
   'home.retry':'重试个人盘配置', 'home.resize.request':'调整个人盘容量',
   'home.migration.begin':'开始迁移个人盘','home.migration.switch':'切换个人盘','home.migration.abort':'终止个人盘迁移',
