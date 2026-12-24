@@ -6,7 +6,7 @@ const { base, folder, uid, cookies } = JSON.parse(fs.readFileSync(0, 'utf8'))
 
 async function run() {
   assert.equal(base, 'https://cloud.lab.apple1ab.site')
-  assert.match(folder, /^我的实验文件\/r73-check-[0-9a-f]{28}$/)
+  assert.match(folder, /^(?:我的实验文件\/r73|我的项目\/r76)-check-[0-9a-f]{28}$/)
   assert.match(uid, /^[0-9a-f]{64}$/)
   const profile = '/remote.php/dav/files/' + uid + '/' + folder + '/train.py'
   const browser = await chromium.launch({

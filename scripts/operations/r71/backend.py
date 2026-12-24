@@ -277,11 +277,13 @@ def expected_bindings(baseline, left, right):
 
 def require_legacy_dav():
     # Stop a rollback while any owner still depends on the new admission path.
-    for kind in ('deployments', 'pods'):
+    # Zero-replica history also participates in accounting. A legacy controller
+    # cannot attribute a template that contains the Home mount.
+    for kind in ('deployments', 'replicasets', 'pods'):
         for item in read(kind, '-A', '-l', 'app=lab-exchange-dav')['items']:
             spec = item['spec'] if kind == 'pods' else item['spec']['template']['spec']
             require(not spec.get('initContainers') and len(spec['volumes']) == 3,
-                    'restore Cloud views and DAV releases before reverting the controller')
+                    'disable Cloud views, restore DAV and retire inactive DAV history before downgrade')
 
 
 def run(action, target):

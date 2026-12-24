@@ -88,18 +88,18 @@ def home(vol, owner):
     return claim, handle
 
 
-def candidate(original, binding):
+def candidate(original, binding, layout=LAYOUT):
     claim, handle = binding
     result = copy.deepcopy(original)
     pod = result['template']['spec']
     app, = pod['containers']
     require(len(pod['volumes']) == len(app['volumeMounts']) == 3 and 'initContainers' not in pod
             and 'command' not in app and len(app['args']) == 8, 'unexpected base')
-    pod['initContainers'] = [LAYOUT['init']]
-    pod['volumes'].extend(LAYOUT['volumes'])
+    pod['initContainers'] = [layout['init']]
+    pod['volumes'].extend(layout['volumes'])
     pod['volumes'].append({'name': 'personal', 'persistentVolumeClaim': {'claimName': claim}})
-    app['volumeMounts'].extend(LAYOUT['mounts'])
-    app['command'] = LAYOUT['command']
+    app['volumeMounts'].extend(layout['mounts'])
+    app['command'] = layout['command']
     app['args'].append('--home-source=' + handle)
     return result
 

@@ -14,7 +14,7 @@ R73_TEMPLATES = {
 R73_CATALOG = 'workspace-images-10ccaacee2c5'
 TEMPLATES = R73_TEMPLATES
 CATALOG = R73_CATALOG
-CLOUD_EXCHANGE = "222dc4f2c5e7348ee4b3ff58e30d6a6d88cb50f2"
+CLOUD_EXCHANGE = "7e2af1908f490abdd9de52a22769c07cd7b3d78d"
 CLOUD_PICKER = '1da2813e03c03cd0555ae26ee4d577e044aa556a'
 CLOUD_PAPER_UI = 'bb10a827977e808ea7fc9e31006a8b11e03fc3c0'
 CLOUD_PAPER_LIB = '280825b5f016775c1a6fceb8c2a7eb29454381be'
@@ -67,15 +67,17 @@ class State:
     @property
     def daily_homes(self):
         return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER,
-                                   DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER, PERSONAL_CONTROLLER)
+                                   DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER,
+                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER)
 
     @property
     def dav_burst(self):
-        return self.controller in (DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER, PERSONAL_CONTROLLER)
+        return self.controller in (DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER,
+                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER)
 
     @property
     def personal_views(self):
-        return self.controller == PERSONAL_CONTROLLER
+        return self.controller in (PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -113,8 +115,11 @@ HISTORY_CONTROLLER = Version('478c68550817cc3d46e994a00f3d358ec4345489',
 PILOT_CONTROLLER = Version('9032eb1ee3d51e58af1a17bcf41876dca37a5490',
                               'e38ba9e70dd732d54917456d568d19e56ce72d923436e7d2d63157ac6da48fc4')
 
-PERSONAL_CONTROLLER = Version('677559673422e10c8618c3b98f608bf11421ddd5',
-                              '6f9522d58c6c469cb413a91be8162908dee225715e656298e5d452efc1ef75b2')
+PERSONAL_INITIAL_CONTROLLER = Version('677559673422e10c8618c3b98f608bf11421ddd5',
+                                      '6f9522d58c6c469cb413a91be8162908dee225715e656298e5d452efc1ef75b2')
+
+PERSONAL_CONTROLLER = Version('912becd1458c016ca17d1df2e8e0cfb97ee302d8',
+                              'a0ea0e2da31670537f4f5203f4185e14efebd9298a9333d0b6a50431055761fd')
 
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
@@ -143,6 +148,7 @@ STATES = {
     'academic': State(HISTORY_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
     'academic-web-off': State(HISTORY_CONTROLLER, ACADEMIC_API, True, True, True),
     'personal-pilot': State(PILOT_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
+    'personal-initial': State(PERSONAL_INITIAL_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
     'personal': State(PERSONAL_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
     'personal-web-off': State(PERSONAL_CONTROLLER, ACADEMIC_API, True, True, True),
 }
@@ -158,7 +164,7 @@ PATHS = (
     ('gpu', 'web-off', 'web', 'dav', 'dav-web-off'),
     ('dav', 'academic-initial', 'academic', 'academic-web-off'),
     ('academic', 'personal', 'personal-web-off'),
-    ('personal-pilot', 'personal'),
+    ('personal-pilot', 'personal-initial', 'personal'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 
