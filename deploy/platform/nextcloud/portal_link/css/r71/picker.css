@@ -19,7 +19,15 @@
 }
 #lab-picker :is(header, footer, .pick-row) { justify-content: space-between; }
 #lab-picker h2 { padding: 0; margin: 0; font-size: 22px; font-weight: 600; line-height: 1.4; }
+#lab-picker .pick-drives { display:flex; gap:6px; margin-top:22px; flex-wrap:wrap; }
+#lab-picker .pick-drives button { min-height:36px; background:transparent; color:var(--muted); }
+#lab-picker .pick-drives button[aria-pressed="true"] {
+  color:var(--color-primary-element-light-text, var(--brand));
+  background:var(--color-primary-element-light, var(--hover));
+  font-weight:600;
+}
 #lab-picker .pick-tools { margin-top: 24px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+#lab-picker .pick-drives + .pick-tools { margin-top:8px; }
 #lab-picker nav { flex: 1; flex-wrap: wrap; min-width: 0; gap: 4px; color: var(--muted); }
 #lab-picker :is(input, button, a) {
   background: var(--hover); color: inherit; margin: 0; min-width: 0; max-width: 100%; min-height: 40px;

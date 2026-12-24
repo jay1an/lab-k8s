@@ -9,13 +9,13 @@ use OCP\Files\NotFoundException;
 use OCP\IConfig;
 
 /**
- * Resolve the signed-in user's scoped Exchange DAV mount. An ordinary
- * directory or share named 我的实验文件 must not be treated as a training disk.
+ * Only the signed-in user's provisioned drives qualify as training sources.
+ * An ordinary folder or a share with the same name does not qualify.
  * Never open file bodies, other users' directories or the mount credentials.
  */
 final class ExperimentFolders {
     private const PAGE_SIZE = 80;
-    private const MOUNT = '我的实验文件';
+    private const MOUNTS = ['exchange' => '我的实验文件', 'projects' => '我的项目'];
 
     public function __construct(private IRootFolder $root, private IConfig $config) {}
 
@@ -60,17 +60,50 @@ final class ExperimentFolders {
         return $parts;
     }
 
-    public function browse(string $uid, string $purpose, string $path, string $query, int $offset): array {
+    private function mount(string $uid, string $drive): Folder {
+        $label = self::MOUNTS[$drive] ?? throw new \InvalidArgumentException();
+        $dir = $this->root->getUserFolder($uid)->get($label);
+        if (!$dir instanceof Folder || !$dir->isReadable()) {
+            throw new NotFoundException();
+        }
+        $storage = $dir->getStorage();
+        $personal = $storage->instanceOfStorage(\OCA\LabExchangeDav\Storage\PersonalDAV::class);
+        if ($drive === 'projects') {
+            $mount = $dir->getMountPoint();
+            if (!$personal || $mount->getMountProvider() !== \OCA\LabExchangeDav\Mount\PersonalProvider::class
+                || $mount->getMountPoint() !== '/' . $uid . '/files/' . $label . '/') {
+                throw new NotFoundException();
+            }
+        } elseif ($personal || !$storage->instanceOfStorage(\OCA\LabExchangeDav\Storage\ExchangeDAV::class)) {
+            throw new NotFoundException();
+        }
+        return $dir;
+    }
+
+    public function hasProjects(string $uid): bool {
+        try {
+            $this->owner($uid);
+            $this->mount($uid, 'projects');
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public function browse(string $uid, string $purpose, string $path, string $query,
+                           int $offset, string $drive = 'exchange'): array {
         if (!in_array($purpose, ['input', 'project'], true) || $offset < 0 || strlen($query) > 320) {
             throw new \InvalidArgumentException();
         }
         $parts = self::pathParts($path);
-        $owner = $this->owner($uid);
-        $dir = $this->root->getUserFolder($uid)->get(self::MOUNT);
-        if (!$dir instanceof Folder || !$dir->isReadable()
-            || !$dir->getStorage()->instanceOfStorage(\OCA\LabExchangeDav\Storage\ExchangeDAV::class)) {
-            throw new NotFoundException();
+        // The portal translates a project selection to projects/<path> on Home.
+        // Account for that component in the same API limits as a typed path.
+        $prefix = $drive === 'projects' ? 'projects/' : '';
+        if ($path !== '' && $prefix !== '') {
+            self::pathParts($prefix . $path);
         }
+        $owner = $this->owner($uid);
+        $dir = $this->mount($uid, $drive);
         $storage = $dir->getStorage()->getId();
         foreach ($parts as $part) {
             $dir = $dir->get($part);
@@ -88,8 +121,9 @@ final class ExperimentFolders {
                 continue;
             }
             if ($child instanceof Folder) {
-                if (count($parts) >= 12 || ($path === '' && strcasecmp($name, 'LabRuns') === 0)
-                    || strlen(ltrim($path . '/' . $name, '/')) > 384) {
+                if (count($parts) >= ($prefix === '' ? 12 : 11)
+                    || ($path === '' && strcasecmp($name, 'LabRuns') === 0)
+                    || strlen($prefix . ltrim($path . '/' . $name, '/')) > 384) {
                     continue;
                 }
                 $type = 'folder';
@@ -109,6 +143,7 @@ final class ExperimentFolders {
         $suggested = in_array('train.py', $scripts, true) ? 'train.py' : (count($scripts) === 1 ? $scripts[0] : '');
         return [
             'owner' => $owner,
+            'drive' => $drive,
             'items' => array_slice($items, $offset, self::PAGE_SIZE),
             'more' => count($items) > $offset + self::PAGE_SIZE,
             'script' => $suggested,

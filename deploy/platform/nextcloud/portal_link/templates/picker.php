@@ -2,12 +2,19 @@
 script('portal_link', 'r71/picker');
 style('portal_link', 'r71/picker');
 ?>
-<div id="lab-picker" data-purpose="<?php p($_['purpose']); ?>" data-ticket="<?php p($_['ticket']); ?>">
+<div id="lab-picker" data-purpose="<?php p($_['purpose']); ?>" data-ticket="<?php p($_['ticket']); ?>"
+     data-drive="<?php p($_['drive'] ?? 'exchange'); ?>">
   <div class="pick-body">
     <header>
       <h2><?php p($_['purpose'] === 'project' ? '选择训练项目' : '选择数据目录'); ?></h2>
       <button type="button" id="pick-cancel">取消</button>
     </header>
+    <?php if ($_['projects'] ?? false): ?>
+      <div class="pick-drives" role="group" aria-label="文件位置">
+        <button type="button" data-drive="projects">我的项目</button>
+        <button type="button" data-drive="exchange">我的实验文件</button>
+      </div>
+    <?php endif; ?>
     <div class="pick-tools">
       <nav id="pick-path" aria-label="文件夹路径"></nav>
       <button type="button" id="pick-reload" aria-label="刷新目录" title="刷新目录">

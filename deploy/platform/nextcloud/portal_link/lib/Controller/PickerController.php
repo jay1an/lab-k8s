@@ -26,10 +26,16 @@ final class PickerController extends Controller {
     /** Only the shell is a GET. All directory reads use the user's Nextcloud CSRF protection. */
     #[NoAdminRequired]
     #[NoCSRFRequired]
-    public function page(string $purpose, string $ticket): TemplateResponse {
+    public function page(string $purpose, string $ticket, string $drive = ''): TemplateResponse {
         $valid = in_array($purpose, ['project', 'input'], true)
             && preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $ticket);
+        // Older portal tabs only understand paths relative to /exchange.
+        $uid = $this->session->getUser()?->getUID();
+        $projects = $valid && $uid !== null && in_array($drive, ['projects', 'exchange'], true)
+            && $this->folders->hasProjects($uid);
         $page = new TemplateResponse('portal_link', 'picker', [
+            'projects' => $projects,
+            'drive' => $projects ? $drive : 'exchange',
             'purpose' => $valid ? $purpose : '',
             'ticket' => $valid ? $ticket : '',
         ], 'user');
@@ -38,14 +44,15 @@ final class PickerController extends Controller {
     }
 
     #[NoAdminRequired]
-    public function listFolder(string $purpose, string $path = '', string $query = '', int $offset = 0): JSONResponse {
+    public function listFolder(string $purpose, string $path = '', string $query = '',
+                               int $offset = 0, string $drive = 'exchange'): JSONResponse {
         $headers = ['Cache-Control' => 'private, no-store'];
         $user = $this->session->getUser();
         if ($user === null) {
             return new JSONResponse([], 401, $headers);
         }
         try {
-            $page = $this->folders->browse($user->getUID(), $purpose, $path, $query, $offset);
+            $page = $this->folders->browse($user->getUID(), $purpose, $path, $query, $offset, $drive);
             return new JSONResponse($page, 200, $headers);
         } catch (\InvalidArgumentException) {
             return new JSONResponse([], 400, $headers);

@@ -23,13 +23,25 @@ namespace {
         public function isReadable(): bool { return true; }
         public function getStorage(): self { return $this; }
         public function instanceOfStorage(string $type): bool {
-            return $this->disk === 'mine' && $type === \OCA\LabExchangeDav\Storage\ExchangeDAV::class;
+            return (in_array($this->disk, ['mine', 'projects', 'invalid'], true)
+                    && $type === \OCA\LabExchangeDav\Storage\ExchangeDAV::class)
+                || (in_array($this->disk, ['projects', 'invalid'], true)
+                    && $type === \OCA\LabExchangeDav\Storage\PersonalDAV::class);
         }
         public function getId(): string { return $this->disk; }
     }
 
     class Folder extends File implements OCP\Files\Folder {
         public array $items = [];
+        public function getMountPoint(): object {
+            return new class($this->disk === 'projects') {
+                public function __construct(private bool $managed) {}
+                public function getMountProvider(): string {
+                    return $this->managed ? \OCA\LabExchangeDav\Mount\PersonalProvider::class : 'unrelated';
+                }
+                public function getMountPoint(): string { return '/alice/files/我的项目/'; }
+            };
+        }
         public function add(File $child): void { $this->items[$child->getName()] = $child; }
         public function get(string $name): File { return $this->items[$name] ?? throw new NotFoundException(); }
         public function getDirectoryListing(): array { return $this->items; }
@@ -76,6 +88,31 @@ namespace {
     foreach ([fn() => $view('project','foreign'), fn() => $api->browse('bob','project','','',0)] as $read) {
         try { $read(); check(false); } catch (NotFoundException) {}
     }
+    check(!$api->hasProjects('alice') && !$api->hasProjects('bob'));
+    $root->home->add($projects = new Folder('我的项目', 'invalid'));
+    check(!$api->hasProjects('alice'));
+    $projects->disk = 'projects';
+    check($api->hasProjects('alice'));
+    $projects->add($sample = new Folder('回归 模型', 'projects'));
+    $projects->add(new Folder('nested-share', 'other'));
+    $sample->add(new File('train.py','projects'));
+    $sample->add(new File('other.py','mine'));
+    $sample->add(new File('requirements.txt','projects'));
+    $sample->add(new Folder('训练集','projects'));
+    $home = fn($path) => $api->browse('alice', 'project', $path, '', 0, 'projects');
+    check($home('')['items'] === [['name'=>'回归 模型','type'=>'folder']]);
+    $result = $home('回归 模型');
+    check($result['owner'] === OWNER && $result['drive'] === 'projects'
+        && $result['requirements'] && $result['script'] === 'train.py' && count($result['items']) === 2);
+    check($top['drive'] === 'exchange');
+    foreach (['other', 'runs', '../projects', ''] as $source) {
+        try { $api->browse('alice', 'input', '', '', 0, $source); check(false); } catch (InvalidArgumentException) {}
+    }
+    foreach ([str_repeat('a/', 11).'b', str_repeat('a', 158).'/'.str_repeat('b', 158).'/'.str_repeat('c', 64)] as $path) {
+        try { $home($path); check(false); } catch (InvalidArgumentException) {}
+    }
+    $files->disk = 'projects';
+    try { $view('input',''); check(false); } catch (NotFoundException) {}
     $files->disk = 'not a DAV mount';
     try { $view('input',''); check(false); } catch (NotFoundException) {}
     echo "PASS per-user mount, child folders, script hints, pagination and path validation\n";

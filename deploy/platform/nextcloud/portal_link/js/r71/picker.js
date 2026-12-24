@@ -12,6 +12,9 @@
     const select = get('select')
     const more = get('more')
     const project = purpose === 'project'
+    const titles = { projects: '我的项目', exchange: '我的实验文件' }
+    const drives = root.querySelectorAll('.pick-drives button')
+    let drive = root.dataset.drive === 'projects' && drives.length ? 'projects' : 'exchange'
     let path = ''
     let count = 0
     let page
@@ -34,6 +37,7 @@
       if (folder) {
         if (!page || active) return
         Object.assign(response, { owner: page.owner, path: folder, script, requirements: page.requirements })
+        if (drive === 'projects') response.source = drive
       }
       const result = encodeURIComponent(JSON.stringify(response))
       location.replace('https://coder.lab.apple1ab.site/lab/training/new#picked=' + result)
@@ -43,13 +47,15 @@
       const bar = get('path')
       const parts = path ? path.split('/') : []
       const go = index => load(parts.slice(0, index).join('/'))
-      bar.replaceChildren(button('我的实验文件', () => go(0)))
+      list.setAttribute('aria-label', titles[drive])
+      drives.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.drive === drive)))
+      bar.replaceChildren(button(titles[drive], () => go(0)))
       parts.forEach((part, i) => {
         bar.append(' / ', button(part, () => go(i + 1)))
       })
       bar.lastElementChild.setAttribute('aria-current', 'page')
       get('files').href = OC.generateUrl('/apps/files/files') + '?dir=' +
-        encodeURIComponent('/我的实验文件' + (path ? '/' + path : ''))
+        encodeURIComponent('/' + titles[drive] + (path ? '/' + path : ''))
     }
 
     function row(item) {
@@ -111,13 +117,14 @@
         const response = await fetch(OC.generateUrl('/apps/portal_link/pick/list'), {
           method: 'POST', cache: 'no-store', redirect: 'error', credentials: 'same-origin',
           headers: {requesttoken: document.head.dataset.requesttoken || OC.requestToken, 'X-Requested-With': 'XMLHttpRequest'},
-          body: new URLSearchParams({ purpose, path, query: search.value.trim(), offset: String(count) }),
+          body: new URLSearchParams({ purpose, path, drive, query: search.value.trim(), offset: String(count) }),
           signal: request.signal,
         })
         if (!response.ok) throw response.status
         const result = await response.json()
         if (active !== request) return
-        if (append && result.owner !== page?.owner) throw 409
+        // An older server can only serve the exchange drive.
+        if ((result.drive ?? 'exchange') !== drive || (append && result.owner !== page?.owner)) throw 409
         page = result
         count += result.items.length
         list.append(...result.items.map(row))
@@ -125,7 +132,7 @@
         select.disabled = !path
         select.textContent = project ? '选择此项目' : '选择此目录'
         state.textContent = count === 0 ? (search.value.trim() ? '没有匹配的文件夹或脚本' : !path
-          ? '先在“我的实验文件”里上传一个文件夹。' : project ? '这里没有可选的 Python 脚本。' : '这里没有下一级文件夹。')
+          ? '先在“' + titles[drive] + '”里上传一个文件夹。' : project ? '这里没有可选的 Python 脚本。' : '这里没有下一级文件夹。')
           : project && result.script ? '将使用 ' + result.script + '，也可以选择其他脚本。' : ''
       } catch (error) {
         if (active !== request) return
@@ -148,6 +155,18 @@
       get('cancel').onclick = () => window.close()
       return
     }
+    const previous = new Map()
+    drives.forEach(tab => {
+      tab.onclick = () => {
+        const next = tab.dataset.drive
+        if (drive === next || !Object.hasOwn(titles, next)) return
+        previous.set(drive, path)
+        drive = next
+        search.value = ''
+        root.scrollTop = 0
+        load(previous.get(drive) || '')
+      }
+    })
     get('cancel').onclick = () => finish()
     get('reload').onclick = () => load(path)
     select.onclick = () => finish(path, project ? page?.script : '')
