@@ -1,15 +1,17 @@
-// One designated QA account, one extra card request, one short task. No workspace or admin writes.
+// One designated QA account, one temporary grant, one short task. No workspace or admin writes.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const input = require('node:readline').createInterface({input:process.stdin})[Symbol.asyncIterator]()
 const root = path.resolve(__dirname,'../../..')
 const load = require('node:module').createRequire(root+'/target/sso-browser.VJsZ5H3b/package.json')
 const {chromium} = load('playwright-core'), chrome = load('@sparticuz/chromium')
 const host = 'https://coder.lab.apple1ab.site', base = host+'/lab/', api = host+'/api/v2/lab/platform'
-const exchange = process.argv[2] === '--exchange'
+const ddp = process.argv[2] === '--ddp'
+const exchange = ddp || process.argv[2] === '--exchange'
+const requestPath = 'requests/new?pool=gpu-standard&for=training&hours=2' + (ddp ? '&cards=2' : '')
 const picker = exchange && require('../r71/picker.cjs')
 const capacity = exchange || process.argv[2] === '--capacity'
 const nested = capacity || process.argv[2] === '--project-input'
-const folder = root+(exchange?'/target/r71':capacity?'/target/r70':nested?'/target/r69':'/target/r68'), label = '新建 GPU 任务'
+const folder = root+(ddp?'/target/r72':exchange?'/target/r71':capacity?'/target/r70':nested?'/target/r69':'/target/r68'), label = '新建 GPU 任务'
 let step = 'initial'
 const id = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const read = async () => JSON.parse((await input.next()).value)
@@ -46,7 +48,7 @@ async function accept() {
         if(pickerOnly && u.pathname!=='/api/v2/authcheck')return route.abort()
         if(u.href===api+'/requests' && !requested && !approved) {
           assert.deepEqual(r.postDataJSON(), {pool:'gpu-standard',duration_seconds:3600,reason:why,
-            gpu_tier:'standard',gpu_scope:'tier_extra',gpu_count:1})
+            gpu_tier:'standard',gpu_scope:'tier_extra',gpu_count:ddp ? 2 : 1})
           requested = true
         } else if(u.href===api+'/training/jobs' && approved && !submitted){
           assert.deepEqual(r.postDataJSON(),spec)
@@ -75,7 +77,21 @@ async function accept() {
     if(exchange) {
       step='Cloud project and input'
       await picker.choose({ctx,form,project,proof,view,spec})
+      if(ddp){
+        step='distributed selection'
+        await field(form, '显卡型号').selectOption('tesla-t4-16gb')
+        await button(form,'2 张').click()
+        await field(form, '多卡启动方式').selectOption('torchrun')
+        assert.equal(await button(form,'2 张').getAttribute('aria-pressed'),'true')
+        await form.getByText(/PyTorch 2.7.1 · CUDA 12.8/).first().waitFor()
+        await view(form,'ddp')
+      }
       if(pickerOnly)return
+    }
+    if(await form.getByRole('group',{name:'显卡数量'}).count()){
+      Object.assign(spec, {gpu_count: ddp ? 2 : 1, gpu_tier:'standard', environment:'pytorch-2.7.1-cu128',
+                          launcher: ddp ? 'torchrun' : 'python'})
+      if(ddp) spec.gpu_type_id='tesla-t4-16gb'
     }
     assert.equal(await projectField.inputValue(),project)
     if(nested && !exchange) {
@@ -91,8 +107,8 @@ async function accept() {
     let row = request
     if(!request) {
       step='request tab'
-      const apply = link(form,'申请 GPU')
-      assert.equal(await apply.getAttribute('href'),'/lab/requests/new?pool=gpu-standard&for=training&hours=2')
+      const apply = link(form,ddp ? '申请额外 2 张 GPU' : '申请 GPU')
+      assert.equal(await apply.getAttribute('href'),'/lab/'+requestPath)
       const [req]=await Promise.all([ctx.waitForEvent('page'),apply.click()])
       const hours=field(req,'授权时长（小时）')
       assert.equal(await hours.inputValue(),'2')
@@ -115,7 +131,7 @@ async function accept() {
       await button(req,'刷新申请').waitFor()
       assert.equal(await link(req,label).count(),0)
       const duplicate=await ctx.newPage()
-      await duplicate.goto(base+'requests/new?pool=gpu-standard&for=training&hours=2')
+      await duplicate.goto(base+requestPath)
       await duplicate.getByText('该资源池已有待审批申请').waitFor()
       assert.equal(await button(duplicate,'提交申请').count(),0)
       assert.equal(await link(duplicate,'查看申请').getAttribute('href'),'/lab/requests/'+row)
@@ -158,6 +174,12 @@ async function accept() {
     assert(await form.getByRole('checkbox',{name:/requirements/}).isChecked())
     assert.equal(await field(form,'最长运行时间（分钟）').inputValue(),'5')
     console.log('PASS ready with project, argument list, input, requirements and time retained')
+    if(ddp){
+      assert.equal(await field(form,'显卡型号').inputValue(),'tesla-t4-16gb')
+      assert.equal(await button(form,'2 张').getAttribute('aria-pressed'),'true')
+      assert.equal(await field(form,'多卡启动方式').inputValue(),'torchrun')
+      await view(form,'ddp-approved')
+    }
     step='submit once'
     const [created]=await Promise.all([form.waitForResponse(r=>r.url()===api+'/training/jobs'&&r.request().method()==='POST'),
       button(form,'提交任务').click()])

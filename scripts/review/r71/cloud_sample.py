@@ -53,11 +53,11 @@ def with_browser(t, launch):
     visit(t, send)
 
 
-def sample(t, *, cleanup=False):
+def sample(t, *, cleanup=False, script=None):
     state, check = t.g.state, t.require
     check(not state.get('cloud_removed'), 'previous sample closed')
     contents = {
-        'train.py': t.entrypoint(True).encode(),
+        'train.py': (t.entrypoint(True) if script is None else script).encode(),
         'requirements.txt': b'boltons==24.0.0\n',
         t.relative_sample + '/proof.txt': state['proof'].encode(),
     }

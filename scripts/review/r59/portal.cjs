@@ -7,6 +7,8 @@ const student={home:'',work:'workspaces',new:'workspaces/new',env:'environments'
 const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
+const distributed = require('../r72/portal.cjs')
+if(user==='qa')distributed.register(routes,pages)
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
 if(user==='qa'&&pages?.includes('setupreturn'))routes.setupreturn='workspaces/new?pool=gpu-standard'
@@ -68,6 +70,8 @@ async function run(){
         if(!upstream) {
           const title=await page.locator('main h1').first().innerText()
           if(!title.trim()||/不存在|无权|权限不足|无法访问|访问受限|加载失败/.test(title))failures.push(key+' route unavailable')
+          if(key==='ddpform')await distributed.configure(page)
+          if(key==='ddpresult')await distributed.checkResult(page)
           if(key==='home'){
             assert.equal(title,'总览')
             await page.locator('main .desk-grid').waitFor()
@@ -411,6 +415,7 @@ async function run(){
         console.log(user,key,width,'overflow',metrics[0],'height',metrics[1],'chars',metrics[2],metrics[3].join(','))
         if(!no_screens)await page.screenshot({path:path.join(folder,key+'-'+width+'.png'),fullPage:!viewport,animations:'disabled'})
         if(!upstream&&metrics[0]>1)failures.push(key+' page overflow '+width)
+        if(key==='ddpresult')await distributed.replay(page)
         if(key==='home'&&width<=500) {
           await page.getByRole('button',{name:'打开导航'}).click()
           const drawer=page.getByRole('dialog',{name:'导航'})

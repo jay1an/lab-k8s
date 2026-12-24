@@ -244,7 +244,7 @@ def revoke(op):
     g.save(revoked=True)
 
 
-def cleanup_cpu(s,verified_mode,*,nested=False,exchange=False):
+def cleanup_cpu(s,verified_mode,*,nested=False,exchange=False,expected_entrypoint=None):
     state=g.state
     require(verified_mode in ('ok','hold'),'expected successful training mode')
     require(state.get('wid') and state.get('tasks') and not state.get('pending'),'incomplete trial')
@@ -264,7 +264,7 @@ import shutil
 project=Path({g.name!r})
 inputs=Path({trial_input(nested)!r})
 proof={g.state['proof']!r}
-script={hashlib.sha256(entrypoint(nested).encode()).hexdigest()!r}
+script={hashlib.sha256((entrypoint(nested) if expected_entrypoint is None else expected_entrypoint).encode()).hexdigest()!r}
 extra={repr({relative_sample}) if nested else 'set()'}
 def check_dir(p):
     assert p.is_dir() and not p.is_symlink()

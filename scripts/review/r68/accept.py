@@ -12,10 +12,15 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
-EXCHANGE = sys.argv[1:2] == ['--exchange']
+DDP = sys.argv[1:2] == ['--ddp']
+CARDS = 2 if DDP else 1
+EXCHANGE = DDP or sys.argv[1:2] == ['--exchange']
+if DDP:
+    sys.path.insert(0, str(ROOT / 'scripts/review/r72'))
+    import ddp_trial
 CAPACITY = EXCHANGE or sys.argv[1:2] == ['--capacity']
 NESTED = CAPACITY or sys.argv[1:2] == ['--project-input']
-OUT = ROOT / ('target/r71' if EXCHANGE else 'target/r70' if CAPACITY else 'target/r69' if NESTED else 'target/r68')
+OUT = ROOT / ('target/r72' if DDP else 'target/r71' if EXCHANGE else 'target/r70' if CAPACITY else 'target/r69' if NESTED else 'target/r68')
 if EXCHANGE:
     sys.path.insert(0, str(ROOT / 'scripts/operations/r71'))
     from versions import TEMPLATES
@@ -55,6 +60,10 @@ def free_cards(s):
     return tier['available']
 
 
+def trial_project():
+    return ddp_trial.project(t.relative_sample) if DDP else None
+
+
 def prepare(s):
     state = g.state
     user = identity(s)
@@ -64,10 +73,13 @@ def prepare(s):
         check(not any(row['state'] in ('ACTIVE', 'SCHEDULED') for row in user['grants']), 'QA grant in use')
         check(not api(s, P + '/requests?status=PENDING&limit=12')['items'], 'pending request')
         check(not os.path.lexists(OUT / 'done'), 'already closed')
-        g.save(available=free_cards(s), why='单卡图像模型训练验收 ' + g.name)
+        if DDP:
+            profile, = api(s, P + '/training/capabilities')['profiles']
+            check(profile['available'] == 4 and profile['max_free_on_node'] == 2, 'wait for idle T4 pair')
+        g.save(available=free_cards(s), why=('双卡分布式训练验收 ' if DDP else '单卡图像模型训练验收 ') + g.name)
     if EXCHANGE:
         check(api(s, P + '/training/capabilities')['exchange'], 'exchange admission closed')
-        cloud_sample.sample(t)
+        cloud_sample.sample(t, script=trial_project())
         return
     t.setup_cpu(s)
     t.install(s, nested=NESTED)
@@ -81,7 +93,7 @@ def own_request(s, key):
     row = api(s, P + '/requests/' + str(uuid.UUID(key)))
     check(row['subject_id'] == QA and row['id'] == key and row['reason'] == g.state['why'] and
           row['pool'] == 'gpu-standard' and row['gpu_scope'] == 'tier_extra' and
-          row['spec']['gpu_standard'] == 1 and not row['spec']['gpu_premium'] and
+          row['spec']['gpu_standard'] == CARDS and not row['spec']['gpu_premium'] and
           row['duration_seconds'] == 3600 and not row.get('workspace_id'), 'unexpected request')
     return row
 
@@ -92,7 +104,7 @@ def own_grant(s):
     user = identity(s)
     grant, = [r for r in user['grants'] if r['id'] == request['grant_id'] and r['request_id'] == request['id']]
     check(grant['subject_id'] == QA and not grant.get('workspace_id') and grant['spec']['gpu_scope'] == 'tier_extra' and
-          grant['spec']['max_spec']['gpu_standard'] == 1 and grant['id'] == g.state.get('grant', grant['id']),
+          grant['spec']['max_spec']['gpu_standard'] == CARDS and grant['id'] == g.state.get('grant', grant['id']),
           'grant ownership')
     return grant
 
@@ -108,7 +120,7 @@ def approve(s):
             now = datetime.now(timezone.utc).replace(microsecond=0)
             res = g.post(admin, P + '/admin/requests/' + key + '/approve', dict(
                 valid_from=now.isoformat(), valid_until=(now + timedelta(hours=1)).isoformat(),
-                reason=g.state['why'], gpu_count=1))
+                reason=g.state['why'], gpu_count=CARDS))
             grant = res['grant']
             check(grant['subject_id'] == QA and grant['request_id'] == key, 'returned a different grant')
             g.save(grant=grant['id'])
@@ -116,12 +128,14 @@ def approve(s):
     check(grant['state'] == 'ACTIVE', 'grant inactive')
     g.save(grant=grant['id'])
     released(s)
-    print('PASS one additional card approved, no GPU consumed. Available', free_cards(s))
+    print('PASS approved cards', CARDS, 'no GPU consumed. Available', free_cards(s))
 
 
 def register(s, task):
     row = t.check(s, task)
     spec = row['spec']
+    if DDP:
+        ddp_trial.check_job(row, check)
     for name in ('project_source', 'input_source'):
         check(spec.get(name) == ('exchange' if EXCHANGE else None), 'wrong source drive')
     check(spec['script'] == 'train.py' and spec['args'] == ['ok', g.state['proof']] and
@@ -173,7 +187,7 @@ def browser(s, preview, *, picker_only=False, cloud_cookies=None):
                    preview=preview, request=state.get('request'), allowance=state.get('grant'))
     cmd = ['node', Path(__file__).with_name('request.cjs')]
     if EXCHANGE:
-        cmd.append('--exchange')
+        cmd.append('--ddp' if DDP else '--exchange')
     elif NESTED:
         cmd.append('--capacity' if CAPACITY else '--project-input')
     proc = sp.Popen(cmd, cwd=ROOT, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
@@ -250,7 +264,11 @@ def finish(s):
             if len(pods)==1:
                 pod=pods[0]
                 check(pod['metadata']['name'].startswith('lab-train-'+task+'-') and
-                      pod['spec']['containers'][0]['resources']['limits']['nvidia.com/gpu']=='1', 'unexpected Pod')
+                      pod['spec']['containers'][0]['resources']['limits']['nvidia.com/gpu']==str(CARDS), 'unexpected Pod')
+                if DDP:
+                    check(job['placement']['confirmed'] and pod['spec']['nodeName'] == job['placement']['node']
+                          and pod['spec']['containers'][0]['resources']['requests']['nvidia.com/gpu'] == '2',
+                          'pair on wrong node')
                 if NESTED:
                     mounts = {item['mountPath']: item for item in pod['spec']['containers'][0]['volumeMounts']}
                     for dest in ('/input', '/run/lab/project/' + t.relative_sample):
@@ -263,10 +281,12 @@ def finish(s):
                     print('PASS relative and /input use the same read-only subdirectory')
                 check(not workspace_pods(), 'workspace start')
                 g.save(card_checked=True)
-                print('PASS one T4 under temporary grant, CPU stopped, available',free_cards(s))
+                print('PASS T4 cards', CARDS, 'under temporary grant, CPU stopped, available',free_cards(s))
             return False
         job = t.wait(s, task, observe)
         check(job['status']=='succeeded' and 'R58_FINISHED ok' in job.get('log_tail',''), 'training did not succeed')
+        if DDP:
+            ddp_trial.check_job(job, check)
         if NESTED:
             check('R69_RELATIVE_PASS' in job.get('log_tail',''), 'relative path failed')
         for _ in range(55):
@@ -290,8 +310,8 @@ def finish(s):
             check(status == 'running', 'unexpected status')
         t.validate(s, t.check(s,task), 'ok')
     if EXCHANGE and not state.get('cloud_removed'):
-        cloud_sample.sample(t, cleanup=True)
-    t.cleanup_cpu(s,'ok',nested=NESTED,exchange=EXCHANGE)
+        cloud_sample.sample(t, cleanup=True, script=trial_project())
+    t.cleanup_cpu(s,'ok',nested=NESTED,exchange=EXCHANGE,expected_entrypoint=trial_project())
     if NESTED:
         print('PASS original proof intact, data mount point empty, no extra copies')
     check(not any(x['id']==state['wid'] for x in api(s,'/api/v2/workspaces?q=owner:me')['workspaces']), 'temporary workspace')
@@ -302,9 +322,10 @@ def finish(s):
     if CAPACITY:
         # Evaluate samples after cleanup so a capacity discrepancy never strands the grant.
         samples = state.get('capacity_samples', [])
-        check(state['available'] == available == 4 and state.get('card_checked') and [1,0,3] in samples
-              and all(v == [1,0,3] or v == [0,0,4] for v in samples), 'check capacity samples and activity')
-        print('PASS observed one charged card and three available, then all four released')
+        charged = [CARDS, 0, 4-CARDS]
+        check(state['available'] == available == 4 and state.get('card_checked') and charged in samples
+              and all(v == charged or v == [0,0,4] for v in samples), 'check capacity samples and activity')
+        print('PASS observed', CARDS, 'charged and', 4-CARDS, 'available, then all four released')
 
 
 def main():
