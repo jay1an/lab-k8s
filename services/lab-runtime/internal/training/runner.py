@@ -322,6 +322,28 @@ def verify(spec, contract, root='/run/lab'):
         os.close(run)
 
 
+def training_command(spec, env):
+    """Launch once unless the author explicitly requested one process per GPU."""
+    count = spec.get('gpu_count', 1)
+    launcher = spec.get('launcher', 'python')
+    if type(count) is not int or not 1 <= count <= 8:
+        raise Reject('bad_launch')
+    args = [spec['script'], *spec['args']]
+    if launcher == 'python':
+        return [sys.executable, '-u', '-B', *args]
+    if launcher != 'torchrun' or count < 2:
+        raise Reject('bad_launch')
+
+    # Each Job has a private network namespace. A static loopback rendezvous
+    # needs no DNS, service, open port on the host or cluster network changes.
+    # Isolate the launcher from project modules. Workers still see packages.
+    env.update(NCCL_SOCKET_IFNAME='=lo', GLOO_SOCKET_IFNAME='lo',
+               NCCL_IB_DISABLE='1', OMP_NUM_THREADS='1')
+    return [sys.executable, '-I', '-B', '-m', 'torch.distributed.run',
+            '--nnodes=1', f'--nproc-per-node={count}', '--max-restarts=0',
+            '--rdzv-backend=static', '--master-addr=127.0.0.1', '--master-port=29500', *args]
+
+
 def train(spec, contract, root='/run/lab'):
     if spec.get('input'):
         # The user program sees only the selected directory, even if the
@@ -336,7 +358,7 @@ def train(spec, contract, root='/run/lab'):
     env = dict(os.environ, HOME='/tmp', PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1')
     if spec.get('requirements'):
         env['PYTHONPATH'] = root+'/packages'
-    command = [sys.executable,'-u','-B',spec['script'],*spec['args']]
+    command = training_command(spec, env)
     with os.fdopen(os.open(root+'/console.log', NEW_FILE, 0o600),'wb',buffering=0) as log:
         process = subprocess.Popen(command, cwd=root+'/project', env=env, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, start_new_session=True)
