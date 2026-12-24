@@ -2,7 +2,7 @@
 
 Use --only to select components. --browser covers workspace setup with local
 fixtures and enrollment against the private HTTP stack. --race adds Go's race detector. --nextcloud
-runs a disposable copy of Nextcloud against the paper archive receiver.
+checks personal mounts and the paper archive in a disposable copy of Nextcloud.
 """
 import argparse
 import os

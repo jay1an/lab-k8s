@@ -18,6 +18,7 @@ from .scratch import fixture_parent
 
 PAPERS = ROOT / 'deploy/coder-candidate/r45/thesis/lab_papers'
 CLOUD = ROOT / 'deploy/platform/nextcloud'
+EXCHANGE = ROOT / 'deploy/coder-candidate/r50/cloud/nextcloud/apps/lab_exchange_dav'
 PACKAGE = 'nextcloud-34.0.6.tar.bz2'
 PACKAGE_SHA = '1ecede06e7be89388c8c117eb2b7fe27a8b5171d2f5a57c6bc3247281a566389'
 
@@ -62,7 +63,7 @@ class Instance:
             package.extractall(self.root, filter='data')
         for folder in ('sessions', 'data', 'archive', 'queue', 'papers'):
             (self.root / folder).mkdir(mode=0o700)
-        for app in (PAPERS, CLOUD / 'portal_link'):
+        for app in (PAPERS, CLOUD / 'portal_link', EXCHANGE):
             shutil.copytree(app, self.web / 'apps' / app.name, ignore=shutil.ignore_patterns('tests', '__pycache__'))
 
     def occ(self, *args, password=None):
@@ -80,7 +81,7 @@ class Instance:
         for setting in ('has_internet_connection', 'appstoreenabled', 'updatechecker', 'allow_user_to_change_display_name'):
             self.occ('config:system:set', setting, '--value=false', '--type=boolean')
         self.occ('app:disable', 'firstrunwizard')
-        for name in ('portal_link', 'lab_papers'):
+        for name in ('files_external', 'lab_exchange_dav', 'portal_link', 'lab_papers'):
             self.occ('app:enable', name)
         for group in ('lab-students', 'advisors', 'archives'):
             self.occ('group:add', group)
@@ -129,7 +130,7 @@ def test_cloud():
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             app.wait(server)
-            print('PASS isolated Nextcloud 34.0.6 and current paper and portal apps', flush=True)
+            print('PASS isolated Nextcloud 34.0.6 and current files, paper and portal apps', flush=True)
             yield app
         finally:
             server.terminate()

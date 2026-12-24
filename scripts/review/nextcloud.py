@@ -1,4 +1,4 @@
-"""Run the paper flow in a short-lived Nextcloud on loopback, with no external services."""
+"""Test personal mounts and the paper flow on a disposable local Nextcloud."""
 import argparse
 import json
 import os
@@ -20,6 +20,11 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     with test_cloud() as app:
+        result = subprocess.run([*app.php, HERE / 'r76/mounts.php'], cwd=app.web,
+                                env=app.env, check=True, stdout=subprocess.PIPE, text=True, timeout=40)
+        if result.stdout.strip() != 'verified':
+            raise RuntimeError('personal mount check did not finish')
+        print('PASS isolated Nextcloud personal views, peer isolation, revocation and mount replacement', flush=True)
         verify(app)
         if args.screenshots:
             args.screenshots.mkdir(parents=True, exist_ok=True)

@@ -51,9 +51,12 @@ python3 -IBu scripts/review/check.py --browser --race
 
 只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应由[账号开通场景](r71/onboarding.cjs)和[工作区场景](r71/workspace.cjs)提供。检查目录中有两组日志和明暗主题截图。测试覆盖等待审批、返回表单、显卡余量变化、原环境下线和账号切换。需要验证服务端行为时加上 `http`。
 
-## 在临时网盘里走完论文流程
+## 在临时网盘里验证个人目录和论文归档
 
-`cloud` 默认执行快速检查。追加 `--nextcloud` 后，还会启动独立 Nextcloud，使用临时账号模拟学生本人、同学、两位导师和管理员，在临时目录里走完导入、续传、撤回、改派、退回、缺件重试、审核、归档、回执、ZIP 和表格导出。退出时清理临时库和文件。这个测试覆盖当前 PHP 应用和 Python 接收器，未使用真实统一登录、生产 PostgreSQL、NAS 权限或独立备份。
+默认的 `cloud` 快速检查覆盖目录选择器、公共库和论文应用。追加 `--nextcloud` 后会启动独立 Nextcloud，退出时清理临时数据库和文件。
+
+- [个人盘挂载](r76/mounts.php)使用真实的存储构造器、目录提供程序和移除事件。验证默认关闭、本人可见、同学不可见、只读结果、撤回授权与同名重建。测试只读写临时实例内的挂载元数据，文件传输和 GPU 任务另见下方实机验收。
+- [论文流程](local/paper_flow.py)使用学生、同学、两位导师和管理员的临时身份，走完导入、续传、撤回、改派、退回、缺件重试、审核、归档、回执、ZIP 和表格导出。使用临时 SQLite，不连接正式用户、数据库、NAS 或备份。
 
 准备好 Python 的 Requests、PHP 8.3 CLI（含 SQLite、mbstring、XML、curl、zip、gd、intl 等 Nextcloud 依赖）和离线安装包。将 `nextcloud-34.0.6.tar.bz2` 放到 `target/tools/`，或用 `LAB_TEST_NEXTCLOUD` 指向已有文件。[测试实例](local/cloud_instance.py)核对摘要后才会解包，使用独立 SQLite，监听本机临时端口。
 
