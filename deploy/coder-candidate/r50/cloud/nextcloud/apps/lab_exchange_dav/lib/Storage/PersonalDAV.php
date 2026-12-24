@@ -8,11 +8,15 @@ use OCP\Files\GenericFileException;
 use OCP\Files\NotPermittedException;
 
 final class PersonalDAV extends ExchangeDAV {
+	private string $view;
+
 	/** @param array<string, mixed> $parameters */
-	public function __construct(array $parameters, private string $view) {
+	public function __construct(array $parameters) {
+		$view = $parameters['lab_personal_view'] ?? '';
 		if (!in_array($view, ['projects', 'runs'], true)) {
 			throw new \InvalidArgumentException('Unknown personal view');
 		}
+		$this->view = $view;
 		parent::__construct($parameters);
 	}
 

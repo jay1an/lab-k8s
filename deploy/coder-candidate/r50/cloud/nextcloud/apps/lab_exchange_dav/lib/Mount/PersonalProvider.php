@@ -45,7 +45,7 @@ final class PersonalProvider implements IMountProvider {
 			$grant->getBackend()->manipulateStorageConfig($grant, $user);
 			$mounts = [];
 			foreach (self::FOLDERS as $view => $name) {
-				$storage = new PersonalDAV($grant->getBackendOptions(), $view);
+				$storage = new PersonalDAV(['lab_personal_view' => $view] + $grant->getBackendOptions());
 				$storage->setOwner($user->getUID());
 				$mask = Constants::PERMISSION_READ;
 				if ($view === 'projects') {
