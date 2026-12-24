@@ -36,6 +36,20 @@ class ExchangeDAV extends DAV {
 		);
 	}
 
+	/**
+	 * Exchange uses the storage server's write time. It does not implement
+	 * DAV:lastmodified. Decline the optional timestamp update just as the
+	 * native DAV adapter does on HTTP 501. Nextcloud's View::touch() checks
+	 * existence and stores the client's timestamp in its own metadata.
+	 *
+	 * Never send PROPPATCH or create an empty file here, including when the
+	 * destination has moved since the upload.
+	 */
+	#[\Override]
+	public function touch(string $path, ?int $mtime = null): bool {
+		return false;
+	}
+
 	protected function init(): void {
 		parent::init();
 		if ($this->client === null) {
