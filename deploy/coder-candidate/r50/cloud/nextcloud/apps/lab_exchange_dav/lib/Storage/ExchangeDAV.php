@@ -28,12 +28,18 @@ class ExchangeDAV extends DAV {
 		if ($scope === null) {
 			throw new \Exception('exchange DAV scope is not allowed');
 		}
+		$scope = $this->route($scope);
 		$this->scope = $scope;
 		$this->httpClientService = new ScopedClientService(
 			$this->httpClientService,
 			$scope,
 			Server::get(IConfig::class),
 		);
+	}
+
+	/** @param array<string, mixed> $scope @return array<string, mixed> */
+	protected function route(array $scope): array {
+		return $scope;
 	}
 
 	/**

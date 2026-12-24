@@ -154,6 +154,7 @@ class ScopeStore {
 		}
 		if ($removed) {
 			$this->save($kept);
+			$this->config->deleteAppValue(self::APP, 'views-' . $entry['storage_id']);
 		}
 		return $removed;
 	}
