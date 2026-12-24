@@ -93,6 +93,13 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "authentication failed", http.StatusUnauthorized)
 			return
 		}
+		// Exchange stores file content, not WebDAV dead properties. Returning
+		// 501 lets Nextcloud keep a client mtime in its cache without treating
+		// an unsupported property as an unavailable volume. Authenticate first.
+		if r.Method == "PROPPATCH" {
+			http.Error(w, "property updates not supported", http.StatusNotImplemented)
+			return
+		}
 		state := &requestState{
 			generation:    cfg.Generation,
 			method:        r.Method,

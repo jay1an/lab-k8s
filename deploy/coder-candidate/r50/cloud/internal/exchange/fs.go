@@ -196,6 +196,12 @@ func (s *SecureFS) OpenFile(ctx context.Context, name string, flag int, perm os.
 		return f, nil
 	}
 
+	// A staged file starts empty and replaces its target on Close, even if
+	// the caller wrote zero bytes. Only a whole-file replacement can use it.
+	// In particular O_RDWR alone is also used for metadata operations.
+	if flag&os.O_TRUNC == 0 || flag&os.O_APPEND != 0 {
+		return nil, os.ErrPermission
+	}
 	if _, err := os.Lstat(target); err == nil {
 		info, statErr := os.Lstat(target)
 		if statErr != nil {

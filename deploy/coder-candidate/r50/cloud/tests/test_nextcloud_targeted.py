@@ -177,6 +177,19 @@ class TargetedNextcloudTest(unittest.TestCase):
         code, body = case.get("nc-1", NC1, "/remote.php/dav/files/nc-1/" + quoted + "/cloud.txt")
         self.assertEqual((code, body), (200, b"cloud-content\n"))
 
+        # Browser uploads set metadata after the content is published. A
+        # successful PUT alone is insufficient: check backing bytes and DAV.
+        train = self.work / "train.py"
+        url = "/remote.php/dav/files/nc-1/" + quoted + "/train.py"
+        for payload, status in ((b"print('train')\n", 201), (b"print('second run')\n", 204)):
+            train.write_bytes(payload)
+            self.assertEqual(case.dav(
+                "nc-1", NC1, "PUT", url, data=train,
+                headers={"X-OC-Mtime": "1700000000", "X-OC-Ctime": "1699999999"},
+            ), status)
+            self.assertEqual((self.data / "train.py").read_bytes(), payload)
+            self.assertEqual(case.get("nc-1", NC1, url), (200, payload))
+
         self.assertIn(case.dav("nc-1", NC1, "MKCOL", "/remote.php/dav/files/nc-1/Documents"), (201, 405))
         document = self.work / "document.txt"
         document.write_bytes(b"documents-content\n")

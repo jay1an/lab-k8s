@@ -1,0 +1,53 @@
+// Only grant the standard Cloud Files page one write target, the QA fixture.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
+const { base, folder, uid, cookies } = JSON.parse(fs.readFileSync(0, 'utf8'))
+
+async function run() {
+  assert.equal(base, 'https://cloud.lab.apple1ab.site')
+  assert.match(folder, /^我的实验文件\/r73-check-[0-9a-f]{28}$/)
+  assert.match(uid, /^[0-9a-f]{64}$/)
+  const profile = '/remote.php/dav/files/' + uid + '/' + folder + '/train.py'
+  const browser = await chromium.launch({
+    executablePath: await chrome.executablePath(),
+    env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/(all|https?)_proxy$/i.test(k))),
+    args: ['--disable-http2', '--disable-quic', '--no-proxy-server',
+      '--host-resolver-rules=MAP cloud.lab.apple1ab.site 192.168.1.206',
+      ...chrome.args.filter(s => !/insecure|disable-web-security|ignore-certificate/.test(s))],
+  })
+  try {
+    const ctx = await browser.newContext({ locale: 'zh-CN', serviceWorkers: 'block', reducedMotion: 'reduce' })
+    await ctx.addCookies(cookies)
+    const match = req => req.method() === 'PUT' && decodeURIComponent(new URL(req.url()).pathname) === profile
+    await ctx.route('**/*', route => {
+      const req = route.request()
+      const url = new URL(req.url())
+      if (url.origin !== base) return route.abort()
+      const safe = ['GET', 'PROPFIND', 'HEAD', 'REPORT', 'OPTIONS'].includes(req.method())
+      return safe || match(req) ? route.continue() : route.abort()
+    })
+    const page = await ctx.newPage()
+    page.setDefaultTimeout(12000)
+    const result = await page.goto(base + '/apps/files/files?dir=' + encodeURIComponent('/' + folder),
+      { waitUntil: 'domcontentloaded' })
+    assert.equal(result.status(), 200)
+    await page.getByText(folder.split('/')[1], { exact: true }).first().waitFor()
+    await page.getByText('mtime', {exact:true}).first().waitFor()
+    await page.getByRole('button', { name: '新建', exact: true }).click()
+    const upload = page.getByText('上传文件', {exact:true}).filter({visible:true}).first()
+    await upload.waitFor()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.click()])
+    const response = page.waitForResponse(res => match(res.request()))
+    await chooser.setFiles('web/lab-portal/src/examples/train.py')
+    const uploaded = await response
+    assert.equal(uploaded.status(), 201)
+    assert.ok(await uploaded.request().headerValue('x-oc-mtime'))
+    await page.getByText('train', {exact:true}).first().waitFor()
+    console.log('PASS Files web upload, client timestamp, HTTP 201 and visible file')
+  } finally {
+    await browser.close()
+  }
+}
+
+run().catch(e => { console.error(e.name, String(e.message).split('\n')[0].slice(0, 90)); process.exitCode = 1 })
