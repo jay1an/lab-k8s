@@ -17,6 +17,7 @@ PORTAL_DIGEST = 'manifest:951f7b7435eb0f14b4c9ee1de77dd586d78a7b50453b3d3f7e3fcb
 PORTAL_PREVIOUS = 'portal-r71-4d14bf71eb92'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
+HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
 MANAGED = 'LAB_RUNTIME_MANAGED_STUDENTS'
 ENROLL = 'LAB_POLICY_STUDENT_ENROLLMENT'
 SOURCE = 'd95b8a010b30fcddc6b3c35946c60bb218d38d38'
@@ -34,6 +35,11 @@ class State:
     api: Version
     enabled: bool = False
     enrollment: bool = False
+    hardware: bool = False
+
+    @property
+    def supports_students(self):
+        return self.api in (STUDENT_API, GPU_API)
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -44,7 +50,7 @@ class State:
 
     @property
     def daily_homes(self):
-        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER)
+        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -63,6 +69,10 @@ DAILY_CONTROLLER = Version('99ae5ace63df41a5ca59616b70daa9e71dd3432d',
 WORKSPACE_CONTROLLER = Version('c4e643fbd77a6e8261b7993e19d10c0630ce6ed7',
                                'bb4911aa17a95b2adce94b5e97949f4643f594f61d969a8306e0f5b5e1ac544f')
 
+GPU_SOURCE = '4f32e7e11de453b33f3556566a3d3d14b18a4089'
+GPU_CONTROLLER = Version(GPU_SOURCE, 'f23019156fddc28ee6ff72103162c67307853f0216729fbe9b4f167634eab309')
+GPU_API = Version(GPU_SOURCE, 'bbe44986db0472ffe3e7a36e810bd9e65d8fd121c3fa4f9bdcde470376a32ddd')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -78,16 +88,27 @@ STATES = {
     'workspace': State(WORKSPACE_CONTROLLER, STUDENT_API, True, True),
     'paused': State(WORKSPACE_CONTROLLER, STUDENT_API, True),
     'daily-paused': State(DAILY_CONTROLLER, STUDENT_API, True),
+    'gpu-runtime': State(GPU_CONTROLLER, STUDENT_API, True, True),
+    'gpu-api': State(GPU_CONTROLLER, GPU_API, True, True),
+    'gpu': State(GPU_CONTROLLER, GPU_API, True, True, True),
+    'gpu-paused': State(GPU_CONTROLLER, GPU_API, True, False, True),
 }
-CURRENT = STATES['workspace']
+CURRENT = STATES['gpu']
+
+# Pausing enrollment is independent of upgrading training. Explicit paths
+# avoid accidentally allowing a downgrade when new states are added.
+PATHS = (
+    ('initial', 'runtime', 'policy', 'enabled', 'student-runtime', 'student-api',
+     'enrolled', 'stable', 'daily', 'workspace', 'gpu-runtime', 'gpu-api', 'gpu'),
+    ('daily', 'daily-paused', 'paused', 'workspace'),
+    ('gpu', 'gpu-paused'),
+)
+EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 
 
 def transition(before, after):
     """Only one verified binary or admission switch can change at a time."""
-    names = list(STATES)
-    # Both the current and previous controller can pause intake in place.
-    pause_previous = {before, after} == {'daily', 'daily-paused'}
-    if not pause_previous and abs(names.index(before) - names.index(after)) != 1:
+    if frozenset((before, after)) not in EDGES:
         raise ValueError('select the adjacent release step')
     left, right = STATES[before], STATES[after]
     return 'lab-runtime' if left.controller != right.controller else 'lab-policy'
@@ -95,5 +116,5 @@ def transition(before, after):
 
 def requires_empty_roster(left, right):
     # The previous controllers do not own all of the new PVC selections.
-    return ((left.api == STUDENT_API and right.api != STUDENT_API)
+    return ((left.supports_students and not right.supports_students)
             or (left.daily_homes and not right.daily_homes))

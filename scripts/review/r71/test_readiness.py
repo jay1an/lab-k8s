@@ -26,9 +26,21 @@ class Prerequisites(unittest.TestCase):
         self.assertTrue(versions.requires_empty_roster(states['student-api'], states['student-runtime']))
         with self.assertRaises(ValueError):
             versions.transition('daily', 'initial')
-        for before, after in zip(states.values(), list(states.values())[1:]):
+        self.assertEqual(versions.transition('workspace', 'gpu-runtime'), 'lab-runtime')
+        self.assertEqual(versions.transition('gpu-runtime', 'gpu-api'), 'lab-policy')
+        self.assertEqual(versions.transition('gpu', 'gpu-api'), 'lab-policy')
+        self.assertEqual(versions.transition('gpu', 'gpu-paused'), 'lab-policy')
+        self.assertFalse(versions.requires_empty_roster(states['gpu-runtime'], states['gpu-api']))
+        with self.assertRaises(ValueError):
+            versions.transition('gpu', 'workspace')
+        with self.assertRaises(ValueError):
+            versions.transition('daily-paused', 'gpu-runtime')
+        self.assertEqual(set().union(*versions.EDGES), set(states))
+        for left, right in versions.EDGES:
+            before, after = states[left], states[right]
             self.assertEqual(sum([before.api != after.api, before.controller != after.controller,
-                                  before.enabled != after.enabled, before.enrollment != after.enrollment]), 1)
+                                  before.enabled != after.enabled, before.enrollment != after.enrollment,
+                                  before.hardware != after.hardware]), 1)
 
     def test_shared_home_policy(self):
         name = 'coder-home-daily'

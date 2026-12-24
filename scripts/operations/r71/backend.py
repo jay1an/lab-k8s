@@ -1,4 +1,4 @@
-"""Ordered, reversible release of exchange training and CPU student setup.
+"""Ordered, reversible release of student enrollment and GPU training.
 
 Only adjacent steps are allowed. Disable the admission flag before reverting
 the Policy binary, and wait for all training to drain before either downgrade.
@@ -16,7 +16,7 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
 import readiness
-from versions import (CATALOG, ENROLL, FLAG, MANAGED, STATES, STUDENT_API,
+from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, STATES,
                       TEMPLATES, requires_empty_roster, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
@@ -47,6 +47,7 @@ def step(templates):
     for name, state in STATES.items():
         if all(t['metadata']['annotations'][versionKey] == state.binary(app).digest for app, t in templates.items()):
             if (setting(api, FLAG) == ('true' if state.enabled else None) and
+                    setting(api, HARDWARE) == ('true' if state.hardware else None) and
                     setting(controls, MANAGED) == ('true' if state.manages_students else None) and
                     setting(api, ENROLL) == ('true' if state.enrollment else None)):
                 return name
@@ -134,7 +135,7 @@ def verify_api(state, *, idle=False, require_empty=False):
                 return identity.api(session, base + path)
 
             require(get('/me')['subject']['coder_user_id'] == owner, 'unexpected owner')
-            if state.api == STUDENT_API:
+            if state.supports_students:
                 suffix = '/admin/users/' + svc.owner + '/onboarding'
                 if actor['username'] == 'r8-admin':
                     require(get(suffix) == dict(stage='blocked', reason='existing_setup'),
@@ -152,6 +153,12 @@ def verify_api(state, *, idle=False, require_empty=False):
             caps = get('/training/capabilities')
             require(caps['enabled'] is enabled and caps.get('exchange', False) is (enabled and state.enabled),
                     'training capabilities changed')
+            require(('profiles' in caps) is (enabled and state.hardware), 'unexpected GPU selection scope')
+            if enabled and state.hardware:
+                profile, = caps['profiles']
+                require(profile['gpu_type_id'] == 'tesla-t4-16gb' and profile['max_cards'] == 2 and
+                        profile['cuda'] == '12.8' and profile['pytorch'] == '2.7.1+cu128' and
+                        caps['launchers'] == ['python', 'torchrun'], 'uncertified training profile')
             access = get('/me/storage-access')
             require(access['exchange_bytes'] == (10 << 30 if enabled else 0) and
                     access['datasets'] is (actor['username'] in ('r22a', 'r22b')) and
@@ -235,7 +242,9 @@ def run(action, target):
     if changing_flag:
         new = copy.deepcopy(old)
         env = new['spec']['containers'][0]['env']
-        change = (FLAG, right.enabled) if left.enabled != right.enabled else (ENROLL, right.enrollment)
+        changes = [(FLAG, left.enabled, right.enabled), (ENROLL, left.enrollment, right.enrollment),
+                   (HARDWARE, left.hardware, right.hardware)]
+        change, = [(key, new_value) for key, value, new_value in changes if value != new_value]
         toggle(env, *change)
     else:
         bundle, actual, new, installed = svc.prepare(app, upcoming.source,
@@ -262,7 +271,8 @@ def run(action, target):
     svc.gateway_ready(left.api.digest)
     svc.runtime_health(left.controller.digest)
     # Turning admission off never changes how accepted tasks are served.
-    if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment)):
+    if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment or
+                                 left.hardware > right.hardware)):
         verify_api(left, idle=True, require_empty=requires_empty_roster(left, right))
     require(templates == both() and bindings() == baseline, 'concurrent change')
     svc.deploy(ns[app], app, old, new, check)

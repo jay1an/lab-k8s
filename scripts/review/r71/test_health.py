@@ -89,7 +89,7 @@ class Health(unittest.TestCase):
     def test_release_drift_names_only_affected_components(self):
         kube = Mock()
         kube.get.side_effect = [cluster.CURRENT.controller.digest + '\ttrue',
-                                'old\ttrue\ttrue\t' + cluster.CATALOG, 'old-portal']
+                                'old\ttrue\ttrue\ttrue\t' + cluster.CATALOG, 'old-portal']
         release, flags = cluster.releases(kube)
         self.assertEqual((release.status, flags.status), ('fail', 'ok'))
         self.assertIn('门户、Policy', release.detail)
