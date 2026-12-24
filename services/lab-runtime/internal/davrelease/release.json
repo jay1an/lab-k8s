@@ -1,0 +1,104 @@
+{
+  "source": "c1ffa7bd4cea7c4b7e49f89812031bd6d501d00b",
+  "digest": "0ad86318e2c379cc694efcc9167fa881bb6530b802e2fe8ff9d31d8d64bb3b19",
+  "packed": "38d338887b752fe8833333ae53222b08415339a44abbeaa035b7fbb7e4a5a13c",
+  "command": [
+    "/opt/lab-release/app"
+  ],
+  "init": {
+    "name": "install-release",
+    "image": "lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76",
+    "imagePullPolicy": "Never",
+    "command": [
+      "/bin/sh",
+      "-ec",
+      "set -eu\numask 077\ncat /parts/chunk-* > /out/app.gz\nprintf '%s  %s\\n' \"$1\" /out/app.gz | sha256sum -c -\ngzip -dc /out/app.gz > /out/app\nrm /out/app.gz\nprintf '%s  %s\\n' \"$2\" /out/app | sha256sum -c -\nchmod 500 /out/app\n",
+      "install",
+      "38d338887b752fe8833333ae53222b08415339a44abbeaa035b7fbb7e4a5a13c",
+      "0ad86318e2c379cc694efcc9167fa881bb6530b802e2fe8ff9d31d8d64bb3b19"
+    ],
+    "terminationMessagePath": "/dev/termination-log",
+    "terminationMessagePolicy": "File",
+    "securityContext": {
+      "allowPrivilegeEscalation": false,
+      "capabilities": {
+        "drop": [
+          "ALL"
+        ]
+      },
+      "privileged": false,
+      "readOnlyRootFilesystem": true,
+      "runAsNonRoot": true
+    },
+    "resources": {
+      "requests": {
+        "cpu": "100m",
+        "memory": "128Mi",
+        "ephemeral-storage": "64Mi"
+      },
+      "limits": {
+        "cpu": "1",
+        "memory": "256Mi",
+        "ephemeral-storage": "128Mi"
+      }
+    },
+    "volumeMounts": [
+      {
+        "name": "release-parts",
+        "mountPath": "/parts",
+        "readOnly": true
+      },
+      {
+        "name": "release-bin",
+        "mountPath": "/out"
+      }
+    ]
+  },
+  "volumes": [
+    {
+      "name": "release-parts",
+      "projected": {
+        "defaultMode": 292,
+        "sources": [
+          {
+            "configMap": {
+              "name": "dav-38d338887b752f-00"
+            }
+          },
+          {
+            "configMap": {
+              "name": "dav-38d338887b752f-01"
+            }
+          },
+          {
+            "configMap": {
+              "name": "dav-38d338887b752f-02"
+            }
+          },
+          {
+            "configMap": {
+              "name": "dav-38d338887b752f-03"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "release-bin",
+      "emptyDir": {
+        "sizeLimit": "24Mi"
+      }
+    }
+  ],
+  "mounts": [
+    {
+      "name": "release-bin",
+      "mountPath": "/opt/lab-release",
+      "readOnly": true
+    },
+    {
+      "name": "personal",
+      "mountPath": "/personal"
+    }
+  ]
+}

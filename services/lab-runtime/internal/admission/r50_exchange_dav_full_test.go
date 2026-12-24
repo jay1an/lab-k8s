@@ -8,7 +8,8 @@ import (
 	"lab.example.org/lab-runtime/internal/project"
 )
 
-func TestR50DAVFullTemplateAndImageChecks(t *testing.T) {
+func standardDAVDeployment(t *testing.T) (map[string]any, *Handler) {
+	t.Helper()
 	id := "11111111111111111111111111111111"
 	image := "lab.local/lab-exchange-dav@sha256:" + strings.Repeat("b", 64)
 	obj := deploymentObject()
@@ -42,14 +43,21 @@ func TestR50DAVFullTemplateAndImageChecks(t *testing.T) {
 		map[string]any{"name": "auth", "mountPath": "/run/exchange/auth", "readOnly": true},
 		map[string]any{"name": "tls", "mountPath": "/run/exchange/tls", "readOnly": true},
 	}
+	h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange",
+		ExchangeDAVPublisherNamespace: "lab-publisher", ExchangeDAVPublisherServiceAccount: "exchange-dav", ExchangeDAVImage: image}
+	return obj, h
+}
+
+func TestR50DAVFullTemplateAndImageChecks(t *testing.T) {
+	obj, h := standardDAVDeployment(t)
+	id := strings.Repeat("1", 32)
+	image := h.ExchangeDAVImage
 	w, err := Parse("Deployment", obj)
 	if err != nil {
 		t.Fatal(err)
 	}
 	info := namespaceInfo{Owner: testOwner, ExchangeStorageID: id, ExchangeClaim: "exchange-" + id, ExchangePhase: "ready", ExchangeGeneration: 1, ExchangeUID: 31011,
 		ExchangePVCUID: "00000000-0000-0000-0000-000000000065", ExchangeVolumeHandle: "pvc-00000000-0000-0000-0000-000000000065"}
-	h := &Handler{ExchangePublisherNamespace: "lab-publisher", ExchangePublisherServiceAccount: "exchange",
-		ExchangeDAVPublisherNamespace: "lab-publisher", ExchangeDAVPublisherServiceAccount: "exchange-dav", ExchangeDAVImage: image}
 	req := &admissionRequest{Kind: groupVersionKind{Kind: "Deployment"}, Namespace: testNamespace, Operation: "CREATE", UserInfo: userInfo{Username: "system:serviceaccount:lab-publisher:exchange-dav"}}
 	if resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher"); !resp.Allowed {
 		t.Fatalf("full DAV rejected: %+v", resp.Status)

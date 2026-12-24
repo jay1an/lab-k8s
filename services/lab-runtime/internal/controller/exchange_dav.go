@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"lab.example.org/lab-runtime/internal/davrelease"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
 )
@@ -189,6 +190,16 @@ func davPodValid(pod map[string]any, user policy.User, image string) bool {
 
 func davPodSpecValid(spec map[string]any, user policy.User, image string, allowScheduledNode bool) bool {
 	ex := user.Exchange
+	home := user.Home
+	spec, handle, err := davrelease.Base(spec, home.Claim)
+	if err != nil {
+		return false
+	}
+	if handle != "" && (!home.Ready || !home.Initialized || home.Claim != policy.HomeClaimFor(user.UserID) ||
+		home.Namespace != user.Namespace || home.StorageClass != "lab-home-longhorn" || home.Volume != handle ||
+		home.UID == nil || home.GID == nil || *home.UID != ex.PosixUID || *home.GID != ex.PosixUID) {
+		return false
+	}
 	if (!allowScheduledNode && spec["nodeName"] != nil) ||
 		stringValue(nestedMap(spec, "nodeSelector")["lab.example/role"]) != "compute" {
 		return false

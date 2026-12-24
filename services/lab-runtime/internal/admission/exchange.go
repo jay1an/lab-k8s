@@ -40,7 +40,11 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 	if h.ExchangeDAVImage == "" || !trustedExchangeImage(h.ExchangeDAVImage) {
 		return h.deny(resp, decision.CodePolicyUnavailable, "exchange DAV image is not configured with a trusted digest")
 	}
-	if err := h.verifyDAVTemplate(w, info, storageID); err != nil {
+	base, err := h.davBase(ctx, req, w, info)
+	if err != nil {
+		return h.deny(resp, decision.CodeAccessDenied, err.Error())
+	}
+	if err := h.verifyDAVTemplate(base, info, storageID); err != nil {
 		return h.deny(resp, decision.CodeAccessDenied, err.Error())
 	}
 	if w.Kind == "Deployment" {
@@ -105,6 +109,11 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 		StorageID: storageID, Claim: claim, PosixUID: info.ExchangeUID, CapacityBytes: 10 << 30,
 		Generation: info.ExchangeGeneration, Phase: info.ExchangePhase,
 	}}
+	if len(w.PodSpec.InitContainers) != 0 {
+		constraints.HomeClaim = info.HomeClaim
+		constraints.HomeUID = info.ExchangeUID
+		constraints.HomeGID = info.ExchangeUID
+	}
 	if violations := staticViolationsForRequest(req, w, constraints, info.Owner, ""); len(violations) > 0 {
 		return h.denyViolations(resp, violations)
 	}
