@@ -3,7 +3,12 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
-function register(routes, pages) {
+let example
+function register(routes, pages, revision) {
+  if (pages?.some(key => key === 'ddpform' || key === 'ddpresult')) {
+    assert.match(revision, /^(HEAD|[0-9a-f]{40})$/)
+    example = require('node:child_process').execFileSync('git', ['show', revision + ':web/lab-portal/src/examples/train_ddp.py'])
+  }
   if (pages?.includes('ddpform')) routes.ddpform = 'training/new'
   if (pages?.includes('ddpresult')) {
     const record = JSON.parse(fs.readFileSync('target/r72/trial.json', 'utf8'))
@@ -25,9 +30,9 @@ async function selected(page) {
   assert.match(env, /PyTorch 2\.7\.1 · CUDA 12\.8/)
   assert.match(env, /cuDNN 9\.7\.1/)
   assert.match(env, /Tesla T4 · 每张可见 15 GiB/)
-  const example = page.getByRole('link', {name:'下载双卡示例'})
-  const code = decodeURIComponent((await example.getAttribute('href')).split(',')[1])
-  assert.equal(code, fs.readFileSync('web/lab-portal/src/examples/train_ddp.py', 'utf8'))
+  const link = page.getByRole('link', {name:'下载双卡示例'})
+  const code = decodeURIComponent((await link.getAttribute('href')).split(',')[1])
+  assert.equal(code, example.toString())
 }
 
 async function configure(page) {
@@ -40,6 +45,13 @@ async function configure(page) {
   assert.equal(await field(page, '多卡启动方式').inputValue(), '')
   await field(page, '多卡启动方式').selectOption('torchrun')
   await selected(page)
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', {name:'下载双卡示例'}).click()])
+  try {
+    assert.equal(file.suggestedFilename(), 'train_ddp.py')
+    assert(fs.readFileSync(await file.path()).equals(example))
+  } finally {
+    await file.delete()
+  }
 }
 
 async function checkResult(page) {

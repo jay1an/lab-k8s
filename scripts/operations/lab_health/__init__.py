@@ -3,10 +3,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Iterable, Literal
 
-from r71.versions import PORTAL_DIGEST, PORTAL_REVISION
+from r71.versions import PORTAL_DIGEST, PORTAL_REVISION, PORTAL_SERIES
 
 PORTAL_HASH = PORTAL_DIGEST.removeprefix('manifest:')
-PORTAL = 'portal-r71-' + PORTAL_HASH[:12]
+PORTAL = f'portal-{PORTAL_SERIES}-{PORTAL_HASH[:12]}'
 
 
 @dataclass(frozen=True)

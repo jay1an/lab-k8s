@@ -1,4 +1,4 @@
-"""R71 portal release. Use build, check, release and verify in that order.
+"""Portal release. Use build, check, release and verify in that order.
 
 Rollback changes the live entry and manifest only. Both generations of JS
 remain readable until their tabs are closed. It never touches a workspace.
@@ -17,7 +17,7 @@ sys.path[:0] = [str(OPS), str(OPS / 'r71')]
 import portal_assets
 import portal_build
 from release_bundle import context, k, require
-from versions import PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION
+from versions import PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION, PORTAL_SERIES
 
 DIST = ROOT / 'target/portal-builds' / REVISION / 'dist'
 
@@ -32,10 +32,10 @@ def candidate():
 def browser(user, pages, *, preview=False):
     cmd = [sys.executable, '-IBu', ROOT / 'scripts/review/r59/portal.py',
            '--user', user, '--widths', '390', '1360', '--pages', *pages.split(),
-           '--strict', '--no-screens', '--label', 'r71-verify-' + user]
+           '--strict', '--no-screens', '--label', PORTAL_SERIES + '-verify-' + user]
     if preview:
         cmd.extend(['--preview', DIST])
-    if 'example' in pages.split():
+    if {'ddpform', 'example'}.intersection(pages.split()):
         cmd.extend(['--example-revision', REVISION])
     if user == 'admin':
         cmd.append('--dark')
@@ -43,14 +43,15 @@ def browser(user, pages, *, preview=False):
 
 
 def verify_routes(*, preview=False):
-    browser('qa', 'home new gpuform training nested submit draft taskapply env storage example', preview=preview)
+    browser('qa', 'home new gpuform training nested submit ddpform draft taskapply env storage example', preview=preview)
     browser('admin', 'users versions', preview=preview)
 
 
 def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     import backend
-    require(backend.STATES[backend.step(backend.both())].enrollment, 'verify R71 backend prerequisites')
+    state = backend.STATES[backend.step(backend.both())]
+    require(state.enrollment and state.hardware, 'verify enrollment and GPU selection before release')
     subprocess.run([sys.executable, '-IBu', OPS / 'r71/cloud_picker.py', 'verify'],
                    cwd=ROOT, check=True, timeout=130)
     for scenario in ('onboarding', 'workspace'):
@@ -70,7 +71,7 @@ def run(action):
     if action in ('check-rollback', 'rollback'):
         def check():
             browser('qa', 'home new training submit storage')
-    portal_assets.publish(DIST, REVISION, DIGEST, 'r71', PRIOR, check, '--' + action)
+    portal_assets.publish(DIST, REVISION, DIGEST, PORTAL_SERIES, PRIOR, check, '--' + action)
     print('PASS portal', action)
 
 

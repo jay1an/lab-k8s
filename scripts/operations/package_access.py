@@ -7,16 +7,18 @@ from zipfile import ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from r71.versions import PORTAL_DIGEST, PORTAL_REVISION
+from r71.versions import PORTAL_DIGEST, PORTAL_REVISION, PORTAL_SERIES
 
 
 def client():
     if not (re.fullmatch(r'manifest:[a-f0-9]{64}', PORTAL_DIGEST)
+            and re.fullmatch(r'r[0-9]+[a-z]?', PORTAL_SERIES)
             and re.fullmatch(r'[a-f0-9]{40}', PORTAL_REVISION)):
         raise ValueError('invalid portal version')
     # Explicit allowlist. Do not include the rest of the operations tree, the
     # cluster inventory, operator files, credentials or any release evidence.
     pins = f'PORTAL_DIGEST = {PORTAL_DIGEST!r}\nPORTAL_REVISION = {PORTAL_REVISION!r}\n'
+    pins += f'PORTAL_SERIES = {PORTAL_SERIES!r}\n'
     result = BytesIO()
     with ZipFile(result, 'w') as archive:
         archive.writestr(ZipInfo('__main__.py'), 'from lab_health.edge import main\nraise SystemExit(main())\n')

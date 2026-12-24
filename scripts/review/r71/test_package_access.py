@@ -40,7 +40,8 @@ class Client(unittest.TestCase):
             ])
             pins = archive.read('r71/versions.py').decode().splitlines()
             self.assertEqual(pins, [f'PORTAL_DIGEST = {package_access.PORTAL_DIGEST!r}',
-                                    f'PORTAL_REVISION = {package_access.PORTAL_REVISION!r}'])
+                                    f'PORTAL_REVISION = {package_access.PORTAL_REVISION!r}',
+                                    f'PORTAL_SERIES = {package_access.PORTAL_SERIES!r}'])
         self.assertEqual(path.read_bytes(), package_access.client())
         self.assertEqual(package_access.package(self.root), path)
         path.write_bytes(b'other file')
@@ -50,6 +51,8 @@ class Client(unittest.TestCase):
 
     def test_bad_pin_rejected_before_writing(self):
         with patch.object(package_access, 'PORTAL_REVISION', 'unknown'), self.assertRaises(ValueError):
+            package_access.package(self.root)
+        with patch.object(package_access, 'PORTAL_SERIES', 'invalid'), self.assertRaises(ValueError):
             package_access.package(self.root)
         self.assertEqual(list(self.root.iterdir()), [])
 
