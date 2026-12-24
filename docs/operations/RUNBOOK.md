@@ -23,6 +23,13 @@ python3 -IB scripts/operations/labctl.py doctor
 4. 可以登录 Coder，但“我的工作区”出现 503，先看巡检里的工作区读取回执、前端版本、Policy 和 Coder 端点。01 每小时第 53 分检查 Policy 读取 Coder 的凭据，剩余两天内自动续期。按[续期记录](../reports/CODER-READ-RENEW.md)排查。用户的工作区可以仍然在运行，避免用重建工作区来处理读取失败。
 5. 若“首页符合线上清单”但版本不同，先核对本机代码和发布进度。使用旧版交接目录检查新版门户也会触发该项。若“清单与首页不匹配”，核对网关、缓存及正在切换的实例，用当前发布目录的 `portal.py verify` 复查。判定上线成功需要两项都匹配。
 
+### 01 的内网解析故障
+
+比较 `dig +short @192.168.1.205 coder.lab.apple1ab.site A` 与 `getent ahostsv4 coder.lab.apple1ab.site`。两者都应返回 `.206`。前者直接询问实验室 DNS，后者使用本机选中的解析器。
+
+- 直接查询被拒绝时，核对 `systemctl status dnsmasq` 和网卡地址。12 月 24 日的故障由已消失的 IPv6 监听地址引起。[恢复工具](../../scripts/operations/r73/restore_lab_dns.py)默认只检查。仅在服务失败、日志指向该地址、原文件未改时，才在 01 执行 `sudo /usr/bin/python3 -IB scripts/operations/r73/restore_lab_dns.py --apply`。原 IPv6 片段保存在 `/etc/lab-net/99-lab-ipv6.conf.before-recovery`。确认该地址已稳定分配后再评估恢复监听。
+- 直接查询正常但本机查不到时，检查 `resolvectl status enp1s0`。若仍选中公网备用服务器，核实首选 DNS 为 `.205` 后，可在 01 执行 `sudo systemctl restart systemd-resolved` 并重新运行 `labctl.py access`。本次 12 项均已恢复。
+
 ### 独立校外客户端验收
 
 1. 人在校外或使用手机热点的电脑断开实验室有线网和 Wi-Fi，确认连接实验室 Tailscale。核对网段没有与当前本地路由冲突。
@@ -48,6 +55,12 @@ df -h / /data
 - 01 上三份旧离线构建包已迁至 `/data/lab-assets/offline-builds`。旧入口是链接。空间不足先按[工具索引](../../scripts/operations/README.md)核对真实位置，避免清空共享缓存与 `target/` 下的部署证据。
 
 ## 学生成员管理
+
+### 账号、计算等级和论文角色
+
+统一登录使用 Keycloak。Coder 未开启自动注册，需要核对唯一用户名、邮箱和组织，预建同邮箱的普通 OIDC 成员。新账号使用临时初始密码，交付后首次登录改密。试用账号的登录信息不写入手册、截图或 Git。
+
+门户左下角显示姓名或用户名和计算等级。学生和导师都可以是“基础成员”。论文角色来自 Keycloak 的 `lab-students`、`lab-teachers` 组。在网盘论文归档的“师生管理”中绑定学生和导师。学生选“新建论文”时应能看到指定导师，导师在“待我审核”查看送审材料。仅承担审核的老师无需开通计算盘，门户可能显示“等待管理员开通开发环境”，仍可直接打开[论文归档](https://cloud.lab.apple1ab.site/apps/lab_papers/)。演示时分别用普通窗口和隐私窗口，避免统一登录自动选用同一账号。
 
 ### 开通个人工作区
 

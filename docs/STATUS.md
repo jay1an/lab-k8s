@@ -19,7 +19,7 @@
 - `.205` 负责控制面、etcd、Runtime、DNS、证书和部分后台任务。`.206` 负责正式网关、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、Nextcloud 和服务数据库，普通调度有意关闭。`.210`、`.211` 各有两张 T4。`.201` 是外部 NAS。见[迁移](reports/CONTROL-02-STAGE.md)及[网关和路由](reports/CONTROL-02-EDGE.md)。
 - [集群资源](https://coder.lab.apple1ab.site/lab/resources)逐节点显示驱动、CUDA 支持上限和算力。两台计算节点的驱动均为 `580.178.04`，支持至 CUDA 13.0。训练镜像实测为 PyTorch `2.7.1+cu128`，运行时 CUDA 12.8，cuDNN 9.7.1。详见[硬件契约](../contracts/training-hardware.md)。
 - 个人盘 `~` 和[交换盘](reports/COORDINATOR-R50-ROLLOUT-20.md) `/exchange` 分开，后者与网盘[我的实验文件](reports/COORDINATOR-R73-EXCHANGE.md)共用同一份数据，已修复上传后文件变空的问题。Documents 是 NAS 上每个 Nextcloud 账号的个人目录。公共库自动发布到 NAS，同名拒绝覆盖，计算端按授权只读。NAS 的 UID 99 映射限制仍在。
-- [个人盘](reports/COORDINATOR-R49-HOME.md)和[交换盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，分别于 02:05、02:35 执行，各保留 7 点。已核对 4 块个人盘和 3 块交换盘。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
+- [个人盘](reports/COORDINATOR-R49-HOME.md)和[交换盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，分别于 02:05、02:35 执行，各保留 7 点。[试用师生](operations/RUNBOOK.md)已完成登录和绑定，现有 5 块个人盘和 3 块交换盘。原 7 块已有近期备份，试用学生的新盘待首次日备。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
 - [工作区读取凭据](reports/CODER-READ-RENEW.md)每小时检查，到期前 48 小时自动续期。[四台主机的临时维护通道](reports/COORDINATOR-R57-MAINTENANCE.md)已关闭。未向任何账号新增主机权限。
 - 01 曾记录 etcd 慢同步和 API 短暂不就绪。使用 `labctl.py doctor` 查现况、`labctl.py control` 对比最近一小时和近一天日志及异常时间。联调和门户构建已优先在数据盘写临时文件，长期表现仍需观察。见[控制面排查](operations/RUNBOOK.md)。
 
