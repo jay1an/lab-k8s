@@ -18,9 +18,12 @@
 .disk-folders { margin-top:18px; border-top:1px solid var(--border); }
 .disk-folders a {
   display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto auto; gap:12px;
-  margin:6px -8px -6px; padding:12px 8px; border-radius:10px; font-weight:500; color:var(--text);
+  margin:6px -8px -6px; padding:12px 8px; border-radius:10px;
+  font-size:15px; font-weight:600; color:var(--text); text-decoration:none;
 }
-.disk-folders a:hover, .disk-folders a:focus-visible { background:var(--surface-soft); color:var(--accent); }
+.disk-folders a:hover, .disk-folders a:focus-visible {
+  background:var(--surface-soft); color:var(--accent); text-decoration:none;
+}
 .disk-folders a svg.lucide { color:var(--accent); width:21px; height:21px; }
 .disk-folders a svg.lucide:last-child { width:16px; height:16px; }
 .disk-folders a code { font-size:13px; font-weight:400; color:var(--muted); background:transparent; padding:0; }

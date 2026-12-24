@@ -102,9 +102,11 @@ export function TrainingOutput({ id, finished }: { id: string; finished: boolean
   return <section className="task-sheet task-location">
     <div><h2>个人盘中的输出</h2><code>{folder}</code></div>
     <CopyButton value={folder} label="复制目录" />
-    {results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
-      在网盘查看结果<ArrowUpRight aria-hidden="true" />
-    </a>}
-    <Viewer id={id} finished={finished} key={me?.subject.coder_user_id} />
+    <div className="task-open">
+      {results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
+        在网盘查看结果<ArrowUpRight aria-hidden="true" />
+      </a>}
+      <Viewer id={id} finished={finished} key={me?.subject.coder_user_id} />
+    </div>
   </section>
 }
