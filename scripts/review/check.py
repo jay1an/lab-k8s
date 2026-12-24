@@ -128,6 +128,7 @@ class Checks:
                 self.run('paper-flow', [*PYTHON, HERE / 'nextcloud.py', *screens])
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')
+            self.unit('personal-files', HERE / 'r76')
         else:
             raise ValueError(group)
 

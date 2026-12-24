@@ -6,6 +6,7 @@ from r71 import readiness
 from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, WEB
 from . import PORTAL, Result, age_seconds, check, observe
 from .storage import storage
+from .personal import personal
 from .gpu import telemetry
 from . import control
 
@@ -194,5 +195,6 @@ def cluster(*, control_only=False, disk=False):
         return
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
                                 ('routing', '内部服务', routes), ('deployment', '线上版本', releases),
-                                ('gpu_telemetry', '显卡采集', telemetry), ('storage', '个人卷与备份', storage)]:
+                                ('gpu_telemetry', '显卡采集', telemetry), ('personal', '个人盘文件服务', personal),
+                                ('storage', '个人卷与备份', storage)]:
         yield from observe(key, title, lambda: inspect(kube), '检查集群连通性、读取权限和资源格式')
