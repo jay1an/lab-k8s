@@ -140,7 +140,11 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 		FROM subjects WHERE coder_user_id = $1`, id).
 		Scan(&existing.CoderUserID, &existing.Username, &existing.DisplayName, &existing.Tier, &existing.IsAdmin, &existing.Status)
 	if err == nil {
-		// Keep the display name fresh but never touch tier or admin here.
+		// Session checks only carry the login name. A missing display name
+		// must not erase a name entered during registration.
+		if displayName == "" && existing.Username == username {
+			displayName = existing.DisplayName
+		}
 		if existing.DisplayName != displayName || existing.Username != username {
 			_, _ = tx.Exec(ctx, `UPDATE subjects SET username=$2, display_name=$3, updated_at=now() WHERE coder_user_id=$1`,
 				id, username, displayName)
@@ -153,10 +157,20 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 	}
 
 	b := engine.DefaultBudget(model.TierBasic)
-	if _, err := tx.Exec(ctx, `
+	created, err := tx.Exec(ctx, `
 		INSERT INTO subjects (coder_user_id, username, display_name, tier, is_admin, status)
-		VALUES ($1,$2,$3,'basic',false,'active')`, id, username, displayName); err != nil {
+		VALUES ($1,$2,$3,'basic',false,'active') ON CONFLICT (coder_user_id) DO NOTHING`, id, username, displayName)
+	if err != nil {
 		return nil, fmt.Errorf("insert subject: %w", err)
+	}
+	if created.RowsAffected() == 0 {
+		// A concurrent first request committed the subject and all dependent
+		// defaults together. Re-read the committed row with a fresh snapshot.
+		current, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, id))
+		if err != nil {
+			return nil, err
+		}
+		return current, tx.Commit(ctx)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO budgets (coder_user_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, max_workspaces, scratch_bytes, home_bytes)

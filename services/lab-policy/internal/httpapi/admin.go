@@ -238,8 +238,10 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id
 			writeErr(w, r, err)
 			return
 		}
+		subject := subjectView(row.Subject)
+		subject.AcademicRole = s.academicLabel(r.Context(), subject.CoderUserID)
 		out = append(out, map[string]any{
-			"subject": subjectView(row.Subject), "limits": budgetView(row.Budget),
+			"subject": subject, "limits": budgetView(row.Budget),
 			"usage": usageView(row.Account.Usage), "reserved": usageView(row.Account.Reserved),
 			"home": homeView(*home),
 		})
@@ -284,8 +286,10 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	}
 	s.attachStorageLocation(r.Context(), uid, home, &homePayload)
 	s.attachHomeUsage(r.Context(), uid, home, &homePayload)
+	subject := subjectView(*sub)
+	subject.AcademicRole = s.academicLabel(r.Context(), uid)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"subject": subjectView(*sub), "limits": budgetView(acct.Limits),
+		"subject": subject, "limits": budgetView(acct.Limits),
 		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
 		"home": homePayload, "grants": gv,
 	})

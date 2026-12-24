@@ -22,6 +22,7 @@ import (
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/coderaccess"
 	"lab.internal/lab-policy/internal/httpapi"
+	"lab.internal/lab-policy/internal/members"
 	"lab.internal/lab-policy/internal/resources"
 	"lab.internal/lab-policy/internal/store"
 )
@@ -199,7 +200,15 @@ func run(logger *slog.Logger) error {
 			return errors.New("LAB_POLICY_EXCHANGE_ENABLED must be strict true or false")
 		}
 	}
+	var directory *members.Directory
+	if dir := os.Getenv("LAB_POLICY_MEMBER_DIRECTORY"); dir != "" {
+		directory, err = members.Load(dir, os.Getenv("LAB_POLICY_MEMBER_TEST_ORIGIN"))
+		if err != nil {
+			return err
+		}
+	}
 	srv := &httpapi.Server{
+		Members:                   directory,
 		Resources:                 resourceReader,
 		Store:                     st,
 		Coder:                     coder.New(coderURL, coderToken),

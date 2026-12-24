@@ -109,6 +109,19 @@ func readStudentSetup(ctx context.Context, db setupReader, id uuid.UUID) (*Stude
 // EnrollStudent is the sole writer of student_enrollments. Everything except
 // sequence consumption rolls back together, including the initial disk task.
 func (s *PG) EnrollStudent(ctx context.Context, owner, actor uuid.UUID, username, key string, now time.Time) (*StudentSetup, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	view, err := enrollStudentTx(ctx, tx, owner, actor, username, key, now)
+	if err != nil {
+		return nil, err
+	}
+	return view, tx.Commit(ctx)
+}
+
+func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, username, key string, now time.Time) (*StudentSetup, error) {
 	var profile StudentProfile
 	for _, p := range studentProfiles {
 		if p.Key == key {
@@ -122,13 +135,8 @@ func (s *PG) EnrollStudent(ctx context.Context, owner, actor uuid.UUID, username
 	if owner == actor {
 		return nil, model.NewError(model.CodeAccessDenied, "self enrollment is not permitted")
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
 	var admin uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT coder_user_id FROM subjects JOIN platform_admins USING(coder_user_id)
+	err := tx.QueryRow(ctx, `SELECT coder_user_id FROM subjects JOIN platform_admins USING(coder_user_id)
 		WHERE coder_user_id=$1 AND status='active' FOR SHARE`, actor).Scan(&admin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, model.NewError(model.CodeAccessDenied, "active administrator required")
@@ -152,7 +160,7 @@ func (s *PG) EnrollStudent(ctx context.Context, owner, actor uuid.UUID, username
 		return nil, err
 	}
 	if view.Profile == key && view.Stage != "blocked" {
-		return view, tx.Commit(ctx)
+		return view, nil
 	}
 	if view.Stage != "available" || acct.Usage != (model.Counters{}) || acct.Reserved != (model.Counters{}) {
 		return nil, model.NewError(model.CodeConflict, "account is not eligible for initial setup").WithDetail("reason", "setup_changed")
@@ -201,7 +209,7 @@ func (s *PG) EnrollStudent(ctx context.Context, owner, actor uuid.UUID, username
 	if err != nil {
 		return nil, err
 	}
-	return view, tx.Commit(ctx)
+	return view, nil
 }
 
 // A monotonically allocated uid is independent of names and login providers.

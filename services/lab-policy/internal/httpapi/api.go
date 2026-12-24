@@ -20,6 +20,7 @@ import (
 	"lab.internal/lab-policy/internal/auth"
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/engine"
+	"lab.internal/lab-policy/internal/members"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
@@ -70,6 +71,7 @@ type Server struct {
 	TrainingHardware bool
 	// Gates new students only. Existing enrollment records remain managed.
 	StudentEnrollment bool
+	Members           *members.Directory
 	gpuRefresh        chan<- struct{}
 	// WorkspaceImagesCatalog is the publish-stage-generated non-sensitive
 	// catalog input for GET /workspace-images. Empty falls back to the trusted
@@ -148,7 +150,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Ident
 	s.attachHomeUsage(r.Context(), id.SubjectID, home, &homePayload)
 	out := PublicMe{Subject: subjectView(*sub), Home: homePayload, CSRFToken: id.CSRF,
 		Grants: make([]PublicGrant, 0, len(grants)), Pools: make([]PublicPool, 0, len(pools))}
-	out.Subject.AcademicRole = academicRole("/etc/lab-academic", id.SubjectID)
+	out.Subject.AcademicRole = s.academicLabel(r.Context(), id.SubjectID)
 	for _, g := range grants {
 		out.Grants = append(out.Grants, grantView(g, now))
 	}

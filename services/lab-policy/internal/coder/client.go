@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -24,9 +25,11 @@ var ErrNotFound = errors.New("coder object not found")
 
 // User is the subset of /api/v2/users/me that the policy service needs.
 type User struct {
-	ID       uuid.UUID `json:"id"`
-	Username string    `json:"username"`
-	Status   string    `json:"status"`
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	Email     string    `json:"email,omitempty"`
+	LoginType string    `json:"login_type,omitempty"`
+	Status    string    `json:"status"`
 }
 
 // Workspace is the subset of /api/v2/workspaces/{id}.
@@ -174,6 +177,20 @@ func (c *Client) ValidateSession(ctx context.Context, token string) (User, error
 		return User{}, ErrUnauthorized
 	}
 	return u, nil
+}
+
+// AccountExists uses the existing read-only principal. This is only a
+// preflight. Actual ownership is established by ValidateSession on login.
+func (c *Client) AccountExists(ctx context.Context, name string) (bool, error) {
+	var u User
+	err := c.get(ctx, "/api/v2/users/"+url.PathEscape(name), c.serviceToken, &u)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || u.ID == uuid.Nil {
+		return false, errors.New("cannot verify Coder name")
+	}
+	return true, nil
 }
 
 // Workspace reads a workspace with the service account.

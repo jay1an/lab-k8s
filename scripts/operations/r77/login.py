@@ -1,0 +1,74 @@
+"""Small, reversible realm presentation changes. Names and password rules stay intact."""
+from copy import deepcopy
+import json
+
+from authority import REALM, require
+
+LABELS = {
+    'zh-CN': {'usernameOrEmail': '账号', 'username': '账号', 'invalidUserMessage': '账号或密码不正确。',
+              'invalidUsernameOrPasswordMessage': '账号或密码不正确。',
+              'doForgotPassword': '忘记密码？请联系管理员', 'emailForgotTitle': '联系管理员重置密码',
+              'emailInstruction': '请将账号告诉实验室管理员。拿到新密码后返回登录。'},
+    'en': {'usernameOrEmail': 'Username', 'username': 'Username', 'invalidUserMessage': 'Incorrect username or password.',
+           'invalidUsernameOrPasswordMessage': 'Incorrect username or password.',
+           'doForgotPassword': 'Forgot password? Contact the lab administrator',
+           'emailForgotTitle': 'Contact the lab administrator',
+           'emailInstruction': 'Tell the lab administrator your username. Return to sign in with your new password.'},
+}
+PROFILE = REALM + '/users/profile'
+HIDDEN = {'view': ['admin'], 'edit': ['admin']}
+
+
+def email_permissions(profile):
+    item, = [v for v in profile['attributes'] if v['name'] == 'email']
+    return item['permissions']
+
+
+def before(api):
+    """Return just the reversible managed fields. Never save a realm export."""
+    return dict(permissions=email_permissions(api('GET', PROFILE)),
+                labels={language: api('GET', REALM+'/localization/'+language) for language in LABELS})
+
+
+def configure(api, original):
+    profile = api('GET', PROFILE)
+    perms = email_permissions(profile)
+    require(perms in (original['permissions'], HIDDEN), 'profile changed before apply')
+    if perms != HIDDEN:
+        perms.update(deepcopy(HIDDEN))
+        api('PUT', PROFILE, json.dumps(profile))
+    for language, changes in LABELS.items():
+        path = REALM + '/localization/' + language
+        prior = original['labels'][language]
+        now = api('GET', path)
+        require(now in (prior, prior | changes), 'localized messages changed')
+        if now != prior | changes:
+            api('POST', path, json.dumps(prior | changes))
+    check(api)
+
+
+def check(api):
+    require(email_permissions(api('GET', PROFILE)) == HIDDEN, 'internal identifier must be admin managed')
+    for language, changes in LABELS.items():
+        saved = api('GET', REALM+'/localization/'+language)
+        require(all(saved.get(key) == value for key, value in changes.items()), 'login labels differ')
+
+
+def restore(api, original):
+    profile = api('GET', PROFILE)
+    perms = email_permissions(profile)
+    require(perms in (original['permissions'], HIDDEN), 'changed profile requires review')
+    for language, changes in LABELS.items():
+        path = REALM + '/localization/' + language
+        prior = original['labels'][language]
+        now = api('GET', path)
+        require(now in (prior, prior | changes), 'changed translations require review')
+        if now != prior:
+            for key in changes.keys() - prior.keys():
+                api('DELETE', path+'/'+key)
+            if prior:
+                api('POST', path, json.dumps(prior))
+    if perms != original['permissions']:
+        perms.update(original['permissions'])
+        api('PUT', PROFILE, json.dumps(profile))
+    require(before(api) == original, 'profile rollback differs')

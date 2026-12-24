@@ -1,0 +1,112 @@
+package store
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"lab.internal/lab-policy/internal/model"
+)
+
+// Registration is never serialized directly. The provider binding, native
+// identity and creator are internal, even for administrator list responses.
+type Registration struct {
+	RequestID, Binding, Actor     uuid.UUID
+	IDP, Owner                    uuid.UUID
+	Username, Name, Role, Profile string
+	Active                        bool
+}
+
+func (m Registration) SameRequest(other Registration) bool {
+	return m.RequestID == other.RequestID && m.Username == other.Username && m.Name == other.Name &&
+		m.Role == other.Role && m.Profile == other.Profile
+}
+
+const memberColumns = `request_id,binding,actor_id,username,display_name,academic_role,profile,
+    COALESCE(idp_id,'00000000-0000-0000-0000-000000000000'::uuid),
+    COALESCE(coder_user_id,'00000000-0000-0000-0000-000000000000'::uuid),activated_at IS NOT NULL`
+
+func scanRegistration(row pgx.Row) (Registration, error) {
+	var m Registration
+	err := row.Scan(&m.RequestID, &m.Binding, &m.Actor, &m.Username, &m.Name, &m.Role, &m.Profile, &m.IDP, &m.Owner, &m.Active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return m, ErrNotFound
+	}
+	return m, err
+}
+
+func (s *PG) Registrations(ctx context.Context) ([]Registration, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+memberColumns+` FROM member_registrations ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Registration, error) { return scanRegistration(r) })
+}
+
+func (s *PG) Registration(ctx context.Context, username string) (Registration, error) {
+	return scanRegistration(s.pool.QueryRow(ctx, `SELECT `+memberColumns+` FROM member_registrations WHERE username=$1`, username))
+}
+
+func (s *PG) NewRegistration(ctx context.Context, m Registration) (Registration, error) {
+	// Commit a recovery point before the first external write.
+	rec, err := scanRegistration(s.pool.QueryRow(ctx, `INSERT INTO member_registrations
+        (request_id,binding,actor_id,username,display_name,academic_role,profile)
+        SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS(SELECT FROM subjects WHERE lower(username)=$4)
+        AND EXISTS(SELECT FROM subjects JOIN platform_admins USING(coder_user_id) WHERE coder_user_id=$3 AND status='active')
+        RETURNING `+memberColumns, m.RequestID, uuid.New(), m.Actor, m.Username, m.Name, m.Role, m.Profile))
+	var pg *pgconn.PgError
+	if errors.Is(err, ErrNotFound) || errors.As(err, &pg) && pg.Code == "23505" {
+		return rec, ErrConflict
+	}
+	return rec, err
+}
+
+func (s *PG) RecordDirectoryID(ctx context.Context, request, subject uuid.UUID) error {
+	result, err := s.pool.Exec(ctx, `UPDATE member_registrations SET idp_id=$2
+        WHERE request_id=$1 AND idp_id IS NULL AND activated_at IS NULL`, request, subject)
+	if err == nil && result.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *PG) ActivateRegistration(ctx context.Context, m Registration, actor uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE member_registrations SET activated_at=now()
+        WHERE request_id=$1 AND idp_id=$2 AND activated_at IS NULL`, m.RequestID, m.IDP)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrConflict
+	}
+	if err = appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: "member.create", ActorID: actor, ResourceType: "member", ResourceID: m.RequestID.String(),
+		Decision: "info", NewState: map[string]any{"username": m.Username, "role": m.Role, "profile": m.Profile},
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *PG) ResetEligible(ctx context.Context, m Registration) (bool, error) {
+	var allowed bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM member_registrations m
+        LEFT JOIN subjects s ON s.coder_user_id=m.coder_user_id
+        WHERE m.request_id=$1 AND m.idp_id=$2 AND m.activated_at IS NOT NULL
+        AND ((m.coder_user_id IS NULL AND NOT EXISTS(SELECT FROM subjects WHERE lower(username)=m.username))
+          OR (s.status='active' AND s.username=m.username AND NOT s.is_admin
+              AND NOT EXISTS(SELECT FROM platform_admins WHERE coder_user_id=m.coder_user_id))))`, m.RequestID, m.IDP).Scan(&allowed)
+	return allowed, err
+}
+
+// StudentProfiles returns only the existing tested account plans.
+func StudentProfiles() []StudentProfile { return append([]StudentProfile(nil), studentProfiles...) }

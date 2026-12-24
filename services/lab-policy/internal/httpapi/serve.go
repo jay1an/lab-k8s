@@ -88,6 +88,9 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/requests/{request_id}/reject", s.public(s.handleReject))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/grants", s.public(s.handleAdminListGrants))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/grants/{grant_id}/revoke", s.public(s.handleRevoke))
+	mux.HandleFunc("GET /api/v2/lab/platform/admin/members", s.public(s.handleMembers))
+	mux.HandleFunc("POST /api/v2/lab/platform/admin/members", s.public(s.handleCreateMember))
+	mux.HandleFunc("POST /api/v2/lab/platform/admin/members/{request_id}/password", s.public(s.handleMemberPassword))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users", s.public(s.handleAdminListUsers))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminGetUser))
 	mux.HandleFunc("PATCH /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminUpdateUser))
@@ -236,6 +239,12 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			writeErr(w, r, err)
 			return
 		}
+		if s.Members != nil && r.Pattern == "GET /api/v2/lab/platform/me" {
+			if err := s.linkRegistration(r.Context(), user); err != nil {
+				writeErr(w, r, err)
+				return
+			}
+		}
 		isAdmin, err := s.Store.IsAdmin(r.Context(), user.ID)
 		if err != nil {
 			writeErr(w, r, err)
@@ -250,8 +259,15 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			w.Header().Set("Cache-Control", "no-store")
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		}
-		s.idempotent(h)(w, r, &auth.Identity{SubjectID: user.ID, SubjectName: user.Username, IsAdmin: isAdmin,
-			CSRF: s.csrfToken(token)})
+		identity := &auth.Identity{SubjectID: user.ID, SubjectName: user.Username, IsAdmin: isAdmin, CSRF: s.csrfToken(token)}
+		if strings.HasPrefix(r.Pattern, "POST /api/v2/lab/platform/admin/members") {
+			// Credentials must not enter the shared body hash/replay table.
+			// These routes use the durable registration ID instead.
+			w.Header().Set("Cache-Control", "no-store")
+			h(w, r, identity)
+			return
+		}
+		s.idempotent(h)(w, r, identity)
 	}
 }
 
