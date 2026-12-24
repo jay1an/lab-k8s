@@ -9,6 +9,7 @@
 | `python3 -IB scripts/operations/labctl.py versions` | 有当前代码的电脑 | [目标版本](r71/versions.py)，无需网络 |
 | `python3 -IB scripts/operations/labctl.py access` | 实际访问平台的客户端 | DNS、证书、门户、Coder、网盘、统一登录及匿名请求边界 |
 | `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、GPU、存储、备份、01 的常驻和定时服务 |
+| `python3 -IB scripts/operations/labctl.py traffic` | 01 的日常运维账号 | [交互式工作区收发量](../../docs/operations/RUNBOOK.md)，含内网流量，近 24 小时汇总 |
 | `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 只看控制面，额外从当前 etcd 容器近 24 小时日志提取延迟统计，最多 2 万行 |
 | `python3 -IB scripts/operations/labctl.py control --disk` | 01，已有 sysstat 记录 | 在控制面检查上增加[磁盘采样对照](lab_health/disk.py)。用慢同步时间匹配已有记录，不运行压测 |
 | `python3 -IB scripts/operations/platform-backup/check.py` | 01 的原部署账号 | 平台三库、etcd 定时计划、快照近期时间和已有的恢复记录 |
@@ -36,7 +37,7 @@
 | 环境目录 | [catalog_release.py](r71/catalog_release.py) `--series r73 verify` | 校验目录、模板登记、账号范围和运行工作区。`prepare` 仅在切换前使用。R73 回退保留兼容两版的目录，见[模板验收](../../docs/reports/COORDINATOR-R73-TEMPLATES.md) |
 | 交互式工作区联网 | [workspace_web.py](r74/workspace_web.py) `verify` | 核对出向范围和停用状态。真实验收和暂停见[联网说明](../../docs/reports/COORDINATOR-R74-WEB.md) |
 | 师生入口 | [academic.py](r74/academic.py) `check` | 只读核对。新成员登录或变更组后用 `sync` 更新展示标记 |
-| 网盘服务上限 | [dav_burst.py](r74/dav_burst.py) `check` | 仅验收账号。见[单账号测速](../../docs/reports/COORDINATOR-R74-DAV.md) |
+| 网盘服务上限 | [dav_students.py](r75/dav_students.py) `check r22a` 或 `check r22b` | `apply` 提到 1 核，`restore` 退到 0.25 核。逐个切换，会短时重建该账号网盘服务。验收账号仍用 [dav_burst.py](r74/dav_burst.py) |
 | 实验盘上传 | [exchange_cloud.py](r73/exchange_cloud.py) `verify` | 仅核对网盘适配器和时间戳处理。`switch` 仅用于本次发布。旧版会损坏文件，详见[事故记录](../../docs/reports/COORDINATOR-R73-EXCHANGE.md) |
 | 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前与备用文件，`stage` 暂存，`release` 原子切换，`restore` 回退一步。默认 `--step materials` |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |

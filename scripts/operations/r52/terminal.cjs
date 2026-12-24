@@ -19,7 +19,8 @@ let output = '';
 const started = Date.now();
 let opened = false, timedOut = false;
 ws.on('open', () => { opened = true; });
-const timer = setTimeout(() => { timedOut = true; ws.terminate(); process.exitCode = 1; }, 90000);
+const seconds = Number.isInteger(input.timeout) && input.timeout > 0 && input.timeout <= 300 ? input.timeout : 90
+const timer = setTimeout(() => { timedOut = true; ws.terminate(); process.exitCode = 1; }, seconds * 1000);
 ws.on('message', data => {
   output = (output + data.toString()).slice(-8192);
   const failure=output.match(/R53_ERROR_[a-z]+_[a-zA-Z]+/); if (failure) {console.error(failure[0]);clearTimeout(timer);process.exitCode=1;ws.terminate();return;}

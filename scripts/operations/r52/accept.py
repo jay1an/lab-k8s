@@ -112,16 +112,17 @@ def main():
         else:run(s,mode)
 
 
-def terminal(s,command,marker):
+def terminal(s,command,marker,*,timeout=90):
+    require(1 <= timeout <= 300, 'terminal deadline')
     b=ws(s)
     require(b['status']=='running' and b['id']==state['build'] and b['template_version_id']==version,'build')
     agent,=[a for resource in b['resources'] for a in resource.get('agents') or [] if a['status']=='connected']
     query=urllib.parse.urlencode(dict(height='24',width='120',reconnect=str(uuid.uuid4()),command=command))
     cookie='; '.join(c.name+'='+c.value for c in s.cookies if c.domain.lstrip('.') in ('coder.lab.apple1ab.site','lab.apple1ab.site'))
     require('coder_session_token=' in cookie,'no Coder session')
-    req=dict(cookie=cookie,marker=marker,url='wss://coder.lab.apple1ab.site/api/v2/workspaceagents/'+agent['id']+'/pty?'+query)
+    req=dict(timeout=timeout,cookie=cookie,marker=marker,url='wss://coder.lab.apple1ab.site/api/v2/workspaceagents/'+agent['id']+'/pty?'+query)
     proc=subprocess.run([root.parent/'tools/node/node-v22.20.0-linux-x64/bin/node',here/'terminal.cjs'],
-        env=dict(os.environ,R42_WS_MODULE=str(root/'web/lab-portal/node_modules/ws')),input=json.dumps(req),text=True,timeout=105)
+        env=dict(os.environ,R42_WS_MODULE=str(root/'web/lab-portal/node_modules/ws')),input=json.dumps(req),text=True,timeout=timeout+15)
     require(proc.returncode==0,'web terminal failed')
 
 def samples():

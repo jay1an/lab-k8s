@@ -86,7 +86,7 @@ def setup_cpu(s):
     print('PASS CPU workspace on',pod['spec']['nodeName'])
 
 
-def terminal(s,code):
+def terminal(s,code,*,timeout=90):
     marker='R58_PASS_'+secrets.token_hex(6)
     program="""from pathlib import Path
 import json,os,hashlib
@@ -99,7 +99,7 @@ except Exception as exc:
 print("""+repr(marker)+""",flush=True)
 """
     encoded=base64.b64encode(zlib.compress(program.encode())).decode()
-    g.terminal(s,"python -B -c \"import zlib,base64;exec(zlib.decompress(base64.b64decode('"+encoded+"')))\"",marker)
+    g.terminal(s,"python -B -c \"import zlib,base64;exec(zlib.decompress(base64.b64decode('"+encoded+"')))\"",marker,timeout=timeout)
 
 
 relative_sample = '训练 样本'

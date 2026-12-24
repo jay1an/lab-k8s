@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory() as folder:
     print('PASS Gitee HTTPS git ls-remote')
 
 
-def trial(mode, env):
+def trial(mode, env, extra_check=run_web):
     baseline = inspect(mode)
     require(workspace.active() == TEMPLATES, 'unexpected templates')
     name = 'r74-web-' + secrets.token_hex(5)
@@ -152,7 +152,7 @@ def trial(mode, env):
     version = TEMPLATES['lab-cpu-small' if env == 'cpu' else 'lab-gpu-t4']
     receipt = FOLDER / (name + '.json')
     candidate = workspace.trial.Candidate(version, version, workspace.bundle.CLI_DIGEST, receipt,
-                                          'r74', exchange=True, extra_check=run_web)
+                                          'r74', exchange=True, extra_check=extra_check)
     try:
         if mode == 'pilot':
             created = json.loads(subprocess.check_output(kubectl + ['create', '-f', '-', '-o', 'json'],

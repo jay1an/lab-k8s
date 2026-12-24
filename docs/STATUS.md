@@ -2,7 +2,7 @@
 
 2026-12-24，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R74 验收](reports/COORDINATOR-R74-REVIEW.md)
+[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R75 验收](reports/COORDINATOR-R75-REVIEW.md)
 
 ## 已上线
 
@@ -11,7 +11,8 @@
 - [门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/) 和 [Nextcloud](https://cloud.lab.apple1ab.site/)共用 Keycloak。[登录与跳转](reports/COORDINATOR-R66-ENTRY.md)已核对。未配置邮件，密码重置由管理员办理。
 - 新学生首次登录后，平台管理员可在“用户与额度”选择入门开发或日常科研。学生页自动显示进度。已有账号不覆盖。开通包括 CPU、内存、并发名额、个人盘和现有 Longhorn 日备分组。计算端公共卷、GPU、独立训练、交换盘及论文导师另行授权。
 - [基础环境](reports/COORDINATOR-R55-REVIEW.md)支持 JupyterLab、VS Code 和交互式 T4 PyTorch，可用 [pip 安装依赖](reports/COORDINATOR-R54-ONLINE.md)。[最新模板](reports/COORDINATOR-R73-TEMPLATES.md)已激活，`workspace-status` 在终端实时刷新，在 Notebook 显示一次用量。未强制重建旧工作区。[个人镜像](reports/COORDINATOR-R57-LIVE.md)仅保留验收账号的一份已审核 CPU 镜像，新上传关闭。
-- [交互式工作区联网](reports/COORDINATOR-R74-WEB.md)已启用。CPU 和 GPU 工作区可以主动访问公网 IPv4 TCP 80、443。独立训练、既有内网规则和远程接入不变。
+- [交互式工作区联网](reports/COORDINATOR-R74-WEB.md)已启用。CPU 和 GPU 工作区可以主动访问公网 IPv4 TCP 80、443。独立训练、既有内网规则和远程接入不变。[工作区流量](operations/RUNBOOK.md)每分钟采样，包含内网。未设置限速或学生统一代理。
+- [下载代码和模型](https://coder.lab.apple1ab.site/lab/guide?topic=download)在浏览器生成工作区命令。GitHub 默认使用官方 ZIP，Hugging Face 和魔搭分别使用自己的客户端。验收账号试用的代理已撤回。
 - [创建工作区](https://coder.lab.apple1ab.site/lab/workspaces/new)从申请或查看个人盘返回时，在当前标签页恢复参数。已有待审批申请可直接查看。可用卡数受单机余量、账号额度和模板限制，提交前重新核对。
 - [独立 GPU 任务](https://coder.lab.apple1ab.site/lab/training)和“我的实验文件”已对 `r22a`、`r22b`、`r44qaabf396` 开放。可选网盘项目和一个只读数据目录，也可从新版工作区运行 `lab train`。每人同时一项，可选 1 张或同机 2 张 T4，支持单进程和 torchrun 单机 DDP，与工作区共用额度。审批不占卡，任务完成后回收。见[临时授权](reports/COORDINATOR-R68-TRAINING.md)、[项目内输入](reports/COORDINATOR-R69-TRAINING.md)和[容量统计](reports/COORDINATOR-R70-CAPACITY.md)。
 - 已开通独立训练的同学可以从[首次训练示例](https://coder.lab.apple1ab.site/lab/guide?topic=training)下载或复制 `train.py`。双卡示例 [train_ddp.py](../web/lab-portal/src/examples/train_ddp.py) 可在选卡后直接下载。无需准备数据。现网下载文件与临时 T4 任务测试的源码一致，训练和 CPU 重新加载权重均已验证。
@@ -29,6 +30,6 @@
 ## 验收边界
 
 - 真实验收账号已跑通网盘选项目、单卡和同机双卡训练、取回结果和释放额度。新账号开通用隔离数据库和模拟身份验证，另用临时空卷实测跨计算节点读写。未替真实学生创建账号。
-- [实验文件上传提速](reports/COORDINATOR-R74-DAV.md)仅验收账号使用 1 核上限，其他两位同学仍为 0.25 核。线上沿用原镜像，未切换候选。
+- [实验文件上传提速](reports/COORDINATOR-R75-REVIEW.md)已扩至 r22a 和 r22b，三套个人网盘服务上限均为 1 核。验收账号个人盘已扩至 10 GiB，交换盘仍为 10 GiB。
 - 02 是 `192.168.1.0/24` 主路由，01 默认不接受同段路由，从 01 绑定其 Tailscale 地址访问 02 超时。[校外接入方案](operations/STUDENT-ACCESS.md)仍在讨论，尚无独立校外客户端实测。
 - 首篇正式论文的归档回执及独立备份仍待真实业务记录核验。没有代学生送审或审批。启动时间优化按用户决定暂停，R63 候选未启用。
