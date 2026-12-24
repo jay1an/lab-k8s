@@ -39,6 +39,12 @@ class Prerequisites(unittest.TestCase):
         self.assertTrue(states['academic'].web and states['academic'].academic)
         self.assertTrue(states['academic-web-off'].dav_burst)
         self.assertFalse(states['academic-web-off'].web)
+        self.assertEqual(versions.transition('academic', 'personal'), 'lab-runtime')
+        self.assertEqual(versions.transition('personal', 'personal-web-off'), 'lab-runtime')
+        self.assertTrue(states['personal'].web and states['personal'].academic)
+        self.assertTrue(states['personal'].personal_views and states['personal'].daily_homes)
+        self.assertTrue(states['personal-web-off'].dav_burst)
+        self.assertFalse(states['personal-web-off'].web or states['academic'].personal_views)
         self.assertFalse(states['web-off'].web)
         self.assertTrue(states['web'].web)
         with self.assertRaises(ValueError):

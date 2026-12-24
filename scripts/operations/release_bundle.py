@@ -51,7 +51,8 @@ def sha(data):
 
 class Release:
     def __init__(self,ns,app,data,expected):
-        require(name_re.fullmatch(ns) and name_re.fullmatch(app),'unexpected application')
+        owner_dav = app == 'dav' and re.fullmatch(r'coder-u-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', ns)
+        require((name_re.fullmatch(ns) or owner_dav) and name_re.fullmatch(app), 'unexpected application')
         require(sha(data)==expected and data.startswith(b'\x7fELF\x02\x01') and data[18:20]==b'>\0','wrong executable')
         packed=gzip.compress(data,compresslevel=6,mtime=0)
         require(len(packed)<12*1024*1024,'use an OCI release for this size')

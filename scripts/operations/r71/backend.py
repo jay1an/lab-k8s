@@ -275,6 +275,15 @@ def expected_bindings(baseline, left, right):
     return expected
 
 
+def require_legacy_dav():
+    # Stop a rollback while any owner still depends on the new admission path.
+    for kind in ('deployments', 'pods'):
+        for item in read(kind, '-A', '-l', 'app=lab-exchange-dav')['items']:
+            spec = item['spec'] if kind == 'pods' else item['spec']['template']['spec']
+            require(not spec.get('initContainers') and len(spec['volumes']) == 3,
+                    'restore Cloud views and DAV releases before reverting the controller')
+
+
 def run(action, target):
     baseline = preflight()
     templates = both()
@@ -290,6 +299,8 @@ def run(action, target):
     old = templates[app]
     left, right = STATES[start], STATES[target]
     previous, upcoming = left.binary(app), right.binary(app)
+    if left.personal_views and not right.personal_views:
+        require_legacy_dav()
     if right.daily_homes and right.enrollment:
         verify_daily(templates[runtime])
     if right.enrollment:
