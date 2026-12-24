@@ -153,8 +153,16 @@ def results(files, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('upload', 'results'))
+    parser.add_argument('--new', action='store_true', help='start a fresh upload after verified cleanup')
     args = parser.parse_args()
     require(web.svc.k('config', 'current-context') == web.CONTEXT, 'cluster')
+    if args.new:
+        require(args.action == 'upload', '--new needs upload')
+        previous = receipt()
+        require(previous.get('checked') and previous.get('clean'), 'only rotate a completed test')
+        record = RECEIPT.with_name(previous['name'] + '-completed.json')
+        require(not os.path.lexists(record), 'receipt collision')
+        RECEIPT.rename(record)
     data = receipt(args.action == 'upload')
     if args.action == 'upload':
         visit(lambda files: upload(files, data))

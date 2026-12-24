@@ -2,9 +2,14 @@
 import argparse
 import fcntl
 import hashlib
+import io
+import json
 import os
 from pathlib import Path
+import secrets
 import sys
+from urllib.parse import quote
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from r76 import roundtrip as rt
@@ -25,6 +30,42 @@ SAMPLE = {
     'data/样本.txt': b'visible',
     'from-coder.py': b'print("from Coder")\n',
 }
+
+def notebook():
+    # A valid notebook with a large saved text output forces a multi-part transfer.
+    output = dict(output_type='stream', name='stdout', text=['a' * (6 * 1024 * 1024)])
+    cell = dict(cell_type='code', execution_count=1, source=['print("test")'], metadata={}, outputs=[output])
+    return json.dumps(dict(nbformat=4, nbformat_minor=4, cells=[cell], metadata={})).encode()
+
+
+def chunks(files, data):
+    content = notebook()
+    path = rt.PROJECTS + '/' + data['name'] + '/demo.ipynb'
+    if not files.exists(path):
+        destination = files.base + quote(path)
+        upload = rt.BASE + '/remote.php/dav/uploads/' + files.uid + '/r76-' + secrets.token_hex(14)
+        headers = {'Destination': destination, 'OC-Total-Length': str(len(content))}
+
+        def send(method, suffix, expected, **kwargs):
+            reply = files.session.request(method, upload + suffix, allow_redirects=False, timeout=60, **kwargs)
+            print(method, 'HTTP', reply.status_code)
+            require(reply.status_code in expected, 'chunk transfer failed on ' + method)
+
+        send('MKCOL', '', [201], headers=headers)
+        try:
+            size = 5 * 1024 * 1024
+            for number, start in enumerate(range(0, len(content), size), 1):
+                send('PUT', '/' + str(number), [201], headers=headers, data=content[start:start + size])
+            send('MOVE', '/.file', [201], headers={**headers, 'Overwrite': 'F', 'X-OC-Mtime': '1700000000'})
+        except BaseException:
+            # This uploads collection was created by this call. Never remove a destination here.
+            send('DELETE', '', [204, 404])
+            raise
+    files.confirm(path, content)
+    data['notebook'] = True
+    rt.save(data)
+    print('PASS chunked Notebook in Files, downloaded', len(content), 'identical bytes')
+
 
 # Every path must be checked against the original receipt before cleanup.
 PROGRAM = """
@@ -93,6 +134,9 @@ if not os.path.lexists(folder/'hard-linked'):
 
 CHECK = """
 expected = {Path(p) for p in sample} | {Path(p) for p in ('linked', 'hard-linked', 'train.py', 'mtime.py')}
+if notebook_sha:
+    expected.add(Path('demo.ipynb'))
+    digest(folder/'demo.ipynb', notebook_sha)
 dirs = {p for item in expected for p in item.parents}
 for d in dirs:
     assert names(folder/d) == {p.name for p in expected | dirs if p.parent == d and p != d}
@@ -117,6 +161,7 @@ for path in [folder] + runs:
 def program(data, cleanup):
     sample = rt.EXAMPLE.read_bytes()
     params = dict(task=data['task'], cancelled=data.get('cancelled'), weight=data['weight'],
+                  notebook_sha=hashlib.sha256(notebook()).hexdigest() if data.get('notebook') else None,
                   output_sha=data['sha'], fixture=data['name'], sample=SAMPLE,
                   train=hashlib.sha256(sample).hexdigest(),
                   updated=hashlib.sha256(sample + b'\n# updated in Cloud\n').hexdigest())
@@ -124,9 +169,26 @@ def program(data, cleanup):
     return source + PROGRAM + ('' if cleanup else SETUP) + CHECK + (CLEANUP if cleanup else '')
 
 
+def check_download(files, path, visible):
+    """Exercise Files' actual folder download, including nested paths."""
+    response = files.call('GET', path, [200], headers={'Accept': 'application/zip'})
+    prefix = path.split('/')[-1] + '/'
+    folders = {prefix} | {prefix + item.split('/')[0] + '/' for item in visible if '/' in item}
+    expected = folders | {prefix + item for item in visible}
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        require(set(archive.namelist()) == expected and len(archive.namelist()) == len(expected),
+                'unexpected entries in directory download')
+        for name, value in visible.items():
+            content = archive.read(prefix + name)
+            actual = content if isinstance(value, bytes) else hashlib.sha256(content).hexdigest()
+            require(actual == value, 'directory download differs from original')
+
+
 def check(files, data):
     folder = rt.PROJECTS + '/' + data['name']
-    require(files.names(folder) == {'train.py', 'mtime.py', 'from-coder.py', 'data'}, 'unexpected project listing')
+    extra = {'demo.ipynb': notebook()} if data.get('notebook') else {}
+    require(files.names(folder) == {'train.py', 'mtime.py', 'from-coder.py', 'data'} | set(extra),
+            'unexpected project listing')
     require(files.names(folder + '/data') == {'样本.txt'}, 'unexpected nested listing')
     for name in ('from-coder.py', 'data/样本.txt'):
         files.confirm(folder + '/' + name, SAMPLE[name])
@@ -135,15 +197,35 @@ def check(files, data):
                 'linked', 'hard-linked']:
         require(not files.exists(folder + '/' + rel), 'excluded QA path visible')
     print('PASS environments, caches, dot names and links not visible')
+    sample = rt.EXAMPLE.read_bytes()
+    scripts = {'train.py': sample, 'mtime.py': sample + b'\n# updated in Cloud\n'}
+    check_download(files, folder, {**scripts, **extra, 'from-coder.py': SAMPLE['from-coder.py'],
+                                   'data/样本.txt': SAMPLE['data/样本.txt']})
+    check_download(files, rt.RESULTS + '/' + data['task'], {**scripts, 'outputs/' + data['weight']: data['sha']})
+    print('PASS both folder downloads include exactly the expected files and checksums')
+
+
+def removed(files, data):
+    for root, name in ((rt.PROJECTS, data['name']), (rt.RESULTS, data['task'])):
+        require(name not in files.names(root) and not files.exists(root + '/' + name),
+                'QA folder still visible after cleanup')
+    print('PASS Cloud listings and direct paths reflect removal in Coder')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('setup', 'verify', 'cleanup'))
+    parser.add_argument('action', choices=('setup', 'verify', 'chunks', 'cleanup', 'removed'))
     args = parser.parse_args()
     data = rt.receipt()
+    if args.action == 'removed':
+        require(data.get('clean'), 'cleanup first')
+        rt.visit(lambda files: removed(files, data))
+        return
     require(not data.get('clean') and data.get('sha'), 'need open trial after training and download')
-    if args.action == 'verify':
+    if args.action in ('verify', 'chunks'):
+        if args.action == 'chunks':
+            require(data.get('checked'), 'verify fixture before testing chunks')
+            rt.visit(lambda files: chunks(files, data))
         rt.visit(lambda files: check(files, data))
         return
     cleanup = args.action == 'cleanup'
@@ -172,6 +254,8 @@ def main():
         rt.visit(lambda files: check(files, data))
         data['checked'] = True
     rt.save(data)
+    if cleanup:
+        rt.visit(lambda files: removed(files, data))
 
 
 if __name__ == '__main__':
