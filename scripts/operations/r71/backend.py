@@ -78,7 +78,7 @@ def preflight():
     return bindings()
 
 
-def enrollment_ready(templates):
+def enrollment_ready(templates, *, check_accounts=True):
     check = readiness
     prereqs = (
         check.home_class(read('sc', check.HOME_CLASS)),
@@ -94,13 +94,17 @@ def enrollment_ready(templates):
                 for v in spec['volumes']) and any(
                     m['mountPath'] == '/etc/lab-images' and m['name'] == CATALOG and m.get('readOnly')
                     for m in spec['containers'][0]['volumeMounts']), 'new workspace catalog not mounted')
-    api = svc.tpl.w
-    with api.login(api.a) as session:
-        for name, version in TEMPLATES.items():
-            template = api.api(session, '/api/v2/templates/' + svc.tpl.r.old[name]['template_id'])
-            require(template['name'] == name and template['active_version_id'] == version,
-                    'template activation required before enrollment')
-    svc.pin.verify(TEMPLATES)
+    if check_accounts:
+        with svc.tpl.w.login(svc.tpl.w.a) as session:
+            verify_templates(session)
+        svc.pin.verify(TEMPLATES)
+
+
+def verify_templates(session):
+    for name, version in TEMPLATES.items():
+        template = svc.tpl.w.api(session, '/api/v2/templates/' + svc.tpl.r.old[name]['template_id'])
+        require(template['name'] == name and template['active_version_id'] == version,
+                'template activation required before enrollment')
 
 
 def bindings():
@@ -120,13 +124,18 @@ def bindings():
     return snapshot
 
 
-def verify_api(state, *, idle=False, require_empty=False):
+def verify_api(state, *, idle=False, require_empty=False, check_accounts=False):
     """Read only assignment metadata and status. Do not display commands or logs."""
     identity = svc.p.identity
     base = svc.p.platform
     actors = [svc.tpl.w.a] + [a for a, _ in identity.cloud['accounts']() if a['username'] in ('r22a', 'r22b', 'r8-admin')]
     require(len(actors) == 4 and {a['coder_user_id'] for a in actors if a['username'] != 'r8-admin'} ==
             set(members), 'unexpected test identities')
+    # Authenticate once per actor for all checks in a pass. Do not retain
+    # credentials or share a login between accounts or across the rollout.
+    if check_accounts:
+        catalog = svc.pin.catalog
+        expected = catalog.public_items(catalog.catalog(TEMPLATES))
     for actor in actors:
         owner = actor['coder_user_id']
         enabled = owner in members
@@ -135,6 +144,10 @@ def verify_api(state, *, idle=False, require_empty=False):
                 return identity.api(session, base + path)
 
             require(get('/me')['subject']['coder_user_id'] == owner, 'unexpected owner')
+            if check_accounts:
+                if owner == svc.owner:
+                    verify_templates(session)
+                svc.pin.verify_actor(actor, session, expected)
             if state.supports_students:
                 suffix = '/admin/users/' + svc.owner + '/onboarding'
                 if actor['username'] == 'r8-admin':
@@ -189,10 +202,10 @@ def verify(name, baseline):
     if state.daily_homes and state.enrollment:
         verify_daily(templates[runtime])
     if state.enrollment:
-        enrollment_ready(templates)
+        enrollment_ready(templates, check_accounts=False)
     svc.runtime_health(state.controller.digest)
     svc.gateway_ready(state.api.digest)
-    verify_api(state)
+    verify_api(state, check_accounts=state.enrollment)
     require(bindings() == baseline, 'storage or quota changed')
     print('PASS verified step', name)
 
@@ -236,7 +249,7 @@ def run(action, target):
     if right.daily_homes and right.enrollment:
         verify_daily(templates[runtime])
     if right.enrollment:
-        enrollment_ready(templates)
+        enrollment_ready(templates, check_accounts=action != "release")
     changing_flag = previous == upcoming
     dry = action == 'check'
     if changing_flag:
@@ -273,7 +286,8 @@ def run(action, target):
     # Turning admission off never changes how accepted tasks are served.
     if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment or
                                  left.hardware > right.hardware)):
-        verify_api(left, idle=True, require_empty=requires_empty_roster(left, right))
+        verify_api(left, idle=True, require_empty=requires_empty_roster(left, right),
+                   check_accounts=right.enrollment)
     require(templates == both() and bindings() == baseline, 'concurrent change')
     svc.deploy(ns[app], app, old, new, check)
     print('PASS release', start, '->', target)

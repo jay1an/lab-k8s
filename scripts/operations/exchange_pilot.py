@@ -36,10 +36,13 @@ def login(account):
             response=nc['request'](session,action,dict(username=account['username'],password=account['password'],credentialId=''))
             posted=True
         if not response.is_redirect:
-            break
+            session.close()
+            service = 'login provider' if url.startswith(nc['ISS'] + '/') else 'Coder callback'
+            raise SystemExit(f'{service} did not complete, HTTP {response.status_code}')
         url=urljoin(url,response.headers['Location'])
         if posted and url.startswith(base+'/lab/'):
             break
+    require(posted and url.startswith(base+'/lab/'), 'Coder login did not reach the portal')
     session.headers['Origin']=base
     user=api(session,'/api/v2/users/me')
     me=api(session,platform+'/me')

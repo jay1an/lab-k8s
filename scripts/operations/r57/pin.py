@@ -20,25 +20,31 @@ def verify(versions=None):
     require(len(others)==3,'QA accounts')
     for a in [p.w.a]+others:
         with p.w.login(a) as s:
-            mine=a['username']==p.student
-            items=p.identity.api(s,p.platform+'/workspace-images')['items']
-            official=[i for i in items if 'personal_image_id' not in i]
-            private=[i for i in items if i not in official]
-            require(sorted(official,key=lambda x:x['environment'])==sorted(expected,key=lambda x:x['environment']),
-                    'official catalog changed')
-            require(len(private)==int(mine),'pilot catalog scope')
-            if mine:
-                item,=private
-                require(item['personal_image_id']==review.IMAGE and item['template_version_id']==version
-                        and item['visibility']=='private' and item['pin_version'] is True and item['jupyter'] is True
-                        and item['pool']=='cpu' and not item['default'],'candidate mismatch')
-            flags=p.identity.api(s,p.platform+'/personal-images/capabilities')
-            require(flags['enabled']==mine and flags['review_enabled']==(a['username']=='r8-admin')
-                    and flags['private_only'] and not flags['upload_enabled'],'permission changed')
-            require(s.get(p.identity.base+p.platform+'/personal-images',timeout=12,allow_redirects=False).status_code==
-                    (200 if mine else 403),'permission changed')
-            require(p.identity.api(s,p.platform+'/me')['subject']['status']=='active','inactive user')
-            print('PASS',a['username'],'official',len(official),'private',len(private))
+            verify_actor(a, s, expected)
+
+
+def verify_actor(actor, session, expected):
+    """Run all catalogue checks within the current actor's normal login."""
+    require(len(expected)==3,'official image count changed')
+    mine=actor['username']==p.student
+    items=p.identity.api(session,p.platform+'/workspace-images')['items']
+    official=[i for i in items if 'personal_image_id' not in i]
+    private=[i for i in items if i not in official]
+    require(sorted(official,key=lambda x:x['environment'])==sorted(expected,key=lambda x:x['environment']),
+            'official catalog changed')
+    require(len(private)==int(mine),'pilot catalog scope')
+    if mine:
+        item,=private
+        require(item['personal_image_id']==review.IMAGE and item['template_version_id']==version
+                and item['visibility']=='private' and item['pin_version'] is True and item['jupyter'] is True
+                and item['pool']=='cpu' and not item['default'],'candidate mismatch')
+    flags=p.identity.api(session,p.platform+'/personal-images/capabilities')
+    require(flags['enabled']==mine and flags['review_enabled']==(actor['username']=='r8-admin')
+            and flags['private_only'] and not flags['upload_enabled'],'permission changed')
+    require(session.get(p.identity.base+p.platform+'/personal-images',timeout=12,allow_redirects=False).status_code==
+            (200 if mine else 403),'permission changed')
+    require(p.identity.api(session,p.platform+'/me')['subject']['status']=='active','inactive user')
+    print('PASS',actor['username'],'official',len(official),'private',len(private))
 
 
 def main(mode):
