@@ -13,6 +13,24 @@ loader.loader.exec_module(runner)
 
 
 class RunTest(unittest.TestCase):
+    def test_only_explicit_distributed_launch_starts_workers(self):
+        spec = dict(script='训练.py', args=['--epochs', '2', 'a b'], gpu_count=2)
+        env = {}
+        plain = runner.training_command(spec, env)
+        self.assertEqual(plain[1:], ['-u', '-B', '训练.py', '--epochs', '2', 'a b'])
+        self.assertEqual(env, {})
+        spec['launcher'] = 'torchrun'
+        multi = runner.training_command(spec, env)
+        self.assertEqual(multi[-4:], plain[-4:])
+        self.assertIn('--nnodes=1', multi)
+        self.assertIn('--nproc-per-node=2', multi)
+        self.assertIn('--master-addr=127.0.0.1', multi)
+        self.assertIn('--max-restarts=0', multi)
+        self.assertEqual(env['NCCL_SOCKET_IFNAME'], '=lo')
+        for count, mode in [(1, 'torchrun'), (2, 'custom'), (0, 'python'), (9, 'torchrun'), (True, 'python')]:
+            with self.assertRaisesRegex(runner.Reject, 'bad_launch'):
+                runner.training_command(dict(spec, gpu_count=count, launcher=mode), {})
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -15,10 +15,10 @@ GPU = 'nvidia.com/gpu'
 NODES = ('lab-t4-01', 'lab-t4-02')
 DRIVER = """
 from pathlib import Path
-import os, sys, subprocess, importlib.metadata as meta
+import os, sys, subprocess
 assert not Path('/var/run/secrets/kubernetes.io/serviceaccount/token').exists()
 assert os.getuid() != 0
-print('Python', sys.version.split()[0], 'torch', meta.version('torch'), 'runtime', meta.version('nvidia-cuda-runtime-cu12'), flush=True)
+print('Python', sys.version.split()[0], flush=True)
 subprocess.run(['nvidia-smi','--query-gpu=index,name,memory.total,driver_version,compute_cap','--format=csv'],check=True)
 Path('train_ddp.py').write_text(sys.argv[1])
 Path('runner.py').write_text(sys.argv[2])
@@ -29,6 +29,12 @@ env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
 cmd = runner.training_command(spec, env)
 subprocess.run(cmd, env=env, check=True, timeout=95)
 import torch
+print('PyTorch', torch.__version__, 'CUDA', torch.version.cuda, flush=True)
+import ctypes
+version = ctypes.c_int()
+status = ctypes.CDLL('libcudart.so.12').cudaRuntimeGetVersion(ctypes.byref(version))
+assert status == 0 and version.value == 12080
+print('libcudart', version.value)
 assert torch.cuda.device_count() == 2 and torch.version.cuda == '12.8'
 assert torch.__version__ == '2.7.1+cu128'
 saved, = list(Path('outputs').glob('*.pt'))

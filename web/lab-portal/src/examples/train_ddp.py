@@ -16,7 +16,7 @@ def train():
         raise SystemExit("请在训练资源中选择 2 张卡和 torchrun。")
     rank = int(os.environ["LOCAL_RANK"])
     torch.cuda.set_device(rank)
-    dist.init_process_group("nccl", timeout=timedelta(seconds=60))
+    dist.init_process_group("nccl", device_id=torch.device("cuda", rank), timeout=timedelta(seconds=60))
     try:
         world = dist.get_world_size()
         print(f"进程 {dist.get_rank() + 1}/{world}  GPU {rank}  {torch.cuda.get_device_name(rank)}", flush=True)
