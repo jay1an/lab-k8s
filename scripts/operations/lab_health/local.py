@@ -97,6 +97,20 @@ def snapshots():
                     f'缺记录或超过 {hours} 小时，请检查最近一次备份日志')
 
 
+def traffic():
+    from r75.traffic import summary
+    data = summary()
+    yield check('traffic', '工作区流量采样', data['fresh'] and data['sampled'] == data['running'],
+                f"已采样 {data['sampled']} 个工作区，含内网流量",
+                '计数缺失或过期，请检查 labctl.py traffic 和定时任务', warning=True)
+    space = data['space']
+    if data['fresh'] and space['homes']:
+        yield check('home_space', '运行中个人盘余量', not (space['low_bytes'] or space['low_inodes']),
+                    f"已采样 {space['homes']} 块，容量和文件索引余量均至少 5%",
+                    f"余量低于 5% 的个人盘，容量 {space['low_bytes']} 块，文件索引 {space['low_inodes']} 块",
+                    warning=True)
+
+
 def local():
     if socket.gethostname().split('.')[0] != 'lab-control-01':
         yield Result('host', '01 本机检查', 'warn', '当前不在 01，未检查定时任务、磁盘和备份记录')
@@ -105,4 +119,5 @@ def local():
     yield disk('/data', 'data', '01 数据盘')
     yield from observe('system', '01 服务', timers, '请检查本机 systemd 服务')
     yield from reader()
+    yield from observe('traffic', '工作区流量采样', traffic, '请检查流量采样任务')
     yield from observe('backup', 'NAS 备份时间', snapshots, '请核对挂载和目录读取权限')

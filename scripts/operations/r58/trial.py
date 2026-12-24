@@ -28,7 +28,7 @@ jobs=P+'/training/jobs'
 folder=svc.build.target
 store=folder/'trial.json'
 baseline=dict(cpu_millicores=1000,memory_bytes=2<<30,gpu_standard=0,gpu_premium=0,max_workspaces=1,
-              scratch_bytes=0,home_bytes=1<<30)
+              scratch_bytes=0,home_bytes=10<<30)
 finished={'succeeded','cancelled','failed','timed_out'}
 api=auth.api
 

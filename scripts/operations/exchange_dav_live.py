@@ -83,7 +83,7 @@ def publish(dep):
 
 def probe():
     print(k('-n',ns,'rollout','status','deployment/'+name,'--timeout=105s'))
-    pod,=get('pods','-n',ns,'-l','lab.example/storage-id='+sid)['items']
+    pod,=get('pods','-n',ns,'-l','app=lab-exchange-dav,lab.example/storage-id='+sid)['items']
     spec=pod['spec']
     require(spec['containers'][0]['image']==runtime['DAV_IMAGE'] and
             spec['volumes'][0]['persistentVolumeClaim']['claimName']=='exchange-'+sid,'DAV pod drift')
@@ -119,7 +119,7 @@ def probe():
     require(result[:3]==[[0,207],[0,401],[0,401]] and result[3] in ([0,401],[0,403],[0,404]),'DAV check failed')
     require(phase()=='ready' and not k('get','rolebinding','lab-exchange-dav-publisher','-n',ns,
             '--ignore-not-found','-o','name'),'postcondition')
-    print('PASS private backend only. No Cloud grant.')
+    print('PASS private DAV backend. Cloud grants unchanged.')
 
 
 if __name__=='__main__':
