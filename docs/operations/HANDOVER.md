@@ -63,4 +63,4 @@
 - 交接代码时说明涉及的组件、数据格式、所需权限、验证范围、恢复方式以及哪些步骤只在隔离环境执行过。提交与上线分开记录。
 - 正式运维需要另一套准备。Git 不包含用户资料、凭据、恢复口令、离线镜像、历史发布目录或 `target/` 下的试点回执。缺少这些材料时先在原控制机核对保管位置，不能伪造回执、重复开通或重跑历史迁移。
 
-[运维工具索引](../../scripts/operations/README.md) · [本次验收](../reports/COORDINATOR-R72-REVIEW.md) · [架构决策](../coordination/ADR-002-OFFICIAL-CODER.md)
+[运维工具索引](../../scripts/operations/README.md) · [本次验收](../reports/COORDINATOR-R73-REVIEW.md) · [架构决策](../coordination/ADR-002-OFFICIAL-CODER.md)

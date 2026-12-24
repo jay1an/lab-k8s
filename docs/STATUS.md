@@ -2,13 +2,13 @@
 
 2026-12-24，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R72 验收](reports/COORDINATOR-R72-REVIEW.md)
+[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R73 验收](reports/COORDINATOR-R73-REVIEW.md)
 
 ## 已上线
 
 - [门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/) 和 [Nextcloud](https://cloud.lab.apple1ab.site/)共用 Keycloak。[登录与跳转](reports/COORDINATOR-R66-ENTRY.md)已核对。未配置邮件，密码重置由管理员办理。
 - 新学生首次登录后，平台管理员可在“用户与额度”选择入门开发或日常科研。学生页自动显示进度。已有账号不覆盖。开通包括 CPU、内存、并发名额、个人盘和现有 Longhorn 日备分组。计算端公共卷、GPU、独立训练、交换盘及论文导师另行授权。
-- [基础环境](reports/COORDINATOR-R55-REVIEW.md)支持 JupyterLab、VS Code 和交互式 T4 PyTorch，可用 [pip 安装依赖](reports/COORDINATOR-R54-ONLINE.md)。[最新模板](reports/COORDINATOR-R71-TEMPLATES.md)已激活，未强制重建旧工作区。[个人镜像](reports/COORDINATOR-R57-LIVE.md)仅保留验收账号的一份已审核 CPU 镜像，新上传关闭。
+- [基础环境](reports/COORDINATOR-R55-REVIEW.md)支持 JupyterLab、VS Code 和交互式 T4 PyTorch，可用 [pip 安装依赖](reports/COORDINATOR-R54-ONLINE.md)。[最新模板](reports/COORDINATOR-R73-TEMPLATES.md)已激活，`workspace-status` 在终端实时刷新，在 Notebook 显示一次用量。未强制重建旧工作区。[个人镜像](reports/COORDINATOR-R57-LIVE.md)仅保留验收账号的一份已审核 CPU 镜像，新上传关闭。
 - [创建工作区](https://coder.lab.apple1ab.site/lab/workspaces/new)从申请或查看个人盘返回时，在当前标签页恢复参数。已有待审批申请可直接查看。可用卡数受单机余量、账号额度和模板限制，提交前重新核对。
 - [独立 GPU 任务](https://coder.lab.apple1ab.site/lab/training)和“我的实验文件”已对 `r22a`、`r22b`、`r44qaabf396` 开放。可选网盘项目和一个只读数据目录，也可从新版工作区运行 `lab train`。每人同时一项，可选 1 张或同机 2 张 T4，支持单进程和 torchrun 单机 DDP，与工作区共用额度。审批不占卡，任务完成后回收。见[临时授权](reports/COORDINATOR-R68-TRAINING.md)、[项目内输入](reports/COORDINATOR-R69-TRAINING.md)和[容量统计](reports/COORDINATOR-R70-CAPACITY.md)。
 - 已开通独立训练的同学可以从[首次训练示例](https://coder.lab.apple1ab.site/lab/guide?topic=training)下载或复制 `train.py`。双卡示例 [train_ddp.py](../web/lab-portal/src/examples/train_ddp.py) 可在选卡后直接下载。无需准备数据。现网下载文件与临时 T4 任务测试的源码一致，训练和 CPU 重新加载权重均已验证。
@@ -18,7 +18,7 @@
 
 - `.205` 负责控制面、etcd、Runtime、DNS、证书和部分后台任务。`.206` 负责正式网关、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、Nextcloud 和服务数据库，普通调度有意关闭。`.210`、`.211` 各有两张 T4。`.201` 是外部 NAS。见[迁移](reports/CONTROL-02-STAGE.md)及[网关和路由](reports/CONTROL-02-EDGE.md)。
 - [集群资源](https://coder.lab.apple1ab.site/lab/resources)逐节点显示驱动、CUDA 支持上限和算力。两台计算节点的驱动均为 `580.178.04`，支持至 CUDA 13.0。训练镜像实测为 PyTorch `2.7.1+cu128`，运行时 CUDA 12.8，cuDNN 9.7.1。详见[硬件契约](../contracts/training-hardware.md)。
-- 用户个人盘 `~` 和[交换盘](reports/COORDINATOR-R50-ROLLOUT-20.md) `/exchange` 分开，后者与网盘对应目录共用同一份数据。Documents 是 NAS 上每个 Nextcloud 账号的个人目录。公共库自动发布到 NAS，同名拒绝覆盖，计算端按授权只读。NAS 的 UID 99 映射限制仍在。
+- 个人盘 `~` 和[交换盘](reports/COORDINATOR-R50-ROLLOUT-20.md) `/exchange` 分开，后者与网盘[我的实验文件](reports/COORDINATOR-R73-EXCHANGE.md)共用同一份数据，已修复上传后文件变空的问题。Documents 是 NAS 上每个 Nextcloud 账号的个人目录。公共库自动发布到 NAS，同名拒绝覆盖，计算端按授权只读。NAS 的 UID 99 映射限制仍在。
 - [个人盘](reports/COORDINATOR-R49-HOME.md)和[交换盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，分别于 02:05、02:35 执行，各保留 7 点。已核对 4 块个人盘和 3 块交换盘。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
 - [工作区读取凭据](reports/CODER-READ-RENEW.md)每小时检查，到期前 48 小时自动续期。[四台主机的临时维护通道](reports/COORDINATOR-R57-MAINTENANCE.md)已关闭。未向任何账号新增主机权限。
 - 01 曾记录 etcd 慢同步和 API 短暂不就绪。使用 `labctl.py doctor` 查现况、`labctl.py control` 对比最近一小时和近一天日志及异常时间。联调和门户构建已优先在数据盘写临时文件，长期表现仍需观察。见[控制面排查](operations/RUNBOOK.md)。

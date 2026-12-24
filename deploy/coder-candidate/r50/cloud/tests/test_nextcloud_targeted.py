@@ -190,6 +190,8 @@ class TargetedNextcloudTest(unittest.TestCase):
             self.assertEqual((self.data / "train.py").read_bytes(), payload)
             self.assertEqual(case.get("nc-1", NC1, url), (200, payload))
 
+        self._check_chunk_completion(case, quoted)
+
         self.assertIn(case.dav("nc-1", NC1, "MKCOL", "/remote.php/dav/files/nc-1/Documents"), (201, 405))
         document = self.work / "document.txt"
         document.write_bytes(b"documents-content\n")
@@ -293,6 +295,26 @@ class TargetedNextcloudTest(unittest.TestCase):
         self.assertEqual(case.get("nc-1", NC1, path)[0], 404)
         self.assertTrue((self.data / "from-workspace.txt").exists())
         self.assertEqual(self._root_propfind(case, "nc-2", NC2).status_code, 207)
+
+    def _check_chunk_completion(self, case, mount):
+        # The browser also sets the original timestamp when it assembles
+        # several pieces via MOVE. Use the isolated instance's storage only.
+        parts = (b"#" + b"x" * (5 * 1024 * 1024 - 2) + b"\n", b"print('done')\n")
+        upload = "/remote.php/dav/uploads/nc-1/exchange-chunk-test"
+        target = "/remote.php/dav/files/nc-1/" + mount + "/chunked.py"
+        headers = {"Destination": case.base + target, "OC-Total-Length": str(sum(map(len, parts)))}
+        self.assertEqual(case.dav("nc-1", NC1, "MKCOL", upload, headers=headers), 201)
+        for index, part in enumerate(parts, 1):
+            chunk = self.work / ("part-%d" % index)
+            chunk.write_bytes(part)
+            self.assertIn(case.dav("nc-1", NC1, "PUT", upload + "/" + str(index),
+                                   data=chunk, headers=headers), (201, 204))
+        self.assertFalse((self.data / "chunked.py").exists())
+        headers["X-OC-Mtime"] = "1700000000"
+        self.assertEqual(case.dav("nc-1", NC1, "MOVE", upload + "/.file", headers=headers), 201)
+        expected = b"".join(parts)
+        self.assertEqual((self.data / "chunked.py").read_bytes(), expected)
+        self.assertEqual(case.get("nc-1", NC1, target), (200, expected))
 
     def test_scope_commands_validate_exact_service(self):
         case = self._case()

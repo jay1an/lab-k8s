@@ -17,6 +17,12 @@
 - 临时工作区均已停止并删除。验收账号占用、预留归零，临时 GPU 审批撤销，恢复原配额。
 - 本地 19 项测试覆盖模拟终端、管道、光标限制、进程用量和设备采样。旧 R32H 测试主动清空 PATH 时仍找不到命令，按真实 Agent 继承路径的 4 项检查通过。见[原检查结论](COORDINATOR-R32H-READY.md)。
 
+## 正式发布
+
+在 01 核对两份归档、试点回执、额度和数据卷后，先将环境目录切到 `workspace-images-10ccaacee2c5`，保留 R71 和 R73。登记三种环境，激活两份 R73 模板。发布过程中两个在用工作区的实例标识和重启次数均未变化。首次紧接着重跑验收遇到登录限流 HTTP 429，未修改限流。稍后独立执行目录、账号和后端核验，全部通过。
+
+报告问题的运行中工作区仅更新了 `/tmp/coder-bin` 下的平台命令，未重启或写入个人盘。复测两种拼写、模拟 Notebook 终端、交互退出和 JSON 均通过。此调整随实例销毁而消失。下次方便时在门户保存进度并停止旧工作区，选择[更新并启动](../../web/lab-portal/src/components/WorkspaceAction.tsx)，即可在重建后沿用新版命令。
+
 ## 维护
 
 模板按[已提交的工具代码](../../deploy/workspace-observability-r31/workspace-monitor.py)和 R71 归档重新生成，摘要与输入固定在[构建工具](../../scripts/operations/r73/status_templates.py)。私有验收记录留在控制机 `target/r73/templates/`。可在 01 运行以下只读核对。
