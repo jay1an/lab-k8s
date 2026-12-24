@@ -20,16 +20,19 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"lab.internal/lab-resources/internal/hardware"
 )
 
 type gpu struct {
-	Index       int    `json:"index"`
-	UUID        string `json:"uuid"`
-	Model       string `json:"model"`
-	Utilization *int   `json:"utilization"`
-	MemoryUsed  uint64 `json:"memoryUsedMiB"`
-	MemoryTotal uint64 `json:"memoryTotalMiB"`
-	Allocation  string `json:"allocation"`
+	Details     *hardware.Details `json:"details,omitempty"`
+	Index       int               `json:"index"`
+	UUID        string            `json:"uuid"`
+	Model       string            `json:"model"`
+	Utilization *int              `json:"utilization"`
+	MemoryUsed  uint64            `json:"memoryUsedMiB"`
+	MemoryTotal uint64            `json:"memoryTotalMiB"`
+	Allocation  string            `json:"allocation"`
 }
 
 type sample struct {
@@ -87,7 +90,7 @@ func parseSMI(output string, now time.Time) (sample, error) {
 			continue
 		}
 		parts := strings.Split(line, ",")
-		if len(parts) != 6 {
+		if len(parts) != 6 && len(parts) != 11 {
 			return sample{}, fmt.Errorf("unexpected nvidia-smi row")
 		}
 		for i := range parts {
@@ -115,7 +118,11 @@ func parseSMI(output string, now time.Time) (sample, error) {
 			return sample{}, fmt.Errorf("missing GPU model or identifier")
 		}
 		value := util
-		result.GPUs = append(result.GPUs, gpu{Index: index, UUID: uuid, Model: model,
+		var details *hardware.Details
+		if len(parts) == 11 {
+			details = (&hardware.Details{Driver: parts[6], Compute: parts[7], Temperature: hardware.Reading(parts[8], 150), Power: hardware.Reading(parts[9], 5000), PowerLimit: hardware.Reading(parts[10], 5000)}).Clean()
+		}
+		result.GPUs = append(result.GPUs, gpu{Details: details, Index: index, UUID: uuid, Model: model,
 			Utilization: &value, MemoryUsed: used, MemoryTotal: total, Allocation: "unknown"})
 	}
 	if len(result.GPUs) == 0 || len(result.GPUs) > 64 {
@@ -124,16 +131,25 @@ func parseSMI(output string, now time.Time) (sample, error) {
 	return result, nil
 }
 
-func readSMI(path string) (sample, error) {
+func readSMI(path string, driver *driverInfo) (sample, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path,
-		"--query-gpu=index,uuid,name,memory.total,memory.used,utilization.gpu",
-		"--format=csv,noheader,nounits").Output()
+	const base = "--query-gpu=index,uuid,name,memory.total,memory.used,utilization.gpu"
+	const extra = ",driver_version,compute_cap,temperature.gpu,power.draw,power.limit"
+	const csv = "--format=csv,noheader,nounits"
+	out, err := exec.CommandContext(ctx, path, base+extra, csv).Output()
+	if err != nil && ctx.Err() == nil {
+		// Older drivers can reject optional query fields.
+		out, err = exec.CommandContext(ctx, path, base, csv).Output()
+	}
 	if err != nil {
 		return sample{}, fmt.Errorf("nvidia-smi failed: %w", err)
 	}
-	return parseSMI(string(out), time.Now())
+	doc, err := parseSMI(string(out), time.Now())
+	if err == nil {
+		driver.attach(ctx, path, &doc)
+	}
+	return doc, err
 }
 
 type client struct {
@@ -231,10 +247,11 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	var driver driverInfo
 	previous := map[string]string{}
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		doc, err := readSMI(cfg.smi)
+		doc, err := readSMI(cfg.smi, &driver)
 		if err == nil {
 			snapshot := readPodResources(ctx, cfg.socket)
 			snapshot.SampleAt = doc.ObservedAt

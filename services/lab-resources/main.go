@@ -116,6 +116,14 @@ func handler(kube *kubeClient, cfg config, logger *slog.Logger) http.Handler {
 				"code": "STORAGE_UNAVAILABLE", "message": "node inventory is unavailable"}})
 			return
 		}
+		// Older Policy binaries reject unknown fields during rolling upgrades.
+		if r.Header.Get("X-Lab-GPU-Details") != "1" {
+			for _, n := range snapshot.Nodes {
+				for i := range n.GPUDevices {
+					n.GPUDevices[i].Details = nil
+				}
+			}
+		}
 		writeJSON(w, http.StatusOK, snapshot)
 	})
 	return mux

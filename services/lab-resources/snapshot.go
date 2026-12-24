@@ -349,7 +349,7 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 					continue
 				}
 				seen[gpu.Index] = true
-				device := GPUDevice{Index: gpu.Index, UUID: gpu.UUID}
+				device := GPUDevice{Index: gpu.Index, UUID: gpu.UUID, Details: gpu.Details.Clean()}
 				model := gpu.Model
 				if model == "" {
 					model = labels[cfg.gpuModelLabel]

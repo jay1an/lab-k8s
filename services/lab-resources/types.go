@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"lab.internal/lab-resources/internal/hardware"
+	"time"
+)
 
 type Vector struct {
 	CPUMillis   int64 `json:"cpu_millis"`
@@ -26,15 +29,16 @@ type GPUAllocation struct {
 }
 
 type GPUDevice struct {
-	Index            int      `json:"index"`
-	UUID             string   `json:"uuid,omitempty"`
-	Model            *string  `json:"model"`
-	MemoryTotalBytes *int64   `json:"memory_total_bytes"`
-	MemoryUsedBytes  *int64   `json:"memory_used_bytes"`
-	Utilization      *float64 `json:"utilization_percent"`
-	Allocation       string   `json:"allocation"`
-	PoolID           *string  `json:"pool_id"`
-	PermissionLabel  *string  `json:"permission_label"`
+	Details          *hardware.Details `json:"details,omitempty"`
+	Index            int               `json:"index"`
+	UUID             string            `json:"uuid,omitempty"`
+	Model            *string           `json:"model"`
+	MemoryTotalBytes *int64            `json:"memory_total_bytes"`
+	MemoryUsedBytes  *int64            `json:"memory_used_bytes"`
+	Utilization      *float64          `json:"utilization_percent"`
+	Allocation       string            `json:"allocation"`
+	PoolID           *string           `json:"pool_id"`
+	PermissionLabel  *string           `json:"permission_label"`
 }
 
 type SourceStatus struct {

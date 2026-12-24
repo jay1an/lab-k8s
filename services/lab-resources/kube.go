@@ -1,6 +1,8 @@
 package main
 
 import (
+	"lab.internal/lab-resources/internal/hardware"
+
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -244,7 +246,7 @@ type configMapList struct {
 }
 
 type telemetrySample struct {
-	ObservedAt time.Time `json:"observedAt"`
+	ObservedAt    time.Time `json:"observedAt"`
 	GPUAssignment *struct {
 		ObservedAt string `json:"observed_at"`
 		Status     string `json:"status"`
@@ -259,14 +261,15 @@ type telemetrySample struct {
 			} `json:"pod"`
 		} `json:"items"`
 	} `json:"gpu_assignment"`
-	GPUs       []struct {
-		Index       int    `json:"index"`
-		UUID        string `json:"uuid"`
-		Model       string `json:"model"`
-		Utilization *int   `json:"utilization"`
-		MemoryUsed  uint64 `json:"memoryUsedMiB"`
-		MemoryTotal uint64 `json:"memoryTotalMiB"`
-		Allocation  string `json:"allocation"`
+	GPUs []struct {
+		Details     *hardware.Details `json:"details,omitempty"`
+		Index       int               `json:"index"`
+		UUID        string            `json:"uuid"`
+		Model       string            `json:"model"`
+		Utilization *int              `json:"utilization"`
+		MemoryUsed  uint64            `json:"memoryUsedMiB"`
+		MemoryTotal uint64            `json:"memoryTotalMiB"`
+		Allocation  string            `json:"allocation"`
 	} `json:"gpus"`
 }
 
