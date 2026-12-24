@@ -15,7 +15,7 @@ python3 -IBu scripts/review/check.py --only ops
 | `--only` 参数 | 覆盖的行为 | 依赖 |
 | --- | --- | --- |
 | `docs` | 当前入口文档的相对路径、文件与发布记录 | Python |
-| `ops` | 健康判断、发布顺序、个人盘归属、旧副本检查、文件归位、工作区读取续期 | Python |
+| `ops` | 健康判断、发布顺序、成员服务挂载与登录范围、个人盘归属、旧副本检查、文件归位、工作区读取续期 | Python |
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
@@ -49,7 +49,19 @@ python3 -IBu scripts/review/check.py --browser --race
 
 没有指定 `--only` 时运行全部组。每次输出 `target/local-check-*/` 路径，每组一个日志。看到 `PASS selected local checks` 后核对实际组名。`portal` 跳过的两组真实 HTTP 测试由 `http` 在服务启动后执行，另测观测服务降级，程序会核对测试总数及跳过数。
 
-只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应由[账号开通场景](r71/onboarding.cjs)和[工作区场景](r71/workspace.cjs)提供。检查目录中有两组日志和明暗主题截图。测试覆盖等待审批、返回表单、显卡余量变化、原环境下线和账号切换。需要验证服务端行为时加上 `http`。
+只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应来自[新建账号](r77/ui.cjs)、[学生开通](r71/onboarding.cjs)和[工作区](r71/workspace.cjs)场景。检查目录包含各场景日志和明暗主题截图。覆盖纯数字学号、老师、失败重试、重置密码、等待审批、返回表单、显卡余量变化和账号切换。需要验证服务端行为时加上 `http`。
+
+## 临时身份服务与首次登录
+
+[建号联调](r77/integration.py)会临时启动真实 Keycloak、Coder、Policy、PostgreSQL 和浏览器。使用全新的登录域、数据库和临时密码，不复用管理员凭据。`--cloud` 同时创建临时 Nextcloud，使用与正式入口一致的师生组映射。身份服务和网盘仅监听本机回环地址。开发用 PHP 服务没有 TLS，允许本机 HTTP 的配置只存在于可丢弃的安装目录内。
+
+```bash
+python3 -IBu scripts/review/r77/integration.py --cloud
+```
+
+- 依赖本地安装包与浏览器，详见[程序路径](r77/services.py)。默认从 `target/review-round6-joint/auth5-inputs/unpacked/` 读取 `jdk-25.0.5.0.2+1` 与 `keycloak-26.8.2`，从 `../snapshot-2026-11-13/server/coder-2.38.7/binaries/coder` 启动测试 Coder。数据库、Go、浏览器依赖见上文。
+- `--cloud` 另需下节的 PHP 和 Nextcloud 安装包，以及 `LAB_TEST_USER_OIDC` 指向的 `user_oidc` 8.13.0 安装包。控制机有缓存时使用[默认路径和校验值](r77/cloud.py)。只使用本地包，不依赖线上数据。去掉此选项可单独验证门户入口。
+- 预期 4 个独立成员，只有两个开通学生产生建盘任务。登录前重置老师密码，首次关联后重置一名学生密码，再次登录必须仍为同一成员。每次并发读取 6 次门户身份。这里只创建测试数据库中的任务，真实存储控制器与卷的验收独立进行。
 
 ## 在临时网盘里验证个人目录和论文归档
 

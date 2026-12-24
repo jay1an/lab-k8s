@@ -20,7 +20,7 @@
 
 ```bash
 python3 -IBu scripts/operations/labctl.py doctor
-python3 -IBu scripts/operations/r71/backend.py verify personal
+python3 -IBu scripts/operations/r71/backend.py verify members
 python3 -IBu scripts/operations/r76/cloud_app.py views verify
 python3 -IBu scripts/operations/r76/personal_dav.py qa verify
 python3 -IBu scripts/operations/r76/views.py qa verify

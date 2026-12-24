@@ -13,6 +13,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 
 | 问题 | 入口和状态变化 |
 | --- | --- |
+| 管理员建号、重置密码 | [登记](internal/httpapi/members.go) · [重置](internal/httpapi/member_password.go) → [统一登录服务](internal/members/) · [首次关联](internal/store/registration_link.go) |
 | 新生首次开通 | [HTTP](internal/httpapi/enrollment.go) → [资格、档位和事务](internal/store/enrollment.go) → [存储任务](internal/store/storage_tasks.go) → [个人盘初始化](internal/store/home_init.go) |
 | 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |
 | 工作区已经停止，额度还没回来 | [工作区证据](internal/store/evidence.go) · [控制器操作](internal/store/runtime_ops.go) · [停止](internal/store/stop.go) |
@@ -23,6 +24,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 
 ## 修改前先确定边界
 
+- [建号记录](migrations/0038_member_registration.sql)只保存关联和状态。含密码的请求使用单独入口，保留管理员、来源和 CSRF 校验，禁止将请求体或其摘要写入通用幂等表或审计。启用后重复建号不能改密码。路由和部署见[账号管理](../../scripts/operations/r77/README.md)。
 - 开通只适用于符合条件的未配置账号。相同请求重放不能多领额度、分配第二个 UID 或再建一个盘。已配置的用户走现有管理功能。开通与授予 GPU、交换盘或论文导师是不同操作。
 - 独立训练从提交到调度需要再次核对当前可用权限。指定交换盘时绑定本次选中的盘，撤权后排队中的任务不能转到别的盘上执行。
 - 交互式 GPU 和任务共用额度。不能根据 GPU 利用率推断卡已空闲，不能根据某次上游调用超时释放已经登记的资源。

@@ -2,14 +2,14 @@
 
 2026-12-24，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R76 验收](reports/COORDINATOR-R76-REVIEW.md)
+[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R77 验收](reports/COORDINATOR-R77-REVIEW.md)
 
 ## 已上线
 
-- [师生入口](reports/COORDINATOR-R74-REVIEW.md)已上线。未开通计算盘的导师可直达待我审核、我的学生和我的文件。新增账号首次登录或调整角色后，管理员需[同步门户标记](operations/RUNBOOK.md)。名单、审核与归档仍由网盘核对权限。
+- 管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)选择学生或老师，填写账号和初始密码即可建号。姓名选填，首次登录时由本人改密，无需邮箱。新账号在门户首次登录后自动显示对应的[师生入口](reports/COORDINATOR-R74-REVIEW.md)。旧账号调整或事后变更组见[值班手册](operations/RUNBOOK.md)。
 
 - [门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/) 和 [Nextcloud](https://cloud.lab.apple1ab.site/)共用 Keycloak。[登录与跳转](reports/COORDINATOR-R66-ENTRY.md)已核对。未配置邮件，密码重置由管理员办理。
-- 新学生首次登录后，平台管理员可在“用户与额度”选择入门开发或日常科研。学生页自动显示进度。已有账号不覆盖。开通包括 CPU、内存、并发名额、个人盘和现有 Longhorn 日备分组。计算端公共卷、GPU、独立训练、交换盘及论文导师另行授权。
+- 学生默认在首次进入门户时开通入门开发，也可以在建号时改为日常科研或暂不开通计算。老师默认不分配计算盘。暂缓或已有账号可在成员详情办理，保留已有配置。档位包括 CPU、内存、并发名额、个人盘和现有 Longhorn 日备分组。计算端公共卷、GPU、独立训练、交换盘及论文导师另行授权。
 - [基础环境](reports/COORDINATOR-R55-REVIEW.md)支持 JupyterLab、VS Code 和交互式 T4 PyTorch，可用 [pip 安装依赖](reports/COORDINATOR-R54-ONLINE.md)。[最新模板](reports/COORDINATOR-R73-TEMPLATES.md)已激活，`workspace-status` 在终端实时刷新，在 Notebook 显示一次用量。未强制重建旧工作区。[个人镜像](reports/COORDINATOR-R57-LIVE.md)仅保留验收账号的一份已审核 CPU 镜像，新上传关闭。
 - [交互式工作区联网](reports/COORDINATOR-R74-WEB.md)已启用。CPU 和 GPU 工作区可以主动访问公网 IPv4 TCP 80、443。独立训练、既有内网规则和远程接入不变。[工作区流量](operations/RUNBOOK.md)每分钟采样，包含内网。未设置限速或学生统一代理。
 - [下载代码和模型](https://coder.lab.apple1ab.site/lab/guide?topic=download)在浏览器生成工作区命令。GitHub 默认使用官方 ZIP，Hugging Face 和魔搭分别使用自己的客户端。验收账号试用的代理已撤回。
@@ -30,7 +30,7 @@
 
 ## 验收边界
 
-- 真实验收账号已跑通网盘选项目、单卡和同机双卡训练、取回结果和释放额度。新账号开通用隔离数据库和模拟身份验证，另用临时空卷实测跨计算节点读写。未替真实学生创建账号。
+- 真实验收账号已跑通网盘选项目、单卡和同机双卡训练、取回结果和释放额度。新建账号、首次改密、密码重置和建盘任务在隔离服务中验证。现网检查了登录、师生权限、重名保护和管理员表单，未替真实学生建号或重置密码。
 - [实验文件上传提速](reports/COORDINATOR-R75-REVIEW.md)已扩至 r22a 和 r22b，三套个人网盘服务上限均为 1 核。验收账号个人盘已扩至 10 GiB，交换盘仍为 10 GiB。
 - 02 是 `192.168.1.0/24` 主路由，01 默认不接受同段路由，从 01 绑定其 Tailscale 地址访问 02 超时。[校外接入方案](operations/STUDENT-ACCESS.md)仍在讨论，尚无独立校外客户端实测。
 - 首篇正式论文的归档回执及独立备份仍待真实业务记录核验。没有代学生送审或审批。启动时间优化按用户决定暂停，R63 候选未启用。

@@ -14,7 +14,8 @@ GUIDES = (
     'web/lab-portal/README.md', 'services/lab-policy/README.md', 'services/lab-runtime/README.md',
     'contracts/README.md', 'contracts/training-hardware.md', 'services/lab-storage/README.md',
     'deploy/coder-candidate/r45/thesis/lab_papers/README.md',
-    'scripts/operations/r76/README.md', 'deploy/coder-candidate/r50/cloud/README.md',
+    'scripts/operations/r76/README.md', 'scripts/operations/r77/README.md',
+    'deploy/coder-candidate/r50/cloud/README.md',
 )
 LINK = re.compile(r'\[[^\]\n]+\]\(([^()\s]+)\)')
 

@@ -2,9 +2,11 @@
 
 在实验室内网或已接入的 Tailscale 网络打开[门户](https://coder.lab.apple1ab.site/lab/)。门户、[Coder](https://coder.lab.apple1ab.site/) 和[网盘](https://cloud.lab.apple1ab.site/)共用实验室账号。
 
+管理员会给你账号和初始密码。首次登录按提示换成自己的密码，无需邮箱。忘记密码时联系管理员，只需提供账号，不要发送旧密码。
+
 ## 写代码
 
-1. 第一次登录看到“等待管理员开通开发环境”时，复制页面上的账号发给管理员。开通后页面会自动更新。
+1. 首次进入门户时，如果管理员已选开发档位，页面会自动显示准备进度。看到“等待管理员开通开发环境”时，复制页面上的账号发给管理员。只登录网盘不会开通计算盘。
 2. 打开[新建工作区](https://coder.lab.apple1ab.site/lab/workspaces/new)，保留 CPU，按常用工具选 JupyterLab 或 VS Code。初次试用可选 1 核、2 GiB。
 3. 从[我的工作区](https://coder.lab.apple1ab.site/lab/workspaces)进入终端或应用。代码放在个人盘 `~`，例如 `~/projects/demo`。
 

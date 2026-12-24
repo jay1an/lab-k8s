@@ -30,8 +30,8 @@
 
 ### 从第一次登录到开出第一个工作区
 
-1. Keycloak 管统一登录。Coder 创建或识别账号。资源按不可变的 Coder 用户 UUID 归属，短用户名用于展示和工作目录。平台管理员由 Policy 登记，不能只看 Coder 的角色。
-2. [门户](../../web/lab-portal/README.md)显示当前状态，管理员在“用户与额度”打开成员页。[Policy](../../services/lab-policy/README.md)检查开通资格，接受档位后原子登记额度、身份和建盘任务。账号已有配置时不能重复覆盖。
+1. 管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)选学生或老师、填账号和初始密码。[成员服务](../../services/lab-policy/internal/members/)在 Keycloak 建号并设置师生组，Coder 在首次统一登录时建档。系统内部的随机关联标识无需用户填写。资源按不可变的 Coder 用户 UUID 归属，平台管理员由 Policy 单独登记。
+2. 首次进入[门户](../../web/lab-portal/README.md)时，[Policy](../../services/lab-policy/internal/store/registration_link.go)核对登录身份与原登记，再将选定的学生档位、关联和建盘任务一起提交。已有配置优先。老师或暂不开通计算的学生没有建盘任务。登录故障、回退范围与运维依赖见[账号服务](../../scripts/operations/r77/README.md)。
 3. [Runtime](../../services/lab-runtime/README.md)核对命名空间、领取任务、初始化个人盘、上报回执。新盘进入已有 Longhorn 日备组。第一次日备回执与开发就绪是两个独立状态。
 4. 学生选择环境，门户把选择传给 Coder 的活动模板。官方 Coder 管理构建、代理连接、终端、SSH 和应用。Runtime 负责资源准入与状态回报，Policy 记录占用和释放。
 5. 从新模板打开的工作区包含[环境与训练命令](../../deploy/workspace-images/student-env/)。基础镜像、每个工作区的 Python 环境、共享个人目录和 GPU 任务的运行环境分别维护。升级模板不会替已运行的工作区自动换环境。
