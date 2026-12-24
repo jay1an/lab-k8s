@@ -1,3 +1,5 @@
+import { trainingID } from '../api/training'
+
 export interface CloudDriveConfig {
   enabled: boolean;
   libraryEnabled: boolean;
@@ -73,15 +75,29 @@ export function cloudFilesUrl(cloud: CloudDriveConfig, exchange = false): string
   return destination(cloud.url, exchange ? 'exchange' : 'files')
 }
 
+export type CloudFolderSource = 'projects' | 'exchange'
+
+// These are the only Home views published by the lab Cloud provider.
+// Never accept a directory or redirect target from a job or a route.
+export function personalFolderUrl(cloud: CloudDriveConfig, view: 'projects' | 'results', job?: string): string {
+  if (!cloud.enabled || cloud.url !== CLOUD_ROOT) return ''
+  if (view !== 'projects' && view !== 'results') return ''
+  if (job !== undefined && (view !== 'results' || !trainingID.test(job))) return ''
+  const folder = view === 'projects' ? '/我的项目' : '/训练结果' + (job ? '/' + job : '')
+  const entry = new URL('/apps/user_oidc/login/1', CLOUD_ROOT)
+  entry.searchParams.set('redirectUrl', files + '?dir=' + encodeURIComponent(folder))
+  return entry.href
+}
+
 export function cloudFolderPickerEnabled(): boolean {
   const config = cloudDriveConfig()
   return config.enabled && config.url === CLOUD_ROOT && typeof BroadcastChannel !== 'undefined'
 }
 
-export function cloudFolderPickerUrl(purpose: 'project' | 'input', ticket: string): string {
+export function cloudFolderPickerUrl(purpose: 'project' | 'input', ticket: string, source: CloudFolderSource): string {
   if (!cloudFolderPickerEnabled() || !['project', 'input'].includes(purpose) ||
-      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(ticket)) throw Error('网盘选择器不可用。')
+      !trainingID.test(ticket) || !['projects', 'exchange'].includes(source)) throw Error('网盘选择器不可用。')
   const entry = new URL('/apps/user_oidc/login/1', CLOUD_ROOT)
-  entry.searchParams.set('redirectUrl', '/apps/portal_link/pick/' + purpose + '/' + ticket)
+  entry.searchParams.set('redirectUrl', '/apps/portal_link/pick/' + purpose + '/' + ticket + '?drive=' + source)
   return entry.href
 }

@@ -12,6 +12,8 @@ vi.mock('../api/coderWorkspaces', async original => ({
   ...await original<typeof import('../api/coderWorkspaces')>(), savedPlan: stub.savedPlan, changeWorkspace: stub.change,
 }))
 vi.mock('../hooks/useWorkspaceList', () => ({ useWorkspaceList: stub.list }))
+const storage = { exchange_bytes: 0 }
+vi.mock('../portal/StorageAccess', () => ({ useStorageAccess: () => ({ access: storage }) }))
 const api = { listWorkspaceImages: vi.fn(), getWorkspaceConnections: vi.fn() }
 const me = structuredClone(base)
 vi.mock('../portal/PortalProvider', () => ({ usePortal: () => ({ api, me, env: { mode: 'fixture' } }) }))
@@ -33,6 +35,7 @@ const see = () => screen.getByRole('button', { name: '用 CPU 查看' })
 const start = () => screen.getByRole('button', { name: '启动工作区' })
 
 beforeEach(() => {
+  storage.exchange_bytes = 0
   changed.mockClear()
   stub.list.mockReset().mockReturnValue({ items: [item], changed })
   stub.savedPlan.mockReset().mockResolvedValue(plan)
@@ -43,6 +46,24 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('结果页和个人工作区', () => {
+  it('已完成的本人任务直接打开对应网盘目录，未开通、进行中或编号错误时不显示', () => {
+    const { rerender } = render(view())
+    const link = () => screen.queryByRole('link', { name: '在网盘查看结果' })
+    expect(link()).toBeNull()
+    storage.exchange_bytes = 10 * 1024 ** 3
+    rerender(view(false))
+    expect(link()).toBeNull()
+    rerender(view())
+    const target = new URL(link()!.getAttribute('href')!)
+    expect(target.origin + target.pathname).toBe('https://cloud.lab.apple1ab.site/apps/user_oidc/login/1')
+    const files = new URL(target.searchParams.get('redirectUrl')!, target.origin)
+    expect(files.origin).toBe(target.origin)
+    expect(files.pathname).toBe('/apps/files/files')
+    expect(files.searchParams.get('dir')).toBe('/训练结果/' + id)
+    expect(stub.change).not.toHaveBeenCalled()
+    rerender(<MemoryRouter><TrainingOutput id={'../' + id} finished /></MemoryRouter>)
+    expect(link()).toBeNull()
+  })
   it('仅在训练结束且已有本人的可用 CPU 工作区时提供启动入口', () => {
     const page = render(view(false))
     const none = () => expect(screen.queryByText('用 CPU 查看')).toBeNull()

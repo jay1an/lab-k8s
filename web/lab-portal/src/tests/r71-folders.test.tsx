@@ -73,8 +73,12 @@ function choose(kind: 'project' | 'input') {
   expect(rel).toContain('noopener')
   expect(entry.origin + entry.pathname).toBe('https://cloud.lab.apple1ab.site/apps/user_oidc/login/1')
   const redirect = entry.searchParams.get('redirectUrl')!
-  const ticket = redirect.split('/').at(-1)!
-  expect(redirect).toBe('/apps/portal_link/pick/' + kind + '/' + ticket)
+  const targetUrl = new URL(redirect, entry.origin)
+  const ticket = targetUrl.pathname.split('/').at(-1)!
+  expect(targetUrl.origin).toBe(entry.origin)
+  const drive = targetUrl.searchParams.get('drive')
+  expect(['projects', 'exchange']).toContain(drive)
+  expect(redirect).toBe('/apps/portal_link/pick/' + kind + '/' + ticket + '?drive=' + drive)
   expect(url).not.toContain(owner)
   return { purpose: kind, ticket }
 }
@@ -122,6 +126,46 @@ describe('网盘与门户间的选择', () => {
       script: '入口 文件.py', requirements: false, args: ['--lr', '0.01'],
     }), expect.any(String)))
   })
+  it('maps projects and nested input to Home, and never sends a Cloud identifier as a path', async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: '从网盘选择项目目录' })
+    const picked = choose('project')
+    expect(new URL(opened.mock.calls.at(-1)![0]).searchParams.get('redirectUrl')).toContain('?drive=projects')
+    respond({ ...picked, ...folder, source: 'projects' })
+    expect(screen.getByLabelText('项目目录')).toHaveValue('projects/项目 A')
+    expect(screen.getByLabelText('项目目录位置')).toHaveValue('home')
+    expect(screen.getByText('已找到')).toBeVisible()
+    respond({ ...choose('input'), ...folder, source: 'projects', path: '项目 A/训练集', script: '', requirements: false })
+    expect(screen.getByLabelText('数据目录位置')).toHaveValue('project')
+    expect(screen.getByLabelText('只读数据目录')).toHaveValue('训练集')
+    expect(screen.getByText('~/projects/项目 A/训练集')).toBeVisible()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '提交任务' }))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledTimes(1))
+    const payload = state.api.submitTraining.mock.calls[0][0]
+    expect(payload).toMatchObject({ project: 'projects/项目 A', input: 'projects/项目 A/训练集', script: '入口 文件.py' })
+    expect(payload).not.toHaveProperty('project_source')
+    expect(payload).not.toHaveProperty('input_source')
+    expect(JSON.stringify(payload)).not.toContain(owner)
+  })
+
+  it('keeps a folder from a different disk separate and refuses unknown sources or paths that exceed the Home limit', async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: '从网盘选择项目目录' })
+    const ticket = choose('project')
+    respond({ ...ticket, ...folder, source: 'runs' })
+    respond({ ...ticket, ...folder, source: 'projects', path: 'a/'.repeat(11) + 'b' })
+    respond({ ...ticket, ...folder, source: 'projects', path: 'a'.repeat(155) + '/' + 'b'.repeat(155) + '/' + 'z'.repeat(65) })
+    expect(screen.getByLabelText('项目目录')).toHaveValue('')
+    respond({ ...ticket, ...folder, source: 'projects' })
+    respond({ ...choose('input'), ...folder, path: 'projects/项目 A/数据集', script: '', requirements: false })
+    expect(screen.getByLabelText('数据目录位置')).toHaveValue('exchange')
+    expect(screen.getByLabelText('只读数据目录')).toHaveValue('projects/项目 A/数据集')
+    fireEvent.change(screen.getByLabelText('项目目录'), { target: { value: '/我的项目/手工输入' } })
+    expect(screen.getByLabelText('项目目录')).toHaveValue('projects/手工输入')
+    expect(screen.getByLabelText('项目目录位置')).toHaveValue('home')
+  })
+
   it.each(['plain', 'prefilled'])('preserves resource edits while selecting a folder from a %s draft', async mode => {
     if (mode === 'prefilled') window.history.replaceState({}, '', formPath + encode(trainingSpec(project, username)))
     render(<App />)

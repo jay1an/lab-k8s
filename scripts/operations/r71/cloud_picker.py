@@ -16,7 +16,8 @@ sys.path.insert(0, str(OPS))
 sys.path.insert(0, str(OPS / "r61"))
 import header
 from header import cloud, require, root
-from r71.versions import CLOUD_MATERIALS, CLOUD_PAPERS, CLOUD_PAPER_API, CLOUD_PAPER_LIB, CLOUD_PAPER_UI, CLOUD_PICKER
+from r71.versions import (CLOUD_MATERIALS, CLOUD_PAPERS, CLOUD_PAPER_API, CLOUD_PAPER_LIB,
+                          CLOUD_PAPER_UI, CLOUD_PICKER, CLOUD_PICKER_ORIGINAL)
 
 
 @dataclass(frozen=True)
@@ -32,11 +33,15 @@ class Change:
 
 
 CHANGES = {
-    "picker": Change(header.revision, CLOUD_PICKER, "portal_link", frozenset({
+    "projects": Change(CLOUD_PAPERS, CLOUD_PICKER, "portal_link", frozenset({
+        "css/r71/picker.css", "js/r71/picker.js", "templates/picker.php",
+        "lib/Controller/PickerController.php", "lib/Service/ExperimentFolders.php",
+    })),
+    "picker": Change(header.revision, CLOUD_PICKER_ORIGINAL, "portal_link", frozenset({
         "appinfo/info.xml", "appinfo/routes.php", "css/r71/picker.css", "js/r71/picker.js",
         "templates/picker.php", "lib/Controller/PickerController.php", "lib/Service/ExperimentFolders.php",
     })),
-    "papers": Change(CLOUD_PICKER, CLOUD_PAPER_UI, "lab_papers", frozenset({
+    "papers": Change(CLOUD_PICKER_ORIGINAL, CLOUD_PAPER_UI, "lab_papers", frozenset({
         "css/r46/workspace.css", "js/r46/workspace.js",
     })),
     # Publish the PHP dependencies first. Both sides of a controller rollback
@@ -77,7 +82,7 @@ def plan(change):
     return json.dumps(result).encode()
 
 
-def check_roles(*, advisees=False):
+def check_roles(*, advisees=False, projects=False):
     # Never list a student's files. The QA account and an unbound teacher
     # cover the authorized and unavailable states, including a cold browser.
     sys.path.insert(0, str(root / "scripts/review/r59"))
@@ -111,14 +116,25 @@ def check_roles(*, advisees=False):
                 else:
                     require(body["profile"]["student"] and "students" not in body, "unexpected student roster")
                     print("PASS no student directory for learner")
-            for purpose in ("project", "input"):
-                res = session.post(url + "pick/list", data={"purpose": purpose, "path": "", "offset": 0},
+            if projects:
+                require('class="pick-drives"' not in page.text, 'old portal must keep exchange-only responses')
+                both = session.get(url + "pick/project/" + str(uuid.uuid4()) + "?drive=projects",
+                                   timeout=15, allow_redirects=False)
+                require(both.status_code == 200 and ('class="pick-drives"' in both.text) == (expected == 200),
+                        'personal drive visibility')
+            drives = ("exchange", "projects") if projects else ("exchange",)
+            for purpose, drive in ((kind, drive) for kind in ("project", "input") for drive in drives):
+                fields = {"purpose": purpose, "path": "", "offset": 0}
+                if drive == "projects":
+                    fields["drive"] = drive
+                res = session.post(url + "pick/list", data=fields,
                                    headers={"X-Requested-With": "XMLHttpRequest"}, timeout=15, allow_redirects=False)
                 require(res.status_code == expected, "picker HTTP " + str(res.status_code))
                 require("no-store" in res.headers.get("Cache-Control", ""), "picker response cache")
                 if expected == 200:
                     data = res.json()
                     require(data["owner"] == actor["coder_user_id"] and isinstance(data["items"], list), "owner mismatch")
+                    require(data.get("drive", "exchange") == drive, "wrong drive")
                 else:
                     require(res.json() == [], "unexpected list")
             print("PASS original return link and folder picker", actor["username"], expected)
@@ -148,9 +164,10 @@ def main(mode, change):
 
     def verify():
         apply("verify")
-        check_roles(advisees=change == CHANGES["advisees"])
-        if change.app == "lab_papers":
-            check_dialog(revision=change.after)
+        personal = change == CHANGES["projects"]
+        check_roles(advisees=personal or change == CHANGES["advisees"], projects=personal)
+        if change.app == "lab_papers" or personal:
+            check_dialog(revision=CLOUD_PAPERS if personal else change.after)
         cloud.inventory()
         apply("verify")
 
@@ -184,7 +201,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=("inspect", "stage", "verify", "release", "restore"))
-    p.add_argument("--step", choices=CHANGES, default="advisees", help="adjacent Cloud application update")
+    p.add_argument("--step", choices=CHANGES, default="projects", help="adjacent Cloud application update")
     args = p.parse_args()
     directory = root / "target/r71"
     directory.mkdir(exist_ok=True, parents=True)

@@ -32,6 +32,7 @@ function editedPath(key: PickPurpose, value: string, exchange: boolean): Partial
   const prefix = /^\/(?:exchange|我的实验文件)\//
   const base = key === 'project' ? 'projectBase' : 'inputBase'
   if (exchange && prefix.test(value)) return { [key]: value.replace(prefix, ''), [base]: 'exchange' }
+  if (exchange && value.startsWith('/我的项目/')) return { [key]: 'projects/' + value.slice('/我的项目/'.length), [base]: 'home' }
   if (/^(?:~\/|\$HOME\/|\/home\/)/.test(value)) return { [key]: value, [base]: 'home' }
   return { [key]: value }
 }
@@ -39,9 +40,9 @@ function editedPath(key: PickPurpose, value: string, exchange: boolean): Partial
 export function TrainingFiles({ draft, update, pending, exchange, owner, user }: Props) {
   const close = useRef<() => void>()
   const [problem, setProblem] = useState('')
-  const [hint, setHint] = useState({ path: '', requirements: false, script: '' })
+  const [hint, setHint] = useState({ path: '', base: '', requirements: false, script: '' })
   const picker = exchange && cloudFolderPickerEnabled()
-  const found = draft.projectBase === 'exchange' && draft.project && hint.path === draft.project
+  const found = draft.projectBase === hint.base && draft.project && hint.path === draft.project
   // Only accept the response while the initiating fields are still current.
   useLayoutEffect(() => () => {
     close.current?.()
@@ -52,16 +53,21 @@ export function TrainingFiles({ draft, update, pending, exchange, owner, user }:
     close.current?.()
     setProblem('')
     try {
-      close.current = pickFolder(purpose, owner, folder => {
+      const base = purpose === 'input' && draft.input && draft.inputBase !== 'project'
+        ? draft.inputBase : draft.projectBase
+      close.current = pickFolder(purpose, owner, base === 'home' ? 'projects' : 'exchange', folder => {
         try {
-          update(folderChanges(draft, folder))
-          if (folder.purpose === 'project') setHint(folder)
+          const change = folderChanges(draft, folder, user)
+          update(change)
+          if (change.project && change.projectBase) {
+            setHint({ path: change.project, base: change.projectBase, script: folder.script, requirements: folder.requirements })
+          }
         } catch (error) {
           setProblem(error instanceof Error ? error.message : '无法填入项目。')
         }
       }, setProblem)
     } catch {
-      setProblem('网盘窗口无法打开。可选择“我的实验文件”后填写路径。')
+      setProblem('网盘窗口无法打开，请检查弹窗设置或直接填写目录。')
     }
   }
   function field(key: PickPurpose) {

@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom'
 import { trainingID } from '../api/training'
 import type { WorkspaceSummary } from '../api/resources-types'
 import { usePortal } from '../portal/PortalProvider'
+import { useStorageAccess } from '../portal/StorageAccess'
+import { cloudDriveConfig, personalFolderUrl } from '../lib/cloudDrive'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import type { Move } from '../api/coderWorkspaces'
 import { ResumeNotebook } from './ResumeNotebook'
@@ -93,10 +95,16 @@ function Viewer({ id, finished }: { id: string; finished: boolean }) {
 
 export function TrainingOutput({ id, finished }: { id: string; finished: boolean }) {
   const { me } = usePortal()
+  const { access } = useStorageAccess()
+  const results = finished && access?.exchange_bytes && me?.home.status === 'READY'
+    ? personalFolderUrl(cloudDriveConfig(), 'results', id) : ''
   const folder = '~/LabRuns/' + id + '/project'
   return <section className="task-sheet task-location">
     <div><h2>个人盘中的输出</h2><code>{folder}</code></div>
     <CopyButton value={folder} label="复制目录" />
+    {results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
+      在网盘查看结果<ArrowUpRight aria-hidden="true" />
+    </a>}
     <Viewer id={id} finished={finished} key={me?.subject.coder_user_id} />
   </section>
 }

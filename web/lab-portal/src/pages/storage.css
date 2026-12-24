@@ -15,6 +15,21 @@
 .disk-main meter::-webkit-meter-suboptimum-value { background:var(--warn); }
 .disk-main meter::-moz-meter-bar { background:var(--accent); }
 .disk-main p { margin:16px 0 0; }
+.disk-folders { margin-top:18px; border-top:1px solid var(--border); }
+.disk-folders a {
+  display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto auto; gap:12px;
+  margin:6px -8px -6px; padding:12px 8px; border-radius:10px; font-weight:500; color:var(--text);
+}
+.disk-folders a:hover, .disk-folders a:focus-visible { background:var(--surface-soft); color:var(--accent); }
+.disk-folders a svg.lucide { color:var(--accent); width:21px; height:21px; }
+.disk-folders a svg.lucide:last-child { width:16px; height:16px; }
+.disk-folders a code { font-size:13px; font-weight:400; color:var(--muted); background:transparent; padding:0; }
+.disk-folders a small { display:block; font-weight:400; margin-top:2px; }
+@media (max-width:420px) {
+  .disk-folders a { grid-template-columns:auto minmax(0,1fr) auto; gap:4px 10px; }
+  .disk-folders a code { grid-column:2; grid-row:2; }
+  .disk-folders a svg { grid-row:1 / 3; }
+}
 .disk-dir { padding:16px 0; }
 .disk-dir + .disk-dir { border-top:1px solid var(--border); }
 .disk-dir:last-child { padding-bottom:0; }

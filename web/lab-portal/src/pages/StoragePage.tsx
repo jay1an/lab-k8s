@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Boxes, ChevronLeft, Database, FolderOpen, FolderSync, HardDrive, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, Boxes, ChevronLeft, Database, FileDown, FolderCode, FolderOpen, FolderSync, HardDrive, RefreshCw } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
@@ -8,7 +8,7 @@ import { HomeCard } from '../components/HomeCard'
 import { BackupSection } from '../components/BackupSection'
 import { CopyButton } from '../components/CopyButton'
 import { PageHeader } from '../components/ui'
-import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
+import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl } from '../lib/cloudDrive'
 import { refreshPortalData } from '../lib/refresh'
 import { formatBytes } from '../lib/format'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
@@ -22,11 +22,27 @@ function Path({ value }: { value: string }) {
 
 function Space({ home, username }: { home: Home; username: string }) {
   const capacity = home.quota.hard_limit_bytes
+  const { access } = useStorageAccess()
+  const cloud = cloudDriveConfig()
+  const projects = personalFolderUrl(cloud, 'projects')
+  const results = personalFolderUrl(cloud, 'results')
   return <section className="desk-panel disk-main">
     <header><h2><HardDrive />工作区个人盘</h2><strong>{formatBytes(capacity)}</strong></header>
     <Path value={'/home/' + username} />
     <PersonalDiskUsage disk={home.disk_usage} />
     <p>你的工作区共用这块盘。停止或删除工作区后，文件仍会保留。</p>
+    {Boolean(access?.exchange_bytes) && projects && results && <div className="disk-folders">
+      <a href={projects} target="_blank" rel="noopener noreferrer" aria-label="在网盘打开我的项目">
+        <FolderCode aria-hidden="true" />
+        <span>我的项目<small>上传和更新代码</small></span>
+        <code>~/projects</code><ArrowUpRight aria-hidden="true" />
+      </a>
+      <a href={results} target="_blank" rel="noopener noreferrer" aria-label="在网盘打开训练结果">
+        <FileDown aria-hidden="true" />
+        <span>训练结果<small>按任务查看和下载</small></span>
+        <code>~/LabRuns</code><ArrowUpRight aria-hidden="true" />
+      </a>
+    </div>}
   </section>
 }
 

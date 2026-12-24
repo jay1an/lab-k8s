@@ -5,7 +5,7 @@ import type { LucideIcon } from 'lucide-react'
 import { CopyButton } from '../components/CopyButton'
 import { ResourceDownload } from '../components/ResourceDownload'
 import { PageHeader } from '../components/ui'
-import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
+import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl } from '../lib/cloudDrive'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import exampleScript from '../examples/train.py?raw'
@@ -30,9 +30,9 @@ function Example({command}:{command:string}) {
 // Only the bundled tutorial is downloadable. No project or account data is included.
 const exampleUrl = 'data:text/plain;charset=utf-8,' + encodeURIComponent(exampleScript)
 
-function TrainingGuide({ exchangeUrl }: { exchangeUrl?: string }) {
+function TrainingGuide({ projectUrl }: { projectUrl?: string }) {
   const [workspace, setWorkspace] = useState(false)
-  const fromCloud = !!exchangeUrl && !workspace
+  const fromCloud = !!projectUrl && !workspace
   return <>
     <p>用 PyTorch 拟合一条直线。示例会生成训练数据，日志里可以看到误差逐步下降。</p>
     <div className="help-example">
@@ -41,12 +41,12 @@ function TrainingGuide({ exchangeUrl }: { exchangeUrl?: string }) {
       </a>
       <CopyButton label="复制代码" value={exampleScript} />
     </div>
-    {exchangeUrl && <div className="help-method" role="group" aria-label="提交方式">
+    {projectUrl && <div className="help-method" role="group" aria-label="提交方式">
       <button type="button" aria-pressed={fromCloud} onClick={() => setWorkspace(false)}>从网盘提交</button>
       <button type="button" aria-pressed={!fromCloud} onClick={() => setWorkspace(true)}>从工作区提交</button>
     </div>}
     {fromCloud ? <ol>
-      <li>在<a href={exchangeUrl} target="_blank" rel="noopener noreferrer">我的实验文件</a>新建空文件夹，上传 <code>train.py</code>。</li>
+      <li>在<a href={projectUrl} target="_blank" rel="noopener noreferrer">我的项目</a>新建文件夹，上传 <code>train.py</code>。</li>
       <li>打开<Link to="/training/new">新建 GPU 任务</Link>，点“从网盘选”，选择这个文件夹。</li>
       <li>保留默认命令 <code>python train.py</code>，确认额度后提交。全程无需启动工作区。</li>
     </ol> : <>
@@ -65,10 +65,10 @@ export function GuidePage() {
   const [search] = useSearchParams()
   const showTraining = training.enabled && search.get('topic') === 'training'
   const showDownload = search.get('topic') === 'download'
-  const exchangeUrl = cloud.enabled && training.exchange && !!access?.exchange_bytes
-    ? cloudFilesUrl(cloud, true) : undefined
+  const projectUrl = cloud.enabled && training.exchange && !!access?.exchange_bytes
+    ? personalFolderUrl(cloud, 'projects') : undefined
   const tutorial = training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
-    <TrainingGuide exchangeUrl={exchangeUrl} />
+    <TrainingGuide projectUrl={projectUrl} />
   </Question>
   const download = <Question title="下载代码和模型" icon={Download} initial={showDownload}>
     <ResourceDownload />
@@ -95,8 +95,11 @@ export function GuidePage() {
       </Question>
       {!showDownload && download}
       <Question title="在网盘和工作区之间传文件" icon={FolderOpen}>
-        <p>代码、训练输出和依赖保存在工作区个人盘 <code>~</code> 下。
-          {cloud.enabled && <>网盘的<a href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer">我的文件</a>是独立的个人空间。</>}</p>
+        {access?.exchange_bytes && personalFolderUrl(cloud, 'projects') ? <>
+          <p><a href={personalFolderUrl(cloud, 'projects')} target="_blank" rel="noopener noreferrer">我的项目</a>对应工作区的 <code>~/projects</code>。在任一处更新代码，另一处刷新后就能看到。改名或删除请在工作区操作。</p>
+          <p>任务结束后，在任务详情点“在网盘查看结果”即可下载模型。也可以按任务编号浏览
+            <a href={personalFolderUrl(cloud, 'results')} target="_blank" rel="noopener noreferrer">训练结果</a>。</p>
+        </> : <p>代码、训练输出和依赖都保存在工作区个人盘 <code>~</code> 下。</p>}
         {cloud.enabled && !!access?.exchange_bytes && <p>把文件拖进网盘的
           <a href={cloudFilesUrl(cloud,true)} target="_blank" rel="noopener noreferrer">我的实验文件</a>，
           在工作区打开 <code>/exchange</code>。在这个目录保存的文件也会出现在网盘。</p>}

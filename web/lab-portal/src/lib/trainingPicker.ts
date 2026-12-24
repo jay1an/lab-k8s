@@ -1,11 +1,14 @@
 import { trainingID } from '../api/training'
-import { cloudFolderPickerUrl } from './cloudDrive'
-import { exchangePath, literalArgs, showCommand, showScript } from './trainingInput'
+import { cloudFolderPickerUrl, type CloudFolderSource } from './cloudDrive'
+import { exchangePath, literalArgs, showCommand, showScript, trainingPaths } from './trainingInput'
 import type { TrainingDraft } from './trainingInput'
 
 export type PickPurpose = 'project' | 'input'
 type Ticket = { ticket: string; purpose: PickPurpose }
-export type Folder = Ticket & { owner: string; path: string; script: string; requirements: boolean }
+export type Folder = Ticket & {
+  owner: string; path: string; script: string; requirements: boolean
+  source?: 'projects' // An omitted source is the original exchange-only picker.
+}
 type Reply = Ticket | Folder
 const channelName = (ticket: string) => 'lab.training.picker.' + ticket
 
@@ -18,15 +21,18 @@ function validReply(data: unknown): data is Reply {
   if (typeof d.owner !== 'string' || !trainingID.test(d.owner) ||
       typeof d.path !== 'string' || !exchangePath(d.path) ||
       typeof d.script !== 'string' || typeof d.requirements !== 'boolean') return false
+  if ('source' in d && (d.source !== 'projects' || !exchangePath('projects/' + d.path))) return false
+  if (Object.keys(d).length !== ('source' in d ? 7 : 6)) return false
   return !d.script || (d.purpose === 'project' && !d.script.includes('/') &&
     d.script.endsWith('.py') && exchangePath(d.script))
 }
 
 // A local, short-lived channel between two portal tabs. Nextcloud redirects
 // back to the portal first. No opener access, stored form, or cross-site API.
-export function pickFolder(purpose: PickPurpose, owner: string, onFolder: (result: Folder) => void, onError: (text: string) => void) {
+export function pickFolder(purpose: PickPurpose, owner: string, source: CloudFolderSource,
+  onFolder: (result: Folder) => void, onError: (text: string) => void) {
   const ticket = crypto.randomUUID()
-  const url = cloudFolderPickerUrl(purpose, ticket)
+  const url = cloudFolderPickerUrl(purpose, ticket, source)
   const channel = new BroadcastChannel(channelName(ticket))
   const ttl = 10 * 60_000
   const expires = Date.now() + ttl
@@ -60,7 +66,7 @@ export function returnFolder(root: HTMLElement) {
   if (location.pathname !== '/lab/training/new' || !location.hash.startsWith('#picked=')) return false
   const encoded = location.hash.slice('#picked='.length)
   history.replaceState(null, '', location.pathname)
-  document.title = '选择实验文件'
+  document.title = '选择文件夹'
   root.className = 'task-return'
   const expired = '这次选择已失效。请回到原来的任务页重新选择。'
   root.textContent = expired
@@ -89,15 +95,22 @@ export function returnFolder(root: HTMLElement) {
   return true
 }
 
-export function folderChanges(draft: TrainingDraft, folder: Folder): Partial<TrainingDraft> {
+export function folderChanges(draft: TrainingDraft, folder: Folder, user: string): Partial<TrainingDraft> {
+  const home = folder.source === 'projects'
+  const base = home ? 'home' : 'exchange'
+  const path = home ? 'projects/' + folder.path : folder.path
   if (folder.purpose === 'input') {
-    const project = draft.project.trim().replace(/^\/exchange\//, '').replace(/\/+$/, '')
-    if (draft.projectBase === 'exchange' && project && folder.path.startsWith(project + '/')) {
-      return { inputBase: 'project', input: folder.path.slice(project.length + 1) }
+    if (draft.projectBase === base && draft.project.trim()) {
+      // Normalize ~/, /home/<user>/ and /exchange/ exactly as submission does.
+      let project = ''
+      try { project = trainingPaths({ ...draft, input: '' }, user).project } catch { /* still editing */ }
+      if (project && path.startsWith(project + '/')) {
+        return { inputBase: 'project', input: path.slice(project.length + 1) }
+      }
     }
-    return { inputBase: 'exchange', input: folder.path }
+    return { inputBase: base, input: path }
   }
-  const changes: Partial<TrainingDraft> = { projectBase: 'exchange', project: folder.path }
+  const changes: Partial<TrainingDraft> = { projectBase: base, project: path }
   if (folder.script) {
     const args = draft.command.trim() ? literalArgs(draft.command).slice(1) : []
     const format = draft.launcher === 'torchrun' ? showScript : showCommand

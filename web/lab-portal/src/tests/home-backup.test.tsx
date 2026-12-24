@@ -154,6 +154,14 @@ describe("个人盘和实验文件", () => {
     expect(target.origin).toBe(route.origin);
     expect(target.pathname).toBe("/apps/files/files");
     expect(target.searchParams.get("dir")).toBe("/我的实验文件");
+    for (const name of ["我的项目", "训练结果"]) {
+      const folder = screen.getByRole("link", { name: "在网盘打开" + name });
+      const entry = new URL(folder.getAttribute("href")!);
+      expect(entry.origin + entry.pathname).toBe(route.origin + route.pathname);
+      const files = new URL(entry.searchParams.get("redirectUrl")!, entry.origin);
+      expect(files.searchParams.get("dir")).toBe("/" + name);
+      expect(folder).toHaveAttribute("rel", "noopener noreferrer");
+    }
     expect(screen.getByText("/exchange")).toBeInTheDocument();
     expect(screen.getByText("/datasets")).toBeInTheDocument();
     expect(screen.queryByText("/models")).toBeNull();
@@ -173,6 +181,7 @@ describe("个人盘和实验文件", () => {
     fireEvent.click(screen.getByRole("button",{name:"刷新"}));
     await waitFor(()=>expect(screen.queryByText("/exchange")).toBeNull());
     expect(screen.queryByText("打开我的实验文件")).toBeNull();
+    expect(screen.queryByRole("link", {name: /在网盘打开/})).toBeNull();
     expect(screen.queryByRole("link", {name: /我的实验文件.*Nextcloud/})).toBeNull();
     expect(screen.queryByText("/datasets")).toBeNull();
     expect(screen.queryByText("/models")).toBeNull();
