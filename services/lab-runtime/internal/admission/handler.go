@@ -571,10 +571,8 @@ func isGCUpdateTarget(req *admissionRequest) bool {
 	return req.Kind.Kind == "Deployment" || req.Kind.Kind == "ReplicaSet"
 }
 
-// reviewGCUpdate accepts exactly one transition: the old and new objects are
-// identical after ignoring finalizers/resourceVersion/managedFields, and the
-// old finalizer list has one extra foregroundDeletion. This is the update the
-// real garbage collector makes while unwinding a foreground deletion.
+// Only the GC may finish a deletion. Normal foreground deletion and
+// idle DAV history both require the same full-object equality below.
 func (h *Handler) reviewGCUpdate(req *admissionRequest, resp *admissionResponse) *admissionResponse {
 	if len(req.OldObject) == 0 {
 		return h.deny(resp, decision.CodeSecurityRule, "garbage collection update has no old object")
@@ -616,17 +614,21 @@ func (h *Handler) reviewGCUpdate(req *admissionRequest, resp *admissionResponse)
 			return h.deny(resp, decision.CodeSecurityRule, "garbage collection update has an invalid new finalizer array")
 		}
 	}
+	target, audit := "foregroundDeletion", "lab.example/gc-foreground-deletion"
+	if len(oldFinalizers) == 1 && oldFinalizers[0] == "orphan" && idleDAVHistory(req, oldObj) {
+		target, audit = "orphan", "lab.example/gc-dav-history"
+	}
 	oldRest := make([]any, 0, len(oldFinalizers))
 	removed := 0
 	for _, f := range oldFinalizers {
-		if f == "foregroundDeletion" && removed == 0 {
+		if f == target && removed == 0 {
 			removed++
 			continue
 		}
 		oldRest = append(oldRest, f)
 	}
 	if removed != 1 || !reflect.DeepEqual(oldRest, newFinalizers) {
-		return h.deny(resp, decision.CodeSecurityRule, "garbage collection update must remove exactly one foregroundDeletion finalizer")
+		return h.deny(resp, decision.CodeSecurityRule, "garbage collection update must remove exactly one "+target+" finalizer")
 	}
 	// Ignore only transport metadata. Spec, status, ownerReferences, labels,
 	// annotations, generation, protected fields and all other metadata remain
@@ -641,7 +643,7 @@ func (h *Handler) reviewGCUpdate(req *admissionRequest, resp *admissionResponse)
 	if !reflect.DeepEqual(oldNorm, newNorm) {
 		return h.deny(resp, decision.CodeSecurityRule, "garbage collection update changed protected object data")
 	}
-	resp.AuditAnnotations = map[string]string{"lab.example/gc-foreground-deletion": "allowed"}
+	resp.AuditAnnotations = map[string]string{audit: "allowed"}
 	h.mu.Lock()
 	h.allowed++
 	h.mu.Unlock()
