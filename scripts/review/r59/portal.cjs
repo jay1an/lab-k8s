@@ -13,6 +13,7 @@ if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
 if(user==='qa'&&pages?.includes('setupreturn'))routes.setupreturn='workspaces/new?pool=gpu-standard'
 if(user==='qa'&&pages?.includes('example'))routes.example='guide?topic=training'
+if(user==='qa'&&pages?.includes('download'))routes.download='guide?topic=download'
 if(user==='qa'&&pages?.includes('completion')){
   const {last,tasks}=JSON.parse(fs.readFileSync('target/r71/trial.json','utf8'))
   assert(/^[a-f0-9-]{36}$/.test(last)&&tasks[last]==='ok')
@@ -219,6 +220,7 @@ async function run(){
           assert.equal(await page.getByRole('link',{name:'创建工作区',exact:true}).getAttribute('href'),'/lab/workspaces/new?pool=cpu')
         }
         if(key==='example') await require('../r71/guide.cjs')(page,example_revision)
+        if(key==='download') await require('../r75/download.cjs')(page)
         if(key==='guide') {
           await page.getByText('第一次使用工作区',{exact:true}).waitFor()
           const help=page.locator('main .help')

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronDown, Download, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { CopyButton } from '../components/CopyButton'
+import { ResourceDownload } from '../components/ResourceDownload'
 import { PageHeader } from '../components/ui'
 import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
 import { useStorageAccess } from '../portal/StorageAccess'
@@ -63,17 +64,22 @@ export function GuidePage() {
   const training = useTrainingAccess()
   const [search] = useSearchParams()
   const showTraining = training.enabled && search.get('topic') === 'training'
+  const showDownload = search.get('topic') === 'download'
   const exchangeUrl = cloud.enabled && training.exchange && !!access?.exchange_bytes
     ? cloudFilesUrl(cloud, true) : undefined
   const tutorial = training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
     <TrainingGuide exchangeUrl={exchangeUrl} />
+  </Question>
+  const download = <Question title="下载代码和模型" icon={Download} initial={showDownload}>
+    <ResourceDownload />
   </Question>
   return <div className="desk help">
     <PageHeader title="使用指南" actions={!showTraining &&
       <Link className="btn btn-primary" to="/workspaces/new?pool=cpu">创建工作区</Link>} />
     <section aria-label="常用操作" className="desk-panel">
       {showTraining && tutorial}
-      <Question title="第一次使用工作区" icon={Terminal} initial={!showTraining}>
+      {showDownload && download}
+      <Question title="第一次使用工作区" icon={Terminal} initial={!showTraining && !showDownload}>
         <p>在实验室内网或 Tailscale 上，用同一个实验室账号登录门户、Coder 和网盘。</p>
         <ol>
           <li>确认<Link to="/storage">个人盘</Link>已就绪，选择 CPU 和基础环境，给工作区起个名字。</li>
@@ -87,6 +93,7 @@ export function GuidePage() {
         <p>同一工作区使用相同基础镜像时，重启后仍可使用已装的包。换镜像前，把项目依赖写进 <code>requirements.txt</code>。</p>
         <p>需要更换 CUDA 或系统库时，可选用<Link to="/environments">其他基础环境</Link>，或<Link to="/environments/request">申请新环境</Link>。</p>
       </Question>
+      {!showDownload && download}
       <Question title="在网盘和工作区之间传文件" icon={FolderOpen}>
         <p>代码、训练输出和依赖保存在工作区个人盘 <code>~</code> 下。
           {cloud.enabled && <>网盘的<a href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer">我的文件</a>是独立的个人空间。</>}</p>

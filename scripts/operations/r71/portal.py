@@ -43,7 +43,7 @@ def browser(user, pages, *, preview=False):
 
 
 def verify_routes(*, preview=False):
-    browser('qa', 'home new gpuform training nested submit ddpform draft taskapply env storage example', preview=preview)
+    browser('qa', 'home new gpuform training nested submit ddpform draft taskapply env storage example download', preview=preview)
     browser('admin', 'users versions', preview=preview)
 
 

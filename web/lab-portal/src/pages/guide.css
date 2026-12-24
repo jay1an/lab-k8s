@@ -20,6 +20,13 @@
 .help-method button { flex:1; padding:4px; border:1px solid transparent; background:none; border-radius:7px; font:inherit; color:var(--secondary); cursor:pointer; min-height:38px; }
 .help-method button:hover { color:var(--accent); }
 .help-method button[aria-pressed=true] { border-color:var(--border); background:var(--panel); box-shadow:var(--shadow); font-weight:600; color:var(--accent); }
+.resource-download { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
+.resource-download label { display:grid; gap:4px; color:var(--text); }
+.resource-download input { min-width:0; width:100%; padding:9px 12px; font:inherit; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--text); }
+.resource-download code { min-width:0; white-space:pre-wrap; }
+.download-samples { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.download-samples button { background:none; color:var(--accent); border:none; font:inherit; padding:4px; cursor:pointer; }
+.download-samples button:hover { text-decoration:underline; }
 @media(max-width:560px) {
   .help summary { font-size:15px; gap:8px; }
   .help-body { padding-inline:0; font-size:14px; }
