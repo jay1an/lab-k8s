@@ -18,10 +18,11 @@ python3 -IBu scripts/review/check.py --only ops
 | `ops` | 健康判断、发布顺序、文件归位、工作区读取续期 | Python |
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
-| `student` | 工作区命令、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
+| `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
 | `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
 | `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go 和 Python |
 | `storage` | 存储执行器和模拟后端 | Python |
+| `exchange` | 实验盘 DAV 服务的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go |
 | `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python |
 
 依赖准备按需执行。以下命令适用于已配置可信软件源或已有本机缓存的开发机，联网前按[协作约定](../../CONTRIBUTING.md)安排下载。中央目录的共享缓存可直接复用。
@@ -31,8 +32,8 @@ npm ci --prefix web/lab-portal
 npm ci --prefix scripts/review/local/browser --ignore-scripts
 python3 -m venv target/review-env
 target/review-env/bin/python -m pip install 'jsonschema>=4.10,<5' 'requests>=2.31,<3'
-for service in lab-policy lab-runtime lab-resources; do
-  (cd "services/$service" && go mod download) || break
+for module in services/lab-policy services/lab-runtime services/lab-resources deploy/coder-candidate/r50/cloud; do
+  (cd "$module" && go mod download) || break
 done
 ```
 
@@ -42,7 +43,7 @@ done
 python3 -IBu scripts/review/check.py --only portal --browser
 python3 -IBu scripts/review/check.py --only portal http --browser
 python3 -IBu scripts/review/check.py --only policy runtime student --race
-python3 -IBu scripts/review/check.py --only storage cloud
+python3 -IBu scripts/review/check.py --only storage exchange cloud
 python3 -IBu scripts/review/check.py --browser --race
 ```
 

@@ -23,9 +23,9 @@ def must(args, **kw):
 
 
 class Case:
-    def __init__(self, review):
+    def __init__(self, review, *, temp_parent=None):
         self.review = Path(review)
-        self.root = Path(tempfile.mkdtemp(prefix="r45lib-int."))
+        self.root = Path(tempfile.mkdtemp(prefix="r45lib-int.", dir=temp_parent))
         self.instance = self.root / "instance"
         self.server = None
         self.results = {}

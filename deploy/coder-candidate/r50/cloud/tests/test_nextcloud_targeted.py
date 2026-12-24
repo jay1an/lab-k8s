@@ -49,9 +49,12 @@ class TargetedNextcloudTest(unittest.TestCase):
         review = central / "target/review-r45.Q8MXYK2w"
         if not (library / "integration_test.py").is_file() or not (review / "prep.sh").is_file():
             raise unittest.SkipTest("central isolated Nextcloud cache is unavailable")
-        sys.path.insert(0, str(library))
+        sys.path[:0] = [str(library), str(central / "scripts/review")]
         from integration_test import Case
-        return Case(str(review))
+        from local.scratch import scratch_parent
+        # Avoid unpacking Nextcloud into the control plane's etcd disk. The
+        # bundled PHP launcher needs an executable directory, not /dev/shm.
+        return Case(str(review), temp_parent=scratch_parent())
 
     def _add_user(self, case, uid, password):
         env = dict(os.environ, OC_PASS=password)

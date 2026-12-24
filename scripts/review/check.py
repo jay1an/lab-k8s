@@ -21,7 +21,7 @@ from local.scratch import temporary
 
 PYTHON = [sys.executable, '-IBu']
 WEB = ROOT / 'web/lab-portal'
-GROUPS = ('docs', 'ops', 'student', 'portal', 'http', 'policy', 'runtime', 'resources', 'storage', 'cloud')
+GROUPS = ('docs', 'ops', 'student', 'portal', 'http', 'policy', 'runtime', 'resources', 'storage', 'exchange', 'cloud')
 
 
 class Checks:
@@ -74,8 +74,9 @@ class Checks:
                 self.run('portal-' + scenario,
                          ['node', HERE / 'r71' / (scenario + '.cjs'), dist, self.logs], env=browser)
 
-    def go(self, name):
-        folder = ROOT / 'services' / ('lab-' + name)
+    def go(self, name, folder=None):
+        if folder is None:
+            folder = ROOT / 'services' / ('lab-' + name)
         self.run(name + '-vet', ['go', 'vet', './...'], cwd=folder)
         race = ['-race'] if self.options.race else []
         command = ['go', 'test', *race, '-count=1', '-timeout=210s', './...']
@@ -108,10 +109,13 @@ class Checks:
                 self.run('training-runner', [*PYTHON, HERE / 'r58/runner_test.py'])
         elif group == 'student':
             self.unit('environment', ROOT / 'deploy/workspace-images/student-env/tests')
+            self.unit('workspace-status', ROOT / 'deploy/workspace-observability-r31')
             race = ['--race'] if self.options.race else []
             self.run('enrollment', [*PYTHON, HERE / 'r71/student_home.py', *race])
         elif group == 'storage':
             self.unit('storage', ROOT / 'services/lab-storage/tests')
+        elif group == 'exchange':
+            self.go('exchange', ROOT / 'deploy/coder-candidate/r50/cloud')
         elif group == 'cloud':
             php = php_path()
             self.run('folders', [php, HERE / 'r71/folders.php'])
