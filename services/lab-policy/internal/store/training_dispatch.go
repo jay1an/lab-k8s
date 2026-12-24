@@ -118,73 +118,136 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 }
 
 func (e *trainingEnv) authorized(p *model.TrainingPlan, now time.Time) bool {
-	if !e.pools[model.PoolGPUStandard].Open {
+	spec := p.Charge()
+	pool, _ := model.PoolFor(spec)
+	if !e.pools[pool].Open {
 		return false
 	}
-	if p.GrantID != nil {
-		for _, g := range e.grants {
-			if *p.GrantID == g.ID {
-				if g.Pool != model.PoolGPUStandard || g.WorkspaceID != nil || !grantTimeValid(g, now) {
-					return false
-				}
-				if g.GPUScope == "tier" && (e.account.Limits.GPUStandard == nil || *e.account.Limits.GPUStandard < 1) {
-					return false
-				}
-				return true
-			}
+	count := p.Spec.Cards()
+	base, _ := gpuBase(e.account, pool)
+	if p.GrantID == nil {
+		return base >= count
+	}
+	for _, g := range e.grants {
+		if g.ID != *p.GrantID {
+			continue
 		}
-		return false
+		if g.Pool != pool || g.WorkspaceID != nil || !grantTimeValid(g, now) {
+			return false
+		}
+		maxCards := g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium
+		switch g.GPUScope {
+		case "tier":
+			return base >= count && maxCards >= count
+		case "tier_extra":
+			return p.Extra <= maxCards && base >= count-p.Extra
+		default:
+			return spec.GPUTypeID == g.MaxSpec.GPUTypeID && spec.Fits(g.MaxSpec)
+		}
 	}
-	return e.account.Limits.GPUStandard != nil && *e.account.Limits.GPUStandard >= 1
+	return false
+}
+
+// Admission and dispatch use the same set of authorized (model, image) pairs.
+// Temporary pressure on the ledger or on one host should queue, not cancel.
+func (e *trainingEnv) eligible(s model.TrainingSpec, now time.Time) ([]model.TrainingProfile, *model.Error) {
+	var profiles []model.TrainingProfile
+	denied := model.NewError(model.CodeValidationFailed, "unavailable training profile").WithDetail("reason", "training_hardware")
+	for _, profile := range s.Candidates() {
+		if !s.HardwareRequested() && profile.GPUTypeID != model.TrainingGPU {
+			continue
+		}
+		if d := e.evaluate(s.Charge(profile), now, true); d.Allow {
+			profiles = append(profiles, profile)
+		} else {
+			denied = d.Err
+		}
+	}
+	if len(profiles) == 0 {
+		return nil, denied
+	}
+	return profiles, nil
 }
 
 func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, scope TrainingScope, now time.Time) error {
-	phase := "prepare"
-	seconds := 300
-	if p.Status == "queued" {
-		phase = "train"
-		seconds = p.Spec.Minutes * 60
-	}
-	spec := p.Spec.Resources(phase)
-	if d := e.evaluate(p.Spec.Resources("train"), now, true); !d.Allow {
+	profiles, denied := e.eligible(p.Spec, now)
+	if denied != nil {
 		stopTraining(p, "cancelled", "access_changed", now)
 		return nil
 	}
+	phase, seconds := "prepare", 300
+	spec := p.Spec.Resources(phase)
 	d := e.evaluate(spec, now, false)
-	if !d.Allow {
-		p.Reason = "waiting_for_quota"
-		return nil
-	}
 	var extra int
-	if phase == "train" {
-		if d.GrantID != nil {
-			var until time.Time
-			var kind string
-			if err := tx.QueryRow(ctx, `SELECT valid_until,gpu_scope FROM grants WHERE id=$1 AND subject_id=$2
-     AND revoked_at IS NULL AND valid_from<=$3 AND valid_until>$3 AND workspace_id IS NULL FOR UPDATE`, *d.GrantID, p.Owner, now).Scan(&until, &kind); err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					stopTraining(p, "cancelled", "access_changed", now)
+	if p.Status == "queued" {
+		phase, seconds = "train", p.Spec.Minutes*60
+		p.Reason = "waiting_for_quota"
+		var selected bool
+		for _, profile := range profiles {
+			spec = p.Spec.Charge(profile)
+			extra, seconds = 0, p.Spec.Minutes*60
+			d = e.evaluate(spec, now, false)
+			if !d.Allow {
+				continue
+			}
+			p.Reason = "waiting_for_gpu"
+			var placement *model.TrainingPlacement
+			if p.Spec.HardwareRequested() {
+				capacity, err := loadTrainingCapacity(ctx, tx, profile, now, true)
+				if err != nil {
+					return err
+				}
+				placement = capacity.place(p.Spec)
+				if placement == nil {
+					if capacity.Available != nil && *capacity.Available >= p.Spec.Cards() {
+						p.Reason = "waiting_for_node"
+					}
+					continue
+				}
+			}
+			pool, _ := model.PoolFor(spec)
+			if d.GrantID != nil {
+				var until time.Time
+				var kind string
+				if err := tx.QueryRow(ctx, `SELECT valid_until,gpu_scope FROM grants WHERE id=$1 AND subject_id=$2
+                    AND revoked_at IS NULL AND valid_from<=$3 AND valid_until>$3 AND workspace_id IS NULL FOR UPDATE`,
+					*d.GrantID, p.Owner, now).Scan(&until, &kind); err != nil {
+					if errors.Is(err, pgx.ErrNoRows) {
+						stopTraining(p, "cancelled", "access_changed", now)
+						return nil
+					}
+					return err
+				}
+				seconds = min(p.Spec.Minutes*60, int(until.Sub(now).Seconds()))
+				if seconds < 30 {
+					stopTraining(p, "cancelled", "grant_ending", now)
 					return nil
+				}
+				if kind == "tier_extra" {
+					var err error
+					extra, err = extraCardsTx(ctx, tx, e.account, p.Owner, pool, spec)
+					if err != nil {
+						return err
+					}
+				}
+			}
+			if err := takeGPUTypeTx(ctx, tx, spec, pool, now); err != nil {
+				if x, ok := err.(*model.Error); ok && x.Code == model.CodeQuotaExceeded {
+					continue
 				}
 				return err
 			}
-			seconds = min(seconds, int(until.Sub(now).Seconds()))
-			if seconds < 30 {
-				stopTraining(p, "cancelled", "grant_ending", now)
-				return nil
-			}
-			if kind == "tier_extra" {
-				extra = 1
-			}
+			p.Placement = placement
+			p.Claims = scope.claims(p.Owner)
+			selected = true
+			break
 		}
-		if err := takeGPUTypeTx(ctx, tx, spec, model.PoolGPUStandard, now); err != nil {
-			if x, ok := err.(*model.Error); ok && x.Code == model.CodeQuotaExceeded {
-				p.Reason = "waiting_for_gpu"
-				return nil
-			}
-			return err
+		if !selected {
+			return nil
 		}
-		p.Claims = scope.claims(p.Owner)
+	} else if !d.Allow {
+		p.Reason = "waiting_for_quota"
+		return nil
 	}
 	// A dispatch immediately holds the resources. These charges do not count
 	// as workspaces and never expire without an independent retirement report.
@@ -231,11 +294,24 @@ func (e *trainingEnv) report(ctx context.Context, tx pgx.Tx, p *model.TrainingPl
 		p.PodUID != nil && (r.PodUID == nil || *p.PodUID != *r.PodUID) {
 		return conflict
 	}
+	if r.Node != "" {
+		if r.PodUID == nil || p.Placement == nil || r.Node != p.Placement.Node || (r.Event != "running" && r.Event != "completed" && r.Event != "observed" && r.Event != "failed") {
+			return conflict
+		}
+		// Copy before updating so saveTraining sees the transition even when
+		// an already-attested Pod becomes scheduled without changing status.
+		placed := *p.Placement
+		placed.Confirmed = true
+		p.Placement = &placed
+	}
+	if p.Placement != nil && !p.Placement.Confirmed && (r.Event == "running" || r.Event == "completed") {
+		return conflict
+	}
 	if r.Event == "retired" {
 		if p.Status != "stopping" || p.Outcome == "" || !sameUUID(p.JobUID, r.JobUID) || !sameUUID(p.PodUID, r.PodUID) {
 			return conflict
 		}
-		spec := p.Spec.Resources(p.Phase)
+		spec := p.Charge()
 		if err := e.account.ReleaseUsage(spec, false); err != nil {
 			return err
 		}

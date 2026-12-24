@@ -203,16 +203,17 @@ type sources struct {
 }
 
 type gpuDevice struct {
-	Index              int      `json:"index"`
-	UUID               *string  `json:"uuid,omitempty"`
-	WorkspaceName      *string  `json:"workspace_name,omitempty"`
-	Model              *string  `json:"model"`
-	MemoryTotalBytes   *int64   `json:"memory_total_bytes"`
-	MemoryUsedBytes    *int64   `json:"memory_used_bytes"`
-	UtilizationPercent *float64 `json:"utilization_percent"`
-	Allocation         string   `json:"allocation"`
-	PoolID             *string  `json:"pool_id"`
-	PermissionLabel    *string  `json:"permission_label"`
+	Details            *model.GPUDetails `json:"details,omitempty"`
+	Index              int               `json:"index"`
+	UUID               *string           `json:"uuid,omitempty"`
+	WorkspaceName      *string           `json:"workspace_name,omitempty"`
+	Model              *string           `json:"model"`
+	MemoryTotalBytes   *int64            `json:"memory_total_bytes"`
+	MemoryUsedBytes    *int64            `json:"memory_used_bytes"`
+	UtilizationPercent *float64          `json:"utilization_percent"`
+	Allocation         string            `json:"allocation"`
+	PoolID             *string           `json:"pool_id"`
+	PermissionLabel    *string           `json:"permission_label"`
 }
 
 type resourceNode struct {

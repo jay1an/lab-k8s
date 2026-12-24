@@ -66,6 +66,12 @@ func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request,
 		snap.Nodes[i].Labels = nil
 		snap.Nodes[i].GPUPods = nil
 		snap.Nodes[i].GPUAssignment = nil
+		for j := range snap.Nodes[i].GPUDevices {
+			d := &snap.Nodes[i].GPUDevices[j]
+			if r.Header.Get("X-Lab-GPU-Details") != "1" || !d.Details.Valid() {
+				d.Details = nil
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, snap)
 }

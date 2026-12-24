@@ -31,6 +31,21 @@ class RunTest(unittest.TestCase):
             with self.assertRaisesRegex(runner.Reject, 'bad_launch'):
                 runner.training_command(dict(spec, gpu_count=count, launcher=mode), {})
 
+    def test_card_count_and_model_checked_before_launch(self):
+        profile = dict(product='Tesla T4', visible_memory_mib=15360, compute_capability='7.5',
+                       cuda='12.8', pytorch='2.7.1+cu128', cudnn='9.7.1')
+        spec = dict(gpu_count=2, launcher='torchrun')
+        card = 'Tesla T4, 15360, 580.178.04, 7.5\n'
+        with mock.patch.object(runner.subprocess, 'check_output', return_value=card * 2) as smi:
+            header = runner.device_header(spec, profile).decode()
+            self.assertIn('2 × Tesla T4', header)
+            self.assertIn('CUDA 12.8', header)
+            for rows in ['', card, card * 3, card + card.replace('T4', 'V100'),
+                         card + card.replace('15360', '8192'), 'bad\nrow']:
+                smi.return_value = rows
+                with self.assertRaisesRegex(runner.Reject, 'gpu_mismatch'):
+                    runner.device_header(spec, profile)
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

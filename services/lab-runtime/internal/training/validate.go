@@ -154,6 +154,9 @@ func MatchPod(p Plan, pod obj, allowScheduled bool) error {
 	got := field(pod, "spec")
 	if allowScheduled {
 		if node := str(got, "nodeName"); node != "" {
+			if p.Placement != nil && p.Placement.Node != node {
+				return fmt.Errorf("training node does not match placement")
+			}
 			spec["nodeName"] = node
 		}
 	}

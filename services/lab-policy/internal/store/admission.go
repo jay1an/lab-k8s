@@ -178,38 +178,10 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 			return nil, engine.Decision{}, err
 		}
 		if scope == "tier_extra" {
-			limit, used := 0, 0
-			if poolID == model.PoolGPUPremium {
-				if acct.Limits.GPUPremium != nil {
-					limit = *acct.Limits.GPUPremium
-				}
-				used = int(acct.Usage.GPUPremium + acct.Reserved.GPUPremium)
-			} else {
-				if acct.Limits.GPUStandard != nil {
-					limit = *acct.Limits.GPUStandard
-				}
-				used = int(acct.Usage.GPUStandard + acct.Reserved.GPUStandard)
-			}
-			var priorExtra int
-			if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(extra_gpu_cards),0) FROM live_card_holds
-				WHERE subject_id=$1 AND pool_id=$2`, in.SubjectID, poolID).Scan(&priorExtra); err != nil {
+			var err error
+			extraCards, err = extraCardsTx(ctx, tx, acct, in.SubjectID, poolID, in.Spec)
+			if err != nil {
 				return nil, engine.Decision{}, err
-			}
-			baseUsed := used - priorExtra
-			if baseUsed < 0 {
-				baseUsed = 0
-			}
-			baseRemaining := limit - baseUsed
-			if baseRemaining < 0 {
-				baseRemaining = 0
-			}
-			want := in.Spec.GPUStandard + in.Spec.GPUPremium
-			extraCards = want - baseRemaining
-			if extraCards < 0 {
-				extraCards = 0
-			}
-			if extraCards > want {
-				extraCards = want
 			}
 		}
 	}

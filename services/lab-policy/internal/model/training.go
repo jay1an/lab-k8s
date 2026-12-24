@@ -24,6 +24,13 @@ type TrainingSpec struct {
 	Minutes       int      `json:"minutes"`
 	CPU           int      `json:"cpu"`
 	MemoryGiB     int      `json:"memory_gib"`
+	// Hardware constraints only. Users never supply nodes, selectors or images.
+	GPUCount        *int   `json:"gpu_count,omitempty"`
+	GPUTypeID       string `json:"gpu_type_id,omitempty"`
+	GPUTier         string `json:"gpu_tier,omitempty"`
+	MinGPUMemoryGiB int    `json:"min_gpu_memory_gib,omitempty"`
+	Environment     string `json:"environment,omitempty"`
+	Launcher        string `json:"launcher,omitempty"`
 }
 
 func trainingPath(value string) bool {
@@ -67,6 +74,9 @@ func (s TrainingSpec) Validate() *Error {
 	if s.Minutes < 1 || s.Minutes > 1440 || s.CPU < 1 || s.CPU > 8 || s.MemoryGiB < 2 || s.MemoryGiB > 32 {
 		return NewError(CodeValidationFailed, "invalid training duration, CPU or memory").WithDetail("reason", "training_limits")
 	}
+	if len(s.Candidates()) == 0 {
+		return NewError(CodeValidationFailed, "no compatible single-node training configuration").WithDetail("reason", "training_hardware")
+	}
 	n := 0
 	valid := len(s.Args) <= 64
 	for _, v := range s.Args {
@@ -85,22 +95,27 @@ func (s TrainingSpec) Resources(phase string) Spec {
 	if phase == "prepare" {
 		return Spec{CPUMillicores: 500, MemoryBytes: 512 << 20}
 	}
-	return Spec{CPUMillicores: int64(s.CPU) * 1000, MemoryBytes: int64(s.MemoryGiB) << 30, GPUStandard: 1, GPUTypeID: TrainingGPU}
+	profiles := s.Candidates()
+	if len(profiles) == 0 {
+		return Spec{}
+	}
+	return s.Charge(profiles[0])
 }
 
 type TrainingJob struct {
-	ID         uuid.UUID    `json:"id"`
-	Spec       TrainingSpec `json:"spec"`
-	Status     string       `json:"status"`
-	Reason     string       `json:"reason,omitempty"`
-	Output     string       `json:"output"`
-	CreatedAt  time.Time    `json:"created_at"`
-	UpdatedAt  time.Time    `json:"updated_at"`
-	StartedAt  *time.Time   `json:"started_at,omitempty"`
-	FinishedAt *time.Time   `json:"finished_at,omitempty"`
-	Deadline   *time.Time   `json:"deadline,omitempty"`
-	ExitCode   *int         `json:"exit_code,omitempty"`
-	LogTail    string       `json:"log_tail,omitempty"`
+	Placement  *TrainingPlacement `json:"placement,omitempty"`
+	ID         uuid.UUID          `json:"id"`
+	Spec       TrainingSpec       `json:"spec"`
+	Status     string             `json:"status"`
+	Reason     string             `json:"reason,omitempty"`
+	Output     string             `json:"output"`
+	CreatedAt  time.Time          `json:"created_at"`
+	UpdatedAt  time.Time          `json:"updated_at"`
+	StartedAt  *time.Time         `json:"started_at,omitempty"`
+	FinishedAt *time.Time         `json:"finished_at,omitempty"`
+	Deadline   *time.Time         `json:"deadline,omitempty"`
+	ExitCode   *int               `json:"exit_code,omitempty"`
+	LogTail    string             `json:"log_tail,omitempty"`
 }
 
 // TrainingExchangeRef is captured by Policy, never accepted in a public
@@ -134,6 +149,7 @@ type TrainingPlan struct {
 }
 
 type TrainingReport struct {
+	Node     string     `json:"node,omitempty"`
 	Phase    string     `json:"phase"`
 	Event    string     `json:"event"`
 	JobUID   *uuid.UUID `json:"job_uid,omitempty"`

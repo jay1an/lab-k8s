@@ -17,38 +17,48 @@ type resourceSnapshot struct {
 		Inventory   snapshotSource `json:"inventory"`
 		Allocations snapshotSource `json:"allocations"`
 	} `json:"sources"`
-	Nodes []struct {
-		Name               string            `json:"name"`
-		Role               string            `json:"role"`
-		Ready              bool              `json:"ready"`
-		Cordoned           bool              `json:"cordoned"`
-		WorkspaceEligible  bool              `json:"workspace_eligible"`
-		PhysicalGPUCount   *int              `json:"physical_gpu_count"`
-		GPUDevicesComplete bool              `json:"gpu_devices_complete"`
-		Labels             map[string]string `json:"labels"`
-		Allocated          struct {
-			GPUCards int `json:"gpu_cards"`
-		} `json:"allocated"`
-		Allocatable struct {
-			GPUCards int `json:"gpu_cards"`
-		} `json:"allocatable"`
-		GPUPods []struct {
-			TrainingID    string `json:"training_id"`
-			Node          string `json:"node"`
-			PodUID        string `json:"pod_uid"`
-			Namespace     string `json:"namespace"`
-			WorkspaceID   string `json:"workspace_id"`
-			BuildID       string `json:"build_id"`
-			ReservationID string `json:"reservation_id"`
-			SpecRevision  string `json:"spec_revision"`
-			GPUCards      int64  `json:"gpu_cards"`
-		} `json:"gpu_pods"`
-		GPUDevices []struct {
-			Model            string `json:"model"`
-			UUID             string `json:"uuid"`
-			MemoryTotalBytes int64  `json:"memory_total_bytes"`
-		} `json:"gpu_devices"`
-	} `json:"nodes"`
+	Nodes []snapshotNode `json:"nodes"`
+}
+
+type snapshotNode struct {
+	Sources struct {
+		Telemetry snapshotSource `json:"gpu_telemetry"`
+	} `json:"sources"`
+	Name               string            `json:"name"`
+	Role               string            `json:"role"`
+	Ready              bool              `json:"ready"`
+	Cordoned           bool              `json:"cordoned"`
+	WorkspaceEligible  bool              `json:"workspace_eligible"`
+	PhysicalGPUCount   *int              `json:"physical_gpu_count"`
+	GPUDevicesComplete bool              `json:"gpu_devices_complete"`
+	Labels             map[string]string `json:"labels"`
+	Allocated          struct {
+		GPUCards    *int   `json:"gpu_cards"`
+		CPUMillis   *int64 `json:"cpu_millis"`
+		MemoryBytes *int64 `json:"memory_bytes"`
+	} `json:"allocated"`
+	Allocatable struct {
+		CPUMillis   *int64 `json:"cpu_millis"`
+		MemoryBytes *int64 `json:"memory_bytes"`
+		GPUCards    int    `json:"gpu_cards"`
+	} `json:"allocatable"`
+	GPUPods []struct {
+		TrainingID    string `json:"training_id"`
+		Node          string `json:"node"`
+		PodUID        string `json:"pod_uid"`
+		Namespace     string `json:"namespace"`
+		WorkspaceID   string `json:"workspace_id"`
+		BuildID       string `json:"build_id"`
+		ReservationID string `json:"reservation_id"`
+		SpecRevision  string `json:"spec_revision"`
+		GPUCards      int64  `json:"gpu_cards"`
+	} `json:"gpu_pods"`
+	GPUDevices []struct {
+		Details          *model.GPUDetails `json:"details"`
+		Model            string            `json:"model"`
+		UUID             string            `json:"uuid"`
+		MemoryTotalBytes int64             `json:"memory_total_bytes"`
+	} `json:"gpu_devices"`
 }
 type snapshotSource struct {
 	Status     string     `json:"status"`
@@ -71,7 +81,7 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 		// A stale/invalid inventory is not evidence for new allocation. Existing
 		// reservations are deliberately untouched; only capacity availability is
 		// withdrawn until a fresh, verified snapshot arrives.
-		if _, err := s.pool.Exec(ctx, `UPDATE gpu_types SET capacity_known=false, available=NULL,
+		if _, err := s.pool.Exec(ctx, `UPDATE gpu_types SET capacity_known=false, available=NULL, training_nodes=NULL,
 			node_selectors_verified=false, updated_at=$1`, now); err != nil {
 			return nil, err
 		}
@@ -113,6 +123,7 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 	verified := map[string]bool{}
 	unsafe := map[string]bool{}
 	countedNode := map[string]map[string]bool{}
+	nodes := map[string][]trainingNode{}
 	for _, n := range snap.Nodes {
 		if len(n.Labels) == 0 {
 			// Without actual node labels this node cannot be a trusted target;
@@ -144,7 +155,7 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 		nodeValid := n.Role == "compute" && n.Ready && !n.Cordoned && n.WorkspaceEligible &&
 			n.GPUDevicesComplete && n.PhysicalGPUCount != nil && *n.PhysicalGPUCount > 0 &&
 			len(n.GPUDevices) == *n.PhysicalGPUCount && n.Allocatable.GPUCards == *n.PhysicalGPUCount &&
-			len(deviceTypes) == 1 && !mixed
+			len(deviceTypes) == 1 && !mixed && n.Allocated.GPUCards != nil && *n.Allocated.GPUCards >= 0
 		for typ, policy := range policies {
 			match := len(policy.selector) > 0
 			for k, v := range policy.selector {
@@ -164,7 +175,7 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 			// Every node selected by this label must be a complete, pure, whole
 			// card node of the same type. A mixed/incomplete sibling poisons the
 			// selector for the whole type.
-			if !nodeValid || len(deviceTypes) != 1 || !deviceTypes[typ] || !policy.whole || policy.mixed {
+			if !nodeValid || countedNode[typ][n.Name] || len(deviceTypes) != 1 || !deviceTypes[typ] || !policy.whole || policy.mixed {
 				unsafe[typ] = true
 				continue
 			}
@@ -174,7 +185,10 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 			}
 			countedNode[typ][n.Name] = true
 			totals[typ] += len(n.GPUDevices)
-			external[typ] += n.Allocated.GPUCards
+			external[typ] += *n.Allocated.GPUCards
+			if node, ok := trainingObservation(n, typ, snap.Sources.Inventory, snap.Sources.Allocations, now); ok {
+				nodes[typ] = append(nodes[typ], node)
+			}
 		}
 	}
 	type committedCard struct {
@@ -209,15 +223,21 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 	rows.Close()
 	// A label alone cannot discount an external card. The owner namespace,
 	// training ID and the runtime-attested Pod UID must all match.
-	type task struct{ id, owner, pod uuid.UUID }
+	type task struct {
+		id, owner, pod uuid.UUID
+		typ, node      string
+		cards          int
+	}
 	active := map[string]task{}
-	rows, err = s.pool.Query(ctx, `SELECT id,owner_id,pod_uid FROM training_jobs WHERE phase='train' AND pod_uid IS NOT NULL`)
+	rows, err = s.pool.Query(ctx, `SELECT id,owner_id,pod_uid,COALESCE(placement->>'gpu_type_id','tesla-t4-16gb'),
+        COALESCE(placement->>'node',''), COALESCE((spec->>'gpu_count')::integer,1)
+        FROM training_jobs WHERE phase='train' AND pod_uid IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var t task
-		if err := rows.Scan(&t.id, &t.owner, &t.pod); err != nil {
+		if err := rows.Scan(&t.id, &t.owner, &t.pod, &t.typ, &t.node, &t.cards); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -235,8 +255,13 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 			}
 			if p.TrainingID != "" {
 				t, ok := active[p.TrainingID]
-				if ok && p.PodUID == t.pod.String() && p.GPUCards == 1 && p.Namespace == model.NamespaceFor(t.owner) && p.WorkspaceID == "" && countedNode[model.TrainingGPU][n.Name] {
-					external[model.TrainingGPU]--
+				if ok && p.PodUID == t.pod.String() && p.GPUCards == int64(t.cards) && (t.node == "" || t.node == n.Name) && p.Namespace == model.NamespaceFor(t.owner) && p.WorkspaceID == "" && countedNode[t.typ][n.Name] {
+					external[t.typ] -= t.cards
+					for i, node := range nodes[t.typ] {
+						if node.Name == n.Name {
+							nodes[t.typ][i].Observed = append(node.Observed, t.id)
+						}
+					}
 					delete(active, p.TrainingID)
 				}
 				continue
@@ -286,7 +311,7 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 		}
 		t := total
 		ext := external[typ]
-		gt, err := s.refreshGPUType(ctx, typ, &t, true, observed, now, &ext)
+		gt, err := s.refreshGPUType(ctx, typ, &t, true, observed, now, &ext, nodes[typ])
 		if err != nil {
 			return nil, err
 		}
@@ -302,10 +327,10 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 }
 
 func canonicalGPUType(modelName string, memory int64) string {
-	switch strings.ToLower(strings.TrimSpace(modelName)) {
-	case "tesla t4":
-		if memory == 16106127360 || memory == 17179869184 {
-			return "tesla-t4-16gb"
+	for _, profile := range model.TrainingProfiles() {
+		if strings.EqualFold(strings.TrimSpace(modelName), profile.Product) &&
+			(memory == int64(profile.VisibleMiB)<<20 || memory == int64(profile.NominalGiB)<<30) {
+			return profile.GPUTypeID
 		}
 	}
 	return ""

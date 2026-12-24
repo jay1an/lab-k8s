@@ -67,6 +67,7 @@ type Server struct {
 	TrainingOwners   map[uuid.UUID]bool
 	// Gates new submissions only, so the previous release can drain cleanly.
 	TrainingExchange bool
+	TrainingHardware bool
 	// Gates new students only. Existing enrollment records remain managed.
 	StudentEnrollment bool
 	gpuRefresh        chan<- struct{}

@@ -344,7 +344,30 @@ def training_command(spec, env):
             '--rdzv-backend=static', '--master-addr=127.0.0.1', '--master-port=29500', *args]
 
 
-def train(spec, contract, root='/run/lab'):
+def device_header(spec, profile):
+    """Check the GPUs visible inside this Pod before starting student code."""
+    try:
+        output = subprocess.check_output([
+            'nvidia-smi', '--query-gpu=name,memory.total,driver_version,compute_cap',
+            '--format=csv,noheader,nounits',
+        ], text=True, timeout=10, stderr=subprocess.DEVNULL)
+        cards = [[v.strip() for v in line.split(',')] for line in output.splitlines()]
+        if len(cards) != spec['gpu_count'] or not cards:
+            raise Reject('gpu_mismatch')
+        for name, memory, driver, compute in cards:
+            if (name != profile['product'] or int(memory) < profile['visible_memory_mib']
+                    or compute != profile['compute_capability']
+                    or not re.fullmatch(r'[0-9]+[.][0-9]+(?:[.][0-9]+)?', driver)
+                    or driver != cards[0][2]):
+                raise Reject('gpu_mismatch')
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise Reject('gpu_mismatch') from exc
+    return (f"{len(cards)} × {name} · {memory} MiB/GPU · SM {compute} · NVIDIA {driver}\n"
+            f"Python {sys.version.split()[0]} · PyTorch {profile['pytorch']} · CUDA {profile['cuda']} · "
+            f"cuDNN {profile['cudnn']} · {spec.get('launcher', 'python')}\n").encode()
+
+
+def train(spec, contract, root='/run/lab', hardware=None):
     if spec.get('input'):
         # The user program sees only the selected directory, even if the
         # project came from a different disk. Refuse a writable substitute.
@@ -360,6 +383,11 @@ def train(spec, contract, root='/run/lab'):
         env['PYTHONPATH'] = root+'/packages'
     command = training_command(spec, env)
     with os.fdopen(os.open(root+'/console.log', NEW_FILE, 0o600),'wb',buffering=0) as log:
+        if hardware:
+            header = device_header(spec, hardware)
+            log.write(header)
+            sys.stdout.buffer.write(header)
+            sys.stdout.buffer.flush()
         process = subprocess.Popen(command, cwd=root+'/project', env=env, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, start_new_session=True)
         def stop(*_):
@@ -396,7 +424,7 @@ def main():
             print('已准备项目副本', flush=True)
             return 0
         if phase == 'train':
-            return train(spec,args['contract'])
+            return train(spec, args['contract'], hardware=args.get('hardware'))
         raise Reject('bad_phase')
     except Reject as e:
         reason = str(e)
@@ -408,7 +436,7 @@ def main():
     # Only trusted preparation exit diagnostics are consumed by the controller.
     with open('/dev/termination-log','w') as out:
         out.write(reason)
-    print('准备任务失败',reason,flush=True)
+    print('任务启动失败' if phase == 'train' else '准备任务失败', reason, flush=True)
     return 65
 
 

@@ -177,6 +177,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	trainingHardware := os.Getenv("LAB_POLICY_TRAINING_HARDWARE")
+	if trainingHardware != "" && trainingHardware != "true" && trainingHardware != "false" {
+		return errors.New("LAB_POLICY_TRAINING_HARDWARE must be true or false")
+	}
 	trainingExchange := os.Getenv("LAB_POLICY_TRAINING_EXCHANGE")
 	enroll := os.Getenv("LAB_POLICY_STUDENT_ENROLLMENT")
 	if enroll != "" && enroll != "true" && enroll != "false" {
@@ -213,6 +217,7 @@ func run(logger *slog.Logger) error {
 		PilotOwners:               pilotOwners,
 		TrainingOwners:            trainingOwners,
 		TrainingExchange:          trainingExchange == "true",
+		TrainingHardware:          trainingHardware == "true",
 		StudentEnrollment:         enroll == "true",
 		PublicVolumeClaims:        publicClaims,
 		CoderAppHostname:          os.Getenv("LAB_POLICY_CODER_APP_HOSTNAME"),

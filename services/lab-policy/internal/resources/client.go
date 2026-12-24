@@ -47,6 +47,7 @@ func (c *Client) Snapshot(ctx context.Context) (json.RawMessage, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Lab-GPU-Details", "1")
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("resources: %w", err)

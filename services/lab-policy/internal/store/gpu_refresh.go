@@ -19,11 +19,11 @@ func (s *PG) RefreshGPUType(ctx context.Context, typeID string, total *int, know
 // for freshness/future checks and updated_at.
 func (s *PG) RefreshGPUTypeObserved(ctx context.Context, typeID string, total *int, known bool,
 	observedAt, receivedAt time.Time) (*model.GPUType, error) {
-	return s.refreshGPUType(ctx, typeID, total, known, observedAt, receivedAt, nil)
+	return s.refreshGPUType(ctx, typeID, total, known, observedAt, receivedAt, nil, nil)
 }
 
 func (s *PG) refreshGPUType(ctx context.Context, typeID string, total *int, known bool,
-	observedAt, receivedAt time.Time, externalIn *int) (*model.GPUType, error) {
+	observedAt, receivedAt time.Time, externalIn *int, nodes []trainingNode) (*model.GPUType, error) {
 	if observedAt.IsZero() || observedAt.After(receivedAt.Add(2*time.Minute)) {
 		return nil, model.NewError(model.CodeValidationFailed, "GPU inventory observation is in the future")
 	}
@@ -89,8 +89,8 @@ func (s *PG) refreshGPUType(ctx context.Context, typeID string, total *int, know
 		available = &v
 	}
 	if _, err := tx.Exec(ctx, `UPDATE gpu_types SET total=$2, capacity_known=$3, available=$4,
-		external_occupied=$7, observed_at=$5, snapshot_revision=snapshot_revision+1, updated_at=$6
-		WHERE type_id=$1`, typeID, total, known, available, observedAt, receivedAt, external); err != nil {
+		external_occupied=$7, training_nodes=$8, observed_at=$5, snapshot_revision=snapshot_revision+1, updated_at=$6
+		WHERE type_id=$1`, typeID, total, known, available, observedAt, receivedAt, external, nodes); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

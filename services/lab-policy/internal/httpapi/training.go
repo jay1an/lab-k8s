@@ -40,11 +40,21 @@ func (s *Server) registerTraining(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"capabilities", s.public(func(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		enabled := s.TrainingOwners[id.SubjectID]
-		writeJSON(w, 200, map[string]any{
+		caps := map[string]any{
 			"enabled": enabled, "gpu_type": model.TrainingGPU, "gpu_count": 1,
 			"max_minutes": 1440, "max_active": 1,
 			"exchange": enabled && s.ExchangeEnabled && s.TrainingExchange,
-		})
+		}
+		if enabled && s.TrainingHardware {
+			profiles, err := s.Store.TrainingOptions(r.Context(), s.now())
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			caps["profiles"] = profiles
+			caps["launchers"] = []string{"python", "torchrun"}
+		}
+		writeJSON(w, 200, caps)
 	}))
 	for _, route := range []string{"GET " + base + "jobs", "GET " + base + "jobs/{id}", "POST " + base + "jobs", "POST " + base + "jobs/{id}/cancel"} {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +97,14 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 		var spec model.TrainingSpec
 		if !readTraining(w, r, &spec, 32768) {
 			return
+		}
+		if spec.HardwareRequested() && !s.TrainingHardware {
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "hardware selection unavailable").WithDetail("reason", "training_hardware"))
+			return
+		}
+		if s.TrainingHardware && spec.GPUCount == nil {
+			one := 1
+			spec.GPUCount = &one
 		}
 		if spec.UsesExchange() && (!s.ExchangeEnabled || !s.TrainingExchange) {
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "experiment files unavailable").WithDetail("reason", "training_exchange_unavailable"))

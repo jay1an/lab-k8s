@@ -255,6 +255,9 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 		return nil
 	}
 	r := Report{Event: "observed", PodUID: UID(pod)}
+	if p.Placement != nil {
+		r.Node = str(field(pod, "spec"), "nodeName")
+	}
 	status := field(pod, "status")
 	phase := str(status, "phase")
 	states, _ := status["containerStatuses"].([]any)
@@ -290,7 +293,7 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 						r.Reason = msg
 					}
 				}
-				if p.Phase == "train" && code == 65 && msg == "project_changed" {
+				if p.Phase == "train" && code == 65 && (msg == "project_changed" || msg == "gpu_mismatch") {
 					r.Reason = msg
 				}
 				if str(term, "reason") == "OOMKilled" {
@@ -307,7 +310,7 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 		r.Event = "failed"
 		r.Reason = "pod_failed"
 	}
-	if r.Event == "observed" && p.PodUID != "" {
+	if r.Event == "observed" && p.PodUID != "" && (r.Node == "" || p.Placement.Confirmed) {
 		return nil
 	}
 	_, err = c.report(ctx, p, r)

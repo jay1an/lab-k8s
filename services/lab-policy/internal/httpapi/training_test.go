@@ -54,6 +54,27 @@ func TestTrainingHTTP(t *testing.T) {
 		}
 		return out
 	}
+	spec["gpu_count"] = 2
+	post(spec, 400)
+	e.srv.TrainingHardware = true
+	if code, data := e.userDo(t, "GET", "/api/v2/lab/platform/training/capabilities", token, nil); code != 200 || !bytes.Contains(data, []byte(`"max_cards":2`)) ||
+		!bytes.Contains(data, []byte(`"cuda":"12.8"`)) || !bytes.Contains(data, []byte(`"torchrun"`)) {
+		t.Fatal(code, string(data))
+	}
+	delete(spec, "gpu_count")
+	for field, value := range map[string]any{"gpu_count": 3, "launcher": "torchrun", "node": "lab-t4-01", "placement": map[string]any{}, "gpu_type_id": "unknown",
+		"gpu_tier": "premium", "min_gpu_memory_gib": 16, "environment": "other"} {
+		spec[field] = value
+		key = uuid.NewString()
+		post(spec, 400)
+		delete(spec, field)
+	}
+	key = uuid.NewString()
+	spec["gpu_count"] = 0
+	post(spec, 400)
+	delete(spec, "gpu_count")
+	e.srv.TrainingHardware = false
+	key = uuid.NewString()
 	var j model.TrainingJob
 	spec["project_source"] = "exchange"
 	post(spec, 403)
@@ -70,6 +91,7 @@ func TestTrainingHTTP(t *testing.T) {
 	if json.Unmarshal(first, &j) != nil || j.ID == uuid.Nil || j.Status != "submitted" || bytes.Contains(first, []byte("volume")) {
 		t.Fatal(string(first))
 	}
+	e.srv.TrainingHardware = true
 	var replay model.TrainingJob
 	if json.Unmarshal(post(spec, 201), &replay) != nil || replay.ID != j.ID || replay.Status != j.Status {
 		t.Fatal("duplicate")

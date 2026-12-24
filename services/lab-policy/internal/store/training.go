@@ -14,13 +14,13 @@ import (
 )
 
 const trainingFields = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
- contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref`
+ contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement`
 const trainingColumns = trainingFields + `,log_tail`
 
 func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
 	var p model.TrainingPlan
 	err := row.Scan(&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
-		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.LogTail)
+		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.LogTail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -34,7 +34,8 @@ func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
 func trainingAudit(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, now time.Time) error {
 	return appendAuditTx(ctx, tx, model.AuditEvent{Action: "training." + p.Status, ActorID: p.Owner, SubjectID: &p.Owner,
 		ResourceType: "training", ResourceID: p.ID.String(), Decision: "info", Reason: p.Reason,
-		NewState: map[string]any{"phase": p.Phase, "status": p.Status, "outcome": p.Outcome, "exit_code": p.ExitCode}, OccurredAt: now})
+		NewState: map[string]any{"phase": p.Phase, "status": p.Status, "outcome": p.Outcome, "exit_code": p.ExitCode,
+			"gpu_count": p.Spec.Cards(), "gpu_type_id": p.Charge().GPUTypeID, "launcher": p.Spec.Launcher}, OccurredAt: now})
 }
 
 func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, now time.Time) error {
@@ -44,9 +45,9 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 	p.UpdatedAt = now
 	_, err := tx.Exec(ctx, `UPDATE training_jobs SET status=$2,reason=$3,phase=$4,outcome=$5,grant_id=$6,extra_gpu_cards=$7,
   contract=$8,public_claims=$9,job_uid=$10,pod_uid=$11,deadline=$12,phase_seconds=$13,updated_at=$14,
-  ready_at=$15,started_at=$16,finished_at=$17,exit_code=$18,log_tail=$19 WHERE id=$1`,
+  ready_at=$15,started_at=$16,finished_at=$17,exit_code=$18,log_tail=$19,placement=$20 WHERE id=$1`,
 		p.ID, p.Status, p.Reason, p.Phase, p.Outcome, p.GrantID, p.Extra, p.Contract, p.Claims, p.JobUID, p.PodUID, p.Deadline, p.PhaseSeconds,
-		now, p.ReadyAt, p.StartedAt, p.FinishedAt, p.ExitCode, p.LogTail)
+		now, p.ReadyAt, p.StartedAt, p.FinishedAt, p.ExitCode, p.LogTail, p.Placement)
 	if err != nil {
 		return err
 	}
@@ -180,10 +181,7 @@ func (e *trainingEnv) allowed() *model.Error {
 }
 
 func (e *trainingEnv) evaluate(spec model.Spec, now time.Time, idle bool) engine.Decision {
-	pool := model.PoolGPUStandard
-	if spec.GPUStandard == 0 {
-		pool = model.PoolCPU
-	}
+	pool, _ := model.PoolFor(spec)
 	acct := e.account
 	live, cards := e.live, e.cards
 	if idle {
@@ -193,9 +191,18 @@ func (e *trainingEnv) evaluate(spec model.Spec, now time.Time, idle bool) engine
 	}
 	grants := make([]model.Grant, 0, len(e.grants))
 	for _, g := range e.grants {
-		if g.WorkspaceID == nil && g.Pool == pool {
-			grants = append(grants, g)
+		if g.WorkspaceID != nil || g.Pool != pool {
+			continue
 		}
+		// Select a single grant that can cover the full shortfall. A tier
+		// grant cannot increase the base ceiling or hide a usable extra grant.
+		if g.GPUScope == "tier" && acct.CheckReserve(spec, false) != nil {
+			continue
+		}
+		if g.GPUScope == "tier_extra" && acct.WithGPUHeadroom(g.MaxSpec).CheckReserve(spec, false) != nil {
+			continue
+		}
+		grants = append(grants, g)
 	}
 	return engine.Evaluate(engine.AdmissionInput{Subject: e.subject, Home: *e.home, Account: acct,
 		Pools: e.pools, Grants: grants, TemplatePool: pool, TemplateOK: true, Spec: spec,
@@ -208,6 +215,10 @@ func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 	}
 	if err := spec.Validate(); err != nil {
 		return nil, err
+	}
+	if spec.HardwareRequested() && spec.GPUCount == nil {
+		one := 1
+		spec.GPUCount = &one
 	}
 	if spec.Args == nil {
 		spec.Args = []string{}
@@ -226,7 +237,13 @@ func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 	}
 	existing, err := scanTraining(tx.QueryRow(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE owner_id=$1 AND request_key=$2`, owner, key))
 	if err == nil {
-		if !reflect.DeepEqual(spec, existing.Spec) {
+		saved := existing.Spec
+		// A pre-upgrade request with an omitted count still denotes one card.
+		if saved.Cards() == 1 && spec.Cards() == 1 {
+			saved.GPUCount = nil
+			spec.GPUCount = nil
+		}
+		if !reflect.DeepEqual(spec, saved) {
 			return nil, model.NewError(model.CodeConflict, "training request changed")
 		}
 		return publicTraining(existing), nil
@@ -236,10 +253,11 @@ func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 	}
 	// Validate even if all current resources are in use. Actual dispatch always
 	// re-evaluates against the live ledger and available capacity.
-	for _, phase := range []string{"prepare", "train"} {
-		if d := env.evaluate(spec.Resources(phase), now, true); !d.Allow {
-			return nil, d.Err
-		}
+	if d := env.evaluate(spec.Resources("prepare"), now, true); !d.Allow {
+		return nil, d.Err
+	}
+	if _, denied := env.eligible(spec, now); denied != nil {
+		return nil, denied
 	}
 	var ref *model.TrainingExchangeRef
 	if spec.UsesExchange() {

@@ -63,7 +63,7 @@ func Valid(p Plan) bool {
 		return false
 	}
 	s := p.Spec
-	if !validSources(p) {
+	if !validSources(p) || !validHardware(p) {
 		return false
 	}
 	if !pathAllowed(s.Project) || !pathAllowed(s.Script) || !strings.HasSuffix(s.Script, ".py") || (s.Input != "" && !pathAllowed(s.Input)) ||
@@ -107,7 +107,7 @@ func Build(p Plan, suspend bool) (obj, error) {
 	home := policy.HomeClaimFor(p.Owner)
 	spec := obj{"automountServiceAccountToken": false, "enableServiceLinks": false, "restartPolicy": "Never",
 		"priorityClassName": Priority, "terminationGracePeriodSeconds": 10, "activeDeadlineSeconds": p.Seconds,
-		"nodeSelector":    obj{"lab.example/role": "compute", "lab.example/pool": "gpu-standard", "lab.example/gpu-model": "Tesla-T4"},
+		"nodeSelector":    selectors(p),
 		"securityContext": obj{"runAsNonRoot": true, "runAsUser": p.UID, "runAsGroup": p.UID, "seccompProfile": obj{"type": "RuntimeDefault"}}}
 	volumes := []obj{{"name": "tmp", "emptyDir": obj{"sizeLimit": "768Mi"}},
 		{"name": "home", "persistentVolumeClaim": obj{"claimName": home}}}
@@ -135,7 +135,12 @@ func Build(p Plan, suspend bool) (obj, error) {
 		controls["contract"] = p.Contract
 		resources["cpu"] = strconv.Itoa(p.Spec.CPU)
 		resources["memory"] = strconv.Itoa(p.Spec.MemoryGiB) + "Gi"
-		resources["nvidia.com/gpu"] = "1"
+		resources["nvidia.com/gpu"] = strconv.Itoa(p.Spec.Cards())
+		if p.Placement != nil {
+			// Only immutable data belongs in the Job contract. A later
+			// node confirmation must not change the reconstructed Pod.
+			controls["hardware"] = p.Placement.TrainingProfile
+		}
 		spec["runtimeClassName"] = "lab-nvidia-workspace"
 		mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab", "subPath": "LabRuns/" + p.ID})
 		if p.Spec.Input != "" {
