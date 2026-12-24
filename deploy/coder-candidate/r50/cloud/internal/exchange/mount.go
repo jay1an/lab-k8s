@@ -210,6 +210,13 @@ func VerifyWritable(dataDir string) error {
 	return nil
 }
 
+// The Longhorn NFS server owns the root of each export. Only this exact
+// provisioned root is special. The personal directories, every descendant
+// and every file still have to belong to the bound non-root user.
+func homeExportOwner(owner, group uint32, mode os.FileMode, uid int) bool {
+	return uid > 0 && (int(owner) == uid || (owner == 0 && group == 0 && mode.Perm() == 0777))
+}
+
 // VerifyHomeMount checks the independent RWX volume. The exchange mount
 // uses its files subdirectory, while this private process receives the
 // existing Home claim at the root of the owner's separate NFS export.
@@ -218,7 +225,11 @@ func VerifyHomeMount(dir, mountInfoPath, handle string, uid int) error {
 		return errors.New("missing Home volume identity")
 	}
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || !personalObject(info) || os.Geteuid() != uid {
+	if err != nil || !info.IsDir() || os.Geteuid() != uid {
+		return errors.New("unexpected Home root or runtime UID")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || !homeExportOwner(stat.Uid, stat.Gid, info.Mode(), uid) {
 		return errors.New("unexpected Home root or owner")
 	}
 	raw, err := os.ReadFile(mountInfoPath)

@@ -230,6 +230,21 @@ func TestPersonalUploadRefusesChangeOrRevocation(t *testing.T) {
 	}
 }
 
+func TestLonghornExportOwner(t *testing.T) {
+	for _, tc := range []struct {
+		owner, gid uint32
+		mode       os.FileMode
+		ok         bool
+	}{
+		{0, 0, 0777, true}, {31001, 31001, 0700, true}, {31002, 31002, 0777, false},
+		{0, 31002, 0777, false}, {0, 0, 0700, false},
+	} {
+		if homeExportOwner(tc.owner, tc.gid, tc.mode, 31001) != tc.ok {
+			t.Errorf("unexpected owner check: %+v", tc)
+		}
+	}
+}
+
 func TestPersonalMountIdentity(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("Home must use a non-root owner")
