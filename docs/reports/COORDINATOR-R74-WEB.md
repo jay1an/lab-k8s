@@ -14,7 +14,9 @@ Runtime 按账号管理单独的 `lab-runtime-public-web`。只匹配对应账�
 
 ## 操作
 
-从 `web` 暂停时使用 `python3 -IBu scripts/operations/r71/backend.py release web-off`，再运行 `python3 -IBu scripts/operations/r74/workspace_web.py off`。关闭时需保留支持该开关的控制器直至所有放行已清空。原版控制器不会清理新增的策略。恢复到 `web` 后运行下面的只读检查。若发布版本已变化，请先核对[允许的相邻步骤](../../scripts/operations/r71/versions.py)。
+本次 CPU、T4 验收都调度在 lab-t4-02，lab-t4-01 仅核实策略和节点状态。提速切换后的停机复测发现[历史网盘副本影响额度释放](COORDINATOR-R74-DAV.md)，已修正并复测。若专用验收工作区已停止且等待清理，核对 `target/r74/web` 对应回执后，用 `python3 -IBu scripts/operations/r74/workspace_web.py cleanup --receipt 回执文件名` 继续清理。程序检查专用账号、模板、工作区名、构建和停止状态。
+
+在 `academic` 版本暂停时使用 `python3 -IBu scripts/operations/r71/backend.py release academic-web-off`，再运行 `python3 -IBu scripts/operations/r74/workspace_web.py off`。恢复用 `python3 -IBu scripts/operations/r71/backend.py release academic`，然后执行下面的只读检查。关闭时需保留支持该开关的控制器直至所有放行已清空。原版控制器不会清理新增的策略。若发布版本已变化，请先核对[允许的相邻步骤](../../scripts/operations/r71/versions.py)。
 
 ```bash
 python3 -IBu scripts/operations/r74/workspace_web.py verify

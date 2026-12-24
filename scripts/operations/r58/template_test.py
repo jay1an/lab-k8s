@@ -74,7 +74,7 @@ def new(s,env):
     require(wip['owner_id']==t.owner and wip['id']!=w.wid and wip['template_id']==g.template and
             wip['latest_build']['template_version_id']==g.version,'workspace mismatch')
     g.save(wid=wip['id'],build=wip['latest_build']['id'])
-    print('Created',g.name,'on the inactive version')
+    print('Created QA workspace',g.name,'using selected template version',g.version)
 
 
 def validate(s,env,candidate=None):

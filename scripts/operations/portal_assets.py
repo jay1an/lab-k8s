@@ -48,8 +48,10 @@ def build(folder, revision, expected):
     else:
         # Earlier releases pinned the only JS file.
         require(len(files) == 4 and sha(files[index].encode()) == expected, 'unexpected legacy script')
+    # Permit only the four literal navigation targets, never paper API paths.
+    paper_links = re.compile(r"""(["'])/apps/lab_papers/(?:\?view=(?:mine|review|students))?\1""")
     require(all('/lab/' + name in files[HTML] for name in (index, css))
-            and all('lab_papers' not in files[name] for name in scripts)
+            and all('lab_papers' not in paper_links.sub('', files[name]) for name in scripts)
             and 'https://cloud.lab.apple1ab.site/' in files[index]
             and len(json.dumps(files, ensure_ascii=False).encode()) < 970000, 'portal content mismatch')
     return files

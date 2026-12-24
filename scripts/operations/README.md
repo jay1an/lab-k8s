@@ -34,6 +34,9 @@
 | 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |
 | 工作区模板 | [status_templates.py](r73/status_templates.py) `verify` | 核对 CPU、编辑器、GPU 三次试点的现有回执。`stage` 创建未激活版本，`test` 会实际创建验收工作区 |
 | 环境目录 | [catalog_release.py](r71/catalog_release.py) `--series r73 verify` | 校验目录、模板登记、账号范围和运行工作区。`prepare` 仅在切换前使用。R73 回退保留兼容两版的目录，见[模板验收](../../docs/reports/COORDINATOR-R73-TEMPLATES.md) |
+| 交互式工作区联网 | [workspace_web.py](r74/workspace_web.py) `verify` | 核对出向范围和停用状态。真实验收和暂停见[联网说明](../../docs/reports/COORDINATOR-R74-WEB.md) |
+| 师生入口 | [academic.py](r74/academic.py) `check` | 只读核对。新成员登录或变更组后用 `sync` 更新展示标记 |
+| 网盘服务上限 | [dav_burst.py](r74/dav_burst.py) `check` | 仅验收账号。见[单账号测速](../../docs/reports/COORDINATOR-R74-DAV.md) |
 | 实验盘上传 | [exchange_cloud.py](r73/exchange_cloud.py) `verify` | 仅核对网盘适配器和时间戳处理。`switch` 仅用于本次发布。旧版会损坏文件，详见[事故记录](../../docs/reports/COORDINATOR-R73-EXCHANGE.md) |
 | 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前与备用文件，`stage` 暂存，`release` 原子切换，`restore` 回退一步。默认 `--step materials` |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
@@ -71,6 +74,7 @@
 | 3 | `paper-files` | 增加四个 PHP 文件，原控制器仍在工作 |
 | 4 | `paper-api` | 控制器开始使用以上文件，支持子目录改名和临时下载清理 |
 | 5 | `materials` | 开放分类与子目录选择、移动和改名 |
+| 6 | `advisees` | 本人学生名单和导师直达链接 |
 
 出现问题时只回退受影响的步骤，按倒序逐步处理。先确认 `inspect`，使用相同步骤的 `restore`。回退后等 PHP 缓存重新校验，再用前一步的 `verify` 核对。若从 `paper-api` 退回 `paper-files`，保留四个依赖文件，让旧请求能正常结束。回到第 2 步前至少等 65 秒。切换代码不会回滚用户数据、导师绑定或 NAS 归档。
 
@@ -78,6 +82,6 @@
 
 - [平台三库与 etcd](platform-backup/README.md) · [控制节点迁移](../../docs/reports/CONTROL-02-STAGE.md) · [网关与 Tailscale](../../docs/reports/CONTROL-02-EDGE.md)
 - [工作区读取凭据续期](../../docs/reports/CODER-READ-RENEW.md) · [个人盘](../../docs/reports/COORDINATOR-R49-HOME.md) · [交换盘与停用流程](../../docs/reports/COORDINATOR-R50-LIFECYCLE.md)
-- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R73-REVIEW.md)
+- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R74-REVIEW.md)
 
 早期 `control02/` 是迁移记录。旧 Docker 容器和迁移前的 Nextcloud 脚本不能作为生产重启入口。R57 的[临时维护会话](../../docs/reports/COORDINATOR-R57-MAINTENANCE.md)已经结束。

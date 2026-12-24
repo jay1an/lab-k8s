@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -172,16 +173,42 @@ def trial(mode, env):
         require(inspect(mode) == baseline, 'other workspace or training policy changed during QA')
 
 
+def cleanup(receipt_name):
+    """Retry a stopped QA build only after confirming its exact identity."""
+    require(re.fullmatch(r'r74-web-[0-9a-f]{10}\.json', receipt_name or ''), 'expected QA receipt basename')
+    receipt = FOLDER / receipt_name
+    require(not receipt.is_symlink() and svc.owner == QA, 'QA only')
+    record = json.loads(receipt.read_text())
+    env = record['env']
+    require(env in ('cpu', 'gpu') and re.fullmatch('r74-' + env + '-[0-9a-f]{8}', record['name']),
+            'unexpected trial')
+    version = TEMPLATES['lab-cpu-small' if env == 'cpu' else 'lab-gpu-t4']
+    require(record['vid'] == version and not record.get('deleted'), 'receipt changed or closed')
+    candidate = workspace.trial.Candidate(version, version, workspace.bundle.CLI_DIGEST, receipt, 'r74')
+    api = svc.tpl.w
+    with api.login(api.a) as session:
+        current = api.api(session, '/api/v2/workspaces/' + record['wid'])
+        require(current['owner_id'] == QA and current['name'] == record['name'] and
+                current['latest_build']['id'] == record['build'] and
+                current['latest_build']['status'] == 'stopped', 'not this stopped trial')
+        session.headers['X-CSRF-Token'] = api.unquote(next(c.value for c in session.cookies if c.name == 'csrf_token'))
+        workspace.trial.run(session, env, cleanup=True, candidate=candidate)
+    require(json.loads(receipt.read_text()).get('deleted'), 'trial still present')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['pilot', 'verify', 'off', 'live'])
+    parser.add_argument('action', choices=['pilot', 'verify', 'off', 'live', 'cleanup'])
+    parser.add_argument('--receipt')
     parser.add_argument('--env', choices=['cpu', 'gpu'], default='cpu')
     args = parser.parse_args()
     require(svc.k('config', 'current-context') == CONTEXT, 'wrong cluster')
     FOLDER.mkdir(parents=True, exist_ok=True)
     with (workspace.trial.t.folder / 'trial.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
-        if args.action in ('pilot', 'live'):
+        if args.action == 'cleanup':
+            cleanup(args.receipt)
+        elif args.action in ('pilot', 'live'):
             trial('pilot' if args.action == 'pilot' else 'verify', args.env)
         else:
             inspect(args.action)

@@ -2,9 +2,11 @@
 
 2026-12-24，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R73 验收](reports/COORDINATOR-R73-REVIEW.md)
+[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R74 验收](reports/COORDINATOR-R74-REVIEW.md)
 
 ## 已上线
+
+- [师生入口](reports/COORDINATOR-R74-REVIEW.md)已上线。未开通计算盘的导师可直达待我审核、我的学生和我的文件。新增账号首次登录或调整角色后，管理员需[同步门户标记](operations/RUNBOOK.md)。名单、审核与归档仍由网盘核对权限。
 
 - [门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/) 和 [Nextcloud](https://cloud.lab.apple1ab.site/)共用 Keycloak。[登录与跳转](reports/COORDINATOR-R66-ENTRY.md)已核对。未配置邮件，密码重置由管理员办理。
 - 新学生首次登录后，平台管理员可在“用户与额度”选择入门开发或日常科研。学生页自动显示进度。已有账号不覆盖。开通包括 CPU、内存、并发名额、个人盘和现有 Longhorn 日备分组。计算端公共卷、GPU、独立训练、交换盘及论文导师另行授权。

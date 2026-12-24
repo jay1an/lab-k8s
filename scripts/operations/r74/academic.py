@@ -11,12 +11,17 @@ from uuid import UUID
 
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
-from backend import DIRECTORY, require, svc
+DIRECTORY = OPS.parents[1] / 'target/r71'
 
 NAME = "lab-academic-navigation"
 NS = "lab-policy"
 LABEL = "lab.example/purpose"
 CONTEXT = 'kubernetes-admin@lab-gpu-cloud'
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
 
 
 def project(subjects, groups):
@@ -46,7 +51,7 @@ def project(subjects, groups):
     return result
 
 
-def hints():
+def hints(svc):
     identity = svc.p.identity
     admin, = [a for a, _ in identity.cloud['accounts']() if a['username'] == 'r8-admin']
     with svc.tpl.w.login(admin) as session:
@@ -70,8 +75,9 @@ def hints():
 
 
 def run(mode):
+    from backend import svc
     require(svc.k('config', 'current-context') == CONTEXT, 'unexpected cluster')
-    entries = hints()
+    entries = hints(svc)
     args = ['kubectl', '--context', CONTEXT, '-n', NS]
     old = subprocess.check_output(args + ['get', 'configmap', NAME, '--ignore-not-found', '-o', 'json'])
     meta = dict(name=NAME, namespace=NS, labels={LABEL: NAME})
@@ -95,6 +101,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('action', choices=('check', 'sync'))
     args = ap.parse_args()
+    DIRECTORY.mkdir(exist_ok=True, parents=True)
     with (DIRECTORY / 'backend.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         run(args.action)

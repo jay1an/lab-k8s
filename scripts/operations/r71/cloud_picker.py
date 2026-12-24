@@ -16,7 +16,7 @@ sys.path.insert(0, str(OPS))
 sys.path.insert(0, str(OPS / "r61"))
 import header
 from header import cloud, require, root
-from r71.versions import CLOUD_PAPERS, CLOUD_PAPER_API, CLOUD_PAPER_LIB, CLOUD_PAPER_UI, CLOUD_PICKER
+from r71.versions import CLOUD_MATERIALS, CLOUD_PAPERS, CLOUD_PAPER_API, CLOUD_PAPER_LIB, CLOUD_PAPER_UI, CLOUD_PICKER
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,11 @@ CHANGES = {
         "lib/Controller/ExportsPapers.php", "lib/Controller/ManagesMaterials.php",
         "lib/Controller/ReviewsPapers.php", "lib/Controller/V2Controller.php",
     })),
-    "materials": Change(CLOUD_PAPER_API, CLOUD_PAPERS, "lab_papers", frozenset({
+    "advisees": Change(CLOUD_MATERIALS, CLOUD_PAPERS, "lab_papers", frozenset({
+        "lib/Controller/ReadsPapers.php", "lib/Identity/Directory.php",
+        "css/r46/workspace.css", "js/r46/workspace.js",
+    })),
+    "materials": Change(CLOUD_PAPER_API, CLOUD_MATERIALS, "lab_papers", frozenset({
         "css/r46/workspace.css", "js/r46/workspace.js",
     })),
 }
@@ -73,7 +77,7 @@ def plan(change):
     return json.dumps(result).encode()
 
 
-def check_roles():
+def check_roles(*, advisees=False):
     # Never list a student's files. The QA account and an unbound teacher
     # cover the authorized and unavailable states, including a cold browser.
     sys.path.insert(0, str(root / "scripts/review/r59"))
@@ -93,6 +97,20 @@ def check_roles():
             page = session.get(url + "pick/project/" + str(uuid.uuid4()), timeout=15, allow_redirects=False)
             require(page.status_code == 200 and 'id="lab-picker"' in page.text, "chooser page HTTP " + str(page.status_code))
             session.headers["requesttoken"] = session.get(base + "/csrftoken", timeout=10).json()["token"]
+            if advisees:
+                result = session.get(base + "/apps/lab_papers/api/v2/me",
+                                     headers={"X-Requested-With": "XMLHttpRequest"},
+                                     timeout=15, allow_redirects=False)
+                require(result.status_code == 200, "paper profile unavailable")
+                body = result.json()["data"]
+                if actor is teacher:
+                    names = body.get("students")
+                    require(body["profile"]["teacher"] and isinstance(names, list) and
+                            all(isinstance(name, str) and name for name in names), "teacher roster missing")
+                    print("PASS names only for reviewer, count", len(names))
+                else:
+                    require(body["profile"]["student"] and "students" not in body, "unexpected student roster")
+                    print("PASS no student directory for learner")
             for purpose in ("project", "input"):
                 res = session.post(url + "pick/list", data={"purpose": purpose, "path": "", "offset": 0},
                                    headers={"X-Requested-With": "XMLHttpRequest"}, timeout=15, allow_redirects=False)
@@ -130,7 +148,7 @@ def main(mode, change):
 
     def verify():
         apply("verify")
-        check_roles()
+        check_roles(advisees=change == CHANGES["advisees"])
         if change.app == "lab_papers":
             check_dialog(revision=change.after)
         cloud.inventory()
@@ -166,7 +184,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=("inspect", "stage", "verify", "release", "restore"))
-    p.add_argument("--step", choices=CHANGES, default="materials", help="adjacent Cloud application update")
+    p.add_argument("--step", choices=CHANGES, default="advisees", help="adjacent Cloud application update")
     args = p.parse_args()
     directory = root / "target/r71"
     directory.mkdir(exist_ok=True, parents=True)

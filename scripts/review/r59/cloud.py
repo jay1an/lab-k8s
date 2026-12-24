@@ -56,7 +56,7 @@ if __name__=='__main__':
     parser.add_argument('--user',choices=accounts,default='qa')
     parser.add_argument('--inventory',action='store_true')
     parser.add_argument('--label',default='cloud')
-    parser.add_argument('--pages',nargs='+',choices=['exchange','papers','add','detail','datasets','models','files','fromfiles','people'],default=['exchange'])
+    parser.add_argument('--pages',nargs='+',choices=['exchange','papers','add','detail','datasets','models','files','fromfiles','people','review','students'],default=['exchange'])
     parser.add_argument('--widths',nargs='+',type=int,default=[1360,390])
     parser.add_argument('--dark',action='store_true')
     parser.add_argument('--no-screens',action='store_true')

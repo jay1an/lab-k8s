@@ -51,7 +51,11 @@ class CloudUpdate(unittest.TestCase):
         self.assertEqual(files.before, PAPERS.after)
         self.assertEqual(api.before, files.after)
         self.assertEqual(ui.before, api.after)
-        self.assertEqual(ui.after, release.CLOUD_PAPERS)
+        roster = release.CHANGES['advisees']
+        self.assertEqual(ui.after, roster.before)
+        self.assertEqual(roster.after, release.CLOUD_PAPERS)
+        self.assertTrue(roster.paper_assets)
+        self.assertEqual(roster.paths - ui.paths, {'lib/Identity/Directory.php', 'lib/Controller/ReadsPapers.php'})
         self.assertEqual(ui.paths, PAPERS.paths)
         self.assertEqual(len(files.paths), 4)
         self.assertEqual(api.paths - files.paths, {'lib/Controller/V2Controller.php'})

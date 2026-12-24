@@ -36,6 +36,24 @@ def setting(template, name):
     return values[0] if values else None
 
 
+ACADEMIC = 'lab-academic-navigation'
+ROLE_VOLUME = dict(name=ACADEMIC, configMap=dict(name=ACADEMIC, optional=True, defaultMode=420))
+ROLE_MOUNT = dict(name=ACADEMIC, readOnly=True, mountPath='/etc/lab-academic')
+
+
+def role_mount(template, enabled, *, change=False):
+    spec = template['spec']
+    for entries, item in ((spec['volumes'], ROLE_VOLUME),
+                          (spec['containers'][0]['volumeMounts'], ROLE_MOUNT)):
+        if change:
+            if enabled:
+                entries.append(copy.deepcopy(item))
+            else:
+                entries.remove(item)
+        selected = [x for x in entries if x['name'] == ACADEMIC or x.get('mountPath') == '/etc/lab-academic']
+        require(selected == ([item] if enabled else []), 'navigation projection drift')
+
+
 def step(templates):
     controls = templates[runtime]
     api = templates[policy]
@@ -51,6 +69,7 @@ def step(templates):
                     setting(controls, MANAGED) == ('true' if state.manages_students else None) and
                     setting(controls, WEB) == ('true' if state.web else None) and
                     setting(api, ENROLL) == ('true' if state.enrollment else None)):
+                role_mount(api, state.academic)
                 return name
     raise RuntimeError('unrecognized pair of service versions or flag')
 
@@ -144,7 +163,10 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False):
             def get(path):
                 return identity.api(session, base + path)
 
-            require(get('/me')['subject']['coder_user_id'] == owner, 'unexpected owner')
+            subject = get('/me')['subject']
+            require(subject['coder_user_id'] == owner, 'unexpected owner')
+            if state.academic and owner == svc.owner:
+                require(subject.get('academic_role') == 'student', 'navigation projection missing for QA')
             if check_accounts:
                 if owner == svc.owner:
                     verify_templates(session)
@@ -288,6 +310,8 @@ def run(action, target):
                 'environment or service drift')
         if app == runtime and left.manages_students != right.manages_students:
             toggle(new['spec']['containers'][0]['env'], MANAGED, right.manages_students)
+        if left.academic != right.academic:
+            role_mount(new, right.academic, change=True)
         bundle.install(dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 

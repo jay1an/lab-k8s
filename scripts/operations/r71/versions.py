@@ -19,11 +19,12 @@ CLOUD_PICKER = '1da2813e03c03cd0555ae26ee4d577e044aa556a'
 CLOUD_PAPER_UI = 'bb10a827977e808ea7fc9e31006a8b11e03fc3c0'
 CLOUD_PAPER_LIB = '280825b5f016775c1a6fceb8c2a7eb29454381be'
 CLOUD_PAPER_API = 'ff6d7d323ebf86f9b03021592511bda983f194e0'
-CLOUD_PAPERS = 'f3127a04ab1723440dcae8ab682467a0eb5394ba'
-PORTAL_SERIES = 'r72'
-PORTAL_REVISION = 'b6b99ff79afd0a8cd72b503fec50240201b554c2'
-PORTAL_DIGEST = 'manifest:4337c6882a6f340293ef4a44af08d5a7c5b375c4d444b7b54233e4c0cfff5796'
-PORTAL_PREVIOUS = 'portal-r71-951f7b7435eb'
+CLOUD_MATERIALS = 'f3127a04ab1723440dcae8ab682467a0eb5394ba'
+CLOUD_PAPERS = 'c30a37a2769ee1b35507926e0a6c49aeff08e86e'
+PORTAL_SERIES = 'r74'
+PORTAL_REVISION = '65519489d4582471616c62ab8d97341ef3103473'
+PORTAL_DIGEST = 'manifest:6bee81b91f4213ddb836fcbdf3df06a563e1d297541fff77d73f7c06ab73d1a0'
+PORTAL_PREVIOUS = 'portal-r72-4337c6882a6f'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -50,7 +51,11 @@ class State:
 
     @property
     def supports_students(self):
-        return self.api in (STUDENT_API, GPU_API)
+        return self.api in (STUDENT_API, GPU_API, ACADEMIC_API)
+
+    @property
+    def academic(self):
+        return self.api == ACADEMIC_API
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -62,11 +67,11 @@ class State:
     @property
     def daily_homes(self):
         return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER,
-                                   DAV_CONTROLLER)
+                                   DAV_CONTROLLER, HISTORY_CONTROLLER)
 
     @property
     def dav_burst(self):
-        return self.controller == DAV_CONTROLLER
+        return self.controller in (DAV_CONTROLLER, HISTORY_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -95,6 +100,12 @@ WEB_CONTROLLER = Version('745899f2af5942bbcdde769e3dbe6246287ac30e',
 DAV_CONTROLLER = Version('84e606fda7467351d5ae47acd27f05a6d15877d4',
                          '708a94e3b41e44128b85abf3e041827c89d132f74a3ede9551aec6abd2bed2da')
 
+ACADEMIC_API = Version('813a1f397a4a07898da71a562da4f6b6fa3d8427',
+                       'bdc8743be543800519c98da17ada9cf57f7c905b7d8b324b3d7823fca90007e0')
+
+HISTORY_CONTROLLER = Version('478c68550817cc3d46e994a00f3d358ec4345489',
+                             '3cef4c48e2a476a7fcc3069312299ca2eb4ae6849f41b5dad0897197783b2e53')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -118,8 +129,11 @@ STATES = {
     'web': State(WEB_CONTROLLER, GPU_API, True, True, True, web=True),
     'dav': State(DAV_CONTROLLER, GPU_API, True, True, True, web=True),
     'dav-web-off': State(DAV_CONTROLLER, GPU_API, True, True, True),
+    'academic-initial': State(DAV_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
+    'academic': State(HISTORY_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
+    'academic-web-off': State(HISTORY_CONTROLLER, ACADEMIC_API, True, True, True),
 }
-CURRENT = STATES['dav']
+CURRENT = STATES['academic']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.
@@ -129,6 +143,7 @@ PATHS = (
     ('daily', 'daily-paused', 'paused', 'workspace'),
     ('gpu', 'gpu-paused'),
     ('gpu', 'web-off', 'web', 'dav', 'dav-web-off'),
+    ('dav', 'academic-initial', 'academic', 'academic-web-off'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 

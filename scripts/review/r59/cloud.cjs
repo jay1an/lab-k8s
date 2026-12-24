@@ -4,6 +4,9 @@ const {cookies,base,mount,preview,user,folder,pages,widths,dark,no_screens,scale
 const routes={exchange:'/apps/files/files?dir='+encodeURIComponent('/'+mount), papers:'/apps/lab_papers/',add:'/apps/lab_papers/',
   detail:'/apps/lab_papers/',people:'/apps/lab_papers/',fromfiles:'/apps/files/files?dir=%2Fdatasets',
   datasets:'/apps/lab_library/datasets',models:'/apps/lab_library/models',files:'/apps/files/files'}
+for (const view of ['review','students']) {
+  routes[view]='/apps/user_oidc/login/1?redirectUrl='+encodeURIComponent('/apps/lab_papers/?view='+view)
+}
 const paperDir='deploy/coder-candidate/r45/thesis/lab_papers'
 const appDirs={lab_papers:paperDir,lab_library:'deploy/platform/nextcloud/library/app'}
 function expectedAsset(app, parts) {
@@ -104,6 +107,20 @@ async function run(){
           const href=await link.getAttribute('href')
           assert.equal(new URL(href,base).href,base+routes.datasets)
         }else assert.equal(await page.locator('#lab-library-files-link').count(),0)
+      }else if(key==='students'||key==='review'){
+        const tabs = page.locator('#lab-papers-r46 .lp-tabs')
+        await tabs.getByRole('button', {name:'待我审核', exact:true}).waitFor()
+        assert.equal(user, 'teacher')
+        const selected = key==='students'?'我的学生':'待我审核'
+        await tabs.locator('[aria-pressed="true"]').filter({hasText: selected}).waitFor()
+        await page.locator('#lab-papers-r46 .lp-refresh:enabled').waitFor({state:'attached'})
+        assert.equal(await page.locator('.lp-header .lp-banner-error').count(),0)
+        if(key==='students') {
+          const names=page.locator('#lab-papers-r46 .lp-students li')
+          await names.first().waitFor()
+          assert(await names.count() > 0)
+          assert.equal(await page.locator('.lp-detail,.lp-list-pane').count(),0)
+        }
       }else if(['add','papers','detail','people'].includes(key)){
         await page.getByText('论文归档',{exact:true}).last().waitFor({state:'visible'})
         if (key === 'add') {

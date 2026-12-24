@@ -33,6 +33,12 @@ class Prerequisites(unittest.TestCase):
         self.assertEqual(versions.transition('gpu', 'web-off'), 'lab-runtime')
         self.assertEqual(versions.transition('web-off', 'web'), 'lab-runtime')
         self.assertEqual(versions.transition('web', 'web-off'), 'lab-runtime')
+        self.assertEqual(versions.transition('dav', 'academic-initial'), 'lab-policy')
+        self.assertEqual(versions.transition('academic-initial', 'academic'), 'lab-runtime')
+        self.assertEqual(versions.transition('academic', 'academic-web-off'), 'lab-runtime')
+        self.assertTrue(states['academic'].web and states['academic'].academic)
+        self.assertTrue(states['academic-web-off'].dav_burst)
+        self.assertFalse(states['academic-web-off'].web)
         self.assertFalse(states['web-off'].web)
         self.assertTrue(states['web'].web)
         with self.assertRaises(ValueError):
