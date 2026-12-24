@@ -3,6 +3,7 @@ import json
 import subprocess
 
 from r71 import readiness
+from r77 import mounts
 from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, WEB
 from . import PORTAL, Result, age_seconds, check, observe
 from .storage import storage
@@ -143,6 +144,22 @@ def releases(kube):
                 '学生开通、网盘任务、选卡和工作区网页访问已启用', '核对学生开通、网盘任务、选卡或工作区联网开关', warning=True)
 
 
+def member_setup(kube):
+    # Only retrieve the three expected public settings. Never read Secret data
+    # or other container arguments during a routine health check.
+    fields = '.spec.template.spec.containers[0]'
+    flag = '--oidc-allow-signups=true'
+    arg = fields + '.args[?(@=="'+flag+'")]'
+    login = kube.get('deployment', 'coder', '-n', 'lab-coder-official', output='jsonpath={' + arg + '}')
+    path = fields + '.env[?(@.name=="'+mounts.ENV+'")].value'
+    mount = fields + '.volumeMounts[?(@.name=="'+mounts.ACCOUNT+'")].mountPath'
+    policy = kube.get('deployment', 'lab-policy', '-n', 'lab-policy',
+                      output='jsonpath={' + path + '}{"\\t"}{' + mount + '}')
+    ok = login == flag and policy == mounts.ROOT + '\t' + mounts.ROOT
+    yield check('members', '管理员建号配置', ok, '建号服务挂载和 Coder 首次建档开关匹配',
+                '用 r77/directory.py verify 和 r71/backend.py verify members 分别核对统一登录和建号服务')
+
+
 def capacity(kube):
     items = kube.get('nodes')['items']
     yield from nodes(items)
@@ -195,6 +212,7 @@ def cluster(*, control_only=False, disk=False):
         return
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
                                 ('routing', '内部服务', routes), ('deployment', '线上版本', releases),
+                                ('member_setup', '管理员建号配置', member_setup),
                                 ('gpu_telemetry', '显卡采集', telemetry), ('personal', '个人盘文件服务', personal),
                                 ('storage', '个人卷与备份', storage)]:
         yield from observe(key, title, lambda: inspect(kube), '检查集群连通性、读取权限和资源格式')

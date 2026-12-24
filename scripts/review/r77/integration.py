@@ -1,5 +1,6 @@
 """Exercise the real OIDC providers and Policy using only disposable, local services."""
-from contextlib import contextmanager
+import argparse
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import json
 import os
@@ -49,11 +50,25 @@ def sql(db, statement):
                           input=statement, env=db, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def run():
-    with services() as (work, issuer, api, coder, token, org), postgres() as db:
+def sign_in(issuer, coder, public, cases):
+    subprocess.run(['node', ROOT/'scripts/review/r77/login.cjs'], check=True, timeout=130,
+                   input=json.dumps(dict(issuer=issuer, coder=coder, api=public+PREFIX, cases=cases)),
+                   text=True, env=environment())
+
+
+def run(include_cloud):
+    if include_cloud:
+        from cloud import cloud_fixture, configure
+    fixture = cloud_fixture() if include_cloud else nullcontext()
+    with fixture as cloud, services() as (work, issuer, api, coder, token, org), postgres() as db:
+        if cloud:
+            configure(cloud, issuer, api)
         current = login.before(api)
+        original_realm = api('GET', REALM)
         login.configure(api, current)
+        assert api('GET', REALM) == dict(original_realm, resetPasswordAllowed=False)
         login.restore(api, current)
+        assert api('GET', REALM) == original_realm
         login.configure(api, current)
         print('PASS isolated Keycloak login labels, managed identifier and rollback')
         with policy(work, db, issuer, api, coder, token) as public:
@@ -64,7 +79,8 @@ def run():
                 return result
             assert members('GET')['items'] == []
             scenarios = []
-            for index, (role, plan) in enumerate([('student','starter'), ('teacher','none'), ('student','research')]):
+            plans = [('student','starter'), ('teacher','none'), ('student','research'), ('student','none')]
+            for index, (role, plan) in enumerate(plans):
                 name = '2026100299' if index==0 else 'review-'+str(index)
                 password = secrets.token_hex(12)
                 entry = dict(username=name, role=role, display_name='' if index==0 else '王老师' if index==1 else '林同学',
@@ -76,21 +92,35 @@ def run():
                     password = secrets.token_hex(12)
                     assert members('POST',dict(username=name,password=password),200,
                                    '/'+entry['request_id']+'/password')['change_required']
-                scenarios.append(dict(name=name, role=role, profile=plan, display=entry['display_name'], initial=password))
-            assert len(members('GET')['items'])==3
+                case = dict(name=name, role=role, profile=plan, display=entry['display_name'], initial=password)
+                if cloud and index < 2:
+                    member, = api('GET', REALM+'/users?exact=true&username='+name)
+                    case.update(cloud=cloud.base, subject=member['id'])
+                scenarios.append(case)
+            assert len(members('GET')['items']) == len(plans)
+            assert sql(db, 'SELECT count(*) FROM storage_tasks') == '0'
             print('PASS registration, duplicate prevention, idempotent replay, teacher password reset')
-            subprocess.run(['node',ROOT/'scripts/review/r77/login.cjs'], check=True, timeout=110,
-                           input=json.dumps(dict(issuer=issuer, coder=coder, api=public+PREFIX, cases=scenarios)),
-                           text=True, env=environment())
+            sign_in(issuer, coder, public, scenarios)
             records = members('GET')['items']
-            assert len(records)==3 and all(item['stage']=='linked' for item in records)
-            assert len({item['coder_user_id'] for item in records})==3
+            assert len(records) == len(plans) and all(item['stage']=='linked' for item in records)
+            assert len({item['coder_user_id'] for item in records}) == len(plans)
+            # Reset an already-linked student. A new login must reach the
+            # same identity and may never submit a second storage task.
+            student = scenarios[0]
+            linked, = [item for item in records if item['username'] == student['name']]
+            password = secrets.token_hex(12)
+            assert members('POST', dict(username=student['name'], password=password), 200,
+                           '/'+linked['request_id']+'/password')['change_required']
+            sign_in(issuer, coder, public, [dict(student, initial=password, expected=linked['coder_user_id'])])
+            assert members('GET')['items'] == records
             assert sql(db, 'SELECT count(*) FROM student_enrollments') == '2'
             assert sql(db, 'SELECT count(*) FROM storage_tasks') == '2'
-            assert sql(db, 'SELECT count(*) FROM member_registrations WHERE linked_at IS NOT NULL')=='3'
-            print('PASS 3 distinct identities, 2 student enrollment and disk tasks, no teacher disk')
+            assert sql(db, 'SELECT count(*) FROM member_registrations WHERE linked_at IS NOT NULL') == str(len(plans))
+            print('PASS 4 distinct identities, 2 disk tasks, none for teacher or deferred student, stable after reset')
 
 
 if __name__=='__main__':
     os.umask(0o077)
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cloud', action='store_true', help='also enter through local Nextcloud first')
+    run(parser.parse_args().cloud)

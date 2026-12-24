@@ -96,6 +96,16 @@ class Health(unittest.TestCase):
         self.assertNotIn('Runtime', release.detail)
         self.assertNotIn('镜像目录', release.detail)
 
+    def test_member_login_switch_and_mount_must_match(self):
+        complete = '/etc/lab-members\t/etc/lab-members'
+        for flag, path, status in [('true', complete, 'ok'), ('false', complete, 'fail'), ('true', '', 'fail')]:
+            with self.subTest(flag=flag, path=path):
+                kube = Mock()
+                kube.get.side_effect = ['--oidc-allow-signups=' + flag, path]
+                result, = cluster.member_setup(kube)
+                self.assertEqual(result.status, status)
+                self.assertTrue(all(call.args[0] == 'deployment' for call in kube.get.call_args_list))
+
     def test_expected_cordon_only_on_control02(self):
         conditions = [{'type': name, 'status': 'True' if name == 'Ready' else 'False'}
                       for name in ['Ready', 'MemoryPressure', 'DiskPressure', 'PIDPressure']]

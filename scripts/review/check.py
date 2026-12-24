@@ -70,6 +70,7 @@ class Checks:
         self.run('portal-browser-build', ['node_modules/.bin/vite', 'build', '--outDir', dist],
                  cwd=WEB, env={**self.env, **BUILD_ENV})
         with browser_environment(self.env) as browser:
+            self.run('portal-members', ['node', HERE / 'r77/ui.cjs', dist, self.logs], env=browser)
             for scenario in ('onboarding', 'workspace'):
                 self.run('portal-' + scenario,
                          ['node', HERE / 'r71' / (scenario + '.cjs'), dist, self.logs], env=browser)
@@ -129,6 +130,7 @@ class Checks:
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')
             self.unit('personal-files', HERE / 'r76')
+            self.unit('members', HERE / 'r77')
         else:
             raise ValueError(group)
 

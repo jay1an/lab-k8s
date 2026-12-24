@@ -21,6 +21,7 @@ from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, STATES,
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
+from r77.mounts import member_mount
 
 DIRECTORY = OPS.parents[1] / 'target/r71'
 
@@ -70,6 +71,7 @@ def step(templates):
                     setting(controls, WEB) == ('true' if state.web else None) and
                     setting(api, ENROLL) == ('true' if state.enrollment else None)):
                 role_mount(api, state.academic)
+                member_mount(api, state.members)
                 return name
     raise RuntimeError('unrecognized pair of service versions or flag')
 
@@ -144,7 +146,7 @@ def bindings():
     return snapshot
 
 
-def verify_api(state, *, idle=False, require_empty=False, check_accounts=False):
+def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, leaving_members=False):
     """Read only assignment metadata and status. Do not display commands or logs."""
     identity = svc.p.identity
     base = svc.p.platform
@@ -171,6 +173,20 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False):
                 if owner == svc.owner:
                     verify_templates(session)
                 svc.pin.verify_actor(actor, session, expected)
+            if state.members:
+                response = session.get(identity.base + base + '/admin/members', timeout=12, allow_redirects=False)
+                if actor['username'] == 'r8-admin':
+                    require(response.status_code == 200, 'member directory unavailable')
+                    result = response.json()
+                    require(result['enabled'] and {p['key'] for p in result['profiles']} == {'starter','research'},
+                            'member setup unavailable')
+                    if leaving_members:
+                        # The previous binary cannot resume a registration or
+                        # honor a pending choice of student plan at first login.
+                        require(all(row['stage']=='linked' for row in result['items']),
+                                'finish pending registrations before downgrading member management')
+                else:
+                    require(response.status_code == 403, 'student must not receive the registration list')
             if state.supports_students:
                 suffix = '/admin/users/' + svc.owner + '/onboarding'
                 if actor['username'] == 'r8-admin':
@@ -325,6 +341,10 @@ def run(action, target):
             toggle(new['spec']['containers'][0]['env'], MANAGED, right.manages_students)
         if left.academic != right.academic:
             role_mount(new, right.academic, change=True)
+        if left.members != right.members:
+            member_mount(new, right.members, change=True)
+            if right.members and action == 'release':
+                subprocess.run([sys.executable, '-IBu', OPS / 'r77/directory.py', 'verify'], check=True, timeout=90)
         bundle.install(dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 
@@ -348,7 +368,7 @@ def run(action, target):
     if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment or
                                  left.hardware > right.hardware)):
         verify_api(left, idle=True, require_empty=requires_empty_roster(left, right),
-                   check_accounts=right.enrollment)
+                   check_accounts=right.enrollment, leaving_members=left.members and not right.members)
     require(templates == both() and bindings() == baseline, 'concurrent change')
     svc.deploy(ns[app], app, old, new, check)
     print('PASS release', start, '->', target)

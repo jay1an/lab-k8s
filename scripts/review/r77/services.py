@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT/'scripts/review'))
 sys.path.insert(0, str(ROOT/'scripts/operations/r77'))
 from local.isolated import postgres
-from local.scratch import fixture_parent
+from local.scratch import scratch_parent
 
 CACHE = ROOT/'target/review-round6-joint/auth5-inputs/unpacked'
 CODER = ROOT.parent/'snapshot-2026-11-13/server/coder-2.38.7/binaries/coder'
@@ -62,7 +62,7 @@ def service(work, name, args, env, base, health):
         proc = subprocess.Popen(args, cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT,
                                 start_new_session=True)
         try:
-            for _ in range(420):
+            for _ in range(900):
                 if proc.poll() is not None:
                     hints = ('postgres', 'permission denied', 'unrecognized', 'oidc', 'URL', 'scheme', 'tls', 'extension')
                     detail = (work/(name+'.log')).read_text(errors='ignore')[-1500:]
@@ -95,10 +95,18 @@ def keycloak(stack, work, env, url, coder, client_secret):
         dict(env, JAVA_HOME=str(jdk), KC_BOOTSTRAP_ADMIN_USERNAME='admin',
              KC_BOOTSTRAP_ADMIN_PASSWORD=admin, JAVA_OPTS_APPEND='-XX:ActiveProcessorCount=3'),
         url, '/realms/master'))
-    grant = call(url, 'POST', '/realms/master/protocol/openid-connect/token',
-                 form=dict(client_id='admin-cli', grant_type='password', username='admin', password=admin))
+    # The local database may need more than a minute for Coder's migrations.
+    # Obtain a fresh short-lived login before making further fixture changes.
+    expires, token = 0, None
+
     def api(method, path, body=None):
-        return call(url, method, path, json.loads(body) if body else None, bearer=grant['access_token'])
+        nonlocal expires, token
+        if time.monotonic() >= expires:
+            grant = call(url, 'POST', '/realms/master/protocol/openid-connect/token',
+                         form=dict(client_id='admin-cli', grant_type='password', username='admin', password=admin))
+            token = grant['access_token']
+            expires = time.monotonic() + max(1, grant['expires_in'] - 10)
+        return call(url, method, path, json.loads(body) if body else None, bearer=token)
     api('POST', '/admin/realms', json.dumps(dict(
         realm='lab-candidate', enabled=True, passwordPolicy='length(5)', internationalizationEnabled=True,
         supportedLocales=['zh-CN', 'en'], defaultLocale='zh-CN', loginTheme='keycloak.v2',
@@ -130,7 +138,8 @@ def coderd(stack, work, env, url, issuer, client_secret):
 
 @contextmanager
 def services():
-    with TemporaryDirectory(dir=fixture_parent()) as tmp, postgres() as env, ExitStack() as stack:
+    # Executables must stay off the noexec RAM mount used for test data.
+    with TemporaryDirectory(dir=scratch_parent()) as tmp, postgres() as env, ExitStack() as stack:
         work = Path(tmp)
         env['HOME'] = tmp
         env.pop('LD_LIBRARY_PATH', None)

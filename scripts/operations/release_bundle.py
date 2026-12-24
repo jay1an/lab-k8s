@@ -94,12 +94,16 @@ class Release:
         sc['fsGroup']=sc['runAsGroup']
         init=spec.setdefault('initContainers',[])
         previous=[v for v in init if v['name']=='install-release']
+        # Updating the executable must preserve the relative position of
+        # mounts added by later releases, e.g. academic role projections.
+        binary_mount=dict(name='release-bin',mountPath=base,readOnly=True)
         if previous:
             require(len(previous)==1 and result['metadata'].get('annotations',{}).get('lab.example/binary-sha256')
                     and c.get('command')==[base+'/app'],'previous release differs')
             init.remove(previous[0])
             spec['volumes']=[v for v in spec['volumes'] if v['name'] not in ('release-parts','release-bin')]
-            c['volumeMounts']=[v for v in c['volumeMounts'] if v['name']!='release-bin']
+            require([v for v in c['volumeMounts'] if v['name']=='release-bin' or v['mountPath']==base] ==
+                    [binary_mount], 'unexpected release mount')
         else:
             require(not c.get('command') and not any(v['name'].startswith('release-') for v in spec.get('volumes',[])),
                     'unexpected entrypoint or existing bundle')
@@ -113,7 +117,8 @@ class Release:
             resources=dict(requests=dict(cpu='30m',memory='16Mi'),limits=dict(cpu='500m',memory='96Mi')),
             volumeMounts=[dict(name='release-parts',mountPath='/parts',readOnly=True),
                           dict(name='release-bin',mountPath='/out')]))
-        c.setdefault('volumeMounts',[]).append(dict(name='release-bin',mountPath=base,readOnly=True))
+        if not previous:
+            c.setdefault('volumeMounts',[]).append(binary_mount)
         c['command']=[base+'/app']
         result['metadata'].setdefault('annotations',{})['lab.example/binary-sha256']=self.digest
         return result

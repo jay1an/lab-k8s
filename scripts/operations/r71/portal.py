@@ -44,14 +44,17 @@ def browser(user, pages, *, preview=False):
 
 def verify_routes(*, preview=False):
     browser('qa', 'home new gpuform training nested submit ddpform draft taskapply env storage example download', preview=preview)
-    browser('admin', 'users versions', preview=preview)
+    browser('admin', 'users members versions', preview=preview)
 
 
 def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     import backend
     state = backend.STATES[backend.step(backend.both())]
-    require(state.enrollment and state.hardware, 'verify enrollment and GPU selection before release')
+    require(state.enrollment and state.hardware and state.members,
+            'verify enrollment, member management and GPU selection before release')
+    subprocess.run(['node', ROOT / 'scripts/review/r77/ui.cjs', DIST, WORK/'member-trial'], cwd=ROOT,
+                   check=True, timeout=90)
     subprocess.run([sys.executable, '-IBu', OPS / 'r71/cloud_picker.py', 'verify'],
                    cwd=ROOT, check=True, timeout=130)
     for scenario in ('onboarding', 'workspace'):

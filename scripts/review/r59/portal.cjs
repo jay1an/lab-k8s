@@ -8,6 +8,7 @@ const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
 const distributed = require('../r72/portal.cjs')
+if (user==='admin' && pages?.includes('members')) routes.members='admin/users'
 if(user==='qa')distributed.register(routes,pages,example_revision)
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
@@ -71,6 +72,7 @@ async function run(){
         if(!upstream) {
           const title=await page.locator('main h1').first().innerText()
           if(!title.trim()||/不存在|无权|权限不足|无法访问|访问受限|加载失败/.test(title))failures.push(key+' route unavailable')
+          if(key==='members')await require('../r77/form.cjs')(page)
           if(key==='ddpform')await distributed.configure(page)
           if(key==='ddpresult')await distributed.checkResult(page)
           if(key==='home'){

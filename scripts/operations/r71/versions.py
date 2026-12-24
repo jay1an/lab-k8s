@@ -22,10 +22,10 @@ CLOUD_PAPER_LIB = '280825b5f016775c1a6fceb8c2a7eb29454381be'
 CLOUD_PAPER_API = 'ff6d7d323ebf86f9b03021592511bda983f194e0'
 CLOUD_MATERIALS = 'f3127a04ab1723440dcae8ab682467a0eb5394ba'
 CLOUD_PAPERS = 'c30a37a2769ee1b35507926e0a6c49aeff08e86e'
-PORTAL_SERIES = 'r76'
-PORTAL_REVISION = '2f6518848f739fa1f3f880e1a78e478b7b3c7360'
-PORTAL_DIGEST = 'manifest:49f728bb5936d4cfdfaee68908be030351008dffcb20e77264b8be7244b5d08b'
-PORTAL_PREVIOUS = 'portal-r75-532ce419d63d'
+PORTAL_SERIES = 'r77'
+PORTAL_REVISION = 'c9353344bbbfc181ae02b1afbade72ac5221428e'
+PORTAL_DIGEST = 'manifest:06e74f935e6bc891bfa9eea6ba6648eb751428ce01bab9350e8320262dd47aa5'
+PORTAL_PREVIOUS = 'portal-r76-49f728bb5936'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -52,11 +52,15 @@ class State:
 
     @property
     def supports_students(self):
-        return self.api in (STUDENT_API, GPU_API, ACADEMIC_API)
+        return self.api in (STUDENT_API, GPU_API, ACADEMIC_API, MEMBER_API)
 
     @property
     def academic(self):
-        return self.api == ACADEMIC_API
+        return self.api in (ACADEMIC_API, MEMBER_API)
+
+    @property
+    def members(self):
+        return self.api == MEMBER_API
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -122,6 +126,9 @@ PERSONAL_INITIAL_CONTROLLER = Version('677559673422e10c8618c3b98f608bf11421ddd5'
 PERSONAL_CONTROLLER = Version('912becd1458c016ca17d1df2e8e0cfb97ee302d8',
                               'a0ea0e2da31670537f4f5203f4185e14efebd9298a9333d0b6a50431055761fd')
 
+MEMBER_API = Version('a32f3bcfb5be6c858e3fa4e119f3e521aaba95e4',
+                     '0eda38f53709d807c78ffaf749c26235dd0493074d34b2ff8b2303d8c28e8817')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -152,8 +159,10 @@ STATES = {
     'personal-initial': State(PERSONAL_INITIAL_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
     'personal': State(PERSONAL_CONTROLLER, ACADEMIC_API, True, True, True, web=True),
     'personal-web-off': State(PERSONAL_CONTROLLER, ACADEMIC_API, True, True, True),
+    'members': State(PERSONAL_CONTROLLER, MEMBER_API, True, True, True, web=True),
+    'members-web-off': State(PERSONAL_CONTROLLER, MEMBER_API, True, True, True),
 }
-CURRENT = STATES['personal']
+CURRENT = STATES['members']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.
@@ -166,6 +175,7 @@ PATHS = (
     ('dav', 'academic-initial', 'academic', 'academic-web-off'),
     ('academic', 'personal', 'personal-web-off'),
     ('personal-pilot', 'personal-initial', 'personal'),
+    ('personal', 'members', 'members-web-off'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 
