@@ -61,7 +61,12 @@ class State:
 
     @property
     def daily_homes(self):
-        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER)
+        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER,
+                                   DAV_CONTROLLER)
+
+    @property
+    def dav_burst(self):
+        return self.controller == DAV_CONTROLLER
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -87,6 +92,9 @@ GPU_API = Version(GPU_SOURCE, 'bbe44986db0472ffe3e7a36e810bd9e65d8fd121c3fa4f9bd
 WEB_CONTROLLER = Version('745899f2af5942bbcdde769e3dbe6246287ac30e',
                          'fdfd47b1757c3c8639fb1e82e85431220de1ddb6fcb0a3caf5b50d2cc0f15e26')
 
+DAV_CONTROLLER = Version('84e606fda7467351d5ae47acd27f05a6d15877d4',
+                         '708a94e3b41e44128b85abf3e041827c89d132f74a3ede9551aec6abd2bed2da')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -108,8 +116,10 @@ STATES = {
     'gpu-paused': State(GPU_CONTROLLER, GPU_API, True, False, True),
     'web-off': State(WEB_CONTROLLER, GPU_API, True, True, True),
     'web': State(WEB_CONTROLLER, GPU_API, True, True, True, web=True),
+    'dav': State(DAV_CONTROLLER, GPU_API, True, True, True, web=True),
+    'dav-web-off': State(DAV_CONTROLLER, GPU_API, True, True, True),
 }
-CURRENT = STATES['web']
+CURRENT = STATES['dav']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.
@@ -118,7 +128,7 @@ PATHS = (
      'enrolled', 'stable', 'daily', 'workspace', 'gpu-runtime', 'gpu-api', 'gpu'),
     ('daily', 'daily-paused', 'paused', 'workspace'),
     ('gpu', 'gpu-paused'),
-    ('gpu', 'web-off', 'web'),
+    ('gpu', 'web-off', 'web', 'dav', 'dav-web-off'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 

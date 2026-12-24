@@ -111,8 +111,6 @@ def check(session, profile, browser, timings):
         replacement = source + b'\n# second version\n'
         t.require(dav('PUT', name, data=replacement, headers=headers).status_code == 204, 'update failed')
         confirm(name[1:], replacement)
-        if timings:
-            sample_times(dav, source)
         if browser:
             cookies = [dict(name=c.name, value=c.value, url=BASE, secure=True, httpOnly=c.has_nonstandard_attr('HttpOnly'))
                        for c in session.cookies if c.domain.lstrip('.') == 'cloud.lab.apple1ab.site']
@@ -120,6 +118,9 @@ def check(session, profile, browser, timings):
             subprocess.run(['node', Path(__file__).with_suffix('.cjs')], input=json.dumps(args), text=True,
                            cwd=ROOT, check=True, timeout=90)
             confirm('train.py', source)
+        # Keep the browser fixture independent of the table's sort and virtual scroll.
+        if timings:
+            sample_times(dav, source)
         t.require(web['props'](session, uid, MOUNT)[0] == 207, 'mount unavailable after upload')
     finally:
         t.require(dav('DELETE').status_code == 204, 'QA folder cleanup failed')

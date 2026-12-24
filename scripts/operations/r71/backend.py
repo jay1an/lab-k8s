@@ -232,6 +232,27 @@ def toggle(env, key, enable):
         env.remove(entry)
 
 
+def expected_bindings(baseline, left, right):
+    """Only the per-service CPU limit changes, never its request or any PVC."""
+    if left.dav_burst == right.dav_burst:
+        return baseline
+    expected = copy.deepcopy(baseline)
+    if left.dav_burst:
+        for kind in ('deployments', 'pods'):
+            for obj in read(kind, '-A', '-l', 'app=lab-exchange-dav')['items']:
+                spec = obj['spec'] if kind == 'pods' else obj['spec']['template']['spec']
+                container, = spec['containers']
+                require(container['resources']['limits']['cpu'] == '250m', 'restore DAV limits before downgrade')
+    for owner, data in expected.items():
+        meta = read('namespace', 'coder-u-' + owner)['metadata']
+        require(meta['annotations']['lab.example/exchange-phase'] == 'ready', 'exchange phase changed')
+        raw = data['hard']['limits.cpu']
+        milli = int(raw[:-1]) if raw.endswith('m') else int(raw) * 1000
+        milli += 750 if right.dav_burst else -750
+        data['hard']['limits.cpu'] = f'{milli}m' if milli % 1000 else str(milli // 1000)
+    return expected
+
+
 def run(action, target):
     baseline = preflight()
     templates = both()
@@ -270,8 +291,10 @@ def run(action, target):
         bundle.install(dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 
+    expected = expected_bindings(baseline, left, right)
+
     def check():
-        verify(target, baseline)
+        verify(target, expected)
 
     svc.deploy(ns[app], app, old, new, check, dry=True)
     if dry:

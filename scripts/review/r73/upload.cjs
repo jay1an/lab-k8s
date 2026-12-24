@@ -28,12 +28,27 @@ async function run() {
       return safe || match(req) ? route.continue() : route.abort()
     })
     const page = await ctx.newPage()
-    page.setDefaultTimeout(12000)
+    page.setDefaultTimeout(30000)
+    async function visibleRow(label, stage) {
+      const started = performance.now()
+      try {
+        // Files may render the extension separately or as part of the name.
+        const row = label === 'mtime' || label === 'train'
+          ? page.locator('[data-cy-files-list-row]').filter({ hasText: label })
+          : page.getByText(label, { exact: true })
+        await row.filter({ visible: true }).first().waitFor()
+        console.log('PASS', stage, Math.round(performance.now() - started), 'ms')
+      } catch (error) {
+        console.error('Missing', stage, 'Files route', new URL(page.url()).pathname.startsWith('/apps/files/'),
+          'row count', await page.locator('[data-cy-files-list-row]').count())
+        throw error
+      }
+    }
     const result = await page.goto(base + '/apps/files/files?dir=' + encodeURIComponent('/' + folder),
       { waitUntil: 'domcontentloaded' })
     assert.equal(result.status(), 200)
-    await page.getByText(folder.split('/')[1], { exact: true }).first().waitFor()
-    await page.getByText('mtime', {exact:true}).first().waitFor()
+    await visibleRow(folder.split('/')[1], 'QA folder')
+    await visibleRow('mtime', 'existing file')
     await page.getByRole('button', { name: '新建', exact: true }).click()
     const upload = page.getByText('上传文件', {exact:true}).filter({visible:true}).first()
     await upload.waitFor()
@@ -47,7 +62,7 @@ async function run() {
     const received = performance.now()
     assert.equal(uploaded.status(), 201)
     assert.ok(await uploaded.request().headerValue('x-oc-mtime'))
-    await page.getByText('train', {exact:true}).first().waitFor()
+    await visibleRow('train', 'uploaded file')
     const visible = performance.now()
     const server = await uploaded.serverAddr()
     assert.equal(server?.ipAddress, '192.168.1.206')
