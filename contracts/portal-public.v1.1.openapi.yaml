@@ -1014,6 +1014,10 @@ components:
           type: string
         tier:
           $ref: '#/components/schemas/Tier'
+        academic_role:
+          type: string
+          enum: [student, teacher, both]
+          description: 仅本人首页导航使用，角色由管理员从统一登录组同步，论文权限由网盘实时核对
         is_admin:
           type: boolean
           description: Platform Admin，独立于 tier

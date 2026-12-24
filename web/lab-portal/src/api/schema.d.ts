@@ -501,6 +501,11 @@ export interface components {
             username: string;
             display_name?: string;
             tier: components["schemas"]["Tier"];
+            /**
+             * @description 仅本人首页导航使用，角色由管理员从统一登录组同步，论文权限由网盘实时核对
+             * @enum {string}
+             */
+            academic_role?: "student" | "teacher" | "both";
             /** @description Platform Admin，独立于 tier */
             is_admin: boolean;
             status: components["schemas"]["AccountStatus"];

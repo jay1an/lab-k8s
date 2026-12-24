@@ -148,6 +148,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Ident
 	s.attachHomeUsage(r.Context(), id.SubjectID, home, &homePayload)
 	out := PublicMe{Subject: subjectView(*sub), Home: homePayload, CSRFToken: id.CSRF,
 		Grants: make([]PublicGrant, 0, len(grants)), Pools: make([]PublicPool, 0, len(pools))}
+	out.Subject.AcademicRole = academicRole("/etc/lab-academic", id.SubjectID)
 	for _, g := range grants {
 		out.Grants = append(out.Grants, grantView(g, now))
 	}

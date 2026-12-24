@@ -21,12 +21,13 @@ type PublicMeta struct {
 }
 
 type PublicSubject struct {
-	CoderUserID uuid.UUID           `json:"coder_user_id"`
-	Username    string              `json:"username"`
-	DisplayName string              `json:"display_name,omitempty"`
-	Tier        model.Tier          `json:"tier"`
-	IsAdmin     bool                `json:"is_admin"`
-	Status      model.AccountStatus `json:"status"`
+	AcademicRole string              `json:"academic_role,omitempty"`
+	CoderUserID  uuid.UUID           `json:"coder_user_id"`
+	Username     string              `json:"username"`
+	DisplayName  string              `json:"display_name,omitempty"`
+	Tier         model.Tier          `json:"tier"`
+	IsAdmin      bool                `json:"is_admin"`
+	Status       model.AccountStatus `json:"status"`
 }
 
 type PublicBudget struct {
