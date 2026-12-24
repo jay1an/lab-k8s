@@ -15,6 +15,7 @@ type Server struct {
 	fs      *SecureFS
 	prefix  string
 	handler *webdav.Handler
+	views   []*webdav.Handler
 }
 
 func NewServer(auth *AuthManager, fs *SecureFS, prefix string) (*Server, error) {
@@ -37,6 +38,69 @@ func NewServer(auth *AuthManager, fs *SecureFS, prefix string) (*Server, error) 
 }
 
 func (s *Server) Prefix() string { return s.prefix }
+
+// EnableHome is called once, before serving. Home paths are siblings of
+// the exchange prefix so no new name can shadow a user's exchange file.
+func (s *Server) EnableHome(home string) {
+	for _, suffix := range []string{"-projects", "-runs"} {
+		s.views = append(s.views, &webdav.Handler{
+			Prefix:     s.prefix + suffix,
+			FileSystem: homeView{home: home, results: suffix == "-runs"},
+			LockSystem: webdav.NewMemLS(),
+		})
+	}
+}
+
+func (s *Server) route(path string) *webdav.Handler {
+	if path == s.prefix || strings.HasPrefix(path, s.prefix+"/") {
+		return s.handler
+	}
+	for _, view := range s.views {
+		if path == view.Prefix || strings.HasPrefix(path, view.Prefix+"/") {
+			return view
+		}
+	}
+	return nil
+}
+
+func serveHome(w http.ResponseWriter, r *http.Request, h *webdav.Handler) {
+	view := h.FileSystem.(homeView)
+	if _, err := view.components(strings.TrimPrefix(r.URL.Path, h.Prefix)); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	allow := "OPTIONS, GET, HEAD, PROPFIND"
+	if !view.results {
+		allow += ", MKCOL, PUT"
+	}
+	w.Header().Set("Allow", allow)
+	w.Header().Set("Cache-Control", "private, no-store")
+	switch r.Method {
+	case "OPTIONS":
+		w.Header().Set("DAV", "1")
+		w.WriteHeader(http.StatusOK)
+		return
+	case "PROPFIND":
+		// A client must explicitly walk each directory it wants to browse.
+		if r.Header.Get("Depth") == "" {
+			r.Header.Set("Depth", "1")
+		}
+		if r.Header.Get("Depth") != "0" && r.Header.Get("Depth") != "1" {
+			http.Error(w, "invalid depth", http.StatusForbidden)
+			return
+		}
+	case "GET", "HEAD":
+	case "MKCOL", "PUT":
+		if view.results {
+			http.Error(w, "read only", http.StatusForbidden)
+			return
+		}
+	default:
+		http.Error(w, "unsupported operation", http.StatusMethodNotAllowed)
+		return
+	}
+	h.ServeHTTP(w, r)
+}
 
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +137,8 @@ func (s *Server) Handler() http.Handler {
 			}
 			return
 		}
-		if r.URL.Path != s.prefix && !strings.HasPrefix(r.URL.Path, s.prefix+"/") {
+		handler := s.route(r.URL.Path)
+		if handler == nil {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
@@ -114,7 +179,11 @@ func (s *Server) Handler() http.Handler {
 				state:      state,
 			}
 		}
-		s.handler.ServeHTTP(w, r)
+		if handler != s.handler {
+			serveHome(w, r, handler)
+			return
+		}
+		handler.ServeHTTP(w, r)
 	})
 }
 

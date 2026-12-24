@@ -29,17 +29,18 @@ func main() {
 		expectedFSType = flag.String("expected-fstype", "", "required expected data mount filesystem type (Longhorn RWX uses nfs4)")
 		expectedSource = flag.String("expected-source", "", "required expected volume handle substring in the data mount source")
 		expectedUID    = flag.Int("expected-uid", 0, "required bound POSIX UID for the process and mounted files directory")
+		homeSource     = flag.String("home-source", "", "optional private Home Longhorn handle")
 	)
 	flag.Parse()
 
 	if err := run(*listen, *dataDir, *authFile, *tlsCert, *tlsKey, *mountInfoFile,
-		*expectedFSType, *expectedSource, *expectedUID); err != nil {
+		*expectedFSType, *expectedSource, *expectedUID, *homeSource); err != nil {
 		log.Printf("exchange-dav startup refused: %v", err)
 		os.Exit(1)
 	}
 }
 
-func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSType, expectedSource string, expectedUID int) error {
+func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSType, expectedSource string, expectedUID int, homeSource string) error {
 	if os.Geteuid() == 0 {
 		return errors.New("refusing to run as root; run as the bound non-root UID")
 	}
@@ -63,8 +64,7 @@ func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSTy
 	if err != nil {
 		return err
 	}
-	log.Printf("exchange-dav identity nc_uid=%s storage_id=%s generation=%d uid=%d",
-		cfg.NCUID, cfg.StorageID, cfg.Generation, os.Geteuid())
+	log.Printf("exchange-dav generation=%d uid=%d", cfg.Generation, os.Geteuid())
 
 	fs, err := exchange.NewSecureFS(dataDir)
 	if err != nil {
@@ -106,6 +106,12 @@ func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSTy
 	if err != nil {
 		return err
 	}
+	if homeSource != "" {
+		if err := exchange.VerifyHomeMount("/personal", mountInfoFile, homeSource, expectedUID); err != nil {
+			return err
+		}
+		server.EnableHome("/personal")
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
@@ -120,7 +126,7 @@ func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSTy
 	tlsListener := tls.NewListener(ln, tlsConfig)
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("exchange-dav listening on %s prefix=%s", listen, prefix)
+		log.Printf("exchange-dav listening on %s", listen)
 		errCh <- httpServer.Serve(tlsListener)
 	}()
 	signals := make(chan os.Signal, 1)

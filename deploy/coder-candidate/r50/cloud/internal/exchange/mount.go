@@ -209,3 +209,39 @@ func VerifyWritable(dataDir string) error {
 	}
 	return nil
 }
+
+// VerifyHomeMount checks the independent RWX volume. The exchange mount
+// uses its files subdirectory, while this private process receives the
+// existing Home claim at the root of the owner's separate NFS export.
+func VerifyHomeMount(dir, mountInfoPath, handle string, uid int) error {
+	if uid <= 0 || !strings.HasPrefix(handle, "pvc-") || !runID.MatchString(strings.TrimPrefix(handle, "pvc-")) {
+		return errors.New("missing Home volume identity")
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || !personalObject(info) || os.Geteuid() != uid {
+		return errors.New("unexpected Home root or owner")
+	}
+	raw, err := os.ReadFile(mountInfoPath)
+	if err != nil {
+		return err
+	}
+	entries, err := ParseMountInfo(string(raw))
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, entry := range entries {
+		if entry.MountPoint != dir {
+			continue
+		}
+		source, err := nfsSourcePath(entry.Source)
+		if found || entry.Root != "/" || entry.FSType != "nfs4" || err != nil || source != "/"+handle {
+			return errors.New("unexpected Home export")
+		}
+		found = true
+	}
+	if !found {
+		return errors.New("Home not mounted")
+	}
+	return nil
+}
