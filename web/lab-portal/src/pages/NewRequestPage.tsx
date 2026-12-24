@@ -7,7 +7,9 @@ import type { AccessRequest, Me, ResourceSpec } from '../api/types'
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
-import { hasStandardTaskAccess, trainingPool } from '../lib/trainingCapacity'
+import { extraTaskCards, hasTaskAccess, poolFor } from '../lib/trainingCapacity'
+import { validProfile } from '../lib/trainingHardware'
+import type { TrainingTier } from '../api/training'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { usePendingRequest } from '../hooks/usePendingRequest'
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Pill, Skeleton } from '../components/ui'
@@ -32,14 +34,21 @@ export function NewRequestPage() {
   const workspace = useWorkspaceReturn()
   const [params, setParams] = useSearchParams()
   if (!me) return null
-  const task = params.get('pool') === trainingPool && params.get('for') === 'training'
+  const taskTier = params.get('pool') === 'gpu-premium' ? 'premium' : 'standard'
+  const taskPool = poolFor(taskTier)
+  const task = params.get('pool') === taskPool && params.get('for') === 'training'
+  const taskCards = Number(params.get('cards') ?? '1')
   const hours = Number(params.get('hours'))
   const suggestion = Number.isInteger(hours) && hours >= 1 && hours <= 25 ? hours : 2
   if (task) {
     if (training.pending) return <Skeleton />
     if (training.error) return <ErrorState error={training.error} onRetry={training.retry} />
     if (!training.enabled) return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/requests">我的申请</Link>} />
-    if (!me.pools.some(p=>p.id === trainingPool && p.open) || !me.pools.some(p=>p.id === 'cpu' && p.open))
+    const supported = training.profiles?.some(p => validProfile(p) && p.gpu_tier === taskTier && p.max_cards >= taskCards)
+      ?? (taskTier === 'standard' && taskCards === 1)
+    if (!supported || !Number.isInteger(taskCards) || taskCards < 1)
+      return <EmptyState title="当前没有匹配的单机配置" action={<Link to="/training/new">重新选卡</Link>} />
+    if (!me.pools.some(p=>p.id === taskPool && p.open) || !me.pools.some(p=>p.id === 'cpu' && p.open))
       return <EmptyState title="训练资源暂未开放" action={<Link to="/training">GPU 任务</Link>} />
   }
   const available = pools.filter(value => me.pools.some(item => item.id === value))
@@ -73,21 +82,24 @@ export function NewRequestPage() {
       {blocker ? <><Alert tone="warning" title="暂时无法创建 CPU 工作区">{blocker}</Alert>
         <div><Link className="btn btn-secondary" to="/storage">查看个人磁盘</Link></div></> :
         <CpuAccess me={me} />}
-    </section> : task ? <TrainingApplication me={me} hours={suggestion} maxHours={maxHours} /> :
+    </section> : task ? <TrainingApplication me={me} tier={taskTier} count={taskCards} hours={suggestion} maxHours={maxHours} /> :
       <Application key={me.subject.coder_user_id + '/' + pick} me={me} pool={pick} maxHours={maxHours} selector={selector} />}
   </div>
 }
 
-function TrainingApplication({me, hours, maxHours}: {me:Me; hours:number; maxHours:number}) {
+function TrainingApplication({me, hours, maxHours, tier, count}: {
+  me: Me; hours: number; maxHours: number; tier: TrainingTier; count: number
+}) {
   useVisibleMeRefresh(30_000)
-  if (hasStandardTaskAccess(me)) return <section className="desk-panel setup-form">
-    <h2>已有标准 GPU 额度</h2>
+  if (hasTaskAccess(me, count, tier)) return <section className="desk-panel setup-form">
+    <h2>{tier === 'standard' ? '已有标准 GPU 额度' : '已有高级 GPU 额度'}</h2>
     <div className="application-actions">
       <Link className="btn btn-ghost" to="/grants">我的授权</Link>
       <Link className="btn btn-primary" to="/training/new">新建 GPU 任务</Link>
     </div>
   </section>
-  return <Application key={me.subject.coder_user_id} me={me} pool={trainingPool} maxHours={maxHours} taskHours={hours} selector={null} />
+  return <Application key={[me.subject.coder_user_id, tier, count].join('-')} me={me} pool={poolFor(tier)}
+    maxHours={maxHours} taskHours={hours} taskCards={count} selector={null} />
 }
 
 function CpuAccess({me}: {me:Me}) {
@@ -114,16 +126,17 @@ function CpuAccess({me}: {me:Me}) {
   </>
 }
 
-function Application({ me, pool, maxHours, selector, taskHours }: {
+function Application({ me, pool, maxHours, selector, taskHours, taskCards = 1 }: {
   me: Me
   taskHours?: number
+  taskCards?: number
   pool: Choice
   maxHours: number
   selector: React.ReactNode
 }) {
   const { api } = usePortal()
   const cpu = pool === 'cpu'
-  const task = taskHours != null && pool === trainingPool
+  const task = taskHours != null && !cpu
   const workspace = useWorkspaceReturn()
   const setup = !task && workspace?.fields.pool === pool ? workspace.fields : null
   const base = pool === 'gpu-premium' ? me.usage.limits?.gpu_premium : me.usage.limits?.gpu_standard
@@ -143,7 +156,7 @@ function Application({ me, pool, maxHours, selector, taskHours }: {
   const inFlight = useRef(false)
   const spec:ResourceSpec = { cpu_millicores:Math.round(Number(vcpu)*1000), memory_bytes:Math.round(Number(memory)*1024**3),
     gpu_standard:0, gpu_premium:0 }
-  const cards = task ? 1 : Number(gpu)
+  const cards = task ? extraTaskCards(me, taskCards, pool === 'gpu-premium' ? 'premium' : 'standard') : Number(gpu)
   const validCount = Number.isInteger(cards) && cards >= 1 && cards <= 16
   const validTime = Number.isFinite(+hours) && +hours >= 1 && +hours <= maxHours
   const message = reason.trim()
@@ -204,8 +217,8 @@ function Application({ me, pool, maxHours, selector, taskHours }: {
 
   return <form className="desk-panel setup-form" noValidate onSubmit={event=>{event.preventDefault(); void submit()}}
     onChange={()=>setError(null)}>
-    <header><h2>{task ? '标准 GPU · 1 张' : cpu ? '申请 CPU' : '申请额外 GPU'}</h2>
-      {task ? <span className="muted small">NVIDIA T4 · 16 GB</span> :
+    <header><h2>{task ? names[pool] + ' · ' + taskCards + ' 张' : cpu ? '申请 CPU' : '申请额外 GPU'}</h2>
+      {task ? <span className="muted small">基础额度 {base ?? 0} 张，申请额外 {cards} 张</span> :
         !cpu && base != null && <span className="muted small">基础额度 {base} 张</span>}
     </header>
     {me.home.status !== 'READY' || !me.home.quota.configured ?

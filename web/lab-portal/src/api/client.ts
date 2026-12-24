@@ -211,9 +211,9 @@ export class LiveApi implements PortalApi {
     } = {},
   ): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' }
+    Object.assign(headers, options.extraHeaders)
     if (options.rawBody !== undefined) {
       if (options.contentType) headers['Content-Type'] = options.contentType
-      Object.assign(headers, options.extraHeaders)
     } else if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json'
     }
@@ -434,7 +434,7 @@ export class LiveApi implements PortalApi {
   }
 
   getResourceSnapshot(): Promise<ResourceSnapshot> {
-    return this.request<ResourceSnapshot>('GET', '/resources/snapshot')
+    return this.request<ResourceSnapshot>('GET', '/resources/snapshot', { extraHeaders: { 'X-Lab-GPU-Details': '1' } })
   }
 
   listMyWorkspaces(params: WorkspaceListParams = {}): Promise<WorkspaceList> {

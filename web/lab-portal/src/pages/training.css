@@ -112,7 +112,7 @@ a.task-line:hover { background: var(--surface-hover,var(--accent-weak)); text-de
 .task-path-heading .btn { margin: -6px -7px -6px 0; color: var(--accent); }
 .task-input-path input:only-child { grid-column: 1 / -1; }
 .task-input-path input { min-width: 0; width: 100%; }
-.task-check small { margin-inline-start: 6px; color: var(--muted); }
+.task-check small { white-space: nowrap; margin-inline-start: 6px; color: var(--muted); }
 .task-return { display: grid; min-height: 70vh; place-items: center; padding: 24px; line-height: 1.6; }
 @media (max-width: 420px) {
   .task-input-path { grid-template-columns: minmax(0, 1fr); }

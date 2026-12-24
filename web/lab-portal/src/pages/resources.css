@@ -79,3 +79,12 @@
   .machine-number strong { font-size:15px; }
   .machine-filter:not([hidden]) { grid-template-columns:1fr; }
 }
+.machine-driver {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  margin-top: 8px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}

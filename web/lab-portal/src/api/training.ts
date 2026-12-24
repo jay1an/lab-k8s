@@ -1,4 +1,48 @@
+export type TrainingLauncher = 'python' | 'torchrun'
+export type TrainingTier = 'standard' | 'premium'
+
+export interface HardwareRequest {
+  gpu_count?: number
+  gpu_type_id?: string
+  gpu_tier?: TrainingTier
+  min_gpu_memory_gib?: number
+  environment?: string
+  launcher?: TrainingLauncher
+}
+
+export interface TrainingProfile {
+  gpu_type_id: string
+  gpu_tier: TrainingTier
+  product: string
+  nominal_memory_gib: number
+  visible_memory_mib: number
+  max_cards: number
+  compute_capability: string
+  environment: string
+  image_digest: string
+  python: string
+  pytorch: string
+  cuda: string
+  cudnn: string
+}
+
+export interface TrainingOption extends TrainingProfile {
+  total: number | null
+  available: number | null
+  max_free_on_node: number | null
+}
+
+export interface Placement extends TrainingProfile {
+  node: string
+  driver: string
+  driver_cuda: string
+  observed_at: string
+  confirmed: boolean
+}
+
 export interface TrainingCapabilities {
+  profiles?: TrainingOption[]
+  launchers?: TrainingLauncher[]
   enabled: boolean
   exchange?: boolean
   gpu_type: string
@@ -7,7 +51,7 @@ export interface TrainingCapabilities {
   max_active: number
 }
 
-export interface TrainingSpec {
+export interface TrainingSpec extends HardwareRequest {
   project: string
   project_source?: 'exchange'
   script: string
@@ -26,6 +70,7 @@ export type TrainingStatus = 'submitted' | 'preparing' | 'queued' | 'starting' |
 export interface TrainingJob {
   id: string
   spec: TrainingSpec
+  placement?: Placement
   status: TrainingStatus
   reason?: string
   output: string
@@ -57,6 +102,8 @@ export const trainingStatus: Record<TrainingStatus, string> = {
 
 const reasons: Record<string, string> = {
   waiting_for_quota: '正在等待 CPU、内存或 GPU 额度释放。可以先停止不用的工作区。',
+  waiting_for_node: '正在等同一台机器腾出所需的显卡、CPU 和内存。排队期间不占卡。',
+  gpu_mismatch: '机器上的显卡与任务配置不符，本次未启动训练。请联系管理员核对节点。',
   waiting_for_gpu: '正在等待空闲显卡，暂不占用资源。',
   script_missing: '找不到入口脚本，请检查项目目录和脚本名称。',
   directory_missing: '找不到目录，请检查项目和数据分别选在哪个盘、路径是否正确。',

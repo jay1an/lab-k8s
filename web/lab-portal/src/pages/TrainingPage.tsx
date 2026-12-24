@@ -15,6 +15,7 @@ import { displayProject, draftFor, initialDraft, prefilled, showCommand, showScr
 import { useTrackJob } from '../portal/TrainingProgress'
 import { TaskBell } from '../components/TaskAlerts'
 import { trainingCapacity } from '../lib/trainingCapacity'
+import { jobGPU } from '../lib/trainingHardware'
 import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
 import { Alert, EmptyState, ErrorState, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
@@ -77,7 +78,7 @@ function TaskList() {
   const visible = jobs.filter(j => {
     if (filter !== 'all' && !(filter === 'active' ? isRunningJob(j)
       : filter === 'failed' ? ['failed', 'timed_out'].includes(j.status) : j.status === filter)) return false
-    return !query || [displayProject(j.spec), showCommand(j.spec)].some(v => v.toLocaleLowerCase().includes(query))
+    return !query || [displayProject(j.spec), showCommand(j.spec), jobGPU(j), j.placement?.node ?? ''].some(v => v.toLocaleLowerCase().includes(query))
   })
   const clear = () => { setFilter('all'); setSearch('') }
   return (
@@ -108,7 +109,8 @@ function TaskList() {
         {visible.length ? <>
           <div className="task-line task-legend" aria-hidden="true"><span>项目与脚本</span><span>状态</span><span>提交时间</span><span>运行时长</span><span /></div>
           {visible.map(job => <Link className="task-line" key={job.id} to={base + '/' + job.id}>
-            <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showScript(job.spec)}</span></span>
+            <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showScript(job.spec)}</span>
+              {(job.spec.gpu_count ?? 1) > 1 && <small>{jobGPU(job)} · {job.spec.launcher === 'torchrun' ? 'DDP' : 'Python'}</small>}</span>
             <span><Status job={job} /></span>
             <time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time>
             <span className="task-time">{duration(job)}</span>
@@ -204,7 +206,9 @@ function TaskDetail({ id }: { id: string }) {
     <section className="task-sheet task-info">
       <div className="task-command"><code>{showCommand(spec)}</code><CopyButton label="复制命令" value={showCommand(spec)} /></div>
       <dl>
-        <div><dt>训练环境</dt><dd>PyTorch · T4 × 1</dd></div>
+        <div><dt>显卡</dt><dd>{jobGPU(job)}</dd></div>
+        <div><dt>启动方式</dt><dd>{spec.launcher === 'torchrun' ? 'torchrun · DDP' : 'Python'}</dd></div>
+        {job.placement && <div><dt>{job.placement.confirmed ? '运行节点' : '计划节点'}</dt><dd>{job.placement.node}</dd></div>}
         <div><dt>资源</dt><dd>{spec.cpu} 核 · {spec.memory_gib} GiB</dd></div>
         <div><dt>提交时间</dt><dd>{formatDateTime(job.created_at)}</dd></div>
         <div><dt>运行时长</dt><dd>{duration(job)}</dd></div>
@@ -212,6 +216,13 @@ function TaskDetail({ id }: { id: string }) {
         {spec.input ? <div><dt>只读输入</dt><dd>{spec.input_source === 'exchange' ? '/exchange/' : '~/'}{spec.input}</dd></div> : null}
         {job.exit_code !== undefined ? <div><dt>退出码</dt><dd>{job.exit_code}</dd></div> : null}
       </dl>
+      {job.placement && <div className="task-runtime" aria-label="训练环境">
+        <strong>PyTorch {job.placement.pytorch}</strong>
+        <span>CUDA {job.placement.cuda}</span><span>cuDNN {job.placement.cudnn}</span>
+        <span>Python {job.placement.python}</span>
+        <span>驱动 {job.placement.driver}</span><span>算力 {job.placement.compute_capability}</span>
+        <CopyButton label="复制镜像摘要" value={job.placement.image_digest} />
+      </div>}
     </section>
     <Logs job={job} />
     {canViewOutput && !item.error ? <TrainingOutput id={id} finished={!active} /> : null}

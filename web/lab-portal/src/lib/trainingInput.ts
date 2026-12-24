@@ -1,8 +1,9 @@
-import type { TrainingSpec } from '../api/training'
+import type { HardwareRequest, TrainingSpec } from '../api/training'
+import { preferences } from './trainingHardware'
 
 export type TrainingDrive = 'home' | 'exchange'
 
-export interface TrainingDraft {
+export interface TrainingDraft extends HardwareRequest {
   project: string
   projectBase: TrainingDrive
   command: string
@@ -22,6 +23,20 @@ export const initialDraft: TrainingDraft = {
 const bytes = (s: string) => new TextEncoder().encode(s).length
 const sensitive = /(?:^|[-_.])(?:password|passwd|token|secret|api[-_]?key|access[-_]?key|private[-_]?key)(?:$|[=:])/i
 const controls = /\p{Cc}/u
+
+// The command copied from a DDP result can be pasted back into the form.
+// Convert only the supported local launcher to visible fields. Other torchrun
+// options (node lists, rendezvous, etc.) are never forwarded to the launcher.
+export function distributedCommand(command: string) {
+  const match = /^ *torchrun +--(?:nproc-per-node|nproc_per_node)(?:=| +)([2-8]) +(.+)$/u.exec(command)
+  if (!match || controls.test(command)) return
+  try {
+    const [entry] = literalArgs(match[2])
+    if (match[2].trimStart().startsWith('-') || /^(?:python|python3) +/.test(match[2].trimStart())) return
+    relative(entry, '脚本')
+  } catch { return }
+  return { command: match[2], gpu_count: Number(match[1]), launcher: 'torchrun' as const }
+}
 
 // Split literal argv. No interpolation, executable lookup or shell expansion.
 export function literalArgs(command: string): string[] {
@@ -125,7 +140,7 @@ export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
     if (!Number.isInteger(value) || value < min || value > max) throw Error(label + '应在 ' + min + ' 到 ' + max + ' 之间。')
   }
   return {
-    project, script: entry, args,
+    ...preferences(d), project, script: entry, args,
     ...(d.projectBase === 'exchange' ? { project_source: 'exchange' } : {}),
     ...(input ? { input } : {}),
     ...(input && drive === 'exchange' ? { input_source: 'exchange' } : {}),
@@ -137,15 +152,18 @@ export function showScript(spec: Pick<TrainingSpec, 'script' | 'args'>): string 
   return [spec.script, ...(spec.args ?? [])].map(s => /^[\p{L}\p{N}._=:+/@-]+$/u.test(s) ? s : JSON.stringify(s)).join(' ')
 }
 
-export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args'>): string {
-  return 'python ' + showScript(spec)
+export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args' | 'launcher' | 'gpu_count'>): string {
+  const prefix = spec.launcher === 'torchrun' ? 'torchrun --nproc-per-node=' + spec.gpu_count + ' ' : 'python '
+  return prefix + showScript(spec)
 }
 
 export function draftFor(spec: TrainingSpec): TrainingDraft {
   const input = spec.input ?? ''
   const nested = spec.project_source === spec.input_source && input.startsWith(spec.project + '/') && input.length > spec.project.length + 1
   return {
-    project: spec.project, projectBase: spec.project_source ?? 'home', command: showCommand(spec), requirements: !!spec.requirements,
+    ...preferences(spec),
+    project: spec.project, projectBase: spec.project_source ?? 'home',
+    command: spec.launcher === 'torchrun' ? showScript(spec) : showCommand(spec), requirements: !!spec.requirements,
     inputBase: nested ? 'project' : spec.input_source ?? 'home', input: nested ? input.slice(spec.project.length + 1) : input,
     minutes: spec.minutes, cpu: spec.cpu, memory_gib: spec.memory_gib,
   }

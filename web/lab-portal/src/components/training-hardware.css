@@ -1,0 +1,85 @@
+.task-gpu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.task-gpu-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(112px, .7fr);
+  gap: 14px;
+}
+.task-gpu .field select { min-width: 0; width: 100%; min-height: 42px; text-overflow: ellipsis; }
+.task-count { display: flex; flex-direction: column; justify-content: space-between; }
+.task-count > div {
+  display: flex;
+  min-height: 42px;
+  padding: 3px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.task-count button {
+  flex: 1;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 550;
+  color: var(--secondary);
+  background: transparent;
+}
+.task-count button:hover { background: var(--surface-hover); }
+.task-count button[aria-pressed=true] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-weak);
+}
+.task-environment, .task-multi { display: grid; gap: 6px; min-width: 0; }
+.task-environment { padding: 12px 14px; border-radius: 10px; background: var(--surface-soft); }
+.task-env-line {
+  display: flex;
+  gap: 4px 10px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.task-env-line strong, .task-ddp-download { display: inline-flex; align-items: center; gap: 6px; }
+.task-ddp-download { white-space: nowrap; font-size: 13px; font-weight: 550; }
+.task-env-line strong { color: var(--text); font-weight: 600; font-size: 14px; }
+.task-env-line svg, .task-ddp-download svg { width: 16px; height: 16px; }
+.task-env-line .task-ready { color: var(--ok); }
+.task-gpu .task-vram {
+  width: auto;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+}
+.task-multi { margin-top: 2px; }
+.task-gpu-choice + .task-multi { margin-top: 5px; }
+.task-info dd { overflow-wrap: anywhere; }
+.task-info .task-runtime {
+  display: flex;
+  gap: 5px 14px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 14px;
+  font-size: 13px;
+  color: var(--secondary);
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 400px) {
+  .task-gpu-choice { grid-template-columns: minmax(0, 1fr); }
+  .task-count { gap: 6px; }
+}

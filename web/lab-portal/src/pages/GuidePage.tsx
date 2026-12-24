@@ -8,6 +8,7 @@ import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import exampleScript from '../examples/train.py?raw'
+import { DDPDownload } from '../components/TrainingHardware'
 import './overview.css'
 import './guide.css'
 
@@ -97,6 +98,16 @@ export function GuidePage() {
           {access?.models && <>模型保存在 <code>/models</code>。</>}</p>}
       </Question>
       {!showTraining && tutorial}
+      {training.enabled && training.launchers?.includes('torchrun') && <Question title="用两张显卡训练" icon={Gpu}>
+        <p>可直接从网盘提交。把示例放进一个空文件夹，<Link to="/training/new">新建 GPU 任务</Link>时选择该文件夹。</p>
+        <DDPDownload />
+        <ol>
+          <li>运行命令填 <code>train_ddp.py</code>，显卡数量选 2 张。</li>
+          <li>启动方式选 torchrun。两张卡在同一台机器上，每张卡运行一个进程。</li>
+          <li>日志出现两个进程后，检查误差是否下降。模型只由主进程写入 <code>outputs/</code>。</li>
+        </ol>
+        <p>自己的代码如果已经管理多张卡，选 Python。每张卡有独立的显存。</p>
+      </Question>}
       {training.enabled && <Question title="训练自己的项目" icon={FolderOpen}>
         <p>额外依赖写入 <code>requirements.txt</code>，提交时勾选安装依赖。请勿在命令中填写密码或密钥。</p>
         <p>数据在项目的 <code>data</code> 里时，选“项目内”并填 <code>data</code>。脚本可沿用原相对路径，数据只读且无需复制。</p>

@@ -1,6 +1,6 @@
 import { trainingID } from '../api/training'
 import { cloudFolderPickerUrl } from './cloudDrive'
-import { exchangePath, literalArgs, showCommand } from './trainingInput'
+import { exchangePath, literalArgs, showCommand, showScript } from './trainingInput'
 import type { TrainingDraft } from './trainingInput'
 
 export type PickPurpose = 'project' | 'input'
@@ -100,7 +100,8 @@ export function folderChanges(draft: TrainingDraft, folder: Folder): Partial<Tra
   const changes: Partial<TrainingDraft> = { projectBase: 'exchange', project: folder.path }
   if (folder.script) {
     const args = draft.command.trim() ? literalArgs(draft.command).slice(1) : []
-    changes.command = showCommand({ script: folder.script, args })
+    const format = draft.launcher === 'torchrun' ? showScript : showCommand
+    changes.command = format({ script: folder.script, args })
   }
   return changes
 }

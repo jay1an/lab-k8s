@@ -306,10 +306,19 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
       node.gpu_devices.some(device => device.utilization_percent == null)) return '待采集'
     return node.gpu_devices.map(device => device.utilization_percent + '%').join(' · ')
   }
+  const values = telemetry === 'fresh' && node.gpu_devices_complete ? node.gpu_devices.map(d => d.details) : []
+  const driver = values[0]
+  const uniform = driver?.driver && values.every(d => d?.driver === driver.driver && d?.driver_cuda === driver.driver_cuda)
   const byResource = hasGpu ? metrics : metrics.slice(1)
   return <article className="node-card desk-panel machine" aria-label={node.name}>
     <header><h3>{node.name}</h3><span className={ready ? 'machine-ok' : 'machine-warn'}>{status}</span></header>
     <small>{[node.role === 'other' && note ? null : roleZh(node.role), current && note].filter(Boolean).join(' · ')}</small>
+    {hasGpu && uniform && <div className="machine-driver">
+      <span>驱动 {driver.driver}</span>
+      {driver.driver_cuda && <span>支持至 CUDA {driver.driver_cuda}</span>}
+      {driver.compute_capability && values.every(d => d?.compute_capability === driver.compute_capability) &&
+        <span>算力 {driver.compute_capability}</span>}
+    </div>}
     <div className="machine-grid">
       <div className="machine-line machine-labels"><span>资源</span><span>调度分配 / 上限</span><span>实测用量</span></div>
       {byResource.map(({key,label,format})=>{
@@ -350,6 +359,7 @@ function DeviceList({node,known,allocation,telemetry}:{node:ResourceNode;known:b
     {!node.gpu_devices.length && <span>{copy.resources.gpuUnknown}</span>}
     {node.gpu_devices.map(device=>{
       const allocated=allocation ? device.allocation : 'unknown'
+      const details = telemetry === 'fresh' && known ? device.details : undefined
       return <div key={device.index} className="machine-device">
         <div className="machine-ident">
           <b>#{device.index}</b><strong>{known && device.model ? device.model : '未知'}</strong>
@@ -364,6 +374,11 @@ function DeviceList({node,known,allocation,telemetry}:{node:ResourceNode;known:b
           <span>显存 {formatBytes(telemetry === 'fresh' ? device.memory_used_bytes : null)} / {formatBytes(known ? device.memory_total_bytes : null)}</span>
           <span>利用率 {telemetry === 'fresh' && device.utilization_percent != null ? device.utilization_percent + '%' : '未知'}</span>
         </div>
+        {details && (details.temperature_c != null || details.power_w != null) && <div className="machine-telemetry">
+          {details.temperature_c != null && <span>温度 {details.temperature_c} °C</span>}
+          {details.power_w != null && <span>功耗 {Math.round(details.power_w)} W
+            {details.power_limit_w != null && ' / ' + Math.round(details.power_limit_w) + ' W'}</span>}
+        </div>}
         <Bar label={'GPU ' + device.index + ' 显存'} max={known ? device.memory_total_bytes : null}
           value={telemetry === 'fresh' ? device.memory_used_bytes : null} />
       </div>

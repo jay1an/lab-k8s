@@ -102,7 +102,8 @@ export function TrainingFiles({ draft, update, pending, exchange, owner, user }:
 
   return <>
     {field('project')}
-    <Field label="运行命令" hint="在项目副本中运行，原文件保留。">
+    <Field label="运行命令" hint={draft.launcher === 'torchrun'
+      ? '系统会用 torchrun 启动这个脚本。' : '在项目副本中运行，原文件保留。'}>
       <input className="task-code" aria-label="运行命令" value={draft.command}
         onChange={e => { setProblem(''); update({ command: e.target.value }) }}
         placeholder="python train.py --epochs 20" spellCheck={false} autoComplete="off" required disabled={pending} />
