@@ -16,6 +16,14 @@
 
 Headscale 管理设备和路由。Tailscale 会优先尝试直连，连不上时才可能由 DERP 中继。不能用所有人的总传输量估算 VPS 带宽，也不能假设中继成本为零。是否值得保留现有中继，应结合实际中继流量和账单判断。参见 [Tailscale 传输路径](https://tailscale.com/docs/concepts/traffic-routing-through-tailscale)和 [Headscale 中继说明](https://headscale.net/development/ref/derp/)。
 
+## 学生使用自己的 Tailscale 账号
+
+如果目标是免去学生对实验室 VPS 和 Headscale 的依赖，可以把个人远程连接作为选项。学生的电脑和工作区加入同一个个人网络，使用 Tailscale 官方协调服务，优先直连，必要时通过官方 DERP 中继。前提是两端都没有另外借道实验室 VPN。此时实验室 VPS 无需转发这些连接，但学生在校外从工作区下载 10 GiB 内容，实验室仍要向外发送约 10 GiB 数据，另有协议开销。官方中继的吞吐和延迟也需要实测。见 [Tailscale 连接类型](https://tailscale.com/docs/reference/connection-types)。
+
+12 月 24 日核对三个已开通包源的工作区网络范围，现有规则只允许指定内部目的地，尚未放行到官方协调服务及中继的直接连接。[用户态模式](https://tailscale.com/docs/concepts/userspace-networking)解决容器没有 TUN 设备的问题，仍需满足[外连要求](https://tailscale.com/docs/reference/faq/firewall-ports)。未改动现网规则，也未用学生账号测试。
+
+若安排试点，应保留独立的工作区启停入口，限制个人连接只能访问本人的工作区服务，核对离组后的撤权和工作区重建后的行为。如果还要保护实验室出口，应在工作区出口做流量控制，仅限制门户带宽无法覆盖个人直连。网页终端、VS Code 和 Jupyter 仍需单独验证浏览器访问。
+
 ## 只映射门户有什么影响
 
 门户和 Coder 共享 `coder.lab.apple1ab.site`，统一登录还会跳转到 `idp.lab.apple1ab.site`。网盘独立使用 `cloud.lab.apple1ab.site`。使用独立应用子域名时，还要让客户端能够解析并验证 `*.apps.lab.apple1ab.site`。只发布门户首页，不能完成整条登录和开发流程。参见 [Coder 网络要求](https://coder.com/docs/admin/networking)和[应用子域名](https://coder.com/docs/admin/networking/wildcard-access-url)。
