@@ -104,6 +104,8 @@ class Checks:
             self.run('http', [*PYTHON, HERE / 'r5-cross-service.py', '--portal-tests', *browser])
         elif group in ('policy', 'runtime', 'resources'):
             self.go(group)
+            if group == 'runtime':
+                self.run('training-runner', [*PYTHON, HERE / 'r58/runner_test.py'])
         elif group == 'student':
             self.unit('environment', ROOT / 'deploy/workspace-images/student-env/tests')
             race = ['--race'] if self.options.race else []

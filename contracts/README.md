@@ -3,6 +3,7 @@
 | 用途 | 入口 |
 | --- | --- |
 | 门户公开接口、资源和连接 | [公开接口](portal-public.v1.1.openapi.yaml) · [资源与连接](portal-resources-access.v1.2.openapi.json) |
+| 独立 GPU 任务 | [训练硬件、驱动观测与调度](training-hardware.md) |
 | 平台内部请求与响应 | [内部接口](lab-platform.v1.1.openapi.yaml) · [语义约定](lab-platform.v1.1-semantics.md) |
 | 工作区观测、存储回执 | [Runtime](runtime-evidence.v1.1.schema.json) · [Storage](storage-wire.v1.1.schema.json) |
 

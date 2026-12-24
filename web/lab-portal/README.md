@@ -17,6 +17,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 场景 | 从页面跟到请求 |
 | --- | --- |
 | 登录、导航、账号变化 | [启动](src/main.tsx) → [路由](src/App.tsx) → [页面框架](src/components/AppShell.tsx) · [会话和数据](src/portal/PortalProvider.tsx) |
+| 双卡训练和运行环境 | [选卡](src/components/TrainingHardware.tsx) · [兼容性和余量](src/lib/trainingHardware.ts) · [示例](src/examples/train_ddp.py) · [硬件契约](../../contracts/training-hardware.md) · [交互回归](src/tests/r72-hardware.test.tsx) |
 | 第一次跑单卡训练 | [指南](src/pages/GuidePage.tsx)按需载入 [train.py](src/examples/train.py)，复制与下载共用同一份源文件。网盘方式还会核对任务和存储两处授权。见[浏览器下载检查](../../scripts/review/r71/guide.cjs) |
 | 学生等开通、管理员开通 | [概览](src/pages/OverviewPage.tsx) · [开通面板](src/pages/admin/StudentSetupPanel.tsx) → [开通接口](src/api/studentSetup.ts) |
 | 选择工作区环境 | [新建](src/pages/WorkspaceCreatePage.tsx) → [环境目录和链接](src/lib/workspace_catalog.ts) · [默认、手选与失效处理](src/lib/workspace_selection.ts) |

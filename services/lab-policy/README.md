@@ -16,6 +16,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 新生首次开通 | [HTTP](internal/httpapi/enrollment.go) → [资格、档位和事务](internal/store/enrollment.go) → [存储任务](internal/store/storage_tasks.go) → [个人盘初始化](internal/store/home_init.go) |
 | 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |
 | 工作区已经停止，额度还没回来 | [工作区证据](internal/store/evidence.go) · [控制器操作](internal/store/runtime_ops.go) · [停止](internal/store/stop.go) |
+| GPU 任务选卡与记录 | [硬件契约](../../contracts/training-hardware.md) · [训练配置](internal/model/training_hardware.go) · [节点匹配](internal/store/training_nodes.go) · [计算额外卡数](internal/store/extra_cards.go) |
 | GPU 任务还在排队或未释放 | [请求](internal/httpapi/training.go) → [训练计划](internal/store/training.go) → [调度、复核和回报](internal/store/training_dispatch.go) |
 | 从网盘选项目、收回实验盘权限 | [存储可见性](internal/httpapi/storage_access.go) · [交换盘](internal/store/exchange.go) · [训练目录绑定](internal/store/training_exchange.go) |
 | 读取 Coder 数据和连接入口 | [Coder 客户端](internal/coder/) · [工作区读取](internal/coderaccess/) · [资源服务](internal/resources/) |

@@ -20,7 +20,7 @@ python3 -IBu scripts/review/check.py --only ops
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
 | `student` | 工作区命令、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
 | `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
-| `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet` | Go |
+| `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go 和 Python |
 | `storage` | 存储执行器和模拟后端 | Python |
 | `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python |
 
@@ -96,5 +96,14 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 - 找不到 PHP 时，设置 `LAB_TEST_PHP` 指向本机可执行文件。缺浏览器依赖时安装本页第二个 npm 项目，已有离线依赖也可用 `LAB_BROWSER_DEPS` 指向包含 `node_modules` 的目录。
 - 模块缺失时，检查本机 Go 版本、模块缓存和 `go.sum`。入口优先使用仓库外层 `tools` 中已有的 Go 和 Node.js，找不到时使用系统路径。
 - 临时目录禁止执行、端口被占或磁盘满会影响本地验证。排查运行日志，勿切向正式数据库或使用 root 启动测试。
+
+## 真机训练验收
+
+以下步骤会在正式集群消耗资源。先确认所需显卡空闲。日常回归用上面的本地命令即可。
+
+- [实机双卡测试](r72/ddp_probe.py)读取已提交的学生示例和运行器，依次在两台节点创建与外部隔离的临时 Pod，检查两个进程、梯度同步、CPU 加载和退出释放。
+- [单账号试点](r68/accept.py)使用指定的 QA 账号、已开通的交换目录和活动 CPU 模板。`--exchange` 测单卡，`--ddp` 测双卡。依次执行 `prepare` 和 `run`，两次使用同一选项。该流程会创建临时网盘项目、申请并审批短期额度、实际提交训练、撤销授权，用临时 CPU 工作区读回结果并清理。
+- 如果中断，用同一选项运行 `status` 核对当前状态。已提交任务时用 `finish` 接续观察和回收。保留原试点回执，不要重建同名项目或重复审批。只在上一次全部清理后开始下一次。
+- [正式页面检查](r72/portal.cjs)中的 `ddpform` 和 `ddpresult` 只读。前者检查选卡和下载，后者从已结束的试点回执中定位本人的任务，再核对实际运行信息、重跑参数和粘贴命令。后者要求控制机上保留完整回执。
 
 [早期验收说明](README-R2-R8.md)仅供追溯。`r71/student_home.py --trial`、`r68/accept.py` 和真实站点浏览器脚本会接触集群或验收账号，均不属于 `check.py` 的本地流程。

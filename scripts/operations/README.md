@@ -29,7 +29,8 @@
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
 | --- | --- | --- |
-| 后端 | [backend.py](r71/backend.py) `verify workspace` | `check 目标` → `stage 目标` → `release 目标`。一次变一个组件或开关。`paused` 暂停新开通，`workspace` 恢复接收。回到 `daily` 会退到前一控制器 |
+| 后端 | [backend.py](r71/backend.py) `verify gpu` | `check 目标` → `stage 目标` → `release 目标`。每次只变一个组件或开关。`gpu-paused` 仅暂停新生开通，`gpu` 恢复接收 |
+| GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | 逐台核对两个采集器，再核对 Resources。仅在选卡功能停用且确认回退目标后使用 `check-restore` 和 `restore` |
 | 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |
 | 工作区模板 | [workspaces.py](r71/workspaces.py) `verify` | 核对 CPU、编辑器、GPU 三次试点的现有回执。`stage` 创建未激活版本，`test` 会实际创建验收工作区 |
 | 环境目录 | [catalog_release.py](r71/catalog_release.py) `verify` | 校验固定目录、模板登记、账号范围和运行工作区。`prepare` 用于旧模板仍活跃的发布前阶段。回退目录前必须先暂停新生开通 |
@@ -38,9 +39,19 @@
 
 发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。锁被占用时先确认已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
 
+### 选卡的发布与回退顺序
+
+先核对采集器和 Resources，再从 `workspace` 经 `gpu-runtime`、`gpu-api` 到 `gpu`，最后发布门户。每步只允许切到[相邻状态](r71/versions.py)。版本预检需要当前控制机的实际状态，不能拿旧回执替代。
+
+回退时先预检并回退门户。确认新旧页面均无提交中的任务，等训练任务清空，执行 `python3 -IBu scripts/operations/r71/backend.py check gpu-api`。实际切回 `gpu-api` 会关闭新请求的选卡能力，保留新版二进制及历史记录。若确需回退二进制，再从 `gpu-api` 依次退到 `gpu-runtime` 和 `workspace`。保留数据库新增的列和历史。切换后核对已运行的工作区、账号额度和有效任务。采集器可保持升级状态。
+
 ## 学生训练示例
 
-日常门户验证只从浏览器下载 [train.py](../../web/lab-portal/src/examples/train.py)，比对固定版本，未提交 GPU 任务。只有改过脚本或训练镜像、需要真机复验时，才在有授权的控制机单独执行 `python3 -IBu scripts/review/r58/gpu_trial.py --student-example`。这会用一个临时命名空间和一张空闲 T4。脚本读取当前 Git 提交的样例，检查工作树副本与提交一致，不挂学生卷。核对误差下降、CPU 上加载权重、用卡归零和临时资源清理。保留日志中的示例摘要，与门户浏览器下载记录比对。`--verify` 是旧版多场景测试，包含超时和内存不足用例。
+日常门户验证从浏览器下载 [train.py](../../web/lab-portal/src/examples/train.py) 和 [train_ddp.py](../../web/lab-portal/src/examples/train_ddp.py)，与固定提交逐字节比对，不提交 GPU 任务。
+
+[双卡实机验证](../review/r72/ddp_probe.py) 用 `--verify` 在两台机器依次检查隔离 Pod 的 CUDA 库、驱动、两个进程、模型及退出。要验证真实申请、网盘和回收，见[验收账号流程](../review/README.md)。这些操作实际使用 GPU。
+
+只有改过脚本或训练镜像、需要真机复验时，才在有授权的控制机单独执行 `python3 -IBu scripts/review/r58/gpu_trial.py --student-example`。这会用一个临时命名空间和一张空闲 T4。脚本读取当前 Git 提交的样例，检查工作树副本与提交一致，不挂学生卷。核对误差下降、CPU 上加载权重、用卡归零和临时资源清理。保留日志中的示例摘要，与门户浏览器下载记录比对。`--verify` 是旧版多场景测试，包含超时和内存不足用例。
 
 ### 论文应用的版本顺序
 
@@ -60,6 +71,6 @@
 
 - [平台三库与 etcd](platform-backup/README.md) · [控制节点迁移](../../docs/reports/CONTROL-02-STAGE.md) · [网关与 Tailscale](../../docs/reports/CONTROL-02-EDGE.md)
 - [工作区读取凭据续期](../../docs/reports/CODER-READ-RENEW.md) · [个人盘](../../docs/reports/COORDINATOR-R49-HOME.md) · [交换盘与停用流程](../../docs/reports/COORDINATOR-R50-LIFECYCLE.md)
-- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R71-REVIEW.md)
+- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R72-REVIEW.md)
 
 早期 `control02/` 是迁移记录。旧 Docker 容器和迁移前的 Nextcloud 脚本不能作为生产重启入口。R57 的[临时维护会话](../../docs/reports/COORDINATOR-R57-MAINTENANCE.md)已经结束。

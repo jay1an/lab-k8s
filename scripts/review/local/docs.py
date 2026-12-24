@@ -12,7 +12,7 @@ GUIDES = (
     'docs/operations/HANDOVER.md', 'docs/operations/RUNBOOK.md',
     'scripts/operations/README.md', 'scripts/review/README.md',
     'web/lab-portal/README.md', 'services/lab-policy/README.md', 'services/lab-runtime/README.md',
-    'contracts/README.md', 'services/lab-storage/README.md',
+    'contracts/README.md', 'contracts/training-hardware.md', 'services/lab-storage/README.md',
     'deploy/coder-candidate/r45/thesis/lab_papers/README.md',
 )
 LINK = re.compile(r'\[[^\]\n]+\]\(([^()\s]+)\)')
@@ -44,6 +44,7 @@ def main():
     report = reports[0].read_text()
     for expected in (pins['portal']['release'], pins['catalog'], pins['policy']['digest'][:12],
                      pins['runtime']['digest'][:12], *pins['templates'].values(),
+                     pins['gpu_telemetry']['collector'][:12], pins['gpu_telemetry']['reader'][:12],
                      *(revision[:8] for revision in pins['cloud_apps'].values())):
         if expected not in report:
             raise ValueError(f'Update {reports[0].name} for the release pin {expected}')

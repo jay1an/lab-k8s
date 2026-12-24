@@ -38,9 +38,11 @@
 
 ### 从网盘选项目到取回结果
 
-[目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人“我的实验文件”返回选择。门户提交相对路径和来源，Policy 在提交和调度时核对账号、授权、交换卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)创建单卡 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`，运行日志在同级的 `console.log`。
+[目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人“我的实验文件”返回选择。门户提交相对路径和来源，Policy 在提交和调度时核对账号、授权、交换卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)按所选张数创建单机 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`，运行日志在同级的 `console.log`。
 
 大数据目录以只读方式挂载，训练无需保留 CPU 工作区。代码副本与输入数据分开处理。独立任务和交互式 GPU 工作区共用容量。卡已分配但暂时没在计算时仍计占用。平台在任务终止且确认资源释放后归还额度。
+
+选卡的约束、API 和扩容步骤见[训练硬件契约](../../contracts/training-hardware.md)。查双卡任务时先看同机可用量、CPU 和内存，再看 [Policy 调度](../../services/lab-policy/internal/store/training_nodes.go)、[Runtime 校验](../../services/lab-runtime/internal/training/hardware.go)及[启动器](../../services/lab-runtime/internal/training/runner.py)。训练环境取决于任务镜像，节点上的驱动只说明兼容范围。
 
 ### 分清学生文件的保存位置
 
@@ -61,4 +63,4 @@
 - 交接代码时说明涉及的组件、数据格式、所需权限、验证范围、恢复方式以及哪些步骤只在隔离环境执行过。提交与上线分开记录。
 - 正式运维需要另一套准备。Git 不包含用户资料、凭据、恢复口令、离线镜像、历史发布目录或 `target/` 下的试点回执。缺少这些材料时先在原控制机核对保管位置，不能伪造回执、重复开通或重跑历史迁移。
 
-[运维工具索引](../../scripts/operations/README.md) · [本次验收](../reports/COORDINATOR-R71-REVIEW.md) · [架构决策](../coordination/ADR-002-OFFICIAL-CODER.md)
+[运维工具索引](../../scripts/operations/README.md) · [本次验收](../reports/COORDINATOR-R72-REVIEW.md) · [架构决策](../coordination/ADR-002-OFFICIAL-CODER.md)
