@@ -1,6 +1,7 @@
 package exchange
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -45,6 +46,8 @@ type AuthManager struct {
 	path     string
 	identity string
 	mu       sync.Mutex
+	lastRaw  []byte
+	last     AuthConfig
 }
 
 func NewAuthManager(path string) (*AuthManager, error) {
@@ -63,12 +66,16 @@ func NewAuthManager(path string) (*AuthManager, error) {
 }
 
 func LoadAuthConfig(path string) (AuthConfig, error) {
-	var cfg AuthConfig
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return cfg, fmt.Errorf("%w: %v", ErrAuthUnavailable, err)
+		return AuthConfig{}, fmt.Errorf("%w: %v", ErrAuthUnavailable, err)
 	}
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	return parseAuth(raw)
+}
+
+func parseAuth(raw []byte) (AuthConfig, error) {
+	var cfg AuthConfig
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("%w: %v", ErrAuthInvalid, err)
@@ -107,7 +114,23 @@ func (m *AuthManager) Path() string { return m.path }
 // StartupConfig requires an explicitly enabled credential. The service refuses
 // to bind a listener when the exchange is disabled.
 func (m *AuthManager) StartupConfig() (AuthConfig, error) {
-	cfg, err := LoadAuthConfig(m.path)
+	return m.Current()
+}
+
+// Read fresh bytes at each check, including individual upload reads and
+// writes. Reuse parsing only when the entire validated document is unchanged.
+// A missing or malformed file must fail even if an earlier check succeeded.
+func (m *AuthManager) boundConfig() (AuthConfig, error) {
+	raw, err := os.ReadFile(m.path)
+	if err != nil {
+		return AuthConfig{}, fmt.Errorf("%w: %v", ErrAuthUnavailable, err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lastRaw != nil && bytes.Equal(raw, m.lastRaw) {
+		return m.last, nil
+	}
+	cfg, err := parseAuth(raw)
 	if err != nil {
 		return cfg, err
 	}
@@ -117,22 +140,14 @@ func (m *AuthManager) StartupConfig() (AuthConfig, error) {
 	if cfg.NCUID+"\x00"+cfg.StorageID != m.identity {
 		return cfg, fmt.Errorf("%w: immutable identity changed", ErrAuthInvalid)
 	}
-	if !cfg.Enabled {
-		return cfg, ErrAuthDisabled
-	}
+	m.lastRaw, m.last = raw, cfg
 	return cfg, nil
 }
 
 func (m *AuthManager) Current() (AuthConfig, error) {
-	cfg, err := LoadAuthConfig(m.path)
+	cfg, err := m.boundConfig()
 	if err != nil {
 		return cfg, err
-	}
-	if err := cfg.Validate(); err != nil {
-		return cfg, err
-	}
-	if cfg.NCUID+"\x00"+cfg.StorageID != m.identity {
-		return cfg, fmt.Errorf("%w: immutable identity changed", ErrAuthInvalid)
 	}
 	if !cfg.Enabled {
 		return cfg, ErrAuthDisabled
@@ -145,17 +160,8 @@ func (m *AuthManager) Current() (AuthConfig, error) {
 // disabled document, so a revocation can keep the Pod routable while the
 // caller observes old credentials being rejected and removes the Cloud mount.
 func (m *AuthManager) Ready() error {
-	cfg, err := LoadAuthConfig(m.path)
-	if err != nil {
-		return err
-	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	if cfg.NCUID+"\x00"+cfg.StorageID != m.identity {
-		return fmt.Errorf("%w: immutable identity changed", ErrAuthInvalid)
-	}
-	return nil
+	_, err := m.boundConfig()
+	return err
 }
 
 func (m *AuthManager) Verify(username, password string) (AuthConfig, error) {

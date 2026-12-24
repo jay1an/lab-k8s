@@ -361,26 +361,31 @@ func (f *stagedFile) WriteString(s string) (int, error) {
 func (f *stagedFile) ReadFrom(r io.Reader) (int64, error) {
 	buf := make([]byte, 64*1024)
 	var total int64
+	var pending int
 	for {
-		n, readErr := r.Read(buf)
-		if n > 0 {
-			written, writeErr := f.Write(buf[:n])
+		// A TLS record can be smaller than the filesystem write size.
+		// Each read and each actual write still checks the live generation.
+		n, readErr := r.Read(buf[pending:])
+		pending += n
+		if readErr != nil && readErr != io.EOF {
+			f.failed = true
+			f.state.setReadError(readErr)
+			return total, readErr
+		}
+		if pending == len(buf) || (pending > 0 && readErr == io.EOF) {
+			written, writeErr := f.Write(buf[:pending])
 			total += int64(written)
 			if writeErr != nil {
 				return total, writeErr
 			}
-			if written != n {
+			if written != pending {
 				f.failed = true
 				return total, io.ErrShortWrite
 			}
+			pending = 0
 		}
 		if readErr == io.EOF {
 			return total, nil
-		}
-		if readErr != nil {
-			f.failed = true
-			f.state.setReadError(readErr)
-			return total, readErr
 		}
 	}
 }

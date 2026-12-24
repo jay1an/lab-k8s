@@ -73,6 +73,57 @@ func TestAuthVerifyAndGenerationRevocation(t *testing.T) {
 	}
 }
 
+func TestParsedConfigReuseRequiresIdenticalReadableBytes(t *testing.T) {
+	path := writeTestAuth(t, testAuthConfig(true, 1, "first"))
+	manager, err := NewAuthManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !manager.GenerationCurrent(1) || !manager.GenerationCurrent(1) {
+		t.Fatal("initial configuration not active")
+	}
+	// Same file length and modification time are insufficient for reuse.
+	rotated, _ := json.Marshal(testAuthConfig(true, 2, "second"))
+	if int64(len(rotated)) != info.Size() {
+		t.Fatal("fixture size changed")
+	}
+	if err := os.WriteFile(path, rotated, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if manager.GenerationCurrent(1) || !manager.GenerationCurrent(2) {
+		t.Fatal("rotation not observed")
+	}
+	disabled, _ := json.Marshal(testAuthConfig(false, 2, "second"))
+	if err := os.WriteFile(path, disabled, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if manager.GenerationCurrent(2) || manager.Ready() != nil || manager.GenerationCurrent(2) {
+		t.Fatal("disabled service must remain ready but reject uploads")
+	}
+	if err := os.WriteFile(path, rotated, 0600); err != nil || !manager.GenerationCurrent(2) {
+		t.Fatal("could not restore test configuration")
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Current(); !errors.Is(err, ErrAuthInvalid) {
+		t.Fatalf("malformed file: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Current(); !errors.Is(err, ErrAuthUnavailable) {
+		t.Fatalf("missing file: %v", err)
+	}
+}
+
 func TestAuthRequiresStrictBooleansAndKnownFields(t *testing.T) {
 	for name, raw := range map[string]string{
 		"string enabled":    `{"enabled":"true","nc_uid":"nc-1","storage_id":"11111111111111111111111111111111","generation":1,"username":"nc-1","password_sha256":"` + strings.Repeat("a", 64) + `"}`,

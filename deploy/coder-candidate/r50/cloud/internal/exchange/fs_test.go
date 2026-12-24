@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 )
 
 func testFS(t *testing.T) (*SecureFS, string) {
@@ -60,6 +61,46 @@ func TestReadWriteRenameAndDirectory(t *testing.T) {
 	}
 	if _, err := fs.Stat(stateContext("PROPFIND", 0, nil, 1), "/renamed"); err == nil {
 		t.Fatal("removed directory still exists")
+	}
+}
+
+func TestStagedReadFromPreservesTailAndDiscardsReadFailures(t *testing.T) {
+	fs, root := testFS(t)
+	filename := filepath.Join(root, "model.bin")
+	for _, n := range []int{0, 1, 65535, 65536, 65537, 131077} {
+		payload := strings.Repeat("x", n)
+		ctx := stateContext("PUT", int64(n), nil, 1)
+		file, err := fs.OpenFile(ctx, "/model.bin", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Exercise short TLS-like records and a final read returning data + EOF.
+		src := iotest.DataErrReader(iotest.HalfReader(strings.NewReader(payload)))
+		written, err := io.Copy(file, src)
+		if closeErr := file.Close(); err != nil || closeErr != nil || written != int64(n) {
+			t.Fatalf("size %d: written %d, copy %v, close %v", n, written, err, closeErr)
+		}
+		if got, err := os.ReadFile(filename); err != nil || string(got) != payload {
+			t.Fatalf("published content differs for size %d", n)
+		}
+	}
+
+	old, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := fs.OpenFile(stateContext("PUT", -1, nil, 1), "/model.bin", os.O_RDWR|os.O_TRUNC, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := io.MultiReader(strings.NewReader(strings.Repeat("y", 65541)), iotest.ErrReader(io.ErrUnexpectedEOF))
+	// Hide MultiReader.WriteTo so the buffered ReadFrom receives the error.
+	_, err = io.Copy(file, struct{ io.Reader }{stream})
+	if closeErr := file.Close(); !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(closeErr, ErrUploadIncomplete) {
+		t.Fatalf("disconnected upload: copy %v, close %v", err, closeErr)
+	}
+	if got, err := os.ReadFile(filename); err != nil || string(got) != string(old) {
+		t.Fatal("failed upload replaced previous content")
 	}
 }
 
