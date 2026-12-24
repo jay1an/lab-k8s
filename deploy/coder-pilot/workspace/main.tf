@@ -538,15 +538,17 @@ WORKSPACE_MONITOR
     chmod 0755 /tmp/coder-bin/workspace-status.py /tmp/coder-bin/workspace-monitor.py
     cat > /tmp/coder-bin/workspace-status <<'WORKSPACE_STATUS_WRAPPER'
 #!/bin/sh
-if [ -t 1 ]; then
-  exec python3 /tmp/coder-bin/workspace-monitor.py "$@"
+# A notebook kernel can use a pipe or a pseudo-terminal. Preserve plain
+# text for its default view and JSON for the Coder metadata command.
+if [ -t 1 ] || [ -n "$JPY_PARENT_PID$JPY_SESSION_NAME" ]; then
+  exec python3 -IB /tmp/coder-bin/workspace-monitor.py "$@"
 fi
-case " $* " in
-  *" --format "*) exec python3 /tmp/coder-bin/workspace-monitor.py "$@" ;;
-esac
-exec python3 /tmp/coder-bin/workspace-monitor.py --format json "$@"
+exec python3 -IB /tmp/coder-bin/workspace-monitor.py --format json "$@"
 WORKSPACE_STATUS_WRAPPER
     chmod 0755 /tmp/coder-bin/workspace-status
+    if [ ! -e /tmp/coder-bin/workspace-stauts ] && [ ! -L /tmp/coder-bin/workspace-stauts ]; then
+      ln -s workspace-status /tmp/coder-bin/workspace-stauts
+    fi
     python3 - "$HOME" /tmp/coder-bin <<'ENSURE_CLI_PATH' || echo 'workspace CLI PATH profile warning' >&2
 ${file("${path.module}/scripts/ensure_cli_path.py")}
 ENSURE_CLI_PATH
