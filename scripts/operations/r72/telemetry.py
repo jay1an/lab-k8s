@@ -16,18 +16,15 @@ import time
 OPS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(OPS), str(OPS / 'r58')]
 import build
+from r72.hardware import NODES, READER, REVISION, SENSOR
 from release_bundle import Release, context, current, deploy, k, require
 
-REVISION = '84c521e118eff0b11fe42401d5273729faf6ab00'
-SENSOR = '662c44047b127961b8cdfc9d5af93e0ed1fbbdefba62ad8288cd796e391f8830'
-READER = 'b281d8642d1e61b4e1bd30a4f8702bb03b51e7382a6187039c347f5388a4298b'
 OLD = '3e4179f74b17b73731619701cb4204ffccb9db27bf34b209876c2c22bc7b0aa8'
 SENSOR_IMAGE = 'localhost/lab-gpu-collector@sha256:30bc454c8f80093f65cc713dc68cc130ddc74f6b4ea391019552c40ea99c5b1c'
 SHELL_COMPUTE = 'lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed'
 SHELL_CONTROL = 'localhost/lab-policy@sha256:10bc5df1a39b5283cbcda23bb8a6835f08d761384d77b11b489630b4648bfcec'
 RESOURCES = 'lab-resources'
 KEY = 'lab.example/binary-sha256'
-NODES = ('lab-t4-01', 'lab-t4-02')
 
 
 def digest(template):

@@ -168,7 +168,7 @@ async function accept() {
     await form.bringToFront()
     await button(form,'提交任务').waitFor({timeout:32000})
     assert.equal(await projectField.inputValue(),project)
-    assert.equal(await field(form,'运行命令').inputValue(),'python train.py ok '+proof)
+    assert.equal(await field(form,'运行命令').inputValue(),(ddp ? '' : 'python ')+'train.py ok '+proof)
     assert.equal(await field(form,'只读数据目录').inputValue(),nested?'训练 样本':spec.input)
     if(nested)assert.equal(await field(form,'数据目录位置').inputValue(),'project')
     assert(await form.getByRole('checkbox',{name:/requirements/}).isChecked())

@@ -12,6 +12,7 @@ from lab_health.cluster import cluster
 from lab_health.edge import access
 from lab_health.local import local
 from lab_health.report import output
+from r72 import hardware
 from r71.versions import CURRENT, CATALOG, CLOUD_PAPERS, CLOUD_PICKER, TEMPLATES
 
 
@@ -20,6 +21,7 @@ def versions():
         'portal': {'commit': PORTAL_REVISION, 'release': PORTAL},
         'policy': asdict(CURRENT.api),
         'runtime': asdict(CURRENT.controller),
+        'gpu_telemetry': {'source': hardware.REVISION, 'collector': hardware.SENSOR, 'reader': hardware.READER},
         'catalog': CATALOG,
         'templates': TEMPLATES,
         'cloud_apps': {'portal_link': CLOUD_PICKER, 'lab_papers': CLOUD_PAPERS},
