@@ -89,6 +89,7 @@ async function inspect(page, key) {
 
 async function verify(browser, width, scheme) {
   const test = state()
+  test.student.subject.academic_role = 'student'
   const page = await pageFor(browser, test, false, width, scheme)
   const heading = (p, name) => p.getByRole('heading', { name, exact: true }).waitFor()
   const button = (p, name) => p.getByRole('button', { name, exact: true })
@@ -96,7 +97,25 @@ async function verify(browser, width, scheme) {
     await heading(page, '等待管理员开通开发环境')
     assert.equal(await page.getByRole('link', { name: '新建工作区' }).count(), 0)
     await button(page, '复制账号').waitFor()
+    assert.equal(await page.getByRole('link', { name: '我的论文' }).count(), 1)
     await inspect(page, 'student-' + scheme)
+    const teacher = state()
+    teacher.student.subject.academic_role = 'teacher'
+    const office = await pageFor(browser, teacher, false, width, scheme)
+    try {
+      await heading(office, '导师工作台')
+      assert.equal(await office.getByText('等待管理员开通开发环境').count(), 0)
+      for (const [name, view] of [['待我审核', 'review'], ['我的学生', 'students']]) {
+        const link = office.locator('.teacher-desk').getByRole('link', { name })
+        const url = new URL(await link.getAttribute('href'))
+        assert.equal(url.origin, 'https://cloud.lab.apple1ab.site')
+        assert.equal(url.searchParams.get('redirectUrl'), '/apps/lab_papers/?view=' + view)
+      }
+      await inspect(office, 'teacher-' + scheme)
+      assert.deepEqual(teacher.errors, [])
+    } finally {
+      await office.context().close()
+    }
     const panel = await pageFor(browser, test, true, width, scheme)
     try {
       await button(panel, '开通开发环境').waitFor()

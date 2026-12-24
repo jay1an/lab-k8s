@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowUpRight, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw, Clock3,
-  Cpu, Pencil, SquareTerminal, Terminal, TriangleAlert,
+  Cpu, Pencil, SquareTerminal, Terminal, TriangleAlert, ClipboardCheck, Users, FileText,
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
@@ -30,7 +30,7 @@ import { copy, workspaceStatusZh } from '../i18n/zh'
 import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
-import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
+import { cloudDriveConfig, cloudFilesUrl, paperUrl } from '../lib/cloudDrive'
 import './overview.css'
 
 const standard = '/requests/new?pool=gpu-standard'
@@ -187,7 +187,28 @@ function Compute({ me }: { me: Me }) {
   </section>
 }
 
+function AcademicDesk({ me, files = false }: { me: Me, files?: boolean }) {
+  const cloud = cloudDriveConfig()
+  if (!cloud.enabled) return <Alert tone="warning">网盘入口暂时关闭</Alert>
+  const role = me.subject.academic_role
+  const teacher = role === 'teacher' || role === 'both'
+  return <section className="desk-panel desk-files">
+    <header><h2>论文归档</h2></header>
+    <div className="desk-shortcuts academic-links">
+      {teacher && <>
+        <a href={paperUrl(cloud, 'review')} target="_blank" rel="noopener noreferrer"><ClipboardCheck />待我审核<ArrowUpRight /></a>
+        <a href={paperUrl(cloud, 'students')} target="_blank" rel="noopener noreferrer"><Users />我的学生<ArrowUpRight /></a>
+      </>}
+      {role !== 'teacher' && <a href={paperUrl(cloud, role ? 'mine' : 'papers')} target="_blank" rel="noopener noreferrer">
+        <FileText />{role ? '我的论文' : '打开论文归档'}<ArrowUpRight />
+      </a>}
+      {files && <a href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>}
+    </div>
+  </section>
+}
+
 function Files() {
+  const { me } = usePortal()
   const { access } = useStorageAccess()
   const exchange = Boolean(access?.exchange_bytes)
   const cloud = cloudDriveConfig()
@@ -197,10 +218,11 @@ function Files() {
     <div className={exchange ? "desk-shortcuts desk-shortcuts-paired" : "desk-shortcuts"}>
       <a href={cloudFilesUrl(cloud)} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>
       {exchange && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer"><FolderSync />我的实验文件<ArrowUpRight /></a>}
-      {cloud.libraryEnabled ? <>
+      {(me?.subject.academic_role !== 'teacher' || me?.subject.is_admin) && (cloud.libraryEnabled ? <>
         <a href={cloud.datasetsUrl} aria-label="打开公共数据集" target="_blank" rel="noopener noreferrer"><Database />公共数据集<ArrowUpRight /></a>
         <a href={cloud.modelsUrl} aria-label="打开公共模型" target="_blank" rel="noopener noreferrer"><Boxes />公共模型<ArrowUpRight /></a>
-      </> : <p className="desk-note">公共库直达入口已关闭。可在 Nextcloud 网盘内浏览有权限的目录。</p>}
+      </> : <p className="desk-note">公共库直达入口已关闭。可在 Nextcloud 网盘内浏览有权限的目录。</p>)}
+      {me?.subject.academic_role === 'student' && <a href={paperUrl(cloud, 'mine')} target="_blank" rel="noopener noreferrer"><FileText />我的论文<ArrowUpRight /></a>}
     </div>
   </section>
 }
@@ -249,12 +271,20 @@ export function OverviewPage() {
   const closed = cpuCreationBlocker(me, pools.find(p => p.id === 'cpu'))
   const ready = home.status === 'READY' && home.quota.configured
   const active = subject.status === 'active'
+  const teacher = subject.academic_role === 'teacher' || subject.academic_role === 'both'
+  if (teacher && awaitingFirstHome(me) && home.status === 'NOT_CONFIGURED') {
+    return <div className="desk teacher-desk">
+      <PageHeader title="导师工作台" />
+      <AcademicDesk me={me} files />
+    </div>
+  }
   if (awaitingFirstHome(me)) {
     return <div className="desk">
       <PageHeader title={copy.overview.title} actions={
         <button type="button" className="btn btn-secondary" onClick={refreshPortalData}><RefreshCw />刷新状态</button>
       } />
       <PendingSetup me={me} />
+      {subject.academic_role && cloudDriveConfig().enabled && <AcademicDesk me={me} />}
     </div>
   }
   const current = grants.filter(g => ['ACTIVE', 'SCHEDULED'].includes(g.state) && Date.parse(g.valid_until) > Date.now())
@@ -287,6 +317,7 @@ export function OverviewPage() {
           <code>{subject.coder_user_id}</code> <CopyButton value={subject.coder_user_id} />
         </details>
       </div>
+      {active && teacher && cloudDriveConfig().enabled && <AcademicDesk me={me} />}
       <Files />
     </div>
   </div>

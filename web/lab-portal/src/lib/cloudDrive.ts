@@ -13,6 +13,10 @@ const destinations = {
   exchange: files + '?dir=' + encodeURIComponent('/我的实验文件'),
   datasets: '/apps/lab_library/datasets',
   models: '/apps/lab_library/models',
+  papers: '/apps/lab_papers/',
+  review: '/apps/lab_papers/?view=review',
+  students: '/apps/lab_papers/?view=students',
+  mine: '/apps/lab_papers/?view=mine',
 }
 
 // The lab gateway's generic /login redirect omits the destination. The lab
@@ -58,6 +62,10 @@ export function cloudDriveConfig(): CloudDriveConfig {
     datasetsUrl: libraryEnabled ? destination(origin, "datasets") : "",
     modelsUrl: libraryEnabled ? destination(origin, "models") : "",
   };
+}
+
+export function paperUrl(cloud: CloudDriveConfig, view: 'papers' | 'review' | 'students' | 'mine' = 'papers'): string {
+  return cloud.enabled ? destination(cloud.url, view) : ''
 }
 
 export function cloudFilesUrl(cloud: CloudDriveConfig, exchange = false): string {

@@ -16,7 +16,7 @@ import { awaitingFirstHome } from '../lib/pool_access'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
-import { cloudDriveConfig, cloudFilesUrl } from '../lib/cloudDrive'
+import { cloudDriveConfig, cloudFilesUrl, paperUrl } from '../lib/cloudDrive'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
@@ -145,6 +145,9 @@ function Sidebar() {
   const cloud = cloudDriveConfig()
   const loggingOut = logoutState.status === 'pending'
   const waiting = awaitingFirstHome(me)
+  const role = me?.subject.academic_role
+  const teacher = role === 'teacher' || role === 'both'
+  const label = role === 'both' ? '导师 · 学生' : teacher ? '导师' : role === 'student' ? '学生' : ''
   const workLinks = waiting ? [work[0]] : enabled ? [...work.slice(0, 2), gpuTask, ...work.slice(2)] : work
   const display = me?.subject.display_name || me?.subject.username || ''
   return <>
@@ -157,9 +160,11 @@ function Sidebar() {
       {cloud.enabled ? <nav className="nav-section" aria-label="Nextcloud 网盘">
         <p className="nav-title">Nextcloud 网盘</p>
         <NavExternal href={cloud.url} icon={Cloud} label="网盘首页" context="打开 Nextcloud 网盘" newTab />
+        {role && <NavExternal href={paperUrl(cloud)} icon={ScrollText} label="论文归档" context="在 Nextcloud 中打开" newTab />}
+        {teacher && <NavExternal href={paperUrl(cloud, 'students')} icon={Users} label="我的学生" newTab />}
         {!!access?.exchange_bytes && <NavExternal href={cloudFilesUrl(cloud, true)} icon={FolderSync}
           label="我的实验文件" context="在 Nextcloud 中打开" newTab />}
-        {!waiting && <>
+        {!waiting && (role !== 'teacher' || me?.subject.is_admin) && <>
           <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />
           <NavExternal href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} icon={Boxes} label="公共模型" newTab />
         </>}
@@ -176,7 +181,7 @@ function Sidebar() {
         <span className="avatar" aria-hidden="true">{initials(display)}</span>
         <span className="identity-text">
           <strong title={display}>{display}</strong>
-          <span className="muted small">{me.subject.is_admin ? '平台管理员' : tierLabel(me.subject.tier)}</span>
+          <span className="muted small">{me.subject.is_admin ? '平台管理员' : label || tierLabel(me.subject.tier)}</span>
         </span>
         <button type="button" className="shell-icon" title={copy.app.logout} onClick={startLogout} disabled={loggingOut}
           aria-label={loggingOut ? copy.app.loggingOut : copy.app.logout}><LogOut aria-hidden="true" /></button>

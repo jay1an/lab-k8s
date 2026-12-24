@@ -64,6 +64,16 @@
 .desk-files { grid-column:1/-1; }
 .desk-shortcuts { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; margin-top:16px; }
 .desk-shortcuts-paired { grid-template-columns:repeat(4, minmax(0,1fr)); }
+.desk-files .desk-shortcuts { grid-template-columns:repeat(auto-fit, minmax(min(100%, 152px), 1fr)); }
+.teacher-desk { max-width:960px; }
+.teacher-desk .academic-links a { min-height:90px; padding:20px; font-size:16px; }
+.teacher-desk .academic-links a:first-child { color:var(--accent); background:var(--accent-weak); border-color:transparent; }
+.teacher-desk .academic-links a:first-child:hover { border-color:var(--accent); }
+.desk-welcome + .desk-files { max-width:680px; margin:16px auto; }
+@media (max-width:640px) {
+  .teacher-desk .academic-links { grid-template-columns:1fr; }
+  .teacher-desk .academic-links a { min-height:64px; padding:14px; }
+}
 .desk-shortcuts a { min-width:0; display:flex; align-items:center; gap:10px; border:1px solid var(--border); border-radius:10px; padding:16px 12px; font-size:14px; font-weight:500; color:var(--text); text-decoration:none; }
 .desk-shortcuts a:hover { background:var(--surface-soft); border-color:var(--border-strong); }
 .desk-shortcuts svg:first-child { color:var(--accent); }
