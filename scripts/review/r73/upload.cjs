@@ -12,7 +12,7 @@ async function run() {
   const browser = await chromium.launch({
     executablePath: await chrome.executablePath(),
     env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/(all|https?)_proxy$/i.test(k))),
-    args: ['--disable-http2', '--disable-quic', '--no-proxy-server',
+    args: ['--disable-quic', '--no-proxy-server',
       '--host-resolver-rules=MAP cloud.lab.apple1ab.site 192.168.1.206',
       ...chrome.args.filter(s => !/insecure|disable-web-security|ignore-certificate/.test(s))],
   })
@@ -39,12 +39,25 @@ async function run() {
     await upload.waitFor()
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.click()])
     const response = page.waitForResponse(res => match(res.request()))
+    let sent
+    page.on('request', req => { if (match(req)) sent = performance.now() })
+    const start = performance.now()
     await chooser.setFiles('web/lab-portal/src/examples/train.py')
     const uploaded = await response
+    const received = performance.now()
     assert.equal(uploaded.status(), 201)
     assert.ok(await uploaded.request().headerValue('x-oc-mtime'))
     await page.getByText('train', {exact:true}).first().waitFor()
+    const visible = performance.now()
+    const server = await uploaded.serverAddr()
+    assert.equal(server?.ipAddress, '192.168.1.206')
+    assert.ok(sent >= start && sent <= received)
     console.log('PASS Files web upload, client timestamp, HTTP 201 and visible file')
+    console.log('LAN browser ms', JSON.stringify({
+      selectionToRequest: Math.round(sent - start),
+      requestToResponse: Math.round(received - sent),
+      selectionToConfirmedRow: Math.round(visible - start),
+    }))
   } finally {
     await browser.close()
   }

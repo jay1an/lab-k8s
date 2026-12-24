@@ -1,16 +1,20 @@
 """Start both offline images on each compute node inside an isolated temporary namespace."""
+import argparse
 import sys
 import time
 from pathlib import Path
 from contextlib import ExitStack
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import exchange_admission_trial as t
+from r73.dav_image import CANDIDATE
 
 BOOT='lab.local/lab-exchange-bootstrap@sha256:71f4eeb52f9aaeb7e7d223cc4a91df000aeb2089c2aed56d266eb06e2859ee0d'
 DAV='lab.local/lab-exchange-dav@sha256:5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed'
 
 
-def main():
+def main(dav=DAV):
+    t.check(t.kub('config','current-context').strip()==b'kubernetes-admin@lab-gpu-cloud', 'unexpected cluster')
+    t.check(dav in (DAV, CANDIDATE), 'unexpected DAV build')
     failures=[]
     with ExitStack() as stack:
         ns=t.tag
@@ -20,7 +24,7 @@ def main():
         for i in [1,2]:
             node='lab-t4-0'+str(i)
             containers=[]
-            for name,image,args in [('bootstrap',BOOT,['--help']),('dav',DAV,['--help'])]:
+            for name,image,args in [('bootstrap',BOOT,['--help']),('dav',dav,['--help'])]:
                 containers.append(dict(name=name,image=image,args=args,imagePullPolicy='Never',
                     securityContext=dict(allowPrivilegeEscalation=False,readOnlyRootFilesystem=True,
                                          capabilities=dict(drop=['ALL']))))
@@ -56,5 +60,7 @@ def main():
     print('PASS both exact cached entrypoints on both nodes, no network pulls')
 
 
-if __name__=='__main__':
-    main()
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--r73', action='store_true', help='test the staged R73 candidate')
+    main(CANDIDATE if parser.parse_args().r73 else DAV)

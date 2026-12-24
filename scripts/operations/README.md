@@ -46,6 +46,12 @@
 
 回退时先预检并回退门户。确认新旧页面均无提交中的任务，等训练任务清空，执行 `python3 -IBu scripts/operations/r71/backend.py check gpu-api`。实际切回 `gpu-api` 会关闭新请求的选卡能力，保留新版二进制及历史记录。若确需回退二进制，再从 `gpu-api` 依次退到 `gpu-runtime` 和 `workspace`。保留数据库新增的列和历史。切换后核对已运行的工作区、账号额度和有效任务。采集器可保持升级状态。
 
+## 实验盘上传
+
+[正式网盘上传验证](../review/r73/upload.py)使用专用验收账号和独立随机目录。加 `--browser` 测页面，`--timings` 额外测试 1、8、32 MiB 的写入和下载。只在需要核对上传时运行。详情见[测量和提速候选](../../docs/reports/COORDINATOR-R73-EXCHANGE.md)。
+
+[共享盘性能对比](../review/r73/dav_trial.py)只在两台计算节点中的一台新建临时卷，并先后验证两份固定版本。参数 `--trial` 指定节点，`--current` 和 `--candidate` 分别指向两版 OCI 构建目录下的 `context/bin/exchange-dav`。测试不会切换线上服务。网盘适配器已发布，计算节点的存储提速版尚未切换。
+
 ## 学生训练示例
 
 日常门户验证从浏览器下载 [train.py](../../web/lab-portal/src/examples/train.py) 和 [train_ddp.py](../../web/lab-portal/src/examples/train_ddp.py)，与固定提交逐字节比对，不提交 GPU 任务。

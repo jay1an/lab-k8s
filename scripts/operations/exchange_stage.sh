@@ -5,11 +5,20 @@ dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 refs=()
 names=(bootstrap dav)
-if [[ ${1:-} == --stage-dav ]]; then names=(dav); fi
+case ${1:-} in
+  --stage-dav|--check-r73-dav|--stage-r73-dav) names=(dav) ;;
+esac
+if [[ ${1:-} == --stage-r73-dav ]]; then
+  [[ $(kubectl config current-context) == kubernetes-admin@lab-gpu-cloud ]]
+fi
 for name in "${names[@]}"; do
   if [[ $name = bootstrap ]]; then
     layout=target/r50-review-aa6/live09/boot-oci
     pin=71f4eeb52f9aaeb7e7d223cc4a91df000aeb2089c2aed56d266eb06e2859ee0d
+  elif [[ ${1:-} == --check-r73-dav || ${1:-} == --stage-r73-dav ]]; then
+    candidate=$(python3 -IB scripts/operations/r73/dav_image.py)
+    read -r pin layout <<<"$candidate"
+    [[ $pin =~ ^[a-f0-9]{64}$ && $layout =~ ^target/r50-dav\.[a-zA-Z0-9]+/oci$ ]]
   else
     layout=target/r50-dav.rhq9XCFC/oci
     pin=5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed
@@ -46,7 +55,8 @@ print('Verified',ref)
 PY
 done
 case ${1:-} in
-  --stage|--stage-dav) tar -C "$dir" -cf "$dir/images.tar" index.json oci-layout blobs ;;
+  --stage|--stage-dav|--stage-r73-dav) tar -C "$dir" -cf "$dir/images.tar" index.json oci-layout blobs ;;
+  --check-r73-dav) echo 'PASS checked offline image only. No transfer.'; exit 0 ;;
   --repair) ;;
   *) exit 0 ;;
 esac
@@ -88,3 +98,7 @@ REMOTE
   "${sshcmd[@]}" -O exit "$host"
   echo "PASS lab-t4-0$i"
 done
+if [[ $1 == --stage-r73-dav ]]; then
+  python3 -IBu scripts/operations/exchange_cache.py --r73
+  echo 'PASS cached candidate only. No production switch.'
+fi
