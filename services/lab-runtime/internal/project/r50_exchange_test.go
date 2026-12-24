@@ -43,7 +43,8 @@ func TestR50ExchangeManagementBudgetLimitRangeAndPhases(t *testing.T) {
 				PosixUID: 31011, CapacityBytes: desired.ExchangeCapacityBytes, Generation: 1, Phase: phase}
 			objects := UserObjects(st, st.Users[0])
 			quota := objects[1].Body["spec"].(map[string]any)["hard"].(map[string]any)
-			if quota["pods"] != "5" || quota["requests.cpu"] != "24100m" || quota["limits.cpu"] != "24250m" ||
+			limit := map[string]string{"pending": "24250m", "ready": "25000m"}[phase]
+			if quota["pods"] != "5" || quota["requests.cpu"] != "24100m" || quota["limits.cpu"] != limit ||
 				quota["requests.memory"] != "103213432832" || quota["limits.memory"] != "103347650560" {
 				t.Fatalf("quota must keep the full workspace budget plus one 100m/128Mi management slot: %v", quota)
 			}

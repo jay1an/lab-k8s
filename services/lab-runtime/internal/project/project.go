@@ -21,6 +21,10 @@ import (
 // FieldManager is the server-side apply owner used for every projected object.
 const FieldManager = "lab-runtime"
 
+// DAVBurstMilliCPU is the optional per-volume limit for a ready exchange.
+// The 100m request and the owner's interactive budget stay unchanged.
+const DAVBurstMilliCPU = 1000
+
 // The shared job is installed separately. A new student's Home opts in via
 // its PVC, so Runtime need not change Longhorn volumes or create a schedule.
 const (
@@ -323,7 +327,11 @@ func quotaObject(user desired.User) Object {
 			// ceiling so adding DAV cannot block the existing workload.
 			pods++
 			reqCPU += 100
-			limCPU += 250
+			if user.Exchange.Phase == "ready" {
+				limCPU += DAVBurstMilliCPU
+			} else {
+				limCPU += 250
+			}
 			reqMemory += 128 << 20
 			limMemory += 256 << 20
 			baseReqEph := q.ScratchBytes

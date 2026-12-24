@@ -22,7 +22,7 @@ func TestHomeGraceReusesOneManagementSlot(t *testing.T) {
 		}
 	}
 	for k, v := range map[string]string{
-		"pods": "4", "requests.cpu": "1200m", "limits.cpu": "1350m", "requests.memory": bytesQuantity(2304 << 20), "limits.memory": bytesQuantity(2432 << 20),
+		"pods": "4", "requests.cpu": "1200m", "limits.cpu": "2100m", "requests.memory": bytesQuantity(2304 << 20), "limits.memory": bytesQuantity(2432 << 20),
 		"requests.ephemeral-storage": bytesQuantity(321 << 20), "limits.ephemeral-storage": bytesQuantity(2177 << 20),
 	} {
 		if ready[k] != v {

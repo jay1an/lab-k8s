@@ -67,6 +67,13 @@ func TestR50DAVFullTemplateAndImageChecks(t *testing.T) {
 	}
 	w.PodSpec.Containers[0].SecurityContext.RunAsUser = nil
 	h.ExchangeDAVImage = image
+	for _, cpu := range []string{"1", "1000m", "500m", "2"} {
+		w.PodSpec.Containers[0].Resources.Limits["cpu"] = cpu
+		resp := h.reviewExchangeDAV(context.Background(), req, &admissionResponse{Allowed: true}, w, info, "exchange-dav-publisher")
+		if resp.Allowed != (cpu == "1" || cpu == "1000m") || bootstrapResourcesOK(w.PodSpec.Containers[0]) {
+			t.Fatalf("incorrect DAV/initializer CPU limit handling %s", cpu)
+		}
+	}
 	for name, resources := range map[string]ResourceRequirements{
 		"below-limitrange": {Requests: map[string]string{"cpu": "50m", "memory": "64Mi", "ephemeral-storage": "64Mi"},
 			Limits: map[string]string{"cpu": "250m", "memory": "256Mi", "ephemeral-storage": "128Mi"}},

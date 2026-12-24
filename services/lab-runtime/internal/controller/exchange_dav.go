@@ -238,9 +238,11 @@ func davResourcesValid(c map[string]any) bool {
 	resources := davMap(c["resources"])
 	requests := davMap(resources["requests"])
 	limits := davMap(resources["limits"])
+	cpu := stringValue(limits["cpu"])
+	burst := strconv.Itoa(project.DAVBurstMilliCPU / 1000)
 	return stringValue(requests["cpu"]) == "100m" && stringValue(requests["memory"]) == "128Mi" &&
 		stringValue(requests["ephemeral-storage"]) == "64Mi" &&
-		stringValue(limits["cpu"]) == "250m" && stringValue(limits["memory"]) == "256Mi" &&
+		(cpu == "250m" || cpu == burst) && stringValue(limits["memory"]) == "256Mi" &&
 		stringValue(limits["ephemeral-storage"]) == "128Mi"
 }
 

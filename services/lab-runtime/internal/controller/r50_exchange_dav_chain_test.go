@@ -67,6 +67,18 @@ func davChainFixture(t *testing.T) (map[string]any, map[string]any, map[string]a
 	return davClone(dep), davClone(rs), davClone(pod)
 }
 
+func TestDAVBurstLimits(t *testing.T) {
+	_, _, pod := davChainFixture(t)
+	container := asSlice(davMap(pod["spec"])["containers"])[0].(map[string]any)
+	limits := davMap(davMap(container["resources"])["limits"])
+	for _, cpu := range []string{"250m", "1", "500m", "2", ""} {
+		limits["cpu"] = cpu
+		if davResourcesValid(container) != (cpu == "250m" || cpu == "1") {
+			t.Errorf("incorrect DAV CPU limit handling %s", cpu)
+		}
+	}
+}
+
 func davClone(m map[string]any) map[string]any {
 	b, _ := json.Marshal(m)
 	var out map[string]any
