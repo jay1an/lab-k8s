@@ -38,7 +38,7 @@
 
 ### 从网盘选项目到取回结果
 
-[目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人“我的实验文件”返回选择。门户提交相对路径和来源，Policy 在提交和调度时核对账号、授权、交换卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)按所选张数创建单机 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`，运行日志在同级的 `console.log`。
+[目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人的“我的项目”或“我的实验文件”返回选择。门户把前者转换成个人盘 `projects/` 下的相对路径，后者沿用交换盘来源。Policy 在提交和调度时核对账号、授权、卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)按所选张数创建单机 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`。任务详情可以直达网盘中的同一目录，日志保留在上级的 `console.log`。
 
 大数据目录以只读方式挂载，训练无需保留 CPU 工作区。代码副本与输入数据分开处理。独立任务和交互式 GPU 工作区共用容量。卡已分配但暂时没在计算时仍计占用。平台在任务终止且确认资源释放后归还额度。
 
@@ -49,12 +49,14 @@
 | 学生看到的对象 | 存放与读写 | 常查代码 |
 | --- | --- | --- |
 | 个人盘 `~` | 每人一卷，本人工作区共享，停止或删工作区后保留 | [个人盘任务](../../services/lab-runtime/internal/controller/home_task.go) |
+| 网盘“我的项目” | 个人盘 `~/projects`。可新建和更新，删除或移动请在工作区进行 | [目录范围](../../deploy/coder-candidate/r50/cloud/internal/exchange/home.go) · [上传](../../deploy/coder-candidate/r50/cloud/internal/exchange/home_upload.go) |
+| 网盘“训练结果” | 只读呈现任务项目副本，包括任务写在其中的结果 | [挂载](../../deploy/coder-candidate/r50/cloud/nextcloud/apps/lab_exchange_dav/lib/Mount/PersonalProvider.php) · [启用和撤回](../../scripts/operations/r76/README.md) |
 | 网盘“我的实验文件”和 `/exchange` | 另一块个人卷的两个入口。修改、删除立即影响同一份内容 | [卷](../../services/lab-runtime/internal/exchangevolume/) · [网盘适配](../../services/lab-runtime/internal/controller/exchange_dav.go) |
 | 网盘 Documents | 个人 Nextcloud 文件，数据在 NAS。工作区默认不挂这个目录 | [Cloud 迁移记录](../reports/CONTROL-02-STAGE.md) |
 | datasets 与 models | 上传分块先暂存，后台在 NAS 发布，同名冲突不覆盖。计算端按授权只读 | [公共库与发布器](../../deploy/platform/nextcloud/library/) |
 | 论文 | 只在网盘提交。学生有草稿和附件，导师按绑定查看送审版本，通过后自动送入归档队列 | [论文应用](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md) · [接收与校验](../../deploy/platform/nextcloud/paper_archive/) |
 
-本地网盘账号、OIDC 标识、Coder UUID、Linux UID 是不同标识。不能按同名目录猜测用户归属。公共数据、交换文件和论文送审的授权互相独立。
+本地网盘账号、OIDC 标识、Coder UUID、Linux UID 是不同标识。不能按同名目录猜测用户归属。公共数据、交换文件和论文送审的授权互相独立。 新目录复用原有单人网盘授权，单独校验个人盘和网盘挂载编号。开通个人盘不会自动发放这两项入口。
 
 ## 新同学要改一处功能时
 

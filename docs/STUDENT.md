@@ -22,16 +22,20 @@
 
 在[下载代码和模型](https://coder.lab.apple1ab.site/lab/guide?topic=download)粘贴公开项目主页，复制命令到工作区终端。GitHub 默认下载 ZIP，也可以选 Git 克隆。下载模型时，可以只取 `config.json` 先确认来源和目录。切换到另一个平台前，先核对同名模型的发布者和版本。
 
-## 从电脑上传实验文件
+## 从电脑上传代码，取回训练结果
+
+在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)点“我的项目”，新建 `demo` 文件夹，上传 `train.py`。工作区里打开 `~/projects/demo/train.py` 就是这个文件。已有项目放在 `~/projects` 下面也能看到。工作区可以保持关机。
 
 | 放到哪里 | 怎么用 |
 | --- | --- |
+| 网盘的“我的项目” | 本人的 `~/projects`。可浏览、下载、新建文件夹、上传和更新代码。改名、移动或删除请在工作区操作 |
+| 网盘的“训练结果” | 每个任务一个文件夹，只读。可下载单个文件或整个目录 |
 | 网盘的 Documents | 个人文档，默认仅本人可见。工作区看不到这里的文件 |
 | 网盘的“我的实验文件” | 开通后与工作区 `/exchange` 共用同一份内容。两边改动和删除都同步。CPU 停机后网盘仍可访问 |
 | 网盘的 datasets、models | 适合共享给实验室的资料。上传完成后自动发布，同名拒绝覆盖。获授权的工作区从 `/datasets`、`/models` 只读访问 |
-| 工作区个人盘 `~` | 代码、环境和训练结果。本人多个工作区共享。空间和备份可在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)查看 |
+| 工作区个人盘 `~` | 本人的多个工作区共用。项目、运行环境和结果占同一块盘的空间，用量和备份见[个人磁盘](https://coder.lab.apple1ab.site/lab/storage) |
 
-没有看到“我的实验文件”时，仍可在工作区个人盘开发。网盘个人目录和共享目录有不同的访问范围，未公开的论文材料放在个人目录或论文草稿里。
+网盘只显示已开通的目录。`.git`、`.venv`、Python 环境、常见缓存和链接会被过滤。下载整个项目时也会跳过这些内容。普通文件里的文字会原样保留，密钥请放在项目之外。
 
 ## 跑一次 GPU 训练
 
@@ -65,7 +69,7 @@
 
 假设目录中有 `train.py` 和 `data/train`。两种提交方式任选一种。
 
-- **在网盘选**。把整个项目放到“我的实验文件”下的 `demo` 文件夹。打开[新建 GPU 任务](https://coder.lab.apple1ab.site/lab/training/new)，用“从网盘选”指定 `demo`，运行命令填 `python train.py`。只读数据目录选“项目内”，填 `data/train`。这个过程无需先启动 CPU 工作区。
+- **在网盘选**。打开[新建 GPU 任务](https://coder.lab.apple1ab.site/lab/training/new)，点“从网盘选”，在“我的项目”里选 `demo`，运行命令填 `python train.py`。只读数据目录选“项目内”，填 `data/train`。已经放在“我的实验文件”的项目也可以直接选。无需启动 CPU 工作区。
 - **从工作区发起**。新版工作区在项目目录里执行下面的命令，再打开输出的链接确认。旧版工作区没有 `lab` 命令时，可直接在门户填写。
 
 ```bash
@@ -81,7 +85,7 @@ lab train --minutes 30 --input "$PWD/data/train" python train.py
 - 选择的数据目录会只读挂载到 `/input`。项目内的数据还能通过原相对路径读取。训练过程中请保持源数据不变。
 - 其余项目文件会复制到个人盘，代码副本最多 512 MiB、5 万项。把大文件放在选中的数据目录内。脚本用 `./outputs` 这类相对路径写结果。
 - 成功提交后可停 CPU 工作区。任务结束会释放计算资源。每人同时最多有一项排队或运行的任务。
-- 在门户查看状态和日志。结果保存在 `~/LabRuns/<任务编号>/project/`，完整日志在 `~/LabRuns/<任务编号>/console.log`。从网盘发起的任务也写到这里。
+- 在[GPU 任务](https://coder.lab.apple1ab.site/lab/training)中打开已完成的任务，点“在网盘查看结果”。如果脚本写入 `./outputs`，打开 `outputs` 就能下载。文件也在工作区的 `~/LabRuns/<任务编号>/project/`。运行日志可在门户查看，完整日志在 `~/LabRuns/<任务编号>/console.log`。
 
 ## 论文送审
 

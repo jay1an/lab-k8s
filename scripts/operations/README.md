@@ -30,27 +30,32 @@
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
 | --- | --- | --- |
-| 后端 | [backend.py](r71/backend.py) `verify gpu` | `check 目标` → `stage 目标` → `release 目标`。每次只变一个组件或开关。`gpu-paused` 仅暂停新生开通，`gpu` 恢复接收 |
+| 后端 | [backend.py](r71/backend.py) `verify personal` | `check 目标` → `stage 目标` → `release 目标`。当前为 `personal`，开关或回退只允许[相邻状态](r71/versions.py)。降级前须[撤回个人盘网盘挂载](r76/README.md) |
 | GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | 逐台核对两个采集器，再核对 Resources。仅在选卡功能停用且确认回退目标后使用 `check-restore` 和 `restore` |
 | 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |
 | 工作区模板 | [status_templates.py](r73/status_templates.py) `verify` | 核对 CPU、编辑器、GPU 三次试点的现有回执。`stage` 创建未激活版本，`test` 会实际创建验收工作区 |
 | 环境目录 | [catalog_release.py](r71/catalog_release.py) `--series r73 verify` | 校验目录、模板登记、账号范围和运行工作区。`prepare` 仅在切换前使用。R73 回退保留兼容两版的目录，见[模板验收](../../docs/reports/COORDINATOR-R73-TEMPLATES.md) |
 | 交互式工作区联网 | [workspace_web.py](r74/workspace_web.py) `verify` | 核对出向范围和停用状态。真实验收和暂停见[联网说明](../../docs/reports/COORDINATOR-R74-WEB.md) |
 | 师生入口 | [academic.py](r74/academic.py) `check` | 只读核对。新成员登录或变更组后用 `sync` 更新展示标记 |
-| 网盘服务上限 | [dav_students.py](r75/dav_students.py) `check r22a` 或 `check r22b` | `apply` 提到 1 核，`restore` 退到 0.25 核。逐个切换，会短时重建该账号网盘服务。验收账号仍用 [dav_burst.py](r74/dav_burst.py) |
-| 实验盘上传 | [exchange_cloud.py](r73/exchange_cloud.py) `verify` | 仅核对网盘适配器和时间戳处理。`switch` 仅用于本次发布。旧版会损坏文件，详见[事故记录](../../docs/reports/COORDINATOR-R73-EXCHANGE.md) |
-| 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前与备用文件，`stage` 暂存，`release` 原子切换，`restore` 回退一步。默认 `--step materials` |
+| 网盘服务上限 | [dav_students.py](r75/dav_students.py) `check r22a` 或 `check r22b` | 个人盘接入期间保留 1 核。改上限会重建服务，先核对 [R76 前提](r76/README.md) |
+| 个人盘接入 | [personal_dav.py](r76/personal_dav.py) `qa verify` 和 [views.py](r76/views.py) `qa verify` | 按[操作步骤](r76/README.md)逐人检查、启用或撤回，不改已有文件 |
+| 网盘文件适配器 | [cloud_app.py](r76/cloud_app.py) `views verify` | 核对目录提供程序和上传接口。保留[上传时间戳修复](../../docs/reports/COORDINATOR-R73-EXCHANGE.md)，旧版发布器只作追溯 |
+| 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前与备用文件，`stage` 暂存，`release` 原子切换，`restore` 回退一步。默认 `--step projects` |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
 
 发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。锁被占用时先确认已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
 
-### 选卡的发布与回退顺序
+### 早期选卡版本的发布顺序
+
+以下仅用于追溯旧版本。现网已迁到 `personal`，不能跳到 `gpu-api`。当前回退见[个人盘接入手册](r76/README.md)。
 
 先核对采集器和 Resources，再从 `workspace` 经 `gpu-runtime`、`gpu-api` 到 `gpu`，最后发布门户。每步只允许切到[相邻状态](r71/versions.py)。版本预检需要当前控制机的实际状态，不能拿旧回执替代。
 
 回退时先预检并回退门户。确认新旧页面均无提交中的任务，等训练任务清空，执行 `python3 -IBu scripts/operations/r71/backend.py check gpu-api`。实际切回 `gpu-api` 会关闭新请求的选卡能力，保留新版二进制及历史记录。若确需回退二进制，再从 `gpu-api` 依次退到 `gpu-runtime` 和 `workspace`。保留数据库新增的列和历史。切换后核对已运行的工作区、账号额度和有效任务。采集器可保持升级状态。
 
-## 实验盘上传
+## 个人盘和实验盘上传
+
+[个人盘验收](../review/README.md)用专用账号实际上传代码、运行训练、核对权重、过滤项与目录打包。项目和结果沿用个人盘备份。
 
 [正式网盘上传验证](../review/r73/upload.py)使用专用验收账号和独立随机目录。加 `--browser` 测页面，`--timings` 额外测试 1、8、32 MiB 的写入和下载。只在需要核对上传时运行。详情见[测量和提速候选](../../docs/reports/COORDINATOR-R73-EXCHANGE.md)。
 
@@ -64,7 +69,7 @@
 
 只有改过脚本或训练镜像、需要真机复验时，才在有授权的控制机单独执行 `python3 -IBu scripts/review/r58/gpu_trial.py --student-example`。这会用一个临时命名空间和一张空闲 T4。脚本读取当前 Git 提交的样例，检查工作树副本与提交一致，不挂学生卷。核对误差下降、CPU 上加载权重、用卡归零和临时资源清理。保留日志中的示例摘要，与门户浏览器下载记录比对。`--verify` 是旧版多场景测试，包含超时和内存不足用例。
 
-### 论文应用的版本顺序
+### 网盘扩展的版本顺序
 
 日常核对使用 `python3 -IB scripts/operations/r71/cloud_picker.py verify`。脚本通过验收账号查看新建页，按 Git 固定版本核对浏览器实际下载的文件，不创建论文。`inspect` 会校验相邻版本的摘要，只适用于目前所在的切换步骤。
 
@@ -76,6 +81,7 @@
 | 4 | `paper-api` | 控制器开始使用以上文件，支持子目录改名和临时下载清理 |
 | 5 | `materials` | 开放分类与子目录选择、移动和改名 |
 | 6 | `advisees` | 本人学生名单和导师直达链接 |
+| 7 | `projects` | 项目、输入目录选择器同时支持“我的项目”和“我的实验文件” |
 
 出现问题时只回退受影响的步骤，按倒序逐步处理。先确认 `inspect`，使用相同步骤的 `restore`。回退后等 PHP 缓存重新校验，再用前一步的 `verify` 核对。若从 `paper-api` 退回 `paper-files`，保留四个依赖文件，让旧请求能正常结束。回到第 2 步前至少等 65 秒。切换代码不会回滚用户数据、导师绑定或 NAS 归档。
 

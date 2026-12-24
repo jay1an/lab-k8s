@@ -26,7 +26,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 额度申请和资源 | [可用范围](src/lib/pool_access.ts) · [新申请](src/pages/NewRequestPage.tsx) · [资源页](src/pages/ResourcesPage.tsx) |
 | 训练项目、输入和提交 | [任务页](src/pages/TrainingPage.tsx) → [表单](src/components/TrainingForm.tsx) · [文件选择](src/components/TrainingFiles.tsx) → [任务接口](src/api/training.ts) |
 | 某次训练的进度和结果 | [进度](src/portal/TrainingProgress.tsx) · [结果](src/components/TrainingOutput.tsx) · [可选提醒](src/components/TaskAlerts.tsx) |
-| 个人盘与网盘 | [个人磁盘](src/pages/StoragePage.tsx) · [访问范围](src/portal/StorageAccess.tsx) · [网盘地址](src/lib/cloudDrive.ts) |
+| 个人盘与网盘 | [个人磁盘](src/pages/StoragePage.tsx) · [访问范围](src/portal/StorageAccess.tsx) · [网盘地址](src/lib/cloudDrive.ts) · [选择来源与回填](src/lib/trainingPicker.ts) · [实机验收](../../scripts/review/r76/browser.cjs) |
 
 共用的 API 错误处理在 [client.ts](src/api/client.ts)。接口变更要核对服务端、[契约](../../contracts/)和函数调用处。生成的类型定义跟随契约生成，不能代替运行时数据检查。
 

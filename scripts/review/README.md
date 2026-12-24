@@ -15,14 +15,14 @@ python3 -IBu scripts/review/check.py --only ops
 | `--only` 参数 | 覆盖的行为 | 依赖 |
 | --- | --- | --- |
 | `docs` | 当前入口文档的相对路径、文件与发布记录 | Python |
-| `ops` | 健康判断、发布顺序、文件归位、工作区读取续期 | Python |
+| `ops` | 健康判断、发布顺序、个人盘归属、旧副本检查、文件归位、工作区读取续期 | Python |
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
 | `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
 | `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go 和 Python |
 | `storage` | 存储执行器和模拟后端 | Python |
-| `exchange` | 实验盘 DAV 服务的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go |
+| `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go |
 | `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python |
 
 依赖准备按需执行。以下命令适用于已配置可信软件源或已有本机缓存的开发机，联网前按[协作约定](../../CONTRIBUTING.md)安排下载。中央目录的共享缓存可直接复用。
@@ -106,5 +106,25 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 - [单账号试点](r68/accept.py)使用指定的 QA 账号、已开通的交换目录和活动 CPU 模板。`--exchange` 测单卡，`--ddp` 测双卡。依次执行 `prepare` 和 `run`，两次使用同一选项。该流程会创建临时网盘项目、申请并审批短期额度、实际提交训练、撤销授权，用临时 CPU 工作区读回结果并清理。
 - 如果中断，用同一选项运行 `status` 核对当前状态。已提交任务时用 `finish` 接续观察和回收。保留原试点回执，不要重建同名项目或重复审批。只在上一次全部清理后开始下一次。
 - [正式页面检查](r72/portal.cjs)中的 `ddpform` 和 `ddpresult` 只读。前者检查选卡和下载，后者从已结束的试点回执中定位本人的任务，再核对实际运行信息、重跑参数和粘贴命令。后者要求控制机上保留完整回执。
+
+## 个人盘与网盘实机验收
+
+使用控制机上的专用验收账号。以下步骤会写入随机命名的测试项目，临时申请一张空闲 T4，并启动短时 CPU 工作区。先核对[运行版本和挂载](../operations/r76/README.md)、终端中的当前集群以及验收账号是否空闲。每步通过后再执行下一条。
+
+```bash
+python3 -IBu scripts/review/r76/roundtrip.py upload
+python3 -IBu scripts/review/r76/training.py
+python3 -IBu scripts/review/r76/roundtrip.py results
+python3 -IBu scripts/review/r76/workspace_files.py setup
+python3 -IBu scripts/review/r76/workspace_files.py chunks
+python3 -IBu scripts/review/r76/browser.py
+python3 -IBu scripts/review/r76/browser.py --mobile
+python3 -IBu scripts/review/r76/workspace_files.py cleanup
+```
+
+- [上传和下载](r76/roundtrip.py)先验证同名冲突与显式更新，再用真实文件页上传正式示例。[训练](r76/training.py)提交 `projects/` 下的目录，等待权重写完并回收授权。`results` 仅检查这次任务的下载和只读权限。
+- [个人盘比对](r76/workspace_files.py)用工作区核验代码和模型摘要，创建应当隐藏的环境、缓存和链接。工作区关闭后可用 `verify` 重新检查列表、下载和 ZIP。`chunks` 另测分块上传 Notebook。[浏览器检查](r76/browser.py)覆盖两种宽度的个人磁盘、选项目、项目内输入、打开结果和下载权重，不再次提交任务。
+- `cleanup` 在临时工作区逐个校验本轮目录和原始内容，再移除样本。它还会验证网盘的两个测试路径均已消失。可用 `removed` 复查。训练任务的正常历史记录保留。
+- 中断时保留 `target/r76/personal-test.json`、同目录训练回执及原始示例。先核对已有任务、额度和工作区，不要另开一轮。上一次完整清理后，首次上传命令加 `--new` 才会保留旧回执并启用新随机目录。
 
 [早期验收说明](README-R2-R8.md)仅供追溯。`r71/student_home.py --trial`、`r68/accept.py` 和真实站点浏览器脚本会接触集群或验收账号，均不属于 `check.py` 的本地流程。

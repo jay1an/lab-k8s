@@ -8,14 +8,14 @@
 | 接手项目，了解哪些功能已经上线 | [当前状态](docs/STATUS.md) · [接手指南](docs/operations/HANDOVER.md) |
 | 在个人电脑上开发、预览和测试 | [协作流程](CONTRIBUTING.md) · [本地验证](scripts/review/README.md) |
 | 排查故障、核对备份、发布或回退 | [运维入口](scripts/operations/README.md) · [值班手册](docs/operations/RUNBOOK.md) |
-| 查本次上线的验收范围和限制 | [R75 验收记录](docs/reports/COORDINATOR-R75-REVIEW.md) |
+| 查本次上线的验收范围和限制 | [R76 验收记录](docs/reports/COORDINATOR-R76-REVIEW.md) |
 
 ## 从一条请求认识系统
 
 1. 门户通过同源 API 读取账号、可用额度和镜像目录。Keycloak 负责登录，平台按 Coder 用户 UUID 关联资源。
 2. 交互式工作区由官方 Coder 和受控模板创建。独立训练由 Policy 记录申请，Runtime 在 Kubernetes 创建 Job，CPU 工作区可以关掉。
 3. 两条路径共享一套额度。停止或取消后，Runtime 核对实际工作负载，Policy 才归还名额。
-4. 开发环境和结果保存在个人盘。授权的交换盘让网盘和计算端访问同一份实验文件。NAS 承载公共数据、网盘个人文件、论文归档及备份。
+4. 网盘“我的项目”和“训练结果”连接本人开发盘，工作区停机后仍能访问。“我的实验文件”连接独立交换盘。NAS 承载公共数据、网盘个人文档、论文归档及备份。
 
 ## 代码入口
 

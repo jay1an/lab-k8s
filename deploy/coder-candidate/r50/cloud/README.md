@@ -1,4 +1,14 @@
-# R50 W4 · 我的实验文件 WebDAV 服务
+# 项目、训练结果和实验文件的 WebDAV 服务
+
+现网说明见 [R76 接入与回退](../../../../scripts/operations/r76/README.md)。每位已开通的学生沿用自己的服务。工作区与网盘从同一块个人盘读取项目和任务结果，实验盘仍是单独的卷。
+
+- [目录映射和过滤](internal/exchange/home.go)限定可见路径。项目的[上传与更新](internal/exchange/home_upload.go)在原目录暂存，完整性检查通过后才发布。
+- Nextcloud 的[挂载提供程序](nextcloud/apps/lab_exchange_dav/lib/Mount/PersonalProvider.php)依赖原有的单人授权。更换或撤回授权后，不沿用旧挂载编号。
+- 发布程序和控制器共同使用[固定清单](../../../../services/lab-runtime/internal/davrelease/release.json)。原始镜像、程序摘要和发布来源分别核对。
+
+## R50 试点记录
+
+下面是原版试点的接口和离线验证步骤。正式环境使用上方 R76 手册。
 
 这是 R50 个人实验文件试点的 W4 候选，**默认关闭**。它只新增本目录；没有论文、门户、
 工作区模板、NAS、Nextcloud 生产实例或线上配置改动。服务每人一个单副本 Pod，在本人
