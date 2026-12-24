@@ -1,4 +1,4 @@
-"""Exercise the actual launcher and student DDP example, sequentially on two idle T4 nodes."""
+"""Exercise both launcher modes, sequentially on the two idle T4 nodes."""
 from contextlib import ExitStack
 import json
 from pathlib import Path
@@ -10,9 +10,36 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / 'scripts/operations'), str(ROOT / 'scripts/review/r58')]
 import exchange_admission_trial as trial
 from job_check import image
+from r72.hardware import NODES
 
 GPU = 'nvidia.com/gpu'
-NODES = ('lab-t4-01', 'lab-t4-02')
+
+# Run once and let the script split a batch. The returned IDs show that both
+# devices contributed to the result. The gradient must include all four rows.
+SELF_MANAGED = """
+from pathlib import Path
+import os
+import torch
+from torch import nn
+
+class Shard(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.scale = nn.Parameter(torch.ones(1))
+
+    def forward(self, rows):
+        ids = torch.full_like(rows, rows.device.index)
+        return rows * self.scale, ids
+
+Path("launched_once").touch(exist_ok=False)
+assert "LOCAL_RANK" not in os.environ and torch.cuda.device_count() == 2
+model = nn.DataParallel(Shard().to("cuda:0"), device_ids=[0, 1])
+values, devices = model(torch.arange(1, 5, dtype=torch.float32, device="cuda:0"))
+assert devices.tolist() == [0, 0, 1, 1]
+values.square().sum().backward()
+assert model.module.scale.grad.item() == 60.0
+print("PASS one Python launch, data parallel devices 0 and 1, gradient 60")
+"""
 DRIVER = """
 from pathlib import Path
 import os, sys, subprocess
@@ -22,8 +49,12 @@ print('Python', sys.version.split()[0], flush=True)
 subprocess.run(['nvidia-smi','--query-gpu=index,name,memory.total,driver_version,compute_cap','--format=csv'],check=True)
 Path('train_ddp.py').write_text(sys.argv[1])
 Path('runner.py').write_text(sys.argv[2])
+Path('managed.py').write_text(sys.argv[3])
 sys.path.insert(0, '/tmp')
 import runner
+single = dict(script='managed.py', args=[], launcher='python', gpu_count=2)
+env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+subprocess.run(runner.training_command(single, env), env=env, check=True, timeout=30)
 spec = dict(script='train_ddp.py', args=[], launcher='torchrun', gpu_count=2)
 env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
 cmd = runner.training_command(spec, env)
@@ -74,7 +105,7 @@ def probe(stack, node, example, runner):
     resources = {'cpu': '1', 'memory': '2Gi', GPU: '2', 'ephemeral-storage': '128Mi'}
     container = dict(
         name='train', image=image, imagePullPolicy='Never', workingDir='/tmp',
-        command=['/opt/py313/bin/python', '-I', '-B', '-c', DRIVER, example, runner],
+        command=['/opt/py313/bin/python', '-I', '-B', '-c', DRIVER, example, runner, SELF_MANAGED],
         env=[dict(name='HOME', value='/tmp')], resources=dict(requests=resources, limits=resources),
         securityContext=dict(allowPrivilegeEscalation=False, readOnlyRootFilesystem=True,
                              capabilities=dict(drop=['ALL'])),
@@ -101,7 +132,7 @@ def probe(stack, node, example, runner):
             logs = trial.kub('-n', trial.tag, 'logs', name).decode()
             print(logs[-2500:])
             trial.check(state['status']['phase'] == 'Succeeded' and 'PASS two GPUs' in logs and
-                        'GPU 0' in logs and 'GPU 1' in logs, 'DDP did not finish')
+                        logs.count('PASS one Python launch') == 1 and 'GPU 0' in logs and 'GPU 1' in logs, 'DDP did not finish')
             trial.kub('-n', trial.tag, 'delete', 'pod', name, '--timeout=60s')
             return
         time.sleep(1)
@@ -124,7 +155,7 @@ def main():
         for node in NODES:
             probe(stack, node, example, runner)
     idle()
-    print('PASS isolated DDP on both nodes, no GPU requests left')
+    print('PASS isolated DDP and self-managed Python on both nodes, no GPU requests left')
 
 
 if __name__ == '__main__':

@@ -164,6 +164,63 @@ func TestTrainingSinglePacksAndRejectsStale(t *testing.T) {
 	x.capacity(2, 2)
 }
 
+// A double-card Python job starts the script just once. Its resource lifecycle
+// is identical to DDP: hold both cards until the matching retirement report.
+func TestTrainingPairRetirement(t *testing.T) {
+	for _, outcome := range []string{"cancelled", "failed", "timed_out"} {
+		t.Run(outcome, func(t *testing.T) {
+			x := training(t)
+			x.hardware(2)
+			x.spec.Minutes = 1
+			x.spec.Launcher = "python"
+			x.sql(`UPDATE budgets SET gpu_standard=2 WHERE coder_user_id=$1`, x.owner)
+			x.queue()
+			x.observe([]int{0, 0}, func(i int, n map[string]any) {
+				if i == 0 {
+					n["allocated"].(map[string]any)["cpu_millis"] = 7500
+				}
+			})
+			p := x.poll("starting")
+			if p.Placement == nil || p.Placement.Node != "lab-t4-02" || p.Spec.Launcher != "python" {
+				t.Fatal("must select a host with enough CPU and both cards", p)
+			}
+			job, pod := uuid.New(), uuid.New()
+			x.report(model.TrainingReport{Event: "bound", Phase: "train", JobUID: &job})
+			r := model.TrainingReport{Event: "running", Phase: "train", JobUID: &job, PodUID: &pod, Node: p.Placement.Node}
+			x.report(r)
+			switch outcome {
+			case "cancelled":
+				_, err := x.st.CancelTraining(x.ctx, x.owner, x.id, x.now)
+				x.check(err)
+			case "failed":
+				r.Event, r.Reason = "failed", "oom"
+				x.report(r)
+			case "timed_out":
+				x.now = x.now.Add(61 * time.Second)
+			}
+			if p := x.poll("stopping"); p.Outcome != outcome {
+				t.Fatal(p)
+			}
+			x.balance(1000, 2, 2)
+			r.Event, r.Reason, r.Node = "retired", "", ""
+			foreign := r
+			other := uuid.New()
+			foreign.PodUID = &other
+			if _, err := x.st.ReportTraining(x.ctx, x.id, x.scope, foreign, x.now); err == nil {
+				t.Fatal("unexpected Pod retired the pair")
+			}
+			x.balance(1000, 2, 2)
+			for i := 0; i < 2; i++ {
+				if done := x.report(r); done.Status != outcome || done.Placement == nil || !done.Placement.Confirmed {
+					t.Fatal(done)
+				}
+				x.balance(0, 0, 4)
+			}
+			x.poll("")
+		})
+	}
+}
+
 func TestTrainingConcurrentDoublePlacement(t *testing.T) {
 	x := training(t)
 	x.hardware(2)

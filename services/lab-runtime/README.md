@@ -39,4 +39,4 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 python3 -IBu scripts/review/check.py --only runtime student --race
 ```
 
-`runtime` 执行代码检查和 Go 测试。`student` 还会用临时数据库和两个组件的实际代码检查开通、存储回执、CPU 工作区启停和跨进程恢复。模拟的集群无法证明物理 GPU、网络和挂载可用。现场记录见 [R71 验收](../../docs/reports/COORDINATOR-R71-REVIEW.md)，早期实现见[初版 README](README-INITIAL.md)。
+`runtime` 执行代码检查、Go 测试和[训练运行器的 Python 测试](../../scripts/review/r58/runner_test.py)。`student` 还会用临时数据库和两个组件的实际代码检查开通、存储回执、CPU 工作区启停和跨进程恢复。模拟的集群无法证明物理 GPU、网络和挂载可用。现场记录见 [R72 训练验收](../../docs/reports/COORDINATOR-R72-REVIEW.md)和 [R71 工作区验收](../../docs/reports/COORDINATOR-R71-REVIEW.md)，早期实现见[初版 README](README-INITIAL.md)。
