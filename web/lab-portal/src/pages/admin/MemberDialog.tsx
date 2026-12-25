@@ -63,11 +63,6 @@ export function MemberDialog({target, profiles, services, close, complete, refre
   const submitLabel = reset ? '确认重置' : target ? '继续创建' : uncertain ? '重试创建' : '创建账号'
 
   useEffect(() => {
-    const frame = requestAnimationFrame(()=>(account.current ?? password.current)?.focus())
-    return () => cancelAnimationFrame(frame)
-  }, [])
-
-  useEffect(() => {
     if (!problem?.field || busy) return
     const field = {username: account, display_name: displayName, password}[problem.field].current
     const options = field?.closest('details')
@@ -177,7 +172,7 @@ export function MemberDialog({target, profiles, services, close, complete, refre
         </fieldset>
         <div className="member-entry">
           <Field label="账号">
-            <input ref={account} {...inputState('username')} autoComplete="off" autoCapitalize="none" spellCheck={false}
+            <input data-initial-focus ref={account} {...inputState('username')} autoComplete="off" autoCapitalize="none" spellCheck={false}
               value={username} onChange={e=>setUsername(e.target.value.toLowerCase())} required disabled={busy}
               onPaste={event=>{
                 if (/[\r\n\t]/.test(event.clipboardData.getData('text').trim())) {
@@ -194,7 +189,7 @@ export function MemberDialog({target, profiles, services, close, complete, refre
       <div className="member-password">
         <label className="field-label" htmlFor="initial-password">{reset ? '新密码' : '初始密码'}</label>
         <div>
-          <input id="initial-password" ref={password} type={visible ? 'text' : 'password'} required
+          <input id="initial-password" data-initial-focus={target ? true : undefined} ref={password} type={visible ? 'text' : 'password'} required
             disabled={busy} placeholder="至少 5 个字符" autoComplete="new-password" spellCheck={false}
             {...inputState('password')} />
           <button type="button" className="icon-button" aria-label={visible ? '隐藏密码' : '显示密码'}

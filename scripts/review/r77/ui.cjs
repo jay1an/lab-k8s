@@ -116,6 +116,14 @@ async function verify(browser, width, scheme) {
     assert(await modal.getByRole('radio',{name:'学生'}).isChecked())
     await screenshot('create')
     const login=modal.getByLabel('账号',{exact:true})
+    // Opening the dialog must not schedule a focus change for the next
+    // frame. Fast password input belongs only in the password field.
+    assert(await login.evaluate(node=>node===document.activeElement))
+    assert(await secret.evaluate(async node=>{
+      node.focus()
+      await new Promise(resolve=>requestAnimationFrame(resolve))
+      return node===document.activeElement
+    }))
     const long='2'.repeat(33)
     await login.fill(long)
     assert.equal(await login.inputValue(),long)
@@ -176,6 +184,7 @@ async function verify(browser, width, scheme) {
     await page.getByText('待进入门户',{exact:true}).nth(1).waitFor()
     await screenshot('list')
     await page.getByRole('button',{name:'重置密码'}).first().click()
+    assert(await secret.evaluate(node=>node===document.activeElement))
     await screenshot('reset')
     await secret.fill(password)
     await click('确认重置',modal)
@@ -207,6 +216,7 @@ async function verify(browser, width, scheme) {
     await login.fill('lin-xy')
     await secret.fill(password)
     await click('创建账号',modal)
+    assert((await login.inputValue())==='lin-xy','unexpected input in account field')
     await modal.getByText(/这个账号已存在/).waitFor()
     assert.equal(await login.getAttribute('aria-invalid'),'true')
     await login.fill('retry-me')
@@ -222,7 +232,7 @@ async function verify(browser, width, scheme) {
     console.log('PASS browser create, resume, teacher, both reset paths',width,scheme)
   } catch (err) {
     console.error(errors)
-    await page.screenshot({path:path.join(out,'failure.png'),mask:[secret]})
+    await page.screenshot({path:path.join(out,'failure.png'),mask:[secret,modal.getByLabel('账号',{exact:true})]})
     throw err
   } finally {await context.close()}
 }

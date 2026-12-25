@@ -180,7 +180,8 @@ export function Modal({
           'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ) ?? [],
       )
-    const first = focusables()[0] ?? node
+    const items = focusables()
+    const first = items.find(item => item.hasAttribute('data-initial-focus')) ?? items[0] ?? node
     first?.focus()
 
     const onKey = (event: KeyboardEvent) => {
