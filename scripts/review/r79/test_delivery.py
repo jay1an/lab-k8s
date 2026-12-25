@@ -52,6 +52,22 @@ class QueueDelivery(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 package.inventory(folder)
 
+    def test_fresh_disk_can_render_with_only_packaged_templates(self):
+        tools = package.ROOT / 'deploy/coder-candidate/r50/cloud/tools'
+        with patch.object(sys, 'path', [str(tools), *sys.path]):
+            import exchange_ctl
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for source in (package.BOOTSTRAP, package.OPTIONS):
+                self.assertTrue(any(source.is_relative_to(entry) for entry in package.SOURCE))
+                (root / source).parent.mkdir(parents=True)
+                (root / source).write_bytes((package.ROOT / source).read_bytes())
+            package.check_plan(root, exchange_ctl)
+            (root / package.OPTIONS).write_text('{}')
+            with self.assertRaises(exchange_ctl.ConfigError):
+                package.check_plan(root, exchange_ctl)
+
     def test_service_health_expiry_and_wrong_version(self):
         with (
             tempfile.TemporaryDirectory() as tmp,

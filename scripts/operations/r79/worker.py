@@ -60,7 +60,12 @@ def reconcile(job):
             disks.withdraw(job, record)
         elif not waiting:
             # A first Cloud login is not required to access /exchange in Coder.
-            if status != 'absent' or not record or record['phase'] != 'ready' or task['stage'] == 'retry':
+            if (
+                status != 'absent'
+                or not record
+                or record['phase'] != 'ready'
+                or task['stage'] == 'retry'
+            ):
                 disks.grant(job, record, status != 'absent')
     if not waiting and status == 'absent' and needs_cloud:
         waiting = 'cloud'
@@ -113,7 +118,13 @@ def one(selected=None):
             return 0
         job = Job(post, data)
         print(
-            'Claim', job.key['id'][:8], 'revision', job.key['revision'], 'stage', data['stage'], flush=True
+            'Claim',
+            job.key['id'][:8],
+            'revision',
+            job.key['revision'],
+            'stage',
+            data['stage'],
+            flush=True,
         )
         try:
             reconcile(job)
@@ -181,6 +192,7 @@ def check_components():
     import exchange_gate
     import exchange_pilot
     import exchange_ctl
+    import worker_package
     import nextcloud_external
     import personal_dav
     from r58 import scope
@@ -197,6 +209,7 @@ def check_components():
     )
     check(personal_dav.bundle('coder-u-' + example).digest == personal_dav.LAYOUT['digest'])
     check(Path(exchange_ctl.__file__).resolve().is_relative_to(ROOT))
+    worker_package.check_plan(ROOT, exchange_ctl)
 
 
 def main():

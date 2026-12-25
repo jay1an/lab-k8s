@@ -32,6 +32,8 @@ PUBLIC_CA = Path('target/r54/index.crt')
 DAV = Path('target/r79-dav')
 CA_SHA = '83e417b355d42d7ab48d6cc33582bf7ba2af0b65ec3ac2fc73d313188cce80d4'
 MANIFEST = 'files.json'
+OPTIONS = Path('deploy/coder-candidate/r50/cloud/examples/options.production.json')
+BOOTSTRAP = Path('deploy/platform/exchange_longhorn/tests/bootstrap-pod.example.json')
 SOURCE = (
     'scripts/operations',
     'deploy/coder-candidate/r50/cloud/tools',
@@ -40,6 +42,7 @@ SOURCE = (
     'deploy/lab-runtime/r50-exchange-pilot',
     'deploy/platform/exchange_longhorn',
     str(LAYOUT),
+    str(OPTIONS),
 )
 
 
@@ -101,8 +104,43 @@ def distribution(revision):
             if str(path).startswith('scripts/operations/') and path.suffix not in ('.php', '.py'):
                 continue
             result[path] = archive.extractfile(member).read()
-    require(LAUNCH in result and WORKER in result and LAYOUT in result, 'incomplete worker archive')
+    require({LAUNCH, WORKER, LAYOUT, OPTIONS, BOOTSTRAP} <= result.keys(), 'incomplete worker archive')
     return result
+
+
+def check_plan(root, ctl):
+    """Exercise first-time disk rendering inside the release, without cluster calls."""
+    owner = '00000000-0000-4000-8000-000000000001'
+    volume = '00000000-0000-4000-8000-000000000002'
+    binding = dict(
+        storage_id='1' * 32,
+        coder_uuid=owner,
+        nc_uid='a' * 64,
+        posix_uid=31011,
+        enabled=True,
+        generation=1,
+    )
+    namespace = 'coder-u-' + owner
+    exchange = dict(
+        storage_id=binding['storage_id'],
+        claim='exchange-' + binding['storage_id'],
+        posix_uid=binding['posix_uid'],
+        capacity_bytes=10 << 30,
+        generation=1,
+        phase='ready',
+        pvc_uid=volume,
+        volume_handle='pvc-' + volume,
+    )
+    pod = json.loads((root / BOOTSTRAP).read_bytes())['pod']
+    require(pod['kind'] == 'Pod' and pod['metadata']['namespace'] == namespace, 'invalid bootstrap pod')
+    with tempfile.TemporaryDirectory(prefix='student-plan-') as temp:
+        folder = Path(temp)
+        record, expected, output = folder / 'ready.json', folder / 'expected.json', folder / 'dav'
+        common = dict(binding=binding, namespace=namespace)
+        record.write_text(json.dumps(dict(**common, ready=dict(exchange=exchange))))
+        expected.write_text(json.dumps(dict(**common, exchange=exchange)))
+        ctl.render_single(record, expected, root / OPTIONS, output)
+        require(ctl.verify_single(output, record, expected)['ok'], 'packaged disk plan failed')
 
 
 def inventory(folder):
