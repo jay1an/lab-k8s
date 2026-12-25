@@ -16,11 +16,12 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
 import readiness
-from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, STATES,
+from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, requires_empty_roster, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
+from r74.academic import roster_rows
 from r77.mounts import member_mount
 
 DIRECTORY = OPS.parents[1] / 'target/r71'
@@ -180,6 +181,14 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
                     result = response.json()
                     require(result['enabled'] and {p['key'] for p in result['profiles']} == {'starter','research'},
                             'member setup unavailable')
+                    if state.api == MEMBER_V2_API:
+                        roster = [row['subject'] for row in roster_rows(get)
+                                  if row['subject']['coder_user_id'] == owner]
+                        detail = get('/admin/users/' + owner)['subject']
+                        require(len(roster) == 1 and detail['coder_user_id'] == owner and
+                                all(row.get('is_admin') is True for row in (subject, roster[0], detail)),
+                                'inconsistent platform administrator status')
+                        print('PASS session, roster and member detail agree on platform administrator')
                     if leaving_members:
                         # The previous binary cannot resume a registration or
                         # honor a pending choice of student plan at first login.

@@ -10,7 +10,7 @@
 | `python3 -IB scripts/operations/labctl.py access` | 实际访问平台的客户端 | DNS、证书、门户、Coder、网盘、统一登录及匿名请求边界 |
 | `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、GPU、存储、备份、01 的常驻和定时服务 |
 | `python3 -IB scripts/operations/labctl.py traffic` | 01 的日常运维账号 | [交互式工作区收发量](../../docs/operations/RUNBOOK.md)，含内网流量，近 24 小时汇总 |
-| `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 只看控制面，额外从当前 etcd 容器近 24 小时日志提取延迟统计，最多 2 万行 |
+| `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 只看控制面，额外从当前 etcd 容器近 24 小时日志统计延迟，并核对最近一小时的慢请求与定期压缩重叠的条数，最多 2 万行 |
 | `python3 -IB scripts/operations/labctl.py control --disk` | 01，已有 sysstat 记录 | 在控制面检查上增加[磁盘采样对照](lab_health/disk.py)。用慢同步时间匹配已有记录，不运行压测 |
 | `python3 -IB scripts/operations/platform-backup/check.py` | 01 的原部署账号 | 平台三库、etcd 定时计划、快照近期时间和已有的恢复记录 |
 
@@ -30,7 +30,7 @@
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
 | --- | --- | --- |
-| 后端 | [backend.py](r71/backend.py) `verify members` | `check 目标` → `stage 目标` → `release 目标`。当前为 `members`，开关或回退只允许[相邻状态](r71/versions.py)。先核对[登录与退回顺序](r77/README.md)，如需退到个人盘接入前，还要先[撤回个人盘网盘挂载](r76/README.md) |
+| 后端 | [backend.py](r71/backend.py) `verify members-v2` | `check 目标` → `stage 目标` → `release 目标`。当前为 `members-v2`，开关或回退只允许[相邻状态](r71/versions.py)。先核对[登录与退回顺序](r77/README.md)，如需退到个人盘接入前，还要先[撤回个人盘网盘挂载](r76/README.md) |
 | 统一建号 | [directory.py](r77/directory.py) `verify` | 检查登录域、专用客户端、组、门户登录和 Coder 首次建档设置。日常建号在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)办理 |
 | GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | 逐台核对两个采集器，再核对 Resources。仅在选卡功能停用且确认回退目标后使用 `check-restore` 和 `restore` |
 | 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |

@@ -46,6 +46,17 @@ class Prerequisites(unittest.TestCase):
         self.assertEqual(versions.transition('members', 'members-web-off'), 'lab-runtime')
         self.assertTrue(states['members'].academic and states['members'].members)
         self.assertFalse(states['personal'].members)
+        self.assertEqual(versions.transition('members-v2', 'members-v2-web-off'), 'lab-runtime')
+        for suffix in ('', '-web-off'):
+            start, end = 'members' + suffix, 'members-v2' + suffix
+            self.assertEqual(versions.transition(start, end), 'lab-policy')
+            self.assertEqual(versions.transition(end, start), 'lab-policy')
+            self.assertEqual(states[start].controller, states[end].controller)
+            self.assertEqual(states[start].web, states[end].web)
+            self.assertTrue(states[end].supports_students and states[end].academic and states[end].members)
+            self.assertFalse(versions.requires_empty_roster(states[end], states[start]))
+        with self.assertRaises(ValueError):
+            versions.transition('members-v2', 'personal')
         self.assertTrue(states['personal'].personal_views and states['personal'].daily_homes)
         self.assertTrue(states['personal-web-off'].dav_burst)
         self.assertFalse(states['personal-web-off'].web or states['academic'].personal_views)

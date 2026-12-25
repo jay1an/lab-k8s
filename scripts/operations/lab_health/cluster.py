@@ -157,7 +157,7 @@ def member_setup(kube):
                       output='jsonpath={' + path + '}{"\\t"}{' + mount + '}')
     ok = login == flag and policy == mounts.ROOT + '\t' + mounts.ROOT
     yield check('members', '管理员建号配置', ok, '建号服务挂载和 Coder 首次建档开关匹配',
-                '用 r77/directory.py verify 和 r71/backend.py verify members 分别核对统一登录和建号服务')
+                '用 r77/directory.py verify 和 r71/backend.py verify members-v2 分别核对统一登录和建号服务')
 
 
 def capacity(kube):
