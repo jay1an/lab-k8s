@@ -4,6 +4,7 @@ import subprocess
 
 from r71 import readiness
 from r77 import mounts
+from r79 import student_access
 from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, WEB
 from . import PORTAL, Result, age_seconds, check, observe
 from .storage import storage
@@ -145,7 +146,7 @@ def releases(kube):
 
 
 def member_setup(kube):
-    # Only retrieve the three expected public settings. Never read Secret data
+    # Only retrieve public settings and Secret reference names. Never read Secret data
     # or other container arguments during a routine health check.
     fields = '.spec.template.spec.containers[0]'
     flag = '--oidc-allow-signups=true'
@@ -153,11 +154,15 @@ def member_setup(kube):
     login = kube.get('deployment', 'coder', '-n', 'lab-coder-official', output='jsonpath={' + arg + '}')
     path = fields + '.env[?(@.name=="'+mounts.ENV+'")].value'
     mount = fields + '.volumeMounts[?(@.name=="'+mounts.ACCOUNT+'")].mountPath'
+    token = fields + '.env[?(@.name=="'+student_access.ENV+'")].valueFrom.secretKeyRef'
+    trial = fields + '.env[?(@.name=="'+student_access.PILOT_ENV+'")].name'
+    output = 'jsonpath=' + '{"\\t"}'.join('{'+x+'}' for x in (path, mount, token+'.name', token+'.key'))
     policy = kube.get('deployment', 'lab-policy', '-n', 'lab-policy',
-                      output='jsonpath={' + path + '}{"\\t"}{' + mount + '}')
-    ok = login == flag and policy == mounts.ROOT + '\t' + mounts.ROOT
-    yield check('members', '管理员建号配置', ok, '建号服务挂载和 Coder 首次建档开关匹配',
-                '用 r77/directory.py verify 和 r71/backend.py verify members-v2 分别核对统一登录和建号服务')
+                      output=output+'{" pilot="}{'+trial+'}')
+    expected = '\t'.join((mounts.ROOT, mounts.ROOT, student_access.SECRET, 'token pilot='))
+    ok = login == flag and policy == expected
+    yield check('members', '管理员建号配置', ok, '统一登录、账号服务和权限同步配置匹配',
+                '请核对 r77/directory.py verify 和 r71/backend.py verify accounts')
 
 
 def capacity(kube):

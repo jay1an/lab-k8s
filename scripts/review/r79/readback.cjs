@@ -1,0 +1,47 @@
+/** Read the signed-in administrator's actual service options and pilot outcome.
+ * The calling browser blocks account submissions and uses no saved credentials.
+ */
+const assert = require('node:assert/strict')
+
+module.exports = async function readback(page) {
+  await page.getByRole('button',{name:'新建账号', exact:true}).click()
+  const form = page.getByRole('dialog',{name:'新建账号'})
+  const gpu = form.getByRole('combobox',{name:'GPU 权限',exact:true})
+  const mentor = form.getByRole('combobox',{name:'指导老师',exact:true})
+  const disk = form.getByLabel('实验盘',{exact:true})
+  const projects = form.getByLabel('网盘项目目录',{exact:true})
+  const account = form.getByLabel('账号',{exact:true})
+  await gpu.waitFor()
+  assert(await account.evaluate(node => document.activeElement === node))
+  assert.equal(await form.locator('input[type=email]').count(),0)
+  assert.equal(await gpu.inputValue(),'0')
+  assert.deepEqual(await gpu.locator('option').evaluateAll(opts=>opts.map(o=>o.value)),['0','1','2'])
+  assert(!await disk.isChecked() && !await projects.isChecked())
+  await gpu.selectOption('2')
+  await projects.check()
+  assert(await disk.isChecked() && await projects.isChecked())
+  assert((await form.innerText()).includes('10 GiB'))
+  const count = await mentor.locator('option').count() - 1
+  assert(count > 0 && await mentor.isEnabled())
+  await mentor.selectOption({index:1})
+  assert.equal(await form.locator('.student-mentors button').count(),1)
+  await disk.uncheck()
+  assert(!await projects.isChecked())
+  await form.getByRole('radio',{name:'老师'}).check()
+  assert.equal(await form.locator('select').count(),0)
+  await form.getByRole('button',{name:'取消'}).click()
+  await form.waitFor({state:'hidden'})
+  console.log('PASS live administrator, private form, T4, disk and projects, advisors',count,'no submission')
+
+  await page.getByLabel('按账号状态筛选').selectOption('suspended')
+  await page.getByLabel('搜索姓名或用户名').fill('r79qa-')
+  await page.getByRole('button',{name:'搜索',exact:true}).click()
+  const row = page.locator('a.member-row').filter({hasText:/r79qa-[a-f0-9]{10}/})
+  await row.getByText('已毕业',{exact:true}).waitFor()
+  assert.equal(await row.count(),1)
+  await row.getByText('资料已保留',{exact:true}).waitFor()
+  await row.click()
+  await page.getByRole('region',{name:'学生权限'}).getByText(/统一登录、工作区和网盘访问已关闭/).waitFor()
+  assert.equal(await page.getByRole('button',{name:/管理权限|重置密码|保存额度|毕业停用/}).count(),0)
+  console.log('PASS retained test student, no reset or quota changes after graduation')
+}

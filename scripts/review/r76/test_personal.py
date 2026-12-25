@@ -26,6 +26,16 @@ class PersonalFiles(unittest.TestCase):
         self.assertEqual(self.state([READY, OLD]), 'ok')
         self.assertEqual(self.state([READY, OLD[:-2] + ['digest', HOME]]), 'ok')
 
+    def test_explicit_withdrawal_and_exchange_only(self):
+        basic = READY[:-2] + ['', '']
+        for phase, mode, rows, expected in (
+                ('revoked','none',[], 'ok'), ('ready','none',[], 'ok'), ('revoked','none',[READY], 'fail'),
+                ('ready','exchange',[basic], 'ok'), ('ready','exchange',[READY], 'fail'),
+                ('ready','projects',[basic], 'fail'), ('ready','projects',[READY], 'ok')):
+            with self.subTest(phase=phase, mode=mode, expected=expected):
+                report, = observations(CLAIMS, rows, 'digest', [(NS,'test',phase,mode)])
+                self.assertEqual(report.status, expected)
+
     def test_missing_wrong_or_duplicate_service(self):
         for rows in ([], [OLD], [READY, READY], [READY[:-1] + ['other']], [READY[:-2] + ['old', HOME]],
                      [READY, OLD[:-2] + ['obsolete', HOME]], [READY, OLD[:2] + ['deleting'] + OLD[3:]]):

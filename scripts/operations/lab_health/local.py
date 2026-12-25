@@ -111,6 +111,19 @@ def traffic():
                     warning=True)
 
 
+def student_queue():
+    from r71.versions import STUDENT_OPERATOR
+    from r79 import consumer
+    service = consumer.installed(consumer.read_cron())
+    if not service or service[0] != STUDENT_OPERATOR:
+        yield Result('student_queue', '学生权限同步', 'fail', '后台服务未启用或版本不匹配')
+        return
+    phase = consumer.status(STUDENT_OPERATOR)
+    yield check('student_queue', '学生权限同步', phase != 'deferred',
+                '正在处理账号请求' if phase == 'running' else '最近一次检查正常',
+                '有账号尚未同步完成，请在账号管理中查看原因', warning=True)
+
+
 def local():
     if socket.gethostname().split('.')[0] != 'lab-control-01':
         yield Result('host', '01 本机检查', 'warn', '当前不在 01，未检查定时任务、磁盘和备份记录')
@@ -119,5 +132,7 @@ def local():
     yield disk('/data', 'data', '01 数据盘')
     yield from observe('system', '01 服务', timers, '请检查本机 systemd 服务')
     yield from reader()
+    yield from observe('student_queue', '学生权限同步', student_queue,
+                       '请检查 r79/consumer.py verify 和最近一次运行状态')
     yield from observe('traffic', '工作区流量采样', traffic, '请检查流量采样任务')
     yield from observe('backup', 'NAS 备份时间', snapshots, '请核对挂载和目录读取权限')

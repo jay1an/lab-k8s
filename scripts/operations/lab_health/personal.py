@@ -14,12 +14,28 @@ def release():
     return {key: spec[key] for key in ('source', 'digest')}
 
 
-def observations(claims, rows, digest):
+def observations(claims, rows, digest, modes=()):
     home = {ns: name for ns, name, sc, phase in claims if sc == 'lab-home-longhorn' and phase == 'Bound'}
     expected = {(ns, 'exchange-dav-' + name.removeprefix('exchange-')) for ns, name, sc, phase in claims
                 if sc == 'lab-exchange-longhorn' and phase == 'Bound' and name.startswith('exchange-')}
     active = Counter()
     stale = 0
+    exclusive = set()
+    offline = set()
+    for ns, binding, phase, mode in modes:
+        if not mode:
+            continue  # Initial owners all have the two personal views.
+        key = (ns, 'exchange-dav-'+binding)
+        if mode == 'none' and phase in ('revoked','pending','ready'):
+            # Before the first Cloud login or after revocation, keep checking
+            # the claim and its backups without expecting a running service.
+            if key in expected:
+                offline.add(key)
+        elif key not in expected or phase != 'ready' or mode not in ('exchange','projects'):
+            stale += 1
+        elif mode == 'exchange':
+            exclusive.add(key)
+    expected -= offline
     for ns, owner, deleting, desired, actual, ready, binary, claim in rows:
         # The controller validates old ReplicaSets too. Legacy exchange-only
         # history is supported, but an unknown Home build can delay accounting.
@@ -29,13 +45,14 @@ def observations(claims, rows, digest):
         if desired == '0':
             if deleting or actual != '0' or ready not in ('', '0') or ((claim or binary) and not correct):
                 stale += 1
-        elif not deleting and desired == actual == ready == '1' and correct:
+        elif (not deleting and desired == actual == ready == '1' and
+              (not binary and not claim if (ns, owner) in exclusive else correct)):
             active[ns, owner] += 1
         else:
             stale += 1
-    complete = bool(expected) and active == Counter(expected) and not stale
+    complete = bool(expected or offline) and active == Counter(expected) and not stale
     yield check('personal_files', '个人盘文件服务', complete,
-                f'{len(expected)} 个网盘服务就绪，个人盘归属和版本匹配',
+                f'{len(expected)} 个网盘服务就绪，{len(offline)} 块盘无网盘入口',
                 '核对实验盘、个人盘挂载和副本版本，检查是否有旧版本阻塞工作区额度释放')
 
 
@@ -48,4 +65,8 @@ def personal(kube):
         pod + '.initContainers[?(@.name=="install-release")].command[-1]',
         pod + '.volumes[?(@.name=="personal")].persistentVolumeClaim.claimName',
     ], '-A', '-l', 'app=lab-exchange-dav')
-    yield from observations(claims, rows, release()['digest'])
+    modes = kube.rows('namespaces', [
+        '.metadata.name', r'.metadata.annotations.lab\.example/exchange-storage-id',
+        r'.metadata.annotations.lab\.example/exchange-phase', r'.metadata.annotations.lab\.example/managed-cloud',
+    ], '-l', 'lab.example/managed-by=lab-runtime')
+    yield from observations(claims, rows, release()['digest'], modes)

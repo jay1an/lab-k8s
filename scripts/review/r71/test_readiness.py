@@ -57,6 +57,15 @@ class Prerequisites(unittest.TestCase):
             self.assertFalse(versions.requires_empty_roster(states[end], states[start]))
         with self.assertRaises(ValueError):
             versions.transition('members-v2', 'personal')
+        self.assertEqual(versions.transition('members-v2','account-runtime'),'lab-runtime')
+        self.assertEqual(versions.transition('account-runtime','account-pilot'),'lab-policy')
+        self.assertTrue(states['account-pilot'].trial and states['account-pilot'].services)
+        self.assertEqual(versions.transition('account-pilot','accounts'),'lab-policy')
+        self.assertFalse(states['accounts'].trial)
+        self.assertTrue(states['accounts'].members and states['accounts'].personal_views)
+        self.assertEqual(versions.transition('accounts','accounts-web-off'),'lab-runtime')
+        with self.assertRaises(ValueError):
+            versions.transition('account-runtime','accounts')
         self.assertTrue(states['personal'].personal_views and states['personal'].daily_homes)
         self.assertTrue(states['personal-web-off'].dav_burst)
         self.assertFalse(states['personal-web-off'].web or states['academic'].personal_views)
@@ -74,7 +83,8 @@ class Prerequisites(unittest.TestCase):
             before, after = states[left], states[right]
             self.assertEqual(sum([before.api != after.api, before.controller != after.controller,
                                   before.enabled != after.enabled, before.enrollment != after.enrollment,
-                                  before.hardware != after.hardware, before.web != after.web]), 1)
+                                  before.hardware != after.hardware, before.web != after.web,
+                                  before.services and after.services and before.trial != after.trial]), 1)
 
     def test_shared_home_policy(self):
         name = 'coder-home-daily'

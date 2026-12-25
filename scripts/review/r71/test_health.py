@@ -97,8 +97,10 @@ class Health(unittest.TestCase):
         self.assertNotIn('镜像目录', release.detail)
 
     def test_member_login_switch_and_mount_must_match(self):
-        complete = '/etc/lab-members\t/etc/lab-members'
-        for flag, path, status in [('true', complete, 'ok'), ('false', complete, 'fail'), ('true', '', 'fail')]:
+        complete = '/etc/lab-members\t/etc/lab-members\tlab-student-sync\ttoken pilot='
+        for flag, path, status in [('true', complete, 'ok'), ('false', complete, 'fail'), ('true', '', 'fail'),
+                                   ('true', complete+'LAB_POLICY_STUDENT_PILOT', 'fail'),
+                                   ('true', '/etc/lab-members\t/etc/lab-members', 'fail')]:
             with self.subTest(flag=flag, path=path):
                 kube = Mock()
                 kube.get.side_effect = ['--oidc-allow-signups=' + flag, path]

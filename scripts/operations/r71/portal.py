@@ -51,8 +51,11 @@ def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     import backend
     state = backend.STATES[backend.step(backend.both())]
-    require(state.enrollment and state.hardware and state.members,
+    require(state.enrollment and state.hardware and state.services and not state.trial,
             'verify enrollment, member management and GPU selection before release')
+    subprocess.run([sys.executable, '-IBu', OPS / 'r79/consumer.py', 'verify'], cwd=ROOT, check=True, timeout=90)
+    subprocess.run(['node', ROOT / 'scripts/review/r79/ui.cjs', DIST, WORK/'services-trial'], cwd=ROOT,
+                   check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r77/ui.cjs', DIST, WORK/'member-trial'], cwd=ROOT,
                    check=True, timeout=90)
     subprocess.run([sys.executable, '-IBu', OPS / 'r71/cloud_picker.py', 'verify'],

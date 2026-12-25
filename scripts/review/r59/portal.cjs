@@ -9,6 +9,7 @@ const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grant
 const routes={...student,...(user==='admin'? admin:member)}
 const distributed = require('../r72/portal.cjs')
 if (user==='admin' && pages?.includes('members')) routes.members='admin/users'
+if (user==='admin' && pages?.includes('studentaccess')) routes.studentaccess='admin/users'
 if(user==='qa')distributed.register(routes,pages,example_revision)
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
@@ -73,6 +74,7 @@ async function run(){
           const title=await page.locator('main h1').first().innerText()
           if(!title.trim()||/不存在|无权|权限不足|无法访问|访问受限|加载失败/.test(title))failures.push(key+' route unavailable')
           if(key==='members')await require('../r77/form.cjs')(page)
+          if(key==='studentaccess')await require('../r79/readback.cjs')(page)
           if(key==='ddpform')await distributed.configure(page)
           if(key==='ddpresult')await distributed.checkResult(page)
           if(key==='home'){
@@ -247,7 +249,7 @@ async function run(){
           assert((await members.count())>=6)
           await page.getByLabel('按账号状态筛选').selectOption('suspended')
           await page.locator('.member-row').first().waitFor()
-          assert((await members.locator('.pill').allTextContents()).every(x=>x==='停用'))
+          assert((await members.locator('.pill').allTextContents()).every(x=>x==='停用'||x==='已毕业'||x==='停用中'))
           await page.getByLabel('按账号状态筛选').selectOption('active')
           await page.getByLabel('搜索姓名或用户名').fill('r44qaabf396')
           await page.getByRole('button',{name:'搜索',exact:true}).click()
