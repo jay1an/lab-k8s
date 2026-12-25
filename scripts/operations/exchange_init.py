@@ -34,13 +34,15 @@ def run(args=None):
             json.dump(expected,f)
     require(json.loads(anchor.read_text())==expected,'changed volume')
     row=dict(binding=b,namespace=ns,pending=dict(exchange=dict(storage_id=sid,claim=claim,posix_uid=b['posix_uid'],
-        capacity_bytes=contract.CAPACITY,generation=1,phase='pending',pvc_uid='',volume_handle='')))
+        capacity_bytes=contract.CAPACITY,generation=b['generation'],phase='pending',pvc_uid='',volume_handle='')))
     candidate=contract.candidate([row],True)
     fixture=(root/'deploy/platform/exchange_longhorn/tests/bootstrap-pod.example.json').read_text()
     render=fixture.replace('1'*32,sid).replace('00000000-0000-4000-8000-000000000001',b['coder_uuid'])
     render=render.replace('31011',str(b['posix_uid'])).replace('00000000-0000-0000-0000-000000000065',uid)
     pod=json.loads(render)['pod']
     pod['spec']['containers'][0]['image']=runtime['BOOTSTRAP_IMAGE']
+    pod['metadata']['labels']['lab.example/generation'] = str(b['generation'])
+    pod['spec']['containers'][0]['args'][-1] = str(b['generation'])
     bootstrap.validate_pod_plan(dict(pod=pod))
     name='exchange-bootstrap-'+sid
     require(pod['metadata']['name']==name and pod['metadata']['namespace']==ns,'pod identity')

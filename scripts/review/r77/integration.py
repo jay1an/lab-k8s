@@ -21,7 +21,7 @@ PREFIX = '/api/v2/lab/platform'
 
 
 @contextmanager
-def policy(work, db, issuer, api, coder, token):
+def policy(work, db, issuer, api, coder, token, *, student_sync=None):
     me = call(coder, 'GET', '/api/v2/users/me', token=token)
     restricted = call(coder, 'POST', '/api/v2/users/me/keys/tokens', token=token,
                       body=dict(scopes=['user:read'], token_name='review', lifetime=3600_000_000_000))['key']
@@ -39,6 +39,9 @@ def policy(work, db, issuer, api, coder, token):
                LAB_POLICY_BOOTSTRAP_ADMIN=me['id'], LAB_POLICY_ALLOWED_ORIGINS=public,
                LAB_POLICY_SERVICE_TOKENS='runtime:'+secrets.token_hex(32),
                LAB_POLICY_MEMBER_DIRECTORY=str(config), LAB_POLICY_MEMBER_TEST_ORIGIN=issuer)
+    if student_sync:
+        internal, sync_token = student_sync
+        env.update(LAB_POLICY_INTERNAL_LISTEN=internal[7:], LAB_POLICY_STUDENT_SYNC_TOKEN=sync_token)
     subprocess.run(['go', 'build', '-o', work/'policy', './cmd/lab-policy'], check=True,
                    cwd=ROOT/'services/lab-policy', env=environment(), timeout=150)
     with service(work, 'policy', [work/'policy'], env, public, PREFIX+'/meta'):

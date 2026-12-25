@@ -30,7 +30,7 @@ def evidence():
     expected=dict(binding=b,namespace=ns,claim=claim,pvc_uid=uid,volume_handle=handle)
     require(json.loads((directory/'volume.json').read_text())==expected,'changed volume')
     ex=dict(storage_id=sid,claim=claim,posix_uid=b['posix_uid'],capacity_bytes=10737418240,
-            generation=1,phase='ready',pvc_uid=uid,volume_handle=handle)
+            generation=b['generation'],phase='ready',pvc_uid=uid,volume_handle=handle)
     body=dict(ex,namespace=ns,coder_uuid=a['coder_user_id'])
     del body['phase']
     verified=json.loads((directory/'verified.json').read_text())
@@ -91,6 +91,11 @@ def prepare(apply=False):
     os.umask(0o077)
     ex,body=evidence()
     observe(body,apply)
+    return plan(ex)
+
+
+def plan(ex):
+    """Render after the caller has verified the current Policy and PVC receipt."""
     record,anchor=directory/'ready.json',directory/'expected.json'
     for file,obj in [(record,dict(binding=b,namespace=ns,ready=dict(exchange=ex))),
                      (anchor,dict(binding=b,namespace=ns,exchange=ex))]:

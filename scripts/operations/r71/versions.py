@@ -12,8 +12,13 @@ R73_TEMPLATES = {
     "lab-gpu-t4": "0e453bc9-9a85-4fd5-9dc1-f17fc11fd76b",
 }
 R73_CATALOG = 'workspace-images-10ccaacee2c5'
-TEMPLATES = R73_TEMPLATES
-CATALOG = R73_CATALOG
+R79_TEMPLATES = {
+    "lab-cpu-small": "0f93e79f-b9d1-455a-9f6e-aa674db73886",
+    "lab-gpu-t4": "74e6c352-b3ba-4f45-8ea1-78ad86f27073",
+}
+R79_CATALOG = 'workspace-images-225acd3b3aed'
+TEMPLATES = R79_TEMPLATES
+CATALOG = R79_CATALOG
 CLOUD_EXCHANGE = "7e2af1908f490abdd9de52a22769c07cd7b3d78d"
 CLOUD_PICKER_ORIGINAL = '1da2813e03c03cd0555ae26ee4d577e044aa556a'
 CLOUD_PICKER = '6cba8e409d9608791187b47a9ef913be725374f1'
@@ -49,6 +54,7 @@ class State:
     enrollment: bool = False
     hardware: bool = False
     web: bool = False
+    trial: bool = False
 
     @property
     def supports_students(self):
@@ -60,7 +66,11 @@ class State:
 
     @property
     def members(self):
-        return self.api in (MEMBER_API, MEMBER_V2_API)
+        return self.api in (MEMBER_API, MEMBER_V2_API) or self.services
+
+    @property
+    def services(self):
+        return self.api == ACCOUNT_API
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -73,16 +83,16 @@ class State:
     def daily_homes(self):
         return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER,
                                    DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER,
-                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER)
+                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER)
 
     @property
     def dav_burst(self):
         return self.controller in (DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER,
-                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER)
+                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER)
 
     @property
     def personal_views(self):
-        return self.controller in (PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER)
+        return self.controller in (PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -132,6 +142,11 @@ MEMBER_API = Version('a32f3bcfb5be6c858e3fa4e119f3e521aaba95e4',
 MEMBER_V2_API = Version('b72fc19fc92fe02eed88d55178ba5542dd8eb133',
                         '22fb16d20e591639c5e525b0f0b3a1a403dda51d31571ddd960f89926e2313bd')
 
+ACCOUNT_CONTROLLER = Version('8833538b84cf643461deadc16d6db22077a5ea72',
+                             '673f88fdbd51b55d92cbd668a3e6e7cec1f78dfa8d9ce795892f2e64919ef927')
+ACCOUNT_API = Version('8833538b84cf643461deadc16d6db22077a5ea72',
+                      '4b83f3646e7e7bb3f2eff989a88bf115fb8b3ad91c3d2e809921278b47ac4599')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -166,8 +181,12 @@ STATES = {
     'members-web-off': State(PERSONAL_CONTROLLER, MEMBER_API, True, True, True),
     'members-v2': State(PERSONAL_CONTROLLER, MEMBER_V2_API, True, True, True, web=True),
     'members-v2-web-off': State(PERSONAL_CONTROLLER, MEMBER_V2_API, True, True, True),
+    'account-runtime': State(ACCOUNT_CONTROLLER, MEMBER_V2_API, True, True, True, web=True),
+    'account-pilot': State(ACCOUNT_CONTROLLER, ACCOUNT_API, True, True, True, web=True, trial=True),
+    'accounts': State(ACCOUNT_CONTROLLER, ACCOUNT_API, True, True, True, web=True),
+    'accounts-web-off': State(ACCOUNT_CONTROLLER, ACCOUNT_API, True, True, True),
 }
-CURRENT = STATES['members-v2']
+CURRENT = STATES['accounts']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.
@@ -182,6 +201,7 @@ PATHS = (
     ('personal-pilot', 'personal-initial', 'personal'),
     ('personal', 'members', 'members-web-off'),
     ('members', 'members-v2', 'members-v2-web-off', 'members-web-off'),
+    ('members-v2', 'account-runtime', 'account-pilot', 'accounts', 'accounts-web-off'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 

@@ -31,13 +31,15 @@ def free_url():
         return 'http://127.0.0.1:' + str(s.getsockname()[1])
 
 
-def call(base, method, path, body=None, *, token=None, form=None, bearer=None, expect=(200, 201, 204)):
+def call(base, method, path, body=None, *, token=None, form=None, bearer=None, idempotency=None, expect=(200, 201, 204)):
     parts = urlsplit(base)
     assert (parts.scheme, parts.hostname) == ('http', '127.0.0.1') and path.startswith('/')
     conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=12)
     headers = {'Content-Type': 'application/json'}
     if token:
         headers['Coder-Session-Token'] = token
+    if idempotency:
+        headers['Idempotency-Key'] = idempotency
     if bearer:
         headers['Authorization'] = 'Bearer ' + bearer
     if form:

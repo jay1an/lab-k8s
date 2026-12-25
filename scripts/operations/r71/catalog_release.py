@@ -17,7 +17,8 @@ from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workspaces as ws
-from versions import PREVIOUS_CATALOG, R71_CATALOG, R71_TEMPLATES, R73_CATALOG, R73_TEMPLATES
+from versions import (PREVIOUS_CATALOG, R71_CATALOG, R71_TEMPLATES, R73_CATALOG, R73_TEMPLATES,
+                      R79_CATALOG, R79_TEMPLATES)
 from backend import DIRECTORY, STATES, bindings, both, k, policy, preflight, read, require, step, svc, verify_api
 
 
@@ -38,6 +39,10 @@ def release_plan(series):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'r73'))
         import status_templates
         return Release(series, status_templates, R71_CATALOG, R73_CATALOG, R71_TEMPLATES, R73_TEMPLATES)
+    if series == 'r79':
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'r79'))
+        import account_templates
+        return Release(series, account_templates, R73_CATALOG, R79_CATALOG, R73_TEMPLATES, R79_TEMPLATES)
     raise ValueError('unrecognized workspace release')
 
 
@@ -126,7 +131,10 @@ def run(action, release):
     baseline = preflight()
     before = both()
     state = STATES[step(before)]
-    if release.series == 'r73':
+    if release.series == 'r79':
+        require(state.services and state.enrollment, 'R79 account services required')
+        require(action!='rollback' or state.trial, 'pause new student grants before reverting the templates')
+    elif release.series == 'r73':
         require(state == STATES['gpu'], 'unexpected backend state')
     else:
         require(state.api == STATES['student-api'].api, 'unknown backend release')
@@ -170,7 +178,7 @@ def run(action, release):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('check', 'prepare', 'release', 'verify', 'rollback'))
-    parser.add_argument('--series', choices=('r71', 'r73'), default='r71')
+    parser.add_argument('--series', choices=('r71', 'r73', 'r79'), default='r71')
     args = parser.parse_args()
     os.umask(0o077)
     with ExitStack() as stack:

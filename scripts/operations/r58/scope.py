@@ -1,12 +1,12 @@
-"""Enroll just the QA namespace. Workspaces and students get no Kubernetes permissions."""
+"""Install verified training resources. Workspaces and students get no Kubernetes permissions."""
 import hashlib
 import json
 import sys
 from pathlib import Path
 
 here=Path(__file__).resolve().parent
-sys.path.insert(0,str(here))
-from services import k,owner,require,studentNS,build
+sys.path.insert(0,str(here.parent))
+from release_bundle import k,require
 
 tag='lab-training-r58'
 rbac='rbac.authorization.k8s.io/v1'
@@ -19,7 +19,7 @@ def objects(user):
         if namespace:
             meta['namespace']=namespace
         return dict(apiVersion=api,kind=kind,metadata=meta,**fields)
-    ca=(build.root/'target/r54/index.crt').read_bytes()
+    ca=(here.parents[2]/'target/r54/index.crt').read_bytes()
     require(hashlib.sha256(ca).hexdigest()=='83e417b355d42d7ab48d6cc33582bf7ba2af0b65ec3ac2fc73d313188cce80d4'
         and ca.count(b'BEGIN CERTIFICATE')==1 and b'PRIVATE' not in ca,'package CA changed')
     yield item('scheduling.k8s.io/v1','PriorityClass','lab-batch',globalDefault=False,value=-10,preemptionPolicy='Never')
@@ -70,6 +70,8 @@ def install(user,dry,verify=False):
 
 
 if __name__=='__main__':
+    sys.path.insert(0,str(here))
+    from services import owner
     require(sys.argv[1:] in (['--check'],['--apply']),'use --check or --apply')
     require(k('config','current-context')=='kubernetes-admin@lab-gpu-cloud','context')
     install(owner,True)

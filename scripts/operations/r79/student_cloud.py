@@ -1,0 +1,100 @@
+"""Account and advisor operations, separate from any document or file API."""
+
+import hashlib
+import json
+import subprocess
+
+from student_control import HERE, KUBE, check, uid
+from student_identity import links
+
+
+def mapped(sub):
+    return hashlib.sha256(('1_0_' + uid(sub)).encode()).hexdigest()
+
+
+def operator(ids):
+    # Use the same verified archive operator as R46. Do not read an admin password.
+    verified = [sub for sub, (_, name, _) in ids.items() if name == 'r8-admin']
+    check(len(verified) == 1, 'permission')
+    return verified[0]
+
+
+def cloud(admin, student, action='read', **fields):
+    check(action in ('read', 'assign', 'retire'))
+    body = dict(uid=mapped(student), admin=mapped(admin), action=action, **fields)
+    program = (HERE / 'students.php').read_text().removeprefix('<?php')
+    result = subprocess.run(
+        [*KUBE, 'exec', '-i', '-n', 'lab-cloud', 'cloud-0', '-c', 'app', '--', 'php', '-r', program],
+        input=json.dumps(body).encode(),
+        capture_output=True,
+        timeout=40,
+    )
+    if result.returncode == 16:
+        return {'exists': True, 'active': True, 'waiting_teacher': True}
+    check(result.returncode != 15, 'changed')
+    check(result.returncode not in (10, 11, 12, 14), 'identity')
+    check(result.returncode == 0, 'advisor', retry=True)
+    return json.loads(result.stdout)
+
+
+def advisor_key(nc_uid):
+    return hashlib.sha256(('lab-advisor-v1:' + nc_uid).encode()).hexdigest()
+
+
+def resolve(directory, keys):
+    if not keys:
+        return []
+    group = uid(directory.config['teacher'])
+    teachers = {}
+    for first in range(0, 5000, 50):
+        page = directory.call(
+            'GET', f'/groups/{group}/members?first={first}&max=50&briefRepresentation=false'
+        )
+        for person in page:
+            nc_uid = mapped(person['id'])
+            key = advisor_key(nc_uid)
+            if key in keys:
+                directory.check(person['id'], person['username'], 'teacher')
+                teachers[key] = nc_uid
+        if len(page) < 50:
+            break
+    check(len(keys) == len(teachers) and set(keys) == teachers.keys(), 'advisor')
+    return sorted(teachers.values())
+
+
+def reconcile(job, directory, *, retire=False):
+    """Wait for the real federated accounts. Do not create shadow accounts."""
+    admin = operator(links())
+    before = job.observed.get('advisors', [])
+    wanted = [] if retire else job.settings.get('advisors', [])
+    status = cloud(admin, job.sub)
+    if not status['exists']:
+        check(not before and not job.observed['exchange'], 'identity')
+        return 'absent'
+    if not status['active']:
+        check(retire and not status['advisors'], 'identity')
+        return 'disabled'
+    desired = resolve(directory, wanted)
+    expected = status['advisors']
+    if expected != desired:
+        check(sorted(before) == sorted(map(advisor_key, expected)), 'changed')
+        job.report('renew')
+        result = cloud(
+            admin,
+            job.sub,
+            'assign',
+            expected=expected,
+            desired=desired,
+            reason='门户账号管理 · ' + job.user + ' · ' + str(job.key['revision']),
+        )
+        if result.get('waiting_teacher'):
+            return 'teacher'
+        check(result.get('advisors') == desired, 'advisor')
+    job.observed['advisors'] = wanted
+    return 'active'
+
+
+def disable(job):
+    check(job.task.get('retirement') == 'retiring')
+    result = cloud(operator(links()), job.sub, 'retire')
+    check(not result['exists'] or not result['active'], 'permission')

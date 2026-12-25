@@ -17,7 +17,7 @@ sys.path[:0] = [str(OPS / 'r75'), str(OPS)]
 import dav_students
 from dav_students import dav, require
 import release_bundle
-from r71.versions import PERSONAL_CONTROLLER
+from r71.versions import PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER
 
 ACCOUNTS = {'qa': dav.QA, **dav_students.STUDENTS}
 LAYOUT = json.loads((ROOT / 'services/lab-runtime/internal/davrelease/release.json').read_text())
@@ -40,7 +40,7 @@ def select(username):
 def controller(vol):
     dep = vol.get('deployment', 'lab-runtime', '-n', 'lab-runtime-system')
     meta = dep['spec']['template']['metadata']
-    require(meta['annotations']['lab.example/binary-sha256'] == PERSONAL_CONTROLLER.digest
+    require(meta['annotations']['lab.example/binary-sha256'] in (PERSONAL_CONTROLLER.digest, ACCOUNT_CONTROLLER.digest)
             and dep['status']['observedGeneration'] == dep['metadata']['generation']
             and dep['status'].get('availableReplicas') == dep['status'].get('updatedReplicas') == 1,
             'controller not ready')
@@ -50,6 +50,11 @@ def controller(vol):
 
 
 def bundle(namespace):
+    # R79 installs the already verified binary once, in a private immutable
+    # package. Every grant checks its digest, chunk identities and installer.
+    binary = ROOT / 'target/r79-dav'
+    if binary.is_file():
+        return checked_bundle(namespace, binary.read_bytes())
     archive = subprocess.check_output(['git', 'archive', LAYOUT['source'], SOURCE], cwd=ROOT)
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tf:
@@ -59,7 +64,11 @@ def bundle(namespace):
                         '-ldflags=-s -w', '-o', target, './cmd/exchange-dav'], check=True,
                        env=dict(os.environ, GOPROXY='off', GOTOOLCHAIN='local', CGO_ENABLED='0'),
                        cwd=Path(tmp) / SOURCE)
-        pack = release_bundle.Release(namespace, 'dav', target.read_bytes(), LAYOUT['digest'])
+        return checked_bundle(namespace, target.read_bytes())
+
+
+def checked_bundle(namespace, binary):
+    pack = release_bundle.Release(namespace, 'dav', binary, LAYOUT['digest'])
     sources = LAYOUT['volumes'][0]['projected']['sources']
     require(pack.packed == LAYOUT['packed'] and sources == [
         {'configMap': {'name': pack.key + '-%02d' % i}} for i in range(len(pack.parts))], 'bundle drift')

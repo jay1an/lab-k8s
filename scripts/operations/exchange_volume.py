@@ -14,11 +14,11 @@ a,ns=pilot()
 b=json.loads(path.read_text())
 sid=b['storage_id']
 require(b==dict(storage_id=sid,coder_uuid=a['coder_user_id'],posix_uid=a['posix'],
-                nc_uid=nc['mapped'](1,a['idp_user_id']),enabled=True,generation=1),'binding')
+                nc_uid=nc['mapped'](1,a['idp_user_id']),enabled=True,generation=a.get('exchange_generation', 1)),'binding')
 claim='exchange-'+sid
 def phase():
     annotations=get('ns',ns)['metadata']['annotations']
-    for key,val in [('storage-id',sid),('claim',claim),('generation','1'),('uid',str(a['posix']))]:
+    for key,val in [('storage-id',sid),('claim',claim),('generation',str(b['generation'])),('uid',str(a['posix']))]:
         require(annotations['lab.example/exchange-'+key]==val,'runtime drift '+key)
     return annotations['lab.example/exchange-phase']
 

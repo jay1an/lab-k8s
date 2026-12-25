@@ -22,7 +22,7 @@ def patch(v,field,value):
         dict(op='replace',path='/spec/'+field,value=value)]))
 
 
-def policy(anchor,apply=False):
+def policy(anchor,apply=False,*,verified_detached=False,receipts=None):
     name=anchor['volume_handle']
     check(name=='pvc-'+anchor['pvc_uid'],'volume anchor')
     pv=get('pv',name)['spec']
@@ -34,12 +34,22 @@ def policy(anchor,apply=False):
     check(target['status']['available'] and target['spec']['backupTargetURL'].split('?')[0]
           =='nfs://192.168.1.201:/nas/longhorn-backup','NAS')
     vols={v['metadata']['name']:v for v in get(VOL)['items']}
-    root=Path(__file__).resolve().parents[2]/'target'
+    root=receipts or Path(__file__).resolve().parents[2]/'target'
     known={name}
     for folder in ('r50-acceptance','r50-r22a','r50-r22b'):
         file=root/folder/'volume.json'
         if file.exists():
             known.add(json.loads(file.read_text())['volume_handle'])
+    for file in (root/'r79-operator/volumes').glob('*/*/volume.json'):
+        row=json.loads(file.read_text())
+        handle=row['volume_handle']
+        if handle in vols:
+            status=vols[handle]['status']['kubernetesStatus']
+            check(handle=='pvc-'+row['pvc_uid'] and row['namespace']=='coder-u-'+row['binding']['coder_uuid']
+                  and row['claim']=='exchange-'+file.parent.parent.name
+                  and (status['namespace'],status['pvcName'],status['pvName'])==(row['namespace'],row['claim'],handle),
+                  'student receipt mismatch')
+            known.add(handle)
     check(all(n in known or v['metadata']['labels'].get(LABEL)!='enabled' for n,v in vols.items()),'foreign member')
     v=vols[name]
     status=v['status']['kubernetesStatus']
@@ -48,7 +58,10 @@ def policy(anchor,apply=False):
     jobs={j['metadata']['name']:j for j in get(RJ)['items']}
     check(all(n==JOB or GROUP not in (j['spec'].get('groups') or []) for n,j in jobs.items()),'group reused')
     if apply:
-        check(v['status']['robustness']=='healthy','not healthy')
+        detached = (verified_detached and v['status'].get('state')=='detached'
+                    and v['status']['robustness']=='unknown' and v['spec']['numberOfReplicas']==2
+                    and get('settings.longhorn.io','allow-recurring-job-while-volume-detached')['value']=='true')
+        check(detached or v['status']['robustness']=='healthy','not healthy')
         if v['spec']['backupTargetName']=='default':
             check(not v['status'].get('lastBackup'),'existing backup')
             patch(v,'backupTargetName','nas-main')

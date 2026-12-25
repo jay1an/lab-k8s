@@ -23,6 +23,7 @@ import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
 from r74.academic import roster_rows
 from r77.mounts import member_mount
+from r79 import student_access
 
 DIRECTORY = OPS.parents[1] / 'target/r71'
 
@@ -64,7 +65,10 @@ def step(templates):
     require(setting(controls, 'LAB_RUNTIME_HOME_GRACE_OWNERS') == ','.join(members), 'storage scope drift')
     require(setting(api, 'LAB_POLICY_EXCHANGE_ENABLED') == 'true', 'exchange not enabled')
     require(setting(api, 'LAB_POLICY_GPU_REFRESH_INTERVAL') == '10', 'inventory refresh changed')
+    trial = any(item['name'] == student_access.PILOT_ENV for item in api['spec']['containers'][0]['env'])
     for name, state in STATES.items():
+        if state.trial != trial:
+            continue
         if all(t['metadata']['annotations'][versionKey] == state.binary(app).digest for app, t in templates.items()):
             if (setting(api, FLAG) == ('true' if state.enabled else None) and
                     setting(api, HARDWARE) == ('true' if state.hardware else None) and
@@ -73,6 +77,7 @@ def step(templates):
                     setting(api, ENROLL) == ('true' if state.enrollment else None)):
                 role_mount(api, state.academic)
                 member_mount(api, state.members)
+                student_access.sync_mount(api, state.services, pilot=state.trial)
                 return name
     raise RuntimeError('unrecognized pair of service versions or flag')
 
@@ -147,7 +152,7 @@ def bindings():
     return snapshot
 
 
-def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, leaving_members=False):
+def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, leaving_members=False, leaving_services=False):
     """Read only assignment metadata and status. Do not display commands or logs."""
     identity = svc.p.identity
     base = svc.p.platform
@@ -181,7 +186,14 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
                     result = response.json()
                     require(result['enabled'] and {p['key'] for p in result['profiles']} == {'starter','research'},
                             'member setup unavailable')
-                    if state.api == MEMBER_V2_API:
+                    if state.services:
+                        directory = result['services']
+                        require(directory['advisors_available'] and isinstance(directory['advisors'], list) and
+                                isinstance(directory['students'], list), 'student services unavailable')
+                        if leaving_services:
+                            require(not directory['students'], 'keep student services for registered accounts')
+                        print('PASS student services, verified advisor directory', len(directory['advisors']))
+                    if state.api == MEMBER_V2_API or state.services:
                         roster = [row['subject'] for row in roster_rows(get)
                                   if row['subject']['coder_user_id'] == owner]
                         detail = get('/admin/users/' + owner)['subject']
@@ -247,6 +259,8 @@ def verify(name, baseline):
     state = STATES[name]
     templates = both()
     require(step(templates) == name, 'unexpected release')
+    if state.services:
+        student_access.ensure(k, 'verify')
     if state.daily_homes and state.enrollment:
         verify_daily(templates[runtime])
     if state.enrollment:
@@ -334,7 +348,14 @@ def run(action, target):
         enrollment_ready(templates, check_accounts=action != "release")
     changing_flag = previous == upcoming
     dry = action == 'check'
-    if changing_flag:
+    if right.services:
+        student_access.ensure(k, action)
+    if left.trial and right.services and not right.trial:
+        student_access.require_acceptance(k, DIRECTORY.parent/'r79-operator')
+    if changing_flag and left.trial != right.trial:
+        new = copy.deepcopy(old)
+        student_access.sync_mount(new, True, pilot=right.trial, change=True)
+    elif changing_flag:
         new = copy.deepcopy(old)
         env = new['spec']['containers'][0]['env']
         changes = [(FLAG, left.enabled, right.enabled), (ENROLL, left.enrollment, right.enrollment),
@@ -354,6 +375,8 @@ def run(action, target):
             member_mount(new, right.members, change=True)
             if right.members and action == 'release':
                 subprocess.run([sys.executable, '-IBu', OPS / 'r77/directory.py', 'verify'], check=True, timeout=90)
+        if app == policy and (left.services != right.services or left.trial != right.trial):
+            student_access.sync_mount(new, right.services, pilot=right.trial, change=True)
         bundle.install(dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 
@@ -377,7 +400,8 @@ def run(action, target):
     if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment or
                                  left.hardware > right.hardware)):
         verify_api(left, idle=True, require_empty=requires_empty_roster(left, right),
-                   check_accounts=right.enrollment, leaving_members=left.members and not right.members)
+                   check_accounts=right.enrollment, leaving_members=left.members and not right.members,
+                   leaving_services=left.services and not right.services)
     require(templates == both() and bindings() == baseline, 'concurrent change')
     svc.deploy(ns[app], app, old, new, check)
     print('PASS release', start, '->', target)

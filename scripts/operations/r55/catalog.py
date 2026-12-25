@@ -55,7 +55,8 @@ def register(cat,release='r55',*,verify_only=False):
     """Publish after the corresponding template trials or verify without writes."""
     reasons = {'r55': 'R55 reviewed R54 template', 'r58': 'R58 verified CLI and template',
                'r71': 'R71 verified Python activation and experiment file selection',
-               'r73': 'R73 verified workspace status in Jupyter, VS Code and GPU terminals'}
+               'r73': 'R73 verified workspace status in Jupyter, VS Code and GPU terminals',
+               'r79': 'R79 verified student access, retained storage and workspace training launcher'}
     require(release in reasons,'unknown release')
     a,=[x for x,roles in g.p.cloud['accounts']() if x['username']=='r8-admin' and 'admin' in roles]
     with w.login(a) as s:
@@ -80,7 +81,7 @@ def register(cat,release='r55',*,verify_only=False):
                           coder_template_id=tpl['template_id'],coder_template_version_id=tpl['template_version_id'],creation_options=[opt])
                 if release=='r58':
                     data['verification_evidence']='docs/reports/COORDINATOR-R58-LIVE.md'
-                if release in ('r71', 'r73'):
+                if release in ('r71', 'r73', 'r79'):
                     data['verification_evidence']=f'docs/reports/COORDINATOR-{release.upper()}-TEMPLATES.md'
                 if not cpu:data.update(pytorch_version='2.7.1+cu128',cuda_version='12.8')
                 found=[v for v in envs[eid].get('versions') or [] if v['version_label']==data['version_label']]
