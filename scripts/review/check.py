@@ -71,6 +71,7 @@ class Checks:
                  cwd=WEB, env={**self.env, **BUILD_ENV})
         with browser_environment(self.env) as browser:
             self.run('portal-members', ['node', HERE / 'r77/ui.cjs', dist, self.logs], env=browser)
+            self.run('portal-student-services', ['node', HERE / 'r79/ui.cjs', dist, self.logs], env=browser)
             for scenario in ('onboarding', 'workspace'):
                 self.run('portal-' + scenario,
                          ['node', HERE / 'r71' / (scenario + '.cjs'), dist, self.logs], env=browser)
@@ -131,6 +132,7 @@ class Checks:
             self.unit('ops', HERE / 'r71')
             self.unit('personal-files', HERE / 'r76')
             self.unit('members', HERE / 'r77')
+            self.unit('student-services', HERE / 'r79')
         else:
             raise ValueError(group)
 

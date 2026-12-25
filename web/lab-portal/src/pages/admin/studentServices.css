@@ -1,0 +1,89 @@
+/* One account form, with the same controls before and after the first login. */
+.modal:has(.member-form.member-create), .modal:has(.student-dialog) { width:min(536px,100%); }
+.modal:has(.member-create) .modal-body { padding-block:8px; }
+.member-form.member-create { gap:16px; }
+.member-form.member-create .member-options summary { padding-top:0; min-height:40px; }
+.member-create .member-options[open] > :last-child { margin-bottom:0; }
+.member-create .member-options[open] > summary svg { transform:rotate(90deg); }
+.member-create :is(.member-password,.member-entry,.field) { gap:8px; }
+.member-create .member-options { margin-bottom:-8px; }
+.student-dialog { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; font-size:14px; }
+.student-dialog p, .student-summary p { line-height:1.65; margin:0; }
+.student-dialog .field { display:grid; gap:8px; min-width:0; margin:0; }
+.student-fields { display:grid; gap:12px; min-width:0; margin:0; padding:0; border:0; }
+.student-controls { display:grid; align-items:start; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.student-advisor { display:grid; gap:8px; min-width:0; }
+.student-controls > :only-child { grid-column:1/-1; }
+.student-controls select, .student-dialog input:not([type=checkbox]) { min-height:42px; width:100%; min-width:0; font-size:15px; }
+.student-storage { display:grid; }
+.student-storage label {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+  padding-block:12px;
+  cursor:pointer;
+  line-height:1.5;
+}
+.student-storage label + label, .graduate-action { border-top:1px solid var(--border); }
+.student-storage input[type=checkbox] { flex:none; width:18px; height:18px; accent-color:var(--accent); margin:0; cursor:pointer; }
+.student-storage strong { display:block; font-weight:600; }
+.student-storage small, .disk-capacity, .graduate-action span { font-size:13px; color:var(--muted); }
+.disk-capacity { margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.student-mentors, .waiting-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.student-mentors button {
+  background:var(--surface-soft);
+  color:var(--secondary);
+  font:inherit;
+  border-radius:8px;
+  border:1px solid var(--border);
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 12px;
+  max-width:100%;
+  text-align:start;
+  overflow-wrap:anywhere;
+  cursor:pointer;
+}
+.student-mentors button:hover { color:var(--accent); border-color:currentColor; }
+.student-mentors svg { flex:none; }
+.graduate-action { display:flex; gap:12px; align-items:center; padding-top:12px; }
+.graduate-action .btn { margin-left:auto; flex:none; color:var(--danger); }
+.student-summary { margin-block:16px 20px; }
+.student-summary header { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.student-summary header h2 { margin-right:auto; }
+.student-summary header span, .student-summary dt, .student-summary p { font-size:13px; color:var(--muted); }
+.student-summary .service-issue { color:var(--danger); }
+.student-summary dl {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:16px;
+  margin:16px 0 0;
+  font-size:14px;
+  line-height:1.5;
+}
+.student-summary dd { margin:4px 0 0; font-weight:500; overflow-wrap:anywhere; }
+.student-summary > :is(.alert,p) { margin-top:12px; }
+@media(max-width:900px) {
+  .student-summary dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:560px) {
+  .modal-backdrop:has(.student-dialog,.member-create) { padding:8px; }
+  .modal:has(.student-dialog,.member-create) { max-height:calc(100dvh - 16px); }
+  .modal:has(.member-form.member-create) :is(.modal-head,.modal-body,.modal-footer) { padding-inline:16px; }
+  .student-controls { gap:12px; }
+  .student-controls select { padding-inline:8px 20px; }
+  .student-dialog .student-fields select, .student-dialog input { font-size:16px; }
+  .student-storage label { gap:8px; }
+  .student-summary header { gap:8px; }
+  .student-summary header span { order:3; width:100%; }
+  .member-title { flex-wrap:wrap; }
+}
+@media(max-width:440px) {
+  .student-controls { grid-template-columns:minmax(0,1fr); }
+  .member-form.member-create { gap:12px; }
+  .student-dialog { gap:16px; }
+  .student-storage label { padding-block:10px; }
+  .student-fields { gap:8px; }
+}

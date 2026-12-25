@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import type { CreatedMember, MemberDirectory } from '../../api/members'
 import { usePortal } from '../../portal/PortalProvider'
@@ -12,6 +12,27 @@ export function useMembers(reload: () => void) {
   const [notice, setNotice] = useState('')
   const data = directory.data?.enabled && !directory.error ? directory.data : null
 
+  // Keep the list and member status in sync across login and graduation,
+  // without resetting the quota editor on every poll.
+  const prior = useRef<string>()
+  const revision = data?.services?.students.map(p=>[p.id,p.coder_user_id,p.revision,p.retirement].join('/')).sort().join(',')
+  useEffect(()=>{
+    if (revision !== undefined && prior.current !== undefined && revision !== prior.current) reload()
+    prior.current = revision
+  },[revision,reload])
+
+  const tracking = data?.services?.students.some(plan=>plan.storage_busy || plan.busy ||
+    ['checking','retiring','queued','disk','retry','cloud','teacher','portal'].includes(plan.stage))
+  useEffect(()=>{
+    if (!tracking || dialog) return
+    function check() {
+      if (document.visibilityState==='visible') directory.reload()
+    }
+    const timer = setInterval(check, 12000)
+    document.addEventListener('visibilitychange', check)
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange', check)}
+  },[tracking,dialog,directory.reload])
+
   function refresh() {
     directory.reload()
     reload()
@@ -20,6 +41,7 @@ export function useMembers(reload: () => void) {
   const dialogProps = dialog && {
     target: dialog === 'new' ? undefined : dialog,
     profiles: directory.data?.profiles ?? [],
+    services: directory.data?.services,
     close: () => setDialog(null),
     complete: (message: string) => {
       setNotice(message)

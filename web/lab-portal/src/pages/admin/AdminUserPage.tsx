@@ -13,6 +13,7 @@ import { copy } from '../../i18n/zh'
 import { ApiError } from '../../api/client'
 import { refreshPortalData } from '../../lib/refresh'
 import { StudentSetupPanel } from './StudentSetupPanel'
+import { StudentServices } from './StudentServices'
 import { MemberDialog, roles } from './MemberDialog'
 import { useMembers } from './useMembers'
 import '../overview.css'
@@ -42,6 +43,9 @@ function Member({ userId }: {userId:string}) {
   const account = members.data?.items.find(item=>item.stage === 'linked' && item.coder_user_id === userId
     && item.username === user?.subject.username)
   const role = user?.subject.academic_role
+  const services = members.data?.services
+  const student = services?.students.find(plan=>plan.coder_user_id===userId && plan.id===account?.request_id)
+  const closing = !!student?.retirement
   const firstDisk = user?.subject.status === 'active' && !user.subject.is_admin && user.subject.tier === 'basic' &&
     (user.home.status === 'NOT_CONFIGURED' || (user.home.status === 'PROVISIONING' && user.home.quota.hard_limit_bytes == null))
 
@@ -68,7 +72,7 @@ function Member({ userId }: {userId:string}) {
       <header className="member-title">
         <h1>{user.subject.display_name?.trim() || user.subject.username}</h1>
         <Pill tone={user.subject.status === 'active' ? 'success' : 'danger'}>{user.subject.status === 'active' ? labels.active : labels.suspended}</Pill>
-        {account && !user.subject.is_admin && user.subject.status==='active' &&
+        {account && !closing && !user.subject.is_admin && user.subject.status==='active' &&
           <button type="button" className="btn btn-secondary btn-small member-reset" disabled={!!state.error}
             onClick={()=>members.open(account)}>重置密码</button>}
       </header>
@@ -76,9 +80,11 @@ function Member({ userId }: {userId:string}) {
         <summary>@{user.subject.username} · {role && roles[role]+' · '}{tierLabel(user.subject.tier)}</summary>
         <code>{userId}</code><CopyButton value={userId} />
       </details>
-      {firstDisk && role !== 'teacher' && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
-      <MemberDetails compact={firstDisk}>
-        <UserEditor user={user} unavailable={!!state.error}
+      {student && services && <StudentServices plan={student} services={services} refresh={members.refresh}
+        disabled={!!state.error || user.subject.status!=='active'}/>}
+      {!closing && firstDisk && role !== 'teacher' && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
+      {!closing && <MemberDetails compact={firstDisk}>
+        <UserEditor user={user} managed={!!student} unavailable={!!state.error}
           onSaved={response=>{if(state.data)setUpdate({source:state.data,response})}} />
         <div className="desk-col">
           <section className="desk-panel">
@@ -93,7 +99,7 @@ function Member({ userId }: {userId:string}) {
           </section>
           {user.home.status !== 'NOT_CONFIGURED' && <HomeSection user={user} unavailable={!!state.error} />}
         </div>
-      </MemberDetails>
+      </MemberDetails>}
     </>}
   </div>
 }
@@ -104,7 +110,7 @@ function MemberDetails({ compact, children }: { compact: boolean; children: Reac
   return <details className="student-manual"><summary>账号与额度设置</summary>{body}</details>
 }
 
-function UserEditor({ user, unavailable, onSaved }: { user: AdminUser; unavailable:boolean; onSaved:(response:AdminUser)=>void }) {
+function UserEditor({ user, managed, unavailable, onSaved }: { user: AdminUser; managed: boolean; unavailable:boolean; onSaved:(response:AdminUser)=>void }) {
   const { api } = usePortal()
   const current = memberSettings(user)
   const version = JSON.stringify([current,user.limits.scratch_bytes])
@@ -162,23 +168,23 @@ function UserEditor({ user, unavailable, onSaved }: { user: AdminUser; unavailab
   const message = error ? error instanceof ApiError ? <ErrorState error={error} compact /> :
     <p className="field-error" role="alert">{error instanceof Error ? error.message : labels.saveFailed}</p> : null
   return <form className="desk-panel member-settings" ref={form} noValidate onSubmit={event=>{event.preventDefault();void save()}}>
-    <header><h2>{labels.tierTitle}</h2></header>
+    <header><h2>{managed ? '计算额度与门户状态' : labels.tierTitle}</h2></header>
     {saved && <SaveNotice saved={saved} user={user} />}
     {changed && <Alert tone="warning" title="成员设置已更新" action={
       <button type="button" className="btn btn-secondary" onClick={()=>{setEdit(undefined);setConfirm(false);setReason('');setError(null)}}>载入新设置</button>
     }>请核对最新值后再编辑。</Alert>}
     <fieldset disabled={unavailable || busy || changed}>
-      <Field label={labels.tier}>
+      {!managed && <Field label={labels.tier}>
         <select value={draft.tier} onChange={event=>update({tier:event.target.value as Tier})}>
           <option value="basic">基础成员</option><option value="gpu">GPU 成员</option><option value="advanced">全池成员</option>
         </select>
-      </Field>
+      </Field>}
       <Field label="门户账号状态">
         <select value={draft.status} onChange={event=>update({status:event.target.value as MemberSettings['status']})}>
           <option value="active">{labels.active}</option><option value="suspended">{labels.suspended}</option>
         </select>
       </Field>
-      {quotaFields.map(([key,label,scale])=><Field key={key} label={label}>
+      {quotaFields.filter(([key])=>!managed || !key.startsWith('gpu_')).map(([key,label,scale])=><Field key={key} label={label}>
         <input type="number" min={0} step={scale===1 ? 1 : 'any'} value={draft.limits[key]} placeholder="未配置"
           onChange={event=>update({limits:{...draft.limits,[key]:event.target.value}})} />
       </Field>)}
@@ -190,7 +196,7 @@ function UserEditor({ user, unavailable, onSaved }: { user: AdminUser; unavailab
     </fieldset>
     {!confirm && message}
     <div className="member-save">
-      <span className="muted small">留空表示未配置。调整等级会保留已签发的授权。</span>
+      <span className="muted small">{managed ? '留空表示未配置' : '留空表示未配置。调整等级会保留已签发的授权。'}</span>
       <button type="submit" className="btn btn-primary" disabled={unavailable || changed || busy}>
         {busy ? labels.submitting : labels.saveEntitlement}
       </button>

@@ -136,6 +136,10 @@ async function verify(browser, width, scheme) {
     await modal.locator('.member-options select').selectOption('research')
     await modal.getByLabel(/姓名/).fill('赵思远')
     await modal.locator('summary').click()
+    const mentorBox=await modal.locator('.student-mentors').boundingBox()
+    const selectBox=await advisor.boundingBox()
+    assert(mentorBox && selectBox && mentorBox.y >= selectBox.y + selectBox.height
+      && Math.abs(mentorBox.x - selectBox.x)<2,'advisor tag must align below selector')
     await screenshot('selected')
     await secret.fill(password)
     await click('创建账号',modal)
@@ -153,6 +157,7 @@ async function verify(browser, width, scheme) {
     const graduate=modal.getByRole('button',{name:'毕业停用',exact:true})
     const save=modal.getByRole('button',{name:'保存设置',exact:true})
     assert(await graduate.isDisabled())
+    await modal.getByText('工作区或训练任务尚未结束').waitFor()
     await exchange.uncheck()
     assert(await save.isDisabled())
     await screenshot('busy')

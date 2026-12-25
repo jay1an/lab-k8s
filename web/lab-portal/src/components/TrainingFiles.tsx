@@ -12,6 +12,8 @@ interface Props {
   update: (change: Partial<TrainingDraft>) => void
   pending: boolean
   exchange: boolean
+  cloudExchange?: boolean
+  projects?: boolean
   owner: string
   user: string
 }
@@ -37,17 +39,17 @@ function editedPath(key: PickPurpose, value: string, exchange: boolean): Partial
   return { [key]: value }
 }
 
-export function TrainingFiles({ draft, update, pending, exchange, owner, user }: Props) {
+export function TrainingFiles({ draft, update, pending, exchange, cloudExchange=true, projects=true, owner, user }: Props) {
   const close = useRef<() => void>()
   const [problem, setProblem] = useState('')
   const [hint, setHint] = useState({ path: '', base: '', requirements: false, script: '' })
-  const picker = exchange && cloudFolderPickerEnabled()
+  const picker = exchange && cloudExchange && cloudFolderPickerEnabled()
   const found = draft.projectBase === hint.base && draft.project && hint.path === draft.project
   // Only accept the response while the initiating fields are still current.
   useLayoutEffect(() => () => {
     close.current?.()
     close.current = undefined
-  }, [owner, picker, pending, draft.projectBase, draft.project, draft.command, draft.inputBase, draft.input])
+  }, [owner, picker, projects, pending, draft.projectBase, draft.project, draft.command, draft.inputBase, draft.input])
 
   function select(purpose: PickPurpose) {
     close.current?.()
@@ -55,7 +57,7 @@ export function TrainingFiles({ draft, update, pending, exchange, owner, user }:
     try {
       const base = purpose === 'input' && draft.input && draft.inputBase !== 'project'
         ? draft.inputBase : draft.projectBase
-      close.current = pickFolder(purpose, owner, base === 'home' ? 'projects' : 'exchange', folder => {
+      close.current = pickFolder(purpose, owner, base === 'home' && projects ? 'projects' : 'exchange', folder => {
         try {
           const change = folderChanges(draft, folder, user)
           update(change)

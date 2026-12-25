@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, RefreshCw, Search, UserRoundPlus } from 'lucide-react'
+import { StudentServices, serviceStatus } from './StudentServices'
 import { MemberDialog, plans, roles } from './MemberDialog'
 import { useMembers } from './useMembers'
 import { usePage } from '../../components/PageControls'
@@ -24,9 +25,13 @@ export function AdminUsersPage() {
   const {page, loading, error, reload, pager} = usePage(params,cursor=>api.adminListUsers({...params, cursor, limit:20}))
   const filtered = !!(search || tier || status)
   const members = useMembers(reload)
+  const services = members.data?.services
+  const plansById = new Map(services?.students.map(plan=>[plan.id, plan]))
+  const plansByOwner = new Map(services?.students.filter(plan=>plan.coder_user_id).map(plan=>[plan.coder_user_id, plan]))
   const waiting = members.data?.items.filter(item=>item.stage !== 'linked'
     && (item.stage === 'incomplete' || !page?.items.some(row=>row.subject.username===item.username))
-    && (!tier || tier === 'basic') && (!status || (status === 'active' && item.stage === 'waiting'))
+    && (!tier || tier === (plansById.get(item.request_id)?.settings.gpus ? 'gpu' : 'basic'))
+    && (!status || (item.stage === 'waiting' && status === (plansById.get(item.request_id)?.retirement ? 'suspended':'active')))
     && [item.username,item.display_name].some(value=>value.toLowerCase().includes(search.toLowerCase()))) ?? []
 
   return <div className="desk manage">
@@ -67,16 +72,23 @@ export function AdminUsersPage() {
     {error ? <ErrorState error={error} onRetry={reload} /> : null}
     {waiting.length > 0 && <section className="desk-panel member-waiting" aria-label="新账号">
       <header><h2>新账号</h2></header>
-      {waiting.map(item=><div key={item.request_id}>
+      {waiting.map(item=>{
+        const setup = plansById.get(item.request_id)
+        return <div key={item.request_id}>
         <span>
           <b>{item.display_name || item.username}</b>
           <small>{[item.display_name && '@'+item.username, roles[item.role], item.profile!=='none' && plans[item.profile]].filter(Boolean).join(' · ')}</small>
         </span>
-        <Pill tone={item.stage==='waiting'?'neutral':'warning'}>{item.stage==='waiting'?'待进入门户':'创建未完成'}</Pill>
-        <button type="button" className="btn btn-secondary btn-small" onClick={()=>members.open(item)}>
-          {item.stage==='waiting'?'重置密码':'继续创建'}
-        </button>
-      </div>)}
+        <Pill tone={item.stage==='waiting'?'neutral':'warning'}>
+          {setup && (setup.retirement || setup.issue) ? serviceStatus(setup) : item.stage==='waiting'?'待进入门户':'创建未完成'}
+        </Pill>
+        <div className="waiting-actions">
+          {setup && services && <StudentServices compact plan={setup} services={services} refresh={members.refresh}/>}
+          {!setup?.retirement && <button type="button" className="btn btn-secondary btn-small" onClick={()=>members.open(item)}>
+            {item.stage==='waiting'?'重置密码':'继续创建'}
+          </button>}
+        </div>
+      </div>})}
     </section>}
     {page && (page.items.length>0 || waiting.length===0) && <section className="desk-panel manage-members" aria-label={labels.members}>
       {page.items.length ? <>
@@ -91,14 +103,16 @@ export function AdminUsersPage() {
           const role = s.academic_role && roles[s.academic_role]
           const actual = home.quota?.hard_limit_bytes
           const count = (value:number|null|undefined,suffix:string) => value == null ? '未配置' : value + suffix
-          const gpu = count(limits.gpu_standard,' 张标准 GPU')
+          const plan = plansByOwner.get(s.coder_user_id)
+          const graduated = plan?.stage === 'graduated'
+          const gpu = plan ? (!plan.compute ? '未开通计算' : plan.settings.gpus ? '可用 '+plan.settings.gpus+' 张 T4' : 'GPU 按需申请') : count(limits.gpu_standard,' 张标准 GPU')
           const premium = limits.gpu_premium ? ' · '+limits.gpu_premium+' 张高级 GPU' : ''
           return <Link key={s.coder_user_id} className="member-grid member-row" to={'/admin/users/'+s.coder_user_id}>
             <span className="member-name">
               <span aria-hidden="true" className="avatar">{Array.from(name)[0]?.toUpperCase()}</span>
               <span><b>{name}</b><small>{[name!==s.username && '@'+s.username, role, !teacherOnly && tierLabel(s.tier),(s.is_admin || (s.coder_user_id===me?.subject.coder_user_id && me.subject.is_admin)) && '管理员'].filter(Boolean).join(' · ')}</small></span>
             </span>
-            {teacherOnly ? <span className="member-quota">未开通计算</span> :
+            {graduated ? <span className="member-quota">资料已保留</span> : teacherOnly || (plan && !plan.compute) ? <span className="member-quota">未开通计算</span> :
               <span className="member-quota">{formatCpuLimit(limits.cpu_millicores)} · {formatLimit(limits.memory_bytes)}
                 <small>{gpu}{premium} · {count(limits.max_workspaces,' 个工作区')}</small></span>}
             <span className="member-disk">
@@ -108,7 +122,9 @@ export function AdminUsersPage() {
                 <small>{ready && actual === limits.home_bytes ? '已就绪' : '目标 ' + formatLimit(limits.home_bytes)}</small>
               </>}
             </span>
-            <Pill tone={s.status==='active'?'success':'danger'}>{s.status==='active' ? labels.active : labels.suspended}</Pill>
+            <Pill tone={graduated ? 'neutral' : plan?.issue ? 'warning' : s.status==='active'?'success':'danger'}>
+              {graduated ? '已毕业' : plan?.issue ? '待处理' : plan?.retirement ? '停用中' : s.status==='active' ? labels.active : labels.suspended}
+            </Pill>
             <ChevronRight aria-hidden="true" />
           </Link>
         })}

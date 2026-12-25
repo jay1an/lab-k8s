@@ -10,7 +10,7 @@ module.exports = async function accountDialog(page) {
   assert(await modal.getByRole('radio',{name:'学生'}).isChecked())
   assert.equal(await modal.locator('input[type=password]').inputValue(),'')
   assert.equal(await modal.getByLabel('账号',{exact:true}).inputValue(),'')
-  assert.equal(await modal.locator('select option').count(),3)
+  assert.equal(await modal.locator('.member-options select option').count(),3)
   await modal.getByRole('radio',{name:'老师'}).check()
   assert.equal(await modal.locator('select').count(),0)
   assert(await modal.evaluate(node=>node.scrollWidth<=node.clientWidth+1))

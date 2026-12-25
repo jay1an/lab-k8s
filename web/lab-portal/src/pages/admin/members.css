@@ -14,7 +14,7 @@
 .member-target { overflow-wrap:anywhere; }
 .member-form .field, .member-password, .member-entry { display:grid; gap:7px; margin:0; min-width:0; }
 .member-form .field-error { margin:0; line-height:1.5; font-size:13px; }
-.member-form :is(input:not([type=radio]),select) { min-height:42px; font-size:15px; width:100%; }
+.member-form :is(input:not([type=radio],[type=checkbox]),select) { min-height:42px; font-size:15px; width:100%; }
 .member-form :is(small,.field-hint), .member-target span { font-size:13px; line-height:1.55; color:var(--muted); }
 .member-roles { display:grid; grid-template-columns:1fr 1fr; padding:4px; margin:0; border:0; background:var(--surface-hover); border-radius:11px; }
 .member-roles label { position:relative; cursor:pointer; }
@@ -40,7 +40,7 @@
 @media (max-width:520px) {
   .member-waiting > div { grid-template-columns:minmax(0,1fr) auto; padding:12px; gap:8px; }
   .member-waiting .pill { grid-column:1; justify-self:start; }
-  .member-waiting button { grid-area:1/2/3/3; }
+  .member-waiting .waiting-actions { grid-area:1/2/3/3; flex-direction:column; }
   .modal-backdrop:has(.member-form) { padding:12px; }
   .modal:has(.member-form) :is(.modal-head,.modal-body,.modal-footer) { padding-inline:18px; }
   .member-form :is(input:not([type=radio]),select) { font-size:16px; }

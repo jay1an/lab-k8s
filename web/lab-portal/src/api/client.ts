@@ -14,6 +14,7 @@ import type { TrainingHistory, TrainingJob, TrainingCapabilities, TrainingSpec }
 import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
 import { studentSetup, type ProfileKey, type StudentSetup } from './studentSetup'
+import type { StudentChange } from './studentServices'
 import { creationResult, memberDirectory, type MemberDirectory, type MemberDraft, type CreatedMember } from './members'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
 import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
@@ -107,6 +108,7 @@ export interface PortalApi {
   /** First phase has no forced-stop path; stop_running is intentionally not sent. */
   revokeGrant(id: string, reason: string, idempotencyKey: string): Promise<Grant>
   adminMembers?(): Promise<MemberDirectory>
+  adminStudentServices?(id: string, change: StudentChange, key: string): Promise<void>
   adminCreateMember?(draft: MemberDraft, password: string): Promise<CreatedMember>
   adminResetMember?(target: CreatedMember, password: string): Promise<void>
   adminListUsers(params?: UserListParams): Promise<UserList>
@@ -406,6 +408,13 @@ export class LiveApi implements PortalApi {
       body: { ...draft, password }, csrf: true, sensitive: true,
     })
     return creationResult(data, draft)
+  }
+
+  async adminStudentServices(id: string, change: StudentChange, key: string) {
+    const data = await this.request<{accepted: boolean}>('POST', '/admin/student-services/' + encodeURIComponent(id), {
+      body: change, csrf: true, idempotencyKey: key,
+    })
+    if (data?.accepted !== true) throw new Error('请刷新以核对处理进度')
   }
 
   async adminResetMember(target: CreatedMember, password: string) {

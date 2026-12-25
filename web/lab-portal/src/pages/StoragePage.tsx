@@ -31,7 +31,7 @@ function Space({ home, username }: { home: Home; username: string }) {
     <Path value={'/home/' + username} />
     <PersonalDiskUsage disk={home.disk_usage} />
     <p>你的工作区共用这块盘。停止或删除工作区后，文件仍会保留。</p>
-    {Boolean(access?.exchange_bytes) && projects && results && <div className="disk-folders">
+    {Boolean(access?.exchange_bytes) && access?.projects!==false && projects && results && <div className="disk-folders">
       <a href={projects} target="_blank" rel="noopener noreferrer" aria-label="在网盘打开我的项目">
         <FolderCode aria-hidden="true" />
         <span>我的项目<small>上传和更新代码</small></span>
@@ -60,9 +60,9 @@ function Locations() {
       <header><h2>个人文件</h2></header>
       {access?.exchange_bytes ? <div className="disk-dir">
         <h3><FolderSync />我的实验文件</h3>
-        <p>{formatBytes(access.exchange_bytes)} · 在工作区和网盘间传文件</p>
+        <p>{formatBytes(access.exchange_bytes)} · {access.cloud_exchange===false ? '工作区可用，网盘待连接' : '在工作区和网盘间传文件'}</p>
         <Path value="/exchange" />
-        {cloud.enabled && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer">打开我的实验文件<ArrowUpRight /></a>}
+        {cloud.enabled && access.cloud_exchange!==false && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer">打开我的实验文件<ArrowUpRight /></a>}
       </div> : null}
       {cloud.enabled && <div className="disk-dir">
         <h3><FolderOpen />Nextcloud 网盘</h3>

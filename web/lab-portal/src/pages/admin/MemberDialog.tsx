@@ -3,6 +3,8 @@ import { BookOpen, ChevronRight, Eye, EyeOff, GraduationCap } from 'lucide-react
 import { ApiError } from '../../api/client'
 import type { CreatedMember, MemberProfile, MemberRole } from '../../api/members'
 import type { StudentProfile } from '../../api/studentSetup'
+import { emptyOptions, sameOptions, type Services } from '../../api/studentServices'
+import { StudentFields, computeChoice } from './StudentFields'
 import { Alert, Field, Modal } from '../../components/ui'
 import { usePortal } from '../../portal/PortalProvider'
 import './members.css'
@@ -13,6 +15,7 @@ export const roles = { student: '学生', teacher: '老师', both: '学生 / 老
 type Props = {
   target?: CreatedMember
   profiles: StudentProfile[]
+  services?: Services
   close: () => void
   complete: (message: string) => void
   refresh: () => void
@@ -29,13 +32,14 @@ function errorMessage(err: unknown, reset: boolean) {
     case 'password': return '密码需为 5 至 128 个字符，首尾不能有空格。'
     case 'taken': return '这个账号已存在，请换一个账号或在成员列表中查看。'
     case 'changed': return '账号或权限已有变动，请刷新成员列表后再确认。'
+    case 'services': return '请核对 GPU、实验盘和导师。导师名单可能已更新。'
     case 'profile':
     case 'disabled': return '可选配置已改变，请关闭窗口并刷新。'
     default: return reset ? '暂时无法确认重置结果，请核对账号后重试。' : '暂时无法确认创建结果。可在这里重试，或刷新成员列表查看进度。'
   }
 }
 
-export function MemberDialog({target, profiles, close, complete, refresh}: Props) {
+export function MemberDialog({target, profiles, services, close, complete, refresh}: Props) {
   const { api } = usePortal()
   const reset = !!target && target.stage !== 'incomplete'
   const [requestId] = useState(()=>target?.request_id ?? crypto.randomUUID())
@@ -43,6 +47,7 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
   const [name, setName] = useState(target?.display_name ?? '')
   const [role, setRole] = useState<MemberRole>(target?.role ?? 'student')
   const [plan, setPlan] = useState<MemberProfile>(target?.profile ?? profiles[0]?.key ?? 'none')
+  const [settings, setSettings] = useState(target?.services ?? emptyOptions())
   const [visible, setVisible] = useState(false)
   const [problem, setProblem] = useState<Problem>()
   const [busy, setBusy] = useState(false)
@@ -53,6 +58,7 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
   const password = useRef<HTMLInputElement>(null)
   const profile = role === 'teacher' ? 'none' : plan
   const chosen = profiles.find(p=>p.key === profile)
+  const options = role==='student' ? computeChoice(settings, profile !== 'none') : emptyOptions()
   const title = reset ? '重置密码' : target ? '继续创建账号' : '新建账号'
   const submitLabel = reset ? '确认重置' : target ? '继续创建' : uncertain ? '重试创建' : '创建账号'
 
@@ -110,6 +116,7 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
     }
     const draft = {
       username: login, display_name: display, role, profile, request_id: requestId,
+      ...(!sameOptions(options) ? { services: options } : {}),
     }
     submitting.current = true
     setBusy(true)
@@ -154,7 +161,7 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
       {busy ? '正在提交…' : submitLabel}
     </button>
   </>}>
-    <form className="member-form" id="member-action" autoComplete="off" onSubmit={submit}>
+    <form className={'member-form' + (services && !target && !uncertain ? ' member-create' : '')} id="member-action" autoComplete="off" onSubmit={submit}>
       {target || uncertain ? <div className="member-target">
         <strong>{username.trim()}</strong>
         <span>{[name.trim(), roles[role], !reset && role==='student' && plans[profile]].filter(Boolean).join(' · ')}</span>
@@ -201,7 +208,7 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
       </div>
       {!target && !uncertain && <details className="member-options">
         <summary>
-          <span>{role === 'teacher' ? '姓名' : '姓名与计算额度'}</span>
+          <span>{role === 'teacher' ? '姓名' : services ? '姓名与计算配置' : '姓名与计算额度'}</span>
           <span>{[name.trim(), role === 'student' && plans[plan]].filter(Boolean).join(' · ') || '选填'}</span>
           <ChevronRight aria-hidden="true" size={16}/>
         </summary>
@@ -221,6 +228,8 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
           </select>
         </Field>}
       </details>}
+      {!target && !uncertain && role === 'student' && services && <StudentFields
+        services={services} value={options} compute={profile!=='none'} disabled={busy} onChange={setSettings} />}
       {problem && !problem.field && <Alert tone="danger">{problem.message}</Alert>}
     </form>
   </Modal>

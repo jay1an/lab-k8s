@@ -1,3 +1,4 @@
+import { readServices, readOptions, sameOptions, type Services, type StudentOptions } from './studentServices'
 import { studentSetup, type StudentProfile, type ProfileKey } from './studentSetup'
 
 export type MemberRole = 'student' | 'teacher'
@@ -9,6 +10,7 @@ export interface MemberDraft {
   display_name: string
   role: MemberRole
   profile: MemberProfile
+  services?: StudentOptions
 }
 
 export interface CreatedMember extends MemberDraft {
@@ -21,6 +23,7 @@ export interface MemberDirectory {
   enabled: boolean
   profiles: StudentProfile[]
   items: CreatedMember[]
+  services?: Services
 }
 
 const validID = (id: unknown) => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
@@ -35,6 +38,10 @@ function member(raw: unknown): CreatedMember {
     || !['incomplete', 'waiting', 'linked'].includes(item.stage)
     || (item.stage === 'linked' ? !validID(item.coder_user_id) : item.coder_user_id !== undefined)
     || 'password' in item || 'email' in item) throw invalid()
+  if (item.services !== undefined) {
+    if (item.role !== 'student') throw invalid()
+    return { ...item, services: readOptions(item.services) }
+  }
   return item
 }
 
@@ -45,12 +52,14 @@ export function memberDirectory(raw: unknown): MemberDirectory {
   const items = data.items.map(member)
   if (new Set(items.map(item => item.request_id)).size !== items.length
     || new Set(items.map(item => item.username)).size !== items.length) throw invalid()
-  return { enabled: data.enabled, profiles: data.profiles, items }
+  const directory: MemberDirectory = { enabled: data.enabled, profiles: data.profiles, items }
+  if (data.services !== undefined) directory.services = readServices(data.services, items)
+  return directory
 }
 
 export function creationResult(raw: unknown, draft: MemberDraft) {
   const result = member(raw)
   if (result.stage === 'incomplete' || result.request_id !== draft.request_id || result.username !== draft.username
-    || result.role !== draft.role || result.profile !== draft.profile || result.display_name !== draft.display_name) throw invalid()
+    || !sameOptions(result.services, draft.services) || result.role !== draft.role || result.profile !== draft.profile || result.display_name !== draft.display_name) throw invalid()
   return result
 }

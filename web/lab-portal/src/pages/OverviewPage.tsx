@@ -210,7 +210,7 @@ function AcademicDesk({ me, files = false }: { me: Me, files?: boolean }) {
 function Files() {
   const { me } = usePortal()
   const { access } = useStorageAccess()
-  const exchange = Boolean(access?.exchange_bytes)
+  const exchange = Boolean(access?.exchange_bytes) && access?.cloud_exchange!==false
   const cloud = cloudDriveConfig()
   if (!cloud.enabled) return null
   return <section className="desk-panel desk-files">

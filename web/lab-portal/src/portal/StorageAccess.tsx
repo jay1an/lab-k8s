@@ -12,7 +12,10 @@ function useCurrentAccess() {
     if (!owner || !api.getStorageAccess) return null
     const access = await api.getStorageAccess()
     if (!Number.isSafeInteger(access.exchange_bytes) || access.exchange_bytes < 0 ||
-        typeof access.datasets !== 'boolean' || typeof access.models !== 'boolean') {
+        typeof access.datasets !== 'boolean' || typeof access.models !== 'boolean' ||
+        (access.projects !== undefined && typeof access.projects !== 'boolean') ||
+        (access.cloud_exchange !== undefined && typeof access.cloud_exchange !== 'boolean') ||
+        (access.projects === true && access.cloud_exchange !== true)) {
       throw new Error('挂载信息不完整')
     }
     return { access, owner }
