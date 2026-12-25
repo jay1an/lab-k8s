@@ -225,30 +225,72 @@ func (s *Server) createMember(ctx context.Context, request store.Registration, p
 
 // Only the official session response supplies the association. A matching
 // name alone can never bind a student quota or personal disk.
-func (s *Server) linkRegistration(ctx context.Context, u coder.User) error {
-	value, ok := strings.CutPrefix(u.Email, "m-")
-	if !ok {
-		return nil
-	}
+func (s *Server) sessionSubject(ctx context.Context, u coder.User, landing bool) (*model.Subject, error) {
+	value, tagged := strings.CutPrefix(u.Email, "m-")
 	binding, err := uuid.Parse(strings.SplitN(value, "@", 2)[0])
-	if err != nil || members.Address(binding) != u.Email {
-		return nil
+	if !tagged || err != nil || members.Address(binding) != u.Email {
+		return s.Store.EnsureSubject(ctx, u.ID, u.Username, "")
 	}
 	if u.LoginType != "oidc" {
-		return model.NewError(model.CodeAccessDenied, "verified member login required")
+		return nil, model.NewError(model.CodeAccessDenied, "verified member login required")
 	}
-	err = s.Store.LinkMember(ctx, binding, u.ID, u.Username, s.StudentEnrollment, s.now())
-	if errors.Is(err, store.ErrConflict) {
-		return model.NewError(model.CodeConflict, "registration cannot be linked").WithDetail("reason", "changed")
+
+	// Linked accounts stay usable if new registrations are paused. Only the
+	// initial portal identity request may complete a pending registration.
+	sub, err := s.Store.LinkedSubject(ctx, binding, u.ID, u.Username)
+	if errors.Is(err, store.ErrNotFound) && landing && s.Members != nil {
+		err = s.linkFirstVisit(ctx, binding, u)
+		if err == nil {
+			sub, err = s.Store.LinkedSubject(ctx, binding, u.ID, u.Username)
+		}
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, model.NewError(model.CodeConflict, "registration not complete").WithDetail("reason", "member_pending")
+	}
+	if errors.Is(err, store.ErrConflict) || errors.Is(err, members.ErrMismatch) {
+		return nil, model.NewError(model.CodeConflict, "registration cannot be linked").WithDetail("reason", "member_changed")
 	}
 	if err != nil {
-		return model.NewError(model.CodeUnavailable, "account setup unavailable").WithRetryable()
+		return nil, model.NewError(model.CodeUnavailable, "account setup unavailable").WithRetryable()
 	}
-	return nil
+	return sub, nil
+}
+
+// The account may have been disabled or moved out of its original group
+// between creation and first entry. Re-check before allocating anything,
+// without doing network I/O in the database transaction or on later visits.
+func (s *Server) linkFirstVisit(ctx context.Context, binding uuid.UUID, u coder.User) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	m, err := s.Store.Registration(ctx, u.Username)
+	if err != nil {
+		return err
+	}
+	if m.Binding != binding || (m.Owner != uuid.Nil && m.Owner != u.ID) {
+		return store.ErrConflict
+	}
+	if m.Owner == u.ID {
+		return nil // A parallel request already committed the link.
+	}
+	if !m.Active {
+		return store.ErrNotFound
+	}
+	client, err := s.Members.Connect(ctx)
+	if err != nil {
+		return err
+	}
+	current, err := client.Verify(ctx, target(m))
+	if err != nil {
+		return err
+	}
+	if !current.Enabled {
+		return members.ErrMismatch
+	}
+	return s.Store.LinkMember(ctx, binding, u.ID, u.Username, s.StudentEnrollment, s.now())
 }
 
 func (s *Server) academicLabel(ctx context.Context, owner uuid.UUID) string {
-	if result := academicRole("/etc/lab-academic", owner); result != "" {
+	if result, synced := academicRole("/etc/lab-academic", owner); synced {
 		return result
 	}
 	if s.Members != nil {

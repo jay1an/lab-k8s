@@ -36,13 +36,16 @@ func TestStudentContract(t *testing.T) {
 		return token
 	}
 	admin := login(manager, "manager")
-	student := login(learner, "student-trial")
+	// Use a numeric student identifier all the way through disk setup
+	// and the first CPU workspace create / restart admission.
+	const studentName = "2026100299"
+	student := login(learner, studentName)
 	if err := e.st.BootstrapAdmin(context.Background(), manager, "manager"); err != nil {
 		t.Fatal(err)
 	}
 	base := "/api/v2/lab/platform/admin/users/" + learner.String() + "/onboarding"
 	for i := 0; i < 2; i++ {
-		code, _ := e.userDo(t, "POST", base, admin, map[string]any{"username": "student-trial", "profile": "starter"})
+		code, _ := e.userDo(t, "POST", base, admin, map[string]any{"username": studentName, "profile": "starter"})
 		if code != 202 {
 			t.Fatalf("enroll %d", code)
 		}

@@ -234,16 +234,10 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "personal images are disabled for this account"))
 			return
 		}
-		sub, err := s.Store.EnsureSubject(r.Context(), user.ID, user.Username, "")
+		sub, err := s.sessionSubject(r.Context(), user, r.Pattern == "GET /api/v2/lab/platform/me")
 		if err != nil {
 			writeErr(w, r, err)
 			return
-		}
-		if s.Members != nil && r.Pattern == "GET /api/v2/lab/platform/me" {
-			if err := s.linkRegistration(r.Context(), user); err != nil {
-				writeErr(w, r, err)
-				return
-			}
 		}
 		isAdmin, err := s.Store.IsAdmin(r.Context(), user.ID)
 		if err != nil {

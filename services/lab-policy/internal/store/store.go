@@ -146,8 +146,10 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 			displayName = existing.DisplayName
 		}
 		if existing.DisplayName != displayName || existing.Username != username {
-			_, _ = tx.Exec(ctx, `UPDATE subjects SET username=$2, display_name=$3, updated_at=now() WHERE coder_user_id=$1`,
-				id, username, displayName)
+			if _, err = tx.Exec(ctx, `UPDATE subjects SET username=$2, display_name=$3, updated_at=now() WHERE coder_user_id=$1`,
+				id, username, displayName); err != nil {
+				return nil, err
+			}
 			existing.Username, existing.DisplayName = username, displayName
 		}
 		return &existing, tx.Commit(ctx)
@@ -156,6 +158,16 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 		return nil, err
 	}
 
+	subject, err := createSubjectTx(ctx, tx, id, username, displayName)
+	if err != nil {
+		return nil, err
+	}
+	return subject, tx.Commit(ctx)
+}
+
+// createSubjectTx installs the default records together. A competing insert
+// or an earlier visit must not rename an existing identity during linkage.
+func createSubjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, username, displayName string) (*model.Subject, error) {
 	b := engine.DefaultBudget(model.TierBasic)
 	created, err := tx.Exec(ctx, `
 		INSERT INTO subjects (coder_user_id, username, display_name, tier, is_admin, status)
@@ -166,11 +178,7 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 	if created.RowsAffected() == 0 {
 		// A concurrent first request committed the subject and all dependent
 		// defaults together. Re-read the committed row with a fresh snapshot.
-		current, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, id))
-		if err != nil {
-			return nil, err
-		}
-		return current, tx.Commit(ctx)
+		return scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, id))
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO budgets (coder_user_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, max_workspaces, scratch_bytes, home_bytes)
@@ -183,9 +191,6 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO homes (coder_user_id, status) VALUES ($1,'NOT_CONFIGURED')`, id); err != nil {
 		return nil, fmt.Errorf("insert home: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
 	}
 	return &model.Subject{CoderUserID: id, Username: username, DisplayName: displayName,
 		Tier: model.TierBasic, IsAdmin: false, Status: model.AccountActive}, nil
@@ -204,9 +209,14 @@ func scanSubject(row pgx.Row) (*model.Subject, error) {
 	return &sub, nil
 }
 
+// Public subject reads must agree with IsAdmin. The legacy flag on the
+// locked storage row is not the platform administrator membership list.
+const subjectReadCols = `s.coder_user_id, s.username, s.display_name, s.tier,
+	EXISTS(SELECT FROM platform_admins a WHERE a.coder_user_id=s.coder_user_id), s.status`
+
 // GetSubject loads one subject.
 func (s *PG) GetSubject(ctx context.Context, id uuid.UUID) (*model.Subject, error) {
-	return scanSubject(s.pool.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, id))
+	return scanSubject(s.pool.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1`, id))
 }
 
 // GetAccount loads the budget and ledger for a subject.

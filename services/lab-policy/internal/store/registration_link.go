@@ -11,6 +11,16 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
+// LinkedSubject is read-only. An incidental API call before the first portal
+// visit must not add an unlinked user to the roster or schedule a disk.
+func (s *PG) LinkedSubject(ctx context.Context, binding, owner uuid.UUID, username string) (*model.Subject, error) {
+	return scanSubject(s.pool.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s
+		WHERE s.coder_user_id=$1 AND s.username=$2 AND EXISTS (
+			SELECT FROM member_registrations m WHERE m.binding=$3
+			AND m.coder_user_id=s.coder_user_id AND m.username=s.username AND m.activated_at IS NOT NULL
+		)`, owner, username, binding))
+}
+
 // LinkMember is called with the server-verified OIDC identity. Coder creates
 // its own immutable UUID on first sign-in. Serialize concurrent tabs on the
 // registration and commit the name, link, audit and disk task together.
@@ -33,6 +43,12 @@ func (s *PG) LinkMember(ctx context.Context, binding, owner uuid.UUID, username 
 			return ErrConflict
 		}
 		return tx.Commit(ctx)
+	}
+	// Do not commit a subject before the registration can be linked. If the
+	// directory was enabled but its acknowledgement was lost, the original
+	// registration remains visible and recoverable by an administrator.
+	if _, err := createSubjectTx(ctx, tx, owner, username, m.Name); err != nil {
+		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE subjects SET display_name=$3,updated_at=now()
         WHERE coder_user_id=$1 AND username=$2 AND status='active' AND NOT is_admin

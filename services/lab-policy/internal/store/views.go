@@ -237,7 +237,7 @@ func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, s
 		}
 		where = append(where, fmt.Sprintf("(s.created_at, s.coder_user_id) < (%s, %s)", add(t), add(id)))
 	}
-	sql := `SELECT s.coder_user_id, s.username, s.display_name, s.tier, s.is_admin, s.status, s.created_at,
+	sql := `SELECT ` + subjectReadCols + `, s.created_at,
 		b.cpu_millicores, b.memory_bytes, b.gpu_standard, b.gpu_premium, b.max_workspaces, b.scratch_bytes, b.home_bytes,
 		l.used_cpu, l.used_memory, l.used_gpu_standard, l.used_gpu_premium, l.used_workspaces, l.used_scratch,
 		l.reserved_cpu, l.reserved_memory, l.reserved_gpu_standard, l.reserved_gpu_premium,

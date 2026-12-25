@@ -93,6 +93,20 @@ func groupName(role string) string {
 	return ""
 }
 
+// Both name fields are used in the login profile. Avoid repeating the
+// courtesy title when Coder and Cloud join them for display.
+func profileName(t Target) (string, string) {
+	label := "同学"
+	if t.Role == "teacher" {
+		label = "老师"
+	}
+	first := strings.TrimSpace(strings.TrimSuffix(t.Name, label))
+	if first == "" {
+		first = t.Username
+	}
+	return first, label
+}
+
 // Stage creates a disabled identity. Resumption is allowed only for this
 // registration's random binding. Never take ownership of a name collision.
 func (c *Client) Stage(ctx context.Context, t Target) (*User, error) {
@@ -107,14 +121,7 @@ func (c *Client) Stage(ctx context.Context, t Target) (*User, error) {
 		if t.ID != uuid.Nil {
 			return nil, ErrMismatch
 		}
-		first := t.Name
-		if first == "" {
-			first = t.Username
-		}
-		label := "同学"
-		if t.Role == "teacher" {
-			label = "老师"
-		}
+		first, label := profileName(t)
 		data := map[string]any{"username": t.Username, "email": Address(t.Binding), "emailVerified": true,
 			"enabled": false, "firstName": first, "lastName": label, "groups": []string{groupName(t.Role)}}
 		if err := c.do(ctx, "POST", realm+"/users", data, nil, 201); err != nil {

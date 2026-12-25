@@ -7,21 +7,24 @@ import (
 	"github.com/google/uuid"
 )
 
-// This projection only selects navigation for the signed-in member. It is
-// optional, never grants access and is never included in other users' views.
+// These optional display hints select navigation and roster labels. An
+// explicit "none" from a full sync clears an old registration role. Only
+// users the sync has not seen yet need the role recorded during sign-up.
 // Nextcloud independently checks current group membership and bindings.
-func academicRole(dir string, id uuid.UUID) string {
+func academicRole(dir string, id uuid.UUID) (role string, synced bool) {
 	if id == uuid.Nil {
-		return ""
+		return "", false
 	}
 	data, err := os.ReadFile(filepath.Join(dir, id.String()))
 	if err != nil {
-		return ""
+		return "", false
 	}
 	switch string(data) {
 	case "student", "teacher", "both":
-		return string(data)
+		return string(data), true
+	case "none":
+		return "", true
 	default:
-		return ""
+		return "", false
 	}
 }

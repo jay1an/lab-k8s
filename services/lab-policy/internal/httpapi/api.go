@@ -105,11 +105,9 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) subject(w http.ResponseWriter, r *http.Request, id *auth.Identity) (*model.Subject, bool) {
-	name := id.SubjectName
-	if name == "" {
-		name = id.SubjectID.String()
-	}
-	sub, err := s.Store.EnsureSubject(r.Context(), id.SubjectID, name, "")
+	// Session authentication has already resolved the identity, including
+	// any first-visit registration. Handlers only need the committed row.
+	sub, err := s.Store.GetSubject(r.Context(), id.SubjectID)
 	if err != nil {
 		writeErr(w, r, err)
 		return nil, false

@@ -55,6 +55,61 @@ func memberDirectory(t *testing.T, base string, student uuid.UUID) *members.Dire
 	return loaded
 }
 
+func TestMemberAdminLabelMatchesPlatformRole(t *testing.T) {
+	e, token := memberAdmin(t)
+	admin := e.coder.sessions[token].ID
+	verify := func(name string, want bool) {
+		t.Helper()
+		const route = "/api/v2/lab/platform/admin/users"
+		code, data := e.userDo(t, "GET", route+"?q="+name, token, nil)
+		type entry struct {
+			Subject struct {
+				ID    uuid.UUID `json:"coder_user_id"`
+				Admin bool      `json:"is_admin"`
+			} `json:"subject"`
+		}
+		var list struct {
+			Items []entry `json:"items"`
+		}
+		if code != 200 || json.Unmarshal(data, &list) != nil || len(list.Items) != 1 {
+			t.Fatalf("list %s: %d", name, code)
+		}
+		row := list.Items[0].Subject
+		code, data = e.userDo(t, "GET", route+"/"+row.ID.String(), token, nil)
+		var detail entry
+		if code != 200 || json.Unmarshal(data, &detail) != nil || row.Admin != want || detail.Subject.Admin != want {
+			t.Fatalf("%s: roster admin=%t, detail admin=%t, want %t", name, row.Admin, detail.Subject.Admin, want)
+		}
+	}
+	// The legacy flag is independent of actual Lab administrator status.
+	if _, err := e.st.EnsureSubject(context.Background(), uuid.New(), "retired", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(context.Background(), "UPDATE subjects SET is_admin=(coder_user_id<>$1)", admin); err != nil {
+		t.Fatal(err)
+	}
+	verify("manager", true)
+	verify("retired", false)
+
+	const base = "/api/v2/lab/platform"
+	request := map[string]any{"pool": "gpu-standard", "gpu_tier": "standard", "gpu_count": 1,
+		"duration_seconds": 3600, "reason": "verify role display"}
+	if code, _ := e.userDo(t, "POST", base+"/requests", token, request); code != 201 && code != 200 {
+		t.Fatalf("fixture request: %d", code)
+	}
+	code, data := e.userDo(t, "GET", base+"/admin/requests", token, nil)
+	var requests struct {
+		Items []struct {
+			Subject struct {
+				Admin bool `json:"is_admin"`
+			} `json:"subject"`
+		} `json:"items"`
+	}
+	if code != 200 || json.Unmarshal(data, &requests) != nil || len(requests.Items) != 1 || !requests.Items[0].Subject.Admin {
+		t.Fatalf("incorrect applicant label: HTTP %d", code)
+	}
+}
+
 func TestMemberWriteBoundaries(t *testing.T) {
 	e, admin := memberAdmin(t)
 	ordinary := e.login(t, coder.User{ID: uuid.New(), Username: "regular", Status: "active"})
@@ -186,6 +241,24 @@ func TestMemberResumeAfterAmbiguousActivation(t *testing.T) {
 		}
 	}
 	send("", input, 503)
+
+	// The identity is already enabled, but activation was not confirmed
+	// locally. Visiting the portal must not create a stray roster entry
+	// which hides the administrator's only way to resume this request.
+	student := coder.User{ID: uuid.New(), Username: "learner", LoginType: "oidc", Email: addr.Load().(string), Status: "active"}
+	session := e.login(t, student)
+	const me = "/api/v2/lab/platform/me"
+	if code, body := e.userDo(t, "GET", me, session, nil); code != 409 || !bytes.Contains(body, []byte("member_pending")) {
+		t.Fatalf("unconfirmed login: %d", code)
+	}
+	checkPending := func() {
+		t.Helper()
+		var n int
+		if err := e.st.Pool().QueryRow(context.Background(), "SELECT count(*) FROM subjects WHERE username='learner'").Scan(&n); err != nil || n != 0 {
+			t.Fatalf("unlinked subject in roster: %d, %v", n, err)
+		}
+	}
+	checkPending()
 	input["password"] = "new-sample"
 	send("", input, 200)
 	send("", input, 200)
@@ -194,14 +267,41 @@ func TestMemberResumeAfterAmbiguousActivation(t *testing.T) {
 	}
 	input["request_id"] = uuid.NewString()
 	send("", input, 409)
+	// A background read before /me does not consume the registration,
+	// open a disk, or prevent a pending account from being reset.
+	if code, _ := e.userDo(t, "GET", me+"/storage-access", session, nil); code != 409 {
+		t.Fatalf("unlinked background read: %d", code)
+	}
+	checkPending()
 	reset := "/" + request + "/password"
 	password := map[string]any{"username": "learner", "password": secret}
 	changed.Store(true)
 	send(reset, password, 409)
+	// Don't use a stale student registration to request a disk after the
+	// directory moved the member to a different group before first entry.
+	if code, body := e.userDo(t, "GET", me, session, nil); code != 409 || !bytes.Contains(body, []byte("member_changed")) {
+		var tasks int
+		if err := e.st.Pool().QueryRow(context.Background(), "SELECT count(*) FROM storage_tasks WHERE coder_user_id=$1", student.ID).Scan(&tasks); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("changed role at first entry: HTTP %d, storage tasks %d", code, tasks)
+	}
+	checkPending()
 	changed.Store(false)
 	send(reset, password, 200)
 	if resets.Load() != 1 {
 		t.Fatal("password target not protected")
+	}
+	for _, route := range []string{me, me + "/storage-access"} {
+		if code, _ := e.userDo(t, "GET", route, session, nil); code != 200 {
+			t.Fatalf("login after recovery: %s: %d", route, code)
+		}
+	}
+	// A later successful visit uses the already committed link, even if
+	// the registration service is paused for maintenance.
+	e.srv.Members = nil
+	if code, _ := e.userDo(t, "GET", me, session, nil); code != 200 {
+		t.Fatalf("existing session depended on the registration service: %d", code)
 	}
 	var count int
 	if err := e.st.Pool().QueryRow(context.Background(), `SELECT (SELECT count(*) FROM idempotency_keys)+

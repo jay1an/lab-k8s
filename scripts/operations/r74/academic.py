@@ -7,6 +7,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+from urllib.parse import urlencode
 from uuid import UUID
 
 OPS = Path(__file__).resolve().parents[1]
@@ -48,26 +49,58 @@ def project(subjects, groups):
         if name in members:
             roles = members[name][1]
             result[uid] = 'both' if len(roles) == 2 else next(iter(roles))
+        else:
+            # Explicitly distinguish a removed role from an account that
+            # first logged in after the last complete directory sync.
+            result[uid] = 'none'
     return result
+
+
+def roster_rows(get):
+    """Follow Policy cursors. A partial page must not replace the current map."""
+    rows, cursors = [], set()
+    query = {'limit': 100}
+    while True:
+        result = get('/admin/users?' + urlencode(query))
+        page, cursor = result['items'], result['next_cursor']
+        require(isinstance(page, list), 'invalid roster')
+        rows.extend(page)
+        if cursor is None or cursor == '':
+            return rows
+        require(page and isinstance(cursor, str) and cursor not in cursors, 'incomplete roster')
+        cursors.add(cursor)
+        query['cursor'] = cursor
+
+
+def directory_rows(call, path):
+    """Read all pages of a Keycloak collection and reject shifted pages."""
+    rows, seen = [], set()
+    while True:
+        page = call('GET', path + '?' + urlencode({'first': len(rows), 'max': 100}))
+        require(isinstance(page, list) and len(page) <= 100, 'invalid directory page')
+        if not page:
+            return rows
+        for row in page:
+            require(row['id'] and row['id'] not in seen, 'repeated directory entry')
+            seen.add(row['id'])
+        rows.extend(page)
 
 
 def hints(svc):
     identity = svc.p.identity
     admin, = [a for a, _ in identity.cloud['accounts']() if a['username'] == 'r8-admin']
     with svc.tpl.w.login(admin) as session:
-        roster = identity.api(session, svc.p.platform + '/admin/users?limit=100')
-        require(not roster.get('next_cursor'), 'only a partial roster was returned')
+        roster = roster_rows(lambda path: identity.api(session, svc.p.platform + path))
     idp = runpy.run_path(str(OPS / 'nextcloud-idp-stage.py'))
     call, root = idp['admin_api'](), idp['REALM']
     require(root == '/admin/realms/lab-candidate', 'unexpected realm')
-    groups = call('GET', root + '/groups?max=100')
+    groups = directory_rows(call, root + '/groups')
     table = {}
     for role in ('student', 'teacher'):
         group, = [g for g in groups if g['path'] == '/lab-' + role + 's']
-        path = root + '/groups/' + str(UUID(group['id'])) + '/members?max=101'
-        table[role] = call('GET', path)
-        require(len(table[role]) <= 100, 'incomplete group')
-    entries = project(roster['items'], table)
+        path = root + '/groups/' + str(UUID(group['id'])) + '/members'
+        table[role] = directory_rows(call, path)
+    entries = project(roster, table)
     require(entries.get(svc.owner) == 'student' and entries.get(admin['coder_user_id']) in ('teacher', 'both'),
             'known navigation fixtures missing')
     print('Matched active accounts', dict(Counter(entries.values())))
