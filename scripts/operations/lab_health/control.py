@@ -1,4 +1,5 @@
 """Control-plane status. Only the explicit 'control' command reads etcd logs."""
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
@@ -128,12 +129,28 @@ def _event(raw):
     return _timestamp(row['ts']), row['msg'], row.get('took')
 
 
+def _apply_timing(recent, windows):
+    """Count exact log timestamps within measured compactions, not outages."""
+    if not recent:
+        return ''
+    seconds = len({stamp.replace(microsecond=0) for stamp in recent})
+    text = f'。近一小时的 {len(recent)} 条延迟记录分布在 {seconds} 个时点（按秒统计）'
+    if windows:
+        starts = sorted(start for start, _ in windows)
+        ends = sorted(end for _, end in windows)
+        # A window is active when more intervals have opened than closed.
+        # Include both endpoints and count overlapping windows only once.
+        matched = sum(bisect_right(starts, t) > bisect_left(ends, t) for t in recent)
+        text += f'，其中 {matched} 条与定期压缩时段重叠'
+    return text
+
+
 def etcd_summary(lines, now=None, *, disk=False):
     """Report timings and counts only. Never emit raw log lines or request fields."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=WINDOW)
     sync, retry, apply, transport = Delays(), Delays(), Delays(), Delays()
-    sync_times = []
+    sync_times, recent_apply, compactions = [], [], []
     parsed = 0
     first = last = None
     for raw in lines:
@@ -155,6 +172,12 @@ def etcd_summary(lines, now=None, *, disk=False):
             retry.add(stamp, cutoff)
         elif message == 'apply request took too long':
             apply.add(stamp, cutoff, duration_ms(took))
+            if stamp >= cutoff:
+                recent_apply.append(stamp)
+        elif message == 'finished scheduled compaction':
+            elapsed = duration_ms(took)
+            if stamp >= cutoff and elapsed and 0 < elapsed <= 86_400_000:
+                compactions.append((stamp - timedelta(milliseconds=elapsed), stamp))
         elif message == 'grpc connection warning':
             transport.add(stamp, cutoff)
     if not parsed:
@@ -175,7 +198,8 @@ def etcd_summary(lines, now=None, *, disk=False):
                  f'慢同步 {sync.total} 次' + sync.durations() + sync.timing())
     yield Result('etcd.latency', 'etcd 读写延迟', 'warn' if retry.total or apply.total else 'ok',
                  f'读索引超时重试 {retry.total} 次{retry.timing()}，'
-                 f'应用请求延迟 {apply.total} 次{apply.timing()}{apply.durations()}。一次停顿可产生多条记录')
+                 f'应用请求延迟 {apply.total} 次{apply.timing()}{apply.durations()}'
+                 + _apply_timing(recent_apply, compactions) + '。一次停顿可产生多条记录')
     yield Result('etcd.transport', 'etcd 连接', 'warn' if transport.total else 'ok',
                  f'gRPC 连接告警 {transport.total} 条' + transport.timing())
     if disk:

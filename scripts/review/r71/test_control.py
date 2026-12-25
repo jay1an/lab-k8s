@@ -101,6 +101,25 @@ class Readiness(unittest.TestCase):
         self.assertIn('近一小时 0 次', quiet.detail)
         self.assertEqual(quiet.status, 'warn')
 
+    def test_apply_timing_counts_only_exact_recent_compaction_overlaps(self):
+        def event(seconds, message, took='120ms'):
+            stamp = (NOW - timedelta(seconds=seconds)).isoformat()
+            return json.dumps(dict(ts=stamp, msg=message, took=took, request='private request'))
+
+        apply = 'apply request took too long'
+        compact = 'finished scheduled compaction'
+        rows = [
+            event(10.5, apply), event(10.1, apply), event(10.9, apply), event(19.5, apply),
+            event(3601, apply), event(10.1, compact, '400ms'), event(10, compact, '0.5s'),
+            event(18, compact, 'unknown'), event(17, compact, '9' * 400 + 's'),
+        ]
+        _, _, delay, _ = control.etcd_summary(rows, NOW)
+        self.assertIn('近一小时的 4 条延迟记录分布在 2 个时点', delay.detail)
+        self.assertIn('其中 2 条与定期压缩时段重叠', delay.detail)
+        self.assertNotIn('private', delay.detail)
+        _, _, no_window, _ = control.etcd_summary([event(4, apply)], NOW)
+        self.assertNotIn('重叠', no_window.detail)
+
     def test_unknown_or_future_timestamps_are_not_recent(self):
         rows = [
             json.dumps(dict(ts=OLD, msg='routine')),
