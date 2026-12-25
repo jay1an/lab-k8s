@@ -252,10 +252,24 @@ async function run(){
           await page.getByLabel('搜索姓名或用户名').fill('r44qaabf396')
           await page.getByRole('button',{name:'搜索',exact:true}).click()
           await page.waitForFunction(()=>document.querySelectorAll('.member-row').length===1 && document.querySelector('.member-name b')?.textContent==='r44qaabf396')
-          await members.first().click()
+          // Use the current quota of the exact test account. Resizing its
+          // volume must not turn a correct read-only form into a failed check.
+          const target=new URL(await members.first().getAttribute('href'),host)
+          assert.equal(target.origin,host)
+          const match=target.pathname.match(/^\/lab\/admin\/users\/([a-f0-9-]{36})$/)
+          assert(match,'expected account details link')
+          const id=match[1]
+          const [response]=await Promise.all([
+            page.waitForResponse(r=>r.url()===host+'/api/v2/lab/platform/admin/users/'+id && r.ok()),
+            members.first().click(),
+          ])
+          const {subject,limits}=await response.json()
+          assert.equal(subject.coder_user_id,id)
+          assert.equal(subject.username,'r44qaabf396')
+          assert.equal(subject.is_admin,false)
+          assert(Number.isSafeInteger(limits.home_bytes) && limits.home_bytes>0)
           await page.getByRole('button',{name:'保存额度',exact:true}).waitFor()
-          await page.waitForLoadState('networkidle',{timeout:3000}).catch(()=>{})
-          assert.equal(await page.getByLabel(/个人磁盘容量/).inputValue(),'1')
+          assert.equal(await page.getByLabel(/个人磁盘容量/).inputValue(),String(limits.home_bytes/2**30))
           console.log('PASS account state, search and limits without changing settings')
         }
         if(key==='register'||key==='versions'){

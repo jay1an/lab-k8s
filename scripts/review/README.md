@@ -114,6 +114,16 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 - 模块缺失时，检查本机 Go 版本、模块缓存和 `go.sum`。入口优先使用仓库外层 `tools` 中已有的 Go 和 Node.js，找不到时使用系统路径。
 - 临时目录禁止执行、端口被占或磁盘满会影响本地验证。排查运行日志，勿切向正式数据库或使用 root 启动测试。
 
+## 现网管理员页面只读检查
+
+在控制机上使用已有授权验收身份。以下检查会产生登录记录，不保存截图，不提交建号、改密或额度变更。
+
+```bash
+python3 -IBu scripts/review/r59/portal.py --user admin --pages members useredit --widths 390 1360 --strict --no-screens
+```
+
+[浏览器检查](r59/portal.cjs)验证师生表单、账号状态筛选和搜索，按所选验收账号的 UUID 读取详情，比对表单显示的 GiB 数与当前字节额度。检查只读显示是否正确。磁盘绑定、实际容量及备份请另做[存储巡检](../operations/README.md)。
+
 ## 真机训练验收
 
 以下步骤会在正式集群消耗资源。先确认所需显卡空闲。日常回归用上面的本地命令即可。

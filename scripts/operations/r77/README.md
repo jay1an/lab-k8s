@@ -1,6 +1,6 @@
 # 统一建号服务
 
-[管理员日常操作](../../../docs/operations/RUNBOOK.md) · [R77 验收](../../../docs/reports/COORDINATOR-R77-REVIEW.md) · [本地验证](../../review/README.md)
+[管理员日常操作](../../../docs/operations/RUNBOOK.md) · [R78 验收](../../../docs/reports/COORDINATOR-R78-REVIEW.md) · [本地验证](../../review/README.md)
 
 日常建号和重置密码在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)完成。以下脚本供维护服务使用。已上线的集群只做核查，不重复切换。
 

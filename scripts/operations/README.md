@@ -90,6 +90,6 @@
 
 - [平台三库与 etcd](platform-backup/README.md) · [控制节点迁移](../../docs/reports/CONTROL-02-STAGE.md) · [网关与 Tailscale](../../docs/reports/CONTROL-02-EDGE.md)
 - [工作区读取凭据续期](../../docs/reports/CODER-READ-RENEW.md) · [个人盘](../../docs/reports/COORDINATOR-R49-HOME.md) · [交换盘与停用流程](../../docs/reports/COORDINATOR-R50-LIFECYCLE.md)
-- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R74-REVIEW.md)
+- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R78-REVIEW.md)
 
 早期 `control02/` 是迁移记录。旧 Docker 容器和迁移前的 Nextcloud 脚本不能作为生产重启入口。R57 的[临时维护会话](../../docs/reports/COORDINATOR-R57-MAINTENANCE.md)已经结束。

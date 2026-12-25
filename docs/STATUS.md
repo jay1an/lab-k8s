@@ -1,12 +1,12 @@
 # 当前状态
 
-2026-12-24，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
+2026-12-25，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R77 验收](reports/COORDINATOR-R77-REVIEW.md)
+[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R78 验收](reports/COORDINATOR-R78-REVIEW.md)
 
 ## 已上线
 
-- 管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)选择学生或老师，填写账号和初始密码即可建号。姓名选填，首次登录时由本人改密，无需邮箱。新账号在门户首次登录后自动显示对应的[师生入口](reports/COORDINATOR-R74-REVIEW.md)。旧账号调整或事后变更组见[值班手册](operations/RUNBOOK.md)。
+- 管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)选择学生或老师，填写账号和初始密码即可建号。姓名选填，首次登录时由本人改密，无需邮箱。“待进入门户”表示还未在门户完成关联。建号中断可从原记录继续，首次关联前会复核师生组。关联后自动显示对应的[师生入口](reports/COORDINATOR-R74-REVIEW.md)。旧账号调整或事后变更组见[值班手册](operations/RUNBOOK.md)。
 
 - [门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/) 和 [Nextcloud](https://cloud.lab.apple1ab.site/)共用 Keycloak。[登录与跳转](reports/COORDINATOR-R66-ENTRY.md)已核对。未配置邮件，密码重置由管理员办理。
 - 学生默认在首次进入门户时开通入门开发，也可以在建号时改为日常科研或暂不开通计算。老师默认不分配计算盘。暂缓或已有账号可在成员详情办理，保留已有配置。档位包括 CPU、内存、并发名额、个人盘和现有 Longhorn 日备分组。计算端公共卷、GPU、独立训练、交换盘及论文导师另行授权。
@@ -24,9 +24,9 @@
 - [集群资源](https://coder.lab.apple1ab.site/lab/resources)逐节点显示驱动、CUDA 支持上限和算力。两台计算节点的驱动均为 `580.178.04`，支持至 CUDA 13.0。训练镜像实测为 PyTorch `2.7.1+cu128`，运行时 CUDA 12.8，cuDNN 9.7.1。详见[硬件契约](../contracts/training-hardware.md)。
 - [个人磁盘](https://coder.lab.apple1ab.site/lab/storage)可打开网盘“我的项目”和“训练结果”。上面三个已授权的账号可在 `~/projects` 下新建目录、上传与更新代码，按任务只读下载 `~/LabRuns/<任务编号>/project/`。网盘不展示个人盘其他目录，过滤隐藏项、常见环境和缓存。工作区停机后仍可访问。[开通与撤回](../scripts/operations/r76/README.md)按人操作，不自动为新账号开通。
 - [交换盘](reports/COORDINATOR-R50-ROLLOUT-20.md) `/exchange` 仍单独挂到网盘[我的实验文件](reports/COORDINATOR-R73-EXCHANGE.md)。Documents 是 NAS 上每个 Nextcloud 账号的个人目录。公共库自动发布到 NAS，同名拒绝覆盖，计算端按授权只读。NAS 的 UID 99 映射限制仍在。
-- [个人盘](reports/COORDINATOR-R49-HOME.md)和[交换盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，分别于 02:05、02:35 执行，各保留 7 点。[试用师生](operations/RUNBOOK.md)已完成登录和绑定，现有 5 块个人盘和 3 块交换盘。原 7 块已有近期备份，试用学生的新盘待首次日备。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
+- [个人盘](reports/COORDINATOR-R49-HOME.md)和[交换盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，分别于 02:05、02:35 执行，各保留 7 点。[试用师生](operations/RUNBOOK.md)已完成登录和绑定，现有 5 块个人盘和 3 块交换盘。本次巡检确认 8 块均有近期备份。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
 - [工作区读取凭据](reports/CODER-READ-RENEW.md)每小时检查，到期前 48 小时自动续期。[四台主机的临时维护通道](reports/COORDINATOR-R57-MAINTENANCE.md)已关闭。未向任何账号新增主机权限。
-- 01 曾记录 etcd 慢同步和 API 短暂不就绪。使用 `labctl.py doctor` 查现况、`labctl.py control` 对比最近一小时和近一天日志及异常时间。联调和门户构建已优先在数据盘写临时文件，长期表现仍需观察。见[控制面排查](operations/RUNBOOK.md)。
+- 01 曾记录 etcd 慢同步和 API 短暂不就绪。使用 `labctl.py doctor` 查现况、`labctl.py control` 对比最近一小时和近一天日志及异常时间。本轮仍见应用请求延迟，最近一小时集中在定期压缩时段。未见慢同步、控制面重启或异常探针记录。联调和门户构建优先将临时文件写到数据盘。见[控制面排查](operations/RUNBOOK.md)。
 
 ## 验收边界
 
