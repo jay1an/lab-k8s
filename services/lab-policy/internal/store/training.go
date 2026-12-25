@@ -210,6 +210,26 @@ func (e *trainingEnv) evaluate(spec model.Spec, now time.Time, idle bool) engine
 }
 
 func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec model.TrainingSpec, now time.Time) (*model.TrainingJob, error) {
+	return s.submitTraining(ctx, owner, key, spec, now, false)
+}
+
+// Dynamic access is checked again after taking the same subject lock used
+// for changing a GPU quota or retiring an account.
+func (s *PG) SubmitStudentTraining(ctx context.Context, owner, key uuid.UUID, spec model.TrainingSpec, now time.Time) (*model.TrainingJob, error) {
+	return s.submitTraining(ctx, owner, key, spec, now, true)
+}
+
+func (s *PG) StudentTraining(ctx context.Context, owner uuid.UUID) (bool, error) {
+	return studentTraining(ctx, s.pool, owner)
+}
+
+func studentTraining(ctx context.Context, db setupReader, owner uuid.UUID) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM active_student_training WHERE owner_id=$1)`, owner).Scan(&ok)
+	return ok, err
+}
+
+func (s *PG) submitTraining(ctx context.Context, owner, key uuid.UUID, spec model.TrainingSpec, now time.Time, dynamic bool) (*model.TrainingJob, error) {
 	if key == uuid.Nil || owner == uuid.Nil {
 		return nil, model.NewError(model.CodeValidationFailed, "request key required")
 	}
@@ -231,6 +251,20 @@ func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 	env, err := trainingOwner(ctx, tx, owner)
 	if err != nil {
 		return nil, err
+	}
+	if dynamic {
+		enabled, err := studentTraining(ctx, tx, owner)
+		if err != nil {
+			return nil, err
+		}
+		if !enabled {
+			return nil, ErrNotFound
+		}
+	}
+	if closing, err := studentClosing(ctx, tx, owner); err != nil {
+		return nil, err
+	} else if closing {
+		return nil, studentConflict("student_changed")
 	}
 	if e := env.allowed(); e != nil {
 		return nil, e
@@ -318,6 +352,7 @@ func (s *PG) CancelTraining(ctx context.Context, owner, id uuid.UUID, now time.T
 }
 
 type TrainingScope struct {
+	ManagedStudents bool
 	ExchangeEnabled bool
 	Owners          map[uuid.UUID]bool
 	Claims          map[uuid.UUID][]string

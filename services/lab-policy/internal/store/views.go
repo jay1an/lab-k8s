@@ -290,6 +290,10 @@ type SubjectPatch struct {
 	Reason string
 }
 
+func equalGPUQuota(a, b *int) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
 // UpdateSubject applies an administrator change and audits the before/after.
 func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPatch, now time.Time) (*model.Subject, *engine.Account, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -307,6 +311,14 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return nil, nil, err
 	}
 	var home *model.Home
+	var retiring, managed bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM student_services WHERE owner_id=$1 AND retirement<>''),
+        EXISTS(SELECT FROM student_services WHERE owner_id=$1)`, id).Scan(&retiring, &managed); err != nil {
+		return nil, nil, err
+	}
+	if retiring {
+		return nil, nil, studentConflict("student_retired")
+	}
 	var oldHomeTarget *int64
 	var acct *engine.Account
 	if p.Budget != nil {
@@ -320,6 +332,12 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		}
 		oldHomeTarget = acct.Limits.HomeBytes
 	}
+	// Keep one writer for GPU entitlements. An older admin tab must not
+	// accidentally replace the new selection while changing CPU or storage.
+	if managed && ((p.Tier != nil && *p.Tier != sub.Tier) || (p.Budget != nil &&
+		(!equalGPUQuota(p.Budget.GPUStandard, acct.Limits.GPUStandard) || !equalGPUQuota(p.Budget.GPUPremium, acct.Limits.GPUPremium)))) {
+		return nil, nil, studentConflict("student_changed")
+	}
 	old := map[string]any{"tier": sub.Tier, "status": sub.Status}
 	if p.Tier != nil {
 		if !p.Tier.Valid() {
@@ -328,6 +346,15 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		sub.Tier = *p.Tier
 	}
 	if p.Status != nil {
+		if managed && *p.Status != sub.Status && *p.Status == model.AccountSuspended {
+			var busy bool
+			if err = tx.QueryRow(ctx, `SELECT `+studentBusy+` FROM student_services p WHERE p.owner_id=$1`, id).Scan(&busy); err != nil {
+				return nil, nil, err
+			}
+			if busy {
+				return nil, nil, studentConflict("student_busy")
+			}
+		}
 		if *p.Status != model.AccountActive && *p.Status != model.AccountSuspended {
 			return nil, nil, model.NewError(model.CodeValidationFailed, "invalid status")
 		}

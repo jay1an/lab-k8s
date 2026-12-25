@@ -138,7 +138,9 @@ func (c *Controller) countUnattributed(ctx context.Context, unattributedByNS map
 		}
 		owner := namespaces[item.namespace].UserID
 		id := training.ID(item.object)
-		if !slices.Contains(c.TrainingOwners, owner) || !training.ValidID(id) {
+		u := namespaces[item.namespace]
+		dynamic := c.ManagedStudents && u.ManagedStudent && u.ManagedTraining
+		if (!dynamic && !slices.Contains(c.TrainingOwners, owner)) || !training.ValidID(id) {
 			continue
 		}
 		plan, err := c.Policy.TrainingPlan(ctx, id)

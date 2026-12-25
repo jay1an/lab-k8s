@@ -36,6 +36,8 @@ type HomeProjection struct {
 type DesiredStateUser struct {
 	UserID             uuid.UUID           `json:"user_id"`
 	ManagedStudent     bool                `json:"managed_student,omitempty"`
+	ManagedTraining    bool                `json:"managed_training,omitempty"`
+	CloudMode          string              `json:"student_cloud,omitempty"`
 	Username           string              `json:"username"`
 	Status             model.AccountStatus `json:"status"`
 	Tier               model.Tier          `json:"tier"`
@@ -121,6 +123,10 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		       h.initialized, COALESCE(bs.enabled,false), COALESCE(bs.frequency,'manual'), h.backend_kind, h.storage_class, h.csi_driver, COALESCE((SELECT t.quota_bytes FROM storage_tasks t WHERE t.coder_user_id=h.coder_user_id
 			   AND t.status IN ('PENDING','LEASED') ORDER BY t.created_at DESC LIMIT 1), h.requested_bytes), h.namespace, h.claim,
 		       COALESCE(ns.ready, false), EXISTS (SELECT FROM student_enrollments se WHERE se.owner_id=s.coder_user_id),
+               EXISTS (SELECT FROM active_student_training t WHERE t.owner_id=s.coder_user_id),
+               CASE WHEN p.owner_id IS NULL OR e.storage_id IS NULL THEN ''
+                    WHEN e.phase<>'ready' OR p.observed->>'exchange' IS DISTINCT FROM 'true' THEN 'none'
+                    WHEN p.observed->>'projects'='true' THEN 'projects' ELSE 'exchange' END,
 		       e.storage_id, e.claim, e.posix_uid, e.capacity_bytes, e.generation, e.phase, e.pvc_uid, e.volume_handle, e.revision, e.identity_active
 		FROM subjects s
 		JOIN budgets b USING (coder_user_id)
@@ -128,6 +134,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		JOIN homes h USING (coder_user_id)
 		LEFT JOIN namespace_status ns USING (coder_user_id)
 		LEFT JOIN exchange_bindings e ON e.coder_user_id = s.coder_user_id
+        LEFT JOIN student_services p ON p.owner_id=s.coder_user_id
 		LEFT JOIN home_backup_settings bs ON bs.owner_id = h.coder_user_id
 		ORDER BY s.created_at`)
 	if err != nil {
@@ -156,7 +163,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
 			&homeUID, &homeGID, &homeProject, &homeRegistered,
 			&homeInitialized, &backupEnabled, &backupFrequency, &backendKind, &storageClass, &csiDriver, &requestedBytes, &homeNamespace, &homeClaim,
-			&u.NamespaceReady, &u.ManagedStudent, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
+			&u.NamespaceReady, &u.ManagedStudent, &u.ManagedTraining, &u.CloudMode, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{

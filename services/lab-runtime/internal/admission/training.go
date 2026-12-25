@@ -91,7 +91,7 @@ func (h *Handler) trainingReview(ctx context.Context, req *admissionRequest, res
 			return deny("training Pods are immutable")
 		}
 	}
-	if h.TrainingPolicy == nil || h.Client == nil || info.Suspended || !slices.Contains(h.TrainingOwners, info.Owner) ||
+	if h.TrainingPolicy == nil || h.Client == nil || info.Suspended || (!(h.ManagedStudents && info.ManagedTraining) && !slices.Contains(h.TrainingOwners, info.Owner)) ||
 		info.HomeClaim != policy.HomeClaimFor(info.Owner) {
 		return deny("training is disabled for this account")
 	}

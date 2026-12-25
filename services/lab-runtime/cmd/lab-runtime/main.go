@@ -267,7 +267,7 @@ func run() error {
 		runLeader := func(leaderCtx context.Context) error {
 			run := ctrl.Run
 			if len(trainingOwners) > 0 {
-				tasks := &training.Controller{Kube: client, API: policyClient, Owners: trainingOwners, Logger: logger}
+				tasks := &training.Controller{Kube: client, API: policyClient, Owners: trainingOwners, ManagedStudents: ctrl.ManagedStudents, Logger: logger}
 				run = func(ctx context.Context) error {
 					child, cancel := context.WithCancel(ctx)
 					done := make(chan struct{})
@@ -422,7 +422,8 @@ func registerServices(mux *http.ServeMux, cfg config, client *kube.Client, token
 	var handler *admission.Handler
 	if cfg.mode == "all" || cfg.mode == "admission" {
 		handler = &admission.Handler{
-			TrainingOwners: splitOwners(cfg.trainingOwners), TrainingPolicy: policy.New(cfg.policyURL, token),
+			ManagedStudents: ctrl != nil && ctrl.ManagedStudents,
+			TrainingOwners:  splitOwners(cfg.trainingOwners), TrainingPolicy: policy.New(cfg.policyURL, token),
 			HomeGraceOwners: splitOwners(cfg.homeGraceOwners),
 			Client:          client, HomeInitImage: cfg.homeInitImage, Decisions: decision.StrictProvider{Inner: decision.HTTPProvider{BaseURL: cfg.policyURL, Token: token}},
 			Timeout: cfg.timeout, NamespaceTTL: 5 * time.Second, Namespace: cfg.namespace,

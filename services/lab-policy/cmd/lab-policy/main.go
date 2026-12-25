@@ -52,6 +52,9 @@ func run(logger *slog.Logger) error {
 	if token := strings.TrimSpace(os.Getenv("LAB_POLICY_PERSONAL_IMAGE_W1_TOKEN")); token != "" {
 		serviceTokens = strings.TrimSpace(serviceTokens + ",personal-image-w1:" + token)
 	}
+	if token := strings.TrimSpace(os.Getenv("LAB_POLICY_STUDENT_SYNC_TOKEN")); token != "" {
+		serviceTokens = strings.TrimSpace(serviceTokens + ",student-sync:" + token)
+	}
 	tokens, err := parseTokens(serviceTokens,
 		os.Getenv("LAB_POLICY_RUNTIME_TOKEN"), os.Getenv("LAB_POLICY_STORAGE_TOKEN"),
 		os.Getenv("LAB_POLICY_PROVISIONER_TOKEN"))
@@ -207,7 +210,12 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 	}
+	pilot, limited := os.LookupEnv("LAB_POLICY_STUDENT_PILOT")
+	if limited && (!members.ValidUsername(pilot) || directory == nil || strings.TrimSpace(os.Getenv("LAB_POLICY_STUDENT_SYNC_TOKEN")) == "") {
+		return errors.New("invalid student pilot restriction")
+	}
 	srv := &httpapi.Server{
+		StudentPilot:              pilot,
 		Members:                   directory,
 		Resources:                 resourceReader,
 		Store:                     st,
@@ -380,7 +388,7 @@ func parseTokens(raw, runtimeToken, storageToken, provisionerToken string) (map[
 			return nil, errors.New("LAB_POLICY_SERVICE_TOKENS entries must be role:<token>")
 		}
 		switch role {
-		case "runtime", "storage", "provisioner", "pilot-expiry", "personal-image-w1":
+		case "runtime", "storage", "provisioner", "pilot-expiry", "personal-image-w1", "student-sync":
 		default:
 			return nil, errors.New("unknown service role " + role)
 		}

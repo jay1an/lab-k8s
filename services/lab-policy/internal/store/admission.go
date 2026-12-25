@@ -51,6 +51,13 @@ func (s *PG) Admit(ctx context.Context, in AdmitInput) (*model.Reservation, engi
 		return nil, engine.Decision{}, err
 	}
 
+	closing, err := studentClosing(ctx, tx, in.SubjectID)
+	if err != nil {
+		return nil, engine.Decision{}, err
+	}
+	if closing {
+		return nil, engine.Decision{Err: studentConflict("student_changed")}, nil
+	}
 	acct, err := loadAccountTx(ctx, tx, in.SubjectID)
 	if err != nil {
 		return nil, engine.Decision{}, err

@@ -240,7 +240,7 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 		return status, nil
 	}
 	projected := desiredUser(user)
-	projected.Quota.Training = slices.Contains(c.TrainingOwners, user.UserID)
+	projected.Quota.Training = slices.Contains(c.TrainingOwners, user.UserID) || (c.ManagedStudents && user.ManagedStudent && user.ManagedTraining)
 	projected.Quota.HomeGrace = slices.Contains(c.HomeGraceOwners, user.UserID) && homegrace.Eligible(user)
 	if projected.Exchange != nil && projected.Exchange.Phase == "ready" {
 		if err := c.verifyExchange(ctx, user); err != nil {

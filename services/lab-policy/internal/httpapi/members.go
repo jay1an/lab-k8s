@@ -17,12 +17,13 @@ import (
 )
 
 type memberInput struct {
-	RequestID uuid.UUID `json:"request_id"`
-	Username  string    `json:"username"`
-	Name      string    `json:"display_name"`
-	Role      string    `json:"role"`
-	Profile   string    `json:"profile"`
-	Password  string    `json:"password"`
+	RequestID uuid.UUID            `json:"request_id"`
+	Username  string               `json:"username"`
+	Name      string               `json:"display_name"`
+	Role      string               `json:"role"`
+	Profile   string               `json:"profile"`
+	Password  string               `json:"password"`
+	Access    store.StudentOptions `json:"services"`
 }
 
 func (m memberInput) invalid() string {
@@ -50,6 +51,9 @@ func memberView(m store.Registration) map[string]any {
 	}
 	view := map[string]any{"request_id": m.RequestID, "username": m.Username, "display_name": m.Name,
 		"role": m.Role, "profile": m.Profile, "stage": stage}
+	if !m.Access.Empty() {
+		view["services"] = m.Access
+	}
 	if m.Owner != uuid.Nil {
 		view["stage"] = "linked"
 		view["coder_user_id"] = m.Owner
@@ -64,8 +68,16 @@ func (s *Server) handleMembers(w http.ResponseWriter, r *http.Request, id *auth.
 	w.Header().Set("Cache-Control", "no-store")
 	entries := []map[string]any{}
 	profiles := []store.StudentProfile{}
+	var students []store.StudentServices
+	enabled := s.studentServicesEnabled()
 	if s.Members != nil {
-		rows, err := s.Store.Registrations(r.Context())
+		var rows []store.Registration
+		var err error
+		if enabled {
+			rows, students, err = s.Store.MemberRoster(r.Context())
+		} else {
+			rows, err = s.Store.Registrations(r.Context())
+		}
 		if err != nil {
 			writeMemberError(w, r, err)
 			return
@@ -77,7 +89,11 @@ func (s *Server) handleMembers(w http.ResponseWriter, r *http.Request, id *auth.
 			profiles = store.StudentProfiles()
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.Members != nil, "items": entries, "profiles": profiles})
+	result := map[string]any{"enabled": s.Members != nil, "items": entries, "profiles": profiles}
+	if enabled {
+		result["services"] = s.serviceDirectory(r, students)
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func invalidMember(w http.ResponseWriter, r *http.Request, field string) {
@@ -90,6 +106,8 @@ func writeMemberError(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, r, model.NewError(model.CodeConflict, "account unavailable").WithDetail("reason", "taken"))
 	case errors.Is(err, members.ErrMismatch):
 		writeErr(w, r, model.NewError(model.CodeConflict, "account identity changed").WithDetail("reason", "changed"))
+	case errors.Is(err, store.ErrStudentOptions):
+		invalidMember(w, r, "services")
 	case errors.Is(err, members.ErrPassword):
 		invalidMember(w, r, "password")
 	default:
@@ -126,7 +144,7 @@ func (s *Server) handleCreateMember(w http.ResponseWriter, r *http.Request, id *
 		return
 	}
 	m := store.Registration{RequestID: input.RequestID, Actor: id.SubjectID, Username: input.Username,
-		Name: input.Name, Role: input.Role, Profile: input.Profile}
+		Name: input.Name, Role: input.Role, Profile: input.Profile, Access: input.Access}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	registered, replay, err := s.createMember(ctx, m, input.Password)
@@ -179,6 +197,15 @@ func (s *Server) createMember(ctx context.Context, request store.Registration, p
 		return zero, false, err
 	}
 	if fresh {
+		if !request.Access.Empty() {
+			if !s.studentServicesEnabled() || request.Role != "student" ||
+				(s.StudentPilot != "" && s.StudentPilot != request.Username) || (request.Profile == "none" && request.Access.NeedsDisk()) {
+				return zero, false, store.ErrStudentOptions
+			}
+			if err = validateSelections(ctx, client, request.Access); err != nil {
+				return zero, false, err
+			}
+		}
 		if err := client.Available(ctx, request.Username); err != nil {
 			return zero, false, err
 		}

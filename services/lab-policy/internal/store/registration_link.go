@@ -89,6 +89,11 @@ func (s *PG) LinkMember(ctx context.Context, binding, owner uuid.UUID, username 
 			}
 		}
 	}
+	if m.Role == "student" {
+		if err = linkServices(ctx, tx, m, owner, setup); err != nil {
+			return err
+		}
+	}
 	if err = appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "member.link", ActorID: m.Actor, SubjectID: &owner, ResourceType: "member", ResourceID: m.RequestID.String(),
 		Decision: "info", NewState: map[string]any{"role": m.Role, "setup": setup},

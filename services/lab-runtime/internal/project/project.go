@@ -78,6 +78,8 @@ const (
 	WorkspaceIDsAnno          = "lab.example/workspace-ids"
 	RevisionAnno              = "lab.example/revision"
 	HomeReadyAnno             = "lab.example/home-ready"
+	TrainingAnno              = "lab.example/managed-training"
+	CloudModeAnno             = "lab.example/managed-cloud"
 	GeneratedAtAnno           = "lab.example/generated-at"
 	ExchangeEnabledAnno       = "lab.example/exchange-enabled"
 	ExchangeStorageAnno       = "lab.example/exchange-storage-id"
@@ -118,6 +120,12 @@ func UserObjects(state *desired.State, user desired.User) []Object {
 		GeneratedAtAnno: state.GeneratedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		RevisionAnno:    strconv.FormatInt(user.Revision, 10),
 		HomeReadyAnno:   strconv.FormatBool(user.HomeReady),
+	}
+	if user.ManagedStudent {
+		annotations[TrainingAnno] = strconv.FormatBool(user.Quota.Training && user.Status == desired.StatusActive)
+		if user.CloudMode != "" {
+			annotations[CloudModeAnno] = user.CloudMode
+		}
 	}
 	if user.Home.Claim != "" {
 		annotations[HomeClaimAnno] = user.Home.Claim

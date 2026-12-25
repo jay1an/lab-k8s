@@ -18,28 +18,37 @@ type Registration struct {
 	IDP, Owner                    uuid.UUID
 	Username, Name, Role, Profile string
 	Active                        bool
+	Access                        StudentOptions
 }
 
 func (m Registration) SameRequest(other Registration) bool {
 	return m.RequestID == other.RequestID && m.Username == other.Username && m.Name == other.Name &&
-		m.Role == other.Role && m.Profile == other.Profile
+		m.Role == other.Role && m.Profile == other.Profile && m.Access.Equal(other.Access)
 }
 
 const memberColumns = `request_id,binding,actor_id,username,display_name,academic_role,profile,
     COALESCE(idp_id,'00000000-0000-0000-0000-000000000000'::uuid),
-    COALESCE(coder_user_id,'00000000-0000-0000-0000-000000000000'::uuid),activated_at IS NOT NULL`
+    COALESCE(coder_user_id,'00000000-0000-0000-0000-000000000000'::uuid),activated_at IS NOT NULL, initial_access`
 
 func scanRegistration(row pgx.Row) (Registration, error) {
 	var m Registration
-	err := row.Scan(&m.RequestID, &m.Binding, &m.Actor, &m.Username, &m.Name, &m.Role, &m.Profile, &m.IDP, &m.Owner, &m.Active)
+	err := row.Scan(&m.RequestID, &m.Binding, &m.Actor, &m.Username, &m.Name, &m.Role, &m.Profile, &m.IDP, &m.Owner, &m.Active, &m.Access)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}
 	return m, err
 }
 
+type rosterReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
 func (s *PG) Registrations(ctx context.Context) ([]Registration, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+memberColumns+` FROM member_registrations ORDER BY created_at DESC`)
+	return registrations(ctx, s.pool)
+}
+
+func registrations(ctx context.Context, db rosterReader) ([]Registration, error) {
+	rows, err := db.Query(ctx, `SELECT `+memberColumns+` FROM member_registrations ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -54,10 +63,10 @@ func (s *PG) Registration(ctx context.Context, username string) (Registration, e
 func (s *PG) NewRegistration(ctx context.Context, m Registration) (Registration, error) {
 	// Commit a recovery point before the first external write.
 	rec, err := scanRegistration(s.pool.QueryRow(ctx, `INSERT INTO member_registrations
-        (request_id,binding,actor_id,username,display_name,academic_role,profile)
-        SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS(SELECT FROM subjects WHERE lower(username)=$4)
+        (request_id,binding,actor_id,username,display_name,academic_role,profile,initial_access)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE NOT EXISTS(SELECT FROM subjects WHERE lower(username)=$4)
         AND EXISTS(SELECT FROM subjects JOIN platform_admins USING(coder_user_id) WHERE coder_user_id=$3 AND status='active')
-        RETURNING `+memberColumns, m.RequestID, uuid.New(), m.Actor, m.Username, m.Name, m.Role, m.Profile))
+        RETURNING `+memberColumns, m.RequestID, uuid.New(), m.Actor, m.Username, m.Name, m.Role, m.Profile, m.Access))
 	var pg *pgconn.PgError
 	if errors.Is(err, ErrNotFound) || errors.As(err, &pg) && pg.Code == "23505" {
 		return rec, ErrConflict
@@ -88,9 +97,12 @@ func (s *PG) ActivateRegistration(ctx context.Context, m Registration, actor uui
 	if tag.RowsAffected() != 1 {
 		return ErrConflict
 	}
+	if err = registerServices(ctx, tx, m); err != nil {
+		return err
+	}
 	if err = appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "member.create", ActorID: actor, ResourceType: "member", ResourceID: m.RequestID.String(),
-		Decision: "info", NewState: map[string]any{"username": m.Username, "role": m.Role, "profile": m.Profile},
+		Decision: "info", NewState: map[string]any{"username": m.Username, "role": m.Role, "profile": m.Profile, "services": m.Access},
 	}); err != nil {
 		return err
 	}
@@ -102,6 +114,7 @@ func (s *PG) ResetEligible(ctx context.Context, m Registration) (bool, error) {
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM member_registrations m
         LEFT JOIN subjects s ON s.coder_user_id=m.coder_user_id
         WHERE m.request_id=$1 AND m.idp_id=$2 AND m.activated_at IS NOT NULL
+        AND NOT EXISTS(SELECT FROM student_services WHERE id=m.request_id AND retirement<>'')
         AND ((m.coder_user_id IS NULL AND NOT EXISTS(SELECT FROM subjects WHERE lower(username)=m.username))
           OR (s.status='active' AND s.username=m.username AND NOT s.is_admin
               AND NOT EXISTS(SELECT FROM platform_admins WHERE coder_user_id=m.coder_user_id))))`, m.RequestID, m.IDP).Scan(&allowed)

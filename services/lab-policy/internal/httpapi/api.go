@@ -71,6 +71,7 @@ type Server struct {
 	TrainingHardware bool
 	// Gates new students only. Existing enrollment records remain managed.
 	StudentEnrollment bool
+	StudentPilot      string
 	Members           *members.Directory
 	gpuRefresh        chan<- struct{}
 	// WorkspaceImagesCatalog is the publish-stage-generated non-sensitive

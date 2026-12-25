@@ -11,8 +11,18 @@ import (
 	"strings"
 )
 
+func (s *Server) trainingEnabled(r *http.Request, owner uuid.UUID) (bool, error) {
+	if s.TrainingOwners[owner] {
+		return true, nil
+	}
+	if !s.studentServicesEnabled() {
+		return false, nil
+	}
+	return s.Store.StudentTraining(r.Context(), owner)
+}
+
 func (s *Server) trainingScope() store.TrainingScope {
-	return store.TrainingScope{Owners: s.TrainingOwners, Claims: s.PublicVolumeClaims, ExchangeEnabled: s.ExchangeEnabled}
+	return store.TrainingScope{ManagedStudents: s.studentServicesEnabled(), Owners: s.TrainingOwners, Claims: s.PublicVolumeClaims, ExchangeEnabled: s.ExchangeEnabled}
 }
 
 func readTraining(w http.ResponseWriter, r *http.Request, target any, size int64) bool {
@@ -39,7 +49,11 @@ func (s *Server) registerTraining(mux *http.ServeMux) {
 	const base = "/api/v2/lab/platform/training/"
 	mux.HandleFunc("GET "+base+"capabilities", s.public(func(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 		w.Header().Set("Cache-Control", "private, no-store")
-		enabled := s.TrainingOwners[id.SubjectID]
+		enabled, err := s.trainingEnabled(r, id.SubjectID)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
 		caps := map[string]any{
 			"enabled": enabled, "gpu_type": model.TrainingGPU, "gpu_count": 1,
 			"max_minutes": 1440, "max_active": 1,
@@ -67,7 +81,12 @@ func (s *Server) registerTraining(mux *http.ServeMux) {
 
 func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth.Identity) {
 	owner := identity.SubjectID
-	if !s.TrainingOwners[owner] {
+	enabled, scopeErr := s.trainingEnabled(r, owner)
+	if scopeErr != nil {
+		writeErr(w, r, scopeErr)
+		return
+	}
+	if !enabled {
 		writeErr(w, r, store.ErrNotFound)
 		return
 	}
@@ -110,7 +129,11 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "experiment files unavailable").WithDetail("reason", "training_exchange_unavailable"))
 			return
 		}
-		result, err = s.Store.SubmitTraining(r.Context(), owner, key, spec, s.now())
+		submit := s.Store.SubmitTraining
+		if !s.TrainingOwners[owner] {
+			submit = s.Store.SubmitStudentTraining
+		}
+		result, err = submit(r.Context(), owner, key, spec, s.now())
 		status = http.StatusCreated
 	default:
 		limit, cursor := limitCursor(r)

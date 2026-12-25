@@ -122,6 +122,8 @@ type SSDProjection struct {
 // User is one account in the bulk snapshot.
 type User struct {
 	ManagedStudent     bool                  `json:"managed_student,omitempty"`
+	ManagedTraining    bool                  `json:"managed_training,omitempty"`
+	CloudMode          string                `json:"student_cloud,omitempty"`
 	UserID             string                `json:"user_id"`
 	Username           string                `json:"username"`
 	Status             string                `json:"status"`
@@ -687,6 +689,13 @@ func (u User) Validate() error {
 	}
 	if expected := NamespaceFor(u.UserID); u.Namespace != expected {
 		return fmt.Errorf("namespace %q does not match the frozen derivation %q", u.Namespace, expected)
+	}
+	if u.CloudMode != "" && (!u.ManagedStudent || u.Exchange == nil ||
+		(u.CloudMode != "none" && u.CloudMode != "exchange" && u.CloudMode != "projects")) {
+		return fmt.Errorf("invalid student Cloud observation")
+	}
+	if u.ManagedTraining && (!u.ManagedStudent || u.Status != "active" || !u.Home.Ready) {
+		return fmt.Errorf("training entitlement requires a ready enrolled account")
 	}
 	if u.ManagedStudent {
 		h := u.Home

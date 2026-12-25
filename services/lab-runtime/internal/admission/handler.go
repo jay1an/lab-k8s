@@ -42,6 +42,7 @@ var controllerAccounts = map[string]string{
 // Handler is the validating admission webhook.
 type Handler struct {
 	TrainingOwners  []string
+	ManagedStudents bool
 	HomeGraceOwners []string
 	TrainingPolicy  *policy.Client
 	Client          *kube.Client
@@ -96,6 +97,7 @@ type namespaceEntry struct {
 }
 
 type namespaceInfo struct {
+	ManagedTraining      bool
 	Owner                string
 	Tier                 string
 	HomeClaim            string
@@ -890,6 +892,7 @@ func (h *Handler) namespaceInfo(ctx context.Context, namespace string) (namespac
 			Tier:                 labels[project.OwnerTierLabel],
 			HomeClaim:            annotations[project.HomeClaimAnno],
 			HomeReady:            annotations[project.HomeReadyAnno] == "true",
+			ManagedTraining:      annotations[project.TrainingAnno] == "true",
 			ScratchClass:         annotations[project.ScratchClassAnno],
 			Suspended:            labels[project.SuspendedLabel] == "true",
 			ExchangeStorageID:    annotations[project.ExchangeStorageAnno],

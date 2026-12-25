@@ -74,6 +74,15 @@ func TestTrainingAdmissionStartsOnlyBoundSuspendedJob(t *testing.T) {
 	allowed(false)
 	req.UserInfo.Username = "system:serviceaccount:lab-runtime-system:lab-runtime"
 	allowed(true)
+	h.TrainingOwners = nil
+	allowed(false)
+	info.ManagedTraining = true
+	allowed(false)
+	h.ManagedStudents = true
+	allowed(true)
+	info.ManagedTraining = false
+	allowed(false)
+	info.ManagedTraining = true
 	req.OldObject = req.Object
 	spec["suspend"] = false
 	req.Object, _ = json.Marshal(job)

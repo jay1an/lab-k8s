@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"lab.example.org/lab-runtime/internal/kube"
+	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
 )
 
@@ -21,10 +22,11 @@ type API interface {
 }
 
 type Controller struct {
-	API    API
-	Kube   *kube.Client
-	Owners []string
-	Logger *slog.Logger
+	API             API
+	Kube            *kube.Client
+	Owners          []string
+	ManagedStudents bool
+	Logger          *slog.Logger
 }
 
 func (c *Controller) Run(ctx context.Context) {
@@ -50,9 +52,36 @@ func (c *Controller) Scan(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("training plan fetch failed")
 	}
+	// Only fetch a second, independent policy snapshot for managed students.
+	// A new UUID in a job is not by itself authority to run in its namespace.
+	dynamic := map[string]bool{}
+	for _, p := range plans {
+		if slices.Contains(c.Owners, p.Owner) {
+			continue
+		}
+		if !c.ManagedStudents {
+			break
+		}
+		reader, ok := c.API.(interface {
+			DesiredState(context.Context, int64) (policy.DesiredState, error)
+		})
+		if !ok {
+			break
+		}
+		state, e := reader.DesiredState(ctx, 0)
+		if e != nil || state.Validate() != nil {
+			break
+		}
+		for _, u := range state.Users {
+			if u.ManagedStudent && u.ManagedTraining {
+				dynamic[u.UserID] = true
+			}
+		}
+		break
+	}
 	var failure error
 	for _, p := range plans {
-		if !slices.Contains(c.Owners, p.Owner) || !Valid(p) {
+		if (!slices.Contains(c.Owners, p.Owner) && !dynamic[p.Owner]) || !Valid(p) {
 			failure = fmt.Errorf("training plan not in managed scope")
 			continue
 		}
