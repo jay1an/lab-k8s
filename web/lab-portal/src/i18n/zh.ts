@@ -806,8 +806,16 @@ const errorCodeZh: Partial<Record<ErrorCode, { title: string; body: string }>> =
   INTERNAL: { title: '服务内部错误', body: '服务端处理失败，请稍后重试。' },
 }
 
-export function errorCopy(error: { code?: string; status?: number; message?: string } | null): { title: string; body: string; code?: string } {
+export function errorCopy(error: {
+  code?: string; status?: number; message?: string; details?: Record<string, unknown>
+} | null): { title: string; body: string; code?: string } {
   if (!error) return { title: copy.errors.generic, body: copy.errors.genericBody }
+  if (error.code === 'CONFLICT' && error.details?.reason === 'member_pending') {
+    return { title: '账号尚未开通', body: '请稍后重试。如果仍然无法进入，请联系管理员继续创建账号。', code: error.code }
+  }
+  if (error.code === 'CONFLICT' && error.details?.reason === 'member_changed') {
+    return { title: '账号信息有变动', body: '请联系管理员核对账号和师生身份，确认后再重试。', code: error.code }
+  }
   if (error.code && error.code in errorCodeZh) {
     const mapped = errorCodeZh[error.code as ErrorCode]!
     return { title: mapped.title, body: mapped.body, code: error.code }

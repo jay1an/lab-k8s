@@ -31,6 +31,9 @@ async function verify(browser, width, scheme) {
   let writes = 0
   const detail = '/admin/users/'+user.subject.coder_user_id
   let failOnce = true
+  let membersUnavailable = false
+  let loginProblem = 'member_pending'
+  let strayRow = false
   const password = crypto.randomBytes(10).toString('hex')
   await context.route('**/*', async route => {
     const req=route.request(), url=new URL(req.url()), file=url.pathname
@@ -39,9 +42,17 @@ async function verify(browser, width, scheme) {
     if (req.method()==='GET') {
       if (req.resourceType()==='document' && file.startsWith('/lab/')) return route.fulfill({path:path.join(dist,'index.html')})
       if (/^\/lab\/assets\/[\w-]+\.(css|js|svg|woff2)$/.test(file)) return route.fulfill({path:path.join(dist,file.slice(5))})
+      if (loginProblem && key==='/me') {
+        return route.fulfill({status:409,json:{code:'CONFLICT',details:{reason:loginProblem}}})
+      }
+      if (membersUnavailable && key==='/admin/members') {
+        return route.fulfill({status:503,json:{code:'UNAVAILABLE'}})
+      }
+      const roster = strayRow ? [user, {...user, subject:{...user.subject,
+        username:'student-23',display_name:'',coder_user_id:crypto.randomUUID()}}] : [user]
       const json = {
         '/me':admin, '/me/storage-access':{datasets:false,models:false,exchange_bytes:0},
-        '/training/capabilities':{enabled:false}, '/admin/users':{items:[user],next_cursor:null},
+        '/training/capabilities':{enabled:false}, '/admin/users':{items:roster,next_cursor:null},
         '/admin/members':{enabled:true,profiles,items},[detail]:user,
         [detail+'/onboarding']:{stage:'available',options:profiles},
       }[key]
@@ -58,16 +69,23 @@ async function verify(browser, width, scheme) {
         return route.fulfill({json:{change_required:true}})
       }
       const { password:removed, ...draft }=body
+      if (draft.username==='lin-xy') {
+        return route.fulfill({status:409,json:{code:'CONFLICT',details:{reason:'taken'}}})
+      }
       if (failOnce) {
         failOnce=false
+        strayRow=true
         items.push({...draft,stage:'incomplete'})
         return route.fulfill({status:503,json:{code:'UNAVAILABLE',details:{reason:'provisioning'}}})
       }
       const item=items.find(row=>row.request_id===draft.request_id)
       if (item) {
-        assert.equal(item.username,draft.username)
+        assert.deepEqual(item,{...draft,stage:item.stage})
+        if (item.stage==='waiting') return route.fulfill({json:{...item,replayed:true}})
         item.stage='waiting'
+        strayRow=false
       } else items.push({...draft,stage:'waiting'})
+      if (draft.username==='retry-me') return route.abort()
       return route.fulfill({status:201,json:{...draft,stage:'waiting'}})
     }
     errors.push(req.method()+' '+file)
@@ -85,13 +103,48 @@ async function verify(browser, width, scheme) {
   }
   try {
     await page.goto(base+'/lab/admin/users')
+    await page.getByText('账号尚未开通').waitFor()
+    assert.equal(await page.getByRole('button',{name:'退出登录'}).count(),1)
+    loginProblem='member_changed'
+    await click('重试')
+    await page.getByText('账号信息有变动').waitFor()
+    await screenshot('changed')
+    loginProblem=''
+    await click('重试')
     await click('新建账号')
     await checkChinese(page)
     assert(await modal.getByRole('radio',{name:'学生'}).isChecked())
     await screenshot('create')
-    await modal.getByLabel('账号',{exact:true}).fill('student-23')
+    const login=modal.getByLabel('账号',{exact:true})
+    const long='2'.repeat(33)
+    await login.fill(long)
+    assert.equal(await login.inputValue(),long)
+    await secret.fill(password)
+    await click('创建账号',modal)
+    await modal.getByText(/账号需为 3 至 32/).waitFor()
+    assert.equal(await login.getAttribute('aria-invalid'),'true')
+    await secret.clear()
+    await screenshot('invalid')
+    await secret.fill(password)
+    assert.equal(writes,0)
+    await login.evaluate(el=>{
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text','20251002\n20251003')
+      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}))
+    })
+    await modal.getByText('请一次粘贴一个账号。').waitFor()
+    assert.equal(await login.inputValue(),'')
+    await login.fill('student-23')
     await modal.locator('summary').click()
-    await modal.getByLabel(/姓名/).fill('周若宁')
+    const display=modal.getByLabel(/姓名/)
+    await display.fill('赵'.repeat(65))
+    assert.equal((await display.inputValue()).length,65)
+    await click('创建账号',modal)
+    await modal.getByText(/姓名最多可填 64/).waitFor()
+    assert.equal(writes,0)
+    await display.fill('周若宁')
+    assert.equal(await modal.getByRole('alert').count(),0)
+    await secret.clear()
     await modal.locator('select').selectOption('research')
     await screenshot('options')
     await secret.fill(password)
@@ -99,7 +152,11 @@ async function verify(browser, width, scheme) {
     assert.equal(await secret.getAttribute('type'),'text')
     await click('隐藏密码',modal)
     await click('创建账号',modal)
-    await modal.getByRole('alert').waitFor()
+    await modal.getByText(/暂时无法确认创建结果/).waitFor()
+    await modal.getByRole('button',{name:'重试创建'}).waitFor()
+    assert.equal(await login.count(),0)
+    assert.equal(writes,1)
+    await modal.getByText('student-23',{exact:true}).waitFor()
     await click('取消',modal)
     await click('继续创建')
     assert.equal(await secret.inputValue(),'')
@@ -116,14 +173,19 @@ async function verify(browser, width, scheme) {
     await click('创建账号',modal)
     await page.getByText(/已创建老师账号 teacher-24/).waitFor()
     assert.equal(items[2].profile,'none')
-    await page.getByText('待首次登录',{exact:true}).nth(1).waitFor()
+    await page.getByText('待进入门户',{exact:true}).nth(1).waitFor()
     await screenshot('list')
     await page.getByRole('button',{name:'重置密码'}).first().click()
     await screenshot('reset')
     await secret.fill(password)
     await click('确认重置',modal)
     await page.getByText(/已重置 student-23/).waitFor()
+    membersUnavailable=true
     await page.getByText('林晓雨',{exact:true}).click()
+    await page.getByText('暂时无法确认能否重置密码').waitFor()
+    assert.equal(await page.getByRole('button',{name:'重置密码'}).count(),0)
+    membersUnavailable=false
+    await click('重试')
     await click('重置密码')
     await secret.fill(password)
     await click('确认重置',modal)
@@ -139,6 +201,22 @@ async function verify(browser, width, scheme) {
     assert.equal(items[3].profile,'starter')
     assert.equal(items[3].display_name,'')
     assert.equal(writes,6)
+    // A duplicate can be edited. A success whose reply was lost must be
+    // replayed using the original request ID, without another password write.
+    await click('新建账号')
+    await login.fill('lin-xy')
+    await secret.fill(password)
+    await click('创建账号',modal)
+    await modal.getByText(/这个账号已存在/).waitFor()
+    assert.equal(await login.getAttribute('aria-invalid'),'true')
+    await login.fill('retry-me')
+    await click('创建账号',modal)
+    await modal.getByText(/暂时无法确认创建结果/).waitFor()
+    assert.equal(await login.count(),0)
+    await click('重试创建',modal)
+    await page.getByText('retry-me 已创建，本次未更改密码。').waitFor()
+    assert.equal(items.filter(row=>row.username==='retry-me').length,1)
+    assert.equal(writes,9)
     assert(!await page.evaluate(value=>JSON.stringify([localStorage,sessionStorage]).includes(value),password))
     assert.deepEqual(errors,[])
     console.log('PASS browser create, resume, teacher, both reset paths',width,scheme)

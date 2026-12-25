@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import uuid
@@ -80,6 +81,11 @@ def run(include_cloud, portal_dist):
                 assert 'password' not in result and '@' not in json.dumps(result)
                 return result
             assert members('GET')['items'] == []
+            admin = call(public, 'GET', PREFIX+'/me', token=token)['subject']
+            detail = call(public, 'GET', PREFIX+'/admin/users/'+admin['coder_user_id'], token=token)['subject']
+            roster, = call(public, 'GET', PREFIX+'/admin/users', token=token)['items']
+            assert admin['is_admin'] and detail == admin == roster['subject']
+            print('PASS same administrator status in session, roster and details')
             scenarios = []
             plans = [('student','starter'), ('teacher','none'), ('student','research'), ('student','none')]
             for index, (role, plan) in enumerate(plans):
@@ -103,7 +109,9 @@ def run(include_cloud, portal_dist):
                     password = secrets.token_hex(12)
                     assert members('POST',dict(username=name,password=password),200,
                                    '/'+entry['request_id']+'/password')['change_required']
-                case = dict(name=name, role=role, profile=plan, display=entry['display_name'], initial=password)
+                full_name = name+' 同学' if index == 0 else '王 老师' if index == 1 else '林 同学'
+                case = dict(name=name, role=role, profile=plan, display=entry['display_name'], initial=password,
+                            fullName=full_name)
                 if cloud and index < 2:
                     member, = api('GET', REALM+'/users?exact=true&username='+name)
                     case.update(cloud=cloud.base, subject=member['id'])
@@ -130,7 +138,14 @@ def run(include_cloud, portal_dist):
             print('PASS 4 distinct identities, 2 disk tasks, none for teacher or deferred student, stable after reset')
 
 
+def stop_trial(signum, _frame):
+    # Unwind fixtures even when an interrupted runner sends SIGTERM. Some
+    # services run in their own session and otherwise outlive the test.
+    raise SystemExit(128 + signum)
+
+
 if __name__=='__main__':
+    signal.signal(signal.SIGTERM, stop_trial)
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cloud', action='store_true', help='also enter through local Nextcloud first')

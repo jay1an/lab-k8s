@@ -59,6 +59,9 @@ function Member({ userId }: {userId:string}) {
     </div>
     {members.dialogProps && <MemberDialog {...members.dialogProps}/>}
     {members.notice && <Alert tone="success">{members.notice}</Alert>}
+    {members.error ? <Alert tone="warning" action={<button className="btn btn-ghost" onClick={members.refresh}>重试</button>}>
+      暂时无法确认能否重置密码
+    </Alert> : null}
     {!user && state.loading && <Skeleton lines={6} />}
     {state.error ? <ErrorState error={state.error} onRetry={reload} /> : null}
     {user && <>

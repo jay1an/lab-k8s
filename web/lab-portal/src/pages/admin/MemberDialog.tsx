@@ -18,6 +18,9 @@ type Props = {
   refresh: () => void
 }
 
+type InputKey = 'username' | 'display_name' | 'password'
+type Problem = { field?: InputKey; message: string }
+
 function errorMessage(err: unknown, reset: boolean) {
   const reason = err instanceof ApiError ? err.details?.reason : null
   switch (reason) {
@@ -41,20 +44,43 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
   const [role, setRole] = useState<MemberRole>(target?.role ?? 'student')
   const [plan, setPlan] = useState<MemberProfile>(target?.profile ?? profiles[0]?.key ?? 'none')
   const [visible, setVisible] = useState(false)
-  const [error, setError] = useState('')
+  const [problem, setProblem] = useState<Problem>()
   const [busy, setBusy] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
   const submitting = useRef(false)
   const account = useRef<HTMLInputElement>(null)
+  const displayName = useRef<HTMLInputElement>(null)
   const password = useRef<HTMLInputElement>(null)
   const profile = role === 'teacher' ? 'none' : plan
   const chosen = profiles.find(p=>p.key === profile)
   const title = reset ? '重置密码' : target ? '继续创建账号' : '新建账号'
-  const submitLabel = reset ? '确认重置' : target ? '继续创建' : '创建账号'
+  const submitLabel = reset ? '确认重置' : target ? '继续创建' : uncertain ? '重试创建' : '创建账号'
 
   useEffect(() => {
     const frame = requestAnimationFrame(()=>(account.current ?? password.current)?.focus())
     return () => cancelAnimationFrame(frame)
   }, [])
+
+  useEffect(() => {
+    if (!problem?.field || busy) return
+    const field = {username: account, display_name: displayName, password}[problem.field].current
+    const options = field?.closest('details')
+    if (options) options.open = true
+    field?.focus()
+  }, [busy, problem])
+
+  function inputState(key: InputKey) {
+    const invalid = problem?.field === key
+    return {
+      'aria-invalid': invalid,
+      'aria-describedby': invalid ? 'member-error' : key === 'password' ? 'member-credential-note' : undefined,
+      onInput: () => { if (invalid) setProblem(undefined) },
+    }
+  }
+
+  function feedback(key: InputKey) {
+    return problem?.field === key && <span id="member-error" className="field-error" role="alert">{problem.message}</span>
+  }
 
   function dismiss() {
     if (submitting.current) return
@@ -65,19 +91,30 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting.current || !password.current) return
+    // A native maxLength silently truncates pasted identifiers. Keep all
+    // characters visible and reject the entire value before any write.
+    const login = username.trim()
+    const display = name.trim()
+    if (login.length < 3 || login.length > 32 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(login)) {
+      setProblem({field:'username', message:'账号需为 3 至 32 位小写字母或数字，中间可加单个短横线。'})
+      return
+    }
+    if ([...display].length > 64) {
+      setProblem({field:'display_name', message:'姓名最多可填 64 个字符，也可以留空。'})
+      return
+    }
     const value = password.current.value
     if (value.trim() !== value || [...value].length < 5 || [...value].length > 128) {
-      setError('密码需为 5 至 128 个字符，首尾不能有空格。')
-      password.current.focus()
+      setProblem({field:'password', message:'密码需为 5 至 128 个字符，首尾不能有空格。'})
       return
     }
     const draft = {
-      username: username.trim(), display_name: name.trim(), role, profile, request_id: requestId,
+      username: login, display_name: display, role, profile, request_id: requestId,
     }
     submitting.current = true
     setBusy(true)
     setVisible(false)
-    setError('')
+    setProblem(undefined)
     try {
       let message: string
       if (reset) {
@@ -93,7 +130,17 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
       if (password.current) password.current.value = ''
       complete(message)
     } catch (err) {
-      setError(errorMessage(err, reset))
+      // A lost response may already have reserved this request ID. Retry
+      // only the original account, without silently changing its identity.
+      if (!target && (!(err instanceof ApiError) || err.status === 0 || err.status >= 500 || err.retryable)) {
+        setUncertain(true)
+      }
+      const reason = err instanceof ApiError ? err.details?.reason : null
+      const field = reason === 'password' ? 'password'
+        : target || uncertain ? undefined
+        : reason === 'username' || reason === 'taken' ? 'username'
+        : reason === 'display_name' ? 'display_name' : undefined
+      setProblem({field, message:errorMessage(err, reset)})
       refresh()
     } finally {
       submitting.current = false
@@ -108,9 +155,9 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
     </button>
   </>}>
     <form className="member-form" id="member-action" autoComplete="off" onSubmit={submit}>
-      {target ? <div className="member-target">
-        <strong>{username}</strong>
-        <span>{[name, roles[role], !reset && role==='student' && plans[profile]].filter(Boolean).join(' · ')}</span>
+      {target || uncertain ? <div className="member-target">
+        <strong>{username.trim()}</strong>
+        <span>{[name.trim(), roles[role], !reset && role==='student' && plans[profile]].filter(Boolean).join(' · ')}</span>
       </div> : <>
         <fieldset className="member-roles" aria-label="身份" disabled={busy}>
           {(['student','teacher'] as const).map(key => {
@@ -121,35 +168,50 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
             </label>
           })}
         </fieldset>
-        <Field label="账号">
-          <input ref={account} autoComplete="off" autoCapitalize="none" spellCheck={false}
-            value={username} onChange={e=>setUsername(e.target.value.toLowerCase())} required disabled={busy}
-            maxLength={32} placeholder="学号或用户名，3 至 32 位"/>
-        </Field>
+        <div className="member-entry">
+          <Field label="账号">
+            <input ref={account} {...inputState('username')} autoComplete="off" autoCapitalize="none" spellCheck={false}
+              value={username} onChange={e=>setUsername(e.target.value.toLowerCase())} required disabled={busy}
+              onPaste={event=>{
+                if (/[\r\n\t]/.test(event.clipboardData.getData('text').trim())) {
+                  event.preventDefault()
+                  setUsername('')
+                  setProblem({field:'username', message:'请一次粘贴一个账号。'})
+                }
+              }}
+              placeholder="学号或用户名，3 至 32 位"/>
+          </Field>
+          {feedback('username')}
+        </div>
       </>}
       <div className="member-password">
         <label className="field-label" htmlFor="initial-password">{reset ? '新密码' : '初始密码'}</label>
         <div>
           <input id="initial-password" ref={password} type={visible ? 'text' : 'password'} required
             disabled={busy} placeholder="至少 5 个字符" autoComplete="new-password" spellCheck={false}
-            aria-describedby="member-credential-note" />
+            {...inputState('password')} />
           <button type="button" className="icon-button" aria-label={visible ? '隐藏密码' : '显示密码'}
             disabled={busy} onClick={()=>setVisible(v=>!v)}>
             {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
           </button>
         </div>
-        <small id="member-credential-note">{reset ? '下次登录时需本人修改密码。' : '首次登录时需本人修改密码。'}</small>
+        {feedback('password') || <small id="member-credential-note">
+          {reset ? '下次登录时需本人修改密码。' : '首次登录时需本人修改密码。'}
+        </small>}
       </div>
-      {!target && <details className="member-options">
+      {!target && !uncertain && <details className="member-options">
         <summary>
           <span>{role === 'teacher' ? '姓名' : '姓名与计算额度'}</span>
           <span>{[name.trim(), role === 'student' && plans[plan]].filter(Boolean).join(' · ') || '选填'}</span>
           <ChevronRight aria-hidden="true" size={16}/>
         </summary>
-        <Field label="姓名（选填）">
-          <input disabled={busy} value={name} onChange={e=>setName(e.target.value)}
-            placeholder="留空显示账号" autoComplete="off" maxLength={64}/>
-        </Field>
+        <div className="member-entry">
+          <Field label="姓名（选填）">
+            <input ref={displayName} {...inputState('display_name')} disabled={busy}
+              value={name} onChange={e=>setName(e.target.value)} placeholder="留空显示账号" autoComplete="off"/>
+          </Field>
+          {feedback('display_name')}
+        </div>
         {role==='student' && <Field label="计算额度" hint={chosen
           ? `${chosen.cores} 核 CPU · ${chosen.memory_gib} GiB 内存 · ${chosen.home_gib} GiB 个人盘 · ${chosen.workspaces} 个工作区`
           : undefined}>
@@ -159,7 +221,7 @@ export function MemberDialog({target, profiles, close, complete, refresh}: Props
           </select>
         </Field>}
       </details>}
-      {error && <Alert tone="danger">{error}</Alert>}
+      {problem && !problem.field && <Alert tone="danger">{problem.message}</Alert>}
     </form>
   </Modal>
 }

@@ -25,7 +25,7 @@ export function AdminUsersPage() {
   const filtered = !!(search || tier || status)
   const members = useMembers(reload)
   const waiting = members.data?.items.filter(item=>item.stage !== 'linked'
-    && !page?.items.some(row=>row.subject.username===item.username)
+    && (item.stage === 'incomplete' || !page?.items.some(row=>row.subject.username===item.username))
     && (!tier || tier === 'basic') && (!status || (status === 'active' && item.stage === 'waiting'))
     && [item.username,item.display_name].some(value=>value.toLowerCase().includes(search.toLowerCase()))) ?? []
 
@@ -72,7 +72,7 @@ export function AdminUsersPage() {
           <b>{item.display_name || item.username}</b>
           <small>{[item.display_name && '@'+item.username, roles[item.role], item.profile!=='none' && plans[item.profile]].filter(Boolean).join(' · ')}</small>
         </span>
-        <Pill tone={item.stage==='waiting'?'neutral':'warning'}>{item.stage==='waiting'?'待首次登录':'创建未完成'}</Pill>
+        <Pill tone={item.stage==='waiting'?'neutral':'warning'}>{item.stage==='waiting'?'待进入门户':'创建未完成'}</Pill>
         <button type="button" className="btn btn-secondary btn-small" onClick={()=>members.open(item)}>
           {item.stage==='waiting'?'重置密码':'继续创建'}
         </button>

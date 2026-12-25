@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { lazy, useLayoutEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { ApiError } from './api'
 import { PortalProvider, usePortal } from './portal/PortalProvider'
 import { clearTrainingEntry } from './lib/trainingEntry'
 import { TrainingAccess } from './portal/TrainingAccess'
@@ -113,6 +114,9 @@ function AppRoutes() {
         <div className="standalone-card standalone-wide">
           <PageHeader title={copy.app.name} />
           <ErrorState error={error} onRetry={reload} />
+          {error instanceof ApiError && error.status === 409 && !IS_IDENTITY &&
+            <button className="btn btn-ghost" type="button" disabled={logoutState.status === 'pending'}
+              onClick={startLogout}>退出登录</button>}
         </div>
       </div>
     )

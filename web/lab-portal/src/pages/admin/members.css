@@ -9,8 +9,11 @@
 .modal:has(.member-form) h2 { font-weight:650; font-size:20px; }
 .modal:has(.member-form) .modal-body { padding:6px 24px 12px; }
 .modal:has(.member-form) .modal-footer { border:0; padding:8px 24px 22px; }
-.member-form { display:grid; gap:18px; font-size:14px; }
-.member-form .field, .member-password { display:grid; gap:7px; margin:0; }
+.member-form { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; font-size:14px; }
+.member-form input, .member-form select { min-width:0; }
+.member-target { overflow-wrap:anywhere; }
+.member-form .field, .member-password, .member-entry { display:grid; gap:7px; margin:0; min-width:0; }
+.member-form .field-error { margin:0; line-height:1.5; font-size:13px; }
 .member-form :is(input:not([type=radio]),select) { min-height:42px; font-size:15px; width:100%; }
 .member-form :is(small,.field-hint), .member-target span { font-size:13px; line-height:1.55; color:var(--muted); }
 .member-roles { display:grid; grid-template-columns:1fr 1fr; padding:4px; margin:0; border:0; background:var(--surface-hover); border-radius:11px; }
@@ -32,8 +35,8 @@
 .member-options svg { color:var(--muted); flex:none; }
 .member-options[open] svg { transform:rotate(90deg); }
 .member-options[open] summary span + span { visibility:hidden; }
-.member-options .field { margin:8px 0 16px; }
-.member-options .field:last-child { margin-bottom:4px; }
+.member-options > :is(.field, .member-entry) { margin:8px 0 16px; }
+.member-options > :last-child { margin-bottom:4px; }
 @media (max-width:520px) {
   .member-waiting > div { grid-template-columns:minmax(0,1fr) auto; padding:12px; gap:8px; }
   .member-waiting .pill { grid-column:1; justify-self:start; }

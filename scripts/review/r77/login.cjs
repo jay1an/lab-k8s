@@ -35,6 +35,7 @@ async function signIn(browser, row) {
       const member = (await self.json()).ocs.data
       const mapped = key=>crypto.createHash('sha256').update('1_0_'+key).digest('hex')
       assert.equal(member.id,mapped(row.subject))
+      assert.equal(member['display-name'] ?? member.displayname, row.fullName)
       assert.deepEqual(member.groups,[mapped(row.role==='student'?'/lab-students':'/lab-teachers')])
       step='Cloud personal directory'
       const csrf = await context.request.get(row.cloud+'/index.php/csrftoken')
@@ -54,6 +55,7 @@ async function signIn(browser, row) {
     const user = await identity.json()
     assert.equal(user.login_type,'oidc')
     assert.equal(user.username,row.name)
+    assert.equal(user.name,row.fullName)
     if (row.expected) assert.equal(user.id,row.expected)
     assert.equal(user.roles.length,0)
     step='portal binding'

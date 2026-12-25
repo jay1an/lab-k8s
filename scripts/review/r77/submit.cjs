@@ -47,7 +47,7 @@ async function main() {
     const response = await sent
     assert.equal(response.status(),201)
     assert.equal((await response.json()).stage,'waiting')
-    await page.getByText('待首次登录',{exact:true}).waitFor()
+    await page.getByText('待进入门户',{exact:true}).waitFor()
     assert(!(await page.locator('body').innerText()).includes(student.password))
     console.log('PASS compiled portal, admin cookie and CSRF, student number and initial password only')
   } catch (error) {
