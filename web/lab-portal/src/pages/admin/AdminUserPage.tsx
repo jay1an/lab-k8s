@@ -46,6 +46,8 @@ function Member({ userId }: {userId:string}) {
   const services = members.data?.services
   const student = services?.students.find(plan=>plan.coder_user_id===userId && plan.id===account?.request_id)
   const closing = !!student?.retirement
+  const graduated = student?.stage === 'graduated'
+  const showSettings = !closing && !members.initial && !members.error
   const firstDisk = user?.subject.status === 'active' && !user.subject.is_admin && user.subject.tier === 'basic' &&
     (user.home.status === 'NOT_CONFIGURED' || (user.home.status === 'PROVISIONING' && user.home.quota.hard_limit_bytes == null))
 
@@ -71,19 +73,22 @@ function Member({ userId }: {userId:string}) {
     {user && <>
       <header className="member-title">
         <h1>{user.subject.display_name?.trim() || user.subject.username}</h1>
-        <Pill tone={user.subject.status === 'active' ? 'success' : 'danger'}>{user.subject.status === 'active' ? labels.active : labels.suspended}</Pill>
+        <Pill tone={graduated ? 'neutral' : closing ? 'warning' : user.subject.status === 'active' ? 'success' : 'danger'}>
+          {graduated ? '已毕业' : closing ? '停用中' : user.subject.status === 'active' ? labels.active : labels.suspended}
+        </Pill>
         {account && !closing && !user.subject.is_admin && user.subject.status==='active' &&
           <button type="button" className="btn btn-secondary btn-small member-reset" disabled={!!state.error}
             onClick={()=>members.open(account)}>重置密码</button>}
       </header>
       <details className="member-id">
-        <summary>@{user.subject.username} · {role && roles[role]+' · '}{tierLabel(user.subject.tier)}</summary>
+        <summary>@{user.subject.username}{role && ' · '+roles[role]}{!closing && ' · '+tierLabel(user.subject.tier)}</summary>
         <code>{userId}</code><CopyButton value={userId} />
       </details>
-      {student && services && <StudentServices plan={student} services={services} refresh={members.refresh}
-        disabled={!!state.error || user.subject.status!=='active'}/>}
-      {!closing && firstDisk && role !== 'teacher' && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
-      {!closing && <MemberDetails compact={firstDisk}>
+      {members.initial && <Skeleton lines={3} />}
+      {student && services && <StudentServices key={user.subject.status} plan={student} services={services}
+        refresh={members.refresh} disabled={!!state.error} paused={user.subject.status==='suspended'}/>}
+      {showSettings && firstDisk && role !== 'teacher' && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
+      {showSettings && <MemberDetails compact={firstDisk}>
         <UserEditor user={user} managed={!!student} unavailable={!!state.error}
           onSaved={response=>{if(state.data)setUpdate({source:state.data,response})}} />
         <div className="desk-col">

@@ -7,10 +7,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
 
 func TestStudentServices(t *testing.T) {
+	t.Run("active", func(t *testing.T) { exerciseStudentServices(t, false) })
+	t.Run("portal-paused", func(t *testing.T) { exerciseStudentServices(t, true) })
+}
+
+func exerciseStudentServices(t *testing.T, paused bool) {
+	t.Helper()
 	st := newStore(t)
 	ctx := context.Background()
 	must := func(e error) {
@@ -200,8 +207,17 @@ func TestStudentServices(t *testing.T) {
 	if p().Retirement != "" {
 		t.Fatal("would graduate without confirmation")
 	}
+	if paused {
+		// Graduation must not require giving back portal access first.
+		status := model.AccountSuspended
+		_, _, err = st.UpdateSubject(ctx, owner, actor, store.SubjectPatch{Status: &status, Reason: "pause portal"}, time.Now())
+		must(err)
+	}
 	must(change("graduate", nil))
 	job = claim()
+	if job.Active == paused {
+		t.Fatal("unexpected activation before graduation")
+	}
 	must(st.ReportServices(ctx, store.ServiceReport{ServiceLease: lock(job), Stage: "retiring", Idle: true}))
 	job = claim()
 	if change("save", &opts) == nil {

@@ -58,14 +58,22 @@ function problem(error: unknown) {
   }
 }
 
-type Props = { plan: StudentService; services: Services; refresh: () => void; compact?: boolean; disabled?: boolean }
+type Props = {
+  plan: StudentService
+  services: Services
+  refresh: () => void
+  compact?: boolean
+  disabled?: boolean
+  paused?: boolean
+}
 
-export function StudentServices({ plan, services, refresh, compact, disabled }: Props) {
+export function StudentServices({ plan, services, refresh, compact, disabled, paused }: Props) {
   const [open, setOpen] = useState<StudentService>()
   const [notice, setNotice] = useState('')
   const done = plan.stage === 'graduated'
   const stopping = Boolean(plan.retirement)
-  const editing = !stopping && !disabled
+  // A temporary portal suspension must never need to be lifted before graduation.
+  const graduateOnly = !!paused && !stopping
   const { settings, observed } = plan
   const advisors = services.advisors_available
     ? settings.advisors.map(key=>advisorName(services.advisors.find(a=>a.key===key)))
@@ -79,10 +87,11 @@ export function StudentServices({ plan, services, refresh, compact, disabled }: 
     refresh()
   }
   const action = !done && <button type="button" className="btn btn-secondary btn-small"
-    onClick={()=>{setNotice('');setOpen(plan)}} disabled={disabled && !stopping}>
-    {editing ? '管理权限' : '查看进度'}
+    onClick={()=>{setNotice('');setOpen(plan)}} disabled={disabled || (graduateOnly && (plan.busy || plan.storage_busy))}>
+    {stopping ? '查看进度' : graduateOnly ? '毕业停用' : '管理权限'}
   </button>
-  const dialog = open && <ServiceDialog initial={open} current={plan} services={services}
+  const dialog = open && !disabled && !done && <ServiceDialog initial={open} current={plan} services={services}
+    graduateOnly={graduateOnly}
     close={()=>setOpen(undefined)} complete={complete} />
   if (compact) return <>{action}{dialog}</>
   return <section className="desk-panel student-summary" aria-label="学生权限">
@@ -111,6 +120,7 @@ export function StudentServices({ plan, services, refresh, compact, disabled }: 
 }
 
 type DialogProps = {
+  graduateOnly: boolean
   initial: StudentService
   current: StudentService
   services: Services
@@ -118,10 +128,10 @@ type DialogProps = {
   complete: (message: string) => void
 }
 
-function ServiceDialog({ initial, current, services, close, complete }: DialogProps) {
+function ServiceDialog({ initial, current, services, close, complete, graduateOnly }: DialogProps) {
   const { api } = usePortal()
   const [draft, setDraft] = useState(initial.settings)
-  const [graduate, setGraduate] = useState(false)
+  const [graduate, setGraduate] = useState(graduateOnly)
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -141,6 +151,7 @@ function ServiceDialog({ initial, current, services, close, complete }: DialogPr
 
   async function send(action: StudentChange['action']) {
     if (lock.current || !api.adminStudentServices || stale || running ||
+      (graduateOnly && action!=='graduate') || (closing && action!=='retry') ||
       (action==='graduate' && (cannotGraduate || confirm!==initial.username))) return
     const input = { username:initial.username, revision:initial.revision }
     const change: StudentChange = action==='save' ? {...input, action, settings:draft}
@@ -162,7 +173,10 @@ function ServiceDialog({ initial, current, services, close, complete }: DialogPr
   const stage = serviceStatus(current)
   return <Modal title={graduate ? '确认毕业停用' : '管理学生权限'} onClose={()=>{if (!busy) close()}} footer={<>
     {graduate ? <>
-      <button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>{changed();setGraduate(false)}}>返回</button>
+      <button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>{
+        if (graduateOnly) close()
+        else { changed(); setGraduate(false) }
+      }}>{graduateOnly ? '取消' : '返回'}</button>
       <button type="button" className="btn btn-danger" onClick={()=>send('graduate')}
         disabled={busy || stale || cannotGraduate || closing || confirm!==initial.username}>确认毕业停用</button>
     </> : <>

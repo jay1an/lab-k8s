@@ -42,6 +42,8 @@ module.exports = async function readback(page) {
   await row.getByText('资料已保留',{exact:true}).waitFor()
   await row.click()
   await page.getByRole('region',{name:'学生权限'}).getByText(/统一登录、工作区和网盘访问已关闭/).waitFor()
+  await page.locator('.member-title').getByText('已毕业',{exact:true}).waitFor()
+  assert(!(await page.locator('.member-id summary').innerText()).includes('GPU'))
   assert.equal(await page.getByRole('button',{name:/管理权限|重置密码|保存额度|毕业停用/}).count(),0)
   console.log('PASS retained test student, no reset or quota changes after graduation')
 }

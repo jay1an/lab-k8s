@@ -50,5 +50,6 @@ export function useMembers(reload: () => void) {
     },
     refresh,
   }
-  return { refresh, data, open: setDialog, dialogProps, notice, error: directory.error }
+  const initial = directory.loading && !directory.data && !!api.adminMembers
+  return { refresh, data, open: setDialog, dialogProps, notice, initial, error: directory.error }
 }

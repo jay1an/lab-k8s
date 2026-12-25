@@ -170,6 +170,17 @@ async function verify(browser, width, scheme) {
     await modal.getByText(/个人盘正在配置/).waitFor()
     await click('取消',modal)
     active.storage_busy=false
+    // Portal-only suspension must still allow a confirmed graduation. No
+    // quota changes or restoration are needed just to disable the other logins.
+    user.subject.status='suspended'
+    await page.reload()
+    await page.getByRole('button',{name:'毕业停用',exact:true}).click()
+    await modal.getByText(/保留个人盘/).waitFor()
+    assert.equal(await gpu.count(),0)
+    assert(await modal.getByRole('button',{name:'确认毕业停用'}).isDisabled())
+    await click('取消',modal)
+    assert.deepEqual(changes,['save'])
+    user.subject.status='active'
     await page.reload()
     await click('管理权限')
     await graduate.click()
@@ -185,6 +196,9 @@ async function verify(browser, width, scheme) {
     await page.getByText(/网盘访问已关闭/).waitFor()
     assert.equal(await page.getByRole('button',{name:'重置密码'}).count(),0)
     assert.equal(await page.getByRole('button',{name:'管理权限'}).count(),0)
+    await page.locator('.member-title').getByText('已毕业',{exact:true}).waitFor()
+    assert.equal(await page.getByRole('button',{name:'保存额度'}).count(),0)
+    assert(!(await page.locator('.member-id summary').innerText()).includes('GPU'))
     await screenshot('done')
     assert.deepEqual(changes,['save','graduate'])
     assert(!await page.evaluate(value=>JSON.stringify([localStorage,sessionStorage]).includes(value),password))

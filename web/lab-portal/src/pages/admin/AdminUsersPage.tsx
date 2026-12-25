@@ -110,14 +110,15 @@ export function AdminUsersPage() {
           return <Link key={s.coder_user_id} className="member-grid member-row" to={'/admin/users/'+s.coder_user_id}>
             <span className="member-name">
               <span aria-hidden="true" className="avatar">{Array.from(name)[0]?.toUpperCase()}</span>
-              <span><b>{name}</b><small>{[name!==s.username && '@'+s.username, role, !teacherOnly && tierLabel(s.tier),(s.is_admin || (s.coder_user_id===me?.subject.coder_user_id && me.subject.is_admin)) && '管理员'].filter(Boolean).join(' · ')}</small></span>
+              <span><b>{name}</b><small>{[name!==s.username && '@'+s.username, role, !teacherOnly && !plan?.retirement && tierLabel(s.tier),(s.is_admin || (s.coder_user_id===me?.subject.coder_user_id && me.subject.is_admin)) && '管理员'].filter(Boolean).join(' · ')}</small></span>
             </span>
             {graduated ? <span className="member-quota">资料已保留</span> : teacherOnly || (plan && !plan.compute) ? <span className="member-quota">未开通计算</span> :
               <span className="member-quota">{formatCpuLimit(limits.cpu_millicores)} · {formatLimit(limits.memory_bytes)}
                 <small>{gpu}{premium} · {count(limits.max_workspaces,' 个工作区')}</small></span>}
             <span className="member-disk">
               <span className="mobile-key">个人盘　</span>
-              {teacherOnly ? '未开通' : pending ? <span className="member-pending">待开通</span> : <>
+              {graduated ? (actual != null ? formatLimit(actual)+' · 已保留' : '—') :
+                teacherOnly || (plan && !plan.compute) ? '未开通' : pending ? <span className="member-pending">待开通</span> : <>
                 {ready && actual != null ? formatLimit(actual) : homeStatusLabel(home.status)}
                 <small>{ready && actual === limits.home_bytes ? '已就绪' : '目标 ' + formatLimit(limits.home_bytes)}</small>
               </>}

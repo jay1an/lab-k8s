@@ -19,6 +19,28 @@ from lab_health import Result, age_seconds, cluster, edge, local, observe, stora
 
 
 class Health(unittest.TestCase):
+    def test_student_operator_version_and_heartbeat(self):
+        from r79 import consumer
+        version = labctl.versions()['student_operator']['commit']
+        self.assertRegex(version, '^[0-9a-f]{40}$')
+        service = consumer.entry(version, 'a' * 64)
+        for value, phase, expected in (
+            (b'', 'complete', 'fail'),
+            (consumer.entry('b' * 40, 'a' * 64), 'complete', 'fail'),
+            (service, 'complete', 'ok'),
+            (service, 'running', 'ok'),
+            (service, 'deferred', 'warn'),
+        ):
+            with (self.subTest(service_present=bool(value), phase=phase),
+                  patch.object(consumer, 'read_cron', return_value=value),
+                  patch.object(consumer, 'status', return_value=phase) as status):
+                result, = local.student_queue()
+                self.assertEqual(result.status, expected)
+                if value == service:
+                    status.assert_called_once_with(version)
+                else:
+                    status.assert_not_called()
+
     def test_summary_and_exit_code(self):
         out = io.StringIO()
         with redirect_stdout(out):
