@@ -103,7 +103,7 @@ def handles(data, *, first=False, active=False):
             or volume['status']['robustness'] == 'healthy'
         )
         protected = labels.get('recurring-job-group.longhorn.io/' + group) == 'enabled'
-        if kind == 'exchange':
+        if kind == 'exchange' or data.get('graduated'):
             check(protected and volume['spec']['backupTargetName'] == 'nas-main')
         print(
             'PASS retained',

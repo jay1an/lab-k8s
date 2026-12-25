@@ -14,7 +14,7 @@ GUIDES = (
     'web/lab-portal/README.md', 'services/lab-policy/README.md', 'services/lab-runtime/README.md',
     'contracts/README.md', 'contracts/training-hardware.md', 'services/lab-storage/README.md',
     'deploy/coder-candidate/r45/thesis/lab_papers/README.md',
-    'scripts/operations/r76/README.md', 'scripts/operations/r77/README.md',
+    'scripts/operations/r76/README.md', 'scripts/operations/r77/README.md', 'scripts/operations/r79/README.md',
     'deploy/coder-candidate/r50/cloud/README.md',
 )
 LINK = re.compile(r'\[[^\]\n]+\]\(([^()\s]+)\)')
@@ -46,6 +46,7 @@ def main():
     report = reports[0].read_text()
     for expected in (pins['portal']['release'], pins['catalog'], pins['policy']['digest'][:12],
                      pins['runtime']['digest'][:12], pins['personal_dav']['digest'][:12],
+                     pins['student_operator']['commit'][:12],
                      *pins['templates'].values(),
                      pins['gpu_telemetry']['collector'][:12], pins['gpu_telemetry']['reader'][:12],
                      *(revision[:8] for revision in pins['cloud_apps'].values())):

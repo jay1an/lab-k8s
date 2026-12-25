@@ -13,6 +13,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 
 | 问题 | 入口和状态变化 |
 | --- | --- |
+| 学生权限、导师与毕业 | [管理和内部接口](internal/httpapi/student_services.go) · [开通与调整](internal/store/student_services.go) · [回执和停用](internal/store/student_jobs.go) · [保留原盘](internal/store/student_exchange.go) · [迁移](migrations/0039_student_services.sql) |
 | 管理员建号、重置密码 | [登记](internal/httpapi/members.go) · [重置](internal/httpapi/member_password.go) → [统一登录服务](internal/members/) · [首次关联](internal/store/registration_link.go) |
 | 新生首次开通 | [HTTP](internal/httpapi/enrollment.go) → [资格、档位和事务](internal/store/enrollment.go) → [存储任务](internal/store/storage_tasks.go) → [个人盘初始化](internal/store/home_init.go) |
 | 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |

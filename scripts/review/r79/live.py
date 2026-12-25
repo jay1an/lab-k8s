@@ -10,6 +10,11 @@ from worker import trace
 
 
 def main(action):
+    if action == 'retained':
+        import trial_graduation
+
+        trial_graduation.readback()
+        return
     with exclusive() as (session, data):
         if action == 'create':
             provision(session, data)
@@ -68,6 +73,7 @@ if __name__ == '__main__':
             'gpu',
             'revoked',
             'graduate',
+            'retained',
         ],
     )
     try:

@@ -114,7 +114,8 @@ def retained(data):
     print('PASS no live training or Cloud grant, both volume identities and daily policies retained')
 
 
-def closed(session, data):
+def verify_closed(session, data):
+    """Read back the disabled identity, grants and both original volumes."""
     plan = row(session, data)
     check(
         plan['stage'] == plan.get('retirement') == 'graduated'
@@ -126,6 +127,31 @@ def closed(session, data):
     check(read['subject']['status'] == 'suspended' and read['limits']['gpu_standard'] == 0)
     disabled(data)
     retained(data)
+
+
+def readback():
+    """After rollout, allow only the exact retired pilot. Do not update receipts."""
+    from trial_account import admin, context, student_access, STATE
+    from worker_package import private
+
+    context()
+    from release_bundle import k
+
+    student_access.require_acceptance(k, STATE)
+    for file in (ACCEPTED, PRIVATE):
+        private(file)
+    receipt = json.loads(ACCEPTED.read_bytes())
+    data = json.loads(PRIVATE.read_bytes())
+    check(all(data.get(key) is True for key in CHECKS))
+    check(all(receipt[key] == data[key] for key in (*CHECKS, 'request_id', 'username', 'templates')))
+    check(not data.get('initial') and not data.get('password') and data['sessions_closed'])
+    with admin() as session:
+        verify_closed(session, data)
+    print('PASS post-release retention check. No trial actions or receipt updates.')
+
+
+def closed(session, data):
+    verify_closed(session, data)
     data.update(graduated=True, retained=True)
     data.pop('password', None)
     data.pop('initial', None)

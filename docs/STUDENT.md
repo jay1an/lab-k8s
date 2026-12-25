@@ -26,7 +26,7 @@
 
 ## 从电脑上传代码，取回训练结果
 
-在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)点“我的项目”，新建 `demo` 文件夹，上传 `train.py`。工作区里打开 `~/projects/demo/train.py` 就是这个文件。已有项目放在 `~/projects` 下面也能看到。工作区可以保持关机。
+管理员开通目录后，先分别登录一次[门户](https://coder.lab.apple1ab.site/lab/)和[网盘](https://cloud.lab.apple1ab.site/)。等个人盘就绪，在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)点“我的项目”，新建 `demo` 文件夹，上传 `train.py`。工作区里打开 `~/projects/demo/train.py` 就是这个文件。已有项目放在 `~/projects` 下面也能看到。工作区可以保持关机。
 
 | 放到哪里 | 怎么用 |
 | --- | --- |

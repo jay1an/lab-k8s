@@ -32,6 +32,10 @@ python3 -IBu scripts/operations/r71/portal.py verify
 - [首次关联](../../../services/lab-policy/internal/store/registration_link.go)用服务端核实的 OIDC 身份、随机关联值、短名和不可变 UUID 完成。首次进入门户时复核登录域身份和师生组。门户身份、关联、审计和适用的建盘任务一起提交，失败时一起撤回。已有绑定的账号无需逐次查询登录域。原批准人已离岗、账号已有配置或开通暂停时保留登录，交由管理员核实。检查审计中的 `member.create`、`member.link`、`member.password.request` 和 `member.password.reset`，只有请求记录时不能认定已完成。
 - [专用客户端](authority.py)使用登录域内的 `realm-management/manage-users` 权限。这是域级用户管理权限，业务操作范围由 Policy 再限制。关闭交互登录与完整作用域，不授予平台管理员、身份模拟或登录域配置权限。集群专用 Secret 仅[只读挂载](mounts.py)到 Policy 主容器。保留原 Coder 只读令牌，不增加 Coder 写令牌。不向业务容器分发登录域超级管理员凭据。
 
+## R79 学生权限
+
+新建学生的 GPU、实验盘、项目目录和导师随请求登记。调整权限与毕业停用由[学生权限服务](../r79/README.md)处理。当前有已毕业学生记录，以下 R77 和 R78 的发布步骤只供历史核对。不要将现网直接降级到早期的成员服务。
+
 ## R77 与 R78 之间切换
 
 [版本表](../r71/versions.py)中的 `members` 对应 R77，`members-v2` 对应 R78。两者共用同一数据库结构、登录配置和工作区控制器。已有 R77 时无需重新初始化登录服务。

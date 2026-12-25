@@ -4,11 +4,12 @@
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
+| 建账号、授权、办理毕业并保留资料 | [用户与额度](https://coder.lab.apple1ab.site/lab/admin/users) · [管理员步骤](docs/operations/RUNBOOK.md#师生账号管理) |
 | 第一次用工作区、上传代码或跑训练 | [学生使用指南](docs/STUDENT.md) |
 | 接手项目，了解哪些功能已经上线 | [当前状态](docs/STATUS.md) · [接手指南](docs/operations/HANDOVER.md) |
 | 在个人电脑上开发、预览和测试 | [协作流程](CONTRIBUTING.md) · [本地验证](scripts/review/README.md) |
 | 排查故障、核对备份、发布或回退 | [运维入口](scripts/operations/README.md) · [值班手册](docs/operations/RUNBOOK.md) |
-| 查本次上线的验收范围和限制 | [R78 验收记录](docs/reports/COORDINATOR-R78-REVIEW.md) |
+| 查本次上线的验收范围和限制 | [R79 验收记录](docs/reports/COORDINATOR-R79-REVIEW.md) |
 
 ## 从一条请求认识系统
 

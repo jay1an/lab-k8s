@@ -49,7 +49,11 @@ python3 -IBu scripts/review/check.py --browser --race
 
 没有指定 `--only` 时运行全部组。每次输出 `target/local-check-*/` 路径，每组一个日志。看到 `PASS selected local checks` 后核对实际组名。`portal` 跳过的两组真实 HTTP 测试由 `http` 在服务启动后执行，另测观测服务降级，程序会核对测试总数及跳过数。
 
-只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应来自[新建账号](r77/ui.cjs)、[学生开通](r71/onboarding.cjs)和[工作区](r71/workspace.cjs)场景。检查目录包含各场景日志和明暗主题截图。覆盖纯数字学号、长账号和多行粘贴、老师、创建回执丢失后的重试、重置密码、等待审批、返回表单、显卡余量变化和账号切换。需要验证服务端行为时加上 `http`。
+只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应来自[新建账号](r77/ui.cjs)、[学生权限与毕业](r79/ui.cjs)、[学生开通](r71/onboarding.cjs)和[工作区](r71/workspace.cjs)场景。检查目录包含各场景日志和明暗主题截图。覆盖纯数字学号、长账号和多行粘贴、老师、创建回执丢失后的重试、重置密码、等待审批、返回表单、显卡余量变化和账号切换。需要验证服务端行为时加上 `http`。
+
+## 学生权限与毕业
+
+`python3 -IBu scripts/review/r79/lifecycle.py` 使用隔离的统一登录、Coder 和 Policy，验证导师选择、并发登录、GPU 额度、运行中拦截、停用回执和卷保留。`--only ops` 包含[队列和安装包检查](r79/test_delivery.py)。[现场回读](r79/readback.cjs)仅供 01 已获授权的正式验收使用，见[维护说明](../operations/r79/README.md)。不要在正式环境重放已毕业测试账号的流程。
 
 ## 临时身份服务与首次登录
 

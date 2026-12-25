@@ -30,16 +30,17 @@
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
 | --- | --- | --- |
-| 后端 | [backend.py](r71/backend.py) `verify members-v2` | `check 目标` → `stage 目标` → `release 目标`。当前为 `members-v2`，开关或回退只允许[相邻状态](r71/versions.py)。先核对[登录与退回顺序](r77/README.md)，如需退到个人盘接入前，还要先[撤回个人盘网盘挂载](r76/README.md) |
+| 后端 | [backend.py](r71/backend.py) `verify accounts` | 当前为 `accounts`。按[相邻状态](r71/versions.py)发布。已有学生记录时保留处理队列和支持这些记录的版本，见[回退范围](r79/README.md) |
+| 学生权限与毕业 | [consumer.py](r79/consumer.py) `verify` | 01 运维账号核对后台、安装包与运行记录。按[账号维护](r79/README.md)处理重试和升级 |
 | 统一建号 | [directory.py](r77/directory.py) `verify` | 检查登录域、专用客户端、组、门户登录和 Coder 首次建档设置。日常建号在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)办理 |
 | GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | 逐台核对两个采集器，再核对 Resources。仅在选卡功能停用且确认回退目标后使用 `check-restore` 和 `restore` |
 | 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |
-| 工作区模板 | [status_templates.py](r73/status_templates.py) `verify` | 核对 CPU、编辑器、GPU 三次试点的现有回执。`stage` 创建未激活版本，`test` 会实际创建验收工作区 |
-| 环境目录 | [catalog_release.py](r71/catalog_release.py) `--series r73 verify` | 校验目录、模板登记、账号范围和运行工作区。`prepare` 仅在切换前使用。R73 回退保留兼容两版的目录，见[模板验收](../../docs/reports/COORDINATOR-R73-TEMPLATES.md) |
+| 工作区模板 | [account_templates.py](r79/account_templates.py) `verify` | 核对 CPU 和 GPU 包、版本和试点记录。保留已有工作区，见[模板验收](../../docs/reports/COORDINATOR-R79-TEMPLATES.md) |
+| 环境目录 | [catalog_release.py](r71/catalog_release.py) `--series r79 verify` | 校验兼容目录、模板登记、账号范围和运行工作区。`prepare` 只在切换前用 |
 | 交互式工作区联网 | [workspace_web.py](r74/workspace_web.py) `verify` | 核对出向范围和停用状态。真实验收和暂停见[联网说明](../../docs/reports/COORDINATOR-R74-WEB.md) |
 | 师生入口 | [academic.py](r74/academic.py) `check` | 门户新建账号首次登录自动显示。旧账号或变更组后用 `sync` 更新展示标记 |
 | 网盘服务上限 | [dav_students.py](r75/dav_students.py) `check r22a` 或 `check r22b` | 个人盘接入期间保留 1 核。改上限会重建服务，先核对 [R76 前提](r76/README.md) |
-| 个人盘接入 | [personal_dav.py](r76/personal_dav.py) `qa verify` 和 [views.py](r76/views.py) `qa verify` | 按[操作步骤](r76/README.md)逐人检查、启用或撤回，不改已有文件 |
+| 个人盘接入 | [personal_dav.py](r76/personal_dav.py) `qa verify` 和 [views.py](r76/views.py) `qa verify` | 仅适用于早期三名授权成员。新学生的目录和实验盘由[权限队列](r79/README.md)处理 |
 | 网盘文件适配器 | [cloud_app.py](r76/cloud_app.py) `views verify` | 核对目录提供程序和上传接口。保留[上传时间戳修复](../../docs/reports/COORDINATOR-R73-EXCHANGE.md)，旧版发布器只作追溯 |
 | 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前与备用文件，`stage` 暂存，`release` 原子切换，`restore` 回退一步。默认 `--step projects` |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
