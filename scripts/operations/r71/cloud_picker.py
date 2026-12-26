@@ -85,13 +85,12 @@ def plan(change):
 def check_roles(*, advisees=False, projects=False):
     # Never list a student's files. The QA account and an unbound teacher
     # cover the authorized and unavailable states, including a cold browser.
-    sys.path.insert(0, str(root / "scripts/review/r59"))
-    from portal import t
-    web = t.auth.cloud
+    import exchange_pilot as auth
+    from verification_accounts import select
+
+    web = auth.cloud
     base = web["nc"]
-    require(base == "https://cloud.lab.apple1ab.site", "Cloud origin")
-    qa = t.w.a
-    teacher = next(a for a, _ in web["accounts"]() if a["username"] == "r45-teacher")
+    qa, teacher = select('qa', auth), select('teacher', auth)
     for actor, expected in ((qa, 200), (teacher, 404)):
         def check(session, profile):
             require(profile["id"] == web["pilot"]["mapped"](1, actor["idp_user_id"]), "Cloud user")

@@ -71,6 +71,7 @@ def preview(payload):
             (cloud.root / PREFIXES['lab_papers'] / name).read_bytes() == base64.b64decode(encoded),
             'preview source differs from target',
         )
+    check_roles(advisees=True, projects=True)
     check_dialog(preview=True)
 
 
@@ -118,7 +119,9 @@ def check_restore_compatibility(pair, state, db):
     # Both trees support independent projects and graduation. The previous
     # paper directory does not distinguish a new handle from a real name.
     require(pair == (STUDENT_OPERATOR, STUDENT_INVENTORY), 'unexpected student service')
-    require(state.managed_gpu_access and not state.member_names, 'restore the pre-name account API before Cloud')
+    require(
+        state.managed_gpu_access and not state.member_names, 'restore the pre-name account API before Cloud'
+    )
     if db['version'] not in (42, 43) or db['has_handles'] is not False:
         raise RuntimeError('keep the new paper directory for accounts without names')
 
@@ -128,12 +131,15 @@ def can_restore():
     from r71 import backend
     from r79 import consumer
 
-    status = read(backend.k, """
+    status = read(
+        backend.k,
+        """
         SELECT json_build_object(
             'version', (SELECT max(version) FROM schema_migrations),
             'has_handles', EXISTS (SELECT FROM member_registrations WHERE btrim(display_name) = '')
         );
-    """)
+    """,
+    )
     check_restore_compatibility(
         consumer.installed(consumer.read_cron()), backend.STATES[backend.step(backend.both())], status
     )
@@ -187,6 +193,10 @@ def run(mode):
         apply('stage')
         check_views(DAV, bool(DELTA[DAV.app]))
         if mode == 'release':
+            # Exercise the complete verification path on the prior apps
+            # before the first exchange. Both versions support these checks.
+            can_restore()
+            verify_web(CLOUD_BASE)
             drain()
             can_restore()
             try:

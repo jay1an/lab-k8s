@@ -59,6 +59,13 @@ class Bundle(unittest.TestCase):
     def phases(self):
         return [c.args[0] for c in self.apply.call_args_list]
 
+    def test_role_check_failure_stops_before_exchange(self):
+        self.web.side_effect = RuntimeError('role check unavailable')
+        with self.assertRaisesRegex(RuntimeError, 'role check unavailable'):
+            release.run('release')
+        self.assertEqual(self.phases(), ['stage'])
+        self.idle.assert_not_called()
+
     def test_busy_does_not_switch(self):
         self.idle.side_effect = RuntimeError('active')
         with self.assertRaisesRegex(RuntimeError, 'active'):
@@ -92,18 +99,19 @@ class Bundle(unittest.TestCase):
         self.assertFalse(self.phases())
 
     def test_restore_checks_previous_ui(self):
-        self.web.side_effect = [RuntimeError('bad release'), None]
+        self.web.side_effect = [None, RuntimeError('bad release'), None]
         with self.assertRaisesRegex(RuntimeError, 'bad release'):
             release.run('release')
         self.assertEqual(self.phases(), ['stage', 'switch', 'verify', 'restore', 'inspect'])
         self.assertEqual(
-            [c.args[0] for c in self.web.call_args_list], [release.CLOUD_TARGET, release.CLOUD_BASE]
+            [c.args[0] for c in self.web.call_args_list],
+            [release.CLOUD_BASE, release.CLOUD_TARGET, release.CLOUD_BASE],
         )
         self.assertEqual(self.idle.call_count, 2)
-        self.assertEqual(self.compatible.call_count, 2)
+        self.assertEqual(self.compatible.call_count, 3)
 
     def test_no_restore_on_replacement_pod(self):
-        self.web.side_effect = RuntimeError('bad release')
+        self.web.side_effect = [None, RuntimeError('bad release')]
         self.pod.side_effect = ['one'] * 4 + ['two']
         with self.assertRaisesRegex(RuntimeError, 'Pod changed'):
             release.run('release')

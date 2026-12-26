@@ -11,10 +11,9 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0,str(Path(__file__).resolve().parent))
-from portal import root,t
-
+root = Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(root/'scripts/operations/r58'))
+import trial as t
 import template_test as prior
 from trial import g,w,require
 
