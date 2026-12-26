@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ChevronLeft, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { taskFilters, useTaskSearch } from '../hooks/useTaskSearch'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { TrainingForm } from '../components/TrainingForm'
@@ -11,7 +11,7 @@ import { useTrainingAccess } from '../portal/TrainingAccess'
 import { useHasTaskDraft } from '../portal/TaskDraft'
 import { usePortal } from '../portal/PortalProvider'
 import { useAsync } from '../hooks/useAsync'
-import { displayProject, draftFor, exampleDraft, initialDraft, prefilled, showCommand, showScript } from '../lib/trainingInput'
+import { displayProject, draftFor, exampleDraft, initialDraft, prefilled, showCommand } from '../lib/trainingInput'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { TaskBell } from '../components/TaskAlerts'
 import { requestedRun } from '../lib/trainingOffer'
@@ -21,7 +21,8 @@ import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
 import { Alert, EmptyState, ErrorState, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
-import { ResultShortcut, TrainingOutput } from '../components/TrainingOutput'
+import { TrainingRow } from './TrainingRow'
+import { TrainingOutput } from '../components/TrainingOutput'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import './training.css'
 
@@ -30,6 +31,7 @@ const createPath = '/training/new'
 
 export function TrainingPage({ create = false }: { create?: boolean }) {
   const access = useTrainingAccess()
+  const { me } = usePortal()
   const { id } = useParams()
   const location = useLocation()
   useEffect(() => {
@@ -39,7 +41,7 @@ export function TrainingPage({ create = false }: { create?: boolean }) {
   if (!access.enabled && access.error) return <ErrorState error={access.error} onRetry={access.retry} />
   if (!access.enabled) return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/workspaces">我的工作区</Link>} />
   if (create) return <NewTask key={location.key} />
-  return <TaskRecords detailId={id} />
+  return <TaskRecords key={me?.subject.coder_user_id} detailId={id} />
 }
 
 function NotFound() {
@@ -64,12 +66,34 @@ function duration(job: TrainingJob): string {
   return elapsed(job.started_at, job.finished_at)
 }
 
+// Only keep a DOM id and screen coordinate while this list is mounted.
+// Neither search text nor project arguments belong in browser history.
+function useTaskPosition(detailId?: string) {
+  const selected = useRef<{ id: string; top: number } | null>(null)
+  useEffect(() => {
+    const previous = selected.current
+    if (detailId || !previous) return
+    selected.current = null
+    const row = document.getElementById(previous.id)
+    if (!row) return
+    row.focus({ preventScroll: true })
+    const scroll = document.scrollingElement
+    if (scroll) {
+      const top = Math.max(0, Math.min(previous.top, window.innerHeight - row.offsetHeight))
+      scroll.scrollTop += row.getBoundingClientRect().top - top
+    }
+  }, [detailId])
+  return (row: HTMLAnchorElement) => {
+    selected.current = { id: row.id, top: row.getBoundingClientRect().top }
+  }
+}
+
 function TaskRecords({ detailId }: { detailId?: string }) {
   const { linear } = useTrainingAccess()
   const { me } = usePortal()
   const sample = me && trainingCapacity(me, exampleDraft(1))
   const showSample = !linear || (sample && !sample.needsGrant && !sample.approval && !sample.lowQuota)
-  const { list, visible, filter, search, complete, summary, canLoad, loadLabel, more, setFilter, setSearch, clear } =
+  const { list, visible, filter, search, query, complete, summary, canLoad, loadLabel, more, setFilter, setSearch, clear } =
     useTaskSearch(!detailId)
   const saved = useHasTaskDraft()
   const create = <Link className="btn btn-primary" to={createPath}>
@@ -78,12 +102,7 @@ function TaskRecords({ detailId }: { detailId?: string }) {
   const jobs = list.data?.items ?? []
   const active = jobs.find(isRunningJob)
   useTrackJob(detailId || list.error ? null : active ?? jobs[0])
-  const lastEntry = useRef<string | null>(null)
-  useEffect(() => {
-    if (detailId || !lastEntry.current) return
-    document.getElementById(lastEntry.current)?.focus()
-    lastEntry.current = null
-  }, [detailId])
+  const remember = useTaskPosition(detailId)
   if (detailId) return trainingID.test(detailId) ? <TaskDetail id={detailId} key={detailId} /> : <NotFound />
   return (
     <div className="tasks">
@@ -112,19 +131,11 @@ function TaskRecords({ detailId }: { detailId?: string }) {
         </div>
         {visible.length ? <>
           <div className="task-line task-legend" aria-hidden="true"><span>项目与脚本</span><span>状态与显卡</span><span>提交时间</span><span>运行时长</span><span /></div>
-          {visible.map(job => <div key={job.id} className="task-line">
-            <Link className="task-entry" to={base + '/' + job.id} id={'task-' + job.id}
-              onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) lastEntry.current = event.currentTarget.id }}>
-              <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showScript(job.spec)}</span></span>
-              <span className="task-state"><Status job={job} />
-                <small>{jobGPU(job)}{job.spec.launcher === 'torchrun' && ' · DDP'}</small>
-              </span>
-              <time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time>
-              <span className="task-time">{duration(job)}</span>
-              <ChevronRight className="task-arrow" aria-hidden="true" />
-            </Link>
-            {!list.error && <ResultShortcut job={job} />}
-          </div>)}
+          {visible.map(record => (
+            <TrainingRow key={record.job.id} record={record} query={query}
+              status={<Status job={record.job} />} duration={duration(record.job)}
+              showOutput={!list.error} remember={remember} />
+          ))}
         </> : complete && <EmptyState title="没有符合条件的任务"
           action={<button type="button" className="btn btn-secondary" onClick={clear}>清空筛选</button>} />}
         {summary && <div className="task-older">

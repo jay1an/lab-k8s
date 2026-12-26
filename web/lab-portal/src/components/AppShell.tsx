@@ -216,7 +216,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
     const name = title === copy.app.name ? title : title + ' · ' + copy.app.name
     document.title = (activity ? 'GPU ' + trainingStatus[activity] + ' · ' : '') + name
   }, [activity, title])
-  useEffect(() => {
+  // Reset a new route before a child restores its reading position.
+  useLayoutEffect(() => {
     if (dialog.current?.open) dialog.current.close()
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0
   }, [location.pathname])

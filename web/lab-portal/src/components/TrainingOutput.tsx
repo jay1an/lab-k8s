@@ -12,6 +12,7 @@ import { ResumeNotebook } from './ResumeNotebook'
 import { useWorkspaceConnections } from '../hooks/useWorkspaceConnections'
 import { resolveLinkPolicy, type LinkPolicy } from '../lib/linkPolicy'
 import { safeCoderHref } from '../lib/safeLink'
+import { formatDateTime } from '../lib/format'
 import { CopyButton } from './CopyButton'
 
 // Append only the job directory under the verified application root. Do not
@@ -101,7 +102,7 @@ export function ResultShortcut({ job }: { job: TrainingJob }) {
   const url = useOutputFolder(job.id)
   if (!url || isRunningJob(job) || !hasTrainingOutput(job)) return null
   return <a className="btn btn-secondary btn-small task-result-link" href={url}
-    target="_blank" rel="noopener noreferrer" aria-label={'在网盘查看结果 · ' + job.spec.script}>
+    target="_blank" rel="noopener noreferrer" aria-label={'在网盘查看结果 · ' + job.spec.script + ' · ' + formatDateTime(job.created_at)}>
     查看结果<ArrowUpRight aria-hidden="true" />
   </a>
 }

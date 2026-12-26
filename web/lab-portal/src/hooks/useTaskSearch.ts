@@ -1,21 +1,37 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isRunningJob, type TrainingJob } from '../api/training'
-import { displayProject, showCommand } from '../lib/trainingInput'
+import { displayProject, showCommand, showScript } from '../lib/trainingInput'
 import { jobGPU } from '../lib/trainingHardware'
 import { historyPageSize, useTrainingHistory } from './useTrainingHistory'
 
 export const taskFilters = [
-  ['all', '全部'], ['active', '进行中'], ['succeeded', '已完成'], ['failed', '失败或超时'], ['cancelled', '已取消'],
+  ['all', '全部'],
+  ['active', '进行中'],
+  ['succeeded', '已完成'],
+  ['failed', '失败或超时'],
+  ['cancelled', '已取消'],
 ] as const
 type Filter = (typeof taskFilters)[number][0]
 
-function matches(job: TrainingJob, filter: Filter, query: string) {
-  if (filter === 'active' && !isRunningJob(job)) return false
-  if (filter === 'failed' && job.status !== 'failed' && job.status !== 'timed_out') return false
-  if ((filter === 'cancelled' || filter === 'succeeded') && job.status !== filter) return false
-  if (!query) return true
-  return [displayProject(job.spec), showCommand(job.spec), jobGPU(job), job.placement?.node ?? '',
-    job.spec.launcher === 'torchrun' ? 'DDP' : ''].some(text => text.toLocaleLowerCase().includes(query))
+export type TaskMatch = { job: TrainingJob; project: string; command: string; hardware: string }
+
+// Display the text that actually matched. The short command omits the
+// launcher, and the node normally appears only on the detail screen.
+export function matchTask(job: TrainingJob, filter: Filter, query: string): TaskMatch | null {
+  if (filter === 'active' && !isRunningJob(job)) return null
+  if (filter === 'failed' && job.status !== 'failed' && job.status !== 'timed_out') return null
+  if ((filter === 'cancelled' || filter === 'succeeded') && job.status !== filter) return null
+  const project = displayProject(job.spec)
+  const command = showScript(job.spec)
+  const hardware = jobGPU(job) + (job.spec.launcher === 'torchrun' ? ' · DDP' : '')
+  const includes = (value: string) => value.toLocaleLowerCase().includes(query)
+  const row = { job, project, command, hardware }
+  if (!query || [project, command, hardware].some(includes)) return row
+  const full = showCommand(job.spec)
+  if (includes(full)) return { ...row, command: full }
+  const node = job.placement?.node
+  if (node && includes(node)) return { ...row, command: node + ' · ' + command }
+  return null
 }
 
 // Each search can fetch at most 100 older jobs before asking to continue.
@@ -37,7 +53,10 @@ export function useTaskSearch(enabled: boolean) {
   const [through, setThrough] = useState(0)
   const query = search.trim().toLocaleLowerCase()
   const filtering = filter !== 'all' || !!query
-  const hits = useMemo(() => (data?.items ?? []).filter(job => matches(job, filter, query)), [data, filter, query])
+  const hits = useMemo(
+    () => (data?.items ?? []).map((job) => matchTask(job, filter, query)).filter((row) => row !== null),
+    [data, filter, query],
+  )
   const page = data?.cursors.length ?? 0
   const pending = filtering && !!data?.next_cursor && hits.length < limit && page < through
 
@@ -68,10 +87,17 @@ export function useTaskSearch(enabled: boolean) {
   } else if (showMore) summary = '已加载 ' + visible.length + ' 条'
 
   return {
-    list, filter, search, complete, summary, visible,
+    list,
+    filter,
+    search,
+    query,
+    complete,
+    summary,
+    visible,
     canLoad: showMore && !pending && !error,
     loadLabel: list.more ? '加载中…' : filtering ? '继续查找' : '加载更早的任务',
-    more, clear: () => change('all', ''),
+    more,
+    clear: () => change('all', ''),
     setFilter: (key: string) => change(taskFilters.find(([value]) => value === key)?.[0] ?? 'all', search),
     setSearch: (value: string) => change(filter, value),
   }

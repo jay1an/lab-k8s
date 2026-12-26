@@ -75,6 +75,7 @@ class Checks:
         with browser_environment(self.env) as browser:
             self.run('portal-overview', ['node', HERE / 'local/browser/overview.cjs', dist, self.logs], env=browser)
             self.run('portal-image-upload', ['node', HERE / 'local/browser/image-upload.cjs', dist, self.logs], env=browser)
+            self.run('portal-task-history', ['node', HERE / 'local/browser/task-history.cjs', dist, self.logs], env=browser)
             self.run('portal-training', ['node', HERE / 'r83/training.cjs', dist, self.logs], env=browser)
             self.run('portal-members', ['node', HERE / 'r77/ui.cjs', dist, self.logs], env=browser)
             self.run('portal-student-services', ['node', HERE / 'r79/ui.cjs', dist, self.logs], env=browser)
