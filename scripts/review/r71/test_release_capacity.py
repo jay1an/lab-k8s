@@ -1,0 +1,128 @@
+"""Test the release budget with server-side table output, never real credentials."""
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+import release_inventory as capacity
+from lab_health import network
+
+ACTIVE_POLICY = 'lab-policy-0123456789abcd'
+NEXT_POLICY = 'lab-policy-123456789abcde'
+ACTIVE_RUNTIME = 'lab-runtime-00000000000000'
+PORTAL = 'portal-r110-aaaaaabbbbbb'
+
+
+def table(*args):
+    if '-o' in args or '--no-headers' not in args or args[:2] != ('get', 'configmaps'):
+        raise AssertionError('unexpected release query')
+    return {
+        'lab-portal-candidate': PORTAL + '  3  2d\nkube-root-ca.crt   1  13d',
+        'lab-runtime-system': ACTIVE_RUNTIME + '-00 1 2d\n',
+        'lab-policy': ACTIVE_POLICY + '-00   1  24h\n' + ACTIVE_POLICY + '-01   1   3s',
+    }[args[3]]
+
+
+class Metadata(unittest.TestCase):
+    def test_upper_bound_counts_missing_parts_and_preserves_existing(self):
+        v = capacity.inspect(table)
+        self.assertEqual(v.count, 3)
+        self.assertEqual(v.upper_bound, 3 * capacity.chunk_size + capacity.MIB)
+        self.assertEqual(v.growth(ACTIVE_POLICY, 2), 0)
+        self.assertEqual(v.growth(ACTIVE_POLICY, 3), capacity.chunk_size)
+        self.assertEqual(v.growth(NEXT_POLICY, 3), 3 * capacity.chunk_size)
+        self.assertEqual(v.growth(PORTAL, 1), 0)
+        self.assertEqual(v.growth('portal-r115-ccccccdddddd', 1), capacity.MIB)
+
+    def test_over_budget_never_prevents_using_installed_parts(self):
+        with patch.object(capacity, 'LIMIT_MIB', 2):
+            capacity.check_growth(table, ACTIVE_RUNTIME, 1)
+            capacity.check_growth(table, PORTAL)
+            with self.assertRaisesRegex(RuntimeError, 'release_cache'):
+                capacity.check_growth(table, NEXT_POLICY, 1)
+            with self.assertRaisesRegex(RuntimeError, 'release_cache'):
+                capacity.check_growth(table, 'portal-r115-ccccccdddddd')
+
+    def test_missing_duplicate_or_unrecognized_inventory_cannot_admit_growth(self):
+        for line in (
+            '',
+            'irrelevant 1 9h',
+            'partial metadata',
+            table('get', 'configmaps', '-n', 'lab-policy', '--no-headers')
+            + '\n'
+            + ACTIVE_POLICY
+            + '-01 1 4h',
+        ):
+            with self.assertRaises(ValueError):
+                capacity.check_growth(lambda *args: line, NEXT_POLICY, 5)
+
+    def test_pressure_warns_before_limit(self):
+        for parts, status in ((144, 'ok'), (188, 'warn'), (285, 'warn')):
+            mock = capacity.Inventory({'binary': set(range(parts))}, frozenset(map(str, range(36))))
+            with patch.object(network, 'inspect', return_value=mock):
+                (result,) = network.cache(Mock())
+                self.assertEqual(result.status, status)
+
+
+class Network(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.now(timezone.utc)
+        self.rows = [
+            '',
+            'tigera-operator',
+            'true',
+            '1',
+            'OOMKilled',
+            (self.now - timedelta(minutes=10)).isoformat(),
+        ]
+        self.kube = Mock()
+        self.kube.rows.return_value = [self.rows]
+        self.kube.table.side_effect = table
+        self.components = [
+            {
+                'metadata': {'name': name},
+                'status': {
+                    'conditions': [
+                        {'type': key, 'status': 'True' if key == 'Available' else 'False'}
+                        for key in ('Available', 'Degraded', 'Progressing')
+                    ]
+                },
+            }
+            for name in ('apiserver', 'calico', 'ippools', 'tiers')
+        ]
+        self.kube.get.return_value = {'items': self.components}
+
+    def test_stale_green_conditions_do_not_hide_an_operator_outage(self):
+        self.rows[2] = 'false'
+        operator, calico, cache = network.health(self.kube)
+        self.assertEqual((operator.status, calico.status, cache.status), ('fail', 'ok', 'ok'))
+        self.assertIn('内存', operator.detail)
+
+    def test_ready_operator_keeps_recent_restart_warning(self):
+        self.assertEqual(next(network.operator(self.kube, self.now)).status, 'warn')
+        self.rows[-1] = (self.now - timedelta(minutes=80)).isoformat()
+        self.assertEqual(next(network.operator(self.kube, self.now)).status, 'ok')
+        self.rows[-1] = 'invalid'
+        self.assertEqual(next(network.operator(self.kube, self.now)).status, 'warn')
+        self.rows[0] = self.now.isoformat()
+        self.assertEqual(next(network.operator(self.kube, self.now)).status, 'fail')
+
+    def test_missing_or_degraded_controller_is_not_healthy(self):
+        self.components[0]['status']['conditions'][1]['status'] = 'True'
+        self.assertEqual(next(network.controllers(self.kube)).status, 'fail')
+        self.components.pop(0)
+        self.assertEqual(next(network.controllers(self.kube)).status, 'fail')
+
+    def test_aggregate_failures_never_expose_logs_or_mask_others(self):
+        self.kube.rows.side_effect = ValueError('sensitive')
+        self.kube.table.side_effect = ValueError('sensitive')
+        results = list(network.health(self.kube))
+        self.assertNotIn('sensitive', str(results))
+        self.assertEqual([r.status for r in results], ['fail', 'ok', 'fail'])
+
+
+if __name__ == '__main__':
+    unittest.main()

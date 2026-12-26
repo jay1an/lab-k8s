@@ -12,10 +12,10 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_inventory import PORTAL as NS, check_growth
 from portal_mounts import ENTRY, FILENAME, Layout, compose, layout
 from release_bundle import current, deploy, k, require, sha
 
-NS = 'lab-portal-candidate'
 IMAGE = 'localhost/lab-portal@sha256:4fb5a70c19487a77303c7d109ef765eac18b6a933f066c3983bd7b84e05cdf25'
 PORTAL = 'https://coder.lab.apple1ab.site/lab/'
 HTML, METADATA = ENTRY
@@ -70,6 +70,7 @@ def archive(label, data=None, *, dry=False):
     saved = k('-n', NS, 'get', 'cm', label, '--ignore-not-found', '-o', 'json')
     if not saved:
         require(data is not None, 'missing previous bundle ' + label)
+        check_growth(k, label)
         body = dict(apiVersion='v1', kind='ConfigMap', metadata=dict(name=label, namespace=NS),
                     immutable=True, data=data)
         saved = k('create', '--dry-run=' + ('server' if dry else 'none'),

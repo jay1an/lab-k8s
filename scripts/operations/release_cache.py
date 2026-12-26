@@ -18,28 +18,14 @@ from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from maintenance_lock import maintenance
+from release_inventory import SERVICES, inventory
 from release_bundle import Release, k, require, sha
 
 TARGET = Path(__file__).resolve().parents[2] / 'target'
 ARCHIVE = Path.home() / '.local/state/lab-service-releases'
-SERVICES = {'lab-policy': 'lab-policy', 'lab-runtime': 'lab-runtime-system'}
 WORKLOADS = 'deployments,replicasets,statefulsets,daemonsets,jobs,cronjobs,pods,replicationcontrollers'
-MANAGED = 'app.kubernetes.io/managed-by=lab-release'
 GRACE = timedelta(days=1)
 MAX_EXECUTABLE = 48 * 1024 * 1024
-
-
-def inventory(app):
-    """Use the server's small table. Never fetch a namespace of binaryData in one list."""
-    ns = SERVICES[app]
-    rows = k('get', 'cm', '-n', ns, '-l', MANAGED, '--no-headers', '--request-timeout=12s')
-    found = {}
-    for line in rows.splitlines():
-        name = line.split()[0]
-        match = re.fullmatch('(' + app + r'-[0-9a-f]{14})-(\d\d)', name)
-        if match:
-            found.setdefault(match[1], set()).add(int(match[2]))
-    return found
 
 
 def in_use(app):
@@ -202,7 +188,7 @@ def evict(bundle, indices, cutoff, *, apply):
 
 
 def cleanup(app, *, apply):
-    items = inventory(app)
+    items = inventory(app, k)
     candidates = items.keys() - in_use(app)
     print(app, 'groups', len(items), 'unreferenced', len(candidates), flush=True)
     if not candidates:

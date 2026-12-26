@@ -1,0 +1,89 @@
+"""Service release metadata shared by diagnostics, staging and cache eviction.
+
+Use kubectl's server table, never an all-namespace list of actual ConfigMaps.
+The numbers are upper bounds on packed payload, not etcd usage or free space.
+"""
+
+from dataclasses import dataclass
+import re
+
+from portal_mounts import RELEASE as PORTAL_RELEASE
+from release_bundle import chunk_size
+
+SERVICES = {'lab-policy': 'lab-policy', 'lab-runtime': 'lab-runtime-system'}
+PORTAL = 'lab-portal-candidate'
+MANAGED = 'app.kubernetes.io/managed-by=lab-release'
+MIB = 1024**2
+
+# Local release budget. The first 512 MiB network operator OOMs coincided
+# with the cached services approaching 270 MiB by this measure. Do not use
+# the much higher etcd database quota as a target for distributing binaries.
+WARN_MIB = 160
+LIMIT_MIB = 192
+
+
+def names(run, namespace, *selection):
+    rows = run('get', 'configmaps', '-n', namespace, *selection, '--no-headers', '--request-timeout=7s')
+    for line in rows.splitlines():
+        name, count, age = line.split()
+        if not count.isdecimal() or not age:
+            raise ValueError('unexpected ConfigMap table')
+        yield name
+
+
+def inventory(app, run):
+    found = {}
+    for name in names(run, SERVICES[app], '-l', MANAGED):
+        match = re.fullmatch('(' + app + r'-[0-9a-f]{14})-(\d\d)', name)
+        if not match:
+            raise ValueError('unexpected managed release')
+        indices = found.setdefault(match[1], set())
+        index = int(match[2])
+        if index in indices:
+            raise ValueError('duplicate release part')
+        indices.add(index)
+    return found
+
+
+@dataclass(frozen=True)
+class Inventory:
+    parts: dict[str, set[int]]
+    portals: frozenset[str]
+
+    @property
+    def count(self):
+        return sum(map(len, self.parts.values()))
+
+    @property
+    def upper_bound(self):
+        return chunk_size * self.count + MIB * len(self.portals)
+
+    def growth(self, key, size):
+        if PORTAL_RELEASE.fullmatch(key):
+            return 0 if key in self.portals else MIB
+        if not re.fullmatch(r'lab-(policy|runtime)-[a-f0-9]{14}', key) or size < 1:
+            raise ValueError('unexpected service release')
+        return len(set(range(size)) - self.parts.get(key, set())) * chunk_size
+
+
+def inspect(run):
+    parts = {}
+    for app in SERVICES:
+        items = inventory(app, run)
+        if not items:
+            raise ValueError('missing cached service')
+        parts.update(items)
+    portals = frozenset(name for name in names(run, PORTAL) if PORTAL_RELEASE.fullmatch(name))
+    if not portals:
+        raise ValueError('missing portal releases')
+    return Inventory(parts, portals)
+
+
+def check_growth(run, key, size=1):
+    """No implicit deletion. A verification or existing immutable entry needs no new space."""
+    current = inspect(run)
+    growth = current.growth(key, size)
+    projected = (current.upper_bound + growth) / MIB
+    if growth and projected > LIMIT_MIB:
+        raise RuntimeError(f'发布缓存预计上界 {projected:g} MiB，先核对 labctl control 和 release_cache.py')
+    print(f'发布缓存预计上界 {projected:g} MiB，新增至多 {growth / MIB:g} MiB')

@@ -339,7 +339,8 @@ PATHS = (
     ('r88', 'r90', 'r90-web-off'),
     *MAINTENANCE_PATHS,
 )
-EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
+FORWARD = {pair for path in PATHS for pair in zip(path, path[1:])}
+EDGES = {frozenset(pair) for pair in FORWARD}
 
 
 def transition(before, after):

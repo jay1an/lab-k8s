@@ -15,10 +15,11 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
+from release_inventory import check_growth
 import training_catalog
 import service_compatibility as compatibility
 from maintenance_lock import maintenance
-from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
+from versions import (CATALOG, ENROLL, FLAG, FORWARD, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, requires_empty_roster, training_source, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
@@ -410,6 +411,8 @@ def run(action, target):
                 subprocess.run([sys.executable, '-IBu', OPS / 'r77/directory.py', 'verify'], check=True, timeout=90)
         if app == policy and (left.services != right.services or left.trial != right.trial):
             student_access.sync_mount(new, right.services, pilot=right.trial, change=True)
+        if (start, target) in FORWARD:
+            check_growth(k, bundle.key, len(bundle.parts))
         bundle.install(dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 

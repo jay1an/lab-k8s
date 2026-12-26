@@ -16,7 +16,7 @@ from .students import delivery
 from .personal import personal
 from .gpu import inventory, telemetry
 from .dav import certificates
-from . import control
+from . import control, network
 
 SERVICES = {
     ('lab-portal-candidate', 'lab-portal-candidate'): 'lab-control-02',
@@ -52,6 +52,9 @@ class Cluster:
     def get(self, *resource, output='json'):
         result = command('--context', self.context, 'get', *resource, '-o', output)
         return json.loads(result) if output == 'json' else result
+
+    def table(self, *args):
+        return command('--context', self.context, *args)
 
     def raw(self, path):
         return command('--context', self.context, 'get', '--raw', path)
@@ -230,6 +233,7 @@ def cluster(*, control_only=False, disk=False, sample=None):
         from .control_sample import collect
         yield from collect(kube, control.NODE, sample)
     yield from control.health(kube, details=control_only, disk=disk)
+    yield from network.health(kube)
     if control_only:
         return
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
