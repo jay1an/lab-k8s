@@ -91,6 +91,8 @@ python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 
 需要检查导师退回、重新提交、改派、同名导师、管理员导出和多标签冲突时，运行 `python3 -IBu scripts/review/check.py --only paper-roles`。它单独启动本地 Nextcloud 和 Chromium，使用临时账号与只读测试集，不需要旧版本的 Git 历史或运维账号。可加 `--committed` 在空目录复验提交版。
 
+跨版本发布额外运行 `python3 -IBu scripts/review/cloud_transition.py`。它从本地 Git 读取 v1.0.0 的 PHP、页面资源和归档接收器，在临时网盘上检查跨版本续传、旧页面送审和新版回执读取。需要完整历史，和 `--committed` 空目录检查分开运行。
+
 上面的 `cloud` 组去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件。桌面用第二个标签页验证版本冲突，再模拟分片写入后丢失回应，换一个无本地记录的浏览器恢复进度，校验后续字节和完整文件。截图与日志一起保存在本次检查目录。全部本地验证可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
 
 ## 验证运维包

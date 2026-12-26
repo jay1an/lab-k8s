@@ -221,9 +221,9 @@ def simulate_unavailable_material(app, student, paper):
     print('PASS unavailable material blocks partial exports and revisions without changing the original')
 
 
-def receive(app, paper):
+def receive(app, paper, *, receiver):
     def cli(*args):
-        command = [sys.executable, '-IB', CLOUD / 'paper_archive/cli.py',
+        command = [sys.executable, '-IB', receiver,
                    '--archive-root', app.archive, *args]
         run = subprocess.run(command, cwd=app.root, env=app.env, timeout=20, capture_output=True, check=True)
         return json.loads(run.stdout)
@@ -253,7 +253,7 @@ def receive(app, paper):
         check((batch / path).read_bytes() == content, f'export mismatch for {path}')
 
 
-def verify(app):
+def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
     with ExitStack() as sessions:
         names = ('admin', 'student', 'advisor', 'coadvisor', 'peer')
         admin, student, advisor, coadvisor, peer = (Papers(app, user, sessions) for user in names)
@@ -301,7 +301,7 @@ def verify(app):
         student.call(url + '/withdraw', {'revision': review['revision']}, status=409)
         for action in ('withdraw', 'save'):
             student.call(url + '/' + action, {'revision': queued['revision']}, status=409)
-        receive(app, queued)
+        receive(app, queued, receiver=receiver)
         archived = student.call(url)
         check(archived['state'] == 'archived' and archived['archivedAt'], 'receipt not shown')
         check(archived['number'] == queued['number'], 'changed archive number')

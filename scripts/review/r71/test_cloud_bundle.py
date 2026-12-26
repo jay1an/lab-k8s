@@ -1,0 +1,99 @@
+"""Release boundaries only. No Git, credentials, kubectl or real app trees."""
+
+import base64
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+import cloud_release as release
+
+
+class Bundle(unittest.TestCase):
+    def tree(self, revision, prefix):
+        if revision == release.cloud.baseline:
+            return {key: b'old-static' for key in release.cloud.legacy_static}
+        files = {'appinfo/routes.php': b'same'}
+        if revision == release.CLOUD_TARGET:
+            app = next(k for k, v in release.PREFIXES.items() if v == prefix)
+            files.update({path: path.encode() for path in release.DELTA[app]})
+        return files
+
+    def test_only_reviewed_bytes_and_keep_previous_assets(self):
+        with patch.object(release.cloud, 'tree', self.tree):
+            payload = json.loads(release.plan())
+        for app, (old, new, changes) in payload.items():
+            self.assertTrue(old.keys() <= new.keys())
+            self.assertEqual(changes.keys(), release.DELTA[app])
+            for key, body in changes.items():
+                self.assertEqual(base64.b64decode(body), key.encode())
+        self.assertTrue(release.cloud.legacy_static <= payload['lab_library'][1].keys())
+
+    def test_undeclared_change(self):
+        def changed(ref, prefix):
+            files = self.tree(ref, prefix)
+            if ref == release.CLOUD_TARGET and prefix == release.DAV.path:
+                files['appinfo/routes.php'] = b'changed'
+            return files
+
+        with (
+            patch.object(release.cloud, 'tree', changed),
+            self.assertRaisesRegex(RuntimeError, 'unexpected'),
+        ):
+            release.plan()
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.apply = stack.enter_context(patch.object(release.cloud, 'apply'))
+        self.pod = stack.enter_context(patch.object(release.cloud, 'current', return_value='one'))
+        self.web = stack.enter_context(patch.object(release, 'verify_web'))
+        self.compatible = stack.enter_context(patch.object(release, 'can_restore'))
+        self.idle = stack.enter_context(patch.object(release, 'drain'))
+        stack.enter_context(patch.object(release, 'check_views'))
+        stack.enter_context(patch.object(release.cloud, 'tree', self.tree))
+
+    def phases(self):
+        return [c.args[0] for c in self.apply.call_args_list]
+
+    def test_busy_does_not_switch(self):
+        self.idle.side_effect = RuntimeError('active')
+        with self.assertRaisesRegex(RuntimeError, 'active'):
+            release.run('release')
+        self.assertEqual(self.phases(), ['stage'])
+
+    def test_incompatible_grants_block_restore(self):
+        self.compatible.side_effect = RuntimeError('requires project support')
+        with self.assertRaisesRegex(RuntimeError, 'project'):
+            release.run('restore')
+        self.assertFalse(self.phases())
+
+    def test_restore_checks_previous_ui(self):
+        self.web.side_effect = [RuntimeError('bad release'), None]
+        with self.assertRaisesRegex(RuntimeError, 'bad release'):
+            release.run('release')
+        self.assertEqual(self.phases(), ['stage', 'switch', 'verify', 'restore', 'inspect'])
+        self.assertEqual(
+            [c.args[0] for c in self.web.call_args_list], [release.CLOUD_TARGET, release.CLOUD_BASE]
+        )
+        self.assertEqual(self.idle.call_count, 2)
+        self.assertEqual(self.compatible.call_count, 2)
+
+    def test_no_restore_on_replacement_pod(self):
+        self.web.side_effect = RuntimeError('bad release')
+        self.pod.side_effect = ['one'] * 4 + ['two']
+        with self.assertRaisesRegex(RuntimeError, 'Pod changed'):
+            release.run('release')
+        self.assertEqual(self.phases(), ['stage', 'switch', 'verify'])
+
+    def test_unknown_action_never_stages(self):
+        with self.assertRaisesRegex(RuntimeError, 'unknown'):
+            release.run('install')
+        self.assertFalse(self.phases())
+
+
+if __name__ == '__main__':
+    unittest.main()

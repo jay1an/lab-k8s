@@ -1,0 +1,117 @@
+"""Before a Cloud release, rehearse uploads, cached forms and the pinned receiver.
+
+Requires local Git history. Runs in the disposable Cloud used by nextcloud.py.
+The two versions never connect to a live installation or its storage.
+"""
+
+from contextlib import ExitStack, contextmanager
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from local.browser_env import browser_environment
+from local.cloud_instance import CLOUD, PAPERS, ROOT, test_cloud
+from local.paper_flow import Papers, check, verify
+
+PREVIOUS = '4bc52c187ade75078dd8a7a4aac41547939bba27'
+BROWSER = HERE / 'local/papers.cjs'
+RECEIVER = CLOUD / 'paper_archive'
+
+
+def unpack(temp):
+    paths = [PAPERS, BROWSER, RECEIVER]
+    archive = subprocess.check_output(
+        ['git', '-C', ROOT, 'archive', PREVIOUS, '--', *(p.relative_to(ROOT) for p in paths)], timeout=30
+    )
+    with tarfile.open(fileobj=BytesIO(archive), mode='r:') as tar:
+        tar.extractall(temp, filter='data')
+    return [temp / p.relative_to(ROOT) for p in paths]
+
+
+@contextmanager
+def previous_code(live, old, temp):
+    # Only trees in the synthetic instance. No browser requests during either rename.
+    saved = temp / ('saved-' + live.name)
+    live.rename(saved)
+    try:
+        shutil.copytree(old, live)
+        yield
+    finally:
+        if live.exists():
+            shutil.rmtree(live)
+        saved.rename(live)
+
+
+def crossing_upload(app, deployed, previous):
+    prefix, suffix = b'a' * (1024 * 1024), b'last nine'
+    body = prefix + suffix
+    init = {'path': '原始数据/观测.dat', 'size': len(body), 'sha256': sha256(body).hexdigest()}
+    with ExitStack() as sessions:
+        with previous_code(deployed, previous, app.root):
+            admin, user = (Papers(app, name, sessions) for name in ('admin', 'student'))
+            admin.call(
+                '/assign', {'studentUid': 'student', 'advisorUids[]': ['advisor'], 'reason': '换版验收'}
+            )
+            draft = user.call(
+                '/papers',
+                {'title': '换版中续传', 'authors[]': 'Student One', 'advisor': 'advisor'},
+                status=201,
+            )
+            url = '/papers/' + draft['id']
+            key = {'uploadId': user.call(url + '/files/init', init)['uploadId']}
+            user.call(url + '/files/chunk', prefix, params={**key, 'offset': 0})
+            check('pendingUploads' not in user.call(url), 'old PHP was not loaded')
+        pending = user.call(url)['pendingUploads']
+        check(pending == [{**init, **key, 'offset': len(prefix)}], 'checkpoint was lost on upgrade')
+        check(user.call(url + '/files/init', init)['offset'] == len(prefix), 'cannot resume prior upload')
+        user.call(url + '/files/chunk', suffix, params={**key, 'offset': len(prefix)})
+        item = user.call(url + '/files/complete', {**key, **init})
+        content = user.call(url + '/download', params={'fileId': item['fileId']}, download=True)
+        check(content == body and not user.call(url)['pendingUploads'], 'material changed during upgrade')
+        print('PASS previous PHP and session to current PHP, preserved first MiB and resumed 9 bytes')
+
+
+def cached_form(app, deployed, previous, browser):
+    # Serve the exact old assets against the current PHP. The old browser tests
+    # include save, upload, move, submit, withdraw and reload on three viewports.
+    env = dict(app.env, TMPDIR=tempfile.gettempdir())
+    fixture = {'base': app.base, 'password': app.passwords['student']}
+    (browser.parent / 'browser').symlink_to(HERE / 'local/browser', target_is_directory=True)
+    with (
+        previous_code(deployed / 'js', previous / 'js', app.root),
+        previous_code(deployed / 'css', previous / 'css', app.root),
+        browser_environment(env, app.web) as browser_env,
+    ):
+        subprocess.run(
+            ['node', browser, app.root],
+            cwd=app.root,
+            env=browser_env,
+            timeout=180,
+            check=True,
+            input=json.dumps(fixture),
+            text=True,
+        )
+
+
+def main():
+    os.umask(0o077)
+    with test_cloud() as app:
+        previous, browser, receiver = unpack(app.root / 'prior')
+        deployed = app.web / 'apps/lab_papers'
+        crossing_upload(app, deployed, previous)
+        verify(app, receiver=receiver / 'cli.py')
+        print('PASS prior receiver, current submission and receipt')
+        cached_form(app, deployed, previous, browser)
+
+
+if __name__ == '__main__':
+    main()
