@@ -7,10 +7,25 @@ import { useAsync } from './useAsync'
 export function usePendingRequest(pool: WorkspacePool | null, use: RequestUse = 'workspace') {
   const { api, me } = usePortal()
   const owner = me?.subject.coder_user_id
-  return useAsync(async () => {
-    if (!owner || !pool || !api.listMyRequests) return null
-    const result = await api.listMyRequests({ pool, status: ['PENDING'], limit: 12 })
-    return result.items.find(row =>
-      row.subject_id === owner && row.pool === pool && row.status === 'PENDING' && requestUse(row) === use) ?? null
-  }, [api, owner, pool, use], [owner, pool, use].join('/'), { clearOnError: true })
+  // A completed empty lookup and the absence of a successful lookup have
+  // different actions. Keep the former through background refreshes only.
+  const { data, ...state } = useAsync(
+    async () => {
+      if (!owner || !pool || !api.listMyRequests) return { pending: null }
+      const result = await api.listMyRequests({ pool, status: ['PENDING'], limit: 12 })
+      const pending =
+        result.items.find(
+          (row) =>
+            row.subject_id === owner &&
+            row.pool === pool &&
+            row.status === 'PENDING' &&
+            requestUse(row) === use,
+        ) ?? null
+      return { pending }
+    },
+    [api, owner, pool, use],
+    [owner, pool, use].join('/'),
+    { clearOnError: true },
+  )
+  return { ...state, data: data?.pending ?? null, checking: state.loading && data === null }
 }

@@ -389,7 +389,7 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     expect(duration).toHaveValue(30)
     expect(screen.queryByRole('link', { name: '申请 GPU' })).toBeNull()
     fireEvent.change(duration, { target: { value: '31' } })
-    expect(screen.getByRole('link', { name: '申请 GPU' })).toHaveAttribute('href', '/lab/requests/new?pool=gpu-standard&for=training&minutes=31')
+    expect(await screen.findByRole('link', { name: '申请 GPU' })).toHaveAttribute('href', '/lab/requests/new?pool=gpu-standard&for=training&minutes=31')
   })
 
   it('从授权进入只使用点选的那一份，额度失效不替换为其他授权', async () => {
@@ -478,7 +478,7 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     fireEvent.change(duration,{target:{value:'480'}})
     expect(screen.queryByRole('link',{name:'申请 GPU'})).toBeNull()
     fireEvent.change(duration,{target:{value:'481'}})
-    expect(screen.getByRole('link',{name:'申请 GPU'})).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&minutes=481')
+    expect(await screen.findByRole('link',{name:'申请 GPU'})).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&minutes=481')
   })
   it.each(['tier_extra','type'])('allows the applicable %s grant and shows its expiry',async scope=>{
     state.api.getMe.mockResolvedValue({...me,usage:{...me.usage,limits:qty},grants:[
@@ -703,7 +703,7 @@ describe('任务记录与输出', () => {
     render(<App />)
     expect(await screen.findByText('/models')).toBeVisible()
     expect(screen.queryByText('/datasets')).toBeNull()
-    expect(screen.getByRole('link', { name: '申请 GPU' })).toHaveAttribute('target', '_blank')
+    expect(await screen.findByRole('link', { name: '申请 GPU' })).toHaveAttribute('target', '_blank')
   })
   it('只有本人的已有连接才能打开固定结果目录', async () => {
     go('/' + task)

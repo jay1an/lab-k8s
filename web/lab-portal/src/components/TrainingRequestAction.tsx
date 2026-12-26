@@ -20,8 +20,16 @@ interface Props {
 export function TrainingRequestAction({ draft, update }: Props) {
   const { gpu_tier: tier = 'standard', gpu_count: cards = 1, minutes } = draft
   const { profiles } = useTrainingAccess()
-  const { data, error, loading, reload } = usePendingRequest(poolFor(tier), 'training')
-  useEffect(() => pollVisible(reload, () => 30_000), [reload])
+  const { data, error, checking, loading, reload } = usePendingRequest(poolFor(tier), 'training')
+  useEffect(() => {
+    if (!loading) return pollVisible(reload, () => 30_000)
+  }, [loading, reload])
+  if (checking)
+    return (
+      <span className="muted small" role="status">
+        正在查询申请…
+      </span>
+    )
   if (error)
     return (
       <>

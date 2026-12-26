@@ -148,7 +148,7 @@ describe('结果页和个人工作区', () => {
     fireEvent.click(see())
     await waitFor(() => expect(start()).toBeEnabled())
     stub.list.mockReturnValue({ items: [{ ...item, snapshot: { ...snapshot, build: 'new' } }] })
-    page.rerender(view())
+    await act(async () => page.rerender(view()))
     expect(screen.getByText(/状态已变化/)).toBeVisible()
     expect(screen.queryByText('启动工作区')).toBeNull()
     expect(stub.change).not.toHaveBeenCalled()

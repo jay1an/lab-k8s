@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import meBasic from '../fixtures/me/me-basic.json'
@@ -55,12 +55,52 @@ describe('单卡任务授权', () => {
     expect(await screen.findByRole('button',{name:'提交申请'})).toBeEnabled()
     expect(state.api.createRequest).not.toHaveBeenCalled()
   })
+  it('查询没有返回前不开放重复申请，慢查询时焦点切换不会重复发起请求', async () => {
+    let finish!: (value: unknown) => void
+    state.api.listMyRequests.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    visit('/training/new')
+    const project = await screen.findByLabelText('项目目录')
+    fireEvent.change(project, { target: { value: 'labs/my-project' } })
+    await waitFor(() => expect(state.api.listMyRequests).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('link', { name: '申请 GPU' })).toBeNull()
+    expect(screen.getByText('正在查询申请…')).toBeVisible()
+    fireEvent.focus(window)
+    expect(state.api.listMyRequests).toHaveBeenCalledTimes(1)
+    await act(async () => finish({ items: [{ ...pending, gpu_scope: 'training' }] }))
+    expect(await screen.findByRole('link', { name: '查看训练申请' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: '申请 GPU' })).toBeNull()
+    expect(project).toHaveValue('labs/my-project')
+    expect(state.api.createRequest).not.toHaveBeenCalled()
+  })
+
+  it('已确认无待审申请时，后台复查保留当前入口，查询失败和重试期间都不使用旧结果', async () => {
+    visit('/training/new')
+    const entry = await screen.findByRole('link', { name: '申请 GPU' })
+    let fail!: () => void
+    state.api.listMyRequests.mockReturnValueOnce(new Promise((_, reject) => {
+      fail = () => reject(new Error('offline'))
+    }))
+    fireEvent.focus(window)
+    await waitFor(() => expect(state.api.listMyRequests).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('link', { name: '申请 GPU' })).toBe(entry)
+    await act(async () => fail())
+    const retry = await screen.findByRole('button', { name: '重试' })
+    expect(screen.queryByRole('link', { name: '申请 GPU' })).toBeNull()
+    let finish!: (value: unknown) => void
+    state.api.listMyRequests.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    fireEvent.click(retry)
+    expect(screen.queryByRole('link', { name: '申请 GPU' })).toBeNull()
+    await act(async () => finish({ items: [] }))
+    expect(await screen.findByRole('link', { name: '申请 GPU' })).toBeVisible()
+    expect(state.api.createRequest).not.toHaveBeenCalled()
+  })
+
   it('只建议时长，不转交项目、参数和其他配置', async () => {
     visit('/training/new')
     fireEvent.change(await screen.findByLabelText('项目目录'),{target:{value:'labs/private'}})
     fireEvent.change(screen.getByLabelText('运行命令'),{target:{value:'python private.py'}})
     fireEvent.change(screen.getByLabelText('最长运行时间（分钟）'),{target:{value:'125'}})
-    const request = screen.getByRole('link',{name:'申请 GPU'})
+    const request = await screen.findByRole('link',{name:'申请 GPU'})
     expect(request).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&minutes=125')
     expect(request).toHaveAttribute('target','_blank')
     expect(request).toHaveAttribute('rel','noopener noreferrer')

@@ -34,16 +34,16 @@ describe('首页快捷连接', () => {
     expect(screen.queryByText('VS Code')).toBeNull()
     expect(screen.getByText('复制 SSH 命令')).toBeVisible()
     subject.coder_user_id = 'other-owner'
-    view.rerender(links())
+    await act(async () => view.rerender(links()))
     expect(screen.queryByText('网页终端')).toBeNull()
     expect(screen.queryByText('复制 SSH 命令')).toBeNull()
     expect(api.getWorkspaceConnections).toHaveBeenCalledTimes(1)
   })
-  it('停用、未就绪、已停止的工作区不请求连接', () => {
+  it('停用、未就绪、已停止的工作区不请求连接', async () => {
     const view = render(links({ ...row, status: 'stopped' }))
     view.rerender(links({ ...row, agent_status: 'disconnected' }))
     subject.status = 'suspended'
-    view.rerender(links())
+    await act(async () => view.rerender(links()))
     expect(api.getWorkspaceConnections).not.toHaveBeenCalled()
   })
   it('旧状态和不匹配的结果不恢复链接，用户可以重试', async () => {
