@@ -1,7 +1,7 @@
 import type { Me } from '../api/types'
 import type { TrainingCapabilities, TrainingTier } from '../api/training'
 import { hasTaskAccess, poolFor, type RunChoice } from './trainingCapacity'
-import { validProfile } from './trainingHardware'
+import { matchesGPU, validProfile } from './trainingHardware'
 import { initialDraft, type TrainingDraft } from './trainingInput'
 
 type Profiles = TrainingCapabilities['profiles']
@@ -38,4 +38,31 @@ export function requestedRun(me: Me, profiles: Profiles, hint: unknown): Trainin
   const selected = profiles.find((p) => validProfile(p) && p.gpu_tier === tier && p.max_cards >= cards)
   if (!selected) return null
   return { ...draft, gpu_tier: tier, gpu_count: cards, environment: selected.environment }
+}
+
+// Only apply a compatible card count and duration. Changing a count
+// invalidates an old launcher; keep the rest of the project exactly as typed.
+export function runFields(draft: TrainingDraft, profiles: Profiles, offer?: RunChoice | null) {
+  if (!offer || draft.example || (draft.gpu_tier ?? 'standard') !== offer.tier) return null
+  const { cards, minutes } = offer
+  if (
+    !Number.isInteger(cards) ||
+    cards < 1 ||
+    cards > cardLimit(profiles, offer.tier) ||
+    !Number.isInteger(minutes) ||
+    minutes < 1 ||
+    minutes > 1440
+  )
+    return null
+  const next = {
+    gpu_count: cards > 1 ? cards : undefined,
+    minutes,
+    launcher: cards === (draft.gpu_count ?? 1) ? draft.launcher : undefined,
+  }
+  if (profiles) {
+    const first = profiles.find((p) => validProfile(p) && p.gpu_tier === offer.tier)
+    const hardware = { ...draft, ...next, environment: draft.environment ?? first?.environment }
+    if (!profiles.some((p) => validProfile(p) && matchesGPU(p, hardware))) return null
+  }
+  return next
 }

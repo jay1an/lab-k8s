@@ -75,6 +75,29 @@ describe('单卡任务授权', () => {
     expect(screen.getByLabelText('项目目录')).toHaveValue('labs/private')
     expect(screen.getByLabelText('运行命令')).toHaveValue('python private.py')
   })
+  it('任务表单打开在另一页的申请，刷新后只恢复本人的最新进度',async()=>{
+    const own = {...pending,id:'job',gpu_scope:'training',duration_seconds:7500, spec:{...spec,gpu_standard:2}}
+    state.api.listMyRequests.mockResolvedValue({items:[pending,{...own,subject_id:'someone-else',id:'other'},
+      {...own,pool:'gpu-premium',id:'other-pool'},own]})
+    visit('/training/new')
+    fireEvent.change(await screen.findByLabelText('项目目录'),{target:{value:'projects/模型'}})
+    const details = await screen.findByRole('link',{name:'查看训练申请'})
+    expect(details).toHaveAttribute('href','/lab/requests/job')
+    // This older server still exposes only single-card jobs.
+    expect(screen.queryByRole('button',{name:'按申请填写'})).toBeNull()
+    expect(details).toHaveAttribute('rel','noopener noreferrer')
+    expect(screen.getByText('申请待审批 · 2 张 GPU · 2 小时 5 分钟')).toBeInTheDocument()
+    expect(screen.queryByText(pending.reason)).toBeNull()
+    expect(screen.queryByRole('link',{name:'申请 GPU'})).toBeNull()
+    state.api.listMyRequests.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({items:[pending]})
+    fireEvent.focus(window)
+    const retry = await screen.findByRole('button',{name:'重试'})
+    expect(screen.queryByRole('link',{name:'查看训练申请'})).toBeNull()
+    fireEvent.click(retry)
+    await screen.findByRole('link',{name:'申请 GPU'})
+    expect(screen.getByLabelText('项目目录')).toHaveValue('projects/模型')
+    expect(state.api.createRequest).not.toHaveBeenCalled()
+  })
   it('固定标准单卡，使用原审批接口并允许改时长', async () => {
     visit(trainingRequest(150)+'&gpu_count=8')
     expect(await screen.findByLabelText('运行时长（分钟）')).toHaveValue(150)

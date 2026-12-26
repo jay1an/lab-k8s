@@ -75,6 +75,7 @@
 .task-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
 .task-submit { justify-content: flex-start; padding-top: 14px; border-top: 1px solid var(--border); }
 .task-submit .btn { min-height: 40px; }
+.task-submit .task-request { flex-basis: 100%; }
 .task-toolbar .task-select { display:none; }
 .task-older { display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:14px var(--task-gap); border-top:1px solid var(--border); }
 .task-form-heading { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; }

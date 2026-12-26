@@ -94,18 +94,6 @@ export function approvedRun(me: Me, id?: string, now = Date.now()) {
   return { cards, minutes, tier }
 }
 
-export function fitApproval(draft: TrainingDraft, approved: RunChoice) {
-  // Only fill a blank form or adjust these fields on an explicit click.
-  // A different card count can invalidate a previous torchrun launcher.
-  return {
-    ...(approved.tier !== (draft.gpu_tier ?? 'standard') ?
-      {gpu_tier:approved.tier, gpu_type_id:undefined, environment:undefined, min_gpu_memory_gib:undefined} : {}),
-    minutes: approved.minutes,
-    gpu_count: approved.cards > 1 ? approved.cards : undefined,
-    launcher: approved.cards === draft.gpu_count ? draft.launcher : undefined,
-  }
-}
-
 // Policy repeats the decision under the owner lock. Training approvals specify
 // total cards for one run and do not stack with shared or temporary allowances.
 export function trainingCapacity(me: Me, draft: TrainingDraft | TrainingSpec, preferred?: string, now = Date.now()) {

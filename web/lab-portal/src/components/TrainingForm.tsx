@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowUpRight, ChevronLeft, History } from 'lucide-react'
+import { ChevronLeft, History } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { isRunningJob, trainingID, type TrainingSpec } from '../api/training'
 import { useAsync } from '../hooks/useAsync'
@@ -15,8 +15,10 @@ import { useTrackJob, useTrainingProgress } from '../portal/TrainingProgress'
 import { displayProject, distributedCommand, draftFor, exampleDraft, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
-import { approvedRun, fitApproval, poolFor, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
+import { runFields } from '../lib/trainingOffer'
+import { approvedRun, poolFor, trainingCapacity } from '../lib/trainingCapacity'
 import { hardwareSelection } from '../lib/trainingHardware'
+import { TrainingRequestAction } from './TrainingRequestAction'
 import { TrainingHardware } from './TrainingHardware'
 import { formatDateTime, formatDuration } from '../lib/format'
 import { Alert, ErrorState, Field, Modal, PageHeader } from './ui'
@@ -64,6 +66,7 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
   const username = me.subject.username
   const { needsGrant, lowQuota, waiting, expires, startBy, approval } = trainingCapacity(me, draft, preferred)
   const selected = approvedRun(me, preferred)
+  const fit = runFields(draft, training.profiles, selected)
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', poolFor(draft.gpu_tier)].some(pool => !me.pools.find(p => p.id === pool)?.open)
   const unsupported = (draft.example && !training.linear ? '示例暂不可用，请切换到自己的项目。' : '') || hardware.unavailable || (/^\s*torchrun(?:\s|$)/.test(draft.command)
@@ -165,9 +168,9 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
           needsGrant && preferred && !selected ? <Alert tone="warning">
             所选授权已不可用。<Link to="/grants">查看其他授权</Link>
           </Alert> :
-          needsGrant && selected && !draft.example && (draft.gpu_tier ?? 'standard') === selected.tier
+          needsGrant && selected && fit
             ? <Alert action={<button className="btn btn-small btn-secondary" type="button" disabled={pending}
-                onClick={() => update(fitApproval(draft, selected))}>按获批额度填写</button>}>
+                onClick={() => update(fit)}>按获批额度填写</button>}>
               所选授权可用 {selected.cards} 张 GPU，最长 {selected.minutes} 分钟。
             </Alert> :
           needsGrant ? null :
@@ -179,10 +182,8 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
         {validation ? <Alert tone="danger">{validation}</Alert> : null}
         {error && !active ? <ErrorState error={error} compact /> : null}
         <div className="task-submit">
-          {needsGrant && !active && !closed && !blocked && !unsupported ? <Link className="btn btn-primary" to={trainingRequest(draft.minutes, hardware.count, draft.gpu_tier)}
-              target="_blank" rel="noopener noreferrer">
-              {hardware.count === 1 ? '申请 GPU' : '申请 ' + hardware.count + ' 张 GPU'}<ArrowUpRight />
-            </Link>
+          {needsGrant && !active && !closed && !blocked && !unsupported ?
+            <TrainingRequestAction draft={draft} update={update} />
             : <button className="btn btn-primary" type="submit" disabled={disabled}>
               {pending ? '提交中…' : approval ? (draft.example ? '用单次授权运行示例' : '用单次授权提交') :
                 draft.example ? '提交示例任务' : '提交任务'}
