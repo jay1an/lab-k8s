@@ -1,0 +1,133 @@
+// One real QA session. The Python driver supplies the one permitted write.
+// All other navigations, submissions and retries remain read-only.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
+
+const origin = 'https://coder.lab.apple1ab.site'
+const api = origin + '/api/v2/lab/platform'
+const config = JSON.parse(fs.readFileSync(0, 'utf8'))
+const { action, cards, owner, cookies, key, body, request, task } = config
+const uuid = /^[0-9a-f-]{36}$/
+
+async function student(browser) {
+  assert([1, 2].includes(cards))
+  assert(['check', 'request', 'submit', 'verify'].includes(action))
+  const ctx = await browser.newContext({
+    locale: 'zh-CN', timezoneId: 'Asia/Shanghai', serviceWorkers: 'block',
+    viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark',
+  })
+  await ctx.addCookies(cookies)
+  const target = action === 'request' ? api + '/requests' : action === 'submit' ? api + '/training/jobs' : null
+  let signedIn = false, allowed = false, sent = false, blocked = false
+  await ctx.route('**/*', async route => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== origin) return route.abort()
+    if (req.method() === 'GET' || req.method() === 'HEAD' ||
+        (req.method() === 'POST' && url.pathname === '/api/v2/authcheck')) return route.continue()
+    try {
+      assert(signedIn && allowed && !sent && target && req.method() === 'POST' && req.url() === target)
+      assert.deepEqual(req.postDataJSON(), body)
+      const headers = req.headers()
+      assert(headers['x-lab-csrf'] && uuid.test(headers['idempotency-key']) && uuid.test(key))
+      sent = true
+      // The checkpointed key also covers a crash after a successful write.
+      return route.continue({ headers: { ...headers, 'idempotency-key': key } })
+    } catch {
+      blocked = true
+      return route.abort()
+    }
+  })
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(12000)
+  const button = name => page.getByRole('button', { name, exact: true })
+  const link = name => page.getByRole('link', { name, exact: true })
+  async function open(path) {
+    const [identity] = await Promise.all([
+      page.waitForResponse(r => r.url() === api + '/me' && r.ok()),
+      page.goto(origin + '/lab' + path, { waitUntil: 'domcontentloaded' }),
+    ])
+    const { subject } = await identity.json()
+    assert(subject.coder_user_id === owner && !subject.is_admin && subject.status === 'active')
+    signedIn = true
+  }
+  async function confirm(name) {
+    assert(!sent && !blocked)
+    allowed = true
+    const [reply] = await Promise.all([
+      page.waitForResponse(r => r.url() === target && r.request().method() === 'POST'),
+      button(name).click(),
+    ])
+    allowed = false
+    assert(sent && !blocked && reply.status() === 201)
+    const item = await reply.json()
+    assert(uuid.test(item.id))
+    return item.id
+  }
+  if (action === 'verify') {
+    await open('/requests/' + request)
+    await page.getByText(/^已用尽$|^已过期$/).waitFor()
+    assert.equal(await link('新建 GPU 任务').count(), 0)
+    await open('/training/' + task)
+    const result = page.getByRole('link', { name: /^在网盘查看结果/ }).first()
+    const url = new URL(await result.getAttribute('href'))
+    assert.equal(url.origin, 'https://cloud.lab.apple1ab.site')
+    const next = new URL(url.searchParams.get('redirectUrl'), url)
+    assert.equal(next.origin, url.origin)
+    assert.equal(next.searchParams.get('dir'), '/训练结果/' + task)
+    assert(!blocked && !sent)
+    return 'verified'
+  }
+
+  if (action === 'submit') {
+    await open('/requests/' + request)
+    await page.getByText('获批额度', { exact: true }).waitFor()
+    await link('新建 GPU 任务').click()
+    await button('试用示例').click()
+  } else {
+    await open('/training/new?example=linear')
+  }
+  const mode = cards === 2 ? '双卡 DDP' : '单卡'
+  await button(mode).click()
+  assert.equal(await button(mode).getAttribute('aria-pressed'), 'true')
+  if (action === 'submit') {
+    await button('用单次授权运行示例').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('本次使用 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()
+    await dialog.getByText('已批准 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()
+    return confirm('确认提交')
+  }
+  const apply = link(cards === 2 ? '申请 2 张 GPU' : '申请 GPU')
+  const url = new URL(await apply.getAttribute('href'), origin)
+  assert(url.origin === origin && url.pathname === '/lab/requests/new')
+  assert.equal(url.searchParams.get('minutes'), '5')
+  assert.equal(url.searchParams.get('cards') ?? '1', String(cards))
+  await open(url.pathname.slice(4) + url.search)
+  await page.getByText('本次训练共 ' + cards + ' 张 GPU · 5 分钟', { exact: true }).waitFor()
+  assert.equal(await page.getByLabel('运行时长（分钟）').inputValue(), '5')
+  assert(!sent && !blocked)
+  if (action === 'check') return 'verified'
+  await page.getByLabel(/申请用途/).fill(body.reason)
+  return confirm('提交申请')
+}
+
+async function run() {
+  const browser = await chromium.launch({
+    executablePath: await chrome.executablePath(),
+    env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(all|https?)_proxy$/i.test(k))),
+    args: ['--disable-http2', '--disable-quic', '--no-proxy-server',
+      ...chrome.args.filter(arg => !/insecure|disable-web-security|ignore-certificate/.test(arg))],
+  })
+  try {
+    console.log(await student(browser))
+  } finally {
+    await browser.close()
+  }
+}
+
+run().catch(error => {
+  // Never echo a Playwright stack with headers or the response body.
+  console.error('Browser check failed', action, error.name, error.message.match(/net::[A-Z_]+/)?.[0] ?? '', error.stack?.match(/student\.cjs:\d+/)?.[0] ?? '')
+  process.exitCode = 1
+})

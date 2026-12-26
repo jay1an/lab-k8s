@@ -7,25 +7,21 @@ import os
 from pathlib import Path
 import re
 import secrets
-import subprocess
 import sys
-from urllib.parse import quote, unquote
 import uuid
-import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts/review'))
 from r76 import workspace
+import qa_dav
+from qa_dav import BASE as BASE, PROJECTS, RESULTS
 
 web = workspace.web
 t = web.workspace.trial.t
 require = web.require
 cloud = t.auth.cloud
-BASE = 'https://cloud.lab.apple1ab.site'
 EXAMPLE = ROOT / 'services/lab-runtime/internal/training/examples/train.py'
 RECEIPT = ROOT / 'target/r76/personal-test.json'
-PROJECTS = '我的项目'
-RESULTS = '训练结果'
 
 
 def save(data):
@@ -50,52 +46,8 @@ def receipt(start=False):
     return data
 
 
-class Files:
-    def __init__(self, session, profile):
-        self.uid = profile['id']
-        require(self.uid == cloud['pilot']['mapped'](1, t.w.a['idp_user_id']), 'not QA')
-        self.session = session
-        self.session.headers['requesttoken'] = session.get(BASE + '/csrftoken', timeout=15).json()['token']
-        self.session.headers['X-Requested-With'] = 'XMLHttpRequest'
-        self.base = BASE + '/remote.php/dav/files/' + self.uid + '/'
-
-    def call(self, method, path, expected, **kw):
-        response = self.session.request(method, self.base + quote(path, safe='/'),
-                                        allow_redirects=False, timeout=45, **kw)
-        print(method, 'HTTP', response.status_code)
-        require(response.status_code in expected, 'unexpected response for ' + method)
-        return response
-
-    def exists(self, path):
-        return self.call('PROPFIND', path, [207, 404], headers={'Depth': '0'}).status_code == 207
-
-    def names(self, path):
-        doc = self.call('PROPFIND', path, [207], headers={'Depth': '1'})
-        return {unquote(i.text).rstrip('/').split('/')[-1] for i in
-                ET.fromstring(doc.content).findall('{DAV:}response/{DAV:}href')} - {path.rsplit('/', 1)[-1]}
-
-    def confirm(self, path, data):
-        response = self.call('GET', path, [200])
-        require(response.content == data, 'different file content')
-        return response.headers['ETag']
-
-    def browser(self, script, **options):
-        cookies = [dict(name=c.name, value=c.value, url=BASE, secure=True,
-                        httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in self.session.cookies
-                   if c.domain.lstrip('.') == 'cloud.lab.apple1ab.site']
-        require(cookies, 'Cloud login missing')
-        args = dict(cookies=cookies, base=BASE, uid=self.uid, **options)
-        subprocess.run(['node', ROOT / 'scripts/review' / script], input=json.dumps(args), text=True,
-                       cwd=ROOT, check=True, timeout=100)
-
-
 def visit(action):
-    require(t.w.a['username'] == 'r44qaabf396' and t.owner == web.QA and cloud['nc'] == BASE, 'QA only')
-
-    def run(session, profile):
-        action(Files(session, profile))
-        return True
-    require(cloud['pilot']['login'](t.w.a, 1, BASE + '/apps/user_oidc/code', run) is not None, 'Cloud login')
+    qa_dav.visit(t.w.a, cloud, action)
 
 
 def upload(files, data):
