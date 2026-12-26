@@ -4,7 +4,7 @@ import { ChevronLeft, History } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { isRunningJob, trainingID, type TrainingSpec } from '../api/training'
 import { useAsync } from '../hooks/useAsync'
-import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
+import { useCloudLinks } from '../portal/useCloudLinks'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
@@ -52,6 +52,7 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
   const draft = saved.example ? exampleDraft(saved.example) : saved
   const hardware = hardwareSelection(training, draft)
   const exchange = training.exchange && !!access?.exchange_bytes
+  const cloud = useCloudLinks(exchange)
   useVisiblePoll(training.retry, training.profiles ? 15_000 : 0, training.pending)
   useEffect(() => { if (training.profiles) training.retry() }, [training.retry, !!training.profiles])
   const unavailable = !exchange && (draft.projectBase === 'exchange' || (draft.inputBase === 'exchange' && !!draft.input.trim()))
@@ -132,7 +133,7 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
         {draft.example ? <TrainingExample cards={draft.example} selection={hardware} pending={pending}
           change={example => update({ example })} /> : <>
           <TrainingFiles draft={draft} update={update} pending={pending} exchange={exchange}
-            cloudExchange={hasCloudExchange(access)} projects={hasProjectViews(access, exchange)}
+            cloudExchange={!!cloud.exchange} projects={!!cloud.projects}
             owner={me.subject.coder_user_id} user={username} />
           {unavailable && <Alert tone="warning" action={storage.error ?
             <button type="button" className="btn btn-small btn-secondary" onClick={storage.retry}>重试</button> : null}>

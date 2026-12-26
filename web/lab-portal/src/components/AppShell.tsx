@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Skeleton } from './ui'
 import { ArrowUpRight, Box, Boxes, CircleHelp, ClipboardPen, Cloud, Cpu, Database, HardDrive, Inbox, KeyRound,
-  FolderSync, Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
+  FileDown, FolderCode, FolderSync, Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
   Server, ShieldCheck, SquareTerminal, Sun, Users, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -16,9 +16,7 @@ import { awaitingFirstHome } from '../lib/pool_access'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
-import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl, paperUrl } from '../lib/cloudDrive'
-import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
-import { useStorageAccess } from '../portal/StorageAccess'
+import { useCloudLinks } from '../portal/useCloudLinks'
 import { IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
 
@@ -80,20 +78,21 @@ function NavItemLink({ item: { to, icon: Icon, label, end } }: { item: NavItem }
   )
 }
 
-function NavSection({ title, items }: { title: string; items: NavItem[] }) {
+function NavSection({ title, items, children }: { title: string; items: NavItem[]; children?: ReactNode }) {
   return (
-    <nav aria-label={title} className="nav-section">
+    <nav aria-label={title} className="nav-section nav-group">
       <p className="nav-title">{title}</p>
       {items.map(item => <NavItemLink key={item.to} item={item} />)}
+      {children}
     </nav>
   )
 }
 
-function NavExternal({ href, icon: Icon, label, context, newTab }: {
-  href: string; icon: LucideIcon; label: string; context?: string; newTab?: boolean
+function NavExternal({ href, icon: Icon, label, context, newTab, name }: {
+  href: string; icon: LucideIcon; label: string; context?: string; newTab?: boolean; name?: string
 }) {
-  return <a className="nav-link" href={href} target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined}>
-    <Icon aria-hidden="true" />{label}{context && <span className="sr-only"> · {context}</span>}
+  return <a className="nav-link" href={href} aria-label={name} target={newTab ? '_blank' : undefined} rel={newTab ? 'noopener noreferrer' : undefined}>
+    <Icon aria-hidden="true" /><span className="nav-label">{label}</span>{context && <span className="sr-only"> · {context}</span>}
     <ArrowUpRight className="exit-arrow" aria-hidden="true" />
   </a>
 }
@@ -139,44 +138,54 @@ function Brand() {
   </Link>
 }
 
+function ServiceLinks({ coder, root }: { coder: boolean; root: string }) {
+  if (!coder && !root) return null
+  return <nav aria-label="服务入口" className="nav-services">
+    {root && <NavExternal href={root} icon={Cloud} label="网盘" context="打开 Nextcloud 网盘" newTab />}
+    {coder && <NavExternal href="/workspaces" icon={PanelsTopLeft} label={copy.nav.coder} name={copy.nav.coderWorkspaces} />}
+  </nav>
+}
+
+function CloudFolders({ links }: { links: ReturnType<typeof useCloudLinks> }) {
+  if (!links.papers && !links.projects && !links.exchange && !links.library) return null
+  return <nav className="nav-section nav-folders" aria-label="Nextcloud 网盘">
+    <p className="nav-title">Nextcloud 网盘<ArrowUpRight aria-hidden="true" /></p>
+    {links.projects && <>
+      <NavExternal href={links.projects} icon={FolderCode} label="我的项目" context="在 Nextcloud 中打开" newTab />
+      <NavExternal href={links.results} icon={FileDown} label="训练结果" context="在 Nextcloud 中打开" newTab />
+    </>}
+    {links.exchange && <NavExternal href={links.exchange} icon={FolderSync} label="我的实验文件" context="在 Nextcloud 中打开" newTab />}
+    {links.papers && <NavExternal href={links.papers} icon={ScrollText} label="论文归档" context="在 Nextcloud 中打开" newTab />}
+    {links.students && <NavExternal href={links.students} icon={Users} label="我的学生" newTab />}
+    {links.library && <>
+      <NavExternal href={links.datasets || links.root} icon={Database} label="公共数据集" newTab />
+      <NavExternal href={links.models || links.root} icon={Boxes} label="公共模型" newTab />
+    </>}
+  </nav>
+}
+
 function Sidebar() {
   const { me, startLogout, logoutState } = usePortal()
   const { enabled } = useTrainingAccess()
-  const { access } = useStorageAccess()
-  const cloud = cloudDriveConfig()
+  const links = useCloudLinks()
   const loggingOut = logoutState.status === 'pending'
-  const waiting = awaitingFirstHome(me)
+  const waiting = me?.subject.status !== 'active' || awaitingFirstHome(me)
   const role = me?.subject.academic_role
   const teacher = role === 'teacher' || role === 'both'
   const label = role === 'both' ? '导师 · 学生' : teacher ? '导师' : role === 'student' ? '学生' : ''
   const workLinks = waiting ? [work[0]] : enabled ? [...work.slice(0, 2), gpuTask, ...work.slice(2)] : work
   const display = me?.subject.display_name || me?.subject.username || ''
   return <>
+    <ServiceLinks coder={!waiting} root={links.root} />
     <div className="sidebar-scroll">
       <nav className="nav-section" aria-label="工作台">
         {workLinks.map(item => <NavItemLink key={item.to} item={item} />)}
       </nav>
-      {!waiting && <NavSection title="计算资源" items={quota} />}
-      {me?.subject.is_admin && <NavSection title={copy.nav.admin} items={adminNav} />}
-      {cloud.enabled ? <nav className="nav-section" aria-label="Nextcloud 网盘">
-        <p className="nav-title">Nextcloud 网盘</p>
-        <NavExternal href={cloud.url} icon={Cloud} label="网盘首页" context="打开 Nextcloud 网盘" newTab />
-        {role && <NavExternal href={paperUrl(cloud)} icon={ScrollText} label="论文归档" context="在 Nextcloud 中打开" newTab />}
-        {teacher && <NavExternal href={paperUrl(cloud, 'students')} icon={Users} label="我的学生" newTab />}
-        {hasProjectViews(access) && personalFolderUrl(cloud, 'projects') && <NavExternal href={personalFolderUrl(cloud, 'projects')} icon={FolderSync}
-          label="我的项目" context="在 Nextcloud 中打开" newTab />}
-        {hasCloudExchange(access) && <NavExternal href={cloudFilesUrl(cloud, true)} icon={FolderSync}
-          label="我的实验文件" context="在 Nextcloud 中打开" newTab />}
-        {!waiting && (role !== 'teacher' || me?.subject.is_admin) && <>
-          <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />
-          <NavExternal href={cloud.libraryEnabled ? cloud.modelsUrl : cloud.url} icon={Boxes} label="公共模型" newTab />
-        </>}
-      </nav> : null}
-      {!waiting && <nav className="nav-section" aria-label={copy.nav.coder}>
-        <p className="nav-title">{copy.nav.coder}</p>
-        <NavExternal href="/workspaces" icon={PanelsTopLeft} label="工作区管理" context={copy.nav.coderWorkspaces} />
+      {!waiting && <NavSection title="计算资源" items={quota}>
         <NavExternal href="/templates" icon={LayoutTemplate} label={copy.nav.templates} />
-      </nav>}
+      </NavSection>}
+      {me?.subject.status === 'active' && me.subject.is_admin && <NavSection title={copy.nav.admin} items={adminNav} />}
+      <CloudFolders links={links} />
     </div>
     <div className="sidebar-footer">
       <NavItemLink item={guide} />

@@ -3,13 +3,12 @@ import { ArrowUpRight, Boxes, ChevronLeft, Database, FileDown, FolderCode, Folde
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import { hasProjectViews } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { HomeCard } from '../components/HomeCard'
 import { BackupSection } from '../components/BackupSection'
 import { CopyButton } from '../components/CopyButton'
 import { PageHeader } from '../components/ui'
-import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl } from '../lib/cloudDrive'
+import { useCloudLinks } from '../portal/useCloudLinks'
 import { refreshPortalData } from '../lib/refresh'
 import { formatBytes } from '../lib/format'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
@@ -23,16 +22,13 @@ function Path({ value }: { value: string }) {
 
 function Space({ home, username }: { home: Home; username: string }) {
   const capacity = home.quota.hard_limit_bytes
-  const { access } = useStorageAccess()
-  const cloud = cloudDriveConfig()
-  const projects = personalFolderUrl(cloud, 'projects')
-  const results = personalFolderUrl(cloud, 'results')
+  const { projects, results } = useCloudLinks()
   return <section className="desk-panel disk-main">
     <header><h2><HardDrive />工作区个人盘</h2><strong>{formatBytes(capacity)}</strong></header>
     <Path value={'/home/' + username} />
     <PersonalDiskUsage disk={home.disk_usage} />
     <p>你的工作区共用这块盘。停止或删除工作区后，文件仍会保留。</p>
-    {hasProjectViews(access) && projects && results && <div className="disk-folders">
+    {projects && results && <div className="disk-folders">
       <a href={projects} target="_blank" rel="noopener noreferrer" aria-label="在网盘打开我的项目">
         <FolderCode aria-hidden="true" />
         <span>我的项目<small>上传和更新代码</small></span>
@@ -48,27 +44,27 @@ function Space({ home, username }: { home: Home; username: string }) {
 }
 
 function Locations() {
-  const cloud = cloudDriveConfig()
+  const cloud = useCloudLinks()
   const { access, error, retry } = useStorageAccess()
   const libraries = [
-    { key:'datasets', Icon: Database, label:'公共数据集', url:cloud.datasetsUrl },
-    { key:'models', Icon: Boxes, label:'公共模型', url:cloud.modelsUrl },
+    { key:'datasets', Icon: Database, label:'公共数据集', url:cloud.datasets },
+    { key:'models', Icon: Boxes, label:'公共模型', url:cloud.models },
   ] as const
-  const hasLibraries = cloud.libraryEnabled || access?.datasets || access?.models
+  const hasLibraries = libraries.some(({ key, url }) => url || access?.[key])
   return <div className="desk-col">
     {Boolean(error) && <section className="desk-panel">暂时无法读取挂载路径。<button className="btn btn-small btn-ghost" onClick={retry}>重试</button></section>}
     {(cloud.enabled || Boolean(access?.exchange_bytes)) && <section className="desk-panel disk-links">
       <header><h2>个人文件</h2></header>
       {access?.exchange_bytes ? <div className="disk-dir">
         <h3><FolderSync />我的实验文件</h3>
-        <p>{formatBytes(access.exchange_bytes)} · {access.cloud_exchange===false ? '工作区可用，网盘待连接' : '在工作区和网盘间传文件'}</p>
+        <p>{formatBytes(access.exchange_bytes)} · {cloud.exchange ? '在工作区和网盘间传文件' : '仅工作区可用'}</p>
         <Path value="/exchange" />
-        {cloud.enabled && access.cloud_exchange!==false && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer">打开我的实验文件<ArrowUpRight /></a>}
+        {cloud.exchange && <a href={cloud.exchange} target="_blank" rel="noopener noreferrer">打开我的实验文件<ArrowUpRight /></a>}
       </div> : null}
       {cloud.enabled && <div className="disk-dir">
         <h3><FolderOpen />Nextcloud 网盘</h3>
         <p>Documents 是你的个人目录，保存在 NAS 上。</p>
-        <a href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer">打开我的文件<ArrowUpRight /></a>
+        <a href={cloud.files} target="_blank" rel="noopener noreferrer">打开我的文件<ArrowUpRight /></a>
       </div>}
     </section>}
     {hasLibraries && <section className="desk-panel disk-links">

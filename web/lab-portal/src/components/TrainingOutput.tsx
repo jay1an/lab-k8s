@@ -4,9 +4,7 @@ import { Link } from 'react-router-dom'
 import { hasTrainingOutput, isRunningJob, trainingID, type TrainingJob } from '../api/training'
 import type { WorkspaceSummary } from '../api/resources-types'
 import { usePortal } from '../portal/PortalProvider'
-import { hasProjectViews } from '../lib/storageAccess'
-import { useStorageAccess } from '../portal/StorageAccess'
-import { cloudDriveConfig, personalFolderUrl } from '../lib/cloudDrive'
+import { useCloudLinks } from '../portal/useCloudLinks'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import type { Move } from '../api/coderWorkspaces'
 import { ResumeNotebook } from './ResumeNotebook'
@@ -95,10 +93,7 @@ function Viewer({ id, finished }: { id: string; finished: boolean }) {
 }
 
 function useOutputFolder(id: string) {
-  const { me } = usePortal()
-  const { access } = useStorageAccess()
-  return hasProjectViews(access) && me?.home.status === 'READY' && me.subject.status === 'active'
-    ? personalFolderUrl(cloudDriveConfig(), 'results', id) : ''
+  return useCloudLinks().jobResults(id)
 }
 
 export function ResultShortcut({ job }: { job: TrainingJob }) {

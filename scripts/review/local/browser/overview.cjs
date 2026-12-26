@@ -2,6 +2,7 @@
 // Exercise the actual bundle with synthetic identities and delayed responses.
 const assert = require('node:assert/strict')
 const { launchPreview } = require('./launch.cjs')
+const { navigation } = require('./navigation.cjs')
 const { fixture, portalPage } = require('./portal.cjs')
 const { gpu, t4 } = require('./training-profile.cjs')
 const [dist, out] = process.argv.slice(2)
@@ -189,6 +190,7 @@ async function check(browser, width, scheme) {
     assert.match(text, /GPU 工作区\s*需申请/)
     assert.doesNotMatch(text, /0 张\s*\/\s*0 张/)
     await capture('starter')
+    await navigation(page, { capture, projects: true })
 
     await main.getByRole('link', { name: '全部任务' }).click()
     await main.getByRole('region', { name: '最近任务' }).waitFor()
@@ -217,6 +219,7 @@ async function check(browser, width, scheme) {
     await main.getByText('我的实验文件', { exact: true }).waitFor()
     assert.equal(await results.count(), 0)
     assert.equal(await main.getByText('我的项目', { exact: true }).count(), 0)
+    await navigation(page, { projects: false })
 
     data.values['/training/jobs'].items = []
     data.me.training_allowance = { standard_cards: 0, max_minutes: 0 }

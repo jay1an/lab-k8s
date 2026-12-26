@@ -21,10 +21,8 @@ import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { awaitingFirstHome, cpuCreationBlocker, poolAccess } from '../lib/pool_access'
-import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
-import { useStorageAccess } from '../portal/StorageAccess'
+import { useCloudLinks } from '../portal/useCloudLinks'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
-import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl, paperUrl } from '../lib/cloudDrive'
 import { approvedRun, grantTaskLink } from '../lib/trainingCapacity'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { grantSummary } from '../components/GrantActivity'
@@ -125,51 +123,45 @@ function Work() {
   </section>
 }
 
-function AcademicDesk({ me, files = false }: { me: Me, files?: boolean }) {
-  const cloud = cloudDriveConfig()
+function AcademicDesk({ files = false }: { files?: boolean }) {
+  const cloud = useCloudLinks()
   if (!cloud.enabled) return <Alert tone="warning">网盘入口暂时关闭</Alert>
-  const role = me.subject.academic_role
-  const teacher = role === 'teacher' || role === 'both'
   return <section className="desk-panel desk-files">
     <header><h2>论文归档</h2></header>
     <div className="desk-shortcuts academic-links">
-      {teacher && <>
-        <a href={paperUrl(cloud, 'review')} target="_blank" rel="noopener noreferrer"><ClipboardCheck />待我审核<ArrowUpRight /></a>
-        <a href={paperUrl(cloud, 'students')} target="_blank" rel="noopener noreferrer"><Users />我的学生<ArrowUpRight /></a>
+      {cloud.review && <>
+        <a href={cloud.review} target="_blank" rel="noopener noreferrer"><ClipboardCheck />待我审核<ArrowUpRight /></a>
+        <a href={cloud.students} target="_blank" rel="noopener noreferrer"><Users />我的学生<ArrowUpRight /></a>
       </>}
-      {role !== 'teacher' && <a href={paperUrl(cloud, role ? 'mine' : 'papers')} target="_blank" rel="noopener noreferrer">
-        <FileText />{role ? '我的论文' : '打开论文归档'}<ArrowUpRight />
+      {cloud.mine && <a href={cloud.mine} target="_blank" rel="noopener noreferrer">
+        <FileText />我的论文<ArrowUpRight />
       </a>}
-      {files && <a href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>}
+      {files && <a href={cloud.files} target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>}
     </div>
   </section>
 }
 
 function Files() {
-  const { me } = usePortal()
-  const { access } = useStorageAccess()
-  const exchange = hasCloudExchange(access)
-  const cloud = cloudDriveConfig()
-  const projects = hasProjectViews(access) && me?.home.status === 'READY'
+  const cloud = useCloudLinks()
   if (!cloud.enabled) return null
   return <section className="desk-panel desk-files">
     <header>
       <h2>Nextcloud 网盘</h2>
-      <a href={cloudFilesUrl(cloud)} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer">
+      <a href={cloud.files} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer">
         我的文件<ArrowUpRight />
       </a>
     </header>
     <div className="desk-shortcuts">
-      {projects && personalFolderUrl(cloud, 'projects') && <>
-        <a href={personalFolderUrl(cloud, 'projects')} target="_blank" rel="noopener noreferrer"><FolderCode />我的项目<ArrowUpRight /></a>
-        <a href={personalFolderUrl(cloud, 'results')} target="_blank" rel="noopener noreferrer"><FileDown />训练结果<ArrowUpRight /></a>
+      {cloud.projects && <>
+        <a href={cloud.projects} target="_blank" rel="noopener noreferrer"><FolderCode />我的项目<ArrowUpRight /></a>
+        <a href={cloud.results} target="_blank" rel="noopener noreferrer"><FileDown />训练结果<ArrowUpRight /></a>
       </>}
-      {exchange && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer"><FolderSync />我的实验文件<ArrowUpRight /></a>}
-      {(me?.subject.academic_role !== 'teacher' || me?.subject.is_admin) && (cloud.libraryEnabled ? <>
-        <a href={cloud.datasetsUrl} aria-label="打开公共数据集" target="_blank" rel="noopener noreferrer"><Database />公共数据集<ArrowUpRight /></a>
-        <a href={cloud.modelsUrl} aria-label="打开公共模型" target="_blank" rel="noopener noreferrer"><Boxes />公共模型<ArrowUpRight /></a>
+      {cloud.exchange && <a href={cloud.exchange} target="_blank" rel="noopener noreferrer"><FolderSync />我的实验文件<ArrowUpRight /></a>}
+      {cloud.library && (cloud.datasets && cloud.models ? <>
+        <a href={cloud.datasets} aria-label="打开公共数据集" target="_blank" rel="noopener noreferrer"><Database />公共数据集<ArrowUpRight /></a>
+        <a href={cloud.models} aria-label="打开公共模型" target="_blank" rel="noopener noreferrer"><Boxes />公共模型<ArrowUpRight /></a>
       </> : <p className="desk-note">公共库直达入口已关闭。可在 Nextcloud 网盘内浏览有权限的目录。</p>)}
-      {me?.subject.academic_role === 'student' && <a href={paperUrl(cloud, 'mine')} target="_blank" rel="noopener noreferrer"><FileText />我的论文<ArrowUpRight /></a>}
+      {cloud.mine && !cloud.review && <a href={cloud.mine} target="_blank" rel="noopener noreferrer"><FileText />我的论文<ArrowUpRight /></a>}
     </div>
   </section>
 }
@@ -190,7 +182,7 @@ function PendingSetup({ me }: { me: Me }) {
   const { username } = me.subject
   const failed = me.home.status === 'FAILED'
   const waiting = me.home.status === 'NOT_CONFIGURED'
-  const cloud = cloudDriveConfig()
+  const cloud = useCloudLinks()
   const title = waiting ? '等待管理员开通开发环境' : failed ? '个人盘准备失败' : '正在准备个人盘'
   return <section className="desk-panel desk-welcome">
     <div className="welcome-status" role="status">
@@ -204,7 +196,7 @@ function PendingSetup({ me }: { me: Me }) {
       <span>@{username}</span>
       <CopyButton value={username} label="复制账号" />
     </div>
-    {cloud.enabled && <a className="welcome-cloud" href={cloudFilesUrl(cloud)} target="_blank" rel="noopener noreferrer">
+    {cloud.enabled && <a className="welcome-cloud" href={cloud.files} target="_blank" rel="noopener noreferrer">
       <FolderOpen aria-hidden />打开 Nextcloud 网盘<ArrowUpRight aria-hidden />
     </a>}
   </section>
@@ -233,7 +225,7 @@ function TemporaryGrants({ me }: { me: Me }) {
   </section>
 }
 
-function Dashboard({ me, ready, teacher }: { me: Me; ready: boolean; teacher: boolean }) {
+function Dashboard({ me, ready, review }: { me: Me; ready: boolean; review: boolean }) {
   const { subject, usage, pools } = me
   const query = useOverviewRequests(me)
   const mine = query.data?.mine ?? []
@@ -244,7 +236,7 @@ function Dashboard({ me, ready, teacher }: { me: Me; ready: boolean; teacher: bo
       <OverviewRequests admin={subject.is_admin} query={query} />
       <Work />
       <OverviewCompute me={me} awaitingApproval={pendingTraining} />
-      {teacher && cloudDriveConfig().enabled && <AcademicDesk me={me} />}
+      {review && <AcademicDesk />}
       <Files />
     </div>
     <div className="desk-col">
@@ -264,6 +256,7 @@ function Dashboard({ me, ready, teacher }: { me: Me; ready: boolean; teacher: bo
 
 export function OverviewPage() {
   const { me } = usePortal()
+  const cloud = useCloudLinks()
   useVisibleMeRefresh()
   if (!me) return null
   const { subject, usage, home, pools } = me
@@ -274,7 +267,7 @@ export function OverviewPage() {
   if (teacher && awaitingFirstHome(me) && home.status === 'NOT_CONFIGURED') {
     return <div className="desk teacher-desk">
       <PageHeader title="导师工作台" />
-      <AcademicDesk me={me} files />
+      <AcademicDesk files />
     </div>
   }
   if (awaitingFirstHome(me)) {
@@ -283,7 +276,7 @@ export function OverviewPage() {
         <button type="button" className="btn btn-secondary" onClick={refreshPortalData}><RefreshCw />刷新状态</button>
       } />
       <PendingSetup me={me} />
-      {subject.academic_role && cloudDriveConfig().enabled && <AcademicDesk me={me} />}
+      {cloud.papers && <AcademicDesk />}
     </div>
   }
   return <div className="desk">
@@ -294,6 +287,6 @@ export function OverviewPage() {
     {!active ? <Alert tone="danger" title={copy.overview.suspendedTitle}>{copy.overview.suspendedBody}</Alert> : null}
     {!ready ? <HomeCard home={home} limitBytes={usage.limits.home_bytes} isAdmin={subject.is_admin} /> :
       closed && active ? <Alert tone="warning">{closed}</Alert> : null}
-    {active && <Dashboard me={me} ready={ready} teacher={teacher} />}
+    {active && <Dashboard me={me} ready={ready} review={!!cloud.review} />}
   </div>
 }

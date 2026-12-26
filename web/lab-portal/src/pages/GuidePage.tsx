@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ChevronDown, Download, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
+import { ChevronDown, ClipboardCheck, Download, FileText, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { CopyButton } from '../components/CopyButton'
 import { ResourceDownload } from '../components/ResourceDownload'
 import { PageHeader } from '../components/ui'
-import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl } from '../lib/cloudDrive'
-import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
+import { useCloudLinks } from '../portal/useCloudLinks'
+import { usePortal } from '../portal/PortalProvider'
+import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { linear as exampleScript } from '../examples'
@@ -59,24 +60,51 @@ function TrainingGuide({ projectUrl }: { projectUrl?: string }) {
   </>
 }
 
+function PaperGuide({ primary = false }: { primary?: boolean }) {
+  const cloud = useCloudLinks()
+  return <>
+    {cloud.review && <Question title="审核学生论文" icon={ClipboardCheck} initial={primary}>
+      <p>打开<a href={cloud.review} target="_blank" rel="noopener noreferrer">待我审核</a>，核对论文、数据、代码和缺项说明。</p>
+      <p>需补交时写明原因并退回。审核通过后材料只读，系统会自动归档。</p>
+      <p>在<a href={cloud.students} target="_blank" rel="noopener noreferrer">我的学生</a>查看师生绑定。</p>
+    </Question>}
+    {cloud.mine && <Question title="提交论文材料" icon={FileText} initial={primary && !cloud.review}>
+      <p>在<a href={cloud.mine} target="_blank" rel="noopener noreferrer">我的论文</a>新建论文，保存草稿后添加文件或从网盘导入。</p>
+      <p>确认导师和材料后提交审核。导师作出决定前，可点“撤回并编辑”继续修改。</p>
+    </Question>}
+  </>
+}
+
 export function GuidePage() {
-  const cloud = cloudDriveConfig()
-  const { access } = useStorageAccess()
+  const { me } = usePortal()
   const training = useTrainingAccess()
+  const cloud = useCloudLinks(training.exchange)
+  const { access } = useStorageAccess()
   const [search] = useSearchParams()
   const showTraining = training.enabled && search.get('topic') === 'training'
   const showDownload = search.get('topic') === 'download'
-  const projectUrl = cloud.enabled && hasProjectViews(access, !!training.exchange)
-    ? personalFolderUrl(cloud, 'projects') : undefined
+  if (!me) return null
+  if (awaitingFirstHome(me) || me.subject.status !== 'active') {
+    return <div className="desk help">
+      <PageHeader title="使用指南" actions={<Link className="btn btn-secondary" to="/">返回总览</Link>} />
+      <section aria-label="常用操作" className="desk-panel">
+        <PaperGuide primary />
+        {cloud.files ? <Question title="查看个人文件" icon={FolderOpen} initial={!cloud.papers}>
+          <p>在<a href={cloud.files} target="_blank" rel="noopener noreferrer">我的文件</a>上传和下载个人文档。{cloud.mine && "论文材料请在论文归档中另行提交。"}</p>
+        </Question> : <p>网盘入口暂时关闭。</p>}
+      </section>
+    </div>
+  }
+  const canCreate = !cpuCreationBlocker(me, me.pools.find(pool => pool.id === 'cpu'))
   const tutorial = training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
     {training.linear && <Link className="btn btn-small btn-primary" to="/training/new?example=linear">直接试用示例</Link>}
-    <TrainingGuide projectUrl={projectUrl} />
+    <TrainingGuide projectUrl={cloud.projects} />
   </Question>
   const download = <Question title="下载代码和模型" icon={Download} initial={showDownload}>
     <ResourceDownload />
   </Question>
   return <div className="desk help">
-    <PageHeader title="使用指南" actions={!showTraining &&
+    <PageHeader title="使用指南" actions={canCreate && !showTraining &&
       <Link className="btn btn-primary" to="/workspaces/new?pool=cpu">创建工作区</Link>} />
     <section aria-label="常用操作" className="desk-panel">
       {showTraining && tutorial}
@@ -97,21 +125,23 @@ export function GuidePage() {
       </Question>
       {!showDownload && download}
       <Question title="在网盘和工作区之间传文件" icon={FolderOpen}>
-        {hasProjectViews(access) && personalFolderUrl(cloud, 'projects') ? <>
-          <p><a href={personalFolderUrl(cloud, 'projects')} target="_blank" rel="noopener noreferrer">我的项目</a>对应工作区的 <code>~/projects</code>。在任一处更新代码，另一处刷新后就能看到。改名或删除请在工作区操作。</p>
+        {cloud.projects ? <>
+          <p><a href={cloud.projects} target="_blank" rel="noopener noreferrer">我的项目</a>对应工作区的 <code>~/projects</code>。在任一处更新代码，另一处刷新后就能看到。改名或删除请在工作区操作。</p>
           <p>任务结束后，在任务详情点“在网盘查看结果”即可下载模型。也可以按任务编号浏览
-            <a href={personalFolderUrl(cloud, 'results')} target="_blank" rel="noopener noreferrer">训练结果</a>。</p>
+            <a href={cloud.results} target="_blank" rel="noopener noreferrer">训练结果</a>。</p>
         </> : <p>代码、训练输出和依赖都保存在工作区个人盘 <code>~</code> 下。</p>}
-        {cloud.enabled && hasCloudExchange(access) && <p>把文件拖进网盘的
-          <a href={cloudFilesUrl(cloud,true)} target="_blank" rel="noopener noreferrer">我的实验文件</a>，
+        {cloud.exchange && <p>把文件拖进网盘的
+          <a href={cloud.exchange} target="_blank" rel="noopener noreferrer">我的实验文件</a>，
           在工作区打开 <code>/exchange</code>。在这个目录保存的文件也会出现在网盘。</p>}
-        {cloud.enabled && cloud.libraryEnabled && <p>要给全组共享数据集或模型，在对应页面点“上传资料”。同名文件不会被覆盖。
+        {cloud.datasets && cloud.models && <p>要给全组共享数据集或模型，在对应页面点“上传资料”。同名文件不会被覆盖。
           {access?.datasets && <>工作区可从 <code>/datasets</code> 读取数据集。</>}
           {access?.models && <>模型保存在 <code>/models</code>。</>}</p>}
       </Question>
+      <PaperGuide />
       {!showTraining && tutorial}
       {training.enabled && training.launchers?.includes('torchrun') && <Question title="用两张显卡训练" icon={Gpu}>
-        <p>可直接从网盘提交。把示例放进一个空文件夹，<Link to="/training/new">新建 GPU 任务</Link>时选择该文件夹。</p>
+        <p>把示例放进{cloud.projects ? <a href={cloud.projects} target="_blank" rel="noopener noreferrer">我的项目</a> : '个人盘'}的空文件夹，
+          <Link to="/training/new">新建 GPU 任务</Link>时填入该文件夹路径。</p>
         <DDPDownload />
         <ol>
           <li>运行命令填 <code>train_ddp.py</code>，显卡数量选 2 张。</li>

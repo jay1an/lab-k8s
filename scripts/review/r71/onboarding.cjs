@@ -113,6 +113,14 @@ async function verify(browser, width, scheme) {
         assert.equal(url.searchParams.get('redirectUrl'), '/apps/lab_papers/?view=' + view)
       }
       await inspect(office, 'teacher-' + scheme)
+      await office.goto(origin + '/lab/guide')
+      const guide = office.getByRole('main')
+      await guide.getByRole('link', { name: '待我审核' }).waitFor()
+      assert.equal(await guide.getByRole('link', { name: '我的学生' }).count(), 1)
+      assert.equal(await guide.getByRole('link', { name: '我的论文' }).count(), 0)
+      assert.equal(await guide.locator('a[href*="workspaces"]').count(), 0)
+      assert.doesNotMatch(await guide.innerText(), /工作区|安装依赖|提交论文材料/)
+      await inspect(office, 'teacher-guide-' + scheme)
       assert.deepEqual(teacher.errors, [])
     } finally {
       await office.context().close()
