@@ -81,6 +81,7 @@ function AppRoutes() {
     }
   }, [me, location.pathname, location.search])
 
+  if (logoutState.status === 'pending') return <LoadingPage label={copy.app.loggingOut} />
   if (logoutState.status === 'error') {
     return <LogoutErrorPage stage={logoutState.stage} message={logoutState.message} onRetry={startLogout} />
   }
@@ -115,7 +116,7 @@ function AppRoutes() {
           <PageHeader title={copy.app.name} />
           <ErrorState error={error} onRetry={reload} />
           {error instanceof ApiError && error.status === 409 && !IS_IDENTITY &&
-            <button className="btn btn-ghost" type="button" disabled={logoutState.status === 'pending'}
+            <button className="btn btn-ghost" type="button"
               onClick={startLogout}>退出登录</button>}
         </div>
       </div>

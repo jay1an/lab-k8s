@@ -13,6 +13,7 @@ vi.mock("../api", () => ({
   clearPreviewMode: vi.fn(),
 }));
 
+import { PORTAL_REFRESH_EVENT, refreshPortalData } from "../lib/refresh";
 import { PortalProvider, usePortal } from "../portal/PortalProvider";
 import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
 
@@ -150,6 +151,36 @@ describe("学生开通期间只更新本人状态", () => {
     expect(screen.getByTestId("status")).toHaveTextContent("READY");
   });
 
+  it("磁盘就绪时通知其他组件一次，避免重复获取刚读到的身份", async () => {
+    const refresh = vi.fn();
+    window.addEventListener(PORTAL_REFRESH_EVENT, refresh);
+    try {
+      state.getMe.mockResolvedValueOnce(session("PROVISIONING")).mockResolvedValue(session("READY"));
+      render(<PortalProvider><Probe /></PortalProvider>);
+      await advance(0);
+      await advance(5_000);
+      expect(screen.getByTestId("status")).toHaveTextContent("READY");
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(state.getMe).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener(PORTAL_REFRESH_EVENT, refresh);
+    }
+  });
+
+  it("写入后的刷新未返回时，准备进度轮询不会抢先覆盖", async () => {
+    let finish!: (value: ReturnType<typeof session>) => void;
+    const pending = new Promise<ReturnType<typeof session>>(resolve => { finish = resolve; });
+    state.getMe.mockResolvedValueOnce(session("PROVISIONING")).mockReturnValueOnce(pending)
+      .mockResolvedValue(session("PROVISIONING"));
+    render(<PortalProvider><Probe /></PortalProvider>);
+    await advance(0);
+    await act(async () => refreshPortalData());
+    await advance(5_000);
+    expect(state.getMe).toHaveBeenCalledTimes(2);
+    await act(async () => finish(session("READY")));
+    expect(screen.getByTestId("status")).toHaveTextContent("READY");
+  });
+
   it("切换账号后不把旧页面更新为新账号的就绪状态", async () => {
     const other = session("READY");
     other.subject.coder_user_id = "other";
@@ -158,7 +189,7 @@ describe("学生开通期间只更新本人状态", () => {
     await advance(0);
     await advance(5_000);
     expect(screen.queryByText("READY")).toBeNull();
-    expect(state.setCsrfToken).toHaveBeenCalledTimes(1);
+    expect(state.setCsrfToken.mock.calls).toEqual([["csrf"], [""]]);
     await advance(120_000);
     expect(state.getMe).toHaveBeenCalledTimes(2);
   });

@@ -107,10 +107,10 @@ function staticConfig(): IdentityRuntimeConfig | null {
   )
 }
 
-export async function loadIdentityRuntimeConfig(): Promise<IdentityRuntimeConfig> {
+export async function loadIdentityRuntimeConfig(signal?: AbortSignal): Promise<IdentityRuntimeConfig> {
   let response: Response
   try {
-    response = await fetch('/lab/identity-config.json', { credentials: 'same-origin', cache: 'no-store' })
+    response = await fetch('/lab/identity-config.json', { credentials: 'same-origin', cache: 'no-store', signal })
   } catch {
     throw new LogoutError('config', '无法读取身份服务退出配置')
   }

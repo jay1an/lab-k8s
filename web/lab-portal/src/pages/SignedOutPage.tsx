@@ -32,7 +32,11 @@ export function SignedOutPage() {
   const status = (error as { status?: number } | null)?.status
   const unauthenticated = Boolean(sessionExpired || status === 401)
   const unknown = !loading && !me && !unauthenticated
-  const confirmed = Boolean(returnedState && expectedState && returnedState === expectedState)
+  const confirmed =
+    !loading &&
+    !me &&
+    unauthenticated &&
+    Boolean(returnedState && expectedState && returnedState === expectedState)
 
   useEffect(() => {
     if (!confirmed) return
@@ -56,7 +60,11 @@ export function SignedOutPage() {
   if (unknown) {
     return (
       <div className="standalone">
-        {env?.mode === 'fixture' ? <div className="preview-banner" role="status">演示模式：合成数据，未连接后台</div> : null}
+        {env?.mode === 'fixture' ? (
+          <div className="preview-banner" role="status">
+            演示模式：合成数据，未连接后台
+          </div>
+        ) : null}
         {banner}
         <div className="standalone-card">
           <h1>{copy.app.signedOutUnknownTitle}</h1>
@@ -78,7 +86,11 @@ export function SignedOutPage() {
   if (me) {
     return (
       <div className="standalone">
-        {env?.mode === 'fixture' ? <div className="preview-banner" role="status">演示模式：合成数据，未连接后台</div> : null}
+        {env?.mode === 'fixture' ? (
+          <div className="preview-banner" role="status">
+            演示模式：合成数据，未连接后台
+          </div>
+        ) : null}
         {banner}
         <div className="standalone-card">
           <h1>{copy.app.signedOutActiveTitle}</h1>

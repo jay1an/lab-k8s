@@ -40,6 +40,18 @@ describe('退出页只依据当前实际会话状态', () => {
     expect(screen.queryByText('已退出登录')).not.toBeInTheDocument()
   })
 
+  it.each(['loading', 'still logged in', 'offline'])('身份确认前保留本次退出标记 %s', (mode) => {
+    sessionStorage.setItem('lab-portal.logout', 'pending')
+    sessionStorage.setItem('lab-portal.logout.state', 'state-1')
+    if (mode === 'loading') portal.value.loading = true
+    if (mode === 'still logged in') portal.value.me = { subject: { username: 'member' } }
+    if (mode === 'offline') portal.value.error = { status: 503 }
+    renderSignedOut('?state=state-1')
+    expect(sessionStorage.getItem('lab-portal.logout')).toBe('pending')
+    expect(sessionStorage.getItem('lab-portal.logout.state')).toBe('state-1')
+    expect(screen.queryByText('已退出登录')).not.toBeInTheDocument()
+  })
+
   it('确认 401 且本次回跳 state 匹配才显示已退出', () => {
     sessionStorage.setItem('lab-portal.logout', 'pending')
     sessionStorage.setItem('lab-portal.logout.state', 'state-1')
