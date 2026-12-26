@@ -159,26 +159,12 @@ func (s *Server) handleReportHomeBackup(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid backup id"))
 		return
 	}
-	var b struct {
-		OwnerID          uuid.UUID  `json:"owner_id"`
-		Status           string     `json:"status"`
-		Generation       string     `json:"generation"`
-		ConsistencyMode  string     `json:"consistency_mode"`
-		SourceSnapshotAt *time.Time `json:"source_snapshot_at"`
-		CompletedAt      *time.Time `json:"completed_at"`
-		Files            int64      `json:"files"`
-		Bytes            int64      `json:"bytes"`
-		ErrorCode        string     `json:"error_code"`
-		ErrorMessage     string     `json:"error_message"`
-		Attempt          int        `json:"attempt"`
-		LeaseID          uuid.UUID  `json:"lease_id"`
-		WorkerID         string     `json:"worker_id"`
-	}
+	var b store.HomeBackupReport
 	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	x, err := s.Store.ReportHomeBackup(r.Context(), bid, b.OwnerID, b.Status, b.Generation, b.ConsistencyMode, b.SourceSnapshotAt, b.CompletedAt, b.Files, b.Bytes, b.ErrorCode, b.ErrorMessage, b.Attempt, b.LeaseID, b.WorkerID, s.now())
+	x, err := s.Store.ReportHomeBackup(r.Context(), bid, b, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return
