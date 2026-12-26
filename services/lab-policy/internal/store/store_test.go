@@ -21,6 +21,23 @@ func newStore(t *testing.T) *store.PG {
 	return testdb.Open(t)
 }
 
+// Exercise bulk reads with all other connections occupied. The reader
+// uses the same isolated schema, without rerunning migrations.
+func singleConnection(t *testing.T, st *store.PG) *store.PG {
+	t.Helper()
+	dsn := st.Pool().Config().ConnString()
+	sep := " "
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		sep = "&"
+	} // testdb adds search_path
+	reader, err := store.OpenReadOnly(t.Context(), dsn+sep+"pool_max_conns=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reader.Close)
+	return reader
+}
+
 func seedPools(t *testing.T, st *store.PG) (cpuTpl, gpuTpl, premiumTpl uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()

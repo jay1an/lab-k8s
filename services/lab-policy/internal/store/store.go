@@ -317,12 +317,16 @@ const grantColumns = `id, subject_id, request_id, pool_id, max_cpu, max_memory, 
     workspace_id, valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at,
     gpu_scope, run_seconds, dispatched_at, ` + runDeadline
 
-func scanGrant(row pgx.Row) (model.Grant, error) {
-	var g model.Grant
-	err := row.Scan(&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores,
+func grantFields(g *model.Grant) []any {
+	return []any{&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores,
 		&g.MaxSpec.MemoryBytes, &g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes,
 		&g.MaxUses, &g.MaxConcurrent, &g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil,
-		&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt, &g.GPUScope, &g.RunSeconds, &g.DispatchedAt, &g.RunDeadline)
+		&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt, &g.GPUScope, &g.RunSeconds, &g.DispatchedAt, &g.RunDeadline}
+}
+
+func scanGrant(row pgx.Row) (model.Grant, error) {
+	var g model.Grant
+	err := row.Scan(grantFields(&g)...)
 	g.GPUTier = model.GPUTierForPool(g.Pool)
 	return g, err
 }

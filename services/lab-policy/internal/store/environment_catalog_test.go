@@ -2,7 +2,6 @@ package store_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -36,16 +35,7 @@ func TestEnvironmentCatalogWithOneConnection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dsn := st.Pool().Config().ConnString()
-	sep := " "
-	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
-		sep = "&"
-	} // testdb adds search_path
-	reader, err := store.OpenReadOnly(ctx, dsn+sep+"pool_max_conns=1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
+	reader := singleConnection(t, st)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	before := reader.Pool().Stat().AcquireCount()
