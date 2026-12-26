@@ -26,19 +26,49 @@ type ServiceJob struct {
 	Enrolled    bool         `json:"enrolled"`
 }
 
+// A consumer takes at most twelve leases per run. Give an already-frozen
+// account its closing pass before starting more work. For all other due
+// requests use a bounded head start: an old wait for first login eventually
+// outranks new arrivals. This affects order only, never the retry/lease gates.
+const studentClaimOrder = `(p.stage='retiring') DESC,
+    p.next_check - CASE
+        WHEN p.retirement IN ('retiring','checking') THEN interval '8 minutes'
+        WHEN p.stage='queued' THEN interval '3 minutes'
+        WHEN p.stage IN ('disk','retry') THEN interval '90 seconds'
+        ELSE interval '0'
+    END, p.next_check, p.id`
+
+// Do not combine the cohort scan with optional id/username predicates.
+// Once prepared, a generic plan can estimate a full intake as one student
+// and repeatedly scan all registrations. Targeted runs use unique keys.
+const claimableStudents = `SELECT ` + serviceColumns + ` FROM student_services p
+    WHERE p.stage NOT IN ('ready','blocked','graduated') AND ` + studentPredicate + `
+    AND (p.leased_until IS NULL OR p.leased_until<=now())`
+
+const dueStudents = claimableStudents + ` AND p.next_check<=now()
+    AND NOT (p.stage='portal' AND p.owner_id IS NULL)`
+const nextStudent = dueStudents + ` ORDER BY ` + studentClaimOrder + ` LIMIT 1 FOR UPDATE OF p SKIP LOCKED`
+
+func pickStudent(ctx context.Context, tx pgx.Tx, id *uuid.UUID, pilot string) pgx.Row {
+	const lock = ` FOR UPDATE OF p SKIP LOCKED`
+	switch {
+	case id != nil:
+		// An explicit retry can run before the next poll, never before lease expiry.
+		return tx.QueryRow(ctx, claimableStudents+` AND p.id=$1 AND ($2='' OR p.username=$2)`+lock, id, pilot)
+	case pilot != "":
+		return tx.QueryRow(ctx, dueStudents+` AND p.username=$1`+lock, pilot)
+	default:
+		return tx.QueryRow(ctx, nextStudent)
+	}
+}
+
 func (s *PG) ClaimStudent(ctx context.Context, id *uuid.UUID, pilot string) (*ServiceJob, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	p, err := scanServices(tx.QueryRow(ctx, `SELECT `+serviceColumns+` FROM student_services p
-        WHERE p.stage NOT IN ('ready','blocked','graduated') AND `+studentPredicate+`
-        AND (p.leased_until IS NULL OR p.leased_until<=now())
-        AND NOT (p.stage='portal' AND p.owner_id IS NULL AND $1::uuid IS NULL)
-        AND (p.next_check<=now() OR p.id=$1) AND ($1::uuid IS NULL OR p.id=$1)
-        AND ($2='' OR p.username=$2)
-        ORDER BY p.next_check,p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED`, id, pilot))
+	p, err := scanServices(pickStudent(ctx, tx, id, pilot))
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
