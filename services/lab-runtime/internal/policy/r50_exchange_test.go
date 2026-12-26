@@ -71,9 +71,8 @@ func TestR50ExchangeDuplicatesAndHomeIdentity(t *testing.T) {
 	bad := exchangeUser()
 	bad.UserID = "00000000-0000-4000-8000-000000000002"
 	bad.Namespace = NamespaceFor(bad.UserID)
-	s := DesiredState{APIVersion: APIVersion, Kind: KindWant, Version: 1, Revision: 1, Users: []User{u, bad}}
-	s.Provisioner.Namespace, s.Provisioner.ServiceAccount = "lab", "coder"
-	s.Coder.Namespace, s.Coder.ServicePort = "lab", 1
+	s := sampleState()
+	s.Users = []User{u, bad}
 	if err := s.Validate(); err == nil {
 		t.Fatal("duplicate exchange accepted")
 	}

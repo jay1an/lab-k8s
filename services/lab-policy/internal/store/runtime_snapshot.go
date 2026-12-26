@@ -40,7 +40,10 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	ds := &DesiredState{Users: make([]DesiredStateUser, 0, len(r.owners))}
+	// A fresh installation has no ledger rows yet. Runtime expects a
+	// positive revision even for an explicitly empty roster. The first
+	// ledger revision is 1 and a repeat at that revision is valid.
+	ds := &DesiredState{Revision: 1, Users: make([]DesiredStateUser, 0, len(r.owners))}
 	for _, id := range r.owners {
 		a := r.members[id]
 		ds.Users = append(ds.Users, a.projection())

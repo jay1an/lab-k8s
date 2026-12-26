@@ -14,7 +14,7 @@ import (
 const testUser = "11111111-1111-4111-8111-111111111111"
 
 func sampleState() DesiredState {
-	return DesiredState{
+	state := DesiredState{
 		APIVersion: "lab.internal/v1", Kind: "DesiredState", Version: 1,
 		GeneratedAt: time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC), Revision: 7,
 		Users: []User{{
@@ -27,14 +27,15 @@ func sampleState() DesiredState {
 			Revision:   4,
 		}},
 	}
-}
-
-func TestDesiredStateDecodesFrozenShape(t *testing.T) {
-	state := sampleState()
 	state.Provisioner.Namespace = "lab-coder-official"
 	state.Provisioner.ServiceAccount = "coder"
 	state.Coder.Namespace = "lab-coder-official"
 	state.Coder.ServicePort = 18443
+	return state
+}
+
+func TestDesiredStateDecodesFrozenShape(t *testing.T) {
+	state := sampleState()
 	raw, err := json.Marshal(state)
 	if err != nil {
 		t.Fatal(err)
@@ -55,14 +56,6 @@ func TestDesiredStateDecodesFrozenShape(t *testing.T) {
 }
 
 func TestValidateRejectsContractViolations(t *testing.T) {
-	base := func() DesiredState {
-		s := sampleState()
-		s.Provisioner.Namespace = "lab-coder-official"
-		s.Provisioner.ServiceAccount = "coder"
-		s.Coder.Namespace = "lab-coder-official"
-		s.Coder.ServicePort = 18443
-		return s
-	}
 	cases := map[string]func(*DesiredState){
 		"wrong api version":   func(s *DesiredState) { s.APIVersion = "v0" },
 		"zero revision":       func(s *DesiredState) { s.Revision = 0 },
@@ -75,7 +68,7 @@ func TestValidateRejectsContractViolations(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			state := base()
+			state := sampleState()
 			mutate(&state)
 			if err := state.Validate(); err == nil {
 				t.Fatal("expected validation to fail")

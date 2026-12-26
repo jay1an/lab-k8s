@@ -19,7 +19,7 @@ func TestRuntimeSnapshotWithOneConnection(t *testing.T) {
 	reader := singleConnection(t, st)
 	ctx := t.Context()
 	empty, err := reader.DesiredStateSnapshot(ctx)
-	if err != nil || empty.Users == nil || len(empty.Users) != 0 {
+	if err != nil || empty.Revision <= 0 || empty.Users == nil || len(empty.Users) != 0 {
 		t.Fatalf("empty roster: %+v, %v", empty, err)
 	}
 	users := make(map[uuid.UUID]uuid.UUID)

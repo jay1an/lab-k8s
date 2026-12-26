@@ -15,12 +15,15 @@ import (
 func TestPublicClaimsFromPolicyJSONToQuota(t *testing.T) {
 	body := map[string]any{
 		"api_version": "lab.internal/v1", "kind": "DesiredState", "version": 1, "revision": 4,
+		"generated_at": "2026-11-14T00:00:00Z",
+		"provisioner":  map[string]any{"namespace": "lab-coder-official", "service_account": "coder"},
+		"coder":        map[string]any{"namespace": "lab-coder-official", "service_port": 18443},
 		"users": []any{map[string]any{
 			"user_id": testUser, "username": "alice", "status": "active", "tier": "basic",
 			"namespace": testNS, "owner_label": testUser, "revision": 1,
 			"quota": map[string]any{"cpu_millicores": 1000, "memory_bytes": 1 << 30,
 				"home_storage_bytes": 1 << 30, "pods": 1},
-			"home":                 map[string]any{"claim": "home-x", "ready": true},
+			"home":                 map[string]any{"claim": policy.HomeClaimFor(testUser), "ready": true},
 			"public_volume_claims": []string{"models", "datasets"},
 		}},
 	}

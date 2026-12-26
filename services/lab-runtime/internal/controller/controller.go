@@ -152,9 +152,6 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 	if err != nil {
 		return nil, fmt.Errorf("fetch desired state: %w", err)
 	}
-	if err := state.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid desired state: %w", err)
-	}
 
 	prev, err := c.loadState(ctx)
 	if err != nil {
@@ -362,7 +359,7 @@ func (c *Controller) Ready(ctx context.Context) error {
 	if _, err := c.Client.ServerVersion(ctx); err != nil {
 		return fmt.Errorf("kubernetes api: %w", err)
 	}
-	if _, err := c.Policy.DesiredState(ctx, 0); err != nil {
+	if err := c.Policy.Ready(ctx); err != nil {
 		return fmt.Errorf("policy service: %w", err)
 	}
 	return nil
