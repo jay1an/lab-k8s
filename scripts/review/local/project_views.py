@@ -24,6 +24,45 @@ SID = '2' * 32
 DNS = 'exchange-dav-' + SID + '.coder-u-11111111-2222-3333-4444-555555555555.svc'
 RESOLVE = DNS + ':8443:127.0.0.1'
 RUN = 'aaaaaaaa-1111-4222-a333-444444444444'
+ISSUE = runpy.run_path(str(CONTROL.parents[1] / 'dav_tls.py'))['issue']
+
+
+def verify_rotation(app, original, personal):
+    """Switch, repeat, reject stale state, and restore without reading credentials."""
+    host = 'https://' + DNS + ':8443/student'
+    if not personal:
+        ca = app.root / ('exchange-' + SID + '.crt')
+        ca.write_text(original)
+        app.occ('security:certificates:import', str(ca))
+        app.occ('lab_exchange_dav:allow', '--user=student', '--host-url=' + host, '--root=/' + SID)
+
+    def renew(previous, following, ok=True):
+        test = subprocess.run(
+            [*app.php, CONTROL.parents[1] / 'dav_authority.php'],
+            cwd=app.web,
+            env=app.env,
+            text=True,
+            input=json.dumps([DNS, personal, previous, following]),
+            capture_output=True,
+            timeout=35,
+        )
+        if (test.returncode == 0 and test.stdout.strip() == 'ok') != ok:
+            raise RuntimeError(
+                f'certificate change personal={personal} expected={ok} exit={test.returncode}'
+            )
+
+    namespace = DNS.split('.')[1]
+    fresh, stale = [ISSUE(SID, namespace)['ca.pem'].decode() for _ in range(2)]
+    renew(original, original)
+    renew(original, ISSUE('4' * 32, namespace)['ca.pem'].decode(), False)
+    renew(original, fresh)
+    renew(original, fresh)
+    renew(original, stale, False)
+    renew(fresh, original)
+    renew(original, original)
+    if not personal:
+        app.occ('lab_exchange_dav:revoke', '--user=student', '--host-url=' + host, '--root=/' + SID)
+    print(f'PASS Nextcloud CA renewal, retry, mismatch and rollback personal={personal}', flush=True)
 
 
 @contextmanager
@@ -31,9 +70,11 @@ def backend(app, secret):
     with tempfile.TemporaryDirectory(prefix='project-dav-') as path:
         root = Path(path)
         binary = root / 'fixture'
-        tools = runpy.run_path(str(DAV / 'tests/support.py'))
-        ca, _, _ = tools['make_certs'](root, dns_names=[DNS])
-        tls = ssl.create_default_context(cafile=str(ca))
+        identity = ISSUE(SID, DNS.split('.')[1])
+        ca = identity['ca.pem'].decode()
+        (root / 'server.crt').write_bytes(identity['tls.crt'])
+        (root / 'server.key').write_bytes(identity['tls.key'])
+        tls = ssl.create_default_context(cadata=ca)
         subprocess.run(
             ['go', 'build', '-o', binary, './tests/projectserver'],
             cwd=DAV,
@@ -65,7 +106,7 @@ def backend(app, secret):
                     time.sleep(0.05)
             else:
                 raise RuntimeError('project fixture timed out')
-            yield home, ca.read_text()
+            yield home, ca
         finally:
             service.terminate()
             service.wait(timeout=10)
@@ -164,6 +205,7 @@ def verify_views(app):
         encrypted(False)
         dav('DELETE', '我的项目', (204,))
         control('enable', 'enabled')
+        verify_rotation(app, ca, True)
         encrypted(True)
         control('refresh', 'active')
         control('enable', 'active')
@@ -198,6 +240,7 @@ def verify_views(app):
         encrypted(False)
         dav('GET', '我的项目/train.py', (404,))
         dav('GET', path, (404,))
+        verify_rotation(app, ca, False)
         if result.read_bytes() != b'training-output' or project.read_bytes() != code:
             raise RuntimeError('grant removal affected files')
         print(

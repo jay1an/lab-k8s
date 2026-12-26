@@ -53,14 +53,33 @@ final class ProjectCredential {
 		}
 		$current = $this->read($scope);
 		if ($current === null) {
-			$this->config->setValueString(self::APP, $this->key($scope),
-				json_encode(['scope' => $scope, 'password' => $password, 'ca' => $ca], JSON_THROW_ON_ERROR),
-				lazy: true, sensitive: true);
+			$this->store($scope, $password, $ca);
 			$current = $this->read($scope);
 		}
 		if ($current === null || $current['ca'] !== $ca || !hash_equals($current['password'], $password)) {
 			throw new \RuntimeException('Project credential changed');
 		}
+	}
+
+	/** The operator serializes renewal with mount changes. Keep the same credential. */
+	public function renew(array $scope, string $previous, string $next): void {
+		$current = $this->read($scope);
+		if ($current === null || !in_array($current['ca'], [$previous, $next], true) || !$this->validCA($next)) {
+			throw new \RuntimeException('Unexpected project certificate');
+		}
+		if ($current['ca'] !== $next) {
+			$this->store($scope, $current['password'], $next);
+			$verified = $this->read($scope);
+			if ($verified === null || $verified['ca'] !== $next || !hash_equals($verified['password'], $current['password'])) {
+				throw new \RuntimeException('Project certificate was not renewed');
+			}
+		}
+	}
+
+	private function store(array $scope, #[\SensitiveParameter] string $password, string $ca): void {
+		$this->config->setValueString(self::APP, $this->key($scope),
+			json_encode(['scope' => $scope, 'password' => $password, 'ca' => $ca], JSON_THROW_ON_ERROR),
+			lazy: true, sensitive: true);
 	}
 
 	public function remove(array $scope): void {

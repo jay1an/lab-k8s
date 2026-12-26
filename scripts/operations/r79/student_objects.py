@@ -19,6 +19,18 @@ RESOURCE = {
 }
 
 
+def delete_checked(meta, group, resource, actor=()):
+    ns, name = meta['namespace'], meta['name']
+    path = f'/{group}/namespaces/{ns}/{resource}/{name}'
+    body = dict(
+        kind='DeleteOptions',
+        apiVersion='v1',
+        propagationPolicy='Background',
+        preconditions=dict(uid=uid(meta['uid']), resourceVersion=meta['resourceVersion']),
+    )
+    kube(*actor, 'delete', '--raw=' + path, '-f', '-', data=json.dumps(body).encode())
+
+
 def verify(live, wanted):
     kind = wanted['kind']
     meta, target = live['metadata'], wanted['metadata']
@@ -119,14 +131,7 @@ class Delivery:
         meta = item['metadata']
         check(not expected_uid or meta['uid'] == expected_uid, 'changed')
         group, resource = RESOURCE[kind]
-        path = f'/{group}/namespaces/{ns}/{resource}/{name}'
-        body = dict(
-            kind='DeleteOptions',
-            apiVersion='v1',
-            propagationPolicy='Background',
-            preconditions=dict(uid=uid(meta['uid']), resourceVersion=meta['resourceVersion']),
-        )
-        kube(*actor, 'delete', '--raw=' + path, '-f', '-', data=json.dumps(body).encode())
+        delete_checked(meta, group, resource, actor)
 
     def roles(self):
         # Separate names avoid changing the role of a retained experiment disk.

@@ -42,6 +42,17 @@ def check(ok, issue='verification', *, retry=False):
         raise Guard(issue, retry=retry)
 
 
+def private(path, directory=False):
+    info = path.lstat()
+    check(
+        not path.is_symlink()
+        and info.st_uid == os.getuid()
+        and not info.st_mode & 0o077
+        and (path.is_dir() if directory else path.is_file() and info.st_nlink == 1),
+        'credentials',
+    )
+
+
 def uid(value):
     check(isinstance(value, str) and len(value) == 36, 'identity')
     try:

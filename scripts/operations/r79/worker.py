@@ -18,12 +18,18 @@ import student_disks as disks
 import student_identity as identity
 import student_training as training
 import student_projects as projects
+from dav_rotation import Rotation, dav
 
 
 def reconcile(job):
     task = job.task
     # No adoption of pre-portal accounts. Never select a target by login name.
     check(not task.get('legacy'), 'identity')
+    # A power loss can release the process lock during a certificate change.
+    # Leave that owner's mounts alone until the recorded identity is restored.
+    target = CONTROL / 'target'
+    if job.owner and dav.journal(target).exists():
+        check(Rotation.load(target).endpoint.namespace != job.ns, 'mount', retry=True)
     directory = identity.Directory()
     retirement = task.get('retirement')
     directory.check(job.sub, job.user, 'student', closing=retirement == 'retiring')

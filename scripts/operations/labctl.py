@@ -33,13 +33,16 @@ def versions():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=['doctor', 'access', 'control', 'traffic', 'versions'],
-                        help='doctor 在 01 上巡检，access 验证客户端入口，control 汇总控制面和 etcd 延迟，traffic 查看工作区流量，versions 打印目标版本')
+    parser.add_argument('mode', choices=['doctor', 'dav', 'access', 'control', 'traffic', 'versions'],
+                        help='doctor 在 01 上巡检，dav 从网盘核验证书，access 验证客户端入口，control 汇总控制面和 etcd 延迟，traffic 查看工作区流量，versions 打印目标版本')
     parser.add_argument('--json', action='store_true', help='输出便于比较的 JSON')
     parser.add_argument('--disk', action='store_true', help='仅在 01 将控制面慢同步时间与磁盘采样对照')
     args = parser.parse_args()
     if args.disk and args.mode != 'control':
         parser.error('--disk 只用于 control')
+    if args.mode == 'dav':
+        from lab_health.dav import verify_live
+        return output(list(verify_live()), args.json)
     if args.mode == 'traffic':
         from r75.traffic import report
         return report(args.json)

@@ -3,9 +3,7 @@
 import base64
 from dataclasses import dataclass
 import hashlib
-import ipaddress
 import json
-import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -13,8 +11,8 @@ import sys
 import tempfile
 import time
 
-from student_cloud import mapped
-from student_control import Guard, KUBE, LAB, OPS, ROOT, STATE, check, get, kube, uid
+from student_cloud import CLOUD, idle, mapped
+from student_control import Guard, KUBE, LAB, OPS, ROOT, STATE, check, get, kube, private, uid
 from student_disks import retained
 from student_identity import namespace
 from student_objects import Delivery
@@ -27,7 +25,6 @@ from exchange_ctl import service_network
 
 LAYOUT = json.loads((ROOT / dav_artifact.LAYOUTS / 'projects.json').read_bytes())
 OPTIONS = json.loads((SOURCE / 'examples/options.production.json').read_bytes())
-CLOUD = ['exec', '-i', '-n', 'lab-cloud', 'cloud-0', '-c', 'app', '--', 'php', '-r']
 CONFIG_PROPAGATION = 4
 PARTS = {'binding.json', 'password', 'ca.pem', 'tls.crt', 'tls.key'}
 
@@ -36,17 +33,6 @@ def bundle(ns):
     path = ROOT / 'target/project-dav'
     data = path.read_bytes() if path.is_file() else dav_artifact.build(LAYOUT['source'], ROOT)
     return dav_artifact.checked_bundle(ns, data, LAYOUT)
-
-
-def private(path, directory=False):
-    info = path.lstat()
-    check(
-        not path.is_symlink()
-        and info.st_uid == os.getuid()
-        and not info.st_mode & 0o077
-        and (path.is_dir() if directory else path.is_file() and info.st_nlink == 1),
-        'credentials',
-    )
 
 
 @dataclass(frozen=True)
@@ -211,7 +197,7 @@ class ProjectService(Delivery):
         return result.stdout.strip().decode()
 
     def running(self):
-        return get('pods', ns=self.ns, selector=LAB + 'storage-id=' + self.sid)['items']
+        return get('pods', ns=self.ns, selector='app=lab-exchange-dav,' + LAB + 'storage-id=' + self.sid)['items']
 
     def wait_ready(self):
         kube('-n', self.ns, 'rollout', 'status', 'deployment/' + self.name, '--timeout=90s', timeout=100)
@@ -234,11 +220,7 @@ class ProjectService(Delivery):
             check(self.matches_pod(pod) or pod['metadata'].get('deletionTimestamp'), 'changed')
             if pod['status'].get('podIP'):
                 addresses.append(pod['status']['podIP'])
-        if addresses:
-            check(all(ipaddress.ip_address(ip).version == 4 for ip in addresses))
-            program = (OPS / 'dav_connections.php').read_text().removeprefix('<?php')
-            count = kube(*CLOUD, program, data=json.dumps(addresses).encode())
-            check(count.strip() == b'0', 'mount', retry=True)
+        idle(addresses, kube)
 
     def publish(self, job):
         self.storage()

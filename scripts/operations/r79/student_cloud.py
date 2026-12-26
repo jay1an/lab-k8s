@@ -1,11 +1,23 @@
 """Account and advisor operations, separate from any document or file API."""
 
 import hashlib
+import ipaddress
 import json
 import subprocess
 
-from student_control import HERE, KUBE, check, uid
+from student_control import HERE, KUBE, OPS, check, uid
 from student_identity import links
+
+CLOUD = ['exec', '-i', '-n', 'lab-cloud', 'cloud-0', '-c', 'app', '--', 'php', '-r']
+
+
+def idle(addresses, call):
+    """Check the service and all backing IPs. No HTTP request or directory access."""
+    if addresses:
+        check(all(ipaddress.ip_address(ip).version == 4 for ip in addresses))
+        program = (OPS / 'dav_connections.php').read_text().removeprefix('<?php')
+        count = call(*CLOUD, program, data=json.dumps(addresses).encode())
+        check(count.strip() == b'0', 'mount', retry=True)
 
 
 def mapped(sub):

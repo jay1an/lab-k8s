@@ -10,6 +10,7 @@ from . import PORTAL, Result, age_seconds, check, observe
 from .storage import storage
 from .personal import personal
 from .gpu import telemetry
+from .dav import certificates
 from . import control
 
 SERVICES = {
@@ -219,5 +220,5 @@ def cluster(*, control_only=False, disk=False):
                                 ('routing', '内部服务', routes), ('deployment', '线上版本', releases),
                                 ('member_setup', '管理员建号配置', member_setup),
                                 ('gpu_telemetry', '显卡采集', telemetry), ('personal', '个人盘文件服务', personal),
-                                ('storage', '个人卷与备份', storage)]:
+                                ('dav_expiry', '个人网盘证书', certificates), ('storage', '个人卷与备份', storage)]:
         yield from observe(key, title, lambda: inspect(kube), '检查集群连通性、读取权限和资源格式')
