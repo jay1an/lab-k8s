@@ -41,6 +41,7 @@ R95_SOURCE = '29959482088a2c062cc460307afe404ba7a2093a'
 CLOUD_TARGET = R95_SOURCE
 CLOUD_APPS = {'portal_link': R87_SOURCE, 'lab_papers': CLOUD_TARGET, 'lab_exchange_dav': R87_SOURCE}
 R97_SOURCE = '14efe991fac19dd89059400479b5107680758ab4'
+R99_SOURCE = 'fa6201d7347a7e9332fc992a9d1f7715264d62b3'
 PORTAL_SERIES = 'r97'
 PORTAL_REVISION = R97_SOURCE
 PORTAL_DIGEST = 'manifest:5db42a76b1ebd3eb05afa6a37f8cf7a1062eff1abaa03592ef9f58264acf9901'
@@ -195,10 +196,14 @@ R90_API = Version('2ea483eaf1ce823452e70664e8d8bd985101a0c5',
 # activation flags or operator package require explicit compatibility checks.
 R91_API = Version('def6bde705dc899872b8dd95a78960e4864892ea',
                   'f20eeea21edaf5f970711ee4ceb9cc2fcd345b983418f8ca3cb5e52118a054f7')
-MAINTENANCE_RELEASES = (
+PRE_CATALOGUE_RELEASES = (
     ('r91', 'lab-policy', R91_API),
     ('r95', 'lab-policy', Version(R95_SOURCE, '796e381b002dd847ada189a1610f8585a89c82d6b7810f28f013c528c9b242b0')),
     ('r97', 'lab-policy', Version(R97_SOURCE, '94cfdbc18508d5a9b4442c5120f004a1b36db3f8ed7b0ed82a29d033882b1dc3')),
+)
+MAINTENANCE_RELEASES = PRE_CATALOGUE_RELEASES + (
+    ('r99a', 'lab-runtime', Version(R99_SOURCE, 'fa1ecb7649223f412f35b447409b3a8317ffb5c2ef81959840e65b7d9c9e7e3b')),
+    ('r99', 'lab-policy', Version(R99_SOURCE, '42394635017efd5acce59aeab67e22ba670b60657a3b1eeb01368fc9ab92f09c')),
 )
 COMPATIBLE_APIS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-policy')
 COMPATIBLE_CONTROLLERS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-runtime')
@@ -277,6 +282,17 @@ STATES = {
     'r90': State(R88_CONTROLLER, R90_API, True, True, True, web=True),
     'r90-web-off': State(R88_CONTROLLER, R90_API, True, True, True),
 }
+# Binaries through R97 declared the original T4 combination directly in Go.
+# Its signed-off JSON equivalent lives in the first catalogue release.
+STATIC_PROFILES = frozenset(
+    pin.source for state in STATES.values() for pin in (state.api, state.controller)
+) | frozenset(pin.source for _, _, pin in PRE_CATALOGUE_RELEASES)
+
+
+def training_source(pin):
+    return R99_SOURCE if pin.source in STATIC_PROFILES else pin.source
+
+
 STATES, MAINTENANCE_PATHS, CURRENT_STEP = maintenance_path(STATES, 'r90', MAINTENANCE_RELEASES)
 CURRENT = STATES[CURRENT_STEP]
 

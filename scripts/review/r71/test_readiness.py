@@ -3,7 +3,8 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations/r71'))
+OPS = Path(__file__).resolve().parents[2] / 'operations'
+sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness as check
 import versions
 

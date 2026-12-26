@@ -14,7 +14,7 @@ from .edge import PORTAL
 from .storage import receipt_check, storage
 from .students import delivery
 from .personal import personal
-from .gpu import telemetry
+from .gpu import inventory, telemetry
 from .dav import certificates
 from . import control
 
@@ -86,7 +86,7 @@ class Cluster:
 def nodes(items):
     table = {n['metadata']['name']: n for n in items}
     expected = {'lab-control-01', 'lab-control-02'} | readiness.COMPUTE
-    unhealthy, sched, cards = [], [], {}
+    unhealthy, sched = [], []
     for name in sorted(expected):
         row = table.get(name)
         if not row:
@@ -99,13 +99,9 @@ def nodes(items):
             unhealthy.append(name)
         if bool(row['spec'].get('unschedulable')) != (name == 'lab-control-02'):
             sched.append(name)
-        if name in readiness.COMPUTE:
-            cards[name] = int(row['status'].get('allocatable', {}).get('nvidia.com/gpu', 0))
-    yield check('nodes', '节点状态', not unhealthy, '4 台就绪，无资源压力', '请检查 ' + ', '.join(unhealthy))
+    yield check('nodes', '节点状态', not unhealthy, f'{len(expected)} 台就绪，无资源压力', '请检查 ' + ', '.join(unhealthy))
     yield check('scheduling', '调度状态', not sched, '02 保留给平台服务', '与布局不符，请核对 ' + ', '.join(sched))
-    detail = '，'.join(f'{name} 上报 {cards.get(name, 0)} 张' for name in sorted(readiness.COMPUTE))
-    yield check('cards', '集群显卡容量', cards == dict.fromkeys(readiness.COMPUTE, 2),
-                '两台计算节点各 2 张，含已占用', detail + '，请检查设备插件')
+    yield from observe('gpu_inventory', '计算节点清单', lambda: inventory(table), '请核对清单、型号和节点信息')
 
 
 def workloads(rows):
@@ -194,7 +190,7 @@ def capacity(kube):
     yield check('gpu_usage', '工作区和任务用卡', 0 <= allocated <= total,
                 f'命名空间配额计入 {allocated} 张，实时可申请量见门户', '核对资源配额上报和设备状态')
     cache = readiness.initializer(items, kube.get_init_image())
-    yield check('initializer', cache.title, cache.ok, '两台计算节点已缓存', cache.problem, warning=True)
+    yield check('initializer', cache.title, cache.ok, f'{len(readiness.COMPUTE)} 台计算节点已缓存', cache.problem, warning=True)
 
 
 def routes(kube):

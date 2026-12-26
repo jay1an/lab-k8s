@@ -151,6 +151,15 @@ class Health(unittest.TestCase):
         items = [dict(metadata=dict(name=name), spec={'unschedulable': name == 'lab-control-02'},
                       status={'conditions': conditions, 'allocatable': {'nvidia.com/gpu': '2'}})
                  for name in ['lab-control-01', 'lab-control-02', 'lab-t4-01', 'lab-t4-02']]
+        from training_catalog import profiles
+        for item in items[:2]:
+            item['status']['allocatable'] = {}
+        for item in items[2:]:
+            item['metadata']['labels'] = {
+                'kubernetes.io/hostname': item['metadata']['name'], 'lab.example/role': 'compute',
+                'lab.example/pool': 'gpu-standard', 'lab.example/gpu-model': 'Tesla-T4',
+            }
+            item['status']['images'] = [{'names': ['lab.local/gpu-dev@' + profiles()[0]['image_digest']]}]
         self.assertTrue(all(r.status == 'ok' for r in cluster.nodes(items)))
         items[2]['status']['allocatable']['nvidia.com/gpu'] = '1'
         items[3]['status']['allocatable']['nvidia.com/gpu'] = '3'

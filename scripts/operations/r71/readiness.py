@@ -5,7 +5,8 @@ Its inputs are ordinary Kubernetes GET results or test fixtures.
 """
 from dataclasses import dataclass
 
-COMPUTE = frozenset({'lab-t4-01', 'lab-t4-02'})
+from compute_fleet import COMPUTE, STORAGE
+
 HOME_CLASS = 'lab-home-longhorn'
 INDEX = 'lab-python-index'
 
@@ -62,7 +63,7 @@ def index_ready(slices):
 def home_disks(nodes):
     """One eligible replica must fit the larger initial plan, including disk reservations."""
     for node in nodes:
-        if node['metadata']['name'] not in COMPUTE or not node['spec'].get('allowScheduling'):
+        if node['metadata']['name'] not in STORAGE or not node['spec'].get('allowScheduling'):
             continue
         for key, disk in (node['status'].get('diskStatus') or {}).items():
             config = node['spec']['disks'].get(key, {})

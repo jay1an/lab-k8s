@@ -15,10 +15,11 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
+import training_catalog
 import service_compatibility as compatibility
 from maintenance_lock import maintenance
 from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
-                      TEMPLATES, WEB, requires_empty_roster, transition)
+                      TEMPLATES, WEB, requires_empty_roster, training_source, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
 from services import current, k, members, ns, policy, require, runtime, versionKey
@@ -94,11 +95,11 @@ def preflight():
     nodes = read('nodes')['items']
     ready = {n['metadata']['name'] for n in nodes if
              any(c['type'] == 'Ready' and c['status'] == 'True' for c in n['status']['conditions'])}
-    require({'lab-control-01', 'lab-control-02', 'lab-t4-01', 'lab-t4-02'} <= ready, 'node unavailable')
+    require(({'lab-control-01', 'lab-control-02'} | readiness.COMPUTE) <= ready, 'node unavailable')
     # 02 is intentionally reserved for pinned platform services. It rejects
     # unpinned workloads even while healthy. Never uncordon it to deploy.
     blocked = {n['metadata']['name'] for n in nodes if n['spec'].get('unschedulable')}
-    require(not blocked.intersection({'lab-control-01', 'lab-t4-01', 'lab-t4-02'}), 'node cordoned')
+    require(not blocked.intersection({'lab-control-01'} | readiness.COMPUTE), 'node cordoned')
     if 'lab-control-02' in blocked:
         template = current(ns[policy], policy)['spec']
         tolerations = {x['key'] for x in template['tolerations'] if x.get('effect') == 'NoSchedule'}
@@ -237,10 +238,7 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
                     'training capabilities changed')
             require(('profiles' in caps) is (enabled and state.hardware), 'unexpected GPU selection scope')
             if enabled and state.hardware:
-                profile, = caps['profiles']
-                require(profile['gpu_type_id'] == 'tesla-t4-16gb' and profile['max_cards'] == 2 and
-                        profile['cuda'] == '12.8' and profile['pytorch'] == '2.7.1+cu128' and
-                        caps['launchers'] == ['python', 'torchrun'], 'uncertified training profile')
+                require(training_catalog.matches(caps, training_source(state.api)), 'uncertified training profile')
             access = get('/me/storage-access')
             require(access['exchange_bytes'] == (10 << 30 if enabled else 0) and
                     access['datasets'] is (actor['username'] in ('r22a', 'r22b')) and
@@ -360,6 +358,9 @@ def run(action, target):
     app = transition(start, target)
     old = templates[app]
     left, right = STATES[start], STATES[target]
+    if right.hardware:
+        require(training_catalog.compatible(training_source(right.api), training_source(right.controller)),
+                'update the controller to support all published training environments first')
     previous, upcoming = left.binary(app), right.binary(app)
     if left.personal_views and not right.personal_views:
         require_legacy_dav()
