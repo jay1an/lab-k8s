@@ -66,6 +66,18 @@ class Bundle(unittest.TestCase):
         self.assertEqual(self.phases(), ['stage'])
         self.idle.assert_not_called()
 
+    def test_idle_is_not_a_failed_connection_probe(self):
+        with patch.object(release.subprocess, 'check_output') as probe:
+            probe.side_effect = [b'busy\n', b'idle\n', b'activity', b'idle\n', b'', b'']
+            self.assertFalse(release.quiet())
+            self.assertFalse(release.quiet())
+            self.assertTrue(release.quiet())
+            with self.assertRaisesRegex(RuntimeError, 'connections'):
+                release.quiet()
+            probe.side_effect = release.subprocess.CalledProcessError(1, 'probe')
+            with self.assertRaises(release.subprocess.CalledProcessError):
+                release.quiet()
+
     def test_busy_does_not_switch(self):
         self.idle.side_effect = RuntimeError('active')
         with self.assertRaisesRegex(RuntimeError, 'active'):

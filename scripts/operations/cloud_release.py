@@ -80,22 +80,30 @@ def preview(payload):
 # may have no log line yet, so also check both server ports in the Pod.
 CONNECTIONS = r"""
 from pathlib import Path
+seen = False
 for path in map(Path, ('/proc/net/tcp','/proc/net/tcp6')):
     if path.exists():
+        seen = True
         for line in path.read_text().splitlines()[1:]:
             fields = line.split()
             if int(fields[1].rsplit(':', 1)[1],16) in (8080, 8081) and fields[3] in ('01','03','08'):
-                raise SystemExit(1)
+                print("busy")
+                raise SystemExit(0)
+if not seen:
+    raise RuntimeError("socket status unavailable")
+print("idle")
 """
 
 
 def quiet():
-    current = subprocess.run(cloud.app + ['python3', '-IB', '-c', CONNECTIONS], timeout=10)
-    require(current.returncode in (0, 1), 'cannot inspect Cloud connections')
+    current = subprocess.check_output(cloud.app + ['python3', '-IB', '-c', CONNECTIONS], timeout=10).strip()
+    require(current in (b'busy', b'idle'), 'cannot inspect Cloud connections')
+    if current == b'busy':
+        return False
     activity = subprocess.check_output(
         cloud.k + ['logs', 'cloud-0', '-c', 'web', '--since=' + str(QUIET) + 's', '--tail=1'], timeout=10
     )
-    return not activity.strip() and current.returncode == 0
+    return not activity.strip()
 
 
 def drain():
@@ -108,6 +116,7 @@ def drain():
         == 'OK',
         'Cloud PHP requirements changed',
     )
+    print('Waiting up to', QUIET + 10, 'seconds for idle Cloud sockets and access log')
     deadline = time.monotonic() + QUIET + 10
     while not quiet():
         require(time.monotonic() < deadline, 'Cloud is busy, retry in a quiet window')
