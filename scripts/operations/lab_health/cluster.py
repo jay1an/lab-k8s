@@ -8,7 +8,7 @@ import policy_summary
 from r71 import readiness
 from r77 import mounts
 from r79 import student_access
-from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, WEB
+from r71.versions import CATALOG, CURRENT, CURRENT_STEP, ENROLL, FLAG, HARDWARE, MANAGED, WEB
 from . import PORTAL, Result, age_seconds, check, observe
 from .storage import receipt_check, storage
 from .personal import personal
@@ -171,7 +171,7 @@ def member_setup(kube):
     expected = '\t'.join((mounts.ROOT, mounts.ROOT, student_access.SECRET, 'token pilot='))
     ok = login == flag and policy == expected
     yield check('members', '管理员建号配置', ok, '统一登录、账号服务和权限同步配置匹配',
-                '请核对 r77/directory.py verify 和 r71/backend.py verify accounts')
+                f'请核对 r77/directory.py verify 和 r71/backend.py verify {CURRENT_STEP}')
 
 
 def capacity(kube):

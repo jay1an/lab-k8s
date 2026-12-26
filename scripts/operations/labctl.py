@@ -14,11 +14,12 @@ from lab_health.local import local
 from lab_health.report import output
 from lab_health.personal import release as personal_release
 from r72 import hardware
-from r71.versions import CURRENT, CATALOG, CLOUD_APPS, STUDENT_OPERATOR, TEMPLATES
+from r71.versions import CURRENT, CURRENT_STEP, CATALOG, CLOUD_APPS, STUDENT_OPERATOR, TEMPLATES
 
 
 def versions():
     return {
+        'backend': CURRENT_STEP,
         'portal': {'commit': PORTAL_REVISION, 'release': PORTAL},
         'policy': asdict(CURRENT.api),
         'runtime': asdict(CURRENT.controller),

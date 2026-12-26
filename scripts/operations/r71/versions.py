@@ -1,5 +1,6 @@
 """Non-secret immutable release identifiers for verification and restoration."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import re
 
 R71_TEMPLATES = {
     "lab-cpu-small": "6e1c61ce-11db-4d58-bd5d-5c578d6e75d5",
@@ -37,10 +38,10 @@ R87_SOURCE = 'a4c2235a647b668659f227e7770b1d5b63ec7341'
 CLOUD_BASE = '4bc52c187ade75078dd8a7a4aac41547939bba27'
 CLOUD_TARGET = R87_SOURCE
 CLOUD_APPS = dict.fromkeys(('portal_link', 'lab_papers', 'lab_exchange_dav'), CLOUD_TARGET)
-PORTAL_SERIES = 'r90'
-PORTAL_REVISION = 'ad98f81ee3f0ca4f030ba71d5759f8a36b086358'
-PORTAL_DIGEST = 'manifest:928ce93b3219cb25f74f981db116b04c20e34c1328abc44263929c0739a45d28'
-PORTAL_PREVIOUS = 'portal-r87-6a522405b2f2'
+PORTAL_SERIES = 'r91'
+PORTAL_REVISION = 'def6bde705dc899872b8dd95a78960e4864892ea'
+PORTAL_DIGEST = 'manifest:0339cabc5015e503b133542a2485eeae41eb27dcc4398eee66c3606e5cf27ec1'
+PORTAL_PREVIOUS = 'portal-r90-928ce93b3219'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -88,7 +89,11 @@ class State:
 
     @property
     def independent_requests(self):
-        return self.api == R90_API
+        return self.api == R90_API or self.managed_gpu_access
+
+    @property
+    def managed_gpu_access(self):
+        return self.api in COMPATIBLE_APIS
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -115,7 +120,7 @@ class State:
 
     @property
     def project_volumes(self):
-        return self.controller in (R87_CONTROLLER, R88_CONTROLLER)
+        return self.controller in (R87_CONTROLLER, R88_CONTROLLER) or self.controller in COMPATIBLE_CONTROLLERS
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -178,6 +183,46 @@ R87_API = Version(R87_SOURCE, 'db8fd862197fcb83741668b6d30baa7b57f3cf90d65c82c41
 R90_API = Version('2ea483eaf1ce823452e70664e8d8bd985101a0c5',
                   'db4b87b68443010fbbe7fcd8e9153927f21f3543376f8c23ce5c93cbf4f93403')
 
+# Post-R90 maintenance releases retain the R91 account and project APIs.
+# Append one authenticated build per step. Changes to the database contract,
+# activation flags or operator package require explicit compatibility checks.
+MAINTENANCE_RELEASES = (
+    ("r91", "lab-policy", Version(
+        "def6bde705dc899872b8dd95a78960e4864892ea",
+        "f20eeea21edaf5f970711ee4ceb9cc2fcd345b983418f8ca3cb5e52118a054f7",
+    )),
+)
+COMPATIBLE_APIS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-policy')
+COMPATIBLE_CONTROLLERS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-runtime')
+
+
+def maintenance_path(states, start, releases):
+    """Extend a known state one binary at a time, each with its own web switch."""
+    result = dict(states)
+    previous = start
+    paths = []
+    fields = {'lab-policy': 'api', 'lab-runtime': 'controller'}
+    for name, app, pin in releases:
+        if app not in fields or not re.fullmatch('r[0-9]+[a-z]?', name) or name in result:
+            raise ValueError('invalid maintenance step')
+        if not re.fullmatch('[0-9a-f]{40}', pin.source) or not re.fullmatch('[0-9a-f]{64}', pin.digest):
+            raise ValueError('use full Git revision and binary digest')
+        current = result[previous]
+        if not current.web or current.trial or current.binary(app).digest == pin.digest:
+            raise ValueError('start from a full release and change one binary')
+        if any(pin.digest == old.binary(app).digest for old in result.values()):
+            raise ValueError('previous binary already has an explicit release contract')
+        updated = replace(current, **{fields[app]: pin})
+        disabled = name + '-web-off'
+        if disabled in result:
+            raise ValueError('duplicate web control')
+        result[name] = updated
+        result[disabled] = replace(updated, web=False)
+        paths.append((previous, name, disabled))
+        previous = name
+    return result, tuple(paths), previous
+
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -224,7 +269,8 @@ STATES = {
     'r90': State(R88_CONTROLLER, R90_API, True, True, True, web=True),
     'r90-web-off': State(R88_CONTROLLER, R90_API, True, True, True),
 }
-CURRENT = STATES['r90']
+STATES, MAINTENANCE_PATHS, CURRENT_STEP = maintenance_path(STATES, 'r90', MAINTENANCE_RELEASES)
+CURRENT = STATES[CURRENT_STEP]
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.
@@ -243,6 +289,7 @@ PATHS = (
     ('accounts', 'r87-runtime', 'r87', 'r87-web-off'),
     ('r87', 'r88', 'r88-web-off'),
     ('r88', 'r90', 'r90-web-off'),
+    *MAINTENANCE_PATHS,
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 

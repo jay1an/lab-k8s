@@ -55,6 +55,17 @@ class ServiceUpgrade(unittest.TestCase):
         self.state.update(paired=False)
         self.move('r90', 'r88')
 
+    def test_same_schema_releases_preserve_both_request_types(self):
+        self.state.update(version=41)
+        with self.assertRaisesRegex(RuntimeError, 'index'):
+            self.move('r90', 'r91')
+        self.state.update(version=42, paired=True, new_settings=True)
+        self.move('r90', 'r91')
+        self.move('r91', 'r90')
+        self.state.update(busy=True)
+        with self.assertRaisesRegex(RuntimeError, 'pending'):
+            self.move('r90', 'r91')
+
     def test_any_pending_job_including_users_not_in_qa_set(self):
         self.state['busy'] = True
         with self.assertRaisesRegex(RuntimeError, 'pending'):

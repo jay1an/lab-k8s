@@ -99,6 +99,38 @@ class Prerequisites(unittest.TestCase):
                                   before.hardware != after.hardware, before.web != after.web,
                                   before.services and after.services and before.trial != after.trial]), 1)
 
+    def test_maintenance_steps_match_all_published_artifacts(self):
+        previous = 'r90'
+        for name, app, pin in versions.MAINTENANCE_RELEASES:
+            self.assertEqual(versions.transition(previous, name), app)
+            self.assertEqual(versions.transition(name, previous), app)
+            self.assertEqual(versions.transition(name, name + '-web-off'), 'lab-runtime')
+            self.assertEqual(versions.STATES[name].binary(app), pin)
+            for state in (versions.STATES[name], versions.STATES[name + '-web-off']):
+                self.assertTrue(state.independent_requests and state.per_task_training)
+                self.assertTrue(state.services and state.managed_gpu_access)
+                self.assertTrue(state.project_volumes and state.daily_homes)
+            previous = name
+        self.assertEqual(versions.CURRENT_STEP, previous)
+        self.assertFalse(versions.STATES['r90'].managed_gpu_access)
+        with self.assertRaises(ValueError):
+            versions.transition('r88', 'r91')
+
+    def test_invalid_updates_cannot_replace_or_relabel_old_states(self):
+        before = dict(versions.STATES)
+        pin = versions.Version('a' * 40, 'b' * 64)
+        for update in [
+            ('r92', 'lab-policy', versions.CURRENT.api),
+            ('r92', 'lab-policy', versions.LEGACY_API),
+            ('r92', 'lab-policy', versions.Version('short', 'b' * 64)),
+            ('r92', 'lab-policy', versions.Version('a' * 40, 'short')),
+            ('r90', 'lab-runtime', pin),
+            ('r92', 'unknown', pin),
+        ]:
+            with self.subTest(step=update[0], service=update[1]), self.assertRaises(ValueError):
+                versions.maintenance_path(versions.STATES, versions.CURRENT_STEP, [update])
+        self.assertEqual(versions.STATES, before)
+
     def test_shared_home_policy(self):
         name = 'coder-home-daily'
         cron = dict(spec=dict(schedule='5 18 * * *'))

@@ -71,7 +71,15 @@ def check_move(k, before, after):
     # revalidates the API. The previous version also works with empty additions.
     # The new index can remain when rolling back, but earlier APIs cannot
     # distinguish simultaneous pending decisions for the same learner/pool.
-    compatible = (41, 42) if before.independent_requests or after.independent_requests else (39, 40, 41, 42)
+    if before.independent_requests and after.independent_requests:
+        # Both builds require the deployed index. Don't wait for a failed
+        # restart to find a missing migration or an unusable unique index.
+        verify_requests(k)
+        compatible = (42,)
+    elif before.independent_requests or after.independent_requests:
+        compatible = (41, 42)
+    else:
+        compatible = (39, 40, 41, 42)
     if status['version'] not in compatible:
         raise RuntimeError('unexpected Policy schema for this transition')
     if status['version'] == 42 and not after.independent_requests and status['paired'] is not False:

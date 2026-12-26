@@ -199,7 +199,11 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
                     if state.api == MEMBER_V2_API or state.services:
                         roster = [row['subject'] for row in roster_rows(get)
                                   if row['subject']['coder_user_id'] == owner]
-                        detail = get('/admin/users/' + owner)['subject']
+                        details = get('/admin/users/' + owner)
+                        if state.managed_gpu_access:
+                            require(details.get('gpu_access_managed') is False,
+                                    'platform administrator should not have a student GPU plan')
+                        detail = details['subject']
                         require(len(roster) == 1 and detail['coder_user_id'] == owner and
                                 all(row.get('is_admin') is True for row in (subject, roster[0], detail)),
                                 'inconsistent platform administrator status')
@@ -358,6 +362,9 @@ def run(action, target):
         enrollment_ready(templates, check_accounts=action != "release")
     changing_flag = previous == upcoming
     dry = action == 'check'
+    # Discover incompatible data even during a dry run, before staging a bundle.
+    # The release checks again immediately before the write.
+    compatibility.check_move(k, left, right)
     if right.services:
         student_access.ensure(k, action)
     if left.trial and right.services and not right.trial:
