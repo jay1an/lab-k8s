@@ -17,6 +17,7 @@ import student_cloud as cloud
 import student_disks as disks
 import student_identity as identity
 import student_training as training
+import student_projects as projects
 
 
 def reconcile(job):
@@ -33,7 +34,8 @@ def reconcile(job):
         check(task['active'], 'permission')
     waiting = None
     wants = job.settings
-    need_disk = wants['exchange'] or job.training
+    independent = wants['projects'] and not wants['exchange']
+    need_disk = wants['exchange'] or independent or job.training
     if need_disk and not job.owner:
         waiting = 'portal'
     elif need_disk:
@@ -43,6 +45,9 @@ def reconcile(job):
     # An advisor can be assigned even if no compute profile was selected.
     needs_cloud = (
         wants['exchange']
+        or wants['projects']
+        or job.observed['projects']
+        or task.get('project_view')
         or job.observed['exchange']
         or wants.get('advisors')
         or job.observed.get('advisors')
@@ -53,11 +58,15 @@ def reconcile(job):
             training.withdraw(job)
         elif not waiting and not job.observed['training']:
             training.install(job)
+        if task.get('project_view') and not independent:
+            projects.withdraw(job)
         record = job.exchange()
         if not wants['exchange']:
             if record and record['enabled']:
                 identity.idle(job, owner)
             disks.withdraw(job, record)
+            if independent and status != 'absent' and not waiting:
+                projects.grant(job)
         elif not waiting:
             # A first Cloud login is not required to access /exchange in Coder.
             if (
@@ -97,6 +106,8 @@ def retire(job, directory, owner):
     identity.suspend(job, owner)
     if job.owner:
         training.withdraw(job)
+        if job.task.get('project_view'):
+            projects.withdraw(job)
         disks.withdraw(job, disk, retiring=True)
     cloud.reconcile(job, directory, retire=True)
     cloud.disable(job)
@@ -212,6 +223,7 @@ def check_components():
         and callable(nextcloud_external.verify_mount)
     )
     check(personal_dav.bundle('coder-u-' + example).digest == personal_dav.LAYOUT['digest'])
+    check(projects.bundle('coder-u-' + example).digest == projects.LAYOUT['digest'])
     check(Path(exchange_ctl.__file__).resolve().is_relative_to(ROOT))
     worker_package.check_plan(ROOT, exchange_ctl)
 

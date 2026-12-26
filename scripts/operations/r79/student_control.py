@@ -136,7 +136,7 @@ def policy():
 
             def post(endpoint, **fields):
                 check(proc.poll() is None, 'unavailable', retry=True)
-                check(endpoint in ('claim', 'report', 'exchange'))
+                check(endpoint in ('claim', 'report', 'exchange', 'projects'))
                 response = session.post(url + endpoint, json=fields, timeout=25, allow_redirects=False)
                 check(
                     response.status_code == 200,
@@ -166,7 +166,7 @@ class Job:
             type(self.settings['gpus']) is int and self.settings['gpus'] in (0, 1, 2)
             and self.settings.get('training', '') in ('', 'single', 'approval')
             and not (self.settings.get('training') and self.settings['gpus'])
-            and (not self.settings['projects'] or self.settings['exchange'])
+            and type(self.settings['projects']) is bool and type(self.settings['exchange']) is bool
         )
         check(task.get('retirement', '') in ('', 'checking', 'retiring'))
         self.training = bool(self.settings['gpus'] or self.settings.get('training'))
@@ -183,6 +183,10 @@ class Job:
 
     def wait(self, stage):
         self.report(stage, observed=self.observed)
+
+    def projects(self, action, **fields):
+        check(not self.finished and self.owner and action in ('open', 'close'))
+        return self.post('projects', **self.key, action=action, **fields)['view']
 
     def exchange(self, action='read', *, generation=0, pvc_uid=''):
         check(not self.finished and self.owner)

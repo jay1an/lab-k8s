@@ -1,6 +1,5 @@
 """R44 only. Prepare private DAV without enabling a Nextcloud mount or changing workspaces."""
 import base64
-import datetime as dt
 import json
 from pathlib import Path
 import subprocess
@@ -8,11 +7,8 @@ import sys
 from urllib.parse import urlsplit
 
 import yaml
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+import dav_tls
 from exchange_ready import directory, prepare, state, ns, sid, publisher, b, require, get, k
 from exchange_volume import volume, phase, runtime
 from exchange_init import health
@@ -25,26 +21,7 @@ tls=directory/'dav-tls'
 
 def issue():
     if not tls.exists():
-        tls.mkdir(mode=0o700)
-        now=dt.datetime.now(dt.timezone.utc)
-        def build(cn,key,issuer):
-            subject=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,cn)])
-            return (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer or subject)
-                    .public_key(key.public_key()).serial_number(x509.random_serial_number())
-                    .not_valid_before(now-dt.timedelta(minutes=5)).not_valid_after(now+dt.timedelta(days=90)))
-        signer=ec.generate_private_key(ec.SECP256R1())
-        key=ec.generate_private_key(ec.SECP256R1())
-        san=x509.DNSName(dns)
-        ca=(build('R50 '+sid,signer,None).add_extension(x509.BasicConstraints(True,0),True)
-            .add_extension(x509.NameConstraints([san],None),True).sign(signer,hashes.SHA256()))
-        cert=(build(name,key,ca.subject).add_extension(x509.BasicConstraints(False,None),True)
-              .add_extension(x509.SubjectAlternativeName([san]),False)
-              .add_extension(x509.ExtendedKeyUsage([x509.ExtendedKeyUsageOID.SERVER_AUTH]),False)
-              .sign(signer,hashes.SHA256()))
-        pem=serialization.Encoding.PEM
-        (tls/'ca.pem').write_bytes(ca.public_bytes(pem))
-        (tls/'tls.crt').write_bytes(cert.public_bytes(pem))
-        (tls/'tls.key').write_bytes(key.private_bytes(pem,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+        dav_tls.initialize(tls, dav_tls.issue(sid, ns))
     subprocess.run(['openssl','verify','-CAfile',tls/'ca.pem','-verify_hostname',dns,tls/'tls.crt'],check=True)
 
 

@@ -5,7 +5,6 @@ a copy of a student's or administrator's password. Only public assets are
 bundled. The application state continues to live in target/r79-operator.
 """
 
-import gzip
 import hashlib
 import io
 import json
@@ -30,6 +29,8 @@ LAUNCH = WORKER.with_name('consumer.py')
 LAYOUT = Path('services/lab-runtime/internal/davrelease/release.json')
 PUBLIC_CA = Path('target/r54/index.crt')
 DAV = Path('target/r79-dav')
+PROJECTS = LAYOUT.with_name('projects.json')
+ASSETS = ((DAV, LAYOUT), (DAV.with_name('project-dav'), PROJECTS))
 CA_SHA = '83e417b355d42d7ab48d6cc33582bf7ba2af0b65ec3ac2fc73d313188cce80d4'
 MANIFEST = 'files.json'
 OPTIONS = Path('deploy/coder-candidate/r50/cloud/examples/options.production.json')
@@ -42,6 +43,7 @@ SOURCE = (
     'deploy/lab-runtime/r50-exchange-pilot',
     'deploy/platform/exchange_longhorn',
     str(LAYOUT),
+    str(PROJECTS),
     str(OPTIONS),
 )
 
@@ -104,7 +106,7 @@ def distribution(revision):
             if str(path).startswith('scripts/operations/') and path.suffix not in ('.php', '.py'):
                 continue
             result[path] = archive.extractfile(member).read()
-    require({LAUNCH, WORKER, LAYOUT, OPTIONS, BOOTSTRAP} <= result.keys(), 'incomplete worker archive')
+    require({LAUNCH, WORKER, LAYOUT, PROJECTS, OPTIONS, BOOTSTRAP} <= result.keys(), 'incomplete worker archive')
     return result
 
 
@@ -162,7 +164,8 @@ def validate(release, expected):
     )
     require(
         sha((release / PUBLIC_CA).read_bytes()) == CA_SHA
-        and sha((release / DAV).read_bytes()) == json.loads((release / LAYOUT).read_bytes())['digest'],
+        and all(sha((release / binary).read_bytes()) == json.loads((release / pin).read_bytes())['digest']
+                for binary, pin in ASSETS),
         'unexpected package assets',
     )
 
@@ -172,16 +175,14 @@ def materialize(revision):
     ca = (CONTROL / PUBLIC_CA).read_bytes()
     require(sha(ca) == CA_SHA and b'PRIVATE' not in ca, 'unexpected package CA')
     code[PUBLIC_CA] = ca
-    # The same signed-off R76 Go binary used for the actual student trial.
-    sys.path.insert(0, str(CONTROL / 'scripts/operations/r76'))
-    import personal_dav
+    sys.path.insert(0, str(HERE.parent))
+    import dav_artifact
 
-    bundle = personal_dav.bundle('coder-u-00000000-0000-4000-8000-000000000001')
-    code[DAV] = gzip.decompress(b''.join(bundle.parts))
-    layout = json.loads(code[LAYOUT])
-    require(
-        sha(code[DAV]) == layout['digest'] and bundle.packed == layout['packed'], 'DAV package mismatch'
-    )
+    for binary, pin in ASSETS:
+        layout = json.loads(code[pin])
+        asset = dav_artifact.build(layout['source'], CONTROL)
+        dav_artifact.checked_bundle('local-check', asset, layout)
+        code[binary] = asset
     return code
 
 

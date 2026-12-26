@@ -26,6 +26,17 @@ class PersonalFiles(unittest.TestCase):
         self.assertEqual(self.state([READY, OLD]), 'ok')
         self.assertEqual(self.state([READY, OLD[:-2] + ['digest', HOME]]), 'ok')
 
+    def test_projects_with_or_without_retained_experiment_disk(self):
+        sid = '1' * 32
+        row = [NS, 'exchange-dav-' + sid, '', '1', '1', '1', 'project-build', HOME]
+        for retained in (True, False):
+            claims = CLAIMS if retained else CLAIMS[:1]
+            mode = [NS, 'test' if retained else '', 'revoked' if retained else '', 'projects-only', sid]
+            for rows, status in (([row], 'ok'), ([], 'fail'), ([row, row], 'fail'),
+                                 ([row, READY], 'fail'), ([row[:-2] + ['digest', HOME]], 'fail')):
+                check, = observations(claims, rows, 'digest', [mode], 'project-build')
+                self.assertEqual(check.status, status)
+
     def test_explicit_withdrawal_and_exchange_only(self):
         basic = READY[:-2] + ['', '']
         for phase, mode, rows, expected in (

@@ -81,7 +81,8 @@ def reconcile(job, directory, *, retire=False):
     wanted = [] if retire else job.settings.get('advisors', [])
     status = cloud(admin, job.sub)
     if not status['exists']:
-        check(not before and not job.observed['exchange'], 'identity')
+        check(not before and not job.observed['exchange'] and not job.observed['projects']
+              and not job.task.get('project_view'), 'identity')
         return 'absent'
     if not status['active']:
         check(retire and not status['advisors'], 'identity')

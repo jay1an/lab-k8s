@@ -2,26 +2,22 @@
 import argparse
 import copy
 import fcntl
-import io
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
-import tarfile
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / 'scripts/operations'
 sys.path[:0] = [str(OPS / 'r75'), str(OPS)]
 import dav_students
 from dav_students import dav, require
+import dav_artifact
 import release_bundle
 from r71.versions import PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER
 
 ACCOUNTS = {'qa': dav.QA, **dav_students.STUDENTS}
 LAYOUT = json.loads((ROOT / 'services/lab-runtime/internal/davrelease/release.json').read_text())
-SOURCE = 'deploy/coder-candidate/r50/cloud'
 LOCK = ROOT / 'target/r71/backend.lock'
 
 
@@ -55,26 +51,11 @@ def bundle(namespace):
     binary = ROOT / 'target/r79-dav'
     if binary.is_file():
         return checked_bundle(namespace, binary.read_bytes())
-    archive = subprocess.check_output(['git', 'archive', LAYOUT['source'], SOURCE], cwd=ROOT)
-    with tempfile.TemporaryDirectory() as tmp:
-        with tarfile.open(fileobj=io.BytesIO(archive)) as tf:
-            tf.extractall(tmp, filter='data')
-        target = Path(tmp) / 'dav'
-        subprocess.run([ROOT.parent / 'tools/go/bin/go', 'build', '-trimpath', '-buildvcs=false',
-                        '-ldflags=-s -w', '-o', target, './cmd/exchange-dav'], check=True,
-                       env=dict(os.environ, GOPROXY='off', GOTOOLCHAIN='local', CGO_ENABLED='0'),
-                       cwd=Path(tmp) / SOURCE)
-        return checked_bundle(namespace, target.read_bytes())
+    return checked_bundle(namespace, dav_artifact.build(LAYOUT['source'], ROOT))
 
 
 def checked_bundle(namespace, binary):
-    pack = release_bundle.Release(namespace, 'dav', binary, LAYOUT['digest'])
-    sources = LAYOUT['volumes'][0]['projected']['sources']
-    require(pack.packed == LAYOUT['packed'] and sources == [
-        {'configMap': {'name': pack.key + '-%02d' % i}} for i in range(len(pack.parts))], 'bundle drift')
-    require(LAYOUT['init']['command'] == ['/bin/sh', '-ec', release_bundle.installer,
-            'install', pack.packed, pack.digest], 'installer drift')
-    return pack
+    return dav_artifact.checked_bundle(namespace, binary, LAYOUT)
 
 
 def home(vol, owner):

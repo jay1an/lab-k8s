@@ -210,7 +210,12 @@ def idle(job, owner):
         labels = pod['metadata']['labels']
         annotations = space['metadata'].get('annotations', {})
         sid = annotations.get(LAB + 'exchange-storage-id')
-        dav = sid and labels.get('app') == 'lab-exchange-dav' and labels.get(LAB + 'storage-id') == sid
+        project = job.task.get('project_view')
+        if project and labels.get(LAB + 'storage-id') == project['id']:
+            from student_projects import ProjectService
+            dav = ProjectService.from_job(job, project).matches_pod(pod)
+        else:
+            dav = sid and labels.get('app') == 'lab-exchange-dav' and labels.get(LAB + 'storage-id') == sid
         grace = (
             labels.get(LAB + 'home-grace') == 'true'
             and labels.get(LAB + 'owner-id') == owner

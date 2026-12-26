@@ -14,7 +14,7 @@ def release():
     return {key: spec[key] for key in ('source', 'digest')}
 
 
-def observations(claims, rows, digest, modes=()):
+def observations(claims, rows, digest, modes=(), project_digest=None):
     home = {ns: name for ns, name, sc, phase in claims if sc == 'lab-home-longhorn' and phase == 'Bound'}
     expected = {(ns, 'exchange-dav-' + name.removeprefix('exchange-')) for ns, name, sc, phase in claims
                 if sc == 'lab-exchange-longhorn' and phase == 'Bound' and name.startswith('exchange-')}
@@ -22,7 +22,22 @@ def observations(claims, rows, digest, modes=()):
     stale = 0
     exclusive = set()
     offline = set()
-    for ns, binding, phase, mode in modes:
+    projects = set()
+    for ns, binding, phase, mode, *view in modes:
+        sid = view[0] if view else ''
+        if mode == 'projects-only':
+            if ns not in home or not re.fullmatch('[a-f0-9]{32}', sid) or phase not in ('', 'revoked'):
+                stale += 1
+                continue
+            personal = (ns, 'exchange-dav-' + sid)
+            projects.add(personal)
+            expected.add(personal)
+            if binding:
+                mode = 'none'
+            else:
+                continue
+        elif sid:
+            stale += 1
         if not mode:
             continue  # Initial owners all have the two personal views.
         key = (ns, 'exchange-dav-'+binding)
@@ -39,7 +54,8 @@ def observations(claims, rows, digest, modes=()):
     for ns, owner, deleting, desired, actual, ready, binary, claim in rows:
         # The controller validates old ReplicaSets too. Legacy exchange-only
         # history is supported, but an unknown Home build can delay accounting.
-        correct = (binary == digest and claim and claim == home.get(ns)
+        target = project_digest if (ns, owner) in projects else digest
+        correct = (target and binary == target and claim and claim == home.get(ns)
                    and re.fullmatch(r'coder-u-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', ns)
                    and claim == 'home-' + ns.removeprefix('coder-u-').replace('-', ''))
         if desired == '0':
@@ -68,5 +84,7 @@ def personal(kube):
     modes = kube.rows('namespaces', [
         '.metadata.name', r'.metadata.annotations.lab\.example/exchange-storage-id',
         r'.metadata.annotations.lab\.example/exchange-phase', r'.metadata.annotations.lab\.example/managed-cloud',
+        r'.metadata.annotations.lab\.example/project-view-id',
     ], '-l', 'lab.example/managed-by=lab-runtime')
-    yield from observations(claims, rows, release()['digest'], modes)
+    pinned = json.loads(MANIFEST.with_name('projects.json').read_bytes())
+    yield from observations(claims, rows, release()['digest'], modes, pinned['digest'])

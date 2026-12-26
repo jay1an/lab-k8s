@@ -473,9 +473,15 @@ def _service_spec(fixture, options, names, generation):
             },
         },
     }
+    return deployment, *service_network(sid, fixture["namespace"], options)
+
+
+def service_network(sid, namespace, options):
+    """Both server modes accept only Nextcloud and expose no public port."""
+    labels = {"app": "lab-exchange-dav", "lab.example/storage-id": sid}
     service = {
         "apiVersion": "v1", "kind": "Service",
-        "metadata": {"name": "exchange-dav-" + sid, "namespace": fixture["namespace"], "labels": labels},
+        "metadata": {"name": "exchange-dav-" + sid, "namespace": namespace, "labels": labels},
         "spec": {
             "type": "ClusterIP",
             "selector": labels,
@@ -484,7 +490,7 @@ def _service_spec(fixture, options, names, generation):
     }
     dav_policy = {
         "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
-        "metadata": {"name": "exchange-dav-allow-cloud-" + sid, "namespace": fixture["namespace"]},
+        "metadata": {"name": "exchange-dav-allow-cloud-" + sid, "namespace": namespace},
         "spec": {
             "podSelector": {"matchLabels": labels},
             "policyTypes": ["Ingress", "Egress"],
@@ -508,7 +514,7 @@ def _service_spec(fixture, options, names, generation):
             "policyTypes": ["Egress"],
             "egress": [{
                 "to": [{
-                    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": fixture["namespace"]}},
+                    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": namespace}},
                     "podSelector": {"matchLabels": labels},
                 }],
                 "ports": [{"protocol": "TCP", "port": 8443}],
@@ -521,7 +527,7 @@ def _service_spec(fixture, options, names, generation):
             }],
         },
     }
-    return deployment, service, dav_policy, cloud_policy
+    return service, dav_policy, cloud_policy
 
 
 def _write_manifests(out, fixture, options, names, generation):

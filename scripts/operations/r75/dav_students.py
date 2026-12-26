@@ -19,24 +19,7 @@ STUDENTS = {'r22a': '0a985f29-705f-46bb-bf6d-caf0e8915d62',
             'r22b': 'ad3c6499-6743-4726-b209-836922715c87'}
 
 # Cloud is the DAV client. Inspect connection counts only, including mapped IPv4.
-CONNECTIONS = r"""
-$targets = [];
-foreach (json_decode(stream_get_contents(STDIN), true) as $ip) {
-    $address = strtoupper(bin2hex(strrev(inet_pton($ip)))) . ':20FB';
-    $targets[] = $address;
-    $targets[] = '0000000000000000FFFF0000' . $address;
-}
-$count = 0;
-foreach (['tcp','tcp6'] as $family) {
-    $rows = file('/proc/net/'.$family);
-    if (!$rows) exit(2);
-    foreach (array_slice($rows,1) as $line) {
-        $fields = preg_split('/\s+/',trim($line));
-        if (in_array($fields[2],$targets,true) && $fields[3] !== '06') $count++;
-    }
-}
-echo $count;
-"""
+CONNECTIONS = (OPS / 'dav_connections.php').read_text().removeprefix('<?php')
 
 
 def ready(vol, limit):
