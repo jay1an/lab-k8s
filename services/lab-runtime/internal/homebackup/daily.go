@@ -3,6 +3,7 @@ package homebackup
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +44,12 @@ func checkDailyBinding(target ScanTarget, pvc, pv, volume, job map[string]any) e
 	return nil
 }
 
+// Longhorn records byte counts as decimal strings.
+func volumeBytes(value string) (int64, bool) {
+	n, err := strconv.ParseInt(value, 10, 64)
+	return n, err == nil && n > 0 && strconv.FormatInt(n, 10) == value
+}
+
 // Shared job backups normally have no explicit owner label. Attribute a
 // record only after checking both stored copies of the binding. An incomplete
 // record for this job and volume must not promote an older success to current.
@@ -72,15 +79,23 @@ func dailyBackup(obj, volume map[string]any, target ScanTarget, pv string) (Back
 		stringAt(obj, "status", "volumeName") != b.VolumeName || nestedValue(obj, "metadata", "deletionTimestamp") != nil {
 		return Backup{}, false, fmt.Errorf("daily backup identity mismatch")
 	}
-	if strings.EqualFold(b.State, "Completed") || strings.EqualFold(b.State, "Success") {
+	if isCompleted(b.State) {
+		current, currentOK := volumeBytes(stringAt(volume, "spec", "size"))
+		size, sizeOK := volumeBytes(stringAt(obj, "status", "volumeSize"))
 		snapshot, err := time.Parse(time.RFC3339, stringAt(obj, "status", "snapshotCreatedAt"))
 		completed, cerr := time.Parse(time.RFC3339, b.BackupCreatedAt)
 		if err != nil || cerr != nil || snapshot.After(completed) || completed.After(target.ObservedAt) ||
 			b.SnapshotName == "" || stringAt(obj, "spec", "snapshotName") != b.SnapshotName ||
 			stringAt(obj, "status", "snapshotName") != b.SnapshotName ||
 			fmt.Sprint(nestedValue(obj, "status", "progress")) != "100" ||
-			stringAt(obj, "status", "volumeSize") == "" || stringAt(obj, "status", "volumeSize") != stringAt(volume, "spec", "size") {
+			b.Name == "" || b.UID == "" || !currentOK || !sizeOK || size > current {
 			return Backup{}, false, fmt.Errorf("daily backup completion evidence is incomplete")
+		}
+		// Expansion preserves the binding and previous restore points. An older
+		// smaller point must neither invalidate its successor nor qualify as a
+		// current-size success. Keep the timestamp in the normal run ordering.
+		if size < current {
+			b.State = StateUnknown
 		}
 	}
 	b.OwnerID = target.OwnerID

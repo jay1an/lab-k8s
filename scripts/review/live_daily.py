@@ -1,0 +1,98 @@
+"""Read only Longhorn/Kubernetes metadata and feed it to an isolated Runtime collector.
+
+The original binding and backup evidence stay in memory. There is no Policy
+client, credential lookup, access to storage contents or backup trigger here.
+"""
+
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts/operations'))
+from lab_health.cluster import Cluster
+from lab_health.storage import LONGHORN
+
+JOB = 'coder-home-daily'
+PREFIX = '/apis/longhorn.io/v1beta2/namespaces/' + LONGHORN + '/'
+
+
+def cases(kube):
+    job = kube.get('recurringjobs.longhorn.io', JOB, '-n', LONGHORN)
+    volumes = kube.get('volumes.longhorn.io', '-n', LONGHORN)['items']
+    backups = kube.get('backups.longhorn.io', '-n', LONGHORN)['items']
+    for volume in volumes:
+        labels = volume['metadata'].get('labels', {})
+        if labels.get('recurring-job-group.longhorn.io/coder-home') != 'enabled':
+            continue
+        name = volume['metadata']['name']
+        binding = volume['status']['kubernetesStatus']
+        ns, claim, pv = (binding[k] for k in ('namespace', 'pvcName', 'pvName'))
+        if (
+            not re.fullmatch('coder-u-[0-9a-f-]{36}', ns)
+            or claim != 'home-' + ns.removeprefix('coder-u-').replace('-', '')
+            or not re.fullmatch('[a-z0-9][a-z0-9.-]+', pv)
+        ):
+            raise ValueError('unrecognized daily Home binding')
+        items = [b for b in backups if b['status'].get('volumeName') == name]
+        successful = [
+            datetime.fromisoformat(row['status']['backupCreatedAt'])
+            for row in items
+            if row['status'].get('state') == 'Completed'
+            and (row['status'].get('labels') or {}).get('RecurringJob') == JOB
+            and row['status'].get('volumeSize') == volume['spec']['size']
+        ]
+        if not successful:
+            raise ValueError('no completed daily backup at the current size')
+        want = max(successful).astimezone(timezone.utc)
+        yield {
+            'Target': dict(
+                PlatformDaily=True,
+                OwnerID=ns.removeprefix('coder-u-'),
+                Namespace=ns,
+                Claim=claim,
+                ObservedAt=datetime.now(timezone.utc).isoformat(),
+            ),
+            'Objects': {
+                f'/api/v1/namespaces/{ns}/persistentvolumeclaims/{claim}': kube.get('pvc', claim, '-n', ns),
+                f'/api/v1/persistentvolumes/{pv}': kube.get('pv', pv),
+                PREFIX + 'volumes/' + name: volume,
+                PREFIX + 'recurringjobs/' + JOB: job,
+                PREFIX + 'backups': items,
+            },
+            'Want': want.strftime('%Y-%m-%dT%H:%M:%S.%fZ'),
+        }
+
+
+def main():
+    os.umask(0o077)
+    samples = list(cases(Cluster()))
+    if not samples:
+        raise ValueError('no protected Home volumes found')
+    with tempfile.TemporaryDirectory(prefix='home-observer-') as tmp:
+        exe = Path(tmp) / 'check'
+        subprocess.run(
+            ['go', 'test', '-c', '-o', exe, './internal/homebackup'],
+            cwd=ROOT / 'services/lab-runtime',
+            env=dict(os.environ, GOPROXY='off', GOTOOLCHAIN='local'),
+            timeout=120,
+            check=True,
+        )
+        subprocess.run(
+            [exe, '-test.run=^TestDailyOfflineReadback$', '-test.v'],
+            text=True,
+            env=dict(HOME=tmp, KUBECONFIG=os.devnull, LAB_TEST_DAILY_STDIN='1'),
+            input=json.dumps(samples),
+            timeout=40,
+            check=True,
+        )
+    print('PASS current-size daily completion via isolated collector, volumes', len(samples))
+
+
+if __name__ == '__main__':
+    main()

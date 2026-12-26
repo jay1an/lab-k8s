@@ -69,9 +69,6 @@ type Run struct {
 	SnapshotName string
 }
 
-// Evaluate checks the current job, group-selected volume and backups. Backups
-// are attributed only when they carry the job name in spec.labels and point at
-// the current volume. Manual same-volume backups and other owners are excluded.
 func backupObservedAt(b Backup) (time.Time, bool) {
 	if b.ObservedAt != "" {
 		if t, err := time.Parse(time.RFC3339, b.ObservedAt); err == nil {
@@ -93,6 +90,19 @@ func backupTime(b Backup) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// Collector validation and the final classifier must recognize the same states.
+func isCompleted(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "completed", "complete", "success", "succeeded":
+		return true
+	default:
+		return false
+	}
+}
+
+// Evaluate selects the newest run for this job and binding, including failures
+// and unknown outcomes. A more recent incomplete run must not promote an older
+// success. Manual same-volume backups and other owners are excluded.
 func Evaluate(job Job, volume Volume, backups []Backup) Run {
 	out := Run{JobName: job.Name, VolumeName: volume.Name, State: StateUnknown}
 	if job.Name == "" || volume.Name == "" {
@@ -236,10 +246,10 @@ func Evaluate(job Job, volume Volume, backups []Backup) Run {
 		return out
 	}
 	state := strings.ToLower(strings.TrimSpace(candidate.State))
-	switch state {
-	case "error", "failed", "failure":
+	switch {
+	case state == "error" || state == "failed" || state == "failure":
 		out.State, out.Reason = StateFailed, "longhorn_backup_failed"
-	case "completed", "complete", "success", "succeeded":
+	case isCompleted(state):
 		if candidate.BackupCreatedAt == "" {
 			out.Reason = "success_without_completion_time"
 			return out
@@ -250,14 +260,10 @@ func Evaluate(job Job, volume Volume, backups []Backup) Run {
 		}
 		out.CompletedAt = candidate.BackupCreatedAt
 		out.State, out.Reason = StateSuccess, "longhorn_backup_completed"
-	case "nonewdata", "no-new-data", "no_new_data":
+	case state == "nonewdata" || state == "no-new-data" || state == "no_new_data":
 		out.State, out.Reason = StateNoNewData, "longhorn_reports_no_new_data"
 	default:
-		if strings.Contains(strings.ToLower(candidate.Error), "no new data") {
-			out.State, out.Reason = StateNoNewData, "longhorn_reports_no_new_data"
-		} else {
-			out.Reason = "backup_state_unknown"
-		}
+		out.Reason = "backup_state_unknown"
 	}
 	return out
 }

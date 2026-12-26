@@ -143,3 +143,13 @@ backup. The PV name sent to Policy can differ from the Longhorn handle. Policy
 rechecks the current volume and initialized claim UID before publishing a
 result. A completed snapshot also needs full progress, matching sizes and
 consistent times. A missing or ambiguous record cannot confirm a backup.
+
+After expansion Longhorn retains older restore points at their original
+capacity. Keep those records in time order with state unknown. They cannot
+prove completion at the new size or hide a newer full-size run. A completed
+record with a missing identity, invalid binding, corrupt size, larger capacity
+or impossible timestamp still fails validation. No backup is resized or
+deleted. To replay current metadata without posting to Policy, run
+`python3 -IBu scripts/review/live_daily.py` from the repository root on the
+operator host. This uses the read-only cluster context and a local Go test
+binary. It checks observations only, not file recovery.
