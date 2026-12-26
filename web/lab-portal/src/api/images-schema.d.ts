@@ -300,7 +300,10 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Cancel only if the owner still sees this status. A changed status returns 409 without revoking the image. */
+                    expected_status?: components["schemas"]["Item"]["status"];
+                };
                 header?: never;
                 path: {
                     id: components["parameters"]["ID"];

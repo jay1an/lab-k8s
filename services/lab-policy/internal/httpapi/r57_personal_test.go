@@ -144,6 +144,16 @@ func checkImageFlow(t *testing.T, flow imageFlow) {
 	if code != 200 || !strings.Contains(string(raw), `"status":"checking"`) || !strings.Contains(string(raw), created.ID) {
 		t.Fatalf("complete: %d %s", code, raw)
 	}
+	// A second tab still shows the upload dialog after this one finished.
+	cancel := "/api/v2/lab/platform/personal-images/" + created.ID + "/revoke?expected_status=uploading"
+	if code, _ := e.userDo(t, http.MethodPost, cancel, otherTok, map[string]any{}); code != http.StatusNotFound {
+		t.Fatalf("foreign conditional cancellation: %d", code)
+	}
+	for _, suffix := range []string{"", "&expected_status=checking"} {
+		if code, _ := e.userDo(t, http.MethodPost, cancel+suffix, memberTok, map[string]any{}); code != http.StatusConflict {
+			t.Fatalf("stale cancellation should leave verification running: %d", code)
+		}
+	}
 	img, _ := e.st.GetPersonalImage(context.Background(), imgID)
 	if img == nil || img.Status != "checking" {
 		t.Fatalf("after complete: %+v", img)

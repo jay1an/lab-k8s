@@ -285,6 +285,7 @@ describe("R57 我的镜像", () => {
     fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
     fireEvent.click(await screen.findByRole("button", { name: "取消上传" }));
     await waitFor(() => expect(state.api.revokePersonalImage).toHaveBeenCalledTimes(1));
+    expect(state.api.revokePersonalImage).toHaveBeenCalledWith(personalId, expect.any(String), "uploading");
     expect(state.api.completePersonalImage).not.toHaveBeenCalled();
     expect(await screen.findByText("已取消。")).toBeInTheDocument();
   });

@@ -61,6 +61,23 @@ func imageChunk(t *testing.T, e *env, token string, p *model.PersonalImage, quer
 	return resp.StatusCode, raw
 }
 
+func TestPersonalConditionalCancel(t *testing.T) {
+	for _, query := range []string{"?expected_status=uploading", ""} {
+		e, tok, p := personalUpload(t, 10)
+		endpoint := personalAPI + "/" + p.ID.String() + "/revoke"
+		for _, invalid := range []string{"", "pending", "uploading&expected_status=uploading"} {
+			code, _ := e.userDo(t, http.MethodPost, endpoint+"?expected_status="+invalid, tok, map[string]any{})
+			if code != http.StatusConflict {
+				t.Fatalf("unexpected status for invalid condition %q: %d", invalid, code)
+			}
+		}
+		code, response := e.userDo(t, http.MethodPost, endpoint+query, tok, map[string]any{})
+		if code != http.StatusOK || !strings.Contains(string(response), `"status":"revoked"`) {
+			t.Fatalf("valid cancellation %q: %d %s", query, code, response)
+		}
+	}
+}
+
 func TestPersonalUploadOffsetAndReplay(t *testing.T) {
 	ctx := context.Background()
 	e, tok, p := personalUpload(t, artifact.ChunkBytes+3)

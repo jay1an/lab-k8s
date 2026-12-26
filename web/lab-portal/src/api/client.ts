@@ -104,7 +104,7 @@ export interface PortalApi extends EnvironmentApi {
   uploadPersonalImageChunk?(id: string, offset: number, chunk: Blob, sha256: string, idempotencyKey: string, signal?: AbortSignal): Promise<PersonalImageChunkResponse>
   completePersonalImage?(id: string, idempotencyKey: string): Promise<PersonalImage>
   retryPersonalImage?(id: string, idempotencyKey: string): Promise<PersonalImage>
-  revokePersonalImage?(id: string, idempotencyKey: string): Promise<PersonalImage>
+  revokePersonalImage?(id: string, idempotencyKey: string, expectedStatus: string): Promise<PersonalImage>
   adminListPersonalImages?(): Promise<{ items: PersonalImage[] }>
   adminPersonalImageAction?(id: string, action: PersonalImageAdminAction, body: { digest: string; reason: string }, idempotencyKey: string): Promise<PersonalImage>
   getMySSD?(): Promise<SSDSpace>
@@ -348,8 +348,8 @@ export class LiveApi implements PortalApi {
   retryPersonalImage(id: string, idempotencyKey: string): Promise<PersonalImage> {
     return this.http.request('POST', `/personal-images/${encodeURIComponent(id)}/retry`, { body: {}, idempotencyKey })
   }
-  revokePersonalImage(id: string, idempotencyKey: string): Promise<PersonalImage> {
-    return this.http.request('POST', `/personal-images/${encodeURIComponent(id)}/revoke`, { body: {}, idempotencyKey })
+  revokePersonalImage(id: string, idempotencyKey: string, expectedStatus: string): Promise<PersonalImage> {
+    return this.http.request('POST', `/personal-images/${encodeURIComponent(id)}/revoke?expected_status=${encodeURIComponent(expectedStatus)}`, { body: {}, idempotencyKey })
   }
   adminListPersonalImages(): Promise<{ items: PersonalImage[] }> { return this.http.request('GET', '/admin/personal-images') }
   adminPersonalImageAction(id: string, action: PersonalImageAdminAction, body: { digest: string; reason: string }, idempotencyKey: string): Promise<PersonalImage> {

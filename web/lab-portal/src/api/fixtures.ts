@@ -1039,11 +1039,12 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       return personalForList(item)
     },
 
-    async revokePersonalImage(id: string): Promise<PersonalImage> {
+    async revokePersonalImage(id: string, _key: string, expectedStatus: string): Promise<PersonalImage> {
       await sleep(140)
       const item = personalImages.find((candidate) => candidate.id === id)
       if (!item) fail(404, 'NOT_FOUND', '个人镜像不存在。')
       if (item.visibility !== 'private') fail(403, 'ACCESS_DENIED', '只有私有镜像可以由本人撤销。')
+      if (item.status !== expectedStatus) fail(409, 'CONFLICT', '镜像状态已变化，请刷新后确认。')
       item.status = 'revoked'
       item.reason = '本人撤销'
       delete item.chunk_hashes

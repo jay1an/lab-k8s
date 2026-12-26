@@ -124,7 +124,7 @@ export function PersonalImageImportModal({
     setError(null);
     try {
       if (!api.revokePersonalImage) throw new Error("当前环境不支持取消上传。");
-      const result = await api.revokePersonalImage(item.id, crypto.randomUUID());
+      const result = await api.revokePersonalImage(item.id, crypto.randomUUID(), item.status);
       setItem(result);
       setDone(true);
       onChanged();

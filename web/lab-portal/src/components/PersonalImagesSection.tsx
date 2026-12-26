@@ -69,6 +69,7 @@ export function PersonalImagesSection() {
       images.reload();
     } catch (reason) {
       setActionError(reason);
+      images.reload();
     } finally {
       setBusyId(null);
     }
@@ -105,7 +106,7 @@ export function PersonalImagesSection() {
                 {open ? (
                   <>
                     <button type="button" className="btn btn-small btn-primary" onClick={() => setTarget({ kind: "resume", item })}>继续上传</button>
-                    {cancelable ? <button type="button" className="btn btn-small btn-secondary" disabled={busyId === item.id} onClick={() => runAction(item, () => api.revokePersonalImage!(item.id, crypto.randomUUID()))}>取消</button> : null}
+                    {cancelable ? <button type="button" className="btn btn-small btn-secondary" disabled={busyId === item.id} onClick={() => runAction(item, () => api.revokePersonalImage!(item.id, crypto.randomUUID(), item.status))}>取消</button> : null}
                   </>
                 ) : null}
                 {canUpload && item.status === "failed" && api.retryPersonalImage ? (
@@ -128,7 +129,7 @@ export function PersonalImagesSection() {
           <button className="btn btn-ghost" type="button" onClick={() => setRevoke(null)}>返回</button>
           <button className="btn btn-danger" type="button" disabled={Boolean(busyId)} onClick={() => {
             setRevoke(null);
-            void runAction(confirmed, () => api.revokePersonalImage!(confirmed.id, crypto.randomUUID()));
+            void runAction(confirmed, () => api.revokePersonalImage!(confirmed.id, crypto.randomUUID(), confirmed.status));
           }}>{confirmed.status === "ready" ? "确认撤销" : "确认取消"}</button>
         </>}>
         <p>撤销后将无法再用「{confirmed.name}」创建工作区。</p>

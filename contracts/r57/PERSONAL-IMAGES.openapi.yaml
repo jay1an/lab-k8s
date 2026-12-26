@@ -93,7 +93,12 @@ paths:
   /personal-images/{id}/revoke:
     post:
       security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
-      parameters: [{ $ref: '#/components/parameters/ID' }]
+      parameters:
+        - { $ref: '#/components/parameters/ID' }
+        - name: expected_status
+          in: query
+          description: Cancel only if the owner still sees this status. A changed status returns 409 without revoking the image.
+          schema: { $ref: '#/components/schemas/Item/properties/status' }
       responses:
         '200': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         default: { $ref: '#/components/responses/Error' }

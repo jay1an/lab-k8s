@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -100,7 +101,19 @@ func (s *Server) handlePersonalRevoke(w http.ResponseWriter, r *http.Request, id
 	if p == nil {
 		return
 	}
-	p, err := s.closePersonalImage(r.Context(), p, store.WithdrawImage, "revoked_by_owner")
+	// Keep clients predating conditional cancellation working. The row
+	// version checked under lock by ClosePersonalImage covers changes
+	// between this check and the decision, including a concurrent complete.
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid cancellation query"))
+		return
+	}
+	if values, ok := query["expected_status"]; ok && (len(values) != 1 || values[0] != p.Status) {
+		writeErr(w, r, model.NewError(model.CodeConflict, "镜像状态已变化，请刷新后确认。"))
+		return
+	}
+	p, err = s.closePersonalImage(r.Context(), p, store.WithdrawImage, "revoked_by_owner")
 	if err != nil {
 		writeErr(w, r, err)
 		return
