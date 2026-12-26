@@ -1,7 +1,10 @@
 package controller
 
 import (
+	"encoding/json"
 	"strconv"
+
+	"lab.internal/resource-accounting"
 
 	"lab.example.org/lab-runtime/internal/project"
 )
@@ -77,45 +80,19 @@ func podState(pod map[string]any) string {
 	}
 }
 
-func podCPU(pod map[string]any) int64 {
-	return sumContainers(pod, func(requests map[string]any) int64 {
-		value, _ := project.ParseMilliCPU(stringOf(requests["cpu"]))
-		return value
-	})
-}
-
-func podMemory(pod map[string]any) int64 {
-	return sumContainers(pod, func(requests map[string]any) int64 {
-		value, _ := project.ParseMemoryBytes(stringOf(requests["memory"]))
-		return value
-	})
-}
-
-func podGPU(pod map[string]any) int {
-	spec := nestedMap(pod, "spec")
-	total := 0
-	for _, item := range asSlice(spec["containers"]) {
-		container, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		limits := nestedMap(nestedMap(container, "resources"), "limits")
-		total += intOf(limits["nvidia.com/gpu"])
+// Decode only resource fields from a workspace Pod. Use the same container
+// ordering and resize rules as the resource page and admission review.
+func podUsage(pod map[string]any) (accounting.Totals, bool) {
+	var row struct {
+		Spec   accounting.Spec         `json:"spec"`
+		Status accounting.ResizeStatus `json:"status"`
 	}
-	return total
-}
-
-func sumContainers(pod map[string]any, value func(map[string]any) int64) int64 {
-	spec := nestedMap(pod, "spec")
-	var total int64
-	for _, item := range asSlice(spec["containers"]) {
-		container, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		total += value(nestedMap(nestedMap(container, "resources"), "requests"))
+	raw, err := json.Marshal(pod)
+	if err != nil || json.Unmarshal(raw, &row) != nil || len(row.Spec.Containers) == 0 {
+		return accounting.Totals{}, false
 	}
-	return total
+	totals, err := row.Spec.Effective(row.Status)
+	return totals, err == nil
 }
 
 func asSlice(v any) []any {
@@ -126,20 +103,6 @@ func asSlice(v any) []any {
 func stringOf(v any) string {
 	s, _ := v.(string)
 	return s
-}
-
-func intOf(v any) int {
-	switch value := v.(type) {
-	case string:
-		parsed, err := strconv.Atoi(value)
-		if err != nil {
-			return 0
-		}
-		return parsed
-	case float64:
-		return int(value)
-	}
-	return 0
 }
 
 func nestedMap(obj map[string]any, key string) map[string]any {

@@ -3,13 +3,12 @@ package admission
 import (
 	"errors"
 	"fmt"
-	"math"
 	"sort"
-	"strconv"
 	"strings"
 
+	"lab.internal/resource-accounting"
+
 	"lab.example.org/lab-runtime/internal/decision"
-	"lab.example.org/lab-runtime/internal/project"
 )
 
 // Static rule identifiers. They mirror the security rules in the requirement
@@ -293,7 +292,7 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 
 	totals, resourceNames, err := w.Totals()
 	switch {
-	case errors.Is(err, errFractionalGPU):
+	case errors.Is(err, accounting.ErrCards):
 		add(RuleFractionalGPU, "spec.containers[].resources", "%v", err)
 	case err != nil:
 		add(RuleResources, "spec.containers[].resources", "%v", err)
@@ -388,20 +387,17 @@ func StaticViolations(w *Workload, c decision.Constraints) []Violation {
 			add(RuleUnknownResources, "spec.containers[].resources", "extended resource %q is not allowed for workspaces", name)
 		}
 	}
-	if totals.NonIntegerGPU {
-		add(RuleFractionalGPU, "spec.containers[].resources", "GPUs are allocated as whole cards only")
-	}
-	if totals.RequestMilliCPU > totals.LimitMilliCPU && totals.LimitMilliCPU > 0 {
+	if totals.Requests.CPU > totals.Limits.CPU && totals.Limits.CPU > 0 {
 		add(RuleResources, "spec.containers[].resources", "CPU requests exceed limits")
 	}
-	if totals.RequestMemory > totals.LimitMemory && totals.LimitMemory > 0 {
+	if totals.Requests.Memory > totals.Limits.Memory && totals.Limits.Memory > 0 {
 		add(RuleResources, "spec.containers[].resources", "memory requests exceed limits")
 	}
-	if (c.Strict || c.MaxCPU > 0) && totals.RequestMilliCPU > c.MaxCPU {
-		add(RulePodBudget, "spec.containers[].resources.requests.cpu", "pod CPU %dm exceeds the authorised %dm", totals.RequestMilliCPU, c.MaxCPU)
+	if (c.Strict || c.MaxCPU > 0) && totals.Requests.CPU > c.MaxCPU {
+		add(RulePodBudget, "spec.containers[].resources.requests.cpu", "pod CPU %dm exceeds the authorised %dm", totals.Requests.CPU, c.MaxCPU)
 	}
-	if (c.Strict || c.MaxMemory > 0) && totals.RequestMemory > c.MaxMemory {
-		add(RulePodBudget, "spec.containers[].resources.requests.memory", "pod memory %d bytes exceeds the authorised %d bytes", totals.RequestMemory, c.MaxMemory)
+	if (c.Strict || c.MaxMemory > 0) && totals.Requests.Memory > c.MaxMemory {
+		add(RulePodBudget, "spec.containers[].resources.requests.memory", "pod memory %d bytes exceeds the authorised %d bytes", totals.Requests.Memory, c.MaxMemory)
 	}
 	// With a trusted backend decision a zero GPU ceiling is a real ceiling:
 	// CPU-only accounts may not request a card at all.
@@ -454,8 +450,8 @@ func checkEphemeralVolume(out *[]Violation, field, name string, body map[string]
 	if requests, ok := spec["resources"].(map[string]any); ok {
 		if values, ok := requests["requests"].(map[string]any); ok {
 			if raw, ok := values["storage"].(string); ok {
-				bytes, err := project.ParseMemoryBytes(raw)
-				if err != nil {
+				bytes, valid := accounting.Bytes(raw)
+				if !valid {
 					add(RuleStorageClass, field+".ephemeral.resources", "invalid storage request %q", raw)
 				} else if (maxBytes > 0 || strict) && bytes > maxBytes {
 					add(RulePodBudget, field+".ephemeral.resources", "scratch request %d exceeds the authorised %d bytes", bytes, maxBytes)
@@ -606,39 +602,6 @@ func toSet(list []string) map[string]bool {
 		out[item] = true
 	}
 	return out
-}
-
-// --- quantity helpers ----------------------------------------------------
-
-func cpuMillis(quantity string) (int64, error) {
-	if quantity == "" {
-		return 0, nil
-	}
-	return project.ParseMilliCPU(quantity)
-}
-
-func memoryBytes(quantity string) (int64, error) {
-	if quantity == "" {
-		return 0, nil
-	}
-	return project.ParseMemoryBytes(quantity)
-}
-
-func parseWholeGPU(quantity string) (int, error) {
-	if quantity == "" {
-		return 0, nil
-	}
-	if strings.HasSuffix(quantity, "m") {
-		return 0, fmt.Errorf("%q is not a whole GPU", quantity)
-	}
-	value, err := strconv.ParseFloat(quantity, 64)
-	if err != nil {
-		return 0, fmt.Errorf("invalid GPU quantity %q", quantity)
-	}
-	if value < 0 || value != math.Trunc(value) {
-		return 0, fmt.Errorf("%q is not a whole GPU", quantity)
-	}
-	return int(value), nil
 }
 
 // SortedViolations orders violations deterministically for diffable output.

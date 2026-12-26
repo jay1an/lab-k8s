@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lab.internal/resource-accounting"
 )
 
 func reviewCluster(t *testing.T, nodes, pods, metrics, tele string) *httptest.Server {
@@ -45,7 +47,7 @@ func reviewCompute(t *testing.T, s Snapshot) Node {
 	return Node{}
 }
 func TestCoordinatorR5NanoCPU(t *testing.T) {
-	got, ok := cpuMillis("125000000n")
+	got, ok := accounting.MilliCPU("125000000n")
 	if !ok || got != 125 {
 		t.Fatalf("metrics-server 125000000n must be 125m; got %d, valid=%v", got, ok)
 	}

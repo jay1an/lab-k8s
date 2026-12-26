@@ -30,12 +30,20 @@ func (s *observationScan) collectPods(pods []map[string]any) {
 			s.blocked[workspaceID] = true
 			continue
 		}
+		totals, complete := podUsage(pod)
+		if !complete {
+			// This workspace was seen. Neither zero usage nor disappearance
+			// is supported by the evidence; other workspaces can proceed.
+			s.skipped++
+			s.blocked[workspaceID] = true
+			continue
+		}
 		stateName := podState(pod)
 		observation := policy.Observation{
 			WorkspaceID: workspaceID, CoderUserID: user.UserID, Namespace: namespace,
 			BuildID: identity.BuildID, ReservationID: identity.ReservationID, SpecRevision: identity.SpecRevision,
 			Kind: "pod", Name: podName, UID: uid, State: stateName,
-			CPU: podCPU(pod), Memory: podMemory(pod), GPUStandard: podGPU(pod),
+			CPU: totals.Requests.CPU, Memory: totals.Requests.Memory, GPUStandard: totals.GPUCount(),
 			ObservedAt: s.now, Source: "kubernetes", ScanID: s.id, ListComplete: true,
 		}
 
@@ -52,7 +60,7 @@ func (s *observationScan) collectPods(pods []map[string]any) {
 		s.rememberPod(observation)
 	}
 	for wsID, prev := range s.next.Observed {
-		if s.live[wsID] {
+		if s.live[wsID] && !s.blocked[wsID] {
 			s.missingSiblings(wsID, s.ownerOf[wsID], prev, livePods)
 		}
 	}

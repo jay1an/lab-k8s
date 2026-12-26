@@ -50,7 +50,7 @@ python3 -IBu scripts/review/check.py --only policy runtime student --race
 
 - 官方 Coder 使用成品版本。Lab Policy、Runtime、Storage、Resources 和 Portal 独立开发，按现有架构契约接线。
 - Portal 位于 `web/lab-portal`，Node 版本要求见 `package.json`。安装依赖使用 `npm ci`。本机演示构建使用 `npm run build:demo`。正式构建必须提供项目要求的真实配置，不使用 fixture。
-- 各 Go 服务有独立的 `go.mod`。Policy 和 Runtime 同时引用仓库内的[训练硬件模块](services/training-hardware/catalog.json)，请保留同级目录结构。工具链版本以各文件为准。在改动服务内运行相应目标测试。涉及数据库的集成测试使用隔离测试库，不使用真实业务库。
+- 各 Go 服务有独立的 `go.mod`。Policy 和 Runtime 同时引用仓库内的[训练硬件模块](services/training-hardware/catalog.json)。Runtime 和 Resources 共用[资源计算](services/resource-accounting/README.md)。请保留同级目录结构。工具链版本以各文件为准。在改动服务内运行相应目标测试。涉及数据库的集成测试使用隔离测试库，不使用真实业务库。
 - Terraform 修改执行格式和对应的验证。功能验证只覆盖受影响范围，避免无关历史矩阵、全量 SHA 审计和重复下载。
 - 提交时说明具体行为、验证结果与未完成项。生产上线与提交代码分开处理，不因合入 `main` 自动操作现有工作区或用户磁盘。
 

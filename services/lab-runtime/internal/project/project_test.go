@@ -1,7 +1,6 @@
 package project
 
 import (
-	"math"
 	"testing"
 
 	"lab.example.org/lab-runtime/internal/desired"
@@ -145,29 +144,6 @@ func TestNetworkPolicyKeepsCoderAndDNSButDeniesTheRest(t *testing.T) {
 	deny := policies[4].Body["spec"].(map[string]any)
 	if deny["podSelector"].(map[string]any) == nil || len(deny["podSelector"].(map[string]any)) != 0 {
 		t.Fatal("default deny must select every pod in the namespace")
-	}
-}
-
-func TestParseQuantities(t *testing.T) {
-	cpu := map[string]int64{"500m": 500, "4": 4000, "0.5": 500, "1.25": 1250, "2": 2000}
-	for in, want := range cpu {
-		got, err := ParseMilliCPU(in)
-		if err != nil || got != want {
-			t.Errorf("ParseMilliCPU(%q) = %d, %v; want %d", in, got, err, want)
-		}
-	}
-	memory := map[string]int64{"1Gi": 1 << 30, "16Gi": 16 << 30, "512Mi": 512 << 20, "1000": 1000}
-	for in, want := range memory {
-		got, err := ParseMemoryBytes(in)
-		if err != nil || got != want {
-			t.Errorf("ParseMemoryBytes(%q) = %d, %v; want %d", in, got, err, want)
-		}
-	}
-	if _, err := ParseMemoryBytes("nope"); err == nil {
-		t.Error("expected an error for an invalid quantity")
-	}
-	if got, _ := ParseMemoryBytes("1.5Gi"); got != int64(1.5*float64(int64(1)<<30)) && got != int64(math.Round(1.5*float64(int64(1)<<30))) {
-		t.Errorf("fractional Gi = %d", got)
 	}
 }
 

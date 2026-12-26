@@ -303,8 +303,8 @@ func TestTotalsAccountForInitContainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("totals: %v", err)
 	}
-	if totals.RequestMilliCPU != 8000 {
-		t.Fatalf("init container CPU must dominate the effective request, got %d", totals.RequestMilliCPU)
+	if totals.Requests.CPU != 8000 {
+		t.Fatalf("init container CPU must dominate the effective request, got %d", totals.Requests.CPU)
 	}
 }
 
@@ -331,8 +331,8 @@ func TestTotalsAddNativeSidecars(t *testing.T) {
 		t.Fatalf("totals: %v", err)
 	}
 	// The app container asks for 4 CPUs; both sidecars keep running next to it.
-	if totals.RequestMilliCPU != 4500 {
-		t.Fatalf("sidecars must add to the app sum, got %dm", totals.RequestMilliCPU)
+	if totals.Requests.CPU != 4500 {
+		t.Fatalf("sidecars must add to the app sum, got %dm", totals.Requests.CPU)
 	}
 }
 

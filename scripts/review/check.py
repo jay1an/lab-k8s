@@ -211,6 +211,8 @@ def verify(args, selected):
         checks = Checks(args, env)
         if {'policy', 'runtime'}.intersection(selected):
             checks.go('training-hardware', ROOT / 'services/training-hardware')
+        if {'runtime', 'resources'}.intersection(selected):
+            checks.go('resource-accounting', ROOT / 'services/resource-accounting')
         if {'policy', 'runtime'}.issubset(selected):
             from local import expansion
             expansion.check(checks)

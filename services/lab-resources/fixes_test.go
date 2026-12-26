@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lab.internal/resource-accounting"
 )
 
 func fixSnapshot(t *testing.T, nodes, pods, metrics, tele string) (Snapshot, error) {
@@ -42,11 +44,11 @@ func fixCompute(t *testing.T, snapshot Snapshot) Node {
 }
 
 func TestFixesNanoAndInvalidQuantities(t *testing.T) {
-	if got, ok := cpuMillis("125000000n"); !ok || got != 125 {
+	if got, ok := accounting.MilliCPU("125000000n"); !ok || got != 125 {
 		t.Fatalf("nano quantity: %d %v", got, ok)
 	}
 	for _, bad := range []string{"not-a-quantity", "-1", "999999999999999999999", "1.2.3Gi"} {
-		if _, ok := cpuMillis(bad); ok {
+		if _, ok := accounting.MilliCPU(bad); ok {
 			t.Fatalf("invalid quantity accepted: %s", bad)
 		}
 	}
@@ -59,7 +61,7 @@ func TestFixesSidecarAndResize(t *testing.T) {
 		t.Fatalf("sidecar during init: %+v %v", got, ok)
 	}
 	var resized pod
-	_ = json.Unmarshal([]byte(`{"spec":{"containers":[{"resources":{"requests":{"cpu":"1000m"}}},{"resources":{"requests":{"cpu":"1000m"}}}]},"status":{"containerStatuses":[{"resources":{"requests":{"cpu":"2000m"}}},{"resources":{"requests":{"cpu":"3000m"}}}]}}`), &resized)
+	_ = json.Unmarshal([]byte(`{"spec":{"containers":[{"resources":{"requests":{"cpu":"1000m"}},"name":"container-0"},{"resources":{"requests":{"cpu":"1000m"}},"name":"container-1"}]},"status":{"containerStatuses":[{"resources":{"requests":{"cpu":"2000m"}},"name":"container-0"},{"resources":{"requests":{"cpu":"3000m"}},"name":"container-1"}]}}`), &resized)
 	if got, ok := effectiveRequests(resized); !ok || got.CPU != 5000 {
 		t.Fatalf("resize sum: %+v %v", got, ok)
 	}

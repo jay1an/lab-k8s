@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"lab.internal/resource-accounting"
 )
 
 type config struct {
@@ -64,8 +66,8 @@ func gather(ctx context.Context, kube *kubeClient, cfg config) sourceSet {
 		set.metricsErr = fmt.Errorf("metrics list has no items field")
 	} else {
 		for _, item := range metrics.Items {
-			cpu, okCPU := cpuMillis(item.Usage["cpu"])
-			mem, okMem := memoryBytes(item.Usage["memory"])
+			cpu, okCPU := accounting.MilliCPU(item.Usage["cpu"])
+			mem, okMem := accounting.Bytes(item.Usage["memory"])
 			if !okCPU || !okMem {
 				continue
 			}
@@ -133,50 +135,10 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 	if set.nodesErr != nil {
 		return Snapshot{}, fmt.Errorf("node inventory: %w", set.nodesErr)
 	}
-	types := map[string]podResource{}
+	var allocations map[string]accounting.Values
+	var gpuPods map[string][]GPUAllocation
 	if set.podsErr == nil {
-		for _, item := range set.pods {
-			if item.Spec.NodeName == "" || item.Status.Phase == "Succeeded" || item.Status.Phase == "Failed" {
-				continue
-			}
-			requests, ok := effectiveRequests(item)
-			if !ok {
-				set.podsErr = fmt.Errorf("invalid requests")
-				break
-			}
-			current := types[item.Spec.NodeName]
-			types[item.Spec.NodeName] = current.add(requests)
-		}
-	}
-	gpuPods := map[string][]GPUAllocation{}
-	if set.podsErr == nil {
-		for _, item := range set.pods {
-			if item.Spec.NodeName == "" || item.Status.Phase == "Succeeded" || item.Status.Phase == "Failed" {
-				continue
-			}
-			requests, ok := effectiveRequests(item)
-			if !ok || requests.GPU <= 0 {
-				continue
-			}
-			l := item.Metadata.Labels
-			if l["lab.example/managed-by"] == "lab-runtime" && item.Metadata.UID != "" &&
-				l["app"] == "lab-training" && l["lab.example/training-phase"] == "train" && l["lab.example/training-id"] != "" && l["lab.example/workspace-id"] == "" {
-				gpuPods[item.Spec.NodeName] = append(gpuPods[item.Spec.NodeName], GPUAllocation{
-					Node: item.Spec.NodeName, PodUID: item.Metadata.UID, Namespace: item.Metadata.Namespace,
-					TrainingID: l["lab.example/training-id"], GPUCards: requests.GPU})
-				continue
-			}
-			if l["lab.example/managed-by"] != "lab-runtime" || item.Metadata.UID == "" ||
-				l["lab.example/workspace-id"] == "" || l["lab.example/build-id"] == "" ||
-				l["lab.example/reservation-id"] == "" || l["lab.example/spec-revision"] == "" {
-				continue
-			}
-			gpuPods[item.Spec.NodeName] = append(gpuPods[item.Spec.NodeName], GPUAllocation{
-				Node: item.Spec.NodeName, PodUID: item.Metadata.UID, Namespace: item.Metadata.Namespace,
-				WorkspaceID: l["lab.example/workspace-id"], BuildID: l["lab.example/build-id"],
-				ReservationID: l["lab.example/reservation-id"], SpecRevision: l["lab.example/spec-revision"],
-				GPUCards: requests.GPU})
-		}
+		allocations, gpuPods, set.podsErr = podAllocations(set.pods)
 	}
 	freshUntil := now.Add(cfg.freshWindow)
 	result := Snapshot{GeneratedAt: now.UTC().Format(time.RFC3339), Nodes: []Node{}}
@@ -221,22 +183,22 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 			Name: item.Metadata.Name, Role: role, RoleNote: roleNote, Labels: labels, Ready: &readyValue,
 			Cordoned: cordoned, WorkspaceEligible: &eligible, GPUDevices: []GPUDevice{},
 		}
-		if cpu, ok := cpuMillis(item.Status.Capacity["cpu"]); ok {
+		if cpu, ok := accounting.MilliCPU(item.Status.Capacity["cpu"]); ok {
 			node.Capacity.CPUMillis = cpu
 		}
-		if mem, ok := memoryBytes(item.Status.Capacity["memory"]); ok {
+		if mem, ok := accounting.Bytes(item.Status.Capacity["memory"]); ok {
 			node.Capacity.MemoryBytes = mem
 		}
-		if gpu, ok := parseInt(item.Status.Capacity["nvidia.com/gpu"]); ok {
+		if gpu, ok := accounting.Cards(item.Status.Capacity["nvidia.com/gpu"]); ok {
 			node.Capacity.GPUCards = gpu
 		}
-		if cpu, ok := cpuMillis(item.Status.Allocatable["cpu"]); ok {
+		if cpu, ok := accounting.MilliCPU(item.Status.Allocatable["cpu"]); ok {
 			node.Allocatable.CPUMillis = cpu
 		}
-		if mem, ok := memoryBytes(item.Status.Allocatable["memory"]); ok {
+		if mem, ok := accounting.Bytes(item.Status.Allocatable["memory"]); ok {
 			node.Allocatable.MemoryBytes = mem
 		}
-		if gpu, ok := parseInt(item.Status.Allocatable["nvidia.com/gpu"]); ok {
+		if gpu, ok := accounting.Cards(item.Status.Allocatable["nvidia.com/gpu"]); ok {
 			node.Allocatable.GPUCards = gpu
 		}
 		if pods := gpuPods[item.Metadata.Name]; len(pods) > 0 {
@@ -246,12 +208,12 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 		node.Sources.Allocations = allocStatus
 		node.Sources.Metrics = metricsStatus
 		if set.podsErr == nil {
-			used := types[item.Metadata.Name]
+			used := allocations[item.Metadata.Name]
 			allocated := Vector{CPUMillis: used.CPU, MemoryBytes: used.Memory, GPUCards: used.GPU}
 			remaining := Vector{
-				CPUMillis:   maxInt(node.Allocatable.CPUMillis-allocated.CPUMillis, 0),
-				MemoryBytes: maxInt(node.Allocatable.MemoryBytes-allocated.MemoryBytes, 0),
-				GPUCards:    maxInt(node.Allocatable.GPUCards-allocated.GPUCards, 0),
+				CPUMillis:   max(node.Allocatable.CPUMillis-allocated.CPUMillis, 0),
+				MemoryBytes: max(node.Allocatable.MemoryBytes-allocated.MemoryBytes, 0),
+				GPUCards:    max(node.Allocatable.GPUCards-allocated.GPUCards, 0),
 			}
 			node.Allocated, node.Remaining = &allocated, &remaining
 		}
@@ -457,9 +419,9 @@ func buildSnapshot(ctx context.Context, kube *kubeClient, cfg config, now time.T
 	if allocatedKnown {
 		summary.Allocated = &sumAllocated
 		remaining := Vector{
-			CPUMillis:   maxInt(sumAllocatable.CPUMillis-sumAllocated.CPUMillis, 0),
-			MemoryBytes: maxInt(sumAllocatable.MemoryBytes-sumAllocated.MemoryBytes, 0),
-			GPUCards:    maxInt(sumAllocatable.GPUCards-sumAllocated.GPUCards, 0),
+			CPUMillis:   max(sumAllocatable.CPUMillis-sumAllocated.CPUMillis, 0),
+			MemoryBytes: max(sumAllocatable.MemoryBytes-sumAllocated.MemoryBytes, 0),
+			GPUCards:    max(sumAllocatable.GPUCards-sumAllocated.GPUCards, 0),
 		}
 		summary.Remaining = &remaining
 	}

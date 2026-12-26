@@ -9,7 +9,6 @@ package project
 import (
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -668,67 +667,6 @@ func workspaceEgress(user desired.User, name string, egress []any) Object {
 			},
 		},
 	}
-}
-
-// ParseMilliCPU converts a Kubernetes CPU quantity into millicores.
-func ParseMilliCPU(quantity string) (int64, error) {
-	if strings.HasSuffix(quantity, "m") {
-		return strconv.ParseInt(strings.TrimSuffix(quantity, "m"), 10, 64)
-	}
-	if quantity == "" {
-		return 0, fmt.Errorf("empty CPU quantity")
-	}
-	whole, frac, _ := strings.Cut(quantity, ".")
-	if whole == "" {
-		whole = "0"
-	}
-	base, err := strconv.ParseInt(whole, 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("invalid CPU quantity %q", quantity)
-	}
-	milli := base * 1000
-	if frac != "" {
-		if len(frac) > 3 {
-			frac = frac[:3]
-		}
-		for len(frac) < 3 {
-			frac += "0"
-		}
-		part, err := strconv.ParseInt(frac, 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("invalid CPU quantity %q", quantity)
-		}
-		milli += part
-	}
-	return milli, nil
-}
-
-// ParseMemoryBytes converts a Kubernetes memory quantity into bytes.
-func ParseMemoryBytes(quantity string) (int64, error) {
-	if quantity == "" {
-		return 0, fmt.Errorf("empty memory quantity")
-	}
-	suffixes := []struct {
-		suffix string
-		factor int64
-	}{
-		{"Ki", 1024}, {"Mi", 1024 * 1024}, {"Gi", 1024 * 1024 * 1024}, {"Ti", 1024 * 1024 * 1024 * 1024},
-		{"k", 1000}, {"M", 1000 * 1000}, {"G", 1000 * 1000 * 1000}, {"T", 1000 * 1000 * 1000 * 1000},
-	}
-	factor := int64(1)
-	number := quantity
-	for _, s := range suffixes {
-		if strings.HasSuffix(quantity, s.suffix) {
-			factor = s.factor
-			number = strings.TrimSuffix(quantity, s.suffix)
-			break
-		}
-	}
-	value, err := strconv.ParseFloat(number, 64)
-	if err != nil {
-		return 0, fmt.Errorf("invalid memory quantity %q", quantity)
-	}
-	return int64(value * float64(factor)), nil
 }
 
 func milliCPU(v int64) string {

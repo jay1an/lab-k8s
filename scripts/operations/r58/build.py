@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -19,25 +20,39 @@ revisions = {
 services = {'lab-runtime': './cmd/lab-runtime', 'lab-policy': './cmd/lab-policy', 'lab-resources': '.'}
 
 
-HARDWARE = 'services/training-hardware'
+GO = root.parent / 'tools/go/bin/go'
+
+
+def sibling_modules(manifest):
+    """Allow only the repository's sibling modules, never host paths."""
+    result = set()
+    for replacement in manifest.get('Replace') or []:
+        target = replacement['New']
+        if target.get('Version'):
+            continue
+        match = re.fullmatch(r'\.\./([a-z0-9]+(?:-[a-z0-9]+)*)', target['Path'])
+        if not match or replacement['Old']['Path'] != 'lab.internal/' + match[1]:
+            raise ValueError('unsupported local Go replacement')
+        result.add('services/' + match[1])
+    return sorted(result)
 
 
 def service_sources(app, rev):
-    """Older releases predate the shared module. Never borrow it from HEAD."""
-    paths = ['services/' + app]
-    if app in ('lab-policy', 'lab-runtime'):
-        found = subprocess.check_output(
-            ['git', 'ls-tree', '-d', '--name-only', rev, '--', HARDWARE], cwd=root, text=True
-        ).strip()
-        if found == HARDWARE:
-            paths.append(HARDWARE)
-    return paths
+    """Resolve the selected revision's module graph. Never borrow modules from HEAD."""
+    if app not in services or not re.fullmatch('[a-f0-9]{40}', rev):
+        raise ValueError('unknown service or revision')
+    module = 'services/' + app
+    payload = subprocess.check_output(['git', 'show', f'{rev}:{module}/go.mod'], cwd=root)
+    manifest = subprocess.check_output(
+        [GO, 'mod', 'edit', '-json', '/dev/stdin'], input=payload, cwd=root,
+        env=dict(os.environ, GOPROXY='off', GOTOOLCHAIN='local', GOWORK='off'),
+    )
+    return [module, *sibling_modules(json.loads(manifest))]
 
 
 def build(app, rev=None, *, collector=False):
     rev = rev or revisions.get(app, revision)
-    if app not in services or not re.fullmatch('[a-f0-9]{40}', rev):
-        raise ValueError('unknown service or revision')
+    paths = service_sources(app, rev)
     target.mkdir(mode=0o700, exist_ok=True)
     if collector and app != 'lab-resources':
         raise ValueError('the collector belongs to Resources')
@@ -45,13 +60,13 @@ def build(app, rev=None, *, collector=False):
     output = target / (('gpu-collector' if collector else app) + '-' + rev[:12])
     with tempfile.TemporaryDirectory(dir=target) as path:
         archive = subprocess.check_output(
-            ['git', 'archive', rev, '--', *service_sources(app, rev)], cwd=root
+            ['git', 'archive', rev, '--', *paths], cwd=root
         )
         with tarfile.open(fileobj=io.BytesIO(archive)) as tf:
             tf.extractall(path, filter='data')
         subprocess.run(
             [
-                root.parent / 'tools/go/bin/go',
+                GO,
                 'build',
                 '-buildvcs=false',
                 '-trimpath',

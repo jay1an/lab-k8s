@@ -3,8 +3,8 @@ package controller
 import (
 	"context"
 	"fmt"
-	"strconv"
-	"strings"
+
+	"lab.internal/resource-accounting"
 
 	"lab.example.org/lab-runtime/internal/desired"
 	"lab.example.org/lab-runtime/internal/policy"
@@ -197,24 +197,14 @@ func containsString(v any, want string) bool {
 	return false
 }
 
+// A pending volume may not have a capacity yet. Zero is never sufficient
+// evidence to mark a volume ready or to resize an existing claim.
 func quantityBytes(raw string) int64 {
-	if raw == "" {
+	size, ok := accounting.Bytes(raw)
+	if !ok {
 		return 0
 	}
-	units := map[string]int64{"Ki": 1 << 10, "Mi": 1 << 20, "Gi": 1 << 30, "Ti": 1 << 40}
-	mult := int64(1)
-	for suffix, value := range units {
-		if strings.HasSuffix(raw, suffix) {
-			mult = value
-			raw = strings.TrimSuffix(raw, suffix)
-			break
-		}
-	}
-	value, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return 0
-	}
-	return int64(value * float64(mult))
+	return size
 }
 
 func ownLabels(obj map[string]any, owner string) bool {

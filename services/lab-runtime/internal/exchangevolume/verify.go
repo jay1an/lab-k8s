@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"lab.internal/resource-accounting"
+
 	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
@@ -26,8 +28,8 @@ func containsString(v any, key string) bool {
 }
 
 func hasCapacity(quantity string) bool {
-	size, err := project.ParseMemoryBytes(quantity)
-	return err == nil && size == binding.CapacityBytes
+	size, valid := accounting.Bytes(quantity)
+	return valid && size == binding.CapacityBytes
 }
 
 // ValidClaimCapacity never uses a PV's capacity as proof of a requested claim.

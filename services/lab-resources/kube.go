@@ -1,8 +1,6 @@
 package main
 
 import (
-	"lab.internal/lab-resources/internal/hardware"
-
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -12,8 +10,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"time"
+
+	"lab.internal/lab-resources/internal/hardware"
+	"lab.internal/resource-accounting"
 )
 
 type kubeClient struct {
@@ -109,18 +109,13 @@ type pod struct {
 }
 
 type podSpec struct {
-	NodeName       string            `json:"nodeName"`
-	Containers     []container       `json:"containers"`
-	InitContainers []container       `json:"initContainers"`
-	Overhead       map[string]string `json:"overhead"`
-	Resources      *resourceClaims   `json:"resources"`
+	NodeName string `json:"nodeName"`
+	accounting.Spec
 }
 
 type podStatus struct {
-	Phase             string `json:"phase"`
-	ContainerStatuses []struct {
-		Resources *resourceClaims `json:"resources"`
-	} `json:"containerStatuses"`
+	Phase string `json:"phase"`
+	accounting.ResizeStatus
 }
 
 type podList struct {
@@ -271,9 +266,4 @@ type telemetrySample struct {
 		MemoryTotal uint64            `json:"memoryTotalMiB"`
 		Allocation  string            `json:"allocation"`
 	} `json:"gpus"`
-}
-
-func parseInt(value string) (int64, bool) {
-	parsed, err := strconv.ParseInt(value, 10, 64)
-	return parsed, err == nil
 }

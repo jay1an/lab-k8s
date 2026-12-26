@@ -17,6 +17,7 @@ BROWSER = 'scripts/review/local/browser'
 DAV = 'deploy/coder-candidate/r50/cloud'
 MODULES = {
     'services/training-hardware': {'policy', 'runtime', 'http', 'student', 'accounts'},
+    'services/resource-accounting': {'runtime', 'resources', 'http', 'student'},
     'services/lab-policy': {'policy', 'http', 'student', 'accounts'},
     'services/lab-resources': {'resources', 'http'},
     'services/lab-runtime': {'runtime', 'student'},

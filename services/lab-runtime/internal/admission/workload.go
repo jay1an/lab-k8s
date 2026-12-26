@@ -2,13 +2,11 @@ package admission
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"sort"
-)
 
-// errFractionalGPU marks a GPU quantity that is not a whole card.
-var errFractionalGPU = errors.New("GPUs are allocated as whole cards only")
+	"lab.internal/resource-accounting"
+)
 
 // Workload is a normalised view of the object under admission.
 type Workload struct {
@@ -36,26 +34,28 @@ type OwnerRef struct {
 
 // PodSpec is the subset of a PodSpec the policy needs.
 type PodSpec struct {
-	NodeName                     string              `json:"nodeName"`
-	RestartPolicy                string              `json:"restartPolicy"`
-	ImagePullSecrets             []map[string]any    `json:"imagePullSecrets"`
-	HostNetwork                  bool                `json:"hostNetwork"`
-	HostPID                      bool                `json:"hostPID"`
-	HostIPC                      bool                `json:"hostIPC"`
-	ShareProcessNamespace        *bool               `json:"shareProcessNamespace"`
-	AutomountServiceAccountToken *bool               `json:"automountServiceAccountToken"`
-	ServiceAccountName           string              `json:"serviceAccountName"`
-	EnableServiceLinks           *bool               `json:"enableServiceLinks"`
-	PriorityClassName            string              `json:"priorityClassName"`
-	RuntimeClassName             *string             `json:"runtimeClassName"`
-	NodeSelector                 map[string]string   `json:"nodeSelector"`
-	Tolerations                  []Toleration        `json:"tolerations"`
-	Volumes                      []map[string]any    `json:"volumes"`
-	Containers                   []Container         `json:"containers"`
-	InitContainers               []Container         `json:"initContainers"`
-	EphemeralContainers          []Container         `json:"ephemeralContainers"`
-	SecurityContext              *PodSecurityContext `json:"securityContext"`
-	Affinity                     map[string]any      `json:"affinity"`
+	NodeName                     string                `json:"nodeName"`
+	RestartPolicy                string                `json:"restartPolicy"`
+	ImagePullSecrets             []map[string]any      `json:"imagePullSecrets"`
+	HostNetwork                  bool                  `json:"hostNetwork"`
+	HostPID                      bool                  `json:"hostPID"`
+	HostIPC                      bool                  `json:"hostIPC"`
+	ShareProcessNamespace        *bool                 `json:"shareProcessNamespace"`
+	AutomountServiceAccountToken *bool                 `json:"automountServiceAccountToken"`
+	ServiceAccountName           string                `json:"serviceAccountName"`
+	EnableServiceLinks           *bool                 `json:"enableServiceLinks"`
+	PriorityClassName            string                `json:"priorityClassName"`
+	RuntimeClassName             *string               `json:"runtimeClassName"`
+	NodeSelector                 map[string]string     `json:"nodeSelector"`
+	Tolerations                  []Toleration          `json:"tolerations"`
+	Volumes                      []map[string]any      `json:"volumes"`
+	Resources                    *ResourceRequirements `json:"resources"`
+	Overhead                     map[string]string     `json:"overhead"`
+	Containers                   []Container           `json:"containers"`
+	InitContainers               []Container           `json:"initContainers"`
+	EphemeralContainers          []Container           `json:"ephemeralContainers"`
+	SecurityContext              *PodSecurityContext   `json:"securityContext"`
+	Affinity                     map[string]any        `json:"affinity"`
 }
 
 // Toleration mirrors the Kubernetes type.
@@ -99,12 +99,7 @@ type ContainerPort struct {
 	Protocol      string `json:"protocol"`
 }
 
-// ResourceRequirements keeps quantities as strings; parsing is explicit so a
-// malformed quantity is a deny, not a silent zero.
-type ResourceRequirements struct {
-	Requests map[string]string `json:"requests"`
-	Limits   map[string]string `json:"limits"`
-}
+type ResourceRequirements = accounting.Requirements
 
 // SecurityContext is the subset of container securityContext the policy needs.
 type SecurityContext struct {
@@ -207,111 +202,39 @@ func Parse(kind string, obj map[string]any) (*Workload, error) {
 	return w, nil
 }
 
-// ResourceTotals is the effective request/limit of a workload.
-//
-// Kubernetes counts init containers separately from app containers: for each
-// resource the effective value is max(sum(containers), max(init containers)).
-// Native sidecars (initContainers with restartPolicy: Always) are the
-// exception: they keep running next to the app containers, so their resources
-// add to the app-container sum instead of competing with the init maximum.
-// Getting either case wrong lets a small app container smuggle a large sidecar
-// or init container past a naive budget check.
-type ResourceTotals struct {
-	RequestMilliCPU int64
-	RequestMemory   int64
-	LimitMilliCPU   int64
-	LimitMemory     int64
-	LimitGPU        int64
-	// NonIntegerGPU is set when a fractional GPU request is present.
-	NonIntegerGPU bool
-}
-
-// Totals computes the effective resources and the union of resource names used.
-func (w *Workload) Totals() (ResourceTotals, map[string]bool, error) {
-	var out ResourceTotals
+// Totals and the admission allow-list must cover the same declared fields.
+// Resource arithmetic itself is shared with inventory and pod observations.
+func (w *Workload) Totals() (accounting.Totals, map[string]bool, error) {
 	names := map[string]bool{}
-
-	sumContainers := ResourceTotals{}
-	initMax := ResourceTotals{}
-	for i, c := range w.PodSpec.Containers {
-		if err := accumulate(&sumContainers, c, names); err != nil {
-			return out, nil, fmt.Errorf("container[%d] %q: %w", i, c.Name, err)
+	collect := func(r ResourceRequirements) {
+		for k := range r.Requests {
+			names[k] = true
+		}
+		for k := range r.Limits {
+			names[k] = true
 		}
 	}
-	for i, c := range w.PodSpec.InitContainers {
-		if isNativeSidecar(c) {
-			if err := accumulate(&sumContainers, c, names); err != nil {
-				return out, nil, fmt.Errorf("sidecar[%d] %q: %w", i, c.Name, err)
+	project := func(containers []Container) []accounting.Container {
+		rows := make([]accounting.Container, len(containers))
+		for i, c := range containers {
+			collect(c.Resources)
+			rows[i] = accounting.Container{Name: c.Name, Resources: c.Resources}
+			if c.RestartPolicy != nil {
+				rows[i].RestartPolicy = *c.RestartPolicy
 			}
-			continue
 		}
-		one := ResourceTotals{}
-		if err := accumulate(&one, c, names); err != nil {
-			return out, nil, fmt.Errorf("initContainer[%d] %q: %w", i, c.Name, err)
-		}
-		initMax.RequestMilliCPU = max64(initMax.RequestMilliCPU, one.RequestMilliCPU)
-		initMax.RequestMemory = max64(initMax.RequestMemory, one.RequestMemory)
-		initMax.LimitMilliCPU = max64(initMax.LimitMilliCPU, one.LimitMilliCPU)
-		initMax.LimitMemory = max64(initMax.LimitMemory, one.LimitMemory)
-		initMax.LimitGPU = max64(initMax.LimitGPU, one.LimitGPU)
+		return rows
 	}
-	out.RequestMilliCPU = max64(sumContainers.RequestMilliCPU, initMax.RequestMilliCPU)
-	out.RequestMemory = max64(sumContainers.RequestMemory, initMax.RequestMemory)
-	out.LimitMilliCPU = max64(sumContainers.LimitMilliCPU, initMax.LimitMilliCPU)
-	out.LimitMemory = max64(sumContainers.LimitMemory, initMax.LimitMemory)
-	out.LimitGPU = max64(sumContainers.LimitGPU, initMax.LimitGPU)
-	if out.LimitGPU < 0 {
-		out.NonIntegerGPU = true
+	pod := w.PodSpec
+	if pod.Resources != nil {
+		collect(*pod.Resources)
 	}
-	return out, names, nil
-}
-
-// isNativeSidecar reports whether an init container keeps running for the
-// lifetime of the pod.
-func isNativeSidecar(c Container) bool {
-	return c.RestartPolicy != nil && *c.RestartPolicy == "Always"
-}
-
-// GPUCount is the admitted number of whole GPUs.
-func (t ResourceTotals) GPUCount() int { return int(t.LimitGPU) }
-
-func accumulate(dst *ResourceTotals, c Container, names map[string]bool) error {
-	for name := range c.Resources.Requests {
-		names[name] = true
+	spec := accounting.Spec{
+		Containers: project(pod.Containers), InitContainers: project(pod.InitContainers),
+		Resources: pod.Resources, Overhead: pod.Overhead,
 	}
-	for name := range c.Resources.Limits {
-		names[name] = true
-	}
-	cpuReq, err := cpuMillis(c.Resources.Requests["cpu"])
-	if err != nil {
-		return err
-	}
-	memReq, err := memoryBytes(c.Resources.Requests["memory"])
-	if err != nil {
-		return err
-	}
-	cpuLim, err := cpuMillis(c.Resources.Limits["cpu"])
-	if err != nil {
-		return err
-	}
-	memLim, err := memoryBytes(c.Resources.Limits["memory"])
-	if err != nil {
-		return err
-	}
-	gpuLim := int64(0)
-	if q, ok := c.Resources.Limits[gpuResource]; ok && q != "" {
-		v, err := parseWholeGPU(q)
-		if err != nil {
-			return errFractionalGPU
-		}
-		gpuLim = int64(v)
-	}
-	dst.RequestMilliCPU += cpuReq
-	dst.RequestMemory += memReq
-	dst.LimitMilliCPU += cpuLim
-	dst.LimitMemory += memLim
-	dst.LimitGPU += gpuLim
-	return nil
+	totals, err := spec.Effective(accounting.ResizeStatus{})
+	return totals, names, err
 }
 
 // SortedResourceNames is used for stable denial messages.
@@ -379,11 +302,4 @@ func ownerRefs(v any) []OwnerRef {
 		out = append(out, ref)
 	}
 	return out
-}
-
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
 }

@@ -13,7 +13,7 @@ import (
 func (s *observationScan) observeAbsent(ctx context.Context, inventory *workloadInventory) {
 	for _, user := range s.users {
 		for _, ws := range user.Workspaces {
-			if s.live[ws.ID] {
+			if s.live[ws.ID] || s.blocked[ws.ID] {
 				continue
 			}
 			prev := s.next.Observed[ws.ID]

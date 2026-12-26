@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lab.internal/resource-accounting"
 )
 
 func TestJointMilliValueRoundsUp(t *testing.T) {
@@ -17,13 +19,13 @@ func TestJointMilliValueRoundsUp(t *testing.T) {
 		"2":          2000,
 	}
 	for value, want := range cases {
-		got, ok := cpuMillis(value)
+		got, ok := accounting.MilliCPU(value)
 		if !ok || got != want {
 			t.Fatalf("%s: got %d valid=%v want %d", value, got, ok, want)
 		}
 	}
 	for _, bad := range []string{"-1", "not-a-quantity", "999999999999999999999"} {
-		if _, ok := cpuMillis(bad); ok {
+		if _, ok := accounting.MilliCPU(bad); ok {
 			t.Fatalf("invalid quantity accepted: %s", bad)
 		}
 	}

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"lab.internal/resource-accounting"
+
 	"lab.example.org/lab-runtime/internal/decision"
 	"lab.example.org/lab-runtime/internal/exchangevolume"
 	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
@@ -179,18 +181,16 @@ func bootstrapSecurityOK(w *Workload, c Container, uid int64) bool {
 
 func exchangeResourcesOK(c Container, allowDAVBurst bool) bool {
 	req, lim := c.Resources.Requests, c.Resources.Limits
-	cpuR, e1 := cpuMillis(req["cpu"])
-	memR, e2 := memoryBytes(req["memory"])
-	ephR, e3 := memoryBytes(req["ephemeral-storage"])
-	cpuL, e4 := cpuMillis(lim["cpu"])
-	memL, e5 := memoryBytes(lim["memory"])
-	ephL, e6 := memoryBytes(lim["ephemeral-storage"])
+	request, reqErr := accounting.Read(req)
+	limit, limErr := accounting.Read(lim)
+	reqScratch, okR := accounting.Bytes(req["ephemeral-storage"])
+	limScratch, okL := accounting.Bytes(lim["ephemeral-storage"])
 	// One management slot. Only the separately authorized DAV container
 	// may use the higher limit. Its scheduling request is unchanged.
-	return e1 == nil && e2 == nil && e3 == nil && e4 == nil && e5 == nil && e6 == nil &&
-		cpuR == 100 && memR == 128<<20 && ephR == 64<<20 &&
-		(cpuL == 250 || allowDAVBurst && cpuL == project.DAVBurstMilliCPU) &&
-		memL == 256<<20 && ephL == 128<<20
+	return reqErr == nil && limErr == nil && okR && okL &&
+		request == (accounting.Values{CPU: 100, Memory: 128 << 20}) && reqScratch == 64<<20 &&
+		(limit.CPU == 250 || allowDAVBurst && limit.CPU == project.DAVBurstMilliCPU) &&
+		limit.GPU == 0 && limit.Memory == 256<<20 && limScratch == 128<<20
 }
 
 func bootstrapResourcesOK(c Container) bool { return exchangeResourcesOK(c, false) }
