@@ -35,6 +35,8 @@ W4 的正式静态发布输入：可重建 dist、构建元数据、文件哈希
 cd web/lab-portal
 VITE_CODER_ACCESS_URL='https://coder-candidate.lab.internal' \
 VITE_CODER_APP_HOSTNAME='*.apps.coder-candidate.lab.internal' \
+VITE_IDP_RUNTIME_CONFIG=true \
+VITE_IDP_TRUSTED_ISSUER='https://idp-candidate.lab.internal/realms/lab-candidate' \
 VITE_PORTAL_ENV=production \
 VITE_ALLOW_FIXTURE=false \
 npm run build            # vite build + write-build-metadata + 生产包检查
@@ -60,12 +62,13 @@ npm run package:release  # 校验 metadata/HEAD/lockfile/配置/逐文件 hash�
 docker build -f deploy/lab-portal-candidate/Dockerfile \
   --build-arg VITE_CODER_ACCESS_URL='https://coder-candidate.lab.internal' \
   --build-arg VITE_CODER_APP_HOSTNAME='*.apps.coder-candidate.lab.internal' \
+  --build-arg VITE_IDP_RUNTIME_CONFIG=true \
+  --build-arg VITE_IDP_TRUSTED_ISSUER='https://idp-candidate.lab.internal/realms/lab-candidate' \
   --build-arg PORTAL_SOURCE_REF="$(git rev-parse HEAD)" \
-  -t lab-portal-candidate:<git-sha> .
+  -t "lab-portal-candidate:$(git rev-parse --short HEAD)" .
 ```
 
-缺少任一 build-arg 会在构建阶段早失败。本环境**未执行镜像构建**，也没有宿主
-Docker/containerd socket；因此没有 digest。发布流水线必须固定 `tag@sha256` 并替换
+门户源码、[共享文件清单](../../web/lab-portal/shared-inputs.json)和[接口清单](../../contracts/portal-apis.json)中的文件需要同一版本。修改这些清单时请同时检查 [构建上下文](Dockerfile.dockerignore)。容器构建只记录构建者提供的提交号，正式版本请使用[固定提交构建入口](../../scripts/operations/portal_build.py)。若采用容器发布，需固定 `tag@sha256` 并替换
 `k8s/deployment.yaml` 的 `REPLACE_WITH_IMMUTABLE_IMAGE`（占位符不是可部署结果）。
 
 ## 实际 nginx 验证（非 root 回环）

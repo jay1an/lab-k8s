@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 只打包与 dist/build-metadata.json 完全一致的构建；不根据打包时环境给旧 dist
 // 贴上新的 source_ref/hostname。构建产物写入忽略的 target/。
+import { portalIsDirty } from '../../../web/lab-portal/scripts/build-inputs.mjs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -43,17 +44,14 @@ for (const value of [metadata.config.coder_access_url, metadata.config.coder_app
 
 const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
 if (metadata.source_ref !== head) fail(`dist 来自 ${metadata.source_ref.slice(0, 12)}，当前 HEAD 是 ${head.slice(0, 12)}`)
-const dirtyNow = execFileSync('git', ['status', '--porcelain', '--', 'web/lab-portal', 'deploy/lab-portal-candidate'], {
-  cwd: repo,
-  encoding: 'utf8',
-}).trim()
-if (dirtyNow) fail('产品/部署文件有未提交改动，不能生成发布包')
+if (portalIsDirty(repo)) fail('产品/部署文件有未提交改动，不能生成发布包')
 
 function sha256File(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
 const inputs = {
+  vite_config_sha256: sha256File(join(repo, 'web/lab-portal/vite.config.ts')),
   lockfile_sha256: sha256File(join(repo, 'web/lab-portal/package-lock.json')),
   nginx_conf_sha256: sha256File(join(repo, 'deploy/lab-portal-candidate/nginx.conf')),
   dockerfile_sha256: sha256File(join(repo, 'deploy/lab-portal-candidate/Dockerfile')),

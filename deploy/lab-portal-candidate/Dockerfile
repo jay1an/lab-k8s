@@ -6,12 +6,16 @@ WORKDIR /src/web/lab-portal
 COPY web/lab-portal/package.json web/lab-portal/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/lab-portal/ ./
-COPY deploy/lab-portal-candidate/ /src/deploy/lab-portal-candidate/
-COPY services/lab-runtime/internal/training/examples/ /src/services/lab-runtime/internal/training/examples/
+COPY deploy/lab-portal-candidate/Dockerfile deploy/lab-portal-candidate/nginx.conf /src/deploy/lab-portal-candidate/
+COPY contracts/ /src/contracts/
+COPY services/lab-runtime/internal/training/examples/train.py services/lab-runtime/internal/training/examples/train_ddp.py /src/services/lab-runtime/internal/training/examples/
+COPY services/lab-policy/internal/model/student_access.json services/lab-policy/internal/model/workspace_templates.json /src/services/lab-policy/internal/model/
+COPY services/lab-policy/internal/model/testdata/student_access_cases.json /src/services/lab-policy/internal/model/testdata/
 ARG VITE_CODER_ACCESS_URL
 ARG VITE_CODER_APP_HOSTNAME
 ARG PORTAL_SOURCE_REF
 ARG VITE_IDP_STATIC_CONFIG=
+ARG VITE_IDP_RUNTIME_CONFIG=
 ARG VITE_IDP_ISSUER=
 ARG VITE_IDP_CLIENT_ID=
 ARG VITE_IDP_END_SESSION_ENDPOINT=
@@ -23,6 +27,7 @@ ENV VITE_CODER_ACCESS_URL=$VITE_CODER_ACCESS_URL \
     VITE_PORTAL_ENV=production \
     VITE_ALLOW_FIXTURE=false \
     VITE_IDP_STATIC_CONFIG=$VITE_IDP_STATIC_CONFIG \
+    VITE_IDP_RUNTIME_CONFIG=$VITE_IDP_RUNTIME_CONFIG \
     VITE_IDP_ISSUER=$VITE_IDP_ISSUER \
     VITE_IDP_CLIENT_ID=$VITE_IDP_CLIENT_ID \
     VITE_IDP_END_SESSION_ENDPOINT=$VITE_IDP_END_SESSION_ENDPOINT \

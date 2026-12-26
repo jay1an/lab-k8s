@@ -240,7 +240,8 @@ def pack_and_coder_checks(pack):
 def portal_metadata_checks():
     with tempfile.TemporaryDirectory(prefix="coord-r6f-git-") as name:
         temp = Path(name)
-        files = ["web/lab-portal/package.json", "web/lab-portal/package-lock.json", "web/lab-portal/vite.config.ts",
+        files = ["web/lab-portal/shared-inputs.json", "web/lab-portal/scripts/build-inputs.mjs",
+                 "contracts/portal-apis.json", "web/lab-portal/package.json", "web/lab-portal/package-lock.json", "web/lab-portal/vite.config.ts",
                  "web/lab-portal/src/App.tsx", "web/lab-portal/scripts/write-build-metadata.mjs",
                  "web/lab-portal/scripts/check-production-bundle.mjs", "deploy/lab-portal-candidate/Dockerfile",
                  "deploy/lab-portal-candidate/nginx.conf", "deploy/lab-portal-candidate/scripts/package-release.mjs",

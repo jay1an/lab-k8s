@@ -1,0 +1,22 @@
+# Only portal build inputs. Never send the lab's working directory, dependencies
+# or local environment files to the image builder.
+**
+!web/lab-portal/package*.json
+!web/lab-portal/shared-inputs.json
+!web/lab-portal/src/**
+!web/lab-portal/scripts/*.mjs
+!web/lab-portal/index.html
+!web/lab-portal/tsconfig.json
+!web/lab-portal/vite.config.ts
+!services/lab-runtime/internal/training/examples/*.py
+!services/lab-policy/internal/model/student_access.json
+!services/lab-policy/internal/model/testdata/student_access_cases.json
+!services/lab-policy/internal/model/workspace_templates.json
+!contracts/portal-apis.json
+!contracts/**/*.openapi.json
+!contracts/**/*.openapi.yaml
+!deploy/lab-portal-candidate/Dockerfile
+!deploy/lab-portal-candidate/nginx.conf
+**/.env*
+**/node_modules/**
+**/*.local

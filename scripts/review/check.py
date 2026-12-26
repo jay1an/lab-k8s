@@ -98,6 +98,7 @@ class Checks:
         if group == 'docs':
             self.run('docs', [*PYTHON, HERE / 'local/docs.py'])
         elif group == 'portal':
+            self.run('portal-inputs', ['node', HERE / 'local/portal-inputs.mjs'])
             for script in ('check:contract', 'typecheck'):
                 self.run(script.replace(':', '-'), ['npm', 'run', script], cwd=WEB)
             # Reuse the portal compiler without introducing an npm build step for Nextcloud.

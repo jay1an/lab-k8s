@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 将构建时不可变信息写入 dist/build-metadata.json；打包器只信任这份元数据，
 // 不用打包时的环境变量给旧 dist 贴新 ref/hostname。
+import { portalIsDirty } from './build-inputs.mjs'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -56,7 +57,9 @@ if (environment === 'production') {
 
 let gitRoot = null
 try {
-  gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' }).trim()
+  gitRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
 } catch {
   gitRoot = null
 }
@@ -69,12 +72,7 @@ if (gitRoot) {
   const provided = (process.env.PORTAL_SOURCE_REF ?? '').trim()
   if (provided && provided !== head) fail(`PORTAL_SOURCE_REF(${provided.slice(0, 12)}) 与 git HEAD(${head.slice(0, 12)}) 不一致`)
   sourceRef = head
-  // 必须从仓库根检查产品与部署输入；之前从 web/lab-portal 查嵌套路径会漏报脏文件。
-  dirty =
-    execFileSync('git', ['status', '--porcelain', '--', 'web/lab-portal', 'deploy/lab-portal-candidate', 'services/lab-runtime/internal/training/examples'], {
-      cwd: gitRoot,
-      encoding: 'utf8',
-    }).trim() !== ''
+  dirty = portalIsDirty(gitRoot)
   sourceVerified = true
 } else {
   sourceRef = (process.env.PORTAL_SOURCE_REF ?? '').trim()

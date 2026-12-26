@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import sharedInputs from './shared-inputs.json'
 
 // Served by the site gateway under /lab/; all public API calls go to the
 // same-origin route /api/v2/lab/platform. The base path is intentionally a
@@ -24,8 +25,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
-    fs: { allow: ['.', '../../services/lab-runtime/internal/training/examples',
-      '../../services/lab-policy/internal/model/student_access.json'] },
+    fs: { allow: ['.', ...sharedInputs.map(file => '../../' + file)] },
   },
   preview: {
     host: '127.0.0.1',
