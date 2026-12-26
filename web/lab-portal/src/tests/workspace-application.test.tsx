@@ -1,3 +1,4 @@
+import { readyRequestButton } from './readyRequestButton'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
@@ -102,7 +103,7 @@ describe('从工作区申请 GPU', () => {
     expect(screen.getByLabelText('整卡数量')).toHaveValue(2 - base)
     expect(window.location.search).toBe('?pool=' + pool)
     fireEvent.change(reason, { target: { value: '调试并行训练' } })
-    fireEvent.click(screen.getByRole('button', { name: '提交申请' }))
+    fireEvent.click(await readyRequestButton())
     await screen.findByText('申请已提交')
     expect(send).toHaveBeenCalledOnce()
     expect(send.mock.calls[0]).toContainEqual(

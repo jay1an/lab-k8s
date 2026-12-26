@@ -1,3 +1,4 @@
+import { readyRequestButton } from './readyRequestButton'
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -313,7 +314,7 @@ describe("R53 学生选择基础环境", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("link", { name: "重新申请" }));
     fireEvent.change(await screen.findByLabelText(/申请用途/), { target: { value: "训练" } });
-    fireEvent.click(screen.getByRole("button", { name: "提交申请" }));
+    fireEvent.click(await readyRequestButton());
     await screen.findByText("申请已提交");
     fireEvent.click(screen.getByRole("link", { name: "返回创建工作区" }));
     expect(await screen.findByRole("link", { name: "查看申请" })).toHaveAttribute("href", "/lab/requests/requested");

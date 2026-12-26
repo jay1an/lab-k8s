@@ -1,3 +1,4 @@
+import { readyRequestButton } from './readyRequestButton'
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import observed from "../fixtures/r13-observed-state.json";
@@ -24,6 +25,7 @@ afterEach(cleanup);
 async function fill() {
   await screen.findByRole("heading", { name: "新建申请" });
   fireEvent.change(screen.getByLabelText(/申请用途|用途/), { target: { value: "gpu request" } });
+  await readyRequestButton();
 }
 
 describe("需审批场景的 409", () => {
