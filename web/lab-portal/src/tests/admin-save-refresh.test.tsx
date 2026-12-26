@@ -17,7 +17,6 @@ const normalized = {
   limits: { ...member.limits, cpu_millicores: 12500, memory_bytes: 32 * 1024 ** 3, home_bytes: 50 * 1024 ** 3 },
   home: { ...member.home, status: "NOT_CONFIGURED" },
 };
-const reason = 'input[maxlength="500"]';
 
 beforeEach(() => {
   window.history.replaceState({}, "", import.meta.env.BASE_URL + "admin/users/" + member.subject.coder_user_id);
@@ -37,15 +36,15 @@ describe("真实保存后刷新显示服务端归一化值", () => {
     };
     const view = render(<App />);
     try {
-      await waitFor(() => expect(document.querySelector(reason)).not.toBeNull());
+      const reason = await view.findByLabelText(/变更原因/);
       const cpu = document.querySelector("input[type=number]") as HTMLInputElement;
       fireEvent.change(cpu, { target: { value: "12" } });
-      fireEvent.change(document.querySelector(reason) as HTMLInputElement, { target: { value: "normalize this" } });
+      fireEvent.change(reason, { target: { value: "normalize this" } });
       fireEvent.click(document.querySelector("button.btn-primary") as HTMLButtonElement);
       await waitFor(() => expect(adminUpdateUser).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(adminGetUser.mock.calls.length).toBeGreaterThanOrEqual(2));
       await waitFor(() => expect((document.querySelector("input[type=number]") as HTMLInputElement).value).toBe("12.5"));
-      expect((document.querySelector(reason) as HTMLInputElement).value).toBe("");
+      expect(view.getByLabelText(/变更原因/)).toHaveValue("");
     } finally {
       view.unmount();
     }

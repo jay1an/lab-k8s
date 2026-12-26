@@ -18,6 +18,7 @@ const port = Number(args.get('--port') ?? process.env.PORTAL_PORT ?? 4180)
 const dist = resolve(args.get('--dist') ?? process.env.PORTAL_DIST ?? 'dist')
 const apiBase = (args.get('--api') ?? process.env.LAB_API_URL ?? 'http://127.0.0.1:18099').replace(/\/$/, '')
 const tokens = {
+  trainer: process.env.TRAINER_SESSION_TOKEN,
   member: process.env.MEMBER_SESSION_TOKEN ?? 'member-session-token-w4r4',
   admin: process.env.ADMIN_SESSION_TOKEN ?? 'admin-session-token-w4r4',
   advanced: process.env.ADVANCED_SESSION_TOKEN ?? 'advanced-session-token-w4r4',
@@ -93,7 +94,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const token = url.searchParams.get('token')
-  if (token && tokens[token]) {
+  if (token && Object.hasOwn(tokens, token) && tokens[token]) {
     url.searchParams.delete('token')
     url.searchParams.set('mode', 'live')
     res.writeHead(302, {

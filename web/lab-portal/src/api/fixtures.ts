@@ -1,6 +1,7 @@
 // Explicit fixture adapter. It is only instantiated when the URL requests
 // `?mode=fixture` (or VITE_PORTAL_MODE=fixture) and the UI shows a permanent
 // preview banner. The live adapter never falls back to this data.
+import { requestUse } from '../lib/applications'
 import { ApiError } from './client'
 import type { PortalApi } from './client'
 import type {
@@ -414,6 +415,7 @@ const profiles: StudentProfile[] = [
 
 export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 'fresh'): PortalApi {
   const state = buildState(persona)
+  const requestKeys = new Map<string, { payload: string; result: AccessRequest }>()
   const enrolled = new Map<string, ProfileKey>()
   let pending = 0
   let resourceCalls = 0
@@ -548,8 +550,14 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       return { items: clone(items), next_cursor: null }
     },
 
-    async createRequest(body: CreateRequest, _idempotencyKey: string): Promise<AccessRequest> {
+    async createRequest(body: CreateRequest, key: string): Promise<AccessRequest> {
       await sleep(260)
+      const payload = JSON.stringify(body)
+      const replay = requestKeys.get(key)
+      if (replay) {
+        if (payload !== replay.payload) fail(409, 'IDEMPOTENCY_MISMATCH', '申请内容已更改')
+        return clone(replay.result)
+      }
       const pool = state.me.pools.find((item) => item.id === body.pool)
       if (!pool) fail(400, 'VALIDATION_FAILED', 'Unknown resource pool.')
       if (pool && !pool.open) fail(409, 'NO_CAPACITY', pool.closed_reason ?? 'This pool is not open.')
@@ -567,15 +575,17 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
           request.subject_id === state.me.subject.coder_user_id &&
           request.status === 'PENDING' &&
           request.pool === body.pool &&
-          JSON.stringify(request.spec) === JSON.stringify(spec),
+          requestUse(request) === requestUse(body),
       )
-      if (duplicate) return clone(duplicate)
+      if (duplicate) throw new ApiError({
+        status: 409, code: 'CONFLICT', message: '已有待审批申请', body: clone(duplicate),
+      })
       const request: AccessRequest = {
         id: nextId(),
         subject_id: state.me.subject.coder_user_id,
         status: 'PENDING',
         spec,
-        ...(body.gpu_tier ? { gpu_scope: 'tier', gpu_tier: body.gpu_tier } : {}),
+        ...(body.gpu_tier ? { gpu_scope: body.gpu_scope ?? 'tier', gpu_tier: body.gpu_tier } : {}),
         duration_seconds: body.duration_seconds,
         reason: body.reason,
         pool: body.pool,
@@ -584,6 +594,7 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }
+      requestKeys.set(key, {payload, result:clone(request)})
       state.requests.push(request)
       state.audit.unshift({
         id: nextId(),

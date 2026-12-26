@@ -1,0 +1,89 @@
+// Both people use the same isolated Policy, Resources and PostgreSQL. Only
+// Coder identity and hardware observations come from local fixtures.
+const assert = require('node:assert/strict')
+
+async function submit(page, suffix, status, submit) {
+  const result = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith(suffix))
+  await submit.click()
+  const response = await result
+  assert.equal(response.status(), status, suffix)
+  return response.json()
+}
+
+async function approvals(browser, { open, inspect, origin }) {
+  const student = await open(browser, 'trainer', 390)
+  const go = path => student.goto(origin + '/lab' + path)
+  const pool = '/requests/new?pool=gpu-standard'
+  const job = pool + '&for=training&cards=2&minutes=125'
+  const request = async (url, reason, scope) => {
+    await go(url)
+    const field = student.getByLabel(/申请用途/)
+    await field.fill(reason)
+    const button = student.getByRole('button', { name: '提交申请' })
+    await inspect(student, 'request-' + scope)
+    const row = await submit(student, '/requests', 201, button)
+    assert.equal(row.gpu_scope, scope)
+    await student.getByRole('heading', { name: '申请已提交' }).waitFor()
+    return row
+  }
+
+  const work = await request(pool, '调试训练脚本', 'tier_extra')
+  const run = await request(job, '双卡训练计算示例', 'training')
+  assert.notEqual(work.id, run.id)
+  assert.equal(run.duration_seconds, 7500)
+  assert.equal(run.spec.gpu_standard, 2)
+  for (const [url, id] of [[job, run.id], [pool, work.id]]) {
+    await go(url)
+    const link = student.getByRole('link', { name: '查看申请' })
+    await link.waitFor()
+    assert.equal(await link.getAttribute('href'), '/lab/requests/' + id)
+  }
+
+  const admin = await open(browser, 'admin', 1360)
+  await admin.goto(origin + '/lab/admin/approvals')
+  const applications = admin.locator('article')
+  await applications.filter({ hasText: work.reason }).first().waitFor()
+  const row = applications.filter({ hasText: run.reason })
+  await row.getByRole('button', { name: '审批' }).click()
+  const decision = admin.getByRole('dialog')
+  assert.equal(await decision.getByLabel(/批准 GPU 卡数/).inputValue(), '2')
+  assert.equal(await decision.getByLabel(/单次运行上限/).inputValue(), '125')
+  await decision.getByLabel(/批准 GPU 卡数/).fill('1')
+  await decision.getByLabel(/单次运行上限/).fill('5')
+  await decision.getByLabel(/决定说明/).fill('先验证单卡运行')
+  await inspect(admin, 'approve-shorter')
+  const approved = await submit(admin, '/requests/' + run.id + '/approve', 200,
+    decision.getByRole('button', { name: '批准并签发授权' }))
+  assert.equal(approved.grant.run_seconds, 300)
+  assert.equal(approved.grant.spec.max_spec.gpu_standard, 1)
+  await decision.waitFor({ state: 'hidden' })
+
+  await go('/requests/' + run.id)
+  const main = student.locator('main')
+  await main.getByRole('heading', { name: '单次训练 · 1 张标准 GPU' }).waitFor()
+  await main.getByText('部分批准', { exact: true }).waitFor()
+  await main.getByText('单次训练 · 2 张标准 GPU', { exact: true }).waitFor()
+  await main.getByText('5 分钟', { exact: true }).waitFor()
+  await main.getByText('2 小时 5 分钟', { exact: true }).waitFor()
+  await inspect(student, 'approval-receipt')
+  await main.getByRole('link', { name: '新建 GPU 任务' }).click()
+  const minutes = main.getByLabel('最长运行时间（分钟）')
+  assert.equal(await minutes.inputValue(), '5')
+  await main.getByLabel('项目目录').fill('projects/图像训练')
+  await main.getByRole('button', { name: '用单次授权提交' }).click()
+  const dialog = student.getByRole('dialog')
+  await dialog.getByText(/已批准 1 张 GPU，最长 5 分钟/).waitFor()
+  await dialog.getByRole('button', { name: '返回编辑' }).click()
+  await go('/requests/' + work.id)
+  await student.getByRole('button', { name: '撤回申请' }).click()
+  const cancel = student.getByRole('dialog')
+  await cancel.getByLabel(/撤回说明/).fill('已不需要工作区加卡')
+  const withdrawn = await submit(student, '/requests/' + work.id + '/cancel', 200,
+    cancel.getByRole('button', { name: '撤回申请' }))
+  assert.equal(withdrawn.status, 'CANCELLED')
+  await main.getByText('已撤回', { exact: true }).waitFor()
+  await inspect(student, 'withdraw-workspace')
+  console.log('PASS two requests, partial job approval and independent workspace withdrawal in Chromium')
+}
+
+module.exports = { approvals }

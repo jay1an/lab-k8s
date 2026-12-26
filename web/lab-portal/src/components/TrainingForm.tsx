@@ -15,7 +15,7 @@ import { useTrackJob, useTrainingProgress } from '../portal/TrainingProgress'
 import { displayProject, distributedCommand, draftFor, exampleDraft, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
-import { poolFor, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
+import { approvedRun, fitApproval, poolFor, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
 import { hardwareSelection } from '../lib/trainingHardware'
 import { TrainingHardware } from './TrainingHardware'
 import { formatDateTime, formatDuration } from '../lib/format'
@@ -25,7 +25,12 @@ import { TrainingFiles } from './TrainingFiles'
 
 const base = '/training'
 
-export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraft; issue: string; resume: boolean }) {
+export function TrainingForm({ initial, issue, resume, preferred }: {
+  initial: TrainingDraft
+  issue: string
+  resume: boolean
+  preferred?: string
+}) {
   const { api, me } = usePortal()
   const navigate = useNavigate()
   const { draft: saved, resumed, pending, change, start, finish, discard } = useTaskDraft(initial, resume)
@@ -57,7 +62,8 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
   useVisiblePoll(list.reload, active ? 4000 : 30000, list.loading)
   if (!me) return null
   const username = me.subject.username
-  const { needsGrant, lowQuota, waiting, expires, startBy, approval } = trainingCapacity(me, draft)
+  const { needsGrant, lowQuota, waiting, expires, startBy, approval } = trainingCapacity(me, draft, preferred)
+  const selected = approvedRun(me, preferred)
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', poolFor(draft.gpu_tier)].some(pool => !me.pools.find(p => p.id === pool)?.open)
   const unsupported = (draft.example && !training.linear ? '示例暂不可用，请切换到自己的项目。' : '') || hardware.unavailable || (/^\s*torchrun(?:\s|$)/.test(draft.command)
@@ -156,6 +162,14 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
           blocked ? <Alert><Link to="/storage">个人盘还未就绪，查看状态</Link></Alert> :
           closed ? <Alert>训练资源暂未开放。</Alert> :
           unsupported ? <Alert tone="warning">{unsupported}</Alert> :
+          needsGrant && preferred && !selected ? <Alert tone="warning">
+            所选授权已不可用。<Link to="/grants">查看其他授权</Link>
+          </Alert> :
+          needsGrant && selected && !draft.example && (draft.gpu_tier ?? 'standard') === 'standard'
+            ? <Alert action={<button className="btn btn-small btn-secondary" type="button" disabled={pending}
+                onClick={() => update(fitApproval(draft, selected))}>按获批额度填写</button>}>
+              所选授权可用 {selected.cards} 张 GPU，最长 {selected.minutes} 分钟。
+            </Alert> :
           needsGrant ? null :
           lowQuota ? <Alert tone="warning">所选配置超出账号额度，请减少核数或内存。</Alert> :
           waiting.length ? <Alert action={<Link to="/workspaces" target="_blank" rel="noopener">管理工作区</Link>}>

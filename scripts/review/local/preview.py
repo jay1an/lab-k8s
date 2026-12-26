@@ -22,7 +22,7 @@ def serve(stack, port, *, browser=False):
         subprocess.run(['node_modules/.bin/vite', 'build', '--outDir', dist], cwd=PORTAL,
                        env=build_env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
     env = dict(environment(), MEMBER_SESSION_TOKEN=sources.SESSION, ADMIN_SESSION_TOKEN=sources.ADMIN_SESSION,
-               ADVANCED_SESSION_TOKEN=sources.ADVANCED_SESSION)
+               ADVANCED_SESSION_TOKEN=sources.ADVANCED_SESSION, TRAINER_SESSION_TOKEN=sources.TRAINER_SESSION)
     command = ['node', PORTAL / 'integration/portal-proxy.mjs', '--port', str(port),
                '--dist', dist, '--api', stack.api]
     origin = f'http://127.0.0.1:{port}'

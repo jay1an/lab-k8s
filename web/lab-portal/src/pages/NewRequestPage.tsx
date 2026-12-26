@@ -11,6 +11,8 @@ import { hasTaskAccess, poolFor } from '../lib/trainingCapacity'
 import { validProfile } from '../lib/trainingHardware'
 import type { TrainingTier } from '../api/training'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
+import { useExtraCapacity } from '../hooks/useExtraCapacity'
+import { extraCapacityConflict, purposeLimit, requestUse, textLimit } from '../lib/applications'
 import { usePendingRequest } from '../hooks/usePendingRequest'
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Pill, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, formatDuration } from '../lib/format'
@@ -140,10 +142,13 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
   const setup = !task && workspace?.fields.pool === pool ? workspace.fields : null
   const base = pool === 'gpu-premium' ? me.usage.limits?.gpu_premium : me.usage.limits?.gpu_standard
   const owner = me.subject.coder_user_id
-  const pending = usePendingRequest(pool)
+  const use = task ? 'training' : 'workspace'
+  const pending = usePendingRequest(pool, use)
+  const inventory = useExtraCapacity(me, task || cpu ? null : pool)
+  const maxCards = inventory.data ?? 16
   const maxDuration = task ? 1440 : maxHours
   const [duration, setDuration] = useState(String(taskMinutes ?? Math.min(maxHours, cpu ? 24 : pool === 'gpu-premium' ? 4 : 6)))
-  const [gpu, setGpu] = useState(String(setup?.gpuCount ?? 1))
+  const [gpu, setGpu] = useState(String(Math.max(1, (setup?.gpuCount ?? 1) - (base ?? 0))))
   const [vcpu, setVcpu] = useState(setup?.cpu ?? '2')
   const [memory, setMemory] = useState(setup?.memory ?? '8')
   const [reason, setReason] = useState('')
@@ -157,16 +162,18 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
   const spec:ResourceSpec = { cpu_millicores:Math.round(Number(vcpu)*1000), memory_bytes:Math.round(Number(memory)*1024**3),
     gpu_standard:0, gpu_premium:0 }
   const cards = task ? taskCards : Number(gpu)
-  const validCount = Number.isInteger(cards) && cards >= 1 && cards <= 16
+  const validCount = Number.isInteger(cards) && cards >= 1 && cards <= maxCards
   const validTime = Number.isFinite(+duration) && +duration >= 1 && +duration <= maxDuration && (!task || Number.isInteger(+duration))
   const message = reason.trim()
-  const validation = !cpu && !validCount ? '请输入 1 至 16 之间的整卡数。'
+  const purpose = textLimit(message, purposeLimit)
+  const validation = !cpu && !validCount ? '请输入 1 至 ' + maxCards + ' 之间的整卡数。'
     : cpu && !(+vcpu >= 0.25 && +vcpu <= 64) ? 'CPU 需在 0.25 至 64 vCPU 之间。'
     : cpu && !(+memory >= 0.5 && +memory <= 512) ? '内存需在 0.5 至 512 GiB 之间。'
     : !validTime ? task ? '请填写 1 至 1440 之间的整数分钟。' : '时长需在 1 至 ' + maxHours + ' 小时之间。'
     : !message ? '请填写申请用途。'
-    : new TextEncoder().encode(message).length > 2000 ? '用途过长，请缩短到约 660 个汉字或 2000 个英文字母。' : null
+    : purpose.excess ? '用途过长，请保留 ' + purposeLimit + ' 个字符以内。' : null
 
+  const changed = extraCapacityConflict(error)
   const submit = async () => {
     if (inFlight.current || (pending.data && !pending.error) || direct || result || (task && (pending.loading || pending.error))) return
     setAttempted(true)
@@ -191,13 +198,15 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
           setDirect(true)
           return
         }
-        // The API returns any pending request in the same pool, even if the new quantity differs.
+        // A response cached by an older release may belong to the other workflow.
         if (record?.id && record.subject_id === owner && (!record.pool || record.pool === pool) &&
+            requestUse(record) === use &&
             record.spec && record.status?.toUpperCase() === 'PENDING' && record.duration_seconds) {
           setResult({record:record as AccessRequest, existing:true})
           return
         }
       }
+      if (extraCapacityConflict(failure)) inventory.reload()
       setError(failure)
     } finally {
       inFlight.current = false
@@ -209,6 +218,12 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
   if (receipt) return <Receipt record={receipt.record} existing={receipt.existing} selector={receipt.existing ? selector : null} />
   if (task && !busy && pending.error) return <ErrorState error={pending.error} onRetry={pending.reload} />
   if (task && !busy && pending.loading) return <Skeleton />
+  if (maxCards === 0 && !busy && !task && !cpu) return <section className="desk-panel setup-form">
+    {selector}
+    <Alert title="暂无额外显卡可申请" tone="warning">
+      <Link to="/grants">查看我的授权</Link>
+    </Alert>
+  </section>
   if (direct) return <section className="desk-panel setup-form">
     <h2>该资源可直接使用</h2>
     <div>{task ? <Link className="btn btn-primary" to="/training/new">新建 GPU 任务</Link> :
@@ -230,11 +245,12 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
           <div className="card-quantity">
             <button type="button" className="btn btn-ghost" aria-label="减少一张" disabled={!validCount || cards <= 1}
               onClick={() => { setError(null); setGpu(String(cards-1)) }}><Minus /></button>
-            <input id="card-count" type="number" aria-label="整卡数量" value={gpu} min={1} max={16} step={1}
+            <input id="card-count" type="number" aria-label="整卡数量" value={gpu} min={1} max={maxCards} step={1}
               aria-invalid={attempted && !validCount} onChange={event=>setGpu(event.target.value)} />
-            <button type="button" className="btn btn-ghost" aria-label="增加一张" disabled={!validCount || cards >= 16}
+            <button type="button" className="btn btn-ghost" aria-label="增加一张" disabled={!validCount || cards >= maxCards}
               onClick={() => { setError(null); setGpu(String(cards+1)) }}><Plus /></button>
           </div>
+          {inventory.data != null && <span className="muted small">最多可额外申请 {maxCards} 张</span>}
         </div>}
       </div>
       {cpu && <div className="application-pair">
@@ -253,13 +269,14 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
         </div>
         {task && <span className="muted small">训练结束自动释放显卡。</span>}
       </div>
-      <Field label="申请用途" required>
-        <textarea value={reason} maxLength={2000} rows={4} placeholder={task ? '例如，训练图像分类模型' : '填写实验内容和需要这些资源的原因'}
+      <Field label="申请用途" required hint={purpose.hint}>
+        <textarea value={reason} aria-invalid={purpose.excess > 0} rows={4} placeholder={task ? '例如，训练图像分类模型' : '填写实验内容和需要这些资源的原因'}
           onChange={event=>setReason(event.target.value)} />
       </Field>
     </fieldset>
     {attempted && validation && <div role="alert" className="field-error">{validation}</div>}
-    {error ? <ErrorState error={error} compact /> : null}
+    {changed ? <p className="field-error" role="alert">{changed}</p>
+      : error ? <ErrorState error={error} compact /> : null}
     <footer className="application-actions">
       {validTime && (cpu || validCount) && <span aria-live="polite">
         {cpu ? formatSpec(spec) : task ? '本次训练共 ' + cards + ' 张 GPU' : '额外 ' + cards + ' 张'} · {formatDuration(Math.round(+duration * (task ? 60 : 3600)))}

@@ -32,7 +32,7 @@ beforeEach(() => {
     getMe:vi.fn(async()=>me), setCsrfToken:vi.fn(), trainingCapabilities:vi.fn(async()=>caps),
     listTrainingJobs:vi.fn(empty), submitTraining:vi.fn(), getTrainingJob:vi.fn(), cancelTraining:vi.fn(),
     listMyRequests:vi.fn(empty), listMyGrants:vi.fn(async()=>({items:[grant]})), listGPUTypes:vi.fn(empty),
-    getRequest:vi.fn(async()=>approved), createRequest:vi.fn(async()=>pending),
+    getRequest:vi.fn(async()=>approved), createRequest:vi.fn(async()=>({...pending, gpu_scope:'training'})),
   }
 })
 afterEach(() => {
@@ -96,8 +96,9 @@ describe('单卡任务授权', () => {
     state.api.getRequest.mockResolvedValue(requested)
     state.api.getMe.mockResolvedValue({...me, grants:[granted]})
     visit('/requests/r1')
-    expect(await screen.findByRole('heading',{name:'单次训练 · 2 张标准 GPU'})).toBeInTheDocument()
-    expect(screen.getByText('获批额度').nextElementSibling).toHaveTextContent('单次训练 · 1 张标准 GPU')
+    expect(await screen.findByRole('heading',{name:'单次训练 · 1 张标准 GPU'})).toBeInTheDocument()
+    expect(screen.getByText('部分批准')).toBeInTheDocument()
+    expect(screen.getByText('原申请').nextElementSibling).toHaveTextContent('单次训练 · 2 张标准 GPU')
     expect(screen.getByText('最长运行时间').nextElementSibling).toHaveTextContent('5 分钟')
     expect(screen.getByText('可开始时段')).toBeInTheDocument()
     expect(screen.queryByText('最迟结束')).toBeNull()
@@ -113,10 +114,17 @@ describe('单卡任务授权', () => {
     expect(screen.queryByText('可开始时段')).toBeNull()
     expect(screen.queryByRole('link',task)).toBeNull()
   })
-  it('已有待审批申请就直接看进度，不能再提交', async () => {
+  it('已有工作区申请仍可申请单次训练', async () => {
     state.api.listMyRequests.mockResolvedValue({items:[pending]})
     visit()
+    expect(await screen.findByRole('button',{name:'提交申请'})).toBeEnabled()
+    expect(screen.queryByRole('link',{name:'查看申请'})).toBeNull()
+  })
+  it('同时有两种待审申请时显示训练申请', async () => {
+    state.api.listMyRequests.mockResolvedValue({items:[pending, {...pending,id:'job',gpu_scope:'training'}]})
+    visit()
     expect(await screen.findByText('该资源池已有待审批申请')).toBeInTheDocument()
+    expect(screen.getByRole('link',{name:'查看申请'})).toHaveAttribute('href','/lab/requests/job')
     expect(screen.queryByRole('button',{name:'提交申请'})).toBeNull()
     expect(state.api.createRequest).not.toHaveBeenCalled()
   })

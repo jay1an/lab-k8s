@@ -1,3 +1,4 @@
+import { textLimit } from '../../lib/applications'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RefreshCw } from 'lucide-react'
@@ -27,6 +28,7 @@ export function AdminGrantsPage() {
   const [person,setPerson] = useState('')
   const [selected,setSelected] = useState<Grant>()
   const [reason,setReason] = useState('')
+  const note = textLimit(reason)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState<unknown>(null)
   const [notice,setNotice] = useState('')
@@ -40,7 +42,7 @@ export function AdminGrantsPage() {
   const rows=query.page?.items.filter(item=>(filter==='ALL' || item.state===filter) && (!person || item.subject_id===person))
   const canRevoke=selected && rows?.some(item=>item.id===selected.id && item.subject_id===selected.subject_id && cancellable(item))
   const revoke=async () => {
-    if (!selected || !canRevoke || lock.current || !reason.trim()) return
+    if (!selected || !canRevoke || lock.current || !reason.trim() || note.excess > 0) return
     lock.current=true
     setBusy(true)
     setError(null)
@@ -98,13 +100,13 @@ export function AdminGrantsPage() {
       onClose={()=>{if(!busy)setSelected(undefined)}}
       footer={<>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>setSelected(undefined)}>{copy.common.cancel}</button>
-        <button type="button" className="btn btn-danger" disabled={busy || !canRevoke || query.loading || !reason.trim()} onClick={revoke}>
+        <button type="button" className="btn btn-danger" disabled={busy || !canRevoke || query.loading || !reason.trim() || note.excess > 0} onClick={revoke}>
           {busy ? labels.revoking : labels.revokeSubmit}
         </button>
       </>}>
       <p>{selected.run_deadline ? '任务最迟结束时间' : selected.spec.gpu_scope === 'training' ? '最迟开始时间' : '原到期时间'}　{formatDateTime(selected.run_deadline ?? selected.valid_until)}</p>
-      <Field label={labels.revokeReason} required>
-        <textarea rows={3} maxLength={500} value={reason} onChange={event=>setReason(event.target.value)} disabled={busy}/>
+      <Field label={labels.revokeReason} required hint={note.hint}>
+        <textarea rows={3} aria-invalid={note.excess > 0} value={reason} onChange={event=>setReason(event.target.value)} disabled={busy}/>
       </Field>
       <p>{selected.state === 'IN_USE' ? '撤销后，这次训练将停止。' :
         selected.spec.gpu_scope === 'training' ? '撤销后，这次授权不能再用于训练。' :

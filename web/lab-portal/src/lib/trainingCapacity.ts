@@ -64,9 +64,37 @@ export function canUseTrainingGrant(me: Me, grant: Grant, now = Date.now()) {
     trainingGrant(grant, me, now, 1, 'standard', 1, 1000, 2 ** 31)
 }
 
+// An approval link carries no file paths, commands or authorizations. A
+// history entry can only express a preference for a grant in the current
+// account snapshot. Recheck before display, confirmation and submission.
+export function grantTaskLink(grant: Grant) {
+  return { to: '/training/new', state: grant.spec.gpu_scope === 'training' ? { selectedApproval: grant.id } : null }
+}
+
+export function approvedRun(me: Me, id?: string, now = Date.now()) {
+  if (!id) return null
+  const grant = me.grants.find(g => g.id === id && g.spec.gpu_scope === 'training')
+  if (!grant || !canUseTrainingGrant(me, grant, now)) return null
+  const cards = grant.spec.max_spec.gpu_standard
+  const minutes = Math.floor((grant.run_seconds ?? 0) / 60)
+  if (!Number.isInteger(cards) || cards < 1 || cards > 8 ||
+    !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return null
+  return { cards, minutes }
+}
+
+export function fitApproval(draft: TrainingDraft, approved: { cards: number; minutes: number }) {
+  // Only fill a blank form or adjust these fields on an explicit click.
+  // A different card count can invalidate a previous torchrun launcher.
+  return {
+    minutes: approved.minutes,
+    gpu_count: approved.cards > 1 ? approved.cards : undefined,
+    launcher: approved.cards === draft.gpu_count ? draft.launcher : undefined,
+  }
+}
+
 // Policy repeats the decision under the owner lock. Training approvals specify
 // total cards for one run and do not stack with shared or temporary allowances.
-export function trainingCapacity(me: Me, draft: TrainingDraft | TrainingSpec, now = Date.now()) {
+export function trainingCapacity(me: Me, draft: TrainingDraft | TrainingSpec, preferred?: string, now = Date.now()) {
   const { limits, effective, usage, reserved } = me.usage
   const cpu = draft.cpu * 1000
   const bytes = draft.memory_gib * 2 ** 30
@@ -81,7 +109,7 @@ export function trainingCapacity(me: Me, draft: TrainingDraft | TrainingSpec, no
   const legacy = grants.find(g => !['training', 'tier', 'tier_extra'].includes(g.spec.gpu_scope || ''))
   // Keep a larger approval available for distributed training. A busy
   // workspace is a queue wait, never a reason to spend a single-use grant.
-  const job = base >= count ? undefined : grants.filter(g => g.spec.gpu_scope === 'training')
+  const job = base >= count ? undefined : grants.filter(g => g.spec.gpu_scope === 'training' && (!preferred || g.id === preferred))
     .sort((a, b) => a.spec.max_spec[key] - b.spec.max_spec[key] ||
       Date.parse(a.valid_until) - Date.parse(b.valid_until) || a.id.localeCompare(b.id))[0]
   const cpuLimit = limits.cpu_millicores ?? 0

@@ -56,10 +56,31 @@ describe("额外 GPU 申请防误填", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("1 至 16");
     expect(state.api.createRequest).not.toHaveBeenCalled();
   });
-  it("按后端限制校验中文的字节长度", async () => {
+  it("工作区申请不会被同一资源池的训练申请拦住", async () => {
+    const task = {...existing, pool:"gpu-standard", gpu_scope:"training",status:"PENDING"}
+    state.api.listMyRequests = vi.fn(async () => ({items:[task]}))
+    state.api.createRequest.mockRejectedValue(new ApiError({status:409,code:"CONFLICT",message:"unrelated",body:task}))
+    render(<App />)
+    await fill()
+    fireEvent.click(screen.getByRole("button", {name:"提交申请"}))
+    expect(await screen.findByRole("alert")).toBeInTheDocument()
+    expect(screen.queryByRole("link",{name:"查看申请"})).toBeNull()
+    expect(screen.getByLabelText(/申请用途/)).toHaveValue("gpu request")
+  })
+  it("可提交两千个中文和扩展字符", async () => {
+    const reason = "验".repeat(1999) + "🖥"
+    state.api.createRequest.mockResolvedValue({...existing,reason})
+    render(<App />)
+    await fill()
+    fireEvent.change(screen.getByLabelText(/申请用途/), {target:{value:reason}})
+    fireEvent.click(screen.getByRole("button", {name:"提交申请"}))
+    expect(await screen.findByRole("link",{name:"查看申请"})).toBeInTheDocument()
+    expect(state.api.createRequest).toHaveBeenCalledWith(expect.objectContaining({reason}),expect.any(String))
+  })
+  it("超出两千个字符保留原文并提示", async () => {
     render(<App />);
     await fill();
-    fireEvent.change(screen.getByLabelText(/申请用途/), {target:{value:"验".repeat(670)}});
+    fireEvent.change(screen.getByLabelText(/申请用途/), {target:{value:"验".repeat(2001)}});
     fireEvent.click(screen.getByRole("button", {name:"提交申请"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("用途过长");
     expect(state.api.createRequest).not.toHaveBeenCalled();

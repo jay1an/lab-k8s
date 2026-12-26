@@ -8,6 +8,7 @@ import { r15Client } from '../api/r15-adapter'
 import type { ImageRequest } from '../api/environments'
 import { ApiError } from '../api/client'
 import { copy } from '../i18n/zh'
+import { purposeLimit, textLimit } from '../lib/applications'
 import { usePortal } from '../portal/PortalProvider'
 import { parseImagePackages } from '../lib/image_request_packages'
 import './overview.css'
@@ -58,8 +59,8 @@ function EnvironmentForm({ preset }: {preset:string}) {
       return
     }
     if (parsed.error) return
-    if (new TextEncoder().encode(text).length > 2000) {
-      setError(new Error('用途和补充说明过长，请缩短到约 660 个汉字。'))
+    if (textLimit(text, purposeLimit).excess) {
+      setError(new Error('用途和补充说明合计不能超过 ' + purposeLimit + ' 个字符。'))
       return
     }
     if (fixture) {

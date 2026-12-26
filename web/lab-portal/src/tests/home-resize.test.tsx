@@ -41,12 +41,12 @@ describe("Home 保存后目标/实际生效状态", () => {
     render(<App />);
     const home = (await screen.findByLabelText(/个人磁盘容量/)) as HTMLInputElement;
     fireEvent.change(home, { target: { value: "5" } });
-    fireEvent.change(document.querySelector('input[maxlength="500"]') as HTMLInputElement, { target: { value: "shrink" } });
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>(/变更原因/), { target: { value: "shrink" } });
     fireEvent.click(screen.getByRole("button", { name: "保存额度" }));
     expect(await screen.findByText("目标上限不能小于 Home 已用容量；请先清理或选择更大的容量。")).toBeInTheDocument();
     expect(adminUpdateUser).not.toHaveBeenCalled();
     expect((screen.getByLabelText(/个人磁盘容量/) as HTMLInputElement).value).toBe("5");
-    expect((document.querySelector('input[maxlength="500"]') as HTMLInputElement).value).toBe("shrink");
+    expect((screen.getByLabelText<HTMLInputElement>(/变更原因/)).value).toBe("shrink");
   });
 
   it("PATCH 后显示调整中，回读一致后显示已生效", async () => {
@@ -56,7 +56,7 @@ describe("Home 保存后目标/实际生效状态", () => {
     render(<App />);
     const home = (await screen.findByLabelText(/个人磁盘容量/)) as HTMLInputElement;
     fireEvent.change(home, { target: { value: "150" } });
-    fireEvent.change(document.querySelector('input[maxlength="500"]') as HTMLInputElement, { target: { value: "resize" } });
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>(/变更原因/), { target: { value: "resize" } });
     fireEvent.click(screen.getByRole("button", { name: "保存额度" }));
     await waitFor(() => expect(adminUpdateUser).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("个人磁盘调整中")).toBeInTheDocument();

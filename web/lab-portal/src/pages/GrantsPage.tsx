@@ -3,7 +3,7 @@ import { ArrowUpRight } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
-import { canUseTrainingGrant } from '../lib/trainingCapacity'
+import { canUseTrainingGrant, grantTaskLink } from '../lib/trainingCapacity'
 import { ActivityList } from '../components/ActivityList'
 import { GrantActivity, grantFilters, grantActive } from '../components/GrantActivity'
 import { useGPUTypes } from '../hooks/useGPUTypes'
@@ -21,7 +21,7 @@ export function GrantsPage() {
         {item.request_id && <Link to={'/requests/' + item.request_id} state={{fromGrants:true}}>查看申请</Link>}
         {workspace && <Link to={'/workspaces?selected=' + workspace}>查看工作区</Link>}
         {me && training.enabled && !training.error && canUseTrainingGrant(me,item) &&
-          <Link className="btn btn-small btn-primary" to="/training/new">新建 GPU 任务</Link>}
+          <Link className="btn btn-small btn-primary" {...grantTaskLink(item)}>新建 GPU 任务</Link>}
         {grantActive(item) && item.spec.gpu_scope !== "training" && !workspace && item.remaining_cards !== 0 && <Link className="btn btn-small btn-secondary"
           {...(setup?.fields.pool === item.spec.pool ? setup.link : { to: '/workspaces/new?pool=' + item.spec.pool })}>
           {setup?.fields.pool === item.spec.pool ? '继续创建工作区' : '创建工作区'}<ArrowUpRight /></Link>}

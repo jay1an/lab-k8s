@@ -34,16 +34,15 @@ describe('real App refresh preserves an unsaved editor', () => {
     }
     const view = render(<App />)
     try {
-      await waitFor(() => expect(document.querySelector('input[maxlength="500"]')).not.toBeNull())
-      const editor = document.querySelector('input[maxlength="500"]') as HTMLInputElement
+      const editor = await view.findByLabelText(/变更原因/)
       fireEvent.change(editor, { target: { value: 'keep this unsaved reason' } })
       act(() => refreshPortalData())
       await waitFor(() => expect(getMe).toHaveBeenCalledTimes(2))
-      expect(document.querySelector('input[maxlength="500"]'), 'refresh must not unmount the editor').toBe(editor)
-      expect(editor.value).toBe('keep this unsaved reason')
+      expect(view.getByLabelText(/变更原因/), 'refresh must not unmount the editor').toBe(editor)
+      expect(editor).toHaveValue('keep this unsaved reason')
       await act(async () => { resolveNext(me); await pending })
-      await waitFor(() => expect(document.querySelector('input[maxlength="500"]')).toBe(editor))
-      expect(editor.value).toBe('keep this unsaved reason')
+      await waitFor(() => expect(view.getByLabelText(/变更原因/)).toBe(editor))
+      expect(editor).toHaveValue('keep this unsaved reason')
     } finally {
       await act(async () => { resolveNext(me); await pending })
       view.unmount()

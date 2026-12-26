@@ -41,22 +41,28 @@ describe('fixture adapter', () => {
     expect(me.home.quota.hard_limit_bytes).toBeNull()
   })
 
-  it('replays an equivalent pending request instead of duplicating it', async () => {
+  it('replays the original key and returns the pending request on a different key', async () => {
     const api = createFixtureApi('basic')
     const me = await api.getMe()
     const pool = me.pools.find((item) => item.id === 'gpu-standard')!
-    const spec = { cpu_millicores: 2000, memory_bytes: 8 * 1024 ** 3, gpu_standard: 2, gpu_premium: 0 }
-    const body = { pool: pool.id, spec, duration_seconds: 3600, reason: 'benchmark' }
+    const [original] = (await api.listMyRequests({pool:pool.id, status:['PENDING']})).items
+    const workspace = { pool: pool.id, gpu_tier:'standard', gpu_scope:'tier_extra', gpu_count:2,
+      duration_seconds: 3600, reason: 'benchmark' } as const
+    await expect(api.createRequest(workspace, 'workspace-key')).rejects.toMatchObject({status:409, body: original})
+    const body = {...workspace, gpu_scope:'training'} as const
     const first = await api.createRequest(body, 'idem-key-0001')
-    const second = await api.createRequest(body, 'idem-key-0002')
-    expect(second.id).toBe(first.id)
+    expect(await api.createRequest(body, 'idem-key-0001')).toEqual(first)
+    await expect(api.createRequest({...body, reason:'changed'}, 'idem-key-0001')).rejects.toMatchObject({
+      status:409, code:'IDEMPOTENCY_MISMATCH',
+    })
+    await expect(api.createRequest(body, 'idem-key-0002')).rejects.toMatchObject({ status:409, body:first })
     const list = await api.listMyRequests()
     const matching = list.items.filter(
       (item) =>
         item.status === 'PENDING' &&
         item.pool === 'gpu-standard' &&
         item.spec.gpu_standard === 2 &&
-        item.spec.cpu_millicores === 2000,
+        item.gpu_scope === 'training',
     )
     expect(matching).toHaveLength(1)
   })

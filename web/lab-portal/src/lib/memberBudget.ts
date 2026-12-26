@@ -1,4 +1,5 @@
 import type { AdminUser, Budget, UpdateUser } from '../api/types'
+import { textLimit } from './applications'
 import { copy } from '../i18n/zh'
 
 const GiB = 2 ** 30
@@ -28,6 +29,7 @@ export type MemberSettings = ReturnType<typeof memberSettings>
 
 export function memberPatch(user:AdminUser, draft:MemberSettings, reason:string):UpdateUser {
   if (!reason.trim()) throw new Error('请填写变更原因。')
+  if (textLimit(reason).excess) throw new Error('变更原因过长，请缩短后再提交。')
   const patch:UpdateUser = {reason:reason.trim()}
   if (draft.status !== user.subject.status) patch.status = draft.status
   if (draft.tier !== user.subject.tier) patch.tier = draft.tier

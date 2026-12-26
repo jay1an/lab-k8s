@@ -1,3 +1,4 @@
+import { textLimit } from '../../lib/applications'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft, RefreshCw } from 'lucide-react'
@@ -126,6 +127,7 @@ function UserEditor({ user, student, unavailable, onSaved }: { user: AdminUser; 
   const draft = edit?.draft ?? current
   const changed = !!edit && version !== edit.original
   const [reason, setReason] = useState('')
+  const note = textLimit(reason)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [confirm, setConfirm] = useState(false)
@@ -198,8 +200,8 @@ function UserEditor({ user, student, unavailable, onSaved }: { user: AdminUser; 
           onChange={event=>update({limits:{...draft.limits,[key]:event.target.value}})} />
       </Field>)}
       <div className="member-reason">
-        <Field label={labels.changeReason} required>
-          <input type="text" maxLength={500} value={reason} onChange={event=>{setReason(event.target.value);setError(null);setSaved(undefined)}}/>
+        <Field label={labels.changeReason} required hint={note.hint}>
+          <input type="text" aria-invalid={note.excess > 0} value={reason} onChange={event=>{setReason(event.target.value);setError(null);setSaved(undefined)}}/>
         </Field>
       </div>
     </fieldset>

@@ -64,6 +64,29 @@ it("批准单次训练用总卡数和实际申请分钟，不上调工作区权�
   expect(Date.parse(body.valid_until)-Date.parse(body.valid_from)).toBe(86400_000)
 })
 
+it('缩短一次训练的时长与卡数，保留启动时段，不调整工作区额度', async () => {
+  const run = { ...request, gpu_scope:'training', duration_seconds:7500 }
+  installApi({adminListRequests:vi.fn(async () => ({items:[run], next_cursor:null}))})
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button',{name:'审批'}))
+  fireEvent.change(screen.getByLabelText(/决定说明/),{target:{value:'先跑一次单卡验证'}})
+  const limit = screen.getByLabelText(/单次运行上限/)
+  const submit = screen.getByRole('button',{name:'批准并签发授权'})
+  expect(limit).toHaveValue(125)
+  for (const value of ['126','0','1.3','']) {
+    fireEvent.change(limit,{target:{value}})
+    expect(submit).toBeDisabled()
+  }
+  fireEvent.change(limit,{target:{value:'5'}})
+  fireEvent.change(screen.getByLabelText(/批准 GPU 卡数/),{target:{value:'1'}})
+  fireEvent.click(submit)
+  await waitFor(()=>expect(state.api.approveRequest).toHaveBeenCalledTimes(1))
+  const body = state.api.approveRequest.mock.calls[0][1]
+  expect(body).toMatchObject({gpu_count:1, run_seconds:300})
+  expect(body).not.toHaveProperty('gpu_limit_change')
+  expect(Date.parse(body.valid_until)-Date.parse(body.valid_from)).toBe(86400_000)
+})
+
 describe("R56 GPU 审批上限", () => {
   it("显示当前上限、所需上限与期限；显式勾选后一起提交最小调整", async () => {
     render(<App />);

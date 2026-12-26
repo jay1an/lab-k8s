@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { launchPreview, checkChinese } = require('./browser/launch.cjs')
+const { approvals } = require('./browser/approvals.cjs')
 const [origin, folder] = process.argv.slice(2)
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 
@@ -58,6 +59,7 @@ async function main() {
   const browser = await launchPreview({ loopback: true })
   try {
     await run(browser)
+    await approvals(browser, { open, inspect, origin })
   } catch (error) {
     for (const [index, context] of browser.contexts().entries()) {
       const page = context.pages()[0]

@@ -1,3 +1,4 @@
+import { extraCapacityConflict, textLimit } from '../../lib/applications'
 import { useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { ApiError } from '../../api'
@@ -68,7 +69,12 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
   const needsBudget = !!tier && !tier.extra && !tier.training
   const [approve, setApprove] = useState(true)
   const [reason, setReason] = useState('')
+  const note = textLimit(reason)
   const [count, setCount] = useState(String(tier?.count ?? 1))
+  const maxMinutes = Math.floor(item.duration_seconds / 60)
+  const [runMinutes, setRunMinutes] = useState(String(maxMinutes))
+  const minutes = Number(runMinutes)
+  const validMinutes = !tier?.training || (Number.isInteger(minutes) && minutes >= 1 && minutes <= maxMinutes)
   const [confirmed, setConfirmed] = useState<number>()
   const [window, setWindow] = useState<{ start:string; end:string }>()
   const [busy, setBusy] = useState(false)
@@ -90,10 +96,11 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
   const increase = needsBudget && limit != null && validCount && cards > limit
   const duration = tier?.training ? 86400 : item.duration_seconds
   const invalidTime = window ? windowError(localMillis(window.start),localMillis(window.end),duration) : ''
-  const canApprove = validCount && !invalidTime && (!needsBudget || (limit != null && (!increase || confirmed === limit)))
+  const canApprove = validCount && validMinutes && !invalidTime && (!needsBudget || (limit != null && (!increase || confirmed === limit)))
   const unavailable = !current || !me || item.subject_id === me.subject.coder_user_id
-  const blocked = busy || unavailable || !reason.trim() || (approve && !canApprove)
+  const blocked = busy || unavailable || !reason.trim() || note.excess > 0 || (approve && !canApprove)
   const conflict = limitConflict(error)
+  const changed = extraCapacityConflict(error)
   const customWindow = () => {
     const start = Math.floor(Date.now()/1000)*1000
     setWindow(window ? undefined : {start:localInput(start), end:localInput(start+duration*1000)})
@@ -113,7 +120,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
         result = (await api.approveRequest(item.id,{
           valid_from:new Date(start).toISOString(), valid_until:new Date(end).toISOString(), reason:reason.trim(),
           ...(tier ? {gpu_count:cards} : {}),
-          ...(tier?.training ? { run_seconds:item.duration_seconds } : {}),
+          ...(tier?.training ? { run_seconds:minutes * 60 } : {}),
           ...(increase && limit != null && confirmed === limit
             ? {gpu_limit_change:{pool:item.pool as string, expected:limit, desired:cards}} : {}),
         },crypto.randomUUID())).request
@@ -176,7 +183,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
         {tier && <>
           <Field label="批准 GPU 卡数" required>
             <input type="number" min={1} max={tier.count} step={1} value={count} disabled={busy}
-              onChange={e => {setConfirmed(undefined); setCount(e.target.value)}}/>
+              onChange={e => {setConfirmed(undefined); setCount(e.target.value); if (changed) setError(null)}}/>
           </Field>
           {!validCount && <p role="alert" className="decision-error">请填写 1 至 {tier.count} 的整数</p>}
           {needsBudget && budget.loading && <Skeleton lines={1}/>}
@@ -184,7 +191,13 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
             无法核实账号上限
             <button type="button" className="btn btn-small btn-ghost" onClick={budget.reload}>重新读取</button>
           </div>}
-          {tier.training && <p>单次运行上限 {formatDuration(item.duration_seconds)}，等待显卡不计入运行时长。</p>}
+          {tier.training && <>
+            <Field label="单次运行上限（分钟）" required hint={'最多 ' + maxMinutes + ' 分钟，等待显卡不计时。'}>
+              <input type="number" min={1} max={maxMinutes} step={1} value={runMinutes} disabled={busy}
+                aria-invalid={!validMinutes} onChange={e => setRunMinutes(e.target.value)} />
+            </Field>
+            {!validMinutes && <p role="alert" className="decision-error">请填写 1 至 {maxMinutes} 的整数分钟</p>}
+          </>}
           {validCount && (tier.extra || limit != null) && <div className="decision-limit">
             <p>{tier.extra ? `额外授权 ${cards} 张，基础额度不变` : `当前上限：${limit} 张 · 本次所需上限：${cards} 张`}
               {' · 授权到：'}{window ? invalidTime ? '待确认' : formatDateTime(new Date(localMillis(window.end)).toISOString()) : '批准后 ' + formatDuration(duration)}</p>
@@ -199,10 +212,11 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
           </div>}
         </>}
       </>}
-      <Field label={labels.decisionReason} required>
-        <textarea rows={3} maxLength={500} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
+      <Field label={labels.decisionReason} required hint={note.hint}>
+        <textarea rows={3} aria-invalid={note.excess > 0} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
       </Field>
-      {conflict ? <Alert tone="warning" title={conflict}>请核对新的上限或减少批准的卡数。</Alert>
+      {changed ? <p className="decision-error" role="alert">{changed}</p>
+        : conflict ? <Alert tone="warning" title={conflict}>请核对新的上限或减少批准的卡数。</Alert>
         : error ? <ErrorState error={error} compact/> : null}
     </div>
   </Modal>

@@ -1,3 +1,4 @@
+import { textLimit } from '../lib/applications'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
@@ -9,7 +10,7 @@ import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
-import { canUseTrainingGrant } from '../lib/trainingCapacity'
+import { canUseTrainingGrant, grantTaskLink } from '../lib/trainingCapacity'
 import { grantTone, requestTone } from '../components/accessTone'
 import { useActivityRefresh } from '../components/ActivityList'
 import { ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
@@ -44,6 +45,7 @@ function RequestDetail({ id }: { id: string }) {
   useActivityRefresh(state.reload)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [reason, setReason] = useState('')
+  const note = textLimit(reason)
   const [busy, setBusy] = useState(false)
   const [withdrawn, setWithdrawn] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -52,12 +54,15 @@ function RequestDetail({ id }: { id: string }) {
 
   const request = !state.error ? state.data?.request : undefined
   const access = state.data?.access
-  const granted = access && grantTierView(access)
-  const pending = request?.status === 'PENDING' && !withdrawn
   const tier = request && requestTierView(request)
+  const granted = access && grantTierView(access)
+  const partial = granted && tier && request?.status === 'APPROVED' && (
+    granted.count < tier.count || (granted.training && access?.run_seconds != null && access.run_seconds < request.duration_seconds)
+  )
+  const pending = request?.status === 'PENDING' && !withdrawn
   const gpu = request && requestGPUType(request)
   const cancel = async () => {
-    if (!pending || inFlight.current) return
+    if (!pending || note.excess || inFlight.current) return
     inFlight.current = true
     setBusy(true)
     setError(null)
@@ -96,14 +101,15 @@ function RequestDetail({ id }: { id: string }) {
     {state.error ? <ErrorState error={state.error} onRetry={state.reload} /> : null}
     {request && <section className="desk-panel">
       <header>
-        <h2>{tier ? tierLabel(tier) : formatSpec(request.spec)}</h2>
+        <h2>{granted ? tierLabel(granted) : tier ? tierLabel(tier) : formatSpec(request.spec)}</h2>
         <Pill tone={requestTone(withdrawn ? 'CANCELLED' : request.status)}>
-          {withdrawn ? labels.withdrawn : requestStatusLabel(request.status)}
+          {withdrawn ? labels.withdrawn : partial ? '部分批准' : requestStatusLabel(request.status)}
         </Pill>
       </header>
       <dl>
         {gpu && <div><dt>GPU 型号</dt><dd>{gpuRequestLabel(gpu,
           request.spec.gpu_standard + request.spec.gpu_premium, gpuTypes.get(gpu))}</dd></div>}
+        {partial && tier && <div><dt>原申请</dt><dd>{tierLabel(tier)}</dd></div>}
         <div><dt>{labels.duration}</dt><dd>{formatDuration(request.duration_seconds)}</dd></div>
         <div><dt>{labels.submitted}</dt><dd>{formatDateTime(request.created_at)}</dd></div>
         {request.workspace_id && <div><dt>{labels.workspace}</dt><dd>
@@ -122,7 +128,6 @@ function RequestDetail({ id }: { id: string }) {
         </header>
         {access ? <dl>
           <div><dt>当前状态</dt><dd><Pill tone={grantTone(access.state)}>{grantStateLabel(access.state)}</Pill></dd></div>
-          {granted && <div><dt>获批额度</dt><dd>{tierLabel(granted)}</dd></div>}
           {granted?.training && access.dispatched_at
             ? <div><dt>调度时间</dt><dd>{formatDateTime(access.dispatched_at)}</dd></div>
             : <div><dt>{granted?.training ? '可开始时段' : '有效期'}</dt><dd>{formatGrantPeriod(access.valid_from, access.valid_until)}</dd></div>}
@@ -132,7 +137,7 @@ function RequestDetail({ id }: { id: string }) {
         </dl> : <p className="muted">当前授权状态暂不可用</p>}
         {request.status === 'APPROVED' && training.enabled && !training.error && !state.loading &&
           me && access && !request.workspace_id && canUseTrainingGrant(me, access) &&
-          <Link className="btn btn-primary" to="/training/new">新建 GPU 任务</Link>}
+          <Link className="btn btn-primary" {...grantTaskLink(access)}>新建 GPU 任务</Link>}
       </>}
       <details><summary>记录信息</summary>
         <dl>
@@ -146,10 +151,10 @@ function RequestDetail({ id }: { id: string }) {
       onClose={() => { if (!busy) setCancelOpen(false) }}
       footer={<>
         <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)} disabled={busy}>{labels.keepPending}</button>
-        <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy}>{busy ? labels.withdrawing : labels.withdraw}</button>
+        <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy || note.excess > 0}>{busy ? labels.withdrawing : labels.withdraw}</button>
       </>}>
-      <Field label={labels.withdrawReason} hint={labels.withdrawReasonHint}>
-        <textarea rows={3} maxLength={500} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} />
+      <Field label={labels.withdrawReason} hint={note.hint ?? labels.withdrawReasonHint}>
+        <textarea rows={3} aria-invalid={note.excess > 0} value={reason} disabled={busy} onChange={event => setReason(event.target.value)} />
       </Field>
       {error ? <ErrorState error={error} compact /> : null}
     </Modal>}

@@ -391,6 +391,38 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     expect(screen.getByRole('link', { name: '申请 GPU' })).toHaveAttribute('href', '/lab/requests/new?pool=gpu-standard&for=training&minutes=31')
   })
 
+  it('从授权进入只使用点选的那一份，额度失效不替换为其他授权', async () => {
+    const selected = crypto.randomUUID()
+    const single = { ...allowance, id: selected, spec: { ...allowance.spec, gpu_scope: 'training', max_uses: 1 },
+      run_seconds: 300 }
+    const other = { ...single, id: crypto.randomUUID(), run_seconds: 7200,
+      valid_until: new Date(Date.now() + 600000).toISOString() }
+    const person = { ...me, usage: { ...me.usage, limits: qty },
+      training_allowance: { standard_cards: 0, max_minutes: 0 } }
+    state.api.getMe.mockResolvedValue({ ...person, grants: [other, single] })
+    window.history.replaceState({ usr: { selectedApproval: selected } }, '', '/lab/training/new')
+    render(<App />)
+    const minutes = await screen.findByLabelText('最长运行时间（分钟）')
+    expect(minutes).toHaveValue(5)
+    const project = screen.getByLabelText('项目目录')
+    fireEvent.change(project, { target: { value: 'projects/模型验证' } })
+    fireEvent.change(minutes, {target:{value:'120'}})
+    fireEvent.click(await screen.findByRole('button', { name: '按获批额度填写' }))
+    expect(minutes).toHaveValue(5)
+    expect(project).toHaveValue('projects/模型验证')
+    const submit = await screen.findByRole('button', { name: '用单次授权提交' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    expect(screen.getByRole('dialog')).toHaveTextContent('最长 5 分钟')
+    state.api.getMe.mockResolvedValue({ ...person, grants: [other] })
+    act(() => refreshPortalData())
+    await screen.findByText('任务条件已变化，请返回后重新确认。')
+    fireEvent.click(screen.getByRole('button', { name: '返回编辑' }))
+    expect(screen.getByText(/所选授权已不可用/)).toBeInTheDocument()
+    expect(project).toHaveValue('projects/模型验证')
+    expect(screen.queryByRole('button',{name:'用单次授权提交'})).not.toBeInTheDocument()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
   it('挂起单卡任务时，保留另一份双卡批准', async () => {
     state.api.getMe.mockResolvedValue({ ...me, usage: { ...me.usage, limits: qty,
       usage: { ...me.usage.usage, gpu_standard: 1 } },

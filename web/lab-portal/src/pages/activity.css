@@ -86,5 +86,5 @@ a.activity-row p { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; 
 .activity-detail summary { cursor:pointer; padding:8px 0; }
 .activity-detail details dl { margin-block:12px; }
 @media(max-width:480px) {
-  .activity-detail dl > div { grid-template-columns:64px minmax(0,1fr); font-size:14px; }
+  .activity-detail dl > div { grid-template-columns:6em minmax(0,1fr); font-size:14px; }
 }

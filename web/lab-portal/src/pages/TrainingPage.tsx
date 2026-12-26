@@ -14,7 +14,7 @@ import { useAsync } from '../hooks/useAsync'
 import { displayProject, draftFor, exampleDraft, initialDraft, prefilled, showCommand, showScript } from '../lib/trainingInput'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { TaskBell } from '../components/TaskAlerts'
-import { newTrainingDraft, trainingCapacity } from '../lib/trainingCapacity'
+import { approvedRun, fitApproval, newTrainingDraft, trainingCapacity } from '../lib/trainingCapacity'
 import { jobGPU } from '../lib/trainingHardware'
 import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
@@ -253,7 +253,7 @@ function TaskDetail({ id }: { id: string }) {
 function NewTask() {
   const { api, me } = usePortal()
   const [query] = useSearchParams()
-  const { hash } = useLocation()
+  const { hash, state } = useLocation()
   const from = query.get('from')
   const { linear } = useTrainingAccess()
   const returned = query.get('draft')
@@ -265,12 +265,16 @@ function NewTask() {
     return <ErrorState error={previous.error} onRetry={previous.reload} />
   }
   if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />
+  const preferred = !from && !hash && !returned && !query.has('example') && typeof state?.selectedApproval === 'string'
+    ? state.selectedApproval : undefined
+  const approved = me && approvedRun(me, preferred)
   let draft = previous.data ? draftFor(previous.data.spec) : terminal ?? (me ? newTrainingDraft(me) : initialDraft)
+  if (approved) draft = { ...initialDraft, ...fitApproval(initialDraft, approved) }
   let issue = returned && !terminal && !from && !hash ? '未能恢复训练参数，请重新打开终端链接或手动填写。' : ''
   if (linear && query.get('example') === 'linear' && !from && !returned && !hash) draft = { ...initialDraft, example: 1 }
   if (hash && !from) {
     try { draft = prefilled(hash, me!.subject.username) }
     catch { issue = '终端传来的参数不完整，请重新填写。' }
   }
-  return <TrainingForm initial={draft} issue={issue} resume={!from && !returned && !hash} />
+  return <TrainingForm initial={draft} issue={issue} preferred={preferred} resume={!from && !returned && !hash} />
 }

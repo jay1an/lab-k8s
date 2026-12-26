@@ -19,7 +19,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("R38 按等级申请 GPU", () => {
-  it("不显示型号/vCPU/内存/卡数，提交 gpu_tier 与单卡派生", async () => {
+  it("按等级申请整卡，不指定型号、CPU 或内存", async () => {
     render(<App />);
     await screen.findByRole("heading", { name: "新建申请" });
     expect(screen.queryByLabelText(/GPU 型号/)).not.toBeInTheDocument();
@@ -48,6 +48,46 @@ describe("R38 按等级申请 GPU", () => {
     expect(state.body.gpu_count).toBe(4);
     expect(screen.getByText(/额外 4 张/)).toBeInTheDocument();
   });
+
+  it('按全部可调度卡数扣除基础额度，繁忙和单机限制不会缩小共享额度', async () => {
+    state.api.getMe.mockResolvedValue({
+      ...me, usage: {...me.usage, limits: {...me.usage.limits, gpu_standard:1, max_workspaces:2}}
+    })
+    state.api.listGPUTypes=async()=>({items:[{max_single_node:0}],tiers:{standard:{capacity_known:true,total:4,available:0}}})
+    render(<App />)
+    await screen.findByText('最多可额外申请 3 张')
+    const count = screen.getByLabelText("整卡数量")
+    expect(count).toHaveAttribute('max','3')
+    const submit = screen.getByRole('button',{name:'提交申请'})
+    fireEvent.change(screen.getByLabelText(/申请用途|用途/),{target:{value:'共享额度'}})
+    fireEvent.change(count,{target:{value:'4'}})
+    fireEvent.click(submit)
+    expect(state.api.createRequest).not.toHaveBeenCalled()
+    fireEvent.change(count,{target:{value:'3'}})
+    expect(screen.getByRole('button',{name:'增加一张'})).toBeDisabled()
+    fireEvent.click(submit)
+    await waitFor(()=>expect(state.body.gpu_count).toBe(3))
+  })
+
+  it('单次训练与工作区分开的账号按模板和工作区数量限制额外卡数',async()=>{
+    state.api.getMe.mockResolvedValue({
+      ...me, training_allowance:{standard_cards:1,max_minutes:480},
+      usage:{...me.usage,limits:{...me.usage.limits, gpu_standard:0, max_workspaces:1}}
+    })
+    state.api.listGPUTypes=async()=>({items:[],tiers:{standard:{capacity_known:true,total:8}}})
+    state.api.listWorkspaceImages=async()=>({items:[{pool:'gpu-standard',max_gpu_cards:2},{pool:'gpu-premium',max_gpu_cards:8}]})
+    render(<App />)
+    await screen.findByText('最多可额外申请 2 张')
+    expect(screen.getByLabelText("整卡数量")).toHaveAttribute('max','2')
+  })
+
+  it('容量未知时不将可申请数量当成零',async()=>{
+    state.api.listGPUTypes=async()=>({items:[],tiers:{standard:{capacity_known:false,total:0}}})
+    render(<App />)
+    const input = await screen.findByLabelText('整卡数量')
+    expect(input).toHaveAttribute('max','16')
+    expect(screen.queryByText(/最多可额外申请/)).not.toBeInTheDocument()
+  })
 
   it("CPU 表单仍保留 vCPU/内存", async () => {
     window.history.replaceState({}, "", "/lab/requests/new?pool=cpu");
