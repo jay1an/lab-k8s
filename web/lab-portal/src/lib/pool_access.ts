@@ -1,11 +1,16 @@
 import type { Me, PoolId } from "../api/types";
 
+export function workspaceBaseCards(me: Me, pool: PoolId): number {
+  if (pool === "gpu-standard") return me.usage.limits.gpu_standard ?? 0;
+  if (pool === "gpu-premium") return me.usage.limits.gpu_premium ?? 0;
+  return 0;
+}
+
 export function poolAccess(me: Me | null, poolId: PoolId): { allowed: boolean; kind: "direct" | "grant" | "planned" | "expired" | "none" } {
   if (!me || me.subject.status !== "active") return { allowed: false, kind: "none" };
   const pool = me.pools.find((item) => item.id === poolId);
   if (!pool?.open) return { allowed: false, kind: "none" };
-  const base = poolId === "gpu-standard" ? me.usage.limits.gpu_standard : poolId === "gpu-premium" ? me.usage.limits.gpu_premium : 0;
-  if (base && base > 0) return { allowed: true, kind: "direct" };
+  if (workspaceBaseCards(me, poolId) > 0) return { allowed: true, kind: "direct" };
   const now = Date.now();
   const grants = me.grants.filter((grant) => grant.spec.gpu_scope !== 'training' && grant.spec.pool === poolId);
   const active = grants.find((grant) => grant.state === "ACTIVE" && new Date(grant.valid_from).getTime() <= now && new Date(grant.valid_until).getTime() > now);

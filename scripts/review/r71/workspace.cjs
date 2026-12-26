@@ -26,6 +26,8 @@ function responses(test) {
     reason: '图像分类训练', created_at: '2026-12-01T01:00:00Z', updated_at: '2026-12-01T01:00:00Z',
   }
   const cards = test.authorized ? 2 : 0
+  me.usage.limits.gpu_standard = cards
+  me.usage.effective.gpu_standard = cards
   const type = {
     type_id: gpu, product_name: 'Tesla T4', tier: 'standard', vendor: 'NVIDIA',
     whole_card: true, schedulable: true, mixed_card_node: false, capacity_known: test.free !== null,
@@ -40,7 +42,8 @@ function responses(test) {
     '/training/capabilities': { enabled: true, gpu_count: 1, gpu_type: gpu, max_active: 1, max_minutes: 1440 },
     '/me/gpu-authorizations': {
       items: [], account_limit_cards: cards, account_used_cards: 0, account_remaining_cards: cards,
-      pools: { 'gpu-standard': { base_cards: cards, remaining_cards: cards, account_limit_cards: cards,
+      pools: { 'gpu-standard': { pool: 'gpu-standard', extra_cards: 0, effective_limit_cards: cards,
+        base_cards: cards, remaining_cards: cards, account_limit_cards: cards,
         account_used_cards: 0, account_reserved_cards: 0 } },
     },
     '/gpu-types': { items: [type] },
@@ -76,7 +79,7 @@ async function serve(route, test) {
 }
 
 async function verifyReturn(page, test, inspect, refreshWith) {
-  const apply = page.getByRole('link', { name: '申请', exact: true })
+  const apply = page.getByRole('link', { name: '申请 2 张 GPU', exact: true })
   const resume = page.getByRole('link', { name: '返回创建工作区' })
   const name = page.getByLabel('工作区名称')
   const memory = page.getByLabel('内存（GiB）')
@@ -102,7 +105,7 @@ async function verifyReturn(page, test, inspect, refreshWith) {
   const detail = page.getByRole('link', { name: '查看申请', exact: true })
   await detail.waitFor()
   assert.equal(await apply.count(), 0)
-  assert(await submit.isDisabled())
+  assert.equal(await submit.count(), 0)
   await inspect('waiting')
   await detail.click()
   await page.getByText('图像分类训练').waitFor()
@@ -147,7 +150,8 @@ async function verifyReturn(page, test, inspect, refreshWith) {
   assert.notEqual(await name.inputValue(), 'model-bench')
   assert.equal(await memory.inputValue(), '2')
   assert.equal(await cpu.inputValue(), '1')
-  assert(await submit.isDisabled())
+  await page.getByRole('link', { name: '申请 1 张 GPU', exact: true }).waitFor()
+  assert.equal(await submit.count(), 0)
 }
 
 async function verify(browser, width, scheme) {
@@ -232,9 +236,9 @@ async function verify(browser, width, scheme) {
 
     test.authorized = false
     await refreshWith(2)
-    const apply = page.getByRole('link', { name: '申请', exact: true })
+    const apply = page.getByRole('link', { name: '申请 1 张 GPU', exact: true })
     await apply.waitFor()
-    assert(await submit.isDisabled())
+    assert.equal(await submit.count(), 0)
     await apply.click()
     await page.getByRole('heading', { name: '申请额外 GPU' }).waitFor()
     test.authorized = true

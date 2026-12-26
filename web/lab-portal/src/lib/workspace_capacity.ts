@@ -1,7 +1,7 @@
 import type { GPUType } from '../api/environments'
 import { activeGrantCount, type GPUAuthorizationView } from '../api/gpu'
 import type { Me } from '../api/types'
-import { poolAccess } from './pool_access'
+import { poolAccess, workspaceBaseCards } from './pool_access'
 import type { WorkspacePool } from './workspace_catalog'
 
 /** One workspace cannot combine cards from different nodes. Older catalogues
@@ -41,4 +41,41 @@ export function gpuAllowance(me: Me | null, pool: WorkspacePool, auth: GPUAuthor
   const cap = item?.remaining_cards ?? (access.kind === 'grant' ? granted : account)
   const remainingCards = Math.max(0, Math.min(account, cap))
   return { access, allowed, remainingCards, poolView }
+}
+
+// An application adds cards to the base limit. Never suggest another
+// grant while the old one is live, scheduled or still being released.
+function canRequestExtra(
+  me: Me | null,
+  pool: WorkspacePool,
+  { poolView, remainingCards }: ReturnType<typeof gpuAllowance>,
+) {
+  if (!me || me.subject.status !== 'active' || pool === 'cpu' || poolView?.pool !== pool) return false
+  if (!me.pools.some(p => p.id === pool && p.open) || me.usage.limits.max_workspaces === 0) return false
+
+  // The two responses can straddle an approval or a revocation. Keep the
+  // conservative launch limit until both report the same unused base.
+  const base = workspaceBaseCards(me, pool)
+  if (!Number.isSafeInteger(base) || base < 0 || base !== remainingCards) return false
+  if (poolView.base_cards !== base || poolView.effective_limit_cards !== base || poolView.extra_cards !== 0)
+    return false
+  if (poolView.account_used_cards !== 0 || poolView.account_reserved_cards !== 0) return false
+
+  return !me.grants.some(g => g.spec.pool === pool && g.spec.gpu_scope !== 'training' &&
+    (g.state === 'SCHEDULED' || g.state === 'ACTIVE'))
+}
+
+/** Only the selector can go beyond the launch limit. Server-side admission
+ * and the final Coder preflight always use the actual allowance. */
+export function workspaceCardLimits(
+  me: Me | null,
+  pool: WorkspacePool,
+  auth: GPUAuthorizationView | null,
+  hardware: number,
+  portal: boolean,
+) {
+  const quota = gpuAllowance(me, pool, auth)
+  const launchLimit = Math.min(hardware, quota.remainingCards)
+  const selectionLimit = portal && canRequestExtra(me, pool, quota) ? hardware : launchLimit
+  return { ...quota, launchLimit, selectionLimit }
 }

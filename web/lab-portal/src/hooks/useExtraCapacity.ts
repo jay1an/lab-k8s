@@ -2,6 +2,7 @@ import { useAsync } from './useAsync'
 import type { Me } from '../api/types'
 import type { WorkspacePool } from '../lib/workspace_catalog'
 import { usePortal } from '../portal/PortalProvider'
+import { workspaceBaseCards } from '../lib/pool_access'
 
 /**
  * An extra grant raises concurrent capacity. A busy card can be requested
@@ -15,7 +16,7 @@ export function useExtraCapacity(me: Me, pool: WorkspacePool | null) {
   const { api } = usePortal()
   const independent = !!me.training_allowance
   const slots = me.usage.limits.max_workspaces
-  const base = (pool === 'gpu-premium' ? me.usage.limits.gpu_premium : me.usage.limits.gpu_standard) ?? 0
+  const base = pool ? workspaceBaseCards(me, pool) : 0
   const state = useAsync(async () => {
     if (!pool || pool === 'cpu') return null
     const [inventory, catalog] = await Promise.all([

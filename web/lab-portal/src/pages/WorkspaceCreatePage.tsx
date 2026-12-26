@@ -11,7 +11,7 @@ import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
 import { formatBytes } from "../lib/format";
 import { refreshPortalData } from "../lib/refresh";
 import { cpuCreationIssue } from "../lib/pool_access";
-import { gpuAllowance, singleNodeCards } from "../lib/workspace_capacity";
+import { workspaceCardLimits, singleNodeCards } from "../lib/workspace_capacity";
 import {
   buildWorkspaceUrl, clearLaunch, hasLaunch, matchesChoice, requestedImage,
   dedupeWorkspaceImages,
@@ -147,11 +147,13 @@ export function WorkspaceCreatePage() {
       ? selectableModels[0].type_id
       : "";
 
-  const { access, allowed, remainingCards, poolView } = gpuAllowance(me, pool, authz.data);
+  const owner = me?.subject.coder_user_id ?? "";
+  const portal = sameSiteCoder(api, owner) && pool !== "gpu-premium" && mode === "new";
   const nodeMax = singleNodeCards(currentModel);
   const templateMax = choices.reduce((max, choice) => Math.max(max, choice.maxGpuCards), 0);
-  const maxCards = Math.min(nodeMax ?? 0, remainingCards, templateMax);
-  const countUnavailable = gpu && maxCards > 0 && gpuCount > maxCards;
+  const { access, allowed, remainingCards, poolView, launchLimit, selectionLimit } =
+    workspaceCardLimits(me, pool, authz.data, Math.min(nodeMax ?? 0, templateMax), portal);
+  const countUnavailable = gpu && selectionLimit > 0 && gpuCount > selectionLimit;
 
   const selectableChoices = useMemo(
     () => (pool === "cpu" ? choices : choices.filter(choice => choice.maxGpuCards >= gpuCount)),
@@ -232,7 +234,7 @@ export function WorkspaceCreatePage() {
   const canCreate = pool === "cpu"
     ? mode === "new" && !cpuBlocker && selectedChoice !== null
     : allowed && selected !== null && selectedChoice !== null &&
-      Number.isInteger(gpuCount) && gpuCount >= 1 && gpuCount <= maxCards;
+      Number.isInteger(gpuCount) && gpuCount >= 1 && gpuCount <= launchLimit;
   const templateUrl = selectedChoice ? buildWorkspaceUrl(selectedChoice, typeId, gpuCount) : "";
   const title = pool === "cpu" ? "创建 CPU 工作区" : `创建${pool === "gpu-premium" ? "高级" : "标准"} GPU 工作区`;
   const selectionLostAlert = selectionLost
@@ -246,7 +248,6 @@ export function WorkspaceCreatePage() {
     : null;
 
 
-  const owner = me?.subject.coder_user_id ?? "";
   const available = me?.usage.effective;
   const image = workspaceImages.data?.mode === "new" && selectedChoice
     ? workspaceImages.data.items.find(item => item.template_slug === selectedChoice.templateSlug &&
@@ -255,8 +256,9 @@ export function WorkspaceCreatePage() {
     : undefined;
   const requestedCount = gpu ? gpuCount : 0;
   const requestedType = gpu ? typeId : "";
-  const permitted = sameSiteCoder(api, owner) && pool !== "gpu-premium" && !legacy &&
+  const permitted = portal &&
     (!image || supportsPortalHardware(image, requestedType, requestedCount));
+  const requesting = image && gpu && gpuCount > launchLimit && gpuCount <= selectionLimit;
   const size = me && permitted && !cpuBlocker && (!gpu || allowed) ? checkSize(cpu, memory, me) : undefined;
   const sizeIssue = size?.message;
   const nameIssue = nameProblem(name);
@@ -302,8 +304,9 @@ export function WorkspaceCreatePage() {
   const noFree = gpu && !selectableModels.length;
   const unknownCapacity = typeId ? !!currentModel && nodeMax === null :
     noFree && (emptyModels || models.some(type => singleNodeCards(type) === null));
-  const capacityWarning = gpu && allowed && remainingCards > 0 && (noFree || modelUnavailable || countUnavailable);
-  const showLimit = allowed && remainingCards > 0 && (typeId || noFree) && maxCards < remainingCards;
+  const gpuOccupied = !poolView || poolView.account_used_cards > 0 || poolView.account_reserved_cards > 0;
+  const capacityWarning = gpu && (countUnavailable || (allowed && remainingCards > 0 && (noFree || modelUnavailable)));
+  const showLimit = allowed && remainingCards > 0 && (typeId || noFree) && selectionLimit < remainingCards;
   const refreshCapacity = (
     <button type="button" title="刷新余量" aria-label="刷新余量" onClick={refreshPortalData} disabled={pending}
       className={capacityWarning ? "btn btn-secondary btn-small" : "btn btn-ghost icon-button"}>
@@ -341,7 +344,7 @@ export function WorkspaceCreatePage() {
               <Link className="btn btn-small btn-secondary" to="/storage" onClick={keepSetup}>查看个人磁盘</Link>}>
               {cpuBlocker.message}
             </Alert>)}
-          {gpu && !allowed && (!approvedPool?.open ? <Alert tone="warning" title="该资源池暂未开放" /> :
+          {gpu && !allowed && !requesting && (!approvedPool?.open ? <Alert tone="warning" title="该资源池暂未开放" /> :
             access.kind === "planned" ? <Alert tone="warning" title="授权尚未生效" /> :
             <WorkspaceApplication key={pool} pool={pool} onLeave={keepSetup} expired={access.kind === "expired"}
               title={access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"} />)}
@@ -371,10 +374,10 @@ export function WorkspaceCreatePage() {
             </Field>
             <Field label="整卡数量">
               <select aria-label="整卡数量" value={typeId ? gpuCount : ""} onChange={e => setGpuCount(Number(e.target.value))}
-                disabled={pending || !selected || !maxCards} aria-invalid={countUnavailable || undefined}>
+                disabled={pending || !selected || !selectionLimit} aria-invalid={countUnavailable || undefined}>
                 {!typeId && <option value="">先选择型号</option>}
-                {typeId && gpuCount > maxCards && <option value={gpuCount} disabled>{gpuCount} 张（暂不可用）</option>}
-                {Array.from({ length: maxCards }, (_, i) => i + 1).map(count => <option key={count} value={count}>{count} 张</option>)}
+                {typeId && gpuCount > selectionLimit && <option value={gpuCount} disabled>{gpuCount} 张（暂不可用）</option>}
+                {Array.from({ length: selectionLimit }, (_, i) => i + 1).map(count => <option key={count} value={count}>{count} 张{count > launchLimit && "（需申请）"}</option>)}
               </select>
             </Field>
           </div>}
@@ -387,16 +390,16 @@ export function WorkspaceCreatePage() {
               </option>)}
             </select>
           </Field>}
-          {gpu && approvedPool?.open && allowed && remainingCards === 0 ? <>
+          {gpu && !requesting && approvedPool?.open && allowed && remainingCards === 0 ? <>
               <Alert tone="warning" title="没有剩余卡额度"
                 action={<Link to="/workspaces" target="_blank" rel="noopener noreferrer">查看工作区</Link>} />
-              {!size?.occupied && <OccupiedWorkspaces gpuOnly />}
+              {gpuOccupied && !size?.occupied && <OccupiedWorkspaces gpuOnly />}
             </> : capacityWarning ? <Alert tone="warning" action={refreshCapacity}>
               {unknownCapacity ? "暂时无法确认显卡余量。" :
                 noFree ? <>暂时没有空闲显卡。{jobs && pool === "gpu-standard" &&
                 <Link to="/training/new">提交排队任务</Link>}</> :
                 modelUnavailable ? "所选型号暂不可用，请重新选择。" :
-                `当前最多可选 ${maxCards} 张，请调整数量。`}
+                `当前最多可选 ${selectionLimit} 张，请调整数量。`}
             </Alert> :
             !legacyCpu && (!gpu || selected) && !choices.length ? <Alert tone="warning" title="没有可用基础环境" /> :
             gpu && selected && choices.length > 0 && !selectableChoices.length ? <Alert tone="warning" title="卡数不可用" /> : null}
@@ -428,17 +431,19 @@ export function WorkspaceCreatePage() {
                   {remainingCards} 张
                 </dd>
               </div>
-              {showLimit && <div><dt>本次可选 GPU</dt><dd>{unknownCapacity ? "待确认" : `${maxCards} 张`}</dd></div>}
+              {showLimit && <div><dt>本次可选 GPU</dt><dd>{unknownCapacity ? "待确认" : `${selectionLimit} 张`}</dd></div>}
             </>}
             {me?.home?.quota.configured && <div><dt>个人盘总容量</dt><dd>{formatBytes(me.home.quota.hard_limit_bytes ?? me.usage.limits.home_bytes)}</dd></div>}
           </dl>
           {!error && !loading && <div className="setup-actions">
             {failure && <Alert tone="danger" action={<Link to="/workspaces">查看工作区</Link>}>{failure}</Alert>}
-            {permitted && <button type="button" className="btn btn-primary" disabled={!maySubmit} onClick={() => void publish()}>
+            {requesting ? <WorkspaceApplication pool={pool} onLeave={keepSetup}
+              primaryLabel={remainingCards ? `再申请 ${gpuCount - remainingCards} 张 GPU` : `申请 ${gpuCount} 张 GPU`} /> :
+              permitted && <button type="button" className="btn btn-primary" disabled={!maySubmit} onClick={() => void publish()}>
               {pending ? <><LoaderCircle className="spinning" />正在提交</> : <><Play />创建并启动</>}
             </button>}
             {showOfficial ? <a href={fallbackUrl} className={permitted ? "btn btn-ghost" : "btn btn-primary"}>在 Coder 中创建<ArrowUpRight /></a>
-              : !permitted && <button type="button" disabled className="btn btn-primary">在 Coder 中创建</button>}
+              : !requesting && !permitted && <button type="button" disabled className="btn btn-primary">在 Coder 中创建</button>}
           </div>}
         </section>
       </aside>

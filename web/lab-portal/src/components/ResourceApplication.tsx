@@ -7,6 +7,7 @@ import { requestPools as names, type WorkspacePool as Choice } from '../lib/work
 import { useSubmitApplication } from '../hooks/useSubmitApplication'
 import { useApplicationFields } from '../portal/ApplicationDrafts'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
+import { workspaceBaseCards } from '../lib/pool_access'
 import { hasTaskAccess, type RunChoice } from '../lib/trainingCapacity'
 import { taskLink } from '../lib/trainingOffer'
 import { useExtraCapacity } from '../hooks/useExtraCapacity'
@@ -41,7 +42,7 @@ export function Application({
   const fixed = !!taskConfig?.fixed
   const workspace = useWorkspaceReturn()
   const setup = !task && workspace?.fields.pool === pool ? workspace.fields : null
-  const base = pool === 'gpu-premium' ? me.usage.limits?.gpu_premium : me.usage.limits?.gpu_standard
+  const base = workspaceBaseCards(me, pool)
   const owner = me.subject.coder_user_id
   const use = task ? 'training' : 'workspace'
   const inventory = useExtraCapacity(me, task || cpu ? null : pool)
@@ -52,7 +53,7 @@ export function Application({
     edited,
   } = useApplicationFields([pool, use, fixed && taskConfig?.minutes, fixed && taskConfig?.cards].join('/'), {
     duration: String(taskConfig?.minutes ?? Math.min(maxHours, cpu ? 24 : pool === 'gpu-premium' ? 4 : 6)),
-    gpu: String(taskConfig?.cards ?? Math.max(1, (setup?.gpuCount ?? 1) - (base ?? 0))),
+    gpu: String(taskConfig?.cards ?? Math.max(1, (setup?.gpuCount ?? 1) - base)),
     vcpu: setup?.cpu ?? '2',
     memory: setup?.memory ?? '8',
     reason: '',
@@ -73,7 +74,7 @@ export function Application({
   const waiting = manual && !pending.error ? pending.data : null
   const changed = extraCapacityConflict(error)
   function submit() {
-    if (covered || (pending.data && !pending.error) || (task && (pending.loading || pending.error))) return
+    if (covered || pending.data || pending.loading || pending.error) return
     setAttempted(true)
     if (body) void send(body)
   }
@@ -98,7 +99,7 @@ export function Application({
         }
       />
     )
-  if (task && !covered && !busy && pending.error)
+  if (!covered && !busy && pending.error)
     return <ErrorState error={pending.error} onRetry={pending.reload} />
   if (task && !covered && !busy && !edited && pending.loading && !pending.data) return <Skeleton />
   if (maxCards === 0 && !busy && !task && !cpu)
@@ -208,7 +209,7 @@ export function Application({
             新建 GPU 任务
           </Link>
         ) : waiting ? null : (
-          <button className="btn btn-primary" type="submit" disabled={busy || (task && pending.loading)}>
+          <button className="btn btn-primary" type="submit" disabled={busy || pending.loading}>
             {busy ? labels.submitting : labels.submit}
           </button>
         )}

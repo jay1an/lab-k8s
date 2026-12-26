@@ -4,25 +4,49 @@ import { usePendingRequest } from '../hooks/usePendingRequest'
 import type { WorkspacePool } from '../lib/workspace_catalog'
 import { Alert } from './ui'
 
-interface Props {
+type Props = {
   pool: WorkspacePool
-  title: string
-  expired?: boolean
   onLeave: MouseEventHandler<HTMLAnchorElement>
-}
+} & ({ primaryLabel: string } | { title: string; expired?: boolean })
 
-/** Only mounted when the student actually needs approval. */
-export function WorkspaceApplication({ pool, title, expired, onLeave }: Props) {
+/** Both the main action and a notice follow the same pending request. */
+export function WorkspaceApplication(props: Props) {
+  const { pool, onLeave } = props
   const { data, loading, error, reload } = usePendingRequest(pool)
-  const style = 'btn btn-small btn-secondary'
+  const secondary = 'btn btn-small btn-secondary'
   if (loading) return <Alert title="正在查询申请…" />
-  if (error) return <Alert tone="warning" title="暂时无法查询申请"
-    action={<button type="button" className={style} onClick={reload}>重试</button>} />
-  if (data) return <Alert title="申请已提交，等待审批"
-    action={<Link className={style} onClick={onLeave} to={'/requests/' + encodeURIComponent(data.id)}>查看申请</Link>} />
+  if (error)
+    return (
+      <Alert
+        tone="warning"
+        title="暂时无法查询申请"
+        action={
+          <button type="button" className={secondary} onClick={reload}>
+            重试
+          </button>
+        }
+      />
+    )
 
-  return <Alert tone="warning" title={title}
-    action={<Link className={style} onClick={onLeave} to={'/requests/new?pool=' + pool}>
-      {expired ? '重新申请' : '申请'}
-    </Link>} />
+  const pending = '申请已提交，等待审批'
+  const primary = 'primaryLabel' in props
+  const to = data ? '/requests/' + encodeURIComponent(data.id) : '/requests/new?pool=' + pool
+  const label = primary ? props.primaryLabel : props.expired ? '重新申请' : '申请'
+  const action = (
+    <Link className={primary ? 'btn btn-primary' : secondary} onClick={onLeave} to={to}>
+      {data ? '查看申请' : label}
+    </Link>
+  )
+  if (primary)
+    return (
+      <>
+        {data && <span role="status">{pending}</span>}
+        {action}
+      </>
+    )
+  return data ? (
+    <Alert title={pending} action={action} />
+  ) : (
+    <Alert tone="warning" title={props.title} action={action} />
+  )
 }
