@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sync"
-	"time"
 
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/project"
@@ -28,23 +28,21 @@ type State struct {
 // kept so a later "missing" observation can name the exact object that went
 // away instead of sending an empty one.
 type ObservedObject struct {
-	UID           string    `json:"uid,omitempty"`
-	Name          string    `json:"name,omitempty"`
-	BuildID       string    `json:"build_id,omitempty"`
-	ReservationID string    `json:"reservation_id,omitempty"`
-	SpecRevision  int64     `json:"spec_revision,omitempty"`
-	LastSeen      time.Time `json:"last_seen,omitempty"`
+	UID           string `json:"uid,omitempty"`
+	Name          string `json:"name,omitempty"`
+	BuildID       string `json:"build_id,omitempty"`
+	ReservationID string `json:"reservation_id,omitempty"`
+	SpecRevision  int64  `json:"spec_revision,omitempty"`
 }
 
 // Observed tracks the primary Pod and any earlier Pods in this generation.
 type Observed struct {
-	UID           string    `json:"uid,omitempty"`
-	Name          string    `json:"name,omitempty"`
-	BuildID       string    `json:"build_id,omitempty"`
-	ReservationID string    `json:"reservation_id,omitempty"`
-	SpecRevision  int64     `json:"spec_revision,omitempty"`
-	LastSeen      time.Time `json:"last_seen,omitempty"`
-	Misses        int       `json:"misses,omitempty"`
+	UID           string `json:"uid,omitempty"`
+	Name          string `json:"name,omitempty"`
+	BuildID       string `json:"build_id,omitempty"`
+	ReservationID string `json:"reservation_id,omitempty"`
+	SpecRevision  int64  `json:"spec_revision,omitempty"`
+	Misses        int    `json:"misses,omitempty"`
 	// NeverCreated counts consecutive complete scans in which no pod, controller
 	// or job existed for this workspace instance.
 	NeverCreated         int  `json:"never_created,omitempty"`
@@ -54,6 +52,18 @@ type Observed struct {
 	// disappeared UID must be reported missing or the old active observation
 	// keeps the reservation held forever.
 	Objects map[string]ObservedObject `json:"objects,omitempty"`
+}
+
+// clone separates in-flight changes from the last durable checkpoint,
+// including UIDs collected during a multi-Pod rollout. Observation times
+// belong to the Policy heartbeat and are deliberately not persisted here.
+func (s State) clone() State {
+	snapshot := State{Revision: s.Revision, Observed: make(map[string]Observed, len(s.Observed))}
+	for wsID, seen := range s.Observed {
+		seen.Objects = maps.Clone(seen.Objects)
+		snapshot.Observed[wsID] = seen
+	}
+	return snapshot
 }
 
 // ConfigMapStore keeps the state in a ConfigMap in the controller's namespace.
@@ -121,16 +131,13 @@ type MemoryStore struct {
 func (m *MemoryStore) Load(context.Context) (State, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.state.Observed == nil {
-		m.state.Observed = map[string]Observed{}
-	}
-	return m.state, nil
+	return m.state.clone(), nil
 }
 
 func (m *MemoryStore) Save(_ context.Context, state State) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.state = state
+	m.state = state.clone()
 	return nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -196,12 +197,15 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 		errs = append(errs, err)
 	}
 
-	next := State{Revision: state.Revision, Observed: prev.Observed}
+	next := prev.clone()
+	next.Revision = state.Revision
 	if err := c.observe(ctx, state, &next); err != nil {
 		errs = append(errs, err)
 	}
-	if err := c.Store.Save(ctx, next); err != nil {
-		errs = append(errs, fmt.Errorf("save controller state: %w", err))
+	if c.Store != nil && !reflect.DeepEqual(prev, next) {
+		if err := c.Store.Save(ctx, next); err != nil {
+			errs = append(errs, fmt.Errorf("save controller state: %w", err))
+		}
 	}
 
 	c.mu.Lock()

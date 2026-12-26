@@ -30,7 +30,7 @@ func (s *observationScan) observeAbsent(ctx context.Context, inventory *workload
 				}
 				continue
 			}
-			prev.Misses++
+			prev.Misses = min(prev.Misses+1, s.controller.missThreshold())
 			s.next.Observed[ws.ID] = prev
 			if prev.Misses < s.controller.missThreshold() {
 				continue
@@ -55,9 +55,8 @@ func (s *observationScan) observeNeverCreated(ctx context.Context, user policy.U
 	if prev.NeverCreatedReleased {
 		return
 	}
-	prev.NeverCreated++
+	prev.NeverCreated = min(prev.NeverCreated+1, s.controller.missThreshold())
 	prev.BuildID, prev.ReservationID, prev.SpecRevision = ws.BuildID, ws.ReservationID, ws.SpecRevision
-	prev.LastSeen = s.now
 	s.next.Observed[ws.ID] = prev
 	c := s.controller
 	if prev.NeverCreated < c.missThreshold() || ws.BuildID == "" || ws.ReservationID == "" {

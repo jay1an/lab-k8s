@@ -15,7 +15,7 @@ func TestNewGenerationDoesNotReuseOldCachedUID(t *testing.T) {
 	store := ctrl.Store.(*MemoryStore)
 	if err := store.Save(context.Background(), State{Observed: map[string]Observed{
 		testWS: {UID: "old-pod-uid", Name: "old-pod", BuildID: "old-build",
-			ReservationID: "old-reservation", SpecRevision: 1, LastSeen: ctrl.Now()},
+			ReservationID: "old-reservation", SpecRevision: 1},
 	}}); err != nil {
 		t.Fatal(err)
 	}

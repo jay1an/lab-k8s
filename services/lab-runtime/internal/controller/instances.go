@@ -86,14 +86,13 @@ func (s *observationScan) rememberPod(pod policy.Observation) {
 	prev.NeverCreated, prev.NeverCreatedReleased = 0, false
 	prev.UID, prev.Name = pod.UID, pod.Name
 	prev.BuildID, prev.ReservationID, prev.SpecRevision = pod.BuildID, pod.ReservationID, pod.SpecRevision
-	prev.LastSeen = s.now
 	prev.Objects[pod.UID] = prev.primaryPod()
 	s.next.Observed[pod.WorkspaceID] = prev
 }
 
 func (prev Observed) primaryPod() ObservedObject {
 	return ObservedObject{UID: prev.UID, Name: prev.Name, BuildID: prev.BuildID, ReservationID: prev.ReservationID,
-		SpecRevision: prev.SpecRevision, LastSeen: prev.LastSeen}
+		SpecRevision: prev.SpecRevision}
 }
 
 // Policy may reclaim on terminal reports even if the separate release

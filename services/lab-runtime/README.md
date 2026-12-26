@@ -44,7 +44,7 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 
 1. [inventory.go](internal/controller/inventory.go) 收集完整工作负载清单。某种清单读取失败时，不能把没读到当作不存在。
 2. [instances.go](internal/controller/instances.go) 识别同一工作区的不同实例，[pod_fields.go](internal/controller/pod_fields.go) 解出身份与资源。新旧实例交替时不能只看名称。
-3. [observe.go](internal/controller/observe.go) 组织回报，[state.go](internal/controller/state.go) 保存跨进程状态。只收到部分确认时保留待确认的记录。
+3. [observe.go](internal/controller/observe.go) 组织回报，[state.go](internal/controller/state.go) 保存跨进程状态。只收到部分确认时保留待确认的记录。每轮上报心跳，只有配置版本、实例或连续扫描计数改变才重写缓存。完整清单和期望配置都不再包含工作区时，清除本地记录，不改历史数据或额度。
 4. [release.go](internal/controller/release.go) 区分曾运行的实例和从未创建的实例。前者要跨多轮成功观测确认消失，再由 Policy 核对并释放。排查时同时看控制器租约、完整清单、实例和服务端回报。
 
 ### 如何核对一次停机

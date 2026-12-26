@@ -50,6 +50,10 @@ func (c *Controller) newObservationScan(state policy.DesiredState, next *State) 
 	}
 	for _, user := range state.Users {
 		if !c.managesUser(user) {
+			// A scope change does not mean these workspaces were retired.
+			for _, ws := range user.Workspaces {
+				s.blocked[ws.ID] = true
+			}
 			continue
 		}
 		s.users = append(s.users, user)
@@ -61,16 +65,16 @@ func (c *Controller) newObservationScan(state policy.DesiredState, next *State) 
 	return s
 }
 
-// Recover old identities before listing workloads. An incomplete list must
-// never advance missing counters or publish evidence of a stopped workspace.
+// An incomplete list must never discard cached identities, advance
+// missing counters or publish evidence of a stopped workspace.
 func (c *Controller) observe(ctx context.Context, state policy.DesiredState, next *State) error {
 	scan := c.newObservationScan(state, next)
-	scan.recoverIdentities(ctx)
 	inventory, err := c.listWorkloads(ctx, scan.namespaces)
 	if err != nil {
 		return err
 	}
 
+	scan.recoverIdentities(ctx)
 	scan.collectPods(inventory.pods)
 	ready := scan.observeAbsent(ctx, inventory)
 	if err := scan.report(ctx); err != nil {
@@ -80,8 +84,28 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 		return err
 	}
 
+	scan.retireCheckpoints(inventory)
 	c.syncHomeGrace(ctx, scan.namespaces, inventory.gracePods, inventory.trainingPlans)
 	return nil
+}
+
+// Retire local memory only after both Policy and Kubernetes have let go.
+// Older checkpoints lack a namespace, so any unattributed workload keeps
+// all of them. This never requests a release or changes a workload.
+func (s *observationScan) retireCheckpoints(inventory *workloadInventory) {
+	if len(s.users) == 0 {
+		return
+	}
+	for _, unknown := range inventory.unknown {
+		if unknown > 0 {
+			return
+		}
+	}
+	for wsID := range s.next.Observed {
+		if _, wanted := s.targets[wsID]; !wanted && !s.blocked[wsID] && !inventory.hasPod[wsID] && !inventory.canCreatePod[wsID] {
+			delete(s.next.Observed, wsID)
+		}
+	}
 }
 
 // The persistent state may predate multi-Pod tracking. Merge identities
@@ -126,8 +150,7 @@ func (s *observationScan) recoverIdentities(ctx context.Context) {
 					prev.NeverCreated, prev.NeverCreatedReleased = 0, false
 				}
 				prev.Objects[pod.UID] = ObservedObject{UID: pod.UID, Name: pod.Name,
-					BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision,
-					LastSeen: s.now}
+					BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision}
 			}
 			s.next.Observed[ws.ID] = prev
 		}
