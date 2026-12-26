@@ -45,6 +45,56 @@ function setup() {
   return { me, job, drive, values, control, release, respond }
 }
 
+async function gpuWait(data, { open, page, capture }) {
+  const owner = data.me.subject.coder_user_id
+  const id = crypto.randomUUID()
+  const version = crypto.randomUUID()
+  const name = 'vision-dev'
+  data.me.usage.usage.workspaces = 1
+  data.me.usage.usage.cpu_millicores = 2000
+  data.me.usage.usage.memory_bytes = 8 * 2 ** 30
+  data.values['/gpu-types'].tiers.standard.available = 0
+  const build = {
+    workspace_id: id, workspace_owner_id: owner, workspace_name: name, id: crypto.randomUUID(),
+    template_version_id: version, status: 'running', transition: 'start', job: { status: 'succeeded' },
+  }
+  data.values['/api/v2/workspaces'] = { count: 1, workspaces: [{
+    id, owner_id: owner, name, latest_build: build, template_id: crypto.randomUUID(),
+    template_name: 'lab-gpu-t4', template_active_version_id: version, automatic_updates: 'never',
+  }] }
+  const row = {
+    id, owner_id: owner, owner_name: 'linxy', name, status: 'running', agent_status: 'connected',
+    spec: { cpu_millicores: 2000, memory_bytes: 8 * 2 ** 30 }, base_gpu_cards: 1,
+    observed_at: new Date().toISOString(), coder_url: 'https://coder.lab.apple1ab.site/@linxy/' + name,
+    gpu_release_suggested: true,
+  }
+  data.values['/workspaces'] = { items: [row], next_cursor: null }
+  data.values['/workspaces/' + id + '/connections'] = { workspace_id: id, workspace_status: 'running',
+    items: [{ kind: 'terminal', status: 'ready', access_mode: 'direct', href: row.coder_url + '/terminal' }] }
+  const dismiss = page.getByRole('button', { name: '关闭显卡排队提醒' })
+  await open('/')
+  await dismiss.waitFor()
+  await capture('notice')
+  await dismiss.click()
+  await open('/workspaces')
+  await page.getByText(name, { exact: true }).waitFor()
+  assert.equal(await dismiss.count(), 0)
+  build.id = crypto.randomUUID()
+  await open('/workspaces')
+  await dismiss.waitFor()
+  await capture('notice-list')
+  build.deadline = new Date(Date.now() + 900_000).toISOString()
+  await open('/workspaces')
+  await page.getByText(/分钟后停止/).waitFor()
+  assert.equal(await dismiss.count(), 0)
+  delete build.deadline
+  delete row.gpu_release_suggested
+  await open('/workspaces')
+  await page.getByText(name, { exact: true }).waitFor()
+  assert.equal(await dismiss.count(), 0)
+  console.log('PASS quiet GPU notice, dismiss per build, expiry first and previous API')
+}
+
 async function check(browser, width, scheme) {
   const data = setup()
   const { page, open, capture, close } = await portalPage(browser, { dist, out, width, scheme, respond: data.respond })
@@ -146,6 +196,7 @@ async function check(browser, width, scheme) {
     await main.getByRole('link', { name: /共用额度剩余\s*1\s*张/ }).waitFor()
     assert.doesNotMatch(await main.innerText(), /已批训练|前开始|按次申请/)
     await capture('shared')
+    await gpuWait(data, { page, open, capture })
     console.log('PASS starter, result links, retry, revocation, approved duration and shared GPU', width, scheme)
   } finally {
     data.release.resolve()

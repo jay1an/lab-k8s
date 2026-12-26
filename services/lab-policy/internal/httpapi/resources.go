@@ -168,6 +168,13 @@ func (s *Server) handleListWorkspaces(w http.ResponseWriter, r *http.Request, id
 			}
 			continue
 		}
+		if it.Status == "running" {
+			suggest, err := s.Store.WorkspaceGPUWait(r.Context(), b, s.now().UTC())
+			if err != nil {
+				s.Logger.Warn("workspace GPU wait unavailable", "err", err)
+			}
+			it.GPUReleaseSuggested = suggest
+		}
 		it.Spec = &workspaceSpec{CPUMillicores: b.Spec.CPUMillicores, MemoryBytes: b.Spec.MemoryBytes}
 		if lease, err := s.Store.WorkspaceExtraLease(r.Context(), it.ID, id.SubjectID, buildID, s.now().UTC()); err == nil && lease != nil {
 			applyWorkspaceLease(it, lease)

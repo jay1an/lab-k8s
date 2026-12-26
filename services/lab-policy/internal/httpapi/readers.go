@@ -594,23 +594,24 @@ type workspaceSpec struct {
 }
 
 type workspaceSummary struct {
-	ID                uuid.UUID      `json:"id"`
-	OwnerID           uuid.UUID      `json:"owner_id"`
-	OwnerName         string         `json:"owner_name"`
-	Name              string         `json:"name"`
-	Status            string         `json:"status"`
-	AgentStatus       string         `json:"agent_status"`
-	CoderURL          string         `json:"coder_url"`
-	ObservedAt        string         `json:"observed_at"`
-	Spec              *workspaceSpec `json:"spec,omitempty"`
-	TemplateOutdated  *bool          `json:"template_outdated,omitempty"`
-	TemplateVersionID *uuid.UUID     `json:"template_version_id,omitempty"`
-	ReservationID     *uuid.UUID     `json:"reservation_id,omitempty"`
-	ExtraGrantID      *uuid.UUID     `json:"extra_grant_id,omitempty"`
-	BaseGPUCards      *int           `json:"base_gpu_cards,omitempty"`
-	ExtraGPUCards     *int           `json:"extra_gpu_cards,omitempty"`
-	ExtraValidUntil   *string        `json:"extra_valid_until,omitempty"`
-	ExtraState        string         `json:"extra_state,omitempty"`
+	ID                  uuid.UUID      `json:"id"`
+	OwnerID             uuid.UUID      `json:"owner_id"`
+	OwnerName           string         `json:"owner_name"`
+	Name                string         `json:"name"`
+	Status              string         `json:"status"`
+	AgentStatus         string         `json:"agent_status"`
+	CoderURL            string         `json:"coder_url"`
+	ObservedAt          string         `json:"observed_at"`
+	Spec                *workspaceSpec `json:"spec,omitempty"`
+	GPUReleaseSuggested bool           `json:"gpu_release_suggested,omitempty"`
+	TemplateOutdated    *bool          `json:"template_outdated,omitempty"`
+	TemplateVersionID   *uuid.UUID     `json:"template_version_id,omitempty"`
+	ReservationID       *uuid.UUID     `json:"reservation_id,omitempty"`
+	ExtraGrantID        *uuid.UUID     `json:"extra_grant_id,omitempty"`
+	BaseGPUCards        *int           `json:"base_gpu_cards,omitempty"`
+	ExtraGPUCards       *int           `json:"extra_gpu_cards,omitempty"`
+	ExtraValidUntil     *string        `json:"extra_valid_until,omitempty"`
+	ExtraState          string         `json:"extra_state,omitempty"`
 }
 
 type workspaceList struct {
@@ -675,6 +676,9 @@ func (s *Server) validateWorkspaceList(v *workspaceList, owner uuid.UUID) error 
 	}
 	for i := range v.Items {
 		it := &v.Items[i]
+		if it.GPUReleaseSuggested {
+			return fmt.Errorf("%w: workspace hint must be derived locally", errBadUpstream)
+		}
 		if it.OwnerID != owner {
 			return fmt.Errorf("%w: foreign owner", errBadUpstream)
 		}

@@ -113,3 +113,19 @@
   padding:8px 12px; margin:4px 0; border-radius:10px;
   font-size:13px; color:var(--accent-strong); background:var(--accent-weak);
 }
+
+.ws-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  margin: 8px 0 0;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--secondary);
+}
+.ws-wait button { margin-left: auto; flex: none; }
+.ws-wait button svg.lucide { height: 16px; width: 16px; }
+.workspace-card .ws-wait { margin: 0 16px 12px; }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { Pencil, X } from 'lucide-react'
 import { actionError, autoStopOptions, extendGpuRun, extensionDeadline, saveGpuSchedule, type Snapshot } from '../api/coderWorkspaces'
 import { formatDateTime } from '../lib/format'
 import { refreshPortalData } from '../lib/refresh'
@@ -23,8 +23,39 @@ export function AutoStopField({ hours, setHours, disabled }: {
   </Field>
 }
 
-// Only render around a confirmed deadline. Never extend a session from a timer.
-export function WorkspaceDeadline({ row }: { row: Snapshot }) {
+// Acknowledgement only hides this build in this tab. The normal stop action
+// remains the only way to release a running workspace from this screen.
+function GPUWaitNotice({ row }: { row: Snapshot }) {
+  const key = 'lab.gpuNotice.' + row.id
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem(key) === row.build
+    } catch {
+      return false
+    }
+  })
+  if (dismissed) return null
+  function dismiss() {
+    setDismissed(true)
+    try {
+      sessionStorage.setItem(key, row.build)
+    } catch {
+      // Private browsing may disable session storage.
+    }
+  }
+  return (
+    <div className="ws-wait">
+      <span>有训练在等显卡。近 20 分钟用量很低，调试结束后可停止工作区。</span>
+      <button type="button" className="shell-icon" onClick={dismiss} aria-label="关闭显卡排队提醒">
+        <X aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
+// A real deadline takes precedence over a courtesy hint. Neither changes
+// the schedule without an explicit user action.
+export function WorkspaceNotice({ row, suggestRelease }: { row: Snapshot; suggestRelease?: boolean }) {
   const { api, me } = usePortal()
   const [now, setNow] = useState(Date.now)
   const [pending, setPending] = useState(false)
@@ -37,8 +68,12 @@ export function WorkspaceDeadline({ row }: { row: Snapshot }) {
     return () => clearTimeout(timer)
   }, [remaining])
   useEffect(() => () => lock.current?.abort(), [])
-  if (!(remaining > 0 && remaining <= 1_800_000) || me?.subject.status !== 'active' ||
-      row.owner !== me.subject.coder_user_id || row.slug !== 'lab-gpu-t4' || row.status !== 'running') return null
+  if (me?.subject.status !== 'active' || row.owner !== me.subject.coder_user_id ||
+      row.slug !== 'lab-gpu-t4' || row.status !== 'running') return null
+  if (!row.autoStopAt || remaining > 1_800_000) {
+    return suggestRelease && row.canChange ? <GPUWaitNotice key={row.build} row={row} /> : null
+  }
+  if (!(remaining > 0)) return null
 
   const next = extensionDeadline(row, now)
   const extend = async () => {

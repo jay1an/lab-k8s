@@ -3,13 +3,11 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
-
-	"github.com/google/uuid"
 	"time"
 
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/resources"
 )
 
 type resourceSnapshot struct {
@@ -42,24 +40,22 @@ type snapshotNode struct {
 		MemoryBytes *int64 `json:"memory_bytes"`
 		GPUCards    int    `json:"gpu_cards"`
 	} `json:"allocatable"`
-	GPUPods []struct {
-		TrainingID    string `json:"training_id"`
-		Node          string `json:"node"`
-		PodUID        string `json:"pod_uid"`
-		Namespace     string `json:"namespace"`
-		WorkspaceID   string `json:"workspace_id"`
-		BuildID       string `json:"build_id"`
-		ReservationID string `json:"reservation_id"`
-		SpecRevision  string `json:"spec_revision"`
-		GPUCards      int64  `json:"gpu_cards"`
-	} `json:"gpu_pods"`
-	GPUDevices []struct {
-		Details          *model.GPUDetails `json:"details"`
-		Model            string            `json:"model"`
-		UUID             string            `json:"uuid"`
-		MemoryTotalBytes int64             `json:"memory_total_bytes"`
-	} `json:"gpu_devices"`
+	GPUPods       []resources.GPUPod `json:"gpu_pods"`
+	GPUAssignment json.RawMessage    `json:"gpu_assignment"`
+	GPUDevices    []snapshotCard     `json:"gpu_devices"`
 }
+
+type snapshotCard struct {
+	Details          *model.GPUDetails `json:"details"`
+	Model            string            `json:"model"`
+	UUID             string            `json:"uuid"`
+	MemoryTotalBytes int64             `json:"memory_total_bytes"`
+
+	// Optional activity must never affect hardware discovery or admission.
+	Utilization json.RawMessage `json:"utilization_percent"`
+	MemoryUsed  json.RawMessage `json:"memory_used_bytes"`
+}
+
 type snapshotSource struct {
 	Status     string     `json:"status"`
 	ObservedAt *time.Time `json:"observed_at"`
@@ -70,6 +66,12 @@ type snapshotSource struct {
 // snapshot. It only counts ready, eligible, fully enumerated compute nodes and
 // subtracts platform holds once. Unknown/incomplete sources produce known=false.
 func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, now time.Time) (map[string]*model.GPUType, error) {
+	recorded := false
+	defer func() {
+		if !recorded {
+			s.activity.update(now, nil)
+		}
+	}()
 	var snap resourceSnapshot
 	if err := json.Unmarshal(raw, &snap); err != nil {
 		return nil, model.NewError(model.CodeValidationFailed, "invalid resources snapshot")
@@ -91,239 +93,127 @@ func (s *PG) RefreshGPUFromSnapshot(ctx context.Context, raw json.RawMessage, no
 	if snap.Sources.Allocations.ObservedAt.After(observed) {
 		observed = *snap.Sources.Allocations.ObservedAt
 	}
-	type typePolicy struct {
-		selector map[string]string
-		whole    bool
-		mixed    bool
-		verified bool
+	inventory, err := s.gpuCatalog(ctx)
+	if err != nil {
+		return nil, err
 	}
-	policies := map[string]typePolicy{}
+	snap.observe(inventory, now)
+	idle, err := s.reconcileHolds(ctx, snap, inventory, now)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*model.GPUType{}
+	for typ, fleet := range inventory {
+		// Missing, ambiguous or incompatible devices disable admission without
+		// releasing any reservation. Save both facts at the same revision.
+		var total *int
+		if fleet.verified() {
+			total = &fleet.total
+		}
+		gt, err := s.refreshGPUType(ctx, typ, total, total != nil, observed, now, fleet)
+		if err != nil {
+			return nil, err
+		}
+		if total != nil {
+			out[typ] = gt
+		}
+	}
+	for key := range idle {
+		if out[key.typ] == nil {
+			delete(idle, key)
+		}
+	}
+	s.activity.update(now, idle)
+	recorded = true
+	return out, nil
+}
+
+// Each catalog entry has its own verified set of nodes. A missing label on
+// a sibling or a duplicate physical UUID invalidates that entire selector.
+type gpuInventory struct {
+	selector              map[string]string
+	whole, mixed, invalid bool
+	total, external       int
+	counted               map[string]bool
+	nodes                 []trainingNode
+}
+
+func (g *gpuInventory) verified() bool {
+	return g != nil && g.total > 0 && !g.invalid
+}
+
+func (s *PG) gpuCatalog(ctx context.Context) (map[string]*gpuInventory, error) {
 	rows, err := s.pool.Query(ctx, `SELECT type_id,node_selector,whole_card,mixed_card_node FROM gpu_types`)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
+	all := map[string]*gpuInventory{}
 	for rows.Next() {
 		var id string
 		var raw []byte
-		var p typePolicy
-		if err := rows.Scan(&id, &raw, &p.whole, &p.mixed); err != nil {
-			rows.Close()
+		g := &gpuInventory{counted: map[string]bool{}}
+		if err := rows.Scan(&id, &raw, &g.whole, &g.mixed); err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(raw, &p.selector)
-		policies[id] = p
+		g.invalid = json.Unmarshal(raw, &g.selector) != nil || len(g.selector) == 0 || !g.whole || g.mixed
+		all[id] = g
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
+	return all, rows.Err()
+}
+
+func (g *gpuInventory) selects(labels map[string]string) bool {
+	for k, expected := range g.selector {
+		if v, ok := labels[k]; !ok || v != expected {
+			return false
+		}
 	}
-	rows.Close()
-	totals := map[string]int{}
-	external := map[string]int{}
-	verified := map[string]bool{}
-	unsafe := map[string]bool{}
-	countedNode := map[string]map[string]bool{}
-	nodes := map[string][]trainingNode{}
+	return true
+}
+
+func (snap resourceSnapshot) observe(inventory map[string]*gpuInventory, now time.Time) {
+	seen := map[string]string{}
 	for _, n := range snap.Nodes {
-		if len(n.Labels) == 0 {
-			// Without actual node labels this node cannot be a trusted target;
-			// if its device list still exposes a known type, reject that type's
-			// new allocation rather than letting another sibling hide it.
-			for _, dev := range n.GPUDevices {
-				if typ := canonicalGPUType(dev.Model, dev.MemoryTotalBytes); typ != "" {
-					unsafe[typ] = true
-				}
-			}
-			continue
-		}
 		deviceTypes := map[string]bool{}
-		mixed := false
-		uuids := map[string]bool{}
-		for _, dev := range n.GPUDevices {
-			typ := canonicalGPUType(dev.Model, dev.MemoryTotalBytes)
-			if typ == "" {
-				mixed = true
-				continue
-			}
-			if dev.UUID == "" || uuids[dev.UUID] {
-				mixed = true
-				continue
-			}
-			uuids[dev.UUID] = true
-			deviceTypes[typ] = true
-		}
-		nodeValid := n.Role == "compute" && n.Ready && !n.Cordoned && n.WorkspaceEligible &&
+		valid := n.Name != "" && n.Role == "compute" && n.Ready && !n.Cordoned && n.WorkspaceEligible &&
 			n.GPUDevicesComplete && n.PhysicalGPUCount != nil && *n.PhysicalGPUCount > 0 &&
 			len(n.GPUDevices) == *n.PhysicalGPUCount && n.Allocatable.GPUCards == *n.PhysicalGPUCount &&
-			len(deviceTypes) == 1 && !mixed && n.Allocated.GPUCards != nil && *n.Allocated.GPUCards >= 0
-		for typ, policy := range policies {
-			match := len(policy.selector) > 0
-			for k, v := range policy.selector {
-				if n.Labels[k] != v {
-					match = false
-					break
+			n.Allocated.GPUCards != nil && *n.Allocated.GPUCards >= 0 && *n.Allocated.GPUCards <= n.Allocatable.GPUCards
+		for _, dev := range n.GPUDevices {
+			typ := canonicalGPUType(dev.Model, dev.MemoryTotalBytes)
+			deviceTypes[typ] = true
+			id := strings.ToLower(strings.TrimSpace(dev.UUID))
+			if prev, found := seen[id]; found {
+				if other := inventory[prev]; other != nil {
+					other.invalid = true
 				}
+				valid = false
 			}
-			if !match {
-				// A node exposing this type under a different/missing selector must
-				// not silently remain schedulable through an unverified selector.
-				if deviceTypes[typ] {
-					unsafe[typ] = true
-				}
+			if id == "" || typ == "" {
+				valid = false
+			}
+			seen[id] = typ
+		}
+		for typ, g := range inventory {
+			if g.invalid {
 				continue
 			}
-			// Every node selected by this label must be a complete, pure, whole
-			// card node of the same type. A mixed/incomplete sibling poisons the
-			// selector for the whole type.
-			if !nodeValid || countedNode[typ][n.Name] || len(deviceTypes) != 1 || !deviceTypes[typ] || !policy.whole || policy.mixed {
-				unsafe[typ] = true
+			if !g.selects(n.Labels) {
+				g.invalid = deviceTypes[typ]
 				continue
 			}
-			verified[typ] = true
-			if countedNode[typ] == nil {
-				countedNode[typ] = map[string]bool{}
+			if !valid || g.counted[n.Name] || len(deviceTypes) != 1 || !deviceTypes[typ] {
+				g.invalid = true
+				continue
 			}
-			countedNode[typ][n.Name] = true
-			totals[typ] += len(n.GPUDevices)
-			external[typ] += *n.Allocated.GPUCards
+			g.counted[n.Name] = true
+			g.total += len(n.GPUDevices)
+			g.external += *n.Allocated.GPUCards
 			if node, ok := trainingObservation(n, typ, snap.Sources.Inventory, snap.Sources.Allocations, now); ok {
-				nodes[typ] = append(nodes[typ], node)
+				g.nodes = append(g.nodes, node)
 			}
 		}
 	}
-	type committedCard struct {
-		id, subject, workspace, build, typ, namespace string
-		revision                                      int64
-		cards                                         int
-	}
-	var committed []committedCard
-	rows, err = s.pool.Query(ctx, `SELECT r.id,r.subject_id,r.workspace_id,r.build_id,r.spec_revision,r.gpu_type_id,
-		r.gpu_standard+r.gpu_premium FROM reservations r JOIN workspace_bindings b
-		ON b.workspace_id=r.workspace_id AND b.coder_user_id=r.subject_id
-		AND b.build_id=r.build_id AND b.spec_revision=r.spec_revision
-		WHERE r.state='COMMITTED' AND r.build_id IS NOT NULL`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var c committedCard
-		var id, subject, workspace, build uuid.UUID
-		if err := rows.Scan(&id, &subject, &workspace, &build, &c.revision, &c.typ, &c.cards); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		c.id, c.subject, c.workspace, c.build = id.String(), subject.String(), workspace.String(), build.String()
-		c.namespace = model.NamespaceFor(subject)
-		committed = append(committed, c)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	// A label alone cannot discount an external card. The owner namespace,
-	// training ID and the runtime-attested Pod UID must all match.
-	type task struct {
-		id, owner, pod uuid.UUID
-		typ, node      string
-		cards          int
-	}
-	active := map[string]task{}
-	rows, err = s.pool.Query(ctx, `SELECT id,owner_id,pod_uid,COALESCE(placement->>'gpu_type_id','tesla-t4-16gb'),
-        COALESCE(placement->>'node',''), COALESCE((spec->>'gpu_count')::integer,1)
-        FROM training_jobs WHERE phase='train' AND pod_uid IS NOT NULL`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var t task
-		if err := rows.Scan(&t.id, &t.owner, &t.pod, &t.typ, &t.node, &t.cards); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		active[t.id.String()] = t
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	matched := map[string]int{}
-	for _, n := range snap.Nodes {
-		for _, p := range n.GPUPods {
-			if p.PodUID == "" || p.Node == "" || p.Node != n.Name || p.GPUCards <= 0 {
-				continue
-			}
-			if p.TrainingID != "" {
-				t, ok := active[p.TrainingID]
-				if ok && p.PodUID == t.pod.String() && p.GPUCards == int64(t.cards) && (t.node == "" || t.node == n.Name) && p.Namespace == model.NamespaceFor(t.owner) && p.WorkspaceID == "" && countedNode[t.typ][n.Name] {
-					external[t.typ] -= t.cards
-					for i, node := range nodes[t.typ] {
-						if node.Name == n.Name {
-							nodes[t.typ][i].Observed = append(node.Observed, t.id)
-						}
-					}
-					delete(active, p.TrainingID)
-				}
-				continue
-			}
-			for _, c := range committed {
-				if !countedNode[c.typ][n.Name] {
-					continue
-				}
-				if p.ReservationID == c.id && p.WorkspaceID == c.workspace && p.BuildID == c.build &&
-					p.SpecRevision == strconv.FormatInt(c.revision, 10) && p.Namespace == c.namespace {
-					matched[c.id] += int(p.GPUCards)
-					break
-				}
-			}
-		}
-	}
-	matchedCards := map[string]int{}
-	for _, c := range committed {
-		m := matched[c.id]
-		if m > c.cards {
-			m = c.cards
-		}
-		matchedCards[c.typ] += m
-	}
-	for typ := range policies {
-		external[typ] -= matchedCards[typ]
-		if external[typ] < 0 {
-			external[typ] = 0
-		}
-	}
-	out := map[string]*model.GPUType{}
-	for typ := range policies {
-		total, present := totals[typ]
-		if unsafe[typ] {
-			present = false
-		}
-		if !present || !verified[typ] {
-			// A fresh snapshot with no matching ready node makes new GPU
-			// admission unavailable; existing holds are preserved.
-			if _, err := s.RefreshGPUTypeObserved(ctx, typ, nil, false, observed, now); err != nil {
-				return nil, err
-			}
-			if _, err := s.pool.Exec(ctx, `UPDATE gpu_types SET node_selectors_verified=false WHERE type_id=$1`, typ); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		t := total
-		ext := external[typ]
-		gt, err := s.refreshGPUType(ctx, typ, &t, true, observed, now, &ext, nodes[typ])
-		if err != nil {
-			return nil, err
-		}
-		if verified[typ] {
-			if _, err := s.pool.Exec(ctx, `UPDATE gpu_types SET node_selectors_verified=true WHERE type_id=$1`, typ); err != nil {
-				return nil, err
-			}
-			gt.NodeSelectorsVerified = true
-		}
-		out[typ] = gt
-	}
-	return out, nil
 }
 
 func canonicalGPUType(modelName string, memory int64) string {

@@ -9,7 +9,7 @@ import { CopyButton } from '../components/CopyButton'
 import { WorkspaceRuntime } from '../components/WorkspaceRuntime'
 import { WorkspaceGpuLease } from '../components/WorkspaceGpuLease'
 import { WorkspaceAction } from '../components/WorkspaceAction'
-import { WorkspaceDeadline, WorkspaceSchedule } from '../components/WorkspaceSchedule'
+import { WorkspaceNotice, WorkspaceSchedule } from '../components/WorkspaceSchedule'
 import { useWorkspaceConnections } from '../hooks/useWorkspaceConnections'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { useAsync } from '../hooks/useAsync'
@@ -167,7 +167,8 @@ function WorkspaceCard({ row, snapshot, open, onToggle, pending, changed, stale 
           href={coderHref} target="_blank" rel="noopener noreferrer"><ArrowUpRight /></a> : null}
       </div>
     </header>
-    {!pending && !stale && snapshot?.autoStopAt && <WorkspaceDeadline key={snapshot.build + snapshot.autoStopAt} row={snapshot}/>}
+    {!pending && !stale && snapshot && (snapshot.autoStopAt || row.gpu_release_suggested) &&
+      <WorkspaceNotice key={snapshot.build + (snapshot.autoStopAt ?? '')} row={snapshot} suggestRelease={row.gpu_release_suggested} />}
     {borrowed && working ? <WorkspaceGpuLease baseCards={row.base_gpu_cards} extraCards={extra}
       extraValidUntil={row.extra_valid_until ?? row.gpu_extra_valid_until ?? null}
       extraState={row.extra_state ?? (row.gpu_scope === 'tier_extra' ? 'active' : null)} coderHref={coderHref} now={now} /> : null}

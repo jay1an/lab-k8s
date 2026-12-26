@@ -25,6 +25,9 @@ func TestR35TwoPureT4NodesTotalFour(t *testing.T) {
 		second[k] = v
 	}
 	second["name"] = "lab-t4-02"
+	// The second physical node has the same model but different device UUIDs.
+	_, secondDevices := r35Good(now, 2)
+	second["gpu_devices"] = secondDevices
 	doc["nodes"] = append(doc["nodes"].([]any), second)
 	raw, err := json.Marshal(doc)
 	if err != nil {

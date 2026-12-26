@@ -155,6 +155,8 @@ export interface components {
                 cpu_millicores: number;
                 memory_bytes: number;
             } | null;
+            /** @description Owner-only courtesy hint for a running build after 20 minutes of low observed usage when releasing its cards could satisfy a queued training job. Never changes the stop time or releases a reservation. */
+            gpu_release_suggested?: boolean;
             template_outdated?: boolean | null;
             /** Format: date-time */
             extra_valid_until?: string | null;

@@ -43,6 +43,7 @@ func (s *Server) StartGPURefresh(ctx context.Context, interval time.Duration) {
 	run := func() {
 		raw, err := s.Resources.Snapshot(ctx)
 		if err != nil {
+			s.Store.DiscardGPUActivity(s.now())
 			s.Logger.Warn("gpu inventory refresh failed", "err", err)
 			return
 		}
@@ -78,6 +79,7 @@ func (s *Server) handleRefreshGPUFromResources(w http.ResponseWriter, r *http.Re
 	}
 	raw, err := s.Resources.Snapshot(r.Context())
 	if err != nil {
+		s.Store.DiscardGPUActivity(s.now())
 		writeErr(w, r, model.NewError(model.CodeUnavailable, "resources snapshot unavailable").WithRetryable())
 		return
 	}

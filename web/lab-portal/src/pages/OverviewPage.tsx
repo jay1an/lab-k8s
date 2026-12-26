@@ -10,7 +10,7 @@ import type { Home, Me, UsageView } from '../api/types'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { quotaRows } from '../components/QuotaGrid'
 import { HomeCard } from '../components/HomeCard'
-import { WorkspaceDeadline } from '../components/WorkspaceSchedule'
+import { WorkspaceNotice } from '../components/WorkspaceSchedule'
 import { WorkspaceAction } from '../components/WorkspaceAction'
 import { WorkspaceShortcuts } from '../components/WorkspaceShortcuts'
 import { safeCoderHref } from '../lib/safeLink'
@@ -113,7 +113,8 @@ function Work() {
                 changed={id => { setFocus(id); list.changed(id) }} coderHref={safeCoderHref(row.coder_url, policy)} />}
               <Link to={to} className="desk-detail" aria-label={row.name + ' 工作区详情'}><ChevronRight /></Link>
             </div>
-            {!pending && snapshot?.autoStopAt && <WorkspaceDeadline key={snapshot.build + snapshot.autoStopAt} row={snapshot}/>}
+            {!pending && snapshot && (snapshot.autoStopAt || row.gpu_release_suggested) &&
+              <WorkspaceNotice key={snapshot.build + (snapshot.autoStopAt ?? '')} row={snapshot} suggestRelease={row.gpu_release_suggested} />}
             {ready && !pending && <WorkspaceShortcuts key={[row.owner_id, row.id, snapshot?.build].join('/')} row={row} to={to} />}
           </article>
         })}

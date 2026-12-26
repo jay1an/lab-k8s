@@ -28,7 +28,8 @@ var ErrConflict = errors.New("conflict")
 
 // PG is the PostgreSQL-backed store.
 type PG struct {
-	pool *pgxpool.Pool
+	pool     *pgxpool.Pool
+	activity gpuActivity
 }
 
 // A read that can be performed on a pool or inside a transaction.

@@ -775,6 +775,10 @@
               }
             }
           },
+          "gpu_release_suggested": {
+            "type": "boolean",
+            "description": "Owner-only courtesy hint for a running build after 20 minutes of low observed usage when releasing its cards could satisfy a queued training job. Never changes the stop time or releases a reservation."
+          },
           "template_outdated": {
             "type": [
               "boolean",
