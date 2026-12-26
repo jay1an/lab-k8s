@@ -37,6 +37,7 @@ type DesiredStateUser struct {
 	UserID             uuid.UUID           `json:"user_id"`
 	ManagedStudent     bool                `json:"managed_student,omitempty"`
 	ManagedTraining    bool                `json:"managed_training,omitempty"`
+	ProjectViewID      string              `json:"project_view_id,omitempty"`
 	CloudMode          string              `json:"student_cloud,omitempty"`
 	Username           string              `json:"username"`
 	Status             model.AccountStatus `json:"status"`
@@ -124,6 +125,8 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			   AND t.status IN ('PENDING','LEASED') ORDER BY t.created_at DESC LIMIT 1), h.requested_bytes), h.namespace, h.claim,
 		       COALESCE(ns.ready, false), EXISTS (SELECT FROM student_enrollments se WHERE se.owner_id=s.coder_user_id),
                t.owner_id IS NOT NULL, COALESCE(t.mode,''),
+               CASE WHEN s.status='active' AND h.status='READY' AND h.initialized AND v.posix_uid=h.uid AND v.volume_name=h.volume_name
+                     AND e.enabled IS NOT TRUE AND p.retirement<>'retiring' THEN v.view_id ELSE '' END,
                CASE WHEN p.owner_id IS NULL OR e.storage_id IS NULL THEN ''
                     WHEN e.phase<>'ready' OR p.observed->>'exchange' IS DISTINCT FROM 'true' THEN 'none'
                     WHEN p.observed->>'projects'='true' THEN 'projects' ELSE 'exchange' END,
@@ -135,6 +138,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		LEFT JOIN namespace_status ns USING (coder_user_id)
 		LEFT JOIN exchange_bindings e ON e.coder_user_id = s.coder_user_id
         LEFT JOIN student_services p ON p.owner_id=s.coder_user_id
+        LEFT JOIN student_project_views v ON v.student_id=p.id AND v.owner_id=s.coder_user_id
         LEFT JOIN student_training_permissions t ON t.owner_id=s.coder_user_id
 		LEFT JOIN home_backup_settings bs ON bs.owner_id = h.coder_user_id
 		ORDER BY s.created_at`)
@@ -164,7 +168,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
 			&homeUID, &homeGID, &homeProject, &homeRegistered,
 			&homeInitialized, &backupEnabled, &backupFrequency, &backendKind, &storageClass, &csiDriver, &requestedBytes, &homeNamespace, &homeClaim,
-			&u.NamespaceReady, &u.ManagedStudent, &u.ManagedTraining, &trainingMode, &u.CloudMode, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
+			&u.NamespaceReady, &u.ManagedStudent, &u.ManagedTraining, &trainingMode, &u.ProjectViewID, &u.CloudMode, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{

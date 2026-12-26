@@ -34,6 +34,9 @@ func (s *PG) SyncStudentExchange(ctx context.Context, in ExchangeAction) (*Servi
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err = lockStudentOwner(ctx, tx, in.ID); err != nil {
+		return nil, err
+	}
 	p, err := in.lock(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -56,7 +59,11 @@ func (s *PG) SyncStudentExchange(ctx context.Context, in ExchangeAction) (*Servi
 	if err != nil {
 		return nil, err
 	}
-	enable := p.Settings.Exchange && active && p.Retirement == ""
+	view, err := readProjectView(ctx, tx, p)
+	if err != nil {
+		return nil, err
+	}
+	enable := view == nil && p.Settings.Exchange && active && p.Retirement == ""
 	if rec == nil {
 		if in.Action == "read" {
 			return nil, nil

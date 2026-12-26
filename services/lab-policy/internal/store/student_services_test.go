@@ -29,7 +29,7 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	actor, owner := uuid.New(), uuid.New()
 	must(st.BootstrapAdmin(ctx, actor, "admin-01"))
 	const teacher = "1234567812345678123456781234567812345678123456781234567812345678"
-	for _, v := range []store.StudentOptions{{Projects: true}, {GPUs: 3}, {GPUs: -1}, {Advisors: []string{teacher, teacher}}, {Advisors: []string{"admin-01"}}} {
+	for _, v := range []store.StudentOptions{{GPUs: 3}, {GPUs: -1}, {Advisors: []string{teacher, teacher}}, {Advisors: []string{"admin-01"}}} {
 		if v.Validate() == nil {
 			t.Fatal("unsafe options accepted", v)
 		}

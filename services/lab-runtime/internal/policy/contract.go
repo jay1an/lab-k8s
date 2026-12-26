@@ -123,6 +123,7 @@ type SSDProjection struct {
 type User struct {
 	ManagedStudent     bool                  `json:"managed_student,omitempty"`
 	ManagedTraining    bool                  `json:"managed_training,omitempty"`
+	ProjectViewID      string                `json:"project_view_id,omitempty"`
 	CloudMode          string                `json:"student_cloud,omitempty"`
 	UserID             string                `json:"user_id"`
 	Username           string                `json:"username"`
@@ -677,6 +678,12 @@ func (s DesiredState) Validate() error {
 			seenExchangeStorage[user.Exchange.StorageID] = true
 			seenExchangeClaims[user.Exchange.Claim] = true
 		}
+		if view := user.ProjectViewID; view != "" {
+			if seenExchangeStorage[view] {
+				return fmt.Errorf("reused DAV binding %s", view)
+			}
+			seenExchangeStorage[view] = true
+		}
 		seen[user.UserID] = true
 	}
 	return nil
@@ -693,6 +700,15 @@ func (u User) Validate() error {
 	if u.CloudMode != "" && (!u.ManagedStudent || u.Exchange == nil ||
 		(u.CloudMode != "none" && u.CloudMode != "exchange" && u.CloudMode != "projects")) {
 		return fmt.Errorf("invalid student Cloud observation")
+	}
+	if view := u.ProjectViewID; view != "" {
+		volume, bound := strings.CutPrefix(u.Home.Volume, "pvc-")
+		if !u.ManagedStudent || u.Status != "active" || !u.Home.Ready || !bound || !id.Valid(volume) ||
+			(u.Exchange != nil && (u.Exchange.Phase != "revoked" || u.Exchange.StorageID == view ||
+				u.Exchange.VolumeHandle == u.Home.Volume)) || (u.CloudMode != "" && u.CloudMode != "none") ||
+			!validDAVID(view) {
+			return fmt.Errorf("project views require an independent, active Home binding")
+		}
 	}
 	if u.ManagedTraining && (!u.ManagedStudent || u.Status != "active" || !u.Home.Ready) {
 		return fmt.Errorf("training entitlement requires a ready enrolled account")
@@ -760,15 +776,22 @@ func (u User) Validate() error {
 
 const ExchangeCapacityBytes int64 = 10 << 30
 
-// ValidateExchangeName checks the frozen storage/claim derivation.
-func ValidateExchangeName(storageID, claim string) error {
+func validDAVID(storageID string) bool {
 	if len(storageID) != 32 {
-		return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
+		return false
 	}
 	for _, c := range storageID {
 		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
+			return false
 		}
+	}
+	return true
+}
+
+// ValidateExchangeName checks the frozen storage/claim derivation.
+func ValidateExchangeName(storageID, claim string) error {
+	if !validDAVID(storageID) {
+		return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
 	}
 	if claim != "exchange-"+storageID {
 		return fmt.Errorf("exchange claim must be exchange-%s", storageID)

@@ -33,15 +33,16 @@ func (s *Server) handleMyStorageAccess(w http.ResponseWriter, r *http.Request, i
 		}
 		if rec.ReadyForUse() {
 			view.ExchangeBytes = store.ExchangeCapacityBytes
-			if s.studentServicesEnabled() {
-				cloud, projects, err := s.Store.StudentCloudAccess(r.Context(), id.SubjectID)
-				if err != nil {
-					writeErr(w, r, err)
-					return
-				}
-				view.CloudExchange, view.Projects = &cloud, &projects
-			}
 		}
+	}
+	if s.studentServicesEnabled() {
+		cloud, projects, err := s.Store.StudentCloudAccess(r.Context(), id.SubjectID)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		cloud = cloud && view.ExchangeBytes > 0
+		view.CloudExchange, view.Projects = &cloud, &projects
 	}
 	writeJSON(w, http.StatusOK, view)
 }

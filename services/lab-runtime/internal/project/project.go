@@ -79,6 +79,9 @@ const (
 	RevisionAnno              = "lab.example/revision"
 	HomeReadyAnno             = "lab.example/home-ready"
 	TrainingAnno              = "lab.example/managed-training"
+	ProjectViewAnno           = "lab.example/project-view-id"
+	ProjectUIDAnno            = "lab.example/project-view-uid"
+	ProjectHandleAnno         = "lab.example/project-view-volume"
 	CloudModeAnno             = "lab.example/managed-cloud"
 	GeneratedAtAnno           = "lab.example/generated-at"
 	ExchangeEnabledAnno       = "lab.example/exchange-enabled"
@@ -123,7 +126,12 @@ func UserObjects(state *desired.State, user desired.User) []Object {
 	}
 	if user.ManagedStudent {
 		annotations[TrainingAnno] = strconv.FormatBool(user.Quota.Training && user.Status == desired.StatusActive)
-		if user.CloudMode != "" {
+		if user.ProjectViewID != "" {
+			annotations[ProjectViewAnno] = user.ProjectViewID
+			annotations[ProjectUIDAnno] = strconv.FormatInt(user.Home.UID, 10)
+			annotations[ProjectHandleAnno] = user.Home.Volume
+			annotations[CloudModeAnno] = "projects-only"
+		} else if user.CloudMode != "" {
 			annotations[CloudModeAnno] = user.CloudMode
 		}
 	}
@@ -328,14 +336,15 @@ func quotaObject(user desired.User) Object {
 				graceDisk = 1 << 20
 			}
 		}
-		if user.Exchange != nil {
+		hasDAV := user.Exchange != nil || user.ProjectViewID != ""
+		if hasDAV {
 			// One independent single-replica DAV Pod per owner. It is counted
 			// once even when the owner has several workspaces; the workspace
 			// container's own ephemeral request/limit are included in the
 			// ceiling so adding DAV cannot block the existing workload.
 			pods++
 			reqCPU += 100
-			if user.Exchange.Phase == "ready" {
+			if user.ProjectViewID != "" || user.Exchange.Phase == "ready" {
 				limCPU += DAVBurstMilliCPU
 			} else {
 				limCPU += 250
@@ -396,9 +405,9 @@ func quotaObject(user desired.User) Object {
 			hard["persistentvolumeclaims"] = "0"
 			hard["requests.storage"] = "0"
 		}
-		if q.Training && user.Exchange == nil {
+		if q.Training && !hasDAV {
 			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes + (128 << 20) + graceDisk)
-		} else if q.ScratchBytes > 0 && user.Exchange == nil {
+		} else if q.ScratchBytes > 0 && !hasDAV {
 			hard["requests.ephemeral-storage"] = bytesQuantity(q.ScratchBytes + graceDisk)
 		}
 	}

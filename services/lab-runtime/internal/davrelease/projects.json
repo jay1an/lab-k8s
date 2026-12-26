@@ -1,0 +1,227 @@
+{
+  "source": "d03b6bb0917d93c0802135eb3ceae0bb040c5bc4",
+  "digest": "15d8fd23d8d86ba1266dd49f1ab351898e5a2ef399355067e0cbb6c32a448b53",
+  "packed": "95c4f20b6b338e27dd33a3de58c7026112f450cd7506622dbbe90f4fc3e0e9e8",
+  "pod": {
+    "automountServiceAccountToken": false,
+    "enableServiceLinks": false,
+    "securityContext": {
+      "runAsNonRoot": true,
+      "runAsUser": "@UID@",
+      "runAsGroup": "@UID@",
+      "fsGroup": "@UID@",
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    },
+    "nodeSelector": {
+      "lab.example/role": "compute"
+    },
+    "dnsPolicy": "ClusterFirst",
+    "restartPolicy": "Always",
+    "schedulerName": "default-scheduler",
+    "terminationGracePeriodSeconds": 5,
+    "initContainers": [
+      {
+        "name": "install-release",
+        "image": "lab.local/cpu-dev@sha256:2bfaec204cfe83e0b8bf8bdb451a0ebbb8660c93221189bc4535d3959421db76",
+        "imagePullPolicy": "Never",
+        "command": [
+          "/bin/sh",
+          "-ec",
+          "set -eu\numask 077\ncat /parts/chunk-* > /out/app.gz\nprintf '%s  %s\\n' \"$1\" /out/app.gz | sha256sum -c -\ngzip -dc /out/app.gz > /out/app\nrm /out/app.gz\nprintf '%s  %s\\n' \"$2\" /out/app | sha256sum -c -\nchmod 500 /out/app\n",
+          "install",
+          "95c4f20b6b338e27dd33a3de58c7026112f450cd7506622dbbe90f4fc3e0e9e8",
+          "15d8fd23d8d86ba1266dd49f1ab351898e5a2ef399355067e0cbb6c32a448b53"
+        ],
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+        },
+        "resources": {
+          "requests": {
+            "cpu": "100m",
+            "memory": "128Mi",
+            "ephemeral-storage": "64Mi"
+          },
+          "limits": {
+            "cpu": "1",
+            "memory": "256Mi",
+            "ephemeral-storage": "128Mi"
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "release-parts",
+            "mountPath": "/parts",
+            "readOnly": true
+          },
+          {
+            "name": "release-bin",
+            "mountPath": "/out"
+          }
+        ]
+      }
+    ],
+    "containers": [
+      {
+        "name": "dav",
+        "image": "lab.local/lab-exchange-dav@sha256:5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed",
+        "imagePullPolicy": "IfNotPresent",
+        "command": [
+          "/opt/lab-release/app"
+        ],
+        "args": [
+          "--listen=:8443",
+          "--projects-only",
+          "--data-dir=",
+          "--auth-file=/run/exchange/auth/auth.json",
+          "--tls-cert=/run/exchange/tls/tls.crt",
+          "--tls-key=/run/exchange/tls/tls.key",
+          "--expected-uid=@UID@",
+          "--home-source=@HANDLE@"
+        ],
+        "ports": [
+          {
+            "name": "https",
+            "containerPort": 8443,
+            "protocol": "TCP"
+          }
+        ],
+        "resources": {
+          "requests": {
+            "cpu": "100m",
+            "memory": "128Mi",
+            "ephemeral-storage": "64Mi"
+          },
+          "limits": {
+            "cpu": "1",
+            "memory": "256Mi",
+            "ephemeral-storage": "128Mi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+        },
+        "terminationMessagePath": "/dev/termination-log",
+        "terminationMessagePolicy": "File",
+        "livenessProbe": {
+          "httpGet": {
+            "scheme": "HTTPS",
+            "path": "/livez",
+            "port": 8443
+          },
+          "periodSeconds": 20,
+          "timeoutSeconds": 2,
+          "failureThreshold": 3,
+          "successThreshold": 1
+        },
+        "readinessProbe": {
+          "httpGet": {
+            "scheme": "HTTPS",
+            "path": "/readyz",
+            "port": 8443
+          },
+          "periodSeconds": 10,
+          "timeoutSeconds": 2,
+          "failureThreshold": 3,
+          "successThreshold": 1
+        },
+        "volumeMounts": [
+          {
+            "name": "auth",
+            "mountPath": "/run/exchange/auth",
+            "readOnly": true
+          },
+          {
+            "name": "tls",
+            "mountPath": "/run/exchange/tls",
+            "readOnly": true
+          },
+          {
+            "name": "release-bin",
+            "mountPath": "/opt/lab-release",
+            "readOnly": true
+          },
+          {
+            "name": "personal",
+            "mountPath": "/personal"
+          }
+        ]
+      }
+    ],
+    "volumes": [
+      {
+        "name": "auth",
+        "secret": {
+          "secretName": "exchange-dav-auth-@SID@",
+          "defaultMode": 420
+        }
+      },
+      {
+        "name": "tls",
+        "secret": {
+          "secretName": "exchange-dav-tls-@SID@",
+          "defaultMode": 420
+        }
+      },
+      {
+        "name": "release-parts",
+        "projected": {
+          "defaultMode": 292,
+          "sources": [
+            {
+              "configMap": {
+                "name": "dav-95c4f20b6b338e-00"
+              }
+            },
+            {
+              "configMap": {
+                "name": "dav-95c4f20b6b338e-01"
+              }
+            },
+            {
+              "configMap": {
+                "name": "dav-95c4f20b6b338e-02"
+              }
+            },
+            {
+              "configMap": {
+                "name": "dav-95c4f20b6b338e-03"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "release-bin",
+        "emptyDir": {
+          "sizeLimit": "24Mi"
+        }
+      },
+      {
+        "name": "personal",
+        "persistentVolumeClaim": {
+          "claimName": "@CLAIM@"
+        }
+      }
+    ]
+  }
+}

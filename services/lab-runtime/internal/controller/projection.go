@@ -54,6 +54,7 @@ func desiredUser(user policy.User) desired.User {
 	q := user.Quota
 	return desired.User{
 		ManagedStudent: user.ManagedStudent,
+		ProjectViewID:  user.ProjectViewID,
 		CloudMode:      user.CloudMode,
 		UserID:         user.UserID,
 		Username:       user.Username,

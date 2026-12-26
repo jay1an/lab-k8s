@@ -67,6 +67,7 @@ type Coder struct {
 type User struct {
 	// Only the authenticated Policy client may attach an enrollment.
 	ManagedStudent bool      `json:"-"`
+	ProjectViewID  string    `json:"-"`
 	CloudMode      string    `json:"-"`
 	UserID         string    `json:"user_id"`
 	Username       string    `json:"username"`

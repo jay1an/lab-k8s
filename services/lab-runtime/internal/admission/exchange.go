@@ -28,6 +28,9 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 		return h.deny(resp, decision.CodeAccessDenied, "exchange DAV publisher identity is not configured independently")
 	}
 	storageID := w.PodLabels[project.StorageIDLabel]
+	if info.ProjectViewID != "" {
+		return h.reviewProjectDAV(ctx, req, resp, w, info, caller)
+	}
 	if !exchangeIDPattern.MatchString(storageID) || storageID != info.ExchangeStorageID {
 		return h.deny(resp, decision.CodeAccessDenied, "DAV storage-id label does not match the current namespace binding")
 	}

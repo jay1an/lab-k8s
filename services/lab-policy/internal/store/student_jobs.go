@@ -15,14 +15,15 @@ import (
 // replies, including replies for a previous revision of the same user.
 type ServiceJob struct {
 	StudentServices
-	Lease       uuid.UUID `json:"lease"`
-	DirectoryID uuid.UUID `json:"idp_id"`
-	Actor       uuid.UUID `json:"actor"`
-	HomeReady   bool      `json:"home_ready"`
-	UID         int       `json:"uid"`
-	Volume      string    `json:"volume"`
-	Active      bool      `json:"active"`
-	Enrolled    bool      `json:"enrolled"`
+	ProjectView *ProjectView `json:"project_view,omitempty"`
+	Lease       uuid.UUID    `json:"lease"`
+	DirectoryID uuid.UUID    `json:"idp_id"`
+	Actor       uuid.UUID    `json:"actor"`
+	HomeReady   bool         `json:"home_ready"`
+	UID         int          `json:"uid"`
+	Volume      string       `json:"volume"`
+	Active      bool         `json:"active"`
+	Enrolled    bool         `json:"enrolled"`
 }
 
 func (s *PG) ClaimStudent(ctx context.Context, id *uuid.UUID, pilot string) (*ServiceJob, error) {
@@ -51,6 +52,9 @@ func (s *PG) ClaimStudent(ctx context.Context, id *uuid.UUID, pilot string) (*Se
 		return nil, err
 	}
 	if j.Owner != nil {
+		if j.ProjectView, err = readProjectView(ctx, tx, p); err != nil {
+			return nil, err
+		}
 		if err = tx.QueryRow(ctx, `SELECT s.status='active',h.status='READY' AND h.initialized AND h.uid=h.gid
             AND h.backend_kind='longhorn' AND h.volume_name<>'' AND COALESCE(ns.ready AND NOT ns.suspended,false),
             COALESCE(h.uid,0),h.volume_name,EXISTS(SELECT FROM student_enrollments WHERE owner_id=$1)
@@ -101,7 +105,7 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 	defer tx.Rollback(ctx)
 	// Same subject-before-settings order as enrollment and administrator edits.
 	if in.Stage == "retiring" || in.Stage == "graduated" {
-		if _, err = tx.Exec(ctx, `SELECT FROM subjects WHERE coder_user_id=(SELECT owner_id FROM student_services WHERE id=$1) FOR UPDATE`, in.ID); err != nil {
+		if err = lockStudentOwner(ctx, tx, in.ID); err != nil {
 			return err
 		}
 	}
@@ -111,6 +115,10 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 	}
 	var actor uuid.UUID
 	if err = tx.QueryRow(ctx, `SELECT actor_id FROM student_services WHERE id=$1`, p.ID).Scan(&actor); err != nil {
+		return err
+	}
+	view, err := readProjectView(ctx, tx, p)
+	if err != nil {
 		return err
 	}
 	previous := p.Stage
@@ -123,7 +131,8 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 	}
 	if in.Observed != nil {
 		o := in.Observed
-		if o.Projects && !o.Exchange || (!slices.Equal(o.Advisors, p.Settings.Advisors) && !slices.Equal(o.Advisors, p.Observed.Advisors)) ||
+		if o.Projects && !o.Exchange && view == nil || o.Projects && !p.Settings.Projects && !p.Observed.Projects ||
+			o.Exchange && !p.Settings.Exchange && !p.Observed.Exchange || (!slices.Equal(o.Advisors, p.Settings.Advisors) && !slices.Equal(o.Advisors, p.Observed.Advisors)) ||
 			o.Training && (p.Owner == nil || !p.Settings.HasTraining() && !p.Observed.Training) {
 			return ErrConflict
 		}
@@ -146,7 +155,7 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 		}
 		p.Retirement = "retiring"
 	case "graduated":
-		if p.Retirement != "retiring" || !in.PapersClear || !in.Idle || !in.IdentityClosed || !in.MountsClosed ||
+		if view != nil || p.Retirement != "retiring" || !in.PapersClear || !in.Idle || !in.IdentityClosed || !in.MountsClosed ||
 			!in.DataRetained || p.Busy || p.StorageBusy || in.Issue != "" {
 			return ErrConflict
 		}
@@ -176,6 +185,9 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 			return ErrConflict
 		}
 		if in.Stage == "ready" {
+			if (view != nil) != (p.Settings.Projects && !p.Settings.Exchange) {
+				return ErrConflict
+			}
 			if p.Observed.Exchange != p.Settings.Exchange || p.Observed.Projects != p.Settings.Projects ||
 				!slices.Equal(p.Observed.Advisors, p.Settings.Advisors) || p.Observed.Training != p.Settings.HasTraining() ||
 				p.Settings.NeedsDisk() && p.Owner == nil {

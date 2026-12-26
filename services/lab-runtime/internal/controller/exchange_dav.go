@@ -67,7 +67,20 @@ func (c *Controller) trustedDAVObjects(namespaces map[string]policy.User, deploy
 	return trusted
 }
 
+func davIdentity(user policy.User) (string, string) {
+	if user.ProjectViewID != "" {
+		return user.ProjectViewID, "1"
+	}
+	if user.Exchange != nil {
+		return user.Exchange.StorageID, strconv.FormatInt(user.Exchange.Generation, 10)
+	}
+	return "", ""
+}
+
 func davBindingReady(user policy.User, image string) bool {
+	if user.ProjectViewID != "" {
+		return image != "" && user.Validate() == nil
+	}
 	ex := user.Exchange
 	if image == "" || ex == nil || ex.Phase != "ready" || ex.Generation < 1 || ex.StorageID == "" ||
 		ex.Claim != "exchange-"+ex.StorageID || ex.PosixUID < 1000 {
@@ -110,27 +123,27 @@ func davObjectKey(kind, namespace string, obj map[string]any) string {
 }
 
 func davLabelsValid(labels map[string]any, user policy.User) bool {
-	ex := user.Exchange
+	sid, generation := davIdentity(user)
 	return stringValue(labels[project.DAVAppLabel]) == project.DAVAppValue &&
-		stringValue(labels[project.StorageIDLabel]) == ex.StorageID &&
-		stringValue(labels[project.ExchangeGenerationLabel]) == strconv.FormatInt(ex.Generation, 10)
+		stringValue(labels[project.StorageIDLabel]) == sid &&
+		stringValue(labels[project.ExchangeGenerationLabel]) == generation
 }
 
 func davDeploymentValid(dep map[string]any, user policy.User, image string) bool {
 	meta := nestedMap(dep, "metadata")
 	spec := nestedMap(dep, "spec")
-	ex := user.Exchange
+	sid, generation := davIdentity(user)
 	if stringValue(meta["namespace"]) != user.Namespace || stringValue(meta["uid"]) == "" ||
-		stringValue(meta["name"]) != "exchange-dav-"+ex.StorageID {
+		stringValue(meta["name"]) != "exchange-dav-"+sid {
 		return false
 	}
 	labels := davMap(meta["labels"])
 	if stringValue(labels[project.DAVAppLabel]) != project.DAVAppValue ||
-		stringValue(labels[project.StorageIDLabel]) != ex.StorageID {
+		stringValue(labels[project.StorageIDLabel]) != sid {
 		return false
 	}
-	if generation := stringValue(davMap(meta["annotations"])[project.ExchangeGenerationLabel]); generation != "" &&
-		generation != strconv.FormatInt(ex.Generation, 10) {
+	if label := stringValue(davMap(meta["annotations"])[project.ExchangeGenerationLabel]); label != "" &&
+		label != generation {
 		return false
 	}
 	if replicas, ok := numberValue(spec["replicas"]); ok && replicas != 1 {
@@ -153,8 +166,9 @@ func davReplicaSetValid(rs map[string]any, user policy.User, image string) bool 
 		return false
 	}
 	labels := davMap(meta["labels"])
+	sid, _ := davIdentity(user)
 	if stringValue(labels[project.DAVAppLabel]) != project.DAVAppValue ||
-		stringValue(labels[project.StorageIDLabel]) != user.Exchange.StorageID {
+		stringValue(labels[project.StorageIDLabel]) != sid {
 		return false
 	}
 	spec := nestedMap(rs, "spec")
@@ -191,6 +205,13 @@ func davPodValid(pod map[string]any, user policy.User, image string) bool {
 func davPodSpecValid(spec map[string]any, user policy.User, image string, allowScheduledNode bool) bool {
 	ex := user.Exchange
 	home := user.Home
+	if user.ProjectViewID != "" {
+		if !davBindingReady(user, image) {
+			return false
+		}
+		binding := davrelease.Projects{ID: user.ProjectViewID, UID: *home.UID, Claim: home.Claim, Handle: home.Volume}
+		return binding.Match(spec, image, allowScheduledNode, allowScheduledNode)
+	}
 	spec, handle, err := davrelease.Base(spec, home.Claim)
 	if err != nil {
 		return false

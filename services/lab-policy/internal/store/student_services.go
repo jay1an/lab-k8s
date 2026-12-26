@@ -46,7 +46,7 @@ func (opt StudentOptions) Validate() error {
 	if opt.Training != "" && (opt.GPUs != 0 || (opt.Training != "single" && opt.Training != "approval")) {
 		return ErrStudentOptions
 	}
-	if opt.GPUs < 0 || opt.GPUs > 2 || opt.Projects && !opt.Exchange || len(opt.Advisors) > 8 {
+	if opt.GPUs < 0 || opt.GPUs > 2 || len(opt.Advisors) > 8 {
 		return ErrStudentOptions
 	}
 	for i, key := range opt.Advisors {
@@ -201,14 +201,26 @@ func studentClosing(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) 
 
 // StudentCloudAccess exposes only observed, currently desired Cloud links.
 func (s *PG) StudentCloudAccess(ctx context.Context, id uuid.UUID) (exchange, projects bool, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT active AND requested AND mounted,active AND requested AND mounted AND projects
-        FROM (SELECT p.retirement='' AS active,COALESCE(p.settings->>'exchange','false')='true' AS requested,
-        COALESCE(p.observed->>'exchange','false')='true' AS mounted,
-        COALESCE(p.observed->>'projects','false')='true' AND COALESCE(p.settings->>'projects','false')='true' AS projects
-        FROM student_services p WHERE p.owner_id=$1) AS access`, id).Scan(&exchange, &projects)
-	// The R76 pilot owners have a verified exchange before directory adoption.
+	err = s.pool.QueryRow(ctx, `SELECT active AND mounted,active AND projects AND
+        (CASE WHEN wants_exchange THEN mounted ELSE personal END)
+        FROM (SELECT p.retirement='' AND s.status='active' AND h.status='READY' AND h.initialized AS active,
+        p.settings->'exchange'='true'::jsonb AS wants_exchange,
+        (p.settings->'exchange'='true'::jsonb AND p.observed->>'exchange' IS NOT DISTINCT FROM 'true'
+            AND e.enabled IS TRUE AND e.phase='ready') AS mounted,
+        (p.settings->'projects'='true'::jsonb AND p.observed->>'projects' IS NOT DISTINCT FROM 'true') AS projects,
+        v.view_id IS NOT NULL AND v.volume_name=h.volume_name AND v.posix_uid=h.uid AND e.enabled IS NOT TRUE AS personal
+        FROM student_services p JOIN subjects s ON s.coder_user_id=p.owner_id JOIN homes h ON h.coder_user_id=p.owner_id
+        LEFT JOIN exchange_bindings e ON e.coder_user_id=p.owner_id
+        LEFT JOIN student_project_views v ON v.student_id=p.id AND v.owner_id=p.owner_id WHERE p.owner_id=$1) AS access`, id).Scan(&exchange, &projects)
+	// R76 pilots predate managed accounts. Only a verified ready exchange
+	// may imply both links for those identities.
 	if errors.Is(err, pgx.ErrNoRows) {
-		return true, true, nil
+		rec, err := s.GetExchangeRecord(ctx, id)
+		if err != nil {
+			return false, false, err
+		}
+		ready := rec.ReadyForUse()
+		return ready, ready, nil
 	}
 	return
 }

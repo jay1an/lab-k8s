@@ -104,6 +104,9 @@ type namespaceInfo struct {
 	HomeReady            bool
 	ScratchClass         string
 	Suspended            bool
+	ProjectViewID        string
+	ProjectHandle        string
+	ProjectUID           int64
 	ExchangeStorageID    string
 	ExchangeClaim        string
 	ExchangePhase        string
@@ -887,6 +890,7 @@ func (h *Handler) namespaceInfo(ctx context.Context, namespace string) (namespac
 		annotations := stringMap(mapOf(obj, "metadata")["annotations"])
 		generation, _ := strconv.ParseInt(annotations[project.ExchangeGenerationAnno], 10, 64)
 		exchangeUID, _ := strconv.ParseInt(annotations[project.ExchangeUIDAnno], 10, 64)
+		projectUID, _ := strconv.ParseInt(annotations[project.ProjectUIDAnno], 10, 64)
 		entry.info = namespaceInfo{
 			Owner:                owner,
 			Tier:                 labels[project.OwnerTierLabel],
@@ -895,6 +899,9 @@ func (h *Handler) namespaceInfo(ctx context.Context, namespace string) (namespac
 			ManagedTraining:      annotations[project.TrainingAnno] == "true",
 			ScratchClass:         annotations[project.ScratchClassAnno],
 			Suspended:            labels[project.SuspendedLabel] == "true",
+			ProjectViewID:        annotations[project.ProjectViewAnno],
+			ProjectHandle:        annotations[project.ProjectHandleAnno],
+			ProjectUID:           projectUID,
 			ExchangeStorageID:    annotations[project.ExchangeStorageAnno],
 			ExchangeClaim:        annotations[project.ExchangeClaimAnno],
 			ExchangePhase:        annotations[project.ExchangePhaseAnno],

@@ -139,6 +139,7 @@ func (s *Server) registerStudentSync(m *http.ServeMux) {
 	const base = "POST /internal/v1/student-services/"
 	m.HandleFunc(base+"claim", s.service("student-sync")(s.claimStudent))
 	m.HandleFunc(base+"report", s.service("student-sync")(s.reportStudent))
+	m.HandleFunc(base+"projects", s.service("student-sync")(s.syncStudentProjects))
 	m.HandleFunc(base+"exchange", s.service("student-sync")(s.syncStudentExchange))
 }
 
@@ -180,4 +181,13 @@ func (s *Server) syncStudentExchange(w http.ResponseWriter, r *http.Request, _ *
 	}
 	rec, err := s.Store.SyncStudentExchange(r.Context(), in)
 	serviceResponse(w, r, map[string]any{"binding": rec}, err)
+}
+
+func (s *Server) syncStudentProjects(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
+	var in store.ProjectAction
+	if !readAdminObject(w, r, &in) {
+		return
+	}
+	view, err := s.Store.SyncStudentProjects(r.Context(), in)
+	serviceResponse(w, r, map[string]any{"view": view}, err)
 }

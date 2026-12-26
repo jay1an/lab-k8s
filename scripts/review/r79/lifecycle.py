@@ -75,7 +75,7 @@ def run():
                 dict(gpus=3),
                 dict(training="single"),
                 dict(gpus=0, training="invalid"),
-                dict(exchange=False),
+                dict(gpus=-1),
                 dict(advisors=['0' * 64]),
                 dict(advisors=[advisor['key']] * 2),
             ):
