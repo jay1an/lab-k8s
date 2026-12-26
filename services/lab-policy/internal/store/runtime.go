@@ -350,27 +350,6 @@ func (s *PG) LiveReservationFor(ctx context.Context, ws uuid.UUID) (*model.Reser
 	return s.GetReservation(ctx, id)
 }
 
-// NamespaceReady reports whether W3 projected this user namespace.
-func (s *PG) NamespaceReady(ctx context.Context, id uuid.UUID) (bool, error) {
-	var ready bool
-	err := s.pool.QueryRow(ctx, `SELECT ready FROM namespace_status WHERE coder_user_id=$1`, id).Scan(&ready)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	return ready, err
-}
-
-// UpsertNamespaceStatus records the W3 projection result.
-func (s *PG) UpsertNamespaceStatus(ctx context.Context, st model.NamespaceStatusRow, now time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO namespace_status
-		(coder_user_id, namespace, ready, suspended, applied, revision, message, reported_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-		ON CONFLICT (coder_user_id) DO UPDATE SET namespace=$2, ready=$3, suspended=$4,
-			applied=$5, revision=GREATEST(namespace_status.revision, $6), message=$7, reported_at=$8`,
-		st.CoderUserID, st.Namespace, st.Ready, st.Suspended, st.Applied, st.Revision, st.Message, now)
-	return err
-}
-
 // grantCovers reports whether any grant authorises this request for the
 // subject, pool and workspace. Uses are checked by the caller's state.
 func grantCovers(grants []model.Grant, subject uuid.UUID, pool model.PoolID, ws uuid.UUID, req model.Spec, now time.Time) bool {

@@ -112,20 +112,12 @@ func (s *Server) handleNamespaceStatus(w http.ResponseWriter, r *http.Request, _
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	accepted, rejected := 0, 0
-	for _, st := range body.Statuses {
-		if st.CoderUserID == uuid.Nil || st.Namespace != model.NamespaceFor(st.CoderUserID) {
-			rejected++
-			continue
-		}
-		if err := s.Store.UpsertNamespaceStatus(r.Context(), st, s.now()); err != nil {
-			returnErr := err
-			writeErr(w, r, returnErr)
-			return
-		}
-		accepted++
+	accepted, err := s.Store.RecordNamespaceStatuses(r.Context(), body.Statuses, s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": accepted, "rejected": rejected})
+	writeJSON(w, http.StatusAccepted, map[string]int{"accepted": accepted, "rejected": len(body.Statuses) - accepted})
 }
 
 func (s *Server) handleObservations(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
