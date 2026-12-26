@@ -1,6 +1,7 @@
 """Test the release budget with server-side table output, never real credentials."""
 
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -72,6 +73,9 @@ class Network(unittest.TestCase):
         self.now = datetime.now(timezone.utc)
         self.rows = [
             '',
+            'tigera-operator-ef12-test',
+            (self.now - timedelta(minutes=5)).isoformat(),
+            '512Mi',
             'tigera-operator',
             'true',
             '1',
@@ -96,7 +100,7 @@ class Network(unittest.TestCase):
         self.kube.get.return_value = {'items': self.components}
 
     def test_stale_green_conditions_do_not_hide_an_operator_outage(self):
-        self.rows[2] = 'false'
+        self.rows[5] = 'false'
         operator, calico, cache = network.health(self.kube)
         self.assertEqual((operator.status, calico.status, cache.status), ('fail', 'ok', 'ok'))
         self.assertIn('内存', operator.detail)
@@ -109,6 +113,34 @@ class Network(unittest.TestCase):
         self.assertEqual(next(network.operator(self.kube, self.now)).status, 'warn')
         self.rows[0] = self.now.isoformat()
         self.assertEqual(next(network.operator(self.kube, self.now)).status, 'fail')
+
+    def test_stale_or_previous_process_reading_cannot_hide_memory_pressure(self):
+        pod, start = self.rows[1:3]
+
+        def reading(age, usage, limit='512Mi', *, name=pod, started=start):
+            self.kube.raw.return_value = json.dumps(
+                {
+                    'timestamp': (self.now - timedelta(seconds=age)).isoformat(),
+                    'metadata': {'name': name, 'namespace': 'tigera-operator'},
+                    'containers': [{'name': 'tigera-operator', 'usage': {'memory': usage}}],
+                }
+            )
+            return next(network.memory(self.kube, pod, started, limit, self.now))
+
+        self.assertEqual(reading(16, '495852Ki').status, 'warn')
+        self.assertEqual(reading(16, '495852Ki', '1Gi').status, 'ok')
+        self.assertEqual(reading(19, '314572800').status, 'ok')
+        for sample in (
+            reading(120, '1Mi'),
+            reading(-70, '1Mi'),
+            reading(15, '1Mi', started=(self.now - timedelta(seconds=3)).isoformat()),
+        ):
+            self.assertEqual(sample.status, 'warn')
+            self.assertNotIn('1 MiB', sample.detail)
+        with self.assertRaises(ValueError):
+            reading(1, '100Mi', name='another-controller')
+        with self.assertRaises(ValueError):
+            reading(1, '100Mi', '0')
 
     def test_missing_or_degraded_controller_is_not_healthy(self):
         self.components[0]['status']['conditions'][1]['status'] = 'True'

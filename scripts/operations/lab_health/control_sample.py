@@ -43,6 +43,7 @@ GAUGES = {
     'etcd_server_has_leader',
     'etcd_server_proposals_pending',
     'etcd_mvcc_db_total_size_in_bytes',
+    'etcd_mvcc_db_total_size_in_use_in_bytes',
     'etcd_server_quota_backend_bytes',
 }
 MAX_BYTES = 2 << 20
@@ -97,6 +98,8 @@ def parse(text, *, api):
             raise ValueError('incomplete etcd metrics')
         if gauges['etcd_server_has_leader'] > 1 or not gauges['etcd_server_quota_backend_bytes']:
             raise ValueError('invalid etcd gauge')
+        if gauges['etcd_mvcc_db_total_size_in_use_in_bytes'] > gauges['etcd_mvcc_db_total_size_in_bytes']:
+            raise ValueError('inconsistent etcd size')
         if any(counts[key + BUCKET] > counts[key + '_count'] for key in (WAL, BACKEND)):
             raise ValueError('inconsistent bucket')
     return Snapshot(time.monotonic(), start, counts, gauges)
@@ -170,7 +173,8 @@ def etcd_changes(first, last):
     retries = delta['etcd_server_slow_read_indexes_total']
     changes = delta['etcd_server_leader_changes_seen_total']
     queue = last.gauges['etcd_server_proposals_pending']
-    used = last.gauges['etcd_mvcc_db_total_size_in_bytes']
+    allocated = last.gauges['etcd_mvcc_db_total_size_in_bytes']
+    used = last.gauges['etcd_mvcc_db_total_size_in_use_in_bytes']
     quota = last.gauges['etcd_server_quota_backend_bytes']
     disk, delayed = [], 0
     for name, key in [('日志同步', WAL), ('数据库提交', BACKEND)]:
@@ -192,7 +196,7 @@ def etcd_changes(first, last):
         or not first.gauges['etcd_server_has_leader']
     ):
         status = 'warn'
-    if not leader or used >= quota:
+    if not leader or allocated >= quota:
         status = 'fail'
     return Result(
         'etcd.interval',
@@ -201,7 +205,8 @@ def etcd_changes(first, last):
         f'{seconds:.1f} 秒提交 {committed} 次，失败 {failed} 次，应用慢 {slow} 次，'
         f'读索引慢 {retries} 次，主节点变化 {changes} 次。'
         + '，'.join(disk)
-        + f'。采样结束时{"有" if leader else "无"}主节点，待提交 {queue}，库大小占配额 {used / quota:.1%}',
+        + f'。采样结束时{"有" if leader else "无"}主节点，待提交 {queue}，库大小占配额 {allocated / quota:.1%}'
+        + f'，已分配 {allocated / 1024**2:.1f} MiB，实际使用 {used / 1024**2:.1f} MiB',
     )
 
 

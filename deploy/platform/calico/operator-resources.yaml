@@ -1,0 +1,7 @@
+# Overlay on the existing calico release, always with --reuse-values.
+# Applies only to tigera-operator, never to calico-node or student workloads.
+resources:
+  requests:
+    memory: 384Mi
+  limits:
+    memory: 768Mi

@@ -24,7 +24,7 @@ def api(**codes):
     return '\n'.join(rows)
 
 
-def etcd():
+def etcd(**values):
     data = {key: 1 for key in sample.COUNTERS}
     data.update({key: 0 for key in sample.GAUGES})
     data.update(
@@ -35,11 +35,13 @@ def etcd():
             'etcd_server_has_leader': 1,
             'etcd_server_quota_backend_bytes': '2.0e+09',
             'etcd_mvcc_db_total_size_in_bytes': 300_000_000,
+            'etcd_mvcc_db_total_size_in_use_in_bytes': 140_000_000,
             'etcd_server_proposals_committed_total': 250,
             'etcd_server_proposals_failed_total': 130,
             'etcd_server_slow_apply_total': 90,
         }
     )
+    data.update(values)
     return '\n'.join(f'{key} {val}' for key, val in data.items())
 
 
@@ -58,6 +60,9 @@ class Deltas(unittest.TestCase):
         self.assertEqual(result.status, 'ok')
         self.assertIn('60.2 秒提交 7 次，失败 0 次，应用慢 0 次', result.detail)
         self.assertIn('库大小占配额 15.0%', result.detail)
+        self.assertIn('已分配 286.1 MiB，实际使用 133.5 MiB', result.detail)
+        with self.assertRaisesRegex(ValueError, 'inconsistent'):
+            sample.parse(etcd(etcd_mvcc_db_total_size_in_use_in_bytes=300_000_001), api=False)
 
     def test_gauges_and_buckets_use_different_semantics(self):
         first = sample.parse(etcd(), api=False)

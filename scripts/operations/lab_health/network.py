@@ -1,6 +1,8 @@
 """Tigera may be down even while its last Calico conditions all say Available."""
 
+import json
 import math
+import re
 
 from . import age_seconds, check, observe, Result
 from release_inventory import inspect, MIB, WARN_MIB, LIMIT_MIB
@@ -11,6 +13,9 @@ def operator(kube, now=None):
         'pods',
         [
             '.metadata.deletionTimestamp',
+            '.metadata.name',
+            '.status.containerStatuses[0].state.running.startedAt',
+            '.spec.containers[0].resources.limits.memory',
             '.status.containerStatuses[0].name',
             '.status.containerStatuses[0].ready',
             '.status.containerStatuses[0].restartCount',
@@ -27,7 +32,7 @@ def operator(kube, now=None):
     if len(live) != 1:
         yield Result(key, label, 'fail', '未找到唯一的 Tigera 管理实例')
         return
-    _, name, ready, restarts, reason, last = live[0]
+    _, pod, started, limit, name, ready, restarts, reason, last = live[0]
     previous = '上次触及内存上限' if reason == 'OOMKilled' else '上次退出'
     if name != 'tigera-operator' or ready != 'true':
         suffix = f'，{previous}' if reason == 'OOMKilled' else ''
@@ -45,6 +50,49 @@ def operator(kube, now=None):
         f'Tigera 已就绪，{previous}在近一小时内或时间未知',
         warning=True,
     )
+
+    yield from observe(
+        'network.memory',
+        '网络管理组件内存',
+        lambda: memory(kube, pod, started, limit, now),
+        '核对指标服务、读取权限和容器内存上限',
+    )
+
+
+def memory_bytes(text):
+    value = re.fullmatch(r'([0-9]+)(Ki|Mi|Gi)?', text)
+    if not value:
+        raise ValueError('unsupported memory quantity')
+    return int(value[1]) * {None: 1, 'Ki': 1024, 'Mi': MIB, 'Gi': 1024 * MIB}[value[2]]
+
+
+def memory(kube, pod, started, limit, now=None):
+    key, label = 'network.memory', '网络管理组件内存'
+    if not re.fullmatch('tigera-operator-[a-z0-9-]+', pod):
+        raise ValueError('unexpected network controller')
+    metrics = json.loads(kube.raw('/apis/metrics.k8s.io/v1beta1/namespaces/tigera-operator/pods/' + pod))
+    (current,) = metrics['containers']
+    if (
+        metrics['metadata']['name'] != pod
+        or metrics['metadata']['namespace'] != 'tigera-operator'
+        or current['name'] != 'tigera-operator'
+    ):
+        raise ValueError('metrics owner mismatch')
+    # The same Pod name survives a container restart. Do not attribute its
+    # pre-crash reading to the replacement network controller.
+    age, uptime = age_seconds(metrics['timestamp'], now), age_seconds(started, now)
+    if not math.isfinite(uptime) or age > min(90, uptime):
+        yield Result(key, label, 'warn', '等待当前进程的新样本')
+        return
+    upper = memory_bytes(limit)
+    usage = memory_bytes(current['usage']['memory'])
+    if min(upper, usage) <= 0:
+        raise ValueError('invalid memory reading')
+    state = 'warn' if usage * 10 >= upper * 9 else 'ok'
+    detail = f'工作集 {usage / MIB:.0f} MiB，上限 {upper / MIB:g} MiB'
+    if state == 'warn':
+        detail += '，检查发布缓存和近期走势'
+    yield Result(key, label, state, detail)
 
 
 def controllers(kube):
