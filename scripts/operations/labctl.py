@@ -7,9 +7,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lab_health import PORTAL, PORTAL_REVISION
 from lab_health.cluster import cluster
-from lab_health.edge import access
+from lab_health.edge import PORTAL, PORTAL_REVISION, access
 from lab_health.local import local
 from lab_health.report import output
 from lab_health.personal import release as personal_release

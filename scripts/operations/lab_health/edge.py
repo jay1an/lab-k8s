@@ -7,7 +7,11 @@ import socket
 import ssl
 import time
 
-from . import PORTAL, PORTAL_HASH, PORTAL_REVISION, check, observe
+from . import check, observe
+from r71.versions import PORTAL_DIGEST, PORTAL_REVISION, PORTAL_SERIES
+
+PORTAL_HASH = PORTAL_DIGEST.removeprefix('manifest:')
+PORTAL = f'portal-{PORTAL_SERIES}-{PORTAL_HASH[:12]}'
 
 CODER = 'coder.lab.apple1ab.site'
 CLOUD = 'cloud.lab.apple1ab.site'

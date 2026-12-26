@@ -9,7 +9,8 @@ from r71 import readiness
 from r77 import mounts
 from r79 import student_access
 from r71.versions import CATALOG, CURRENT, CURRENT_STEP, ENROLL, FLAG, HARDWARE, MANAGED, WEB
-from . import PORTAL, Result, age_seconds, check, observe
+from . import Result, age_seconds, check, observe
+from .edge import PORTAL
 from .storage import receipt_check, storage
 from .students import delivery
 from .personal import personal
