@@ -10,11 +10,11 @@ import { usePortal } from './PortalProvider'
 // lines in the shell, a desktop notification, or browser storage.
 type Summary = Pick<TrainingJob, 'id' | 'status' | 'updated_at' | 'created_at'>
 type Progress = { last?: Summary; finished?: Summary }
-type Action = { job: Summary } | 'dismiss' | { forget?: string }
+type Action = { job: Summary } | 'dismiss' | { forget: string | undefined }
 
 function advance(state: Progress, action: Action): Progress {
   if (action === 'dismiss') return { last: state.last }
-  if (!('job' in action)) {
+  if ('forget' in action) {
     return action.forget && action.forget !== state.last?.id ? state : {}
   }
   const { job } = action
@@ -64,14 +64,17 @@ export function TrainingProgress({ enabled, children }: { enabled: boolean; chil
   const desktopAlert = useRef<Notification>()
   const sent = useRef<string>()
   const running = enabled && last && isRunningJob(last) ? last : undefined
-  const observe = useCallback(({ id, created_at, updated_at, status }: Summary) => {
-    if (enabled) dispatch({ job: { id, created_at, updated_at, status } })
-  }, [enabled])
+  const observe = useCallback(
+    ({ id, created_at, updated_at, status }: Summary) => {
+      if (enabled) dispatch({ job: { id, created_at, updated_at, status } })
+    },
+    [enabled],
+  )
   const dismiss = useCallback(() => dispatch('dismiss'), [])
 
   const forget = useCallback((id?: string) => {
     dispatch({ forget: id })
-    subscribe(current => id && current !== id ? current : undefined)
+    subscribe((current) => (id && current !== id ? current : undefined))
     if (!id || sent.current === id) desktopAlert.current?.close()
   }, [])
 
@@ -86,14 +89,15 @@ export function TrainingProgress({ enabled, children }: { enabled: boolean; chil
     // Overview, task list, compose form and the active detail already refresh.
     // Other pages only poll while a task is known to be active.
     const watched = ['/', '/training', '/training/new', '/training/' + id].includes(pathname)
-    let live = true, busy = false
+    let live = true,
+      busy = false
     async function tick() {
       if (busy || (document.hidden ? desktop !== id : watched)) return
       busy = true
       try {
         const result = await api.listTrainingJobs!({ limit: 2 })
         if (!live) return
-        const row = result.items.find(job => job.id === id) ?? await api.getTrainingJob!(id!)
+        const row = result.items.find((job) => job.id === id) ?? (await api.getTrainingJob!(id!))
         if (live && row.id === id) observe(row)
       } catch (error) {
         if (live && lostTrainingAccess(error)) forget(error.status === 404 ? id : undefined)
@@ -121,17 +125,37 @@ export function TrainingProgress({ enabled, children }: { enabled: boolean; chil
         try {
           if (Notification.permission === 'granted') {
             desktopAlert.current?.close()
-            const alert = new Notification('GPU 任务' + trainingStatus[finished.status], { tag: 'lab-task-' + finished.id })
+            const alert = new Notification('GPU 任务' + trainingStatus[finished.status], {
+              tag: 'lab-task-' + finished.id,
+            })
             desktopAlert.current = alert
-            alert.onclick = () => { alert.close(); window.focus(); navigate(path) }
+            alert.onclick = () => {
+              alert.close()
+              window.focus()
+              navigate(path)
+            }
           }
-        } catch { /* Some mobile browsers only support in-page notifications. */ }
+        } catch {
+          /* Some mobile browsers only support in-page notifications. */
+        }
       }
     }
     if (pathname === path) dismiss()
   }, [desktop, dismiss, enabled, finished, navigate, pathname])
 
-  return <Context.Provider value={{ running, finished: enabled ? finished : undefined, desktop, subscribe, observe, dismiss, forget }}>
-    {children}
-  </Context.Provider>
+  return (
+    <Context.Provider
+      value={{
+        running,
+        finished: enabled ? finished : undefined,
+        desktop,
+        subscribe,
+        observe,
+        dismiss,
+        forget,
+      }}
+    >
+      {children}
+    </Context.Provider>
+  )
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { duration, TrainingStatus } from '../components/TrainingStatus'
 import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ResultShortcut } from '../components/TrainingOutput'
@@ -36,15 +36,11 @@ function MatchedText({ text, query, path = false }: { text: string; query: strin
 export function TrainingRow({
   record,
   query,
-  status,
-  duration,
   showOutput,
   remember,
 }: {
   record: TaskMatch
   query: string
-  status: ReactNode
-  duration: string
   showOutput: boolean
   remember: (row: HTMLAnchorElement) => void
 }) {
@@ -69,14 +65,14 @@ export function TrainingRow({
           </span>
         </span>
         <span className="task-state">
-          {status}
+          <TrainingStatus job={job} />
           <small>
             <MatchedText text={hardware} query={query} />
           </small>
         </span>
         <span className="task-stamp">
           <time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time>
-          <span className="task-time">{duration}</span>
+          <span className="task-time">{duration(job)}</span>
         </span>
         <ChevronRight className="task-arrow" aria-hidden="true" />
       </Link>

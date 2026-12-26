@@ -8,6 +8,7 @@ import { isRunningJob, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import App from '../App'
 import { linear as exampleScript } from '../examples'
+import { duration } from '../components/TrainingStatus'
 import { outputHref } from '../components/TrainingOutput'
 import { DEMO_LINK_POLICY } from '../lib/linkPolicy'
 import workspaces from '../fixtures/resources/workspaces-own-synthetic.json'
@@ -500,6 +501,11 @@ describe('任务记录与输出', () => {
   const done = { ...job, status: 'succeeded', finished_at: job.updated_at }
   const older = { ...done, id: 'fc73c711-e6ae-442b-bcee-49e99cfbf56d', status: 'timed_out',
     spec: { ...spec, project: 'previous', args: ['--lr', '1e-4'] } }
+  it('缺少结束时刻的历史任务不会继续累加运行时长', () => {
+    const started_at = '2026-12-21T08:20:30Z'
+    expect(duration({ ...job, started_at, status:'failed' })).toBe('—')
+    expect(duration({ ...job, started_at, status:'succeeded', finished_at:'2026-12-21T08:22:33Z' })).toBe('2 分 3 秒')
+  })
   it('加载更早记录后本地筛选状态和命令，刷新不丢选项', async () => {
     go('')
     const latest = { items: [done], next_cursor: 'later' }

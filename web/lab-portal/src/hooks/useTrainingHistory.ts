@@ -11,13 +11,16 @@ type Page = TrainingHistory & { owner: string; cursors: string[] }
 // of silently skipping the gap between the new and old results.
 function merge(owner: string, previous: Page | undefined, page: TrainingHistory, cursor?: string): Page {
   if (previous?.owner === owner) {
-    const ids = new Set(page.items.map(j => j.id))
-    if (cursor) return {
-      owner, cursors: [...previous.cursors, cursor], next_cursor: page.next_cursor,
-      items: [...previous.items.filter(j => !ids.has(j.id)), ...page.items],
-    }
-    if (previous.cursors.length && page.next_cursor && previous.items.some(j => ids.has(j.id))) {
-      const items = [...page.items, ...previous.items.filter(j => !ids.has(j.id))]
+    const ids = new Set(page.items.map((j) => j.id))
+    if (cursor)
+      return {
+        owner,
+        cursors: [...previous.cursors, cursor],
+        next_cursor: page.next_cursor,
+        items: [...previous.items.filter((j) => !ids.has(j.id)), ...page.items],
+      }
+    if (previous.cursors.length && page.next_cursor && previous.items.some((j) => ids.has(j.id))) {
+      const items = [...page.items, ...previous.items.filter((j) => !ids.has(j.id))]
       return { ...previous, items }
     }
   }
@@ -35,36 +38,41 @@ export function useTrainingHistory(enabled: boolean) {
   const busy = useRef(false)
   const data = owner && page?.owner === owner ? page : null
 
-  const load = useCallback(async (earlier?: Page) => {
-    const cursor = earlier?.next_cursor ?? undefined
-    if (!owner || !api.listTrainingJobs || busy.current) return
-    busy.current = true
-    const current = ++generation.current
-    setLoading(true)
-    setMore(!!cursor)
-    try {
-      const result = await api.listTrainingJobs({ limit: historyPageSize, ...(cursor ? { cursor } : {}) })
-      if (current !== generation.current) return
-      const next = result.next_cursor
-      if (next && (next === cursor || earlier?.cursors.includes(next))) {
-        throw new Error('无法读取更早的任务')
+  const load = useCallback(
+    async (earlier?: Page) => {
+      const cursor = earlier?.next_cursor ?? undefined
+      if (!owner || !api.listTrainingJobs || busy.current) return
+      busy.current = true
+      const current = ++generation.current
+      setLoading(true)
+      setMore(!!cursor)
+      try {
+        const result = await api.listTrainingJobs({ limit: historyPageSize, ...(cursor ? { cursor } : {}) })
+        if (current !== generation.current) return
+        const next = result.next_cursor
+        if (next && (next === cursor || earlier?.cursors.includes(next))) {
+          throw new Error('无法读取更早的任务')
+        }
+        setPage((prev) => merge(owner, prev, result, cursor))
+        setError(undefined)
+      } catch (e) {
+        if (current !== generation.current) return
+        if (lostTrainingAccess(e)) setPage(undefined)
+        setError(e)
+      } finally {
+        if (current === generation.current) {
+          busy.current = false
+          setLoading(false)
+          setMore(false)
+        }
       }
-      setPage(prev => merge(owner, prev, result, cursor))
-      setError(undefined)
-    } catch (e) {
-      if (current !== generation.current) return
-      if (lostTrainingAccess(e)) setPage(undefined)
-      setError(e)
-    } finally {
-      if (current === generation.current) {
-        busy.current = false
-        setLoading(false)
-        setMore(false)
-      }
-    }
-  }, [api, owner])
+    },
+    [api, owner],
+  )
 
-  const reload = useCallback(() => { void load() }, [load])
+  const reload = useCallback(() => {
+    void load()
+  }, [load])
   useEffect(() => {
     setPage(undefined)
     setError(undefined)
@@ -85,7 +93,9 @@ export function useTrainingHistory(enabled: boolean) {
   const active = data?.items.some(isRunningJob)
   useEffect(() => {
     if (!enabled) return
-    const tick = () => { if (document.visibilityState === 'visible') reload() }
+    const tick = () => {
+      if (document.visibilityState === 'visible') reload()
+    }
     const timer = window.setInterval(tick, active && !error ? 4000 : 30000)
     document.addEventListener('visibilitychange', tick)
     return () => {
