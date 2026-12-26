@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowUpRight, ChevronLeft, History } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import { isRunningJob, trainingID } from '../api/training'
+import { isRunningJob, trainingID, type TrainingSpec } from '../api/training'
 import { useAsync } from '../hooks/useAsync'
 import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
@@ -18,7 +18,7 @@ import { refreshPortalData } from '../lib/refresh'
 import { poolFor, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
 import { hardwareSelection } from '../lib/trainingHardware'
 import { TrainingHardware } from './TrainingHardware'
-import { formatDateTime } from '../lib/format'
+import { formatDateTime, formatDuration } from '../lib/format'
 import { Alert, ErrorState, Field, Modal, PageHeader } from './ui'
 import { ExampleResources, TrainingExample } from './TrainingExample'
 import { TrainingFiles } from './TrainingFiles'
@@ -48,6 +48,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
   useVisiblePoll(training.retry, training.profiles ? 15_000 : 0, training.pending)
   useEffect(() => { if (training.profiles) training.retry() }, [training.retry, !!training.profiles])
   const unavailable = !exchange && (draft.projectBase === 'exchange' || (draft.inputBase === 'exchange' && !!draft.input.trim()))
+  const [review, setReview] = useState<TrainingSpec | null>(null)
   const [reuse, setReuse] = useState(false)
   const recent = list.error ? [] : list.data?.items.filter(job => !isRunningJob(job)) ?? []
   const active = list.data?.items.find(isRunningJob)
@@ -56,26 +57,33 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
   useVisiblePoll(list.reload, active ? 4000 : 30000, list.loading)
   if (!me) return null
   const username = me.subject.username
-  const { needsGrant, lowQuota, waiting, expires, startBy } = trainingCapacity(me,draft)
+  const { needsGrant, lowQuota, waiting, expires, startBy, approval } = trainingCapacity(me, draft)
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', poolFor(draft.gpu_tier)].some(pool => !me.pools.find(p => p.id === pool)?.open)
   const unsupported = (draft.example && !training.linear ? '示例暂不可用，请切换到自己的项目。' : '') || hardware.unavailable || (/^\s*torchrun(?:\s|$)/.test(draft.command)
     ? '请填写脚本和参数，在训练资源中选择张数和启动方式。' : '')
   const disabled = !!unsupported || unavailable || pending || !!active || !list.data || !!list.error || needsGrant || blocked || closed || lowQuota
+  const confirmed = review && approval && review.training_grant_id === approval.id && !disabled ? approval : null
   function update(patch: Partial<TrainingDraft>) {
     const launcher = hardware.ddp && !patch.example && patch.command ? distributedCommand(patch.command) : undefined
     change(launcher ? { ...patch, ...launcher } : patch)
     setValidation('')
     setError(null)
   }
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault()
     if (lock.current || disabled) return
     let spec
     if (hardware.issue) { setValidation(hardware.issue); return }
     try { spec = trainingSpec({ ...draft, ...hardware.request }, username) }
     catch (e) { setValidation(e instanceof Error ? e.message : '请检查任务参数。'); return }
+    if (approval) setReview({ ...spec, training_grant_id: approval.id })
+    else void send(spec)
+  }
+  async function send(spec: TrainingSpec) {
+    if (lock.current || disabled || spec.training_grant_id !== approval?.id) return
     lock.current = true
+    setReview(null)
     setError(null)
     let key = ''
     try {
@@ -138,7 +146,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
             <Field label="内存（GiB）"><input type="number" min="2" max="32" required value={draft.memory_gib || ''} disabled={pending}
               onChange={e => update({ memory_gib: Number(e.target.value) })} /></Field>
           </div>
-          <Field label="最长运行时间（分钟）" hint={startBy ? '单次训练须在 ' + formatDateTime(startBy) + ' 前调度，排队不计时。' : expires ? '临时授权至 ' + formatDateTime(expires) : '训练结束或达到时限后自动释放显卡。'}>
+          <Field label="最长运行时间（分钟）" hint={expires ? '临时授权至 ' + formatDateTime(expires) : '训练结束或达到时限后自动释放显卡。'}>
             <input type="number" aria-label="最长运行时间（分钟）" value={draft.minutes || ''} min="1" max="1440"
               onChange={e => update({ minutes: Number(e.target.value) })} disabled={pending} required />
           </Field>
@@ -153,6 +161,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
           waiting.length ? <Alert action={<Link to="/workspaces" target="_blank" rel="noopener">管理工作区</Link>}>
             {waiting.join('、')} 额度已占用，提交后将排队等待释放。
           </Alert> : null}
+        {startBy && !disabled && <p className="muted small">须在 {formatDateTime(startBy)} 前开始，排队不扣时长。</p>}
         {validation ? <Alert tone="danger">{validation}</Alert> : null}
         {error && !active ? <ErrorState error={error} compact /> : null}
         <div className="task-submit">
@@ -160,7 +169,10 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
               target="_blank" rel="noopener noreferrer">
               {hardware.count === 1 ? '申请 GPU' : '申请 ' + hardware.count + ' 张 GPU'}<ArrowUpRight />
             </Link>
-            : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : draft.example ? '提交示例任务' : '提交任务'}</button>}
+            : <button className="btn btn-primary" type="submit" disabled={disabled}>
+              {pending ? '提交中…' : approval ? (draft.example ? '用单次授权运行示例' : '用单次授权提交') :
+                draft.example ? '提交示例任务' : '提交任务'}
+            </button>}
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => {
             discard()
             navigate(base)
@@ -168,6 +180,20 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
         </div>
       </section>
     </form>
+    {review && <Modal title="使用这次训练授权？" onClose={() => setReview(null)} footer={
+      <>
+        <button type="button" className="btn btn-secondary" data-initial-focus onClick={() => setReview(null)}>返回编辑</button>
+        {confirmed &&
+          <button type="button" className="btn btn-primary" onClick={() => void send(review)}>确认提交</button>}
+      </>
+    }>
+      {confirmed ? <div className="task-approval-summary">
+        <strong>{review.project_source === 'example' ? '示例训练' : displayProject(review)}</strong>
+        <p>本次使用 {review.gpu_count ?? 1} 张 GPU，最长 {review.minutes} 分钟</p>
+        <p>已批准 {confirmed.spec.max_spec[review.gpu_tier === 'premium' ? 'gpu_premium' : 'gpu_standard']} 张 GPU，最长 {formatDuration(confirmed.run_seconds ?? 0)}</p>
+        <p>分配到显卡后即用掉这次授权，剩余时间不保留。</p>
+      </div> : <p>任务条件已变化，请返回后重新确认。</p>}
+    </Modal>}
     {reuse && !!recent.length && <Modal title="复用任务参数" onClose={() => setReuse(false)} footer={
       <button type="button" className="btn btn-secondary" onClick={() => setReuse(false)}>取消</button>
     }>

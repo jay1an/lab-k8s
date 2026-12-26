@@ -19,7 +19,7 @@ function useCurrentAccess() {
       throw new Error('挂载信息不完整')
     }
     return { access, owner }
-  }, [api, me], owner)
+  }, [api, me], owner, { clearOnError: true })
   useEffect(() => {
     if (!owner || !api.getStorageAccess) return
     const visible = () => {

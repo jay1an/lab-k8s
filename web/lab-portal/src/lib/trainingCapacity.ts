@@ -1,7 +1,7 @@
 import { grantGPUType } from '../api/gpu'
 import type { Grant, Me } from '../api/types'
 import type { TrainingTier, TrainingSpec } from '../api/training'
-import type { TrainingDraft } from './trainingInput'
+import { initialDraft, type TrainingDraft } from './trainingInput'
 
 export const trainingPool = 'gpu-standard'
 export const poolFor = (tier: TrainingTier = 'standard') => tier === 'premium' ? 'gpu-premium' : trainingPool
@@ -42,6 +42,22 @@ export function hasTaskAccess(me: Me, cards: number, tier: TrainingTier, minutes
     me.grants.some(g => trainingGrant(g, me, now, minutes, tier, cards, 1000, 2 ** 31))
 }
 
+// The period for starting an approved job is separate from its execution
+// budget. Fit a blank form to an existing approval before asking for another.
+// Explicit terminal links, reruns and unsent edits never use this default.
+export function newTrainingDraft(me: Me, now = Date.now()): TrainingDraft {
+  if (hasTaskAccess(me, 1, 'standard', initialDraft.minutes, now)) return initialDraft
+  let minutes = 0
+  for (const grant of me.grants) {
+    if (grant.spec.gpu_scope !== 'training' || !canUseTrainingGrant(me, grant, now)) continue
+    const seconds = grant.run_seconds ?? 0
+    if (Number.isFinite(seconds)) minutes = Math.max(minutes, Math.floor(seconds / 60))
+  }
+  const capped = Math.min(initialDraft.minutes, minutes)
+  return capped >= 1 && hasTaskAccess(me, 1, 'standard', capped, now)
+    ? { ...initialDraft, minutes: capped } : initialDraft
+}
+
 export function canUseTrainingGrant(me: Me, grant: Grant, now = Date.now()) {
   if (grant.remaining_cards != null && !(grant.remaining_cards > 0)) return false
   return ['cpu', trainingPool].every(id => me.pools.some(p => p.id === id && p.open)) &&
@@ -63,8 +79,11 @@ export function trainingCapacity(me: Me, draft: TrainingDraft | TrainingSpec, no
   const grants = me.grants.filter(g => trainingGrant(g, me, now, minutes, tier, count, cpu, bytes, draft.gpu_type_id))
   const fixed = grants.find(g => g.spec.gpu_scope === 'tier_extra')
   const legacy = grants.find(g => !['training', 'tier', 'tier_extra'].includes(g.spec.gpu_scope || ''))
-  const job = grants.filter(g => g.spec.gpu_scope === 'training')
-    .sort((a,b) => Date.parse(a.valid_until) - Date.parse(b.valid_until))[0]
+  // Keep a larger approval available for distributed training. A busy
+  // workspace is a queue wait, never a reason to spend a single-use grant.
+  const job = base >= count ? undefined : grants.filter(g => g.spec.gpu_scope === 'training')
+    .sort((a, b) => a.spec.max_spec[key] - b.spec.max_spec[key] ||
+      Date.parse(a.valid_until) - Date.parse(b.valid_until) || a.id.localeCompare(b.id))[0]
   const cpuLimit = limits.cpu_millicores ?? 0
   const memoryLimit = limits.memory_bytes ?? 0
   const needsLegacy = cpu > cpuLimit || bytes > memoryLimit
@@ -79,6 +98,6 @@ export function trainingCapacity(me: Me, draft: TrainingDraft | TrainingSpec, no
   if (used + count > ceiling) waiting.push('GPU')
   const grant = used + count > base || needsLegacy ? addition : undefined
   const single = grant?.spec.gpu_scope === 'training'
-  return { needsGrant, lowQuota, waiting, expires: single ? undefined : grant?.valid_until,
+  return { needsGrant, lowQuota, waiting, approval: single ? grant : undefined, expires: single ? undefined : grant?.valid_until,
     startBy: single ? grant?.valid_until : undefined }
 }

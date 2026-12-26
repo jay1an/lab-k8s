@@ -52,13 +52,13 @@ func (s *PG) TrainingAllowance(ctx context.Context, owner uuid.UUID) (*model.Tra
 
 // Test the full duration at submission (empty ledger) and placement (live
 // ledger). A queue wait cannot spend the execution budget.
-func (e *trainingEnv) trainDecision(spec model.Spec, minutes int, now time.Time, idle bool) engine.Decision {
+func (e *trainingEnv) trainDecision(spec model.Spec, job model.TrainingSpec, now time.Time, idle bool) engine.Decision {
 	pool, _ := model.PoolFor(spec)
 	cards := spec.GPUStandard + spec.GPUPremium
-	seconds := minutes * 60
+	seconds := job.Minutes * 60
 	normal := *e
 	normal.grants = nil
-	direct := e.allowance == nil || minutes <= e.allowance.MaxMinutes
+	direct := e.allowance == nil || job.Minutes <= e.allowance.MaxMinutes
 	var oneTime *model.Grant
 	for i := range e.grants {
 		g := &e.grants[i]
@@ -66,9 +66,8 @@ func (e *trainingEnv) trainDecision(spec model.Spec, minutes int, now time.Time,
 			continue
 		}
 		if g.GPUScope == model.TrainingGrant {
-			if g.StateAt(now) == model.GrantActive && g.RunSeconds >= seconds &&
-				g.MaxSpec.GPUStandard+g.MaxSpec.GPUPremium >= cards &&
-				(oneTime == nil || g.ValidUntil.Before(oneTime.ValidUntil)) {
+			if job.ApprovalID != nil && *job.ApprovalID == g.ID && g.StateAt(now) == model.GrantActive &&
+				g.RunSeconds >= seconds && g.MaxSpec.GPUStandard+g.MaxSpec.GPUPremium >= cards {
 				oneTime = g
 			}
 			continue
@@ -82,7 +81,9 @@ func (e *trainingEnv) trainDecision(spec model.Spec, minutes int, now time.Time,
 	decision := engine.Decision{Err: model.NewError(model.CodeApprovalRequired, "request a training run").WithDetail("reason", "training_approval")}
 	if direct {
 		decision = normal.evaluate(spec, now, idle)
-		if decision.Allow {
+		// Transient pressure cannot turn a regular job into a charge
+		// against a more valuable single-use approval.
+		if decision.Allow || (!idle && oneTime != nil && normal.evaluate(spec, now, true).Allow) {
 			return decision
 		}
 	}

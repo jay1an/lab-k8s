@@ -1,0 +1,167 @@
+// Starter students have training access without an interactive GPU quota.
+// Exercise the actual bundle with synthetic identities and delayed responses.
+const assert = require('node:assert/strict')
+const { launchPreview } = require('./launch.cjs')
+const { fixture, portalPage } = require('./portal.cjs')
+const { gpu, t4 } = require('./training-profile.cjs')
+const [dist, out] = process.argv.slice(2)
+
+function setup() {
+  const me = fixture('me/me-basic')
+  Object.assign(me.subject, { username: 'linxy', display_name: '林晓雨', academic_role: 'student' })
+  me.training_allowance = { standard_cards: 1, max_minutes: 480 }
+  const now = new Date().toISOString()
+  me.home.disk_usage = { used_bytes: 2 ** 31, observed_at: now, status: 'fresh' }
+  const id = crypto.randomUUID()
+  const spec = { project: 'projects/图像识别', script: 'train.py',
+    args: [], gpu_count: 1, launcher: 'python', minutes: 60, cpu: 1, memory_gib: 2,
+    environment: t4.environment, gpu_tier: 'standard' }
+  const job = { id, spec, status: 'succeeded', output: 'LabRuns/' + id, created_at: now, updated_at: now,
+    started_at: now, finished_at: now, exit_code: 0 }
+  const drive = { projects: true, cloud_exchange: true, exchange_bytes: 10 * 2 ** 30, datasets: true, models: true }
+  const values = {
+    '/api/v2/workspaces': { workspaces: [], count: 0 },
+    '/workspaces': { items: [], next_cursor: null },
+    '/workspace-images': { items: [] },
+    '/me': me, '/me/storage-access': drive,
+    '/training/jobs': { items: [job], next_cursor: null },
+    '/training/capabilities': { enabled: true, gpu_type: gpu, gpu_count: 1, max_active: 1, max_minutes: 1440,
+      examples: ['linear'], profiles: [t4], launchers: ['python', 'torchrun'] },
+    '/gpu-types': { items: [], tiers: { standard: { capacity_known: true, total: 4, available: 3 } } },
+    '/me/gpu-authorizations': { items: [], pools: { 'gpu-standard': { base_cards: 0, remaining_cards: 0 } } },
+  }
+  const control = { mode: 'normal' }
+  const release = Promise.withResolvers()
+  async function respond(method, key) {
+    if (method !== 'GET' || !Object.hasOwn(values, key)) return
+    if (key === '/me/storage-access') {
+      if (control.mode === 'offline') return { status: 503, json: { code: 'UNAVAILABLE' } }
+      if (control.mode === 'delay') {
+        await release.promise
+      }
+    }
+    return { json: values[key] }
+  }
+  return { me, job, drive, values, control, release, respond }
+}
+
+async function check(browser, width, scheme) {
+  const data = setup()
+  const { page, open, capture, close } = await portalPage(browser, { dist, out, width, scheme, respond: data.respond })
+  const results = page.getByRole('link', { name: /在网盘查看结果/ })
+  const main = page.getByRole('main')
+  const refresh = () => main.getByRole('button', { name: '刷新', exact: true }).click()
+  try {
+    await open('/')
+    await results.waitFor()
+    const href = new URL(await results.getAttribute('href'))
+    assert.equal(href.origin, 'https://cloud.lab.apple1ab.site')
+    assert.ok(decodeURIComponent(href.searchParams.get('redirectUrl')).includes('/训练结果/' + data.job.id))
+    const text = await main.innerText()
+    assert.match(text, /单次训练\s*1\s*张\s*·\s*8 小时/)
+    assert.match(text, /GPU 工作区\s*需申请/)
+    assert.doesNotMatch(text, /0 张\s*\/\s*0 张/)
+    await capture('starter')
+
+    await main.getByRole('link', { name: '全部任务' }).click()
+    await main.getByRole('region', { name: '最近任务' }).waitFor()
+    await results.waitFor()
+    assert.equal(await results.getAttribute('href'), href.href)
+    await capture('recent')
+
+    data.control.mode = 'offline'
+    await open('/')
+    await main.getByText('已完成', { exact: true }).waitFor()
+    assert.equal(await results.count(), 0)
+    data.control.mode = 'normal'
+    await refresh()
+    await results.waitFor()
+    data.control.mode = 'offline'
+    await refresh()
+    await results.waitFor({ state: 'detached' })
+    data.control.mode = 'delay'
+    const delayed = page.waitForRequest(req => req.url().endsWith('/me/storage-access'))
+    await refresh()
+    await delayed
+    assert.equal(await results.count(), 0)
+    data.drive.projects = false
+    data.control.mode = 'normal'
+    data.release.resolve()
+    await main.getByText('我的实验文件', { exact: true }).waitFor()
+    assert.equal(await results.count(), 0)
+    assert.equal(await main.getByText('我的项目', { exact: true }).count(), 0)
+
+    data.values['/training/jobs'].items = []
+    data.me.training_allowance = { standard_cards: 0, max_minutes: 0 }
+    await open('/')
+    await main.getByRole('link', { name: '申请 GPU', exact: true }).waitFor()
+    await main.getByText('按次申请').waitFor()
+    assert.equal(await main.getByText('试用训练示例').count(), 0)
+    await capture('approval')
+
+    // A training-only grant cannot turn into permission to open a GPU workspace.
+    const grant = {
+      id: crypto.randomUUID(), subject_id: data.me.subject.coder_user_id, state: 'ACTIVE', uses_consumed: 0,
+      valid_from: new Date(Date.now() - 60000).toISOString(),
+      valid_until: new Date(Date.now() + 5 * 60000).toISOString(),
+      spec: { pool: 'gpu-standard', gpu_scope: 'training', max_uses: 1, max_concurrent: 1,
+        max_spec: { gpu_standard: 1, gpu_premium: 0, cpu_millicores: 0, memory_bytes: 0 } },
+      run_seconds: 1800,
+    }
+    data.me.grants = [grant]
+    await refresh()
+    const create = main.getByRole('link', { name: '新建任务', exact: true })
+    await create.waitFor()
+    assert.match(await main.innerText(), /已批训练\s*1\s*张\s*·\s*30 分钟/)
+    await main.getByText(/前开始/).waitFor()
+    await main.getByText('需申请', { exact: true }).waitFor()
+    assert.equal(await main.getByText('试用训练示例').count(), 0)
+    await capture('approved')
+    await create.click()
+    const duration = page.getByLabel('最长运行时间（分钟）', { exact: true })
+    await duration.waitFor()
+    assert.equal(await duration.inputValue(), '30')
+    await main.getByRole('button', { name: '试用示例' }).click()
+    await main.getByRole('button', { name: '用单次授权运行示例' }).click()
+    const review = page.getByRole('dialog', { name: '使用这次训练授权？' })
+    await review.getByRole('button', { name: '确认提交' }).waitFor()
+    assert.match(await review.innerText(), /示例训练.*5 分钟/s)
+    await capture('review-use')
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', { name: '返回我的项目' }).click()
+    assert.equal(await duration.inputValue(), '30')
+    await duration.fill('24')
+    await page.evaluate(() => window.dispatchEvent(new Event('lab-portal:refresh')))
+    await page.waitForLoadState('networkidle')
+    assert.equal(await duration.inputValue(), '24')
+
+    data.me.grants = []
+    delete data.me.training_allowance
+    data.me.usage.limits.gpu_standard = 2
+    data.me.usage.effective.gpu_standard = 1
+    data.me.usage.usage.gpu_standard = 1
+    data.values['/me/gpu-authorizations'].pools['gpu-standard'] = { base_cards: 2, remaining_cards: 1 }
+    await open('/')
+    await main.getByText('共用额度剩余').waitFor()
+    await main.getByRole('link', { name: /共用额度剩余\s*1\s*张/ }).waitFor()
+    assert.doesNotMatch(await main.innerText(), /已批训练|前开始|按次申请/)
+    await capture('shared')
+    console.log('PASS starter, result links, retry, revocation, approved duration and shared GPU', width, scheme)
+  } finally {
+    data.release.resolve()
+    await close()
+  }
+}
+
+async function main() {
+  const browser = await launchPreview()
+  try {
+    for (const [width, scheme] of [[1360, 'light'], [390, 'dark'], [320, 'light']]) {
+      await check(browser, width, scheme)
+    }
+  } finally {
+    await browser.close()
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1 })

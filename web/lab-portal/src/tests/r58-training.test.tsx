@@ -377,6 +377,66 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     await screen.findByText(/训练结束或达到时限/)
     expect(screen.queryByText(/临时授权至/)).not.toBeInTheDocument()
   })
+  it('单次训练批准短于一小时时，新任务默认使用批准时长，允许继续编辑', async () => {
+    state.api.getMe.mockResolvedValue({ ...me, usage: { ...me.usage, limits: qty },
+      training_allowance: { standard_cards: 0, max_minutes: 0 }, grants: [{
+        ...allowance, spec: { ...allowance.spec, gpu_scope: 'training', max_uses: 1 }, run_seconds: 1800,
+        valid_until: new Date(Date.now() + 5 * 60000).toISOString(),
+      }] })
+    render(<App />)
+    const duration = await screen.findByLabelText('最长运行时间（分钟）')
+    expect(duration).toHaveValue(30)
+    expect(screen.queryByRole('link', { name: '申请 GPU' })).toBeNull()
+    fireEvent.change(duration, { target: { value: '31' } })
+    expect(screen.getByRole('link', { name: '申请 GPU' })).toHaveAttribute('href', '/lab/requests/new?pool=gpu-standard&for=training&minutes=31')
+  })
+
+  it('挂起单卡任务时，保留另一份双卡批准', async () => {
+    state.api.getMe.mockResolvedValue({ ...me, usage: { ...me.usage, limits: qty,
+      usage: { ...me.usage.usage, gpu_standard: 1 } },
+      training_allowance: { standard_cards: 1, max_minutes: 480 }, grants: [{
+        ...allowance, spec: { ...allowance.spec, gpu_scope: 'training', max_uses: 1,
+          max_spec: { ...allowance.spec.max_spec, gpu_standard: 2 } }, run_seconds: 7200,
+      }] })
+    render(<App />)
+    await screen.findByText(/GPU 额度已占用/)
+    fireEvent.change(screen.getByLabelText('项目目录'), { target: { value: 'projects/实验' } })
+    fireEvent.click(screen.getByRole('button', { name: '提交任务' }))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledOnce())
+    expect(state.api.submitTraining.mock.calls[0][0]).not.toHaveProperty('training_grant_id')
+  })
+
+  it('只使用确认过的单次授权，优先保留双卡批准，复用参数时清除授权', async () => {
+    const selected = crypto.randomUUID()
+    const single = { ...allowance, id: selected, spec: { ...allowance.spec, gpu_scope: 'training', max_uses: 1 },
+      run_seconds: 7200 }
+    const pair = { ...single, id: crypto.randomUUID(), valid_until: new Date(Date.now() + 300000).toISOString(),
+      spec: { ...single.spec, max_spec: { ...single.spec.max_spec, gpu_standard: 2 } } }
+    const person = { ...me, usage: { ...me.usage, limits: qty }, training_allowance: { standard_cards: 0, max_minutes: 0 } }
+    state.api.getMe.mockResolvedValue({ ...person, grants: [pair, single] })
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: 'projects/实验' } })
+    const submit = await screen.findByRole('button', { name: '用单次授权提交' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    expect(screen.getByRole('dialog')).toHaveTextContent('已批准 1 张 GPU')
+    state.api.getMe.mockResolvedValue({ ...person, grants: [pair] })
+    act(() => refreshPortalData())
+    await screen.findByText('任务条件已变化，请返回后重新确认。')
+    expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '返回编辑' }))
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+    state.api.getMe.mockResolvedValue({ ...person, grants: [single] })
+    act(() => refreshPortalData())
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    fireEvent.click(screen.getByRole('button', { name: '确认提交' }))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledOnce())
+    const submitted = state.api.submitTraining.mock.calls[0][0]
+    expect(submitted.training_grant_id).toBe(selected)
+    expect(trainingSpec(draftFor(submitted), user)).not.toHaveProperty('training_grant_id')
+  })
+
   it('单卡训练不占工作区授权，超过八小时按完整时长申请', async()=>{
     state.api.getMe.mockResolvedValue({...me,usage:{...me.usage,limits:qty,usage:{...me.usage.usage,gpu_standard:0}},
       training_allowance:{standard_cards:1,max_minutes:480},grants:[allowance]})

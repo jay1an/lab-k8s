@@ -123,6 +123,11 @@ export interface components {
         };
         /** @description 只接受相对路径，来源默认为个人盘。内置示例使用固定参数。实际卡数和组合受 profiles 限制。 */
         TrainingSpec: components["schemas"]["HardwareRequest"] & {
+            /**
+             * Format: uuid
+             * @description 仅允许使用这份单次授权。未指定时只用常规额度或原有共享授权。重新提交须重新确认。
+             */
+            training_grant_id?: string;
             project: string;
             /** @enum {string} */
             project_source?: "exchange" | "example";

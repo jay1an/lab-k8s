@@ -67,7 +67,11 @@ describe('单卡任务授权', () => {
     const approvedRun = {...grant, run_seconds:7500, spec:{...grant.spec, gpu_scope:'training', max_uses:1}}
     state.api.getMe.mockResolvedValue({...me,grants:[approvedRun]})
     fireEvent.focus(window)
-    expect(await screen.findByRole('button',{name:'提交任务'})).toBeEnabled()
+    const use = await screen.findByRole('button',{name:'用单次授权提交'})
+    expect(use).toBeEnabled()
+    fireEvent.click(use)
+    expect(screen.getByRole('dialog')).toHaveTextContent('125 分钟')
+    fireEvent.click(screen.getByRole('button', {name:'返回编辑'}))
     expect(screen.getByLabelText('项目目录')).toHaveValue('labs/private')
     expect(screen.getByLabelText('运行命令')).toHaveValue('python private.py')
   })

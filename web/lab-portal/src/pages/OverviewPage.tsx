@@ -1,18 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowUpRight, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw, Clock3,
-  Cpu, Pencil, SquareTerminal, Terminal, TriangleAlert, ClipboardCheck, Users, FileText,
+  ArrowUpRight, FolderCode, FileDown, FolderSync, Boxes, ChevronRight, Database, FolderOpen, HardDrive, Plus, RefreshCw, Clock3,
+  Cpu, SquareTerminal, Terminal, TriangleAlert, ClipboardCheck, Users, FileText,
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
-import { useTrainingAccess } from '../portal/TrainingAccess'
-import { useHasTaskDraft } from '../portal/TaskDraft'
-import { useTrackJob } from '../portal/TrainingProgress'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import { useAsync } from '../hooks/useAsync'
-import { r15Client } from '../api/r15-adapter'
 import type { Home, Me, UsageView } from '../api/types'
-import { isRunningJob, trainingStatus } from '../api/training'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { quotaRows } from '../components/QuotaGrid'
 import { HomeCard } from '../components/HomeCard'
@@ -21,18 +15,18 @@ import { WorkspaceAction } from '../components/WorkspaceAction'
 import { WorkspaceShortcuts } from '../components/WorkspaceShortcuts'
 import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
-import { trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
-import { displayProject, initialDraft } from '../lib/trainingInput'
 import { CopyButton } from '../components/CopyButton'
 import { Alert, PageHeader, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
-import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
+import { awaitingFirstHome, cpuCreationBlocker, poolAccess } from '../lib/pool_access'
 import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl, paperUrl } from '../lib/cloudDrive'
+import { grantSummary } from '../components/GrantActivity'
+import { OverviewCompute } from './OverviewCompute'
 import './overview.css'
 
 const standard = '/requests/new?pool=gpu-standard'
@@ -44,9 +38,12 @@ function Retry({ onRetry, children }: { onRetry: () => void; children: string })
 }
 
 function AccountBudget({ usage, premium }: { usage: UsageView; premium: boolean }) {
-  const { releasing } = usePortal()
+  const { me, releasing } = usePortal()
   const rows = quotaRows(usage).filter(row => row.key !== 'gpu-premium' || premium || row.used || row.reserved)
   const measured = usage.usage_source !== 'unknown'
+  const workspaceGPU = poolAccess(me, 'gpu-standard')
+  const status = !me?.pools.some(p => p.id === 'gpu-standard' && p.open) ? '未开放' :
+    workspaceGPU.allowed ? '已授权' : workspaceGPU.kind === 'planned' ? '待生效' : '需申请'
   return <section className="desk-panel desk-budget">
     <header><h2>额度</h2><Link to={standard}>申请资源<ChevronRight /></Link></header>
     {usage.over_budget ? <Alert tone="danger" title={copy.quota.overTitle}>请先释放部分资源。</Alert> : null}
@@ -54,16 +51,19 @@ function AccountBudget({ usage, premium }: { usage: UsageView; premium: boolean 
     <dl>
       {rows.map(row => {
         const { key, limit, remaining, used, reserved, format } = row
+        const separate = key === 'gpu-standard' && !!me?.training_allowance && limit === 0
         const known = measured && remaining != null && limit != null && used != null && reserved != null
         const unit = key === 'workspaces' ? ' 个' : key.startsWith('gpu') ? ' 张' : ''
         const display = (n: number) => key === 'cpu' ? n / 1000 + ' 核' : key === 'memory' && !n ? '0 GiB' : format(n) + unit
         const usedRatio = known && limit > 0 ? Math.min(1, used / limit) : 0
         const heldRatio = known && limit > 0 ? Math.min(1 - usedRatio, reserved / limit) : 0
         return <div className="desk-meter" key={key}>
-          <dt>{key === 'workspaces' ? '工作区' : row.label}</dt>
-          <dd>{limit == null ? '未配置' : known ? <>
+          <dt>{key === 'workspaces' ? '工作区' : separate && !used && !reserved ? 'GPU 工作区' : row.label}</dt>
+          <dd>{limit == null ? '未配置' : !known ? '未知' : separate ?
+            used || reserved ? <strong>占用 {display(used + reserved)}</strong> : status
+            : <>
             <strong>{display(used + reserved)}</strong> / {display(limit)}
-          </> : '未知'}</dd>
+          </>}</dd>
           {known && limit > 0 ? <div className="desk-track" aria-hidden="true">
             <span style={{ width: usedRatio * 100 + '%' }} /><span style={{ width: heldRatio * 100 + '%' }} />
           </div> : null}
@@ -121,75 +121,6 @@ function Work() {
   </section>
 }
 
-function Compute({ me }: { me: Me }) {
-  const { api } = usePortal()
-  const { enabled } = useTrainingAccess()
-  const saved = useHasTaskDraft()
-  const id = me.subject.coder_user_id
-  const { usage, reserved } = me.usage
-  const cards = useAsync(() => r15Client(api).listGPUTypes(),
-    [api, id, usage.gpu_standard, reserved.gpu_standard], id)
-  const quota = useAsync(() => api.getGpuAuthorizations?.() ?? Promise.resolve(null),
-    [api, id, usage.gpu_standard, reserved.gpu_standard], id)
-  const jobs = useAsync(() => enabled ? api.listTrainingJobs!({ limit: 1 }) : Promise.resolve(null), [api, enabled, id], id)
-  const active = enabled && !jobs.error ? jobs.data?.items.find(isRunningJob) : undefined
-  const recent = active ?? (enabled && !jobs.error ? jobs.data?.items[0] : undefined)
-  useTrackJob(recent)
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState !== 'visible') return
-      cards.reload()
-      quota.reload()
-      if (enabled) jobs.reload()
-    }
-    const timer = window.setInterval(refresh, active ? 7000 : 30000)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [active?.id, cards.reload, enabled, jobs.reload, quota.reload])
-  const tier = cards.error ? undefined : cards.data?.tiers?.standard
-  const total = tier?.total ?? -1
-  const free = tier?.available ?? -1
-  const known = tier?.capacity_known && Number.isInteger(total) && total > 0 && Number.isInteger(free) && free >= 0 && free <= total
-  const open = me.pools.find(p => p.id === 'gpu-standard')?.open
-  const title = enabled ? 'GPU 任务' : '集群 GPU'
-  const pool = !quota.error ? quota.data?.pools?.['gpu-standard'] : undefined
-  const mine = pool?.remaining_cards
-  const personal = typeof mine === 'number' && Number.isSafeInteger(mine) && mine >= 0
-  const grant = trainingCapacity(me, initialDraft).needsGrant
-  return <section className="desk-panel desk-compute">
-    <header><h2>{title}</h2>
-      {enabled ? <Link to="/training">全部任务<ChevronRight /></Link> : <Link to="/resources">集群资源<ChevronRight /></Link>}
-    </header>
-    <div className="desk-capacity">
-      <div className="desk-availability">
-        <Link to="/grants">
-          <span>个人可用</span>
-          <div className="desk-figure">{!open ? '未开放' : personal ? <><strong>{mine}</strong> 张</> : '待确认'}</div>
-        </Link>
-        <Link to="/resources">
-          <span>集群空闲</span>
-          <div className="desk-figure">{open ? known ? <><strong>{free}</strong> / {total} 张</> : '暂未获取' : '未开放'}</div>
-        </Link>
-      </div>
-      {open && enabled && !active && !jobs.error && jobs.data ?
-        <Link className="btn btn-secondary" to={grant && !saved ? trainingRequest() : '/training/new'}>
-          {saved ? <><Pencil />继续填写</> : <><Plus />{grant ? '申请 GPU' : '新建任务'}</>}
-        </Link> : null}
-    </div>
-    {jobs.error && enabled ? <Retry onRetry={jobs.reload}>任务状态暂不可用</Retry> : recent ? (
-      <Link className="desk-row desk-current" to={'/training/' + recent.id}>
-        <span className="desk-row-text"><strong>{displayProject(recent.spec)} / {recent.spec.script}</strong>
-          <small>{formatDateTime(recent.created_at)}</small>
-        </span>
-        <span className={'desk-state is-' + recent.status}>{trainingStatus[recent.status]}</span><ChevronRight className="desk-next" />
-      </Link>
-    ) : enabled ? <p className="desk-note">提交后可关闭工作区，任务结束自动释放显卡。</p> : null}
-  </section>
-}
-
 function AcademicDesk({ me, files = false }: { me: Me, files?: boolean }) {
   const cloud = cloudDriveConfig()
   if (!cloud.enabled) return <Alert tone="warning">网盘入口暂时关闭</Alert>
@@ -215,12 +146,20 @@ function Files() {
   const { access } = useStorageAccess()
   const exchange = hasCloudExchange(access)
   const cloud = cloudDriveConfig()
+  const projects = hasProjectViews(access) && me?.home.status === 'READY'
   if (!cloud.enabled) return null
   return <section className="desk-panel desk-files">
-    <header><h2>Nextcloud 网盘</h2></header>
-    <div className={exchange || hasProjectViews(access) ? "desk-shortcuts desk-shortcuts-paired" : "desk-shortcuts"}>
-      <a href={cloudFilesUrl(cloud)} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>
-      {hasProjectViews(access) && personalFolderUrl(cloud, 'projects') && <a href={personalFolderUrl(cloud, 'projects')} target="_blank" rel="noopener noreferrer"><FolderOpen />我的项目<ArrowUpRight /></a>}
+    <header>
+      <h2>Nextcloud 网盘</h2>
+      <a href={cloudFilesUrl(cloud)} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer">
+        我的文件<ArrowUpRight />
+      </a>
+    </header>
+    <div className="desk-shortcuts">
+      {projects && personalFolderUrl(cloud, 'projects') && <>
+        <a href={personalFolderUrl(cloud, 'projects')} target="_blank" rel="noopener noreferrer"><FolderCode />我的项目<ArrowUpRight /></a>
+        <a href={personalFolderUrl(cloud, 'results')} target="_blank" rel="noopener noreferrer"><FileDown />训练结果<ArrowUpRight /></a>
+      </>}
       {exchange && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer"><FolderSync />我的实验文件<ArrowUpRight /></a>}
       {(me?.subject.academic_role !== 'teacher' || me?.subject.is_admin) && (cloud.libraryEnabled ? <>
         <a href={cloud.datasetsUrl} aria-label="打开公共数据集" target="_blank" rel="noopener noreferrer"><Database />公共数据集<ArrowUpRight /></a>
@@ -302,16 +241,20 @@ export function OverviewPage() {
       closed && active ? <Alert tone="warning">{closed}</Alert> : null}
     <div className="desk-grid">
       <div className="desk-col">
-        {active ? <><Work /><Compute me={me} /></> : null}
+        {active ? <><Work /><OverviewCompute me={me} /></> : null}
       </div>
       <div className="desk-col">
         <AccountBudget usage={usage} premium={!!pools.find(p => p.id === 'gpu-premium')?.open} />
         {ready ? <Disk me={me} /> : null}
         {current.length ? <section className="desk-panel desk-grants">
           <header><h2>临时授权</h2><Link to="/grants">全部授权<ChevronRight /></Link></header>
-          {current.slice(0, 3).map(g => <div key={g.id}><strong>{poolLabel(g.spec.pool)}</strong>
-            <p className="desk-note">{g.state === 'SCHEDULED' ? formatDateTime(g.valid_from) + ' 生效' : formatDateTime(g.valid_until) + ' 到期'}</p>
-          </div>)}
+          {current.slice(0, 3).map(g => {
+            const training = g.spec.gpu_scope === 'training'
+            return <div key={g.id}><strong>{training ? grantSummary(g) : poolLabel(g.spec.pool)}</strong>
+              <p className="desk-note">{g.state === 'SCHEDULED' ? formatDateTime(g.valid_from) + ' 生效' :
+                formatDateTime(g.valid_until) + (training ? ' 前开始' : ' 到期')}</p>
+            </div>
+          })}
         </section> : null}
         <details className="desk-account">
           <summary>{copy.overview.accountDetails}</summary>

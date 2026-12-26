@@ -18,6 +18,11 @@ export function isRunningJob(job: Pick<TrainingJob, 'status'>): boolean {
   return ['submitted', 'preparing', 'queued', 'starting', 'running', 'stopping'].includes(job.status)
 }
 
+// Don't send a student to an empty folder when a job never got past preparation.
+export function hasTrainingOutput(job: TrainingJob) {
+  return !!job.started_at || job.status === 'succeeded' || ['script_error','oom'].includes(job.reason ?? '')
+}
+
 export const trainingID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const trainingStatus: Record<TrainingStatus, string> = {

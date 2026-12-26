@@ -107,6 +107,35 @@ func TestJobOnlyTraining(t *testing.T) {
 	t.Fatal("student missing")
 }
 
+func TestBusyCoveredTrainingPreservesApproval(t *testing.T) {
+	x, admin := managedTraining(t, "single")
+	x.hardware(2)
+	grant := x.jobGrant(admin, 1800)
+	// Even an explicitly selected grant should remain untouched if
+	// the student was given normal access before dispatch.
+	x.spec.ApprovalID = &grant.ID
+	x.hardware(1)
+	x.spec.Launcher = "python"
+	x.queue()
+	x.observe([]int{1, 0}, nil)
+	x.sql(`UPDATE ledger SET used_gpu_standard=1 WHERE coder_user_id=$1`, x.owner)
+	x.poll("")
+	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	x.check(err)
+	if j.Reason != "waiting_for_quota" {
+		t.Fatalf("expected to wait for normal capacity, got %s", j.Reason)
+	}
+	x.sql(`UPDATE ledger SET used_gpu_standard=0 WHERE coder_user_id=$1`, x.owner)
+	if x.poll("starting").GrantID != nil {
+		t.Fatal("used a grant for a job within the allowance")
+	}
+	grants, err := x.st.GrantsForSubject(x.ctx, x.owner)
+	x.check(err)
+	if len(grants) != 1 || grants[0].ID != grant.ID || grants[0].UsesConsumed != 0 || grants[0].DispatchedAt != nil {
+		t.Fatal("spent paired-card approval on a single-card job")
+	}
+}
+
 func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	x, admin := managedTraining(t, "approval")
 	x.hardware(2)
@@ -114,6 +143,14 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 		t.Fatal("no approval")
 	}
 	grant := x.jobGrant(admin, 1800)
+	wrong := uuid.New()
+	for _, id := range []*uuid.UUID{nil, &uuid.Nil, &wrong} {
+		x.spec.ApprovalID = id
+		if _, err := x.st.SubmitStudentTraining(x.ctx, x.owner, uuid.New(), x.spec, x.now); err == nil {
+			t.Fatal("used an unselected approval")
+		}
+	}
+	x.spec.ApprovalID = &grant.ID
 	x.queue()
 	x.observe([]int{1, 1}, nil)
 	x.poll("")
@@ -172,6 +209,7 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 func TestManagedTrainingApprovalExpiresBeforeDispatch(t *testing.T) {
 	x, admin := managedTraining(t, "approval")
 	g := x.jobGrant(admin, 1800)
+	x.spec.ApprovalID = &g.ID
 	x.queue()
 	x.now = g.ValidUntil
 	x.poll("")
@@ -181,6 +219,29 @@ func TestManagedTrainingApprovalExpiresBeforeDispatch(t *testing.T) {
 		t.Fatal(row.Status)
 	}
 	x.balance(0, 0, 1)
+}
+
+func TestManagedTrainingApprovalCannotBeSubstituted(t *testing.T) {
+	x, admin := managedTraining(t, "approval")
+	g := x.jobGrant(admin, 1800)
+	x.spec.ApprovalID = &g.ID
+	x.queue()
+	_, err := x.st.RevokeGrant(x.ctx, g.ID, admin, "change", x.now)
+	x.check(err)
+	x.jobGrant(admin, 3600)
+	x.poll("")
+	row, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	x.check(err)
+	if row.Status != "cancelled" || row.Reason != "access_changed" {
+		t.Fatalf("job survived withdrawal: %s %s", row.Status, row.Reason)
+	}
+	grants, err := x.st.GrantsForSubject(x.ctx, x.owner)
+	x.check(err)
+	for _, grant := range grants {
+		if grant.UsesConsumed != 0 {
+			t.Fatal("another approval was consumed")
+		}
+	}
 }
 
 func TestUnchangedStudentHasNoNewAccess(t *testing.T) {

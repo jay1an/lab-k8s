@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowUpRight, FolderOpen, LoaderCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { trainingID } from '../api/training'
+import { hasTrainingOutput, isRunningJob, trainingID, type TrainingJob } from '../api/training'
 import type { WorkspaceSummary } from '../api/resources-types'
 import { usePortal } from '../portal/PortalProvider'
 import { hasProjectViews } from '../lib/storageAccess'
@@ -94,17 +94,31 @@ function Viewer({ id, finished }: { id: string; finished: boolean }) {
   </>
 }
 
-export function TrainingOutput({ id, finished }: { id: string; finished: boolean }) {
+function useOutputFolder(id: string) {
   const { me } = usePortal()
   const { access } = useStorageAccess()
-  const results = finished && hasProjectViews(access) && me?.home.status === 'READY'
+  return hasProjectViews(access) && me?.home.status === 'READY' && me.subject.status === 'active'
     ? personalFolderUrl(cloudDriveConfig(), 'results', id) : ''
+}
+
+export function ResultShortcut({ job }: { job: TrainingJob }) {
+  const url = useOutputFolder(job.id)
+  if (!url || isRunningJob(job) || !hasTrainingOutput(job)) return null
+  return <a className="btn btn-secondary btn-small task-result-link" href={url}
+    target="_blank" rel="noopener noreferrer" aria-label={'在网盘查看结果 · ' + job.spec.script}>
+    查看结果<ArrowUpRight aria-hidden="true" />
+  </a>
+}
+
+export function TrainingOutput({ id, finished }: { id: string; finished: boolean }) {
+  const { me } = usePortal()
+  const results = useOutputFolder(id)
   const folder = '~/LabRuns/' + id + '/project'
   return <section className="task-sheet task-location">
     <div><h2>个人盘中的输出</h2><code>{folder}</code></div>
     <CopyButton value={folder} label="复制目录" />
     <div className="task-open">
-      {results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
+      {finished && results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
         在网盘查看结果<ArrowUpRight aria-hidden="true" />
       </a>}
       <Viewer id={id} finished={finished} key={me?.subject.coder_user_id} />

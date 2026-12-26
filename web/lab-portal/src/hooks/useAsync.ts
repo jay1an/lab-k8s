@@ -12,9 +12,14 @@ export interface AsyncState<T> {
 /**
  * 异步状态：401/403 表示身份或权限已失效，必须清除旧数据，不能继续展示
  * 旧账号的入口；普通的 5xx/网络错误保留历史数据并显示错误。
- * resetKey 变化（例如切换账号）时也会清空。
+ * resetKey 变化时也会清空。权限入口指定 clearOnError，避免重试期间恢复旧链接。
  */
-export function useAsync<T>(loader: () => Promise<T>, deps: unknown[], resetKey?: string): AsyncState<T> {
+export function useAsync<T>(
+  loader: () => Promise<T>,
+  deps: unknown[],
+  resetKey?: string,
+  { clearOnError = false }: { clearOnError?: boolean } = {},
+): AsyncState<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
@@ -45,7 +50,7 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[], resetKey?
       })
       .catch((reason: unknown) => {
         if (!active || current !== generation.current) return
-        if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+        if (clearOnError || (reason instanceof ApiError && (reason.status === 401 || reason.status === 403))) {
           setData(null)
         }
         setError(reason)
@@ -58,7 +63,7 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[], resetKey?
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, nonce])
+  }, [...deps, resetKey, nonce, clearOnError])
 
   useEffect(() => {
     const refresh = () => setNonce((value) => value + 1)
@@ -67,5 +72,6 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[], resetKey?
   }, [])
 
   const reload = useCallback(() => setNonce((value) => value + 1), [])
+  if (resetRef.current !== resetKey) return { data: null, error: null, loading: true, reload }
   return { data, error, loading, reload }
 }

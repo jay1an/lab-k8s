@@ -170,7 +170,7 @@ func (e *trainingEnv) eligible(s model.TrainingSpec, now time.Time) ([]model.Tra
 		if !s.HardwareRequested() && profile.GPUTypeID != model.TrainingGPU {
 			continue
 		}
-		if d := e.trainDecision(s.Charge(profile), s.Minutes, now, true); d.Allow {
+		if d := e.trainDecision(s.Charge(profile), s, now, true); d.Allow {
 			profiles = append(profiles, profile)
 		} else {
 			denied = d.Err
@@ -199,7 +199,7 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 		for _, profile := range profiles {
 			spec = p.Spec.Charge(profile)
 			extra, seconds = 0, p.Spec.Minutes*60
-			d = e.trainDecision(spec, p.Spec.Minutes, now, false)
+			d = e.trainDecision(spec, p.Spec, now, false)
 			if !d.Allow {
 				continue
 			}

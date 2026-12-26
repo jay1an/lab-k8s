@@ -5,22 +5,22 @@ import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { TrainingForm } from '../components/TrainingForm'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api'
-import { isRunningJob, trainingID, trainingReason, trainingStatus } from '../api/training'
+import { hasTrainingOutput, isRunningJob, trainingID, trainingReason, trainingStatus } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { useHasTaskDraft } from '../portal/TaskDraft'
 import { usePortal } from '../portal/PortalProvider'
 import { useAsync } from '../hooks/useAsync'
-import { displayProject, draftFor, initialDraft, prefilled, showCommand, showScript } from '../lib/trainingInput'
+import { displayProject, draftFor, exampleDraft, initialDraft, prefilled, showCommand, showScript } from '../lib/trainingInput'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { TaskBell } from '../components/TaskAlerts'
-import { trainingCapacity } from '../lib/trainingCapacity'
+import { newTrainingDraft, trainingCapacity } from '../lib/trainingCapacity'
 import { jobGPU } from '../lib/trainingHardware'
 import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
 import { Alert, EmptyState, ErrorState, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
-import { TrainingOutput } from '../components/TrainingOutput'
+import { ResultShortcut, TrainingOutput } from '../components/TrainingOutput'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import './training.css'
 
@@ -70,6 +70,9 @@ const filters = [
 
 function TaskList() {
   const { linear } = useTrainingAccess()
+  const { me } = usePortal()
+  const sample = me && trainingCapacity(me, exampleDraft(1))
+  const showSample = !linear || (sample && !sample.needsGrant && !sample.approval && !sample.lowQuota)
   const list = useTrainingHistory()
   const saved = useHasTaskDraft()
   const create = <Link className="btn btn-primary" to={createPath}>
@@ -114,14 +117,17 @@ function TaskList() {
         </div>
         {visible.length ? <>
           <div className="task-line task-legend" aria-hidden="true"><span>项目与脚本</span><span>状态</span><span>提交时间</span><span>运行时长</span><span /></div>
-          {visible.map(job => <Link className="task-line" key={job.id} to={base + '/' + job.id}>
-            <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showScript(job.spec)}</span>
-              {(job.spec.gpu_count ?? 1) > 1 && <small>{jobGPU(job)} · {job.spec.launcher === 'torchrun' ? 'DDP' : 'Python'}</small>}</span>
-            <span><Status job={job} /></span>
-            <time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time>
-            <span className="task-time">{duration(job)}</span>
-            <ChevronRight className="task-arrow" aria-hidden="true" />
-          </Link>)}
+          {visible.map(job => <div key={job.id} className="task-line">
+            <Link className="task-entry" to={base + '/' + job.id}>
+              <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showScript(job.spec)}</span>
+                {(job.spec.gpu_count ?? 1) > 1 && <small>{jobGPU(job)} · {job.spec.launcher === 'torchrun' ? 'DDP' : 'Python'}</small>}</span>
+              <span><Status job={job} /></span>
+              <time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time>
+              <span className="task-time">{duration(job)}</span>
+              <ChevronRight className="task-arrow" aria-hidden="true" />
+            </Link>
+            {!list.error && <ResultShortcut job={job} />}
+          </div>)}
         </> : <EmptyState title="没有符合条件的任务"
           action={<button type="button" className="btn btn-secondary" onClick={clear}>清空筛选</button>} />}
         {list.loadMore && <div className="task-older">
@@ -139,7 +145,7 @@ function TaskList() {
         <h2>{saved ? '有一个任务尚未提交' : '还没有 GPU 任务'}</h2>
         {!saved && <p>提交 Python 脚本，训练结束自动释放显卡。</p>}
         {create}
-        {!saved && <Link to={linear ? createPath + '?example=linear' : '/guide?topic=training'}>用示例跑第一次训练</Link>}
+        {!saved && showSample && <Link to={linear ? createPath + '?example=linear' : '/guide?topic=training'}>用示例跑第一次训练</Link>}
       </section> : null}
     </div>
   )
@@ -189,7 +195,7 @@ function TaskDetail({ id }: { id: string }) {
   if (item.error instanceof ApiError && [403, 404].includes(item.error.status)) return <NotFound />
   if (!job) return item.error ? <ErrorState error={item.error} onRetry={item.reload} /> : <Skeleton />
   const explanation = trainingReason(job)
-  const canViewOutput = !!job.started_at || job.status === 'succeeded' || ['script_error','oom'].includes(job.reason ?? '')
+  const canViewOutput = hasTrainingOutput(job)
   const spec = job.spec
   const quotaBlocked = active && job.reason === 'waiting_for_quota' && !item.error
   const missing = quotaBlocked && me ? trainingCapacity(me, spec).waiting : []
@@ -259,7 +265,7 @@ function NewTask() {
     return <ErrorState error={previous.error} onRetry={previous.reload} />
   }
   if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />
-  let draft = previous.data ? draftFor(previous.data.spec) : terminal ?? initialDraft
+  let draft = previous.data ? draftFor(previous.data.spec) : terminal ?? (me ? newTrainingDraft(me) : initialDraft)
   let issue = returned && !terminal && !from && !hash ? '未能恢复训练参数，请重新打开终端链接或手动填写。' : ''
   if (linear && query.get('example') === 'linear' && !from && !returned && !hash) draft = { ...initialDraft, example: 1 }
   if (hash && !from) {

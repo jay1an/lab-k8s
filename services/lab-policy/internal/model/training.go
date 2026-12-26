@@ -1,12 +1,13 @@
 package model
 
 import (
-	"github.com/google/uuid"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 const TrainingGrant = "training"
@@ -22,6 +23,9 @@ type TrainingAllowance struct {
 }
 
 type TrainingSpec struct {
+	// Only this single-use approval may be consumed. A regular submission
+	// never inherits a grant issued later, even while waiting in the queue.
+	ApprovalID *uuid.UUID `json:"training_grant_id,omitempty"`
 	// An omitted source keeps the original Home-relative API.
 	ProjectSource string   `json:"project_source,omitempty"`
 	InputSource   string   `json:"input_source,omitempty"`
@@ -77,6 +81,9 @@ func (s TrainingSpec) validExample() bool {
 }
 
 func (s TrainingSpec) Validate() *Error {
+	if s.ApprovalID != nil && *s.ApprovalID == uuid.Nil {
+		return NewError(CodeValidationFailed, "invalid training approval")
+	}
 	if s.ProjectSource == TrainingExample && !s.validExample() {
 		return NewError(CodeValidationFailed, "invalid built-in training example").WithDetail("reason", "training_example")
 	}
