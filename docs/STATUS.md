@@ -2,11 +2,11 @@
 
 2026 年 12 月 26 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R97-REVIEW.md) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R99-REVIEW.md) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
-后端组合 `r97`。门户 `portal-r97-5db42a76b1eb`、Policy R97、数据库 0043、Runtime R88、论文归档 R95、其余网盘扩展和账号后台 R87。55 项现场巡检通过，包含[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
+后端组合 `r99`。门户 `portal-r97-5db42a76b1eb`、Policy、Runtime 和账号后台 R99、数据库 0043、论文归档 R95、其余网盘扩展 R87。57 项现场巡检通过，包含[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
 
 | 操作 | 现况 |
 | --- | --- |
