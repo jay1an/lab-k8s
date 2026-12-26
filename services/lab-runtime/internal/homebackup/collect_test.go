@@ -70,6 +70,11 @@ func newFakeKube(t *testing.T, objects map[string]any, listStatus int) (*kube.Cl
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if r.Method != http.MethodGet {
+			t.Error("unexpected write to read-only backup fixture")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/backups") {
 			if listStatus != 0 {
 				w.WriteHeader(listStatus)

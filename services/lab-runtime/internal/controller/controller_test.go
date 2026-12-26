@@ -45,6 +45,27 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 		switch {
 		case r.Method == http.MethodGet && f.getObjects[r.URL.Path] != nil:
 			_ = json.NewEncoder(w).Encode(f.getObjects[r.URL.Path])
+		case r.Method == http.MethodGet && (strings.Contains(r.URL.Path, "/snapshots/") || strings.Contains(r.URL.Path, "/backups/")):
+			http.NotFound(w, r)
+		case r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/snapshots") || strings.HasSuffix(r.URL.Path, "/backups")):
+			body := map[string]any{}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			path := r.URL.Path + "/" + stringValue(nestedMap(body, "metadata")["name"])
+			if f.getObjects[path] != nil {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			f.applies[path] = body
+			f.getObjects[path] = body
+			if f.applyHook != nil {
+				f.applyHook(path, body)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(f.getObjects[path])
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/recurringjobs/"):
 			http.NotFound(w, r)
 		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/recurringjobs/"):

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"lab.example.org/lab-runtime/internal/policy"
 )
 
 const longhornPath = "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/"
@@ -115,6 +117,12 @@ func TestDailyOfflineReadback(t *testing.T) {
 		Objects map[string]any
 		Target  ScanTarget
 		Want    string
+		PV      string
+		Manual  []struct {
+			ID        string
+			Source    time.Time
+			Completed time.Time
+		}
 	}
 	if err := json.NewDecoder(os.Stdin).Decode(&cases); err != nil || len(cases) == 0 {
 		t.Fatal("invalid offline sample")
@@ -125,5 +133,17 @@ func TestDailyOfflineReadback(t *testing.T) {
 			t.Fatalf("home %d observation mismatch %s %v", i, obs.State, err)
 		}
 		t.Logf("verified Home %d %s", i, c.Want)
+		if len(c.Manual) == 0 {
+			continue
+		}
+		client, _ := newFakeKube(t, c.Objects, 0)
+		for j, item := range c.Manual {
+			job := policy.HomeBackupTask{BackupID: item.ID, OwnerID: c.Target.OwnerID, Claim: c.Target.Claim, Volume: c.PV}
+			result, err := AdvanceManual(t.Context(), client, "longhorn-system", job)
+			if err != nil || result.Generation != "longhorn/home-backup-"+item.ID ||
+				!result.SnapshotAt.Equal(item.Source) || !result.CompletedAt.Equal(item.Completed) {
+				t.Fatalf("home %d manual pair %d disagrees: failure=%s transport=%v", i, j, result.Failure, err != nil)
+			}
+		}
 	}
 }

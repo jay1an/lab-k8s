@@ -4,6 +4,7 @@ The original binding and backup evidence stay in memory. There is no Policy
 client, credential lookup, access to storage contents or backup trigger here.
 """
 
+import argparse
 from datetime import datetime, timezone
 import json
 import os
@@ -22,7 +23,34 @@ JOB = 'coder-home-daily'
 PREFIX = '/apis/longhorn.io/v1beta2/namespaces/' + LONGHORN + '/'
 
 
-def cases(kube):
+def manual_receipts(items, snapshots, objects):
+    """Replay retained pairs only. Old snapshots can expire before the backup."""
+    for row in items:
+        name = row['metadata']['name']
+        status = row['status']
+        if not name.startswith('home-backup-') or status.get('state') != 'Completed':
+            continue
+        backup_id = name.removeprefix('home-backup-')
+        snapshot = 'home-snap-' + backup_id
+        if snapshot not in snapshots:
+            continue
+        snap = snapshots[snapshot]
+        objects[PREFIX + 'snapshots/' + snapshot] = snap
+        objects[PREFIX + 'backups/' + name] = row
+        yield {
+            'ID': backup_id,
+            'Source': snap['status']['creationTime'],
+            'Completed': status['backupCreatedAt'],
+        }
+
+
+def cases(kube, include_manual=False):
+    snapshots = {}
+    if include_manual:
+        snapshots = {
+            row['metadata']['name']: row
+            for row in kube.get('snapshots.longhorn.io', '-n', LONGHORN)['items']
+        }
     job = kube.get('recurringjobs.longhorn.io', JOB, '-n', LONGHORN)
     volumes = kube.get('volumes.longhorn.io', '-n', LONGHORN)['items']
     backups = kube.get('backups.longhorn.io', '-n', LONGHORN)['items']
@@ -50,7 +78,7 @@ def cases(kube):
         if not successful:
             raise ValueError('no completed daily backup at the current size')
         want = max(successful).astimezone(timezone.utc)
-        yield {
+        sample = {
             'Target': dict(
                 PlatformDaily=True,
                 OwnerID=ns.removeprefix('coder-u-'),
@@ -67,11 +95,18 @@ def cases(kube):
             },
             'Want': want.strftime('%Y-%m-%dT%H:%M:%S.%fZ'),
         }
+        if include_manual:
+            sample['PV'] = pv
+            sample['Manual'] = list(manual_receipts(items, snapshots, sample['Objects']))
+        yield sample
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--manual', action='store_true', help='also replay retained manual snapshot/backup pairs')
+    args = parser.parse_args()
     os.umask(0o077)
-    samples = list(cases(Cluster()))
+    samples = list(cases(Cluster(), args.manual))
     if not samples:
         raise ValueError('no protected Home volumes found')
     with tempfile.TemporaryDirectory(prefix='home-observer-') as tmp:
@@ -92,6 +127,8 @@ def main():
             check=True,
         )
     print('PASS current-size daily completion via isolated collector, volumes', len(samples))
+    if args.manual:
+        print('Verified retained manual pairs on current volumes', sum(len(row['Manual']) for row in samples))
 
 
 if __name__ == '__main__':

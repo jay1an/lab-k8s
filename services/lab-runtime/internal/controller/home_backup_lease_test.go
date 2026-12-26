@@ -1,82 +1,92 @@
 package controller
 
 import (
-	"context"
+	"net/http"
+	"slices"
 	"testing"
-
-	"lab.example.org/lab-runtime/internal/policy"
+	"time"
 )
 
-func backupReadyObjects(api *fakeKube) {
-	api.getObjects["/apis/longhorn.io/v1beta2/namespaces/longhorn-system/volumes/vol-home"] =
-		map[string]any{"metadata": map[string]any{"name": "vol-home"}}
-	api.getObjects["/apis/longhorn.io/v1beta2/namespaces/longhorn-system/snapshots/home-snap-b1"] =
-		map[string]any{"status": map[string]any{"readyToUse": true, "creationTime": "2026-11-24T00:00:00Z"}}
-	api.getObjects["/apis/longhorn.io/v1beta2/namespaces/longhorn-system/backups/home-backup-b1"] =
-		map[string]any{"status": map[string]any{"lastSyncedAt": "2026-11-24T00:05:00Z",
-			"backupCreatedAt": "2026-11-24T00:05:00Z", "progress": float64(100)}}
-}
-
+// A response can be lost after Policy has handed the job to another worker.
+// The new attempt must adopt the same snapshot and backup without a rewrite.
 func TestStaleBackupLeaseIsReclaimedNotHeld(t *testing.T) {
-	s := homeTaskState()
-	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: homeTaskObjects(testUser, 1<<30, "Bound")}
-	backupReadyObjects(api)
-	p := &fakePolicy{state: s, homeBackupStatus: 409,
-		homeBackupTask: &policy.HomeBackupTask{BackupID: "b1", OwnerID: testUser,
-			Claim: policy.HomeClaimFor(testUser), Attempt: 1, LeaseID: "lease-1", WorkerID: "w3"}}
-	ctrl := newController(t, api, p)
-	ctrl.StoragePolicy = ctrl.Policy
-	ctrl.WorkerID = "w3"
-	ctrl.LonghornNamespace = "longhorn-system"
-	if _, err := ctrl.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
+	f := newBackupFixture(t)
+	f.reconcile(t)
+	f.complete(t)
+	f.service.homeBackupStatus = http.StatusConflict
+	f.reconcile(t)
+	if len(f.service.homeBackupReports) > 0 || f.ctrl.pendingBackup != nil {
+		t.Fatal("stale assignment retained or reported")
 	}
-	if p.homeBackupReports != nil {
-		t.Fatalf("stale report must not be accepted: %+v", p.homeBackupReports)
+	f.service.homeBackupStatus = 0
+	f.assign(2)
+	f.reconcile(t)
+	if f.report(t, "READY")["attempt"] != float64(2) || !slices.Equal(f.service.homeBackupAttempts, []int{1, 2}) {
+		t.Fatalf("attempts: %v", f.service.homeBackupAttempts)
 	}
-	// The stale attempt was rejected and the pointer cleared; the queue offers a
-	// fresh attempt/lease for the same backup id, reusing the CRs.
-	p.homeBackupStatus = 0
-	p.homeBackupTask = &policy.HomeBackupTask{BackupID: "b1", OwnerID: testUser,
-		Claim: policy.HomeClaimFor(testUser), Attempt: 2, LeaseID: "lease-2", WorkerID: "w3"}
-	if _, err := ctrl.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(p.homeBackupReports) != 1 || p.homeBackupReports[0]["attempt"] != float64(2) {
-		t.Fatalf("fresh lease report = %+v attempts=%v", p.homeBackupReports, p.homeBackupAttempts)
-	}
-	if len(p.homeBackupAttempts) != 2 || p.homeBackupAttempts[0] != 1 || p.homeBackupAttempts[1] != 2 {
-		t.Fatalf("attempts = %v", p.homeBackupAttempts)
-	}
-	// Reusing the same backup id must not create a second Snapshot/Backup.
-	count := 0
-	for path := range api.applies {
-		if path == "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/snapshots/home-snap-b1" ||
-			path == "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/backups/home-backup-b1" {
-			count++
-		}
-	}
-	if count != 2 {
-		t.Fatalf("backup objects applied %d times", count)
-	}
+	f.createdOnce(t)
 }
 
 func TestBackupRestartReclaimsExpiredTask(t *testing.T) {
-	s := homeTaskState()
-	api := &fakeKube{applies: map[string]map[string]any{}, getObjects: homeTaskObjects(testUser, 1<<30, "Bound")}
-	backupReadyObjects(api)
-	p := &fakePolicy{state: s, homeBackupTask: &policy.HomeBackupTask{BackupID: "b1", OwnerID: testUser,
-		Claim: policy.HomeClaimFor(testUser), Attempt: 2, LeaseID: "lease-2", WorkerID: "w3"}}
-	ctrl := newController(t, api, p)
-	ctrl.StoragePolicy = ctrl.Policy
-	ctrl.WorkerID = "w3"
-	ctrl.LonghornNamespace = "longhorn-system"
-	// A fresh controller has no pending task; the queue returns the expired
-	// RUNNING row and the same backup id is reused.
-	if _, err := ctrl.Reconcile(context.Background()); err != nil {
-		t.Fatal(err)
+	f := newBackupFixture(t)
+	f.reconcile(t)
+	f.complete(t)
+	f.now = *f.service.homeBackupTask.LeasedUntil
+	f.assign(2)
+	// A restarted process has no pending task or local object cache.
+	f.ctrl = newController(t, f.api, f.service)
+	f.ctrl.StoragePolicy = f.ctrl.Policy
+	f.ctrl.WorkerID = "w3"
+	f.ctrl.Now = func() time.Time { return f.now }
+	f.reconcile(t)
+	f.report(t, "READY")
+	f.createdOnce(t)
+}
+
+func TestBackupInProgressDropsExpiredLease(t *testing.T) {
+	f := newBackupFixture(t)
+	f.reconcile(t)
+	if f.ctrl.pendingBackup == nil {
+		t.Fatal("lease was not kept during progress")
 	}
-	if len(p.homeBackupReports) != 1 || p.homeBackupReports[0]["status"] != "READY" {
-		t.Fatalf("restart report = %+v", p.homeBackupReports)
+	f.now = *f.service.homeBackupTask.LeasedUntil
+	f.service.homeBackupTask = nil
+	f.complete(t)
+	f.reconcile(t)
+	if len(f.service.homeBackupAttempts) != 0 || f.ctrl.pendingBackup != nil {
+		t.Fatalf("expired task still held or used: attempts %v", f.service.homeBackupAttempts)
+	}
+	f.assign(2)
+	f.reconcile(t)
+	if f.report(t, "READY")["attempt"] != float64(2) {
+		t.Fatal("missing new attempt")
+	}
+	f.createdOnce(t)
+}
+
+func TestInvalidBackupAssignmentCannotStartSnapshot(t *testing.T) {
+	for _, kind := range []string{"missing deadline", "expired", "worker", "lease", "attempt"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newBackupFixture(t)
+			task := f.service.homeBackupTask
+			switch kind {
+			case "missing deadline":
+				task.LeasedUntil = nil
+			case "expired":
+				task.LeasedUntil = &f.now
+			case "worker":
+				task.WorkerID = "another"
+			case "lease":
+				task.LeaseID = ""
+			case "attempt":
+				task.Attempt = 0
+			}
+			if err := f.ctrl.processHomeBackupTask(t.Context(), f.service.state); err == nil {
+				t.Fatal("invalid assignment accepted")
+			}
+			if len(f.writes) > 0 || f.ctrl.pendingBackup != nil {
+				t.Fatal("invalid assignment used")
+			}
+		})
 	}
 }

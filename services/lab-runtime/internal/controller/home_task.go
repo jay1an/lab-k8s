@@ -38,7 +38,7 @@ func (c *Controller) processHomeTask(ctx context.Context, state policy.DesiredSt
 	report := policy.HomeTaskReport{
 		TaskID: task.TaskID, CoderUserID: task.CoderUserID, Namespace: task.Namespace,
 		Attempt: task.Attempt, LeaseID: task.LeaseID, WorkerID: task.WorkerID,
-		LeasedUntil: task.LeasedUntil, Status: "FAILED", Claim: claimFor(task.CoderUserID),
+		LeasedUntil: task.LeasedUntil, Status: "FAILED", Claim: policy.HomeClaimFor(task.CoderUserID),
 		BackendKind: "longhorn",
 	}
 	var user *policy.User
@@ -176,16 +176,6 @@ func (c *Controller) clearHomeTask(taskID string) {
 	if c.pendingHomeTask != nil && c.pendingHomeTask.TaskID == taskID {
 		c.pendingHomeTask = nil
 	}
-}
-
-func claimFor(userID string) string {
-	plain := ""
-	for _, r := range userID {
-		if r != '-' {
-			plain += string(r)
-		}
-	}
-	return "home-" + plain
 }
 
 func stringSlice(value any) []string {

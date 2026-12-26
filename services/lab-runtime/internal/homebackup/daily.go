@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"lab.example.org/lab-runtime/internal/project"
@@ -17,24 +16,11 @@ const dailyJob = dailyGroup + "-daily"
 // of ownership. Check both ends of the live binding and require the exact
 // namespace, claim and PV in the backup's own KubernetesStatus below.
 func checkDailyBinding(target ScanTarget, pvc, pv, volume, job map[string]any) error {
-	ns, claim := target.Namespace, target.Claim
-	name := stringAt(pvc, "spec", "volumeName")
-	if ns != "coder-u-"+target.OwnerID || claim != "home-"+strings.ReplaceAll(target.OwnerID, "-", "") ||
-		stringAt(pvc, "metadata", "namespace") != ns || stringAt(pvc, "metadata", "name") != claim ||
-		stringAt(pvc, "spec", "storageClassName") != "lab-home-longhorn" ||
-		stringAt(pv, "spec", "storageClassName") != "lab-home-longhorn" ||
-		stringAt(pv, "metadata", "name") != name || stringAt(pv, "spec", "claimRef", "namespace") != ns ||
-		stringAt(pv, "status", "phase") != "Bound" || stringAt(pv, "spec", "csi", "volumeHandle") != stringAt(volume, "metadata", "name") ||
-		stringAt(volume, "spec", "backupTargetName") != "nas-main" ||
-		stringAt(volume, "status", "kubernetesStatus", "namespace") != ns ||
-		stringAt(volume, "status", "kubernetesStatus", "pvcName") != claim ||
-		stringAt(volume, "status", "kubernetesStatus", "pvName") != name {
-		return fmt.Errorf("daily backup requires exact current Home volume binding")
+	if err := checkHomeBinding(target, pvc, pv, volume); err != nil {
+		return err
 	}
-	for _, obj := range []map[string]any{pvc, pv, volume, job} {
-		if nestedValue(obj, "metadata", "deletionTimestamp") != nil {
-			return fmt.Errorf("daily backup binding is being retired")
-		}
+	if nestedValue(job, "metadata", "deletionTimestamp") != nil {
+		return fmt.Errorf("daily job is being retired")
 	}
 	if stringAt(job, "metadata", "name") != dailyJob || stringAt(job, "spec", "name") != dailyJob ||
 		stringAt(job, "spec", "task") != "backup-force-create" || stringAt(job, "spec", "cron") != "5 18 * * *" ||
@@ -75,7 +61,7 @@ func dailyBackup(obj, volume map[string]any, target ScanTarget, pv string) (Back
 			return Backup{}, false, fmt.Errorf("daily backup binding evidence mismatch")
 		}
 	}
-	if b.OwnerID != "" && b.OwnerID != target.OwnerID || stringAt(obj, "status", "backupTargetName") != "nas-main" ||
+	if b.OwnerID != "" && b.OwnerID != target.OwnerID || stringAt(obj, "status", "backupTargetName") != backupTarget ||
 		stringAt(obj, "status", "volumeName") != b.VolumeName || nestedValue(obj, "metadata", "deletionTimestamp") != nil {
 		return Backup{}, false, fmt.Errorf("daily backup identity mismatch")
 	}

@@ -317,15 +317,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 func stringAt(obj map[string]any, path ...string) string {
-	var cur any = obj
-	for _, key := range path {
-		m, ok := cur.(map[string]any)
-		if !ok {
-			return ""
-		}
-		cur = m[key]
-	}
-	s, _ := cur.(string)
+	s, _ := nestedValue(obj, path...).(string)
 	return s
 }
 func stringMapAt(obj map[string]any, path ...string) map[string]string {

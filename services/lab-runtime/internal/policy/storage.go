@@ -149,8 +149,21 @@ func (c *Client) ClaimHomeBackupTask(ctx context.Context, workerID string) (*Hom
 	return claimTask[HomeBackupTask](ctx, c, "/internal/v1/storage/home/backups/claim", workerID)
 }
 
-// ReportHomeBackup reports a published/standard Longhorn backup result.
-func (c *Client) ReportHomeBackup(ctx context.Context, backupID string, body map[string]any) error {
+// HomeBackupReport ties a single immutable outcome to its queue assignment.
+type HomeBackupReport struct {
+	OwnerID          string     `json:"owner_id"`
+	Attempt          int        `json:"attempt"`
+	LeaseID          string     `json:"lease_id"`
+	WorkerID         string     `json:"worker_id"`
+	Status           string     `json:"status"`
+	Generation       string     `json:"generation,omitempty"`
+	ConsistencyMode  string     `json:"consistency_mode,omitempty"`
+	SourceSnapshotAt *time.Time `json:"source_snapshot_at,omitempty"`
+	CompletedAt      *time.Time `json:"completed_at,omitempty"`
+	ErrorCode        string     `json:"error_code,omitempty"`
+}
+
+func (c *Client) ReportHomeBackup(ctx context.Context, backupID string, body HomeBackupReport) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err

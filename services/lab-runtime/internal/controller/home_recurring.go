@@ -11,6 +11,7 @@ import (
 	"lab.example.org/lab-runtime/internal/project"
 )
 
+var longhornVolumeResource = kube.GroupVersion("longhorn.io", "v1beta2", "volumes")
 var longhornRecurringJobResource = kube.GroupVersion("longhorn.io", "v1beta2", "recurringjobs")
 
 // syncHomeRecurringJob maps the user's automatic backup setting to one standard
