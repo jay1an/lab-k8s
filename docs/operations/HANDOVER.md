@@ -15,6 +15,8 @@
 
 移交前，在已准备好离线依赖的开发机运行 `python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud`。这个检查把当前提交解到空目录，验证已提交源码，排除本地未提交文件和旧构建产物的影响。保留输出中的提交号及 `target/committed-*/` 目录。登录截图、日志和现场回执不随源码外发。账号相关改动另跑 `--committed --only accounts`，使用本机准备好的测试程序。
 
+接手账号服务时，按[账号服务交接](OPERATOR.md)先在空目录重建后台程序，再核对本机运维配置和读取凭据。
+
 ## 机器各自做什么
 
 | 主机 | 日常职责 | 先注意什么 |

@@ -201,7 +201,8 @@ def inventory(folder):
     return json.dumps(files, sort_keys=True, separators=(',', ':')).encode()
 
 
-def validate(release, expected):
+def validate_inventory(release, expected):
+    """Verify every file against the pinned installation, independent of the release layout."""
     private(release)
     manifest = release / MANIFEST
     private(manifest)
@@ -209,6 +210,10 @@ def validate(release, expected):
         sha(manifest.read_bytes()) == expected and inventory(release) == manifest.read_bytes(),
         'operator package changed',
     )
+
+
+def validate(release, expected):
+    validate_inventory(release, expected)
     require(
         sha((release / PUBLIC_CA).read_bytes()) == CA_SHA
         and all(

@@ -77,6 +77,19 @@ class QueueDelivery(unittest.TestCase):
         self.assertNotIn('scripts/operations/exchange_pilot.py', package.SOURCE)
         self.assertIn(str(package.RBAC), package.SOURCE)
 
+    def test_existing_release_inventory_does_not_assume_new_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'old-layout').touch(mode=0o600)
+            body = package.inventory(root)
+            manifest = root / package.MANIFEST
+            manifest.touch(mode=0o600)
+            manifest.write_bytes(body)
+            package.validate_inventory(root, package.sha(body))
+            (root / 'old-layout').write_text('unexpected change')
+            with self.assertRaisesRegex(RuntimeError, 'changed'):
+                package.validate_inventory(root, package.sha(body))
+
     def test_service_health_expiry_and_wrong_version(self):
         with (
             tempfile.TemporaryDirectory() as tmp,

@@ -159,7 +159,9 @@ def release_action(action):
     else:
         require(current and current[0] == STUDENT_OPERATOR, 'install approved queue release first')
         digest = current[1]
-    package.validate(package.mount(STUDENT_OPERATOR), digest)
+    # During an upgrade, the running release may have a different asset layout.
+    # Verify its pinned bytes, then let that release validate its own assets.
+    package.validate_inventory(package.mount(STUDENT_OPERATOR), digest)
     execute(STUDENT_OPERATOR, '--check')
     expected = (STUDENT_OPERATOR, digest)
     if action == 'install':

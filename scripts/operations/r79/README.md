@@ -2,6 +2,8 @@
 
 日常操作在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)。管理员步骤见[值班手册](../../../docs/operations/RUNBOOK.md#师生账号管理)。本文面向接手 01 后台服务的同学。
 
+[交接演练和运维配置](../../../docs/operations/OPERATOR.md)涵盖离线打包、检查主机与程序版本、核对读取凭据和续期故障。
+
 ## 先确认运行情况
 
 在 lab-control-01 的中央目录，用现有运维用户执行。前两项查看目标和日常巡检。第三项需要集群权限。它会核对实际安装包、读取身份目录、验证本机服务和运行记录，并在临时目录生成一份模拟网盘配置。它不领取任务，不分配磁盘，也不以学生身份登录。
@@ -29,7 +31,7 @@ python3 -IB scripts/operations/r79/consumer.py verify
 ## 接口和授权边界
 
 - `GET /api/v2/lab/platform/admin/members` 一次返回成员登记、学生设置与导师候选。`advisors_available=false` 表示未能读到名单，不能据此清空已有导师。导师用服务返回的键选择，姓名与账号只用于显示。
-- 学生建号的 `POST /api/v2/lab/platform/admin/members` 可以带 `services`，字段为 `gpus`（0、1、2）、`exchange`、`projects` 和 `advisors`（最多 8 个不同的键）。项目目录可单独使用，直接读写原个人盘上的项目，训练结果只读。独立实验盘按需开通。学生未选计算档位时仅可绑定导师。密码只发往专用创建或重置入口，建号重试保留原 `request_id`。
+- 学生建号的 `POST /api/v2/lab/platform/admin/members` 可以带 `services`，字段为 `gpus`（交互开发 0、1、2 卡）、`training`（独立任务权限）、`exchange`、`projects` 和 `advisors`（最多 8 个不同的键）。项目目录可单独使用，直接读写原个人盘上的项目，训练结果只读。独立实验盘按需开通。学生未选计算档位时仅可绑定导师。密码只发往专用创建或重置入口，建号重试保留原 `request_id`。
 - `POST /api/v2/lab/platform/admin/student-services/{request_id}` 要求平台管理员、当前会话的 CSRF 标记、唯一的 `Idempotency-Key`，以及准确的 `username` 和 `revision`。`save` 传完整 `settings`，`graduate` 另传与账号一致的 `confirm`，`retry` 重新处理原配置。HTTP 202 表示已受理，实际结果看列表中的 `stage`、`settings` 与 `observed`。收到版本冲突时刷新，不要将旧编辑覆盖到新记录。
 - `/internal/v1/student-services/` 下的 `claim`、`report`、`projects` 和 `exchange` 只允许专用后台身份。工作项绑定请求、版本和有时限的租约。使用 [代码](student_control.py)内的受控通道，浏览器不持有后台凭据。平台审计可按 `student.save`、`student.graduate`、`student.graduated` 和请求 ID 关联管理员操作与执行结果。
 
@@ -53,6 +55,6 @@ python3 -IB scripts/operations/r79/consumer.py verify
 
 1. 在隔离环境执行[账号检查](../../review/README.md)和 `scripts/review/r79/lifecycle.py`。核对建号、首次关联、错误重试、运行中保护及停用。正式试点的验收回执必须保留。旧测试学生已经毕业，不再重复使用。
 2. 有变更授权后，用 `python3 -IB scripts/operations/r79/consumer.py prepare` 生成私有版本包。来源是固定提交、既有的包源公钥证书和已验证的网盘程序。校验失败时旧服务仍运行。`install` 先重复校验，只替换原运维用户计划表中的 `lab-student-services-v1` 一行。下一次实际运行后用 `verify` 复查。`disable` 只停止后续领取请求，不能作为撤权或毕业。
-3. 本次后端顺序为 `members-v2 → account-runtime → account-pilot → accounts`。受限阶段仅接受单名试点。提供服务前要核对权限队列、[模板登记](account_templates.py)和[兼容目录](../r71/catalog_release.py)。旧工作区保留原模板。更新模板需本人先保存并在合适时间重启。
+3. R79 原始发布顺序为 `members-v2 → account-runtime → account-pilot → accounts`。受限阶段仅接受单名试点。提供服务前要核对权限队列、[模板登记](account_templates.py)和[兼容目录](../r71/catalog_release.py)。旧工作区保留原模板。更新模板需本人先保存并在合适时间重启。
 4. 前端使用 `scripts/operations/r71/portal.py` 的 `build`、`check`、`release`、`verify`。若页面异常，先 `check-rollback`，确认需回退时再 `rollback` 到上一版静态资源。旧页面不提供新的管理动作。保留后台、数据库、原卷和处理队列。
 5. 已有学生记录时不要降级到不识别这些记录的后端，不要重放初始化或清除停用回执。模板回退只改变新建工作区的默认选择。保留含两代模板的镜像目录。涉及已授权学生时先确认回退对实验盘可见性的影响，再安排兼容修复。

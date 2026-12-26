@@ -91,6 +91,10 @@ python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 
 去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件，截图与日志一起保存在本次检查目录。全部本地验证可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
 
+## 验证运维包
+
+`python3 -IBu scripts/review/r79/package.py` 从 Git 提交和本地 Go 缓存重建两个网盘程序，检查发布包里的账号模块、训练授权、首次建盘和两套挂载。临时目录没有运维凭据。`--only accounts` 还会在隔离的 Coder 主实例和维护实例之间交叉核对停用、只读凭据和维护退出。详见[账号交接](../../docs/operations/OPERATOR.md)。
+
 ## 交接前从空目录复验
 
 ```bash
