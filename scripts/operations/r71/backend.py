@@ -280,6 +280,9 @@ def verify(name, baseline):
     if state.enrollment:
         enrollment_ready(templates, check_accounts=False)
     svc.runtime_health(state.controller.digest)
+    if state.per_task_training and state.project_volumes:
+        from r79.consumer import runtime_transition
+        runtime_transition(state.controller.digest, 'verify')
     svc.gateway_ready(state.api.digest)
     if state.independent_requests:
         compatibility.verify_requests(k)
@@ -364,6 +367,9 @@ def run(action, target):
         verify_daily(templates[runtime])
     if right.enrollment:
         enrollment_ready(templates, check_accounts=action != "release")
+    if right.per_task_training and right.project_volumes:
+        from r79.consumer import runtime_transition
+        runtime_transition(right.controller.digest, 'check' if action != 'release' else 'verify')
     changing_flag = previous == upcoming
     dry = action == 'check'
     # Discover incompatible data even during a dry run, before staging a bundle.
@@ -417,6 +423,8 @@ def run(action, target):
     if not changing_flag:
         svc.smoke(app, bundle, new)
     if action == 'stage':
+        if right.per_task_training and right.project_volumes:
+            runtime_transition(right.controller.digest, 'stage')
         return
     if not changing_flag:
         subprocess.run([sys.executable, '-IB', OPS / 'platform-backup/check.py'], check=True, timeout=100)

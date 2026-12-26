@@ -17,6 +17,7 @@ import (
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
 	"lab.example.org/lab-runtime/internal/training"
+	"lab.internal/training-hardware"
 )
 
 const (
@@ -50,7 +51,7 @@ func (b Binding) TaskID() string {
 func (b Binding) valid() bool {
 	m := workspaceName.FindStringSubmatch(b.Parent)
 	return id.Valid(b.Owner) && id.Valid(b.PVCUID) && id.Valid(b.UID) && (m != nil && id.Valid(m[1]) || b.TaskID() != "") &&
-		(b.Node == "lab-t4-01" || b.Node == "lab-t4-02")
+		hardware.ComputeNode(b.Node)
 }
 
 func Eligible(user policy.User) bool {

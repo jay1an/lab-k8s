@@ -154,12 +154,13 @@ def first_attachment(row, candidate, observation, image):
     return pod
 
 
-def pod_plan(row, candidate, observation, image=None):
+def pod_plan(row, candidate, observation, image=None, *, compute_nodes=verify.LEGACY_HOSTS, storage_nodes=None):
     """Only a pending-stage, enabled, preflight-verified binding gets a Pod plan."""
     pod = first_attachment(row, candidate, observation, image)
     pre = verify.ready_from_observation(candidate, observation, row["binding"]["storage_id"])
     # Preflight uses the internal validator, but its outward result is never a ready recommendation.
-    result = verify.verify(candidate, pre, observation, require_bootstrap=False)
+    result = verify.verify(candidate, pre, observation, compute_nodes=compute_nodes,
+                           storage_nodes=storage_nodes, require_bootstrap=False)
     contract.require(result.get("publishable") is True, "bootstrap preflight observation failed")
     plan = {"schema": 1, "enabled": True, "pod": pod, "bootstrap_required": True,
             "args": pod["spec"]["containers"][0]["args"],

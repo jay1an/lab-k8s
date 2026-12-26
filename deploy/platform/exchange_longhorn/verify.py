@@ -84,7 +84,10 @@ def check_claim(candidate, ready_record, observation):
     return obj, problems
 
 
-def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "lab-t4-02"), require_bootstrap=True):
+LEGACY_HOSTS = ("lab-t4-01", "lab-t4-02")
+
+
+def verify(candidate, ready_record, observation, compute_nodes=LEGACY_HOSTS, require_bootstrap=True, *, storage_nodes=None):
     obj, problems = check_claim(candidate, ready_record, observation)
     if obj is None:
         return {"publishable": False, "ready": None, "policy_observation": None, "problems": problems}
@@ -93,7 +96,9 @@ def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "la
     vol = observation.get("volume") if isinstance(observation.get("volume"), dict) else {}
     replicas = vol.get("replicas") if isinstance(vol.get("replicas"), list) else []
     nodes = [r.get("node") for r in replicas if isinstance(r, dict) and r.get("healthy") is True]
-    _req(len(replicas) == 2 and len(set(nodes)) == 2 and set(nodes) == set(compute_nodes), problems, "two healthy replicas on distinct compute nodes")
+    storage = set(compute_nodes) if storage_nodes is None else set(storage_nodes)
+    _req(len(replicas) == 2 and len(set(nodes)) == 2 and set(nodes) <= storage <= set(compute_nodes),
+         problems, "two healthy replicas on distinct storage nodes")
     _req(vol.get("name") == ready.get("volume_handle") and vol.get("robustness") == "healthy", problems, "Longhorn volume identity/health")
     sm = observation.get("shareManager") if isinstance(observation.get("shareManager"), dict) else {}
     _req(sm.get("ready") is True and sm.get("node") in compute_nodes, problems, "compute share manager")

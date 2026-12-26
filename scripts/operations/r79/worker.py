@@ -226,7 +226,10 @@ def check_components():
     from student_access import SECRET, validate
     from student_control import get
 
+    from experiment_dav import checked_controller
+
     validate(get('secret', SECRET, 'lab-policy'))
+    checked_controller()
     if ROOT != CONTROL:
         check_package()
 

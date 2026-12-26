@@ -46,7 +46,7 @@ COMMON_FILES = (
     'coder_maintenance.py',
     'training_scope.py',
     'release_bundle.py',
-    'r71/versions.py',
+    'compute_fleet.py',
     'home_daily.py',
     'experiment_backup.py',
     'exchange_images.py',
@@ -61,6 +61,7 @@ COMMON_FILES = (
 )
 QUEUE_FILES = (
     'consumer.py',
+    'controller_contract.py',
     'worker.py',
     'worker_package.py',
     'student_control.py',
@@ -79,6 +80,7 @@ QUEUE_FILES = (
     'dav_rotation.py',
 )
 SOURCE = (
+    'services/training-hardware/fleet.json',
     'services/lab-policy/internal/model/student_access.json',
     *('scripts/operations/' + f for f in COMMON_FILES),
     *('scripts/operations/r79/' + f for f in QUEUE_FILES),

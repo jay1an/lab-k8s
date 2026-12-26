@@ -103,6 +103,14 @@ class Tests(unittest.TestCase):
         pending_c = contract.candidate(pending_rows, True)
         self.assertEqual(pending_c["objects"][0]["pending"], FIXTURES[0]["pending"])
         self.assertEqual(pending_c["objects"][0]["binding"]["enabled"], True)
+        compute = {"lab-t4-01", "lab-t4-02", "gpu-only"}
+        storage = compute - {"gpu-only"}
+        separate = json.loads(json.dumps(obs))
+        separate["shareManager"]["node"] = "gpu-only"
+        targets = dict(compute_nodes=compute, storage_nodes=storage)
+        self.assertTrue(verify.verify(pending_c, ready, separate, **targets)["publishable"])
+        separate["volume"]["replicas"][1]["node"] = "gpu-only"
+        self.assertFalse(verify.verify(pending_c, ready, separate, **targets)["publishable"])
         ours = verify.verify(pending_c, ready, obs)
         self.assertTrue(ours["publishable"])
         bad_ready = json.loads(json.dumps(ready)); bad_ready["exchange"]["generation"] = 2

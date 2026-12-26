@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from student_control import LAB, OPS, ROOT, check, get, pin, private
+from student_control import LAB, OPS, ROOT, STATE, Guard, check, get, pin, private
 from student_disks import Experiment, retained
 from student_identity import namespace
 
@@ -19,7 +19,8 @@ import dav_tls
 import exchange_ctl
 from exchange_images import DAV_IMAGE
 from lab_health import dav
-from r71.versions import CURRENT
+from compute_fleet import COMPUTE
+import controller_contract
 
 OPTIONS = ROOT / dav_artifact.SOURCE / 'examples/options.production.json'
 LAYOUT = json.loads((ROOT / dav_artifact.LAYOUTS / 'release.json').read_bytes())
@@ -28,14 +29,18 @@ LAYOUT = json.loads((ROOT / dav_artifact.LAYOUTS / 'release.json').read_bytes())
 def checked_controller():
     deployment = get('deployment', 'lab-runtime', 'lab-runtime-system')
     meta, status = deployment['spec']['template']['metadata'], deployment['status']
+    digest = meta.get('annotations', {}).get(LAB + 'binary-sha256')
+    try:
+        controller_contract.verify(ROOT, STATE, digest)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise Guard('unavailable', retry=True) from exc
     check(
-        meta['annotations'][LAB + 'binary-sha256'] == CURRENT.controller.digest
-        and status['observedGeneration'] == deployment['metadata']['generation']
-        and status.get('availableReplicas') == status.get('updatedReplicas') == 1,
+        status['observedGeneration'] == deployment['metadata']['generation']
+        and status.get('availableReplicas') == status.get('updatedReplicas') == status.get('replicas') == 1,
         'unavailable',
         retry=True,
     )
-    for node in ('lab-t4-01', 'lab-t4-02'):
+    for node in sorted(COMPUTE):
         images = get('node', node)['status']['images']
         check(any(LAYOUT['init']['image'] in image['names'] for image in images), 'unavailable', retry=True)
 

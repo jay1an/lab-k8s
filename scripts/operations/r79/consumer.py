@@ -140,35 +140,51 @@ def tick(checksum):
 
 def approved_package(action, current, k):
     """Never derive a rollback package from the contents of the releases directory."""
-    from r71.versions import R79_INVENTORY, R79_OPERATOR, STATES, STUDENT_INVENTORY, STUDENT_OPERATOR
+    from r71 import versions
 
-    previous = (R79_OPERATOR, R79_INVENTORY)
+    original = versions.R87_OPERATOR, versions.R87_INVENTORY
+    previous = versions.R97_OPERATOR, versions.R97_INVENTORY
+    wanted = versions.STUDENT_OPERATOR, versions.STUDENT_INVENTORY
     if action == 'restore':
+        from controller_release import deployed
         from r71.service_compatibility import check_move
 
-        require(
-            current and (current[0] == STUDENT_OPERATOR or current == previous), 'unknown current consumer'
-        )
-        check_move(k, STATES['r87'], STATES['r87-runtime'])
+        require(current in (wanted, previous), 'unknown current consumer')
+        require(deployed() == versions.R88_CONTROLLER, 'restore the matching Runtime before this worker')
+        check_move(k, versions.STATES['r97'], versions.STATES['r97'])
         return previous
     if action in ('prepare', 'install'):
         require(
-            not current or current == previous or current[0] == STUDENT_OPERATOR,
+            not current or current in (original, previous) or current[0] == wanted[0],
             'check current student consumer before upgrade',
         )
-        digest = package.prepare(STUDENT_OPERATOR)
+        digest = package.prepare(wanted[0])
         require(
-            not current or current[0] != STUDENT_OPERATOR or current[1] == digest,
+            not current or current[0] != wanted[0] or current[1] == digest,
             'same revision with different inventory',
         )
-        require(digest == STUDENT_INVENTORY, 'package inventory differs from the approved build')
-        return STUDENT_OPERATOR, digest
+        require(digest == wanted[1], 'package inventory differs from the approved build')
+        return wanted
     require(
-        action == 'verify' and current and current[0] == STUDENT_OPERATOR,
-        'install approved queue release first',
+        action == 'verify' and current and current[0] == wanted[0], 'install approved queue release first'
     )
-    require(current[1] == STUDENT_INVENTORY, 'unexpected installed inventory')
+    require(current[1] == wanted[1], 'unexpected installed inventory')
     return current
+
+
+def check_receipt(revision, digest):
+    import controller_contract
+
+    controller_contract.verify(package.mount(revision), STATE, digest)
+
+
+def runtime_transition(digest, action):
+    from controller_release import reconcile
+    from r71.versions import STUDENT_OPERATOR, STUDENT_INVENTORY
+
+    pair = installed(read_cron())
+    require(pair == (STUDENT_OPERATOR, STUDENT_INVENTORY), 'check the installed student worker')
+    reconcile(pair, digest, action)
 
 
 def release_action(action):
@@ -191,6 +207,10 @@ def release_action(action):
     # An older package has its own asset layout. Verify the inventory
     # before asking the frozen release to validate its dependencies.
     package.validate_inventory(package.mount(revision), digest)
+    if action != 'restore':
+        from controller_release import deployed, reconcile
+
+        reconcile(expected, deployed().digest, 'verify' if action == 'verify' else 'stage')
     execute(revision, '--check')
     if action in ('install', 'restore'):
         require(
@@ -225,7 +245,10 @@ def main():
         if args.action == 'tick':
             tick(args.checksum)
         else:
-            release_action(args.action)
+            from maintenance_lock import maintenance
+
+            with maintenance(CONTROL / 'target/r71/backend.lock'):
+                release_action(args.action)
 
 
 if __name__ == '__main__':

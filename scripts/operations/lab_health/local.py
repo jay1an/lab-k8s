@@ -113,11 +113,16 @@ def traffic():
 
 
 def student_queue():
-    from r71.versions import STUDENT_OPERATOR
+    from r71.versions import CURRENT, STUDENT_OPERATOR, STUDENT_INVENTORY
     from r79 import consumer
     service = consumer.installed(consumer.read_cron())
-    if not service or service[0] != STUDENT_OPERATOR:
+    if service != (STUDENT_OPERATOR, STUDENT_INVENTORY):
         yield Result('student_queue', '学生权限同步', 'fail', '后台服务未启用或版本不匹配')
+        return
+    try:
+        consumer.check_receipt(STUDENT_OPERATOR, CURRENT.controller.digest)
+    except (ValueError, RuntimeError, OSError):
+        yield Result('student_queue', '学生权限同步', 'fail', '请检查账号后台与 Runtime 的网盘兼容回执')
         return
     phase = consumer.status(STUDENT_OPERATOR)
     yield check('student_queue', '学生权限同步', phase != 'deferred',

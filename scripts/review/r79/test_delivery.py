@@ -26,16 +26,22 @@ class QueueDelivery(unittest.TestCase):
         self.assertEqual(consumer.update(two, None), base + after)
         self.assertFalse(consumer.update(b'', None))
 
-    def test_rollback_only_to_approved_bytes_and_empty_features(self):
+    def test_rollback_only_to_pinned_operator_and_matching_runtime(self):
         from r71 import versions
 
-        previous = (versions.R79_OPERATOR, versions.R79_INVENTORY)
+        previous = (versions.R97_OPERATOR, versions.R97_INVENTORY)
         with (
             patch.object(versions, 'STUDENT_OPERATOR', self.a[0]),
+            patch.object(versions, 'STUDENT_INVENTORY', self.a[1]),
+            patch('controller_release.deployed', return_value=versions.R88_CONTROLLER) as deployed,
             patch('r71.service_compatibility.check_move') as guard,
         ):
             self.assertEqual(consumer.approved_package('restore', self.a, None), previous)
             guard.assert_called_once()
+            deployed.return_value = versions.R87_CONTROLLER
+            with self.assertRaisesRegex(RuntimeError, 'matching Runtime'):
+                consumer.approved_package('restore', self.a, None)
+            deployed.return_value = versions.R88_CONTROLLER
             with self.assertRaisesRegex(RuntimeError, 'unknown'):
                 consumer.approved_package('restore', self.b, None)
             guard.side_effect = RuntimeError('new permissions active')

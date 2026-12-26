@@ -26,9 +26,13 @@ class Toolchain(unittest.TestCase):
         self.assertFalse(select('portal').modules)
         self.assertFalse(select('cloud').modules)
         self.assertEqual(select('cloud', nextcloud=True).modules, (toolchain.DAV,))
-        self.assertEqual(select('student').modules, ('services/lab-policy', 'services/lab-runtime'))
         self.assertEqual(
-            select('policy', 'http').modules, ('services/lab-policy', 'services/lab-resources')
+            select('student').modules,
+            ('services/training-hardware', 'services/lab-policy', 'services/lab-runtime'),
+        )
+        self.assertEqual(
+            select('policy', 'http').modules,
+            ('services/training-hardware', 'services/lab-policy', 'services/lab-resources'),
         )
 
     def test_browser_is_intrinsic_for_real_logins_and_roles(self):

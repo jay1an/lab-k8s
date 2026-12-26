@@ -8,6 +8,7 @@ from student_control import Guard, LAB, OPS, ROOT, check, get, kube, pin, uid
 from student_objects import delete_checked
 
 sys.path[:0] = [str(OPS), str(ROOT / 'deploy/platform')]
+from compute_fleet import COMPUTE, STORAGE
 from exchange_images import BOOTSTRAP_IMAGE
 from exchange_longhorn import bootstrap, contract, verify
 
@@ -183,13 +184,16 @@ def prepare(job, disk, *, closing=False):
     plan = bootstrap.first_attachment(row, candidate, data, BOOTSTRAP_IMAGE)
     check(plan['metadata']['name'] == 'exchange-bootstrap-' + disk.sid, 'storage')
     expected = disk.exchange(volume)
+    targets = dict(compute_nodes=COMPUTE, storage_nodes=STORAGE)
     if not receipt.exists():
         job.report('renew')
         with disk.publisher(bootstrap=True) as actor:
             check(disk.phase() == 'pending' and disk.volume()[0] == volume, 'storage')
             observe(job, disk, volume, plan, data, actor)
-        check(bootstrap.pod_plan(row, candidate, data, BOOTSTRAP_IMAGE)['pod'] == plan, 'storage')
-        result = verify.verify(candidate, dict(exchange=expected), data)
+        check(
+            bootstrap.pod_plan(row, candidate, data, BOOTSTRAP_IMAGE, **targets)['pod'] == plan, 'storage'
+        )
+        result = verify.verify(candidate, dict(exchange=expected), data, **targets)
         check(result['publishable'] and disk.volume()[0] == volume and disk.phase() == 'pending', 'storage')
         pin(receipt, result)
     else:

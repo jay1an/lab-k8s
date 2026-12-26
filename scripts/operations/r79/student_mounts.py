@@ -12,6 +12,7 @@ import experiment_dav
 import experiment_cloud as cloud
 import dav_artifact
 import experiment_backup
+from compute_fleet import COMPUTE, STORAGE
 from exchange_images import DAV_IMAGE
 
 
@@ -97,11 +98,10 @@ def probe(backend):
     check(status, 'storage', retry=True)
     replicas = status['volume']['replicas']
     nodes = {r['node'] for r in replicas}
-    compute = {'lab-t4-01', 'lab-t4-02'}
     check(
         1 <= len(replicas) == len(nodes) <= 2
-        and nodes <= compute
-        and status['shareManager']['node'] in compute,
+        and nodes <= STORAGE
+        and status['shareManager']['node'] in COMPUTE,
         'storage',
     )
     code = (OPS / 'dav_probe_access.php').read_text().removeprefix('<?php')

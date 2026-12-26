@@ -23,9 +23,11 @@ class Health(unittest.TestCase):
         from r79 import consumer
         version = labctl.versions()['student_operator']['commit']
         self.assertRegex(version, '^[0-9a-f]{40}$')
-        service = consumer.entry(version, 'a' * 64)
+        from r71.versions import STUDENT_INVENTORY
+        service = consumer.entry(version, STUDENT_INVENTORY)
         for value, phase, expected in (
             (b'', 'complete', 'fail'),
+            (consumer.entry(version, '0'*64), 'complete', 'fail'),
             (consumer.entry('b' * 40, 'a' * 64), 'complete', 'fail'),
             (service, 'complete', 'ok'),
             (service, 'running', 'ok'),
@@ -33,6 +35,7 @@ class Health(unittest.TestCase):
         ):
             with (self.subTest(service_present=bool(value), phase=phase),
                   patch.object(consumer, 'read_cron', return_value=value),
+                  patch.object(consumer, 'check_receipt'),
                   patch.object(consumer, 'status', return_value=phase) as status):
                 result, = local.student_queue()
                 self.assertEqual(result.status, expected)
@@ -40,6 +43,18 @@ class Health(unittest.TestCase):
                     status.assert_called_once_with(version)
                 else:
                     status.assert_not_called()
+
+    def test_heartbeat_does_not_hide_a_missing_controller_receipt(self):
+        from r71.versions import STUDENT_OPERATOR, STUDENT_INVENTORY
+        from r79 import consumer
+
+        with (patch.object(consumer, 'read_cron', return_value=consumer.entry(STUDENT_OPERATOR, STUDENT_INVENTORY)),
+              patch.object(consumer, 'check_receipt', side_effect=FileNotFoundError),
+              patch.object(consumer, 'status', return_value='complete') as status):
+            row, = local.student_queue()
+            self.assertEqual(row.status, 'fail')
+            self.assertIn('兼容回执', row.detail)
+            status.assert_not_called()
 
     def test_summary_and_exit_code(self):
         out = io.StringIO()
