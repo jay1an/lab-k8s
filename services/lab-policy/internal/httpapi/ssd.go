@@ -52,7 +52,10 @@ func (s *Server) handleMySSDSyncSettings(w http.ResponseWriter, r *http.Request,
 	}
 	var active any
 	if task, err := s.Store.ActiveSSDSyncTask(r.Context(), id.SubjectID); err == nil {
-		active = task
+		active = publicSSDTask(*task)
+	} else if err != store.ErrNotFound {
+		writeErr(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"owner_id": set.OwnerID, "enabled": set.Enabled,
 		"frequency": set.Frequency, "last_attempt_at": set.LastAttemptAt,
@@ -60,15 +63,11 @@ func (s *Server) handleMySSDSyncSettings(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *Server) handleUpdateMySSDSyncSettings(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
-	var body struct {
-		Enabled   bool   `json:"enabled"`
-		Frequency string `json:"frequency"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	enabled, frequency, ok := readSchedule(w, r)
+	if !ok {
 		return
 	}
-	set, err := s.Store.SetSSDSyncSettings(r.Context(), id.SubjectID, body.Enabled, body.Frequency, s.now())
+	set, err := s.Store.SetSSDSyncSettings(r.Context(), id.SubjectID, enabled, frequency, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -82,7 +81,7 @@ func (s *Server) handleRequestMySSDSync(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, task)
+	writeJSON(w, http.StatusAccepted, publicSSDTask(*task))
 }
 
 func (s *Server) handleAdminGetSSD(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -119,8 +118,7 @@ func (s *Server) handleAdminSetSSDDesired(w http.ResponseWriter, r *http.Request
 		DesiredBytes int64  `json:"desired_bytes"`
 		Reason       string `json:"reason"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readRequestObject(w, r, &body) {
 		return
 	}
 	space, err := s.Store.SetSSDDesired(r.Context(), uid, id.SubjectID, body.DesiredBytes, s.now())
@@ -143,8 +141,11 @@ func (s *Server) handleAdminProvisionSSD(w http.ResponseWriter, r *http.Request,
 	var body struct {
 		DesiredBytes int64 `json:"desired_bytes"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.DesiredBytes > 0 {
+	// Only an empty request is a retry. A malformed resize must never enqueue one.
+	if r.Body != http.NoBody {
+		if !readRequestObject(w, r, &body) {
+			return
+		}
 		space, err := s.Store.SetSSDDesired(r.Context(), uid, id.SubjectID, body.DesiredBytes, s.now())
 		if err != nil {
 			writeErr(w, r, err)
@@ -158,7 +159,7 @@ func (s *Server) handleAdminProvisionSSD(w http.ResponseWriter, r *http.Request,
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, task)
+	writeJSON(w, http.StatusAccepted, publicSSDTask(*task))
 }
 
 func (s *Server) handleAdminListSSDTasks(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -170,7 +171,11 @@ func (s *Server) handleAdminListSSDTasks(w http.ResponseWriter, r *http.Request,
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	views := make([]ssdTaskView, len(items))
+	for i, t := range items {
+		views[i] = publicSSDTask(t)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": views})
 }
 
 func (s *Server) handleRegisterSSDIdentity(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {

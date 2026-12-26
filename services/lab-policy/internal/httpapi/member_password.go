@@ -20,7 +20,7 @@ func (s *Server) handleMemberPassword(w http.ResponseWriter, r *http.Request, id
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if !readAdminObject(w, r, &input) {
+	if !readRequestObject(w, r, &input) {
 		return
 	}
 	request, err := uuid.Parse(r.PathValue("request_id"))

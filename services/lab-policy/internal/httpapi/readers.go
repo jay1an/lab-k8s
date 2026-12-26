@@ -75,7 +75,7 @@ func decodeStrict(raw json.RawMessage, out any) error {
 	return nil
 }
 
-// objectKeys decodes a JSON object without dropping duplicate keys and returns
+// objectKeys decodes a JSON object into raw fields and returns
 // its members, so required fields can be distinguished from zero values.
 func objectKeys(raw json.RawMessage, ctx string) (map[string]json.RawMessage, error) {
 	var m map[string]json.RawMessage

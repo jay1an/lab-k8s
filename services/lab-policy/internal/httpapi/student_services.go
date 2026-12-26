@@ -94,7 +94,7 @@ func (s *Server) changeStudentServices(w http.ResponseWriter, r *http.Request, a
 		Confirm  string        `json:"confirm,omitempty"`
 		Settings *studentInput `json:"settings,omitempty"`
 	}
-	if !readAdminObject(w, r, &change) {
+	if !readRequestObject(w, r, &change) {
 		return
 	}
 	if change.Username == "" || change.Version < 1 || (change.Action == "graduate" && change.Confirm != change.Username) {
@@ -160,7 +160,7 @@ func (s *Server) claimStudent(w http.ResponseWriter, r *http.Request, _ *auth.Id
 	var in struct {
 		ID *uuid.UUID `json:"id"`
 	}
-	if !readAdminObject(w, r, &in) {
+	if !readRequestObject(w, r, &in) {
 		return
 	}
 	task, err := s.Store.ClaimStudent(r.Context(), in.ID, s.StudentPilot)
@@ -168,7 +168,7 @@ func (s *Server) claimStudent(w http.ResponseWriter, r *http.Request, _ *auth.Id
 }
 func (s *Server) reportStudent(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
 	var in store.ServiceReport
-	if !readAdminObject(w, r, &in) {
+	if !readRequestObject(w, r, &in) {
 		return
 	}
 	err := s.Store.ReportServices(r.Context(), in)
@@ -176,7 +176,7 @@ func (s *Server) reportStudent(w http.ResponseWriter, r *http.Request, _ *auth.I
 }
 func (s *Server) syncStudentExchange(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
 	var in store.ExchangeAction
-	if !readAdminObject(w, r, &in) {
+	if !readRequestObject(w, r, &in) {
 		return
 	}
 	rec, err := s.Store.SyncStudentExchange(r.Context(), in)
@@ -185,7 +185,7 @@ func (s *Server) syncStudentExchange(w http.ResponseWriter, r *http.Request, _ *
 
 func (s *Server) syncStudentProjects(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
 	var in store.ProjectAction
-	if !readAdminObject(w, r, &in) {
+	if !readRequestObject(w, r, &in) {
 		return
 	}
 	view, err := s.Store.SyncStudentProjects(r.Context(), in)

@@ -131,7 +131,7 @@ func (s *Server) handleCreateMember(w http.ResponseWriter, r *http.Request, id *
 		return
 	}
 	var input memberInput
-	if !readAdminObject(w, r, &input) {
+	if !readRequestObject(w, r, &input) {
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)

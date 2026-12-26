@@ -39,7 +39,7 @@ func (s *Server) handleStudentSetup(w http.ResponseWriter, r *http.Request, id *
 		Username string `json:"username"`
 		Profile  string `json:"profile"`
 	}
-	if !readAdminObject(w, r, &body) {
+	if !readRequestObject(w, r, &body) {
 		return
 	}
 	view, err := s.Store.EnrollStudent(r.Context(), owner, id.SubjectID, body.Username, body.Profile, s.now())

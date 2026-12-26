@@ -126,15 +126,11 @@ func (s *Server) handleListHomeBackups(w http.ResponseWriter, r *http.Request, i
 }
 
 func (s *Server) handleSetHomeBackupSettings(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
-	var b struct {
-		Enabled   bool   `json:"enabled"`
-		Frequency string `json:"frequency"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	enabled, frequency, ok := readSchedule(w, r)
+	if !ok {
 		return
 	}
-	if _, err := s.Store.SetHomeBackupSettings(r.Context(), id.SubjectID, b.Enabled, b.Frequency, s.now()); err != nil {
+	if _, err := s.Store.SetHomeBackupSettings(r.Context(), id.SubjectID, enabled, frequency, s.now()); err != nil {
 		writeErr(w, r, err)
 		return
 	}
