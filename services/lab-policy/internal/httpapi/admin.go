@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -86,8 +85,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		return
 	}
 	var body approveBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readApplication(w, r, &body) {
 		return
 	}
 	from, err1 := time.Parse(time.RFC3339, body.ValidFrom)
@@ -96,8 +94,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "valid_from and valid_until must be RFC3339"))
 		return
 	}
-	if body.Reason == "" {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+	if !validDecision(w, r, body.Reason) {
 		return
 	}
 	request, err := s.Store.GetRequest(r.Context(), reqID)
@@ -150,8 +147,7 @@ func (s *Server) handleReject(w http.ResponseWriter, r *http.Request, id *auth.I
 	var body struct {
 		Reason string `json:"reason"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Reason == "" {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+	if !readApplication(w, r, &body) || !validDecision(w, r, body.Reason) {
 		return
 	}
 	req, err := s.Store.RejectRequest(r.Context(), reqID, id.SubjectID, body.Reason, s.now())
@@ -191,8 +187,7 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request, id *auth.I
 		Reason      string `json:"reason"`
 		StopRunning bool   `json:"stop_running"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Reason == "" {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+	if !readApplication(w, r, &body) || !validDecision(w, r, body.Reason) {
 		return
 	}
 	grant, err := s.Store.RevokeGrant(r.Context(), grantID, id.SubjectID, body.Reason, s.now())
@@ -324,12 +319,10 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	var body updateUserBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readApplication(w, r, &body) {
 		return
 	}
-	if body.Reason == "" {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+	if !validDecision(w, r, body.Reason) {
 		return
 	}
 	if body.Tier != nil && !body.Tier.Valid() {

@@ -301,8 +301,7 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	var body createRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readApplication(w, r, &body) {
 		return
 	}
 	if body.GPUTier != "" {
@@ -368,8 +367,8 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid pool"))
 		return
 	}
-	if body.Reason == "" || len(body.Reason) > 2000 {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason is required"))
+	if !validText(body.Reason, purposeLimit, true) {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason must contain 1 to 2000 characters"))
 		return
 	}
 	if body.DurationSeconds < 60 || body.DurationSeconds > 2592000 {
@@ -434,11 +433,12 @@ func (s *Server) handleCancelRequest(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request id"))
 		return
 	}
-	var body struct {
-		Reason string `json:"reason"`
+	reason, ok := cancellation(r)
+	if !ok {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid cancellation reason"))
+		return
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	req, err := s.Store.CancelRequest(r.Context(), reqID, id.SubjectID, body.Reason, s.now())
+	req, err := s.Store.CancelRequest(r.Context(), reqID, id.SubjectID, reason, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return

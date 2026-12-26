@@ -27,7 +27,8 @@ type CreateRequestInput struct {
 }
 
 // CreateRequest stores a PENDING application. A duplicate pending application
-// for the same subject and pool returns the existing row with created=false.
+// for the same subject, pool and use returns the original row. A training
+// approval cannot replace a workspace approval, even for identical cards.
 func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.AccessRequest, bool, error) {
 	if in.GPUScope == model.TrainingGrant {
 		if err := validateTrainingRequest(in); err != nil {
@@ -36,7 +37,7 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 	} else if in.GPUScope == "tier" || in.GPUScope == "tier_extra" {
 		if in.Spec.GPUStandard+in.Spec.GPUPremium < 1 || in.Spec.GPUStandard+in.Spec.GPUPremium > 16 || in.Spec.GPUTypeID != "" ||
 			in.Spec.CPUMillicores < 0 || in.Spec.MemoryBytes < 0 || in.Spec.ScratchBytes != 0 {
-			return nil, false, model.NewError(model.CodeValidationFailed, "tier request must authorize exactly one GPU without a fixed CPU/RAM spec")
+			return nil, false, model.NewError(model.CodeValidationFailed, "tier request requires a whole-card count without a fixed model or scratch space")
 		}
 	} else if err := in.Spec.Validate(); err != nil {
 		return nil, false, model.NewError(model.CodeValidationFailed, "%s", err.Error())
@@ -60,8 +61,9 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 	}
 
 	var existing uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT id FROM access_requests WHERE subject_id=$1 AND pool_id=$2 AND status='PENDING'`,
-		in.SubjectID, in.Pool).Scan(&existing)
+	err = tx.QueryRow(ctx, `SELECT id FROM access_requests
+        WHERE subject_id=$1 AND pool_id=$2 AND status='PENDING' AND (gpu_scope='training')=$3`,
+		in.SubjectID, in.Pool, in.GPUScope == model.TrainingGrant).Scan(&existing)
 	if err == nil {
 		r, err := getRequestTx(ctx, tx, existing)
 		return r, false, err
@@ -70,9 +72,15 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 		return nil, false, err
 	}
 
+	if in.GPUScope == "tier_extra" {
+		if err := checkExtraCapacity(ctx, tx, in.SubjectID, in.Pool, in.Spec.GPUStandard+in.Spec.GPUPremium); err != nil {
+			return nil, false, err
+		}
+	}
+
 	id := uuid.New()
 	_, err = tx.Exec(ctx, `
-		INSERT INTO access_requests (id, subject_id, status, pool_id, cpu_millicores, memory_bytes,
+        INSERT INTO access_requests (id, subject_id, status, pool_id, cpu_millicores, memory_bytes,
 			gpu_standard, gpu_premium, gpu_type_id, scratch_bytes, duration_seconds, reason, workspace_id, created_at, updated_at, gpu_scope)
 		VALUES ($1,$2,'PENDING',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14)`,
 		id, in.SubjectID, in.Pool, in.Spec.CPUMillicores, in.Spec.MemoryBytes, in.Spec.GPUStandard,
@@ -305,6 +313,9 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		return nil, nil, model.NewError(model.CodeValidationFailed, "only a training approval has a run budget")
 	}
 	tierRequest := r.GPUScope == "tier"
+	if in.GPULimitChange != nil && (r.GPUScope == "tier_extra" || !gpuRequest) {
+		return nil, nil, model.NewError(model.CodeValidationFailed, "a temporary grant cannot change the permanent GPU budget")
+	}
 	needsLimit := tierRequest || in.GPULimitChange != nil
 	var currentLimit int
 	limitColumn := ""
@@ -362,6 +373,9 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 			WithDetail("legacy_reason", "approved_gpu_count_exceeds_account_limit")
 	}
 	if r.GPUScope == "tier_extra" {
+		if err := checkExtraCapacity(ctx, tx, r.SubjectID, r.Pool, required); err != nil {
+			return nil, nil, err
+		}
 		var existing int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM grants WHERE subject_id=$1 AND pool_id=$2 AND gpu_scope='tier_extra'
 			AND revoked_at IS NULL AND valid_from < $4 AND valid_until > $3`, r.SubjectID, r.Pool, in.ValidFrom, in.ValidUntil).Scan(&existing); err != nil {

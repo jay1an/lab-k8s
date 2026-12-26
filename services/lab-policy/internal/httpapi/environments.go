@@ -119,35 +119,9 @@ func (s *Server) handleListGPUTypes(w http.ResponseWriter, r *http.Request, _ *a
 	for i := range items {
 		items[i].MaxSingleNode = maxNode[items[i].TypeID]
 	}
-	tiers := map[string]any{}
-	for _, tier := range []string{"standard", "premium"} {
-		t := map[string]any{"registered_types": 0, "usable_types": 0, "capacity_known": false, "total": nil, "available": nil}
-		var total, available int
-		count, usable, unknown := 0, 0, 0
-		for _, g := range items {
-			if g.Tier != tier {
-				continue
-			}
-			count++
-			if !g.Schedulable || !g.WholeCard || !g.NodeSelectorsVerified {
-				continue
-			}
-			usable++
-			if g.CapacityKnown && g.Total != nil && g.Available != nil {
-				total += *g.Total
-				available += *g.Available
-			} else {
-				unknown++
-			}
-		}
-		t["registered_types"] = count
-		t["usable_types"] = usable
-		if usable > 0 && unknown == 0 {
-			t["capacity_known"] = true
-			t["total"] = total
-			t["available"] = available
-		}
-		tiers[tier] = t
+	tiers := map[string]model.TierCapacity{
+		"standard": model.CapacityForTier(items, "standard"),
+		"premium":  model.CapacityForTier(items, "premium"),
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "tiers": tiers})
 }
@@ -221,7 +195,7 @@ func (s *Server) handleCreateImageRequest(w http.ResponseWriter, r *http.Request
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	if strings.TrimSpace(body.Purpose) == "" || len(body.Purpose) > 2000 || strings.TrimSpace(body.BaseEnvironment) == "" {
+	if !validText(body.Purpose, purposeLimit, true) || strings.TrimSpace(body.BaseEnvironment) == "" {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "purpose and base_environment are required"))
 		return
 	}
@@ -318,7 +292,7 @@ func (s *Server) handleAdminReviewImageRequest(w http.ResponseWriter, r *http.Re
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	if (body.Decision != "approve" && body.Decision != "reject") || strings.TrimSpace(body.Reason) == "" {
+	if (body.Decision != "approve" && body.Decision != "reject") || !validText(body.Reason, purposeLimit, true) {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "decision and reason are required"))
 		return
 	}
@@ -346,6 +320,10 @@ func (s *Server) handleAdminProgressImageRequest(w http.ResponseWriter, r *http.
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+		return
+	}
+	if !validText(body.Reason, purposeLimit, false) {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "reason must contain at most 2000 characters"))
 		return
 	}
 	switch body.State {
@@ -565,7 +543,7 @@ func (s *Server) handleAdminSetEnvironmentVersionStatus(w http.ResponseWriter, r
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	if (body.Status != "deprecated" && body.Status != "revoked") || strings.TrimSpace(body.Reason) == "" {
+	if (body.Status != "deprecated" && body.Status != "revoked") || !validText(body.Reason, purposeLimit, true) {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "status and reason are required"))
 		return
 	}

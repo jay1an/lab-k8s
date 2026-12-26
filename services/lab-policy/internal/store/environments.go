@@ -13,7 +13,15 @@ import (
 )
 
 func (s *PG) ListGPUTypes(ctx context.Context) ([]model.GPUType, error) {
-	rows, err := s.pool.Query(ctx, `SELECT type_id, vendor, product_name, memory_bytes, nominal_memory_bytes, visible_memory_bytes, tier, whole_card,
+	return listGPUTypes(ctx, s.pool)
+}
+
+type gpuCatalog interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func listGPUTypes(ctx context.Context, q gpuCatalog) ([]model.GPUType, error) {
+	rows, err := q.Query(ctx, `SELECT type_id, vendor, product_name, memory_bytes, nominal_memory_bytes, visible_memory_bytes, tier, whole_card,
 		schedulable, mixed_card_node, capacity_known, node_selectors_verified, total, available, node_selector, updated_at
 		FROM gpu_types ORDER BY type_id`)
 	if err != nil {

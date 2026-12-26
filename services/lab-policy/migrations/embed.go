@@ -3,7 +3,7 @@ package migrations
 
 import "embed"
 
-// FS holds the ordered, additive migration files.
+// FS holds the ordered migration files.
 //
 //go:embed *.sql
 var FS embed.FS

@@ -137,11 +137,11 @@ export interface paths {
         /**
          * 提交越级或限额申请
          * @description 服务端从会话取 `subject_id`，忽略请求体里的任何用户标识。
-         *     同一用户对同一 (pool, spec) 存在 `PENDING` 申请时，重复提交返回该申请并带
-         *     `Idempotency-Replayed: true`，不产生第二条。
-         *     若用户默认资格已允许该池、且该规格在 `basic` 单工作区边界内，服务端直接返回
-         *     `422 APPROVAL_REQUIRED` 之外的 `409 CONFLICT`（`code=APPROVAL_NOT_REQUIRED`），
-         *     提示无需申请，避免审批噪音。
+         *     每个用户在同一资源池可各保留一条工作区申请和一条单次训练申请。`gpu_scope=training`
+         *     属于单次训练。其余属于工作区。同用途再次提交会返回原待审记录及
+         *     `Idempotency-Replayed: true`，即使请求的数量或时长不同也不会覆盖原记录。
+         *     重用同一个幂等键和相同内容会重放原始响应。用途按 Unicode 码点计数。
+         *     已有直接权限且无需申请时返回 `409 CONFLICT`，详情的 `reason` 为 `approval_not_required`。
          *
          */
         post: operations["createRequest"];
@@ -615,7 +615,7 @@ export interface components {
              */
             gpu_tier?: "standard" | "premium";
             /**
-             * @description A training request covers one full job. A tier_extra request adds cards for a fixed period.
+             * @description A training request covers one full job. A tier_extra request adds cards for a fixed period. When known, the installed pool total bounds base plus extra cards. Temporary utilization does not lower this total.
              * @enum {string}
              */
             gpu_scope?: "tier" | "tier_extra" | "training";
@@ -633,6 +633,7 @@ export interface components {
             duration_seconds: number;
             reason: string;
         };
+        /** @description A permanent change. Never permitted with tier_extra or training. */
         GPULimitChange: {
             pool: string;
             expected: number;
@@ -642,7 +643,7 @@ export interface components {
             gpu_limit_change?: components["schemas"]["GPULimitChange"];
             /** @description Required only for training. The dispatch window may span up to 24 hours. */
             run_seconds?: number;
-            /** @description Optional partial approval for a tier GPU request; defaults to requested count */
+            /** @description An optional partial approval up to the requested count. Temporary extra cards are checked again against known inventory and the current base budget. */
             gpu_count?: number;
             /** Format: date-time */
             valid_from: string;
@@ -1028,13 +1029,13 @@ export interface operations {
                     "application/json": components["schemas"]["AccessRequest"];
                 };
             };
-            /** @description 已存在等价的 PENDING 申请（返回该申请），或无需审批 */
+            /** @description 同池同用途已有待审记录，或当前操作存在冲突 */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AccessRequest"];
+                    "application/json": components["schemas"]["AccessRequest"] | components["schemas"]["Error"];
                 };
             };
             default: components["responses"]["Error"];

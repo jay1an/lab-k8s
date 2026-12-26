@@ -8,7 +8,7 @@ import (
 )
 
 // Migrate applies every embedded migration whose version is not yet recorded.
-// Migrations are additive; the policy database is separate from Coder's and no
+// Each migration is transactional. The policy database is separate from Coder's and no
 // Coder table is ever altered.
 func (s *PG) Migrate(ctx context.Context) error {
 	entries, err := migrations.FS.ReadDir(".")

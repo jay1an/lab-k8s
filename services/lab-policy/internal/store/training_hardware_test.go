@@ -65,6 +65,10 @@ func (x *trainingTest) capacity(free, largest int) {
 func TestTrainingDDPGrantAndInventory(t *testing.T) {
 	x := training(t)
 	x.hardware(2)
+	// Report both T4 nodes before requesting extra capacity. Neither node
+	// has to be idle when the approval is issued.
+	x.observe([]int{1, 2}, nil)
+	x.capacity(1, 1)
 	// No silent downgrade to the one-card allowance.
 	if _, err := x.st.SubmitTraining(x.ctx, x.owner, uuid.New(), x.spec, x.now); err == nil {
 		t.Fatal("exceeded base")

@@ -1,98 +1,19 @@
 """Exercise student endpoints on the same loopback stack as the portal client."""
 
-from datetime import datetime, timedelta, timezone
-import json
 import subprocess
-import urllib.error
-import urllib.request
 from uuid import uuid4
 
 from . import sources
+from .approvals import partial_approval
+from .contract_http import post, read
 from .home_receipts import exercise_receipts
 from .openapi import validate
-from .services import CLIENT, Stack, get
-
-
-def read(stack, profile, path, group, template=None):
-    status, body = get(stack.base + path, profile)
-    if status != 200:
-        raise AssertionError(f'{path} returned HTTP {status}')
-    return validate(group, template or path.partition('?')[0], body, method='get')
-
-
-def post(stack, profile, path, contract, template, status, body=None, key=None):
-    headers = {'Coder-Session-Token': profile, 'Content-Type': 'application/json'}
-    if key:
-        headers['Idempotency-Key'] = key
-    message = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(stack.base + path, message, headers, method='POST')
-    try:
-        response = CLIENT.open(request, timeout=5)
-    except urllib.error.HTTPError as error:
-        with error:
-            detail = json.load(error)
-        raise AssertionError(f'{path}: HTTP {error.code} {detail.get("code")}') from None
-    with response:
-        if response.status != status:
-            raise AssertionError(f'{path}: unexpected HTTP {response.status}')
-        return validate(contract, template, json.load(response), method='post', status=response.status)
+from .services import Stack, get
 
 
 def training_job(stack, path, spec=None, key=None):
     template = '/training/jobs' if spec else '/training/jobs/{id}/cancel'
     return post(stack, sources.TRAINER_SESSION, path, 'training', template, 201 if spec else 200, spec, key)
-
-
-def partial_approval(stack):
-    student = sources.TRAINER_SESSION
-    body = dict(
-        pool='gpu-standard',
-        gpu_tier='standard',
-        gpu_scope='training',
-        gpu_count=2,
-        duration_seconds=7500,
-        reason='approval contract',
-    )
-    validate('public', 'CreateRequest', body)
-    key = str(uuid4())
-    pending = post(stack, student, '/requests', 'public', '/requests', 201, body, key)
-    assert pending['spec']['gpu_standard'] == 2 and pending['status'] == 'PENDING'
-    start = datetime.now(timezone.utc).replace(microsecond=0)
-    approval = dict(
-        valid_from=start.isoformat(),
-        valid_until=(start + timedelta(hours=2)).isoformat(),
-        gpu_count=1,
-        run_seconds=300,
-        reason='single card',
-    )
-    validate('public', 'ApproveRequest', approval)
-    path = '/admin/requests/{request_id}/approve'
-    result = post(
-        stack,
-        sources.ADMIN_SESSION,
-        path.format(request_id=pending['id']),
-        'public',
-        path,
-        200,
-        approval,
-        str(uuid4()),
-    )
-    actual = read(stack, student, '/requests/' + pending['id'], 'public', '/requests/{request_id}')
-    assert (
-        actual == result['request'] and actual['spec'] == pending['spec'] and actual['status'] == 'APPROVED'
-    )
-    grant = result['grant']
-    assert grant['id'] == actual['grant_id'] and grant['run_seconds'] == 300
-    assert grant['spec']['max_spec']['gpu_standard'] == 1 and grant['spec']['gpu_scope'] == 'training'
-    (stored,) = [g for g in read(stack, student, '/me', 'public')['grants'] if g['id'] == grant['id']]
-    assert stored in read(stack, student, '/me/grants', 'public')['items']
-    # Compare instants at PostgreSQL precision. The Go response may also contain nanoseconds.
-    assert datetime.fromisoformat(stored['created_at']) == datetime.fromisoformat(grant['created_at'])
-    assert stored == {**grant, 'created_at': stored['created_at']}
-    assert not read(stack, student, '/me/gpu-authorizations', 'storage')['items']
-    print(
-        'PASS 125 minutes and two cards requested, five minutes and one training card approved', flush=True
-    )
 
 
 def seed_student_volumes(stack):
@@ -116,6 +37,11 @@ def seed_student_volumes(stack):
             storage_class='lab-home-longhorn',csi_driver='driver.longhorn.io'
         WHERE coder_user_id='{owner}';
     """
+    apply_fixture(stack, statement)
+
+
+def apply_fixture(stack, statement):
+    # stack.database comes from this test's temporary PostgreSQL instance.
     db = stack.database
     subprocess.run(
         ['psql', '-Xq', db['LAB_POLICY_TEST_DSN'], '-v', 'ON_ERROR_STOP=1'],
@@ -223,4 +149,7 @@ def exercise_extensions(stack: Stack):
     next_page = read(stack, student, jobs + '?limit=1&cursor=' + history['next_cursor'], 'training')
     assert next_page['items'][0]['id'] != job['id'] and next_page['next_cursor'] is None
     print('PASS one/two-card job contracts, replay, owner scope, cancellation and history', flush=True)
+    # The same learner now needs approval, with no jobs in flight. Use
+    # this state in HTTP and browser checks of both application flows.
+    apply_fixture(stack, f"UPDATE budgets SET gpu_standard=0 WHERE coder_user_id='{sources.TRAINER}'")
     partial_approval(stack)
