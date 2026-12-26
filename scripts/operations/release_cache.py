@@ -80,9 +80,10 @@ def archive_path(bundle):
 
 
 def restore_bundle(filename):
-    match = re.fullmatch(r'((lab-policy|lab-runtime)-[a-f0-9]{14})-([a-f0-9]{64})\.gz', filename)
+    match = re.fullmatch(r'((lab-[a-z]+)-[a-f0-9]{14})-([a-f0-9]{64})\.gz', filename)
     require(match, 'use the exact archive filename')
     key, app, digest = match.groups()
+    require(app in SERVICES, 'unexpected service in archive name')
     path = ARCHIVE / filename
     require(stat.S_ISREG(path.lstat().st_mode), 'archive must be a regular file')
     with gzip.open(path, 'rb') as f:
@@ -168,7 +169,7 @@ def evict(bundle, indices, cutoff, *, apply):
         return 0
     if apply:
         preserve(bundle)
-    # The same lock is taken by backend.py. Check references again inside
+    # All single-deployment services hold the same publication lock. Check references again inside
     # the lock and use UID + resourceVersion for every individual DELETE.
     with maintenance(TARGET / 'r71/backend.lock'):
         require(bundle.key not in in_use(bundle.app), 'release became active')

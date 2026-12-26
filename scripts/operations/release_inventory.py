@@ -10,7 +10,10 @@ import re
 from portal_mounts import RELEASE as PORTAL_RELEASE
 from release_bundle import chunk_size
 
-SERVICES = {'lab-policy': 'lab-policy', 'lab-runtime': 'lab-runtime-system'}
+# Single-deployment services can be archived by release_cache after it checks
+# all references. Collectors share a bundle across nodes and are measured only.
+SERVICES = {'lab-policy': 'lab-policy', 'lab-runtime': 'lab-runtime-system', 'lab-resources': 'lab-resources'}
+CENTRAL = {**SERVICES, 'collector': 'lab-gpu-telemetry'}
 PORTAL = 'lab-portal-candidate'
 MANAGED = 'app.kubernetes.io/managed-by=lab-release'
 MIB = 1024**2
@@ -33,7 +36,7 @@ def names(run, namespace, *selection):
 
 def inventory(app, run):
     found = {}
-    for name in names(run, SERVICES[app], '-l', MANAGED):
+    for name in names(run, CENTRAL[app], '-l', MANAGED):
         match = re.fullmatch('(' + app + r'-[0-9a-f]{14})-(\d\d)', name)
         if not match:
             raise ValueError('unexpected managed release')
@@ -61,14 +64,15 @@ class Inventory:
     def growth(self, key, size):
         if PORTAL_RELEASE.fullmatch(key):
             return 0 if key in self.portals else MIB
-        if not re.fullmatch(r'lab-(policy|runtime)-[a-f0-9]{14}', key) or size < 1:
+        app, _, suffix = key.rpartition('-')
+        if app not in CENTRAL or not re.fullmatch(r'[a-f0-9]{14}', suffix) or size < 1:
             raise ValueError('unexpected service release')
         return len(set(range(size)) - self.parts.get(key, set())) * chunk_size
 
 
 def inspect(run):
     parts = {}
-    for app in SERVICES:
+    for app in CENTRAL:
         items = inventory(app, run)
         if not items:
             raise ValueError('missing cached service')

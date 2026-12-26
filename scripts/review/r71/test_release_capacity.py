@@ -22,6 +22,8 @@ def table(*args):
         raise AssertionError('unexpected release query')
     return {
         'lab-portal-candidate': PORTAL + '  3  2d\nkube-root-ca.crt   1  13d',
+        'lab-resources': 'lab-resources-aaaaaaaaaaaaaa-00 1 5h',
+        'lab-gpu-telemetry': 'collector-11111111111111-00 1 5h',
         'lab-runtime-system': ACTIVE_RUNTIME + '-00 1 2d\n',
         'lab-policy': ACTIVE_POLICY + '-00   1  24h\n' + ACTIVE_POLICY + '-01   1   3s',
     }[args[3]]
@@ -30,8 +32,11 @@ def table(*args):
 class Metadata(unittest.TestCase):
     def test_upper_bound_counts_missing_parts_and_preserves_existing(self):
         v = capacity.inspect(table)
-        self.assertEqual(v.count, 3)
-        self.assertEqual(v.upper_bound, 3 * capacity.chunk_size + capacity.MIB)
+        self.assertEqual(v.count, 5)
+        self.assertEqual(v.upper_bound, 5 * capacity.chunk_size + capacity.MIB)
+        self.assertEqual(v.growth('lab-resources-aaaaaaaaaaaaaa', 1), 0)
+        self.assertEqual(v.growth('collector-11111111111111', 1), 0)
+        self.assertEqual(v.growth('lab-resources-bbbbbbbbbbbbbb', 2), 2 * capacity.chunk_size)
         self.assertEqual(v.growth(ACTIVE_POLICY, 2), 0)
         self.assertEqual(v.growth(ACTIVE_POLICY, 3), capacity.chunk_size)
         self.assertEqual(v.growth(NEXT_POLICY, 3), 3 * capacity.chunk_size)

@@ -27,7 +27,8 @@ def versions():
         'personal_dav': personal_release(),
         'projects_dav': personal_release(projects_only=True),
         'gpu_telemetry': {
-            'source': hardware.REVISION,
+            'source': hardware.SENSOR_SOURCE,
+            'reader_source': hardware.READER_SOURCE,
             'collector': hardware.SENSOR,
             'reader': hardware.READER,
         },
@@ -56,7 +57,8 @@ def markdown(pins):
         ('独立项目文件服务', binary(pins['projects_dav'])),
         (
             '显卡遥测',
-            f'`{telemetry["source"][:12]}`，采集 `{telemetry["collector"][:12]}`，读取 `{telemetry["reader"][:12]}`',
+            f'采集 `{telemetry["source"][:12]}`，二进制 `{telemetry["collector"][:12]}`，'
+            f'读取 `{telemetry["reader_source"][:12]}`，二进制 `{telemetry["reader"][:12]}`',
         ),
         ('镜像目录', f'`{pins["catalog"]}`'),
     ]

@@ -71,7 +71,7 @@ df -h / /data
 
 再调整时先用 `helm get metadata calico -n tigera-operator` 核对版本。用原版本和 [Helm 升级预演](https://helm.sh/docs/helm/helm_upgrade/)的 `--reuse-values --dry-run=server --hide-secret` 配合上面的内存配置，在本机比对升级前后清单。预期只有管理进程的内存字段变化。查看线上容器状态、原有网络规则和节点服务。不要直接把这份增量配置用于新装网络或跨版本升级。回退先核对 `helm history` 中上一个健康修订以及内存余量，避免重新启用过低的上限。
 
-[发布预算](../../scripts/operations/release_inventory.py)统计 Policy、Runtime 的程序分片和门户历史版本。每个分片按 768 KiB，每份门户按 1 MiB 计算内容上界。160 MiB 起提示检查，新增版本预计超过 192 MiB 时暂停写入。此为实验室按现场内存压力选定的保护值，不能用来估计 etcd 实际占用或容器内存。现有回滚引用、只读检查及旧页面资源全部保留。
+[发布预算](../../scripts/operations/release_inventory.py)统计 Policy、Runtime、Resources、显卡采集器的程序分片和门户历史版本。计算节点共用的采集器只算一份，各账号独立的网盘连接服务单独管理，不计入中央发布缓存。每个分片按 768 KiB，每份门户按 1 MiB 计算内容上界。160 MiB 起提示检查，新增版本预计超过 192 MiB 时暂停写入。此为实验室按现场内存压力选定的保护值，不能用来估计 etcd 实际占用或容器内存。现有回滚引用、只读检查及旧页面资源全部保留。
 
 ### 移出可重建的历史程序
 
@@ -217,7 +217,7 @@ python3 -IBu scripts/operations/r74/academic.py check
 | 已申请却仍不能创建 | 从原表单点“查看申请”，确认是本人、同一个资源池、已批且生效。授权不预留物理显卡 | 点“返回创建工作区”，再点“刷新余量”。已选镜像下线时需重新选择。浏览器整页重载会清空临时参数 |
 | GPU 额度还有两张，工作区只能选一张 | 确认相同型号在单台节点上的空卡数、模板支持上限和预留数。同一工作区不能跨节点拼卡 | 点“刷新余量”。型号、数量保留，原配置不可用时不允许创建。改选后核对创建入口 |
 | 总共空闲两张，双卡任务还在排队 | 核对单台机器的空卡、CPU、内存和驱动信息。`waiting_for_node` 表示没有合适的单机组合。`waiting_for_quota` 表示额度暂不可用 | 等待一台兼容机器空出两张。不要把分散在两台机器的卡数相加，也不要以低功耗判断可用 |
-| 显卡详情缺失，训练页提示待更新 | 在 01 执行 `python3 -IBu scripts/operations/r72/telemetry.py verify`，核对两个采集器、读取服务和 [Policy 对采样时间的要求](../../services/lab-policy/internal/store/training_nodes.go) | 两个节点均显示驱动和支持的 CUDA 版本，任务页同机余量恢复。训练镜像 CUDA 版本可以低于驱动显示值 |
+| 显卡详情缺失，训练页提示待更新 | 在 01 执行 `python3 -IBu scripts/operations/r72/telemetry.py verify`，核对清单内的采集器、读取服务和 [Policy 对采样时间的要求](../../services/lab-policy/internal/store/training_nodes.go) | 各计算节点均显示驱动和支持的 CUDA 版本，任务页同机余量恢复。训练镜像 CUDA 版本可以低于驱动显示值 |
 | 双卡只用了第一张，或出现两份结果 | 查看启动方式，检查脚本是否读取 `LOCAL_RANK`、划分数据以及只由主进程保存共享文件 | 用[双卡示例](../../services/lab-runtime/internal/training/examples/train_ddp.py)对照。日志中应有两个不同的设备编号，最终只有一个模型文件 |
 | 停止后额度未退 | 看同账号的工作区、任务和退出中的 Pod。检查 `labctl.py doctor` 的“个人盘文件服务”。无法识别的旧网盘副本即使已缩到 0，也会影响 Runtime 确认归属 | [核对旧版本和观测](../../scripts/operations/r76/README.md)。确认工作负载实际退出，Policy 记录释放，可用额度恢复。不要手改账本 |
 | 有空卡但无法提交 | 账号是否已开通任务、当前授权有效期、CPU 和内存余量、是否已有一项任务 | 确认任务列表与额度，避免重复提交。低 GPU 利用率不表示空闲 |

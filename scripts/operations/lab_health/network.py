@@ -118,7 +118,7 @@ def controllers(kube):
 def cache(kube):
     view = inspect(kube.table)
     total = view.upper_bound / MIB
-    detail = f'后端 {view.count} 片，门户 {len(view.portals)} 版，内容上界 {total:g} MiB'
+    detail = f'中心服务 {view.count} 片，门户 {len(view.portals)} 版，内容上界 {total:g} MiB'
     status = 'ok'
     if total >= WARN_MIB:
         status = 'warn'
