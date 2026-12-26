@@ -55,9 +55,12 @@ def sql(db, statement):
 
 
 def sign_in(issuer, coder, public, cases):
+    env = environment()
+    if os.environ.get('LAB_BROWSER_DEPS'):
+        env['LAB_BROWSER_DEPS'] = str(Path(os.environ['LAB_BROWSER_DEPS']).resolve())
     subprocess.run(['node', ROOT/'scripts/review/r77/login.cjs'], check=True, timeout=130,
                    input=json.dumps(dict(issuer=issuer, coder=coder, api=public+PREFIX, cases=cases)),
-                   text=True, env=environment())
+                   text=True, env=env)
 
 
 def run(include_cloud, portal_dist):

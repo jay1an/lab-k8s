@@ -61,7 +61,7 @@ def run(options, selected):
     packages = []
     if groups.intersection({'portal', 'http'}):
         packages.append('web/lab-portal')
-    if options.browser:
+    if options.browser or 'accounts' in groups:
         packages.append('scripts/review/local/browser')
     with temporary('lab-committed-') as work:
         root = Path(work) / 'src'

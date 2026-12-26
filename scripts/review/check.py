@@ -131,6 +131,8 @@ class Checks:
                 screens = ['--screenshots', self.logs] if self.options.browser else []
                 self.run('paper-flow', [*PYTHON, HERE / 'nextcloud.py', *screens])
         elif group == 'accounts':
+            # First login and the required password change use a real browser.
+            self.run('accounts-browser', ['node', '-e', "require('./scripts/review/local/browser/launch.cjs').browserTools()"])
             self.run('accounts', [*PYTHON, HERE / 'r79/lifecycle.py'], env={**self.env, **account_tools()})
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')

@@ -23,7 +23,7 @@ python -IBu scripts/review/check.py --only docs ops
 | --- | --- | --- |
 | `docs` | 当前入口文档的相对路径、文件与发布记录 | Python |
 | `ops` | 健康判断、发布顺序、成员服务挂载与登录范围、个人盘归属、旧副本检查、文件归位、工作区读取续期、个人网盘换证和撤权 | [最小依赖](requirements-ops.txt) 和 OpenSSL |
-| `accounts` | 单独选用。隔离建号、统一登录、调整权限、忙碌拦截和毕业保留 | Go、PG 和下述三个本地程序 |
+| `accounts` | 单独选用。隔离建号、统一登录、调整权限、忙碌拦截和毕业保留 | Go、PG、Node.js、浏览器依赖和下述三个本地程序 |
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
@@ -45,7 +45,7 @@ for module in services/lab-policy services/lab-runtime services/lab-resources de
 done
 ```
 
-未激活环境时，以下命令中的 `python3` 改用 `target/review-env/bin/python`。`-I` 不加载用户级 site-packages。依赖备好后，验证器默认关闭 Go 和 npm 联网下载。`--browser` 才需要单独的浏览器依赖。
+未激活环境时，以下命令中的 `python3` 改用 `target/review-env/bin/python`。`-I` 不加载用户级 site-packages。依赖备好后，验证器默认关闭 Go 和 npm 联网下载。`--browser` 和 `accounts` 各自需要浏览器依赖。
 
 ```bash
 python3 -IBu scripts/review/check.py --only portal --browser
@@ -101,7 +101,7 @@ python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud
 
 ### 独立账号联调
 
-`accounts` 组需要离线软件包，单独选择才执行。准备未配置过的 Keycloak 26.8.2 发行目录、测试 JDK 和 Coder 2.38.7 可执行文件。设置 `LAB_TEST_KEYCLOAK`（包含 `bin/kc.sh` 的目录）、`LAB_TEST_JDK`（包含 `bin/java` 的目录）和 `LAB_TEST_CODER`（程序本身）。中央目录可沿用原缓存。环境只传程序路径，使用临时数据库、一次性凭据和回环地址。不要指向正在服务的 Keycloak 目录。
+`accounts` 组使用 Chromium 验证登录和首次改密，单独选择才执行。先安装上表的浏览器依赖。准备未配置过的 Keycloak 26.8.2 发行目录、测试 JDK 和 Coder 2.38.7 可执行文件。设置 `LAB_TEST_KEYCLOAK`（包含 `bin/kc.sh` 的目录）、`LAB_TEST_JDK`（包含 `bin/java` 的目录）和 `LAB_TEST_CODER`（程序本身）。中央目录可沿用原缓存。环境只传程序路径，使用临时数据库、一次性凭据和回环地址。不要指向正在服务的 Keycloak 目录。
 
 ```bash
 python3 -IBu scripts/review/check.py --only accounts
