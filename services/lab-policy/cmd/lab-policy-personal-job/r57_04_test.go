@@ -25,21 +25,19 @@ func TestR57PersonalJobNodeSetLeaseAndApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = pg.UpdatePersonalImage(ctx, img.ID, map[string]any{"status": "checking", "digest": digest, "updated_at": time.Now().UTC()})
-	if err := pg.EnsureProbeJob(ctx, img.ID, digest, model.PoolCPU, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	lease, err := pg.ClaimPersonalImageJob(ctx, "probe-worker", time.Minute, time.Now().UTC())
+	queueProbe(t, pg, img, digest)
+	targets := []string{"node-a", "node-b"}
+	lease, err := pg.ClaimPersonalImageJob(ctx, "probe-worker", targets, time.Minute, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
-	probeID := uuid.MustParse(lease["lease_id"].(string))
-	if err := pg.SetPersonalImageJobNodesForLease(ctx, img.ID, "probe-worker", probeID, "probe", digest, []string{"node-a", "node-b"}, time.Now().UTC()); err != nil {
-		t.Fatal(err)
+	if lease == nil {
+		t.Fatal("missing lease")
 	}
+	lease.Nodes = []string{"node-b", "node-a"}
 	checks := []model.PersonalImageCheck{{Name: "probe", OK: true}}
 	// Order is not meaningful, but the persisted set must match the current config.
-	ok, err := pg.CommitPersonalImageJob(ctx, img.ID, "probe-worker", probeID, "probe", digest, true, checks, "", true, nil, []string{"node-b", "node-a"}, "", time.Now().UTC())
+	ok, err := pg.CommitPersonalImageJob(ctx, *lease, store.ImageJobResult{OK: true, Checks: checks, Jupyter: true}, time.Now().UTC())
 	if err != nil || !ok {
 		t.Fatalf("probe commit: %v %v", ok, err)
 	}
@@ -64,53 +62,55 @@ func TestR57PersonalJobNodeSetLeaseAndApproval(t *testing.T) {
 	// the entire lease before the test reaches the live-lease assertions.
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	const ttl = 50 * time.Millisecond
-	firstLease, err := pg.ClaimPersonalImageJob(ctx, "prepare-old", ttl, now)
+	firstLease, err := pg.ClaimPersonalImageJob(ctx, "prepare-old", targets, ttl, now)
 	if err != nil || firstLease == nil {
 		t.Fatalf("first lease: %v %v", firstLease, err)
 	}
-	firstID := uuid.MustParse(firstLease["lease_id"].(string))
-	if err := pg.SetPersonalImageJobNodesForLease(ctx, img.ID, "prepare-old", firstID, "prepare", digest, []string{"node-a", "node-b"}, now); err != nil {
-		t.Fatal(err)
-	}
+	firstID := firstLease.LeaseID
+	success := store.ImageJobResult{OK: true, ImageRef: "lab.local/personal@" + digest, Nodes: []string{"node-b", "node-a"}}
 	// Repeating approval must not replace the approver or reset this live lease.
 	before, _ := pg.GetPersonalImageJob(ctx, img.ID, "prepare", digest, firstID.String(), now)
 	if _, err := pg.ApprovePersonalImage(ctx, img.ID, uuid.New(), digest, "again", now); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := pg.GetPersonalImageJob(ctx, img.ID, "prepare", digest, firstID.String(), now)
-	if before == nil || after == nil || before["lease_id"] != after["lease_id"] {
+	if before == nil || after == nil || before.LeaseID != after.LeaseID {
 		t.Fatal("repeat approval changed live lease")
 	}
 	// Current config shrink is rejected and leaves the image recoverable.
-	ok, err = pg.CommitPersonalImageJob(ctx, img.ID, "prepare-old", firstID, "prepare", digest, true, nil, "lab.local/personal@"+digest, true, []string{"node-a"}, []string{"node-a"}, "", now)
+	shrunken := *firstLease
+	shrunken.Nodes = []string{"node-a"}
+	partial := success
+	partial.Nodes = shrunken.Nodes
+	if ok, err := pg.CommitPersonalImageJob(ctx, *firstLease, partial, now); err != nil || ok {
+		t.Fatalf("accepted incomplete result: %v %v", ok, err)
+	}
+	ok, err = pg.CommitPersonalImageJob(ctx, shrunken, partial, now)
 	if err != nil || ok {
 		t.Fatalf("accepted shrunken config: %v %v", ok, err)
 	}
-	if early, err := pg.ClaimPersonalImageJob(ctx, "prepare-new", time.Minute, now.Add(ttl-time.Millisecond)); err != nil || early != nil {
+	if early, err := pg.ClaimPersonalImageJob(ctx, "prepare-new", targets, time.Minute, now.Add(ttl-time.Millisecond)); err != nil || early != nil {
 		t.Fatalf("live lease reclaimed before expiry: %v %v", early, err)
 	}
 	// Expire the first lease, reclaim it, and prove the old worker cannot alter nodes or finish.
-	now = now.Add(ttl + time.Millisecond)
-	newLease, err := pg.ClaimPersonalImageJob(ctx, "prepare-new", time.Minute, now)
+	now = now.Add(ttl)
+	newLease, err := pg.ClaimPersonalImageJob(ctx, "prepare-new", targets, time.Minute, now)
 	if err != nil || newLease == nil {
 		t.Fatalf("reclaim: %v %v", newLease, err)
 	}
-	newID := uuid.MustParse(newLease["lease_id"].(string))
+	newID := newLease.LeaseID
+	if _, err := pg.GetPersonalImageJob(ctx, img.ID, "prepare", digest, firstID.String(), now); err == nil {
+		t.Fatal("expired lease remained visible")
+	}
 	if firstID == newID {
 		t.Fatal("reclaim reused the expired lease ID")
 	}
-	if err := pg.SetPersonalImageJobNodesForLease(ctx, img.ID, "prepare-old", firstID, "prepare", digest, []string{"node-a"}, now); err == nil {
-		t.Fatal("old lease changed nodes after reclaim")
-	}
-	ok, err = pg.CommitPersonalImageJob(ctx, img.ID, "prepare-old", firstID, "prepare", digest, true, nil, "lab.local/personal@"+digest, true, []string{"node-a"}, []string{"node-a"}, "", now)
+	ok, err = pg.CommitPersonalImageJob(ctx, *firstLease, success, now)
 	if err != nil || ok {
 		t.Fatalf("old lease committed: %v %v", ok, err)
 	}
 	// New lease with the exact two-node set and reversed result order succeeds.
-	if err := pg.SetPersonalImageJobNodesForLease(ctx, img.ID, "prepare-new", newID, "prepare", digest, []string{"node-a", "node-b"}, now); err != nil {
-		t.Fatal(err)
-	}
-	ok, err = pg.CommitPersonalImageJob(ctx, img.ID, "prepare-new", newID, "prepare", digest, true, nil, "lab.local/personal@"+digest, false, []string{"node-b", "node-a"}, []string{"node-a", "node-b"}, "", now)
+	ok, err = pg.CommitPersonalImageJob(ctx, *newLease, success, now)
 	if err != nil || !ok {
 		t.Fatalf("new lease commit: %v %v", ok, err)
 	}

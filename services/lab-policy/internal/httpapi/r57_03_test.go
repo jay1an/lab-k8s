@@ -10,7 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"lab.internal/lab-policy/internal/artifact"
 	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
 
@@ -26,15 +28,15 @@ func TestR57JobsRouteInternalOnlyAndRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := "sha256:" + strings.Repeat("a", 64)
-	_ = e.st.UpdatePersonalImage(context.Background(), img.ID, map[string]any{"status": "checking", "digest": digest, "jupyter": true, "updated_at": e.now})
-	if err := e.st.EnsureProbeJob(context.Background(), img.ID, digest, "cpu", e.now); err != nil {
+	if _, err := e.st.RecordArtifact(context.Background(), img, artifact.Receipt{
+		ID: img.ID, Status: "verified", SizeBytes: 5, Offset: 5, Digest: digest, Jupyter: true, Checks: []model.PersonalImageCheck{{Name: "static", OK: true}}}, e.now); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := e.st.ClaimPersonalImageJob(context.Background(), "w1", time.Minute, e.now)
+	lease, err := e.st.ClaimPersonalImageJob(context.Background(), "w1", []string{"n1"}, time.Minute, e.now)
 	if err != nil || lease == nil {
 		t.Fatalf("lease: %v %v", lease, err)
 	}
-	leaseID := lease["lease_id"].(string)
+	leaseID := lease.LeaseID.String()
 	token := "q0123456789abcdef01234567"
 	e.srv.Tokens[token] = "personal-image-w1"
 	member := e.login(t, coder.User{ID: uuid.New(), Username: "r57-member", Status: "active"})

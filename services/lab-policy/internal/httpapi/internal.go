@@ -266,7 +266,7 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 			return
 		}
 		personal, perr = s.Store.GetPersonalImage(r.Context(), pid)
-		if perr != nil || personal == nil || personal.Status != "ready" {
+		if perr != nil || !personal.WorkspaceReady() {
 			deny("personal image is not ready")
 			return
 		}
@@ -274,8 +274,7 @@ func (s *Server) handleAdmit(w http.ResponseWriter, r *http.Request, _ *auth.Ide
 			deny("personal image is not visible to this owner")
 			return
 		}
-		if personal.Pool != res.Pool || !personalDigestRE.MatchString(personal.Digest) ||
-			personal.ImageRef != "lab.local/personal@"+personal.Digest {
+		if personal.Pool != res.Pool {
 			deny("personal image does not match the workspace template/pool")
 			return
 		}

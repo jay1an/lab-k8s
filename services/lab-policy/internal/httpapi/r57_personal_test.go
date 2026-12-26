@@ -18,6 +18,7 @@ import (
 
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
 )
 
 func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
@@ -77,8 +78,7 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 			state["checks"] = []map[string]any{{"name": "manifest", "ok": true, "message": "ok"}}
 			_ = json.NewEncoder(w).Encode(state)
 		case r.Method == http.MethodPost && parts[len(parts)-1] == "retry":
-			state["status"] = "uploading"
-			state["offset"] = 0
+			state["status"] = "checking"
 			_ = json.NewEncoder(w).Encode(state)
 		case r.Method == http.MethodPost && parts[len(parts)-1] == "revoke":
 			state["status"] = "revoked"
@@ -88,8 +88,8 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 		}
 	}))
 	defer w3.Close()
-	e.srv.PersonalImagesW3URL = w3.URL
-	e.srv.PersonalImagesW3Token = "w3-write"
+	e.srv.ImageStorage.URL = w3.URL
+	e.srv.ImageStorage.Token = "w3-write"
 	// Capabilities are available while enabled and configured.
 	code, raw := e.userDo(t, http.MethodGet, "/api/v2/lab/platform/personal-images/capabilities", memberTok, nil)
 	if code != 200 || !strings.Contains(string(raw), `"enabled":true`) || !strings.Contains(string(raw), `"chunk_bytes":8388608`) {
@@ -137,11 +137,17 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	if img == nil || img.Status != "checking" {
 		t.Fatalf("after complete: %+v", img)
 	}
-	// Simulate the controlled W1 probe result; the HTTP admin path then approves and prepares.
-	lease, _ := e.st.ClaimPersonalImageJob(context.Background(), "r57-test", time.Minute, e.now)
-	leaseID := uuid.MustParse(lease["lease_id"].(string))
-	_ = e.st.UpdatePersonalImage(context.Background(), img.ID, map[string]any{"status": "pending", "checks": []byte(`[{"name":"manifest","ok":true,"message":"ok"}]`), "jupyter": true, "updated_at": e.now})
-	e.st.CompletePersonalImageJob(context.Background(), img.ID, "r57-test", leaseID, "completed", img.Digest, nil, e.now)
+	finishJob := func(action string, result store.ImageJobResult) {
+		t.Helper()
+		lease, err := e.st.ClaimPersonalImageJob(context.Background(), "r57-test", []string{"lab-t4-01"}, time.Minute, e.now)
+		if err != nil || lease == nil || lease.ID != img.ID || lease.Action != action || lease.Digest != img.Digest {
+			t.Fatalf("claim %s: %v %v", action, lease, err)
+		}
+		if ok, err := e.st.CommitPersonalImageJob(context.Background(), *lease, result, e.now); err != nil || !ok {
+			t.Fatalf("commit %s: %v %v", action, ok, err)
+		}
+	}
+	finishJob("probe", store.ImageJobResult{OK: true, Jupyter: true, Checks: []model.PersonalImageCheck{{Name: "runtime", OK: true}}})
 	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/admin/personal-images", adminTok, nil)
 	if code != 200 || !strings.Contains(string(raw), `"owner_id":"`+member.String()+`"`) || !strings.Contains(string(raw), `"owner_label"`) || !strings.Contains(string(raw), `"checks"`) || !strings.Contains(string(raw), `"digest":"sha256:`) {
 		t.Fatalf("admin list: %d %s", code, raw)
@@ -151,10 +157,7 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	if code != 200 || !strings.Contains(string(raw), `"status":"preparing"`) {
 		t.Fatalf("approve: %d %s", code, raw)
 	}
-	lease, _ = e.st.ClaimPersonalImageJob(context.Background(), "r57-test", time.Minute, e.now)
-	leaseID = uuid.MustParse(lease["lease_id"].(string))
-	_ = e.st.UpdatePersonalImage(context.Background(), img.ID, map[string]any{"status": "ready", "image_ref": "lab.local/personal@" + img.Digest, "jupyter": true, "environment": "pi-" + strings.ReplaceAll(created.ID, "-", ""), "updated_at": e.now})
-	e.st.CompletePersonalImageJob(context.Background(), img.ID, "r57-test", leaseID, "completed", img.Digest, []string{"lab-t4-01"}, e.now)
+	finishJob("prepare", store.ImageJobResult{OK: true, ImageRef: "lab.local/personal@" + img.Digest, Nodes: []string{"lab-t4-01"}})
 	// Trusted Coder build parameter resolves the personal image for admission.
 	readyHome(t, e.st, member)
 	tpl := uuid.New()
@@ -183,8 +186,8 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 		t.Fatalf("pilot leaked owner catalog: %d %s", code, raw)
 	}
 	e.srv.PersonalImagePilotOwner = member
-	storageURL := e.srv.PersonalImagesW3URL
-	e.srv.PersonalImagesW3URL = ""
+	storageURL := e.srv.ImageStorage.URL
+	e.srv.ImageStorage.URL = ""
 	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/personal-images/capabilities", memberTok, nil)
 	if code != 200 || !strings.Contains(string(raw), `"upload_enabled":false`) {
 		t.Fatalf("missing read-only capability: %d %s", code, raw)
@@ -193,7 +196,7 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	if code != 200 || !strings.Contains(string(raw), created.ID) {
 		t.Fatalf("ready image unavailable with storage offline: %d %s", code, raw)
 	}
-	e.srv.PersonalImagesW3URL = storageURL
+	e.srv.ImageStorage.URL = storageURL
 	candidate := uuid.New()
 	e.srv.PersonalImagePilotVersion = candidate
 	code, raw = admitPersonal(created.ID)
@@ -253,5 +256,4 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	if code != http.StatusForbidden {
 		t.Fatalf("revoked personal image admitted: %d %s", code, raw)
 	}
-	_ = model.PoolCPU
 }

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -33,8 +32,6 @@ type workspaceImageOption struct {
 	Visibility        string   `json:"visibility,omitempty"`
 	PinVersion        bool     `json:"pin_version,omitempty"`
 }
-
-var imageDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 type workspaceImageCandidate struct {
 	option      workspaceImageOption
@@ -193,7 +190,7 @@ func envDefaultIs(p coder.RichParameter, env string) bool {
 
 func digestOf(ref string) (string, error) {
 	ref = strings.TrimSpace(ref)
-	if imageDigestPattern.MatchString(ref) {
+	if model.ValidImageDigest(ref) {
 		return ref, nil
 	}
 	i := strings.LastIndex(ref, "@")
@@ -201,7 +198,7 @@ func digestOf(ref string) (string, error) {
 		return "", errors.New("no digest")
 	}
 	d := ref[i+1:]
-	if !imageDigestPattern.MatchString(d) {
+	if !model.ValidImageDigest(d) {
 		return "", errors.New("not a digest")
 	}
 	return d, nil

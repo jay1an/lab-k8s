@@ -16,7 +16,7 @@ func TestR57PilotScope(t *testing.T) {
 	owner, other, admin := uuid.New(), uuid.New(), uuid.New()
 	e.srv.PersonalImagesEnabled = true
 	e.srv.PersonalImagePilotOwner = owner
-	e.srv.PersonalImagesW3URL = "http://127.0.0.1:1"
+	e.srv.ImageStorage.URL = "http://127.0.0.1:1"
 	if err := e.st.BootstrapAdmin(context.Background(), admin, "qa-admin"); err != nil {
 		t.Fatal(err)
 	}

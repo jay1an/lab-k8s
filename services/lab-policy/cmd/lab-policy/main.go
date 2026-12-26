@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"lab.internal/lab-policy/internal/artifact"
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/coderaccess"
 	"lab.internal/lab-policy/internal/httpapi"
@@ -250,8 +251,7 @@ func run(logger *slog.Logger) error {
 		PersonalImagesEnabled:     personalImagesEnabled,
 		PersonalImagePilotOwner:   personalPilot,
 		PersonalImagePilotVersion: personalVersion,
-		PersonalImagesW3URL:       os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL"),
-		PersonalImagesW3Token:     os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN"),
+		ImageStorage:              artifact.Client{URL: strings.TrimSpace(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL")), Token: os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN")},
 		PersonalImagesRegistries:  splitNonempty(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_REGISTRIES")),
 		PersonalImagesMaxBytes:    envInt64("LAB_POLICY_PERSONAL_IMAGES_MAX_BYTES", 2<<30),
 	}

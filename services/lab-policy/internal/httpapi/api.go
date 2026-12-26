@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"lab.internal/lab-policy/internal/artifact"
 	"lab.internal/lab-policy/internal/auth"
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/engine"
@@ -83,8 +84,7 @@ type Server struct {
 	PersonalImagesEnabled     bool
 	PersonalImagePilotOwner   uuid.UUID
 	PersonalImagePilotVersion uuid.UUID
-	PersonalImagesW3URL       string
-	PersonalImagesW3Token     string
+	ImageStorage              artifact.Client
 	PersonalImagesRegistries  []string
 	PersonalImagesMaxBytes    int64
 	Now                       func() time.Time

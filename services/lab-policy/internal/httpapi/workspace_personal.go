@@ -14,7 +14,7 @@ func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.
 	if !s.personalOwnerEnabled(viewer) {
 		return official
 	}
-	all, err := s.Store.ListPersonalImages(ctx, nil, true)
+	all, err := s.Store.WorkspacePersonalImages(ctx, viewer)
 	if err != nil {
 		return official
 	}
@@ -40,10 +40,7 @@ func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.
 	var out []workspaceImageOption
 	for i := range all {
 		p := all[i]
-		if !s.personalInScope(&p) || p.Status != "ready" || (p.OwnerID != viewer && p.Visibility != "public") {
-			continue
-		}
-		if !personalDigestRE.MatchString(p.Digest) || p.ImageRef != "lab.local/personal@"+p.Digest {
+		if !s.personalInScope(&p) || !p.WorkspaceReady() {
 			continue
 		}
 		var template workspaceImageOption
@@ -89,9 +86,9 @@ func (s *Server) appendPersonalWorkspaceImages(ctx context.Context, viewer uuid.
 		if label == "" || len([]rune(label)) > 80 {
 			label = "个人镜像"
 		}
-		env := "pi-" + strings.ReplaceAll(p.ID.String(), "-", "")
+
 		out = append(out, workspaceImageOption{TemplateSlug: template.TemplateSlug, TemplateVersionID: template.TemplateVersionID,
-			Environment: env, Label: label, Pool: string(p.Pool), Default: false, Jupyter: p.Jupyter,
+			Environment: p.Environment, Label: label, Pool: string(p.Pool), Default: false, Jupyter: p.Jupyter,
 			GPUTypeIDs: append([]string{}, template.GPUTypeIDs...), MaxGPUCards: template.MaxGPUCards,
 			Kind: "personal", PersonalImageID: p.ID.String(), Visibility: p.Visibility, PinVersion: pin != uuid.Nil})
 	}

@@ -1,7 +1,4 @@
-// Command lab-policy-personal-job is the low-privilege R57 image job worker.
-// It claims a leased W2 job, invokes the configured fixed W1 command, and
-// writes only its validated result back. It never exposes the web process to
-// node privileges and never invokes a shell.
+// Command lab-policy-personal-job verifies private images outside the web process.
 package main
 
 import (
@@ -10,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -19,9 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
-
-	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/artifact"
 	"lab.internal/lab-policy/internal/store"
 )
 
@@ -32,16 +25,12 @@ type jobInput struct {
 	Pool    string `json:"pool"`
 	LeaseID string `json:"lease_id"`
 }
+
 type jobOutput struct {
-	ID       string                     `json:"id"`
-	Digest   string                     `json:"digest"`
-	OK       bool                       `json:"ok"`
-	Checks   []model.PersonalImageCheck `json:"checks"`
-	Jupyter  bool                       `json:"jupyter"`
-	ImageRef string                     `json:"image_ref"`
-	Nodes    []string                   `json:"nodes"`
-	Reason   string                     `json:"reason"`
-	LeaseID  string                     `json:"lease_id"`
+	ID      string `json:"id"`
+	Digest  string `json:"digest"`
+	LeaseID string `json:"lease_id"`
+	store.ImageJobResult
 }
 
 func main() {
@@ -73,8 +62,8 @@ func run() error {
 	}
 	targetNodes := split(os.Getenv("LAB_POLICY_PERSONAL_IMAGE_NODES"))
 	once := strings.EqualFold(os.Getenv("LAB_POLICY_PERSONAL_IMAGE_JOB_ONCE"), "true")
-	w3URL := strings.TrimSpace(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL"))
-	w3Token := strings.TrimSpace(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN"))
+	storeURL := strings.TrimSpace(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_URL"))
+	storeToken := strings.TrimSpace(os.Getenv("LAB_POLICY_PERSONAL_IMAGES_W3_TOKEN"))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	pg, err := store.Open(ctx, dsn)
@@ -83,16 +72,17 @@ func run() error {
 	}
 	defer pg.Close()
 	for {
-		if w3URL != "" {
-			if err := syncArtifacts(ctx, pg, w3URL, w3Token); err != nil {
-				fmt.Fprintln(os.Stderr, "sync:", err)
-			}
+		var syncErr error
+		if storeURL != "" {
+			syncErr = syncArtifacts(ctx, pg, storeURL, storeToken)
 		}
-		if err := one(ctx, pg, cmdPath, owner, targetNodes); err != nil {
-			fmt.Fprintln(os.Stderr, "job:", err)
-		}
+		jobErr := one(ctx, pg, cmdPath, owner, targetNodes)
+		cycleErr := errors.Join(syncErr, jobErr)
 		if once {
-			return nil
+			return cycleErr
+		}
+		if cycleErr != nil {
+			fmt.Fprintln(os.Stderr, "image worker:", cycleErr)
 		}
 		select {
 		case <-ctx.Done():
@@ -103,202 +93,83 @@ func run() error {
 }
 
 func one(ctx context.Context, pg *store.PG, cmdPath, owner string, targetNodes []string) error {
-	if len(targetNodes) == 0 {
-		return errors.New("LAB_POLICY_PERSONAL_IMAGE_NODES is required")
-	}
-	lease, err := pg.ClaimPersonalImageJob(ctx, owner, 7*time.Minute, time.Now().UTC())
+	lease, err := pg.ClaimPersonalImageJob(ctx, owner, targetNodes, 7*time.Minute, time.Now().UTC())
 	if err != nil || lease == nil {
 		return err
 	}
-	id, _ := uuid.Parse(fmt.Sprint(lease["id"]))
-	action := fmt.Sprint(lease["action"])
-	digest := fmt.Sprint(lease["digest"])
-	pool := fmt.Sprint(lease["pool"])
-	leaseID := uuid.MustParse(fmt.Sprint(lease["lease_id"]))
-	img, err := pg.GetPersonalImage(ctx, id)
-	if err != nil || img == nil {
-		_ = pg.CompletePersonalImageJob(ctx, id, owner, leaseID, "failed", digest, nil, time.Now().UTC())
-		return err
-	}
-	eligible := false
-	switch action {
-	case "probe":
-		eligible = img.Status == "checking" && img.Digest == digest
-	case "prepare":
-		eligible = (img.Status == "pending" || img.Status == "preparing") && img.Digest == digest && img.ApprovedAt != nil && img.Visibility == "private"
-	}
-	if !eligible {
-		return nim(pg.CompletePersonalImageJob(ctx, id, owner, leaseID, "revoked", digest, nil, time.Now().UTC()))
-	}
-	// The target node set is part of the lease evidence and is non-empty.
-	if err := pg.SetPersonalImageJobNodesForLease(ctx, id, owner, leaseID, action, digest, targetNodes, time.Now().UTC()); err != nil {
-		return err
-	}
-	in := jobInput{Action: action, ID: id.String(), Digest: digest, Pool: pool, LeaseID: leaseID.String()}
-	raw, _ := json.Marshal(in)
-	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(runCtx, cmdPath)
-	cmd.Env = w1Environment()
-	cmd.Stdin = bytes.NewReader(raw)
-	var out, errb bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errb
-	cmdErr := cmd.Run()
-	now := time.Now().UTC()
-	// Commit atomically validates the lease, stage, approval, exact node set and
-	// digest before changing both image and job. A revoked/expired lease never
-	// revives a personal image.
-	commit := func(ok bool, checks []model.PersonalImageCheck, imageRef string, resultJupyter bool, nodes []string, reason string) error {
-		if reason == "" && action == "prepare" && ok {
-			reason = ""
-		}
-		if reason == "" && !ok {
-			reason = "image job failed; retry is allowed"
-		}
-		if reason == "" && action == "prepare" && ok && (len(nodes) == 0 || imageRef == "") {
-			reason = "image preparation was incomplete"
-		}
-		committed, cErr := pg.CommitPersonalImageJob(ctx, id, owner, leaseID, action, digest, ok, checks, imageRef, resultJupyter, nodes, targetNodes, reason, now)
-		if cErr != nil {
-			return cErr
-		}
-		if !committed {
-			// A rejected commit (node/config/lease/stage mismatch) must not mark
-			// the item ready or destroy the lease evidence. It remains
-			// recoverable by retry/reclaim after the lease expires.
-			return errors.New("personal image job commit rejected; lease/stage/node evidence is not current")
-		}
-		return nil
-	}
-	if cmdErr != nil {
-		reason := "image job failed; retry is allowed"
-		if strings.TrimSpace(errb.String()) != "" {
-			reason = strings.TrimSpace(errb.String())
-			if len(reason) > 200 {
-				reason = reason[:200]
-			}
-		}
-		cur, _ := pg.GetPersonalImage(ctx, id)
-		if cur != nil && (cur.Status == "revoked" || cur.Status == "rejected") {
-			_ = pg.CompletePersonalImageJob(ctx, id, owner, leaseID, "revoked", digest, nil, now)
-			return errors.New("personal image was revoked during job")
-		}
-		return commit(false, nil, "", false, nil, reason)
-	}
-	var result jobOutput
-	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
-		return commit(false, nil, "", false, nil, "W1 job result JSON is invalid")
-	}
-	if result.ID != id.String() || result.Digest != digest || result.LeaseID != leaseID.String() {
-		return commit(false, nil, "", false, nil, "W1 job result id/digest/lease mismatch")
-	}
-	if !result.OK {
-		reason := strings.TrimSpace(result.Reason)
-		if reason == "" {
-			reason = "image check failed"
-		}
-		return commit(false, result.Checks, "", result.Jupyter, result.Nodes, reason)
-	}
-	return commit(true, result.Checks, result.ImageRef, result.Jupyter, result.Nodes, "")
-}
-
-// syncArtifacts polls W3 for non-terminal artifacts. Only uploading/checking
-// rows are advanced; a probe conclusion or approval is never overwritten.
-func syncArtifacts(ctx context.Context, pg *store.PG, base, token string) error {
-	items, err := pg.ListPersonalImages(ctx, nil, true)
+	result := execute(ctx, cmdPath, lease)
+	committed, err := pg.CommitPersonalImageJob(ctx, *lease, result, time.Now().UTC())
 	if err != nil {
 		return err
 	}
-	for i := range items {
-		p := &items[i]
-		if p.Status != "uploading" && p.Status != "checking" {
-			continue
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/v1/artifacts/"+p.ID.String(), nil)
-		if err != nil {
-			return err
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-		if err != nil {
-			return err
-		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return errors.New("W3 artifact status query failed")
-		}
-		var remote map[string]any
-		if err := json.Unmarshal(raw, &remote); err != nil {
-			return err
-		}
-		status := fmt.Sprint(remote["status"])
-		fields := map[string]any{"updated_at": time.Now().UTC()}
-		for _, k := range []string{"digest", "reason"} {
-			if v, ok := remote[k].(string); ok && v != "" {
-				fields[k] = v
-			}
-		}
-		for _, k := range []string{"checks", "chunk_hashes"} {
-			if v, ok := remote[k]; ok {
-				fields[k] = mustJSON(v)
-			}
-		}
-		if v, ok := remote["offset"]; ok {
-			fields["offset_bytes"] = v
-		}
-		if v, ok := remote["size_bytes"]; ok {
-			fields["size_bytes"] = v
-		}
-		if v, ok := remote["jupyter"].(bool); ok {
-			fields["jupyter"] = v
-		}
-		next := ""
-		switch status {
-		case "uploading":
-			if p.Status == "uploading" {
-				next = "uploading"
-			}
-		case "checking":
-			next = "checking"
-		case "verified":
-			next = "checking"
-		case "failed":
-			next = "failed"
-		case "revoked":
-			next = "revoked"
-		}
-		if next == "" {
-			continue
-		}
-		fields["status"] = next
-		ok, err := pg.UpdatePersonalImageIf(ctx, p.ID, p.Status, fields)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			continue
-		}
-		if next == "checking" {
-			fresh, _ := pg.GetPersonalImage(ctx, p.ID)
-			if fresh != nil && fresh.Digest != "" {
-				_ = pg.EnsureProbeJob(ctx, fresh.ID, fresh.Digest, fresh.Pool, time.Now().UTC())
-			}
-		}
+	if !committed {
+		return errors.New("personal image job no longer matches its lease, approval or nodes")
 	}
 	return nil
 }
 
-func nim(err error) error   { return err }
-func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+// Never expose process stderr or arbitrary command output to a student.
+// The executor may report an explicit reason through its typed reply.
+func execute(ctx context.Context, cmdPath string, lease *store.ImageLease) store.ImageJobResult {
+	in := jobInput{Action: lease.Action, ID: lease.ID.String(), Digest: lease.Digest, Pool: string(lease.Pool), LeaseID: lease.LeaseID.String()}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return store.ImageJobResult{Reason: "invalid image job input"}
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, cmdPath)
+	cmd.Env = executorEnvironment()
+	cmd.Stdin = bytes.NewReader(raw)
+	var out jobOutput
+	raw, err = cmd.Output()
+	if err != nil {
+		return store.ImageJobResult{Reason: "image job failed; retry is allowed"}
+	}
+	if json.Unmarshal(raw, &out) != nil {
+		return store.ImageJobResult{Reason: "image executor returned invalid JSON"}
+	}
+	if out.ID != in.ID || out.LeaseID != in.LeaseID || out.Digest != in.Digest {
+		return store.ImageJobResult{Reason: "image job result does not match its request"}
+	}
+	if out.OK {
+		out.Reason = ""
+	} else if strings.TrimSpace(out.Reason) == "" {
+		out.Reason = "image check failed"
+	}
+	return out.ImageJobResult
+}
 
-// w1Environment exposes only the fixed W1 command's protocol inputs and
-// read-only identities. Policy database credentials and W3 write tokens are
-// never inherited by the untrusted-image client process.
-func w1Environment() []string {
+// Process every eligible image even if an earlier receipt was unavailable.
+// The store rechecks the version and the status after each network call.
+func syncArtifacts(ctx context.Context, pg *store.PG, base, token string) error {
+	images, err := pg.ListPendingArtifacts(ctx)
+	if err != nil {
+		return err
+	}
+	client := artifact.Client{URL: base, Token: token}
+	var failures []error
+	for i := range images {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		p := &images[i]
+		request, cancel := context.WithTimeout(ctx, 10*time.Second)
+		receipt, err := client.Get(request, p.ID)
+		cancel()
+		if err == nil {
+			_, err = pg.RecordArtifact(ctx, p, receipt, time.Now().UTC())
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("image %s: %w", p.ID, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// The executor receives read-only identities, never Policy's database
+// credentials or the image store's write token.
+func executorEnvironment() []string {
 	out := []string{}
 	for _, kv := range os.Environ() {
 		name := kv
