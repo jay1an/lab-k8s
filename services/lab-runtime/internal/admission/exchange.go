@@ -216,6 +216,13 @@ func exchangeVolumeCandidate(kind string, obj map[string]any) bool {
 	return false
 }
 
+func exchangeFilesystemClaim(spec map[string]any) bool {
+	return spec["storageClassName"] == project.ExchangeStorageClass &&
+		containsString(spec["accessModes"], "ReadWriteMany") &&
+		(spec["volumeMode"] == nil || spec["volumeMode"] == "Filesystem") &&
+		spec["dataSource"] == nil && spec["dataSourceRef"] == nil && spec["selector"] == nil
+}
+
 func exchangePVIdentityValid(spec map[string]any, name, claimNS, claimName string) error {
 	if !strings.HasPrefix(name, "pvc-") || !exchangeName(claimName) {
 		return fmt.Errorf("exchange PV must be a dynamic pvc-* volume for exchange-<storage_id>")
@@ -346,7 +353,6 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 	meta := mapOf(obj, "metadata")
 	name := stringValue(meta["name"])
 	spec := mapOf(obj, "spec")
-	class := stringValue(spec["storageClassName"])
 	claimRef := mapOf(spec, "claimRef")
 	claimName := stringValue(claimRef["name"])
 	claimNS := stringValue(claimRef["namespace"])
@@ -369,8 +375,7 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 		if err := validateExchangePVCIdentity(stringMap(meta["labels"]), stringMap(meta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
 			return h.deny(resp, decision.CodeAccessDenied, "exchange claim metadata: "+err.Error())
 		}
-		if class != project.ExchangeStorageClass || !containsString(spec["accessModes"], "ReadWriteMany") ||
-			(spec["volumeMode"] != nil && stringValue(spec["volumeMode"]) != "Filesystem") || spec["dataSource"] != nil || spec["selector"] != nil {
+		if !exchangeFilesystemClaim(spec) {
 			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must be the Longhorn RWX Filesystem class")
 		}
 		if !exchangevolume.ValidClaimCapacity(spec) {
@@ -417,13 +422,17 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 	if !isPV {
 		return h.deny(resp, decision.CodeSecurityRule, "unsupported exchange volume kind")
 	}
+	reporting := h.isVolumeReporter(req.UserInfo.Username)
+	if reporting && !schedulingReportOnly(req, oldObj, newObj) {
+		return h.deny(resp, decision.CodeAccessDenied, "volume manager may only report scheduling on a bound exchange PV")
+	}
 	switch req.Operation {
 	case "CREATE":
 		if !provisioner {
 			return h.deny(resp, decision.CodeAccessDenied, "exchange PVs may only be created by the configured Longhorn CSI provisioner")
 		}
 	case "UPDATE":
-		if !trustedController && !provisioner {
+		if !reporting && !trustedController && !provisioner {
 			return h.deny(resp, decision.CodeAccessDenied, "exchange PV updates are reserved for trusted controllers or the configured Longhorn CSI provisioner")
 		}
 		if !hasOld || !hasNew || !oldIs {
@@ -461,6 +470,13 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 	pvcUID := stringValue(pvcMeta["uid"])
 	if pvcUID == "" || stringValue(claimRef["uid"]) != pvcUID {
 		return h.deny(resp, decision.CodeAccessDenied, "exchange PV claimRef.uid does not match the actual PVC UID")
+	}
+	if reporting {
+		if !reportMatchesClaim(info, obj, pvc) {
+			return h.deny(resp, decision.CodeAccessDenied, "volume condition does not match a confirmed exchange disk")
+		}
+		resp.AuditAnnotations = map[string]string{"lab.example/exchange-scheduling-report": "allowed"}
+		return resp
 	}
 	if err := validateExchangePVCIdentity(stringMap(pvcMeta["labels"]), stringMap(pvcMeta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
 		return h.deny(resp, decision.CodeAccessDenied, "exchange PV PVC metadata: "+err.Error())

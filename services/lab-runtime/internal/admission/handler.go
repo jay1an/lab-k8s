@@ -55,7 +55,7 @@ type Handler struct {
 	ExchangeDAVImage       string
 	// LonghornProvisionerNamespace/ServiceAccount identify the exact dynamic
 	// provisioner allowed to create/update exchange PVs. Empty uses the known
-	// longhorn-csi-service-account; other longhorn-system accounts are denied.
+	// longhorn-csi-service-account. The manager has only the separate scheduling report path.
 	ExchangeProvisionerNamespace      string
 	ExchangeProvisionerServiceAccount string
 
