@@ -38,7 +38,7 @@ export function createViews(
 
   function renderHeader() {
     const p = state.profile || {};
-    const missingName = p.student && (!p.named || (state.advisors || []).some((a) => !a.name));
+    const missingName = p.student && !p.named;
     const canExport = state.capabilities.export && state.scope !== 'people' && state.papers.length;
     return h(
       'header',
@@ -103,7 +103,7 @@ export function createViews(
         ? h(
             'div',
             { class: 'lp-banner lp-banner-warn', role: 'status' },
-            '送审前请补全提交人和导师的姓名。现在可以先保存草稿。',
+            '可以先保存草稿。送审前请联系管理员补录你的姓名，再重新登录网盘。',
           )
         : null,
       state.error

@@ -28,6 +28,7 @@ async function verify(browser, width, scheme) {
   Object.assign(user.subject,{username:'lin-xy',display_name:'林晓雨',academic_role:'student'})
   const items = [{username:'lin-xy',display_name:'林晓雨',role:'student',profile:'research',
     request_id:crypto.randomUUID(),coder_user_id:user.subject.coder_user_id,stage:'linked'}]
+  const names = require('./member-name.cjs').nameChanges(items, user.subject)
   let writes = 0
   const detail = '/admin/users/'+user.subject.coder_user_id
   let failOnce = true
@@ -48,12 +49,21 @@ async function verify(browser, width, scheme) {
       if (membersUnavailable && key==='/admin/members') {
         return route.fulfill({status:503,json:{code:'UNAVAILABLE'}})
       }
+      if (key === '/admin/audit') {
+        const actions = url.searchParams.getAll('action')
+        const items = ['member.name.updated', 'home.resize.ready', 'student.graduated', 'training.succeeded']
+          .filter(action => !actions.length || actions.includes(action))
+          .map(action => ({action, occurred_at:'2026-12-21T12:30:00Z', id:crypto.randomUUID(),
+            actor_id:admin.subject.coder_user_id, subject_id:user.subject.coder_user_id, decision:'info'}))
+        return route.fulfill({json:{items,next_cursor:null}})
+      }
       const roster = strayRow ? [user, {...user, subject:{...user.subject,
         username:'student-23',display_name:'',coder_user_id:crypto.randomUUID()}}] : [user]
       const json = {
         '/me':admin, '/me/storage-access':{datasets:false,models:false,exchange_bytes:0},
         '/training/capabilities':{enabled:false}, '/admin/users':{items:roster,next_cursor:null},
-        '/admin/members':{enabled:true,profiles,items},[detail]:user,
+        '/admin/members':{enabled:true,profiles,items:items.map(row=>
+          row.stage==='incomplete' ? row : {name_revision:1,...row})},[detail]:user,
         [detail+'/onboarding']:{stage:'available',options:profiles},
       }[key]
       if (json) return route.fulfill({json})
@@ -62,6 +72,7 @@ async function verify(browser, width, scheme) {
       const body=req.postDataJSON()
       assert.equal(req.headers()['x-lab-csrf'],admin.csrf_token)
       assert(!req.headers()['idempotency-key'])
+      if (key.endsWith('/display-name')) return names.handle(key, body, route)
       assert(body.password===password && !('email' in body))
       writes++
       if (key.endsWith('/password')) {
@@ -191,7 +202,7 @@ async function verify(browser, width, scheme) {
     await page.getByText(/已重置 student-23/).waitFor()
     membersUnavailable=true
     await page.getByText('林晓雨',{exact:true}).click()
-    await page.getByText('暂时无法确认能否重置密码').waitFor()
+    await page.getByText('账号信息暂时不可用').waitFor()
     assert.equal(await page.getByRole('button',{name:'重置密码'}).count(),0)
     membersUnavailable=false
     await click('重试')
@@ -226,6 +237,17 @@ async function verify(browser, width, scheme) {
     await click('重试创建',modal)
     await page.getByText('retry-me 已创建，本次未更改密码。').waitFor()
     assert.equal(items.filter(row=>row.username==='retry-me').length,1)
+    await names.verify({ click, page, modal, screenshot })
+    await page.goto(base+'/lab/admin/audit')
+    const audit = page.locator('.audit-events summary strong')
+    await audit.nth(3).waitFor()
+    const filter = page.getByLabel('按动作筛选')
+    assert.equal(await filter.locator('optgroup').count(), 6)
+    assert.deepEqual(await audit.allTextContents(), ['更新姓名', '个人盘扩容完成', '毕业停用完成', 'GPU 任务 · 已完成'])
+    await filter.selectOption('member.name.updated')
+    await audit.nth(1).waitFor({state:'detached'})
+    assert.deepEqual(await audit.allTextContents(), ['更新姓名'])
+    await screenshot('audit')
     assert.equal(writes,9)
     assert(!await page.evaluate(value=>JSON.stringify([localStorage,sessionStorage]).includes(value),password))
     assert.deepEqual(errors,[])

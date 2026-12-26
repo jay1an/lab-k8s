@@ -210,6 +210,11 @@
   }
 
   function render() {
+    renderPage();
+    if (state.wizard) renderWizard();
+  }
+
+  function renderPage() {
     const focus = captureFocus();
     root.classList.toggle('lp-has-detail', Boolean(state.detail) && state.scope !== 'people');
     const header = renderHeader();
@@ -266,7 +271,6 @@
     if (state.exportJob) nodes.push(exportStatusNode());
     root.replaceChildren(...nodes.filter(Boolean));
     restoreFocus(focus);
-    if (state.wizard) renderWizard();
   }
 
   async function loadMe() {
@@ -322,7 +326,9 @@
     } finally {
       if (request === listSequence && scope === state.scope) {
         state.loading = false;
-        render();
+        // The list response never changes the draft. Replacing the open
+        // editor here detaches an active file picker or IME composition.
+        renderPage();
       }
     }
   }

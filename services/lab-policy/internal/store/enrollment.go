@@ -41,14 +41,10 @@ func (s *PG) StudentSetup(ctx context.Context, id uuid.UUID) (*StudentSetup, err
 	return readStudentSetup(ctx, s.pool, id)
 }
 
-type setupReader interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}
-
 // Use the same preflight query for the preview and the locked write. Only
 // untouched basic accounts qualify. Existing disks and custom allocations
 // are deliberately managed through their original paths.
-func readStudentSetup(ctx context.Context, db setupReader, id uuid.UUID) (*StudentSetup, error) {
+func readStudentSetup(ctx context.Context, db rowReader, id uuid.UUID) (*StudentSetup, error) {
 	b := engine.DefaultBudget(model.TierBasic)
 	var profile, status string
 	var active, basic, untouched, namespace, initialized bool

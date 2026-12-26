@@ -58,7 +58,7 @@ func listGPUTypes(ctx context.Context, q gpuCatalog) ([]model.GPUType, error) {
 	return out, rows.Err()
 }
 
-func getGPUType(ctx context.Context, db setupReader, id string) (*model.GPUType, error) {
+func getGPUType(ctx context.Context, db rowReader, id string) (*model.GPUType, error) {
 	return scanGPUType(db.QueryRow(ctx, `SELECT `+gpuColumns+` FROM gpu_types WHERE type_id=$1`, id))
 }
 

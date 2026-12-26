@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lab Portal · 成员与学生权限
-  version: 1.0.0
+  version: 1.1.0
   description: 同源门户扩展。使用 Cookie 写入时，须携带允许的 Origin 和 /me 提供的 X-Lab-CSRF。
 servers:
   - url: /api/v2/lab/platform
@@ -42,6 +42,21 @@ paths:
         '200':
           description: 已设置临时密码
           content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChanged'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/members/{request_id}/display-name:
+    post:
+      operationId: setMemberDisplayName
+      description: 平台管理员补录或更正普通师生姓名。使用原建号编号和姓名版本。超时后用同一姓名重试。
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {in: path, name: request_id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/MemberNameChange'}}}
+      responses:
+        '200':
+          description: 统一登录姓名已核实，门户已保存
+          content: {application/json: {schema: {$ref: '#/components/schemas/MemberNameResult'}}}
         default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
   /admin/student-services/{id}:
     post:
@@ -217,6 +232,23 @@ components:
             stage: {type: string, enum: [incomplete, waiting, linked]}
             coder_user_id: {type: string, format: uuid}
             replayed: {type: boolean}
+            name_revision: {type: integer, minimum: 1, description: 仅已开通的名册条目提供姓名版本}
+            pending_display_name: {type: string, minLength: 1, maxLength: 64, description: 已请求且仍待核实的姓名}
+    MemberNameChange:
+      type: object
+      required: [username, display_name, name_revision]
+      additionalProperties: false
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        display_name: {type: string, minLength: 1, maxLength: 64}
+        name_revision: {type: integer, minimum: 1}
+    MemberNameResult:
+      type: object
+      required: [display_name, name_revision]
+      additionalProperties: false
+      properties:
+        display_name: {type: string, minLength: 1, maxLength: 64}
+        name_revision: {type: integer, minimum: 1}
     StudentChange:
       description: revision 来自成员列表。毕业需再次核对账号，运行中的工作区或任务会阻止停用。
       unevaluatedProperties: false

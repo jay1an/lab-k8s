@@ -126,6 +126,8 @@ python3 -IBu scripts/review/check.py --committed --full
 
 `accounts` 组使用 Chromium 验证登录和首次改密，可用 `--only accounts` 单独选择。先安装上表的浏览器依赖。准备未配置过的 Keycloak 26.8.2 发行目录、测试 JDK 和 Coder 2.38.7 可执行文件。设置 `LAB_TEST_KEYCLOAK`（包含 `bin/kc.sh` 的目录）、`LAB_TEST_JDK`（包含 `bin/java` 的目录）和 `LAB_TEST_CODER`（程序本身）。中央目录可沿用原缓存。环境只传程序路径，使用临时数据库、一次性凭据和回环地址。不要指向正在服务的 Keycloak 目录。
 
+同时验证 `accounts` 和 `cloud --nextcloud` 时（含 `--full`），还要将 `user_oidc` 8.13.0 原始安装包放在 `target/tools/user_oidc-8.13.0.tar.gz`，或通过 `LAB_TEST_USER_OIDC` 指定文件。预检和解压时都会核对摘要。隔离账号先从网盘登录，再进入 Coder 与门户，覆盖导师首次登录前改名、学生绑定后补录、保存中断重试以及原个人目录复用。只跑 `accounts` 时直接从 Coder 登录，无需网盘安装包。
+
 ```bash
 python3 -IBu scripts/review/check.py --only accounts
 python3 -IBu scripts/review/check.py --committed --only accounts

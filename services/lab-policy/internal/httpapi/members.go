@@ -83,7 +83,14 @@ func (s *Server) handleMembers(w http.ResponseWriter, r *http.Request, id *auth.
 			return
 		}
 		for _, m := range rows {
-			entries = append(entries, memberView(m))
+			entry := memberView(m)
+			if m.Active {
+				entry["name_revision"] = m.NameRevision
+				if m.PendingName != "" {
+					entry["pending_display_name"] = m.PendingName
+				}
+			}
+			entries = append(entries, entry)
 		}
 		if s.StudentEnrollment {
 			profiles = store.StudentProfiles()
@@ -108,6 +115,10 @@ func writeMemberError(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, r, model.NewError(model.CodeConflict, "account identity changed").WithDetail("reason", "changed"))
 	case errors.Is(err, store.ErrStudentOptions):
 		invalidMember(w, r, "services")
+	case errors.Is(err, members.ErrName):
+		invalidMember(w, r, "display_name")
+	case errors.Is(err, errStaleName):
+		writeErr(w, r, model.NewError(model.CodeConflict, "name changed").WithDetail("reason", "name_changed"))
 	case errors.Is(err, members.ErrPassword):
 		invalidMember(w, r, "password")
 	default:
@@ -162,6 +173,7 @@ func (s *Server) handleCreateMember(w http.ResponseWriter, r *http.Request, id *
 	}
 	view := memberView(registered)
 	if replay {
+		view["display_name"] = registered.CreationName()
 		view["replayed"] = true
 		writeJSON(w, http.StatusOK, view)
 		return
@@ -182,7 +194,7 @@ type accountDirectory interface {
 // the password of an already enabled user.
 func (s *Server) createMember(ctx context.Context, request store.Registration, password string) (store.Registration, bool, error) {
 	var zero store.Registration
-	unlock, err := s.Store.IdempotencyLock(ctx, "member:"+request.Username)
+	unlock, err := s.Store.IdempotencyLock(ctx, store.MemberLock(request.Username))
 	if err != nil {
 		return zero, false, err
 	}
@@ -205,6 +217,11 @@ func (s *Server) createMember(ctx context.Context, request store.Registration, p
 		return zero, false, err
 	}
 	if fresh {
+		// Only new registrations are subject to the correction rules.
+		// Previously accepted account requests must remain replayable.
+		if request.Name != "" && !members.ValidCorrection(target(request), request.Name) {
+			return zero, false, members.ErrName
+		}
 		if !request.Access.Empty() {
 			if !s.studentServicesEnabled() || request.Role != "student" ||
 				(s.StudentPilot != "" && s.StudentPilot != request.Username) || (request.Profile == "none" && request.Access.NeedsDisk()) {

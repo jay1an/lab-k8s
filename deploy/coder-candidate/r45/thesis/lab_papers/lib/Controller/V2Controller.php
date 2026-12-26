@@ -546,7 +546,7 @@ class V2Controller extends Controller
             || empty($ownerNow['student'])
             || empty($ownerNow['named'])
         ) {
-            return $this->fail('names_required', '提交人当前身份或姓名不完整', 400);
+            return $this->fail('names_required', '请联系管理员补录你的姓名，重新登录网盘后再送审。', 400);
         }
         if (
             !$advisorNow
@@ -554,7 +554,7 @@ class V2Controller extends Controller
             || empty($advisorNow['teacher'])
             || empty($advisorNow['named'])
         ) {
-            return $this->fail('advisor_required', '导师当前身份或姓名不完整', 400);
+            return $this->fail('advisor_required', '请核对导师是否已绑定并补全姓名。', 400);
         }
         $allowed = [];
         try {

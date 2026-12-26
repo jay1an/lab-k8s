@@ -2,7 +2,7 @@
 
 [管理员日常操作](../../../docs/operations/RUNBOOK.md) · [R78 验收](../../../docs/reports/COORDINATOR-R78-REVIEW.md) · [本地验证](../../review/README.md)
 
-日常建号和重置密码在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)完成。以下脚本供维护服务使用。已上线的集群只做核查，不重复切换。
+日常建号、补录姓名和重置密码在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)完成。以下脚本供维护服务使用。已上线的集群只做核查，不重复切换。
 
 ## 核查
 
@@ -11,13 +11,13 @@
 ```bash
 python3 -IBu scripts/operations/labctl.py doctor
 python3 -IBu scripts/operations/r77/directory.py verify
-python3 -IBu scripts/operations/r71/backend.py verify members-v2
+python3 -IBu scripts/operations/r71/backend.py verify
 python3 -IBu scripts/operations/r71/portal.py verify
 ```
 
 | 表现 | 先核对 |
 | --- | --- |
-| 缺少“新建账号” | 实际登录者须为有效平台管理员。检查门户版本、Policy 的 `members-v2` 状态和成员列表接口。老师或 Coder 组织管理员不自动获得此权限 |
+| 缺少“新建账号” | 实际登录者须为有效平台管理员。检查门户版本、Policy 的[当前版本](../../../docs/STATUS.md)和成员列表接口。老师或 Coder 组织管理员不自动获得此权限 |
 | 新账号正常登录但仍显示“待进入门户” | 首次进入中文门户，确认 `GET /api/v2/lab/platform/me` 成功。仅登录网盘不会触发个人计算盘的开通 |
 | 创建中断或未收到确认 | 原窗口点“重试创建”。若已关闭，刷新列表，使用原登记项继续创建。已启用的账号不会在重试时重新设密码。若无法确认初始密码，核实本人后用“重置密码”处理 |
 | 关联或重置报告身份变化 | 复核登记状态、统一登录身份、原始组、Coder UUID、成员状态与管理员权限。不要凭相同短名接管旧账号 |
@@ -31,6 +31,15 @@ python3 -IBu scripts/operations/r71/portal.py verify
 - [统一登录](login.py)隐藏内部邮箱字段。Coder 需要内部关联地址，系统使用随机值和不可投递的 `users.coder.invalid` 域。用户无需提供邮箱。实验室未配置发信服务，关闭邮件找回，登录错误直接引导联系管理员。初始密码和管理员重置的密码均需在登录时修改。Coder 开启 `--oidc-allow-signups=true`，允许此实验室登录域的有效身份首次建档。Keycloak 自行注册关闭，Coder 密码登录关闭。新增身份来源、改登录域或引入外部身份前，先复查[准入条件](admission.py)。
 - [首次关联](../../../services/lab-policy/internal/store/registration_link.go)用服务端核实的 OIDC 身份、随机关联值、短名和不可变 UUID 完成。首次进入门户时复核登录域身份和师生组。门户身份、关联、审计和适用的建盘任务一起提交，失败时一起撤回。已有绑定的账号无需逐次查询登录域。原批准人已离岗、账号已有配置或开通暂停时保留登录，交由管理员核实。检查审计中的 `member.create`、`member.link`、`member.password.request` 和 `member.password.reset`，只有请求记录时不能认定已完成。
 - [专用客户端](authority.py)使用登录域内的 `realm-management/manage-users` 权限。这是域级用户管理权限，业务操作范围由 Policy 再限制。关闭交互登录与完整作用域，不授予平台管理员、身份模拟或登录域配置权限。集群专用 Secret 仅[只读挂载](mounts.py)到 Policy 主容器。保留原 Coder 只读令牌，不增加 Coder 写令牌。不向业务容器分发登录域超级管理员凭据。
+
+## 普通成员的姓名
+
+[更新姓名](../../../services/lab-policy/internal/httpapi/member_name.go)使用 `POST /admin/members/{request_id}/display-name`。账号从门户创建且仍可用时，管理员可在首次登录前或之后补录。登录名、原始登记与账号对应关系保持不变。已停用或正在办理毕业、已升为管理员、师生组或登录身份有变化时停止更新。网盘从下次统一登录开始读取新姓名。已送审的论文沿用送审时的记录，草稿送审时会重新核对姓名。
+
+- 每次更新前检查登记版本与统一登录的现值。先在 Policy 记下待确认的姓名，再仅修改统一登录的姓名字段。回读核实后才发布姓名和下一版本。
+- 超时或回读失败时，管理员点“继续更新姓名”重试原内容。另一个版本或不同的待确认值会被拒绝。登录域中人工修改过的成员先核实归属，不能通过旧表单覆盖。
+- 在审计页筛选“更新姓名”。申请和最终结果分别记录，内部快照只保存版本号，公开列表不返回快照。原登记姓名保留用于识别旧的建号请求。
+- 迁移 `0043` 不改历史姓名。如果有已更新或待确认的姓名，保留这一代或兼容的账号服务，回退页面前先处理尚待确认的请求。禁止清除登记或手工改版本号。
 
 ## R79 学生权限
 

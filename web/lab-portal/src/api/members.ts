@@ -4,6 +4,8 @@ import type { components } from './members-schema'
 
 type Schema = components['schemas']
 
+export type MemberNameChange = Schema['MemberNameChange']
+export type MemberNameResult = Schema['MemberNameResult']
 export type MemberDraft = Schema['MemberDraft']
 
 export type MemberRole = MemberDraft['role']
@@ -26,6 +28,11 @@ function member(raw: unknown): CreatedMember {
     || !['incomplete', 'waiting', 'linked'].includes(item.stage)
     || (item.stage === 'linked' ? !validID(item.coder_user_id) : item.coder_user_id !== undefined)
     || 'password' in item || 'email' in item) throw invalid()
+  if (item.name_revision !== undefined && (item.stage === 'incomplete'
+    || !Number.isSafeInteger(item.name_revision) || item.name_revision < 1)) throw invalid()
+  if (item.pending_display_name !== undefined && (!item.name_revision
+    || typeof item.pending_display_name !== 'string' || !item.pending_display_name.trim()
+    || [...item.pending_display_name].length > 64 || item.pending_display_name === item.display_name)) throw invalid()
   if (item.services !== undefined) {
     if (item.role !== 'student') throw invalid()
     return { ...item, services: readOptions(item.services) }

@@ -15,7 +15,7 @@ import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
 import { studentSetup, type ProfileKey, type StudentSetup } from './studentSetup'
 import type { StudentChange } from './studentServices'
-import { creationResult, memberDirectory, type MemberDirectory, type MemberDraft, type CreatedMember } from './members'
+import { creationResult, memberDirectory, type MemberDirectory, type MemberDraft, type CreatedMember, type MemberNameChange, type MemberNameResult } from './members'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
 import type { HomeBackupSettings, HomeBackupSettingsInput, HomeBackupStatus, HomeBackupTask } from './home-backup'
 import type {
@@ -110,6 +110,7 @@ export interface PortalApi {
   adminMembers?(): Promise<MemberDirectory>
   adminStudentServices?(id: string, change: StudentChange, key: string): Promise<void>
   adminCreateMember?(draft: MemberDraft, password: string): Promise<CreatedMember>
+  adminSetMemberName?(target: CreatedMember, name: string): Promise<void>
   adminResetMember?(target: CreatedMember, password: string): Promise<void>
   adminListUsers(params?: UserListParams): Promise<UserList>
   adminGetUser(coderUserId: string): Promise<AdminUser>
@@ -415,6 +416,19 @@ export class LiveApi implements PortalApi {
       body: change, csrf: true, idempotencyKey: key,
     })
     if (data?.accepted !== true) throw new Error('请刷新以核对处理进度')
+  }
+
+  async adminSetMemberName(target: CreatedMember, name: string) {
+    if (!target.name_revision || target.stage === 'incomplete' ||
+      (target.pending_display_name && name !== target.pending_display_name)) throw new Error('请刷新账号后重试。')
+    const body: MemberNameChange = { username: target.username, display_name: name, name_revision: target.name_revision }
+    const response = await this.request<MemberNameResult>('POST',
+      '/admin/members/' + encodeURIComponent(target.request_id) + '/display-name', {
+        body, csrf: true, sensitive: true,
+      })
+    if (response?.display_name !== name || response.name_revision !== target.name_revision + 1) {
+      throw new Error('无法确认姓名更新结果。')
+    }
   }
 
   async adminResetMember(target: CreatedMember, password: string) {

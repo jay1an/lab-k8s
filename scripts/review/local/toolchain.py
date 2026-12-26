@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 
-from .cloud_instance import PACKAGE, bundle, php_path, verified_bundle
+from .cloud_instance import PACKAGE, bundle, oidc_bundle, php_path, verified_bundle, verified_oidc
 from .isolated import ROOT, postgres_bin
 from .prerequisites import account_tools
 
@@ -47,6 +47,8 @@ class Plan:
         paths = {}
         if 'accounts' in self.groups:
             paths.update(account_tools())
+            if 'nextcloud' in self.groups:
+                paths['LAB_TEST_USER_OIDC'] = str(oidc_bundle())
         if self.groups & {'http', 'policy', 'student', 'accounts'}:
             pg = env.copy()
             paths['LAB_TEST_PG_BIN'] = str(postgres_bin(pg))
@@ -97,6 +99,9 @@ class Plan:
             if probe_cache:
                 with verified_bundle():
                     pass
+                if {'accounts', 'nextcloud'} <= self.groups:
+                    with verified_oidc():
+                        pass
         if self.packages or 'cloud' in self.groups:
             self._node(env)
 

@@ -17,6 +17,7 @@ import { StudentSetupPanel } from './StudentSetupPanel'
 import { activityLabel, type StudentService } from '../../api/studentServices'
 import { StudentServices } from './StudentServices'
 import { MemberDialog, roles } from './MemberDialog'
+import { MemberNameButton, MemberNameDialog } from './MemberName'
 import { useMembers } from './useMembers'
 import '../overview.css'
 import '../setup.css'
@@ -50,6 +51,8 @@ function Member({ userId }: {userId:string}) {
   const closing = !!student?.retirement
   const graduated = student?.stage === 'graduated'
   const showSettings = !closing && !members.initial && !members.error
+  const editable = account && !closing && !user?.subject.is_admin && user?.subject.status === 'active'
+    ? account : null
   const firstDisk = user?.subject.status === 'active' && !user.subject.is_admin && user.subject.tier === 'basic' &&
     (user.home.status === 'NOT_CONFIGURED' || (user.home.status === 'PROVISIONING' && user.home.quota.hard_limit_bytes == null))
 
@@ -66,21 +69,25 @@ function Member({ userId }: {userId:string}) {
       <button className="btn btn-ghost icon-button" disabled={state.loading} onClick={members.refresh} aria-label="刷新成员"><RefreshCw /></button>
     </div>
     {members.dialogProps && <MemberDialog {...members.dialogProps}/>}
+    {members.nameProps && <MemberNameDialog {...members.nameProps}/>}
     {members.notice && <Alert tone="success">{members.notice}</Alert>}
     {members.error ? <Alert tone="warning" action={<button className="btn btn-ghost" onClick={members.refresh}>重试</button>}>
-      暂时无法确认能否重置密码
+      账号信息暂时不可用
     </Alert> : null}
     {!user && state.loading && <Skeleton lines={6} />}
     {state.error ? <ErrorState error={state.error} onRetry={reload} /> : null}
     {user && <>
       <header className="member-title">
-        <h1>{user.subject.display_name?.trim() || user.subject.username}</h1>
+        <div className="member-name">
+          <h1>{user.subject.display_name?.trim() || user.subject.username}</h1>
+          {editable && <MemberNameButton member={editable} open={members.editName} disabled={!!state.error}/>}
+        </div>
         <Pill tone={graduated ? 'neutral' : closing ? 'warning' : user.subject.status === 'active' ? 'success' : 'danger'}>
           {graduated ? '已毕业' : closing ? '停用中' : user.subject.status === 'active' ? labels.active : labels.suspended}
         </Pill>
-        {account && !closing && !user.subject.is_admin && user.subject.status==='active' &&
+        {editable &&
           <button type="button" className="btn btn-secondary btn-small member-reset" disabled={!!state.error}
-            onClick={()=>members.open(account)}>重置密码</button>}
+            onClick={()=>members.open(editable)}>重置密码</button>}
       </header>
       <details className="member-id">
         <summary>@{user.subject.username}{role && ' · '+roles[role]}{!closing && ' · '+tierLabel(user.subject.tier)}</summary>

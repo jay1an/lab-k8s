@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\LabPapers\Controller;
 
+use OCA\LabPapers\Identity\Directory;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -25,7 +26,7 @@ trait ReviewsPapers
             $uid = $person['uid'] ?? '';
             if (
                 !is_string($uid) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/D', $uid)
-                || !is_string($person['name'] ?? null) || !preg_match('/\S/u', $person['name'])
+                || !is_string($person['name'] ?? null) || !Directory::isPersonalName($person['name'])
                 || !is_string($person['login'] ?? null) || !preg_match('/\S/u', $person['login'])
                 || ($index === 0 && empty($reviewer['named']))
             ) {

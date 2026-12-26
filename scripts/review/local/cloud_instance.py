@@ -23,6 +23,26 @@ PACKAGE = 'nextcloud-34.0.6.tar.bz2'
 PACKAGE_SHA = '1ecede06e7be89388c8c117eb2b7fe27a8b5171d2f5a57c6bc3247281a566389'
 
 
+OIDC_PACKAGE = 'user_oidc-8.13.0.tar.gz'
+OIDC_SHA = '6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775'
+
+
+def oidc_bundle():
+    path = Path(os.environ.get('LAB_TEST_USER_OIDC', ROOT / 'target/tools' / OIDC_PACKAGE))
+    if not path.is_file():
+        raise RuntimeError(f'Point LAB_TEST_USER_OIDC to the local {OIDC_PACKAGE} release archive')
+    return path.resolve()
+
+
+@contextmanager
+def verified_oidc():
+    with oidc_bundle().open('rb') as source:
+        if hashlib.file_digest(source, 'sha256').hexdigest() != OIDC_SHA:
+            raise ValueError('Expected the pinned local user_oidc 8.13.0 archive')
+        source.seek(0)
+        yield source
+
+
 def bundle():
     path = Path(os.environ.get('LAB_TEST_NEXTCLOUD', ROOT / 'target/tools' / PACKAGE))
     if not path.is_file():

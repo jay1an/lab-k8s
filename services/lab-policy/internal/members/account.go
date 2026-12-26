@@ -2,6 +2,7 @@ package members
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -49,6 +50,8 @@ type Target struct {
 type User struct {
 	ID            uuid.UUID `json:"id"`
 	Username      string    `json:"username"`
+	First         string    `json:"firstName"`
+	Last          string    `json:"lastName"`
 	Email         string    `json:"email"`
 	Verified      bool      `json:"emailVerified"`
 	Enabled       bool      `json:"enabled"`
@@ -102,7 +105,9 @@ func profileName(t Target) (string, string) {
 	}
 	first := strings.TrimSpace(strings.TrimSuffix(t.Name, label))
 	if first == "" {
-		first = t.Username
+		// An account handle is usable for login and drafts, but must not
+		// pass for a person's name in an archive. @ cannot occur in ValidName.
+		first = "@" + t.Username
 	}
 	return first, label
 }
@@ -179,6 +184,9 @@ func (c *Client) Activate(ctx context.Context, t Target, value string) error {
 	}
 	data := map[string]any{"enabled": true, "credentials": []any{temporary(value)}}
 	if err = c.do(ctx, "PUT", realm+"/users/"+t.ID.String(), data, nil, 204); err != nil {
+		if errors.Is(err, errRejected) {
+			return ErrPassword
+		}
 		return err
 	}
 	return c.checkActive(ctx, t)
@@ -197,6 +205,9 @@ func (c *Client) Reset(ctx context.Context, t Target, value string) error {
 		return ErrMismatch
 	}
 	if err = c.do(ctx, "PUT", realm+"/users/"+t.ID.String()+"/reset-password", temporary(value), nil, 204); err != nil {
+		if errors.Is(err, errRejected) {
+			return ErrPassword
+		}
 		return err
 	}
 	return c.checkActive(ctx, t)

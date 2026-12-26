@@ -25,10 +25,11 @@ async function signIn(browser, row) {
     await page.locator('#password-new').fill(password)
     await page.locator('#password-confirm').fill(password)
     step = 'callback'
-    await page.locator('form [type=submit]').first().click()
+    // First login provisions the Cloud user and DAV home synchronously.
+    await page.locator('form [type=submit]').first().click({timeout:row.cloud ? 45000 : 9000})
     if (row.cloud) {
       step='Cloud profile'
-      await page.waitForURL(row.cloud+'/**')
+      await page.waitForURL(row.cloud+'/**', {timeout:45000})
       const self = await context.request.get(row.cloud+'/ocs/v2.php/cloud/user?format=json',
         {headers:{'OCS-APIRequest':'true','Accept':'application/json'}})
       assert.equal(self.status(),200)
@@ -40,11 +41,41 @@ async function signIn(browser, row) {
       step='Cloud personal directory'
       const csrf = await context.request.get(row.cloud+'/index.php/csrftoken')
       assert.equal(csrf.status(),200)
-      const files=await context.request.fetch(row.cloud+'/remote.php/dav/files/'+member.id+'/',{
-        method:'PROPFIND',headers:{Depth:'0','X-Requested-With':'XMLHttpRequest',requesttoken:(await csrf.json()).token},
-      })
+      const home=row.cloud+'/remote.php/dav/files/'+member.id+'/'
+      const headers={'X-Requested-With':'XMLHttpRequest',requesttoken:(await csrf.json()).token}
+      const files=await context.request.fetch(home,{method:'PROPFIND',headers:{...headers,Depth:'0'}})
       if (files.status()!==207) console.error('Cloud DAV status',files.status())
       assert.equal(files.status(),207)
+      if (row.marker) {
+        const marker = home+'identity-test.txt'
+        if (!row.expected) {
+          const created=await context.request.put(marker,{
+            headers:{...headers,'If-None-Match':'*'}, data:row.marker,
+          })
+          assert.equal(created.status(),201)
+        }
+        const retained=await context.request.get(marker,{headers})
+        assert.equal(retained.status(),200)
+        assert.equal(await retained.text(),row.marker)
+        if (row.expected) console.log('PASS same personal file contents after name correction')
+      }
+      step='Archive role and name verification'
+      const papers = row.cloud+'/index.php/apps/lab_papers/api/v2/'
+      const profile = await context.request.get(papers+'me', {headers})
+      assert.equal(profile.status(), 200)
+      const {profile: person, capabilities} = (await profile.json()).data
+      assert.equal(person.uid, member.id)
+      assert.equal(person.named, !!row.display)
+      assert.equal(capabilities.create, row.role === 'student')
+      if (!row.display) {
+        const draft = await context.request.post(papers+'papers', {headers, data:{title:'Draft before profile update'}})
+        assert.equal(draft.status(),201)
+        const {id, revision} = (await draft.json()).data
+        const send = await context.request.post(papers+'papers/'+id+'/submit', {headers, data:{revision}})
+        assert.equal(send.status(),400)
+        assert.equal((await send.json()).error.code,'names_required')
+        console.log('PASS an account handle can draft but cannot submit as a personal name')
+      }
       console.log('PASS Cloud first, exact identity, role and personal files',row.role)
       step='SSO from Cloud to Coder'
       await page.goto(coderLogin)

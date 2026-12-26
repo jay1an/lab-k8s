@@ -131,7 +131,7 @@ def run():
                         initial=member['password'],
                         role='student',
                         display='',
-                        fullName=member['username'] + ' 同学',
+                        fullName='@' + member['username'] + ' 同学',
                         profile='research',
                     )
                 ],
@@ -206,6 +206,14 @@ def run():
                     )
             assert roster()['students'][0]['retirement'] == 'graduated'
             graduated_cases(db)
+            # The identity fixture is intentionally still enabled in Keycloak.
+            # The registration must independently block post-graduation writes.
+            result = call(
+                public, 'POST', PREFIX + '/admin/members/' + member['request_id'] + '/display-name',
+                dict(username=member['username'], name_revision=1, display_name='王琪'),
+                token=token, expect=(409,),
+            )
+            assert result['details']['reason'] == 'changed'
             edit(409, 'save', settings=options)
             assert sql(db, "SELECT status FROM subjects WHERE username='learner-79'") == 'suspended'
             assert (

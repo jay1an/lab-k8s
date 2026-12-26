@@ -2,6 +2,10 @@ package store
 
 import "context"
 
+// Registration writes and graduation share the same lock for an account.
+// No database transaction stays open across directory calls.
+func MemberLock(username string) string { return "member:" + username }
+
 // IdempotencyLock blocks concurrent requests with the same scoped key across
 // processes. It uses a session advisory lock on a dedicated pooled connection;
 // the callback must be called exactly once after the response is persisted.

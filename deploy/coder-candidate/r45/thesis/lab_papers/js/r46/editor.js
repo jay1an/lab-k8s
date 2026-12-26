@@ -1,7 +1,16 @@
 export function createEditor(
   { state, captureFocus, restoreFocus },
   { hydrateUploads, pendingUploads },
-  { nextBasic, nextMaterials, readMaterialsFields, saveDraftNow, submitWizard, wizardFields, wizardUploadInfo },
+  {
+    nameProblem,
+    nextBasic,
+    nextMaterials,
+    readMaterialsFields,
+    saveDraftNow,
+    submitWizard,
+    wizardFields,
+    wizardUploadInfo,
+  },
   { PUBLICATION, TEMPLATE_FOLDERS, h, isAmbiguousPerson, personOptionLabel, personText },
   { closeDialog, showWizardDialog },
   { wizardMaterialsNode, wizardConfirmNode },
@@ -12,7 +21,7 @@ export function createEditor(
       if (a && a.uid) map.set(a.uid, a);
     };
     (state.advisors || []).forEach(add);
-    if (p && p.advisor && p.advisor.uid) add(p.advisor);
+    if (p?.advisor?.uid && !map.has(p.advisor.uid)) add(p.advisor);
     return Array.from(map.values());
   }
 
@@ -234,7 +243,7 @@ export function createEditor(
       h(
         'label',
         null,
-        '全部作者 *',
+        '全部作者（按署名顺序） *',
         h('input', {
           name: 'authors',
           required: true,
@@ -242,7 +251,7 @@ export function createEditor(
           oninput: (e) => updateWizardInput(w, e),
         }),
       ),
-      h('p', { class: 'lp-meta' }, '按署名顺序填写，用逗号分隔。'),
+      h('p', { class: 'lp-meta' }, '用逗号分隔，保存草稿时可暂留空。'),
       h(
         'div',
         { class: 'lp-form-row' },
@@ -496,8 +505,11 @@ export function createEditor(
           ),
         ];
       } else {
+        const pendingName = nameProblem(p);
+        if (pendingName)
+          body.append(h('div', { class: 'lp-banner lp-banner-warn', role: 'status' }, pendingName));
         body.append(wizardConfirmNode(w, p, wizardAdvisors(p)));
-        note = '审核前可撤回修改，通过后只读。';
+        note = pendingName ? '可以先保存草稿，补录姓名后继续。' : '审核前可撤回修改，通过后只读。';
         const disabled = w.busy || Boolean(w.conflict);
         buttons = [
           h(
@@ -522,7 +534,12 @@ export function createEditor(
           ),
           h(
             'button',
-            { type: 'button', class: 'lp-btn lp-btn-primary', disabled, onclick: submitWizard },
+            {
+              type: 'button',
+              class: 'lp-btn lp-btn-primary',
+              disabled: disabled || Boolean(pendingName),
+              onclick: submitWizard,
+            },
             '提交审核',
           ),
         ];

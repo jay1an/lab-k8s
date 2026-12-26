@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ChevronRight, RefreshCw, Search, UserRoundPlus } from 'lucide-react'
 import { StudentServices, serviceStatus } from './StudentServices'
 import { MemberDialog, plans, roles } from './MemberDialog'
+import { MemberNameButton, MemberNameDialog } from './MemberName'
 import { useMembers } from './useMembers'
 import { usePage } from '../../components/PageControls'
 import { usePortal } from '../../portal/PortalProvider'
@@ -47,6 +48,7 @@ export function AdminUsersPage() {
     {members.notice && <Alert tone="success">{members.notice}</Alert>}
     {members.error ? <Alert tone="warning" action={<button className="btn btn-ghost" onClick={members.refresh}>重试</button>}>新账号列表暂时不可用</Alert> : null}
     {members.dialogProps && <MemberDialog {...members.dialogProps}/>}
+    {members.nameProps && <MemberNameDialog {...members.nameProps}/>}
     <form className="manage-search" onSubmit={event=>{
       event.preventDefault()
       if (query.trim() === search) reload()
@@ -79,7 +81,10 @@ export function AdminUsersPage() {
         const setup = plansById.get(item.request_id)
         return <div key={item.request_id}>
         <span>
-          <b>{item.display_name || item.username}</b>
+          <span className="member-name">
+            <b>{item.display_name || item.username}</b>
+            {!setup?.retirement && <MemberNameButton member={item} open={members.editName} disabled={!!error}/>}
+          </span>
           <small>{[item.display_name && '@'+item.username, roles[item.role], item.profile!=='none' && plans[item.profile],
             setup?.compute && !setup.retirement && gpuLabel(setup.settings)].filter(Boolean).join(' · ')}</small>
         </span>

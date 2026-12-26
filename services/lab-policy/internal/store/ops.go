@@ -366,6 +366,13 @@ type execer interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
+func auditSnapshot(state map[string]any) ([]byte, error) {
+	if state == nil {
+		return nil, nil
+	}
+	return json.Marshal(state)
+}
+
 func appendAuditTx(ctx context.Context, tx execer, e model.AuditEvent) error {
 	if e.ID == uuid.Nil {
 		e.ID = uuid.New()
@@ -373,14 +380,15 @@ func appendAuditTx(ctx context.Context, tx execer, e model.AuditEvent) error {
 	if e.OccurredAt.IsZero() {
 		e.OccurredAt = time.Now().UTC()
 	}
-	var oldState, newState []byte
-	if e.OldState != nil {
-		oldState, _ = json.Marshal(e.OldState)
+	oldState, err := auditSnapshot(e.OldState)
+	if err != nil {
+		return err
 	}
-	if e.NewState != nil {
-		newState, _ = json.Marshal(e.NewState)
+	newState, err := auditSnapshot(e.NewState)
+	if err != nil {
+		return err
 	}
-	_, err := tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO audit_events (id, action, actor_id, subject_id, resource_type, resource_id, decision,
 			reason, old_state, new_state, correlation_id, source_ip, workspace_id, grant_id, occurred_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,

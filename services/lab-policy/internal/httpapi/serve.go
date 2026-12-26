@@ -110,6 +110,7 @@ func (s *Server) registerPublic(mux publicRoutes) {
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/student-services/{id}", s.public(s.changeStudentServices))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/members", s.public(s.handleMembers))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/members", s.public(s.handleCreateMember))
+	mux.HandleFunc("POST /api/v2/lab/platform/admin/members/{request_id}/display-name", s.public(s.handleMemberName))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/members/{request_id}/password", s.public(s.handleMemberPassword))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users", s.public(s.handleAdminListUsers))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminGetUser))

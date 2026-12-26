@@ -254,7 +254,7 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	if _, _, err := st.UpdateSubject(ctx, owner, actor, store.SubjectPatch{Reason: "try"}, time.Now()); err == nil {
 		t.Fatal("retired account mutable")
 	}
-	if ok, e := st.ResetEligible(ctx, m); e != nil || ok {
+	if ok, e := st.MemberEligible(ctx, m); e != nil || ok {
 		t.Fatal("retired password reset")
 	}
 	home, err := st.GetHome(ctx, owner)

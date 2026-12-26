@@ -131,7 +131,7 @@ type studentControl struct {
 	managed, retiring bool
 }
 
-func readStudentControl(ctx context.Context, db setupReader, owner uuid.UUID) (studentControl, error) {
+func readStudentControl(ctx context.Context, db rowReader, owner uuid.UUID) (studentControl, error) {
 	var retiring bool
 	err := db.QueryRow(ctx, `SELECT retirement<>'' FROM student_services WHERE owner_id=$1`, owner).Scan(&retiring)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -322,6 +322,18 @@ func (s *PG) EditServices(ctx context.Context, id, actor uuid.UUID, version int6
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// A directory operation might still be changing a name or password.
+	// Do not accept graduation until that operation releases the account.
+	if action == "graduate" {
+		var free bool
+		if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))`,
+			MemberLock(username)).Scan(&free); err != nil {
+			return err
+		}
+		if !free {
+			return studentConflict("student_changed")
+		}
+	}
 	// Lock the subject before the plan, in the same order as quota updates.
 	var owner *uuid.UUID
 	if err = tx.QueryRow(ctx, `SELECT owner_id FROM student_services WHERE id=$1`, id).Scan(&owner); err != nil {

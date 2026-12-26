@@ -3,6 +3,10 @@
 .member-waiting > div + div { border-top:1px solid var(--border); }
 .member-waiting > div > span:first-child { min-width:0; overflow-wrap:anywhere; }
 .member-waiting small { display:block; margin-top:4px; font-size:13px; line-height:1.55; color:var(--muted); }
+.member-name { display:flex; flex-wrap:wrap; gap:2px 6px; min-width:0; align-items:center; }
+.member-name > :is(b,h1) { min-width:0; overflow-wrap:anywhere; }
+.member-name .edit-member-name { min-height:32px; padding:4px 7px; color:var(--accent); }
+.member-name .edit-member-name svg { width:16px; height:16px; }
 .member-reset { margin-left:auto; }
 .modal:has(.member-form) { width:min(458px,100%); border-radius:16px; }
 .modal:has(.member-form) .modal-head { border:0; align-items:center; padding:20px 24px 12px; }

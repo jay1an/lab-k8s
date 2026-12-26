@@ -26,6 +26,8 @@ const clusterURL = "http://keycloak.lab-idp-candidate.svc.cluster.local:8080"
 var (
 	ErrDirectory = errors.New("member directory unavailable")
 	ErrMismatch  = errors.New("member identity mismatch")
+	errRejected  = errors.New("directory rejected member update")
+	ErrName      = errors.New("display name rejected")
 	ErrPassword  = errors.New("initial password rejected")
 	ErrTaken     = errors.New("member name in use")
 )
@@ -139,7 +141,7 @@ func (c *Client) do(ctx context.Context, method, path string, input, out any, ex
 			return ErrTaken
 		}
 		if method == http.MethodPut && resp.StatusCode == 400 {
-			return ErrPassword
+			return errRejected
 		}
 		return ErrDirectory
 	}

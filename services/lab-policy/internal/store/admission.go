@@ -400,9 +400,7 @@ func scanReservation(row pgx.Row) (*model.Reservation, error) {
 	return &r, err
 }
 
-func getReservationTx(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, id uuid.UUID) (*model.Reservation, error) {
+func getReservationTx(ctx context.Context, q rowReader, id uuid.UUID) (*model.Reservation, error) {
 	return scanReservation(q.QueryRow(ctx, `SELECT `+reservationCols+` FROM reservations WHERE id=$1`, id))
 }
 

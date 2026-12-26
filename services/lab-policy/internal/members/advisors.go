@@ -28,11 +28,7 @@ func (c *Client) Advisors(ctx context.Context) ([]Advisor, error) {
 	seen := map[string]bool{}
 	const size = 50
 	for first := 0; first < 5000; first += size {
-		var rows []struct {
-			User
-			First string `json:"firstName"`
-			Last  string `json:"lastName"`
-		}
+		var rows []User
 		path := fmt.Sprintf("%s/groups/%s/members?first=%d&max=%d&briefRepresentation=false", realm, c.dir.groups["teacher"], first, size)
 		if err := c.do(ctx, "GET", path, nil, &rows, 200); err != nil || rows == nil || len(rows) > size {
 			return nil, ErrDirectory
@@ -46,7 +42,7 @@ func (c *Client) Advisors(ctx context.Context) ([]Advisor, error) {
 			}
 			seen[row.Username] = true
 			name := strings.TrimSpace(row.First + " " + row.Last)
-			if name == row.Username {
+			if name == row.Username || row.First == "@"+row.Username {
 				name = ""
 			}
 			out = append(out, Advisor{Key: advisorKey(row.ID), Username: row.Username, Name: name})

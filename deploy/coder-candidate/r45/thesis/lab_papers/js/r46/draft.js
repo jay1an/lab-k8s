@@ -19,7 +19,7 @@ export function createDraft(
     if (!p)
       return {
         title: '',
-        authors: state.profile ? personText(state.profile, '') : '',
+        authors: state.profile?.named ? personText(state.profile, '').replace(/\s+(同学|老师)$/u, '') : '',
         publicationStatus: 'planned',
         advisorUid: state.advisors.length === 1 ? state.advisors[0].uid : '',
         year: String(new Date().getFullYear()),
@@ -112,7 +112,7 @@ export function createDraft(
 
   function basicProblem(data, advancing) {
     if (!data.title) return '请输入论文标题';
-    if (!data.authors.length) return '请按署名顺序填写作者，用逗号分隔';
+    if (advancing && !data.authors.length) return '请按署名顺序填写作者，用逗号分隔';
     if (
       advancing &&
       data.publicationStatus === 'published' &&
@@ -120,6 +120,14 @@ export function createDraft(
     ) {
       return '已发表论文必须填写有效发表日期';
     }
+    return '';
+  }
+
+  function nameProblem(paper) {
+    if (state.profile?.named === false) return '请联系管理员补录你的姓名，重新登录网盘后再送审。';
+    // A saved draft can still contain the old name after a correction.
+    const current = state.advisors.find((a) => a.uid === paper.advisor?.uid);
+    if (current?.named === false) return '导师姓名待补录。请联系管理员补录，等导师重新登录网盘后再送审。';
     return '';
   }
 
@@ -269,7 +277,7 @@ export function createDraft(
     renderWizard();
     try {
       if (!(await waitForFiles(w))) return;
-      const issue = materialProblem(state.detail, w, true);
+      const issue = nameProblem(state.detail) || materialProblem(state.detail, w, true);
       if (issue) {
         w.busy = false;
         return validationError(w, issue);
@@ -290,6 +298,7 @@ export function createDraft(
   }
 
   return {
+    nameProblem,
     nextBasic,
     nextMaterials,
     readMaterialsFields,

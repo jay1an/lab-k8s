@@ -231,7 +231,7 @@ func (s *PG) StudentTraining(ctx context.Context, owner uuid.UUID) (bool, error)
 	return studentTraining(ctx, s.pool, owner)
 }
 
-func studentTraining(ctx context.Context, db setupReader, owner uuid.UUID) (bool, error) {
+func studentTraining(ctx context.Context, db rowReader, owner uuid.UUID) (bool, error) {
 	var ok bool
 	err := db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM active_student_training WHERE owner_id=$1)`, owner).Scan(&ok)
 	return ok, err

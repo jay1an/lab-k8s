@@ -20,6 +20,9 @@ from local.paper_flow import Papers, check
 def prepare(app):
     # Duplicate supervisor names must not turn into an arbitrary first choice.
     for key, name, group in (
+        ('pendingstudent', '@pendingstudent 同学', 'lab-students'),
+        ('namedstudent', '林文 同学', 'lab-students'),
+        ('pendingteacher', '@pendingteacher 老师', 'advisors'),
         ('w4zero', 'No Advisor', 'lab-students'),
         ('w4same', 'Same Names Student', 'lab-students'),
         ('w4teacher', 'Teacher Two', 'advisors'),
@@ -41,6 +44,8 @@ def prepare(app):
         manager.call('/assign', {'studentUid': 'student', 'advisorUids[]': 'advisor', 'reason': 'local QA'})
         manager.call('/assign', {'studentUid': 'w4same', 'advisorUids[]': ['advisor', 'w4teacher'],
                                  'reason': 'local same-name QA'})
+        for key, teacher in (('pendingstudent', 'advisor'), ('namedstudent', 'pendingteacher')):
+            manager.call('/assign', {'studentUid': key, 'advisorUids[]': teacher, 'reason': 'profile check'})
         student = Papers(app, 'student', sessions)
         documents = app.base + '/remote.php/dav/files/student/Documents'
         result = student.web.request('MKCOL', documents, timeout=15, allow_redirects=False)

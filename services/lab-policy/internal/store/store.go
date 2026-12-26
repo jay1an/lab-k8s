@@ -31,6 +31,11 @@ type PG struct {
 	pool *pgxpool.Pool
 }
 
+// A read that can be performed on a pool or inside a transaction.
+type rowReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 // Open connects to PostgreSQL and applies migrations.
 func Open(ctx context.Context, dsn string) (*PG, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)

@@ -15,6 +15,7 @@ from services import ROOT, REALM, call, free_url, postgres, service, services
 from local.isolated import environment
 from local.services import POOLS
 import authority
+import names
 import login
 
 PREFIX = '/api/v2/lab/platform'
@@ -58,7 +59,7 @@ def sign_in(issuer, coder, public, cases):
     env = environment()
     if os.environ.get('LAB_BROWSER_DEPS'):
         env['LAB_BROWSER_DEPS'] = str(Path(os.environ['LAB_BROWSER_DEPS']).resolve())
-    subprocess.run(['node', ROOT/'scripts/review/r77/login.cjs'], check=True, timeout=130,
+    subprocess.run(['node', ROOT/'scripts/review/r77/login.cjs'], check=True, timeout=180,
                    input=json.dumps(dict(issuer=issuer, coder=coder, api=public+PREFIX, cases=cases)),
                    text=True, env=env)
 
@@ -93,6 +94,7 @@ def run(include_cloud, portal_dist):
             assert admin['is_admin'] and detail == admin == roster['subject']
             print('PASS same administrator status in session, roster and details')
             scenarios = []
+            registrations = []
             plans = [('student','starter'), ('teacher','none'), ('student','research'), ('student','none')]
             for index, (role, plan) in enumerate(plans):
                 name = '2026100299' if index==0 else 'review-'+str(index)
@@ -115,12 +117,18 @@ def run(include_cloud, portal_dist):
                     password = secrets.token_hex(12)
                     assert members('POST',dict(username=name,password=password),200,
                                    '/'+entry['request_id']+'/password')['change_required']
-                full_name = name+' 同学' if index == 0 else '王 老师' if index == 1 else '林 同学'
+                registrations.append({k: v for k, v in entry.items() if k != 'password'})
+                full_name = '@'+name+' 同学' if index == 0 else '王 老师' if index == 1 else '林 同学'
                 case = dict(name=name, role=role, profile=plan, display=entry['display_name'], initial=password,
                             fullName=full_name)
+                if index == 1:
+                    names.correct(members, registrations[index], '李云老师')
+                    case.update(display='李云老师', fullName='李云 老师')
                 if cloud and index < 2:
                     member, = api('GET', REALM+'/users?exact=true&username='+name)
                     case.update(cloud=cloud.base, subject=member['id'])
+                    if index == 0:
+                        case.update(marker=secrets.token_hex(16))
                 scenarios.append(case)
             assert len(members('GET')['items']) == len(plans)
             assert sql(db, 'SELECT count(*) FROM storage_tasks') == '0'
@@ -133,11 +141,19 @@ def run(include_cloud, portal_dist):
             # same identity and may never submit a second storage task.
             student = scenarios[0]
             linked, = [item for item in records if item['username'] == student['name']]
+            def interrupt(enable):
+                sql(db, "ALTER TABLE audit_events ADD CONSTRAINT stop_update CHECK(action<>'member.name.updated') NOT VALID"
+                    if enable else "ALTER TABLE audit_events DROP CONSTRAINT stop_update")
+
+            names.correct(members, registrations[0], '叶清', interrupted=interrupt)
+            student.update(display='叶清', fullName='叶清 同学')
+            linked.update(display_name='叶清',name_revision=2)
             password = secrets.token_hex(12)
             assert members('POST', dict(username=student['name'], password=password), 200,
                            '/'+linked['request_id']+'/password')['change_required']
             sign_in(issuer, coder, public, [dict(student, initial=password, expected=linked['coder_user_id'])])
             assert members('GET')['items'] == records
+            names.audit(lambda filters: call(public, 'GET', PREFIX + '/admin/audit' + filters, token=token))
             assert sql(db, 'SELECT count(*) FROM student_enrollments') == '2'
             assert sql(db, 'SELECT count(*) FROM storage_tasks') == '2'
             assert sql(db, 'SELECT count(*) FROM member_registrations WHERE linked_at IS NOT NULL') == str(len(plans))

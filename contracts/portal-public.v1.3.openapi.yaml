@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lab Portal Public API
-  version: 1.3.0
+  version: 1.3.1
   description: Coordinator-frozen development contract for the independent Lab Portal. Official Coder authenticates
     users; Lab API owns platform permissions. This freezes the client/server interface, not deployment acceptance.
     Public API never proxies internal service calls. Cookie-authenticated writes require X-Lab-CSRF from GET /me
@@ -865,6 +865,47 @@ components:
       - binding.conflict
       - admission.deny
       - ledger.reconcile
+      - member.create
+      - member.link
+      - member.name.request
+      - member.name.updated
+      - member.name.rejected
+      - member.password.request
+      - member.password.reset
+      - user.gpu_limit.update
+      - student.save
+      - student.portal
+      - student.cloud
+      - student.teacher
+      - student.disk
+      - student.ready
+      - student.retry
+      - student.blocked
+      - student.graduate
+      - student.retiring
+      - student.graduated
+      - home.resize.request
+      - home.resize.ready
+      - home.resize.fail
+      - home.migration.begin
+      - home.migration.switch
+      - home.migration.abort
+      - student.exchange.enable
+      - student.exchange.ready
+      - student.exchange.revoke
+      - student.projects.open
+      - student.projects.close
+      - training.submitted
+      - training.preparing
+      - training.queued
+      - training.starting
+      - training.running
+      - training.stopping
+      - training.succeeded
+      - training.failed
+      - training.cancelled
+      - training.timed_out
+      - reservation.release.never_created
     ResourceSpec:
       type: object
       description: 按等级或单次训练授权时仅记录整卡数，CPU 和内存为 0。

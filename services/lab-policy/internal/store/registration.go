@@ -19,20 +19,33 @@ type Registration struct {
 	Username, Name, Role, Profile string
 	Active                        bool
 	Access                        StudentOptions
+	InitialName                   *string
+	NameRevision                  int64
+	PendingName                   string
+}
+
+// Registration replays refer to the original, immutable creation payload.
+func (m Registration) CreationName() string {
+	if m.InitialName != nil {
+		return *m.InitialName
+	}
+	return m.Name
 }
 
 func (m Registration) SameRequest(other Registration) bool {
-	return m.RequestID == other.RequestID && m.Username == other.Username && m.Name == other.Name &&
+	return m.RequestID == other.RequestID && m.Username == other.Username && m.CreationName() == other.CreationName() &&
 		m.Role == other.Role && m.Profile == other.Profile && m.Access.Equal(other.Access)
 }
 
 const memberColumns = `request_id,binding,actor_id,username,display_name,academic_role,profile,
     COALESCE(idp_id,'00000000-0000-0000-0000-000000000000'::uuid),
-    COALESCE(coder_user_id,'00000000-0000-0000-0000-000000000000'::uuid),activated_at IS NOT NULL, initial_access`
+    COALESCE(coder_user_id,'00000000-0000-0000-0000-000000000000'::uuid),activated_at IS NOT NULL, initial_access,
+    initial_display_name,name_revision,coalesce(pending_display_name,'')`
 
 func scanRegistration(row pgx.Row) (Registration, error) {
 	var m Registration
-	err := row.Scan(&m.RequestID, &m.Binding, &m.Actor, &m.Username, &m.Name, &m.Role, &m.Profile, &m.IDP, &m.Owner, &m.Active, &m.Access)
+	err := row.Scan(&m.RequestID, &m.Binding, &m.Actor, &m.Username, &m.Name, &m.Role, &m.Profile, &m.IDP, &m.Owner, &m.Active, &m.Access,
+		&m.InitialName, &m.NameRevision, &m.PendingName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -109,9 +122,15 @@ func (s *PG) ActivateRegistration(ctx context.Context, m Registration, actor uui
 	return tx.Commit(ctx)
 }
 
-func (s *PG) ResetEligible(ctx context.Context, m Registration) (bool, error) {
+// MemberEligible is shared by password resets and display name changes.
+// Both endpoints refuse accounts outside the ordinary managed roster.
+func (s *PG) MemberEligible(ctx context.Context, m Registration) (bool, error) {
+	return memberEligible(ctx, s.pool, m)
+}
+
+func memberEligible(ctx context.Context, db rowReader, m Registration) (bool, error) {
 	var allowed bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM member_registrations m
+	err := db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM member_registrations m
         LEFT JOIN subjects s ON s.coder_user_id=m.coder_user_id
         WHERE m.request_id=$1 AND m.idp_id=$2 AND m.activated_at IS NOT NULL
         AND NOT EXISTS(SELECT FROM student_services WHERE id=m.request_id AND retirement<>'')

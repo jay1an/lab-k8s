@@ -466,8 +466,10 @@ func (s *PG) ListAudit(ctx context.Context, f AuditFilter) ([]model.AuditEvent, 
 		}
 		where = append(where, fmt.Sprintf("(occurred_at, id) < (%s, %s)", add(t), add(id)))
 	}
+	// The public list is an event index. Keep the internal state snapshots
+	// in PostgreSQL, including when the caller is a platform administrator.
 	sql := `SELECT id, action, actor_id, subject_id, resource_type, resource_id, decision, reason,
-		old_state, new_state, correlation_id, source_ip, workspace_id, grant_id, occurred_at
+		correlation_id, source_ip, workspace_id, grant_id, occurred_at
 		FROM audit_events WHERE ` + joinAnd(where) +
 		` ORDER BY occurred_at DESC, id DESC LIMIT ` + add(limit+1)
 	rows, err := s.pool.Query(ctx, sql, args...)
@@ -478,9 +480,8 @@ func (s *PG) ListAudit(ctx context.Context, f AuditFilter) ([]model.AuditEvent, 
 	var out []model.AuditEvent
 	for rows.Next() {
 		var e model.AuditEvent
-		var oldState, newState []byte
 		if err := rows.Scan(&e.ID, &e.Action, &e.ActorID, &e.SubjectID, &e.ResourceType, &e.ResourceID,
-			&e.Decision, &e.Reason, &oldState, &newState, &e.CorrelationID, &e.SourceIP,
+			&e.Decision, &e.Reason, &e.CorrelationID, &e.SourceIP,
 			&e.WorkspaceID, &e.GrantID, &e.OccurredAt); err != nil {
 			return nil, "", err
 		}

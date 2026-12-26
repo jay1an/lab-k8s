@@ -36,6 +36,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/members/{request_id}/display-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 平台管理员补录或更正普通师生姓名。使用原建号编号和姓名版本。超时后用同一姓名重试。 */
+        post: operations["setMemberDisplayName"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/student-services/{id}": {
         parameters: {
             query?: never;
@@ -165,6 +182,19 @@ export interface components {
             /** Format: uuid */
             coder_user_id?: string;
             replayed?: boolean;
+            /** @description 仅已开通的名册条目提供姓名版本 */
+            name_revision?: number;
+            /** @description 已请求且仍待核实的姓名 */
+            pending_display_name?: string;
+        };
+        MemberNameChange: {
+            username: components["schemas"]["Username"];
+            display_name: string;
+            name_revision: number;
+        };
+        MemberNameResult: {
+            display_name: string;
+            name_revision: number;
         };
         /** @description revision 来自成员列表。毕业需再次核对账号，运行中的工作区或任务会阻止停用。 */
         StudentChange: {
@@ -342,6 +372,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasswordChanged"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setMemberDisplayName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberNameChange"];
+            };
+        };
+        responses: {
+            /** @description 统一登录姓名已核实，门户已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberNameResult"];
                 };
             };
             default: components["responses"]["Error"];

@@ -508,7 +508,7 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       await sleep(80)
       return {
         service: 'lab-policy',
-        contract_version: '1.3.0',
+        contract_version: '1.3.1',
         policy_version: 'fixture-preview',
         build: { commit: 'fixture', built_at: at(-1) },
       }

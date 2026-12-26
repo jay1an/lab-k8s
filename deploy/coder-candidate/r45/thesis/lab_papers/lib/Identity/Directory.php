@@ -29,6 +29,13 @@ final class Directory {
         private IConfig $config,
     ) {}
 
+    /** Also validates frozen participant names before a review is approved. */
+    public static function isPersonalName(string $name): bool {
+        return preg_match('/\p{L}/u', $name) === 1
+            && !str_contains($name, '@')
+            && !preg_match('/^\s*(?:[0-9]+\s*)?(?:同学|老师)\s*$/uD', $name);
+    }
+
     /** Current profile for a Nextcloud UID (issuer/sub is resolved by user_oidc). */
     public function profile(string $uid): array {
         try {
@@ -39,7 +46,9 @@ final class Directory {
             $login = $user->getUID();
             $name = trim((string)$user->getDisplayName());
             if ($name === $login || $name === $uid) $name = '';
-            $named = $name !== '' && !$user->canChangeDisplayName();
+            // Unnamed portal accounts use @login with a role title. They
+            // can save drafts, but a handle cannot identify an author.
+            $named = self::isPersonalName($name) && !$user->canChangeDisplayName();
             $active = $user->isEnabled();
             return [
                 'uid' => $login,
@@ -82,7 +91,7 @@ final class Directory {
                 $advisor = $this->users->get($advisorUid);
                 if ($advisor === null || !$advisor->isEnabled() ||
                     !$this->inConfiguredGroup($advisorUid, 'teacher_group', '/lab-teachers')) continue;
-                $out[] = $this->brief($advisorUid);
+                $out[] = $this->snapshot($advisorUid);
             }
             return $out;
         } catch (\Throwable) {

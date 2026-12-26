@@ -136,6 +136,7 @@ class Checks:
             self.run('folders', [php, HERE / 'r71/folders.php'])
             self.unit('library', CLOUD / 'library')
             self.unit('papers', CLOUD / 'paper_archive/tests')
+            self.run('paper-name', [php, PAPERS / 'tests/r46_identity/profile_name.php'])
             self.run('paper-routes', [php, HERE / 'r71/paper_routes.php', PAPERS])
             self.run('paper-ui', ['node', PAPERS / 'tests/r46_ui/ui.test.mjs'])
             self.run('paper-uploads', ['node', '--test', PAPERS / 'tests/r46_ui/uploads.test.mjs'])
@@ -148,6 +149,8 @@ class Checks:
             # First login and the required password change use a real browser.
             self.run('maintenance', [*PYTHON, HERE / 'r79/maintenance.py'])
             self.run('accounts', [*PYTHON, HERE / 'r79/lifecycle.py'])
+            cloud_login = ['--cloud'] if self.options.nextcloud else []
+            self.run('member-login', [*PYTHON, HERE / 'r77/integration.py', *cloud_login])
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')
             self.run('reader-renewal', [*PYTHON, ROOT / 'scripts/operations/test_coder_read_renew.py'])

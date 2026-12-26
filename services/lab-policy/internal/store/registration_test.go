@@ -59,7 +59,7 @@ func TestRegistrationRollbackOnFinalWriteFailure(t *testing.T) {
 	if err != nil || rows != 0 {
 		t.Fatal("partial setup survived rollback", rows, err)
 	}
-	if allowed, err := st.ResetEligible(ctx, m); err != nil || !allowed {
+	if allowed, err := st.MemberEligible(ctx, m); err != nil || !allowed {
 		t.Fatal("registered account no longer recoverable", err)
 	}
 	recoverWrites()
@@ -157,7 +157,7 @@ func TestRegistrationFirstLogin(t *testing.T) {
 			if err := st.BootstrapAdmin(ctx, owner, m.Username); err != nil {
 				t.Fatal(err)
 			}
-			if ok, err := st.ResetEligible(ctx, m); err != nil || ok {
+			if ok, err := st.MemberEligible(ctx, m); err != nil || ok {
 				t.Fatal("administrator password reset allowed")
 			}
 		})
