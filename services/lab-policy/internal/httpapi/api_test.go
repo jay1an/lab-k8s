@@ -128,7 +128,6 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	st := testdb.Open(t)
-	testdb.Truncate(t, st)
 	ctx := context.Background()
 	for _, p := range []model.Pool{
 		{ID: model.PoolCPU, DisplayName: "CPU Pool", Open: true, GPUModel: "none"},

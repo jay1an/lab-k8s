@@ -33,7 +33,7 @@ print(json.dumps(dict(ok=True,jupyter=True,checks={"python":True}) if p['action'
  runJob:=func(want string){
  for i:=0;i<4;i++ {
  cmd:=exec.Command(os.Getenv("JOB"))
- cmd.Env=append(os.Environ(),"LAB_POLICY_DATABASE_URL="+testdb.DSN(t),"LAB_R57_W2_URL="+listener)
+ cmd.Env=append(os.Environ(),"LAB_POLICY_DATABASE_URL="+testdb.DSN(e.st),"LAB_R57_W2_URL="+listener)
  out,err:=cmd.CombinedOutput()
  if err!=nil||len(out)>0 {t.Logf("job: %s %v",out,err)}
  img,_=e.st.GetPersonalImage(context.Background(),img.ID)

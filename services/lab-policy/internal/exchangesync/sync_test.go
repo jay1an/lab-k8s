@@ -128,7 +128,6 @@ func syncBinding(t *testing.T, pg *store.PG, storage, subject, nc string, uid in
 func newSyncPG(t *testing.T) *store.PG {
 	t.Helper()
 	pg := testdb.Open(t)
-	testdb.Truncate(t, pg)
 	return pg
 }
 

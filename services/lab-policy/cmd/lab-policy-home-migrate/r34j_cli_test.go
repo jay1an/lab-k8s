@@ -85,15 +85,15 @@ func TestR34JCLIRequiresPlatformAdminActor(t *testing.T) {
 		}
 		return p
 	}
-	code, out := runCLI(t, testdb.DSN(t), "plan", "--owner", admin.String())
+	code, out := runCLI(t, testdb.DSN(st), "plan", "--owner", admin.String())
 	if code != 0 || !bytes.Contains([]byte(out), []byte(`"is_admin":true`)) {
 		t.Fatalf("plan admin: %d %s", code, out)
 	}
-	code, out = runCLI(t, testdb.DSN(t), "begin", "--owner", owner.String(), "--target", mkTarget(owner), "--actor", admin.String(), "--reason", "test")
+	code, out = runCLI(t, testdb.DSN(st), "begin", "--owner", owner.String(), "--target", mkTarget(owner), "--actor", admin.String(), "--reason", "test")
 	if code != 0 {
 		t.Fatalf("admin begin: %d %s", code, out)
 	}
-	code, out = runCLI(t, testdb.DSN(t), "begin", "--owner", plain.String(), "--target", mkTarget(plain), "--actor", plain.String(), "--reason", "no")
+	code, out = runCLI(t, testdb.DSN(st), "begin", "--owner", plain.String(), "--target", mkTarget(plain), "--actor", plain.String(), "--reason", "no")
 	if code == 0 {
 		t.Fatal("non-admin begin succeeded")
 	}

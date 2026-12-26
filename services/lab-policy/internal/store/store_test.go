@@ -18,9 +18,7 @@ import (
 // newStore binds the suite to an isolated scratch PostgreSQL schema.
 func newStore(t *testing.T) *store.PG {
 	t.Helper()
-	st := testdb.Open(t)
-	testdb.Truncate(t, st)
-	return st
+	return testdb.Open(t)
 }
 
 func seedPools(t *testing.T, st *store.PG) (cpuTpl, gpuTpl, premiumTpl uuid.UUID) {
@@ -376,7 +374,7 @@ func TestMigrationIsIdempotentAndDataSurvivesReopen(t *testing.T) {
 	if err := st.Migrate(ctx); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	st2, err := store.Open(ctx, testdb.DSN(t))
+	st2, err := store.Open(ctx, testdb.DSN(st))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -109,7 +109,7 @@ func TestR53CatalogGeneratorHTTPReadbackAndFailureIsolation(t *testing.T) {
 	}))
 	defer fake.Close()
 	out := filepath.Join(t.TempDir(), "catalog.json")
-	t.Setenv("LAB_POLICY_DATABASE_URL", testdb.DSN(t))
+	t.Setenv("LAB_POLICY_DATABASE_URL", testdb.DSN(pg))
 	t.Setenv("LAB_POLICY_CODER_URL", fake.URL)
 	t.Setenv("LAB_POLICY_CODER_TOKEN", "service-token")
 	t.Setenv("LAB_WORKSPACE_CATALOG_OUT", out)

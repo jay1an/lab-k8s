@@ -89,7 +89,6 @@ type fixture struct {
 func setup(t *testing.T, ready bool) *fixture {
 	t.Helper()
 	st := testdb.Open(t)
-	testdb.Truncate(t, st)
 	ctx := context.Background()
 	u, ws, build, tpl := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	if _, err := st.EnsureSubject(ctx, u, "alice", ""); err != nil {

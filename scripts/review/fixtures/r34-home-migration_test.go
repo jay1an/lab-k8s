@@ -91,7 +91,7 @@ func TestCoordinatorR34MigrationWritesAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if path := os.Getenv("R34_REVIEW_CAPTURE"); path != "" {
-		b, err := json.Marshal(map[string]string{"owner": u.String(), "dsn": testdb.DSN(t)})
+		b, err := json.Marshal(map[string]string{"owner": u.String(), "dsn": testdb.DSN(st)})
 		if err != nil {
 			t.Fatal(err)
 		}

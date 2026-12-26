@@ -20,7 +20,6 @@ import (
 
 func TestR57PersonalJobLeaseAndPrepare(t *testing.T) {
 	pg := testdb.Open(t)
-	testdb.Truncate(t, pg)
 	ctx := context.Background()
 	owner := uuid.New()
 	if _, err := pg.EnsureSubject(ctx, owner, "r57-job", ""); err != nil {
@@ -87,7 +86,6 @@ print(json.dumps(o))
 
 func TestR57PersonalJobBackgroundSync(t *testing.T) {
 	pg := testdb.Open(t)
-	testdb.Truncate(t, pg)
 	ctx := context.Background()
 	owner := uuid.New()
 	if _, err := pg.EnsureSubject(ctx, owner, "r57-sync", ""); err != nil {
@@ -122,7 +120,6 @@ func TestR57PersonalJobBackgroundSync(t *testing.T) {
 
 func TestR57PersonalJobPreservesFalseJupyter(t *testing.T) {
 	pg := testdb.Open(t)
-	testdb.Truncate(t, pg)
 	ctx := context.Background()
 	owner := uuid.New()
 	if _, err := pg.EnsureSubject(ctx, owner, "r57-false", ""); err != nil {

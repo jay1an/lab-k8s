@@ -15,7 +15,6 @@ import (
 
 func TestR57PersonalJobNodeSetLeaseAndApproval(t *testing.T) {
 	pg := testdb.Open(t)
-	testdb.Truncate(t, pg)
 	ctx := context.Background()
 	owner := uuid.New()
 	if _, err := pg.EnsureSubject(ctx, owner, "r57-node-set", ""); err != nil {
