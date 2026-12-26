@@ -3,15 +3,13 @@ package store
 import (
 	"context"
 	"errors"
-	"regexp"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/training-hardware"
 )
 
 // Private observations are persisted with the GPU type revision. Observed
@@ -24,11 +22,9 @@ type trainingNode struct {
 	Observed                          []uuid.UUID
 }
 
-var trainingHostname = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-
 func trainingObservation(n snapshotNode, typ string, inventory, allocations snapshotSource, now time.Time) (trainingNode, bool) {
 	var node trainingNode
-	if !trainingHostname.MatchString(n.Name) || n.Labels["kubernetes.io/hostname"] != n.Name ||
+	if !hardware.ValidNode(n.Name) || n.Labels["kubernetes.io/hostname"] != n.Name ||
 		n.Labels["lab.example/role"] != "compute" || len(n.GPUDevices) == 0 ||
 		n.Allocated.GPUCards == nil || *n.Allocated.GPUCards < 0 || *n.Allocated.GPUCards > len(n.GPUDevices) ||
 		n.Allocated.CPUMillis == nil || *n.Allocated.CPUMillis < 0 || n.Allocatable.CPUMillis == nil ||
@@ -69,19 +65,9 @@ func trainingObservation(n snapshotNode, typ string, inventory, allocations snap
 	return node, false
 }
 
-func cudaVersion(v string) int {
-	major, minor, ok := strings.Cut(v, ".")
-	a, e1 := strconv.Atoi(major)
-	b, e2 := strconv.Atoi(minor)
-	if !ok || e1 != nil || e2 != nil || a < 1 || a > 99 || b < 0 || b > 99 {
-		return 0
-	}
-	return a*100 + b
-}
-
 func (n trainingNode) compatible(p model.TrainingProfile, now time.Time) bool {
 	return n.Compute == p.Compute && now.Before(n.Until) && now.Sub(n.ObservedAt) <= 10*time.Minute &&
-		cudaVersion(p.CUDA) > 0 && cudaVersion(n.DriverCUDA) >= cudaVersion(p.CUDA)
+		p.SupportedBy(n.Driver, n.DriverCUDA)
 }
 
 // TrainingSlot describes one feasible combination. CPU and RAM must both

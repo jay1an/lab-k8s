@@ -15,7 +15,7 @@ func ddpPlan() Plan {
 	p.Spec.Launcher = "torchrun"
 	p.Spec.MinGPUMemoryGiB = 15
 	p.Placement = &policy.TrainingPlacement{
-		TrainingProfile: certified[0], Node: "lab-t4-01",
+		TrainingProfile: (policy.TrainingSpec{}).Candidates()[0], Node: "lab-t4-01",
 		Driver: "580.178.04", DriverCUDA: "13.0", ObservedAt: time.Now(),
 	}
 	return p

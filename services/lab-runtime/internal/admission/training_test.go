@@ -94,10 +94,11 @@ func TestTrainingAdmissionStartsOnlyBoundSuspendedJob(t *testing.T) {
 	info.Suspended = true
 	allowed(false)
 	info.Suspended = false
+	image := c["image"]
 	c["image"] = "unverified"
 	req.Object, _ = json.Marshal(job)
 	allowed(false)
-	c["image"] = training.Image
+	c["image"] = image
 	req.Object, _ = json.Marshal(job)
 	p.Status = "stopping"
 	allowed(false)

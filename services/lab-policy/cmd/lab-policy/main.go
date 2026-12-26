@@ -214,6 +214,11 @@ func run(logger *slog.Logger) error {
 	if limited && (!members.ValidUsername(pilot) || directory == nil || strings.TrimSpace(os.Getenv("LAB_POLICY_STUDENT_SYNC_TOKEN")) == "") {
 		return errors.New("invalid student pilot restriction")
 	}
+	if trainingHardware == "true" {
+		if err := st.RegisterTrainingTypes(ctx); err != nil {
+			return err
+		}
+	}
 	srv := &httpapi.Server{
 		StudentPilot:              pilot,
 		Members:                   directory,

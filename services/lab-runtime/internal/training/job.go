@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	Image       = "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed"
+	imagePrefix = "lab.local/gpu-dev@"
 	Priority    = "lab-batch"
 	IndexConfig = "lab-training-index-83e417b355d4"
 	App         = "lab-training"
@@ -56,14 +56,27 @@ func pathAllowed(path string) bool {
 	}
 	return true
 }
+
 func Valid(p Plan) bool {
+	_, ok := validate(p)
+	return ok
+}
+
+func validate(p Plan) (policy.TrainingProfile, bool) {
+	if !validContract(p) {
+		return policy.TrainingProfile{}, false
+	}
+	return certifiedProfile(p)
+}
+
+func validContract(p Plan) bool {
 	if !ValidID(p.ID) || !ValidID(p.Owner) || p.UID < 1000 || p.UID > 2147483646 || !strings.HasPrefix(p.Volume, "pvc-") ||
 		!ValidID(strings.TrimPrefix(p.Volume, "pvc-")) || (p.JobUID != "" && !ValidID(p.JobUID)) || (p.PodUID != "" && (!ValidID(p.PodUID) || p.JobUID == "")) ||
 		p.Seconds <= 0 || p.Deadline.IsZero() {
 		return false
 	}
 	s := p.Spec
-	if !validSources(p) || !validHardware(p) {
+	if !validSources(p) {
 		return false
 	}
 	if !pathAllowed(s.Project) || !pathAllowed(s.Script) || !strings.HasSuffix(s.Script, ".py") || (s.Input != "" && !pathAllowed(s.Input)) ||
@@ -100,14 +113,15 @@ func taskLabels(p Plan) obj {
 }
 
 func Build(p Plan, suspend bool) (obj, error) {
-	if !Valid(p) {
+	profile, ok := validate(p)
+	if !ok {
 		return nil, fmt.Errorf("invalid training contract")
 	}
 	labels := taskLabels(p)
 	home := policy.HomeClaimFor(p.Owner)
 	spec := obj{"automountServiceAccountToken": false, "enableServiceLinks": false, "restartPolicy": "Never",
 		"priorityClassName": Priority, "terminationGracePeriodSeconds": 10, "activeDeadlineSeconds": p.Seconds,
-		"nodeSelector":    selectors(p),
+		"nodeSelector":    selectors(profile, p.Placement),
 		"securityContext": obj{"runAsNonRoot": true, "runAsUser": p.UID, "runAsGroup": p.UID, "seccompProfile": obj{"type": "RuntimeDefault"}}}
 	volumes := []obj{{"name": "tmp", "emptyDir": obj{"sizeLimit": "768Mi"}},
 		{"name": "home", "persistentVolumeClaim": obj{"claimName": home}}}
@@ -142,7 +156,7 @@ func Build(p Plan, suspend bool) (obj, error) {
 		if p.Placement != nil {
 			// Only immutable data belongs in the Job contract. A later
 			// node confirmation must not change the reconstructed Pod.
-			controls["hardware"] = p.Placement.TrainingProfile
+			controls["hardware"] = profile
 		}
 		spec["runtimeClassName"] = "lab-nvidia-workspace"
 		mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab", "subPath": "LabRuns/" + p.ID})
@@ -176,7 +190,7 @@ func Build(p Plan, suspend bool) (obj, error) {
 	}
 	resources["ephemeral-storage"] = "1Gi"
 	spec["volumes"] = volumes
-	spec["containers"] = []obj{{"name": "task", "image": Image, "imagePullPolicy": "Never",
+	spec["containers"] = []obj{{"name": "task", "image": imagePrefix + profile.ImageDigest, "imagePullPolicy": "Never",
 		"command": []string{"/opt/py313/bin/python", "-I", "-B", "-c", runner, base64.StdEncoding.EncodeToString(data)},
 		"env":     env, "workingDir": "/tmp", "resources": obj{"requests": requests, "limits": resources},
 		"securityContext": obj{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": obj{"drop": []string{"ALL"}}},

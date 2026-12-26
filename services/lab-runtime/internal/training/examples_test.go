@@ -13,7 +13,8 @@ func TestBuiltInTrainingExample(t *testing.T) {
 		p := plan()
 		p.Seconds, p.Status, p.Phase, p.Claims = 300, "preparing", "prepare", nil
 		p.Spec = policy.TrainingSpec{ProjectSource: "example", Project: "linear", Script: script,
-			CPU: 1, MemoryGiB: 2, Minutes: 5, Launcher: "python", GPUCount: &cards}
+			CPU: 1, MemoryGiB: 2, Minutes: 5}
+		p.Spec.Launcher, p.Spec.GPUCount = "python", &cards
 		want := linear
 		if cards == 2 {
 			want, p.Spec.Launcher = linearDDP, "torchrun"

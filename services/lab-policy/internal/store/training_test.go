@@ -34,7 +34,7 @@ func training(t *testing.T) *trainingTest {
 	x.sql(`UPDATE homes SET initialized=true,backend_kind='longhorn',storage_class='lab-home-longhorn',csi_driver='driver.longhorn.io',namespace=$2,volume_name=$3,enforce='longhorn' WHERE coder_user_id=$1`, owner, model.NamespaceFor(owner), "pvc-"+uuid.NewString())
 	x.sql(`UPDATE budgets SET gpu_standard=1 WHERE coder_user_id=$1`, owner)
 	x.sql(`DELETE FROM gpu_types WHERE type_id=$1`, model.TrainingGPU)
-	x.sql(`UPDATE gpu_types SET type_id=$1,available=1,total=1 WHERE type_id='test-t4-16gb'`, model.TrainingGPU)
+	x.sql(`UPDATE gpu_types SET type_id=$1,product_name='Tesla T4',available=1,total=1 WHERE type_id='test-t4-16gb'`, model.TrainingGPU)
 	return x
 }
 

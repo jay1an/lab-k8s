@@ -8,11 +8,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"lab.internal/training-hardware"
 )
 
 const TrainingGrant = "training"
 
-const TrainingGPU = "tesla-t4-16gb"
 const TrainingExchange = "exchange"
 const TrainingExample = "example"
 
@@ -38,12 +38,7 @@ type TrainingSpec struct {
 	CPU           int      `json:"cpu"`
 	MemoryGiB     int      `json:"memory_gib"`
 	// Hardware constraints only. Users never supply nodes, selectors or images.
-	GPUCount        *int   `json:"gpu_count,omitempty"`
-	GPUTypeID       string `json:"gpu_type_id,omitempty"`
-	GPUTier         string `json:"gpu_tier,omitempty"`
-	MinGPUMemoryGiB int    `json:"min_gpu_memory_gib,omitempty"`
-	Environment     string `json:"environment,omitempty"`
-	Launcher        string `json:"launcher,omitempty"`
+	hardware.Request
 }
 
 func trainingPath(value string) bool {

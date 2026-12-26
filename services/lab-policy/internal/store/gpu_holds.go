@@ -59,9 +59,9 @@ type runningTask struct {
 
 func (s *PG) activeTraining(ctx context.Context) (map[string]runningTask, error) {
 	active := map[string]runningTask{}
-	rows, err := s.pool.Query(ctx, `SELECT id,owner_id,pod_uid,COALESCE(placement->>'gpu_type_id','tesla-t4-16gb'),
+	rows, err := s.pool.Query(ctx, `SELECT id,owner_id,pod_uid,COALESCE(placement->>'gpu_type_id',$1),
         COALESCE(placement->>'node',''), COALESCE((spec->>'gpu_count')::integer,1)
-        FROM training_jobs WHERE phase='train' AND pod_uid IS NOT NULL`)
+        FROM training_jobs WHERE phase='train' AND pod_uid IS NOT NULL`, model.TrainingGPU)
 	if err != nil {
 		return nil, err
 	}

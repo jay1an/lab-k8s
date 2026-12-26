@@ -206,6 +206,11 @@ def verify(args, selected):
             return
         print('Temporary files under', Path(work).parent, flush=True)
         checks = Checks(args, env)
+        if {'policy', 'runtime'}.intersection(selected):
+            checks.go('training-hardware', ROOT / 'services/training-hardware')
+        if {'policy', 'runtime'}.issubset(selected):
+            from local import expansion
+            expansion.check(checks)
         for group in selected:
             checks.check(group)
     print('PASS selected local checks. No live resources used.')

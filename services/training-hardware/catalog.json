@@ -1,0 +1,18 @@
+[
+  {
+    "gpu_type_id": "tesla-t4-16gb",
+    "gpu_tier": "standard",
+    "product": "Tesla T4",
+    "node_model": "Tesla-T4",
+    "compute_capability": "7.5",
+    "nominal_memory_gib": 16,
+    "visible_memory_mib": 15360,
+    "max_cards": 2,
+    "environment": "pytorch-2.7.1-cu128",
+    "image_digest": "sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed",
+    "python": "3.13.18",
+    "pytorch": "2.7.1+cu128",
+    "cuda": "12.8",
+    "cudnn": "9.7.1"
+  }
+]

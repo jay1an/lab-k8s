@@ -41,7 +41,7 @@ python3 -IBu scripts/review/check.py --preflight --full
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema 和 PyYAML、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
-| `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
+| `policy` | 身份、授权、事务、训练、存储等 Go 测试。同时选 `runtime` 会验证[扩容](../../contracts/training-hardware.md#新增型号或环境) | Go、PG |
 | `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |
 | `storage` | 存储执行器和模拟后端 | Python |
 | `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go、Requests 和 PyYAML |

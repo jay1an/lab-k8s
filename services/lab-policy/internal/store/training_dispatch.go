@@ -167,9 +167,6 @@ func (e *trainingEnv) eligible(s model.TrainingSpec, now time.Time) ([]model.Tra
 	var profiles []model.TrainingProfile
 	denied := model.NewError(model.CodeValidationFailed, "unavailable training profile").WithDetail("reason", "training_hardware")
 	for _, profile := range s.Candidates() {
-		if !s.HardwareRequested() && profile.GPUTypeID != model.TrainingGPU {
-			continue
-		}
 		if d := e.trainDecision(s.Charge(profile), s, now, true); d.Allow {
 			profiles = append(profiles, profile)
 		} else {

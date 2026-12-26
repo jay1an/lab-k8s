@@ -5,62 +5,29 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"lab.internal/training-hardware"
 )
 
 const ExchangeSource = "exchange"
 const ExampleSource = "example"
 
 type TrainingSpec struct {
-	ProjectSource   string   `json:"project_source,omitempty"`
-	InputSource     string   `json:"input_source,omitempty"`
-	Project         string   `json:"project"`
-	Script          string   `json:"script"`
-	Args            []string `json:"args"`
-	Input           string   `json:"input,omitempty"`
-	Requirements    bool     `json:"requirements,omitempty"`
-	Minutes         int      `json:"minutes"`
-	CPU             int      `json:"cpu"`
-	MemoryGiB       int      `json:"memory_gib"`
-	GPUCount        *int     `json:"gpu_count,omitempty"`
-	GPUTypeID       string   `json:"gpu_type_id,omitempty"`
-	GPUTier         string   `json:"gpu_tier,omitempty"`
-	MinGPUMemoryGiB int      `json:"min_gpu_memory_gib,omitempty"`
-	Environment     string   `json:"environment,omitempty"`
-	Launcher        string   `json:"launcher,omitempty"`
+	ProjectSource string   `json:"project_source,omitempty"`
+	InputSource   string   `json:"input_source,omitempty"`
+	Project       string   `json:"project"`
+	Script        string   `json:"script"`
+	Args          []string `json:"args"`
+	Input         string   `json:"input,omitempty"`
+	Requirements  bool     `json:"requirements,omitempty"`
+	Minutes       int      `json:"minutes"`
+	CPU           int      `json:"cpu"`
+	MemoryGiB     int      `json:"memory_gib"`
+	hardware.Request
 }
 
-func (s TrainingSpec) Cards() int {
-	if s.GPUCount == nil {
-		return 1
-	}
-	return *s.GPUCount
-}
-
-type TrainingProfile struct {
-	GPUTypeID   string `json:"gpu_type_id"`
-	GPUTier     string `json:"gpu_tier"`
-	Product     string `json:"product"`
-	NodeModel   string `json:"node_model"`
-	Compute     string `json:"compute_capability"`
-	NominalGiB  int    `json:"nominal_memory_gib"`
-	VisibleMiB  int    `json:"visible_memory_mib"`
-	MaxCards    int    `json:"max_cards"`
-	Environment string `json:"environment"`
-	ImageDigest string `json:"image_digest"`
-	Python      string `json:"python"`
-	Torch       string `json:"pytorch"`
-	CUDA        string `json:"cuda"`
-	CuDNN       string `json:"cudnn"`
-}
-
-type TrainingPlacement struct {
-	TrainingProfile
-	Node       string    `json:"node"`
-	Driver     string    `json:"driver"`
-	DriverCUDA string    `json:"driver_cuda"`
-	ObservedAt time.Time `json:"observed_at"`
-	Confirmed  bool      `json:"confirmed"`
-}
+type TrainingProfile = hardware.TrainingProfile
+type TrainingPlacement = hardware.TrainingPlacement
 
 type TrainingExchangeRef struct {
 	StorageID    string `json:"storage_id"`

@@ -67,7 +67,7 @@ func TestTrainingJobContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := field(pod, "spec")["containers"].([]any)[0].(obj)
-	if c["image"] != Image || c["imagePullPolicy"] != "Never" {
+	if c["image"] != "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed" || c["imagePullPolicy"] != "Never" {
 		t.Fatal("image drift")
 	}
 	mounts := c["volumeMounts"].([]any)
