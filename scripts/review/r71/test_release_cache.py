@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 import io
+import gzip
 import json
 import os
 from pathlib import Path
@@ -135,6 +136,112 @@ class ReleaseCache(unittest.TestCase):
         path.write_bytes(content)
         self.assertEqual(self.evict(), len(self.bundle.parts[1]))
         self.assertEqual(self.deletes, [self.bundle.key + '-01'])
+
+    def test_recovery_uses_original_bytes_independent_of_compressor(self):
+        self.evict()
+        path = cache.archive_path(self.bundle)
+        before = path.read_bytes()
+        with patch('gzip.compress', side_effect=AssertionError('unexpected repack')):
+            recovered = cache.restore_bundle(path.name)
+        self.assertEqual(b''.join(recovered.parts), before)
+        self.assertEqual(recovered.config_map(0), self.bundle.config_map(0))
+        self.assertEqual(recovered.packed, self.bundle.packed)
+        self.assertEqual(recovered.digest, self.bundle.digest)
+
+    def test_other_compressed_representation_still_needs_its_own_identity(self):
+        self.evict()
+        path = cache.archive_path(self.bundle)
+        data = gzip.decompress(path.read_bytes())
+        packed = gzip.compress(data, mtime=1)
+        path.write_bytes(packed)
+        with self.assertRaisesRegex(RuntimeError, 'drift'):
+            cache.restore_bundle(path.name)
+        alternate = path.with_name(f'{self.app}-{sha(packed)[:14]}-{sha(data)}.gz')
+        path.rename(alternate)
+        self.assertEqual(b''.join(cache.restore_bundle(alternate.name).parts), packed)
+
+    def test_original_archive_must_be_single_member_bounded_and_integral(self):
+        self.evict()
+        path = cache.archive_path(self.bundle)
+        packed = path.read_bytes()
+        data = gzip.decompress(packed)
+        for changed in (
+            packed[:-2],
+            packed + b'trailing',
+            packed + gzip.compress(b''),
+            gzip.compress(b'wrong'),
+        ):
+            with self.subTest(size=len(changed)):
+                alternate = path.with_name(f'{self.app}-{sha(changed)[:14]}-{sha(data)}.gz')
+                alternate.write_bytes(changed)
+                with self.assertRaises(RuntimeError):
+                    cache.restore_bundle(alternate.name)
+        with patch('release_bundle.MAX_EXECUTABLE', 1024):
+            with self.assertRaisesRegex(RuntimeError, 'too large'):
+                cache.restore_bundle(path.name)
+
+    def run_cleanup(self, apply=True):
+        with patch.object(cache, 'inventory', return_value={self.bundle.key: self.parts}):
+            cache.cleanup(self.app, apply=apply)
+
+    def local_binary(self):
+        folder = cache.TARGET / 'r58'
+        folder.mkdir(exist_ok=True)
+        path = folder / (self.app + '-123456789abc')
+        path.write_bytes(gzip.decompress(b''.join(self.bundle.parts)))
+        return path
+
+    def test_cleanup_matches_local_executable_even_if_compressor_changes(self):
+        self.local_binary()
+        with patch('gzip.compress', side_effect=AssertionError('unexpected repack')):
+            self.run_cleanup(False)
+            self.assertEqual(len(self.documents), 2)
+            self.assertFalse(cache.ARCHIVE.exists())
+            self.run_cleanup()
+            self.assertFalse(self.documents)
+            self.assertEqual(
+                cache.restore_bundle(cache.archive_path(self.bundle).name).parts, self.bundle.parts
+            )
+
+    def test_no_matching_build_or_untrusted_link_preserves_every_part(self):
+        path = self.local_binary()
+        saved = path.read_bytes()
+        path.write_bytes(saved[:-5] + b'wrong')
+        self.run_cleanup()
+        path.unlink()
+        other = path.with_name('wrong-name')
+        other.write_bytes(saved)
+        path.symlink_to(other)
+        self.run_cleanup()
+        self.assertFalse(self.deletes)
+        self.assertFalse(cache.ARCHIVE.exists())
+
+    def test_partial_cleanup_uses_verified_previous_archive(self):
+        self.local_binary()
+        self.parts = {1}
+        with self.assertRaisesRegex(RuntimeError, 'partial'):
+            self.run_cleanup()
+        self.assertFalse(self.deletes)
+        cache.preserve(self.bundle)
+        self.run_cleanup()
+        self.assertEqual(self.deletes, [self.bundle.key + '-01'])
+
+    def test_archive_audit_does_not_need_cluster_or_deployment_files(self):
+        cache.preserve(self.bundle)
+        original = cache.archive_path(self.bundle)
+        before = original.read_bytes()
+        with patch.object(cache, 'k', side_effect=AssertionError('no cluster access')):
+            self.assertEqual(cache.audit(), {self.app: 1})
+            self.assertEqual(original.read_bytes(), before)
+        with self.assertRaisesRegex(RuntimeError, 'validation'):
+            original.write_bytes(before[:-2])
+            cache.audit()
+
+    def test_archive_directory_must_be_private(self):
+        cache.preserve(self.bundle)
+        cache.ARCHIVE.chmod(0o755)
+        with self.assertRaisesRegex(RuntimeError, 'private'):
+            cache.audit()
 
     def test_unrelated_file_cannot_be_restored(self):
         for bad in ('../' + cache.archive_path(self.bundle).name, 'lab-portal-aa.gz', 'lab-policy.gz'):

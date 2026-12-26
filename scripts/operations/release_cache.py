@@ -6,8 +6,9 @@ the archive nor its restore contains credentials, templates or user files.
 """
 
 import argparse
+import base64
+from collections import Counter
 from datetime import datetime, timedelta, timezone
-import gzip
 import json
 import os
 from pathlib import Path
@@ -19,13 +20,12 @@ from tempfile import NamedTemporaryFile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from maintenance_lock import maintenance
 from release_inventory import SERVICES, inventory
-from release_bundle import Release, k, require, sha
+from release_bundle import MAX_PACKED, Release, chunk_size, k, require, sha, unpack
 
 TARGET = Path(__file__).resolve().parents[2] / 'target'
 ARCHIVE = Path.home() / '.local/state/lab-service-releases'
 WORKLOADS = 'deployments,replicasets,statefulsets,daemonsets,jobs,cronjobs,pods,replicationcontrollers'
 GRACE = timedelta(days=1)
-MAX_EXECUTABLE = 48 * 1024 * 1024
 
 
 def in_use(app):
@@ -57,22 +57,59 @@ def in_use(app):
     return used
 
 
-def local_builds(app, keys):
-    """Keep only the source file index in RAM. Re-read and revalidate at use."""
-    result = {}
+def matches_local_build(app, data):
+    """Compare just the same-size executables. Never recompress old builds."""
     for path in sorted((TARGET / 'r58').glob(app + '-????????????')):
         if not re.fullmatch(app + '-[a-f0-9]{12}', path.name):
             continue
-        st = path.lstat()
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_size > MAX_EXECUTABLE:
+        info = path.lstat()
+        if info.st_size != len(data) or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
             continue
-        data = path.read_bytes()
-        release = Release(SERVICES[app], app, data, sha(data))
-        if release.key in keys:
-            result[release.key] = (path, release.digest)
-            if result.keys() == keys:
-                break
-    return result
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
+            info = os.fstat(f.fileno())
+            if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and f.read(len(data) + 1) == data:
+                return True
+    return False
+
+
+def read_part(ns, key, index):
+    return json.loads(
+        k('get', 'configmap', f'{key}-{index:02d}', '-n', ns, '-o', 'json', '--request-timeout=10s')
+    )
+
+
+def candidate(app, key, indices, cutoff):
+    """Identify one unreferenced release. confirm() rechecks every live part
+    and its identity before any archive or deletion can take place.
+    """
+    ns = SERVICES[app]
+    archives = list(ARCHIVE.glob(key + '-*.gz'))
+    require(len(archives) <= 1, 'ambiguous previous release archive')
+    if archives:
+        bundle = restore_bundle(archives[0].name)
+        data = unpack(b''.join(bundle.parts))
+    else:
+        require(indices and indices == set(range(len(indices))), 'unexpected partial release')
+        require(len(indices) <= (MAX_PACKED + chunk_size - 1) // chunk_size, 'too many release parts')
+        parts = []
+        for index in sorted(indices):
+            doc = read_part(ns, key, index)
+            created = datetime.fromisoformat(doc['metadata']['creationTimestamp'])
+            if created > cutoff:
+                print('Keeping recent release', key)
+                return None
+            chunk = base64.b64decode(doc['binaryData'][f'chunk-{index:02d}'], validate=True)
+            require(0 < len(chunk) <= chunk_size, 'invalid release part size')
+            parts.append(chunk)
+        packed = b''.join(parts)
+        require(key == app + '-' + sha(packed)[:14], 'incomplete or changed release')
+        data = unpack(packed)
+        bundle = Release(ns, app, packed, sha(data), archived=True)
+    require(bundle.key == key, 'release identity mismatch')
+    if not matches_local_build(app, data):
+        print('Keeping release without matching local build', key)
+        return None
+    return bundle
 
 
 def archive_path(bundle):
@@ -84,23 +121,46 @@ def restore_bundle(filename):
     require(match, 'use the exact archive filename')
     key, app, digest = match.groups()
     require(app in SERVICES, 'unexpected service in archive name')
+    verify_directory()
     path = ARCHIVE / filename
     require(stat.S_ISREG(path.lstat().st_mode), 'archive must be a regular file')
-    with gzip.open(path, 'rb') as f:
-        data = f.read(MAX_EXECUTABLE + 1)
-    require(len(data) <= MAX_EXECUTABLE, 'executable too large')
-    bundle = Release(SERVICES[app], app, data, digest)
-    require(bundle.key == key and bundle.packed == sha(path.read_bytes()), 'packed release drift')
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as fh:
+        st = os.fstat(fh.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid(), 'invalid archive owner or type')
+        require(st.st_size < MAX_PACKED, 'packed release too large')
+        packed = fh.read(MAX_PACKED)
+    bundle = Release(SERVICES[app], app, packed, digest, archived=True)
+    require(bundle.key == key, 'packed release drift')
     return bundle
 
 
-def preserve(bundle):
-    ARCHIVE.mkdir(parents=True, exist_ok=True, mode=0o700)
+def verify_directory():
     st = ARCHIVE.lstat()
     require(
         stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o077,
         'expected private local release archive',
     )
+
+
+def audit():
+    """Verify each locally archived program without touching the cluster."""
+    verify_directory()
+    counts = Counter()
+    for path in sorted(ARCHIVE.glob('*.gz')):
+        try:
+            bundle = restore_bundle(path.name)
+        except (RuntimeError, OSError) as exc:
+            raise RuntimeError(f'archive {path.name!r} failed validation') from exc
+        counts[bundle.app] += 1
+    require(counts, 'no local releases to verify')
+    for app, count in sorted(counts.items()):
+        print('PASS archived releases', app, count)
+    return counts
+
+
+def preserve(bundle):
+    ARCHIVE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    verify_directory()
     final = archive_path(bundle)
     if not final.exists():
         with NamedTemporaryFile(dir=ARCHIVE) as pending:
@@ -122,15 +182,10 @@ def confirm(bundle, indices, cutoff):
     # A partially evicted group can be resumed only with an existing archive.
     if indices != whole:
         require(indices and indices < whole and archive_path(bundle).exists(), 'unexpected partial release')
-        require(
-            restore_bundle(archive_path(bundle).name).parts == bundle.parts, 'incomplete release backup'
-        )
+        require(restore_bundle(archive_path(bundle).name).parts == bundle.parts, 'incomplete release backup')
     targets = []
     for index in sorted(indices):
-        name = bundle.config_map(index)['metadata']['name']
-        doc = json.loads(
-            k('get', 'configmap', name, '-n', bundle.ns, '-o', 'json', '--request-timeout=10s')
-        )
+        doc = read_part(bundle.ns, bundle.key, index)
         bundle.verify_part(index, doc)
         meta = doc['metadata']
         require(
@@ -152,9 +207,7 @@ def remove_part(bundle, index, expected, *, dry):
     if dry:
         path += '?dryRun=All'
         options['dryRun'] = ['All']
-    response = json.loads(
-        k('delete', '--raw=' + path, '--filename=-', '--request-timeout=10s', obj=options)
-    )
+    response = json.loads(k('delete', '--raw=' + path, '--filename=-', '--request-timeout=10s', obj=options))
     require(
         response.get('status') == 'Success'
         and response['details']['name'] == name
@@ -194,23 +247,30 @@ def cleanup(app, *, apply):
     print(app, 'groups', len(items), 'unreferenced', len(candidates), flush=True)
     if not candidates:
         return
-    builds = local_builds(app, candidates)
     cutoff = datetime.now(timezone.utc) - GRACE
     total = 0
-    for key, (path, digest) in builds.items():
-        bundle = Release(SERVICES[app], app, path.read_bytes(), digest)
-        require(bundle.key == key, 'local release changed')
-        total += evict(bundle, items[key], cutoff, apply=apply)
-    print(app, 'MiB', round(total / 1024**2, 2), 'unmatched groups kept', len(candidates - builds.keys()))
+    for key in sorted(candidates):
+        bundle = candidate(app, key, items[key], cutoff)
+        if bundle is not None:
+            total += evict(bundle, items[key], cutoff, apply=apply)
+    print(app, 'MiB', round(total / 1024**2, 2))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument(
+        '--audit', action='store_true', help='Verify local archives offline; no cluster access.'
+    )
     action.add_argument('--prune', choices=list(SERVICES))
     action.add_argument('--restore', metavar='ARCHIVE_FILENAME')
     parser.add_argument('--apply', action='store_true', help='Default is server dry-run only.')
     args = parser.parse_args()
+    if args.audit:
+        if args.apply:
+            parser.error('--audit is read-only')
+        audit()
+        return
     (TARGET / 'r71').mkdir(exist_ok=True, parents=True)
     if args.restore:
         bundle = restore_bundle(args.restore)
