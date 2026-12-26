@@ -10,13 +10,12 @@ import (
 	"strings"
 
 	"lab.example.org/lab-runtime/internal/decision"
+	"lab.example.org/lab-runtime/internal/exchangevolume"
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/project"
 )
 
-var (
-	exchangeIDPattern    = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	exchangeImagePattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
-)
+var exchangeImagePattern = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 
 func isExchangeName(name string) bool { return strings.HasPrefix(name, "exchange-") }
 
@@ -31,7 +30,7 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 	if info.ProjectViewID != "" {
 		return h.reviewProjectDAV(ctx, req, resp, w, info, caller)
 	}
-	if !exchangeIDPattern.MatchString(storageID) || storageID != info.ExchangeStorageID {
+	if !binding.ValidID(storageID) || storageID != info.ExchangeStorageID {
 		return h.deny(resp, decision.CodeAccessDenied, "DAV storage-id label does not match the current namespace binding")
 	}
 	if info.ExchangePhase != "ready" || info.ExchangeClaim != "exchange-"+storageID {
@@ -109,7 +108,7 @@ func (h *Handler) reviewExchangeDAV(ctx context.Context, req *admissionRequest, 
 		return h.deny(resp, decision.CodeAccessDenied, "DAV exchange volume needs exactly one main-container mount")
 	}
 	constraints := decision.Constraints{VolumeClaims: []string{claim}, Exchange: &decision.ExchangeMount{
-		StorageID: storageID, Claim: claim, PosixUID: info.ExchangeUID, CapacityBytes: 10 << 30,
+		StorageID: storageID, Claim: claim, PosixUID: info.ExchangeUID, CapacityBytes: binding.CapacityBytes,
 		Generation: info.ExchangeGeneration, Phase: info.ExchangePhase,
 	}}
 	if len(w.PodSpec.InitContainers) != 0 {
@@ -231,7 +230,7 @@ func exchangePVIdentityValid(spec map[string]any, name, claimNS, claimName strin
 		stringValue(spec["persistentVolumeReclaimPolicy"]) != "Retain" ||
 		!containsString(spec["accessModes"], "ReadWriteMany") ||
 		stringValue(csi["driver"]) != "driver.longhorn.io" || !strings.HasPrefix(handle, "pvc-") ||
-		!validExchangeCapacity(spec) {
+		!exchangevolume.ValidVolumeCapacity(spec) {
 		return fmt.Errorf("exchange PV must be Retain RWX Longhorn CSI with a pvc-* handle and 10Gi")
 	}
 	return nil
@@ -374,7 +373,7 @@ func (h *Handler) reviewExchangeVolume(ctx context.Context, req *admissionReques
 			(spec["volumeMode"] != nil && stringValue(spec["volumeMode"]) != "Filesystem") || spec["dataSource"] != nil || spec["selector"] != nil {
 			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must be the Longhorn RWX Filesystem class")
 		}
-		if !validExchangeCapacity(spec) {
+		if !exchangevolume.ValidClaimCapacity(spec) {
 			return h.deny(resp, decision.CodeSecurityRule, "exchange claim must request exactly 10Gi")
 		}
 		switch req.Operation {
@@ -507,7 +506,7 @@ func exchangeName(name string) bool {
 	if !strings.HasPrefix(name, "exchange-") {
 		return false
 	}
-	return exchangeIDPattern.MatchString(strings.TrimPrefix(name, "exchange-"))
+	return binding.ValidID(strings.TrimPrefix(name, "exchange-"))
 }
 
 func (h *Handler) verifyDAVTemplate(w *Workload, info namespaceInfo, storageID string) error {

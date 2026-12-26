@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"lab.example.org/lab-runtime/internal/desired"
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -25,8 +25,23 @@ func containsString(v any, key string) bool {
 	return slices.Contains(values, any(key))
 }
 
+func hasCapacity(quantity string) bool {
+	size, err := project.ParseMemoryBytes(quantity)
+	return err == nil && size == binding.CapacityBytes
+}
+
+// ValidClaimCapacity never uses a PV's capacity as proof of a requested claim.
+func ValidClaimCapacity(spec map[string]any) bool {
+	requests := nestedMap(nestedMap(spec, "resources"), "requests")
+	return hasCapacity(stringValue(requests["storage"]))
+}
+
+func ValidVolumeCapacity(spec map[string]any) bool {
+	return hasCapacity(stringValue(nestedMap(spec, "capacity")["storage"]))
+}
+
 func Verify(ctx context.Context, client *kube.Client, namespace, owner string, ex *policy.ExchangeProjection) error {
-	if ex == nil || ex.Phase != "ready" || policy.ValidateExchangeName(ex.StorageID, ex.Claim) != nil ||
+	if ex == nil || ex.Phase != "ready" || binding.ValidateName(ex.StorageID, ex.Claim) != nil ||
 		namespace != policy.NamespaceFor(owner) || ex.PVCUID == "" || ex.VolumeHandle == "" {
 		return fmt.Errorf("invalid exchange projection")
 	}
@@ -60,14 +75,8 @@ func Verify(ctx context.Context, client *kube.Client, namespace, owner string, e
 	if phase := stringValue(nestedMap(pvc, "status")["phase"]); phase != "Bound" {
 		return fmt.Errorf("exchange claim is not Bound")
 	}
-	resources := nestedMap(nestedMap(pvc, "spec"), "resources")
-	requests := nestedMap(resources, "requests")
-	capacityRaw := stringValue(requests["storage"])
-	if capacityRaw == "" {
-		return fmt.Errorf("exchange claim capacity is missing")
-	}
-	if capBytes, err := project.ParseMemoryBytes(capacityRaw); err != nil || capBytes != desired.ExchangeCapacityBytes {
-		return fmt.Errorf("exchange claim capacity is not %d bytes", desired.ExchangeCapacityBytes)
+	if !ValidClaimCapacity(spec) {
+		return fmt.Errorf("exchange claim capacity is not %d bytes", binding.CapacityBytes)
 	}
 	pv, found, err := client.GetObject(ctx, project.PVResource, "", pvName)
 	if err != nil {
@@ -91,8 +100,8 @@ func Verify(ctx context.Context, client *kube.Client, namespace, owner string, e
 	if stringValue(csi["driver"]) != "driver.longhorn.io" || stringValue(csi["volumeHandle"]) != ex.VolumeHandle {
 		return fmt.Errorf("exchange PV CSI binding does not match")
 	}
-	if capBytes, err := project.ParseMemoryBytes(stringValue(nestedMap(pvSpec, "capacity")["storage"])); err != nil || capBytes != desired.ExchangeCapacityBytes {
-		return fmt.Errorf("exchange PV capacity is not %d bytes", desired.ExchangeCapacityBytes)
+	if !ValidVolumeCapacity(pvSpec) {
+		return fmt.Errorf("exchange PV capacity is not %d bytes", binding.CapacityBytes)
 	}
 	return nil
 }

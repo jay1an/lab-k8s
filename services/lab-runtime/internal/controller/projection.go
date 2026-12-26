@@ -15,9 +15,8 @@ func desiredExchange(ex *policy.ExchangeProjection) *desired.Exchange {
 	if ex == nil {
 		return nil
 	}
-	return &desired.Exchange{StorageID: ex.StorageID, Claim: ex.Claim, PosixUID: ex.PosixUID,
-		CapacityBytes: ex.CapacityBytes, Generation: ex.Generation, Phase: ex.Phase,
-		PVCUID: ex.PVCUID, VolumeHandle: ex.VolumeHandle, FullAccountDisabled: ex.FullAccountDisabled}
+	projected := *ex
+	return &projected
 }
 
 func (c *Controller) verifyExchange(ctx context.Context, user policy.User) error {

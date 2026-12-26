@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"lab.example.org/lab-runtime/internal/decision"
+	"lab.example.org/lab-runtime/internal/exchangevolume"
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/project"
 )
 
@@ -55,7 +57,7 @@ func (h *Handler) reviewExchangeBootstrap(ctx context.Context, req *admissionReq
 	if w.Kind != "Pod" || info.Owner == "" || info.ExchangePhase != "pending" || info.ExchangeStorageID == "" || info.ExchangeClaim == "" {
 		return h.deny(resp, decision.CodeAccessDenied, "exchange bootstrap requires a pending managed binding")
 	}
-	if !exchangeIDPattern.MatchString(info.ExchangeStorageID) || info.ExchangeClaim != "exchange-"+info.ExchangeStorageID || info.ExchangeUID < 1000 || info.ExchangeUID > 2147483646 {
+	if binding.ValidateName(info.ExchangeStorageID, info.ExchangeClaim) != nil || info.ExchangeUID < 1000 || info.ExchangeUID > 2147483646 {
 		return h.deny(resp, decision.CodeAccessDenied, "exchange bootstrap binding is incomplete")
 	}
 	storageID := info.ExchangeStorageID
@@ -94,7 +96,7 @@ func (h *Handler) reviewExchangeBootstrap(ctx context.Context, req *admissionReq
 	if err := validateExchangePVCIdentity(stringMap(pvcMeta["labels"]), stringMap(pvcMeta["annotations"]), info.Owner, storageID, info.ExchangeGeneration); err != nil {
 		return h.deny(resp, decision.CodeAccessDenied, "bootstrap exchange PVC annotations: "+err.Error())
 	}
-	if !validExchangeCapacity(pvcSpec) {
+	if !exchangevolume.ValidClaimCapacity(pvcSpec) {
 		return h.deny(resp, decision.CodeSecurityRule, "bootstrap exchange PVC must request 10Gi")
 	}
 	pv, found, err := h.Client.GetObject(ctx, project.PVResource, "", pvName)
@@ -113,7 +115,7 @@ func (h *Handler) reviewExchangeBootstrap(ctx context.Context, req *admissionReq
 		!strings.HasPrefix(pvName, "pvc-") || !strings.HasPrefix(handle, "pvc-") {
 		return h.deny(resp, decision.CodeAccessDenied, "bootstrap exchange PV identity, CSI or retention is invalid")
 	}
-	if !validExchangeCapacity(pvSpec) {
+	if !exchangevolume.ValidVolumeCapacity(pvSpec) {
 		return h.deny(resp, decision.CodeSecurityRule, "bootstrap exchange PV capacity must be 10Gi")
 	}
 	if handle != "" && info.ExchangeVolumeHandle != "" && handle != info.ExchangeVolumeHandle {
@@ -159,22 +161,6 @@ func (h *Handler) reviewExchangeBootstrap(ctx context.Context, req *admissionReq
 	resp.AuditAnnotations = map[string]string{"lab.example/exchange-storage-id": storageID,
 		"lab.example/exchange-bootstrap": "true", "lab.example/owner-id": info.Owner}
 	return resp
-}
-
-func validExchangeCapacity(spec map[string]any) bool {
-	v, ok := mapOf(spec, "resources")["requests"].(map[string]any)
-	if !ok {
-		v, _ = mapOf(spec, "resources")["requests"].(map[string]any)
-	}
-	// PVC uses resources.requests.storage; PV uses capacity.storage.
-	for _, m := range []map[string]any{mapOf(mapOf(spec, "resources"), "requests"), mapOf(spec, "capacity")} {
-		if q := stringValue(m["storage"]); q != "" {
-			b, err := memoryBytes(q)
-			return err == nil && b == 10<<30
-		}
-	}
-	_ = v
-	return false
 }
 
 func bootstrapSecurityOK(w *Workload, c Container, uid int64) bool {

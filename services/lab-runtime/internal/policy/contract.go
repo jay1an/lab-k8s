@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/id"
 )
 
@@ -63,19 +64,7 @@ type HomeProjection struct {
 
 // ExchangeProjection is the optional per-user Longhorn experiment-exchange
 // allocation. Absence means the legacy protocol and no exchange entitlement.
-type ExchangeProjection struct {
-	StorageID     string `json:"storage_id"`
-	Claim         string `json:"claim"`
-	PosixUID      int64  `json:"posix_uid"`
-	CapacityBytes int64  `json:"capacity_bytes"`
-	Generation    int64  `json:"generation"`
-	Phase         string `json:"phase"`
-	PVCUID        string `json:"pvc_uid"`
-	VolumeHandle  string `json:"volume_handle"`
-	// FullAccountDisabled is an explicit identity fact; absent/legacy remains
-	// false and must never be inferred from phase or group membership.
-	FullAccountDisabled bool `json:"full_account_disabled,omitempty"`
-}
+type ExchangeProjection = binding.Exchange
 
 // ScratchProjection is disabled until the supply chain is verified.
 type ScratchProjection struct {
@@ -706,7 +695,7 @@ func (u User) Validate() error {
 		if !u.ManagedStudent || u.Status != "active" || !u.Home.Ready || !bound || !id.Valid(volume) ||
 			(u.Exchange != nil && (u.Exchange.Phase != "revoked" || u.Exchange.StorageID == view ||
 				u.Exchange.VolumeHandle == u.Home.Volume)) || (u.CloudMode != "" && u.CloudMode != "none") ||
-			!validDAVID(view) {
+			!binding.ValidID(view) {
 			return fmt.Errorf("project views require an independent, active Home binding")
 		}
 	}
@@ -762,7 +751,7 @@ func (u User) Validate() error {
 		return fmt.Errorf("home claim %q does not match the frozen rule", u.Home.Claim)
 	}
 	if u.Exchange != nil {
-		if err := validateExchange(*u.Exchange, u); err != nil {
+		if err := u.Exchange.Validate(u.Home.UID); err != nil {
 			return err
 		}
 	}
@@ -774,65 +763,7 @@ func (u User) Validate() error {
 	return nil
 }
 
-const ExchangeCapacityBytes int64 = 10 << 30
-
-func validDAVID(storageID string) bool {
-	if len(storageID) != 32 {
-		return false
-	}
-	for _, c := range storageID {
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return false
-		}
-	}
-	return true
-}
-
-// ValidateExchangeName checks the frozen storage/claim derivation.
-func ValidateExchangeName(storageID, claim string) error {
-	if !validDAVID(storageID) {
-		return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
-	}
-	if claim != "exchange-"+storageID {
-		return fmt.Errorf("exchange claim must be exchange-%s", storageID)
-	}
-	return nil
-}
-
-func validateExchange(ex ExchangeProjection, u User) error {
-	if err := ValidateExchangeName(ex.StorageID, ex.Claim); err != nil {
-		return err
-	}
-	if ex.PosixUID < 1000 || ex.PosixUID > 2147483646 {
-		return fmt.Errorf("exchange posix_uid is out of range")
-	}
-	if u.Home.UID != nil && *u.Home.UID != ex.PosixUID {
-		return fmt.Errorf("exchange posix_uid does not match the Home uid")
-	}
-	if ex.CapacityBytes != ExchangeCapacityBytes {
-		return fmt.Errorf("exchange capacity_bytes must be %d", ExchangeCapacityBytes)
-	}
-	if ex.Generation < 1 {
-		return fmt.Errorf("exchange generation must be positive")
-	}
-	switch ex.Phase {
-	case "pending":
-		if ex.PVCUID != "" || ex.VolumeHandle != "" {
-			return fmt.Errorf("pending exchange must not carry pvc_uid or volume_handle")
-		}
-	case "ready":
-		if ex.PVCUID == "" || ex.VolumeHandle == "" {
-			return fmt.Errorf("ready exchange must carry pvc_uid and volume_handle")
-		}
-	case "revoked":
-		if (ex.PVCUID == "") != (ex.VolumeHandle == "") {
-			return fmt.Errorf("revoked exchange has partial volume evidence")
-		}
-	default:
-		return fmt.Errorf("unknown exchange phase %q", ex.Phase)
-	}
-	return nil
-}
+const ExchangeCapacityBytes = binding.CapacityBytes
 
 // NamespaceFor is the frozen namespace derivation.
 func NamespaceFor(userID string) string { return "coder-u-" + userID }

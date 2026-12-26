@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"lab.example.org/lab-runtime/internal/exchangevolume"
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
 )
@@ -29,7 +30,7 @@ func validSources(p Plan) bool {
 		return p.Exchange == nil
 	}
 	e := p.Exchange
-	return e != nil && policy.ValidateExchangeName(e.StorageID, e.Claim()) == nil &&
+	return e != nil && binding.ValidateName(e.StorageID, e.Claim()) == nil &&
 		e.Generation > 0 && ValidID(e.PVCUID) && e.VolumeHandle == "pvc-"+e.PVCUID && e.VolumeHandle != p.Volume
 }
 

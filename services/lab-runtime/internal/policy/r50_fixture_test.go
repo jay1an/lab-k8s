@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 )
 
 func TestR50SharedFixtureDecodesExchange(t *testing.T) {
@@ -32,7 +34,7 @@ func TestR50SharedFixtureDecodesExchange(t *testing.T) {
 		if row.Pending.Exchange.Phase != "pending" || row.Ready.Exchange.PVCUID == "" || row.Revoked.Exchange.Phase != "revoked" {
 			t.Fatalf("bad fixture decode: %+v", row)
 		}
-		if err := ValidateExchangeName(row.Ready.Exchange.StorageID, row.Ready.Exchange.Claim); err != nil {
+		if err := binding.ValidateName(row.Ready.Exchange.StorageID, row.Ready.Exchange.Claim); err != nil {
 			t.Fatal(err)
 		}
 	}

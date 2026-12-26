@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"lab.example.org/lab-runtime/internal/exchangevolume"
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
 )
@@ -70,13 +72,13 @@ func (e *Executor) verifyRealVolume(ctx context.Context, user policy.User, ex *p
 	}
 	creationRaw := annotations[project.BootstrapGenerationLabel]
 	creationGeneration, parseErr := strconv.ParseInt(creationRaw, 10, 64)
-	if parseErr != nil || creationGeneration < 1 || ex.Generation < 2 || creationGeneration >= ex.Generation {
+	if parseErr != nil || !binding.CreatedForRevocation(creationGeneration, ex.Generation) {
 		return errors.New("real exchange PVC creation generation is future, missing, or not older than the revocation events")
 	}
 	if stringValue(spec["storageClassName"]) != project.ExchangeStorageClass ||
 		!containsString(spec["accessModes"], "ReadWriteMany") ||
 		(spec["volumeMode"] != nil && stringValue(spec["volumeMode"]) != "Filesystem") ||
-		spec["dataSource"] != nil || spec["selector"] != nil || !exchangeCapacity(spec) {
+		spec["dataSource"] != nil || spec["selector"] != nil || !exchangevolume.ValidClaimCapacity(spec) {
 		return errors.New("real exchange PVC class/mode/capacity is not the trusted binding")
 	}
 	pvName := stringValue(spec["volumeName"])
@@ -102,23 +104,10 @@ func (e *Executor) verifyRealVolume(ctx context.Context, user policy.User, ex *p
 		!containsString(pvSpec["accessModes"], "ReadWriteMany") ||
 		stringValue(csi["driver"]) != "driver.longhorn.io" ||
 		stringValue(csi["volumeHandle"]) != ex.VolumeHandle ||
-		!exchangeCapacity(pvSpec) {
+		!exchangevolume.ValidVolumeCapacity(pvSpec) {
 		return errors.New("real exchange PV class/Retain/handle/capacity disagrees with the binding")
 	}
 	return nil
-}
-
-func exchangeCapacity(spec map[string]any) bool {
-	for _, m := range []map[string]any{
-		nestedMap(nestedMap(spec, "resources"), "requests"),
-		nestedMap(spec, "capacity"),
-	} {
-		if q := stringValue(m["storage"]); q != "" {
-			parsed, err := project.ParseMemoryBytes(q)
-			return err == nil && parsed == 10<<30
-		}
-	}
-	return false
 }
 
 func containsString(values any, want string) bool {

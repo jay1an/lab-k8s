@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"lab.example.org/lab-runtime/internal/decision"
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 	"lab.example.org/lab-runtime/internal/project"
 )
 
@@ -46,7 +47,7 @@ func exchangeViolations(w *Workload, c decision.Constraints) []Violation {
 	if ex.PosixUID < 1000 || ex.PosixUID > 2147483646 {
 		add(RuleExchangeBinding, "constraints.exchange.posix_uid", "exchange uid is out of range")
 	}
-	if ex.CapacityBytes != 10<<30 || ex.Generation < 1 {
+	if ex.CapacityBytes != binding.CapacityBytes || ex.Generation < 1 {
 		add(RuleExchangeBinding, "constraints.exchange", "exchange capacity or generation is invalid")
 	}
 	if ex.Phase != "ready" {

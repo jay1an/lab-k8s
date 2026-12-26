@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
 )
 
 const (
@@ -120,70 +122,9 @@ type Home struct {
 }
 
 // Exchange is the optional per-user Longhorn experiment exchange allocation.
-type Exchange struct {
-	StorageID           string `json:"storage_id"`
-	Claim               string `json:"claim"`
-	PosixUID            int64  `json:"posix_uid"`
-	CapacityBytes       int64  `json:"capacity_bytes"`
-	Generation          int64  `json:"generation"`
-	Phase               string `json:"phase"`
-	PVCUID              string `json:"pvc_uid"`
-	VolumeHandle        string `json:"volume_handle"`
-	FullAccountDisabled bool   `json:"full_account_disabled,omitempty"`
-}
+type Exchange = binding.Exchange
 
-const ExchangeCapacityBytes int64 = 10 << 30
-
-// ValidateExchangeName checks the frozen storage/claim derivation.
-func ValidateExchangeName(storageID, claim string) error {
-	if len(storageID) != 32 {
-		return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
-	}
-	for _, c := range storageID {
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return fmt.Errorf("exchange storage_id must be 32 lowercase hex characters")
-		}
-	}
-	if claim != "exchange-"+storageID {
-		return fmt.Errorf("exchange claim must be exchange-%s", storageID)
-	}
-	return nil
-}
-
-func validateExchange(ex Exchange, u User) error {
-	if err := ValidateExchangeName(ex.StorageID, ex.Claim); err != nil {
-		return err
-	}
-	if ex.PosixUID < 1000 || ex.PosixUID > 2147483646 {
-		return fmt.Errorf("exchange posix_uid is out of range")
-	}
-	if u.Home.UID != 0 && u.Home.UID != ex.PosixUID {
-		return fmt.Errorf("exchange posix_uid does not match the Home uid")
-	}
-	if ex.CapacityBytes != ExchangeCapacityBytes {
-		return fmt.Errorf("exchange capacity_bytes must be %d", ExchangeCapacityBytes)
-	}
-	if ex.Generation < 1 {
-		return fmt.Errorf("exchange generation must be positive")
-	}
-	switch ex.Phase {
-	case "pending":
-		if ex.PVCUID != "" || ex.VolumeHandle != "" {
-			return fmt.Errorf("pending exchange must not carry pvc_uid or volume_handle")
-		}
-	case "ready":
-		if ex.PVCUID == "" || ex.VolumeHandle == "" {
-			return fmt.Errorf("ready exchange must carry pvc_uid and volume_handle")
-		}
-	case "revoked":
-		if (ex.PVCUID == "") != (ex.VolumeHandle == "") {
-			return fmt.Errorf("revoked exchange has partial volume evidence")
-		}
-	default:
-		return fmt.Errorf("unknown exchange phase %q", ex.Phase)
-	}
-	return nil
-}
+const ExchangeCapacityBytes = binding.CapacityBytes
 
 // SSD is the trusted per-owner SSD space projected for the controller.
 type SSD struct {
@@ -335,7 +276,11 @@ func (u User) Validate() error {
 		return fmt.Errorf("revision must not be negative")
 	}
 	if u.Exchange != nil {
-		if err := validateExchange(*u.Exchange, u); err != nil {
+		var homeUID *int64
+		if u.Home.UID != 0 {
+			homeUID = &u.Home.UID
+		}
+		if err := u.Exchange.Validate(homeUID); err != nil {
 			return err
 		}
 	}
