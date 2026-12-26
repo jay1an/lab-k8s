@@ -29,9 +29,10 @@ import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
+import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
-import { cloudDriveConfig, cloudFilesUrl, paperUrl } from '../lib/cloudDrive'
+import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl, paperUrl } from '../lib/cloudDrive'
 import './overview.css'
 
 const standard = '/requests/new?pool=gpu-standard'
@@ -212,13 +213,14 @@ function AcademicDesk({ me, files = false }: { me: Me, files?: boolean }) {
 function Files() {
   const { me } = usePortal()
   const { access } = useStorageAccess()
-  const exchange = Boolean(access?.exchange_bytes) && access?.cloud_exchange!==false
+  const exchange = hasCloudExchange(access)
   const cloud = cloudDriveConfig()
   if (!cloud.enabled) return null
   return <section className="desk-panel desk-files">
     <header><h2>Nextcloud 网盘</h2></header>
-    <div className={exchange ? "desk-shortcuts desk-shortcuts-paired" : "desk-shortcuts"}>
+    <div className={exchange || hasProjectViews(access) ? "desk-shortcuts desk-shortcuts-paired" : "desk-shortcuts"}>
       <a href={cloudFilesUrl(cloud)} aria-label="打开 Nextcloud 网盘" target="_blank" rel="noopener noreferrer"><FolderOpen />我的文件<ArrowUpRight /></a>
+      {hasProjectViews(access) && personalFolderUrl(cloud, 'projects') && <a href={personalFolderUrl(cloud, 'projects')} target="_blank" rel="noopener noreferrer"><FolderOpen />我的项目<ArrowUpRight /></a>}
       {exchange && <a href={cloudFilesUrl(cloud, true)} target="_blank" rel="noopener noreferrer"><FolderSync />我的实验文件<ArrowUpRight /></a>}
       {(me?.subject.academic_role !== 'teacher' || me?.subject.is_admin) && (cloud.libraryEnabled ? <>
         <a href={cloud.datasetsUrl} aria-label="打开公共数据集" target="_blank" rel="noopener noreferrer"><Database />公共数据集<ArrowUpRight /></a>

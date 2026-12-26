@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { trainingID } from '../api/training'
 import type { WorkspaceSummary } from '../api/resources-types'
 import { usePortal } from '../portal/PortalProvider'
+import { hasProjectViews } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { cloudDriveConfig, personalFolderUrl } from '../lib/cloudDrive'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
@@ -96,7 +97,7 @@ function Viewer({ id, finished }: { id: string; finished: boolean }) {
 export function TrainingOutput({ id, finished }: { id: string; finished: boolean }) {
   const { me } = usePortal()
   const { access } = useStorageAccess()
-  const results = finished && access?.exchange_bytes && access.projects!==false && me?.home.status === 'READY'
+  const results = finished && hasProjectViews(access) && me?.home.status === 'READY'
     ? personalFolderUrl(cloudDriveConfig(), 'results', id) : ''
   const folder = '~/LabRuns/' + id + '/project'
   return <section className="task-sheet task-location">

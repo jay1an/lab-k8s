@@ -6,6 +6,7 @@ import { CopyButton } from '../components/CopyButton'
 import { ResourceDownload } from '../components/ResourceDownload'
 import { PageHeader } from '../components/ui'
 import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl } from '../lib/cloudDrive'
+import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import exampleScript from '../examples/train.py?raw'
@@ -65,7 +66,7 @@ export function GuidePage() {
   const [search] = useSearchParams()
   const showTraining = training.enabled && search.get('topic') === 'training'
   const showDownload = search.get('topic') === 'download'
-  const projectUrl = cloud.enabled && training.exchange && !!access?.exchange_bytes && access.projects!==false
+  const projectUrl = cloud.enabled && hasProjectViews(access, !!training.exchange)
     ? personalFolderUrl(cloud, 'projects') : undefined
   const tutorial = training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
     <TrainingGuide projectUrl={projectUrl} />
@@ -95,12 +96,12 @@ export function GuidePage() {
       </Question>
       {!showDownload && download}
       <Question title="在网盘和工作区之间传文件" icon={FolderOpen}>
-        {access?.exchange_bytes && access.projects!==false && personalFolderUrl(cloud, 'projects') ? <>
+        {hasProjectViews(access) && personalFolderUrl(cloud, 'projects') ? <>
           <p><a href={personalFolderUrl(cloud, 'projects')} target="_blank" rel="noopener noreferrer">我的项目</a>对应工作区的 <code>~/projects</code>。在任一处更新代码，另一处刷新后就能看到。改名或删除请在工作区操作。</p>
           <p>任务结束后，在任务详情点“在网盘查看结果”即可下载模型。也可以按任务编号浏览
             <a href={personalFolderUrl(cloud, 'results')} target="_blank" rel="noopener noreferrer">训练结果</a>。</p>
         </> : <p>代码、训练输出和依赖都保存在工作区个人盘 <code>~</code> 下。</p>}
-        {cloud.enabled && !!access?.exchange_bytes && access.cloud_exchange!==false && <p>把文件拖进网盘的
+        {cloud.enabled && hasCloudExchange(access) && <p>把文件拖进网盘的
           <a href={cloudFilesUrl(cloud,true)} target="_blank" rel="noopener noreferrer">我的实验文件</a>，
           在工作区打开 <code>/exchange</code>。在这个目录保存的文件也会出现在网盘。</p>}
         {cloud.enabled && cloud.libraryEnabled && <p>要给全组共享数据集或模型，在对应页面点“上传资料”。同名文件不会被覆盖。

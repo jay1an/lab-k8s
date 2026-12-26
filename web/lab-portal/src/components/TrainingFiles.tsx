@@ -30,11 +30,11 @@ function InputLocation({ draft, user }: Pick<Props, 'draft' | 'user'>) {
   return draft.inputBase === 'project' ? '可用相对路径或 /input 读取。' : '训练时通过 /input 读取。'
 }
 
-function editedPath(key: PickPurpose, value: string, exchange: boolean): Partial<TrainingDraft> {
+function editedPath(key: PickPurpose, value: string, exchange: boolean, projects: boolean): Partial<TrainingDraft> {
   const prefix = /^\/(?:exchange|我的实验文件)\//
   const base = key === 'project' ? 'projectBase' : 'inputBase'
   if (exchange && prefix.test(value)) return { [key]: value.replace(prefix, ''), [base]: 'exchange' }
-  if (exchange && value.startsWith('/我的项目/')) return { [key]: 'projects/' + value.slice('/我的项目/'.length), [base]: 'home' }
+  if (projects && value.startsWith('/我的项目/')) return { [key]: 'projects/' + value.slice('/我的项目/'.length), [base]: 'home' }
   if (/^(?:~\/|\$HOME\/|\/home\/)/.test(value)) return { [key]: value, [base]: 'home' }
   return { [key]: value }
 }
@@ -43,13 +43,14 @@ export function TrainingFiles({ draft, update, pending, exchange, cloudExchange=
   const close = useRef<() => void>()
   const [problem, setProblem] = useState('')
   const [hint, setHint] = useState({ path: '', base: '', requirements: false, script: '' })
-  const picker = exchange && cloudExchange && cloudFolderPickerEnabled()
+  const canPickExchange = exchange && cloudExchange
+  const picker = (canPickExchange || projects) && cloudFolderPickerEnabled()
   const found = draft.projectBase === hint.base && draft.project && hint.path === draft.project
   // Only accept the response while the initiating fields are still current.
   useLayoutEffect(() => () => {
     close.current?.()
     close.current = undefined
-  }, [owner, picker, projects, pending, draft.projectBase, draft.project, draft.command, draft.inputBase, draft.input])
+  }, [owner, picker, projects, canPickExchange, pending, draft.projectBase, draft.project, draft.command, draft.inputBase, draft.input])
 
   function select(purpose: PickPurpose) {
     close.current?.()
@@ -57,8 +58,12 @@ export function TrainingFiles({ draft, update, pending, exchange, cloudExchange=
     try {
       const base = purpose === 'input' && draft.input && draft.inputBase !== 'project'
         ? draft.inputBase : draft.projectBase
-      close.current = pickFolder(purpose, owner, base === 'home' && projects ? 'projects' : 'exchange', folder => {
+      close.current = pickFolder(purpose, owner, projects && (base === 'home' || !canPickExchange) ? 'projects' : 'exchange', folder => {
         try {
+          if (folder.source === 'projects' ? !projects : !canPickExchange) {
+            setProblem('目录权限已变更，请重新选择。')
+            return
+          }
           const change = folderChanges(draft, folder, user)
           update(change)
           if (change.project && change.projectBase) {
@@ -98,7 +103,7 @@ export function TrainingFiles({ draft, update, pending, exchange, cloudExchange=
         </select>}
         <input id={id} aria-label={label} aria-describedby={id + '-location'} autoComplete="off" spellCheck={false}
           value={path} placeholder={project ? '例如 projects/resnet' : base === 'project' ? '例如 data' : '例如 data/flowers'}
-          onChange={e => { setProblem(''); update(editedPath(key, e.target.value, exchange)) }}
+          onChange={e => { setProblem(''); update(editedPath(key, e.target.value, exchange, projects)) }}
           required={project} disabled={pending} />
       </div>
       <div id={id + '-location'} className="field-hint">

@@ -64,16 +64,16 @@ export function StudentFields({ services, value, compute, onChange, disabled }: 
     {compute && <div className="student-storage">
       <label>
         <input type="checkbox" checked={value.exchange} aria-label="实验盘" onChange={e=>onChange({
-          ...value, exchange:e.target.checked, projects:e.target.checked && value.projects,
+          ...value, exchange:e.target.checked,
         })}/>
-        <span><strong>实验盘</strong><small>工作区与网盘共用“我的实验文件”</small></span>
+        <span><strong>实验盘</strong><small>另开 10 GiB，工作区和网盘共用</small></span>
         <span className="disk-capacity">10 GiB</span>
       </label>
       <label>
         <input type="checkbox" checked={value.projects} aria-label="网盘项目目录" onChange={e=>onChange({
-          ...value, projects:e.target.checked, exchange:e.target.checked || value.exchange,
+          ...value, projects:e.target.checked,
         })}/>
-        <span><strong>网盘项目目录</strong><small>显示“我的项目”和只读的“训练结果”</small></span>
+        <span><strong>网盘项目目录</strong><small>使用个人盘，显示“我的项目”和只读的“训练结果”</small></span>
       </label>
     </div>}
   </fieldset>

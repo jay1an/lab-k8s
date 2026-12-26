@@ -126,6 +126,22 @@ describe('网盘与门户间的选择', () => {
       script: '入口 文件.py', requirements: false, args: ['--lr', '0.01'],
     }), expect.any(String)))
   })
+  it('opens projects without a second disk and rejects an unavailable exchange selection', async () => {
+    state.api.getStorageAccess.mockResolvedValue({exchange_bytes: 0, projects: true, cloud_exchange: false, models: false, datasets: true})
+    render(<App />)
+    await screen.findByRole('button', { name: '从网盘选择项目目录' })
+    expect(screen.queryByLabelText('项目目录位置')).toBeNull()
+    expect(screen.queryByRole('option', { name: '我的实验文件' })).toBeNull()
+    respond({ ...choose('project'), ...folder })
+    expect(screen.getByText('目录权限已变更，请重新选择。')).toBeVisible()
+    respond({ ...choose('project'), ...folder, source: 'projects' })
+    expect(screen.getByLabelText('项目目录')).toHaveValue('projects/项目 A')
+    expect(screen.getByText('已找到')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '提交任务' }))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalled())
+    expect(state.api.submitTraining.mock.calls[0][0]).toMatchObject({project: 'projects/项目 A'})
+    expect(state.api.submitTraining.mock.calls[0][0]).not.toHaveProperty('project_source')
+  })
   it('maps projects and nested input to Home, and never sends a Cloud identifier as a path', async () => {
     render(<App />)
     await screen.findByRole('button', { name: '从网盘选择项目目录' })

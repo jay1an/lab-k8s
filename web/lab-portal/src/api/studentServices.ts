@@ -67,7 +67,7 @@ const validKey = (key: unknown) => typeof key === 'string' && /^[0-9a-f]{64}$/.t
 
 function common(raw: StudentOptions | Observed) {
   const keys = raw?.advisors === undefined ? [] : raw.advisors
-  if (!raw || typeof raw.exchange !== 'boolean' || typeof raw.projects !== 'boolean' || (raw.projects && !raw.exchange)
+  if (!raw || typeof raw.exchange !== 'boolean' || typeof raw.projects !== 'boolean'
     || !Array.isArray(keys) || keys.length > 8 || !keys.every(validKey) || new Set(keys).size !== keys.length) throw invalid()
   return { exchange: raw.exchange, projects: raw.projects, advisors: keys }
 }

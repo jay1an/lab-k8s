@@ -16,7 +16,8 @@ import { awaitingFirstHome } from '../lib/pool_access'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
 import { copy } from '../i18n/zh'
-import { cloudDriveConfig, cloudFilesUrl, paperUrl } from '../lib/cloudDrive'
+import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl, paperUrl } from '../lib/cloudDrive'
+import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
@@ -162,7 +163,9 @@ function Sidebar() {
         <NavExternal href={cloud.url} icon={Cloud} label="网盘首页" context="打开 Nextcloud 网盘" newTab />
         {role && <NavExternal href={paperUrl(cloud)} icon={ScrollText} label="论文归档" context="在 Nextcloud 中打开" newTab />}
         {teacher && <NavExternal href={paperUrl(cloud, 'students')} icon={Users} label="我的学生" newTab />}
-        {!!access?.exchange_bytes && access.cloud_exchange!==false && <NavExternal href={cloudFilesUrl(cloud, true)} icon={FolderSync}
+        {hasProjectViews(access) && personalFolderUrl(cloud, 'projects') && <NavExternal href={personalFolderUrl(cloud, 'projects')} icon={FolderSync}
+          label="我的项目" context="在 Nextcloud 中打开" newTab />}
+        {hasCloudExchange(access) && <NavExternal href={cloudFilesUrl(cloud, true)} icon={FolderSync}
           label="我的实验文件" context="在 Nextcloud 中打开" newTab />}
         {!waiting && (role !== 'teacher' || me?.subject.is_admin) && <>
           <NavExternal href={cloud.libraryEnabled ? cloud.datasetsUrl : cloud.url} icon={Database} label="公共数据集" newTab />

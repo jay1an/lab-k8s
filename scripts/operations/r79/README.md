@@ -15,6 +15,7 @@ python3 -IB scripts/operations/r79/consumer.py verify
 - 学生登录前的选择跟随建号请求 ID。登录后再关联统一登录身份、Coder UUID 和个人盘。核对这三者，不能仅凭重名、显示名或手填网盘路径挂盘。
 - [登记和变更](../../../services/lab-policy/internal/store/student_services.go)把设置与版本写入 Policy。管理员可见的是所选权限和已核对的结果。旧表单、他人账号、管理员自己和已毕业账号的写入会被拒绝。
 - [后台服务](worker.py)约每分钟检查一次。一个进程处理一名学生，单轮最多领取 12 次，长任务续租。运行记录在 `target/r79-operator/queue.json`，只存版本、时间、计数、状态和脱敏的代码位置。发布锁占用时延后处理。看到一次心跳不代表每个学生都已开通，请看具体成员的状态。
+- 只选项目目录时，[项目服务](student_projects.py)核对原个人盘和账号，挂载“我的项目”和“训练结果”。同时选择实验盘时复用一个服务。改变模式先撤旧授权、等连接结束，再安装新入口。不会迁移学生文件。详见 [R82 验收](../../../docs/reports/R82-STORAGE.md)。
 - [磁盘准备](student_disks.py)校验任务所有者、命名空间、卷标识和保留策略。[网盘入口](student_mounts.py)在同一实验盘上启停，只有选中项目目录时才接入个人盘。个人盘上的训练结果只读。撤回再开通复用原卷。首次日备结果另查 `doctor` 的“日备覆盖”。
 - [导师关系](student_cloud.py)从启用的老师中选择。后台用当前目录与网盘的真实身份核对，检测到关系被别处改过时暂停。既有手工账号不批量接管。R79 之前的三个实验盘仍走[原有流程](../r76/README.md)。
 - [毕业检查](../../../services/lab-policy/internal/store/student_jobs.go)依次核对额度、任务、实际工作区、计算负载和存储任务。确认空闲后才冻结新请求，停用统一登录、Coder、网盘，撤下挂载、导师关系和训练授权。后台没有删除个人盘、实验盘、学生文件或论文的路径。停用不等于释放磁盘容量。
@@ -28,9 +29,9 @@ python3 -IB scripts/operations/r79/consumer.py verify
 ## 接口和授权边界
 
 - `GET /api/v2/lab/platform/admin/members` 一次返回成员登记、学生设置与导师候选。`advisors_available=false` 表示未能读到名单，不能据此清空已有导师。导师用服务返回的键选择，姓名与账号只用于显示。
-- 学生建号的 `POST /api/v2/lab/platform/admin/members` 可以带 `services`，字段为 `gpus`（0、1、2）、`exchange`、`projects` 和 `advisors`（最多 8 个不同的键）。项目目录依赖实验盘。学生未选计算档位时仅可绑定导师。密码只发往专用创建或重置入口，建号重试保留原 `request_id`。
+- 学生建号的 `POST /api/v2/lab/platform/admin/members` 可以带 `services`，字段为 `gpus`（0、1、2）、`exchange`、`projects` 和 `advisors`（最多 8 个不同的键）。项目目录可单独使用，直接读写原个人盘上的项目，训练结果只读。独立实验盘按需开通。学生未选计算档位时仅可绑定导师。密码只发往专用创建或重置入口，建号重试保留原 `request_id`。
 - `POST /api/v2/lab/platform/admin/student-services/{request_id}` 要求平台管理员、当前会话的 CSRF 标记、唯一的 `Idempotency-Key`，以及准确的 `username` 和 `revision`。`save` 传完整 `settings`，`graduate` 另传与账号一致的 `confirm`，`retry` 重新处理原配置。HTTP 202 表示已受理，实际结果看列表中的 `stage`、`settings` 与 `observed`。收到版本冲突时刷新，不要将旧编辑覆盖到新记录。
-- `/internal/v1/student-services/` 下的 `claim`、`report` 和 `exchange` 只允许专用后台身份。工作项绑定请求、版本和有时限的租约。使用 [代码](student_control.py)内的受控通道，浏览器不持有后台凭据。平台审计可按 `student.save`、`student.graduate`、`student.graduated` 和请求 ID 关联管理员操作与执行结果。
+- `/internal/v1/student-services/` 下的 `claim`、`report`、`projects` 和 `exchange` 只允许专用后台身份。工作项绑定请求、版本和有时限的租约。使用 [代码](student_control.py)内的受控通道，浏览器不持有后台凭据。平台审计可按 `student.save`、`student.graduate`、`student.graduated` 和请求 ID 关联管理员操作与执行结果。
 
 ## 按状态排查
 

@@ -1,6 +1,6 @@
 # 当前状态
 
-2026-12-25，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
+2026-12-26，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
 
 [学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R79 验收](reports/COORDINATOR-R79-REVIEW.md)
 
@@ -8,6 +8,8 @@
 
 [R80 论文和毕业检查](reports/R80-PAPERS.md)已通过隔离联调，正式环境仍以已上线版本为准。
 [R81 开发和训练用卡](reports/R81-GPU.md)已通过隔离授权、并发和门户浏览器验收。
+
+[R82 项目目录与实验盘](reports/R82-STORAGE.md)已通过隔离 Nextcloud 读写、权限回收和部署模拟。
 
 ## 已上线
 

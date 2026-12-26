@@ -15,7 +15,7 @@ function useCurrentAccess() {
         typeof access.datasets !== 'boolean' || typeof access.models !== 'boolean' ||
         (access.projects !== undefined && typeof access.projects !== 'boolean') ||
         (access.cloud_exchange !== undefined && typeof access.cloud_exchange !== 'boolean') ||
-        (access.projects === true && access.cloud_exchange !== true)) {
+        (access.cloud_exchange === true && access.exchange_bytes === 0)) {
       throw new Error('挂载信息不完整')
     }
     return { access, owner }

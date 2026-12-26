@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronLeft, History } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { isRunningJob, trainingID } from '../api/training'
 import { useAsync } from '../hooks/useAsync'
+import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
@@ -106,7 +107,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
             onClick={() => setReuse(true)}><History />复用参数</button>}
         </div>
         <TrainingFiles draft={draft} update={update} pending={pending} exchange={exchange}
-          cloudExchange={access?.cloud_exchange!==false} projects={access?.projects!==false}
+          cloudExchange={hasCloudExchange(access)} projects={hasProjectViews(access, exchange)}
           owner={me.subject.coder_user_id} user={username} />
         {unavailable && <Alert tone="warning" action={storage.error ?
           <button type="button" className="btn btn-small btn-secondary" onClick={storage.retry}>重试</button> : null}>
