@@ -41,6 +41,8 @@
 
 工作区列表展示异常时，先对照 [Coder 的当前构建](../../services/lab-policy/internal/coderaccess/workspace_list.go)和 [Policy 的最新规格](../../services/lab-policy/internal/store/workspace_bindings.go)。工作区、所有人、构建或模板版本对不上时，[列表](../../services/lab-policy/internal/httpapi/workspace_page.go)仍能显示官方状态，但不会沿用旧规格。已释放的临时卡还需确认紧邻的停止记录。
 
+控制器的[配置回报](../../services/lab-runtime/internal/controller/namespace_reports.go)在重复确认成功时每 30 秒写一次，权限和挂载变动立即上报。Policy 在[一次只读事务](../../services/lab-policy/internal/store/runtime_snapshot.go)里读取账号和额度。核对资源回收时另查[工作负载清单](../../services/lab-runtime/internal/controller/inventory.go)和[释放证据](../../services/lab-runtime/internal/controller/release.go)。
+
 [个人盘用量](../../services/lab-policy/internal/httpapi/disk_usage.go)来自工作区每分钟的上报。连续打开页面可复用 30 秒内的样本。超过两分钟仍显示上次采集时间，换盘后从头采集。管理员查看账号时只读已保存的记录。
 
 ### 从网盘选项目到取回结果

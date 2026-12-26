@@ -26,6 +26,10 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 
 列表缺失、截断、超时或权限不足时，该类型照常写入。新进程首次运行、退出管理后重新加入或某位用户上次未完整应用时，重新下发。`NamespaceStatus.Applied` 包含核对成功的对象数，控制器内部另计实际写入和复用次数。核对总请求数用[值班手册](../../docs/operations/RUNBOOK.md#api-偶发超时或集群短时卡顿)。
 
+配置回报和工作负载清单分开处理。[配置回报](internal/controller/namespace_reports.go)对已确认、仍就绪且内容不变的用户每 30 秒发一次，遇到状态变化、确认不全或首次接管立即重报。Policy 的[期望状态](../lab-policy/internal/store/runtime_snapshot.go)来自同一次数据库快照。[回报接收](../lab-policy/internal/store/namespace_status.go)拒绝低版本覆盖新版本。同一版本允许先报告失败，再确认恢复。请勿将配置回报时间当作最近一次工作负载观测时间。
+
+[租约](internal/leader/leader.go)只协调写入者，无法撤回已经发出的请求。续租失败会取消任务并等待本进程的任务退出。意外退出的任务要等下次取到租约才重启。增加常驻任务时，请在 [runLeaderLoops](cmd/lab-runtime/main.go) 一起取消和等待，阻塞操作须使用可取消的上下文。
+
 实验盘的[调度说明](internal/admission/volume_scheduling.go)只允许 Longhorn 管理器修改指定注解。已撤权的卷也要核对原绑定与先前的创建代次，不能以更新调度说明为由恢复挂载。
 
 ### 工作区已经停了，为什么还在占额度
