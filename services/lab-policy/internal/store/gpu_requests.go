@@ -2,12 +2,30 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"lab.internal/lab-policy/internal/model"
 )
+
+// Model-specific requests share this test at creation and approval. A
+// partial decision is checked against its actual count with the owner locked.
+func checkGPUModel(ctx context.Context, tx pgx.Tx, pool model.PoolID, spec model.Spec) error {
+	if spec.GPUTypeID == "" {
+		return nil
+	}
+	g, err := getGPUType(ctx, tx, spec.GPUTypeID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if g == nil || !g.Schedulable || !g.WholeCard || !g.CapacityKnown || g.Available == nil ||
+		*g.Available < spec.GPUStandard+spec.GPUPremium || g.Tier != model.GPUTierForPool(pool) {
+		return model.NewError(model.CodeConflict, "the requested GPU type is unknown, unschedulable, or out of capacity")
+	}
+	return nil
+}
 
 // Check again at approval: either inventory or the member's base allowance
 // may have changed while the request was pending. A partial approval can

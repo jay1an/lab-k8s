@@ -27,7 +27,7 @@ func TestR35EManagedGPUCardIsSubtractedOnce(t *testing.T) {
 	if _, err := st.RefreshGPUFromSnapshot(ctx, r35Snapshot(now, labels, devs), now); err != nil {
 		t.Fatal(err)
 	}
-	u := gpuUserWithGrant(t, st, admin, gpuTpl, "tesla-t4-16gb")
+	u := gpuUserWithGrant(t, st, admin, 2, "tesla-t4-16gb")
 	gpu := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}
 	ws := uuid.New()
 	res, d := admitFull(t, st, u, ws, gpuTpl, gpu, uuid.New(), "create")
@@ -81,7 +81,7 @@ func TestR35EManagedGPUCardIsSubtractedOnce(t *testing.T) {
 	}
 
 	// A RESERVED reservation without a Pod still occupies one card.
-	u2 := gpuUserWithGrant(t, st, admin, gpuTpl, "tesla-t4-16gb")
+	u2 := gpuUserWithGrant(t, st, admin, 2, "tesla-t4-16gb")
 	if _, d := admitFull(t, st, u2, uuid.New(), gpuTpl, gpu, uuid.New(), "create"); !d.Allow {
 		t.Fatal(d.Err)
 	}

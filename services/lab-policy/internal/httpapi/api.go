@@ -350,15 +350,6 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_type_id is required for a GPU request"))
 		return
 	}
-	if body.Spec.GPUTypeID != "" {
-		gt, err := s.Store.GetGPUType(r.Context(), body.Spec.GPUTypeID)
-		if err != nil || !gt.Schedulable || !gt.WholeCard || !gt.CapacityKnown ||
-			gt.Available == nil || *gt.Available < body.Spec.GPUStandard+body.Spec.GPUPremium ||
-			(body.Pool == model.PoolGPUPremium) != (gt.Tier == "premium") {
-			writeErr(w, r, model.NewError(model.CodeConflict, "the requested GPU type is unknown, unschedulable, or out of capacity"))
-			return
-		}
-	}
 	if body.Spec.ScratchBytes > 0 {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "scratch is disabled for this round"))
 		return

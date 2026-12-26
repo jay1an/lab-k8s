@@ -34,6 +34,7 @@ function limitConflict(error: unknown) {
   if (!(error instanceof ApiError)) return ''
   const details = error.details ?? (error.body as {details?: unknown} | null)?.details
   const reason = (details as {reason?: string} | null)?.reason
+  if (error.status === 409 && reason === 'student_gpu_managed') return '该学生的长期额度由“管理权限”设置'
   if (error.status === 409 && reason === 'gpu_limit_changed') return '账号上限已变化'
   if ((error.status === 409 && reason === 'gpu_limit_required') ||
       (error.code === 'QUOTA_EXCEEDED' && reason === 'approved_gpu_count_exceeds_account_limit')) return '账号上限不足'
@@ -87,16 +88,21 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
     if (user.subject.coder_user_id !== item.subject_id || limit == null || !Number.isSafeInteger(limit) || limit < 0) {
       throw new Error('无法核实申请人的账号上限')
     }
-    return limit
+    if (user.gpu_access_managed !== undefined && typeof user.gpu_access_managed !== 'boolean') {
+      throw new Error('无法核实账号额度的管理方式')
+    }
+    return { limit, managed: user.gpu_access_managed === true }
   },[api,item.subject_id,needsBudget,tier?.tier])
 
-  const limit = !budget.loading && !budget.error ? budget.data : null
+  const account = !budget.loading && !budget.error ? budget.data : null
+  const limit = account?.limit ?? null
   const cards = Number(count)
   const validCount = !tier || (Number.isInteger(cards) && cards >= 1 && cards <= tier.count)
   const increase = needsBudget && limit != null && validCount && cards > limit
+  const managedIncrease = increase && account?.managed === true
   const duration = tier?.training ? 86400 : item.duration_seconds
   const invalidTime = window ? windowError(localMillis(window.start),localMillis(window.end),duration) : ''
-  const canApprove = validCount && validMinutes && !invalidTime && (!needsBudget || (limit != null && (!increase || confirmed === limit)))
+  const canApprove = !managedIncrease && validCount && validMinutes && !invalidTime && (!needsBudget || (limit != null && (!increase || confirmed === limit)))
   const unavailable = !current || !me || item.subject_id === me.subject.coder_user_id
   const blocked = busy || unavailable || !reason.trim() || note.excess > 0 || (approve && !canApprove)
   const conflict = limitConflict(error)
@@ -121,7 +127,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
           valid_from:new Date(start).toISOString(), valid_until:new Date(end).toISOString(), reason:reason.trim(),
           ...(tier ? {gpu_count:cards} : {}),
           ...(tier?.training ? { run_seconds:minutes * 60 } : {}),
-          ...(increase && limit != null && confirmed === limit
+          ...(increase && !managedIncrease && limit != null && confirmed === limit
             ? {gpu_limit_change:{pool:item.pool as string, expected:limit, desired:cards}} : {}),
         },crypto.randomUUID())).request
       } else {
@@ -201,7 +207,9 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
           {validCount && (tier.extra || limit != null) && <div className="decision-limit">
             <p>{tier.extra ? `额外授权 ${cards} 张，基础额度不变` : `当前上限：${limit} 张 · 本次所需上限：${cards} 张`}
               {' · 授权到：'}{window ? invalidTime ? '待确认' : formatDateTime(new Date(localMillis(window.end)).toISOString()) : '批准后 ' + formatDuration(duration)}</p>
-            {increase ? <>
+            {managedIncrease ? <p role="alert" className="decision-error">
+              这份旧申请不能提高学生的长期额度。{limit ? '请减少批准卡数，或让学生重新申请临时用卡。' : '请让学生重新申请临时用卡。'}
+            </p> : increase ? <>
               <label className="checkbox-row">
                 <input type="checkbox" checked={confirmed === limit} disabled={busy}
                   onChange={e => setConfirmed(e.target.checked && limit != null ? limit : undefined)}/>

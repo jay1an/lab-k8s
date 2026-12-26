@@ -11,7 +11,10 @@ import (
 	"lab.internal/lab-policy/internal/store"
 )
 
-func gpuUserWithGrant(t *testing.T, st *store.PG, admin, gpuTpl uuid.UUID, typ string) uuid.UUID {
+// Use an approvable count for the fixture's actual inventory. Retain two
+// cards of account headroom so single-card tests exercise inventory, not a
+// one-card account quota.
+func gpuUserWithGrant(t *testing.T, st *store.PG, admin uuid.UUID, cards int, typ string) uuid.UUID {
 	t.Helper()
 	ctx := context.Background()
 	u := uuid.New()
@@ -22,9 +25,9 @@ func gpuUserWithGrant(t *testing.T, st *store.PG, admin, gpuTpl uuid.UUID, typ s
 	if _, err := st.Pool().Exec(ctx, `UPDATE budgets SET gpu_standard=2 WHERE coder_user_id=$1`, u); err != nil {
 		t.Fatal(err)
 	}
-	s := model.Spec{CPUMillicores: 2000, MemoryBytes: 4 << 30, GPUStandard: 2, GPUTypeID: typ}
+	s := model.Spec{CPUMillicores: 2000, MemoryBytes: 4 << 30, GPUStandard: cards, GPUTypeID: typ}
 	req, _, err := st.CreateRequest(ctx, store.CreateRequestInput{SubjectID: u, Pool: model.PoolGPUStandard,
-		Spec: s, DurationSeconds: 3600, Reason: "gpu", Now: time.Now().UTC()})
+		Spec: s, GPUScope: "type", DurationSeconds: 3600, Reason: "gpu", Now: time.Now().UTC()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +50,8 @@ func TestGPUInventoryOneCardTwoUsersAtomically(t *testing.T) {
 	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET available=1 WHERE type_id='test-t4-16gb'`); err != nil {
 		t.Fatal(err)
 	}
-	a := gpuUserWithGrant(t, st, admin, gpuTpl, "test-t4-16gb")
-	b := gpuUserWithGrant(t, st, admin, gpuTpl, "test-t4-16gb")
+	a := gpuUserWithGrant(t, st, admin, 1, "test-t4-16gb")
+	b := gpuUserWithGrant(t, st, admin, 1, "test-t4-16gb")
 	now := time.Now().UTC()
 	var wg sync.WaitGroup
 	allowed := make([]bool, 2)
@@ -104,7 +107,7 @@ func TestGPUInventoryReplayAndUnknownCapacity(t *testing.T) {
 	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET available=1 WHERE type_id='test-t4-16gb'`); err != nil {
 		t.Fatal(err)
 	}
-	u := gpuUserWithGrant(t, st, admin, gpuTpl, "test-t4-16gb")
+	u := gpuUserWithGrant(t, st, admin, 1, "test-t4-16gb")
 	ws, intent, build := uuid.New(), uuid.New(), uuid.New()
 	s := model.Spec{CPUMillicores: 2000, MemoryBytes: 4 << 30, GPUStandard: 1, GPUTypeID: "test-t4-16gb"}
 	res1, d1 := admitFull(t, st, u, ws, gpuTpl, s, intent, "create")

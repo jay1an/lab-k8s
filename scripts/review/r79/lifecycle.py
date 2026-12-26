@@ -138,6 +138,8 @@ def run():
                                WHERE username='learner-79'""",
             )
             assert check == 'gpu/1', check
+            detail = call(public, 'GET', PREFIX + '/admin/users/' + row['coder_user_id'], token=token)
+            assert validate('public', 'AdminUser', detail)['gpu_access_managed'] is True
             print(
                 'PASS first sign-in, prior edit, single compute enrollment, direct GPU quota and stale lease denial'
             )

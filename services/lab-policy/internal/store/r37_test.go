@@ -38,7 +38,7 @@ func TestR37T4PilotApprovalAndRelease(t *testing.T) {
 	}
 
 	// A temporary grant allows exactly one T4 while the card is available.
-	u := gpuUserWithGrant(t, st, admin, gpuTpl, "tesla-t4-16gb")
+	u := gpuUserWithGrant(t, st, admin, 1, "tesla-t4-16gb")
 	res, d := admitFull(t, st, u, uuid.New(), gpuTpl, gpu, uuid.New(), "create")
 	if !d.Allow {
 		t.Fatal(d.Err)

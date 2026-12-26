@@ -124,6 +124,32 @@ func scanServices(row pgx.Row) (StudentServices, error) {
 	return m, err
 }
 
+// studentControl owns all changes to a managed student's permanent GPU
+// settings. Never infer this relationship from a tier or academic role:
+// some pre-registration students still have manually managed budgets.
+type studentControl struct {
+	managed, retiring bool
+}
+
+func readStudentControl(ctx context.Context, db setupReader, owner uuid.UUID) (studentControl, error) {
+	var retiring bool
+	err := db.QueryRow(ctx, `SELECT retirement<>'' FROM student_services WHERE owner_id=$1`, owner).Scan(&retiring)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return studentControl{}, nil
+	}
+	if err != nil {
+		return studentControl{}, err
+	}
+	return studentControl{managed: true, retiring: retiring}, nil
+}
+
+// HasManagedGPUAccess is the administrator's preview only. Every mutation
+// reads the same rule after acquiring the subject lock.
+func (s *PG) HasManagedGPUAccess(ctx context.Context, owner uuid.UUID) (bool, error) {
+	control, err := readStudentControl(ctx, s.pool, owner)
+	return control.managed, err
+}
+
 func (s *PG) Services(ctx context.Context) ([]StudentServices, error) {
 	return services(ctx, s.pool)
 }

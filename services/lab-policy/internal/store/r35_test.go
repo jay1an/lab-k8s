@@ -96,7 +96,7 @@ func TestR35MismatchPreservesExistingReservation(t *testing.T) {
 	if out0["tesla-t4-16gb"] == nil || !out0["tesla-t4-16gb"].NodeSelectorsVerified {
 		t.Fatalf("initial refresh not verified: %+v", out0)
 	}
-	u := gpuUserWithGrant(t, st, admin, gpuTpl, "tesla-t4-16gb")
+	u := gpuUserWithGrant(t, st, admin, 1, "tesla-t4-16gb")
 	res, d := admitFull(t, st, u, uuid.New(), gpuTpl, model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}, uuid.New(), "create")
 	if !d.Allow {
 		t.Fatal(d.Err)
@@ -129,7 +129,7 @@ func TestR35TemporaryGrantAllowsExactlyOneT4(t *testing.T) {
 	if _, err := st.RefreshGPUFromSnapshot(ctx, r35Snapshot(now, labels, devs), now); err != nil {
 		t.Fatal(err)
 	}
-	u := gpuUserWithGrant(t, st, admin, gpuTpl, "tesla-t4-16gb")
+	u := gpuUserWithGrant(t, st, admin, 1, "tesla-t4-16gb")
 	gpu := model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: "tesla-t4-16gb"}
 	if _, d := admitFull(t, st, u, uuid.New(), gpuTpl, gpu, uuid.New(), "create"); !d.Allow {
 		t.Fatalf("first T4 denied: %v", d.Err)

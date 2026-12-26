@@ -333,7 +333,9 @@ paths:
 
         `grant` 的 `valid_from` 可立即生效或排期；`valid_until` 必须晚于 `valid_from`。
 
-        批准**不等于**物理资源预留，`reservation` 由后续准入创建。
+        批准后仍需经过资源准入才能占卡。受学生权限管理的账号只在学生设置中修改长期用卡额度。
+
+        旧申请需要提高长期额度时返回 `409 CONFLICT`，详情的 `reason` 为 `student_gpu_managed`。保留原申请，未签发授权。
 
         '
       parameters:
@@ -1251,7 +1253,7 @@ components:
           maxLength: 2000
     GPULimitChange:
       type: object
-      description: A permanent change. Never permitted with tier_extra or training.
+      description: A permanent change for a manually managed account. Never permitted with tier_extra, training or gpu_access_managed accounts.
       required: [pool, expected, desired]
       properties:
         pool: {type: string}
@@ -1550,6 +1552,9 @@ components:
       - reserved
       - home
       properties:
+        gpu_access_managed:
+          type: boolean
+          description: Set on admin details when student services owns permanent GPU access. A legacy approval cannot raise this budget.
         subject:
           $ref: '#/components/schemas/Subject'
         limits:

@@ -224,7 +224,8 @@ export interface paths {
          *     把请求置为 `APPROVED`，写审计。并发重复批准只有一个成功，其余返回 `409 CONFLICT`。
          *
          *     `grant` 的 `valid_from` 可立即生效或排期；`valid_until` 必须晚于 `valid_from`。
-         *     批准**不等于**物理资源预留，`reservation` 由后续准入创建。
+         *     批准后仍需经过资源准入才能占卡。受学生权限管理的账号只在学生设置中修改长期用卡额度。
+         *     旧申请需要提高长期额度时返回 `409 CONFLICT`，详情的 `reason` 为 `student_gpu_managed`。保留原申请，未签发授权。
          *
          */
         post: operations["approveRequest"];
@@ -633,7 +634,7 @@ export interface components {
             duration_seconds: number;
             reason: string;
         };
-        /** @description A permanent change. Never permitted with tier_extra or training. */
+        /** @description A permanent change for a manually managed account. Never permitted with tier_extra, training or gpu_access_managed accounts. */
         GPULimitChange: {
             pool: string;
             expected: number;
@@ -791,6 +792,8 @@ export interface components {
             occurred_at: string;
         };
         AdminUser: {
+            /** @description Set on admin details when student services owns permanent GPU access. A legacy approval cannot raise this budget. */
+            gpu_access_managed?: boolean;
             subject: components["schemas"]["Subject"];
             limits: components["schemas"]["Budget"];
             usage: components["schemas"]["Usage"];

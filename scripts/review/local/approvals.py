@@ -122,10 +122,8 @@ def partial_approval(stack):
     assert grant['spec']['max_spec']['gpu_standard'] == 1 and grant['spec']['gpu_scope'] == 'training'
     (stored,) = [g for g in read(stack, student, '/me', 'public')['grants'] if g['id'] == grant['id']]
     assert stored in read(stack, student, '/me/grants', 'public')['items']
-    # Compare instants at PostgreSQL precision. The Go response may also contain nanoseconds.
-    assert datetime.fromisoformat(stored['created_at']) == datetime.fromisoformat(grant['created_at'])
-    assert stored == {**grant, 'created_at': stored['created_at']}
-    assert not read(stack, student, '/me/gpu-authorizations', 'storage')['items']
+    # The decision returns the exact grant stored by the transaction.
+    assert stored == grant
     path = '/requests/{request_id}/cancel'
     for data in (b'{', b'{} {}', b'null', {'reason': None}, {'reason': '超过' * 251}):
         invalid(stack, student, path.format(request_id=booking['id']), data)

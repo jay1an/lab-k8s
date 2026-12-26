@@ -87,7 +87,26 @@ it('缩短一次训练的时长与卡数，保留启动时段，不调整工作�
   expect(Date.parse(body.valid_until)-Date.parse(body.valid_from)).toBe(86400_000)
 })
 
-describe("R56 GPU 审批上限", () => {
+describe("GPU 审批上限", () => {
+  it("旧申请无法覆盖学生权限，现有额度内仍可少批", async () => {
+    const managed = { ...requester, gpu_access_managed: true, limits: { ...requester.limits, gpu_standard: 1 } };
+    installApi({ adminGetUser: vi.fn(async () => managed) });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "审批" }));
+    expect(await screen.findByText(/不能提高学生的长期额度/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/决定说明/), { target: { value: "按现有额度使用" } });
+    const approve = screen.getByRole("button", { name: "批准并签发授权" });
+    expect(approve).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/批准 GPU 卡数/), { target: { value: "1" } });
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    await waitFor(() => expect(state.api.approveRequest).toHaveBeenCalledTimes(1));
+    const body = state.api.approveRequest.mock.calls[0][1];
+    expect(body.gpu_count).toBe(1);
+    expect(body).not.toHaveProperty("gpu_limit_change");
+  });
+
   it("显示当前上限、所需上限与期限；显式勾选后一起提交最小调整", async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "审批" }));

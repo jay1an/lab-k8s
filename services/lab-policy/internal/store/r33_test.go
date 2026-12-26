@@ -16,7 +16,7 @@ func TestR33SingleT4RejectsForgedTypeCountAndStaleInventory(t *testing.T) {
 	if _, err := st.EnsureSubject(ctx, admin, "r33-admin", ""); err != nil {
 		t.Fatal(err)
 	}
-	u := gpuUserWithGrant(t, st, admin, gpuTpl, "test-t4-16gb")
+	u := gpuUserWithGrant(t, st, admin, 2, "test-t4-16gb")
 	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET available=1 WHERE type_id='test-t4-16gb'`); err != nil {
 		t.Fatal(err)
 	}

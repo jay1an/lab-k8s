@@ -314,14 +314,14 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return nil, nil, err
 	}
 	var home *model.Home
-	var retiring, managed bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM student_services WHERE owner_id=$1 AND retirement<>''),
-        EXISTS(SELECT FROM student_services WHERE owner_id=$1)`, id).Scan(&retiring, &managed); err != nil {
+	control, err := readStudentControl(ctx, tx, id)
+	if err != nil {
 		return nil, nil, err
 	}
-	if retiring {
+	if control.retiring {
 		return nil, nil, studentConflict("student_retired")
 	}
+	managed := control.managed
 	var oldHomeTarget *int64
 	var acct *engine.Account
 	if p.Budget != nil {

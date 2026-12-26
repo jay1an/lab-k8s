@@ -97,23 +97,6 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 	if !validDecision(w, r, body.Reason) {
 		return
 	}
-	request, err := s.Store.GetRequest(r.Context(), reqID)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	if request.Spec.GPUStandard+request.Spec.GPUPremium > 0 && request.Spec.GPUTypeID != "" {
-		gt, err := s.Store.GetGPUType(r.Context(), request.Spec.GPUTypeID)
-		if err != nil || !gt.Schedulable || !gt.WholeCard || !gt.CapacityKnown ||
-			gt.Available == nil || *gt.Available < request.Spec.GPUStandard+request.Spec.GPUPremium ||
-			(request.Pool == model.PoolGPUPremium) != (gt.Tier == "premium") {
-			writeErr(w, r, model.NewError(model.CodeConflict, "the requested GPU type is unknown, unschedulable, or out of capacity"))
-			return
-		}
-	} else if request.Spec.GPUStandard+request.Spec.GPUPremium > 0 && request.GPUTier == "" {
-		writeErr(w, r, model.NewError(model.CodeConflict, "a GPU request has no tier or type"))
-		return
-	}
 	var change *store.GPULimitChange
 	if body.GPULimitChange != nil {
 		if strings.TrimSpace(body.GPULimitChange.Pool) == "" || body.GPULimitChange.Expected == nil || body.GPULimitChange.Desired == nil {
@@ -281,10 +264,15 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	}
 	s.attachStorageLocation(r.Context(), uid, home, &homePayload)
 	s.attachHomeUsage(r.Context(), uid, home, &homePayload)
+	managed, err := s.Store.HasManagedGPUAccess(r.Context(), uid)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
 	subject := subjectView(*sub)
 	subject.AcademicRole = s.academicLabel(r.Context(), uid)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"subject": subject, "limits": budgetView(acct.Limits),
+		"subject": subject, "limits": budgetView(acct.Limits), "gpu_access_managed": managed,
 		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
 		"home": homePayload, "grants": gv,
 	})

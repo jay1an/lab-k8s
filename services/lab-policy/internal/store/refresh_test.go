@@ -20,7 +20,7 @@ func TestGPURefreshSumsCardsAndShrinkRelease(t *testing.T) {
 	if _, err := st.Pool().Exec(ctx, `UPDATE gpu_types SET total=100,available=100 WHERE type_id='test-t4-16gb'`); err != nil {
 		t.Fatal(err)
 	}
-	u := gpuUserWithGrant(t, st, admin, tpl, "test-t4-16gb")
+	u := gpuUserWithGrant(t, st, admin, 2, "test-t4-16gb")
 	spec := model.Spec{CPUMillicores: 2000, MemoryBytes: 4 << 30, GPUStandard: 2, GPUTypeID: "test-t4-16gb"}
 	res, d := admitFull(t, st, u, uuid.New(), tpl, spec, uuid.New(), "create")
 	if !d.Allow {
