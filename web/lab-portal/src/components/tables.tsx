@@ -29,6 +29,7 @@ export function grantTone(state: Grant['state']): Tone {
   switch (state) {
     case 'ACTIVE':
       return 'success'
+    case 'IN_USE':
     case 'SCHEDULED':
       return 'info'
     case 'EXPIRED':

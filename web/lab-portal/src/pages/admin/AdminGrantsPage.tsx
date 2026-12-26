@@ -15,7 +15,11 @@ import { refreshPortalData } from '../../lib/refresh'
 import './admin.css'
 
 const labels = copy.admin
-const cancellable = (item:Grant) => ['ACTIVE','SCHEDULED'].includes(item.state) && Date.parse(item.valid_until)>Date.now()
+function cancellable(item: Grant) {
+  if (item.revoked_at) return false
+  if (item.state === 'IN_USE') return item.spec.gpu_scope === 'training'
+  return ['ACTIVE','SCHEDULED'].includes(item.state) && Date.parse(item.valid_until) > Date.now()
+}
 
 export function AdminGrantsPage() {
   const { api } = usePortal()
@@ -98,11 +102,13 @@ export function AdminGrantsPage() {
           {busy ? labels.revoking : labels.revokeSubmit}
         </button>
       </>}>
-      <p>原到期时间　{formatDateTime(selected.valid_until)}</p>
+      <p>{selected.run_deadline ? '任务最迟结束时间' : selected.spec.gpu_scope === 'training' ? '最迟开始时间' : '原到期时间'}　{formatDateTime(selected.run_deadline ?? selected.valid_until)}</p>
       <Field label={labels.revokeReason} required>
         <textarea rows={3} maxLength={500} value={reason} onChange={event=>setReason(event.target.value)} disabled={busy}/>
       </Field>
-      <p>依赖该授权的 GPU 任务可能中止。工作区下次启动时会重新检查额度。</p>
+      <p>{selected.state === 'IN_USE' ? '撤销后，这次训练将停止。' :
+        selected.spec.gpu_scope === 'training' ? '撤销后，这次授权不能再用于训练。' :
+        '依赖该授权的 GPU 任务可能中止。工作区下次启动时会重新检查额度。'}</p>
       {!query.loading && !canRevoke && <Alert tone="warning" title="授权状态已变更，请返回列表核对。" />}
       {error ? <ErrorState error={error} compact /> : null}
     </Modal>}

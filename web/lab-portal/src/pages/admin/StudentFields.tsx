@@ -4,7 +4,7 @@ import { Field } from '../../components/ui'
 import './studentServices.css'
 
 export function computeChoice(options: StudentOptions, enabled: boolean) {
-  return enabled ? options : { ...options, gpus: 0, exchange: false, projects: false }
+  return enabled ? options : { gpus: 0, exchange: false, projects: false, advisors: options.advisors }
 }
 
 export function advisorName(person?: Advisor) {
@@ -28,10 +28,17 @@ export function StudentFields({ services, value, compute, onChange, disabled }: 
   return <fieldset className="student-fields" aria-label="学生权限" disabled={disabled}>
     <div className="student-controls">
       {compute && <Field label="GPU 权限">
-        <select value={value.gpus} onChange={event=>onChange({...value,gpus:Number(event.target.value)})}>
-          <option value="0">按需申请</option>
-          <option value="1">可直接用 1 张 T4</option>
-          <option value="2">可直接用 2 张 T4</option>
+        <select value={value.training ?? value.gpus} onChange={event=>{
+          const choice = event.target.value
+          const shared = { exchange:value.exchange, projects:value.projects, advisors:value.advisors }
+          onChange(choice === 'single' || choice === 'approval'
+            ? { ...shared, gpus:0, training:choice } : { ...shared, gpus:Number(choice) })
+        }}>
+          <option value="single">独立训练 · 1 张 T4 · 8 小时</option>
+          <option value="approval">独立训练 · 按次申请</option>
+          <option value="1">工作区与训练共用 1 张 T4</option>
+          <option value="2">工作区与训练共用 2 张 T4</option>
+          <option value="0">仅可申请 GPU 工作区</option>
         </select>
       </Field>}
       <div className="student-advisor">

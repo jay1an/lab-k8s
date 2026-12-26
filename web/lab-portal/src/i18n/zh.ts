@@ -603,6 +603,8 @@ export function grantStateZh(state: string): string {
       return '已过期'
     case 'REVOKED':
       return '已撤销'
+    case 'IN_USE':
+      return '任务使用中'
     case 'EXHAUSTED':
       return '已用尽'
     default:

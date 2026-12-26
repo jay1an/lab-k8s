@@ -131,12 +131,12 @@ describe('single-node training', () => {
     expect(screen.getByRole('button', { name: '提交任务' })).toBeDisabled()
     expect(api.createRequest).not.toHaveBeenCalled()
   })
-  it.each([0, 1])('requests only the shortfall above %i base cards', async base => {
+  it.each([0, 1])('requests one two-card run without stacking %i base cards', async base => {
     api.getMe.mockResolvedValue(account(base))
     open()
     fireEvent.click(await screen.findByRole('button', { name: '2 张' }))
     const path = trainingRequest(60, 2)
-    expect(screen.getByRole('link', { name: '申请额外 ' + (2 - base) + ' 张 GPU' })).toHaveAttribute('href', '/lab' + path)
+    expect(screen.getByRole('link', { name: '申请 2 张 GPU' })).toHaveAttribute('href', '/lab' + path)
     cleanup()
     open(path)
     const send = await screen.findByRole('button', { name: '提交申请' })
@@ -144,7 +144,7 @@ describe('single-node training', () => {
     fireEvent.click(send)
     expect(await screen.findByRole('link', { name: '查看申请' })).toHaveAttribute('href', '/lab/requests/r1')
     await waitFor(() => expect(api.createRequest).toHaveBeenCalledWith(expect.objectContaining({
-      pool: 'gpu-standard', gpu_count: 2 - base, gpu_scope: 'tier_extra',
+      pool: 'gpu-standard', gpu_count: 2, gpu_scope: 'training',
     }), expect.any(String)))
   })
 })

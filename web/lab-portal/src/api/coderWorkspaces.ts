@@ -11,6 +11,7 @@ type UserApi = Pick<PortalApi, 'mode' | 'getMe' | 'listWorkspaceImages' | 'getGp
 type Intent = 'start' | 'stop' | 'update'
 type Build = {
   deadline?: string | null
+  max_deadline?: string | null
   id: string
   workspace_id: string
   workspace_owner_id: string
@@ -37,6 +38,7 @@ type Official = {
 }
 export type Snapshot = {
   autoStopAt?: string
+  maxStopAt?: string
   ttlMs?: number
   id: string
   name: string
@@ -129,7 +131,7 @@ export function watchWorkspaceChange(api: Pick<UserApi, 'mode'>, owner: string, 
           !uuid(b.id) || typeof b.status !== 'string') return
       const agents = b.resources?.flatMap((r: { agents?: { status: string; lifecycle_state: string }[] }) =>
         r.agents?.map(a => [a.status, a.lifecycle_state]) ?? [])
-      const state = JSON.stringify([b.id, b.status, agents])
+      const state = JSON.stringify([b.id, b.status, b.deadline, agents])
       if (previous === state) return
       previous = state
       if (!pending) {
@@ -148,7 +150,7 @@ export function watchWorkspaceChange(api: Pick<UserApi, 'mode'>, owner: string, 
 }
 
 // Coder's normal browser session and CSRF protection. No session keys, API tokens or write retries.
-async function request<T>(path: string, write?: { csrf: string; payload: object; schedule?: true }, signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, write?: { csrf: string; payload: object; schedule?: 'ttl' | 'extend' }, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) throw new WorkspaceProblem(changed)
   const headers = new Headers({ Accept: 'application/json' })
   if (write) {
@@ -172,7 +174,7 @@ async function request<T>(path: string, write?: { csrf: string; payload: object;
       throw new WorkspaceProblem(write?.schedule ? '无法保存自动停止时间，请刷新后核对设置。' : '配置未通过检查，请核对名称、规格和环境。')
     if (!response.ok) throw new WorkspaceProblem(write ? uncertain : '暂时无法读取 Coder 信息。')
     if (write?.schedule) {
-      check(response.status === 204, uncertain)
+      check(response.status === (write.schedule === 'ttl' ? 204 : 200), uncertain)
       return undefined as T
     }
     return await response.json() as T
@@ -196,6 +198,7 @@ function snapshot(item: Official, owner: string): Snapshot {
     needsUpdate: item.outdated && (item.automatic_updates === 'always' || item.template_require_active_version),
     lastUsed: Date.parse(item.last_used_at) || 0,
     ttlMs: item.ttl_ms == null ? 0 : Number.isSafeInteger(item.ttl_ms) && item.ttl_ms >= 0 ? item.ttl_ms : undefined,
+    maxStopAt: b.max_deadline && Date.parse(b.max_deadline) > 0 ? b.max_deadline : undefined,
     autoStopAt: b.status === 'running' && b.deadline && Date.parse(b.deadline) > 0 ? b.deadline : undefined,
     canChange: !item.dormant_at && b.job?.status === 'succeeded' && official.includes(item.template_name)
       && ['never', 'always'].includes(item.automatic_updates) && uuid(item.template_active_version_id),
@@ -297,9 +300,32 @@ export async function saveGpuSchedule(api: UserApi, owner: string, seen: Snapsho
   check(before.ttlMs === seen.ttlMs, '自动停止时间已变化，请刷新后确认。')
   const ttl = hours * 3600000
   if (ttl === before.ttlMs) return
-  await request<void>('workspaces/' + seen.id + '/ttl', { csrf, payload: { ttl_ms: ttl || null }, schedule: true }, signal)
+  await request<void>('workspaces/' + seen.id + '/ttl', { csrf, payload: { ttl_ms: ttl || null }, schedule: 'ttl' }, signal)
   const saved = await current(api, owner, seen, signal).catch(() => null)
   check(saved?.ttlMs === ttl, '未能确认自动停止时间，请刷新工作区列表核对。')
+}
+
+const hour = 3_600_000
+export function extensionDeadline(row: Snapshot, now: number): number | null {
+  if (row.slug !== 'lab-gpu-t4' || row.status !== 'running' || row.personal || !row.canChange || !row.autoStopAt) return null
+  const deadline = Date.parse(row.autoStopAt)
+  if (!(deadline > now && deadline - now <= hour / 2)) return null
+  if (row.maxStopAt && !(deadline + hour <= Date.parse(row.maxStopAt))) return null
+  return deadline + hour
+}
+
+// Extending a running build is a separate operation from changing its next
+// startup TTL. A stale tab must not overwrite a deadline extended elsewhere.
+export async function extendGpuRun(api: UserApi, owner: string, seen: Snapshot, signal?: AbortSignal) {
+  const deadline = extensionDeadline(seen, Date.now())
+  check(deadline !== null && owner === seen.owner, changed)
+  const { csrf } = await identity(api, owner, signal)
+  const before = await current(api, owner, seen, signal)
+  check(extensionDeadline(before, Date.now()) === deadline, '自动停止时间已变化，请刷新后确认。')
+  await request<void>('workspaces/' + seen.id + '/extend',
+    { csrf, payload: { deadline: new Date(deadline).toISOString() }, schedule: 'extend' }, signal)
+  const saved = await current(api, owner, seen, signal).catch(() => null)
+  check(saved?.autoStopAt && Date.parse(saved.autoStopAt) >= deadline, '尚未确认延长结果，请刷新工作区列表核对。')
 }
 
 export async function savedPlan(api: UserApi, owner: string, row: Snapshot, signal?: AbortSignal): Promise<StartPlan> {

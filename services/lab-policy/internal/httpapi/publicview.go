@@ -70,6 +70,9 @@ type PublicGrantSpec struct {
 }
 
 type PublicGrant struct {
+	RunSeconds   int              `json:"run_seconds,omitempty"`
+	RunDeadline  *time.Time       `json:"run_deadline,omitempty"`
+	DispatchedAt *time.Time       `json:"dispatched_at,omitempty"`
 	ID           uuid.UUID        `json:"id"`
 	SubjectID    uuid.UUID        `json:"subject_id"`
 	RequestID    uuid.UUID        `json:"request_id"`
@@ -197,12 +200,13 @@ type PublicRequest struct {
 }
 
 type PublicMe struct {
-	Subject   PublicSubject   `json:"subject"`
-	Usage     PublicUsageView `json:"usage"`
-	Grants    []PublicGrant   `json:"grants"`
-	Home      PublicHome      `json:"home"`
-	Pools     []PublicPool    `json:"pools"`
-	CSRFToken string          `json:"csrf_token"`
+	TrainingAllowance *model.TrainingAllowance `json:"training_allowance,omitempty"`
+	Subject           PublicSubject            `json:"subject"`
+	Usage             PublicUsageView          `json:"usage"`
+	Grants            []PublicGrant            `json:"grants"`
+	Home              PublicHome               `json:"home"`
+	Pools             []PublicPool             `json:"pools"`
+	CSRFToken         string                   `json:"csrf_token"`
 }
 
 func subjectView(s model.Subject) PublicSubject {
@@ -232,7 +236,8 @@ func grantView(g model.Grant, now time.Time) PublicGrant {
 		ID: g.ID, SubjectID: g.SubjectID, RequestID: g.RequestID,
 		Spec: PublicGrantSpec{Pool: g.Pool, GPUTier: g.GPUTier, GPUScope: g.GPUScope, MaxSpec: g.MaxSpec, MaxUses: g.MaxUses,
 			MaxConcurrent: g.MaxConcurrent},
-		State: g.StateAt(now), ValidFrom: g.ValidFrom, ValidUntil: g.ValidUntil,
+		State: g.StateAt(now), RunSeconds: g.RunSeconds, DispatchedAt: g.DispatchedAt, RunDeadline: g.RunDeadline,
+		ValidFrom: g.ValidFrom, ValidUntil: g.ValidUntil,
 		UsesConsumed: g.UsesConsumed, WorkspaceID: g.WorkspaceID, RevokedAt: g.RevokedAt,
 		RevokeReason: g.RevokeReason, CreatedBy: &g.CreatedBy, CreatedAt: g.CreatedAt,
 	}

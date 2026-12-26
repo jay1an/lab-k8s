@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  changeWorkspace, checkSize, cpuNotebook, createWorkspace, listSnapshots, matchedSnapshot, nameProblem, sameSiteCoder, savedPlan, saveGpuSchedule, specProblem,
+  changeWorkspace, checkSize, cpuNotebook, createWorkspace, listSnapshots, matchedSnapshot, nameProblem, sameSiteCoder, savedPlan, saveGpuSchedule, specProblem, extensionDeadline, extendGpuRun,
 } from '../api/coderWorkspaces'
 import type { NewWorkspace } from '../api/coderWorkspaces'
 import type { PortalApi } from '../api/client'
@@ -60,6 +60,14 @@ function harness() {
       return Response.json(views[url])
     }
     if (init.method === 'PUT') {
+      if (url === 'workspaces/' + workspace.id + '/extend') {
+        expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('test-page-value')
+        const data = JSON.parse(String(init.body))
+        log.push({path, data})
+        const target = views['workspaces/' + workspace.id] as typeof workspace
+        if (!Object.isFrozen(target)) Object.assign(target.latest_build, {deadline:data.deadline})
+        return Response.json({message:'ok'})
+      }
       expect(url).toBe('workspaces/' + workspace.id + '/ttl')
       expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('test-page-value')
       const data = JSON.parse(String(init.body))
@@ -93,6 +101,44 @@ async function scheduled() {
   const row = await read()
   return { ...context, read, row, template, stopped }
 }
+
+describe('仅延长正在运行的 GPU 工作区', () => {
+  async function active() {
+    const ctx = await scheduled()
+    const deadline = new Date(Date.now()+1200_000).toISOString()
+    const running = { ...build, status:'running', transition:'start', deadline }
+    ctx.stopped.latest_build = running
+    return { ...ctx, running, seen:await ctx.read() }
+  }
+  it('只改变当次期限，回读确认，旧页面不能重复延长', async () => {
+    const { seen, api, log, stopped } = await active()
+    const after = Date.parse(seen.autoStopAt!) + 3600_000
+    expect(extensionDeadline(seen,Date.now())).toBe(after)
+    await extendGpuRun(api, owner, seen)
+    expect(log).toEqual([{path:'/api/v2/workspaces/'+seen.id+'/extend', data:{deadline:new Date(after).toISOString()}}])
+    expect(stopped.ttl_ms).toBe(7200_000)
+    await expect(extendGpuRun(api,owner,seen)).rejects.toThrow(/变化/)
+    expect(log).toHaveLength(1)
+  })
+  it('核对使用人、构建和最大时限，不自动续时', async () => {
+    const { seen, log, api, running } = await active()
+    expect(extensionDeadline({...seen,status:'stopped'}, Date.now())).toBeNull()
+    expect(extensionDeadline({...seen,slug:'lab-cpu-small'}, Date.now())).toBeNull()
+    expect(extensionDeadline({...seen,maxStopAt:seen.autoStopAt},Date.now())).toBeNull()
+    expect(extensionDeadline(seen,Date.now()-3600_000)).toBeNull()
+    expect(extensionDeadline(seen,Date.now()+3600_000)).toBeNull()
+    await expect(extendGpuRun(api,id(77),seen)).rejects.toThrow()
+    running.id = id(19)
+    await expect(extendGpuRun(api,owner,seen)).rejects.toThrow(/变化/)
+    expect(log).toHaveLength(0)
+  })
+  it('返回成功但截止时间不变时明确提示未确认', async () => {
+    const { api, seen, log, stopped } = await active()
+    Object.freeze(stopped)
+    await expect(extendGpuRun(api,owner,seen)).rejects.toThrow(/未确认/)
+    expect(log).toHaveLength(1)
+  })
+})
 
 describe('已停止的 GPU 工作区自动停止计划', () => {
   it('保存后回读，原值不重复提交，取消自动停止使用 null', async () => {

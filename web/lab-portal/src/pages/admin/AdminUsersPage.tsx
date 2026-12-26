@@ -1,3 +1,4 @@
+import { gpuLabel } from '../../api/studentServices'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, RefreshCw, Search, UserRoundPlus } from 'lucide-react'
@@ -30,7 +31,7 @@ export function AdminUsersPage() {
   const plansByOwner = new Map(services?.students.filter(plan=>plan.coder_user_id).map(plan=>[plan.coder_user_id, plan]))
   const waiting = members.data?.items.filter(item=>item.stage !== 'linked'
     && (item.stage === 'incomplete' || !page?.items.some(row=>row.subject.username===item.username))
-    && (!tier || tier === (plansById.get(item.request_id)?.settings.gpus ? 'gpu' : 'basic'))
+    && (!tier || tier === ((plansById.get(item.request_id)?.settings.gpus || plansById.get(item.request_id)?.settings.training) ? 'gpu' : 'basic'))
     && (!status || (item.stage === 'waiting' && status === (plansById.get(item.request_id)?.retirement ? 'suspended':'active')))
     && [item.username,item.display_name].some(value=>value.toLowerCase().includes(search.toLowerCase()))) ?? []
 
@@ -105,7 +106,7 @@ export function AdminUsersPage() {
           const count = (value:number|null|undefined,suffix:string) => value == null ? '未配置' : value + suffix
           const plan = plansByOwner.get(s.coder_user_id)
           const graduated = plan?.stage === 'graduated'
-          const gpu = plan ? (!plan.compute ? '未开通计算' : plan.settings.gpus ? '可用 '+plan.settings.gpus+' 张 T4' : 'GPU 按需申请') : count(limits.gpu_standard,' 张标准 GPU')
+          const gpu = plan ? (!plan.compute ? '未开通计算' : gpuLabel(plan.settings)) : count(limits.gpu_standard,' 张标准 GPU')
           const premium = limits.gpu_premium ? ' · '+limits.gpu_premium+' 张高级 GPU' : ''
           return <Link key={s.coder_user_id} className="member-grid member-row" to={'/admin/users/'+s.coder_user_id}>
             <span className="member-name">

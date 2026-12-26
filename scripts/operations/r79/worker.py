@@ -33,7 +33,7 @@ def reconcile(job):
         check(task['active'], 'permission')
     waiting = None
     wants = job.settings
-    need_disk = wants['exchange'] or wants['gpus'] > 0
+    need_disk = wants['exchange'] or job.training
     if need_disk and not job.owner:
         waiting = 'portal'
     elif need_disk:
@@ -49,7 +49,7 @@ def reconcile(job):
     )
     status = cloud.reconcile(job, directory) if needs_cloud else 'absent'
     if job.owner:
-        if not wants['gpus']:
+        if not job.training:
             training.withdraw(job)
         elif not waiting and not job.observed['training']:
             training.install(job)

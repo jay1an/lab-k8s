@@ -65,7 +65,7 @@ func (s *Server) handleMyGPUAuthorizations(w http.ResponseWriter, r *http.Reques
 	now := s.now()
 	for _, g := range grants {
 		allowed := g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium
-		if allowed == 0 {
+		if allowed == 0 || g.GPUScope == model.TrainingGrant {
 			continue
 		}
 		used := live[g.ID]

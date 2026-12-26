@@ -26,7 +26,7 @@ import (
 )
 
 // ContractVersion is the OpenAPI version this build implements.
-const ContractVersion = "1.1.0"
+const ContractVersion = "1.3.0"
 
 // Server wires the store and the envelope verifier to HTTP.
 type Server struct {
@@ -149,6 +149,13 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Ident
 	s.attachHomeUsage(r.Context(), id.SubjectID, home, &homePayload)
 	out := PublicMe{Subject: subjectView(*sub), Home: homePayload, CSRFToken: id.CSRF,
 		Grants: make([]PublicGrant, 0, len(grants)), Pools: make([]PublicPool, 0, len(pools))}
+	if s.studentServicesEnabled() {
+		out.TrainingAllowance, err = s.Store.TrainingAllowance(r.Context(), id.SubjectID)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+	}
 	out.Subject.AcademicRole = s.academicLabel(r.Context(), id.SubjectID)
 	for _, g := range grants {
 		out.Grants = append(out.Grants, grantView(g, now))
@@ -188,7 +195,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, f store.Gran
 	f.At = s.now()
 	for _, v := range r.URL.Query()["state"] {
 		switch st := model.GrantState(v); st {
-		case model.GrantActive, model.GrantExpired, model.GrantRevoked, model.GrantScheduled, model.GrantExhausted:
+		case model.GrantActive, model.GrantExpired, model.GrantRevoked, model.GrantScheduled, model.GrantExhausted, model.GrantInUse:
 			f.States = append(f.States, st)
 		default:
 			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid grant state"))
@@ -369,7 +376,18 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "duration_seconds out of range"))
 		return
 	}
-	extraRequest := body.GPUTier != "" && body.GPUScope == "tier_extra"
+	if body.GPUScope == model.TrainingGrant {
+		enabled, err := s.trainingEnabled(r, id.SubjectID)
+		if err != nil {
+			writeErr(w, r, err)
+			return
+		}
+		if !enabled {
+			writeErr(w, r, store.ErrNotFound)
+			return
+		}
+	}
+	extraRequest := body.GPUTier != "" && (body.GPUScope == "tier_extra" || body.GPUScope == model.TrainingGrant)
 	if engine.TierAllows(sub.Tier, body.Pool) && !extraRequest {
 		writeErr(w, r, model.NewError(model.CodeConflict,
 			"the current tier already allows this pool; no approval is required").
@@ -379,10 +397,10 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 	scope := ""
 	if body.GPUTier != "" {
 		scope = "tier"
-		if body.GPUScope == "tier_extra" {
-			scope = "tier_extra"
+		if extraRequest {
+			scope = body.GPUScope
 		} else if body.GPUScope != "" && body.GPUScope != "tier" {
-			writeErr(w, r, model.NewError(model.CodeValidationFailed, "gpu_scope must be tier or tier_extra for a tier request"))
+			writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid GPU scope"))
 			return
 		}
 	} else if body.GPUScope != "" {

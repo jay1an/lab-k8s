@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
-import { actionError, autoStopOptions, saveGpuSchedule, type Snapshot } from '../api/coderWorkspaces'
+import { actionError, autoStopOptions, extendGpuRun, extensionDeadline, saveGpuSchedule, type Snapshot } from '../api/coderWorkspaces'
+import { formatDateTime } from '../lib/format'
 import { refreshPortalData } from '../lib/refresh'
 import { usePortal } from '../portal/PortalProvider'
 import { Field, Modal } from './ui'
@@ -20,6 +21,49 @@ export function AutoStopField({ hours, setHours, disabled }: {
       {choices.map(h => <option key={h} value={h}>{scheduleLabel(h)}</option>)}
     </select>
   </Field>
+}
+
+// Only render around a confirmed deadline. Never extend a session from a timer.
+export function WorkspaceDeadline({ row }: { row: Snapshot }) {
+  const { api, me } = usePortal()
+  const [now, setNow] = useState(Date.now)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef<AbortController | null>(null)
+  const remaining = Date.parse(row.autoStopAt ?? '') - now
+  useEffect(() => {
+    if (!(remaining > 0)) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(60_000,remaining))
+    return () => clearTimeout(timer)
+  }, [remaining])
+  useEffect(() => () => lock.current?.abort(), [])
+  if (!(remaining > 0 && remaining <= 1_800_000) || me?.subject.status !== 'active' ||
+      row.owner !== me.subject.coder_user_id || row.slug !== 'lab-gpu-t4' || row.status !== 'running') return null
+
+  const next = extensionDeadline(row, now)
+  const extend = async () => {
+    if (!next || lock.current || error) return
+    const ctrl = new AbortController()
+    lock.current = ctrl
+    setPending(true)
+    try {
+      await extendGpuRun(api, row.owner, row, ctrl.signal)
+      if (!ctrl.signal.aborted) refreshPortalData()
+    } catch (e) {
+      if (!ctrl.signal.aborted) setError(actionError(e))
+    } finally {
+      lock.current = null
+      if (!ctrl.signal.aborted) setPending(false)
+    }
+  }
+  return <div className="ws-countdown">
+    <span role="status">{error || '预计 ' + Math.ceil(remaining / 60_000) + ' 分钟后停止'}</span>
+    {error ? <button type="button" className="btn btn-small btn-ghost" onClick={refreshPortalData}>刷新</button> :
+      next && <button type="button" className="btn btn-small btn-secondary" disabled={pending}
+        title={'本次延长至 ' + formatDateTime(new Date(next).toISOString())} onClick={extend}>
+        {pending ? '正在延长…' : '延长 1 小时'}
+      </button>}
+  </div>
 }
 
 export function WorkspaceSchedule({ row }: { row: Snapshot }) {

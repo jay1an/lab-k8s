@@ -133,13 +133,19 @@ func (e *trainingEnv) authorized(p *model.TrainingPlan, now time.Time) bool {
 	count := p.Spec.Cards()
 	base, _ := gpuBase(e.account, pool)
 	if p.GrantID == nil {
-		return base >= count
+		return base >= count && (e.allowance == nil || p.Spec.Minutes <= e.allowance.MaxMinutes)
 	}
 	for _, g := range e.grants {
 		if g.ID != *p.GrantID {
 			continue
 		}
-		if g.Pool != pool || g.WorkspaceID != nil || !grantTimeValid(g, now) {
+		if g.Pool != pool || g.WorkspaceID != nil {
+			return false
+		}
+		if g.GPUScope == model.TrainingGrant {
+			return validJobGrant(g, p, now)
+		}
+		if !grantTimeValid(g, now) {
 			return false
 		}
 		maxCards := g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium
@@ -164,7 +170,7 @@ func (e *trainingEnv) eligible(s model.TrainingSpec, now time.Time) ([]model.Tra
 		if !s.HardwareRequested() && profile.GPUTypeID != model.TrainingGPU {
 			continue
 		}
-		if d := e.evaluate(s.Charge(profile), now, true); d.Allow {
+		if d := e.trainDecision(s.Charge(profile), s.Minutes, now, true); d.Allow {
 			profiles = append(profiles, profile)
 		} else {
 			denied = d.Err
@@ -193,7 +199,7 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 		for _, profile := range profiles {
 			spec = p.Spec.Charge(profile)
 			extra, seconds = 0, p.Spec.Minutes*60
-			d = e.evaluate(spec, now, false)
+			d = e.trainDecision(spec, p.Spec.Minutes, now, false)
 			if !d.Allow {
 				continue
 			}
@@ -214,21 +220,13 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 			}
 			pool, _ := model.PoolFor(spec)
 			if d.GrantID != nil {
-				var until time.Time
-				var kind string
-				if err := tx.QueryRow(ctx, `SELECT valid_until,gpu_scope FROM grants WHERE id=$1 AND subject_id=$2
-                    AND revoked_at IS NULL AND valid_from<=$3 AND valid_until>$3 AND workspace_id IS NULL FOR UPDATE`,
-					*d.GrantID, p.Owner, now).Scan(&until, &kind); err != nil {
+				kind, err := lockTrainingGrant(ctx, tx, *d.GrantID, p.Owner, seconds, now)
+				if err != nil {
 					if errors.Is(err, pgx.ErrNoRows) {
 						stopTraining(p, "cancelled", "access_changed", now)
 						return nil
 					}
 					return err
-				}
-				seconds = min(p.Spec.Minutes*60, int(until.Sub(now).Seconds()))
-				if seconds < 30 {
-					stopTraining(p, "cancelled", "grant_ending", now)
-					return nil
 				}
 				if kind == "tier_extra" {
 					var err error
@@ -268,7 +266,8 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 		return err
 	}
 	if d.GrantID != nil {
-		if _, err := tx.Exec(ctx, `UPDATE grants SET uses_consumed=uses_consumed+1 WHERE id=$1`, *d.GrantID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE grants SET uses_consumed=uses_consumed+1,
+            dispatched_at=CASE WHEN gpu_scope='training' THEN $2::timestamptz ELSE NULL END WHERE id=$1`, *d.GrantID, now); err != nil {
 			return err
 		}
 	}

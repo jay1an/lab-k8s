@@ -107,3 +107,9 @@
 .ws .meter-head { flex-wrap:wrap; }
 .ws .meter-head span:last-child { color:var(--text); }
 .ws .meter-fill { border-radius:999px; }
+
+.ws-countdown {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; justify-content:space-between;
+  padding:8px 12px; margin:4px 0; border-radius:10px;
+  font-size:13px; color:var(--accent-strong); background:var(--accent-weak);
+}

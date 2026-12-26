@@ -7,68 +7,78 @@ export const trainingPool = 'gpu-standard'
 export const poolFor = (tier: TrainingTier = 'standard') => tier === 'premium' ? 'gpu-premium' : trainingPool
 const fieldFor = (tier: TrainingTier = 'standard') => tier === 'premium' ? 'gpu_premium' : 'gpu_standard'
 
-// Only the requested tier, total cards and suggested duration cross tabs.
-// The approval form recomputes the shortfall against a fresh account view.
+// Only hardware and duration cross tabs. Never send a path or command in the URL.
 export function trainingRequest(minutes = 60, cards = 1, tier: TrainingTier = 'standard') {
-  const hours = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 ? Math.ceil(minutes / 60) + 1 : 2
-  return '/requests/new?pool=' + poolFor(tier) + '&for=training&hours=' + hours + (cards > 1 ? '&cards=' + cards : '')
+  const duration = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 ? minutes : 60
+  return '/requests/new?pool=' + poolFor(tier) + '&for=training&minutes=' + duration + (cards > 1 ? '&cards=' + cards : '')
 }
 
-export function extraTaskCards(me: Me, cards: number, tier: TrainingTier = 'standard') {
-  const base = me.usage.limits[fieldFor(tier)] ?? 0
-  return Math.max(0, cards - base)
+function directCards(me: Me, tier: TrainingTier, minutes: number) {
+  const allowance = me.training_allowance
+  if (!allowance) return me.usage.limits[fieldFor(tier)] ?? 0
+  return tier === 'standard' && minutes <= allowance.max_minutes ? allowance.standard_cards : 0
 }
 
-export function hasTaskAccess(me: Me, cards: number, tier: TrainingTier = 'standard', now = Date.now()) {
-  const extra = extraTaskCards(me, cards, tier)
-  return extra === 0 || me.grants.some(g => g.spec.gpu_scope === 'tier_extra' &&
-    trainingGrant(g, me.subject.coder_user_id, 1000, 2 ** 31, now, tier) && g.spec.max_spec[fieldFor(tier)] >= extra)
-}
-
-// Existing grant links open the default, single-card training form.
-export function canUseTrainingGrant(me: Me, grant: Grant, now = Date.now()) {
-  if (grant.remaining_cards != null && !(grant.remaining_cards > 0)) return false
-  if (grant.spec.gpu_scope === 'tier' && (me.usage.limits.gpu_standard ?? 0) < 1) return false
-  return ['cpu', trainingPool].every(id => me.pools.some(p => p.id === id && p.open)) &&
-    trainingGrant(grant, me.subject.coder_user_id, 1000, 2 ** 31, now)
-}
-
-function trainingGrant(g: Grant, owner: string, cpu: number, bytes: number, now: number,
-                       tier: TrainingTier = 'standard', type?: string) {
-  if (g.subject_id !== owner || g.state !== 'ACTIVE' || g.spec.pool !== poolFor(tier) ||
+function trainingGrant(g: Grant, me: Me, now: number, minutes: number, tier: TrainingTier, count: number,
+                       cpu: number, bytes: number, type?: string) {
+  const scope = g.spec.gpu_scope
+  if (g.subject_id !== me.subject.coder_user_id || g.state !== 'ACTIVE' || g.spec.pool !== poolFor(tier) ||
       g.workspace_id || g.revoked_at || !(Date.parse(g.valid_from) <= now && Date.parse(g.valid_until) > now) ||
       !(g.spec.max_concurrent > 0 && g.uses_consumed < g.spec.max_uses)) return false
   const max = g.spec.max_spec
-  if (max[fieldFor(tier)] < 1 || (tier === 'premium' ? max.gpu_standard : max.gpu_premium) > 0) return false
-  if (g.spec.gpu_scope === 'tier_extra' || g.spec.gpu_scope === 'tier') return true
-  return grantGPUType(g) === (type ?? 'tesla-t4-16gb') && max.cpu_millicores >= cpu && max.memory_bytes >= bytes
+  const cards = max[fieldFor(tier)]
+  if (cards < 1 || (tier === 'premium' ? max.gpu_standard : max.gpu_premium) > 0) return false
+  if (scope === 'training') return !g.dispatched_at && cards >= count && (g.run_seconds ?? 0) >= minutes * 60
+  if (me.training_allowance || Date.parse(g.valid_until) < now + minutes * 60000) return false
+  const direct = directCards(me, tier, minutes)
+  if (scope === 'tier_extra') return direct + cards >= count
+  if (scope === 'tier') return direct >= count && cards >= count
+  return cards >= count && grantGPUType(g) === (type ?? 'tesla-t4-16gb') &&
+    max.cpu_millicores >= cpu && max.memory_bytes >= bytes
 }
 
-// Queue estimate only. Policy checks the authoritative ledger at admission
-// and dispatch. Separate grants cannot be stacked for a single task.
+export function hasTaskAccess(me: Me, cards: number, tier: TrainingTier, minutes: number, now = Date.now()) {
+  return directCards(me, tier, minutes) >= cards ||
+    me.grants.some(g => trainingGrant(g, me, now, minutes, tier, cards, 1000, 2 ** 31))
+}
+
+export function canUseTrainingGrant(me: Me, grant: Grant, now = Date.now()) {
+  if (grant.remaining_cards != null && !(grant.remaining_cards > 0)) return false
+  return ['cpu', trainingPool].every(id => me.pools.some(p => p.id === id && p.open)) &&
+    trainingGrant(grant, me, now, 1, 'standard', 1, 1000, 2 ** 31)
+}
+
+// Policy repeats the decision under the owner lock. Training approvals specify
+// total cards for one run and do not stack with shared or temporary allowances.
 export function trainingCapacity(me: Me, draft: TrainingDraft, now = Date.now()) {
   const { limits, effective, usage, reserved } = me.usage
   const cpu = draft.cpu * 1000
   const bytes = draft.memory_gib * 2 ** 30
-  const key = fieldFor(draft.gpu_tier)
+  const tier = draft.gpu_tier ?? 'standard'
+  const key = fieldFor(tier)
   const count = draft.gpu_count ?? 1
-  const baseCards = limits[key] ?? 0
+  const minutes = draft.minutes
+  const base = directCards(me, tier, minutes)
   const used = (usage[key] ?? 0) + (reserved[key] ?? 0)
-  const baseAvailable = baseCards - used >= count && (effective[key] ?? 0) >= count
-  const grants = me.grants.filter(g => trainingGrant(g, me.subject.coder_user_id, cpu, bytes, now,
-    draft.gpu_tier, draft.gpu_type_id))
-  const extra = grants.find(g => g.spec.gpu_scope === 'tier_extra' && baseCards + g.spec.max_spec[key] >= count)
-  const legacy = grants.find(g => !['tier', 'tier_extra'].includes(g.spec.gpu_scope || '') && g.spec.max_spec[key] >= count)
+  const grants = me.grants.filter(g => trainingGrant(g, me, now, minutes, tier, count, cpu, bytes, draft.gpu_type_id))
+  const fixed = grants.find(g => g.spec.gpu_scope === 'tier_extra')
+  const legacy = grants.find(g => !['training', 'tier', 'tier_extra'].includes(g.spec.gpu_scope || ''))
+  const job = grants.filter(g => g.spec.gpu_scope === 'training')
+    .sort((a,b) => Date.parse(a.valid_until) - Date.parse(b.valid_until))[0]
   const cpuLimit = limits.cpu_millicores ?? 0
   const memoryLimit = limits.memory_bytes ?? 0
   const needsLegacy = cpu > cpuLimit || bytes > memoryLimit
-  const addition = needsLegacy ? legacy : extra ?? legacy
-  const needsGrant = baseCards < count && !extra && !legacy
   const lowQuota = cpuLimit < 500 || memoryLimit < 512 * 2 ** 20 || (!legacy && needsLegacy)
+  const addition = needsLegacy ? legacy : fixed ?? legacy ?? job
+  const ceiling = addition?.spec.gpu_scope === 'training' ? addition.spec.max_spec[key] :
+    base + (addition?.spec.max_spec[key] ?? 0)
+  const needsGrant = base < count && !fixed && !legacy && !job
   const waiting: string[] = []
   if ((effective.cpu_millicores ?? 0) < (legacy ? 500 : cpu)) waiting.push('CPU')
   if ((effective.memory_bytes ?? 0) < (legacy ? 512 * 2 ** 20 : bytes)) waiting.push('内存')
-  if (!baseAvailable && used + count > baseCards + (addition?.spec.max_spec[key] ?? 0)) waiting.push('GPU')
-  const dependsOn = !baseAvailable ? addition : needsLegacy ? legacy : undefined
-  return { needsGrant, lowQuota, waiting, expires: dependsOn?.valid_until }
+  if (used + count > ceiling) waiting.push('GPU')
+  const grant = used + count > base || needsLegacy ? addition : undefined
+  const single = grant?.spec.gpu_scope === 'training'
+  return { needsGrant, lowQuota, waiting, expires: single ? undefined : grant?.valid_until,
+    startBy: single ? grant?.valid_until : undefined }
 }

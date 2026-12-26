@@ -2,12 +2,13 @@ import type { CreatedMember } from './members'
 
 export interface StudentOptions {
   gpus: number
+  training?: 'single' | 'approval'
   exchange: boolean
   projects: boolean
   advisors: string[]
 }
 
-type Observed = Omit<StudentOptions, 'gpus'> & { training: boolean }
+type Observed = Omit<StudentOptions, 'gpus' | 'training'> & { training: boolean }
 export interface Advisor {
   key: string
   username: string
@@ -45,8 +46,19 @@ export interface Services {
 
 export const emptyOptions = (): StudentOptions => ({ gpus: 0, exchange: false, projects: false, advisors: [] })
 
+export function gpuLabel(settings: StudentOptions) {
+  if (settings.training === 'single') return '单卡训练'
+  if (settings.training === 'approval') return '训练按次申请'
+  return settings.gpus ? 'T4 × ' + settings.gpus : 'GPU 按需申请'
+}
+
+export function reducesGPU(previous: StudentOptions, next: StudentOptions) {
+  return next.gpus < previous.gpus || (!!previous.training && !next.gpus &&
+    (!next.training || previous.training === 'single' && next.training !== 'single'))
+}
+
 export function sameOptions(a = emptyOptions(), b = emptyOptions()) {
-  return a.gpus === b.gpus && a.exchange === b.exchange && a.projects === b.projects &&
+  return a.gpus === b.gpus && a.training === b.training && a.exchange === b.exchange && a.projects === b.projects &&
     a.advisors.length === b.advisors.length && a.advisors.every(key => b.advisors.includes(key))
 }
 
@@ -62,7 +74,8 @@ function common(raw: StudentOptions | Observed) {
 
 export function readOptions(raw: StudentOptions): StudentOptions {
   if (![0,1,2].includes(raw?.gpus)) throw invalid()
-  return { ...common(raw), gpus: raw.gpus }
+  if (raw.training !== undefined && (raw.gpus !== 0 || !['single','approval'].includes(raw.training))) throw invalid()
+  return { ...common(raw), gpus: raw.gpus, ...(raw.training ? { training:raw.training } : {}) }
 }
 
 export function readServices(raw: Services, members: CreatedMember[]): Services {

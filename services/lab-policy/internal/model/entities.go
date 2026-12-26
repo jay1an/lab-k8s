@@ -11,6 +11,9 @@ import (
 // bound to a subject, and optionally to a single workspace. It is never a
 // bearer token: every use is checked server side against this record.
 type Grant struct {
+	RunDeadline   *time.Time `json:"run_deadline,omitempty"`
+	RunSeconds    int        `json:"run_seconds,omitempty"`
+	DispatchedAt  *time.Time `json:"dispatched_at,omitempty"`
 	ID            uuid.UUID  `json:"id"`
 	GPUTier       string     `json:"gpu_tier,omitempty"`
 	GPUScope      string     `json:"gpu_scope,omitempty"`
@@ -36,6 +39,8 @@ func (g Grant) StateAt(now time.Time) GrantState {
 	switch {
 	case g.RevokedAt != nil:
 		return GrantRevoked
+	case g.GPUScope == TrainingGrant && g.RunDeadline != nil:
+		return GrantInUse
 	case now.Before(g.ValidFrom):
 		return GrantScheduled
 	case !now.Before(g.ValidUntil):
@@ -50,6 +55,10 @@ func (g Grant) StateAt(now time.Time) GrantState {
 // Covers reports whether this grant authorises spec for subject in pool. The
 // validity window is half open: [ValidFrom, ValidUntil).
 func (g Grant) Covers(subject uuid.UUID, pool PoolID, spec Spec, workspaceID *uuid.UUID, now time.Time) (bool, string) {
+	// Single-use training approvals are evaluated only by the job dispatcher.
+	if g.GPUScope == TrainingGrant {
+		return false, "training_only"
+	}
 	if g.SubjectID != subject {
 		return false, "grant_subject_mismatch"
 	}

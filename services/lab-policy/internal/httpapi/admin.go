@@ -65,6 +65,7 @@ func (s *Server) handleAdminListRequests(w http.ResponseWriter, r *http.Request,
 }
 
 type approveBody struct {
+	RunSeconds     int    `json:"run_seconds"`
 	GPUCount       int    `json:"gpu_count"`
 	ValidFrom      string `json:"valid_from"`
 	ValidUntil     string `json:"valid_until"`
@@ -126,7 +127,7 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, id *auth.
 		change = &store.GPULimitChange{Pool: model.PoolID(body.GPULimitChange.Pool), Expected: *body.GPULimitChange.Expected, Desired: *body.GPULimitChange.Desired}
 	}
 	req, grant, err := s.Store.ApproveRequest(r.Context(), store.ApproveInput{
-		RequestID: reqID, GPUCount: body.GPUCount, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,
+		RequestID: reqID, GPUCount: body.GPUCount, RunSeconds: body.RunSeconds, ActorID: id.SubjectID, ValidFrom: from, ValidUntil: until,
 		Reason: body.Reason, Now: s.now(), GPULimitChange: change,
 	})
 	if err != nil {

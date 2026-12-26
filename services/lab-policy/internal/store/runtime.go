@@ -178,7 +178,7 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	}
 	effective := *acct
 	for _, g := range grants {
-		if g.GPUScope == "tier" {
+		if g.GPUScope == "tier" || g.GPUScope == model.TrainingGrant {
 			// R40 total tier authorization does not raise the Runtime quota.
 			continue
 		}
@@ -260,7 +260,7 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	if need.MemoryBytes < 0 {
 		need.MemoryBytes = 0
 	}
-	if dim, over := need.Exceeds(effective.Limits); over {
+	if dim, over := need.Exceeds(effective.LimitsFor(req)); over {
 		return deny(model.CodeQuotaExceeded, "the request would exceed the "+dim+" quota")
 	}
 

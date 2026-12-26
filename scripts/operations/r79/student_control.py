@@ -163,10 +163,13 @@ class Job:
             self.owner != self.actor and USER.fullmatch(self.user) and self.key['revision'] > 0, 'identity'
         )
         check(
-            self.settings['gpus'] in (0, 1, 2)
+            type(self.settings['gpus']) is int and self.settings['gpus'] in (0, 1, 2)
+            and self.settings.get('training', '') in ('', 'single', 'approval')
+            and not (self.settings.get('training') and self.settings['gpus'])
             and (not self.settings['projects'] or self.settings['exchange'])
         )
         check(task.get('retirement', '') in ('', 'checking', 'retiring'))
+        self.training = bool(self.settings['gpus'] or self.settings.get('training'))
         self.ns = 'coder-u-' + self.owner if self.owner else None
         self.finished = False
         self.stage = task['stage']

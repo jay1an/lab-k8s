@@ -48,6 +48,22 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it("批准单次训练用总卡数和实际申请分钟，不上调工作区权限", async () => {
+  const run = {...request, gpu_scope:'training', duration_seconds:7500}
+  installApi({adminListRequests:vi.fn(async () => ({items:[run], next_cursor:null}))})
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button',{name:'审批'}))
+  expect(await screen.findByText(/单次运行上限/)).toBeInTheDocument()
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(/决定说明/),{target:{value:'一次双卡训练'}})
+  fireEvent.click(screen.getByRole('button',{name:'批准并签发授权'}))
+  await waitFor(()=>expect(state.api.approveRequest).toHaveBeenCalledTimes(1))
+  const body = state.api.approveRequest.mock.calls[0][1]
+  expect(body).toMatchObject({gpu_count:2, run_seconds:7500})
+  expect(body).not.toHaveProperty('gpu_limit_change')
+  expect(Date.parse(body.valid_until)-Date.parse(body.valid_from)).toBe(86400_000)
+})
+
 describe("R56 GPU 审批上限", () => {
   it("显示当前上限、所需上限与期限；显式勾选后一起提交最小调整", async () => {
     render(<App />);

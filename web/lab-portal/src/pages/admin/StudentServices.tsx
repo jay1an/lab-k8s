@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
-import { sameOptions, type Services, type StudentService, type StudentChange } from '../../api/studentServices'
+import { gpuLabel, reducesGPU, sameOptions, type Services, type StudentService, type StudentChange } from '../../api/studentServices'
 import { Alert, Modal } from '../../components/ui'
 import { usePortal } from '../../portal/PortalProvider'
 import { StudentFields, advisorName } from './StudentFields'
@@ -107,8 +107,8 @@ export function StudentServices({ plan, services, refresh, compact, disabled, pa
     </header>
     {done ? <p>统一登录、工作区和网盘访问已关闭。个人盘、实验盘、网盘文件和已归档论文均保留。</p> : <>
       <dl>
-        <div><dt>GPU 权限</dt><dd>{!plan.compute ? '未开通计算' : !settings.gpus ? '按需申请'
-          : 'T4 × '+settings.gpus+(observed.training ? '' : ' · 训练待开通')}</dd></div>
+        <div><dt>GPU 权限</dt><dd>{!plan.compute ? '未开通计算' : gpuLabel(settings) +
+          ((settings.gpus || settings.training) && !observed.training ? ' · 训练待开通' : '')}</dd></div>
         <div><dt>实验盘</dt><dd>{settings.exchange ? (observed.exchange ? '10 GiB · 已连接' : '10 GiB · 待连接网盘')
           : observed.exchange ? '正在关闭' : '未开通'}</dd></div>
         <div><dt>网盘项目目录</dt><dd>{settings.projects ? (observed.projects ? '已显示' : '待显示')
@@ -146,7 +146,7 @@ function ServiceDialog({ initial, current, services, close, complete, graduateOn
   const saved = sameOptions(draft, initial.settings)
   const closing = !!current.retirement
   const retry = (closing || !current.issue?.startsWith('papers_')) && (current.stage === 'blocked' || current.stage === 'retry') && !(current.busy && current.issue === 'running')
-  const reducing = (initial.settings.exchange && !draft.exchange) || draft.gpus < initial.settings.gpus
+  const reducing = (initial.settings.exchange && !draft.exchange) || reducesGPU(initial.settings, draft)
   const running = current.busy && (graduate || reducing)
   const cannotGraduate = current.busy || current.storage_busy
   const pending = current.busy ? issues.running : current.storage_busy ? storageWait : ''

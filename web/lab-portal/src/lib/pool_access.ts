@@ -7,7 +7,7 @@ export function poolAccess(me: Me | null, poolId: PoolId): { allowed: boolean; k
   const base = poolId === "gpu-standard" ? me.usage.limits.gpu_standard : poolId === "gpu-premium" ? me.usage.limits.gpu_premium : 0;
   if (base && base > 0) return { allowed: true, kind: "direct" };
   const now = Date.now();
-  const grants = me.grants.filter((grant) => grant.spec.pool === poolId);
+  const grants = me.grants.filter((grant) => grant.spec.gpu_scope !== 'training' && grant.spec.pool === poolId);
   const active = grants.find((grant) => grant.state === "ACTIVE" && new Date(grant.valid_from).getTime() <= now && new Date(grant.valid_until).getTime() > now);
   if (active) return { allowed: true, kind: "grant" };
 

@@ -3,7 +3,7 @@ import { BookOpen, ChevronRight, Eye, EyeOff, GraduationCap } from 'lucide-react
 import { ApiError } from '../../api/client'
 import type { CreatedMember, MemberProfile, MemberRole } from '../../api/members'
 import type { StudentProfile } from '../../api/studentSetup'
-import { emptyOptions, sameOptions, type Services } from '../../api/studentServices'
+import { emptyOptions, sameOptions, type Services, type StudentOptions } from '../../api/studentServices'
 import { StudentFields, computeChoice } from './StudentFields'
 import { Alert, Field, Modal } from '../../components/ui'
 import { usePortal } from '../../portal/PortalProvider'
@@ -39,6 +39,12 @@ function errorMessage(err: unknown, reset: boolean) {
   }
 }
 
+function planDefaults(plan: MemberProfile, options: StudentOptions): StudentOptions {
+  const { exchange, projects, advisors } = options
+  return plan === 'research' ? { exchange, projects, advisors, gpus:1 }
+    : { exchange, projects, advisors, gpus:0, training:'single' }
+}
+
 export function MemberDialog({target, profiles, services, close, complete, refresh}: Props) {
   const { api } = usePortal()
   const reset = !!target && target.stage !== 'incomplete'
@@ -47,7 +53,19 @@ export function MemberDialog({target, profiles, services, close, complete, refre
   const [name, setName] = useState(target?.display_name ?? '')
   const [role, setRole] = useState<MemberRole>(target?.role ?? 'student')
   const [plan, setPlan] = useState<MemberProfile>(target?.profile ?? profiles[0]?.key ?? 'none')
-  const [settings, setSettings] = useState(target?.services ?? emptyOptions())
+  const [settings, setSettings] = useState(() => {
+    if (target || !services) return target?.services ?? emptyOptions()
+    return planDefaults(plan, emptyOptions())
+  })
+  const gpuEdited = useRef(false)
+  function choosePlan(next: MemberProfile) {
+    setPlan(next)
+    if (!target && services && !gpuEdited.current) setSettings(old => planDefaults(next, old))
+  }
+  function chooseSettings(next: StudentOptions) {
+    if (settings.gpus !== next.gpus || settings.training !== next.training) gpuEdited.current = true
+    setSettings(next)
+  }
   const [visible, setVisible] = useState(false)
   const [problem, setProblem] = useState<Problem>()
   const [busy, setBusy] = useState(false)
@@ -217,14 +235,14 @@ export function MemberDialog({target, profiles, services, close, complete, refre
         {role==='student' && <Field label="计算额度" hint={chosen
           ? `${chosen.cores} 核 CPU · ${chosen.memory_gib} GiB 内存 · ${chosen.home_gib} GiB 个人盘 · ${chosen.workspaces} 个工作区`
           : undefined}>
-          <select value={plan} disabled={busy} onChange={e=>setPlan(e.target.value as MemberProfile)}>
+          <select value={plan} disabled={busy} onChange={e=>choosePlan(e.target.value as MemberProfile)}>
             {profiles.map(p=><option key={p.key} value={p.key}>{plans[p.key]}</option>)}
             <option value="none">{plans.none}</option>
           </select>
         </Field>}
       </details>}
       {!target && !uncertain && role === 'student' && services && <StudentFields
-        services={services} value={options} compute={profile!=='none'} disabled={busy} onChange={setSettings} />}
+        services={services} value={options} compute={profile!=='none'} disabled={busy} onChange={chooseSettings} />}
       {problem && !problem.field && <Alert tone="danger">{problem.message}</Alert>}
     </form>
   </Modal>

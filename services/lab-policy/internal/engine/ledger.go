@@ -86,6 +86,24 @@ func (a *Account) WithGPUHeadroom(s model.Spec) *Account {
 	return &c
 }
 
+// A running training task can carry GPU usage above the interactive quota.
+// CPU work must still be able to start. This adjustment never admits a GPU
+// request and never changes persistent budgets or the displayed free count.
+func (a *Account) LimitsFor(spec model.Spec) model.Budget {
+	limits := a.Limits
+	if spec.GPUStandard == 0 && spec.GPUPremium == 0 {
+		standard := int(a.Usage.GPUStandard + a.Reserved.GPUStandard)
+		premium := int(a.Usage.GPUPremium + a.Reserved.GPUPremium)
+		if limits.GPUStandard != nil && standard > *limits.GPUStandard {
+			limits.GPUStandard = &standard
+		}
+		if limits.GPUPremium != nil && premium > *limits.GPUPremium {
+			limits.GPUPremium = &premium
+		}
+	}
+	return limits
+}
+
 // CheckReserve validates that spec still fits.
 func (a *Account) CheckReserve(spec model.Spec, addsWorkspace bool) *model.Error {
 	if err := spec.Validate(); err != nil {
@@ -103,7 +121,7 @@ func (a *Account) CheckReserve(spec model.Spec, addsWorkspace bool) *model.Error
 	total.ScratchBytes += need.ScratchBytes
 	total.Workspaces += need.Workspaces
 
-	if dim, over := total.Exceeds(a.Limits); over {
+	if dim, over := total.Exceeds(a.LimitsFor(spec)); over {
 		e := model.NewError(model.CodeQuotaExceeded,
 			"request would exceed the %s quota", dim).
 			WithDetail("dimension", dim).

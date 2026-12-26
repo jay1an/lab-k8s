@@ -72,7 +72,7 @@ export function WorkspaceCreatePage() {
   const { value: choiceValue, problem: lostReason } = selection;
   const selectionLost = lostReason !== null;
   const [gpuCount, setGpuCount] = useState(initial?.gpuCount ?? 1);
-  const [stopHours, setStopHours] = useState(initial?.stopHours ?? 0);
+  const [stopHours, setStopHours] = useState(initial?.stopHours ?? 2);
   const intentActive = hasLaunch(params);
   const previousPool = useRef(pool);
   const autoEnvContext = `${pool}|${typeId}|${gpuCount}`;
@@ -173,7 +173,7 @@ export function WorkspaceCreatePage() {
     previousPool.current = pool;
     setTypeId("");
     setGpuCount(1);
-    setStopHours(0);
+    setStopHours(2);
     setSelection(selectEnvironment());
   }, [pool]);
 

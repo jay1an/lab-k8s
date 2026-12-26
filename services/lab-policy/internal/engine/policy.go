@@ -160,7 +160,7 @@ func Evaluate(in AdmissionInput) Decision {
 	baseFits := in.Account.CheckReserve(in.Spec, in.AddsWorkspace) == nil
 	filtered := in.Grants
 	if baseFits {
-		filtered = filtered[:0]
+		filtered = make([]model.Grant, 0, len(in.Grants))
 		for _, g := range in.Grants {
 			if g.GPUScope != "tier_extra" {
 				filtered = append(filtered, g)

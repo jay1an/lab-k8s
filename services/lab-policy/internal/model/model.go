@@ -75,6 +75,7 @@ const (
 	GrantActive    GrantState = "ACTIVE"
 	GrantExpired   GrantState = "EXPIRED"
 	GrantRevoked   GrantState = "REVOKED"
+	GrantInUse     GrantState = "IN_USE"
 	GrantExhausted GrantState = "EXHAUSTED"
 )
 

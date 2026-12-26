@@ -19,7 +19,7 @@ def install(job):
     from r58 import scope
 
     check(
-        job.task['enrolled'] and job.task['home_ready'] and job.task['active'] and job.settings['gpus'] > 0,
+        job.task['enrolled'] and job.task['home_ready'] and job.task['active'] and job.training,
         'permission',
     )
     verify_namespace(job)

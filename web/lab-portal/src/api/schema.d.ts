@@ -425,7 +425,7 @@ export interface components {
         /** @enum {string} */
         RequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
         /** @enum {string} */
-        GrantState: "SCHEDULED" | "ACTIVE" | "EXPIRED" | "REVOKED" | "EXHAUSTED";
+        GrantState: "SCHEDULED" | "ACTIVE" | "EXPIRED" | "REVOKED" | "EXHAUSTED" | "IN_USE";
         /** @enum {string} */
         HomeStatus: "NOT_CONFIGURED" | "PROVISIONING" | "READY" | "FAILED" | "SUSPENDED";
         /** @enum {string} */
@@ -521,7 +521,7 @@ export interface components {
              * @description Optional persisted authorization scope; omitted for legacy API payloads
              * @enum {string}
              */
-            gpu_scope?: "tier" | "tier_extra" | "type" | "untyped";
+            gpu_scope?: "tier" | "tier_extra" | "training" | "type" | "untyped";
             max_spec: components["schemas"]["ResourceSpec"];
             /** @description 该 Grant 最多可兑现次数；与后端的 `uses_consumed` 比较 */
             max_uses: number;
@@ -529,6 +529,15 @@ export interface components {
             max_concurrent: number;
         };
         Grant: {
+            /** @description Approved runtime for a single training job. valid_until limits dispatch. */
+            run_seconds?: number;
+            /**
+             * Format: date-time
+             * @description Deadline of the starting or running job holding this approval.
+             */
+            run_deadline?: string;
+            /** Format: date-time */
+            dispatched_at?: string;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -581,7 +590,7 @@ export interface components {
              * @description Optional persisted scope; omitted for old responses
              * @enum {string}
              */
-            gpu_scope?: "tier" | "tier_extra" | "type" | "untyped";
+            gpu_scope?: "tier" | "tier_extra" | "training" | "type" | "untyped";
             decision?: {
                 /** Format: uuid */
                 actor_id?: string;
@@ -604,10 +613,10 @@ export interface components {
              */
             gpu_tier?: "standard" | "premium";
             /**
-             * @description Optional; tier_extra requests extra cards above the base allowance
+             * @description A training request covers one full job. A tier_extra request adds cards for a fixed period.
              * @enum {string}
              */
-            gpu_scope?: "tier" | "tier_extra";
+            gpu_scope?: "tier" | "tier_extra" | "training";
             /** @description 等级请求省略此字段时，服务端按 1 张处理 */
             gpu_count?: number;
             /** @description Required for CPU and legacy typed GPU requests; omitted for gpu_tier */
@@ -616,6 +625,8 @@ export interface components {
             reason: string;
         };
         ApproveRequest: {
+            /** @description Required only for training. The dispatch window may span up to 24 hours. */
+            run_seconds?: number;
             /** @description Optional partial approval for a tier GPU request; defaults to requested count */
             gpu_count?: number;
             /** Format: date-time */
@@ -670,6 +681,11 @@ export interface components {
             updated_at?: string;
         };
         Me: {
+            /** @description Independent training allowance for students without direct workspace GPU access. */
+            training_allowance?: {
+                standard_cards: number;
+                max_minutes: number;
+            };
             subject: components["schemas"]["Subject"];
             usage: components["schemas"]["UsageView"];
             grants: components["schemas"]["Grant"][];

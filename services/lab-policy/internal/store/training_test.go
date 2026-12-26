@@ -344,6 +344,7 @@ func TestTrainingInputScope(t *testing.T) {
 
 func TestTrainingGrantBoundAndRevoked(t *testing.T) {
 	x := training(t)
+	x.sql(`UPDATE budgets SET gpu_standard=0 WHERE coder_user_id=$1`, x.owner)
 	admin := uuid.New()
 	_, err := x.st.EnsureSubject(x.ctx, admin, "training-admin", "")
 	x.check(err)
@@ -353,6 +354,10 @@ func TestTrainingGrantBoundAndRevoked(t *testing.T) {
 	_, _, err = x.st.ApproveRequest(x.ctx, store.ApproveInput{RequestID: req.ID, ActorID: admin, ValidFrom: x.now, ValidUntil: x.now.Add(time.Hour), Reason: "ok", Now: x.now})
 	x.check(err)
 	x.sql(`UPDATE grants SET valid_until=$2 WHERE subject_id=$1`, x.owner, x.now.Add(time.Minute*5))
+	if _, err := x.st.SubmitTraining(x.ctx, x.owner, uuid.New(), x.spec, x.now); err == nil {
+		t.Fatal("accepted a job beyond the fixed authorization deadline")
+	}
+	x.spec.Minutes = 5
 	x.queue()
 	p := x.poll("starting")
 	if p.GrantID == nil || p.PhaseSeconds != 300 {

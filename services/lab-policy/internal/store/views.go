@@ -151,6 +151,9 @@ func (s *PG) Snapshot(ctx context.Context, id uuid.UUID) (*model.PolicySnapshot,
 		}
 	}
 	for _, g := range active {
+		if g.GPUScope == model.TrainingGrant {
+			continue
+		}
 		found := false
 		for _, p := range allowed {
 			if p == g.Pool {
@@ -620,6 +623,7 @@ func (s *PG) ListGrants(ctx context.Context, f GrantFilter) ([]model.Grant, stri
 		}
 		at := add(f.At)
 		where = append(where, "(CASE WHEN revoked_at IS NOT NULL THEN 'REVOKED' "+
+			"WHEN "+runDeadline+" IS NOT NULL THEN 'IN_USE' "+
 			"WHEN valid_from > "+at+" THEN 'SCHEDULED' WHEN valid_until <= "+at+" THEN 'EXPIRED' "+
 			"WHEN uses_consumed >= max_uses THEN 'EXHAUSTED' ELSE 'ACTIVE' END) = ANY("+add(states)+"::text[])")
 	}
@@ -630,10 +634,7 @@ func (s *PG) ListGrants(ctx context.Context, f GrantFilter) ([]model.Grant, stri
 		}
 		where = append(where, fmt.Sprintf("(created_at, id) < (%s, %s)", add(t), add(id)))
 	}
-	sql := `SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
-		max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed, workspace_id,
-		valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at, gpu_scope
-		FROM grants WHERE ` + joinAnd(where) + ` ORDER BY created_at DESC, id DESC LIMIT ` + add(limit+1)
+	sql := `SELECT ` + grantColumns + ` FROM grants WHERE ` + joinAnd(where) + ` ORDER BY created_at DESC, id DESC LIMIT ` + add(limit+1)
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, "", err

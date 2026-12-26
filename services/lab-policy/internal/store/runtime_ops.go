@@ -123,7 +123,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		       h.initialized, COALESCE(bs.enabled,false), COALESCE(bs.frequency,'manual'), h.backend_kind, h.storage_class, h.csi_driver, COALESCE((SELECT t.quota_bytes FROM storage_tasks t WHERE t.coder_user_id=h.coder_user_id
 			   AND t.status IN ('PENDING','LEASED') ORDER BY t.created_at DESC LIMIT 1), h.requested_bytes), h.namespace, h.claim,
 		       COALESCE(ns.ready, false), EXISTS (SELECT FROM student_enrollments se WHERE se.owner_id=s.coder_user_id),
-               EXISTS (SELECT FROM active_student_training t WHERE t.owner_id=s.coder_user_id),
+               t.owner_id IS NOT NULL, COALESCE(t.mode,''),
                CASE WHEN p.owner_id IS NULL OR e.storage_id IS NULL THEN ''
                     WHEN e.phase<>'ready' OR p.observed->>'exchange' IS DISTINCT FROM 'true' THEN 'none'
                     WHEN p.observed->>'projects'='true' THEN 'projects' ELSE 'exchange' END,
@@ -135,6 +135,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		LEFT JOIN namespace_status ns USING (coder_user_id)
 		LEFT JOIN exchange_bindings e ON e.coder_user_id = s.coder_user_id
         LEFT JOIN student_services p ON p.owner_id=s.coder_user_id
+        LEFT JOIN student_training_permissions t ON t.owner_id=s.coder_user_id
 		LEFT JOIN home_backup_settings bs ON bs.owner_id = h.coder_user_id
 		ORDER BY s.created_at`)
 	if err != nil {
@@ -150,7 +151,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		var homeUID, homeGID, homeProject *int
 		var homeRegistered *time.Time
 		var homeInitialized, backupEnabled bool
-		var backupFrequency string
+		var backupFrequency, trainingMode string
 		var backendKind, storageClass, csiDriver, homeNamespace, homeClaim string
 		var requestedBytes *int64
 		var exStorageID, exClaim, exPhase, exPVC, exHandle *string
@@ -163,7 +164,7 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			&homeStatus, &homeLimit, &homeUsed, &enforce, &volume,
 			&homeUID, &homeGID, &homeProject, &homeRegistered,
 			&homeInitialized, &backupEnabled, &backupFrequency, &backendKind, &storageClass, &csiDriver, &requestedBytes, &homeNamespace, &homeClaim,
-			&u.NamespaceReady, &u.ManagedStudent, &u.ManagedTraining, &u.CloudMode, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
+			&u.NamespaceReady, &u.ManagedStudent, &u.ManagedTraining, &trainingMode, &u.CloudMode, &exStorageID, &exClaim, &exPosix, &exCapacity, &exGen, &exPhase, &exPVC, &exHandle, &exRev, &exActive); err != nil {
 			return nil, err
 		}
 		u.Quota = QuotaProjection{
@@ -209,10 +210,23 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 		if err != nil {
 			return nil, err
 		}
+		holds, err := s.GrantLiveCards(ctx, u.UserID)
+		if err != nil {
+			return nil, err
+		}
+		var jobStandard, jobPremium int64
+		if allowance := model.JobAllowance(trainingMode); allowance != nil {
+			jobStandard = int64(allowance.StandardCards)
+		}
+		now := time.Now().UTC()
 		for _, g := range grants {
-			var current bool
-			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM live_card_holds WHERE subject_id=$1 AND grant_id=$2)`, u.UserID, g.ID).Scan(&current); err != nil {
-				return nil, err
+			_, current := holds[g.ID]
+			if g.GPUScope == model.TrainingGrant {
+				if current || g.StateAt(now) == model.GrantActive {
+					jobStandard = max(jobStandard, int64(g.MaxSpec.GPUStandard))
+					jobPremium = max(jobPremium, int64(g.MaxSpec.GPUPremium))
+				}
+				continue
 			}
 			if g.GPUScope == "tier" {
 				// R40 total tier grants do not raise the account quota.
@@ -221,14 +235,14 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 			if g.GPUScope == "tier_extra" {
 				// Extra cards add only GPU headroom while the lease is active.
 				// Expired grants leave running usage visible but add no new capacity.
-				if g.StateAt(time.Now().UTC()) == model.GrantActive {
+				if g.StateAt(now) == model.GrantActive {
 					u.Quota.GPUStandard += int64(g.MaxSpec.GPUStandard)
 					u.Quota.GPUPremium += int64(g.MaxSpec.GPUPremium)
 					u.Quota.GPUTotal += int64(g.MaxSpec.GPUStandard + g.MaxSpec.GPUPremium)
 				}
 				continue
 			}
-			if g.StateAt(time.Now().UTC()) == model.GrantActive || (current && grantTimeValid(g, time.Now().UTC())) {
+			if g.StateAt(now) == model.GrantActive || (current && grantTimeValid(g, now)) {
 				u.Quota.CPUMillicores += g.MaxSpec.CPUMillicores
 				u.Quota.MemoryBytes += g.MaxSpec.MemoryBytes
 				u.Quota.GPUStandard += int64(g.MaxSpec.GPUStandard)
@@ -237,6 +251,11 @@ func (s *PG) DesiredStateSnapshot(ctx context.Context) (*DesiredState, error) {
 				u.Quota.ScratchBytes += g.MaxSpec.ScratchBytes
 			}
 		}
+		// Kubernetes enforces the combined ceiling. Admission separately checks
+		// the purpose of each grant; a training grant never raises workspace access.
+		u.Quota.GPUStandard = max(u.Quota.GPUStandard, jobStandard)
+		u.Quota.GPUPremium = max(u.Quota.GPUPremium, jobPremium)
+		u.Quota.GPUTotal = u.Quota.GPUStandard + u.Quota.GPUPremium
 		ws, err := s.runtimeWorkspaceViews(ctx, u.UserID)
 		if err != nil {
 			return nil, err

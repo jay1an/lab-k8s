@@ -259,7 +259,7 @@ describe('GPU task screens', () => {
   it('shows a direct request for members without an allowance', async () => {
     state.api.getMe.mockResolvedValue({ ...meBasic, grants: [], csrf_token:'qa' })
     render(<App />)
-    expect(await screen.findByRole('link',{ name:'申请 GPU' })).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&hours=2')
+    expect(await screen.findByRole('link',{ name:'申请 GPU' })).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&minutes=60')
     expect(state.api.submitTraining).not.toHaveBeenCalled()
   })
   it('prefills the review form from a terminal link and submits only on click', async () => {
@@ -335,11 +335,12 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
   const qty={...me.usage.limits,gpu_standard:0}
   const allowance={
     subject_id:me.subject.coder_user_id,valid_from:new Date(Date.now()-60_000).toISOString(),
-    valid_until:new Date(Date.now()+3600_000).toISOString(),id:'g1',state:'ACTIVE',uses_consumed:0,
+    valid_until:new Date(Date.now()+7200_000).toISOString(),id:'g1',state:'ACTIVE',uses_consumed:0,
     spec:{pool:'gpu-standard',gpu_scope:'tier_extra',max_uses:5,max_concurrent:1,
       max_spec:{gpu_standard:1,gpu_premium:0,cpu_millicores:2000,memory_bytes:4*2**30,gpu_type_id:'tesla-t4-16gb'}},
   }
   it.each([
+    {valid_until:new Date(Date.now()+3599_000).toISOString()},
     {workspace_id:task}, {subject_id:'someone-else'}, {valid_from:allowance.valid_until}, {valid_until:allowance.valid_from},
     {revoked_at:allowance.valid_from}, {uses_consumed:5},
     {spec:{...allowance.spec,gpu_scope:'tier'}},
@@ -364,6 +365,16 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     render(<App/>)
     await screen.findByText(/训练结束或达到时限/)
     expect(screen.queryByText(/临时授权至/)).not.toBeInTheDocument()
+  })
+  it('单卡训练不占工作区授权，超过八小时按完整时长申请', async()=>{
+    state.api.getMe.mockResolvedValue({...me,usage:{...me.usage,limits:qty,usage:{...me.usage.usage,gpu_standard:0}},
+      training_allowance:{standard_cards:1,max_minutes:480},grants:[allowance]})
+    render(<App/>)
+    const duration = await screen.findByLabelText('最长运行时间（分钟）')
+    fireEvent.change(duration,{target:{value:'480'}})
+    expect(screen.queryByRole('link',{name:'申请 GPU'})).toBeNull()
+    fireEvent.change(duration,{target:{value:'481'}})
+    expect(screen.getByRole('link',{name:'申请 GPU'})).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&minutes=481')
   })
   it.each(['tier_extra','type'])('allows the applicable %s grant and shows its expiry',async scope=>{
     state.api.getMe.mockResolvedValue({...me,usage:{...me.usage,limits:qty},grants:[

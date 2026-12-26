@@ -9,8 +9,27 @@ import (
 	"unicode/utf8"
 )
 
+const TrainingGrant = "training"
+
 const TrainingGPU = "tesla-t4-16gb"
 const TrainingExchange = "exchange"
+
+// Nil preserves the shared workspace budget for existing accounts.
+type TrainingAllowance struct {
+	StandardCards int `json:"standard_cards"`
+	MaxMinutes    int `json:"max_minutes"`
+}
+
+func JobAllowance(mode string) *TrainingAllowance {
+	switch mode {
+	case "single":
+		return &TrainingAllowance{StandardCards: 1, MaxMinutes: 480}
+	case "approval":
+		return &TrainingAllowance{}
+	default:
+		return nil
+	}
+}
 
 type TrainingSpec struct {
 	// An omitted source keeps the original Home-relative API.

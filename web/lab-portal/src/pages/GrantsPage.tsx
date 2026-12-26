@@ -22,7 +22,7 @@ export function GrantsPage() {
         {workspace && <Link to={'/workspaces?selected=' + workspace}>查看工作区</Link>}
         {me && training.enabled && !training.error && canUseTrainingGrant(me,item) &&
           <Link className="btn btn-small btn-primary" to="/training/new">新建 GPU 任务</Link>}
-        {grantActive(item) && !workspace && item.remaining_cards !== 0 && <Link className="btn btn-small btn-secondary"
+        {grantActive(item) && item.spec.gpu_scope !== "training" && !workspace && item.remaining_cards !== 0 && <Link className="btn btn-small btn-secondary"
           {...(setup?.fields.pool === item.spec.pool ? setup.link : { to: '/workspaces/new?pool=' + item.spec.pool })}>
           {setup?.fields.pool === item.spec.pool ? '继续创建工作区' : '创建工作区'}<ArrowUpRight /></Link>}
     </GrantActivity>

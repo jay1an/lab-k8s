@@ -61,10 +61,11 @@ describe('单卡任务授权', () => {
     fireEvent.change(screen.getByLabelText('运行命令'),{target:{value:'python private.py'}})
     fireEvent.change(screen.getByLabelText('最长运行时间（分钟）'),{target:{value:'125'}})
     const request = screen.getByRole('link',{name:'申请 GPU'})
-    expect(request).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&hours=4')
+    expect(request).toHaveAttribute('href','/lab/requests/new?pool=gpu-standard&for=training&minutes=125')
     expect(request).toHaveAttribute('target','_blank')
     expect(request).toHaveAttribute('rel','noopener noreferrer')
-    state.api.getMe.mockResolvedValue({...me,grants:[grant]})
+    const approvedRun = {...grant, run_seconds:7500, spec:{...grant.spec, gpu_scope:'training', max_uses:1}}
+    state.api.getMe.mockResolvedValue({...me,grants:[approvedRun]})
     fireEvent.focus(window)
     expect(await screen.findByRole('button',{name:'提交任务'})).toBeEnabled()
     expect(screen.getByLabelText('项目目录')).toHaveValue('labs/private')
@@ -72,7 +73,7 @@ describe('单卡任务授权', () => {
   })
   it('固定标准单卡，使用原审批接口并允许改时长', async () => {
     visit(trainingRequest(150)+'&gpu_count=8')
-    expect(await screen.findByLabelText('授权时长（小时）')).toHaveValue(4)
+    expect(await screen.findByLabelText('运行时长（分钟）')).toHaveValue(150)
     expect(screen.queryByLabelText('整卡数量')).toBeNull()
     expect(screen.queryByLabelText('工作区类型')).toBeNull()
     fireEvent.click(screen.getByRole('button',{name:'2 小时'}))
@@ -83,7 +84,7 @@ describe('单卡任务授权', () => {
     expect(await screen.findByRole('link',{name:/查看申请/})).toHaveAttribute('href','/lab/requests/r1')
     expect(state.api.createRequest).toHaveBeenCalledTimes(1)
     expect(state.api.createRequest).toHaveBeenCalledWith({pool,duration_seconds:7200,reason:'图像分类',
-      gpu_tier:'standard',gpu_scope:'tier_extra',gpu_count:1},expect.any(String))
+      gpu_tier:'standard',gpu_scope:'training',gpu_count:1},expect.any(String))
   })
   it('已有待审批申请就直接看进度，不能再提交', async () => {
     state.api.listMyRequests.mockResolvedValue({items:[pending]})
@@ -104,7 +105,7 @@ describe('单卡任务授权', () => {
   it('有基础卡时，旧的任务申请链接直接指向训练表单', async () => {
     state.api.getMe.mockResolvedValue({...me,usage:{...me.usage,limits:{...me.usage.limits,gpu_standard:1}}})
     visit()
-    await screen.findByText('已有标准 GPU 额度')
+    await screen.findByText('已有匹配的训练额度')
     expect(screen.getByRole('link',task)).toHaveAttribute('href','/lab/training/new')
     expect(state.api.listMyRequests).not.toHaveBeenCalled()
   })

@@ -300,13 +300,31 @@ func (s *PG) ListPools(ctx context.Context) ([]model.Pool, error) {
 	return out, rows.Err()
 }
 
+// At most one live training run can hold an approval. Read the actual job
+// deadline rather than deriving a running state from the start window.
+const runDeadline = `(SELECT job.deadline FROM training_jobs job
+    WHERE job.grant_id=grants.id AND job.owner_id=grants.subject_id AND job.phase='train'
+      AND job.status IN ('starting','running') AND grants.gpu_scope='training')`
+
+const grantColumns = `id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
+    max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed,
+    workspace_id, valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at,
+    gpu_scope, run_seconds, dispatched_at, ` + runDeadline
+
+func scanGrant(row pgx.Row) (model.Grant, error) {
+	var g model.Grant
+	err := row.Scan(&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores,
+		&g.MaxSpec.MemoryBytes, &g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes,
+		&g.MaxUses, &g.MaxConcurrent, &g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil,
+		&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt, &g.GPUScope, &g.RunSeconds, &g.DispatchedAt, &g.RunDeadline)
+	g.GPUTier = model.GPUTierForPool(g.Pool)
+	return g, err
+}
+
 // GrantsForSubject returns every grant for a subject, newest first.
 func (s *PG) GrantsForSubject(ctx context.Context, id uuid.UUID) ([]model.Grant, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard, max_gpu_premium, gpu_type_id, max_scratch,
-		       max_uses, max_concurrent, uses_consumed, workspace_id, valid_from, valid_until, revoked_at,
-		       revoke_reason, created_by, created_at, gpu_scope
-		FROM grants WHERE subject_id=$1 ORDER BY created_at DESC`, id)
+		SELECT `+grantColumns+` FROM grants WHERE subject_id=$1 ORDER BY created_at DESC`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -317,14 +335,10 @@ func (s *PG) GrantsForSubject(ctx context.Context, id uuid.UUID) ([]model.Grant,
 func scanGrants(rows pgx.Rows) ([]model.Grant, error) {
 	var out []model.Grant
 	for rows.Next() {
-		var g model.Grant
-		if err := rows.Scan(&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores,
-			&g.MaxSpec.MemoryBytes, &g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes,
-			&g.MaxUses, &g.MaxConcurrent, &g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil,
-			&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt, &g.GPUScope); err != nil {
+		g, err := scanGrant(rows)
+		if err != nil {
 			return nil, err
 		}
-		g.GPUTier = model.GPUTierForPool(g.Pool)
 		out = append(out, g)
 	}
 	return out, rows.Err()
@@ -332,8 +346,8 @@ func scanGrants(rows pgx.Rows) ([]model.Grant, error) {
 
 // GrantLiveCards returns live GPU cards per grant for one subject.
 func (s *PG) GrantLiveCards(ctx context.Context, id uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM reservations
-		WHERE subject_id=$1 AND grant_id IS NOT NULL AND state IN ('RESERVED','COMMITTED') GROUP BY grant_id`, id)
+	rows, err := s.pool.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM live_card_holds
+        WHERE subject_id=$1 AND grant_id IS NOT NULL GROUP BY grant_id`, id)
 	if err != nil {
 		return nil, err
 	}

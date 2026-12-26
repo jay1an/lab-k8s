@@ -10,7 +10,7 @@ import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const contractPath = resolve(root, '../../contracts/portal-public.v1.1.openapi.yaml')
+const contractPath = resolve(root, '../../contracts/portal-public.v1.3.openapi.yaml')
 const schemaPath = resolve(root, 'src/api/schema.d.ts')
 const hashPath = resolve(root, 'src/api/contract.sha256')
 

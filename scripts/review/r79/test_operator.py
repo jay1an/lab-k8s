@@ -83,6 +83,17 @@ class StudentOperator(unittest.TestCase):
         self.training.install.assert_called_once_with(job)
         self.disks.grant.assert_called_once_with(job, None, False)
 
+    def test_job_permissions_do_not_grant_workspace_cards(self):
+        for mode in ('single', 'approval'):
+            self.training.reset_mock()
+            job = self.run_task(settings=dict(gpus=0, training=mode, exchange=False, projects=False))
+            self.training.install.assert_called_once_with(job)
+            self.disks.grant.assert_not_called()
+            self.assertEqual(job.stage, 'ready')
+        for cards, mode in ((1, 'single'), (0, 'unknown'), (False, 'approval')):
+            with self.assertRaises(control.Guard):
+                self.run_task(settings=dict(gpus=cards, training=mode, exchange=False, projects=False))
+
     def test_full_service(self):
         job = self.run_task()
         self.training.install.assert_called_once_with(job)

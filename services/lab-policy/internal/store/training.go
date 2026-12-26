@@ -125,6 +125,7 @@ func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.Trai
 }
 
 type trainingEnv struct {
+	allowance   *model.TrainingAllowance
 	subject     model.Subject
 	home        *model.Home
 	account     *engine.Account
@@ -161,9 +162,13 @@ func trainingOwner(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*trainingEn
 	if env.cards, err = loadGrantLiveCardsTx(ctx, tx, owner); err != nil {
 		return nil, err
 	}
-	err = tx.QueryRow(ctx, `SELECT initialized AND NOT EXISTS(SELECT 1 FROM home_migrations WHERE owner_id=$1 AND state='COPYING')
+	var mode string
+	err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT mode FROM student_training_permissions WHERE owner_id=$1),''), initialized AND NOT EXISTS(SELECT 1 FROM home_migrations WHERE owner_id=$1 AND state='COPYING')
   AND NOT EXISTS(SELECT 1 FROM exchange_bindings WHERE coder_user_id=$1 AND NOT identity_active)
-  FROM homes WHERE coder_user_id=$1`, owner).Scan(&env.ready)
+  FROM homes WHERE coder_user_id=$1`, owner).Scan(&mode, &env.ready)
+	if env.allowance = model.JobAllowance(mode); env.allowance != nil {
+		env.account.Limits.GPUStandard = &env.allowance.StandardCards
+	}
 	return &env, err
 }
 

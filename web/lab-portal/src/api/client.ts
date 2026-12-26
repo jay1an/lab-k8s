@@ -1,6 +1,6 @@
 import type { StorageAccess } from './types'
 // Typed adapter for the frozen public contract
-// (contracts/portal-public.v1.1.openapi.yaml). It never reads or stores the
+// (contracts/portal-public.v1.3.openapi.yaml). It never reads or stores the
 // Coder session cookie: the browser sends it, the server validates it, and the
 // Lab CSRF token returned by GET /me is kept in memory only.
 import type {

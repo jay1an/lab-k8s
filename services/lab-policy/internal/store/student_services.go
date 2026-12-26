@@ -17,22 +17,35 @@ import (
 // systems. Advisor keys identify the directory subject, never a reusable name.
 type StudentOptions struct {
 	GPUs     int      `json:"gpus"`
+	Training string   `json:"training,omitempty"`
 	Exchange bool     `json:"exchange"`
 	Projects bool     `json:"projects"`
 	Advisors []string `json:"advisors,omitempty"`
 }
 
 func (o StudentOptions) Equal(other StudentOptions) bool {
-	return o.GPUs == other.GPUs && o.Exchange == other.Exchange && o.Projects == other.Projects && slices.Equal(o.Advisors, other.Advisors)
+	return o.GPUs == other.GPUs && o.Training == other.Training && o.Exchange == other.Exchange && o.Projects == other.Projects && slices.Equal(o.Advisors, other.Advisors)
 }
-func (o StudentOptions) NeedsDisk() bool { return o.GPUs > 0 || o.Exchange || o.Projects }
-func (o StudentOptions) Empty() bool     { return o.Equal(StudentOptions{}) }
+
+// An omitted mode keeps R79 semantics. Training-only access never changes a
+// workspace budget. Managed students with shared GPUs use the same base in both.
+func (o StudentOptions) HasTraining() bool { return o.GPUs > 0 || o.Training != "" }
+func (o StudentOptions) NeedsDisk() bool   { return o.HasTraining() || o.Exchange || o.Projects }
+
+func (o StudentOptions) reducesGPU(previous StudentOptions) bool {
+	return o.GPUs < previous.GPUs || (previous.HasTraining() && !o.HasTraining()) ||
+		(previous.Training == "single" && o.GPUs == 0 && o.Training != "single")
+}
+func (o StudentOptions) Empty() bool { return o.Equal(StudentOptions{}) }
 
 var ErrStudentOptions = errors.New("invalid student options")
 
 var advisorKey = regexp.MustCompile("^[a-f0-9]{64}$")
 
 func (opt StudentOptions) Validate() error {
+	if opt.Training != "" && (opt.GPUs != 0 || (opt.Training != "single" && opt.Training != "approval")) {
+		return ErrStudentOptions
+	}
 	if opt.GPUs < 0 || opt.GPUs > 2 || opt.Projects && !opt.Exchange || len(opt.Advisors) > 8 {
 		return ErrStudentOptions
 	}
@@ -310,10 +323,15 @@ func (s *PG) EditServices(ctx context.Context, id, actor uuid.UUID, version int6
 		if settings.NeedsDisk() && !p.Compute {
 			return studentConflict("student_needs_disk")
 		}
-		if p.Busy && (((p.Settings.Exchange || p.Observed.Exchange) && !settings.Exchange) || settings.GPUs < p.Settings.GPUs) {
+		if p.Busy && (((p.Settings.Exchange || p.Observed.Exchange) && !settings.Exchange) || settings.reducesGPU(p.Settings)) {
 			return studentConflict("student_busy")
 		}
-		if owner != nil && settings.GPUs != p.Settings.GPUs {
+		if owner != nil && p.Settings.HasTraining() && !settings.HasTraining() {
+			if err = withdrawTrainingApprovals(ctx, tx, *owner, actor); err != nil {
+				return err
+			}
+		}
+		if owner != nil && (settings.GPUs != p.Settings.GPUs || settings.Training != p.Settings.Training) {
 			if err = applyGPU(ctx, tx, *owner, settings.GPUs); err != nil {
 				return err
 			}

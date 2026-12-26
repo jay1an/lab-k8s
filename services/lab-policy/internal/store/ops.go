@@ -29,7 +29,11 @@ type CreateRequestInput struct {
 // CreateRequest stores a PENDING application. A duplicate pending application
 // for the same subject and pool returns the existing row with created=false.
 func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.AccessRequest, bool, error) {
-	if in.GPUScope == "tier" || in.GPUScope == "tier_extra" {
+	if in.GPUScope == model.TrainingGrant {
+		if err := validateTrainingRequest(in); err != nil {
+			return nil, false, err
+		}
+	} else if in.GPUScope == "tier" || in.GPUScope == "tier_extra" {
 		if in.Spec.GPUStandard+in.Spec.GPUPremium < 1 || in.Spec.GPUStandard+in.Spec.GPUPremium > 16 || in.Spec.GPUTypeID != "" ||
 			in.Spec.CPUMillicores < 0 || in.Spec.MemoryBytes < 0 || in.Spec.ScratchBytes != 0 {
 			return nil, false, model.NewError(model.CodeValidationFailed, "tier request must authorize exactly one GPU without a fixed CPU/RAM spec")
@@ -45,6 +49,15 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 		return nil, false, err
 	}
 	defer tx.Rollback(ctx)
+
+	var status model.AccountStatus
+	err = tx.QueryRow(ctx, `SELECT status FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, in.SubjectID).Scan(&status)
+	if err != nil {
+		return nil, false, err
+	}
+	if err = checkRequestAccess(ctx, tx, in.SubjectID, status, in.GPUScope); err != nil {
+		return nil, false, err
+	}
 
 	var existing uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT id FROM access_requests WHERE subject_id=$1 AND pool_id=$2 AND status='PENDING'`,
@@ -65,15 +78,6 @@ func (s *PG) CreateRequest(ctx context.Context, in CreateRequestInput) (*model.A
 		id, in.SubjectID, in.Pool, in.Spec.CPUMillicores, in.Spec.MemoryBytes, in.Spec.GPUStandard,
 		in.Spec.GPUPremium, in.Spec.GPUTypeID, in.Spec.ScratchBytes, in.DurationSeconds, in.Reason, in.WorkspaceID, in.Now, in.GPUScope)
 	if err != nil {
-		// Lost a race with another insert; return the winner.
-		if isUniqueViolation(err) {
-			var winner uuid.UUID
-			if e2 := tx.QueryRow(ctx, `SELECT id FROM access_requests WHERE subject_id=$1 AND pool_id=$2 AND status='PENDING'`,
-				in.SubjectID, in.Pool).Scan(&winner); e2 == nil {
-				r, e3 := getRequestTx(ctx, tx, winner)
-				return r, false, e3
-			}
-		}
 		return nil, false, err
 	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
@@ -107,8 +111,37 @@ func scanRequest(row pgx.Row) (*model.AccessRequest, error) {
 	return &r, err
 }
 
+// Quota changes, dispatch and graduation all take the owner lock first.
+// Lock the application in a separate statement so a late cancellation cannot
+// overwrite an approval, including when the second writer waited on the owner.
+func lockRequest(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Subject, *model.AccessRequest, error) {
+	subject, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects
+        WHERE coder_user_id=(SELECT subject_id FROM access_requests WHERE id=$1) FOR UPDATE`, id))
+	if err != nil {
+		return nil, nil, err
+	}
+	r, err := getRequestTx(ctx, tx, id)
+	return subject, r, err
+}
+
+func checkRequestAccess(ctx context.Context, tx pgx.Tx, owner uuid.UUID, status model.AccountStatus, scope string) error {
+	if status != model.AccountActive {
+		return model.NewError(model.CodeAccessDenied, "inactive account")
+	}
+	var blocked bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM student_services WHERE owner_id=$1 AND
+       (retirement<>'' OR ($2='training' AND NOT EXISTS(SELECT FROM active_student_training WHERE owner_id=$1))))`, owner, scope).Scan(&blocked)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return studentConflict("student_changed")
+	}
+	return nil
+}
+
 func getRequestTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.AccessRequest, error) {
-	return scanRequest(tx.QueryRow(ctx, `SELECT `+requestCols+` FROM access_requests WHERE id=$1`, id))
+	return scanRequest(tx.QueryRow(ctx, `SELECT `+requestCols+` FROM access_requests WHERE id=$1 FOR UPDATE`, id))
 }
 
 // GetRequest loads one application.
@@ -184,7 +217,7 @@ func (s *PG) CancelRequest(ctx context.Context, id, subject uuid.UUID, reason st
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	r, err := getRequestTx(ctx, tx, id)
+	_, r, err := lockRequest(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +254,7 @@ type GPULimitChange struct {
 }
 
 type ApproveInput struct {
+	RunSeconds     int
 	RequestID      uuid.UUID
 	GPUCount       int
 	ActorID        uuid.UUID
@@ -243,7 +277,7 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	}
 	defer tx.Rollback(ctx)
 
-	r, err := getRequestTx(ctx, tx, in.RequestID)
+	subject, r, err := lockRequest(ctx, tx, in.RequestID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -255,9 +289,7 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		return nil, nil, model.NewError(model.CodeAccessDenied, "administrators cannot approve their own request").
 			WithDetail("reason", "self_approval")
 	}
-	var subject model.Subject
-	if err := tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, r.SubjectID).
-		Scan(&subject.CoderUserID, &subject.Username, &subject.DisplayName, &subject.Tier, &subject.IsAdmin, &subject.Status); err != nil {
+	if err := checkRequestAccess(ctx, tx, r.SubjectID, subject.Status, r.GPUScope); err != nil {
 		return nil, nil, err
 	}
 	required := in.GPUCount
@@ -265,6 +297,13 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		required = r.Spec.GPUStandard + r.Spec.GPUPremium
 	}
 	gpuRequest := r.Spec.GPUStandard+r.Spec.GPUPremium > 0 || r.Pool == model.PoolGPUStandard || r.Pool == model.PoolGPUPremium
+	if r.GPUScope == model.TrainingGrant {
+		if err := validateTrainingApproval(in, r, *subject); err != nil {
+			return nil, nil, err
+		}
+	} else if in.RunSeconds != 0 {
+		return nil, nil, model.NewError(model.CodeValidationFailed, "only a training approval has a run budget")
+	}
 	tierRequest := r.GPUScope == "tier"
 	needsLimit := tierRequest || in.GPULimitChange != nil
 	var currentLimit int
@@ -374,10 +413,10 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 	if count == 0 {
 		count = r.Spec.GPUStandard + r.Spec.GPUPremium
 	}
-	if count < 0 || count > r.Spec.GPUStandard+r.Spec.GPUPremium || (r.GPUScope == "tier" || r.GPUScope == "tier_extra") && count < 1 {
+	if count < 0 || count > r.Spec.GPUStandard+r.Spec.GPUPremium || (r.GPUScope == "tier" || r.GPUScope == "tier_extra" || r.GPUScope == model.TrainingGrant) && count < 1 {
 		return nil, nil, model.NewError(model.CodeValidationFailed, "approved gpu_count must be between 1 and the requested count")
 	}
-	if r.GPUScope == "tier" || r.GPUScope == "tier_extra" {
+	if r.GPUScope == "tier" || r.GPUScope == "tier_extra" || r.GPUScope == model.TrainingGrant {
 		grantSpec.GPUStandard, grantSpec.GPUPremium = 0, 0
 		if r.Pool == model.PoolGPUPremium {
 			grantSpec.GPUPremium = count
@@ -397,16 +436,18 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		ValidFrom: in.ValidFrom, ValidUntil: in.ValidUntil, CreatedBy: in.ActorID, CreatedAt: in.Now,
 	}
 	// Reuse the requested duration when the caller did not narrow the window.
-	if in.ValidUntil.Sub(in.ValidFrom) > time.Duration(r.DurationSeconds)*time.Second {
+	if r.GPUScope == model.TrainingGrant {
+		g.RunSeconds = in.RunSeconds
+	} else if in.ValidUntil.Sub(in.ValidFrom) > time.Duration(r.DurationSeconds)*time.Second {
 		g.ValidUntil = in.ValidFrom.Add(time.Duration(r.DurationSeconds) * time.Second)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO grants (id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
-			max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, workspace_id, valid_from, valid_until, created_by, created_at, gpu_scope)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+			max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, workspace_id, valid_from, valid_until, created_by, created_at, gpu_scope, run_seconds)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		g.ID, g.SubjectID, g.RequestID, g.Pool, g.MaxSpec.CPUMillicores, g.MaxSpec.MemoryBytes,
 		g.MaxSpec.GPUStandard, g.MaxSpec.GPUPremium, g.MaxSpec.GPUTypeID, g.MaxSpec.ScratchBytes, g.MaxUses, g.MaxConcurrent,
-		g.WorkspaceID, g.ValidFrom, g.ValidUntil, g.CreatedBy, g.CreatedAt, g.GPUScope); err != nil {
+		g.WorkspaceID, g.ValidFrom, g.ValidUntil, g.CreatedBy, g.CreatedAt, g.GPUScope, g.RunSeconds); err != nil {
 		return nil, nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE access_requests SET status='APPROVED', decision_actor=$2, decision_reason=$3,
@@ -433,7 +474,7 @@ func (s *PG) ApproveRequest(ctx context.Context, in ApproveInput) (*model.Access
 		Action: "request.approve", ActorID: in.ActorID, SubjectID: &r.SubjectID, ResourceType: "access_request",
 		ResourceID: r.ID.String(), Decision: "allow", Reason: in.Reason,
 		OldState: map[string]any{"status": "PENDING"},
-		NewState: map[string]any{"status": "APPROVED", "grant_id": g.ID, "valid_until": g.ValidUntil},
+		NewState: map[string]any{"status": "APPROVED", "grant_id": g.ID, "valid_until": g.ValidUntil, "scope": g.GPUScope, "run_seconds": g.RunSeconds},
 		GrantID:  &g.ID, OccurredAt: in.Now,
 	}); err != nil {
 		return nil, nil, err
@@ -458,7 +499,7 @@ func (s *PG) RejectRequest(ctx context.Context, id, actor uuid.UUID, reason stri
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	r, err := getRequestTx(ctx, tx, id)
+	_, r, err := lockRequest(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -491,15 +532,11 @@ func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var g model.Grant
-	err = tx.QueryRow(ctx, `SELECT id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
-		max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed, workspace_id, valid_from, valid_until,
-		revoked_at, revoke_reason, created_by, created_at, gpu_scope FROM grants WHERE id=$1 FOR UPDATE`, id).Scan(
-		&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores, &g.MaxSpec.MemoryBytes,
-		&g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes, &g.MaxUses, &g.MaxConcurrent,
-		&g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil, &g.RevokedAt, &g.RevokeReason,
-		&g.CreatedBy, &g.CreatedAt, &g.GPUScope)
-	g.GPUTier = model.GPUTierForPool(g.Pool)
+	if _, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects
+        WHERE coder_user_id=(SELECT subject_id FROM grants WHERE id=$1) FOR UPDATE`, id)); err != nil {
+		return nil, err
+	}
+	g, err := scanGrant(tx.QueryRow(ctx, `SELECT `+grantColumns+` FROM grants WHERE id=$1 FOR UPDATE`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -519,7 +556,7 @@ func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
 		Action: "grant.revoke", ActorID: actor, SubjectID: &g.SubjectID, ResourceType: "grant",
 		ResourceID: id.String(), Decision: "deny", Reason: reason,
-		OldState: map[string]any{"state": "ACTIVE"}, NewState: map[string]any{"state": "REVOKED"},
+		OldState: map[string]any{"state": g.StateAt(now)}, NewState: map[string]any{"state": "REVOKED"},
 		GrantID: &g.ID, OccurredAt: now,
 	}); err != nil {
 		return nil, err

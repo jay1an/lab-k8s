@@ -124,7 +124,7 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 	if in.Observed != nil {
 		o := in.Observed
 		if o.Projects && !o.Exchange || (!slices.Equal(o.Advisors, p.Settings.Advisors) && !slices.Equal(o.Advisors, p.Observed.Advisors)) ||
-			o.Training && (p.Owner == nil || p.Settings.GPUs == 0 && !p.Observed.Training) {
+			o.Training && (p.Owner == nil || !p.Settings.HasTraining() && !p.Observed.Training) {
 			return ErrConflict
 		}
 		p.Observed = *o
@@ -177,7 +177,7 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 		}
 		if in.Stage == "ready" {
 			if p.Observed.Exchange != p.Settings.Exchange || p.Observed.Projects != p.Settings.Projects ||
-				!slices.Equal(p.Observed.Advisors, p.Settings.Advisors) || p.Observed.Training != (p.Settings.GPUs > 0) ||
+				!slices.Equal(p.Observed.Advisors, p.Settings.Advisors) || p.Observed.Training != p.Settings.HasTraining() ||
 				p.Settings.NeedsDisk() && p.Owner == nil {
 				return ErrConflict
 			}

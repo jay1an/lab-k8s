@@ -121,7 +121,8 @@ function RequestDetail({ id }: { id: string }) {
         </header>
         {access ? <dl>
           <div><dt>当前状态</dt><dd><Pill tone={grantTone(access.state)}>{grantStateLabel(access.state)}</Pill></dd></div>
-          <div><dt>有效期</dt><dd>{formatGrantPeriod(access.valid_from, access.valid_until)}</dd></div>
+          <div><dt>{tier?.training ? '可开始时段' : '有效期'}</dt><dd>{formatGrantPeriod(access.valid_from, access.valid_until)}</dd></div>
+          {access.run_seconds && <div><dt>最长运行时间</dt><dd>{formatDuration(access.run_seconds)}</dd></div>}
           {access.state === 'REVOKED' && access.revoke_reason && <div><dt>撤销原因</dt><dd>{access.revoke_reason}</dd></div>}
         </dl> : <p className="muted">当前授权状态暂不可用</p>}
         {request.status === 'APPROVED' && training.enabled && !training.error && !state.loading &&

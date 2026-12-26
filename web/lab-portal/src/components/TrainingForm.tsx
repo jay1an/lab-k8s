@@ -14,7 +14,7 @@ import { useTrackJob, useTrainingProgress } from '../portal/TrainingProgress'
 import { displayProject, distributedCommand, draftFor, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
-import { extraTaskCards, poolFor, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
+import { poolFor, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
 import { hardwareSelection } from '../lib/trainingHardware'
 import { TrainingHardware } from './TrainingHardware'
 import { formatDateTime } from '../lib/format'
@@ -53,9 +53,8 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
   useVisiblePoll(list.reload, active ? 4000 : 30000, list.loading)
   if (!me) return null
   const username = me.subject.username
-  const { needsGrant, lowQuota, waiting, expires } = trainingCapacity(me,draft)
+  const { needsGrant, lowQuota, waiting, expires, startBy } = trainingCapacity(me,draft)
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
-  const extra = extraTaskCards(me, hardware.count, draft.gpu_tier)
   const closed = ['cpu', poolFor(draft.gpu_tier)].some(pool => !me.pools.find(p => p.id === pool)?.open)
   const unsupported = hardware.unavailable || (/^\s*torchrun(?:\s|$)/.test(draft.command)
     ? '请填写脚本和参数，在训练资源中选择张数和启动方式。' : '')
@@ -128,7 +127,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
           <Field label="内存（GiB）"><input type="number" min="2" max="32" required value={draft.memory_gib || ''} disabled={pending}
             onChange={e => update({ memory_gib: Number(e.target.value) })} /></Field>
         </div>
-        <Field label="最长运行时间（分钟）" hint={expires ? '临时授权至 ' + formatDateTime(expires) + '，到期会停止训练。' : '训练结束或达到时限后自动释放显卡。'}>
+        <Field label="最长运行时间（分钟）" hint={startBy ? '单次训练须在 ' + formatDateTime(startBy) + ' 前调度，排队不计时。' : expires ? '临时授权至 ' + formatDateTime(expires) : '训练结束或达到时限后自动释放显卡。'}>
           <input type="number" aria-label="最长运行时间（分钟）" value={draft.minutes || ''} min="1" max="1440"
             onChange={e => update({ minutes: Number(e.target.value) })} disabled={pending} required />
         </Field>
@@ -147,7 +146,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
         <div className="task-submit">
           {needsGrant && !active && !closed && !blocked && !unsupported ? <Link className="btn btn-primary" to={trainingRequest(draft.minutes, hardware.count, draft.gpu_tier)}
               target="_blank" rel="noopener noreferrer">
-              {hardware.count === 1 ? '申请 GPU' : '申请额外 ' + extra + ' 张 GPU'}<ArrowUpRight />
+              {hardware.count === 1 ? '申请 GPU' : '申请 ' + hardware.count + ' 张 GPU'}<ArrowUpRight />
             </Link>
             : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : '提交任务'}</button>}
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => {

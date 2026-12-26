@@ -65,7 +65,7 @@ interface DecisionProps {
 function Decision({ item, description, current, close, reload }: DecisionProps) {
   const { api, me } = usePortal()
   const tier = requestTierView(item)
-  const needsBudget = !!tier && !tier.extra
+  const needsBudget = !!tier && !tier.extra && !tier.training
   const [approve, setApprove] = useState(true)
   const [reason, setReason] = useState('')
   const [count, setCount] = useState(String(tier?.count ?? 1))
@@ -88,7 +88,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
   const cards = Number(count)
   const validCount = !tier || (Number.isInteger(cards) && cards >= 1 && cards <= tier.count)
   const increase = needsBudget && limit != null && validCount && cards > limit
-  const duration = item.duration_seconds
+  const duration = tier?.training ? 86400 : item.duration_seconds
   const invalidTime = window ? windowError(localMillis(window.start),localMillis(window.end),duration) : ''
   const canApprove = validCount && !invalidTime && (!needsBudget || (limit != null && (!increase || confirmed === limit)))
   const unavailable = !current || !me || item.subject_id === me.subject.coder_user_id
@@ -113,6 +113,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
         result = (await api.approveRequest(item.id,{
           valid_from:new Date(start).toISOString(), valid_until:new Date(end).toISOString(), reason:reason.trim(),
           ...(tier ? {gpu_count:cards} : {}),
+          ...(tier?.training ? { run_seconds:item.duration_seconds } : {}),
           ...(increase && limit != null && confirmed === limit
             ? {gpu_limit_change:{pool:item.pool as string, expected:limit, desired:cards}} : {}),
         },crypto.randomUUID())).request
@@ -156,7 +157,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
       {unavailable && <Alert tone="warning" title="暂时无法处理这条申请">请关闭窗口，重新查看待审批列表。</Alert>}
       {approve && <>
         <div className="decision-time">
-          <span>{window ? '北京时间' : '批准后立即生效'} · {formatDuration(duration)}{window ? '以内' : ''}</span>
+          <span>{tier?.training ? '可开始时段' : window ? '北京时间' : '批准后立即生效'} · {formatDuration(duration)}{window ? '以内' : ''}</span>
           <button type="button" className="btn btn-small btn-ghost" onClick={customWindow} disabled={busy}>
             {window ? '恢复默认时段' : '自定义时段'}
           </button>
@@ -166,7 +167,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
             <input type="datetime-local" step={1} value={window.start} disabled={busy}
               onChange={e => setWindow({...window,start:e.target.value})} />
           </Field>
-          <Field label={labels.validUntil} required>
+          <Field label={tier?.training ? '最晚开始时间' : labels.validUntil} required>
             <input type="datetime-local" step={1} value={window.end} disabled={busy}
               onChange={e => setWindow({...window,end:e.target.value})} />
           </Field>
@@ -183,6 +184,7 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
             无法核实账号上限
             <button type="button" className="btn btn-small btn-ghost" onClick={budget.reload}>重新读取</button>
           </div>}
+          {tier.training && <p>单次运行上限 {formatDuration(item.duration_seconds)}，等待显卡不计入运行时长。</p>}
           {validCount && (tier.extra || limit != null) && <div className="decision-limit">
             <p>{tier.extra ? `额外授权 ${cards} 张，基础额度不变` : `当前上限：${limit} 张 · 本次所需上限：${cards} 张`}
               {' · 授权到：'}{window ? invalidTime ? '待确认' : formatDateTime(new Date(localMillis(window.end)).toISOString()) : '批准后 ' + formatDuration(duration)}</p>
