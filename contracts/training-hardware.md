@@ -72,3 +72,12 @@
 6. 先部署能执行新旧组合的 Runtime，再部署 Policy。开启训练硬件功能时，Policy [登记缺少的型号](../services/lab-policy/internal/store/training_catalog.go)，容量从未知开始。已停用型号保持停用，型号定义冲突会阻止发布。[发布检查](../scripts/operations/training_catalog.py)从两个固定提交核对训练组合和门户返回的各项参数。使用 `labctl.py doctor` 复查每台机器的卡数、型号、节点标签、镜像缓存、驱动和采样，确认工作区和存储初始化镜像在全部候选机器可用。核对资源页、任务表单与真实小任务后开放。回退时先关闭新提交并等队列清空，按相反顺序操作。
 
 当前 T4 实测每机两张。单任务协议上限八张，实际受每个条目的 `max_cards`、同机资源和本人权限共同限制。更新训练清单不增加个人额度，不改变工作区模板。跨机训练还需要联合调度、组内通信和一致回收，现阶段只支持单机多卡。
+
+## 交互式工作区换卡或扩容
+
+[交互式模板清单](../services/lab-policy/internal/model/workspace_templates.json)供 Policy 和门户构建时读取。每项列出 Coder 模板名、资源池、整卡型号和卡数上限。独立训练的镜像组合、学生的授权额度分别管理。现网工作区和独立训练仍最多使用同机两张 T4。
+
+1. 加入同型号机器时，先核对[计算节点清单](../services/training-hardware/fleet.json)、采集、镜像和实际单机可分配量。型号和上限不变时，无需修改门户代码。允许手动选节点时，同步更新 Coder 模板的 `host` 选项，保留 `auto`。
+2. 给新型号使用独立模板名。检查 [Coder 参数](../services/lab-policy/internal/workspacecatalog/parameters.go)和[发布检查](../scripts/operations/workspace_catalog.py)。CPU 不可声明显卡型号，标准 GPU 必须有唯一型号，卡数不得超过单台已登记机器的能力。工作区协议允许声明 1 至 16 张卡，实际选择还受镜像上限、账号剩余额度和同机可用卡数限制。新模板的 `legacy_cards` 设为 0，避免旧记录自动获得多卡能力。
+3. 改动模板清单后，重新构建 Policy 和门户。先验证模板版本、环境选项与型号，再核对学生页面。已审核模板的参数不一致时停止提供相应选项。目录中的其他模板保留 Coder 创建入口。重启前核对已有的型号、数量和所选节点，失效时请使用 Coder 调整。新建工作区默认自动选机器。
+4. 执行 `python3 -IBu scripts/review/check.py --only ops policy portal --race --browser`。虚构的八卡配置覆盖[门户](../web/lab-portal/src/tests/workspace-hardware.test.ts)和[发布检查](../scripts/review/r71/test_workspace_catalog.py)，正式扩容仍需在目标机器验证。
