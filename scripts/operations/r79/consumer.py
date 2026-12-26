@@ -140,7 +140,7 @@ def tick(checksum):
 
 def approved_package(action, current, k):
     """Never derive a rollback package from the contents of the releases directory."""
-    from r71.versions import R79_INVENTORY, R79_OPERATOR, STATES, STUDENT_OPERATOR
+    from r71.versions import R79_INVENTORY, R79_OPERATOR, STATES, STUDENT_INVENTORY, STUDENT_OPERATOR
 
     previous = (R79_OPERATOR, R79_INVENTORY)
     if action == 'restore':
@@ -161,11 +161,13 @@ def approved_package(action, current, k):
             not current or current[0] != STUDENT_OPERATOR or current[1] == digest,
             'same revision with different inventory',
         )
+        require(digest == STUDENT_INVENTORY, 'package inventory differs from the approved build')
         return STUDENT_OPERATOR, digest
     require(
         action == 'verify' and current and current[0] == STUDENT_OPERATOR,
         'install approved queue release first',
     )
+    require(current[1] == STUDENT_INVENTORY, 'unexpected installed inventory')
     return current
 
 

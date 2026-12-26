@@ -45,6 +45,17 @@ class QueueDelivery(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'different inventory'):
                     consumer.approved_package('install', self.a, None)
 
+    def test_verify_requires_the_exact_frozen_package(self):
+        from r71 import versions
+
+        active = (versions.STUDENT_OPERATOR, versions.STUDENT_INVENTORY)
+        self.assertEqual(consumer.approved_package('verify', active, None), active)
+        with self.assertRaisesRegex(RuntimeError, 'inventory'):
+            consumer.approved_package('verify', (active[0], '0' * 64), None)
+        with patch.object(package, 'prepare', return_value='0' * 64):
+            with self.assertRaisesRegex(RuntimeError, 'inventory'):
+                consumer.approved_package('install', None, None)
+
     def test_aborts_on_duplicate_or_changed_entry(self):
         entry = consumer.entry(*self.a)
         cases = (
