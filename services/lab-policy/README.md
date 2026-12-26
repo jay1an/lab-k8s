@@ -9,6 +9,15 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 3. [规则计算](internal/engine/)和[事务存储](internal/store/)共同决定是否接受请求。修改额度要连同并发、重复请求、申请取消以及审计一起验证。
 4. Runtime 通过[内部接口](internal/httpapi/internal.go)取期望状态并回报实际结果。平台保留额度直到有足够证据表明工作负载已退出。门户上的请求成功与 Kubernetes 已完成操作是两个时间点。
 
+## 同一工作区为什么不会重复占卡
+
+[启动接口](internal/httpapi/workspace_admission.go)先向 Coder 核对当前账号、工作区、启动编号和模板参数，再进入[一次数据库事务](internal/store/workspace_admission.go)。外部请求不占着数据库锁。
+
+1. [预留额度](internal/store/admission.go)先锁定账号。同一次启动重试会重新核实账号和个人盘可用性。新启动按最新额度和[显卡库存](internal/store/gpu_inventory.go)分配。
+2. 选择个人镜像时，在同一事务中重新确认归属和可用性。[工作区登记](internal/store/workspace_registration.go)首次写入时保存硬件配置，重试从同一条记录返回，不重新分配显卡。
+3. 额度、库存、绑定和相应审计记录一起提交。数据库返回错误时禁止在请求层另外退还额度，同一启动可能已被另一条请求成功处理。后续启停由[运行证据](internal/store/evidence.go)确认。
+4. 调整这条路径应同时运行[并发登记](internal/store/binding_replay_test.go)与[写入失败和重试](internal/store/workspace_admission_test.go)测试。只预留、不登记的中间状态只能通过测试辅助函数构造。
+
 ## 常改路径
 
 | 问题 | 入口和状态变化 |

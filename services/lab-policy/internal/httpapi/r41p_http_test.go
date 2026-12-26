@@ -29,7 +29,7 @@ func TestR41PStoppedBuildShowsReleasedLease(t *testing.T) {
 	if _, err := e.st.Pool().Exec(ctx, `INSERT INTO reservations
 		(id,subject_id,workspace_id,pool_id,cpu_millicores,memory_bytes,gpu_standard,gpu_premium,scratch_bytes,
 		 state,build_intent_id,build_id,spec_revision,extra_gpu_cards,created_at,expires_at,released_at)
-		VALUES ($1,$2,$3,'gpu-standard',1000,1073741824,2,0,0,'RELEASED',$4,$5,1,1,now(),now()+interval '1 hour',now())`,
+		VALUES ($1,$2,$3,'gpu-standard',1000,1073741824,2,0,0,'COMMITTED',$4,$5,1,1,now(),now()+interval '1 hour',NULL)`,
 		resID, owner, ws, uuid.New(), startBuild); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +37,9 @@ func TestR41PStoppedBuildShowsReleasedLease(t *testing.T) {
 		TemplateID: uuid.New(), TemplateVersionID: tv, Namespace: model.NamespaceFor(owner), Pool: model.PoolGPUStandard,
 		Spec: model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 2}, ReservationID: resID,
 		BuildID: &startBuild, RegisteredAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=now() WHERE id=$1`, resID); err != nil {
 		t.Fatal(err)
 	}
 	session := e.login(t, coder.User{ID: owner, Username: "alice", Status: "active"})

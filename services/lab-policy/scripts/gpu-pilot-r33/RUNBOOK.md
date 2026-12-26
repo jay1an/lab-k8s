@@ -37,7 +37,7 @@ actual centrally-created Coder template/user. Never use it as a production Grant
 ## Current source/call points
 
 - inventory: `internal/store/gpu_snapshot.go`, `internal/httpapi/gpu_refresh.go`
-- type/capacity admission: `internal/store/admission.go` (`gpu_types ... FOR UPDATE`)
+- type/capacity admission: `internal/store/gpu_inventory.go` (`gpu_types ... FOR UPDATE`)
 - constraints/Decision: `internal/store/runtime.go` (`GPUModels/GPUTypeID/...`)
 - helper: `cmd/lab-policy-helper/main.go`
 - existing isolated coverage: `internal/store/gpu_inventory_test.go`

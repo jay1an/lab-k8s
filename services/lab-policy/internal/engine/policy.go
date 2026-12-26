@@ -90,6 +90,35 @@ type Decision struct {
 	Effective *Account
 }
 
+// WorkspaceReadiness must hold for both new starts and retries of a known build.
+// The latter do not compete again for already reserved capacity.
+func WorkspaceReadiness(subject model.Subject, home model.Home) *model.Error {
+	if subject.Status != model.AccountActive {
+		return model.NewError(model.CodeAccessDenied,
+			"the account is suspended").
+			WithDetail("reason", "account_suspended")
+	}
+	if home.Status != model.HomeReady || !home.Configured() {
+		e := model.NewError(model.CodeHomeNotReady,
+			"the personal home is not ready for workspace start")
+		switch {
+		case home.Status == model.HomeNotConfigured:
+			e.Details = map[string]any{"reason": "not_configured"}
+		case home.Status == model.HomeProvisioning:
+			e.Details = map[string]any{"reason": "provisioning"}
+		case home.Status == model.HomeFailed:
+			e.Details = map[string]any{"reason": "failed"}
+			e.Retryable = true
+		case home.Status == model.HomeSuspended:
+			e.Details = map[string]any{"reason": "suspended"}
+		default:
+			e.Details = map[string]any{"reason": "quota_not_configured"}
+		}
+		return e
+	}
+	return nil
+}
+
 // Evaluate applies the contract formula:
 //
 //	authenticated ∧ active ∧ home ready ∧ pool open ∧ (tier ∨ grant) ∧ quota ∧ bounds
@@ -102,28 +131,8 @@ func Evaluate(in AdmissionInput) Decision {
 			"this template is not approved for lab workspaces").
 			WithDetail("reason", "template_not_allowed"))
 	}
-	if in.Subject.Status != model.AccountActive {
-		return deny(model.NewError(model.CodeAccessDenied,
-			"the account is suspended").
-			WithDetail("reason", "account_suspended"))
-	}
-	if in.Home.Status != model.HomeReady || !in.Home.Configured() {
-		e := model.NewError(model.CodeHomeNotReady,
-			"the personal home is not ready for workspace start")
-		switch {
-		case in.Home.Status == model.HomeNotConfigured:
-			e.Details = map[string]any{"reason": "not_configured"}
-		case in.Home.Status == model.HomeProvisioning:
-			e.Details = map[string]any{"reason": "provisioning"}
-		case in.Home.Status == model.HomeFailed:
-			e.Details = map[string]any{"reason": "failed"}
-			e.Retryable = true
-		case in.Home.Status == model.HomeSuspended:
-			e.Details = map[string]any{"reason": "suspended"}
-		default:
-			e.Details = map[string]any{"reason": "quota_not_configured"}
-		}
-		return deny(e)
+	if err := WorkspaceReadiness(in.Subject, in.Home); err != nil {
+		return deny(err)
 	}
 	pool, ok := in.Pools[in.TemplatePool]
 	if !ok {

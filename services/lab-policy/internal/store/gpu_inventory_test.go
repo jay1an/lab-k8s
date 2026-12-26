@@ -59,7 +59,7 @@ func TestGPUInventoryOneCardTwoUsersAtomically(t *testing.T) {
 		wg.Add(1)
 		go func(i int, u uuid.UUID) {
 			defer wg.Done()
-			_, d, err := st.Admit(context.Background(), store.AdmitInput{
+			_, d, err := st.ReserveForTest(context.Background(), store.AdmitInput{
 				SubjectID: u, WorkspaceID: uuid.New(), TemplateID: gpuTpl, TemplateVersionID: uuid.New(),
 				Transition: "create", Spec: model.Spec{CPUMillicores: 2000, MemoryBytes: 4 << 30, GPUStandard: 1, GPUTypeID: "test-t4-16gb"},
 				BuildIntentID: uuid.New(), BuildID: uuid.New(), Now: time.Now().UTC()})
@@ -110,14 +110,15 @@ func TestGPUInventoryReplayAndUnknownCapacity(t *testing.T) {
 	u := gpuUserWithGrant(t, st, admin, 1, "test-t4-16gb")
 	ws, intent, build := uuid.New(), uuid.New(), uuid.New()
 	s := model.Spec{CPUMillicores: 2000, MemoryBytes: 4 << 30, GPUStandard: 1, GPUTypeID: "test-t4-16gb"}
-	res1, d1 := admitFull(t, st, u, ws, gpuTpl, s, intent, "create")
-	if !d1.Allow {
-		t.Fatal(d1.Err)
+	request := store.AdmitInput{SubjectID: u, WorkspaceID: ws, TemplateID: gpuTpl, TemplateVersionID: uuid.New(),
+		Transition: "create", Spec: s, BuildIntentID: intent, BuildID: build, Now: time.Now().UTC()}
+	first, d1, err := st.AdmitWorkspace(ctx, request, nil)
+	if err != nil || !d1.Allow {
+		t.Fatalf("admit: %v %v", d1.Err, err)
 	}
-	_ = build
-	res2, d2 := admitFull(t, st, u, ws, gpuTpl, s, intent, "create")
-	if !d2.Allow || res1.ID != res2.ID {
-		t.Fatalf("replay failed: %v %v", res1, res2)
+	replay, d2, err := st.AdmitWorkspace(ctx, request, nil)
+	if err != nil || !d2.Allow || first.Reservation.ID != replay.Reservation.ID || first.Binding.SpecRevision != replay.Binding.SpecRevision {
+		t.Fatalf("replay failed: %v %v", d2.Err, err)
 	}
 	var avail int
 	if err := st.Pool().QueryRow(ctx, `SELECT available FROM gpu_types WHERE type_id='test-t4-16gb'`).Scan(&avail); err != nil {

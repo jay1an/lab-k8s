@@ -39,10 +39,15 @@ func TestR36GPUAssignmentVisibilityAndPrivacy(t *testing.T) {
 	if err := e.st.BootstrapAdmin(ctx, admin, "r36-admin"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE gpu_types SET whole_card=true,mixed_card_node=false,
+       node_selectors_verified=true,node_selector='{"lab.example/gpu-model":"Tesla-T4"}'::jsonb
+       WHERE type_id='tesla-t4-16gb'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.st.Pool().Exec(ctx, `INSERT INTO reservations
-		(id,subject_id,workspace_id,pool_id,cpu_millicores,memory_bytes,gpu_standard,gpu_premium,scratch_bytes,
+		(id,subject_id,workspace_id,pool_id,cpu_millicores,memory_bytes,gpu_standard,gpu_premium,scratch_bytes,gpu_type_id,
 		 state,build_intent_id,build_id,spec_revision,created_at,expires_at)
-		VALUES ($1,$2,$3,'gpu-standard',1000,1073741824,1,0,0,'COMMITTED',$4,$5,1,now(),now()+interval '1 hour')`,
+		VALUES ($1,$2,$3,'gpu-standard',1000,1073741824,1,0,0,'tesla-t4-16gb','COMMITTED',$4,$5,1,now(),now()+interval '1 hour')`,
 		resID, owner, wsID, uuid.New(), buildID); err != nil {
 		t.Fatal(err)
 	}

@@ -197,7 +197,7 @@ func TestTrainingPrivateAndNoEarlyRelease(t *testing.T) {
 		t.Fatal("duplicate pending job")
 	}
 	r := x.bind("train")
-	_, d, err := x.st.Admit(x.ctx, store.AdmitInput{SubjectID: x.owner, WorkspaceID: uuid.New(), TemplateID: x.tpl,
+	_, d, err := x.st.ReserveForTest(x.ctx, store.AdmitInput{SubjectID: x.owner, WorkspaceID: uuid.New(), TemplateID: x.tpl,
 		TemplateVersionID: uuid.New(), Transition: "create", Spec: x.spec.Resources("train"), BuildIntentID: uuid.New(), BuildID: uuid.New(), Now: x.now})
 	x.check(err)
 	if d.Allow {

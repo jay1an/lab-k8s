@@ -24,18 +24,13 @@ func TestR34TActivePodsHTTPExact(t *testing.T) {
 	if err := e.st.MapTemplate(ctx, tpl, model.PoolCPU); err != nil {
 		t.Fatal(err)
 	}
-	res, d, err := e.st.Admit(ctx, store.AdmitInput{SubjectID: u, WorkspaceID: ws, TemplateID: tpl,
+	admitted, d, err := e.st.AdmitWorkspace(ctx, store.AdmitInput{SubjectID: u, WorkspaceID: ws, TemplateID: tpl,
 		TemplateVersionID: uuid.New(), Transition: "create", Spec: model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30},
-		BuildIntentID: uuid.New(), BuildID: uuid.New(), Now: e.now})
+		BuildIntentID: uuid.New(), BuildID: uuid.New(), Now: e.now}, nil)
 	if err != nil || !d.Allow {
 		t.Fatalf("admit: %+v %v", d, err)
 	}
-	if _, err := e.st.RegisterBindingRevision(ctx, model.WorkspaceBinding{WorkspaceID: ws, CoderUserID: u,
-		TemplateID: tpl, TemplateVersionID: uuid.New(), Namespace: model.NamespaceFor(u), Pool: model.PoolCPU,
-		Spec: model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30}, ReservationID: res.ID,
-		BuildID: res.BuildID, RegisteredAt: e.now}); err != nil {
-		t.Fatal(err)
-	}
+	res := admitted.Reservation
 	now := e.now.Add(time.Second)
 	if _, _, _, err := e.st.RecordObservations(ctx, []store.Observation{{WorkspaceID: ws, CoderUserID: u,
 		Namespace: model.NamespaceFor(u), BuildID: *res.BuildID, ReservationID: res.ID,

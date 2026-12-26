@@ -178,12 +178,24 @@ func TestAdmissionIsIdempotentByBuildIntent(t *testing.T) {
 	_, _ = st.EnsureSubject(ctx, id, "member", "")
 	readyHome(t, st, id)
 	intent := uuid.New()
-	ws := uuid.New()
-	r1, d := admitFull(t, st, id, ws, cpuTpl, spec(1000, 1<<30), intent, "create")
+	input := store.AdmitInput{SubjectID: id, WorkspaceID: uuid.New(), TemplateID: cpuTpl, TemplateVersionID: uuid.New(),
+		Transition: "create", Spec: spec(1000, 1<<30), BuildIntentID: intent, BuildID: uuid.New(), Now: time.Now().UTC()}
+	r1, d, err := st.ReserveForTest(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !d.Allow {
 		t.Fatal(d.Err)
 	}
-	r2, d := admitFull(t, st, id, ws, cpuTpl, spec(1000, 1<<30), intent, "create")
+	r2, d, err := st.ReserveForTest(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := input
+	changed.BuildID = uuid.New()
+	if _, _, err := st.ReserveForTest(ctx, changed); err == nil {
+		t.Fatal("unrelated build reused an intent")
+	}
 	if !d.Allow || r1.ID != r2.ID {
 		t.Fatalf("replay must return the same reservation: %v %v", r1.ID, r2.ID)
 	}
@@ -352,34 +364,43 @@ func TestBindingNamespaceIsDerivedNotTrusted(t *testing.T) {
 	if !d.Allow {
 		t.Fatal(d.Err)
 	}
-	// A forged namespace must be rejected.
-	if _, err := st.RegisterBinding(ctx, store.RegisterBindingInput{
-		WorkspaceID: ws, SubjectID: id, TemplateID: cpuTpl, TemplateVersionID: uuid.New(),
-		Namespace: "lab-ws-deadbeef", Pool: model.PoolCPU, Spec: spec(1000, 1<<30),
-		ReservationID: res.ID, Now: time.Now().UTC(),
-	}); err == nil {
-		t.Fatal("forged namespace must be rejected")
+
+	b := model.WorkspaceBinding{
+		WorkspaceID: ws, CoderUserID: id, TemplateID: cpuTpl, TemplateVersionID: uuid.New(),
+		Namespace: model.NamespaceFor(id), Pool: res.Pool, Spec: res.Spec, ReservationID: res.ID,
+		BuildID: res.BuildID, SpecRevision: res.SpecRevision, RegisteredAt: time.Now().UTC(),
 	}
-	b, err := st.RegisterBinding(ctx, store.RegisterBindingInput{
-		WorkspaceID: ws, SubjectID: id, TemplateID: cpuTpl, TemplateVersionID: uuid.New(),
-		Namespace: model.NamespaceFor(id), Pool: model.PoolCPU, Spec: spec(1000, 1<<30),
-		ReservationID: res.ID, Now: time.Now().UTC(),
-	})
-	if err != nil {
+	bad := b
+	bad.Namespace = "lab-ws-deadbeef"
+	if _, err := st.RegisterBindingRevision(ctx, bad); err == nil {
+		t.Fatal("unexpected namespace accepted")
+	}
+	actual, err := st.RegisterBindingRevision(ctx, b)
+	if err != nil || actual.Namespace != model.NamespaceFor(id) {
+		t.Fatalf("binding=%+v err=%v", actual, err)
+	}
+	for _, mutate := range []func(*model.WorkspaceBinding){
+		func(row *model.WorkspaceBinding) {
+			row.CoderUserID = uuid.New()
+			row.Namespace = model.NamespaceFor(row.CoderUserID)
+		},
+		func(row *model.WorkspaceBinding) { row.WorkspaceID = uuid.New() },
+		func(row *model.WorkspaceBinding) { other := uuid.New(); row.BuildID = &other },
+		func(row *model.WorkspaceBinding) { row.Spec.CPUMillicores-- },
+		func(row *model.WorkspaceBinding) { row.SpecRevision++ },
+		func(row *model.WorkspaceBinding) { row.Pool = model.PoolGPUStandard },
+	} {
+		changed := b
+		mutate(&changed)
+		if _, err := st.RegisterBindingRevision(ctx, changed); err == nil {
+			t.Fatalf("mismatched binding accepted: %+v", changed)
+		}
+	}
+	if _, err := st.ReleaseReservation(ctx, res.ID, model.ReleaseClientCancelled, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if b.Namespace != model.NamespaceFor(id) {
-		t.Fatalf("namespace = %q", b.Namespace)
-	}
-	// Re-registering with a different owner is a conflict.
-	other := uuid.New()
-	_, _ = st.EnsureSubject(ctx, other, "other", "")
-	if _, err := st.RegisterBinding(ctx, store.RegisterBindingInput{
-		WorkspaceID: ws, SubjectID: other, TemplateID: cpuTpl, TemplateVersionID: uuid.New(),
-		Namespace: model.NamespaceFor(other), Pool: model.PoolCPU, Spec: spec(1000, 1<<30),
-		ReservationID: res.ID, Now: time.Now().UTC(),
-	}); err == nil {
-		t.Fatal("rebinding a workspace to another owner must conflict")
+	if _, err := st.RegisterBindingRevision(ctx, b); err == nil {
+		t.Fatal("released reservation accepted")
 	}
 }
 
@@ -424,7 +445,7 @@ func admit(t *testing.T, st *store.PG, subject, ws, tpl uuid.UUID, s model.Spec,
 
 func admitFull(t *testing.T, st *store.PG, subject, ws, tpl uuid.UUID, s model.Spec, intent uuid.UUID, transition string) (*model.Reservation, engine.Decision) {
 	t.Helper()
-	res, d, err := st.Admit(context.Background(), store.AdmitInput{
+	res, d, err := st.ReserveForTest(context.Background(), store.AdmitInput{
 		SubjectID: subject, WorkspaceID: ws, TemplateID: tpl, TemplateVersionID: uuid.New(),
 		Transition: transition, Spec: s, BuildIntentID: intent, BuildID: uuid.New(), Now: time.Now().UTC(),
 	})
