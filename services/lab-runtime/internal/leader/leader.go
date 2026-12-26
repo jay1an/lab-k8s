@@ -1,11 +1,7 @@
-// Package leader implements single-writer election with a coordination.k8s.io
-// Lease.
-//
-// The controller projects state with server-side apply, which has no
-// compare-and-swap. Two replicas could therefore interleave an older snapshot
-// after a newer one. A lease with a resourceVersion-checked update makes the
-// write path single-writer; the revision guard in the controller is the second
-// line of defence.
+// Package leader elects a Runtime writer using a coordination.k8s.io Lease.
+// Lease updates check resourceVersion. Run serializes callbacks in one process,
+// including after a failed renewal. A lease cannot fence writes already in
+// flight from another process, so receivers still check state revisions.
 package leader
 
 import (
@@ -69,7 +65,7 @@ func (e *Elector) renewInterval() time.Duration {
 	if e.RenewInterval > 0 {
 		return e.RenewInterval
 	}
-	return 10 * time.Second
+	return e.leaseDuration() / 3
 }
 
 // IsLeader reports whether the current holder is us and still fresh.
@@ -134,17 +130,21 @@ func (e *Elector) Acquire(ctx context.Context) (bool, error) {
 	}
 }
 
-// writer owns the cancellable context of the single active reconcile loop.
+// A writer owns a single term. Cancellation is a request to stop. The done
+// channel closes only after the callback and its child loops have returned.
 type writer struct {
 	cancel context.CancelFunc
+	done   <-chan struct{}
 }
 
-func (w *writer) start(ctx context.Context, fn func(context.Context) error) {
+func (w *writer) start(ctx context.Context, fn func(context.Context) error, log *slog.Logger) {
 	runCtx, cancel := context.WithCancel(ctx)
-	w.cancel = cancel
+	done := make(chan struct{})
+	w.cancel, w.done = cancel, done
 	go func() {
+		defer close(done)
 		if err := fn(runCtx); err != nil && !errors.Is(err, context.Canceled) {
-			slog.Default().Error("leader workload stopped", "error", err)
+			log.Error("leader workload stopped", "error", err)
 		}
 	}()
 }
@@ -152,37 +152,60 @@ func (w *writer) start(ctx context.Context, fn func(context.Context) error) {
 func (w *writer) stop() {
 	if w.cancel != nil {
 		w.cancel()
-		w.cancel = nil
+		<-w.done
+		*w = writer{}
 	}
 }
 
-// Run acquires the lease, runs fn while it is held, and stops fn when the lease
-// is lost or ctx is cancelled. It never runs two instances of fn at once.
+// Run holds the lease for exactly one local writer. The callback must
+// interrupt its work on cancellation and join its own goroutines on return.
 func (e *Elector) Run(ctx context.Context, fn func(context.Context) error) error {
+	interval := e.renewInterval()
+	// Bound the whole read + write, not just each HTTP call. Leave time
+	// to stop the current term before another holder may take the lease.
+	budget := (e.leaseDuration() - interval) / 2
+	if interval <= 0 || budget <= 0 {
+		return fmt.Errorf("renewal interval must be shorter than the lease")
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
 	var active writer
 	defer active.stop()
-
-	ticker := time.NewTicker(e.renewInterval())
-	defer ticker.Stop()
-	for {
-		ok, err := e.Acquire(ctx)
+	for ctx.Err() == nil {
+		attempt, cancel := context.WithTimeout(ctx, budget)
+		ok, err := e.Acquire(attempt)
+		if attempt.Err() != nil {
+			ok, err = false, attempt.Err()
+		}
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			e.logger().Warn("lease acquisition failed", "error", err)
 		}
-		if ok && active.cancel == nil {
-			active.start(ctx, fn)
-		}
-		if !ok && active.cancel != nil {
+		if ok {
+			select {
+			case <-active.done:
+				// An unexpected exit may restart only after a fresh lease.
+				active.stop()
+			default:
+			}
+			if active.cancel == nil {
+				active.start(ctx, fn, e.logger())
+			}
+		} else if active.cancel != nil {
 			e.logger().Warn("lost leadership; stopping the writer")
 			active.stop()
 		}
 		select {
 		case <-ctx.Done():
-			active.stop()
 			return ctx.Err()
 		case <-ticker.C:
 		}
 	}
+	return ctx.Err()
 }
 
 // leaseObject builds the Lease body. resourceVersion is empty on create.
