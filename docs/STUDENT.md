@@ -101,7 +101,8 @@ lab train --minutes 30 --input "$PWD/data/train" python train.py
 - 选择的数据目录会只读挂载到 `/input`。项目内的数据还能通过原相对路径读取。训练过程中请保持源数据不变。
 - 其余项目文件会复制到个人盘，代码副本最多 512 MiB、5 万项。把大文件放在选中的数据目录内。脚本用 `./outputs` 这类相对路径写结果。
 - 成功提交后可停 CPU 工作区。任务结束会释放计算资源。每人同时最多有一项排队或运行的任务。
-- 在[GPU 任务](https://coder.lab.apple1ab.site/lab/training)中打开已完成的任务，点“在网盘查看结果”。如果脚本写入 `./outputs`，打开 `outputs` 就能下载。文件也在工作区的 `~/LabRuns/<任务编号>/project/`。运行日志可在门户查看，完整日志在 `~/LabRuns/<任务编号>/console.log`。
+- 在[GPU 任务](https://coder.lab.apple1ab.site/lab/training)里，可以按状态筛选，也能搜项目、命令参数、显卡型号或 `DDP`。历史记录很多时点“继续查找”。从详情返回会回到刚才的筛选结果。
+- 打开已完成的任务，点“在网盘查看结果”。如果脚本写入 `./outputs`，打开 `outputs` 就能下载。文件也在工作区的 `~/LabRuns/<任务编号>/project/`。运行日志可在门户查看，完整日志在 `~/LabRuns/<任务编号>/console.log`。
 
 ## 论文送审
 

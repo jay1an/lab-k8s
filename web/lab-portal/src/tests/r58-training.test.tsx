@@ -3,7 +3,7 @@ import { refreshPortalData } from '../lib/refresh'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import meBasic from '../fixtures/me/me-basic.json'
 import { draftFor, initialDraft, literalArgs, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
-import { LiveApi } from '../api/client'
+import { ApiError, LiveApi } from '../api/client'
 import { isRunningJob, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import App from '../App'
@@ -524,6 +524,91 @@ describe('任务记录与输出', () => {
     expect(screen.getByText(spec.project)).toBeVisible()
     expect(screen.getByText('previous')).toBeVisible()
   })
+  it('搜索会继续查更早的页，返回列表保留筛选，搜索内容留在本页', async () => {
+    go('')
+    state.api.listTrainingJobs.mockImplementation(async ({ cursor }: { cursor?: string }) =>
+      cursor ? { items: [older] } : { items: [done], next_cursor: 'next' })
+    state.api.getTrainingJob.mockResolvedValue(older)
+    render(<App />)
+    const search = await screen.findByRole('searchbox')
+    fireEvent.change(search, { target: { value: '1E-4' } })
+    expect(screen.queryByText('没有符合条件的任务')).toBeNull()
+    const link = (await screen.findByText('previous')).closest('a')!
+    expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(2)
+    expect(state.api.listTrainingJobs).toHaveBeenLastCalledWith({ limit: 20, cursor: 'next' })
+    fireEvent.click(screen.getByRole('button', { name: '失败或超时' }))
+    fireEvent.click(link)
+    await screen.findByText('再次运行')
+    fireEvent.click(document.querySelector('.task-back')!)
+    expect(await screen.findByRole('searchbox')).toHaveValue('1E-4')
+    expect(screen.getByRole('button', { name: '失败或超时' })).toHaveAttribute('aria-pressed', 'true')
+    expect((await screen.findByText('previous')).closest('a')).toHaveFocus()
+    expect(screen.queryByText(spec.project)).toBeNull()
+    expect(JSON.stringify(window.history.state) + window.location.href).not.toContain('1E-4')
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+
+  it('每次最多往前查五页，手动继续才读取剩余的 DDP 任务', async () => {
+    go('')
+    const ddp = { ...older, spec: { ...older.spec, launcher: 'torchrun', gpu_count: 2 } }
+    state.api.listTrainingJobs.mockImplementation(async ({ cursor }: { cursor?: string }) => {
+      const page = Number(cursor ?? 0)
+      if (page === 6) return { items: [ddp] }
+      const items = Array.from({ length: 20 }, (_, i) => ({ ...done, id: String(page * 20 + i) }))
+      return { items, next_cursor: String(page + 1) }
+    })
+    render(<App />)
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'ddp' } })
+    const next = await screen.findByRole('button', { name: '继续查找' }, { timeout: 3500 })
+    expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(6)
+    expect(screen.getByText('已查 120 条，显示 0 条')).toBeVisible()
+    expect(screen.queryByText('没有符合条件的任务')).toBeNull()
+    fireEvent.click(next)
+    expect(await screen.findByText('previous')).toBeVisible()
+    expect(screen.getByText(/× 2 · DDP/)).toBeVisible()
+    expect(screen.getByText('匹配 1 条')).toBeVisible()
+    expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(7)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'train.py' } })
+    expect(screen.getByText('匹配 121 条，显示 20 条')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '继续查找' }))
+    expect(screen.getByText('匹配 121 条，显示 40 条')).toBeVisible()
+    expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(7)
+  })
+
+  it('清空短暂的关键词不补读，循环游标停止并提供重试', async () => {
+    go('')
+    state.api.listTrainingJobs.mockImplementation(async ({ cursor }: { cursor?: string }) =>
+      ({ items: [cursor ? older : done], next_cursor: cursor === 'A' ? 'B' : 'A' }))
+    render(<App />)
+    const input = await screen.findByRole('searchbox')
+    fireEvent.change(input, { target: { value: 'secret-run' } })
+    fireEvent.click(screen.getByRole('button', { name: '清空搜索' }))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)) })
+    expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(1)
+    fireEvent.change(input, { target: { value: 'secret-run' } })
+    await screen.findByRole('button', { name: '重试' })
+    expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(3)
+    expect(JSON.stringify(state.api.listTrainingJobs.mock.calls)).not.toContain('secret-run')
+    expect(screen.queryByText('没有符合条件的任务')).toBeNull()
+    expect(screen.queryByText('继续查找')).toBeNull()
+    state.api.listTrainingJobs.mockResolvedValue({ items: [done] })
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText('没有符合条件的任务')).toBeVisible()
+  })
+
+  it('查早期记录时账号失去权限，已加载的记录和操作一同移除', async () => {
+    go('')
+    state.api.listTrainingJobs.mockResolvedValueOnce({ items: [done], next_cursor: 'A' })
+      .mockRejectedValue(new ApiError({ status: 403, code: 'ACCESS_DENIED', message: 'denied' }))
+    render(<App />)
+    expect(await screen.findByText(spec.project)).toBeVisible()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'train.py' } })
+    await screen.findByRole('alert')
+    expect(screen.queryByText(spec.project)).toBeNull()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(document.querySelector('.task-result-link')).toBeNull()
+  })
+
   it('最近任务只有主动选择才替换草稿，保留参数且不提交', async () => {
     state.api.listTrainingJobs.mockResolvedValue({ items: [done] })
     render(<App />)

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
-import { useTrainingHistory } from '../hooks/useTrainingHistory'
+import { taskFilters, useTaskSearch } from '../hooks/useTaskSearch'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { TrainingForm } from '../components/TrainingForm'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
@@ -38,8 +38,7 @@ export function TrainingPage({ create = false }: { create?: boolean }) {
   if (!access.enabled && access.error) return <ErrorState error={access.error} onRetry={access.retry} />
   if (!access.enabled) return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/workspaces">我的工作区</Link>} />
   if (create) return <NewTask key={location.key} />
-  if (id) return trainingID.test(id) ? <TaskDetail id={id} key={id} /> : <NotFound />
-  return <TaskList />
+  return <TaskRecords detailId={id} />
 }
 
 function NotFound() {
@@ -64,32 +63,27 @@ function duration(job: TrainingJob): string {
   return elapsed(job.started_at, job.finished_at)
 }
 
-const filters = [
-  ['all', '全部'], ['active', '进行中'], ['succeeded', '已完成'], ['failed', '失败或超时'], ['cancelled', '已取消'],
-] as const
-
-function TaskList() {
+function TaskRecords({ detailId }: { detailId?: string }) {
   const { linear } = useTrainingAccess()
   const { me } = usePortal()
   const sample = me && trainingCapacity(me, exampleDraft(1))
   const showSample = !linear || (sample && !sample.needsGrant && !sample.approval && !sample.lowQuota)
-  const list = useTrainingHistory()
+  const { list, visible, filter, search, complete, summary, canLoad, loadLabel, more, setFilter, setSearch, clear } =
+    useTaskSearch(!detailId)
   const saved = useHasTaskDraft()
   const create = <Link className="btn btn-primary" to={createPath}>
     {saved ? <><Pencil />继续填写</> : <><Plus />新建任务</>}
   </Link>
   const jobs = list.data?.items ?? []
   const active = jobs.find(isRunningJob)
-  useTrackJob(list.error ? null : active ?? jobs[0])
-  const [filter, setFilter] = useState('all')
-  const [search, setSearch] = useState('')
-  const query = search.trim().toLocaleLowerCase()
-  const visible = jobs.filter(j => {
-    if (filter !== 'all' && !(filter === 'active' ? isRunningJob(j)
-      : filter === 'failed' ? ['failed', 'timed_out'].includes(j.status) : j.status === filter)) return false
-    return !query || [displayProject(j.spec), showCommand(j.spec), jobGPU(j), j.placement?.node ?? ''].some(v => v.toLocaleLowerCase().includes(query))
-  })
-  const clear = () => { setFilter('all'); setSearch('') }
+  useTrackJob(detailId || list.error ? null : active ?? jobs[0])
+  const lastEntry = useRef<string | null>(null)
+  useEffect(() => {
+    if (detailId || !lastEntry.current) return
+    document.getElementById(lastEntry.current)?.focus()
+    lastEntry.current = null
+  }, [detailId])
+  if (detailId) return trainingID.test(detailId) ? <TaskDetail id={detailId} key={detailId} /> : <NotFound />
   return (
     <div className="tasks">
       <PageHeader title="GPU 任务" actions={<>
@@ -103,38 +97,39 @@ function TaskList() {
       {jobs.length ? <section className="task-sheet" aria-label="最近任务">
         <div className="task-toolbar">
           <div className="task-filters" role="group" aria-label="任务状态">
-            {filters.map(([value, label]) =>
+            {taskFilters.map(([value, label]) =>
               <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
           </div>
           <select className="task-select" value={filter} aria-label="任务状态" onChange={e => setFilter(e.target.value)}>
-            {filters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {taskFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <div className="ws-search">
             <Search aria-hidden="true" />
-            <input type="search" value={search} placeholder="项目、脚本或参数" aria-label="搜索任务" onChange={e => setSearch(e.target.value)} />
+            <input type="search" autoComplete="off" value={search} placeholder="项目、脚本或参数" aria-label="搜索任务" onChange={e => setSearch(e.target.value)} />
             {search && <button type="button" aria-label="清空搜索" className="icon-button" onClick={() => setSearch('')}><X /></button>}
           </div>
         </div>
         {visible.length ? <>
-          <div className="task-line task-legend" aria-hidden="true"><span>项目与脚本</span><span>状态</span><span>提交时间</span><span>运行时长</span><span /></div>
+          <div className="task-line task-legend" aria-hidden="true"><span>项目与脚本</span><span>状态与显卡</span><span>提交时间</span><span>运行时长</span><span /></div>
           {visible.map(job => <div key={job.id} className="task-line">
-            <Link className="task-entry" to={base + '/' + job.id}>
-              <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showScript(job.spec)}</span>
-                {(job.spec.gpu_count ?? 1) > 1 && <small>{jobGPU(job)} · {job.spec.launcher === 'torchrun' ? 'DDP' : 'Python'}</small>}</span>
-              <span><Status job={job} /></span>
+            <Link className="task-entry" to={base + '/' + job.id} id={'task-' + job.id}
+              onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey) lastEntry.current = event.currentTarget.id }}>
+              <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showScript(job.spec)}</span></span>
+              <span className="task-state"><Status job={job} />
+                <small>{jobGPU(job)}{job.spec.launcher === 'torchrun' && ' · DDP'}</small>
+              </span>
               <time dateTime={job.created_at}>{formatDateTime(job.created_at)}</time>
               <span className="task-time">{duration(job)}</span>
               <ChevronRight className="task-arrow" aria-hidden="true" />
             </Link>
             {!list.error && <ResultShortcut job={job} />}
           </div>)}
-        </> : <EmptyState title="没有符合条件的任务"
+        </> : complete && <EmptyState title="没有符合条件的任务"
           action={<button type="button" className="btn btn-secondary" onClick={clear}>清空筛选</button>} />}
-        {list.loadMore && <div className="task-older">
-          <span className="muted small" role="status">{filter !== 'all' || query ? `已加载的 ${jobs.length} 条中匹配 ${visible.length} 条` : `已加载 ${jobs.length} 条`}</span>
-          <button type="button" disabled={list.loading} className="btn btn-small btn-secondary" onClick={list.loadMore}>
-            {list.more ? '加载中…' : '加载更早的任务'}
-          </button>
+        {summary && <div className="task-older">
+          <span className="muted small" role="status">{summary}</span>
+          {canLoad && <button type="button" disabled={list.loading} className="btn btn-small btn-secondary"
+            onClick={more}>{loadLabel}</button>}
         </div>}
       </section> : !list.error && list.data ? <section className="task-sheet task-welcome">
         <svg width="54" height="54" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
