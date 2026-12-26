@@ -77,6 +77,17 @@ describe('single-node training', () => {
       expect(() => prefilled(encode({ ...spec, ...override }), 'student')).toThrow()
     }
   })
+  it('matches the selected CPU and RAM on a single eligible host before submission', () => {
+    const profile = { ...t4, slots: [{ cards: 1, cpu: 4, memory_gib: 7 }, { cards: 2, cpu: 3, memory_gib: 8 }] }
+    const check = (cards: number, cpu: number, memory: number) => hardwareSelection({ ...caps, profiles: [profile] },
+      { cpu, memory_gib: memory, gpu_count: cards }).capacity
+    expect(check(1, 4, 7).ready).toBe(true)
+    expect(check(1, 4, 8)).toEqual({ ready: false, text: '有空卡，需等同机 CPU 和内存' })
+    expect(check(2, 4, 7).text).toBe('有空卡，需等同机 CPU')
+    expect(check(1, 3, 10).text).toBe('有空卡，需等同机内存')
+    expect(check(2, 3, 8).ready).toBe(true)
+  })
+
   it('previews the built-in recipe without submitting or carrying paths from a student project', async () => {
     api.trainingCapabilities.mockResolvedValue({ ...caps, examples: ['linear'] })
     open()

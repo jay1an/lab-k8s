@@ -1,7 +1,6 @@
 import { Download, Gpu } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { TrainingLauncher, TrainingOption, TrainingTier } from '../api/training'
-import { availability } from '../lib/trainingHardware'
 import type { hardwareSelection } from '../lib/trainingHardware'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { ddp as demo } from '../examples'
@@ -36,8 +35,8 @@ export function TrainingHardware({ draft, update, pending, selection, stale }: P
   const countChoices = Array.from({length: maxCards}, (_, i) => i + 1)
   const memoryChoices = [...new Set([4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96, ...models.map(p =>
     Math.floor(p.visible_memory_mib / 1024))])].filter(v => v > 0 && v <= maxMemory).sort((a, b) => a - b)
-  const ready = !stale && compatible.some(p => (p.max_free_on_node ?? 0) >= count)
-  const current = stale ? '空闲情况待更新' : availability(compatible, count)
+  const ready = !stale && selection.capacity.ready
+  const current = stale ? '空闲情况待更新' : selection.capacity.text
   const model = selected ?? (compatible.length === 1 ? compatible[0] : null)
   const changeCount = (gpu_count: number) => update({ gpu_count, launcher: gpu_count === 1 ? undefined :
     count > 1 ? draft.launcher : ddp ? undefined : 'python' })

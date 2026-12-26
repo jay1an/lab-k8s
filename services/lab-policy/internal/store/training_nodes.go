@@ -84,12 +84,30 @@ func (n trainingNode) compatible(p model.TrainingProfile, now time.Time) bool {
 		cudaVersion(p.CUDA) > 0 && cudaVersion(n.DriverCUDA) >= cudaVersion(p.CUDA)
 }
 
+// TrainingSlot describes one feasible combination. CPU and RAM must both
+// be available alongside the cards on the same machine. Expose only whole
+// units usable by the training form, without sending node identities.
+type TrainingSlot struct {
+	Cards     int `json:"cards"`
+	CPU       int `json:"cpu"`
+	MemoryGiB int `json:"memory_gib"`
+}
+
+func (n trainingNode) slot(bound int) TrainingSlot {
+	return TrainingSlot{
+		Cards:     min(bound, max(0, n.Free)),
+		CPU:       int(min(8, max(0, n.CPUMillis/1000))),
+		MemoryGiB: int(min(32, max(0, n.MemoryBytes>>30))),
+	}
+}
+
 // The client gets aggregate capacity, never scheduling selectors from inventory.
 type TrainingOption struct {
 	model.TrainingProfile
-	Total         *int `json:"total"`
-	Available     *int `json:"available"`
-	MaxFreeOnNode *int `json:"max_free_on_node"`
+	Total         *int           `json:"total"`
+	Available     *int           `json:"available"`
+	MaxFreeOnNode *int           `json:"max_free_on_node"`
+	Slots         []TrainingSlot `json:"slots"`
 }
 
 type trainingCapacity struct {
@@ -158,28 +176,57 @@ func loadTrainingCapacity(ctx context.Context, tx pgx.Tx, p model.TrainingProfil
 		free = max(0, min(available, free))
 		largest = min(free, largest, p.MaxCards)
 		c.Total, c.Available, c.MaxFreeOnNode = &total, &free, &largest
+		c.Slots = []TrainingSlot{}
+		for _, node := range c.nodes {
+			if slot := node.slot(largest); slot.Cards > 0 && !slices.Contains(c.Slots, slot) {
+				c.Slots = append(c.Slots, slot)
+			}
+		}
 	}
 	return c, nil
 }
 
-// Prefer the tightest fit to leave a whole pair available for DDP.
-func (c trainingCapacity) place(s model.TrainingSpec) *model.TrainingPlacement {
-	if c.MaxFreeOnNode == nil || *c.MaxFreeOnNode < s.Cards() {
-		return nil
+// Prefer a partial machine, then one with fewer total cards. Leave intact
+// pairs and higher-capacity machines for distributed work whenever possible.
+// The wait reason and the placement must come from the same locked snapshot.
+func (c trainingCapacity) place(s model.TrainingSpec) (*model.TrainingPlacement, string) {
+	if c.MaxFreeOnNode == nil || c.Available == nil {
+		return nil, "waiting_for_inventory"
+	}
+	if *c.Available < s.Cards() {
+		return nil, "waiting_for_gpu"
+	}
+	if *c.MaxFreeOnNode < s.Cards() {
+		return nil, "waiting_for_node"
 	}
 	var best *trainingNode
+	var enoughCPU, enoughMemory bool
 	for i, n := range c.nodes {
-		if n.Free < s.Cards() || n.CPUMillis < int64(s.CPU)*1000 || n.MemoryBytes < int64(s.MemoryGiB)<<30 {
+		slot := n.slot(*c.MaxFreeOnNode)
+		if slot.Cards < s.Cards() {
 			continue
 		}
-		if best == nil || n.Free < best.Free || (n.Free == best.Free && n.Name < best.Name) {
+		enoughCPU = enoughCPU || slot.CPU >= s.CPU
+		enoughMemory = enoughMemory || slot.MemoryGiB >= s.MemoryGiB
+		if slot.CPU < s.CPU || slot.MemoryGiB < s.MemoryGiB {
+			continue
+		}
+		if best == nil || n.Free < best.Free || (n.Free == best.Free &&
+			(n.Total < best.Total || n.Total == best.Total && n.Name < best.Name)) {
 			best = &c.nodes[i]
 		}
 	}
 	if best == nil {
-		return nil
+		switch {
+		case enoughCPU && !enoughMemory:
+			return nil, "waiting_for_node_memory"
+		case !enoughCPU && enoughMemory:
+			return nil, "waiting_for_node_cpu"
+		default:
+			return nil, "waiting_for_node_resources"
+		}
 	}
-	return &model.TrainingPlacement{TrainingProfile: c.TrainingProfile, Node: best.Name, Driver: best.Driver, DriverCUDA: best.DriverCUDA, ObservedAt: best.ObservedAt}
+	return &model.TrainingPlacement{TrainingProfile: c.TrainingProfile, Node: best.Name, Driver: best.Driver, DriverCUDA: best.DriverCUDA, ObservedAt: best.ObservedAt}, ""
 }
 
 func (s *PG) TrainingOptions(ctx context.Context, now time.Time) ([]TrainingOption, error) {

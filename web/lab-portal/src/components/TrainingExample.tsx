@@ -1,7 +1,6 @@
 import { Download, Gpu } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ddp, linear } from '../examples'
-import { availability } from '../lib/trainingHardware'
 import type { hardwareSelection } from '../lib/trainingHardware'
 
 type Selection = ReturnType<typeof hardwareSelection>
@@ -41,7 +40,7 @@ export function ExampleResources({ selection, stale }: { selection: Selection; s
   return <div className="task-environment">
     <div className="task-env-line">
       <strong><Gpu aria-hidden />{count} 张 {compatible.length === 1 ? sample?.product : 'GPU'}</strong>
-      <span>{stale ? '余量待更新' : availability(compatible, count)}</span>
+      <span>{stale ? '余量待更新' : selection.capacity.text}</span>
     </div>
     {sample && <div className="task-env-line">
       <span>PyTorch {sample.pytorch.split('+')[0]} · CUDA {sample.cuda}</span>

@@ -52,11 +52,16 @@ function Status({ job }: { job: TrainingJob }) {
   return <Pill tone={tone}>{trainingStatus[job.status] || '待确认'}</Pill>
 }
 
-function duration(job: TrainingJob): string {
-  if (!job.started_at) return '—'
-  const seconds = Math.max(0, Math.floor(((job.finished_at ? Date.parse(job.finished_at) : Date.now()) - Date.parse(job.started_at)) / 1000))
+function elapsed(since: string, until?: string) {
+  const seconds = Math.max(0, Math.floor(((until ? Date.parse(until) : Date.now()) - Date.parse(since)) / 1000))
+  if (!Number.isFinite(seconds)) return '—'
   if (seconds < 60) return seconds + ' 秒'
   return Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒'
+}
+
+function duration(job: TrainingJob): string {
+  if (!job.started_at) return '—'
+  return elapsed(job.started_at, job.finished_at)
 }
 
 const filters = [
@@ -212,7 +217,9 @@ function TaskDetail({ id }: { id: string }) {
         {job.placement && <div><dt>{job.placement.confirmed ? '运行节点' : '计划节点'}</dt><dd>{job.placement.node}</dd></div>}
         <div><dt>资源</dt><dd>{spec.cpu} 核 · {spec.memory_gib} GiB</dd></div>
         <div><dt>提交时间</dt><dd>{formatDateTime(job.created_at)}</dd></div>
-        <div><dt>运行时长</dt><dd>{duration(job)}</dd></div>
+        {job.status === 'queued' && job.queued_at
+          ? <div><dt>已排队</dt><dd>{elapsed(job.queued_at)}</dd></div>
+          : <div><dt>运行时长</dt><dd>{duration(job)}</dd></div>}
         {job.deadline ? <div><dt>最晚结束</dt><dd>{formatDateTime(job.deadline)}</dd></div> : null}
         {spec.input ? <div><dt>只读输入</dt><dd>{spec.input_source === 'exchange' ? '/exchange/' : '~/'}{spec.input}</dd></div> : null}
         {job.exit_code !== undefined ? <div><dt>退出码</dt><dd>{job.exit_code}</dd></div> : null}

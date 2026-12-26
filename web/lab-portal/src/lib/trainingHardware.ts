@@ -1,5 +1,6 @@
-import type { HardwareRequest, TrainingCapabilities, TrainingJob, TrainingOption } from '../api/training'
+import type { HardwareRequest, TrainingCapabilities, TrainingJob, TrainingOption, TrainingSpec } from '../api/training'
 
+type Resources = Pick<TrainingSpec, 'cpu' | 'memory_gib'>
 type Choices = Pick<TrainingCapabilities, 'profiles' | 'launchers'>
 const id = /^[a-z0-9][a-z0-9.+_-]{0,95}$/
 
@@ -34,7 +35,7 @@ export function validProfile(p: TrainingOption) {
 
 // Auto is constrained to one environment and one allowance tier. The
 // scheduler chooses a compatible model again when the task leaves the queue.
-export function hardwareSelection(options: Choices, draft: HardwareRequest) {
+export function hardwareSelection(options: Choices, draft: HardwareRequest & Partial<Resources>) {
   const { profiles, launchers } = options
   const catalog = Array.isArray(profiles) ? profiles.filter(validProfile) : []
   const tier = draft.gpu_tier ?? 'standard'
@@ -62,7 +63,8 @@ export function hardwareSelection(options: Choices, draft: HardwareRequest) {
     ...(draft.gpu_type_id ? { gpu_type_id: draft.gpu_type_id } : {}),
     ...(draft.min_gpu_memory_gib ? { min_gpu_memory_gib: draft.min_gpu_memory_gib } : {}),
   }
-  return { catalog, models, compatible, sample, selected, maxCards, maxMemory, count, ddp, legacy, unavailable, issue, request }
+  const capacity = trainingAvailability(compatible, count, draft)
+  return { capacity, catalog, models, compatible, sample, selected, maxCards, maxMemory, count, ddp, legacy, unavailable, issue, request }
 }
 
 export function availability(options: TrainingOption[], count: number) {
@@ -73,6 +75,30 @@ export function availability(options: TrainingOption[], count: number) {
   }
   if (known.length < options.length) return '空闲情况待更新'
   return count > 1 ? '等待同机 ' + count + ' 张' : '暂无空闲，提交后排队'
+}
+
+// Compute a preview only. Admission and the locked scheduling decision remain
+// authoritative. In particular, never combine spare CPU and RAM across hosts.
+export function trainingAvailability(options: TrainingOption[], count: number, { cpu, memory_gib }: Partial<Resources>) {
+  const text = availability(options, count)
+  const candidates = options.filter(p => (p.max_free_on_node ?? 0) >= count)
+  if (!candidates.length) return { ready: false, text }
+  if (!cpu || !memory_gib || candidates.every(p => p.slots === undefined)) return { ready: true, text }
+
+  const slots = candidates.flatMap(p => Array.isArray(p.slots) ? p.slots : []).filter(slot => slot &&
+    Number.isInteger(slot.cards) && slot.cards >= count &&
+    Number.isInteger(slot.cpu) && slot.cpu >= 0 && slot.cpu <= 8 &&
+    Number.isInteger(slot.memory_gib) && slot.memory_gib >= 0 && slot.memory_gib <= 32)
+  if (slots.some(slot => slot.cpu >= cpu && slot.memory_gib >= memory_gib)) {
+    return { ready: true, text: count === 1 ? '有可用节点' : '同机可用 ' + count + ' 张' }
+  }
+  if (!slots.length || options.some(p => p.max_free_on_node === null) ||
+    candidates.some(p => !Array.isArray(p.slots))) return { ready: false, text: '空闲情况待更新' }
+
+  const enoughCPU = slots.some(slot => slot.cpu >= cpu)
+  const enoughMemory = slots.some(slot => slot.memory_gib >= memory_gib)
+  const resource = enoughCPU === enoughMemory ? 'CPU 和内存' : enoughCPU ? '内存' : 'CPU'
+  return { ready: false, text: '有空卡，需等同机' + (resource.startsWith('CPU') ? ' ' : '') + resource }
 }
 
 export function jobGPU(job: TrainingJob) {

@@ -145,6 +145,7 @@ type TrainingJob struct {
 	Output     string             `json:"output"`
 	CreatedAt  time.Time          `json:"created_at"`
 	UpdatedAt  time.Time          `json:"updated_at"`
+	QueuedAt   *time.Time         `json:"queued_at,omitempty"`
 	StartedAt  *time.Time         `json:"started_at,omitempty"`
 	FinishedAt *time.Time         `json:"finished_at,omitempty"`
 	Deadline   *time.Time         `json:"deadline,omitempty"`

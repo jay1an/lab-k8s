@@ -320,6 +320,17 @@ describe('GPU task screens', () => {
     expect(state.api.cancelTraining).not.toHaveBeenCalled()
     expect(state.api.submitTraining).not.toHaveBeenCalled()
   })
+  it('shows elapsed queue time and node constraints separately from a personal quota', async () => {
+    go('/' + task)
+    state.api.getTrainingJob.mockResolvedValue({ ...job, status: 'queued', reason: 'waiting_for_node_memory',
+      queued_at: new Date(Date.now() - 122000).toISOString() })
+    render(<App />)
+    expect(await screen.findByText(/等待同一台机器腾出足够的内存/)).toBeVisible()
+    expect(screen.getByText('已排队').nextElementSibling?.textContent).toMatch(/^2 分 /)
+    expect(screen.queryByText('运行时长')).toBeNull()
+    expect(screen.queryByRole('link', { name: '管理工作区' })).toBeNull()
+  })
+
   it('does not create a second job while one is queued', async () => {
     const queued = { ...job, status:'queued', reason:'waiting_for_quota' } as const
     expect(isRunningJob(queued)).toBe(true)

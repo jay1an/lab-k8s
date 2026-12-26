@@ -210,11 +210,10 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 				if err != nil {
 					return err
 				}
-				placement = capacity.place(p.Spec)
+				var wait string
+				placement, wait = capacity.place(p.Spec)
 				if placement == nil {
-					if capacity.Available != nil && *capacity.Available >= p.Spec.Cards() {
-						p.Reason = "waiting_for_node"
-					}
+					p.Reason = wait
 					continue
 				}
 			}

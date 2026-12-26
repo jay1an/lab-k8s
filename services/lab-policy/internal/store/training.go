@@ -62,6 +62,9 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 // limit and exit code independent of the preparation container.
 func publicTraining(p *model.TrainingPlan) *model.TrainingJob {
 	result := p.TrainingJob
+	if p.Status == "queued" {
+		result.QueuedAt = p.ReadyAt
+	}
 	if p.Phase == "prepare" {
 		result.Deadline = nil
 		if p.Outcome == "queued" {

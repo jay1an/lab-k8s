@@ -30,6 +30,7 @@ export interface TrainingOption extends TrainingProfile {
   total: number | null
   available: number | null
   max_free_on_node: number | null
+  slots?: { cards: number; cpu: number; memory_gib: number }[] | null
 }
 
 export interface Placement extends TrainingProfile {
@@ -77,6 +78,7 @@ export interface TrainingJob {
   output: string
   created_at: string
   updated_at: string
+  queued_at?: string
   started_at?: string
   finished_at?: string
   deadline?: string
@@ -103,7 +105,11 @@ export const trainingStatus: Record<TrainingStatus, string> = {
 
 const reasons: Record<string, string> = {
   waiting_for_quota: '正在等待 CPU、内存或 GPU 额度释放。可以先停止不用的工作区。',
-  waiting_for_node: '正在等同一台机器腾出所需的显卡、CPU 和内存。排队期间不占卡。',
+  waiting_for_node: '空闲显卡分散在不同机器上，正在等待同机多卡。排队期间不占卡。',
+  waiting_for_inventory: '节点资源信息尚未更新，系统会自动重试，无需重复提交。',
+  waiting_for_node_cpu: '有空闲显卡，正在等待同一台机器腾出足够的 CPU。',
+  waiting_for_node_memory: '有空闲显卡，正在等待同一台机器腾出足够的内存。',
+  waiting_for_node_resources: '有空闲显卡，正在等待一台能同时满足 CPU 和内存要求的机器。',
   gpu_mismatch: '机器上的显卡与任务配置不符，本次未启动训练。请联系管理员核对节点。',
   waiting_for_gpu: '正在等待空闲显卡，暂不占用资源。',
   script_missing: '找不到入口脚本，请检查项目目录和脚本名称。',
