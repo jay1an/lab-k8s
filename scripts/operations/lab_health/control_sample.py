@@ -13,6 +13,17 @@ from . import Result
 START = 'process_start_time_seconds'
 API = 'apiserver_request_total{'
 CODE = re.compile(r'[{,]code="(0|[1-5][0-9]{2})"(?=[,}])')
+WRITE_FIELDS = re.compile(r'[{,](verb|resource|dry_run|subresource)="([^"\\]*)"(?=[,}])')
+WRITE_VERBS = {'APPLY', 'PATCH', 'POST', 'PUT', 'DELETE', 'DELETECOLLECTION'}
+CONFIG_RESOURCES = {
+    'namespaces',
+    'limitranges',
+    'resourcequotas',
+    'networkpolicies',
+    'rolebindings',
+    'persistentvolumeclaims',
+    'serviceaccounts',
+}
 WAL = 'etcd_disk_wal_fsync_duration_seconds'
 BACKEND = 'etcd_disk_backend_commit_duration_seconds'
 # Select actual cumulative buckets, never estimate percentiles from two averages.
@@ -109,19 +120,45 @@ def local_metrics():
 
 def api_changes(first, last):
     delta, seconds = last.change(first)
-    errors = busy = 0
+    errors = busy = writes = configuration = denied = 0
+    complete = True
     for series, count in delta.items():
+        if not count:
+            continue
         status = CODE.search(series)[1]
         if status.startswith('5'):
             errors += count
         elif status == '429':
             busy += count
+        fields = WRITE_FIELDS.findall(series)
+        row = dict(fields)
+        if len(row) != 4 or len(fields) != 4:
+            complete = False
+            continue
+        if row['verb'] not in WRITE_VERBS or row['dry_run']:
+            continue
+        writes += count
+        if row['subresource']:
+            continue
+        if row['verb'] in ('APPLY', 'PATCH') and row['resource'] in CONFIG_RESOURCES:
+            configuration += count
+        if (
+            row['resource'] == 'persistentvolumes'
+            and status == '403'
+            and row['verb'] in ('APPLY', 'PATCH', 'PUT')
+        ):
+            denied += count
     total = sum(delta.values())
+    summary = (
+        f'实际写请求 {writes} 次，其中常用配置应用 {configuration} 次，卷更新被拒 {denied} 次'
+        if complete
+        else '写请求标签不完整，未分类'
+    )
     return Result(
         'control.requests',
         'API 请求变化',
-        'warn' if errors or busy or not total else 'ok',
-        f'{seconds:.1f} 秒新增 {total} 次，5xx {errors} 次，429 限流 {busy} 次',
+        'warn' if errors or busy or denied or not complete or not total else 'ok',
+        f'{seconds:.1f} 秒新增 {total} 次，5xx {errors} 次，429 限流 {busy} 次。{summary}',
     )
 
 

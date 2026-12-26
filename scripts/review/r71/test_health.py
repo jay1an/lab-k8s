@@ -269,6 +269,38 @@ class StudentStorage(unittest.TestCase):
         results = storage.volume_checks(self.claims, [self.volume], self.backups, self.now)
         return [r.key for r in results if r.status == 'fail']
 
+    def test_scheduling_confirms_current_binding_even_when_detached(self):
+        kube = Mock()
+        status = self.volume['status']
+        scheduled = {'type': 'Scheduled', 'status': 'True'}
+        status['conditions'] = [scheduled]
+        for marker, condition, expected in (
+            ('clear', 'True', 'ok'), ('', 'True', 'warn'), ('reported', 'True', 'warn'),
+            ('clear', 'False', 'warn'), ('clear', 'Unknown', 'warn')
+        ):
+            with self.subTest(marker=marker, condition=condition):
+                kube.get.return_value = f'pv\tlab-home-longhorn\t{marker}\ntmp\tlab-home-longhorn\treported\n'
+                scheduled['status'] = condition
+                item, = storage.scheduling(kube, self.claims, [self.volume])
+                self.assertEqual(item.status, expected)
+                self.assertNotIn('coder-u-test', item.detail)
+        kube.get.assert_called_with('pv', output=storage.SCHEDULING)
+
+    def test_scheduling_ambiguous_claims_and_unknown_condition(self):
+        kube = Mock()
+        kube.get.return_value = 'pv\tlab-home-longhorn\tclear\n'
+        self.volume['status']['conditions'] = [{'type': 'Scheduled', 'status': 'True'}]
+        for volumes in ([], [self.volume, self.volume]):
+            item, = storage.scheduling(kube, self.claims, volumes)
+            self.assertEqual(item.status, 'warn')
+        self.volume['status']['conditions'] = []
+        item, = storage.scheduling(kube, self.claims, [self.volume])
+        self.assertEqual(item.status, 'warn')
+        for text in ('pv\tlab-home-longhorn\tprivate\n', kube.get.return_value * 2):
+            kube.get.return_value = text
+            with self.assertRaisesRegex(ValueError, 'ambiguous'):
+                list(storage.scheduling(kube, self.claims, [self.volume]))
+
     def test_dormant_disks_and_failure(self):
         self.assertEqual(self.failed(), [])
         self.volume['status']['state'] = 'attached'

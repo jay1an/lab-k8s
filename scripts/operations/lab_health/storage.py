@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import json
 
 from r71 import readiness
-from . import age_seconds, check, count_groups
+from . import age_seconds, check, count_groups, observe
 
 LONGHORN = 'longhorn-system'
 GROUPS = {'lab-home-longhorn': 'coder-home', 'lab-exchange-longhorn': 'lab-exchange'}
@@ -68,7 +68,7 @@ def recent_daily(backups, now):
     return recent
 
 
-def volume_checks(claims, volumes, backups, now=None):
+def current_volumes(claims, volumes):
     # Detached volumes often have unknown robustness. Their last backup
     # and binding still matter. Ignore unrelated PVCs (e.g. the pip cache).
     eligible = [row for row in claims if row[0].startswith('coder-u-') and row[2] in GROUPS]
@@ -77,14 +77,59 @@ def volume_checks(claims, volumes, backups, now=None):
         binding = volume['status'].get('kubernetesStatus') or {}
         key = (binding.get('namespace'), binding.get('pvcName'), binding.get('pvName'))
         index.setdefault(key, []).append(volume)
-    counts = Counter()
-    recent = recent_daily(backups, now)
     for namespace, name, driver, pv, phase in eligible:
         current = index.get((namespace, name, pv), [])
-        if not pv or phase != 'Bound' or len(current) != 1:
+        item = current[0] if pv and phase == 'Bound' and len(current) == 1 else None
+        yield namespace, name, driver, pv, item
+
+
+# A missing annotation and a confirmed empty condition are different.
+# Project only that distinction. Raw scheduler messages can include paths,
+# node names and volume identifiers and must not enter the health report.
+SCHEDULING = (
+    'go-template={{range .items}}{{.metadata.name}}{{"\\t"}}{{.spec.storageClassName}}{{"\\t"}}'
+    '{{range $key, $value := .metadata.annotations}}{{if eq $key "longhorn.io/volume-scheduling-error"}}'
+    '{{if eq $value ""}}clear{{else}}reported{{end}}{{end}}{{end}}{{"\\n"}}{{end}}'
+)
+
+
+def scheduling(kube, claims, volumes):
+    reports = {}
+    for row in kube.get('pv', output=SCHEDULING).splitlines():
+        pv, storage_class, marker = row.split('\t')
+        if pv in reports or marker not in ('', 'clear', 'reported'):
+            raise ValueError('ambiguous scheduling observation')
+        reports[pv] = (storage_class, marker)
+
+    counts = Counter()
+    for _, _, driver, pv, item in current_volumes(claims, volumes):
+        conditions = [c for c in (item or {}).get('status', {}).get('conditions', [])
+                      if c.get('type') == 'Scheduled']
+        report = reports.get(pv)
+        if len(conditions) != 1 or not report or report[0] != driver:
+            counts['unknown'] += 1
+        elif conditions[0].get('status') == 'False' or report[1] == 'reported':
+            counts['blocked'] += 1
+        elif conditions[0].get('status') != 'True' or report[1] != 'clear':
+            counts['unknown'] += 1
+        else:
+            counts['ok'] += 1
+    total = sum(counts.values())
+    yield check('scheduling', '学生卷调度回报', total > 0 and counts['ok'] == total,
+                f'{total} 块的调度条件和卷记录一致',
+                f"调度提示 {counts['blocked']} 块，未确认 {counts['unknown']} 块，共 {total} 块，"
+                "核对 Longhorn 和控制面卷更新", warning=True)
+
+
+def volume_checks(claims, volumes, backups, now=None):
+    counts = Counter()
+    recent = recent_daily(backups, now)
+    total = 0
+    for namespace, name, driver, pv, item in current_volumes(claims, volumes):
+        total += 1
+        if item is None:
             counts['binding'] += 1
             continue
-        item, = current
         status, meta = item['status'], item['metadata']
         state, health = status.get('state'), status.get('robustness')
         if (meta.get('deletionTimestamp') or health == 'faulted' or
@@ -107,7 +152,6 @@ def volume_checks(claims, volumes, backups, now=None):
         else:
             counts['late'] += 1
 
-    total = len(eligible)
     summary = f"{counts['attached']} 块已挂载，{counts['detached']} 块已卸载"
     yield check('volumes', '学生数据卷', total > 0 and not (counts['binding'] + counts['unhealthy']),
                 summary, f"核对绑定和健康状态，共 {total} 块，绑定异常 {counts['binding']}，状态异常 {counts['unhealthy']}")
@@ -144,6 +188,8 @@ def storage(kube):
     volumes = kube.get('volumes.longhorn.io', '-n', LONGHORN)['items']
     backups = kube.get('backups.longhorn.io', '-n', LONGHORN)['items']
     yield from volume_checks(claims, volumes, backups)
+    yield from observe('scheduling', '学生卷调度回报', lambda: scheduling(kube, claims, volumes),
+                       '核对卷元数据读取和调度条件')
     target = kube.get('backuptargets.longhorn.io', 'nas-main', '-n', LONGHORN)['status']
     detached = kube.get('settings.longhorn.io', 'allow-recurring-job-while-volume-detached', '-n', LONGHORN)
     yield check('backup_target', 'Longhorn 备份目标',

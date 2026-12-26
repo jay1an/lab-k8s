@@ -20,6 +20,14 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 | 单机双卡 | [允许的型号与训练镜像](internal/training/hardware.go) · [训练硬件契约](../../contracts/training-hardware.md) · [PyTorch DDP 样例](../../services/lab-runtime/internal/training/examples/train_ddp.py) |
 | 独立训练 | [任务控制器](internal/training/controller.go) → [校验](internal/training/validate.go) → [存储](internal/training/storage.go) → [Job](internal/training/job.go) → [容器内执行](internal/training/runner.py) |
 
+### 为什么控制器还会下发相同的配置
+
+每轮都读取 Policy，检查命名空间版本、磁盘绑定、挂载和停用状态。[配置核对](internal/controller/projections.go)对上次完整下发成功的用户，按对象的资源类型、名字、命名空间保存写入响应的 UID、版本与请求内容摘要。命名空间沿用已有查询，其他六类配置[按类型核对当前版本](internal/kube/versions.go)。只有三者都不变时才省去写入。版本只比相等，不作大小比较。
+
+列表缺失、截断、超时或权限不足时，该类型照常写入。新进程首次运行、退出管理后重新加入或某位用户上次未完整应用时，重新下发。`NamespaceStatus.Applied` 包含核对成功的对象数，控制器内部另计实际写入和复用次数。核对总请求数用[值班手册](../../docs/operations/RUNBOOK.md#api-偶发超时或集群短时卡顿)。
+
+实验盘的[调度说明](internal/admission/volume_scheduling.go)只允许 Longhorn 管理器修改指定注解。已撤权的卷也要核对原绑定与先前的创建代次，不能以更新调度说明为由恢复挂载。
+
 ### 工作区已经停了，为什么还在占额度
 
 1. [inventory.go](internal/controller/inventory.go) 收集完整工作负载清单。某种清单读取失败时，不能把没读到当作不存在。

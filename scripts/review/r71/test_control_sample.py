@@ -18,7 +18,9 @@ NODE = 'lab-control-01'
 def api(**codes):
     rows = ['process_start_time_seconds 30', 'irrelevant_metric 123']
     for code, n in codes.items():
-        rows.append(f'apiserver_request_total{{verb="GET",code="{code}",resource="private"}} {n}')
+        rows.append(
+            f'apiserver_request_total{{verb="GET",code="{code}",resource="private",dry_run="",subresource=""}} {n}'
+        )
     return '\n'.join(rows)
 
 
@@ -117,6 +119,33 @@ class Deltas(unittest.TestCase):
         for invalid in (api(), api(**{'400': 'inf'}), api(**{'bad': 3}), api(**{'503': -1})):
             with self.assertRaises(ValueError):
                 sample.parse(invalid, api=True)
+
+    def test_write_projection_distinguishes_real_changes_and_previews(self):
+        first = sample.parse(api(**{'200': 2}), api=True)
+        rows = [
+            ('APPLY', 'networkpolicies', '200', '', '', 20),
+            ('PATCH', 'serviceaccounts', '200', '', '', 5),
+            ('PATCH', 'limitranges', '200', 'All', '', 10),
+            ('PUT', 'persistentvolumes', '403', '', '', 3),
+            ('PUT', 'persistentvolumes', '403', 'All', '', 7),
+            ('PUT', 'persistentvolumes', '403', '', 'status', 1),
+            ('PUT', 'leases', '200', '', '', 4),
+            ('GET', 'private', '403', '', '', 4),
+        ]
+        text = api(**{'200': 4}) + ''.join(
+            f'\napiserver_request_total{{resource="{res}",verb="{verb}",code="{code}",'
+            f'subresource="{sub}",dry_run="{dry}"}} {count}'
+            for verb, res, code, dry, sub, count in rows
+        )
+        last = sample.parse(text, api=True)
+        result = sample.api_changes(first, last)
+        self.assertEqual(result.status, 'warn')
+        self.assertIn('实际写请求 33 次，其中常用配置应用 25 次，卷更新被拒 3 次', result.detail)
+        self.assertNotIn('private', str(result))
+        missing = text.replace('verb="PUT",', '')
+        result = sample.api_changes(first, sample.parse(missing, api=True))
+        self.assertIn('未分类', result.detail)
+        self.assertNotIn('被拒 0 次', result.detail)
 
 
 class Sampling(unittest.TestCase):
