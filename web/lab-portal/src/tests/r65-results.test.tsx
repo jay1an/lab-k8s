@@ -2,6 +2,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Move, Snapshot } from '../api/coderWorkspaces'
+import type { WorkspaceImage } from '../api/environments'
 import { TrainingOutput } from '../components/TrainingOutput'
 import base from '../fixtures/me/me-basic.json'
 import sample from '../fixtures/resources/workspaces-own-synthetic.json'
@@ -25,8 +26,8 @@ const snapshot: Snapshot = {
   status: 'stopped', build: 'build', version: 'v2', activeVersion: 'v2', lastUsed: 0,
   outdated: false, needsUpdate: false, canChange: true,
 }
-const image = { template_slug: snapshot.slug, template_version_id: 'v2', pool: 'cpu',
-  label: 'CPU 通用', environment: 'notebook', jupyter: true }
+const image: WorkspaceImage = { template_slug: snapshot.slug, template_version_id: 'v2', pool: 'cpu',
+  label: 'CPU 通用', environment: 'notebook', jupyter: true, default: true, gpu_type_ids: [], max_gpu_cards: 0 }
 const plan = { cpu: '1', memory: '2', count: 0, host: 'auto', typeId: '', personalId: '', environment: 'notebook' }
 const item = { row: data, snapshot }
 const changed = vi.fn()
@@ -116,6 +117,14 @@ describe('结果页和个人工作区', () => {
     expect(await screen.findByRole('link', { name: '在 JupyterLab 打开' })).toHaveAttribute('href',
       connections.items[1].href+'lab/tree/LabRuns/'+id+'/project')
     expect(stub.change).toHaveBeenCalledTimes(1)
+  })
+  it('服务端缺少 CPU 镜像的硬件信息时，不能直接启动', async () => {
+    api.listWorkspaceImages.mockResolvedValue({ items: [{ ...image, max_gpu_cards: undefined }] })
+    render(view())
+    fireEvent.click(see())
+    await screen.findByText(/没有可用的 JupyterLab/)
+    expect(screen.queryByRole('button', { name: '启动工作区' })).not.toBeInTheDocument()
+    expect(stub.change).not.toHaveBeenCalled()
   })
   it('换选工作区时重新核对环境，版本更新需要明确操作', async () => {
     const second = { ...snapshot, id: 'next', build: 'other', name: 'cpu-next', outdated: true, version: 'v1' }

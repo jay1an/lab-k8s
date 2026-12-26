@@ -1,7 +1,9 @@
-import { PORTAL_ENVIRONMENT } from '../lib/environment'
-import { resolveLinkPolicy } from '../lib/linkPolicy'
+import { changed, check, request, sameSiteCoder, uncertain, uuid } from './coderSession'
 import { coderCsrfToken } from '../lib/session'
-import { singleNodeCards } from '../lib/workspace_capacity'
+import { gpuAllowance, singleNodeCards } from '../lib/workspace_capacity'
+import {
+  isCpuTemplate, isGpuTemplate, matchesWorkspaceHardware, supportsPortalHardware, workspaceTemplate,
+} from '../lib/workspaceHardware'
 import type { PortalApi } from './client'
 import type { Me } from './types'
 import type { WorkspaceSummary } from './resources-types'
@@ -52,6 +54,7 @@ export type Snapshot = {
   outdated: boolean
   needsUpdate: boolean
   personal?: boolean
+  environmentLabels?: ReadonlyMap<string, string>
   lastUsed: number
   canChange: boolean
 }
@@ -76,116 +79,12 @@ export interface NewWorkspace {
 export type Move = { id: string; build: string; version: string; transition: 'start' | 'stop'; owner: string; name: string; scheduleUnconfirmed?: boolean }
 export const autoStopOptions = [1, 2, 4, 8] as const
 
-const uuid = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(value)
-const changed = '工作区已变化，请刷新后再操作。'
+export { actionError, sameSiteCoder, watchWorkspaceChange, WorkspaceProblem } from './coderSession'
+
 const stale = '基础环境有更新，请刷新后重新选择。'
 const unsupported = '此工作区需要在 Coder 中检查配置。'
 const session = '登录账号已变化，请刷新页面。'
-const uncertain = '未能确认操作结果，请先刷新工作区列表。'
-const official = ['lab-cpu-small', 'lab-gpu-t4']
 const positive = /^(?:[1-9]\d{0,5}(?:\.\d{1,3})?|0\.\d{1,3})$/
-
-export class WorkspaceProblem extends Error {}
-function check(value: unknown, msg = changed): asserts value {
-  if (!value) throw new WorkspaceProblem(msg)
-}
-export function actionError(error: unknown) {
-  return error instanceof WorkspaceProblem ? error.message : '暂时无法读取 Coder 信息，请稍后重试。'
-}
-
-export function sameSiteCoder(api: Pick<UserApi, 'mode'>, owner: string) {
-  const policy = resolveLinkPolicy(api.mode)
-  return api.mode === 'live' && PORTAL_ENVIRONMENT === 'production' && uuid(owner) &&
-    !!policy && location.protocol === 'https:' && location.origin === new URL(policy.accessUrl).origin
-}
-
-// Use Coder's read-only workspace events as a hint to re-read the Policy
-// list. Neither access links nor workspace details come from this socket.
-export function watchWorkspaceChange(api: Pick<UserApi, 'mode'>, owner: string, id: string, changed: () => void) {
-  if (!uuid(id) || !sameSiteCoder(api, owner) || typeof WebSocket !== 'function') return
-  let socket: WebSocket
-  try {
-    socket = new WebSocket('wss://' + location.host + '/api/v2/workspaces/' + id + '/watch-ws')
-  } catch {
-    return
-  }
-  let previous = ''
-  let pending = 0
-  let next = 0
-  let closed = false
-  const stop = () => {
-    if (closed) return
-    closed = true
-    window.clearTimeout(pending)
-    socket.onmessage = socket.onclose = socket.onerror = null
-    socket.close()
-  }
-  socket.onmessage = ({ data }) => {
-    if (closed || typeof data !== 'string' || data.length > 1024 * 1024) return
-    try {
-      const event = JSON.parse(data)
-      if (event?.type !== 'data') return
-      const row = event.data
-      const b = row?.latest_build
-      if (row?.id !== id || row.owner_id !== owner || b?.workspace_id !== id || b.workspace_owner_id !== owner ||
-          !uuid(b.id) || typeof b.status !== 'string') return
-      const agents = b.resources?.flatMap((r: { agents?: { status: string; lifecycle_state: string }[] }) =>
-        r.agents?.map(a => [a.status, a.lifecycle_state]) ?? [])
-      const state = JSON.stringify([b.id, b.status, b.deadline, agents])
-      if (previous === state) return
-      previous = state
-      if (!pending) {
-        pending = window.setTimeout(() => {
-          pending = 0
-          next = Date.now() + 750
-          if (!closed) changed()
-        }, Math.max(90, next - Date.now()))
-      }
-    } catch {
-      // Keep the normal refresh path for old servers or malformed events.
-    }
-  }
-  socket.onclose = socket.onerror = stop
-  return stop
-}
-
-// Coder's normal browser session and CSRF protection. No session keys, API tokens or write retries.
-async function request<T>(path: string, write?: { csrf: string; payload: object; schedule?: 'ttl' | 'extend' }, signal?: AbortSignal): Promise<T> {
-  if (signal?.aborted) throw new WorkspaceProblem(changed)
-  const headers = new Headers({ Accept: 'application/json' })
-  if (write) {
-    headers.set('Content-Type', 'application/json')
-    headers.set('X-CSRF-Token', write.csrf)
-  }
-  const controller = new AbortController()
-  const cancel = () => controller.abort()
-  const timer = window.setTimeout(cancel, 15_000)
-  signal?.addEventListener('abort', cancel, { once: true })
-  try {
-    if (signal?.aborted) throw new WorkspaceProblem(changed)
-    const response = await fetch('/api/v2/' + path, {
-      credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
-      headers, method: write?.schedule ? 'PUT' : write ? 'POST' : 'GET', body: write ? JSON.stringify(write.payload) : undefined,
-    })
-    if (response.status === 401) throw new WorkspaceProblem('登录已过期，请重新登录。')
-    if (response.status === 403) throw new WorkspaceProblem('当前账号没有操作权限，请刷新后检查。')
-    if (response.status === 409) throw new WorkspaceProblem(path.endsWith('/workspaces') ? '已存在同名工作区，请换个名称。' : changed)
-    if (response.status === 400 || response.status === 422)
-      throw new WorkspaceProblem(write?.schedule ? '无法保存自动停止时间，请刷新后核对设置。' : '配置未通过检查，请核对名称、规格和环境。')
-    if (!response.ok) throw new WorkspaceProblem(write ? uncertain : '暂时无法读取 Coder 信息。')
-    if (write?.schedule) {
-      check(response.status === (write.schedule === 'ttl' ? 204 : 200), uncertain)
-      return undefined as T
-    }
-    return await response.json() as T
-  } catch (error) {
-    if (write && !(error instanceof WorkspaceProblem)) throw new WorkspaceProblem(uncertain)
-    throw error
-  } finally {
-    clearTimeout(timer)
-    signal?.removeEventListener('abort', cancel)
-  }
-}
 
 function snapshot(item: Official, owner: string): Snapshot {
   const b = item.latest_build
@@ -200,7 +99,7 @@ function snapshot(item: Official, owner: string): Snapshot {
     ttlMs: item.ttl_ms == null ? 0 : Number.isSafeInteger(item.ttl_ms) && item.ttl_ms >= 0 ? item.ttl_ms : undefined,
     maxStopAt: b.max_deadline && Date.parse(b.max_deadline) > 0 ? b.max_deadline : undefined,
     autoStopAt: b.status === 'running' && b.deadline && Date.parse(b.deadline) > 0 ? b.deadline : undefined,
-    canChange: !item.dormant_at && b.job?.status === 'succeeded' && official.includes(item.template_name)
+    canChange: !item.dormant_at && b.job?.status === 'succeeded' && !!workspaceTemplate(item.template_name)
       && ['never', 'always'].includes(item.automatic_updates) && uuid(item.template_active_version_id),
   }
 }
@@ -213,11 +112,19 @@ export async function listSnapshots(api: UserApi, owner: string) {
     request<{ workspaces: Official[] }>('workspaces?q=owner:me&limit=100'),
     api.listWorkspaceImages?.().catch(() => null),
   ])
+  const labels = new Map<string, Map<string, string>>()
+  for (const image of catalog?.items ?? []) {
+    if (image.kind === 'personal') continue
+    const version = image.template_version_id
+    if (!labels.has(version)) labels.set(version, new Map())
+    labels.get(version)!.set(image.environment, image.label)
+  }
   const privateRevisions = new Set(catalog?.items.filter(i => i.kind === 'personal' && i.pin_version).map(i => i.template_version_id))
   for (const item of data.workspaces ?? []) {
     if (item.owner_id !== owner || !item.latest_build) continue
     const result = snapshot(item, owner)
     result.personal = privateRevisions.has(result.version)
+    result.environmentLabels = labels.get(result.version)
     entries.set(result.id, result)
   }
   return entries
@@ -288,7 +195,7 @@ export function specProblem(cpu: string, memory: string, me: Me) {
 // Coder applies a new TTL on the next start. Editing only a stopped GPU
 // workspace avoids implying that saving this will stop a running process.
 export async function saveGpuSchedule(api: UserApi, owner: string, seen: Snapshot, hours: number, signal?: AbortSignal) {
-  check(seen.owner === owner && seen.slug === 'lab-gpu-t4' && seen.status === 'stopped' &&
+  check(seen.owner === owner && isGpuTemplate(seen.slug) && seen.status === 'stopped' &&
     seen.canChange && !seen.personal && seen.ttlMs !== undefined && uuid(seen.template), unsupported)
   check(hours === 0 || autoStopOptions.some(n => n === hours), '请选择有效的自动停止时间。')
   const { csrf } = await identity(api, owner, signal)
@@ -307,7 +214,7 @@ export async function saveGpuSchedule(api: UserApi, owner: string, seen: Snapsho
 
 const hour = 3_600_000
 export function extensionDeadline(row: Snapshot, now: number): number | null {
-  if (row.slug !== 'lab-gpu-t4' || row.status !== 'running' || row.personal || !row.canChange || !row.autoStopAt) return null
+  if (!isGpuTemplate(row.slug) || row.status !== 'running' || row.personal || !row.canChange || !row.autoStopAt) return null
   const deadline = Date.parse(row.autoStopAt)
   if (!(deadline > now && deadline - now <= hour / 2)) return null
   if (row.maxStopAt && !(deadline + hour <= Date.parse(row.maxStopAt))) return null
@@ -332,7 +239,7 @@ export async function savedPlan(api: UserApi, owner: string, row: Snapshot, sign
   check(sameSiteCoder(api, owner) && owner === row.owner && uuid(row.build), session)
   const params = await request<{ name: string; value: string }[]>('workspacebuilds/' + row.build + '/parameters', undefined, signal)
   const fields = new Map(params.map(p => [p.name, p.value]))
-  check(fields.size === params.length, unsupported)
+  check(fields.size === params.length && params.every(p => typeof p.value === 'string'), unsupported)
   const cpu = fields.get('cpu') ?? ''
   const memory = (fields.get('memory') ?? '').replace(/Gi$/, '')
   const count = fields.get('gpu_count') ?? ''
@@ -340,20 +247,22 @@ export async function savedPlan(api: UserApi, owner: string, row: Snapshot, sign
   const typeId = fields.get('gpu_type_id') ?? ''
   const environment = fields.get('environment') ?? ''
   const personalId = fields.get('personal_image_id') ?? ''
-  check((validSize(cpu) || /^[1-9]\d{0,5}m$/.test(cpu)) && validSize(memory) && /^(0|1|2)$/.test(count), unsupported)
-  check(environment && ['auto', 'lab-t4-01', 'lab-t4-02'].includes(host) && (!personalId || uuid(personalId)), unsupported)
-  check(row.slug === 'lab-cpu-small' ? count === '0' && !typeId : Number(count) > 0 && typeId === 'tesla-t4-16gb', unsupported)
+  check((validSize(cpu) || /^[1-9]\d{0,5}m$/.test(cpu)) && validSize(memory) && /^(0|[1-9]\d*)$/.test(count), unsupported)
+  check(environment && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) && (!personalId || uuid(personalId)), unsupported)
+  check(matchesWorkspaceHardware(row.slug, typeId, Number(count)), unsupported)
   return { cpu: cpu.endsWith('m') ? String(parseInt(cpu, 10) / 1000) : cpu, memory, count: Number(count), typeId, host, environment, personalId }
 }
 
 function matchingImage(items: WorkspaceImage[], slug: string, version: string, plan: StartPlan) {
-  return items.find(i => i.template_slug === slug && i.template_version_id === version &&
+  const matches = items.filter(i => i.template_slug === slug && i.template_version_id === version &&
     (plan.personalId ? i.kind === 'personal' && i.personal_image_id === plan.personalId && !!i.pin_version :
       (!i.kind || i.kind === 'official') && !i.personal_image_id && i.environment === plan.environment))
+  const [image] = matches
+  return matches.length === 1 && supportsPortalHardware(image, plan.typeId, plan.count) ? image : undefined
 }
 
 export function cpuNotebook(seen: Snapshot, plan: StartPlan, items: WorkspaceImage[]) {
-  if (seen.slug !== 'lab-cpu-small' || seen.status !== 'stopped' || !seen.canChange || plan.count !== 0 || plan.typeId ||
+  if (!isCpuTemplate(seen.slug) || seen.status !== 'stopped' || !seen.canChange || plan.count !== 0 || plan.typeId ||
       !!seen.personal !== !!plan.personalId || (plan.personalId && seen.needsUpdate)) return null
   const update = seen.outdated && !plan.personalId
   const image = matchingImage(items, seen.slug, update ? seen.activeVersion : seen.version, plan)
@@ -361,12 +270,11 @@ export function cpuNotebook(seen: Snapshot, plan: StartPlan, items: WorkspaceIma
 }
 
 async function approved(api: UserApi, slug: string, version: string, plan: StartPlan, template?: string, signal?: AbortSignal, notebook?: Snapshot) {
-  check(uuid(version) && api.listWorkspaceImages && official.includes(slug), unsupported)
+  check(uuid(version) && api.listWorkspaceImages && workspaceTemplate(slug), unsupported)
   const list = await api.listWorkspaceImages()
-  if (notebook) check(cpuNotebook(notebook, plan, list.items), stale)
-  const image = matchingImage(list.items, slug, version, plan)
-  check(image && (plan.count > 0 ? image.pool === 'gpu-standard' && image.gpu_type_ids.includes(plan.typeId) && plan.count <= image.max_gpu_cards :
-    image.pool === 'cpu' && !plan.typeId), stale)
+  const image = notebook ? cpuNotebook(notebook, plan, list.items)?.image
+    : matchingImage(list.items, slug, version, plan)
+  check(image && image.template_version_id === version, stale)
   const root = 'templateversions/' + version
   const info = await request<{ id: string; template_id: string; job: { status: string }; archived: boolean }>(root, undefined, signal)
   check(info.id === version && uuid(info.template_id) && (!template || template === info.template_id) &&
@@ -374,6 +282,16 @@ async function approved(api: UserApi, slug: string, version: string, plan: Start
   const published = await request<{ id: string; name: string; active_version_id: string; allow_user_autostop?: boolean }>('templates/' + info.template_id, undefined, signal)
   check(published.id === info.template_id && published.name === slug &&
     (plan.personalId || published.active_version_id === version), stale)
+  // Most builds use auto. For an explicit pin, re-check the target version:
+  // both the list of nodes and the version may have changed since the stop.
+  if (plan.host !== 'auto') {
+    const params = await request<{ name: string; type: string; options?: { value: string }[] }[]>(
+      root + '/rich-parameters', undefined, signal)
+    const hosts = params.filter(p => p.name === 'host')
+    check(hosts.length === 1 && hosts[0].type === 'string' &&
+      hosts[0].options?.filter(o => o.value === plan.host).length === 1,
+    '原计算节点已不可用，请在 Coder 中更改节点。')
+  }
   return published
 }
 
@@ -384,10 +302,11 @@ async function allowStart(api: UserApi, me: Me, plan: StartPlan) {
   check(me.pools.some(item => item.id === pool && item.open), '这个资源池暂未开放。')
   if (plan.count) {
     const [auth, types] = await Promise.all([api.getGpuAuthorizations?.(), api.listGPUTypes?.()])
-    const model = types?.items.find(item => item.type_id === plan.typeId && item.tier === 'standard')
-    const quota = auth?.pools?.[pool]
-    check(quota && quota.remaining_cards >= plan.count, 'GPU 额度不足，请先释放显卡或申请临时额度。')
-    check((singleNodeCards(model) ?? 0) >= plan.count,
+    const models = types?.items.filter(item => item.type_id === plan.typeId && item.tier === 'standard')
+    const quota = gpuAllowance(me, pool, auth ?? null)
+    check(quota.poolView?.pool === pool && quota.allowed && quota.remainingCards >= plan.count,
+      'GPU 额度不足，请先释放显卡或申请临时额度。')
+    check(models?.length === 1 && (singleNodeCards(models[0]) ?? 0) >= plan.count,
       '暂时没有足够的可用显卡，可改用排队的 GPU 任务。')
   }
 }
@@ -401,7 +320,7 @@ function move(build: Build, id: string, owner: string, name: string, version: st
 export async function changeWorkspace(api: UserApi, owner: string, seen: Snapshot, intent: Intent, signal?: AbortSignal, viewerPlan?: StartPlan) {
   check(intent === 'start' || intent === 'update' || intent === 'stop', unsupported)
   if (viewerPlan) {
-    check(seen.slug === 'lab-cpu-small' && viewerPlan.count === 0 && !viewerPlan.typeId &&
+    check(isCpuTemplate(seen.slug) && viewerPlan.count === 0 && !viewerPlan.typeId &&
       intent === (seen.outdated && !viewerPlan.personalId ? 'update' : 'start'), unsupported)
   }
   const { me, csrf } = await identity(api, owner, signal)
@@ -416,19 +335,13 @@ export async function changeWorkspace(api: UserApi, owner: string, seen: Snapsho
     await Promise.all([approved(api, seen.slug, version, plan, seen.template, signal, viewerPlan && seen), allowStart(api, me, plan)])
   }
   const latest = await current(api, owner, seen, signal)
-  if (transition === 'start' && latest.slug === 'lab-gpu-t4') check(latest.ttlMs === seen.ttlMs, '自动停止时间已变化，请刷新后确认。')
+  if (transition === 'start' && isGpuTemplate(latest.slug)) check(latest.ttlMs === seen.ttlMs, '自动停止时间已变化，请刷新后确认。')
   const payload = transition === 'stop' ? { transition } : { transition, template_version_id: version }
   const result = await request<Build>('workspaces/' + seen.id + '/builds', { csrf, payload }, signal)
   return move(result, seen.id, owner, seen.name, version, transition)
 }
 
-/** Other published templates still have their own creation form in Coder. */
-export function supportsPortalHardware(image: WorkspaceImage, typeId: string, count: number): boolean {
-  if (!Number.isInteger(count)) return false
-  if (image.pool === 'cpu') return image.template_slug === 'lab-cpu-small' && count === 0 && !typeId
-  return image.pool === 'gpu-standard' && image.template_slug === 'lab-gpu-t4' &&
-    typeId === 'tesla-t4-16gb' && count >= 1 && count <= 2
-}
+export { supportsPortalHardware }
 
 export async function createWorkspace(api: UserApi, owner: string, spec: NewWorkspace, signal?: AbortSignal) {
   const { image, name, cpu, memory, typeId, count } = spec

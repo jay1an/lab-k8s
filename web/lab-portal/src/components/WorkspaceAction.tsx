@@ -1,3 +1,4 @@
+import { workspaceGpuLabel } from '../lib/workspaceHardware'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowUpCircle, LoaderCircle, Play, Square } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -97,7 +98,7 @@ export function WorkspaceAction({ row, changed, coderHref, explicitStop = false 
         <strong>{row.name}</strong>
         {stopping ? <p>请先保存进度。停止会中断终端和工作区内的程序，个人盘文件会保留。单独提交的 GPU 任务会继续运行。</p> :
           update ? <>
-            {plan ? <p>{plan.cpu} 核 · {plan.memory} GiB{plan.count ? ' · T4 × ' + plan.count : ''}</p> :
+            {plan ? <p>{plan.cpu} 核 · {plan.memory} GiB{plan.count ? ' · ' + workspaceGpuLabel(row.slug) + ' × ' + plan.count : ''}</p> :
               !problem ? <p role="status">正在核对原有配置…</p> : null}
             {!problem ? <p>用最新模板启动，沿用原来的资源配置和个人盘。基础环境可能变化。</p> : null}
             {!problem && coderHref ? <a href={coderHref} target="_blank" rel="noopener noreferrer">在 Coder 中查看版本</a> : null}

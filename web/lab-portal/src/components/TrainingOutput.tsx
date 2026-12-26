@@ -1,3 +1,4 @@
+import { isCpuTemplate } from '../lib/workspaceHardware'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowUpRight, FolderOpen, LoaderCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -74,7 +75,7 @@ function Viewer({ id, finished }: { id: string; finished: boolean }) {
   if (move && !connected) return progress
   const choices = finished && !move && me.home.status === 'READY' && me.pools.some(p => p.id === 'cpu' && p.open) &&
     !items.some(({ row }) => row.status === 'starting' || row.status === 'running' && row.agent_status === 'connecting')
-    ? items.flatMap(({ snapshot: s }) => s?.slug === 'lab-cpu-small' && s.canChange && s.status === 'stopped' &&
+    ? items.flatMap(({ snapshot: s }) => s && isCpuTemplate(s.slug) && s.canChange && s.status === 'stopped' &&
       !(s.personal && s.needsUpdate) ? [s] : []) : []
   const fallback = progress || (choices.length ?
     <button type="button" className="btn btn-secondary" onClick={() => setChoosing(true)}><FolderOpen />用 CPU 查看</button> :

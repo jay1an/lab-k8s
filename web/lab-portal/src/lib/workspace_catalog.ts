@@ -1,3 +1,4 @@
+import { legacyGpuTemplate, workspaceTemplate } from './workspaceHardware'
 import type { Environment, WorkspaceImage } from '../api/environments'
 
 export type WorkspacePool = 'cpu' | 'gpu-standard' | 'gpu-premium'
@@ -102,7 +103,7 @@ export function legacyChoices(
         : version.gpu_type_ids?.length && version.coder_environment_value
           ? [{
               pool,
-              template_slug: version.template_slug ?? (pool === 'gpu-premium' ? 'lab-gpu-premium' : 'lab-gpu-t4'),
+              template_slug: version.template_slug ?? (pool === 'gpu-premium' ? 'lab-gpu-premium' : legacyGpuTemplate(typeId)),
               gpu_type_ids: version.gpu_type_ids,
               coder_environment_value: version.coder_environment_value,
               max_gpu_cards: undefined,
@@ -113,8 +114,9 @@ export function legacyChoices(
         if (pool !== 'cpu' && !option.gpu_type_ids.includes(typeId)) continue
         if (!option.template_slug || !option.coder_environment_value) continue
         const key = choiceIdentity(option.template_slug, option.coder_environment_value)
-        const legacySingleCard = option.pool === 'gpu-standard' && option.template_slug === 'lab-gpu-t4'
-        const maxGpuCards = option.max_gpu_cards ?? (legacySingleCard ? 1 : 0)
+        const profile = workspaceTemplate(option.template_slug)
+        const legacyCards = profile?.pool === option.pool && profile.gpu_type_id === typeId ? profile.legacy_cards : 0
+        const maxGpuCards = option.max_gpu_cards ?? legacyCards
         const candidate: WorkspaceChoice = {
           key,
           value: key,

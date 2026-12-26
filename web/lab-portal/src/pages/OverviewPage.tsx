@@ -1,3 +1,4 @@
+import { isCpuTemplate, isGpuTemplate, workspaceGpuLabel } from '../lib/workspaceHardware'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -90,15 +91,16 @@ function Work() {
         {items.map(({ row, snapshot }) => {
           const spec = row.spec
           const total = (row.base_gpu_cards ?? 0) + (row.extra_gpu_cards ?? row.gpu_extra_cards ?? 0)
-          const gpu = total > 0 || snapshot?.slug === 'lab-gpu-t4'
+          const gpu = total > 0 || isGpuTemplate(snapshot?.slug)
           const running = row.status === 'running'
           const ready = running && row.agent_status === 'connected'
           const pending = list.waiting === row.id
           const status = pending ? '已提交' : running && !ready ?
             row.agent_status === 'disconnected' ? '连接中断' : '正在连接' : workspaceStatusZh(row.status)
+          const model = workspaceGpuLabel(snapshot?.slug)
           const label = spec ? spec.cpu_millicores / 1000 + ' 核 · ' + formatBytes(spec.memory_bytes)
-            + (total ? ' · T4 × ' + total : '') : snapshot?.personal ? '个人镜像' : gpu ? 'GPU · T4' :
-              snapshot?.slug === 'lab-cpu-small' ? 'CPU' : ''
+            + (total ? ' · ' + model + ' × ' + total : '') : snapshot?.personal ? '个人镜像' : gpu ? model :
+              isCpuTemplate(snapshot?.slug) ? 'CPU' : ''
           const to = '/workspaces?selected=' + encodeURIComponent(row.id)
           return <article key={row.id} className="desk-workspace">
             <div className="desk-identity">

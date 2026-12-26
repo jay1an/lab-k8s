@@ -8,6 +8,7 @@ import type { WorkspacePool } from './workspace_catalog'
  * omit the per-node limit and can only be trusted for one card. */
 export function singleNodeCards(type: GPUType | undefined): number | null {
   if (!type || !type.capacity_known || type.available == null) return null
+  if (type.max_single_node === null) return null
   const perNode = type.max_single_node ?? 1
   if (!Number.isInteger(perNode) || !Number.isInteger(type.available)) return null
   if (!type.schedulable || !type.whole_card || type.mixed_card_node) return 0
@@ -24,8 +25,10 @@ export function gpuAllowance(me: Me | null, pool: WorkspacePool, auth: GPUAuthor
 
   if (poolView) {
     const limit = poolView.effective_limit_cards ?? poolView.account_limit_cards
+    const counts = [limit, poolView.account_used_cards, poolView.account_reserved_cards, poolView.remaining_cards]
     const unreserved = limit - poolView.account_used_cards - poolView.account_reserved_cards
-    const remainingCards = Math.max(0, Math.min(poolView.remaining_cards, unreserved))
+    const remainingCards = counts.every(n => Number.isSafeInteger(n) && n >= 0)
+      ? Math.max(0, Math.min(poolView.remaining_cards, unreserved)) : 0
     return { access, allowed, remainingCards, poolView }
   }
 

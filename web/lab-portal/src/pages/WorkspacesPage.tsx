@@ -1,3 +1,4 @@
+import { isCpuTemplate, isGpuTemplate, workspaceGpuLabel, workspaceTemplate } from '../lib/workspaceHardware'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, ChevronDown, Cpu, Monitor, Plus, RefreshCw, Search, SquareTerminal, X } from 'lucide-react'
@@ -126,9 +127,10 @@ function WorkspaceCard({ row, snapshot, open, onToggle, pending, changed, stale 
   const extra = row.extra_gpu_cards ?? row.gpu_extra_cards
   const borrowed = !!extra && extra > 0
   const totalGpu = (row.base_gpu_cards ?? 0) + (extra ?? 0)
-  const gpuTemplate = snapshot?.slug === 'lab-gpu-t4'
+  const gpuTemplate = isGpuTemplate(snapshot?.slug)
   const detail = row.spec ? [row.spec.cpu_millicores / 1000 + ' 核', formatBytes(row.spec.memory_bytes),
-    totalGpu > 0 ? 'GPU × ' + totalGpu : null] : [snapshot?.personal ? '个人镜像' : gpuTemplate ? 'GPU · Tesla T4' : snapshot?.slug === 'lab-cpu-small' ? 'CPU' : snapshot?.slug]
+    totalGpu > 0 ? workspaceGpuLabel(snapshot?.slug) + ' × ' + totalGpu : null] : [snapshot?.personal ? '个人镜像' : gpuTemplate
+      ? 'GPU · ' + workspaceTemplate(snapshot?.slug)?.model : isCpuTemplate(snapshot?.slug) ? 'CPU' : snapshot?.slug]
   const used = snapshot?.lastUsed && !running ? formatDateTime(new Date(snapshot.lastUsed).toISOString()) : ''
   const description = detail.filter(Boolean).join(' · ')
   const headline = row.status === 'running' && row.agent_status !== 'connected' ?
@@ -199,13 +201,13 @@ function Stored({ snapshot }: { snapshot?: Snapshot }) {
     [api, owner, snapshot?.build], snapshot?.build)
   if (loading) return <Skeleton lines={1} />
   if (error || !data) return <p className="muted small">工作区已停止，启动后可连接。</p>
-  const environment = data.personalId ? '个人镜像' : data.count ? 'PyTorch' :
-    data.environment === 'cpu-vscode-web-v4-145-2' ? 'VS Code' : data.environment === 'cpu-dev-diagnostics-r26' ? 'JupyterLab' : 'CPU'
+  const environment = data.personalId ? '个人镜像'
+    : snapshot?.environmentLabels?.get(data.environment) ?? (data.count ? 'GPU' : 'CPU')
   return <dl className="ws-stored">
     <div><dt>基础环境</dt><dd>{environment}</dd></div>
     <div><dt>CPU</dt><dd>{data.cpu} 核</dd></div>
     <div><dt>内存</dt><dd>{data.memory} GiB</dd></div>
-    {data.count > 0 ? <div><dt>GPU</dt><dd>T4 × {data.count}</dd></div> : null}
+    {data.count > 0 ? <div><dt>GPU</dt><dd>{workspaceGpuLabel(snapshot?.slug)} × {data.count}</dd></div> : null}
     <div><dt>计算节点</dt><dd>{data.host === 'auto' ? '自动分配' : data.host}</dd></div>
     {data.count > 0 && snapshot && <WorkspaceSchedule key={snapshot.build} row={snapshot} />}
   </dl>

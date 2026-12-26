@@ -12,6 +12,10 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 
 看到 `REVIEW_PORTAL_READY` 后打开 [学生预览](http://127.0.0.1:4186/lab/?token=member)。另用一个浏览器配置文件打开[管理员预览](http://127.0.0.1:4186/lab/?token=admin)。两个临时身份只在本机可用。修改后端或前端构建产物后重启预览。
 
+门户和后端共同读取[工作区模板定义](../../services/lab-policy/internal/model/workspace_templates.json)。单机可用卡数来自服务端实时观测，旧接口省略该字段时最多使用一张，明确返回未知时暂不创建。目标机器由 Coder 的模板版本核对。独立训练使用[训练硬件配置](../../contracts/training-hardware.md)。
+
+[共享输入](shared-inputs.json)限定本地预览可读取的仓库外层文件。修改清单或[接口索引](../../contracts/portal-apis.json)时核对[容器构建目录](../../deploy/lab-portal-candidate/Dockerfile.dockerignore)。在仓库根执行 `node scripts/review/local/portal-inputs.mjs` 可验证构建和打包都能识别未提交的共享改动。
+
 ## 先找用户正在做的事
 
 | 场景 | 从页面跟到请求 |
@@ -24,7 +28,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 学生等开通、管理员开通 | [概览](src/pages/OverviewPage.tsx) · [开通面板](src/pages/admin/StudentSetupPanel.tsx) → [开通接口](src/api/studentSetup.ts) |
 | 选择工作区环境 | [新建](src/pages/WorkspaceCreatePage.tsx) → [环境目录和链接](src/lib/workspace_catalog.ts) · [默认、手选与失效处理](src/lib/workspace_selection.ts) |
 | 从申请或个人盘返回创建页 | [页面范围](src/App.tsx) → [临时表单](src/portal/WorkspaceDraft.tsx) · [待审批入口](src/components/WorkspaceApplication.tsx) · [本人申请](src/hooks/usePendingRequest.ts) |
-| 创建、连接、停止工作区 | [列表](src/pages/WorkspacesPage.tsx) · [单机余量和账号额度](src/lib/workspace_capacity.ts) · [Coder 客户端](src/api/coderWorkspaces.ts) |
+| 创建、连接、停止工作区 | [列表](src/pages/WorkspacesPage.tsx) · [单机余量和账号额度](src/lib/workspace_capacity.ts) · [模板与型号](src/lib/workspaceHardware.ts) · [工作区操作](src/api/coderWorkspaces.ts) · [Coder 同源会话](src/api/coderSession.ts) |
 | 额度申请和资源 | [可用范围](src/lib/pool_access.ts) · [新申请](src/pages/NewRequestPage.tsx) · [资源页](src/pages/ResourcesPage.tsx) |
 | 工作区加卡和单次训练 | [表单入口](src/pages/NewRequestPage.tsx) · [区分用途](src/lib/applications.ts) · [扩额上限](src/hooks/useExtraCapacity.ts) · [输入校验和提交参数](src/lib/requestInput.ts) · [重复提交](src/hooks/useSubmitApplication.ts) |
 | 审批与使用 | [总览待办](src/pages/OverviewRequests.tsx) · [审批](src/pages/admin/AdminApprovalsPage.tsx) · [批准结果](src/pages/RequestDetailPage.tsx) · [兼容配置](src/lib/trainingOffer.ts) · [训练授权](src/lib/trainingCapacity.ts) |

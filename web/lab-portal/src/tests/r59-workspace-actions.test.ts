@@ -247,11 +247,64 @@ describe('R59 工作区操作', () => {
     views['templates/' + id(1)] = { id: id(1), name: gpu.template_slug, active_version_id: id(2) }
     const pilot = { ...api, listGPUTypes: async () => ({ items: [{ type_id: 'tesla-t4-16gb', tier: 'standard',
       available: 4, max_single_node: 2, capacity_known: true, schedulable: true, mixed_card_node: false, whole_card: true }] }),
-      getGpuAuthorizations: async () => ({ pools: { 'gpu-standard': { remaining_cards: 1 } } }),
+      getGpuAuthorizations: async () => ({ pools: { 'gpu-standard': {
+        pool: 'gpu-standard', base_cards: 2, account_limit_cards: 2,
+        account_used_cards: 0, account_reserved_cards: 0, remaining_cards: 1,
+      } } }),
     } as unknown as PortalApi
     const task = { ...spec, typeId: 'tesla-t4-16gb', image: gpu }
     return { pilot, task, views, log, writes }
   }
+  it('调整额度或占用后，提交时再次扣除已用和预留显卡', async () => {
+    const { pilot, task, log } = gpuHarness()
+    const current = await pilot.getGpuAuthorizations!()
+    const pool = current.pools!['gpu-standard']
+    Object.assign(pool, { account_used_cards: 1, account_reserved_cards: 1, remaining_cards: 2 })
+    pilot.getGpuAuthorizations = async () => current
+    await expect(createWorkspace(pilot, owner, { ...task, count: 1 })).rejects.toThrow(/额度/)
+    pool.account_reserved_cards = -1
+    await expect(createWorkspace(pilot, owner, { ...task, count: 1 })).rejects.toThrow(/额度/)
+    expect(log).toHaveLength(0)
+  })
+  it('同一版本的资源型号或可选镜像有冲突时不提交', async () => {
+    const { pilot, task, log } = gpuHarness()
+    const { items } = await pilot.listGPUTypes!()
+    const prev = pilot.listGPUTypes!
+    pilot.listGPUTypes = async () => ({ items: [...items, ...items] })
+    await expect(createWorkspace(pilot, owner, { ...task, count: 1 })).rejects.toThrow(/可用显卡/)
+    pilot.listGPUTypes = prev
+    pilot.listWorkspaceImages = async () => ({ items: [task.image, { ...task.image, max_gpu_cards: 0 }] })
+    await expect(createWorkspace(pilot, owner, { ...task, count: 1 })).rejects.toThrow(/基础环境/)
+    expect(log).toHaveLength(0)
+  })
+  it('已指定节点的工作区不能静默切换节点，需核对目标版本', async () => {
+    const { api, views, log } = harness()
+    const row = (await listSnapshots(api, owner)).get(workspace.id)!
+    const rich = 'templateversions/' + id(2) + '/rich-parameters'
+    const params = 'workspacebuilds/' + build.id + '/parameters'
+    views[params] = Object.entries({ ...config, host: 'node-3' }).map(([name, value]) => ({ name, value }))
+    views[rich] = [{ name: 'host', type: 'string', options: [{ value: 'auto' }] }]
+    await expect(changeWorkspace(api, owner, row, 'start')).rejects.toThrow(/原计算节点/)
+    expect(log).toHaveLength(0)
+    views[rich] = [{ name: 'host', type: 'string', options: [{ value: 'auto' }, { value: 'node-3' }] }]
+    await changeWorkspace(api, owner, row, 'start')
+    expect(log[0].data).toEqual({ transition: 'start', template_version_id: id(2) })
+  })
+  it('保存的显卡张数应是模板允许的标准整数，不能按名称猜型号', async () => {
+    const { api, views, row } = await scheduled()
+    const key = 'workspacebuilds/' + build.id + '/parameters'
+    const setCount = (gpu_count: string) => {
+      const values = { ...config, gpu_type_id: 'tesla-t4-16gb', gpu_count }
+      views[key] = Object.entries(values).map(([name, value]) => ({ name, value }))
+    }
+    for (const count of ['01', '2e0', '-1', '0', '3', '2.0', '1 ']) {
+      setCount(count)
+      await expect(savedPlan(api, owner, row)).rejects.toThrow(/配置/)
+    }
+    setCount('2')
+    expect((await savedPlan(api, owner, row)).count).toBe(2)
+    await expect(savedPlan(api, owner, { ...row, slug: 'other' })).rejects.toThrow(/配置/)
+  })
   it('显卡额度变化时拒绝启动，即便集群总量充足', async () => {
     const { pilot, task, log } = gpuHarness()
     await expect(createWorkspace(pilot, owner, { ...task, count: 2 })).rejects.toThrow(/GPU 额度/)

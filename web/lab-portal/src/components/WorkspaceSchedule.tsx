@@ -1,3 +1,4 @@
+import { isGpuTemplate } from '../lib/workspaceHardware'
 import { useEffect, useRef, useState } from 'react'
 import { Pencil, X } from 'lucide-react'
 import { actionError, autoStopOptions, extendGpuRun, extensionDeadline, saveGpuSchedule, type Snapshot } from '../api/coderWorkspaces'
@@ -69,7 +70,7 @@ export function WorkspaceNotice({ row, suggestRelease }: { row: Snapshot; sugges
   }, [remaining])
   useEffect(() => () => lock.current?.abort(), [])
   if (me?.subject.status !== 'active' || row.owner !== me.subject.coder_user_id ||
-      row.slug !== 'lab-gpu-t4' || row.status !== 'running') return null
+      !isGpuTemplate(row.slug) || row.status !== 'running') return null
   if (!row.autoStopAt || remaining > 1_800_000) {
     return suggestRelease && row.canChange ? <GPUWaitNotice key={row.build} row={row} /> : null
   }
@@ -108,7 +109,7 @@ export function WorkspaceSchedule({ row }: { row: Snapshot }) {
   const [pending, setPending] = useState(false)
   const lock = useRef<AbortController | null>(null)
   useEffect(() => () => lock.current?.abort(), [])
-  if (row.ttlMs == null || !row.canChange || row.status !== 'stopped' || row.slug !== 'lab-gpu-t4' ||
+  if (row.ttlMs == null || !row.canChange || row.status !== 'stopped' || !isGpuTemplate(row.slug) ||
       me?.subject.status !== 'active' || me.subject.coder_user_id !== row.owner || row.personal) return null
   const current = row.ttlMs / 3600000
   const stale = edit && edit.before !== current
