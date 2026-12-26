@@ -31,7 +31,7 @@
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
 | --- | --- | --- |
-| 后端 | [backend.py](r71/backend.py) `verify accounts` | 当前为 `accounts`。按[相邻状态](r71/versions.py)发布。已有学生记录时保留处理队列和支持这些记录的版本，见[回退范围](r79/README.md) |
+| 后端 | [backend.py](r71/backend.py) `verify` | 核对已识别的运行组合。再用 `labctl.py doctor` 对照目标版本。按[相邻状态](r71/versions.py)发布。已有学生记录时保留处理队列和支持这些记录的版本，见[回退范围](r79/README.md) |
 | 学生权限与毕业 | [consumer.py](r79/consumer.py) `verify` | 01 运维账号核对后台、安装包与运行记录。按[账号维护](r79/README.md)处理重试和升级 |
 | 统一建号 | [directory.py](r77/directory.py) `verify` | 检查登录域、专用客户端、组、门户登录和 Coder 首次建档设置。日常建号在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)办理 |
 | GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | 逐台核对两个采集器，再核对 Resources。仅在选卡功能停用且确认回退目标后使用 `check-restore` 和 `restore` |
@@ -42,15 +42,15 @@
 | 师生入口 | [academic.py](r74/academic.py) `check` | 门户新建账号首次登录自动显示。旧账号或变更组后用 `sync` 更新展示标记 |
 | 网盘服务上限 | [dav_students.py](r75/dav_students.py) `check r22a` 或 `check r22b` | 个人盘接入期间保留 1 核。改上限会重建服务，先核对 [R76 前提](r76/README.md) |
 | 个人盘接入 | [personal_dav.py](r76/personal_dav.py) `qa verify` 和 [views.py](r76/views.py) `qa verify` | 仅适用于早期三名授权成员。新学生的目录和实验盘由[权限队列](r79/README.md)处理 |
-| 网盘文件适配器 | [cloud_app.py](r76/cloud_app.py) `views verify` | 核对目录提供程序和上传接口。保留[上传时间戳修复](../../docs/reports/COORDINATOR-R73-EXCHANGE.md)，旧版发布器只作追溯 |
-| 网盘扩展 | [cloud_picker.py](r71/cloud_picker.py) `verify` | `inspect` 看当前与备用文件，`stage` 暂存，`release` 原子切换，`restore` 回退一步。默认 `--step projects` |
+| 网盘扩展 | [cloud_release.py](cloud_release.py) `verify` | 一并核对论文、门户跳转、个人盘服务和公共库。`inspect` 与 `preview` 用于切换前，`stage` 暂存，`release` 在空闲时切换。已有独立项目或新账号后台运行时禁止恢复旧提供程序 |
+| 论文接收 | [paper_receiver.py](paper_receiver.py) `check` | 在 01 上检查并在临时目录演练，不读写论文。升级和回退见[值班手册](../../docs/operations/RUNBOOK.md#01-归档接收器更新) |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
 
-发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。锁被占用时先确认已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
+发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。[发布入口](maintenance_lock.py)遇到短暂的后台检查会等候最多 10 秒，超时即退出。多个锁只取到一部分时先放开再等，不会重做已开始的发布。持续占用时先核对已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
 
 ### 早期选卡版本的发布顺序
 
-以下仅用于追溯旧版本。现网已迁到 `personal`，不能跳到 `gpu-api`。当前回退见[个人盘接入手册](r76/README.md)。
+以下仅用于追溯旧版本。当前后端不能跳到 `gpu-api`。回退见[账号与权限](r79/README.md)和[版本清单](r71/versions.py)。
 
 先核对采集器和 Resources，再从 `workspace` 经 `gpu-runtime`、`gpu-api` 到 `gpu`，最后发布门户。每步只允许切到[相邻状态](r71/versions.py)。版本预检需要当前控制机的实际状态，不能拿旧回执替代。
 
@@ -92,6 +92,6 @@
 
 - [平台三库与 etcd](platform-backup/README.md) · [控制节点迁移](../../docs/reports/CONTROL-02-STAGE.md) · [网关与 Tailscale](../../docs/reports/CONTROL-02-EDGE.md)
 - [工作区读取凭据续期](../../docs/reports/CODER-READ-RENEW.md) · [个人盘](../../docs/reports/COORDINATOR-R49-HOME.md) · [交换盘与停用流程](../../docs/reports/COORDINATOR-R50-LIFECYCLE.md)
-- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [最近一次正式验收](../../docs/reports/COORDINATOR-R78-REVIEW.md)
+- [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [当前版本与验收](../../docs/STATUS.md)
 
 早期 `control02/` 是迁移记录。旧 Docker 容器和迁移前的 Nextcloud 脚本不能作为生产重启入口。R57 的[临时维护会话](../../docs/reports/COORDINATOR-R57-MAINTENANCE.md)已经结束。

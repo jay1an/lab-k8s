@@ -1,7 +1,6 @@
 """Verify and stage two inactive, byte-pinned R79 workspace candidates."""
 
 import argparse
-import fcntl
 import functools
 import io
 import json
@@ -18,6 +17,7 @@ import student_template
 import status_templates as previous
 from backend import DIRECTORY, both, k, members, preflight, require, step, svc
 import student_access
+from maintenance_lock import maintenance
 from versions import R73_TEMPLATES as BASE
 
 ROOT = OPS.parents[1]
@@ -126,8 +126,7 @@ def main():
     if action == 'build':
         return
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (DIRECTORY / 'backend.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with maintenance(DIRECTORY / 'backend.lock'):
         preflight()
         if action == 'stage':
             stage()

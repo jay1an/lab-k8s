@@ -4,7 +4,6 @@ Rollback changes the live entry and manifest only. Both generations of JS
 remain readable until their tabs are closed. It never touches a workspace.
 """
 import argparse
-import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +14,7 @@ ROOT = OPS.parents[1]
 WORK = ROOT / 'target/r71'
 sys.path[:0] = [str(OPS), str(OPS / 'r71')]
 import portal_assets
+from maintenance_lock import maintenance
 import portal_build
 from release_bundle import context, k, require
 from versions import CURRENT, PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION, PORTAL_SERIES
@@ -87,6 +87,5 @@ if __name__ == '__main__':
     parser.add_argument('action', choices=('build', 'check', 'release', 'verify', 'check-rollback', 'rollback'))
     args = parser.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
-    with (WORK / 'backend.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with maintenance(WORK / 'backend.lock'):
         run(args.action)

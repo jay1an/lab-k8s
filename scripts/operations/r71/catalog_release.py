@@ -5,10 +5,8 @@ the original immutable catalog intact. A template rollback uses the same
 catalog since it already includes the two prior active versions.
 """
 import argparse
-from contextlib import ExitStack
 import copy
 from dataclasses import dataclass
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -17,6 +15,7 @@ from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workspaces as ws
+from maintenance_lock import maintenance
 from versions import (PREVIOUS_CATALOG, R71_CATALOG, R71_TEMPLATES, R73_CATALOG, R73_TEMPLATES,
                       R79_CATALOG, R79_TEMPLATES)
 from backend import DIRECTORY, STATES, bindings, both, k, policy, preflight, read, require, step, svc, verify_api
@@ -181,8 +180,5 @@ if __name__ == '__main__':
     parser.add_argument('--series', choices=('r71', 'r73', 'r79'), default='r71')
     args = parser.parse_args()
     os.umask(0o077)
-    with ExitStack() as stack:
-        for path in [DIRECTORY / 'backend.lock', svc.build.target / 'trial.lock']:
-            handle = stack.enter_context(path.open('a'))
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with maintenance(DIRECTORY / 'backend.lock', svc.build.target / 'trial.lock'):
         run(args.action, release_plan(args.series))

@@ -6,7 +6,6 @@ No change to account scopes, existing Pod images, limits or disk sizes.
 """
 import argparse
 import copy
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -17,6 +16,7 @@ OPS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
 import service_compatibility as compatibility
+from maintenance_lock import maintenance
 from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, requires_empty_roster, transition)
 sys.path.insert(0, str(OPS / 'r58'))
@@ -424,6 +424,5 @@ if __name__ == '__main__':
     parser.add_argument('target', nargs='?', choices=list(STATES))
     args = parser.parse_args()
     DIRECTORY.mkdir(parents=True, exist_ok=True)
-    with (DIRECTORY / 'backend.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
+    with maintenance(DIRECTORY / 'backend.lock'):
         run(args.action, args.target)

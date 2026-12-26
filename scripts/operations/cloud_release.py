@@ -7,7 +7,6 @@ an empty editor. Release and restore require a quiet window on the existing Pod.
 import argparse
 import base64
 from dataclasses import replace
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -18,6 +17,7 @@ import time
 OPS = Path(__file__).resolve().parent
 sys.path.insert(0, str(OPS))
 from r71.cloud_picker import check_dialog, check_roles, cloud, require
+from maintenance_lock import maintenance
 from r71.versions import CLOUD_BASE, CLOUD_TARGET, R79_OPERATOR
 from r76.cloud_app import CHANGES, LOCK, check_views, php
 
@@ -243,6 +243,5 @@ if __name__ == '__main__':
     parser.add_argument('mode', choices=MODES)
     args = parser.parse_args()
     LOCK.parent.mkdir(parents=True, exist_ok=True)
-    with LOCK.open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
+    with maintenance(LOCK):
         run(args.mode)

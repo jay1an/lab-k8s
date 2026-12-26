@@ -1,8 +1,6 @@
 """Plan or renew the earliest expiring DAV endpoint. Never process two at once."""
 
 import argparse
-from contextlib import contextmanager, ExitStack
-import fcntl
 from pathlib import Path
 import sys
 import time
@@ -12,9 +10,9 @@ from student_control import CONTROL, STATE, Guard, check, context
 from dav_rotation import Rotation, dav
 from dav_service import Service
 from lab_health.cluster import Cluster
+from maintenance_lock import maintenance
 
 
-@contextmanager
 def exclusive(folder):
     paths = [
         STATE / 'consumer.lock',
@@ -24,12 +22,7 @@ def exclusive(folder):
     ]
     if folder.name == 'dav-tls':
         paths.extend(folder.parent / name for name in ('mount.lock', '.cloud-revoke.lock'))
-    with ExitStack() as stack:
-        for path in paths:
-            check(not path.is_symlink())
-            lock = stack.enter_context(path.open('a'))
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
+    return maintenance(*paths)
 
 
 def plan(cluster, target, now):
