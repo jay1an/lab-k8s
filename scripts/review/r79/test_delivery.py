@@ -15,6 +15,70 @@ class QueueDelivery(unittest.TestCase):
     a = ('1' * 40, 'a' * 64)
     b = ('2' * 40, 'b' * 64)
 
+    def test_read_only_portal_preflight_does_not_wait_for_its_parent_or_heartbeat(self):
+        from maintenance_lock import maintenance
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            backend = root / 'target/r71/backend.lock'
+            backend.parent.mkdir(parents=True)
+            queue = root / 'consumer.lock'
+            with (
+                patch.object(consumer, 'CONTROL', root),
+                patch.object(consumer, 'LOCK', queue),
+                patch.object(consumer, 'release_action') as release,
+                patch.object(consumer, 'tick') as tick,
+                patch('maintenance_lock.time.sleep', side_effect=AssertionError('nested lock')),
+            ):
+                with maintenance(backend, queue, timeout=0):
+                    consumer.dispatch('verify')
+                    release.assert_called_once_with('verify')
+                    consumer.dispatch('tick', self.a[1])
+                    tick.assert_not_called()
+
+                def confirm_locks(action):
+                    for path in (queue, backend):
+                        with self.assertRaises(SystemExit), maintenance(path, timeout=0):
+                            self.fail('mutable action without both locks: ' + action)
+
+                release.side_effect = confirm_locks
+                for action in ('prepare', 'disable', 'install', 'restore'):
+                    consumer.dispatch(action)
+                self.assertEqual(release.call_count, 5)
+
+    def test_read_only_verification_rejects_schedule_or_runtime_changes(self):
+        from r71 import versions
+
+        current = versions.STATES['r99'].controller
+        changed = versions.R88_CONTROLLER
+        schedule = consumer.entry(versions.STUDENT_OPERATOR, versions.STUDENT_INVENTORY)
+        for second, final, message in (
+            (changed, schedule, 'Runtime changed'),
+            (current, b'', 'consumer changed'),
+        ):
+            with (
+                self.subTest(message),
+                tempfile.TemporaryDirectory() as tmp,
+                patch.object(consumer, 'LOCK', Path(tmp) / 'consumer.lock'),
+                patch.object(consumer, 'CONTROL', consumer.ROOT),
+                patch('student_control.context'),
+                patch('student_access.require_acceptance'),
+                patch('release_bundle.k', side_effect=AssertionError('unexpected cluster access')),
+                patch.object(consumer, 'read_cron', side_effect=[schedule, final]),
+                patch.object(consumer, 'write_cron') as write,
+                patch.object(package, 'validate_inventory'),
+                patch('controller_release.deployed', side_effect=[current, second]),
+                patch('controller_release.reconcile') as reconcile,
+                patch.object(consumer, 'execute') as execute,
+                patch.object(consumer, 'status') as status,
+            ):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    consumer.dispatch('verify')
+                execute.assert_called_once_with(versions.STUDENT_OPERATOR, '--check')
+                reconcile.assert_called_once_with(consumer.installed(schedule), current.digest, 'verify')
+                write.assert_not_called()
+                status.assert_not_called()
+
     def test_preserves_other_lines_and_replaces_only_own_release(self):
         base = b'LANG=C.UTF-8\n* * * * * /usr/bin/true # other\n'
         one = consumer.update(base, self.a)

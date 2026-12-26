@@ -210,7 +210,8 @@ def release_action(action):
     if action != 'restore':
         from controller_release import deployed, reconcile
 
-        reconcile(expected, deployed().digest, 'verify' if action == 'verify' else 'stage')
+        runtime = deployed()
+        reconcile(expected, runtime.digest, 'verify' if action == 'verify' else 'stage')
     execute(revision, '--check')
     if action in ('install', 'restore'):
         require(
@@ -218,6 +219,7 @@ def release_action(action):
         )
         write_cron(original, update(original, expected))
     elif action == 'verify':
+        require(deployed() == runtime, 'Runtime changed during verification')
         require(installed(read_cron()) == expected, 'consumer changed')
         print('PASS consumer heartbeat', status(revision))
     print('PASS student consumer', action, revision[:12])
@@ -233,22 +235,35 @@ def main():
     package.operator_site.load(ROOT)
     require(STATE.resolve() == STATE, 'unexpected queue state')
     private(STATE)
-    with LOCK.open('a') as handle:
-        private(LOCK)
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            if args.action == 'tick':
-                return
-            if args.action != 'verify':
-                raise RuntimeError('another service operation is running') from None
-        if args.action == 'tick':
-            tick(args.checksum)
-        else:
-            from maintenance_lock import maintenance
+    dispatch(args.action, args.checksum)
 
-            with maintenance(CONTROL / 'target/r71/backend.lock'):
-                release_action(args.action)
+
+def dispatch(action, checksum=None):
+    if action == 'tick':
+        # Never wait inside cron. The frozen worker takes a shared backend
+        # lock only around the actual delivery operation.
+        with LOCK.open('a') as handle:
+            private(LOCK)
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            tick(checksum)
+        return
+    if action == 'verify':
+        # Portal already owns backend.lock when it calls this read-only CLI.
+        # Observe the same installed schedule and Runtime on both sides of
+        # the probe instead of blocking either the release or a heartbeat.
+        if LOCK.exists() or LOCK.is_symlink():
+            private(LOCK)
+        release_action('verify')
+        return
+
+    from maintenance_lock import maintenance
+
+    with maintenance(LOCK, CONTROL / 'target/r71/backend.lock'):
+        private(LOCK)
+        release_action(action)
 
 
 if __name__ == '__main__':
