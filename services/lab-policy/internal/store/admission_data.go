@@ -142,11 +142,3 @@ func loadPoolsTx(ctx context.Context, tx pgx.Tx) (map[model.PoolID]model.Pool, e
 	}
 	return out, rows.Err()
 }
-
-func codeOf(err error) model.Code {
-	var me *model.Error
-	if errors.As(err, &me) {
-		return me.Code
-	}
-	return ""
-}

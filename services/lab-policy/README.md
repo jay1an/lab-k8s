@@ -17,6 +17,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 2. 选择个人镜像时，在同一事务中重新确认归属和可用性。[工作区登记](internal/store/workspace_registration.go)首次写入时保存硬件配置，重试从同一条记录返回，不重新分配显卡。
 3. 额度、库存、绑定和相应审计记录一起提交。数据库返回错误时禁止在请求层另外退还额度，同一启动可能已被另一条请求成功处理。后续启停由[运行证据](internal/store/evidence.go)确认。
 4. 调整这条路径应同时运行[并发登记](internal/store/binding_replay_test.go)与[写入失败和重试](internal/store/workspace_admission_test.go)测试。只预留、不登记的中间状态只能通过测试辅助函数构造。
+5. 已启动的工作区需核对实例编号和完整清单，同名旧实例的停机消息不能替换新实例。主动停机和后台回收共用一个条件，锁定账号后再次确认。同一笔额度只归还一次。未创建实例另查[空清单](internal/store/never_created.go)和 Coder 状态。用[回收并发测试](internal/store/evidence_release_test.go)复核重试、锁等待和审计失败回滚。
 
 ## 常改路径
 
@@ -33,7 +34,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 工作区列表、版本和临时显卡 | [Coder 本页构建](internal/coderaccess/workspace_list.go) → [归属校验及展示](internal/httpapi/workspace_page.go) → [本页绑定、临时额度](internal/store/workspace_bindings.go) |
 | 个人盘用量过期 | [上报与降级](internal/httpapi/disk_usage.go) · [按账号、卷保存最新值](internal/store/home_disk.go) |
 | 工作区配置或额度回报异常 | [一致读取账号、授权与用量](internal/store/runtime_snapshot.go) · [账号计算](internal/store/runtime_account.go) · [批量核对版本和回报](internal/store/namespace_status.go) |
-| 工作区已经停止，额度还没回来 | [工作区证据](internal/store/evidence.go) · [控制器操作](internal/store/runtime_ops.go) · [停止](internal/store/stop.go) |
+| 工作区已经停止，额度还没回来 | [实例记录](internal/store/evidence.go) · [停机确认](internal/store/release_instance.go) · [后台回收](internal/store/expiry.go) · [统一记账](internal/store/reservation.go) · [停止](internal/store/stop.go) |
 | 工作区与训练同时申请 | [用途和状态](internal/store/ops.go) · [总量校验](internal/store/gpu_requests.go) · [每种用途一条](migrations/0042_pending_request_use.sql) · [单次训练授权](internal/store/training_authorization.go) |
 | 管理员只批准部分卡数 | [审批事务](internal/store/approval.go) · [工作区及历史预算](internal/store/workspace_approval.go) · [训练权限与学生档位回归](internal/store/managed_approval_test.go) |
 | 学生档位与网盘权限 | [配置目录](internal/model/student_access.json) · [独立项目挂载](migrations/0041_project_views.sql) · [账号后台](../../scripts/operations/r79/README.md) |

@@ -37,7 +37,10 @@ type ActivePods struct {
 	Namespace        string      `json:"namespace"`
 	ReservationState string      `json:"reservation_state"`
 	Pods             []ActivePod `json:"pods"`
-	PodUIDs          []string    `json:"pod_uids"`
+	// A succeeded Pod remains tracked until absence is confirmed. It
+	// must not appear in the live Pods or PodUIDs response.
+	SucceededPods []ActivePod `json:"succeeded_pods,omitempty"`
+	PodUIDs       []string    `json:"pod_uids"`
 }
 
 // ReleasedRequest names one exact instance, never "the latest live one".

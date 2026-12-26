@@ -136,3 +136,33 @@ func TestFailedSiblingDoesNotObscureAReplacement(t *testing.T) {
 		p.mu.Unlock()
 	}
 }
+
+func TestTerminalRecoveryAcrossMissedAcknowledgement(t *testing.T) {
+	for _, replacement := range []bool{false, true} {
+		k := &fakeKube{}
+		p := &fakePolicy{state: state(true), succeededPods: []policy.ActivePod{{Name: "dev", UID: testUID, State: "succeeded"}}}
+		next := State{Observed: map[string]Observed{}}
+		if replacement {
+			// A newer same-name Pod was cached before reporting failed.
+			// The next process must reconcile the UID Policy still knows.
+			const newer = "33333333-3333-4333-8333-333333333333"
+			failed := podFor(newer, "dev")
+			failed["status"] = map[string]any{"phase": "Failed"}
+			k.pods = []map[string]any{failed}
+			ws := p.state.Users[0].Workspaces[0]
+			next.Observed[testWS] = Observed{UID: newer, Name: "dev", BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision}
+		}
+		c := newController(t, k, p)
+		for range 2 {
+			if err := c.observe(t.Context(), p.state, &next); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p.mu.Lock()
+		if len(p.neverCreatedCalls) != 0 || len(p.releaseBodies) != 1 || p.releaseBodies[0].ObjectUID != testUID ||
+			len(p.observations) != 1 || p.observations[0].State != "missing" || p.observations[0].UID != testUID {
+			t.Errorf("replacement=%v: observations=%v releases=%v", replacement, p.observations, p.releaseBodies)
+		}
+		p.mu.Unlock()
+	}
+}

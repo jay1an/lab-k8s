@@ -11,147 +11,6 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
-// CommitReservation converts a reservation into usage. Reserved and used are
-// moved in the same statement pair, inside one transaction.
-func (s *PG) CommitReservation(ctx context.Context, id uuid.UUID, buildID, workspaceID uuid.UUID, now time.Time) (*model.Reservation, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-	r, err := lockedReservationTx(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if r.WorkspaceID != workspaceID {
-		return nil, model.NewError(model.CodeAccessDenied, "reservation does not belong to this workspace")
-	}
-	switch r.State {
-	case model.ReservationCommitted:
-		return r, tx.Commit(ctx)
-	case model.ReservationReleased, model.ReservationExpired:
-		return nil, model.NewError(model.CodeConflict, "reservation is no longer active").
-			WithDetail("state", string(r.State))
-	}
-	acct, err := loadAccountTx(ctx, tx, r.SubjectID)
-	if err != nil {
-		return nil, err
-	}
-	if err := acct.Commit(r.Spec, r.AddsWorkspace); err != nil {
-		return nil, err
-	}
-	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='COMMITTED', committed_at=$2 WHERE id=$1`, id, now); err != nil {
-		return nil, err
-	}
-	if r.GrantID != nil {
-		if _, err := tx.Exec(ctx, `UPDATE grants SET uses_consumed = uses_consumed + 1 WHERE id=$1`, *r.GrantID); err != nil {
-			return nil, err
-		}
-	}
-	if err := appendAuditTx(ctx, tx, model.AuditEvent{
-		Action: "reservation.commit", ActorID: r.SubjectID, SubjectID: &r.SubjectID,
-		ResourceType: "reservation", ResourceID: id.String(), Decision: "allow",
-		NewState:    map[string]any{"state": "COMMITTED", "build_id": buildID},
-		WorkspaceID: &r.WorkspaceID, GrantID: r.GrantID, OccurredAt: now,
-	}); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetReservation(ctx, id)
-}
-
-// ReleaseReservation drops a RESERVED reservation. Committed capacity is
-// released by the workload stop path, never here.
-func (s *PG) ReleaseReservation(ctx context.Context, id uuid.UUID, reason model.ReleaseReason, now time.Time) (*model.Reservation, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-	r, err := lockedReservationTx(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	switch r.State {
-	case model.ReservationReleased, model.ReservationExpired:
-		return r, tx.Commit(ctx)
-	case model.ReservationCommitted:
-		return nil, model.NewError(model.CodeConflict, "a committed reservation cannot be released; stop the workspace instead")
-	}
-	acct, err := loadAccountTx(ctx, tx, r.SubjectID)
-	if err != nil {
-		return nil, err
-	}
-	if err := acct.Release(r.Spec, r.AddsWorkspace); err != nil {
-		return nil, err
-	}
-	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
-		return nil, err
-	}
-	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='RELEASED', released_at=$2, release_reason=$3 WHERE id=$1`,
-		id, now, reason); err != nil {
-		return nil, err
-	}
-	if err := appendAuditTx(ctx, tx, model.AuditEvent{
-		Action: "reservation.release", ActorID: r.SubjectID, SubjectID: &r.SubjectID,
-		ResourceType: "reservation", ResourceID: id.String(), Decision: "info", Reason: string(reason),
-		NewState: map[string]any{"state": "RELEASED"}, WorkspaceID: &r.WorkspaceID, OccurredAt: now,
-	}); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetReservation(ctx, id)
-}
-
-func (s *PG) expireOne(ctx context.Context, id uuid.UUID, now time.Time) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	r, err := getReservationTx(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	if r.State != model.ReservationReserved {
-		return model.NewError(model.CodeConflict, "not reserved")
-	}
-	acct, err := loadAccountTx(ctx, tx, r.SubjectID)
-	if err != nil {
-		return err
-	}
-	if err := acct.Release(r.Spec, r.AddsWorkspace); err != nil {
-		return err
-	}
-	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
-		return err
-	}
-	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='EXPIRED', released_at=$2, release_reason='timed_out' WHERE id=$1`, id, now); err != nil {
-		return err
-	}
-	if err := appendAuditTx(ctx, tx, model.AuditEvent{
-		Action: "reservation.expire", ActorID: uuid.Nil, SubjectID: &r.SubjectID,
-		ResourceType: "reservation", ResourceID: id.String(), Decision: "info", Reason: "timed_out",
-		NewState: map[string]any{"state": "EXPIRED"}, WorkspaceID: &r.WorkspaceID, OccurredAt: now,
-	}); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
 // GetReservation loads one reservation.
 func (s *PG) GetReservation(ctx context.Context, id uuid.UUID) (*model.Reservation, error) {
 	return getReservationTx(ctx, s.pool, id)
@@ -179,4 +38,106 @@ func scanReservation(row pgx.Row) (*model.Reservation, error) {
 
 func getReservationTx(ctx context.Context, q rowReader, id uuid.UUID) (*model.Reservation, error) {
 	return scanReservation(q.QueryRow(ctx, `SELECT `+reservationCols+` FROM reservations WHERE id=$1`, id))
+}
+
+// Serialize lifecycle changes with admission using the same subject-first
+// lock order, then re-read the reservation. Duplicate observations must never
+// move another workspace's reserved capacity into usage.
+func lockedReservationTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Reservation, error) {
+	var owner uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT subject_id FROM reservations WHERE id=$1`, id).Scan(&owner); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT coder_user_id FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, owner).Scan(&owner); err != nil {
+		return nil, err
+	}
+	return scanReservation(tx.QueryRow(ctx, `SELECT `+reservationCols+` FROM reservations WHERE id=$1 FOR UPDATE`, id))
+}
+
+func commitReservationTx(ctx context.Context, tx pgx.Tx, r *model.Reservation, now time.Time) error {
+	acct, err := loadAccountTx(ctx, tx, r.SubjectID)
+	if err != nil {
+		return err
+	}
+	if err := acct.Commit(r.Spec, r.AddsWorkspace); err != nil {
+		return err
+	}
+	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE reservations SET state='COMMITTED', committed_at=$2 WHERE id=$1`, r.ID, now); err != nil {
+		return err
+	}
+	if r.GrantID != nil {
+		if _, err := tx.Exec(ctx, `UPDATE grants SET uses_consumed = uses_consumed + 1 WHERE id=$1`, *r.GrantID); err != nil {
+			return err
+		}
+	}
+	return appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: "reservation.commit", ActorID: r.SubjectID, SubjectID: &r.SubjectID,
+		ResourceType: "reservation", ResourceID: r.ID.String(), Decision: "allow",
+		NewState:    map[string]any{"state": "COMMITTED", "build_id": *r.BuildID},
+		WorkspaceID: &r.WorkspaceID, GrantID: r.GrantID, OccurredAt: now,
+	})
+}
+
+// releaseEvidence is supplied only after the relevant path verifies its
+// proof under lockedReservationTx. The caller owns the transaction.
+type releaseEvidence struct {
+	reason model.ReleaseReason
+	uid    string
+	scan   uuid.UUID
+}
+
+func releaseReservationTx(ctx context.Context, tx pgx.Tx, r *model.Reservation, now time.Time, proof releaseEvidence) (*model.Reservation, error) {
+	acct, err := loadAccountTx(ctx, tx, r.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	var ledgerErr *model.Error
+	switch r.State {
+	case model.ReservationCommitted:
+		ledgerErr = acct.ReleaseUsage(r.Spec, r.AddsWorkspace)
+	case model.ReservationReserved:
+		ledgerErr = acct.Release(r.Spec, r.AddsWorkspace)
+	default:
+		return nil, model.NewError(model.CodeConflict, "reservation is not live")
+	}
+	if ledgerErr != nil {
+		return nil, ledgerErr
+	}
+	if err := writeAccountTx(ctx, tx, r.SubjectID, acct); err != nil {
+		return nil, err
+	}
+	if err := releaseGPUTypeTx(ctx, tx, r.Spec); err != nil {
+		return nil, err
+	}
+	result, err := scanReservation(tx.QueryRow(ctx, `UPDATE reservations
+		SET state='RELEASED', released_at=$2, release_reason=$3 WHERE id=$1
+		RETURNING `+reservationCols, r.ID, now, proof.reason))
+	if err != nil {
+		return nil, err
+	}
+	action := "reservation.release"
+	fields := map[string]any{"state": "RELEASED", "build_id": r.BuildID}
+	if proof.reason == model.ReleaseNeverCreated {
+		action = "reservation.release.never_created"
+	}
+	if proof.uid != "" {
+		fields["object_uid"] = proof.uid
+	}
+	if proof.scan != uuid.Nil {
+		fields["scan_id"] = proof.scan
+	}
+	if err := appendAuditTx(ctx, tx, model.AuditEvent{
+		Action: action, ActorID: uuid.Nil, SubjectID: &r.SubjectID,
+		ResourceType: "reservation", ResourceID: r.ID.String(), Decision: "info",
+		Reason: string(proof.reason), NewState: fields, WorkspaceID: &r.WorkspaceID, OccurredAt: now,
+	}); err != nil {
+		return nil, err
+	}
+	return result, nil
 }

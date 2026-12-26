@@ -131,26 +131,20 @@ func (s *observationScan) recoverIdentities(ctx context.Context) {
 				s.blocked[ws.ID] = true
 				continue
 			}
-			if len(active.Pods) == 0 {
+			if len(active.Pods) == 0 && len(active.SucceededPods) == 0 {
 				continue
 			}
-			if prev.Objects == nil {
-				prev.Objects = map[string]ObservedObject{}
-			}
-			for _, pod := range active.Pods {
-				if pod.Name == "" || pod.UID == "" || (pod.State != "running" && pod.State != "pending" && pod.State != "unknown") {
+			for i, pod := range slices.Concat(active.Pods, active.SucceededPods) {
+				valid := pod.State == "running" || pod.State == "pending" || pod.State == "unknown"
+				if i >= len(active.Pods) {
+					valid = pod.State == "succeeded"
+				}
+				if pod.Name == "" || pod.UID == "" || !valid {
 					s.blocked[ws.ID] = true
 					break
 				}
-				// Even a completely lost local cache is recoverable. Never
-				// classify an instance known to Policy as never created.
-				if prev.UID == "" || prev.Name == "" {
-					prev.UID, prev.Name = pod.UID, pod.Name
-					prev.BuildID, prev.ReservationID, prev.SpecRevision = ws.BuildID, ws.ReservationID, ws.SpecRevision
-					prev.NeverCreated, prev.NeverCreatedReleased = 0, false
-				}
-				prev.Objects[pod.UID] = ObservedObject{UID: pod.UID, Name: pod.Name,
-					BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision}
+				prev.track(ObservedObject{UID: pod.UID, Name: pod.Name,
+					BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision}, false)
 			}
 			s.next.Observed[ws.ID] = prev
 		}

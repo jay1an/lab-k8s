@@ -209,9 +209,7 @@ func TestBindingReplayIsIdempotentAndUpdateAppends(t *testing.T) {
 	if code, body := bind(b1, r1, 1000); code != http.StatusCreated {
 		t.Fatalf("binding replay: %d %s", code, body)
 	}
-	if _, err := e.st.ReleaseReservation(ctx, r1, model.ReleaseClientCancelled, e.now); err != nil {
-		t.Fatal(err)
-	}
+	e.reportPod(t, r1, "missing")
 	b2, r2 := admit(2000)
 	code, body := bind(b2, r2, 2000)
 	if code != http.StatusCreated {

@@ -13,10 +13,9 @@ import (
 	"lab.internal/lab-policy/internal/store"
 )
 
-func TestAdmitWorkspaceAtomicReplay(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	st := newStore(t)
+func singleGPUAdmission(t *testing.T, st *store.PG) store.AdmitInput {
+	t.Helper()
+	ctx := t.Context()
 	_, tpl, _ := seedPools(t, st)
 	admin := uuid.New()
 	if _, err := st.EnsureSubject(ctx, admin, "binding-admin", ""); err != nil {
@@ -28,6 +27,20 @@ func TestAdmitWorkspaceAtomicReplay(t *testing.T) {
 		TemplateID: tpl, TemplateVersionID: uuid.New(), BuildID: uuid.New(), BuildIntentID: uuid.New(),
 		Spec:       model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30, GPUStandard: 1, GPUTypeID: gpuType},
 		Transition: "create", Now: time.Now().UTC()}
+
+	// One lab card is available and the other is already occupied outside the platform.
+	if _, err := st.Pool().Exec(ctx, "UPDATE gpu_types SET total=2,external_occupied=1,available=1 WHERE type_id=$1", gpuType); err != nil {
+		t.Fatal(err)
+	}
+	return in
+}
+
+func TestAdmitWorkspaceAtomicReplay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	st := newStore(t)
+	in := singleGPUAdmission(t, st)
+	owner, gpuType := in.SubjectID, in.Spec.GPUTypeID
 	run := func(sql string) {
 		t.Helper()
 		if _, err := st.Pool().Exec(ctx, sql); err != nil {
@@ -52,7 +65,6 @@ func TestAdmitWorkspaceAtomicReplay(t *testing.T) {
 			t.Fatalf("want %d committed operation(s), got cards left %d, reservations %d, bindings %d, audits %d, reserved %+v", want, remaining, reservations, bindings, audits, account.Reserved)
 		}
 	}
-	run(`UPDATE gpu_types SET available=1 WHERE type_id='test-t4-16gb'`)
 	missing := &store.WorkspaceImage{ID: uuid.New(), InScope: func(*model.PersonalImage) bool { return true }}
 	if _, _, err := st.AdmitWorkspace(ctx, in, missing); err == nil {
 		t.Fatal("missing image accepted")

@@ -106,6 +106,7 @@ const (
 	ReleaseTimedOut        ReleaseReason = "timed_out"
 	ReleaseSpecChanged     ReleaseReason = "spec_changed"
 	ReleaseReclaimed       ReleaseReason = "reclaimed"
+	ReleaseNeverCreated    ReleaseReason = "never_created"
 	ReleaseAdmin           ReleaseReason = "admin"
 )
 

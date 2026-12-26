@@ -176,6 +176,7 @@ type fakePolicy struct {
 	homeBackupAttempts  []int
 	homeInitBodies      []map[string]any
 	activePods          []policy.ActivePod
+	succeededPods       []policy.ActivePod
 	activeErr           bool
 	activeMismatch      bool
 	activeQuery         string
@@ -220,7 +221,7 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			reservation := q.Get("reservation_id")
 			_ = json.NewEncoder(w).Encode(policy.ActivePods{WorkspaceID: workspace, BuildID: build,
 				ReservationID: reservation, SpecRevision: revision, Namespace: q.Get("namespace"),
-				ReservationState: "COMMITTED", Pods: f.activePods})
+				ReservationState: "COMMITTED", Pods: f.activePods, SucceededPods: f.succeededPods})
 		case r.URL.Path == "/internal/v1/runtime/observations":
 			var body struct {
 				Observations []policy.Observation `json:"observations"`

@@ -157,7 +157,14 @@ func TestWrongObjectCannotReleaseCurrentInstance(t *testing.T) {
 	}
 	mustObserve(t, st, obsFor(res, "current", "running", time.Now().UTC().Add(time.Second), uuid.New(), true))
 	oldScan := uuid.New()
-	mustObserve(t, st, obsFor(res, "old", "missing", time.Now().UTC().Add(2*time.Second), oldScan, true))
+	old := obsFor(res, "old", "missing", time.Now().UTC().Add(2*time.Second), oldScan, true)
+	if n, rejected, _, err := st.RecordObservations(ctx, []store.Observation{old}); err != nil || n != 0 || len(rejected) != 1 {
+		t.Fatalf("accepted old instance: n=%d rejected=%v err=%v", n, rejected, err)
+	}
+	var uid, state string
+	if err := st.Pool().QueryRow(ctx, `SELECT object_uid,state FROM observations WHERE reservation_id=$1 AND name=$2`, res.ID, old.Name).Scan(&uid, &state); err != nil || uid != "current" || state != "running" {
+		t.Fatalf("old message changed current observation: %q %q %v", uid, state, err)
+	}
 	// Asking to release the current UID with evidence for the old one fails.
 	_, _, err := st.ReleaseInstance(ctx, store.ReleasedRequest{
 		WorkspaceID: res.WorkspaceID, CoderUserID: res.SubjectID,

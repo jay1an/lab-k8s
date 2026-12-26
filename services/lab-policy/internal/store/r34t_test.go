@@ -33,12 +33,14 @@ func TestR34TActivePodsExactInstance(t *testing.T) {
 	now := time.Now().UTC()
 	base := store.Observation{WorkspaceID: ws, CoderUserID: u, Namespace: model.NamespaceFor(u),
 		BuildID: *res.BuildID, ReservationID: res.ID, SpecRevision: res.SpecRevision,
-		Kind: "pod", CPU: 1000, Memory: 1 << 30, Source: "test", ScanID: uuid.New(), ListComplete: true, ObservedAt: now}
+		Kind: "pod", CPU: 1000, Memory: 1 << 30, Source: "kubernetes", ScanID: uuid.New(), ListComplete: true, ObservedAt: now}
 	run := base
 	run.Name, run.ObjectUID, run.State = "ws-abc", "uid-running", "running"
 	missing := base
 	missing.Name, missing.ObjectUID, missing.State = "ws-old", "uid-missing", "missing"
-	if n, rej, _, err := st.RecordObservations(ctx, []store.Observation{run, missing}); err != nil || n != 2 {
+	succeeded := base
+	succeeded.Name, succeeded.ObjectUID, succeeded.State = "done", "uid-succeeded", "succeeded"
+	if n, rej, _, err := st.RecordObservations(ctx, []store.Observation{run, missing, succeeded}); err != nil || n != 3 {
 		t.Fatalf("observations: %d %v %v", n, rej, err)
 	}
 	q := store.ActivePodsQuery{WorkspaceID: ws, CoderUserID: u, Namespace: model.NamespaceFor(u),
@@ -50,6 +52,9 @@ func TestR34TActivePodsExactInstance(t *testing.T) {
 	if len(out.Pods) != 1 || out.Pods[0].Name != "ws-abc" || out.Pods[0].UID != "uid-running" ||
 		len(out.PodUIDs) != 1 || out.PodUIDs[0] != "uid-running" || out.ReservationState != "COMMITTED" {
 		t.Fatalf("active pods: %+v", out)
+	}
+	if len(out.SucceededPods) != 1 || out.SucceededPods[0].UID != "uid-succeeded" {
+		t.Fatal("lost the completed identity", out)
 	}
 	q.BuildID = uuid.New()
 	if _, err := st.ActivePodIdentities(ctx, q); err == nil {

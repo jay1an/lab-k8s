@@ -50,6 +50,12 @@ func (s *observationScan) collectPods(pods []map[string]any) {
 		}
 
 		if stateName == "failed" {
+			// A same-name replacement that failed before admission
+			// cannot testify for its predecessor. Report that the
+			// tracked UID disappeared after the normal absence gate.
+			if old := s.next.Observed[workspaceID].uidForName(podName); old != "" && old != uid {
+				continue
+			}
 			s.failed[workspaceID] = append(s.failed[workspaceID], observation)
 		} else {
 			// A succeeded Pod can still be listed. Keep its UID until an
@@ -67,27 +73,45 @@ func (s *observationScan) rememberPod(pod policy.Observation) {
 		prev.ReservationID != pod.ReservationID || prev.SpecRevision != pod.SpecRevision) {
 		prev = Observed{}
 	}
-	if prev.Objects == nil {
-		prev.Objects = map[string]ObservedObject{}
-	}
-	// Upgrade a cache that only held a primary UID.
-	if prev.UID != "" && prev.UID != pod.UID {
-		if _, exists := prev.Objects[prev.UID]; !exists {
-			prev.Objects[prev.UID] = prev.primaryPod()
-		}
-	}
-	// Policy has one row per Pod name. A replacement with the same
-	// name supersedes the old UID, including in recovered state.
-	for uid, previous := range prev.Objects {
-		if previous.Name == pod.Name && uid != pod.UID {
-			delete(prev.Objects, uid)
-		}
-	}
-	prev.NeverCreated, prev.NeverCreatedReleased = 0, false
-	prev.UID, prev.Name = pod.UID, pod.Name
-	prev.BuildID, prev.ReservationID, prev.SpecRevision = pod.BuildID, pod.ReservationID, pod.SpecRevision
-	prev.Objects[pod.UID] = prev.primaryPod()
+	prev.track(ObservedObject{
+		UID: pod.UID, Name: pod.Name, BuildID: pod.BuildID, ReservationID: pod.ReservationID, SpecRevision: pod.SpecRevision,
+	}, true)
 	s.next.Observed[pod.WorkspaceID] = prev
+}
+
+func (o Observed) uidForName(name string) string {
+	if o.Name == name {
+		return o.UID
+	}
+	for uid, object := range o.Objects {
+		if object.Name == name {
+			return uid
+		}
+	}
+	return ""
+}
+
+// Mirror Policy's one row per Pod name. Recovery keeps the prior primary
+// when possible, but the UID for a known name must be the one acknowledged
+// by Policy. A subsequent live LIST can supply its replacement.
+func (o *Observed) track(pod ObservedObject, primary bool) {
+	if o.Objects == nil {
+		o.Objects = map[string]ObservedObject{}
+	}
+	if o.UID != "" && o.Name != "" {
+		o.Objects[o.UID] = o.primaryPod()
+	}
+	for uid, previous := range o.Objects {
+		if previous.Name == pod.Name && uid != pod.UID {
+			delete(o.Objects, uid)
+		}
+	}
+	o.NeverCreated, o.NeverCreatedReleased = 0, false
+	o.Objects[pod.UID] = pod
+	if primary || o.UID == "" || o.Name == "" || o.Name == pod.Name {
+		o.UID, o.Name = pod.UID, pod.Name
+		o.BuildID, o.ReservationID, o.SpecRevision = pod.BuildID, pod.ReservationID, pod.SpecRevision
+	}
 }
 
 func (prev Observed) primaryPod() ObservedObject {

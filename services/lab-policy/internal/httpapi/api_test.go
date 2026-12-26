@@ -373,9 +373,7 @@ func TestSameUserTwoWorkspacesAndSpecUpdate(t *testing.T) {
 	if err != nil || live == nil {
 		t.Fatalf("live reservation: %v", err)
 	}
-	if _, err := e.st.ReleaseReservation(ctx, live.ID, model.ReleaseClientCancelled, e.now); err != nil {
-		t.Fatal(err)
-	}
+	e.reportPod(t, live.ID, "missing")
 	// A legal spec update on the same workspace must not be a permanent conflict.
 	if code, body := admit(ws1, uuid.New(), 2000, "update"); code != http.StatusOK {
 		t.Fatalf("spec update: %d %s", code, body)
@@ -518,9 +516,7 @@ func TestDecideAndDesiredStateOverHTTP(t *testing.T) {
 		} `json:"reservation"`
 	}
 	_ = json.Unmarshal(body, &admitted)
-	if _, err := e.st.CommitReservation(ctx, admitted.Reservation.ID, buildID, wsID, e.now); err != nil {
-		t.Fatal(err)
-	}
+	e.reportPod(t, admitted.Reservation.ID, "running")
 	if _, err := e.st.RegisterBindingRevision(ctx, model.WorkspaceBinding{
 		WorkspaceID: wsID, CoderUserID: u, TemplateID: tpl, TemplateVersionID: e.coder.builds[buildID].TemplateVersionID,
 		Namespace: model.NamespaceFor(u), Pool: model.PoolCPU,
@@ -665,9 +661,7 @@ func TestDifferentBuildsDoNotShareReservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.st.ReleaseReservation(ctx, firstID, model.ReleaseClientCancelled, e.now); err != nil {
-		t.Fatal(err)
-	}
+	e.reportPod(t, firstID, "missing")
 	second := admit(uuid.New())
 	if first == second {
 		t.Fatalf("two builds shared one reservation: %s", first)

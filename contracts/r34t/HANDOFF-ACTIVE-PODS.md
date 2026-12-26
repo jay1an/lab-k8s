@@ -32,6 +32,11 @@ All five query fields are required. Success is 200:
 - Returns only `observations` rows with full exact match: workspace, owner, namespace,
   build, reservation, revision, kind=pod, and state in `pending/running/unknown`.
   `missing` and historical Pod names are not active identities.
+- When a live reservation has already reported `succeeded`, the optional
+  `succeeded_pods` field carries those same-generation identities using the
+  same row format. They stay out of `pods` and `pod_uids`. Runtime tracks
+  them until disappearance is confirmed so a lost local checkpoint cannot
+  turn a finished Pod into an instance that was never created.
 - Unknown/mismatched reservation/build/revision/owner/namespace, missing binding, or wrong
   query returns 404; malformed/missing fields 400. Never infers another owner/build.
 - A non-live reservation returns its state with empty `pods`/`pod_uids`; observation history

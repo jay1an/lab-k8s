@@ -39,7 +39,10 @@ type ActivePods struct {
 	Namespace        string      `json:"namespace"`
 	ReservationState string      `json:"reservation_state"`
 	Pods             []ActivePod `json:"pods"`
-	PodUIDs          []string    `json:"pod_uids"`
+	// A succeeded Pod remains tracked until absence is confirmed. It
+	// must not appear in the live Pods or PodUIDs response.
+	SucceededPods []ActivePod `json:"succeeded_pods,omitempty"`
+	PodUIDs       []string    `json:"pod_uids"`
 }
 
 // ActivePodIdentities is read-only. It only returns Pod rows whose full identity
@@ -86,7 +89,7 @@ func (s *PG) ActivePodIdentities(ctx context.Context, q ActivePodsQuery) (*Activ
 	rows, err := s.pool.Query(ctx, `SELECT name,object_uid,state,observed_at,scan_id,list_complete
 		FROM observations WHERE workspace_id=$1 AND coder_user_id=$2 AND namespace=$3
 		AND kind='pod' AND reservation_id=$4 AND build_id=$5 AND spec_revision=$6
-		AND state IN ('pending','running','unknown') ORDER BY name`,
+		AND state IN ('pending','running','unknown','succeeded') ORDER BY name`,
 		q.WorkspaceID, q.CoderUserID, q.Namespace, q.ReservationID, q.BuildID, q.SpecRevision)
 	if err != nil {
 		return nil, err
@@ -96,6 +99,10 @@ func (s *PG) ActivePodIdentities(ctx context.Context, q ActivePodsQuery) (*Activ
 		var p ActivePod
 		if err := rows.Scan(&p.Name, &p.UID, &p.State, &p.ObservedAt, &p.ScanID, &p.ListComplete); err != nil {
 			return nil, err
+		}
+		if p.State == "succeeded" {
+			out.SucceededPods = append(out.SucceededPods, p)
+			continue
 		}
 		out.Pods = append(out.Pods, p)
 		out.PodUIDs = append(out.PodUIDs, p.UID)

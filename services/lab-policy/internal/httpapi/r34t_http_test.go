@@ -35,7 +35,7 @@ func TestR34TActivePodsHTTPExact(t *testing.T) {
 	if _, _, _, err := e.st.RecordObservations(ctx, []store.Observation{{WorkspaceID: ws, CoderUserID: u,
 		Namespace: model.NamespaceFor(u), BuildID: *res.BuildID, ReservationID: res.ID,
 		SpecRevision: res.SpecRevision, Kind: "pod", Name: "ws-1", ObjectUID: "uid-1", State: "running",
-		CPU: 1000, Memory: 1 << 30, Source: "test", ObservedAt: now, ScanID: uuid.New(), ListComplete: true}}); err != nil {
+		CPU: 1000, Memory: 1 << 30, Source: "kubernetes", ObservedAt: now, ScanID: uuid.New(), ListComplete: true}}); err != nil {
 		t.Fatal(err)
 	}
 	q := "/internal/v1/workspaces/" + ws.String() + "/active-pods?owner_id=" + u.String() +
