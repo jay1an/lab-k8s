@@ -9,7 +9,7 @@
 | 接手项目，了解哪些功能已经上线 | [当前状态](docs/STATUS.md) · [接手指南](docs/operations/HANDOVER.md) |
 | 在个人电脑上开发、预览和测试 | [协作流程](CONTRIBUTING.md) · [本地验证](scripts/review/README.md) |
 | 排查故障、核对备份、发布或回退 | [运维入口](scripts/operations/README.md) · [值班手册](docs/operations/RUNBOOK.md) |
-| 查本次上线的验收范围和限制 | [R91 验收记录](docs/reports/COORDINATOR-R91-REVIEW.md) |
+| 查本次上线的验收范围和限制 | [R94 验收记录](docs/reports/COORDINATOR-R94-REVIEW.md) |
 
 ## 从一条请求认识系统
 
