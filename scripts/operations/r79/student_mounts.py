@@ -11,7 +11,7 @@ from experiment_dav import Backend, LAYOUT, checked_controller
 import experiment_dav
 import experiment_cloud as cloud
 import dav_artifact
-import exchange_daily
+import experiment_backup
 from exchange_images import DAV_IMAGE
 
 
@@ -145,7 +145,7 @@ def publish(job, disk, record):
     check(disk.find(desired), 'changed')
     probe(backend)
     job.report('renew')
-    exchange_daily.policy(disk.anchor(record['pvc_uid']), True, receipts=STATE.parent)
+    experiment_backup.policy(disk.anchor(record['pvc_uid']), True, receipts=STATE.parent)
     cloud.enable(backend, projects)
     backend.storage()
 

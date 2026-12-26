@@ -59,7 +59,7 @@ class QueueDelivery(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for source in (package.BOOTSTRAP, package.OPTIONS):
+            for source in (package.OPTIONS,):
                 self.assertTrue(any(source.is_relative_to(entry) for entry in package.SOURCE))
                 (root / source).parent.mkdir(parents=True)
                 (root / source).write_bytes((package.ROOT / source).read_bytes())
@@ -67,6 +67,15 @@ class QueueDelivery(unittest.TestCase):
             (root / package.OPTIONS).write_text('{}')
             with self.assertRaises(exchange_ctl.ConfigError):
                 package.check_plan(root, exchange_ctl)
+
+    def test_distribution_is_an_explicit_runtime_allowlist(self):
+        self.assertEqual(len(package.SOURCE), len(set(package.SOURCE)))
+        for item in package.SOURCE:
+            self.assertTrue((package.ROOT / item).is_file(), item)
+            self.assertNotIn('/tests/', item)
+            self.assertNotIn('/target/', item)
+        self.assertNotIn('scripts/operations/exchange_pilot.py', package.SOURCE)
+        self.assertIn(str(package.RBAC), package.SOURCE)
 
     def test_service_health_expiry_and_wrong_version(self):
         with (

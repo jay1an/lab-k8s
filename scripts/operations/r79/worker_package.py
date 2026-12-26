@@ -17,31 +17,80 @@ import sys
 import tarfile
 import tempfile
 
-CONTROL = Path('/home/jay1an/coder/development')
-STATE = CONTROL / 'target/r79-operator'
-RELEASES = STATE / 'releases'
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent))
+import operator_site
+from training_scope import CA_PATH as PUBLIC_CA, CA_SHA
+
+CONTROL = operator_site.control_root(ROOT)
+STATE = CONTROL / operator_site.QUEUE
+RELEASES = STATE / 'releases'
 DIGEST = re.compile(r'[0-9a-f]{64}')
 REVISION = re.compile(r'[0-9a-f]{40}')
 WORKER = Path('scripts/operations/r79/worker.py')
 LAUNCH = WORKER.with_name('consumer.py')
 LAYOUT = Path('services/lab-runtime/internal/davrelease/release.json')
-PUBLIC_CA = Path('target/r54/index.crt')
 DAV = Path('target/r79-dav')
 PROJECTS = LAYOUT.with_name('projects.json')
 ASSETS = ((DAV, LAYOUT), (DAV.with_name('project-dav'), PROJECTS))
-CA_SHA = '83e417b355d42d7ab48d6cc33582bf7ba2af0b65ec3ac2fc73d313188cce80d4'
 MANIFEST = 'files.json'
 OPTIONS = Path('deploy/coder-candidate/r50/cloud/examples/options.production.json')
-BOOTSTRAP = Path('deploy/platform/exchange_longhorn/tests/bootstrap-pod.example.json')
+RBAC = Path('deploy/lab-runtime/r50-exchange-pilot/rbac.yaml')
+# Include runtime dependencies by name. Do not ship historical conversion
+# utilities, pilot fixtures, local acceptance helpers or unrelated PHP commands.
+COMMON_FILES = (
+    'operator_site.py',
+    'member_contract.py',
+    'coder_reader.py',
+    'coder_maintenance.py',
+    'training_scope.py',
+    'release_bundle.py',
+    'r71/versions.py',
+    'home_daily.py',
+    'experiment_backup.py',
+    'exchange_images.py',
+    'dav_artifact.py',
+    'dav_tls.py',
+    'lab_health/__init__.py',
+    'lab_health/dav.py',
+    'dav_install_ca.php',
+    'dav_probe_access.php',
+    'dav_connections.php',
+    'r76/views.php',
+)
+QUEUE_FILES = (
+    'consumer.py',
+    'worker.py',
+    'worker_package.py',
+    'student_control.py',
+    'student_access.py',
+    'student_identity.py',
+    'student_training.py',
+    'student_cloud.py',
+    'students.php',
+    'student_objects.py',
+    'student_disks.py',
+    'student_bootstrap.py',
+    'student_mounts.py',
+    'student_projects.py',
+    'experiment_dav.py',
+    'experiment_cloud.py',
+    'dav_rotation.py',
+)
 SOURCE = (
-    'scripts/operations',
-    'deploy/coder-candidate/r50/cloud/tools',
-    'deploy/coder-candidate/platform/cpu-pilot/trial_support.py',
-    'deploy/coder-candidate/platform/r14/control_ops.py',
-    'deploy/lab-runtime/r50-exchange-pilot',
-    'deploy/platform/exchange_longhorn',
+    *('scripts/operations/' + f for f in COMMON_FILES),
+    *('scripts/operations/r79/' + f for f in QUEUE_FILES),
+    *(
+        'deploy/coder-candidate/r50/cloud/tools/' + f + '.py'
+        for f in ('exchange_ctl', 'mount_binding', 'nextcloud_external')
+    ),
+    *(
+        'deploy/platform/exchange_longhorn/' + f + '.py'
+        for f in ('__init__', 'bootstrap', 'contract', 'verify')
+    ),
+    str(PUBLIC_CA),
+    str(RBAC),
     str(LAYOUT),
     str(PROJECTS),
     str(OPTIONS),
@@ -62,6 +111,7 @@ def private(path):
     require(
         info.st_uid == os.getuid()
         and not info.st_mode & 0o077
+        and (not stat.S_ISREG(info.st_mode) or info.st_nlink == 1)
         and (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)),
         'unexpected operator file permissions',
     )
@@ -73,10 +123,11 @@ def mount(revision):
 
 
 def environment():
+    account = operator_site.local_user()
     return dict(
-        HOME=str(CONTROL.parents[1]),
-        USER='jay1an',
-        LOGNAME='jay1an',
+        HOME=account.pw_dir,
+        USER=account.pw_name,
+        LOGNAME=account.pw_name,
         PATH='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
         LANG='C.UTF-8',
         LC_ALL='C.UTF-8',
@@ -103,10 +154,8 @@ def distribution(revision):
                 and path not in result,
                 'unexpected git archive entry',
             )
-            if str(path).startswith('scripts/operations/') and path.suffix not in ('.php', '.py'):
-                continue
             result[path] = archive.extractfile(member).read()
-    require({LAUNCH, WORKER, LAYOUT, PROJECTS, OPTIONS, BOOTSTRAP} <= result.keys(), 'incomplete worker archive')
+    require(set(map(Path, SOURCE)) == result.keys(), 'incomplete worker archive')
     return result
 
 
@@ -133,8 +182,6 @@ def check_plan(root, ctl):
         pvc_uid=volume,
         volume_handle='pvc-' + volume,
     )
-    pod = json.loads((root / BOOTSTRAP).read_bytes())['pod']
-    require(pod['kind'] == 'Pod' and pod['metadata']['namespace'] == namespace, 'invalid bootstrap pod')
     with tempfile.TemporaryDirectory(prefix='student-plan-') as temp:
         folder = Path(temp)
         record, expected, output = folder / 'ready.json', folder / 'expected.json', folder / 'dav'
@@ -164,17 +211,18 @@ def validate(release, expected):
     )
     require(
         sha((release / PUBLIC_CA).read_bytes()) == CA_SHA
-        and all(sha((release / binary).read_bytes()) == json.loads((release / pin).read_bytes())['digest']
-                for binary, pin in ASSETS),
+        and all(
+            sha((release / binary).read_bytes()) == json.loads((release / pin).read_bytes())['digest']
+            for binary, pin in ASSETS
+        ),
         'unexpected package assets',
     )
 
 
 def materialize(revision):
     code = distribution(revision)
-    ca = (CONTROL / PUBLIC_CA).read_bytes()
+    ca = code[PUBLIC_CA]
     require(sha(ca) == CA_SHA and b'PRIVATE' not in ca, 'unexpected package CA')
-    code[PUBLIC_CA] = ca
     sys.path.insert(0, str(HERE.parent))
     import dav_artifact
 
@@ -187,11 +235,14 @@ def materialize(revision):
 
 
 def prepare(revision):
-    destination = mount(revision)
-    RELEASES.mkdir(mode=0o700, exist_ok=True)
-    private(RELEASES)
-    code = materialize(revision)
-    with tempfile.TemporaryDirectory(dir=RELEASES, prefix='.stage-') as path:
+    return assemble(mount(revision), materialize(revision))
+
+
+def assemble(destination, code):
+    releases = destination.parent
+    releases.mkdir(mode=0o700, exist_ok=True)
+    private(releases)
+    with tempfile.TemporaryDirectory(dir=releases, prefix='.stage-') as path:
         staging = Path(path) / 'app'
         for name, body in code.items():
             output = staging / name

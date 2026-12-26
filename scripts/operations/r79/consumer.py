@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import re
-import socket
 import subprocess
 import sys
 import tempfile
@@ -181,13 +180,8 @@ def main():
     args = parser.parse_args()
     require(bool(args.checksum) == (args.action == 'tick'), 'invalid argument')
     os.umask(0o077)
-    require(
-        socket.gethostname() == 'lab-control-01'
-        and os.getuid() != 0
-        and Path.home() == CONTROL.parents[1]
-        and STATE.resolve() == STATE,
-        'unexpected queue host',
-    )
+    package.operator_site.load(ROOT)
+    require(STATE.resolve() == STATE, 'unexpected queue state')
     private(STATE)
     with LOCK.open('a') as handle:
         private(LOCK)

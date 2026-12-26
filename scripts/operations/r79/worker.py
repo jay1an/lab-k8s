@@ -1,6 +1,6 @@
 """Converge explicitly requested student services on lab-control-01.
 
-One fresh process per claim isolates the existing per-owner R50/R76 helpers.
+Each claim carries its own immutable identity through every delivery step.
 The only source of mutation requests is Policy's authenticated, leased queue.
 """
 
@@ -75,12 +75,7 @@ def reconcile(job):
                 projects.grant(job)
         elif not waiting:
             # A first Cloud login is not required to access /exchange in Coder.
-            if (
-                status != 'absent'
-                or not record
-                or record['phase'] != 'ready'
-                or task['stage'] == 'retry'
-            ):
+            if status != 'absent' or not record or record['phase'] != 'ready' or task['stage'] == 'retry':
                 disks.grant(job, record, status != 'absent')
     if not waiting and status == 'absent' and needs_cloud:
         waiting = 'cloud'
@@ -121,7 +116,12 @@ def retire(job, directory, owner):
     if job.owner:
         disks.home(job)
     job.report(
-        'graduated', identity_closed=True, mounts_closed=True, idle=True, papers_clear=True, data_retained=True
+        'graduated',
+        identity_closed=True,
+        mounts_closed=True,
+        idle=True,
+        papers_clear=True,
+        data_retained=True,
     )
 
 
@@ -194,44 +194,41 @@ def drain(selected=None):
         return 1 if failed else 0
 
 
+def check_package():
+    """Exercise actual packaged dependencies and synthetic manifests. No service calls."""
+    import coder_maintenance
+    import experiment_cloud
+    import student_mounts
+    import student_bootstrap
+    import worker_package as package
+    from experiment_dav import exchange_ctl, LAYOUT, dav_artifact
+
+    example = '00000000-0000-4000-8000-000000000001'
+    disk = disks.Experiment(example, '1' * 32, 'a' * 64, 31011, 1, Path('unused'))
+    for stage in (True, False):
+        disk.roles(bootstrap=stage)
+    check(
+        student_bootstrap.contract.pending_pvc(student_bootstrap.pending(disk), True)['metadata'][
+            'namespace'
+        ]
+        == disk.ns
+    )
+    check(list(training.scope.objects(example))[-1]['kind'] == 'RoleBinding')
+    check(callable(experiment_cloud.external.verify_mount) and callable(student_mounts.publish))
+    check(dav_artifact.packaged(disk.ns, LAYOUT, 'r79-dav').digest == LAYOUT['digest'])
+    check(projects.bundle(disk.ns).digest == projects.LAYOUT['digest'])
+    for module in (coder_maintenance, training.scope, exchange_ctl, package, identity, disks):
+        check(Path(module.__file__).resolve().is_relative_to(ROOT))
+    package.check_plan(ROOT, exchange_ctl)
+
+
 def check_components():
-    """Exercise packaged import paths and digests without granting a resource."""
-    from student_control import OPS
     from student_access import SECRET, validate
     from student_control import get
 
     validate(get('secret', SECRET, 'lab-policy'))
-    if ROOT == CONTROL:
-        return
-    sys.path[:0] = [
-        str(ROOT / 'deploy/coder-candidate/platform/cpu-pilot'),
-        str(ROOT / 'deploy/coder-candidate/r50/cloud/tools'),
-        str(ROOT / 'deploy/platform'),
-        str(OPS / 'r76'),
-    ]
-    import trial_support
-    import exchange_gate
-    import exchange_pilot
-    import exchange_ctl
-    import worker_package
-    import nextcloud_external
-    import personal_dav
-    from r58 import scope
-    from exchange_longhorn import contract
-
-    example = '00000000-0000-4000-8000-000000000001'
-    check(
-        list(scope.objects(example))
-        and trial_support.ROOT == ROOT
-        and (exchange_gate.base / 'rbac.yaml').is_file()
-        and exchange_pilot.nc['NC']
-        and callable(contract.pending_pvc)
-        and callable(nextcloud_external.verify_mount)
-    )
-    check(personal_dav.bundle('coder-u-' + example).digest == personal_dav.LAYOUT['digest'])
-    check(projects.bundle('coder-u-' + example).digest == projects.LAYOUT['digest'])
-    check(Path(exchange_ctl.__file__).resolve().is_relative_to(ROOT))
-    worker_package.check_plan(ROOT, exchange_ctl)
+    if ROOT != CONTROL:
+        check_package()
 
 
 def main():
@@ -239,9 +236,15 @@ def main():
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument('--once', action='store_true', help='reconcile pending student requests')
     modes.add_argument('--next', action='store_true', help=argparse.SUPPRESS)
+    modes.add_argument('--offline', action='store_true', help='test a packaged worker with synthetic IDs')
     modes.add_argument('--check', action='store_true', help='read-only reachability and roster counts')
     parser.add_argument('--case', help='specific Policy request UUID, never a login name')
     args = parser.parse_args()
+    if args.offline:
+        check(ROOT != CONTROL and not args.case)
+        check_package()
+        print('PASS packaged operator, training, bootstrap and both DAV layouts')
+        return 0
     context()
     if args.check:
         check_components()

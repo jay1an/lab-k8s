@@ -225,10 +225,10 @@ def grant(job, record, cloud_active):
     else:
         # A student may use Coder without ever opening Nextcloud. Include that
         # volume in the same daily set immediately, even after bootstrap detaches.
-        import exchange_daily
+        import experiment_backup
 
         anchor = json.loads((vol.directory / 'volume.json').read_text())
-        exchange_daily.policy(anchor, True, verified_detached=True, receipts=STATE.parent)
+        experiment_backup.policy(anchor, True, verified_detached=True, receipts=STATE.parent)
 
 
 def withdraw(job, record, *, retiring=False):

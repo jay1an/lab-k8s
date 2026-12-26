@@ -7,7 +7,8 @@ from pathlib import Path
 
 from release_bundle import k, require
 
-CA = Path(__file__).resolve().parents[2] / 'target/r54/index.crt'
+CA_PATH = Path('deploy/platform/python-index/issuer.crt')
+CA = Path(__file__).resolve().parents[2] / CA_PATH
 CA_SHA = '83e417b355d42d7ab48d6cc33582bf7ba2af0b65ec3ac2fc73d313188cce80d4'
 
 TAG = 'lab-training-r58'

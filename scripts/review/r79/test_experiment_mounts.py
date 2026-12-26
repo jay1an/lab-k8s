@@ -45,7 +45,7 @@ class ExperimentMountTest(unittest.TestCase):
         for module, attr, method in (
             (mounts, 'checked_controller', Mock()),
             (mounts, 'idle', Mock()),
-            (mounts.exchange_daily, 'policy', Mock()),
+            (mounts.experiment_backup, 'policy', Mock()),
             (mounts.time, 'sleep', Mock()),
             (mounts.dav_artifact, 'packaged', Mock()),
             (cloud, 'php', self.php),
