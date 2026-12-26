@@ -19,6 +19,25 @@ from lab_health import Result, age_seconds, cluster, edge, local, observe, stora
 
 
 class Health(unittest.TestCase):
+    def test_release_table_matches_the_machine_readable_manifest(self):
+        pins = labctl.versions()
+        out = io.StringIO()
+        with patch.object(sys, 'argv', ['labctl', 'versions', '--markdown']), redirect_stdout(out):
+            self.assertEqual(labctl.main(), 0)
+        table = out.getvalue()
+        for name in ('policy', 'runtime', 'personal_dav', 'projects_dav', 'student_operator',
+                     'gpu_telemetry', 'cloud_apps'):
+            for value in pins[name].values():
+                self.assertIn(f'`{value[:12]}`', table)
+        for value in (pins['portal']['commit'][:12], pins['portal']['release'], pins['backend'],
+                      pins['catalog'], *pins['templates'].values()):
+            self.assertIn(f'`{value}`', table)
+        for args in (['doctor', '--markdown'], ['versions', '--json', '--markdown']):
+            with self.subTest(args=args), patch.object(sys, 'argv', ['labctl', *args]), \
+                    patch.object(sys, 'stderr', io.StringIO()), self.assertRaises(SystemExit) as error:
+                labctl.main()
+            self.assertEqual(error.exception.code, 2)
+
     def test_student_operator_version_and_heartbeat(self):
         from r79 import consumer
         version = labctl.versions()['student_operator']['commit']

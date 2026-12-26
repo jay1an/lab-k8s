@@ -6,7 +6,7 @@
 
 | 命令 | 执行位置 | 读取内容 |
 | --- | --- | --- |
-| `python3 -IB scripts/operations/labctl.py versions` | 有当前代码的电脑 | [目标版本](r71/versions.py)，无需网络 |
+| `python3 -IB scripts/operations/labctl.py versions` | 有当前代码的电脑 | [目标版本](r71/versions.py)，无需网络。加 `--markdown` 输出最新验收报告末尾“发布记录”的表格。加 `--json` 查看完整摘要。现网仍需单独验证 |
 | `python3 -IB scripts/operations/labctl.py access` | 实际访问平台的客户端 | DNS、证书、门户、Coder、网盘、统一登录及匿名请求边界 |
 | `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、GPU、存储、备份、学生权限结果、01 的常驻和定时服务 |
 | `python3 -IB scripts/operations/labctl.py dav` | 01，有网盘应用执行权限的运维账号 | [个人网盘证书](../../docs/reports/R84-OPERATIONS.md)与逐条 TLS 连接校验，未登录学生账号 |

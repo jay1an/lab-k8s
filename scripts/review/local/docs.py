@@ -55,18 +55,13 @@ def main():
     guides = [ROOT / name for name in GUIDES] + reports
     count = sum(1 for guide in guides for _ in links(guide))
     print(f'PASS {len(guides)} current guides and {count} local references')
-    pins = json.loads(subprocess.check_output(
-        [sys.executable, '-IB', ROOT / 'scripts/operations/labctl.py', 'versions', '--json']))
+    cmd = [sys.executable, '-IB', ROOT / 'scripts/operations/labctl.py', 'versions']
+    pins = json.loads(subprocess.check_output([*cmd, '--json']))
     check_release(ROOT / 'docs/STATUS.md', reports[0], pins)
-    report = reports[0].read_text()
-    for expected in (pins['portal']['release'], pins['catalog'], pins['policy']['digest'][:12],
-                     pins['runtime']['digest'][:12], pins['personal_dav']['digest'][:12],
-                     pins['student_operator']['commit'][:12], pins['projects_dav']['digest'][:12],
-                     *pins['templates'].values(),
-                     pins['gpu_telemetry']['collector'][:12], pins['gpu_telemetry']['reader'][:12],
-                     *(revision[:8] for revision in pins['cloud_apps'].values())):
-        if expected not in report:
-            raise ValueError(f'Update {reports[0].name} for the release pin {expected}')
+    table = subprocess.check_output([*cmd, '--markdown'], text=True).strip()
+    sections = reports[0].read_text().split('\n## 发布记录\n')
+    if len(sections) != 2 or not table or sections[1].strip() != table:
+        raise ValueError(f"Refresh the final 发布记录 section of {reports[0].name} with labctl.py versions --markdown")
     print('PASS acceptance report matches local service, catalog, portal and template versions')
 
 
