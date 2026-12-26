@@ -87,6 +87,10 @@ class Delivery:
     def name(self):
         return 'exchange-dav-' + self.sid
 
+    @property
+    def publisher_names(self):
+        return ('project-publisher-' + self.sid,)
+
     def target(self, wanted):
         meta = wanted['metadata']
         kind = wanted['kind']
@@ -94,14 +98,19 @@ class Delivery:
             'Deployment': [self.name],
             'Service': [self.name],
             'Secret': ['exchange-dav-' + k + '-' + self.sid for k in ('auth', 'tls')],
-            'Role': ['project-publisher-' + self.sid],
-            'RoleBinding': ['project-publisher-' + self.sid],
+            'Role': self.publisher_names,
+            'RoleBinding': self.publisher_names,
             'NetworkPolicy': ['exchange-dav-allow-cloud-' + self.sid, 'exchange-dav-allow-' + self.sid],
         }
         check(kind in names and meta['name'] in names[kind], 'identity')
         cloud = kind == 'NetworkPolicy' and meta['name'] == 'exchange-dav-allow-' + self.sid
         check(meta['namespace'] == ('lab-cloud' if cloud else self.ns), 'identity')
         return kind, meta['name'], meta['namespace']
+
+    def dav_pods(self, lookup):
+        return lookup(
+            'pods', ns=self.ns, selector='app=lab-exchange-dav,' + LAB + 'storage-id=' + self.sid
+        )['items']
 
     def find(self, wanted):
         live = get(*self.target(wanted), optional=True)
@@ -133,39 +142,44 @@ class Delivery:
         group, resource = RESOURCE[kind]
         delete_checked(meta, group, resource, actor)
 
-    def roles(self):
-        # Separate names avoid changing the role of a retained experiment disk.
+    def roles(self, *, bootstrap=False):
+        # The project view and the experiment disk have distinct publishers.
+        check(not bootstrap or len(self.publisher_names) == 2, 'permission')
         source = ROOT / 'deploy/lab-runtime/r50-exchange-pilot/rbac.yaml'
         body = source.read_text().replace('coder-u-00000000-0000-4000-8000-000000000001', self.ns)
-        role, grant = list(yaml.safe_load_all(body.replace('1' * 32, self.sid)))[2:]
-        for obj in (role, grant):
-            obj['metadata'].update(
-                name='project-publisher-' + self.sid, labels={LAB + 'project-view-id': self.sid}
-            )
-        grant['roleRef']['name'] = role['metadata']['name']
+        objects = list(yaml.safe_load_all(body.replace('1' * 32, self.sid)))
+        role, grant = objects[:2] if bootstrap else objects[2:]
+        name = self.publisher_names[int(bootstrap)]
+        if name.startswith('project-publisher-'):
+            for obj in (role, grant):
+                obj['metadata'].update(name=name, labels={LAB + 'project-view-id': self.sid})
+            grant['roleRef']['name'] = name
+        actor = 'exchange' if bootstrap else 'exchange-dav'
+        resource = 'exchange-bootstrap-' + self.sid if bootstrap else self.name
         check(
-            grant['subjects']
-            == [dict(kind='ServiceAccount', name='exchange-dav', namespace='lab-publisher')]
-            and role['rules'][1]['resourceNames'] == [self.name],
+            grant['subjects'] == [dict(kind='ServiceAccount', name=actor, namespace='lab-publisher')]
+            and name == grant['roleRef']['name'] == grant['metadata']['name'] == role['metadata']['name']
+            and role['rules'][-1]['resourceNames'] == [resource],
             'permission',
         )
         return role, grant
 
-    def clear_publisher(self):
-        role, grant = self.roles()
+    def clear_publisher(self, *, bootstrap=False):
+        role, grant = self.roles(bootstrap=bootstrap)
         self.remove(grant)
         self.remove(role)
 
     @contextmanager
-    def publisher(self):
-        role, grant = self.roles()
+    def publisher(self, *, bootstrap=False):
+        role, grant = self.roles(bootstrap=bootstrap)
         # Resume only a verified, unfinished grant for this exact service.
         role_id = self.ensure(role)['metadata']['uid']
         try:
             grant_id = self.ensure(grant)['metadata']['uid']
             try:
                 time.sleep(1)
-                yield ('--as', 'system:serviceaccount:lab-publisher:exchange-dav', '-n', self.ns)
+                account = grant['subjects'][0]['name']
+                yield ('--as', 'system:serviceaccount:lab-publisher:' + account, '-n', self.ns)
             finally:
                 self.remove(grant, expected_uid=grant_id)
         finally:

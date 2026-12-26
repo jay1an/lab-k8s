@@ -1,6 +1,5 @@
 """Real observation validator; pending/dry-run evidence never becomes ready."""
 from __future__ import annotations
-import datetime, json, re
 try:
     from . import contract
 except ImportError:
@@ -26,17 +25,17 @@ def ready_from_observation(candidate, observation, storage_id=None):
                          "generation": b["generation"], "phase": "ready",
                          "pvc_uid": observation.get("pvc_uid"), "volume_handle": observation.get("volume_handle")}}
 
-def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "lab-t4-02"), require_bootstrap=True):
+def check_claim(candidate, ready_record, observation):
+    """Check a bound PVC and PV. Replica and share-manager checks need an active mount."""
     problems = []
     try:
         contract.validate_candidate(candidate)
     except Exception as exc:
         problems.append("candidate: " + str(exc))
-    candidate_ok = not problems
     ready = ready_record.get("exchange") if isinstance(ready_record, dict) else None
     if not isinstance(ready, dict):
         problems.append("ready record missing")
-        return {"publishable": False, "ready": None, "policy_observation": None, "problems": problems}
+        return None, problems
     # locate matching candidate/pending record
     obj = None
     for o in (candidate.get("objects") if isinstance(candidate, dict) and isinstance(candidate.get("objects"), list) else []):
@@ -44,7 +43,7 @@ def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "la
             obj = o; break
     if obj is None:
         problems.append("no candidate binding for ready storage_id")
-        return {"publishable": False, "ready": None, "policy_observation": None, "problems": problems}
+        return None, problems
     b = obj["binding"]
     try:
         contract.validate_exchange({"exchange": ready}, b, "ready")
@@ -52,7 +51,7 @@ def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "la
         problems.append("ready: " + str(exc))
     if not isinstance(observation, dict):
         problems.append("observation missing")
-        return {"publishable": False, "ready": None, "policy_observation": None, "problems": problems}
+        return None, problems
     # observation must be an actual cluster read, never a dry-run or self-declared pending.
     _req(observation.get("observed") is True, problems, "observed must be true")
     _req(observation.get("dry_run") in (None, False), problems, "dry-run is not scheduling evidence")
@@ -70,7 +69,6 @@ def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "la
     _req(observation.get("volume_handle") == ready.get("volume_handle"), problems, "volume_handle observation mismatch")
     pvc = observation.get("pvc") if isinstance(observation.get("pvc"), dict) else {}
     pv = observation.get("pv") if isinstance(observation.get("pv"), dict) else {}
-    vol = observation.get("volume") if isinstance(observation.get("volume"), dict) else {}
     sc = observation.get("storageClass") if isinstance(observation.get("storageClass"), dict) else {}
     _req(pvc.get("uid") == ready.get("pvc_uid"), problems, "PVC UID")
     _req(pvc.get("phase") == "Bound" and pvc.get("storageClassName") == contract.CLASS, problems, "PVC phase/class")
@@ -83,6 +81,16 @@ def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "la
     _req(pv.get("csi", {}).get("driver") == "driver.longhorn.io" and pv.get("csi", {}).get("volumeHandle") == ready.get("volume_handle"), problems, "CSI driver/volumeHandle")
     _req(sc.get("name") == contract.CLASS and sc.get("parameters", {}).get("numberOfReplicas") == "2" and
          sc.get("parameters", {}).get("shareManagerNodeSelector") == contract.COMPUTE_SELECTOR, problems, "StorageClass observation")
+    return obj, problems
+
+
+def verify(candidate, ready_record, observation, compute_nodes=("lab-t4-01", "lab-t4-02"), require_bootstrap=True):
+    obj, problems = check_claim(candidate, ready_record, observation)
+    if obj is None:
+        return {"publishable": False, "ready": None, "policy_observation": None, "problems": problems}
+    ready = ready_record["exchange"]
+    b = obj["binding"]
+    vol = observation.get("volume") if isinstance(observation.get("volume"), dict) else {}
     replicas = vol.get("replicas") if isinstance(vol.get("replicas"), list) else []
     nodes = [r.get("node") for r in replicas if isinstance(r, dict) and r.get("healthy") is True]
     _req(len(replicas) == 2 and len(set(nodes)) == 2 and set(nodes) == set(compute_nodes), problems, "two healthy replicas on distinct compute nodes")

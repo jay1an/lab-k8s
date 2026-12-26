@@ -1,235 +1,218 @@
-"""Converge one private DAV service and exact user-only Nextcloud grants."""
+"""Converge a student experiment disk, optional Home views and the corresponding Cloud grants."""
 
-import base64
 import json
-import sys
 import time
 
-import yaml
-
-from student_control import LAB, OPS, STATE, Guard, check, get, kube, uid
+from student_control import LAB, OPS, STATE, Guard, check, get, kube
 from student_identity import idle
-
-# The R50 modules are bound to one verified identity by student_disks.attach.
-sys.path.insert(0, str(OPS / 'r76'))
-import exchange_cloud_live as cloud
-import exchange_dav_live as dav
-import exchange_ready as ready
-import personal_dav as personal
-import views
-
-
-def mounts():
-    service = cloud.external
-    return service._named_for_user(service._global_mounts(cloud.occ), ready.b['nc_uid'])
+from student_bootstrap import health
+from student_cloud import CLOUD, idle as connections_idle
+from experiment_dav import Backend, LAYOUT, checked_controller
+import experiment_dav
+import experiment_cloud as cloud
+import dav_artifact
+import exchange_daily
+from exchange_images import DAV_IMAGE
 
 
-def view(info, action):
-    reply = cloud.php(views.CONTROL, [action, info['user'], info['mount_id'], ready.sid])
-    check(reply.returncode != 14, 'occupied')
-    check(reply.returncode == 0, 'mount', retry=reply.returncode in (15, 16, 19))
-    return reply.stdout.strip()
-
-
-def remove_views(info):
-    check(view(info, 'off') == 'off', 'mount')
-    time.sleep(views.CONFIG_PROPAGATION)
-
-
-def verified_mount():
-    info = cloud.external.verify_mount(cloud.occ, ready.state)
-    check(info['mode'] == 'active' and info['user'] == ready.b['nc_uid'] and info['mount_present'], 'mount')
-    return info
-
-
-def set_views(enabled):
-    info = verified_mount()
-    if not enabled:
-        remove_views(info)
-        return
-    if view(info, 'enable') == 'enabled':
-        time.sleep(views.CONFIG_PROPAGATION)
-    check(view(info, 'refresh') == 'active', 'mount', retry=True)
-
-
-def offer():
-    plan = json.loads((ready.state / 'plan.json').read_text())
-    if not mounts():
-        cloud.external._scope_allow(cloud.occ, plan)
-        time.sleep(views.CONFIG_PROPAGATION)
-        cloud.external.apply_mount(cloud.occ, ready.state)
-        time.sleep(views.CONFIG_PROPAGATION)
-    return verified_mount()
-
-
-def disk_plan(vol, record):
-    proof = dict(
-        storage_id=vol.sid,
-        claim=vol.claim,
-        posix_uid=vol.b['posix_uid'],
-        capacity_bytes=10 << 30,
-        generation=record['generation'],
-        phase='ready',
-        pvc_uid=record['pvc_uid'],
-        volume_handle='pvc-' + record['pvc_uid'],
-    )
-    check(vol.volume() == (proof['pvc_uid'], proof['volume_handle']) and vol.phase() == 'ready', 'storage')
-    return ready.plan(proof)
-
-
-def publish(job, vol, record):
-    import exchange_daily
-
-    dep = disk_plan(vol, record)
-    projects = job.settings['projects']
-    name = dep['metadata']['name']
-    check(name == 'exchange-dav-' + vol.sid and dep['metadata']['namespace'] == vol.ns, 'storage')
-    spec = dep['spec']
-    spec['template']['spec']['containers'][0]['resources']['limits']['cpu'] = '1'
-    job.report('renew')
-    personal.controller(vol)
-    existing = get('deployment', name, vol.ns, optional=True)
-    if existing:
-        check(
-            existing['metadata']['annotations'][LAB + 'exchange-generation'] == str(record['generation']),
-            'changed',
-        )
-    # Attaching the personal disk is optional. No unselected personal claim
-    # remains accessible to the exchange service after a successful downgrade.
-    binding = personal.home(vol, job.owner)
-    if projects and not existing:
-        personal.bundle(vol.ns).install(dry=False)
-        dep['spec'] = personal.candidate(spec, binding)
-    dav.publish(dep)
-    dav.probe()
-    identity, current, limit = personal.dav.check(vol, name, job.owner)
-    attached = 'initContainers' in current['template']['spec']
-    check(limit == '1' and identity[1] != binding[1], 'storage')
-    base = personal.prior(current, binding) if attached else current
-    if attached != projects:
-        if projects:
-            personal.bundle(vol.ns).install(dry=False)
-        elif mounts():
-            remove_views(verified_mount())
-        job.report('renew')
-        quiet = personal.dav_students.idle_guard(vol, name, limit)
-        check(personal.home(vol, job.owner) == binding, 'storage')
-        target = personal.candidate(base, binding) if projects else base
-        personal.change(vol, name, identity, current, target, quiet)
-        dav.probe()
-    job.report('renew')
-    exchange_daily.policy(
-        json.loads((vol.path.parent / 'volume.json').read_text()), True, receipts=STATE.parent
-    )
-    cloud.install_ca()
-    offer()
-    set_views(projects)
-    check(vol.volume() == identity[:2] and vol.phase() == 'ready', 'storage')
-
-
-def delete_resource(resource, group, item, *, actor=()):
-    """Limit each deletion to one previously matched disposable resource.
-    UID preconditions prevent replacement races. Volumes are never accepted.
-    """
-    allowed = {
-        'deployments': 'apis/apps/v1',
-        'secrets': 'api/v1',
-        'services': 'api/v1',
-        'networkpolicies': 'apis/networking.k8s.io/v1',
-    }
-    meta = item['metadata']
-    name, ns = meta['name'], meta['namespace']
+def ready(disk):
+    pods = disk.dav_pods(get)
+    check(len(pods) == 1, 'mount', retry=True)
+    (pod,) = pods
+    meta, spec = pod['metadata'], pod['spec']
+    (app,) = spec['containers']
     check(
-        allowed.get(resource) == group
-        and ns in (ready.ns, 'lab-cloud')
-        and name.startswith('exchange-dav-')
-        and name.endswith(ready.sid)
+        meta['namespace'] == disk.ns
+        and meta['labels'][LAB + 'storage-id'] == disk.sid
+        and meta['labels'][LAB + 'exchange-generation'] == str(disk.generation)
+        and not meta.get('deletionTimestamp')
+        and app['image'] == DAV_IMAGE
+        and app['name'] == 'dav'
+        and app['resources']['limits']['cpu'] == '1'
+        and spec['volumes'][0]['persistentVolumeClaim']['claimName'] == disk.claim,
+        'changed',
     )
-    path = f'/{group}/namespaces/{ns}/{resource}/{name}'
-    request = dict(
-        kind='DeleteOptions',
-        apiVersion='v1',
-        propagationPolicy='Background',
-        preconditions={'uid': uid(meta['uid']), 'resourceVersion': meta['resourceVersion']},
+    check(
+        any(c['type'] == 'Ready' and c['status'] == 'True' for c in pod['status']['conditions']),
+        'mount',
+        retry=True,
     )
-    kube(*actor, 'delete', '--raw=' + path, '-f', '-', data=json.dumps(request).encode())
+    return pod
 
 
-def clean_backend(vol, record):
-    name = 'exchange-dav-' + vol.sid
-    deployment = get('deployment', name, vol.ns, optional=True)
-    if deployment:
-        pod = deployment['spec']['template']
-        check(
-            deployment['metadata']['annotations'][LAB + 'exchange-generation'] == str(record['generation'])
-            and pod['metadata']['labels'][LAB + 'storage-id'] == vol.sid
-            and pod['spec']['volumes'][0]['persistentVolumeClaim']['claimName'] == vol.claim
-            and pod['spec']['containers'][0]['image'] == personal.dav.IMAGE,
-            'changed',
-        )
-        # Use the dedicated DAV publisher for this exact deployment.
-        with vol.publisher(dav=True) as actor:
-            delete_resource('deployments', 'apis/apps/v1', deployment, actor=actor)
+def quiet(backend):
+    disk = backend.disk
+    pod = ready(disk)
+    service = disk.find(backend.manifest('service'))
+    check(service, 'mount')
+    addresses = [service['spec']['clusterIP'], pod['status']['podIP']]
+
+    def check_again():
+        check(ready(disk)['metadata']['uid'] == pod['metadata']['uid'], 'changed')
+        connections_idle(addresses, kube)
+
+    for _ in range(10):
+        connections_idle(addresses, kube)
+        time.sleep(2)
+    check_again()
+    return check_again
+
+
+def patch_home(backend, original, desired, idle_check):
+    """Only replace the exact pod template that was just verified."""
+    disk = backend.disk
+    changes = [
+        dict(op='test', path='/metadata/uid', value=original['metadata']['uid']),
+        dict(op='test', path='/spec', value=original['spec']),
+        dict(op='replace', path='/spec/template/spec', value=desired['spec']['template']['spec']),
+    ]
+    with disk.publisher() as actor:
+        for mode in ('server', 'none'):
+            if mode == 'none':
+                backend.storage()
+                idle_check()
+            raw = kube(
+                *actor,
+                'patch',
+                'deployment',
+                disk.name,
+                '--type=json',
+                '--patch-file=/dev/stdin',
+                '--dry-run=' + mode,
+                '-o',
+                'json',
+                data=json.dumps(changes).encode(),
+            )
+            check(
+                json.loads(raw)['spec']['template']['spec'] == desired['spec']['template']['spec'],
+                'changed',
+            )
+
+
+def probe(backend):
+    disk = backend.disk
+    kube('-n', disk.ns, 'rollout', 'status', 'deployment/' + disk.name, '--timeout=115s', timeout=125)
+    ready(disk)
+    status = health('pvc-' + backend.volume)
+    check(status, 'storage', retry=True)
+    replicas = status['volume']['replicas']
+    nodes = {r['node'] for r in replicas}
+    compute = {'lab-t4-01', 'lab-t4-02'}
+    check(
+        1 <= len(replicas) == len(nodes) <= 2
+        and nodes <= compute
+        and status['shareManager']['node'] in compute,
+        'storage',
+    )
+    code = (OPS / 'dav_probe_access.php').read_text().removeprefix('<?php')
+    results = json.loads(kube(*CLOUD, code, data=json.dumps(backend.probe_data()).encode()))
+    check(
+        len(results) == 4
+        and results[:3] == [[0, 207], [0, 401], [0, 401]]
+        and results[3] in ([0, 401], [0, 403], [0, 404]),
+        'mount',
+    )
+    check(not get('rolebinding', disk.publisher_names[0], disk.ns, optional=True), 'permission')
+    backend.storage()
+
+
+def publish(job, disk, record):
+    checked_controller()
+    backend = Backend(disk, record['pvc_uid'])
+    backend.prepare(create=True)
+    disk.clear_publisher()
+    job.report('renew')
+    current, attached = backend.workload(job)
+    projects = job.settings['projects']
+    binding = experiment_dav.home(job) if projects else None
+    desired = backend.deployment(binding)
+    if projects:
+        dav_artifact.packaged(disk.ns, LAYOUT, 'r79-dav').install(dry=False)
+    for part in backend.parts():
+        disk.ensure(part)
+    if not current:
+        backend.storage()
+        with disk.publisher() as actor:
+            disk.ensure(desired, actor)
+    elif attached != projects:
+        if not projects and cloud.has_mount(disk):
+            cloud.set_views(backend, False)
+        job.report('renew')
+        idle_check = quiet(backend)
+        if projects:
+            check(experiment_dav.home(job) == binding, 'storage')
+        patch_home(backend, current, desired, idle_check)
+    check(disk.find(desired), 'changed')
+    probe(backend)
+    job.report('renew')
+    exchange_daily.policy(disk.anchor(record['pvc_uid']), True, receipts=STATE.parent)
+    cloud.enable(backend, projects)
+    backend.storage()
+
+
+def confirm_unpublished(backend):
+    # Coder-only students can legitimately have no DAV state. A missing
+    # receipt alone never proves that a Cloud endpoint has been withdrawn.
+    disk = backend.disk
+    backend.storage()
+    names = [
+        ('deployment', disk.name, disk.ns),
+        ('service', disk.name, disk.ns),
+        ('secret', 'exchange-dav-auth-' + disk.sid, disk.ns),
+        ('secret', 'exchange-dav-tls-' + disk.sid, disk.ns),
+        ('networkpolicy', 'exchange-dav-allow-cloud-' + disk.sid, disk.ns),
+        ('networkpolicy', 'exchange-dav-allow-' + disk.sid, 'lab-cloud'),
+    ]
+    check(
+        not backend.state.is_symlink()
+        and not backend.tls.exists()
+        and not backend.tls.is_symlink()
+        and not disk.dav_pods(get)
+        and all(not get(*name, optional=True) for name in names)
+        and cloud.unpublished(disk),
+        'mount',
+    )
+
+
+def drained(backend):
+    # A previous close can have removed the mount or stopped the pod.
+    # Check any surviving IPs after the grant is gone, including during retry.
+    disk = backend.disk
+    service = disk.find(backend.manifest('service'))
+    addresses = [service['spec']['clusterIP']] if service else []
+    for pod in disk.dav_pods(get):
+        if address := pod.get('status', {}).get('podIP'):
+            addresses.append(address)
+    connections_idle(addresses, kube)
+
+
+def close(job, disk, record):
+    """Keep the original PVC and all files, including when a prior step timed out."""
+    idle(job, job.owner)
+    disk.clear_publisher()
+    backend = Backend(disk, record['pvc_uid'])
+    if not backend.state.exists():
+        return confirm_unpublished(backend)
+    backend.prepare(create=False)
+    current, attached = backend.workload(job)
+    job.report('renew')
+    drained(backend)
+    cloud.close(backend)
+    drained(backend)
+    idle(job, job.owner)
+    job.report('renew')
+    if current:
+        desired = backend.deployment(experiment_dav.home(job) if attached else None)
+        with disk.publisher() as actor:
+            drained(backend)
+            disk.remove(desired, actor=actor, expected_uid=current['metadata']['uid'])
     for _ in range(60):
-        if not get('pods', ns=vol.ns, selector=LAB + 'storage-id=' + vol.sid)['items']:
+        if not disk.dav_pods(get) and not get('deployment', disk.name, disk.ns, optional=True):
             break
         time.sleep(1)
     else:
         raise Guard('mount', retry=True)
-    check(not get('deployment', name, vol.ns, optional=True), 'mount', retry=True)
-    for part, files in [
-        ('auth', [ready.state / 'auth.json']),
-        ('tls', [dav.tls / 'tls.crt', dav.tls / 'tls.key']),
-    ]:
-        item = get('secret', 'exchange-dav-' + part + '-' + vol.sid, vol.ns, optional=True)
-        if item:
-            check(
-                item['data'] == {f.name: base64.b64encode(f.read_bytes()).decode() for f in files},
-                'changed',
-            )
-            delete_resource('secrets', 'api/v1', item)
-    for part in ('service', 'networkpolicy-cloud', 'networkpolicy-dav'):
-        template = yaml.safe_load((ready.state / 'manifests' / (part + '.yaml')).read_text())
-        kind, meta = template['kind'], template['metadata']
-        item = get(kind, meta['name'], meta['namespace'], optional=True)
-        if not item:
-            continue
-        check(
-            all(
-                item['spec'].get(key, [] if value == [] else None) == value
-                for key, value in template['spec'].items()
-            ),
-            'changed',
-        )
-        if part == 'service':
-            delete_resource('services', 'api/v1', item)
-        else:
-            delete_resource('networkpolicies', 'apis/networking.k8s.io/v1', item)
-    cert = 'exchange-' + vol.sid + '.crt'
-    if cert in cloud.occ(['security:certificates']).stdout:
-        cloud.occ(['security:certificates:remove', cert])
-
-
-def close(job, vol, record):
-    # Only the signed plan for this student may remove a mount. A local
-    # directory with the same display name is not a mount and stays intact.
-    idle(job, job.owner)
-    if not ready.state.exists():
-        check(not mounts() and not get('deployment', dav.name, vol.ns, optional=True), 'mount')
-        return
-    disk_plan(vol, record)
-    plan = json.loads((ready.state / 'plan.json').read_text())
-    job.report('renew')
-    if mounts():
-        info = verified_mount()
-        personal.dav_students.idle_guard(vol, dav.name, '1')
-        remove_views(info)
-        cloud.external.remove_mount(cloud.occ, ready.state)
-        time.sleep(views.CONFIG_PROPAGATION)
-    if cloud.external._pinned_scope(plan, cloud.occ) and not mounts():
-        cloud.external._scope_revoke(cloud.occ, plan)
-    check(not mounts() and not cloud.external._pinned_scope(plan, cloud.occ), 'mount')
-    idle(job, job.owner)
-    job.report('renew')
-    clean_backend(vol, record)
-    check(vol.volume()[0] == record['pvc_uid'], 'storage')
+    for part in reversed(list(backend.parts())):
+        disk.remove(part)
+    cloud.remove_ca(disk)
+    backend.storage()

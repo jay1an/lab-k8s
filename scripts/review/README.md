@@ -30,7 +30,7 @@ python -IBu scripts/review/check.py --only docs ops
 | `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
 | `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |
 | `storage` | 存储执行器和模拟后端 | Python |
-| `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go |
+| `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go、Requests 和 PyYAML |
 | `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python，`--nextcloud` 另用 requests 与 cryptography |
 
 完整的 [Python 依赖](requirements.txt) 包含最小依赖、JSON Schema 和训练参数解析。在上面激活的环境中按需准备其余工具。以下命令适用于已配置可信软件源或已有本机缓存的开发机，联网前按[协作约定](../../CONTRIBUTING.md)安排下载。中央目录的共享缓存可直接复用。

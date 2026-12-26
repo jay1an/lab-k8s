@@ -5,13 +5,12 @@ import json
 import re
 import time
 
-from student_control import LAB, OPS, ROOT, check, get, kube, uid
+from student_control import LAB, OPS, check, get, kube, uid
 from student_cloud import CLOUD, idle
 from student_objects import delete_checked
 from dav_rotation import dav
 
-LAYOUT = ROOT / 'services/lab-runtime/internal/davrelease/projects.json'
-IMAGE = json.loads(LAYOUT.read_bytes())['pod']['containers'][0]['image']
+from exchange_images import DAV_IMAGE as IMAGE
 
 
 def selector(endpoint):

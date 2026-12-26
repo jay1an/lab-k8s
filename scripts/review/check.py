@@ -59,7 +59,12 @@ class Checks:
                     print('   ', line)
 
     def unit(self, name, tests):
-        self.run(name, [*PYTHON, '-m', 'unittest', 'discover', '-s', tests, '-p', 'test_*.py'])
+        # A missed test double must not inherit the operator's credentials.
+        with tempfile.TemporaryDirectory(dir=self.env['TMPDIR']) as home:
+            disabled = Path(home) / 'no-cluster'
+            disabled.write_text('apiVersion: v1\nkind: Config\ncontexts: []\n')
+            env = dict(self.env, HOME=home, KUBECONFIG=str(disabled))
+            self.run(name, [*PYTHON, '-m', 'unittest', 'discover', '-s', tests, '-p', 'test_*.py'], env=env)
 
     def portal_browser(self):
         from local.browser_env import browser_environment
@@ -118,8 +123,12 @@ class Checks:
             self.run('enrollment', [*PYTHON, HERE / 'r71/student_home.py', *race])
         elif group == 'storage':
             self.unit('storage', ROOT / 'services/lab-storage/tests')
+            self.unit('experiment-volumes', ROOT / 'deploy/platform/exchange_longhorn/tests')
         elif group == 'exchange':
-            self.go('exchange', ROOT / 'deploy/coder-candidate/r50/cloud')
+            folder = ROOT / 'deploy/coder-candidate/r50/cloud'
+            self.go('exchange', folder)
+            self.run('mount-binding', [*PYTHON, '-m', 'unittest', 'discover', '-s', folder / 'tests',
+                                       '-p', 'test_mount_binding.py'])
         elif group == 'cloud':
             php = php_path()
             self.run('folders', [php, HERE / 'r71/folders.php'])

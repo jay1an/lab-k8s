@@ -95,15 +95,8 @@ def stage():
 def install_ca():
     cert='exchange-'+sid+'.crt'
     if cert not in occ(['security:certificates']).stdout:
-        result=php('''
-            [$cert,$pem]=json_decode(stream_get_contents(STDIN),true);
-            $dir="/tmp/".bin2hex(random_bytes(12));
-            if(!mkdir($dir,0700))exit(1);
-            $path=$dir."/".$cert;
-            register_shutdown_function(function()use($path,$dir){unlink($path);rmdir($dir);});
-            file_put_contents($path,$pem);
-            $_SERVER["argv"]=$argv=["occ","security:certificates:import",$path];
-            $_SERVER["argc"]=$argc=count($argv);require "console.php";''',[cert,(tls/'ca.pem').read_text()])
+        result=php(Path(__file__).with_name('dav_install_ca.php').read_text().removeprefix('<?php'),
+                   [cert,(tls/'ca.pem').read_text()])
         require(result.returncode==0,'certificate import failed')
     require(cert in occ(['security:certificates']).stdout,'CA absent')
     print('PASS exchange CA registered')

@@ -1,11 +1,12 @@
 """Retained student volumes. No delete or replace operations on volumes or files."""
 
 import json
-import os
-import sys
+from dataclasses import dataclass
+from pathlib import Path
 import time
 
-from student_control import LAB, STATE, STORAGE, check, get, uid
+from student_control import LAB, STATE, STORAGE, check, get, uid, pin
+from student_objects import Delivery
 from student_cloud import mapped
 from student_identity import namespace
 
@@ -35,6 +36,13 @@ def retained(owner, claim, kind, expected=None):
         and (ref['name'], ref['namespace'], ref['uid']) == (claim, ns, meta['uid']),
         'storage',
     )
+    if kind == 'exchange':
+        check(
+            link.get('storageClassName') == spec['storageClassName']
+            and link.get('accessModes') == ['ReadWriteMany']
+            and link.get('capacity', {}).get('storage') == '10Gi',
+            'storage',
+        )
     return volume
 
 
@@ -55,33 +63,13 @@ def binding_file(record):
     return STATE / 'volumes' / sid / str(generation) / 'binding.json'
 
 
-def pin(file, data):
-    file.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    check(
-        not file.parent.is_symlink()
-        and file.parent.stat().st_uid == os.getuid()
-        and not file.parent.stat().st_mode & 0o077,
-        'storage',
-    )
-    if not file.exists():
-        with file.open('x') as out:
-            json.dump(data, out)
-            out.flush()
-            os.fsync(out.fileno())
-    check(
-        not file.is_symlink()
-        and file.stat().st_uid == os.getuid()
-        and json.loads(file.read_text()) == data,
-        'storage',
-    )
-
-
 def verify_record(job, record):
     check(
         record['nc_uid'] == mapped(job.sub)
         and record['coder_uuid'] == job.owner
         and record['posix_uid'] == job.task['uid']
-        and record['posix_uid'] >= 1000
+        and type(record['posix_uid']) is int
+        and 1000 <= record['posix_uid'] <= 2**31 - 2
         and STORAGE.fullmatch(record['storage_id'])
         and record['generation'] > 0,
         'identity',
@@ -91,34 +79,87 @@ def verify_record(job, record):
         retained(job.owner, 'exchange-' + record['storage_id'], 'exchange', 'pvc-' + uid(anchor))
 
 
+@dataclass(frozen=True)
+class Experiment(Delivery):
+    """The same immutable ownership is used from the PVC request to withdrawal."""
+
+    cloud_user: str
+    posix: int
+    generation: int
+    directory: Path
+
+    @property
+    def binding(self):
+        return dict(
+            storage_id=self.sid,
+            coder_uuid=self.owner,
+            nc_uid=self.cloud_user,
+            posix_uid=self.posix,
+            generation=self.generation,
+            enabled=True,
+        )
+
+    @property
+    def claim(self):
+        return 'exchange-' + self.sid
+
+    @property
+    def publisher_names(self):
+        return ('lab-exchange-dav-publisher', 'lab-exchange-publisher')
+
+    def phase(self):
+        metadata = namespace(self.owner)['metadata']
+        expected = {
+            'generation': str(self.generation),
+            'uid': str(self.posix),
+            'storage-id': self.sid,
+            'claim': self.claim,
+        }
+        annotations = metadata['annotations']
+        check(all(annotations.get(LAB + 'exchange-' + k) == v for k, v in expected.items()), 'storage')
+        return annotations.get(LAB + 'exchange-phase')
+
+    def volume(self):
+        handle = retained(self.owner, self.claim, 'exchange')
+        return handle[4:], handle
+
+    def anchor(self, volume):
+        return dict(
+            binding=self.binding,
+            namespace=self.ns,
+            claim=self.claim,
+            pvc_uid=uid(volume),
+            volume_handle='pvc-' + volume,
+        )
+
+    def exchange(self, volume=None):
+        return dict(
+            storage_id=self.sid,
+            claim=self.claim,
+            posix_uid=self.posix,
+            capacity_bytes=10 << 30,
+            generation=self.generation,
+            phase='ready' if volume else 'pending',
+            pvc_uid=uid(volume) if volume else '',
+            volume_handle='pvc-' + volume if volume else '',
+        )
+
+
 def attach(job, record):
-    """Bind the existing R50 helpers once in a short-lived worker process.
-    No password-based student login or interactive admin session is involved.
-    """
-    import exchange_gate as gate
-    import exchange_pilot as pilot
-
-    check('exchange_volume' not in sys.modules and gate.selected_student is None)
     verify_record(job, record)
-    check(record['enabled'] and record['phase'] in ('pending', 'ready'), 'storage')
-    binding = {
-        key: record[key]
-        for key in ('storage_id', 'coder_uuid', 'nc_uid', 'posix_uid', 'generation', 'enabled')
-    }
+    check(record['enabled'] is True and record['phase'] in ('pending', 'ready'), 'storage')
     file = binding_file(record)
-    pin(file, binding)
-    gate.selected_student = dict(
-        username=job.user,
-        idp_user_id=job.sub,
-        posix=record['posix_uid'],
-        coder_user_id=job.owner,
-        exchange_generation=record['generation'],
+    disk = Experiment(
+        job.owner,
+        record['storage_id'],
+        record['nc_uid'],
+        record['posix_uid'],
+        record['generation'],
+        file.parent,
     )
-    pilot.path, pilot.directory = file, file.parent
-    import exchange_volume as vol
-
-    check(vol.ns == job.ns and vol.b == binding and vol.a == gate.selected_student, 'storage')
-    return vol
+    check(disk.ns == job.ns and namespace(job.owner)['metadata']['name'] == disk.ns, 'identity')
+    pin(file, disk.binding)
+    return disk
 
 
 def projected(job, record):
@@ -142,42 +183,19 @@ def provision(job, record, vol, *, closing=False):
     """A pre-existing receipt always wins. Reauthorization cannot allocate
     a replacement, initialize again or silently accept a new PVC identity.
     """
-    import exchange_ready as ready
+    import student_bootstrap
 
     projected(job, record)
     job.report('renew')
     fixed = record.get('retained_uid')
-    if fixed:
-        check(vol.volume() == (fixed, 'pvc-' + fixed), 'storage')
-    else:
+    if not fixed:
         check(record['phase'] == 'pending', 'storage')
-        # Admission pins the bootstrap generation, owner, claim, and binder.
-        # Reuse a pending claim only inside the same verified generation.
-        existing = get('pvc', vol.claim, vol.ns, optional=True)
-        if existing:
-            meta = existing['metadata']
-            check(
-                meta['annotations'][LAB + 'generation'] == str(record['generation'])
-                and meta['labels'][LAB + 'owner-id'] == job.owner,
-                'storage',
-            )
-        elif closing:
+        fixed = student_bootstrap.prepare(job, vol, closing=closing)
+        if not fixed:
+            check(closing, 'storage')
             return record
-        else:
-            check(not (vol.path.parent / 'volume.json').exists(), 'storage')
-        vol.provision()
-        if not (vol.path.parent / 'verified.json').exists():
-            import exchange_init
-
-            job.report('renew')
-            exchange_init.run([])
-        _, receipt = ready.evidence()
-        fixed = receipt['pvc_uid']
     check(vol.volume() == (fixed, 'pvc-' + fixed), 'storage')
-    anchor = dict(
-        binding=vol.b, namespace=vol.ns, claim=vol.claim, pvc_uid=fixed, volume_handle='pvc-' + fixed
-    )
-    pin(vol.path.parent / 'volume.json', anchor)
+    pin(vol.directory / 'volume.json', vol.anchor(fixed))
     if closing:
         return dict(record, retained_uid=fixed)
     if record['phase'] == 'pending':
@@ -209,7 +227,7 @@ def grant(job, record, cloud_active):
         # volume in the same daily set immediately, even after bootstrap detaches.
         import exchange_daily
 
-        anchor = json.loads((vol.path.parent / 'volume.json').read_text())
+        anchor = json.loads((vol.directory / 'volume.json').read_text())
         exchange_daily.policy(anchor, True, verified_detached=True, receipts=STATE.parent)
 
 

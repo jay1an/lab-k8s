@@ -195,6 +195,35 @@ def _scope_revoke(occ, plan):
     ])
 
 
+def has_mount(occ, user):
+    """Check the exact external mount name without reading any files."""
+    return bool(_named_for_user(_global_mounts(occ), user))
+
+
+def has_scope(occ, user):
+    """Detect a left-over grant even if its original receipt is unavailable."""
+    return any(scope["user"] == user for scope in _scopes(occ))
+
+
+def ensure_scope(occ, state):
+    _, plan = _load_state(state)
+    if plan.get("mode") != "active" or not plan.get("enabled"):
+        raise OccError("inactive plan")
+    if not _pinned_scope(plan, occ):
+        _scope_allow(occ, plan)
+
+
+def close_scope(occ, state):
+    """Close a partially installed or already removed mount's exact scope."""
+    _, plan = _load_state(state)
+    if has_mount(occ, _user(plan)):
+        raise OccError("the original mount is still present")
+    if _pinned_scope(plan, occ):
+        _scope_revoke(occ, plan)
+    if has_mount(occ, _user(plan)) or _pinned_scope(plan, occ):
+        raise OccError("incomplete scope withdrawal")
+
+
 def apply_mount(occ, state):
     state, plan = _load_state(state)
     if plan.get("mode") != "active" or not plan.get("enabled"):

@@ -6,13 +6,12 @@ import hashlib
 import json
 from pathlib import Path
 import secrets
-import subprocess
 import sys
 import tempfile
 import time
 
-from student_cloud import CLOUD, idle, mapped
-from student_control import Guard, KUBE, LAB, OPS, ROOT, STATE, check, get, kube, private, uid
+from student_cloud import CONFIG_PROPAGATION, idle, mapped, view
+from student_control import Guard, LAB, OPS, ROOT, STATE, check, get, kube, private, uid
 from student_disks import retained
 from student_identity import namespace
 from student_objects import Delivery
@@ -25,14 +24,11 @@ from exchange_ctl import service_network
 
 LAYOUT = json.loads((ROOT / dav_artifact.LAYOUTS / 'projects.json').read_bytes())
 OPTIONS = json.loads((SOURCE / 'examples/options.production.json').read_bytes())
-CONFIG_PROPAGATION = 4
 PARTS = {'binding.json', 'password', 'ca.pem', 'tls.crt', 'tls.key'}
 
 
 def bundle(ns):
-    path = ROOT / 'target/project-dav'
-    data = path.read_bytes() if path.is_file() else dav_artifact.build(LAYOUT['source'], ROOT)
-    return dav_artifact.checked_bundle(ns, data, LAYOUT)
+    return dav_artifact.packaged(ns, LAYOUT, 'project-dav')
 
 
 @dataclass(frozen=True)
@@ -188,16 +184,10 @@ class ProjectService(Delivery):
             files['password'].decode() if files else None,
             files['ca.pem'].decode() if files else None,
         ]
-        program = (OPS / 'r76/views.php').read_text().removeprefix('<?php')
-        result = subprocess.run(
-            [*KUBE, *CLOUD, program], input=json.dumps(params).encode(), capture_output=True, timeout=55
-        )
-        check(result.returncode != 14, 'occupied')
-        check(result.returncode == 0, 'mount', retry=result.returncode in (1, 15, 16, 19))
-        return result.stdout.strip().decode()
+        return view(params)
 
     def running(self):
-        return get('pods', ns=self.ns, selector='app=lab-exchange-dav,' + LAB + 'storage-id=' + self.sid)['items']
+        return self.dav_pods(get)
 
     def wait_ready(self):
         kube('-n', self.ns, 'rollout', 'status', 'deployment/' + self.name, '--timeout=90s', timeout=100)

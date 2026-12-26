@@ -11,6 +11,24 @@ from student_identity import links
 CLOUD = ['exec', '-i', '-n', 'lab-cloud', 'cloud-0', '-c', 'app', '--', 'php', '-r']
 
 
+# Nextcloud keeps app configuration in APCu for up to three seconds.
+CONFIG_PROPAGATION = 4
+
+
+def php(command, data):
+    return subprocess.run(
+        [*KUBE, *CLOUD, command], input=json.dumps(data).encode(), capture_output=True, timeout=60
+    )
+
+
+def view(params):
+    code = (OPS / 'r76/views.php').read_text().removeprefix('<?php')
+    result = php(code, params)
+    check(result.returncode != 14, 'occupied')
+    check(result.returncode == 0, 'mount', retry=result.returncode in (1, 15, 16, 19))
+    return result.stdout.strip().decode()
+
+
 def idle(addresses, call):
     """Check the service and all backing IPs. No HTTP request or directory access."""
     if addresses:
@@ -50,8 +68,10 @@ def cloud(admin, student, action='read', **fields):
     reply = json.loads(result.stdout)
     if action == 'papers' or 'papers' in reply:
         code = reply.get('papers')
-        check(code in ('clear', 'papers_review', 'papers_returned', 'papers_failed', 'papers_queued'),
-              'papers_unavailable')
+        check(
+            code in ('clear', 'papers_review', 'papers_returned', 'papers_failed', 'papers_queued'),
+            'papers_unavailable',
+        )
         check(code == 'clear', code)
     return reply
 
@@ -93,8 +113,13 @@ def reconcile(job, directory, *, retire=False):
     wanted = [] if retire else job.settings.get('advisors', [])
     status = cloud(admin, job.sub)
     if not status['exists']:
-        check(not before and not job.observed['exchange'] and not job.observed['projects']
-              and not job.task.get('project_view'), 'identity')
+        check(
+            not before
+            and not job.observed['exchange']
+            and not job.observed['projects']
+            and not job.task.get('project_view'),
+            'identity',
+        )
         return 'absent'
     if not status['active']:
         check(retire and not status['advisors'], 'identity')

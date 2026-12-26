@@ -10,6 +10,7 @@ import select
 import socket
 import subprocess
 import sys
+import tempfile
 import uuid
 
 import requests
@@ -51,6 +52,27 @@ def private(path, directory=False):
         and (path.is_dir() if directory else path.is_file() and info.st_nlink == 1),
         'credentials',
     )
+
+
+def pin(file, data):
+    file.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    check(
+        not file.parent.is_symlink()
+        and file.parent.stat().st_uid == os.getuid()
+        and not file.parent.stat().st_mode & 0o077,
+        'storage',
+    )
+    if not file.exists() and not file.is_symlink():
+        with tempfile.TemporaryDirectory(dir=file.parent) as directory:
+            temporary = Path(directory) / 'receipt'
+            with temporary.open('x') as out:
+                os.fchmod(out.fileno(), 0o600)
+                json.dump(data, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temporary, file)
+    private(file)
+    check(json.loads(file.read_bytes()) == data, 'storage')
 
 
 def uid(value):
@@ -174,10 +196,12 @@ class Job:
             self.owner != self.actor and USER.fullmatch(self.user) and self.key['revision'] > 0, 'identity'
         )
         check(
-            type(self.settings['gpus']) is int and self.settings['gpus'] in (0, 1, 2)
+            type(self.settings['gpus']) is int
+            and self.settings['gpus'] in (0, 1, 2)
             and self.settings.get('training', '') in ('', 'single', 'approval')
             and not (self.settings.get('training') and self.settings['gpus'])
-            and type(self.settings['projects']) is bool and type(self.settings['exchange']) is bool
+            and type(self.settings['projects']) is bool
+            and type(self.settings['exchange']) is bool
         )
         check(task.get('retirement', '') in ('', 'checking', 'retiring'))
         self.training = bool(self.settings['gpus'] or self.settings.get('training'))

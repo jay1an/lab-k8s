@@ -79,6 +79,39 @@ def checked_bundle(namespace, binary, layout):
     return pack
 
 
+def packaged(namespace, layout, name):
+    """Prefer the digest-checked executable from the installed operator release."""
+    require(name in ('r79-dav', 'project-dav'), 'unexpected DAV package')
+    file = ROOT / 'target' / name
+    binary = file.read_bytes() if file.is_file() else build(layout['source'], ROOT)
+    return checked_bundle(namespace, binary, layout)
+
+
+def attach_home(original, binding, layout):
+    claim, handle = binding
+    result = copy.deepcopy(original)
+    pod = result['template']['spec']
+    app, = pod['containers']
+    require(len(pod['volumes']) == len(app['volumeMounts']) == 3 and 'initContainers' not in pod
+            and 'command' not in app and len(app['args']) == 8, 'unexpected base')
+    pod['initContainers'] = [layout['init']]
+    pod['volumes'].extend(layout['volumes'])
+    pod['volumes'].append({'name': 'personal', 'persistentVolumeClaim': {'claimName': claim}})
+    app['volumeMounts'].extend(layout['mounts'])
+    app['command'] = layout['command']
+    app['args'].append('--home-source=' + handle)
+    return result
+
+
+def without_home(current, binding, layout):
+    result = copy.deepcopy(current)
+    pod = result['template']['spec']
+    app, = pod['containers']
+    del pod['initContainers'], app['command'], pod['volumes'][3:], app['volumeMounts'][3:], app['args'][8:]
+    require(attach_home(result, binding, layout) == current, 'unrecognized DAV release')
+    return result
+
+
 def render(revision):
     """Print a candidate manifest for review. Does not update any pin or contact a cluster."""
     layout = json.loads((ROOT / LAYOUTS / 'release.json').read_bytes())

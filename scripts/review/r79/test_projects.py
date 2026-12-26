@@ -13,6 +13,7 @@ import uuid
 
 HERE = Path(__file__).resolve().parents[2] / 'operations/r79'
 sys.path.insert(0, str(HERE))
+import student_cloud as cloud
 import student_control as control
 import student_objects as objects
 import student_projects as projects
@@ -41,7 +42,7 @@ class ProjectFlow(unittest.TestCase):
             self.stack.enter_context(patch.object(mod, 'get', self.get))
         for key, value in [('namespace', self.namespace), ('bundle', Mock()), ('retained', Mock())]:
             self.stack.enter_context(patch.object(projects, key, value))
-        self.stack.enter_context(patch.object(projects.subprocess, 'run', self.cloud))
+        self.stack.enter_context(patch.object(cloud.subprocess, 'run', self.cloud))
         self.stack.enter_context(patch.object(projects.time, 'sleep', lambda _: None))
         self.job = self.make_job()
 

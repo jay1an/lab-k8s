@@ -9,6 +9,8 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 ops = root / 'scripts/operations'
+sys.path.insert(0, str(ops))
+import exchange_images
 images = {
     'lab-policy': ('lab-policy', 'lab-control-02', 'ecdae6a84acf58fe4e312b0f31de3a3e9a31d1c5211856b5a765d5fc2d1b3238',
                    'ae4be608a64804246c62e3c87a231247cc7eba378ab6db7d5b3d38f712890886'),
@@ -17,8 +19,8 @@ images = {
 }
 runtime = dict(PUBLISHER_NAMESPACE='lab-publisher', PUBLISHER_SERVICE_ACCOUNT='exchange',
                DAV_PUBLISHER_NAMESPACE='lab-publisher', DAV_PUBLISHER_SERVICE_ACCOUNT='exchange-dav',
-               BOOTSTRAP_IMAGE='lab.local/lab-exchange-bootstrap@sha256:71f4eeb52f9aaeb7e7d223cc4a91df000aeb2089c2aed56d266eb06e2859ee0d',
-               DAV_IMAGE='lab.local/lab-exchange-dav@sha256:5224fcd3e2c496df7c6b013942bef7f88811903644d3baac0649e53380685bed',
+               BOOTSTRAP_IMAGE=exchange_images.BOOTSTRAP_IMAGE,
+               DAV_IMAGE=exchange_images.DAV_IMAGE,
                PROVISIONER_NAMESPACE='longhorn-system', PROVISIONER_SERVICE_ACCOUNT='longhorn-csi-service-account')
 
 

@@ -104,8 +104,13 @@ def initialize(root, uid, gid, storage_id="", coder_uuid="", pvc_uid="", volume_
                            "is_dir": True, "is_symlink": False},
             "no_symlinks": True}
 
-def pod_plan(row, candidate, observation, image=None):
-    """Only a pending-stage, enabled, preflight-verified binding gets a Pod plan."""
+def first_attachment(row, candidate, observation, image):
+    """Return the fixed bootstrap Pod only. The initial mount starts the share manager.
+
+    There is deliberately no ready or preflight status here. The caller must
+    observe both replicas and the share manager while the mount is active and
+    verify the bootstrap result before delivery.
+    """
     b = contract.validate_pending_row(row)
     require = contract.require
     validate_bootstrap_image(image)
@@ -122,9 +127,8 @@ def pod_plan(row, candidate, observation, image=None):
             "candidate claim/namespace mismatch")
     pre = verify.ready_from_observation(candidate, observation, b["storage_id"])
     require(pre is not None, "trusted observation does not identify the pending PVC")
-    # Preflight uses the internal validator, but its outward result is never a ready recommendation.
-    result = verify.verify(candidate, pre, observation, require_bootstrap=False)
-    require(result.get("publishable") is True, "bootstrap preflight observation failed")
+    _, problems = verify.check_claim(candidate, pre, observation)
+    require(not problems, "invalid PVC, PV or storage class before attachment")
     ns, claim = obj["namespace"], obj["claim"]
     pod = {"apiVersion": "v1", "kind": "Pod",
            "metadata": {"name": "exchange-bootstrap-" + b["storage_id"], "namespace": ns,
@@ -146,6 +150,17 @@ def pod_plan(row, candidate, observation, image=None):
                                     "resources": resources_spec(),
                                     "volumeMounts": [{"name": "bootstrap", "mountPath": "/bootstrap"}]}],
                     "volumes": [{"name": "bootstrap", "persistentVolumeClaim": {"claimName": claim}}]}}
+    validate_pod_plan({"pod": pod})
+    return pod
+
+
+def pod_plan(row, candidate, observation, image=None):
+    """Only a pending-stage, enabled, preflight-verified binding gets a Pod plan."""
+    pod = first_attachment(row, candidate, observation, image)
+    pre = verify.ready_from_observation(candidate, observation, row["binding"]["storage_id"])
+    # Preflight uses the internal validator, but its outward result is never a ready recommendation.
+    result = verify.verify(candidate, pre, observation, require_bootstrap=False)
+    contract.require(result.get("publishable") is True, "bootstrap preflight observation failed")
     plan = {"schema": 1, "enabled": True, "pod": pod, "bootstrap_required": True,
             "args": pod["spec"]["containers"][0]["args"],
             "expected": {"preflight_ok": True, "problems": [], "bootstrap_required": True,

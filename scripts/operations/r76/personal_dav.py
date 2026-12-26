@@ -1,6 +1,5 @@
 """Upgrade one existing owner DAV in place. No Cloud grant or workspace change."""
 import argparse
-import copy
 import fcntl
 import json
 import os
@@ -14,7 +13,7 @@ import dav_students
 from dav_students import dav, require
 import dav_artifact
 import release_bundle
-from r71.versions import PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER
+from r71.versions import PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER, CURRENT
 
 ACCOUNTS = {'qa': dav.QA, **dav_students.STUDENTS}
 LAYOUT = json.loads((ROOT / 'services/lab-runtime/internal/davrelease/release.json').read_text())
@@ -36,7 +35,7 @@ def select(username):
 def controller(vol):
     dep = vol.get('deployment', 'lab-runtime', '-n', 'lab-runtime-system')
     meta = dep['spec']['template']['metadata']
-    require(meta['annotations']['lab.example/binary-sha256'] in (PERSONAL_CONTROLLER.digest, ACCOUNT_CONTROLLER.digest)
+    require(meta['annotations']['lab.example/binary-sha256'] in (PERSONAL_CONTROLLER.digest, ACCOUNT_CONTROLLER.digest, CURRENT.controller.digest)
             and dep['status']['observedGeneration'] == dep['metadata']['generation']
             and dep['status'].get('availableReplicas') == dep['status'].get('updatedReplicas') == 1,
             'controller not ready')
@@ -46,12 +45,7 @@ def controller(vol):
 
 
 def bundle(namespace):
-    # R79 installs the already verified binary once, in a private immutable
-    # package. Every grant checks its digest, chunk identities and installer.
-    binary = ROOT / 'target/r79-dav'
-    if binary.is_file():
-        return checked_bundle(namespace, binary.read_bytes())
-    return checked_bundle(namespace, dav_artifact.build(LAYOUT['source'], ROOT))
+    return dav_artifact.packaged(namespace, LAYOUT, 'r79-dav')
 
 
 def checked_bundle(namespace, binary):
@@ -79,28 +73,11 @@ def home(vol, owner):
 
 
 def candidate(original, binding, layout=LAYOUT):
-    claim, handle = binding
-    result = copy.deepcopy(original)
-    pod = result['template']['spec']
-    app, = pod['containers']
-    require(len(pod['volumes']) == len(app['volumeMounts']) == 3 and 'initContainers' not in pod
-            and 'command' not in app and len(app['args']) == 8, 'unexpected base')
-    pod['initContainers'] = [layout['init']]
-    pod['volumes'].extend(layout['volumes'])
-    pod['volumes'].append({'name': 'personal', 'persistentVolumeClaim': {'claimName': claim}})
-    app['volumeMounts'].extend(layout['mounts'])
-    app['command'] = layout['command']
-    app['args'].append('--home-source=' + handle)
-    return result
+    return dav_artifact.attach_home(original, binding, layout)
 
 
 def prior(current, binding):
-    result = copy.deepcopy(current)
-    pod = result['template']['spec']
-    app, = pod['containers']
-    del pod['initContainers'], app['command'], pod['volumes'][3:], app['volumeMounts'][3:], app['args'][8:]
-    require(candidate(result, binding) == current, 'unrecognized DAV release')
-    return result
+    return dav_artifact.without_home(current, binding, LAYOUT)
 
 
 def change(vol, name, identity, before, after, idle):
