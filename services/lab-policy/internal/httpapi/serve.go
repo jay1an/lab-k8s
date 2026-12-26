@@ -29,6 +29,25 @@ const (
 // gateway may expose.
 func (s *Server) PublicHandler() http.Handler {
 	mux := http.NewServeMux()
+	s.registerPublic(mux)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	// Anything under /internal is not part of the public surface.
+	mux.HandleFunc("/internal/", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	return s.recoverer(s.requestID(mux))
+}
+
+// Public API routes have one registration path. The contract test records
+// exactly the patterns handed to net/http, including feature-gated handlers.
+type publicRoutes interface {
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}
+
+func (s *Server) registerPublic(mux publicRoutes) {
 	s.registerTraining(mux)
 	mux.HandleFunc("GET /api/v2/lab/platform/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/v2/lab/platform/me", s.public(s.handleMe))
@@ -107,15 +126,6 @@ func (s *Server) PublicHandler() http.Handler {
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/exchange", s.public(s.handleAdminListExchange))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/exchange/bindings", s.public(s.handleAdminImportExchange))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/exchange/{storage_id}/revoke", s.public(s.handleAdminRevokeExchange))
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-	// Anything under /internal is not part of the public surface.
-	mux.HandleFunc("/internal/", func(w http.ResponseWriter, r *http.Request) {
-		http.NotFound(w, r)
-	})
-	return s.recoverer(s.requestID(mux))
 }
 
 // InternalHandler serves the service API. It must be bound to a listener that

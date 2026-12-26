@@ -1,27 +1,15 @@
 import { readServices, readOptions, sameOptions, type Services, type StudentOptions } from './studentServices'
-import { studentSetup, type StudentProfile, type ProfileKey } from './studentSetup'
+import { studentSetup } from './studentSetup'
+import type { components } from './members-schema'
 
-export type MemberRole = 'student' | 'teacher'
-export type MemberProfile = ProfileKey | 'none'
+type Schema = components['schemas']
 
-export interface MemberDraft {
-  request_id: string
-  username: string
-  display_name: string
-  role: MemberRole
-  profile: MemberProfile
-  services?: StudentOptions
-}
+export type MemberDraft = Schema['MemberDraft']
 
-export interface CreatedMember extends MemberDraft {
-  stage: 'incomplete' | 'waiting' | 'linked'
-  coder_user_id?: string
-  replayed?: boolean
-}
-
-export interface MemberDirectory {
-  enabled: boolean
-  profiles: StudentProfile[]
+export type MemberRole = MemberDraft['role']
+export type MemberProfile = MemberDraft['profile']
+export type CreatedMember = Omit<Schema['CreatedMember'], 'services'> & { services?: StudentOptions }
+export type MemberDirectory = Omit<Schema['MemberDirectory'], 'services' | 'items'> & {
   items: CreatedMember[]
   services?: Services
 }
@@ -30,7 +18,7 @@ const validID = (id: unknown) => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9
 const invalid = () => new Error('无法确认账号状态，请刷新。')
 
 function member(raw: unknown): CreatedMember {
-  const item = raw as CreatedMember | null
+  const item = raw as Schema['CreatedMember'] | null
   if (!item || !validID(item.request_id) || typeof item.username !== 'string'
     || !/^[a-z0-9][a-z0-9-]{2,31}$/.test(item.username) || typeof item.display_name !== 'string'
     || !['teacher', 'student'].includes(item.role) || !['none', 'starter', 'research'].includes(item.profile)
@@ -42,11 +30,12 @@ function member(raw: unknown): CreatedMember {
     if (item.role !== 'student') throw invalid()
     return { ...item, services: readOptions(item.services) }
   }
-  return item
+  const { services, ...identity } = item
+  return identity
 }
 
 export function memberDirectory(raw: unknown): MemberDirectory {
-  const data = raw as MemberDirectory | null
+  const data = raw as Schema['MemberDirectory'] | null
   if (!data || typeof data.enabled !== 'boolean' || !Array.isArray(data.items) || !Array.isArray(data.profiles)) throw invalid()
   if (data.profiles.length) studentSetup({stage: 'available', options: data.profiles})
   const items = data.items.map(member)

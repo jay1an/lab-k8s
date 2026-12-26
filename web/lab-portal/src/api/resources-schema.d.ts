@@ -93,6 +93,8 @@ export interface components {
             permission_label: string | null;
             /** @description Optional; only when the caller is the trusted workspace owner or Lab admin and the current GPU Pod/binding matches. */
             workspace_name?: string | null;
+            uuid?: string | null;
+            details?: components["schemas"]["GPUDetails"];
         };
         ResourceNode: {
             name: string;
@@ -149,6 +151,23 @@ export interface components {
             coder_url: components["schemas"]["CoderURL"];
             /** Format: date-time */
             observed_at: string;
+            spec?: {
+                cpu_millicores: number;
+                memory_bytes: number;
+            } | null;
+            template_outdated?: boolean | null;
+            /** Format: date-time */
+            extra_valid_until?: string | null;
+            /** @enum {string|null} */
+            extra_state?: "active" | "expired" | "released" | "reclaiming" | null;
+            /** Format: uuid */
+            template_version_id?: string | null;
+            /** Format: uuid */
+            reservation_id?: string | null;
+            /** Format: uuid */
+            extra_grant_id?: string | null;
+            base_gpu_cards?: number | null;
+            extra_gpu_cards?: number | null;
         };
         WorkspaceList: {
             items: components["schemas"]["WorkspaceSummary"][];
@@ -173,6 +192,14 @@ export interface components {
             /** Format: date-time */
             observed_at: string;
             items: components["schemas"]["Connection"][];
+        };
+        GPUDetails: {
+            driver?: string;
+            driver_cuda?: string;
+            compute_capability?: string;
+            temperature_c?: number;
+            power_w?: number;
+            power_limit_w?: number;
         };
         /** @enum {string} */
         ErrorCode: "ACCESS_DENIED" | "UNAUTHENTICATED" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "IDEMPOTENCY_MISMATCH" | "APPROVAL_REQUIRED" | "QUOTA_EXCEEDED" | "HOME_NOT_READY" | "GRANT_EXPIRED" | "GRANT_REVOKED" | "STORAGE_UNAVAILABLE" | "NO_CAPACITY" | "RATE_LIMITED" | "UNAVAILABLE" | "INTERNAL";
@@ -199,7 +226,9 @@ export interface operations {
     getResourceSnapshot: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Lab-GPU-Details"?: "1";
+            };
             path?: never;
             cookie?: never;
         };
@@ -215,7 +244,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResourceSnapshot"];
                 };
             };
-            /** @description 沿用 v1.1 Error：400/401/403/404/503，依赖故障不返回空成功 */
+            /** @description 沿用 v1.3 Error，400/401/403/404/503，依赖故障不返回空成功 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -248,7 +277,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceList"];
                 };
             };
-            /** @description 沿用 v1.1 Error：400/401/403/404/503，依赖故障不返回空成功 */
+            /** @description 沿用 v1.3 Error，400/401/403/404/503，依赖故障不返回空成功 */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -280,7 +309,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceConnections"];
                 };
             };
-            /** @description 沿用 v1.1 Error：400/401/403/404/503，依赖故障不返回空成功 */
+            /** @description 沿用 v1.3 Error，400/401/403/404/503，依赖故障不返回空成功 */
             default: {
                 headers: {
                     [name: string]: unknown;

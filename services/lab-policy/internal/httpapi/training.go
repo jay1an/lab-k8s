@@ -45,7 +45,7 @@ func trainingID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	return id, true
 }
 
-func (s *Server) registerTraining(mux *http.ServeMux) {
+func (s *Server) registerTraining(mux publicRoutes) {
 	const base = "/api/v2/lab/platform/training/"
 	mux.HandleFunc("GET "+base+"capabilities", s.public(func(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 		w.Header().Set("Cache-Control", "private, no-store")

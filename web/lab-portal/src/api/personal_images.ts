@@ -1,60 +1,28 @@
-export type PersonalImagePool = 'cpu' | 'gpu-standard'
-export type PersonalImageSource = 'upload' | 'registry'
-export type PersonalImageStatus = 'uploading' | 'checking' | 'pending' | 'preparing' | 'ready' | 'failed' | 'rejected' | 'revoked'
+import type { components, paths } from './images-schema'
 
-export interface PersonalImageCheck {
-  name: string
-  ok: boolean
-  message: string
-}
+type Schema = components['schemas']
+type Item = Schema['AdminItem']
+export type PersonalImagePool = Schema['Item']['pool']
+export type PersonalImageSource = Schema['Item']['source']
+export type PersonalImageStatus = Schema['Item']['status']
+export type PersonalImageCheck = NonNullable<Item['checks']>[number]
 
-export interface PersonalImage {
-  id: string
-  name: string
-  pool: PersonalImagePool
-  source: PersonalImageSource
+// Older clients can still carry an unresolved registry reference and a
+// missing size. Unknown statuses are displayed without offering actions.
+export type PersonalImage = Omit<Item, 'size_bytes' | 'allow_public' | 'status' | 'visibility'> & {
+  size_bytes: number | null
+  allow_public?: boolean
   status: string
   visibility: string
-  offset: number
-  size_bytes: number | null
-  created_at: string
-  digest?: string
-  reason?: string
-  jupyter?: boolean
-  environment?: string
-  allow_public?: boolean
   reference?: string
-  chunk_hashes?: string[]
-  owner_id?: string
-  owner_label?: string
-  checks?: PersonalImageCheck[]
 }
-
-export interface PersonalImageCapabilities {
-  enabled: boolean
-  review_enabled?: boolean
-  private_only?: boolean
-  cpu_only?: boolean
-  upload_enabled?: boolean
-  chunk_bytes: number
-  max_bytes: number
-  registries: string[]
-}
-
-export interface PersonalImageCreate {
-  name: string
-  pool: PersonalImagePool
-  source: PersonalImageSource
-  size_bytes?: number
-  reference?: string
-  allow_public?: boolean
-}
-
-export interface PersonalImageChunkResponse {
-  offset: number
-}
-
-export type PersonalImageAdminAction = 'approve' | 'reject' | 'publish' | 'revoke'
+type Capabilities = paths['/personal-images/capabilities']['get']['responses'][200]['content']['application/json']
+export type PersonalImageCapabilities = Omit<Capabilities, 'chunk_bytes'> & { chunk_bytes: number }
+export type PersonalImageCreate = Omit<Schema['Create'], 'allow_public'> & { allow_public?: boolean }
+export type PersonalImageChunkResponse =
+  paths['/personal-images/{id}/chunks']['put']['responses'][200]['content']['application/json']
+export type PersonalImageAdminAction =
+  paths['/admin/personal-images/{id}/{action}']['post']['parameters']['path']['action']
 
 export function personalImageStatusLabel(status: string): string {
   switch (status) {

@@ -1,0 +1,182 @@
+openapi: 3.1.0
+info:
+  title: Lab Portal · 独立训练任务
+  version: 1.0.0
+  description: 同源门户扩展。使用 Cookie 写入时，须携带允许的 Origin 和 /me 提供的 X-Lab-CSRF。
+servers:
+  - url: /api/v2/lab/platform
+security: [{CoderSession: []}, {CoderHeader: []}]
+paths:
+  /training/capabilities:
+    get:
+      operationId: trainingCapabilities
+      responses:
+        '200':
+          description: 当前账号的任务入口、可用环境和同机卡数。余量未知时返回 null。
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrainingCapabilities'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /training/jobs:
+    get:
+      operationId: trainingHistory
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 40, default: 40}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: 本人任务，下一页使用上次返回的游标
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrainingHistory'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+    post:
+      operationId: submitTraining
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/TrainingSpec'}}}
+      responses:
+        '201':
+          description: 已登记，重复提交相同请求会返回同一条记录
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrainingJob'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /training/jobs/{id}:
+    get:
+      operationId: getTraining
+      parameters: [{$ref: '#/components/parameters/Job'}]
+      responses:
+        '200':
+          description: 本人任务和最近的日志
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrainingJob'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /training/jobs/{id}/cancel:
+    post:
+      operationId: cancelTraining
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters: [{$ref: '#/components/parameters/Job'}]
+      responses:
+        '200':
+          description: 最新任务状态，等待清理完成后释放额度
+          content: {application/json: {schema: {$ref: '#/components/schemas/TrainingJob'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+components:
+  securitySchemes:
+    CoderSession: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderSession'}
+    CoderHeader: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderHeader'}
+    LabCSRF: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/LabCSRF'}
+  parameters:
+    Job: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Launcher: {type: string, enum: [python, torchrun]}
+    Tier: {type: string, enum: [standard, premium]}
+    TrainingProfile:
+      type: object
+      required: [gpu_type_id, gpu_tier, product, nominal_memory_gib, visible_memory_mib, max_cards, compute_capability, environment, image_digest, python, pytorch, cuda, cudnn]
+      properties:
+        gpu_type_id: {type: string}
+        gpu_tier: {$ref: '#/components/schemas/Tier'}
+        product: {type: string}
+        node_model: {type: string}
+        nominal_memory_gib: {type: integer}
+        visible_memory_mib: {type: integer}
+        max_cards: {type: integer}
+        compute_capability: {type: string}
+        environment: {type: string}
+        image_digest: {type: string}
+        python: {type: string}
+        pytorch: {type: string}
+        cuda: {type: string}
+        cudnn: {type: string}
+    TrainingOption:
+      allOf:
+        - {$ref: '#/components/schemas/TrainingProfile'}
+        - type: object
+          required: [total, available, max_free_on_node]
+          properties:
+            total: {type: [integer, 'null']}
+            available: {type: [integer, 'null']}
+            max_free_on_node: {type: [integer, 'null']}
+            slots:
+              type: [array, 'null']
+              items:
+                type: object
+                required: [cards, cpu, memory_gib]
+                properties:
+                  cards: {type: integer}
+                  cpu: {type: integer}
+                  memory_gib: {type: integer}
+    TrainingCapabilities:
+      type: object
+      required: [enabled, gpu_type, gpu_count, max_minutes, max_active]
+      properties:
+        enabled: {type: boolean}
+        gpu_type: {type: string}
+        gpu_count: {type: integer}
+        max_minutes: {type: integer}
+        max_active: {type: integer}
+        exchange: {type: boolean}
+        profiles: {type: array, items: {$ref: '#/components/schemas/TrainingOption'}}
+        launchers: {type: array, items: {$ref: '#/components/schemas/Launcher'}}
+        examples: {type: array, items: {type: string}}
+    HardwareRequest:
+      type: object
+      properties:
+        gpu_count: {type: integer, minimum: 1, maximum: 8}
+        gpu_type_id: {type: string}
+        gpu_tier: {$ref: '#/components/schemas/Tier'}
+        min_gpu_memory_gib: {type: integer, minimum: 0, maximum: 1024}
+        environment: {type: string}
+        launcher: {$ref: '#/components/schemas/Launcher'}
+    TrainingSpec:
+      description: 只接受相对路径，来源默认为个人盘。内置示例使用固定参数。实际卡数和组合受 profiles 限制。
+      unevaluatedProperties: false
+      allOf:
+        - {$ref: '#/components/schemas/HardwareRequest'}
+        - type: object
+          required: [project, script, args, minutes, cpu, memory_gib]
+          properties:
+            project: {type: string, minLength: 1, maxLength: 384}
+            project_source: {type: string, enum: [exchange, example]}
+            script: {type: string, maxLength: 384, pattern: '\.py$'}
+            args: {type: array, maxItems: 64, items: {type: string, maxLength: 512}}
+            input: {type: string, maxLength: 384}
+            input_source: {type: string, enum: [exchange]}
+            requirements: {type: boolean}
+            minutes: {type: integer, minimum: 1, maximum: 1440}
+            cpu: {type: integer, minimum: 1, maximum: 8}
+            memory_gib: {type: integer, minimum: 2, maximum: 32}
+    Placement:
+      allOf:
+        - {$ref: '#/components/schemas/TrainingProfile'}
+        - type: object
+          required: [node, driver, driver_cuda, observed_at, confirmed]
+          properties:
+            node: {type: string}
+            driver: {type: string}
+            driver_cuda: {type: string}
+            observed_at: {type: string, format: date-time}
+            confirmed: {type: boolean}
+    TrainingJob:
+      type: object
+      additionalProperties: false
+      required: [id, spec, status, output, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        spec: {$ref: '#/components/schemas/TrainingSpec'}
+        status: {type: string, enum: [submitted, preparing, queued, starting, running, stopping, succeeded, failed, cancelled, timed_out]}
+        placement: {$ref: '#/components/schemas/Placement'}
+        reason: {type: string}
+        output: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        queued_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        deadline: {type: string, format: date-time}
+        exit_code: {type: integer}
+        log_tail: {type: string}
+    TrainingHistory:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/TrainingJob'}}
+        next_cursor: {type: [string, 'null']}

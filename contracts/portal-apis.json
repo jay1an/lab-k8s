@@ -1,0 +1,9 @@
+{
+  "public": {"document": "portal-public.v1.3.openapi.yaml", "types": "schema.d.ts", "pin": "contract.sha256"},
+  "resources": {"document": "portal-resources-access.v1.3.openapi.json", "types": "resources-schema.d.ts", "pin": "resources-contract.sha256"},
+  "environments": {"document": "R15-ENVIRONMENTS.openapi.yaml", "types": "environments-schema.d.ts"},
+  "images": {"document": "r57/PERSONAL-IMAGES.openapi.yaml", "types": "images-schema.d.ts"},
+  "training": {"document": "portal-training.v1.openapi.yaml", "types": "training-schema.d.ts"},
+  "members": {"document": "portal-members.v1.openapi.yaml", "types": "members-schema.d.ts"},
+  "storage": {"document": "portal-storage.v1.openapi.yaml", "types": "storage-schema.d.ts"}
+}

@@ -1222,6 +1222,13 @@ components:
           type: string
           minLength: 1
           maxLength: 2000
+    GPULimitChange:
+      type: object
+      required: [pool, expected, desired]
+      properties:
+        pool: {type: string}
+        expected: {type: integer, minimum: 0}
+        desired: {type: integer, minimum: 0}
     ApproveRequest:
       type: object
       required:
@@ -1229,6 +1236,8 @@ components:
       - valid_until
       - reason
       properties:
+        gpu_limit_change:
+          $ref: '#/components/schemas/GPULimitChange'
         run_seconds:
           type: integer
           minimum: 60
@@ -1282,8 +1291,36 @@ components:
           enum:
           - project_quota
           - filesystem_quota
+          - longhorn
           - unknown
           description: 真实硬限额机制；只有声明而无强制时不得标 ready
+        requested_bytes: {type: [integer, 'null'], format: int64}
+        usage_status: {type: string, enum: [fresh, stale, unavailable]}
+        usage_observed_at: {type: [string, 'null'], format: date-time}
+        usage_source: {type: string}
+    HomeDiskUsage:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [fresh, stale, unavailable]}
+        total_bytes: {type: [integer, 'null'], format: int64}
+        used_bytes: {type: [integer, 'null'], format: int64}
+        available_bytes: {type: [integer, 'null'], format: int64}
+        observed_at: {type: [string, 'null'], format: date-time}
+        source: {type: string}
+    HomeStorageLocation:
+      type: object
+      properties:
+        status: {type: string, enum: [fresh, stale, unavailable]}
+        kind: {type: string}
+        nodes:
+          type: [array, 'null']
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              disk_path: {type: [string, 'null']}
+        observed_at: {type: [string, 'null'], format: date-time}
     Home:
       type: object
       required:
@@ -1298,13 +1335,22 @@ components:
           $ref: '#/components/schemas/HomeStatus'
         quota:
           $ref: '#/components/schemas/HomeQuota'
+        disk_usage:
+          $ref: '#/components/schemas/HomeDiskUsage'
+        storage_location:
+          $ref: '#/components/schemas/HomeStorageLocation'
         backend:
           type: object
           description: 存储后端信息；不返回任何主机路径以外的可执行参数
           properties:
+            namespace: {type: string}
+            claim: {type: string}
+            storage_class: {type: string}
+            csi_driver: {type: string}
             kind:
               type: string
               enum:
+              - longhorn
               - nfs
               - nas
               - local

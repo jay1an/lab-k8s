@@ -1,0 +1,291 @@
+openapi: 3.1.0
+info:
+  title: Lab Portal · 成员与学生权限
+  version: 1.0.0
+  description: 同源门户扩展。使用 Cookie 写入时，须携带允许的 Origin 和 /me 提供的 X-Lab-CSRF。
+servers:
+  - url: /api/v2/lab/platform
+security: [{CoderSession: []}, {CoderHeader: []}]
+paths:
+  /admin/members:
+    get:
+      operationId: memberDirectory
+      responses:
+        '200':
+          description: 管理员可见的成员、开通进度和可选权限。导师目录失败时保留现有记录。
+          content: {application/json: {schema: {$ref: '#/components/schemas/MemberDirectory'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+    post:
+      operationId: createMember
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/CreateMember'}}}
+      responses:
+        '201':
+          description: 已创建。首次登录后才会关联 Coder 用户。
+          content: {application/json: {schema: {$ref: '#/components/schemas/CreatedMember'}}}
+        '200':
+          description: 相同 request_id 重试，不会重复创建
+          content: {application/json: {schema: {$ref: '#/components/schemas/CreatedMember'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/members/{request_id}/password:
+    post:
+      operationId: resetMemberPassword
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {in: path, name: request_id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/NewPassword'}}}
+      responses:
+        '200':
+          description: 已设置临时密码
+          content: {application/json: {schema: {$ref: '#/components/schemas/PasswordChanged'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/student-services/{id}:
+    post:
+      operationId: editStudentServices
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}, description: 成员 request_id}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/StudentChange'}}}
+      responses:
+        '202':
+          description: 请求已登记，实际生效情况以成员列表中的 observed 和 stage 为准
+          content: {application/json: {schema: {$ref: '#/components/schemas/StudentChangeAccepted'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/users/{coder_user_id}/onboarding:
+    parameters:
+      - {in: path, name: coder_user_id, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: studentSetup
+      responses:
+        '200':
+          description: 对已有基础账号预检或查询开通状态
+          content: {application/json: {schema: {$ref: '#/components/schemas/StudentSetup'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+    post:
+      operationId: enrollStudent
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Enrollment'}}}
+      responses:
+        '202':
+          description: 已登记基础资源配置
+          content: {application/json: {schema: {$ref: '#/components/schemas/StudentSetup'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+components:
+  securitySchemes:
+    CoderSession: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderSession'}
+    CoderHeader: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderHeader'}
+    LabCSRF: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/LabCSRF'}
+  schemas:
+    ProfileKey: {type: string, enum: [starter, research]}
+    StudentProfile:
+      type: object
+      required: [key, cores, memory_gib, home_gib, workspaces]
+      properties:
+        key: {$ref: '#/components/schemas/ProfileKey'}
+        cores: {type: integer, minimum: 1}
+        memory_gib: {type: integer, minimum: 1}
+        home_gib: {type: integer, minimum: 1}
+        workspaces: {type: integer, minimum: 1}
+    Enrollment:
+      type: object
+      additionalProperties: false
+      required: [username, profile]
+      properties:
+        username: {type: string}
+        profile: {$ref: '#/components/schemas/ProfileKey'}
+    StudentSetup:
+      oneOf:
+        - type: object
+          required: [stage, options]
+          properties:
+            stage: {const: available}
+            options: {type: array, items: {$ref: '#/components/schemas/StudentProfile'}}
+        - type: object
+          required: [stage, profile]
+          properties:
+            stage: {type: string, enum: [namespace, storage, ready, failed]}
+            profile: {$ref: '#/components/schemas/ProfileKey'}
+        - type: object
+          required: [stage, reason]
+          properties:
+            stage: {const: blocked}
+            profile: {$ref: '#/components/schemas/ProfileKey'}
+            reason: {type: string, enum: [disabled, existing_setup, suspended, ineligible]}
+    Username: {type: string, minLength: 3, maxLength: 32, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
+    Password: {type: string, minLength: 5, maxLength: 128, writeOnly: true}
+    NewPassword:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username: {$ref: '#/components/schemas/Username'}
+        password: {$ref: '#/components/schemas/Password'}
+    PasswordChanged:
+      type: object
+      additionalProperties: false
+      required: [change_required]
+      properties:
+        change_required: {const: true}
+    AdvisorKey: {type: string, pattern: '^[0-9a-f]{64}$'}
+    AdvisorKeys: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/AdvisorKey'}}
+    Advisor:
+      type: object
+      required: [key, username, display_name]
+      properties:
+        key: {$ref: '#/components/schemas/AdvisorKey'}
+        username: {type: string}
+        display_name: {type: string}
+    GPUChoice:
+      type: object
+      required: [gpus]
+      properties:
+        gpus: {type: integer, minimum: 0}
+        training: {type: string, enum: [single, approval]}
+    StudentCatalog:
+      type: object
+      required: [max_advisors, gpu_choices]
+      properties:
+        max_advisors: {type: integer, minimum: 1}
+        gpu_choices:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/GPUChoice'}
+              - type: object
+                properties:
+                  max_minutes: {type: integer}
+                  standard_cards: {type: integer}
+                  default_for: {$ref: '#/components/schemas/ProfileKey'}
+    StudentSettings:
+      description: 允许的显卡组合和导师人数以 catalog 为准。返回时可省略空导师列表。
+      unevaluatedProperties: false
+      allOf:
+        - {$ref: '#/components/schemas/GPUChoice'}
+        - type: object
+          required: [exchange, projects]
+          properties:
+            exchange: {type: boolean}
+            projects: {type: boolean}
+            advisors: {$ref: '#/components/schemas/AdvisorKeys'}
+    StudentOptions:
+      description: 保存必须显式传入导师列表。空数组表示清空。
+      allOf:
+        - {$ref: '#/components/schemas/StudentSettings'}
+        - type: object
+          required: [advisors]
+          properties:
+            advisors: {$ref: '#/components/schemas/AdvisorKeys'}
+    MemberIdentity:
+      type: object
+      required: [request_id, username, display_name, role, profile]
+      properties:
+        request_id: {type: string, format: uuid}
+        username: {$ref: '#/components/schemas/Username'}
+        display_name: {type: string, maxLength: 64}
+        role: {type: string, enum: [student, teacher]}
+        profile: {type: string, enum: [starter, research, none]}
+    MemberDraft:
+      allOf:
+        - {$ref: '#/components/schemas/MemberIdentity'}
+        - type: object
+          properties:
+            services: {$ref: '#/components/schemas/StudentOptions'}
+    CreateMember:
+      unevaluatedProperties: false
+      allOf:
+        - {$ref: '#/components/schemas/MemberDraft'}
+        - type: object
+          required: [password]
+          properties:
+            password: {$ref: '#/components/schemas/Password'}
+    CreatedMember:
+      unevaluatedProperties: false
+      allOf:
+        - {$ref: '#/components/schemas/MemberIdentity'}
+        - type: object
+          required: [stage]
+          properties:
+            services: {$ref: '#/components/schemas/StudentSettings'}
+            stage: {type: string, enum: [incomplete, waiting, linked]}
+            coder_user_id: {type: string, format: uuid}
+            replayed: {type: boolean}
+    StudentChange:
+      description: revision 来自成员列表。毕业需再次核对账号，运行中的工作区或任务会阻止停用。
+      unevaluatedProperties: false
+      allOf:
+        - type: object
+          required: [username, revision]
+          properties:
+            username: {type: string}
+            revision: {type: integer, minimum: 1}
+        - oneOf:
+            - type: object
+              required: [action, settings]
+              properties:
+                action: {const: save}
+                settings: {$ref: '#/components/schemas/StudentOptions'}
+            - type: object
+              required: [action, confirm]
+              properties:
+                action: {const: graduate}
+                confirm: {type: string}
+            - type: object
+              required: [action]
+              properties:
+                action: {const: retry}
+    StudentChangeAccepted:
+      type: object
+      required: [accepted]
+      properties:
+        accepted: {const: true}
+    Observed:
+      type: object
+      additionalProperties: false
+      required: [exchange, projects, training]
+      properties:
+        exchange: {type: boolean}
+        projects: {type: boolean}
+        training: {type: boolean}
+        advisors: {$ref: '#/components/schemas/AdvisorKeys'}
+    StudentService:
+      type: object
+      additionalProperties: false
+      required: [id, username, revision, stage, settings, observed, compute, busy, storage_busy]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        coder_user_id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        settings: {$ref: '#/components/schemas/StudentSettings'}
+        observed: {$ref: '#/components/schemas/Observed'}
+        stage: {type: string, enum: [queued, portal, disk, cloud, teacher, ready, blocked, retry, checking, retiring, graduated]}
+        issue: {type: string}
+        retirement: {type: string, enum: [checking, retiring, graduated]}
+        completed_at: {type: string, format: date-time}
+        compute: {type: boolean}
+        busy: {type: boolean}
+        storage_busy: {type: boolean}
+    Services:
+      type: object
+      required: [catalog, advisors_available, advisors, students]
+      properties:
+        catalog: {$ref: '#/components/schemas/StudentCatalog'}
+        advisors_available: {type: boolean}
+        advisors: {type: array, items: {$ref: '#/components/schemas/Advisor'}}
+        students: {type: array, items: {$ref: '#/components/schemas/StudentService'}}
+    MemberDirectory:
+      type: object
+      required: [enabled, profiles, items]
+      properties:
+        enabled: {type: boolean}
+        profiles: {type: array, items: {$ref: '#/components/schemas/StudentProfile'}}
+        items: {type: array, items: {$ref: '#/components/schemas/CreatedMember'}}
+        services: {$ref: '#/components/schemas/Services'}

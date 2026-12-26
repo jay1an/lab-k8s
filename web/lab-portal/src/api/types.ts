@@ -24,44 +24,20 @@ export type GrantSpec = Schemas['GrantSpec']
 export type Grant = Schemas['Grant'] & { used_cards?: number | null; remaining_cards?: number | null }
 export type AccessRequest = Schemas['AccessRequest']
 export type CreateRequest = Schemas['CreateRequest']
-export interface GPULimitChange { pool: string; expected: number; desired: number }
-export type ApproveRequest = Schemas["ApproveRequest"] & { gpu_count?: number; gpu_limit_change?: GPULimitChange }
+export type GPULimitChange = Schemas['GPULimitChange']
+export type ApproveRequest = Schemas['ApproveRequest']
 export type ApprovalResult = Schemas['ApprovalResult']
-export type HomeQuota = Omit<Schemas['HomeQuota'], 'enforce'> & {
-  enforce?: Schemas['HomeQuota']['enforce'] | 'longhorn'
-  usage_status?: 'fresh' | 'stale' | 'unavailable'
-  usage_observed_at?: string | null
-  usage_source?: 'project_quota' | 'filesystem_quota' | 'coder_agent' | string
-  requested_bytes?: number | null
-}
-export interface HomeDiskUsage {
-  status: 'fresh' | 'stale' | 'unavailable'
-  total_bytes?: number | null
-  used_bytes?: number | null
-  available_bytes?: number | null
-  observed_at?: string | null
-  source?: string
-}
-export interface HomeStorageLocation {
-  status?: 'fresh' | 'stale' | 'unavailable'
-  kind?: 'longhorn' | 'nfs' | string
-  nodes?: Array<{ name?: string; disk_path?: string }>
-  observed_at?: string | null
-}
-type HomeBackend = NonNullable<Schemas['Home']['backend']>
-export type Home = Omit<Schemas['Home'], 'quota' | 'backend'> & {
-  backend?: Omit<HomeBackend, 'kind'> & { kind?: HomeBackend['kind'] | 'longhorn' }
-  quota: HomeQuota
-  disk_usage?: HomeDiskUsage
-  storage_location?: HomeStorageLocation
-}
+export type HomeQuota = Schemas['HomeQuota']
+export type HomeDiskUsage = Schemas['HomeDiskUsage']
+export type HomeStorageLocation = Schemas['HomeStorageLocation']
+export type Home = Schemas['Home']
 export type Me = Schemas['Me']
 export type RequestList = Schemas['RequestList']
 export type GrantList = Schemas['GrantList']
 export type AuditEvent = Schemas['AuditEvent']
 export type AuditList = Schemas['AuditList']
-export type AdminUser = Omit<Schemas['AdminUser'], 'home'> & { home: Home }
-export type UserList = Omit<Schemas['UserList'], 'items'> & { items: AdminUser[] }
+export type AdminUser = Schemas['AdminUser']
+export type UserList = Schemas['UserList']
 export type UpdateUser = Schemas['UpdateUser']
 export type ApiErrorBody = Schemas['Error']
 export type ErrorCode = Schemas['ErrorCode']
@@ -104,10 +80,4 @@ export interface AuditListParams extends ListParams {
   to?: string
 }
 
-export type StorageAccess = {
-  exchange_bytes: number
-  cloud_exchange?: boolean
-  projects?: boolean
-  models: boolean
-  datasets: boolean
-}
+export type StorageAccess = import('./storage-schema').components['schemas']['StorageAccess']

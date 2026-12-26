@@ -1,16 +1,18 @@
 openapi: 3.1.0
 info:
   title: Lab R57 personal images (incremental)
-  version: 1.0.0
+  version: 1.1.0
   description: Incremental authenticated same-origin personal image API. W2 owns state; W3 owns artifact bytes.
 servers:
   - url: /api/v2/lab/platform
+security: [{CoderSession: []}, {CoderHeader: []}]
 paths:
   /personal-images/capabilities:
     get:
       summary: Personal image feature capabilities
       responses:
         '200':
+          description: Feature availability and upload limits for this account
           content:
             application/json:
               schema:
@@ -18,12 +20,17 @@ paths:
                 required: [enabled, chunk_bytes, max_bytes, registries]
                 properties:
                   enabled: { type: boolean }
+                  review_enabled: { type: boolean }
+                  upload_enabled: { type: boolean }
+                  private_only: { type: boolean }
+                  cpu_only: { type: boolean }
                   chunk_bytes: { type: integer, const: 8388608 }
                   max_bytes: { type: integer }
                   registries: { type: array, items: { type: string } }
         default: { $ref: '#/components/responses/Error' }
   /personal-images:
     post:
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
       summary: Create an owned personal image
       requestBody:
         required: true
@@ -31,54 +38,63 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/Create' }
       responses:
-        '201': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '201': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         default: { $ref: '#/components/responses/Error' }
     get:
       summary: Own personal images
       responses:
-        '200': { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Item' } } } } } } }
+        '200': { description: Success, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Item' } } } } } } }
         default: { $ref: '#/components/responses/Error' }
   /personal-images/{id}:
     get:
       parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
       responses:
-        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '200': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         '404': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /personal-images/{id}/chunks:
     put:
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
       summary: Upload one sequential 8 MiB chunk
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Chunk-SHA256, in: header, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
         - { name: offset, in: query, required: true, schema: { type: integer, minimum: 0 } }
       requestBody: { required: true, content: { application/octet-stream: {} } }
       responses:
-        '200': { content: { application/json: { schema: { type: object, required: [offset], properties: { offset: { type: integer } } } } } }
+        '200': { description: Success, content: { application/json: { schema: { type: object, required: [offset], properties: { offset: { type: integer } } } } } }
         '409': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
   /personal-images/{id}/complete:
     post:
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters: [{ $ref: '#/components/parameters/ID' }]
       summary: Complete upload; W3 validates real size and digest
       responses:
-        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '200': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         default: { $ref: '#/components/responses/Error' }
   /personal-images/{id}/retry:
     post:
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters: [{ $ref: '#/components/parameters/ID' }]
       responses:
-        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '200': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         default: { $ref: '#/components/responses/Error' }
   /personal-images/{id}/revoke:
     post:
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters: [{ $ref: '#/components/parameters/ID' }]
       responses:
-        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '200': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         default: { $ref: '#/components/responses/Error' }
   /admin/personal-images:
     get:
       responses:
-        '200': { content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/AdminItem' } } } } } } }
+        '200': { description: Success, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/AdminItem' } } } } } } }
         default: { $ref: '#/components/responses/Error' }
   /admin/personal-images/{id}/{action}:
     post:
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: action, in: path, required: true, schema: { type: string, enum: [approve, reject, publish, revoke] } }
@@ -86,10 +102,16 @@ paths:
         required: true
         content: { application/json: { schema: { type: object, properties: { digest: { type: string }, reason: { type: string } } } } }
       responses:
-        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/AdminItem' } } } }
+        '200': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/AdminItem' } } } }
         '403': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
 components:
+  securitySchemes:
+    CoderSession: { $ref: '../portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderSession' }
+    CoderHeader: { $ref: '../portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderHeader' }
+    LabCSRF: { $ref: '../portal-public.v1.3.openapi.yaml#/components/securitySchemes/LabCSRF' }
+  parameters:
+    ID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
   responses:
     Error:
       description: Existing Lab error envelope

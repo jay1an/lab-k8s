@@ -1,49 +1,34 @@
 #!/usr/bin/env node
-// Verifies that the committed TypeScript schema was generated from exactly the
-// frozen public contract. Fails loudly if the contract hash changed without a
-// regeneration, or if openapi-typescript is unavailable.
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { readFileSync, existsSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync, writeFileSync } from 'node:fs'
+import openapiTS, { COMMENT_HEADER, astToString } from 'openapi-typescript'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const contractPath = resolve(root, '../../contracts/portal-public.v1.3.openapi.yaml')
-const schemaPath = resolve(root, 'src/api/schema.d.ts')
-const hashPath = resolve(root, 'src/api/contract.sha256')
+const contracts = new URL('../../../contracts/', import.meta.url)
+const api = new URL('../src/api/', import.meta.url)
+const index = JSON.parse(readFileSync(new URL('portal-apis.json', contracts), 'utf8'))
+const args = process.argv.slice(2)
+const write = args[0] === '--write'
+if (write) args.shift()
+const keys = args.length ? args : Object.keys(index)
 
-function fail(message) {
-  console.error(`check-contract: ${message}`)
-  process.exit(1)
+const outputs = new Map()
+for (const key of keys) {
+  if (!Object.hasOwn(index, key)) throw new Error('Unknown contract ' + key)
+  const { document, pin, types } = index[key]
+  const input = new URL(document, contracts)
+  const digest = createHash('sha256').update(readFileSync(input)).digest('hex')
+  if (pin && digest !== readFileSync(new URL(pin, api), 'utf8').trim().split(/\s+/)[0]) {
+    throw new Error(document + ' differs from ' + pin + '. Review the version change and DTOs first.')
+  }
+  if (outputs.has(types)) throw new Error('Duplicate type output ' + types)
+  const fresh = COMMENT_HEADER + astToString(await openapiTS(input))
+  if (!write && fresh !== readFileSync(new URL(types, api), 'utf8')) {
+    throw new Error(types + ' differs from ' + document + '. Run npm run codegen -- ' + key)
+  }
+  outputs.set(types, fresh)
+  console.log(key, digest.slice(0, 16), types)
 }
-
-if (!existsSync(contractPath)) fail(`contract not found at ${contractPath}`)
-if (!existsSync(schemaPath)) fail(`generated schema not found at ${schemaPath}; run npm run codegen`)
-if (!existsSync(hashPath)) fail(`expected hash file at ${hashPath}`)
-
-const contract = readFileSync(contractPath)
-const actual = createHash('sha256').update(contract).digest('hex')
-const expected = readFileSync(hashPath, 'utf8').split(/\s+/)[0]
-if (actual !== expected) {
-  fail(
-    `frozen contract hash mismatch\n  expected ${expected}\n  actual   ${actual}\n` +
-      'The contract is frozen: do not edit it in this worktree. If the coordinator publishes a new ' +
-      'contract, update src/api/contract.sha256, run npm run codegen and re-review the DTO usage.',
-  )
+// Validate every input before replacing any generated file. Pins require explicit review.
+if (write) {
+  for (const [name, text] of outputs) writeFileSync(new URL(name, api), text)
 }
-
-const binary = resolve(root, 'node_modules/.bin/openapi-typescript')
-if (!existsSync(binary)) fail('openapi-typescript is not installed; run npm install')
-
-const tmp = mkdtempSync(join(tmpdir(), 'lab-portal-codegen-'))
-const regenerated = join(tmp, 'schema.d.ts')
-execFileSync(binary, [contractPath, '-o', regenerated], { stdio: 'pipe' })
-const committed = readFileSync(schemaPath, 'utf8')
-const fresh = readFileSync(regenerated, 'utf8')
-if (committed !== fresh) {
-  fail('src/api/schema.d.ts does not match the frozen contract; run npm run codegen and commit the result')
-}
-
-console.log(`check-contract: OK (sha256 ${actual.slice(0, 16)}…, generated schema matches contract)`)

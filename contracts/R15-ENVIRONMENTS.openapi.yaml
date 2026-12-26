@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lab R15 Environments and GPU Types (incremental)
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Incremental contract over portal-public v1.1. Existing v1.1 paths and fields remain valid.
     New endpoints are under /api/v2/lab/platform. Cookie sessions use X-Lab-CSRF; all writes
@@ -299,17 +299,23 @@ components:
         jupyter: { type: boolean }
         gpu_type_ids: { type: array, items: { type: string } }
         max_gpu_cards: { type: integer, minimum: 0, maximum: 16 }
-        kind: { type: string, enum: [personal] }
+        kind: { type: string, enum: [official, personal] }
+        pin_version: { type: boolean }
         personal_image_id: { type: string, format: uuid }
         visibility: { type: string, enum: [private, public] }
     GPUType:
       type: object
-      required: [type_id, vendor, product_name, memory_bytes, whole_card, capacity_known, available]
+      required: [type_id, vendor, product_name, memory_bytes, whole_card, capacity_known, total, available]
       properties:
         type_id: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,63}$' }
         vendor: { type: string }
         product_name: { type: string }
         memory_bytes: { type: integer, minimum: 1 }
+        tier: { type: string }
+        nominal_memory_bytes: { type: integer }
+        visible_memory_bytes: { type: integer }
+        max_single_node: { type: [integer, 'null'] }
+        node_selectors_verified: { type: boolean }
         whole_card: { type: boolean }
         schedulable: { type: boolean }
         mixed_card_node: { type: boolean, description: true means exact type assignment is not supported yet }
@@ -325,15 +331,28 @@ components:
         count: { type: integer, minimum: 1, maximum: 16 }
     Environment:
       type: object
+      required: [environment_id, name, series, versions]
       properties:
         environment_id: { type: string }
         name: { type: string }
         series: { type: string }
         description: { type: string }
         versions: { type: array, items: { $ref: '#/components/schemas/EnvironmentVersion' } }
+    CreationOption:
+      type: object
+      required: [pool, template_slug, gpu_type_ids, coder_environment_value]
+      properties:
+        pool: { type: string }
+        template_slug: { type: string }
+        gpu_type_ids: { type: array, items: { type: string } }
+        coder_environment_value: { type: string }
+        max_gpu_cards: { type: [integer, 'null'] }
     EnvironmentVersion:
       type: object
+      required: [version_id, environment_id, version_label, status]
       properties:
+        status_reason: { type: string }
+        creation_options: { type: array, items: { $ref: '#/components/schemas/CreationOption' } }
         version_id: { type: string, format: uuid }
         environment_id: { type: string }
         version_label: { type: string }
@@ -346,8 +365,8 @@ components:
         agent_versions: { type: object, additionalProperties: { type: string } }
         build_evidence: { type: string }
         verification_evidence: { type: string }
-        coder_template_id: { type: string, format: uuid }
-        coder_template_version_id: { type: string, format: uuid }
+        coder_template_id: { type: [string, 'null'], format: uuid }
+        coder_template_version_id: { type: [string, 'null'], format: uuid }
         published_at: { type: [string, 'null'], format: date-time }
         created_at: { type: string, format: date-time }
     EnvironmentVersionCreate:
@@ -381,13 +400,14 @@ components:
         related_environment_id: { type: string }
     ImageRequest:
       type: object
+      required: [request_id, status, purpose, base_environment, packages]
       properties:
         request_id: { type: string, format: uuid }
         requester_id: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/ImageRequestStatus' }
         purpose: { type: string }
         base_environment: { type: string }
-        packages: { type: array, items: { type: object } }
+        packages: { type: array, items: { type: object, required: [name], properties: { name: { type: string }, version: { type: string } } } }
         gpu_required: { type: boolean }
         nvcc_required: { type: boolean }
         reference_urls: { type: array, items: { type: string } }

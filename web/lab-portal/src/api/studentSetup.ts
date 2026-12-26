@@ -1,15 +1,10 @@
-export type ProfileKey = 'starter' | 'research'
-export type StudentProfile = {
-  key: ProfileKey
-  cores: number
-  memory_gib: number
-  home_gib: number
-  workspaces: number
-}
-export type StudentSetup =
-  | { stage: 'available'; options: StudentProfile[] }
-  | { stage: 'namespace' | 'storage' | 'ready' | 'failed'; profile: ProfileKey }
-  | { stage: 'blocked'; reason: 'disabled' | 'existing_setup' | 'suspended' | 'ineligible' }
+import type { components } from './members-schema'
+
+type Schema = components['schemas']
+
+export type ProfileKey = Schema['ProfileKey']
+export type StudentProfile = Schema['StudentProfile']
+export type StudentSetup = Schema['StudentSetup']
 
 const isKey = (key: unknown): key is ProfileKey => key === 'starter' || key === 'research'
 const positive = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0

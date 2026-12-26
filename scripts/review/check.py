@@ -100,7 +100,7 @@ class Checks:
         if group == 'docs':
             self.run('docs', [*PYTHON, HERE / 'local/docs.py'])
         elif group == 'portal':
-            for script in ('check:contract', 'check:resources-contract', 'typecheck'):
+            for script in ('check:contract', 'typecheck'):
                 self.run(script.replace(':', '-'), ['npm', 'run', script], cwd=WEB)
             for script in ('r24-theme-check', 'r25-resource-theme-check', 'r26-regressions/standalone-theme-check'):
                 self.run(Path(script).name, ['node', HERE / (script + '.cjs'), ROOT])

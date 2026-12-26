@@ -624,7 +624,13 @@ export interface components {
             duration_seconds: number;
             reason: string;
         };
+        GPULimitChange: {
+            pool: string;
+            expected: number;
+            desired: number;
+        };
         ApproveRequest: {
+            gpu_limit_change?: components["schemas"]["GPULimitChange"];
             /** @description Required only for training. The dispatch window may span up to 24 hours. */
             run_seconds?: number;
             /** @description Optional partial approval for a tier GPU request; defaults to requested count */
@@ -650,17 +656,54 @@ export interface components {
              * @description 真实硬限额机制；只有声明而无强制时不得标 ready
              * @enum {string}
              */
-            enforce?: "project_quota" | "filesystem_quota" | "unknown";
+            enforce?: "project_quota" | "filesystem_quota" | "longhorn" | "unknown";
+            /** Format: int64 */
+            requested_bytes?: number | null;
+            /** @enum {string} */
+            usage_status?: "fresh" | "stale" | "unavailable";
+            /** Format: date-time */
+            usage_observed_at?: string | null;
+            usage_source?: string;
+        };
+        HomeDiskUsage: {
+            /** @enum {string} */
+            status: "fresh" | "stale" | "unavailable";
+            /** Format: int64 */
+            total_bytes?: number | null;
+            /** Format: int64 */
+            used_bytes?: number | null;
+            /** Format: int64 */
+            available_bytes?: number | null;
+            /** Format: date-time */
+            observed_at?: string | null;
+            source?: string;
+        };
+        HomeStorageLocation: {
+            /** @enum {string} */
+            status?: "fresh" | "stale" | "unavailable";
+            kind?: string;
+            nodes?: {
+                name?: string;
+                disk_path?: string | null;
+            }[] | null;
+            /** Format: date-time */
+            observed_at?: string | null;
         };
         Home: {
             /** Format: uuid */
             coder_user_id: string;
             status: components["schemas"]["HomeStatus"];
             quota: components["schemas"]["HomeQuota"];
+            disk_usage?: components["schemas"]["HomeDiskUsage"];
+            storage_location?: components["schemas"]["HomeStorageLocation"];
             /** @description 存储后端信息；不返回任何主机路径以外的可执行参数 */
             backend?: {
+                namespace?: string;
+                claim?: string;
+                storage_class?: string;
+                csi_driver?: string;
                 /** @enum {string} */
-                kind?: "nfs" | "nas" | "local";
+                kind?: "longhorn" | "nfs" | "nas" | "local";
                 volume_name?: string;
                 uid?: number;
                 gid?: number;

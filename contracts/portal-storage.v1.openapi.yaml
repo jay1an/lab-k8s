@@ -1,0 +1,481 @@
+openapi: 3.1.0
+info:
+  title: Lab Portal · 存储、备份与工作区观测
+  version: 1.0.0
+  description: 同源门户扩展。使用 Cookie 写入时，须携带允许的 Origin 和 /me 提供的 X-Lab-CSRF。
+servers:
+  - url: /api/v2/lab/platform
+security: [{CoderSession: []}, {CoderHeader: []}]
+paths:
+  /me/storage-access:
+    get:
+      operationId: myStorageAccess
+      responses:
+        '200':
+          description: 本人已配置的权限。实际挂载状态由工作区和网盘分别核实。
+          content: {application/json: {schema: {$ref: '#/components/schemas/StorageAccess'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /me/home/backup-settings:
+    get:
+      operationId: myHomeBackupSettings
+      responses:
+        '200':
+          description: 个人设置和最近一次已确认的备份
+          content: {application/json: {schema: {$ref: '#/components/schemas/HomeBackupSettings'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+    put:
+      operationId: setHomeBackupSettings
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleInput'}}}
+      responses:
+        '200':
+          description: 更新后的个人设置
+          content: {application/json: {schema: {$ref: '#/components/schemas/HomeBackupSettings'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /me/home/backups:
+    get:
+      operationId: myHomeBackups
+      responses:
+        '200':
+          description: 个人盘备份历史
+          content: {application/json: {schema: {$ref: '#/components/schemas/HomeBackupStatus'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+    post:
+      operationId: requestHomeBackup
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      responses:
+        '202':
+          description: 已登记或正在执行的备份
+          content: {application/json: {schema: {$ref: '#/components/schemas/HomeBackupTask'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /me/ssd:
+    get:
+      operationId: mySSD
+      responses:
+        '200':
+          description: 本人 SSD 信息。未开通时状态为 NOT_CONFIGURED。
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDSpace'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /me/ssd/sync-settings:
+    get:
+      operationId: mySSDSyncSettings
+      responses:
+        '200':
+          description: SSD 同步设置和当前任务
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDSyncSettings'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+    put:
+      operationId: setSSDSyncSettings
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ScheduleInput'}}}
+      responses:
+        '200':
+          description: 更新后的设置
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDSyncSettings'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /me/ssd/sync:
+    post:
+      operationId: requestSSDSync
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      responses:
+        '202':
+          description: 当前同步任务
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDTask'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/users/{coder_user_id}/ssd:
+    parameters: [{$ref: '#/components/parameters/Owner'}]
+    get:
+      operationId: adminGetSSD
+      responses:
+        '200':
+          description: 指定账号的 SSD 空间
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDSpace'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+    patch:
+      operationId: adminSetSSDDesired
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/SSDResize'}}}
+      responses:
+        '200':
+          description: 已登记容量申请
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDSpace'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/users/{coder_user_id}/ssd/provision:
+    parameters: [{$ref: '#/components/parameters/Owner'}]
+    post:
+      operationId: adminProvisionSSD
+      description: 无请求体表示重试已有任务。指定容量须提供完整请求体。
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      requestBody:
+        required: false
+        content: {application/json: {schema: {$ref: '#/components/schemas/SSDProvision'}}}
+      responses:
+        '200':
+          description: 已登记新容量
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDSpace'}}}
+        '202':
+          description: 现有任务或重试任务
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDTask'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/ssd/tasks:
+    get:
+      operationId: adminSSDTasks
+      responses:
+        '200':
+          description: 最近 200 条 SSD 操作
+          content: {application/json: {schema: {$ref: '#/components/schemas/SSDTasks'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/exchange:
+    get:
+      operationId: adminExchange
+      responses:
+        '200':
+          description: 实验盘绑定列表
+          content: {application/json: {schema: {$ref: '#/components/schemas/ExchangeList'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/exchange/bindings:
+    post:
+      operationId: adminImportExchange
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ExchangeImport'}}}
+      responses:
+        '200':
+          description: 已核对身份和代次的绑定
+          content: {application/json: {schema: {$ref: '#/components/schemas/ExchangeBinding'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/exchange/{storage_id}/revoke:
+    post:
+      operationId: adminRevokeExchange
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {name: storage_id, in: path, required: true, schema: {$ref: '#/components/schemas/StorageId'}}
+      responses:
+        '200':
+          description: 撤权后的绑定
+          content: {application/json: {schema: {$ref: '#/components/schemas/ExchangeBinding'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /me/gpu-authorizations:
+    get:
+      operationId: myGPUAuthorizations
+      responses:
+        '200':
+          description: 交互式工作区可用的显卡权限
+          content: {application/json: {schema: {$ref: '#/components/schemas/GPUAuthorizationView'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /workspaces/{workspace_id}/usage:
+    get:
+      operationId: myWorkspaceUsage
+      parameters:
+        - {name: workspace_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+      responses:
+        '200':
+          description: 本人工作区运行指标。未知用量和实际零占用分别表示。
+          content: {application/json: {schema: {$ref: '#/components/schemas/WorkspaceRuntimeUsage'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+components:
+  securitySchemes:
+    CoderSession: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderSession'}
+    CoderHeader: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderHeader'}
+    LabCSRF: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/LabCSRF'}
+  parameters:
+    Owner: {name: coder_user_id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+  schemas:
+    Id: {type: string, format: uuid}
+    Time: {type: string, format: date-time}
+    MaybeTime: {type: [string, 'null'], format: date-time}
+    MaybeInteger: {type: [integer, 'null']}
+    MaybeNumber: {type: [number, 'null']}
+    StorageAccess:
+      type: object
+      additionalProperties: false
+      required: [exchange_bytes, datasets, models]
+      properties:
+        exchange_bytes: {type: integer, minimum: 0}
+        datasets: {type: boolean}
+        models: {type: boolean}
+        cloud_exchange: {type: boolean}
+        projects: {type: boolean}
+    Frequency: {type: string, enum: [manual, hourly, daily, weekly]}
+    ScheduleInput:
+      type: object
+      additionalProperties: false
+      required: [enabled, frequency]
+      properties:
+        enabled: {type: boolean}
+        frequency: {$ref: '#/components/schemas/Frequency'}
+    Schedule:
+      type: object
+      required: [enabled, frequency]
+      properties:
+        owner_id: {$ref: '#/components/schemas/Id'}
+        enabled: {type: boolean}
+        frequency: {$ref: '#/components/schemas/Frequency'}
+        last_attempt_at: {$ref: '#/components/schemas/MaybeTime'}
+        last_success_at: {$ref: '#/components/schemas/MaybeTime'}
+    HomeScheduledBackup:
+      type: object
+      required: [state]
+      properties:
+        platform_daily: {type: boolean}
+        state: {type: string, enum: [unknown, success, failed, no_new_data]}
+        observed_at: {$ref: '#/components/schemas/MaybeTime'}
+        completed_at: {$ref: '#/components/schemas/MaybeTime'}
+        last_success_at: {$ref: '#/components/schemas/MaybeTime'}
+        reason_code: {type: [string, 'null']}
+    Trigger: {type: string, enum: [manual, scheduled]}
+    HomeBackupTask:
+      type: object
+      additionalProperties: false
+      required: [backup_id, status]
+      properties:
+        backup_id: {$ref: '#/components/schemas/Id'}
+        owner_id: {$ref: '#/components/schemas/Id'}
+        status: {type: string, enum: [PENDING, RUNNING, READY, FAILED, LEASED]}
+        trigger: {$ref: '#/components/schemas/Trigger'}
+        generation: {type: string}
+        consistency_mode: {type: string, enum: ['', snapshot, live_file_copy]}
+        source_snapshot_at: {$ref: '#/components/schemas/MaybeTime'}
+        completed_at: {$ref: '#/components/schemas/MaybeTime'}
+        files: {type: integer}
+        bytes: {type: integer}
+        error_code: {type: string}
+        error_message: {type: string}
+        created_at: {$ref: '#/components/schemas/Time'}
+        updated_at: {$ref: '#/components/schemas/Time'}
+    HomeBackupRef: {oneOf: [{$ref: '#/components/schemas/HomeBackupTask'}, {type: 'null'}]}
+    HomeBackupSettings:
+      allOf:
+        - {$ref: '#/components/schemas/Schedule'}
+        - type: object
+          properties:
+            target_configured: {type: boolean}
+            target_state: {type: string}
+            last_confirmed_success_at: {$ref: '#/components/schemas/MaybeTime'}
+            scheduled: {oneOf: [{$ref: '#/components/schemas/HomeScheduledBackup'}, {type: 'null'}]}
+            active: {$ref: '#/components/schemas/HomeBackupRef'}
+            latest: {$ref: '#/components/schemas/HomeBackupRef'}
+    HomeBackupStatus:
+      type: object
+      required: [items, active, latest]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/HomeBackupTask'}}
+        active: {$ref: '#/components/schemas/HomeBackupRef'}
+        latest: {$ref: '#/components/schemas/HomeBackupRef'}
+    SSDError:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        retryable: {type: boolean}
+    SSDSpace:
+      type: object
+      additionalProperties: false
+      required: [space_id, owner_id, status, desired_bytes, effective_bytes, used_bytes, free_bytes, revision, updated_at]
+      properties:
+        space_id: {type: [string, 'null'], format: uuid}
+        owner_id: {type: [string, 'null'], format: uuid}
+        status: {type: string, enum: [NOT_CONFIGURED, PENDING, PROVISIONING, READY, FAILED, SUSPENDED, UNAVAILABLE]}
+        source_node: {type: string}
+        namespace: {type: string}
+        uid: {$ref: '#/components/schemas/MaybeInteger'}
+        gid: {$ref: '#/components/schemas/MaybeInteger'}
+        project_id: {$ref: '#/components/schemas/MaybeInteger'}
+        desired_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+        effective_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+        used_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+        free_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+        last_error: {oneOf: [{$ref: '#/components/schemas/SSDError'}, {type: 'null'}]}
+        revision: {type: integer}
+        updated_at: {$ref: '#/components/schemas/MaybeTime'}
+    SSDProvision:
+      type: object
+      additionalProperties: false
+      required: [desired_bytes]
+      properties:
+        desired_bytes: {type: integer, minimum: 1}
+    SSDResize:
+      type: object
+      additionalProperties: false
+      required: [desired_bytes]
+      properties:
+        desired_bytes: {type: integer, minimum: 1}
+        reason: {type: string}
+    SSDTask:
+      type: object
+      additionalProperties: false
+      required: [task_id, space_id, status]
+      properties:
+        task_id: {$ref: '#/components/schemas/Id'}
+        owner_id: {$ref: '#/components/schemas/Id'}
+        space_id: {$ref: '#/components/schemas/Id'}
+        status: {type: string, enum: [PENDING, LEASED, READY, FAILED, CANCELLED]}
+        operation: {type: string, enum: [provision, resize, sync]}
+        trigger: {$ref: '#/components/schemas/Trigger'}
+        attempt: {type: integer}
+        revision: {type: integer}
+        desired_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+        source_snapshot_at: {$ref: '#/components/schemas/MaybeTime'}
+        completed_at: {$ref: '#/components/schemas/MaybeTime'}
+        error_code: {type: string}
+        error_message: {type: string}
+        created_at: {$ref: '#/components/schemas/Time'}
+        updated_at: {$ref: '#/components/schemas/Time'}
+    SSDSyncSettings:
+      allOf:
+        - {$ref: '#/components/schemas/Schedule'}
+        - type: object
+          properties:
+            updated_at: {$ref: '#/components/schemas/Time'}
+            active_task: {oneOf: [{$ref: '#/components/schemas/SSDTask'}, {type: 'null'}]}
+    SSDTasks:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/SSDTask'}}
+    StorageId: {type: string, pattern: '^[a-f0-9]{32}$'}
+    ExchangeRef:
+      type: object
+      required: [storage_id, coder_uuid, nc_uid, posix_uid]
+      properties:
+        storage_id: {$ref: '#/components/schemas/StorageId'}
+        coder_uuid: {$ref: '#/components/schemas/Id'}
+        nc_uid: {type: string}
+        posix_uid: {type: integer}
+        enabled: {type: boolean}
+        generation: {type: integer}
+    ExchangeBinding:
+      allOf:
+        - {$ref: '#/components/schemas/ExchangeRef'}
+        - type: object
+          required: [enabled, generation]
+          properties:
+            enabled: {type: boolean}
+            generation: {type: integer}
+    ExchangeList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ExchangeBinding'}}
+        next_cursor: {type: [string, 'null']}
+    ExchangeImport:
+      description: 接受平铺绑定或旧版 binding，存量绑定须核对当前 generation。
+      type: object
+      required: [issuer, subject, active, group_present]
+      properties:
+        issuer: {type: string}
+        subject: {type: string}
+        active: {type: boolean}
+        group_present: {type: boolean}
+        expected_generation: {type: integer}
+        generation: {type: integer}
+      anyOf:
+        - {$ref: '#/components/schemas/ExchangeRef'}
+        - type: object
+          required: [binding]
+          properties:
+            binding: {$ref: '#/components/schemas/ExchangeRef'}
+    GPUAuthorizationItem:
+      type: object
+      required: [grant_id, pool, allowed_cards, used_cards, remaining_cards, state, valid_from, valid_until]
+      properties:
+        grant_id: {$ref: '#/components/schemas/Id'}
+        pool: {type: string}
+        gpu_tier: {type: string}
+        allowed_cards: {type: integer}
+        used_cards: {type: integer}
+        remaining_cards: {type: integer}
+        pool_limit_cards: {type: integer}
+        pool_used_cards: {type: integer}
+        pool_reserved_cards: {type: integer}
+        state: {type: string}
+        valid_from: {$ref: '#/components/schemas/Time'}
+        valid_until: {$ref: '#/components/schemas/Time'}
+    GPUPoolAuthorization:
+      type: object
+      required: [pool, direct_eligible, account_limit_cards, account_used_cards, account_reserved_cards, remaining_cards, request_max_cards]
+      properties:
+        pool: {type: string}
+        direct_eligible: {type: boolean}
+        account_limit_cards: {type: integer}
+        account_used_cards: {type: integer}
+        account_reserved_cards: {type: integer}
+        remaining_cards: {type: integer}
+        request_max_cards: {type: integer}
+        base_cards: {type: integer}
+        extra_cards: {type: integer}
+        effective_limit_cards: {type: integer}
+        extra_valid_until: {$ref: '#/components/schemas/MaybeTime'}
+    GPUAuthorizationView:
+      type: object
+      required: [items, account_limit_cards, account_used_cards, account_remaining_cards]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/GPUAuthorizationItem'}}
+        account_limit_cards: {type: integer}
+        account_used_cards: {type: integer}
+        account_remaining_cards: {type: integer}
+        pools: {type: object, additionalProperties: {$ref: '#/components/schemas/GPUPoolAuthorization'}}
+    RuntimeStatus: {type: string, enum: [fresh, stale, unavailable]}
+    RuntimeGPU:
+      type: object
+      required: [uuid]
+      properties:
+        status: {$ref: '#/components/schemas/RuntimeStatus'}
+        uuid: {type: string}
+        model: {type: string}
+        memory_total_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+        memory_used_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+        utilization_percent: {$ref: '#/components/schemas/MaybeNumber'}
+    WorkspaceRuntimeUsage:
+      type: object
+      required: [workspace_id, cpu, memory, gpus]
+      properties:
+        workspace_id: {$ref: '#/components/schemas/Id'}
+        build_id: {type: [string, 'null'], format: uuid}
+        agent_id: {type: [string, 'null'], format: uuid}
+        status: {$ref: '#/components/schemas/RuntimeStatus'}
+        source: {type: string}
+        collected_at: {$ref: '#/components/schemas/MaybeTime'}
+        spec:
+          type: [object, 'null']
+          required: [cpu_millicores, memory_bytes]
+          properties:
+            cpu_millicores: {type: integer}
+            memory_bytes: {type: integer}
+        cpu:
+          type: object
+          required: [status, limit_vcpu, usage_vcpu, usage_percent_of_limit]
+          properties:
+            status: {$ref: '#/components/schemas/RuntimeStatus'}
+            limit_vcpu: {$ref: '#/components/schemas/MaybeNumber'}
+            usage_vcpu: {$ref: '#/components/schemas/MaybeNumber'}
+            usage_percent_of_limit: {$ref: '#/components/schemas/MaybeNumber'}
+        memory:
+          type: object
+          required: [status, limit_bytes, used_bytes]
+          properties:
+            status: {$ref: '#/components/schemas/RuntimeStatus'}
+            limit_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+            used_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+            usage_includes_cache: {type: boolean}
+            includes_cache: {type: boolean, deprecated: true}
+        gpus: {type: array, items: {$ref: '#/components/schemas/RuntimeGPU'}}
+        gpus_status: {type: string, enum: [none, fresh, stale, unavailable]}
+        disk:
+          type: object
+          required: [status]
+          properties:
+            status: {$ref: '#/components/schemas/RuntimeStatus'}
+            path: {type: [string, 'null']}
+            volume: {type: [string, 'null']}
+            total_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+            used_bytes: {$ref: '#/components/schemas/MaybeInteger'}
+            available_bytes: {$ref: '#/components/schemas/MaybeInteger'}

@@ -1,95 +1,18 @@
-export type TrainingLauncher = 'python' | 'torchrun'
-export type TrainingTier = 'standard' | 'premium'
+import type { components } from './training-schema'
 
-export interface HardwareRequest {
-  gpu_count?: number
-  gpu_type_id?: string
-  gpu_tier?: TrainingTier
-  min_gpu_memory_gib?: number
-  environment?: string
-  launcher?: TrainingLauncher
-}
+type Schema = components['schemas']
 
-export interface TrainingProfile {
-  gpu_type_id: string
-  gpu_tier: TrainingTier
-  product: string
-  nominal_memory_gib: number
-  visible_memory_mib: number
-  max_cards: number
-  compute_capability: string
-  environment: string
-  image_digest: string
-  python: string
-  pytorch: string
-  cuda: string
-  cudnn: string
-}
-
-export interface TrainingOption extends TrainingProfile {
-  total: number | null
-  available: number | null
-  max_free_on_node: number | null
-  slots?: { cards: number; cpu: number; memory_gib: number }[] | null
-}
-
-export interface Placement extends TrainingProfile {
-  node: string
-  driver: string
-  driver_cuda: string
-  observed_at: string
-  confirmed: boolean
-}
-
-export interface TrainingCapabilities {
-  examples?: string[]
-  profiles?: TrainingOption[]
-  launchers?: TrainingLauncher[]
-  enabled: boolean
-  exchange?: boolean
-  gpu_type: string
-  gpu_count: number
-  max_minutes: number
-  max_active: number
-}
-
-export interface TrainingSpec extends HardwareRequest {
-  project: string
-  project_source?: 'exchange' | 'example'
-  script: string
-  args: string[]
-  input?: string
-  input_source?: 'exchange'
-  requirements?: boolean
-  minutes: number
-  cpu: number
-  memory_gib: number
-}
-
-export type TrainingStatus = 'submitted' | 'preparing' | 'queued' | 'starting' | 'running' | 'stopping'
-  | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
-
-export interface TrainingJob {
-  id: string
-  spec: TrainingSpec
-  placement?: Placement
-  status: TrainingStatus
-  reason?: string
-  output: string
-  created_at: string
-  updated_at: string
-  queued_at?: string
-  started_at?: string
-  finished_at?: string
-  deadline?: string
-  exit_code?: number
-  log_tail?: string
-}
-
-export interface TrainingHistory {
-  items: TrainingJob[]
-  next_cursor?: string | null
-}
+export type TrainingLauncher = Schema['Launcher']
+export type TrainingTier = Schema['Tier']
+export type HardwareRequest = Schema['HardwareRequest']
+export type TrainingProfile = Schema['TrainingProfile']
+export type TrainingOption = Schema['TrainingOption']
+export type Placement = Schema['Placement']
+export type TrainingCapabilities = Schema['TrainingCapabilities']
+export type TrainingSpec = Schema['TrainingSpec']
+export type TrainingJob = Schema['TrainingJob']
+export type TrainingHistory = Schema['TrainingHistory']
+export type TrainingStatus = TrainingJob['status']
 
 export function isRunningJob(job: Pick<TrainingJob, 'status'>): boolean {
   return ['submitted', 'preparing', 'queued', 'starting', 'running', 'stopping'].includes(job.status)

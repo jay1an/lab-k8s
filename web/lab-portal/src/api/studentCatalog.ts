@@ -1,16 +1,12 @@
 import supported from '../../../../services/lab-policy/internal/model/student_access.json'
 import type { MemberProfile } from './members'
 import type { StudentOptions } from './studentServices'
+import type { components } from './members-schema'
 
-type Choice = Pick<StudentOptions, 'gpus' | 'training'> & {
-  standard_cards?: number
-  max_minutes?: number
-  default_for?: Exclude<MemberProfile, 'none'>
-}
-export interface StudentCatalog {
-  max_advisors: number
-  gpu_choices: Choice[]
-}
+type Schema = components['schemas']
+
+export type StudentCatalog = Schema['StudentCatalog']
+type Choice = StudentCatalog['gpu_choices'][number]
 
 const mismatch = () => new Error('可选权限已更新，请刷新成员列表')
 export function key(choice: Pick<StudentOptions,'gpus' | 'training'>) {

@@ -1,3 +1,4 @@
+import type { components } from './storage-schema'
 import type { AccessRequest, Grant, ResourceSpec } from "./types";
 import type { GPUType } from "./environments";
 import { formatBytes } from "../lib/format";
@@ -50,25 +51,7 @@ export function activeGrantCount(me: import('./types').Me | null, pool: string):
   return Math.max(1, (grant.spec.max_spec.gpu_standard ?? 0) + (grant.spec.max_spec.gpu_premium ?? 0));
 }
 
-export interface GPUAuthorizationItem {
-  grant_id: string; pool: string; gpu_tier?: string;
-  allowed_cards: number; used_cards: number; remaining_cards: number;
-  state: string; valid_from: string; valid_until: string;
-  gpu_scope?: string;
-}
-export interface GPUPoolAuthorization {
-  pool: string; direct_eligible: boolean; account_limit_cards: number;
-  account_used_cards: number; account_reserved_cards: number;
-  remaining_cards: number; request_max_cards: number;
-  base_cards?: number;
-  extra_cards?: number;
-  effective_limit_cards?: number;
-  extra_valid_until?: string | null;
-}
-export interface GPUAuthorizationView {
-  items: GPUAuthorizationItem[];
-  account_limit_cards: number;
-  account_used_cards: number;
-  account_remaining_cards: number;
-  pools?: Record<string, GPUPoolAuthorization>;
-}
+type Schema = components['schemas']
+export type GPUAuthorizationItem = Schema['GPUAuthorizationItem']
+export type GPUPoolAuthorization = Schema['GPUPoolAuthorization']
+export type GPUAuthorizationView = Schema['GPUAuthorizationView']

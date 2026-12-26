@@ -1,50 +1,22 @@
-import { readCatalog, maxAdvisors, supportedChoice, type StudentCatalog } from './studentCatalog'
+import { readCatalog, maxAdvisors, supportedChoice } from './studentCatalog'
 import type { CreatedMember } from './members'
+import type { components } from './members-schema'
 
-export interface StudentOptions {
-  gpus: number
-  training?: 'single' | 'approval'
-  exchange: boolean
-  projects: boolean
-  advisors: string[]
-}
+type Schema = components['schemas']
 
-type Observed = Omit<StudentOptions, 'gpus' | 'training'> & { training: boolean }
-export interface Advisor {
-  key: string
-  username: string
-  display_name: string
-}
+export type StudentOptions = Schema['StudentOptions']
+export type Advisor = Schema['Advisor']
+export type StudentChange = Schema['StudentChange']
 
-export type StudentChange = { username: string; revision: number } & (
-  | { action: 'save'; settings: StudentOptions }
-  | { action: 'graduate'; confirm: string }
-  | { action: 'retry' }
-)
-
-const stages = ['queued','portal','disk','cloud','teacher','ready','blocked','retry','checking','retiring','graduated'] as const
-export interface StudentService {
-  id: string
-  revision: number
-  username: string
-  coder_user_id?: string
-  stage: typeof stages[number]
-  issue?: string
-  retirement?: 'checking' | 'retiring' | 'graduated'
-  completed_at?: string
-  compute: boolean
-  busy: boolean
-  storage_busy: boolean
+// Responses may omit empty advisor lists. Views and writes always have arrays.
+type Observed = Schema['Observed'] & { advisors: string[] }
+export type StudentService = Schema['StudentService'] & {
   settings: StudentOptions
   observed: Observed
 }
+export type Services = Omit<Schema['Services'], 'students'> & { students: StudentService[] }
 
-export interface Services {
-  catalog: StudentCatalog
-  advisors_available: boolean
-  advisors: Advisor[]
-  students: StudentService[]
-}
+const stages = ['queued','portal','disk','cloud','teacher','ready','blocked','retry','checking','retiring','graduated'] as const
 
 export const emptyOptions = (): StudentOptions => ({ gpus: 0, exchange: false, projects: false, advisors: [] })
 
@@ -71,19 +43,19 @@ export function sameOptions(a = emptyOptions(), b = emptyOptions()) {
 const invalid = () => new Error('学生权限信息不完整，请刷新')
 const validKey = (key: unknown) => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)
 
-function common(raw: StudentOptions | Observed) {
+function common(raw: Schema['StudentSettings'] | Schema['Observed']) {
   const keys = raw?.advisors === undefined ? [] : raw.advisors
   if (!raw || typeof raw.exchange !== 'boolean' || typeof raw.projects !== 'boolean'
     || !Array.isArray(keys) || keys.length > maxAdvisors || !keys.every(validKey) || new Set(keys).size !== keys.length) throw invalid()
   return { exchange: raw.exchange, projects: raw.projects, advisors: keys }
 }
 
-export function readOptions(raw: StudentOptions): StudentOptions {
+export function readOptions(raw: Schema['StudentSettings']): StudentOptions {
   if (!supportedChoice(raw)) throw invalid()
   return { ...common(raw), gpus: raw.gpus, ...(raw.training ? { training:raw.training } : {}) }
 }
 
-export function readServices(raw: Services, members: CreatedMember[]): Services {
+export function readServices(raw: Schema['Services'], members: CreatedMember[]): Services {
   if (!raw || typeof raw.advisors_available !== 'boolean' || !Array.isArray(raw.students) ||
     !Array.isArray(raw.advisors) || new Set(raw.advisors.map(a=>a?.key)).size !== raw.advisors.length) throw invalid()
   const advisors = raw.advisors.map(a=>{
