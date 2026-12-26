@@ -8,6 +8,7 @@ import subprocess
 
 from . import Result, age_seconds, check, observe
 from .coder_access import reader
+import paper_receiver
 
 NAS = Path('/mnt/nas')
 SGT = timezone(timedelta(hours=8))
@@ -124,6 +125,13 @@ def student_queue():
                 '有账号尚未同步完成，请在账号管理中查看原因', warning=True)
 
 
+def paper_version():
+    code = paper_receiver.installed(paper_receiver.HOME, 0)
+    pin = paper_receiver.digest(code[paper_receiver.MODULE])
+    release = '含清单错误回执' if pin == paper_receiver.NEW else '旧版，合格清单可正常归档'
+    yield Result('paper_receiver', '论文接收程序', 'ok', f'{pin[:12]}，{release}')
+
+
 def local():
     if socket.gethostname().split('.')[0] != 'lab-control-01':
         yield Result('host', '01 本机检查', 'warn', '当前不在 01，未检查定时任务、磁盘和备份记录')
@@ -131,6 +139,7 @@ def local():
     yield disk('/', 'root', '01 系统盘')
     yield disk('/data', 'data', '01 数据盘')
     yield from observe('system', '01 服务', timers, '请检查本机 systemd 服务')
+    yield from observe('paper_receiver', '论文接收程序', paper_version, '检查接收程序版本、属主和回退文件')
     yield from reader()
     yield from observe('student_queue', '学生权限同步', student_queue,
                        '请检查 r79/consumer.py verify 和最近一次运行状态')

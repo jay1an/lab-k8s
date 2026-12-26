@@ -166,6 +166,14 @@ python3 -IBu scripts/operations/r74/academic.py check
 | ZIP 或新版本生成失败 | [核对材料与版本](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md)、NAS 余量和附件可读性 | 缺件时保留原版本。不要手工删除历史目录或改版本号，先确认原件和回执 |
 | 论文一直等待归档 | `lab-paper-v2` 与 `lab-paper-v2-audit`、队列标记、归档回执与失败记录 | 通过后按归档年份进入受保护目录。以匹配版本和清单的回执确认为准，独立备份单独验证 |
 
+### 01 归档接收器更新
+
+`labctl.py doctor` 显示当前接收器的代码摘要和两组定时服务的状态。`537be6b34807` 可以接收正常材料。`09a33bb91d1e` 额外在清单格式不合规时保留已核对的清单摘要，便于学生和管理员确认是哪次提交失败。两种版本使用相同的队列和回执格式。
+
+1. 在 01 的已核对版本中运行 `python3 -IBu scripts/operations/paper_receiver.py check`。工具[检查文件并演练](../../scripts/operations/paper_receiver.py)，在临时目录接收模拟论文、复核回执和导出 ZIP。不会读写正式论文。
+2. 仅在有宿主机维护权限的窗口运行 `sudo /usr/bin/python3 -IBu scripts/operations/paper_receiver.py install`。程序只替换 `archive.py`，在受保护的安装目录保留原版。已在进行的接收按原版本完成。无需停服务或重放队列。
+3. 重跑 `check` 和巡检，核对安装摘要和下一次正常定时执行。若需恢复原代码，用相同命令将 `install` 换成 `rollback`。原件、回执和版本号不随代码回退。程序或回退文件不匹配时，先核实现场变更，不要覆盖。避免重新运行初次安装脚本。
+
 ## 备份和恢复
 
 ```bash
