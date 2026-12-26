@@ -39,6 +39,10 @@
 5. [权限服务](../../scripts/operations/r79/README.md)在 01 核对并执行管理员给新学生选择的训练、实验盘、网盘项目与导师权限。门户首次登录关联计算身份，网盘首次登录关联本人目录。毕业前还会[检查论文状态](../reports/R80-PAPERS.md)，再复核工作区和训练已停止。停用后保留原盘、网盘文件和论文。
 6. 从新模板打开的工作区包含[环境与训练命令](../../deploy/workspace-images/student-env/)。基础镜像、每个工作区的 Python 环境、共享个人目录和 GPU 任务的运行环境分别维护。升级模板不会替已运行的工作区自动换环境。
 
+工作区列表展示异常时，先对照 [Coder 的当前构建](../../services/lab-policy/internal/coderaccess/workspace_list.go)和 [Policy 的最新规格](../../services/lab-policy/internal/store/workspace_bindings.go)。工作区、所有人、构建或模板版本对不上时，[列表](../../services/lab-policy/internal/httpapi/workspace_page.go)仍能显示官方状态，但不会沿用旧规格。已释放的临时卡还需确认紧邻的停止记录。
+
+[个人盘用量](../../services/lab-policy/internal/httpapi/disk_usage.go)来自工作区每分钟的上报。连续打开页面可复用 30 秒内的样本。超过两分钟仍显示上次采集时间，换盘后从头采集。管理员查看账号时只读已保存的记录。
+
 ### 从网盘选项目到取回结果
 
 [目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人的“我的项目”或“我的实验文件”返回选择。门户把前者转换成个人盘 `projects/` 下的相对路径，后者沿用交换盘来源。Policy 在提交和调度时核对账号、授权、卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)按所选张数创建单机 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`。任务详情可以直达网盘中的同一目录，日志保留在上级的 `console.log`。

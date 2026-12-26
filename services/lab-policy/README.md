@@ -18,6 +18,8 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 管理员建号、重置密码 | [登记](internal/httpapi/members.go) · [重置](internal/httpapi/member_password.go) → [统一登录服务](internal/members/) · [首次关联](internal/store/registration_link.go) |
 | 新生首次开通 | [HTTP](internal/httpapi/enrollment.go) → [资格、档位和事务](internal/store/enrollment.go) → [存储任务](internal/store/storage_tasks.go) → [个人盘初始化](internal/store/home_init.go) |
 | 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |
+| 工作区列表、版本和临时显卡 | [Coder 本页构建](internal/coderaccess/workspace_list.go) → [归属校验及展示](internal/httpapi/workspace_page.go) → [本页绑定、临时额度](internal/store/workspace_bindings.go) |
+| 个人盘用量过期 | [上报与降级](internal/httpapi/disk_usage.go) · [按账号、卷保存最新值](internal/store/home_disk.go) |
 | 工作区已经停止，额度还没回来 | [工作区证据](internal/store/evidence.go) · [控制器操作](internal/store/runtime_ops.go) · [停止](internal/store/stop.go) |
 | 工作区与训练同时申请 | [用途和状态](internal/store/ops.go) · [总量校验](internal/store/gpu_requests.go) · [每种用途一条](migrations/0042_pending_request_use.sql) · [单次训练授权](internal/store/training_authorization.go) |
 | 管理员只批准部分卡数 | [审批事务](internal/store/approval.go) · [工作区及历史预算](internal/store/workspace_approval.go) · [训练权限与学生档位回归](internal/store/managed_approval_test.go) |

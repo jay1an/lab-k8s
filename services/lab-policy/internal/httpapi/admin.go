@@ -257,11 +257,8 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	// Admin detail never performs an Agent round trip. It reuses the durable
 	// observation keyed by the target user's current Home volume; no record is
 	// unavailable/null, not a fabricated zero.
-	if d, _ := s.persistedDiskUsage(r.Context(), uid, home.VolumeName, now.UTC()); d != nil {
-		homePayload.DiskUsage = d
-	} else {
-		homePayload.DiskUsage = &PublicDiskUsage{Status: "unavailable", Source: "coder_agent"}
-	}
+	obs, _ := s.Store.LatestHomeDiskObservation(r.Context(), uid, home.VolumeName)
+	homePayload.DiskUsage = diskUsageView(obs, now.UTC())
 	s.attachStorageLocation(r.Context(), uid, home, &homePayload)
 	s.attachHomeUsage(r.Context(), uid, home, &homePayload)
 	managed, err := s.Store.HasManagedGPUAccess(r.Context(), uid)
