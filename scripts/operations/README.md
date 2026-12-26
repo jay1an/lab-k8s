@@ -64,7 +64,12 @@
 
 [正式网盘上传验证](../review/r73/upload.py)使用专用验收账号和独立随机目录。加 `--browser` 测页面，`--timings` 额外测试 1、8、32 MiB 的写入和下载。只在需要核对上传时运行。详情见[测量和提速候选](../../docs/reports/COORDINATOR-R73-EXCHANGE.md)。
 
-[共享盘性能对比](../review/r73/dav_trial.py)只在两台计算节点中的一台新建临时卷，并先后验证两份固定版本。参数 `--trial` 指定节点，`--current` 和 `--candidate` 分别指向两版 OCI 构建目录下的 `context/bin/exchange-dav`。测试不会切换线上服务。网盘适配器已发布，计算节点的存储提速版尚未切换。
+[共享盘性能对比](../review/r73/dav_trial.py)用于复现 [R73](../../docs/reports/COORDINATOR-R73-EXCHANGE.md) 两个历史版本之间的差异。它使用独立临时卷。两个二进制文件参数只代表当次对照版本，不能直接当成当前服务。
+
+核对现网先运行 `python3 -IBu scripts/operations/labctl.py doctor`。网盘服务的基础镜像和运行程序需要分别核对。
+
+- 同时开放实验盘和项目目录时，容器用 [DAV 镜像](exchange_images.py) 启动，由初始容器校验并装载[组合服务程序](../../services/lab-runtime/internal/davrelease/release.json)，运行路径为 `/opt/lab-release/app`。它已包含 [64 KiB 合并写入](../../deploy/coder-candidate/r50/cloud/internal/exchange/fs.go)。R73 中单独打包的候选镜像没有承担线上服务。
+- 只开项目目录的学生使用[独立项目程序](../../services/lab-runtime/internal/davrelease/projects.json)。只开实验盘的学生沿用镜像入口。核查时应按账号的开通方式核对，禁止为追求摘要相同而替换程序或增开网盘权限。
 
 ## 学生训练示例
 
