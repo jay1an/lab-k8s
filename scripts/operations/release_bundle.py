@@ -64,19 +64,35 @@ class Release:
         self.parts=[packed[i:i+chunk_size] for i in range(0,len(packed),chunk_size)]
         self.tags={'lab.example/release':self.key,'app.kubernetes.io/managed-by':'lab-release'}
 
-    def install(self,*,dry=True):
-        for i,data in enumerate(self.parts):
-            name=self.key+'-%02d'%i
-            body={'apiVersion':'v1','kind':'ConfigMap','immutable':True,
-                  'metadata':{'name':name,'namespace':self.ns,'labels':self.tags},
-                  'binaryData':{'chunk-%02d'%i:base64.b64encode(data).decode()}}
-            cur=k('-n',self.ns,'get','configmap',name,'--ignore-not-found','-o','json')
+    def config_map(self, index):
+        return {
+            'apiVersion': 'v1',
+            'kind': 'ConfigMap',
+            'immutable': True,
+            'metadata': {'name': f'{self.key}-{index:02d}', 'namespace': self.ns, 'labels': self.tags.copy()},
+            'binaryData': {f'chunk-{index:02d}': base64.b64encode(self.parts[index]).decode()},
+        }
+
+    def verify_part(self, index, live):
+        body = self.config_map(index)
+        meta = live.get('metadata', {})
+        require(
+            live.get('apiVersion') == 'v1' and live.get('kind') == 'ConfigMap'
+            and live.get('immutable') is True and live.get('binaryData') == body['binaryData']
+            and not live.get('data') and not meta.get('deletionTimestamp')
+            and all(meta.get(key) == value for key, value in body['metadata'].items()),
+            'release part identity mismatch',
+        )
+
+    def install(self, *, dry=True):
+        for i in range(len(self.parts)):
+            body = self.config_map(i)
+            name = body['metadata']['name']
+            cur = k('-n', self.ns, 'get', 'configmap', name, '--ignore-not-found', '-o', 'json')
             if not cur:
-                cur=k('create','--dry-run='+('server' if dry else 'none'),'-o','json','-f','-',obj=body)
-            live=json.loads(cur)
-            require(live.get('immutable') is True and live['binaryData']==body['binaryData'] and
-                    live['metadata']['labels']==self.tags and not live.get('data'),'release part identity mismatch')
-        print('PASS immutable release parts',self.key,len(self.parts),'dry-run' if dry else 'installed')
+                cur = k('create', '--dry-run=' + ('server' if dry else 'none'), '-o', 'json', '-f', '-', obj=body)
+            self.verify_part(i, json.loads(cur))
+        print('PASS immutable release parts', self.key, len(self.parts), 'dry-run' if dry else 'installed')
 
     def template(self,original):
         result=copy.deepcopy(original)
