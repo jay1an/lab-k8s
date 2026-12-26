@@ -134,6 +134,7 @@ async function visit(browser, width, colorScheme) {
     await (await chooser).setFiles({ name: attachment, mimeType: 'text/plain', buffer: Buffer.from(title) })
     await dialog.locator('.lp-files li', { hasText: attachment }).last().waitFor()
     await moveAttachment(page, dialog, width, attachment)
+    await require('./browser/paper-import.cjs').verifyImport(page, fixture, dialog, width, screenshot)
     await dialog.locator('#lp-missing-data').fill('理论研究，无实验数据')
     await dialog.locator('#lp-missing-code').fill('理论推导，无需代码')
     await dialog.getByRole('button', { name: '下一步，核对材料' }).click()

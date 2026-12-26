@@ -50,6 +50,9 @@ const ACTION_LABELS = {
   restore: '恢复',
   import: '导入',
   complete: '上传完成',
+  mkdir: '新建目录',
+  rename: '移动或重命名',
+  delete: '删除材料',
 };
 const TEMPLATE_FOLDERS = [
   '01-论文材料',
@@ -115,7 +118,7 @@ function authorsText(authors) {
 
 function actionText(action) {
   if (!action) return '操作';
-  if (typeof action === 'object') return action.label || action.name || '操作';
+  if (typeof action === 'object') return action.label || ACTION_LABELS[action.name] || '操作';
   return ACTION_LABELS[action] || String(action);
 }
 
@@ -217,7 +220,9 @@ function fileSize(size) {
   const n = Number(size || 0);
   if (n < 1024) return n + ' B';
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KiB';
-  return (n / 1024 / 1024).toFixed(1) + ' MiB';
+  if (n < 1024 ** 3) return (n / 1024 ** 2).toFixed(1) + ' MiB';
+  if (n < 1024 ** 4) return (n / 1024 ** 3).toFixed(1) + ' GiB';
+  return (n / 1024 ** 4).toFixed(1) + ' TiB';
 }
 
 const CATEGORY_LABELS = {

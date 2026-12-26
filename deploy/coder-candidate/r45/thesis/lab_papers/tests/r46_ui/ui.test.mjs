@@ -23,7 +23,7 @@ assert.match(js, /\/papers\?'/);
 for (const endpoint of ['/me', '/papers/', '/files/init', '/files/chunk', '/files/complete', '/files/import', '/files/mkdir', '/files/rename', '/files/delete', '/download?fileId=', '/export', '/exports', '/directory?', '/assign']) {
   assert.ok(js.includes(endpoint), `missing endpoint ${endpoint}`);
 }
-for (const text of ['我的论文', '待我审核', '档案库', '师生管理', '发表年份', '备份状态', '退回原因', 'Documents 是个人 Nextcloud 空间', '拖入文件或整个文件夹', '从网盘选取', '草稿', '归档失败']) {
+for (const text of ['我的论文', '待我审核', '档案库', '师生管理', '发表年份', '备份状态', '退回原因', '我的项目', '训练结果', '拖入文件或整个文件夹', '从网盘选取', '草稿', '归档失败']) {
   assert.ok(js.includes(text), `missing UI text ${text}`);
 }
 assert.ok(!js.includes('innerHTML'), 'do not use innerHTML for server data');

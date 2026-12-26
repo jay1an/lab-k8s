@@ -5,6 +5,7 @@ import test from 'node:test';
 import * as paper from '../../js/r46/paper.js';
 import * as selection from '../../js/r46/selection.js';
 import * as checksum from '../../js/r46/checksum.js';
+import { childName, directoryPlan } from '../../js/r46/dav.js';
 import { createJournal, fileInPaper } from '../../js/r46/journal.js';
 import { createRevisions } from '../../js/r46/revisions.js';
 import { createTransfers } from '../../js/r46/transfer.js';
@@ -243,4 +244,46 @@ test('a directory read cannot drift into another category or hang on read failur
   callback.fail(new Error('unreadable'));
   await next;
   assert.match(f.errors[1], /无法读取/);
+});
+
+test('only direct children in the selected DAV directory are listed', () => {
+  const root = new URL('https://example.invalid/cloud/remote.php/dav/files/student/exp/');
+  assert.equal(childName(root, root.href), null);
+  assert.equal(childName(root, root.pathname + 'exp/'), 'exp');
+  assert.equal(childName(root, root.pathname + '%E6%96%87%E6%A1%A3%20%231'), '文档 #1');
+  assert.equal(childName(root, root.pathname + 'exp/nested'), null);
+  assert.equal(childName(root, 'https://example.org' + root.pathname + 'file'), null);
+  assert.equal(childName(root, null), null);
+  assert.equal(childName(root, '../other/'), null);
+});
+
+test('stopping a folder scan or encountering the same collection twice never produces a partial plan', async () => {
+  const folder = { fileId: 23, isDir: true, name: 'results', path: 'dir/results' };
+  const file = { path: 'dir/results/metrics.log', fileId: 24 };
+  const nested = { path: 'dir/results/repeated', fileId: 25, isDir: true };
+  await assert.rejects(
+    directoryPlan(
+      folder,
+      async () => [file, folder],
+      () => true,
+    ),
+    /重复/,
+  );
+  let calls = 0;
+  const plan = await directoryPlan(
+    folder,
+    async () => {
+      calls++;
+      return [file, nested];
+    },
+    () => calls < 1,
+  );
+  assert.deepEqual(plan, []);
+  assert.equal(calls, 1);
+  const only = await directoryPlan(
+    folder,
+    async () => [file],
+    () => true,
+  );
+  assert.deepEqual(only, [{ ...file, relative: 'results/metrics.log' }]);
 });

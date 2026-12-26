@@ -111,8 +111,6 @@
 #lab-papers-r46 .lp-list > li { display: flex; align-items: flex-start; gap: 6px; }
 #lab-papers-r46 .lp-list > li > .lp-item { flex: 1; min-width: 0; }
 #lab-papers-r46 .lp-list input[type=checkbox] { min-height: 20px; width: 20px; margin-top: 10px; }
-#lab-papers-r46 .lp-dav-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow: auto; }
-#lab-papers-r46 .lp-dav-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid var(--color-border); padding: 6px 0; }
 #lab-papers-r46 .lp-item {
   display: flex;
   flex-direction: column;
@@ -295,8 +293,45 @@
 .lp-dialog-host .lp-conflict p { margin: 4px 0; }
 #lab-papers-r46 .lp-file-path,
 .lp-dialog-host .lp-file-path { flex: 1 1 220px; overflow-wrap: anywhere; }
-.lp-dialog-host .lp-dav-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow: auto; }
-.lp-dialog-host .lp-dav-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid var(--color-border); padding: 6px 0; }
+/* Nextcloud file picker. Keep source, path and destination visible outside the scrolled list. */
+.lp-dialog-host .lp-import { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.lp-dialog-host .lp-dav-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lp-dialog-host .lp-dav-controls select { flex: 1; min-width: 100px; margin: 0; }
+.lp-dialog-host .lp-dav-path { color: var(--color-text-maxcontrast); font-size: 0.92em; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-dav-entries { max-height: min(48dvh, 420px); min-height: 72px; overflow-y: auto; }
+.lp-dialog-host .lp-dav-list { list-style: none; padding: 0; margin: 0; }
+.lp-dialog-host .lp-dav-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--color-border); }
+.lp-dialog-host .lp-dav-file { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.lp-dialog-host .lp-dav-file small { color: var(--color-text-maxcontrast); }
+.lp-dialog-host button.lp-dav-folder {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--border-radius-large);
+  background: transparent;
+  color: var(--color-main-text);
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.lp-dialog-host button.lp-dav-folder:hover { background: var(--color-background-hover); }
+.lp-dialog-host button.lp-dav-folder::before {
+  content: '';
+  width: 20px;
+  height: 16px;
+  flex-shrink: 0;
+  background: var(--color-primary-element);
+  clip-path: polygon(0 0, 40% 0, 55% 18%, 100% 18%, 100% 100%, 0 100%);
+}
+.lp-dialog-host .lp-dav-plan, .lp-dialog-host .lp-dav-result { overflow-wrap: anywhere; }
+.lp-dialog-host .lp-dav-plan p { margin: 6px 0 12px; }
+.lp-dialog-host .lp-dav-plan button + button { margin-left: 8px; }
+.lp-dialog-host .lp-dav-result:empty { display: none; }
+.lp-dialog-host .lp-dav-result summary { cursor: pointer; }
 .lp-dialog-host .lp-table { width: 100%; border-collapse: collapse; }
 .lp-dialog-host .lp-table th, .lp-dialog-host .lp-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .lp-dialog-host .lp-steps { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }

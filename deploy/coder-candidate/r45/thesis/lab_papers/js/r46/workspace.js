@@ -20,6 +20,7 @@
     load('uploads'),
     load('transfer'),
     load('selection'),
+    load('dav'),
     load('imports'),
     load('draft'),
     load('materials'),
@@ -38,6 +39,7 @@
     { createUploads },
     { createTransfers },
     selection,
+    dav,
     { createImports },
     { createDraft },
     { createMaterials },
@@ -70,10 +72,6 @@
     exportJob: null,
     exportTimer: null,
     selected: [],
-    davSource: 'personal',
-    davPath: 'Documents',
-    davEntries: [],
-    davFailures: [],
     peopleSequence: 0,
     storageWarning: false,
     wizard: null,
@@ -116,7 +114,7 @@
   );
   const transfers = createTransfers(page, paper, revisions, journal, checksum);
   const uploads = createUploads(page, paper, revisions, journal, transfers, selection);
-  const imports = createImports(page, revisions, paper, dialogs);
+  const imports = createImports(page, revisions, paper, dialogs, dav);
   const draft = createDraft(page, paper, revisions, uploads, editorEvents, dialogs);
   const materials = createMaterials(page, paper, uploads, editorEvents, imports, revisions, draft, dialogs);
   const editor = createEditor(page, uploads, draft, paper, dialogs, materials);

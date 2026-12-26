@@ -367,7 +367,8 @@ export function createMaterials(
         }
       }
 
-      const body = item ? { fileId: item.fileId } : {};
+      const body = { version: p.version };
+      if (item) body.fileId = item.fileId;
       if (!deleting) body.path = path;
       if (item?.isDir && pendingUploads(p).some((upload) => upload.targetPath?.startsWith(original + '/'))) {
         error('目录中还有未完成的上传，请先完成或取消上传。');

@@ -1,313 +1,224 @@
+// One picker owns one destination. A delayed response must never replace the
+// contents of a new folder or write a selection into another paper.
 export function createImports(
-  { api, requestToken, setError, state },
+  page,
   { runOwnFileMutation, uploadTarget },
   { canWrite, fileSize, h },
   { openDialog },
+  dav,
 ) {
-  function davUrl(path) {
-    const uid = state.profile && state.profile.uid;
-    const clean = String(path || '').replace(/^\/+|\/+$/g, '');
-    return (
-      window.location.origin +
-      '/remote.php/dav/files/' +
-      encodeURIComponent(uid || '') +
-      '/' +
-      clean.split('/').filter(Boolean).map(encodeURIComponent).join('/')
-    );
-  }
+  const { api, setError, state } = page;
+  const list = dav.createListing(page);
+  const locations = new Map([
+    ['Documents', '个人文档'],
+    ['我的项目', '我的项目'],
+    ['训练结果', '训练结果'],
+    ['我的实验文件', '我的实验文件'],
+    ['datasets', '数据集'],
+    ['models', '模型库'],
+  ]);
 
-  function davRoot(source) {
-    if (source === 'datasets') return 'datasets';
-    if (source === 'models') return 'models';
-    return 'Documents';
-  }
-
-  function importTarget(entry) {
-    const root = davRoot(state.davSource);
-    let rel = entry.path;
-    if (rel === root) rel = '';
-    else if (rel.startsWith(root + '/')) rel = rel.slice(root.length + 1);
-    return uploadTarget(state.detail) + (rel ? '/' + rel : '/' + (entry.name || 'imported'));
-  }
-
-  function davParse(xml, path) {
-    const out = [];
-    const responses = Array.from(xml.getElementsByTagNameNS('DAV:', 'response'));
-    for (const response of responses) {
-      const hrefNode = response.getElementsByTagNameNS('DAV:', 'href')[0];
-      if (!hrefNode) continue;
-      let decoded = '';
-      try {
-        decoded = decodeURIComponent(hrefNode.textContent || '');
-      } catch {
-        decoded = hrefNode.textContent || '';
-      }
-      const name = decoded.split('/').filter(Boolean).pop() || '';
-      if (!name) continue;
-      const isDir = response.getElementsByTagNameNS('DAV:', 'collection').length > 0;
-      const childPath = path ? path + '/' + name : name;
-      if (childPath === path || decoded.replace(/\/+$/, '') === '/' + path.replace(/^\/+/, '')) continue;
-      let fileId = '';
-      try {
-        fileId =
-          (response.getElementsByTagNameNS('http://owncloud.org/ns', 'fileid')[0] || {}).textContent || '';
-      } catch {}
-      if (!fileId) {
-        const n = response.getElementsByTagName('oc:fileid')[0];
-        if (n) fileId = n.textContent || '';
-      }
-      const sizeNode = response.getElementsByTagNameNS('DAV:', 'getcontentlength')[0];
-      out.push({
-        name,
-        path: childPath,
-        isDir,
-        fileId: String(fileId || '').trim(),
-        size: sizeNode ? Number(sizeNode.textContent || 0) : 0,
-      });
-    }
-    return out.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
-  }
-
-  async function davList(path) {
-    const body =
-      '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:getcontentlength/><oc:fileid/></d:prop></d:propfind>';
-    const res = await fetch(davUrl(path), {
-      method: 'PROPFIND',
-      credentials: 'same-origin',
-      headers: {
-        Depth: '1',
-        'Content-Type': 'application/xml',
-        ...(requestToken ? { requesttoken: requestToken } : {}),
-      },
-      body,
-    });
-    if (!res.ok) throw new Error('无法读取目录（' + res.status + '），请确认已登录且有权限');
-    const xml = new DOMParser().parseFromString(await res.text(), 'application/xml');
-    return davParse(xml, path);
-  }
-
-  function renderImportList() {
-    const host = document.getElementById('lp-dav-list');
-    if (!host) return;
-    const fail = document.getElementById('lp-dav-failures');
-    host.replaceChildren();
-    if (!state.davEntries.length) host.append(h('p', { class: 'lp-empty' }, '此目录没有可读取文件。'));
-    else
-      host.append(
-        h(
-          'ul',
-          { class: 'lp-dav-list' },
-          state.davEntries.map((entry) =>
-            h(
-              'li',
-              null,
-              h(
-                'span',
-                { class: 'lp-file-path' },
-                (entry.isDir ? '📁 ' : '📄 ') + entry.name + (entry.isDir ? '' : ' · ' + fileSize(entry.size)),
-              ),
-              entry.isDir
-                ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'lp-btn lp-btn-small',
-                      onclick: () => {
-                        state.davPath = entry.path;
-                        void browseDav();
-                      },
-                    },
-                    '进入',
-                  )
-                : null,
-              entry.isDir
-                ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'lp-btn lp-btn-small',
-                      onclick: () => {
-                        void importDavDirectory(entry.path);
-                      },
-                    },
-                    '递归导入目录',
-                  )
-                : null,
-              !entry.isDir
-                ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'lp-btn lp-btn-small',
-                      onclick: () => {
-                        void importDavFile(entry);
-                      },
-                    },
-                    '导入',
-                  )
-                : null,
-            ),
-          ),
-        ),
+  function openImport() {
+    const paper = state.detail;
+    if (!canWrite(paper)) return setError('当前版本只读');
+    const target = uploadTarget(paper);
+    const button = (text, onclick, primary = false) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'lp-btn lp-btn-small' + (primary ? ' lp-btn-primary' : ''),
+          onclick,
+        },
+        text,
       );
-    if (fail) fail.textContent = state.davFailures.length ? '失败项：' + state.davFailures.join('；') : '';
-  }
-
-  async function browseDav() {
-    state.davFailures = [];
-    const host = document.getElementById('lp-dav-list');
-    if (host) host.textContent = '正在读取…';
-    try {
-      state.davEntries = await davList(state.davPath);
-      state.error = '';
-    } catch (e) {
-      state.davEntries = [];
-      state.error = e.message;
-      state.davFailures = [e.message];
-    }
-    const label = document.getElementById('lp-dav-path-label');
-    if (label)
-      label.textContent =
-        (state.davSource === 'personal'
-          ? '个人文件'
-          : state.davSource === 'datasets'
-            ? '公共数据集'
-            : '公共模型') +
-        ' / ' +
-        state.davPath;
-    renderImportList();
-  }
-
-  async function importNode(nodeId, targetPath) {
-    const p = state.detail;
-    if (!p) return;
-    const n = Number(nodeId);
-    if (!Number.isInteger(n) || n <= 0) throw new Error('文件没有有效的 oc:fileid');
-    await api('/papers/' + p.id + '/files/import', { method: 'POST', body: { nodeId: n, path: targetPath } });
-  }
-
-  async function importDavFile(entry) {
-    if (!state.detail || !canWrite(state.detail)) {
-      setError('当前状态材料只读');
-      return;
-    }
-    try {
-      const p = state.detail;
-      await runOwnFileMutation(p, () => importNode(entry.fileId, importTarget(entry)));
-      state.davFailures = state.davFailures.filter((x) => !x.includes(entry.name));
-      renderImportList();
-    } catch (e) {
-      state.davFailures.push(entry.name + '：' + e.message);
-      renderImportList();
-    }
-  }
-
-  async function importDavDirectory(path) {
-    if (!state.detail || !canWrite(state.detail)) {
-      setError('当前状态材料只读');
-      return;
-    }
-    async function walk(dir, selected) {
-      const entries = await davList(dir);
-      for (const entry of entries) {
-        if (entry.isDir) await walk(entry.path, selected);
-        else selected.push(entry);
-      }
-    }
-    const selected = [];
-    try {
-      await walk(path, selected);
-    } catch (e) {
-      state.davFailures.push(path + '：' + e.message);
-      renderImportList();
-      return;
-    }
-    for (const entry of selected) {
-      try {
-        const p = state.detail;
-        await runOwnFileMutation(p, () => importNode(entry.fileId, importTarget(entry)));
-        if (state.wizard && state.wizard.conflict) break;
-      } catch (e) {
-        state.davFailures.push(entry.name + '：' + e.message);
-        renderImportList();
-      }
-    }
-    renderImportList();
-  }
-
-  async function openImport() {
-    const p = state.detail;
-    if (!p || !canWrite(p)) {
-      setError('当前状态材料只读');
-      return;
-    }
-    state.davSource = 'personal';
-    state.davPath = davRoot('personal');
-    state.davEntries = [];
-    state.davFailures = [];
+    const choice = h('select', { 'aria-label': '网盘位置', onchange: () => browse(choice.value) });
+    const parent = button('上一级', () => browse(path.split('/').slice(0, -1).join('/')));
+    const refresh = button('刷新', () => browse(path));
+    const pathLabel = h('span', { class: 'lp-dav-path' });
+    const host = h('div', { class: 'lp-dav-entries' });
+    const status = h('div', { class: 'lp-dav-result', role: 'status' });
     const content = h(
       'div',
       { class: 'lp-import' },
-      h(
-        'div',
-        { class: 'lp-filters' },
-        h(
-          'label',
-          { class: 'lp-field lp-field-inline' },
-          h('span', null, '来源'),
+      h('div', { class: 'lp-dav-controls' }, choice, parent, refresh),
+      pathLabel,
+      host,
+      status,
+      h('p', { class: 'lp-meta' }, '导入到 ' + target + '，原文件保持不变。'),
+    );
+    const dialog = openDialog('从网盘选取', content);
+    let path = '',
+      sequence = 0,
+      busy = false;
+    const active = () =>
+      dialog.isConnected &&
+      state.detail?.id === paper.id &&
+      state.detail.version === paper.version &&
+      canWrite(state.detail) &&
+      !state.wizard?.conflict;
+
+    function sourceOptions(entries) {
+      const visible = new Set(entries.filter((e) => e.isDir).map((e) => e.name));
+      const roots = Array.from(locations).filter(([dir]) => visible.has(dir));
+      choice.replaceChildren(
+        h('option', { value: '' }, '全部文件'),
+        ...roots.map(([dir, label]) => h('option', { value: dir }, label)),
+      );
+    }
+
+    function navigation() {
+      const root = path.split('/')[0];
+      choice.value = locations.has(root) ? root : '';
+      choice.disabled = busy;
+      refresh.disabled = busy;
+      parent.disabled = busy || !path;
+      pathLabel.textContent = path ? '全部文件 / ' + path.replaceAll('/', ' / ') : '全部文件';
+      dialog.setAttribute('aria-busy', String(busy));
+      const close = dialog.querySelector('.lp-dialog-close');
+      if (close) close.disabled = busy;
+    }
+
+    function rows(entries) {
+      if (!entries.length) return h('p', { class: 'lp-empty' }, '这个目录是空的。');
+      return h(
+        'ul',
+        { class: 'lp-dav-list' },
+        entries.map((entry) =>
           h(
-            'select',
-            {
-              onchange: (e) => {
-                state.davSource = e.target.value;
-                state.davPath = davRoot(state.davSource);
-                void browseDav();
-              },
-            },
-            h('option', { value: 'personal' }, '个人文件（Documents）'),
-            h('option', { value: 'datasets' }, '公共数据集（只读）'),
-            h('option', { value: 'models' }, '公共模型（只读）'),
+            'li',
+            null,
+            entry.isDir
+              ? h(
+                  'button',
+                  { type: 'button', class: 'lp-dav-folder', onclick: () => browse(entry.path) },
+                  entry.name,
+                )
+              : h(
+                  'div',
+                  { class: 'lp-dav-file' },
+                  h('span', null, entry.name),
+                  h('small', null, fileSize(entry.size)),
+                ),
+            button(entry.isDir ? '导入文件夹' : '导入', () => prepare(entry)),
           ),
         ),
-      ),
-      h(
-        'div',
-        { class: 'lp-filters' },
-        h('span', { id: 'lp-dav-path-label', class: 'lp-meta' }, '正在读取…'),
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'lp-btn lp-btn-small',
-            onclick: () => {
-              void browseDav();
-            },
-          },
-          '刷新',
-        ),
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'lp-btn lp-btn-small',
-            onclick: () => {
-              state.davPath = davRoot(state.davSource);
-              void browseDav();
-            },
-          },
-          '返回根',
-        ),
-      ),
-      h(
-        'p',
-        { class: 'lp-meta' },
-        'Documents 是个人 Nextcloud 空间；草稿、审核快照和正式档案在独立私有空间，不需要手工建目录。这里只枚举你当前选择且有权限的目录；每个文件使用 Nextcloud oc:fileid 导入，不要求手填节点编号。',
-      ),
-      h('div', { id: 'lp-dav-list', class: 'lp-dav-list' }, '正在读取…'),
-      h('div', { id: 'lp-dav-failures', class: 'lp-banner lp-banner-warn', role: 'status' }),
-    );
-    openDialog('从个人文件或公共库选择', content);
-    await browseDav();
+      );
+    }
+
+    async function browse(destination) {
+      if (busy || !active()) return;
+      const request = ++sequence;
+      path = destination;
+      status.replaceChildren();
+      host.textContent = '正在读取…';
+      navigation();
+      try {
+        const entries = await list(path);
+        if (request !== sequence || !active()) return;
+        if (!path) sourceOptions(entries);
+        navigation();
+        host.replaceChildren(rows(entries));
+      } catch (error) {
+        if (request === sequence && active()) host.textContent = error.message;
+      }
+    }
+
+    async function prepare(entry) {
+      if (!active() || busy) return;
+      if (!entry.isDir) return copy([{ ...entry, relative: entry.name }]);
+      const request = ++sequence;
+      host.textContent = '正在统计文件…';
+      status.replaceChildren();
+      const current = () => request === sequence && active();
+      try {
+        const files = await dav.directoryPlan(entry, list, current);
+        if (!current()) return;
+        const size = files.reduce((n, f) => n + f.size, 0);
+        const confirm = files.length ? button('确认导入', () => copy(files), true) : null;
+        host.replaceChildren(
+          h(
+            'div',
+            { class: 'lp-dav-plan' },
+            h('strong', null, entry.name),
+            h(
+              'p',
+              null,
+              files.length
+                ? files.length + ' 个文件，共 ' + fileSize(size) + '。保留目录结构，跳过同名文件。'
+                : '没有可导入的文件。',
+            ),
+            button('返回', () => browse(path)),
+            confirm,
+          ),
+        );
+      } catch (error) {
+        if (current()) host.textContent = error.message;
+      }
+    }
+
+    async function copy(files) {
+      if (!active() || busy) return;
+      sequence++;
+      busy = true;
+      navigation();
+      let count = 0,
+        stop = false;
+      const failures = [];
+      const progress = h('p', { role: 'status' });
+      const halt = button('停止导入', () => {
+        stop = true;
+        halt.disabled = true;
+      });
+      host.replaceChildren(progress);
+      if (files.length > 1) host.append(halt);
+      status.replaceChildren();
+      try {
+        for (const entry of files) {
+          if (stop || !active()) break;
+          progress.textContent =
+            '正在导入 ' + (count + failures.length + 1) + ' / ' + files.length + ' · ' + entry.name;
+          try {
+            const nodeId = Number(entry.fileId);
+            if (!Number.isSafeInteger(nodeId) || nodeId <= 0) throw new Error('文件暂时不可读');
+            const body = { nodeId, path: target + '/' + entry.relative, version: paper.version };
+            await runOwnFileMutation(paper, () =>
+              api('/papers/' + encodeURIComponent(paper.id) + '/files/import', {
+                method: 'POST',
+                body,
+              }),
+            );
+            count++;
+          } catch (error) {
+            failures.push(entry.relative + ' · ' + error.message);
+            if (error.code === 'conflict' || error.status === 403) break;
+          }
+        }
+      } finally {
+        busy = false;
+        navigation();
+      }
+      if (!dialog.isConnected) return;
+      const total = '已导入 ' + count + ' / ' + files.length + ' 个文件';
+      if (active()) await browse(path);
+      else host.textContent = '论文已更新，请关闭窗口核对。';
+      status.replaceChildren(h('strong', null, total));
+      if (failures.length)
+        status.append(
+          h(
+            'details',
+            null,
+            h('summary', null, '未导入 ' + failures.length + ' 个'),
+            h(
+              'ul',
+              null,
+              failures.map((message) => h('li', null, message)),
+            ),
+          ),
+        );
+    }
+
+    void browse('');
   }
 
   return { openImport };

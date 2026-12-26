@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import tempfile
 import time
+from xml.etree import ElementTree
 
 import requests
 
@@ -142,6 +143,44 @@ def verify_picker(app):
         )
 
 
+def copy_paper_files(app, project, output):
+    """Import through Nextcloud node IDs, then verify independent copies after unmount."""
+    with ExitStack() as sessions:
+        owner = Papers(app, 'student', sessions)
+        peer = Papers(app, 'peer', sessions)
+        other = peer.call('/papers', {'title': '他人独立草稿', 'authors[]': 'Peer'}, status=201)
+        paper = owner.call('/papers', {'title': '项目文件导入验证', 'authors[]': 'Student'}, status=201)
+        url = '/papers/' + paper['id']
+        copies = []
+        for source, category in (('我的项目/train.py', '04-实验代码'), (output, '06-实验结果')):
+            props = owner.web.request(
+                'PROPFIND', app.base + '/remote.php/dav/files/student/' + source, timeout=20,
+                allow_redirects=False, headers={'Depth': '0', 'Content-Type': 'application/xml'},
+                data=b'<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">'
+                     b'<d:prop><oc:fileid/></d:prop></d:propfind>',
+            )
+            if props.status_code != 207:
+                raise RuntimeError('cannot list import source')
+            node = ElementTree.fromstring(props.content).findtext('.//{http://owncloud.org/ns}fileid')
+            body = {'nodeId': node, 'path': category + '/' + source.split('/')[-1], 'version': paper['version']}
+            peer.call(url + '/files/import', body, status=403)
+            peer.call('/papers/' + other['id'] + '/files/import', body, status=403)
+            owner.call(url + '/files/import', {**body, 'version': 2}, status=409)
+            imported = owner.call(url + '/files/import', body)
+            copies.append((imported['fileId'], project if category.startswith('04') else b'training-output'))
+    return url, copies
+
+
+def verify_paper_copies(app, url, copies):
+    with ExitStack() as sessions:
+        owner = Papers(app, 'student', sessions)
+        for file_id, expect in copies:
+            content = owner.call(url + '/download', params={'fileId': file_id}, download=True)
+            if content != expect:
+                raise RuntimeError('paper attachment changed with source file')
+    print('PASS independent draft copies of project code and a training result after revocation', flush=True)
+
+
 def verify_views(app):
     secret = secrets.token_hex(32)
     host = 'https://' + DNS + ':8443/student'
@@ -235,12 +274,16 @@ def verify_views(app):
         if dav('GET', path, (200,)) != result.read_bytes():
             raise RuntimeError('training output download failed')
         dav('PUT', path, (403, 405), b'changed')
+        copies = copy_paper_files(app, code, path)
+        code += b'# later edit\n'
+        dav('PUT', '我的项目/train.py', (204,), code)
         control('off', 'off')
         control('off', 'off')
         encrypted(False)
         dav('GET', '我的项目/train.py', (404,))
         dav('GET', path, (404,))
         verify_rotation(app, ca, False)
+        verify_paper_copies(app, *copies)
         if result.read_bytes() != b'training-output' or project.read_bytes() != code:
             raise RuntimeError('grant removal affected files')
         print(

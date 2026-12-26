@@ -38,11 +38,6 @@ trait ManagesUploads
         if ($sha !== '' && !preg_match('/^[a-f0-9]{64}$/D', $sha)) {
             return $this->fail('validation_failed', '文件摘要无效', 400);
         }
-        // Older clients omit the version. New clients always bind a file selection
-        // to the active version, even if another tab creates a revision during hashing.
-        if ((int) $this->request->getParam('version', $p['version']) !== (int) $p['version']) {
-            return $this->fail('conflict', '论文版本已变化，请重新选择材料', 409);
-        }
         $store = $this->uploads($p);
         foreach ($store->pending() as $u) {
             if ($u['path'] !== $path) {

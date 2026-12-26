@@ -96,6 +96,11 @@ trait ManagesMaterials
         ) {
             return $this->fail('forbidden', '当前状态不可编辑文件', 403);
         }
+        // Older clients omit the version. New clients always bind a file selection
+        // to the active version, even if another tab creates a revision during hashing.
+        if ((int) $this->request->getParam('version', $p['version']) !== (int) $p['version']) {
+            return $this->fail('conflict', '论文版本已变化，请重新选择材料', 409);
+        }
         return $p;
     }
 
