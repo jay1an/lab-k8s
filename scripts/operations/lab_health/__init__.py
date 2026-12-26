@@ -23,6 +23,14 @@ def check(key, label, condition, success, problem, *, warning=False):
     return Result(key, label, 'warn' if warning else 'fail', problem)
 
 
+def count_groups(counts, groups):
+    """Every record in a read-only summary must belong to exactly one known group."""
+    if (not isinstance(counts, dict) or counts.keys() != {'total', *groups}
+            or any(type(n) is not int or n < 0 for n in counts.values())
+            or sum(counts[k] for k in groups) != counts['total']):
+        raise ValueError('inconsistent summary counts')
+
+
 def age_seconds(iso, now=None):
     """Reject missing, invalid and future times instead of reporting freshness."""
     try:

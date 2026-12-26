@@ -11,6 +11,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'r77'))
 from integration import PREFIX, call, free_url, login, policy, postgres, services, sign_in, sql, stop_trial
 from local.openapi import validate
+from local.student_delivery import check_delivery, linked_cases, graduated_cases
 
 
 def run():
@@ -105,6 +106,12 @@ def run():
             lease = {k: task[k] for k in ('id', 'revision', 'lease')}
             edit(409, 'save', settings=options)
             operate('report', stage='cloud', **lease)
+            check_delivery(db, 'waiting')
+            check_delivery(
+                db,
+                'waiting',
+                "UPDATE student_services SET stage='portal', next_check=now()-interval '1 day';",
+            )
             key = str(uuid.uuid4())
             next_options = dict(options, gpus=1)
             for _ in range(2):
@@ -138,6 +145,7 @@ def run():
                                WHERE username='learner-79'""",
             )
             assert check == 'gpu/1', check
+            linked_cases(db)
             detail = call(public, 'GET', PREFIX + '/admin/users/' + row['coder_user_id'], token=token)
             assert validate('public', 'AdminUser', detail)['gpu_access_managed'] is True
             print(
@@ -167,6 +175,7 @@ def run():
             job = operate('claim', id=row['id'])['task']
             values = {k: job[k] for k in ('id', 'revision', 'lease')}
             operate('report', stage='blocked', issue='running', **values)
+            check_delivery(db, 'blocked')
             assert not roster()['students'][0].get('retirement')
             assert sql(db, "SELECT status FROM subjects WHERE username='learner-79'") == 'active'
             edit(202, 'graduate', confirm=row['username'])
@@ -196,6 +205,7 @@ def run():
                         **values,
                     )
             assert roster()['students'][0]['retirement'] == 'graduated'
+            graduated_cases(db)
             edit(409, 'save', settings=options)
             assert sql(db, "SELECT status FROM subjects WHERE username='learner-79'") == 'suspended'
             assert (

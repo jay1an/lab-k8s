@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import json
 
 from r71 import readiness
-from . import age_seconds, check
+from . import age_seconds, check, count_groups
 
 LONGHORN = 'longhorn-system'
 GROUPS = {'lab-home-longhorn': 'coder-home', 'lab-exchange-longhorn': 'lab-exchange'}
@@ -122,9 +122,7 @@ def receipt_check(kube):
     """A successful NAS copy does not prove the portal received its status."""
     counts = kube.home_receipts()
     groups = ('current', 'initial', 'pending', 'missing', 'stale', 'failed', 'late')
-    if (any(type(counts[k]) is not int or counts[k] < 0 for k in (*groups, 'total'))
-            or sum(counts[k] for k in groups) != counts['total']):
-        raise ValueError('inconsistent home receipt counts')
+    count_groups(counts, groups)
     total, current, initial = counts['total'], counts['current'], counts['initial']
     errors = counts['missing'] + counts['stale'] + counts['late'] + counts['failed']
     summary = f'{current}/{total} 块回执正常，{initial} 块等首次确认'
