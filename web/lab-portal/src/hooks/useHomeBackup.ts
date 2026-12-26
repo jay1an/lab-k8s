@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError, type PortalApi } from '../api/client'
 import type { HomeBackupFrequency, HomeBackupTask, HomeBackupSettings } from '../api/home-backup'
 import { usePortal } from '../portal/PortalProvider'
@@ -57,6 +57,7 @@ export function mode(settings: HomeBackupSettings): HomeBackupFrequency {
 export function useHomeBackup() {
   const { api, me } = usePortal()
   const owner = me?.subject.coder_user_id ?? ''
+  const retry = useRef<{ previous: string | null; key: string }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [submission, setSubmission] = useState<{ id: string; waiting: HomeBackupTask | null } | null>(null)
@@ -108,6 +109,7 @@ export function useHomeBackup() {
       status.reload()
       return true
     } catch (reason) {
+      if (reason instanceof ApiError && reason.uncertainWrite) status.reload()
       setError(reason)
       return false
     } finally {
@@ -119,9 +121,19 @@ export function useHomeBackup() {
     if (!canSubmit) return
     return mutate(async () => {
       if (!api.requestMyHomeBackup) return
-      const task = await api.requestMyHomeBackup(crypto.randomUUID())
-      checkTask(owner, task)
-      setSubmission({ id: task.backup_id, waiting: task })
+      // Never resend automatically. Retrying an ambiguous write against
+      // the same inventory must request the original acknowledgement.
+      const previous = latest?.backup_id ?? null
+      const key = retry.current?.previous === previous ? retry.current.key : crypto.randomUUID()
+      retry.current = undefined
+      try {
+        const task = await api.requestMyHomeBackup(key)
+        checkTask(owner, task)
+        setSubmission({ id: task.backup_id, waiting: task })
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.uncertainWrite) retry.current = { previous, key }
+        throw reason
+      }
     })
   }
 

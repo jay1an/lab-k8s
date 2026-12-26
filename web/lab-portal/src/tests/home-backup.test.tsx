@@ -242,6 +242,29 @@ describe('个人空间 Home 备份', () => {
     expect(state.api.getMyHomeBackupStatus).not.toHaveBeenCalled()
   })
 
+  it('提交回执中断后只回读状态，学生确认重试时沿用同一个请求号', async () => {
+    state.api.getMyHomeBackupSettings.mockResolvedValue({ ...settings, active: null, latest: null })
+    const send = state.api.requestMyHomeBackup.mockRejectedValueOnce(
+      new ApiError({
+        code: 'NETWORK',
+        status: 0,
+        message: 'network',
+        uncertainWrite: true,
+      }),
+    )
+    render(<App />)
+    const button = await screen.findByRole('button', { name: '立即备份' })
+    fireEvent.click(button)
+    expect(await screen.findByText('暂时无法确认操作结果')).toBeVisible()
+    await waitFor(() => expect(state.api.getMyHomeBackupSettings).toHaveBeenCalledTimes(2))
+    expect(send).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    expect(await screen.findByText(/排队中/)).toBeVisible()
+    expect(send.mock.calls[1][0]).toBe(send.mock.calls[0][0])
+    expect(screen.queryByText('暂时无法确认操作结果')).toBeNull()
+  })
+
   it('已确认的任务不因换盘返回空记录而重新排队', async () => {
     const empty = { ...settings, active: null, latest: null }
     state.api.getMyHomeBackupSettings

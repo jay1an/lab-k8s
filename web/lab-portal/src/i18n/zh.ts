@@ -809,16 +809,19 @@ const errorCodeZh: Partial<Record<ErrorCode, { title: string; body: string }>> =
 }
 
 export function errorCopy(error: {
-  code?: string; status?: number; message?: string; details?: Record<string, unknown>
+  code?: string; status?: number; message?: string; details?: Record<string, unknown>; uncertainWrite?: boolean
 } | null): { title: string; body: string; code?: string } {
   if (!error) return { title: copy.errors.generic, body: copy.errors.genericBody }
+  if (error.uncertainWrite) {
+    return { title: '暂时无法确认操作结果', body: '请先刷新并核对结果，避免重复提交。', code: error.code }
+  }
   if (error.code === 'CONFLICT' && error.details?.reason === 'member_pending') {
     return { title: '账号尚未开通', body: '请稍后重试。如果仍然无法进入，请联系管理员继续创建账号。', code: error.code }
   }
   if (error.code === 'CONFLICT' && error.details?.reason === 'member_changed') {
     return { title: '账号信息有变动', body: '请联系管理员核对账号和师生身份，确认后再重试。', code: error.code }
   }
-  if (error.code && error.code in errorCodeZh) {
+  if (error.code && Object.hasOwn(errorCodeZh, error.code)) {
     const mapped = errorCodeZh[error.code as ErrorCode]!
     return { title: mapped.title, body: mapped.body, code: error.code }
   }
