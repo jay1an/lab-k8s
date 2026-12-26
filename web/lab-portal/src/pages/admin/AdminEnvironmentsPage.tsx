@@ -3,7 +3,6 @@ import { ChevronDown, Cpu, Gpu, Plus, RefreshCw } from 'lucide-react'
 import { Alert, EmptyState, ErrorState, Field, Modal, PageHeader, Pill, Skeleton, type Tone } from '../../components/ui'
 import { useAsync } from '../../hooks/useAsync'
 import { usePortal } from '../../portal/PortalProvider'
-import { r15Client } from '../../api/r15-adapter'
 import type { Environment, EnvironmentVersion, EnvironmentVersionStatus, WorkspaceImage } from '../../api/environments'
 import { currentBuild, tools, useOfficialImages } from '../../hooks/useOfficialImages'
 import { useActivityRefresh } from '../../components/ActivityList'
@@ -36,12 +35,11 @@ function ChangeStatus({target,current,live,close}:{
   const blocked = !current || change.busy || !reason.trim()
   function submit() {
     if (blocked) return
-    const client = r15Client(api)
     const key = crypto.randomUUID()
     void change.save(async()=>{
       const v = action==='publish'
-        ? await client.adminPublish(env.environment_id,version.version_id,reason.trim(),key)
-        : await client.adminStatus(env.environment_id,version.version_id,action,reason.trim(),key)
+        ? await api.adminPublishEnvironmentVersion(env.environment_id,version.version_id,reason.trim(),key)
+        : await api.adminSetEnvironmentVersionStatus(env.environment_id,version.version_id,action,reason.trim(),key)
       return v.environment_id===env.environment_id && v.version_id===version.version_id &&
         v.status===(action==='publish' ? 'published' : action)
     },'已'+text+' '+env.name+' · '+version.version_label)
@@ -102,7 +100,7 @@ function Release({v,live,choose}:{v:EnvironmentVersion;live:boolean;choose:(acti
 export function AdminEnvironmentsPage() {
   const {api,me} = usePortal()
   const owner=me?.subject.coder_user_id
-  const query = useAsync(()=>r15Client(api).adminListEnvironments(),[api,owner],owner)
+  const query = useAsync(async () => api.adminListEnvironments(),[api,owner],owner)
   const images = useOfficialImages()
   useActivityRefresh(query.reload)
   useActivityRefresh(images.reload)
@@ -126,7 +124,7 @@ export function AdminEnvironmentsPage() {
   return <div className="desk manage">
     <PageHeader title="环境与版本" actions={<>
       <button className="btn btn-ghost" onClick={refreshPortalData}><RefreshCw/>刷新</button>
-      <button className="btn btn-primary" onClick={()=>{setNotice('');setCreate(true)}} disabled={!query.data || !!query.error}>
+      <button className="btn btn-primary" onClick={()=>{setNotice('');setCreate(true)}} disabled={api.mode === 'fixture' || !query.data || !!query.error}>
         <Plus/>新建环境
       </button>
     </>}/>

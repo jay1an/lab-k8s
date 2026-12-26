@@ -43,6 +43,7 @@ function harness() {
   const api = {
     mode: 'live',
     getMe: vi.fn(async () => me),
+    listGPUTypes: vi.fn(async () => ({ items: [] })),
     listWorkspaceImages: vi.fn(async () => ({ items: [image] })),
   } as const
   const writes = vi.fn((_url: string, payload: any): unknown => {

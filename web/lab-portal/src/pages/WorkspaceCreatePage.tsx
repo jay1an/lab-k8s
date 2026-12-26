@@ -4,7 +4,6 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api";
 import type { GPUAuthorizationView } from "../api/gpu";
 import type { Environment, GPUTierAvailability, GPUType, WorkspaceImage } from "../api/environments";
-import { r15Client } from "../api/r15-adapter";
 import { Alert, ErrorState, Field, PageHeader, Skeleton } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
 import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
@@ -66,7 +65,6 @@ export function WorkspaceCreatePage() {
   const [params, setParams] = useSearchParams();
   const pool = poolFromQuery(params.get("pool"));
   const requestedPersonalId = (params.get("personal_image_id") ?? "").trim();
-  const client = r15Client(api);
   const [typeId, setTypeId] = useState(initial?.typeId ?? "");
   const [selection, setSelection] = useState(() => initial?.selection ?? selectEnvironment());
   const { value: choiceValue, problem: lostReason } = selection;
@@ -81,7 +79,7 @@ export function WorkspaceCreatePage() {
   const workspaceImages = useAsync<ImagesState>(async () => {
     let response: { items: WorkspaceImage[] } | null;
     try {
-      response = await client.listWorkspaceImages();
+      response = await api.listWorkspaceImages?.() ?? null;
     } catch (error) {
       if (isMissingEndpoint(error)) return { mode: "legacy" };
       throw error;
@@ -92,14 +90,14 @@ export function WorkspaceCreatePage() {
   const mode = workspaceImages.data?.mode;
   const cards = pool === 'gpu-standard' ? me?.usage.effective.gpu_standard : pool === 'gpu-premium' ? me?.usage.effective.gpu_premium : 0;
 
-  const types = useAsync<GPUTypeList>(() => {
+  const types = useAsync<GPUTypeList>(async () => {
     if (pool === "cpu" || workspaceImages.error || mode === undefined) return Promise.resolve({ items: [], tiers: {} });
-    return client.listGPUTypes();
+    return api.listGPUTypes();
   }, [api, pool, mode, workspaceImages.error, cards]);
 
-  const envs = useAsync<EnvironmentList>(() => {
+  const envs = useAsync<EnvironmentList>(async () => {
     if (mode !== "legacy" || pool === "cpu" || workspaceImages.error) return Promise.resolve({ items: [] });
-    return client.listEnvironments();
+    return api.listEnvironments();
   }, [api, mode, pool, workspaceImages.error]);
 
   const authz = useAsync<GPUAuthorizationView | null>(() => {

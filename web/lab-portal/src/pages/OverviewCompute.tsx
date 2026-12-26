@@ -6,7 +6,6 @@ import { useHasTaskDraft } from '../portal/TaskDraft'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { useAsync } from '../hooks/useAsync'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
-import { r15Client } from '../api/r15-adapter'
 import type { Me } from '../api/types'
 import { isRunningJob, trainingStatus, type TrainingJob } from '../api/training'
 import { ResultShortcut } from '../components/TrainingOutput'
@@ -35,7 +34,7 @@ export function OverviewCompute({ me, awaitingApproval }: { me: Me; awaitingAppr
   const id = me.subject.coder_user_id
   const { usage, reserved } = me.usage
   const allowance = enabled ? me.training_allowance : undefined
-  const cards = useAsync(() => r15Client(api).listGPUTypes(),
+  const cards = useAsync(async () => api.listGPUTypes(),
     [api, id, usage.gpu_standard, reserved.gpu_standard], id)
   // The GPU workspace endpoint cannot tell us the student's training limit.
   const shared = !allowance

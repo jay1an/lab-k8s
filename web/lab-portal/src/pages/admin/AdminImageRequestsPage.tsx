@@ -7,7 +7,6 @@ import { useActivityRefresh } from '../../components/ActivityList'
 import { useAsync } from '../../hooks/useAsync'
 import { useMemberDirectory } from '../../hooks/useMemberDirectory'
 import { currentBuild, useOfficialImages } from '../../hooks/useOfficialImages'
-import { r15Client } from '../../api/r15-adapter'
 import type { Environment, ImageRequest, ImageRequestStatus } from '../../api/environments'
 import { copy } from '../../i18n/zh'
 import { usePortal } from '../../portal/PortalProvider'
@@ -40,7 +39,6 @@ function RequestDecision({ item, action, requester, current, catalog, close, rel
   reload: () => void
 }) {
   const { api } = usePortal()
-  const client = r15Client(api)
   const [reason,setReason] = useState('')
   const [delivery,setDelivery] = useState('')
   const [busy,setBusy] = useState(false)
@@ -63,8 +61,8 @@ function RequestDecision({ item, action, requester, current, catalog, close, rel
     try {
       const key = crypto.randomUUID()
       const result = action === 'approve' || action === 'reject'
-        ? await client.adminReview(item.request_id,action,reason.trim(),key)
-        : await client.adminProgress(item.request_id,action,reason.trim(),delivering ? delivery : null,key)
+        ? await api.adminReviewImageRequest(item.request_id,action,reason.trim(),key)
+        : await api.adminProgressImageRequest(item.request_id,action,reason.trim(),delivering ? delivery : null,key)
       if (result.request_id !== item.request_id || result.status !== expected ||
           (delivering && result.delivered_environment_version_id !== delivery)) throw new Error('请刷新列表，核对处理结果')
       close('已更新 ' + requester + ' 的需求')
@@ -107,14 +105,13 @@ function RequestDecision({ item, action, requester, current, catalog, close, rel
 }
 
 export function AdminImageRequestsPage() {
-  const { api, env, me } = usePortal()
-  const client = r15Client(api)
+  const { api, me } = usePortal()
   const owner = me?.subject.coder_user_id
   const members = useMemberDirectory()
-  const state = useAsync(async () => env.mode === 'fixture' ? {items:[] as ImageRequest[]} : client.adminListImageRequests(),
-    [api,env.mode,owner],owner)
-  const catalog = useAsync(async () => env.mode === 'fixture' ? {items:[] as Environment[]} : client.adminListEnvironments(),
-    [api,env.mode,owner],owner)
+  const state = useAsync(async () => api.adminListImageRequests(),
+    [api,owner],owner)
+  const catalog = useAsync(async () => api.adminListEnvironments(),
+    [api,owner],owner)
   const [target,setTarget] = useState<{item:ImageRequest; action:Action}>()
   const [notice,setNotice] = useState('')
   useActivityRefresh(state.reload)

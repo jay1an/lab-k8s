@@ -5,7 +5,7 @@ import type {
   WorkspaceList,
   WorkspaceListParams,
 } from './resources-types'
-import type { Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate, GPUType, GPUTierAvailability, WorkspaceImage } from './environments'
+import type { EnvironmentApi, Environment, EnvironmentVersion, ImageRequest, ImageRequestCreate, GPUType, GPUTierAvailability, WorkspaceImage } from './environments'
 import type { TrainingHistory, TrainingJob, TrainingCapabilities, TrainingSpec } from './training'
 import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
@@ -51,10 +51,9 @@ import type {
 import { ApiError, PortalTransport, type QueryValue } from './transport'
 export { ApiError, DEFAULT_API_BASE } from './transport'
 
-export const API_VERSION = '1.1'
 export type ApiMode = 'live' | 'fixture'
 
-export interface PortalApi {
+export interface PortalApi extends EnvironmentApi {
   readonly mode: ApiMode
   /** Live implementations bind the Lab CSRF token from GET /me. */
   setCsrfToken?(token: string | null): void
@@ -93,8 +92,6 @@ export interface PortalApi {
   getWorkspaceConnections(workspaceId: string): Promise<WorkspaceConnections>
   getWorkspaceUsage?(workspaceId: string): Promise<WorkspaceRuntimeUsage>
   getGpuAuthorizations?(): Promise<GPUAuthorizationView>
-  listGPUTypes?(): Promise<{ items: GPUType[]; tiers?: Record<string, GPUTierAvailability> }>
-  listWorkspaceImages?(): Promise<{ items: WorkspaceImage[] }>
   trainingCapabilities?(): Promise<TrainingCapabilities>
   listTrainingJobs?(params?: { limit?: number; cursor?: string }): Promise<TrainingHistory>
   getTrainingJob?(id: string): Promise<TrainingJob>
@@ -110,19 +107,6 @@ export interface PortalApi {
   revokePersonalImage?(id: string, idempotencyKey: string): Promise<PersonalImage>
   adminListPersonalImages?(): Promise<{ items: PersonalImage[] }>
   adminPersonalImageAction?(id: string, action: PersonalImageAdminAction, body: { digest: string; reason: string }, idempotencyKey: string): Promise<PersonalImage>
-  listEnvironments?(): Promise<{ items: Environment[] }>
-  getEnvironment?(id: string): Promise<Environment>
-  listMyImageRequests?(): Promise<{ items: ImageRequest[] }>
-  createImageRequest?(body: ImageRequestCreate, idempotencyKey: string): Promise<ImageRequest>
-  cancelImageRequest?(id: string, reason: string, idempotencyKey: string): Promise<ImageRequest>
-  adminListImageRequests?(): Promise<{ items: ImageRequest[] }>
-  adminReviewImageRequest?(id: string, decision: 'approve' | 'reject', reason: string, idempotencyKey: string): Promise<ImageRequest>
-  adminProgressImageRequest?(id: string, state: 'building' | 'testing' | 'available' | 'failed', reason: string, versionId: string | null, idempotencyKey: string): Promise<ImageRequest>
-  adminListEnvironments?(): Promise<{ items: Environment[] }>
-  adminCreateEnvironment?(body: { environment_id: string; name: string; series: string; description?: string }, idempotencyKey: string): Promise<Environment>
-  adminCreateEnvironmentVersion?(environmentId: string, body: Record<string, unknown>, idempotencyKey: string): Promise<EnvironmentVersion>
-  adminPublishEnvironmentVersion?(environmentId: string, versionId: string, reason: string, idempotencyKey: string): Promise<EnvironmentVersion>
-  adminSetEnvironmentVersionStatus?(environmentId: string, versionId: string, status: 'deprecated' | 'revoked', reason: string, idempotencyKey: string): Promise<EnvironmentVersion>
   getMySSD?(): Promise<SSDSpace>
   getMySSDSyncSettings?(): Promise<SSDSyncSettings>
   updateMySSDSyncSettings?(body: SSDSyncSettingsInput, idempotencyKey: string): Promise<SSDSyncSettings>

@@ -4,7 +4,6 @@ import { ChevronLeft, RefreshCw } from 'lucide-react'
 import { Alert, ErrorState, Field, Modal, PageHeader, Skeleton } from '../components/ui'
 import { EnvironmentRequest } from '../components/EnvironmentRequest'
 import { useAsync } from '../hooks/useAsync'
-import { r15Client } from '../api/r15-adapter'
 import type { ImageRequest } from '../api/environments'
 import { ApiError } from '../api/client'
 import { copy } from '../i18n/zh'
@@ -26,7 +25,6 @@ export function ImageRequestPage() {
 
 function EnvironmentForm({ preset }: {preset:string}) {
   const { api, env, me } = usePortal()
-  const client = r15Client(api)
   const owner = me?.subject.coder_user_id
   const fixture = env.mode === 'fixture'
   const [purpose, setPurpose] = useState('')
@@ -43,8 +41,8 @@ function EnvironmentForm({ preset }: {preset:string}) {
   const [failure, setFailure] = useState<unknown>()
   const inFlight = useRef(false)
   const attempt = useRef<{body:string;key:string}>()
-  const requests = useAsync(() => fixture ? Promise.resolve({items:[]}) : client.listMyImageRequests(), [api,fixture,owner])
-  const catalog = useAsync(() => fixture ? Promise.resolve({items:[]}) : client.listEnvironments(), [api,fixture])
+  const requests = useAsync(async () => api.listMyImageRequests(), [api,owner], owner)
+  const catalog = useAsync(async () => api.listEnvironments(), [api])
   const bases = (catalog.data?.items ?? []).filter(item => item.versions.some(version => version.status === 'published'))
   const selected = choice ?? (preset || bases[0]?.environment_id)
   const option = bases.find(item => item.environment_id === selected)
@@ -78,7 +76,7 @@ function EnvironmentForm({ preset }: {preset:string}) {
       }
       const body = JSON.stringify(payload)
       if (body !== attempt.current?.body) attempt.current = { body, key:crypto.randomUUID() }
-      await client.createImageRequest(payload, attempt.current.key)
+      await api.createImageRequest(payload, attempt.current.key)
       attempt.current = undefined
       setPurpose('')
       setSoftware('')
@@ -101,7 +99,7 @@ function EnvironmentForm({ preset }: {preset:string}) {
     setBusy(true)
     setFailure(null)
     try {
-      const result = await client.cancelImageRequest(cancel.request_id,'申请人取消',crypto.randomUUID())
+      const result = await api.cancelImageRequest(cancel.request_id,'申请人取消',crypto.randomUUID())
       if (result.request_id !== cancel.request_id || result.status !== 'cancelled') throw new Error('未确认取消结果')
       setCancel(undefined)
       setNotice('已取消该需求')

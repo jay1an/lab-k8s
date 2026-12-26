@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CreationOption, Environment, EnvironmentVersion } from '../../api/environments'
 import { actionError, lookupVersionBinding, type VersionBinding } from '../../api/coderWorkspaces'
-import { r15Client } from '../../api/r15-adapter'
 import { ErrorState, Field, Modal } from '../../components/ui'
 import { usePortal } from '../../portal/PortalProvider'
 import { useGPUTypes } from '../../hooks/useGPUTypes'
@@ -55,7 +54,7 @@ export function NewEnvironment({items,close}: {items:Environment[];close:Finish}
   function submit() {
     if (blocked) return
     void change.save(async () => {
-      const result = await r15Client(api).adminCreateEnvironment({
+      const result = await api.adminCreateEnvironment({
         environment_id:id.trim(),name:name.trim(),series,description:description.trim() || undefined,
       },crypto.randomUUID())
       return result.environment_id===id.trim()
@@ -149,7 +148,7 @@ export function RegisterVersion({env,close}: {env:Environment;close:Finish}) {
     }
     const fields=Object.fromEntries(Object.entries(values).map(([key,value])=>[key,value.trim()]).filter(([,value])=>value))
     void change.save(async () => {
-      const v = await r15Client(api).adminCreateVersion(env.environment_id, {
+      const v = await api.adminCreateEnvironmentVersion(env.environment_id, {
         ...fields, coder_template_id:template.templateId, coder_template_version_id:template.versionId, creation_options:[mapping],
       },crypto.randomUUID())
       return v.environment_id===env.environment_id && v.version_label===label && v.status==='draft'

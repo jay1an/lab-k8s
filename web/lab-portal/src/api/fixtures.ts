@@ -3,6 +3,7 @@
 // preview banner. The live adapter never falls back to this data.
 import { requestUse } from '../lib/applications'
 import { ApiError } from './client'
+import { previewEnvironments } from './previewEnvironments'
 import type { PortalApi } from './client'
 import type {
   AccessRequest,
@@ -503,6 +504,7 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
 
   return {
     mode: 'fixture',
+    ...previewEnvironments,
 
     async getMeta(): Promise<Meta> {
       await sleep(80)

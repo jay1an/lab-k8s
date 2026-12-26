@@ -36,7 +36,13 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 某次训练的进度和结果 | [进度](src/portal/TrainingProgress.tsx) · [结果](src/components/TrainingOutput.tsx) · [可选提醒](src/components/TaskAlerts.tsx) |
 | 个人盘与网盘 | [个人磁盘](src/pages/StoragePage.tsx) · [访问范围](src/portal/StorageAccess.tsx) · [各页共用的目录规则](src/lib/storageAccess.ts) · [键盘和手机导航验收](../../scripts/review/local/browser/navigation.cjs) · [网盘地址](src/lib/cloudDrive.ts) · [选择来源与回填](src/lib/trainingPicker.ts) · [实机验收](../../scripts/review/r76/browser.cjs) |
 
-共用的 API 错误处理在 [client.ts](src/api/client.ts)。接口变更要核对服务端、[契约](../../contracts/)和函数调用处。生成的类型定义跟随契约生成，不能代替运行时数据检查。
+## 修改请求和演示页面
+
+[门户接口](src/api/client.ts)通过[统一的请求处理](src/api/transport.ts)发送。普通请求最多等 45 秒，镜像分块给 5 分钟，均涵盖正文读取。写入自动带本次会话的校验信息。服务返回对象才交给页面继续判断，响应中的任务编号、所属用户和操作状态仍需在业务层核对。[Coder 工作区操作](src/api/coderSession.ts)按上游协议单独处理无正文的成功响应。
+
+- 写入回执丢失时先查状态。不要自动再提交。以[个人盘备份](src/hooks/useHomeBackup.ts)为例，同一页面、同一账号、同一份任务记录上由用户重试时沿用请求号。
+- 修改接口时一起核对服务端、[契约](../../contracts/)和调用页面。生成的类型无法在运行时确认响应。新环境接口在[环境类型](src/api/environments.ts)、正式客户端和[演示实现](src/api/previewEnvironments.ts)中一起维护。演示页面不能回退到真实网络。
+- [请求异常测试](src/tests/portal-transport.test.ts)检查断流、超时和取消。[环境申请测试](src/tests/image-request-flow.test.tsx)保留真实请求代码，用本地响应验证表单、会话和请求次数。
 
 ## 修改交互时的约定
 

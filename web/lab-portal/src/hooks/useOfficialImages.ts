@@ -1,5 +1,4 @@
 import type { EnvironmentVersion, WorkspaceImage } from '../api/environments'
-import { r15Client } from '../api/r15-adapter'
 import { usePortal } from '../portal/PortalProvider'
 import { dedupeWorkspaceImages } from '../lib/workspace_catalog'
 import { useAsync } from './useAsync'
@@ -25,7 +24,7 @@ export function useOfficialImages() {
   const { api, me } = usePortal()
   const owner=me?.subject.coder_user_id
   return useAsync(async () => {
-    const result = await r15Client(api).listWorkspaceImages()
+    const result = await api.listWorkspaceImages?.() ?? null
     if (!result) return null
     return dedupeWorkspaceImages(result.items).filter(image => image.kind !== 'personal')
   }, [api, owner], owner)

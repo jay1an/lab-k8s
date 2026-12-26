@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, ChevronRight, CodeXml, Gpu, NotebookPen, Plus, RefreshCw, Terminal } from 'lucide-react'
 import { EnvironmentRequest } from '../components/EnvironmentRequest'
 import { useAsync } from '../hooks/useAsync'
-import { r15Client } from '../api/r15-adapter'
 import { ApiError } from '../api/client'
 import type { Environment, WorkspaceImage } from '../api/environments'
 import { Alert, EmptyState, ErrorState, PageHeader, Skeleton } from '../components/ui'
@@ -40,17 +39,15 @@ function EnvironmentRow({ image, records }: { image: WorkspaceImage; records: En
 }
 
 export function EnvironmentsPage() {
-  const { api, env, me } = usePortal()
+  const { api, me } = usePortal()
   const training = useTrainingAccess()
   const catalog = useOfficialImages()
-  const records = useAsync(() => env.mode === 'fixture'
-    ? Promise.resolve({ items: [] as Environment[] }) : r15Client(api).listEnvironments(), [api, env.mode])
+  const records = useAsync(async () => api.listEnvironments(), [api])
   const owner = me?.subject.coder_user_id
   const requests = useAsync(async () => {
-    if (env.mode === 'fixture' || !api.listMyImageRequests) return []
     const page = await api.listMyImageRequests()
     return page.items.filter(row => !row.requester_id || row.requester_id === owner)
-  }, [api, env.mode, owner], owner)
+  }, [api, owner], owner)
   const unsupported = catalog.error instanceof ApiError && [404,501].includes(catalog.error.status)
   const legacy = unsupported || (!catalog.error && !catalog.loading && catalog.data == null)
   const items = catalog.error ? [] : catalog.data ?? []

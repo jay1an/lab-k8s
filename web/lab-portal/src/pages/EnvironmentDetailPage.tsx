@@ -3,7 +3,6 @@ import { ArrowLeft } from 'lucide-react'
 import { EmptyState, ErrorState, PageHeader, Pill, Skeleton } from '../components/ui'
 import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
-import { r15Client } from '../api/r15-adapter'
 import { copy } from '../i18n/zh'
 import { formatDateTime } from '../lib/format'
 import { currentBuild, tools, useOfficialImages } from '../hooks/useOfficialImages'
@@ -13,10 +12,9 @@ const statuses = { draft:'草稿', testing:'测试中', published:'已发布', d
 
 export function EnvironmentDetailPage() {
   const { environmentId } = useParams<{ environmentId: string }>()
-  const { api, env } = usePortal()
+  const { api } = usePortal()
   const catalog = useOfficialImages()
-  const state = useAsync(() => env.mode === 'fixture' ? Promise.resolve(null)
-    : r15Client(api).getEnvironment(environmentId ?? ''), [api, env.mode, environmentId], environmentId)
+  const state = useAsync(async () => api.getEnvironment(environmentId ?? ''), [api, environmentId], environmentId)
   const versions = [...(state.data?.versions ?? [])].sort((a,b) =>
     (b.published_at ?? b.created_at ?? '').localeCompare(a.published_at ?? a.created_at ?? ''))
   return <div className="desk environments">
