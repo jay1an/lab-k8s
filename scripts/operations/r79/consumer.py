@@ -138,12 +138,42 @@ def tick(checksum):
         raise
 
 
+def approved_package(action, current, k):
+    """Never derive a rollback package from the contents of the releases directory."""
+    from r71.versions import R79_INVENTORY, R79_OPERATOR, STATES, STUDENT_OPERATOR
+
+    previous = (R79_OPERATOR, R79_INVENTORY)
+    if action == 'restore':
+        from r71.service_compatibility import check_move
+
+        require(
+            current and (current[0] == STUDENT_OPERATOR or current == previous), 'unknown current consumer'
+        )
+        check_move(k, STATES['r87'], STATES['r87-runtime'])
+        return previous
+    if action in ('prepare', 'install'):
+        require(
+            not current or current == previous or current[0] == STUDENT_OPERATOR,
+            'check current student consumer before upgrade',
+        )
+        digest = package.prepare(STUDENT_OPERATOR)
+        require(
+            not current or current[0] != STUDENT_OPERATOR or current[1] == digest,
+            'same revision with different inventory',
+        )
+        return STUDENT_OPERATOR, digest
+    require(
+        action == 'verify' and current and current[0] == STUDENT_OPERATOR,
+        'install approved queue release first',
+    )
+    return current
+
+
 def release_action(action):
     require(ROOT == CONTROL, 'manage releases from control-01')
     from student_control import context
 
     context()
-    from r71.versions import STUDENT_OPERATOR
     from student_access import require_acceptance
     from release_bundle import k
 
@@ -154,30 +184,26 @@ def release_action(action):
         print('PASS disabled only student services consumer')
         return
     require_acceptance(k, STATE)
-    if action in ('prepare', 'install'):
-        digest = package.prepare(STUDENT_OPERATOR)
-    else:
-        require(current and current[0] == STUDENT_OPERATOR, 'install approved queue release first')
-        digest = current[1]
-    # During an upgrade, the running release may have a different asset layout.
-    # Verify its pinned bytes, then let that release validate its own assets.
-    package.validate_inventory(package.mount(STUDENT_OPERATOR), digest)
-    execute(STUDENT_OPERATOR, '--check')
-    expected = (STUDENT_OPERATOR, digest)
-    if action == 'install':
+    expected = approved_package(action, current, k)
+    revision, digest = expected
+    # An older package has its own asset layout. Verify the inventory
+    # before asking the frozen release to validate its dependencies.
+    package.validate_inventory(package.mount(revision), digest)
+    execute(revision, '--check')
+    if action in ('install', 'restore'):
         require(
             subprocess.call(['/usr/bin/systemctl', 'is-active', '--quiet', 'cron']) == 0, 'cron unavailable'
         )
         write_cron(original, update(original, expected))
     elif action == 'verify':
         require(installed(read_cron()) == expected, 'consumer changed')
-        print('PASS consumer heartbeat', status(STUDENT_OPERATOR))
-    print('PASS student consumer', action, STUDENT_OPERATOR[:12])
+        print('PASS consumer heartbeat', status(revision))
+    print('PASS student consumer', action, revision[:12])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare', 'install', 'verify', 'disable', 'tick'])
+    parser.add_argument('action', choices=['prepare', 'install', 'verify', 'restore', 'disable', 'tick'])
     parser.add_argument('checksum', nargs='?')
     args = parser.parse_args()
     require(bool(args.checksum) == (args.action == 'tick'), 'invalid argument')

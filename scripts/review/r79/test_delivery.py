@@ -26,6 +26,25 @@ class QueueDelivery(unittest.TestCase):
         self.assertEqual(consumer.update(two, None), base + after)
         self.assertFalse(consumer.update(b'', None))
 
+    def test_rollback_only_to_approved_bytes_and_empty_features(self):
+        from r71 import versions
+
+        previous = (versions.R79_OPERATOR, versions.R79_INVENTORY)
+        with (
+            patch.object(versions, 'STUDENT_OPERATOR', self.a[0]),
+            patch('r71.service_compatibility.check_move') as guard,
+        ):
+            self.assertEqual(consumer.approved_package('restore', self.a, None), previous)
+            guard.assert_called_once()
+            with self.assertRaisesRegex(RuntimeError, 'unknown'):
+                consumer.approved_package('restore', self.b, None)
+            guard.side_effect = RuntimeError('new permissions active')
+            with self.assertRaisesRegex(RuntimeError, 'permissions'):
+                consumer.approved_package('restore', self.a, None)
+            with patch.object(package, 'prepare', return_value=self.b[1]):
+                with self.assertRaisesRegex(RuntimeError, 'different inventory'):
+                    consumer.approved_package('install', self.a, None)
+
     def test_aborts_on_duplicate_or_changed_entry(self):
         entry = consumer.entry(*self.a)
         cases = (

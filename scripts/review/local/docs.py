@@ -51,7 +51,7 @@ def main():
     report = reports[0].read_text()
     for expected in (pins['portal']['release'], pins['catalog'], pins['policy']['digest'][:12],
                      pins['runtime']['digest'][:12], pins['personal_dav']['digest'][:12],
-                     pins['student_operator']['commit'][:12],
+                     pins['student_operator']['commit'][:12], pins['projects_dav']['digest'][:12],
                      *pins['templates'].values(),
                      pins['gpu_telemetry']['collector'][:12], pins['gpu_telemetry']['reader'][:12],
                      *(revision[:8] for revision in pins['cloud_apps'].values())):

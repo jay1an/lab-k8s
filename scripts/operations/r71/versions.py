@@ -18,6 +18,7 @@ R79_TEMPLATES = {
 }
 R79_CATALOG = 'workspace-images-225acd3b3aed'
 R79_OPERATOR = '59e4d5024315e591e71c669bedb04079027be348'
+R79_INVENTORY = '90fb63490e82bd0b1124386126cbb469c7b066ca790a6caf0fc29510c178cb12'
 STUDENT_OPERATOR = R79_OPERATOR
 TEMPLATES = R79_TEMPLATES
 CATALOG = R79_CATALOG
@@ -34,6 +35,7 @@ CLOUD_PAPERS = 'c30a37a2769ee1b35507926e0a6c49aeff08e86e'
 R87_SOURCE = 'a4c2235a647b668659f227e7770b1d5b63ec7341'
 CLOUD_BASE = '4bc52c187ade75078dd8a7a4aac41547939bba27'
 CLOUD_TARGET = R87_SOURCE
+CLOUD_APPS = dict.fromkeys(('portal_link', 'lab_papers', 'lab_exchange_dav'), CLOUD_TARGET)
 PORTAL_SERIES = 'r79'
 PORTAL_REVISION = '01a2b4e37de6a049485648706849e990d37de3df'
 PORTAL_DIGEST = 'manifest:86d4c604cebe5475b9377457300dc4a9befe00a56f87f8e10e37a9c39f198a87'
@@ -208,7 +210,7 @@ STATES = {
     'r87': State(R87_CONTROLLER, R87_API, True, True, True, web=True),
     'r87-web-off': State(R87_CONTROLLER, R87_API, True, True, True),
 }
-CURRENT = STATES['accounts']
+CURRENT = STATES['r87']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.

@@ -9,8 +9,9 @@ from . import check
 MANIFEST = Path(__file__).resolve().parents[3] / 'services/lab-runtime/internal/davrelease/release.json'
 
 
-def release():
-    spec = json.loads(MANIFEST.read_bytes())
+def release(*, projects_only=False):
+    manifest = MANIFEST.with_name('projects.json') if projects_only else MANIFEST
+    spec = json.loads(manifest.read_bytes())
     return {key: spec[key] for key in ('source', 'digest')}
 
 
@@ -86,5 +87,5 @@ def personal(kube):
         r'.metadata.annotations.lab\.example/exchange-phase', r'.metadata.annotations.lab\.example/managed-cloud',
         r'.metadata.annotations.lab\.example/project-view-id',
     ], '-l', 'lab.example/managed-by=lab-runtime')
-    pinned = json.loads(MANIFEST.with_name('projects.json').read_bytes())
+    pinned = release(projects_only=True)
     yield from observations(claims, rows, release()['digest'], modes, pinned['digest'])

@@ -14,7 +14,7 @@ from lab_health.local import local
 from lab_health.report import output
 from lab_health.personal import release as personal_release
 from r72 import hardware
-from r71.versions import CURRENT, CATALOG, CLOUD_EXCHANGE, CLOUD_PAPERS, CLOUD_PICKER, STUDENT_OPERATOR, TEMPLATES
+from r71.versions import CURRENT, CATALOG, CLOUD_APPS, STUDENT_OPERATOR, TEMPLATES
 
 
 def versions():
@@ -24,10 +24,11 @@ def versions():
         'runtime': asdict(CURRENT.controller),
         'student_operator': {'commit': STUDENT_OPERATOR},
         'personal_dav': personal_release(),
+        'projects_dav': personal_release(projects_only=True),
         'gpu_telemetry': {'source': hardware.REVISION, 'collector': hardware.SENSOR, 'reader': hardware.READER},
         'catalog': CATALOG,
         'templates': TEMPLATES,
-        'cloud_apps': {'portal_link': CLOUD_PICKER, 'lab_papers': CLOUD_PAPERS, 'lab_exchange_dav': CLOUD_EXCHANGE},
+        'cloud_apps': CLOUD_APPS.copy(),
     }
 
 
