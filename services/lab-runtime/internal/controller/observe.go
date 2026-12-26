@@ -12,6 +12,11 @@ import (
 	"lab.example.org/lab-runtime/internal/policy"
 )
 
+type workspaceTarget struct {
+	owner    policy.User
+	instance identity
+}
+
 // An observationScan is local to one reconcile. Only next survives in the
 // state store. The same timestamp and ID apply to every observation and
 // release from a complete scan, including reports split across batches.
@@ -22,13 +27,13 @@ type observationScan struct {
 	id         string
 	users      []policy.User
 	namespaces map[string]policy.User
-	ownerOf    map[string]policy.User
+	targets    map[string]workspaceTarget
 
-	live     map[string]bool
-	blocked  map[string]bool
-	terminal []policy.Observation
-	reports  []policy.Observation
-	skipped  int
+	live    map[string]bool
+	blocked map[string]bool
+	failed  map[string][]policy.Observation
+	reports []policy.Observation
+	skipped int
 }
 
 func (c *Controller) newObservationScan(state policy.DesiredState, next *State) *observationScan {
@@ -38,9 +43,10 @@ func (c *Controller) newObservationScan(state policy.DesiredState, next *State) 
 		now:        c.now(),
 		id:         id.New(),
 		namespaces: map[string]policy.User{},
-		ownerOf:    map[string]policy.User{},
+		targets:    map[string]workspaceTarget{},
 		blocked:    map[string]bool{},
 		live:       map[string]bool{},
+		failed:     map[string][]policy.Observation{},
 	}
 	for _, user := range state.Users {
 		if !c.managesUser(user) {
@@ -49,7 +55,7 @@ func (c *Controller) newObservationScan(state policy.DesiredState, next *State) 
 		s.users = append(s.users, user)
 		s.namespaces[user.Namespace] = user
 		for _, ws := range user.Workspaces {
-			s.ownerOf[ws.ID] = user
+			s.targets[ws.ID] = workspaceTarget{owner: user, instance: identity{BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision}}
 		}
 	}
 	return s
@@ -66,8 +72,7 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 	}
 
 	scan.collectPods(inventory.pods)
-	scan.observeAbsent(ctx, inventory)
-	ready := scan.allowTerminalReports(inventory)
+	ready := scan.observeAbsent(ctx, inventory)
 	if err := scan.report(ctx); err != nil {
 		return err
 	}
@@ -85,8 +90,9 @@ func (s *observationScan) recoverIdentities(ctx context.Context) {
 	for _, user := range s.users {
 		for _, ws := range user.Workspaces {
 			prev := s.next.Observed[ws.ID]
-			if prev.UID == "" && len(prev.Objects) == 0 {
-				continue
+			if !sameGeneration(prev, ws) {
+				prev = Observed{}
+				delete(s.next.Observed, ws.ID)
 			}
 			if ws.BuildID == "" || ws.ReservationID == "" || ws.SpecRevision < 1 {
 				s.blocked[ws.ID] = true
@@ -101,13 +107,23 @@ func (s *observationScan) recoverIdentities(ctx context.Context) {
 				s.blocked[ws.ID] = true
 				continue
 			}
+			if len(active.Pods) == 0 {
+				continue
+			}
 			if prev.Objects == nil {
 				prev.Objects = map[string]ObservedObject{}
 			}
 			for _, pod := range active.Pods {
-				if pod.Name == "" || pod.UID == "" {
+				if pod.Name == "" || pod.UID == "" || (pod.State != "running" && pod.State != "pending" && pod.State != "unknown") {
 					s.blocked[ws.ID] = true
 					break
+				}
+				// Even a completely lost local cache is recoverable. Never
+				// classify an instance known to Policy as never created.
+				if prev.UID == "" || prev.Name == "" {
+					prev.UID, prev.Name = pod.UID, pod.Name
+					prev.BuildID, prev.ReservationID, prev.SpecRevision = ws.BuildID, ws.ReservationID, ws.SpecRevision
+					prev.NeverCreated, prev.NeverCreatedReleased = 0, false
 				}
 				prev.Objects[pod.UID] = ObservedObject{UID: pod.UID, Name: pod.Name,
 					BuildID: ws.BuildID, ReservationID: ws.ReservationID, SpecRevision: ws.SpecRevision,
@@ -116,24 +132,6 @@ func (s *observationScan) recoverIdentities(ctx context.Context) {
 			s.next.Observed[ws.ID] = prev
 		}
 	}
-}
-
-// A failed Pod or a missing Pod can lead Policy to expire a reservation.
-// Filter those reports only after checking all objects in this scan.
-func (s *observationScan) allowTerminalReports(inventory *workloadInventory) map[string]bool {
-	ready := map[string]bool{}
-	for _, user := range s.users {
-		for _, ws := range user.Workspaces {
-			ready[ws.ID] = !s.blocked[ws.ID] && !s.live[ws.ID] &&
-				!inventory.canCreatePod[ws.ID] && inventory.unknown[user.Namespace] == 0
-		}
-	}
-	for _, row := range s.terminal {
-		if ready[row.WorkspaceID] {
-			s.reports = append(s.reports, row)
-		}
-	}
-	return ready
 }
 
 func (s *observationScan) report(ctx context.Context) error {

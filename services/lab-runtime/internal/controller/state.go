@@ -34,7 +34,6 @@ type ObservedObject struct {
 	ReservationID string    `json:"reservation_id,omitempty"`
 	SpecRevision  int64     `json:"spec_revision,omitempty"`
 	LastSeen      time.Time `json:"last_seen,omitempty"`
-	Misses        int       `json:"misses,omitempty"`
 }
 
 // Observed tracks the primary Pod and any earlier Pods in this generation.
@@ -46,8 +45,6 @@ type Observed struct {
 	SpecRevision  int64     `json:"spec_revision,omitempty"`
 	LastSeen      time.Time `json:"last_seen,omitempty"`
 	Misses        int       `json:"misses,omitempty"`
-	// Failed marks terminal failed Pods: Policy expiry, not a direct release.
-	Failed bool `json:"failed,omitempty"`
 	// NeverCreated counts consecutive complete scans in which no pod, controller
 	// or job existed for this workspace instance.
 	NeverCreated         int  `json:"never_created,omitempty"`

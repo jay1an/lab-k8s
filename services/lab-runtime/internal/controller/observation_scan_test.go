@@ -41,8 +41,8 @@ func TestIncompleteInventoryNeverCountsAsMissing(t *testing.T) {
 			api.mu.Lock()
 			defer api.mu.Unlock()
 			if len(api.releases) != 0 || len(api.neverCreatedCalls) != 0 || next.Observed[testWS].Misses != 1 ||
-				len(api.observations) != 1 || api.observations[0].State != "missing" {
-				t.Fatal("expected one missing observation and no release")
+				len(api.observations) != 0 {
+				t.Fatal("the first full miss should remain local until the next complete scan")
 			}
 		})
 	}

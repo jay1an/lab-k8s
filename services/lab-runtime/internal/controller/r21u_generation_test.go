@@ -85,6 +85,9 @@ func TestRejectedObservationErrorNamesBoundedReason(t *testing.T) {
 		"workspace_id": "99999999-9999-4999-8999-999999999999",
 		"reason":       "reservation is RELEASED",
 	}}}
+	// It was current when Runtime took the snapshot. Policy determined
+	// that the reservation had ended by the time it received the batch.
+	policyAPI.state.Users[0].Workspaces[0].ID = "99999999-9999-4999-8999-999999999999"
 	ctrl := newController(t, kubeAPI, policyAPI)
 	_, err := ctrl.Reconcile(context.Background())
 	if err == nil {
@@ -123,6 +126,7 @@ func TestTerminalWorkspaceNotInDesiredDoesNotReportOldMissing(t *testing.T) {
 	kubeAPI := &fakeKube{applies: map[string]map[string]any{}}
 	desired := state(false)
 	desired.Users[0].Workspaces = nil
+	kubeAPI.pods = []map[string]any{podFor(testUID, "stale-pod")}
 	policyAPI := &fakePolicy{state: desired}
 	ctrl := newController(t, kubeAPI, policyAPI)
 	_ = ctrl.Store.(*MemoryStore).Save(context.Background(), State{Observed: map[string]Observed{
@@ -134,8 +138,11 @@ func TestTerminalWorkspaceNotInDesiredDoesNotReportOldMissing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if ctrl.Stats().SkippedPods == 0 {
+		t.Fatal("stale Pod should be counted for diagnostics")
+	}
 	for _, obs := range policyAPI.observations {
-		if obs.UID == "historical-uid" {
+		if obs.UID == "historical-uid" || obs.UID == testUID {
 			t.Fatalf("a terminal workspace absent from desired was reported missing: %+v", obs)
 		}
 	}
@@ -171,5 +178,10 @@ func TestOldObjectBlocksNewGenerationRelease(t *testing.T) {
 	if len(policyAPI.neverCreatedCalls) != 0 || len(policyAPI.releaseBodies) != 0 {
 		t.Fatalf("existing old object must block release: %+v %+v",
 			policyAPI.neverCreatedCalls, policyAPI.releaseBodies)
+	}
+	policyAPI.mu.Lock()
+	defer policyAPI.mu.Unlock()
+	if len(policyAPI.observations) != 0 {
+		t.Fatal("stale generation must not invalidate other members' reports")
 	}
 }

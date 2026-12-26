@@ -62,6 +62,14 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 - 只读训练输入可来自个人盘或已授权的交换盘。项目内输入保留原相对位置，另提供 `/input`。不要复制整个数据目录或向训练容器公开其他人的卷。
 - 暂停新开通仍需继续管理已经接收的学生。退到不能识别新登记记录或备份分组的版本前，先执行[发布检查](../../scripts/operations/README.md)。
 
+## 工作区停止后何时退回额度
+
+1. [读取实例](internal/controller/observe.go)从 Policy 和本地记录取回同一次启动的对象编号。老一轮启动的对象仍在时，暂停判断这个工作区。无需人工重放或补写实例编号。
+2. [清点工作负载](internal/controller/instances.go)核对命名空间、当前启动编号、预留编号和规格版本。同名替换认新编号。还有运行实例、可能重建实例的控制器或无法归属的工作负载时，缺失计数归零。
+3. [回收判断](internal/controller/release.go)默认连续两次完整清点通过才上报终止记录。Policy 的定时清理也会读取这些记录，所以不能只延迟释放请求。对从未创建的工作区另行确认。工作区已消失时，收齐上报回执后才按实例编号确认释放。已列出的失败实例由 Policy 在核对其他实例后处理。
+
+[测试](internal/controller/terminal_test.go)覆盖首次缺失、交替出现、查询失败、同名替换和本地状态丢失。真实服务启停另查[运维手册](../../docs/operations/RUNBOOK.md)。
+
 ## 本地验证
 
 从仓库根目录执行。Runtime 的 Go 版本见 [go.mod](go.mod)，联合检查使用满足 Policy 要求的 Go 工具链。

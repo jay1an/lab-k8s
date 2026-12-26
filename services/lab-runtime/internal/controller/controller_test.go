@@ -233,7 +233,7 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 					"rejected": f.observationReject, "drifts": []any{}})
 				return
 			}
-			accepted := 1
+			accepted := len(body.Observations)
 			if f.observationAccepted != nil {
 				accepted = *f.observationAccepted
 			}
@@ -556,6 +556,7 @@ func TestUnconfirmedReleaseKeepsEvidenceAndRetries(t *testing.T) {
 
 func TestObservationCarriesScanAndInstanceIdentity(t *testing.T) {
 	policyAPI := &fakePolicy{state: state(true)}
+	policyAPI.state.Users[0].Workspaces[0].SpecRevision = 4
 	kubeAPI := &fakeKube{
 		applies: map[string]map[string]any{},
 		pods: []map[string]any{{
@@ -577,6 +578,10 @@ func TestObservationCarriesScanAndInstanceIdentity(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 	policyAPI.mu.Lock()
+	if len(policyAPI.observations) != 1 {
+		policyAPI.mu.Unlock()
+		t.Fatalf("expected a current observation")
+	}
 	obs := policyAPI.observations[0]
 	policyAPI.mu.Unlock()
 	if obs.ScanID == "" || !obs.ListComplete {
@@ -625,6 +630,17 @@ func TestMissingObservationKeepsNameAndUID(t *testing.T) {
 	kubeAPI.mu.Unlock()
 	if _, err := ctrl.Reconcile(context.Background()); err != nil {
 		t.Fatalf("second reconcile: %v", err)
+	}
+	policyAPI.mu.Lock()
+	for _, obs := range policyAPI.observations {
+		if obs.State == "missing" {
+			policyAPI.mu.Unlock()
+			t.Fatalf("first absent scan published a terminal observation: %+v", obs)
+		}
+	}
+	policyAPI.mu.Unlock()
+	if _, err := ctrl.Reconcile(context.Background()); err != nil {
+		t.Fatalf("confirm absence: %v", err)
 	}
 	policyAPI.mu.Lock()
 	defer policyAPI.mu.Unlock()

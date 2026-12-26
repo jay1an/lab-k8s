@@ -7,35 +7,41 @@ import (
 	"lab.example.org/lab-runtime/internal/policy"
 )
 
-// A workspace without a live Pod follows one of two protocols. A never
-// created reservation has no object UID. An observed one needs an explicit
-// terminal report and a separate confirmation from Policy.
-func (s *observationScan) observeAbsent(ctx context.Context, inventory *workloadInventory) {
+// Both terminal reports and explicit release requests must wait for the
+// same consecutive complete, unobstructed scans. Policy can act on either.
+func (s *observationScan) observeAbsent(ctx context.Context, inventory *workloadInventory) map[string]bool {
+	ready := map[string]bool{}
 	for _, user := range s.users {
 		for _, ws := range user.Workspaces {
-			if s.live[ws.ID] || s.blocked[ws.ID] {
+			prev, present := s.next.Observed[ws.ID]
+			if s.live[ws.ID] || s.blocked[ws.ID] || inventory.canCreatePod[ws.ID] || inventory.unknown[user.Namespace] > 0 {
+				if present {
+					prev.Misses, prev.NeverCreated = 0, 0
+					s.next.Observed[ws.ID] = prev
+				}
 				continue
 			}
-			prev := s.next.Observed[ws.ID]
-			if prev.UID != "" && prev.Name != "" && !sameGeneration(prev, ws) {
-				// Do not borrow evidence from a different build.
+			if !sameGeneration(prev, ws) {
 				prev = Observed{}
 			}
 			if prev.UID == "" || prev.Name == "" {
-				s.observeNeverCreated(ctx, inventory, user, ws, prev)
+				if !inventory.hasPod[ws.ID] {
+					s.observeNeverCreated(ctx, user, ws, prev)
+				}
 				continue
 			}
-			if prev.Failed && inventory.hasPod[ws.ID] {
-				// The failed Pod is still listed. Its report is already pending.
-				s.next.Observed[ws.ID] = prev
-				continue
-			}
-			s.missingSiblings(ws.ID, user, prev, nil)
 			prev.Misses++
 			s.next.Observed[ws.ID] = prev
-			s.missing(ws.ID, user, prev.primaryPod())
+			if prev.Misses < s.controller.missThreshold() {
+				continue
+			}
+			s.reportTerminal(ws.ID, user, prev)
+			// A listed failed Pod is handled by Policy's terminal sweep.
+			// Explicit releases additionally need a missing primary UID.
+			ready[ws.ID] = len(s.failed[ws.ID]) == 0
 		}
 	}
+	return ready
 }
 
 func (c *Controller) missThreshold() int {
@@ -45,15 +51,7 @@ func (c *Controller) missThreshold() int {
 	return 2
 }
 
-func (s *observationScan) observeNeverCreated(ctx context.Context, inventory *workloadInventory,
-	user policy.User, ws policy.WorkspaceProjection, prev Observed) {
-	if inventory.unknown[user.Namespace] > 0 || inventory.hasPod[ws.ID] || inventory.canCreatePod[ws.ID] {
-		delete(s.next.Observed, ws.ID)
-		return
-	}
-	if !sameGeneration(prev, ws) {
-		prev = Observed{}
-	}
+func (s *observationScan) observeNeverCreated(ctx context.Context, user policy.User, ws policy.WorkspaceProjection, prev Observed) {
 	if prev.NeverCreatedReleased {
 		return
 	}
@@ -91,21 +89,11 @@ func (s *observationScan) observeNeverCreated(ctx context.Context, inventory *wo
 // keep their UIDs and can be retried in a later complete scan.
 func (s *observationScan) releaseConfirmed(ctx context.Context, ready map[string]bool) error {
 	c := s.controller
-	threshold := c.missThreshold()
 	for wsID, seen := range s.next.Observed {
-		if seen.Misses < threshold || seen.UID == "" || seen.Failed {
-			continue
-		}
-		user, ok := s.ownerOf[wsID]
-		if !ok {
-			continue
-		}
-		// A vanished Pod is not enough while its controller/job or any
-		// unattributable object in the namespace still holds the workload.
-		// Those objects can recreate an instance or retain the reservation.
 		if !ready[wsID] {
 			continue
 		}
+		user := s.targets[wsID].owner
 		released, err := c.Policy.ReleaseWorkspace(ctx, policy.ReleasedRequest{
 			WorkspaceID: wsID, CoderUserID: user.UserID, Namespace: user.Namespace,
 			BuildID: seen.BuildID, ReservationID: seen.ReservationID, SpecRevision: seen.SpecRevision,

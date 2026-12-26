@@ -8,7 +8,6 @@ import (
 // Collect all active UIDs first. A rolling replacement may show two Pods
 // for the same reservation, and either Pod may appear first in a LIST.
 func (s *observationScan) collectPods(pods []map[string]any) {
-	livePods := map[string]bool{}
 	s.reports = make([]policy.Observation, 0, len(pods))
 	for _, pod := range pods {
 		meta := nestedMap(pod, "metadata")
@@ -25,7 +24,10 @@ func (s *observationScan) collectPods(pods []map[string]any) {
 		identity, ok := identityFromLabels(labels)
 		uid, _ := meta["uid"].(string)
 		podName, _ := meta["name"].(string)
-		if !ok || uid == "" || podName == "" {
+		// A terminating previous generation blocks an absence decision
+		// without poisoning the report batch for unrelated workspaces.
+		target, wanted := s.targets[workspaceID]
+		if !ok || uid == "" || podName == "" || !wanted || target.owner.Namespace != namespace || target.instance != identity {
 			s.skipped++
 			s.blocked[workspaceID] = true
 			continue
@@ -48,21 +50,14 @@ func (s *observationScan) collectPods(pods []map[string]any) {
 		}
 
 		if stateName == "failed" {
-			s.terminal = append(s.terminal, observation)
+			s.failed[workspaceID] = append(s.failed[workspaceID], observation)
 		} else {
+			// A succeeded Pod can still be listed. Keep its UID until an
+			// actual absence, including if it finished before our first scan.
 			s.reports = append(s.reports, observation)
-			if stateName == "succeeded" {
-				continue
-			}
 			s.live[workspaceID] = true
-			livePods[uid] = true
 		}
 		s.rememberPod(observation)
-	}
-	for wsID, prev := range s.next.Observed {
-		if s.live[wsID] && !s.blocked[wsID] {
-			s.missingSiblings(wsID, s.ownerOf[wsID], prev, livePods)
-		}
 	}
 }
 
@@ -75,19 +70,20 @@ func (s *observationScan) rememberPod(pod policy.Observation) {
 	if prev.Objects == nil {
 		prev.Objects = map[string]ObservedObject{}
 	}
-	if pod.State == "failed" {
-		// A failed Pod is terminal only after the whole workspace is clear.
-		prev.Failed = true
-	} else {
-		prev.Misses = 0
-		// A legacy record may have only a primary UID. Keep the old Pod
-		// known when a new live Pod replaces it.
-		if prev.UID != "" && prev.UID != pod.UID {
-			if _, exists := prev.Objects[prev.UID]; !exists {
-				prev.Objects[prev.UID] = prev.primaryPod()
-			}
+	// Upgrade a cache that only held a primary UID.
+	if prev.UID != "" && prev.UID != pod.UID {
+		if _, exists := prev.Objects[prev.UID]; !exists {
+			prev.Objects[prev.UID] = prev.primaryPod()
 		}
 	}
+	// Policy has one row per Pod name. A replacement with the same
+	// name supersedes the old UID, including in recovered state.
+	for uid, previous := range prev.Objects {
+		if previous.Name == pod.Name && uid != pod.UID {
+			delete(prev.Objects, uid)
+		}
+	}
+	prev.NeverCreated, prev.NeverCreatedReleased = 0, false
 	prev.UID, prev.Name = pod.UID, pod.Name
 	prev.BuildID, prev.ReservationID, prev.SpecRevision = pod.BuildID, pod.ReservationID, pod.SpecRevision
 	prev.LastSeen = s.now
@@ -100,21 +96,30 @@ func (prev Observed) primaryPod() ObservedObject {
 		SpecRevision: prev.SpecRevision, LastSeen: prev.LastSeen}
 }
 
-// A disappeared sibling must eventually be retired by UID. The primary
-// Pod has separate workspace-level miss counts and release handling.
-func (s *observationScan) missingSiblings(wsID string, user policy.User, prev Observed, livePods map[string]bool) {
-	for uid, object := range prev.Objects {
-		if uid == prev.UID || livePods[uid] {
+// Policy may reclaim on terminal reports even if the separate release
+// request never arrives. Only publish after the complete-scan threshold.
+// Keep the primary last, so an interrupted batch cannot hide a live sibling.
+func (s *observationScan) reportTerminal(wsID string, user policy.User, prev Observed) {
+	failed := s.failed[wsID]
+	reported := make(map[string]bool, len(prev.Objects))
+	for _, row := range failed {
+		s.reports = append(s.reports, row)
+		reported[row.Name] = true
+	}
+	for _, object := range prev.Objects {
+		if object.Name == prev.Name || reported[object.Name] {
 			continue
 		}
-		object.Misses++
-		prev.Objects[uid] = object
 		s.missing(wsID, user, object)
+		reported[object.Name] = true
+	}
+	if !reported[prev.Name] {
+		s.missing(wsID, user, prev.primaryPod())
 	}
 }
 
 func (s *observationScan) missing(wsID string, user policy.User, object ObservedObject) {
-	s.terminal = append(s.terminal, policy.Observation{
+	s.reports = append(s.reports, policy.Observation{
 		WorkspaceID: wsID, CoderUserID: user.UserID, Namespace: user.Namespace,
 		BuildID: object.BuildID, ReservationID: object.ReservationID, SpecRevision: object.SpecRevision,
 		Kind: "pod", Name: object.Name, UID: object.UID, State: "missing",
