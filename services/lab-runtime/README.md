@@ -8,13 +8,15 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 
 | 场景 | 对应的代码 |
 | --- | --- |
-| 接收期望状态 | [内部协议](internal/policy/contract.go)与[工作区资源解析](internal/policy/workspace.go)。保留旧资源字段和嵌套 `spec` 的兼容性 |
+| 接收期望状态 | [内部协议](internal/policy/contract.go) · [响应大小和解析](internal/policy/client.go) · [快照校验](internal/policy/validation.go) · [工作区资源解析](internal/policy/workspace.go)。保留旧资源字段和嵌套 `spec` 的兼容性 |
 | 确定哪个账号受管 | 在 `controller.go` 检查显式范围。既有试点与新生范围分别判断。新生开通只扩展基础管理范围 |
 | 更新命名空间和配额 | [生成对象](internal/controller/projection.go) · [保留首次时间](internal/controller/namespace.go) · [目标资源](internal/desired/) |
 | 个人盘创建与初始化 | [领取任务](internal/controller/home_task.go) → [初始化 Pod](internal/controller/home_init.go) → [核对结果](internal/controller/home_init_observation.go) |
 | 备份和实验文件 | [Longhorn 日备分组](internal/controller/home_recurring.go) · [备份回报](internal/homebackup/) · [交换卷](internal/exchangevolume/) · [DAV 服务](internal/controller/exchange_dav.go) · [回收](internal/offboard/) |
 | 网盘查看个人项目和结果 | [固定发布清单](internal/davrelease/) · [准入与卷归属](internal/admission/dav_home.go) · [旧副本回收](internal/admission/dav_history.go) · [逐人维护](../../scripts/operations/r76/README.md) |
 | 工作区创建 | [请求分流](internal/admission/handler.go) → [身份和实例](internal/admission/binding.go) → [工作区审查](internal/admission/workspace_review.go) → [判定](internal/decision/) |
+| 手动备份 | [领取和租约到期](internal/controller/home_backup.go) → [当前盘身份](internal/homebackup/binding.go) → [创建或复核原备份](internal/homebackup/manual.go) |
+| 停机后仍有预留 | [集群分页](internal/kube/list.go) · [完整资源清单](internal/controller/inventory.go) · [清单异常与恢复用例](internal/controller/observation_scan_test.go) |
 | 扩容后回执没有更新 | [日备识别](internal/homebackup/daily.go) · [新旧容量混合用例](internal/homebackup/expansion_test.go) · [只读重放](../../scripts/review/live_daily.py) |
 | 独立项目目录 | [项目卷准入](internal/admission/dav_projects.go) · [固定清单](internal/davrelease/projects.json) · [开通顺序](../../docs/operations/OPERATOR.md) |
 | 单机双卡 | [允许的型号与训练镜像](internal/training/hardware.go) · [训练硬件契约](../../contracts/training-hardware.md) · [PyTorch DDP 样例](../../services/lab-runtime/internal/training/examples/train_ddp.py) |

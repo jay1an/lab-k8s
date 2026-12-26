@@ -60,6 +60,37 @@ df -h / /data
 - 持续就绪失败时暂停发布。检查 01 空间、设备错误、控制面组件状态和最近备份，保留只读证据。恢复演练使用独立实例。不得用生产控制面试恢复。
 - 01 上三份旧离线构建包已迁至 `/data/lab-assets/offline-builds`。旧入口是链接。空间不足先按[工具索引](../../scripts/operations/README.md)核对真实位置，避免清空共享缓存与 `target/` 下的部署证据。
 
+## 网络管理组件内存告警和发布缓存
+
+在 01 从仓库根目录运行 `python3 -IB scripts/operations/labctl.py control`。分别看 Tigera 管理进程、Calico 组件状态和发布缓存。管理进程退出后，上一轮 Calico 状态仍可能全部为可用。检查最近退出原因、节点压力和[控制面采样](#api-偶发超时或集群短时卡顿)。上线时遇到连续重启，暂停增加新版本，先验证现有门户和工作区。
+
+巡检读取当前实例的内存上限和工作集，达到 90% 时提醒。采样时间早于这次进程启动、超过 90 秒或读不到指标时，不能凭这条数据判断当前占用。`control --sample 60` 区分 etcd 已分配空间和有效内容。释放缓存后需要等待正常压缩，文件大小不一定缩小，不要因此手动整理在线数据库。
+
+`tigera-operator` 由 Helm 的 `calico` 发布管理，当前采用 [Tigera 的 Helm 包](https://docs.tigera.io/calico/latest/getting-started/kubernetes/helm) `v3.33.0`。[内存配置](../../deploy/platform/calico/operator-resources.yaml)只用于维护已有安装。调度预留 384 MiB，容器上限 768 MiB。组件可能在不同节点运行，不占用显卡。
+
+再调整时先用 `helm get metadata calico -n tigera-operator` 核对版本。用原版本和 [Helm 升级预演](https://helm.sh/docs/helm/helm_upgrade/)的 `--reuse-values --dry-run=server --hide-secret` 配合上面的内存配置，在本机比对升级前后清单。预期只有管理进程的内存字段变化。查看线上容器状态、原有网络规则和节点服务。不要直接把这份增量配置用于新装网络或跨版本升级。回退先核对 `helm history` 中上一个健康修订以及内存余量，避免重新启用过低的上限。
+
+[发布预算](../../scripts/operations/release_inventory.py)统计 Policy、Runtime 的程序分片和门户历史版本。每个分片按 768 KiB，每份门户按 1 MiB 计算内容上界。160 MiB 起提示检查，新增版本预计超过 192 MiB 时暂停写入。此为实验室按现场内存压力选定的保护值，不能用来估计 etcd 实际占用或容器内存。现有回滚引用、只读检查及旧页面资源全部保留。
+
+### 移出可重建的历史程序
+
+[工具](../../scripts/operations/release_cache.py)只识别两个后端的不可变发布分片。每组必须与 01 的 `target/r58` 中一个本地程序逐字节一致、全部已满一天且没有工作负载引用。即使副本数为 0 的 ReplicaSet 也会保护对应版本。预演不落盘、不清退。
+
+```bash
+python3 -IBu scripts/operations/release_cache.py --prune lab-policy
+python3 -IBu scripts/operations/release_cache.py --prune lab-runtime
+```
+
+需要清退时给对应命令追加 `--apply`。每组单独写入 `~/.local/state/lab-service-releases/`，重读并验证可恢复后，在发布锁内重新检查引用，按 UID 和资源版本移出集群。若中途失败，先看报错和本地归档。原对象已被替换时不要强制移除。中断后重复命令会核实剩余分片。没有对应构建的组会保留。
+
+恢复指定程序时，使用工具输出的完整 `.gz` **文件名**，先预演再按需加 `--apply`。这只补回该组不可变分片，切换在线服务另走[发布流程](../../scripts/operations/README.md)。保留 01 的本机构建和离线归档。归档仅为程序分发缓存，不含数据库、密钥或用户卷。
+
+```bash
+python3 -IBu scripts/operations/release_cache.py --restore "$ARCHIVE_FILENAME"
+```
+
+事后对照 `labctl.py doctor` 和 `labctl.py control --disk --sample 60`。确认管理进程已稳定，组件正常，API 采样无新增超时。历史重启提示会保留一小时。禁止为清告警批量删除 ConfigMap、删除回滚模板或重启控制面。
+
 ## 交互式工作区联网
 
 用 `python3 -IBu scripts/operations/r74/workspace_web.py verify` 只读核对所有账号的生效规则、节点地址和默认隔离。新开通账号由 Runtime 自动同步。需要暂停或恢复时，先核对[当前版本与操作顺序](../reports/COORDINATOR-R74-WEB.md)，再核对服务和真实规则。仅变更出口时不用重建工作区。
@@ -234,7 +265,7 @@ python3 -IB scripts/operations/platform-backup/check.py
 
 - “日备覆盖”核对个人盘和实验盘的卷绑定、当前容量、任务、目标、完成进度及最近 27 小时内的快照。新盘待首备单列。扩容后首个新容量备份完成前，历史小容量点不能证明当前容量已备份。先查分组和 NAS 目标。
 - “个人盘备份回执”通过当前 Kubernetes 上下文在数据库实例执行固定只读汇总，只返回各状态计数。需有执行该查询的权限。Runtime 每 5 分钟扫描。超过 15 分钟未上报时查租约、卷绑定和上报错误。默认日备另查最近 30 小时有无成功。首次等待和个人自选计划单独计算。实验盘不在此项。
-- 存储有备份、回执异常时，可在配好离线 Go 依赖的 01 运行 `python3 -IBu scripts/review/live_daily.py`，用本地程序读取元数据并比对各盘最近完整日备。命令不读取文件内容，不上报、不建备份。若日备尚在执行，等完成后复查。先定位原因，避免重复手动备份或直接改数据库。
+- 存储有备份、回执异常时，可在配好离线 Go 依赖的 01 运行 `python3 -IBu scripts/review/live_daily.py`，用本地程序读取元数据并比对各盘最近完整日备。命令不读取文件内容，不上报、不建备份。若日备尚在执行，等完成后复查。先定位原因，避免重复手动备份或直接改数据库。加 `--manual` 可以重放仍保留的手动备份和快照对，只核对元数据，不新建备份，也不表示文件内容已还原。
 
 先核对目标用户、选中的时间点、恢复材料与保管人、可用空间和回退方案。恢复过程中保留原卷和现有数据，禁止两个实例同时写生产目录。备份时间正常只能证明近期有备份迹象，不能替代真实恢复。NAS 是共同故障点，长期数据还需要不同故障域的副本。
 
