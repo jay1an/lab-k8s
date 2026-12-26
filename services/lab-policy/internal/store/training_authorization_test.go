@@ -138,6 +138,16 @@ func TestBusyCoveredTrainingPreservesApproval(t *testing.T) {
 
 func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	x, admin := managedTraining(t, "approval")
+	checkActivity := func(status string, charged bool) {
+		t.Helper()
+		rows, err := x.st.Services(x.ctx)
+		x.check(err)
+		want := store.StudentActivity{Training: status, GPUHeld: charged}
+		if len(rows) != 1 || rows[0].Activity != want || rows[0].Busy != (status != "") {
+			t.Fatalf("expected activity %+v, received %+v", want, rows)
+		}
+	}
+	checkActivity("", false)
 	x.hardware(2)
 	if _, err := x.st.SubmitStudentTraining(x.ctx, x.owner, uuid.New(), x.spec, x.now); err == nil {
 		t.Fatal("no approval")
@@ -156,6 +166,11 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	x.poll("")
 	waiting, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
 	x.check(err)
+	checkActivity("queued", false)
+	status := model.AccountSuspended
+	if _, _, err = x.st.UpdateSubject(x.ctx, x.owner, admin, store.SubjectPatch{Status: &status, Reason: "busy"}, x.now); err == nil {
+		t.Fatal("suspended a student with queued training")
+	}
 	if waiting.Reason != "waiting_for_node" {
 		t.Fatal(waiting.Reason)
 	}
@@ -171,6 +186,7 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 		p.Deadline == nil || !p.Deadline.Equal(x.now.Add(30*time.Minute)) {
 		t.Fatal("queue reduced run budget", p)
 	}
+	checkActivity("starting", true)
 	x.now = x.now.Add(17 * time.Minute)
 	x.poll("starting")
 	grants, err = x.st.GrantsForSubject(x.ctx, x.owner)
@@ -201,6 +217,7 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	x.balance(1000, 2, 1)
 	x.report(model.TrainingReport{Phase: "train", Event: "retired"})
 	x.balance(0, 0, 3)
+	checkActivity("", false)
 	if _, err := x.st.SubmitStudentTraining(x.ctx, x.owner, uuid.New(), x.spec, x.now); err == nil {
 		t.Fatal("second use")
 	}

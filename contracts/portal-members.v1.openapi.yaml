@@ -272,6 +272,15 @@ components:
         completed_at: {type: string, format: date-time}
         compute: {type: boolean}
         busy: {type: boolean}
+        activity:
+          type: object
+          description: Reasons for busy. An unfinished training job can still be in the queue with zero GPU usage.
+          additionalProperties: false
+          required: [workspace, gpu_held]
+          properties:
+            workspace: {type: boolean, description: A workspace or workspace reservation is outstanding.}
+            training: {type: string, enum: [submitted, preparing, queued, starting, running, stopping]}
+            gpu_held: {type: boolean, description: GPU allocation or reservation remains in the ledger.}
         storage_busy: {type: boolean}
     Services:
       type: object

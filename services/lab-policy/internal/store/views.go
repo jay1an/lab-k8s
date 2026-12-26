@@ -350,11 +350,12 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	}
 	if p.Status != nil {
 		if managed && *p.Status != sub.Status && *p.Status == model.AccountSuspended {
-			var busy bool
-			if err = tx.QueryRow(ctx, `SELECT `+studentBusy+` FROM student_services p WHERE p.owner_id=$1`, id).Scan(&busy); err != nil {
+			var activity StudentActivity
+			if err = tx.QueryRow(ctx, `SELECT `+studentActivity+` FROM student_services p WHERE p.owner_id=$1`, id).Scan(
+				&activity.Workspace, &activity.Training, &activity.GPUHeld); err != nil {
 				return nil, nil, err
 			}
-			if busy {
+			if activity.busy() {
 				return nil, nil, studentConflict("student_busy")
 			}
 		}

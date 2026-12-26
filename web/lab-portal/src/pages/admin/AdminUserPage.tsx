@@ -13,6 +13,7 @@ import { copy } from '../../i18n/zh'
 import { ApiError } from '../../api/client'
 import { refreshPortalData } from '../../lib/refresh'
 import { StudentSetupPanel } from './StudentSetupPanel'
+import { activityLabel, type StudentService } from '../../api/studentServices'
 import { StudentServices } from './StudentServices'
 import { MemberDialog, roles } from './MemberDialog'
 import { useMembers } from './useMembers'
@@ -89,7 +90,7 @@ function Member({ userId }: {userId:string}) {
         refresh={members.refresh} disabled={!!state.error} paused={user.subject.status==='suspended'}/>}
       {showSettings && firstDisk && role !== 'teacher' && <StudentSetupPanel key={user.subject.username} user={user} unavailable={!!state.error} />}
       {showSettings && <MemberDetails compact={firstDisk}>
-        <UserEditor user={user} managed={!!student} unavailable={!!state.error}
+        <UserEditor user={user} student={student} unavailable={!!state.error}
           onSaved={response=>{if(state.data)setUpdate({source:state.data,response})}} />
         <div className="desk-col">
           <section className="desk-panel">
@@ -115,7 +116,9 @@ function MemberDetails({ compact, children }: { compact: boolean; children: Reac
   return <details className="student-manual"><summary>账号与额度设置</summary>{body}</details>
 }
 
-function UserEditor({ user, managed, unavailable, onSaved }: { user: AdminUser; managed: boolean; unavailable:boolean; onSaved:(response:AdminUser)=>void }) {
+function UserEditor({ user, student, unavailable, onSaved }: { user: AdminUser; student?: StudentService; unavailable:boolean; onSaved:(response:AdminUser)=>void }) {
+  const managed = !!student
+  const occupied = student ? activityLabel(student) : ''
   const { api } = usePortal()
   const current = memberSettings(user)
   const version = JSON.stringify([current,user.limits.scratch_bytes])
@@ -136,8 +139,9 @@ function UserEditor({ user, managed, unavailable, onSaved }: { user: AdminUser; 
   }
   const statusChanged = draft.status !== current.status
   const disabling = draft.status === 'suspended'
+  const pauseBlocked = !!occupied && statusChanged && disabling
   const save = async (confirmed=false) => {
-    if (unavailable || changed || lock.current) return
+    if (unavailable || changed || lock.current || pauseBlocked) return
     setError(null)
     setSaved(undefined)
     try {
@@ -184,9 +188,9 @@ function UserEditor({ user, managed, unavailable, onSaved }: { user: AdminUser; 
           <option value="basic">基础成员</option><option value="gpu">GPU 成员</option><option value="advanced">全池成员</option>
         </select>
       </Field>}
-      <Field label="门户账号状态">
-        <select value={draft.status} onChange={event=>update({status:event.target.value as MemberSettings['status']})}>
-          <option value="active">{labels.active}</option><option value="suspended">{labels.suspended}</option>
+      <Field label="门户账号状态" hint={occupied && current.status==='active' ? occupied+'，暂时无法停用。' : undefined}>
+        <select value={draft.status} disabled={!!occupied && current.status==='active' && !statusChanged} onChange={event=>update({status:event.target.value as MemberSettings['status']})}>
+          <option value="active">{labels.active}</option><option value="suspended" disabled={!!occupied && current.status==='active'}>{labels.suspended}</option>
         </select>
       </Field>
       {quotaFields.filter(([key])=>!managed || !key.startsWith('gpu_')).map(([key,label,scale])=><Field key={key} label={label}>
@@ -202,18 +206,19 @@ function UserEditor({ user, managed, unavailable, onSaved }: { user: AdminUser; 
     {!confirm && message}
     <div className="member-save">
       <span className="muted small">{managed ? '留空表示未配置' : '留空表示未配置。调整等级会保留已签发的授权。'}</span>
-      <button type="submit" className="btn btn-primary" disabled={unavailable || changed || busy}>
+      <button type="submit" className="btn btn-primary" disabled={unavailable || changed || busy || pauseBlocked}>
         {busy ? labels.submitting : labels.saveEntitlement}
       </button>
     </div>
     {confirm && !changed && <Modal title={disabling ? '确认停用门户账号？' : '确认恢复门户账号？'}
       onClose={()=>{if(!busy)setConfirm(false)}} footer={<>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>setConfirm(false)}>返回</button>
-        <button type="button" className={'btn ' + (disabling ? 'btn-danger' : 'btn-primary')} disabled={unavailable || busy}
+        <button type="button" className={'btn ' + (disabling ? 'btn-danger' : 'btn-primary')} disabled={unavailable || busy || pauseBlocked}
           onClick={()=>save(true)}>{disabling ? '确认停用' : '确认恢复'}</button>
       </>}>
       <p>账号　<strong>{user.subject.username}</strong></p>
       {disabling && <p>该成员将无法新建或启动工作区。已有任务和网盘授权请分别核对。</p>}
+      {pauseBlocked && <Alert tone="warning">{occupied}，暂时无法停用账号。</Alert>}
       <p>变更原因　{reason}</p>
       {message}
     </Modal>}

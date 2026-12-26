@@ -63,7 +63,7 @@
   font-size:14px;
   line-height:1.5;
 }
-.student-summary dd { margin:4px 0 0; font-weight:500; overflow-wrap:anywhere; }
+.student-summary dd { text-wrap:balance; margin:4px 0 0; font-weight:500; overflow-wrap:anywhere; }
 .student-summary > :is(.alert,p) { margin-top:12px; }
 @media(max-width:900px) {
   .student-summary dl { grid-template-columns:repeat(2,minmax(0,1fr)); }

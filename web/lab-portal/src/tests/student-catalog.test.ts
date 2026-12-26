@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import cases from '../../../../services/lab-policy/internal/model/testdata/student_access_cases.json'
 import published from '../../../../services/lab-policy/internal/model/student_access.json'
 import { choiceLabel, planDefaults, readCatalog, type StudentCatalog } from '../api/studentCatalog'
-import { emptyOptions, readOptions, reducesGPU, type StudentOptions } from '../api/studentServices'
+import { activityLabel, emptyOptions, gpuLabel, readOptions, reducesGPU, type StudentOptions } from '../api/studentServices'
 
 const advertised = published as StudentCatalog
 const options = (input: object) => ({...emptyOptions(), ...input} as StudentOptions)
@@ -33,6 +33,23 @@ describe('Student access contract', () => {
     expect(planDefaults(readCatalog(changed),'starter',selected)).toEqual({...selected,training:'approval'})
     expect(choiceLabel(catalog.gpu_choices.find(c=>c.training==='single')!)).toContain('8 小时')
     expect(readCatalog(changed).gpu_choices).toEqual(changed.gpu_choices)
+  })
+
+  it('uses the same allowance label on account creation and on the active member', () => {
+    for (const choice of advertised.gpu_choices) {
+      const settings = readOptions(options(choice))
+      expect(gpuLabel(settings)).toEqual(choiceLabel(choice))
+    }
+  })
+
+  it('describes running reservations and job-only activity without guessing that an idle GPU is free', () => {
+    const flags = { workspace:false, gpu_held:false }
+    expect(activityLabel({ busy:false, activity:flags })).toBe('')
+    expect(activityLabel({ busy:true })).toContain('尚未结束')
+    expect(activityLabel({ busy:true, activity:{...flags, training:'queued'} })).toBe('训练排队中')
+    expect(activityLabel({ busy:true, activity:{...flags, gpu_held:true} })).toBe('GPU 额度尚未释放')
+    expect(activityLabel({ busy:true, activity:{workspace:true, gpu_held:true, training:'running'} }))
+      .toBe('工作区占用中 · 训练运行中')
   })
 
   it('offers only the original options when there is no catalog', () => {

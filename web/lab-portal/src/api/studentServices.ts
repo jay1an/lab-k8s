@@ -1,4 +1,4 @@
-import { readCatalog, maxAdvisors, supportedChoice } from './studentCatalog'
+import { readCatalog, maxAdvisors, supportedChoice, choiceLabel } from './studentCatalog'
 import type { CreatedMember } from './members'
 import type { components } from './members-schema'
 
@@ -21,9 +21,9 @@ const stages = ['queued','portal','disk','cloud','teacher','ready','blocked','re
 export const emptyOptions = (): StudentOptions => ({ gpus: 0, exchange: false, projects: false, advisors: [] })
 
 export function gpuLabel(settings: StudentOptions) {
-  if (settings.training === 'single') return '单卡训练'
-  if (settings.training === 'approval') return '训练按次申请'
-  return settings.gpus ? 'T4 × ' + settings.gpus : 'GPU 按需申请'
+  const choice = supportedChoice(settings)
+  if (!choice) return '权限待确认'
+  return choiceLabel({ ...settings, standard_cards: choice.standard_cards, max_minutes: choice.max_minutes })
 }
 
 export function reducesGPU(previous: StudentOptions, next: StudentOptions) {
@@ -55,6 +55,30 @@ export function readOptions(raw: Schema['StudentSettings']): StudentOptions {
   return { ...common(raw), gpus: raw.gpus, ...(raw.training ? { training:raw.training } : {}) }
 }
 
+type Activity = NonNullable<StudentService['activity']>
+const trainingActivity: Record<NonNullable<Activity['training']>,string> = {
+  submitted: '训练已提交', preparing: '训练准备中', queued: '训练排队中',
+  starting: '训练启动中', running: '训练运行中', stopping: '训练停止中',
+}
+
+function validActivity(activity: Activity | undefined, busy: boolean) {
+  // During rollout an older server may only expose the combined busy flag.
+  if (activity === undefined) return true
+  return !!activity && typeof activity.workspace === 'boolean' && typeof activity.gpu_held === 'boolean'
+    && (activity.training === undefined || (typeof activity.training === 'string' && Object.hasOwn(trainingActivity, activity.training)))
+    && busy === !!(activity.workspace || activity.training || activity.gpu_held)
+}
+
+export function activityLabel(plan: Pick<StudentService,'busy' | 'activity'>) {
+  const { activity, busy } = plan
+  if (!busy) return ''
+  if (!activity) return '工作区或训练任务尚未结束'
+  const current = []
+  if (activity.workspace) current.push('工作区占用中')
+  if (activity.training) current.push(trainingActivity[activity.training])
+  return current.join(' · ') || 'GPU 额度尚未释放'
+}
+
 export function readServices(raw: Schema['Services'], members: CreatedMember[]): Services {
   if (!raw || typeof raw.advisors_available !== 'boolean' || !Array.isArray(raw.students) ||
     !Array.isArray(raw.advisors) || new Set(raw.advisors.map(a=>a?.key)).size !== raw.advisors.length) throw invalid()
@@ -69,6 +93,7 @@ export function readServices(raw: Schema['Services'], members: CreatedMember[]):
       member.coder_user_id !== s.coder_user_id || member.stage === 'incomplete' ||
       !Number.isSafeInteger(s.revision) || s.revision < 1 || !stages.includes(s.stage) ||
       typeof s.busy !== 'boolean' || typeof s.storage_busy !== 'boolean' || typeof s.compute !== 'boolean' || typeof s.observed?.training !== 'boolean'
+      || !validActivity(s.activity, s.busy)
       || (s.retirement && !['checking','retiring','graduated'].includes(s.retirement))
       || (s.stage==='graduated') !== (s.retirement==='graduated')) throw invalid()
     accounts.delete(s.id)

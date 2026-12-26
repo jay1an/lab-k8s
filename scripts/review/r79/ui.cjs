@@ -37,6 +37,7 @@ async function verify(browser, width, scheme) {
   const active = {
     id:items[0].request_id, username:items[0].username, coder_user_id:user.subject.coder_user_id,
     revision:1, stage:'ready', busy:true, storage_busy:false, compute:true,
+    activity:{workspace:false,training:'queued',gpu_held:false},
     settings:{gpus:1, projects:true, exchange:true, advisors:selected},
     observed:{training:true, projects:true, exchange:true, advisors:selected},
   }
@@ -160,21 +161,62 @@ async function verify(browser, width, scheme) {
     await modal.waitFor({state:'detached'})
     assert.equal(services.students[1].settings.gpus,1)
     await screenshot('members')
+    const tier = page.getByLabel('按等级筛选')
+    const waiting = page.getByRole('region',{name:'新账号'})
+    await tier.selectOption('basic')
+    await waiting.waitFor({state:'detached'})
+    // Job-only training gives a basic workspace tier before and after login.
+    const queuedMember = services.students[1]
+    queuedMember.settings = {...queuedMember.settings, gpus:0, training:'single'}
+    queuedMember.revision++
+    await page.reload()
+    await waiting.getByText(/独立训练/).waitFor()
+    await tier.selectOption('gpu')
+    await waiting.waitFor({state:'detached'})
+    await tier.selectOption('basic')
+    await waiting.getByText(/独立训练/).waitFor()
+    await tier.selectOption('')
     await page.locator('.member-row').click()
     await page.getByRole('region',{name:'学生权限'}).waitFor()
+    await page.locator('.student-summary').getByText('训练排队中').waitFor()
+    const status = page.getByLabel('门户账号状态')
+    assert(await status.isDisabled(), 'a queued job also blocks temporary portal suspension')
+    assert(await status.locator('option[value=suspended]').evaluate(item=>item.disabled))
+    const statusBox = await status.boundingBox()
+    const cpuBox = await page.locator('.member-settings input[type=number]').first().boundingBox()
+    assert(statusBox && cpuBox)
+    if (width >= 360) {
+      assert(cpuBox.x >= statusBox.x + statusBox.width && Math.abs(cpuBox.y-statusBox.y)<=1,
+        'role-specific help must not lower the adjacent CPU input')
+    } else {
+      assert(cpuBox.y > statusBox.y + statusBox.height, 'single column must not overlap')
+    }
     await screenshot('detail')
     await click('管理权限')
     const graduate=modal.getByRole('button',{name:'毕业停用',exact:true})
     const save=modal.getByRole('button',{name:'保存设置',exact:true})
     assert(await graduate.isDisabled())
-    await modal.getByText('工作区或训练任务尚未结束').waitFor()
+    await modal.getByText('训练排队中').waitFor()
+    await modal.getByText(/取消排队/).waitFor()
     await exchange.uncheck()
     assert(await save.isDisabled())
     await screenshot('busy')
     await click('取消',modal)
+    active.activity = {workspace:false, gpu_held:true}
+    active.settings = {...active.settings, exchange:false}
+    await page.reload()
+    await click('管理权限')
+    await modal.getByText('GPU 额度尚未释放').waitFor()
+    await projects.uncheck()
+    assert(await save.isDisabled(),'observed exchange is closing, still not safe to retry a change')
+    await click('取消',modal)
+    active.settings = {...active.settings, exchange:true}
+    active.activity = {workspace:false, gpu_held:false}
     active.busy=false
     active.storage_busy=true
     await page.reload()
+    await status.waitFor()
+    assert(await status.isEnabled(), 'the busy guard ends when the job finishes')
     await click('管理权限')
     assert(await graduate.isDisabled())
     await modal.getByText(/个人盘正在配置/).waitFor()

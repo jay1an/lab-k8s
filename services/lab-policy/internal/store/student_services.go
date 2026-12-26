@@ -68,28 +68,42 @@ type ServiceReceipt struct {
 
 // StudentServices deliberately contains no IdP, NAS, PVC or Cloud identifiers.
 type StudentServices struct {
-	ID          uuid.UUID      `json:"id"`
-	Owner       *uuid.UUID     `json:"coder_user_id,omitempty"`
-	Username    string         `json:"username"`
-	Revision    int64          `json:"revision"`
-	Settings    StudentOptions `json:"settings"`
-	Observed    ServiceReceipt `json:"observed"`
-	Stage       string         `json:"stage"`
-	Issue       string         `json:"issue,omitempty"`
-	Retirement  string         `json:"retirement,omitempty"`
-	Completed   *time.Time     `json:"completed_at,omitempty"`
-	Busy        bool           `json:"busy"`
-	StorageBusy bool           `json:"storage_busy"`
-	Compute     bool           `json:"compute"`
+	ID          uuid.UUID       `json:"id"`
+	Owner       *uuid.UUID      `json:"coder_user_id,omitempty"`
+	Username    string          `json:"username"`
+	Revision    int64           `json:"revision"`
+	Settings    StudentOptions  `json:"settings"`
+	Observed    ServiceReceipt  `json:"observed"`
+	Stage       string          `json:"stage"`
+	Issue       string          `json:"issue,omitempty"`
+	Retirement  string          `json:"retirement,omitempty"`
+	Completed   *time.Time      `json:"completed_at,omitempty"`
+	Activity    StudentActivity `json:"activity"`
+	Busy        bool            `json:"busy"`
+	StorageBusy bool            `json:"storage_busy"`
+	Compute     bool            `json:"compute"`
 }
 
-const studentBusy = `(EXISTS(SELECT FROM ledger WHERE coder_user_id=p.owner_id
-    AND (used_workspaces+reserved_workspaces+used_gpu_standard+reserved_gpu_standard+
-         used_gpu_premium+reserved_gpu_premium)>0)
-    OR EXISTS(SELECT FROM reservations WHERE subject_id=p.owner_id AND state IN ('RESERVED','COMMITTED'))
-    OR EXISTS(SELECT FROM training_jobs WHERE owner_id=p.owner_id AND finished_at IS NULL))`
+// Training can be queued with zero resource usage. GPU charges can also
+// outlive a job while its release is reconciled. Report the same evidence
+// that blocks an account change, without exposing job or workspace names.
+type StudentActivity struct {
+	Workspace bool   `json:"workspace"`
+	Training  string `json:"training,omitempty"`
+	GPUHeld   bool   `json:"gpu_held"`
+}
 
-const serviceColumns = `p.id,p.owner_id,p.username,p.revision,p.settings,p.observed,p.stage,p.issue,p.retirement,p.completed_at,` + studentBusy + `,
+func (a StudentActivity) busy() bool { return a.Workspace || a.Training != "" || a.GPUHeld }
+
+// training_one_active_owner guarantees a single unfinished status per student.
+const studentActivity = `(EXISTS(SELECT FROM ledger WHERE coder_user_id=p.owner_id
+        AND used_workspaces+reserved_workspaces>0)
+    OR EXISTS(SELECT FROM reservations WHERE subject_id=p.owner_id AND state IN ('RESERVED','COMMITTED'))),
+    COALESCE((SELECT status FROM training_jobs WHERE owner_id=p.owner_id AND finished_at IS NULL),''),
+    EXISTS(SELECT FROM ledger WHERE coder_user_id=p.owner_id AND
+        used_gpu_standard+reserved_gpu_standard+used_gpu_premium+reserved_gpu_premium>0)`
+
+const serviceColumns = `p.id,p.owner_id,p.username,p.revision,p.settings,p.observed,p.stage,p.issue,p.retirement,p.completed_at,` + studentActivity + `,
     EXISTS(SELECT FROM storage_tasks WHERE coder_user_id=p.owner_id AND status IN ('PENDING','LEASED')),
     (EXISTS(SELECT FROM homes WHERE coder_user_id=p.owner_id AND status<>'NOT_CONFIGURED')
     OR (p.owner_id IS NULL AND EXISTS(SELECT FROM member_registrations WHERE request_id=p.id AND profile<>'none')))`
@@ -102,7 +116,8 @@ const studentPredicate = `EXISTS (SELECT FROM member_registrations r WHERE r.req
 func scanServices(row pgx.Row) (StudentServices, error) {
 	var m StudentServices
 	err := row.Scan(&m.ID, &m.Owner, &m.Username, &m.Revision, &m.Settings, &m.Observed, &m.Stage, &m.Issue, &m.Retirement,
-		&m.Completed, &m.Busy, &m.StorageBusy, &m.Compute)
+		&m.Completed, &m.Activity.Workspace, &m.Activity.Training, &m.Activity.GPUHeld, &m.StorageBusy, &m.Compute)
+	m.Busy = m.Activity.busy()
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}

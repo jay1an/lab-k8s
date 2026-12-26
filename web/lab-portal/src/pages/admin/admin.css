@@ -59,7 +59,7 @@
 .member-edit code, .member-edit summary { overflow-wrap:anywhere; }
 .member-edit details code { display:inline-block; max-width:100%; font-size:13px; padding:8px 0; margin-right:8px; }
 .member-body { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(292px,1fr); gap:20px; align-items:start; }
-.member-settings fieldset { display:grid; margin:20px 0 16px; gap:16px; min-width:0; padding:0; border:0; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.member-settings fieldset { display:grid; align-items:start; margin:20px 0 16px; gap:16px; min-width:0; padding:0; border:0; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .member-settings :is(.field,.field-label) { margin:0; }
 .member-settings .field { min-width:0; display:grid; gap:8px; }
 .member-settings .field-label { font-size:14px; font-weight:500; }
@@ -85,7 +85,6 @@
   .member-title h1 { font-size:22px; }
   .member-settings fieldset { gap:16px 12px; }
   .member-settings .field :is(input,select) { font-size:16px; padding:8px; min-width:0; }
-  .member-settings .field { align-content:end; }
   .member-settings .field-label { font-size:13px; overflow-wrap:anywhere; }
   .member-save { flex-wrap:wrap; }
   .member-save .btn { width:100%; }

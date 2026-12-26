@@ -15,7 +15,7 @@ export function useMembers(reload: () => void) {
   // Keep the list and member status in sync across login and graduation,
   // without resetting the quota editor on every poll.
   const prior = useRef<string>()
-  const revision = data?.services?.students.map(p=>[p.id,p.coder_user_id,p.revision,p.retirement].join('/')).sort().join(',')
+  const revision = data?.services?.students.map(p=>[p.id,p.coder_user_id,p.revision,p.retirement,p.busy,p.storage_busy,p.activity?.training,p.activity?.gpu_held,p.activity?.workspace].join('/')).sort().join(',')
   useEffect(()=>{
     if (revision !== undefined && prior.current !== undefined && revision !== prior.current) reload()
     prior.current = revision

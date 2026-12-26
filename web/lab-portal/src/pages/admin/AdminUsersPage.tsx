@@ -29,9 +29,11 @@ export function AdminUsersPage() {
   const services = members.data?.services
   const plansById = new Map(services?.students.map(plan=>[plan.id, plan]))
   const plansByOwner = new Map(services?.students.filter(plan=>plan.coder_user_id).map(plan=>[plan.coder_user_id, plan]))
+  // The member tier is based on permanent workspace cards, even before
+  // the first sign-in. A job-only allowance keeps the basic tier.
   const waiting = members.data?.items.filter(item=>item.stage !== 'linked'
     && (item.stage === 'incomplete' || !page?.items.some(row=>row.subject.username===item.username))
-    && (!tier || tier === ((plansById.get(item.request_id)?.settings.gpus || plansById.get(item.request_id)?.settings.training) ? 'gpu' : 'basic'))
+    && (!tier || tier === (plansById.get(item.request_id)?.settings.gpus ? 'gpu' : 'basic'))
     && (!status || (item.stage === 'waiting' && status === (plansById.get(item.request_id)?.retirement ? 'suspended':'active')))
     && [item.username,item.display_name].some(value=>value.toLowerCase().includes(search.toLowerCase()))) ?? []
 
@@ -60,7 +62,7 @@ export function AdminUsersPage() {
       <select value={tier} onChange={event=>setTier(event.target.value as Tier | '')} aria-label="按等级筛选">
         <option value="">{labels.allTiers}</option>
         <option value="basic">基础成员</option>
-        <option value="gpu">GPU 成员</option>
+        <option value="gpu">GPU 工作区成员</option>
         <option value="advanced">全池成员</option>
       </select>
       <select value={status} onChange={event=>setStatus(event.target.value as AccountStatus | '')} aria-label="按账号状态筛选">
@@ -78,7 +80,8 @@ export function AdminUsersPage() {
         return <div key={item.request_id}>
         <span>
           <b>{item.display_name || item.username}</b>
-          <small>{[item.display_name && '@'+item.username, roles[item.role], item.profile!=='none' && plans[item.profile]].filter(Boolean).join(' · ')}</small>
+          <small>{[item.display_name && '@'+item.username, roles[item.role], item.profile!=='none' && plans[item.profile],
+            setup?.compute && !setup.retirement && gpuLabel(setup.settings)].filter(Boolean).join(' · ')}</small>
         </span>
         <Pill tone={item.stage==='waiting'?'neutral':'warning'}>
           {setup && (setup.retirement || setup.issue) ? serviceStatus(setup) : item.stage==='waiting'?'待进入门户':'创建未完成'}

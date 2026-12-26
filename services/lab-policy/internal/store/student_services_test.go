@@ -171,11 +171,18 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 		t.Fatal("self graduation")
 	}
 	exec(`UPDATE ledger SET used_workspaces=1 WHERE coder_user_id=$1`)
+	if v := p(); !v.Busy || v.Activity != (store.StudentActivity{Workspace: true}) {
+		t.Fatalf("missing active workspace: %+v", v.Activity)
+	}
 	off := store.StudentOptions{Advisors: opts.Advisors}
 	if change("graduate", nil) == nil || change("save", &off) == nil {
 		t.Fatal("ignored running workspace")
 	}
-	exec(`UPDATE ledger SET used_workspaces=0 WHERE coder_user_id=$1`)
+	exec(`UPDATE ledger SET used_workspaces=0,reserved_gpu_standard=1 WHERE coder_user_id=$1`)
+	if v := p(); !v.Busy || v.Activity != (store.StudentActivity{GPUHeld: true}) || change("graduate", nil) == nil {
+		t.Fatalf("ignored unresolved GPU charge: %+v", v.Activity)
+	}
+	exec(`UPDATE ledger SET reserved_gpu_standard=0 WHERE coder_user_id=$1`)
 	must(change("save", &off))
 	job = claim()
 	revoked := action("revoke", 1, "")

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
-import { gpuLabel, reducesGPU, sameOptions, type Services, type StudentService, type StudentChange } from '../../api/studentServices'
+import { activityLabel, gpuLabel, reducesGPU, sameOptions, type Services, type StudentService, type StudentChange } from '../../api/studentServices'
 import { Alert, Modal } from '../../components/ui'
 import { usePortal } from '../../portal/PortalProvider'
 import { StudentFields, advisorName } from './StudentFields'
@@ -43,7 +43,7 @@ const issues: Record<string,string> = {
 export function serviceStatus(plan: StudentService) {
   if (plan.stage === 'blocked' && plan.issue === 'running') return '请先停止工作区或训练'
   if (plan.retirement === 'retiring' && plan.issue) return '停用尚未完成'
-  if (plan.stage === 'ready' && plan.busy) return '工作区或训练任务尚未结束'
+  if (plan.stage === 'ready' && plan.busy) return activityLabel(plan)
   if (plan.stage === 'ready' && plan.storage_busy) return stages.disk
   return stages[plan.stage]
 }
@@ -146,10 +146,16 @@ function ServiceDialog({ initial, current, services, close, complete, graduateOn
   const saved = sameOptions(draft, initial.settings)
   const closing = !!current.retirement
   const retry = (closing || !current.issue?.startsWith('papers_')) && (current.stage === 'blocked' || current.stage === 'retry') && !(current.busy && current.issue === 'running')
-  const reducing = (initial.settings.exchange && !draft.exchange) || reducesGPU(initial.settings, draft)
+  const closesExchange = (initial.settings.exchange || current.observed.exchange) && !draft.exchange
+  const reducing = closesExchange || reducesGPU(initial.settings, draft)
   const running = current.busy && (graduate || reducing)
   const cannotGraduate = current.busy || current.storage_busy
-  const pending = current.busy ? issues.running : current.storage_busy ? storageWait : ''
+  const pending = current.busy
+    ? (current.activity?.training === 'queued' && !current.activity.workspace
+      ? '请等训练结束，或请学生取消排队。'
+      : current.activity && !current.activity.workspace && !current.activity.training
+        ? '请等 GPU 额度释放后再操作。' : issues.running)
+    : current.storage_busy ? storageWait : ''
   const changed = () => { setError(''); setConfirm('') }
 
   useEffect(()=>{if (graduate) confirmation.current?.focus()}, [graduate])
@@ -206,7 +212,8 @@ function ServiceDialog({ initial, current, services, close, complete, graduateOn
         {!closing && <>
           <StudentFields services={services} value={draft} compute={initial.compute}
             disabled={busy || stale} onChange={value=>{setDraft(value);changed()}}/>
-          {!current.busy && initial.settings.exchange && !draft.exchange && <p>将关闭网盘和工作区的实验盘入口。再次开通时仍使用原盘。</p>}
+          {!current.busy && closesExchange && <p>将关闭网盘和工作区的实验盘入口。再次开通时仍使用原盘。</p>}
+          {initial.settings.projects && !draft.projects && <p>将隐藏网盘的“我的项目”和“训练结果”，个人盘中的文件保留。</p>}
           <div className="graduate-action">
             <span>{pending || '停用账号，保留学生资料'}</span>
             <button type="button" className="btn btn-ghost" disabled={busy || stale || cannotGraduate || !saved}

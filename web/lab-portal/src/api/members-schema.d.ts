@@ -210,6 +210,15 @@ export interface components {
             completed_at?: string;
             compute: boolean;
             busy: boolean;
+            /** @description Reasons for busy. An unfinished training job can still be in the queue with zero GPU usage. */
+            activity?: {
+                /** @description A workspace or workspace reservation is outstanding. */
+                workspace: boolean;
+                /** @enum {string} */
+                training?: "submitted" | "preparing" | "queued" | "starting" | "running" | "stopping";
+                /** @description GPU allocation or reservation remains in the ledger. */
+                gpu_held: boolean;
+            };
             storage_busy: boolean;
         };
         Services: {
