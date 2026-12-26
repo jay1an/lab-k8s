@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/transport'
 import type { TrainingJob } from '../api/training'
 import { TrainingProgress, useTrackJob } from '../portal/TrainingProgress'
 import { TaskActivity, TaskBell, TaskFinished } from '../components/TaskAlerts'
@@ -90,6 +91,19 @@ describe('本次 GPU 任务进度', () => {
     expect(screen.queryByText('查看结果')).toBeNull()
     root.unmount()
     expect(close).toHaveBeenCalledTimes(1)
+  })
+  it('clears both progress and notification intent after revocation, and stops background reads', async () => {
+    api.listTrainingJobs.mockRejectedValueOnce(new ApiError({status:403,code:'ACCESS_DENIED',message:'denied'}))
+    const root = render(view(active))
+    await act(async () => { fireEvent.click(screen.getByText('结束时提醒我')) })
+    root.rerender(view())
+    await act(() => vi.advanceTimersByTimeAsync(12_001))
+    expect(screen.queryByText('运行中')).toBeNull()
+    expect(screen.queryByText('已开提醒')).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(36_000))
+    expect(api.listTrainingJobs).toHaveBeenCalledTimes(1)
+    root.rerender(view(completed))
+    expect(show).not.toHaveBeenCalled()
   })
   it('keeps the in-page notice when desktop notifications are denied', async () => {
     requestPermission.mockResolvedValueOnce('denied')

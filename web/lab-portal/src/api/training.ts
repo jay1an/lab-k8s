@@ -1,3 +1,4 @@
+import { ApiError } from './transport'
 import type { components } from './training-schema'
 
 type Schema = components['schemas']
@@ -13,6 +14,12 @@ export type TrainingSpec = Schema['TrainingSpec']
 export type TrainingJob = Schema['TrainingJob']
 export type TrainingHistory = Schema['TrainingHistory']
 export type TrainingStatus = TrainingJob['status']
+
+// An inaccessible run must disappear from cached lists and alerts as well
+// as the current screen. An ordinary transport failure can be retried.
+export function lostTrainingAccess(error: unknown): error is ApiError {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status)
+}
 
 export function isRunningJob(job: Pick<TrainingJob, 'status'>): boolean {
   return ['submitted', 'preparing', 'queued', 'starting', 'running', 'stopping'].includes(job.status)

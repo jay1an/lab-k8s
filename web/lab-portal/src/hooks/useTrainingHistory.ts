@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError } from '../api/client'
-import { isRunningJob, type TrainingHistory } from '../api/training'
+import { isRunningJob, lostTrainingAccess, type TrainingHistory } from '../api/training'
 import { PORTAL_REFRESH_EVENT } from '../lib/refresh'
 import { usePortal } from '../portal/PortalProvider'
 
@@ -54,7 +53,7 @@ export function useTrainingHistory(enabled: boolean) {
       setError(undefined)
     } catch (e) {
       if (current !== generation.current) return
-      if (e instanceof ApiError && [401, 403].includes(e.status)) setPage(undefined)
+      if (lostTrainingAccess(e)) setPage(undefined)
       setError(e)
     } finally {
       if (current === generation.current) {

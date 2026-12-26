@@ -215,6 +215,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
   useEffect(() => {
     const name = title === copy.app.name ? title : title + ' · ' + copy.app.name
     document.title = (activity ? 'GPU ' + trainingStatus[activity] + ' · ' : '') + name
+    return () => { document.title = copy.app.name }
   }, [activity, title])
   // Reset a new route before a child restores its reading position.
   useLayoutEffect(() => {

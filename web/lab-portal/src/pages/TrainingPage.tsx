@@ -4,8 +4,7 @@ import { taskFilters, useTaskSearch } from '../hooks/useTaskSearch'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { TrainingForm } from '../components/TrainingForm'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
-import { ApiError } from '../api'
-import { hasTrainingOutput, isRunningJob, trainingID, trainingReason, trainingStatus } from '../api/training'
+import { hasTrainingOutput, isRunningJob, lostTrainingAccess, trainingID, trainingReason, trainingStatus } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { useHasTaskDraft } from '../portal/TaskDraft'
@@ -34,6 +33,10 @@ export function TrainingPage({ create = false }: { create?: boolean }) {
   const { me } = usePortal()
   const { id } = useParams()
   const location = useLocation()
+  // Denial ends this list/detail session. Unmount the complete list so even
+  // a slow revalidation cannot flash cached rows or the old search phrase.
+  const [missing, markMissing] = useState<string>()
+  useEffect(() => { if (!id) markMissing(undefined) }, [id])
   useEffect(() => {
     if (!access.pending && !access.enabled && !access.error) clearTrainingEntry()
   }, [access.enabled, access.pending, access.error])
@@ -41,7 +44,8 @@ export function TrainingPage({ create = false }: { create?: boolean }) {
   if (!access.enabled && access.error) return <ErrorState error={access.error} onRetry={access.retry} />
   if (!access.enabled) return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/workspaces">我的工作区</Link>} />
   if (create) return <NewTask key={location.key} />
-  return <TaskRecords key={me?.subject.coder_user_id} detailId={id} />
+  if (id && (!trainingID.test(id) || id === missing)) return <NotFound />
+  return <TaskRecords key={me?.subject.coder_user_id} detailId={id} onMissing={markMissing} />
 }
 
 function NotFound() {
@@ -88,7 +92,7 @@ function useTaskPosition(detailId?: string) {
   }
 }
 
-function TaskRecords({ detailId }: { detailId?: string }) {
+function TaskRecords({ detailId, onMissing }: { detailId?: string; onMissing: (id: string) => void }) {
   const { linear } = useTrainingAccess()
   const { me } = usePortal()
   const sample = me && trainingCapacity(me, exampleDraft(1))
@@ -101,9 +105,9 @@ function TaskRecords({ detailId }: { detailId?: string }) {
   </Link>
   const jobs = list.data?.items ?? []
   const active = jobs.find(isRunningJob)
-  useTrackJob(detailId || list.error ? null : active ?? jobs[0])
+  useTrackJob(detailId ? null : active ?? jobs[0], list.error)
   const remember = useTaskPosition(detailId)
-  if (detailId) return trainingID.test(detailId) ? <TaskDetail id={detailId} key={detailId} /> : <NotFound />
+  if (detailId) return <TaskDetail id={detailId} key={detailId} onMissing={onMissing} />
   return (
     <div className="tasks">
       <PageHeader title="GPU 任务" actions={<>
@@ -173,7 +177,7 @@ function Logs({ job }: { job: TrainingJob }) {
   </section>
 }
 
-function TaskDetail({ id }: { id: string }) {
+function TaskDetail({ id, onMissing }: { id: string; onMissing: (id: string) => void }) {
   const { api, me, releasing } = usePortal()
   const item = useAsync(async () => {
     const value = await api.getTrainingJob!(id)
@@ -183,11 +187,14 @@ function TaskDetail({ id }: { id: string }) {
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const job = item.data
+  const denied = lostTrainingAccess(item.error) ? item.error : lostTrainingAccess(error) ? error : null
+  const job = denied ? null : item.data
   const active = !!job && isRunningJob(job)
-  useTrackJob(item.error ? null : job)
+  useTrackJob(job, denied || item.error, id)
+  useEffect(() => { if (denied) onMissing(id) }, [denied, onMissing, id])
   useEffect(() => { if (!active) setConfirm(false) }, [active])
-  useVisiblePoll(item.reload, active || (item.error && !job) ? (item.error ? 10000 : 2400) : 0, item.loading)
+  const poll = !denied && (active || (item.error && !job))
+  useVisiblePoll(item.reload, poll ? (item.error ? 10000 : 2400) : 0, item.loading)
   const close = useCallback(() => { if (!saving) setConfirm(false) }, [saving])
   async function cancel() {
     if (saving || !active) return
@@ -199,8 +206,11 @@ function TaskDetail({ id }: { id: string }) {
       item.reload()
     } catch (e) { setError(e) } finally { setSaving(false) }
   }
-  if (item.error instanceof ApiError && [403, 404].includes(item.error.status)) return <NotFound />
-  if (!job) return item.error ? <ErrorState error={item.error} onRetry={item.reload} /> : <Skeleton />
+  if (denied) return null
+  if (!job) return item.error ? <>
+    <Link className="task-back" to={base}><ChevronLeft />返回 GPU 任务</Link>
+    <ErrorState error={item.error} onRetry={item.reload} />
+  </> : <Skeleton />
   const explanation = trainingReason(job)
   const canViewOutput = hasTrainingOutput(job)
   const spec = job.spec
@@ -267,8 +277,9 @@ function NewTask() {
   const [terminal] = useState(() => returned && !hash && !from && me ? readTrainingEntry(returned, me.subject.username) : null)
   useEffect(() => { clearTrainingEntry() }, [])
   const previous = useAsync(() => from && trainingID.test(from) ? api.getTrainingJob!(from) : Promise.resolve(null), [api, from], from ?? '')
+  useTrackJob(null, previous.error, from ?? undefined)
   if (from && previous.loading && !previous.data) return <Skeleton />
-  if (from && previous.error && !(previous.error instanceof ApiError && [403,404].includes(previous.error.status))) {
+  if (from && previous.error && !lostTrainingAccess(previous.error)) {
     return <ErrorState error={previous.error} onRetry={previous.reload} />
   }
   if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />

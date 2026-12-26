@@ -1,8 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ApiError } from '../api/client'
-import { isRunningJob, trainingID, trainingStatus } from '../api/training'
+import { isRunningJob, lostTrainingAccess, trainingID, trainingStatus } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { refreshPortalData } from '../lib/refresh'
 import { usePortal } from './PortalProvider'
@@ -11,11 +10,13 @@ import { usePortal } from './PortalProvider'
 // lines in the shell, a desktop notification, or browser storage.
 type Summary = Pick<TrainingJob, 'id' | 'status' | 'updated_at' | 'created_at'>
 type Progress = { last?: Summary; finished?: Summary }
-type Action = { job: Summary } | 'dismiss' | 'clear'
+type Action = { job: Summary } | 'dismiss' | { forget?: string }
 
 function advance(state: Progress, action: Action): Progress {
-  if (action === 'clear') return {}
   if (action === 'dismiss') return { last: state.last }
+  if (!('job' in action)) {
+    return action.forget && action.forget !== state.last?.id ? state : {}
+  }
   const { job } = action
   const last = state.last
   if (!trainingID.test(job.id) || !Object.hasOwn(trainingStatus, job.status)) return state
@@ -37,17 +38,21 @@ interface Activity {
   subscribe: (id: string | undefined) => void
   observe: (job: Summary) => void
   dismiss: () => void
+  forget: (id?: string) => void
 }
 
-const Context = createContext<Activity>({ subscribe() {}, observe() {}, dismiss() {} })
+const Context = createContext<Activity>({ subscribe() {}, observe() {}, dismiss() {}, forget() {} })
 
 export function useTrainingProgress() {
   return useContext(Context)
 }
 
-export function useTrackJob(job?: TrainingJob | null) {
-  const { observe } = useTrainingProgress()
-  useEffect(() => { if (job) observe(job) }, [observe, job])
+export function useTrackJob(job?: TrainingJob | null, error?: unknown, id?: string) {
+  const { observe, forget } = useTrainingProgress()
+  useEffect(() => {
+    if (lostTrainingAccess(error)) forget(error.status === 404 ? id : undefined)
+    else if (!error && job) observe(job)
+  }, [observe, forget, job, error, id])
 }
 
 export function TrainingProgress({ enabled, children }: { enabled: boolean; children: ReactNode }) {
@@ -64,13 +69,16 @@ export function TrainingProgress({ enabled, children }: { enabled: boolean; chil
   }, [enabled])
   const dismiss = useCallback(() => dispatch('dismiss'), [])
 
+  const forget = useCallback((id?: string) => {
+    dispatch({ forget: id })
+    subscribe(current => id && current !== id ? current : undefined)
+    if (!id || sent.current === id) desktopAlert.current?.close()
+  }, [])
+
   useEffect(() => {
-    if (!enabled) {
-      dispatch('clear')
-      subscribe(undefined)
-    }
+    if (!enabled) forget()
     return () => desktopAlert.current?.close()
-  }, [enabled])
+  }, [enabled, forget])
 
   const id = running?.id
   useEffect(() => {
@@ -88,7 +96,7 @@ export function TrainingProgress({ enabled, children }: { enabled: boolean; chil
         const row = result.items.find(job => job.id === id) ?? await api.getTrainingJob!(id!)
         if (live && row.id === id) observe(row)
       } catch (error) {
-        if (live && error instanceof ApiError && [401, 403, 404].includes(error.status)) dispatch('clear')
+        if (live && lostTrainingAccess(error)) forget(error.status === 404 ? id : undefined)
       } finally {
         busy = false
       }
@@ -100,7 +108,7 @@ export function TrainingProgress({ enabled, children }: { enabled: boolean; chil
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [id, api, observe, pathname, desktop])
+  }, [id, api, observe, forget, pathname, desktop])
 
   useEffect(() => {
     if (!enabled || !finished) return
@@ -123,7 +131,7 @@ export function TrainingProgress({ enabled, children }: { enabled: boolean; chil
     if (pathname === path) dismiss()
   }, [desktop, dismiss, enabled, finished, navigate, pathname])
 
-  return <Context.Provider value={{ running, finished: enabled ? finished : undefined, desktop, subscribe, observe, dismiss }}>
+  return <Context.Provider value={{ running, finished: enabled ? finished : undefined, desktop, subscribe, observe, dismiss, forget }}>
     {children}
   </Context.Provider>
 }

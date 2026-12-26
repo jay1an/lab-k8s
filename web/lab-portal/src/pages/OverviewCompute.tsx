@@ -44,7 +44,7 @@ export function OverviewCompute({ me, awaitingApproval }: { me: Me; awaitingAppr
     [api, enabled, id], id, { clearOnError: true })
   const recent = enabled && !jobs.error ? jobs.data?.items[0] : undefined
   const active = recent && isRunningJob(recent)
-  useTrackJob(recent)
+  useTrackJob(recent, jobs.error)
   useVisiblePoll(jobs.reload, enabled ? active ? 7000 : 30000 : 0, jobs.loading)
   useVisiblePoll(cards.reload, 30000, cards.loading)
   useVisiblePoll(quota.reload, shared ? 30000 : 0, quota.loading)

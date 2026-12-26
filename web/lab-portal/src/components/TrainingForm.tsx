@@ -61,7 +61,7 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
   const recent = list.error ? [] : list.data?.items.filter(job => !isRunningJob(job)) ?? []
   const active = list.data?.items.find(isRunningJob)
   const { observe } = useTrainingProgress()
-  useTrackJob(list.error ? null : active ?? list.data?.items[0])
+  useTrackJob(active ?? list.data?.items[0], list.error)
   useVisiblePoll(list.reload, active ? 4000 : 30000, list.loading)
   if (!me) return null
   const username = me.subject.username
