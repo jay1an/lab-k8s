@@ -20,8 +20,17 @@ function expectedAsset(app, parts) {
   return fs.readFileSync(file)
 }
 const expectAssets=new Set()
+function paperAssets() {
+  const directory = paperDir + '/js/r46'
+  if (paper_revision) assert.match(paper_revision, /^[a-f0-9]{40}$/)
+  const names = paper_revision
+    ? require('node:child_process').execFileSync('git', ['ls-tree', '--name-only', paper_revision + ':' + directory], {encoding:'utf8'}).trim().split('\n')
+    : fs.readdirSync(directory)
+  return new Set(['css/r46/workspace.css', ...names.filter(name=>/^[a-z]+\.js$/.test(name)).map(name=>'js/r46/'+name)])
+}
+const paperFiles = paperAssets()
 if(pages.some(key=>['papers','add','detail','people'].includes(key))) {
-  expectAssets.add('lab_papers/css/r46/workspace.css').add('lab_papers/js/r46/workspace.js')
+  for (const file of paperFiles) expectAssets.add('lab_papers/' + file)
 }
 if(pages.some(key=>['models','datasets'].includes(key))) {
   expectAssets.add('lab_library/js/r59/library.js').add('lab_library/css/r59/library.css')
@@ -68,8 +77,8 @@ async function run(){
     await ctx.route('**/*',route=>{
       const req=route.request(),u=new URL(req.url())
       if(u.origin!==base||!['GET','HEAD','PROPFIND','REPORT'].includes(req.method()))return route.abort()
-      const asset=/^\/(?:custom_apps|apps)\/lab_papers\/(css\/r46\/workspace\.css|js\/r46\/workspace\.js)$/.exec(u.pathname)
-      if(preview&&asset){
+      const asset=/^\/(?:custom_apps|apps)\/lab_papers\/(css\/r46\/workspace\.css|js\/r46\/[a-z]+\.js)$/.exec(u.pathname)
+      if(preview&&asset&&paperFiles.has(asset[1])){
         replaced.add(asset[1])
         return route.fulfill({path:path.resolve(paperDir,asset[1])})
       }
@@ -159,7 +168,7 @@ async function run(){
       if(overflow>1)failures.push([key,width,'width'])
       if(!no_screens&&!folderView&&user==='qa')await page.screenshot({path:path.join(folder,key+'-'+width+'.png')})
     }
-    if(preview)assert.equal(replaced.size,2,'did not preview both paper assets')
+    if(preview)assert.deepEqual(replaced,paperFiles,'incomplete paper preview')
     if(assets) {
       await Promise.all(reads)
       assert.deepEqual([...expectAssets],[],'missing Cloud assets')

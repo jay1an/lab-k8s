@@ -102,6 +102,10 @@ class Checks:
         elif group == 'portal':
             for script in ('check:contract', 'typecheck'):
                 self.run(script.replace(':', '-'), ['npm', 'run', script], cwd=WEB)
+            # Reuse the portal compiler without introducing an npm build step for Nextcloud.
+            self.run('paper-js', [WEB / 'node_modules/.bin/tsc', '--skipLibCheck', '--checkJs',
+                                  '--noEmit', '--noUnusedLocals', '--noUnusedParameters', '--target', 'es2022',
+                                  '--module', 'esnext', *sorted((PAPERS / 'js/r46').glob('*.js'))])
             for script in ('r24-theme-check', 'r25-resource-theme-check', 'r26-regressions/standalone-theme-check'):
                 self.run(Path(script).name, ['node', HERE / (script + '.cjs'), ROOT])
             # The two HTTP suites are run in the http group, with a new database.
@@ -136,6 +140,7 @@ class Checks:
             self.unit('papers', CLOUD / 'paper_archive/tests')
             self.run('paper-routes', [php, HERE / 'r71/paper_routes.php', PAPERS])
             self.run('paper-ui', ['node', PAPERS / 'tests/r46_ui/ui.test.mjs'])
+            self.run('paper-uploads', ['node', '--test', PAPERS / 'tests/r46_ui/uploads.test.mjs'])
             if self.options.nextcloud:
                 screens = ['--screenshots', self.logs] if self.options.browser else []
                 self.run('paper-flow', [*PYTHON, HERE / 'nextcloud.py', *screens])

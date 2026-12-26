@@ -1,0 +1,276 @@
+export function createDraft(
+  { api, loadList, root, selectPaper, state },
+  { buildReasons, categoryFiles, parseReasons, personText, specificReasonValid },
+  { markWizardConflict, tryReconcileOwn },
+  { hydrateUploads, pendingUploads, submitBlocker },
+  { markWizardDirty, renderWizard },
+  { closeDialog },
+) {
+  function wizardFields(p) {
+    if (!p)
+      return {
+        title: '',
+        authors: state.profile ? personText(state.profile, '') : '',
+        publicationStatus: 'planned',
+        advisorUid: state.advisors.length === 1 ? state.advisors[0].uid : '',
+        year: String(new Date().getFullYear()),
+        publishedAt: '',
+        venue: '',
+        doi: '',
+        project: '',
+        notes: '',
+      };
+    const parsed = parseReasons(p.missingReasons || []);
+    return {
+      title: p.title || '',
+      authors: (p.authors || []).join('，'),
+      publicationStatus: p.publicationStatus || 'planned',
+      advisorUid: (p.advisor && p.advisor.uid) || '',
+      year: String(p.year || (p.publishedAt ? p.publishedAt.slice(0, 4) : new Date().getFullYear())),
+      publishedAt: (p.publishedAt || '').slice(0, 10),
+      venue: p.venue || '',
+      doi: p.doi || '',
+      project: p.project || '',
+      notes: p.notes || '',
+      missingData: parsed.data,
+      missingCode: parsed.code,
+      otherReasons: parsed.others,
+    };
+  }
+
+  function wizardPayload(w) {
+    const authors = String(w.data.authors || '')
+      .split(/[,，\n]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const year =
+      Number(w.data.year) ||
+      (w.data.publishedAt ? Number(String(w.data.publishedAt).slice(0, 4)) : new Date().getFullYear());
+    return {
+      title: String(w.data.title || '').trim(),
+      authors,
+      advisorUid: String(w.data.advisorUid || ''),
+      publicationStatus: String(w.data.publicationStatus || 'planned'),
+      year,
+      publishedAt: String(w.data.publishedAt || '') || null,
+      venue: String(w.data.venue || ''),
+      doi: String(w.data.doi || ''),
+      project: String(w.data.project || ''),
+      notes: String(w.data.notes || ''),
+      missingReasons: buildReasons(w),
+    };
+  }
+
+  function readWizardForm(w) {
+    const form = document.getElementById('lp-wizard-form');
+    if (!(form instanceof HTMLFormElement)) return;
+    for (const el of form.elements) {
+      if (
+        !(
+          el instanceof HTMLInputElement ||
+          el instanceof HTMLSelectElement ||
+          el instanceof HTMLTextAreaElement
+        )
+      )
+        continue;
+      if (!el.name || el.type === 'file' || el.type === 'submit') continue;
+      w.data[el.name] = el.value;
+    }
+  }
+
+  function wizardUploadInfo(p) {
+    const pending = p ? pendingUploads(p) : [];
+    const active = pending.filter((u) => !['failed', 'needs-file'].includes(u.phase));
+    const failed = pending.filter((u) => u.phase === 'failed');
+    const needsFile = pending.filter((u) => u.phase === 'needs-file');
+    return { pending, active, failed, needsFile };
+  }
+
+  function readMaterialsFields(w) {
+    const d = document.getElementById('lp-missing-data');
+    const c = document.getElementById('lp-missing-code');
+    const beforeData = w.missingData || '',
+      beforeCode = w.missingCode || '';
+    if (d instanceof HTMLTextAreaElement || d instanceof HTMLInputElement) w.missingData = d.value;
+    if (c instanceof HTMLTextAreaElement || c instanceof HTMLInputElement) w.missingCode = c.value;
+    if ((d && w.missingData !== beforeData) || (c && w.missingCode !== beforeCode)) markWizardDirty(w);
+  }
+
+  function readCurrentWizardFields(w) {
+    if (w.step === 1) readWizardForm(w);
+    else if (w.step === 2) readMaterialsFields(w);
+  }
+
+  function basicProblem(data, advancing) {
+    if (!data.title) return '请输入论文标题';
+    if (!data.authors.length) return '请按署名顺序填写作者，用逗号分隔';
+    if (
+      advancing &&
+      data.publicationStatus === 'published' &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(data.publishedAt || '')
+    ) {
+      return '已发表论文必须填写有效发表日期';
+    }
+    return '';
+  }
+
+  function materialProblem(paper, w, submitting) {
+    if (!paper) return '草稿尚未创建';
+    const blocker = submitBlocker(paper);
+    if (blocker) return blocker;
+    if (!categoryFiles(paper, '01-论文材料').length) return '送审前至少需要一份论文材料（论文正文）。';
+    if (submitting && !paper.advisor?.uid) return '尚未绑定导师。请返回第一步选择导师，或联系管理员绑定。';
+    if (!categoryFiles(paper, '02-原始数据').length && !specificReasonValid(w.missingData)) {
+      return '请上传原始数据，或具体说明缺少数据的原因。';
+    }
+    if (!categoryFiles(paper, '04-实验代码').length && !specificReasonValid(w.missingCode)) {
+      return '请上传实验代码，或具体说明缺少代码的原因。';
+    }
+    return '';
+  }
+
+  function validationError(w, message) {
+    w.error = message;
+    renderWizard();
+    document.querySelector('#lab-papers-dialog .lp-wizard-error')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Never fetch a newer revision and silently apply an older form to it.
+  // Only successful writes made by this editor can advance its revision.
+  async function waitForFiles(w) {
+    if (w.reconcilePromise) await w.reconcilePromise;
+    else if (w.ownCount && !w.ownInFlight) await tryReconcileOwn(w);
+    if (w.conflict || state.wizard !== w) return false;
+    if (w.ownCount || w.ownInFlight) {
+      w.busy = false;
+      validationError(w, w.error || '仍在确认附件，请稍后重试。');
+      return false;
+    }
+    if (w.paperId && (w.paperId !== state.detail?.id || w.version !== state.detail.version)) {
+      markWizardConflict(w);
+      return false;
+    }
+    return true;
+  }
+
+  function handleFailure(w, error, saving) {
+    if (state.wizard !== w) return;
+    if (error.status === 409 && error.code !== 'upload_incomplete') {
+      markWizardConflict(w, error.message);
+      return;
+    }
+    w.busy = false;
+    if (saving) {
+      w.saveState = 'failed';
+      w.saveError = error.message;
+    }
+    validationError(w, error.message);
+  }
+
+  async function save(w, data, destination, exit) {
+    const creating = !w.paperId;
+    const url = creating ? '/papers' : '/papers/' + encodeURIComponent(w.paperId) + '/save';
+    const body = creating ? data : { ...data, revision: w.revision };
+    const saved = await api(url, { method: 'POST', body });
+    if (
+      !saved.id ||
+      (!creating && (saved.id !== w.paperId || saved.version !== w.version)) ||
+      !Number.isSafeInteger(saved.revision)
+    ) {
+      throw new Error('未能确认草稿版本，请重新打开论文。');
+    }
+    w.paperId = saved.id;
+    w.revision = saved.revision;
+    w.version = saved.version;
+    state.detail = saved;
+    if (creating) {
+      state.scope = 'mine';
+      hydrateUploads(saved);
+    }
+    w.step = destination;
+    w.dirty = false;
+    w.saveState = 'saved';
+    w.busy = false;
+    if (exit) closeDialog();
+    if (destination === 3 && !exit) renderWizard();
+    else await loadList();
+  }
+
+  async function persist({ destination = 0, exit = false }) {
+    const w = state.wizard;
+    if (!w || w.busy || w.conflict) return;
+    readCurrentWizardFields(w);
+    const data = wizardPayload(w);
+    const problem = basicProblem(data, Boolean(destination));
+    if (problem) return validationError(w, problem);
+    if (w.step === 2 && wizardUploadInfo(state.detail).active.length) {
+      return validationError(w, '附件仍在上传，完成后即可保存。');
+    }
+    w.busy = true;
+    w.error = '';
+    try {
+      if (!(await waitForFiles(w))) return;
+      if (destination === 3) {
+        const issue = materialProblem(state.detail, w, false);
+        if (issue) {
+          w.busy = false;
+          return validationError(w, issue);
+        }
+      }
+      w.saveState = 'saving';
+      w.saveError = '';
+      renderWizard();
+      await save(w, data, destination || w.step, exit);
+    } catch (error) {
+      handleFailure(w, error, true);
+    }
+  }
+
+  function saveDraftNow(exit) {
+    return persist({ exit });
+  }
+  function nextBasic() {
+    return persist({ destination: 2 });
+  }
+  function nextMaterials() {
+    return persist({ destination: 3 });
+  }
+
+  async function submitWizard() {
+    const w = state.wizard;
+    if (!w || w.busy || w.conflict || w.step !== 3) return;
+    w.busy = true;
+    w.error = '';
+    renderWizard();
+    try {
+      if (!(await waitForFiles(w))) return;
+      const issue = materialProblem(state.detail, w, true);
+      if (issue) {
+        w.busy = false;
+        return validationError(w, issue);
+      }
+      await api('/papers/' + encodeURIComponent(w.paperId) + '/submit', {
+        method: 'POST',
+        body: { revision: w.revision },
+      });
+    } catch (error) {
+      handleFailure(w, error, false);
+      return;
+    }
+    closeDialog(true);
+    state.scope = 'mine';
+    await loadList();
+    await selectPaper(w.paperId, true);
+    root.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  return {
+    nextBasic,
+    nextMaterials,
+    readMaterialsFields,
+    saveDraftNow,
+    submitWizard,
+    wizardFields,
+    wizardUploadInfo,
+  };
+}

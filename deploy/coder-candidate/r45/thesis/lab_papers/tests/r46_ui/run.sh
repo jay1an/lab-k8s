@@ -19,7 +19,8 @@ fi
 if [ -z "$PHP_BIN" ] || [ -z "$NODE_BIN" ]; then echo "php and node are required for R46 UI checks" >&2; exit 2; fi
 "$PHP_BIN" -l "$APP/templates/workspace.php"
 "$PHP_BIN" -l "$ROOT/deploy/platform/nextcloud/portal_link/lib/AppInfo/Application.php"
-"$NODE_BIN" --check "$APP/js/r46/workspace.js"
+for file in "$APP"/js/r46/*.js; do "$NODE_BIN" --check "$file"; done
 "$NODE_BIN" "$HERE/ui.test.mjs"
+"$NODE_BIN" --test "$HERE/uploads.test.mjs"
 python3 "$HERE/real.py"
 echo "R46 UI run.sh PASS"

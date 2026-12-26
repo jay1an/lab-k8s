@@ -78,7 +78,7 @@ python3 -IBu scripts/review/r77/integration.py --cloud
 
 ## 在临时网盘里验证个人目录和论文归档
 
-默认的 `cloud` 快速检查覆盖目录选择器、公共库和论文应用。追加 `--nextcloud` 后会启动独立 Nextcloud，退出时清理临时数据库和文件。
+默认的 `cloud` 快速检查覆盖目录选择器、公共库、论文路由和上传队列，含多文件并发、断点恢复、错选文件和版本切换。`portal` 检查复用 TypeScript 校验论文前端，Nextcloud 上线时无需 npm 构建。追加 `--nextcloud` 后会启动独立 Nextcloud，退出时清理临时数据库和文件。
 
 - [个人盘挂载](r76/mounts.php)使用真实的存储构造器、目录提供程序和移除事件。验证默认关闭、本人可见、同学不可见、只读结果、撤回授权与同名重建。测试只读写临时实例内的挂载元数据，文件传输和 GPU 任务另见下方实机验收。
 - [论文流程](local/paper_flow.py)使用学生、同学、两位导师和管理员的临时身份，走完导入、续传、撤回、改派、退回、缺件重试、审核、归档、回执、ZIP 和表格导出。使用临时 SQLite，不连接正式用户、数据库、NAS 或备份。
@@ -89,7 +89,7 @@ python3 -IBu scripts/review/r77/integration.py --cloud
 python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 ```
 
-去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件，截图与日志一起保存在本次检查目录。全部本地验证可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
+去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件。桌面用第二个标签页验证版本冲突，再模拟分片写入后丢失回应，换一个无本地记录的浏览器恢复进度，校验后续字节和完整文件。截图与日志一起保存在本次检查目录。全部本地验证可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
 
 ## 验证运维包
 

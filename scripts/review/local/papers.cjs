@@ -85,6 +85,16 @@ async function visit(browser, width, colorScheme) {
     return url.origin === fixture.base ? route.continue() : route.abort()
   })
   const page = await context.newPage()
+  const failures = []
+  page.on('pageerror', e => failures.push([e.name, e.message.slice(0,140)]))
+  const assets = new Map()
+  page.on('response', response => {
+    const url = new URL(response.url())
+    if (url.pathname.includes('/lab_papers/js/')) {
+      assets.set(url.pathname.split('/').pop(),url.search)
+      if (!response.ok()) failures.push([url.pathname, response.status()])
+    }
+  })
   page.setDefaultTimeout(18000)
   try {
     await page.goto(fixture.base + '/login', { waitUntil: 'domcontentloaded' })
@@ -94,7 +104,11 @@ async function visit(browser, width, colorScheme) {
     await page.waitForURL(url => !url.pathname.endsWith('/login'), { waitUntil: 'domcontentloaded' })
     const papers = fixture.base + '/index.php/apps/lab_papers/'
     await page.goto(papers, { waitUntil: 'domcontentloaded' })
-    await page.getByRole('heading', { name: '论文归档' }).waitFor()
+    const heading = page.getByRole('heading', { name: '论文归档' })
+    await heading.or(page.getByText('论文归档暂时无法加载', {exact:false})).first().waitFor()
+    assert.ok(await heading.isVisible(), 'paper modules failed to load')
+    assert.ok(assets.has('workspace.js') && assets.has('uploads.js'))
+    assert.equal(new Set(assets.values()).size, 1, 'module cache key drift')
     await checkChinese(page)
     await page.locator('.lp-item').filter({ hasText: '训练数据对模型结果的影响' }).click()
     await page.locator('.lp-detail .lp-chip-state[data-phase="archived"]').waitFor()
@@ -103,7 +117,9 @@ async function visit(browser, width, colorScheme) {
 
     await page.getByRole('button', { name: '新建论文' }).click()
     const dialog = page.locator('dialog[open]')
-    const title = '深度学习实验的可复现性研究 · ' + width
+    const titles = {320:'多源传感数据的状态识别',390:'面向边缘计算的轻量化模型研究',1360:'深度学习实验的可复现性研究'}
+    const previous = await page.locator('.lp-item').filter({hasText: titles[width]}).count()
+    const title = previous ? titles[width] + '（' + (previous+1) + '）' : titles[width]
     await dialog.locator('textarea[name=title]').fill(title)
     await screenshot(page, 'create', width)
     await dialog.getByRole('button', { name: '保存草稿' }).click()
@@ -137,7 +153,12 @@ async function visit(browser, width, colorScheme) {
     const item = page.locator('.lp-item').filter({ hasText: title })
     await item.filter({ hasText: '草稿' }).click()
     await page.locator('.lp-detail .lp-files li', { hasText: attachment }).last().waitFor()
+    if (width === 1360) await require('./browser/paper-resume.cjs').verifyResume(browser, page, title)
     console.log('PASS Nextcloud student ' + width + ' ' + colorScheme + ', aligned fields, folder, move, draft, submit, withdraw and reload')
+    assert.deepEqual(failures, [])
+  } catch (error) {
+    console.error('Paper page', width, 'modules', assets.size, 'errors', JSON.stringify(failures).replaceAll(fixture.password, '[hidden]'))
+    throw error
   } finally {
     await context.close()
   }
