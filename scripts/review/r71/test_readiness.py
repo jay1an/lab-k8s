@@ -64,6 +64,15 @@ class Prerequisites(unittest.TestCase):
         self.assertFalse(states['accounts'].trial)
         self.assertTrue(states['accounts'].members and states['accounts'].personal_views)
         self.assertEqual(versions.transition('accounts','accounts-web-off'),'lab-runtime')
+        self.assertEqual(versions.transition('accounts', 'r87-runtime'), 'lab-runtime')
+        self.assertEqual(versions.transition('r87-runtime', 'r87'), 'lab-policy')
+        self.assertEqual(versions.transition('r87', 'r87-web-off'), 'lab-runtime')
+        self.assertTrue(states['r87-runtime'].project_volumes and not states['r87-runtime'].per_task_training)
+        self.assertTrue(states['r87'].per_task_training and states['r87'].services)
+        self.assertTrue(states['r87'].daily_homes and states['r87'].dav_burst)
+        self.assertTrue(states['r87'].personal_views and states['r87'].manages_students)
+        with self.assertRaises(ValueError):
+            versions.transition('accounts', 'r87')
         with self.assertRaises(ValueError):
             versions.transition('account-runtime','accounts')
         self.assertTrue(states['personal'].personal_views and states['personal'].daily_homes)

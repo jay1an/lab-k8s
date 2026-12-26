@@ -162,7 +162,7 @@ def current(ns,name):
     return json.loads(k('-n',ns,'get','deployment',name,'-o','json'))['spec']['template']
 
 
-def deploy(ns,name,before,after,check,dry=False):
+def deploy(ns,name,before,after,check,dry=False,*,before_rollback=None):
     def replace(old,new):
         ops=[dict(op='test',path='/spec/template',value=old),dict(op='replace',path='/spec/template',value=new)]
         out=k('-n',ns,'patch','deployment/'+name,'--type=json','--patch-file=/dev/stdin',
@@ -179,6 +179,10 @@ def deploy(ns,name,before,after,check,dry=False):
         require(current(ns,name)==applied,'release drift')
         check()
     except BaseException:
+        if before_rollback is not None:
+            # A new service may already have accepted work its predecessor
+            # cannot read. Recheck before attempting any reverse transition.
+            before_rollback()
         print('Rolling back',name)
         replace(applied,before)
         wait()

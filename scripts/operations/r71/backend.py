@@ -16,6 +16,7 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'r71'))
 import readiness
+import service_compatibility as compatibility
 from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, requires_empty_roster, transition)
 sys.path.insert(0, str(OPS / 'r58'))
@@ -190,6 +191,8 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
                         directory = result['services']
                         require(directory['advisors_available'] and isinstance(directory['advisors'], list) and
                                 isinstance(directory['students'], list), 'student services unavailable')
+                        if state.per_task_training:
+                            compatibility.verify_directory(directory)
                         if leaving_services:
                             require(not directory['students'], 'keep student services for registered accounts')
                         print('PASS student services, verified advisor directory', len(directory['advisors']))
@@ -236,6 +239,11 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
             require(access['exchange_bytes'] == (10 << 30 if enabled else 0) and
                     access['datasets'] is (actor['username'] in ('r22a', 'r22b')) and
                     access['models'] is access['datasets'], 'unexpected storage access')
+            if state.per_task_training:
+                require(access.get('cloud_exchange') is enabled and access.get('projects') is enabled,
+                        'unexpected legacy drive projection')
+                require(caps.get('examples', []) == (['linear'] if enabled else []),
+                        'unexpected training examples')
             if owner == svc.owner:
                 require(get('/gpu-types')['tiers']['standard'].get('available') is not None, 'GPU inventory stale')
                 get('/workspaces')
@@ -402,8 +410,10 @@ def run(action, target):
         verify_api(left, idle=True, require_empty=requires_empty_roster(left, right),
                    check_accounts=right.enrollment, leaving_members=left.members and not right.members,
                    leaving_services=left.services and not right.services)
+    compatibility.check_move(k, left, right)
     require(templates == both() and bindings() == baseline, 'concurrent change')
-    svc.deploy(ns[app], app, old, new, check)
+    svc.deploy(ns[app], app, old, new, check,
+               before_rollback=lambda: compatibility.check_move(k, right, left))
     print('PASS release', start, '->', target)
 
 

@@ -1,0 +1,68 @@
+"""Exercise release decisions using only aggregate output, never a live connection."""
+
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations/r71'))
+import service_compatibility as rules
+from versions import STATES
+
+
+class ServiceUpgrade(unittest.TestCase):
+    def setUp(self):
+        self.state = {'version': 39, 'busy': False, 'new_settings': False}
+        self.views = False
+
+    def query(self, *args):
+        self.assertEqual(args[:-1], rules.READ)
+        sql = args[-1]
+        self.assertTrue(sql.startswith('BEGIN READ ONLY;') and sql.endswith('ROLLBACK;'))
+        if 'student_project_views' in sql:
+            self.assertGreaterEqual(self.state['version'], 41)
+            return json.dumps(self.views)
+        return json.dumps(self.state)
+
+    def move(self, source='r87-runtime', target='r87'):
+        rules.check_move(self.query, STATES[source], STATES[target])
+
+    def test_partial_migration_can_resume(self):
+        for version in (39, 40, 41):
+            self.state['version'] = version
+            self.move()
+            self.move('r87', 'r87-runtime')
+        self.state['version'] = 42
+        with self.assertRaisesRegex(RuntimeError, 'schema'):
+            self.move()
+
+    def test_any_pending_job_including_users_not_in_qa_set(self):
+        self.state['busy'] = True
+        with self.assertRaisesRegex(RuntimeError, 'pending'):
+            self.move()
+        self.move('r87', 'r87-web-off')
+
+    def test_no_downgrade_with_new_data(self):
+        self.state.update(version=41, new_settings=True)
+        with self.assertRaisesRegex(RuntimeError, 'keep'):
+            self.move('r87', 'r87-runtime')
+        self.state['new_settings'] = False
+        self.views = True
+        for pair in (('r87', 'r87-runtime'), ('r87-runtime', 'accounts')):
+            with self.assertRaisesRegex(RuntimeError, 'keep'):
+                self.move(*pair)
+
+    def test_server_catalog_and_activity(self):
+        row = {'activity': {'workspace': False, 'training': 'queued', 'gpu_held': False}, 'busy': True}
+        response = {'catalog': json.loads(rules.CATALOG.read_bytes()), 'students': [row]}
+        rules.verify_directory(response)
+        row['busy'] = False
+        with self.assertRaisesRegex(RuntimeError, 'busy'):
+            rules.verify_directory(response)
+        response['catalog']['gpu_choices'].pop()
+        with self.assertRaisesRegex(RuntimeError, 'choices'):
+            rules.verify_directory(response)
+
+
+if __name__ == '__main__':
+    unittest.main()

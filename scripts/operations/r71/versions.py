@@ -77,7 +77,11 @@ class State:
 
     @property
     def services(self):
-        return self.api == ACCOUNT_API
+        return self.api == ACCOUNT_API or self.per_task_training
+
+    @property
+    def per_task_training(self):
+        return self.api == R87_API
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -88,18 +92,23 @@ class State:
 
     @property
     def daily_homes(self):
-        return self.controller in (DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER,
-                                   DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER,
-                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER)
+        return self.controller in (
+            DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER,
+        ) or self.dav_burst
 
     @property
     def dav_burst(self):
-        return self.controller in (DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER,
-                                   PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER)
+        return self.controller in (DAV_CONTROLLER, HISTORY_CONTROLLER, PILOT_CONTROLLER) or self.personal_views
 
     @property
     def personal_views(self):
-        return self.controller in (PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER)
+        return self.controller in (
+            PERSONAL_INITIAL_CONTROLLER, PERSONAL_CONTROLLER, ACCOUNT_CONTROLLER,
+        ) or self.project_volumes
+
+    @property
+    def project_volumes(self):
+        return self.controller == R87_CONTROLLER
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -154,6 +163,9 @@ ACCOUNT_CONTROLLER = Version('8833538b84cf643461deadc16d6db22077a5ea72',
 ACCOUNT_API = Version('8833538b84cf643461deadc16d6db22077a5ea72',
                       '4b83f3646e7e7bb3f2eff989a88bf115fb8b3ad91c3d2e809921278b47ac4599')
 
+R87_CONTROLLER = Version(R87_SOURCE, '18d3b78473dc182672001e7966535364c69ae6ed8ca560b69bf833ee71de54a6')
+R87_API = Version(R87_SOURCE, 'db8fd862197fcb83741668b6d30baa7b57f3cf90d65c82c41597268b8cd7815d')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -192,6 +204,9 @@ STATES = {
     'account-pilot': State(ACCOUNT_CONTROLLER, ACCOUNT_API, True, True, True, web=True, trial=True),
     'accounts': State(ACCOUNT_CONTROLLER, ACCOUNT_API, True, True, True, web=True),
     'accounts-web-off': State(ACCOUNT_CONTROLLER, ACCOUNT_API, True, True, True),
+    'r87-runtime': State(R87_CONTROLLER, ACCOUNT_API, True, True, True, web=True),
+    'r87': State(R87_CONTROLLER, R87_API, True, True, True, web=True),
+    'r87-web-off': State(R87_CONTROLLER, R87_API, True, True, True),
 }
 CURRENT = STATES['accounts']
 
@@ -209,6 +224,7 @@ PATHS = (
     ('personal', 'members', 'members-web-off'),
     ('members', 'members-v2', 'members-v2-web-off', 'members-web-off'),
     ('members-v2', 'account-runtime', 'account-pilot', 'accounts', 'accounts-web-off'),
+    ('accounts', 'r87-runtime', 'r87', 'r87-web-off'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 
