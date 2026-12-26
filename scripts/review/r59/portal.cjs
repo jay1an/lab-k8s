@@ -22,6 +22,7 @@ if(user==='qa'&&pages?.includes('completion')){
   routes.completion='training/'+last
 }
 if(user==='qa'&&pages?.includes('nested'))routes.nested='training/new'
+if(user==='qa'&&pages?.includes('taskchoose'))routes.taskchoose='requests/new'
 if(user==='qa'&&pages?.includes('taskapply'))routes.taskapply='requests/new?pool=gpu-standard&for=training&minutes=125&cards=2'
 if(user==='qa'&&pages?.includes('taskpast')){
   const closed=JSON.parse(fs.readFileSync('target/r68/trial.json','utf8'))
@@ -129,6 +130,7 @@ async function run(){
             await page.getByText('已撤销',{exact:true}).waitFor()
             assert.equal(await page.getByRole('link',{name:'新建 GPU 任务',exact:true}).count(),0)
           }
+          if(key==='taskchoose')await require('../r71/requests.cjs')(page)
           if(key==='taskapply'){
             assert.equal(title,'申请 GPU 任务额度')
             await page.getByRole('heading',{name:/· 2 张$/}).waitFor()
