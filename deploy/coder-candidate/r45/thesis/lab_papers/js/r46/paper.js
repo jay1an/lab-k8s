@@ -64,6 +64,22 @@ const TEMPLATE_FOLDERS = [
   '07-投稿与录用材料',
   '08-其他材料',
 ];
+const PAPER_TEXT = '01-论文材料';
+// These are the two categories for which a specific reason can replace files.
+const RESEARCH_MATERIALS = [
+  {
+    folder: '02-原始数据',
+    field: 'missingData',
+    id: 'lp-missing-data',
+    example: '例如，理论推导未采集实验数据',
+  },
+  {
+    folder: '04-实验代码',
+    field: 'missingCode',
+    id: 'lp-missing-code',
+    example: '例如，研究采用手工标注，未编写程序',
+  },
+];
 const BACKUP = {
   unverified: '独立备份未验证',
   unknown: '独立备份未验证',
@@ -171,10 +187,6 @@ function canWrite(p) {
   );
 }
 
-function editable(p) {
-  return Array.isArray(p.actions) && p.actions.some((a) => (typeof a === 'string' ? a : a.name) === 'save');
-}
-
 function relativeFilePath(path, folder) {
   const full = String(path || '');
   if (folder && full.startsWith(folder + '/')) return full.slice(folder.length + 1);
@@ -243,8 +255,8 @@ function parseReasons(list) {
   for (const raw of Array.isArray(list) ? list : []) {
     const text = String(raw || '').trim();
     if (!text) continue;
-    const dm = text.match(/^\s*(数据|科研数据|data)\s*[:：]\s*(.*)$/iu);
-    const cm = text.match(/^\s*(代码|实验代码|code)\s*[:：]\s*(.*)$/iu);
+    const dm = text.match(/^\s*(数据|科研数据|data)\s*[:：]\s*(.*)$/isu);
+    const cm = text.match(/^\s*(代码|实验代码|code)\s*[:：]\s*(.*)$/isu);
     if (dm) data = dm[2].trim();
     else if (cm) code = cm[2].trim();
     else others.push(text);
@@ -263,7 +275,7 @@ function buildReasons(w) {
 
 function specificReasonValid(value) {
   const text = String(value || '').trim();
-  if (text.length < 2) return false;
+  if (Array.from(text).length < 2) return false;
   return !['不适用', '无', '没有', 'none', 'n/a', 'na', '不采集'].includes(text.toLowerCase());
 }
 
@@ -271,14 +283,13 @@ function categoryFiles(p, category) {
   return (p.files || []).filter((f) => !f.isDir && String(f.path || '').startsWith(category + '/'));
 }
 
-function materialDestination(p, target, onChange, moving, labelText) {
+// One folder picker for uploading, creating a directory and moving a file.
+// It includes implicit parents of dropped files and excludes a moving subtree.
+function folderPicker(p, onChange, moving = null) {
   const folders = new Set(TEMPLATE_FOLDERS);
-  const counts = new Map();
   for (const file of p.files || []) {
     const path = file.path;
     if (!path) continue;
-    const top = path.split('/')[0];
-    if (!file.isDir) counts.set(top, (counts.get(top) || 0) + 1);
     if (moving?.isDir && (path === moving.path || path.startsWith(moving.path + '/'))) continue;
     // A dropped folder may have child files without a separate directory entry.
     const parts = path.split('/');
@@ -286,22 +297,10 @@ function materialDestination(p, target, onChange, moving, labelText) {
     for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join('/'));
   }
 
-  const category = h('select', { name: 'category' });
   const subdir = h('select', { name: 'folder' });
   const location = h('label', { class: 'lp-field' }, h('span', null, '子目录'), subdir);
-  const top = target.split('/')[0];
-  const categories = TEMPLATE_FOLDERS.slice();
-  // Older records occasionally hold a file outside the eight categories.
-  if (!categories.includes(top)) categories.push('');
-  for (const dir of categories) {
-    const name = dir ? CATEGORY_LABELS[dir] : '其他';
-    const count = !moving && labelText ? '（' + (counts.get(dir) || 0) + '）' : '';
-    category.append(h('option', { value: dir }, name + count));
-  }
-  category.value = TEMPLATE_FOLDERS.includes(top) ? top : '';
 
-  function populate(preferred) {
-    const base = category.value;
+  function select(base, preferred = base) {
     const options = [...folders].filter((path) =>
       base ? path.startsWith(base + '/') : !TEMPLATE_FOLDERS.includes(path.split('/')[0]),
     );
@@ -314,19 +313,35 @@ function materialDestination(p, target, onChange, moving, labelText) {
     onChange(subdir.value);
   }
 
-  category.addEventListener('change', () => populate(category.value));
   subdir.addEventListener('change', () => onChange(subdir.value));
-  populate(target);
+  return { location, select };
+}
+
+function materialDestination(p, target, onChange, moving) {
+  const { location, select } = folderPicker(p, onChange, moving);
+  const top = target.split('/')[0];
+  const category = h('select', { name: 'category' });
+  for (const dir of TEMPLATE_FOLDERS) {
+    category.append(h('option', { value: dir }, CATEGORY_LABELS[dir]));
+  }
+  // Only older records may already be outside the eight categories.
+  if (!TEMPLATE_FOLDERS.includes(top)) category.append(h('option', { value: '' }, '其他'));
+  category.value = TEMPLATE_FOLDERS.includes(top) ? top : '';
+  category.addEventListener('change', () => select(category.value));
+  select(category.value, target);
   return h(
     'div',
     { class: 'lp-category-head' },
-    h('label', { class: 'lp-field' }, h('span', null, labelText || '材料类别'), category),
+    h('label', { class: 'lp-field' }, h('span', null, '材料类别'), category),
     location,
   );
 }
 
 export {
   BACKUP,
+  CATEGORY_LABELS,
+  PAPER_TEXT,
+  RESEARCH_MATERIALS,
   PUBLICATION,
   TEMPLATE_FOLDERS,
   WORKFLOW,
@@ -335,9 +350,9 @@ export {
   buildReasons,
   canWrite,
   categoryFiles,
-  editable,
   fileGroups,
   fileSize,
+  folderPicker,
   formatTime,
   h,
   isAmbiguousPerson,

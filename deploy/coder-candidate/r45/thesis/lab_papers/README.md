@@ -9,6 +9,8 @@
 | 想修改的内容 | 先读 | 约束 |
 | --- | --- | --- |
 | 草稿、保存、撤回、送审 | [草稿](js/r46/draft.js) · [修订](js/r46/revisions.js) · [V2Controller](lib/Controller/V2Controller.php) | 写入须在同一论文锁下重新加载并核对当前修订 |
+| 核对材料与送审 | [分类与确认](js/r46/submission.js) · [材料录入](js/r46/materials.js) | 正文必传。没有原始数据或实验代码时，逐项写明原因 |
+| 审核、改派与撤回 | [决策窗口](js/r46/review.js) · [审核](lib/Controller/ReviewsPapers.php) | 只提交确认窗口打开时的修订。409 后重新核对，不能自动套用到新版 |
 | 个人列表、搜索、详情与回执 | [ReadsPapers](lib/Controller/ReadsPapers.php) | 展示和导出取有效状态，归档需要当前版本和清单对应的回执 |
 | 分片上传与续传 | [队列](js/r46/uploads.js) · [传输](js/r46/transfer.js) · [上传接口](lib/Controller/ManagesUploads.php) · [进度记录](lib/Workflow/UploadStore.php) | 仅原作者在可编辑版本续传。跨浏览器需重新选择原文件并核对已接收的内容 |
 | 目录、导入与下载 | [网盘选择](js/r46/dav.js) · [导入](js/r46/imports.js) · [ManagesMaterials](lib/Controller/ManagesMaterials.php) | 附件正文按 `fileId` 存放，显示路径随目录一起修改，不能覆盖同名文件或直接删除非空目录 |
@@ -33,6 +35,9 @@
 
 ```bash
 python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
+python3 -IBu scripts/review/check.py --only paper-roles
 ```
+
+[角色验证](tests/r46_ui/real-ui.cjs)使用另一个独立实例。按顺序建立一组草稿，复用这些记录验证撤回、退回补交、批准、管理员改派和陈旧页面冲突。`paper-layout.json` 保存两种角色、两种主题和五种宽度的字段位置。不得把测试指向线上实例。
 
 [路由检查](../../../../../scripts/review/r71/paper_routes.php) 无须安装 Nextcloud。[临时实例](../../../../../scripts/review/local/paper_flow.py) 用五个合成身份测试权限、版本竞争、缺件恢复、导出和回执。[浏览器测试](../../../../../scripts/review/local/papers.cjs) 覆盖窄屏、深色和桌面。真实网盘的检查只读。部署与回退见[运维入口](../../../../../scripts/operations/README.md)。

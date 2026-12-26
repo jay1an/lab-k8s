@@ -31,9 +31,11 @@ async function checkLabels(page, selector, count) {
 }
 
 async function createDestination(page, dialog, width) {
-  const category = dialog.locator('select[name=category]')
-  assert.equal(await category.inputValue(), '01-论文材料')
-  await dialog.locator('#lp-missing-data').fill('理论研究，无实验数据')
+  await dialog.getByRole('button', { name: /论文正文/, pressed: true }).waitFor()
+  const dataField = dialog.locator('#lp-missing-data')
+  assert.equal(await dataField.isVisible(), false)
+  await dialog.locator('.lp-reasons summary').click()
+  await dataField.fill('理论研究，无实验数据')
   await dialog.getByRole('button', { name: '新建目录', exact: true }).click()
   await dialog.getByLabel('目录名').fill('第一轮实验')
   await screenshot(page, 'folder', width)
@@ -127,6 +129,10 @@ async function visit(browser, width, colorScheme) {
     await dialog.getByRole('button', { name: '下一步，上传材料' }).click()
     await dialog.getByRole('heading', { name: '上传论文材料' }).waitFor()
     await screenshot(page, 'upload', width)
+    assert.ok(await dialog.locator('.lp-upload-buttons').evaluate(row => {
+      const bottom = row.closest('.lp-dialog-body').getBoundingClientRect().bottom
+      return row.getBoundingClientRect().bottom <= bottom
+    }), 'all file sources reachable above the footer')
     await createDestination(page, dialog, width)
     const chooser = page.waitForEvent('filechooser')
     await dialog.getByRole('button', { name: '选择文件', exact: true }).click()
@@ -134,9 +140,7 @@ async function visit(browser, width, colorScheme) {
     await (await chooser).setFiles({ name: attachment, mimeType: 'text/plain', buffer: Buffer.from(title) })
     await dialog.locator('.lp-files li', { hasText: attachment }).last().waitFor()
     await moveAttachment(page, dialog, width, attachment)
-    await require('./browser/paper-import.cjs').verifyImport(page, fixture, dialog, width, screenshot)
-    await dialog.locator('#lp-missing-data').fill('理论研究，无实验数据')
-    await dialog.locator('#lp-missing-code').fill('理论推导，无需代码')
+    await require('./browser/paper-categories.cjs').verifyMaterials(page, fixture, dialog, width, screenshot)
     await dialog.getByRole('button', { name: '下一步，核对材料' }).click()
     await dialog.getByRole('heading', { name: '确认送审' }).waitFor()
     await screenshot(page, 'confirm', width)

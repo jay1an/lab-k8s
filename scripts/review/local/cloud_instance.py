@@ -73,6 +73,7 @@ class Instance:
                               env=env, capture_output=True, timeout=90)
         if call.returncode:
             raise RuntimeError(f'isolated occ {args[0]} failed ({call.returncode})')
+        return call.stdout
 
     def setup(self):
         self.unpack()

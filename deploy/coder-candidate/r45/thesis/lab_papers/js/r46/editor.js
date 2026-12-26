@@ -2,19 +2,9 @@ export function createEditor(
   { state, captureFocus, restoreFocus },
   { hydrateUploads, pendingUploads },
   { nextBasic, nextMaterials, readMaterialsFields, saveDraftNow, submitWizard, wizardFields, wizardUploadInfo },
-  {
-    PUBLICATION,
-    TEMPLATE_FOLDERS,
-    categoryFiles,
-    fileSize,
-    h,
-    isAmbiguousPerson,
-    materialDestination,
-    personOptionLabel,
-    personText,
-  },
+  { PUBLICATION, TEMPLATE_FOLDERS, h, isAmbiguousPerson, personOptionLabel, personText },
   { closeDialog, showWizardDialog },
-  { filesSection },
+  { wizardMaterialsNode, wizardConfirmNode },
 ) {
   function wizardAdvisors(p) {
     const map = new Map();
@@ -52,6 +42,7 @@ export function createEditor(
       saveState: paper ? 'saved' : 'unsaved',
       saveError: '',
       target: TEMPLATE_FOLDERS[0],
+      reasonsOpen: false,
       fileLimit: 50,
       confirmLimit: 5,
     };
@@ -68,6 +59,11 @@ export function createEditor(
     w.error = '';
     const node = document.querySelector('#lab-papers-dialog .lp-wizard-error');
     if (node) node.remove();
+    const field = document.querySelector('#lab-papers-dialog [aria-describedby="lp-wizard-error"]');
+    if (field) {
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-describedby');
+    }
   }
 
   function markWizardDirty(w) {
@@ -325,7 +321,11 @@ export function createEditor(
       );
     }
     return w.error
-      ? h('div', { class: 'lp-banner lp-banner-error lp-wizard-error', role: 'alert' }, w.error)
+      ? h(
+          'div',
+          { id: 'lp-wizard-error', class: 'lp-banner lp-banner-error lp-wizard-error', role: 'alert' },
+          w.error,
+        )
       : null;
   }
 
@@ -372,7 +372,13 @@ export function createEditor(
         'aria-live': 'polite',
       },
       h('strong', null, status.label),
-      p ? h('span', { class: 'lp-save-version' }, '版本 ' + (p.version || 1)) : null,
+      p
+        ? h(
+            'span',
+            { class: 'lp-save-version' },
+            '版本 ' + (p.version || 1) + (w.step === 3 ? ' · 修订 ' + w.revision : ''),
+          )
+        : null,
     );
   }
 
@@ -490,7 +496,7 @@ export function createEditor(
           ),
         ];
       } else {
-        body.append(wizardConfirmNode(w, p));
+        body.append(wizardConfirmNode(w, p, wizardAdvisors(p)));
         note = '审核前可撤回修改，通过后只读。';
         const disabled = w.busy || Boolean(w.conflict);
         buttons = [
@@ -527,198 +533,5 @@ export function createEditor(
     body.scrollTop = previousScroll;
   }
 
-  function wizardMaterialsNode(w, p) {
-    const dataFiles = categoryFiles(p, '02-原始数据');
-    const codeFiles = categoryFiles(p, '04-实验代码');
-    const allFiles = (p.files || []).filter((f) => !f.isDir);
-    const allBytes = allFiles.reduce((sum, f) => sum + Number(f.size || 0), 0);
-    const reasonNode = h(
-      'div',
-      { class: 'lp-section' },
-      h('h4', null, '缺项说明'),
-      dataFiles.length
-        ? h('p', { class: 'lp-meta' }, '已附原始数据。')
-        : h(
-            'label',
-            { class: 'lp-field' },
-            h('span', null, '原始数据缺项说明 *'),
-            h(
-              'textarea',
-              {
-                id: 'lp-missing-data',
-                rows: '2',
-                oninput: (e) => {
-                  w.missingData = e.target.value;
-                  markWizardDirty(w);
-                  clearWizardError(w);
-                },
-              },
-              w.missingData || '',
-            ),
-          ),
-      codeFiles.length
-        ? h('p', { class: 'lp-meta' }, '已附实验代码。')
-        : h(
-            'label',
-            { class: 'lp-field' },
-            h('span', null, '实验代码缺项说明 *'),
-            h(
-              'textarea',
-              {
-                id: 'lp-missing-code',
-                rows: '2',
-                oninput: (e) => {
-                  w.missingCode = e.target.value;
-                  markWizardDirty(w);
-                  clearWizardError(w);
-                },
-              },
-              w.missingCode || '',
-            ),
-          ),
-      (w.otherReasons || []).length
-        ? h(
-            'div',
-            { class: 'lp-reason-box' },
-            h('strong', null, '既有其他说明（保留）'),
-            h('div', null, w.otherReasons.join('；')),
-          )
-        : null,
-      h(
-        'p',
-        { class: 'lp-meta' },
-        '没有原始数据或实验代码时请分别说明原因，例如“理论研究无数据”“仅理论证明”；材料会随论文归档，不会公开到数据集或模型库。',
-      ),
-    );
-    return h(
-      'div',
-      null,
-      h(
-        'div',
-        { class: 'lp-wizard-context' },
-        h('h3', null, p.title || '未命名论文'),
-        h(
-          'span',
-          { class: 'lp-meta lp-wizard-revision' },
-          '版本 ' + (w.version || 1) + ' · 修订 ' + w.revision,
-        ),
-      ),
-      materialDestination(
-        p,
-        w.target,
-        (value) => {
-          w.target = value;
-        },
-        null,
-        '材料类别（上传到）',
-      ),
-      h(
-        'div',
-        { class: 'lp-materials-head' },
-        h('h3', null, '已添加'),
-        h(
-          'span',
-          { class: 'lp-meta' },
-          '共 ' + allFiles.length + ' 个文件' + (allFiles.length ? ' · ' + fileSize(allBytes) : ''),
-        ),
-      ),
-      filesSection(p, true, {
-        prefix: 'lpw',
-        showTitle: false,
-        limit: w.fileLimit || 50,
-        onMore: () => {
-          w.fileLimit = Number(w.fileLimit || 50) + 50;
-          renderWizard();
-        },
-      }),
-      reasonNode,
-    );
-  }
-
-  function wizardConfirmNode(w, p) {
-    const candidates = wizardAdvisors(p);
-    const advisor = p.advisor || (candidates.length === 1 ? candidates[0] : null);
-    const authors = (p.authors || [])
-      .map((a) => personText(a, ''))
-      .filter(Boolean)
-      .join('，');
-    const nonDirs = (p.files || []).filter((f) => !f.isDir);
-    const totalBytes = nonDirs.reduce((sum, f) => sum + Number(f.size || 0), 0);
-    const dataFiles = categoryFiles(p, '02-原始数据');
-    const codeFiles = categoryFiles(p, '04-实验代码');
-    const reasonBoxes = [];
-    if (!dataFiles.length)
-      reasonBoxes.push(
-        h(
-          'div',
-          { class: 'lp-reason-box' },
-          h('strong', null, '未附原始数据'),
-          h('div', null, w.missingData || '未填写说明'),
-        ),
-      );
-    if (!codeFiles.length)
-      reasonBoxes.push(
-        h(
-          'div',
-          { class: 'lp-reason-box' },
-          h('strong', null, '未附实验代码'),
-          h('div', null, w.missingCode || '未填写说明'),
-        ),
-      );
-    (w.otherReasons || []).forEach((r) =>
-      reasonBoxes.push(h('div', { class: 'lp-reason-box' }, h('strong', null, '其他说明'), h('div', null, r))),
-    );
-    return h(
-      'div',
-      null,
-      h(
-        'div',
-        { class: 'lp-confirm-block' },
-        h('h4', null, p.title || '未命名论文'),
-        h(
-          'p',
-          { class: 'lp-meta' },
-          [authors, PUBLICATION[p.publicationStatus] || p.publicationStatus].filter(Boolean).join(' · '),
-        ),
-        h('p', { class: 'lp-meta' }, '版本 ' + (w.version || 1) + ' · 修订 ' + w.revision),
-        h(
-          'dl',
-          { class: 'lp-confirm-meta' },
-          h(
-            'div',
-            null,
-            h('dt', null, '审核导师'),
-            h('dd', null, advisor ? personOptionLabel(advisor, candidates) : '未绑定导师（送审前必须绑定）'),
-          ),
-          h(
-            'div',
-            null,
-            h('dt', null, '材料总数'),
-            h('dd', null, nonDirs.length + ' 个文件 · ' + fileSize(totalBytes)),
-          ),
-        ),
-        h(
-          'div',
-          { class: 'lp-confirm-block' },
-          h('h4', null, '材料清单'),
-          filesSection(p, false, {
-            prefix: 'lpc',
-            showTitle: false,
-            actions: false,
-            readonlyMessage: null,
-            limit: w.confirmLimit || 5,
-            onMore: () => {
-              w.confirmLimit = Number(w.confirmLimit || 5) + 20;
-              renderWizard();
-            },
-          }),
-        ),
-        reasonBoxes.length
-          ? h('div', { class: 'lp-confirm-block' }, h('h4', null, '缺项说明'), reasonBoxes)
-          : null,
-      ),
-    );
-  }
-
-  return { markWizardDirty, openCreate, openWizard, renderWizard };
+  return { clearWizardError, markWizardDirty, openCreate, openWizard, renderWizard };
 }

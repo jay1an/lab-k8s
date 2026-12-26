@@ -15,6 +15,7 @@ PACKAGES = {
     'runtime': {'packaging.requirements': 'packaging'},
     'http': API,
     'accounts': API,
+    'paper-roles': {'requests': 'requests'},
     'nextcloud': {module: OPS[module] for module in ('requests', 'cryptography.x509')},
 }
 

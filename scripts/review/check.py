@@ -145,6 +145,8 @@ class Checks:
             if self.options.nextcloud:
                 screens = ['--screenshots', self.logs] if self.options.browser else []
                 self.run('paper-flow', [*PYTHON, HERE / 'nextcloud.py', *screens])
+        elif group == 'paper-roles':
+            self.run('paper-roles', [*PYTHON, PAPERS / 'tests/r46_ui/real.py', '--screenshots', self.logs])
         elif group == 'accounts':
             # First login and the required password change use a real browser.
             self.run('accounts-browser', ['node', '-e', "require('./scripts/review/local/browser/launch.cjs').browserTools()"])
@@ -163,7 +165,7 @@ class Checks:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--only', choices=(*GROUPS, 'accounts'), nargs='+')
+    parser.add_argument('--only', choices=(*GROUPS, 'accounts', 'paper-roles'), nargs='+')
     parser.add_argument('--race', action='store_true')
     parser.add_argument('--browser', action='store_true')
     parser.add_argument('--nextcloud', action='store_true')

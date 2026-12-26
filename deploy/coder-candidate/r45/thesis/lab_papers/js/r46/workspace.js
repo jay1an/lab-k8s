@@ -24,6 +24,7 @@
     load('imports'),
     load('draft'),
     load('materials'),
+    load('submission'),
     load('editor'),
     load('directory'),
     load('exports'),
@@ -43,6 +44,7 @@
     { createImports },
     { createDraft },
     { createMaterials },
+    { createSubmission },
     { createEditor },
     { createDirectory },
     { createExports },
@@ -65,6 +67,7 @@
     workflow: '',
     loading: true,
     error: '',
+    notice: '',
     people: [],
     peopleNext: null,
     peopleTotal: 0,
@@ -103,6 +106,7 @@
   const editorEvents = {
     renderWizard: () => editor.renderWizard(),
     markWizardDirty: (w) => editor.markWizardDirty(w),
+    clearWizardError: (w) => editor.clearWizardError(w),
   };
   const journal = createJournal(page);
   const dialogs = createDialogs(page, paper, editorEvents);
@@ -117,10 +121,11 @@
   const imports = createImports(page, revisions, paper, dialogs, dav);
   const draft = createDraft(page, paper, revisions, uploads, editorEvents, dialogs);
   const materials = createMaterials(page, paper, uploads, editorEvents, imports, revisions, draft, dialogs);
-  const editor = createEditor(page, uploads, draft, paper, dialogs, materials);
+  const submission = createSubmission(paper, materials, editorEvents);
+  const editor = createEditor(page, uploads, draft, paper, dialogs, submission);
   const directory = createDirectory(page, paper, dialogs);
   const exports = createExports(page, paper);
-  const review = createReview(paper, page, dialogs, editor, directory, uploads);
+  const review = createReview(paper, page, dialogs, editor, directory);
   const views = createViews(paper, page, exports, editor, review, materials);
   const { detailNode, emptyLibrary, filteredPapers, listNode, renderHeader, resetFilters, scopeTabs } = views;
   const { canWrite, h } = paper;
@@ -208,6 +213,15 @@
     const focus = captureFocus();
     root.classList.toggle('lp-has-detail', Boolean(state.detail) && state.scope !== 'people');
     const header = renderHeader();
+    if (!state.profile) {
+      root.replaceChildren(
+        header,
+        state.loading
+          ? h('p', { role: 'status', class: 'lp-meta' }, '正在读取账号信息…')
+          : h('button', { type: 'button', class: 'lp-btn', onclick: boot }, '重新读取账号'),
+      );
+      return;
+    }
     const tabs = scopeTabs();
     let content;
     if (state.scope === 'students') {
@@ -257,7 +271,8 @@
 
   async function loadMe() {
     const me = await api('/me');
-    state.profile = me.profile || {};
+    if (!me.profile || me.capabilities?.active === false) throw new Error('当前账号暂时无法使用论文归档。');
+    state.profile = me.profile;
     state.advisors = me.advisors || [];
     state.capabilities = me.capabilities || {};
     const target = new URLSearchParams(window.location.search).get('view');
@@ -318,10 +333,18 @@
       return;
     }
     const seq = detailSequence;
-    if ((await loadList()) && state.detail && detailSequence === seq) await selectPaper(state.detail.id, true);
+    if (!(await loadList()) || !state.detail || detailSequence !== seq) return;
+    // A withdrawn, returned or accepted paper leaves the advisor's inbox. Its
+    // previous actions must disappear, including when another tab handled it.
+    if (state.scope === 'review' && !state.papers.some((p) => p.id === state.detail.id)) {
+      closeDetail();
+      return;
+    }
+    await selectPaper(state.detail.id, true);
   }
 
   async function selectPaper(id, silent) {
+    if (!silent) state.notice = '';
     const request = ++detailSequence;
     const scope = state.scope;
     const revision = state.detail && state.detail.revision;
@@ -340,6 +363,11 @@
       state.error = '';
     } catch (e) {
       if (!activeRequest()) return;
+      if (state.detail?.id === id && [401, 403, 404].includes(e.status)) {
+        const wizard = wizardForPaper(state.detail);
+        if (wizard) markWizardConflict(wizard);
+        state.detail = null;
+      }
       state.error = e.message;
     }
     render();
@@ -367,6 +395,7 @@
     detailSequence++;
     state.peopleSequence++;
     state.scope = scope;
+    state.notice = '';
     state.detail = null;
     state.selected = [];
     state.papers = [];
@@ -406,6 +435,8 @@
   });
 
   async function boot() {
+    state.loading = true;
+    state.error = '';
     render();
     try {
       await loadMe();

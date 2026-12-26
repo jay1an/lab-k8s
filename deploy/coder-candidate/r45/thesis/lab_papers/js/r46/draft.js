@@ -1,6 +1,15 @@
 export function createDraft(
   { api, loadList, root, selectPaper, state },
-  { buildReasons, categoryFiles, parseReasons, personText, specificReasonValid },
+  {
+    PAPER_TEXT,
+    RESEARCH_MATERIALS,
+    CATEGORY_LABELS,
+    buildReasons,
+    categoryFiles,
+    parseReasons,
+    personText,
+    specificReasonValid,
+  },
   { markWizardConflict, tryReconcileOwn },
   { hydrateUploads, pendingUploads, submitBlocker },
   { markWizardDirty, renderWizard },
@@ -118,13 +127,18 @@ export function createDraft(
     if (!paper) return '草稿尚未创建';
     const blocker = submitBlocker(paper);
     if (blocker) return blocker;
-    if (!categoryFiles(paper, '01-论文材料').length) return '送审前至少需要一份论文材料（论文正文）。';
-    if (submitting && !paper.advisor?.uid) return '尚未绑定导师。请返回第一步选择导师，或联系管理员绑定。';
-    if (!categoryFiles(paper, '02-原始数据').length && !specificReasonValid(w.missingData)) {
-      return '请上传原始数据，或具体说明缺少数据的原因。';
+    if (!categoryFiles(paper, PAPER_TEXT).length) {
+      w.target = PAPER_TEXT;
+      return '请先上传论文正文。';
     }
-    if (!categoryFiles(paper, '04-实验代码').length && !specificReasonValid(w.missingCode)) {
-      return '请上传实验代码，或具体说明缺少代码的原因。';
+    if (submitting && !paper.advisor?.uid) return '尚未绑定导师。请返回第一步选择导师，或联系管理员绑定。';
+    for (const item of RESEARCH_MATERIALS) {
+      if (!categoryFiles(paper, item.folder).length && !specificReasonValid(w[item.field])) {
+        w.target = item.folder;
+        w.reasonsOpen = true;
+        w.invalidReason = item.id;
+        return '请上传' + CATEGORY_LABELS[item.folder] + '，或填写未上传的具体原因。';
+      }
     }
     return '';
   }
@@ -132,7 +146,16 @@ export function createDraft(
   function validationError(w, message) {
     w.error = message;
     renderWizard();
-    document.querySelector('#lab-papers-dialog .lp-wizard-error')?.scrollIntoView({ block: 'nearest' });
+    const field = w.step === 2 && w.invalidReason ? document.getElementById(w.invalidReason) : null;
+    w.invalidReason = '';
+    if (field) {
+      field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-describedby', 'lp-wizard-error');
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: 'nearest' });
+    } else {
+      document.querySelector('#lab-papers-dialog .lp-wizard-error')?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   // Never fetch a newer revision and silently apply an older form to it.
@@ -208,6 +231,8 @@ export function createDraft(
     }
     w.busy = true;
     w.error = '';
+    // Freeze the exact fields the user saved, including during attachment reconciliation.
+    renderWizard();
     try {
       if (!(await waitForFiles(w))) return;
       if (destination === 3) {

@@ -15,11 +15,15 @@ export function createDialogs({ root, state }, { h }, { renderWizard }) {
     if (!state.wizard && !state.dialogKind) state.dialogReturnFocus = document.activeElement;
     const dialog = h(
       'dialog',
-      { id: 'lab-papers-dialog', class: 'lp-dialog' + (options.class ? ' ' + options.class : '') },
+      {
+        id: 'lab-papers-dialog',
+        'aria-labelledby': 'lp-dialog-title',
+        class: 'lp-dialog' + (options.class ? ' ' + options.class : ''),
+      },
       h(
         'div',
         { class: 'lp-dialog-head' },
-        h('h2', null, title),
+        h('h2', { id: 'lp-dialog-title' }, title),
         h(
           'button',
           { type: 'button', class: 'lp-dialog-close', 'aria-label': '关闭', onclick: () => closeDialog() },
@@ -37,12 +41,17 @@ export function createDialogs({ root, state }, { h }, { renderWizard }) {
     state.dialogKind = options.wizard ? 'wizard' : 'generic';
     if (dialog.showModal) dialog.showModal();
     else dialog.setAttribute('open', '');
-    const focusTarget = dialog.querySelector('input:not([type=hidden]), textarea, select, button');
+    const focusTarget =
+      dialog.querySelector('.lp-dialog-body :is(input:not([type=hidden]), textarea, select, button):enabled') ||
+      dialog.querySelector('.lp-dialog-close');
     if (focusTarget) focusTarget.focus();
     return dialog;
   }
 
-  function closeDialog(force) {
+  function closeDialog(requested) {
+    // A click listener also receives an argument. Only our explicit true can
+    // dismiss a pending write or discard a dirty wizard without prompting.
+    const force = requested === true;
     const dialog = document.getElementById('lab-papers-dialog');
     const kind = state.dialogKind;
     if (!force && dialog?.getAttribute('aria-busy') === 'true') return false;
@@ -73,11 +82,11 @@ export function createDialogs({ root, state }, { h }, { renderWizard }) {
     if (!state.dialogReturnFocus) state.dialogReturnFocus = document.activeElement;
     const dialog = h(
       'dialog',
-      { id: 'lab-papers-dialog', class: 'lp-dialog lp-wizard' },
+      { id: 'lab-papers-dialog', 'aria-labelledby': 'lp-dialog-title', class: 'lp-dialog lp-wizard' },
       h(
         'div',
         { class: 'lp-dialog-head' },
-        h('h2', null, '新建论文'),
+        h('h2', { id: 'lp-dialog-title' }, '新建论文'),
         h(
           'button',
           { type: 'button', class: 'lp-dialog-close', 'aria-label': '关闭', onclick: () => closeDialog() },

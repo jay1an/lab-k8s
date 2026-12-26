@@ -6,7 +6,6 @@ export function createViews(
     actionText,
     authorsText,
     canWrite,
-    editable,
     formatTime,
     h,
     label,
@@ -107,7 +106,11 @@ export function createViews(
             '送审前请补全提交人和导师的姓名。现在可以先保存草稿。',
           )
         : null,
-      state.error ? h('div', { class: 'lp-banner lp-banner-error', role: 'alert' }, state.error) : null,
+      state.error
+        ? h('div', { class: 'lp-banner lp-banner-error', role: 'alert' }, state.error)
+        : state.notice
+          ? h('div', { class: 'lp-banner lp-outcome', role: 'status' }, state.notice)
+          : null,
       state.storageWarning
         ? h(
             'div',
@@ -120,7 +123,7 @@ export function createViews(
 
   function scopeTabs() {
     const p = state.profile || {};
-    const tabs = p.teacher && !p.student ? [] : [{ id: 'mine', label: '我的论文' }];
+    const tabs = p.student ? [{ id: 'mine', label: '我的论文' }] : [];
     if (p.teacher || p.admin || state.capabilities.review) tabs.push({ id: 'review', label: '待我审核' });
     if (p.teacher) tabs.push({ id: 'students', label: '我的学生' });
     if (p.admin || state.capabilities.manage) tabs.push({ id: 'all', label: '档案库' });
@@ -417,12 +420,11 @@ export function createViews(
     const history = Array.isArray(p.history) ? p.history : [];
     const missing = Array.isArray(p.missingReasons) ? p.missingReasons : [];
     const returnInfo = latestReturnInfo(p);
-    const editableNow = editable(p);
-    const writable = canWrite(p) && !editableNow;
+    const editableNow = canWrite(p);
     const reviewMode = actionNames.includes('return') || actionNames.includes('approve');
     const ownerReview = p.state === 'review' && actionNames.includes('withdraw');
     const archived = p.state === 'archived';
-    const fileNode = filesSection(p, writable, { readonlyMessage: null });
+    const fileNode = filesSection(p, false, { title: editableNow ? '论文材料' : null, readonlyMessage: null });
     const actionBar = h(
       'div',
       { class: 'lp-actions' },

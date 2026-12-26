@@ -47,7 +47,7 @@ assert.ok(js.includes('roleGuidance') && js.includes('state.profile.admin') && j
 assert.ok(!/window\.location\s*=/.test(js), 'no direct auth redirect');
 assert.ok(js.includes('state.wizard?.dirty') && js.includes('captureFocus'), 'draft/focus protection');
 assert.ok(js.includes('lp-file-group-head') && js.includes('lp-file-full'), 'full paths available in file groups');
-const realUi=read('tests/r46_ui/real-ui.cjs');
+const realUi = readdirSync(here).filter(file => file.endsWith('.cjs')).map(file => read('tests/r46_ui/' + file)).join('\n');
 assert.ok(!/force\s*:|setInputFiles/.test(realUi), 'browser regression uses real locator/keyboard/filechooser interactions');
 assert.ok(!/remote\.php\/dav/.test(realUi), 'DAV is allowed in normal browser flow');
 assert.ok(realUi.includes('files/init') && realUi.includes('files/chunk') && realUi.includes('download') && realUi.includes('从网盘选取'), 'R46 network/DAV/download regression retained');
@@ -87,7 +87,7 @@ assert.ok(js.includes('withdrawDialog') && js.includes('撤回并编辑') && js.
 assert.ok(js.includes("if ($state==='review') $actions[]='withdraw'") === false, 'withdraw availability is driven by server actions, not duplicated client state');
 assert.ok(js.includes("actionNames.includes('withdraw')") && js.includes('ownerReview'), 'R48 only server-authorized withdraw action displays');
 assert.ok(realUi.includes('save draft states, retry, recovery and stale page') && realUi.includes('withdraw cancel/confirm/retain/edit/re-submit') && realUi.includes('withdraw 409 stale page') && realUi.includes('locked original controls'), 'R48 interaction regressions');
-assert.ok(realUi.includes("W4_VISUAL === '1'") && realUi.includes('r48-'), 'R48 visual matrix is opt-in for the local evidence run');
+assert.ok(realUi.includes("visualFlow(theme, mobile") && realUi.includes('r48-'), 'R48 visual matrix uses the local browser fixture');
 assert.ok(!realPy.includes('add_withdraw_fixture'), 'R48 uses the integrated backend');
 assert.ok(read('appinfo/routes.php').includes("'name' => 'v2#withdraw', 'url' => '/api/v2/papers/{id}/withdraw', 'verb' => 'POST'"), 'R48 withdrawal route registered');
 assert.ok(read('lib/Controller/V2Controller.php').includes('public function withdraw('), 'R48 withdrawal controller present');

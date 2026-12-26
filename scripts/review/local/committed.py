@@ -23,12 +23,13 @@ def tools(groups, options):
         env['LAB_TEST_PG_BIN'] = str(postgres_bin(postgres_env))
         if 'LD_LIBRARY_PATH' in postgres_env:
             env['LAB_TEST_PG_LIB'] = postgres_env['LD_LIBRARY_PATH']
-    if 'cloud' in groups:
+    if groups.intersection({'cloud', 'paper-roles'}):
         env['LAB_TEST_PHP'] = str(php_path())
-    if options.nextcloud or (options.browser and (os.environ.get('LAB_TEST_NEXTCLOUD')
-                                                  or (ROOT / 'target/tools' / PACKAGE).is_file())):
+    local_cloud = os.environ.get('LAB_TEST_NEXTCLOUD') or (ROOT / 'target/tools' / PACKAGE).is_file()
+    browser = options.browser or bool(groups.intersection({'accounts', 'paper-roles'}))
+    if 'paper-roles' in groups or options.nextcloud or (browser and local_cloud):
         env['LAB_TEST_NEXTCLOUD'] = str(bundle())
-    if options.browser and os.environ.get('LAB_TEST_CJK_FONT'):
+    if browser and os.environ.get('LAB_TEST_CJK_FONT'):
         env['LAB_TEST_CJK_FONT'] = str(Path(os.environ['LAB_TEST_CJK_FONT']).resolve(strict=True))
     return env
 
@@ -49,7 +50,8 @@ def retain_results(root, output):
         if not result.name.startswith(('local-check-', 'lab-cross-')) or result.is_symlink() or not result.is_dir():
             continue
         for file in result.iterdir():
-            if file.suffix in ('.png', '.log') and not file.is_symlink() and file.is_file():
+            evidence = file.suffix in ('.png', '.log') or file.name == 'paper-layout.json'
+            if evidence and not file.is_symlink() and file.is_file():
                 target = output / result.name
                 target.mkdir(exist_ok=True)
                 shutil.copyfile(file, target / file.name)
@@ -61,7 +63,7 @@ def run(options, selected):
     packages = []
     if groups.intersection({'portal', 'http'}):
         packages.append('web/lab-portal')
-    if options.browser or 'accounts' in groups:
+    if options.browser or groups.intersection({'accounts', 'paper-roles'}):
         packages.append('scripts/review/local/browser')
     with temporary('lab-committed-') as work:
         root = Path(work) / 'src'

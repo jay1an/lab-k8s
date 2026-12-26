@@ -108,6 +108,8 @@ export function createMaterials(
     const totalEntries = groups.reduce((sum, g) => sum + g.entries.length, 0);
     const fileInput = h('input', {
       id: prefix + '-file-input',
+      'aria-label': '选择文件',
+      tabindex: '-1',
       type: 'file',
       multiple: true,
       class: 'lp-sr-only',
@@ -115,6 +117,8 @@ export function createMaterials(
     });
     const dirInput = h('input', {
       id: prefix + '-dir-input',
+      'aria-label': '选择文件夹',
+      tabindex: '-1',
       type: 'file',
       multiple: true,
       webkitdirectory: true,
@@ -124,6 +128,8 @@ export function createMaterials(
     });
     const restoreInput = h('input', {
       id: prefix + '-restore-input',
+      'aria-label': '重新选择文件',
+      tabindex: '-1',
       type: 'file',
       class: 'lp-sr-only',
       onchange: (e) => handleRestoreInput(e.target),
@@ -152,7 +158,20 @@ export function createMaterials(
     return h(
       'section',
       { class: 'lp-section lp-materials' },
-      showTitle ? h('h3', null, writable ? '论文材料' : '论文材料（只读）') : null,
+      showTitle ? h('h3', null, o.title || '论文材料（只读）') : null,
+      writable && o.destination
+        ? o.destination(
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'lp-btn lp-btn-small lp-btn-quiet',
+                onclick: () => editMaterial(p, 'mkdir'),
+              },
+              '新建目录',
+            ),
+          )
+        : null,
       writable
         ? h(
             'div',
@@ -168,7 +187,11 @@ export function createMaterials(
             h(
               'div',
               { class: 'lp-upload-buttons' },
-              h('button', { type: 'button', class: 'lp-btn', onclick: () => fileInput.click() }, '选择文件'),
+              h(
+                'button',
+                { type: 'button', class: 'lp-btn lp-btn-primary', onclick: () => fileInput.click() },
+                '选择文件',
+              ),
               h('button', { type: 'button', class: 'lp-btn', onclick: () => dirInput.click() }, '选择文件夹'),
               h('button', { type: 'button', class: 'lp-btn', onclick: openImport }, '从网盘选取'),
             ),
@@ -179,21 +202,6 @@ export function createMaterials(
         : o.readonlyMessage === null
           ? null
           : h('p', { class: 'lp-readonly' }, o.readonlyMessage || '当前版本只读。'),
-      writable
-        ? h(
-            'div',
-            { class: 'lp-secondary-actions' },
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'lp-btn lp-btn-small lp-btn-quiet',
-                onclick: () => editMaterial(p, 'mkdir'),
-              },
-              '新建目录',
-            ),
-          )
-        : null,
       pending.length ? h('div', { class: 'lp-banner lp-banner-warn', role: 'alert' }, submitBlocker(p)) : null,
       pending.length
         ? h(
@@ -245,6 +253,8 @@ export function createMaterials(
       pending.length > 20
         ? h('p', { class: 'lp-meta' }, '另有 ' + (pending.length - 20) + ' 个文件，按顺序处理。')
         : null,
+      o.notes || null,
+      shownGroups.length ? o.summary || null : null,
       shownGroups.length
         ? h(
             'div',
@@ -271,11 +281,9 @@ export function createMaterials(
               ),
             ),
           )
-        : h(
-            'p',
-            { class: 'lp-empty' },
-            writable ? '还没有材料。请添加论文正文；缺少科研数据或代码时请说明原因。' : '暂无材料。',
-          ),
+        : writable
+          ? null
+          : h('p', { class: 'lp-empty' }, '暂无材料。'),
       more,
     );
   }

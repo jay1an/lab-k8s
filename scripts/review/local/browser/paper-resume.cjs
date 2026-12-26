@@ -52,6 +52,7 @@ async function verifyResume(browser, first, title) {
     await route.abort('failed')
   }, {times:1})
   await choose(first, dialog, '选择文件', file)
+  await dialog.locator('.lp-reasons summary').click()
   const reason = dialog.locator('#lp-missing-data')
   try {
     await Promise.race([received.promise,first.waitForTimeout(10000)])

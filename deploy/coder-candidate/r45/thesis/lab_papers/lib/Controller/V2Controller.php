@@ -299,7 +299,7 @@ class V2Controller extends Controller
 
     private function hasSpecificReason(array $reasons, string $kind): bool
     {
-        $pat = ($kind === 'data') ? '/^\s*(数据|科研数据|data)\s*[:：]\s*(.+)$/iu' : '/^\s*(代码|实验代码|code)\s*[:：]\s*(.+)$/iu';
+        $pat = ($kind === 'data') ? '/^\s*(数据|科研数据|data)\s*[:：]\s*(.+)$/isu' : '/^\s*(代码|实验代码|code)\s*[:：]\s*(.+)$/isu';
         foreach ($reasons as $v) {
             $s = trim(is_array($v) ? (string) ($v['reason'] ?? '') : (string) $v);
             if (!preg_match($pat, $s, $m)) {
@@ -586,13 +586,13 @@ class V2Controller extends Controller
         foreach ($p['files'] ?? [] as $f) {
             if (!($f['isDir'] ?? false)) {
                 $path = (string) ($f['path'] ?? '');
-                if (str_starts_with($path, '01-论文材料')) {
+                if (str_starts_with($path, '01-论文材料/')) {
                     $hasMaterial = true;
                 }
-                if (str_starts_with($path, '02-原始数据')) {
+                if (str_starts_with($path, '02-原始数据/')) {
                     $hasData = true;
                 }
-                if (str_starts_with($path, '04-实验代码')) {
+                if (str_starts_with($path, '04-实验代码/')) {
                     $hasCode = true;
                 }
             }
