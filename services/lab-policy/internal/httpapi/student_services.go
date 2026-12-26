@@ -55,6 +55,24 @@ func validateSelections(ctx context.Context, client *members.Client, options sto
 	return nil
 }
 
+// Account creation and later edits use the same settings. Partial edits
+// must not reset other permissions by interpreting omitted fields as false.
+type studentInput struct {
+	GPUs     *int      `json:"gpus"`
+	Training string    `json:"training,omitempty"`
+	Exchange *bool     `json:"exchange"`
+	Projects *bool     `json:"projects"`
+	Advisors *[]string `json:"advisors"`
+}
+
+func (v *studentInput) options() (*store.StudentOptions, error) {
+	if v.GPUs == nil || v.Exchange == nil || v.Projects == nil || v.Advisors == nil {
+		return nil, store.ErrStudentOptions
+	}
+	out := &store.StudentOptions{GPUs: *v.GPUs, Training: v.Training, Exchange: *v.Exchange, Projects: *v.Projects, Advisors: *v.Advisors}
+	return out, out.Validate()
+}
+
 func (s *Server) changeStudentServices(w http.ResponseWriter, r *http.Request, actor *auth.Identity) {
 	noStore(w)
 	if !s.requireAdmin(w, r, actor) {
@@ -70,16 +88,11 @@ func (s *Server) changeStudentServices(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	var change struct {
-		Username string `json:"username"`
-		Version  int64  `json:"revision"`
-		Action   string `json:"action"`
-		Confirm  string `json:"confirm,omitempty"`
-		Settings *struct {
-			GPUs     *int      `json:"gpus"`
-			Exchange *bool     `json:"exchange"`
-			Projects *bool     `json:"projects"`
-			Advisors *[]string `json:"advisors"`
-		} `json:"settings,omitempty"`
+		Username string        `json:"username"`
+		Version  int64         `json:"revision"`
+		Action   string        `json:"action"`
+		Confirm  string        `json:"confirm,omitempty"`
+		Settings *studentInput `json:"settings,omitempty"`
 	}
 	if !readAdminObject(w, r, &change) {
 		return
@@ -94,11 +107,11 @@ func (s *Server) changeStudentServices(w http.ResponseWriter, r *http.Request, a
 	}
 	var options *store.StudentOptions
 	if v := change.Settings; v != nil {
-		if v.GPUs == nil || v.Exchange == nil || v.Projects == nil || v.Advisors == nil {
+		options, err = v.options()
+		if err != nil {
 			invalidMember(w, r, "services")
 			return
 		}
-		options = &store.StudentOptions{GPUs: *v.GPUs, Exchange: *v.Exchange, Projects: *v.Projects, Advisors: *v.Advisors}
 		if len(options.Advisors) > 0 {
 			client, err := s.Members.Connect(r.Context())
 			if err == nil {

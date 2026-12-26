@@ -17,13 +17,13 @@ import (
 )
 
 type memberInput struct {
-	RequestID uuid.UUID            `json:"request_id"`
-	Username  string               `json:"username"`
-	Name      string               `json:"display_name"`
-	Role      string               `json:"role"`
-	Profile   string               `json:"profile"`
-	Password  string               `json:"password"`
-	Access    store.StudentOptions `json:"services"`
+	RequestID uuid.UUID     `json:"request_id"`
+	Username  string        `json:"username"`
+	Name      string        `json:"display_name"`
+	Role      string        `json:"role"`
+	Profile   string        `json:"profile"`
+	Password  string        `json:"password"`
+	Access    *studentInput `json:"services"`
 }
 
 func (m memberInput) invalid() string {
@@ -144,7 +144,15 @@ func (s *Server) handleCreateMember(w http.ResponseWriter, r *http.Request, id *
 		return
 	}
 	m := store.Registration{RequestID: input.RequestID, Actor: id.SubjectID, Username: input.Username,
-		Name: input.Name, Role: input.Role, Profile: input.Profile, Access: input.Access}
+		Name: input.Name, Role: input.Role, Profile: input.Profile}
+	if input.Access != nil {
+		options, err := input.Access.options()
+		if err != nil {
+			invalidMember(w, r, "services")
+			return
+		}
+		m.Access = *options
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	registered, replay, err := s.createMember(ctx, m, input.Password)

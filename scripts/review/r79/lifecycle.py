@@ -73,6 +73,8 @@ def run():
             options = dict(gpus=2, exchange=True, projects=True, advisors=[advisor['key']])
             for bad in (
                 dict(gpus=3),
+                dict(training="single"),
+                dict(gpus=0, training="invalid"),
                 dict(exchange=False),
                 dict(advisors=['0' * 64]),
                 dict(advisors=[advisor['key']] * 2),
@@ -125,6 +127,17 @@ def run():
                 'PASS first sign-in, prior edit, single compute enrollment, direct GPU quota and stale lease denial'
             )
             edit(400, 'graduate', confirm='other')
+            for mode in ('single', 'approval'):
+                updated = dict(next_options, gpus=0, training=mode)
+                edit(202, 'save', settings=updated)
+                row = roster()['students'][0]
+                assert row['settings'] == updated and sql(
+                    db, "SELECT gpu_standard FROM budgets JOIN subjects USING(coder_user_id) WHERE username='learner-79'"
+                ) == '0'
+            edit(202, 'save', settings=next_options)
+            row = roster()['students'][0]
+            assert row['settings'] == next_options
+            print('PASS edit training-only settings and restore shared GPU permission')
             assert row['storage_busy']
             edit(409, 'graduate', confirm=row['username'])
             sql(db, "UPDATE storage_tasks SET status='READY'")
