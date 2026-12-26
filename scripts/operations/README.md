@@ -42,7 +42,7 @@
 | 师生入口 | [academic.py](r74/academic.py) `check` | 门户新建账号首次登录自动显示。旧账号或变更组后用 `sync` 更新展示标记 |
 | 网盘服务上限 | [dav_students.py](r75/dav_students.py) `check r22a` 或 `check r22b` | 个人盘接入期间保留 1 核。改上限会重建服务，先核对 [R76 前提](r76/README.md) |
 | 个人盘接入 | [personal_dav.py](r76/personal_dav.py) `qa verify` 和 [views.py](r76/views.py) `qa verify` | 仅适用于早期三名授权成员。新学生的目录和实验盘由[权限队列](r79/README.md)处理 |
-| 网盘扩展 | [cloud_release.py](cloud_release.py) `verify` | 一并核对论文、门户跳转、个人盘服务和公共库。`inspect` 与 `preview` 用于切换前，`stage` 暂存，`release` 在空闲时切换。已有独立项目或新账号后台运行时禁止恢复旧提供程序 |
+| 网盘扩展 | [cloud_release.py](cloud_release.py) `verify` | 一并核对论文、门户跳转、个人盘服务和公共库。`inspect` 与 `preview` 用于切换前，`stage` 暂存，`release` 在空闲时切换。回退前先查下方网盘版本顺序 |
 | 论文接收 | [paper_receiver.py](paper_receiver.py) `check` | 在 01 上检查并在临时目录演练，不读写论文。升级和回退见[值班手册](../../docs/operations/RUNBOOK.md#01-归档接收器更新) |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
 
@@ -74,7 +74,7 @@
 
 ### 网盘扩展的版本顺序
 
-日常先核对 `labctl.py dav` 和 `cloud_release.py verify`。当前三项应用必须一起验证，见[现网记录](../../docs/reports/COORDINATOR-R87-REVIEW.md)。先确认旧版本是否仍能解释已有的独立挂载和停用请求。已存在新配置时保留现版，修复原因后再验证。早期单文件升级工具 [cloud_picker.py](r71/cloud_picker.py) 只用于追溯旧发布。不要用它替换当前服务。
+日常先核对 `labctl.py dav` 和 `cloud_release.py verify`。当前三项应用必须一起验证，见[上线记录](../../docs/reports/COORDINATOR-R95-REVIEW.md)。R95 先切换论文扩展，再更新账号服务和门户。若需回退，先核实门户和账号服务的回退条件。姓名曾更正、尚未填写或还在更新时保留现版并修复。论文扩展只允许在账号服务退至 R91、账号后台匹配且无空姓名时退回 R87。早期单文件升级工具 [cloud_picker.py](r71/cloud_picker.py) 只用于追溯旧发布。不要用它替换当前服务。
 
 ## 专项资料
 
