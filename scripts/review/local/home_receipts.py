@@ -41,8 +41,12 @@ def exercise_receipts(db):
     """
     result = subprocess.run(
         ['psql', '-XqAt', db['LAB_POLICY_TEST_DSN'], '-v', 'ON_ERROR_STOP=1'],
-        input=setup + QUERY.read_text() + '\nROLLBACK;\n', text=True, stdout=subprocess.PIPE,
-        env=db, check=True, timeout=10,
+        input=setup + QUERY.read_text() + '\nROLLBACK;\n',
+        text=True,
+        stdout=subprocess.PIPE,
+        env=db,
+        check=True,
+        timeout=10,
     )
     counts = json.loads(result.stdout)
     # One current platform schedule, one weekly and one enabled/manual.
