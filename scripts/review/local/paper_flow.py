@@ -140,6 +140,25 @@ def edit_files(student, url, app):
     print('PASS nested move, duplicate and nonempty folder checks, cancel, Files import, download and removal')
 
 
+def unfinished_upload(url, paper, student, admin, action):
+    # The first browser can disappear after registering without receiving an ID.
+    init = {'path': '意外中断/原始记录.csv', 'size': 5, 'sha256': sha256(b'12345').hexdigest(),
+            'version': paper['version']}
+    student.call(url + '/files/init', {**init, 'version': paper['version'] + 1}, status=409)
+    key = {'uploadId': student.call(url + '/files/init', init)['uploadId']}
+    student.call(url + '/files/chunk', b'12', params={**key, 'offset': 0})
+    student.call(url + '/files/init', {**init, 'sha256': sha256(b'12340').hexdigest()}, status=409)
+    draft = student.call(url)
+    check(draft['pendingUploads'] == [{**key, **{k: init[k] for k in ('path', 'size', 'sha256')}, 'offset': 2}],
+          'owner cannot resume lost upload')
+    check('pendingUploads' not in admin.call(url), 'upload ID leaked to a reviewer')
+    check(student.call(url + '/files/init', init)['offset'] == 2, 'wrong resume offset')
+    student.call(url + '/' + action, {'revision': paper['revision']}, status=409)
+    student.call(url + '/files/cancel', key)
+    check(student.call(url)['pendingUploads'] == [], 'cancelled upload persisted')
+    print('PASS owner-only recovery, expected version, conflicting file and', action, 'guard')
+
+
 def verify_exports(app, paper, admin, student, peer):
     selection = {'paperId': paper['id'], 'version': paper['version']}
     peer.call('/export', params=selection, status=403)
@@ -255,6 +274,7 @@ def verify(app):
         student.compare(draft)
         print('PASS personal draft, three resumable uploads and byte-identical downloads')
 
+        unfinished_upload(url, draft, student, admin, 'submit')
         review = student.act(draft, 'submit', 'review')
         peer.call(url, status=403)
         advisor.compare(advisor.call(url))
@@ -268,6 +288,7 @@ def verify(app):
         advisor.call(url, status=403)
         returned = coadvisor.act(review, 'return', 'returned', reason='请补充实验条件')
         revised = student.act(returned, 'save', 'returned', notes='实验条件已补充')
+        unfinished_upload(url, revised, student, admin, 'revise')
         simulate_unavailable_material(app, student, revised)
         previous = revised['version']
         revised = student.act(revised, 'revise', 'draft')

@@ -327,6 +327,10 @@ trait ReadsPapers
         if (!$this->hasAccess($p, (string) $this->uid(), $prof)) {
             return $this->fail('forbidden', '无权访问', 403);
         }
-        return $this->ok($this->dto($p, $prof));
+        $dto = $this->dto($p, $prof);
+        if (in_array('save', $dto['actions'], true)) {
+            $dto['pendingUploads'] = $this->uploads($p)->descriptors();
+        }
+        return $this->ok($dto);
     }
 }

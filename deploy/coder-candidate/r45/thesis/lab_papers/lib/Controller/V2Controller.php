@@ -14,12 +14,13 @@ use OCP\IConfig;
 use OCP\IRequest;
 use OCP\IUserSession;
 
-/** The same request, user and per-paper locks cover all four groups of routes. */
+/** The same request, user and per-paper locks cover the related groups of routes. */
 class V2Controller extends Controller
 {
     use ReadsPapers;
     use ReviewsPapers;
     use ManagesMaterials;
+    use ManagesUploads;
     use ExportsPapers;
 
     private ArchiveState $archive;
@@ -606,15 +607,8 @@ class V2Controller extends Controller
         if (!$hasCode && !$this->hasSpecificReason($mr, 'code')) {
             return $this->fail('missing_reasons_required', '缺少实验代码须说明原因', 400);
         }
-        foreach (glob($this->archive->root() . '/uploads/*.json') ?: [] as $uf) {
-            $u = json_decode((string) @file_get_contents($uf), true);
-            if (
-                is_array($u)
-                && ($u['paperId'] ?? '') === $id
-                && (int) ($u['version'] ?? 0) === (int) $p['version']
-            ) {
-                return $this->fail('upload_incomplete', '仍有未完成或校验失败的上传', 409);
-            }
+        if ($this->uploads($p)->hasPending()) {
+            return $this->fail('upload_incomplete', '请先续传或放弃未完成的文件', 409);
         }
         $p['revision'] = (int) $p['revision'] + 1;
         $p['state'] = 'review';

@@ -304,6 +304,9 @@ trait ReviewsPapers
         if (!($stateNow === 'returned' || $isArchived)) {
             return $this->fail('state_conflict', '只有退回或已归档论文可修订', 409);
         }
+        if ($this->uploads($p)->hasPending()) {
+            return $this->fail('upload_incomplete', '请先续传或放弃未完成的文件', 409);
+        }
         $old = $p['version'];
         $p['versions'][] = [
             'version' => $old,
