@@ -47,15 +47,16 @@
 .disk-backup details[open] { padding-bottom:12px; }
 .disk-backup summary:hover { color:var(--accent); }
 .disk-backup .alert { margin-block:12px; }
-.disk-backup dl { margin:0; }
-.disk-backup dl div { display:flex; align-items:baseline; justify-content:space-between; gap:4px 12px; flex-wrap:wrap; font-size:13px; padding-block:4px; }
-.disk-backup dd { margin:0; text-align:start; }
-.disk-backup dt { color:var(--muted); }
+.disk-backup details h3 { margin:12px 0 4px; }
+.disk-backup details p { margin:4px 0; }
+.disk-backup .backup-log { list-style:none; padding:0; margin:8px 0; font-size:13px; font-variant-numeric:tabular-nums; }
+.disk-backup .backup-log li { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 12px; padding:8px 0; }
+.disk-backup .backup-log li + li { border-top:1px solid var(--border); }
+.disk-backup .backup-log span:first-child { min-width:3em; font-weight:500; }
+.disk-backup .backup-log small { margin-left:auto; }
 .disk-last { margin:16px 0; display:grid; gap:4px; font-size:14px; }
 .disk-last > span { color:var(--muted); font-size:13px; }
 .disk-last strong { font-size:16px; font-weight:500; }
-.disk-backup .backup-scheduled { margin-top:12px; }
-.disk-backup .backup-scheduled p { margin:4px 0; }
 .disk-backup .backup-extra { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .disk-backup .backup-extra select { flex:1; min-width:130px; }
 .disk-backup .backup-extra + p { margin:8px 0 0; }
@@ -64,6 +65,7 @@
   .storage .desk-grid { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:520px) {
+  .disk-backup .backup-log small { flex-basis:100%; margin-left:calc(3em + 12px); }
   .disk-space { margin-top:12px; }
   .disk-space span:last-child:not(:first-child) { flex-basis:100%; }
   .disk-path code { font-size:13px; }

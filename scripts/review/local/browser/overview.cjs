@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const { launchPreview } = require('./launch.cjs')
 const { navigation } = require('./navigation.cjs')
+const { storage } = require('./storage.cjs')
 const { fixture, portalPage } = require('./portal.cjs')
 const { gpu, t4 } = require('./training-profile.cjs')
 const [dist, out] = process.argv.slice(2)
@@ -305,6 +306,7 @@ async function main() {
   try {
     for (const [width, scheme] of [[1360, 'light'], [390, 'dark'], [320, 'light']]) {
       await check(browser, width, scheme)
+      await storage(browser, { dist, out, width, scheme }, setup())
     }
   } finally {
     await browser.close()

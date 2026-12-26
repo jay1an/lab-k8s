@@ -27,8 +27,8 @@ describe("个人磁盘", () => {
     expect(await screen.findByText("暂无用量记录")).toBeVisible();
     expect(screen.queryByRole("meter", { name: "个人盘使用量" })).toBeNull();
     expect(screen.getByText(/你的工作区共用这块盘/)).toBeInTheDocument();
-    expect(await screen.findByText("尚未成功备份")).toBeInTheDocument();
-    expect(screen.getByText(/排队中/)).toBeInTheDocument();
+    expect(await screen.findByText(/排队中/)).toBeVisible();
+    expect(screen.queryByText(/^上次成功 /)).toBeNull();
     expect(screen.queryByText("0 B")).not.toBeInTheDocument();
   });
 });
@@ -40,8 +40,7 @@ describe("coordinator R16 actual sync controls", () => {
   state.api.getMyHomeBackupStatus.mockResolvedValue({ items: [], active: null, latest: null });
   state.api.requestMyHomeBackup.mockResolvedValue(activeTask);
   render(<App />);
-  await screen.findByText("尚未成功备份");
-  const button=screen.getByRole("button", { name: "立即备份" });
+  const button = await screen.findByRole("button", { name: "立即备份" });
   expect(button).toBeEnabled();
   fireEvent.click(button);
   await waitFor(() => expect(state.api.requestMyHomeBackup).toHaveBeenCalledTimes(1));

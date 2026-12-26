@@ -8,6 +8,8 @@ const member={training:'training',submit:'training/new'}
 const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grants',audit:'admin/audit',versions:'admin/environments',review:'admin/image-requests'}
 const routes={...student,...(user==='admin'? admin:member)}
 const distributed = require('../r72/portal.cjs')
+const storage = require('./storage.cjs')
+if (user === 'qa' && pages?.includes('backup')) routes.backup = 'storage'
 if (user==='admin' && pages?.includes('members')) routes.members='admin/users'
 if (user==='admin' && pages?.includes('studentaccess')) routes.studentaccess='admin/users'
 if(user==='qa')distributed.register(routes,pages,example_revision)
@@ -146,23 +148,8 @@ async function run(){
             assert.equal(await minutes.inputValue(),'120')
           }
         }
-        if(sample){
-          const disk=(await (await sample).json()).home.disk_usage
-          const metrics=page.locator('.disk-main .disk-space')
-          const usage=page.getByRole('meter',{name:'个人盘使用量',exact:true})
-          if(disk?.status==='fresh'){
-            await usage.waitFor()
-            assert.equal(Number(await usage.getAttribute('value')),disk.used_bytes)
-            assert.equal(Number(await usage.getAttribute('max')),disk.total_bytes)
-            assert.match(await metrics.innerText(),/可用/)
-          }else{
-            if(disk?.status==='stale')assert.match(await metrics.innerText(),/上次已用[\s\S]+测量于/)
-            else assert.equal(await metrics.innerText(),'暂无用量记录')
-            assert.doesNotMatch(await metrics.innerText(),/可用|未知/)
-            assert.equal(await usage.count(),0)
-          }
-          console.log('PASS disk measurement',disk?.status||'absent')
-        }
+        if (sample) await storage.measurement(page, await sample)
+        if (key === 'backup') await storage.backup(page, host)
         if(key==='schedule'){
           assert.equal(user,'b')
           const row=page.locator('.workspace-card').filter({hasText:/T4/}).filter({hasText:'已停止'}).first()
