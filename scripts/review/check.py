@@ -142,9 +142,12 @@ class Checks:
         elif group == 'accounts':
             # First login and the required password change use a real browser.
             self.run('accounts-browser', ['node', '-e', "require('./scripts/review/local/browser/launch.cjs').browserTools()"])
-            self.run('accounts', [*PYTHON, HERE / 'r79/lifecycle.py'], env={**self.env, **account_tools()})
+            env = {**self.env, **account_tools()}
+            self.run('maintenance', [*PYTHON, HERE / 'r79/maintenance.py'], env=env)
+            self.run('accounts', [*PYTHON, HERE / 'r79/lifecycle.py'], env=env)
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')
+            self.run('reader-renewal', [*PYTHON, ROOT / 'scripts/operations/test_coder_read_renew.py'])
             self.unit('personal-files', HERE / 'r76')
             self.unit('members', HERE / 'r77')
             self.unit('student-services', HERE / 'r79')

@@ -1,19 +1,17 @@
 """Invariants for first sign-in. No Coder user-write token or public sign-up."""
 from copy import deepcopy
-import http.client
 import json
 from pathlib import Path
 import sys
 
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS))
-import coder_read_renew
+import coder_reader
+import operator_site
+from member_contract import CODER, DOMAIN, ISSUER
 from release_bundle import k, require
 from authority import CLIENT, REALM
 
-CODER = 'lab-coder-official'
-DOMAIN = '@users.coder.invalid'
-ISSUER = 'https://idp.lab.apple1ab.site/realms/lab-candidate'
 SIGNUPS = '--oidc-allow-signups='
 
 
@@ -65,16 +63,13 @@ def enrollment_boundary(api):
 
 def coder_read(path):
     """Only the original read credential is used here and remains read-only."""
-    _, token = coder_read_renew.metadata()
-    ip = get('svc', 'coder', '-n', CODER)['spec']['clusterIP']
-    conn = http.client.HTTPConnection(ip, 3000, timeout=10)
-    try:
-        conn.request('GET', '/api/v2/'+path, headers={'Coder-Session-Token': token})
-        response = conn.getresponse()
-        require(response.status==200, 'Coder read check failed')
-        return json.load(response)
-    finally:
-        conn.close()
+    import subprocess
+
+    def kube(*args, data=None):
+        return subprocess.run(['/usr/bin/kubectl', '--context', operator_site.CONTEXT, *args],
+                              input=data,capture_output=True, check=True, timeout=110).stdout
+
+    return coder_reader.get(path, kube, operator_site.load(OPS.parents[1]).owner_file)
 
 
 def roster(api, *, strict=False):

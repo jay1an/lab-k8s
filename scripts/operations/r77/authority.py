@@ -2,9 +2,12 @@
 import json
 import secrets
 
-REALM = '/admin/realms/lab-candidate'
-CLIENT = 'lab-member-provisioner'
-GROUP = {'student': '/lab-students', 'teacher': '/lab-teachers'}
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from member_contract import CLIENT, GROUP, REALM
+
 SPEC = dict(clientId=CLIENT, protocol='openid-connect', clientAuthenticatorType='client-secret',
             description='Lab portal member registration (managed by R77)',
             enabled=True, publicClient=False, bearerOnly=False, directAccessGrantsEnabled=False,

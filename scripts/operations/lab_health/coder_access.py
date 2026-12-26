@@ -5,6 +5,7 @@ import re
 import shlex
 import subprocess
 
+from reader_release import application
 from . import Result, age_seconds, check, observe
 
 RECORD = re.compile(
@@ -25,10 +26,9 @@ def scheduled(crontab, script):
 
 def installation(folder):
     script = folder / 'check.py'
-    reference = Path(__file__).resolve().parents[1] / 'coder_read_renew.py'
     crontab = subprocess.run(['crontab', '-l'], check=True, capture_output=True, text=True, timeout=5)
     intact = scheduled(crontab.stdout, script) and script.is_file() and not script.is_symlink()
-    intact = intact and script.read_bytes() == reference.read_bytes()
+    intact = intact and script.read_bytes() == application()
     yield check('reader_schedule', '工作区读取自动续期', intact, '每小时第 53 分检查，到期前 48 小时续期',
                 '核对 01 运维用户的定时条目及运行脚本版本')
 

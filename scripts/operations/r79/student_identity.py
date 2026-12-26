@@ -7,7 +7,6 @@ import time
 import requests
 
 from student_control import (
-    CONTROL,
     ISSUER,
     LAB,
     OPS,
@@ -22,9 +21,15 @@ from student_control import (
     uid,
 )
 
-sys.path.insert(0, str(OPS / 'r77'))
-import admission
-from authority import CLIENT, REALM, GROUP
+sys.path.insert(0, str(OPS))
+import coder_reader
+import operator_site
+from member_contract import CLIENT, DOMAIN, REALM, GROUP
+
+
+def coder_read(path):
+    site = operator_site.read(operator_site.local_user(), ROOT)
+    return coder_reader.get(path, kube, site.owner_file)
 
 
 class Directory:
@@ -86,7 +91,7 @@ class Directory:
             and (person['enabled'] or closing)
             and not person.get('serviceAccountClientId')
             and person.get('emailVerified')
-            and person.get('email', '').endswith(admission.DOMAIN),
+            and person.get('email', '').endswith(DOMAIN),
             'identity',
         )
         roles = self.groups(sub)
@@ -158,7 +163,7 @@ def lookup(job, *, closing=False):
         and (not job.owner or job.owner == owner),
         'identity',
     )
-    person = admission.coder_read('users/' + owner)
+    person = coder_read('users/' + owner)
     check(
         person['login_type'] == 'oidc'
         and person['username'] == name
@@ -189,7 +194,7 @@ def idle(job, owner):
     check(not job.task['busy'], 'running')
     if not owner:
         return
-    work = admission.coder_read('workspaces?limit=1000&q=owner%3A' + job.user)
+    work = coder_read('workspaces?limit=1000&q=owner%3A' + job.user)
     check(
         len(work['workspaces']) == work['count']
         and all(item['owner_id'] == owner for item in work['workspaces']),
@@ -213,6 +218,7 @@ def idle(job, owner):
         project = job.task.get('project_view')
         if project and labels.get(LAB + 'storage-id') == project['id']:
             from student_projects import ProjectService
+
             dav = ProjectService.from_job(job, project).matches_pod(pod)
         else:
             dav = sid and labels.get('app') == 'lab-exchange-dav' and labels.get(LAB + 'storage-id') == sid
@@ -240,32 +246,13 @@ def suspend(job, owner):
     if not owner:
         return
     path = 'users/' + uid(owner)
-    if admission.coder_read(path)['status'] == 'suspended':
+    if coder_read(path)['status'] == 'suspended':
         return
-    service = 'http://' + service_ip('coder', admission.CODER) + ':3000/api/v2/'
-    sys.path.insert(0, str(ROOT / 'deploy/coder-candidate/platform/cpu-pilot'))
-    import trial_support
+    from coder_maintenance import owner_session
 
-    # Use the installed maintenance code and the original private operator
-    # state. There is never a copy of Coder credentials in a release package.
-    trial_support.ROOT = CONTROL
-    with requests.Session() as session:
-        session.trust_env = False
-        info = session.get(service + 'buildinfo', timeout=10, allow_redirects=False)
-        check(info.status_code == 200 and info.json()['version'] == 'v2.38.7+2a7bf82', 'verification')
-        with trial_support.maintenance(STATE) as token:
-            idle(job, owner)
-            check(lookup(job, closing=True) == owner, 'identity')
-            r = session.put(
-                service + path + '/status/suspend',
-                json={},
-                headers={'Coder-Session-Token': token},
-                timeout=15,
-                allow_redirects=False,
-            )
-            check(
-                r.status_code == 200 and r.json()['id'] == owner and r.json()['status'] == 'suspended',
-                'permission',
-            )
-    check(not (STATE / 'evidence/maintenance-logout-failed.json').exists(), 'credentials')
-    check(admission.coder_read(path)['status'] == 'suspended', 'identity')
+    with owner_session(operator_site.load(ROOT), STATE, kube) as owner_api:
+        idle(job, owner)
+        check(lookup(job, closing=True) == owner, 'identity')
+        result = owner_api.call('PUT', path + '/status/suspend', {})
+        check(result['id'] == owner and result['status'] == 'suspended', 'permission')
+    check(coder_read(path)['status'] == 'suspended', 'identity')

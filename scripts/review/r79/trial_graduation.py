@@ -83,12 +83,12 @@ def disabled(data):
     operator = student_cloud.operator(student_identity.links())
     status = student_cloud.cloud(operator, sub, storage=data['storage_id'])
     check(status['exists'] and not status['active'] and not status['advisors'] and not status['views'])
-    coder = student_identity.admission.coder_read('users/' + owner)
+    coder = student_identity.coder_read('users/' + owner)
     check(coder['id'] == owner and coder['status'] == 'suspended')
-    space = student_identity.admission.coder_read('workspaces/' + uid(data['workspace']))
+    space = student_identity.coder_read('workspaces/' + uid(data['workspace']))
     check(space['owner_id'] == owner and space['latest_build']['status'] == 'stopped')
     for key in ('workspace_code', 'workspace_gpu'):
-        work = student_identity.admission.coder_read('workspaces/' + uid(data[key]))
+        work = student_identity.coder_read('workspaces/' + uid(data[key]))
         check(work['owner_id'] == owner and work['latest_build']['status'] == 'stopped')
     print('PASS Keycloak disabled and logged out, Coder suspended, workspace retained, Cloud disabled')
 

@@ -192,7 +192,7 @@ class StudentOperator(unittest.TestCase):
         job = control.Job(self.post, self.state)
         record = dict(owner_id=job.owner, latest_build=dict(status='pending'))
         with patch.object(
-            identity.admission, 'coder_read', return_value=dict(workspaces=[record], count=1)
+            identity, 'coder_read', return_value=dict(workspaces=[record], count=1)
         ):
             with self.assertRaisesRegex(control.Guard, 'running'):
                 identity.idle(job, job.owner)

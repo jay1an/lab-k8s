@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import re
 import select
-import socket
 import subprocess
 import sys
 import tempfile
@@ -20,14 +19,17 @@ from student_access import SECRET as SYNC_SECRET, validate as check_secret
 HERE = Path(__file__).resolve().parent
 OPS = HERE.parent
 ROOT = OPS.parents[1]
-CONTROL = Path('/home/jay1an/coder/development')
-STATE = CONTROL / 'target/r79-operator'
-CONTEXT = 'kubernetes-admin@lab-gpu-cloud'
+sys.path.insert(0, str(OPS))
+import operator_site
+from operator_site import CONTEXT
+from member_contract import ISSUER as ISSUER
+
+CONTROL = operator_site.control_root(ROOT)
+STATE = CONTROL / operator_site.QUEUE
 KUBE = ['/usr/bin/kubectl', '--context', CONTEXT]
 LAB = 'lab.example/'
 USER = re.compile(r'[a-z0-9][a-z0-9_.-]{0,63}')
 STORAGE = re.compile(r'[0-9a-f]{32}')
-ISSUER = 'https://idp.lab.apple1ab.site/realms/lab-candidate'
 
 
 class Guard(Exception):
@@ -120,15 +122,7 @@ def service_ip(name, ns):
 
 def context():
     os.umask(0o077)
-    frozen = ROOT.parent == STATE / 'releases' and re.fullmatch(r'[0-9a-f]{40}', ROOT.name)
-    check(socket.gethostname() == 'lab-control-01' and (ROOT == CONTROL or frozen))
-    check(os.getuid() != 0 and Path.home() == CONTROL.parents[1])
-    check(
-        subprocess.check_output(['/usr/bin/kubectl', 'config', 'current-context'], timeout=10)
-        .decode()
-        .strip()
-        == CONTEXT
-    )
+    operator_site.load(ROOT)
     for path in (STATE, STATE / 'private', STATE / 'evidence'):
         path.mkdir(mode=0o700, exist_ok=True)
         check(
@@ -137,7 +131,6 @@ def context():
             and path.stat().st_uid == os.getuid()
             and path.stat().st_mode & 0o077 == 0
         )
-    sys.path[:0] = [str(OPS), str(OPS / 'r77')]
 
 
 @contextmanager
