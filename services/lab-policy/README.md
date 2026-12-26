@@ -23,6 +23,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 
 | 问题 | 入口和状态变化 |
 | --- | --- |
+| 重复提交或账号操作等待 | [回放记录](internal/store/idempotency.go) · [请求锁](internal/store/idempotency_lock.go) · [单连接与取消测试](internal/store/idempotency_lock_test.go) |
 | 账号列表与配额调整 | [分页](internal/store/subject_list.go) · [修改和审计](internal/store/subject_update.go) · [授权列表](internal/store/grant_list.go) · [审计索引](internal/store/audit_list.go) |
 | 账号姓名与身份 | [名册版本](migrations/0043_member_names.sql) · [更新和重试](internal/httpapi/member_name.go) · [目录回读](internal/members/display_name.go) · [持久化](internal/store/member_name.go) |
 | 学生权限、导师与毕业 | [管理和内部接口](internal/httpapi/student_services.go) · [开通与调整](internal/store/student_services.go) · [回执和停用](internal/store/student_jobs.go) · [保留原盘](internal/store/student_exchange.go) · [迁移](migrations/0039_student_services.sql) |
@@ -61,6 +62,8 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 python3 -IBu scripts/review/check.py --only policy student --race
 python3 -IBu scripts/review/check.py --only http portal --browser
 ```
+
+同一账号操作和重复提交在独立会话中串行执行。每个服务进程在业务连接池外按需使用至多 4 个数据库连接，空闲约一分钟后回收。锁跨越身份系统调用，事务只覆盖本地写入。取消等待不会把未确认解锁的会话放回连接池。
 
 [测试个人盘](internal/testdb/home.go)只为已有账号提供初始容量与身份。生产开通必须通过存储任务和回执，不用测试方法写状态。
 

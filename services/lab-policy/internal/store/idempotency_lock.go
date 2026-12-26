@@ -1,30 +1,46 @@
 package store
 
-import "context"
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
 
 // Registration writes and graduation share the same lock for an account.
 // No database transaction stays open across directory calls.
 func MemberLock(username string) string { return "member:" + username }
 
-// IdempotencyLock blocks concurrent requests with the same scoped key across
-// processes. It uses a session advisory lock on a dedicated pooled connection;
-// the callback must be called exactly once after the response is persisted.
+// IdempotencyLock serializes one scoped request across processes. Callers
+// must defer release after success. A cancelled request cannot cancel its
+// own cleanup or return a still-locked session to the pool.
 func (s *PG) IdempotencyLock(ctx context.Context, key string) (func(), error) {
-	conn, err := s.pool.Acquire(ctx)
+	conn, err := s.locks.Acquire(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1, 0))`, key); err != nil {
-		conn.Release()
+		discardLockSession(conn)
 		return nil, err
 	}
-	var once bool
-	return func() {
-		if once {
+	return sync.OnceFunc(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		var unlocked bool
+		err := conn.QueryRow(cleanup, `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key).Scan(&unlocked)
+		if err != nil || !unlocked {
+			discardLockSession(conn)
 			return
 		}
-		once = true
-		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key)
 		conn.Release()
-	}, nil
+	}), nil
+}
+
+// If PostgreSQL's answer was lost, session termination releases any lock
+// it may still own. Detach first so no other request can reuse it.
+func discardLockSession(conn *pgxpool.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = conn.Hijack().Close(ctx)
 }

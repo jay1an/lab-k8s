@@ -29,6 +29,7 @@ var ErrConflict = errors.New("conflict")
 // PG is the PostgreSQL-backed store.
 type PG struct {
 	pool     *pgxpool.Pool
+	locks    *pgxpool.Pool
 	activity gpuActivity
 }
 
@@ -39,21 +40,12 @@ type rowReader interface {
 
 // Open connects to PostgreSQL and applies migrations.
 func Open(ctx context.Context, dsn string) (*PG, error) {
-	cfg, err := pgxpool.ParseConfig(dsn)
+	s, err := openPools(ctx, dsn)
 	if err != nil {
-		return nil, fmt.Errorf("parse dsn: %w", err)
+		return nil, err
 	}
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("connect: %w", err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("ping: %w", err)
-	}
-	s := &PG{pool: pool}
 	if err := s.Migrate(ctx); err != nil {
-		pool.Close()
+		s.Close()
 		return nil, err
 	}
 	return s, nil
@@ -62,6 +54,10 @@ func Open(ctx context.Context, dsn string) (*PG, error) {
 // OpenReadOnly connects without applying schema migrations. It is for plan/status
 // commands that must never create tables.
 func OpenReadOnly(ctx context.Context, dsn string) (*PG, error) {
+	return openPools(ctx, dsn)
+}
+
+func openPools(ctx context.Context, dsn string) (*PG, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse dsn: %w", err)
@@ -74,10 +70,24 @@ func OpenReadOnly(ctx context.Context, dsn string) (*PG, error) {
 		pool.Close()
 		return nil, fmt.Errorf("ping: %w", err)
 	}
-	return &PG{pool: pool}, nil
+	// Session locks span HTTP calls and writes. A waiter must not take a
+	// data connection needed by the handler that already owns the lock.
+	lockCfg := cfg.Copy()
+	lockCfg.MinConns, lockCfg.MinIdleConns = 0, 0
+	lockCfg.MaxConns = min(4, cfg.MaxConns)
+	lockCfg.MaxConnIdleTime = time.Minute
+	locks, err := pgxpool.NewWithConfig(ctx, lockCfg)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("request locks: %w", err)
+	}
+	return &PG{pool: pool, locks: locks}, nil
 }
 
-func (s *PG) Close()              { s.pool.Close() }
+func (s *PG) Close() {
+	s.locks.Close()
+	s.pool.Close()
+}
 func (s *PG) Pool() *pgxpool.Pool { return s.pool }
 
 // ListFilter is shared by list endpoints.
