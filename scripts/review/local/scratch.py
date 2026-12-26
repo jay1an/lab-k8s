@@ -1,4 +1,5 @@
 """Keep disposable test I/O away from the control node's etcd device when possible."""
+from enum import Enum
 import os
 from pathlib import Path
 import shutil
@@ -60,14 +61,24 @@ def memory_headroom():
     return available
 
 
-def fixture_parent():
+class Fixture(Enum):
+    # (tmpfs space, host and cgroup headroom) in GiB. The isolated
+    # database is under 200 MiB even during parallel migration tests.
+    # Nextcloud also unpacks the web tree and stores upload bodies.
+    POSTGRES = (2, 6)
+    CLOUD = (4, 8)
+
+
+def fixture_parent(kind: Fixture):
+    tmpfs, available = kind.value
     # Only the small disposable databases and local Nextcloud tree use RAM.
     # Synchronous SQLite and Postgres writes can stall on the rotating disk.
     # Build outputs and executables must stay off the noexec RAM mount.
     if socket.gethostname() == 'lab-control-01':
         try:
             if (RAM.is_mount() and RAM.resolve() == RAM and os.access(RAM, os.W_OK | os.X_OK)
-                    and shutil.disk_usage(RAM).free >= 4 * GIB and memory_headroom() >= 8 * GIB):
+                    and shutil.disk_usage(RAM).free >= tmpfs * GIB
+                    and memory_headroom() >= available * GIB):
                 return RAM
         except (OSError, ValueError, StopIteration, IndexError):
             pass

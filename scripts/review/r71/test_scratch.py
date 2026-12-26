@@ -53,16 +53,20 @@ class Scratch(unittest.TestCase):
             patch.object(scratch.shutil, 'disk_usage', return_value=SimpleNamespace(free=6 * scratch.GIB)) as space,
             patch.object(scratch, 'memory_headroom', return_value=10 * scratch.GIB) as headroom,
         ):
-            self.assertEqual(scratch.fixture_parent(), scratch.RAM)
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.CLOUD), scratch.RAM)
             headroom.return_value = 7 * scratch.GIB
-            self.assertEqual(scratch.fixture_parent(), Path('/alternative'))
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.CLOUD), Path('/alternative'))
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.POSTGRES), scratch.RAM)
+            headroom.return_value = 5 * scratch.GIB
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.POSTGRES), Path('/alternative'))
             headroom.return_value = 10 * scratch.GIB
             space.return_value = SimpleNamespace(free=scratch.GIB)
-            self.assertEqual(scratch.fixture_parent(), Path('/alternative'))
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.CLOUD), Path('/alternative'))
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.POSTGRES), Path('/alternative'))
             space.side_effect = OSError('no mount available')
-            self.assertEqual(scratch.fixture_parent(), Path('/alternative'))
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.CLOUD), Path('/alternative'))
             name.return_value = 'other'
-            self.assertEqual(scratch.fixture_parent(), Path('/alternative'))
+            self.assertEqual(scratch.fixture_parent(scratch.Fixture.CLOUD), Path('/alternative'))
 
     def test_memory_limit_of_parent_cgroup_wins(self):
         paths = {

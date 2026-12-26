@@ -8,7 +8,7 @@ import tempfile
 import time
 from urllib.parse import urlencode
 
-from .scratch import fixture_parent
+from .scratch import Fixture, fixture_parent
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT.parent / 'tools'
@@ -68,7 +68,7 @@ def postgres():
     binary = postgres_bin(env)
     # Only the socket needs a short path. Database files can be much larger.
     with (tempfile.TemporaryDirectory(prefix='lab-pg-', dir='/tmp') as private,
-          tempfile.TemporaryDirectory(prefix='lab-db-', dir=fixture_parent()) as work):
+          tempfile.TemporaryDirectory(prefix='lab-db-', dir=fixture_parent(Fixture.POSTGRES)) as work):
         data = Path(work) / 'data'
         dsn = 'postgres://labpolicy@/postgres?' + urlencode({'host': private, 'sslmode': 'disable'})
         env.update(LAB_POLICY_TEST_DSN=dsn, PATH=str(binary) + os.pathsep + env['PATH'])

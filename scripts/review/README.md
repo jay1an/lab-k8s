@@ -143,7 +143,7 @@ python3 -IBu scripts/review/check.py --committed --only accounts
 
 一般电脑使用系统临时目录。在 `lab-control-01` 上，为降低与 etcd 的磁盘竞争，[临时目录选择](local/scratch.py)会优先使用已有独立挂载 `/data/lab-assets` 下的私有子目录。仅当当前用户是目录属主、空间充足且未显式指定临时目录时生效。临时 PostgreSQL 只有本地套接字仍在 `/tmp`。
 
-临时 PostgreSQL 和 Nextcloud 会频繁同步写入小文件。仅在 01 的 `/dev/shm` 余量至少 4 GiB、可用内存及进程组余量至少 8 GiB 时，测试数据使用内存目录，编译产物仍放在磁盘上。无法确认余量时使用普通临时目录。退出后回收临时目录，保留检查日志和截图。勿把正式数据放在这些位置。
+临时 PostgreSQL 和 Nextcloud 会频繁同步写入小文件。仅在 01 且余量足够时，测试数据使用内存目录。PostgreSQL 要求 `/dev/shm` 至少可用 2 GiB，主机与进程组各余 6 GiB。Nextcloud 还要解压应用和暂存文件，对应门槛为 4 GiB 和 8 GiB。编译产物仍放在磁盘上。无法确认余量时使用普通临时目录。退出后回收临时目录，保留检查日志和截图。勿把正式数据放在这些位置。
 
 ## 交互预览
 
