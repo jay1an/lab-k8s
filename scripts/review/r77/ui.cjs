@@ -244,8 +244,16 @@ async function verify(browser, width, scheme) {
     const filter = page.getByLabel('按动作筛选')
     assert.equal(await filter.locator('optgroup').count(), 6)
     assert.deepEqual(await audit.allTextContents(), ['更新姓名', '个人盘扩容完成', '毕业停用完成', 'GPU 任务 · 已完成'])
-    await filter.selectOption('member.name.updated')
+    // Changing filters first clears the old rows. That intermediate blank
+    // list says nothing about the eventual response or its rendered count.
+    const filtered = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === prefix + '/admin/audit' &&
+        url.searchParams.get('action') === 'member.name.updated' && response.ok()
+    })
+    await Promise.all([filtered, filter.selectOption('member.name.updated')])
     await audit.nth(1).waitFor({state:'detached'})
+    await audit.first().waitFor()
     assert.deepEqual(await audit.allTextContents(), ['更新姓名'])
     await screenshot('audit')
     assert.equal(writes,9)
