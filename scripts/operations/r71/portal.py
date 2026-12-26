@@ -17,7 +17,7 @@ sys.path[:0] = [str(OPS), str(OPS / 'r71')]
 import portal_assets
 import portal_build
 from release_bundle import context, k, require
-from versions import PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION, PORTAL_SERIES
+from versions import CURRENT, PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION, PORTAL_SERIES
 
 DIST = ROOT / 'target/portal-builds' / REVISION / 'dist'
 
@@ -51,14 +51,14 @@ def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     import backend
     state = backend.STATES[backend.step(backend.both())]
-    require(state.enrollment and state.hardware and state.services and not state.trial,
-            'verify enrollment, member management and GPU selection before release')
+    require(state == CURRENT and state.per_task_training and state.project_volumes,
+            'verify the matching account, project and training services before release')
     subprocess.run([sys.executable, '-IBu', OPS / 'r79/consumer.py', 'verify'], cwd=ROOT, check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r79/ui.cjs', DIST, WORK/'services-trial'], cwd=ROOT,
                    check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r77/ui.cjs', DIST, WORK/'member-trial'], cwd=ROOT,
                    check=True, timeout=90)
-    subprocess.run([sys.executable, '-IBu', OPS / 'r71/cloud_picker.py', 'verify'],
+    subprocess.run([sys.executable, '-IBu', OPS / 'cloud_release.py', 'verify'],
                    cwd=ROOT, check=True, timeout=130)
     for scenario in ('onboarding', 'workspace'):
         subprocess.run(['node', ROOT / f'scripts/review/r71/{scenario}.cjs', DIST, WORK / 'portal-trial'],

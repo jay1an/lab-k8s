@@ -6,7 +6,7 @@
 
 ## 发布进度
 
-网盘、Runtime 和 Policy 已切换，数据库已到 0041。门户和账号后台暂沿用 R79。各项隔离验收和现场验证范围见 [R87 记录](reports/COORDINATOR-R87-REVIEW.md)。
+网盘、Runtime 和 Policy 已切换，数据库已到 0041。账号后台已从固定包接手。门户已切到 `portal-r87-6a522405b2f2`。各项隔离验收和现场验证范围见 [R87 记录](reports/COORDINATOR-R87-REVIEW.md)。
 
 ## 已上线
 
