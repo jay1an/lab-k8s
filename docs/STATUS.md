@@ -13,6 +13,8 @@
 
 [R83 训练预检和可运行示例](reports/R83-TRAINING.md)与 [R84 训练排队和文件服务](reports/R84-OPERATIONS.md)通过隔离验收。
 
+[R85 接手与维护](reports/R85-MAINTENANCE.md)和 [R86 角色与界面](reports/R86-USABILITY.md)通过本地验证，包含隔离账号开通、论文撤回与审核、管理员停用保护。
+
 ## 已上线
 
 - 管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)选择学生或老师，填写账号和初始密码即可建号。姓名选填，首次登录时由本人改密，无需邮箱。“待进入门户”表示还未在门户完成关联。建号中断可从原记录继续，首次关联前会复核师生组。关联后自动显示对应的[师生入口](reports/COORDINATOR-R74-REVIEW.md)。旧账号调整或事后变更组见[值班手册](operations/RUNBOOK.md)。
