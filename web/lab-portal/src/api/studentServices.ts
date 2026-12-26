@@ -1,3 +1,4 @@
+import { readCatalog, maxAdvisors, supportedChoice, type StudentCatalog } from './studentCatalog'
 import type { CreatedMember } from './members'
 
 export interface StudentOptions {
@@ -39,6 +40,7 @@ export interface StudentService {
 }
 
 export interface Services {
+  catalog: StudentCatalog
   advisors_available: boolean
   advisors: Advisor[]
   students: StudentService[]
@@ -53,8 +55,12 @@ export function gpuLabel(settings: StudentOptions) {
 }
 
 export function reducesGPU(previous: StudentOptions, next: StudentOptions) {
-  return next.gpus < previous.gpus || (!!previous.training && !next.gpus &&
-    (!next.training || previous.training === 'single' && next.training !== 'single'))
+  const old = supportedChoice(previous), current = supportedChoice(next)
+  if (!old || !current) return true
+  if (next.gpus !== previous.gpus) return next.gpus < previous.gpus
+  return (!!previous.training && !next.training) ||
+    (current.standard_cards ?? 0) < (old.standard_cards ?? 0) ||
+    (current.max_minutes ?? 0) < (old.max_minutes ?? 0)
 }
 
 export function sameOptions(a = emptyOptions(), b = emptyOptions()) {
@@ -68,13 +74,12 @@ const validKey = (key: unknown) => typeof key === 'string' && /^[0-9a-f]{64}$/.t
 function common(raw: StudentOptions | Observed) {
   const keys = raw?.advisors === undefined ? [] : raw.advisors
   if (!raw || typeof raw.exchange !== 'boolean' || typeof raw.projects !== 'boolean'
-    || !Array.isArray(keys) || keys.length > 8 || !keys.every(validKey) || new Set(keys).size !== keys.length) throw invalid()
+    || !Array.isArray(keys) || keys.length > maxAdvisors || !keys.every(validKey) || new Set(keys).size !== keys.length) throw invalid()
   return { exchange: raw.exchange, projects: raw.projects, advisors: keys }
 }
 
 export function readOptions(raw: StudentOptions): StudentOptions {
-  if (![0,1,2].includes(raw?.gpus)) throw invalid()
-  if (raw.training !== undefined && (raw.gpus !== 0 || !['single','approval'].includes(raw.training))) throw invalid()
+  if (!supportedChoice(raw)) throw invalid()
   return { ...common(raw), gpus: raw.gpus, ...(raw.training ? { training:raw.training } : {}) }
 }
 
@@ -97,5 +102,5 @@ export function readServices(raw: Services, members: CreatedMember[]): Services 
     accounts.delete(s.id)
     return {...s, settings: readOptions(s.settings), observed:{...common(s.observed),training:s.observed.training}}
   })
-  return { advisors, students, advisors_available:raw.advisors_available }
+  return { advisors, students, advisors_available:raw.advisors_available, catalog:readCatalog(raw.catalog) }
 }

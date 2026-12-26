@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 import sys
+import json
 import unittest
 from unittest.mock import Mock, patch
 import uuid
@@ -83,6 +84,24 @@ class StudentOperator(unittest.TestCase):
         self.training.install.assert_called_once_with(job)
         self.disks.grant.assert_called_once_with(job, None, False)
 
+    def test_shared_student_access_cases(self):
+        path = control.ROOT / 'services/lab-policy/internal/model/testdata/student_access_cases.json'
+        for case in json.loads(path.read_bytes()):
+            settings = dict(case['input'], projects=False, exchange=False)
+            with self.subTest(name=case['name']):
+                if case['valid']:
+                    self.assertEqual(control.training_permission(settings), case['can_train'])
+                else:
+                    with self.assertRaises(control.Guard):
+                        control.training_permission(settings)
+        for keys in (
+            ['invalid'],
+            ['a' * 64] * 2,
+            [f'{i:064x}' for i in range(control.ACCESS['max_advisors'] + 1)],
+        ):
+            with self.assertRaises(control.Guard):
+                control.training_permission(dict(self.state['settings'], advisors=keys))
+
     def test_job_permissions_do_not_grant_workspace_cards(self):
         for mode in ('single', 'approval'):
             self.training.reset_mock()
@@ -122,7 +141,13 @@ class StudentOperator(unittest.TestCase):
         self.assertTrue(self.post.call_args.kwargs['papers_clear'])
 
     def test_paper_guard_before_any_revocation(self):
-        for code in ('papers_review', 'papers_returned', 'papers_queued', 'papers_failed', 'papers_unavailable'):
+        for code in (
+            'papers_review',
+            'papers_returned',
+            'papers_queued',
+            'papers_failed',
+            'papers_unavailable',
+        ):
             self.cloud.check_papers.side_effect = control.Guard(code)
             for stage in ('checking', 'retiring'):
                 with self.assertRaisesRegex(control.Guard, code):
@@ -191,9 +216,7 @@ class StudentOperator(unittest.TestCase):
     def test_pending_workspace_and_batch_job(self):
         job = control.Job(self.post, self.state)
         record = dict(owner_id=job.owner, latest_build=dict(status='pending'))
-        with patch.object(
-            identity, 'coder_read', return_value=dict(workspaces=[record], count=1)
-        ):
+        with patch.object(identity, 'coder_read', return_value=dict(workspaces=[record], count=1)):
             with self.assertRaisesRegex(control.Guard, 'running'):
                 identity.idle(job, job.owner)
             record['latest_build']['status'] = 'stopped'

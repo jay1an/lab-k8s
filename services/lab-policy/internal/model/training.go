@@ -21,17 +21,6 @@ type TrainingAllowance struct {
 	MaxMinutes    int `json:"max_minutes"`
 }
 
-func JobAllowance(mode string) *TrainingAllowance {
-	switch mode {
-	case "single":
-		return &TrainingAllowance{StandardCards: 1, MaxMinutes: 480}
-	case "approval":
-		return &TrainingAllowance{}
-	default:
-		return nil
-	}
-}
-
 type TrainingSpec struct {
 	// An omitted source keeps the original Home-relative API.
 	ProjectSource string   `json:"project_source,omitempty"`

@@ -140,6 +140,7 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	if ok, e := st.StudentTraining(ctx, owner); e != nil || !ok {
 		t.Fatal("expected training access", e)
 	}
+	checkStudentProjection(t, st, owner)
 	verifyProjection := func(wantMode string, wantGPU bool) {
 		t.Helper()
 		ds, e := st.DesiredStateSnapshot(ctx)

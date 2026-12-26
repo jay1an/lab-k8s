@@ -1,0 +1,12 @@
+[
+  {"name":"off","input":{"gpus":0},"valid":true,"can_train":false,"reduces":["single","approval","one","two"]},
+  {"name":"single","input":{"gpus":0,"training":"single"},"valid":true,"can_train":true,"reduces":["one","two"]},
+  {"name":"approval","input":{"gpus":0,"training":"approval"},"valid":true,"can_train":true,"reduces":["single","one","two"]},
+  {"name":"one","input":{"gpus":1},"valid":true,"can_train":true,"reduces":["two"]},
+  {"name":"two","input":{"gpus":2},"valid":true,"can_train":true,"reduces":[]},
+  {"name":"mixed","input":{"gpus":1,"training":"single"},"valid":false,"can_train":false},
+  {"name":"mixed_approval","input":{"gpus":2,"training":"approval"},"valid":false,"can_train":false},
+  {"name":"unknown","input":{"gpus":0,"training":"other"},"valid":false,"can_train":false},
+  {"name":"negative","input":{"gpus":-1},"valid":false,"can_train":false},
+  {"name":"unlisted","input":{"gpus":3},"valid":false,"can_train":false}
+]

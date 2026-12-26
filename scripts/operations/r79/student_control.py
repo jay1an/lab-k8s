@@ -176,6 +176,26 @@ def policy():
             proc.terminate()
 
 
+ACCESS = json.loads((ROOT / 'services/lab-policy/internal/model/student_access.json').read_bytes())
+GPU_CHOICES = frozenset((choice['gpus'], choice.get('training', '')) for choice in ACCESS['gpu_choices'])
+
+
+def training_permission(settings):
+    """Accept only combinations present in this consumer's reviewed catalog."""
+    cards, mode = settings.get('gpus'), settings.get('training', '')
+    check(type(cards) is int and isinstance(mode, str) and (cards, mode) in GPU_CHOICES)
+    check(type(settings.get('projects')) is bool and type(settings.get('exchange')) is bool)
+    teachers = settings.get('advisors', [])
+    check(
+        isinstance(teachers, list)
+        and len(teachers) <= ACCESS['max_advisors']
+        and all(isinstance(k, str) and re.fullmatch('[0-9a-f]{64}', k) for k in teachers)
+        and len(set(teachers)) == len(teachers),
+        'advisor',
+    )
+    return bool(cards or mode)
+
+
 class Job:
     def __init__(self, post, task):
         self.post, self.task = post, task
@@ -188,16 +208,8 @@ class Job:
         check(
             self.owner != self.actor and USER.fullmatch(self.user) and self.key['revision'] > 0, 'identity'
         )
-        check(
-            type(self.settings['gpus']) is int
-            and self.settings['gpus'] in (0, 1, 2)
-            and self.settings.get('training', '') in ('', 'single', 'approval')
-            and not (self.settings.get('training') and self.settings['gpus'])
-            and type(self.settings['projects']) is bool
-            and type(self.settings['exchange']) is bool
-        )
         check(task.get('retirement', '') in ('', 'checking', 'retiring'))
-        self.training = bool(self.settings['gpus'] or self.settings.get('training'))
+        self.training = training_permission(self.settings)
         self.ns = 'coder-u-' + self.owner if self.owner else None
         self.finished = False
         self.stage = task['stage']

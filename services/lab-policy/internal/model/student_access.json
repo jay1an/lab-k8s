@@ -1,0 +1,10 @@
+{
+  "max_advisors": 8,
+  "gpu_choices": [
+    {"gpus": 0, "training": "single", "standard_cards": 1, "max_minutes": 480, "default_for": "starter"},
+    {"gpus": 0, "training": "approval"},
+    {"gpus": 1, "default_for": "research"},
+    {"gpus": 2},
+    {"gpus": 0}
+  ]
+}

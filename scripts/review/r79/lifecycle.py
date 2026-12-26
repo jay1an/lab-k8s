@@ -66,15 +66,21 @@ def run():
                     expect=(status,),
                 )
 
-            assert roster() == dict(students=[], advisors_available=True, advisors=[])
+            catalog = json.loads(
+                (
+                    Path(__file__).resolve().parents[3]
+                    / 'services/lab-policy/internal/model/student_access.json'
+                ).read_bytes()
+            )
+            assert roster() == dict(students=[], advisors_available=True, advisors=[], catalog=catalog)
             teacher, _ = create('teacher', 'office-79', 201)
             (advisor,) = roster()['advisors']
             assert advisor['username'] == teacher['username'] and len(advisor['key']) == 64
             options = dict(gpus=2, exchange=True, projects=True, advisors=[advisor['key']])
             for bad in (
                 dict(gpus=3),
-                dict(training="single"),
-                dict(gpus=0, training="invalid"),
+                dict(training='single'),
+                dict(gpus=0, training='invalid'),
                 dict(gpus=-1),
                 dict(advisors=['0' * 64]),
                 dict(advisors=[advisor['key']] * 2),
@@ -131,9 +137,14 @@ def run():
                 updated = dict(next_options, gpus=0, training=mode)
                 edit(202, 'save', settings=updated)
                 row = roster()['students'][0]
-                assert row['settings'] == updated and sql(
-                    db, "SELECT gpu_standard FROM budgets JOIN subjects USING(coder_user_id) WHERE username='learner-79'"
-                ) == '0'
+                assert (
+                    row['settings'] == updated
+                    and sql(
+                        db,
+                        "SELECT gpu_standard FROM budgets JOIN subjects USING(coder_user_id) WHERE username='learner-79'",
+                    )
+                    == '0'
+                )
             edit(202, 'save', settings=next_options)
             row = roster()['students'][0]
             assert row['settings'] == next_options

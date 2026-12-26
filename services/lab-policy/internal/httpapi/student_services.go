@@ -33,7 +33,7 @@ func (s *Server) serviceDirectory(r *http.Request, students []store.StudentServi
 	if err != nil {
 		advisors = []members.Advisor{}
 	}
-	return map[string]any{"students": students, "advisors": advisors, "advisors_available": err == nil}
+	return map[string]any{"catalog": model.StudentCapabilities(), "students": students, "advisors": advisors, "advisors_available": err == nil}
 }
 
 func validateSelections(ctx context.Context, client *members.Client, options store.StudentOptions) error {

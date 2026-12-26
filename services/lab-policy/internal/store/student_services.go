@@ -29,13 +29,18 @@ func (o StudentOptions) Equal(other StudentOptions) bool {
 
 // An omitted mode keeps R79 semantics. Training-only access never changes a
 // workspace budget. Managed students with shared GPUs use the same base in both.
-func (o StudentOptions) HasTraining() bool { return o.GPUs > 0 || o.Training != "" }
-func (o StudentOptions) NeedsDisk() bool   { return o.HasTraining() || o.Exchange || o.Projects }
+func (o StudentOptions) HasTraining() bool {
+	choice, valid := model.StudentChoice(o.GPUs, o.Training)
+	return valid && choice.CanTrain()
+}
+func (o StudentOptions) NeedsDisk() bool { return o.HasTraining() || o.Exchange || o.Projects }
 
 func (o StudentOptions) reducesGPU(previous StudentOptions) bool {
-	return o.GPUs < previous.GPUs || (previous.HasTraining() && !o.HasTraining()) ||
-		(previous.Training == "single" && o.GPUs == 0 && o.Training != "single")
+	next, valid := model.StudentChoice(o.GPUs, o.Training)
+	before, known := model.StudentChoice(previous.GPUs, previous.Training)
+	return !valid || !known || next.Reduces(before)
 }
+
 func (o StudentOptions) Empty() bool { return o.Equal(StudentOptions{}) }
 
 var ErrStudentOptions = errors.New("invalid student options")
@@ -43,10 +48,7 @@ var ErrStudentOptions = errors.New("invalid student options")
 var advisorKey = regexp.MustCompile("^[a-f0-9]{64}$")
 
 func (opt StudentOptions) Validate() error {
-	if opt.Training != "" && (opt.GPUs != 0 || (opt.Training != "single" && opt.Training != "approval")) {
-		return ErrStudentOptions
-	}
-	if opt.GPUs < 0 || opt.GPUs > 2 || len(opt.Advisors) > 8 {
+	if _, valid := model.StudentChoice(opt.GPUs, opt.Training); !valid || len(opt.Advisors) > model.MaxStudentAdvisors() {
 		return ErrStudentOptions
 	}
 	for i, key := range opt.Advisors {

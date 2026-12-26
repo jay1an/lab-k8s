@@ -24,7 +24,8 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
-    fs: { allow: ['.', '../../services/lab-runtime/internal/training/examples'] },
+    fs: { allow: ['.', '../../services/lab-runtime/internal/training/examples',
+      '../../services/lab-policy/internal/model/student_access.json'] },
   },
   preview: {
     host: '127.0.0.1',

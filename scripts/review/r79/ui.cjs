@@ -40,7 +40,8 @@ async function verify(browser, width, scheme) {
     settings:{gpus:1, projects:true, exchange:true, advisors:selected},
     observed:{training:true, projects:true, exchange:true, advisors:selected},
   }
-  const services={advisors_available:true,advisors,students:[active]}
+  const catalog = JSON.parse(fs.readFileSync('services/lab-policy/internal/model/student_access.json'))
+  const services={catalog,advisors_available:true,advisors,students:[active]}
   const changes=[]
   const keys = new Set()
   const detail = '/admin/users/'+user.subject.coder_user_id
@@ -116,7 +117,14 @@ async function verify(browser, width, scheme) {
     const advisor=modal.getByLabel('指导老师')
     const exchange=modal.getByRole('checkbox',{name:'实验盘'})
     const projects=modal.getByRole('checkbox',{name:'网盘项目目录'})
+    assert.equal(await gpu.inputValue(),'single')
     await screenshot('create')
+    await modal.locator('summary').click()
+    await modal.locator('.member-options select').selectOption('research')
+    assert.equal(await gpu.inputValue(),'1')
+    await modal.locator('.member-options select').selectOption('starter')
+    assert.equal(await gpu.inputValue(),'single')
+    await modal.locator('summary').click()
     await modal.getByRole('radio',{name:'老师'}).check()
     assert.equal(await modal.locator('.student-fields').count(),0)
     await modal.getByRole('radio',{name:'学生'}).check()
@@ -135,6 +143,7 @@ async function verify(browser, width, scheme) {
     await modal.locator('.member-options select').selectOption('none')
     assert.equal(await gpu.count(),0)
     await modal.locator('.member-options select').selectOption('research')
+    assert.equal(await gpu.inputValue(),'2')
     await modal.getByLabel(/姓名/).fill('赵思远')
     await modal.locator('summary').click()
     const mentorBox=await modal.locator('.student-mentors').boundingBox()

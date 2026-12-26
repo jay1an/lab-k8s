@@ -79,6 +79,7 @@ QUEUE_FILES = (
     'dav_rotation.py',
 )
 SOURCE = (
+    'services/lab-policy/internal/model/student_access.json',
     *('scripts/operations/' + f for f in COMMON_FILES),
     *('scripts/operations/r79/' + f for f in QUEUE_FILES),
     *(

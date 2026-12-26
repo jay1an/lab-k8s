@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client'
 import type { CreatedMember, MemberProfile, MemberRole } from '../../api/members'
 import type { StudentProfile } from '../../api/studentSetup'
 import { emptyOptions, sameOptions, type Services, type StudentOptions } from '../../api/studentServices'
+import { planDefaults } from '../../api/studentCatalog'
 import { StudentFields, computeChoice } from './StudentFields'
 import { Alert, Field, Modal } from '../../components/ui'
 import { usePortal } from '../../portal/PortalProvider'
@@ -39,12 +40,6 @@ function errorMessage(err: unknown, reset: boolean) {
   }
 }
 
-function planDefaults(plan: MemberProfile, options: StudentOptions): StudentOptions {
-  const { exchange, projects, advisors } = options
-  return plan === 'research' ? { exchange, projects, advisors, gpus:1 }
-    : { exchange, projects, advisors, gpus:0, training:'single' }
-}
-
 export function MemberDialog({target, profiles, services, close, complete, refresh}: Props) {
   const { api } = usePortal()
   const reset = !!target && target.stage !== 'incomplete'
@@ -55,12 +50,12 @@ export function MemberDialog({target, profiles, services, close, complete, refre
   const [plan, setPlan] = useState<MemberProfile>(target?.profile ?? profiles[0]?.key ?? 'none')
   const [settings, setSettings] = useState(() => {
     if (target || !services) return target?.services ?? emptyOptions()
-    return planDefaults(plan, emptyOptions())
+    return planDefaults(services.catalog, plan, emptyOptions())
   })
   const gpuEdited = useRef(false)
   function choosePlan(next: MemberProfile) {
     setPlan(next)
-    if (!target && services && !gpuEdited.current) setSettings(old => planDefaults(next, old))
+    if (!target && services && !gpuEdited.current) setSettings(old => planDefaults(services.catalog, next, old))
   }
   function chooseSettings(next: StudentOptions) {
     if (settings.gpus !== next.gpus || settings.training !== next.training) gpuEdited.current = true
