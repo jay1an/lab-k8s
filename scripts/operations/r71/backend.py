@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 OPS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(OPS / 'r71'))
+sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
 import service_compatibility as compatibility
 from versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,

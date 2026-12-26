@@ -1,13 +1,16 @@
 """Read-only checks for the lab context. The default doctor does not read pod logs."""
 import json
+from pathlib import Path
 import subprocess
+
+import policy_summary
 
 from r71 import readiness
 from r77 import mounts
 from r79 import student_access
 from r71.versions import CATALOG, CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, WEB
 from . import PORTAL, Result, age_seconds, check, observe
-from .storage import storage
+from .storage import receipt_check, storage
 from .personal import personal
 from .gpu import telemetry
 from .dav import certificates
@@ -50,6 +53,11 @@ class Cluster:
 
     def raw(self, path):
         return command('--context', self.context, 'get', '--raw', path)
+
+    def home_receipts(self):
+        # The query is fixed, returns totals only and runs in a read-only transaction.
+        sql = Path(__file__).with_name('home_receipts.sql').read_text(encoding='utf-8')
+        return policy_summary.read(lambda *args: command('--context', self.context, *args), sql)
 
     def etcd_lines(self, limit):
         # Older gRPC warnings use local text timestamps without a time zone.
@@ -222,3 +230,5 @@ def cluster(*, control_only=False, disk=False):
                                 ('gpu_telemetry', '显卡采集', telemetry), ('personal', '个人盘文件服务', personal),
                                 ('dav_expiry', '个人网盘证书', certificates), ('storage', '个人卷与备份', storage)]:
         yield from observe(key, title, lambda: inspect(kube), '检查集群连通性、读取权限和资源格式')
+    yield from observe('home_receipts', '个人盘备份回执', lambda: receipt_check(kube),
+                       '核对 Policy 连接及只读汇总权限，另查日备覆盖')

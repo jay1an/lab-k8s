@@ -188,6 +188,40 @@ class Health(unittest.TestCase):
             self.assertEqual(local.disk('/', 'root', '系统盘').status, 'fail')
 
 
+class ReceiptHealth(unittest.TestCase):
+    def test_independent_of_backup_list(self):
+        for key, expected in (
+            ('current', 'ok'), ('initial', 'ok'), ('pending', 'warn'),
+            ('failed', 'fail'), ('missing', 'fail'), ('late', 'fail'), ('stale', 'fail'),
+        ):
+            counts = dict(total=1, current=0, initial=0, pending=0, missing=0, stale=0, failed=0, late=0)
+            counts[key] = 1
+            kube = Mock()
+            kube.home_receipts.return_value = counts
+            with self.subTest(key=key):
+                row, = storage.receipt_check(kube)
+                self.assertEqual((row.key, row.status), ('home_receipts', expected))
+        for value in (0, 2, True, '1', -1):
+            with patch.dict(counts, total=value), self.assertRaises(ValueError):
+                list(storage.receipt_check(kube))
+
+    def test_pinned_context_read_only_and_redacted(self):
+        kube = cluster.Cluster.__new__(cluster.Cluster)
+        kube.context = 'local-example'
+        with patch.object(cluster, 'command', return_value='{}') as cmd:
+            self.assertEqual(kube.home_receipts(), {})
+        args = cmd.call_args.args
+        self.assertEqual(args[:2], ('--context', kube.context))
+        self.assertEqual(args[2:-1], cluster.policy_summary.READ)
+        query = args[-1]
+        self.assertTrue(query.startswith('BEGIN READ ONLY;') and query.endswith('ROLLBACK;'))
+        self.assertIn('home_backup_scheduled', query)
+        with patch.object(cluster, 'command', side_effect=RuntimeError('private contents')):
+            result, = observe('home_receipts', 'test', lambda: storage.receipt_check(kube), 'read failed')
+        self.assertEqual(result.status, 'fail')
+        self.assertNotIn('private', result.detail)
+
+
 class StudentStorage(unittest.TestCase):
     def setUp(self):
         self.claims = [('coder-u-test', 'pvc', 'lab-home-longhorn', 'pv', 'Bound'),
@@ -196,12 +230,14 @@ class StudentStorage(unittest.TestCase):
         self.now = datetime.now(timezone.utc)
         status = dict(state='detached', robustness='unknown', lastBackupAt=self.now.isoformat(),
                       kubernetesStatus=dict(namespace='coder-u-test', pvcName='pvc', pvName='pv'))
-        self.volume = dict(metadata=meta, status=status)
+        self.volume = dict(metadata=meta, status=status, spec=dict(size='1024', backupTargetName='nas-main'))
         labels = {'RecurringJob': 'coder-home-daily', 'lab.example/purpose': 'coder-home-daily',
                   'KubernetesStatus': json.dumps(status['kubernetesStatus'])}
-        self.backup = dict(spec=dict(snapshotName='snap', labels=labels.copy()),
+        self.backup = dict(metadata=dict(uid='uid', name='backup'),
+                           spec=dict(snapshotName='snap', labels=labels.copy()),
                            status=dict(state='Completed', progress=100, labels=labels, snapshotName='snap',
-                                       snapshotCreatedAt=self.now.isoformat(), volumeName='vol1',
+                                       backupCreatedAt=self.now.isoformat(), snapshotCreatedAt=self.now.isoformat(),
+                                       volumeName='vol1', volumeSize='1024',
                                        backupTargetName='nas-main'))
         self.backups = [self.backup]
 
@@ -243,6 +279,31 @@ class StudentStorage(unittest.TestCase):
             with patch.dict(labels, KubernetesStatus=raw):
                 self.assertEqual(self.failed(), ['backup_coverage'])
         self.assertEqual(self.failed(), [])
+
+    def test_old_size_is_not_current_coverage(self):
+        self.volume['spec']['size'] = '2048'
+        self.assertEqual(self.failed(), ['backup_coverage'])
+        current = dict(self.backup, metadata=dict(uid='new', name='new'),
+                       status=dict(self.backup['status'], volumeSize='2048'))
+        self.backups.append(current)
+        self.assertEqual(self.failed(), [])
+        self.backups.reverse()
+        self.assertEqual(self.failed(), [])
+        for invalid in ('', None, '0', '001', '-1', '١', 2048, '9223372036854775808'):
+            with self.subTest(invalid=invalid), patch.dict(self.volume['spec'], size=invalid):
+                self.assertEqual(self.failed(), ['backup_coverage'])
+        with patch.dict(self.volume['spec'], backupTargetName='secondary'):
+            self.assertEqual(self.failed(), ['backup_coverage'])
+
+    def test_incomplete_evidence(self):
+        for item, key, value in (
+            ('metadata', 'uid', ''), ('metadata', 'name', ''),
+            ('status', 'error', 'failed'), ('status', 'backupCreatedAt', None),
+            ('status', 'backupCreatedAt', (self.now + timedelta(seconds=1)).isoformat()),
+            ('status', 'backupCreatedAt', (self.now - timedelta(seconds=1)).isoformat()),
+        ):
+            with self.subTest(key=key), patch.dict(self.backup[item], {key: value}):
+                self.assertEqual(self.failed(), ['backup_coverage'])
 
     def test_schedule_requires_real_execution(self):
         rules, jobs = [], []

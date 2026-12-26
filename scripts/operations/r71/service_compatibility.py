@@ -8,24 +8,9 @@ data or credentials are fetched. A rollback never drops a database migration.
 import json
 from pathlib import Path
 
+from policy_summary import read
+
 CATALOG = Path(__file__).resolve().parents[3] / 'services/lab-policy/internal/model/student_access.json'
-READ = (
-    '-n',
-    'lab-candidate-r8',
-    'exec',
-    'postgres-0',
-    '--',
-    'psql',
-    '-qXAt',
-    '-v',
-    'ON_ERROR_STOP=1',
-    '-U',
-    'policy_candidate_role',
-    '--no-password',
-    '-d',
-    'policy_candidate_r8',
-    '-c',
-)
 SUMMARY = """
   SELECT json_build_object(
     'version', (SELECT max(version) FROM schema_migrations),
@@ -41,10 +26,6 @@ SUMMARY = """
 """
 
 
-def read(k, sql):
-    return json.loads(k(*READ, "BEGIN READ ONLY; SET LOCAL statement_timeout='3s';" + sql + ' ROLLBACK;'))
-
-
 def verify_directory(services):
     if services.get('catalog') != json.loads(CATALOG.read_bytes()):
         raise RuntimeError('unexpected student GPU choices')
@@ -57,11 +38,10 @@ def verify_directory(services):
 
 
 def check_move(k, before, after):
-    if (before.project_volumes, before.per_task_training) == (
-        after.project_volumes,
-        after.per_task_training,
-    ):
-        return
+    if (before.controller, before.api) == (after.controller, after.api):
+        return  # Only a flag changed.
+    if not (before.project_volumes or after.project_volumes):
+        return  # Older rollback paths have their own pre-migration schema.
     status = read(k, SUMMARY)
     # 40 is possible after a failed migration. A retry applies 41 and
     # revalidates the API. The previous version also works with empty additions.

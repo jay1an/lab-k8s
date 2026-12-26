@@ -5,9 +5,10 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations/r71'))
-import service_compatibility as rules
-from versions import STATES
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+import policy_summary
+from r71 import service_compatibility as rules
+from r71.versions import STATES
 
 
 class ServiceUpgrade(unittest.TestCase):
@@ -16,7 +17,7 @@ class ServiceUpgrade(unittest.TestCase):
         self.views = False
 
     def query(self, *args):
-        self.assertEqual(args[:-1], rules.READ)
+        self.assertEqual(args[:-1], policy_summary.READ)
         sql = args[-1]
         self.assertTrue(sql.startswith('BEGIN READ ONLY;') and sql.endswith('ROLLBACK;'))
         if 'student_project_views' in sql:
@@ -41,6 +42,16 @@ class ServiceUpgrade(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'pending'):
             self.move()
         self.move('r87', 'r87-web-off')
+
+    def test_runtime_refresh_waits_for_busy_users_but_keeps_new_capabilities(self):
+        self.state.update(version=41, new_settings=True)
+        self.views = True
+        for source, target in (('r87', 'r88'), ('r88', 'r87')):
+            self.state['busy'] = True
+            with self.assertRaisesRegex(RuntimeError, 'pending'):
+                self.move(source, target)
+            self.state['busy'] = False
+            self.move(source, target)
 
     def test_no_downgrade_with_new_data(self):
         self.state.update(version=41, new_settings=True)

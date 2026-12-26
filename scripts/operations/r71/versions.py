@@ -111,7 +111,7 @@ class State:
 
     @property
     def project_volumes(self):
-        return self.controller == R87_CONTROLLER
+        return self.controller in (R87_CONTROLLER, R88_CONTROLLER)
 
 
 LEGACY_CONTROLLER = Version('f22fb88928c64323ab6ba279b5a98f96ddac7f8e',
@@ -167,6 +167,8 @@ ACCOUNT_API = Version('8833538b84cf643461deadc16d6db22077a5ea72',
                       '4b83f3646e7e7bb3f2eff989a88bf115fb8b3ad91c3d2e809921278b47ac4599')
 
 R87_CONTROLLER = Version(R87_SOURCE, '18d3b78473dc182672001e7966535364c69ae6ed8ca560b69bf833ee71de54a6')
+R88_CONTROLLER = Version('ec199200981dd21415497e08c709d403ded9b278',
+                         '8a7d5584a93a824000f94db24486cdfd9d29f0b1f46cb8650bf7d111936c5e26')
 R87_API = Version(R87_SOURCE, 'db8fd862197fcb83741668b6d30baa7b57f3cf90d65c82c41597268b8cd7815d')
 
 # Adjacent states change exactly one service or admission flag. Pausing new
@@ -210,6 +212,8 @@ STATES = {
     'r87-runtime': State(R87_CONTROLLER, ACCOUNT_API, True, True, True, web=True),
     'r87': State(R87_CONTROLLER, R87_API, True, True, True, web=True),
     'r87-web-off': State(R87_CONTROLLER, R87_API, True, True, True),
+    'r88': State(R88_CONTROLLER, R87_API, True, True, True, web=True),
+    'r88-web-off': State(R88_CONTROLLER, R87_API, True, True, True),
 }
 CURRENT = STATES['r87']
 
@@ -228,6 +232,7 @@ PATHS = (
     ('members', 'members-v2', 'members-v2-web-off', 'members-web-off'),
     ('members-v2', 'account-runtime', 'account-pilot', 'accounts', 'accounts-web-off'),
     ('accounts', 'r87-runtime', 'r87', 'r87-web-off'),
+    ('r87', 'r88', 'r88-web-off'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 

@@ -8,6 +8,7 @@ import urllib.request
 from uuid import uuid4
 
 from . import sources
+from .home_receipts import exercise_receipts
 from .openapi import validate
 from .services import CLIENT, Stack, get
 
@@ -133,6 +134,7 @@ def exercise_extensions(stack: Stack):
     usage = f'/workspaces/{sources.TRAINER_WS}/usage'
     assert get(stack.base + usage, student)[0] == 404
     seed_student_volumes(stack)
+    exercise_receipts(stack.database)
     assert get(stack.base + usage, member)[0] == 404
     runtime = read(stack, student, usage, 'storage', '/workspaces/{workspace_id}/usage')
     assert runtime['spec']['cpu_millicores'] == 2000
