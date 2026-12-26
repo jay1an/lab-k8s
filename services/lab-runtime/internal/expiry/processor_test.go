@@ -38,25 +38,22 @@ type fakeSource struct {
 func (f *fakeSource) Candidates(ctx context.Context) (Snapshot, error) { return f.snap, f.err }
 
 type fakeCoder struct {
-	build       Build
-	latestErr   error
-	latestCalls int
-	stops       int
-	stopErr     error
-	stopID      string
+	build   Build
+	stops   int
+	stopErr error
+	stopID  string
 }
 
-func (f *fakeCoder) LatestBuild(ctx context.Context, ws string) (Build, error) {
-	f.latestCalls++
-	return f.build, f.latestErr
-}
-func (f *fakeCoder) Stop(ctx context.Context, ws, expected string) (string, error) {
+func (f *fakeCoder) Stop(ctx context.Context, target StopTarget) (string, error) {
+	if target.BuildID != f.build.ID {
+		return "", ErrStale
+	}
 	f.stops++
 	if f.stopErr != nil {
 		return "", f.stopErr
 	}
 	if f.stopID == "" {
-		f.stopID = "stop-" + expected
+		f.stopID = "stop-" + target.BuildID
 	}
 	return f.stopID, nil
 }

@@ -22,15 +22,9 @@ type CoderClient struct {
 
 func NewCoderClient(baseURL, token string) *CoderClient {
 	return &CoderClient{BaseURL: strings.TrimSuffix(baseURL, "/"), Token: token,
-		HTTP: &http.Client{Timeout: 20 * time.Second}}
+		HTTP: &http.Client{Timeout: 20 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
-
-type coderError struct {
-	Status int
-	Body   string
-}
-
-func (e *coderError) Error() string { return fmt.Sprintf("coder HTTP %d: %s", e.Status, e.Body) }
 
 func (c *CoderClient) do(ctx context.Context, method, path string, body any, out any) error {
 	var r io.Reader
@@ -54,15 +48,18 @@ func (c *CoderClient) do(ctx context.Context, method, path string, body any, out
 		return err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// Status errors are stored in the observer ConfigMap. Never copy
+	// arbitrary response bodies into account history or logs.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &coderError{Status: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+		return fmt.Errorf("coder HTTP %d", resp.StatusCode)
 	}
-	if out == nil {
-		return nil
+	const maximum = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maximum+1))
+	if err != nil {
+		return fmt.Errorf("read Coder response: %w", err)
 	}
-	if len(data) == 0 {
-		return nil
+	if len(data) > maximum {
+		return fmt.Errorf("Coder response too large")
 	}
 	return json.Unmarshal(data, out)
 }
@@ -84,15 +81,6 @@ func (c *CoderClient) Workspace(ctx context.Context, workspaceID string) (Worksp
 		return Workspace{}, fmt.Errorf("workspace %s has no latest build", workspaceID)
 	}
 	return ws, nil
-}
-
-// LatestBuild returns the workspace's current/latest build.
-func (c *CoderClient) LatestBuild(ctx context.Context, workspaceID string) (Build, error) {
-	ws, err := c.Workspace(ctx, workspaceID)
-	if err != nil {
-		return Build{}, err
-	}
-	return *ws.LatestBuild, nil
 }
 
 // SuspendUser pauses a Coder account by its trusted UUID. It is only used by
@@ -120,17 +108,34 @@ func (c *CoderClient) UserStatus(ctx context.Context, userID string) (string, er
 	return out.Status, nil
 }
 
-// Stop submits the official stop transition. The expected build is checked by
-// the caller before this write; recording the returned stop build makes a
-// repeated delivery harmless.
-func (c *CoderClient) Stop(ctx context.Context, workspaceID, expectedBuildID string) (string, error) {
-	var out Build
-	if err := c.do(ctx, http.MethodPost, "/api/v2/workspaces/"+url.PathEscape(workspaceID)+"/builds",
-		map[string]any{"transition": "stop"}, &out); err != nil {
+// Coder v2.38.7 takes a workspace ID but no expected build on a stop.
+// Keep GET and POST next to one another; this narrows the race window but
+// cannot make two independent Coder API calls atomic.
+func (c *CoderClient) Stop(ctx context.Context, target StopTarget) (string, error) {
+	if target.WorkspaceID == "" || target.OwnerID == "" || target.BuildID == "" {
+		return "", ErrStale
+	}
+	ws, err := c.Workspace(ctx, target.WorkspaceID)
+	if err != nil {
 		return "", err
 	}
-	if out.ID == "" {
-		return "", fmt.Errorf("coder stop for %s returned no build id", workspaceID)
+	build := ws.LatestBuild
+	if ws.ID != target.WorkspaceID || ws.OwnerID != target.OwnerID ||
+		build.WorkspaceID != target.WorkspaceID || build.ID != target.BuildID || build.Transition != "start" {
+		return "", ErrStale
+	}
+	switch build.Status {
+	case "pending", "starting", "running":
+	default:
+		return "", ErrStale
+	}
+	var out Build
+	if err := c.do(ctx, http.MethodPost, "/api/v2/workspaces/"+url.PathEscape(target.WorkspaceID)+"/builds",
+		map[string]string{"transition": "stop"}, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" || out.WorkspaceID != target.WorkspaceID || out.Transition != "stop" {
+		return "", fmt.Errorf("unexpected Coder stop response for workspace %s", target.WorkspaceID)
 	}
 	return out.ID, nil
 }

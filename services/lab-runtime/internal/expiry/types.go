@@ -182,9 +182,16 @@ type Source interface {
 	Candidates(ctx context.Context) (Snapshot, error)
 }
 
+// StopTarget identifies the student's exact active build. Both the expiry
+// processor and the exchange executor use the same final Coder check.
+type StopTarget struct {
+	OwnerID     string
+	WorkspaceID string
+	BuildID     string
+}
 type Coder interface {
-	LatestBuild(ctx context.Context, workspaceID string) (Build, error)
-	Stop(ctx context.Context, workspaceID, expectedBuildID string) (string, error)
+	// Stop must return ErrStale rather than stop a different build.
+	Stop(ctx context.Context, target StopTarget) (string, error)
 }
 
 // Verifier is the protected W2 secondary check/stop-intent endpoint.
@@ -357,22 +364,17 @@ func (p *Processor) Reconcile(ctx context.Context) ([]Status, error) {
 			p.setStatus(c, StateSkipped, "", ErrRenewed)
 			continue
 		}
-		latest, err := p.Coder.LatestBuild(ctx, c.WorkspaceID)
-		if err != nil {
-			p.setStatus(c, StateFailed, "", err)
-			continue
-		}
-		if latest.ID != c.BuildID {
-			p.setStatus(c, StateSkipped, "", ErrStale)
-			continue
-		}
-		// Re-check immediately before the write; a renewal racing this check is
-		// handled by W2's verification and the recorded stop build remains visible.
 		if c.ExpiresAt.After(p.now()) {
 			p.setStatus(c, StateSkipped, "", ErrRenewed)
 			continue
 		}
-		stopBuild, err := p.Coder.Stop(ctx, c.WorkspaceID, c.BuildID)
+		stopBuild, err := p.Coder.Stop(ctx, StopTarget{
+			OwnerID: c.OwnerID, WorkspaceID: c.WorkspaceID, BuildID: c.BuildID,
+		})
+		if errors.Is(err, ErrStale) {
+			p.setStatus(c, StateSkipped, "", ErrStale)
+			continue
+		}
 		if err != nil {
 			p.setStatus(c, StateFailed, "", err)
 			continue

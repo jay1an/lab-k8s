@@ -101,7 +101,11 @@ func (f *fakeCoder) Workspace(_ context.Context, id string) (expiry.Workspace, e
 	return ws, nil
 }
 
-func (f *fakeCoder) Stop(_ context.Context, workspaceID, expectedBuildID string) (string, error) {
+func (f *fakeCoder) Stop(_ context.Context, target expiry.StopTarget) (string, error) {
+	if target.OwnerID != testOwner {
+		return "", expiry.ErrStale
+	}
+	workspaceID, expectedBuildID := target.WorkspaceID, target.BuildID
 	f.stops++
 	if f.stopErr != nil {
 		return "", f.stopErr

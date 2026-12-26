@@ -14,7 +14,8 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 | 个人盘创建与初始化 | [领取任务](internal/controller/home_task.go) → [初始化 Pod](internal/controller/home_init.go) → [核对结果](internal/controller/home_init_observation.go) |
 | 备份和实验文件 | [Longhorn 日备分组](internal/controller/home_recurring.go) · [备份回报](internal/homebackup/) · [交换卷](internal/exchangevolume/) · [DAV 服务](internal/controller/exchange_dav.go) · [回收](internal/offboard/) |
 | 网盘查看个人项目和结果 | [固定发布清单](internal/davrelease/) · [准入与卷归属](internal/admission/dav_home.go) · [旧副本回收](internal/admission/dav_history.go) · [逐人维护](../../scripts/operations/r76/README.md) |
-| 工作区创建 | [准入](internal/admission/) · [判定](internal/decision/) · [集群访问](internal/kube/) |
+| 工作区创建 | [请求分流](internal/admission/handler.go) → [身份和实例](internal/admission/binding.go) → [工作区审查](internal/admission/workspace_review.go) → [判定](internal/decision/) |
+| 独立项目目录 | [项目卷准入](internal/admission/dav_projects.go) · [固定清单](internal/davrelease/projects.json) · [开通顺序](../../docs/operations/OPERATOR.md) |
 | 单机双卡 | [允许的型号与训练镜像](internal/training/hardware.go) · [训练硬件契约](../../contracts/training-hardware.md) · [PyTorch DDP 样例](../../services/lab-runtime/internal/training/examples/train_ddp.py) |
 | 独立训练 | [任务控制器](internal/training/controller.go) → [校验](internal/training/validate.go) → [存储](internal/training/storage.go) → [Job](internal/training/job.go) → [容器内执行](internal/training/runner.py) |
 
@@ -24,6 +25,14 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 2. [instances.go](internal/controller/instances.go) 识别同一工作区的不同实例，[pod_fields.go](internal/controller/pod_fields.go) 解出身份与资源。新旧实例交替时不能只看名称。
 3. [observe.go](internal/controller/observe.go) 组织回报，[state.go](internal/controller/state.go) 保存跨进程状态。只收到部分确认时保留待确认的记录。
 4. [release.go](internal/controller/release.go) 区分曾运行的实例和从未创建的实例。前者要跨多轮成功观测确认消失，再由 Policy 核对并释放。排查时同时看控制器租约、完整清单、实例和服务端回报。
+
+### 如何核对一次停机
+
+日常[毕业流程](../../scripts/operations/r79/worker.py)先核对空闲状态，提示管理员停好工作区和训练后再确认。这里的两个独立执行器各有开关，不要为办理毕业开启它们。
+
+- [GPU 到期处理](internal/expiry/types.go)按最新额度核对是否续期或转为固定配额。只有仍需停机的目标才提交请求。
+- [单人实验盘撤权](internal/offboard/offboard.go)先核对撤权代次、卷和准入状态，再清点工作区。仅在明确停用账号时才尝试暂停 Coder 身份。检查[账号结果](internal/offboard/account.go)和[工作区结果](internal/offboard/workspace.go)两项，旧挂载仍在时不能宣告停机完成。接收停机请求后先保存编号，恢复时按编号查询。保留未识别的对象供人工核查，禁止按名称猜测并删除。
+- 两者共用[停机请求](internal/expiry/coder.go)。[Coder 2.38.7 的请求参数](https://github.com/coder/coder/blob/v2.38.7/codersdk/workspaces.go#L115-L136)没有“当前启动编号必须相同”的条件。发起前按本人、工作区、启动编号再读取一次，状态变化就跳过。读取和提交之间仍有竞争窗口，不要同时人工重启同一工作区。遇到超时或状态写入异常，先在 Coder 查最新构建，再核对实际挂载，不能直接重发停机请求。
 
 ### 维护时保留的行为
 
