@@ -2,11 +2,11 @@
 
 2026 年 12 月 27 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R145-REVIEW.md) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R149-REVIEW.md) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
-后端组合 `r139`。门户 `portal-r144-086ae8ce88fb`，Runtime R138、[资源读取](../services/resource-accounting/README.md) R130、Policy R139、账号后台 R99、数据库 0043、论文归档 R95、其余网盘扩展 R87。现场巡检已增加[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)，包含[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
+后端组合 `r139`。门户 `portal-r147-f60d8a02b15d`，Runtime R138、[资源读取](../services/resource-accounting/README.md) R130、Policy R139、账号后台 R99、数据库 0043、论文归档 R95、其余网盘扩展 R87。现场巡检已增加[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)，包含[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
 
 | 操作 | 现况 |
 | --- | --- |
@@ -29,4 +29,5 @@
 
 - 真实验收账号已跑通网盘选项目、单卡和同机双卡训练、取回结果、回收额度。[R79 独立测试学生](reports/COORDINATOR-R79-REVIEW.md)已毕业。新版首次开通、并行申请、论文与毕业互斥使用隔离服务验证。没有代师生提交、审核或毕业。
 - [01 归档接收器](operations/RUNBOOK.md#01-归档接收器更新)仍是 v1.0.0，正常归档兼容。增强异常清单回报的更新已在临时目录验证。首篇正式论文的归档和独立备份仍待真实业务记录核验。
+- 门户退出会结束 Coder 和统一登录。独立验收账号实测，已打开的 Nextcloud 会话仍有效。使用共用电脑时也要从网盘退出，详见[验收记录](reports/COORDINATOR-R149-REVIEW.md)。
 - [校外接入](operations/STUDENT-ACCESS.md)尚无独立校外客户端实测。独立训练的联网策略未变。学生统一代理和[个人镜像新上传](reports/COORDINATOR-R57-LIVE.md)未开放。工作区启动提速按决定暂缓。

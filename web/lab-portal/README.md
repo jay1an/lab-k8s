@@ -20,7 +20,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 
 | 场景 | 从页面跟到请求 |
 | --- | --- |
-| 登录、导航、账号变化 | [启动](src/main.tsx) → [路由](src/App.tsx) → [页面框架](src/components/AppShell.tsx) · [会话和数据](src/portal/PortalProvider.tsx) |
+| 登录、导航、账号变化 | [启动](src/main.tsx) → [路由](src/App.tsx) → [页面框架](src/components/AppShell.tsx) · [门户上下文](src/portal/PortalProvider.tsx) · [会话刷新](src/portal/usePortalSession.ts) · [退出登录](src/portal/usePortalLogout.ts) |
 | 双卡训练和运行环境 | [选卡](src/components/TrainingHardware.tsx) · [兼容性和余量](src/lib/trainingHardware.ts) · [示例](../../services/lab-runtime/internal/training/examples/train_ddp.py) · [硬件契约](../../contracts/training-hardware.md) · [交互回归](src/tests/r72-hardware.test.tsx) |
 | 第一次跑单卡训练 | [指南](src/pages/GuidePage.tsx)按需载入 [train.py](../../services/lab-runtime/internal/training/examples/train.py)，复制与下载共用同一份源文件。网盘方式还会核对任务和存储两处授权。见[浏览器下载检查](../../scripts/review/r71/guide.cjs) |
 | 学生权限与毕业 | [开通选项](src/pages/admin/StudentFields.tsx) · [保存和停用](src/pages/admin/StudentServices.tsx) · [回执校验](src/api/studentServices.ts) |
@@ -43,6 +43,8 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 - 写入回执丢失时先查状态。不要自动再提交。以[个人盘备份](src/hooks/useHomeBackup.ts)为例，同一页面、同一账号、同一份任务记录上由用户重试时沿用请求号。
 - 修改接口时一起核对服务端、[契约](../../contracts/)和调用页面。生成的类型无法在运行时确认响应。新环境接口在[环境类型](src/api/environments.ts)、正式客户端和[演示实现](src/api/previewEnvironments.ts)中一起维护。演示页面不能回退到真实网络。
 - [请求异常测试](src/tests/portal-transport.test.ts)检查断流、超时和取消。[环境申请测试](src/tests/image-request-flow.test.tsx)保留真实请求代码，用本地响应验证表单、会话和请求次数。
+
+[登录测试](src/tests/portal-session.test.tsx)覆盖并发刷新、身份变化、授权失效和半途退出。收到身份过期或本机其他标签的退出通知后，只有完整的页面导航才能重新建立会话。先确认 Coder 退出，再去统一登录完成退出。两步之间失败时重试未完成的步骤。改动后运行[双标签检查](../../scripts/review/local/browser/logout.cjs)，用本地构建和模拟响应核对重试与回跳。实际的 Nextcloud 会话需单独验证。
 
 ## 修改交互时的约定
 
