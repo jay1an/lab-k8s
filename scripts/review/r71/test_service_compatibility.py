@@ -13,13 +13,15 @@ from r71.versions import STATES
 
 class ServiceUpgrade(unittest.TestCase):
     def setUp(self):
-        self.state = {'version': 39, 'busy': False, 'new_settings': False}
+        self.state = {'version': 39, 'busy': False, 'new_settings': False, 'paired': False}
         self.views = False
 
     def query(self, *args):
         self.assertEqual(args[:-1], policy_summary.READ)
         sql = args[-1]
         self.assertTrue(sql.startswith('BEGIN READ ONLY;') and sql.endswith('ROLLBACK;'))
+        if 'pg_index' in sql:
+            return json.dumps(self.state['version'] == 42)
         if 'student_project_views' in sql:
             self.assertGreaterEqual(self.state['version'], 41)
             return json.dumps(self.views)
@@ -29,13 +31,29 @@ class ServiceUpgrade(unittest.TestCase):
         rules.check_move(self.query, STATES[source], STATES[target])
 
     def test_partial_migration_can_resume(self):
-        for version in (39, 40, 41):
+        for version in (39, 40, 41, 42):
             self.state['version'] = version
             self.move()
             self.move('r87', 'r87-runtime')
-        self.state['version'] = 42
+        self.state['version'] = 43
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
+
+    def test_pending_decisions_block_rollback_but_not_upgrade(self):
+        with self.assertRaisesRegex(RuntimeError, 'schema'):
+            self.move('r88', 'r90')
+        self.state.update(version=41, new_settings=True)
+        self.move('r88', 'r90')
+        with self.assertRaisesRegex(RuntimeError, 'index'):
+            rules.verify_requests(self.query)
+        self.state.update(version=42, paired=True)
+        rules.verify_requests(self.query)
+        self.move('r88', 'r90')
+        self.move('r90', 'r90-web-off')
+        with self.assertRaisesRegex(RuntimeError, 'paired'):
+            self.move('r90', 'r88')
+        self.state.update(paired=False)
+        self.move('r90', 'r88')
 
     def test_any_pending_job_including_users_not_in_qa_set(self):
         self.state['busy'] = True

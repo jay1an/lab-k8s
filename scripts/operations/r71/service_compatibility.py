@@ -14,6 +14,8 @@ CATALOG = Path(__file__).resolve().parents[3] / 'services/lab-policy/internal/mo
 SUMMARY = """
   SELECT json_build_object(
     'version', (SELECT max(version) FROM schema_migrations),
+    'paired', EXISTS (SELECT FROM access_requests WHERE status='PENDING'
+                      GROUP BY subject_id, pool_id HAVING count(*) > 1),
     'busy', EXISTS (SELECT FROM training_jobs WHERE finished_at IS NULL)
       OR EXISTS (SELECT FROM student_services WHERE leased_until > now()
                  OR stage IN ('queued','checking','retiring','retry')),
@@ -24,6 +26,28 @@ SUMMARY = """
       OR EXISTS (SELECT FROM grants WHERE gpu_scope='training')
   );
 """
+
+
+# pg_get_expr text is used only to identify the two intended columns in
+# the partial index. The migration tests assert its semantics on PostgreSQL.
+PENDING_SCHEMA = """
+    SELECT to_json((SELECT max(version) FROM schema_migrations) = 42 AND EXISTS (
+        SELECT FROM pg_index i
+        WHERE i.indrelid = 'access_requests'::regclass
+        AND i.indexrelid = to_regclass('access_requests_one_pending')
+        AND i.indisvalid AND i.indisunique AND i.indnkeyatts = 3
+        AND pg_get_indexdef(i.indexrelid,1,true) = 'subject_id'
+        AND pg_get_indexdef(i.indexrelid,2,true) = 'pool_id'
+        AND pg_get_expr(i.indexprs,i.indrelid) LIKE '%gpu_scope%training%'
+        AND pg_get_expr(i.indpred,i.indrelid) LIKE '%status%PENDING%'
+    ));
+"""
+
+
+def verify_requests(k):
+    if read(k, PENDING_SCHEMA) is not True:
+        raise RuntimeError('independent application index or version missing')
+    print('PASS independent workspace and training application schema')
 
 
 def verify_directory(services):
@@ -45,8 +69,13 @@ def check_move(k, before, after):
     status = read(k, SUMMARY)
     # 40 is possible after a failed migration. A retry applies 41 and
     # revalidates the API. The previous version also works with empty additions.
-    if status['version'] not in (39, 40, 41):
+    # The new index can remain when rolling back, but earlier APIs cannot
+    # distinguish simultaneous pending decisions for the same learner/pool.
+    compatible = (41, 42) if before.independent_requests or after.independent_requests else (39, 40, 41, 42)
+    if status['version'] not in compatible:
         raise RuntimeError('unexpected Policy schema for this transition')
+    if status['version'] == 42 and not after.independent_requests and status['paired'] is not False:
+        raise RuntimeError('keep the current API until paired pending requests have separate decisions')
     if status['busy'] is not False:
         raise RuntimeError('finish pending training and student operations before release')
     downgrade = (

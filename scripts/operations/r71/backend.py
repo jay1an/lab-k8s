@@ -275,6 +275,8 @@ def verify(name, baseline):
         enrollment_ready(templates, check_accounts=False)
     svc.runtime_health(state.controller.digest)
     svc.gateway_ready(state.api.digest)
+    if state.independent_requests:
+        compatibility.verify_requests(k)
     verify_api(state, check_accounts=state.enrollment)
     require(bindings() == baseline, 'storage or quota changed')
     print('PASS verified step', name)

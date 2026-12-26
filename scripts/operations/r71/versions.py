@@ -84,7 +84,11 @@ class State:
 
     @property
     def per_task_training(self):
-        return self.api == R87_API
+        return self.api == R87_API or self.independent_requests
+
+    @property
+    def independent_requests(self):
+        return self.api == R90_API
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -171,6 +175,9 @@ R88_CONTROLLER = Version('ec199200981dd21415497e08c709d403ded9b278',
                          '8a7d5584a93a824000f94db24486cdfd9d29f0b1f46cb8650bf7d111936c5e26')
 R87_API = Version(R87_SOURCE, 'db8fd862197fcb83741668b6d30baa7b57f3cf90d65c82c41597268b8cd7815d')
 
+R90_API = Version('2ea483eaf1ce823452e70664e8d8bd985101a0c5',
+                  'db4b87b68443010fbbe7fcd8e9153927f21f3543376f8c23ce5c93cbf4f93403')
+
 # Adjacent states change exactly one service or admission flag. Pausing new
 # enrollments keeps all already accepted accounts under active management.
 STATES = {
@@ -214,6 +221,8 @@ STATES = {
     'r87-web-off': State(R87_CONTROLLER, R87_API, True, True, True),
     'r88': State(R88_CONTROLLER, R87_API, True, True, True, web=True),
     'r88-web-off': State(R88_CONTROLLER, R87_API, True, True, True),
+    'r90': State(R88_CONTROLLER, R90_API, True, True, True, web=True),
+    'r90-web-off': State(R88_CONTROLLER, R90_API, True, True, True),
 }
 CURRENT = STATES['r88']
 
@@ -233,6 +242,7 @@ PATHS = (
     ('members-v2', 'account-runtime', 'account-pilot', 'accounts', 'accounts-web-off'),
     ('accounts', 'r87-runtime', 'r87', 'r87-web-off'),
     ('r87', 'r88', 'r88-web-off'),
+    ('r88', 'r90', 'r90-web-off'),
 )
 EDGES = {frozenset((a, b)) for path in PATHS for a, b in zip(path, path[1:])}
 

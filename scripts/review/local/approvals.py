@@ -1,11 +1,42 @@
 """Observe independent, idempotent requests and the grant actually approved."""
 
 from datetime import datetime, timedelta, timezone
+import subprocess
+import sys
 from uuid import uuid4
 
 from . import sources
 from .contract_http import post, read, send
+from .isolated import ROOT
 from .openapi import validate
+
+sys.path.insert(0, str(ROOT / 'scripts/operations'))
+from policy_summary import READ
+from r71 import service_compatibility as rollout
+from r71.versions import STATES
+
+
+def check_move(stack, paired):
+    """Run the real read-only rollout queries against the isolated Policy."""
+
+    def query(*args):
+        assert args[:-1] == READ
+        db = stack.database
+        return subprocess.check_output(
+            ['psql', '-XqAt', db['LAB_POLICY_TEST_DSN'], '-v', 'ON_ERROR_STOP=1', '-c', args[-1]],
+            env=db,
+            text=True,
+            timeout=10,
+        )
+
+    rollout.verify_requests(query)
+    try:
+        rollout.check_move(query, STATES['r90'], STATES['r88'])
+    except RuntimeError as error:
+        if not paired or 'paired' not in str(error):
+            raise
+    else:
+        assert not paired, 'rollback must preserve simultaneous pending applications'
 
 
 def invalid(stack, profile, path, body):
@@ -34,6 +65,7 @@ def partial_approval(stack):
     pending = post(stack, student, '/requests', 'public', '/requests', 201, body, key)
     assert pending['id'] != booking['id'] and pending['gpu_scope'] == 'training'
     assert booking['reason'] == workspace['reason']
+    check_move(stack, paired=True)
     for request, expected in ((workspace, booking), (body, pending)):
         status, existing, headers = send(
             stack, student, '/requests', {**request, 'gpu_count': 1, 'reason': 'changed'}, str(uuid4())
@@ -110,6 +142,8 @@ def partial_approval(stack):
     )
     assert withdrawn['status'] == 'CANCELLED' and withdrawn['id'] == booking['id']
     assert read(stack, student, '/requests/' + pending['id'], 'public', '/requests/{request_id}') == actual
+    check_move(stack, paired=False)
+    print('PASS rollback blocked only while both requests were pending')
     print('PASS Unicode purpose and decision limits, malformed cancellation preserved pending request')
     print(
         'PASS 125 minutes and two cards requested, five minutes and one training card approved', flush=True
