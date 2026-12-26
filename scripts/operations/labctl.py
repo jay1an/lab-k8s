@@ -38,7 +38,11 @@ def main():
                         help='doctor 在 01 上巡检，dav 从网盘核验证书，access 验证客户端入口，control 汇总控制面和 etcd 延迟，traffic 查看工作区流量，versions 打印目标版本')
     parser.add_argument('--json', action='store_true', help='输出便于比较的 JSON')
     parser.add_argument('--disk', action='store_true', help='仅在 01 将控制面慢同步时间与磁盘采样对照')
+    parser.add_argument('--sample', type=int, metavar='秒数',
+                        help='仅用于 control，在 01 间隔 10 至 600 秒读取两次 API 与 etcd 计数')
     args = parser.parse_args()
+    if args.sample is not None and (args.mode != 'control' or not 10 <= args.sample <= 600):
+        parser.error('--sample 只用于 control，秒数须在 10 至 600 之间')
     if args.disk and args.mode != 'control':
         parser.error('--disk 只用于 control')
     if args.mode == 'dav':
@@ -51,7 +55,7 @@ def main():
         print(json.dumps(versions(), ensure_ascii=False, indent=None if args.json else 2))
         return 0
     if args.mode == 'control':
-        return output(list(cluster(control_only=True, disk=args.disk)), args.json)
+        return output(list(cluster(control_only=True, disk=args.disk, sample=args.sample)), args.json)
     report = list(access())
     if args.mode == 'doctor':
         report.extend(cluster())

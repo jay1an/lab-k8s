@@ -219,12 +219,16 @@ def routes(kube):
     yield check('packages', index.title, index.ok, '8443 端点就绪', index.problem)
 
 
-def cluster(*, control_only=False, disk=False):
+def cluster(*, control_only=False, disk=False, sample=None):
     try:
         kube = Cluster()
     except Exception:
         yield Result('context', '集群连接', 'fail', '核对 kubectl 和当前上下文，目标集群为 lab-gpu-cloud')
         return
+    if control_only and sample is not None:
+        # Collect the current status and log summary after the sampling interval.
+        from .control_sample import collect
+        yield from collect(kube, control.NODE, sample)
     yield from control.health(kube, details=control_only, disk=disk)
     if control_only:
         return

@@ -1,0 +1,203 @@
+"""Two local reads, no persistent sampler or raw metric output."""
+
+from dataclasses import dataclass
+import http.client
+import math
+import re
+import socket
+import time
+from typing import Callable
+
+from . import Result
+
+START = 'process_start_time_seconds'
+API = 'apiserver_request_total{'
+CODE = re.compile(r'[{,]code="(0|[1-5][0-9]{2})"(?=[,}])')
+WAL = 'etcd_disk_wal_fsync_duration_seconds'
+BACKEND = 'etcd_disk_backend_commit_duration_seconds'
+# Select actual cumulative buckets, never estimate percentiles from two averages.
+BUCKET = '_bucket{le="0.128"}'
+COUNTERS = {
+    'etcd_server_proposals_committed_total',
+    'etcd_server_proposals_failed_total',
+    'etcd_server_slow_apply_total',
+    'etcd_server_slow_read_indexes_total',
+    'etcd_server_leader_changes_seen_total',
+    WAL + '_count',
+    WAL + BUCKET,
+    BACKEND + '_count',
+    BACKEND + BUCKET,
+}
+GAUGES = {
+    'etcd_server_has_leader',
+    'etcd_server_proposals_pending',
+    'etcd_mvcc_db_total_size_in_bytes',
+    'etcd_server_quota_backend_bytes',
+}
+MAX_BYTES = 2 << 20
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    when: float
+    start: float
+    counts: dict[str, int]
+    gauges: dict[str, int]
+
+    def change(self, earlier):
+        if self.start != earlier.start or self.when <= earlier.when:
+            raise ValueError('incompatible snapshots')
+        # New HTTP status series can appear. Losing a series, or a reset hidden
+        # by an increase in another series, would make the aggregate unreliable.
+        if not earlier.counts.keys() <= self.counts.keys():
+            raise ValueError('lost counters')
+        delta = {k: n - earlier.counts.get(k, 0) for k, n in self.counts.items()}
+        if any(d < 0 for d in delta.values()):
+            raise ValueError('counter reset')
+        return delta, self.when - earlier.when
+
+
+def parse(text, *, api):
+    start = None
+    counts, gauges = {}, {}
+    for line in text.splitlines():
+        if not line.startswith((START + ' ', API if api else 'etcd_')):
+            continue
+        name, raw = line.rsplit(None, 1)
+        if name == START:
+            if start is not None:
+                raise ValueError('duplicate start time')
+            start = float(raw)
+            continue
+        if api:
+            if not name.endswith('}') or not CODE.search(name):
+                raise ValueError('missing request status')
+        elif name not in COUNTERS and name not in GAUGES:
+            continue
+        value = float(raw)
+        if name in counts or name in gauges or not value.is_integer() or not 0 <= value < 2**53:
+            raise ValueError('invalid counter')
+        target = gauges if name in GAUGES else counts
+        target[name] = int(value)
+    if start is None or not math.isfinite(start) or start <= 0 or not counts:
+        raise ValueError('missing metrics')
+    if not api:
+        if counts.keys() != COUNTERS or gauges.keys() != GAUGES:
+            raise ValueError('incomplete etcd metrics')
+        if gauges['etcd_server_has_leader'] > 1 or not gauges['etcd_server_quota_backend_bytes']:
+            raise ValueError('invalid etcd gauge')
+        if any(counts[key + BUCKET] > counts[key + '_count'] for key in (WAL, BACKEND)):
+            raise ValueError('inconsistent bucket')
+    return Snapshot(time.monotonic(), start, counts, gauges)
+
+
+def local_metrics():
+    # The static pod binds only on 01. Ignore proxy variables and redirects.
+    conn = http.client.HTTPConnection('127.0.0.1', 2381, timeout=4)
+    try:
+        conn.request('GET', '/metrics')
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise ValueError('unexpected status')
+            payload = response.read(MAX_BYTES + 1)
+            if len(payload) > MAX_BYTES or response.length:
+                raise ValueError('unbounded or truncated metrics')
+            return parse(payload.decode(), api=False)
+    finally:
+        conn.close()
+
+
+def api_changes(first, last):
+    delta, seconds = last.change(first)
+    errors = busy = 0
+    for series, count in delta.items():
+        status = CODE.search(series)[1]
+        if status.startswith('5'):
+            errors += count
+        elif status == '429':
+            busy += count
+    total = sum(delta.values())
+    return Result(
+        'control.requests',
+        'API 请求变化',
+        'warn' if errors or busy or not total else 'ok',
+        f'{seconds:.1f} 秒新增 {total} 次，5xx {errors} 次，429 限流 {busy} 次',
+    )
+
+
+def etcd_changes(first, last):
+    delta, seconds = last.change(first)
+    failed = delta['etcd_server_proposals_failed_total']
+    committed = delta['etcd_server_proposals_committed_total']
+    slow = delta['etcd_server_slow_apply_total']
+    retries = delta['etcd_server_slow_read_indexes_total']
+    changes = delta['etcd_server_leader_changes_seen_total']
+    queue = last.gauges['etcd_server_proposals_pending']
+    used = last.gauges['etcd_mvcc_db_total_size_in_bytes']
+    quota = last.gauges['etcd_server_quota_backend_bytes']
+    disk, delayed = [], 0
+    for name, key in [('日志同步', WAL), ('数据库提交', BACKEND)]:
+        count = delta[key + '_count']
+        over = count - delta[key + BUCKET]
+        if over < 0:
+            raise ValueError('inconsistent bucket delta')
+        delayed += over
+        disk.append(f'{name} {count} 次，其中 {over} 次超过 128 ms')
+    leader = last.gauges['etcd_server_has_leader']
+    status = 'ok'
+    if (
+        not committed
+        or failed
+        or slow
+        or retries
+        or changes
+        or delayed
+        or not first.gauges['etcd_server_has_leader']
+    ):
+        status = 'warn'
+    if not leader or used >= quota:
+        status = 'fail'
+    return Result(
+        'etcd.interval',
+        'etcd 计数变化',
+        status,
+        f'{seconds:.1f} 秒提交 {committed} 次，失败 {failed} 次，应用慢 {slow} 次，'
+        f'读索引慢 {retries} 次，主节点变化 {changes} 次。'
+        + '，'.join(disk)
+        + f'。采样结束时{"有" if leader else "无"}主节点，待提交 {queue}，库大小占配额 {used / quota:.1%}',
+    )
+
+
+@dataclass(frozen=True)
+class Source:
+    key: str
+    label: str
+    read: Callable[[], Snapshot]
+    report: Callable[[Snapshot, Snapshot], Result]
+
+
+def collect(kube, node, seconds):
+    if not 10 <= seconds <= 600:
+        raise ValueError('unsupported interval')
+    if socket.gethostname() != node:
+        yield Result('control.interval', '控制面采样', 'warn', f'只在 {node} 直连本机指标，未采样')
+        return
+    sources = (
+        Source('etcd.interval', 'etcd 计数变化', local_metrics, etcd_changes),
+        Source(
+            'control.requests', 'API 请求变化', lambda: parse(kube.raw('/metrics'), api=True), api_changes
+        ),
+    )
+    ready = []
+    for source in sources:
+        try:
+            ready.append((source, source.read()))
+        except Exception:
+            yield Result(source.key, source.label, 'warn', '首轮读取失败，核对本机指标、读取权限和格式')
+    if ready:
+        time.sleep(seconds)
+    for source, earlier in ready:
+        try:
+            yield source.report(earlier, source.read())
+        except Exception:
+            yield Result(source.key, source.label, 'warn', '未计算差值，检查服务重启、计数变化和指标完整性')
