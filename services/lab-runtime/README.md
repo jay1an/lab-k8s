@@ -10,7 +10,7 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 | --- | --- |
 | 接收期望状态 | [内部协议](internal/policy/contract.go) · [响应大小和解析](internal/policy/client.go) · [快照校验](internal/policy/validation.go) · [工作区资源解析](internal/policy/workspace.go)。保留旧资源字段和嵌套 `spec` 的兼容性 |
 | 确定哪个账号受管 | 在 `controller.go` 检查显式范围。既有试点与新生范围分别判断。新生开通只扩展基础管理范围 |
-| 更新命名空间和配额 | [生成对象](internal/controller/projection.go) · [保留首次时间](internal/controller/namespace.go) · [目标资源](internal/desired/) |
+| 更新命名空间和配额 | [生成对象](internal/controller/projection.go) · [配额](internal/project/quota.go) · [网络策略](internal/project/network.go) · [卷](internal/project/volumes.go) · [保留首次时间](internal/controller/namespace.go) · [目标资源](internal/desired/) |
 | 个人盘创建与初始化 | [领取任务](internal/controller/home_task.go) → [初始化 Pod](internal/controller/home_init.go) → [核对结果](internal/controller/home_init_observation.go) |
 | 备份和实验文件 | [Longhorn 日备分组](internal/controller/home_recurring.go) · [备份回报](internal/homebackup/) · [交换卷](internal/exchangevolume/) · [DAV 服务](internal/controller/exchange_dav.go) · [回收](internal/offboard/) |
 | 网盘查看个人项目和结果 | [固定发布清单](internal/davrelease/) · [准入与卷归属](internal/admission/dav_home.go) · [旧副本回收](internal/admission/dav_history.go) · [逐人维护](../../scripts/operations/r76/README.md) |
@@ -33,6 +33,12 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 [租约](internal/leader/leader.go)只协调写入者，无法撤回已经发出的请求。续租失败会取消任务并等待本进程的任务退出。意外退出的任务要等下次取到租约才重启。增加常驻任务时，请在 [runLeaderLoops](cmd/lab-runtime/main.go) 一起取消和等待，阻塞操作须使用可取消的上下文。
 
 实验盘的[调度说明](internal/admission/volume_scheduling.go)只允许 Longhorn 管理器修改指定注解。已撤权的卷也要核对原绑定与先前的创建代次，不能以更新调度说明为由恢复挂载。
+
+### 个人盘初始化为什么也需要配额
+
+[管理容器的资源定义](internal/project/management.go)同时供容器清单、最低资源要求和命名空间配额使用。每个 Longhorn 个人盘为创建及保留挂载共用一个 100 毫核、128 MiB 的管理名额。网盘文件服务另计一个，开通项目目录和实验盘时仍然只算一份。它们是平台能够启动管理容器所需的配额上限，空闲时不占用节点资源。学生可用的 CPU、内存和显卡仍以 Policy 为准。
+
+检查零工作区额度时运行[初始化测试](internal/controller/home_budget_test.go)。改动容器清单或资源单位时，核对[共用资源计算](../resource-accounting/README.md)和准入规则。
 
 ### 工作区已经停了，为什么还在占额度
 

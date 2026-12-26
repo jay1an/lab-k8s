@@ -68,6 +68,13 @@ func MilliCPU(raw string) (int64, bool) {
 	return bounded(&whole)
 }
 
+// MatchesMilliCPU checks a fixed CPU profile without the rounding used for
+// metrics. A 99.1m request is not the required 100m management slot.
+func MatchesMilliCPU(raw string, want int64) bool {
+	n, ok := base(raw, true)
+	return ok && want >= 0 && n.Cmp(big.NewRat(want, 1000)) == 0
+}
+
 // Bytes requires a whole number of bytes, even for fractional units such as
 // 1.5Gi. Rounding could otherwise make a volume look exactly the right size.
 func Bytes(raw string) (int64, bool) {

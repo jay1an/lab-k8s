@@ -17,7 +17,7 @@ func TestLonghornHomeGetsManagementInitOverhead(t *testing.T) {
 			continue
 		}
 		hard := object.Body["spec"].(map[string]any)["hard"].(map[string]any)
-		if hard["pods"] != "1" || hard["requests.cpu"] == "0" || hard["requests.memory"] == "0" {
+		if hard["pods"] != "1" || hard["requests.cpu"] != "100m" || hard["requests.memory"] != "134217728" || hard["limits.cpu"] != hard["requests.cpu"] || hard["limits.memory"] != hard["requests.memory"] {
 			t.Fatalf("Longhorn init overhead missing: %+v", hard)
 		}
 	}

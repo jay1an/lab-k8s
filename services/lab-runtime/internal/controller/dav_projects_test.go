@@ -77,7 +77,10 @@ func TestProjectsOnRegisteredHome(t *testing.T) {
 				if retained {
 					claims = "2"
 				}
-				if hard["persistentvolumeclaims"] != claims || hard["limits.cpu"] != "3050m" || hard["pods"] != "4" ||
+				// The 2-core owner, initializer and DAV share one envelope regardless
+				// of whether the owner also has an exchange disk.
+				if rendered.Quota.CPUMillicores != 2000 || hard["requests.cpu"] != "2200m" ||
+					hard["persistentvolumeclaims"] != claims || hard["limits.cpu"] != "3100m" || hard["pods"] != "4" ||
 					hard["requests.ephemeral-storage"] != "335544320" {
 					t.Fatal(hard)
 				}

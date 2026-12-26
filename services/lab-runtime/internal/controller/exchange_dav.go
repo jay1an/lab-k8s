@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 
+	"lab.internal/resource-accounting"
+
 	"lab.example.org/lab-runtime/internal/davrelease"
 	"lab.example.org/lab-runtime/internal/policy"
 	"lab.example.org/lab-runtime/internal/project"
@@ -281,14 +283,14 @@ func davPodSpecValid(spec map[string]any, user policy.User, image string, allowS
 
 func davResourcesValid(c map[string]any) bool {
 	resources := davMap(c["resources"])
-	requests := davMap(resources["requests"])
-	limits := davMap(resources["limits"])
-	cpu := stringValue(limits["cpu"])
-	burst := strconv.Itoa(project.DAVBurstMilliCPU / 1000)
-	return stringValue(requests["cpu"]) == "100m" && stringValue(requests["memory"]) == "128Mi" &&
-		stringValue(requests["ephemeral-storage"]) == "64Mi" &&
-		(cpu == "250m" || cpu == burst) && stringValue(limits["memory"]) == "256Mi" &&
-		stringValue(limits["ephemeral-storage"]) == "128Mi"
+	fields := func(name string) map[string]string {
+		values := davMap(resources[name])
+		if len(values) != 3 {
+			return nil
+		}
+		return map[string]string{"cpu": stringValue(values["cpu"]), "memory": stringValue(values["memory"]), "ephemeral-storage": stringValue(values["ephemeral-storage"])}
+	}
+	return project.ValidDAVBudget(accounting.Requirements{Requests: fields("requests"), Limits: fields("limits")}, true)
 }
 
 func davVolumesValid(spec map[string]any, user policy.User, c map[string]any) bool {

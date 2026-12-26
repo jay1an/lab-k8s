@@ -194,8 +194,8 @@ rmdir "$probe"
 					"allowPrivilegeEscalation": false, "privileged": false, "readOnlyRootFilesystem": true,
 					"capabilities": map[string]any{"drop": []any{"ALL"}}},
 				"resources": map[string]any{
-					"requests": map[string]any{"cpu": "100m", "memory": "128Mi"},
-					"limits":   map[string]any{"cpu": "100m", "memory": "128Mi"}},
+					"requests": project.ContainerMinimum(),
+					"limits":   project.ContainerMinimum()},
 				"volumeMounts": []any{map[string]any{"name": "home", "mountPath": "/home"}},
 			}},
 			"volumes": []any{map[string]any{"name": "home", "persistentVolumeClaim": map[string]any{"claimName": claim}}},

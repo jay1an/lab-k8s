@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"lab.internal/resource-accounting"
-
 	"lab.example.org/lab-runtime/internal/decision"
 	"lab.example.org/lab-runtime/internal/exchangevolume"
 	"lab.example.org/lab-runtime/internal/exchangevolume/binding"
@@ -180,17 +178,7 @@ func bootstrapSecurityOK(w *Workload, c Container, uid int64) bool {
 }
 
 func exchangeResourcesOK(c Container, allowDAVBurst bool) bool {
-	req, lim := c.Resources.Requests, c.Resources.Limits
-	request, reqErr := accounting.Read(req)
-	limit, limErr := accounting.Read(lim)
-	reqScratch, okR := accounting.Bytes(req["ephemeral-storage"])
-	limScratch, okL := accounting.Bytes(lim["ephemeral-storage"])
-	// One management slot. Only the separately authorized DAV container
-	// may use the higher limit. Its scheduling request is unchanged.
-	return reqErr == nil && limErr == nil && okR && okL &&
-		request == (accounting.Values{CPU: 100, Memory: 128 << 20}) && reqScratch == 64<<20 &&
-		(limit.CPU == 250 || allowDAVBurst && limit.CPU == project.DAVBurstMilliCPU) &&
-		limit.GPU == 0 && limit.Memory == 256<<20 && limScratch == 128<<20
+	return project.ValidDAVBudget(c.Resources, allowDAVBurst)
 }
 
 func bootstrapResourcesOK(c Container) bool { return exchangeResourcesOK(c, false) }

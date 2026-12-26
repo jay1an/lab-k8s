@@ -15,7 +15,7 @@ func (b Binding) Pod() object {
 	if !b.valid() {
 		return nil
 	}
-	budget := object{"cpu": "100m", "memory": "128Mi", "ephemeral-storage": "1Mi"}
+	budget := project.HomeGraceBudget()
 	return object{
 		"apiVersion": "v1", "kind": "Pod",
 		"metadata": object{
