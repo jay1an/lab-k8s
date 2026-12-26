@@ -209,6 +209,8 @@ R109_API = Version('e9d5952ad76fb5a04373748356cc156f7ab84022',
                    '81f234495ad6b74153e200a6cde34e686d7bf36dba07b9a0f6d742d3bee83516')
 R111_API = Version('5327843b9c01f7da712dc6701a23f7d7a68d0597',
                    'ed15f0c3124e9dbd83459e50b22a0d3be9a4c33556f342ada2ac171a1d208be8')
+R115_API = Version('9708367abd6ce530a68f043307a0f96e78760eb7',
+                   'c2d6e3b4cbebfeba020caf226bf1f1b1c414adb0781bf5cf31096f50ac2d3f5e')
 MAINTENANCE_RELEASES = PRE_CATALOGUE_RELEASES + (
     ('r99a', 'lab-runtime', Version(R99_SOURCE, 'fa1ecb7649223f412f35b447409b3a8317ffb5c2ef81959840e65b7d9c9e7e3b')),
     ('r99', 'lab-policy', Version(R99_SOURCE, '42394635017efd5acce59aeab67e22ba670b60657a3b1eeb01368fc9ab92f09c')),
@@ -216,6 +218,7 @@ MAINTENANCE_RELEASES = PRE_CATALOGUE_RELEASES + (
     ('r108', 'lab-policy', R108_API),
     ('r109', 'lab-policy', R109_API),
     ('r111', 'lab-policy', R111_API),
+    ('r115', 'lab-policy', R115_API),
 )
 COMPATIBLE_APIS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-policy')
 COMPATIBLE_CONTROLLERS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-runtime')
