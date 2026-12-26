@@ -28,7 +28,7 @@ function RecentTask({ job }: { job: TrainingJob }) {
   </div>
 }
 
-export function OverviewCompute({ me }: { me: Me }) {
+export function OverviewCompute({ me, awaitingApproval }: { me: Me; awaitingApproval: boolean }) {
   const { api } = usePortal()
   const { enabled, linear } = useTrainingAccess()
   const saved = useHasTaskDraft()
@@ -59,7 +59,7 @@ export function OverviewCompute({ me }: { me: Me }) {
   const personal = typeof mine === 'number' && Number.isSafeInteger(mine) && mine >= 0
   const draft = newTrainingDraft(me)
   const capacity = trainingCapacity(me, draft)
-  const request = capacity.needsGrant && !saved
+  const request = capacity.needsGrant && !saved && !awaitingApproval
   const approved = enabled ? capacity.approval : undefined
   const limit = approved ? approved.spec.max_spec.gpu_standard : allowance?.standard_cards
   const seconds = approved ? approved.run_seconds : (allowance?.max_minutes ?? 0) * 60
@@ -84,12 +84,12 @@ export function OverviewCompute({ me }: { me: Me }) {
         </Link>
       </div>
       {canStart && <Link className="btn btn-secondary" to={request ? trainingRequest() : '/training/new'}>
-        {saved ? <><Pencil />继续填写</> : <><Plus />{request ? '申请 GPU' : '新建任务'}</>}
+        {saved ? <><Pencil />继续填写</> : <><Plus />{request ? '申请 GPU' : awaitingApproval && capacity.needsGrant ? '准备任务' : '新建任务'}</>}
       </Link>}
     </div>
     {jobs.error && enabled ? <div className="desk-empty" role="status">任务状态暂不可用
       <button className="btn btn-small btn-secondary" onClick={jobs.reload}>重试</button>
-    </div> : recent ? <RecentTask job={recent} /> : canStart && linear && !request && !approved && !saved ?
+    </div> : recent ? <RecentTask job={recent} /> : canStart && linear && !capacity.needsGrant && !capacity.lowQuota && !approved && !saved ?
       <Link className="desk-sample" to="/training/new?example=linear">试用训练示例<ChevronRight aria-hidden /></Link> : null}
   </section>
 }

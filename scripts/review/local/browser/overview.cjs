@@ -22,6 +22,7 @@ function setup() {
   const values = {
     '/api/v2/workspaces': { workspaces: [], count: 0 },
     '/workspaces': { items: [], next_cursor: null },
+    '/requests': { items: [], next_cursor: null },
     '/workspace-images': { items: [] },
     '/me': me, '/me/storage-access': drive,
     '/training/jobs': { items: [job], next_cursor: null },
@@ -95,6 +96,61 @@ async function gpuWait(data, { open, page, capture }) {
   console.log('PASS quiet GPU notice, dismiss per build, expiry first and previous API')
 }
 
+async function requests({ page, open, capture, data }) {
+  const owner = data.me.subject.coder_user_id
+  const row = {
+    id: crypto.randomUUID(), subject_id: owner, status: 'PENDING',
+    pool: 'gpu-standard', gpu_scope: 'training', duration_seconds: 7500,
+    reason: '私人项目说明', spec: { gpu_standard: 2, gpu_premium: 0 },
+  }
+  const extra = { ...row, id: crypto.randomUUID(), gpu_scope: 'tier_extra' }
+  const main = page.getByRole('main')
+  const queue = main.getByRole('region', { name: '资源申请进度' })
+  const refresh = () => main.getByRole('button', { name: '刷新', exact: true }).click()
+  data.values['/requests'].items = [row, extra, { ...row, status: 'CANCELLED' }]
+  await refresh()
+  const task = queue.getByRole('link', { name: /单次训练.*2 张.*2 小时 5 分钟/ })
+  await task.waitFor()
+  assert.equal(await task.getAttribute('href'), '/lab/requests/' + row.id)
+  assert.equal(await queue.getByRole('link', { name: /工作区加卡/ }).getAttribute('href'),
+    '/lab/requests/' + extra.id)
+  assert.equal(await queue.getByRole('link').count(), 2)
+  assert.equal(await main.getByRole('link', { name: '申请 GPU' }).count(), 0)
+  await main.getByRole('link', { name: '准备任务' }).waitFor()
+  assert(!(await main.innerText()).includes(row.reason))
+  await main.getByText('审批中', { exact:true }).waitFor()
+  assert.equal(await main.getByText('试用训练示例').count(), 0)
+  await capture('pending')
+  const stranger = { ...row, subject_id: crypto.randomUUID(), id: crypto.randomUUID() }
+  data.values['/requests'].items = [stranger]
+  await refresh()
+  await main.getByText('暂时无法查看申请进度').waitFor()
+  assert.equal(await queue.count(), 0)
+  data.values['/requests'].items = []
+  await refresh()
+  await main.getByText('暂时无法查看申请进度').waitFor({ state:'hidden' })
+
+  // The dashboard shows actionable counts. It does not give an administrator
+  // a link for deciding their own request or disclose a third party's reason.
+  data.me.subject.is_admin = true
+  data.values['/admin/requests'] = { items: [stranger, row, { ...stranger, status: 'APPROVED' }] }
+  await open('/')
+  const admin = queue.getByRole('link', { name: /1 条资源申请待审批/ })
+  await admin.waitFor()
+  assert.equal(await admin.getAttribute('href'), '/lab/admin/approvals')
+  assert.equal(await queue.getByRole('link').count(), 2)
+  assert(!(await main.innerText()).includes(row.reason))
+  await capture('inbox')
+  data.values['/admin/requests'] = { items: [stranger], next_cursor: 'more' }
+  await refresh()
+  await main.getByText('有待审批的资源申请').waitFor()
+  data.me.subject.is_admin = false
+  delete data.values['/admin/requests']
+  await open('/')
+  await main.getByRole('link', { name: '申请 GPU', exact: true }).waitFor()
+  assert.equal(await queue.count(), 0)
+}
+
 async function check(browser, width, scheme) {
   const data = setup()
   const { page, open, capture, close } = await portalPage(browser, { dist, out, width, scheme, respond: data.respond })
@@ -148,6 +204,7 @@ async function check(browser, width, scheme) {
     await main.getByText('按次申请').waitFor()
     assert.equal(await main.getByText('试用训练示例').count(), 0)
     await capture('approval')
+    await requests({page, open, capture, data})
 
     // A training-only grant cannot turn into permission to open a GPU workspace.
     const grant = {
@@ -166,6 +223,7 @@ async function check(browser, width, scheme) {
     await main.getByText(/前开始/).waitFor()
     await main.getByText('需申请', { exact: true }).waitFor()
     assert.equal(await main.getByText('试用训练示例').count(), 0)
+    await main.getByRole('link', { name: '填入任务 · 30 分钟' }).waitFor()
     await capture('approved')
     await create.click()
     const duration = page.getByLabel('最长运行时间（分钟）', { exact: true })

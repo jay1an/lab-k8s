@@ -25,7 +25,10 @@ import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl, paperUrl } from '../lib/cloudDrive'
+import { approvedRun, grantTaskLink } from '../lib/trainingCapacity'
+import { useTrainingAccess } from '../portal/TrainingAccess'
 import { grantSummary } from '../components/GrantActivity'
+import { OverviewRequests, useOverviewRequests } from './OverviewRequests'
 import { OverviewCompute } from './OverviewCompute'
 import './overview.css'
 
@@ -37,13 +40,13 @@ function Retry({ onRetry, children }: { onRetry: () => void; children: string })
   </div>
 }
 
-function AccountBudget({ usage, premium }: { usage: UsageView; premium: boolean }) {
+function AccountBudget({ usage, premium, waiting }: { usage: UsageView; premium: boolean; waiting: boolean }) {
   const { me, releasing } = usePortal()
   const rows = quotaRows(usage).filter(row => row.key !== 'gpu-premium' || premium || row.used || row.reserved)
   const measured = usage.usage_source !== 'unknown'
   const workspaceGPU = poolAccess(me, 'gpu-standard')
   const status = !me?.pools.some(p => p.id === 'gpu-standard' && p.open) ? '未开放' :
-    workspaceGPU.allowed ? '已授权' : workspaceGPU.kind === 'planned' ? '待生效' : '需申请'
+    workspaceGPU.kind === 'grant' ? '已授权' : workspaceGPU.kind === 'planned' ? '待生效' : waiting ? '审批中' : '需申请'
   return <section className="desk-panel desk-budget">
     <header><h2>额度</h2><Link to={standard}>申请资源<ChevronRight /></Link></header>
     {usage.over_budget ? <Alert tone="danger" title={copy.quota.overTitle}>请先释放部分资源。</Alert> : null}
@@ -51,15 +54,15 @@ function AccountBudget({ usage, premium }: { usage: UsageView; premium: boolean 
     <dl>
       {rows.map(row => {
         const { key, limit, remaining, used, reserved, format } = row
-        const separate = key === 'gpu-standard' && !!me?.training_allowance && limit === 0
+        const zeroBaseGPU = key === 'gpu-standard' && limit === 0
         const known = measured && remaining != null && limit != null && used != null && reserved != null
         const unit = key === 'workspaces' ? ' 个' : key.startsWith('gpu') ? ' 张' : ''
         const display = (n: number) => key === 'cpu' ? n / 1000 + ' 核' : key === 'memory' && !n ? '0 GiB' : format(n) + unit
         const usedRatio = known && limit > 0 ? Math.min(1, used / limit) : 0
         const heldRatio = known && limit > 0 ? Math.min(1 - usedRatio, reserved / limit) : 0
         return <div className="desk-meter" key={key}>
-          <dt>{key === 'workspaces' ? '工作区' : separate && !used && !reserved ? 'GPU 工作区' : row.label}</dt>
-          <dd>{limit == null ? '未配置' : !known ? '未知' : separate ?
+          <dt>{key === 'workspaces' ? '运行中的工作区' : zeroBaseGPU && !used && !reserved ? 'GPU 工作区' : row.label}</dt>
+          <dd>{limit == null ? '未配置' : !known ? '未知' : zeroBaseGPU ?
             used || reserved ? <strong>占用 {display(used + reserved)}</strong> : status
             : <>
             <strong>{display(used + reserved)}</strong> / {display(limit)}
@@ -207,11 +210,63 @@ function PendingSetup({ me }: { me: Me }) {
   </section>
 }
 
+function TemporaryGrants({ me }: { me: Me }) {
+  const access = useTrainingAccess()
+  const now = Date.now()
+  const current = me.grants.filter(g => g.subject_id === me.subject.coder_user_id && !g.revoked_at &&
+    ['ACTIVE', 'SCHEDULED'].includes(g.state) && Date.parse(g.valid_until) > now)
+  if (!current.length) return null
+  return <section className="desk-panel desk-grants">
+    <header><h2>临时授权</h2><Link to="/grants">全部授权<ChevronRight /></Link></header>
+    {current.slice(0, 3).map(g => {
+      const training = g.spec.gpu_scope === 'training'
+      const offer = training && access.enabled && !access.error ? approvedRun(me, g.id, now) : null
+      return <div key={g.id}>
+        <strong>{training ? grantSummary(g) : poolLabel(g.spec.pool)}</strong>
+        <p className="desk-note">{g.state === 'SCHEDULED' ? formatDateTime(g.valid_from) + ' 生效' :
+          formatDateTime(g.valid_until) + (training ? ' 前开始' : ' 到期')}</p>
+        {offer && <Link className="desk-sample" {...grantTaskLink(g)}>
+          填入任务 · {offer.minutes} 分钟<ChevronRight aria-hidden />
+        </Link>}
+      </div>
+    })}
+  </section>
+}
+
+function Dashboard({ me, ready, teacher }: { me: Me; ready: boolean; teacher: boolean }) {
+  const { subject, usage, pools } = me
+  const query = useOverviewRequests(me)
+  const mine = query.data?.mine ?? []
+  const pendingTraining = mine.some(r => r.pool === 'gpu-standard' && r.use === 'training')
+  const pendingWorkspace = mine.some(r => r.pool === 'gpu-standard' && r.use === 'workspace')
+  return <div className="desk-grid">
+    <div className="desk-col">
+      <OverviewRequests admin={subject.is_admin} query={query} />
+      <Work />
+      <OverviewCompute me={me} awaitingApproval={pendingTraining} />
+      {teacher && cloudDriveConfig().enabled && <AcademicDesk me={me} />}
+      <Files />
+    </div>
+    <div className="desk-col">
+      <TemporaryGrants me={me} />
+      <AccountBudget usage={usage} premium={!!pools.find(p => p.id === 'gpu-premium')?.open} waiting={pendingWorkspace} />
+      {ready && <Disk me={me} />}
+      <details className="desk-account">
+        <summary>{copy.overview.accountDetails}</summary>
+        <p>{subject.display_name || subject.username} · {tierLabel(subject.tier)}</p>
+        {subject.tier === 'advanced' && !subject.is_admin ? <p>{copy.overview.allPoolTitle}</p> : null}
+        <p>{copy.overview.stableId}</p>
+        <code>{subject.coder_user_id}</code> <CopyButton value={subject.coder_user_id} />
+      </details>
+    </div>
+  </div>
+}
+
 export function OverviewPage() {
   const { me } = usePortal()
   useVisibleMeRefresh()
   if (!me) return null
-  const { subject, usage, home, grants, pools } = me
+  const { subject, usage, home, pools } = me
   const closed = cpuCreationBlocker(me, pools.find(p => p.id === 'cpu'))
   const ready = home.status === 'READY' && home.quota.configured
   const active = subject.status === 'active'
@@ -231,42 +286,14 @@ export function OverviewPage() {
       {subject.academic_role && cloudDriveConfig().enabled && <AcademicDesk me={me} />}
     </div>
   }
-  const current = grants.filter(g => ['ACTIVE', 'SCHEDULED'].includes(g.state) && Date.parse(g.valid_until) > Date.now())
   return <div className="desk">
     <PageHeader title={copy.overview.title} actions={<>
       <button className="btn btn-ghost icon-button" type="button" title="刷新" aria-label="刷新" onClick={refreshPortalData}><RefreshCw /></button>
-      {!closed ? <Link className="btn btn-primary" to="/workspaces/new?pool=cpu"><Plus />新建工作区</Link> : null}
+      {active && !closed ? <Link className="btn btn-primary" to="/workspaces/new?pool=cpu"><Plus />新建工作区</Link> : null}
     </>} />
     {!active ? <Alert tone="danger" title={copy.overview.suspendedTitle}>{copy.overview.suspendedBody}</Alert> : null}
     {!ready ? <HomeCard home={home} limitBytes={usage.limits.home_bytes} isAdmin={subject.is_admin} /> :
       closed && active ? <Alert tone="warning">{closed}</Alert> : null}
-    <div className="desk-grid">
-      <div className="desk-col">
-        {active ? <><Work /><OverviewCompute me={me} /></> : null}
-      </div>
-      <div className="desk-col">
-        <AccountBudget usage={usage} premium={!!pools.find(p => p.id === 'gpu-premium')?.open} />
-        {ready ? <Disk me={me} /> : null}
-        {current.length ? <section className="desk-panel desk-grants">
-          <header><h2>临时授权</h2><Link to="/grants">全部授权<ChevronRight /></Link></header>
-          {current.slice(0, 3).map(g => {
-            const training = g.spec.gpu_scope === 'training'
-            return <div key={g.id}><strong>{training ? grantSummary(g) : poolLabel(g.spec.pool)}</strong>
-              <p className="desk-note">{g.state === 'SCHEDULED' ? formatDateTime(g.valid_from) + ' 生效' :
-                formatDateTime(g.valid_until) + (training ? ' 前开始' : ' 到期')}</p>
-            </div>
-          })}
-        </section> : null}
-        <details className="desk-account">
-          <summary>{copy.overview.accountDetails}</summary>
-          <p>{subject.display_name || subject.username} · {tierLabel(subject.tier)}</p>
-          {subject.tier === 'advanced' && !subject.is_admin ? <p>{copy.overview.allPoolTitle}</p> : null}
-          <p>{copy.overview.stableId}</p>
-          <code>{subject.coder_user_id}</code> <CopyButton value={subject.coder_user_id} />
-        </details>
-      </div>
-      {active && teacher && cloudDriveConfig().enabled && <AcademicDesk me={me} />}
-      <Files />
-    </div>
+    {active && <Dashboard me={me} ready={ready} teacher={teacher} />}
   </div>
 }

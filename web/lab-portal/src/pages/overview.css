@@ -2,7 +2,7 @@
 .desk { --inset: 24px; font-variant-numeric: tabular-nums; }
 .main svg.lucide { flex: none; width: 18px; height: 18px; stroke-width: 1.7; }
 .main .btn.icon-button { width: 40px; height: 40px; padding: 0; }
-.desk-grid { display:grid; grid-template-columns:minmax(0, 1.8fr) minmax(316px, 1fr); align-items:start; gap:20px; }
+.desk-grid { display:grid; grid-template-columns:minmax(0, 1.72fr) minmax(316px, 1fr); align-items:start; gap:20px; }
 .desk-col { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; min-width:0; }
 .desk-panel { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:20px var(--inset); min-width:0; box-shadow:var(--shadow); }
 .desk-panel > header { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
@@ -75,7 +75,26 @@
   .desk-figure strong { font-size:22px; }
   .desk-capacity .btn { width:100%; }
 }
-.desk-files { grid-column:1/-1; }
+.desk-inbox { padding-block: 6px; }
+.desk-inbox > a, .desk-inbox > [role=status] {
+  display:flex; align-items:center; gap:12px; min-height:54px; padding-block:10px;
+  color:var(--text); text-decoration:none; line-height:1.5; font-size:15px;
+}
+.desk-inbox > a + a { border-top:1px solid var(--border); }
+.desk-inbox .desk-glyph { color:var(--warn); background:var(--warn-weak); border:0; }
+.desk-inbox .desk-inbox-review .desk-glyph { color:var(--accent); background:var(--accent-weak); }
+.desk-inbox a:hover > strong, .desk-inbox a:hover .desk-row-text strong { color:var(--accent); }
+.desk-inbox-action {
+  display:inline-flex; align-items:center; gap:4px; flex:none; margin-left:auto;
+  font-size:13px; font-weight:500; color:var(--muted);
+}
+.desk-inbox .desk-inbox-review .desk-inbox-action { color:var(--accent); }
+.desk-inbox:has(> [role=status]) { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.desk-inbox > [role=status] { font-size:14px; color:var(--muted); }
+@media (max-width: 440px) {
+  .desk-inbox > a { gap:8px; }
+  .desk-inbox .desk-glyph { display:none; }
+}
 .desk-shortcuts { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; margin-top:16px; }
 .desk-files .desk-shortcuts { grid-template-columns:repeat(auto-fit, minmax(min(100%, 174px), 1fr)); }
 @container (max-width:1102px) {
