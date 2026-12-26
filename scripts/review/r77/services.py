@@ -19,9 +19,8 @@ sys.path.insert(0, str(ROOT/'scripts/review'))
 sys.path.insert(0, str(ROOT/'scripts/operations/r77'))
 from local.isolated import postgres
 from local.scratch import scratch_parent
+from local.prerequisites import account_tools
 
-CACHE = ROOT/'target/review-round6-joint/auth5-inputs/unpacked'
-CODER = ROOT.parent/'snapshot-2026-11-13/server/coder-2.38.7/binaries/coder'
 REALM = '/admin/realms/lab-candidate'
 
 
@@ -89,8 +88,9 @@ def service(work, name, args, env, base, health):
 
 def keycloak(stack, work, env, url, coder, client_secret):
     admin = secrets.token_hex(20)
-    jdk = CACHE/'jdk-25.0.5.0.2+1'
-    shutil.copytree(CACHE/'keycloak-26.8.2', work/'kc', symlinks=True)
+    tools = account_tools()
+    jdk = tools['LAB_TEST_JDK']
+    shutil.copytree(tools['LAB_TEST_KEYCLOAK'], work/'kc', symlinks=True)
     args = [work/'kc/bin/kc.sh', 'start-dev', '--http-host=127.0.0.1',
             '--http-port='+str(urlsplit(url).port), '--hostname-strict=false']
     stack.enter_context(service(work, 'kc', args,
@@ -122,7 +122,7 @@ def keycloak(stack, work, env, url, coder, client_secret):
 
 def coderd(stack, work, env, url, issuer, client_secret):
     dsn = env['LAB_POLICY_TEST_DSN']
-    args = [CODER, 'server', '--global-config', work/'coder-config',
+    args = [account_tools()['LAB_TEST_CODER'], 'server', '--global-config', work/'coder-config',
             '--http-address='+urlsplit(url).netloc, '--access-url='+url,
             '--provisioner-daemons=0', '--derp-server-enable=false', '--telemetry=false',
             '--oauth2-github-default-provider-enable=false', '--external-auth-github-default-provider-enable=false',

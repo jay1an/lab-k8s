@@ -18,6 +18,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / 'operations')]
 from local.isolated import ROOT, environment, postgres
 from local.cloud_instance import CLOUD, PAPERS, php_path
 from local.scratch import temporary
+from local.prerequisites import python_packages, account_tools
 
 PYTHON = [sys.executable, '-IBu']
 WEB = ROOT / 'web/lab-portal'
@@ -129,6 +130,8 @@ class Checks:
             if self.options.nextcloud:
                 screens = ['--screenshots', self.logs] if self.options.browser else []
                 self.run('paper-flow', [*PYTHON, HERE / 'nextcloud.py', *screens])
+        elif group == 'accounts':
+            self.run('accounts', [*PYTHON, HERE / 'r79/lifecycle.py'], env={**self.env, **account_tools()})
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')
             self.unit('personal-files', HERE / 'r76')
@@ -140,7 +143,7 @@ class Checks:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--only', choices=GROUPS, nargs='+')
+    parser.add_argument('--only', choices=(*GROUPS, 'accounts'), nargs='+')
     parser.add_argument('--race', action='store_true')
     parser.add_argument('--browser', action='store_true')
     parser.add_argument('--nextcloud', action='store_true')
@@ -155,6 +158,7 @@ def main():
         from local import committed
         committed.run(args, args.only or GROUPS)
         return
+    python_packages(args.only or GROUPS, args.nextcloud)
     with temporary('lab-check-') as work:
         print('Temporary files under', Path(work).parent, flush=True)
         checks = Checks(args, work)

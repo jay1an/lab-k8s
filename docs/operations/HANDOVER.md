@@ -7,13 +7,13 @@
 | 目标 | 做法 | 完成标志 |
 | --- | --- | --- |
 | 看清手上的版本 | 在仓库根目录运行 `git status --short --branch`、`git log -1 --oneline` 和 `python3 -IB scripts/operations/labctl.py versions` | 能区分当前代码提交、已发布组件、远端分支 |
-| 跑一个不需要集群的检查 | `python3 -IBu scripts/review/check.py --only docs ops` | 所有选中组通过，找到对应日志目录 |
+| 跑一个不需要集群的检查 | 按[最小检查](../../scripts/review/README.md)安装依赖，在独立环境执行 `python3 -IBu scripts/review/check.py --only docs ops` | 所有选中组通过，找到对应日志目录 |
 | 看见学生和管理员正在用的界面 | 按[本地验证](../../scripts/review/README.md)启动临时门户，两个浏览器配置文件分别登录 | 能从管理员开通操作跟到学生页自动更新，理解模拟环境停在哪里 |
 | 跟进一次真实问题 | 在已授权的 01 运行 `python3 -IB scripts/operations/labctl.py doctor`，对照下方请求路径 | 能指出负责的服务、第一处可核对的证据和可能影响的人 |
 
 中央目录是多人留下的集成工作树。按[协作方式](../../CONTRIBUTING.md)准备独立目录，确认需要的提交实际可用。只取默认分支不保证得到当前线上版本。开发接手先使用临时环境，日常开发不依赖生产账号。没有外部工具缓存的电脑可按验证说明安装依赖。
 
-移交前，在已准备好离线依赖的开发机运行 `python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud`。这个检查把当前提交解到空目录，验证已提交源码，排除本地未提交文件和旧构建产物的影响。保留输出中的提交号及 `target/committed-*/` 目录。登录截图、日志和现场回执不随源码外发。
+移交前，在已准备好离线依赖的开发机运行 `python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud`。这个检查把当前提交解到空目录，验证已提交源码，排除本地未提交文件和旧构建产物的影响。保留输出中的提交号及 `target/committed-*/` 目录。登录截图、日志和现场回执不随源码外发。账号相关改动另跑 `--committed --only accounts`，使用本机准备好的测试程序。
 
 ## 机器各自做什么
 

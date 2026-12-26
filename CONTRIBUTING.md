@@ -38,7 +38,7 @@ git push -u origin HEAD
 
 ## 开发和验证
 
-从[本地验证](scripts/review/README.md)选择受影响的组件。在仓库根目录运行，无需 Kubernetes、管理员权限或真实账号。
+从[本地验证](scripts/review/README.md)选择受影响的组件。在仓库根目录运行，无需 Kubernetes、管理员权限或真实账号。首次使用先按指南创建并激活环境，安装[最小依赖](scripts/review/requirements-ops.txt)。仅查文档可直接运行 `python3 -IBu scripts/review/check.py --only docs`。
 
 ```bash
 python3 -IBu scripts/review/check.py --only docs ops

@@ -1,12 +1,19 @@
 # 在本地验证改动
 
-在仓库根目录执行。`check.py` 使用本机临时目录、独立 PostgreSQL 和模拟的 Coder、Kubernetes。它不会连接实验室账号、申请显卡、改写 NAS 或发布服务。检查运行中环境请使用[只读巡检](../operations/README.md)。
+在仓库根目录执行。`check.py` 使用本机临时目录和独立 PostgreSQL。常规检查模拟 Coder 和 Kubernetes，单独选择 `accounts` 时运行本地 Keycloak 与 Coder。它不会连接实验室账号、申请显卡、改写 NAS 或发布服务。检查运行中环境请使用[只读巡检](../operations/README.md)。
 
 ## 先跑最小检查
 
+仅核对文档和版本用 `python3 -IBu scripts/review/check.py --only docs`。这一步只用标准库。运维逻辑还需要 [Requests、PyYAML 和 cryptography](requirements-ops.txt)，以及可执行的 `openssl`。在有 `venv` 和 `pip` 的开发机上，新建独立环境后保留激活状态。
+
 ```bash
-python3 -IBu scripts/review/check.py --only ops
+python3 -m venv target/review-env
+. target/review-env/bin/activate
+python -m pip install -r scripts/review/requirements-ops.txt
+python -IBu scripts/review/check.py --only docs ops
 ```
+
+已有独立环境时可以复用。离线安装可给 `pip install` 加 `--no-index --find-links /path/to/wheels`，使用与机器和 Python 版本匹配的本地包。检查器不会自动安装或下载。缺少依赖时，按提示在同一环境补齐。
 
 默认使用 Linux 普通用户。完整验证在 Python 3.12、Go 1.26、Node.js 22.20、PostgreSQL 16、PHP 8.3 CLI 上通过。Go 竞态检查另需 C 编译器。浏览器测试使用 Linux 版 Chromium。
 
@@ -15,29 +22,30 @@ python3 -IBu scripts/review/check.py --only ops
 | `--only` 参数 | 覆盖的行为 | 依赖 |
 | --- | --- | --- |
 | `docs` | 当前入口文档的相对路径、文件与发布记录 | Python |
-| `ops` | 健康判断、发布顺序、成员服务挂载与登录范围、个人盘归属、旧副本检查、文件归位、工作区读取续期 | Python |
+| `ops` | 健康判断、发布顺序、成员服务挂载与登录范围、个人盘归属、旧副本检查、文件归位、工作区读取续期、个人网盘换证和撤权 | [最小依赖](requirements-ops.txt) 和 OpenSSL |
+| `accounts` | 单独选用。隔离建号、统一登录、调整权限、忙碌拦截和毕业保留 | Go、PG 和下述三个本地程序 |
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
 | `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
-| `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go 和 Python |
+| `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |
 | `storage` | 存储执行器和模拟后端 | Python |
 | `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go |
-| `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python |
+| `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python，`--nextcloud` 另用 requests 与 cryptography |
 
-依赖准备按需执行。以下命令适用于已配置可信软件源或已有本机缓存的开发机，联网前按[协作约定](../../CONTRIBUTING.md)安排下载。中央目录的共享缓存可直接复用。
+完整的 [Python 依赖](requirements.txt) 包含最小依赖、JSON Schema 和训练参数解析。在上面激活的环境中按需准备其余工具。以下命令适用于已配置可信软件源或已有本机缓存的开发机，联网前按[协作约定](../../CONTRIBUTING.md)安排下载。中央目录的共享缓存可直接复用。
 
 ```bash
 npm ci --prefix web/lab-portal
 npm ci --prefix scripts/review/local/browser --ignore-scripts
-python3 -m venv target/review-env
-target/review-env/bin/python -m pip install 'jsonschema>=4.10,<5' 'requests>=2.31,<3'
+python -m pip install -r scripts/review/requirements.txt
+python -m pip check
 for module in services/lab-policy services/lab-runtime services/lab-resources deploy/coder-candidate/r50/cloud; do
   (cd "$module" && go mod download) || break
 done
 ```
 
-使用虚拟环境时，以下命令中的 `python3` 改用 `target/review-env/bin/python`。`-I` 不加载用户级 site-packages。依赖备好后，验证器默认关闭 Go 和 npm 联网下载。`--browser` 才需要单独的浏览器依赖。
+未激活环境时，以下命令中的 `python3` 改用 `target/review-env/bin/python`。`-I` 不加载用户级 site-packages。依赖备好后，验证器默认关闭 Go 和 npm 联网下载。`--browser` 才需要单独的浏览器依赖。
 
 ```bash
 python3 -IBu scripts/review/check.py --only portal --browser
@@ -90,6 +98,19 @@ python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud
 ```
 
 `--committed` 使用当前 Git 的 `HEAD`，未提交的改动不会进入验收。先提交到本地分支即可，无须推送。它会把提交解到空目录，按锁文件从本机 npm 缓存安装所需依赖，在新的进程中运行这份代码自己的检查。原目录里的 `node_modules`、脚本生成物和测试数据不会复制进去。日志与截图回收到 `target/committed-*/`。依赖缺失时按上方准备步骤补齐缓存。也可把范围缩到 `--committed --only docs ops`。
+
+### 独立账号联调
+
+`accounts` 组需要离线软件包，单独选择才执行。准备未配置过的 Keycloak 26.8.2 发行目录、测试 JDK 和 Coder 2.38.7 可执行文件。设置 `LAB_TEST_KEYCLOAK`（包含 `bin/kc.sh` 的目录）、`LAB_TEST_JDK`（包含 `bin/java` 的目录）和 `LAB_TEST_CODER`（程序本身）。中央目录可沿用原缓存。环境只传程序路径，使用临时数据库、一次性凭据和回环地址。不要指向正在服务的 Keycloak 目录。
+
+```bash
+python3 -IBu scripts/review/check.py --only accounts
+python3 -IBu scripts/review/check.py --committed --only accounts
+```
+
+[账号用例](r79/lifecycle.py)请求临时 Policy、Keycloak 与 Coder。用户目录和登录是真实本地进程，磁盘和权限交付回执由测试生成，不操作集群。每次退出清理临时服务。
+
+### 浏览器字体
 
 浏览器优先用 `LAB_TEST_CJK_FONT` 指定的本地中文字体，否则复用已核验 Nextcloud 安装包中的 Noto Sans SC。仅测门户且缺少该安装包时使用系统字体。浏览器会实际比较中文字形，出现缺字提示时不要据此判断页面排版。字体和缓存仅在临时目录使用，退出即清理。
 

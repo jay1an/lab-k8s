@@ -10,12 +10,15 @@ import tempfile
 from .cloud_instance import PACKAGE, bundle, php_path
 from .isolated import ROOT, environment, postgres_bin
 from .scratch import temporary
+from .prerequisites import account_tools
 
 
 def tools(groups, options):
     """Pass only the local tool paths normally discovered relative to this checkout."""
     env = environment()
-    if groups.intersection({'http', 'policy', 'student'}):
+    if 'accounts' in groups:
+        env.update(account_tools())
+    if groups.intersection({'http', 'policy', 'student', 'accounts'}):
         postgres_env = env.copy()
         env['LAB_TEST_PG_BIN'] = str(postgres_bin(postgres_env))
         if 'LD_LIBRARY_PATH' in postgres_env:

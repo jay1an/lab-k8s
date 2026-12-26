@@ -1,0 +1,4 @@
+# Python dependencies only. See README.md for the other tools by group.
+-r requirements-ops.txt
+jsonschema>=4.10,<5
+packaging>=24,<28
