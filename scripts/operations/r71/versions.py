@@ -37,10 +37,10 @@ R87_SOURCE = 'a4c2235a647b668659f227e7770b1d5b63ec7341'
 CLOUD_BASE = '4bc52c187ade75078dd8a7a4aac41547939bba27'
 CLOUD_TARGET = R87_SOURCE
 CLOUD_APPS = dict.fromkeys(('portal_link', 'lab_papers', 'lab_exchange_dav'), CLOUD_TARGET)
-PORTAL_SERIES = 'r87'
-PORTAL_REVISION = 'f8be43b08b8c7314d0d692297ee088591e18d4fd'
-PORTAL_DIGEST = 'manifest:6a522405b2f20b3bc46f2da57e821cdcef37dd573a40e09906bcfacd107f2c94'
-PORTAL_PREVIOUS = 'portal-r79-86d4c604cebe'
+PORTAL_SERIES = 'r90'
+PORTAL_REVISION = 'ad98f81ee3f0ca4f030ba71d5759f8a36b086358'
+PORTAL_DIGEST = 'manifest:928ce93b3219cb25f74f981db116b04c20e34c1328abc44263929c0739a45d28'
+PORTAL_PREVIOUS = 'portal-r87-6a522405b2f2'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -224,7 +224,7 @@ STATES = {
     'r90': State(R88_CONTROLLER, R90_API, True, True, True, web=True),
     'r90-web-off': State(R88_CONTROLLER, R90_API, True, True, True),
 }
-CURRENT = STATES['r88']
+CURRENT = STATES['r90']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.

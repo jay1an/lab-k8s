@@ -51,8 +51,9 @@ def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     import backend
     state = backend.STATES[backend.step(backend.both())]
-    require(state == CURRENT and state.per_task_training and state.project_volumes,
+    require(state == CURRENT and state.independent_requests and state.project_volumes,
             'verify the matching account, project and training services before release')
+    backend.compatibility.verify_requests(k)
     subprocess.run([sys.executable, '-IBu', OPS / 'r79/consumer.py', 'verify'], cwd=ROOT, check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r79/ui.cjs', DIST, WORK/'services-trial'], cwd=ROOT,
                    check=True, timeout=90)
