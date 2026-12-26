@@ -3,7 +3,9 @@ import type { PortalApi } from '../api/client'
 import type { PersonalImage } from '../api/personal_images'
 
 function hex(buffer: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buffer)).map((value) => value.toString(16).padStart(2, '0')).join('')
+  return Array.from(new Uint8Array(buffer))
+    .map((value) => value.toString(16).padStart(2, '0'))
+    .join('')
 }
 
 export async function sha256Hex(data: ArrayBuffer | ArrayBufferView): Promise<string> {
@@ -11,22 +13,86 @@ export async function sha256Hex(data: ArrayBuffer | ArrayBufferView): Promise<st
   return hex(await globalThis.crypto.subtle.digest('SHA-256', data as BufferSource))
 }
 
-export async function verifyUploadedPrefix(file: File, item: PersonalImage, chunkBytes: number): Promise<void> {
+function validateOffset(offset: number, size: number, chunkBytes: number) {
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes <= 0) throw new Error('上传配置无效。')
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset > size ||
+    (offset !== size && offset % chunkBytes !== 0)
+  ) {
+    throw new Error('上传进度异常，请刷新后重试。')
+  }
+}
+
+function checkCancel(signal?: AbortSignal) {
+  if (signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError')
+}
+
+export async function verifyUploadedPrefix(
+  file: File,
+  item: PersonalImage,
+  chunkBytes: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  checkCancel(signal)
+  validateOffset(item.offset, file.size, chunkBytes)
   if (item.size_bytes != null && file.size !== item.size_bytes) {
     throw new Error('文件大小与已开始的上传不一致，请选择原文件。')
   }
-  if (item.offset <= 0) return
   const hashes = item.chunk_hashes ?? []
   const expected = Math.ceil(item.offset / chunkBytes)
-  if (hashes.length !== expected || hashes.length === 0) {
+  if (hashes.length !== expected) {
     throw new Error('无法核对已上传内容，请撤销后重新导入。')
   }
   for (let index = 0; index < hashes.length; index += 1) {
+    checkCancel(signal)
     const start = index * chunkBytes
     const end = Math.min(start + chunkBytes, file.size)
     const actual = await sha256Hex(await file.slice(start, end).arrayBuffer())
+    checkCancel(signal)
     if (actual !== hashes[index]) {
-      throw new Error('所选文件与已上传内容不一致，已停止上传；请选择原文件或撤销后重新导入。')
+      throw new Error('所选文件与已上传内容不一致，已停止上传。请选择原文件或撤销后重新导入。')
+    }
+  }
+}
+
+function retryDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  checkCancel(signal)
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer)
+      reject(new DOMException('Upload cancelled', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', abort, { once: true })
+  })
+}
+
+// Only the image's own resumable operations may be retried here. Never
+// create another upload when a response is lost.
+async function retryTransfer<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const delays = [500, 1500]
+  for (let attempt = 0; ; attempt += 1) {
+    checkCancel(signal)
+    try {
+      const result = await operation()
+      checkCancel(signal)
+      return result
+    } catch (error) {
+      checkCancel(signal)
+      if (
+        attempt >= delays.length ||
+        !(error instanceof ApiError) ||
+        !error.retryable ||
+        ![0, 502, 503, 504].includes(error.status)
+      ) {
+        throw error
+      }
+      await retryDelay(delays[attempt], signal)
     }
   }
 }
@@ -41,36 +107,41 @@ export async function uploadPersonalImageFile(
   if (!api.getPersonalImage || !api.uploadPersonalImageChunk || !api.completePersonalImage) {
     throw new Error('当前环境不支持个人镜像上传。')
   }
-  if (!Number.isFinite(chunkBytes) || chunkBytes <= 0) throw new Error('上传配置无效。')
-  let current = await api.getPersonalImage(item.id)
-  if (current.status !== 'uploading') throw new Error('该镜像已不在上传阶段，请刷新列表。')
-  if (current.size_bytes != null && file.size !== current.size_bytes) {
-    throw new Error('文件大小与已开始的上传不一致，请选择原文件。')
+  const { signal, onProgress } = options
+  const get = api.getPersonalImage.bind(api)
+  const put = api.uploadPersonalImageChunk.bind(api)
+  const complete = api.completePersonalImage.bind(api)
+  const confirmedOffset = async (minimum: number) => {
+    const current = await retryTransfer(() => get(item.id), signal)
+    if (current.id !== item.id || current.status !== 'uploading')
+      throw new Error('该镜像已不在上传阶段，请刷新列表。')
+    if (current.offset < minimum) throw new Error('上传进度冲突，请刷新后重试。')
+    await verifyUploadedPrefix(file, current, chunkBytes, signal)
+    return current.offset
   }
-  await verifyUploadedPrefix(file, current, chunkBytes)
-  options.onProgress?.(current.offset, current.size_bytes ?? file.size)
-  while (current.offset < file.size) {
-    if (options.signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError')
-    const offset = current.offset
-    const chunk = file.slice(offset, Math.min(offset + chunkBytes, file.size))
+  let offset = await confirmedOffset(0)
+  onProgress?.(offset, file.size)
+  while (offset < file.size) {
+    checkCancel(signal)
+    const end = Math.min(offset + chunkBytes, file.size)
+    const chunk = file.slice(offset, end)
     const digest = await sha256Hex(await chunk.arrayBuffer())
+    const key = item.id + ':' + offset
+    let next: number | undefined
     try {
-      const response = await api.uploadPersonalImageChunk(current.id, offset, chunk, digest, `${current.id}:${offset}`, options.signal)
-      if (response.offset <= offset) throw new Error('服务端未推进上传进度，请重试。')
-      current = { ...current, offset: response.offset }
-      options.onProgress?.(current.offset, current.size_bytes ?? file.size)
+      const reply = await retryTransfer(() => put(item.id, offset, chunk, digest, key, signal), signal)
+      next = reply.offset
+      validateOffset(next, file.size, chunkBytes)
+      if (next < end) throw new Error('服务端未推进上传进度，请重试。')
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') throw error
       if (!(error instanceof ApiError) || error.status !== 409) throw error
-      const reconciled = await api.getPersonalImage(current.id)
-      if (reconciled.status !== 'uploading') throw new Error('该镜像已不在上传阶段，请刷新列表。')
-      if (reconciled.offset <= offset) throw new Error('上传进度冲突，请重试。')
-      await verifyUploadedPrefix(file, reconciled, chunkBytes)
-      current = reconciled
-      options.onProgress?.(current.offset, current.size_bytes ?? file.size)
     }
+    // A second tab may have advanced even a successful request. Verify
+    // every skipped chunk against this file before moving the cursor.
+    offset = next === end ? end : await confirmedOffset(next ?? end)
+    onProgress?.(offset, file.size)
   }
-  return api.completePersonalImage(current.id, `complete-${current.id}`)
+  return retryTransfer(() => complete(item.id, 'complete-' + item.id), signal)
 }
 
 function readableMessage(message: string): string | null {

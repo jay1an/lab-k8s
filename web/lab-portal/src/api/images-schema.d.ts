@@ -162,7 +162,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Upload one sequential 8 MiB chunk */
+        /**
+         * Upload one sequential 8 MiB chunk
+         * @description A retry of the same bytes at the same offset returns the current confirmed offset. Different bytes at a committed offset conflict. A temporarily failed PUT can be retried without changing keys. If the returned offset advances beyond the supplied chunk, check the confirmed chunk hashes before continuing this file.
+         *
+         */
         put: {
             parameters: {
                 query: {
@@ -213,7 +217,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Complete upload; W3 validates real size and digest */
+        /**
+         * Complete the upload and verify size and digest
+         * @description The image ID identifies this operation. Retrying after a temporary error reads the current verification state and does not submit a second check. Both upload routes recheck the current owner.
+         *
+         */
         post: {
             parameters: {
                 query?: never;

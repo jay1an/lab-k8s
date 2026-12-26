@@ -37,7 +37,10 @@ func (r *responseRecorder) Write(p []byte) (int, error) {
 func (s *Server) idempotent(h func(http.ResponseWriter, *http.Request, *auth.Identity)) func(http.ResponseWriter, *http.Request, *auth.Identity) {
 	return func(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 		key := r.Header.Get("Idempotency-Key")
-		if key == "" || !isUnsafe(r.Method) {
+		// The ingest service persists per-image completion and chunk
+		// hashes under its object lock. Recheck current owner and status
+		// on retries, without buffering a second copy or caching a 503.
+		if key == "" || !isUnsafe(r.Method) || r.Pattern == personalChunkRoute || r.Pattern == personalCompleteRoute {
 			h(w, r, id)
 			return
 		}

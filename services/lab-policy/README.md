@@ -31,6 +31,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 个人盘手动备份 | [提交](internal/store/home_backup.go) → [按到期次序领取](internal/store/home_backup_claim.go) → [回执](internal/store/home_backup_report.go) · [并发和重放测试](internal/store/home_backup_queue_test.go) |
 | 新生首次开通 | [HTTP](internal/httpapi/enrollment.go) → [资格、档位和事务](internal/store/enrollment.go) → [存储任务](internal/store/storage_tasks.go) → [个人盘初始化](internal/store/home_init.go) |
 | 模板卡数和平台不一致 | [交互式模板](internal/model/workspace_templates.json) · [参数核对](internal/workspacecatalog/parameters.go) · [硬件和资源池](internal/httpapi/workspace_hardware.go) |
+| 个人镜像中途断开 | [分片与完成](internal/httpapi/personal_upload.go) · [分片记录](internal/artifact/receipt.go) · [存储服务](../../deploy/workspace-images/personal-ingest/service.py) |
 | 目录缺环境或版本错误 | [数据库读取](internal/store/environment_catalog.go) · [固定目录映射](internal/httpapi/workspace_catalog_file.go) · [个人镜像入口](internal/httpapi/workspace_personal.go) |
 | 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |
 | 工作区列表、版本和临时显卡 | [Coder 本页构建](internal/coderaccess/workspace_list.go) → [归属校验及展示](internal/httpapi/workspace_page.go) → [本页绑定、临时额度](internal/store/workspace_bindings.go) |

@@ -46,6 +46,7 @@ func imageChunk(t *testing.T, e *env, token string, p *model.PersonalImage, quer
 	}
 	digest := sha256.Sum256(data)
 	req.Header.Set("Coder-Session-Token", token)
+	req.Header.Set("Idempotency-Key", p.ID.String()+":"+req.URL.Query().Get("offset"))
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Chunk-SHA256", hex.EncodeToString(digest[:]))
 	resp, err := http.DefaultClient.Do(req)
@@ -98,11 +99,14 @@ func TestPersonalUploadOffsetAndReplay(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		code, body := imageChunk(t, e, tok, p, "offset=0", data)
-		if code != 200 || !strings.Contains(string(body), `"offset":8388611`) {
+		var result struct {
+			Offset int64 `json:"offset"`
+		}
+		if code != 200 || json.Unmarshal(body, &result) != nil || result.Offset != p.SizeBytes {
 			t.Fatalf("chunk replay: %d %s", code, body)
 		}
 	}
-	if reads.Load() != 1 || puts.Load() != 2 {
+	if reads.Load() != 1 || puts.Load() != 1 {
 		t.Fatalf("unexpected GET/PUT count %d/%d", reads.Load(), puts.Load())
 	}
 	if ok, err := e.st.AppendImageChunk(ctx, p, 0, artifact.ChunkBytes, hash, e.now); err != nil || ok {
@@ -159,5 +163,76 @@ func TestPersonalStaticRetryKeepsBytes(t *testing.T) {
 				t.Fatalf("upload must survive a static retry: %v %v", row, err)
 			}
 		})
+	}
+}
+
+func TestPersonalUploadRecoversAtSameOffset(t *testing.T) {
+	e, tok, p := personalUpload(t, 3)
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		if attempts.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]int64{"offset": 3})
+	}))
+	defer srv.Close()
+	e.srv.ImageStorage.URL = srv.URL
+	send := func(data string, want int) {
+		t.Helper()
+		if status, _ := imageChunk(t, e, tok, p, "offset=0", []byte(data)); status != want {
+			t.Fatalf("status=%d want=%d storage requests=%d", status, want, attempts.Load())
+		}
+	}
+	send("abc", http.StatusServiceUnavailable)
+	send("abc", http.StatusOK)
+	send("abc", http.StatusOK)
+	send("xyz", http.StatusConflict)
+	e.srv.PersonalImagesEnabled = false
+	send("abc", http.StatusForbidden)
+	var generic int
+	if err := e.st.Pool().QueryRow(t.Context(), "SELECT count(*) FROM idempotency_keys").Scan(&generic); err != nil || generic != 0 || attempts.Load() != 2 {
+		t.Fatalf("upload replay bypassed verified chunks: stored=%d attempts=%d err=%v", generic, attempts.Load(), err)
+	}
+}
+
+func TestPersonalCompletionResumesAfterFailure(t *testing.T) {
+	e, tok, p := personalUpload(t, 3)
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("abc")))
+	if ok, err := e.st.AppendImageChunk(t.Context(), p, 0, 3, hash, e.now); err != nil || !ok {
+		t.Fatal("seed final chunk", err)
+	}
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		json.NewEncoder(w).Encode(artifact.Receipt{ID: p.ID, SizeBytes: 3, Offset: 3, Status: "checking"})
+	}))
+	defer srv.Close()
+	e.srv.ImageStorage.URL = srv.URL
+	for _, want := range []int{http.StatusServiceUnavailable, http.StatusOK, http.StatusOK} {
+		req, err := http.NewRequest(http.MethodPost, e.public.URL+personalAPI+"/"+p.ID.String()+"/complete", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Coder-Session-Token", tok)
+		req.Header.Set("Idempotency-Key", "complete-"+p.ID.String())
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("complete: %d want %d, attempts %d", res.StatusCode, want, attempts.Load())
+		}
+	}
+	if attempts.Load() != 2 {
+		t.Fatal("repeated completion triggered a new check")
 	}
 }

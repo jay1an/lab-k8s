@@ -56,6 +56,12 @@ paths:
     put:
       security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
       summary: Upload one sequential 8 MiB chunk
+      description: >
+        A retry of the same bytes at the same offset returns the current
+        confirmed offset. Different bytes at a committed offset conflict.
+        A temporarily failed PUT can be retried without changing keys.
+        If the returned offset advances beyond the supplied chunk, check
+        the confirmed chunk hashes before continuing this file.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: X-Chunk-SHA256, in: header, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
@@ -69,7 +75,11 @@ paths:
     post:
       security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
       parameters: [{ $ref: '#/components/parameters/ID' }]
-      summary: Complete upload; W3 validates real size and digest
+      summary: Complete the upload and verify size and digest
+      description: >
+        The image ID identifies this operation. Retrying after a temporary
+        error reads the current verification state and does not submit a
+        second check. Both upload routes recheck the current owner.
       responses:
         '200': { description: Success, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
         default: { $ref: '#/components/responses/Error' }

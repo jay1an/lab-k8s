@@ -14,6 +14,11 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
+const (
+	personalChunkRoute    = "PUT /api/v2/lab/platform/personal-images/{id}/chunks"
+	personalCompleteRoute = "POST /api/v2/lab/platform/personal-images/{id}/complete"
+)
+
 // Offsets are canonical decimal byte positions, not general numbers.
 // Bound them before adding the chunk length, including for a replay.
 func readImageChunk(r *http.Request, size int64) (int64, string, []byte, error) {
@@ -34,8 +39,15 @@ func readImageChunk(r *http.Request, size int64) (int64, string, []byte, error) 
 		return invalid("X-Chunk-SHA256 must be 64 lowercase hex characters")
 	}
 	length := min(int64(artifact.ChunkBytes), size-offset)
-	raw, err := io.ReadAll(io.LimitReader(r.Body, length+1))
-	if err != nil || int64(len(raw)) != length {
+	if r.ContentLength >= 0 && r.ContentLength != length {
+		return invalid("unexpected chunk size")
+	}
+	raw := make([]byte, length)
+	if _, err := io.ReadFull(r.Body, raw); err != nil {
+		return invalid("incomplete chunk")
+	}
+	var extra [1]byte
+	if _, err := io.ReadFull(r.Body, extra[:]); err != io.EOF {
 		return invalid("unexpected chunk size")
 	}
 	sum := sha256.Sum256(raw)
@@ -62,6 +74,17 @@ func (s *Server) handlePersonalChunk(w http.ResponseWriter, r *http.Request, id 
 		writeErr(w, r, err)
 		return
 	}
+	// A previous request (or another tab) may have committed this
+	// chunk before its response arrived. Only acknowledge identical
+	// content at this exact offset, under the current owner and status.
+	if offset < p.Offset {
+		if !matchesUploadedChunk(p, offset, hash) {
+			writeErr(w, r, model.NewError(model.CodeConflict, "chunk differs from recorded content"))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]int64{"offset": p.Offset})
+		return
+	}
 	next, err := s.ImageStorage.Chunk(r.Context(), p, offset, hash, raw)
 	if err != nil {
 		writeImageStoreError(w, r, err)
@@ -85,6 +108,12 @@ func (s *Server) handlePersonalChunk(w http.ResponseWriter, r *http.Request, id 
 	writeJSON(w, http.StatusOK, map[string]int64{"offset": next})
 }
 
+func matchesUploadedChunk(p *model.PersonalImage, offset int64, hash string) bool {
+	index := offset / artifact.ChunkBytes
+	end := offset + min(int64(artifact.ChunkBytes), p.SizeBytes-offset)
+	return p.Offset >= end && index < int64(len(p.ChunkHashes)) && p.ChunkHashes[index] == hash
+}
+
 // Another tab or a request whose response got lost can already have moved
 // the upload forward. Confirm its hashes before acknowledging the new offset.
 func (s *Server) reconcileUpload(ctx context.Context, seen *model.PersonalImage, next, offset int64, hash string) (int64, error) {
@@ -106,8 +135,7 @@ func (s *Server) reconcileUpload(ctx context.Context, seen *model.PersonalImage,
 			return 0, err
 		}
 	}
-	index := offset / artifact.ChunkBytes
-	if p.Status != "uploading" || p.Offset < next || index >= int64(len(p.ChunkHashes)) || p.ChunkHashes[index] != hash {
+	if p.Status != "uploading" || p.Offset < next || !matchesUploadedChunk(p, offset, hash) {
 		return 0, conflict
 	}
 	return p.Offset, nil
