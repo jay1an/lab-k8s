@@ -1,14 +1,12 @@
 package httpapi_test
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,24 +14,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"lab.internal/lab-policy/internal/artifact"
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
 
 func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
-	e, cpu, _, _, _, _ := imageEnv(t)
-	e.srv.PersonalImagesEnabled = true
-	e.srv.PersonalImagesRegistries = []string{"registry.lab.local/"}
-	e.srv.PersonalImagesMaxBytes = 64 << 20
-	e.coder.richParams[cpu.tplVersion] = append(e.coder.richParams[cpu.tplVersion], coder.RichParameter{Name: "personal_image_id", Type: "string"})
-	admin, member, other := uuid.New(), uuid.New(), uuid.New()
-	adminTok := e.login(t, coder.User{ID: admin, Username: "r57-admin", Status: "active"})
-	memberTok := e.login(t, coder.User{ID: member, Username: "r57-member", Status: "active"})
-	otherTok := e.login(t, coder.User{ID: other, Username: "r57-other", Status: "active"})
-	if err := e.st.BootstrapAdmin(context.Background(), admin, "r57-admin"); err != nil {
-		t.Fatal(err)
-	}
 	var mu sync.Mutex
 	states := map[string]map[string]any{}
 	w3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -88,15 +75,40 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 		}
 	}))
 	defer w3.Close()
-	e.srv.ImageStorage.URL = w3.URL
-	e.srv.ImageStorage.Token = "w3-write"
+	checkImageFlow(t, imageFlow{storage: artifact.Client{URL: w3.URL, Token: "w3-write"}, data: []byte("hello")})
+}
+
+// Test the same owner, approval, admission and withdrawal contract with either
+// a local in-process store or the separate image services.
+type imageFlow struct {
+	storage              artifact.Client
+	data                 []byte
+	finish               func(*env, *model.PersonalImage, string)
+	expectPrepareFailure bool
+}
+
+func checkImageFlow(t *testing.T, flow imageFlow) {
+	t.Helper()
+	e, cpu, _, _, _, _ := imageEnv(t)
+	e.srv.PersonalImagesEnabled = true
+	e.srv.PersonalImagesRegistries = []string{"registry.lab.local/"}
+	e.srv.PersonalImagesMaxBytes = 64 << 20
+	e.coder.richParams[cpu.tplVersion] = append(e.coder.richParams[cpu.tplVersion], coder.RichParameter{Name: "personal_image_id", Type: "string"})
+	admin, member, other := uuid.New(), uuid.New(), uuid.New()
+	adminTok := e.login(t, coder.User{ID: admin, Username: "r57-admin", Status: "active"})
+	memberTok := e.login(t, coder.User{ID: member, Username: "r57-member", Status: "active"})
+	otherTok := e.login(t, coder.User{ID: other, Username: "r57-other", Status: "active"})
+	if err := e.st.BootstrapAdmin(context.Background(), admin, "r57-admin"); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.ImageStorage = flow.storage
 	// Capabilities are available while enabled and configured.
 	code, raw := e.userDo(t, http.MethodGet, "/api/v2/lab/platform/personal-images/capabilities", memberTok, nil)
 	if code != 200 || !strings.Contains(string(raw), `"enabled":true`) || !strings.Contains(string(raw), `"chunk_bytes":8388608`) {
 		t.Fatalf("capabilities: %d %s", code, raw)
 	}
 	code, raw = e.userDo(t, http.MethodPost, "/api/v2/lab/platform/personal-images", memberTok, map[string]any{
-		"name": "My CPU image", "pool": "cpu", "source": "upload", "size_bytes": 5, "allow_public": true})
+		"name": "My CPU image", "pool": "cpu", "source": "upload", "size_bytes": len(flow.data), "allow_public": true})
 	if code != http.StatusCreated {
 		t.Fatalf("create: %d %s", code, raw)
 	}
@@ -113,32 +125,35 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	if code, _ := e.userDo(t, http.MethodGet, "/api/v2/lab/platform/personal-images/"+created.ID, otherTok, nil); code != http.StatusNotFound {
 		t.Fatalf("non-owner probe: %d", code)
 	}
-	data := []byte("hello")
-	sum := sha256.Sum256(data)
-	hash := hex.EncodeToString(sum[:])
-	req, _ := http.NewRequest(http.MethodPut, e.public.URL+"/api/v2/lab/platform/personal-images/"+created.ID+"/chunks?offset=0", bytes.NewReader(data))
-	req.Header.Set("Coder-Session-Token", memberTok)
-	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set("X-Chunk-SHA256", hash)
-	resp, err := http.DefaultClient.Do(req)
+	imgID, err := uuid.Parse(created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.Contains(string(body), `"offset":5`) {
-		t.Fatalf("chunk: %d %s", resp.StatusCode, body)
+	upload := &model.PersonalImage{ID: imgID}
+	for start := 0; start < len(flow.data); start += artifact.ChunkBytes {
+		end := min(start+artifact.ChunkBytes, len(flow.data))
+		code, raw = imageChunk(t, e, memberTok, upload, "offset="+strconv.Itoa(start), flow.data[start:end])
+		var progress struct {
+			Offset int `json:"offset"`
+		}
+		if code != 200 || json.Unmarshal(raw, &progress) != nil || progress.Offset != end {
+			t.Fatalf("chunk: %d %s", code, raw)
+		}
 	}
 	code, raw = e.userDo(t, http.MethodPost, "/api/v2/lab/platform/personal-images/"+created.ID+"/complete", memberTok, map[string]any{})
 	if code != 200 || !strings.Contains(string(raw), `"status":"checking"`) || !strings.Contains(string(raw), created.ID) {
 		t.Fatalf("complete: %d %s", code, raw)
 	}
-	img, _ := e.st.GetPersonalImage(context.Background(), uuid.MustParse(created.ID))
+	img, _ := e.st.GetPersonalImage(context.Background(), imgID)
 	if img == nil || img.Status != "checking" {
 		t.Fatalf("after complete: %+v", img)
 	}
 	finishJob := func(action string, result store.ImageJobResult) {
 		t.Helper()
+		if flow.finish != nil {
+			flow.finish(e, img, action)
+			return
+		}
 		lease, err := e.st.ClaimPersonalImageJob(context.Background(), "r57-test", []string{"lab-t4-01"}, time.Minute, e.now)
 		if err != nil || lease == nil || lease.ID != img.ID || lease.Action != action || lease.Digest != img.Digest {
 			t.Fatalf("claim %s: %v %v", action, lease, err)
@@ -148,6 +163,10 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 		}
 	}
 	finishJob("probe", store.ImageJobResult{OK: true, Jupyter: true, Checks: []model.PersonalImageCheck{{Name: "runtime", OK: true}}})
+	img, err = e.st.GetPersonalImage(context.Background(), imgID)
+	if err != nil || img == nil || img.Status != "pending" || !img.Jupyter {
+		t.Fatalf("probe: %+v %v", img, err)
+	}
 	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/admin/personal-images", adminTok, nil)
 	if code != 200 || !strings.Contains(string(raw), `"owner_id":"`+member.String()+`"`) || !strings.Contains(string(raw), `"owner_label"`) || !strings.Contains(string(raw), `"checks"`) || !strings.Contains(string(raw), `"digest":"sha256:`) {
 		t.Fatalf("admin list: %d %s", code, raw)
@@ -158,6 +177,19 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 		t.Fatalf("approve: %d %s", code, raw)
 	}
 	finishJob("prepare", store.ImageJobResult{OK: true, ImageRef: "lab.local/personal@" + img.Digest, Nodes: []string{"lab-t4-01"}})
+	img, err = e.st.GetPersonalImage(context.Background(), imgID)
+	if err != nil || img == nil {
+		t.Fatalf("missing image after prepare: %v", err)
+	}
+	if flow.expectPrepareFailure {
+		if img.Status != "failed" || img.WorkspaceReady() || img.ImageRef != "" || img.Environment != "" {
+			t.Fatalf("unverified prepare: %+v", img)
+		}
+		return
+	}
+	if !img.WorkspaceReady() || !img.Jupyter || img.Digest != digest {
+		t.Fatalf("prepare changed probe: %+v", img)
+	}
 	// Trusted Coder build parameter resolves the personal image for admission.
 	readyHome(t, e.st, member)
 	tpl := uuid.New()
@@ -221,13 +253,28 @@ func TestR57PersonalImageUploadAdminAndWorkspaceImages(t *testing.T) {
 	if code != http.StatusForbidden {
 		t.Fatalf("personal pilot published: %d %s", code, raw)
 	}
+	// A catalog or admission request must refuse a mismatched stored reference.
+	setRef := func(digest string) {
+		t.Helper()
+		if _, err := e.st.Pool().Exec(context.Background(), `UPDATE personal_images SET image_ref=$2 WHERE id=$1`, imgID, "lab.local/personal@"+digest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setRef("sha256:" + strings.Repeat("b", 64))
+	if status, _ := admitPersonal(created.ID); status != http.StatusForbidden {
+		t.Fatalf("digest drift admitted: %d", status)
+	}
+	if status, raw := e.userDo(t, http.MethodGet, "/api/v2/lab/platform/workspace-images", memberTok, nil); status != 200 || strings.Contains(string(raw), created.ID) {
+		t.Fatalf("drift listed: %d %s", status, raw)
+	}
+	setRef(img.Digest)
 	code, raw = admitPersonal(created.ID)
-	if code != http.StatusOK || !strings.Contains(string(raw), `"personal_image_id":"`+created.ID+`"`) || !strings.Contains(string(raw), `"personal_image_ref":"lab.local/personal@sha256:`) || !strings.Contains(string(raw), `"personal_image_jupyter":true`) {
+	if code != http.StatusOK || !strings.Contains(string(raw), `"personal_image_id":"`+created.ID+`"`) || !strings.Contains(string(raw), `"personal_image_ref":"lab.local/personal@`+digest+`"`) || !strings.Contains(string(raw), `"personal_image_jupyter":true`) {
 		t.Fatalf("admission personal: %d %s", code, raw)
 	}
 	code, raw = e.userDo(t, http.MethodGet, "/api/v2/lab/platform/workspace-images", memberTok, nil)
-	if code != 200 || !strings.Contains(string(raw), `"kind":"personal"`) || !strings.Contains(string(raw), `"personal_image_id":"`+created.ID+`"`) || !strings.Contains(string(raw), `"environment":"pi-`+strings.ReplaceAll(created.ID, "-", "")+`"`) {
-		t.Fatalf("personal visible to other after public? %d %s", code, raw)
+	if code != 200 || strings.Contains(string(raw), `"gpu_type_ids":null`) || !strings.Contains(string(raw), `"kind":"personal"`) || !strings.Contains(string(raw), `"personal_image_id":"`+created.ID+`"`) || !strings.Contains(string(raw), `"environment":"pi-`+strings.ReplaceAll(created.ID, "-", "")+`"`) {
+		t.Fatalf("private image absent from owner catalog %d %s", code, raw)
 	}
 	e.srv.PersonalImagePilotOwner = uuid.Nil
 	// Publish only after ready; then another member sees it.

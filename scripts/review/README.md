@@ -41,7 +41,7 @@ python3 -IBu scripts/review/check.py --preflight --full
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema 和 PyYAML、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
-| `policy` | 身份、授权、事务、训练、存储等 Go 测试。同时选 `runtime` 会验证[扩容](../../contracts/training-hardware.md#新增型号或环境) | Go、PG |
+| `policy` | 身份、授权、事务、训练、存储、[个人镜像联调](r57/pipeline.py)。同时选 `runtime` 会验证[扩容](../../contracts/training-hardware.md#新增型号或环境) | Go、PG |
 | `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |
 | `storage` | 存储执行器和模拟后端 | Python |
 | `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go、Requests 和 PyYAML |
@@ -75,6 +75,8 @@ python3 -IBu scripts/review/check.py --browser --race
 只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应来自[新建账号](r77/ui.cjs)、[学生权限与毕业](r79/ui.cjs)、[学生开通](r71/onboarding.cjs)和[工作区](r71/workspace.cjs)场景。检查目录包含各场景日志和明暗主题截图。覆盖纯数字学号、长账号和多行粘贴、老师、创建回执丢失后的重试、重置密码、等待审批、返回表单、显卡余量变化和账号切换。需要验证服务端行为时加上 `http`。
 
 ## 学生权限与毕业
+
+`python3 -IBu scripts/review/r57/pipeline.py` 可单独验证个人镜像。会启动临时 PostgreSQL、仅本机可访问的镜像服务、Policy 测试服务器和真实检查进程。使用生成的多分片 OCI 包，在两个模拟节点验证提交、审批、准备、可见范围、工作区准入和撤销。第二台机器缺少正确摘要、配置或镜像引用时必须拒绝。测试不会操作容器服务、运行包内代码或联络集群。传入 `--race` 可同时检查 Go 并发访问。旧的 R57 源码改写脚本保存在 Git 历史中。
 
 `python3 -IBu scripts/review/r79/lifecycle.py` 使用隔离的统一登录、Coder 和 Policy，验证导师选择、并发登录、GPU 额度、运行中拦截、停用回执和卷保留。`--only ops` 包含[队列和安装包检查](r79/test_delivery.py)。[现场回读](r79/readback.cjs)仅供 01 已获授权的正式验收使用，见[维护说明](../operations/r79/README.md)。不要在正式环境重放已毕业测试账号的流程。
 
