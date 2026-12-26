@@ -187,6 +187,8 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
                     result = response.json()
                     require(result['enabled'] and {p['key'] for p in result['profiles']} == {'starter','research'},
                             'member setup unavailable')
+                    if state.member_names:
+                        compatibility.verify_member_rows(result['items'])
                     if state.services:
                         directory = result['services']
                         require(directory['advisors_available'] and isinstance(directory['advisors'], list) and
@@ -281,6 +283,8 @@ def verify(name, baseline):
     svc.gateway_ready(state.api.digest)
     if state.independent_requests:
         compatibility.verify_requests(k)
+    if state.member_names:
+        compatibility.verify_member_schema(k)
     verify_api(state, check_accounts=state.enrollment)
     require(bindings() == baseline, 'storage or quota changed')
     print('PASS verified step', name)
@@ -365,6 +369,11 @@ def run(action, target):
     # Discover incompatible data even during a dry run, before staging a bundle.
     # The release checks again immediately before the write.
     compatibility.check_move(k, left, right)
+    if right.member_names and not left.member_names:
+        # Accounts without a name use an explicit handle. Only the new
+        # paper directory keeps those accounts in draft-only mode.
+        subprocess.run([sys.executable, '-IBu', OPS / 'cloud_release.py', 'installed'],
+                       check=True, timeout=60)
     if right.services:
         student_access.ensure(k, action)
     if left.trial and right.services and not right.trial:

@@ -30,6 +30,7 @@ def check_move(stack, paired):
         )
 
     rollout.verify_requests(query)
+    assert rollout.verify_member_schema(query) is False
     try:
         rollout.check_move(query, STATES['r90'], STATES['r88'])
     except RuntimeError as error:

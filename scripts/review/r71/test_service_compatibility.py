@@ -15,13 +15,17 @@ class ServiceUpgrade(unittest.TestCase):
     def setUp(self):
         self.state = {'version': 39, 'busy': False, 'new_settings': False, 'paired': False}
         self.views = False
+        self.names = dict(valid=True, changed=False)
 
     def query(self, *args):
         self.assertEqual(args[:-1], policy_summary.READ)
         sql = args[-1]
         self.assertTrue(sql.startswith('BEGIN READ ONLY;') and sql.endswith('ROLLBACK;'))
         if 'pg_index' in sql:
-            return json.dumps(self.state['version'] == 42)
+            return json.dumps(self.state['version'] in (42, 43))
+        if 'pg_attribute' in sql:
+            self.assertEqual(self.state['version'], 43)
+            return json.dumps(self.names)
         if 'student_project_views' in sql:
             self.assertGreaterEqual(self.state['version'], 41)
             return json.dumps(self.views)
@@ -31,13 +35,42 @@ class ServiceUpgrade(unittest.TestCase):
         rules.check_move(self.query, STATES[source], STATES[target])
 
     def test_partial_migration_can_resume(self):
-        for version in (39, 40, 41, 42):
+        for version in (39, 40, 41, 42, 43):
             self.state['version'] = version
             self.move()
             self.move('r87', 'r87-runtime')
-        self.state['version'] = 43
+        self.state['version'] = 44
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
+
+    def test_schema_change_and_recovery(self):
+        self.state.update(version=42, paired=True)
+        self.move('r91', 'r95')
+        self.move('r95', 'r91')  # interrupted before schema 43
+        self.state.update(version=43)
+        self.move('r91', 'r95')
+        self.move('r95', 'r91')
+        self.names.update(changed=True)
+        self.move('r91', 'r95')
+        with self.assertRaisesRegex(RuntimeError, 'member names'):
+            self.move('r95', 'r91')
+
+    def test_corrected_or_pending_names_block_an_old_api(self):
+        self.state['version'] = 43
+        self.move('r91', 'r90')
+        self.names.update(changed=True)
+        with self.assertRaisesRegex(RuntimeError, 'member names'):
+            self.move('r91', 'r90')
+        self.names.update(valid=False)
+        with self.assertRaisesRegex(RuntimeError, 'schema'):
+            self.move('r91', 'r90')
+
+    def test_member_name_action_requires_an_active_account_and_revision(self):
+        rules.verify_member_rows([dict(stage='waiting', name_revision=1), dict(stage='incomplete')])
+        for row in [dict(stage='incomplete', name_revision=1), dict(stage='linked'),
+                    dict(stage='linked', name_revision=True), dict(stage='waiting', name_revision=0)]:
+            with self.assertRaises(RuntimeError):
+                rules.verify_member_rows([row])
 
     def test_pending_decisions_block_rollback_but_not_upgrade(self):
         with self.assertRaisesRegex(RuntimeError, 'schema'):

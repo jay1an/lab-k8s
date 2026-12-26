@@ -65,6 +65,26 @@ class Bundle(unittest.TestCase):
             release.run('release')
         self.assertEqual(self.phases(), ['stage'])
 
+    def test_restore_requires_the_old_api_and_named_accounts(self):
+        from r71.versions import STATES
+
+        package = release.STUDENT_OPERATOR, release.STUDENT_INVENTORY
+        clean = {'version': 42, 'has_handles': False}
+        release.check_restore_compatibility(package, STATES['r91'], clean)
+        for pair, version, db in [
+            (None, 'r91', clean),
+            (package, 'r91', dict(clean, has_handles=True)),
+            (package, 'r95', dict(clean, version=43)),
+            (package, 'r91', dict(clean, version=44)),
+        ]:
+            with self.assertRaises(RuntimeError):
+                release.check_restore_compatibility(pair, STATES[version], db)
+
+    def test_companion_check_is_read_only(self):
+        release.run('installed')
+        self.assertEqual(self.phases(), ['verify'])
+        self.web.assert_not_called()
+
     def test_incompatible_grants_block_restore(self):
         self.compatible.side_effect = RuntimeError('requires project support')
         with self.assertRaisesRegex(RuntimeError, 'project'):

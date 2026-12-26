@@ -54,6 +54,7 @@ def before_release():
     require(state == CURRENT and state.independent_requests and state.project_volumes,
             'verify the matching account, project and training services before release')
     backend.compatibility.verify_requests(k)
+    backend.compatibility.verify_member_schema(k)
     subprocess.run([sys.executable, '-IBu', OPS / 'r79/consumer.py', 'verify'], cwd=ROOT, check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r79/ui.cjs', DIST, WORK/'services-trial'], cwd=ROOT,
                    check=True, timeout=90)

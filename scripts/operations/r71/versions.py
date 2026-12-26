@@ -32,16 +32,16 @@ CLOUD_PAPER_LIB = '280825b5f016775c1a6fceb8c2a7eb29454381be'
 CLOUD_PAPER_API = 'ff6d7d323ebf86f9b03021592511bda983f194e0'
 CLOUD_MATERIALS = 'f3127a04ab1723440dcae8ab682467a0eb5394ba'
 CLOUD_PAPERS = 'c30a37a2769ee1b35507926e0a6c49aeff08e86e'
-# Release sources are full commits. Previous Cloud trees match the v1.0.0
-# baseline even where they were first installed from different commits.
+# Unchanged Cloud applications retain the source of their last rollout.
 R87_SOURCE = 'a4c2235a647b668659f227e7770b1d5b63ec7341'
-CLOUD_BASE = '4bc52c187ade75078dd8a7a4aac41547939bba27'
-CLOUD_TARGET = R87_SOURCE
-CLOUD_APPS = dict.fromkeys(('portal_link', 'lab_papers', 'lab_exchange_dav'), CLOUD_TARGET)
-PORTAL_SERIES = 'r94'
-PORTAL_REVISION = '7fa9fbdea35a02acc40fb9b0afa5a21271a93e01'
-PORTAL_DIGEST = 'manifest:8ed4b86e8e0196c5e18f47182610c7fd9cecf26a43ae5bb10be0c9efc49547f4'
-PORTAL_PREVIOUS = 'portal-r91-0339cabc5015'
+CLOUD_BASE = R87_SOURCE
+R95_SOURCE = '29959482088a2c062cc460307afe404ba7a2093a'
+CLOUD_TARGET = R95_SOURCE
+CLOUD_APPS = {'portal_link': R87_SOURCE, 'lab_papers': CLOUD_TARGET, 'lab_exchange_dav': R87_SOURCE}
+PORTAL_SERIES = 'r95'
+PORTAL_REVISION = R95_SOURCE
+PORTAL_DIGEST = 'manifest:6de9929d049e89faa36633ec20879baeea6b8c4e49cd6e3e9214671b5eb31595'
+PORTAL_PREVIOUS = 'portal-r94-8ed4b86e8e01'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -94,6 +94,10 @@ class State:
     @property
     def managed_gpu_access(self):
         return self.api in COMPATIBLE_APIS
+
+    @property
+    def member_names(self):
+        return self.managed_gpu_access and self.api != R91_API
 
     def binary(self, app):
         return {'lab-runtime': self.controller, 'lab-policy': self.api}[app]
@@ -186,11 +190,11 @@ R90_API = Version('2ea483eaf1ce823452e70664e8d8bd985101a0c5',
 # Post-R90 maintenance releases retain the R91 account and project APIs.
 # Append one authenticated build per step. Changes to the database contract,
 # activation flags or operator package require explicit compatibility checks.
+R91_API = Version('def6bde705dc899872b8dd95a78960e4864892ea',
+                  'f20eeea21edaf5f970711ee4ceb9cc2fcd345b983418f8ca3cb5e52118a054f7')
 MAINTENANCE_RELEASES = (
-    ("r91", "lab-policy", Version(
-        "def6bde705dc899872b8dd95a78960e4864892ea",
-        "f20eeea21edaf5f970711ee4ceb9cc2fcd345b983418f8ca3cb5e52118a054f7",
-    )),
+    ('r91', 'lab-policy', R91_API),
+    ('r95', 'lab-policy', Version(R95_SOURCE, '796e381b002dd847ada189a1610f8585a89c82d6b7810f28f013c528c9b242b0')),
 )
 COMPATIBLE_APIS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-policy')
 COMPATIBLE_CONTROLLERS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-runtime')

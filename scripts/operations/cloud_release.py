@@ -18,70 +18,27 @@ OPS = Path(__file__).resolve().parent
 sys.path.insert(0, str(OPS))
 from r71.cloud_picker import check_dialog, check_roles, cloud, require
 from maintenance_lock import maintenance
-from r71.versions import CLOUD_BASE, CLOUD_TARGET, R79_OPERATOR
+from r71.versions import CLOUD_BASE, CLOUD_TARGET, STUDENT_INVENTORY, STUDENT_OPERATOR
 from r76.cloud_app import CHANGES, LOCK, check_views, php
 
 DAV = replace(CHANGES['views'], before=CLOUD_BASE, after=CLOUD_TARGET)
 PREFIXES = {name: app[0] for name, app in cloud.apps.items()} | {DAV.app: DAV.path}
 DELTA = {
-    DAV.app: {
-        'lib/Http/ScopedClient.php',
-        'lib/Mount/PersonalProvider.php',
-        'lib/Scope/ProjectCredential.php',
-        'lib/Scope/ScopeStore.php',
-        'lib/Storage/ExchangeDAV.php',
-    },
+    DAV.app: set(),
     'lab_library': set(),
     'lab_papers': {
-        'css/r46/workspace.css',
-        *(
-            'js/r46/' + module + '.js'
-            for module in (
-                'checksum',
-                'dav',
-                'dialogs',
-                'directory',
-                'draft',
-                'editor',
-                'exports',
-                'imports',
-                'journal',
-                'materials',
-                'paper',
-                'review',
-                'revisions',
-                'selection',
-                'submission',
-                'transfer',
-                'uploads',
-                'views',
-                'workspace',
-            )
-        ),
-        *(
-            'lib/Controller/' + name + '.php'
-            for name in (
-                'ExportsPapers',
-                'ManagesMaterials',
-                'ManagesUploads',
-                'ReadsPapers',
-                'ReviewsPapers',
-                'V2Controller',
-            )
-        ),
-        'lib/Workflow/ArchiveState.php',
-        'lib/Workflow/GraduationGate.php',
-        'lib/Workflow/UploadStore.php',
+        'js/r46/draft.js',
+        'js/r46/editor.js',
+        'js/r46/views.js',
+        'js/r46/workspace.js',
+        'lib/Identity/Directory.php',
+        'lib/Controller/ReviewsPapers.php',
+        'lib/Controller/V2Controller.php',
     },
-    'portal_link': {
-        'js/r71/picker.js',
-        'lib/Controller/PickerController.php',
-        'lib/Service/ExperimentFolders.php',
-        'templates/picker.php',
-    },
+    'portal_link': set(),
 }
 QUIET = 75
-MODES = ('inspect', 'preview', 'stage', 'release', 'verify', 'restore')
+MODES = ('inspect', 'preview', 'stage', 'release', 'installed', 'verify', 'restore')
 
 
 def plan():
@@ -157,25 +114,28 @@ def drain():
     print('PASS Cloud idle beyond the PHP revalidation interval')
 
 
+def check_restore_compatibility(pair, state, db):
+    # Both trees support independent projects and graduation. The previous
+    # paper directory does not distinguish a new handle from a real name.
+    require(pair == (STUDENT_OPERATOR, STUDENT_INVENTORY), 'unexpected student service')
+    require(state.managed_gpu_access and not state.member_names, 'restore the pre-name account API before Cloud')
+    if db['version'] not in (42, 43) or db['has_handles'] is not False:
+        raise RuntimeError('keep the new paper directory for accounts without names')
+
+
 def can_restore():
-    # The new consumer also requires the Cloud graduation lock.
+    from policy_summary import read
+    from r71 import backend
     from r79 import consumer
 
-    pair = consumer.installed(consumer.read_cron())
-    require(pair and pair[0] == R79_OPERATOR, 'restore the previous student consumer before Cloud')
-    # The previous provider serves combined drives. It cannot authenticate
-    # independent project views or safely revoke their credentials.
-    require(
-        php(r"""
-        require 'lib/base.php';
-        $cfg = \OCP\Server::get(\OCP\IAppConfig::class);
-        foreach ($cfg->getKeys('lab_exchange_dav') as $key) {
-            if (str_starts_with($key, 'projects-')) exit(24);
-        }
-        echo 'OK';
+    status = read(backend.k, """
+        SELECT json_build_object(
+            'version', (SELECT max(version) FROM schema_migrations),
+            'has_handles', EXISTS (SELECT FROM member_registrations WHERE btrim(display_name) = '')
+        );
     """)
-        == 'OK',
-        'keep current provider for independent project views',
+    check_restore_compatibility(
+        consumer.installed(consumer.read_cron()), backend.STATES[backend.step(backend.both())], status
     )
 
 
@@ -216,13 +176,16 @@ def run(mode):
     elif mode == 'preview':
         apply('inspect')
         preview(payload)
+    elif mode == 'installed':
+        # Read-only companion check for the account release. No browser session.
+        apply('verify')
     elif mode == 'verify':
         verify()
     elif mode == 'restore':
         restore()
     elif mode in ('stage', 'release'):
         apply('stage')
-        check_views(DAV, True)
+        check_views(DAV, bool(DELTA[DAV.app]))
         if mode == 'release':
             drain()
             can_restore()
@@ -243,5 +206,8 @@ if __name__ == '__main__':
     parser.add_argument('mode', choices=MODES)
     args = parser.parse_args()
     LOCK.parent.mkdir(parents=True, exist_ok=True)
-    with maintenance(LOCK):
+    # Backend and portal releases already hold backend.lock during their
+    # read-only Cloud checks. Only mutating exchanges need both locks.
+    locks = (LOCK, LOCK.with_name('backend.lock')) if args.mode in ('release', 'restore') else (LOCK,)
+    with maintenance(*locks):
         run(args.mode)

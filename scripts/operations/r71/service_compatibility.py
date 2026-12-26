@@ -31,7 +31,7 @@ SUMMARY = """
 # pg_get_expr text is used only to identify the two intended columns in
 # the partial index. The migration tests assert its semantics on PostgreSQL.
 PENDING_SCHEMA = """
-    SELECT to_json((SELECT max(version) FROM schema_migrations) = 42 AND EXISTS (
+    SELECT to_json((SELECT max(version) FROM schema_migrations) IN (42,43) AND EXISTS (
         SELECT FROM pg_index i
         WHERE i.indrelid = 'access_requests'::regclass
         AND i.indexrelid = to_regclass('access_requests_one_pending')
@@ -42,6 +42,45 @@ PENDING_SCHEMA = """
         AND pg_get_expr(i.indpred,i.indrelid) LIKE '%status%PENDING%'
     ));
 """
+
+
+# Query the new columns only after confirming the migration. Older binaries
+# ignore these fields, so a rollback would strand retries and mistake a
+# repeated creation request for an unrelated account.
+MEMBER_SCHEMA = """
+    SELECT json_build_object(
+        'valid', (SELECT max(version) FROM schema_migrations) = 43
+            AND (SELECT count(*) = 3 FROM pg_attribute
+                 WHERE attrelid='member_registrations'::regclass AND NOT attisdropped
+                 AND ((attname = 'name_revision' AND atttypid='integer'::regtype AND attnotnull)
+                      OR (attname IN ('initial_display_name','pending_display_name')
+                          AND atttypid='text'::regtype AND NOT attnotnull)))
+            AND (SELECT count(*) = 2 FROM pg_constraint
+                 WHERE conrelid='member_registrations'::regclass AND contype='c' AND convalidated
+                 AND conname IN ('member_name_revision_valid','member_name_change_valid')),
+        'changed', EXISTS (SELECT FROM member_registrations
+                           WHERE name_revision<>1 OR pending_display_name IS NOT NULL
+                              OR btrim(display_name)='')
+    );
+"""
+
+
+def verify_member_schema(k):
+    data = read(k, MEMBER_SCHEMA)
+    if data['valid'] is not True or type(data['changed']) is not bool:
+        raise RuntimeError('invalid member name schema')
+    print('PASS recoverable member name schema')
+    return data['changed']
+
+
+def verify_member_rows(items):
+    for item in items:
+        version = item.get('name_revision')
+        if item['stage'] == 'incomplete':
+            if version is not None or 'pending_display_name' in item:
+                raise RuntimeError('incomplete member cannot be renamed')
+        elif type(version) is not int or version < 1:
+            raise RuntimeError('missing member name revision')
 
 
 def verify_requests(k):
@@ -75,14 +114,19 @@ def check_move(k, before, after):
         # Both builds require the deployed index. Don't wait for a failed
         # restart to find a missing migration or an unusable unique index.
         verify_requests(k)
-        compatible = (42,)
+        compatible = (42, 43)
     elif before.independent_requests or after.independent_requests:
-        compatible = (41, 42)
+        compatible = (41, 42, 43)
     else:
-        compatible = (39, 40, 41, 42)
+        compatible = (39, 40, 41, 42, 43)
     if status['version'] not in compatible:
         raise RuntimeError('unexpected Policy schema for this transition')
-    if status['version'] == 42 and not after.independent_requests and status['paired'] is not False:
+    if status['version'] == 43:
+        if verify_member_schema(k) and not after.member_names:
+            raise RuntimeError('keep the current API for corrected, pending or missing member names')
+    elif before.member_names and after.member_names:
+        raise RuntimeError('expected member name schema')
+    if status['version'] >= 42 and not after.independent_requests and status['paired'] is not False:
         raise RuntimeError('keep the current API until paired pending requests have separate decisions')
     if status['busy'] is not False:
         raise RuntimeError('finish pending training and student operations before release')
