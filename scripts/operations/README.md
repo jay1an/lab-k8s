@@ -13,7 +13,7 @@
 | `python3 -IB scripts/operations/labctl.py traffic` | 01 的日常运维账号 | [交互式工作区收发量](../../docs/operations/RUNBOOK.md)，含内网流量，近 24 小时汇总 |
 | `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 检查控制面、[网络管理进程和发布缓存](../../docs/operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)，额外从当前 etcd 容器近 24 小时日志统计延迟，并核对最近一小时的慢请求与定期压缩重叠的条数，最多 2 万行 |
 | `python3 -IB scripts/operations/labctl.py control --sample 60` | 01，有 API 指标读取权限 | [间隔采样](lab_health/control_sample.py)查看新增请求、限流、etcd 计数和慢写，支持 10 到 600 秒，可与 `--disk` 一起用 |
-| `python3 -IB scripts/operations/labctl.py control --disk` | 01，已有 sysstat 记录 | 在控制面检查上增加[磁盘采样对照](lab_health/disk.py)。用慢同步时间匹配已有记录，不运行压测 |
+| `python3 -IB scripts/operations/labctl.py control --disk` | 01，已有 sysstat 记录 | 在控制面检查上增加[磁盘采样对照](lab_health/disk.py)。对照[慢同步和请求延迟](lab_health/etcd_log.py)所在时段的读写与等待时间。只读现有记录 |
 | `python3 -IB scripts/operations/platform-backup/check.py` | 01 的原部署账号 | 平台三库、etcd 定时计划、快照近期时间和已有的恢复记录 |
 
 `labctl.py` 使用 Python 标准库。`doctor`、`dav` 和 `control` 还需要 `kubectl` 指向 `lab-gpu-cloud`。`doctor` 和 `dav` 检查个人网盘证书时需要 `openssl`。`doctor` 检查本地挂载、系统服务和运维账号的任务。不要改用没有相同用户环境的 root。普通巡检不登录学生账号、不改集群、不读取 Pod 日志。只有 `control` 读取上述日志，输出不包含原文。用 `--json` 可获取结构化结果。健康检查返回码 `0` 全部通过，`1` 有留意项，`2` 有异常或参数错误。请保留原退出码。

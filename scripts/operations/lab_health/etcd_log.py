@@ -1,0 +1,214 @@
+"""Allow only event counts, durations and timestamps into the control report."""
+
+from bisect import bisect_left, bisect_right
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import json
+import re
+
+from . import Result
+
+WINDOW = 3600
+LOG_LIMIT = 20000
+LOCAL = timezone(timedelta(hours=8))
+GRPC_WARNING = re.compile(r'^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(?:\.\d+)?\s+WARNING:\s+\[core\]\s')
+
+
+# Go duration strings use an optional hour/minute part for long pauses.
+DURATION = re.compile(r'(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d+)?)(s|ms|µs|us|μs|ns)')
+MILLISECONDS = {'s': 1000, 'ms': 1, 'µs': 0.001, 'us': 0.001, 'μs': 0.001, 'ns': 0.000001}
+
+
+def duration_ms(text):
+    if not isinstance(text, str) or len(text) > 48:
+        return None
+    match = DURATION.fullmatch(text)
+    if not match:
+        return None
+    hours, minutes, value, unit = match.groups()
+    if (hours or minutes) and unit != 's':
+        return None
+    ms = int(hours or 0) * 3600000 + int(minutes or 0) * 60000 + float(value) * MILLISECONDS[unit]
+    return ms if ms <= (2**63 - 1) / 1_000_000 else None
+
+
+@dataclass
+class Delays:
+    """Keep counts and times only. A quiet log can end long before the check."""
+
+    total: int = 0
+    recent: int = 0
+    latest: datetime | None = None
+    latest_duration: float | None = None
+    measured: int = 0
+    longest: float | None = None
+    longest_at: datetime | None = None
+    recent_longest: float | None = None
+
+    def add(self, stamp, cutoff, duration=None):
+        self.total += 1
+        if duration is not None:
+            self.measured += 1
+            if self.longest is None or duration > self.longest:
+                self.longest, self.longest_at = duration, stamp
+        if stamp >= cutoff:
+            self.recent += 1
+            if duration is not None:
+                self.recent_longest = max(self.recent_longest or 0, duration)
+        if self.latest is None or stamp > self.latest:
+            self.latest = stamp
+            self.latest_duration = duration
+
+    def durations(self):
+        parts = []
+        if self.longest is not None:
+            parts.append(f'最慢 {self.longest:.0f} ms')
+        if self.recent_longest is not None and self.total > self.recent:
+            parts.append(f'近一小时最慢 {self.recent_longest:.0f} ms')
+        if self.measured < self.total:
+            parts.append('部分耗时无法解析')
+        return ''.join('，' + part for part in parts)
+
+    def timing(self):
+        if self.latest is None:
+            return ''
+        latest = self.latest.astimezone(LOCAL).strftime('%m-%d %H:%M:%S')
+        took = f'，耗时 {self.latest_duration:.0f} ms' if self.latest_duration is not None else ''
+        return f'（近一小时 {self.recent} 次，最近 {latest} UTC+8{took}）'
+
+
+def _timestamp(value):
+    stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if stamp.tzinfo is None:
+        raise ValueError('missing time zone')
+    return stamp
+
+
+def _event(raw):
+    """Retain only event type, time and duration. Do not return request text."""
+    line = raw.lstrip()
+    if not line.startswith('{'):
+        prefix, _, line = line.partition(' ')
+        container_time = _timestamp(prefix)
+        if GRPC_WARNING.match(line) and 'grpc:' in line and 'connection error' in line:
+            return container_time, 'grpc connection warning', None
+    row = json.loads(line)
+    return _timestamp(row['ts']), row['msg'], row.get('took')
+
+
+def _apply_timing(recent, windows):
+    """Count exact log timestamps within measured compactions, not outages."""
+    if not recent:
+        return ''
+    seconds = len({stamp.replace(microsecond=0) for stamp in recent})
+    text = f'。近一小时的 {len(recent)} 条延迟记录分布在 {seconds} 个时点（按秒统计）'
+    if windows:
+        starts = sorted(start for start, _ in windows)
+        ends = sorted(end for _, end in windows)
+        # A window is active when more intervals have opened than closed.
+        # Include both endpoints and count overlapping windows only once.
+        matched = sum(bisect_right(starts, t) > bisect_left(ends, t) for t in recent)
+        text += f'，其中 {matched} 条与定期压缩时段重叠'
+    return text
+
+
+def _compaction_timing(windows, malformed):
+    """Report the last and longest completed operations by timestamp, not by log order."""
+
+    def describe(window):
+        start, end = window
+        ms = (end - start).total_seconds() * 1000
+        return f'{end.astimezone(LOCAL):%H:%M:%S} 用时 {ms:.0f} ms'
+
+    parts = []
+    if windows:
+        latest = max(windows, key=lambda w: w[1])
+        peak = max(windows, key=lambda w: w[1] - w[0])
+        parts.append(f'近一小时 {len(windows)} 次定期压缩（UTC+8）')
+        parts.append('最近 ' + describe(latest))
+        if peak != latest:
+            parts.append('最慢 ' + describe(peak))
+    if malformed:
+        parts.append(f'另有 {malformed} 条压缩耗时无法解析')
+    return '。' + '，'.join(parts) if parts else ''
+
+
+def summary(lines, now=None, *, disk_node=None):
+    """Report timings and counts only. Never emit raw log lines or request fields."""
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(seconds=WINDOW)
+    sync, retry, apply, transport = Delays(), Delays(), Delays(), Delays()
+    sync_times, apply_times, compactions = [], [], []
+    malformed_compactions = 0
+    parsed = 0
+    first = last = None
+    for raw in lines:
+        try:
+            stamp, message, took = _event(raw)
+            age = (now - stamp).total_seconds()
+            if age < -5 or age > 86400:
+                continue
+        except (ValueError, KeyError, AttributeError, TypeError):
+            continue
+        parsed += 1
+        first = min(first or stamp, stamp)
+        last = max(last or stamp, stamp)
+        if message == 'slow fdatasync':
+            sync.add(stamp, cutoff, duration_ms(took))
+            sync_times.append(stamp)
+        elif message == 'waiting for ReadIndex response took too long, retrying':
+            retry.add(stamp, cutoff)
+        elif message == 'apply request took too long':
+            apply.add(stamp, cutoff, duration_ms(took))
+            apply_times.append(stamp)
+        elif message == 'finished scheduled compaction':
+            elapsed = duration_ms(took)
+            if stamp >= cutoff:
+                if elapsed and 0 < elapsed <= 86_400_000:
+                    compactions.append((stamp - timedelta(milliseconds=elapsed), stamp))
+                else:
+                    malformed_compactions += 1
+        elif message == 'grpc connection warning':
+            transport.add(stamp, cutoff)
+    if not parsed:
+        yield Result('etcd.sample', 'etcd 时间范围', 'warn', '当前日志没有可识别的时间记录')
+        return
+    begin = first.astimezone(LOCAL).strftime('%m-%d %H:%M')
+    end = last.astimezone(LOCAL).strftime('%m-%d %H:%M')
+    span = f'{begin} 至 {end} UTC+8，近 24 小时内 {parsed} 条有效记录'
+    if parsed < len(lines):
+        span += f'，跳过 {len(lines) - parsed} 行格式或时间异常的记录'
+    if len(lines) >= LOG_LIMIT:
+        span += f'，只读取最近 {LOG_LIMIT} 行'
+    if parsed == transport.total:
+        span += '，缺少 etcd 结构化日志'
+    partial = len(lines) >= LOG_LIMIT or parsed < len(lines) or parsed == transport.total
+    yield Result('etcd.sample', 'etcd 样本', 'warn' if partial else 'ok', span)
+    yield Result(
+        'etcd.sync',
+        'etcd 写盘',
+        'warn' if sync.total else 'ok',
+        f'慢同步 {sync.total} 次' + sync.durations() + sync.timing(),
+    )
+    yield Result(
+        'etcd.latency',
+        'etcd 读写延迟',
+        'warn' if retry.total or apply.total else 'ok',
+        f'读索引超时重试 {retry.total} 次{retry.timing()}，'
+        f'应用请求延迟 {apply.total} 次{apply.timing()}{apply.durations()}'
+        + _apply_timing([t for t in apply_times if t >= cutoff], compactions)
+        + _compaction_timing(compactions, malformed_compactions)
+        + '。一次停顿可产生多条记录',
+    )
+    yield Result(
+        'etcd.transport',
+        'etcd 连接',
+        'warn' if transport.total else 'ok',
+        f'gRPC 连接告警 {transport.total} 条' + transport.timing(),
+    )
+    if disk_node:
+        from . import disk
+
+        yield disk.summary(
+            disk_node, first, now, sync_times, apply_times=apply_times, slowest=apply.longest_at
+        )

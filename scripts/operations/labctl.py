@@ -20,7 +20,7 @@ def main():
     formats = parser.add_mutually_exclusive_group()
     formats.add_argument('--json', action='store_true', help='输出便于比较的 JSON')
     formats.add_argument('--markdown', action='store_true', help='仅用于 versions，输出当前验收报告的版本表')
-    parser.add_argument('--disk', action='store_true', help='仅在 01 将控制面慢同步时间与磁盘采样对照')
+    parser.add_argument('--disk', action='store_true', help='仅在 01 将 etcd 慢同步和应用请求延迟与磁盘采样对照')
     parser.add_argument('--sample', type=int, metavar='秒数',
                         help='仅用于 control，在 01 间隔 10 至 600 秒读取两次 API 与 etcd 计数')
     args = parser.parse_args()
