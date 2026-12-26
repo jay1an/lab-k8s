@@ -86,6 +86,7 @@ type ServiceReport struct {
 	Stage          string          `json:"stage"`
 	Issue          string          `json:"issue"`
 	Observed       *ServiceReceipt `json:"observed"`
+	PapersClear    bool            `json:"papers_clear"`
 	Idle           bool            `json:"idle"`
 	IdentityClosed bool            `json:"identity_closed"`
 	MountsClosed   bool            `json:"mounts_closed"`
@@ -115,7 +116,8 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 	previous := p.Stage
 	before := p.Observed
 	switch in.Issue {
-	case "", "running", "identity", "permission", "workspace", "training", "mount", "occupied", "advisor", "unavailable", "storage", "credentials", "changed", "verification":
+	case "", "running", "identity", "permission", "workspace", "training", "mount", "occupied", "advisor", "unavailable", "storage", "credentials", "changed", "verification",
+		"papers_review", "papers_returned", "papers_queued", "papers_failed", "papers_unavailable":
 	default:
 		return ErrStudentOptions
 	}
@@ -134,7 +136,7 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 		}
 		return tx.Commit(ctx)
 	case "retiring":
-		if p.Retirement != "checking" || !in.Idle || p.Busy || p.StorageBusy || in.Issue != "" {
+		if p.Retirement != "checking" || !in.PapersClear || !in.Idle || p.Busy || p.StorageBusy || in.Issue != "" {
 			return ErrConflict
 		}
 		if p.Owner != nil {
@@ -144,7 +146,7 @@ func (s *PG) ReportServices(ctx context.Context, in ServiceReport) error {
 		}
 		p.Retirement = "retiring"
 	case "graduated":
-		if p.Retirement != "retiring" || !in.Idle || !in.IdentityClosed || !in.MountsClosed ||
+		if p.Retirement != "retiring" || !in.PapersClear || !in.Idle || !in.IdentityClosed || !in.MountsClosed ||
 			!in.DataRetained || p.Busy || p.StorageBusy || in.Issue != "" {
 			return ErrConflict
 		}

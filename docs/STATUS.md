@@ -4,6 +4,10 @@
 
 [学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R79 验收](reports/COORDINATOR-R79-REVIEW.md)
 
+## 开发中
+
+[R80 论文和毕业检查](reports/R80-PAPERS.md)已通过隔离联调，正式环境仍以已上线版本为准。
+
 ## 已上线
 
 - 管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)选择学生或老师，填写账号和初始密码即可建号。姓名选填，首次登录时由本人改密，无需邮箱。“待进入门户”表示还未在门户完成关联。建号中断可从原记录继续，首次关联前会复核师生组。关联后自动显示对应的[师生入口](reports/COORDINATOR-R74-REVIEW.md)。旧账号调整或事后变更组见[值班手册](operations/RUNBOOK.md)。

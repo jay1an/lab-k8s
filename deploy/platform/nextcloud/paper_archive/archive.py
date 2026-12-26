@@ -475,10 +475,13 @@ class ArchiveStore:
         raw_manifest = manifest_path.read_bytes()
         require(len(raw_manifest) <= MAX_MANIFEST, "manifest too large")
         ready = raw_ready.decode("ascii", errors="strict")
-        require(ready == hashlib.sha256(raw_manifest).hexdigest() + "\n", "READY does not match manifest bytes")
-        info, paths = validate_manifest(raw_manifest, paper_id, version, self.now)
         manifest_sha = hashlib.sha256(raw_manifest).hexdigest()
+        require(ready == manifest_sha + "\n", "READY does not match manifest bytes")
+        # A validated READY binds even a rejected manifest to this exact submission.
+        # Never attribute mismatched or unreadable queue bytes to a paper.
+        info = None
         try:
+            info, paths = validate_manifest(raw_manifest, paper_id, version, self.now)
             found, dirs = self._source_tree(directory / "files", info, paths)
             batch = self.batch_path(info)
             index = self._load_index(paper_id)
@@ -530,8 +533,11 @@ class ArchiveStore:
         except Exception as exc:
             if not hasattr(exc, "manifest_sha"):
                 exc.manifest_sha = manifest_sha
-                exc.number = info["number"]
-                exc.version = info["version"]
+                exc.version = version
+                if info is None:
+                    exc.code = "invalid_manifest"
+                else:
+                    exc.number = info["number"]
             raise
 
     def _batch_matches(self, batch, info):

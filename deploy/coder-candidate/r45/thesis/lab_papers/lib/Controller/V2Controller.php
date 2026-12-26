@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OCA\LabPapers\Controller;
 
+use OCA\LabPapers\Workflow\ArchiveState;
+use OCA\LabPapers\Workflow\GraduationGate;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -20,6 +22,7 @@ class V2Controller extends Controller
     use ManagesMaterials;
     use ExportsPapers;
 
+    private ArchiveState $archive;
     private array $heldLocks = [];
 
     public function __construct(
@@ -30,6 +33,7 @@ class V2Controller extends Controller
         private IRootFolder $rootFolder,
     ) {
         parent::__construct($appName, $request);
+        $this->archive = new ArchiveState($config);
     }
 
     private function ok($data, int $status = 200): JSONResponse
@@ -48,18 +52,9 @@ class V2Controller extends Controller
         return $u?->getUID();
     }
 
-    private function v2On(): bool
-    {
-        return in_array(
-            strtolower((string) $this->config->getAppValue('lab_papers', 'v2_enabled', 'false')),
-            ['1', 'true', 'yes'],
-            true
-        );
-    }
-
     private function directory(): ?object
     {
-        if (!$this->v2On()) {
+        if (!$this->archive->v2On()) {
             return null;
         }
         $class = 'OCA\LabPapers\Identity\Directory';
@@ -87,41 +82,9 @@ class V2Controller extends Controller
         }
     }
 
-    private function root(): string
-    {
-        $r = trim((string) $this->config->getAppValue('lab_papers', 'v2_root', ''));
-        if ($r === '') {
-            $r = rtrim((string) $this->config->getSystemValue('datadirectory', ''), '/') . '/lab_papers/v2';
-        }
-        return rtrim($r, '/');
-    }
-
-    private function queueRoot(): string
-    {
-        $r = trim((string) $this->config->getAppValue('lab_papers', 'v2_queue_root', ''));
-        if ($r === '') {
-            $r = $this->root() . '/queue';
-        }
-        return rtrim($r, '/');
-    }
-
-    private function receiptRoot(): string
-    {
-        $r = trim((string) $this->config->getAppValue('lab_papers', 'v2_receipt_root', ''));
-        if ($r === '') {
-            $r = trim((string) $this->config->getAppValue('lab_papers', 'receipt_root', ''));
-        }
-        return rtrim($r, '/');
-    }
-
-    private function papersDir(): string
-    {
-        return $this->root() . '/papers';
-    }
-
     private function filesDir(string $id): string
     {
-        return $this->root() . '/files/' . $id;
+        return $this->archive->root() . '/files/' . $id;
     }
 
     private function load(string $id): ?array
@@ -129,14 +92,14 @@ class V2Controller extends Controller
         if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
             return null;
         }
-        $x = json_decode((string) @file_get_contents($this->papersDir() . '/' . $id . '.json'), true);
+        $x = json_decode((string) @file_get_contents($this->archive->papersDir() . '/' . $id . '.json'), true);
         return is_array($x) ? $x : null;
     }
 
     private function savePaper(array $p): void
     {
-        @mkdir($this->papersDir(), 0770, true);
-        $f = $this->papersDir() . '/' . $p['id'] . '.json';
+        @mkdir($this->archive->papersDir(), 0770, true);
+        $f = $this->archive->papersDir() . '/' . $p['id'] . '.json';
         $t = $f . '.tmp';
         $json = json_encode($p, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if (file_put_contents($t, $json, LOCK_EX) !== strlen($json) || !rename($t, $f)) {
@@ -148,7 +111,7 @@ class V2Controller extends Controller
     private function all(): array
     {
         $out = [];
-        foreach (glob($this->papersDir() . '/*.json') ?: [] as $f) {
+        foreach (glob($this->archive->papersDir() . '/*.json') ?: [] as $f) {
             $x = json_decode((string) file_get_contents($f), true);
             if (is_array($x)) {
                 $out[] = $x;
@@ -200,7 +163,7 @@ class V2Controller extends Controller
             return false;
         }
         return in_array(
-            $this->effectiveState($p),
+            $this->archive->effectiveState($p),
             [
                 'review',
                 'failed',
@@ -242,7 +205,7 @@ class V2Controller extends Controller
         if (isset($this->heldLocks[$id])) {
             return;
         }
-        $dir = $this->root() . '/locks';
+        $dir = $this->archive->root() . '/locks';
         @mkdir($dir, 0770, true);
         $lf = @fopen($dir . '/' . $id . '.lock', 'c');
         if (!$lf) {
@@ -543,7 +506,7 @@ class V2Controller extends Controller
         if (!$this->checkRevision($p)) {
             return $this->fail('conflict', '版本已变化，请刷新', 409);
         }
-        if ($this->effectiveState($p) !== 'review') {
+        if ($this->archive->effectiveState($p) !== 'review') {
             return $this->fail('state_conflict', '只有待审核论文可以撤回', 409);
         }
         $p['state'] = 'draft';
@@ -567,6 +530,12 @@ class V2Controller extends Controller
         }
         if (!in_array($p['state'] ?? 'draft', ['draft', 'returned'], true)) {
             return $this->fail('state_conflict', '当前状态不可提交', 409);
+        }
+        // Keep the per-owner lock through savePaper. No new review can slip
+        // between the operator's inventory and its retirement reservation.
+        $gate = new GraduationGate($this->archive, (string) $this->uid());
+        if ($gate->reserved()) {
+            return $this->fail('graduation_pending', '正在办理毕业停用，暂时无法送审。草稿已保留。', 409);
         }
         $ownerNow = $this->profile((string) ($p['owner']['uid'] ?? ''));
         $advisorNow = $this->profile((string) ($p['advisor']['uid'] ?? ''));
@@ -637,7 +606,7 @@ class V2Controller extends Controller
         if (!$hasCode && !$this->hasSpecificReason($mr, 'code')) {
             return $this->fail('missing_reasons_required', '缺少实验代码须说明原因', 400);
         }
-        foreach (glob($this->root() . '/uploads/*.json') ?: [] as $uf) {
+        foreach (glob($this->archive->root() . '/uploads/*.json') ?: [] as $uf) {
             $u = json_decode((string) @file_get_contents($uf), true);
             if (
                 is_array($u)

@@ -11,6 +11,32 @@ use OCP\AppFramework\Http\JSONResponse;
 /** Advisor assignments, review decisions and the handoff to the archive receiver. */
 trait ReviewsPapers
 {
+    private function canReturnToOwner(array $paper): bool
+    {
+        $owner = $this->profile((string) ($paper['owner']['uid'] ?? ''));
+        return !empty($owner['active']) && !empty($owner['student']);
+    }
+
+    // Keep these fields consistent with person() in the independent NAS receiver.
+    // The owner and advisor are the submission snapshots, not today's directory.
+    private function approvalIssue(array $paper, array $reviewer): ?string
+    {
+        foreach ([$reviewer, $paper['owner'] ?? [], $paper['advisor'] ?? []] as $index => $person) {
+            $uid = $person['uid'] ?? '';
+            if (
+                !is_string($uid) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/D', $uid)
+                || !is_string($person['name'] ?? null) || !preg_match('/\S/u', $person['name'])
+                || !is_string($person['login'] ?? null) || !preg_match('/\S/u', $person['login'])
+                || ($index === 0 && empty($reviewer['named']))
+            ) {
+                return $index === 0
+                    ? '请先在统一账号中补全审核人姓名，重新登录网盘后再审核。'
+                    : '送审时的学生或导师信息不完整，请核对后再送审。';
+            }
+        }
+        return null;
+    }
+
     // Approval and return must both refer to the revision the advisor reviewed.
     private function reviewerAction(string $id, string $action): JSONResponse
     {
@@ -32,7 +58,7 @@ trait ReviewsPapers
         ) {
             return $this->fail('forbidden', '无权审核该论文', 403);
         }
-        $eff = $this->effectiveState($p);
+        ['state' => $eff, 'failure' => $failure] = $this->archive->resolve($p);
         if ($action === 'approve' && $eff === 'archived') {
             return $this->ok($this->dto($p, $prof));
         }
@@ -40,9 +66,10 @@ trait ReviewsPapers
             return $this->ok($this->dto($p, $prof));
         }
         if ($eff === 'failed') {
+            if (($failure['code'] ?? '') === 'invalid_manifest') {
+                return $this->fail('invalid_manifest', '归档清单校验失败，请管理员核对原始记录。', 409);
+            }
             if ($action === 'approve') {
-                $this->lockPaper($id);
-                $p = $this->load($id);
                 $p['archiveRetryAt'] = gmdate('c');
                 $p['updatedAt'] = gmdate('c');
                 $this->history($p, 'retry');
@@ -51,10 +78,13 @@ trait ReviewsPapers
             }
             return $this->fail('state_conflict', '归档失败，当前不可退回', 409);
         }
-        if (!in_array($eff, ['review', 'failed'], true)) {
+        if ($eff !== 'review') {
             return $this->fail('state_conflict', '当前状态不可审核', 409);
         }
         if ($action === 'return') {
+            if (!$this->canReturnToOwner($p)) {
+                return $this->fail('owner_inactive', '学生账号已停用或无法确认，无法退回补交。', 409);
+            }
             $reason = trim((string) $this->request->getParam('reason', ''));
             if ($reason === '') {
                 return $this->fail('reason_required', '退回必须填写意见', 400);
@@ -91,12 +121,15 @@ trait ReviewsPapers
 
     private function approvePaper(array $p, array $prof): JSONResponse
     {
-        // Verify the reviewer still sees the same revision and frozen files.
+        $issue = $this->approvalIssue($p, $prof);
+        if ($issue !== null) {
+            return $this->fail('names_required', $issue, 409);
+        }
         $p['number'] = $p['number'] ?? null;
         $year = (int) (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Singapore')))->format('Y');
-        $seqFile = $this->root() . '/sequences/' . $year . '.json';
+        $seqFile = $this->archive->root() . '/sequences/' . $year . '.json';
         @mkdir(dirname($seqFile), 0770, true);
-        $lf = fopen($this->root() . '/sequences/.lock', 'c');
+        $lf = fopen($this->archive->root() . '/sequences/.lock', 'c');
         if (!$lf || !flock($lf, LOCK_EX)) {
             return $this->fail('queue_failed', '编号分配失败，请重试', 503);
         }
@@ -136,9 +169,9 @@ trait ReviewsPapers
                 ],
                 'files' => [],
             ];
-            $queue = $this->queueRoot() . '/' . $p['id'] . '/v' . $p['version'];
+            $queue = $this->archive->queueRoot() . '/' . $p['id'] . '/v' . $p['version'];
             @mkdir(dirname($queue), 0770, true);
-            $tmp = $this->queueRoot() . '/.incoming-' . $p['id'] . '-v' . $p['version'] . '-' . bin2hex(random_bytes(4));
+            $tmp = $this->archive->queueRoot() . '/.incoming-' . $p['id'] . '-v' . $p['version'] . '-' . bin2hex(random_bytes(4));
             @mkdir($tmp . '/files', 0770, true);
             foreach ($p['files'] ?? [] as $f) {
                 if ($f['isDir'] ?? false) {
@@ -266,7 +299,7 @@ trait ReviewsPapers
         if (!$this->checkRevision($p)) {
             return $this->fail('conflict', '版本已变化，请刷新', 409);
         }
-        $stateNow = $this->effectiveState($p);
+        $stateNow = $this->archive->effectiveState($p);
         $isArchived = $stateNow === 'archived';
         if (!($stateNow === 'returned' || $isArchived)) {
             return $this->fail('state_conflict', '只有退回或已归档论文可修订', 409);
@@ -280,7 +313,7 @@ trait ReviewsPapers
             'revisedAt' => gmdate('c'),
             'files' => $p['files'] ?? [],
         ];
-        $snapshot = $this->root() . '/versions/' . $p['id'] . '/v' . $old;
+        $snapshot = $this->archive->root() . '/versions/' . $p['id'] . '/v' . $old;
         try {
             $this->snapshotVersion($p, $snapshot);
         } catch (\Throwable) {
@@ -316,7 +349,7 @@ trait ReviewsPapers
         if (!$this->checkRevision($p)) {
             return $this->fail('conflict', '版本已变化，请刷新', 409);
         }
-        if (in_array($this->effectiveState($p), ['queued', 'archived'], true)) {
+        if (in_array($this->archive->effectiveState($p), ['queued', 'failed', 'archived'], true)) {
             return $this->fail('state_conflict', '已归档或其审核版本不可改派', 409);
         }
         $reason = trim((string) $this->request->getParam('reason', ''));
@@ -328,6 +361,7 @@ trait ReviewsPapers
         if (
             !$advisor
             || empty($advisor['teacher'])
+            || empty($advisor['named'])
             || empty($advisor['active'])
             || $auid === (string) $this->uid()
         ) {

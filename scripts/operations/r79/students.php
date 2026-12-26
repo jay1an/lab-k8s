@@ -5,6 +5,8 @@ require 'lib/base.php';
 \OC_App::loadApps();
 
 use OCA\LabPapers\Identity\Directory;
+use OCA\LabPapers\Workflow\ArchiveState;
+use OCA\LabPapers\Workflow\GraduationGate;
 use OCP\Server;
 use OCP\IUserManager;
 use OCP\IGroupManager;
@@ -17,6 +19,20 @@ $admin = $input['admin'];
 $directory = Server::get(Directory::class);
 if (!preg_match('/^[0-9a-f]{64}$/D', $uid) || $admin === $uid || !$directory->profile($admin)['admin']) exit(10);
 $user = Server::get(IUserManager::class)->get($uid);
+// Check even a missing directory user. An unavailable service cannot certify graduation.
+if ($op === 'papers' || $op === 'retire') {
+    try {
+        $state = new ArchiveState(Server::get(\OCP\IConfig::class));
+        $gate = new GraduationGate($state, $uid);
+        $status = $gate->reserve();
+    } catch (\Throwable) {
+        exit(22);
+    }
+    if ($op === 'papers' || $status !== 'clear') {
+        echo json_encode(['papers' => $status]);
+        exit;
+    }
+}
 if (!$user) {
     echo json_encode(['exists' => false]);
     exit;

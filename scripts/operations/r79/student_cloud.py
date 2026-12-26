@@ -20,7 +20,7 @@ def operator(ids):
 
 
 def cloud(admin, student, action='read', **fields):
-    check(action in ('read', 'assign', 'retire'))
+    check(action in ('read', 'assign', 'papers', 'retire'))
     body = dict(uid=mapped(student), admin=mapped(admin), action=action, **fields)
     program = (HERE / 'students.php').read_text().removeprefix('<?php')
     result = subprocess.run(
@@ -33,8 +33,20 @@ def cloud(admin, student, action='read', **fields):
         return {'exists': True, 'active': True, 'waiting_teacher': True}
     check(result.returncode != 15, 'changed')
     check(result.returncode not in (10, 11, 12, 14), 'identity')
+    check(result.returncode != 22, 'papers_unavailable', retry=True)
     check(result.returncode == 0, 'advisor', retry=True)
-    return json.loads(result.stdout)
+    reply = json.loads(result.stdout)
+    if action == 'papers' or 'papers' in reply:
+        code = reply.get('papers')
+        check(code in ('clear', 'papers_review', 'papers_returned', 'papers_failed', 'papers_queued'),
+              'papers_unavailable')
+        check(code == 'clear', code)
+    return reply
+
+
+def check_papers(job):
+    check(job.task.get('retirement') in ('checking', 'retiring'))
+    cloud(operator(links()), job.sub, 'papers')
 
 
 def advisor_key(nc_uid):

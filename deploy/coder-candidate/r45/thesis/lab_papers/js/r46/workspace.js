@@ -559,7 +559,7 @@
       archived ? actionButton('revise', '创建新版本', true) : null,
       editableNow || archived ? null : actionButton('revise', '修订为新版本'),
       actionButton('return', '退回意见'),
-      actionButton('approve', '确认通过', true),
+      actionButton('approve', p.state === 'failed' ? '重试归档' : '确认通过', true),
       actionButton('withdraw', '撤回并编辑', true),
       actionButton('reassign', '改派导师'),
       state.capabilities.export ? h('a', { class: 'lp-btn', href: apiBase + '/export?paperId=' + encodeURIComponent(p.id), target: '_blank', rel: 'noopener' }, '单篇资料包') : null
@@ -606,6 +606,8 @@
         archived ? h('div', null, h('dt', null, '备份状态'), h('dd', null, label(p.backupStatus, BACKUP))) : null
       ),
       !reviewMode ? fileNode : null,
+      p.reviewIssue ? h('div', { class: 'lp-banner lp-banner-error' }, p.reviewIssue) : null,
+      p.receiptStatus === 'invalid' ? h('div', { class: 'lp-banner lp-banner-error' }, '归档回执与送审记录不一致，请联系管理员核对。') : null,
       p.archiveFailure ? h('div', { class: 'lp-banner lp-banner-error' }, '归档失败：' + (p.archiveFailure.reason || '原因未记录') + ' · ' + formatTime(p.archiveFailure.at)) : null,
       h('section', { class: 'lp-section' },
         h('h3', null, '审核与版本历史'),

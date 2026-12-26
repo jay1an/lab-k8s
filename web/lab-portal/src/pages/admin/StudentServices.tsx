@@ -13,7 +13,7 @@ const stages = {
   teacher: '待导师首次登录网盘',
   ready: '已就绪',
   retry: '稍后自动重试',
-  checking: '正在确认空闲状态',
+  checking: '正在检查运行任务和论文',
   retiring: '正在停用账号',
   graduated: '已毕业 · 资料保留',
   blocked: '需要处理',
@@ -21,6 +21,11 @@ const stages = {
 
 const issues: Record<string,string> = {
   running: '请先停止工作区，等排队或运行中的训练结束后再确认。',
+  papers_review: '有论文等待导师审核，请处理后重新确认毕业。',
+  papers_returned: '有论文退回待补交，请学生补交并完成归档后再确认毕业。',
+  papers_queued: '归档回执尚未确认，请在网盘核对论文状态后再确认毕业。',
+  papers_failed: '论文归档失败，请先在网盘处理，再确认毕业。',
+  papers_unavailable: '暂时无法核对论文，请检查网盘服务后重新确认毕业。',
   identity: '账号关联已变化，请核对统一登录和网盘账号。',
   permission: '请检查账号状态和计算配置。',
   advisor: '导师关系未能确认，请核对导师名单。',
@@ -140,7 +145,7 @@ function ServiceDialog({ initial, current, services, close, complete, graduateOn
   const stale = current.id !== initial.id || current.revision !== initial.revision
   const saved = sameOptions(draft, initial.settings)
   const closing = !!current.retirement
-  const retry = (current.stage === 'blocked' || current.stage === 'retry') && !(current.busy && current.issue === 'running')
+  const retry = (closing || !current.issue?.startsWith('papers_')) && (current.stage === 'blocked' || current.stage === 'retry') && !(current.busy && current.issue === 'running')
   const reducing = (initial.settings.exchange && !draft.exchange) || draft.gpus < initial.settings.gpus
   const running = current.busy && (graduate || reducing)
   const cannotGraduate = current.busy || current.storage_busy
@@ -191,7 +196,7 @@ function ServiceDialog({ initial, current, services, close, complete, graduateOn
       {stale && <Alert tone="warning">账号已更新，请关闭窗口后重新核对。</Alert>}
       {graduate ? <>
         <p>将停用门户、Coder 和网盘，退出已有登录并解除导师绑定。毕业后不能从这里直接恢复账号。</p>
-        <p>保留个人盘、实验盘、网盘文件和已归档论文。</p>
+        <p>保留个人盘、实验盘、网盘文件和已归档论文。待审核、待补交或归档未完成的论文会暂停办理。</p>
         <label className="field">输入账号 {initial.username} 确认
           <input ref={confirmation} value={confirm} autoComplete="off" spellCheck={false}
             onChange={e=>setConfirm(e.target.value)} disabled={busy || stale}/>

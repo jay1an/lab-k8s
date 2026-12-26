@@ -234,8 +234,8 @@ trait ManagesMaterials
         } catch (\Throwable) {
             return $this->fail('forbidden', '文件不可读', 403);
         }
-        $tmp = $this->root() . '/uploads/.import-' . bin2hex(random_bytes(6));
-        @mkdir($this->root() . '/uploads', 0770, true);
+        $tmp = $this->archive->root() . '/uploads/.import-' . bin2hex(random_bytes(6));
+        @mkdir($this->archive->root() . '/uploads', 0770, true);
         $in = $out = null;
         try {
             $in = $node->fopen('rb');
@@ -277,7 +277,7 @@ trait ManagesMaterials
             return $this->fail('validation_failed', '大小无效', 400);
         }
         $sha = (string) $this->request->getParam('sha256', '');
-        $uploads = $this->root() . '/uploads';
+        $uploads = $this->archive->root() . '/uploads';
         @mkdir($uploads, 0770, true);
         $uploadId = null;
         $offset = 0;
@@ -328,7 +328,7 @@ trait ManagesMaterials
         if (!preg_match('/^[a-f0-9]{32}$/', $uploadId) || $offset < 0) {
             return $this->fail('validation_failed', '分片参数无效', 400);
         }
-        $f = $this->root() . '/uploads/' . $uploadId . '.json';
+        $f = $this->archive->root() . '/uploads/' . $uploadId . '.json';
         $u = json_decode((string) @file_get_contents($f), true);
         if (
             !is_array($u)
@@ -339,7 +339,7 @@ trait ManagesMaterials
             return $this->fail('not_found', '上传不存在', 404);
         }
         $cur = (int) $u['offset'];
-        $part = $this->root() . '/uploads/' . $uploadId . '/part-' . sprintf('%08d', $offset);
+        $part = $this->archive->root() . '/uploads/' . $uploadId . '/part-' . sprintf('%08d', $offset);
         if ($offset < $cur) {
             if (!is_file($part) || $offset + filesize($part) > $cur) {
                 return $this->fail('conflict', '分片偏移不一致', 409);
@@ -383,7 +383,7 @@ trait ManagesMaterials
             return $p;
         }
         $uploadId = (string) $this->request->getParam('uploadId', '');
-        $f = $this->root() . '/uploads/' . $uploadId . '.json';
+        $f = $this->archive->root() . '/uploads/' . $uploadId . '.json';
         $u = json_decode((string) @file_get_contents($f), true);
         if (
             !is_array($u)
@@ -397,13 +397,13 @@ trait ManagesMaterials
             return $this->fail('incomplete', '上传尚未完成', 409);
         }
         $parts = [];
-        foreach (glob($this->root() . '/uploads/' . $uploadId . '/part-*') ?: [] as $part) {
+        foreach (glob($this->archive->root() . '/uploads/' . $uploadId . '/part-*') ?: [] as $part) {
             if (preg_match('/^part-(\d+)$/', basename($part), $m)) {
                 $parts[(int) $m[1]] = $part;
             }
         }
         ksort($parts);
-        $combined = $this->root() . '/uploads/' . $uploadId . '/combined';
+        $combined = $this->archive->root() . '/uploads/' . $uploadId . '/combined';
         $out = fopen($combined, 'wb');
         if (!$out) {
             return $this->fail('write_failed', '文件写入失败', 503);
@@ -439,7 +439,7 @@ trait ManagesMaterials
         $res = $this->storePath($p, (string) $u['path'], $combined, 'complete');
         if ($res->getStatus() === 200) {
             @unlink($f);
-            $this->removeTree($this->root() . '/uploads/' . $uploadId);
+            $this->removeTree($this->archive->root() . '/uploads/' . $uploadId);
         }
         return $res;
     }
@@ -455,7 +455,7 @@ trait ManagesMaterials
         if (!preg_match('/^[a-f0-9]{32}$/', $uploadId)) {
             return $this->fail('validation_failed', '上传标识无效', 400);
         }
-        $f = $this->root() . '/uploads/' . $uploadId . '.json';
+        $f = $this->archive->root() . '/uploads/' . $uploadId . '.json';
         $u = json_decode((string) @file_get_contents($f), true);
         if (
             !is_array($u)
@@ -466,7 +466,7 @@ trait ManagesMaterials
             return $this->fail('not_found', '上传不存在', 404);
         }
         @unlink($f);
-        $this->removeTree($this->root() . '/uploads/' . $uploadId);
+        $this->removeTree($this->archive->root() . '/uploads/' . $uploadId);
         return $this->ok(['cancelled' => $uploadId]);
     }
 

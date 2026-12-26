@@ -243,7 +243,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["archived"], 1)
         self.assertFalse(failure_path.exists())
         self.assertTrue((store / "receipts" / ("9" * 32) / "v1.json").is_file())
-        # invalid manifest has no verified identity: no manifestSha/number binding.
+        # Verified READY identifies the bytes, never an unvalidated archive number.
         root2, queue2, store2, qdir2, _ = self.made("a" * 32, files={"a.txt": b"bad"})
         self._roots.append(root2)
         m = json.loads((qdir2 / "manifest.json").read_text()); m.pop("owner")
@@ -251,7 +251,13 @@ class Tests(unittest.TestCase):
         (qdir2 / "manifest.json").write_bytes(raw); (qdir2 / "READY").write_bytes((hashlib.sha256(raw).hexdigest() + "\n").encode())
         archive.ArchiveStore(queue2, store2).process_queue()
         bad_failure = json.loads((store2 / "failures" / ("a" * 32) / "v1.json").read_text())
-        self.assertIsNone(bad_failure["manifestSha256"]); self.assertIsNone(bad_failure["number"])
+        self.assertEqual(bad_failure["manifestSha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(bad_failure["code"], "invalid_manifest")
+        self.assertIsNone(bad_failure["number"])
+        (qdir2 / "READY").write_bytes(b"0" * 64 + b"\n")
+        archive.ArchiveStore(queue2, store2).process_queue()
+        mismatch = json.loads((store2 / "failures" / ("a" * 32) / "v1.json").read_text())
+        self.assertIsNone(mismatch["manifestSha256"])
         # A failure on version 2 must not be recorded against version 1.
         root3, queue3, _, _, _ = self.made("9" * 32, version=2, number="LAB-2026-0001", files={"01-论文材料/说明.txt": b"v2"})
         self._roots.append(root3)

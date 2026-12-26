@@ -82,10 +82,12 @@ def retire(job, directory, owner):
         disk = job.exchange()
         if disk:
             disks.verify_record(job, disk)
+    # Check and briefly reserve submission before freezing Policy. Repeat after
+    # every new lease, including after a worker restart or a partial retirement.
+    cloud.check_papers(job)
     if job.task['retirement'] == 'checking':
-        # No external mutation until BOTH the live and transactional checks pass.
         # A busy account requires a fresh graduation confirmation from an admin.
-        return job.report('retiring', idle=True)
+        return job.report('retiring', idle=True, papers_clear=True)
     check(job.task['retirement'] == 'retiring' and not job.task['active'], 'changed')
     job.report('renew')
     directory.disable(job)
@@ -101,7 +103,9 @@ def retire(job, directory, owner):
     identity.idle(job, owner)
     if job.owner:
         disks.home(job)
-    job.report('graduated', identity_closed=True, mounts_closed=True, idle=True, data_retained=True)
+    job.report(
+        'graduated', identity_closed=True, mounts_closed=True, idle=True, papers_clear=True, data_retained=True
+    )
 
 
 def trace(error):

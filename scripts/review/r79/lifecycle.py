@@ -135,11 +135,19 @@ def run():
             assert not roster()['students'][0].get('retirement')
             assert sql(db, "SELECT status FROM subjects WHERE username='learner-79'") == 'active'
             edit(202, 'graduate', confirm=row['username'])
+            job = operate('claim', id=row['id'])['task']
+            values = {k: job[k] for k in ('id', 'revision', 'lease')}
+            operate('report', stage='blocked', issue='papers_returned', **values)
+            student = roster()['students'][0]
+            assert student['issue'] == 'papers_returned' and not student.get('retirement')
+            assert sql(db, "SELECT status FROM subjects WHERE username='learner-79'") == 'active'
+            edit(202, 'graduate', confirm=row['username'])
             for stage in ('retiring', 'graduated'):
                 job = operate('claim', id=row['id'])['task']
                 values = {k: job[k] for k in ('id', 'revision', 'lease')}
                 if stage == 'retiring':
-                    operate('report', stage=stage, idle=True, **values)
+                    operate('report', 409, stage=stage, idle=True, **values)
+                    operate('report', stage=stage, idle=True, papers_clear=True, **values)
                 else:
                     operate('report', 409, stage=stage, idle=True, **values)
                     operate(
@@ -149,6 +157,7 @@ def run():
                         mounts_closed=True,
                         identity_closed=True,
                         data_retained=True,
+                        papers_clear=True,
                         **values,
                     )
             assert roster()['students'][0]['retirement'] == 'graduated'

@@ -199,7 +199,7 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	must(change("graduate", nil))
 	job = claim()
 	exec(`UPDATE ledger SET reserved_workspaces=1 WHERE coder_user_id=$1`)
-	if st.ReportServices(ctx, store.ServiceReport{ServiceLease: lock(job), Stage: "retiring", Idle: true}) == nil {
+	if st.ReportServices(ctx, store.ServiceReport{ServiceLease: lock(job), Stage: "retiring", Idle: true, PapersClear: true}) == nil {
 		t.Fatal("did not recheck")
 	}
 	must(st.ReportServices(ctx, store.ServiceReport{ServiceLease: lock(job), Stage: "blocked", Issue: "running"}))
@@ -218,12 +218,15 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	if job.Active == paused {
 		t.Fatal("unexpected activation before graduation")
 	}
-	must(st.ReportServices(ctx, store.ServiceReport{ServiceLease: lock(job), Stage: "retiring", Idle: true}))
+	if err := st.ReportServices(ctx, store.ServiceReport{ServiceLease: lock(job), Stage: "retiring", Idle: true}); err == nil {
+		t.Fatal("graduated without a paper inventory")
+	}
+	must(st.ReportServices(ctx, store.ServiceReport{ServiceLease: lock(job), Stage: "retiring", Idle: true, PapersClear: true}))
 	job = claim()
 	if change("save", &opts) == nil {
 		t.Fatal("retired edit")
 	}
-	final := store.ServiceReport{ServiceLease: lock(job), Stage: "graduated", Idle: true, IdentityClosed: true, MountsClosed: true, DataRetained: true}
+	final := store.ServiceReport{ServiceLease: lock(job), Stage: "graduated", Idle: true, PapersClear: true, IdentityClosed: true, MountsClosed: true, DataRetained: true}
 	if !errors.Is(st.ReportServices(ctx, final), store.ErrConflict) {
 		t.Fatal("incomplete revocation accepted")
 	}

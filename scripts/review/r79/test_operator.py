@@ -107,6 +107,21 @@ class StudentOperator(unittest.TestCase):
         self.disks.withdraw.assert_called_once_with(row, None, retiring=True)
         self.assertEqual(self.disks.home.call_count, 3)
         self.assertEqual(row.stage, 'graduated')
+        self.assertEqual(self.cloud.check_papers.call_count, 2)
+        self.assertTrue(self.post.call_args.kwargs['papers_clear'])
+
+    def test_paper_guard_before_any_revocation(self):
+        for code in ('papers_review', 'papers_returned', 'papers_queued', 'papers_failed', 'papers_unavailable'):
+            self.cloud.check_papers.side_effect = control.Guard(code)
+            for stage in ('checking', 'retiring'):
+                with self.assertRaisesRegex(control.Guard, code):
+                    self.run_task(retirement=stage, active=stage == 'checking')
+        self.directory.disable.assert_not_called()
+        self.disks.withdraw.assert_not_called()
+        self.identity.suspend.assert_not_called()
+        for operation in self.post.call_args_list:
+            self.assertEqual(operation.args, ('exchange',))
+            self.assertEqual(operation.kwargs.get('action'), 'read')
 
     def test_busy_stops_before_disable(self):
         self.identity.idle.side_effect = control.Guard('running')

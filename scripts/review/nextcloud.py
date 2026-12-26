@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE))
 from local.cloud_instance import test_cloud
 from local.browser_env import browser_environment
 from local.paper_flow import verify
+from local.paper_graduation import verify_graduation
 
 
 def main():
@@ -35,6 +36,7 @@ def main():
             with browser_environment(env, app.web) as browser_env:
                 subprocess.run(['node', HERE / 'local/papers.cjs', args.screenshots.resolve()],
                                cwd=app.root, env=browser_env, timeout=180, check=True, input=json.dumps(fixture), text=True)
+        verify_graduation(app)
 
 
 if __name__ == '__main__':

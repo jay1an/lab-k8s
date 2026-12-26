@@ -230,8 +230,8 @@ trait ExportsPapers
 
     private function cleanupExports(): void
     {
-        $dir = $this->root() . '/exports';
-        $files = $this->root() . '/export-files';
+        $dir = $this->archive->root() . '/exports';
+        $files = $this->archive->root() . '/export-files';
         foreach (glob($dir . '/*.json') ?: [] as $f) {
             $j = json_decode((string) @file_get_contents($f), true);
             if (is_array($j) && strtotime((string) ($j['createdAt'] ?? '')) < time() - 7 * 86400) {
@@ -274,7 +274,7 @@ trait ExportsPapers
             $meta = $this->dto($p, $prof);
             $snapshot = null;
             if ($verReq > 0 && $verReq !== (int) $p['version']) {
-                $snapshot = $this->root() . '/versions/' . $p['id'] . '/v' . $verReq;
+                $snapshot = $this->archive->root() . '/versions/' . $p['id'] . '/v' . $verReq;
                 $meta = json_decode((string) @file_get_contents($snapshot . '/snapshot.json'), true);
                 if (!is_array($meta) || (int) ($meta['version'] ?? 0) !== $verReq) {
                     return $this->fail('not_found', '历史版本不可读', 404);
@@ -397,8 +397,8 @@ trait ExportsPapers
         }
         $this->cleanupExports();
         $id = bin2hex(random_bytes(16));
-        $dir = $this->root() . '/exports';
-        $files = $this->root() . '/export-files';
+        $dir = $this->archive->root() . '/exports';
+        $files = $this->archive->root() . '/export-files';
         @mkdir($dir, 0770, true);
         @mkdir($files, 0770, true);
         $type = (string) $this->request->getParam('type', 'ledger');
@@ -493,7 +493,7 @@ trait ExportsPapers
         if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
             return null;
         }
-        $j = json_decode((string) @file_get_contents($this->root() . '/exports/' . $id . '.json'), true);
+        $j = json_decode((string) @file_get_contents($this->archive->root() . '/exports/' . $id . '.json'), true);
         return is_array($j) ? $j : null;
     }
 
@@ -518,7 +518,7 @@ trait ExportsPapers
         }
         $j = $this->refreshExport($j);
         file_put_contents(
-            $this->root() . '/exports/' . $id . '.json',
+            $this->archive->root() . '/exports/' . $id . '.json',
             json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
         );
         return $this->ok($j);
@@ -547,7 +547,7 @@ trait ExportsPapers
         if (($j['state'] ?? '') !== 'done') {
             return $this->fail('not_ready', '导出尚未完成', 409);
         }
-        $file = $this->root() . '/export-files/' . $id . ((($j['type'] ?? '') === 'bundle') ? '.zip' : '.xlsx');
+        $file = $this->archive->root() . '/export-files/' . $id . ((($j['type'] ?? '') === 'bundle') ? '.zip' : '.xlsx');
         if (!is_file($file)) {
             return $this->fail('not_found', '导出文件已过期或不存在', 404);
         }

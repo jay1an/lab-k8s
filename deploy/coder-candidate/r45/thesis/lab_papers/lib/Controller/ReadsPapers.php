@@ -11,150 +11,6 @@ use OCP\AppFramework\Http\JSONResponse;
 /** Build the user-specific views and reconcile queue entries with NAS receipts. */
 trait ReadsPapers
 {
-    private function failure(array $p): array
-    {
-        $root = trim((string) $this->config->getAppValue('lab_papers', 'v2_failure_root', ''));
-        if ($root === '') {
-            $root = $this->root() . '/failures';
-        }
-        if ($root === '' || $root[0] !== '/' || is_link($root)) {
-            return ['status' => 'none'];
-        }
-        $file = $root . '/' . $p['id'] . '/v' . (int) $p['version'] . '.json';
-        if (is_link($file) || !is_file($file)) {
-            return ['status' => 'none'];
-        }
-        if (filesize($file) > 65536) {
-            return ['status' => 'invalid'];
-        }
-        $r = json_decode((string) file_get_contents($file), true);
-        $sha = (string) ($p['manifestSha256'] ?? '');
-        if ($sha === '') {
-            return ['status' => 'invalid'];
-        }
-        if (
-            !is_array($r)
-            || ($r['schema'] ?? null) !== 2
-            || ($r['paperId'] ?? null) !== $p['id']
-            || (int) ($r['version'] ?? 0) !== (int) $p['version']
-            || !is_string($r['manifestSha256'] ?? null)
-            || $r['manifestSha256'] !== $sha
-            || !in_array(strtolower((string) ($r['status'] ?? '')), ['failed', 'error'], true)
-        ) {
-            return ['status' => 'invalid'];
-        }
-        if (isset($r['number']) && ($p['number'] ?? null) !== null && $r['number'] !== $p['number']) {
-            return ['status' => 'invalid'];
-        }
-        $at = $r['at'] ?? $r['failedAt'] ?? null;
-        if (
-            !is_string($at)
-            || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/', $at)
-        ) {
-            return ['status' => 'invalid'];
-        }
-        try {
-            $dt = new \DateTimeImmutable($at);
-        } catch (\Throwable) {
-            return ['status' => 'invalid'];
-        }
-        return [
-            'status' => 'ok',
-            'reason' => (string) ($r['reason'] ?? $r['message'] ?? '归档失败'),
-            'at' => $at,
-            'code' => $r['code'] ?? 'archive_failed',
-        ];
-    }
-
-    // A queued paper becomes archived only when its version and manifest match a receipt.
-    private function effectiveState(array $p): string
-    {
-        $state = (string) ($p['state'] ?? 'draft');
-        if ($state === 'queued') {
-            if ($this->receipt($p)['status'] === 'ok') {
-                return 'archived';
-            }
-            if ($this->failure($p)['status'] === 'ok') {
-                return 'failed';
-            }
-        }
-        return $state;
-    }
-
-    private function receipt(array $p): array
-    {
-        $root = $this->receiptRoot();
-        if ($root === '' || $root[0] !== '/') {
-            return ['status' => 'none'];
-        }
-        $file = $root . '/' . $p['id'] . '/v' . (int) $p['version'] . '.json';
-        if (is_link($file) || !is_file($file)) {
-            return ['status' => 'none'];
-        }
-        if (filesize($file) > 65536) {
-            return ['status' => 'invalid'];
-        }
-        $r = json_decode((string) file_get_contents($file), true);
-        if (
-            !is_array($r)
-            || ($r['schema'] ?? null) !== 2
-            || ($r['status'] ?? null) !== 'archived'
-            || ($r['paperId'] ?? null) !== $p['id']
-            || (int) ($r['version'] ?? 0) !== (int) $p['version']
-            || ($r['number'] ?? null) !== ($p['number'] ?? null)
-            || !isset($r['manifestSha256'])
-            || !is_string($r['manifestSha256'])
-        ) {
-            return ['status' => 'invalid'];
-        }
-        $expected = (string) ($p['manifestSha256'] ?? '');
-        if ($expected === '') {
-            $mf = $this->queueRoot() . '/' . $p['id'] . '/v' . (int) $p['version'] . '/manifest.json';
-            if (is_file($mf)) {
-                $expected = hash_file('sha256', $mf);
-            }
-        }
-        if (
-            $expected === ''
-            || !hash_equals($expected, (string) $r['manifestSha256'])
-            || !is_string($r['archivedAt'] ?? null)
-            || !preg_match(
-                '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.[0-9]{1,6})?(Z|[+-]\d{2}:\d{2})$/',
-                $r['archivedAt']
-            )
-        ) {
-            return ['status' => 'invalid'];
-        }
-        try {
-            $dt = new \DateTimeImmutable($r['archivedAt']);
-        } catch (\Throwable) {
-            return ['status' => 'invalid'];
-        }
-        if ($dt->getOffset() !== 0) {
-            return ['status' => 'invalid'];
-        }
-        $fc = (int) ($p['manifestFileCount'] ?? -1);
-        $tb = (int) ($p['manifestTotalBytes'] ?? -1);
-        if ($fc < 0 || $tb < 0) {
-            $mf = $this->queueRoot() . '/' . $p['id'] . '/v' . (int) $p['version'] . '/manifest.json';
-            if (is_file($mf)) {
-                $m = json_decode((string) file_get_contents($mf), true);
-                if (is_array($m)) {
-                    $fc = count($m['files'] ?? []);
-                    $tb = array_sum(array_map(fn($f) => (int) ($f['size'] ?? 0), $m['files'] ?? []));
-                }
-            }
-        }
-        if (($r['fileCount'] ?? null) !== $fc || ($r['totalBytes'] ?? null) !== $tb) {
-            return ['status' => 'invalid'];
-        }
-        return [
-            'status' => 'ok',
-            'archivedAt' => $r['archivedAt'],
-            'manifestSha256' => $r['manifestSha256'],
-        ];
-    }
-
     private function publicationYear(array $p): ?int
     {
         if (($p['publicationStatus'] ?? '') !== 'published') {
@@ -173,16 +29,12 @@ trait ReadsPapers
 
     private function dto(array $p, array $prof): array
     {
-        $r = $this->receipt($p);
-        $fail = $this->failure($p);
-        $state = $this->effectiveState($p);
+        ['state' => $state, 'receipt' => $r, 'failure' => $fail] = $this->archive->resolve($p);
         $actions = [];
         $uid = (string) $this->uid();
         if (($p['owner']['uid'] ?? '') === $uid) {
             if (in_array($state, ['draft', 'returned'], true)) {
                 $actions[] = 'save';
-            }
-            if (in_array($state, ['draft', 'returned'], true)) {
                 $actions[] = 'submit';
             }
             if (in_array($state, ['returned', 'archived'], true)) {
@@ -192,19 +44,25 @@ trait ReadsPapers
                 $actions[] = 'withdraw';
             }
         }
-        if ($this->reviewAccess($p, $uid, $prof) && $state === 'review') {
-            $actions[] = 'return';
-            $actions[] = 'approve';
+        $reviewIssue = null;
+        if (in_array($state, ['review', 'failed'], true) && $this->reviewAccess($p, $uid, $prof)) {
+            if ($state === 'failed') {
+                if (($fail['code'] ?? '') !== 'invalid_manifest') {
+                    $actions[] = 'retry';
+                    $actions[] = 'approve';
+                }
+            } else {
+                if ($this->canReturnToOwner($p)) {
+                    $actions[] = 'return';
+                }
+                $reviewIssue = $this->approvalIssue($p, $prof);
+                if ($reviewIssue === null) {
+                    $actions[] = 'approve';
+                }
+            }
         }
-        if ($this->reviewAccess($p, $uid, $prof) && $state === 'failed') {
-            $actions[] = 'retry';
-            $actions[] = 'approve';
-        }
-        if (!empty($prof['admin'])) {
+        if (!empty($prof['admin']) && !in_array($state, ['queued', 'failed', 'archived'], true)) {
             $actions[] = 'reassign';
-        }
-        if ($state === 'draft' && ($p['owner']['uid'] ?? '') === $uid) {
-            $actions = ['save', 'submit'];
         }
         $out = [
             'id' => $p['id'],
@@ -234,14 +92,22 @@ trait ReadsPapers
             'actions' => array_values(array_unique($actions)),
             'backupStatus' => $p['backupStatus'] ?? 'unverified',
         ];
+        if ($reviewIssue !== null) {
+            $out['reviewIssue'] = $reviewIssue;
+        }
         if ($r['status'] === 'ok') {
             $out['archivedAt'] = $r['archivedAt'] ?? null;
         }
-        if ($r['status'] === 'invalid') {
+        if ($r['status'] === 'invalid' || $fail['status'] === 'invalid') {
             $out['receiptStatus'] = 'invalid';
         }
-        if ($fail['status'] === 'ok') {
-            $out['archiveFailure'] = ['reason' => $fail['reason'], 'at' => $fail['at']];
+        if ($state === 'failed' && $fail['status'] === 'ok') {
+            // A filesystem error can contain internal paths. Keep raw diagnostics on the receiver.
+            $reason = match ($fail['code']) {
+                'invalid_manifest' => '归档清单校验失败，请联系管理员核对送审记录。',
+                default => '归档服务未能接收这批材料，系统会自动重试。',
+            };
+            $out['archiveFailure'] = ['reason' => $reason, 'at' => $fail['at']];
         }
         return $out;
     }
@@ -393,7 +259,7 @@ trait ReadsPapers
             } elseif ($scope === 'review') {
                 if (
                     !$this->reviewAccess($p, (string) $this->uid(), $prof)
-                    || !in_array($this->effectiveState($p), ['review', 'failed'], true)
+                    || !in_array($this->archive->effectiveState($p), ['review', 'failed'], true)
                 ) {
                     continue;
                 }
