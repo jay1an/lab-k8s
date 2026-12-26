@@ -17,6 +17,8 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 学生权限、导师与毕业 | [管理和内部接口](internal/httpapi/student_services.go) · [开通与调整](internal/store/student_services.go) · [回执和停用](internal/store/student_jobs.go) · [保留原盘](internal/store/student_exchange.go) · [迁移](migrations/0039_student_services.sql) |
 | 管理员建号、重置密码 | [登记](internal/httpapi/members.go) · [重置](internal/httpapi/member_password.go) → [统一登录服务](internal/members/) · [首次关联](internal/store/registration_link.go) |
 | 新生首次开通 | [HTTP](internal/httpapi/enrollment.go) → [资格、档位和事务](internal/store/enrollment.go) → [存储任务](internal/store/storage_tasks.go) → [个人盘初始化](internal/store/home_init.go) |
+| 模板卡数和平台不一致 | [交互式模板](internal/model/workspace_templates.json) · [参数核对](internal/workspacecatalog/parameters.go) · [硬件和资源池](internal/httpapi/workspace_hardware.go) |
+| 目录缺环境或版本错误 | [数据库读取](internal/store/environment_catalog.go) · [固定目录映射](internal/httpapi/workspace_catalog_file.go) · [个人镜像入口](internal/httpapi/workspace_personal.go) |
 | 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |
 | 工作区列表、版本和临时显卡 | [Coder 本页构建](internal/coderaccess/workspace_list.go) → [归属校验及展示](internal/httpapi/workspace_page.go) → [本页绑定、临时额度](internal/store/workspace_bindings.go) |
 | 个人盘用量过期 | [上报与降级](internal/httpapi/disk_usage.go) · [按账号、卷保存最新值](internal/store/home_disk.go) |

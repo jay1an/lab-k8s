@@ -1,0 +1,20 @@
+[
+  {
+    "slug": "lab-cpu-small",
+    "pool": "cpu",
+    "gpu_type_id": "",
+    "model": "",
+    "short_model": "",
+    "max_cards": 0,
+    "legacy_cards": 0
+  },
+  {
+    "slug": "lab-gpu-t4",
+    "pool": "gpu-standard",
+    "gpu_type_id": "tesla-t4-16gb",
+    "model": "Tesla T4",
+    "short_model": "T4",
+    "max_cards": 2,
+    "legacy_cards": 1
+  }
+]

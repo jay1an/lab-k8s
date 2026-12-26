@@ -28,7 +28,7 @@ func TestR38AdminCreationOptionsPersistPublishRevoke(t *testing.T) {
 		"build_evidence": "target/build.json", "verification_evidence": "target/start.json",
 		"coder_template_id": tpl, "coder_template_version_id": tplv,
 		"creation_options": []map[string]any{{"pool": "gpu-standard", "template_slug": "lab-gpu-t4",
-			"gpu_type_ids": []string{"test-t4-16gb"}, "coder_environment_value": "gpu-t4-pytorch-r33"}}}
+			"gpu_type_ids": []string{"tesla-t4-16gb"}, "coder_environment_value": "gpu-t4-pytorch-r33"}}}
 	code, raw := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/gpu-dev/versions", adminTok, body)
 	if code != 201 {
 		t.Fatalf("version: %d %s", code, raw)
@@ -47,7 +47,7 @@ func TestR38AdminCreationOptionsPersistPublishRevoke(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("catalog: %d %s", code, raw)
 	}
-	for _, key := range []string{"creation_options", "lab-gpu-t4", "test-t4-16gb", "gpu-t4-pytorch-r33", "max_gpu_cards"} {
+	for _, key := range []string{"creation_options", "lab-gpu-t4", "tesla-t4-16gb", "gpu-t4-pytorch-r33", "max_gpu_cards"} {
 		if !strings.Contains(string(raw), key) {
 			t.Fatalf("missing %s in %s", key, raw)
 		}
@@ -84,7 +84,7 @@ func TestR38OfflinePublishRejectsUnregisteredAndFloating(t *testing.T) {
 		"build_evidence": "target/build.json", "verification_evidence": "target/start.json",
 		"coder_template_id": tpl, "coder_template_version_id": tplv,
 		"creation_options": []map[string]any{{"pool": "gpu-standard", "template_slug": "lab-gpu-t4",
-			"gpu_type_ids": []string{"test-t4-16gb"}, "coder_environment_value": "gpu-t4-pytorch-r33"}}}
+			"gpu_type_ids": []string{"tesla-t4-16gb"}, "coder_environment_value": "gpu-t4-pytorch-r33"}}}
 	code, raw := e.userDo(t, "POST", "/api/v2/lab/platform/admin/environments/gpu-e/versions", adminTok, base)
 	if code != 201 {
 		t.Fatalf("version: %d %s", code, raw)

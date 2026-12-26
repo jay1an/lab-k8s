@@ -35,10 +35,8 @@ func TestR55AdminHTTPCPUAndT4WorkspaceImagesEndToEnd(t *testing.T) {
 	e.coder.templates[verGPU] = coder.TemplateVersion{ID: verGPU, TemplateID: tplGPU}
 	e.coder.templateCatalog[tplCPU] = coder.Template{ID: tplCPU, Name: "lab-cpu-small", ActiveVersionID: verCPU}
 	e.coder.templateCatalog[tplGPU] = coder.Template{ID: tplGPU, Name: "lab-gpu-t4", ActiveVersionID: verGPU}
-	e.coder.richParams[verCPU] = []coder.RichParameter{{Name: "environment", Type: "string", DefaultValue: "cpu-dev-diagnostics-r26",
-		Options: []string{"cpu-dev-diagnostics-r26", "cpu-vscode-web-v4-145-2"}}}
-	e.coder.richParams[verGPU] = []coder.RichParameter{{Name: "environment", Type: "string", DefaultValue: "gpu-t4-pytorch-r33",
-		Options: []string{"gpu-t4-pytorch-r33"}}}
+	e.coder.richParams[verCPU] = imageParameters(false)
+	e.coder.richParams[verGPU] = imageParameters(true)
 	for _, env := range []struct{ id, name, series string }{
 		{idCPU, "CPU 通用", "cpu-dev"}, {idVS, "CPU · VS Code", "cpu-dev"}, {idGPU, "GPU · PyTorch", "cuda-dev"},
 	} {
@@ -76,7 +74,7 @@ func TestR55AdminHTTPCPUAndT4WorkspaceImagesEndToEnd(t *testing.T) {
 		}
 	}
 	code, raw, gpuVID := register(adminTok, idGPU, "gpu-r55", "lab.local/gpu-dev@sha256:"+gpuDigest, tplGPU, verGPU,
-		[]map[string]any{{"pool": "gpu-standard", "template_slug": "lab-gpu-t4", "gpu_type_ids": []string{"test-t4-16gb"}, "coder_environment_value": "gpu-t4-pytorch-r33", "max_gpu_cards": 2}})
+		[]map[string]any{{"pool": "gpu-standard", "template_slug": "lab-gpu-t4", "gpu_type_ids": []string{"tesla-t4-16gb"}, "coder_environment_value": "gpu-t4-pytorch-r33", "max_gpu_cards": 2}})
 	if code != http.StatusCreated {
 		t.Fatalf("GPU version: %d %s", code, raw)
 	}
@@ -98,7 +96,7 @@ func TestR55AdminHTTPCPUAndT4WorkspaceImagesEndToEnd(t *testing.T) {
 		if it.Pool == "cpu" && (len(it.GPUTypeIDs) != 0 || it.MaxGPUCards != 0) {
 			t.Fatalf("CPU item mixed GPU: %+v", it)
 		}
-		if it.Pool == "gpu-standard" && (len(it.GPUTypeIDs) != 1 || it.GPUTypeIDs[0] != "test-t4-16gb" || it.MaxGPUCards != 2) {
+		if it.Pool == "gpu-standard" && (len(it.GPUTypeIDs) != 1 || it.GPUTypeIDs[0] != "tesla-t4-16gb" || it.MaxGPUCards != 2) {
 			t.Fatalf("T4 model/card lost: %+v", it)
 		}
 	}
@@ -138,7 +136,7 @@ func TestR55AdminHTTPCPUAndT4WorkspaceImagesEndToEnd(t *testing.T) {
 		name string
 		opts []map[string]any
 	}{
-		{"cpu-gpu", []map[string]any{{"pool": "cpu", "template_slug": "lab-cpu-small", "gpu_type_ids": []string{"test-t4-16gb"}, "coder_environment_value": "cpu-dev-diagnostics-r26"}}},
+		{"cpu-gpu", []map[string]any{{"pool": "cpu", "template_slug": "lab-cpu-small", "gpu_type_ids": []string{"tesla-t4-16gb"}, "coder_environment_value": "cpu-dev-diagnostics-r26"}}},
 		{"cpu-cards", []map[string]any{{"pool": "cpu", "template_slug": "lab-cpu-small", "gpu_type_ids": []string{}, "coder_environment_value": "cpu-dev-diagnostics-r26", "max_gpu_cards": 1}}},
 		{"unknown-pool", []map[string]any{{"pool": "gpu-unknown", "template_slug": "lab-cpu-small", "gpu_type_ids": []string{}, "coder_environment_value": "cpu-dev-diagnostics-r26"}}},
 	}

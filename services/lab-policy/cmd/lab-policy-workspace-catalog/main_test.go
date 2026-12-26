@@ -63,10 +63,10 @@ func TestR53CatalogGeneratorHTTPReadbackAndFailureIsolation(t *testing.T) {
 	rel(t, pg, "cpu-a-"+suffix, "CPU 通用", "cpu-dev", tplCPU, verCPU, "lab.local/cpu-a@sha256:"+cpuA, "cpu-a", model.CreationOption{Pool: model.PoolCPU, TemplateSlug: "lab-cpu-small", GPUTypeIDs: []string{}, CoderEnvironmentValue: "cpu-a"})
 	rel(t, pg, "cpu-b-"+suffix, "CPU · VS Code", "cpu-dev", tplCPU, verCPU, "lab.local/cpu-b@sha256:"+cpuB, "cpu-b", model.CreationOption{Pool: model.PoolCPU, TemplateSlug: "lab-cpu-small", GPUTypeIDs: []string{}, CoderEnvironmentValue: "cpu-b"})
 	max := 2
-	rel(t, pg, "gpu-"+suffix, "GPU · PyTorch", "cuda-dev", tplGPU, verGPU, "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"test-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
+	rel(t, pg, "gpu-"+suffix, "GPU · PyTorch", "cuda-dev", tplGPU, verGPU, "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"tesla-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
 	// Two stale T4 versions remain published but do not match the active template version.
-	rel(t, pg, "gpu-"+suffix, "GPU · PyTorch", "cuda-dev", tplGPU, old1, "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"test-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
-	rel(t, pg, "gpu-"+suffix, "GPU · PyTorch", "cuda-dev", tplGPU, old2, "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"test-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
+	rel(t, pg, "gpu-"+suffix, "GPU · PyTorch", "cuda-dev", tplGPU, old1, "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"tesla-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
+	rel(t, pg, "gpu-"+suffix, "GPU · PyTorch", "cuda-dev", tplGPU, old2, "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"tesla-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
 	// A broken template must not block the healthy CPU/GPU templates.
 	rel(t, pg, "bad-"+suffix, "Broken", "cpu-dev", tplBad, verBad, "lab.local/bad@sha256:"+strings.Repeat("d", 64), "bad", model.CreationOption{Pool: model.PoolCPU, TemplateSlug: "lab-bad", GPUTypeIDs: []string{}, CoderEnvironmentValue: "bad"})
 	jsonVars := func(m any) string { b, _ := json.Marshal(m); return string(b) }
@@ -91,11 +91,22 @@ func TestR53CatalogGeneratorHTTPReadbackAndFailureIsolation(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(out)
 		case strings.HasSuffix(r.URL.Path, "/rich-parameters"):
 			ver := strings.Split(r.URL.Path, "/")[4]
-			if ver == verGPU.String() {
-				_ = json.NewEncoder(w).Encode([]map[string]any{{"name": "environment", "display_name": "环境", "type": "string", "default_value": "gpu-t4", "options": []map[string]string{{"name": "gpu-t4", "value": "gpu-t4"}}}})
-				return
+			parameter := func(name string, options ...string) map[string]any {
+				values := make([]map[string]string, 0, len(options))
+				for _, value := range options {
+					values = append(values, map[string]string{"name": value, "value": value})
+				}
+				return map[string]any{"name": name, "type": "string", "options": values}
 			}
-			_ = json.NewEncoder(w).Encode([]map[string]any{{"name": "environment", "display_name": "环境", "type": "string", "default_value": "cpu-a", "options": []map[string]string{{"name": "cpu-a", "value": "cpu-a"}, {"name": "cpu-b", "value": "cpu-b"}}}})
+			params := []map[string]any{parameter("cpu"), parameter("memory"), parameter("host", "auto")}
+			if ver == verGPU.String() {
+				params = append(params, parameter("gpu_count", "0", "1", "2"), parameter("gpu_type_id", "tesla-t4-16gb"), parameter("environment", "gpu-t4"))
+				params[len(params)-1]["default_value"] = "gpu-t4"
+			} else {
+				params = append(params, parameter("gpu_count", "0"), parameter("environment", "cpu-a", "cpu-b"))
+				params[len(params)-1]["default_value"] = "cpu-a"
+			}
+			_ = json.NewEncoder(w).Encode(params)
 		case strings.HasSuffix(r.URL.Path, "/variables"):
 			ver := strings.Split(r.URL.Path, "/")[4]
 			if ver == verGPU.String() {
@@ -161,7 +172,7 @@ func TestR53CatalogGeneratorHTTPReadbackAndFailureIsolation(t *testing.T) {
 	if _, err := pg.Pool().Exec(context.Background(), `TRUNCATE environments CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	rel(t, pg, "gpu-only-old-"+suffix, "GPU old", "cuda-dev", tplGPU, uuid.New(), "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"test-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
+	rel(t, pg, "gpu-only-old-"+suffix, "GPU old", "cuda-dev", tplGPU, uuid.New(), "lab.local/gpu@sha256:"+gpuD, "gpu-t4", model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"tesla-t4-16gb"}, CoderEnvironmentValue: "gpu-t4", MaxGPUCards: &max})
 	if err := run(); err == nil {
 		t.Fatal("stale-only refresh replaced catalog")
 	}

@@ -43,6 +43,21 @@ func seedImageVersion(t *testing.T, e *env, envID, name, series string, tplID, t
 	return imageFixture{envVersion: *pub, envID: envID, tplID: tplID, tplVersion: tplVersion, digest: digest}
 }
 
+func imageParameters(gpu bool) []coder.RichParameter {
+	base := []coder.RichParameter{
+		{Name: "cpu", Type: "string"}, {Name: "memory", Type: "string"},
+		{Name: "host", Type: "string", Options: []string{"auto", "lab-test-01"}},
+		{Name: "gpu_count", Type: "string", Options: []string{"0"}},
+	}
+	if gpu {
+		base[3].Options = []string{"0", "1", "2"}
+		return append(base,
+			coder.RichParameter{Name: "gpu_type_id", Type: "string", Options: []string{"tesla-t4-16gb"}},
+			coder.RichParameter{Name: "environment", Type: "string", DefaultValue: "gpu-t4-pytorch-r33", Options: []string{"gpu-t4-pytorch-r33"}})
+	}
+	return append(base, coder.RichParameter{Name: "environment", Type: "string", DefaultValue: "cpu-dev-diagnostics-r26", Options: []string{"cpu-dev-diagnostics-r26", "cpu-vscode-web-v4-145-2"}})
+}
+
 func imageEnv(t *testing.T) (*env, imageFixture, imageFixture, imageFixture, uuid.UUID, uuid.UUID) {
 	t.Helper()
 	e := newEnv(t)
@@ -51,12 +66,10 @@ func imageEnv(t *testing.T) (*env, imageFixture, imageFixture, imageFixture, uui
 	gpuDigest := strings.Repeat("b", 64)
 	e.coder.templateCatalog[tplCPU] = coder.Template{ID: tplCPU, Name: "lab-cpu-small", ActiveVersionID: verCPU}
 	e.coder.templates[verCPU] = coder.TemplateVersion{ID: verCPU, TemplateID: tplCPU}
-	e.coder.richParams[verCPU] = []coder.RichParameter{{Name: "environment", Type: "string", DefaultValue: "cpu-dev-diagnostics-r26",
-		Options: []string{"cpu-dev-diagnostics-r26", "cpu-vscode-web-v4-145-2"}}}
+	e.coder.richParams[verCPU] = imageParameters(false)
 	e.coder.templateCatalog[tplGPU] = coder.Template{ID: tplGPU, Name: "lab-gpu-t4", ActiveVersionID: verGPU}
 	e.coder.templates[verGPU] = coder.TemplateVersion{ID: verGPU, TemplateID: tplGPU}
-	e.coder.richParams[verGPU] = []coder.RichParameter{{Name: "environment", Type: "string", DefaultValue: "gpu-t4-pytorch-r33",
-		Options: []string{"gpu-t4-pytorch-r33"}}}
+	e.coder.richParams[verGPU] = imageParameters(true)
 	suffix := uuid.NewString()[:6]
 	cpuID, vsID, gpuID := "cpu-"+suffix, "vscode-"+suffix, "gpu-"+suffix
 	cpu := seedImageVersion(t, e, cpuID, "CPU 通用", "cpu-dev", tplCPU, verCPU, cpuDigest,
@@ -65,11 +78,11 @@ func imageEnv(t *testing.T) (*env, imageFixture, imageFixture, imageFixture, uui
 		model.CreationOption{Pool: model.PoolCPU, TemplateSlug: "lab-cpu-small", GPUTypeIDs: []string{}, CoderEnvironmentValue: "cpu-vscode-web-v4-145-2"})
 	max := 2
 	gpu := seedImageVersion(t, e, gpuID, "GPU · PyTorch", "cuda-dev", tplGPU, verGPU, gpuDigest,
-		model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"test-t4-16gb"}, CoderEnvironmentValue: "gpu-t4-pytorch-r33", MaxGPUCards: &max})
+		model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"tesla-t4-16gb"}, CoderEnvironmentValue: "gpu-t4-pytorch-r33", MaxGPUCards: &max})
 	// A historical duplicate option must collapse to one item and keep the legal multi-card limit.
 	olderMax := 1
 	_ = seedImageVersion(t, e, gpuID, "GPU · PyTorch", "cuda-dev", tplGPU, verGPU, gpuDigest,
-		model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"test-t4-16gb"}, CoderEnvironmentValue: "gpu-t4-pytorch-r33", MaxGPUCards: &olderMax})
+		model.CreationOption{Pool: model.PoolGPUStandard, TemplateSlug: "lab-gpu-t4", GPUTypeIDs: []string{"tesla-t4-16gb"}, CoderEnvironmentValue: "gpu-t4-pytorch-r33", MaxGPUCards: &olderMax})
 	return e, cpu, vs, gpu, tplCPU, tplGPU
 }
 
@@ -147,7 +160,7 @@ func TestR53WorkspaceImagesAuthAndTrustedFallback(t *testing.T) {
 	if _, err := e.st.Pool().Exec(context.Background(), `UPDATE resource_pools SET open=true WHERE id='gpu-standard'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.st.Pool().Exec(context.Background(), `UPDATE environment_versions SET creation_options='[{"pool":"gpu-premium","template_slug":"lab-gpu-t4","gpu_type_ids":["test-t4-16gb"],"coder_environment_value":"gpu-t4-pytorch-r33","max_gpu_cards":2}]' WHERE environment_id=$1`, gpu.envID); err != nil {
+	if _, err := e.st.Pool().Exec(context.Background(), `UPDATE environment_versions SET creation_options='[{"pool":"gpu-premium","template_slug":"lab-gpu-t4","gpu_type_ids":["tesla-t4-16gb"],"coder_environment_value":"gpu-t4-pytorch-r33","max_gpu_cards":2}]' WHERE environment_id=$1`, gpu.envID); err != nil {
 		t.Fatal(err)
 	}
 	code, raw, out = readWorkspaceImages(t, e, member)
@@ -207,6 +220,13 @@ func TestR53WorkspaceImagesFileValidationJupyterDuplicateAndExpiry(t *testing.T)
 			t.Fatalf("GPU item: %s", raw)
 		}
 	}
+	// Unlike fallback, the pinned file identifies one exact record. Never
+	// substitute a different publication if that record exceeds the template.
+	e.coder.richParams[gpu.tplVersion][3].Options = []string{"0", "1"}
+	if code, raw, out := readWorkspaceImages(t, e, member); code != 200 || len(out.Items) != 1 || out.Items[0].Pool != "cpu" {
+		t.Fatalf("pinned two-card publication drift: %d %s", code, raw)
+	}
+	e.coder.richParams[gpu.tplVersion] = imageParameters(true)
 	// Expired catalog must not be served as trusted input.
 	write(map[string]any{"version": 1, "expires_at": e.now.Add(-time.Minute).Format(time.RFC3339), "templates": []any{}})
 	if code, raw, _ := readWorkspaceImages(t, e, member); code != http.StatusServiceUnavailable {
@@ -237,5 +257,57 @@ func TestR53WorkspaceImagesFallbackAllTemplatesUnavailable(t *testing.T) {
 	code, raw, _ := readWorkspaceImages(t, e, member)
 	if code != http.StatusServiceUnavailable {
 		t.Fatalf("all template reads timed out, expected 503; got %d %s", code, raw)
+	}
+}
+
+func TestWorkspaceHardwareDriftKeepsCPUAvailable(t *testing.T) {
+	e, _, _, gpu, _, template := imageEnv(t)
+	session := e.login(t, coder.User{ID: uuid.New(), Username: "hardware-reader", Status: "active"})
+	for label, change := range map[string]func([]coder.RichParameter) []coder.RichParameter{
+		"missing count": func(params []coder.RichParameter) []coder.RichParameter { return append(params[:3], params[4:]...) },
+		"wrong type": func(params []coder.RichParameter) []coder.RichParameter {
+			params[4].Options = []string{"another-type"}
+			return params
+		},
+		"missing automatic host": func(params []coder.RichParameter) []coder.RichParameter {
+			params[2].Options = []string{"test-only"}
+			return params
+		},
+		"gap in count": func(params []coder.RichParameter) []coder.RichParameter {
+			params[3].Options = []string{"0", "2"}
+			return params
+		},
+		"duplicate count parameter": func(params []coder.RichParameter) []coder.RichParameter { return append(params, params[3]) },
+	} {
+		t.Run(label, func(t *testing.T) {
+			e.coder.richParams[gpu.tplVersion] = change(imageParameters(true))
+			code, raw, out := readWorkspaceImages(t, e, session)
+			if code != 200 || len(out.Items) != 2 {
+				t.Fatalf("expected two CPU entries: %d %s", code, raw)
+			}
+			for _, item := range out.Items {
+				if item.Pool != "cpu" {
+					t.Fatalf("unverified GPU choice: %s", raw)
+				}
+			}
+		})
+	}
+	// A newer two-card mapping and an older single-card mapping coexist.
+	// Only the still supported single-card option may survive.
+	params := imageParameters(true)
+	params[3].Options = []string{"0", "1"}
+	e.coder.richParams[gpu.tplVersion] = params
+	code, raw, out := readWorkspaceImages(t, e, session)
+	if code != 200 || len(out.Items) != 3 {
+		t.Fatalf("supported option lost: %d %s", code, raw)
+	}
+	for _, item := range out.Items {
+		if item.Pool == "gpu-standard" && item.MaxGPUCards != 1 {
+			t.Fatalf("overstated hardware: %s", raw)
+		}
+	}
+	e.coder.templateCatalog[template] = coder.Template{ID: uuid.New(), Name: "lab-gpu-t4", ActiveVersionID: gpu.tplVersion}
+	if code, raw, out := readWorkspaceImages(t, e, session); code != 200 || len(out.Items) != 2 {
+		t.Fatalf("wrong template ID: %d %s", code, raw)
 	}
 }

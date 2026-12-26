@@ -22,6 +22,7 @@ import (
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
+	"lab.internal/lab-policy/internal/workspacecatalog"
 )
 
 type catalog struct {
@@ -102,7 +103,7 @@ func run() error {
 	// with an empty one.
 	type templateInfo struct {
 		tpl    coder.Template
-		params []coder.RichParameter
+		params workspacecatalog.Parameters
 		vars   map[string]string
 		failed bool
 	}
@@ -113,13 +114,15 @@ func run() error {
 		}
 		x := &templateInfo{}
 		cache[id] = x
-		x.tpl, _ = cc.Template(ctx, id)
-		if x.tpl.ID == uuid.Nil || x.tpl.Name == "" {
+		tpl, err := cc.Template(ctx, id)
+		x.tpl = tpl
+		if err != nil || x.tpl.ID != id || id == uuid.Nil || x.tpl.ActiveVersionID == uuid.Nil || x.tpl.Name == "" {
 			x.failed = true
 			return x
 		}
-		x.params, _ = cc.TemplateVersionRichParameters(ctx, x.tpl.ActiveVersionID)
-		if findEnvironment(x.params) == nil {
+		params, err := cc.TemplateVersionRichParameters(ctx, x.tpl.ActiveVersionID)
+		x.params = workspacecatalog.Inspect(params)
+		if err != nil || len(x.params["environment"].Options) == 0 {
 			x.failed = true
 			return x
 		}
@@ -152,8 +155,8 @@ func run() error {
 			if info.failed || info.tpl.ActiveVersionID == uuid.Nil || info.tpl.ActiveVersionID != *v.CoderTemplateVersionID || info.tpl.Name == "" {
 				continue
 			}
-			param := findEnvironment(info.params)
-			if param == nil || len(param.Options) == 0 {
+			param := info.params["environment"]
+			if len(param.Options) == 0 {
 				continue
 			}
 			var imageCatalog map[string]string
@@ -176,7 +179,7 @@ func run() error {
 				}
 			}
 			for _, opt := range options {
-				if !contains(param.Options, opt.CoderEnvironmentValue) {
+				if !info.params.Allows(info.tpl.Name, opt) {
 					continue
 				}
 				img := imageCatalog[opt.CoderEnvironmentValue]
@@ -184,7 +187,7 @@ func run() error {
 					continue
 				}
 				t := findTemplate(&file, info.tpl.Name, *v.CoderTemplateID, *v.CoderTemplateVersionID)
-				max := normalizeMax(opt)
+				max := opt.CardLimit()
 				e := catalogEnvironment{Environment: opt.CoderEnvironmentValue, Label: strings.TrimSpace(env.Name), Default: opt.CoderEnvironmentValue == defaultEnv, Jupyter: envJupyter[opt.CoderEnvironmentValue], ImageDigest: "sha256:" + digest, EnvironmentVersionID: v.VersionID.String(), Pool: string(opt.Pool), GPUTypeIDs: append([]string(nil), opt.GPUTypeIDs...), MaxGPUCards: &max}
 				if e.GPUTypeIDs == nil {
 					e.GPUTypeIDs = []string{}
@@ -252,22 +255,6 @@ func digestOf(ref string) string {
 	}
 	return d[7:]
 }
-func findEnvironment(ps []coder.RichParameter) *coder.RichParameter {
-	for i := range ps {
-		if ps[i].Name == "environment" {
-			return &ps[i]
-		}
-	}
-	return nil
-}
-func contains(xs []string, v string) bool {
-	for _, x := range xs {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
 func findTemplate(f *catalog, slug string, id, version uuid.UUID) *catalogTemplate {
 	for i := range f.Templates {
 		if f.Templates[i].TemplateSlug == slug {
@@ -277,19 +264,6 @@ func findTemplate(f *catalog, slug string, id, version uuid.UUID) *catalogTempla
 	f.Templates = append(f.Templates, catalogTemplate{TemplateSlug: slug, TemplateID: id.String(), TemplateVersionID: version.String()})
 	return &f.Templates[len(f.Templates)-1]
 }
-func normalizeMax(o model.CreationOption) int {
-	if o.Pool == model.PoolCPU {
-		return 0
-	}
-	if o.MaxGPUCards != nil {
-		return *o.MaxGPUCards
-	}
-	if o.Pool == model.PoolGPUStandard && o.TemplateSlug == "lab-gpu-t4" {
-		return 1
-	}
-	return 0
-}
-
 func hasCatalogEnvironments(file catalog) bool {
 	for _, t := range file.Templates {
 		if len(t.Environments) > 0 {
