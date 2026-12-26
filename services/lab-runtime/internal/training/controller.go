@@ -348,7 +348,8 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 
 func allowedFailure(msg string) bool {
 	switch msg {
-	case "bad_path", "unsafe_file", "project_changed", "project_too_large", "script_missing", "requirements_missing", "bad_requirements",
+	case "bad_path", "unsafe_file", "project_changed", "project_too_large", "script_missing",
+		"script_empty", "script_syntax", "script_check_failed", "requirements_missing", "bad_requirements",
 		"incompatible_base", "dependency_failed", "directory_missing", "storage_full", "output_exists", "storage_error":
 		return true
 	}

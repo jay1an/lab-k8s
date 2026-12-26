@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import tempfile
@@ -222,6 +224,63 @@ class RunTest(unittest.TestCase):
                 self.prepare()
             self.assertFalse((self.home/'LabRuns').exists())
             entry.unlink()
+
+    def test_entry_validation_is_isolated_before_writing(self):
+        ran = self.home / 'must-not-execute'
+        module = f'from pathlib import Path\nPath({str(ran)!r}).touch()'
+        (self.project / 'ast.py').write_text(module)
+        entry = self.project / 'train.py'
+        for data, reason in [(b'', 'script_empty'), (b'# notes only', 'script_empty'),
+                             (b'pass\nif : # private-content', 'script_syntax'),
+                             (b'return 1', 'script_syntax'), (b'print(123)\x00', 'script_syntax')]:
+            with self.subTest(reason=reason):
+                entry.write_bytes(data)
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(runner.Reject, reason):
+                        self.prepare()
+                self.assertNotIn('private-content', output.getvalue())
+                if b'private-content' in data:
+                    self.assertIn('第 2 行', output.getvalue())
+                self.assertFalse(self.output.exists())
+        entry.write_text(module)
+        self.prepare()
+        self.assertFalse(ran.exists())
+
+    def test_preparation_binds_the_checked_entry_to_the_copy(self):
+        fd = os.open(self.project, runner.D_FLAGS)
+        self.addCleanup(os.close, fd)
+        expected = runner.check_script(fd, 'train.py')
+        (self.project / 'train.py').write_text('raise SystemExit(10)')
+        with self.assertRaisesRegex(runner.Reject, 'project_changed'):
+            runner.check_script(fd, 'train.py', expected=expected)
+
+    def test_dependency_policy_preserves_the_image_and_rejects_overrides(self):
+        fd = os.open(self.project, runner.D_FLAGS)
+        self.addCleanup(os.close, fd)
+        req = self.project / 'requirements.txt'
+        with mock.patch.object(runner.importlib.metadata, 'version', return_value='2.7.1+cu128'):
+            req.write_text('\ufefftorch == 2.7.1\nnumpy >= 2, <3\ntest-wheel~=2.8.0\n')
+            self.assertEqual(runner.packages(fd), ['test-wheel~=2.8.0'])
+            req.write_text('pillow==2.7.1\nPillow>=3')
+            self.assertEqual(runner.packages(fd), ['Pillow==2.7.1,>=3'])
+            for name in ['Torch', 'NVIDIA_cublas-cu12', 'nvidia.cudnn', 'nvidia--driver']:
+                req.write_text(f'{name}==9.0')
+                with self.assertRaisesRegex(runner.Reject, 'incompatible_base'):
+                    runner.packages(fd)
+            for text in [b'pillow\n' * 81, b'x; python_version > "3"', b'.\\private',
+                         b'-f https://fake', b'\xff', b'torch @ http://fake']:
+                req.write_bytes(text)
+                with self.assertRaisesRegex(runner.Reject, 'bad_requirements'):
+                    runner.packages(fd)
+        req.write_text('some-test-wheel')
+        hidden = mock.Mock(metadata={'Name': 'Torch'})
+        with mock.patch.object(runner, 'packages', return_value=['some-test-wheel']), \
+                mock.patch.object(runner.subprocess, 'run') as pip, \
+                mock.patch.object(runner.importlib.metadata, 'distributions', return_value=[hidden]):
+            with self.assertRaisesRegex(runner.Reject, 'incompatible_base'):
+                runner.install(fd, fd, runner.Tree())
+            self.assertIn('--only-binary=:all:', pip.call_args[0][0])
+        self.assertFalse((self.project / 'packages').exists())
 
     def test_namespace(self):
         (self.home/'LabRuns').symlink_to(self.project)

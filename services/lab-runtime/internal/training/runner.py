@@ -24,7 +24,9 @@ F_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 EXCLUDED = {'__pycache__', 'node_modules', 'venv', 'env', 'LabRuns'}
 PRIVATE = re.compile(r'(^id_(rsa|ed25519|ecdsa|dsa)$|[.](pem|p12|pfx|key|kubeconfig)$|^(credentials|secrets?|kubeconfig)([.].*)?$)', re.I)
-PACKAGE = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}(?:==[A-Za-z0-9][A-Za-z0-9.+!_-]{0,80})?')
+# Only index package names and version specifiers. Paths, flags, URLs,
+# environment markers and custom indexes do not belong to a training plan.
+PACKAGE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.!+,<>=~* -]{0,255}')
 INDEX = 'https://lab-python-index.lab-python-index.svc.cluster.local:8443/simple/'
 MAX_FILES = 50000
 
@@ -202,31 +204,60 @@ class Tree:
                 raise Reject('project_changed')
 
 
+def framework(name):
+    normalized = re.sub(r'[-_.]+', '-', name.lower())
+    return normalized in {'torch', 'torchvision', 'torchaudio', 'triton'} or normalized.startswith('nvidia-')
+
+
 def packages(project):
+    try:
+        from packaging.requirements import Requirement, InvalidRequirement
+    except ImportError:
+        # On the pinned training image the minimal /opt/py313 interpreter
+        # can have only pip's bundled PEP 508 parser installed.
+        from pip._vendor.packaging.requirements import Requirement, InvalidRequirement
     try:
         with child_file(project, 'requirements.txt') as f:
             regular(f.fileno())
             data = f.read(16385)
     except FileNotFoundError:
-        raise Reject('requirements_missing')
+        raise Reject('requirements_missing') from None
     if len(data) > 16384:
         raise Reject('bad_requirements')
-    wanted = []
-    for line in data.decode().splitlines():
-        line = line.split('#')[0].strip()
+    try:
+        lines = data.decode('utf-8-sig').splitlines()
+    except UnicodeDecodeError:
+        raise Reject('bad_requirements') from None
+    requested = {}
+    count = 0
+    for line_no, text in enumerate(lines, start=1):
+        line = text.split('#')[0].strip()
         if not line:
             continue
-        if not PACKAGE.fullmatch(line) or len(wanted) >= 80:
-            raise Reject('bad_requirements')
-        key, _, version = line.partition('==')
+        count += 1
         try:
-            if importlib.metadata.version(key) == version or not version:
+            if count > 80 or not PACKAGE.fullmatch(line):
+                raise InvalidRequirement()
+            requirement = Requirement(line)
+        except InvalidRequirement:
+            print(f'requirements.txt 第 {line_no} 行格式有误', flush=True)
+            raise Reject('bad_requirements') from None
+        key = re.sub(r'[-_.]+', '-', requirement.name.lower())
+        if key in requested:
+            requirement.specifier &= requested[key][1].specifier
+        requested[key] = (line_no, requirement)
+    wanted = []
+    for line_no, requirement in requested.values():
+        try:
+            installed = importlib.metadata.version(requirement.name)
+            if not requirement.specifier or requirement.specifier.contains(installed, prereleases=True):
                 continue
         except importlib.metadata.PackageNotFoundError:
             pass
-        if key.lower() in ('torch','torchvision','torchaudio','triton') or key.lower().startswith('nvidia-'):
+        if framework(requirement.name):
+            print(f'requirements.txt 第 {line_no} 行与训练环境冲突', flush=True)
             raise Reject('incompatible_base')
-        wanted.append(line)
+        wanted.append(str(requirement))
     return wanted
 
 
@@ -243,6 +274,10 @@ def install(project, run, tree):
                 subprocess.run(cmd, cwd='/tmp', timeout=225, check=True)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 raise Reject('dependency_failed')
+            # A transitive dependency must not shadow the selected CUDA stack.
+            for dist in importlib.metadata.distributions(path=[tmp]):
+                if framework(dist.metadata.get('Name', '')):
+                    raise Reject('incompatible_base')
         with folder(run,'packages',True) as dest:
             src = os.open(tmp,D_FLAGS)
             try:
@@ -251,12 +286,52 @@ def install(project, run, tree):
                 os.close(src)
 
 
-def check_script(project, script):
+# Check syntax in the training interpreter without executing project code,
+# importing it or trusting its encoding modules. A malformed source cannot
+# exhaust the copier. Never forward compiler output, paths or source lines.
+CHECK_ENTRY = """
+import ast, hashlib, resource, sys
+resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
+source = sys.stdin.buffer.read()
+try:
+    tree = compile(source, '<entry>', 'exec', ast.PyCF_ONLY_AST, dont_inherit=True)
+    if not tree.body:
+        print('empty')
+    else:
+        compile(tree, '<entry>', 'exec', dont_inherit=True)
+        print(hashlib.sha256(source).hexdigest())
+except (SyntaxError, ValueError) as exc:
+    print('syntax', getattr(exc, 'lineno', 0) or 0)
+"""
+
+
+def check_script(project, script, *, expected=None):
     try:
         with child_file(project, script) as entry:
             regular(entry.fileno())
+            if expected is not None:
+                if hashlib.file_digest(entry, 'sha256').hexdigest() != expected:
+                    raise Reject('project_changed')
+                return
+            proc = subprocess.run(
+                [sys.executable, '-I', '-S', '-B', '-c', CHECK_ENTRY],
+                stdin=entry, cwd='/tmp', stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                check=True, timeout=12,
+            )
     except (FileNotFoundError, IsADirectoryError):
         raise Reject('script_missing') from None
+    except subprocess.SubprocessError:
+        raise Reject('script_check_failed') from None
+    result = proc.stdout.strip()
+    if result == b'empty':
+        raise Reject('script_empty')
+    if match := re.fullmatch(rb'syntax ([0-9]{1,10})', result):
+        if line := int(match[1]):
+            print(f'入口脚本第 {line} 行有语法错误', flush=True)
+        raise Reject('script_syntax')
+    if not re.fullmatch(rb'[0-9a-f]{64}', result):
+        raise Reject('script_check_failed')
+    return result.decode('ascii')
 
 
 def source_roots(stack, spec, root, exchange):
@@ -287,12 +362,13 @@ def prepare(spec, task, root='/source', exchange='/exchange'):
         slot = input_slot(spec)
         with folder(roots[spec.get('project_source', '')], spec['project']) as src:
             # Reject invalid projects before allocating any persistent space.
-            # The metadata pass never reads file bodies or executes user code.
-            check_script(src, spec['script'])
-            if spec.get('requirements'):
-                packages(src)
+            # The metadata walk never reads file bodies. Only after it passes
+            # do we check the entry and the optional dependency manifest.
             preview = Tree(slot, preflight_script=spec['script'])
             preview.project(src)
+            script_digest = check_script(src, spec['script'])
+            if spec.get('requirements'):
+                packages(src)
             space = os.fstatvfs(home)
             if preview.bytes > space.f_bavail * space.f_frsize:
                 raise Reject('storage_full')
@@ -301,7 +377,7 @@ def prepare(spec, task, root='/source', exchange='/exchange'):
             with folder(home, 'LabRuns') as parent, folder(parent, task, True) as run, folder(run, 'project', True) as dest:
                 tree = Tree(slot)
                 tree.project(src, dest)
-                check_script(dest, spec['script'])
+                check_script(dest, spec['script'], expected=script_digest)
                 if spec.get('requirements'):
                     install(dest,run,tree)
                 return tree.digest.hexdigest()
@@ -328,7 +404,7 @@ def training_command(spec, env):
     launcher = spec.get('launcher', 'python')
     if type(count) is not int or not 1 <= count <= 8:
         raise Reject('bad_launch')
-    args = [spec['script'], *spec['args']]
+    args = [spec['script'], *(spec.get('args') or [])]
     if launcher == 'python':
         return [sys.executable, '-u', '-B', *args]
     if launcher != 'torchrun' or count < 2:
