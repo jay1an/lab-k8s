@@ -96,7 +96,7 @@ func (e *Elector) Acquire(ctx context.Context) (bool, error) {
 	if !found {
 		lease := e.leaseObject(identity, now, "")
 		if _, err := e.Client.CreateObject(ctx, LeaseResource, e.Namespace, lease); err != nil {
-			if kube.IsAlreadyExists(err) {
+			if kube.IsConflict(err) {
 				// Someone else created it first; retry on the next interval.
 				return false, nil
 			}

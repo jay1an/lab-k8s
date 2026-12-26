@@ -92,3 +92,42 @@ func TestReleaseRequiresAcknowledgementOfLastObservationBatch(t *testing.T) {
 		})
 	}
 }
+
+// A 200 response alone never proves that a reservation has no workload.
+func TestPartialSuccessCannotReleaseAnUnseenWorkspace(t *testing.T) {
+	for _, body := range []string{
+		`{}`, `{"items":null}`, `{"items":[null]}`, `{"items":[{}]}`, `{"items":[{"metadata":{"name":"pod"}}]}`,
+		`{"metadata":{"continue":"next","resourceVersion":"90"},"items":[]}`,
+		`{"metadata":{"remainingItemCount":1},"items":[]}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			k := &fakeKube{applies: map[string]map[string]any{},
+				listBody: map[string]string{"/apis/batch/v1/cronjobs": body}}
+			p := &fakePolicy{state: state(false), neverCreatedRelease: true}
+			ctrl := newController(t, k, p)
+			for range 2 {
+				if _, err := ctrl.Reconcile(t.Context()); err == nil {
+					t.Error("incomplete response was reported as a successful scan")
+				}
+			}
+			if len(p.neverCreatedCalls) != 0 {
+				t.Fatal("released with incomplete list evidence")
+			}
+			prev, err := ctrl.loadState(t.Context())
+			if err != nil || prev.Observed[testWS].NeverCreated != 0 {
+				t.Fatal("incomplete scan counted as missing evidence")
+			}
+			k.mu.Lock()
+			k.listBody = nil
+			k.mu.Unlock()
+			for range 2 {
+				if _, err := ctrl.Reconcile(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(p.neverCreatedCalls) != 1 {
+				t.Fatal("expected one release from the subsequent complete inventories")
+			}
+		})
+	}
+}

@@ -127,7 +127,7 @@ func (r manualRun) ensure(ctx context.Context, client ManualClient, resource kub
 		return existing, err
 	}
 	created, err := client.CreateObject(ctx, resource, r.namespace, obj)
-	if kube.IsAlreadyExists(err) {
+	if kube.IsConflict(err) {
 		// A prior request may have succeeded after the caller timed out.
 		// Always inspect its actual identity on the next successful read.
 		existing, found, err = client.GetObject(ctx, resource, r.namespace, name)

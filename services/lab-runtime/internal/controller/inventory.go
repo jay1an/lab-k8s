@@ -32,6 +32,14 @@ type unattributedObject struct {
 func (c *Controller) listWorkloads(ctx context.Context, namespaces map[string]policy.User) (*workloadInventory, error) {
 	list := func(resource kube.Resource, label string) ([]map[string]any, error) {
 		objects, err := c.Client.ListObjects(ctx, resource, "", "")
+		// Without a namespace we cannot prove which reservation this
+		// item belongs to. Reject the inventory instead of dropping it.
+		for _, object := range objects {
+			if stringValue(nestedMap(object, "metadata")["namespace"]) == "" {
+				err = fmt.Errorf("missing workload namespace")
+				break
+			}
+		}
 		if err != nil {
 			c.mu.Lock()
 			c.stats.ListFailures++

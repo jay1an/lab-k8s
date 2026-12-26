@@ -259,7 +259,7 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 			if err == nil {
 				return nil
 			}
-			if attempt != 0 || !kube.IsAlreadyExists(err) {
+			if attempt != 0 || !kube.IsConflict(err) {
 				break
 			}
 			fresh, exists, err := c.Kube.GetObject(ctx, project.JobResource, ns, name)

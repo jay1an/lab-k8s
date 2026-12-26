@@ -1,9 +1,5 @@
-// Package kube is a deliberately small Kubernetes REST client.
-//
-// The worker build environment has no network access and no module cache, so
-// the runtime service is limited to the Go standard library. Only the hand-
-// full of verbs the controller and the admission webhook need are implemented:
-// server-side apply, get, list, JSON merge patch and delete.
+// Package kube implements the Kubernetes API operations used by Runtime.
+// It uses the standard library so the offline build needs no Kubernetes SDK.
 package kube
 
 import (
@@ -12,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -117,12 +114,17 @@ func (c *Client) do(ctx context.Context, method, path, contentType string, body 
 	return c.request(ctx, method, path, "application/json", contentType, body)
 }
 
-func (c *Client) request(ctx context.Context, method, path, accept, contentType string, body []byte) (int, []byte, error) {
-	timeout := c.Timeout
-	if timeout <= 0 {
-		timeout = 15 * time.Second
+const responseLimit = 8 << 20
+
+func (c *Client) timeout() time.Duration {
+	if c.Timeout > 0 {
+		return c.Timeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return 15 * time.Second
+}
+
+func (c *Client) request(ctx context.Context, method, path, accept, contentType string, body []byte) (int, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
 
 	u := *c.base
@@ -152,11 +154,23 @@ func (c *Client) request(ctx context.Context, method, path, accept, contentType 
 		return 0, nil, fmt.Errorf("%s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
 	if err != nil {
 		return resp.StatusCode, nil, fmt.Errorf("%s %s: read body: %w", method, path, err)
 	}
+	if len(data) > responseLimit {
+		return resp.StatusCode, nil, fmt.Errorf("%s %s: response exceeds %d bytes", method, path, responseLimit)
+	}
 	return resp.StatusCode, data, nil
+}
+
+type responseError struct {
+	method, path, message string
+	status                int
+}
+
+func (e *responseError) Error() string {
+	return fmt.Sprintf("%s %s: %d %s", e.method, e.path, e.status, e.message)
 }
 
 func statusError(method, path string, status int, body []byte) error {
@@ -173,13 +187,14 @@ func statusError(method, path string, status int, body []byte) error {
 			message = message[:400]
 		}
 	}
-	return fmt.Errorf("%s %s: %d %s", method, path, status, message)
+	return &responseError{method: method, path: path, message: message, status: status}
 }
 
-// IsAlreadyExists reports whether err is the API server's 409 response. It is
-// deliberately narrow: only a conflict is a benign creation race.
-func IsAlreadyExists(err error) bool {
-	return err != nil && strings.Contains(err.Error(), ": 409 ")
+// IsConflict recognizes HTTP 409 even when the caller wraps the error.
+// The caller decides whether to re-read after creation or retry an update.
+func IsConflict(err error) bool {
+	var response *responseError
+	return errors.As(err, &response) && response.status == http.StatusConflict
 }
 
 // ApplyObject creates or updates obj with server-side apply.
@@ -276,54 +291,6 @@ func (c *Client) GetObject(ctx context.Context, r Resource, namespace, name stri
 		return nil, false, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return out, true, nil
-}
-
-// ListObjects lists objects, optionally filtered by a label selector.
-func (c *Client) ListObjects(ctx context.Context, r Resource, namespace, labelSelector string) ([]map[string]any, error) {
-	path := pathFor(r, namespace, "")
-	if labelSelector != "" {
-		path += "?labelSelector=" + url.QueryEscape(labelSelector)
-	}
-	status, data, err := c.do(ctx, http.MethodGet, path, "", nil)
-	if err != nil {
-		return nil, err
-	}
-	if status < 200 || status >= 300 {
-		return nil, statusError("GET", path, status, data)
-	}
-	var list struct {
-		Items []map[string]any `json:"items"`
-	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", path, err)
-	}
-	return list.Items, nil
-}
-
-// ListObjectsPresent distinguishes a missing/null items response from a
-// successfully read empty array. Callers must not treat absence as empty.
-func (c *Client) ListObjectsPresent(ctx context.Context, r Resource, namespace, labelSelector string) ([]map[string]any, bool, error) {
-	path := pathFor(r, namespace, "")
-	if labelSelector != "" {
-		path += "?labelSelector=" + url.QueryEscape(labelSelector)
-	}
-	status, data, err := c.do(ctx, http.MethodGet, path, "", nil)
-	if err != nil {
-		return nil, false, err
-	}
-	if status < 200 || status >= 300 {
-		return nil, false, statusError("GET", path, status, data)
-	}
-	var list struct {
-		Items *[]map[string]any `json:"items"`
-	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, false, fmt.Errorf("decode %s: %w", path, err)
-	}
-	if list.Items == nil {
-		return nil, false, nil
-	}
-	return *list.Items, true, nil
 }
 
 // PatchObject applies a JSON merge patch.

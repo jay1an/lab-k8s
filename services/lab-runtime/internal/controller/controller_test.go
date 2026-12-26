@@ -31,6 +31,7 @@ type fakeKube struct {
 	pods        []map[string]any
 	objects     map[string][]map[string]any
 	failList    bool
+	listBody    map[string]string
 	failListFor map[string]bool
 	getObjects  map[string]map[string]any
 	applyHook   func(path string, body map[string]any)
@@ -42,7 +43,16 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		// An empty Kubernetes collection uses an explicit array.
+		list := func(rows []map[string]any) {
+			if rows == nil {
+				rows = []map[string]any{}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": rows})
+		}
 		switch {
+		case r.Method == http.MethodGet && f.listBody[r.URL.Path] != "":
+			_, _ = w.Write([]byte(f.listBody[r.URL.Path]))
 		case r.Method == http.MethodGet && f.getObjects[r.URL.Path] != nil:
 			_ = json.NewEncoder(w).Encode(f.getObjects[r.URL.Path])
 		case r.Method == http.MethodGet && (strings.Contains(r.URL.Path, "/snapshots/") || strings.Contains(r.URL.Path, "/backups/")):
@@ -79,14 +89,14 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 				_, _ = w.Write([]byte(`{"message":"apiserver unavailable"}`))
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": f.objects[r.URL.Path]})
+			list(f.objects[r.URL.Path])
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/pods":
 			if f.failList {
 				w.WriteHeader(http.StatusInternalServerError)
 				_, _ = w.Write([]byte(`{"message":"apiserver unavailable"}`))
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": f.pods})
+			list(f.pods)
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/persistentvolumeclaims/"):
 			if obj, ok := f.getObjects[r.URL.Path]; ok {
 				_ = json.NewEncoder(w).Encode(obj)
