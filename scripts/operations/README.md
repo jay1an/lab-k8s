@@ -31,7 +31,7 @@
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
 | --- | --- | --- |
-| 后端 | [backend.py](r71/backend.py) `verify r90` | 核对已识别的运行组合。再用 `labctl.py doctor` 对照目标版本。按[相邻状态](r71/versions.py)发布。已有学生记录时保留处理队列和支持这些记录的版本，见[回退范围](r79/README.md) |
+| 后端 | [backend.py](r71/backend.py) `verify` | 核对已识别的运行组合。再用 `labctl.py doctor` 对照目标版本。按[相邻状态](r71/versions.py)发布。已有学生记录时保留处理队列和支持这些记录的版本，见[回退范围](r79/README.md) |
 | 学生权限与毕业 | [consumer.py](r79/consumer.py) `verify` | 01 运维账号核对后台、安装包与运行记录。按[账号维护](r79/README.md)处理重试和升级 |
 | 统一建号 | [directory.py](r77/directory.py) `verify` | 检查登录域、专用客户端、组、门户登录和 Coder 首次建档设置。日常建号在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)办理 |
 | GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | 逐台核对两个采集器，再核对 Resources。仅在选卡功能停用且确认回退目标后使用 `check-restore` 和 `restore` |

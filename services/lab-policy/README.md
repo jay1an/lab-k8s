@@ -19,6 +19,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 用户不能启动某个环境 | [工作区镜像](internal/httpapi/workspace_images.go) · [参数](internal/params/spec.go) · [准入](internal/store/admission.go) |
 | 工作区已经停止，额度还没回来 | [工作区证据](internal/store/evidence.go) · [控制器操作](internal/store/runtime_ops.go) · [停止](internal/store/stop.go) |
 | 工作区与训练同时申请 | [用途和状态](internal/store/ops.go) · [总量校验](internal/store/gpu_requests.go) · [每种用途一条](migrations/0042_pending_request_use.sql) · [单次训练授权](internal/store/training_authorization.go) |
+| 管理员只批准部分卡数 | [审批事务](internal/store/approval.go) · [工作区及历史预算](internal/store/workspace_approval.go) · [训练权限与学生档位回归](internal/store/managed_approval_test.go) |
 | 学生档位与网盘权限 | [配置目录](internal/model/student_access.json) · [独立项目挂载](migrations/0041_project_views.sql) · [账号后台](../../scripts/operations/r79/README.md) |
 | GPU 任务选卡与记录 | [硬件契约](../../contracts/training-hardware.md) · [训练配置](internal/model/training_hardware.go) · [节点匹配](internal/store/training_nodes.go) · [计算额外卡数](internal/store/extra_cards.go) |
 | GPU 任务还在排队或未释放 | [请求](internal/httpapi/training.go) → [训练计划](internal/store/training.go) → [调度、复核和回报](internal/store/training_dispatch.go) |

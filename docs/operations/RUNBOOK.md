@@ -210,7 +210,7 @@ python3 -IB scripts/operations/platform-backup/check.py
 ## 发布前后
 
 - 先跑[对应的本地检查](../../scripts/review/README.md)，再看[发布动作和回退范围](../../scripts/operations/README.md)。核对运行状态、当前版本、本地试点回执、近期备份以及正在运行的工作区和任务。
-- 对照 `python3 -IB scripts/operations/labctl.py versions` 和[当前验收](../STATUS.md)。`python3 -IB scripts/operations/r71/backend.py verify r90` 核对实际组合、服务状态和申请表索引。账号开通故障先查[后台包及领取结果](../../scripts/operations/r79/README.md)，不要切到早期的 `gpu-paused` 状态。
+- 对照 `python3 -IB scripts/operations/labctl.py versions` 和[当前验收](../STATUS.md)。`python3 -IB scripts/operations/r71/backend.py verify` 核对实际组合、服务状态和申请表索引。加上 `versions` 里 `backend` 的值可以要求现场版本完全相同。账号开通故障先查[后台包及领取结果](../../scripts/operations/r79/README.md)，不要切到早期的 `gpu-paused` 状态。
 - 前端问题先用 `python3 -IB scripts/operations/r71/portal.py check-rollback` 验证上版资源。回退页面后，旧页面可能只展示同一学生同一池的一份申请。保留兼容的服务端和所有记录。
 - 服务端变更只走[相邻版本](../../scripts/operations/r71/versions.py)。先跑 `backend.py check <目标状态>` 进行预检。正式切换会再核对任务、账号队列和授权。已有并行申请时禁止切回只支持一份待审申请的服务端。不能为通过检查而取消申请、删除授权、重新建盘或回退数据库。
 - 变更后重复巡检和对应的 `verify`，核对关键入口及原有运行工作区。记录影响、证据、时间和仍未覆盖的场景。

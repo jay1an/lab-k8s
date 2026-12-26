@@ -32,6 +32,15 @@ def links(file):
             yield target
 
 
+def check_release(status, report, pins):
+    current = re.findall(r'\[本次验收\]\(([^()\s]+)\)', status.read_text())
+    if len(current) != 1 or (status.parent / current[0]).resolve() != report:
+        raise ValueError('README and STATUS must link to the same current acceptance report')
+    for label in (f"后端组合 `{pins['backend']}`", f"门户 `{pins['portal']['release']}`"):
+        if label not in status.read_text():
+            raise ValueError(f'Update STATUS for {label}')
+
+
 def main():
     # The top-level README selects the current report. Do not require old
     # deployment reports to track current binaries or moved historical files.
@@ -48,6 +57,7 @@ def main():
     print(f'PASS {len(guides)} current guides and {count} local references')
     pins = json.loads(subprocess.check_output(
         [sys.executable, '-IB', ROOT / 'scripts/operations/labctl.py', 'versions', '--json']))
+    check_release(ROOT / 'docs/STATUS.md', reports[0], pins)
     report = reports[0].read_text()
     for expected in (pins['portal']['release'], pins['catalog'], pins['policy']['digest'][:12],
                      pins['runtime']['digest'][:12], pins['personal_dav']['digest'][:12],
