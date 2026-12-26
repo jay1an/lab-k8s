@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { openPapers } = require('../../../../../../../scripts/review/local/browser/paper-login.cjs');
 
 // Contexts keep separate cookies, while sharing the single local Chromium process.
 // No fixture can follow an external portal link.
@@ -26,12 +27,7 @@ function fixtures(browser, base, passwords, shots) {
     const ctx = await openContext(mobile, colorScheme);
     const page = await ctx.newPage();
     page.setDefaultTimeout(15000);
-    await page.goto(base + '/login', { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.locator('input[name=user]').fill(user);
-    await page.locator('input[name=password]').fill(passwords[user]);
-    await page.locator('button[type=submit]').click();
-    await page.waitForFunction(() => !window.location.pathname.startsWith('/login'), null, { timeout: 30000 });
-    await page.goto(base + '/index.php/apps/lab_papers/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await openPapers(page, base, user, passwords[user]);
     await page.getByRole('heading', { name: '论文归档' }).waitFor();
     await settleList(page);
     if (user === 'advisor') {

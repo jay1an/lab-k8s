@@ -1,5 +1,6 @@
 // Screenshot and exercise the same local PHP app used by paper_flow.py.
 const assert = require('node:assert/strict')
+const { openPapers } = require('./browser/paper-login.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const { launchPreview, checkChinese } = require('./browser/launch.cjs')
@@ -99,13 +100,7 @@ async function visit(browser, width, colorScheme) {
   })
   page.setDefaultTimeout(18000)
   try {
-    await page.goto(fixture.base + '/login', { waitUntil: 'domcontentloaded' })
-    await page.locator('input[name=user]').fill('student')
-    await page.locator('input[name=password]').fill(fixture.password)
-    await page.locator('button[type=submit]').click()
-    await page.waitForURL(url => !url.pathname.endsWith('/login'), { waitUntil: 'domcontentloaded' })
-    const papers = fixture.base + '/index.php/apps/lab_papers/'
-    await page.goto(papers, { waitUntil: 'domcontentloaded' })
+    await openPapers(page, fixture.base, 'student', fixture.password)
     const heading = page.getByRole('heading', { name: '论文归档' })
     await heading.or(page.getByText('论文归档暂时无法加载', {exact:false})).first().waitFor()
     assert.ok(await heading.isVisible(), 'paper modules failed to load')
