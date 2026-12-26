@@ -8,6 +8,7 @@ use OC\Files\Storage\Wrapper\PermissionsMask;
 use OCA\Files_External\Lib\StorageConfig;
 use OCA\Files_External\Service\GlobalStoragesService;
 use OCA\LabExchangeDav\Scope\ScopeStore;
+use OCA\LabExchangeDav\Scope\ProjectCredential;
 use OCA\LabExchangeDav\Storage\PersonalDAV;
 use OCP\Constants;
 use OCP\Files\Config\IMountProvider;
@@ -18,9 +19,8 @@ use OCP\Server;
 use Psr\Log\LoggerInterface;
 
 /**
- * The existing single-user exchange grant is the sole source of credentials.
- * The opt-in is tied to its mount ID, so recreating a mount requires a fresh
- * decision. No persistent external mount or second password is created.
+ * Each owner has either a Home-only grant or an explicit opt-in tied to
+ * one external storage mount. Ambiguous or stale grants expose nothing.
  */
 final class PersonalProvider implements IMountProvider {
 	public const FOLDERS = ['projects' => '我的项目', 'runs' => '训练结果'];
@@ -41,11 +41,9 @@ final class PersonalProvider implements IMountProvider {
 			if ($grant === null) {
 				return [];
 			}
-			$grant->getAuthMechanism()->manipulateStorageConfig($grant, $user);
-			$grant->getBackend()->manipulateStorageConfig($grant, $user);
 			$mounts = [];
 			foreach (self::FOLDERS as $view => $name) {
-				$storage = new PersonalDAV(['lab_personal_view' => $view] + $grant->getBackendOptions());
+				$storage = new PersonalDAV(['lab_personal_view' => $view] + $grant);
 				$storage->setOwner($user->getUID());
 				$mask = Constants::PERMISSION_READ;
 				if ($view === 'projects') {
@@ -68,7 +66,7 @@ final class PersonalProvider implements IMountProvider {
 		}
 	}
 
-	private function grant(IUser $user): ?StorageConfig {
+	private function grant(IUser $user): ?array {
 		$uid = $user->getUID();
 		$owners = array_values(array_filter($this->scopes->all(),
 			static fn ($entry) => is_array($entry) && ($entry['owner'] ?? null) === $uid));
@@ -80,6 +78,14 @@ final class PersonalProvider implements IMountProvider {
 			return null;
 		}
 		$id = $this->config->getAppValue('lab_exchange_dav', 'views-' . $scope['storage_id'], '');
+		$secret = Server::get(ProjectCredential::class)->read($scope);
+		if ($secret !== null) {
+			if ($id !== '') {
+				return null;
+			}
+			return ['lab_exchange_owner' => $uid, 'user' => $uid, 'host' => $scope['host'],
+				'root' => $scope['root'], 'password' => $secret['password'], 'lab_project_ca' => $secret['ca'], 'secure' => true, 'verify' => true];
+		}
 		if (!preg_match('/^[1-9][0-9]*$/D', $id)) {
 			return null;
 		}
@@ -95,6 +101,8 @@ final class PersonalProvider implements IMountProvider {
 			return null;
 		}
 		// ExchangeDAV rechecks the actual username, host, TLS and root on use.
-		return $mount;
+		$mount->getAuthMechanism()->manipulateStorageConfig($mount, $user);
+		$mount->getBackend()->manipulateStorageConfig($mount, $user);
+		return $mount->getBackendOptions();
 	}
 }

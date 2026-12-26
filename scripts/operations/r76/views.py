@@ -18,63 +18,7 @@ CONFIG_PROPAGATION = 4
 
 # No file contents or directory listings. Test the two exact names only,
 # and never replace a student's existing local folder or incoming share.
-CONTROL = r'''
-require 'lib/base.php';
-\OC_App::loadApps();
-[$action,$uid,$id,$sid] = json_decode(stream_get_contents(STDIN),true);
-$user = \OCP\Server::get(\OCP\IUserManager::class)->get($uid);
-$config = \OCP\Server::get(\OCP\IConfig::class);
-$collection = \OCP\Server::get(\OCP\Files\Config\IMountProviderCollection::class);
-$provider = \OCA\LabExchangeDav\Mount\PersonalProvider::class;
-if (!in_array($provider, array_map('get_class', $collection->getProviders()), true)) exit(11);
-if (!$user || $user->getUID()!==$uid || !$user->isEnabled()) exit(12);
-$key = 'views-'.$sid;
-$app = 'lab_exchange_dav';
-$current = $config->getAppValue($app,$key,'');
-if ($current!=='' && $current!==$id) exit(13);
-if ($action==='off') {
-    $config->deleteAppValue($app,$key);
-    $collection->getMountCache()->registerMounts($user,[],[$provider]);
-    echo "off";
-    exit;
-}
-if ($current==='') {
-    $folder=\OCP\Server::get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
-    foreach ($provider::FOLDERS as $label) {
-        if ($folder->nodeExists($label)) exit(14);
-    }
-    if ($action==='enable') {
-        $config->setAppValue($app,$key,$id);
-        echo "enabled";
-    } else {
-        echo "off";
-    }
-    exit;
-}
-$mounts=$collection->getUserMountsForProviderClasses($user,[$provider]);
-if (count($mounts)!==2) exit(15);
-$expected = ['我的项目'=>7,'训练结果'=>1];
-$ids=[];
-foreach ($mounts as $mount) {
-    $name = basename($mount->getMountPoint());
-    $storage = $mount->getStorage();
-    if (!isset($expected[$name]) || $mount->getMountPoint()!=='/'.$uid.'/files/'.$name.'/' ||
-        $mount->getMountProvider()!==$provider || $mount->getOption('enable_sharing',true)!==false ||
-        !$storage || !$storage->file_exists('') || !$storage->is_dir('')) exit(16);
-    if ($storage->getPermissions('')!==$expected[$name] || $storage->isSharable('')) exit(17);
-    // The mount cache skips providers whose storage root has no ID yet.
-    // Register only the two roots, never walk an owner's project tree.
-    if ($action==='refresh' && $mount->getStorageRootId()<1) {
-        $storage->getScanner()->scanFile('');
-    }
-    if ($mount->getStorageRootId()<1) exit(19);
-    $ids[]=$storage->getId();
-    unset($expected[$name]);
-}
-if ($expected || count(array_unique($ids))!==2) exit(18);
-if ($action==='refresh') $collection->getMountCache()->registerMounts($user,$mounts,[$provider]);
-echo "active";
-'''
+CONTROL = Path(__file__).with_name('views.php').read_text().removeprefix('<?php')
 
 REASONS = {11: 'provider inactive', 12: 'user unavailable', 13: 'different mount ID',
            14: 'folder already in use, no changes', 15: 'grant or provider mismatch',

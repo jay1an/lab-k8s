@@ -14,7 +14,7 @@
     const project = purpose === 'project'
     const titles = { projects: '我的项目', exchange: '我的实验文件' }
     const drives = root.querySelectorAll('.pick-drives button')
-    let drive = root.dataset.drive === 'projects' && drives.length ? 'projects' : 'exchange'
+    let drive = root.dataset.drive === 'projects' ? 'projects' : 'exchange'
     let path = ''
     let count = 0
     let page

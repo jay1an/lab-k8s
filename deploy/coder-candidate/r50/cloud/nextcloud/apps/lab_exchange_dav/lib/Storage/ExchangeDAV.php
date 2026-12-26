@@ -28,6 +28,9 @@ class ExchangeDAV extends DAV {
 		if ($scope === null) {
 			throw new \Exception('exchange DAV scope is not allowed');
 		}
+		if (isset($parameters['lab_project_ca'])) {
+			$scope['project_ca'] = $parameters['lab_project_ca'];
+		}
 		$scope = $this->route($scope);
 		$this->scope = $scope;
 		$this->httpClientService = new ScopedClientService(
@@ -76,6 +79,9 @@ class ExchangeDAV extends DAV {
 		}
 		$exclude[] = $this->scope['dns'];
 		$this->client->addCurlSetting(CURLOPT_NOPROXY, implode(',', array_values(array_unique($exclude))));
+		if (isset($this->scope['project_ca'])) {
+			$this->client->addCurlSetting(CURLOPT_CAINFO_BLOB, $this->scope['project_ca']);
+		}
 		$resolve = ScopeStore::testResolve($this->scope);
 		if ($resolve !== null) {
 			$this->client->addCurlSetting(CURLOPT_RESOLVE, [$resolve]);

@@ -48,6 +48,11 @@ class ScopedClient implements IClient {
 		// explicitly so imported test/pilot CAs and hostname verification are
 		// both retained.
 		$options['verify'] = \OCP\Server::get(ICertificateManager::class)->getAbsoluteBundlePath();
+		// Home-only certificates are local to one owner and one service.
+		// Do not add a private CA to the Nextcloud-wide trust store.
+		if (isset($this->scope['project_ca'])) {
+			$options['curl'][CURLOPT_CAINFO_BLOB] = $this->scope['project_ca'];
+		}
 		$options['nextcloud']['allow_local_address'] = true;
 		$options['allow_redirects'] = false;
 		$proxy = $this->proxyOptions();

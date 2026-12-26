@@ -88,11 +88,11 @@ namespace {
     foreach ([fn() => $view('project','foreign'), fn() => $api->browse('bob','project','','',0)] as $read) {
         try { $read(); check(false); } catch (NotFoundException) {}
     }
-    check(!$api->hasProjects('alice') && !$api->hasProjects('bob'));
+    check(!$api->hasDrive('alice', 'projects') && !$api->hasDrive('bob', 'projects'));
     $root->home->add($projects = new Folder('我的项目', 'invalid'));
-    check(!$api->hasProjects('alice'));
+    check(!$api->hasDrive('alice', 'projects'));
     $projects->disk = 'projects';
-    check($api->hasProjects('alice'));
+    check($api->hasDrive('alice', 'projects'));
     $projects->add($sample = new Folder('回归 模型', 'projects'));
     $projects->add(new Folder('nested-share', 'other'));
     $sample->add(new File('train.py','projects'));

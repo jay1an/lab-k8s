@@ -119,13 +119,15 @@ class Instance:
 
 
 @contextmanager
-def test_cloud():
+def test_cloud(*, dav_resolve=None):
     if os.geteuid() == 0:
         raise RuntimeError('run test Cloud as an ordinary local user')
     with tempfile.TemporaryDirectory(prefix='lab-cloud-', dir=fixture_parent()) as private:
         print('Isolated Cloud under', Path(private).parent, flush=True)
         app = Instance(Path(private))
         app.setup()
+        if dav_resolve:
+            app.env["W4_EXCHANGE_TEST_RESOLVE"] = dav_resolve
         server = subprocess.Popen([*app.php, '-S', app.address], cwd=app.web, env=app.env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:

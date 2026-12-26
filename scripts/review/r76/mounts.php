@@ -97,4 +97,27 @@ $config->setAppValue($app, $key, (string)$replacement);
 expectView(count($views($owner)) === 2 && !$views($peer), 'explicit reactivation failed');
 $stores->removeStorage($replacement);
 expectView(!$views($owner) && !$scopes->all(), 'test cleanup failed');
+$credentials = Server::get(\OCA\LabExchangeDav\Scope\ProjectCredential::class);
+$entry = $scopes->add('student', $host, $root);
+$secret = bin2hex(random_bytes(32));
+$testKey = openssl_pkey_new(['private_key_bits' => 2048]);
+$csr = openssl_csr_new(['commonName' => 'isolated.test'], $testKey);
+openssl_x509_export(openssl_csr_sign($csr, null, $testKey, 1), $pem);
+$credentials->install($entry, $secret, $pem);
+$credentials->install($entry, $secret, $pem);
+expectView($credentials->read($entry)['password'] === $secret && !$stores->getAllGlobalStorages()
+    && count($views($owner)) === 2 && !$views($peer), 'project-only grant failed');
+$other = $scopes->normalize('peer', str_replace('/student', '/peer', $host), $root);
+$rejected = false;
+try {
+    $credentials->read($other);
+} catch (RuntimeException $e) {
+    $rejected = true;
+}
+expectView($rejected, 'copied scope could reuse Home credential');
+$config->setAppValue($app, $key, (string)$replacement);
+expectView(!$views($owner), 'accepted ambiguous grant');
+$scopes->revoke('student', $host, $root);
+expectView(!$views($owner) && !$scopes->all() && $credentials->read($entry) === null,
+    'project-only grant retained after revoke');
 fwrite(STDOUT, "verified\n");

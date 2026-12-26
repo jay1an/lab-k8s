@@ -80,10 +80,10 @@ final class ExperimentFolders {
         return $dir;
     }
 
-    public function hasProjects(string $uid): bool {
+    public function hasDrive(string $uid, string $drive): bool {
         try {
             $this->owner($uid);
-            $this->mount($uid, 'projects');
+            $this->mount($uid, $drive);
             return true;
         } catch (\Throwable) {
             return false;

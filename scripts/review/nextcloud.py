@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE))
 from local.cloud_instance import test_cloud
 from local.browser_env import browser_environment
 from local.paper_flow import verify
+from local.project_views import RESOLVE, verify_views
 from local.paper_graduation import verify_graduation
 
 
@@ -20,12 +21,13 @@ def main():
     parser.add_argument('--screenshots', type=Path)
     args = parser.parse_args()
     os.umask(0o077)
-    with test_cloud() as app:
+    with test_cloud(dav_resolve=RESOLVE) as app:
         result = subprocess.run([*app.php, HERE / 'r76/mounts.php'], cwd=app.web,
                                 env=app.env, check=True, stdout=subprocess.PIPE, text=True, timeout=40)
         if result.stdout.strip() != 'verified':
             raise RuntimeError('personal mount check did not finish')
         print('PASS isolated Nextcloud personal views, peer isolation, revocation and mount replacement', flush=True)
+        verify_views(app)
         verify(app)
         if args.screenshots:
             args.screenshots.mkdir(parents=True, exist_ok=True)

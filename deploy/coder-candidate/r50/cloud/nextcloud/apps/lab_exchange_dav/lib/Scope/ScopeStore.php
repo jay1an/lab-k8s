@@ -153,6 +153,7 @@ class ScopeStore {
 			throw new \InvalidArgumentException('exchange DAV scope does not match the pinned user/host/root');
 		}
 		if ($removed) {
+			\OCP\Server::get(ProjectCredential::class)->remove($entry);
 			$this->save($kept);
 			$this->config->deleteAppValue(self::APP, 'views-' . $entry['storage_id']);
 		}

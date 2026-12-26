@@ -32,10 +32,11 @@ final class PickerController extends Controller {
         // Older portal tabs only understand paths relative to /exchange.
         $uid = $this->session->getUser()?->getUID();
         $projects = $valid && $uid !== null && in_array($drive, ['projects', 'exchange'], true)
-            && $this->folders->hasProjects($uid);
+            && $this->folders->hasDrive($uid, 'projects');
+        $exchange = $projects && $this->folders->hasDrive($uid, 'exchange');
         $page = new TemplateResponse('portal_link', 'picker', [
-            'projects' => $projects,
-            'drive' => $projects ? $drive : 'exchange',
+            'switchable' => $projects && $exchange,
+            'drive' => $projects && (!$exchange || $drive === 'projects') ? 'projects' : 'exchange',
             'purpose' => $valid ? $purpose : '',
             'ticket' => $valid ? $ticket : '',
         ], 'user');
