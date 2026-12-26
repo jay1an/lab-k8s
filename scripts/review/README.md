@@ -159,7 +159,16 @@ python3 -IBu scripts/review/r59/portal.py --user admin --pages members useredit 
 
 ## 真机训练验收
 
-以下步骤会在正式集群消耗资源。先确认所需显卡空闲。日常回归用上面的本地命令即可。
+**复查已有结果**。在控制机使用[验收账号](live_gpu/accept.py)的保留回执。会登录服务、检查授权和读取结果文件，不审批、不新建任务。两种张数的记录相互独立。
+
+```bash
+python3 -IBu scripts/review/live_gpu/accept.py verify --cards 1
+python3 -IBu scripts/review/live_gpu/accept.py verify --cards 2
+```
+
+**安排新试点**。先确认所需显卡空闲以及有授权的验收时段。`check` 仅检查现网条件和页面。`start` 会通过浏览器申请，管理员接口批准，再启动真实训练。中断时用 `resume` 继续已有试点。保留 `target/live-gpu` 的回执。已有记录不要再次启动。日常改动先用隔离的[审批流程](local/browser/approvals.cjs)和[训练页面](r83/training.cjs)回归。
+
+以下是独立的历史硬件和环境验收，可能在正式集群消耗资源。核对版本与试点授权后再使用。
 
 - [实机双卡测试](r72/ddp_probe.py)读取已提交的学生示例和运行器，依次在两台节点创建与外部隔离的临时 Pod，先核对 Python 单次启动、双卡分批计算和合并梯度，再检查 DDP 两个进程、梯度同步、CPU 加载和退出释放。
 - [单账号试点](r68/accept.py)使用指定的 QA 账号、已开通的交换目录和活动 CPU 模板。`--exchange` 测单卡，`--ddp` 测双卡。依次执行 `prepare` 和 `run`，两次使用同一选项。该流程会创建临时网盘项目、申请并审批短期额度、实际提交训练、撤销授权，用临时 CPU 工作区读回结果并清理。

@@ -15,6 +15,7 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 | 备份和实验文件 | [Longhorn 日备分组](internal/controller/home_recurring.go) · [备份回报](internal/homebackup/) · [交换卷](internal/exchangevolume/) · [DAV 服务](internal/controller/exchange_dav.go) · [回收](internal/offboard/) |
 | 网盘查看个人项目和结果 | [固定发布清单](internal/davrelease/) · [准入与卷归属](internal/admission/dav_home.go) · [旧副本回收](internal/admission/dav_history.go) · [逐人维护](../../scripts/operations/r76/README.md) |
 | 工作区创建 | [请求分流](internal/admission/handler.go) → [身份和实例](internal/admission/binding.go) → [工作区审查](internal/admission/workspace_review.go) → [判定](internal/decision/) |
+| 扩容后回执没有更新 | [日备识别](internal/homebackup/daily.go) · [新旧容量混合用例](internal/homebackup/expansion_test.go) · [只读重放](../../scripts/review/live_daily.py) |
 | 独立项目目录 | [项目卷准入](internal/admission/dav_projects.go) · [固定清单](internal/davrelease/projects.json) · [开通顺序](../../docs/operations/OPERATOR.md) |
 | 单机双卡 | [允许的型号与训练镜像](internal/training/hardware.go) · [训练硬件契约](../../contracts/training-hardware.md) · [PyTorch DDP 样例](../../services/lab-runtime/internal/training/examples/train_ddp.py) |
 | 独立训练 | [任务控制器](internal/training/controller.go) → [校验](internal/training/validate.go) → [存储](internal/training/storage.go) → [Job](internal/training/job.go) → [容器内执行](internal/training/runner.py) |

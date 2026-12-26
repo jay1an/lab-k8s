@@ -31,7 +31,7 @@
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |
 | --- | --- | --- |
-| 后端 | [backend.py](r71/backend.py) `verify` | 核对已识别的运行组合。再用 `labctl.py doctor` 对照目标版本。按[相邻状态](r71/versions.py)发布。已有学生记录时保留处理队列和支持这些记录的版本，见[回退范围](r79/README.md) |
+| 后端 | [backend.py](r71/backend.py) `verify r90` | 核对已识别的运行组合。再用 `labctl.py doctor` 对照目标版本。按[相邻状态](r71/versions.py)发布。已有学生记录时保留处理队列和支持这些记录的版本，见[回退范围](r79/README.md) |
 | 学生权限与毕业 | [consumer.py](r79/consumer.py) `verify` | 01 运维账号核对后台、安装包与运行记录。按[账号维护](r79/README.md)处理重试和升级 |
 | 统一建号 | [directory.py](r77/directory.py) `verify` | 检查登录域、专用客户端、组、门户登录和 Coder 首次建档设置。日常建号在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)办理 |
 | GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | 逐台核对两个采集器，再核对 Resources。仅在选卡功能停用且确认回退目标后使用 `check-restore` 和 `restore` |
@@ -74,19 +74,7 @@
 
 ### 网盘扩展的版本顺序
 
-日常核对使用 `python3 -IB scripts/operations/r71/cloud_picker.py verify`。脚本通过验收账号查看新建页，按 Git 固定版本核对浏览器实际下载的文件，不创建论文。`inspect` 会校验相邻版本的摘要，只适用于目前所在的切换步骤。
-
-| 发布顺序 | `--step` | 改动 |
-| --- | --- | --- |
-| 1 | `picker` | 网盘项目选择器 |
-| 2 | `papers` | 论文表单对齐和送审文案 |
-| 3 | `paper-files` | 增加四个 PHP 文件，原控制器仍在工作 |
-| 4 | `paper-api` | 控制器开始使用以上文件，支持子目录改名和临时下载清理 |
-| 5 | `materials` | 开放分类与子目录选择、移动和改名 |
-| 6 | `advisees` | 本人学生名单和导师直达链接 |
-| 7 | `projects` | 项目、输入目录选择器同时支持“我的项目”和“我的实验文件” |
-
-出现问题时只回退受影响的步骤，按倒序逐步处理。先确认 `inspect`，使用相同步骤的 `restore`。回退后等 PHP 缓存重新校验，再用前一步的 `verify` 核对。若从 `paper-api` 退回 `paper-files`，保留四个依赖文件，让旧请求能正常结束。回到第 2 步前至少等 65 秒。切换代码不会回滚用户数据、导师绑定或 NAS 归档。
+日常先核对 `labctl.py dav` 和 `cloud_release.py verify`。当前三项应用必须一起验证，见[现网记录](../../docs/reports/COORDINATOR-R87-REVIEW.md)。先确认旧版本是否仍能解释已有的独立挂载和停用请求。已存在新配置时保留现版，修复原因后再验证。早期单文件升级工具 [cloud_picker.py](r71/cloud_picker.py) 只用于追溯旧发布。不要用它替换当前服务。
 
 ## 专项资料
 

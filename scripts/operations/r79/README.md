@@ -16,11 +16,13 @@ python3 -IB scripts/operations/r79/consumer.py verify
 
 - 学生登录前的选择跟随建号请求 ID。登录后再关联统一登录身份、Coder UUID 和个人盘。核对这三者，不能仅凭重名、显示名或手填网盘路径挂盘。
 - [登记和变更](../../../services/lab-policy/internal/store/student_services.go)把设置与版本写入 Policy。管理员可见的是所选权限和已核对的结果。旧表单、他人账号、管理员自己和已毕业账号的写入会被拒绝。
+- [管理员可选档位](../../../services/lab-policy/internal/model/student_access.json)包括常规单卡训练、按次训练、共用一张或两张，以及关闭独立训练。工作区额度、独立训练常规额度、单次审批分别验收，见[权限规则](../../../docs/reports/R81-GPU.md)。旧学生保持原配置。
 - [后台服务](worker.py)约每分钟检查一次。一个进程处理一名学生，单轮最多领取 12 次，长任务续租。运行记录在 `target/r79-operator/queue.json`，只存版本、时间、计数、状态和脱敏的代码位置。发布锁占用时延后处理。看到一次心跳不代表每个学生都已开通，请看具体成员的状态。
 - 只选项目目录时，[项目服务](student_projects.py)核对原个人盘和账号，挂载“我的项目”和“训练结果”。同时选择实验盘时复用一个服务。改变模式先撤旧授权、等连接结束，再安装新入口。不会迁移学生文件。详见 [R82 验收](../../../docs/reports/R82-STORAGE.md)。
 - [磁盘准备](student_disks.py)校验任务所有者、命名空间、卷标识和保留策略。[网盘入口](student_mounts.py)在同一实验盘上启停，只有选中项目目录时才接入个人盘。个人盘上的训练结果只读。撤回再开通复用原卷。首次日备结果另查 `doctor` 的“日备覆盖”。
 - [导师关系](student_cloud.py)从启用的老师中选择。后台用当前目录与网盘的真实身份核对，检测到关系被别处改过时暂停。既有手工账号不批量接管。R79 之前的三个实验盘仍走[原有流程](../r76/README.md)。
-- [毕业检查](../../../services/lab-policy/internal/store/student_jobs.go)依次核对额度、任务、实际工作区、计算负载和存储任务。确认空闲后才冻结新请求，停用统一登录、Coder、网盘，撤下挂载、导师关系和训练授权。后台没有删除个人盘、实验盘、学生文件或论文的路径。停用不等于释放磁盘容量。
+- 文件服务使用限本人的证书和挂载，`python3 -IB scripts/operations/labctl.py dav` 核对连接，`python3 -IB scripts/operations/r79/renew_dav.py --plan` 列出到期计划。续期与中断恢复见[证书维护](../../../docs/reports/R84-OPERATIONS.md)。
+- [毕业检查](../../../services/lab-policy/internal/store/student_jobs.go)依次核对额度、任务、实际工作区、计算负载和存储任务。同时[检查论文](../../../docs/reports/R80-PAPERS.md)，保留草稿和有效回执归档。待导师处理、退回待补交、等待接收或回执异常均先暂停。检查通过后才冻结新请求，停用统一登录、Coder、网盘，撤下挂载、导师关系和训练授权。后台没有删除个人盘、实验盘、学生文件或论文的路径。停用不等于释放磁盘容量。
 
 ### 复查已毕业的测试学生
 
@@ -55,6 +57,6 @@ python3 -IB scripts/operations/r79/consumer.py verify
 
 1. 在隔离环境执行[账号检查](../../review/README.md)和 `scripts/review/r79/lifecycle.py`。核对建号、首次关联、错误重试、运行中保护及停用。正式试点的验收回执必须保留。旧测试学生已经毕业，不再重复使用。
 2. 有变更授权后，用 `python3 -IB scripts/operations/r79/consumer.py prepare` 生成私有版本包。来源是固定提交、既有的包源公钥证书和已验证的网盘程序。校验失败时旧服务仍运行。`install` 先重复校验，只替换原运维用户计划表中的 `lab-student-services-v1` 一行。下一次实际运行后用 `verify` 复查。`disable` 只停止后续领取请求，不能作为撤权或毕业。
-3. R79 原始发布顺序为 `members-v2 → account-runtime → account-pilot → accounts`。受限阶段仅接受单名试点。提供服务前要核对权限队列、[模板登记](account_templates.py)和[兼容目录](../r71/catalog_release.py)。旧工作区保留原模板。更新模板需本人先保存并在合适时间重启。
+3. 当前后台升级前后用 `verify` 核对固定包、角色目录和实装版本。`restore` 会再次检查旧包与当前业务是否兼容。已有独立项目或按次训练等新配置时不要强退旧包。R79 原始发布顺序为 `members-v2 → account-runtime → account-pilot → accounts`。受限阶段仅接受单名试点。提供服务前要核对权限队列、[模板登记](account_templates.py)和[兼容目录](../r71/catalog_release.py)。旧工作区保留原模板。更新模板需本人先保存并在合适时间重启。
 4. 前端使用 `scripts/operations/r71/portal.py` 的 `build`、`check`、`release`、`verify`。若页面异常，先 `check-rollback`，确认需回退时再 `rollback` 到上一版静态资源。旧页面不提供新的管理动作。保留后台、数据库、原卷和处理队列。
 5. 已有学生记录时不要降级到不识别这些记录的后端，不要重放初始化或清除停用回执。模板回退只改变新建工作区的默认选择。保留含两代模板的镜像目录。涉及已授权学生时先确认回退对实验盘可见性的影响，再安排兼容修复。

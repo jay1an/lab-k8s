@@ -36,7 +36,7 @@
 2. 首次进入[门户](../../web/lab-portal/README.md)时，[Policy](../../services/lab-policy/internal/store/registration_link.go)核对登录身份与原登记，再将选定的学生档位、关联和建盘任务一起提交。已有配置优先。老师或暂不开通计算的学生没有建盘任务。登录故障、回退范围与运维依赖见[账号服务](../../scripts/operations/r77/README.md)。
 3. [Runtime](../../services/lab-runtime/README.md)核对命名空间、领取任务、初始化个人盘、上报回执。新盘进入已有 Longhorn 日备组。第一次日备回执与开发就绪是两个独立状态。
 4. 学生选择环境，门户把选择传给 Coder 的活动模板。官方 Coder 管理构建、代理连接、终端、SSH 和应用。Runtime 负责资源准入与状态回报，Policy 记录占用和释放。
-5. [权限服务](../../scripts/operations/r79/README.md)在 01 核对并执行管理员给新学生选择的训练、实验盘、网盘项目与导师权限。门户首次登录关联计算身份，网盘首次登录关联本人目录。毕业前复核空闲状态，停用后保留原盘和文件。
+5. [权限服务](../../scripts/operations/r79/README.md)在 01 核对并执行管理员给新学生选择的训练、实验盘、网盘项目与导师权限。门户首次登录关联计算身份，网盘首次登录关联本人目录。毕业前还会[检查论文状态](../reports/R80-PAPERS.md)，再复核工作区和训练已停止。停用后保留原盘、网盘文件和论文。
 6. 从新模板打开的工作区包含[环境与训练命令](../../deploy/workspace-images/student-env/)。基础镜像、每个工作区的 Python 环境、共享个人目录和 GPU 任务的运行环境分别维护。升级模板不会替已运行的工作区自动换环境。
 
 ### 从网盘选项目到取回结果
@@ -44,6 +44,8 @@
 [目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人的“我的项目”或“我的实验文件”返回选择。门户把前者转换成个人盘 `projects/` 下的相对路径，后者沿用交换盘来源。Policy 在提交和调度时核对账号、授权、卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)按所选张数创建单机 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`。任务详情可以直达网盘中的同一目录，日志保留在上级的 `console.log`。
 
 大数据目录以只读方式挂载，训练无需保留 CPU 工作区。代码副本与输入数据分开处理。独立任务和交互式 GPU 工作区共用容量。卡已分配但暂时没在计算时仍计占用。平台在任务终止且确认资源释放后归还额度。
+
+同一资源池可同时各有一份[工作区和训练申请](../reports/COORDINATOR-R90-REVIEW.md)。训练请求填总张数，工作区扩额填增加的张数。实际训练权限由 [Policy](../../services/lab-policy/internal/store/training_authorization.go) 校验。只有学生明确选中的单次授权才会在任务分派时被使用。
 
 选卡的约束、API 和扩容步骤见[训练硬件契约](../../contracts/training-hardware.md)。查双卡任务时先看同机可用量、CPU 和内存，再看 [Policy 调度](../../services/lab-policy/internal/store/training_nodes.go)、[Runtime 校验](../../services/lab-runtime/internal/training/hardware.go)及[启动器](../../services/lab-runtime/internal/training/runner.py)。训练环境取决于任务镜像，节点上的驱动只说明兼容范围。
 
@@ -53,18 +55,18 @@
 | --- | --- | --- |
 | 个人盘 `~` | 每人一卷，本人工作区共享，停止或删工作区后保留 | [个人盘任务](../../services/lab-runtime/internal/controller/home_task.go) |
 | 网盘“我的项目” | 个人盘 `~/projects`。可新建和更新，删除或移动请在工作区进行 | [目录范围](../../deploy/coder-candidate/r50/cloud/internal/exchange/home.go) · [上传](../../deploy/coder-candidate/r50/cloud/internal/exchange/home_upload.go) |
-| 网盘“训练结果” | 只读呈现任务项目副本，包括任务写在其中的结果 | [挂载](../../deploy/coder-candidate/r50/cloud/nextcloud/apps/lab_exchange_dav/lib/Mount/PersonalProvider.php) · [启用和撤回](../../scripts/operations/r76/README.md) |
+| 网盘“训练结果” | 只读呈现任务项目副本，包括任务写在其中的结果 | [挂载](../../deploy/coder-candidate/r50/cloud/nextcloud/apps/lab_exchange_dav/lib/Mount/PersonalProvider.php) · [学生权限和撤回](../../scripts/operations/r79/README.md) |
 | 网盘“我的实验文件”和 `/exchange` | 另一块个人卷的两个入口。修改、删除立即影响同一份内容 | [卷](../../services/lab-runtime/internal/exchangevolume/) · [网盘适配](../../services/lab-runtime/internal/controller/exchange_dav.go) |
 | 网盘 Documents | 个人 Nextcloud 文件，数据在 NAS。工作区默认不挂这个目录 | [Cloud 迁移记录](../reports/CONTROL-02-STAGE.md) |
 | datasets 与 models | 上传分块先暂存，后台在 NAS 发布，同名冲突不覆盖。计算端按授权只读 | [公共库与发布器](../../deploy/platform/nextcloud/library/) |
 | 论文 | 只在网盘提交。学生有草稿和附件，导师按绑定查看送审版本，通过后自动送入归档队列 | [论文应用](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md) · [接收与校验](../../deploy/platform/nextcloud/paper_archive/) |
 
-本地网盘账号、OIDC 标识、Coder UUID、Linux UID 是不同标识。不能按同名目录猜测用户归属。公共数据、交换文件和论文送审的授权互相独立。 新目录复用原有单人网盘授权，单独校验个人盘和网盘挂载编号。开通个人盘不会自动发放这两项入口。
+本地网盘账号、OIDC 标识、Coder UUID、Linux UID 是不同标识。不能按同名目录猜测用户归属。公共数据、交换文件和论文送审的授权互相独立。网盘项目目录可以独立开通，选择实验盘时共用同一人的文件服务。[目录授权](../reports/R82-STORAGE.md)核对本人、卷和挂载编号。
 
 ## 新同学要改一处功能时
 
 - 先写一条可观察的用户结果。例如学生刷新后仍能找回论文附件，或停止工作区后额度能回来。按[本地验证](../../scripts/review/README.md)选择组件。
-- 接口同时看发送方和接收方。[协议](../../contracts/)包含早期冻结版本，近期开通、独立训练等扩展还要对照实际路由和消费者测试。
+- 接口同时看发送方和接收方。从[当前七份协议的索引](../../contracts/portal-apis.json)查找路由。改动后按[接口验证](../../contracts/README.md)核对注册、类型和消费端。学生可选档位由[统一目录](../../services/lab-policy/internal/model/student_access.json)定义。
 - 交接代码时说明涉及的组件、数据格式、所需权限、验证范围、恢复方式以及哪些步骤只在隔离环境执行过。提交与上线分开记录。
 - 正式运维需要另一套准备。Git 不包含用户资料、凭据、恢复口令、离线镜像、历史发布目录或 `target/` 下的试点回执。缺少这些材料时先在原控制机核对保管位置，不能伪造回执、重复开通或重跑历史迁移。
 

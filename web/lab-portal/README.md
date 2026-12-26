@@ -26,6 +26,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 从申请或个人盘返回创建页 | [页面范围](src/App.tsx) → [临时表单](src/portal/WorkspaceDraft.tsx) · [待审批入口](src/components/WorkspaceApplication.tsx) · [本人申请](src/hooks/usePendingRequest.ts) |
 | 创建、连接、停止工作区 | [列表](src/pages/WorkspacesPage.tsx) · [单机余量和账号额度](src/lib/workspace_capacity.ts) · [Coder 客户端](src/api/coderWorkspaces.ts) |
 | 额度申请和资源 | [可用范围](src/lib/pool_access.ts) · [新申请](src/pages/NewRequestPage.tsx) · [资源页](src/pages/ResourcesPage.tsx) |
+| 分别申请工作区和训练 | [区分用途](src/lib/applications.ts) · [扩额上限](src/hooks/useExtraCapacity.ts) · [审批](src/pages/admin/AdminApprovalsPage.tsx) · [批准结果](src/pages/RequestDetailPage.tsx) · [训练授权](src/lib/trainingCapacity.ts) |
 | 训练项目、输入和提交 | [任务页](src/pages/TrainingPage.tsx) → [表单](src/components/TrainingForm.tsx) · [文件选择](src/components/TrainingFiles.tsx) → [任务接口](src/api/training.ts) |
 | 某次训练的进度和结果 | [进度](src/portal/TrainingProgress.tsx) · [结果](src/components/TrainingOutput.tsx) · [可选提醒](src/components/TaskAlerts.tsx) |
 | 个人盘与网盘 | [个人磁盘](src/pages/StoragePage.tsx) · [访问范围](src/portal/StorageAccess.tsx) · [网盘地址](src/lib/cloudDrive.ts) · [选择来源与回填](src/lib/trainingPicker.ts) · [实机验收](../../scripts/review/r76/browser.cjs) |
