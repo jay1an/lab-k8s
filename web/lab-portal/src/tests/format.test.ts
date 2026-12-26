@@ -20,6 +20,7 @@ describe('格式化', () => {
 
   it('租期使用中文单位', () => {
     expect(formatDuration(90)).toBe('1.5 分钟')
+    expect(formatDuration(125 * 60)).toBe('2 小时 5 分钟')
     expect(formatDuration(3600)).toBe('1 小时')
     expect(formatDuration(2 * 86400)).toBe('2 天')
   })

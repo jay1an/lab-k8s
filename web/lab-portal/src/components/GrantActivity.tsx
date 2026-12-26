@@ -1,5 +1,5 @@
 import { Cpu, Gpu } from 'lucide-react'
-import { grantTone } from './tables'
+import { grantTone } from './accessTone'
 import { Pill } from './ui'
 import { formatSpec } from '../api/client'
 import { grantGPUType, gpuRequestLabel } from '../api/gpu'

@@ -184,6 +184,12 @@ describe('single-node training', () => {
     expect(screen.getByRole('button', { name: '提交任务' })).toBeDisabled()
     expect(api.createRequest).not.toHaveBeenCalled()
   })
+  it('单次训练按总数申请，精确到分钟', async () => {
+    api.getMe.mockResolvedValue(account(0))
+    open(trainingRequest(125, 2))
+    expect(await screen.findByText('本次训练共 2 张 GPU · 2 小时 5 分钟')).toBeInTheDocument()
+    expect(screen.queryByText(/额外 2 张/)).toBeNull()
+  })
   it.each([0, 1])('requests one two-card run without stacking %i base cards', async base => {
     api.getMe.mockResolvedValue(account(base))
     open()

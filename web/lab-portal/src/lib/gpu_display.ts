@@ -1,32 +1,43 @@
-import type { AccessRequest, Grant } from "../api/types";
+import type { AccessRequest, Grant, ResourceSpec } from '../api/types'
 
-export interface TierView { tier: "standard" | "premium"; count: number; extra?: boolean; training?: boolean }
-type MaybeScope = { gpu_scope?: string | null };
-type GPUCounts = { gpu_standard?: number | null; gpu_premium?: number | null; gpu_type_id?: string | null };
+export interface TierView {
+  tier: 'standard' | 'premium'
+  count: number
+  extra: boolean
+  training: boolean
+}
 
-/** 等级申请/授权的唯一判定：服务端 gpu_scope=tier，或旧接口上 GPU 池且无型号的等级形状。 */
+// Older records can omit the scope. Infer a tier only from a positive card
+// count in the matching pool, with no model selected. Never invent a card.
+function tierView(
+  pool: AccessRequest['pool'],
+  scope: AccessRequest['gpu_scope'],
+  spec: ResourceSpec | undefined,
+): TierView | null {
+  if (!spec || (pool !== 'gpu-standard' && pool !== 'gpu-premium') || spec.gpu_type_id) return null
+  if (scope != null && scope !== 'tier' && scope !== 'tier_extra' && scope !== 'training') return null
+  const standard = pool === 'gpu-standard'
+  const count = standard ? spec.gpu_standard : spec.gpu_premium
+  const other = standard ? spec.gpu_premium : spec.gpu_standard
+  if (!Number.isSafeInteger(count) || count <= 0 || (other ?? 0) !== 0) return null
+  return {
+    tier: standard ? 'standard' : 'premium',
+    count,
+    extra: scope === 'tier_extra',
+    training: scope === 'training',
+  }
+}
+
 export function requestTierView(request: AccessRequest): TierView | null {
-  if (request.pool !== "gpu-standard" && request.pool !== "gpu-premium") return null;
-  const scope = (request as AccessRequest & MaybeScope).gpu_scope;
-  const spec = request.spec as typeof request.spec & GPUCounts;
-  const count = (spec.gpu_standard ?? 0) + (spec.gpu_premium ?? 0);
-  if (scope !== "tier" && scope !== "tier_extra" && scope !== "training" && (scope != null || spec.gpu_type_id || count <= 0)) return null;
-  return { tier: request.pool === "gpu-premium" ? "premium" : "standard", count: Math.max(1, count), extra: scope === "tier_extra", training: scope === "training" };
+  return tierView(request.pool, request.gpu_scope, request.spec)
 }
 
 export function grantTierView(grant: Grant): TierView | null {
-  if (grant.spec.pool !== "gpu-standard" && grant.spec.pool !== "gpu-premium") return null;
-  const scope = (grant.spec as typeof grant.spec & MaybeScope).gpu_scope;
-  const spec = grant.spec.max_spec as typeof grant.spec.max_spec & GPUCounts;
-  const count = (spec.gpu_standard ?? 0) + (spec.gpu_premium ?? 0);
-  if (scope !== "tier" && scope !== "tier_extra" && scope !== "training" && (scope != null || spec.gpu_type_id || count <= 0)) return null;
-  return { tier: grant.spec.pool === "gpu-premium" ? "premium" : "standard", count: Math.max(1, count), extra: scope === "tier_extra", training: scope === "training" };
+  return tierView(grant.spec?.pool, grant.spec?.gpu_scope, grant.spec?.max_spec)
 }
 
 export function tierLabel(view: TierView): string {
-  if (view.training) return "单次训练 · " + view.count + " 张" + (view.tier === 'premium' ? '高级' : '标准') + " GPU";
-  return `${view.tier === "premium" ? "高级" : "标准"} GPU · ${view.extra ? "额外 " : ""}${view.count} 张`;
-}
-export function tierPoolLabel(pool: string): string {
-  return pool === "gpu-premium" ? "高级" : "标准";
+  const name = view.tier === 'premium' ? '高级' : '标准'
+  if (view.training) return '单次训练 · ' + view.count + ' 张' + name + ' GPU'
+  return name + ' GPU · ' + (view.extra ? '额外 ' : '') + view.count + ' 张'
 }

@@ -3,14 +3,14 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { formatSpec } from '../api/client'
 import { gpuRequestLabel, requestGPUType } from '../api/gpu'
-import { requestTierView, tierLabel } from '../lib/gpu_display'
+import { grantTierView, requestTierView, tierLabel } from '../lib/gpu_display'
 import { useGPUTypes } from '../hooks/useGPUTypes'
 import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { canUseTrainingGrant } from '../lib/trainingCapacity'
-import { grantTone, requestTone } from '../components/tables'
+import { grantTone, requestTone } from '../components/accessTone'
 import { useActivityRefresh } from '../components/ActivityList'
 import { ErrorState, Field, Modal, PageHeader, Pill, Skeleton } from '../components/ui'
 import { formatDateTime, formatDuration, formatGrantPeriod, grantStateLabel, requestStatusLabel } from '../lib/format'
@@ -52,6 +52,7 @@ function RequestDetail({ id }: { id: string }) {
 
   const request = !state.error ? state.data?.request : undefined
   const access = state.data?.access
+  const granted = access && grantTierView(access)
   const pending = request?.status === 'PENDING' && !withdrawn
   const tier = request && requestTierView(request)
   const gpu = request && requestGPUType(request)
@@ -121,8 +122,12 @@ function RequestDetail({ id }: { id: string }) {
         </header>
         {access ? <dl>
           <div><dt>当前状态</dt><dd><Pill tone={grantTone(access.state)}>{grantStateLabel(access.state)}</Pill></dd></div>
-          <div><dt>{tier?.training ? '可开始时段' : '有效期'}</dt><dd>{formatGrantPeriod(access.valid_from, access.valid_until)}</dd></div>
-          {access.run_seconds && <div><dt>最长运行时间</dt><dd>{formatDuration(access.run_seconds)}</dd></div>}
+          {granted && <div><dt>获批额度</dt><dd>{tierLabel(granted)}</dd></div>}
+          {granted?.training && access.dispatched_at
+            ? <div><dt>调度时间</dt><dd>{formatDateTime(access.dispatched_at)}</dd></div>
+            : <div><dt>{granted?.training ? '可开始时段' : '有效期'}</dt><dd>{formatGrantPeriod(access.valid_from, access.valid_until)}</dd></div>}
+          {access.run_deadline && <div><dt>最迟结束</dt><dd>{formatDateTime(access.run_deadline)}</dd></div>}
+          {!!access.run_seconds && <div><dt>最长运行时间</dt><dd>{formatDuration(access.run_seconds)}</dd></div>}
           {access.state === 'REVOKED' && access.revoke_reason && <div><dt>撤销原因</dt><dd>{access.revoke_reason}</dd></div>}
         </dl> : <p className="muted">当前授权状态暂不可用</p>}
         {request.status === 'APPROVED' && training.enabled && !training.error && !state.loading &&

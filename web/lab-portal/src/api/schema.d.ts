@@ -430,7 +430,7 @@ export interface components {
         HomeStatus: "NOT_CONFIGURED" | "PROVISIONING" | "READY" | "FAILED" | "SUSPENDED";
         /** @enum {string} */
         AuditAction: "request.create" | "request.cancel" | "request.approve" | "request.reject" | "grant.issue" | "grant.revoke" | "grant.expire" | "reservation.create" | "reservation.commit" | "reservation.release" | "reservation.expire" | "user.tier.update" | "user.budget.update" | "user.status.update" | "user.admin.grant" | "user.admin.revoke" | "home.provision.request" | "home.provision.ready" | "home.provision.fail" | "home.retry" | "binding.register" | "binding.conflict" | "admission.deny" | "ledger.reconcile";
-        /** @description 规范化的资源规格 */
+        /** @description 按等级或单次训练授权时仅记录整卡数，CPU 和内存为 0。 */
         ResourceSpec: {
             /**
              * Format: int64
@@ -444,6 +444,8 @@ export interface components {
             memory_bytes: number;
             gpu_standard: number;
             gpu_premium: number;
+            /** @description 按具体型号申请时使用的目录标识 */
+            gpu_type_id?: string;
             /** Format: int64 */
             scratch_bytes?: number;
         };
@@ -619,6 +621,13 @@ export interface components {
             gpu_scope?: "tier" | "tier_extra" | "training";
             /** @description 等级请求省略此字段时，服务端按 1 张处理 */
             gpu_count?: number;
+            /** Format: uuid */
+            workspace_id?: string | null;
+            /** @description Existing clients may select a specific model instead of a tier. */
+            gpu?: {
+                type_id: string;
+                count: number;
+            };
             /** @description Required for CPU and legacy typed GPU requests; omitted for gpu_tier */
             spec?: components["schemas"]["ResourceSpec"];
             duration_seconds: number;

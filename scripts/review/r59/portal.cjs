@@ -22,7 +22,7 @@ if(user==='qa'&&pages?.includes('completion')){
   routes.completion='training/'+last
 }
 if(user==='qa'&&pages?.includes('nested'))routes.nested='training/new'
-if(user==='qa'&&pages?.includes('taskapply'))routes.taskapply='requests/new?pool=gpu-standard&for=training&hours=2'
+if(user==='qa'&&pages?.includes('taskapply'))routes.taskapply='requests/new?pool=gpu-standard&for=training&minutes=125&cards=2'
 if(user==='qa'&&pages?.includes('taskpast')){
   const closed=JSON.parse(fs.readFileSync('target/r68/trial.json','utf8'))
   assert(closed.deleted&&closed.clean&&closed.revoked&&/^[a-f0-9-]{36}$/.test(closed.request))
@@ -131,13 +131,17 @@ async function run(){
           }
           if(key==='taskapply'){
             assert.equal(title,'申请 GPU 任务额度')
-            const hours=page.getByLabel('授权时长（小时）')
-            assert.equal(await hours.inputValue(),'2')
+            await page.getByRole('heading',{name:/· 2 张$/}).waitFor()
+            const minutes=page.getByLabel('运行时长（分钟）')
+            assert.equal(await minutes.inputValue(),'125')
+            await page.getByText('本次训练共 2 张 GPU · 2 小时 5 分钟',{exact:true}).waitFor()
+            assert.equal(await page.getByText(/额外 2 张/).count(),0)
             assert.equal(await page.getByLabel('整卡数量').count(),0)
             assert.equal(await page.getByLabel('工作区类型').count(),0)
             await page.getByRole('button',{name:'4 小时',exact:true}).click()
-            assert.equal(await hours.inputValue(),'4')
+            assert.equal(await minutes.inputValue(),'240')
             await page.getByRole('button',{name:'2 小时',exact:true}).click()
+            assert.equal(await minutes.inputValue(),'120')
           }
         }
         if(sample){

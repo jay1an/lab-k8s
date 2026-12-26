@@ -110,6 +110,9 @@ export function formatDuration(seconds: number): string {
   const minutes = seconds / 60
   if (minutes < 60) return `${minutes % 1 === 0 ? minutes : minutes.toFixed(1)} 分钟`
   const hours = seconds / 3600
+  if (hours < 48 && Number.isInteger(minutes) && minutes % 60 !== 0) {
+    return `${Math.floor(hours)} 小时 ${minutes % 60} 分钟`
+  }
   if (hours < 48) return `${hours % 1 === 0 ? hours : hours.toFixed(1)} 小时`
   const days = seconds / 86400
   return `${days % 1 === 0 ? days : days.toFixed(1)} 天`

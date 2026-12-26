@@ -90,6 +90,29 @@ describe('单卡任务授权', () => {
     expect(state.api.createRequest).toHaveBeenCalledWith({pool,duration_seconds:7200,reason:'图像分类',
       gpu_tier:'standard',gpu_scope:'training',gpu_count:1},expect.any(String))
   })
+  it('申请双卡只批单卡时，申请记录和实际授权分开显示', async () => {
+    const requested = {...approved, spec:{...spec, gpu_standard:2}, gpu_scope:'training'}
+    const granted = {...grant, run_seconds:300, spec:{...grant.spec, gpu_scope:'training', max_uses:1}}
+    state.api.getRequest.mockResolvedValue(requested)
+    state.api.getMe.mockResolvedValue({...me, grants:[granted]})
+    visit('/requests/r1')
+    expect(await screen.findByRole('heading',{name:'单次训练 · 2 张标准 GPU'})).toBeInTheDocument()
+    expect(screen.getByText('获批额度').nextElementSibling).toHaveTextContent('单次训练 · 1 张标准 GPU')
+    expect(screen.getByText('最长运行时间').nextElementSibling).toHaveTextContent('5 分钟')
+    expect(screen.getByText('可开始时段')).toBeInTheDocument()
+    expect(screen.queryByText('最迟结束')).toBeNull()
+  })
+  it('已调度的任务显示截止时间，不再给出开始入口', async () => {
+    const dispatched = {...grant, state:'IN_USE', run_seconds:300, dispatched_at:grant.valid_from,
+      run_deadline:grant.valid_until, spec:{...grant.spec, gpu_scope:'training',max_uses:1}}
+    state.api.getRequest.mockResolvedValue({...approved,gpu_scope:'training'})
+    state.api.getMe.mockResolvedValue({...me, grants:[dispatched]})
+    visit('/requests/r1')
+    expect(await screen.findByText('调度时间')).toBeInTheDocument()
+    expect(screen.getByText('最迟结束')).toBeInTheDocument()
+    expect(screen.queryByText('可开始时段')).toBeNull()
+    expect(screen.queryByRole('link',task)).toBeNull()
+  })
   it('已有待审批申请就直接看进度，不能再提交', async () => {
     state.api.listMyRequests.mockResolvedValue({items:[pending]})
     visit()

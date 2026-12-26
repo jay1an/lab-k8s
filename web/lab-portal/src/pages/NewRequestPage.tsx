@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Minus, Plus } from 'lucide-react'
 import { ApiError } from '../api'
 import { formatSpec } from '../api/client'
-import type { AccessRequest, Me, ResourceSpec } from '../api/types'
+import type { AccessRequest, CreateRequest, Me, ResourceSpec } from '../api/types'
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
@@ -18,7 +18,6 @@ import { cpuCreationBlocker } from '../lib/pool_access'
 import { requestTierView, tierLabel } from '../lib/gpu_display'
 import { copy } from '../i18n/zh'
 import { refreshPortalData } from '../lib/refresh'
-import type { CreateRequestWithTier } from '../api/gpu'
 import './overview.css'
 import './setup.css'
 import './application.css'
@@ -98,7 +97,7 @@ function TrainingApplication({me, minutes, tier, count}: {
       <Link className="btn btn-primary" to="/training/new">新建 GPU 任务</Link>
     </div>
   </section>
-  return <Application key={[me.subject.coder_user_id, tier, count].join('-')} me={me} pool={poolFor(tier)}
+  return <Application key={[me.subject.coder_user_id, tier, count, minutes].join('-')} me={me} pool={poolFor(tier)}
     maxHours={24} taskMinutes={minutes} taskCards={count} selector={null} />
 }
 
@@ -175,14 +174,14 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
     inFlight.current = true
     setBusy(true)
     setError(null)
-    const body = {
+    const body: CreateRequest = {
       pool, duration_seconds:Math.round(+duration * (task ? 60 : 3600)), reason:message,
       ...(cpu ? {spec} : {gpu_tier:pool === 'gpu-premium' ? 'premium' : 'standard', gpu_scope:task ? 'training' : 'tier_extra', gpu_count:cards}),
     }
     try {
       const data = JSON.stringify(body)
       if (attempt.current?.body !== data) attempt.current = { body:data, key:crypto.randomUUID() }
-      const record = await api.createRequest(body as CreateRequestWithTier, attempt.current.key)
+      const record = await api.createRequest(body, attempt.current.key)
       setResult({record, existing:false})
       refreshPortalData()
     } catch (failure) {
@@ -263,7 +262,7 @@ function Application({ me, pool, maxHours, selector, taskMinutes, taskCards = 1 
     {error ? <ErrorState error={error} compact /> : null}
     <footer className="application-actions">
       {validTime && (cpu || validCount) && <span aria-live="polite">
-        {cpu ? formatSpec(spec) : '额外 ' + cards + ' 张'} · {formatDuration(Math.round(+duration * (task ? 60 : 3600)))}
+        {cpu ? formatSpec(spec) : task ? '本次训练共 ' + cards + ' 张 GPU' : '额外 ' + cards + ' 张'} · {formatDuration(Math.round(+duration * (task ? 60 : 3600)))}
       </span>}
       <Link className="btn btn-ghost" {...(workspace && !task ? workspace.link : { to: task ? '/training' : '/requests' })}>{copy.common.cancel}</Link>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? labels.submitting : labels.submit}</button>

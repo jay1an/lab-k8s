@@ -863,7 +863,15 @@ components:
       - ledger.reconcile
     ResourceSpec:
       type: object
-      description: 规范化的资源规格
+      description: 按等级或单次训练授权时仅记录整卡数，CPU 和内存为 0。
+      if:
+        properties:
+          gpu_standard: {const: 0}
+          gpu_premium: {const: 0}
+      then:
+        properties:
+          cpu_millicores: {minimum: 1}
+          memory_bytes: {minimum: 1}
       required:
       - cpu_millicores
       - memory_bytes
@@ -873,12 +881,12 @@ components:
         cpu_millicores:
           type: integer
           format: int64
-          minimum: 1
+          minimum: 0
           description: 整数 millicores；0.5 vCPU = 500
         memory_bytes:
           type: integer
           format: int64
-          minimum: 1
+          minimum: 0
           description: 1 GiB = 1073741824
         gpu_standard:
           type: integer
@@ -888,6 +896,10 @@ components:
           type: integer
           minimum: 0
           maximum: 64
+        gpu_type_id:
+          type: string
+          minLength: 1
+          description: 按具体型号申请时使用的目录标识
         scratch_bytes:
           type: integer
           format: int64
@@ -1211,8 +1223,21 @@ components:
           minimum: 1
           maximum: 16
           description: 等级请求省略此字段时，服务端按 1 张处理
+        workspace_id:
+          type: [string, 'null']
+          format: uuid
+        gpu:
+          type: object
+          description: Existing clients may select a specific model instead of a tier.
+          required: [type_id, count]
+          properties:
+            type_id: {type: string, minLength: 1}
+            count: {type: integer, minimum: 1, maximum: 16}
         spec:
           $ref: '#/components/schemas/ResourceSpec'
+          properties:
+            cpu_millicores: {minimum: 1}
+            memory_bytes: {minimum: 1}
           description: Required for CPU and legacy typed GPU requests; omitted for gpu_tier
         duration_seconds:
           type: integer
