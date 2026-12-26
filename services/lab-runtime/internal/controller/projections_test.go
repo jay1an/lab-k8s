@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"lab.example.org/lab-runtime/internal/kube"
 	"lab.example.org/lab-runtime/internal/policy"
@@ -146,7 +147,15 @@ func reconcileStudents(t *testing.T, ctrl *Controller) Stats {
 
 func TestUnchangedProjectionStillChecksEveryUser(t *testing.T) {
 	c, api, lab := projectionFixture(t)
+	now := time.Now()
+	c.Now = func() time.Time { return now }
 	first := reconcileStudents(t, c)
+	lab.mu.Lock()
+	for i := range lab.state.Users {
+		lab.state.Users[i].NamespaceReady = true
+	}
+	lab.mu.Unlock()
+	now = now.Add(2 * time.Second)
 	if first.ProjectionWrites < 16 || first.ProjectionUnchanged != 0 {
 		t.Fatal("did not apply full initial state", first)
 	}
@@ -161,10 +170,17 @@ func TestUnchangedProjectionStillChecksEveryUser(t *testing.T) {
 	}
 	api.mu.Unlock()
 	lab.mu.Lock()
-	if len(lab.statusReports) != 4 {
-		t.Error("missing status reports")
+	if len(lab.statusReports) != 2 {
+		t.Error("repeated an acknowledged, healthy status before the heartbeat")
 	}
 	lab.mu.Unlock()
+	now = now.Add(28 * time.Second)
+	reconcileStudents(t, c)
+	lab.mu.Lock()
+	defer lab.mu.Unlock()
+	if len(lab.statusReports) != 4 {
+		t.Error("missing periodic namespace heartbeats")
+	}
 }
 
 func TestProjectionRepairsDriftWithoutPolicyChange(t *testing.T) {

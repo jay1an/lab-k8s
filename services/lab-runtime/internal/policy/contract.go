@@ -110,6 +110,7 @@ type SSDProjection struct {
 
 // User is one account in the bulk snapshot.
 type User struct {
+	NamespaceReady     bool                  `json:"namespace_ready,omitempty"`
 	ManagedStudent     bool                  `json:"managed_student,omitempty"`
 	ManagedTraining    bool                  `json:"managed_training,omitempty"`
 	ProjectViewID      string                `json:"project_view_id,omitempty"`

@@ -124,6 +124,7 @@ type fakePolicy struct {
 	mu                  sync.Mutex
 	state               policy.DesiredState
 	statusReports       []policy.NamespaceStatus
+	statusAck           *policy.ReportAck
 	observations        []policy.Observation
 	observationReject   []map[string]string
 	observationAccepted *int
@@ -165,7 +166,11 @@ func (f *fakePolicy) server(t *testing.T) *httptest.Server {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.statusReports = append(f.statusReports, body.Statuses...)
 			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write([]byte(`{"accepted":1,"rejected":0}`))
+			ack := policy.ReportAck{Accepted: len(body.Statuses)}
+			if f.statusAck != nil {
+				ack = *f.statusAck
+			}
+			_ = json.NewEncoder(w).Encode(ack)
 		case strings.HasSuffix(r.URL.Path, "/active-pods"):
 			f.activeQuery = r.URL.RawQuery
 			if f.activeErr {

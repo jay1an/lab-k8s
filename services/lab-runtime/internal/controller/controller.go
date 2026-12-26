@@ -65,6 +65,7 @@ type Controller struct {
 	// ExchangeOffboard is an explicit single-account opt-in executor. Nil keeps
 	// the default-off legacy controller behaviour.
 	ExchangeOffboard *offboard.Executor
+	namespaceReports map[string]namespaceReceipt
 	pendingHomeTask  *policy.HomeTask
 	pendingBackup    *policy.HomeBackupTask
 
@@ -120,6 +121,8 @@ func (c *Controller) Stats() Stats {
 
 // Run reconciles once and then on an interval until ctx is cancelled.
 func (c *Controller) Run(ctx context.Context) error {
+	// A reacquired lease starts with a full report, even in the same process.
+	c.namespaceReports = nil
 	if c.Interval <= 0 {
 		c.Interval = 30 * time.Second
 	}
@@ -192,13 +195,8 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 	}
 
 	c.recordProjections(projections)
-	if len(statuses) > 0 {
-		ack, err := c.Policy.ReportNamespaces(ctx, statuses)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("report namespace status: %w", err))
-		} else if ack.Rejected > 0 {
-			c.logger().Warn("policy rejected namespace status rows", "rejected", ack.Rejected)
-		}
+	if err := c.reportNamespaces(ctx, state.Users, statuses); err != nil {
+		errs = append(errs, err)
 	}
 
 	next := State{Revision: state.Revision, Observed: prev.Observed}
