@@ -35,6 +35,11 @@ def links(file):
 def main():
     # The top-level README selects the current report. Do not require old
     # deployment reports to track current binaries or moved historical files.
+    handover = ROOT / 'docs/operations/HANDOVER.md'
+    if ROOT / 'docs/STATUS.md' not in links(handover) or re.search(
+        r'\[本次验收\]\([^)]*COORDINATOR-R\d+', handover.read_text()
+    ):
+        raise ValueError('Link the handover to current status for the latest release')
     reports = [path for path in links(ROOT / 'README.md') if path.parent == ROOT / 'docs/reports']
     if len(reports) != 1:
         raise ValueError('README must point to the current acceptance report')

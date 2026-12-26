@@ -1,6 +1,6 @@
 """Run the current Policy and Resources binaries on loopback for one check."""
 from contextlib import contextmanager, ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -39,6 +39,7 @@ class Stack:
     app_hostname: str
     output: Path
     processes: tuple[subprocess.Popen, ...]
+    database: dict = field(repr=False)
 
     @property
     def base(self):
@@ -147,10 +148,11 @@ def running(output, preview_port=None):
                    LAB_POLICY_CODER_ACCESS_URL=coder_url, LAB_POLICY_CODER_APP_HOSTNAME=hostname,
                    LAB_POLICY_RESOURCES_URL=resource_url, LAB_POLICY_RESOURCES_TOKEN=sources.READ_TOKEN,
                    LAB_POLICY_CSRF_KEY=secrets.token_hex(32),
+                   LAB_POLICY_TRAINING_OWNERS=sources.TRAINER, LAB_POLICY_TRAINING_HARDWARE='true',
                    LAB_POLICY_SERVICE_TOKENS='runtime:' + secrets.token_hex(32),
                    LAB_POLICY_STUDENT_ENROLLMENT='true' if preview_port else 'false',
                    LAB_POLICY_BOOTSTRAP_ADMIN=sources.OTHER, LAB_POLICY_ALLOWED_ORIGINS=','.join(origins))
         policy = stack.enter_context(service('lab-policy', [folder / 'lab-policy'], env, api, output))
         subprocess.run(['psql', '-X', pg['LAB_POLICY_TEST_DSN'], '-v', 'ON_ERROR_STOP=1', '-c', POOLS],
                        env=pg, check=True, timeout=10, stdout=subprocess.DEVNULL)
-        yield Stack(api, resource_url, coder_url, hostname, output, (reader, policy))
+        yield Stack(api, resource_url, coder_url, hostname, output, (reader, policy), pg)

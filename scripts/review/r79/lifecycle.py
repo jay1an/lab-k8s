@@ -10,6 +10,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'r77'))
 from integration import PREFIX, call, free_url, login, policy, postgres, services, sign_in, sql, stop_trial
+from local.openapi import validate
 
 
 def run():
@@ -23,7 +24,7 @@ def run():
                 assert not any(
                     word in json.dumps(data) for word in ('email', 'password', 'idp_id', 'lease', 'pvc_uid')
                 )
-                return data['services']
+                return validate('members', 'MemberDirectory', data)['services']
 
             def create(role, name, status, **fields):
                 choice = 'research' if role == 'student' else 'none'
@@ -40,7 +41,10 @@ def run():
                     public, 'POST', PREFIX + '/admin/members', request, token=token, expect=(status,)
                 )
                 if status == 201:
-                    assert call(public, 'POST', PREFIX + '/admin/members', request, token=token)['replayed']
+                    validate('members', 'CreateMember', request)
+                    validate('members', 'CreatedMember', result)
+                    repeat = call(public, 'POST', PREFIX + '/admin/members', request, token=token)
+                    assert validate('members', 'CreatedMember', repeat)['replayed']
                 return request, result
 
             def operate(action, status=200, **fields):
@@ -56,7 +60,7 @@ def run():
             def edit(status, action, record=None, key=None, **values):
                 row = record or roster()['students'][0]
                 body = dict(action=action, username=row['username'], revision=row['revision'], **values)
-                return call(
+                result = call(
                     public,
                     'POST',
                     PREFIX + '/admin/student-services/' + row['id'],
@@ -65,6 +69,11 @@ def run():
                     idempotency=key or str(uuid.uuid4()),
                     expect=(status,),
                 )
+
+                if status == 202:
+                    validate('members', 'StudentChange', body)
+                    validate('members', 'StudentChangeAccepted', result)
+                return result
 
             catalog = json.loads(
                 (

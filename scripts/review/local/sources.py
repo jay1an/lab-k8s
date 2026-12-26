@@ -2,13 +2,19 @@
 from http.server import BaseHTTPRequestHandler
 import json
 import time
+from urllib.parse import parse_qs, urlsplit
 
 OWNER = "11111111-1111-4111-8111-111111111111"
 OTHER = "22222222-2222-4222-8222-222222222222"
 WS = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+BUILD = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+TEMPLATE_VERSION = "12345678-9000-4ccc-8ccc-ab1234567890"
 FOREIGN_WS = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 STOPPED_WS = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 ADVANCED = "33333333-3333-4333-8333-333333333333"
+TRAINER = "44444444-4444-4444-8444-444444444444"
+TRAINER_WS = "44444444-4444-4444-8444-444444444445"
+TRAINER_SESSION = "synthetic-training-owner"
 SESSION = "synthetic-r5-integration-session"
 ADMIN_SESSION = "synthetic-r5-integration-admin"
 ADVANCED_SESSION = "synthetic-r5-integration-advanced"
@@ -63,19 +69,21 @@ class Kube(Source):
 
 def workspace(workspace_id=WS):
     name = "review-stopped" if workspace_id == STOPPED_WS else "review-training"
-    return {"id": workspace_id, "owner_id": OTHER if workspace_id == FOREIGN_WS else OWNER,
-        "owner_name": "review-admin" if workspace_id == FOREIGN_WS else "alice", "name": name,
-        "latest_build": {"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "status": "stopped" if workspace_id == STOPPED_WS else STATE["workspace"],
+    user_id, username = {
+        TRAINER_WS: (TRAINER, "trainer"), FOREIGN_WS: (OTHER, "review-admin"),
+    }.get(workspace_id, (OWNER, "alice"))
+    return {"id": workspace_id, "owner_id": user_id, "owner_name": username, "name": name,
+        "latest_build": {"id": BUILD, "template_version_id": TEMPLATE_VERSION, "status": "stopped" if workspace_id == STOPPED_WS else STATE["workspace"],
         "resources": [{"agents": [{"id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "name": "main",
         "status": "connected", "apps": [{"slug": slug, "subdomain": subdomain, "health": "healthy",
-        "sharing_level": "owner", "subdomain_name": "jupyterlab--" + name + "--alice" if subdomain else ""}
+        "sharing_level": "owner", "subdomain_name": "jupyterlab--" + name + "--" + username if subdomain else ""}
         for slug, subdomain in [("jupyterlab", True), ("code-server", False)]]}]}]}}
 
 
 class Coder(Source):
     def do_GET(self):
         profiles = {SESSION: (OWNER, "alice"), ADMIN_SESSION: (OTHER, "review-admin"),
-                    ADVANCED_SESSION: (ADVANCED, "review-advanced")}
+                    ADVANCED_SESSION: (ADVANCED, "review-advanced"), TRAINER_SESSION: (TRAINER, "trainer")}
         profile = profiles.get(self.headers.get("Coder-Session-Token"))
         if profile is None:
             return self.reply({}, 401)
@@ -88,6 +96,8 @@ class Coder(Source):
                     return self.reply({"id": user_id, "username": username, "status": "active"})
             return self.reply({}, 404)
         if self.path.startswith("/api/v2/workspaces?"):
+            if parse_qs(urlsplit(self.path).query).get("q") == ['owner:"trainer"']:
+                return self.reply({"workspaces": [workspace(TRAINER_WS)], "count": 1})
             return self.reply({"workspaces": [workspace(), workspace(STOPPED_WS)], "count": 2})
         if self.path.startswith("/api/v2/workspaces/"):
             identity = self.path.rsplit("/", 1)[-1]

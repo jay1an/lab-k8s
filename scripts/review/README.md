@@ -23,9 +23,9 @@ python -IBu scripts/review/check.py --only docs ops
 | --- | --- | --- |
 | `docs` | 当前入口文档的相对路径、文件与发布记录 | Python |
 | `ops` | 健康判断、发布顺序、成员服务挂载与登录范围、个人盘归属、旧副本检查、文件归位、工作区读取续期、个人网盘换证和撤权 | [最小依赖](requirements-ops.txt) 和 OpenSSL |
-| `accounts` | 单独选用。隔离建号、统一登录、调整权限、忙碌拦截和毕业保留 | Go、PG、Node.js、浏览器依赖和下述三个本地程序 |
+| `accounts` | 单独选用。隔离建号、统一登录、调整权限、忙碌拦截和毕业保留 | jsonschema、PyYAML、Go、PG、Node.js、浏览器依赖和下述三个本地程序 |
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、工作区创建表单与申请往返 | Node.js ≥ 22.12、前端依赖 |
-| `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema、Go、PG、前端依赖 |
+| `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema 和 PyYAML、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
 | `policy` | 身份、授权、事务、训练、存储等 Go 测试 | Go、PG |
 | `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |

@@ -3,10 +3,10 @@ import json
 from pathlib import Path
 import subprocess
 
-from jsonschema import Draft202012Validator, FormatChecker
-
 from . import sources
-from .isolated import ROOT, environment
+from .extensions import exercise_extensions
+from .openapi import validate
+from .isolated import environment
 from .services import PORTAL, Stack, get
 
 
@@ -59,7 +59,6 @@ def verify_reader(stack, bundle_path):
 
 
 def responses(stack):
-    contract = json.loads((ROOT / 'contracts/portal-resources-access.v1.2.openapi.json').read_text())
     samples = {}
     for name, path, status, schema in [
         ('resources', '/resources/snapshot', 200, 'ResourceSnapshot'),
@@ -72,8 +71,7 @@ def responses(stack):
         save(stack, name + '.json', body)
         require(actual == status, f'{name} expected HTTP {status} got {actual}')
         if schema:
-            doc = {'components': contract['components'], '$ref': '#/components/schemas/' + schema}
-            Draft202012Validator(doc, format_checker=FormatChecker()).validate(body)
+            validate('resources', schema, body)
         samples[name] = body
     require(get(stack.base + '/resources/snapshot')[0] == 401, 'anonymous resources')
     summary = samples['resources']['summary']
@@ -112,6 +110,7 @@ def exercise(stack: Stack, portal_tests: bool):
         if portal_tests:
             results['approval'] = portal_suite(stack, 'portal-v11', 'live-api', 9)
             results['resources'] = portal_suite(stack, 'portal-v12-healthy', 'live-resources', 8)
+        exercise_extensions(stack)
         change_sources(stack)
         verify_reader(stack, entry)
         sources.STATE['workspace'] = 'running'

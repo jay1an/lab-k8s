@@ -8,11 +8,13 @@ REVIEW = Path(__file__).resolve().parents[1]
 ROOT = REVIEW.parents[1]
 
 OPS = {'requests': 'requests', 'yaml': 'PyYAML', 'cryptography.x509': 'cryptography'}
+API = {'jsonschema': 'jsonschema', 'yaml': 'PyYAML'}
 PACKAGES = {
     'ops': OPS,
     'exchange': {'requests': 'requests', 'yaml': 'PyYAML'},
     'runtime': {'packaging.requirements': 'packaging'},
-    'http': {'jsonschema': 'jsonschema'},
+    'http': API,
+    'accounts': API,
     'nextcloud': {module: OPS[module] for module in ('requests', 'cryptography.x509')},
 }
 
