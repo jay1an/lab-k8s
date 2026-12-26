@@ -371,23 +371,6 @@ func (s *PG) UpsertNamespaceStatus(ctx context.Context, st model.NamespaceStatus
 	return err
 }
 
-// LatestBinding returns the newest spec revision for a workspace.
-func (s *PG) LatestBinding(ctx context.Context, ws uuid.UUID) (*model.WorkspaceBinding, error) {
-	var b model.WorkspaceBinding
-	err := s.pool.QueryRow(ctx, `SELECT workspace_id, workspace_name, coder_user_id, template_id,
-		template_version_id, namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, gpu_type_id,
-		scratch_bytes, reservation_id, build_id, registered_at, spec_revision, COALESCE(gpu_node_selector,'{}'::jsonb), COALESCE(gpu_visible_memory_bytes,0), COALESCE(gpu_nominal_memory_bytes,0), gpu_whole_card, gpu_mixed_card_node
-		FROM workspace_bindings WHERE workspace_id=$1 ORDER BY spec_revision DESC LIMIT 1`, ws).
-		Scan(&b.WorkspaceID, &b.WorkspaceName, &b.CoderUserID, &b.TemplateID, &b.TemplateVersionID,
-			&b.Namespace, &b.Pool, &b.Spec.CPUMillicores, &b.Spec.MemoryBytes, &b.Spec.GPUStandard,
-			&b.Spec.GPUPremium, &b.Spec.GPUTypeID, &b.Spec.ScratchBytes, &b.ReservationID, &b.BuildID, &b.RegisteredAt,
-			&b.SpecRevision, &b.GPUNodeSelector, &b.GPUVisibleMemoryBytes, &b.GPUNominalMemoryBytes, &b.GPUWholeCard, &b.GPUMixedCardNode)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	return &b, err
-}
-
 // grantCovers reports whether any grant authorises this request for the
 // subject, pool and workspace. Uses are checked by the caller's state.
 func grantCovers(grants []model.Grant, subject uuid.UUID, pool model.PoolID, ws uuid.UUID, req model.Spec, now time.Time) bool {

@@ -104,21 +104,6 @@ func (s *PG) RegisterBinding(ctx context.Context, in RegisterBindingInput) (*mod
 	return b, nil
 }
 
-// GetBinding loads a workspace binding.
-func (s *PG) GetBinding(ctx context.Context, ws uuid.UUID) (*model.WorkspaceBinding, error) {
-	var b model.WorkspaceBinding
-	err := s.pool.QueryRow(ctx, `SELECT workspace_id, workspace_name, coder_user_id, template_id,
-		template_version_id, namespace, pool_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium,
-		scratch_bytes, reservation_id, build_id, registered_at FROM workspace_bindings WHERE workspace_id=$1`, ws).
-		Scan(&b.WorkspaceID, &b.WorkspaceName, &b.CoderUserID, &b.TemplateID, &b.TemplateVersionID,
-			&b.Namespace, &b.Pool, &b.Spec.CPUMillicores, &b.Spec.MemoryBytes, &b.Spec.GPUStandard,
-			&b.Spec.GPUPremium, &b.Spec.ScratchBytes, &b.ReservationID, &b.BuildID, &b.RegisteredAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return &b, err
-}
-
 // Snapshot is the read-only admission view for W3. It never writes.
 func (s *PG) Snapshot(ctx context.Context, id uuid.UUID) (*model.PolicySnapshot, error) {
 	sub, err := s.GetSubject(ctx, id)

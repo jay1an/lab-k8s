@@ -207,17 +207,14 @@ func refuseRedirect(*http.Request, []*http.Request) error { return errRedirect }
 
 // WorkspaceSummary is one row of GET /workspaces.
 type WorkspaceSummary struct {
-	ID                string     `json:"id"`
-	OwnerID           string     `json:"owner_id"`
-	OwnerName         string     `json:"owner_name"`
-	Name              string     `json:"name"`
-	Status            string     `json:"status"`
-	AgentStatus       string     `json:"agent_status"`
-	CoderURL          string     `json:"coder_url"`
-	ObservedAt        string     `json:"observed_at"`
-	TemplateVersionID *uuid.UUID `json:"template_version_id,omitempty"`
-	BuildID           *uuid.UUID `json:"build_id,omitempty"`
-	TemplateOutdated  *bool      `json:"template_outdated,omitempty"`
+	ID          string `json:"id"`
+	OwnerID     string `json:"owner_id"`
+	OwnerName   string `json:"owner_name"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	AgentStatus string `json:"agent_status"`
+	CoderURL    string `json:"coder_url"`
+	ObservedAt  string `json:"observed_at"`
 }
 
 // WorkspaceList is the frozen list envelope.
@@ -276,6 +273,8 @@ type coderResource struct {
 }
 
 type coderBuild struct {
+	WorkspaceID       uuid.UUID `json:"workspace_id"`
+	WorkspaceOwnerID  uuid.UUID `json:"workspace_owner_id"`
 	ID                uuid.UUID `json:"id"`
 	BuildNumber       int       `json:"build_number"`
 	Transition        string    `json:"transition"`
@@ -398,70 +397,6 @@ func validateWorkspaceShape(w coderWorkspace) error {
 }
 
 // --- public methods ------------------------------------------------------
-
-// ListOwn returns the frozen WorkspaceList for one verified owner.
-func (c *Client) ListOwn(ctx context.Context, ownerID uuid.UUID, limit int, cursor string) (json.RawMessage, error) {
-	if ownerID == uuid.Nil {
-		return nil, fmt.Errorf("%w: owner id is required", ErrInvalidRequest)
-	}
-	if limit < 1 || limit > 100 {
-		return nil, fmt.Errorf("%w: limit must be between 1 and 100", ErrInvalidRequest)
-	}
-	offset, err := decodeCursor(cursor)
-	if err != nil {
-		return nil, err
-	}
-	user, err := c.user(ctx, ownerID)
-	if err != nil {
-		return nil, err
-	}
-
-	query := url.Values{}
-	query.Set("q", fmt.Sprintf("owner:%q", user.Username))
-	query.Set("limit", fmt.Sprint(limit))
-	query.Set("offset", fmt.Sprint(offset))
-
-	page := coderWorkspacesResponse{}
-	if err := c.get(ctx, "/api/v2/workspaces?"+query.Encode(), &page); err != nil {
-		return nil, err
-	}
-	if page.Workspaces == nil || page.Count == nil {
-		return nil, fmt.Errorf("%w: the workspace list response is missing required fields", ErrUpstream)
-	}
-	if *page.Count < 0 || *page.Count < len(*page.Workspaces) {
-		return nil, fmt.Errorf("%w: the workspace list count is inconsistent", ErrUpstream)
-	}
-
-	now := c.now().UTC().Format(time.RFC3339)
-	list := WorkspaceList{Items: make([]WorkspaceSummary, 0, len(*page.Workspaces))}
-	for _, w := range *page.Workspaces {
-		if err := validateWorkspaceShape(w); err != nil {
-			return nil, err
-		}
-		if w.OwnerID != ownerID {
-			// Another account leaked into the page: never forward it.
-			continue
-		}
-		if !ownerPattern.MatchString(w.OwnerName) || !workspacePattern.MatchString(w.Name) {
-			continue
-		}
-		list.Items = append(list.Items, WorkspaceSummary{
-			ID:          w.ID.String(),
-			OwnerID:     w.OwnerID.String(),
-			OwnerName:   w.OwnerName,
-			Name:        w.Name,
-			Status:      workspaceStatus(w.LatestBuild.Status),
-			AgentStatus: agentStatus(w.LatestBuild),
-			CoderURL:    c.workspaceURL(w.OwnerName, w.Name),
-			ObservedAt:  now,
-		})
-	}
-	if next := offset + len(*page.Workspaces); next < *page.Count && len(*page.Workspaces) > 0 {
-		cursorValue := encodeCursor(next)
-		list.NextCursor = &cursorValue
-	}
-	return json.Marshal(list)
-}
 
 // ConnectionsOwn returns the six frozen connections for one verified owner's
 // workspace. Anything that cannot be verified is reported as unavailable rather

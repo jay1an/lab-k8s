@@ -457,6 +457,10 @@ func page(items any, next string) map[string]any {
 	return map[string]any{"items": items, "next_cursor": cursor}
 }
 
+func noStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "private, no-store")
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
