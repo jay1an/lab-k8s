@@ -58,6 +58,7 @@ python3 -IB scripts/operations/r79/consumer.py verify
 
 1. 在隔离环境执行[账号检查](../../review/README.md)和 `scripts/review/r79/lifecycle.py`。核对建号、首次关联、错误重试、运行中保护及停用。正式试点的验收回执必须保留。旧测试学生已经毕业，不再重复使用。
 2. 有变更授权后，用 `python3 -IB scripts/operations/r79/consumer.py prepare` 生成私有版本包。来源是固定提交、既有的包源公钥证书和已验证的网盘程序。校验失败时旧服务仍运行。`install` 先重复校验，只替换原运维用户计划表中的 `lab-student-services-v1` 一行。下一次实际运行后用 `verify` 复查。`disable` 只停止后续领取请求，不能作为撤权或毕业。
-3. 当前后台升级前后用 `verify` 核对固定包、角色目录和实装版本。`restore` 会再次检查旧包与当前业务是否兼容。已有独立项目或按次训练等新配置时不要强退旧包。R79 原始发布顺序为 `members-v2 → account-runtime → account-pilot → accounts`。受限阶段仅接受单名试点。提供服务前要核对权限队列、[模板登记](account_templates.py)和[兼容目录](../r71/catalog_release.py)。旧工作区保留原模板。更新模板需本人先保存并在合适时间重启。
-4. 前端使用 `scripts/operations/r71/portal.py` 的 `build`、`check`、`release`、`verify`。若页面异常，先 `check-rollback`，确认需回退时再 `rollback` 到上一版静态资源。旧页面不提供新的管理动作。保留后台、数据库、原卷和处理队列。
+3. `verify` 会校验正在运行的版本、角色目录、两种网盘程序和计算节点上的初始化镜像。每次更新 Runtime 都要先执行后端的 `check` 与 `stage`，再 `release`。已批准的控制器清单来自[版本表](../r71/versions.py)。新版本与冻结包的四个网盘文件一致时，`stage` 才会写入相应摘要的独立回执。`verify` 只读。
+4. `restore` 只允许回到已经核对的 R97 后台包，要求控制器为 R88，数据库兼容且没有进行中的任务。若已更换控制器，先按后端发布路径反向检查。不可直接重装原 R87 包，该包只认 R87 控制器。保留状态目录和旧包。任何权限缺失、回执不符或操作冲突都先排查原因，禁止手填回执。
+5. 前端使用 `scripts/operations/r71/portal.py` 的 `build`、`check`、`release`、`verify`。若页面异常，先 `check-rollback`，确认需回退时再 `rollback` 到上一版静态资源。旧页面不提供新的管理动作。保留后台、数据库、原卷和处理队列。
 5. 已有学生记录时不要降级到不识别这些记录的后端，不要重放初始化或清除停用回执。模板回退只改变新建工作区的默认选择。保留含两代模板的镜像目录。涉及已授权学生时先确认回退对实验盘可见性的影响，再安排兼容修复。

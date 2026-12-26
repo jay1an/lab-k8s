@@ -32,7 +32,7 @@ python3 -IB scripts/operations/labctl.py doctor
 
 - [本机配置](../../scripts/operations/operator_site.py)在 `~/.config/lab-platform/operator.json`，只记录运维用户、主机、集群、代码和资产位置。配置目录权限为 700，文件为 600。核对运行用户、路径、文件属主、主机、集群上下文和程序摘要。工作区与冻结包使用同一份配置。
 - `target/r79-operator/` 是账号服务的私有状态，包含授权回执、卷绑定、挂载凭据和不可变版本包。交接时保留，禁止上传到 Git 或工单。另一份代码副本没有这些资料，不能代替原部署。
-- 旧版账号服务可在新版源码中复查。先核对已安装包中所有文件和发布时记录的摘要，再由对应版本自检。更新和回退步骤见[账号维护](../../scripts/operations/r79/README.md#升级与回退)。
+- 巡检同时核对账号后台的定时任务、安装包版本和控制器兼容回执。`consumer.py verify` 还会校验安装包内的文件和代码、控制器当前副本、两种文件服务的配置与初始化镜像。`controller-approvals/` 位于上述私有目录中。每份回执只对一个已登记的 Runtime 摘要和对应的四份配置有效。更新和回退步骤见[账号维护](../../scripts/operations/r79/README.md#升级与回退)。
 
 需要更换运维账号或目录时，先完成运维权限、现有状态和密钥的受控移交，核对原服务已停止领取新请求，不要同时运行两份。首次登记在新目录运行 `python3 -IB scripts/operations/operator_site.py --bind --credentials "$OWNER_DIRECTORY" --binary "$CODER_BINARY"`。变量分别为原 Coder 管理资料目录和经过核验的程序绝对路径。此命令不创建账号、不拷贝文件、不替换不同的本机配置。再次执行上面四项核对。进程入口变化时还要按原部署记录核对服务实际位置。
 
