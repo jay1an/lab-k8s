@@ -49,7 +49,7 @@ class QueueDelivery(unittest.TestCase):
     def test_read_only_verification_rejects_schedule_or_runtime_changes(self):
         from r71 import versions
 
-        current = versions.STATES['r99'].controller
+        current = versions.STATES[versions.CURRENT_STEP].controller
         changed = versions.R88_CONTROLLER
         schedule = consumer.entry(versions.STUDENT_OPERATOR, versions.STUDENT_INVENTORY)
         for second, final, message in (
