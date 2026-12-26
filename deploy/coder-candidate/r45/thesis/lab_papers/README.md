@@ -4,18 +4,20 @@
 
 ## 从一个请求读起
 
-[页面控制器](lib/Controller/PageController.php) 选择页面或历史入口。[工作台模板](templates/workspace.php) 加载 [界面](js/r46/workspace.js) 和 [样式](css/r46/workspace.css)。在 [路由表](appinfo/routes.php) 搜索 `v2#` 后面的方法名即可定位后端。目录名 r45、r46 沿用旧路径，当前部署版本看[版本清单](../../../../../scripts/operations/r71/versions.py)。
+[页面控制器](lib/Controller/PageController.php) 选择页面或历史入口。[工作台模板](templates/workspace.php) 加载 [入口](js/r46/workspace.js) 和 [样式](css/r46/workspace.css)。在 [路由表](appinfo/routes.php) 搜索 `v2#` 后面的方法名即可定位后端。目录名 r45、r46 沿用旧路径，当前部署版本看[版本清单](../../../../../scripts/operations/r71/versions.py)。
 
 | 想修改的内容 | 先读 | 约束 |
 | --- | --- | --- |
-| 草稿、保存、撤回、送审 | [V2Controller](lib/Controller/V2Controller.php) | 写入须在同一论文锁下重新加载并核对当前修订 |
+| 草稿、保存、撤回、送审 | [草稿](js/r46/draft.js) · [修订](js/r46/revisions.js) · [V2Controller](lib/Controller/V2Controller.php) | 写入须在同一论文锁下重新加载并核对当前修订 |
 | 个人列表、搜索、详情与回执 | [ReadsPapers](lib/Controller/ReadsPapers.php) | 展示和导出取有效状态，归档需要当前版本和清单对应的回执 |
-| 目录、导入、上传与下载 | [ManagesMaterials](lib/Controller/ManagesMaterials.php) | 附件正文按 `fileId` 存放，显示路径随目录一起修改，不能覆盖同名文件或直接删除非空目录 |
+| 分片上传与续传 | [队列](js/r46/uploads.js) · [传输](js/r46/transfer.js) · [上传接口](lib/Controller/ManagesUploads.php) · [进度记录](lib/Workflow/UploadStore.php) | 仅原作者在可编辑版本续传。跨浏览器需重新选择原文件并核对已接收的内容 |
+| 目录、导入与下载 | [网盘选择](js/r46/dav.js) · [导入](js/r46/imports.js) · [ManagesMaterials](lib/Controller/ManagesMaterials.php) | 附件正文按 `fileId` 存放，显示路径随目录一起修改，不能覆盖同名文件或直接删除非空目录 |
+| 毕业与回执 | [毕业检查](lib/Workflow/GraduationGate.php) · [有效状态](lib/Workflow/ArchiveState.php) | 送审和未完成归档会拦截毕业。不得替学生撤回、审批或改写回执 |
 | 绑定、改派、退回、通过与新版本 | [ReviewsPapers](lib/Controller/ReviewsPapers.php)、[账号目录](lib/Identity/Directory.php) | 审核以当前有效关系、具体导师和被审版本为准。创建新版本前先保存完整快照 |
 | 单篇 ZIP、台账、导出任务 | [ExportsPapers](lib/Controller/ExportsPapers.php) | 一次性文件在请求结束后清理。管理员任务文件按原有到期规则回收 |
 | 接收、核验、重试 | [NAS 接收器](../../../../platform/nextcloud/paper_archive/README.md) | 以论文编号、版本、文件清单和回执核对，避免重复入库 |
 
-四个 PHP trait 被组合到同一控制器内，共用当前请求、用户、配置和锁。不要单独实例化。接口由 Nextcloud 登录保护，学生、导师与管理员的具体权限由各操作检查。改动路由时同步检查 PHP 属性、请求方法和路径参数。
+这些 PHP trait 组合到同一控制器内，共用当前请求、用户、配置和锁。不要单独实例化。接口由 Nextcloud 登录保护，学生、导师与管理员的具体权限由各操作检查。改动路由时同步检查 PHP 属性、请求方法和路径参数。
 
 ## 追踪一次送审
 

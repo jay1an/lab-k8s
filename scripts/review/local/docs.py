@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[3]
 GUIDES = (
     'README.md', 'CONTRIBUTING.md', 'docs/STATUS.md', 'docs/STUDENT.md',
-    'docs/operations/HANDOVER.md', 'docs/operations/RUNBOOK.md',
+    'docs/operations/HANDOVER.md', 'docs/operations/RUNBOOK.md', 'docs/operations/OPERATOR.md',
     'scripts/operations/README.md', 'scripts/review/README.md',
     'web/lab-portal/README.md', 'services/lab-policy/README.md', 'services/lab-runtime/README.md',
     'contracts/README.md', 'contracts/training-hardware.md', 'services/lab-storage/README.md',
