@@ -17,6 +17,20 @@ python -IBu scripts/review/check.py --only docs ops
 
 默认使用 Linux 普通用户。完整验证在 Python 3.12、Go 1.26、Node.js 22.20、PostgreSQL 16、PHP 8.3 CLI 上通过。Go 竞态检查另需 C 编译器。浏览器测试使用 Linux 版 Chromium。
 
+## 开始前检查工具
+
+给实际命令加 `--preflight` 即可核对本机环境。例如
+
+```bash
+python3 -IBu scripts/review/check.py --preflight --only docs ops
+python3 -IBu scripts/review/check.py --preflight --only portal http --browser
+python3 -IBu scripts/review/check.py --preflight --full
+```
+
+[预检](local/toolchain.py)按所选范围核对模块能否导入、外部程序能否执行、Node.js 版本、Go 离线依赖和必要的 PHP 扩展。选择网盘实测时还会校验 Nextcloud 安装包。通过仅表示具备这些前提，预检不会启动服务或执行测试。加 `--committed` 时会从本机缓存向临时目录安装所需的 npm 包，适合核实交接环境是否齐备。
+
+本地检查用独立的用户目录，保留 Go 和 npm 的离线缓存位置。开发机不需要运维账号的 `.kube`、`.ssh` 或登录配置。不要在原运维目录中运行未经审查的外部代码。
+
 ## 按改动选择范围
 
 | `--only` 参数 | 覆盖的行为 | 依赖 |
@@ -31,7 +45,8 @@ python -IBu scripts/review/check.py --only docs ops
 | `runtime`、`resources` | 控制器、准入、资源观测，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |
 | `storage` | 存储执行器和模拟后端 | Python |
 | `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go、Requests 和 PyYAML |
-| `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python，`--nextcloud` 另用 requests 与 cryptography |
+| `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python，`--nextcloud` 另用网盘安装包、Go、requests 和 cryptography |
+| `paper-roles` | 单独选用。学生、导师、管理员角色，退回、审核、冲突和导出 | PHP CLI、网盘安装包、Node.js、浏览器依赖和 requests |
 
 完整的 [Python 依赖](requirements.txt) 包含最小依赖、JSON Schema 和训练参数解析。在上面激活的环境中按需准备其余工具。以下命令适用于已配置可信软件源或已有本机缓存的开发机，联网前按[协作约定](../../CONTRIBUTING.md)安排下载。中央目录的共享缓存可直接复用。
 
@@ -55,7 +70,7 @@ python3 -IBu scripts/review/check.py --only storage exchange cloud
 python3 -IBu scripts/review/check.py --browser --race
 ```
 
-没有指定 `--only` 时运行全部组。每次输出 `target/local-check-*/` 路径，每组一个日志。看到 `PASS selected local checks` 后核对实际组名。`portal` 跳过的两组真实 HTTP 测试由 `http` 在服务启动后执行，另测观测服务降级，程序会核对测试总数及跳过数。
+默认运行日常组，另有 `accounts` 和 `paper-roles` 两组需要单独选择。`--full` 一次运行所有组并启用浏览器、Go 竞态和 Nextcloud 验证。每次输出 `target/local-check-*/` 路径，每组一个日志。看到 `PASS selected local checks` 后核对实际组名。`portal` 跳过的两组真实 HTTP 测试由 `http` 在服务启动后执行，另测观测服务降级，程序会核对测试总数及跳过数。
 
 只改门户交互时，`--only portal --browser` 无需数据库。它按正式功能配置打包到临时目录。浏览器只读取本地资源，接口响应来自[新建账号](r77/ui.cjs)、[学生权限与毕业](r79/ui.cjs)、[学生开通](r71/onboarding.cjs)和[工作区](r71/workspace.cjs)场景。检查目录包含各场景日志和明暗主题截图。覆盖纯数字学号、长账号和多行粘贴、老师、创建回执丢失后的重试、重置密码、等待审批、返回表单、显卡余量变化和账号切换。需要验证服务端行为时加上 `http`。
 
@@ -93,7 +108,7 @@ python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 
 跨版本发布额外运行 `python3 -IBu scripts/review/cloud_transition.py`。它从本地 Git 读取 v1.0.0 的 PHP、页面资源和归档接收器，在临时网盘上检查跨版本续传、旧页面送审和新版回执读取。需要完整历史，和 `--committed` 空目录检查分开运行。
 
-上面的 `cloud` 组去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件。桌面用第二个标签页验证版本冲突，再模拟分片写入后丢失回应，换一个无本地记录的浏览器恢复进度，校验后续字节和完整文件。截图与日志一起保存在本次检查目录。全部本地验证可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
+上面的 `cloud` 组去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件。桌面用第二个标签页验证版本冲突，再模拟分片写入后丢失回应，换一个无本地记录的浏览器恢复进度，校验后续字节和完整文件。截图与日志一起保存在本次检查目录。仅需日常组和临时网盘时可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
 
 ## 验证运维包
 
@@ -102,14 +117,14 @@ python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 ## 交接前从空目录复验
 
 ```bash
-python3 -IBu scripts/review/check.py --committed --browser --race --nextcloud
+python3 -IBu scripts/review/check.py --committed --full
 ```
 
 `--committed` 使用当前 Git 的 `HEAD`，未提交的改动不会进入验收。先提交到本地分支即可，无须推送。它会把提交解到空目录，按锁文件从本机 npm 缓存安装所需依赖，在新的进程中运行这份代码自己的检查。原目录里的 `node_modules`、脚本生成物和测试数据不会复制进去。日志与截图回收到 `target/committed-*/`。依赖缺失时按上方准备步骤补齐缓存。也可把范围缩到 `--committed --only docs ops`。
 
 ### 独立账号联调
 
-`accounts` 组使用 Chromium 验证登录和首次改密，单独选择才执行。先安装上表的浏览器依赖。准备未配置过的 Keycloak 26.8.2 发行目录、测试 JDK 和 Coder 2.38.7 可执行文件。设置 `LAB_TEST_KEYCLOAK`（包含 `bin/kc.sh` 的目录）、`LAB_TEST_JDK`（包含 `bin/java` 的目录）和 `LAB_TEST_CODER`（程序本身）。中央目录可沿用原缓存。环境只传程序路径，使用临时数据库、一次性凭据和回环地址。不要指向正在服务的 Keycloak 目录。
+`accounts` 组使用 Chromium 验证登录和首次改密，可用 `--only accounts` 单独选择。先安装上表的浏览器依赖。准备未配置过的 Keycloak 26.8.2 发行目录、测试 JDK 和 Coder 2.38.7 可执行文件。设置 `LAB_TEST_KEYCLOAK`（包含 `bin/kc.sh` 的目录）、`LAB_TEST_JDK`（包含 `bin/java` 的目录）和 `LAB_TEST_CODER`（程序本身）。中央目录可沿用原缓存。环境只传程序路径，使用临时数据库、一次性凭据和回环地址。不要指向正在服务的 Keycloak 目录。
 
 ```bash
 python3 -IBu scripts/review/check.py --only accounts

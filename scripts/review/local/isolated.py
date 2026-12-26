@@ -18,12 +18,28 @@ PG_CACHE = ROOT.parent / 'tmp-pg/pg16/usr/lib'
 
 def environment():
     # Keep dev hosts and real operator settings out of fixture processes.
-    keys = ('HOME', 'PATH', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'GOCACHE', 'GOPATH', 'GOMODCACHE')
+    keys = ('HOME', 'PATH', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'GOCACHE', 'GOPATH', 'GOMODCACHE', 'npm_config_cache')
     env = {key: os.environ[key] for key in keys if key in os.environ}
     bins = [str(path) for path in (TOOLS / 'go/bin', NODE) if path.is_dir()]
     env.update(PATH=os.pathsep.join(bins + [os.environ['PATH']]), GOPROXY='off', GOMAXPROCS='4', GOENV='off',
                GOTOOLCHAIN='local', NO_PROXY='localhost,127.0.0.1', npm_config_offline='true')
     return env
+
+
+def review_environment(work):
+    """Give the verifier an empty home. Share only the offline build caches."""
+    env = environment()
+    home = Path(work) / 'review-home'
+    home.mkdir(mode=0o700)
+    original = Path.home()
+    cache = Path(os.environ.get('XDG_CACHE_HOME') or original / '.cache')
+    env.setdefault('GOCACHE', str(cache / 'go-build'))
+    env.setdefault('GOMODCACHE', str(Path(env.get('GOPATH', '').split(os.pathsep)[0] or original / 'go') / 'pkg/mod'))
+    env.pop('GOPATH', None)
+    env['npm_config_cache'] = os.environ.get('npm_config_cache') or str(original / '.npm')
+    disabled = home / 'no-cluster'
+    disabled.write_text('apiVersion: v1\nkind: Config\ncontexts: []\n')
+    return dict(env, HOME=str(home), KUBECONFIG=str(disabled), TMPDIR=str(work))
 
 
 def postgres_bin(env):
@@ -39,10 +55,10 @@ def postgres_bin(env):
     elif shutil.which('pg_config', path=env['PATH']):
         folder = Path(subprocess.check_output(['pg_config', '--bindir'], env=env, text=True).strip())
     else:
-        raise RuntimeError('install PostgreSQL 16 or point LAB_TEST_PG_BIN at its bin directory')
+        raise RuntimeError('请安装 PostgreSQL 16 或将 LAB_TEST_PG_BIN 指向其 bin 目录')
     for name in ('postgres', 'psql', 'initdb'):
         if not os.access(folder / name, os.X_OK):
-            raise RuntimeError(f'missing {name} in {folder}')
+            raise RuntimeError(f'{folder} 中缺少可执行的 {name}，请核对 LAB_TEST_PG_BIN')
     return folder
 
 
@@ -56,18 +72,19 @@ def postgres():
         data = Path(work) / 'data'
         dsn = 'postgres://labpolicy@/postgres?' + urlencode({'host': private, 'sslmode': 'disable'})
         env.update(LAB_POLICY_TEST_DSN=dsn, PATH=str(binary) + os.pathsep + env['PATH'])
+        server_env = dict(env, HOME=str(work))
         subprocess.run([binary / 'initdb', '-D', data, '-U', 'labpolicy', '--encoding=UTF8', '--locale=C',
                         '--auth-local=trust', '--auth-host=reject', '--no-sync'],
-                       env=env, stdout=subprocess.DEVNULL, check=True, timeout=40)
+                       env=server_env, stdout=subprocess.DEVNULL, check=True, timeout=40)
         with (Path(work) / 'startup.log').open('w') as log:
             process = subprocess.Popen([binary / 'postgres', '-D', data, '-h', '', '-k', private],
-                                       env=env, stdout=log, stderr=subprocess.STDOUT)
+                                       env=server_env, stdout=log, stderr=subprocess.STDOUT)
             try:
                 for _ in range(150):
                     if process.poll() is not None:
                         raise RuntimeError('test PostgreSQL exited during startup')
                     result = subprocess.run([binary / 'psql', '-X', dsn, '-Atc', 'SELECT 1'],
-                                            env=env, capture_output=True, timeout=3)
+                                            env=server_env, capture_output=True, timeout=3)
                     if result.returncode == 0 and result.stdout.strip() == b'1':
                         break
                     time.sleep(0.1)

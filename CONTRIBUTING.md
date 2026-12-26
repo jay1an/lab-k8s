@@ -46,7 +46,7 @@ python3 -IBu scripts/review/check.py --only portal http --browser
 python3 -IBu scripts/review/check.py --only policy runtime student --race
 ```
 
-第一条检查交接资料和运维工具逻辑，第二条验证门户和独立测试环境，第三条验证服务和新生开通。第二、三条需要事先安装对应依赖。
+第一条检查交接资料和运维工具逻辑，第二条验证门户和独立测试环境，第三条验证服务和新生开通。可以给命令加 `--preflight` 先检查依赖。提交前对照[提交说明](.github/pull_request_template.md)写明已验证的场景和发布范围。
 
 - 官方 Coder 使用成品版本。Lab Policy、Runtime、Storage、Resources 和 Portal 独立开发，按现有架构契约接线。
 - Portal 位于 `web/lab-portal`，Node 版本要求见 `package.json`。安装依赖使用 `npm ci`。本机演示构建使用 `npm run build:demo`。正式构建必须提供项目要求的真实配置，不使用 fixture。

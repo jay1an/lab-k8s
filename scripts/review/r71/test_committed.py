@@ -10,14 +10,15 @@ from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from local import browser_env, committed
+from local.toolchain import Plan
 
 
 class HandoverTests(unittest.TestCase):
     def test_documentation_only_needs_no_database_browser_or_cloud(self):
         options = SimpleNamespace(nextcloud=False, browser=False)
         with patch.dict(os.environ, LAB_TEST_NEXTCLOUD='/missing', LAB_TEST_CJK_FONT='/absent'):
-            env = committed.tools({'docs'}, options)
-        self.assertFalse(any(name.startswith('LAB_') for name in env))
+            plan = Plan.select({'docs'}, options)
+            self.assertEqual(plan.paths({}), {})
 
     def test_just_screenshots_and_logs_survive_the_temporary_tree(self):
         with tempfile.TemporaryDirectory() as work:
