@@ -4,7 +4,9 @@ import App from '../App'
 import type { TrainingOption } from '../api/training'
 import { hardwareSelection, availability } from '../lib/trainingHardware'
 import { distributedCommand, draftFor, initialDraft, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
-import { trainingRequest } from '../lib/trainingCapacity'
+import { cardLimit, requestedRun } from '../lib/trainingOffer'
+import type { Me } from '../api/types'
+import { approvedRun, trainingRequest } from '../lib/trainingCapacity'
 import meBasic from '../fixtures/me/me-basic.json'
 import { ddp as sample } from '../examples'
 
@@ -205,5 +207,93 @@ describe('single-node training', () => {
     await waitFor(() => expect(api.createRequest).toHaveBeenCalledWith(expect.objectContaining({
       pool: 'gpu-standard', gpu_count: 2, gpu_scope: 'training',
     }), expect.any(String)))
+  })
+})
+
+describe('request to run', () => {
+  const manual = '/requests/new?pool=gpu-standard&for=training'
+  const edit = (label: string | RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+  it('switches between independent drafts, asking for the total even with one base card', async () => {
+    api.getMe.mockResolvedValue({ ...account(1), training_allowance: {standard_cards:1, max_minutes:480} })
+    api.trainingCapabilities.mockResolvedValue({...caps,profiles:[{...t4,max_free_on_node:0,available:0}]})
+    open('/requests/new')
+    const jobs = await screen.findByRole('button', { name: /GPU 任务.*单次训练/ })
+    edit(/申请用途/, '交互调试')
+    fireEvent.click(jobs)
+    expect(await screen.findByText('已有匹配的训练额度')).toBeVisible()
+    expect(screen.queryByRole('button', {name:'提交申请'})).toBeNull()
+    fireEvent.click(screen.getByRole('button', {name:'增加一张'}))
+    expect(screen.getByRole('button', {name:'增加一张'})).toBeDisabled()
+    expect(screen.getByLabelText(/申请用途/)).toHaveValue('')
+    edit('运行时长（分钟）', '125')
+    edit(/申请用途/, '双卡训练')
+    fireEvent.click(screen.getByRole('button', {name:/工作区.*交互调试/}))
+    expect(screen.getByLabelText(/申请用途/)).toHaveValue('交互调试')
+    expect(screen.getByLabelText('整卡数量')).toHaveValue(1)
+    fireEvent.click(screen.getByRole('button', { name: /GPU 任务.*单次训练/ }))
+    const send = await screen.findByRole('button', {name:'提交申请'})
+    await waitFor(()=>expect(send).toBeEnabled())
+    expect(screen.getByLabelText(/申请用途/)).toHaveValue('双卡训练')
+    fireEvent.click(send)
+    await screen.findByRole('link', {name:'查看申请'})
+    expect(api.createRequest).toHaveBeenCalledWith({ pool:'gpu-standard',gpu_tier:'standard',gpu_count:2,
+      gpu_scope:'training', duration_seconds:7500,reason:'双卡训练' }, expect.any(String))
+  })
+
+  it('prefills only a valid, covered run without submitting or exposing preferences in the URL', async () => {
+    open(manual)
+    await screen.findByText('已有匹配的训练额度')
+    edit('运行时长（分钟）', '125')
+    edit('显卡总数', '2')
+    fireEvent.click(screen.getByRole('link',{name:'新建 GPU 任务'}))
+    expect(await screen.findByLabelText('最长运行时间（分钟）')).toHaveValue(125)
+    expect(screen.getByRole('button',{name:'2 张'})).toHaveAttribute('aria-pressed','true')
+    expect(window.location.search).toBe('')
+    expect(api.createRequest).not.toHaveBeenCalled()
+    expect(api.submitTraining).not.toHaveBeenCalled()
+  })
+
+  it('checks eligibility again when shortening a fixed request, without losing the typed reason', async () => {
+    api.getMe.mockResolvedValue({...account(0),training_allowance:{standard_cards:1,max_minutes:480}})
+    open(trainingRequest(490))
+    await screen.findByLabelText(/申请用途/)
+    edit(/申请用途/, '需要长时间运行')
+    edit('运行时长（分钟）', '480')
+    expect(screen.getByText('已有匹配的训练额度')).toBeVisible()
+    edit('运行时长（分钟）', '481')
+    expect(screen.getByLabelText(/申请用途/)).toHaveValue('需要长时间运行')
+    await waitFor(()=>expect(screen.getByRole('button',{name:'提交申请'})).toBeEnabled())
+    expect(api.createRequest).not.toHaveBeenCalled()
+  })
+
+  it.each(['&cards=1.1', '&cards=3', '&cards=1&cards=2', '&pool=cpu'])('refuses an invalid fixed link %s',async suffix=>{
+    open(manual+suffix)
+    await screen.findByText('当前没有匹配的单机配置')
+    expect(screen.queryByLabelText('工作区类型')).toBeNull()
+    expect(api.listMyRequests).not.toHaveBeenCalled()
+  })
+
+  it('selects a matching premium environment and discards untrusted hints and unavailable hardware', () => {
+    const premium = {...t4, gpu_tier:'premium' as const, environment:'new-base',max_cards:4}
+    const earlier = {...premium, environment:'older', max_cards:1}
+    const profiles = [t4,earlier,premium]
+    const me = account(0) as unknown as Me
+    me.pools = me.pools.map(p=>({...p,open:true}))
+    me.grants = [{id:'approved',state:'ACTIVE',uses_consumed:0,subject_id:me.subject.coder_user_id,
+      valid_from:new Date(Date.now()-1000).toISOString(), valid_until:new Date(Date.now()+60000).toISOString(),
+      run_seconds:1200, spec:{pool:'gpu-premium',gpu_scope:'training',max_concurrent:1,max_uses:1,
+        max_spec:{gpu_standard:0,gpu_premium:4}}}] as Me['grants']
+    const choice = approvedRun(me,'approved')
+    expect(choice).toEqual({tier:'premium',cards:4,minutes:20})
+    expect(cardLimit(profiles,'premium')).toBe(4)
+    const dirty = {...choice,command:'foreign',project:'other',requirements:true,environment:'older'}
+    expect(requestedRun(me,profiles,dirty)).toEqual({...initialDraft,gpu_tier:'premium',gpu_count:4,
+      minutes:20,environment:'new-base'})
+    expect(requestedRun(me, [t4,earlier],dirty)).toBeNull()
+    expect(requestedRun(me, profiles,{...dirty,minutes:21})).toBeNull()
+    expect(requestedRun(me, profiles,{...dirty,cards:1.1})).toBeNull()
+    expect(requestedRun({...me,grants:[]},profiles,dirty)).toBeNull()
   })
 })

@@ -3,14 +3,24 @@ import type { Grant, Me } from '../api/types'
 import type { TrainingTier, TrainingSpec } from '../api/training'
 import { initialDraft, type TrainingDraft } from './trainingInput'
 
+export interface RunChoice {
+  tier: TrainingTier
+  cards: number
+  minutes: number
+}
+
 export const trainingPool = 'gpu-standard'
 export const poolFor = (tier: TrainingTier = 'standard') => tier === 'premium' ? 'gpu-premium' : trainingPool
 const fieldFor = (tier: TrainingTier = 'standard') => tier === 'premium' ? 'gpu_premium' : 'gpu_standard'
 
+export function trainingApplication(tier: TrainingTier = 'standard') {
+  return '/requests/new?pool=' + poolFor(tier) + '&for=training'
+}
+
 // Only hardware and duration cross tabs. Never send a path or command in the URL.
 export function trainingRequest(minutes = 60, cards = 1, tier: TrainingTier = 'standard') {
   const duration = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 ? minutes : 60
-  return '/requests/new?pool=' + poolFor(tier) + '&for=training&minutes=' + duration + (cards > 1 ? '&cards=' + cards : '')
+  return trainingApplication(tier) + '&minutes=' + duration + (cards > 1 ? '&cards=' + cards : '')
 }
 
 function directCards(me: Me, tier: TrainingTier, minutes: number) {
@@ -49,7 +59,7 @@ export function newTrainingDraft(me: Me, now = Date.now()): TrainingDraft {
   if (hasTaskAccess(me, 1, 'standard', initialDraft.minutes, now)) return initialDraft
   let minutes = 0
   for (const grant of me.grants) {
-    if (grant.spec.gpu_scope !== 'training' || !canUseTrainingGrant(me, grant, now)) continue
+    if (grant.spec.pool !== trainingPool || grant.spec.gpu_scope !== 'training' || !canUseTrainingGrant(me, grant, now)) continue
     const seconds = grant.run_seconds ?? 0
     if (Number.isFinite(seconds)) minutes = Math.max(minutes, Math.floor(seconds / 60))
   }
@@ -60,8 +70,9 @@ export function newTrainingDraft(me: Me, now = Date.now()): TrainingDraft {
 
 export function canUseTrainingGrant(me: Me, grant: Grant, now = Date.now()) {
   if (grant.remaining_cards != null && !(grant.remaining_cards > 0)) return false
-  return ['cpu', trainingPool].every(id => me.pools.some(p => p.id === id && p.open)) &&
-    trainingGrant(grant, me, now, 1, 'standard', 1, 1000, 2 ** 31)
+  const tier = grant.spec.pool === 'gpu-premium' ? 'premium' : 'standard'
+  return ['cpu', poolFor(tier)].every(id => me.pools.some(p => p.id === id && p.open)) &&
+    trainingGrant(grant, me, now, 1, tier, 1, 1000, 2 ** 31)
 }
 
 // An approval link carries no file paths, commands or authorizations. A
@@ -75,17 +86,20 @@ export function approvedRun(me: Me, id?: string, now = Date.now()) {
   if (!id) return null
   const grant = me.grants.find(g => g.id === id && g.spec.gpu_scope === 'training')
   if (!grant || !canUseTrainingGrant(me, grant, now)) return null
-  const cards = grant.spec.max_spec.gpu_standard
+  const tier: TrainingTier = grant.spec.pool === 'gpu-premium' ? 'premium' : 'standard'
+  const cards = grant.spec.max_spec[fieldFor(tier)]
   const minutes = Math.floor((grant.run_seconds ?? 0) / 60)
   if (!Number.isInteger(cards) || cards < 1 || cards > 8 ||
     !Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return null
-  return { cards, minutes }
+  return { cards, minutes, tier }
 }
 
-export function fitApproval(draft: TrainingDraft, approved: { cards: number; minutes: number }) {
+export function fitApproval(draft: TrainingDraft, approved: RunChoice) {
   // Only fill a blank form or adjust these fields on an explicit click.
   // A different card count can invalidate a previous torchrun launcher.
   return {
+    ...(approved.tier !== (draft.gpu_tier ?? 'standard') ?
+      {gpu_tier:approved.tier, gpu_type_id:undefined, environment:undefined, min_gpu_memory_gib:undefined} : {}),
     minutes: approved.minutes,
     gpu_count: approved.cards > 1 ? approved.cards : undefined,
     launcher: approved.cards === draft.gpu_count ? draft.launcher : undefined,

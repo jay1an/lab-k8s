@@ -165,7 +165,7 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
           needsGrant && preferred && !selected ? <Alert tone="warning">
             所选授权已不可用。<Link to="/grants">查看其他授权</Link>
           </Alert> :
-          needsGrant && selected && !draft.example && (draft.gpu_tier ?? 'standard') === 'standard'
+          needsGrant && selected && !draft.example && (draft.gpu_tier ?? 'standard') === selected.tier
             ? <Alert action={<button className="btn btn-small btn-secondary" type="button" disabled={pending}
                 onClick={() => update(fitApproval(draft, selected))}>按获批额度填写</button>}>
               所选授权可用 {selected.cards} 张 GPU，最长 {selected.minutes} 分钟。

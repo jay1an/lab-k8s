@@ -10,7 +10,7 @@ import { r15Client } from '../api/r15-adapter'
 import type { Me } from '../api/types'
 import { isRunningJob, trainingStatus, type TrainingJob } from '../api/training'
 import { ResultShortcut } from '../components/TrainingOutput'
-import { newTrainingDraft, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
+import { grantTaskLink, newTrainingDraft, trainingCapacity, trainingApplication } from '../lib/trainingCapacity'
 import { displayProject } from '../lib/trainingInput'
 import { formatDateTime, formatDuration } from '../lib/format'
 
@@ -65,6 +65,7 @@ export function OverviewCompute({ me, awaitingApproval }: { me: Me; awaitingAppr
   const seconds = approved ? approved.run_seconds : (allowance?.max_minutes ?? 0) * 60
   const trainingOnly = !!(allowance || approved)
   const canStart = open && enabled && !active && !jobs.error && !!jobs.data
+  const start = approved && !saved ? grantTaskLink(approved) : { to: request ? trainingApplication() : '/training/new' }
 
   return <section className="desk-panel desk-compute">
     <header><h2>{enabled ? 'GPU 任务' : '集群 GPU'}</h2>
@@ -83,7 +84,7 @@ export function OverviewCompute({ me, awaitingApproval }: { me: Me; awaitingAppr
           <div className="desk-figure">{open ? known ? <><strong>{free}</strong> / {total} 张</> : '暂未获取' : '未开放'}</div>
         </Link>
       </div>
-      {canStart && <Link className="btn btn-secondary" to={request ? trainingRequest() : '/training/new'}>
+      {canStart && <Link className="btn btn-secondary" {...start}>
         {saved ? <><Pencil />继续填写</> : <><Plus />{request ? '申请 GPU' : awaitingApproval && capacity.needsGrant ? '准备任务' : '新建任务'}</>}
       </Link>}
     </div>

@@ -2,6 +2,12 @@ import type { Environment, WorkspaceImage } from '../api/environments'
 
 export type WorkspacePool = 'cpu' | 'gpu-standard' | 'gpu-premium'
 
+export const requestPools: Record<WorkspacePool, string> = {
+  'gpu-standard': '标准 GPU',
+  'gpu-premium': '高级 GPU',
+  cpu: 'CPU 工作区',
+}
+
 export interface WorkspaceChoice {
   key: string
   value: string

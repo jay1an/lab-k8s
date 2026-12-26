@@ -1,4 +1,4 @@
-import { textLimit } from '../lib/applications'
+import { requestUse, textLimit } from '../lib/applications'
 import { useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
@@ -86,7 +86,7 @@ function RequestDetail({ id }: { id: string }) {
   }
 
   return <div className="desk activity-detail">
-    {workspace && request?.pool === workspace.fields.pool && !request.workspace_id
+    {workspace && request?.pool === workspace.fields.pool && requestUse(request) === 'workspace' && !request.workspace_id
       ? <Link className="activity-back" {...workspace.link}><ChevronLeft />返回创建工作区</Link>
       : <Link className="activity-back" to={fromGrants ? '/grants' : '/requests'}>
           <ChevronLeft />{fromGrants ? copy.grants.title : copy.requests.title}

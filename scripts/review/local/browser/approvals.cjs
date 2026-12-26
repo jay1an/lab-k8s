@@ -15,8 +15,16 @@ async function approvals(browser, { open, inspect, origin }) {
   const go = path => student.goto(origin + '/lab' + path)
   const pool = '/requests/new?pool=gpu-standard'
   const job = pool + '&for=training&cards=2&minutes=125'
-  const request = async (url, reason, scope) => {
-    await go(url)
+  const request = async (reason, scope) => {
+    await go(pool)
+    if (scope === 'training') {
+      // Begin with an existing interactive request. It must be possible to
+      // request a separate run without guessing a URL or creating a task first.
+      await student.getByRole('link', { name: '查看申请' }).waitFor()
+      await student.getByRole('button', { name: /GPU 任务.*单次训练/ }).click()
+      await student.getByLabel('显卡总数').fill('2')
+      await student.getByLabel('运行时长（分钟）').fill('125')
+    }
     const field = student.getByLabel(/申请用途/)
     await field.fill(reason)
     const button = student.getByRole('button', { name: '提交申请' })
@@ -27,8 +35,8 @@ async function approvals(browser, { open, inspect, origin }) {
     return row
   }
 
-  const work = await request(pool, '调试训练脚本', 'tier_extra')
-  const run = await request(job, '双卡训练计算示例', 'training')
+  const work = await request('调试训练脚本', 'tier_extra')
+  const run = await request('双卡训练计算示例', 'training')
   assert.notEqual(work.id, run.id)
   assert.equal(run.duration_seconds, 7500)
   assert.equal(run.spec.gpu_standard, 2)

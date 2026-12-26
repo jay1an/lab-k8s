@@ -14,7 +14,8 @@ import { useAsync } from '../hooks/useAsync'
 import { displayProject, draftFor, exampleDraft, initialDraft, prefilled, showCommand, showScript } from '../lib/trainingInput'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { TaskBell } from '../components/TaskAlerts'
-import { approvedRun, fitApproval, newTrainingDraft, trainingCapacity } from '../lib/trainingCapacity'
+import { requestedRun } from '../lib/trainingOffer'
+import { approvedRun, newTrainingDraft, trainingCapacity } from '../lib/trainingCapacity'
 import { jobGPU } from '../lib/trainingHardware'
 import { clearTrainingEntry, readTrainingEntry } from '../lib/trainingEntry'
 import { formatDateTime } from '../lib/format'
@@ -250,7 +251,7 @@ function NewTask() {
   const [query] = useSearchParams()
   const { hash, state } = useLocation()
   const from = query.get('from')
-  const { linear } = useTrainingAccess()
+  const { linear, profiles } = useTrainingAccess()
   const returned = query.get('draft')
   const [terminal] = useState(() => returned && !hash && !from && me ? readTrainingEntry(returned, me.subject.username) : null)
   useEffect(() => { clearTrainingEntry() }, [])
@@ -260,11 +261,11 @@ function NewTask() {
     return <ErrorState error={previous.error} onRetry={previous.reload} />
   }
   if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />
-  const preferred = !from && !hash && !returned && !query.has('example') && typeof state?.selectedApproval === 'string'
-    ? state.selectedApproval : undefined
-  const approved = me && approvedRun(me, preferred)
-  let draft = previous.data ? draftFor(previous.data.spec) : terminal ?? (me ? newTrainingDraft(me) : initialDraft)
-  if (approved) draft = { ...initialDraft, ...fitApproval(initialDraft, approved) }
+  const blank = !from && !hash && !returned && !query.has('example')
+  const preferred = blank && typeof state?.selectedApproval === 'string' ? state.selectedApproval : undefined
+  const hint = preferred && me ? approvedRun(me, preferred) : state?.requestedRun
+  const offer = blank && me ? requestedRun(me, profiles, hint) : null
+  let draft = previous.data ? draftFor(previous.data.spec) : terminal ?? offer ?? (me ? newTrainingDraft(me) : initialDraft)
   let issue = returned && !terminal && !from && !hash ? '未能恢复训练参数，请重新打开终端链接或手动填写。' : ''
   if (linear && query.get('example') === 'linear' && !from && !returned && !hash) draft = { ...initialDraft, example: 1 }
   if (hash && !from) {
