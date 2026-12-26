@@ -151,6 +151,7 @@ export function ErrorState({ error, onRetry, compact = false }: { error: unknown
 }
 
 export function Modal({
+  dismissDisabled = false,
   title,
   description,
   onClose,
@@ -162,6 +163,7 @@ export function Modal({
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  dismissDisabled?: boolean
 }) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
@@ -224,7 +226,7 @@ export function Modal({
             <h2>{title}</h2>
             {description ? <p className="panel-subtitle">{description}</p> : null}
           </div>
-          <button type="button" className="icon-button" aria-label={copy.common.close} onClick={onClose}>
+          <button type="button" className="icon-button" aria-label={copy.common.close} onClick={onClose} disabled={dismissDisabled}>
             ×
           </button>
         </div>

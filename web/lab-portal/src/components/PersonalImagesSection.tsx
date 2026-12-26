@@ -95,7 +95,7 @@ export function PersonalImagesSection() {
                   <h3>{item.name}</h3>
                   <p className="muted small">{poolLabel(item.pool)} · {sourceLabel(item.source)} · {visibilityLabel(item.visibility)}</p>
                 </div>
-                <Pill tone={personalImageStatusTone(item.status)}>{personalImageStatusLabel(item.status)}</Pill>
+                <Pill tone={personalImageStatusTone(item.status)}>{item.status === "uploading" ? "未传完" : personalImageStatusLabel(item.status)}</Pill>
               </header>
               {item.status === "uploading" ? (
                 <p className="muted small">已上传 {formatBytes(item.offset)} / {formatBytes(item.size_bytes ?? item.offset)}</p>

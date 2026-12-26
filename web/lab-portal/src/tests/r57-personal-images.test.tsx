@@ -89,7 +89,8 @@ describe("R57 我的镜像", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "导入镜像" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("option", { name: "CPU" })).toBeInTheDocument();
+    expect(dialog.getByText("CPU")).toBeInTheDocument();
+    expect(dialog.queryByRole("combobox")).not.toBeInTheDocument();
     expect(dialog.queryByRole("option", { name: "标准 GPU" })).not.toBeInTheDocument();
     expect(dialog.queryByLabelText(/允许管理员公开/)).not.toBeInTheDocument();
   });
