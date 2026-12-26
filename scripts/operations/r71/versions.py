@@ -205,10 +205,13 @@ PRE_CATALOGUE_RELEASES = (
 )
 R106_CONTROLLER = Version('5f085af63967b998acab3921843bfab419dc4df1',
                           '0df1d6eda92f35d819e4bb7137c6ad02dfc106eaaa3cac30f19e71b2969fca12')
+R108_API = Version('1c2bfaa9571f33cad754b4322b06df2982ca0c35',
+                   'b381b75d7b9b1d5f2c21bafcae2e7b2455a8abecd9bd12834b1820589f35aa8b')
 MAINTENANCE_RELEASES = PRE_CATALOGUE_RELEASES + (
     ('r99a', 'lab-runtime', Version(R99_SOURCE, 'fa1ecb7649223f412f35b447409b3a8317ffb5c2ef81959840e65b7d9c9e7e3b')),
     ('r99', 'lab-policy', Version(R99_SOURCE, '42394635017efd5acce59aeab67e22ba670b60657a3b1eeb01368fc9ab92f09c')),
     ('r106', 'lab-runtime', R106_CONTROLLER),
+    ('r108', 'lab-policy', R108_API),
 )
 COMPATIBLE_APIS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-policy')
 COMPATIBLE_CONTROLLERS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-runtime')
