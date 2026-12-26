@@ -2,11 +2,11 @@
 
 2026-12-26，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。以[发布记录](../scripts/operations/r71/versions.py)和[只读巡检](../scripts/operations/README.md)核对运行版本。早期状态可从 Git 历史和[旧记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R87 验收](reports/COORDINATOR-R87-REVIEW.md)
+[学生使用指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [R87 与 R88 验收](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 发布进度
 
-网盘、Runtime 和 Policy 已切换，数据库已到 0041。账号后台已从固定包接手。门户已切到 `portal-r87-6a522405b2f2`。各项隔离验收和现场验证范围见 [R87 记录](reports/COORDINATOR-R87-REVIEW.md)。
+网盘、Runtime 和 Policy 已切换，数据库已到 0041。账号后台已从固定包接手。门户已切到 `portal-r87-6a522405b2f2`。R88 已修复扩容后日备回执停更。日备覆盖与门户回执分别巡检。各项隔离验收和现场验证范围见 [发布记录](reports/COORDINATOR-R87-REVIEW.md)。
 
 ## 已上线
 

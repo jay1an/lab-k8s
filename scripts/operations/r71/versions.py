@@ -215,7 +215,7 @@ STATES = {
     'r88': State(R88_CONTROLLER, R87_API, True, True, True, web=True),
     'r88-web-off': State(R88_CONTROLLER, R87_API, True, True, True),
 }
-CURRENT = STATES['r87']
+CURRENT = STATES['r88']
 
 # Pausing enrollment is independent of upgrading training. Explicit paths
 # avoid accidentally allowing a downgrade when new states are added.
