@@ -313,3 +313,35 @@ func TestHomeDisabledAndUnauthorised(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func TestProjectsWithoutExchange(t *testing.T) {
+	home := t.TempDir()
+	cfg := testAuthConfig(true, 2, "token-two")
+	auth, err := NewAuthManager(writeTestAuth(t, cfg))
+	must(t, err)
+	prefix := "/nc-1/11111111111111111111111111111111"
+	s, err := NewProjectServer(auth, home, prefix)
+	must(t, err)
+	for _, path := range []string{prefix, prefix + "/", prefix + "/code", prefix + "-projects/.ssh", prefix + "-other/"} {
+		if w := personalRequest(s, "PROPFIND", path, ""); w.Code != 404 {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+	}
+	if w := personalRequest(s, "PROPFIND", prefix+"-projects/", ""); w.Code != 207 {
+		t.Fatal(w.Code)
+	}
+	if w := personalRequest(s, "PUT", prefix+"-projects/train.py", "print('train')"); w.Code != 201 {
+		t.Fatal(w.Code)
+	}
+	b, err := os.ReadFile(filepath.Join(home, "projects", "train.py"))
+	must(t, err)
+	if string(b) != "print('train')" {
+		t.Fatal("not in projects")
+	}
+	if w := personalRequest(s, "PUT", prefix+"-runs/"+taskID+"/keep", "x"); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	if status := requestStatus(t, s.Handler(), prefix+"-projects/train.py"); status != 401 {
+		t.Fatal(status)
+	}
+}

@@ -18,12 +18,13 @@ type Server struct {
 	views   []*webdav.Handler
 }
 
+func validServer(auth *AuthManager, prefix string) bool {
+	return auth != nil && strings.HasPrefix(prefix, "/") && !strings.HasSuffix(prefix, "/")
+}
+
 func NewServer(auth *AuthManager, fs *SecureFS, prefix string) (*Server, error) {
-	if auth == nil || fs == nil {
+	if !validServer(auth, prefix) || fs == nil {
 		return nil, errors.New("auth manager and filesystem are required")
-	}
-	if !strings.HasPrefix(prefix, "/") || strings.HasSuffix(prefix, "/") {
-		return nil, errors.New("invalid exchange URL prefix")
 	}
 	return &Server{
 		auth:   auth,
@@ -35,6 +36,17 @@ func NewServer(auth *AuthManager, fs *SecureFS, prefix string) (*Server, error) 
 			LockSystem: webdav.NewMemLS(),
 		},
 	}, nil
+}
+
+// NewProjectServer has no exchange handler or disk. The only DAV routes
+// are the same filtered projects and read-only results used by combined mode.
+func NewProjectServer(auth *AuthManager, home, prefix string) (*Server, error) {
+	if !validServer(auth, prefix) || home == "" {
+		return nil, errors.New("private Home and owner prefix are required")
+	}
+	s := &Server{auth: auth, prefix: prefix}
+	s.EnableHome(home)
+	return s, nil
 }
 
 func (s *Server) Prefix() string { return s.prefix }

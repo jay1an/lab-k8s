@@ -18,45 +18,87 @@ import (
 	"lab.example/exchange-dav/internal/exchange"
 )
 
-func main() {
-	var (
-		listen         = flag.String("listen", ":8443", "HTTPS listen address")
-		dataDir        = flag.String("data-dir", "/data", "mounted exchange volume root")
-		authFile       = flag.String("auth-file", "/run/exchange/auth/auth.json", "server-side credential document")
-		tlsCert        = flag.String("tls-cert", "/run/exchange/tls/tls.crt", "TLS certificate")
-		tlsKey         = flag.String("tls-key", "/run/exchange/tls/tls.key", "TLS private key")
-		mountInfoFile  = flag.String("mountinfo-file", "/proc/self/mountinfo", "Linux mount table; test override requires W4_EXCHANGE_TEST_MOUNTINFO=1")
-		expectedFSType = flag.String("expected-fstype", "", "required expected data mount filesystem type (Longhorn RWX uses nfs4)")
-		expectedSource = flag.String("expected-source", "", "required expected volume handle substring in the data mount source")
-		expectedUID    = flag.Int("expected-uid", 0, "required bound POSIX UID for the process and mounted files directory")
-		homeSource     = flag.String("home-source", "", "optional private Home Longhorn handle")
-	)
-	flag.Parse()
+type options struct {
+	listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile string
+	expectedFSType, expectedSource, homeSource                string
+	expectedUID                                               int
+	projectsOnly                                              bool
+}
 
-	if err := run(*listen, *dataDir, *authFile, *tlsCert, *tlsKey, *mountInfoFile,
-		*expectedFSType, *expectedSource, *expectedUID, *homeSource); err != nil {
+func main() {
+	var opts options
+	flag.StringVar(&opts.listen, "listen", ":8443", "HTTPS listen address")
+	flag.StringVar(&opts.dataDir, "data-dir", "/data", "experiment disk root, empty in projects-only mode")
+	flag.StringVar(&opts.authFile, "auth-file", "/run/exchange/auth/auth.json", "server-side credential document")
+	flag.StringVar(&opts.tlsCert, "tls-cert", "/run/exchange/tls/tls.crt", "TLS certificate")
+	flag.StringVar(&opts.tlsKey, "tls-key", "/run/exchange/tls/tls.key", "TLS private key")
+	flag.StringVar(&opts.mountInfoFile, "mountinfo-file", "/proc/self/mountinfo", "Linux mount table")
+	flag.StringVar(&opts.expectedFSType, "expected-fstype", "", "required experiment disk filesystem type")
+	flag.StringVar(&opts.expectedSource, "expected-source", "", "required experiment disk volume handle")
+	flag.IntVar(&opts.expectedUID, "expected-uid", 0, "bound POSIX UID")
+	flag.StringVar(&opts.homeSource, "home-source", "", "private Home Longhorn handle")
+	flag.BoolVar(&opts.projectsOnly, "projects-only", false, "expose only project and run views on Home")
+	flag.Parse()
+	if err := opts.run(); err != nil {
 		log.Printf("exchange-dav startup refused: %v", err)
 		os.Exit(1)
 	}
 }
 
-func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSType, expectedSource string, expectedUID int, homeSource string) error {
+func (o options) routes(auth *exchange.AuthManager, prefix string) (*exchange.Server, error) {
+	if o.projectsOnly {
+		if o.homeSource == "" || o.dataDir != "" || o.expectedFSType != "" || o.expectedSource != "" {
+			return nil, errors.New("projects-only mode requires Home and no experiment disk")
+		}
+	} else if o.dataDir == "" || o.expectedFSType == "" || o.expectedSource == "" {
+		return nil, errors.New("experiment disk binding is incomplete")
+	}
+	const personal = "/personal"
+	if o.homeSource != "" {
+		if err := exchange.VerifyHomeMount(personal, o.mountInfoFile, o.homeSource, o.expectedUID); err != nil {
+			return nil, err
+		}
+	}
+	if o.projectsOnly {
+		return exchange.NewProjectServer(auth, personal, prefix)
+	}
+	if err := exchange.VerifyMount(o.dataDir, o.mountInfoFile, o.expectedFSType, o.expectedSource); err != nil {
+		return nil, err
+	}
+	if err := exchange.VerifyDataDirectory(o.dataDir, o.expectedUID); err != nil {
+		return nil, err
+	}
+	if err := exchange.VerifyWritable(o.dataDir); err != nil {
+		return nil, err
+	}
+	if err := exchange.CleanupStaleTemps(o.dataDir); err != nil {
+		return nil, fmt.Errorf("stale upload cleanup failed: %w", err)
+	}
+	fs, err := exchange.NewSecureFS(o.dataDir)
+	if err != nil {
+		return nil, err
+	}
+	server, err := exchange.NewServer(auth, fs, prefix)
+	if err == nil && o.homeSource != "" {
+		server.EnableHome(personal)
+	}
+	return server, err
+}
+
+func (o options) run() error {
 	if os.Geteuid() == 0 {
 		return errors.New("refusing to run as root; run as the bound non-root UID")
 	}
-	if expectedUID <= 0 {
+	if o.expectedUID <= 0 {
 		return errors.New("--expected-uid is required")
 	}
-	if os.Geteuid() != expectedUID {
-		return fmt.Errorf("process UID %d does not match required UID %d", os.Geteuid(), expectedUID)
+	if os.Geteuid() != o.expectedUID {
+		return fmt.Errorf("process UID %d does not match required UID %d", os.Geteuid(), o.expectedUID)
 	}
-	if expectedFSType == "" || expectedSource == "" {
-		return errors.New("--expected-fstype and --expected-source are required")
-	}
-	if mountInfoFile != "/proc/self/mountinfo" && os.Getenv("W4_EXCHANGE_TEST_MOUNTINFO") != "1" {
+	if o.mountInfoFile != "/proc/self/mountinfo" && os.Getenv("W4_EXCHANGE_TEST_MOUNTINFO") != "1" {
 		return errors.New("mountinfo override is only allowed in isolated tests (W4_EXCHANGE_TEST_MOUNTINFO=1)")
 	}
-	auth, err := exchange.NewAuthManager(authFile)
+	auth, err := exchange.NewAuthManager(o.authFile)
 	if err != nil {
 		return err
 	}
@@ -66,23 +108,7 @@ func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSTy
 	}
 	log.Printf("exchange-dav generation=%d uid=%d", cfg.Generation, os.Geteuid())
 
-	fs, err := exchange.NewSecureFS(dataDir)
-	if err != nil {
-		return err
-	}
-	if err := exchange.VerifyMount(dataDir, mountInfoFile, expectedFSType, expectedSource); err != nil {
-		return err
-	}
-	if err := exchange.VerifyDataDirectory(dataDir, expectedUID); err != nil {
-		return err
-	}
-	if err := exchange.VerifyWritable(dataDir); err != nil {
-		return err
-	}
-	if err := exchange.CleanupStaleTemps(dataDir); err != nil {
-		return fmt.Errorf("stale upload cleanup failed: %w", err)
-	}
-	cert, err := tls.LoadX509KeyPair(tlsCert, tlsKey)
+	cert, err := tls.LoadX509KeyPair(o.tlsCert, o.tlsKey)
 	if err != nil {
 		return fmt.Errorf("TLS certificate/key unavailable: %w", err)
 	}
@@ -102,17 +128,11 @@ func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSTy
 		Certificates: []tls.Certificate{cert},
 	}
 	prefix := "/" + cfg.NCUID + "/" + cfg.StorageID
-	server, err := exchange.NewServer(auth, fs, prefix)
+	server, err := o.routes(auth, prefix)
 	if err != nil {
 		return err
 	}
-	if homeSource != "" {
-		if err := exchange.VerifyHomeMount("/personal", mountInfoFile, homeSource, expectedUID); err != nil {
-			return err
-		}
-		server.EnableHome("/personal")
-	}
-	ln, err := net.Listen("tcp", listen)
+	ln, err := net.Listen("tcp", o.listen)
 	if err != nil {
 		return err
 	}
@@ -126,7 +146,7 @@ func run(listen, dataDir, authFile, tlsCert, tlsKey, mountInfoFile, expectedFSTy
 	tlsListener := tls.NewListener(ln, tlsConfig)
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("exchange-dav listening on %s", listen)
+		log.Printf("exchange-dav listening on %s", o.listen)
 		errCh <- httpServer.Serve(tlsListener)
 	}()
 	signals := make(chan os.Signal, 1)
