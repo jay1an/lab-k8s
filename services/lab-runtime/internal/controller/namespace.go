@@ -8,8 +8,8 @@ import (
 )
 
 // GeneratedAt records when namespace settings changed. Liveness comes from
-// the controller lease and Policy reports. Always run server-side apply so
-// field ownership, defaulting and corrections still happen on every pass.
+// the controller lease and Policy reports. Changes of identity, version
+// or desired settings independently force a new server-side apply.
 func preserveProjectionTime(live, next map[string]any, now time.Time) {
 	previous, desired := nestedMap(live, "metadata"), nestedMap(next, "metadata")
 	if previous["name"] != desired["name"] || previous["deletionTimestamp"] != nil {

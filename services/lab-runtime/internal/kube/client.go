@@ -114,6 +114,10 @@ func pathFor(r Resource, namespace, name string) string {
 }
 
 func (c *Client) do(ctx context.Context, method, path, contentType string, body []byte) (int, []byte, error) {
+	return c.request(ctx, method, path, "application/json", contentType, body)
+}
+
+func (c *Client) request(ctx context.Context, method, path, accept, contentType string, body []byte) (int, []byte, error) {
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = 15 * time.Second
@@ -136,13 +140,7 @@ func (c *Client) do(ctx context.Context, method, path, contentType string, body 
 	if err != nil {
 		return 0, nil, err
 	}
-	if strings.Contains(path, "/log?container=task&") {
-		// Kubernetes negotiates the logs endpoint before returning the
-		// stream. A plain-text-only Accept header returns 406 on our API.
-		req.Header.Set("Accept", "*/*")
-	} else {
-		req.Header.Set("Accept", "application/json")
-	}
+	req.Header.Set("Accept", accept)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -426,7 +424,9 @@ func (c *Client) TrainingLog(ctx context.Context, namespace, name string) (strin
 		return "", fmt.Errorf("missing training log identity")
 	}
 	path := pathFor(Core("pods"), namespace, name) + "/log?container=task&tailLines=100&limitBytes=12288"
-	status, data, err := c.do(ctx, http.MethodGet, path, "", nil)
+	// Kubernetes negotiates the log endpoint before returning the stream.
+	// A plain-text-only Accept header returns 406 on our API.
+	status, data, err := c.request(ctx, http.MethodGet, path, "*/*", "", nil)
 	if err != nil {
 		return "", err
 	}

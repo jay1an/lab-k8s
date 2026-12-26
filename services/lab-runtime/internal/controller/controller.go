@@ -68,16 +68,20 @@ type Controller struct {
 	pendingHomeTask  *policy.HomeTask
 	pendingBackup    *policy.HomeBackupTask
 
-	mu       sync.Mutex
-	stats    Stats
-	applied  int64
-	observed map[string]Observed
+	mu                 sync.Mutex
+	stats              Stats
+	projections        projectionProofs
+	failedVersionLists []string
 }
 
 // Stats is a snapshot of counters.
 type Stats struct {
-	Reconciles             int64 `json:"reconciles"`
+	Reconciles int64 `json:"reconciles"`
+	// Applied includes confirmed objects to preserve the Policy status contract.
 	Applied                int64 `json:"applied"`
+	ProjectionWrites       int64 `json:"projection_writes"`
+	ProjectionUnchanged    int64 `json:"projection_unchanged"`
+	VersionListFailures    int64 `json:"version_list_failures"`
 	StaleSkipped           int64 `json:"stale_skipped"`
 	Users                  int   `json:"users"`
 	Observations           int64 `json:"observations"`
@@ -162,6 +166,9 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 		return nil, nil
 	}
 
+	c.mu.Lock()
+	projections := newProjectionPass(c.Client, c.projections)
+	c.mu.Unlock()
 	statuses := make([]policy.NamespaceStatus, 0, len(state.Users))
 	var errs []error
 	managed := 0
@@ -170,7 +177,7 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 			continue
 		}
 		managed++
-		status, err := c.reconcileUser(ctx, state, user)
+		status, err := c.reconcileUser(ctx, state, user, projections)
 		if err != nil {
 			status.Message = err.Error()
 			errs = append(errs, fmt.Errorf("user %s: %w", user.UserID, err))
@@ -184,6 +191,7 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 		statuses = append(statuses, status)
 	}
 
+	c.recordProjections(projections)
 	if len(statuses) > 0 {
 		ack, err := c.Policy.ReportNamespaces(ctx, statuses)
 		if err != nil {
@@ -220,7 +228,7 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 	return statuses, errors.Join(errs...)
 }
 
-func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredState, user policy.User) (policy.NamespaceStatus, error) {
+func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredState, user policy.User, projections *projectionPass) (policy.NamespaceStatus, error) {
 	status := policy.NamespaceStatus{
 		UserID:    user.UserID,
 		Namespace: user.Namespace,
@@ -280,6 +288,7 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 	}
 	objects := project.UserObjects(ds, projected)
 	objects = append(objects, project.PublicWeb(projected, c.WorkspaceWeb))
+	proofs := make(projectionProofs, len(objects)+1)
 	for _, obj := range objects {
 		if obj.Resource == project.NamespaceResource {
 			preserveProjectionTime(namespace, obj.Body, ds.GeneratedAt)
@@ -290,19 +299,22 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 		if skipPVC && obj.Resource.Plural == "persistentvolumeclaims" {
 			continue
 		}
-		if _, err := c.Client.ApplyObject(ctx, project.FieldManager, obj.Resource, obj.Namespace, obj.Name, obj.Body); err != nil {
+		if err := projections.apply(ctx, proofs, namespace, obj); err != nil {
 			return status, fmt.Errorf("apply %s/%s: %w", obj.Resource.Plural, obj.Name, err)
 		}
 		status.Applied++
 	}
-	if _, err := c.Client.PatchObject(ctx, project.ServiceAccountRes, user.Namespace, "default", map[string]any{
-		"automountServiceAccountToken": false,
-	}); err != nil {
+	tokenPolicy := project.Object{
+		Resource: project.ServiceAccountRes, Namespace: user.Namespace, Name: "default",
+		Body: map[string]any{"automountServiceAccountToken": false},
+	}
+	if err := projections.apply(ctx, proofs, namespace, tokenPolicy); err != nil {
 		return status, fmt.Errorf("disable default service account token: %w", err)
 	}
 	if err := c.reportSSDBinding(ctx, user, projected.SSD); err != nil {
 		return status, err
 	}
+	projections.confirm(proofs)
 	status.Ready = !exchangeBlocked
 	c.mu.Lock()
 	c.stats.Applied += int64(status.Applied)
