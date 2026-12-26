@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
+const trainingExample = require('../local/training-example.cjs')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs/promises')
 
@@ -7,7 +7,7 @@ const fs = require('node:fs/promises')
 // Do not submit a task, execute downloaded bytes or put the script in a workspace.
 module.exports = async function checkGuide(page, revision) {
   assert.match(revision, /^(HEAD|[0-9a-f]{40})$/)
-  const source = execFileSync('git', ['show', revision + ':web/lab-portal/src/examples/train.py'])
+  const source = trainingExample(revision, 'train.py')
   const help = page.locator('main .help')
   const link = help.getByRole('link', { name: '下载 train.py' })
   await link.waitFor()

@@ -58,7 +58,7 @@ def arguments(mode):
     if mode != 'example':
         return [script, mode]
     # Keep local edits and student files out of this operator-only sample.
-    source = 'web/lab-portal/src/examples/train.py'
+    source = 'services/lab-runtime/internal/training/examples/train.py'
     root = here.parents[2]
     example = subprocess.check_output(['git', 'show', 'HEAD:' + source], cwd=root, timeout=15)
     t.check((root / source).read_bytes() == example, 'uncommitted student example')

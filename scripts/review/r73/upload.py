@@ -16,7 +16,7 @@ from portal import accounts, t
 web = t.auth.cloud
 BASE = web['nc']
 MOUNT = '我的实验文件'
-EXAMPLE = ROOT / 'web/lab-portal/src/examples/train.py'
+EXAMPLE = ROOT / 'services/lab-runtime/internal/training/examples/train.py'
 STAMP = '1700000000'
 
 

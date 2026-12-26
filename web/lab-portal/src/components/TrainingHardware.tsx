@@ -4,7 +4,7 @@ import type { TrainingLauncher, TrainingOption, TrainingTier } from '../api/trai
 import { availability } from '../lib/trainingHardware'
 import type { hardwareSelection } from '../lib/trainingHardware'
 import type { TrainingDraft } from '../lib/trainingInput'
-import demo from '../examples/train_ddp.py?raw'
+import { ddp as demo } from '../examples'
 import { Field } from './ui'
 import './training-hardware.css'
 

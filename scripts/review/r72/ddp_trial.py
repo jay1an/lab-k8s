@@ -1,7 +1,7 @@
 """Small additions to the existing approved single-account browser trial."""
 from pathlib import Path
 
-EXAMPLE = Path(__file__).resolve().parents[3] / 'web/lab-portal/src/examples/train_ddp.py'
+EXAMPLE = Path(__file__).resolve().parents[3] / 'services/lab-runtime/internal/training/examples/train_ddp.py'
 
 
 def project(data_directory):

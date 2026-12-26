@@ -65,6 +65,7 @@ func (s *Server) registerTraining(mux *http.ServeMux) {
 				writeErr(w, r, err)
 				return
 			}
+			caps["examples"] = []string{"linear"}
 			caps["profiles"] = profiles
 			caps["launchers"] = []string{"python", "torchrun"}
 		}

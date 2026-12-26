@@ -145,7 +145,7 @@ def main():
                 'expected --verify and lab context')
     priority = json.loads(trial.kub('get', 'priorityclass', 'lab-batch', '-o', 'json'))
     trial.check(priority['preemptionPolicy'] == 'Never' and priority['value'] < 0, 'unexpected priority')
-    example = source('web/lab-portal/src/examples/train_ddp.py')
+    example = source('services/lab-runtime/internal/training/examples/train_ddp.py')
     runner = source('services/lab-runtime/internal/training/runner.py')
     with ExitStack() as stack:
         trial.add(stack, 'Namespace', trial.tag, labels={'pod-security.kubernetes.io/enforce': 'restricted'})

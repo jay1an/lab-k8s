@@ -58,7 +58,7 @@ func TestTrainingHTTP(t *testing.T) {
 	post(spec, 400)
 	e.srv.TrainingHardware = true
 	if code, data := e.userDo(t, "GET", "/api/v2/lab/platform/training/capabilities", token, nil); code != 200 || !bytes.Contains(data, []byte(`"max_cards":2`)) ||
-		!bytes.Contains(data, []byte(`"cuda":"12.8"`)) || !bytes.Contains(data, []byte(`"torchrun"`)) {
+		!bytes.Contains(data, []byte(`"cuda":"12.8"`)) || !bytes.Contains(data, []byte(`"torchrun"`)) || !bytes.Contains(data, []byte(`"examples":["linear"]`)) {
 		t.Fatal(code, string(data))
 	}
 	delete(spec, "gpu_count")

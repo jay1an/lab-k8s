@@ -64,6 +64,7 @@ const filters = [
 ] as const
 
 function TaskList() {
+  const { linear } = useTrainingAccess()
   const list = useTrainingHistory()
   const saved = useHasTaskDraft()
   const create = <Link className="btn btn-primary" to={createPath}>
@@ -133,7 +134,7 @@ function TaskList() {
         <h2>{saved ? '有一个任务尚未提交' : '还没有 GPU 任务'}</h2>
         {!saved && <p>提交 Python 脚本，训练结束自动释放显卡。</p>}
         {create}
-        {!saved && <Link to="/guide?topic=training">用示例跑第一次训练</Link>}
+        {!saved && <Link to={linear ? createPath + '?example=linear' : '/guide?topic=training'}>用示例跑第一次训练</Link>}
       </section> : null}
     </div>
   )
@@ -186,7 +187,7 @@ function TaskDetail({ id }: { id: string }) {
   const canViewOutput = !!job.started_at || job.status === 'succeeded' || ['script_error','oom'].includes(job.reason ?? '')
   const spec = job.spec
   const quotaBlocked = active && job.reason === 'waiting_for_quota' && !item.error
-  const missing = quotaBlocked && me ? trainingCapacity(me, draftFor(spec)).waiting : []
+  const missing = quotaBlocked && me ? trainingCapacity(me, spec).waiting : []
   return <div className="tasks">
     <Link className="task-back" to={base}><ChevronLeft />GPU 任务</Link>
     <PageHeader title={displayProject(spec)} actions={<>
@@ -241,6 +242,7 @@ function NewTask() {
   const [query] = useSearchParams()
   const { hash } = useLocation()
   const from = query.get('from')
+  const { linear } = useTrainingAccess()
   const returned = query.get('draft')
   const [terminal] = useState(() => returned && !hash && !from && me ? readTrainingEntry(returned, me.subject.username) : null)
   useEffect(() => { clearTrainingEntry() }, [])
@@ -252,6 +254,7 @@ function NewTask() {
   if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />
   let draft = previous.data ? draftFor(previous.data.spec) : terminal ?? initialDraft
   let issue = returned && !terminal && !from && !hash ? '未能恢复训练参数，请重新打开终端链接或手动填写。' : ''
+  if (linear && query.get('example') === 'linear' && !from && !returned && !hash) draft = { ...initialDraft, example: 1 }
   if (hash && !from) {
     try { draft = prefilled(hash, me!.subject.username) }
     catch { issue = '终端传来的参数不完整，请重新填写。' }

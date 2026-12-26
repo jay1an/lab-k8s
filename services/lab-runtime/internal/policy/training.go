@@ -8,6 +8,7 @@ import (
 )
 
 const ExchangeSource = "exchange"
+const ExampleSource = "example"
 
 type TrainingSpec struct {
 	ProjectSource   string   `json:"project_source,omitempty"`

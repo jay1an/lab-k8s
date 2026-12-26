@@ -41,6 +41,7 @@ export interface Placement extends TrainingProfile {
 }
 
 export interface TrainingCapabilities {
+  examples?: string[]
   profiles?: TrainingOption[]
   launchers?: TrainingLauncher[]
   enabled: boolean
@@ -53,7 +54,7 @@ export interface TrainingCapabilities {
 
 export interface TrainingSpec extends HardwareRequest {
   project: string
-  project_source?: 'exchange'
+  project_source?: 'exchange' | 'example'
   script: string
   args: string[]
   input?: string

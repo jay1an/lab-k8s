@@ -151,7 +151,7 @@ python3 -IBu scripts/operations/r74/academic.py check
 | GPU 额度还有两张，工作区只能选一张 | 确认相同型号在单台节点上的空卡数、模板支持上限和预留数。同一工作区不能跨节点拼卡 | 点“刷新余量”。型号、数量保留，原配置不可用时不允许创建。改选后核对创建入口 |
 | 总共空闲两张，双卡任务还在排队 | 核对单台机器的空卡、CPU、内存和驱动信息。`waiting_for_node` 表示没有合适的单机组合。`waiting_for_quota` 表示额度暂不可用 | 等待一台兼容机器空出两张。不要把分散在两台机器的卡数相加，也不要以低功耗判断可用 |
 | 显卡详情缺失，训练页提示待更新 | 在 01 执行 `python3 -IBu scripts/operations/r72/telemetry.py verify`，核对两个采集器、读取服务和 [Policy 对采样时间的要求](../../services/lab-policy/internal/store/training_nodes.go) | 两个节点均显示驱动和支持的 CUDA 版本，任务页同机余量恢复。训练镜像 CUDA 版本可以低于驱动显示值 |
-| 双卡只用了第一张，或出现两份结果 | 查看启动方式，检查脚本是否读取 `LOCAL_RANK`、划分数据以及只由主进程保存共享文件 | 用[双卡示例](../../web/lab-portal/src/examples/train_ddp.py)对照。日志中应有两个不同的设备编号，最终只有一个模型文件 |
+| 双卡只用了第一张，或出现两份结果 | 查看启动方式，检查脚本是否读取 `LOCAL_RANK`、划分数据以及只由主进程保存共享文件 | 用[双卡示例](../../services/lab-runtime/internal/training/examples/train_ddp.py)对照。日志中应有两个不同的设备编号，最终只有一个模型文件 |
 | 停止后额度未退 | 看同账号的工作区、任务和退出中的 Pod。检查 `labctl.py doctor` 的“个人盘文件服务”。无法识别的旧网盘副本即使已缩到 0，也会影响 Runtime 确认归属 | [核对旧版本和观测](../../scripts/operations/r76/README.md)。确认工作负载实际退出，Policy 记录释放，可用额度恢复。不要手改账本 |
 | 有空卡但无法提交 | 账号是否已开通任务、当前授权有效期、CPU 和内存余量、是否已有一项任务 | 确认任务列表与额度，避免重复提交。低 GPU 利用率不表示空闲 |
 | 任务无法找到数据 | 来源是个人盘还是交换盘，项目与输入路径是否匹配，任务启动前是否移动文件 | 任务内 `/input` 可只读访问，输出在个人盘 `~/LabRuns/`。一次失败不必重开 CPU 工作区 |

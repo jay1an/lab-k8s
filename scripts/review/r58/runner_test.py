@@ -75,6 +75,24 @@ class RunTest(unittest.TestCase):
         self.assertEqual(runner.json.loads((self.output/'project/args').read_text()),self.spec['args'])
         self.assertFalse((self.project/'args').exists())
 
+    def test_runtime_examples_ignore_home_directories(self):
+        # Neither an existing project named "linear" nor an external mount is a source.
+        (self.home / 'linear').symlink_to(self.project)
+        for count, script in [(1, 'train.py'), (2, 'train_ddp.py')]:
+            task = str(uuid.uuid4())
+            spec = dict(script=script, project_source='example', project='linear', gpu_count=count, args=[])
+            content = (src.parent / 'examples' / script).read_text()
+            with self.assertRaisesRegex(runner.Reject, 'bad_path'):
+                runner.prepare(spec, task, self.home)
+            digest = runner.prepare(spec, task, self.home, example=content)
+            run = self.home / 'LabRuns' / task
+            runner.verify(spec, digest, run)
+            self.assertEqual((run / 'project' / script).read_text(), content)
+            self.assertEqual([p.name for p in (run / 'project').iterdir()], [script])
+            with self.assertRaises(FileExistsError):
+                runner.prepare(spec, task, self.home, example=content)
+        self.assertFalse((self.project / 'train_ddp.py').exists())
+
     def test_changed_copy(self):
         digest=self.prepare()
         (self.output/'project/train.py').write_text('raise SystemExit(5)')

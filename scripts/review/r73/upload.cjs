@@ -57,7 +57,7 @@ async function run() {
     let sent
     page.on('request', req => { if (match(req)) sent = performance.now() })
     const start = performance.now()
-    await chooser.setFiles('web/lab-portal/src/examples/train.py')
+    await chooser.setFiles('services/lab-runtime/internal/training/examples/train.py')
     const uploaded = await response
     const received = performance.now()
     assert.equal(uploaded.status(), 201)

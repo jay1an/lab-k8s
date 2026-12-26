@@ -9,7 +9,7 @@ import { cloudDriveConfig, cloudFilesUrl, personalFolderUrl } from '../lib/cloud
 import { hasProjectViews, hasCloudExchange } from '../lib/storageAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { useTrainingAccess } from '../portal/TrainingAccess'
-import exampleScript from '../examples/train.py?raw'
+import { linear as exampleScript } from '../examples'
 import { DDPDownload } from '../components/TrainingHardware'
 import './overview.css'
 import './guide.css'
@@ -69,6 +69,7 @@ export function GuidePage() {
   const projectUrl = cloud.enabled && hasProjectViews(access, !!training.exchange)
     ? personalFolderUrl(cloud, 'projects') : undefined
   const tutorial = training.enabled && <Question title="让 GPU 在后台跑训练" icon={Gpu} initial={showTraining}>
+    {training.linear && <Link className="btn btn-small btn-primary" to="/training/new?example=linear">直接试用示例</Link>}
     <TrainingGuide projectUrl={projectUrl} />
   </Question>
   const download = <Question title="下载代码和模型" icon={Download} initial={showDownload}>

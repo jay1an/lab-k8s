@@ -6,7 +6,7 @@ import { hardwareSelection, availability } from '../lib/trainingHardware'
 import { distributedCommand, draftFor, initialDraft, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
 import { trainingRequest } from '../lib/trainingCapacity'
 import meBasic from '../fixtures/me/me-basic.json'
-import sample from '../examples/train_ddp.py?raw'
+import { ddp as sample } from '../examples'
 
 const t4: TrainingOption = {
   gpu_type_id: 'tesla-t4-16gb', gpu_tier: 'standard', environment: 'pytorch-2.7.1-cu128',
@@ -77,6 +77,48 @@ describe('single-node training', () => {
       expect(() => prefilled(encode({ ...spec, ...override }), 'student')).toThrow()
     }
   })
+  it('previews the built-in recipe without submitting or carrying paths from a student project', async () => {
+    api.trainingCapabilities.mockResolvedValue({ ...caps, examples: ['linear'] })
+    open()
+    fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: 'projects/我的模型' } })
+    fireEvent.change(screen.getByLabelText('运行命令'), { target: { value: 'my.py --resume' } })
+    fireEvent.click(screen.getByRole('button', { name: '试用示例' }))
+    expect(screen.getByText('用 PyTorch 拟合一条直线')).toBeVisible()
+    expect(screen.queryByLabelText('项目目录')).toBeNull()
+    expect(api.submitTraining).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '双卡 DDP' }))
+    expect(screen.getByRole('link', { name: '下载代码' })).toHaveAttribute('download', 'train_ddp.py')
+    const button = screen.getByRole('button', { name: '提交示例任务' })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(api.submitTraining).toHaveBeenCalledTimes(1))
+    const spec = api.submitTraining.mock.calls[0][0]
+    expect(spec).toEqual({ project_source: 'example', project: 'linear', script: 'train_ddp.py',
+      launcher: 'torchrun', cpu: 1, memory_gib: 2, minutes: 5, gpu_count: 2,
+      environment: t4.environment, gpu_tier: 'standard', args: [] })
+    expect(draftFor(spec)).toMatchObject({ example: 2, project: '' })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '返回我的项目' }))
+    expect(screen.getByLabelText('项目目录')).toHaveValue('projects/我的模型')
+    expect(screen.getByLabelText('运行命令')).toHaveValue('my.py --resume')
+  })
+
+  it('keeps a one-card allowance and explicit submit when following a sample link', async () => {
+    api.trainingCapabilities.mockResolvedValue({ ...caps, examples: ['linear'] })
+    api.getMe.mockResolvedValue(account(1))
+    open('/training/new?example=linear')
+    const submit = await screen.findByRole('button', { name: '提交示例任务' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '双卡 DDP' }))
+    expect(screen.getByRole('link', { name: '申请 2 张 GPU' })).toBeVisible()
+    expect(api.submitTraining).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '单卡' }))
+    fireEvent.click(screen.getByRole('button', { name: '提交示例任务' }))
+    await waitFor(() => expect(api.submitTraining).toHaveBeenCalledTimes(1))
+    expect(api.submitTraining.mock.calls[0][0]).toMatchObject({ project_source: 'example', gpu_count: 1,
+      launcher: 'python', script: 'train.py', minutes: 5 })
+  })
+
   it('requires an explicit multi-card launcher, then submits one job and drops DDP on single', async () => {
     open()
     fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: 'ddp' } })

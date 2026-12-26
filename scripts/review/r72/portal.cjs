@@ -7,7 +7,7 @@ let example
 function register(routes, pages, revision) {
   if (pages?.some(key => key === 'ddpform' || key === 'ddpresult')) {
     assert.match(revision, /^(HEAD|[0-9a-f]{40})$/)
-    example = require('node:child_process').execFileSync('git', ['show', revision + ':web/lab-portal/src/examples/train_ddp.py'])
+    example = require('../local/training-example.cjs')(revision, 'train_ddp.py')
   }
   if (pages?.includes('ddpform')) routes.ddpform = 'training/new'
   if (pages?.includes('ddpresult')) {

@@ -2,6 +2,17 @@
 
 适用于 [GPU 任务](../web/lab-portal/src/components/TrainingForm.tsx)。交互式 Coder 工作区走模板接口，两条路径共享账号额度和物理容量。以下路径相对于 `/api/v2/lab/platform`。旧的门户和资源快照契约保持原样。
 
+## 示例任务
+
+当 `GET /training/capabilities` 返回的 `examples` 包含 `linear` 时，门户可通过普通训练接口提交下面的示例。仅支持以下两种固定组合。旧账号仍须有对应额度或授权。
+
+| 显卡数 | `script` | `launcher` |
+| --- | --- | --- |
+| 1 | `train.py` | `python` |
+| 2 | `train_ddp.py` | `torchrun` |
+
+两者均使用 `project_source: example`、`project: linear`、空 `args`、`cpu: 1`、`memory_gib: 2`、`minutes: 5`。不得提供输入目录或安装依赖。型号和训练环境仍经普通硬件校验。Policy 和 Runtime 独立复核，后者在准备阶段从构建时嵌入的[源码](../services/lab-runtime/internal/training/examples/)生成脚本，复用同一份项目准备、摘要校验、调度及回收流程。示例不挂载公共库和实验盘。任务副本属于本人的个人盘。
+
 ## 选择
 
 1. `GET /training/capabilities` 沿用 `enabled`、`gpu_count`（默认 1）、`gpu_type`、`max_active`、`max_minutes` 和 `exchange`。有权限且功能已启用时另含 `profiles` 和 `launchers`。没有扩展字段时只发送原来的单卡请求。
@@ -39,7 +50,7 @@
 
 [节点选择](../services/lab-policy/internal/store/training_nodes.go) 要求库存、分配和采集信息有效，驱动版本支持所选环境，算力匹配。扣除已派发但尚未出现在采样中的任务。先满足显卡、CPU 和内存要求，再优先填满已有负载的节点，尽量留下完整空闲机器。锁定型号行后读其他任务的占用。写入节点选择、额度和型号占用在同一个事务中。取消、超时和失败也要等实例退出确认后再释放。
 
-[Runtime](../services/lab-runtime/internal/training/hardware.go) 独立校验允许的配置，创建一项整卡 Job。镜像、Pod 约束和通信范围均由平台决定。脚本启动前检查设备数及型号。[示例](../web/lab-portal/src/examples/train_ddp.py) 在不同进程划分样本、同步梯度，主进程保存模型。
+[Runtime](../services/lab-runtime/internal/training/hardware.go) 独立校验允许的配置，创建一项整卡 Job。镜像、Pod 约束和通信范围均由平台决定。脚本启动前检查设备数及型号。[示例](../services/lab-runtime/internal/training/examples/train_ddp.py) 在不同进程划分样本、同步梯度，主进程保存模型。
 
 ## 新增型号或环境
 

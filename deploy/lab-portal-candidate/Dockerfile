@@ -2,11 +2,12 @@
 #   docker build -f deploy/lab-portal-candidate/Dockerfile -t lab-portal-candidate:<git-sha> .
 # 本环境没有构建/推送镜像，image digest 由发布流水线生成，不能伪造。
 FROM node:22.20.0-bookworm-slim AS build
-WORKDIR /src
+WORKDIR /src/web/lab-portal
 COPY web/lab-portal/package.json web/lab-portal/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/lab-portal/ ./
-COPY deploy/lab-portal-candidate/ /deploy/lab-portal-candidate/
+COPY deploy/lab-portal-candidate/ /src/deploy/lab-portal-candidate/
+COPY services/lab-runtime/internal/training/examples/ /src/services/lab-runtime/internal/training/examples/
 ARG VITE_CODER_ACCESS_URL
 ARG VITE_CODER_APP_HOSTNAME
 ARG PORTAL_SOURCE_REF
@@ -34,7 +35,7 @@ FROM nginxinc/nginx-unprivileged:1.27-alpine
 # 发布流水线应固定 digest；这里只固定可追溯 tag，未声称已构建。
 COPY deploy/lab-portal-candidate/nginx.conf /etc/nginx/nginx.conf
 # dist 内容就是 HTML 根；nginx 以 -p /usr/share/nginx/ 解析相对 root html。
-COPY --from=build /src/dist/ /usr/share/nginx/html/
+COPY --from=build /src/web/lab-portal/dist/ /usr/share/nginx/html/
 USER 101
 EXPOSE 8080
 CMD ["nginx", "-p", "/usr/share/nginx/", "-g", "daemon off;"]

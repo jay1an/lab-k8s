@@ -65,7 +65,7 @@
 
 ## 学生训练示例
 
-日常门户验证从浏览器下载 [train.py](../../web/lab-portal/src/examples/train.py) 和 [train_ddp.py](../../web/lab-portal/src/examples/train_ddp.py)，与固定提交逐字节比对，不提交 GPU 任务。
+日常门户验证从浏览器下载 [train.py](../../services/lab-runtime/internal/training/examples/train.py) 和 [train_ddp.py](../../services/lab-runtime/internal/training/examples/train_ddp.py)，与固定提交逐字节比对，不提交 GPU 任务。
 
 [双卡实机验证](../review/r72/ddp_probe.py) 用 `--verify` 在两台机器依次检查隔离 Pod 的 CUDA 库、驱动、两个进程、模型及退出。要验证真实申请、网盘和回收，见[验收账号流程](../review/README.md)。这些操作实际使用 GPU。
 

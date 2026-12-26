@@ -70,6 +70,7 @@ class Checks:
         self.run('portal-browser-build', ['node_modules/.bin/vite', 'build', '--outDir', dist],
                  cwd=WEB, env={**self.env, **BUILD_ENV})
         with browser_environment(self.env) as browser:
+            self.run('portal-training', ['node', HERE / 'r83/training.cjs', dist, self.logs], env=browser)
             self.run('portal-members', ['node', HERE / 'r77/ui.cjs', dist, self.logs], env=browser)
             self.run('portal-student-services', ['node', HERE / 'r79/ui.cjs', dist, self.logs], env=browser)
             for scenario in ('onboarding', 'workspace'):

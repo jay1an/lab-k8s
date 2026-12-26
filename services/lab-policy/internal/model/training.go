@@ -13,6 +13,7 @@ const TrainingGrant = "training"
 
 const TrainingGPU = "tesla-t4-16gb"
 const TrainingExchange = "exchange"
+const TrainingExample = "example"
 
 // Nil preserves the shared workspace budget for existing accounts.
 type TrainingAllowance struct {
@@ -75,8 +76,22 @@ func (s TrainingSpec) UsesExchange() bool {
 	return s.ProjectSource == TrainingExchange || s.InputSource == TrainingExchange
 }
 
+// An example is a named recipe from the fixed Runtime release. It is not
+// a user-supplied file, URL or alternate source of storage privileges.
+func (s TrainingSpec) validExample() bool {
+	if s.Project != "linear" || len(s.Args) != 0 || s.Input != "" ||
+		s.InputSource != "" || s.Requirements || s.Minutes != 5 || s.CPU != 1 || s.MemoryGiB != 2 || s.GPUCount == nil {
+		return false
+	}
+	return (s.Cards() == 1 && s.Script == "train.py" && s.Launcher == "python") ||
+		(s.Cards() == 2 && s.Script == "train_ddp.py" && s.Launcher == "torchrun")
+}
+
 func (s TrainingSpec) Validate() *Error {
-	if (s.ProjectSource != "" && s.ProjectSource != TrainingExchange) ||
+	if s.ProjectSource == TrainingExample && !s.validExample() {
+		return NewError(CodeValidationFailed, "invalid built-in training example").WithDetail("reason", "training_example")
+	}
+	if (s.ProjectSource != "" && s.ProjectSource != TrainingExchange && s.ProjectSource != TrainingExample) ||
 		(s.InputSource != "" && (s.InputSource != TrainingExchange || s.Input == "")) {
 		return NewError(CodeValidationFailed, "invalid file source").WithDetail("reason", "training_source")
 	}

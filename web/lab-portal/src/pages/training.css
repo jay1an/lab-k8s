@@ -67,7 +67,7 @@ a.task-line:hover { background: var(--surface-hover,var(--accent-weak)); text-de
 .task-submit .btn { min-height: 40px; }
 .task-toolbar .task-select { display:none; }
 .task-older { display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:14px var(--task-gap); border-top:1px solid var(--border); }
-.task-form-heading { display:flex; gap:12px; justify-content:space-between; align-items:center; }
+.task-form-heading { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; }
 .task-form-heading .btn { margin:-6px -8px -6px 0; color:var(--accent); }
 .task-recent { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
 .task-recent button { display:flex; align-items:center; gap:12px; text-align:left; padding:12px; border:1px solid transparent; border-radius:9px; background:transparent; color:var(--text); font:inherit; }

@@ -121,6 +121,9 @@ func Build(p Plan, suspend bool) (obj, error) {
 		}})
 	}
 	if p.Phase == "prepare" {
+		if p.Spec.ProjectSource == policy.ExampleSource {
+			controls["example"] = exampleScript(p.Spec)
+		}
 		env = append(env, obj{"name": "NVIDIA_VISIBLE_DEVICES", "value": "void"})
 		mounts = append(mounts, obj{"name": "home", "mountPath": "/source"})
 		if p.Exchange != nil {

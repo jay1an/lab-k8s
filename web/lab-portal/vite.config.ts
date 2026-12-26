@@ -24,6 +24,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    fs: { allow: ['.', '../../services/lab-runtime/internal/training/examples'] },
   },
   preview: {
     host: '127.0.0.1',

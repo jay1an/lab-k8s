@@ -4,6 +4,7 @@ import { preferences } from './trainingHardware'
 export type TrainingDrive = 'home' | 'exchange'
 
 export interface TrainingDraft extends HardwareRequest {
+  example?: 1 | 2
   project: string
   projectBase: TrainingDrive
   command: string
@@ -99,6 +100,7 @@ export function exchangePath(path: string) {
 }
 
 export function displayProject(spec: TrainingSpec) {
+  if (spec.project_source === 'example') return spec.gpu_count === 2 ? '双卡示例 · 线性回归' : '单卡示例 · 线性回归'
   return spec.project_source === 'exchange' ? '/exchange/' + spec.project : spec.project
 }
 
@@ -129,7 +131,20 @@ export function trainingPaths(d: TrainingDraft, user: string) {
   return { project, input, nested, drive }
 }
 
+// Previewing an example must never erase a half-filled personal project.
+// Only this fixed recipe crosses the wire; no paths or arguments are inherited.
+export function exampleDraft(count: 1 | 2): TrainingDraft {
+  return { ...initialDraft, example: count, gpu_count: count, launcher: count === 2 ? 'torchrun' : 'python',
+    project: 'linear', command: count === 2 ? 'train_ddp.py' : 'python train.py', minutes: 5 }
+}
+
 export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
+  if (d.example) {
+    const recipe = exampleDraft(d.example)
+    return { project_source: 'example', project: recipe.project, script: d.example === 2 ? 'train_ddp.py' : 'train.py',
+      args: [], cpu: recipe.cpu, memory_gib: recipe.memory_gib, minutes: recipe.minutes, gpu_count: d.example,
+      launcher: recipe.launcher, gpu_tier: 'standard', environment: d.environment }
+  }
   const { project, input, nested, drive } = trainingPaths(d, user)
   const [script, ...args] = literalArgs(d.command)
   const entry = relative(script, '脚本')
@@ -158,10 +173,11 @@ export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args' | 'launch
 }
 
 export function draftFor(spec: TrainingSpec): TrainingDraft {
+  if (spec.project_source === 'example') return { ...initialDraft, example: spec.gpu_count === 2 ? 2 : 1 }
   const input = spec.input ?? ''
   const nested = spec.project_source === spec.input_source && input.startsWith(spec.project + '/') && input.length > spec.project.length + 1
   return {
-    ...preferences(spec),
+    example: undefined, ...preferences(spec),
     project: spec.project, projectBase: spec.project_source ?? 'home',
     command: spec.launcher === 'torchrun' ? showScript(spec) : showCommand(spec), requirements: !!spec.requirements,
     inputBase: nested ? 'project' : spec.input_source ?? 'home', input: nested ? input.slice(spec.project.length + 1) : input,

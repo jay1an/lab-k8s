@@ -83,3 +83,9 @@
   .task-gpu-choice { grid-template-columns: minmax(0, 1fr); }
   .task-count { gap: 6px; }
 }
+
+.training-example { display: grid; min-width: 0; gap: 18px; }
+.training-example .task-count { max-width: 270px; }
+.training-example h3 { margin: 0 0 6px; font-size: 16px; }
+.training-example p { margin: 0; font-size: 14px; color: var(--secondary); line-height: 1.7; }
+.training-example code { white-space: normal; overflow-wrap: anywhere; }

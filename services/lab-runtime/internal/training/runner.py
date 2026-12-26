@@ -350,9 +350,27 @@ def source_roots(stack, spec, root, exchange):
     return roots
 
 
-def prepare(spec, task, root='/source', exchange='/exchange'):
+def stage_example(stack, spec, example):
+    """Use the same copier, syntax checks and digest as a student project."""
+    entry = spec['script']
+    if not example or spec['project'] != 'linear' or entry not in ('train.py', 'train_ddp.py'):
+        raise Reject('bad_path')
+    path = stack.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))
+    os.mkdir(path + '/linear', 0o700)
+    with open(path + '/linear/' + entry, 'xb') as out:
+        out.write(example.encode('utf-8'))
+    fd = os.open(path, D_FLAGS)
+    stack.callback(os.close, fd)
+    return fd
+
+
+def prepare(spec, task, root='/source', exchange='/exchange', example=None):
     with contextlib.ExitStack() as stack:
-        roots = source_roots(stack, spec, root, exchange)
+        if spec.get('project_source') == 'example':
+            roots = source_roots(stack, {}, root, exchange)
+            roots['example'] = stage_example(stack, spec, example)
+        else:
+            roots = source_roots(stack, spec, root, exchange)
         home = roots['']
         if not str(uuid.UUID(task)) == task:
             raise Reject('bad_path')
@@ -494,7 +512,7 @@ def main():
     signal.alarm(remaining)
     try:
         if phase == 'prepare':
-            contract = prepare(spec,args['id'])
+            contract = prepare(spec, args['id'], example=args.get('example'))
             with open('/dev/termination-log','w') as out:
                 out.write(contract)
             print('已准备项目副本', flush=True)

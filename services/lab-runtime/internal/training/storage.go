@@ -12,6 +12,9 @@ import (
 
 func validSources(p Plan) bool {
 	s := p.Spec
+	if s.ProjectSource == policy.ExampleSource {
+		return validExample(s) && p.Exchange == nil && len(p.Claims) == 0
+	}
 	if (s.ProjectSource != "" && s.ProjectSource != policy.ExchangeSource) ||
 		(s.InputSource != "" && (s.InputSource != policy.ExchangeSource || s.Input == "")) {
 		return false

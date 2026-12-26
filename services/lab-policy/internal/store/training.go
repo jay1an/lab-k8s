@@ -363,8 +363,11 @@ type TrainingScope struct {
 	Claims          map[uuid.UUID][]string
 }
 
-func (s TrainingScope) claims(id uuid.UUID) []string {
+func (s TrainingScope) claims(id uuid.UUID, spec model.TrainingSpec) []string {
 	claims := []string{}
+	if spec.ProjectSource == model.TrainingExample {
+		return claims
+	}
 	for _, name := range []string{"datasets", "models"} {
 		if slices.Contains(s.Claims[id], name) {
 			claims = append(claims, name)

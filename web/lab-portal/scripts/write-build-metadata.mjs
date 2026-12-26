@@ -71,7 +71,7 @@ if (gitRoot) {
   sourceRef = head
   // 必须从仓库根检查产品与部署输入；之前从 web/lab-portal 查嵌套路径会漏报脏文件。
   dirty =
-    execFileSync('git', ['status', '--porcelain', '--', 'web/lab-portal', 'deploy/lab-portal-candidate'], {
+    execFileSync('git', ['status', '--porcelain', '--', 'web/lab-portal', 'deploy/lab-portal-candidate', 'services/lab-runtime/internal/training/examples'], {
       cwd: gitRoot,
       encoding: 'utf8',
     }).trim() !== ''

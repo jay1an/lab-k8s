@@ -12,7 +12,7 @@ import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { useTaskDraft } from '../portal/TaskDraft'
 import { useTrackJob, useTrainingProgress } from '../portal/TrainingProgress'
-import { displayProject, distributedCommand, draftFor, showCommand, trainingSpec } from '../lib/trainingInput'
+import { displayProject, distributedCommand, draftFor, exampleDraft, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
 import { poolFor, trainingCapacity, trainingRequest } from '../lib/trainingCapacity'
@@ -20,6 +20,7 @@ import { hardwareSelection } from '../lib/trainingHardware'
 import { TrainingHardware } from './TrainingHardware'
 import { formatDateTime } from '../lib/format'
 import { Alert, ErrorState, Field, Modal, PageHeader } from './ui'
+import { ExampleResources, TrainingExample } from './TrainingExample'
 import { TrainingFiles } from './TrainingFiles'
 
 const base = '/training'
@@ -27,7 +28,7 @@ const base = '/training'
 export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraft; issue: string; resume: boolean }) {
   const { api, me } = usePortal()
   const navigate = useNavigate()
-  const { draft, resumed, pending, change, start, finish, discard } = useTaskDraft(initial, resume)
+  const { draft: saved, resumed, pending, change, start, finish, discard } = useTaskDraft(initial, resume)
   const [validation, setValidation] = useState(resumed ? '' : issue)
   const [error, setError] = useState<unknown>(null)
   const lock = useRef(false)
@@ -41,6 +42,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
   const storage = useStorageAccess()
   const { access } = storage
   const training = useTrainingAccess()
+  const draft = saved.example ? exampleDraft(saved.example) : saved
   const hardware = hardwareSelection(training, draft)
   const exchange = training.exchange && !!access?.exchange_bytes
   useVisiblePoll(training.retry, training.profiles ? 15_000 : 0, training.pending)
@@ -57,11 +59,11 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
   const { needsGrant, lowQuota, waiting, expires, startBy } = trainingCapacity(me,draft)
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', poolFor(draft.gpu_tier)].some(pool => !me.pools.find(p => p.id === pool)?.open)
-  const unsupported = hardware.unavailable || (/^\s*torchrun(?:\s|$)/.test(draft.command)
+  const unsupported = (draft.example && !training.linear ? '示例暂不可用，请切换到自己的项目。' : '') || hardware.unavailable || (/^\s*torchrun(?:\s|$)/.test(draft.command)
     ? '请填写脚本和参数，在训练资源中选择张数和启动方式。' : '')
   const disabled = !!unsupported || unavailable || pending || !!active || !list.data || !!list.error || needsGrant || blocked || closed || lowQuota
   function update(patch: Partial<TrainingDraft>) {
-    const launcher = hardware.ddp && patch.command ? distributedCommand(patch.command) : undefined
+    const launcher = hardware.ddp && !patch.example && patch.command ? distributedCommand(patch.command) : undefined
     change(launcher ? { ...patch, ...launcher } : patch)
     setValidation('')
     setError(null)
@@ -102,36 +104,45 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
     <form className="task-compose" onSubmit={submit}>
       <section className="task-sheet task-form">
         <div className="task-form-heading">
-          <h2>运行项目</h2>
-          {!!recent.length && <button className="btn btn-ghost btn-small" type="button" disabled={pending}
+          <h2>{draft.example ? '运行示例' : '运行项目'}</h2>
+          {(training.linear || draft.example) && <button type="button" className="btn btn-ghost btn-small" disabled={pending}
+            onClick={() => update({ example: draft.example ? undefined : 1 })}>
+            {draft.example ? '返回我的项目' : '试用示例'}
+          </button>}
+          {!draft.example && !!recent.length && <button className="btn btn-ghost btn-small" type="button" disabled={pending}
             onClick={() => setReuse(true)}><History />复用参数</button>}
         </div>
-        <TrainingFiles draft={draft} update={update} pending={pending} exchange={exchange}
-          cloudExchange={hasCloudExchange(access)} projects={hasProjectViews(access, exchange)}
-          owner={me.subject.coder_user_id} user={username} />
-        {unavailable && <Alert tone="warning" action={storage.error ?
-          <button type="button" className="btn btn-small btn-secondary" onClick={storage.retry}>重试</button> : null}>
-          {storage.loading ? '正在确认网盘权限…' : '暂时无法使用“我的实验文件”。请检查网盘连接或改用个人盘。'}
-        </Alert>}
-        {(access?.datasets || access?.models) && <div className="task-public">
-          <span>公共只读目录</span>
-          {access.datasets && <code>/datasets</code>}
-          {access.models && <code>/models</code>}
-        </div>}
+        {draft.example ? <TrainingExample cards={draft.example} selection={hardware} pending={pending}
+          change={example => update({ example })} /> : <>
+          <TrainingFiles draft={draft} update={update} pending={pending} exchange={exchange}
+            cloudExchange={hasCloudExchange(access)} projects={hasProjectViews(access, exchange)}
+            owner={me.subject.coder_user_id} user={username} />
+          {unavailable && <Alert tone="warning" action={storage.error ?
+            <button type="button" className="btn btn-small btn-secondary" onClick={storage.retry}>重试</button> : null}>
+            {storage.loading ? '正在确认网盘权限…' : '暂时无法使用“我的实验文件”。请检查网盘连接或改用个人盘。'}
+          </Alert>}
+          {(access?.datasets || access?.models) && <div className="task-public">
+            <span>公共只读目录</span>
+            {access.datasets && <code>/datasets</code>}
+            {access.models && <code>/models</code>}
+          </div>}
+        </>}
       </section>
       <section className="task-sheet task-form">
         <h2>训练资源</h2>
-        <TrainingHardware draft={draft} update={update} pending={pending} selection={hardware} stale={!!training.error} />
-        <div className="task-fields">
-          <Field label="CPU（核）"><input type="number" min="1" max="8" required value={draft.cpu || ''} disabled={pending}
-            onChange={e => update({ cpu: Number(e.target.value) })} /></Field>
-          <Field label="内存（GiB）"><input type="number" min="2" max="32" required value={draft.memory_gib || ''} disabled={pending}
-            onChange={e => update({ memory_gib: Number(e.target.value) })} /></Field>
-        </div>
-        <Field label="最长运行时间（分钟）" hint={startBy ? '单次训练须在 ' + formatDateTime(startBy) + ' 前调度，排队不计时。' : expires ? '临时授权至 ' + formatDateTime(expires) : '训练结束或达到时限后自动释放显卡。'}>
-          <input type="number" aria-label="最长运行时间（分钟）" value={draft.minutes || ''} min="1" max="1440"
-            onChange={e => update({ minutes: Number(e.target.value) })} disabled={pending} required />
-        </Field>
+        {draft.example ? <ExampleResources selection={hardware} stale={!!training.error} /> : <>
+          <TrainingHardware draft={draft} update={update} pending={pending} selection={hardware} stale={!!training.error} />
+          <div className="task-fields">
+            <Field label="CPU（核）"><input type="number" min="1" max="8" required value={draft.cpu || ''} disabled={pending}
+              onChange={e => update({ cpu: Number(e.target.value) })} /></Field>
+            <Field label="内存（GiB）"><input type="number" min="2" max="32" required value={draft.memory_gib || ''} disabled={pending}
+              onChange={e => update({ memory_gib: Number(e.target.value) })} /></Field>
+          </div>
+          <Field label="最长运行时间（分钟）" hint={startBy ? '单次训练须在 ' + formatDateTime(startBy) + ' 前调度，排队不计时。' : expires ? '临时授权至 ' + formatDateTime(expires) : '训练结束或达到时限后自动释放显卡。'}>
+            <input type="number" aria-label="最长运行时间（分钟）" value={draft.minutes || ''} min="1" max="1440"
+              onChange={e => update({ minutes: Number(e.target.value) })} disabled={pending} required />
+          </Field>
+        </>}
         {list.error ? <ErrorState error={list.error} onRetry={list.reload} compact /> :
           active ? <Alert><Link to={base + '/' + active.id}>已有任务进行中，查看进度</Link></Alert> :
           blocked ? <Alert><Link to="/storage">个人盘还未就绪，查看状态</Link></Alert> :
@@ -149,7 +160,7 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
               target="_blank" rel="noopener noreferrer">
               {hardware.count === 1 ? '申请 GPU' : '申请 ' + hardware.count + ' 张 GPU'}<ArrowUpRight />
             </Link>
-            : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : '提交任务'}</button>}
+            : <button className="btn btn-primary" type="submit" disabled={disabled}>{pending ? '提交中…' : draft.example ? '提交示例任务' : '提交任务'}</button>}
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => {
             discard()
             navigate(base)
@@ -162,7 +173,8 @@ export function TrainingForm({ initial, issue, resume }: { initial: TrainingDraf
     }>
       <div className="task-recent">
         {recent.map(job => <button type="button" key={job.id} onClick={() => {
-          update(draftFor(job.spec))
+          const previous = draftFor(job.spec)
+          update(previous.example ? { example: previous.example } : previous)
           setReuse(false)
         }}>
           <span className="task-file"><strong>{displayProject(job.spec)}</strong><span>{showCommand(job.spec)}</span>

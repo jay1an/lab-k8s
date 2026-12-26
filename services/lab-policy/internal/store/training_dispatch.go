@@ -95,7 +95,7 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 			stopTraining(p, "cancelled", "access_changed", now)
 		case p.Deadline != nil && !now.Before(*p.Deadline):
 			stopTraining(p, "timed_out", "deadline", now)
-		case p.Phase == "train" && (!env.authorized(p, now) || !slices.Equal(scope.claims(owner), p.Claims)):
+		case p.Phase == "train" && (!env.authorized(p, now) || !slices.Equal(scope.claims(owner, p.Spec), p.Claims)):
 			stopTraining(p, "cancelled", "access_changed", now)
 		case p.Phase == "" && now.Sub(p.CreatedAt) >= 24*time.Hour:
 			stopTraining(p, "timed_out", "queue_timeout", now)
@@ -243,7 +243,7 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 				return err
 			}
 			p.Placement = placement
-			p.Claims = scope.claims(p.Owner)
+			p.Claims = scope.claims(p.Owner, p.Spec)
 			selected = true
 			break
 		}

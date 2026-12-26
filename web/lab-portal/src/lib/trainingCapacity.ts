@@ -1,6 +1,6 @@
 import { grantGPUType } from '../api/gpu'
 import type { Grant, Me } from '../api/types'
-import type { TrainingTier } from '../api/training'
+import type { TrainingTier, TrainingSpec } from '../api/training'
 import type { TrainingDraft } from './trainingInput'
 
 export const trainingPool = 'gpu-standard'
@@ -50,7 +50,7 @@ export function canUseTrainingGrant(me: Me, grant: Grant, now = Date.now()) {
 
 // Policy repeats the decision under the owner lock. Training approvals specify
 // total cards for one run and do not stack with shared or temporary allowances.
-export function trainingCapacity(me: Me, draft: TrainingDraft, now = Date.now()) {
+export function trainingCapacity(me: Me, draft: TrainingDraft | TrainingSpec, now = Date.now()) {
   const { limits, effective, usage, reserved } = me.usage
   const cpu = draft.cpu * 1000
   const bytes = draft.memory_gib * 2 ** 30

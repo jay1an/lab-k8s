@@ -22,7 +22,7 @@
 - [下载代码和模型](https://coder.lab.apple1ab.site/lab/guide?topic=download)在浏览器生成工作区命令。GitHub 默认使用官方 ZIP，Hugging Face 和魔搭分别使用自己的客户端。验收账号试用的代理已撤回。
 - [创建工作区](https://coder.lab.apple1ab.site/lab/workspaces/new)从申请或查看个人盘返回时，在当前标签页恢复参数。已有待审批申请可直接查看。可用卡数受单机余量、账号额度和模板限制，提交前重新核对。
 - [独立 GPU 任务](https://coder.lab.apple1ab.site/lab/training)和“我的实验文件”保留 `r22a`、`r22b`、`r44qaabf396` 的原授权。新学生获得直接 T4 权限并完成同步后可提交独立任务，网盘入口随管理员选项开通。可从“我的项目”或“我的实验文件”选择项目和只读数据目录，也可从新版工作区运行 `lab train`。每人同时一项，可选 1 张或同机 2 张 T4，支持单进程和 torchrun 单机 DDP，与工作区共用额度。审批不占卡，任务完成后回收。见[临时授权](reports/COORDINATOR-R68-TRAINING.md)、[项目内输入](reports/COORDINATOR-R69-TRAINING.md)和[容量统计](reports/COORDINATOR-R70-CAPACITY.md)。
-- 已开通独立训练的同学可以从[首次训练示例](https://coder.lab.apple1ab.site/lab/guide?topic=training)下载或复制 `train.py`。双卡示例 [train_ddp.py](../web/lab-portal/src/examples/train_ddp.py) 可在选卡后直接下载。无需准备数据。现网下载文件与临时 T4 任务测试的源码一致，训练和 CPU 重新加载权重均已验证。
+- 已开通独立训练的同学可以从[首次训练示例](https://coder.lab.apple1ab.site/lab/guide?topic=training)下载或复制 `train.py`。双卡示例 [train_ddp.py](../services/lab-runtime/internal/training/examples/train_ddp.py) 可在选卡后直接下载。无需准备数据。现网下载文件与临时 T4 任务测试的源码一致，训练和 CPU 重新加载权重均已验证。
 - [论文归档](https://cloud.lab.apple1ab.site/apps/lab_papers/)仅在网盘办理。学生可保存草稿、按类别组织子目录、从网盘导入或移动材料，在审核决定前撤回。见[应用维护说明](../deploy/coder-candidate/r45/thesis/lab_papers/README.md)。导师通过后自动进入按年归档的队列，收到有效回执后显示已归档。管理员可代审。通过及归档版本只读。`r22a`、`r22b` 暂时绑定 `r45-teacher`，`r8-admin` 是平台管理员。见[保存与撤回](reports/COORDINATOR-R48-LIVE.md)、[论文与公共资料](reports/COORDINATOR-R59-CLOUD.md)。
 
 ## 集群和数据
