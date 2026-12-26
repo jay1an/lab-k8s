@@ -32,7 +32,7 @@ func TestR34TActivePodsHTTPExact(t *testing.T) {
 	}
 	res := admitted.Reservation
 	now := e.now.Add(time.Second)
-	if _, _, _, err := e.st.RecordObservations(ctx, []store.Observation{{WorkspaceID: ws, CoderUserID: u,
+	if _, _, err := e.st.RecordObservations(ctx, []store.Observation{{WorkspaceID: ws, CoderUserID: u,
 		Namespace: model.NamespaceFor(u), BuildID: *res.BuildID, ReservationID: res.ID,
 		SpecRevision: res.SpecRevision, Kind: "pod", Name: "ws-1", ObjectUID: "uid-1", State: "running",
 		CPU: 1000, Memory: 1 << 30, Source: "kubernetes", ObservedAt: now, ScanID: uuid.New(), ListComplete: true}}); err != nil {

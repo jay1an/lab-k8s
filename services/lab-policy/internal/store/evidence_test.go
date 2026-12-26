@@ -38,7 +38,7 @@ func bindRes(t *testing.T, st *store.PG, res *model.Reservation) {
 
 func mustObserve(t *testing.T, st *store.PG, o store.Observation) {
 	t.Helper()
-	accepted, rejected, _, err := st.RecordObservations(context.Background(), []store.Observation{o})
+	accepted, rejected, err := st.RecordObservations(context.Background(), []store.Observation{o})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestForeignObservationCannotCommit(t *testing.T) {
 	foreign.CoderUserID = uuid.New()
 	foreign.Namespace = "unrelated"
 	foreign.ReservationID = uuid.New()
-	_, rejected, _, err := st.RecordObservations(ctx, []store.Observation{foreign})
+	_, rejected, err := st.RecordObservations(ctx, []store.Observation{foreign})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestWrongObjectCannotReleaseCurrentInstance(t *testing.T) {
 	mustObserve(t, st, obsFor(res, "current", "running", time.Now().UTC().Add(time.Second), uuid.New(), true))
 	oldScan := uuid.New()
 	old := obsFor(res, "old", "missing", time.Now().UTC().Add(2*time.Second), oldScan, true)
-	if n, rejected, _, err := st.RecordObservations(ctx, []store.Observation{old}); err != nil || n != 0 || len(rejected) != 1 {
+	if n, rejected, err := st.RecordObservations(ctx, []store.Observation{old}); err != nil || n != 0 || len(rejected) != 1 {
 		t.Fatalf("accepted old instance: n=%d rejected=%v err=%v", n, rejected, err)
 	}
 	var uid, state string

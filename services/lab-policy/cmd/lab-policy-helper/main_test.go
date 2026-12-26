@@ -101,17 +101,7 @@ func setup(t *testing.T, ready bool) *fixture {
 		t.Fatal(err)
 	}
 	if ready {
-		h, err := st.GetHome(ctx, u)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.Status = model.HomeReady
-		limit := int64(10 << 30)
-		h.HardLimitBytes = &limit
-		h.Enforce = "project_quota"
-		if _, err := st.UpdateHome(ctx, *h, uuid.Nil); err != nil {
-			t.Fatal(err)
-		}
+		testdb.SetHomeQuota(t, st, u, 10<<30, "project_quota")
 	}
 	fc := &fakeCoder{
 		ws:     map[uuid.UUID]coder.Workspace{ws: {ID: ws, OwnerID: u, TemplateID: tpl, Name: "alice-dev"}},

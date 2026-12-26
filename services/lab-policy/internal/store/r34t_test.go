@@ -40,7 +40,7 @@ func TestR34TActivePodsExactInstance(t *testing.T) {
 	missing.Name, missing.ObjectUID, missing.State = "ws-old", "uid-missing", "missing"
 	succeeded := base
 	succeeded.Name, succeeded.ObjectUID, succeeded.State = "done", "uid-succeeded", "succeeded"
-	if n, rej, _, err := st.RecordObservations(ctx, []store.Observation{run, missing, succeeded}); err != nil || n != 3 {
+	if n, rej, err := st.RecordObservations(ctx, []store.Observation{run, missing, succeeded}); err != nil || n != 3 {
 		t.Fatalf("observations: %d %v %v", n, rej, err)
 	}
 	q := store.ActivePodsQuery{WorkspaceID: ws, CoderUserID: u, Namespace: model.NamespaceFor(u),

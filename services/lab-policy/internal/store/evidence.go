@@ -46,13 +46,13 @@ type Rejection struct {
 // RecordObservations validates each observation against the exact reservation
 // and binding before it can change the ledger. A failed commit is an error, not
 // an "accepted".
-func (s *PG) RecordObservations(ctx context.Context, in []Observation) (int, []Rejection, []Drift, error) {
+func (s *PG) RecordObservations(ctx context.Context, in []Observation) (int, []Rejection, error) {
 	accepted := 0
 	var rejected []Rejection
 	for _, o := range in {
 		ok, rej, err := s.applyObservation(ctx, o)
 		if err != nil {
-			return accepted, rejected, nil, err
+			return accepted, rejected, err
 		}
 		if !ok {
 			rejected = append(rejected, *rej)
@@ -60,7 +60,7 @@ func (s *PG) RecordObservations(ctx context.Context, in []Observation) (int, []R
 		}
 		accepted++
 	}
-	return accepted, rejected, nil, nil
+	return accepted, rejected, nil
 }
 
 func (s *PG) applyObservation(ctx context.Context, o Observation) (bool, *Rejection, error) {

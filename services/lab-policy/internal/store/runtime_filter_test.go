@@ -79,7 +79,7 @@ func TestRuntimeDesiredExcludesOnlyTerminalReservations(t *testing.T) {
 
 	// A Runtime observation for a released workspace is still rejected by the
 	// existing fencing path; no filtering/accepted shortcut was added.
-	accepted, rejected, _, err := st.RecordObservations(ctx, []store.Observation{{
+	accepted, rejected, err := st.RecordObservations(ctx, []store.Observation{{
 		WorkspaceID: rows[2].w, CoderUserID: u, Namespace: model.NamespaceFor(u),
 		Kind: "pod", Name: "stale-pod", State: "inactive",
 	}})

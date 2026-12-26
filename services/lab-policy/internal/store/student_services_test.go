@@ -78,14 +78,14 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	exec(`UPDATE homes SET status='READY', initialized=true,volume_name='pvc-example',hard_limit_bytes=requested_bytes WHERE coder_user_id=$1`)
 	// CPU changes include independently decoded GPU pointers. Equal values
 	// are allowed, an old quota editor may not override a service selection.
-	snapshot, err := st.Snapshot(ctx, owner)
+	account, err := st.GetAccount(ctx, owner)
 	must(err)
 	cpu := int64(3000)
-	snapshot.Limits.CPUMillicores = &cpu
-	patch := store.SubjectPatch{Budget: &snapshot.Limits, Reason: "adjust CPU"}
+	account.Limits.CPUMillicores = &cpu
+	patch := store.SubjectPatch{Budget: &account.Limits, Reason: "adjust CPU"}
 	_, _, err = st.UpdateSubject(ctx, owner, actor, patch, time.Now())
 	must(err)
-	snapshot.Limits.GPUStandard = nil
+	account.Limits.GPUStandard = nil
 	if _, _, err = st.UpdateSubject(ctx, owner, actor, patch, time.Now()); err == nil {
 		t.Fatal("stale CPU editor could clear GPU quota")
 	}

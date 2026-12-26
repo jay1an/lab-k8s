@@ -256,30 +256,7 @@ func OwnerLabel(id uuid.UUID) string { return id.String() }
 // HomeClaim is the personal PVC name: home-<uuid32>.
 func HomeClaim(id uuid.UUID) string { return "home-" + strings.ReplaceAll(id.String(), "-", "") }
 
-// PolicySnapshot is the read-only admission view served to W3. It has no side
-// effects; a positive snapshot is not a reservation.
-type PolicySnapshot struct {
-	Subject         Subject   `json:"subject"`
-	Limits          Budget    `json:"limits"`
-	Usage           Counters  `json:"usage"`
-	Reserved        Counters  `json:"reserved"`
-	EffectiveGrants []Grant   `json:"effective_grants"`
-	HomeReady       bool      `json:"home_ready"`
-	PoolsAllowed    []PoolID  `json:"pools_allowed"`
-	Revision        int64     `json:"revision"`
-	ObservedAt      time.Time `json:"observed_at"`
-}
-
-// NamespaceDesired is the projected Kubernetes quota for one user.
-type NamespaceDesired struct {
-	CoderUserID uuid.UUID         `json:"coder_user_id"`
-	Namespace   string            `json:"namespace"`
-	Revision    int64             `json:"revision"`
-	Quota       Budget            `json:"quota"`
-	Labels      map[string]string `json:"labels"`
-}
-
-// SpecRevision is the version of a workspace spec. A new build may raise it.
+// NamespaceStatusRow records the last namespace projection acknowledged by Runtime.
 type NamespaceStatusRow struct {
 	CoderUserID uuid.UUID `json:"user_id"`
 	Namespace   string    `json:"namespace"`

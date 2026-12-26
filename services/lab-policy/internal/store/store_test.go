@@ -76,23 +76,7 @@ func seedPools(t *testing.T, st *store.PG) (cpuTpl, gpuTpl, premiumTpl uuid.UUID
 
 func readyHome(t *testing.T, st *store.PG, id uuid.UUID) {
 	t.Helper()
-	h, err := st.GetHome(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Status = model.HomeReady
-	limit := int64(10 << 30)
-	h.HardLimitBytes = &limit
-	h.Enforce = "project_quota"
-	if _, err := st.UpdateHome(context.Background(), *h, uuid.Nil); err != nil {
-		t.Fatal(err)
-	}
-	// r31j-home: complete trusted NFS-compatible Home facts for Decision tests.
-	if _, err := st.Pool().Exec(context.Background(), `UPDATE homes SET uid=10001,gid=10001,
-		project_id=100001,volume_name=$2,claim=$3,backend_kind='nfs' WHERE coder_user_id=$1`,
-		id, "lab-home-"+strings.ReplaceAll(id.String(), "-", ""), model.HomeClaim(id)); err != nil {
-		t.Fatal(err)
-	}
+	testdb.ReadyHome(t, st, id)
 }
 
 func TestEnsureSubjectGetsSafeDefaults(t *testing.T) {
@@ -594,7 +578,7 @@ func releaseWithEvidence(t *testing.T, st *store.PG, res *model.Reservation, uid
 		t.Fatal(err)
 	}
 	scan := uuid.New()
-	_, rejected, _, err := st.RecordObservations(ctx, []store.Observation{{
+	_, rejected, err := st.RecordObservations(ctx, []store.Observation{{
 		WorkspaceID: res.WorkspaceID, CoderUserID: res.SubjectID,
 		Namespace: model.NamespaceFor(res.SubjectID), BuildID: *res.BuildID,
 		ReservationID: res.ID, SpecRevision: res.SpecRevision, Kind: "pod", Name: "ws",

@@ -124,7 +124,7 @@ func (s *Server) handleObservations(w http.ResponseWriter, r *http.Request, _ *a
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
 		return
 	}
-	accepted, rejected, drifts, err := s.Store.RecordObservations(r.Context(), body.Observations)
+	accepted, rejected, err := s.Store.RecordObservations(r.Context(), body.Observations)
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -132,11 +132,10 @@ func (s *Server) handleObservations(w http.ResponseWriter, r *http.Request, _ *a
 	if rejected == nil {
 		rejected = []store.Rejection{}
 	}
-	if drifts == nil {
-		drifts = []store.Drift{}
-	}
+	// The v1 envelope includes drifts. This endpoint acknowledges
+	// individual observations and does not evaluate a full inventory.
 	writeJSON(w, http.StatusAccepted, map[string]any{
-		"accepted": accepted, "rejected": rejected, "drifts": drifts,
+		"accepted": accepted, "rejected": rejected, "drifts": []struct{}{},
 	})
 }
 

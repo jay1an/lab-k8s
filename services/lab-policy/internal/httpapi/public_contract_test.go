@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"lab.internal/lab-policy/internal/coder"
-	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/testdb"
 )
 
 func TestRequestDetailIncludesPublicApprovalDecision(t *testing.T) {
@@ -67,15 +67,7 @@ func TestHomeReportsCanonicalEnforcementToPortal(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, value := range []string{"project-quota", "project_quota"} {
-		home, err := e.st.GetHome(ctx, u)
-		if err != nil {
-			t.Fatal(err)
-		}
-		limit := int64(32 << 20)
-		home.Status, home.HardLimitBytes, home.Enforce = model.HomeReady, &limit, value
-		if _, err := e.st.UpdateHome(ctx, *home, uuid.Nil); err != nil {
-			t.Fatal(err)
-		}
+		testdb.SetHomeQuota(t, e.st, u, 32<<20, value)
 		code, body := e.userDo(t, "GET", "/api/v2/lab/platform/me/home", session, nil)
 		if code != http.StatusOK {
 			t.Fatalf("home: %d %s", code, body)

@@ -45,7 +45,7 @@ func TestEvidenceReleaseIsSpecificToTheStoppedPod(t *testing.T) {
 		obsFor(r, "old", "missing", at.Add(time.Second), uuid.New(), true),
 		obsFor(r, "new", "failed", at.Add(2*time.Second), uuid.New(), false),
 	} {
-		if n, rej, _, err := st.RecordObservations(ctx, []store.Observation{stale}); err != nil || n != 0 || len(rej) != 1 {
+		if n, rej, err := st.RecordObservations(ctx, []store.Observation{stale}); err != nil || n != 0 || len(rej) != 1 {
 			t.Errorf("invalid terminal report changed a replacement: %s %s accepted=%d rej=%+v err=%v", stale.ObjectUID, stale.State, n, rej, err)
 		}
 	}

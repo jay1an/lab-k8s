@@ -75,7 +75,7 @@ func TestConcurrentObservationCommitsExactlyOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _, _, err := st.RecordObservations(ctx, []store.Observation{observation})
+			_, _, err := st.RecordObservations(ctx, []store.Observation{observation})
 			results <- err
 		}()
 	}
