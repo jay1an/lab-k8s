@@ -8,7 +8,6 @@ import http.client
 import json
 import os
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 from urllib.parse import urlencode
@@ -19,15 +18,12 @@ ROOT = OPS.parents[1]
 STATE = ROOT / 'target/r77-operator'
 SAVED = STATE/'login.json'
 sys.path[:0] = [str(HERE),str(OPS/'r71'),str(OPS)]
+from keycloak_admin import admin_api as admin
 import admission
 import authority
 import login
 from mounts import ACCOUNT, LABELS, network
 from release_bundle import k, context, current, deploy, require
-
-
-def admin():
-    return runpy.run_path(str(OPS/'nextcloud-idp-stage.py'))['admin_api']()
 
 
 def read_object(kind, ns):

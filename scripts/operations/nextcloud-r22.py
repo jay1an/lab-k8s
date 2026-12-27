@@ -2,11 +2,12 @@
 import argparse
 import json
 from pathlib import Path
-import runpy
+import sys
 
 here = Path(__file__).resolve().parent
-kc = runpy.run_path(str(here/'nextcloud-idp-stage.py'))
-realm = kc['REALM']
+sys.path.insert(0, str(here))
+from keycloak_admin import admin_api
+from member_contract import REALM as realm
 
 
 def require(condition):
@@ -17,7 +18,7 @@ def require(condition):
 def main(apply):
     accounts = json.loads((here.parents[1]/'target/prepare-home-r22f/private/accounts.json').read_text())['accounts']
     require(sorted(a['username'] for a in accounts)==['r22a','r22b'])
-    api = kc['admin_api']()
+    api = admin_api()
     client, = api('GET',realm+'/clients?clientId=nextcloud')
     require(client['enabled'] and client['redirectUris']==['https://cloud.lab.apple1ab.site/apps/user_oidc/code'])
     group, = [g for g in api('GET',realm+'/groups') if g['path']=='/lab-students']

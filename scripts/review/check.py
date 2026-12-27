@@ -182,8 +182,8 @@ def main():
     if args.full:
         args.only = all_groups
         args.browser = args.race = args.nextcloud = True
-    if args.nextcloud and args.only and 'cloud' not in args.only:
-        parser.error('--nextcloud requires the cloud group')
+    if args.nextcloud and args.only and not {'accounts', 'cloud'}.intersection(args.only):
+        parser.error('--nextcloud requires the accounts or cloud group')
     if args.browser and args.only and not {'portal', 'http', 'accounts', 'paper-roles'}.intersection(args.only) and not args.nextcloud:
         parser.error('--browser requires portal, http, accounts, paper-roles or cloud with --nextcloud')
     os.umask(0o077)

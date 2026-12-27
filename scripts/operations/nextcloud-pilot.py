@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
+import sys
 import shlex
 import socket
 import subprocess
@@ -17,8 +17,11 @@ import requests
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-kc = runpy.run_path(str(HERE/'nextcloud-idp-stage.py'))
-REALM = kc['REALM']
+sys.path.insert(0, str(HERE))
+from keycloak_admin import admin_api
+from member_contract import REALM
+from nextcloud_identity import CONFIG, fixture
+
 NC = 'https://cloud.lab.apple1ab.site'
 ISS = 'https://idp.lab.apple1ab.site/realms/lab-candidate'
 GROUP = '/lab-students'
@@ -68,7 +71,7 @@ def read(*args):
 
 def configure(secret):
     flags=[]
-    for line in (kc['CONFIG']/'nextcloud-user-oidc.env').read_text().splitlines():
+    for line in (CONFIG/'nextcloud-user-oidc.env').read_text().splitlines():
         if line.startswith('#   --'):
             flags.extend(shlex.split(line[1:]))
     check('--clientsecret-env=NC_OIDC_CLIENT_SECRET' in flags and
@@ -397,12 +400,12 @@ def main(apply):
     check(os.geteuid()!=0,'Run as project owner, not root')
     account=json.loads(ACCOUNT.read_text())
     check(account['username']==PILOT_NAME,'Unexpected acceptance account')
-    api=kc['admin_api']()
+    api=admin_api()
     client,=api('GET',REALM+'/clients?clientId=nextcloud')
     check(not client['enabled'] and not client['redirectUris'] and not client['publicClient']
           and not client['directAccessGrantsEnabled'] and not client['fullScopeAllowed']
           and client['attributes']['pkce.code.challenge.method']=='S256','Unexpected client baseline')
-    mapper=kc['fixture']('group-mapper')
+    mapper=fixture('group-mapper')
     check(any(m.get('protocolMapper')==mapper['protocolMapper'] and m['config']==mapper['config']
               for m in client['protocolMappers']),'Unexpected group mapper')
     user=api('GET',REALM+'/users/'+account['idp_user_id'])

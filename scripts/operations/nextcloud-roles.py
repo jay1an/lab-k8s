@@ -48,7 +48,7 @@ def grant(uid,teacher,groups):
 
 
 def main(apply):
-    api=pilot['kc']['admin_api']()
+    api=pilot['admin_api']()
     provider,=read('user_oidc:provider')
     check(provider['id']==1 and provider['clientId']=='nextcloud' and
           provider['discoveryEndpoint']==pilot['ISS']+'/.well-known/openid-configuration',

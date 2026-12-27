@@ -1,7 +1,6 @@
 """Use the native Keycloak administration API to update presentation only."""
 import os
 from pathlib import Path
-import runpy
 import subprocess as sp
 import sys
 
@@ -9,13 +8,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from appearance import BRAND, RECOVERY, apply, check_fields, current, ensure, fresh, matches, undo
 
 ROOT = Path(__file__).resolve().parents[3]
-ADMIN = runpy.run_path(str(ROOT / 'scripts/operations/nextcloud-idp-stage.py'))
-REALM = '/admin/realms/lab-candidate'
+sys.path.insert(0, str(ROOT / 'scripts/operations'))
+from keycloak_admin import admin_api, resource
+from member_contract import REALM
 IMAGE = 'localhost/lab-keycloak@sha256:111d57b9d6704a9e70678213ca1d39da99ff3e5f1d856eb3fe982e91171d2f0c'
 
 
 def deployment():
-    obj = ADMIN['resource']('deploy', 'keycloak')
+    obj = resource('deploy', 'keycloak')
     pod = obj['spec']['template']['spec']
     ensure(obj['status']['availableReplicas'] == obj['spec']['replicas'] == 1 and
            obj['metadata']['generation'] == obj['status']['observedGeneration'] and
@@ -25,7 +25,7 @@ def deployment():
 
 
 def connect():
-    call = ADMIN['admin_api']()
+    call = admin_api()
     info = call('GET', '/admin/serverinfo')
     ensure(info['systemInfo']['version'] == '26.8.2' and
            BRAND['loginTheme'] in [item['name'] for item in info['themes']['login']], 'theme unavailable')
@@ -50,7 +50,7 @@ def main():
            'select operation')
     mode = sys.argv[1]
     ensure(sp.check_output(['kubectl', 'config', 'current-context']).strip() == b'kubernetes-admin@lab-gpu-cloud'
-           and ADMIN['REALM'] == REALM, 'unexpected context')
+           and REALM == '/admin/realms/lab-candidate', 'unexpected context')
     old = deployment()
     call = connect()
     baseline = current(call, REALM)

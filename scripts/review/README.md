@@ -85,8 +85,10 @@ python3 -IBu scripts/review/check.py --browser --race
 [建号联调](r77/integration.py)会临时启动真实 Keycloak、Coder、Policy、PostgreSQL 和浏览器。使用全新的登录域、数据库和临时密码，不复用管理员凭据。`--cloud` 同时创建临时 Nextcloud，使用与正式入口一致的师生组映射。身份服务和网盘仅监听本机回环地址。开发用 PHP 服务没有 TLS，允许本机 HTTP 的配置只存在于可丢弃的安装目录内。
 
 ```bash
-python3 -IBu scripts/review/r77/integration.py --cloud
+python3 -IBu scripts/review/check.py --only accounts --nextcloud
 ```
+
+这条命令会运行 [`r77/integration.py --cloud`](r77/integration.py)。它为同一名模拟学生打开两个独立的浏览器会话，退出第一个后，分别检查网盘返回 401 和 200。它还验证登录通知地址的开通、撤销与重新开通。只运行 `--only accounts` 时不启动网盘。
 
 - 依赖本地安装包与浏览器，详见[程序路径](r77/services.py)。默认从 `target/review-round6-joint/auth5-inputs/unpacked/` 读取 `jdk-25.0.5.0.2+1` 与 `keycloak-26.8.2`，从 `../snapshot-2026-11-13/server/coder-2.38.7/binaries/coder` 启动测试 Coder。数据库、Go、浏览器依赖见上文。
 - `--cloud` 另需下节的 PHP 和 Nextcloud 安装包，以及 `LAB_TEST_USER_OIDC` 指向的 `user_oidc` 8.13.0 安装包。控制机有缓存时使用[默认路径和校验值](r77/cloud.py)。只使用本地包，不依赖线上数据。去掉此选项可单独验证门户入口。

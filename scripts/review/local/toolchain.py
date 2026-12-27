@@ -21,7 +21,7 @@ MODULES = {
     'services/lab-policy': {'policy', 'http', 'student', 'accounts'},
     'services/lab-resources': {'resources', 'http'},
     'services/lab-runtime': {'runtime', 'student'},
-    DAV: {'exchange', 'nextcloud'},
+    DAV: {'exchange', 'dav-check'},
 }
 
 
@@ -36,6 +36,8 @@ class Plan:
         selected = set(groups)
         if options.nextcloud:
             selected.add('nextcloud')
+            if 'cloud' in selected:
+                selected.add('dav-check')
         packages = []
         if selected & {'portal', 'http'}:
             packages.append(WEB)
@@ -56,7 +58,7 @@ class Plan:
             paths['LAB_TEST_PG_BIN'] = str(postgres_bin(pg))
             if 'LD_LIBRARY_PATH' in pg:
                 paths['LAB_TEST_PG_LIB'] = pg['LD_LIBRARY_PATH']
-        if self.groups & {'cloud', 'paper-roles'}:
+        if self.groups & {'cloud', 'nextcloud', 'paper-roles'}:
             paths['LAB_TEST_PHP'] = str(php_path())
         local_cloud = os.environ.get('LAB_TEST_NEXTCLOUD') or (ROOT / 'target/tools' / PACKAGE).is_file()
         if self.groups & {'paper-roles', 'nextcloud'} or (BROWSER in self.packages and local_cloud):

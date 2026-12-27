@@ -4,14 +4,15 @@ from collections import Counter
 import fcntl
 import json
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 from urllib.parse import urlencode
 from uuid import UUID
 
 OPS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(OPS / 'r71'))
+sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
+from keycloak_admin import admin_api
+from member_contract import REALM
 DIRECTORY = OPS.parents[1] / 'target/r71'
 
 NAME = "lab-academic-navigation"
@@ -91,8 +92,7 @@ def hints(svc):
     admin, = [a for a, _ in identity.cloud['accounts']() if a['username'] == 'r8-admin']
     with svc.tpl.w.login(admin) as session:
         roster = roster_rows(lambda path: identity.api(session, svc.p.platform + path))
-    idp = runpy.run_path(str(OPS / 'nextcloud-idp-stage.py'))
-    call, root = idp['admin_api'](), idp['REALM']
+    call, root = admin_api(), REALM
     require(root == '/admin/realms/lab-candidate', 'unexpected realm')
     groups = directory_rows(call, root + '/groups')
     table = {}

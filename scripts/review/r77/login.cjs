@@ -1,5 +1,6 @@
 const { launchPreview } = require('../local/browser/launch.cjs')
 const crypto = require('node:crypto')
+const { testCloudLogout } = require('./cloud-logout.cjs')
 const assert = require('node:assert/strict')
 const spec = JSON.parse(require('node:fs').readFileSync(0, 'utf8'))
 
@@ -104,6 +105,10 @@ async function signIn(browser, row) {
       else assert.notEqual(me.home.status,'NOT_CONFIGURED')
     }
     assert.equal((await context.request.get(spec.api+'/admin/members')).status(),403)
+    if (row.cloud && row.marker && !row.expected) {
+      step = 'Cloud session logout'
+      await testCloudLogout(browser, context, row, spec.issuer, password)
+    }
     console.log('PASS OIDC, first password, parallel portal sign-in, role and visibility',row.role,row.profile)
   } catch (error) {
     console.error('Failed step',step,new URL(page.url()).pathname, error.code || error.name, error.stack.split('\n').find(l=>l.includes('login.cjs:')))

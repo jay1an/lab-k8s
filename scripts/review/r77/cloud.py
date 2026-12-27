@@ -8,6 +8,8 @@ import tarfile
 from urllib.parse import urlsplit
 
 from services import ROOT, REALM
+from cloud_sessions import BACKCHANNEL, logout_attributes
+from cloud_sessions.client import read, transition
 from local.cloud_instance import test_cloud as cloud_fixture, verified_oidc
 
 CONFIG = ROOT / 'deploy/coder-candidate/r45'
@@ -18,9 +20,18 @@ def configure(app, issuer, api):
     client_secret = secrets.token_hex(24)
     callback = app.base + '/index.php/apps/user_oidc/code'
     groups = json.loads((CONFIG / 'keycloak-nextcloud-group-mapper.json').read_text())
+    attributes = logout_attributes(app.base)
+    del attributes[BACKCHANNEL]
     api('POST', REALM + '/clients', json.dumps(dict(clientId='nextcloud', secret=client_secret,
         enabled=True, publicClient=False, standardFlowEnabled=True, directAccessGrantsEnabled=False,
+        frontchannelLogout=False, attributes=attributes,
         redirectUris=[callback, callback.replace('/index.php/', '/')], protocolMappers=[groups])))
+    path, original = read(api, app.base)
+    enabled = transition(api, path, original, enabled=True, service=app.base)
+    restored = transition(api, path, enabled, enabled=False, service=app.base)
+    assert restored == original
+    transition(api, path, original, enabled=True, service=app.base)
+    print('PASS Cloud backchannel settings apply, rollback, full readback and reapply')
     with verified_oidc() as archive:
         with tarfile.open(fileobj=archive, mode='r:gz') as files:
             files.extractall(app.web / 'apps', filter='data')

@@ -26,6 +26,7 @@ class Toolchain(unittest.TestCase):
         self.assertFalse(select('portal').modules)
         self.assertFalse(select('cloud').modules)
         self.assertEqual(select('cloud', nextcloud=True).modules, (toolchain.DAV,))
+        self.assertEqual(select('accounts', nextcloud=True).modules, select('accounts').modules)
         self.assertEqual(select('resources').modules, ('services/resource-accounting', 'services/lab-resources'))
         self.assertNotIn('services/resource-accounting', select('accounts').modules)
         self.assertEqual(
