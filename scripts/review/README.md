@@ -128,6 +128,8 @@ python3 -IBu scripts/review/check.py --committed --full
 
 `--committed` 使用当前 Git 的 `HEAD`，未提交的改动不会进入验收。先提交到本地分支即可，无须推送。它会把提交解到空目录，按锁文件从本机 npm 缓存安装所需依赖，在新的进程中运行这份代码自己的检查。原目录里的 `node_modules`、脚本生成物和测试数据不会复制进去。日志与截图回收到 `target/committed-*/`。依赖缺失时按上方准备步骤补齐缓存。也可把范围缩到 `--committed --only docs ops`。
 
+同一目录的 `summary.json` 记录实际解出的 Git 提交、所选组、附加选项、开始时间和耗时。`passed` 只表示记录中选中的检查全部结束且通过。`failed` 表示出错，`interrupted` 表示中断，`incomplete` 可能仍在运行或来不及写完。只加 `--preflight` 检查环境时不生成验收记录。摘要保存在本机，不作为生产发布凭据。
+
 ## 离线准备 Python 依赖
 
 Linux 开发机缺少 `pip` 或 `ensurepip`，但有 Python 3.12、`venv` 和 OpenSSL 时，可以用本地安装包创建独立环境。已经有可用环境就直接[预检](#开始前检查工具)。以下步骤仅补齐 Python 依赖，浏览器、Go、数据库等按各组说明准备。
