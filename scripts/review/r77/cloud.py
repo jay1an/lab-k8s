@@ -8,6 +8,7 @@ import tarfile
 from urllib.parse import urlsplit
 
 from services import ROOT, REALM
+from session_settings import check as check_session_settings
 from cloud_sessions import BACKCHANNEL, logout_attributes
 from cloud_sessions.client import read, transition
 from local.cloud_instance import test_cloud as cloud_fixture, verified_oidc
@@ -17,6 +18,7 @@ CONFIG = ROOT / 'deploy/coder-candidate/r45'
 
 def configure(app, issuer, api):
     assert urlsplit(issuer).hostname == urlsplit(app.base).hostname == '127.0.0.1'
+    check_session_settings(app.php, app.env)
     client_secret = secrets.token_hex(24)
     callback = app.base + '/index.php/apps/user_oidc/code'
     groups = json.loads((CONFIG / 'keycloak-nextcloud-group-mapper.json').read_text())
