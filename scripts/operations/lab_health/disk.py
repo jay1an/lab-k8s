@@ -85,20 +85,44 @@ def group(rows):
     return f'{len(rows)} 段，写入 {_rate(write)}，等待 {wait:.3f} ms，{read}'
 
 
-def _match(by_end, ends, stamp):
+def _local(stamp):
+    return stamp.astimezone(timezone(timedelta(hours=8))).strftime('%m-%d %H:%M:%S')
+
+
+def _locate(by_end, ends, stamp):
+    # sadf intervals are (start, end]. The insertion point also identifies
+    # the surrounding gap when no sample covers this event.
     i = bisect_left(ends, stamp)
     if i < len(ends) and by_end[ends[i]].start < stamp:
-        return ends[i]
-    return None
+        return i, ends[i]
+    return i, None
+
+
+def _uncovered(by_end, ends, gaps, unit):
+    # Bound the output even if individual samples are missing throughout the day.
+    for i in sorted(gaps)[:3]:
+        if i == 0:
+            where = f'首段起点 {_local(by_end[ends[0]].start)} UTC+8 及此前'
+        elif i == len(ends):
+            where = f'末段结束 {_local(ends[-1])} UTC+8 之后'
+        else:
+            where = f'采样空档 {_local(ends[i-1])} 至 {_local(by_end[ends[i]].start)} UTC+8'
+        yield f'{where}，有 {gaps[i]} {unit}未覆盖'
+    if len(gaps) > 3:
+        yield f'另有 {len(gaps) - 3} 处未覆盖'
 
 
 def _cohorts(by_end, ends, events, label, unit):
-    # sadf timestamps are interval ends. At a boundary, assign each event
-    # once to the ending interval. Never bridge a missing sample or reboot.
-    totals = Counter(_match(by_end, ends, stamp) for stamp in events)
-    totals.pop(None, None)
+    totals, gaps = Counter(), Counter()
+    for stamp in events:
+        index, end = _locate(by_end, ends, stamp)
+        if end is None:
+            gaps[index] += 1
+        else:
+            totals[end] += 1
     matched = sum(totals.values())
     parts = [f'{label}匹配 {matched}/{len(events)} {unit}']
+    parts.extend(_uncovered(by_end, ends, gaps, unit))
     affected = [by_end[t] for t in totals]
     other = [row for t, row in by_end.items() if t not in totals]
     if affected:
@@ -126,12 +150,12 @@ def compare(rows, events, drive, *, apply_times=(), slowest=None):
     if not events and not apply_times:
         parts.append(group(by_end.values()))
     if slowest is not None:
-        end = _match(by_end, ends, slowest)
+        _, end = _locate(by_end, ends, slowest)
         if end is None:
+            complete = False
             parts.append('最慢应用请求缺少对应分段')
         else:
-            finish = end.astimezone(timezone(timedelta(hours=8)))
-            parts.append(f'最慢应用请求落在截至 {finish:%m-%d %H:%M:%S} UTC+8 的 ' + group([by_end[end]]))
+            parts.append(f'最慢应用请求落在截至 {_local(end)} UTC+8 的 ' + group([by_end[end]]))
     parts.append('时间重叠不能确定原因')
     return ('ok' if complete else 'warn'), '。'.join(parts)
 

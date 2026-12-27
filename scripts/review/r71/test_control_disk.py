@@ -45,8 +45,33 @@ class DiskComparison(unittest.TestCase):
         state, text = disk.compare([first, last], [first.start, END, END + STEP, END + 3 * STEP], 'disk')
         self.assertEqual(state, 'warn')
         self.assertIn('1/4', text)
+        self.assertIn('首段起点 12-23 08:00:00 UTC+8 及此前，有 1 次未覆盖', text)
+        self.assertIn('采样空档 12-23 08:10:00 至 12-23 08:20:00 UTC+8，有 1 次未覆盖', text)
+        self.assertIn('末段结束 12-23 08:30:00 UTC+8 之后，有 1 次未覆盖', text)
         self.assertEqual(disk.compare([], [], 'disk')[0], 'warn')
         self.assertIn('日志未记录慢同步', disk.compare([first], [], 'disk')[1])
+
+    def test_midnight_utc_gap_is_one_interval_and_never_borrows_adjacent_samples(self):
+        first = disk.Sample(END - 2 * STEP, 600, 0, 0)
+        last = disk.Sample(END, 600, 2, 1)
+        missing = [first.end + timedelta(seconds=11), last.start - timedelta(minutes=4)]
+        status, detail = disk.compare([last, first], [], 'disk',
+                                      apply_times=[last.end, *missing, first.end], slowest=missing[1])
+        self.assertEqual(status, 'warn')
+        self.assertIn('应用请求延迟匹配 2/4 条', detail)
+        self.assertIn('采样空档 12-23 07:50:00 至 12-23 08:00:00 UTC+8，有 2 条未覆盖', detail)
+        self.assertIn('有应用请求延迟的 2 段', detail)
+        self.assertIn('最慢应用请求缺少对应分段', detail)
+        self.assertEqual(disk.compare([first], [], 'disk', slowest=last.end)[0], 'warn')
+
+    def test_many_gaps_are_bounded_and_reported_chronologically(self):
+        rows = [disk.Sample(END + i * STEP, 300, 1, 1) for i in range(6)]
+        events = [sample.start for sample in rows[:0:-1]]
+        state, text = disk.compare(rows, events, 'disk')
+        self.assertEqual(state, 'warn')
+        self.assertEqual(text.count('采样空档'), 3)
+        self.assertIn('另有 2 处未覆盖', text)
+        self.assertLess(text.index('08:10:00'), text.index('08:30:00'))
 
     def test_read_pressure_accompanies_delayed_applies_without_slow_sync(self):
         header = HEADER.rstrip() + ';rkB/s\n'
