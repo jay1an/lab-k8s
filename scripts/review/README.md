@@ -118,7 +118,7 @@ python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 
 ## 验证运维包
 
-`python3 -IBu scripts/review/r79/package.py` 从 Git 提交和本地 Go 缓存重建两个网盘程序，检查发布包里的账号模块、训练授权、首次建盘和两套挂载。临时目录没有运维凭据。`--only accounts` 还会在隔离的 Coder 主实例和维护实例之间交叉核对停用、只读凭据和维护退出。详见[账号交接](../../docs/operations/OPERATOR.md)。
+`python3 -IBu scripts/review/r79/package.py` 从 Git 提交和本地 Go 缓存重建两个网盘程序，检查发布包里的账号模块、训练授权、首次建盘和两套挂载。加 `--pinned` 时改用发布清单中的提交和清单摘要，两个值都需匹配。临时目录没有运维凭据。`--only accounts` 还会在隔离的 Coder 主实例和维护实例之间交叉核对停用、只读凭据和维护退出。详见[账号交接](../../docs/operations/OPERATOR.md)。
 
 ## 交接前从空目录复验
 

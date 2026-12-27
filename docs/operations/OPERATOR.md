@@ -4,12 +4,14 @@
 
 ## 先做离线演练
 
-准备好 Go、Python、Node 和测试程序并保留 Git 历史。以下命令验证当前提交。第一条在临时目录运行单元测试、隔离的 Keycloak、Coder 和 Policy。第二条从固定提交构建两个网盘程序，在空的用户目录中运行账号服务自检。测试完会清除临时凭据。
+准备好 Go、Python、Node 和测试程序并保留 Git 历史。第一条验证当前提交，在临时目录运行单元测试、隔离的 Keycloak、Coder 和 Policy。第二条重建[版本清单](../../scripts/operations/r71/versions.py)中指定的账号服务和两个网盘程序，核对发布摘要后才在空的用户目录里自检。两次检查都不访问集群。测试完成后清除临时凭据。
 
 ```bash
 python3 -IBu scripts/review/check.py --committed --only docs ops accounts
-python3 -IBu scripts/review/r79/package.py
+python3 -IBu scripts/review/r79/package.py --pinned
 ```
+
+改动后台后，去掉 `--pinned` 测试已提交的开发版。尚未提交的文件不会打进包。开发版可以与发布版不同，不能用开发版的摘要替换发布凭据。若提示历史不全，先核对集成分支、是否为浅克隆以及文件服务对应的两个源提交。确认现场实际安装状态还要执行下方的 01 检查。
 
 能解释下面三件事就可以开始跟进账号问题。
 
