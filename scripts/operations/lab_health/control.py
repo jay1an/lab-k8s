@@ -3,8 +3,8 @@
 import math
 
 from . import Result, age_seconds, check, observe, etcd_log
+from .hosts import CONTROL_NODE as NODE
 
-NODE = 'lab-control-01'
 COMPONENTS = ('kube-apiserver', 'kube-controller-manager', 'kube-scheduler', 'etcd')
 WINDOW = 3600
 

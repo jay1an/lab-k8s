@@ -49,6 +49,23 @@ class Client(unittest.TestCase):
             package_access.package(self.root)
         self.assertEqual(path.read_bytes(), b'other file')
 
+    def test_same_portal_updated_client_keeps_both_files(self):
+        first = package_access.package(self.root)
+        original = first.read_bytes()
+        with patch.object(package_access, 'client', return_value=original + b'new client'):
+            second = package_access.package(self.root)
+        self.assertNotEqual(first, second)
+        self.assertEqual(first.read_bytes(), original)
+
+    def test_standalone_brief_mode(self):
+        path = package_access.package(self.root)
+        process = subprocess.run([sys.executable, '-IBS', '-X', 'utf8', '-c', OFFLINE, 'dns',
+                                  path.name, '--brief'], cwd=self.root, text=True, capture_output=True, timeout=8)
+        self.assertEqual(process.returncode, 2, process.stderr)
+        self.assertIn('0 项通过，0 项留意，4 项异常', process.stdout)
+        self.assertIn('域名解析失败', process.stdout)
+        self.assertNotIn('client-private-detail', process.stdout)
+
     def test_bad_pin_rejected_before_writing(self):
         with patch.object(package_access, 'PORTAL_REVISION', 'unknown'), self.assertRaises(ValueError):
             package_access.package(self.root)

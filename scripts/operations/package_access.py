@@ -1,4 +1,5 @@
 """Build a small offline-distributable copy of labctl access. No site packages."""
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import re
@@ -32,7 +33,8 @@ def client():
 def package(directory):
     data = client()
     directory.mkdir(parents=True, exist_ok=True)
-    name = 'lab-access-' + PORTAL_DIGEST.split(':')[1][:12] + '.pyz'
+    # A checker update can ship independently of the portal it verifies.
+    name = f"lab-access-{PORTAL_SERIES}-{sha256(data).hexdigest()[:12]}.pyz"
     path = directory / name
     try:
         with path.open('xb') as out:

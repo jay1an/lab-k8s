@@ -1,6 +1,6 @@
 """Checks executed on control-01 without sudo. No backup contents or keys."""
 from datetime import datetime, timedelta, timezone
-from math import ceil
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -8,6 +8,8 @@ import subprocess
 
 from . import Result, age_seconds, check, observe
 from .coder_access import reader
+from .filesystems import Space
+from .hosts import CONTROL_NODE
 import paper_receiver
 
 NAS = Path('/mnt/nas')
@@ -52,12 +54,18 @@ def timers():
 
 
 def disk(folder, key, label):
+    if Path(folder) == Path('/data') and (
+        os.path.islink(folder) or not os.path.ismount(folder) or os.stat(folder).st_dev == os.stat('/').st_dev
+    ):
+        return Result(key, label, 'fail', '01 的 /data 并非独立挂载，请暂停构建并检查挂载')
     _, used, free = shutil.disk_usage(folder)
-    # Compare with space available to normal users, as reported by df.
-    percent = ceil(used * 100 / (used + free))
-    detail = f'已用 {percent}%，可用 {free // (1 << 30)} GiB'
-    return check(key, label, percent < 80 and free > (20 << 30), detail,
-                 detail + '，按维护手册核查增长来源', warning=percent < 90 and free > (10 << 30))
+    stats = os.statvfs(folder)
+    return Space(used + free, free, stats.f_files, stats.f_favail).result(key, label)
+
+
+def local_disks():
+    for folder, key, label in [('/', 'root', '01 系统盘'), ('/data', 'data', '01 数据盘')]:
+        yield from observe(key, label, lambda: (disk(folder, key, label),), '检查 01 挂载及文件系统余量')
 
 
 def last_marker(path, cloud):
@@ -138,11 +146,10 @@ def paper_version():
 
 
 def local():
-    if socket.gethostname().split('.')[0] != 'lab-control-01':
+    if socket.gethostname().split('.')[0] != CONTROL_NODE:
         yield Result('host', '01 本机检查', 'warn', '当前不在 01，未检查定时任务、磁盘和备份记录')
         return
-    yield disk('/', 'root', '01 系统盘')
-    yield disk('/data', 'data', '01 数据盘')
+    yield from local_disks()
     yield from observe('system', '01 服务', timers, '请检查本机 systemd 服务')
     yield from observe('paper_receiver', '论文接收程序', paper_version, '检查接收程序版本、属主和回退文件')
     yield from reader()

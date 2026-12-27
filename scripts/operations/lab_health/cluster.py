@@ -16,20 +16,21 @@ from .students import delivery
 from .personal import personal
 from .gpu import inventory, telemetry
 from .dav import certificates
-from . import control, network
+from . import control, filesystems, network
+from .hosts import CONTROL_NODE, SERVICE_NODE
 
 SERVICES = {
-    ('lab-portal-candidate', 'lab-portal-candidate'): 'lab-control-02',
-    ('lab-coder-official', 'coder'): 'lab-control-02',
-    ('lab-idp-candidate', 'keycloak'): 'lab-control-02',
-    ('lab-candidate-r8', 'postgres'): 'lab-control-02',
-    ('lab-cloud', 'cloud'): 'lab-control-02',
-    ('lab-policy', 'lab-policy'): 'lab-control-02',
-    ('lab-resources', 'lab-resources'): 'lab-control-02',
-    ('lab-home-wake', 'lab-home-wake'): 'lab-control-02',
+    ('lab-portal-candidate', 'lab-portal-candidate'): SERVICE_NODE,
+    ('lab-coder-official', 'coder'): SERVICE_NODE,
+    ('lab-idp-candidate', 'keycloak'): SERVICE_NODE,
+    ('lab-candidate-r8', 'postgres'): SERVICE_NODE,
+    ('lab-cloud', 'cloud'): SERVICE_NODE,
+    ('lab-policy', 'lab-policy'): SERVICE_NODE,
+    ('lab-resources', 'lab-resources'): SERVICE_NODE,
+    ('lab-home-wake', 'lab-home-wake'): SERVICE_NODE,
     ('lab-python-index', 'lab-python-index'): None,
-    ('lab-runtime-system', 'lab-runtime'): 'lab-control-01',
-    ('lab-runtime-expiry-pilot', 'lab-runtime-expiry-pilot'): 'lab-control-01',
+    ('lab-runtime-system', 'lab-runtime'): CONTROL_NODE,
+    ('lab-runtime-expiry-pilot', 'lab-runtime-expiry-pilot'): CONTROL_NODE,
     **{('lab-gpu-telemetry', 'gpu-collector-' + n): n for n in readiness.COMPUTE},
 }
 NS_RUNTIME = 'lab-runtime-system'
@@ -88,7 +89,7 @@ class Cluster:
 
 def nodes(items):
     table = {n['metadata']['name']: n for n in items}
-    expected = {'lab-control-01', 'lab-control-02'} | readiness.COMPUTE
+    expected = {CONTROL_NODE, SERVICE_NODE} | readiness.COMPUTE
     unhealthy, sched = [], []
     for name in sorted(expected):
         row = table.get(name)
@@ -100,7 +101,7 @@ def nodes(items):
                 any(conditions.get(k) != 'False' for k in ('DiskPressure', 'MemoryPressure', 'PIDPressure')) or
                 conditions.get('NetworkUnavailable') == 'True'):
             unhealthy.append(name)
-        if bool(row['spec'].get('unschedulable')) != (name == 'lab-control-02'):
+        if bool(row['spec'].get('unschedulable')) != (name == SERVICE_NODE):
             sched.append(name)
     yield check('nodes', '节点状态', not unhealthy, f'{len(expected)} 台就绪，无资源压力', '请检查 ' + ', '.join(unhealthy))
     yield check('scheduling', '调度状态', not sched, '02 保留给平台服务', '与布局不符，请核对 ' + ', '.join(sched))
@@ -236,6 +237,7 @@ def cluster(*, control_only=False, disk=False, sample=None):
     yield from network.health(kube)
     if control_only:
         return
+    yield from filesystems.remote(kube)
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
                                 ('routing', '内部服务', routes), ('deployment', '线上版本', releases),
                                 ('member_setup', '管理员建号配置', member_setup),

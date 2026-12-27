@@ -123,9 +123,9 @@ def access():
 def main():
     """Entry point for the standalone client. No Kubernetes or local host checks."""
     import argparse
-    from .report import output
+    from .report import formats, output
 
     parser = argparse.ArgumentParser(description=f'实验室入口检查 · {PORTAL}。只读，不登录，不上传结果。')
-    parser.add_argument('--json', action='store_true', help='输出便于比较的 JSON')
+    formats(parser)
     args = parser.parse_args()
-    return output(list(access()), args.json)
+    return output(access(), args.json, brief=args.brief)

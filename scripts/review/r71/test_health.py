@@ -85,6 +85,31 @@ class Health(unittest.TestCase):
             self.assertEqual(labctl.output([Result('x', '测试', 'fail', '')], True), 2)
         self.assertEqual(json.loads(out.getvalue())['counts'], {'ok': 0, 'warn': 0, 'fail': 1})
 
+    def test_brief_retains_all_counts_exit_status_and_diagnostic_order(self):
+        rows = [Result('ok', '已通过', 'ok', 'ordinary'), Result('warn', '提醒', 'warn', 'warning'),
+                Result('failed', '失败', 'fail', 'failure')]
+        for n in (1, 2, 3):
+            with redirect_stdout(io.StringIO()) as stream:
+                code = labctl.output(iter(rows[:n]), False, brief=True)
+            self.assertEqual(code, n - 1)
+            self.assertNotIn('ordinary', stream.getvalue())
+            self.assertIn(f'1 项通过，{int(n >= 2)} 项留意，{int(n == 3)} 项异常', stream.getvalue())
+        self.assertLess(stream.getvalue().index('failure'), stream.getvalue().index('warning'))
+
+    def test_brief_reports_inspect_the_same_services_and_reject_conflicting_formats(self):
+        with (patch.object(labctl, 'cluster', return_value=[Result('c', '集群', 'ok', '')]),
+              patch.object(labctl, 'local', return_value=[Result('l', '本机', 'warn', '核对')]),
+              patch.object(labctl, 'access', return_value=[Result('a', '入口', 'ok', '')]),
+              patch.object(sys, 'argv', ['labctl.py', 'doctor', '--brief']),
+              redirect_stdout(io.StringIO()) as stream):
+            self.assertEqual(labctl.main(), 1)
+        self.assertIn('本机', stream.getvalue())
+        self.assertIn('2 项通过，1 项留意，0 项异常', stream.getvalue())
+        for args in (['doctor', '--json'], ['traffic'], ['versions']):
+            with (patch.object(sys, 'argv', ['labctl.py', *args, '--brief']),
+                  patch.object(sys, 'stderr', io.StringIO()), self.assertRaises(SystemExit)):
+                labctl.main()
+
     def test_no_private_error_output(self):
         def failing():
             raise RuntimeError('private host response')
@@ -222,7 +247,8 @@ class Health(unittest.TestCase):
         units['lab-paper-v2.service']['Result'] = 'exit-code'
         self.assertIn('lab-paper-v2', list(local.unit_checks(units))[-1].detail)
 
-    def test_capacity_uses_df_rounding_and_free_space(self):
+    @patch.object(local.os, 'statvfs', return_value=Mock(f_files=1000, f_favail=870))
+    def test_capacity_uses_df_rounding_and_free_space(self, _stat):
         for free, expected in [(210, 'ok'), (209, 'warn'), (109, 'fail')]:
             with patch.object(local.shutil, 'disk_usage', return_value=(1050 << 30, (1000-free) << 30, free << 30)):
                 check = local.disk('/', 'root', '系统盘')
