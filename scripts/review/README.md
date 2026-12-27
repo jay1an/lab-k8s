@@ -4,7 +4,7 @@
 
 ## 先跑最小检查
 
-仅核对文档和版本用 `python3 -IBu scripts/review/check.py --only docs`。这一步只用标准库。运维逻辑还需要 [Requests、PyYAML 和 cryptography](requirements-ops.txt)，以及可执行的 `openssl`。在有 `venv` 和 `pip` 的开发机上，新建独立环境后保留激活状态。
+仅核对文档和版本用 `python3 -IBu scripts/review/check.py --only docs`。这一步只用标准库。运维逻辑还需要 [Requests、PyYAML 和 cryptography](requirements-ops.txt)，以及可执行的 `openssl`。在能通过 `venv` 自带的 `ensurepip` 初始化安装工具的开发机上，新建独立环境后保留激活状态。
 
 ```bash
 python3 -m venv target/review-env
@@ -14,6 +14,8 @@ python -IBu scripts/review/check.py --only docs ops
 ```
 
 已有独立环境时可以复用。离线安装可给 `pip install` 加 `--no-index --find-links /path/to/wheels`，使用与机器和 Python 版本匹配的本地包。检查器不会自动安装或下载。缺少依赖时，按提示在同一环境补齐。
+
+系统提示 `ensurepip is not available` 时，使用[离线安装](#离线准备-python-依赖)。
 
 默认使用 Linux 普通用户。完整验证在 Python 3.12、Go 1.26、Node.js 22.20、PostgreSQL 16、PHP 8.3 CLI 上通过。Go 竞态检查另需 C 编译器。浏览器测试使用 Linux 版 Chromium。
 
@@ -126,7 +128,44 @@ python3 -IBu scripts/review/check.py --committed --full
 
 `--committed` 使用当前 Git 的 `HEAD`，未提交的改动不会进入验收。先提交到本地分支即可，无须推送。它会把提交解到空目录，按锁文件从本机 npm 缓存安装所需依赖，在新的进程中运行这份代码自己的检查。原目录里的 `node_modules`、脚本生成物和测试数据不会复制进去。日志与截图回收到 `target/committed-*/`。依赖缺失时按上方准备步骤补齐缓存。也可把范围缩到 `--committed --only docs ops`。
 
-### 独立账号联调
+## 离线准备 Python 依赖
+
+Linux 开发机缺少 `pip` 或 `ensurepip`，但有 Python 3.12、`venv` 和 OpenSSL 时，可以用本地安装包创建独立环境。已经有可用环境就直接[预检](#开始前检查工具)。以下步骤仅补齐 Python 依赖，浏览器、Go、数据库等按各组说明准备。
+
+在可信、同架构且 Python 版本一致的电脑上，使用现有开发环境准备一份新的 `review-wheels` 目录。按[开发下载约定](../../CONTRIBUTING.md#现场协作)复用缓存。交接时只提供此目录和校验信息，不要复制整个 `target`、用户配置或开发环境。
+
+```bash
+python -m pip download --only-binary=:all: --dest target/review-wheels pip -r scripts/review/requirements.txt
+(cd target/review-wheels && sha256sum *.whl > SHA256SUMS)
+```
+
+接收方核对来源和包的摘要。若收到本次交接的 `lab-review-cp312-linux-amd64.zip`，它适用于 CPython 3.12、Linux x86-64 和 glibc 2.34 以上，已在 Ubuntu 24.04 测试。把压缩包放到本机空的 `target/` 目录，运行 `python3 -Im zipfile -e target/lab-review-cp312-linux-amd64.zip target`。已直接拿到目录的同学将它放在 `target/review-wheels` 即可。
+
+在仓库根目录执行以下整段。`PYTHONPATH` 仅用于启动已核对的安装包。命令只安装到新的本地环境，已有 `target/review-env` 时会停止。若先前运行 `venv` 失败留有未完成目录，可将 `envdir` 改为新的目录并同步更换下方激活路径。
+
+```bash
+(
+  set -eu
+  envdir=target/review-env
+  wheels="$PWD/target/review-wheels"
+  test ! -e "$envdir" || { echo "请复用已有的 $envdir 或另选空目录"; exit 1; }
+  (cd "$wheels" && sha256sum --check --strict SHA256SUMS)
+  set -- "$wheels"/pip-*.whl
+  test "$#" -eq 1 && test -f "$1" || { echo "需要一份 pip 安装包"; exit 1; }
+  python3 -IB -m venv --without-pip "$envdir"
+  PYTHONPATH="$1" python3 -sPB -m pip --isolated --python "$envdir" install     --no-index --find-links "$wheels" --only-binary=:all: pip -r scripts/review/requirements.txt
+  "$envdir/bin/python" -IB -m pip check
+)
+```
+
+确认依赖检查通过，再激活本次环境。
+
+```bash
+. target/review-env/bin/activate
+python -IBu scripts/review/check.py --only docs ops
+```
+
+## 独立账号联调
 
 `accounts` 组使用 Chromium 验证登录和首次改密，可用 `--only accounts` 单独选择。先安装上表的浏览器依赖。准备未配置过的 Keycloak 26.8.2 发行目录、测试 JDK 和 Coder 2.38.7 可执行文件。设置 `LAB_TEST_KEYCLOAK`（包含 `bin/kc.sh` 的目录）、`LAB_TEST_JDK`（包含 `bin/java` 的目录）和 `LAB_TEST_CODER`（程序本身）。中央目录可沿用原缓存。环境只传程序路径，使用临时数据库、一次性凭据和回环地址。不要指向正在服务的 Keycloak 目录。
 

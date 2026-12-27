@@ -4,19 +4,31 @@
 
 ## 每人独立目录和分支
 
-首次在自己的 Linux 账号下准备开发目录时执行
+首次在自己的 Linux 账号下准备开发目录时，先按任务选择起点。
+
+- **接手当前线上功能**。使用[集成分支](https://github.com/jay1an/lab-k8s/tree/integration/review-round6-closeout)。交接时记录的最新验收以[当前状态](docs/STATUS.md)为准。分支头可能包含尚未发布的工作，具体组件以版本清单为准。
+- **从正式发布版开始常规开发**。将下面的 `base` 换成 `main`。在本轮合入之前，默认分支停在 `v1.0.0`，没有本轮新的验证入口。需要复现某个提交时，使用维护者提供的完整提交号并核对来源。
 
 ```bash
+base=integration/review-round6-closeout
 mkdir -p ~/projects
 cd ~/projects
-git clone https://github.com/jay1an/lab-k8s.git
+git clone --branch "$base" https://github.com/jay1an/lab-k8s.git lab-k8s
 cd lab-k8s
+git status --short --branch
+git log -1 --oneline
 ```
 
-常规开发从最新 `main` 开始。阅读当前 `AGENTS.md` 和任务相关契约。每人使用自己的 checkout，避免在同一目录中切换分支或覆盖未提交文件。以下例子用于个人开发目录，接手中央工作树时保留原分支及他人改动。
+接手集成分支时，先在仓库目录检查代码和交接说明。这一步只需 Python 标准库，不读集群，也不会启动服务。
 
 ```bash
-git switch main
+python3 -IB scripts/operations/labctl.py versions
+python3 -IBu scripts/review/check.py --only docs
+```
+
+进入开发前，阅读当前 `AGENTS.md` 和任务相关契约。每人使用自己的 checkout，发起合并时核对目标分支。下列示例用于个人开发目录，接手中央工作树时保留原分支及他人改动。
+
+```bash
 git pull --ff-only
 git switch -c feature/short-task-name
 # 完成修改和必要测试后，明确列出需要提交的文件。
@@ -25,7 +37,7 @@ git commit -m "说明具体修改"
 git push -u origin HEAD
 ```
 
-通过 Pull Request 合入 `main`。首次提交者还需配置自己的 `git config user.name` 和 `git config user.email`，以及各自的 GitHub 写入凭据。
+常规开发通过 Pull Request 合入 `main`。基于集成分支的改动先回到该分支，避免把整个未发布版本带入个人的合并请求。首次提交者还需配置自己的 `git config user.name` 和 `git config user.email`，以及各自的 GitHub 写入凭据。
 合流前核对基线和分支来源，区分源码已提交、联调通过与现网发布。
 
 ## 控制节点开发账号
