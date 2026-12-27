@@ -1,12 +1,11 @@
 import pathlib
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from fakes import FakeKube, FakeQuota, LocalTree, USER, platform_config  # noqa: E402
+from fakes import FakeKube, FakeQuota, LocalTree, USER, executor_directory, platform_config  # noqa: E402
 from lab_storage import config as config_module, model, provisioner  # noqa: E402
 
 MIB = 1024 * 1024
@@ -23,7 +22,7 @@ def resize(task, previous, target):
 
 class ResizeFlowTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = executor_directory()
         self.addCleanup(self.temp.cleanup)
         self.config = config_module.validate(platform_config(self.temp.name))
         self.backend, self.kube, self.tree = FakeQuota(), FakeKube(), LocalTree()

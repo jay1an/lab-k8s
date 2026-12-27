@@ -10,13 +10,12 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import urllib.request
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(BASE / "tests"))
-from fakes import FakeKube, FakeQuota, LocalTree, platform_config  # noqa: E402
+from fakes import FakeKube, FakeQuota, LocalTree, executor_directory, platform_config  # noqa: E402
 from lab_storage import config as config_module, model, provisioner, runner  # noqa: E402
 
 PUBLIC = os.environ["LAB_POLICY_PUBLIC_URL"]
@@ -89,6 +88,13 @@ def report(task, **overrides):
 
 
 def main():
+    if directory := os.environ.get("LAB_REVIEW_STORAGE_DIR"):
+        return run(directory)
+    with executor_directory() as directory:
+        return run(directory)
+
+
+def run(storage_dir):
     # 0. Real public sessions create the subjects (no SQL seeding).
     check("admin session resolves", call(PUBLIC + "/me", None, session="admin-session", method="GET")[0] == 200)
     status, member = call(PUBLIC + "/me", None, session="user-session", method="GET")
@@ -117,8 +123,6 @@ def main():
     # 4. Runtime reports NamespaceReady, then the real runner executes.
     status, body = namespace_ready(USER)
     check("namespace ready accepted", status == 202 and body.get("accepted") == 1 and body.get("rejected") == 0, body)
-    temporary = tempfile.TemporaryDirectory() if not os.environ.get("LAB_REVIEW_STORAGE_DIR") else None
-    storage_dir = os.environ.get("LAB_REVIEW_STORAGE_DIR") or temporary.name
     config = config_module.validate(platform_config(storage_dir))
     config["runner"]["endpoint"] = INTERNAL
     config["runner"]["runnerId"] = "worker-r4"

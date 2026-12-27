@@ -6,8 +6,9 @@ import socket
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
-from fakes import FakeKube, FakeQuota, LocalTree, USER, platform_config
+from fakes import FakeKube, FakeQuota, LocalTree, USER, executor_directory, platform_config
 
 from lab_storage import api, config as config_module, model, provisioner
 
@@ -23,9 +24,25 @@ class UnixConnection(http.client.HTTPConnection):
         self.sock.connect(self.socket_path)
 
 
+class ExecutorDirectoryTests(unittest.TestCase):
+    def test_socket_is_private_and_short_even_in_a_deep_checkout(self):
+        with tempfile.TemporaryDirectory() as parent:
+            long_path = Path(parent) / ("student-" * 15) / "实验项目 A"
+            long_path.mkdir(parents=True)
+            with patch.object(tempfile, "tempdir", str(long_path)), executor_directory() as root:
+                self.assertEqual(os.stat(root).st_mode & 0o777, 0o700)
+                config = config_module.validate(platform_config(root))
+                self.assertEqual(Path(config["socket"]).parent.parent, Path(root))
+                self.assertLessEqual(len(os.fsencode(config["socket"])), 100)
+                with self.assertRaisesRegex(ValueError, "socket must be a short"):
+                    config_module.validate(platform_config(root, socket="/" + "x" * 100))
+            self.assertFalse(Path(root).exists())
+            self.assertEqual(list(long_path.iterdir()), [])
+
+
 class ApiTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = executor_directory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.config = config_module.validate(platform_config(self.root))

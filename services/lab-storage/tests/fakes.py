@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services" / "lab-storage"))
@@ -126,6 +127,15 @@ class FakeKube(kube.Kubectl):
                 current.get("status", {}).get("capacity", {}).get("storage")):
             raise kube.KubeError("claim has a different capacity")
         return current
+
+
+def executor_directory():
+    """Give each mock executor a private Unix socket with a short, canonical path.
+
+    The real validator caps socket names at 100 bytes. An inherited TMPDIR can
+    already be longer, or contain characters forbidden in executor paths.
+    """
+    return tempfile.TemporaryDirectory(prefix="lab-executor-", dir="/tmp")
 
 
 def platform_config(tmp, **overrides):

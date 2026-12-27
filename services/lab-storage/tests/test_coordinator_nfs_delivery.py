@@ -1,16 +1,15 @@
 """Real provisioning/fragment rendering across users; no root or NFS writes."""
-import tempfile
 import unittest
 from pathlib import Path
 
-from fakes import FakeKube, FakeQuota, LocalTree, USER, USER2, platform_config
+from fakes import FakeKube, FakeQuota, LocalTree, USER, USER2, executor_directory, platform_config
 from lab_storage import config, model, provisioner
 import nfs_export
 
 
 class CoordinatorNFSDelivery(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = executor_directory()
         self.addCleanup(self.tmp.cleanup)
         cfg = platform_config(self.tmp.name)
         cfg['nfsExport']['enabled'] = True

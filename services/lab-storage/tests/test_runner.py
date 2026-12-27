@@ -1,12 +1,11 @@
 import json
 import os
 from pathlib import Path
-import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from fakes import FakeKube, FakeQuota, LocalTree, USER, USER2, platform_config
+from fakes import FakeKube, FakeQuota, LocalTree, USER, USER2, executor_directory, platform_config
 
 from lab_storage import config as config_module, model, provisioner, runner
 
@@ -63,7 +62,7 @@ class RunnerTests(unittest.TestCase):
         REPORTS.clear()
         FAIL_REPORTS["count"] = 0
         LEASE_POLICY["expired"] = False
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = executor_directory()
         self.addCleanup(self.temp.cleanup)
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)

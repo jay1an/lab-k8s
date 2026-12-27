@@ -10,13 +10,12 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(BASE / "tests"))
 
-from fakes import FakeKube, FakeQuota, LocalTree, platform_config  # noqa: E402
+from fakes import FakeKube, FakeQuota, LocalTree, executor_directory, platform_config  # noqa: E402
 from lab_storage import config as config_module, model, provisioner, runner  # noqa: E402
 
 URL = os.environ["LAB_POLICY_INTERNAL_URL"]
@@ -41,8 +40,12 @@ def sql(statement):
 
 
 def main():
-    temporary = tempfile.TemporaryDirectory()
-    config = config_module.validate(platform_config(temporary.name))
+    with executor_directory() as directory:
+        return run(directory)
+
+
+def run(storage_dir):
+    config = config_module.validate(platform_config(storage_dir))
     config["runner"]["endpoint"] = URL
     Path(config["runner"]["tokenFile"]).write_text(TOKEN + "\n")
     os.chmod(config["runner"]["tokenFile"], 0o600)

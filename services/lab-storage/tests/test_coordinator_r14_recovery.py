@@ -1,15 +1,14 @@
 """Resize receipts and interrupted binding maintenance, without root/live I/O."""
-import tempfile
 import unittest
 from pathlib import Path
 
-from fakes import FakeKube, FakeQuota, LocalTree, USER, platform_config
+from fakes import FakeKube, FakeQuota, LocalTree, USER, executor_directory, platform_config
 from lab_storage import config, kube, model, provisioner
 
 
 class CoordinatorResizeRecovery(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = executor_directory()
         self.addCleanup(self.tmp.cleanup)
         cfg = config.validate(platform_config(self.tmp.name))
         self.kube, self.quota = FakeKube(), FakeQuota()

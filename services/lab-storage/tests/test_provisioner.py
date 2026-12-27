@@ -1,10 +1,9 @@
 import json
 import os
 from pathlib import Path
-import tempfile
 import unittest
 
-from fakes import FakeKube, FakeQuota, LocalTree, USER, USER2, platform_config
+from fakes import FakeKube, FakeQuota, LocalTree, USER, USER2, executor_directory, platform_config
 
 from lab_storage import config as config_module, model, provisioner
 from lab_storage.kube import KubeError
@@ -18,7 +17,7 @@ def request(user=USER, task="task-0001", quota=32, username="jay1an", extra=None
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = executor_directory()
         self.addCleanup(self.temp.cleanup)
         self.config = config_module.validate(platform_config(self.temp.name))
         self.backend, self.kube, self.tree = FakeQuota(), FakeKube(), LocalTree()
