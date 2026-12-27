@@ -65,7 +65,7 @@ class Setting:
 def verify(installed):
     for method, path in (('GET', PATH), ('POST', '/login'), ('POST', PATH)):
         allow = installed and method == 'POST' and path == PATH
-        expected = {'local': allow, 'private': allow, 'public': True}
+        expected = {'local': allow, 'private': allow, 'direct': allow, 'public': True}
         if allow:
             expected.update(status=200, issuer=True)
         response = php('-r', program('discovery.php'), '--', HOST, method, path, ISSUER if allow else '')

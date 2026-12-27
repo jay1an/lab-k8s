@@ -35,7 +35,15 @@ def check(php, env):
         $_SERVER['REQUEST_METHOD']=$argv[2];
         $_SERVER['REQUEST_URI']=$argv[3];
         require $argv[4];
-        echo json_encode($CONFIG);
+        // Nextcloud loads the regular proxy exclusions from another file.
+        // Keep numeric keys whichever of the two settings is included first.
+        $domains = ['trusted_domains' => ['localhost', 'cloud.lab.apple1ab.site']];
+        $dav = ['proxyexclude' => ['disk.local', 'files.local']];
+        $merged = array_replace_recursive($domains, $CONFIG, $dav);
+        if ($merged != array_replace_recursive($domains, $dav, $CONFIG)) {
+            exit(4);
+        }
+        echo json_encode($merged);
         """
         for host, method, path in [
             (HOST, 'GET', PATH),
@@ -48,12 +56,19 @@ def check(php, env):
             result = json.loads(run('-r', evaluate, '--', host, method, path, str(target)))
             if (host, method, path) == (HOST, 'POST', PATH):
                 assert result == dict(
-                    trusted_domains=[HOST],
+                    trusted_domains={'0': 'localhost', '1': 'cloud.lab.apple1ab.site', 'lab-logout': HOST},
                     allow_local_remote_servers=True,
-                    proxyexclude=['idp.lab.apple1ab.site'],
+                    proxyexclude={
+                        '0': 'disk.local',
+                        '1': 'files.local',
+                        'lab-logout': 'idp.lab.apple1ab.site',
+                    },
                 )
             else:
-                assert result == []
+                assert result == dict(
+                    trusted_domains=['localhost', 'cloud.lab.apple1ab.site'],
+                    proxyexclude=['disk.local', 'files.local'],
+                )
         target.write_text('local edit')
         command('remove', fail=True)
         command('install', fail=True)
